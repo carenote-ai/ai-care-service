@@ -1,0 +1,28 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig*
+
+# 의존성·빌드 결과
+node_modules/
+.next/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+.gradle/
+*.apk
+
+# 원본 영상·촬영 데이터는 저장소에 올리지 않음
+*.mp4
+*.mov
+*.avi
+data/raw/
+
+# 기타
+.DS_Store
+*.log
