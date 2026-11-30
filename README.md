@@ -11,7 +11,7 @@
 
 | 이름 | 과정 | 주 담당 폴더 |
 |---|---|---|
-| 김진수 (팀장) | 풀스택 | `apps/`, `backend/`, `docs/02-requirements/`, `docs/03-design/` |
+| 김진수 (팀장) | 풀스택 | `apps/`, `backend/`, `packages/`, `docs/02-requirements/`, `docs/03-design/` |
 | 전민형 | 인프라 | `infra/`, `.github/workflows/`, `docs/04-infra/` |
 | 민선영 | 보안 | `security/`, `docs/05-security/` |
 | 용선유 | 보안 | `security/`, `docs/05-security/` |
@@ -20,8 +20,9 @@
 
 | 폴더 | 내용 |
 |---|---|
-| `apps/` | 디바이스 앱, 담당자·보호자·관리자 화면 |
-| `backend/` | API, 알림 체인, AI 보고서 생성 |
+| `apps/` | 감지 앱, 담당자·보호자 앱, 관리자 웹 |
+| `backend/` | API, 워커, DLQ 처리기 |
+| `packages/` | 앱과 서버가 함께 쓰는 형식·코드 (생성 예정) |
 | `infra/` | Docker, Kubernetes, 모니터링 |
 | `security/` | 공격 시나리오 코드, 검증 도구 |
 | `config/` | 감지 기준값 설정 |
