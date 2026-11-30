@@ -55,7 +55,7 @@ PR 제목도 같은 형식을 쓰고, 이슈 1개는 PR 1개로 만듭니다.
 - 설정값: `config/`
 - 역할·권한
 - 인프라: `infra/`, `.github/workflows/`
-- 작업 규칙: `CONTRIBUTING.md`, `docs/00-common/`, `CLAUDE.md`
+- 작업 규칙: `CONTRIBUTING.md`, `docs/00-common/`, `CLAUDE.md`, `.claude/`
 
 - 한 PR에 일반 변경과 공통 약속 변경이 섞이면 승인이 필요합니다.
 - 승인은 팀원 누구든 할 수 있습니다. 본인 PR은 본인이 승인할 수 없습니다.
