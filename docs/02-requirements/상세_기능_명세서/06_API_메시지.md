@@ -1,0 +1,421 @@
+# 06. API · 메시지 형식
+
+> [상세 기능 명세서](README.md)의 6장입니다. 형식의 단일 기준은 `packages/contracts`이며, 이 장은 contracts를 작성할 때의 입력입니다.
+> URL·응답 형식·상태 코드·값 형식은 공통 규약 5장을 그대로 따릅니다. 여기서는 목록과 핵심 예시만 적습니다.
+> 이 장의 경로·필드 이름은 규약에 맞춰 이 명세서가 정한 `[제안]`입니다. API 명세(#4)와 이벤트 JSON 형식(#3)을 확정할 때 이 장을 기준으로 씁니다.
+
+---
+
+## 1. 공통
+
+| 항목 | 규칙 |
+|---|---|
+| 접두사 | `/api/v1` |
+| 인증 | `Authorization: Bearer <토큰>`. 사용자 토큰과 기기 토큰을 토큰 안의 종류로 구분 |
+| 성공 응답 | `{ "data": …, "meta": { "traceId": "…" } }` |
+| 목록 | 커서 방식 `?cursor=…&limit=20` (최대 100), `meta.nextCursor` |
+| 실패 응답 | `{ "error": { "code", "message", "details", "traceId" } }`. 코드는 [01_공통_기준.md](01_공통_기준.md) 9장 |
+| 권한 | 역할 확인(라우터) + 배정·연결 확인(서비스 계층) |
+
+권한 열의 약어: `CW` 생활지원사 · `SW` 사회복지사 · `GD` 보호자 · `AD` 관리자 · `기기` 기기 토큰 · `담당자` CW·SW · `1·2차` 그 대상자의 1·2차 배정자 · `없음` 인증 없이 호출
+
+## 2. REST API 목록
+
+### 2-1. 계정·인증
+
+| 메서드 | 경로 | 권한 | 기능 | 요약 |
+|---|---|---|---|---|
+| POST | `/users` | 없음 | F-AUTH-01, 03 | 담당자 가입 신청, 보호자 가입(초대 코드) |
+| GET | `/users` | AD | F-AUTH-02 | 사용자 목록 (`status`, `role` 필터) |
+| POST | `/users/{userId}/approval` | AD | F-AUTH-02 | 승인·반려 |
+| PATCH | `/users/{userId}` | AD | F-AUTH-07 | 정지·해제, 임시 비밀번호 초기화 |
+| GET | `/users/me` | 로그인 | F-AUTH-05 | 내 정보(역할, 상태) |
+| PATCH | `/users/me` | 로그인 | F-AUTH-07 | 내 정보·비밀번호 변경 |
+| POST | `/auth/sessions` | 없음 | F-AUTH-04 | 로그인 |
+| POST | `/auth/tokens` | 없음 (갱신 토큰) | F-AUTH-04 | 접근 토큰 갱신 |
+| DELETE | `/auth/sessions/current` | 로그인 | F-AUTH-04 | 로그아웃 |
+| POST | `/push-tokens` | 로그인 | F-AUTH-06 | 푸시 토큰 등록 |
+| DELETE | `/push-tokens/{pushTokenId}` | 로그인 | F-AUTH-06 | 푸시 토큰 삭제 |
+
+### 2-2. 기관·대상자·배정
+
+| 메서드 | 경로 | 권한 | 기능 | 요약 |
+|---|---|---|---|---|
+| GET, POST | `/agencies` | AD. 인증 없이 GET을 부르면 가입 화면용으로 ID와 이름만 줌 | F-RCP-01 | 기관 목록·등록 |
+| PATCH | `/agencies/{agencyId}` | AD | F-RCP-01 | 기관 수정 |
+| GET | `/recipients` | 담당자, GD, AD | F-RCP-02, 05, F-MON-01 | 대상자 목록. `view=dashboard`면 상태 요약 포함 |
+| POST | `/recipients` | AD | F-RCP-02 | 대상자 등록 |
+| GET | `/recipients/{recipientId}` | 담당자, GD, AD | F-RCP-02, 05 | 대상자 상세 (역할별 필드) |
+| PATCH | `/recipients/{recipientId}` | AD | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기 |
+| GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약 |
+| GET, PUT | `/recipients/{recipientId}/assignments` | AD (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체 |
+| GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자 |
+| POST | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 보호자 초대 코드 발급 |
+| POST | `/guardians` | GD | F-AUTH-03 | 이미 가입한 보호자가 초대 코드로 대상자 추가 연결 |
+| DELETE | `/guardians/{guardianId}` | AD | F-RCP-04 | 보호자 연결 해제 |
+
+### 2-3. 기기
+
+| 메서드 | 경로 | 권한 | 기능 | 요약 |
+|---|---|---|---|---|
+| POST | `/recipients/{recipientId}/device-registration-codes` | AD | F-DEV-01 | 등록 코드(QR) 발급 |
+| GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
+| GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
+| POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환 |
+| PATCH | `/devices/{deviceId}` | AD | F-DEV-01, F-DET-08 | 위치 라벨 수정, 데모 모드 허용 |
+| POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
+| GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
+| GET | `/devices/{deviceId}/state` | 기기 | F-DET-07 | 현재 사건 모드·송출 지시 |
+| PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
+| POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약 |
+
+### 2-4. 사건·알림·실시간
+
+| 메서드 | 경로 | 권한 | 기능 | 요약 |
+|---|---|---|---|---|
+| GET | `/incidents` | 담당자, GD, AD | F-INC-05, F-ADM-02 | 사건 목록 |
+| GET | `/incidents/{incidentId}` | 담당자, GD, AD | F-INC-02 | 사건 상세 (역할별 필드) |
+| GET | `/incidents/{incidentId}/clips` | 담당자 | F-INC-02 | 직전 10초 좌표 |
+| POST | `/incidents/{incidentId}/actions` | 1·2차 | F-INC-03, 08 | 조치 기록 |
+| PUT | `/incidents/{incidentId}/outcome` | 1·2차, SW | F-INC-04 | 결과 분류 |
+| POST | `/incidents/{incidentId}/timeline-notes` | 담당자 | F-INC-06 | 타임라인 메모 |
+| POST | `/incidents/{incidentId}/live-tokens` | 1·2차, GD | F-LIVE-01 | 실시간 열람 토큰 발급 |
+| POST | `/incidents/{incidentId}/live-extensions` | 1·2차 | F-LIVE-01 | 열람 시간 연장 |
+| GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력 |
+| POST | `/notifications/{notificationId}/events` | 로그인 또는 확인 토큰 | F-NTF-03 | 도착·열람 보고 |
+| GET | `/emergency-calls` | AD | F-ESC-07 | 모의 119 접수 내역 |
+| POST | `/webhooks/livekit` | 없음 (서명 검증) | F-LIVE-05 | LiveKit 입장·퇴장 webhook |
+
+### 2-5. 안부확인·문서·보고서
+
+| 메서드 | 경로 | 권한 | 기능 | 요약 |
+|---|---|---|---|---|
+| GET | `/visit-log-schema` | 담당자 | F-VLOG-01 | 현재 입력 항목 정의 |
+| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록 |
+| POST | `/visit-logs` | CW | F-VLOG-02, 05 | 안부확인 저장 |
+| GET | `/visit-logs/{visitLogId}` | 담당자, AD | F-VLOG-04, 08 | 기록 상세 (추출 결과 포함) |
+| PATCH | `/visit-logs/{visitLogId}` | CW (작성자) | F-VLOG-02, 04 | 기록 수정 |
+| POST | `/visit-logs/{visitLogId}/confirmation` | CW (작성자) | F-VLOG-04 | 추출 결과 확인 완료 |
+| POST | `/documents` | CW | F-VLOG-03 | PDF 업로드 (multipart) |
+| GET | `/documents/{documentId}` | CW (올린 사람), SW | F-VLOG-03 | 추출 진행 상태 |
+| GET | `/reports` | 담당자, GD, AD | F-RPT-04, 09 | 보고서 목록 (역할별 범위) |
+| GET | `/reports/{reportId}` | 담당자, GD, AD | F-RPT-04, 09 | 보고서 상세 (역할별 전달본) |
+| PATCH | `/reports/{reportId}` | SW | F-RPT-04 | 본문 수정 |
+| GET | `/reports/{reportId}/previews` | SW | F-RPT-05, 07 | 전달본 미리 보기 (`audience=AGENCY` 또는 `GUARDIAN`) |
+| POST | `/reports/{reportId}/approval` | SW | F-RPT-05 | 승인 |
+| POST | `/report-approvals` | SW | F-RPT-05 | 일괄 승인 |
+| POST | `/reports/{reportId}/rejection` | SW | F-RPT-06 | 반려 |
+| POST | `/reports/{reportId}/regeneration` | CW, SW | F-RPT-06, 10 | 보완 완료·다시 생성 |
+| GET | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 전달 현황 |
+| POST | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 실패 건 재전송 |
+
+### 2-6. 관리·운영
+
+| 메서드 | 경로 | 권한 | 기능 | 요약 |
+|---|---|---|---|---|
+| GET | `/admin/overview` | AD | F-ADM-01 | 시스템 현황 숫자 |
+| GET | `/audit-logs` | AD | F-ADM-03 | 감사 로그 |
+| GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값 |
+| GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
+| POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
+| GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
+
+## 3. 핵심 API 예시
+
+값은 모두 가상입니다. `traceId`는 생략했습니다.
+
+### 3-1. 낙상 이벤트 전송 `POST /devices/{deviceId}/events`
+
+```json
+{
+  "eventId": "6f1c2c0e-2a54-4f5e-9d0a-3d1f0a7b9c11",
+  "type": "FALL_DETECTED",
+  "occurredAt": "2026-12-08T14:32:10+09:00",
+  "configVersion": "2026-12-01.1",
+  "isTest": false,
+  "payload": {
+    "confirmedAt": "2026-12-08T14:32:41+09:00",
+    "score": 82,
+    "features": {
+      "hipDropSpeed": 1.8,
+      "torsoAngleChangeDeg": 78,
+      "torsoAngleChangeSec": 1.2,
+      "boxRatioFlipped": true,
+      "stillSec": 31
+    },
+    "clip": {
+      "fps": 15,
+      "startAt": "2026-12-08T14:32:00+09:00",
+      "frames": [ { "t": 0, "posture": "STANDING", "lm": [[0.51, 0.22, 0.98]] } ]
+    }
+  }
+}
+```
+
+응답 `201`
+
+```json
+{ "data": { "incidentId": "b0a7…", "merged": false, "incidentMode": true } }
+```
+
+- `lm`은 MediaPipe Pose의 33개 관절을 정해진 순서로 담습니다. 각 관절은 `[x, y, 신뢰도]`이고 좌표 범위는 0~1입니다. 순서와 형식은 `packages/contracts/messages/skeleton.ts`에 한 번만 정의합니다. `[확정]` (규약 8)
+- `t`는 `startAt`에서 지난 시간(밀리초)입니다.
+- 같은 `eventId`를 다시 보내면 `200`과 처음 응답을 그대로 줍니다.
+
+같은 경로로 보내는 다른 이벤트의 `payload`
+
+| `type` | `payload` |
+|---|---|
+| `LYING_DETECTED` | `rule`(`FLOOR`·`NON_BEDROOM`·`DAYTIME`), `lyingSince`, `stillSec` |
+| `HELP_REQUESTED` | `pressedAt` |
+| `HEARTBEAT` | `batteryPct`, `isCharging`, `temperatureC`, `appVersion`, `actualFps`, `isCameraOk`, `isWsConnected` |
+| `ACTIVITY_BATCH` | `hourStart`, `buckets`(1분 단위 60개: `standingSec`, `sittingSec`, `lyingSec`, `absentSec`, `activityIndex`), `cancelledFallCandidates` |
+
+### 3-2. 조치 기록 `POST /incidents/{incidentId}/actions`
+
+```json
+{ "clientRequestId": "0d5a…", "actionType": "ON_SITE", "memo": "전화 통화 후 방문 중" }
+```
+
+응답 `200`
+
+```json
+{
+  "data": {
+    "incidentId": "b0a7…",
+    "status": "RESOLVED",
+    "action": { "id": "9c21…", "actionType": "ON_SITE", "actedBy": "u-12…", "actedAt": "2026-12-08T14:33:50+09:00" }
+  }
+}
+```
+
+이미 끝난 사건이면 `409`
+
+```json
+{ "error": { "code": "INCIDENT_ALREADY_CLOSED", "message": "이미 종료된 사건입니다.", "details": { "status": "RESOLVED" } } }
+```
+
+### 3-3. 도착·열람 보고 `POST /notifications/{notificationId}/events`
+
+```json
+{ "status": "DELIVERED", "occurredAt": "2026-12-08T14:32:44+09:00", "ackToken": "k3…" }
+```
+
+- `status`는 `DELIVERED` 또는 `READ`만 받습니다. `ACTED`는 조치 API가 기록합니다.
+- 로그인 토큰이 있으면 `ackToken`을 생략합니다. `ackToken`만으로는 `DELIVERED`만 보고할 수 있습니다. `[제안]`
+
+### 3-4. 사건 상세 `GET /incidents/{incidentId}` (담당자)
+
+```json
+{
+  "data": {
+    "id": "b0a7…",
+    "displayNo": "FALL-20261208-0003",
+    "type": "FALL",
+    "status": "NOTIFYING_1ST",
+    "escalationMode": "CHAIN",
+    "isTest": false,
+    "detectedAt": "2026-12-08T14:32:10+09:00",
+    "delayedAt": null,
+    "recipient": { "id": "r-01…", "name": "가상대상자01", "age": 84, "gender": "F", "addressRegion": "가상동", "addressDetail": "가상로 1, 101호", "phone": "010-0000-0000" },
+    "cameras": [ { "deviceId": "d-01…", "label": "거실", "location": "LIVING_ROOM" } ],
+    "detection": { "score": 82, "verification": "OK", "features": { "hipDropSpeed": 1.8, "torsoAngleChangeDeg": 78 } },
+    "chain": { "step": 1, "timer": "READ", "dueAt": "2026-12-08T14:33:44+09:00", "recheckResult": null },
+    "guardian": { "isAlertEnabled": true, "readAt": null },
+    "live": { "expiresAt": "2026-12-08T14:42:44+09:00", "isVideoAvailable": true },
+    "action": null,
+    "outcome": null,
+    "myPermissions": { "canAct": true, "canExtendLive": true }
+  }
+}
+```
+
+- 보호자가 부르면 `recipient`는 이름만, `detection`·`chain.dueAt`·`cameras`는 빠지고 대응 현황 요약만 옵니다.
+- `addressDetail`과 `phone`은 사건이 진행 중이고 호출자가 배정된 담당자일 때만 채웁니다. 조회는 감사 로그에 남습니다.
+
+### 3-5. 실시간 열람 토큰 `POST /incidents/{incidentId}/live-tokens`
+
+```json
+{
+  "data": {
+    "expiresAt": "2026-12-08T14:42:44+09:00",
+    "skeleton": { "wsTicket": "t-8f…" },
+    "video": { "url": "wss://media.example.test", "roomName": "incident-b0a7…", "token": "…" }
+  }
+}
+```
+
+- 영상에 동의하지 않은 대상자이거나 영상 기능이 꺼져 있으면 `video`는 `null`입니다.
+- `wsTicket`은 1회용이며 60초 안에 써야 합니다. `[제안]`
+
+### 3-6. 안부확인 저장 `POST /visit-logs`
+
+```json
+{
+  "recipientId": "r-01…",
+  "schemaVersion": "0.1-draft",
+  "visitDate": "2026-12-01",
+  "startTime": "10:05",
+  "endTime": "10:40",
+  "serviceType": "VISIT",
+  "health": "GOOD",
+  "mealStatus": "CONFIRMED",
+  "mealCount": 2,
+  "medication": "TAKEN",
+  "emotion": "STABLE",
+  "specialNote": "NONE",
+  "memo": "아침과 점심을 드셨고 약도 드신 것을 약통으로 확인함.",
+  "temperatureC": 36.4,
+  "systolicBp": 124,
+  "diastolicBp": 78,
+  "fallRiskEnv": "OK",
+  "fireHeating": "OK",
+  "cameraStatus": "OK",
+  "callResult": null,
+  "missedCallCount": null,
+  "voiceAbnormality": null,
+  "duplicateResolution": null
+}
+```
+
+- 중복이면 `409 VISIT_LOG_DUPLICATE`와 `details.existingVisitLogId`가 옵니다. 다시 보낼 때 `duplicateResolution`에 `KEEP_EXISTING`·`REPLACE`·`KEEP_BOTH` 중 하나를 넣습니다.
+- 빈 값은 필드를 빼지 않고 `null`로 보냅니다. `[확정]` (규약 5-4)
+
+### 3-7. PDF 업로드 `POST /documents`와 진행 조회
+
+업로드 응답 `202`
+
+```json
+{ "data": { "documentId": "doc-3a…", "status": "EXTRACTING" } }
+```
+
+`GET /documents/{documentId}` 응답 (추출 완료 후)
+
+```json
+{
+  "data": {
+    "documentId": "doc-3a…",
+    "status": "EXTRACTED",
+    "visitLogId": "v-77…",
+    "review": {
+      "missing": ["endTime", "health"],
+      "ambiguous": [ { "field": "mealStatus", "evidence": "대충 드신 듯 / 언제 드셨는지는 알 수 없음" } ]
+    }
+  }
+}
+```
+
+### 3-8. 일괄 승인 `POST /report-approvals`
+
+```json
+{ "reportIds": ["rp-01…", "rp-02…", "rp-03…"] }
+```
+
+응답 `200`
+
+```json
+{
+  "data": {
+    "results": [
+      { "reportId": "rp-01…", "status": "APPROVED" },
+      { "reportId": "rp-02…", "status": "APPROVED" },
+      { "reportId": "rp-03…", "error": { "code": "REPORT_STATUS_CONFLICT", "message": "이상 소견이 있어 개별 검토가 필요합니다." } }
+    ]
+  }
+}
+```
+
+### 3-9. 감지 설정 `GET /devices/{deviceId}/config`
+
+```json
+{
+  "data": {
+    "configVersion": "2026-12-01.1",
+    "profile": "operation",
+    "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
+    "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
+    "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": null, "stillConfirmSec": 30 }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5 } }
+  }
+}
+```
+
+- 응답에 대상자 이름·주소를 넣지 않습니다.
+
+## 4. SQS 메시지
+
+공통 봉투(메시지 ID, `type`, `version`, `idempotencyKey`, `traceId`, `incidentId`, `createdAt`, `payload`)는 공통 규약 6-1과 같습니다. `payload`에는 개인정보를 넣지 않고 ID만 넣습니다. `[확정]`
+
+| `type` | 큐 | 발행 | 처리 | 지연 | `payload` | `idempotencyKey` | 표기 |
+|---|---|---|---|---|---|---|---|
+| `PUSH_SEND` | 긴급 (긴급 채널), 보고서 (일반 채널) | API·워커 (아웃박스) | 워커: FCM 발송 → `SENT`·다음 타이머·키 저장 → 삭제 | 없음 | `notificationId`, `step`(1·2·없음), `target`(`ASSIGNEE`·`GUARDIAN`·`GENERAL`) | `PUSH_SEND:{notificationId}` | `[확정]` 종류와 키(`010`). `step`·`target`과 일반 채널의 큐는 `[제안]` |
+| `ESCALATION_TIMER` | 긴급 | API·워커·주기 점검 | 워커: 조치가 없으면 다음 단계 | 60초, 30초 (설정값) | `step`(1·2), `phase`(`READ`·`ACTION`·`RECHECK`·`REALERT`·`HARD_LIMIT`), `seq`, `dueAt` | `ESCALATION_TIMER:{incidentId}:{step}:{READ\|ACTION}` | `[확정]` (`010`). `RECHECK`·`REALERT`·`HARD_LIMIT`은 같은 형식으로 `[제안]` |
+| `INCIDENT_CLOSED` | 긴급 | API·워커 | 워커: 사건 종료 후처리(F-INC-07) | 없음 | `incidentId` | `INCIDENT_CLOSED:{incidentId}` | `[제안]` 추가 |
+| `LIVE_ROOM_CLOSE` | 긴급 | API | 워커: 영상 방 닫기 | 10분 | `liveRoomId`, `expectedExpiresAt` | `LIVE_ROOM_CLOSE:{liveRoomId}:{만료 시각}` | `[확정]` 종류, 키는 `[제안]` |
+| `LINK_EXPIRE` | 긴급 | API | 워커: 열람 권한 만료, 구독 종료 | 10분 | `liveRoomId`, `expectedExpiresAt` | `LINK_EXPIRE:{liveRoomId}:{만료 시각}` | `[확정]` 종류, 키는 `[제안]` |
+| `REPORT_GENERATE` | 보고서 | 정기 작업·API·워커 | 워커: 집계 + LLM 생성 | 없음 | `reportType`, `recipientId`, `date` 또는 `incidentId`, `revision` | `REPORT_GENERATE:DAILY:{recipientId}:{날짜}:{판}` / `REPORT_GENERATE:INCIDENT:{incidentId}:{판}` | `[확정]` 종류, 키는 `[제안]` |
+| `REPORT_DELIVER` | 보고서 | API (승인 시) | 워커: 기관·보호자 전달 | 없음 | `reportId` | `REPORT_DELIVER:{reportId}:{회차}` | `[확정]` 종류, 키는 `[제안]` |
+| `DOCUMENT_EXTRACT` | 보고서 | API | 워커: PDF 텍스트 → LLM 구조화 | 없음 | `documentId` | `DOCUMENT_EXTRACT:{documentId}` | `[제안]` 추가 |
+| `REPORT_REJECTION_ANALYZE` | 보고서 | API (반려 시) | 워커: 누락 항목 정리 | 없음 | `reportId`, `revision` | `REPORT_REJECTION_ANALYZE:{reportId}:{판}` | `[제안]` 추가 |
+
+- 중복 방지 키는 처리 전에 확인하고 **처리 성공과 함께** 기록합니다. 키에는 메시지 종류를 넣습니다. `[확정]` (`010` 3절)
+- `PUSH_SEND`는 FCM이 요청을 받으면 `SENT` 기록, 다음 타이머, 중복 방지 키를 트랜잭션 하나로 저장한 뒤 지웁니다. 업무 완료는 DB의 조치 기록으로 판단합니다. `[확정]` (`010` 1·2절)
+- 발송에 실패한 메시지는 지우지 않고 바로 다시 보이게 해 3번까지 시도한 뒤 DLQ로 보냅니다. DLQ 처리기는 메시지 종류와 단계를 확인합니다(F-ESC-04). `[확정]` (`010` 5절)
+- 기한이 지난 진행 중 사건의 타이머는 주기 점검이 같은 키로 다시 발행합니다(F-ESC-09). `[확정]` (`010` 4절)
+- 10분 넘게 늦어진 체인 메시지는 버리지 않고 지연된 사건으로 처리합니다(F-ESC-08). 보고서 큐의 메시지는 늦어도 그대로 처리합니다. `[확정]` (`009`)
+- 긴급 큐의 워커는 LLM을 부르지 않습니다. 보고서 큐가 밀려도 긴급 알림은 영향을 받지 않아야 합니다. `[확정]` (`006` 배경)
+- `LIVE_ROOM_CLOSE`·`LINK_EXPIRE`는 꺼냈을 때 방의 만료 시각이 `expectedExpiresAt`보다 뒤면(연장됨) 버립니다.
+
+## 5. WebSocket 메시지
+
+- 주소: `wss://<도메인>/api/v1/realtime`. 연결 후 5초 안에 첫 메시지로 `AUTH`를 보내지 않으면 서버가 끊습니다. 토큰을 주소에 넣지 않습니다. `[확정]` 방식(인프라 3.9), 5초는 `[제안]`
+- 공통 형식: `{ "type", "ts", "traceId", "payload" }`. `[확정]` (규약 7-1)
+
+| `type` | 방향 | `payload` | 용도 | 표기 |
+|---|---|---|---|---|
+| `AUTH` | 앱·기기 → 서버 | `token` | 첫 메시지 인증 | `[제안]` 추가 |
+| `AUTH_RESULT` | 서버 → 앱·기기 | `isOk`, `reason` | 인증 결과 | `[제안]` 추가 |
+| `PING` / `PONG` | 서버 → 기기·앱 / 반대 | 없음 | 연결 확인, 20~30초 | `[확정]` |
+| `INCIDENT_MODE_START` | 서버 → 감지 앱 | `incidentId` | 사건 모드 시작 | `[제안]` 추가 |
+| `INCIDENT_MODE_STOP` | 서버 → 감지 앱 | `incidentId` | 사건 모드 종료 | `[제안]` 추가 |
+| `STREAM_START` | 서버 → 감지 앱 | `roomName`, `url`, `token` | LiveKit 송출 시작 | `[확정]` |
+| `STREAM_STOP` | 서버 → 감지 앱 | `roomName` | 송출 중지 | `[확정]` |
+| `SKELETON_FRAME` | 감지 앱 → 서버 → 담당자·보호자 앱 | `incidentId`, `deviceId`, `posture`, `lm` | 사건 모드의 실시간 좌표 | `[확정]` 종류, 용도 확대는 `[제안]` |
+| `SUBSCRIBE` / `UNSUBSCRIBE` | 담당자·보호자 앱 → 서버 | `incidentId`, `wsTicket` | 사건 채널 구독 | `[제안]` 추가 |
+| `INCIDENT_UPDATED` | 서버 → 담당자·보호자 앱 | `incidentId`, `status`, `step`, `updatedAt` | 화면 갱신 | `[확정]` |
+| `LIVE_CLOSED` | 서버 → 담당자·보호자 앱 | `incidentId`, `reason`(`TIME_OVER`·`INCIDENT_CLOSED`) | 열람 종료 | `[제안]` 추가 |
+
+- 감지 앱의 WebSocket이 끊겨 있으면 `INCIDENT_MODE_START`와 `STREAM_START`를 FCM 데이터 메시지로도 알립니다. `[확정]` (`006` C3) FCM에는 토큰을 싣지 않고 "지시 확인" 신호만 보내며, 감지 앱이 `GET /devices/{deviceId}/state`로 내용을 받아 옵니다. `[제안]`
+- 감지 앱이 다시 연결되면 서버가 현재 상태(사건 모드, 송출 지시)를 다시 보냅니다. `[제안]`
+- `INCIDENT_UPDATED`는 그 사건을 볼 권한이 있는 사용자에게만 보냅니다. 내용에 개인정보를 넣지 않습니다.
+
+## 6. FCM 데이터 메시지
+
+긴급 푸시는 데이터 메시지로 보내고 앱이 직접 알림을 띄웁니다. `[확정]` (`006` E-4)
+
+| 키 | 내용 | 대상 |
+|---|---|---|
+| `notificationId` | 알림 ID | 담당자·보호자 앱 |
+| `type` | `NotificationType` | 담당자·보호자 앱 |
+| `channel` | `EMERGENCY` 또는 `GENERAL` | 담당자·보호자 앱 |
+| `ackToken` | 도착 보고용 1회용 토큰 | 담당자·보호자 앱 |
+| `incidentId` / `reportId` | 눌렀을 때 열 화면의 대상 | 담당자·보호자 앱 |
+| `title`, `body` | 서버가 템플릿으로 만든 문구 (F-ESC-01의 표) | 담당자·보호자 앱 |
+| `command` | `CHECK_STATE` | 감지 앱 (WebSocket 보조 전달) |
+
+- `title`·`body`에 성명을 싣는 것은 보안 파트와 확인합니다. 싣지 않기로 하면 앱이 `notificationId`로 문구를 조회해 띄웁니다. `[결정 필요]`
+- 주소, 건강정보, 의심 점수는 싣지 않습니다.
+- 같은 `notificationId`의 메시지가 다시 오면 앱은 알림을 다시 띄우지 않습니다. `[확정]` (`010` 2절)
+
+## 7. 외부 연동
+
+| 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
+|---|---|---|---|---|
+| LLM | 워커 (보고서 큐) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄 | `LLM_PROVIDER=mock` 또는 로컬 Ollama | `[확정]` `002` |
+| FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입 | 콘솔 로그(가짜 구현) | `[확정]` `006` B |
+| SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
+| Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |
+| S3 | API·워커 | `data` 버킷. API 경유 업로드·다운로드 | 로컬 대체 저장소 | `[확정]` 인프라 3.10 |
+| LiveKit | API (토큰 발급·방 닫기), 감지 앱(송출), care-app(시청) | 서버 SDK, Android SDK, 웹 SDK | LiveKit 개발 모드 | `[확정]` `006` C |
+| 메일 | 워커 | SES 샌드박스 (검증된 주소만) | Mailpit | `[확정]` 인프라 3.11 |
+| Discord | 워커·DLQ 처리기 | 웹훅. 수신자는 인프라 | 콘솔 로그 | `[확정]` `006` A7·B4 |
+| 모의 119 | 워커·DLQ 처리기·API | 내부 HTTP 호출 | 같은 모의 서비스 | `[확정]` 인프라 3.11 |
