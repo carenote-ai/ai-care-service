@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "안부확인 기록 visitLog (초안)",
+  "version": "0.1-draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recipientCode",
+    "recipientName",
+    "careWorkerName",
+    "visitDate",
+    "startTime",
+    "endTime",
+    "serviceType",
+    "health",
+    "mealStatus",
+    "mealCount",
+    "medication",
+    "emotion",
+    "specialNote",
+    "memo",
+    "temperatureC",
+    "systolicBp",
+    "diastolicBp",
+    "fallRiskEnv",
+    "fireHeating",
+    "cameraStatus",
+    "callResult",
+    "missedCallCount",
+    "voiceAbnormality"
+  ],
+  "properties": {
+    "recipientCode": {
+      "type": "string"
+    },
+    "recipientName": {
+      "type": "string"
+    },
+    "careWorkerName": {
+      "type": "string"
+    },
+    "visitDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "startTime": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "endTime": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "serviceType": {
+      "enum": [
+        "VISIT",
+        "PHONE"
+      ]
+    },
+    "health": {
+      "enum": [
+        "GOOD",
+        "CAUTION",
+        "ABNORMAL",
+        null
+      ]
+    },
+    "mealStatus": {
+      "enum": [
+        "CONFIRMED",
+        "SKIPPED",
+        "UNKNOWN",
+        null
+      ]
+    },
+    "mealCount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "medication": {
+      "enum": [
+        "TAKEN",
+        "MISSED",
+        "NOT_APPLICABLE",
+        "UNKNOWN",
+        null
+      ]
+    },
+    "emotion": {
+      "enum": [
+        "STABLE",
+        "DEPRESSED_LONELY",
+        "CRISIS_MENTION",
+        null
+      ]
+    },
+    "specialNote": {
+      "enum": [
+        "NONE",
+        "PRESENT",
+        null
+      ]
+    },
+    "memo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 300
+    },
+    "temperatureC": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "systolicBp": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "diastolicBp": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "fallRiskEnv": {
+      "enum": [
+        "OK",
+        "NEEDS_FIX",
+        null
+      ]
+    },
+    "fireHeating": {
+      "enum": [
+        "OK",
+        "ABNORMAL",
+        null
+      ]
+    },
+    "cameraStatus": {
+      "enum": [
+        "OK",
+        "MISALIGNED",
+        "POWER_ISSUE",
+        null
+      ]
+    },
+    "callResult": {
+      "enum": [
+        "ANSWERED",
+        "MISSED",
+        null
+      ]
+    },
+    "missedCallCount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "voiceAbnormality": {
+      "enum": [
+        "NONE",
+        "SLURRED",
+        "DELAYED",
+        "OTHER",
+        null
+      ]
+    }
+  }
+}

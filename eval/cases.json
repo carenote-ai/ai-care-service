@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "0.1-draft",
+  "cases": [
+    {
+      "caseId": "N01",
+      "type": "normal",
+      "title": "방문, 전 항목 양호",
+      "input": "inputs/N01.pdf",
+      "expected": "expected/N01.json"
+    },
+    {
+      "caseId": "N02",
+      "type": "normal",
+      "title": "전화, 양호",
+      "input": "inputs/N02.pdf",
+      "expected": "expected/N02.json"
+    },
+    {
+      "caseId": "N03",
+      "type": "normal",
+      "title": "방문, 식사 거름과 복약 누락",
+      "input": "inputs/N03.pdf",
+      "expected": "expected/N03.json"
+    },
+    {
+      "caseId": "N04",
+      "type": "normal",
+      "title": "전화, 우울·고독",
+      "input": "inputs/N04.pdf",
+      "expected": "expected/N04.json"
+    },
+    {
+      "caseId": "N05",
+      "type": "normal",
+      "title": "방문, 건강 이상과 환경 문제",
+      "input": "inputs/N05.pdf",
+      "expected": "expected/N05.json"
+    },
+    {
+      "caseId": "N06",
+      "type": "normal",
+      "title": "전화, 발음 어눌",
+      "input": "inputs/N06.pdf",
+      "expected": "expected/N06.json"
+    },
+    {
+      "caseId": "N07",
+      "type": "normal",
+      "title": "방문, 위기 언급",
+      "input": "inputs/N07.pdf",
+      "expected": "expected/N07.json"
+    },
+    {
+      "caseId": "A01",
+      "type": "incomplete",
+      "title": "전화 2회 미수신",
+      "input": "inputs/A01.pdf",
+      "expected": "expected/A01.json"
+    },
+    {
+      "caseId": "A02",
+      "type": "ambiguous",
+      "title": "방문, 애매한 표현과 종료 시각 누락",
+      "input": "inputs/A02.pdf",
+      "expected": "expected/A02.json"
+    }
+  ]
+}

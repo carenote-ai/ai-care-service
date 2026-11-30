@@ -1,0 +1,46 @@
+{
+  "caseId": "N01",
+  "type": "normal",
+  "schemaVersion": "0.1-draft",
+  "record": {
+    "recipientCode": "TEST-S01",
+    "recipientName": "가상대상자01",
+    "careWorkerName": "가상지원사A",
+    "visitDate": "2026-12-01",
+    "startTime": "10:05",
+    "endTime": "10:40",
+    "serviceType": "VISIT",
+    "health": "GOOD",
+    "mealStatus": "CONFIRMED",
+    "mealCount": 2,
+    "medication": "TAKEN",
+    "emotion": "STABLE",
+    "specialNote": "NONE",
+    "memo": "아침과 점심을 드셨고 약도 드신 것을 약통으로 확인함. 경로당에 다녀오실 예정이라고 하심.",
+    "temperatureC": 36.4,
+    "systolicBp": 124,
+    "diastolicBp": 78,
+    "fallRiskEnv": "OK",
+    "fireHeating": "OK",
+    "cameraStatus": "OK",
+    "callResult": null,
+    "missedCallCount": null,
+    "voiceAbnormality": null
+  },
+  "review": {
+    "missing": [],
+    "ambiguous": []
+  },
+  "expectedFlags": [],
+  "summaryChecks": {
+    "mustInclude": [
+      "건강 양호",
+      "식사 2끼 확인",
+      "복약 확인"
+    ],
+    "mustNotInclude": [
+      "원문에 없는 사실",
+      "진단·처방 표현"
+    ]
+  }
+}

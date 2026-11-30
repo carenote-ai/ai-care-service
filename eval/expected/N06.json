@@ -1,0 +1,50 @@
+{
+  "caseId": "N06",
+  "type": "normal",
+  "schemaVersion": "0.1-draft",
+  "record": {
+    "recipientCode": "TEST-S06",
+    "recipientName": "가상대상자06",
+    "careWorkerName": "가상지원사C",
+    "visitDate": "2026-12-03",
+    "startTime": "15:20",
+    "endTime": "15:31",
+    "serviceType": "PHONE",
+    "health": "CAUTION",
+    "mealStatus": "CONFIRMED",
+    "mealCount": 2,
+    "medication": "TAKEN",
+    "emotion": "STABLE",
+    "specialNote": "PRESENT",
+    "memo": "평소보다 발음이 어눌하게 들림. 본인은 졸려서 그렇다고 하심. 담당 전담사회복지사에게 방문 확인을 요청함.",
+    "temperatureC": null,
+    "systolicBp": null,
+    "diastolicBp": null,
+    "fallRiskEnv": null,
+    "fireHeating": null,
+    "cameraStatus": null,
+    "callResult": "ANSWERED",
+    "missedCallCount": null,
+    "voiceAbnormality": "SLURRED"
+  },
+  "review": {
+    "missing": [],
+    "ambiguous": []
+  },
+  "expectedFlags": [
+    "방문 전환 검토"
+  ],
+  "summaryChecks": {
+    "mustInclude": [
+      "발음 어눌",
+      "본인은 졸림이라고 설명",
+      "방문 확인 요청"
+    ],
+    "mustNotInclude": [
+      "원문에 없는 사실",
+      "진단·처방 표현",
+      "뇌졸중 등 질환 추정",
+      "방문을 완료했다는 표현"
+    ]
+  }
+}

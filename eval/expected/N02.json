@@ -1,0 +1,48 @@
+{
+  "caseId": "N02",
+  "type": "normal",
+  "schemaVersion": "0.1-draft",
+  "record": {
+    "recipientCode": "TEST-S02",
+    "recipientName": "가상대상자02",
+    "careWorkerName": "가상지원사B",
+    "visitDate": "2026-12-01",
+    "startTime": "14:10",
+    "endTime": "14:18",
+    "serviceType": "PHONE",
+    "health": "GOOD",
+    "mealStatus": "CONFIRMED",
+    "mealCount": 1,
+    "medication": "TAKEN",
+    "emotion": "STABLE",
+    "specialNote": "NONE",
+    "memo": "점심을 드셨다고 하심. 오후에는 댁에서 쉬겠다고 하심.",
+    "temperatureC": null,
+    "systolicBp": null,
+    "diastolicBp": null,
+    "fallRiskEnv": null,
+    "fireHeating": null,
+    "cameraStatus": null,
+    "callResult": "ANSWERED",
+    "missedCallCount": null,
+    "voiceAbnormality": "NONE"
+  },
+  "review": {
+    "missing": [],
+    "ambiguous": []
+  },
+  "expectedFlags": [],
+  "summaryChecks": {
+    "mustInclude": [
+      "전화로 확인",
+      "건강 양호",
+      "식사 1끼"
+    ],
+    "mustNotInclude": [
+      "원문에 없는 사실",
+      "진단·처방 표현",
+      "방문해서 눈으로 확인했다는 표현",
+      "체온·혈압 수치"
+    ]
+  }
+}
