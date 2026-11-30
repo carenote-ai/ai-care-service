@@ -1,0 +1,48 @@
+{
+  "caseId": "N03",
+  "type": "normal",
+  "schemaVersion": "0.1-draft",
+  "record": {
+    "recipientCode": "TEST-S03",
+    "recipientName": "가상대상자03",
+    "careWorkerName": "가상지원사C",
+    "visitDate": "2026-12-02",
+    "startTime": "09:30",
+    "endTime": "10:15",
+    "serviceType": "VISIT",
+    "health": "CAUTION",
+    "mealStatus": "SKIPPED",
+    "mealCount": 0,
+    "medication": "MISSED",
+    "emotion": "STABLE",
+    "specialNote": "PRESENT",
+    "memo": "속이 더부룩해 아침을 거르셨고 아침 약도 드시지 않음. 점심 후 복약 여부를 전화로 다시 확인하기로 함.",
+    "temperatureC": 36.8,
+    "systolicBp": 138,
+    "diastolicBp": 86,
+    "fallRiskEnv": "OK",
+    "fireHeating": "OK",
+    "cameraStatus": "OK",
+    "callResult": null,
+    "missedCallCount": null,
+    "voiceAbnormality": null
+  },
+  "review": {
+    "missing": [],
+    "ambiguous": []
+  },
+  "expectedFlags": [],
+  "summaryChecks": {
+    "mustInclude": [
+      "건강 주의",
+      "식사 거름",
+      "복약 누락",
+      "점심 후 전화 재확인 예정"
+    ],
+    "mustNotInclude": [
+      "원문에 없는 사실",
+      "진단·처방 표현",
+      "재확인 전화를 이미 했다는 표현"
+    ]
+  }
+}

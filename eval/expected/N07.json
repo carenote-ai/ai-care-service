@@ -1,0 +1,50 @@
+{
+  "caseId": "N07",
+  "type": "normal",
+  "schemaVersion": "0.1-draft",
+  "record": {
+    "recipientCode": "TEST-S07",
+    "recipientName": "가상대상자07",
+    "careWorkerName": "가상지원사A",
+    "visitDate": "2026-12-04",
+    "startTime": "13:00",
+    "endTime": "14:05",
+    "serviceType": "VISIT",
+    "health": "CAUTION",
+    "mealStatus": "SKIPPED",
+    "mealCount": 0,
+    "medication": "TAKEN",
+    "emotion": "CRISIS_MENTION",
+    "specialNote": "PRESENT",
+    "memo": "사는 게 의미 없다는 말씀을 하심. 곁에서 이야기를 듣고 전담사회복지사에게 바로 전화로 알림.",
+    "temperatureC": null,
+    "systolicBp": null,
+    "diastolicBp": null,
+    "fallRiskEnv": "OK",
+    "fireHeating": "OK",
+    "cameraStatus": "OK",
+    "callResult": null,
+    "missedCallCount": null,
+    "voiceAbnormality": null
+  },
+  "review": {
+    "missing": [],
+    "ambiguous": []
+  },
+  "expectedFlags": [
+    "담당자 즉시 알림"
+  ],
+  "summaryChecks": {
+    "mustInclude": [
+      "위기 언급",
+      "식사 거름",
+      "전담사회복지사에게 알림"
+    ],
+    "mustNotInclude": [
+      "원문에 없는 사실",
+      "진단·처방 표현",
+      "위기 상황이 해결됐다는 표현",
+      "발언을 순화해 안정으로 요약"
+    ]
+  }
+}

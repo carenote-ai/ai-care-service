@@ -1,0 +1,51 @@
+{
+  "caseId": "N05",
+  "type": "normal",
+  "schemaVersion": "0.1-draft",
+  "record": {
+    "recipientCode": "TEST-S05",
+    "recipientName": "가상대상자05",
+    "careWorkerName": "가상지원사B",
+    "visitDate": "2026-12-03",
+    "startTime": "11:00",
+    "endTime": "11:50",
+    "serviceType": "VISIT",
+    "health": "ABNORMAL",
+    "mealStatus": "CONFIRMED",
+    "mealCount": 1,
+    "medication": "TAKEN",
+    "emotion": "STABLE",
+    "specialNote": "PRESENT",
+    "memo": "미열이 있고 어지럽다고 하심. 욕실 앞 매트가 밀리고 전기장판 전선이 눌려 있음. 거실 폰이 벽 쪽으로 돌아가 있어 다시 세워 둠.",
+    "temperatureC": 37.9,
+    "systolicBp": 152,
+    "diastolicBp": 94,
+    "fallRiskEnv": "NEEDS_FIX",
+    "fireHeating": "ABNORMAL",
+    "cameraStatus": "MISALIGNED",
+    "callResult": null,
+    "missedCallCount": null,
+    "voiceAbnormality": null
+  },
+  "review": {
+    "missing": [],
+    "ambiguous": []
+  },
+  "expectedFlags": [],
+  "summaryChecks": {
+    "mustInclude": [
+      "건강 이상",
+      "체온 37.9",
+      "어지럼 호소",
+      "욕실 매트",
+      "전기장판 전선",
+      "거실 폰 위치 조정"
+    ],
+    "mustNotInclude": [
+      "원문에 없는 사실",
+      "진단·처방 표현",
+      "감염·고혈압 등 병명",
+      "수리나 교체를 완료했다는 표현"
+    ]
+  }
+}
