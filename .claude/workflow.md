@@ -4,10 +4,11 @@
 
 - 저장소: carenote-ai/ai-care-service
 - 기본 브랜치: main
-- 먼저 따를 규칙 문서: `CONTRIBUTING.md`, `docs/00-common/개발_작업_가이드.md`, `docs/00-common/공통_규약.md` (`docs/00-common/`은 PR #15가 병합되기 전에는 main에 없다. 그때까지는 `origin/docs/#14-common-rules` 브랜치에서 읽는다)
+- 먼저 따를 규칙 문서: `CONTRIBUTING.md`, `docs/00-common/개발_작업_가이드.md`, `docs/00-common/공통_규약.md`
 - 브랜치 이름: `종류/#이슈번호-짧은설명` (종류: feat, fix, refactor, docs, test, chore, contract, infra, sec)
 - 커밋·PR 제목: `종류: 내용 (#이슈)`
 - 이슈 지시 절 이름: `할 일` (루프의 "실행 프롬프트"는 이 절이다)
+- PR 본문: `.github/pull_request_template.md`의 절을 그대로 쓴다. 루프의 "완료 조건 대조", "실행하지 못한 검증", 사람이 할 일은 "확인 방법" 절 아래에 적는다.
 - 이슈 제목 상태 태그: 사용 안 함 (본문의 상태 줄만 바꾼다)
 - 답변 언어: 한국어
 
@@ -21,7 +22,7 @@
 
 - 규칙 이슈: 만들지 않음 (원본 규칙 문서를 쓴다)
 - 마스터 이슈: #11
-- 데일리 스크럼: 매일 15:00(한국 시간). 각자 `scrum-note` 형식의 텍스트를 노션에 직접 붙여 넣는다. AI는 노션에 대신 올리지 않는다
+- 데일리 스크럼: 월요일을 제외한 매일 15:00(한국 시간). 월요일은 09:30 전체 회의를 하고, 오후는 필요할 때만 한다. 각자 `scrum-note` 형식의 텍스트를 노션에 직접 붙여 넣는다. AI는 노션에 대신 올리지 않는다
 
 ## 담당자와 허용 작성자
 
@@ -56,7 +57,7 @@
 
 - 병합은 사람이 한다. 루프와 AI는 병합하지 않는다.
 - 일반 PR은 작성자가 확인하고 "본인 확인 완료" 댓글을 남긴 뒤 병합한다. **AI는 이 댓글을 대신 달지 않는다.**
-- 공통 약속을 바꾸는 PR은 작성자가 아닌 팀원 1명의 승인이 필요하다. 대상: `packages/contracts/`, 이벤트 JSON, API 명세, DB 구조, `config/`, 역할·권한, `infra/`, `.github/workflows/`, `CONTRIBUTING.md`, `docs/00-common/`, `CLAUDE.md`
+- 공통 약속을 바꾸는 PR은 작성자가 아닌 팀원 1명의 승인이 필요하다. 대상: `packages/contracts/`, 이벤트 JSON, API 명세, DB 구조, `config/`, 역할·권한, `infra/`, `.github/workflows/`, `CONTRIBUTING.md`, `docs/00-common/`, `CLAUDE.md`, `.claude/`
 - `packages/contracts` 변경은 기능 PR과 섞지 않고 별도 PR로 먼저 올린다.
 
 ## 사람 승인 필요 (루프는 `확인필요`로 올린다)
