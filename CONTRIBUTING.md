@@ -6,7 +6,7 @@
 2. 최신 `main`에서 작업 브랜치를 만듭니다.
 3. 작게 커밋하고 push합니다.
 4. PR(Pull Request, 변경 검토 요청)을 만듭니다.
-5. 다른 팀원 1명이 승인하면 병합합니다.
+5. [병합 규칙](#병합-규칙)에 따라 병합합니다.
 
 ```bash
 git switch main
@@ -17,24 +17,48 @@ git pull --ff-only
 ```
 
 ```bash
-git switch -c feat/이름/주제
+git switch -c "feat/#12-alert-chain"
 ```
 
 ## 브랜치 이름
 
-`종류/이름/주제` 형식을 씁니다. 예: `feat/jinsu/alert-chain`
+`종류/#이슈번호-짧은설명` 형식을 씁니다. 예: `feat/#12-incident-action-api`
 
 | 종류 | 용도 |
 |---|---|
 | `feat` | 기능 추가 |
 | `fix` | 오류 수정 |
+| `refactor` | 동작을 바꾸지 않는 구조 개선 |
 | `docs` | 문서 |
+| `test` | 테스트 |
+| `chore` | 설정·정리 작업 |
+| `contract` | 공통 형식(`packages/contracts`) 변경 |
 | `infra` | 배포·모니터링 |
 | `sec` | 보안 검증·가드레일 |
 
 ## 커밋 메시지
 
-`종류: 한 줄 설명` 형식을 씁니다. 예: `feat: 안부확인 입력 폼 추가`
+`종류: 내용 (#이슈)` 형식을 씁니다. 예: `feat: 사건 조치 기록 API (#12)`
+
+PR 제목도 같은 형식을 쓰고, 이슈 1개는 PR 1개로 만듭니다.
+
+## 병합 규칙
+
+| PR 내용 | 병합 조건 |
+|---|---|
+| 일반 PR | 작성자가 확인하고 "본인 확인 완료" 댓글을 남긴 뒤 병합할 수 있습니다. 승인은 선택입니다. |
+| 공통 약속을 바꾸는 PR | 작성자가 아닌 팀원 1명의 승인(Approve)이 필요합니다. |
+
+공통 약속은 다음 항목입니다.
+
+- 데이터 형식: `packages/contracts/`, 이벤트 JSON, API 명세, DB 구조
+- 설정값: `config/`
+- 역할·권한
+- 인프라: `infra/`, `.github/workflows/`
+- 작업 규칙: `CONTRIBUTING.md`, `docs/00-common/`, `CLAUDE.md`
+
+- 한 PR에 일반 변경과 공통 약속 변경이 섞이면 승인이 필요합니다.
+- 승인은 팀원 누구든 할 수 있습니다. 본인 PR은 본인이 승인할 수 없습니다.
 
 ## `main` 보호
 
@@ -42,7 +66,7 @@ git switch -c feat/이름/주제
 
 - `main`에 직접 push하지 않습니다.
 - force push(이력 덮어쓰기)를 하지 않습니다.
-- 승인 없이 병합하지 않습니다.
+- 공통 약속을 바꾸는 PR은 승인 없이 병합하지 않습니다.
 
 ## 공통 약속을 바꿀 때
 
@@ -52,6 +76,8 @@ git switch -c feat/이름/주제
 - API 명세
 - 역할·권한
 - `config/detection.yaml`
+
+이름·형식 규칙은 [공통 규약](docs/00-common/공통_규약.md)을 따릅니다. 형식을 바꿀 때는 `packages/contracts`를 먼저 바꾸는 PR을 올립니다.
 
 ## 비밀값
 
