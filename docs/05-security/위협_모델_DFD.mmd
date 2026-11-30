@@ -1,0 +1,102 @@
+---
+config:
+  layout: elk
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
+flowchart LR
+  subgraph HOME["대상자 댁 (물리 접근 가능, 비신뢰)"]
+    DEV["감지 앱 × n대<br/>Kotlin 네이티브 · MediaPipe·LiveKit SDK<br/>포그라운드 서비스, 디바이스 토큰"]
+  end
+
+  subgraph CLIENT["사용자 앱·브라우저 (비신뢰)"]
+    STAFF["담당자 앱 (Capacitor)<br/>생활지원사·사회복지사<br/>1·2차 배정, 입력 임시 저장"]
+    GUARD["보호자 앱 (담당자 앱과 같은 앱)<br/>초대 코드 가입, 안내만"]
+    ADMIN["관리자 웹 PC<br/>시연 영상은 브라우저에서 처리"]
+  end
+
+  subgraph K8S["AWS Kubernetes 클러스터 (신뢰)"]
+    ING["Ingress (TLS)"]
+    API["API 서버<br/>권한·승인·체인·토큰·자동 신고"]
+    GR["가드레일 모듈<br/>업로드·입력·출력·전달"]
+    PDF["PDF 처리<br/>텍스트 추출"]
+    Q[("SQS<br/>보고서용 · 긴급용")]
+    NOTI["알림 워커<br/>FCM 발송"]
+    DLQP["DLQ 처리기<br/>메시지 종류·단계 확인<br/>2차 발송 실패 → 즉시 119"]
+    W["분석 워커<br/>구조화·요약·누락 항목 정리"]
+    REDIS[("Redis<br/>최신 좌표 TTL 10분, pub/sub<br/>영속화 없음")]
+    DB[("DB<br/>상세 주소·전화번호 암호화")]
+    ST[("업로드 저장소<br/>S3 data, KMS")]
+    CFG[["설정 파일<br/>detection.yaml · 입력 항목 정의"]]
+    SEC[["Secrets Manager → K8s Secret"]]
+    MEDIA["미디어 서버 (LiveKit)<br/>WebRTC 중계, 녹화 컴포넌트 없음"]
+    subgraph AI["AI 모델 (비신뢰 출력)"]
+      LITE["LiteLLM 프록시<br/>자동 전환, 마스터 키"]
+      LLM["vLLM (GPU, 시연·테스트 기간)"]
+    end
+    MON["Prometheus · Grafana · Loki<br/>로그는 S3 obs 14일"]
+    ARGO["ArgoCD"]
+  end
+
+  subgraph EXTAI["외부 AI 서비스 (AWS 관리형)"]
+    BED["Bedrock<br/>Nova Lite · Haiku (상시, 교차 리전)"]
+  end
+
+  subgraph EXT["외부 전달 채널 (비신뢰)"]
+    FCM["푸시 서버 (FCM)"]
+    MAIL["기관 메일<br/>전달처 미정"]
+    DISC["Discord<br/>운영·장애 알림"]
+    E119["119 (모의)"]
+  end
+
+  subgraph CICD["CI/CD"]
+    GH["GitHub Actions<br/>빌드 · Terraform 매일 원복·삭제"]
+    REG["ECR<br/>SHA 태그 불변, 푸시 스캔"]
+    DEP[("배포 저장소<br/>ai-care-deploy")]
+    TF[("Terraform state (S3)")]
+  end
+
+  DEV <-- "TB-1 디바이스 토큰, 1시간 묶음 좌표, 즉시 이벤트, heartbeat, WebSocket(송출 신호, 장애 시 좌표)" --> ING
+  DEV -- "TB-12 사건 시 영상 (동의 대상자)" --> MEDIA
+  STAFF -- "TB-2 PDF, 폼, 반려 사유, 승인, 조치" --> ING
+  ADMIN -- "TB-3 가입 승인, QR 발급, 배정, 설정, 응급 정책" --> ING
+  GUARD -- "TB-4 초대 코드, 로그인, 확인, 열람 요청" --> ING
+  STAFF -. "TB-8 링크로 실시간 열람 (WebSocket)" .-> ING
+  GUARD -. "TB-8 링크로 실시간 열람 (WebSocket)" .-> ING
+  ING --> API
+  API --> GR
+  GR --> PDF --> ST
+  API --> DB
+  API -- "최신 좌표 저장·발행" --> REDIS
+  REDIS -. "구독 (API Pod 전체)" .-> API
+  API -- "아웃박스" --> Q
+  Q --> W
+  Q --> NOTI
+  Q -. "3회 처리 실패" .-> DLQP
+  CFG -. "읽기" .-> API
+  W -- "TB-5 추출 텍스트, 반려 사유, 프롬프트" --> LITE
+  LITE -. "GPU 켜져 있으면 우선" .-> LLM
+  LITE -- "TB-5 상시 경로 (기록이 외부로)" --> BED
+  LITE -- "TB-5 생성 결과" --> W
+  W --> GR
+  NOTI -- "TB-6 사건 ID, 확인 필요, 링크 (데이터 메시지)" --> FCM
+  FCM --> STAFF
+  FCM --> GUARD
+  API -- "TB-7 기관용 사건 보고서" --> MAIL
+  API -- "TB-11 이름, 상세 주소, 나이·성별, 시각" --> E119
+  DLQP -- "TB-11 즉시 전환" --> E119
+  DLQP -. "TB-10 실패 알림" .-> DISC
+  API -- "송출·시청 토큰 발급, 방 삭제" --> MEDIA
+  MEDIA -. "webhook 입장·퇴장 (서명)" .-> API
+  MEDIA -- "TB-12 영상 중계" --> STAFF
+  MEDIA -- "TB-12 영상 중계" --> GUARD
+  GH -- "TB-9 이미지" --> REG
+  GH -- "TB-9 이미지 태그 갱신" --> DEP
+  DEP -- "TB-9 매니페스트 (GitOps)" --> ARGO
+  GH -- "TB-9 클러스터 생성·삭제 (OIDC)" --> TF
+  SEC -. "주입" .-> API
+  SEC -. "주입" .-> W
+  SEC -. "주입" .-> LITE
+  API -. "TB-10 보안 이벤트 로그" .-> MON
+  MON -- "TB-10 장애 알림" --> DISC
