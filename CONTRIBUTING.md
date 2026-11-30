@@ -17,24 +17,30 @@ git pull --ff-only
 ```
 
 ```bash
-git switch -c feat/이름/주제
+git switch -c "feat/#12-alert-chain"
 ```
 
 ## 브랜치 이름
 
-`종류/이름/주제` 형식을 씁니다. 예: `feat/jinsu/alert-chain`
+`종류/#이슈번호-짧은설명` 형식을 씁니다. 예: `feat/#12-incident-action-api`
 
 | 종류 | 용도 |
 |---|---|
 | `feat` | 기능 추가 |
 | `fix` | 오류 수정 |
+| `refactor` | 동작을 바꾸지 않는 구조 개선 |
 | `docs` | 문서 |
+| `test` | 테스트 |
+| `chore` | 설정·정리 작업 |
+| `contract` | 공통 형식(`packages/contracts`) 변경 |
 | `infra` | 배포·모니터링 |
 | `sec` | 보안 검증·가드레일 |
 
 ## 커밋 메시지
 
-`종류: 한 줄 설명` 형식을 씁니다. 예: `feat: 안부확인 입력 폼 추가`
+`종류: 내용 (#이슈)` 형식을 씁니다. 예: `feat: 사건 조치 기록 API (#12)`
+
+PR 제목도 같은 형식을 쓰고, 이슈 1개는 PR 1개로 만듭니다.
 
 ## `main` 보호
 
@@ -52,6 +58,8 @@ git switch -c feat/이름/주제
 - API 명세
 - 역할·권한
 - `config/detection.yaml`
+
+이름·형식 규칙은 [공통 규약](docs/00-common/공통_규약.md)을 따릅니다. 형식을 바꿀 때는 `packages/contracts`를 먼저 바꾸는 PR을 올립니다.
 
 ## 비밀값
 

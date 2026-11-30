@@ -2,6 +2,7 @@
 
 | 폴더 | 내용 | 담당 |
 |---|---|---|
+| [00-common](00-common/) | 개발 작업 가이드, 공통 규약 (작업 전 필독) | 전원 |
 | [01-planning](01-planning/) | 기획서, 결정사항, 일정 | 전원 |
 | [02-requirements](02-requirements/) | 역할·권한, 입력 항목, 보고서 양식 | 풀스택 |
 | [03-design](03-design/) | 아키텍처, 이벤트 JSON, API, DB | 풀스택 |
