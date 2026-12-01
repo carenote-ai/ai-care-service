@@ -1,0 +1,351 @@
+# IAM: Pod Identity 역할(인프라 3.17), GitHub OIDC 역할(3.13)
+# 역할은 영구 묶음에 두고, 클러스터와의 연결(Pod Identity association)은 일회용 묶음이 매일 만듭니다.
+
+locals {
+  account_id = data.aws_caller_identity.current.account_id
+  partition  = data.aws_partition.current.partition
+
+  github_sub_main = "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main"
+
+  # bootstrap 묶음이 만든 state 버킷 이름 규칙과 같습니다(infra/terraform/bootstrap)
+  state_bucket = "ai-care-tfstate-${local.account_id}"
+
+  # ServiceAccount 1개 = 역할 1개. 키는 역할 이름 ai-care-<키>
+  pod_policies = {
+    api               = data.aws_iam_policy_document.api.json
+    worker-emergency  = data.aws_iam_policy_document.worker_emergency.json
+    worker-regular    = data.aws_iam_policy_document.worker_regular.json
+    dlq-handler       = data.aws_iam_policy_document.dlq_handler.json
+    report-cronjob    = data.aws_iam_policy_document.report_cronjob.json
+    keda-operator     = data.aws_iam_policy_document.keda_operator.json
+    litellm           = data.aws_iam_policy_document.litellm.json
+    vllm              = data.aws_iam_policy_document.vllm.json
+    external-secrets  = data.aws_iam_policy_document.external_secrets.json
+    observability-obs = data.aws_iam_policy_document.obs_rw.json # loki, tempo 공용
+    grafana           = data.aws_iam_policy_document.grafana.json
+    external-dns      = data.aws_iam_policy_document.external_dns.json
+    lb-controller     = file("${path.module}/policies/aws-load-balancer-controller.json")
+  }
+}
+
+data "aws_partition" "current" {}
+
+data "aws_kms_alias" "state" {
+  name = "alias/ai-care-tfstate"
+}
+
+# --- Pod Identity 공통 신뢰 정책: EKS Pod Identity 서비스만, 우리 계정에서만 ---
+data "aws_iam_policy_document" "pod_trust" {
+  statement {
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+    principals {
+      type        = "Service"
+      identifiers = ["pods.eks.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+  }
+}
+
+resource "aws_iam_role" "pod" {
+  for_each           = local.pod_policies
+  name               = "ai-care-${each.key}"
+  assume_role_policy = data.aws_iam_policy_document.pod_trust.json
+}
+
+resource "aws_iam_role_policy" "pod" {
+  for_each = local.pod_policies
+  name     = "ai-care-${each.key}"
+  role     = aws_iam_role.pod[each.key].id
+  policy   = each.value
+}
+
+# EBS CSI 컨트롤러는 AWS 관리형 정책을 씁니다(Prometheus 볼륨 붙이기·떼기)
+resource "aws_iam_role" "ebs_csi" {
+  name               = "ai-care-ebs-csi-controller"
+  assume_role_policy = data.aws_iam_policy_document.pod_trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "ebs_csi" {
+  role       = aws_iam_role.ebs_csi.name
+  policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
+}
+
+# --- 권한 정책 (3.17 표) ---
+locals {
+  data_objects   = "${aws_s3_bucket.data.arn}/*"
+  kms_data_use   = ["kms:Decrypt", "kms:GenerateDataKey"]
+  sqs_consume    = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes", "sqs:GetQueueUrl"]
+  sqs_send       = ["sqs:SendMessage", "sqs:GetQueueUrl"]
+  bedrock_models = ["amazon.nova-lite-v1:0", "anthropic.claude-haiku-*"]
+}
+
+data "aws_iam_policy_document" "api" {
+  statement {
+    sid       = "DataBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.data.arn]
+  }
+  statement {
+    sid       = "DataObjectsRW"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [local.data_objects]
+  }
+  statement {
+    sid       = "DataKms"
+    actions   = local.kms_data_use
+    resources = [aws_kms_key.service.arn]
+  }
+  statement {
+    sid       = "OutboxSend"
+    actions   = local.sqs_send
+    resources = [aws_sqs_queue.emergency.arn, aws_sqs_queue.report.arn]
+  }
+}
+
+data "aws_iam_policy_document" "worker_emergency" {
+  statement {
+    sid       = "EmergencyConsumeAndRequeue"
+    actions   = distinct(concat(local.sqs_consume, local.sqs_send))
+    resources = [aws_sqs_queue.emergency.arn]
+  }
+}
+
+data "aws_iam_policy_document" "worker_regular" {
+  statement {
+    sid       = "DataBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.data.arn]
+  }
+  statement {
+    sid       = "DataObjectsRead"
+    actions   = ["s3:GetObject"]
+    resources = [local.data_objects]
+  }
+  statement {
+    sid       = "DataKms"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.service.arn]
+  }
+  statement {
+    sid       = "ReportConsume"
+    actions   = local.sqs_consume
+    resources = [aws_sqs_queue.report.arn]
+  }
+  # SES v2 SendEmail(Raw)는 ses:SendEmail·ses:SendRawEmail 권한을 봅니다.
+  # 샌드박스에서는 수신자 검증 identity도 권한 대상이라 identity/* 로 두고, 발신 주소를 우리 도메인으로 제한합니다.
+  statement {
+    sid       = "SesSendFromOurDomain"
+    actions   = ["ses:SendEmail", "ses:SendRawEmail"]
+    resources = ["arn:${local.partition}:ses:${var.region}:${local.account_id}:identity/*"]
+    condition {
+      test     = "StringLike"
+      variable = "ses:FromAddress"
+      values   = ["*@${var.domain_name}"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "dlq_handler" {
+  statement {
+    sid       = "EmergencyDlqConsume"
+    actions   = local.sqs_consume
+    resources = [aws_sqs_queue.emergency_dlq.arn]
+  }
+}
+
+data "aws_iam_policy_document" "report_cronjob" {
+  statement {
+    sid       = "ReportSend"
+    actions   = local.sqs_send
+    resources = [aws_sqs_queue.report.arn]
+  }
+}
+
+data "aws_iam_policy_document" "keda_operator" {
+  statement {
+    sid       = "ReportQueueDepth"
+    actions   = ["sqs:GetQueueAttributes"]
+    resources = [aws_sqs_queue.report.arn]
+  }
+}
+
+# Nova Lite(Geo 교차 리전), Claude Haiku(Global 교차 리전)만 호출합니다(3.6).
+# 교차 리전 추론은 다른 리전의 foundation-model로 라우팅되므로 모델 ARN의 리전은 *입니다.
+# 정확한 추론 프로필 ID는 모델 접근 신청 뒤 구축 시 확인합니다.
+data "aws_iam_policy_document" "litellm" {
+  statement {
+    sid     = "InvokeAllowedModels"
+    actions = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources = concat(
+      [for m in local.bedrock_models : "arn:${local.partition}:bedrock:*::foundation-model/${m}"],
+      [for m in local.bedrock_models : "arn:${local.partition}:bedrock:${var.region}:${local.account_id}:inference-profile/*.${m}"],
+    )
+  }
+}
+
+data "aws_iam_policy_document" "vllm" {
+  statement {
+    sid       = "ModelsList"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.models.arn]
+  }
+  statement {
+    sid       = "ModelsRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.models.arn}/*"]
+  }
+}
+
+data "aws_iam_policy_document" "external_secrets" {
+  statement {
+    sid     = "ReadAppSecrets"
+    actions = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [
+      "arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:ai-care/*",
+      # RDS가 만든 마스터 비밀(이름이 rds!db-... 라 ai-care/* 에 안 걸림)
+      aws_db_instance.main.master_user_secret[0].secret_arn,
+    ]
+  }
+  statement {
+    sid       = "DecryptSecrets"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.service.arn]
+  }
+}
+
+data "aws_iam_policy_document" "obs_rw" {
+  statement {
+    sid       = "ObsList"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.obs.arn]
+  }
+  statement {
+    sid       = "ObsObjectsRW"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.obs.arn}/*"]
+  }
+}
+
+# CloudWatch 지표 조회는 리소스 단위 권한을 지원하지 않아 * 입니다.
+data "aws_iam_policy_document" "grafana" {
+  statement {
+    sid       = "ReadMetrics"
+    actions   = ["cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics", "cloudwatch:ListMetrics"]
+    resources = ["*"]
+  }
+}
+
+data "aws_iam_policy_document" "external_dns" {
+  statement {
+    sid       = "ChangeOurZone"
+    actions   = ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets", "route53:ListTagsForResources"]
+    resources = [aws_route53_zone.main.arn]
+  }
+  # 영역 목록 조회는 리소스 단위 권한을 지원하지 않아 * 입니다.
+  statement {
+    sid       = "ListZones"
+    actions   = ["route53:ListHostedZones"]
+    resources = ["*"]
+  }
+}
+
+# --- GitHub Actions OIDC (3.13) ---
+resource "aws_iam_openid_connect_provider" "github" {
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+# 우리 저장소의 main 브랜치에서 실행된 워크플로만 (schedule·workflow_dispatch도 main이면 같은 sub)
+data "aws_iam_policy_document" "github_main_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = [local.github_sub_main]
+    }
+  }
+}
+
+# ① ECR 푸시 역할: 우리 저장소들에만 푸시
+resource "aws_iam_role" "github_ecr_push" {
+  name               = "ai-care-github-ecr-push"
+  assume_role_policy = data.aws_iam_policy_document.github_main_trust.json
+}
+
+data "aws_iam_policy_document" "github_ecr_push" {
+  # 로그인 토큰 발급은 리소스 단위 권한을 지원하지 않아 * 입니다.
+  statement {
+    sid       = "EcrLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    sid = "PushOurRepos"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+      "ecr:BatchGetImage",
+    ]
+    resources = [for r in aws_ecr_repository.this : r.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "github_ecr_push" {
+  name   = "ai-care-github-ecr-push"
+  role   = aws_iam_role.github_ecr_push.id
+  policy = data.aws_iam_policy_document.github_ecr_push.json
+}
+
+# ② Terraform 역할: 매일 원복·삭제 워크플로 전용.
+# 지금은 신뢰 정책과 state 접근, RDS 시작·정지만 둡니다.
+# 일회용 묶음(EKS·노드·NAT)에 필요한 권한은 tf-ephemeral에서 확정해 추가하고, 보안팀 검토를 받습니다.
+resource "aws_iam_role" "github_terraform" {
+  name               = "ai-care-github-terraform"
+  assume_role_policy = data.aws_iam_policy_document.github_main_trust.json
+}
+
+data "aws_iam_policy_document" "github_terraform" {
+  statement {
+    sid       = "StateList"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:${local.partition}:s3:::${local.state_bucket}"]
+  }
+  statement {
+    sid       = "StateObjects"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["arn:${local.partition}:s3:::${local.state_bucket}/*"]
+  }
+  statement {
+    sid       = "StateKms"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [data.aws_kms_alias.state.target_key_arn]
+  }
+  statement {
+    sid       = "RdsStartStop"
+    actions   = ["rds:StartDBInstance", "rds:StopDBInstance", "rds:DescribeDBInstances"]
+    resources = [aws_db_instance.main.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "github_terraform" {
+  name   = "ai-care-github-terraform"
+  role   = aws_iam_role.github_terraform.id
+  policy = data.aws_iam_policy_document.github_terraform.json
+}
