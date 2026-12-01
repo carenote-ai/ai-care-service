@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1060" viewBox="0 0 1200 1060" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/></marker></defs>
+<rect width="1200" height="1060" fill="#ffffff"/>
+<text x="600" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">AI 안심돌봄 — 데이터 흐름 한눈에 보기</text>
+<rect x="20" y="60" width="270" height="120" rx="14" fill="#fef9c3" stroke="#a16207" stroke-width="1.5"/>
+<text x="34" y="84" font-size="14" font-weight="700" fill="#a16207">어르신 댁</text>
+<rect x="20" y="210" width="270" height="380" rx="14" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+<text x="34" y="234" font-size="14" font-weight="700" fill="#0369a1">사용자</text>
+<rect x="350" y="60" width="500" height="530" rx="14" fill="#f1f5f9" stroke="#334155" stroke-width="1.5"/>
+<text x="364" y="84" font-size="14" font-weight="700" fill="#334155">우리 서버 (AWS)</text>
+<rect x="910" y="60" width="270" height="530" rx="14" fill="#fce7f3" stroke="#9d174d" stroke-width="1.5"/>
+<text x="924" y="84" font-size="14" font-weight="700" fill="#9d174d">외부 서비스</text>
+<rect x="45" y="100" width="220" height="60" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="155.0" y="126.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">감지 폰</text>
+<text x="155.0" y="145.0" text-anchor="middle" font-size="12" fill="#475569">카메라 → 관절 좌표만 전송</text>
+<rect x="45" y="250" width="220" height="60" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="155.0" y="276.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">담당자 앱</text>
+<text x="155.0" y="295.0" text-anchor="middle" font-size="12" fill="#475569">생활지원사 · 사회복지사</text>
+<rect x="45" y="370" width="220" height="60" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="155.0" y="396.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">보호자 앱</text>
+<text x="155.0" y="415.0" text-anchor="middle" font-size="12" fill="#475569">안내 · 보호자용 보고서</text>
+<rect x="45" y="490" width="220" height="60" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="155.0" y="516.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">관리자 웹</text>
+<text x="155.0" y="535.0" text-anchor="middle" font-size="12" fill="#475569">가입 승인 · 배정 · 설정</text>
+<rect x="390" y="95" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="500.0" y="119.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">영상 중계 서버</text>
+<text x="500.0" y="138.0" text-anchor="middle" font-size="12" fill="#475569">사건 때만 · 저장 안 함</text>
+<rect x="390" y="250" width="220" height="70" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="500.0" y="281.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">API 서버</text>
+<text x="500.0" y="300.0" text-anchor="middle" font-size="12" fill="#475569">권한 확인 · 알림 체인 · 119 판단</text>
+<rect x="390" y="420" width="220" height="70" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="500.0" y="451.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">워커</text>
+<text x="500.0" y="470.0" text-anchor="middle" font-size="12" fill="#475569">알림 발송 · 보고서 생성</text>
+<rect x="390" y="520" width="220" height="54" rx="9" fill="#f8fafc" stroke="#334155" stroke-width="1.4"/>
+<text x="500.0" y="543.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">DB · 저장소</text>
+<text x="500.0" y="562.0" text-anchor="middle" font-size="12" fill="#475569">주소·전화번호 암호화</text>
+<rect x="935" y="100" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="1045.0" y="124.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">119 (모의)</text>
+<text x="1045.0" y="143.0" text-anchor="middle" font-size="12" fill="#475569">자동 신고</text>
+<rect x="935" y="200" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="1045.0" y="224.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">기관 메일</text>
+<text x="1045.0" y="243.0" text-anchor="middle" font-size="12" fill="#475569">승인된 보고서만</text>
+<rect x="935" y="330" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="1045.0" y="354.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">AI (Bedrock)</text>
+<text x="1045.0" y="373.0" text-anchor="middle" font-size="12" fill="#475569">보고서 문장 작성</text>
+<rect x="935" y="470" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+<text x="1045.0" y="494.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">푸시 (FCM)</text>
+<text x="1045.0" y="513.0" text-anchor="middle" font-size="12" fill="#475569">Google 서버 경유</text>
+<path d="M265,140 L390,268" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="320" cy="190" r="13" fill="#1d4ed8"/>
+<text x="320" y="195" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">1</text>
+<path d="M500,320 L500,420" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="500" cy="370" r="13" fill="#1d4ed8"/>
+<text x="500" y="375" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">2</text>
+<path d="M610,470 L935,496" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="760" cy="470" r="13" fill="#1d4ed8"/>
+<text x="760" y="475" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">3</text>
+<path d="M1045,526 L1045,620 L310,620 L310,280 L265,280" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+<path d="M310,400 L265,400" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+<circle cx="680" cy="620" r="13" fill="#1d4ed8"/>
+<text x="680" y="625" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">3</text>
+<path d="M265,270 L390,276" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="330" cy="262" r="13" fill="#1d4ed8"/>
+<text x="330" y="267" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">4</text>
+<path d="M610,265 C760,180 820,130 935,128" fill="none" stroke="#b91c1c" stroke-width="1.8" marker-end="url(#arr)"/>
+<circle cx="760" cy="178" r="13" fill="#b91c1c"/>
+<text x="760" y="183" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">5</text>
+<path d="M265,120 L390,123" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+<path d="M430,151 L250,250" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+<circle cx="330" cy="113" r="13" fill="#1d4ed8"/>
+<text x="330" y="118" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">6</text>
+<path d="M610,445 L935,358" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="770" cy="402" r="13" fill="#1d4ed8"/>
+<text x="770" y="407" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">7</text>
+<path d="M610,300 C760,290 840,228 935,228" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="860" cy="245" r="13" fill="#1d4ed8"/>
+<text x="860" y="250" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">8</text>
+<path d="M265,390 L390,300" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="335" cy="345" r="13" fill="#1d4ed8"/>
+<text x="335" y="350" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">9</text>
+<path d="M265,520 L390,310" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="335" cy="455" r="13" fill="#1d4ed8"/>
+<text x="335" y="460" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">10</text>
+<path d="M500,490 L500,520" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<path d="M390,300 C360,360 360,500 390,540" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<text x="20" y="660" font-size="16" font-weight="700" fill="#0f172a">흐름별 주요 위협</text>
+<text x="200" y="660" font-size="12" fill="#475569">빨간 화살표는 사람의 승인 없이 밖으로 나가는 유일한 경로 · 점선은 사건 때만 생기는 흐름</text>
+<rect x="20" y="670" width="1160" height="30" fill="#e2e8f0"/>
+<text x="28" y="690" font-size="13" font-weight="700" fill="#0f172a">#</text>
+<text x="62" y="690" font-size="13" font-weight="700" fill="#0f172a">흐름</text>
+<text x="440" y="690" font-size="13" font-weight="700" fill="#0f172a">주요 위협</text>
+<text x="1050" y="690" font-size="13" font-weight="700" fill="#0f172a">위협 ID</text>
+<rect x="20" y="701" width="1160" height="33" fill="#f8fafc"/>
+<circle cx="38" cy="717" r="13" fill="#1d4ed8"/>
+<text x="38" y="722" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">1</text>
+<text x="62" y="722" font-size="13" fill="#0f172a">감지 폰 → 서버: 좌표 · 낙상 이벤트</text>
+<text x="440" y="722" font-size="13" fill="#7f1d1d">⚠ 가짜 이벤트·재확인 좌표 위조로 허위 알림·신고 / 진짜 사고 은폐</text>
+<text x="1050" y="722" font-size="13" fill="#475569">T-19, T-21</text>
+<circle cx="38" cy="750" r="13" fill="#1d4ed8"/>
+<text x="38" y="755" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">2</text>
+<text x="62" y="755" font-size="13" fill="#0f172a">서버 → 워커: 알림 요청</text>
+<text x="440" y="755" font-size="13" fill="#7f1d1d">⚠ 조치와 다음 단계 타이머가 동시에 처리돼 엉뚱한 알림·119</text>
+<text x="1050" y="755" font-size="13" fill="#475569">T-12</text>
+<rect x="20" y="767" width="1160" height="33" fill="#f8fafc"/>
+<circle cx="38" cy="783" r="13" fill="#1d4ed8"/>
+<text x="38" y="788" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">3</text>
+<text x="62" y="788" font-size="13" fill="#0f172a">워커 → 푸시 → 담당자·보호자 앱: 긴급 알림</text>
+<text x="440" y="788" font-size="13" fill="#7f1d1d">⚠ 잠금 화면에 이름·주소 노출 / 푸시를 막아 허위 119 유발</text>
+<text x="1050" y="788" font-size="13" fill="#475569">T-18, T-32</text>
+<circle cx="38" cy="816" r="13" fill="#1d4ed8"/>
+<text x="38" y="821" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">4</text>
+<text x="62" y="821" font-size="13" fill="#0f172a">담당자 → 서버: 조치 · 기록 · 승인</text>
+<text x="440" y="821" font-size="13" fill="#7f1d1d">⚠ 남의 대상자 데이터 조회 · 권한 없는 조치로 알림 중단</text>
+<text x="1050" y="821" font-size="13" fill="#475569">T-01, T-02, T-12, T-36</text>
+<rect x="20" y="833" width="1160" height="33" fill="#f8fafc"/>
+<circle cx="38" cy="849" r="13" fill="#b91c1c"/>
+<text x="38" y="854" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">5</text>
+<text x="62" y="854" font-size="13" fill="#0f172a">서버 → 119: 아무도 조치 안 하면 자동 신고</text>
+<text x="440" y="854" font-size="13" fill="#7f1d1d">⚠ 조건 위조·반복으로 허위 신고 / 지연시켜 신고 누락</text>
+<text x="1050" y="854" font-size="13" fill="#475569">T-13, T-32, T-37</text>
+<circle cx="38" cy="882" r="13" fill="#1d4ed8"/>
+<text x="38" y="887" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">6</text>
+<text x="62" y="887" font-size="13" fill="#0f172a">감지 폰 → 영상 서버 → 담당자: 실시간 영상</text>
+<text x="440" y="887" font-size="13" fill="#7f1d1d">⚠ 링크 무단 열람 · 동의 안 한 영상 송출 · 녹화</text>
+<text x="1050" y="887" font-size="13" fill="#475569">T-14, T-33, T-38</text>
+<rect x="20" y="899" width="1160" height="33" fill="#f8fafc"/>
+<circle cx="38" cy="915" r="13" fill="#1d4ed8"/>
+<text x="38" y="920" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">7</text>
+<text x="62" y="920" font-size="13" fill="#0f172a">워커 → AI: 기록으로 보고서 작성</text>
+<text x="440" y="920" font-size="13" fill="#7f1d1d">⚠ PDF·반려 사유 속 숨은 지시(인젝션) · 실명·주소가 외부로</text>
+<text x="1050" y="920" font-size="13" fill="#475569">T-03, T-06, T-09, T-28</text>
+<circle cx="38" cy="948" r="13" fill="#1d4ed8"/>
+<text x="38" y="953" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">8</text>
+<text x="62" y="953" font-size="13" fill="#0f172a">서버 → 기관 메일: 승인된 보고서</text>
+<text x="440" y="953" font-size="13" fill="#7f1d1d">⚠ 승인 안 된 보고서 전달 · 엉뚱한 수신자</text>
+<text x="1050" y="953" font-size="13" fill="#475569">T-10, T-11</text>
+<rect x="20" y="965" width="1160" height="33" fill="#f8fafc"/>
+<circle cx="38" cy="981" r="13" fill="#1d4ed8"/>
+<text x="38" y="986" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">9</text>
+<text x="62" y="986" font-size="13" fill="#0f172a">보호자 → 서버: 보호자용 보고서 조회</text>
+<text x="440" y="986" font-size="13" fill="#7f1d1d">⚠ 보호자에게 주소·건강 상세 등 허용 밖 정보 노출</text>
+<text x="1050" y="986" font-size="13" fill="#475569">T-08, T-34</text>
+<circle cx="38" cy="1014" r="13" fill="#1d4ed8"/>
+<text x="38" y="1019" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">10</text>
+<text x="62" y="1019" font-size="13" fill="#0f172a">관리자 → 서버: 가입 승인 · 배정 · 설정</text>
+<text x="440" y="1019" font-size="13" fill="#7f1d1d">⚠ 관리자 계정 탈취로 전체 조회 · 감지 기준 변조</text>
+<text x="1050" y="1019" font-size="13" fill="#475569">T-01, T-26, T-36</text>
+</svg>
