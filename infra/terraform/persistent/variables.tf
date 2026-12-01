@@ -5,8 +5,9 @@ variable "region" {
 }
 
 variable "domain_name" {
-  description = "서비스 도메인 이름(예: example.com). 구입 전이라 기본값 없음"
+  description = "서비스 도메인 이름 (12/1 결정, 인프라 3.4)"
   type        = string
+  default     = "carenote-ai.cloud"
 }
 
 variable "github_org" {

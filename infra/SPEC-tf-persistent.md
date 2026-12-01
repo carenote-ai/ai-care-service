@@ -104,9 +104,9 @@ infra/terraform/
 
 ## 열린 질문
 
-1. 도메인: 아직 구입 전이라 `domain_name` 변수로 둡니다. 정하면 인프라 문서 3.4도 고칩니다(포크 세션 추천: `carenote-ai.cloud`).
+1. ~~도메인~~ (12/1 `carenote-ai.cloud`로 확정, `domain_name` 기본값과 인프라 문서 3.4 반영. 구입은 별도 승인)
 2. ~~로컬 도구 설치~~ (12/1 완료: terraform·trivy는 brew, tflint는 Homebrew에서 빠져 GitHub 릴리스 v0.66.0을 체크섬 확인 후 설치)
 3. Terraform 역할(GitHub OIDC)의 권한: 지금은 state 접근과 RDS 시작·정지만 있습니다. EKS·노드·NAT 권한은 `tf-ephemeral`에서 필요한 범위를 정해 추가하고 보안팀 검토를 받습니다.
-4. 정기 워커가 보고서 PDF를 S3 `data`에 쓰는지(풀스택 확인). 쓰면 3.17의 "읽기"를 "읽기·쓰기"로 바꿉니다. 지금 `iam.tf`는 문서대로 읽기만 줍니다.
+4. ~~정기 워커 S3 권한~~ (12/1 `data` 읽기·쓰기로 결정, 인프라 문서 3.10·3.17과 `iam.tf` 반영)
 5. `pdf_original_prefix`(PDF 원본 경로 접두사)는 풀스택 확정 전 임시값 `uploads/pdf/`입니다.
 6. S3 객체 접근을 VPC 엔드포인트로만 허용하므로, vLLM 가중치는 클러스터 안 Job으로 `models` 버킷에 올립니다(노트북에서 직접 올릴 수 없음).

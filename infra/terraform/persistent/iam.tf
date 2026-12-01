@@ -120,14 +120,15 @@ data "aws_iam_policy_document" "worker_regular" {
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.data.arn]
   }
+  # 보고서 PDF(Puppeteer)를 만들어 data에 저장하므로 읽기·쓰기 (12/1 결정)
   statement {
-    sid       = "DataObjectsRead"
-    actions   = ["s3:GetObject"]
+    sid       = "DataObjectsRW"
+    actions   = ["s3:GetObject", "s3:PutObject"]
     resources = [local.data_objects]
   }
   statement {
     sid       = "DataKms"
-    actions   = ["kms:Decrypt"]
+    actions   = local.kms_data_use
     resources = [aws_kms_key.service.arn]
   }
   statement {
