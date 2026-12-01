@@ -107,7 +107,8 @@
 | POST | `/reports/{reportId}/rejection` | SW | F-RPT-06 | 반려 |
 | POST | `/reports/{reportId}/regeneration` | CW, SW | F-RPT-06, 10 | 보완 완료·다시 생성 |
 | GET | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 전달 현황 |
-| POST | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 실패 건 재전송 |
+| POST | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 실패 건 재전송 (`DELIVERY_FAILED`에서만) |
+| GET | `/report-deliveries/{deliveryId}/attachment` | SW | F-RPT-08 | 기관에 보낸 PDF 내려받기 |
 
 ### 2-6. 관리·운영
 
@@ -201,6 +202,13 @@
 { "status": "DELIVERED", "occurredAt": "2026-12-08T14:32:44+09:00", "ackToken": "k3…" }
 ```
 
+응답 `200`
+
+```json
+{ "data": { "notificationId": "n-51…", "status": "DELIVERED", "incident": { "id": "b0a7…", "isActive": true } } }
+```
+
+- `incident.isActive`가 `false`이면 앱은 알림을 띄우지 않습니다. 응답을 받지 못하면 띄웁니다(F-NTF-02). `[제안]`
 - `status`는 `DELIVERED` 또는 `READ`만 받습니다. `ACTED`는 조치 API가 기록합니다.
 - 로그인 토큰이 있으면 `ackToken`을 생략합니다. `ackToken`만으로는 `DELIVERED`만 보고할 수 있습니다. `[제안]`
 
@@ -347,8 +355,8 @@
 
 | `type` | 큐 | 발행 | 처리 | 지연 | `payload` | `idempotencyKey` | 표기 |
 |---|---|---|---|---|---|---|---|
-| `PUSH_SEND` | 긴급 (긴급 채널), 보고서 (일반 채널) | API·워커 (아웃박스) | 워커: FCM 발송 → `SENT`·다음 타이머·키 저장 → 삭제 | 없음 | `notificationId`, `step`(1·2·없음), `target`(`ASSIGNEE`·`GUARDIAN`·`GENERAL`) | `PUSH_SEND:{notificationId}` | `[확정]` 종류와 키(`010`). `step`·`target`과 일반 채널의 큐는 `[제안]` |
-| `ESCALATION_TIMER` | 긴급 | API·워커·주기 점검 | 워커: 조치가 없으면 다음 단계 | 60초, 30초 (설정값) | `step`(1·2), `phase`(`READ`·`ACTION`·`RECHECK`·`REALERT`·`HARD_LIMIT`), `seq`, `dueAt` | `ESCALATION_TIMER:{incidentId}:{step}:{READ\|ACTION}` | `[확정]` (`010`). `RECHECK`·`REALERT`·`HARD_LIMIT`은 같은 형식으로 `[제안]` |
+| `PUSH_SEND` | 긴급 (긴급 채널), 보고서 (일반 채널) | API·워커 (아웃박스) | 워커: FCM 발송 → `SENT`·다음 타이머·키 저장 → 삭제 | 없음 | `notificationId`, `step`(1·2·없음), `target`(`ASSIGNEE`·`GUARDIAN`·`GENERAL`) | `PUSH_SEND:{notificationId}` | `[확정]` 종류와 키(`010`), 단계와 수신자 종류를 싣는 것(인프라 요청 3). 필드 이름과 일반 채널의 큐는 `[제안]` |
+| `ESCALATION_TIMER` | 긴급 | API·워커·주기 점검 | 워커: 조치가 없으면 다음 단계 | 60초, 30초 (설정값) | `step`(1·2), `phase`(`READ`·`ACTION`·`RECHECK`·`REALERT`), `seq`, `dueAt` | `ESCALATION_TIMER:{incidentId}:{step}:{READ\|ACTION}` | `[확정]` (`010`). `RECHECK`·`REALERT`는 같은 형식으로 `[제안]` |
 | `INCIDENT_CLOSED` | 긴급 | API·워커 | 워커: 사건 종료 후처리(F-INC-07) | 없음 | `incidentId` | `INCIDENT_CLOSED:{incidentId}` | `[제안]` 추가 |
 | `LIVE_ROOM_CLOSE` | 긴급 | API | 워커: 영상 방 닫기 | 10분 | `liveRoomId`, `expectedExpiresAt` | `LIVE_ROOM_CLOSE:{liveRoomId}:{만료 시각}` | `[확정]` 종류, 키는 `[제안]` |
 | `LINK_EXPIRE` | 긴급 | API | 워커: 열람 권한 만료, 구독 종료 | 10분 | `liveRoomId`, `expectedExpiresAt` | `LINK_EXPIRE:{liveRoomId}:{만료 시각}` | `[확정]` 종류, 키는 `[제안]` |
@@ -362,6 +370,7 @@
 - 발송에 실패한 메시지는 지우지 않고 바로 다시 보이게 해 3번까지 시도한 뒤 DLQ로 보냅니다. DLQ 처리기는 메시지 종류와 단계를 확인합니다(F-ESC-04). `[확정]` (`010` 5절)
 - 기한이 지난 진행 중 사건의 타이머는 주기 점검이 같은 키로 다시 발행합니다(F-ESC-09). `[확정]` (`010` 4절)
 - 10분 넘게 늦어진 체인 메시지는 버리지 않고 지연된 사건으로 처리합니다(F-ESC-08). 보고서 큐의 메시지는 늦어도 그대로 처리합니다. `[확정]` (`009`)
+- 큐 이름은 `ai-care-emergency`(긴급)와 `ai-care-report`(보고서)이고 각각 DLQ(`-dlq`)가 있습니다. 가시성 타임아웃은 긴급 30초, 보고서 300초이고, 3번째 수신까지 실패하면 DLQ로 갑니다. `[확정]` (인프라 3.8)
 - 긴급 큐의 워커는 LLM을 부르지 않습니다. 보고서 큐가 밀려도 긴급 알림은 영향을 받지 않아야 합니다. `[확정]` (`006` 배경)
 - `LIVE_ROOM_CLOSE`·`LINK_EXPIRE`는 꺼냈을 때 방의 만료 시각이 `expectedExpiresAt`보다 뒤면(연장됨) 버립니다.
 
@@ -405,17 +414,20 @@
 - `title`·`body`에 성명을 싣는 것은 보안 파트와 확인합니다. 싣지 않기로 하면 앱이 `notificationId`로 문구를 조회해 띄웁니다. `[결정 필요]`
 - 주소, 건강정보, 의심 점수는 싣지 않습니다.
 - 같은 `notificationId`의 메시지가 다시 오면 앱은 알림을 다시 띄우지 않습니다. `[확정]` (`010` 2절)
+- 긴급 푸시는 `android.ttl`을 `alert.push_ttl_sec`(300초)로 둡니다. `[확정]` 짧게 잡기(인프라 요청 5), 값은 `[결정 필요]`
+- 앱은 알림 태그를 사건 ID로 두어 같은 사건의 알림을 하나로 합칩니다. `collapse_key`는 쓰지 않습니다. `[확정]` 합치기(인프라 요청 5), 방식은 `[제안]`
+- FCM이 받은 메시지를 서버가 다시 보내지 않습니다. `[확정]` (인프라 요청 5)
 
 ## 7. 외부 연동
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
 | LLM | 워커 (보고서 큐) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄 | `LLM_PROVIDER=mock` 또는 로컬 Ollama | `[확정]` `002` |
-| FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입 | 콘솔 로그(가짜 구현) | `[확정]` `006` B |
+| FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |
 | S3 | API·워커 | `data` 버킷. API 경유 업로드·다운로드 | 로컬 대체 저장소 | `[확정]` 인프라 3.10 |
 | LiveKit | API (토큰 발급·방 닫기), 감지 앱(송출), care-app(시청) | 서버 SDK, Android SDK, 웹 SDK | LiveKit 개발 모드 | `[확정]` `006` C |
-| 메일 | 워커 | SES 샌드박스 (검증된 주소만) | Mailpit | `[확정]` 인프라 3.11 |
+| 메일 | 워커 (보고서 큐) | SES v2 `SendEmail`(Raw 형식), PDF 첨부. 샌드박스(검증한 팀 테스트 수신자만) | Mailpit | `[확정]` 인프라 요청 4, 인프라 3.11 |
 | Discord | 워커·DLQ 처리기 | 웹훅. 수신자는 인프라 | 콘솔 로그 | `[확정]` `006` A7·B4 |
-| 모의 119 | 워커·DLQ 처리기·API | 내부 HTTP 호출 | 같은 모의 서비스 | `[확정]` 인프라 3.11 |
+| 모의 119 | 워커·DLQ 처리기·API | 별도 서비스(`mock-119`)에 내부 HTTP 호출 | 같은 모의 서비스 | `[확정]` 인프라 3.11·3.12 |
