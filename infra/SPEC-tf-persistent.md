@@ -104,7 +104,7 @@ infra/terraform/
 
 ## 열린 질문
 
-1. ~~도메인~~ (12/1 `carenote-ai.cloud`로 확정, `domain_name` 기본값과 인프라 문서 3.4 반영. 구입은 별도 승인)
+1. ~~도메인~~ (12/1 `carenote-ai.cloud`로 확정, `domain_name` 기본값과 인프라 문서 3.4 반영. 12/1 구입 완료. apply 뒤 네임서버를 Route 53으로 바꾸고 `aws_acm_certificate_validation`을 추가)
 2. ~~로컬 도구 설치~~ (12/1 완료: terraform·trivy는 brew, tflint는 Homebrew에서 빠져 GitHub 릴리스 v0.66.0을 체크섬 확인 후 설치)
 3. Terraform 역할(GitHub OIDC)의 권한: 지금은 state 접근과 RDS 시작·정지만 있습니다. EKS·노드·NAT 권한은 `tf-ephemeral`에서 필요한 범위를 정해 추가하고 보안팀 검토를 받습니다.
 4. ~~정기 워커 S3 권한~~ (12/1 `data` 읽기·쓰기로 결정, 인프라 문서 3.10·3.17과 `iam.tf` 반영)
