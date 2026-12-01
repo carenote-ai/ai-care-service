@@ -1,0 +1,102 @@
+# 로컬 개발용 의존 서비스. 운영 대응은 infra/SPEC-local-dev.md 구성 표 참고.
+# 실행: docker compose -f infra/local/compose.yaml up -d --wait
+# 접속 값: .env가 있으면 그 값을, 없으면 .env.example 값을 씁니다.
+name: ai-care-local
+
+x-env: &env
+  env_file:
+    - path: ./.env.example
+    - path: ./.env
+      required: false
+
+services:
+  postgres:
+    <<: *env
+    image: postgres:17.12-alpine
+    ports:
+      - "5432:5432"
+    volumes:
+      # down -v 때 함께 지워집니다
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  valkey:
+    <<: *env
+    image: valkey/valkey:8.1.12-alpine
+    # 영속화 끔(--save "", --appendonly no). 비밀번호는 .env 값
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --save \"\" --appendonly no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  elasticmq:
+    <<: *env
+    image: softwaremill/elasticmq-native:1.7.1
+    ports:
+      - "9324:9324"
+      - "9325:9325"
+    volumes:
+      - ./elasticmq.conf:/opt/elasticmq.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:9324/?Action=ListQueues'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  s3mock:
+    <<: *env
+    image: adobe/s3mock:5.2.3
+    environment:
+      # 시작할 때 만들 버킷 (Spring 속성 com.adobe.testing.s3mock.store.initialBuckets의 환경 변수 형식)
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIALBUCKETS: ai-care-data
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  mailpit:
+    <<: *env
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  livekit:
+    <<: *env
+    image: livekit/livekit-server:v1.13.11
+    # 개발 모드(--dev). 키는 devkey / secret으로 고정됩니다.
+    # --dev는 127.0.0.1에만 묶이므로 --bind 0.0.0.0으로 포트 매핑이 닿게 합니다
+    command: ["--dev", "--bind", "0.0.0.0"]
+    profiles: ["live"]
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7880/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  pgdata:
