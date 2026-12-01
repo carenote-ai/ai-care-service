@@ -4,6 +4,13 @@ resource "aws_route53_zone" "main" {
   name = var.domain_name
 }
 
+# 영역은 12/1 콘솔에서 먼저 만들고 구입처 네임서버를 이 영역 NS로 바꿨습니다.
+# 새로 만들면 NS가 달라져 위임이 끊기므로, 첫 apply에서 기존 영역을 가져옵니다.
+import {
+  to = aws_route53_zone.main
+  id = "Z0921565S07Z8CSW73RL"
+}
+
 # 루트 도메인과 *.루트 도메인을 한 인증서로 씁니다. 검증은 DNS 방식입니다.
 resource "aws_acm_certificate" "wildcard" {
   domain_name               = var.domain_name

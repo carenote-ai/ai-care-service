@@ -15,6 +15,15 @@ mock_provider "aws" {
   override_during = plan
 }
 
+# dns.tf의 import는 mock provider로 가져올 수 없어 가짜 영역으로 대신합니다.
+override_resource {
+  target = aws_route53_zone.main
+  values = {
+    zone_id = "Z0000000000000000000"
+  }
+}
+
+
 override_data {
   target = data.aws_caller_identity.current
   values = {
