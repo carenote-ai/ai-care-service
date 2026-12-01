@@ -1,0 +1,17 @@
+# 로컬 플러그인·모듈 캐시
+.terraform/
+
+# state 파일 (비밀값이 들어갈 수 있어 커밋하지 않음)
+*.tfstate
+*.tfstate.*
+
+# 계획 파일
+*.tfplan
+
+# Terraform 충돌·로컬 재정의 파일
+crash.log
+override.tf
+*_override.tf
+.terraform.tfstate.lock.info
+
+# 주의: .terraform.lock.hcl은 무시하지 않습니다(provider 버전 고정을 위해 커밋).
