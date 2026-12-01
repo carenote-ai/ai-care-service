@@ -63,7 +63,7 @@ infra/local/
 3. SQS(aws cli, 더미 자격 증명, `--endpoint-url`):
    - 큐 4개가 있고, 긴급·보고서 큐의 redrive 대상과 `maxReceiveCount=3`이 맞다
    - **지연 메시지:** `DelaySeconds=2`로 보낸 메시지가 바로는 안 보이고 2초 뒤 보인다
-   - **redrive:** 긴급 큐 메시지를 지우지 않고 가시성 0초로 3번 받으면 DLQ로 옮겨진다
+   - **redrive:** 긴급 큐 메시지를 지우지 않고 가시성 0초로 3번 받은 뒤, 다음 받기 시도에서 원본 큐에서 사라지고 DLQ로 옮겨진다(`maxReceiveCount`를 넘는 시도에서 옮기는 SQS 방식과 같음, 12/1 ElasticMQ로 확인)
 4. S3: `data` 버킷에 올리고 받은 내용이 같다
 5. Mailpit: SMTP로 보낸 메일이 Mailpit API에 1통 보인다
 6. (`live` profile이 떠 있을 때만) LiveKit 7880 응답
@@ -76,9 +76,9 @@ infra/local/
 
 ## 완료 조건
 
-- [ ] 새로 클론한 상태에서 README 순서대로 `up -d` → `verify.sh`가 통과한다
-- [ ] 위 SQS 지연·redrive 확인이 실제로 동작한다
-- [ ] `down -v` 뒤 다시 `up -d`해도 통과한다(큐·버킷이 다시 만들어짐)
+- [x] 새로 클론한 상태에서 README 순서대로 `up -d` → `verify.sh`가 통과한다
+- [x] 위 SQS 지연·redrive 확인이 실제로 동작한다
+- [x] `down -v` 뒤 다시 `up -d`해도 통과한다(큐·버킷이 다시 만들어짐)
 
 ## 작업 나누기 (team-lead 규칙)
 
