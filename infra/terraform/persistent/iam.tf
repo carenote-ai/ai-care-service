@@ -81,6 +81,14 @@ locals {
   sqs_consume    = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes", "sqs:GetQueueUrl"]
   sqs_send       = ["sqs:SendMessage", "sqs:GetQueueUrl"]
   bedrock_models = ["amazon.nova-lite-v1:0", "anthropic.claude-haiku-*"]
+
+  # 주소 컬럼은 앱이 서비스 키로 암호화하며 encryption context purpose=address를 붙입니다(3.16, 12/2 안건 20번).
+  # 워커·DLQ 처리기는 이 표시가 있는 요청만 복호화할 수 있습니다(119 신고에 주소를 넣기 위해).
+  address_context = {
+    test     = "StringEquals"
+    variable = "kms:EncryptionContext:purpose"
+    values   = ["address"]
+  }
 }
 
 data "aws_iam_policy_document" "api" {
@@ -104,6 +112,17 @@ data "aws_iam_policy_document" "api" {
     actions   = local.sqs_send
     resources = [aws_sqs_queue.emergency.arn, aws_sqs_queue.report.arn]
   }
+  # 주소 암호화(복호화는 DataKms의 kms:Decrypt로 이미 가능)
+  statement {
+    sid       = "AddressEncrypt"
+    actions   = ["kms:Encrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = local.address_context.test
+      variable = local.address_context.variable
+      values   = local.address_context.values
+    }
+  }
 }
 
 data "aws_iam_policy_document" "worker_emergency" {
@@ -111,6 +130,16 @@ data "aws_iam_policy_document" "worker_emergency" {
     sid       = "EmergencyConsumeAndRequeue"
     actions   = distinct(concat(local.sqs_consume, local.sqs_send))
     resources = [aws_sqs_queue.emergency.arn]
+  }
+  statement {
+    sid       = "AddressDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = local.address_context.test
+      variable = local.address_context.variable
+      values   = local.address_context.values
+    }
   }
 }
 
@@ -155,6 +184,22 @@ data "aws_iam_policy_document" "dlq_handler" {
     sid       = "EmergencyDlqConsume"
     actions   = local.sqs_consume
     resources = [aws_sqs_queue.emergency_dlq.arn]
+  }
+  # 1차 발송 실패를 2차로 넘길 때 긴급 큐에 넣습니다(12/2 안건 19번)
+  statement {
+    sid       = "EmergencySend"
+    actions   = local.sqs_send
+    resources = [aws_sqs_queue.emergency.arn]
+  }
+  statement {
+    sid       = "AddressDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = local.address_context.test
+      variable = local.address_context.variable
+      values   = local.address_context.values
+    }
   }
 }
 
