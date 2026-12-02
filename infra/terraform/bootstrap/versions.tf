@@ -8,16 +8,15 @@ terraform {
     }
   }
 
-  # 처음에는 로컬 state로 버킷을 만듭니다. 버킷이 생긴 뒤 아래 블록의 주석을 풀고
-  # `terraform init -migrate-state -backend-config="bucket=<state 버킷 이름>"`으로 옮깁니다.
-  # (절차는 README.md 참고. 버킷 이름은 계정 ID가 들어가므로 코드에 적지 않습니다.)
-  #
-  # backend "s3" {
-  #   key          = "bootstrap/terraform.tfstate"
-  #   region       = "ap-northeast-2"
-  #   use_lockfile = true
-  #   encrypt      = true
-  # }
+  # 처음에는 로컬 state로 버킷을 만들었고(12/2), 지금은 그 버킷에 state를 둡니다.
+  # bucket은 계정 ID가 들어가므로 코드에 적지 않고
+  # `terraform init -backend-config="bucket=<state 버킷 이름>"`으로 넘깁니다(README.md 참고).
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    region       = "ap-northeast-2"
+    use_lockfile = true
+    encrypt      = true
+  }
 }
 
 provider "aws" {
