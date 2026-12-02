@@ -2,6 +2,8 @@
 # 도메인은 변수 domain_name으로 받습니다(구입 전이라 기본값 없음).
 resource "aws_route53_zone" "main" {
   name = var.domain_name
+  # 콘솔에서 만들 때 적은 설명. 비워 두면 가져올 때 "Managed by Terraform"으로 덮어씁니다.
+  comment = "돌봄 노트"
 }
 
 # 영역은 12/1 콘솔에서 먼저 만들고 구입처 네임서버를 이 영역 NS로 바꿨습니다.
