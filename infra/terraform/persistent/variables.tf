@@ -56,3 +56,9 @@ variable "pdf_original_prefix" {
   type        = string
   default     = "uploads/pdf/"
 }
+
+variable "ops_alert_emails" {
+  description = "운영 알림 메일 수신자(운영팀만). 개인 메일이라 코드에 적지 않고 apply 때 -var로 넘깁니다. 구독 확인 메일을 눌러야 받습니다."
+  type        = list(string)
+  default     = []
+}

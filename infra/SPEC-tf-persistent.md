@@ -22,6 +22,7 @@
 | `rds.tf` | RDS PostgreSQL 17 | **다중 AZ 인스턴스 배포**, `manage_master_user_password`, KMS 암호화, `deletion_protection`, `rds.force_ssl`, 자동 백업, app 노드 private 서브넷 CIDR에서만 5432 (3.7) |
 | `storage.tf` | Prometheus용 EBS 20GB(gp3, app 노드 AZ 고정), media용 EIP | (3.2, 3.15, 3.20) |
 | `iam.tf` | Pod Identity 역할(3.17 표), GitHub OIDC 공급자, ECR 푸시 역할, Terraform 역할 | Pod Identity 역할은 신뢰 대상 `pods.eks.amazonaws.com`. ECR 푸시는 `main` 브랜치에서만. Terraform 역할 권한 범위는 보안팀 검토 대상 (3.13, 3.17) |
+| `alarms.tf` | SNS 토픽(운영팀 메일), CloudWatch 경보 2개, RDS 이벤트 구독 | 클러스터 밖 운영 알림 두 번째 경로. 긴급 큐·긴급 DLQ 적체, RDS 장애·장애 조치. 수신 메일은 변수 `ops_alert_emails`(코드에 적지 않음) (3.15, 12/2 안건 25번) |
 | `outputs.tf` | 일회용 묶음이 읽을 값 | VPC·서브넷 ID, 역할 ARN, 큐 URL, 버킷 이름, RDS 엔드포인트, EBS 볼륨 ID, EIP 할당 ID, 영역 ID, 인증서 ARN |
 
 - 리전 `ap-northeast-2`. 모든 리소스에 공통 태그 `project=ai-care`, `bundle=persistent`.
@@ -50,7 +51,7 @@ infra/terraform/
 │   ├── versions.tf       # terraform >= 1.10, aws provider 고정, S3 backend(use_lockfile)
 │   ├── variables.tf      # region, domain_name, github_org/repo, app_az 등
 │   ├── network.tf  kms.tf  s3.tf  ecr.tf  sqs.tf  secrets.tf
-│   ├── dns.tf  rds.tf  storage.tf  iam.tf  outputs.tf
+│   ├── dns.tf  rds.tf  storage.tf  iam.tf  alarms.tf  outputs.tf
 │   └── tests/*.tftest.hcl
 └── .tflint.hcl
 ```
@@ -76,6 +77,7 @@ infra/terraform/
 | ECR | 6개, 모두 `IMMUTABLE`, 푸시 시 스캔 |
 | RDS | `multi_az = true`, `deletion_protection = true`, `storage_encrypted = true`, `manage_master_user_password = true`, 퍼블릭 접근 없음 |
 | IAM | Pod Identity 역할의 신뢰 대상이 `pods.eks.amazonaws.com`, ECR 푸시 역할 신뢰 조건이 `main` 브랜치 |
+| 경보 | 운영 메일 구독, 긴급 큐 60초·긴급 DLQ 120초 경보, RDS 이벤트에 정지·시작 알림 없음 |
 
 ## 경계
 
@@ -85,7 +87,7 @@ infra/terraform/
 
 ## 완료 조건
 
-- [x] `fmt`, `validate`, `tflint`, `terraform test`가 통과한다(`persistent` 9개, `bootstrap` 2개)
+- [x] `fmt`, `validate`, `tflint`, `terraform test`가 통과한다(`persistent` 10개, `bootstrap` 2개)
 - [x] `trivy config`의 높음·치명 지적이 없거나, 남긴 것마다 이유가 주석에 있다
 - [x] 출력값이 `tf-ephemeral`이 쓸 값을 모두 담는다
 - [ ] (aws login 했을 때) `terraform plan`이 오류 없이 끝난다
