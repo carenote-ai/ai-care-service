@@ -65,6 +65,17 @@ infra/terraform/
 - 비밀값을 Terraform으로 만들지 않습니다. 기본값이 있는 변수에 비밀을 두지 않습니다.
 - IAM 정책은 `aws_iam_policy_document`로 쓰고, 리소스 ARN을 최소 범위로 지정합니다. `*` 리소스는 AWS가 리소스 단위 권한을 지원하지 않을 때만, 주석으로 이유를 적습니다.
 - 주석은 한국어, 식별자·키는 영어.
+- **AWS에 저장되는 값은 영어(ASCII)로 씁니다**(12/3 결정, 모든 Terraform 묶음 공통). 서비스마다 문자 제한이 달라 `validate`·mock 시험이 잡지 못하고 apply에서야 실패합니다(12/3 EC2 보안 그룹 설명이 ASCII만 받아 실패).
+  - 대상: `description`, `comment`, 태그 값, 리소스 이름 등 AWS API로 보내는 문자열
+  - 한글 그대로: `#` 주석, `variable`·`output`의 `description`(AWS로 가지 않음)
+  - 예외: 사람이 읽는 설명 필드 중 **우리 계정에서 한글로 생성이 확인된 것만** 허용합니다. 이름·태그 값·정책에 쓰이는 값은 예외로 두지 않습니다. 새 필드는 apply로 확인한 뒤 아래 표에 추가합니다.
+
+    | 한글 허용 필드 | 확인 |
+    |---|---|
+    | CloudWatch `aws_cloudwatch_metric_alarm.alarm_description` | 12/3 persistent apply |
+    | KMS `aws_kms_key.description` | 12/2 bootstrap, 12/3 persistent apply |
+    | ECR 수명주기 정책 규칙 `description` | 12/3 persistent apply |
+    | Route 53 `aws_route53_zone.comment` | 12/3 콘솔 생성 영역 가져오기 |
 
 ## 시험 (`terraform test`, AWS 호출 없음)
 
