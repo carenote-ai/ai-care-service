@@ -8,15 +8,16 @@ resource "aws_db_subnet_group" "main" {
 
 # DB 보안 그룹. 인바운드는 app 노드 private 서브넷 CIDR 하나에서 5432만 허용합니다.
 # 아웃바운드 규칙은 두지 않습니다. RDS는 먼저 연결을 걸지 않습니다.
+# 보안 그룹·규칙 설명은 EC2가 ASCII만 받으므로 영어로 씁니다.
 resource "aws_security_group" "rds" {
   name        = "ai-care-rds"
-  description = "RDS PostgreSQL: app 노드 private 서브넷에서만 5432 허용"
+  description = "RDS PostgreSQL: 5432 from app node private subnet only"
   vpc_id      = module.vpc.vpc_id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "rds_from_app" {
   security_group_id = aws_security_group.rds.id
-  description       = "app 노드 private 서브넷에서 PostgreSQL"
+  description       = "PostgreSQL from app node private subnet"
   ip_protocol       = "tcp"
   from_port         = 5432
   to_port           = 5432
