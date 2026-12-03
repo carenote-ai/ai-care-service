@@ -26,6 +26,8 @@ provider "aws" {
     tags = {
       project = "ai-care"
       bundle  = "persistent"
+      # 비용 집계 태그. GPU 리소스는 budget=gpu로 따로 집계합니다(인프라 6장).
+      budget = "infra"
     }
   }
 }

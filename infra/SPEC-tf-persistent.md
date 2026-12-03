@@ -25,7 +25,7 @@
 | `alarms.tf` | SNS 토픽(운영팀 메일), CloudWatch 경보 2개, RDS 이벤트 구독 | 클러스터 밖 운영 알림 두 번째 경로. 긴급 큐·긴급 DLQ 적체, RDS 장애·장애 조치. 수신 메일은 변수 `ops_alert_emails`(코드에 적지 않음) (3.15, 12/2 안건 25번) |
 | `outputs.tf` | 일회용 묶음이 읽을 값 | VPC·서브넷 ID, 역할 ARN, 큐 URL, 버킷 이름, RDS 엔드포인트, EBS 볼륨 ID, EIP 할당 ID, 영역 ID, 인증서 ARN |
 
-- 리전 `ap-northeast-2`. 모든 리소스에 공통 태그 `project=ai-care`, `bundle=persistent`.
+- 리전 `ap-northeast-2`. 모든 리소스에 공통 태그 `project=ai-care`, `bundle=persistent`, `budget=infra`(비용 집계, GPU는 `budget=gpu`).
 - 영구 묶음에 실수로 지우면 안 되는 것(state 버킷, RDS, S3, EBS)은 `prevent_destroy`를 겁니다.
 - AWS Budgets 알림(6.3)은 계정 설정 변경이라 이번 범위에서 뺍니다. 별도 승인 후 추가합니다.
 
