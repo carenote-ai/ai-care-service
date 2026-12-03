@@ -231,6 +231,14 @@ data "aws_iam_policy_document" "litellm" {
       [for m in local.bedrock_models : "arn:${local.partition}:bedrock:${var.region}:${local.account_id}:inference-profile/*.${m}"],
     )
   }
+
+  # 보고서 RAG 검색용 임베딩(12/3 구상, 풀스택 확정 전). Titan Text Embeddings V2는 서울 리전에
+  # 바로 있으므로 교차 리전 없이 서울 모델만 허용합니다. 1024차원으로 pgvector에 저장합니다.
+  statement {
+    sid       = "InvokeEmbeddingModel"
+    actions   = ["bedrock:InvokeModel"]
+    resources = ["arn:${local.partition}:bedrock:${var.region}::foundation-model/amazon.titan-embed-text-v2:0"]
+  }
 }
 
 data "aws_iam_policy_document" "vllm" {
