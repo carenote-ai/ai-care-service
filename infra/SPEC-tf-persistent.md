@@ -101,7 +101,7 @@ infra/terraform/
 - [x] `fmt`, `validate`, `tflint`, `terraform test`가 통과한다(`persistent` 10개, `bootstrap` 2개)
 - [x] `trivy config`의 높음·치명 지적이 없거나, 남긴 것마다 이유가 주석에 있다
 - [x] 출력값이 `tf-ephemeral`이 쓸 값을 모두 담는다
-- [ ] (aws login 했을 때) `terraform plan`이 오류 없이 끝난다
+- [x] (aws login 했을 때) `terraform plan`이 오류 없이 끝난다 (12/3 plan·apply 완료)
 
 ## 작업 나누기 (team-lead 규칙)
 
