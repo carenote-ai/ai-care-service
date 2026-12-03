@@ -29,9 +29,12 @@ resource "aws_db_parameter_group" "main" {
   name   = "ai-care-pg17"
   family = "postgres17"
 
+  # AWS가 이 파라미터의 적용 방식을 pending-reboot로 돌려줘서, 맞춰 두지 않으면 plan마다 변경이 뜹니다.
+  # DB는 만들 때부터 이 값으로 시작했으므로 재부팅이 필요하지 않습니다.
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 }
 
