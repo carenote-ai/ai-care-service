@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>돌봄 SQS 안내서</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE 업무 문서. 인프라 비담당 동료가 읽고 이해하는 설명서
+   IDEA 지하철 노선도: 메시지 한 통이 역(API·큐·워커·DLQ)을 지나는 경로
+   PICTURE 첫 화면의 노선도. 정상 경로는 라임, 실패 경로는 코랄, 타이머는 되돌아오는 고리
+   COLOUR 딥그린 #00463c 첫 띠, 흰 바탕, 라임화이트 #e6f5c8, 코랄 #ff6f59 실패
+   TYPE Inter Tight 700 + Noto Sans KR
+   LAYOUT 위: 제목·요약 / 아래: 넓은 노선도. 폰에서는 세로 노선 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1613);--ink:light-dark(#0d1f1b,#e6efe9);--soft:light-dark(#4a5c57,#a9bbb4);--rule:light-dark(#d6e2dd,#26352f);--tint:light-dark(#f1f8ec,#132620);--green:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--coralInk:light-dark(#c2361f,#ff8b78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight","Noto Sans KR",sans-serif;letter-spacing:-.02em;line-height:1.15;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);margin:0 0 14px}
+h2{font-size:clamp(24px,3vw,30px);margin:0 0 14px}
+h3{font-size:19px;margin:28px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--green);color:#f3fbef}
+.hero p{color:#d3e8dc;font-size:17px}
+.hero .lead{color:#fff;font-size:18px;font-weight:500}
+.fig{position:relative;min-height:360px;margin-top:20px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;color:#d3e8dc;margin-top:10px}
+.legend i{display:inline-block;width:22px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+nav.scroll{display:flex;gap:8px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:8px 12px;border:1px solid var(--rule);border-radius:20px}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--green);outline:none;background:var(--tint)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+section{border-bottom:1px solid var(--rule)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 44px;align-items:start}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+.tl{border-left:3px solid var(--green);margin:10px 0 16px;padding-left:0}
+.tl div{display:grid;grid-template-columns:5.2em minmax(0,1fr);gap:12px;padding:7px 0 7px 14px;font-size:15px}
+.tl b{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--soft);font-weight:500}
+.tl .bad{color:var(--coralInk)}
+.tl .ok{font-weight:700}
+.note{background:var(--tint);border-left:4px solid var(--green);padding:14px 18px;margin:14px 0;border-radius:0 6px 6px 0}
+.note p:last-child{margin:0}
+.warn{border-left-color:var(--coral)}
+.say{font-size:17px;font-weight:500;border-top:1px solid var(--rule);padding-top:12px;margin-top:18px}
+.say::before{content:"동료에게 한 줄로 · ";color:var(--soft);font-weight:400}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0 16px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:700;border-bottom:2px solid var(--ink)}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+pre{background:var(--tint);padding:12px 14px;border-radius:6px;font-size:14px;line-height:1.5;overflow-x:auto}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.92em;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:10px;background:var(--lime);color:#173b2e;white-space:nowrap}
+.tag.new{background:var(--coral);color:#fff}
+.req{counter-reset:r;list-style:none;padding:0;margin:0}
+.req li{counter-increment:r;display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:10px;padding:14px 0;border-bottom:1px solid var(--rule)}
+.req li::before{content:counter(r);font:700 20px "Inter Tight",sans-serif;color:var(--green)}
+:root[data-theme=dark] .req li::before{color:var(--lime)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .req li::before{color:var(--lime)}}
+.req p{margin:4px 0 0;color:var(--soft);font-size:15px}
+footer{padding:24px max(5vw,16px);color:var(--soft);font-size:14px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:block;border:0;padding:3px 0}.stack td::before{content:attr(data-l) " · ";color:var(--soft);font-size:13px}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+<div class="wrap">
+<h1>SQS 안내서: 낙상 알림이 큐를 지나는 길</h1>
+<p class="lead">메시지는 큐에 넣고, 워커가 꺼내 보내고, 다 보내면 지웁니다. 계속 실패하면 DLQ로 옮겨져 별도 처리기가 다음 담당자나 119(모의)로 넘깁니다.</p>
+<p>인프라 비담당자를 위한 설명서입니다. 모든 값은 <code>infra/terraform/persistent/sqs.tf</code>, 인프라 문서 3.8, 결정 문서 <code>010</code>을 기준으로 합니다(2026-12-03).</p>
+<div class="fig" id="mapBox"><svg id="map" role="img" aria-label="낙상 알림 메시지 경로 노선도"></svg></div>
+<div class="legend"><span><i style="background:#e6f5c8"></i>정상 경로</span><span><i style="background:#ff6f59"></i>실패 경로(3번 실패 → DLQ)</span><span><i style="background:#9fd3b4"></i>1분 타이머(지연 메시지)</span></div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="목차">
+<a href="#rabbit">RabbitMQ와 비교</a><a href="#poll">롱 폴링</a><a href="#vis">가시성 타임아웃</a><a href="#dlq">DLQ</a><a href="#timer">지연 메시지</a><a href="#outbox">아웃박스</a><a href="#dedup">중복 방지</a><a href="#handler">DLQ 처리기</a><a href="#values">설정값</a><a href="#requests">풀스택 요청</a>
+</nav>
+
+<section class="band" id="rabbit"><div class="wrap two">
+<div>
+<h2>RabbitMQ를 써 봤다면, 다른 점은 다섯 가지입니다</h2>
+<p>SQS는 AWS가 운영하는 큐라 서버가 없습니다. 요청 건수로만 돈을 내서, 밤에 클러스터를 지워 보내는 쪽과 받는 쪽이 없으면 요금도 0입니다.</p>
+<p>우리는 <b>Standard 큐</b>를 씁니다. 처리량에 제한이 없는 대신 <b>같은 메시지가 2번 올 수 있고, 순서가 보장되지 않습니다.</b> 이 두 가지 때문에 앱 쪽에 아웃박스와 중복 방지 키가 필요합니다.</p>
+</div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>RabbitMQ</th><th>SQS</th></tr></thead>
+<tbody>
+<tr><td data-l="RabbitMQ">브로커 서버 직접 운영</td><td data-l="SQS">AWS 관리형, 요청 건수 과금</td></tr>
+<tr><td data-l="RabbitMQ">exchange가 큐로 라우팅</td><td data-l="SQS">라우팅 없음, 큐에 직접 보냄</td></tr>
+<tr><td data-l="RabbitMQ">브로커가 밀어줌(push)</td><td data-l="SQS">워커가 가져감(pull, <code>ReceiveMessage</code>)</td></tr>
+<tr><td data-l="RabbitMQ"><code>ack</code> / <code>nack</code></td><td data-l="SQS"><b>지우는 게 ack</b>(<code>DeleteMessage</code>)</td></tr>
+<tr><td data-l="RabbitMQ">연결이 끊기면 다시 넣음</td><td data-l="SQS"><b>시간이 지나면</b> 다시 보이게 함</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="poll"><div class="wrap two">
+<div>
+<h2>롱 폴링: 없으면 20초까지 기다려 주고, 오면 바로 준다</h2>
+<p>워커는 <code>ReceiveMessage(WaitTimeSeconds=20)</code>로 묻습니다. SQS는 메시지가 없으면 응답을 미루고 요청을 붙잡고 있다가, 메시지가 생기는 순간 바로 답합니다. 20초가 지나도록 없으면 빈 응답을 보내고, 워커는 곧바로 다시 묻습니다.</p>
+<p>20초는 <b>묻는 주기가 아니라 최대로 기다리는 시간</b>입니다. 메시지 지연을 늘리지 않습니다.</p>
+<div class="note"><p>끊고 다시 거는 건 HTTP 요청이지 TCP 연결이 아닙니다. SDK가 연결을 재사용해서 다시 묻는 비용이 거의 없습니다. 단, 워커의 HTTP 읽기 타임아웃은 20초보다 길어야 합니다.</p></div>
+</div>
+<div>
+<h3>예시: 워커 A·B가 대기 중에 낙상 발생</h3>
+<div class="tl">
+<div><b>00:00:00</b><span>A, B가 "있어? 20초까지 기다릴게" 요청</span></div>
+<div><b>00:00:07</b><span>API가 <code>PUSH_SEND</code>를 큐에 넣음</span></div>
+<div><b>00:00:07</b><span class="ok">A의 대기 중 요청에 즉시 응답. 7초에 받음</span></div>
+<div><b>00:00:20</b><span>B는 20초를 채우고 빈 응답 → 곧바로 다시 요청</span></div>
+</div>
+<p>5초마다 묻는 숏 폴링이었다면 00:00:10에야 받았습니다. 롱 폴링은 지연도 짧고, 워커 1대당 요청이 하루 최대 4,320건이라 비용도 거의 0입니다.</p>
+</div>
+<p class="say" style="grid-column:1/-1">워커는 항상 기다리는 요청을 하나 걸어 두고, 메시지가 오면 그 자리에서 받는다.</p>
+</div></section>
+
+<section class="band" id="vis"><div class="wrap two">
+<div>
+<h2>가시성 타임아웃: 꺼낸 메시지는 지워지지 않고 숨겨진다</h2>
+<p>워커가 메시지를 꺼내면 SQS는 메시지를 지우지 않고 <b>30초 동안 다른 워커에게 숨깁니다</b>(긴급 큐 기준). 그 안에 <code>DeleteMessage</code>가 오면 끝이고, 안 오면 다시 보여서 아무 워커나 가져갑니다.</p>
+<p>SQS는 워커가 살아 있는지 모릅니다. 열린 구독이 없고 요청과 응답만 있기 때문입니다. 그래서 죽은 워커의 메시지는 시간이 지나야 회수됩니다.</p>
+<div class="note warn"><p><b>30초는 처리 시간보다 길어야 합니다.</b> 워커가 살아 있는데 31초 걸리면 다른 워커가 같은 메시지를 꺼내 <b>같은 알림이 두 번</b> 나갈 수 있습니다. 그래서 FCM 타임아웃 5초에 DB 저장 시간을 더한 것보다 넉넉히 잡았습니다.</p></div>
+</div>
+<div>
+<h3>다시 보이게 되는 두 가지 경우</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>상황</th><th>누가 다시 보이게 하나</th><th>걸리는 시간</th></tr></thead>
+<tbody>
+<tr><td data-l="상황">FCM이 실패를 응답</td><td data-l="누가">워커가 가시성을 0초로 바꿈(<code>ChangeMessageVisibility</code>)</td><td class="n" data-l="시간">즉시</td></tr>
+<tr><td data-l="상황">워커가 처리 중 죽음</td><td data-l="누가">아무도 못 함 → SQS 타이머 만료</td><td class="n" data-l="시간">30초</td></tr>
+</tbody></table></div>
+<p>0초로 바꾸면 "다음 워커"가 아니라 <b>먼저 묻는 아무 워커</b>가 가져갑니다. 방금 실패한 워커일 수도 있습니다.</p>
+</div>
+<p class="say" style="grid-column:1/-1">실패를 아는 워커는 0초로 바로 넘기고, 죽은 워커의 메시지는 SQS가 30초 뒤 회수한다.</p>
+</div></section>
+
+<section class="band" id="dlq"><div class="wrap two">
+<div>
+<h2>DLQ: 3번 꺼냈는데 안 지워지면 격리한다</h2>
+<p>깨진 데이터나 계속 실패하는 외부 서비스 때문에 영원히 실패하는 메시지가 있습니다. 그대로 두면 꺼냄 → 실패 → 다시 보임을 끝없이 반복합니다. 그래서 <b>N번 실패하면 따로 옮겨 두는 큐</b>가 DLQ(Dead Letter Queue)입니다.</p>
+<p>DLQ는 특별한 큐가 아니라 평범한 SQS 큐입니다. 원본 큐의 redrive 정책이 "여기로 보내라"고 가리킬 뿐입니다.</p>
+<pre><code>redrive_policy = jsonencode({
+  deadLetterTargetArn = aws_sqs_queue.emergency_dlq.arn
+  maxReceiveCount     = 3
+})</code></pre>
+<p>SQS가 세는 건 <b>수신 횟수</b>입니다. 0초 재시도든 30초 타임아웃이든 꺼낼 때마다 1씩 오르고, 3번을 넘기는 순간 SQS가 직접 DLQ로 옮깁니다. 워커 코드에 "DLQ로 보내기"는 없습니다. <b>안 지우고 두기만 하면 됩니다.</b></p>
+</div>
+<div>
+<h3>예시 1: FCM 장애 (수 초 만에 DLQ)</h3>
+<div class="tl">
+<div><b>0초</b><span>A가 꺼냄(수신 1) → FCM 실패 → 가시성 0초</span></div>
+<div><b>1초</b><span>B가 꺼냄(수신 2) → 실패 → 0초</span></div>
+<div><b>2초</b><span>A가 꺼냄(수신 3) → 실패 → 0초</span></div>
+<div><b>2초</b><span class="bad">다음 수신 때 3번 초과 → SQS가 DLQ로 옮김</span></div>
+</div>
+<h3>예시 2: 워커가 죽음 (약 90초 만에 DLQ)</h3>
+<div class="tl">
+<div><b>0초</b><span>A가 꺼냄(수신 1) → 처리 중 죽음</span></div>
+<div><b>30초</b><span>다시 보임 → B가 꺼냄(수신 2) → 또 멈춤</span></div>
+<div><b>60초</b><span>다시 보임 → 꺼냄(수신 3) → 또 멈춤</span></div>
+<div><b>약 90초</b><span class="bad">DLQ로 이동. 폴링 틈이 더해져 몇 초 늘어날 수 있음</span></div>
+</div>
+</div>
+<p class="say" style="grid-column:1/-1">DLQ는 쓰레기통이 아니라 안전장치의 입구다. 우리는 DLQ를 계속 읽는 처리기를 따로 둔다.</p>
+</div></section>
+
+<section class="band" id="timer"><div class="wrap two">
+<div>
+<h2>지연 메시지: SQS에 1분짜리 알람을 맞춘다</h2>
+<p>메시지를 보낼 때 <code>DelaySeconds=60</code>을 주면 60초 동안 아무에게도 보이지 않다가 그 뒤에 나타납니다(최대 15분). 우리 체인 타이머(확인 1분, 조치 1분, 링크 만료 10분)가 모두 이것입니다.</p>
+<p>알람이 울리면 워커는 "다음으로 넘길지"를 <b>조건부 업데이트 한 문장</b>으로 판단합니다. 타이머가 2번 와도, 다른 워커나 30초 점검이 같은 사건을 건드려도 한 번만 넘어갑니다.</p>
+<pre><code>UPDATE incidents SET stage = 2
+ WHERE id = :id AND stage = 1 AND status = '진행 중'
+-- 1행 바뀜: 내가 넘김 → 2차 알림 발행
+-- 0행: 이미 조치됐거나 누가 먼저 넘김 → 무시</code></pre>
+</div>
+<div>
+<h3>예시: 1차 담당자가 1분 동안 확인하지 않음</h3>
+<div class="tl">
+<div><b>00:00</b><span>낙상 → API가 사건과 1차 <code>PUSH_SEND</code>를 DB에 저장 → 큐로</span></div>
+<div><b>00:01</b><span>워커가 FCM 발송 성공 → <code>SENT</code>, 60초 타이머, 중복 방지 키를 한 트랜잭션에 저장 → 메시지 삭제</span></div>
+<div><b>00:01</b><span>타이머가 큐에 들어감(60초간 안 보임)</span></div>
+<div><b>01:01</b><span>아무 워커가 꺼냄 → DB 조회</span></div>
+<div><b>01:01</b><span class="ok">아직 그대로 → 2단계로 → 2차 담당자 알림</span></div>
+</div>
+<div class="note"><p><b>너무 늦게 꺼낸 타이머</b>(클러스터 삭제 등으로 10분 넘게 밀림)는 다음 단계로 넘기지 않습니다. 1차 담당자에게 "지연된 사건"으로 다시 알리고, 119로 자동 전환하지 않습니다(<code>009</code>).</p></div>
+</div>
+<p class="say" style="grid-column:1/-1">알림이 나가면 1분짜리 알람을 맞춰 두고, 알람이 울리면 DB를 보고 아직 그대로일 때만 다음 사람에게 넘긴다.</p>
+</div></section>
+
+<section class="band" id="outbox"><div class="wrap two">
+<div>
+<h2>아웃박스: 보낼 편지를 사건과 함께 DB 우편함에 넣는다</h2>
+<p>낙상이 들어오면 API는 DB 저장과 SQS 발송을 둘 다 해야 합니다. 둘은 다른 시스템이라 하나의 트랜잭션으로 묶을 수 없어서, 어느 순서로 해도 하나만 성공하는 구멍이 생깁니다. 가장 위험한 건 <b>사건은 저장됐는데 알림 메시지가 없는 조용한 유실</b>입니다.</p>
+<p>그래서 SQS로 바로 보내지 않고, 보낼 메시지를 <code>outbox_messages</code> 테이블에 <b>사건과 같은 트랜잭션으로</b> 씁니다. 그다음 SQS로 보내고, 성공하면 "보냄"으로 표시합니다.</p>
+<pre><code>BEGIN;
+  INSERT INTO incidents ... ('inc-42');
+  INSERT INTO outbox_messages ... ('msg-1', 'PUSH_SEND', 'PENDING');
+COMMIT;</code></pre>
+</div>
+<div>
+<h3>장애가 나도 유실되지 않는 이유</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>어디서 실패</th><th>남은 상태</th><th>누가 재시도</th></tr></thead>
+<tbody>
+<tr><td data-l="실패">DB 커밋 실패</td><td data-l="상태">둘 다 없음</td><td data-l="재시도">감지 앱이 API에 다시 요청</td></tr>
+<tr><td data-l="실패">커밋 후 발송 전에 API가 죽음</td><td data-l="상태">outbox에 PENDING</td><td data-l="재시도">재발송 작업이 찾아서 다시 보냄</td></tr>
+<tr><td data-l="실패">발송 성공, "보냄" 표시 전에 죽음</td><td data-l="상태">PENDING인데 이미 보냄</td><td data-l="재시도"><b>한 번 더 보냄 → 큐에 2통</b></td></tr>
+</tbody></table></div>
+<p>세 번째 줄 때문에 아웃박스는 "적어도 한 번"을 보장하지 "정확히 한 번"을 보장하지 않습니다. 중복은 다음 장치가 거릅니다.</p>
+</div>
+<p class="say" style="grid-column:1/-1">DB에 커밋됐으면 SQS에는 언젠가 반드시 간다. 대신 두 번 갈 수 있다.</p>
+</div></section>
+
+<section class="band" id="dedup"><div class="wrap two">
+<div>
+<h2>중복 방지 키: 받는 쪽이 편지 번호로 거른다</h2>
+<p>Standard 큐의 중복, 아웃박스 재발송, 느린 워커 때문에 같은 메시지가 여러 번 오는 건 정상 상황입니다. 워커는 메시지 ID를 키로 "이미 처리했나"를 DB에서 확인합니다.</p>
+<p>키는 <b>처리 결과(<code>SENT</code>)와 같은 트랜잭션에</b> 저장합니다. 발송 전에 미리 저장하지 않습니다. 미리 저장하면 발송이 실패했을 때 "보낸 걸로 착각"해서 알림이 누락됩니다.</p>
+</div>
+<div>
+<div class="tl">
+<div><b>워커 A</b><span><code>msg-1</code> 꺼냄 → 키 없음 → FCM 발송 → 키 저장 + 삭제</span></div>
+<div><b>워커 B</b><span><code>msg-1</code>(중복) 꺼냄 → 키 있음 → 발송 없이 삭제만</span></div>
+</div>
+<div class="note warn"><p><b>남는 틈:</b> FCM 성공과 DB 저장 사이에 워커가 죽으면 키가 없어 한 번 더 보냅니다. 외부 서비스와 DB는 한 트랜잭션이 안 되기 때문입니다. <b>누락보다 중복이 낫다</b>는 판단으로 받아들였고, 앱은 같은 알림 ID를 한 번만 표시합니다.</p></div>
+</div>
+<p class="say" style="grid-column:1/-1">아웃박스는 유실 0을, 중복 방지 키는 중복 최소화를 맡는다.</p>
+</div></section>
+
+<section class="band" id="handler"><div class="wrap">
+<h2>DLQ 처리기: 실패한 메시지를 종류별로 나눈다</h2>
+<div class="two">
+<div>
+<p>긴급 DLQ를 계속 읽는 별도 프로그램(<code>dlq-handler</code>)입니다. 긴급 워커가 죽거나 배포 중이어도 살아 있도록 따로 2대를 띄웁니다. 30초 주기 점검도 여기서 같이 돌려, 긴급 워커가 모두 멈춰도 사건이 진행됩니다.</p>
+<p><b>순서:</b> 꺼냄(DLQ 가시성 5분) → 종류·단계 확인 → 이미 조치된 사건이면 버림 → 아래 표대로 처리 → Discord 운영 채널 알림(같은 메시지는 1번) → 삭제</p>
+<div class="note"><p><b>119(모의)로 가는 길은 "2차 담당자 발송 실패" 하나뿐입니다.</b> 실패마다 119로 넘기면 오전환이 너무 많아집니다. 나머지 실패는 운영팀이 Discord로 알고 대응합니다.</p></div>
+</div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>DLQ에 들어온 메시지</th><th>처리</th></tr></thead>
+<tbody>
+<tr><td data-l="메시지">1차 담당자 <code>PUSH_SEND</code></td><td data-l="처리"><b>2차 담당자로 바로 넘김</b></td></tr>
+<tr><td data-l="메시지">2차 담당자 <code>PUSH_SEND</code></td><td data-l="처리"><b>119(모의) 전환</b>. DB를 확인할 수 없어도 전환</td></tr>
+<tr><td data-l="메시지">보호자·일반 알림 <code>PUSH_SEND</code></td><td data-l="처리">119 전환 없음</td></tr>
+<tr><td data-l="메시지"><code>ESCALATION_TIMER</code></td><td data-l="처리">119 전환 없음, 타이머를 다시 처리</td></tr>
+<tr><td data-l="메시지"><code>LIVE_ROOM_CLOSE</code>, <code>LINK_EXPIRE</code>, <code>REPORT_*</code></td><td data-l="처리">119 전환 없음</td></tr>
+<tr><td data-l="메시지">지연된 사건의 메시지</td><td data-l="처리">119 전환 없음</td></tr>
+</tbody></table></div>
+</div>
+<h3>DB 장애일 때: 2차 알림은 "DB 복구 + 최대 5분" 늦어진다</h3>
+<div class="two">
+<div class="tl">
+<div><b>00:00</b><span>낙상 → 워커가 DB에 접속하지 못해 3번 실패 → 수 초 만에 DLQ</span></div>
+<div><b>00:05</b><span>처리기가 꺼냄 → DB 확인 불가 → 남겨 둠(5분간 숨김)</span></div>
+<div><b>02:00</b><span>DB 복구(다중 AZ 장애 조치 1~2분)</span></div>
+<div><b>05:05</b><span class="bad">처리기가 다시 꺼냄 → 그제야 2차로 넘김. 남은 3분은 가시성 5분 때문</span></div>
+</div>
+<div>
+<p>2차 담당자의 연락처와 기기 토큰이 DB에 있어서, DB 없이는 2차에게 보낼 수 없습니다. 그래서 <b>DB 장애 시간은 피할 수 없고</b>, 다중 AZ로 1~2분까지 줄였습니다.</p>
+<p>문제는 그 위에 얹히는 최대 5분입니다. 5분은 "DB가 죽은 동안 Discord 알림이 반복되지 않게"였는데, 이건 꺼내는 간격이 아니라 알림 중복 문제라 따로 풀 수 있습니다(아래 요청 1번).</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="values"><div class="wrap">
+<h2>우리 큐 4개와 설정값</h2>
+<div class="scroll"><table>
+<thead><tr><th>큐</th><th>가시성</th><th>보존</th><th>DLQ 이동</th><th>왜 이 값인가</th></tr></thead>
+<tbody>
+<tr><td><code>ai-care-emergency</code></td><td class="n">30초</td><td class="n">4일</td><td class="n">3번 수신 후</td><td>FCM 5초 + DB 저장보다 길게. 4일은 금요일 밤에서 월요일 아침까지</td></tr>
+<tr><td><code>ai-care-emergency-dlq</code></td><td class="n">5분</td><td class="n">14일</td><td>—</td><td>DB 장애 때 Discord 알림 반복 방지. 14일은 최대값, 장애 분석용</td></tr>
+<tr><td><code>ai-care-report</code></td><td class="n">300초</td><td class="n">4일</td><td class="n">3번 수신 후</td><td>보고서 LLM 타임아웃 120초보다 길게</td></tr>
+<tr><td><code>ai-care-report-dlq</code></td><td class="n">300초</td><td class="n">14일</td><td>—</td><td>장애 분석용</td></tr>
+</tbody></table></div>
+<p>모두 Standard 큐, SQS 관리형 암호화(무료). 메시지에는 ID만 넣고 개인정보는 넣지 않습니다. 로컬 개발에서는 LocalStack이 같은 값으로 대신합니다. 경보: 긴급 큐에서 가장 오래된 메시지가 60초를 넘거나 긴급 DLQ에서 120초를 넘으면 운영 알림이 갑니다.</p>
+</div></section>
+
+<section class="band" id="requests"><div class="wrap">
+<h2>풀스택 요청: SQS 관련 2건</h2>
+<p>아웃박스, 중복 방지 키, 워커와 DLQ 처리기는 앱 코드라 풀스택 담당입니다. 인프라는 큐, DLQ, 권한, 경보를 맡습니다. 아래는 12/3 SQS 동작 검토에서 나온 요청입니다.</p>
+<ol class="req">
+<li><div><b>DB 장애 때 1차 실패 메시지는 DLQ 가시성을 30초로 줄이기</b><p>DLQ 기본 5분은 두고, "1차 담당자 발송 실패 + DB 확인 불가"일 때만 처리기가 <code>ChangeMessageVisibility(30)</code>으로 바꿉니다. Discord 중복 방지는 DB 밖(처리기 메모리나 Redis)에 둡니다. 효과: DB 복구 후 2차 알림 지연이 최대 5분에서 최대 30초로 줄어듭니다. <code>010</code> 남은 확인 "DB를 확인할 수 없을 때 1차 실패 처리"의 답안입니다.</p></div></li>
+<li><div><b>롱 폴링 20초와 HTTP 읽기 타임아웃 확인</b><p>워커와 DLQ 처리기의 <code>ReceiveMessage</code>에 <code>WaitTimeSeconds=20</code>을 넣고, SDK의 HTTP 읽기 타임아웃은 20초보다 길게 둡니다. 짧게 바꾸면 빈 큐에서 매번 타임아웃 오류가 납니다.</p></div></li>
+</ol>
+</div></section>
+
+<footer>근거: <code>infra/terraform/persistent/sqs.tf</code>, <code>alarms.tf</code>, 인프라 문서 v0.7 3.7·3.8, 결정 문서 <code>008</code>·<code>009</code>·<code>010</code>. DLQ 도달 시간은 추정값이며 LocalStack과 AWS에서 측정해 보정합니다.</footer>
+
+<script>
+{
+const box=document.getElementById('mapBox'),s=document.getElementById('map');
+const L='#e6f5c8',C='#ff6f59',T='#9fd3b4',G='#00463c';
+const N=[
+ {id:'app',t:'감지 앱',d:'낙상 감지'},
+ {id:'api',t:'API + DB',d:'사건·아웃박스'},
+ {id:'q',t:'긴급 큐',d:'가시성 30초'},
+ {id:'w',t:'긴급 워커 ×2',d:'꺼내서 발송'},
+ {id:'fcm',t:'FCM → 담당자',d:'푸시 도착'},
+ {id:'dlq',t:'긴급 DLQ',d:'3번 실패 시',bad:1},
+ {id:'h',t:'DLQ 처리기 ×2',d:'종류별 분류',bad:1},
+ {id:'out',t:'2차 · 119 · Discord',d:'다음 행동',bad:1}];
+const draw=()=>{
+ const W=s.clientWidth,H=s.clientHeight,wide=W>=620,P={};
+ const bw=wide?Math.min(170,(W-40)/5.6):Math.min(200,W*0.46),bh=54;
+ if(wide){
+  const xs=[0,1,2,3,4].map(i=>20+bw/2+i*(W-40-bw)/4),y1=H*0.34,y2=H*0.78;
+  ['app','api','q','w','fcm'].forEach((k,i)=>P[k]=[xs[i],y1]);
+  P.dlq=[xs[2],y2];P.h=[xs[3],y2];P.out=[xs[4],y2];
+ }else{
+  const ys=[0,1,2,3,4].map(i=>30+i*(H-60)/4),xl=W*0.27,xr=W*0.75;
+  ['app','api','q','w','fcm'].forEach((k,i)=>P[k]=[xl,ys[i]]);
+  P.dlq=[xr,ys[2]];P.h=[xr,ys[3]];P.out=[xr,ys[4]];
+ }
+ const line=(a,b,c,dash)=>{const[x1,y1]=P[a],[x2,y2]=P[b];return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="6" stroke-linecap="round"${dash?' stroke-dasharray="2 10"':''}/>`};
+ let o='';
+ o+=line('app','api',L)+line('api','q',L)+line('q','w',L)+line('w','fcm',L);
+ o+=line('q','dlq',C)+line('dlq','h',C)+line('h','out',C);
+ const[qx,qy]=P.q,[wx,wy]=P.w;
+ if(wide){const top=qy-bh/2-46;o+=`<path d="M${wx} ${wy-bh/2} C${wx} ${top},${qx} ${top},${qx} ${qy-bh/2}" fill="none" stroke="${T}" stroke-width="4" stroke-dasharray="8 7"/><text x="${(qx+wx)/2}" y="${top+4}" text-anchor="middle" font-size="14" fill="${T}">1분 타이머</text>`}
+ else{const lx=qx-bw/2-20;o+=`<path d="M${wx-bw/2} ${wy} C${lx} ${wy},${lx} ${qy},${qx-bw/2} ${qy}" fill="none" stroke="${T}" stroke-width="4" stroke-dasharray="8 7"/>`}
+ for(const n of N){const[x,y]=P[n.id];
+  o+=`<g><rect x="${x-bw/2}" y="${y-bh/2}" width="${bw}" height="${bh}" rx="8" fill="${n.bad?'#fff1ee':L}" stroke="${n.bad?C:'#ffffff'}" stroke-width="2"/><text x="${x}" y="${y-4}" text-anchor="middle" font-size="14" font-weight="700" fill="${G}">${n.t}</text><text x="${x}" y="${y+15}" text-anchor="middle" font-size="13" fill="#2f4f45">${n.d}</text></g>`}
+ s.innerHTML=o;
+};
+const fit=()=>{box.style.minHeight=(box.clientWidth>=620?320:460)+'px';draw()};
+const ro=new ResizeObserver(fit);ro.observe(box);fit();
+}
+</script>
+</body>
+</html>
