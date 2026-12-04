@@ -132,7 +132,8 @@ infra/terraform/
 - [x] `fmt`, `validate`, `tflint`, `terraform test`가 통과한다 (시험 6개)
 - [x] `trivy config`의 높음·치명 지적이 없거나, 남긴 것마다 이유가 주석에 있다 (`eks.tf`·`nodes.tf` 주석)
 - [x] (aws login 했을 때) `terraform plan`이 오류 없이 끝난다 (12/4, 72개 생성)
-- [ ] (승인 후) 사용자가 apply → `kubectl get nodes`에 app 노드 2대 Ready → 애드온 5개 ACTIVE → `terraform destroy`가 찌꺼기 없이 끝난다(NAT·EIP·ENI·보안 그룹이 남지 않음)
+- [x] (승인 후) 사용자가 apply → `kubectl get nodes`에 app 노드 2대 Ready → 애드온 5개 ACTIVE → `terraform destroy`가 찌꺼기 없이 끝난다(NAT·EIP·ENI·보안 그룹이 남지 않음)
+  - 12/4 첫 시험: 72개 생성, 노드 2대 Ready(v1.36.5, 2a private), 애드온 5개·`kube-system` Pod 12개 정상, Pod Identity 연결 15개. destroy 72개 뒤 남은 것은 persistent 리소스(media EIP, Prometheus EBS, RDS ENI·보안 그룹)뿐
 - [x] 출력값이 `gitops`·`ci` 모듈이 쓸 값을 담는다
 
 ## 비용 (켜져 있는 동안, 추정)
@@ -166,4 +167,4 @@ infra/terraform/
 3. ~~media 노드 그룹~~ → **12/4 결정:** 이 묶음에 0대로 포함(위 "media 노드"). 영상 포트를 인터넷 전체에 여는 보안 그룹은 보안팀 검토 대상입니다. LiveKit 자체를 쓸지 대비책(저프레임 JPEG)으로 갈지는 3주차 말 LTE 시험으로 판단(3.20.6)하며, 대비책으로 가면 이 노드 그룹과 보안 그룹을 지웁니다.
 4. **API 엔드포인트 공개 범위:** GitHub Actions 실행기 IP가 고정되지 않아 처음에는 전체 공개(인증은 IAM)로 시작합니다. 팀원 IP 제한은 보안 개선 후보로 보안팀 검토를 받습니다(3.3).
 5. **GitHub Terraform 역할 권한:** 지금은 state와 RDS 시작·정지만 있습니다. 이 묶음을 CI가 만들고 지우려면 EKS·EC2 권한과, 모듈이 매일 만드는 IAM 역할 4개(클러스터 1, 노드 그룹 3)를 위한 IAM 역할 생성·삭제·PassRole 권한이 필요합니다. 이번 첫 시험은 `stu01`로 하고, 필요한 권한 목록은 `ci` 모듈에서 정해 보안팀 검토를 받습니다.
-6. **hop limit 1과 EBS CSI 노드 드라이버:** IMDS를 못 읽어도 동작하는지 첫 시험에서 애드온 상태로 확인합니다(인프라 7장 #21).
+6. **hop limit 1과 EBS CSI:** **12/4 첫 시험에서 시작은 확인.** 컨트롤러 2개·노드 드라이버 2개가 재시작 없이 Running이고, 컨트롤러에 Pod Identity 자격 환경변수가 주입됐으며 리전을 IMDS가 아닌 `AWS_REGION`으로 받았습니다. 실제 볼륨 붙이기는 `gitops` 모듈에서 Prometheus EBS로 확인합니다(인프라 7장 #21).
