@@ -8,7 +8,7 @@ locals {
   argocd = {
     chart_version      = "10.20.4" # ArgoCD v3.6.4 (12/4 최신)
     apps_chart_version = "2.0.10"
-    repo_url           = "git@github.com:carenote-ai/ai-care-deploy.git"
+    repo_url           = "https://github.com/carenote-ai/ai-care-deploy.git" # GitHub App 인증은 HTTPS 주소만 씁니다
     root_path          = "root/eks"
     revision           = "main"
   }
