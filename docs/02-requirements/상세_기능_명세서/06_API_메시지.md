@@ -18,6 +18,7 @@
 | 권한 | 역할 확인(라우터) + 배정·연결 확인(서비스 계층) |
 | 테스트 구분 | 사건·보고서 목록 API는 `isTest` 파라미터로 테스트 건을 넣거나 뺌. 목록 API는 기본으로 넣고(화면에 "테스트" 배지), 통계와 관리자 개요는 기본으로 뺌. 기기 이벤트의 테스트 여부는 요청에 싣지 않고 서버가 정함(F-DET-08) |
 | 최소 버전 | 앱 셸과 감지 앱은 요청에 자기 버전을 싣고, 최소 지원 버전보다 낮으면 403 `CLIENT_VERSION_UNSUPPORTED` (감지 이벤트는 예외로 받음). 사건이 진행 중인 담당자의 긴급 API 요청에는 내지 않습니다. 보안 차단 버전(`auth.security_blocked_version`)보다 낮으면 사건 중에도 내고 `details.reason`을 `SECURITY_BLOCKED`로 합니다. 버전 구분은 `[팀장 결정 12/3]` (회의1202 28번) |
+| 앱 버전 헤더 | 앱 셸, 감지 앱, 대상자 폰 앱은 모든 요청에 `X-App-Version: <버전>`을 싣습니다. 헤더가 없거나 최소 지원 버전 값(`auth.min_supported_version`, `device.min_supported_app_version`)이 비어 있으면 검사하지 않습니다. v0.12 `[제안]` (부록 B 110번) |
 | 서버 시각 | 기기 토큰과 대상자 폰 토큰으로 부른 응답에는 `meta.serverTime`을 싣습니다. 감지 폰은 자기 시계와의 차이를 보정해 취침 시간대를 판정합니다(F-DEV-04). `[팀장 결정 12/3]` (48번. 공통 규약 변경은 팀원 승인 필요) |
 | 옛 형식과 새 형식 | 요청, 이벤트, 메시지의 형식이 바뀌어도 받는 쪽은 옛 형식과 새 형식을 둘 다 읽습니다. 앱 안의 긴급 화면(내장본)은 앱을 업데이트해야 바뀌기 때문입니다. `[확정]` (회의1202 14번) |
 
@@ -37,6 +38,9 @@
 | GET | `/users/me/summary` | 로그인 | F-MON-02, F-NTF-04 | 홈 화면용 건수 (8-5) |
 | PATCH | `/users/me` | 로그인 | F-AUTH-07, 09 | 내 정보·비밀번호 변경. 임시 비밀번호 뒤의 변경(`CM-011`)은 `P1` |
 | POST | `/users/me/reapplication` | 로그인 (반려된 계정) | F-AUTH-02 | 반려된 가입을 고쳐 다시 신청 `[팀장 결정 12/1]` |
+| GET | `/users/me/absence` | CW, SW | F-RCP-06 | 내 부재 기간 (`P2`, v0.12 `[제안]`, 부록 B 101번) |
+| PUT | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 기간 설정 (`startsAt`, `endsAt`, 한국 시간). 진행 중이거나 예정인 부재는 1건 (`P2`) |
+| DELETE | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 해제 (`P2`) |
 | POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감 |
 | POST | `/auth/tokens` | 없음 (갱신 토큰) | F-AUTH-04 | 접근 토큰 갱신 |
 | DELETE | `/auth/sessions/current` | 로그인 | F-AUTH-04 | 로그아웃 |
@@ -126,6 +130,7 @@
 | PATCH | `/visit-logs/{visitLogId}` | CW (작성자) | F-VLOG-02, 04 | 기록 수정 |
 | POST | `/visit-logs/{visitLogId}/confirmation` | CW (작성자) | F-VLOG-04 | 추출 결과 확인 완료 |
 | POST | `/visit-logs/{visitLogId}/cancellation` | CW (작성자) | F-VLOG-02, 04 | 잘못 입력한 기록 취소, 확인 전 추출 결과 버리기 |
+| POST | `/visit-logs/{visitLogId}/sensitive-views` | AD | F-VLOG-08 | 민감 항목 펼치기. 본문 `reason` 필수. 가리지 않은 항목을 돌려주고 같은 트랜잭션으로 감사 로그(사유 포함)를 남김. `P1` v0.12 `[제안]` (부록 B 112번. 열람 범위는 보안 확인 전, 16번) |
 | POST | `/documents` | CW | F-VLOG-03 | PDF 업로드 (multipart) |
 | GET | `/documents/{documentId}` | CW (올린 사람), SW | F-VLOG-03 | 추출 진행 상태 |
 | GET | `/reports` | 담당자, GD, AD | F-RPT-04, 09 | 보고서 목록 (역할별 범위) |
@@ -139,6 +144,7 @@
 | POST | `/reports/{reportId}/regeneration` | CW, SW | F-RPT-06, 10 | 보완 완료·다시 생성 |
 | GET | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 전달 현황 |
 | POST | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 실패 건 재전송 (`DELIVERY_FAILED`에서만) |
+| POST | `/reports/{reportId}/sensitive-views` | AD | F-RPT-04 | 민감 항목 펼치기. 본문 `reason` 필수. 가리지 않은 항목을 돌려주고 같은 트랜잭션으로 감사 로그(사유 포함)를 남김. `P1` v0.12 `[제안]` (부록 B 112번. 열람 범위는 보안 확인 전, 16번) |
 | GET | `/report-deliveries/{deliveryId}/attachment` | SW | F-RPT-08 | 기관에 보낸 PDF 내려받기 |
 
 ### 2-6. 관리·운영
@@ -587,7 +593,7 @@
 | 접수 | `POST {웹훅 주소}?wait=true` | 모의 119 신고, 사건 번호, 접수 사유, 감지 시각, 재전송 횟수, `AD-061` 링크 |
 | 정상 회복 | 같음 | 정상 회복, 사건 번호, 회복 판정 시각, `AD-061` 링크 (F-ESC-07 6번) |
 
-- 응답: `2xx`는 성공이고, 응답의 메시지 ID를 `emergency_calls.accept_no`에 저장합니다. `429`는 `retry_after`만큼 쉬고, `5xx`와 타임아웃은 2초·5초 간격으로 3번까지 보냅니다. `401`, `403`, `404`는 바로 접수 실패입니다(F-ESC-07 4번).
+- 응답: `2xx`는 성공이고, 응답의 메시지 ID를 `emergency_calls.accept_no`에 저장합니다. `429`는 긴급 큐 가시성(30초) 안이면 `retry_after`만큼 쉬고 넘으면 실패로 처리하며(부록 B 94번), `5xx`와 타임아웃은 2초·5초 간격으로 3번까지 보냅니다. `401`, `403`, `404`는 바로 접수 실패입니다(F-ESC-07 4번).
 - 이름, 주소, 나이·성별, 전화번호는 메시지에 넣지 않습니다. 신고 내용은 `emergency_calls.payload_enc`에만 둡니다. (보안 확인 전)
 - 웹훅 주소는 비밀값으로 주입하고 저장소와 로그에 넣지 않습니다. 운영 알림(F-NTF-05)과 다른 웹훅을 씁니다. (주소 관리 방법은 보안 확인 전)
 - 보낸 기록은 우리 DB의 `emergency_calls`에 남고, 관리자 화면(`AD-061`)은 이 기록을 보여 줍니다.
