@@ -17,7 +17,7 @@
 | `versions.tf` | terraform·provider 고정, S3 backend | 키 `ephemeral/terraform.tfstate`, `use_lockfile`. 공통 태그 `project=ai-care`, `bundle=ephemeral`, `budget=infra` |
 | `persistent.tf` | `terraform_remote_state` (영구 묶음 출력값) | 버킷 이름은 `data.aws_caller_identity`로 만듭니다(계정 ID 하드코딩 금지) |
 | `network.tf` | NAT Gateway 1개 + 전용 EIP, private 라우트 테이블의 `0.0.0.0/0` 경로 | app AZ의 public 서브넷에 둡니다. 매일 함께 지워져 쓰는 동안만 과금(3.3) |
-| `eks.tf` | EKS 클러스터 (`terraform-aws-modules/eks`, 버전 고정) | K8s 버전은 열린 질문 1. API 엔드포인트 public(열린 질문 4), 컨트롤 플레인 로그 끔(6.3 비용) |
+| `eks.tf` | EKS 클러스터 (`terraform-aws-modules/eks` `21.30.2`) | K8s 1.36. API 엔드포인트 public(열린 질문 4), 컨트롤 플레인 로그 끔(6.3 비용) |
 | `eks.tf` | 애드온 | `vpc-cni`, `kube-proxy`, `coredns`, `eks-pod-identity-agent`, `aws-ebs-csi-driver`(영구 묶음 `ebs-csi-controller` 역할) |
 | `nodes.tf` | Managed Node Group 3개, media 노드 보안 그룹 | 아래 "노드 그룹" 표. **IMDSv2 필수, hop limit 1을 launch template에 명시**(3.17) |
 | `pod_identity.tf` | Pod Identity 연결 | 아래 "Pod Identity 연결" 표. 역할은 영구 묶음에 있고 여기서는 연결만 만듭니다(3.17) |
@@ -100,7 +100,7 @@ infra/terraform/
     └── tests/*.tftest.hcl
 ```
 
-- 하위 모듈을 따로 만들지 않습니다. 외부 모듈은 `terraform-aws-modules/eks`만 씁니다(구축 시점의 최신 v21.x로 정확한 버전 고정).
+- 하위 모듈을 따로 만들지 않습니다. 외부 모듈은 `terraform-aws-modules/eks`만 씁니다(`21.30.2`로 고정, 12/4 기준 최신).
 
 ## 작성 규칙
 
@@ -129,11 +129,11 @@ infra/terraform/
 
 ## 완료 조건
 
-- [ ] `fmt`, `validate`, `tflint`, `terraform test`가 통과한다
-- [ ] `trivy config`의 높음·치명 지적이 없거나, 남긴 것마다 이유가 주석에 있다
-- [ ] (aws login 했을 때) `terraform plan`이 오류 없이 끝난다
+- [x] `fmt`, `validate`, `tflint`, `terraform test`가 통과한다 (시험 6개)
+- [x] `trivy config`의 높음·치명 지적이 없거나, 남긴 것마다 이유가 주석에 있다 (`eks.tf`·`nodes.tf` 주석)
+- [x] (aws login 했을 때) `terraform plan`이 오류 없이 끝난다 (12/4, 72개 생성)
 - [ ] (승인 후) 사용자가 apply → `kubectl get nodes`에 app 노드 2대 Ready → 애드온 5개 ACTIVE → `terraform destroy`가 찌꺼기 없이 끝난다(NAT·EIP·ENI·보안 그룹이 남지 않음)
-- [ ] 출력값이 `gitops`·`ci` 모듈이 쓸 값을 담는다
+- [x] 출력값이 `gitops`·`ci` 모듈이 쓸 값을 담는다
 
 ## 비용 (켜져 있는 동안, 추정)
 
@@ -161,9 +161,9 @@ infra/terraform/
 
 ## 열린 질문
 
-1. **K8s 버전:** 기준은 "표준 지원 중 최신의 바로 아래"(인프라 7장 #11). 구축 직전에 `aws eks describe-cluster-versions`로 정확한 번호를 확인하고, kind·kubectl도 같은 버전으로 맞춥니다.
-2. **ArgoCD 설치 위치:** 인프라 3.13은 "Terraform이 클러스터, ArgoCD, 루트 앱까지 설치"입니다. 다만 루트 앱은 `ai-care-deploy` 저장소 내용과 읽기 권한이 있어야 동작합니다. 그래서 **이 모듈은 클러스터까지만 만들고, ArgoCD Helm 설치와 루트 앱은 `gitops` 모듈에서 이 묶음에 파일을 더하는 방식**을 제안합니다.
-3. ~~media 노드 그룹~~ → **12/4 제안(승인 대기):** 이 묶음에 0대로 포함(위 "media 노드"). 영상 포트를 인터넷 전체에 여는 보안 그룹은 보안팀 검토 대상입니다. LiveKit 자체를 쓸지 대비책(저프레임 JPEG)으로 갈지는 3주차 말 LTE 시험으로 판단(3.20.6)하며, 대비책으로 가면 이 노드 그룹과 보안 그룹을 지웁니다.
+1. ~~K8s 버전~~ → **12/4 결정: 1.36.** 서울 리전 표준 지원 중 최신이 1.37이라 그 바로 아래(인프라 7장 #11), 표준 지원 종료 2027-08-02로 프로젝트 기간 중 연장 지원 요금 없음. kind·kubectl도 1.36에 맞춥니다.
+2. ~~ArgoCD 설치 위치~~ → **12/4 승인:** 인프라 3.13은 "Terraform이 클러스터, ArgoCD, 루트 앱까지 설치"입니다. 다만 루트 앱은 `ai-care-deploy` 저장소 내용과 읽기 권한이 있어야 동작합니다. 그래서 **이 모듈은 클러스터까지만 만들고, ArgoCD Helm 설치와 루트 앱은 `gitops` 모듈에서 이 묶음에 파일을 더하는 방식**을 제안합니다.
+3. ~~media 노드 그룹~~ → **12/4 결정:** 이 묶음에 0대로 포함(위 "media 노드"). 영상 포트를 인터넷 전체에 여는 보안 그룹은 보안팀 검토 대상입니다. LiveKit 자체를 쓸지 대비책(저프레임 JPEG)으로 갈지는 3주차 말 LTE 시험으로 판단(3.20.6)하며, 대비책으로 가면 이 노드 그룹과 보안 그룹을 지웁니다.
 4. **API 엔드포인트 공개 범위:** GitHub Actions 실행기 IP가 고정되지 않아 처음에는 전체 공개(인증은 IAM)로 시작합니다. 팀원 IP 제한은 보안 개선 후보로 보안팀 검토를 받습니다(3.3).
-5. **GitHub Terraform 역할 권한:** 지금은 state와 RDS 시작·정지만 있습니다. 이 묶음을 CI가 만들고 지우려면 EKS·EC2·IAM(PassRole) 권한이 필요합니다. 이번 첫 시험은 `stu01`로 하고, 필요한 권한 목록은 `ci` 모듈에서 정해 보안팀 검토를 받습니다.
+5. **GitHub Terraform 역할 권한:** 지금은 state와 RDS 시작·정지만 있습니다. 이 묶음을 CI가 만들고 지우려면 EKS·EC2 권한과, 모듈이 매일 만드는 IAM 역할 4개(클러스터 1, 노드 그룹 3)를 위한 IAM 역할 생성·삭제·PassRole 권한이 필요합니다. 이번 첫 시험은 `stu01`로 하고, 필요한 권한 목록은 `ci` 모듈에서 정해 보안팀 검토를 받습니다.
 6. **hop limit 1과 EBS CSI 노드 드라이버:** IMDS를 못 읽어도 동작하는지 첫 시험에서 애드온 상태로 확인합니다(인프라 7장 #21).
