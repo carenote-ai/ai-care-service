@@ -1,0 +1,89 @@
+# ArgoCD와 루트 앱 (SPEC-gitops "구성", 인프라 3.13).
+# Terraform은 ArgoCD와 루트 앱 하나만 설치하고, 나머지는 ArgoCD가 ai-care-deploy를 읽어 설치합니다.
+# 저장소 읽기 키는 여기서 넣지 않습니다. 넣으면 키가 state에 남습니다.
+# apply 뒤 infra/scripts/argocd-repo-secret.sh로 넣습니다(SPEC-gitops 열린 질문 1).
+# 그 전까지 루트 앱은 "저장소 접근 실패"로 재시도하며 기다립니다.
+
+locals {
+  argocd = {
+    chart_version      = "10.20.4" # ArgoCD v3.6.4 (12/4 최신)
+    apps_chart_version = "2.0.10"
+    repo_url           = "git@github.com:carenote-ai/ai-care-deploy.git"
+    root_path          = "root/eks"
+    revision           = "main"
+  }
+}
+
+# EKS 출력값으로 접속합니다. 토큰은 aws CLI로 매번 받습니다(stu01 또는 GitHub 역할, access.tf).
+provider "helm" {
+  kubernetes = {
+    host                   = module.eks.cluster_endpoint
+    cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
+    exec = {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "aws"
+      args        = ["eks", "get-token", "--cluster-name", module.eks.cluster_name, "--region", var.region]
+    }
+  }
+}
+
+resource "helm_release" "argocd" {
+  name             = "argocd"
+  namespace        = "argocd"
+  create_namespace = true
+  repository       = "https://argoproj.github.io/argo-helm"
+  chart            = "argo-cd"
+  version          = local.argocd.chart_version
+  timeout          = 600
+
+  values = [yamlencode({
+    # 로그인은 admin 하나만 씁니다. 비밀번호는 ESO가 Secrets Manager 값으로 바꿉니다(SPEC-gitops "비밀값").
+    dex           = { enabled = false }
+    notifications = { enabled = false }
+    # ApplicationSet은 쓰지 않습니다(App of Apps). CRD는 차트가 그대로 설치합니다.
+    applicationSet = { replicas = 0 }
+
+    # 서버는 ClusterIP 그대로 두고 port-forward로만 접속합니다(인프라 3.13).
+    controller = { resources = { requests = { cpu = "250m", memory = "384Mi" }, limits = { memory = "1Gi" } } }
+    repoServer = { resources = { requests = { cpu = "100m", memory = "192Mi" }, limits = { memory = "512Mi" } } }
+    server     = { resources = { requests = { cpu = "50m", memory = "128Mi" }, limits = { memory = "256Mi" } } }
+    redis      = { resources = { requests = { cpu = "50m", memory = "64Mi" }, limits = { memory = "128Mi" } } }
+  })]
+
+  # 노드가 준비된 뒤 설치해야 Pod가 뜹니다(노드 그룹은 모듈 안에 있음).
+  depends_on = [module.eks]
+}
+
+# 루트 앱: ai-care-deploy의 root/eks에 적힌 ArgoCD 앱 목록을 설치합니다(App of Apps).
+resource "helm_release" "argocd_apps" {
+  name       = "argocd-apps"
+  namespace  = "argocd"
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argocd-apps"
+  version    = local.argocd.apps_chart_version
+
+  values = [yamlencode({
+    applications = {
+      root = {
+        namespace = "argocd"
+        project   = "default"
+        # 루트 앱을 지우면 하위 앱과 그 리소스도 지웁니다. 밤 삭제 순서는 SPEC-gitops "아침·밤 순서".
+        finalizers = ["resources-finalizer.argocd.argoproj.io"]
+        source = {
+          repoURL        = local.argocd.repo_url
+          targetRevision = local.argocd.revision
+          path           = local.argocd.root_path
+        }
+        destination = {
+          server    = "https://kubernetes.default.svc"
+          namespace = "argocd"
+        }
+        syncPolicy = {
+          automated = { prune = true, selfHeal = true }
+        }
+      }
+    }
+  })]
+
+  depends_on = [helm_release.argocd]
+}
