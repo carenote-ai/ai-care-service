@@ -1,5 +1,7 @@
 # 감지·알림 기준값. 코드에 직접 쓰지 않고 이 파일만 고칩니다.
 # 출처: docs/01-planning/결정사항_1126.md (이슈 1·3·4·7, 3-0, 3-2), docs/decisions/006·007·008·009·010
+# 상세 기능 명세서 01장 5 표의 키와 같습니다. 명세에 숫자만 있던 값은 이슈 초안 대조(2026-12-04)에서
+# 풀스택이 정한 키 이름으로 넣었습니다(G-번호는 이슈 초안의 "빈틈과 모순" 표).
 # 모든 값은 출발값이며 2주차 측정 후 조정합니다.
 
 profile: operation # operation(운영) | demo(시연)
@@ -11,28 +13,112 @@ common:
     still_move_ratio: 0.05
     baseline_ratio: 2.0 # P1
     baseline_days: 7 # P1
+    sleep_still_min: 120 # 취침 시간대 침실의 누움 기준 (회의1202 4·13번)
+    after_recovery_still_min: 5 # 회복 확인 대기 중 다시 누웠을 때의 누움 기준 (회의1202 확인 5)
   fall:
-    score_threshold: null # 미정: 2주차 측정 후 결정
+    score_threshold: 70 # 임시값. 2주차 측정 뒤 고침 (명세 부록 B 2번)
+    high_score_threshold: 70 # 119 자동 신고의 "높은 의심 점수". score_threshold와 같게 시작
+    clip_before_sec: 10 # 감지 이벤트에 붙이는 직전 좌표 길이
+    time_context_weight: 10 # 평소 취침 시간대가 아니면 더하는 점수 (G-07)
+  posture:
+    standing_torso_deg: 30 # 몸통 각도가 이보다 작으면 서 있음 후보 (G-16)
+    standing_thigh_ratio: 0.7 # 허벅지 세로 비율이 이보다 크면 서 있음 (G-16)
+    vote_window_sec: 0.5 # 자세를 정하는 다수결 구간 (G-16)
   alert:
     read_timeout_sec: 60 # 알림 확인 대기
     action_timeout_sec: 60 # 확인 후 조치 대기
     send_retry_count: 3
-    escalation_hard_limit_sec: null # 미정: 사건 발생 후 즉시 119까지의 상한
+    send_retry_delays_sec: [2, 5] # 발송·모의 119 재시도 간격. 길이 = send_retry_count - 1 (G-15)
+    escalation_hard_limit_sec: null # 사용 안 함. 감지부터 119까지의 상한을 두지 않음 (명세 부록 B 73번)
     still_confirm_sec: 30 # 낙상 후 무동작 확인
     recheck_sec: 30 # 2차 무응답 후 119 신고 전 재확인
+    recheck_stale_sec: 10 # 재확인에서 "오래된 데이터"로 보는 기준
     recovery_hold_sec: 5 # 앉음·서 있음이 이 시간 이상이면 회복
-    realert_interval_sec: 60
-    sweep_interval_sec: 30 # 기한 지난 사건 점검 주기 (출발값)
-    stale_message_min: 10 # 이보다 늦은 체인 메시지는 다시 알림, 자동 119 없음
+    recovery_renotice_min: 10 # 회복 통보 뒤 다시 알리고 2차에게 일반 알림을 보내는 시간
+    sweep_interval_sec: 30 # 기한 지난 사건 점검 주기
+    stale_message_min: 10 # 이보다 늦은 체인 메시지는 다음 단계로 넘기지 않고 멈춘 단계의 알림을 다시 보냄 (119에서 빼지 않음)
+    fcm_timeout_sec: 5 # FCM 요청 제한시간. 긴급 큐 가시성 30초의 전제
+    mock119_timeout_sec: 5 # 모의 119(Discord) 호출 제한시간 (G-15)
+    push_ttl_sec: 60 # 긴급 푸시의 배달 유효시간. read_timeout_sec와 같게 둠
+    push_fail_window_min: 5 # 푸시 실패율을 세는 시간 (G-23)
+    push_fail_rate_pct: 10 # 이 비율을 넘으면 운영 알림 (G-23)
+    unobserved_confirm_sec: 30 # 낙상 뒤 좌표 없음이 이만큼 이어지면 "상태를 볼 수 없음"
+    unobserved_action_sec: 60 # "상태를 볼 수 없음" 알림 뒤 119까지 기다리는 시간
+    unobserved_release_sec: 10 # 좌표가 이만큼 다시 들어오면 정상 체인으로 돌아감
+    call_hold_wait_min: 5 # 119 보류에서 1·2차 동시 알림 뒤 재확인까지 기다리는 시간
+    emergency_call_max_per_day: 5 # 대상자 한 명의 하루 자동 신고 상한 (보안 SR-12)
+    system_call_window_min: 10 # 시스템 전체 자동 신고 상한을 세는 시간
+    system_call_max_count: 5 # 시간 안에 이보다 많은 자동 신고는 미룸
+    false_call_window_day: 7 # 잘못된 자동 신고를 세는 기간
+    false_call_alert_count: 2 # 기간 안에 이만큼 쌓이면 운영 알림과 관리자 웹 경고
+  outbox:
+    poll_interval_sec: 1 # 남은 아웃박스 행을 찾는 주기 (G-16)
+    republish_after_sec: 5 # 만든 지 이 시간이 지난 행만 다시 발행 (G-15)
+    publish_timeout_sec: 3 # SQS 발행 제한시간. republish_after_sec보다 짧아야 함 (G-14)
   incident:
     merge_window_sec: 30
     live_link_ttl_min: 10
+    live_extend_max_count: 3 # 실시간 열람 연장 횟수 (보안 제안값)
+    skeleton_stream_fps: 5 # 사건 모드의 실시간 좌표 전송 빈도
+    reopen_window_min: 10 # 오탐으로 끝낸 사건을 다시 열 수 있는 시간
+    contact_view_after_close_min: 60 # 조치 뒤 사건 대응 화면을 열어 두는 시간
+    contact_view_extend_min: 30 # 열람을 한 번에 연장하는 시간
+    contact_view_extend_max_count: 2 # 열람을 연장할 수 있는 횟수
+    dispatch_check_min: 30 # "현장 출동" 뒤 결과 입력이 없으면 도착을 묻는 시간
+    dispatch_reply_min: 5 # "도착하셨나요?"의 답을 기다리는 시간. 넘으면 119 보류 (G-03)
   device:
     heartbeat_interval_sec: 60
     landmark_batch_interval_min: 60
     inference_fps: 15
+    thermal_fps_steps: [10, 5] # 발열 때 낮추는 추론 fps 단계 (G-16)
+    offline_threshold_sec: 180 # heartbeat가 이 시간 동안 없으면 끊김
+    offline_escalate_min: 30 # 끊김이 이만큼 이어지면 1·2차와 관리자에게 다시 알림 (G-03)
+    offline_repeat_hour: 24 # 그 뒤 끊김이 이어질 때 다시 알리는 간격 (G-03)
+    clock_skew_max_sec: 30 # 기기 시각과 서버 시각의 허용 차이
+    config_poll_min: 60 # 감지 앱이 설정을 다시 받는 주기 (G-03)
+    low_battery_pct: 20 # 배터리 경고 (G-03)
+    high_temp_c: 45 # 온도 경고 (G-03)
+    dark_warn_min: 5 # 너무 어두움이 이만큼 이어지면 경고 (G-03)
+    camera_fail_min: 5 # 카메라를 열지 못한 채 이만큼 지나면 끊김과 같게 알림 (G-03)
+    state_poll_sec: 60 # 감지 폰이 사건 모드 유지를 확인하는 주기, 평소 (G-03)
+    state_poll_incident_sec: 30 # 사건 모드에서의 확인 주기 (G-03)
+    incident_unreachable_stop_min: 30 # 서버에 이만큼 닿지 않으면 사건 모드를 멈춤 (G-03)
+    min_supported_app_version: null # 감지 앱 최소 지원 버전. 비어 있으면 검사하지 않음 (G-16)
   realtime:
     ws_ping_interval_sec: 25
+  report:
+    daily_batch_time: "10:00" # 일일 리포트 작업을 등록하는 시각(KST). 상용 운영은 06:00 권장
+    worker_concurrency: 2 # 보고서를 동시에 만드는 수
+    llm_timeout_sec: 120 # LLM 호출 제한시간
+    generate_retry_count: 3 # 보고서 생성 재시도 횟수
+    resend_max_count: 3 # 받는 사람 하나에게 다시 보낼 수 있는 횟수 (보안 SR-09)
+  upload:
+    pdf_max_mb: 5
+    pdf_max_pages: 10
+  help:
+    request_max_per_hour: 6 # 대상자 한 명이 1시간에 만들 수 있는 도움 요청 사건 수 (보안 SR-35)
+  auth:
+    access_token_ttl_min: 15 # 접근 토큰 유효시간 (G-03)
+    refresh_token_ttl_day: 30 # 담당자·보호자 갱신 토큰. 쓰면 다시 30일
+    admin_refresh_token_ttl_day: 14 # 관리자 갱신 토큰
+    login_fail_max_count: 5 # 로그인 실패 횟수 (G-03)
+    login_lock_min: 5 # 실패 뒤 잠그는 시간 (G-03)
+    inactive_warn_day: 7 # 마지막 접속이 이만큼 지나면 "오래 접속하지 않음" (G-03)
+    device_code_ttl_min: 10 # 기기 등록 코드 유효시간
+    guardian_invite_ttl_hour: 72 # 보호자 초대 코드 유효시간
+    admin_code_ttl_min: 5 # 관리자 로그인 인증번호 유효시간
+    admin_code_max_attempts: 5 # 인증번호를 틀릴 수 있는 횟수
+    admin_code_resend_sec: 60 # 인증번호를 다시 받을 수 있는 간격
+    min_supported_version: null # 담당자 앱 셸 최소 지원 버전. 비어 있으면 검사하지 않음 (G-16)
+    security_blocked_version: null # 보안 차단 버전. 이보다 낮으면 사건 중에도 막음
+  retention:
+    offline_cache_day: 7 # 담당자 폰의 서버 없이 보는 목록 보관 (G-03)
+    draft_hour: 24 # 안부확인 입력 임시 저장 보관. care-app 빌드 때 넣음 (G-16)
+    clip_after_report_day: 30 # 사건 직전 10초 좌표를 보고서 승인 뒤 보관하는 날 수
+    pdf_after_confirm_day: 30 # PDF 원본을 기록 확인 완료 뒤 보관하는 날 수
+    heartbeat_day: 30 # heartbeat 이력 보관 (G-23)
+    admin_code_after_expire_hour: 24 # 관리자 인증번호를 만료 뒤 지우는 시간 (G-23)
+    deleted_user_anonymize_day: 30 # 탈퇴·삭제 사용자를 알아볼 수 없게 바꾸는 기한 (G-23)
 
 profiles:
   operation:
