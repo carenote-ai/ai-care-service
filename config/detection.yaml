@@ -35,7 +35,6 @@ common:
     recheck_stale_sec: 10 # 재확인에서 "오래된 데이터"로 보는 기준
     recovery_hold_sec: 5 # 앉음·서 있음이 이 시간 이상이면 회복
     recovery_renotice_min: 10 # 회복 통보 뒤 다시 알리고 2차에게 일반 알림을 보내는 시간
-    realert_interval_sec: 60 # 쓰지 않음. 재알림을 없앰(회의1202 3번). 지우는 것은 팀원 승인 뒤
     sweep_interval_sec: 30 # 기한 지난 사건 점검 주기
     stale_message_min: 10 # 이보다 늦은 체인 메시지는 다음 단계로 넘기지 않고 멈춘 단계의 알림을 다시 보냄 (119에서 빼지 않음)
     fcm_timeout_sec: 5 # FCM 요청 제한시간. 긴급 큐 가시성 30초의 전제
