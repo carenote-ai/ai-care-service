@@ -60,7 +60,7 @@ ai-care-deploy/
 │   └── services/                  # hello, (services, redis, litellm, mock-119, vllm)
 ├── charts-values/<앱>/values.yaml # 외부 Helm 차트 값
 ├── manifests/                     # 차트가 아닌 우리 YAML
-│   ├── namespaces/                # 네임스페이스 7개 + LimitRange
+│   ├── namespaces/                # 네임스페이스 6개 + LimitRange (argocd 제외)
 │   ├── cluster-secret-store/      # ESO ClusterSecretStore, ArgoCD admin 비밀번호 ExternalSecret
 │   ├── prometheus-pv/             # 영구 EBS 정적 PV
 │   ├── db-init/                   # grafana DB·계정 만드는 Job(멱등)
@@ -80,7 +80,7 @@ ai-care-deploy/
 |---|---|---|---|---|
 | ArgoCD | `argo/argo-cd` `10.20.4` (v3.6.4) | `argocd` | Terraform | dex·notifications·applicationSet 끔(메모리). 서버는 ClusterIP, `port-forward`로만 접속(3.13). 자동 동기화 + prune + selfHeal |
 | 루트 앱 | `argo/argocd-apps` (버전은 구현 시 고정) | `argocd` | Terraform | `root/eks` 경로, 대상 리비전 `main` |
-| namespaces | 매니페스트 | - | 0 | `app`·`llm`·`media`·`monitoring`·`platform`·`argocd`·`ml`(나중) + LimitRange(3.19). `security`는 보안팀 요청 시 |
+| namespaces | 매니페스트 | - | 0 | `app`·`llm`·`media`·`monitoring`·`platform`·`ml` + LimitRange(3.19). `argocd`는 Terraform(Helm)이 만듦(여기 두면 밤 삭제 때 ArgoCD 자신이 지워짐). `security`는 보안팀 요청 시 |
 | LB Controller | `eks/aws-load-balancer-controller` `3.7.1` | `platform` | 0 | `region`·`vpcId` 직접 입력(hop limit 1, 3.17). SA `aws-load-balancer-controller` |
 | ESO | `external-secrets/external-secrets` `2.15.0` | `platform` | 0 | SA `external-secrets`. Pod Identity라 SecretStore에 `auth` 없음(3.17) |
 | ClusterSecretStore | 매니페스트 | - | 1 | Secrets Manager, 서울 리전, 갱신 1시간(3.16) |

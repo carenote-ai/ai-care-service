@@ -6,6 +6,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.74"
     }
+    # ArgoCD 설치(argocd.tf). v3부터 kubernetes 설정이 블록이 아니라 속성입니다.
+    helm = {
+      source  = "hashicorp/helm"
+      version = "~> 3.3"
+    }
   }
 
   # 부분 backend 설정: bucket은 여기 적지 않고
