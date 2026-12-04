@@ -554,7 +554,7 @@
 | 규약 10장 지표 (v0.12) | 예시 `ws_connections`를 `ws_active_connections`로 (부록 B 114번) | F-OPS-02 |
 | 규약 9장 테이블 (v0.12) | `user_absences`(`P2`) 추가, `recipients.address_check_required_at` 추가 (부록 B 101·111번) | 7장 |
 | API (v0.12) | `POST /reports/{reportId}/sensitive-views`·`POST /visit-logs/{visitLogId}/sensitive-views`(`P1`), `GET`·`PUT`·`DELETE /users/me/absence`(`P2`) | 6장 2 |
-| `config/detection.yaml` (v0.12) | 부록 B 95·96번의 키 4개와 G-03·G-07·G-16·G-23의 키(1장 5 표의 "v0.12" 표시). `fall.score_threshold`는 70 | 1장 5 |
+| `config/detection.yaml` (v0.12) | 부록 B 95·96번의 키 4개와 G-03·G-07·G-16·G-23의 키(1장 5 표의 "v0.12" 표시). `fall.score_threshold`는 70. 쓰지 않던 `alert.realert_interval_sec`는 지움 | 1장 5 |
 
 ## 부록 D. 함께 고쳐야 하는 문서
 
