@@ -1,0 +1,155 @@
+# Spec 초안: ml-filter (낙상 오탐 필터 MLOps) — 확정 전
+
+- 상태: **초안, 승인 전.** apply·코드 변경 없음. 12/17 2차 멘토링 이후 착수 여부를 정합니다.
+- 근거: `../docs/04-infra/인프라_구성.md` v0.7 (3.6·3.7·3.10·3.15-b·3.17·6장), persistent 코드(`terraform/persistent/s3.tf`·`iam.tf`·`rds.tf`)
+- 모듈 id 제안: **`ml-filter`** (의존: `tf-persistent`, `gitops`). 작업 지도(`SPEC.md`)에는 승인 후 추가합니다.
+
+## 1. 목표
+
+낙상 경보의 10초 좌표와 1·2차 담당자 조치를 라벨로 써서 "오탐 필터" 모델을 학습·평가·교체합니다. 모델은 **경보를 지우지 않고 섀도 판정만 기록**합니다. 119 흐름(긴급 워커·체인 타이머)에는 들어가지 않습니다.
+
+## 2. 요청안 대비 바꾼 점 (검토 결과)
+
+| # | 요청안 | 문제 | 수정안 |
+|---|---|---|---|
+| A | 기존 워커가 `models:/fall-filter@champion`을 불러 섀도 판정 | 워커는 **TypeScript(Node.js)**입니다(인프라 2장). MLflow 모델(pyfunc·skops)은 Python에서만 불러올 수 있습니다. 긴급 워커에 넣으면 119 경로에 새 의존이 생깁니다 | **섀도 판정을 Python 배치 Job(CronJob)으로 분리.** 새 이벤트의 좌표를 읽어 판정하고 RDS `shadow_predictions`에 씁니다. 섀도는 실시간일 필요가 없습니다. 긴급 워커는 건드리지 않습니다 |
+| B | `mlflow`·`ml-train` 둘 다 models 버킷 읽기·쓰기 | MLflow 서버를 **아티팩트 프록시 모드**(`--artifacts-destination s3://…/mlflow`)로 띄우면 클라이언트는 HTTP로만 올리고 받습니다. S3 권한은 서버 역할만 있으면 됩니다 | 학습·섀도 Job은 **S3 권한 없음**(데이터는 RDS, 2장 C) |
+| C | 좌표는 data 버킷 `ml/fall-windows/…`, 라벨은 `fall_labels` | 명세서에 이미 있습니다: 좌표 `incident_clips.frames`(DB JSON, 12/1 확정), 라벨 `incidents.outcome`(`REAL_FALL`·`FALSE_ALARM`·`OTHER`), 사유 `false_alarm_reason`, 연출 구분 `is_test` | **S3 좌표 저장과 `fall_labels`는 만들지 않습니다.** 학습·섀도 Job은 RDS를 읽습니다. 그래서 `ml-train` IAM 역할이 필요 없고, persistent 변경은 **`mlflow` 역할 1개 + 비밀 1개**입니다 |
+| D | 노트북 직접 업로드 불가 → 학습은 클러스터 안에서만 | 결론은 맞지만 이유가 다릅니다. 프록시 모드면 노트북에서도 `kubectl port-forward`로 MLflow에 기록할 수 있습니다. 막히는 것은 **좌표 데이터 읽기**입니다(RDS는 private) | 학습은 클러스터 안에서만 합니다. 이렇게 하면 개인정보가 노트북에 내려오지 않는 장점도 있습니다. 노트북에서는 공개 데이터셋과 연출 데이터로만 실습합니다 |
+
+## 3. 구성
+
+```
+RDS aicare.incident_clips (좌표) ────────────────┐
+RDS aicare.incidents.outcome (라벨) ────────────┤
+                                                ▼
+                  [Job] ml-train (Python, ECR 이미지, 수동 실행)
+                    학습 → 고정 테스트셋 평가 → 챔피언 비교 게이트 → 통과 시 등록·@champion 이동
+                                                │ HTTP
+                                                ▼
+                  [Deployment] mlflow (1개, app 노드)
+                    backend: RDS DB `mlflow` / artifacts: models 버킷 mlflow/ (프록시)
+                                                ▲ HTTP
+                  [CronJob] ml-shadow (Python, 1시간마다)
+                    @champion 불러 새 이벤트 판정 → RDS aicare.shadow_predictions
+```
+
+- 네임스페이스: `ml` (mlflow, ml-train, ml-shadow)
+- 외부 노출 없음. MLflow UI는 `kubectl port-forward`로만 봅니다(Ingress 없음).
+- 제외: Kubeflow 전체·KFP·KServe·별도 서빙 서버. 다단계 DAG가 필요해지면 Argo Workflows를 검토합니다.
+
+## 4. 확인 항목별 결과
+
+### 4.1 persistent 영향 (IAM·S3)
+
+| 역할 | 권한 | 비고 |
+|---|---|---|
+| `ai-care-mlflow` (신규) | models `ListBucket`(prefix `mlflow/`), `mlflow/*` Get·Put·Delete | models는 SSE-S3라 KMS 권한 불필요 |
+| 학습·섀도 Job | IAM 역할 없음 | 데이터는 RDS(DB 계정), 모델은 MLflow HTTP(2장 B·C) |
+
+- Pod Identity 연결은 ephemeral `pod_identity.tf`의 맵에 `"ml/mlflow"` 하나만 추가합니다.
+- RDS 접속 비밀: Secrets Manager 보관함 `ai-care/mlflow/db` 1개를 추가합니다(값은 기존 규칙대로 인프라 담당이 CLI로 넣음). ESO가 `ml` 네임스페이스 Secret으로 내려 줍니다. ESO 역할은 이미 `ai-care/*`를 읽을 수 있어 바꿀 필요가 없습니다.
+- 학습·섀도 Job의 DB 계정(`incidents`·`incident_clips` SELECT, `shadow_predictions` INSERT)과 Grafana 읽기 전용 계정은 풀스택과 협의합니다(`docs/04-infra/MLOps_풀스택_공유.md` 4장).
+
+### 4.2 RDS
+
+| 항목 | 안 |
+|---|---|
+| 만드는 방법 | **일회성 K8s Job `mlflow-db-init`**: 마스터 비밀(ESO)로 접속해 `CREATE ROLE mlflow LOGIN PASSWORD …`, `CREATE DATABASE mlflow OWNER mlflow`, `REVOKE CONNECT ON DATABASE aicare FROM PUBLIC`(필요한 계정에는 다시 GRANT)를 실행합니다. 이미 있으면 건너뛰도록 멱등하게 만듭니다. Terraform `postgresql` 공급자는 RDS가 private이라 VPC 밖 실행기에서 접속할 수 없어 쓰지 않습니다 |
+| 스키마 | MLflow 서버가 시작할 때 빈 DB에 테이블을 만듭니다. 버전을 올릴 때는 `mlflow db upgrade`를 실행해야 합니다. 이미지 태그를 고정합니다 |
+| 크기 | **db.t4g.micro로 충분합니다**(추정). 데이터는 실험 수백 건, 수 MB 수준입니다. 연결 수가 위험 요소입니다: micro(1GiB)의 `max_connections` 기본값은 약 80~110입니다(공식값은 `DBInstanceClassMemory/9531392`, 실측 필요). MLflow는 SQLAlchemy 풀을 워커마다 잡으므로 `--workers 1`과 `MLFLOW_SQLALCHEMYSTORE_POOL_SIZE=2`, `MLFLOW_SQLALCHEMYSTORE_MAX_OVERFLOW=0`으로 묶습니다(환경변수 이름은 착수 시 공식 문서로 확인) |
+| 가용성 | 다중 AZ와 매일 정지·시작을 그대로 따릅니다. RDS가 정지돼 있으면 MLflow도 쓸 수 없습니다(앱과 같음) |
+
+### 4.3 app 노드 메모리
+
+인프라 3.15-b 기준: 쓸 수 있는 메모리 약 14GB, 기존 예정 합계 약 8~10GB.
+
+| Pod | requests | limits | 실행 시간 |
+|---|---|---|---|
+| mlflow (gunicorn 워커 1개) | cpu 100m, mem 384Mi | mem 768Mi | 항상(1개) |
+| ml-train Job | cpu 500m, mem 1Gi | mem 2Gi | 수동, 수 분 |
+| ml-shadow CronJob | cpu 100m, mem 256Mi | mem 512Mi | 1시간마다, 1분 안쪽 |
+| mlflow-db-init Job | 50m / 64Mi | 128Mi | 한 번 |
+
+- 상시 추가분은 약 0.4~0.8GB이고, 학습할 때 최대 2GB가 더 듭니다. 합계 약 9~12.8GB로 들어가지만 여유가 줄어듭니다.
+- 규칙: **부하 시험·시연 중에는 학습 Job을 돌리지 않습니다.** 자리가 모자라면 `mlflow`를 replicas 0으로 내립니다. 기록은 RDS와 S3에 남아 있습니다.
+- 학습 모델은 좌표 시계열 이진 분류(트리·소형 모델)라 CPU 2GB 안을 가정합니다. 실습에서 잰 값으로 바꿉니다.
+
+### 4.4 비용 ($260 예산)
+
+| 항목 | 추정 |
+|---|---|
+| RDS | 같은 인스턴스라 $0 |
+| S3 models `mlflow/` | 수십 MB, 월 $0.01 미만 |
+| ECR 이미지(Python+sklearn 약 0.5~1GB) | 월 $0.1 |
+| Secrets Manager 보관함 1개 | 월 $0.4 |
+| 노드 | 늘리지 않으면 $0 |
+| **합계** | **월 $1 미만.** "거의 없다"는 가정은 맞습니다 |
+
+- **위험:** 메모리가 모자라 app 노드를 3대로 늘리면 t3.large 1대가 310시간에 약 $26 더 듭니다. 이 경우 늘리지 말고 4.3의 규칙(학습 Job 시간 분리, mlflow 0개)으로 대응합니다.
+
+### 4.5 일정
+
+| 시기 | 할 일 |
+|---|---|
+| ~12/17 | 실습만(노트북, 공개·연출 데이터). 풀스택과 **저장 형식만** 합의: `outcome` 입력 필수 여부, 좌표 형식 버전 필드, `shadow_predictions` 테이블(`docs/04-infra/MLOps_풀스택_공유.md`) |
+| 12/17 멘토링 후 | 핵심 기능(119 흐름, persistent, ephemeral, gitops)이 안정되면 착수: persistent 역할·비밀 → gitops `ml` 앱 → 이미지·Job |
+| 안 되면 | 설계와 수집까지만 발표 |
+
+### 4.6 보안팀 검토 포인트
+
+1. **모델 파일 공급망**
+   - pickle은 쓰지 않습니다. skops는 `skops.io.get_untrusted_types()`로 나온 타입을 **고정 목록과 비교해 같을 때만** `load(trusted=[…])`를 실행합니다. 목록에 없는 타입이 있으면 로딩을 실패시킵니다.
+   - 대안은 ONNX로 내보내기입니다(코드 실행 없음).
+2. **MLflow 서버에 인증이 없습니다**(기본값). 클러스터 안 누구나 모델을 등록하고 `@champion` 별칭을 옮길 수 있습니다.
+   - NetworkPolicy로 `ml` 네임스페이스 안에서 오는 접근만 허용합니다.
+   - 별칭 이동은 게이트 Job만 합니다.
+   - 섀도라 경보에는 영향이 없지만 보안팀 의견을 받습니다.
+3. **좌표 데이터의 개인정보 범위**
+   - 신체 랜드마크 좌표는 영상이 아니지만, 이벤트·입소자와 연결되면 개인 관련 정보로 볼 수 있습니다.
+   - 대응:
+     - 좌표를 따로 복사해 두지 않고 `incident_clips`를 그대로 읽습니다.
+     - 따라서 기존 보관 기간(보고서 승인 후 30일)을 그대로 따릅니다.
+     - 학습할 때는 `outcome`만 쓰고 담당자 ID(`outcome_by`)는 읽지 않습니다.
+4. **이미지:** ECR 이미지 스캔(기존 3.12 규칙)과 의존성 버전 고정.
+
+## 5. 경계
+
+- 항상: 섀도 판정만 기록, 경보 경로(긴급 워커·DLQ·체인)에 의존 추가 금지, 모든 Pod에 requests·limits
+- 먼저 묻기: persistent IAM·Secrets 변경과 apply, RDS DB·계정 생성 Job 실행, app 노드 수 변경
+- 절대 안 함: 모델로 경보를 지우거나 늦추기, 좌표 데이터를 노트북·외부로 내려받기, MLflow 외부 노출, **섀도 판정을 담당자 화면에 보여 주기**(조치 판단이 모델 쪽으로 기울어 라벨이 오염되고, 실제 낙상을 오탐으로 넘길 위험)
+- 섀도 결과 보기: 담당자 앱이 아니라 운영용 Grafana 대시보드(PostgreSQL 데이터소스, 읽기 전용 DB 계정)에서 판정과 라벨을 나란히 비교합니다. 풀스택 화면 작업은 없습니다
+
+## 6. 성공 기준
+
+- [ ] `ml-train` Job 1회로 run·지표·모델이 MLflow에 남고, 게이트 통과 시 `@champion`이 이동한다
+- [ ] 클러스터를 destroy→apply한 뒤에도 실험 기록과 `@champion`이 그대로 있다(RDS·S3)
+- [ ] `ml-shadow`가 새 이벤트를 판정해 `shadow_predictions`에 쓰고, 긴급 경보 지연(p95 10초)에 변화가 없다
+- [ ] 신뢰 목록 밖 타입이 든 모델 파일은 로딩이 실패한다(테스트)
+- [ ] `ml` 네임스페이스 밖에서 MLflow 접근이 차단된다
+
+## 7. 열린 질문
+
+1. `outcome` 입력이 필수인지(풀스택)
+2. Job용 DB 계정과 `shadow_predictions` 테이블: 앱 마이그레이션에 넣을지(풀스택)
+3. 좌표 형식 버전 필드(`schemaVersion`) 추가 여부(contracts, 팀원 승인)
+4. 학습용으로 30일 넘게 보관할지(기본안: 보관하지 않음, 보안팀)
+
+---
+
+## 부록: `인프라_구성.md`에 넣을 절 초안 (3.21)
+
+### 3.21 낙상 오탐 필터 MLOps (초안, 12/4, 확정 전)
+
+| 항목 | 내용 |
+|---|---|
+| 목적 | 낙상 경보의 10초 좌표와 1·2차 조치 라벨로 오탐 필터를 학습·평가·교체합니다. **섀도 판정만 기록하고 경보는 바꾸지 않습니다** |
+| 구성 | MLflow 서버 1개(`ml` 네임스페이스, app 노드, backend RDS DB `mlflow`, 아티팩트 S3 `models/mlflow/` 프록시), 학습 Job(수동), 섀도 판정 CronJob(1시간). 모두 Python, ECR 이미지, ArgoCD 관리 |
+| 제외 | Kubeflow·KFP·KServe: 매일 지우는 클러스터, app 노드 메모리(t3.large×2), KFP 자체 상태(MySQL·MinIO). Node.js 워커 안의 실시간 추론: 119 경로에 의존이 생김 |
+| 데이터 | 새 저장소 없음. 좌표 `incident_clips`, 라벨 `incidents.outcome`, 판정 결과 `shadow_predictions`(신규 테이블 1개) |
+| 권한 (3.17) | 역할 1개 추가(`mlflow`: models `mlflow/` 읽기·쓰기). 학습·섀도 Job은 IAM 역할 없이 DB 계정만 씁니다 |
+| 비밀 (3.16) | `ai-care/mlflow/db` 1개 추가 |
+| 메모리 (3.15-b) | 상시 +0.4~0.8GB, 학습 시 +2GB. 부하 시험·시연 중에는 학습하지 않습니다 |
+| 비용 (6장) | 월 $1 미만(추정). 노드는 늘리지 않습니다 |
+| 일정 | 12/17 2차 멘토링 이후, 핵심 기능 안정 뒤. 그 전에는 저장 형식만 풀스택과 합의 |
+| 보안 검토 | 모델 로딩은 skops 신뢰 타입 고정 목록(또는 ONNX), MLflow 무인증 → NetworkPolicy, 좌표의 개인정보 범위·보관 기간 |
