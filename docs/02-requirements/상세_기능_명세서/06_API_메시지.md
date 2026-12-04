@@ -158,6 +158,14 @@
 | POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
 | GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
 
+### 2-7. 보고서 챗봇
+
+| 메서드 | 경로 | 권한 | 기능 | 요약 |
+|---|---|---|---|---|
+| POST | `/chat/questions` | 담당자, GD | F-CHAT-02, 03 | 보고서 질문. 요청 `question`(500자), 선택 `recipientId` 또는 `reportId`. 응답은 8-8. 429 `CHAT_RATE_LIMITED`, 503 `CHAT_BUSY` |
+
+- 낙상 판단 보조(F-AI)는 앱 API가 없습니다. 학습·섀도 판정은 인프라의 Python Job이 DB 뷰와 테이블로 하고(7장 4-9), 결과는 운영용 Grafana에서 봅니다. `[제안]` (MLOps 공유 2장)
+
 ## 3. 핵심 API 예시
 
 값은 모두 가상입니다. `traceId`는 생략했습니다.
@@ -414,6 +422,7 @@
 | `REPORT_DELIVER` | 보고서 | API (승인 시) | 워커: 기관·보호자 전달 | 없음 | `reportId` | `REPORT_DELIVER:{reportId}:{회차}` | `[확정]` 종류, 키는 `[제안]` |
 | `DOCUMENT_EXTRACT` | 보고서 | API | 워커: PDF 텍스트 → LLM 구조화 | 없음 | `documentId` | `DOCUMENT_EXTRACT:{documentId}` | `[제안]` 추가 |
 | `REPORT_REJECTION_ANALYZE` | 보고서 | API (반려 시) | 워커: 누락 항목 정리 | 없음 | `reportId`, `revision` | `REPORT_REJECTION_ANALYZE:{reportId}:{판}` | `[제안]` 추가 |
+| `REPORT_INDEX` | 보고서 | API (승인 시, 보호자 전달 성공 시) | 워커: 가명 처리 → 청킹 → 임베딩 → 이전 판 조각 지우고 저장 | 없음 | `reportId`, `revision`, `audience`(`INTERNAL`·`GUARDIAN`), `guardianUserId`(보호자용만) | `REPORT_INDEX:{reportId}:{판}:{audience}:{guardianUserId 또는 -}` | `[제안]` 추가 (v0.13) |
 
 - 중복 방지 키는 처리 전에 확인하고 **처리 성공과 함께** 기록합니다. 키에는 메시지 종류를 넣습니다. `[확정]` (`010` 3절)
 - `PUSH_SEND`는 FCM이 요청을 받으면 `SENT` 기록과 중복 방지 키를 트랜잭션 하나로 저장한 뒤 지웁니다. 확인 타이머는 발송 때가 아니라 단계에 들어갈 때 같은 트랜잭션에서 등록합니다(F-ESC-02). `[팀장 결정 12/3]` (18번) 업무 완료는 DB의 조치 기록으로 판단합니다. `[확정]` (`010` 1·2절)
@@ -480,11 +489,13 @@
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
-| LLM | 워커 (보고서 큐) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄 | `LLM_PROVIDER=mock` 또는 로컬 Ollama | `[확정]` `002` |
+| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄 | `LLM_PROVIDER=mock` 또는 로컬 Ollama | `[확정]` `002` |
 | FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |
 | S3 | API·워커 | `data` 버킷. API 경유 업로드·다운로드 | 로컬 대체 저장소 | `[확정]` 인프라 3.10 |
+| 임베딩 | 워커 (보고서 색인), API (질문 검색) | LiteLLM을 거쳐 Bedrock Titan Text Embeddings V2(1024차원). 모델 이름은 `EMBEDDING_MODEL` | `EMBEDDING_PROVIDER=mock` | `[제안]`, 호출 권한은 `[확정]` 인프라 (12/3) |
+| MLflow | 인프라 ML Job만 | `ml` 네임스페이스 안의 HTTP. 앱(API·워커)은 부르지 않음 | 없음 | `[초안 근거]` 인프라 ml-filter 3장 |
 | LiveKit | API (토큰 발급·방 닫기), 감지 앱(송출), care-app(시청) | 서버 SDK, Android SDK, 웹 SDK | LiveKit 개발 모드 | `[확정]` `006` C |
 | 메일 | 워커 (보고서 큐) | SES v2 `SendEmail`(Raw 형식), PDF 첨부. 샌드박스(검증한 팀 테스트 수신자만) | Mailpit | `[확정]` 인프라 요청 4, 인프라 3.11 |
 | Discord | 워커·DLQ 처리기 | 웹훅. 수신자는 인프라 | 콘솔 로그 | `[확정]` `006` A7·B4 |
@@ -599,3 +610,28 @@
 - 보낸 기록은 우리 DB의 `emergency_calls`에 남고, 관리자 화면(`AD-061`)은 이 기록을 보여 줍니다.
 - 접수 응답(접수 번호)을 받은 뒤에만 "119 신고됨"으로 표시합니다. 응답이 없으면 접수만 다시 시도하고 담당자·보호자에게 "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요"를 보냅니다(F-ESC-07). `[팀장 결정 12/3]` (33번)
 - DB를 확인할 수 없을 때는 119를 보내지 않습니다. 이전의 "사건 ID와 상황 문구만 보냄"은 없앴습니다(F-ESC-04). `[팀장 결정 12/3]` (21번)
+
+### 8-8. 보고서 챗봇 (v0.13)
+
+LLM 출력 (서버가 검사하기 전):
+
+```json
+{
+  "sentences": [ { "text": "…", "chunkIds": ["c-12…"] } ]
+}
+```
+
+`POST /chat/questions` 응답의 `data`:
+
+```json
+{
+  "answerType": "ANSWERED",
+  "sentences": [ { "text": "…", "sourceNos": [1] } ],
+  "sources": [ { "no": 1, "reportId": "r-31…", "reportType": "DAILY", "reportDate": "2026-12-07", "section": 4, "sectionName": "안부확인 기록" } ],
+  "statisticsLink": false
+}
+```
+
+- `chunkIds`가 비었거나 검색되지 않은 조각을 가리키는 문장, 숫자가 출처 조각에 그대로 없는 문장은 서버가 지웁니다(F-CHAT-03 5번). 형식이 맞지 않으면 한 번 더 요청합니다.
+- `answerType`은 `ChatAnswerType`입니다. `AGGREGATE_REDIRECT`이면 `sentences`는 고정 안내 한 줄이고, `statisticsLink`는 사회복지사이고 `SW-040`이 있을 때만 `true`입니다. `LLM_UNAVAILABLE`이면 `sentences`는 고정 안내 한 줄이고 `sources`만 채웁니다.
+- 응답 문장의 이름은 사용자가 볼 수 있는 사람만 실명으로 바꾸고, 나머지 가명은 "다른 분"으로 바꿉니다.
