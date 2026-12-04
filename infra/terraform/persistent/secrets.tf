@@ -12,7 +12,7 @@ resource "aws_secretsmanager_secret" "this" {
     "redis/password",
     "discord/ops-webhook-url",
     "argocd/admin-password",
-    "argocd/repo-key", # ai-care-deploy 읽기 전용 deploy key. apply 후 스크립트가 ArgoCD에 넣음(SPEC-gitops 열린 질문 1)
+    "argocd/repo-key", # ai-care-deploy 읽기용 GitHub App 자격 증명(JSON). apply 후 스크립트가 ArgoCD에 넣음(SPEC-gitops 열린 질문 1)
     "grafana/admin-password",
     "grafana/db", # Grafana 내부 저장소용 RDS 계정(DB 이름 grafana, 인프라 3.15)
   ])

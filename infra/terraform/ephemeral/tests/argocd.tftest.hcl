@@ -101,7 +101,7 @@ run "argocd_and_root_app" {
   # 루트 앱은 ai-care-deploy의 root/eks, main을 자동 동기화합니다.
   assert {
     condition = (
-      yamldecode(helm_release.argocd_apps.values[0]).applications.root.source.repoURL == "git@github.com:carenote-ai/ai-care-deploy.git" &&
+      yamldecode(helm_release.argocd_apps.values[0]).applications.root.source.repoURL == "https://github.com/carenote-ai/ai-care-deploy.git" &&
       yamldecode(helm_release.argocd_apps.values[0]).applications.root.source.path == "root/eks" &&
       yamldecode(helm_release.argocd_apps.values[0]).applications.root.source.targetRevision == "main" &&
       yamldecode(helm_release.argocd_apps.values[0]).applications.root.syncPolicy.automated.selfHeal
