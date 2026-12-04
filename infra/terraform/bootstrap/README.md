@@ -35,8 +35,7 @@ aws sts get-caller-identity --query Arn --output text
 | 작업용 IAM 사용자 | 인프라 작업 사용자(첫 계정: `stu01`) | Terraform 실행 주체. `admin_principal_arns`에 넣음 |
 | 팀원 IAM 사용자·그룹 | 파트별 그룹, MFA 강제 정책, 계정 별칭 | 새 사용자는 첫 비밀번호 변경 뒤 MFA 강제 그룹에 넣음. 액세스 키는 만들지 않음 |
 | 도메인 | `carenote-ai.cloud` | 도메인은 계정이 아니라 구입처에 있음. 3번에서 네임서버를 새 계정 영역으로 바꿈 |
-| Route 53 호스팅 영역 | 도메인 이름으로 영역 생성 | `persistent/dns.tf`가 `import`로 가져옴(3번) |
-| SES | 도메인 인증(DKIM CNAME 3개), DMARC TXT, 테스트 수신자 메일 인증 | 샌드박스 유지. 레코드는 Route 53 영역에 넣음 |
+| SES | 테스트 수신자 메일 인증 | 샌드박스 유지. 도메인 인증과 DKIM·DMARC 레코드는 `persistent/ses.tf`가 만듦 |
 | Bedrock | Nova Lite, Claude Haiku 모델 접근 확인 | 서울 리전, 교차 리전 추론 |
 
 ### 2. state 버킷 만들기 (이 폴더)
@@ -74,15 +73,15 @@ aws sts get-caller-identity --query Arn --output text
    rm -f terraform.tfstate terraform.tfstate.backup bootstrap.tfplan
    ```
 
-### 3. persistent 묶음 전에 고칠 것
+### 3. persistent 묶음 전후에 할 일
 
-- `persistent/dns.tf`의 `import` 블록 `id`를 새 계정의 호스팅 영역 ID로 바꿉니다. 첫 계정의 값(`Z0921565S07Z8CSW73RL`)은 다른 계정에 없습니다.
-- `persistent/ses.tf`의 `import` 블록 5개도 새 계정 값으로 바꿉니다. 영역 ID와 SES가 새로 준 DKIM 토큰 3개가 들어갑니다(`aws sesv2 get-email-identity`로 확인, 순서도 그대로).
-- 구입처에서 도메인의 네임서버를 새 영역의 NS 4개로 바꿉니다.
+- 호스팅 영역과 SES 도메인 인증은 `persistent`가 새로 만듭니다. 첫 계정은 콘솔에서 먼저 만든 뒤 `import`로 가져왔고(12/3~12/4), 가져온 뒤 `import` 블록은 지웠습니다.
+  - 새 계정 콘솔에 이미 같은 영역이나 SES 인증이 있으면, 그것을 지우거나 `import` 블록을 잠시 넣어 가져옵니다. 그대로 apply하면 같은 이름의 영역이 하나 더 생깁니다.
 - `persistent`는 같은 버킷으로 초기화합니다.
   ```bash
   terraform init -backend-config="bucket=ai-care-tfstate-<계정 ID>"
   ```
+- `persistent` apply 뒤 구입처에서 도메인의 네임서버를 새 영역의 NS 4개로 바꿉니다(`terraform output route53_zone_id`로 영역을 찾아 NS 확인). NS가 퍼지면 ACM 인증서와 SES DKIM 인증이 자동으로 완료됩니다.
 - `persistent` apply로 GitHub Terraform 역할이 생기면, 그 ARN을 `admin_principal_arns`에 더해 이 폴더를 다시 plan·apply합니다.
 
 ### 4. persistent 뒤에 손으로 할 일
