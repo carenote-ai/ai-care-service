@@ -22,6 +22,22 @@ override_resource {
   }
 }
 
+# ses.tf의 import도 같은 이유로 가짜 값으로 대신합니다.
+override_resource {
+  target = aws_sesv2_email_identity.domain
+  values = {
+    dkim_signing_attributes = { tokens = ["token0", "token1", "token2"] }
+  }
+}
+
+override_resource {
+  target = aws_route53_record.ses_dkim
+}
+
+override_resource {
+  target = aws_route53_record.dmarc
+}
+
 
 # 계정 ID를 고정해 버킷 이름을 확인할 수 있게 합니다.
 override_data {

@@ -125,6 +125,6 @@ infra/terraform/
 6. S3 객체 접근을 VPC 엔드포인트로만 허용하므로, vLLM 가중치는 클러스터 안 Job으로 `models` 버킷에 올립니다(노트북에서 직접 올릴 수 없음).
 7. 콘솔에서 먼저 만든 것을 Terraform으로 가져오기(12/2 인수인계)
    - [x] Route 53 호스팅 영역: `dns.tf`의 `import` 블록
-   - [ ] SES 도메인 인증(`aws_sesv2_email_identity`): 서울 리전, DKIM 인증 완료 상태
-   - [ ] DKIM CNAME 3개, DMARC TXT(`p=none`): Route 53 레코드
-   - 가져오기 전까지 이 레코드들은 Terraform이 관리하지 않습니다. 영역을 import해도 영역 안의 레코드는 그대로 둡니다. 가져오려면 `persistent` 첫 apply 뒤 `import` 블록을 추가합니다.
+   - [x] SES 도메인 인증(`aws_sesv2_email_identity`): 서울 리전, DKIM 인증 완료 상태 (12/4 `ses.tf`의 `import`)
+   - [x] DKIM CNAME 3개, DMARC TXT(`p=none`): Route 53 레코드 (12/4 `ses.tf`의 `import`)
+   - 테스트 수신자 메일 인증과 SES 샌드박스는 계정 설정이라 Terraform 밖에 둡니다.
