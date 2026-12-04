@@ -77,6 +77,7 @@ aws sts get-caller-identity --query Arn --output text
 ### 3. persistent 묶음 전에 고칠 것
 
 - `persistent/dns.tf`의 `import` 블록 `id`를 새 계정의 호스팅 영역 ID로 바꿉니다. 첫 계정의 값(`Z0921565S07Z8CSW73RL`)은 다른 계정에 없습니다.
+- `persistent/ses.tf`의 `import` 블록 5개도 새 계정 값으로 바꿉니다. 영역 ID와 SES가 새로 준 DKIM 토큰 3개가 들어갑니다(`aws sesv2 get-email-identity`로 확인, 순서도 그대로).
 - 구입처에서 도메인의 네임서버를 새 영역의 NS 4개로 바꿉니다.
 - `persistent`는 같은 버킷으로 초기화합니다.
   ```bash
