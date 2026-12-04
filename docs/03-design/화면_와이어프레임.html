@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>화면 와이어프레임 (상세 기능 명세서 v0.10)</title>
+<title>화면 와이어프레임 (상세 기능 명세서 v0.11)</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 html{scroll-behavior:smooth}
@@ -459,7 +459,7 @@ body{margin:0;background:#e5e7eb;font-family:'Noto Sans KR',system-ui,sans-serif
 <div class="wf-top"><b>화면 와이어프레임</b><a href="#s0">0</a><a href="#s1">1</a><a href="#s2">2</a><a href="#s3">3</a><a href="#s4">4</a><a href="#s5">5</a><a href="#s6">6</a><a href="#s7">7</a><a href="#s8">8</a><a href="#s9">9</a><span></span><button data-z="fit" class="on">화면에 맞춤</button><button data-z="1">100%</button></div>
 <div class="wf-intro">
 <h1>돌봄 서비스 화면 와이어프레임</h1>
-<p>상세 기능 명세서 v0.10의 5장(화면 명세)을 기준으로 그린 낮은 충실도 와이어프레임입니다. 작성일은 2026-12-01, 갱신일은 2026-12-03입니다.</p>
+<p>상세 기능 명세서 v0.11의 5장(화면 명세)을 기준으로 그린 낮은 충실도 와이어프레임입니다. 작성일은 2026-12-01, 갱신일은 2026-12-04입니다.</p>
 <p>위에서 아래로 진행 순서입니다. 0번은 전체 프로세스, 1~8번은 화면 69개, 9번은 점검 결과입니다. 위쪽 번호를 누르면 해당 보드로 이동합니다. 글자가 작으면 "100%"를 누르고 가로로 넘겨 봅니다.</p>
 <p>모바일 배치가 기준입니다. PC 전용 배치는 대시보드, 보고서 목록, 보고서 검토 2개, 사건 대응 5개 화면에만 만들고, 관리자 웹 18개는 PC 화면입니다.</p>
 <p>검은 딱지는 화면 ID, P0·P1·P2는 우선순위입니다. 파란 점선 테두리는 점검과 12/1·12/2 회의로 새로 넣거나 바꾼 화면과 상태입니다. "회의 12/2" 딱지는 12/2 회의(119 누락 안건)와 12/3 팀장 확인으로 바뀐 곳입니다. 화면 속 이름과 주소는 가상의 값입니다.</p>
@@ -819,14 +819,14 @@ body{margin:0;background:#e5e7eb;font-family:'Noto Sans KR',system-ui,sans-serif
 <div class="c"><b>체인 타임라인</b><div class="l"><span>1차 발송 · 도착</span><span class="m">14:32:05 · :06</span></div><div class="l"><span>1차 열람 없음 → 2차 발송</span><span class="m">14:33:05</span></div><div class="l"><span>2차 열람 없음 → 재확인</span><span class="m">14:34:05</span></div><div class="l"><span>재확인 결과: 위험 지속</span><span class="m">14:34:35</span></div><div class="l" style="border:0"><span>119 신고 (모의)</span><span class="m">14:34:36</span></div></div></div></div></div>
 <div class="nt">줄을 누르면 단계별 시각과 재확인 결과, 다음 동작과 마감 시각이 보입니다. 상태를 볼 수 없음, 119 보류, 복구 뒤 이어 간 사건은 배지로 구분합니다.</div></div>
 
-<div class="fr new"><div class="cap"><span class="id">AD-061</span>모의 119 접수<span class="p">P0</span><span class="nw">회의 12/2</span></div>
+<div class="fr new"><div class="cap"><span class="id">AD-061</span>모의 119 접수<span class="p">P0</span><span class="nw">회의 12/2 · SQS 12/3</span></div>
 <div class="pc"><div class="sd"><b>관리자 웹</b><br>개요<br>가입 승인<br>사용자<br>기관<br>대상자<br>기기<br>사건 모니터<br><span class="ac">모의 119</span><br>발송 실패<br>보고서 조회<br>감사 로그<br>설정<br>검증용 영상<br><br><span class="m">관리자 · 로그아웃</span></div>
 <div class="mn"><div class="h">모의 119 접수<span class="m">실제 119가 아닙니다</span></div>
 <div class="f" style="align-items:flex-start"><table class="tbl"><tr><th>시각</th><th>사건</th><th>사유</th></tr>
 <tr class="hl"><td>14:34</td><td>홍○○ 낙상</td><td>위험 지속</td></tr>
 <tr><td>11/30</td><td>홍○○ 낙상</td><td>2차 발송 실패</td></tr></table>
-<div class="c"><b>신고 내용</b><div class="l"><span class="m">이름</span>홍○○</div><div class="l"><span class="m">나이 · 성별</span>82세 · 여</div><div class="l"><span class="m">주소</span>○○시 ○○동 (상세 포함)</div><div class="l"><span class="m">감지 시각</span>14:32:04</div><div class="l"><span class="m">상황</span>낙상 의심, 무응답 지속</div><div class="l"><span class="m">접수</span>접수됨 · A-102 · 14:34:37</div><div class="l" style="border:0"><span class="m">정상 회복 알림</span>14:52 보냄</div></div></div></div></div>
-<div class="nt">새 접수는 맨 위에 강조합니다. 접수 결과와 접수 번호가 있어야 "신고됨"으로 봅니다(33번). 사유에 도움 요청·상태를 볼 수 없음 추가. 상세 주소는 이 화면과 ST-020에서만 봅니다.</div></div>
+<div class="c"><b>신고 내용</b><div class="l"><span class="m">이름</span>홍○○</div><div class="l"><span class="m">나이 · 성별</span>82세 · 여</div><div class="l"><span class="m">주소</span>○○시 ○○동 (상세 포함)</div><div class="l"><span class="m">감지 시각</span>14:32:04</div><div class="l"><span class="m">상황</span>낙상 의심, 무응답 지속</div><div class="l"><span class="m">접수</span>접수됨 · 메시지 …4821 · 14:34</div><div class="l" style="border:0"><span class="m">정상 회복 알림</span>14:52 채널에 보냄</div></div></div></div></div>
+<div class="nt">새 접수는 맨 위에 강조합니다. 접수 결과와 접수 번호가 있어야 "신고됨"으로 봅니다(33번). 사유에 도움 요청·상태를 볼 수 없음 추가. 상세 주소는 이 화면과 ST-020에서만 봅니다. v0.11: 모의 119는 Discord의 119 신고 채널에 사건 번호·사유·시각·이 화면 링크만 보내고, 접수 번호는 그 메시지 ID입니다. 이름·주소·나이·성별은 이 화면에서만 봅니다(SQS 검토 10번).</div></div>
 
 <div class="fr"><div class="cap"><span class="id">AD-062</span>발송 실패 이력<span class="p">P0</span></div>
 <div class="pc"><div class="sd"><b>관리자 웹</b><br>개요<br>가입 승인<br>사용자<br>기관<br>대상자<br>기기<br>사건 모니터<br>모의 119<br><span class="ac">발송 실패</span><br>보고서 조회<br>감사 로그<br>설정<br>검증용 영상<br><br><span class="m">관리자 · 로그아웃</span></div>
@@ -2027,8 +2027,8 @@ body{margin:0;background:#e5e7eb;font-family:'Noto Sans KR',system-ui,sans-serif
 </div></div></section>
 <section class="wf-sec" id="s9"><h2>9. 점검 결과</h2><div class="wf-fit" data-w="2640" data-h="1560"><div class="wf-in" id="b9">
 <div class="bd" style="width: 2640px; height: 1560px">
-<h1 class="t">9. 점검 결과 (명세서 v0.10)</h1>
-<p class="s">와이어프레임을 세 번 훑으며 찾은 내용을 명세서에 넣었고, 미결이던 결정은 12/1에 팀장이 기본값으로 정했습니다. 그 뒤 보안 초안(PR #38, #40)과 대조해 어긋난 곳을 고쳤고, 12/1 팀 회의 결정을 v0.9에, 12/2 회의(119 누락 안건)와 12/3 팀장 확인의 결과를 v0.10에 넣었습니다.</p>
+<h1 class="t">9. 점검 결과 (명세서 v0.11)</h1>
+<p class="s">와이어프레임을 세 번 훑으며 찾은 내용을 명세서에 넣었고, 미결이던 결정은 12/1에 팀장이 기본값으로 정했습니다. 그 뒤 보안 초안(PR #38, #40)과 대조해 어긋난 곳을 고쳤고, 12/1 팀 회의 결정을 v0.9에, 12/2 회의(119 누락 안건)와 12/3 팀장 확인의 결과를 v0.10에, 12/3 SQS 안내서 검토 결과를 v0.11에 넣었습니다(화면은 AD-061의 접수 번호와 설명만 바뀜).</p>
 
 <div class="sum">
 <div><b>69</b>화면 · 그중 P0 54개</div>
