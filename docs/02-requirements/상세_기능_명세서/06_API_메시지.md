@@ -17,7 +17,7 @@
 | 실패 응답 | `{ "error": { "code", "message", "details", "traceId" } }`. 코드는 [01_공통_기준.md](01_공통_기준.md) 9장 |
 | 권한 | 역할 확인(라우터) + 배정·연결 확인(서비스 계층) |
 | 테스트 구분 | 사건·보고서 목록 API는 `isTest` 파라미터로 테스트 건을 넣거나 뺌. 목록 API는 기본으로 넣고(화면에 "테스트" 배지), 통계와 관리자 개요는 기본으로 뺌. 기기 이벤트의 테스트 여부는 요청에 싣지 않고 서버가 정함(F-DET-08) |
-| 최소 버전 | 앱 셸과 감지 앱은 요청에 자기 버전을 싣고, 최소 지원 버전보다 낮으면 403 `CLIENT_VERSION_UNSUPPORTED` (감지 이벤트는 예외로 받음). 사건이 진행 중인 담당자의 긴급 API 요청에는 내지 않습니다. 보안 차단 버전(`auth.security_blocked_version`)보다 낮으면 사건 중에도 내고 `details.reason`을 `SECURITY_BLOCKED`로 합니다. 버전 구분은 `[팀장 결정 12/3]` (회의1202 28번) |
+| 최소 버전 | 앱 셸과 감지 앱은 요청에 자기 버전을 싣고, 앱 셸이 최소 지원 버전보다 낮으면 403 `CLIENT_VERSION_UNSUPPORTED`. 감지 앱(기기 토큰)의 요청에는 내지 않고 기기 목록 경고와 Discord 알림만 합니다(F-DEV-06 4번, v0.14에서 고침, 부록 B 161번). 사건이 진행 중인 담당자의 긴급 API 요청에는 내지 않습니다. 보안 차단 버전(`auth.security_blocked_version`)보다 낮으면 사건 중에도 내고 `details.reason`을 `SECURITY_BLOCKED`로 합니다. 버전 구분은 `[팀장 결정 12/3]` (회의1202 28번) |
 | 앱 버전 헤더 | 앱 셸, 감지 앱, 대상자 폰 앱은 모든 요청에 `X-App-Version: <버전>`을 싣습니다. 헤더가 없거나 최소 지원 버전 값(`auth.min_supported_version`, `device.min_supported_app_version`)이 비어 있으면 검사하지 않습니다. v0.12 `[제안]` (부록 B 110번) |
 | 서버 시각 | 기기 토큰과 대상자 폰 토큰으로 부른 응답에는 `meta.serverTime`을 싣습니다. 감지 폰은 자기 시계와의 차이를 보정해 취침 시간대를 판정합니다(F-DEV-04). `[팀장 결정 12/3]` (48번. 공통 규약 변경은 팀원 승인 필요) |
 | 옛 형식과 새 형식 | 요청, 이벤트, 메시지의 형식이 바뀌어도 받는 쪽은 옛 형식과 새 형식을 둘 다 읽습니다. 앱 안의 긴급 화면(내장본)은 앱을 업데이트해야 바뀌기 때문입니다. `[확정]` (회의1202 14번) |
@@ -36,16 +36,16 @@
 | PATCH | `/users/{userId}` | AD | F-AUTH-09 | 정지·해제, 임시 비밀번호 초기화 |
 | GET | `/users/me` | 로그인 | F-AUTH-05 | 내 정보(역할, 상태) |
 | GET | `/users/me/summary` | 로그인 | F-MON-02, F-NTF-04 | 홈 화면용 건수 (8-5) |
-| PATCH | `/users/me` | 로그인 | F-AUTH-07, 09 | 내 정보·비밀번호 변경. 임시 비밀번호 뒤의 변경(`CM-011`)은 `P1` |
+| PATCH | `/users/me` | 로그인 | F-AUTH-07, 09 | 내 정보·비밀번호 변경. 임시 비밀번호 뒤의 변경(`CM-011`)도 `P0`(F-AUTH-09, v0.14에서 고침, 부록 B 149번) |
 | POST | `/users/me/reapplication` | 로그인 (반려된 계정) | F-AUTH-02 | 반려된 가입을 고쳐 다시 신청 `[팀장 결정 12/1]` |
 | GET | `/users/me/absence` | CW, SW | F-RCP-06 | 내 부재 기간 (`P2`, v0.12 `[제안]`, 부록 B 101번) |
 | PUT | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 기간 설정 (`startsAt`, `endsAt`, 한국 시간). 진행 중이거나 예정인 부재는 1건 (`P2`) |
 | DELETE | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 해제 (`P2`) |
-| POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감 |
+| POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감. 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받아 어느 쪽 로그인인지 가림 (v0.15 `[제안]`, 부록 B 172번). 관리자 응답에 `challengeId`와 함께 `expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
 | POST | `/auth/tokens` | 없음 (갱신 토큰) | F-AUTH-04 | 접근 토큰 갱신 |
-| DELETE | `/auth/sessions/current` | 로그인 | F-AUTH-04 | 로그아웃 |
-| POST | `/auth/sessions/challenges/{challengeId}` | 없음 | F-AUTH-10, 12 | 관리자 로그인 인증번호 확인. 메일이 오지 않으면 인증번호 대신 백업 코드(`backupCode`)를 받음(`P1`). 맞으면 토큰 발급 |
-| POST | `/auth/sessions/challenges/{challengeId}/resend` | 없음 | F-AUTH-10 | 인증번호 다시 받기 (60초에 한 번) |
+| DELETE | `/auth/sessions/current` | 로그인 | F-AUTH-04 | 로그아웃. 본문에 `pushTokenId`(선택)를 받고, 있으면 그 푸시 토큰도 폐기 (v0.15 `[제안]`, 부록 B 173번) |
+| POST | `/auth/sessions/challenges/{challengeId}` | 없음 | F-AUTH-10, 12 | 관리자 로그인 인증번호 확인. 메일이 오지 않으면 인증번호 대신 백업 코드(`backupCode`)를 받음(`P1`). 맞으면 토큰 발급. 확인 실패 응답에 `remainingAttempts`·`expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
+| POST | `/auth/sessions/challenges/{challengeId}/resend` | 없음 | F-AUTH-10 | 인증번호 다시 받기 (60초에 한 번). 응답에 `remainingAttempts`·`expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
 | POST | `/push-tokens` | 로그인 (승인 대기 계정도 허용), 대상자 폰 | F-AUTH-06, F-AUTH-11 | 푸시 토큰 등록 |
 | PATCH | `/push-tokens/{pushTokenId}` | 로그인, 대상자 폰 | F-AUTH-06 | 앱의 알림 권한과 "긴급" 채널이 꺼졌는지 보고 (회의1202 44번) |
 | DELETE | `/push-tokens/{pushTokenId}` | 로그인 | F-AUTH-06 | 푸시 토큰 삭제 |
@@ -61,11 +61,11 @@
 |---|---|---|---|---|
 | GET, POST | `/agencies` | AD. 인증 없이 GET을 부르면 가입 화면용으로 ID와 이름만 줌 | F-RCP-01 | 기관 목록·등록 |
 | PATCH | `/agencies/{agencyId}` | AD | F-RCP-01 | 기관 수정 |
-| GET | `/recipients` | 담당자, GD, AD | F-RCP-02, 05, F-MON-01, F-OPS-07 | 대상자 목록. `view=dashboard`면 상태 요약 포함. `view=offline-cache`면 1·2차로 배정된 대상자의 번호·이름·전화번호만 줌(담당자 폰 저장용, 주소·건강정보 없음) `[팀장 결정 12/3]` (23번) |
+| GET | `/recipients` | 담당자, GD, AD | F-RCP-02, 05, F-MON-01, F-OPS-07 | 대상자 목록. `view=dashboard`면 상태 요약 포함. `view=offline-cache`면 1·2차로 배정된 대상자의 번호·이름·전화번호만 줌(담당자 폰 저장용, 주소·건강정보 없음) `[팀장 결정 12/3]` (23번). 보호자 범위의 항목에 `agency: { name, phone }`(기관명과 기관 대표 전화) (v0.15 `[제안]`, 부록 B 220번) |
 | POST | `/recipients` | AD | F-RCP-02 | 대상자 등록 |
 | GET | `/recipients/{recipientId}` | 담당자, GD, AD | F-RCP-02, 05 | 대상자 상세 (역할별 필드) |
-| PATCH | `/recipients/{recipientId}` | AD | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번) |
-| GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약 |
+| PATCH | `/recipients/{recipientId}` | AD | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
+| GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약. 쿼리 `date`(`YYYY-MM-DD`, 한국 시간. 없으면 오늘) (v0.15 `[제안]`, 부록 B 229번) |
 | GET, PUT | `/recipients/{recipientId}/assignments` | AD (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체 |
 | GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자 |
 | POST | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 보호자 초대 코드 발급 |
@@ -82,11 +82,11 @@
 | GET | `/device-registration-codes/{codeId}` | AD | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기 |
 | GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
 | GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
-| POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환 |
+| POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번) |
 | PATCH | `/devices/{deviceId}` | AD | F-DEV-01, F-DET-08 | 위치 라벨 수정, 데모 모드 허용 |
 | POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
-| GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번) |
+| GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번) |
 | PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
 | POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~04, F-DET-06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약. 도움 요청은 대상자 폰의 `POST /help-requests`로 옮김 |
 
@@ -124,11 +124,11 @@
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
 | GET | `/visit-log-schema` | 담당자 | F-VLOG-01 | 현재 입력 항목 정의 |
-| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록 |
+| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록. 항목 종류 `RECORD`·`DOCUMENT` (v0.15 `[제안]`, 부록 B 212번) |
 | POST | `/visit-logs` | CW | F-VLOG-02, 05 | 안부확인 저장 |
-| GET | `/visit-logs/{visitLogId}` | 담당자, AD | F-VLOG-04, 08 | 기록 상세 (추출 결과 포함) |
+| GET | `/visit-logs/{visitLogId}` | 담당자, AD | F-VLOG-04, 08 | 기록 상세 (추출 결과 포함). 응답에 `myPermissions.canEdit`(작성자 본인이고 그 날짜 일일 리포트가 승인되기 전이면 참) (v0.15 `[제안]`, 부록 B 224번) |
 | PATCH | `/visit-logs/{visitLogId}` | CW (작성자) | F-VLOG-02, 04 | 기록 수정 |
-| POST | `/visit-logs/{visitLogId}/confirmation` | CW (작성자) | F-VLOG-04 | 추출 결과 확인 완료 |
+| POST | `/visit-logs/{visitLogId}/confirmation` | CW (작성자) | F-VLOG-04 | 추출 결과 확인 완료. 중복이면 본문 `duplicateResolution`으로 다시 보냄 (v0.15 `[제안]`, 부록 B 211번) |
 | POST | `/visit-logs/{visitLogId}/cancellation` | CW (작성자) | F-VLOG-02, 04 | 잘못 입력한 기록 취소, 확인 전 추출 결과 버리기 |
 | POST | `/visit-logs/{visitLogId}/sensitive-views` | AD | F-VLOG-08 | 민감 항목 펼치기. 본문 `reason` 필수. 가리지 않은 항목을 돌려주고 같은 트랜잭션으로 감사 로그(사유 포함)를 남김. `P1` v0.12 `[제안]` (부록 B 112번. 열람 범위는 보안 확인 전, 16번) |
 | POST | `/documents` | CW | F-VLOG-03 | PDF 업로드 (multipart) |
@@ -141,7 +141,7 @@
 | POST | `/reports/{reportId}/approval` | SW | F-RPT-05 | 승인 |
 | POST | `/report-approvals` | SW | F-RPT-05 | 일괄 승인 |
 | POST | `/reports/{reportId}/rejection` | SW | F-RPT-06 | 반려 |
-| POST | `/reports/{reportId}/regeneration` | CW, SW | F-RPT-06, 10 | 보완 완료·다시 생성 |
+| POST | `/reports/{reportId}/regeneration` | CW, SW | F-RPT-06, 10 | 보완 완료·다시 생성. 사건 보고서 보완은 본문 `supplement`(`P1`) (v0.15 `[제안]`, 부록 B 226번) |
 | GET | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 전달 현황 |
 | POST | `/reports/{reportId}/deliveries` | SW | F-RPT-08 | 실패 건 재전송 (`DELIVERY_FAILED`에서만) |
 | POST | `/reports/{reportId}/sensitive-views` | AD | F-RPT-04 | 민감 항목 펼치기. 본문 `reason` 필수. 가리지 않은 항목을 돌려주고 같은 트랜잭션으로 감사 로그(사유 포함)를 남김. `P1` v0.12 `[제안]` (부록 B 112번. 열람 범위는 보안 확인 전, 16번) |
@@ -215,7 +215,7 @@
 | `type` | `payload` |
 |---|---|
 | `LYING_DETECTED` | `rule`(`FLOOR`·`NON_BEDROOM`·`DAYTIME`·`SLEEP_BEDROOM`·`AFTER_RECOVERY`), `lyingSince`, `stillSec`, `clip`(판정 직전 10초 좌표, 낙상과 같은 형식) |
-| `HEARTBEAT` | `batteryPct`, `isCharging`, `temperatureC`, `appVersion`, `actualFps`, `isCameraOk`, `isWsConnected`, `lastMotionAt`, `isTooDark`, `deviceTime`, `pendingEventCount`(못 보낸 기록 수) |
+| `HEARTBEAT` | `batteryPct`, `isCharging`, `temperatureC`, `appVersion`, `actualFps`, `isCameraOk`, `isWsConnected`, `lastMotionAt`, `isTooDark`, `deviceTime`, `pendingEventCount`(못 보낸 기록 수), `fcmToken`(FCM 토큰이 바뀐 때만. v0.14 `[제안]`, 부록 B 134번) |
 | `ACTIVITY_BATCH` | `hourStart`, `buckets`(1분 단위 60개: `standingSec`, `sittingSec`, `lyingSec`, `absentSec`, `activityIndex`), `cancelledFallCandidates` |
 
 - `LYING_DETECTED`의 `clip`, 새 `rule` 값, `HEARTBEAT`의 `pendingEventCount`는 `[팀장 결정 12/3]` (확인 5·9, 13·45번)
@@ -263,6 +263,7 @@
 - `status`는 `DELIVERED` 또는 `READ`만 받습니다. `ACTED`는 조치 API가 기록합니다.
 - 로그인 토큰이 있으면 `ackToken`을 생략합니다. `ackToken`만으로는 `DELIVERED`만 보고할 수 있습니다. `[제안]`
 - 같은 `ackToken`으로 로그인 전 긴급 띠(`GET /incidents/{incidentId}/emergency-band`)를 조회합니다. 응답은 가린 이름(`maskedName`, 예: "김○순")과 사건 시각(`detectedAt`)뿐이고, 사건이 끝났으면 409 `INCIDENT_ALREADY_CLOSED`입니다. `[팀장 결정 12/3]` (28번, 보안 확인 전)
+- 긴급 띠 조회(`GET`)는 `ackToken`을 요청 헤더 `X-Ack-Token`에 싣고, 주소와 쿼리에는 싣지 않습니다. v0.15 `[제안]` (부록 B 190번, 보안 확인 전)
 
 ### 3-4. 사건 상세 `GET /incidents/{incidentId}` (담당자)
 
@@ -285,6 +286,9 @@
     "action": null,
     "outcome": null,
     "close": null,
+    "emergencyCall": null,
+    "lateBySec": null,
+    "resumedAt": null,
     "myPermissions": { "canAct": true, "canExtendLive": true, "view": "RESPONSE", "contactViewUntil": null, "canExtendContactView": false }
   }
 }
@@ -294,6 +298,11 @@
 - `addressDetail`과 `phone`은 사건이 진행 중이고 호출자가 배정된 담당자일 때 채웁니다. 현장 대응·119 신고로 끝난 사건은 `incident.contact_view_after_close_min`(60분) 동안 1·2차 담당자에게 계속 채웁니다. 조치한 본인이 연장하면(`incident.contact_view_extend_min` 30분씩 최대 2번) 연장한 시간에는 본인에게만 채웁니다. 그 밖에는 두 필드를 응답에 넣지 않습니다. 조회는 감사 로그에 남고, 감사 로그 저장이 실패해도 권한 검사를 통과했으면 비상 기록을 남기고 채웁니다(F-OPS-05). 주소를 풀지 못하면 `addressDetail`을 `null`로 두고 `addressError`를 참으로 줍니다. 연장과 비상 기록은 `[팀장 결정 12/3]` (30·31·53번)
 - `chain.timer`는 사건의 다음 동작(`EscalationPhase`)입니다. `chain.observation`은 실시간 좌표가 끊겼는지와 감지 폰이 보낸 자세 요약입니다. 화면은 "실시간 연결 끊김. 감지 폰 보고: 누워 있음"을 보여 줍니다(F-ESC-11). `[팀장 결정 12/3]` (40번)
 - `close`는 끝난 사건의 종료 수단(`closeMethod`), 끝낸 사람, 이어진 새 사건 번호(`linkedIncidentId`)입니다. `myPermissions.canExtendContactView`는 끝나기 10분 전부터 조치한 본인에게만 참입니다. `[제안]`
+- `emergencyCall`은 119(모의) 접수 기록입니다(`isAccepted`, `acceptedAt`). 접수 기록이 없으면 `null`입니다. 화면은 `isAccepted`가 참일 때만 "119에 자동 신고했습니다(모의)"를 보여 줍니다. `lateBySec`은 늦게 온 기록일 때만(`incidents.late_by_sec`), `resumedAt`은 복구 뒤 이어 간 사건일 때만(`incident_events`의 `RESUMED` 시각) 값이 있고 그 밖에는 `null`입니다. `ST-020`의 띠 표시에 씁니다(5장 `ST-020` 상태별 변화). v0.14 `[제안]` (부록 B 141번)
+- `cameras[].isTracking`(bool)은 지금 그 카메라에 좌표가 잡히는지입니다(F-INC-02 2번). v0.15 `[제안]` (부록 B 197번)
+- `assignees`는 1·2차 담당자의 이름입니다(`[{ order, name }]`, `order`는 1이나 2). 1·2차가 아닌 배정 담당자도 누가 1·2차인지 볼 수 있게 줍니다(F-INC-02). v0.15 `[제안]` (부록 B 198번)
+- `lying`은 누움 사건의 누움 기준과 시작 시각입니다(`{ rule, since }`). 값은 `incidents.features`(JSON)의 `lyingRule`·`lyingSince`·`stillSec`에서 읽습니다(F-DET-04, 5장 `ST-020`). v0.15 `[제안]` (부록 B 206번)
+- `report`는 그 사건의 사건 보고서(`{ id, status }`)이고, 없으면 `null`입니다. 앱은 `report`가 있을 때만 "사건 보고서 보기"를 보이고, 사회복지사이고 `status`가 `PENDING_REVIEW`이면 `SW-031`, 아니면 `ST-060`을 엽니다(5장 `ST-031` 요소 7). v0.15 `[제안]` (부록 B 231번)
 - `myPermissions.view`가 `RESPONSE`이면 앱이 `ST-020`을, `RECORD`이면 `ST-031`을 엽니다. 대응 중일 때는 `contactViewUntil`에 주소가 보이는 마지막 시각을 줍니다. 앱은 이 시각이 지나면 `ST-031`로 바꿉니다. 판단은 서버가 하고 앱의 시계는 화면을 바꾸는 데만 씁니다. `[확정]` 60분과 화면 단위(회의1201), 필드 이름은 `[제안]`
 
 ### 3-5. 실시간 열람 토큰 `POST /incidents/{incidentId}/live-tokens`
@@ -369,6 +378,8 @@
 }
 ```
 
+- `review.isRecipientCodeMismatch`(bool)는 문서 속 대상자 번호가 선택한 대상자와 다른지입니다. `GET /documents/{documentId}`와 `GET /visit-logs/{visitLogId}` 응답에 싣고, `CW-031`이 이 값으로 경고를 보여 줍니다(F-VLOG-03). v0.15 `[제안]` (부록 B 223번)
+
 ### 3-8. 일괄 승인 `POST /report-approvals`
 
 ```json
@@ -398,7 +409,7 @@
     "profile": "operation",
     "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
     "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
-    "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": null, "stillConfirmSec": 30 }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5, "sleepStillMin": 120, "afterRecoveryStillMin": 5 } }
+    "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": 70, "stillConfirmSec": 30 }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5, "sleepStillMin": 120, "afterRecoveryStillMin": 5 } }
   },
   "meta": { "serverTime": "2026-12-08T09:00:00+09:00" }
 }
@@ -422,7 +433,7 @@
 | `REPORT_DELIVER` | 보고서 | API (승인 시) | 워커: 기관·보호자 전달 | 없음 | `reportId` | `REPORT_DELIVER:{reportId}:{회차}` | `[확정]` 종류, 키는 `[제안]` |
 | `DOCUMENT_EXTRACT` | 보고서 | API | 워커: PDF 텍스트 → LLM 구조화 | 없음 | `documentId` | `DOCUMENT_EXTRACT:{documentId}` | `[제안]` 추가 |
 | `REPORT_REJECTION_ANALYZE` | 보고서 | API (반려 시) | 워커: 누락 항목 정리 | 없음 | `reportId`, `revision` | `REPORT_REJECTION_ANALYZE:{reportId}:{판}` | `[제안]` 추가 |
-| `REPORT_INDEX` | 보고서 | API (승인 시, 보호자 전달 성공 시) | 워커: 가명 처리 → 청킹 → 임베딩 → 이전 판 조각 지우고 저장 | 없음 | `reportId`, `revision`, `audience`(`INTERNAL`·`GUARDIAN`), `guardianUserId`(보호자용만) | `REPORT_INDEX:{reportId}:{판}:{audience}:{guardianUserId 또는 -}` | `[제안]` 추가 (v0.13) |
+| `REPORT_INDEX` | 보고서 | API (승인 시), 워커 (보호자 전달 성공 시. F-RPT-08. v0.14에서 발행 주체에 워커를 더함) | 워커: 가명 처리 → 청킹 → 임베딩 → 이전 판 조각 지우고 저장 | 없음 | `reportId`, `revision`, `audience`(`INTERNAL`·`GUARDIAN`), `guardianUserId`(보호자용만) | `REPORT_INDEX:{reportId}:{판}:{audience}:{guardianUserId 또는 -}` | `[제안]` 추가 (v0.13) |
 
 - 중복 방지 키는 처리 전에 확인하고 **처리 성공과 함께** 기록합니다. 키에는 메시지 종류를 넣습니다. `[확정]` (`010` 3절)
 - `PUSH_SEND`는 FCM이 요청을 받으면 `SENT` 기록과 중복 방지 키를 트랜잭션 하나로 저장한 뒤 지웁니다. 확인 타이머는 발송 때가 아니라 단계에 들어갈 때 같은 트랜잭션에서 등록합니다(F-ESC-02). `[팀장 결정 12/3]` (18번) 업무 완료는 DB의 조치 기록으로 판단합니다. `[확정]` (`010` 1·2절)
@@ -432,7 +443,8 @@
 - **DLQ 처리기가 넣는 메시지:** 1차 발송이 DLQ에 들어오면 DLQ 처리기가 사건 상태 변경, 2차 알림 기록, 마감 시각, 아웃박스를 한 트랜잭션으로 저장하고 커밋 직후 긴급 큐에 `PUSH_SEND`(`step` 2, `target` `ASSIGNEE`)와 `ESCALATION_TIMER`(`step` 2, `phase` `READ`)를 넣습니다. 중복 방지 키는 긴급 워커가 넘길 때와 같은 형식입니다. 119로 넘길 때의 "119 신고됨" 알림도 같은 경로로 넣습니다. 못 보낸 아웃박스 메시지는 API, 긴급 워커, DLQ 처리기가 각자 다시 보냅니다. `[팀장 결정 12/3]` (19번. contracts 변경은 팀원 승인 필요)
 - DB를 볼 수 없으면 119를 보내지 않고 메시지를 DLQ에 남깁니다. 복구 뒤 이어 가기로 처리합니다. `[팀장 결정 12/3]` (21번. `010` 5절 변경은 팀원 승인 필요)
 - 큐 이름은 `ai-care-emergency`(긴급)와 `ai-care-report`(보고서)이고 각각 DLQ(`-dlq`)가 있습니다. 가시성 타임아웃은 긴급 30초, 보고서 300초이고, 3번째 수신까지 실패하면 DLQ로 갑니다. `[확정]` (인프라 3.8) 긴급 DLQ의 가시성 타임아웃은 5분, 보존 기간은 큐 4일·DLQ 14일, 긴급 DLQ 경보는 120초입니다. 워커와 DLQ 처리기는 `ReceiveMessage`에 `WaitTimeSeconds=20`을 넣고 HTTP 읽기 타임아웃을 20초보다 길게 둡니다. `[팀장 결정 12/3]` (SQS 검토 3·7·8번, 인프라 확인)
-- `PUSH_SEND`의 `step`은 체인의 단계 발송(1차·2차 담당자에게 처음 보내는 알림)에만 싣습니다. 119 전환 알림, 종료 알림, 상태를 볼 수 없음·회복·늦게 온 기록·출동 확인·닫은 뒤 확인·본인 확인 알림, 누움 확인 요청, 보호자·일반 알림은 `step`이 없습니다. 복구 뒤 다시 보내는 단계 알림은 일반 단계 알림이라 `step`이 있습니다(36번). DLQ 처리기는 `step`이 있고 `target`이 `ASSIGNEE`인 메시지만 2차 전이·119 전환 대상으로 봅니다(F-ESC-04). `[제안]`
+- `PUSH_SEND`의 `step`은 체인의 단계 발송에만 싣습니다: 1차·2차 담당자에게 처음 보내는 알림, 복구 뒤 다시 보내는 단계 알림(36번), 누움 확인 요청의 단계 알림, "상태를 볼 수 없음"과 119 보류의 1·2차 동시 알림(`step` 2). 119 전환 알림, 접수 실패 알림, 종료 알림, 회복·늦게 온 기록·출동 확인·닫은 뒤 확인·본인 확인 알림, 보호자·일반 알림은 `step`이 없습니다(F-ESC-04 8번의 목록과 같게 v0.14에서 고침, 부록 B 170번). DLQ 처리기는 `step`이 있고 `target`이 `ASSIGNEE`인 메시지만 2차 전이·119 전환 대상으로 봅니다(F-ESC-04). `[제안]`
+- 대상자 폰으로 가는 본인 확인(`SELF_CHECK`)의 `PUSH_SEND`는 `target` `GENERAL`이고 `step`이 없습니다(DLQ에서 단계 전환 없음). 이 아웃박스는 본인 확인(F-INC-12, `P1`)을 만들 때 사건 생성 트랜잭션에 더합니다. v0.15 `[제안]` (부록 B 186번)
 - 긴급 큐의 워커는 LLM을 부르지 않습니다. 보고서 큐가 밀려도 긴급 알림은 영향을 받지 않아야 합니다. `[확정]` (`006` 배경)
 - `LIVE_ROOM_CLOSE`·`LINK_EXPIRE`는 꺼냈을 때 방의 만료 시각이 `expectedExpiresAt`보다 뒤면(연장됨) 버립니다.
 
@@ -456,7 +468,7 @@
 | `INCIDENT_UPDATED` | 서버 → 담당자·보호자 앱 | `incidentId`, `status`, `step`, `isNew`, `updatedAt` | 화면 갱신, 새 사건 알림 | `[확정]` 종류, `isNew`는 `[제안]` |
 | `LIVE_CLOSED` | 서버 → 담당자·보호자 앱 | `incidentId`, `reason`(`TIME_OVER`·`INCIDENT_CLOSED`) | 열람 종료 | `[제안]` 추가 |
 
-- 감지 앱의 WebSocket이 끊겨 있으면 `INCIDENT_MODE_START`와 `STREAM_START`를 FCM 데이터 메시지로도 알립니다. `[확정]` (`006` C3) FCM에는 토큰을 싣지 않고 "지시 확인" 신호만 보내며, 감지 앱이 `GET /devices/{deviceId}/state`로 내용을 받아 옵니다. `[제안]`
+- 감지 앱의 WebSocket이 끊겨 있으면 `INCIDENT_MODE_START`와 `STREAM_START`를 FCM 데이터 메시지로도 알립니다. `[확정]` (`006` C3) FCM에는 토큰을 싣지 않고 "지시 확인" 신호만 보내며, 감지 앱이 `GET /devices/{deviceId}/state`로 내용을 받아 옵니다. `[제안]` 보낼 곳은 `devices.fcm_token`입니다. 감지 앱이 `POST /devices`와, 토큰이 바뀐 때의 heartbeat에 `fcmToken`을 싣습니다. 이 토큰은 로그에 남기지 않습니다. v0.14 `[제안]` (부록 B 134번)
 - 감지 앱이 다시 연결되면 서버가 현재 상태(사건 모드, 송출 지시)를 다시 보냅니다. `[제안]`
 - 서버는 재확인 좌표에서 토큰, 그 사건의 대상자에 연결된 폰인지, 요청 번호, 순번이 이미 받은 것보다 큰지, 받은 시각이 10초 안인지를 모두 봅니다. 하나라도 어긋나면 그 좌표는 판정에 쓰지 않고 "판정 불가"로 둔 뒤 새 좌표를 다시 요청합니다(F-DET-07). `[팀장 결정 12/3]` (27번, 보안 확인 전)
 - `INCIDENT_UPDATED`는 구독 없이, `AUTH`를 마친 연결 가운데 그 사건을 볼 권한이 있는 사용자에게 보냅니다. 새 사건은 `isNew`가 참으로 오며, 대시보드 갱신과 긴급 알림 창(`ST-010`)에 씁니다. `SUBSCRIBE`는 실시간 좌표를 받을 때만 씁니다. 내용에 개인정보를 넣지 않습니다. `[제안]`
@@ -471,7 +483,7 @@
 | `notificationId` | 알림 ID | 담당자·보호자 앱 |
 | `type` | `NotificationType` | 담당자·보호자 앱 |
 | `channel` | `EMERGENCY` 또는 `GENERAL` | 담당자·보호자 앱 |
-| `ackToken` | 도착 보고용 1회용 토큰. 로그인 전 긴급 띠 조회에도 씀(3-3) | 담당자·보호자 앱 |
+| `ackToken` | 도착 보고용 토큰(그 알림 1건 전용). 로그인 전 긴급 띠 조회에도 씀(3-3) | 담당자·보호자 앱 |
 | `incidentId` / `reportId` | 눌렀을 때 열 화면의 대상 | 담당자·보호자 앱 |
 | `visitLogId` / `recipientId` | 안부확인·문서·기기 알림을 눌렀을 때 열 화면의 대상 (5장 12). 긴급 푸시에도 `recipientId`를 실어, 서버에 연결되지 않을 때 담당자 폰에 저장한 목록에서 누구인지 찾음 `[팀장 결정 12/3]` (23번, 보안 확인 전) | 담당자 앱 |
 | `title`, `body` | 싣지 않음. 앱이 채널별 고정 문구를 띄우고, 이름이 든 문구는 로그인 상태에서 `GET /notifications/{notificationId}`로 조회 | 담당자·보호자 앱 |
@@ -527,9 +539,10 @@
 ```
 
 - 입력이 없는 항목은 `NO_RECORD`로 채웁니다(화면에는 "기록 없음").
+- `anomalies[].code`는 `INCIDENT_TODAY`, `HEALTH_ABNORMAL`, `MEDICATION_MISSED`, `MEAL_SKIPPED`, `EMOTION_CONCERN`, `CALL_UNANSWERED`, `VOICE_ABNORMAL`, `SPECIAL_NOTE`, `LOW_UPTIME`, `AI_GENERATION_FAILED`, `LYING_DOUBLED`(`P1`)입니다. `activity.baseline`은 `{ days, postureMinutesAvg: { standing, sitting, lying, absent }, lyingRatio }`(`P1`, 없으면 `null`)입니다(F-RPT-01). v0.15 `[제안]` (부록 B 213번)
 - `guardian`은 보호자용으로 따로 생성한 문장입니다(F-RPT-02). 보호자용 전달본은 이 값과 허용 목록의 필드로만 만듭니다.
 - 검토 기록(구성 8)은 본문에 넣지 않고 보고서의 검토 컬럼과 판 이력에서 만듭니다.
-- 사건 보고서 본문도 같은 방식으로 F-RPT-03의 구성 0~7을 키로 둡니다.
+- 사건 보고서 본문도 같은 방식으로 F-RPT-03의 구성 0~7을 키로 둡니다. 키는 `summary`(0) · `agency`(1) · `recipient`(2) · `environment`(3) · `accident`(4: `accidentTypes`, `place`, `occurredAt`, `cause`, `foundAt`, `foundBy`, `timeline`, `actions`, `plan`, `hospital`, `guardianContactResult`) · `evidence`(5) · `judgement`(6) · `result`(7) · `guardian`(보호자용으로 따로 만든 문장)입니다. v0.15 `[제안]` (부록 B 216번)
 
 ### 8-2. LLM 출력
 
@@ -633,5 +646,5 @@ LLM 출력 (서버가 검사하기 전):
 ```
 
 - `chunkIds`가 비었거나 검색되지 않은 조각을 가리키는 문장, 숫자가 출처 조각에 그대로 없는 문장은 서버가 지웁니다(F-CHAT-03 5번). 형식이 맞지 않으면 한 번 더 요청합니다.
-- `answerType`은 `ChatAnswerType`입니다. `AGGREGATE_REDIRECT`이면 `sentences`는 고정 안내 한 줄이고, `statisticsLink`는 사회복지사이고 `SW-040`이 있을 때만 `true`입니다. `LLM_UNAVAILABLE`이면 `sentences`는 고정 안내 한 줄이고 `sources`만 채웁니다.
+- `answerType`은 `ChatAnswerType`입니다. `AGGREGATE_REDIRECT`이면 `sentences`는 고정 안내 한 줄이고, `statisticsLink`는 사회복지사이고 `SW-040`이 있을 때만 `true`입니다. `SW-040`이 있는지는 `packages/shared`의 기능 표시 `isStatisticsScreenEnabled`(기본 `false`, `SW-040`을 만들 때 `true`로 바꿈)로 압니다(v0.14 `[제안]`, 부록 B 147번). `LLM_UNAVAILABLE`이면 `sentences`는 고정 안내 한 줄이고 `sources`만 채웁니다.
 - 응답 문장의 이름은 사용자가 볼 수 있는 사람만 실명으로 바꾸고, 나머지 가명은 "다른 분"으로 바꿉니다.

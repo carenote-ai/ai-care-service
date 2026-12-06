@@ -1,4 +1,4 @@
-# 상세 기능 명세서 (초안 v0.13)
+# 상세 기능 명세서 (초안 v0.15)
 
 - 작성일: 2026-11-30
 - 갱신: 2026-11-30 v0.2. `009`(상시 운영), `010`(큐 메시지 완료 기준과 DLQ 처리 범위), `006` A7 정정(Discord 수신자)을 반영했습니다. 기준은 main `09f79c7`입니다.
@@ -13,6 +13,9 @@
 - 갱신: 2026-12-04 v0.11. 12/3 SQS 안내서 검토 결정을 반영했습니다. 모의 119는 별도 서비스 대신 Discord의 119 신고 채널에 메시지를 보내고(신고 내용은 접수 기록에만), 발송 재시도는 2초·5초 간격, 모의 119 호출은 제한시간 5초, 아웃박스 재발송은 만든 지 5초 넘은 행만, 늦게 처리된 1차 알림은 다시 발행하지 않고 사건이 진행 중일 때만 보냅니다. 롱 폴링, 긴급 DLQ 가시성 5분, 보존 기간, SQS 지연 15분 한도를 넣었습니다. 인프라 관련 내용은 12/4 인프라 팀원과 함께 확인해 "인프라 확인 전" 표시를 거뒀습니다. 기준은 main `30cfc08`입니다.
 - 갱신: 2026-12-04 v0.12. 이 명세서로 개발 이슈 초안을 쓰면서 명세와 한 줄씩 대조해 찾은 빈틈과 모순(G-01~G-23)을 풀스택이 정한 값으로 반영했습니다(부록 B 94~114번). 부록 B 94~96번(`429` 처리, SQS 발행 제한시간, 새 설정 키 이름)을 정했고, 숫자만 있던 설정값에 키 이름을 붙였습니다(1장 5). `EscalationPhase` `HELP_GRACE`와 일반 알림 종류 3개(1장 4-4), 보고서 재생성의 상태 전이(1장 4-3), 요청 헤더 `X-App-Version`(6장 1), 관리자 민감 항목 펼치기 API(6장 2-5, `P1`), 담당자 부재의 API·테이블(`P2`), 안부확인 "주소 확인 필요" 표시를 더했고, 서로 어긋나던 문구(F-OPS-06, F-OPS-08, F-DEV-03, F-INC-07)를 고쳤습니다. 새로 정한 값은 `[제안]`이며 팀이 바꾸기 전까지 이 값으로 구현합니다. 기준은 main `995abe1`입니다.
 - 갱신: 2026-12-04 v0.13. 12/4 팀 내 결정으로 보고서 챗봇(F-CHAT, `P0`)과 낙상 판단 보조(F-AI, `P1`)를 8장에 넣었습니다. 판단 보조의 학습·판정은 인프라의 「낙상 오탐 필터 MLOps」 초안에 맞춰 섀도 판정만 하고 담당자 화면에는 보여 주지 않습니다(화면 표시는 `P2`). 기능은 114개(`P0` 76개), 화면은 70개(`P0` 55개)입니다. 기준은 main `b6ca385`입니다.
+- 갱신: 2026-12-04 v0.14. 이슈 초안 검토에서 찾은 명세 자체의 모순 15건과, 풀스택 결정이 나 있던 빈틈(G-24, G-27~G-36)을 반영했습니다(부록 B 130~148번). 두 번 쓰인 보안 요구 번호(S23·S24로 옮김), 다른 담당자가 조치한 뒤의 버튼과 사건 대응 화면의 띠·응답 필드, 감지 폰의 FCM 토큰 자리, "주소 확인함"을 받는 API, 출동 확인 횟수의 뜻, 사건 모드 유지 조건의 표기를 고쳤습니다. 기능과 화면의 수는 그대로입니다.
+- 갱신: 2026-12-05 v0.14(추가). 이슈 초안 124건을 명세와 하나씩 대조해 찾은 명세 안의 모순 가운데, 다른 명세 줄이나 결정 번호로 답이 정해지는 31건을 고쳤습니다(부록 B 149~171번). 내장본의 대상자 화면, 푸시의 고정 문구가 있는 곳, `ackToken`의 쓰임, `PUSH_SEND`의 `step` 범위, 감지 앱 요청과 최소 버전, 보호자에게 보여 주는 연락처, 사건 보고서 완료 조건의 범위가 주요 내용입니다. 팀·보안·인프라 결정이 필요한 모순은 고치지 않고 이슈 초안 검토 기록에 목록으로 남겼습니다. 기능과 화면의 수는 그대로입니다.
+- 갱신: 2026-12-06 v0.15. 이슈 초안 124건을 명세와 대조하면서 풀스택이 추천값으로 정한 빈틈(G-37~G-102) 가운데 명세에 둘 60개를 `[제안]`으로 넣었습니다(부록 B 172~231번). 로그인 요청의 클라이언트 종류, 알림 세 종류의 도착 화면, DLQ 처리 결과 칼럼, 낙상 점수의 기준·가중치와 어두움·누움·영상 설정 키, 사건 상세 응답 필드(`isTracking`, `assignees`, `lying`, `report`), 사건 보고서 본문의 키와 미리 보기 확인, 새 오류 코드 3개(`USER_STATUS_CONFLICT`, `LIVE_EXTEND_NOT_ALLOWED`, `REPORT_PREVIEW_REQUIRED`)가 주요 내용입니다. 이슈 사이 분담과 코드 구조인 3개(G-80, G-86, G-101)는 넣지 않았고, 명세 안 모순에 걸린 3개(G-51, G-76, G-87)는 풀지 않고 부록 B 끝의 "팀 결정 필요" 표에 남은 모순과 함께 올렸습니다. 공통 규약과 `config/detection.yaml`은 고치지 않았습니다(부록 C·D). "보안 확인 전"·"인프라 확인 전"으로 적은 4개는 해당 담당의 확인이 남아 있습니다. 기능과 화면의 수는 그대로입니다.
 - 상태: **초안**. 팀 검토 전입니다. 미결 항목은 12/1에 팀장이 모두 기본값으로 정했습니다(부록 B). 보안·인프라·공통 규약에 걸친 값은 해당 담당의 확인이 남아 있습니다. 12/1 팀 회의에서 부록 B의 보안·인프라 항목을 검토했고 그 결과를 v0.9에 넣었습니다. 12/2 회의와 12/3 팀장 확인의 결과는 v0.10에 넣었고, 팀 공유 전입니다.
 - 대상 서비스: AI 돌봄 서비스 (가칭 AI 안심돌봄 리포트). 카메라 폰으로 독거 어르신의 낙상을 감지해 담당자·보호자에게 단계별 알림을 보내고, 생활지원사 입력과 활동 데이터로 보고서를 자동 생성합니다.
 - 쓰임: ① 화면 와이어프레임의 입력 ② 기능별 GitHub 이슈의 원본 ③ 구현할 때의 기준. 공통 규약 13장이 말하는 "기능 명세서"가 이 문서입니다.
@@ -162,7 +165,7 @@
 | F-INC-06 | 사건 타임라인과 메모 | P1 | S4 | 앱, API | `ST-020` |
 | F-INC-07 | 사건 종료 후처리 | P0 | S1 | 워커, API | - |
 | F-INC-08 | 누움 확인 요청 처리 | P1 | S4 | 앱, API, 워커 | `ST-020` |
-| F-INC-09 | 오탐으로 끝낸 사건 다시 열기 | P1 | S4 | 앱, API | `ST-020` |
+| F-INC-09 | 오탐으로 끝낸 사건 다시 열기 | P1 | S4 | 앱, API | `ST-031` |
 | F-INC-10 | 오탐으로 닫은 뒤 확인 | P0 | S1 | 워커, 앱, API | `ST-031` |
 | F-INC-11 | 출동 뒤 도착 확인 | P0 | S1 | 워커, 앱, API | `ST-020` |
 | F-INC-12 | 본인 확인 알림 ("넘어지셨나요?") | P1 | S4 | 앱, API, 워커 | `RC-020` |
@@ -496,7 +499,7 @@
 
 | # | 항목 | 정한 값 | 영향 기능 | 확인할 곳 |
 |---|---|---|---|---|
-| 94 | 모의 119 호출이 `429`의 `retry_after`로 쉬어 긴급 큐 가시성(30초)을 넘길 때 | 쉬어도 가시성 30초 안이면 쉬고 다시 보냄. 넘으면 쉬지 않고 3번 모두 실패한 것과 같게 처리(운영 알림, `CALL_RETRY`로 주기 점검이 접수만 다시 시도, 담당자에게 `EMERGENCY_CALL_FAILED`). `[제안]` (풀스택 결정 2026-12-04, G-13) | F-ESC-07 | 풀스택 |
+| 94 | 모의 119 호출이 `429`의 `retry_after`로 쉬어 긴급 큐 가시성(30초)을 넘길 때 | 쉬어도 가시성 30초 안이면 쉬고 다시 보냄. 넘으면 쉬지 않고 3번 모두 실패한 것과 같게 처리(운영 알림, `CALL_RETRY`로 주기 점검이 접수만 다시 시도, 담당자와 보호자에게 `EMERGENCY_CALL_FAILED`). `[제안]` (풀스택 결정 2026-12-04, G-13) | F-ESC-07 | 풀스택 |
 | 95 | SQS 발행 제한시간 | 3초(`outbox.publish_timeout_sec`). AWS SDK 자체 재시도는 0. 아웃박스 재발송 기준(만든 지 5초)보다 짧음. `[제안]` (풀스택 결정 2026-12-04, G-14) | F-NTF-01 | 풀스택, 인프라 |
 | 96 | 새 설정 키의 이름 | `alert.mock119_timeout_sec`(5), `alert.send_retry_delays_sec`([2, 5]), `outbox.republish_after_sec`(5), `outbox.publish_timeout_sec`(3, 95번). `[제안]` (풀스택 결정 2026-12-04, G-15) | F-ESC-04, F-ESC-07, F-NTF-01 | 설정 PR, 팀원 승인 |
 
@@ -542,6 +545,130 @@
 | 127 | ML Job의 DB 계정 | 인프라의 DB 초기화 Job이 계정을 만들고, 권한은 학습용 뷰 읽기와 `shadow_predictions` 쓰기만. Grafana는 읽기 전용 계정 | F-AI-01, 03 | 인프라 |
 | 128 | v0.13 설정 키 | `ai.*` 6개, `chat.*` 7개(1장 5). 시연 프로필의 학습 기준은 20건·라벨별 5건 | 8장 | 설정 PR, 팀원 승인 |
 | 129 | 좌표 형식 버전 | `incident_clips.schema_version`, `landmark_model` 추가 | F-AI-01 | contracts PR, 팀원 승인 |
+
+**v0.14에서 정한 것** (이슈 초안 검토에서 찾은 명세 자체의 모순과, 풀스택 결정이 나 있던 빈틈. 풀스택 결정 2026-12-04. 괄호 안은 이슈 초안의 G-번호. 149~171번은 2026-12-05에 이슈 124건을 명세와 대조해 더한 것)
+
+| # | 항목 | 정한 값 | 영향 기능 | 확인할 곳 |
+|---|---|---|---|---|
+| 130 | 보안 요구 번호 S14·S15가 두 번 쓰임 | 뒤의 두 줄(LLM에 데이터로만, AWS·Firebase 키)을 S23·S24로 옮김. 앞의 S14·S15를 가리키는 기존 참조는 그대로 | 1장 7 | 없음(문구) |
+| 131 | `REPORT_INDEX`의 발행 주체 | 원본 보고서는 API(승인 시), 보호자용 전달본은 `REPORT_DELIVER`를 처리하는 워커(전달 성공 시) | F-CHAT-01, F-RPT-08 | 없음(문구) |
+| 132 | `shadow_predictions.incident_id`의 외래 키 | 인프라 초안대로 `ON DELETE CASCADE`. 사건은 지우지 않으므로 실제로 지워지는 일은 없음 | F-AI-03 | 인프라 |
+| 133 | `CM-021` 초대 코드 사전 확인 (G-31) | 사전 확인 API를 두지 않고 제출(`POST /users`) 때 한 번에 검사. 가린 이름 미리 보기는 사전 확인 API를 정한 뒤에 넣음 | F-AUTH-03 | 보안 (사전 확인 API를 둘 경우) |
+| 134 | 감지 폰의 FCM 토큰 (G-33) | `devices.fcm_token`(null 가능). 감지 앱이 `POST /devices`와, 토큰이 바뀐 때의 heartbeat에 `fcmToken`을 실음. 로그에 남기지 않음 | F-DET-07, F-DEV-02, F-DEV-04 | contracts PR, 팀원 승인 |
+| 135 | "주소 확인함"을 받는 API (G-34) | 새 API 없이 `PATCH /recipients/{recipientId}`의 `isAddressCheckResolved: true`. 주소를 고친 요청도 표시를 지움 | F-RCP-02, F-VLOG-01 | contracts PR, 팀원 승인 |
+| 136 | 최소 지원 버전 미달의 Discord 알림 횟수 (G-32) | 같은 기기가 미달로 바뀔 때 한 번. 버전이 올라갔다가 다시 미달이 되면 다시 한 번 | F-DEV-06 | 없음(문구) |
+| 137 | 사건 모드 유지 조건의 표기 | F-DET-07 4번을 F-INC-07 1번과 같게 다섯 가지(체인 진행, 실시간 열람 시간, 대응 중 시간, 출동 확인, 닫은 뒤 확인)로 적음. 103번의 후속 | F-DET-07, F-INC-07 | 없음(문구) |
+| 138 | 출동 확인 "가는 중"의 횟수 | 다시 묻기는 2번까지(처음까지 모두 3번). 세 번째로 다시 물을 때가 되면 묻지 않고 119 보류 | F-INC-11 | 없음(문구) |
+| 139 | 다른 담당자가 조치한 뒤의 조치 버튼 | "119 신고"만 남기고 나머지를 막음. 오탐으로 끝났으면 10분 안에만 남김(F-INC-03 5번, 5장 `ST-020`). F-INC-02 7번의 "버튼을 막습니다"를 고침 | F-INC-02, F-INC-03 | 없음(문구) |
+| 140 | 사건 대응 화면의 띠 목록 | F-INC-02 8번에 "119 신고됨(모의)"과 "늦게 온 기록·복구 뒤 이어 간 사건"을 더함(5장 `ST-020`과 맞춤) | F-INC-02 | 없음(문구) |
+| 141 | 띠 표시에 쓸 사건 상세 응답 필드 (G-35) | `GET /incidents/{incidentId}` 응답에 `emergencyCall`(`isAccepted`, `acceptedAt`), `lateBySec`, `resumedAt`. 새 API는 만들지 않음 | F-INC-02 | contracts PR, 팀원 승인 |
+| 142 | `RC-010` 카메라 꺼짐 안내를 지우는 때 (G-36) | `DEVICE_OFFLINE` 푸시를 받아 화면을 열었을 때 보여 주고 다음에 앱을 열 때는 보여 주지 않음. 서버에 기기 상태 조회를 더하지 않음 | F-DEV-04, F-DET-05 | 없음 |
+| 143 | 부록 D의 가이드 6장 인용 | 가이드의 실제 문구 "학습 모델 2차 판정"으로 고침 | 8장 | 없음(문구) |
+| 144 | 시뮬레이터 사건의 지표 제외 (G-24) | 시뮬레이터 전용 기기의 `device_id`로 Grafana 질의에서 거름. 새 칼럼은 만들지 않음 | F-AI-05 | 인프라 (Grafana 질의) |
+| 145 | `report_chunks`의 HNSW 색인을 만드는 때 (G-27) | 마이그레이션이 처음부터 만듦. 질문마다 조건에 맞는 조각 수를 세어 `chat.ann_min_rows`보다 적으면 그 질의에서만 색인 탐색을 끄고 정확 검색 | F-CHAT-01, F-CHAT-02 | 인프라 (pgvector 0.8 이상) |
+| 146 | 임베딩 모델을 바꿀 때 이전 조각을 지우는 때 (G-28) | 이전 판 조각 삭제는 같은 모델 이름 안에서만. 재색인은 새 모델 조각을 옆에 넣고, `EMBEDDING_MODEL`을 바꿔 배포한 뒤 정리 단계가 이전 모델 조각을 지움 | F-CHAT-01 | 없음 |
+| 147 | `SW-040`이 있는지 아는 방법 (G-29) | `packages/shared`의 기능 표시 `isStatisticsScreenEnabled`(기본 `false`). `SW-040`을 만들 때 `true`로 바꿈. 숫자 설정이 아니라서 `config/detection.yaml`에 두지 않음 | F-CHAT-03, F-CHAT-04 | 없음 |
+| 148 | 챗봇 사용자별 횟수를 세는 곳 (G-30) | Redis의 사용자별 1분 고정 창 카운터. Redis에 닿지 않으면 프로세스 안 카운터로 세고 질문은 막지 않음 | F-CHAT-03 | 없음 |
+| 149 | 임시 비밀번호 뒤의 변경 화면 `CM-011`의 단계 | `P0`. 6장 2-1의 `PATCH /users/me` 줄이 `P1`로 적혀 있던 것을 F-AUTH-09, 5장 `CM-011`, 65번과 같게 고침 | F-AUTH-09 | 없음(문구) |
+| 150 | 앱 안의 긴급 화면(내장본)에 넣는 대상자 화면 | 5장 RC 공통대로 넷(`RC-001`·`RC-010`·`RC-011`·`RC-020`). 1장 10과 F-OPS-07의 목록을 맞춤 | F-OPS-07, F-AUTH-11 | 없음(문구) |
+| 151 | `GD-040`의 초대 코드 사전 확인 | `CM-021`과 같게 사전 확인 없이 제출(`POST /guardians`) 때 한 번에 검사. 가린 이름 미리 보기는 133번대로 사전 확인 API를 정한 뒤 | F-AUTH-03 | 보안 (133번과 같음) |
+| 152 | `AD-042` "운영 중" 버튼의 조건 | 5장 9의 조건 목록에 "1·2차 수신 가능"을 더함(F-RCP-03 5번과 같게) | F-RCP-02, F-RCP-03 | 없음(문구) |
+| 153 | 도움 요청 사건의 상태 전이 문구 | 1장 4-1의 "119(모의) 신고를 아웃박스에 넣고"를 "5초 뒤로 예약(`HELP_GRACE`)"으로. F-DET-05, 108번과 같게 | F-DET-05 | 없음(문구) |
+| 154 | 설정 응답 예시의 `scoreThreshold` | 예시 값 `null`을 1장 5의 `fall.score_threshold` 값 70으로 | F-DEV-06 | 없음(예시) |
+| 155 | 119 접수 실패 알림(`EMERGENCY_CALL_FAILED`)을 받는 사람 | 담당자와 보호자. F-ESC-07 4번의 `429` 줄과 94번이 "담당자에게"만 적던 것을 같은 절 5번, 5장 12와 같게 고침 | F-ESC-07 | 없음(문구) |
+| 156 | 2차 알림과 2차 확인 타이머를 넣는 때 | 상태를 바꾸는 트랜잭션에서 2차 알림(아웃박스)과 확인 타이머(마감 시각)를 함께 등록. "푸시를 보낸 뒤 등록"으로 읽히던 F-ESC-02 4번을 같은 절의 타이머 기준(단계에 들어간 시각)과 같게 고침 | F-ESC-02 | 없음(문구) |
+| 157 | 사건 보고서 완료 조건의 범위 | "`RESOLVED` 사건마다"를 F-INC-07 5번과 같게: `RESOLVED`로 끝난 낙상·도움 요청 사건(낙상 절차로 넘어간 누움 사건 포함)마다 1건, "새 사건으로 이어짐"으로 끝난 사건은 만들지 않음 | F-RPT-03, F-INC-07 | 없음(문구) |
+| 158 | `CW-040`의 필터 | 5장 `CW-040`의 필터에 "입력 경로"를 더함(F-VLOG-08과 같게) | F-VLOG-08 | 없음(문구) |
+| 159 | `notifications.bundle_key` | 쓰지 않음. 긴급 알림 묶음은 앱의 수신 처리가 하고 서버는 사건마다 보내므로(105번) 칼럼을 만들지 않음 | F-NTF-06 | 없음 |
+| 160 | F-INC-09(오탐 취소)의 화면 | `ST-031`. 2장 기능 표의 `ST-020`을 5장 `ST-031`·화면 표·확인 창과 같게 고침 | F-INC-09 | 없음(문구) |
+| 161 | 감지 앱 요청과 최소 지원 버전 | 감지 앱(기기 토큰)의 요청에는 403 `CLIENT_VERSION_UNSUPPORTED`를 내지 않음. 기기 목록 경고와 Discord 알림만 함(F-DEV-06 4번 "감지는 멈추지 않습니다", 56번). 6장 1의 "최소 버전" 줄을 고침 | F-DEV-06, F-OPS-07 | 없음 |
+| 162 | 푸시의 고정 문구가 있는 곳 | 푸시에는 대상 ID만 싣고, 채널별 고정 문구는 앱이 띄움(6장 6). 1장 7 S15와 F-ESC-01의 "고정 문구를 싣는다·보낸다"를 고침 | F-NTF-02, F-ESC-01 | 없음(문구) |
+| 163 | `ackToken`의 쓰임 | "1회용"이 아니라 그 알림 1건 전용. 사건이 진행 중인 동안 도착·열람 보고와 긴급 띠 조회에 여러 번 씀(6장 3-3). F-NTF-03, 6장 6, 7장 `notifications`의 표현을 고침 | F-NTF-03, F-AUTH-04 | 보안 (토큰 수명은 이전과 같음) |
+| 164 | `ST-031`의 타임라인 영역 | `P1`(F-INC-06). F-INC-05의 `ST-031` 설명에 단계를 적음 | F-INC-05, F-INC-06 | 없음(문구) |
+| 165 | `LYING_CHECK`를 받는 사람 | 1·2차 담당자(1차 무응답이면 2차, F-INC-08 1번). 5장 12의 "1차 담당자"를 고침 | F-INC-08 | 없음(문구) |
+| 166 | 보호자에게 보여 주는 연락처 | 기관 대표 연락처(담당자 개인 번호가 아님). F-RPT-03 표, F-MON-03, 5장 `GD-031`의 "담당 연락처"를 F-RPT-07 표와 5장 `GD-010`과 같게 고침 | F-RPT-03, F-RPT-07, F-MON-03 | 없음(문구) |
+| 167 | 보고서 질문(챗봇)의 감사 로그 | F-OPS-05 표의 보고서 줄에 "보고서 질문"을 더함. 검색된 보고서 ID 목록은 `audit_logs.detail`에 넣음(F-CHAT-03) | F-OPS-05, F-CHAT-03 | 없음 |
+| 168 | 생활지원사 홈의 사건 카드 순서 | `ST-010`과 같은 순서(위험 지속, 상태를 볼 수 없음, 회복 확인 대기. 같은 묶음 안에서는 남은 시간이 짧은 순). F-MON-02의 "남은 시간이 짧은 순"을 5장 `CW-010`과 같게 고침 | F-MON-02 | 없음(문구) |
+| 169 | PDF 추출이 실패했을 때의 알림 | 실패해도 올린 사람에게 `DOCUMENT_EXTRACTED`를 보내고, 누르면 `CW-030`(5장 12). F-VLOG-03 7번에 적음 | F-VLOG-03 | 없음 |
+| 170 | `PUSH_SEND`의 `step`을 싣는 알림 | F-ESC-04 8번의 목록(팀장 결정 12/3)대로: 1·2차 단계 알림, 복구 뒤 다시 보내는 단계 알림, 누움 확인 요청의 단계 알림, "상태를 볼 수 없음"과 119 보류의 1·2차 동시 알림. 6장 4의 설명을 고침 | F-ESC-04, F-NTF-01 | contracts PR |
+| 171 | 문구와 인용 정정 | 부록 C의 "규약 4-3 보고서 상태"를 4-4로, F-OPS-08 완료 조건에 "(F-RPT-11, `P1`에서 확인)", F-OPS-07 완료 조건에 연결 실패 화면의 최소 형태, F-INC-09 2번의 상태 전이 설명, F-OPS-05 형식의 주체 표기(`USER`·`DEVICE`·`SYSTEM`), F-OPS-08 표의 도움 요청 경로, F-AI-04 4번의 인용, F-MON-03의 "초대 코드 입력" 단계, 부록 C에 `incidents.call_hold_reason` 행 | F-OPS-05, F-OPS-07, F-OPS-08, F-INC-09, F-AI-04, F-MON-03 | 없음(문구) |
+
+**v0.15에서 정한 것** (이슈 초안 124건을 명세와 대조하면서 풀스택이 추천값으로 정한 빈틈. 풀스택 결정 2026-12-05·06. 괄호 안은 이슈 초안의 G-번호. 이슈 사이 분담·코드 구조인 G-80, G-86, G-101은 넣지 않음)
+
+| # | 항목 | 정한 값 | 영향 기능 | 확인할 곳 |
+|---|---|---|---|---|
+| 172 | 로그인 요청의 클라이언트 종류 (G-37) | `POST /auth/sessions` 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받습니다 | F-AUTH-04 | contracts PR, 팀원 승인 |
+| 173 | 로그아웃 때 푸시 토큰 (G-38) | `DELETE /auth/sessions/current` 본문에 `pushTokenId`(선택)를 받고, 있으면 그 토큰도 폐기합니다 | F-AUTH-04, F-NTF-01 | contracts PR, 팀원 승인 |
+| 174 | 이미 처리된 가입 신청의 409 코드 (G-39) | 409 `USER_STATUS_CONFLICT` | F-AUTH-02 | contracts PR, 팀원 승인 |
+| 175 | APK 배포 주소 (G-40) | care-app 빌드 값 `APP_DOWNLOAD_URL` | 05장 `CM-091` | 인프라 |
+| 176 | 일반 알림 세 종류(`SESSION_EXPIRING`·`ASSIGNMENT_CHANGED`·`VISIT_LOG_CHANGED`)의 받는 사람·채널·도착 화면 (G-41) | `SESSION_EXPIRING`: 본인, 일반, 역할별 홈. `ASSIGNMENT_CHANGED`: 바뀐 담당자, 일반, `ST-040`(`recipientId`). `VISIT_LOG_CHANGED`: 배정 사회복지사, 일반, `ST-050`(`visitLogId`) | 05장 12 | 없음 |
+| 177 | `AD-062`의 "DLQ 처리 결과" (G-42) | `notifications.dlq_result`(text, null 가능): `ADVANCED`(다음 단계로 넘김), `ALREADY_ADVANCED`(이미 진행돼 넘기지 않음), `STALE_HELD`(늦은 메시지라 넘기지 않음). DLQ 처리기가 채웁니다 | 05장 관리자 화면 표 | contracts PR, 팀원 승인 |
+| 178 | 취소한 초대 코드의 오류 (G-43) | 409 `REGISTRATION_CODE_EXPIRED`를 그대로 씁니다 | F-AUTH-03 | 없음 |
+| 179 | 2차만 부재일 때 (G-44) | 부재를 적용하지 않고 정상 체인으로 갑니다 | F-RCP-06 | 없음 |
+| 180 | 낙상 점수 기준과 가중치 키 (G-45) | `fall.hip_drop_window_sec`(0.5), `fall.hip_drop_ratio`(0.3), `fall.torso_change_deg`(60), `fall.torso_change_window_sec`(1.0), `fall.still_after_lying_sec`(30), `fall.weight_hip_drop`(30), `fall.weight_torso_change`(25), `fall.weight_box_flip`(12), `fall.weight_still`(15). 출발값이며 영상 검증으로 고침 | F-DET-02 | 설정 PR, 팀원 승인 |
+| 181 | heartbeat 이력의 어두움 (G-46) | `device_heartbeats.is_too_dark`(bool). 감지 가능 시간은 heartbeat가 있고 카메라가 정상이며 어둡지 않은 분으로 셉니다 | F-DEV-04 | contracts PR, 팀원 승인 |
+| 182 | `isTooDark`·`lastMotionAt`의 기준 (G-47) | 프레임 평균 밝기(0~255)가 `device.dark_luma_threshold`(40) 미만으로 `device.dark_confirm_sec`(10) 이어지면 어두움. 움직임은 `lying.still_move_ratio`(0.05) 이상 이동으로 봅니다 | F-DEV-04 | 설정 PR, 팀원 승인 |
+| 183 | 회복 확인 대기를 감지 폰이 아는 길 (G-48) | `GET /devices/{deviceId}/state` 응답에 `recoveryPending`(bool). 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참. 감지 폰은 평소 상태 조회로 받아 `lying.after_recovery_still_min` 기준을 켬 | F-ESC-05, F-DET-04 | contracts PR, 팀원 승인 |
+| 184 | "기준선 근처"의 범위 (G-49) | `lying.floor_margin_ratio`(0.1, 화면 높이 비율) | F-DET-04 | 설정 PR, 팀원 승인 |
+| 185 | 푸시 토큰이 없는 받는 사람 (G-50) | `notifications` 행은 만들고 푸시 발송(`PUSH_SEND` 아웃박스)만 생략합니다 | F-NTF-02 | 없음 |
+| 186 | `SELF_CHECK` 발송의 `target`과 넣는 때 (G-52) | 대상자 폰으로 가는 `PUSH_SEND`의 `target`은 `GENERAL`, `step` 없음(DLQ에서 단계 전환 없음). 이 아웃박스는 본인 확인(`P1`)을 만들 때 사건 생성 트랜잭션에 더함 | F-DET-05 | 없음 |
+| 187 | `incident_events`에 생성·조치·종료를 남기는지 (G-53) | `kind`를 더하지 않습니다. 타임라인의 그 줄은 `incidents`·`incident_actions`·`notification_events`에서 읽어 합칩니다. `MODE_STARTED`·`MODE_STOPPED`는 사건 모드 지시를 보낼 때 남깁니다 | 07장 4-4, 06장 3-4 | 없음 |
+| 188 | 토큰이 폐기됐을 때 보관함 (G-54) | 보관함을 지웁니다(폐기된 토큰으로는 다시 보낼 수 없음) | F-DEV-05 | 없음 |
+| 189 | 다시 보내지 않을 감지 이벤트 응답 (G-55) | 400 `VALIDATION_FAILED`, 409 `RECIPIENT_NOT_ACTIVE`, 409 `EVENT_TOO_OLD`는 다시 보내지 않고 보관함에서 지웁니다 | F-DET-03 | 없음 |
+| 190 | `emergency-band`의 `ackToken`을 싣는 곳 (G-56) | 요청 헤더 `X-Ack-Token`. 주소와 쿼리에는 싣지 않습니다 | 06장 3-3 | contracts PR, 팀원 승인 · 보안 |
+| 191 | 일반 알림의 읽음 보고 (G-57) | 알림을 눌러 도착 화면을 열 때 앱이 `POST /notifications/{notificationId}/events`로 `READ`를 보고합니다 | F-NTF-03 | 없음 |
+| 192 | "상태를 볼 수 없음"이 풀린 뒤 (G-58) | 좌표가 돌아오면 `NOTIFYING_2ND` 그대로, 다음 동작 `ACTION`, 마감은 풀린 시각 + 2차 조치 제한시간. "상태 확인됨"은 `RECOVERY_PENDING`(`chain_stopped_at`, 다음 동작 `RECOVERY_RENOTICE`, 회복 통보 없음) | F-ESC-09 | 없음 |
+| 193 | 119 보류 동시 알림의 종류와 문구 (G-59) | 종류 `INCIDENT_STEP`, 긴급, 도착 화면 `ST-020`, `step` 2. 제목 "[119 신고 보류] {성명} 님", 본문 "자동 신고를 보류했습니다. 5분 안에 조치가 없으면 다시 확인한 뒤 119에 신고합니다. 지금 확인해 주세요." | F-ESC-03 | 없음 |
+| 194 | 긴급 워커가 모두 멈춘 경로의 접수 사유 (G-60) | 그 사건의 1·2차 단계 알림이 모두 `QUEUED`면 `PUSH_FAILED`, 하나라도 발송됐으면 `NO_RESPONSE` | F-ESC-08 | 없음 |
+| 195 | 무응답 경로의 보호자 알림 (G-61) | 접수 결과를 받은 뒤 `INCIDENT_NO_RESPONSE` 1건만 보냅니다. 접수에 실패하면 `EMERGENCY_CALL_FAILED` | F-ESC-07, F-ESC-01 | 없음 |
+| 196 | "확인하고 끝내기"의 `actionType` (G-62) | 종료 수단 `VISIT`이면 `ON_SITE`, `PHONE`·`SCREEN_ONLY`이면 `FALSE_ALARM`. 앱이 이 규칙으로 보냅니다 | F-ESC-05 | 없음 |
+| 197 | 지금 좌표가 잡히는 카메라 표시 (G-63) | `cameras[].isTracking`(bool) | F-INC-02 | contracts PR, 팀원 승인 |
+| 198 | 1·2차 담당자 이름 (G-64) | `assignees: [{ order, name }]`(`order`는 1이나 2) | F-INC-02 | contracts PR, 팀원 승인 |
+| 199 | 너무 이른 열람 연장 (G-65) | 409 `CONTACT_VIEW_EXTEND_NOT_ALLOWED` | F-INC-02 | 없음 |
+| 200 | 출동 확인 끝의 119 (G-66) | 상태 `RESOLVED` 그대로, 접수 기록과 모의 119 호출만. 접수 사유 `NO_RESPONSE`. "119 신고됨"은 1·2차와 보호자(공유 알림을 켠 경우) | F-INC-11, F-INC-07 | 없음 |
+| 201 | 취소한 도움 요청의 끝 상태 (G-67) | `DISMISSED`, 종료 수단 `SELF_CONFIRM`. 01장 4-1에 전이를 더합니다 | F-DET-05 | 규약 PR, 팀원 승인 |
+| 202 | "오탐 취소로 다시 열림" 기록 (G-68) | 원래 사건의 `incident_events`에 `kind` `REOPENED` | F-INC-09 | contracts PR, 팀원 승인 |
+| 203 | 오탐 취소로 만드는 새 사건의 제약 (G-69) | `source_event_id`는 새 ID. 그 대상자에게 진행 중 사건이 있으면 409 `INCIDENT_REOPEN_NOT_ALLOWED`. `incident_clips`는 새 사건으로 복사하고 `reopened_from_id`에 원래 사건을 적습니다 | F-INC-09 | 없음 |
+| 204 | 누움 확인 "정상"·"방문 필요"의 종료 수단 (G-70) | 정상은 `SCREEN_ONLY`, 방문 필요는 `VISIT`. `ST-021`을 거치지 않습니다 | F-INC-08 | 없음 |
+| 205 | 누움 확인 무응답의 방식 전환 (G-71) | 2차 무응답으로 재확인을 시작할 때 `escalation_mode`를 `CHAIN`으로 바꾸고 보호자 알림도 그때 보냅니다 | F-INC-08 | 없음 |
+| 206 | 누움 시작 시각과 기준을 두는 곳 (G-72) | `incidents.features`(JSON)의 `lyingRule`·`lyingSince`·`stillSec`, 사건 상세 응답 `lying: { rule, since }` | F-DET-04 | contracts PR, 팀원 승인 |
+| 207 | `LYING_CHECK` 문구 (G-73) | "{장소}에서 {n}분째 누워 계십니다. 확인해 주세요" | F-ESC-01 | 없음 |
+| 208 | 자세 요약의 요청 번호와 유효시간 (G-74) | 상태 조회 응답에 `recheckRequestId`. 요약은 받은 시각이 `alert.recheck_summary_stale_sec`(40) 안일 때만 씁니다 | F-ESC-11 | contracts PR, 팀원 승인 · 설정 PR, 팀원 승인 |
+| 209 | 실시간 열람 연장 횟수와 응답 (G-75) | `live_rooms.extend_count`, 넘으면 409 `LIVE_EXTEND_NOT_ALLOWED`, 성공 응답에 `expiresAt` | F-LIVE-01 | contracts PR, 팀원 승인 |
+| 210 | 영상 끊김 5초와 `wsTicket` 60초의 설정 키 (G-77) | `live.video_fallback_sec`(5), `live.ws_ticket_ttl_sec`(60) | F-LIVE-02, F-LIVE-04 | 설정 PR, 팀원 승인 |
+| 211 | PDF 확인 완료의 중복 처리 (G-78) | `POST /visit-logs/{visitLogId}/confirmation` 본문에 `duplicateResolution`. `KEEP_EXISTING`이면 초안을 `CANCELLED`로 둡니다 | F-VLOG-04, F-VLOG-05 | contracts PR, 팀원 승인 |
+| 212 | 안부확인 목록의 항목 형식 (G-79) | 항목 종류 `RECORD`·`DOCUMENT` | F-VLOG-08 | contracts PR, 팀원 승인 |
+| 213 | 이상 소견 `code` 목록과 `activity.baseline` 구조 (G-81) | `code`: `INCIDENT_TODAY`, `HEALTH_ABNORMAL`, `MEDICATION_MISSED`, `MEAL_SKIPPED`, `EMOTION_CONCERN`, `CALL_UNANSWERED`, `VOICE_ABNORMAL`, `SPECIAL_NOTE`, `LOW_UPTIME`, `AI_GENERATION_FAILED`, `LYING_DOUBLED`(`P1`). `activity.baseline`: `{ days, postureMinutesAvg: { standing, sitting, lying, absent }, lyingRatio }`(`P1`, 없으면 `null`) | F-RPT-01 | contracts PR, 팀원 승인 |
+| 214 | 일괄 승인에 사건 보고서 ID가 섞였을 때 (G-82) | 그 건만 409 `REPORT_STATUS_CONFLICT` | F-RPT-05 | 없음 |
+| 215 | 수동 재전송 횟수 초과 (G-83) | 409 `REPORT_STATUS_CONFLICT`(받는 사람마다 `report.resend_max_count`를 넘을 때) | F-RPT-08 | 없음 |
+| 216 | 사건 보고서 `content`의 키 (G-84) | `summary`(0) · `agency`(1) · `recipient`(2) · `environment`(3) · `accident`(4: `accidentTypes`, `place`, `occurredAt`, `cause`, `foundAt`, `foundBy`, `timeline`, `actions`, `plan`, `hospital`, `guardianContactResult`) · `evidence`(5) · `judgement`(6) · `result`(7) · `guardian`(보호자용으로 따로 만든 문장) | F-RPT-03 | contracts PR, 팀원 승인 |
+| 217 | 로컬·테스트 DB의 pgvector (G-85) | 로컬·테스트 DB는 pgvector 0.8 이상이 든 PostgreSQL 이미지를 씁니다 | F-CHAT-01 | 인프라 |
+| 218 | 대상자 폰 등록 코드의 유효시간 키 (G-88) | `auth.device_code_ttl_min`을 함께 씁니다 | F-AUTH-11 | 없음 |
+| 219 | 일반 채널 푸시의 우선순위와 유효시간 (G-89) | 일반 채널은 FCM 우선순위 `normal`, `android.ttl`은 따로 두지 않습니다(FCM 기본값) | F-NTF-02 | 없음 |
+| 220 | 보호자에게 기관명과 기관 대표 전화를 주는 응답 (G-90) | 보호자 범위 `GET /recipients` 항목에 `agency: { name, phone }` | F-MON-03 | contracts PR, 팀원 승인 |
+| 221 | 추출 실패 알림의 참조 ID (G-91) | `visitLogId` 없이 보내고, 앱은 `visitLogId`가 없으면 `CW-030`을 엽니다 | F-VLOG-03 | 없음 |
+| 222 | `AD-002`의 남은 시간과 남은 시도 횟수 (G-92) | `challengeId`와 함께 `expiresAt`, 확인 실패 응답과 다시 받기 응답에 `remainingAttempts`·`expiresAt` | F-AUTH-10 | contracts PR, 팀원 승인 |
+| 223 | 문서 속 대상자 번호가 다를 때의 응답 필드 (G-93) | `GET /documents/{documentId}`와 `GET /visit-logs/{visitLogId}` 응답의 `review.isRecipientCodeMismatch`(bool) | F-VLOG-03 | contracts PR, 팀원 승인 |
+| 224 | `ST-050`의 수정·취소 버튼 여부 (G-94) | `GET /visit-logs/{visitLogId}` 응답의 `myPermissions.canEdit`(작성자 본인이고 그 날짜 일일 리포트가 승인되기 전이면 참) | 05장 `ST-050` | contracts PR, 팀원 승인 |
+| 225 | 사건 보고서 미리 보기 확인 표시 (G-95) | `GET /reports/{reportId}/previews`를 부를 때 그 `audience`의 표시를 참으로, `PATCH /reports/{reportId}`로 고치면 둘 다 거짓으로. 하나라도 거짓이면 승인을 409 `REPORT_PREVIEW_REQUIRED`로 거부합니다 | F-RPT-05 | contracts PR, 팀원 승인 · 규약 PR, 팀원 승인 |
+| 226 | 사건 보고서 보완(`P1`)의 입력 (G-96) | `POST /reports/{reportId}/regeneration` 본문에 `supplement: { cause, hospital, guardianContactResult, plan }`(모두 선택). 조치한 담당자만 보완할 수 있고, 사건 보고서에는 LLM 누락 항목 정리를 돌리지 않음 | F-RPT-06 | contracts PR, 팀원 승인 |
+| 227 | 사건 보고서 검토 화면의 "다시 생성" (G-97) | `SW-030`과 `SW-031` 둘 다에 둡니다 | F-RPT-10 | 없음 |
+| 228 | 부재 설정·해제의 감사 로그 (G-98) | 부재 설정·해제를 감사 로그에 남깁니다 | F-RCP-06, F-OPS-05 | 없음 |
+| 229 | 활동 요약 조회의 날짜 쿼리 (G-99) | 쿼리 `date`(`YYYY-MM-DD`, 한국 시간. 없으면 오늘) | F-RCP-05 | contracts PR, 팀원 승인 |
+| 230 | 하루 상한과 `MISMATCH`가 함께일 때의 `call_hold_reason` (G-100) | 보류는 한 번만 하고 `call_hold_reason`은 `DAILY_CAP`. `incident_events` `CALL_HOLD`의 `detail`에 두 사유를 모두 적습니다 | F-ESC-03 | 보안 |
+| 231 | 사건에 사건 보고서가 있는지 앱이 아는 방법 (G-102) | 담당자용 `GET /incidents/{incidentId}` 응답에 `report: { id, status }`(사건 보고서가 없으면 `null`). 앱은 `report`가 있을 때만 버튼을 보이고, 사회복지사이고 `status`가 `PENDING_REVIEW`이면 `SW-031`, 아니면 `ST-060`을 엽니다 | 05장 `ST-031` 요소 7, 06장 3-4 | contracts PR, 팀원 승인 |
+
+**팀 결정 필요** (v0.15. 명세 안에서 두 곳이 서로 다르게 적혀 있고, 다른 명세 줄이나 결정 번호로 답이 정해지지 않는 것. 이 명세는 어느 쪽도 고치지 않았습니다. 번호는 이슈 초안 검토 기록의 L-번호이고, L2는 부록 B 170번으로 고쳤습니다)
+
+| # | 서로 다른 두 곳 | 관련 빈틈 | 정할 곳 |
+|---|---|---|---|
+| L1 | 전화번호 조회의 감사 로그: 1장 3 "주소와 전화번호를 조회할 때마다 감사 로그" ↔ F-OPS-05 표(전화번호 조회 행 없음) | - | 보안 |
+| L3 | p95 10초의 시작점: F-ESC-01(감지 앱의 확정 시각) ↔ 1장 8(전송 시각) | - | 팀 |
+| L4 | 동의하지 않은 대상자의 영상: 6장 3-5(`video: null`) ↔ 1장 9(403 `LIVE_CONSENT_REQUIRED`) | G-76 | 팀 |
+| L5 | LLM 출력의 근거 ID가 입력에 없을 때: F-RPT-02 5번(한 번 더 요청) ↔ 6장 8-2(그 문장을 버림) | - | 팀 |
+| L6 | 섀도 판정 Job이 읽는 범위: F-AI-01(학습용 뷰만 읽음) ↔ F-AI-03 1번·완료 조건(새 낙상 사건을 다음 정시에 판정) | - | 인프라 |
+| L7 | `INCIDENT_RECOVERED`를 본인·보호자도 받는지: F-ESC-05 4번(받음) ↔ 5장 12·6장 6·7장(담당자만) | G-87(보호자·대상자 폰의 도착 화면) | 팀 |
+| L8 | 늦게 도착한 기록의 재확인이 앉음·섬일 때: F-DET-03 완료 조건("사건이 생기지 않는다") ↔ 7장 `incidents.late_by_sec`·5장 12 `INCIDENT_LATE_RECORD`·6장 5 `RECHECK_REQUEST`(사건 행이 있어야 함) | G-51(늦게 도착한 기록을 두는 곳) | 팀 |
 
 
 문서에 기록이 없어 반영하지 못한 것: **11/27 강사 피드백**(회의1130 ①은 "핵심 피드백은 보호자 쪽"이라고만 적음). 내용을 받으면 보호자 관련 기능(F-ESC-01, F-MON-03, F-RPT-09)을 다시 봅니다.
@@ -594,7 +721,7 @@
 | 규약 6장·contracts (v0.11) | 모의 119는 서비스 API가 아니라 Discord 메시지(6장 8-7). `emergency_calls.accept_no`는 Discord 메시지 ID | 6장 8-7, 7장 |
 | `config/detection.yaml` (v0.11) | 추가 필요(키 이름은 부록 B 96번): 모의 119 호출 제한시간 5초, 발송·모의 119 재시도 간격 2초·5초, 아웃박스 재발송 기준 5초 | 1장 5, F-ESC-04, F-ESC-07, F-NTF-01 |
 | 규약 4장 enum (v0.12) | `EscalationPhase`에 `HELP_GRACE`, `NotificationType`에 `SESSION_EXPIRING`·`ASSIGNMENT_CHANGED`·`VISIT_LOG_CHANGED` 추가 (부록 B 108·109번) | 1장 4-4 |
-| 규약 4-3 보고서 상태 (v0.12) | `PENDING_REVIEW` → `GENERATING`(재생성) 추가 (부록 B 106번) | 1장 4-3, F-RPT-10 |
+| 규약 4-4 보고서 상태 (v0.12) | `PENDING_REVIEW` → `GENERATING`(재생성) 추가 (부록 B 106번) | 1장 4-3, F-RPT-10 |
 | 규약 5장 공통 응답 (v0.12) | 요청 헤더 `X-App-Version` (부록 B 110번) | 6장 1 |
 | 규약 10장 지표 (v0.12) | 예시 `ws_connections`를 `ws_active_connections`로 (부록 B 114번) | F-OPS-02 |
 | 규약 9장 테이블 (v0.12) | `user_absences`(`P2`) 추가, `recipients.address_check_required_at` 추가 (부록 B 101·111번) | 7장 |
@@ -608,6 +735,19 @@
 | API (v0.13) | `POST /chat/questions` 추가 | 6장 2-7 |
 | `config/detection.yaml` (v0.13) | `ai.*` 6개, `chat.*` 7개 추가 (부록 B 128번) | 1장 5 |
 | 규약 2-2 화면 ID (v0.13) | `CM-070` 추가. 화면 70개 | 5장 1, 2 |
+| 규약 9장 테이블 (v0.14) | `devices.fcm_token` 추가 (부록 B 134번) | 7장 4-3 |
+| API·기기 이벤트 (v0.14) | `POST /devices` 요청과 `HEARTBEAT`에 `fcmToken`, `PATCH /recipients/{recipientId}`에 `isAddressCheckResolved`, 사건 상세 응답에 `emergencyCall`·`lateBySec`·`resumedAt` (부록 B 134·135·141번) | 6장 2-2, 2-3, 3-1, 3-4 |
+| 규약 9장 테이블 (v0.14) | `incidents.call_hold_reason`과 값 `DAILY_CAP`·`MISMATCH`·`DISPATCH_NO_REPLY` (부록 B 89번). `notifications.bundle_key`는 만들지 않음 (부록 B 159번) | 7장 4-4, 4-5 |
+| 큐 메시지 (v0.14) | `PUSH_SEND`의 `step`을 싣는 알림의 범위 (부록 B 170번) | 6장 4 |
+| 규약 4-1 사건 상태 (v0.15) | 전이 `ESCALATED_119` → `DISMISSED`(도움 요청을 5초 안에 취소, 종료 수단 `SELF_CONFIRM`) 추가 (부록 B 201번) | 1장 4-1, F-DET-05 |
+| 오류 코드 (v0.15) | `USER_STATUS_CONFLICT`, `LIVE_EXTEND_NOT_ALLOWED`, `REPORT_PREVIEW_REQUIRED` 추가. `REGISTRATION_CODE_EXPIRED`·`INCIDENT_REOPEN_NOT_ALLOWED`·`CONTACT_VIEW_EXTEND_NOT_ALLOWED`·`REPORT_STATUS_CONFLICT`의 쓰임 추가 (부록 B 174·209·225·178·203·199·214·215번) | 1장 9 |
+| `config/detection.yaml` (v0.15) | 추가: `fall.*` 9개, `device.dark_luma_threshold`, `device.dark_confirm_sec`, `lying.floor_margin_ratio`, `alert.recheck_summary_stale_sec`, `live.video_fallback_sec`, `live.ws_ticket_ttl_sec`. 대상자 폰 등록 코드도 `auth.device_code_ttl_min`을 씀 (부록 B 180·182·184·208·210·218번) | 1장 5 |
+| 규약 9장 테이블 (v0.15) | `notifications.dlq_result`, `device_heartbeats.is_too_dark`, `live_rooms.extend_count`, `incident_events.kind`의 `REOPENED`, `incidents.features`의 누움 값 (부록 B 177·181·209·202·206번) | 7장 4-3, 4-4, 4-5 |
+| API (v0.15) | 요청: `POST /auth/sessions`의 `clientType`, `DELETE /auth/sessions/current`의 `pushTokenId`, `…/confirmation`의 `duplicateResolution`, `…/regeneration`의 `supplement`(`P1`), `GET /recipients/{recipientId}/activity`의 `date`. 응답: 기기 상태 조회의 `recoveryPending`·`recheckRequestId`, 사건 상세의 `cameras[].isTracking`·`assignees`·`lying`·`report`, 관리자 인증의 `expiresAt`·`remainingAttempts`, 보호자 대상자 목록의 `agency`, 문서·기록의 `review.isRecipientCodeMismatch`, 기록의 `myPermissions.canEdit`, 열람 연장의 `expiresAt`, 안부확인 목록의 항목 종류 `RECORD`·`DOCUMENT` (부록 B 172·173·183·197·198·206·208·209·211·212·220·222·223·224·226·229·231번) | 6장 2, 3 |
+| API 헤더 (v0.15, 보안 확인 전) | 긴급 띠 조회의 `ackToken`은 요청 헤더 `X-Ack-Token` (부록 B 190번) | 6장 3-3 |
+| 구조화 데이터 형식 (v0.15) | 이상 소견 `code` 목록과 `activity.baseline`, 사건 보고서 본문(`content`)의 키 (부록 B 213·216번) | 6장 8-1 |
+| 큐 메시지 (v0.15) | 대상자 폰의 본인 확인 `PUSH_SEND`는 `target` `GENERAL`, `step` 없음 (부록 B 186번) | 6장 4 |
+| 규약 4장 enum (v0.15) | 알림 도착 화면 표에 `SESSION_EXPIRING`·`ASSIGNMENT_CHANGED`·`VISIT_LOG_CHANGED` 행 (값은 v0.12에서 더함, 부록 B 176번) | 5장 12 |
 
 ## 부록 D. 함께 고쳐야 하는 문서
 
@@ -633,9 +773,16 @@
 | `docs/00-common/공통_규약.md`, `docs/00-common/개발_작업_가이드.md` (v0.12) | 부록 C의 v0.11까지 쌓인 항목과 v0.12 항목. 가이드의 지연된 사건, FCM 3회 실패 시험, 웹 화면 원격 로딩, 기술 선택 "결정 필요" 등 v0.10·v0.11과 어긋난 곳. 팀원 승인이 필요 |
 | `config/detection.yaml` (v0.12) | 부록 C의 v0.11·v0.12 설정 키. 팀원 승인이 필요 |
 | `docs/decisions/` (v0.13) | 결정1126 이슈 6(담당자 AI 질의 챗 제외)을 바꾸는 결정 문서. 12/4 팀 내 결정(챗봇 MVP, 판단 보조 `P1`) |
-| 가이드 6장 (v0.13) | "학습 모델 판정 `P2`"를 "판단 보조 섀도 판정 `P1`, 화면 표시 `P2`"로. 팀원 승인이 필요 |
+| 가이드 6장 (v0.13) | 표의 "시간 남으면" 줄에 있는 "학습 모델 2차 판정"을 "판단 보조 섀도 판정 `P1`, 화면 표시 `P2`"로. 팀원 승인이 필요 (인용을 가이드의 실제 문구로 고침, v0.14) |
 | `docs/04-infra/MLOps_풀스택_공유.md`, `infra/SPEC-ml-filter.md` (v0.13) | 풀스택 답변(8장 기준): 결과 분류 입력 보장, Job은 원본 테이블 대신 학습용 뷰를 읽음, 빼는 사건 규칙(본인이 닫은 사건 등), 자동 학습 요청(초안은 수동), `shadow_predictions`의 `ON DELETE CASCADE` 이유 정정(사건은 지우지 않으므로 좌표 보존 기간과 관계없음) |
 | `docs/04-infra/인프라_구성.md` (v0.13) | 3.21 MLOps 절, pgvector 확장(0.8 이상), API에서 LiteLLM 호출 허용, `PSEUDONYM_HMAC_KEY` 비밀값 |
 | `docs/05-security/` (v0.13) | 보안 확인 전인 것: 10초 좌표의 학습용 장기 보관(119번), 챗봇 권한·기록 범위(122·123번), 임베딩 가명 처리와 등록되지 않은 이름(121번), 학습용 뷰의 대상자 ID, MLflow 무인증과 모델 파일 로딩(인프라 ml-filter 4.6) |
 | `docs/01-planning/제안_보고서_품질_평가세트.md` (v0.13) | RAG 문항 추가 (F-CHAT-05) |
 | 화면 와이어프레임 (v0.13) | 새 화면 `CM-070`, 입구 6개 화면의 "보고서에 질문" |
+| `docs/00-common/공통_규약.md`, `packages/contracts` (v0.14) | 부록 C의 v0.14 항목(감지 폰 FCM 토큰, "주소 확인함", 사건 상세의 띠 필드). 팀원 승인이 필요 |
+| `docs/05-security/` (v0.14) | 보안 확인이 필요한 것: 보호자 가입 전에 초대 코드를 미리 확인하는 API를 둘지(인증 없이 대상자 이름 일부를 돌려주게 됨, 부록 B 133번) |
+| `docs/04-infra/MLOps_풀스택_공유.md` (v0.14) | `shadow_predictions`의 `ON DELETE CASCADE`는 그대로 두고 이유 문장만 고침(부록 B 132번) |
+| `docs/00-common/공통_규약.md`, `packages/contracts` (v0.15) | 부록 C의 v0.15 항목(사건 상태 전이 하나, 오류 코드 3개, 칼럼, 요청·응답 필드). 팀원 승인이 필요 |
+| `config/detection.yaml` (v0.15) | 부록 C의 v0.15 설정 키 15개. 팀원 승인이 필요 |
+| `docs/05-security/` (v0.15) | 보안 확인 전인 것: 긴급 띠 조회의 `X-Ack-Token` 헤더(부록 B 190번), 하루 상한과 `MISMATCH`가 함께일 때의 119 보류(부록 B 230번. `MISMATCH`의 119 보류 자체가 회의1202 42번의 보안 확인 대상). 부록 B 끝 "팀 결정 필요"의 L1 |
+| `docs/04-infra/인프라_구성.md` (v0.15) | 인프라 확인 전인 것: APK 배포 주소를 담는 care-app 빌드 값 `APP_DOWNLOAD_URL`(부록 B 175번), 로컬·테스트 DB의 pgvector 0.8 이상 이미지(부록 B 217번). 부록 B 끝 "팀 결정 필요"의 L6 |
