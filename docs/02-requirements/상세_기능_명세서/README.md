@@ -1,4 +1,4 @@
-# 상세 기능 명세서 (초안 v0.15)
+# 상세 기능 명세서 (초안 v0.16)
 
 - 작성일: 2026-11-30
 - 갱신: 2026-11-30 v0.2. `009`(상시 운영), `010`(큐 메시지 완료 기준과 DLQ 처리 범위), `006` A7 정정(Discord 수신자)을 반영했습니다. 기준은 main `09f79c7`입니다.
@@ -16,6 +16,7 @@
 - 갱신: 2026-12-04 v0.14. 이슈 초안 검토에서 찾은 명세 자체의 모순 15건과, 풀스택 결정이 나 있던 빈틈(G-24, G-27~G-36)을 반영했습니다(부록 B 130~148번). 두 번 쓰인 보안 요구 번호(S23·S24로 옮김), 다른 담당자가 조치한 뒤의 버튼과 사건 대응 화면의 띠·응답 필드, 감지 폰의 FCM 토큰 자리, "주소 확인함"을 받는 API, 출동 확인 횟수의 뜻, 사건 모드 유지 조건의 표기를 고쳤습니다. 기능과 화면의 수는 그대로입니다.
 - 갱신: 2026-12-05 v0.14(추가). 이슈 초안 124건을 명세와 하나씩 대조해 찾은 명세 안의 모순 가운데, 다른 명세 줄이나 결정 번호로 답이 정해지는 31건을 고쳤습니다(부록 B 149~171번). 내장본의 대상자 화면, 푸시의 고정 문구가 있는 곳, `ackToken`의 쓰임, `PUSH_SEND`의 `step` 범위, 감지 앱 요청과 최소 버전, 보호자에게 보여 주는 연락처, 사건 보고서 완료 조건의 범위가 주요 내용입니다. 팀·보안·인프라 결정이 필요한 모순은 고치지 않고 이슈 초안 검토 기록에 목록으로 남겼습니다. 기능과 화면의 수는 그대로입니다.
 - 갱신: 2026-12-06 v0.15. 이슈 초안 124건을 명세와 대조하면서 풀스택이 추천값으로 정한 빈틈(G-37~G-102) 가운데 명세에 둘 60개를 `[제안]`으로 넣었습니다(부록 B 172~231번). 로그인 요청의 클라이언트 종류, 알림 세 종류의 도착 화면, DLQ 처리 결과 칼럼, 낙상 점수의 기준·가중치와 어두움·누움·영상 설정 키, 사건 상세 응답 필드(`isTracking`, `assignees`, `lying`, `report`), 사건 보고서 본문의 키와 미리 보기 확인, 새 오류 코드 3개(`USER_STATUS_CONFLICT`, `LIVE_EXTEND_NOT_ALLOWED`, `REPORT_PREVIEW_REQUIRED`)가 주요 내용입니다. 이슈 사이 분담과 코드 구조인 3개(G-80, G-86, G-101)는 넣지 않았고, 명세 안 모순에 걸린 3개(G-51, G-76, G-87)는 풀지 않고 부록 B 끝의 "팀 결정 필요" 표에 남은 모순과 함께 올렸습니다. 공통 규약과 `config/detection.yaml`은 고치지 않았습니다(부록 C·D). "보안 확인 전"·"인프라 확인 전"으로 적은 4개는 해당 담당의 확인이 남아 있습니다. 기능과 화면의 수는 그대로입니다.
+- 갱신: 2026-12-06 v0.16. 이슈 초안을 GitHub에 올리기 시작하면서 풀스택이 추천값으로 정한 빈틈 G-103~G-115 13개를 `[제안]`으로 넣었습니다(부록 B 232~244번). 로컬 Compose와 명령 이름, 환경변수 이름, 로거가 가리는 키, 토큰 형식과 갱신 토큰 전달, 비밀번호 해시, 잠금 응답의 `retryAfterSec`, 로그인 만료 알림의 설정 키 `auth.refresh_expiring_notice_day`, 기기 보안 이벤트를 남기는 곳, 서버 최종 확인의 세부, 사건 표시 번호, 밀린 낙상 기록의 처리가 주요 내용입니다. 명세 안 모순 L9(기기 이벤트의 테스트 여부)를 부록 B 끝 "팀 결정 필요" 표에 더했고, v0.15 검토에서 나온 작은 고침(부록 B 192번의 근거 기능, 1장 4-1 전이 표의 주체 칸, 6장 열람 연장 응답, 꼬리표 바로 뒤에 붙은 새 문장 6곳)을 반영했습니다. 공통 규약, `config/detection.yaml`, `.claude/workflow.md`는 고치지 않았습니다(부록 C·D). "인프라 확인 전" 2개(232·234번), 보안 파트 검토 대상(235~238·241번), 보안 회신 대기 1개(242번)가 남아 있습니다. 기능과 화면의 수는 그대로입니다.
 - 상태: **초안**. 팀 검토 전입니다. 미결 항목은 12/1에 팀장이 모두 기본값으로 정했습니다(부록 B). 보안·인프라·공통 규약에 걸친 값은 해당 담당의 확인이 남아 있습니다. 12/1 팀 회의에서 부록 B의 보안·인프라 항목을 검토했고 그 결과를 v0.9에 넣었습니다. 12/2 회의와 12/3 팀장 확인의 결과는 v0.10에 넣었고, 팀 공유 전입니다.
 - 대상 서비스: AI 돌봄 서비스 (가칭 AI 안심돌봄 리포트). 카메라 폰으로 독거 어르신의 낙상을 감지해 담당자·보호자에게 단계별 알림을 보내고, 생활지원사 입력과 활동 데이터로 보고서를 자동 생성합니다.
 - 쓰임: ① 화면 와이어프레임의 입력 ② 기능별 GitHub 이슈의 원본 ③ 구현할 때의 기준. 공통 규약 13장이 말하는 "기능 명세서"가 이 문서입니다.
@@ -617,7 +618,7 @@
 | 189 | 다시 보내지 않을 감지 이벤트 응답 (G-55) | 400 `VALIDATION_FAILED`, 409 `RECIPIENT_NOT_ACTIVE`, 409 `EVENT_TOO_OLD`는 다시 보내지 않고 보관함에서 지웁니다 | F-DET-03 | 없음 |
 | 190 | `emergency-band`의 `ackToken`을 싣는 곳 (G-56) | 요청 헤더 `X-Ack-Token`. 주소와 쿼리에는 싣지 않습니다 | 06장 3-3 | contracts PR, 팀원 승인 · 보안 |
 | 191 | 일반 알림의 읽음 보고 (G-57) | 알림을 눌러 도착 화면을 열 때 앱이 `POST /notifications/{notificationId}/events`로 `READ`를 보고합니다 | F-NTF-03 | 없음 |
-| 192 | "상태를 볼 수 없음"이 풀린 뒤 (G-58) | 좌표가 돌아오면 `NOTIFYING_2ND` 그대로, 다음 동작 `ACTION`, 마감은 풀린 시각 + 2차 조치 제한시간. "상태 확인됨"은 `RECOVERY_PENDING`(`chain_stopped_at`, 다음 동작 `RECOVERY_RENOTICE`, 회복 통보 없음) | F-ESC-09 | 없음 |
+| 192 | "상태를 볼 수 없음"이 풀린 뒤 (G-58) | 좌표가 돌아오면 `NOTIFYING_2ND` 그대로, 다음 동작 `ACTION`, 마감은 풀린 시각 + 2차 조치 제한시간. "상태 확인됨"은 `RECOVERY_PENDING`(`chain_stopped_at`, 다음 동작 `RECOVERY_RENOTICE`, 회복 통보 없음) | F-ESC-10 | 없음 |
 | 193 | 119 보류 동시 알림의 종류와 문구 (G-59) | 종류 `INCIDENT_STEP`, 긴급, 도착 화면 `ST-020`, `step` 2. 제목 "[119 신고 보류] {성명} 님", 본문 "자동 신고를 보류했습니다. 5분 안에 조치가 없으면 다시 확인한 뒤 119에 신고합니다. 지금 확인해 주세요." | F-ESC-03 | 없음 |
 | 194 | 긴급 워커가 모두 멈춘 경로의 접수 사유 (G-60) | 그 사건의 1·2차 단계 알림이 모두 `QUEUED`면 `PUSH_FAILED`, 하나라도 발송됐으면 `NO_RESPONSE` | F-ESC-08 | 없음 |
 | 195 | 무응답 경로의 보호자 알림 (G-61) | 접수 결과를 받은 뒤 `INCIDENT_NO_RESPONSE` 1건만 보냅니다. 접수에 실패하면 `EMERGENCY_CALL_FAILED` | F-ESC-07, F-ESC-01 | 없음 |
@@ -658,7 +659,25 @@
 | 230 | 하루 상한과 `MISMATCH`가 함께일 때의 `call_hold_reason` (G-100) | 보류는 한 번만 하고 `call_hold_reason`은 `DAILY_CAP`. `incident_events` `CALL_HOLD`의 `detail`에 두 사유를 모두 적습니다 | F-ESC-03 | 보안 |
 | 231 | 사건에 사건 보고서가 있는지 앱이 아는 방법 (G-102) | 담당자용 `GET /incidents/{incidentId}` 응답에 `report: { id, status }`(사건 보고서가 없으면 `null`). 앱은 `report`가 있을 때만 버튼을 보이고, 사회복지사이고 `status`가 `PENDING_REVIEW`이면 `SW-031`, 아니면 `ST-060`을 엽니다 | 05장 `ST-031` 요소 7, 06장 3-4 | contracts PR, 팀원 승인 |
 
-**팀 결정 필요** (v0.15. 명세 안에서 두 곳이 서로 다르게 적혀 있고, 다른 명세 줄이나 결정 번호로 답이 정해지지 않는 것. 이 명세는 어느 쪽도 고치지 않았습니다. 번호는 이슈 초안 검토 기록의 L-번호이고, L2는 부록 B 170번으로 고쳤습니다)
+**v0.16에서 정한 것** (이슈 초안을 GitHub에 올리기 시작하면서 풀스택이 추천값으로 정한 빈틈. 풀스택 결정 2026-12-06. 괄호 안은 이슈 초안의 G-번호)
+
+| # | 항목 | 정한 값 | 영향 기능 | 확인할 곳 |
+|---|---|---|---|---|
+| 232 | 로컬 Compose의 자리 (G-103) | 의존 서비스는 `infra/local/compose.yaml`을 그대로 쓰고 LocalStack은 쓰지 않습니다. 루트 `compose.yaml`이 `include`로 불러와 API·워커·DLQ 처리기만 더하고 `infra/local/` 파일은 고치지 않습니다. pgvector 이미지 교체(217번)는 인프라에 요청합니다 | F-OPS-06 | 인프라 확인 전 |
+| 233 | 검증 명령과 도구 이름 (G-104) | 루트 `package.json`에 `local:up`·`local:down`, `db:migrate`, `db:seed`, `lint`, `typecheck`, `test`, `build`, 넷을 묶은 `verify`. 테스트 도구는 Vitest, Node.js는 착수 시점 Active LTS를 `.nvmrc`·`engines`에 고정. 풀스택 검증 명령은 `pnpm verify` | F-OPS-06 | `.claude/workflow.md` 별도 PR, 팀원 승인 |
+| 234 | 환경변수 이름 (G-105) | 함께 쓰는 접속 값은 인프라의 이름(`DB_URL`, `REDIS_URL`, `SQS_ENDPOINT`, `SQS_EMERGENCY_QUEUE_URL`, `SQS_REPORT_QUEUE_URL` 등) 그대로 읽고, 접두사는 한 프로그램만 쓰는 값에만 붙입니다(`API_PORT` 등). 풀스택이 더하는 키 `AUTH_JWT_SECRET`, `WEB_ORIGINS` | F-OPS-01 | 인프라 확인 전, 규약 PR, 팀원 승인 |
+| 235 | 로거가 개인정보를 가리는 방식 (G-106) | 키 이름 기준: `name`, `phone`, `address`, `rrn`, `token`, `password`, `authorization`, `cookie`, `prompt`이거나 이 낱말로 끝나는 키의 값을 `[REDACTED]`로 바꾸고, 요청 로그에 본문을 남기지 않습니다 | 1장 7 S1 | 보안 파트 검토 |
+| 236 | 갱신 토큰 전달과 요청 위조 대책 (G-107) | `POST /auth/sessions` 본문 `tokenDelivery`(`BODY`·`COOKIE`, 기본 `BODY`. `ADMIN_WEB`은 `COOKIE`만). 쿠키 `refresh_token`, `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`. 쿠키로 부르는 요청은 `X-Requested-With: carenote-web`과 `Origin` 허용 목록(`WEB_ORIGINS`)을 검사하고 어긋나면 401 `AUTH_TOKEN_INVALID` | F-AUTH-04, F-OPS-07 | contracts PR, 팀원 승인, 보안 파트 검토 |
+| 237 | 토큰 형식과 갱신 방식 (G-108) | 접근 토큰은 JWT(HS256, 키 `AUTH_JWT_SECRET`), 내용 `sub`·`role`·`typ` `USER`·`exp`. 갱신 토큰은 무작위 256비트이고 DB에는 SHA-256 해시. 갱신해도 값은 그대로 두고 `expires_at`만 다시 잡음. `POST /auth/tokens` 응답 `accessToken`, `accessTokenExpiresAt`, `refreshTokenExpiresAt`. DB의 역할이 토큰과 다르면 401 `AUTH_TOKEN_INVALID` | F-AUTH-04 | contracts PR, 팀원 승인, 보안 파트 검토(갱신 토큰을 바꾸지 않는 것 포함) |
+| 238 | 비밀번호 해시 (G-109) | argon2id(메모리 19MiB·반복 2·병렬 1 이상). `packages/shared`의 `hashPassword`·`verifyPassword` 하나를 가입·시드·초기화가 함께 씁니다 | 7장 4-1, F-AUTH-01, F-AUTH-08, F-AUTH-09 | 보안 파트 검토 |
+| 239 | 잠금·제한 응답의 "남은 시간" 필드 (G-110) | `details.retryAfterSec`(초, 정수). `AUTH_LOGIN_LOCKED`, `AUTH_CODE_RESEND_LIMITED`, `CHAT_RATE_LIMITED`가 같은 이름을 씁니다 | 1장 9, F-AUTH-04, F-AUTH-10, F-CHAT-03 | contracts PR, 팀원 승인 |
+| 240 | 로그인 만료 알림의 설정 키 (G-111) | `auth.refresh_expiring_notice_day` 3 | F-AUTH-04 | 설정 PR, 팀원 승인 |
+| 241 | 기기 보안 이벤트를 남기는 곳 (G-112) | 감사 로그 한 줄(F-AUTH-12 5번의 "보안 이벤트로 감사 로그에"와 같게 읽음). 주체 `DEVICE`, 동작 코드 `DEVICE_EVENT_TOO_OLD`·`DEVICE_EVENT_MISMATCH`, `detail.securityEvent = true` | F-DET-03, F-OPS-05 | 보안 관제가 읽는 형식은 보안 파트 확인 |
+| 242 | 서버 최종 확인의 세부 (G-113) | 재계산은 네 특징값의 가중치 합이고, 기기 `score`가 그 합보다 정확히 `fall.time_context_weight`만큼 클 때만 시간대 가점을 더합니다. 정합성: 프레임 수가 fps × `fall.clip_before_sec`의 절반 이상, `t` 오름차순, 마지막 `t`가 `fall.clip_before_sec` + 1초 이하, 마지막 자세가 `STANDING`이 아님. 어긋나면 `MISMATCH`와 보안 이벤트. `devices.warnings` 키는 `CONFIG_STALE`, `FALL_EVENT_REJECTED` | F-DET-02, F-DET-03, 7장 4-3 | 보안 회신 대기(67번). 출발값이며 방식 자체는 정하지 않음 |
+| 243 | 사건 표시 번호 규칙 (G-114) | `{종류}-{한국 시간 날짜}-{그날 순번 4자리}`. 종류는 `FALL`·`LYING`·`HELP`. 순번은 종류와 테스트 여부를 가리지 않고 날짜별 1부터, 날짜별 잠금으로 정하고 유일 제약에 걸리면 다시 시도 | F-INC-01, 7장 4-4 | 없음 |
+| 244 | 밀린 낙상 기록의 "가장 최근 1건"을 정하는 방법 (G-115) | 먼저 도착한 기록이 사건이 되고, 그 사건이 열려 있는 동안 온 뒤의 기록은 `incident_devices`에 "추가 감지"로만 남깁니다(응답 `merged: true`). `occurredAt`이 더 최근이면 `incident_clips`를 그 기록의 좌표로 바꿉니다 | F-INC-01, F-DET-03 | 없음 |
+
+**팀 결정 필요** (v0.15, L9는 v0.16. 명세 안에서 두 곳이 서로 다르게 적혀 있고, 다른 명세 줄이나 결정 번호로 답이 정해지지 않는 것. 이 명세는 어느 쪽도 고치지 않았습니다. 번호는 이슈 초안 검토 기록의 L-번호이고, L2는 부록 B 170번으로 고쳤습니다)
 
 | # | 서로 다른 두 곳 | 관련 빈틈 | 정할 곳 |
 |---|---|---|---|
@@ -669,6 +688,7 @@
 | L6 | 섀도 판정 Job이 읽는 범위: F-AI-01(학습용 뷰만 읽음) ↔ F-AI-03 1번·완료 조건(새 낙상 사건을 다음 정시에 판정) | - | 인프라 |
 | L7 | `INCIDENT_RECOVERED`를 본인·보호자도 받는지: F-ESC-05 4번(받음) ↔ 5장 12·6장 6·7장(담당자만) | G-87(보호자·대상자 폰의 도착 화면) | 팀 |
 | L8 | 늦게 도착한 기록의 재확인이 앉음·섬일 때: F-DET-03 완료 조건("사건이 생기지 않는다") ↔ 7장 `incidents.late_by_sec`·5장 12 `INCIDENT_LATE_RECORD`·6장 5 `RECHECK_REQUEST`(사건 행이 있어야 함) | G-51(늦게 도착한 기록을 두는 곳) | 팀 |
+| L9 | 기기 이벤트의 테스트 여부: F-DET-03 "보내는 값"(감지 앱이 테스트 여부를 보냄) ↔ 6장 1 테스트 구분(요청에 싣지 않고 서버가 정함, F-DET-08) | - | 팀 |
 
 
 문서에 기록이 없어 반영하지 못한 것: **11/27 강사 피드백**(회의1130 ①은 "핵심 피드백은 보호자 쪽"이라고만 적음). 내용을 받으면 보호자 관련 기능(F-ESC-01, F-MON-03, F-RPT-09)을 다시 봅니다.
@@ -748,6 +768,12 @@
 | 구조화 데이터 형식 (v0.15) | 이상 소견 `code` 목록과 `activity.baseline`, 사건 보고서 본문(`content`)의 키 (부록 B 213·216번) | 6장 8-1 |
 | 큐 메시지 (v0.15) | 대상자 폰의 본인 확인 `PUSH_SEND`는 `target` `GENERAL`, `step` 없음 (부록 B 186번) | 6장 4 |
 | 규약 4장 enum (v0.15) | 알림 도착 화면 표에 `SESSION_EXPIRING`·`ASSIGNMENT_CHANGED`·`VISIT_LOG_CHANGED` 행 (값은 v0.12에서 더함, 부록 B 176번) | 5장 12 |
+| 오류 코드 (v0.16) | `AUTH_LOGIN_LOCKED`·`AUTH_CODE_RESEND_LIMITED`·`CHAT_RATE_LIMITED`의 `details.retryAfterSec`(초, 정수) (부록 B 239번) | 1장 9 |
+| API (v0.16, 보안 파트 검토) | `POST /auth/sessions`의 `tokenDelivery`와 갱신 토큰 쿠키·요청 위조 검사, `POST /auth/tokens` 응답 `accessToken`·`accessTokenExpiresAt`·`refreshTokenExpiresAt`, 접근 토큰 JWT의 `sub`·`role`·`typ`·`exp` (부록 B 236·237번) | 6장 1, 2-1 |
+| `config/detection.yaml` (v0.16) | `auth.refresh_expiring_notice_day` 3 추가 (부록 B 240번) | 1장 5 |
+| 규약 3-2 환경변수 (v0.16, 인프라 확인 전) | 함께 쓰는 접속 값은 인프라의 이름(`DB_URL` 등) 그대로, 접두사는 한 프로그램만 쓰는 값에만. `AUTH_JWT_SECRET`, `WEB_ORIGINS` 추가 (부록 B 234번) | 2장 F-OPS-01 |
+| 감사 로그 동작 코드 (v0.16) | `DEVICE_EVENT_TOO_OLD`, `DEVICE_EVENT_MISMATCH`, `detail.securityEvent` (부록 B 241번) | 2장 F-OPS-05 |
+| 규약 9장 테이블 (v0.16) | `devices.warnings`의 키 `FALL_EVENT_REJECTED`·`CONFIG_STALE`, `incidents.display_no`의 형식 (부록 B 242·243번) | 7장 4-3, 4-4 |
 
 ## 부록 D. 함께 고쳐야 하는 문서
 
@@ -786,3 +812,8 @@
 | `config/detection.yaml` (v0.15) | 부록 C의 v0.15 설정 키 15개. 팀원 승인이 필요 |
 | `docs/05-security/` (v0.15) | 보안 확인 전인 것: 긴급 띠 조회의 `X-Ack-Token` 헤더(부록 B 190번), 하루 상한과 `MISMATCH`가 함께일 때의 119 보류(부록 B 230번. `MISMATCH`의 119 보류 자체가 회의1202 42번의 보안 확인 대상). 부록 B 끝 "팀 결정 필요"의 L1 |
 | `docs/04-infra/인프라_구성.md` (v0.15) | 인프라 확인 전인 것: APK 배포 주소를 담는 care-app 빌드 값 `APP_DOWNLOAD_URL`(부록 B 175번), 로컬·테스트 DB의 pgvector 0.8 이상 이미지(부록 B 217번). 부록 B 끝 "팀 결정 필요"의 L6 |
+| `docs/00-common/공통_규약.md`, `packages/contracts` (v0.16) | 부록 C의 v0.16 항목(잠금 응답의 `retryAfterSec`, 토큰과 갱신 토큰 전달, 환경변수 이름, 감사 로그 동작 코드, `devices.warnings` 키, 사건 표시 번호). 팀원 승인이 필요 |
+| `config/detection.yaml` (v0.16) | `auth.refresh_expiring_notice_day`(부록 B 240번). 팀원 승인이 필요 |
+| `.claude/workflow.md` (v0.16) | 풀스택 검증 명령을 `pnpm verify`로(부록 B 233번). 팀원 승인이 필요 |
+| `docs/05-security/` (v0.16) | 보안 파트 검토: 로거가 가리는 키(부록 B 235번), 갱신 토큰 전달과 요청 위조 대책(236번), 토큰 형식과 갱신 토큰을 바꾸지 않는 것(237번), 비밀번호 해시(238번), 기기 보안 이벤트를 보안 관제가 읽는 형식(241번). 보안 회신 대기: 서버 최종 확인의 세부(242번, 부록 B 67번) |
+| `docs/04-infra/인프라_구성.md`, `infra/SPEC-local-dev.md` (v0.16) | 인프라 확인 전인 것: 루트 `compose.yaml`이 `infra/local/compose.yaml`을 `include`로 불러오는 방식(부록 B 232번. SPEC-local-dev는 앱 서비스를 인프라 compose에 붙인다고 적음), 클러스터에서 주입하는 환경변수 이름(234번) |

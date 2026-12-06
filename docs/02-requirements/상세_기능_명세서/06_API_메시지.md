@@ -11,7 +11,7 @@
 | 항목 | 규칙 |
 |---|---|
 | 접두사 | `/api/v1` |
-| 인증 | `Authorization: Bearer <토큰>`. 사용자 토큰과 기기 토큰을 토큰 안의 종류로 구분 |
+| 인증 | `Authorization: Bearer <토큰>`. 사용자 토큰과 기기 토큰을 토큰 안의 종류로 구분. 사용자 접근 토큰은 JWT(HS256)이고 종류 값은 `typ`(`USER`) (v0.16 `[제안]`, 부록 B 237번, 보안 파트 검토) |
 | 성공 응답 | `{ "data": …, "meta": { "traceId": "…" } }` |
 | 목록 | 커서 방식 `?cursor=…&limit=20` (최대 100), `meta.nextCursor` |
 | 실패 응답 | `{ "error": { "code", "message", "details", "traceId" } }`. 코드는 [01_공통_기준.md](01_공통_기준.md) 9장 |
@@ -41,8 +41,8 @@
 | GET | `/users/me/absence` | CW, SW | F-RCP-06 | 내 부재 기간 (`P2`, v0.12 `[제안]`, 부록 B 101번) |
 | PUT | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 기간 설정 (`startsAt`, `endsAt`, 한국 시간). 진행 중이거나 예정인 부재는 1건 (`P2`) |
 | DELETE | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 해제 (`P2`) |
-| POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감. 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받아 어느 쪽 로그인인지 가림 (v0.15 `[제안]`, 부록 B 172번). 관리자 응답에 `challengeId`와 함께 `expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
-| POST | `/auth/tokens` | 없음 (갱신 토큰) | F-AUTH-04 | 접근 토큰 갱신 |
+| POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감. 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받아 어느 쪽 로그인인지 가림 (v0.15 `[제안]`, 부록 B 172번). 관리자 응답에 `challengeId`와 함께 `expiresAt` (v0.15 `[제안]`, 부록 B 222번). 본문 `tokenDelivery`(`BODY`·`COOKIE`, 기본 `BODY`. `ADMIN_WEB`은 `COOKIE`만)로 갱신 토큰을 본문 또는 `HttpOnly` 쿠키로 줌 (v0.16 `[제안]`, 부록 B 236번, 보안 파트 검토) |
+| POST | `/auth/tokens` | 없음 (갱신 토큰) | F-AUTH-04 | 접근 토큰 갱신. 갱신 토큰 값은 그대로 두고 유효기간만 다시 잡음. 응답 `accessToken`, `accessTokenExpiresAt`, `refreshTokenExpiresAt`. 쿠키로 부르면 `X-Requested-With: carenote-web`과 `Origin` 허용 목록을 검사 (v0.16 `[제안]`, 부록 B 236·237번, 보안 파트 검토) |
 | DELETE | `/auth/sessions/current` | 로그인 | F-AUTH-04 | 로그아웃. 본문에 `pushTokenId`(선택)를 받고, 있으면 그 푸시 토큰도 폐기 (v0.15 `[제안]`, 부록 B 173번) |
 | POST | `/auth/sessions/challenges/{challengeId}` | 없음 | F-AUTH-10, 12 | 관리자 로그인 인증번호 확인. 메일이 오지 않으면 인증번호 대신 백업 코드(`backupCode`)를 받음(`P1`). 맞으면 토큰 발급. 확인 실패 응답에 `remainingAttempts`·`expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
 | POST | `/auth/sessions/challenges/{challengeId}/resend` | 없음 | F-AUTH-10 | 인증번호 다시 받기 (60초에 한 번). 응답에 `remainingAttempts`·`expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
@@ -111,7 +111,7 @@
 | POST | `/incidents/{incidentId}/timeline-notes` | 담당자 | F-INC-06 | 타임라인 메모 |
 | POST | `/incidents/{incidentId}/reopenings` | 1·2차 | F-INC-09 | 오탐으로 끝낸 사건 다시 열기 |
 | POST | `/incidents/{incidentId}/live-tokens` | 1·2차, GD | F-LIVE-01 | 실시간 열람 토큰 발급 |
-| POST | `/incidents/{incidentId}/live-extensions` | 1·2차 | F-LIVE-01 | 열람 시간 연장 |
+| POST | `/incidents/{incidentId}/live-extensions` | 1·2차 | F-LIVE-01 | 열람 시간 연장. 성공 응답에 새 마감 `expiresAt` (v0.15 `[제안]`, 부록 B 209번) |
 | GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력 |
 | GET | `/notifications/{notificationId}` | 로그인 | F-NTF-02 | 알림 1건의 문구와 대상. 앱이 푸시를 받은 뒤 조회 |
 | POST | `/notifications/{notificationId}/events` | 로그인 또는 확인 토큰 | F-NTF-03 | 도착·열람 보고 |
