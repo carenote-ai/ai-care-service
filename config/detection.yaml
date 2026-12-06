@@ -35,13 +35,10 @@ common:
     standing_thigh_ratio: 0.7 # 허벅지 세로 비율이 이보다 크면 서 있음 (G-16)
     vote_window_sec: 0.5 # 자세를 정하는 다수결 구간 (G-16)
   alert:
-    read_timeout_sec: 60 # 알림 확인 대기
-    action_timeout_sec: 60 # 확인 후 조치 대기
     send_retry_count: 3
     send_retry_delays_sec: [2, 5] # 발송·모의 119 재시도 간격. 길이 = send_retry_count - 1 (G-15)
     escalation_hard_limit_sec: null # 사용 안 함. 감지부터 119까지의 상한을 두지 않음 (명세 부록 B 73번)
     still_confirm_sec: 30 # 낙상 후 무동작 확인
-    recheck_sec: 30 # 2차 무응답 후 119 신고 전 재확인
     recheck_stale_sec: 10 # 재확인에서 "오래된 데이터"로 보는 기준
     recheck_summary_stale_sec: 40 # 자세 요약을 받은 시각이 이 안일 때만 재확인에 씀 (부록 B 208번)
     recovery_hold_sec: 5 # 앉음·서 있음이 이 시간 이상이면 회복
@@ -50,7 +47,6 @@ common:
     stale_message_min: 10 # 이보다 늦은 체인 메시지는 다음 단계로 넘기지 않고 멈춘 단계의 알림을 다시 보냄 (119에서 빼지 않음)
     fcm_timeout_sec: 5 # FCM 요청 제한시간. 긴급 큐 가시성 30초의 전제
     mock119_timeout_sec: 5 # 모의 119(Discord) 호출 제한시간 (G-15)
-    push_ttl_sec: 60 # 긴급 푸시의 배달 유효시간. read_timeout_sec와 같게 둠
     push_fail_window_min: 5 # 푸시 실패율을 세는 시간 (G-23)
     push_fail_rate_pct: 10 # 이 비율을 넘으면 운영 알림 (G-23)
     unobserved_confirm_sec: 30 # 낙상 뒤 좌표 없음이 이만큼 이어지면 "상태를 볼 수 없음"
@@ -156,6 +152,11 @@ profiles:
       floor_still_min: 5
       non_bedroom_still_min: 10
       daytime_still_min: 30
+    alert: # 알림 체인 타이머. 시연 프로필만 짧게 둠 (#150)
+      read_timeout_sec: 60 # 알림 확인 대기
+      action_timeout_sec: 60 # 확인 후 조치 대기
+      recheck_sec: 30 # 2차 무응답 후 119 신고 전 재확인
+      push_ttl_sec: 60 # 긴급 푸시의 배달 유효시간. read_timeout_sec와 같게 둠
     ai:
       min_train_samples: 200 # 학습에 필요한 라벨 수
       min_samples_per_label: 20 # 라벨마다 필요한 최소 수
@@ -167,3 +168,8 @@ profiles:
     ai:
       min_train_samples: 20
       min_samples_per_label: 5
+    alert: # 발표 시연용 짧은 값. 감지부터 119(모의)까지 약 1분 (#150)
+      read_timeout_sec: 15
+      action_timeout_sec: 15
+      recheck_sec: 10
+      push_ttl_sec: 15
