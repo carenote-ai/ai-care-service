@@ -36,6 +36,10 @@ export const INCIDENT_SCENARIOS = {
   viewOnly: { type: "FALL", canAct: false },
   /** 끝난 사건(대응 중이 아님): 바로 사건 기록 */
   record: { type: "FALL", status: "RESOLVED", timer: null, dueInSec: null, action: { actionType: "ON_SITE", by: "SELF", actedAgoSec: 3 * 3600 }, close: { closeMethod: "VISIT" } },
+  /** 다른 담당자가 방금 오탐으로 끝냄(8분 전부터 아님): 119 신고를 누를 수 있는 시간이 남아 119 신고만 켜짐 */
+  falseAlarmByOther: { type: "FALL", status: "DISMISSED", timer: null, dueInSec: null, action: { actionType: "FALSE_ALARM", by: "OTHER", actedAgoSec: 2 * MIN }, close: { closeMethod: "PHONE" } },
+  /** 다른 담당자가 오탐으로 끝낸 지 119 신고를 누를 수 있는 시간이 거의 다 됨(곧 119 신고도 막힘) */
+  falseAlarmEnding: { type: "FALL", status: "DISMISSED", timer: null, dueInSec: null, action: { actionType: "FALSE_ALARM", by: "OTHER", actedAgoSec: 9 * MIN }, close: { closeMethod: "PHONE" }, reopenInSec: 20 },
   /** 오탐으로 끝난 사건: 바로 사건 기록 */
   falseAlarm: { type: "FALL", status: "DISMISSED", timer: null, dueInSec: null, action: { actionType: "FALSE_ALARM", by: "OTHER", actedAgoSec: 3 * 3600 }, close: { closeMethod: "PHONE" } },
 } as const satisfies Record<string, MockIncidentInit>;

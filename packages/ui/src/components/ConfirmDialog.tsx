@@ -15,6 +15,8 @@ export type ConfirmDialogProps = {
   tone?: "default" | "danger";
   /** 처리 중이면 두 버튼을 막습니다. */
   busy?: boolean;
+  /** 확인 버튼만 막습니다(필요한 입력을 아직 안 했을 때). 취소는 그대로 눌립니다. */
+  confirmDisabled?: boolean;
 };
 
 /** 되돌리기 어려운 동작의 확인 창 (명세 05장 11). 닫기(X) 없이 "취소"와 확인 버튼만 둡니다. */
@@ -28,6 +30,7 @@ export function ConfirmDialog({
   onCancel,
   tone = "default",
   busy = false,
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   return (
     <Modal
@@ -42,7 +45,7 @@ export function ConfirmDialog({
           <Button variant="secondary" size="medium" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button variant={tone === "danger" ? "danger" : "primary"} size="medium" onClick={onConfirm} disabled={busy}>
+          <Button variant={tone === "danger" ? "danger" : "primary"} size="medium" onClick={onConfirm} disabled={busy || confirmDisabled}>
             {confirmLabel}
           </Button>
         </>
