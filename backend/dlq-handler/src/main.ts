@@ -1,14 +1,16 @@
 import { createLogger, loadConfigForStartup, startHealthServer } from "@ai-care/shared";
+import { createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { readEnv } from "./env.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "dlq-handler", level: env.LOG_LEVEL });
 // 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
-loadConfigForStartup(logger); // 값은 뒤 이슈가 이 자리에서 받아 씁니다
+const config = loadConfigForStartup(logger);
 
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). API·다른 프로그램도 각자 같은 일을 합니다. (#85)
-const queue = startOutboxRuntime({ logger });
+// 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
+const queue = startOutboxRuntime({ logger, config, onPublishExhausted: createTimerScheduleFailureHook({ config, logger }) });
 
 // 상태 확인 서버 말고 SQS 처리 로직은 아직 없습니다. DLQ 처리기 (2차 전이·119 모의 전환, Discord 알림) 로직은 뒤 이슈가 이 자리에 더합니다.
 const health = await startHealthServer({ service: "dlq-handler", port: env.DLQ_HANDLER_PORT, logger });

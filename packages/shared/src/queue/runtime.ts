@@ -4,7 +4,7 @@ import { loadConfig } from "../config/load.js";
 import type { DetectionConfig } from "../config/schema.js";
 import * as schema from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
-import { createOutbox, type Outbox, type OutboxDatabase } from "./outbox.js";
+import { createOutbox, type Outbox, type OutboxDatabase, type PublishExhaustedHook } from "./outbox.js";
 import { createSqsClient, createSqsGateway, readSqsEnv, type SqsGateway } from "./sqs.js";
 
 export interface OutboxRuntime {
@@ -12,6 +12,8 @@ export interface OutboxRuntime {
   sqs: SqsGateway;
   /** 아웃박스가 쓰는 DB 연결. 워커가 같은 연결을 재사용합니다. `close()`가 닫습니다. */
   db: OutboxDatabase;
+  /** `db`가 쓰는 연결 묶음. 운영 알림의 중복 방지(`createPgDedupe`)처럼 SQL을 직접 부르는 곳에 넘깁니다. `close()`가 닫습니다. */
+  pool: pg.Pool;
   /** 재발송을 멈추고 연결을 닫습니다. */
   close(): Promise<void>;
 }
@@ -24,6 +26,8 @@ export function startOutboxRuntime(options: {
   logger: Logger;
   env?: NodeJS.ProcessEnv;
   config?: DetectionConfig;
+  /** 발행이 계속 실패한 행을 넘기는 곳(#103 타이머 예약 실패). API·긴급 워커·DLQ 처리기가 같은 것을 넘깁니다. */
+  onPublishExhausted?: PublishExhaustedHook;
 }): OutboxRuntime {
   const env = options.env ?? process.env;
   const config = options.config ?? loadConfig();
@@ -38,12 +42,19 @@ export function startOutboxRuntime(options: {
   const client = createSqsClient(sqsEnv);
   const sqs = createSqsGateway({ client, urls: sqsEnv.urls, publishTimeoutSec: config.outbox.publish_timeout_sec });
   const db = drizzle(pool, { schema });
-  const outbox = createOutbox({ db, sqs, config: config.outbox, logger: options.logger });
+  const outbox = createOutbox({
+    db,
+    sqs,
+    config: config.outbox,
+    logger: options.logger,
+    ...(options.onPublishExhausted ? { onPublishExhausted: options.onPublishExhausted } : {}),
+  });
   const republisher = outbox.startRepublisher();
   return {
     outbox,
     sqs,
     db,
+    pool,
     async close() {
       await republisher.stop();
       client.destroy();

@@ -24,6 +24,7 @@ import {
   renderIncidentNotification,
   requestIncidentNotification,
 } from "@ai-care/shared/incident";
+import { readTimerDueAt, scheduleReadTimer } from "@ai-care/shared/escalation";
 import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { z } from "zod";
@@ -128,11 +129,15 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     };
   }
 
-  /** 1차 담당자 단계 알림과 (켜져 있으면) 보호자 공유 알림 */
+  /**
+   * 1단계 시작: 1차 담당자 단계 알림, (켜져 있으면) 보호자 공유 알림, 1단계 확인 타이머(#103).
+   * 사건의 `timer_phase`=`READ`·`timer_due_at`=`readTimerDueAt(at)`을 저장한 같은 트랜잭션에서 부릅니다. 타이머는 발송 성공이 아니라 단계에 들어간 시각(`at`)부터 잽니다.
+   */
   async function notifyFirstStep(
     ctx: OutboxContext,
     input: { incidentId: string; traceId: string; recipientId: string; recipientName: string; isGuardianAlertEnabled: boolean; cameraLabel: string; at: Date },
   ): Promise<void> {
+    await scheduleReadTimer(ctx, config.alert, { incidentId: input.incidentId, traceId: input.traceId, step: 1, enteredAt: input.at });
     const { first } = await repo.findAlertAssignees(ctx.tx, input.recipientId);
     const text = { recipientName: input.recipientName, cameraLabel: input.cameraLabel, at: input.at };
     if (first) {
@@ -146,7 +151,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         traceId: input.traceId,
       });
     } else {
-      // 1차 배정이 없으면 보낼 곳이 없습니다. 마감 시각은 저장돼 있어 #103의 타이머·주기 점검이 2차로 넘깁니다.
+      // 1차 배정이 없으면 보낼 곳이 없습니다. 확인 타이머는 등록돼 있어 마감에 2차로 넘어갑니다(#103).
       logger.warn("1차 담당자가 없어 1차 알림을 만들지 않음", { traceId: input.traceId, incidentId: input.incidentId });
     }
     if (input.isGuardianAlertEnabled) {
@@ -229,7 +234,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         merged = true;
         await repo.insertIncidentDevice(tx, { ...camera, incidentId });
         if (active.type === "LYING_LONG" && active.escalationMode !== "CHAIN") {
-          if (await repo.switchLyingToChain(tx, active.id, now, secondsAfter(now, config.alert.read_timeout_sec))) {
+          if (await repo.switchLyingToChain(tx, active.id, now, readTimerDueAt(now, config.alert))) {
             await recordIncidentEvent(tx, {
               incidentId: active.id,
               kind: "STEP_CHANGED",
@@ -252,7 +257,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           await repo.replaceClipIfNewer(tx, active.id, clip);
           // 재확인을 기다리는 늦은 기록 사건에 제때 온 낙상이 붙으면, 지금 누워 있다는 근거로 보고 이 사건으로 1차부터 시작합니다.
           // 기다리지 않으면 재확인 처리(#101·#105) 전까지 새 낙상이 알림 없이 붙기만 합니다. 다른 늦은 기록은 재확인을 그대로 기다립니다.
-          if (lateness.kind === "ON_TIME" && (await repo.startLateRecordChain(tx, active.id, now, secondsAfter(now, config.alert.read_timeout_sec)))) {
+          if (lateness.kind === "ON_TIME" && (await repo.startLateRecordChain(tx, active.id, now, readTimerDueAt(now, config.alert)))) {
             await recordIncidentEvent(tx, {
               incidentId: active.id,
               kind: "STEP_CHANGED",
@@ -298,7 +303,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
             configVersion: event.configVersion,
             ...(isLate
               ? { currentStep: null, stepEnteredAt: null, timerPhase: "RECHECK" as const, timerDueAt: secondsAfter(now, config.alert.recheck_sec) }
-              : { currentStep: 1, stepEnteredAt: now, timerPhase: "READ" as const, timerDueAt: secondsAfter(now, config.alert.read_timeout_sec) }),
+              : { currentStep: 1, stepEnteredAt: now, timerPhase: "READ" as const, timerDueAt: readTimerDueAt(now, config.alert) }),
             previousIncidentId: pending[0]?.id ?? null,
           }),
         );

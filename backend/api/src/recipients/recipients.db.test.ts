@@ -6,6 +6,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type Logger } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
+import { createOutbox } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
 import { assertCanSuspend } from "../users/users.service.js";
 
@@ -20,7 +21,7 @@ const ADDRESS_PLAIN = "가상아파트 비밀동 999호";
 const PHONE_PLAIN = "010-9999-8888";
 const HEALTH_PLAIN = "가상 기저질환 메모";
 
-const { agencies, auditLogs, devices, incidents, pushTokens, recipientAssignments, recipients, refreshTokens, users } = schema;
+const { agencies, auditLogs, devices, incidents, notifications, outboxMessages, pushTokens, recipientAssignments, recipients, refreshTokens, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 
@@ -40,6 +41,8 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
   let adminToken: string;
   let adminId: string;
   const logLines: string[] = [];
+  /** 아웃박스가 SQS로 보낸 본문 */
+  const sent: string[] = [];
   const cipher = createFieldCipher({ kind: "local", service: "api", key: randomBytes(32) });
   const offlineSec = config.device.offline_threshold_sec;
 
@@ -68,7 +71,13 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       logger,
       checkDatabase: async () => undefined,
       auth: { db, config, jwtSecret: SECRET, webOrigins: [], secureCookie: true, logger },
-      recipients: { db, config, jwtSecret: SECRET, cipher },
+      recipients: {
+        db,
+        config,
+        jwtSecret: SECRET,
+        cipher,
+        outbox: createOutbox({ db, sqs: { send: async (_queue, body) => void sent.push(body) }, config: config.outbox, logger }),
+      },
     });
     const adminUser = await makeUser("ADMIN", { agencyId: null });
     adminId = adminUser.id;
@@ -573,6 +582,51 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(res.status, res.raw).toBe(200);
       expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(primary.id, "CARE_WORKER"))).status).toBe(403);
       expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(replacement.id, "CARE_WORKER"))).status).toBe(200);
+    });
+
+    it("진행 중인 사건의 1차를 바꾸면 새 1차에게 사건 단계 알림이 바로 가고, 2차는 넘어갈 때 알리며, 타이머는 다시 잡지 않는다(#103 할 일 8)", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      const dueAt = new Date(Date.now() + 30_000);
+      const [incident] = await incidentFor(id, "NOTIFYING_1ST")
+        .returning()
+        .then(async ([row]) =>
+          db.update(incidents).set({ currentStep: 1, stepEnteredAt: new Date(), timerPhase: "READ", timerDueAt: dueAt }).where(eq(incidents.id, row!.id)).returning(),
+        );
+      const replacement = await reachableUser("CARE_WORKER");
+      const newSecond = await reachableUser("CARE_WORKER");
+      const res = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: replacement.id, alertPriority: 1 },
+          { userId: newSecond.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+          { userId: secondary.id, alertPriority: null },
+        ],
+      });
+      expect(res.status, res.raw).toBe(200);
+      const notes = await db.select().from(notifications).where(eq(notifications.incidentId, incident!.id));
+      expect(notes.map((n) => [n.userId, n.type, n.step, n.channel, n.status])).toEqual([[replacement.id, "INCIDENT_STEP", 1, "EMERGENCY", "QUEUED"]]);
+      expect(notes.some((n) => n.userId === primary.id || n.userId === newSecond.id)).toBe(false);
+      const out = (await db.select().from(outboxMessages)).filter((row) => (row.envelope as { incidentId?: string }).incidentId === incident!.id);
+      expect(out.map((row) => [row.messageType, (row.envelope as { payload: object }).payload])).toEqual([
+        ["PUSH_SEND", { notificationId: notes[0]!.id, step: 1, target: "ASSIGNEE" }],
+      ]);
+      // 커밋 직후 발행했고, 메시지에는 이름이 없다
+      expect(out[0]!.publishedAt).not.toBeNull();
+      expect(sent.some((body) => body.includes(notes[0]!.id))).toBe(true);
+      // 타이머는 다시 잡지 않는다
+      const [after] = await db.select().from(incidents).where(eq(incidents.id, incident!.id));
+      expect(after!.timerDueAt).toEqual(dueAt);
+
+      // 바뀌지 않은 배정으로 다시 보내면 알리지 않는다
+      const again = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: replacement.id, alertPriority: 1 },
+          { userId: newSecond.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      expect(again.status, again.raw).toBe(200);
+      expect(await db.select().from(notifications).where(eq(notifications.incidentId, incident!.id))).toHaveLength(1);
     });
 
     it("두 요청이 동시에 와도 한쪽이 이기고 1·2차는 각 1명이다", async () => {
