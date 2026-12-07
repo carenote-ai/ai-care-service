@@ -1,0 +1,85 @@
+import { Alert, AppFrame, Badge, Card, InfoRows, MediaSlot, formatKstTime } from "@ai-care/ui";
+import { Link } from "react-router-dom";
+import type { IncidentDetail } from "../../api/index.js";
+import { ROUTES } from "../../routes.js";
+import { CLOSE_METHOD_LABEL, TYPE_LABEL, actedText, cameraLines, genderLabel, resultLabel } from "../../features/incident/view.js";
+
+/**
+ * ST-031 사건 기록이 쓰는 필드. 주소와 전화번호는 이 목록에 없습니다: 화면이 가리는 것이 아니라 읽지 않는 값입니다.
+ * 서버도 이 화면의 응답에는 상세 주소와 전화번호를 넣지 않습니다(명세 05장 ST-031).
+ */
+export function toRecordView(detail: IncidentDetail) {
+  return {
+    id: detail.id,
+    type: detail.type,
+    isTest: detail.isTest,
+    detectedAt: detail.detectedAt,
+    recipient: { name: detail.recipient.name, age: detail.recipient.age, gender: detail.recipient.gender },
+    cameras: detail.cameras,
+    action: detail.action,
+    close: detail.close,
+    report: detail.report ?? null,
+  };
+}
+
+export interface IncidentRecordProps {
+  detail: IncidentDetail;
+  onBack: () => void;
+  isStale: boolean;
+}
+
+/** ST-031 사건 기록 (명세 05장). 끝난 사건을 다시 보는 화면이라 조치 버튼과 상세 주소가 없습니다. */
+export function IncidentRecord({ detail, onBack, isStale }: IncidentRecordProps) {
+  const view = toRecordView(detail);
+  const time = (iso: string) => formatKstTime(iso);
+  const acted = actedText(detail, time);
+  const cameras = cameraLines(detail);
+  return (
+    <AppFrame title="사건 기록" onBack={onBack}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="gray" appearance="solid" size="large">
+          {TYPE_LABEL[view.type]}
+        </Badge>
+        <Badge tone="information" size="large">
+          {resultLabel(view)}
+        </Badge>
+        {view.isTest ? (
+          <Badge tone="gray" size="large">
+            테스트
+          </Badge>
+        ) : null}
+      </div>
+
+      {isStale ? <Alert tone="warning">최신 상태를 불러오지 못했습니다. 마지막으로 받은 내용을 보여 줍니다.</Alert> : null}
+
+      <Card title="대상자" titleAs="h2">
+        <InfoRows
+          label="대상자 요약"
+          rows={[
+            { label: "성명", value: <strong className="text-fg-strong">{view.recipient.name}</strong> },
+            { label: "나이·성별", value: `${view.recipient.age}세 ${genderLabel(view.recipient.gender)}`.trim() },
+            { label: "카메라", value: cameras.map((c) => c.label).join(", ") || "-" },
+            { label: "감지", value: time(view.detectedAt) },
+          ]}
+        />
+      </Card>
+
+      <Card title="조치 내용" titleAs="h2">
+        <p>{acted ?? "조치 기록이 없습니다"}</p>
+        {view.close ? <p className="text-fg-subtle">종료 수단: {CLOSE_METHOD_LABEL[view.close.closeMethod]}</p> : null}
+        {view.close?.linkedIncidentId ? (
+          <Link className="text-fg-primary underline" to={ROUTES.incident(view.close.linkedIncidentId)}>
+            이어진 새 사건 보기
+          </Link>
+        ) : null}
+      </Card>
+
+      <MediaSlot label="낙상 직전 10초">
+        <strong className="text-heading text-fg-strong">낙상 직전 10초</strong>
+        <span>스켈레톤 재생은 준비 중입니다</span>
+      </MediaSlot>
+
+      {/* 사건 보고서 보기(요소 7)는 자리만 둡니다. `view.report`가 있을 때 `ST-060`·`SW-031`로 가는 버튼은 두 화면을 만드는 #160이 켭니다. */}
+    </AppFrame>
+  );
+}

@@ -1,0 +1,93 @@
+import { Alert, AppFrame, Button, ForbiddenNotice, ListState } from "@ai-care/ui";
+import { useEffect } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { ApiError, isForbidden } from "../../api/index.js";
+import { IncidentRecord } from "../../pages/ST-031_IncidentRecord/index.js";
+import { IncidentResponse } from "../../pages/ST-020_IncidentResponse/index.js";
+import { ROUTES } from "../../routes.js";
+import { homeFor } from "../../session/destination.js";
+import { useSession } from "../../session/SessionProvider.js";
+import { useEmergencyControls } from "../emergency/EmergencyContext.js";
+import { useExtendContactView, useIncidentCache, useIncidentDetail, useReadReport } from "./queries.js";
+import { useNowMs } from "./useNowMs.js";
+import { screenFor, stripContact } from "./view.js";
+
+function notificationIdFrom(state: unknown): string | null {
+  const value = (state as { notificationId?: unknown } | null)?.notificationId;
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/**
+ * `/incidents/:incidentId`. 서버가 준 `view`로 `ST-020` 사건 대응과 `ST-031` 사건 기록 가운데 하나를 엽니다(명세 06장 3-4).
+ * 주소를 직접 넣어 들어와도 같고, 대응 중에 화면을 열어 둔 채 `contactViewUntil`이 지나면 새로 고침 없이 `ST-031`로 바뀝니다.
+ */
+export function IncidentScreen() {
+  const { incidentId = "" } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { me } = useSession();
+  const controls = useEmergencyControls();
+  const { query, accountId } = useIncidentDetail(incidentId);
+  const cache = useIncidentCache(accountId, incidentId);
+  const extend = useExtendContactView(accountId, incidentId);
+  const detail = query.data;
+  const nowMs = useNowMs(true);
+  const screen = detail ? screenFor(detail, nowMs) : null;
+
+  useReadReport(notificationIdFrom(location.state), screen === "RESPONSE");
+
+  // 열람 시간이 지나 `ST-031`로 바뀔 때 받아 둔 주소·전화번호를 지우고, 서버에서 다시 받습니다(서버가 응답에서 뺍니다).
+  const expired = detail !== undefined && detail.myPermissions.view === "RESPONSE" && screen === "RECORD";
+  useEffect(() => {
+    if (!expired) return;
+    cache.update(stripContact);
+    void cache.refetch();
+  }, [expired, cache]);
+
+  const onBack = () => {
+    // 앱 안에서 들어왔으면 앞 화면으로, 주소를 바로 열었으면 역할별 홈으로 갑니다. 긴급 창으로 돌아오는 판단은 긴급 창이 합니다.
+    if (location.key !== "default") navigate(-1);
+    else navigate((me ? homeFor(me.role) : null) ?? ROUTES.start, { replace: true });
+  };
+
+  if (!detail) {
+    const error = query.error;
+    return (
+      <AppFrame title="사건" onBack={onBack}>
+        {query.isError && isForbidden(error) ? (
+          <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
+        ) : query.isError && error instanceof ApiError && error.status === 404 ? (
+          <Alert tone="warning" title="사건을 찾을 수 없습니다">
+            <Button variant="secondary" size="medium" onClick={onBack}>
+              돌아가기
+            </Button>
+          </Alert>
+        ) : query.isError ? (
+          <ListState state="error" onRetry={() => void query.refetch()} />
+        ) : (
+          <ListState state="loading" />
+        )}
+      </AppFrame>
+    );
+  }
+
+  // 다시 받는 데 실패해도 이미 받은 상세는 그대로 보입니다.
+  const isStale = query.isError;
+
+  if (screen === "RECORD") return <IncidentRecord detail={detail} onBack={onBack} isStale={isStale} />;
+
+  const otherIncidentCount = (controls?.activeIncidentIds ?? []).filter((id) => id !== incidentId).length;
+  return (
+    <IncidentResponse
+      detail={detail}
+      nowMs={nowMs}
+      onBack={onBack}
+      otherIncidentCount={otherIncidentCount}
+      onShowOtherIncidents={() => controls?.showWindow()}
+      isStale={isStale}
+      onExtendContactView={() => extend.mutate()}
+      isExtending={extend.isPending}
+      extendFailed={extend.isError}
+    />
+  );
+}
