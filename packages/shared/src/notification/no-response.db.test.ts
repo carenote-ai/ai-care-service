@@ -101,6 +101,35 @@ describe.skipIf(!TEST_DB_URL)("보호자 담당자 무응답 알림 (#102)", () 
     expect(await incidentNotifications(incident.id)).toHaveLength(2);
   });
 
+  it("두 곳이 같은 사건으로 동시에 불러도 보호자에게는 한 번만 보낸다(뒤 호출은 앞 트랜잭션이 끝날 때까지 기다림)", async () => {
+    const { incident } = await world({ linked: 1 });
+    let releaseFirst!: () => void;
+    const firstMayCommit = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let markFirstCalled!: () => void;
+    const firstCalled = new Promise<void>((resolve) => {
+      markFirstCalled = resolve;
+    });
+    const first = env.outbox.transaction(async (ctx) => {
+      const out = await requestNoResponseNotifications(ctx, { incidentId: incident.id });
+      markFirstCalled();
+      await firstMayCommit;
+      return out;
+    });
+    await firstCalled;
+    // 앞 트랜잭션이 커밋하기 전에 두 번째 호출을 시작한다
+    const second = env.outbox.transaction((ctx) => requestNoResponseNotifications(ctx, { incidentId: incident.id }));
+    const isSecondWaiting = await Promise.race([second.then(() => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 300))]);
+    releaseFirst();
+    const [firstOut, secondOut] = await Promise.all([first, second]);
+
+    expect(isSecondWaiting).toBe(true);
+    expect(firstOut.notificationIds).toHaveLength(1);
+    expect(secondOut.notificationIds).toEqual([]);
+    expect(await incidentNotifications(incident.id)).toHaveLength(1);
+  });
+
   it("트랜잭션이 되돌려지면 알림도 아웃박스도 남지 않는다", async () => {
     const { incident } = await world({ linked: 1 });
     await expect(

@@ -41,9 +41,21 @@ export class NotificationNotFoundError extends Error {
   }
 }
 
-/** 감지 이벤트 전송 시각(`sentAt`)부터 발송기가 받은 시각까지(ms). 전송 시각이 없으면 null. 감지 폰 시계가 틀리면 값도 틀립니다(허용 차이 `device.clock_skew_max_sec`). */
-export function firstNotifyLatencyMs(deviceSentAt: Date | null, acceptedAt: Date): number | null {
-  return deviceSentAt === null ? null : acceptedAt.getTime() - deviceSentAt.getTime();
+/**
+ * 감지 이벤트 전송 시각(`sentAt`)부터 발송기가 받은 시각까지(ms). 감지 폰 시계가 틀리면 값도 틀립니다(허용 차이 `device.clock_skew_max_sec`).
+ * 사건을 받을 때 1차 단계가 바로 시작된 사건만 잽니다(`step_entered_at` = `received_at`). 늦은 기록에 제때 온 낙상이 붙어 1차가 시작된 사건,
+ * 누움 확인에서 낙상 체인으로 바뀐 사건, 재확인 뒤 1차가 시작된 사건은 `device_sent_at`이 1차를 시작시킨 이벤트의 전송 시각이 아니어서
+ * 기다린 시간까지 들어가므로 null입니다. 전송 시각이 없어도 null.
+ */
+export function firstNotifyLatencyMs(
+  incident: { deviceSentAt: Date | null; receivedAt: Date | null; stepEnteredAt: Date | null },
+  acceptedAt: Date,
+): number | null {
+  const { deviceSentAt, receivedAt, stepEnteredAt } = incident;
+  if (deviceSentAt === null || receivedAt === null || stepEnteredAt === null || stepEnteredAt.getTime() !== receivedAt.getTime()) {
+    return null;
+  }
+  return acceptedAt.getTime() - deviceSentAt.getTime();
 }
 
 async function dispatchWithTimeout(
@@ -80,6 +92,8 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
           incidentId: notifications.incidentId,
           status: notifications.status,
           deviceSentAt: incidents.deviceSentAt,
+          receivedAt: incidents.receivedAt,
+          stepEnteredAt: incidents.stepEnteredAt,
         })
         .from(notifications)
         .leftJoin(incidents, eq(incidents.id, notifications.incidentId))
@@ -124,7 +138,7 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
       }
 
       // 지표(#102 할 일 7, 01장 8): 감지 이벤트 전송 시각 → 발송기가 받은 시각. 1차 담당자 알림에만 잽니다.
-      const latencyMs = step === 1 ? firstNotifyLatencyMs(row.deviceSentAt, result.acceptedAt) : null;
+      const latencyMs = step === 1 ? firstNotifyLatencyMs(row, result.acceptedAt) : null;
       logger.info("알림 발송기가 받음", { ...fields, target, ...(step !== null ? { step } : {}), ...(latencyMs !== null ? { firstNotifyLatencyMs: latencyMs } : {}) });
       return { kind: "ACCEPTED", acceptedAt: result.acceptedAt, step, incidentId: row.incidentId };
     },

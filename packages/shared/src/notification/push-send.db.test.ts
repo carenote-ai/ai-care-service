@@ -77,12 +77,21 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
   }
 
   /** 사건 하나(1차 진행 중)와 1차 담당자, 연결된 보호자 `guardianCount`명. 알림과 `PUSH_SEND`는 #100과 같은 함수로 만듭니다. */
-  async function world(options: { guardianCount?: number; deviceSentAt?: Date } = {}): Promise<World> {
+  /**
+   * `lateRecordChainAfterSec`: 늦은 기록으로 생긴 사건에 제때 온 낙상이 붙어 그만큼 뒤에 1차가 시작된 사건(`startLateRecordChain`).
+   * 없으면 #100처럼 사건을 받을 때 1차가 바로 시작됩니다(`step_entered_at` = `received_at`).
+   */
+  async function world(options: { guardianCount?: number; deviceSentAt?: Date; lateRecordChainAfterSec?: number } = {}): Promise<World> {
     const { agency, user: first } = await createUser(env.db);
     const recipient = await createRecipient(env.db, agency.id);
     const incident = await createIncident(env.db, recipient.id, "NOTIFYING_1ST");
     const deviceSentAt = options.deviceSentAt ?? new Date(Date.now() - 3000);
-    await env.db.update(incidents).set({ currentStep: 1, stepEnteredAt: new Date(), deviceSentAt }).where(eq(incidents.id, incident.id));
+    const late = options.lateRecordChainAfterSec;
+    const stepEnteredAt = late === undefined ? incident.receivedAt : new Date(incident.receivedAt.getTime() + late * 1000);
+    await env.db
+      .update(incidents)
+      .set({ currentStep: 1, stepEnteredAt, deviceSentAt, lateBySec: late === undefined ? 0 : late })
+      .where(eq(incidents.id, incident.id));
     const guardianIds: string[] = [];
     for (let i = 0; i < (options.guardianCount ?? 0); i += 1) {
       const { user } = await createUser(env.db);
@@ -338,6 +347,19 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     // DB에서도 같은 값을 읽을 수 있다(단계 알림 시각 − 감지 폰 전송 시각)
     const incident = await incidentOf(w.incidentId);
     expect(incident.step1NotifiedAt!.getTime() - incident.deviceSentAt!.getTime()).toBe(1234);
+  });
+
+  it("늦은 기록에 제때 온 낙상이 붙어 나중에 1차가 시작된 사건은 기다린 시간이 섞이므로 지표를 남기지 않지만, SENT와 단계 알림 시각은 저장한다", async () => {
+    const sentAt = new Date(Date.now() - 15 * 60 * 1000);
+    const w = await world({ deviceSentAt: sentAt, lateRecordChainAfterSec: 15 * 60 });
+    const { firstMessage, firstId } = await notify(w);
+    pending.push(received(firstMessage));
+    expect(await pollQueueOnce(setup(createFakeDispatcher()))).toEqual(["PROCESSED"]);
+
+    expect(logged().find((l) => l.msg === "알림 발송기가 받음")).toBeDefined();
+    expect(logged().some((l) => "firstNotifyLatencyMs" in l)).toBe(false);
+    expect((await rowOf(firstId)).status).toBe("SENT");
+    expect((await incidentOf(w.incidentId)).step1NotifiedAt).not.toBeNull();
   });
 
   it("보호자 알림에는 지표를 남기지 않고 단계 알림 시각도 건드리지 않는다", async () => {
