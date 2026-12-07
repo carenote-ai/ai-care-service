@@ -1,0 +1,75 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { HEADERS } from "../common.js";
+import { ERRORS } from "../errors/index.js";
+import { EmergencyBandResponse, NotificationEventRequest, NotificationEventResponse } from "./index.js";
+
+const at = "2026-12-08T14:32:44+09:00";
+
+describe("도착·열람 보고 요청 (F-NTF-03, 06장 3-3)", () => {
+  it("`DELIVERED`는 `ackToken`을 싣고 보낼 수 있다", () => {
+    const parsed = NotificationEventRequest.parse({ status: "DELIVERED", occurredAt: at, ackToken: "k3-test-token" });
+    expect(parsed.ackToken).toBe("k3-test-token");
+  });
+
+  it("로그인 토큰으로 보낼 때는 `ackToken`을 생략한다", () => {
+    expect(NotificationEventRequest.parse({ status: "READ", occurredAt: at })).toEqual({ status: "READ", occurredAt: at });
+  });
+
+  it("`DELIVERED`·`READ`만 받는다 (`ACTED`는 조치 API가 기록한다)", () => {
+    for (const status of ["ACTED", "SENT", "QUEUED", "FAILED", ""]) {
+      expect(NotificationEventRequest.safeParse({ status, occurredAt: at }).success).toBe(false);
+    }
+  });
+
+  it("시각은 오프셋이 붙은 ISO 8601이어야 하고, 빈 `ackToken`은 받지 않는다", () => {
+    expect(NotificationEventRequest.safeParse({ status: "READ", occurredAt: "2026-12-08 14:32:44" }).success).toBe(false);
+    expect(NotificationEventRequest.safeParse({ status: "DELIVERED", occurredAt: at, ackToken: "" }).success).toBe(false);
+    expect(NotificationEventRequest.safeParse({ status: "DELIVERED" }).success).toBe(false);
+  });
+});
+
+describe("도착·열람 보고 응답", () => {
+  const incidentId = randomUUID();
+
+  it("사건 진행 여부를 `incident.isActive`로 준다", () => {
+    const data = { notificationId: randomUUID(), status: "DELIVERED", incident: { id: incidentId, isActive: true } };
+    expect(NotificationEventResponse.parse(data)).toEqual(data);
+    expect(NotificationEventResponse.parse({ ...data, incident: { id: incidentId, isActive: false } }).incident?.isActive).toBe(false);
+  });
+
+  it("사건에 딸리지 않은 알림은 `incident`가 `null`이다", () => {
+    expect(NotificationEventResponse.parse({ notificationId: randomUUID(), status: "READ", incident: null }).incident).toBeNull();
+  });
+
+  it("`incident`가 없거나 `isActive`가 불리언이 아니면 거부한다", () => {
+    expect(NotificationEventResponse.safeParse({ notificationId: randomUUID(), status: "READ" }).success).toBe(false);
+    expect(NotificationEventResponse.safeParse({ notificationId: randomUUID(), status: "READ", incident: { id: incidentId, isActive: "true" } }).success).toBe(false);
+  });
+});
+
+describe("로그인 전 긴급 띠 응답 (F-AUTH-04)", () => {
+  it("가린 이름과 사건 시각만 담는다", () => {
+    const parsed = EmergencyBandResponse.parse({ maskedName: "김○순", detectedAt: at, recipientId: randomUUID(), address: "가상로 1" });
+    expect(Object.keys(parsed).sort()).toEqual(["detectedAt", "maskedName"]);
+  });
+
+  it("이름이 비었거나 시각 형식이 틀리면 거부한다", () => {
+    expect(EmergencyBandResponse.safeParse({ maskedName: "", detectedAt: at }).success).toBe(false);
+    expect(EmergencyBandResponse.safeParse({ maskedName: "김○순", detectedAt: "방금" }).success).toBe(false);
+  });
+});
+
+describe("`ackToken` 헤더와 오류 코드", () => {
+  it("긴급 띠 조회의 `ackToken`은 요청 헤더 `X-Ack-Token`에 싣는다 (G-56)", () => {
+    expect(HEADERS.ACK_TOKEN).toBe("X-Ack-Token");
+  });
+
+  it("끝난 사건의 긴급 띠 조회는 409 `INCIDENT_ALREADY_CLOSED`다", () => {
+    expect(ERRORS.INCIDENT_ALREADY_CLOSED.httpStatus).toBe(409);
+  });
+
+  it("`ackToken`이 맞지 않으면 기존 401 `AUTH_TOKEN_INVALID`를 쓴다 (새 오류 코드를 만들지 않는다)", () => {
+    expect(ERRORS.AUTH_TOKEN_INVALID.httpStatus).toBe(401);
+  });
+});

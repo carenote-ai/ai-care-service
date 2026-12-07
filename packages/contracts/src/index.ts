@@ -10,4 +10,5 @@ export * from "./auth/index.js";
 export * from "./recipients/index.js";
 export * from "./incidents/index.js";
 export * from "./users/index.js";
+export * from "./notifications/index.js";
 export { JSON_SCHEMAS, toJsonSchemas } from "./json-schema.js";
