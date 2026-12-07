@@ -3,11 +3,14 @@ import fastifySwagger from "@fastify/swagger";
 import fastifySwaggerUi from "@fastify/swagger-ui";
 import { jsonSchemaTransform } from "fastify-type-provider-zod";
 import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
+import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
   /** DB에 닿는지 확인하는 함수. 닿지 않으면 던집니다. */
   checkDatabase: () => Promise<void>;
+  /** 감지 이벤트 경로(#100)의 의존성. 없으면 그 경로를 등록하지 않습니다(DB 없이 도는 시험). */
+  deviceEvents?: DeviceEventsDeps;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -19,7 +22,7 @@ export const DOCS_PATH = "/api/docs";
  * 다른 이슈의 기능은 `/api/v1` 아래 플러그인으로 더합니다.
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
-  const { logger, checkDatabase } = options;
+  const { logger, checkDatabase, deviceEvents } = options;
   const app = Fastify({ logger: false });
 
   registerCommon(app, { logger });
@@ -48,10 +51,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return ok(request.traceId, { status: "ready" });
   });
 
-  // 기능 모듈은 이 접두사 아래에 등록합니다. 지금은 비어 있습니다.
+  // 기능 모듈은 이 접두사 아래에 등록합니다.
   await app.register(
-    async (_v1) => {
+    async (v1) => {
       // #82(인증), #90(대상자) 등이 여기에 모듈을 더합니다.
+      if (deviceEvents) {
+        await v1.register(deviceEventRoutes(deviceEvents));
+      }
     },
     { prefix: API_PREFIX },
   );
