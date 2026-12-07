@@ -1,7 +1,22 @@
 // 이슈 #131: 서버 응답을 화면 모양으로 옮기는 함수들. 권한·열람 범위는 서버 응답이 정하고, 이 함수들은 그 값을 옮기기만 합니다.
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail } from "../../api/index.js";
-import { actionPanel, call119Lapsed, cameraLines, contactViewRemaining, featureRows, relativeAgo, resultLabel, scoreEvidence, screenFor, statusBands, stepLabel, stripContact, timerInfo } from "./view.js";
+import {
+  actionPanel,
+  call119Lapsed,
+  cameraLines,
+  contactViewRemaining,
+  featureRows,
+  recordActionPanel,
+  relativeAgo,
+  resultLabel,
+  scoreEvidence,
+  screenFor,
+  statusBands,
+  stepLabel,
+  stripContact,
+  timerInfo,
+} from "./view.js";
 
 const NOW = Date.parse("2026-12-08T05:00:00Z");
 const iso = (offsetSec: number) => new Date(NOW + offsetSec * 1000).toISOString();
@@ -219,5 +234,33 @@ describe("오탐으로 끝난 사건의 119 신고(서버가 준 call119Until로
 
   it("지금 시각을 넘기지 않으면 막지 않는다(기존 호출과 같다)", () => {
     expect(call119Lapsed(falseAlarm(iso(-60)), undefined)).toBe(false);
+  });
+});
+
+describe("사건 기록(ST-031)의 119 신고(다른 담당자가 오탐으로 끝낸 사건, 서버가 view: RECORD로 줌)", () => {
+  const falseAlarm = (permissions: Partial<IncidentDetail["myPermissions"]>) =>
+    detail(
+      { action: { id: "a1", actionType: "FALSE_ALARM", actedBy: "u1", actedByName: "이○○", actedAt: iso(-120) }, status: "DISMISSED" },
+      { view: "RECORD", ...permissions },
+    );
+
+  it("canAct가 참이고 call119Until 전이면 119 신고 하나만 켜져 있고, 그 시각이 되면 막히고 까닭이 보인다", () => {
+    const d = falseAlarm({ call119Until: iso(60) });
+    expect(recordActionPanel(d, NOW)).toEqual({ buttons: [{ key: "CALL_119", label: "119 신고", disabled: false }], blockedText: null });
+    const after = recordActionPanel(d, NOW + 60_000);
+    expect(after.buttons.map((b) => [b.key, b.disabled])).toEqual([["CALL_119", true]]);
+    expect(after.blockedText).toBe("오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다");
+  });
+
+  it("서버가 canAct나 call119Until을 주지 않으면(오탐을 누른 본인, 시간이 지난 사건, 1·2차가 아닌 담당자) 버튼이 없다", () => {
+    const none = { buttons: [], blockedText: null };
+    expect(recordActionPanel(falseAlarm({ canAct: false, call119Until: null }), NOW)).toEqual(none);
+    expect(recordActionPanel(falseAlarm({ call119Until: null }), NOW)).toEqual(none);
+    expect(recordActionPanel(falseAlarm({ canAct: false, call119Until: iso(60) }), NOW)).toEqual(none);
+  });
+
+  it("오탐이 아닌 조치로 끝난 사건의 사건 기록에는 버튼이 없다", () => {
+    expect(recordActionPanel(detail({ action: acted(), status: "RESOLVED" }, { view: "RECORD", call119Until: iso(60) }), NOW)).toEqual({ buttons: [], blockedText: null });
+    expect(recordActionPanel(detail({ action: null, status: "RESOLVED" }, { view: "RECORD" }), NOW)).toEqual({ buttons: [], blockedText: null });
   });
 });
