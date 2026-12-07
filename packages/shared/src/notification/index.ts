@@ -11,3 +11,4 @@ export {
   type PushSendResult,
 } from "./push-send-handler.js";
 export { requestNoResponseNotifications } from "./no-response.js";
+export { deriveAckToken, hashAckToken, issueAckToken, matchesStoredAckTokenHash, openAckToken, type AckTokenCheck } from "./ack-token.js";

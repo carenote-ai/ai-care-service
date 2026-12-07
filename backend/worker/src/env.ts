@@ -6,6 +6,8 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
   /** 사건 갱신 알림(`INCIDENT_UPDATED`)을 API 서버들에 퍼뜨리는 Redis(Valkey). 없으면 프로세스 안 메모리라 다른 프로그램에는 닿지 않습니다. */
   REDIS_URL: z.string().min(1).optional(),
+  /** 푸시에 싣는 `ackToken`의 서명 키. API의 로그인 서명 키와 같은 값이어야 API가 토큰을 확인할 수 있습니다(#126). 없으면 토큰 없이 보냅니다. */
+  AUTH_JWT_SECRET: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

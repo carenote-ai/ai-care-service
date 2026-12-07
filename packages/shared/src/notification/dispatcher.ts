@@ -16,6 +16,11 @@ export interface DispatchRequest {
   userId: string | null;
   incidentId: string | null;
   traceId: string;
+  /**
+   * 푸시 데이터의 `ackToken`(그 알림 1건 전용, 명세 06장 6). 받는 사람이 있는 알림에만 있고 대상자 폰으로 가는 알림(`userId` null)에는 없습니다.
+   * 토큰 값입니다. 로그·오류·`fail_reason`에 쓰지 않습니다. 서명 키가 없는 환경에서는 null입니다.
+   */
+  ackToken: string | null;
 }
 
 /**

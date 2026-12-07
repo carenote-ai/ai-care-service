@@ -72,7 +72,7 @@ const consumer = startQueueConsumer({
   sqs: queue.sqs,
   logger,
   handler: createHandlerRegistry({
-    PUSH_SEND: createPushSendHandler({ db: queue.db, dispatcher, logger, dispatchTimeoutSec: config.alert.fcm_timeout_sec }),
+    PUSH_SEND: createPushSendHandler({ db: queue.db, dispatcher, logger, dispatchTimeoutSec: config.alert.fcm_timeout_sec, ackTokenSecret: env.AUTH_JWT_SECRET }),
     ESCALATION_TIMER: createEscalationTimerHandler({ db: queue.db, outbox: queue.outbox, registry: phaseRegistry, sendOpsAlert, logger, notifyIncidentUpdated }),
   }),
   // 체인 단계 발송은 보내기 전에 사건이 끝났는지·이전 담당자 앞인지 보고(F-NTF-01 11번, #103 할 일 8),
