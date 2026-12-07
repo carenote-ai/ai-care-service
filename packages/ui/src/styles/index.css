@@ -1,0 +1,29 @@
+/*
+ * @ai-care/ui CSS 진입 파일. care-app·admin-web의 진입 파일이 이 파일 하나만 불러옵니다.
+ *   import "@ai-care/ui/styles.css";
+ *
+ * 레이어 순서(뒤가 이김): theme → krds → components → utilities
+ * - KRDS CSS는 @layer를 쓰지 않아, 레이어 밖에 두면 Tailwind 유틸리티(p-4 등)를 늘 이깁니다.
+ *   그래서 krds 레이어에 넣어 유틸리티보다 아래에 둡니다.
+ * - Tailwind preflight는 불러오지 않습니다. 초기화는 KRDS 것 하나만 씁니다.
+ * - 루트 글자 크기 62.5%(1rem = 10px)는 KRDS 그대로 둡니다.
+ */
+@layer theme, krds, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* KRDS 토큰 + 공통 + 부품. component.css는 아이콘 경로가 틀려 쓰지 않습니다(문서 3장). */
+@import "krds-uiux/resources/css/component/output.css" layer(krds);
+
+/* 생성물 (원본: tokens/theme.json) */
+@import "./generated/tailwind-theme.css";
+@import "./generated/theme-override.css" layer(components);
+@import "./generated/cn-vars.css" layer(components);
+
+/* KRDS 바로잡기와 직접 만든 부품 */
+@import "./krds-fixes.css" layer(components);
+@import "./components.css" layer(components);
+
+/* packages/ui 부품 안의 클래스도 Tailwind가 읽게 합니다. */
+@source "../";

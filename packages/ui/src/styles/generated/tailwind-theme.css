@@ -1,0 +1,65 @@
+/*
+ * 자동 생성 파일입니다. 손으로 고치지 않습니다.
+ * 원본: packages/ui/tokens/theme.json  ·  다시 만들기: 루트에서 `pnpm tokens:build`
+ */
+
+/* Tailwind 기본 팔레트·글자 크기·모서리·그림자는 끄고, 우리 이름만 둡니다. */
+@theme inline {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --spacing: 0.4rem;
+
+  --color-fg: var(--cn-fg);
+  --color-fg-strong: var(--cn-fg-strong);
+  --color-fg-subtle: var(--cn-fg-subtle);
+  --color-fg-on-fill: var(--cn-fg-on-fill);
+  --color-fg-primary: var(--cn-fg-primary);
+  --color-page: var(--cn-page);
+  --color-page-gray: var(--cn-page-gray);
+  --color-surface: var(--cn-surface);
+  --color-surface-gray: var(--cn-surface-gray);
+  --color-border: var(--cn-border);
+  --color-border-strong: var(--cn-border-strong);
+  --color-divider: var(--cn-divider);
+  --color-track: var(--cn-track);
+  --color-primary: var(--cn-primary);
+  --color-primary-line: var(--cn-primary-line);
+  --color-primary-surface: var(--cn-primary-surface);
+  --color-primary-tint: var(--cn-primary-tint);
+  --color-danger: var(--cn-danger);
+  --color-danger-hover: var(--cn-danger-hover);
+  --color-danger-pressed: var(--cn-danger-pressed);
+  --color-danger-surface: var(--cn-danger-surface);
+  --color-danger-border: var(--cn-danger-border);
+  --color-danger-fg: var(--cn-danger-fg);
+  --color-warning-surface: var(--cn-warning-surface);
+  --color-warning-border: var(--cn-warning-border);
+  --color-warning-fg: var(--cn-warning-fg);
+  --color-info-surface: var(--cn-info-surface);
+  --color-info-border: var(--cn-info-border);
+  --color-info-fg: var(--cn-info-fg);
+  --color-success-surface: var(--cn-success-surface);
+  --color-success-border: var(--cn-success-border);
+  --color-success-fg: var(--cn-success-fg);
+  --color-shadow: var(--cn-shadow);
+  --color-shadow-soft: var(--cn-shadow-soft);
+  --color-dim: var(--cn-dim);
+
+  --text-title: var(--cn-fs-title);
+  --text-heading: var(--cn-fs-heading);
+  --text-body: var(--cn-fs-body);
+  --text-meta: var(--cn-fs-meta);
+  --text-label: var(--cn-fs-label);
+  --text-tab: var(--cn-fs-tab);
+  --text-big: var(--cn-fs-big);
+  --text-huge: var(--cn-fs-huge);
+
+  --radius-card: var(--cn-card-radius);
+  --radius-medium: var(--krds-radius-medium2);
+  --radius-large: var(--krds-radius-large1);
+  --radius-pill: var(--krds-radius-max);
+
+  --shadow-card: var(--cn-elev);
+}
