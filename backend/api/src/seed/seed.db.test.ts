@@ -26,7 +26,7 @@ const API_DIR = fileURLToPath(new URL("../..", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 const randomPassword = () => `pw-${randomBytes(9).toString("hex")}`;
 
-const { agencies, devices, guardians, incidentActions, incidents, recipientAssignments, recipients, refreshTokens, reports, users, visitLogs } = schema;
+const { agencies, devices, guardians, incidentActions, incidentDevices, incidents, recipientAssignments, recipients, refreshTokens, reports, users, visitLogs } = schema;
 
 describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () => {
   let dbName: string;
@@ -81,7 +81,7 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
   });
 
   const rowCounts = async () => {
-    const tables = [agencies, users, recipients, recipientAssignments, guardians, devices, visitLogs, incidents, incidentActions, reports] as const;
+    const tables = [agencies, users, recipients, recipientAssignments, guardians, devices, visitLogs, incidents, incidentActions, incidentDevices, reports] as const;
     const out: number[] = [];
     for (const table of tables) {
       const [row] = await db.select({ n: count() }).from(table);
@@ -165,6 +165,33 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
     expect(incident.incidentId).toBe(SEED_IDS.incidents.resolved);
   });
 
+  it("지난 사건 둘에 감지한 카메라가 하나씩 붙고 사건 시각·사건 이벤트와 맞는다 (#280)", async () => {
+    const rows = await db
+      .select({
+        displayNo: incidents.displayNo,
+        label: devices.label,
+        location: devices.location,
+        eventId: incidentDevices.eventId,
+        sourceEventId: incidents.sourceEventId,
+        eventType: incidentDevices.eventType,
+        cameraDetectedAt: incidentDevices.detectedAt,
+        incidentDetectedAt: incidents.detectedAt,
+      })
+      .from(incidentDevices)
+      .innerJoin(incidents, eq(incidents.id, incidentDevices.incidentId))
+      .innerJoin(devices, eq(devices.id, incidentDevices.deviceId));
+    expect(rows.map((r) => [r.displayNo, r.label, r.location]).sort()).toEqual([
+      ["FALL-20261203-0001", "안방", "BEDROOM"],
+      ["FALL-20261205-0001", "거실", "LIVING_ROOM"],
+    ]);
+    for (const row of rows) {
+      // 사건을 만든 이벤트와 같은 이벤트이고, 같은 기기·같은 이벤트로 다시 들어오는 보고를 병합으로 잘못 보지 않게 사건과 시각도 같습니다.
+      expect(row.eventId).toBe(row.sourceEventId);
+      expect(row.eventType).toBe("FALL_DETECTED");
+      expect(row.cameraDetectedAt.getTime()).toBe(row.incidentDetectedAt.getTime());
+    }
+  });
+
   it("끝난 사건만 있어 이 대상자에게 새 사건(진행 중)을 바로 만들 수 있다", async () => {
     // 이후 이슈(#90·#92·#130)의 시험이 시드 위에서 사건을 만들어도 대상자별 진행 중 사건 유일 제약에 걸리지 않습니다.
     const [row] = await db
@@ -197,6 +224,24 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
     // 앞 시험에서 만든 진행 중 사건은 지워지지 않고(지울 수 없는 표) 그대로입니다.
     const open = await db.select().from(incidents).where(eq(incidents.status, "NOTIFYING_1ST"));
     expect(open).toHaveLength(1);
+  });
+
+  it("카메라 연결(#280) 전에 시드한 DB에 다시 실행하면 카메라만 붙고, 이미 있는 연결은 고치지 않는다", async () => {
+    // 지난 사건의 카메라 행이 없던 때의 DB를 흉내 냅니다(시험용 임시 DB라서 지워도 됩니다). 그 밖의 행은 건드리지 않습니다.
+    await db.delete(incidentDevices);
+    const before = await rowCounts();
+    const result = await seed();
+    expect(result.inserted).toMatchObject({ incident_devices: 2, incidents: 0, incident_actions: 0, reports: 0, users: 0 });
+    const rows = await db.select().from(incidentDevices);
+    expect(rows).toHaveLength(2);
+    // 이미 있는 행은 그대로 둡니다(카메라를 바꿔 두면 다시 실행해도 되돌리지 않습니다).
+    await db.update(incidentDevices).set({ deviceId: SEED_IDS.devices.livingRoom }).where(eq(incidentDevices.id, SEED_IDS.incidentDevices.resolved));
+    const again = await seed();
+    expect(again.inserted.incident_devices).toBe(0);
+    const [kept] = await db.select().from(incidentDevices).where(eq(incidentDevices.id, SEED_IDS.incidentDevices.resolved));
+    expect(kept?.deviceId).toBe(SEED_IDS.devices.livingRoom);
+    await db.update(incidentDevices).set({ deviceId: SEED_IDS.devices.bedroom }).where(eq(incidentDevices.id, SEED_IDS.incidentDevices.resolved));
+    expect((await rowCounts()).reduce((a, b) => a + b, 0)).toBe(before.reduce((a, b) => a + b, 0) + 2);
   });
 
   it("두 번 동시에 실행해도 중복되지 않는다", async () => {

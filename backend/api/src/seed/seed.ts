@@ -58,6 +58,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
     visit_logs: 0,
     incidents: 0,
     incident_actions: 0,
+    incident_devices: 0,
     reports: 0,
   };
   const passwordReset: string[] = [];
@@ -387,6 +388,32 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
       .onConflictDoNothing()
       .returning({ id: t.incidentActions.id });
     count("incident_actions", actions);
+
+    // 지난 사건이 어느 카메라에서 감지됐는지(사건 목록·기록의 카메라 이름). 사건을 만든 이벤트(`source_event_id`)와 같은 이벤트·시각입니다.
+    // 이 표에는 유일 제약이 없어 고정 ID가 있는 행을 건너뛰는 것으로 중복을 막습니다. 이미 있는 행은 고치지 않습니다.
+    const incidentCameras = await tx
+      .insert(t.incidentDevices)
+      .values([
+        {
+          id: SEED_IDS.incidentDevices.resolved,
+          incidentId: SEED_IDS.incidents.resolved,
+          deviceId: SEED_IDS.devices.bedroom,
+          eventId: "71000000-0000-4000-8000-000000000001",
+          eventType: "FALL_DETECTED",
+          detectedAt: at("2026-12-03T14:20:00"),
+        },
+        {
+          id: SEED_IDS.incidentDevices.dismissed,
+          incidentId: SEED_IDS.incidents.dismissed,
+          deviceId: SEED_IDS.devices.livingRoom,
+          eventId: "71000000-0000-4000-8000-000000000002",
+          eventType: "FALL_DETECTED",
+          detectedAt: at("2026-12-05T09:10:00"),
+        },
+      ])
+      .onConflictDoNothing()
+      .returning({ id: t.incidentDevices.id });
+    count("incident_devices", incidentCameras);
 
     // ── 보고서 예시. 검토자는 2차 담당자(사회복지사)이고 검토 대기 상태로 둡니다 ─
     const dailyContent = DailyReportContent.parse({
