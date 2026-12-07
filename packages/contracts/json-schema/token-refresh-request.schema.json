@@ -1,0 +1,19 @@
+{
+  "$id": "ai-care/contracts/token-refresh-request.schema.json",
+  "title": "token-refresh-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "refreshToken": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

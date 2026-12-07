@@ -1,0 +1,36 @@
+{
+  "$id": "ai-care/contracts/login-request.schema.json",
+  "title": "login-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "loginId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "password": {
+      "type": "string",
+      "minLength": 1
+    },
+    "clientType": {
+      "type": "string",
+      "enum": [
+        "CARE_APP",
+        "ADMIN_WEB"
+      ]
+    },
+    "tokenDelivery": {
+      "default": "BODY",
+      "type": "string",
+      "enum": [
+        "BODY",
+        "COOKIE"
+      ]
+    }
+  },
+  "required": [
+    "loginId",
+    "password",
+    "clientType"
+  ]
+}
