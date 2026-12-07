@@ -7,6 +7,9 @@ const envSchema = z.object({
   DB_URL: z.string().min(1),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
+  // 토큰 서명 키(인프라 Secrets Manager `auth/jwt-secret`). 감지 이벤트 경로가 기기 토큰을 확인할 때 씁니다(#100 임시, #94·#96이 바꿈).
+  // 없으면 서버는 켜지되 기기 토큰을 모두 거절합니다.
+  AUTH_JWT_SECRET: z.string().min(1).optional(),
 });
 
 export type ApiEnv = z.infer<typeof envSchema>;

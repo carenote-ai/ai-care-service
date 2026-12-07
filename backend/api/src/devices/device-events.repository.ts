@@ -1,0 +1,173 @@
+import { schema } from "@ai-care/shared/db";
+import type { DbExecutor } from "@ai-care/shared/queue";
+import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+
+// 감지 이벤트·사건 생성이 읽고 쓰는 쿼리. 상태 변경은 모두 현재 상태를 조건으로 거는 조건부 업데이트입니다.
+
+const { devices, guardians, incidentClips, incidentDevices, incidents, recipientAssignments, recipients } = schema;
+
+export type IncidentRow = typeof incidents.$inferSelect;
+export type IncidentInsert = typeof incidents.$inferInsert;
+export type ClipInsert = Omit<typeof incidentClips.$inferInsert, "incidentId">;
+
+export async function findDevice(db: DbExecutor, deviceId: string) {
+  const [row] = await db
+    .select({
+      id: devices.id,
+      recipientId: devices.recipientId,
+      label: devices.label,
+      status: devices.status,
+      tokenId: devices.tokenId,
+      revokedAt: devices.revokedAt,
+      isDemoModeAllowed: devices.isDemoModeAllowed,
+      recipientStatus: recipients.status,
+    })
+    .from(devices)
+    .innerJoin(recipients, eq(recipients.id, devices.recipientId))
+    .where(eq(devices.id, deviceId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** 기기 경고(`devices.warnings`)에 키와 DB 시각을 남깁니다. 같은 키는 마지막 시각으로 바뀝니다. */
+export async function setDeviceWarning(db: DbExecutor, deviceId: string, key: "FALL_EVENT_REJECTED" | "CONFIG_STALE"): Promise<void> {
+  await db
+    .update(devices)
+    .set({ warnings: sql`${devices.warnings} || jsonb_build_object(${key}::text, to_jsonb(now()))` })
+    .where(eq(devices.id, deviceId));
+}
+
+/** 이 기기가 같은 이벤트 ID로 이미 보낸 기록. 사건을 만든 이벤트(`source_event_id`)와 병합된 이벤트(`incident_devices`만) 모두 찾습니다. */
+export async function findReceivedEvent(db: DbExecutor, deviceId: string, eventId: string): Promise<{ incidentId: string; merged: boolean } | null> {
+  const [row] = await db
+    .select({ incidentId: incidentDevices.incidentId, sourceEventId: incidents.sourceEventId })
+    .from(incidentDevices)
+    .innerJoin(incidents, eq(incidents.id, incidentDevices.incidentId))
+    .where(and(eq(incidentDevices.eventId, eventId), eq(incidentDevices.deviceId, deviceId)))
+    .limit(1);
+  return row ? { incidentId: row.incidentId, merged: row.sourceEventId !== eventId } : null;
+}
+
+/** DB 시각(트랜잭션 시작 시각). 사건 시각·마감은 이 값으로 잽니다. */
+export async function dbNow(db: DbExecutor): Promise<Date> {
+  const result = await db.execute<{ now: Date | string }>(sql`SELECT now() AS now`);
+  return new Date(result.rows[0]!.now);
+}
+
+export async function findRecipient(db: DbExecutor, recipientId: string) {
+  const [row] = await db
+    .select({ name: recipients.name, isGuardianAlertEnabled: recipients.isGuardianAlertEnabled })
+    .from(recipients)
+    .where(eq(recipients.id, recipientId))
+    .limit(1);
+  if (!row) {
+    throw new Error("대상자를 찾을 수 없습니다");
+  }
+  return row;
+}
+
+/** 1·2차 담당자. #90 API를 기다리지 않고 #79의 배정 표를 직접 읽습니다(#150). */
+export async function findAlertAssignees(db: DbExecutor, recipientId: string): Promise<{ first: string | null; second: string | null }> {
+  const rows = await db
+    .select({ userId: recipientAssignments.userId, priority: recipientAssignments.alertPriority })
+    .from(recipientAssignments)
+    .where(and(eq(recipientAssignments.recipientId, recipientId), inArray(recipientAssignments.alertPriority, [1, 2])));
+  return {
+    first: rows.find((r) => r.priority === 1)?.userId ?? null,
+    second: rows.find((r) => r.priority === 2)?.userId ?? null,
+  };
+}
+
+/** 연결 중인 보호자 전원 */
+export async function findLinkedGuardians(db: DbExecutor, recipientId: string): Promise<string[]> {
+  const rows = await db
+    .select({ userId: guardians.userId })
+    .from(guardians)
+    .where(and(eq(guardians.recipientId, recipientId), isNull(guardians.unlinkedAt)));
+  return rows.map((r) => r.userId);
+}
+
+/** 병합 대상과 자동 종료 대상: 체인 진행 중(`NOTIFYING_1ST`·`NOTIFYING_2ND`)과 회복 확인 대기 사건. 최근 것부터. */
+export async function findOpenIncidents(db: DbExecutor, recipientId: string): Promise<IncidentRow[]> {
+  return db
+    .select()
+    .from(incidents)
+    .where(and(eq(incidents.recipientId, recipientId), inArray(incidents.status, ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING"])))
+    .orderBy(desc(incidents.receivedAt));
+}
+
+export async function insertIncident(db: DbExecutor, values: IncidentInsert): Promise<IncidentRow> {
+  const [row] = await db.insert(incidents).values(values).returning();
+  if (!row) {
+    throw new Error("사건을 만들지 못했습니다");
+  }
+  return row;
+}
+
+export async function insertIncidentDevice(db: DbExecutor, values: typeof incidentDevices.$inferInsert): Promise<void> {
+  await db.insert(incidentDevices).values(values);
+}
+
+export async function insertClip(db: DbExecutor, incidentId: string, clip: ClipInsert): Promise<void> {
+  await db.insert(incidentClips).values({ ...clip, incidentId });
+}
+
+/** 사건의 좌표를 더 최근 기록의 것으로 바꿉니다. 지금 좌표가 더 최근이면 바꾸지 않습니다. */
+export async function replaceClipIfNewer(db: DbExecutor, incidentId: string, clip: ClipInsert): Promise<boolean> {
+  const updated = await db
+    .update(incidentClips)
+    .set(clip)
+    .where(and(eq(incidentClips.incidentId, incidentId), lt(incidentClips.startAt, clip.startAt as Date)))
+    .returning({ id: incidentClips.id });
+  return updated.length > 0;
+}
+
+/**
+ * 회복 확인 대기 사건을 "새 사건으로 이어짐"으로 끝냅니다(F-ESC-05, F-INC-01 5번). 조건부 업데이트라 이미 바뀐 사건은 건드리지 않습니다.
+ * 끝낸 사람은 없습니다(07장 `closed_by`: 새 사건으로 이어진 경우는 null).
+ */
+export async function closeRecoveryPendingAsNewIncident(db: DbExecutor, incidentIds: string[], nextIncidentId: string, at: Date): Promise<string[]> {
+  if (incidentIds.length === 0) {
+    return [];
+  }
+  const rows = await db
+    .update(incidents)
+    .set({ status: "RESOLVED", closeMethod: "NEW_INCIDENT", closedAt: at, nextIncidentId })
+    .where(and(inArray(incidents.id, incidentIds), eq(incidents.status, "RECOVERY_PENDING")))
+    .returning({ id: incidents.id });
+  return rows.map((r) => r.id);
+}
+
+/** 진행 중인 장시간 누움 사건을 낙상 체인(1차부터)으로 바꿉니다(F-INC-01 6번). 바뀐 행이 없으면 false. */
+export async function switchLyingToChain(db: DbExecutor, incidentId: string, at: Date, timerDueAt: Date): Promise<boolean> {
+  const rows = await db
+    .update(incidents)
+    .set({ escalationMode: "CHAIN", status: "NOTIFYING_1ST", currentStep: 1, stepEnteredAt: at, timerPhase: "READ", timerDueAt })
+    .where(
+      and(
+        eq(incidents.id, incidentId),
+        eq(incidents.type, "LYING_LONG"),
+        inArray(incidents.status, ["NOTIFYING_1ST", "NOTIFYING_2ND"]),
+        sql`${incidents.escalationMode} <> 'CHAIN'`,
+      ),
+    )
+    .returning({ id: incidents.id });
+  return rows.length > 0;
+}
+
+/**
+ * 이 기기의 마지막 두 낙상 기록이 모두 점수 불일치였는지. 기록마다 불일치 여부는 같은 트랜잭션에서 남긴
+ * 감사 로그(`DEVICE_EVENT_MISMATCH`, `detail.eventId`)로 압니다. 병합된 기록도 셉니다.
+ */
+export async function isMismatchRepeated(db: DbExecutor, deviceId: string): Promise<boolean> {
+  const result = await db.execute<{ is_mismatch: boolean }>(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM audit_logs a
+      WHERE a.action = 'DEVICE_EVENT_MISMATCH' AND a.target_id = d.device_id AND a.detail->>'eventId' = d.event_id::text
+    ) AS is_mismatch
+    FROM incident_devices d
+    WHERE d.device_id = ${deviceId} AND d.event_type = 'FALL_DETECTED'
+    ORDER BY d.created_at DESC, d.id DESC
+    LIMIT 2`);
+  return result.rows.length === 2 && result.rows.every((r) => r.is_mismatch);
+}

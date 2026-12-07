@@ -18,6 +18,10 @@
     "./queue": {
       "types": "./dist/queue/index.d.ts",
       "default": "./dist/queue/index.js"
+    },
+    "./incident": {
+      "types": "./dist/incident/index.d.ts",
+      "default": "./dist/incident/index.js"
     }
   },
   "scripts": {

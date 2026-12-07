@@ -1,0 +1,33 @@
+// 한국 시간(Asia/Seoul) 날짜·시각 문자열. 사건 표시 번호와 알림 문구에 씁니다. DB에는 UTC로 저장합니다(공통 규약 9).
+
+const parts = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function kstParts(at: Date): Record<"year" | "month" | "day" | "hour" | "minute", string> {
+  const out = { year: "", month: "", day: "", hour: "", minute: "" };
+  for (const part of parts.formatToParts(at)) {
+    if (part.type in out) {
+      out[part.type as keyof typeof out] = part.value;
+    }
+  }
+  return out;
+}
+
+/** 한국 시간 날짜 `YYYYMMDD`. */
+export function kstDateKey(at: Date): string {
+  const p = kstParts(at);
+  return `${p.year}${p.month}${p.day}`;
+}
+
+/** 한국 시간 `HH:mm`. 알림 문구의 {시각}에 씁니다. */
+export function kstTimeLabel(at: Date): string {
+  const p = kstParts(at);
+  return `${p.hour}:${p.minute}`;
+}

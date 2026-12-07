@@ -1,0 +1,678 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+import { and, desc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createLogger, loadConfig, type OpsAlertInput } from "@ai-care/shared";
+import { migrateUp, schema } from "@ai-care/shared/db";
+import { createOutbox } from "@ai-care/shared/queue";
+import { buildApp } from "../app.js";
+import { signDeviceToken } from "./device-token.js";
+import type { FallConfig, FallConfigResolver } from "./fall-verification.js";
+import { EVENT_TOO_OLD_SEC } from "./fall-verification.js";
+
+// 이슈 #100 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
+// SQS는 보낸 본문만 모으는 가짜, 운영 알림(Discord)은 부른 입력만 모으는 가짜입니다.
+// 숫자는 설정 파일의 값을 읽어 기대값을 계산합니다(#150 결정).
+
+const TEST_DB_URL = process.env.TEST_DB_URL;
+const config = loadConfig();
+const fall = config.fall;
+const SECRET = randomBytes(24).toString("hex");
+const RECIPIENT_NAME = "가명대상자";
+
+const {
+  agencies,
+  auditLogs,
+  devices,
+  guardians,
+  incidentClips,
+  incidentDevices,
+  incidentEvents,
+  incidents,
+  notifications,
+  outboxMessages,
+  recipientAssignments,
+  recipients,
+  users,
+} = schema;
+
+type Db = ReturnType<typeof drizzle<typeof schema>>;
+
+describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·병합 (#100)", () => {
+  let dbName: string;
+  let pool: pg.Pool;
+  let db: Db;
+  let app: FastifyInstance;
+  const sent: string[] = [];
+  const opsAlerts: OpsAlertInput[] = [];
+  /** 시험마다 바꾸는 설정 버전 조회. 기본은 지금 설정만 압니다. */
+  let versions = new Map<string, FallConfig>();
+  const resolve: FallConfigResolver = (v) => versions.get(v) ?? null;
+
+  beforeAll(async () => {
+    dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    await admin.end();
+    const url = new URL(TEST_DB_URL as string);
+    url.pathname = `/${dbName}`;
+    pool = new pg.Pool({ connectionString: url.toString() });
+    await migrateUp(pool);
+    db = drizzle(pool, { schema });
+    const logger = createLogger({ service: "test", write: () => undefined });
+    const outbox = createOutbox({
+      db,
+      sqs: { send: async (_queue, body) => void sent.push(body) },
+      config: config.outbox,
+      logger,
+    });
+    app = await buildApp({
+      logger,
+      checkDatabase: async () => undefined,
+      deviceEvents: {
+        db,
+        outbox,
+        config,
+        resolveFallConfig: resolve,
+        verifyDeviceToken: (await import("./device-token.js")).createDeviceTokenVerifier(SECRET),
+        sendOpsAlert: async (input) => {
+          opsAlerts.push(input);
+          return { status: "SENT", attempts: 1 };
+        },
+        logger,
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+    await admin.end();
+  });
+
+  beforeEach(() => {
+    versions = new Map([["v-current", fall]]);
+    sent.length = 0;
+    opsAlerts.length = 0;
+  });
+
+  // ── 자료 ───────────────────────────────────────────────────────────────
+
+  async function createUser(agencyId: string | null, role: "CARE_WORKER" | "GUARDIAN") {
+    const [user] = await db
+      .insert(users)
+      .values({
+        loginId: `u-${randomUUID()}`,
+        passwordHash: "argon2id$test",
+        name: "가명담당자",
+        phoneEnc: "test-only",
+        role,
+        status: "ACTIVE",
+        agencyId,
+        termsVersion: "v1",
+        termsAgreedAt: new Date(),
+      })
+      .returning();
+    return user!;
+  }
+
+  interface World {
+    recipientId: string;
+    first: string;
+    second: string;
+    guardian: string;
+    deviceA: { id: string; token: string };
+    deviceB: { id: string; token: string };
+  }
+
+  /** 대상자 1명, 1·2차 담당자, 보호자 1명, 카메라 2대. #90 API를 기다리지 않고 표에 직접 넣습니다(#150). */
+  async function world(options: { isGuardianAlertEnabled?: boolean; isDemo?: boolean; status?: "ACTIVE" | "INACTIVE" } = {}): Promise<World> {
+    const [agency] = await db
+      .insert(agencies)
+      .values({ sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" })
+      .returning();
+    const [recipient] = await db
+      .insert(recipients)
+      .values({
+        recipientCode: `R-${randomUUID()}`,
+        name: RECIPIENT_NAME,
+        birthDate: "1940-01-01",
+        gender: "F",
+        addressRegion: "테스트동",
+        addressDetailEnc: "test-only",
+        agencyId: agency!.id,
+        careGroup: "GENERAL",
+        benefitType: "BASIC",
+        isSpecializedSupport: false,
+        serviceStartDate: "2026-12-01",
+        emergencyContactsEnc: "test-only",
+        sleepStart: "22:00",
+        sleepEnd: "06:00",
+        isGuardianAlertEnabled: options.isGuardianAlertEnabled ?? true,
+        status: options.status ?? "ACTIVE",
+      })
+      .returning();
+    const first = await createUser(agency!.id, "CARE_WORKER");
+    const second = await createUser(agency!.id, "CARE_WORKER");
+    const guardian = await createUser(null, "GUARDIAN");
+    await db.insert(recipientAssignments).values([
+      { recipientId: recipient!.id, userId: first.id, alertPriority: 1 },
+      { recipientId: recipient!.id, userId: second.id, alertPriority: 2 },
+    ]);
+    await db.insert(guardians).values({ recipientId: recipient!.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+    const device = async (label: string) => {
+      const tokenId = randomUUID();
+      const [row] = await db
+        .insert(devices)
+        .values({
+          recipientId: recipient!.id,
+          location: "BEDROOM",
+          label,
+          status: "ACTIVE",
+          tokenId,
+          appVersion: "1.0.0",
+          isDemoModeAllowed: options.isDemo ?? false,
+        })
+        .returning();
+      return { id: row!.id, token: signDeviceToken({ deviceId: row!.id, tokenId }, SECRET) };
+    };
+    return {
+      recipientId: recipient!.id,
+      first: first.id,
+      second: second.id,
+      guardian: guardian.id,
+      deviceA: await device("안방"),
+      deviceB: await device("거실"),
+    };
+  }
+
+  // ── 이벤트 ─────────────────────────────────────────────────────────────
+
+  const strongFeatures = () => ({
+    hipDropSpeed: (fall.hip_drop_ratio / fall.hip_drop_window_sec) * 2,
+    torsoAngleChangeDeg: fall.torso_change_deg + 10,
+    torsoAngleChangeSec: fall.torso_change_window_sec / 2,
+    boxRatioFlipped: true,
+    stillSec: fall.still_after_lying_sec + 1,
+  });
+  const fullScore = fall.weight_hip_drop + fall.weight_torso_change + fall.weight_box_flip + fall.weight_still;
+
+  /** `lateSec`: 보낸 때 − 확정한 때. 기기 시각은 서버와 일부러 어긋나게(`skewSec`) 둘 수 있습니다. */
+  function fallEvent(options: { lateSec?: number; skewSec?: number; eventId?: string; score?: number; features?: object; configVersion?: string; extra?: object } = {}) {
+    const sentAt = Date.now() + (options.skewSec ?? 0) * 1000;
+    const confirmedAt = sentAt - (options.lateSec ?? 2) * 1000;
+    const occurredAt = confirmedAt - fall.still_after_lying_sec * 1000;
+    const fps = 15;
+    const lm = Array.from({ length: 33 }, () => [0.5, 0.5, 0.9]);
+    const count = fps * fall.clip_before_sec;
+    return {
+      eventId: options.eventId ?? randomUUID(),
+      type: "FALL_DETECTED",
+      occurredAt: new Date(occurredAt).toISOString(),
+      sentAt: new Date(sentAt).toISOString(),
+      configVersion: options.configVersion ?? "v-current",
+      payload: {
+        confirmedAt: new Date(confirmedAt).toISOString(),
+        score: options.score ?? fullScore,
+        features: { ...strongFeatures(), ...options.features },
+        clip: {
+          fps,
+          startAt: new Date(occurredAt - fall.clip_before_sec * 1000).toISOString(),
+          frames: Array.from({ length: count }, (_, i) => ({ t: Math.round((i * 1000) / fps), posture: i === count - 1 ? "LYING" : "STANDING", lm })),
+        },
+      },
+      ...options.extra,
+    };
+  }
+
+  function post(device: { id: string; token: string }, body: object) {
+    return app.inject({
+      method: "POST",
+      url: `/api/v1/devices/${device.id}/events`,
+      headers: { authorization: `Bearer ${device.token}` },
+      payload: body,
+    });
+  }
+
+  const incidentsOf = (recipientId: string) => db.select().from(incidents).where(eq(incidents.recipientId, recipientId));
+  const notificationsOf = (incidentId: string) => db.select().from(notifications).where(eq(notifications.incidentId, incidentId));
+  const outboxOf = async (incidentId: string) =>
+    (await db.select().from(outboxMessages)).filter((row) => (row.envelope as { incidentId?: string }).incidentId === incidentId);
+
+  // ── 시험 ───────────────────────────────────────────────────────────────
+
+  describe("정상 이벤트", () => {
+    it("201과 사건 ID가 오고, 사건·카메라·좌표·다음 동작·1차와 보호자 알림·아웃박스가 함께 저장된다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.statusCode).toBe(201);
+      const body = res.json();
+      expect(body.data).toEqual({ incidentId: expect.any(String), merged: false, incidentMode: true });
+      expect(Date.parse(body.meta.serverTime)).not.toBeNaN();
+      expect(body.meta.traceId).toBe(res.headers["x-trace-id"]);
+
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({
+        id: body.data.incidentId,
+        type: "FALL",
+        status: "NOTIFYING_1ST",
+        escalationMode: "CHAIN",
+        verification: "OK",
+        currentStep: 1,
+        timerPhase: "READ",
+        isTest: false,
+        traceId: body.meta.traceId,
+        configVersion: "v-current",
+        lateBySec: 2,
+      });
+      expect(incident!.displayNo).toMatch(/^FALL-\d{8}-\d{4}$/);
+      expect(incident!.timerDueAt!.getTime() - incident!.stepEnteredAt!.getTime()).toBe(config.alert.read_timeout_sec * 1000);
+      expect(incident!.stepEnteredAt!.getTime()).toBe(incident!.receivedAt.getTime());
+
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, incident!.id))).toMatchObject([
+        { deviceId: w.deviceA.id, eventType: "FALL_DETECTED" },
+      ]);
+      const [clip] = await db.select().from(incidentClips).where(eq(incidentClips.incidentId, incident!.id));
+      expect(clip).toMatchObject({ deviceId: w.deviceA.id, fps: 15, schemaVersion: 1, landmarkModel: "mediapipe-pose-33" });
+
+      const notes = await notificationsOf(incident!.id);
+      expect(notes.map((n) => [n.userId, n.type, n.channel, n.step, n.status]).sort()).toEqual(
+        [
+          [w.first, "INCIDENT_STEP", "EMERGENCY", 1, "QUEUED"],
+          [w.guardian, "INCIDENT_GUARDIAN", "EMERGENCY", null, "QUEUED"],
+        ].sort(),
+      );
+      const step = notes.find((n) => n.type === "INCIDENT_STEP")!;
+      expect(step.title).toBe(`[낙상 의심] ${RECIPIENT_NAME} 님`);
+      expect(step.body).toMatch(/^안방 · \d{2}:\d{2} 감지\. 지금 확인해 주세요\.$/);
+
+      const out = await outboxOf(incident!.id);
+      expect(out.map((o) => [o.queue, (o.envelope as { payload: object }).payload]).sort()).toEqual(
+        [
+          ["EMERGENCY", { notificationId: step.id, step: 1, target: "ASSIGNEE" }],
+          ["EMERGENCY", { notificationId: notes.find((n) => n.type === "INCIDENT_GUARDIAN")!.id, step: null, target: "GUARDIAN" }],
+        ].sort(),
+      );
+      // 커밋 직후 바로 발행했고, 메시지에는 이름이 없다
+      expect(sent).toHaveLength(2);
+      expect(sent.join("")).not.toContain(RECIPIENT_NAME);
+      expect(out.every((o) => (o.envelope as { traceId: string }).traceId === incident!.traceId)).toBe(true);
+      // 보통의 사건 생성만으로는 이력이 생기지 않는다
+      expect(await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incident!.id))).toHaveLength(0);
+    });
+
+    it("보호자 공유 알림이 꺼져 있으면 보호자 알림을 만들지 않는다", async () => {
+      const w = await world({ isGuardianAlertEnabled: false });
+      const res = await post(w.deviceA, fallEvent());
+      const notes = await notificationsOf(res.json().data.incidentId);
+      expect(notes.map((n) => n.type)).toEqual(["INCIDENT_STEP"]);
+    });
+
+    it("서버보다 앞선 확정 시각도 받고, 사건 시각은 서버가 받은 시각이다", async () => {
+      const w = await world();
+      const before = Date.now();
+      const res = await post(w.deviceA, fallEvent({ skewSec: 3600 })); // 기기 시계가 1시간 빠름
+      expect(res.statusCode).toBe(201);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident!.detectedAt.getTime()).toBe(incident!.receivedAt.getTime());
+      expect(incident!.receivedAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
+      expect(incident!.receivedAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+      expect(incident!.confirmedAt!.getTime()).toBeGreaterThan(Date.now() + 3000 * 1000); // 기기 값은 그대로 남김
+    });
+  });
+
+  describe("한 트랜잭션 (사건과 아웃박스 중 한쪽만 저장되는 경우가 없다)", () => {
+    async function withFailingTrigger(table: string, run: () => Promise<void>) {
+      await pool.query(`CREATE OR REPLACE FUNCTION test_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'test failure'; END $$ LANGUAGE plpgsql`);
+      await pool.query(`CREATE TRIGGER test_fail BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION test_fail()`);
+      try {
+        await run();
+      } finally {
+        await pool.query(`DROP TRIGGER test_fail ON ${table}`);
+      }
+    }
+
+    it("아웃박스 저장이 실패하면 사건도 남지 않는다", async () => {
+      const w = await world();
+      await withFailingTrigger("outbox_messages", async () => {
+        expect((await post(w.deviceA, fallEvent())).statusCode).toBe(500);
+      });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(0);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("사건 쪽(좌표) 저장이 실패하면 아웃박스도 남지 않는다", async () => {
+      const w = await world();
+      const before = (await db.select().from(outboxMessages)).length;
+      await withFailingTrigger("incident_clips", async () => {
+        expect((await post(w.deviceA, fallEvent())).statusCode).toBe(500);
+      });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(0);
+      expect((await db.select().from(outboxMessages)).length).toBe(before);
+    });
+  });
+
+  describe("중복과 병합", () => {
+    it("같은 이벤트 ID를 두 번 보내면 두 번째는 200과 처음 응답이고 사건은 1건이다", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const first = await post(w.deviceA, event);
+      const second = await post(w.deviceA, { ...event, sentAt: new Date().toISOString() });
+      expect(first.statusCode).toBe(201);
+      expect(second.statusCode).toBe(200);
+      expect(second.json().data).toEqual(first.json().data);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.eventId, event.eventId))).toHaveLength(1);
+    });
+
+    it("같은 이벤트 ID가 동시에 와도 사건은 1건이다", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const results = await Promise.all([post(w.deviceA, event), post(w.deviceA, event), post(w.deviceA, event)]);
+      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 200, 201]);
+      expect(new Set(results.map((r) => r.json().data.incidentId)).size).toBe(1);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+    });
+
+    it("30초 안에 두 카메라가 감지하면 사건 1건에 카메라 2대가 기록되고, 병합된 이벤트를 다시 보내도 처음 응답이다", async () => {
+      const w = await world();
+      const a = await post(w.deviceA, fallEvent());
+      const eventB = fallEvent();
+      const b = await post(w.deviceB, eventB);
+      expect(b.statusCode).toBe(201);
+      expect(b.json().data).toEqual({ incidentId: a.json().data.incidentId, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      const cams = await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, a.json().data.incidentId));
+      expect(cams.map((c) => c.deviceId).sort()).toEqual([w.deviceA.id, w.deviceB.id].sort());
+      // 병합으로는 알림을 더 만들지 않는다
+      expect(await notificationsOf(a.json().data.incidentId)).toHaveLength(2);
+      const again = await post(w.deviceB, eventB);
+      expect(again.statusCode).toBe(200);
+      expect(again.json().data).toEqual(b.json().data);
+    });
+
+    it("두 카메라가 동시에 보내도 사건은 1건, 카메라는 2대다", async () => {
+      const w = await world();
+      const [a, b] = await Promise.all([post(w.deviceA, fallEvent()), post(w.deviceB, fallEvent())]);
+      expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
+      expect([a.json().data.merged, b.json().data.merged].sort()).toEqual([false, true]);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, incident!.id))).toHaveLength(2);
+    });
+
+    it("30초가 지났어도 체인이 진행 중인 사건이 있으면 새 체인을 만들지 않고 추가 감지로 기록한다", async () => {
+      const w = await world();
+      const a = await post(w.deviceA, fallEvent());
+      const id = a.json().data.incidentId as string;
+      // 30초보다 오래된 2차 단계 사건으로 만듭니다.
+      await pool.query(`UPDATE incidents SET status = 'NOTIFYING_2ND', detected_at = now() - make_interval(secs => $2) WHERE id = $1`, [
+        id,
+        config.incident.merge_window_sec + 60,
+      ]);
+      const outBefore = (await outboxOf(id)).length;
+      const b = await post(w.deviceA, fallEvent());
+      expect(b.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, id))).toHaveLength(2);
+      expect((await outboxOf(id)).length).toBe(outBefore);
+    });
+
+    it("회복 확인 대기 중 낙상이 오면 새 사건이 생기고, 대기 사건은 '새 사건으로 이어짐'과 새 사건 번호를 남기고 끝난다", async () => {
+      const w = await world();
+      const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;
+      await pool.query(`UPDATE incidents SET status = 'RECOVERY_PENDING', chain_stopped_at = now() WHERE id = $1`, [old]);
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.statusCode).toBe(201);
+      const next = res.json().data.incidentId as string;
+      expect(res.json().data.merged).toBe(false);
+      expect(next).not.toBe(old);
+      const [closed] = await db.select().from(incidents).where(eq(incidents.id, old));
+      expect(closed).toMatchObject({ status: "RESOLVED", closeMethod: "NEW_INCIDENT", nextIncidentId: next, closedBy: null });
+      expect(closed!.closedAt).not.toBeNull();
+      const [created] = await db.select().from(incidents).where(eq(incidents.id, next));
+      expect(created).toMatchObject({ status: "NOTIFYING_1ST", previousIncidentId: old });
+      // 끝난 사건의 종료 후처리 메시지(F-INC-07)
+      expect((await outboxOf(old)).map((o) => o.messageType)).toContain("INCIDENT_CLOSED");
+    });
+
+    it("119로 넘어간 사건에는 합치지 않고 새 사건을 만든다", async () => {
+      const w = await world();
+      const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;
+      await pool.query(`UPDATE incidents SET status = 'ESCALATED_119' WHERE id = $1`, [old]);
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.json().data.merged).toBe(false);
+      expect(res.json().data.incidentId).not.toBe(old);
+      const [kept] = await db.select().from(incidents).where(eq(incidents.id, old));
+      expect(kept!.status).toBe("ESCALATED_119");
+    });
+
+    it("진행 중인 장시간 누움 사건에 낙상이 오면 그 사건을 CHAIN으로 바꾸고 1차 알림부터 시작한다", async () => {
+      const w = await world();
+      const [lying] = await db
+        .insert(incidents)
+        .values({
+          displayNo: `LYING-20990101-${randomUUID().slice(0, 4)}`,
+          recipientId: w.recipientId,
+          type: "LYING_LONG",
+          status: "NOTIFYING_2ND",
+          escalationMode: "CONFIRM_ONLY",
+          isTest: false,
+          traceId: randomUUID(),
+          sourceEventId: randomUUID(),
+          detectedAt: new Date(),
+          receivedAt: new Date(),
+          currentStep: 2,
+        })
+        .returning();
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.json().data).toEqual({ incidentId: lying!.id, merged: true, incidentMode: true });
+      const [changed] = await db.select().from(incidents).where(eq(incidents.id, lying!.id));
+      expect(changed).toMatchObject({ escalationMode: "CHAIN", status: "NOTIFYING_1ST", currentStep: 1, timerPhase: "READ" });
+      expect(changed!.timerDueAt!.getTime() - changed!.stepEnteredAt!.getTime()).toBe(config.alert.read_timeout_sec * 1000);
+      expect((await notificationsOf(lying!.id)).map((n) => [n.type, n.step]).sort()).toEqual(
+        [
+          ["INCIDENT_GUARDIAN", null],
+          ["INCIDENT_STEP", 1],
+        ].sort(),
+      );
+      expect((await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, lying!.id))).map((e) => e.kind)).toEqual(["STEP_CHANGED"]);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+    });
+  });
+
+  describe("늦게 도착한 기록과 오래된 기록", () => {
+    const staleSec = config.alert.stale_message_min * 60;
+
+    it("감지·보낸 시각이 11분 차이면 늦은 기록 사건 행이 생기고, 1·2차에게 늦은 기록 알림만 가며 1차 단계 알림은 아직 없다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent({ lateSec: staleSec + 60 }));
+      expect(res.statusCode).toBe(201);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({ status: "NOTIFYING_1ST", timerPhase: "RECHECK", lateBySec: staleSec + 60, currentStep: null, stepEnteredAt: null });
+      expect(incident!.timerDueAt!.getTime() - incident!.receivedAt.getTime()).toBe(config.alert.recheck_sec * 1000);
+      const notes = await notificationsOf(incident!.id);
+      expect(notes.map((n) => [n.userId, n.type, n.step]).sort()).toEqual(
+        [
+          [w.first, "INCIDENT_LATE_RECORD", null],
+          [w.second, "INCIDENT_LATE_RECORD", null],
+        ].sort(),
+      );
+      expect(notes[0]!.title).toBe(`[늦게 도착한 낙상 기록] ${RECIPIENT_NAME} 님`);
+      const out = await outboxOf(incident!.id);
+      expect(out.map((o) => (o.envelope as { payload: { target: string; step: number | null } }).payload)).toEqual([
+        expect.objectContaining({ target: "ASSIGNEE", step: null }),
+        expect.objectContaining({ target: "ASSIGNEE", step: null }),
+      ]);
+      const events = await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incident!.id));
+      expect(events).toMatchObject([{ kind: "LATE_RECORD", detail: { lateBySec: staleSec + 60 } }]);
+    });
+
+    it("쌓여 있던 낙상 이벤트 3건이 한꺼번에 오면 가장 최근 1건만 사건이 되고 좌표는 가장 최근 기록의 것이다", async () => {
+      const w = await world();
+      const late = staleSec + 120;
+      const e1 = fallEvent({ lateSec: late + 300 });
+      const e2 = fallEvent({ lateSec: late + 200 });
+      const e3 = fallEvent({ lateSec: late + 100 }); // 가장 최근
+      const results = [];
+      for (const e of [e2, e3, e1]) {
+        results.push(await post(w.deviceA, e));
+      }
+      expect(results.map((r) => r.statusCode)).toEqual([201, 201, 201]);
+      expect(results.map((r) => r.json().data.merged)).toEqual([false, true, true]);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      const [incident] = await incidentsOf(w.recipientId);
+      const clips = await db.select().from(incidentClips).where(eq(incidentClips.incidentId, incident!.id));
+      expect(clips).toHaveLength(1);
+      expect(clips[0]!.startAt.toISOString()).toBe(e3.payload.clip.startAt);
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, incident!.id))).toHaveLength(3);
+    });
+
+    it("25시간 지난 이벤트는 409 EVENT_TOO_OLD와 보안 이벤트가 남고, 기기 경고와 운영 알림이 간다", async () => {
+      const w = await world();
+      const event = fallEvent({ lateSec: EVENT_TOO_OLD_SEC + 3600 });
+      const res = await post(w.deviceA, event);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("EVENT_TOO_OLD");
+      expect(await incidentsOf(w.recipientId)).toHaveLength(0);
+      const audit = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, "DEVICE_EVENT_TOO_OLD"), eq(auditLogs.targetId, w.deviceA.id)));
+      expect(audit).toMatchObject([{ actorType: "DEVICE", actorId: w.deviceA.id, targetType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId } }]);
+      const [device] = await db.select().from(devices).where(eq(devices.id, w.deviceA.id));
+      expect(device!.warnings).toHaveProperty("FALL_EVENT_REJECTED");
+      expect(opsAlerts).toEqual([expect.objectContaining({ kind: "FALL_RECORD_REJECTED", subjectId: w.deviceA.id, reason: "EVENT_TOO_OLD" })]);
+      // 같은 기록을 다시 보내도 보안 이벤트는 한 줄
+      await post(w.deviceA, event);
+      expect(
+        await db
+          .select()
+          .from(auditLogs)
+          .where(and(eq(auditLogs.action, "DEVICE_EVENT_TOO_OLD"), eq(auditLogs.targetId, w.deviceA.id))),
+      ).toHaveLength(1);
+    });
+  });
+
+  describe("서버 최종 확인 (MISMATCH)", () => {
+    it("점수와 특징값이 맞지 않으면 사건은 만들되 MISMATCH와 보안 이벤트가 남는다", async () => {
+      const w = await world();
+      const event = fallEvent({ score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } });
+      const res = await post(w.deviceA, event);
+      expect(res.statusCode).toBe(201);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({ verification: "MISMATCH", status: "NOTIFYING_1ST" });
+      const audit = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, w.deviceA.id)));
+      expect(audit).toMatchObject([{ actorType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId, incidentId: incident!.id, reasons: ["SCORE_BELOW_THRESHOLD"] } }]);
+      expect(opsAlerts).toEqual([]);
+    });
+
+    it("직전 버전 설정으로 계산한 이벤트는 MISMATCH가 아니고, 보관에 없는 버전은 MISMATCH와 설정 오래됨이 남는다", async () => {
+      versions.set("v-previous", { ...fall, score_threshold: fall.weight_hip_drop });
+      const onlyHipDrop = { torsoAngleChangeDeg: 0, boxRatioFlipped: false, stillSec: 0 };
+      const w1 = await world();
+      await post(w1.deviceA, fallEvent({ score: fall.weight_hip_drop, features: onlyHipDrop, configVersion: "v-previous" }));
+      expect((await incidentsOf(w1.recipientId))[0]!.verification).toBe("OK");
+
+      const w2 = await world();
+      await post(w2.deviceA, fallEvent({ configVersion: "v-unknown" }));
+      expect((await incidentsOf(w2.recipientId))[0]!.verification).toBe("MISMATCH");
+      const [device] = await db.select().from(devices).where(eq(devices.id, w2.deviceA.id));
+      expect(device!.warnings).toHaveProperty("CONFIG_STALE");
+    });
+
+    it("같은 기기에서 MISMATCH가 연속 2건이면 운영 알림(기기 번호만)이 간다", async () => {
+      const w = await world();
+      const bad = () => fallEvent({ score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } });
+      await post(w.deviceA, bad());
+      await post(w.deviceA, fallEvent()); // 정상 1건이 끼면 연속이 끊긴다
+      await post(w.deviceA, bad());
+      expect(opsAlerts).toEqual([]);
+      await post(w.deviceA, bad());
+      expect(opsAlerts).toEqual([expect.objectContaining({ kind: "SCORE_MISMATCH_REPEATED", subjectId: w.deviceA.id })]);
+      expect(JSON.stringify(opsAlerts)).not.toContain(RECIPIENT_NAME);
+    });
+  });
+
+  describe("거부", () => {
+    it("폐기된 토큰은 401 DEVICE_TOKEN_REVOKED, 서명이 틀린 토큰은 401이고 사건이 생기지 않는다", async () => {
+      const w = await world();
+      await pool.query(`UPDATE devices SET status = 'REVOKED', revoked_at = now() WHERE id = $1`, [w.deviceA.id]);
+      const revoked = await post(w.deviceA, fallEvent());
+      expect(revoked.statusCode).toBe(401);
+      expect(revoked.json().error.code).toBe("DEVICE_TOKEN_REVOKED");
+      const forged = await post({ id: w.deviceB.id, token: signDeviceToken({ deviceId: w.deviceB.id, tokenId: "x" }, SECRET) }, fallEvent());
+      expect(forged.statusCode).toBe(401);
+      expect(forged.json().error.code).toBe("AUTH_TOKEN_INVALID");
+      const otherDevice = await post({ id: w.deviceB.id, token: w.deviceA.token }, fallEvent());
+      expect(otherDevice.statusCode).toBe(401);
+      const none = await app.inject({ method: "POST", url: `/api/v1/devices/${w.deviceB.id}/events`, payload: fallEvent() });
+      expect(none.statusCode).toBe(401);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(0);
+    });
+
+    it("INACTIVE 대상자 기기의 이벤트는 409 RECIPIENT_NOT_ACTIVE이고 사건이 없으며 기기 경고가 남는다", async () => {
+      const w = await world({ status: "INACTIVE" });
+      const res = await post(w.deviceA, { not: "even valid" }); // 대상자 검사가 형식 검사보다 먼저
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("RECIPIENT_NOT_ACTIVE");
+      const ok = await post(w.deviceA, fallEvent());
+      expect(ok.json().error.code).toBe("RECIPIENT_NOT_ACTIVE");
+      expect(await incidentsOf(w.recipientId)).toHaveLength(0);
+      const [device] = await db.select().from(devices).where(eq(devices.id, w.deviceA.id));
+      expect(device!.warnings).toHaveProperty("FALL_EVENT_REJECTED");
+      expect(opsAlerts.map((a) => a.reason)).toContain("RECIPIENT_NOT_ACTIVE");
+    });
+
+    it("형식이 틀리면 400 VALIDATION_FAILED이고 낙상 기록 거부로 남는다", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const res = await post(w.deviceA, { ...event, payload: { ...event.payload, score: "high" } });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("VALIDATION_FAILED");
+      expect(JSON.stringify(res.json().error.details)).toContain("payload.score");
+      expect(opsAlerts).toEqual([expect.objectContaining({ kind: "FALL_RECORD_REJECTED", reason: "VALIDATION_FAILED" })]);
+    });
+
+    it("낙상이 아닌 감지 이벤트는 아직 받지 않고 503으로 다시 보내게 한다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, {
+        eventId: randomUUID(),
+        type: "ACTIVITY_BATCH",
+        occurredAt: new Date().toISOString(),
+        sentAt: new Date().toISOString(),
+        configVersion: "v-current",
+        payload: {
+          hourStart: new Date().toISOString(),
+          buckets: Array.from({ length: 60 }, () => ({ standingSec: 0, sittingSec: 0, lyingSec: 0, absentSec: 60, activityIndex: 0 })),
+          cancelledFallCandidates: 0,
+        },
+      });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error.code).toBe("SERVICE_NOT_READY");
+    });
+  });
+
+  describe("테스트 표시 (서버가 붙임)", () => {
+    it("데모 모드 허용 기기의 사건에만 테스트 표시가 있고, 기기가 보낸 테스트 값은 무시한다", async () => {
+      const demo = await world({ isDemo: true });
+      await post(demo.deviceA, fallEvent({ extra: { isTest: false } }));
+      expect((await incidentsOf(demo.recipientId))[0]!.isTest).toBe(true);
+      const real = await world();
+      await post(real.deviceA, fallEvent({ extra: { isTest: true } }));
+      expect((await incidentsOf(real.recipientId))[0]!.isTest).toBe(false);
+    });
+  });
+
+  it("표시 번호는 날짜별 순번이다", async () => {
+    const w = await world();
+    await post(w.deviceA, fallEvent());
+    const rows = await db.select({ displayNo: incidents.displayNo }).from(incidents).orderBy(desc(incidents.createdAt)).limit(1);
+    expect(rows[0]!.displayNo).toMatch(/^FALL-\d{8}-\d{4}$/);
+  });
+});
