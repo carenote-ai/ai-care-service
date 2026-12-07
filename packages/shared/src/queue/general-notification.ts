@@ -1,0 +1,112 @@
+import { idempotencyKey, NotificationType } from "@ai-care/contracts";
+import { eq } from "drizzle-orm";
+import { notificationEvents, notifications, pushTokens } from "../db/schema/index.js";
+import { createEnvelope, OutboxInputError } from "./envelope.js";
+import type { OutboxContext } from "./outbox.js";
+
+// 일반 알림 요청 함수 (이슈 #85 할 일 10번, 명세 F-NTF-01·F-NTF-02, 부록 B 185번).
+// 계정 승인, 배정 변경, 기기 끊김, 보고서·문서 알림처럼 일반 푸시를 보내는 이슈는 모두 이 함수를 부릅니다.
+// 실제 FCM 발송은 #98 워커가 합니다.
+
+/** 일반 채널로 보내는 알림 종류와 가리키는 대상(명세 5장 알림 종류별 도착 화면 표). */
+export const GENERAL_NOTIFICATIONS = {
+  INCIDENT_RECOVERED: { reference: ["incident"], title: "움직임이 확인되었습니다", body: "사건 화면에서 상태를 확인해 주세요." },
+  INCIDENT_NOT_RESUMED: { reference: ["incident"], title: "자동으로 이어 가지 않은 사건이 있습니다", body: "사건 화면에서 확인해 주세요." },
+  CONTACT_VIEW_ENDING: { reference: ["incident"], title: "연락처 열람이 곧 끝납니다", body: "필요하면 열람을 연장해 주세요." },
+  INCIDENT_CLOSED: { reference: ["incident"], title: "사건이 종료되었습니다", body: "사건 기록에서 결과를 확인할 수 있습니다." },
+  REPORT_PENDING: { reference: ["report"], title: "검토할 보고서가 있습니다", body: "보고서를 확인하고 승인하거나 반려해 주세요." },
+  REPORT_REJECTED: { reference: ["report"], title: "보고서가 반려되었습니다", body: "반려 사유를 확인하고 보완해 주세요." },
+  REPORT_DELIVERED: { reference: ["report"], title: "보고서가 전달되었습니다", body: "전달된 보고서를 확인할 수 있습니다." },
+  VISIT_FLAG: { reference: ["visitLog"], title: "확인이 필요한 안부확인 기록이 있습니다", body: "기록을 확인해 주세요." },
+  VISIT_LOG_CHANGED: { reference: ["visitLog"], title: "안부확인 기록이 변경되었습니다", body: "변경된 기록을 확인해 주세요." },
+  DOCUMENT_EXTRACTED: { reference: ["visitLog", "recipient"], title: "문서 내용을 읽었습니다", body: "읽어 낸 내용을 확인해 주세요." },
+  DEVICE_OFFLINE: { reference: ["recipient"], title: "기기 연결이 끊겼습니다", body: "감지 기기의 연결 상태를 확인해 주세요." },
+  ASSIGNMENT_CHANGED: { reference: ["recipient"], title: "담당 대상자가 바뀌었습니다", body: "대상자 목록에서 확인해 주세요." },
+  ACCOUNT_APPROVED: { reference: [], title: "가입이 승인되었습니다", body: "로그인해서 서비스를 쓸 수 있습니다." },
+  SESSION_EXPIRING: { reference: [], title: "로그인이 곧 만료됩니다", body: "계속 쓰려면 다시 로그인해 주세요." },
+} as const satisfies Partial<
+  Record<NotificationType, { reference: readonly ReferenceKind[]; title: string; body: string }>
+>;
+
+export type GeneralNotificationType = keyof typeof GENERAL_NOTIFICATIONS;
+export type ReferenceKind = "incident" | "report" | "visitLog" | "recipient";
+
+export interface GeneralNotificationInput {
+  /** 받는 사람(사용자 ID) */
+  userId: string;
+  type: GeneralNotificationType;
+  /** 알림이 가리키는 대상. 종류마다 허용하는 대상이 정해져 있습니다. */
+  reference: { kind: ReferenceKind; id: string } | null;
+  traceId: string;
+}
+
+export interface GeneralNotificationResult {
+  notificationId: string;
+  /** 푸시 토큰이 있어 `PUSH_SEND` 아웃박스를 만들었는지. 없으면 `notifications` 행만 있습니다. */
+  isPushQueued: boolean;
+}
+
+const REFERENCE_COLUMN = {
+  incident: "incidentId",
+  report: "reportId",
+  visitLog: "visitLogId",
+  recipient: "recipientId",
+} as const satisfies Record<ReferenceKind, "incidentId" | "reportId" | "visitLogId" | "recipient" | "recipientId">;
+
+/**
+ * `notifications` 행(일반 채널)과 아웃박스 `PUSH_SEND`(보고서 큐, `target` `GENERAL`)를 호출한 쪽 트랜잭션 안에서 함께 만듭니다.
+ * 받는 사람에게 푸시 토큰이 없으면 `notifications` 행만 만들고(앱의 알림 목록에 보이도록) 아웃박스는 만들지 않습니다(G-50).
+ * 커밋한 뒤 `outbox.publishNow(ctx.pendingIds)`를 부르거나, `outbox.transaction` 안에서 부르면 자동으로 보냅니다.
+ */
+export async function requestGeneralNotification(
+  ctx: OutboxContext,
+  input: GeneralNotificationInput,
+): Promise<GeneralNotificationResult> {
+  const template = GENERAL_NOTIFICATIONS[input.type];
+  if (!template) {
+    throw new OutboxInputError("일반 채널로 보내는 알림 종류가 아닙니다");
+  }
+  const allowed = template.reference as readonly ReferenceKind[];
+  if (input.reference === null ? allowed.length > 0 : !allowed.includes(input.reference.kind)) {
+    throw new OutboxInputError("이 알림 종류가 가리킬 수 없는 대상입니다");
+  }
+
+  const { tx } = ctx;
+  const [created] = await tx
+    .insert(notifications)
+    .values({
+      userId: input.userId,
+      type: input.type,
+      channel: "GENERAL",
+      status: "QUEUED",
+      title: template.title,
+      body: template.body,
+      ...(input.reference ? { [REFERENCE_COLUMN[input.reference.kind]]: input.reference.id } : {}),
+    })
+    .returning({ id: notifications.id });
+  if (!created) {
+    throw new Error("알림 행을 만들지 못했습니다");
+  }
+  await tx.insert(notificationEvents).values({
+    notificationId: created.id,
+    status: "QUEUED",
+    occurredAt: new Date(),
+    source: "API",
+  });
+
+  const [token] = await tx.select({ id: pushTokens.id }).from(pushTokens).where(eq(pushTokens.userId, input.userId)).limit(1);
+  if (!token) {
+    return { notificationId: created.id, isPushQueued: false };
+  }
+  await ctx.enqueue({
+    queue: "REPORT",
+    message: createEnvelope({
+      type: "PUSH_SEND",
+      idempotencyKey: idempotencyKey.pushSend(created.id),
+      traceId: input.traceId,
+      incidentId: input.reference?.kind === "incident" ? input.reference.id : null,
+      payload: { notificationId: created.id, step: null, target: "GENERAL" },
+    }),
+  });
+  return { notificationId: created.id, isPushQueued: true };
+}
