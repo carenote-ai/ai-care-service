@@ -53,6 +53,9 @@ JSON 필드는 camelCase, 선택지 값은 UPPER_SNAKE_CASE입니다. 원문(PDF
 | `callResult` | `ANSWERED`=수신, `MISSED`=미수신 |
 | `voiceAbnormality` | `NONE`=없음, `SLURRED`=발음 어눌, `DELAYED`=반응 지연, `OTHER`=기타 |
 
+- `addressConfirmed`(주소 확인 "주소가 맞습니까")는 선택지가 아니라 `true`(예)·`false`(아니오)·`null`(입력 안 함)입니다. 필수가 아니며 0.2-draft에서 더했습니다(명세 부록 B 111번).
+- 입력 항목 정의의 원본은 `packages/contracts`(`visit-log`)로 옮겼습니다. `schema/visit_log.schema.json`은 평가 세트가 쓰는 사본이고, contracts의 테스트가 두 정의의 필드와 선택지가 같은지 확인합니다.
+
 ## 채점 시 주의
 
 - `memo`는 원문 그대로 비교합니다. 줄바꿈과 앞뒤 공백 차이는 무시합니다.

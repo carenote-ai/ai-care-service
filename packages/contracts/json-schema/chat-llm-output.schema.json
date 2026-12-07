@@ -1,0 +1,32 @@
+{
+  "$id": "ai-care/contracts/chat-llm-output.schema.json",
+  "title": "chat-llm-output",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sentences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "chunkIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "text",
+          "chunkIds"
+        ]
+      }
+    }
+  },
+  "required": [
+    "sentences"
+  ]
+}

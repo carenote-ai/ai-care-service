@@ -1,0 +1,159 @@
+{
+  "$id": "ai-care/contracts/dashboard-item.schema.json",
+  "title": "dashboard-item",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "level": {
+      "type": "string",
+      "enum": [
+        "DANGER",
+        "CAUTION",
+        "NORMAL"
+      ]
+    },
+    "badges": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "INCIDENT_ACTIVE",
+          "INCIDENT_UNOBSERVED",
+          "RECOVERY_PENDING",
+          "ESCALATED_119",
+          "LYING_CHECK",
+          "DEVICE_OFFLINE",
+          "TOO_DARK",
+          "VISIT_FLAG",
+          "FALSE_CALL_WARNING"
+        ]
+      }
+    },
+    "lastMotionAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hasVisitLogToday": {
+      "type": "boolean"
+    },
+    "devices": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "offline": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tooDark": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "total",
+        "offline",
+        "tooDark"
+      ],
+      "additionalProperties": {}
+    },
+    "activeIncident": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "FALL",
+                "HELP_REQUEST",
+                "LYING_LONG"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "NOTIFYING_1ST",
+                "NOTIFYING_2ND",
+                "RECOVERY_PENDING",
+                "ESCALATED_119",
+                "RESOLVED",
+                "DISMISSED"
+              ]
+            },
+            "nextPhase": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "READ",
+                    "ACTION",
+                    "RECHECK",
+                    "UNOBSERVED",
+                    "CALL_HOLD",
+                    "RECOVERY_RENOTICE",
+                    "CALL_RETRY",
+                    "CAP_DEFERRED",
+                    "DISPATCH_CHECK",
+                    "CLOSE_CHECK",
+                    "HELP_GRACE"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "status",
+            "nextPhase"
+          ],
+          "additionalProperties": {}
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "level",
+    "badges",
+    "lastMotionAt",
+    "hasVisitLogToday",
+    "devices",
+    "activeIncident"
+  ],
+  "additionalProperties": {}
+}

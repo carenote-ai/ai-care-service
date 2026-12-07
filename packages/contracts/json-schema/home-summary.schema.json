@@ -1,0 +1,45 @@
+{
+  "$id": "ai-care/contracts/home-summary.schema.json",
+  "title": "home-summary",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "activeIncidents": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "supplementRequests": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "pendingExtractions": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "pendingReports": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "unreadNotifications": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "isPushReachable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "activeIncidents",
+    "supplementRequests",
+    "pendingExtractions",
+    "pendingReports",
+    "unreadNotifications",
+    "isPushReachable"
+  ],
+  "additionalProperties": {}
+}

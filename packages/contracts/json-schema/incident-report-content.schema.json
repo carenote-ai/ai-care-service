@@ -1,0 +1,158 @@
+{
+  "$id": "ai-care/contracts/incident-report-content.schema.json",
+  "title": "incident-report-content",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "agency": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "recipient": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "environment": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "accident": {
+      "type": "object",
+      "properties": {
+        "accidentTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "place": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "foundAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "foundBy": {
+          "type": "string"
+        },
+        "timeline": {
+          "type": "array",
+          "items": {}
+        },
+        "actions": {
+          "type": "array",
+          "items": {}
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "AUTO",
+                    "INPUT",
+                    "AI"
+                  ]
+                }
+              },
+              "required": [
+                "text",
+                "source"
+              ],
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hospital": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "guardianContactResult": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "accidentTypes",
+        "place",
+        "occurredAt",
+        "cause",
+        "foundAt",
+        "foundBy",
+        "timeline",
+        "actions",
+        "plan",
+        "hospital",
+        "guardianContactResult"
+      ],
+      "additionalProperties": {}
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "judgement": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "result": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "guardian": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    }
+  },
+  "required": [
+    "summary",
+    "agency",
+    "recipient",
+    "environment",
+    "accident",
+    "evidence",
+    "judgement",
+    "result",
+    "guardian"
+  ],
+  "additionalProperties": {}
+}
