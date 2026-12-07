@@ -147,13 +147,14 @@ ai-care-deploy/
 3. `infra/scripts/argocd-repo-secret.sh`: 저장소 읽기 키를 넣음. 그 전까지 루트 앱은 "저장소 접근 실패"로 재시도하며 기다립니다
 4. ArgoCD가 wave 순서대로 설치. 루트 앱 `Synced/Healthy` 확인
 
-**밤 (ALB 찌꺼기 방지가 핵심)**
-1. Ingress를 가진 앱(`services`, `hello`, Grafana가 든 `kube-prometheus-stack`)을 먼저 지움
-2. **ALB·대상 그룹이 사라졌는지 확인**. LB Controller가 살아 있어야 ALB를 지우므로, 루트 앱을 한 번에 지우면 LB Controller가 먼저 사라져 ALB가 남을 수 있습니다
+**밤 (ALB 찌꺼기 방지가 핵심)** — `infra/scripts/teardown.sh`가 이 순서대로 한 번에 합니다(12/7)
+0. **루트 앱 자동 동기화를 끔.** selfHeal이 켜져 있으면 지운 하위 앱을 루트 앱이 바로 다시 만듭니다
+1. Ingress를 가진 앱(`services`, `hello`, Grafana가 든 `kube-prometheus-stack`)을 먼저 지움. 스크립트는 Ingress의 ArgoCD 추적 annotation(`argocd.argoproj.io/tracking-id`)에서 앱 이름을 찾습니다
+2. **ALB·대상 그룹이 사라졌는지 확인**. LB Controller가 살아 있어야 ALB를 지우므로, 루트 앱을 한 번에 지우면 LB Controller가 먼저 사라져 ALB가 남을 수 있습니다. 스크립트는 `elbv2.k8s.aws/cluster=ai-care` 태그가 붙은 ALB·대상 그룹·보안 그룹이 0개가 될 때까지 기다립니다(10분 제한)
 3. 루트 앱 삭제(모든 앱에 `resources-finalizer.argocd.argoproj.io`가 있어 하위 리소스도 지워짐)
-4. `terraform destroy`(ephemeral) → RDS 정지
+4. `terraform destroy`(ephemeral) → RDS 정지(`--keep-rds`면 건너뜀)
 
-1단계 시험에서 이 순서를 손으로 확인하고, `ci` 모듈이 스크립트로 옮깁니다.
+사람이 실행할 때는 destroy 확인을 묻고, `ci` 모듈 워크플로는 `--yes`로 부릅니다. 이미 끝난 단계는 건너뛰므로 중간에 멈추면 다시 실행합니다.
 
 **wave는 만드는 순서만 정합니다.** 루트 앱은 하위 앱이 Healthy가 될 때까지 기다리지 않습니다(argocd-cm에 Application health 설정 없음). 앞 wave 앱이 준비되어야 하는 앱(LB Controller → cert-manager)은 `retry`로 기다립니다.
 
