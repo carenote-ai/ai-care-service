@@ -46,3 +46,13 @@ export const HEADERS = {
   /** 로그인 전 긴급 띠 조회의 `ackToken` (부록 B 190번, 보안 확인 전). */
   ACK_TOKEN: "X-Ack-Token",
 } as const;
+
+/**
+ * 커서 방식 목록의 쿼리 (규약 5-3, 명세 6장 1). `?cursor=…&limit=20`, 최대 100. 오프셋은 쓰지 않습니다.
+ * 다음 쪽은 응답의 `meta.nextCursor`로 줍니다. 쿼리 값은 문자열로 오므로 `limit`은 숫자로 바꿔 읽습니다.
+ */
+export const CursorQuery = z.object({
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type CursorQuery = z.infer<typeof CursorQuery>;

@@ -12,6 +12,16 @@ import { Mock119Message } from "./data/mock-119.js";
 import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
 import { VISIT_LOG_SCHEMA_VERSION, VisitLogFields } from "./visit-log/index.js";
+import {
+  RecipientAdminDetail,
+  RecipientAssignment,
+  RecipientAssignmentsReplaceRequest,
+  RecipientCreateRequest,
+  RecipientDetail,
+  RecipientListItem,
+  RecipientUpdateRequest,
+} from "./recipients/index.js";
+import { UserListItem } from "./users/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -41,6 +51,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "token-refresh-response": TokenRefreshResponse,
   "logout-request": LogoutRequest,
   me: Me,
+  "recipient-list-item": RecipientListItem,
+  "recipient-detail": RecipientDetail,
+  "recipient-admin-detail": RecipientAdminDetail,
+  "recipient-create-request": RecipientCreateRequest,
+  "recipient-update-request": RecipientUpdateRequest,
+  "recipient-assignment": RecipientAssignment,
+  "recipient-assignments-replace-request": RecipientAssignmentsReplaceRequest,
+  "user-list-item": UserListItem,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

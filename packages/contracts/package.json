@@ -35,6 +35,14 @@
       "types": "./dist/auth/index.d.ts",
       "default": "./dist/auth/index.js"
     },
+    "./recipients": {
+      "types": "./dist/recipients/index.d.ts",
+      "default": "./dist/recipients/index.js"
+    },
+    "./users": {
+      "types": "./dist/users/index.d.ts",
+      "default": "./dist/users/index.js"
+    },
     "./json-schema/*": "./json-schema/*"
   },
   "scripts": {
