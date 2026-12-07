@@ -1,0 +1,537 @@
+import type { EmergencyCallTrigger, IncidentStatus, Step } from "@ai-care/contracts";
+import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import type { AuditFallbackInfo } from "../audit/fallback.js";
+import { withEmergencyAudit } from "../audit/fallback.js";
+import type { AuditLog } from "../audit/log.js";
+import type { DetectionConfig } from "../config/schema.js";
+import type { FieldCipher } from "../crypto/field-cipher.js";
+import { CLOSED_INCIDENT_STATUSES, emergencyCalls, guardians, incidents, notifications, recipientAssignments, recipients } from "../db/schema/index.js";
+import type { IncidentRow } from "../escalation/phase-registry.js";
+import { dbNow } from "../escalation/timers.js";
+import { recordIncidentEvent } from "../incident/incident-events.js";
+import { requestIncidentNotification } from "../incident/incident-notification.js";
+import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../incident/notification-templates.js";
+import type { Logger } from "../logger.js";
+import { requestNoResponseNotifications } from "../notification/no-response.js";
+import type { SendOpsAlert } from "../ops-alert/send.js";
+import type { Outbox, OutboxContext } from "../queue/outbox.js";
+import type { NotifyIncidentUpdated } from "../realtime/incident-updated.js";
+import { adminCallLink, renderMock119Message } from "./message.js";
+import type { Mock119SendResult, Mock119Transport } from "./webhook.js";
+
+// 119 접수 공통 함수 (명세 03 F-ESC-03 5번 처리 순서 2~5단계, F-ESC-07, 이슈 #104).
+// API 서버, 긴급 워커, DLQ 처리기가 같은 함수를 부릅니다. 담당자가 고른 `CALL_119`(#108)도 접수 기록과 호출만 이 함수를 씁니다(상태 전이는 부르는 쪽).
+//
+//   1단계(상한 확인): 비워 둡니다. #105가 `gate`로 채웁니다.
+//   2단계: 조건부 업데이트 `NOTIFYING_2ND` → `ESCALATED_119`. 바뀐 행이 없으면 끝납니다(두 번 불러도 한 번).
+//          이미 `RESOLVED`인 사건(출동 확인 끝의 119, 담당자의 `CALL_119`)과 도움 요청(만들 때 이미 `ESCALATED_119`)은 상태를 그대로 두고 3단계부터 합니다.
+//   3단계: 접수 기록(`emergency_calls`, 사건당 1건) + 신고 내용 암호화 → Discord 119 채널 호출. 주소 복호화는 이 함수 안에서만 하고 감사 로그 주체는 "시스템"입니다.
+//   4단계: 접수 결과를 받은 뒤에만 "119 신고됨(모의)"을 보냅니다. 접수되지 않으면 `EMERGENCY_CALL_FAILED`를 담당자와 보호자에게 보내고,
+//          운영 알림을 한 번 보내며, 사건 상태는 `ESCALATED_119`로 두고 다음 동작을 `CALL_RETRY`로 둡니다. DLQ로 보내지 않습니다.
+//   5단계: 로그(사건 ID·추적 ID·사유·시도 횟수. 개인정보 없음).
+//
+// DB 잠금과 외부 호출을 한 트랜잭션에 묶지 않습니다(호출은 최대 22초가 걸립니다). 두 단계로 나눕니다:
+//   (가) 트랜잭션: 사건 잠금 → 2단계 → 기록 → 커밋.  (나) 커밋 뒤: 호출 → 트랜잭션: 결과·알림·다음 동작 → 커밋.
+// (가)와 (나) 사이에 프로그램이 멈춰도 사건에 다음 동작 `CALL_RETRY`가 저장돼 있어 주기 점검(#107)이 접수만 다시 시도합니다.
+
+/**
+ * 긴급 큐의 메시지 가시성(초). 명세 F-ESC-07 4번의 30초이고 인프라(`infra/terraform/persistent/sqs.tf`, 로컬 `elasticmq.conf`)가 정합니다.
+ * 설정 파일에 키가 없어 값을 코드에 둡니다(키를 지어내지 않음). 키를 둘지는 PR 본문 "확인이 필요한 점"에 적었습니다.
+ */
+export const EMERGENCY_QUEUE_VISIBILITY_SEC = 30;
+
+export interface EmergencyCallPolicy {
+  /** 처음 포함해 보내 보는 횟수 (`alert.send_retry_count`) */
+  attempts: number;
+  /** 시도 사이의 대기(초) (`alert.send_retry_delays_sec`). 길이는 `attempts - 1` */
+  delaysSec: readonly number[];
+  /** 한 번 부르는 제한시간(초) (`alert.mock119_timeout_sec`) */
+  timeoutSec: number;
+  /** 긴급 큐 가시성(초). 이 안에 호출이 끝나야 같은 메시지를 다른 워커가 다시 집지 않습니다. */
+  visibilitySec: number;
+}
+
+/** 숫자는 설정 파일에서만 읽습니다. 가시성만 설정 키가 없어 상수입니다. */
+export function emergencyCallPolicyFromConfig(config: Pick<DetectionConfig, "alert">): EmergencyCallPolicy {
+  return {
+    attempts: config.alert.send_retry_count,
+    delaysSec: config.alert.send_retry_delays_sec,
+    timeoutSec: config.alert.mock119_timeout_sec,
+    visibilitySec: EMERGENCY_QUEUE_VISIBILITY_SEC,
+  };
+}
+
+/** 모두 실패할 때까지 걸리는 최대 시간(초): 시도마다 제한시간 + 시도 사이 대기. 22초가 나와야 합니다(5 + 2 + 5 + 5 + 5). */
+export function worstCaseCallSec(policy: EmergencyCallPolicy): number {
+  return policy.attempts * policy.timeoutSec + policy.delaysSec.reduce((sum, sec) => sum + sec, 0);
+}
+
+/** 1단계(상한 확인) 자리. `proceed: false`면 아무것도 바꾸지 않고 끝납니다. 이 이슈는 비워 두고 #105가 채웁니다. */
+export type EmergencyCallGate = (
+  ctx: OutboxContext,
+  input: { incident: IncidentRow; trigger: EmergencyCallTrigger; now: Date },
+) => Promise<{ proceed: true } | { proceed: false; reason: string }>;
+
+export interface EmergencyCallClock {
+  /** 지난 시간을 재는 시계(밀리초). 시험에서 가짜 시계로 바꿉니다. */
+  nowMs(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+const realClock: EmergencyCallClock = {
+  nowMs: () => performance.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+export interface EmergencyCallDeps {
+  policy: EmergencyCallPolicy;
+  transport: Mock119Transport;
+  /** 주소 복호화(`purpose=address`)와 신고 내용 암호화(`purpose=emergency_call`) */
+  cipher: Pick<FieldCipher, "encrypt" | "decrypt">;
+  audit: AuditLog;
+  /** 감사 로그 저장을 기다리는 시간(밀리초). `emergencyAuditPolicyFromConfig(config).timeoutMs` */
+  auditTimeoutMs: number;
+  /** 비상 기록이 남을 때 부릅니다(운영 알림). */
+  onAuditFallback?: (info: AuditFallbackInfo) => void | Promise<void>;
+  sendOpsAlert: SendOpsAlert;
+  logger: Logger;
+  /** `AD-061` 링크의 기본 주소(`ADMIN_WEB_BASE_URL`) */
+  adminWebBaseUrl: string;
+  notifyIncidentUpdated?: NotifyIncidentUpdated;
+  /** 1단계 자리(#105) */
+  gate?: EmergencyCallGate;
+  clock?: EmergencyCallClock;
+}
+
+export interface EmergencyCallRequest {
+  incidentId: string;
+  trigger: EmergencyCallTrigger;
+}
+
+export type EmergencyCallNoChange =
+  | "NOT_FOUND"
+  /** 2단계의 조건(`NOTIFYING_2ND`)이 아님: 이미 119로 넘어갔거나 다른 처리가 끝냈습니다. */
+  | "NOT_IN_STEP"
+  | "ALREADY_REPORTED"
+  | "ALREADY_ACCEPTED"
+  /** 1단계(상한 확인)가 보류함 */
+  | "HELD"
+  /** 다른 곳이 지금 호출 중 */
+  | "IN_FLIGHT"
+  | "NO_RECORD";
+
+export type EmergencyCallResult =
+  | { kind: "ACCEPTED"; incidentId: string; acceptNo: string | null; attempts: number }
+  | { kind: "FAILED"; incidentId: string; reason: string; attempts: number }
+  | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange };
+
+export interface EmergencyCall {
+  /** 2~5단계. 접수 기록이 이미 있거나 상태 조건이 맞지 않으면 아무것도 하지 않습니다. */
+  report(outbox: Outbox, request: EmergencyCallRequest): Promise<EmergencyCallResult>;
+  /**
+   * 접수만 다시 시도합니다(`CALL_RETRY`, 주기 점검 #107이 부름). 상태는 바꾸지 않고, 접수 기록이 있고 아직 접수되지 않았을 때만 보냅니다.
+   * 성공하면 그때 "119 신고됨(모의)"을 보냅니다.
+   */
+  retryAcceptance(outbox: Outbox, request: { incidentId: string }): Promise<EmergencyCallResult>;
+}
+
+/** 상태 전이를 이 함수가 하지 않는 접수 사유: 도움 요청은 만들 때 이미 `ESCALATED_119`이고, 담당자의 `CALL_119`는 부르는 쪽이 사건을 끝냅니다. */
+const NO_TRANSITION: readonly EmergencyCallTrigger[] = ["HELP_REQUEST", "MANUAL"];
+
+const SITUATION_LABEL = {
+  NO_RESPONSE: "무응답",
+  PUSH_FAILED: "알림 발송 실패",
+  MANUAL: "담당자 요청",
+  HELP_REQUEST: "도움 요청 버튼",
+  UNOBSERVED: "상태를 볼 수 없음",
+} as const satisfies Record<EmergencyCallTrigger, string>;
+
+const TYPE_LABEL = { FALL: "낙상 의심", HELP_REQUEST: "도움 요청", LYING_LONG: "장시간 누움" } as const satisfies Record<IncidentRow["type"], string>;
+
+const CLOSED: IncidentStatus[] = [...CLOSED_INCIDENT_STATUSES];
+
+function ageAt(birthDate: string, at: Date): number {
+  const birth = new Date(`${birthDate}T00:00:00Z`);
+  let age = at.getUTCFullYear() - birth.getUTCFullYear();
+  if (at.getUTCMonth() < birth.getUTCMonth() || (at.getUTCMonth() === birth.getUTCMonth() && at.getUTCDate() < birth.getUTCDate())) {
+    age -= 1;
+  }
+  return age;
+}
+
+/** 로그·사건 이력·운영 알림에 쓸 수 있는 코드 모양(대문자·숫자·밑줄). 모르는 모양이면 일반 코드로 바꿉니다. */
+function safeReason(reason: string): string {
+  return /^[A-Z][A-Z0-9_]{1,63}$/.test(reason) ? reason : "CALL_FAILED";
+}
+
+export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
+  const { policy, transport, logger } = deps;
+  const clock = deps.clock ?? realClock;
+  if (!Number.isInteger(policy.attempts) || policy.attempts < 1 || policy.delaysSec.length !== policy.attempts - 1) {
+    throw new Error("policy: 간격 수는 시도 횟수보다 하나 적어야 합니다");
+  }
+  // 같은 메시지를 다른 긴급 워커가 다시 집지 않도록 모든 시도가 긴급 큐 가시성보다 짧아야 합니다(F-ESC-07 4번).
+  if (!(worstCaseCallSec(policy) < policy.visibilitySec)) {
+    throw new Error("모의 119 호출의 최대 소요 시간이 긴급 큐 가시성보다 짧아야 합니다");
+  }
+  // 이전 호출이 아직 돌고 있다고 보는 시간(초): 가시성 + 429 대기 뒤 마지막 시도의 제한시간.
+  const inFlightSec = policy.visibilitySec + policy.timeoutSec;
+
+  // ---- 3단계 (가): 접수 기록 ----
+
+  async function buildPayload(ctx: OutboxContext, incident: IncidentRow, trigger: EmergencyCallTrigger): Promise<string> {
+    const [recipient] = await ctx.tx.select().from(recipients).where(eq(recipients.id, incident.recipientId)).limit(1);
+    if (!recipient) {
+      throw new Error("대상자를 찾을 수 없습니다");
+    }
+    // 주소 복호화는 이 함수 안에서만 합니다. 감사 로그 저장이 실패해도 신고를 멈추지 않고 비상 기록을 남깁니다(F-OPS-05).
+    // 복호화 자체가 실패하면 신고를 멈추지 않고 주소 없이 보냅니다(사람 목숨이 걸린 신고라 주소 문제로 막지 않음). 로그에는 실패한 사실만 남깁니다.
+    let addressDetail: string | null = null;
+    try {
+      addressDetail = await withEmergencyAudit({
+        audit: deps.audit,
+        logger,
+        entry: { action: "EMERGENCY_CALL_ADDRESS_DECRYPTED", actor: { type: "SYSTEM" }, targetId: incident.id, traceId: incident.traceId, detail: { trigger } },
+        timeoutMs: deps.auditTimeoutMs,
+        authorize: () => undefined,
+        run: () => deps.cipher.decrypt("address", recipient.addressDetailEnc),
+        ...(deps.onAuditFallback ? { onFallback: deps.onAuditFallback } : {}),
+      });
+    } catch {
+      logger.error("신고 내용의 주소를 복호화하지 못해 주소 없이 신고함", { traceId: incident.traceId, incidentId: incident.id });
+    }
+    // 신고 내용: 이름, 주소(상세 포함), 나이·성별, 감지 시각, 상황. 건강정보와 실시간 링크는 넣지 않습니다(F-ESC-03).
+    // 상황에는 신고 경로와 실제로 기록된 재확인 결과만 적습니다(재확인을 거치지 않은 경로에 "위험 지속"을 적지 않음).
+    const situation = [TYPE_LABEL[incident.type], SITUATION_LABEL[trigger], ...(incident.recheckResult === "DANGER_PERSISTS" ? ["재확인 위험 지속"] : [])].join(", ");
+    const payload = {
+      name: recipient.name,
+      address: { region: recipient.addressRegion, detail: addressDetail },
+      age: ageAt(recipient.birthDate, incident.detectedAt),
+      gender: recipient.gender,
+      detectedAt: incident.detectedAt.toISOString(),
+      situation,
+    };
+    return deps.cipher.encrypt("emergency_call", JSON.stringify(payload));
+  }
+
+  type Prepared = { kind: "PREPARED"; change: { status: IncidentStatus; step: Step | null; recipientId: string; traceId: string; updatedAt: Date; incidentId: string } } | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange };
+
+  async function prepare(ctx: OutboxContext, request: EmergencyCallRequest): Promise<Prepared> {
+    const { tx } = ctx;
+    const [incident] = await tx.select().from(incidents).where(eq(incidents.id, request.incidentId)).for("update");
+    if (!incident) {
+      return { kind: "NO_CHANGE", reason: "NOT_FOUND" };
+    }
+    const now = await dbNow(tx);
+    const [existing] = await tx.select({ id: emergencyCalls.id }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incident.id)).limit(1);
+    if (existing) {
+      return { kind: "NO_CHANGE", reason: "ALREADY_REPORTED" };
+    }
+    // 1단계(상한 확인): 비워 둡니다(#105).
+    const gate = (await deps.gate?.(ctx, { incident, trigger: request.trigger, now })) ?? { proceed: true as const };
+    if (!gate.proceed) {
+      logger.info("119 접수를 보류함", { traceId: incident.traceId, incidentId: incident.id, reason: gate.reason });
+      return { kind: "NO_CHANGE", reason: "HELD" };
+    }
+    // 접수 호출이 끝나기 전에 프로그램이 멈추면 이 마감 이후 주기 점검이 접수만 다시 시도합니다(가시성만큼 기다려 진행 중인 호출과 겹치지 않게 함).
+    const retryDueAt = new Date(now.getTime() + policy.visibilitySec * 1000);
+    let status = incident.status;
+    // 2단계: 조건부 업데이트. 바뀐 행이 없으면 끝납니다.
+    if (!NO_TRANSITION.includes(request.trigger) && incident.status !== "RESOLVED") {
+      const changed = await tx
+        .update(incidents)
+        .set({ status: "ESCALATED_119", escalatedAt: now, timerPhase: "CALL_RETRY", timerDueAt: retryDueAt })
+        .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_2ND")))
+        .returning({ id: incidents.id });
+      if (changed.length === 0) {
+        return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
+      }
+      status = "ESCALATED_119";
+    } else if (incident.status === "ESCALATED_119") {
+      await tx.update(incidents).set({ timerPhase: "CALL_RETRY", timerDueAt: retryDueAt }).where(and(eq(incidents.id, incident.id), eq(incidents.status, "ESCALATED_119")));
+    }
+    // 3단계: 접수 기록(사건당 1건)과 신고 내용(암호화).
+    await tx.insert(emergencyCalls).values({ incidentId: incident.id, trigger: request.trigger, payloadEnc: await buildPayload(ctx, incident, request.trigger) });
+    await recordIncidentEvent(tx, { incidentId: incident.id, kind: "ESCALATED_119", detail: { trigger: request.trigger }, occurredAt: now });
+    return {
+      kind: "PREPARED",
+      change: { incidentId: incident.id, recipientId: incident.recipientId, status, step: (incident.currentStep as Step | null) ?? null, updatedAt: now, traceId: incident.traceId },
+    };
+  }
+
+
+  // ---- 3단계 (나): 호출 ----
+
+  interface Claimed {
+    incidentId: string;
+    callId: string;
+    trigger: EmergencyCallTrigger;
+    /** 이번 호출의 첫 메시지에 적는 재전송 횟수 */
+    firstResend: number;
+    displayNo: string;
+    detectedAt: Date;
+    traceId: string;
+  }
+
+  /** 접수 기록을 잠그고 호출할 권리를 잡습니다. 접수됐거나 다른 곳이 호출 중이면 잡지 못합니다. */
+  async function claim(ctx: OutboxContext, incidentId: string): Promise<Claimed | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange }> {
+    const { tx } = ctx;
+    const [incident] = await tx.select().from(incidents).where(eq(incidents.id, incidentId)).for("update");
+    if (!incident) {
+      return { kind: "NO_CHANGE", reason: "NOT_FOUND" };
+    }
+    const [call] = await tx.select().from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).for("update");
+    if (!call) {
+      return { kind: "NO_CHANGE", reason: "NO_RECORD" };
+    }
+    if (call.acceptedAt !== null) {
+      return { kind: "NO_CHANGE", reason: "ALREADY_ACCEPTED" };
+    }
+    const now = await dbNow(tx);
+    if (call.sentAt !== null && now.getTime() - call.sentAt.getTime() < inFlightSec * 1000) {
+      return { kind: "NO_CHANGE", reason: "IN_FLIGHT" };
+    }
+    await tx.update(emergencyCalls).set({ sentAt: now }).where(eq(emergencyCalls.id, call.id));
+    return {
+      incidentId,
+      callId: call.id,
+      trigger: call.trigger,
+      firstResend: call.sentAt === null ? 0 : call.retryCount + 1,
+      displayNo: incident.displayNo,
+      detectedAt: incident.detectedAt,
+      traceId: incident.traceId,
+    };
+  }
+
+  interface CallOutcome {
+    accepted: boolean;
+    acceptNo: string | null;
+    attempts: number;
+    reason: string;
+    /** 429가 알려 준 대기 시간(초). 다음 동작의 마감에 반영합니다. */
+    retryAfterSec: number | null;
+  }
+
+  /**
+   * Discord 119 채널에 보냅니다(할 일 3). 5xx·제한시간 초과는 2초·5초 뒤 다시 보내 3번까지, 401·403·404는 바로 실패입니다.
+   * 429는 `retry_after`가 이번 수신의 남은 가시성(30초 − 지난 시간) 안이면 그만큼 기다렸다 다시 보내고, 넘으면 기다리지 않고 이번 시도를 실패로 봅니다(부록 B 94번).
+   */
+  async function callMock119(claimed: Claimed, startedMs: number): Promise<CallOutcome> {
+    const adminLink = adminCallLink(deps.adminWebBaseUrl, claimed.incidentId);
+    let attempts = 0;
+    for (;;) {
+      // 메시지에는 사건 번호와 재전송 횟수를 넣어, 응답을 못 받았는데 올라간 메시지도 같은 신고임을 알 수 있게 합니다(중복 방지).
+      const content = renderMock119Message({
+        kind: "ACCEPT",
+        displayNo: claimed.displayNo,
+        trigger: claimed.trigger,
+        detectedAt: claimed.detectedAt,
+        retryCount: claimed.firstResend + attempts,
+        adminLink,
+      });
+      let result: Mock119SendResult;
+      try {
+        result = await transport.send(content);
+      } catch {
+        result = { ok: false, kind: "RETRYABLE", reason: "TRANSPORT_ERROR" };
+      }
+      attempts += 1;
+      if (result.ok) {
+        return { accepted: true, acceptNo: result.messageId, attempts, reason: "ACCEPTED", retryAfterSec: null };
+      }
+      const reason = safeReason(result.reason);
+      const retryAfterSec = result.kind === "RATE_LIMITED" ? result.retryAfterSec : null;
+      if (result.kind === "FATAL" || attempts >= policy.attempts) {
+        return { accepted: false, acceptNo: null, attempts, reason, retryAfterSec };
+      }
+      if (result.kind === "RATE_LIMITED") {
+        const waitMs = Math.ceil(result.retryAfterSec * 1000);
+        const remainingMs = policy.visibilitySec * 1000 - (clock.nowMs() - startedMs);
+        if (waitMs > remainingMs) {
+          // 기다리지 않고 3번 모두 실패한 것과 같은 길로 보냅니다. 가시성을 늘려 기다리지 않습니다.
+          return { accepted: false, acceptNo: null, attempts, reason: "RATE_LIMIT_EXCEEDS_WINDOW", retryAfterSec };
+        }
+        await clock.sleep(waitMs);
+      } else {
+        await clock.sleep((policy.delaysSec[attempts - 1] ?? 0) * 1000);
+      }
+    }
+  }
+
+  // ---- 4단계: 알림 ----
+
+  async function audienceOf(ctx: OutboxContext, recipientId: string): Promise<{ name: string; assignees: string[]; guardians: string[] }> {
+    const { tx } = ctx;
+    const [recipient] = await tx.select({ name: recipients.name, isGuardianAlertEnabled: recipients.isGuardianAlertEnabled }).from(recipients).where(eq(recipients.id, recipientId)).limit(1);
+    if (!recipient) {
+      throw new Error("대상자를 찾을 수 없습니다");
+    }
+    const assignees = await tx
+      .select({ userId: recipientAssignments.userId })
+      .from(recipientAssignments)
+      .where(and(eq(recipientAssignments.recipientId, recipientId), inArray(recipientAssignments.alertPriority, [1, 2])));
+    // 공유 알림이 꺼진 대상자의 사건에는 보호자 알림을 만들지 않습니다.
+    const linked = recipient.isGuardianAlertEnabled
+      ? await tx.select({ userId: guardians.userId }).from(guardians).where(and(eq(guardians.recipientId, recipientId), isNull(guardians.unlinkedAt)))
+      : [];
+    return { name: recipient.name, assignees: [...new Set(assignees.map((a) => a.userId))], guardians: [...new Set(linked.map((g) => g.userId))] };
+  }
+
+  /** 같은 사건에서 같은 종류의 알림이 이미 있으면 만들지 않습니다(접수 재시도·동시 호출에도 한 사람에게 한 번). */
+  async function notifyOnce(
+    ctx: OutboxContext,
+    input: { incidentId: string; traceId: string; userId: string; template: "ESCALATED_119" | "CALL_FAILED"; target: "ASSIGNEE" | "GUARDIAN"; recipientName: string },
+  ): Promise<void> {
+    const type = INCIDENT_NOTIFICATION_TYPES[input.template];
+    const [already] = await ctx.tx
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(and(eq(notifications.incidentId, input.incidentId), eq(notifications.userId, input.userId), eq(notifications.type, type)))
+      .limit(1);
+    if (already) {
+      return;
+    }
+    await requestIncidentNotification(ctx, {
+      incidentId: input.incidentId,
+      userId: input.userId,
+      type,
+      step: null,
+      target: input.target,
+      ...renderIncidentNotification(input.template, { recipientName: input.recipientName }),
+      traceId: input.traceId,
+    });
+  }
+
+  interface Finalized {
+    kind: "ACCEPTED" | "FAILED";
+    change: { incidentId: string; recipientId: string; status: IncidentStatus; step: Step | null; updatedAt: Date; traceId: string };
+    step: Step | null;
+  }
+
+  /** 결과를 기록하고 알림을 만듭니다. "119 신고됨(모의)"은 접수 결과를 받은 이 트랜잭션에서만 만듭니다(하지 말 것). */
+  async function finalize(ctx: OutboxContext, claimed: Claimed, outcome: CallOutcome): Promise<Finalized | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange }> {
+    const { tx } = ctx;
+    const [incident] = await tx.select().from(incidents).where(eq(incidents.id, claimed.incidentId)).for("update");
+    if (!incident) {
+      return { kind: "NO_CHANGE", reason: "NOT_FOUND" };
+    }
+    const now = await dbNow(tx);
+    const updated = await tx
+      .update(emergencyCalls)
+      .set({
+        sentAt: now,
+        retryCount: claimed.firstResend + outcome.attempts - 1,
+        result: outcome.accepted ? "ACCEPTED" : `FAILED:${outcome.reason}`,
+        ...(outcome.accepted ? { acceptedAt: now, acceptNo: outcome.acceptNo } : {}),
+      })
+      .where(and(eq(emergencyCalls.id, claimed.callId), isNull(emergencyCalls.acceptedAt)))
+      .returning({ id: emergencyCalls.id });
+    if (updated.length === 0) {
+      return { kind: "NO_CHANGE", reason: "ALREADY_ACCEPTED" };
+    }
+    const audience = await audienceOf(ctx, incident.recipientId);
+    const base = { incidentId: incident.id, traceId: incident.traceId, recipientName: audience.name };
+    if (outcome.accepted) {
+      await recordIncidentEvent(tx, {
+        incidentId: incident.id,
+        kind: "CALL_ACCEPTED",
+        detail: { trigger: claimed.trigger, attempts: outcome.attempts, resendCount: claimed.firstResend + outcome.attempts - 1 },
+        occurredAt: now,
+      });
+      await tx.update(incidents).set({ timerPhase: null, timerDueAt: null }).where(and(eq(incidents.id, incident.id), eq(incidents.timerPhase, "CALL_RETRY")));
+      for (const userId of audience.assignees) {
+        await notifyOnce(ctx, { ...base, userId, template: "ESCALATED_119", target: "ASSIGNEE" });
+      }
+      if (claimed.trigger === "NO_RESPONSE") {
+        // 무응답 경로의 보호자에게는 "119 신고됨" 대신 "담당자 무응답" 1건만 보냅니다(G-61).
+        await requestNoResponseNotifications(ctx, { incidentId: incident.id });
+      } else {
+        for (const userId of audience.guardians) {
+          await notifyOnce(ctx, { ...base, userId, template: "ESCALATED_119", target: "GUARDIAN" });
+        }
+      }
+    } else {
+      await recordIncidentEvent(tx, { incidentId: incident.id, kind: "CALL_FAILED", detail: { trigger: claimed.trigger, reason: outcome.reason, attempts: outcome.attempts }, occurredAt: now });
+      // 상태는 `ESCALATED_119` 그대로 두고 다음 동작을 `CALL_RETRY`로 둬 주기 점검(#107)이 접수만 다시 시도하게 합니다.
+      // 429가 알려 준 대기 시간이 있으면 그만큼 뒤를 마감으로 둡니다. DLQ로 보내지 않습니다.
+      const dueAt = new Date(now.getTime() + Math.ceil((outcome.retryAfterSec ?? 0) * 1000));
+      await tx
+        .update(incidents)
+        .set({ timerPhase: "CALL_RETRY", timerDueAt: dueAt })
+        .where(and(eq(incidents.id, incident.id), notInArray(incidents.status, CLOSED)));
+      // 접수가 안 된 사실을 알아야 담당자와 보호자가 직접 119에 걸 수 있습니다.
+      for (const userId of audience.assignees) {
+        await notifyOnce(ctx, { ...base, userId, template: "CALL_FAILED", target: "ASSIGNEE" });
+      }
+      for (const userId of audience.guardians) {
+        await notifyOnce(ctx, { ...base, userId, template: "CALL_FAILED", target: "GUARDIAN" });
+      }
+    }
+    const step = (incident.currentStep as Step | null) ?? null;
+    return {
+      kind: outcome.accepted ? "ACCEPTED" : "FAILED",
+      step,
+      change: { incidentId: incident.id, recipientId: incident.recipientId, status: incident.status, step, updatedAt: now, traceId: incident.traceId },
+    };
+  }
+
+  async function publishChange(change: Finalized["change"]): Promise<void> {
+    await deps.notifyIncidentUpdated?.({ ...change, isNew: false });
+  }
+
+  async function deliver(outbox: Outbox, incidentId: string, startedMs: number): Promise<EmergencyCallResult> {
+    const claimed = await outbox.transaction((ctx) => claim(ctx, incidentId));
+    if ("kind" in claimed) {
+      return claimed;
+    }
+    const outcome = await callMock119(claimed, startedMs);
+    const finalized = await outbox.transaction((ctx) => finalize(ctx, claimed, outcome));
+    if (finalized.kind === "NO_CHANGE") {
+      return finalized;
+    }
+    // 5단계: 로그. 사건 ID·추적 ID·사유 코드·횟수만 남깁니다(웹훅 주소·이름·주소는 없음).
+    const fields = {
+      traceId: claimed.traceId,
+      incidentId,
+      trigger: claimed.trigger,
+      attempts: outcome.attempts,
+      resendCount: claimed.firstResend + outcome.attempts - 1,
+      elapsedMs: Math.round(clock.nowMs() - startedMs),
+    };
+    await publishChange(finalized.change);
+    if (outcome.accepted) {
+      logger.info("모의 119 접수됨", fields);
+      return { kind: "ACCEPTED", incidentId, acceptNo: outcome.acceptNo, attempts: outcome.attempts };
+    }
+    logger.error("모의 119 접수 실패", { ...fields, failure: outcome.reason });
+    // 운영 알림은 한 번만 갑니다(같은 사건·종류는 중복 방지 키로 막음). 못 보내도 체인은 이어집니다.
+    try {
+      await deps.sendOpsAlert({
+        kind: "MOCK_119_CALL_FAILED",
+        subjectId: incidentId,
+        messageType: null,
+        stage: finalized.step,
+        reason: outcome.reason,
+        traceId: claimed.traceId,
+      });
+    } catch {
+      logger.warn("모의 119 접수 실패 운영 알림을 보내지 못함", { traceId: claimed.traceId, incidentId });
+    }
+    return { kind: "FAILED", incidentId, reason: outcome.reason, attempts: outcome.attempts };
+  }
+
+  return {
+    async report(outbox, request) {
+      const startedMs = clock.nowMs();
+      const prepared = await outbox.transaction((ctx) => prepare(ctx, request));
+      if (prepared.kind === "NO_CHANGE") {
+        return prepared;
+      }
+      await publishChange(prepared.change);
+      return deliver(outbox, request.incidentId, startedMs);
+    },
+    retryAcceptance(outbox, request) {
+      return deliver(outbox, request.incidentId, clock.nowMs());
+    },
+  };
+}

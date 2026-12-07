@@ -10,6 +10,7 @@ import {
   opsAlertPolicyFromConfig,
   type PushSender,
 } from "@ai-care/shared";
+import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
@@ -29,7 +30,13 @@ const config = loadConfigForStartup(logger);
 const database = createDatabase(env.DB_URL);
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
-const queue = startOutboxRuntime({ logger, config, onPublishExhausted: createTimerScheduleFailureHook({ config, logger }) });
+// 2단계 예약 실패는 119 접수 공통 함수로 넘깁니다(#104). 그 함수는 운영 알림·실시간이 생긴 뒤에 켜므로 자리만 먼저 꽂아 둡니다.
+const emergencyEscalation = createLazyEmergencyEscalation(logger);
+const queue = startOutboxRuntime({
+  logger,
+  config,
+  onPublishExhausted: createTimerScheduleFailureHook({ config, logger, escalateTo119: emergencyEscalation.escalateTo119 }),
+});
 const opsAlertPolicy = opsAlertPolicyFromConfig(config);
 const sendOpsAlert = createOpsAlerter({
   transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: opsAlertPolicy }),
@@ -68,6 +75,18 @@ const realtime = createRealtime({
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
 });
+// 119 접수 공통 함수(#104). 담당자의 `CALL_119`(#108)와 도움 요청(#170)이 같은 함수를 씁니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
+emergencyEscalation.set(
+  createEmergencyCallFromEnv({
+    service: "api",
+    config,
+    logger,
+    db: database.db,
+    sendOpsAlert,
+    notifyIncidentUpdated: realtime.incidentUpdated,
+    onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
+  }),
+);
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),

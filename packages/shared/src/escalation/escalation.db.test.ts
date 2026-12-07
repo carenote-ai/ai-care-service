@@ -493,14 +493,17 @@ describe.skipIf(!TEST_DB_URL)("확인·조치 타이머와 2차 전이 (#103)", 
       const deps = {
         config,
         logger: logger(),
-        escalateTo119: async (_ctx: unknown, incident: { id: string }) => {
+        escalateTo119: async (_outbox: unknown, incident: { id: string }) => {
           calls.push(incident.id);
           return { kind: "NO_CHANGE" as const, reason: "TEST" };
         },
       };
+      // 119 전환 함수가 없으면 사건을 그대로 두고, 있으면 사건을 확인한 트랜잭션 밖에서 그 함수를 부른다
       expect(await env.outbox.transaction((ctx) => handleTimerScheduleFailure(ctx, { config, logger: logger() }, step2))).toBe("NO_119_HANDLER");
       expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "READ" });
-      await env.outbox.transaction((ctx) => handleTimerScheduleFailure(ctx, deps, step2));
+      expect(await env.outbox.transaction((ctx) => handleTimerScheduleFailure(ctx, deps, step2))).toBe("NEEDS_119");
+      expect(calls).toEqual([]);
+      await createTimerScheduleFailureHook(deps).handle(step2, env.outbox);
       expect(calls).toEqual([w.incidentId]);
       // 지난 1단계 타이머의 예약 실패는 무시
       const staleTimer = await timerOf(w.incidentId, 1, "READ");
