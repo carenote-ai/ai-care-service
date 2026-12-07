@@ -73,6 +73,11 @@ t_pg_select() {
   r="$(dc exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -c 'SELECT 1')" || fail "SELECT 1 실행 실패"
   [ "$r" = "1" ] || fail "SELECT 1 결과가 '$r'"
 }
+t_pg_vector() {
+  local r
+  r="$(dc exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -c "SELECT extversion FROM pg_extension WHERE extname='vector'")" || fail "vector 확인 실패"
+  [ -n "$r" ] || fail "vector 확장이 없음 (예전 볼륨이면 docker compose down -v 후 다시 up)"
+}
 
 # --- 2. Valkey ---
 t_valkey_ping() {
@@ -158,6 +163,7 @@ PY
 
 check "PostgreSQL pg_isready" t_pg_ready
 check "PostgreSQL SELECT 1" t_pg_select
+check "PostgreSQL vector 확장" t_pg_vector
 check "Valkey PING" t_valkey_ping
 check "SQS 큐 4개 존재" t_sqs_queues
 check "SQS RedrivePolicy (DLQ, maxReceiveCount=3)" t_sqs_redrive_policy
