@@ -22,6 +22,8 @@ import {
   type FieldIssue,
 } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
+import { notifyReassignedAssignees } from "@ai-care/shared/escalation";
+import { createOutboxContext, type Outbox } from "@ai-care/shared/queue";
 import { countOnlineDevices, evaluateActivation, loadAlertReachability, loadAssignmentFacts } from "@ai-care/shared/recipients";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
@@ -37,6 +39,8 @@ export interface RecipientsDeps {
   config: DetectionConfig;
   /** `_enc` 컬럼 암호화(`createFieldCipher`). 로컬은 `FIELD_ENCRYPTION_LOCAL_KEY`의 키, 운영은 KMS */
   cipher: FieldCipher;
+  /** 배정 변경 때 새 담당자에게 보내는 사건 알림을 커밋 직후 발행합니다(#103 할 일 8). 못 보낸 것은 재발송이 보냅니다. */
+  outbox: Pick<Outbox, "publishNow">;
 }
 
 export interface RecipientActor {
@@ -346,7 +350,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
      * 같은 사람이 겹치거나(1차·2차가 같은 사람 포함) 같은 순서가 둘이면 409 `ASSIGNMENT_CONFLICT`.
      * 1차·2차 각 1명, 사회복지사 1명 이상, 같은 기관의 `ACTIVE` 생활지원사·사회복지사가 아니면 400 `VALIDATION_FAILED`.
      * 진행 중인 사건이 있어도 바꿀 수 있고, 이전 담당자의 접근은 배정을 지우는 순간 끊깁니다(접근 확인이 이 표를 읽음).
-     * 새 담당자에게 사건을 알리고 예약된 알림을 다시 만드는 것은 #103 뒤(이 PR에 없음)입니다.
+     * 1·2차가 바뀌면 같은 트랜잭션에서 진행 중인 사건을 새 담당자에게 긴급 알림으로 보냅니다(#103 할 일 8, `notifyReassignedAssignees`).
+     * 타이머는 다시 잡지 않고, 예약된 다음 알림은 넘어갈 때의 배정을 읽어 새 담당자에게 갑니다. 이전 담당자 앞으로 남은 단계 알림은 워커가 버립니다.
      */
     async replaceAssignments(actor: RecipientActor, recipientId: string, body: RecipientAssignmentsReplaceRequest, traceId: string): Promise<RecipientAssignment[]> {
       const requested = body.assignments;
@@ -356,7 +361,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       if (new Set(userIds).size !== userIds.length || primaryCount > 1 || secondaryCount > 1) {
         throw appErrorOf("ASSIGNMENT_CONFLICT");
       }
-      return db.transaction(async (tx) => {
+      let pendingIds: readonly string[] = [];
+      const result = await db.transaction(async (tx) => {
         const recipient = await repo.findRecipient(tx, recipientId, { forUpdate: true });
         if (!recipient) {
           throw notFound();
@@ -391,6 +397,18 @@ export function createRecipientsService(deps: RecipientsDeps) {
         const addedCount = [...after.keys()].filter((id) => !before.has(id)).length;
         const removedCount = [...before.keys()].filter((id) => !after.has(id)).length;
         const priorityChangedCount = [...after].filter(([id, priority]) => before.has(id) && before.get(id) !== priority).length;
+        // 바뀐 1·2차: 새 배정에서 그 순서의 사람이 이전과 다르면 새 담당자입니다.
+        const holderOf = (map: Map<string, number | null>, priority: 1 | 2) => [...map].find(([, p]) => p === priority)?.[0];
+        const newAssignees: Partial<Record<1 | 2, string>> = {};
+        for (const priority of [1, 2] as const) {
+          const holder = holderOf(after, priority);
+          if (holder && holder !== holderOf(before, priority)) {
+            newAssignees[priority] = holder;
+          }
+        }
+        const ctx = createOutboxContext(tx);
+        await notifyReassignedAssignees(ctx, { recipientId, change: { newAssignees } });
+        pendingIds = ctx.pendingIds;
         if (addedCount + removedCount + priorityChangedCount > 0) {
           await audit(tx).record({
             action: "ASSIGNMENT_CHANGED",
@@ -410,6 +428,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
         }
         return assignmentsOf(tx, recipientId);
       });
+      await deps.outbox.publishNow(pendingIds);
+      return result;
     },
   };
 }

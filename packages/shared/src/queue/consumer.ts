@@ -12,11 +12,16 @@ import type { ReceivedMessage, SqsGateway } from "./sqs.js";
 
 const { processedMessages } = schema;
 
-export interface MessageHandler<R> {
+export interface MessageHandler<R, C = void> {
   /** ① 외부 호출. 던지면 실패로 봅니다(키를 기록하지 않고 메시지를 지우지 않아 다시 보입니다). */
   execute(message: QueueMessage): Promise<R>;
   /** ② 업무 기록(예: 알림 `SENT`). 중복 방지 키와 같은 트랜잭션입니다. 던지면 둘 다 저장되지 않습니다. */
-  commit(tx: DbExecutor, message: QueueMessage, result: R): Promise<void>;
+  commit(tx: DbExecutor, message: QueueMessage, result: R): Promise<C>;
+  /**
+   * ②가 커밋된 뒤, 메시지를 지우기 전에 부릅니다. `commit`이 돌려준 값을 받습니다(예: 같은 트랜잭션에 넣은 아웃박스 행을 바로 발행, #103).
+   * 던져도 처리 결과는 바뀌지 않고 로그만 남깁니다. 이미 커밋된 일이고, 못 보낸 아웃박스 행은 재발송이 보냅니다.
+   */
+  afterCommit?(message: QueueMessage, committed: C): Promise<void>;
 }
 
 export type ProcessOutcome =
@@ -31,11 +36,11 @@ export type ProcessOutcome =
   /** 모르는 종류·버전·형식. 건드리지 않고 운영에 알림 */
   | "UNKNOWN";
 
-export interface ProcessDeps<R> {
+export interface ProcessDeps<R, C = unknown> {
   db: OutboxDatabase;
   sqs: Pick<SqsGateway, "delete">;
   queue: QueueName;
-  handler: MessageHandler<R>;
+  handler: MessageHandler<R, C>;
   logger: Logger;
   /** 처리 전 확인. `false`면 처리하지 않고 메시지를 지웁니다(예: 끝난 사건의 단계 발송). */
   shouldProcess?: (message: QueueMessage) => Promise<boolean>;
@@ -69,7 +74,7 @@ export function parseQueueMessage(body: string): { ok: true; message: QueueMessa
   return { ok: true, message: parsed.data };
 }
 
-export async function processQueueMessage<R>(deps: ProcessDeps<R>, received: ReceivedMessage): Promise<ProcessOutcome> {
+export async function processQueueMessage<R, C = unknown>(deps: ProcessDeps<R, C>, received: ReceivedMessage): Promise<ProcessOutcome> {
   const { db, sqs, queue, handler, logger } = deps;
 
   const parsed = parseQueueMessage(received.body);
@@ -117,6 +122,7 @@ export async function processQueueMessage<R>(deps: ProcessDeps<R>, received: Rec
     return "FAILED";
   }
 
+  let committed: { value: C } | null = null;
   const stored = await db.transaction(async (tx) => {
     // 키를 먼저 넣고(이미 있으면 다른 처리가 끝낸 것) 업무 기록을 같은 트랜잭션에 둡니다. 하나만 저장되는 경우가 없습니다.
     const [row] = await tx
@@ -127,10 +133,17 @@ export async function processQueueMessage<R>(deps: ProcessDeps<R>, received: Rec
     if (!row) {
       return false;
     }
-    await handler.commit(tx, message, result);
+    committed = { value: await handler.commit(tx, message, result) };
     return true;
   });
 
+  if (committed !== null && handler.afterCommit) {
+    try {
+      await handler.afterCommit(message, (committed as { value: C }).value);
+    } catch (error) {
+      logger.warn("커밋 뒤 처리 실패, 업무 기록은 이미 저장됨", { ...fields, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    }
+  }
   await remove();
   logger.info(stored ? "메시지 처리 완료" : "다른 처리가 먼저 끝내 지움", fields);
   return stored ? "PROCESSED" : "DUPLICATE";

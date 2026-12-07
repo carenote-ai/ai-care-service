@@ -8,6 +8,7 @@ import {
   opsAlertPolicyFromConfig,
   type PushSender,
 } from "@ai-care/shared";
+import { createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
@@ -25,7 +26,8 @@ const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
 const config = loadConfigForStartup(logger);
 const database = createDatabase(env.DB_URL);
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
-const queue = startOutboxRuntime({ logger, config });
+// 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
+const queue = startOutboxRuntime({ logger, config, onPublishExhausted: createTimerScheduleFailureHook({ config, logger }) });
 const opsAlertPolicy = opsAlertPolicyFromConfig(config);
 const sendOpsAlert = createOpsAlerter({
   transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: opsAlertPolicy }),
@@ -73,7 +75,13 @@ const app = await buildApp({
     : undefined,
   recipients:
     env.AUTH_JWT_SECRET && fieldCipherReady && fieldKey
-      ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }) }
+      ? {
+          db: database.db,
+          config,
+          jwtSecret: env.AUTH_JWT_SECRET,
+          cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }),
+          outbox: queue.outbox,
+        }
       : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.

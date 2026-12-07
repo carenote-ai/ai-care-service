@@ -1,4 +1,4 @@
-import type { QueueMessage } from "@ai-care/contracts";
+import { QueueMessage } from "@ai-care/contracts";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DetectionConfig } from "../config/schema.js";
@@ -52,12 +52,26 @@ export function createOutboxContext(tx: DbExecutor): OutboxContext {
   };
 }
 
+/**
+ * 한 행의 발행이 `maxAttempts`번 연속 실패했을 때 부르는 함수(명세 F-ESC-02 7번, 이슈 #103 할 일 5).
+ * 횟수는 아웃박스 행(`publish_attempts`)에 세고, 정확히 `maxAttempts`번째 실패에서 한 번만 부릅니다. 행은 그대로 남아 재발송이 계속 보냅니다.
+ * 넘김 함수는 `@ai-care/shared/escalation`의 `createTimerScheduleFailureHook`이고, API·긴급 워커·DLQ 처리기가 같은 것을 넘깁니다.
+ */
+export interface PublishExhaustedHook {
+  /** `alert.send_retry_count` */
+  maxAttempts: number;
+  /** 던지지 않는 편이 좋지만, 던져도 아웃박스가 로그만 남깁니다. 자기 일은 넘겨받은 `outbox`로 새 트랜잭션에서 합니다. */
+  handle(message: QueueMessage, outbox: Outbox): Promise<void>;
+}
+
 export interface OutboxDeps {
   db: OutboxDatabase;
   sqs: Pick<SqsGateway, "send">;
   /** `loadConfig().outbox` */
   config: DetectionConfig["outbox"];
   logger: Logger;
+  /** 발행이 계속 실패한 행을 넘기는 곳. 없으면 재발송만 계속합니다. */
+  onPublishExhausted?: PublishExhaustedHook;
 }
 
 export interface RepublishResult {
@@ -85,7 +99,7 @@ function failureReason(error: unknown): string {
 }
 
 export function createOutbox(deps: OutboxDeps): Outbox {
-  const { db, sqs, config, logger } = deps;
+  const { db, sqs, config, logger, onPublishExhausted } = deps;
 
   // 첫 발행이 끝나기 전에 재발송이 같은 행을 다시 집으면 같은 메시지가 2통이 됩니다(명세 F-NTF-01 2번).
   if (!(config.publish_timeout_sec < config.republish_after_sec)) {
@@ -93,14 +107,18 @@ export function createOutbox(deps: OutboxDeps): Outbox {
   }
 
   /** SQS로 한 행을 보내고 결과를 DB에 적습니다. 같은 연결에서 여러 쿼리를 동시에 보내지 않으려고 `sendRows`가 순서대로 부릅니다. */
-  async function recordResult(executor: DbExecutor, row: OutboxRow, failure: string | null): Promise<boolean> {
+  async function recordResult(executor: DbExecutor, row: OutboxRow, failure: string | null, exhausted: OutboxRow[]): Promise<boolean> {
     const fields = { outboxId: row.id, messageType: row.messageType, ...traceFields(row) };
     if (failure !== null) {
       logger.warn("SQS 발행 실패, 재발송이 다시 보냄", { ...fields, reason: failure });
-      await executor
+      const counted = await executor
         .update(outboxMessages)
         .set({ publishAttempts: sql`${outboxMessages.publishAttempts} + 1`, lastError: failure })
-        .where(and(eq(outboxMessages.id, row.id), isNull(outboxMessages.publishedAt)));
+        .where(and(eq(outboxMessages.id, row.id), isNull(outboxMessages.publishedAt)))
+        .returning({ publishAttempts: outboxMessages.publishAttempts });
+      if (onPublishExhausted && counted[0]?.publishAttempts === onPublishExhausted.maxAttempts) {
+        exhausted.push(row);
+      }
       return false;
     }
     // 이미 다른 곳이 보냄으로 표시했으면 바꾸지 않습니다.
@@ -112,8 +130,8 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     return true;
   }
 
-  /** 행들을 동시에 SQS로 보내고(각각 발행 제한시간 안에), 결과는 DB에 순서대로 적습니다. */
-  async function sendRows(executor: DbExecutor, rows: readonly OutboxRow[]): Promise<boolean[]> {
+  /** 행들을 동시에 SQS로 보내고(각각 발행 제한시간 안에), 결과는 DB에 순서대로 적습니다. 정한 횟수만큼 실패한 행은 `exhausted`에 넣습니다. */
+  async function sendRows(executor: DbExecutor, rows: readonly OutboxRow[], exhausted: OutboxRow[]): Promise<boolean[]> {
     const failures = await Promise.all(
       rows.map(async (row) => {
         try {
@@ -126,29 +144,53 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     );
     const results: boolean[] = [];
     for (const [index, row] of rows.entries()) {
-      results.push(await recordResult(executor, row, failures[index] ?? null));
+      results.push(await recordResult(executor, row, failures[index] ?? null, exhausted));
     }
     return results;
+  }
+
+  /** 발행이 정한 횟수만큼 실패한 행을 넘김 함수에 넘깁니다. 행을 잠근 트랜잭션이 끝난 뒤에 부릅니다. 던지지 않습니다. */
+  async function handOver(rows: readonly OutboxRow[]): Promise<void> {
+    if (!onPublishExhausted) {
+      return;
+    }
+    for (const row of rows) {
+      const fields = { outboxId: row.id, messageType: row.messageType, ...traceFields(row) };
+      const parsed = QueueMessage.safeParse(row.envelope);
+      if (!parsed.success) {
+        logger.error("발행이 계속 실패한 행의 형식이 맞지 않아 넘기지 못함", fields);
+        continue;
+      }
+      logger.warn("발행이 정한 횟수만큼 실패해 넘김 함수를 부름", { ...fields, attempts: onPublishExhausted.maxAttempts });
+      try {
+        await onPublishExhausted.handle(parsed.data, outbox);
+      } catch (error) {
+        logger.error("발행 실패 넘김 함수가 실패함", { ...fields, reason: failureReason(error) });
+      }
+    }
   }
 
   async function publishNow(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) {
       return;
     }
+    const exhausted: OutboxRow[] = [];
     try {
       const rows = await db
         .select()
         .from(outboxMessages)
         .where(and(inArray(outboxMessages.id, [...ids]), isNull(outboxMessages.publishedAt)));
-      await sendRows(db, rows);
+      await sendRows(db, rows, exhausted);
     } catch (error) {
       // 발행 도중 DB 오류가 나도 행은 남아 있어 재발송이 보냅니다.
       logger.error("커밋 직후 발행을 마치지 못함, 재발송이 이어서 보냄", { reason: failureReason(error) });
     }
+    await handOver(exhausted);
   }
 
   async function republishDue(): Promise<RepublishResult> {
-    return db.transaction(async (tx) => {
+    const exhausted: OutboxRow[] = [];
+    const result = await db.transaction(async (tx) => {
       // 여러 프로그램(API·긴급 워커·DLQ 처리기)이 같은 행을 함께 집지 않게 행을 잠급니다.
       // 이미 다른 곳이 잠근 행은 건너뛰고(SKIP LOCKED), 프로그램이 죽으면 잠금은 저절로 풀립니다.
       // "만든 지 N초"는 DB 시각(now())으로 잽니다(기기·프로그램 시각을 믿지 않음).
@@ -164,12 +206,14 @@ export function createOutbox(deps: OutboxDeps): Outbox {
         .orderBy(asc(outboxMessages.createdAt))
         .limit(REPUBLISH_BATCH_SIZE)
         .for("update", { skipLocked: true });
-      const results = await sendRows(tx, rows);
+      const results = await sendRows(tx, rows, exhausted);
       return { attempted: rows.length, published: results.filter(Boolean).length };
     });
+    await handOver(exhausted);
+    return result;
   }
 
-  return {
+  const outbox: Outbox = {
     async transaction(work) {
       let ctx: OutboxContext | undefined;
       const value = await db.transaction(async (tx) => {
@@ -217,6 +261,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       };
     },
   };
+  return outbox;
 }
 
 function traceFields(row: OutboxRow): { traceId?: string; incidentId?: string } {

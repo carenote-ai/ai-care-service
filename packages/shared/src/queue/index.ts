@@ -41,6 +41,7 @@ export {
   type OutboxContext,
   type OutboxDatabase,
   type OutboxDeps,
+  type PublishExhaustedHook,
   type RepublishResult,
 } from "./outbox.js";
 export { startOutboxRuntime, type OutboxRuntime } from "./runtime.js";

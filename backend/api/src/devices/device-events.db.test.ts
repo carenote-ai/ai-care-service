@@ -293,14 +293,26 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(step.body).toMatch(/^안방 · \d{2}:\d{2} 감지\. 지금 확인해 주세요\.$/);
 
       const out = await outboxOf(incident!.id);
-      expect(out.map((o) => [o.queue, (o.envelope as { payload: object }).payload]).sort()).toEqual(
+      const pushes = out.filter((o) => o.messageType === "PUSH_SEND");
+      expect(pushes.map((o) => [o.queue, (o.envelope as { payload: object }).payload]).sort()).toEqual(
         [
           ["EMERGENCY", { notificationId: step.id, step: 1, target: "ASSIGNEE" }],
           ["EMERGENCY", { notificationId: notes.find((n) => n.type === "INCIDENT_GUARDIAN")!.id, step: null, target: "GUARDIAN" }],
         ].sort(),
       );
+      // 같은 트랜잭션에 1단계 확인 타이머(#103): 단계에 들어간 시각 + read_timeout_sec, SQS 지연 read_timeout_sec
+      const timers = out.filter((o) => o.messageType === "ESCALATION_TIMER");
+      expect(timers.map((o) => [o.queue, o.delaySec, (o.envelope as { idempotencyKey: string }).idempotencyKey, (o.envelope as { payload: object }).payload])).toEqual([
+        [
+          "EMERGENCY",
+          config.alert.read_timeout_sec,
+          `ESCALATION_TIMER:${incident!.id}:1:READ`,
+          { step: 1, phase: "READ", seq: 0, dueAt: incident!.timerDueAt!.toISOString() },
+        ],
+      ]);
+      expect(incident!.timerDueAt!.getTime() - incident!.stepEnteredAt!.getTime()).toBe(config.alert.read_timeout_sec * 1000);
       // 커밋 직후 바로 발행했고, 메시지에는 이름이 없다
-      expect(sent).toHaveLength(2);
+      expect(sent).toHaveLength(3);
       expect(sent.join("")).not.toContain(RECIPIENT_NAME);
       expect(out.every((o) => (o.envelope as { traceId: string }).traceId === incident!.traceId)).toBe(true);
       // 보통의 사건 생성만으로는 이력이 생기지 않는다
@@ -529,6 +541,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       );
       expect(notes[0]!.title).toBe(`[늦게 도착한 낙상 기록] ${RECIPIENT_NAME} 님`);
       const out = await outboxOf(incident!.id);
+      // 늦은 기록은 재확인 뒤(#105)에 1단계를 시작하므로 확인 타이머가 없다
+      expect(out.map((o) => o.messageType)).toEqual(["PUSH_SEND", "PUSH_SEND"]);
       expect(out.map((o) => (o.envelope as { payload: { target: string; step: number | null } }).payload)).toEqual([
         expect.objectContaining({ target: "ASSIGNEE", step: null }),
         expect.objectContaining({ target: "ASSIGNEE", step: null }),
@@ -561,6 +575,11 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       );
       const kinds = (await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, id))).map((e) => e.kind).sort();
       expect(kinds).toEqual(["LATE_RECORD", "STEP_CHANGED"]);
+      // 1단계를 시작한 트랜잭션에 확인 타이머가 들어갔다(#103)
+      const timers = (await outboxOf(id)).filter((o) => o.messageType === "ESCALATION_TIMER");
+      expect(timers.map((o) => (o.envelope as { payload: object }).payload)).toEqual([
+        { step: 1, phase: "READ", seq: 0, dueAt: incident!.timerDueAt!.toISOString() },
+      ]);
       // 좌표는 제때 온 기록의 것
       const [clip] = await db.select().from(incidentClips).where(eq(incidentClips.incidentId, id));
       expect(clip!.startAt.toISOString()).toBe(fresh.payload.clip.startAt);

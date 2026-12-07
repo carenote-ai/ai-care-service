@@ -1,4 +1,19 @@
-import { createLogger, loadConfigForStartup, startHealthServer } from "@ai-care/shared";
+import {
+  createLogger,
+  createOpsAlerter,
+  createOpsAlertTransportFromEnv,
+  createPgDedupe,
+  loadConfigForStartup,
+  opsAlertPolicyFromConfig,
+  startHealthServer,
+} from "@ai-care/shared";
+import {
+  createEscalationPhaseRegistry,
+  createEscalationTimerGuard,
+  createEscalationTimerHandler,
+  createStepTimeoutHandlers,
+  createTimerScheduleFailureHook,
+} from "@ai-care/shared/escalation";
 import { createPushSendHandler, createRecordingDispatcher } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer } from "@ai-care/shared/queue";
 import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
@@ -10,7 +25,17 @@ const logger = createLogger({ service: "worker", level: env.LOG_LEVEL });
 const config = loadConfigForStartup(logger);
 
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). API·다른 프로그램도 각자 같은 일을 합니다. (#85)
-const queue = startOutboxRuntime({ logger, config });
+// 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
+const queue = startOutboxRuntime({ logger, config, onPublishExhausted: createTimerScheduleFailureHook({ config, logger }) });
+
+// 운영 알림(#80). 처리기가 없는 다음 동작을 알립니다(#103 할 일 7).
+const opsAlertPolicy = opsAlertPolicyFromConfig(config);
+const sendOpsAlert = createOpsAlerter({
+  transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: opsAlertPolicy }),
+  dedupe: createPgDedupe(queue.pool),
+  logger,
+  policy: opsAlertPolicy,
+});
 
 // 사건 갱신 알림(#101). REDIS_URL이 없으면 이 프로세스 안에서만 돕니다(API 서버에 닿지 않음).
 if (!env.REDIS_URL) {
@@ -20,13 +45,16 @@ const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createM
 
 // 알림 발송기. 중간발표에서는 FCM 발송 함수(#98)가 없어 "기록 + 실시간 알림"으로 대신합니다(#150).
 // #98이 생기면 이 한 줄을 FCM 발송기로 바꿉니다.
-const dispatcher = createRecordingDispatcher({
-  db: queue.db,
-  notifyIncidentUpdated: createIncidentUpdatedNotifier({ redis, logger }),
-  logger,
-});
+const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
+const dispatcher = createRecordingDispatcher({ db: queue.db, notifyIncidentUpdated, logger });
 
-// 긴급 큐 처리: `PUSH_SEND`(1차·보호자 알림). 타이머·2차 전이(#103) 같은 다른 종류는 그 이슈가 처리기를 이 등록표에 더합니다.
+// 단계별 처리기 등록표(#103). 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다:
+// `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105), `CALL_RETRY`(#107), `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
+const phaseRegistry = createEscalationPhaseRegistry(createStepTimeoutHandlers({ alert: config.alert, logger }));
+const chainStepGuard = createChainStepGuard(queue.db);
+const escalationTimerGuard = createEscalationTimerGuard(queue.db);
+
+// 긴급 큐 처리: `PUSH_SEND`(1차·2차·보호자 알림), `ESCALATION_TIMER`(확인·조치 타이머, #103). 다른 종류는 그 이슈가 처리기를 이 등록표에 더합니다.
 const consumer = startQueueConsumer({
   queue: "EMERGENCY",
   db: queue.db,
@@ -34,9 +62,11 @@ const consumer = startQueueConsumer({
   logger,
   handler: createHandlerRegistry({
     PUSH_SEND: createPushSendHandler({ db: queue.db, dispatcher, logger, dispatchTimeoutSec: config.alert.fcm_timeout_sec }),
+    ESCALATION_TIMER: createEscalationTimerHandler({ db: queue.db, outbox: queue.outbox, registry: phaseRegistry, sendOpsAlert, logger, notifyIncidentUpdated }),
   }),
-  // 체인 단계 발송은 보내기 전에 사건이 끝났는지 봅니다(F-NTF-01 11번).
-  shouldProcess: createChainStepGuard(queue.db),
+  // 체인 단계 발송은 보내기 전에 사건이 끝났는지·이전 담당자 앞인지 보고(F-NTF-01 11번, #103 할 일 8),
+  // 타이머는 지난 타이머(그 사이 조치 타이머 등록·다음 단계)면 키를 남기지 않고 지웁니다(#103).
+  shouldProcess: async (message) => (await chainStepGuard(message)) && (await escalationTimerGuard(message)),
 });
 
 const health = await startHealthServer({ service: "worker", port: env.WORKER_PORT, logger });

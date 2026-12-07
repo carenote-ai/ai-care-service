@@ -6,11 +6,11 @@ import type { SqsGateway } from "./sqs.js";
 // 메시지 하나가 실패해도 같이 받은 다른 메시지의 처리는 이어집니다(보호자 발송 실패가 1차 발송을 막지 않도록).
 // 처리하지 못한 메시지는 지우지 않으므로 가시성 타임아웃 뒤 다시 보이고, 3번째 수신 뒤 DLQ로 갑니다.
 
-export type HandlerRegistry = { [T in MessageType]?: MessageHandler<unknown> };
+export type HandlerRegistry = { [T in MessageType]?: MessageHandler<unknown, unknown> };
 
 /** 메시지 종류에 맞는 처리기를 골라 부르는 처리기. 등록하지 않은 종류는 실패로 두어 메시지를 지우지 않습니다(뒤 이슈가 처리기를 더함). */
-export function createHandlerRegistry(registry: HandlerRegistry): MessageHandler<unknown> {
-  const find = (type: MessageType): MessageHandler<unknown> => {
+export function createHandlerRegistry(registry: HandlerRegistry): MessageHandler<unknown, unknown> {
+  const find = (type: MessageType): MessageHandler<unknown, unknown> => {
     const handler = registry[type];
     if (!handler) {
       throw new UnhandledMessageTypeError();
@@ -20,6 +20,9 @@ export function createHandlerRegistry(registry: HandlerRegistry): MessageHandler
   return {
     execute: (message) => find(message.type).execute(message),
     commit: (tx, message, result) => find(message.type).commit(tx, message, result),
+    afterCommit: async (message, committed) => {
+      await find(message.type).afterCommit?.(message, committed);
+    },
   };
 }
 
@@ -30,7 +33,7 @@ export class UnhandledMessageTypeError extends Error {
   }
 }
 
-export interface ConsumerLoopDeps<R> extends ProcessDeps<R> {
+export interface ConsumerLoopDeps<R, C = unknown> extends ProcessDeps<R, C> {
   sqs: Pick<SqsGateway, "receive" | "delete">;
   /** 한 번에 받는 수(최대 10, SQS 한도). 기본 10 */
   batchSize?: number;
@@ -39,7 +42,7 @@ export interface ConsumerLoopDeps<R> extends ProcessDeps<R> {
 }
 
 /** 한 번 받아 처리합니다. 메시지마다 결과를 돌려줍니다. 처리 중 던져진 오류는 로그만 남기고 `FAILED`로 셉니다. */
-export async function pollQueueOnce<R>(deps: ConsumerLoopDeps<R>): Promise<ProcessOutcome[]> {
+export async function pollQueueOnce<R, C = unknown>(deps: ConsumerLoopDeps<R, C>): Promise<ProcessOutcome[]> {
   const received = await deps.sqs.receive(deps.queue, deps.batchSize ?? 10);
   return Promise.all(
     received.map(async (message): Promise<ProcessOutcome> => {
@@ -63,7 +66,7 @@ export interface QueueConsumer {
   stop(options?: { timeoutMs?: number }): Promise<void>;
 }
 
-export function startQueueConsumer<R>(deps: ConsumerLoopDeps<R>): QueueConsumer {
+export function startQueueConsumer<R, C = unknown>(deps: ConsumerLoopDeps<R, C>): QueueConsumer {
   let stopped = false;
   const loop = (async () => {
     while (!stopped) {
