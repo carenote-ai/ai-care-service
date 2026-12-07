@@ -38,6 +38,10 @@
     "./escalation": {
       "types": "./dist/escalation/index.d.ts",
       "default": "./dist/escalation/index.js"
+    },
+    "./emergency-call": {
+      "types": "./dist/emergency-call/index.d.ts",
+      "default": "./dist/emergency-call/index.js"
     }
   },
   "scripts": {

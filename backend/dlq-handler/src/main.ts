@@ -1,4 +1,13 @@
-import { createLogger, loadConfigForStartup, startHealthServer } from "@ai-care/shared";
+import {
+  createLogger,
+  createOpsAlerter,
+  createOpsAlertTransportFromEnv,
+  createPgDedupe,
+  loadConfigForStartup,
+  opsAlertPolicyFromConfig,
+  startHealthServer,
+} from "@ai-care/shared";
+import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { readEnv } from "./env.js";
@@ -10,7 +19,23 @@ const config = loadConfigForStartup(logger);
 
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). API·다른 프로그램도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
-const queue = startOutboxRuntime({ logger, config, onPublishExhausted: createTimerScheduleFailureHook({ config, logger }) });
+// 2단계 예약 실패는 119 접수 공통 함수로 넘깁니다(#104). 그 함수는 아웃박스·DB가 생긴 뒤에 켜므로 자리만 먼저 꽂아 둡니다.
+const emergencyEscalation = createLazyEmergencyEscalation(logger);
+const queue = startOutboxRuntime({
+  logger,
+  config,
+  onPublishExhausted: createTimerScheduleFailureHook({ config, logger, escalateTo119: emergencyEscalation.escalateTo119 }),
+});
+
+// 운영 알림(#80)과 119 접수 공통 함수(#104). DLQ 처리기의 119 전환(#106)이 같은 함수를 씁니다.
+const opsAlertPolicy = opsAlertPolicyFromConfig(config);
+const sendOpsAlert = createOpsAlerter({
+  transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: opsAlertPolicy }),
+  dedupe: createPgDedupe(queue.pool),
+  logger,
+  policy: opsAlertPolicy,
+});
+emergencyEscalation.set(createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert }));
 
 // 상태 확인 서버 말고 SQS 처리 로직은 아직 없습니다. DLQ 처리기 (2차 전이·119 모의 전환, Discord 알림) 로직은 뒤 이슈가 이 자리에 더합니다.
 const health = await startHealthServer({ service: "dlq-handler", port: env.DLQ_HANDLER_PORT, logger });

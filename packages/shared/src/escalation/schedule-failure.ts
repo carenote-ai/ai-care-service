@@ -3,8 +3,8 @@ import { eq } from "drizzle-orm";
 import type { DetectionConfig } from "../config/schema.js";
 import { incidents } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
-import type { OutboxContext, PublishExhaustedHook } from "../queue/outbox.js";
-import { isTimerCurrent, type IncidentRow, type PhaseHandlerResult } from "./phase-registry.js";
+import type { Outbox, OutboxContext, PublishExhaustedHook } from "../queue/outbox.js";
+import { isTimerCurrent } from "./phase-registry.js";
 import { escalateToSecond } from "./step-timeout.js";
 import { dbNow, STEP_STATUS } from "./timers.js";
 
@@ -12,20 +12,29 @@ import { dbNow, STEP_STATUS } from "./timers.js";
 // 타이머 메시지를 큐에 넣는 것이 `alert.send_retry_count`번 연속 실패하면 1단계 예약은 2차로, 2단계 예약은 119로 넘깁니다.
 // 횟수는 아웃박스 행(`publish_attempts`)에 세고, 발행기(#85, `createOutbox`)가 정한 횟수째 실패에서 이 함수를 부릅니다(풀스택 결정 2026-12-04).
 
-/** 2단계 예약 실패의 119 전환. 119 접수 공통 함수(#104)가 생기면 그 함수를 넘깁니다. */
-export type EscalateTo119OnScheduleFailure = (ctx: OutboxContext, incident: IncidentRow, now: Date) => Promise<PhaseHandlerResult>;
+/**
+ * 2단계 예약 실패의 119 전환. 119 접수 공통 함수(`@ai-care/shared/emergency-call`의 `report`, #104)를 넘깁니다.
+ * 119 호출은 최대 22초가 걸려 DB 잠금을 쥔 트랜잭션 안에서 부르지 않습니다. 사건을 확인한 트랜잭션이 끝난 뒤, 아웃박스를 받아 자기 트랜잭션으로 일합니다.
+ */
+export type EscalateTo119OnScheduleFailure = (outbox: Outbox, incident: { id: string }) => Promise<{ kind: string }>;
 
 export interface TimerScheduleFailureDeps {
   config: Pick<DetectionConfig, "alert">;
   logger: Logger;
   /**
-   * 2단계 타이머 예약이 계속 실패했을 때 부르는 119 전환(#104). 아직 없으면 넘기지 않고, 이 경우 로그만 남깁니다.
+   * 2단계 타이머 예약이 계속 실패했을 때 부르는 119 전환(#104). 없으면(`_enc` 키 등 119 접수 설정이 없는 실행) 넘기지 않고 로그만 남깁니다.
    * 그때도 사건의 마감 시각(`timer_due_at`)은 저장돼 있어 주기 점검(#107)이 마감을 보고 이어 갑니다.
    */
   escalateTo119?: EscalateTo119OnScheduleFailure;
 }
 
-export type TimerScheduleFailureOutcome = "ESCALATED_TO_SECOND" | "ESCALATED_TO_119" | "NO_119_HANDLER" | "IGNORED";
+export type TimerScheduleFailureOutcome =
+  | "ESCALATED_TO_SECOND"
+  /** 2단계 예약 실패가 지금 사건의 타이머라 119로 넘겨야 함. 호출은 `createTimerScheduleFailureHook`이 트랜잭션 밖에서 합니다. */
+  | "NEEDS_119"
+  | "ESCALATED_TO_119"
+  | "NO_119_HANDLER"
+  | "IGNORED";
 
 /**
  * 예약에 실패한 타이머가 지금 사건의 타이머일 때만 넘깁니다(그 사이 조치·다음 단계로 바뀌었으면 아무것도 하지 않음). 조건부 업데이트라 여러 곳이 불러도 한 번만 넘깁니다.
@@ -49,8 +58,7 @@ export async function handleTimerScheduleFailure(ctx: OutboxContext, deps: Timer
     deps.logger.error("2단계 타이머 예약이 계속 실패했지만 119 전환 함수(#104)가 없어 마감 시각과 주기 점검에 맡김", fields);
     return "NO_119_HANDLER";
   }
-  const result = await deps.escalateTo119(ctx, incident, now);
-  return result.kind === "ADVANCED" ? "ESCALATED_TO_119" : "IGNORED";
+  return "NEEDS_119";
 }
 
 /** 아웃박스(`startOutboxRuntime`·`createOutbox`)에 넘기는 발행 실패 넘김. API·긴급 워커·DLQ 처리기가 같은 것을 씁니다. */
@@ -61,7 +69,12 @@ export function createTimerScheduleFailureHook(deps: TimerScheduleFailureDeps): 
       if (message.type !== "ESCALATION_TIMER") {
         return;
       }
-      const outcome = await outbox.transaction((ctx) => handleTimerScheduleFailure(ctx, deps, message));
+      let outcome = await outbox.transaction((ctx) => handleTimerScheduleFailure(ctx, deps, message));
+      if (outcome === "NEEDS_119" && deps.escalateTo119 && message.incidentId !== null) {
+        // 사건 확인 트랜잭션은 끝났고, 119 접수 함수가 자기 트랜잭션에서 조건부 업데이트로 한 번만 넘깁니다.
+        const result = await deps.escalateTo119(outbox, { id: message.incidentId });
+        outcome = result.kind === "NO_CHANGE" ? "IGNORED" : "ESCALATED_TO_119";
+      }
       deps.logger.warn("타이머 예약 실패 처리", { traceId: message.traceId, ...(message.incidentId ? { incidentId: message.incidentId } : {}), outcome });
     },
   };

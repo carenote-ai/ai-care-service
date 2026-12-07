@@ -14,6 +14,7 @@ import {
   createStepTimeoutHandlers,
   createTimerScheduleFailureHook,
 } from "@ai-care/shared/escalation";
+import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createPushSendHandler, createRecordingDispatcher } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer } from "@ai-care/shared/queue";
 import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
@@ -26,7 +27,13 @@ const config = loadConfigForStartup(logger);
 
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). API·다른 프로그램도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
-const queue = startOutboxRuntime({ logger, config, onPublishExhausted: createTimerScheduleFailureHook({ config, logger }) });
+// 2단계 예약 실패는 119 접수 공통 함수로 넘깁니다(#104). 그 함수는 아웃박스·DB가 생긴 뒤에 켜므로 자리만 먼저 꽂아 둡니다.
+const emergencyEscalation = createLazyEmergencyEscalation(logger);
+const queue = startOutboxRuntime({
+  logger,
+  config,
+  onPublishExhausted: createTimerScheduleFailureHook({ config, logger, escalateTo119: emergencyEscalation.escalateTo119 }),
+});
 
 // 운영 알림(#80). 처리기가 없는 다음 동작을 알립니다(#103 할 일 7).
 const opsAlertPolicy = opsAlertPolicyFromConfig(config);
@@ -47,6 +54,10 @@ const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createM
 // #98이 생기면 이 한 줄을 FCM 발송기로 바꿉니다.
 const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
 const dispatcher = createRecordingDispatcher({ db: queue.db, notifyIncidentUpdated, logger });
+
+// 119 접수 공통 함수(#104). 웹훅(`MOCK_119_PROVIDER`, `DISCORD_119_WEBHOOK_URL`)이 없으면 가짜 구현(콘솔 로그)입니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
+// 1단계(상한 확인)는 #105가 `gate`로 채우고, `CALL_RETRY` 처리기(#107)와 DLQ의 119 전환(#106)이 같은 함수를 씁니다.
+emergencyEscalation.set(createEmergencyCallFromEnv({ service: "worker", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated }));
 
 // 단계별 처리기 등록표(#103). 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다:
 // `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105), `CALL_RETRY`(#107), `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
