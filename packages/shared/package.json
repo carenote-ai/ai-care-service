@@ -14,6 +14,10 @@
     "./db": {
       "types": "./dist/db/index.d.ts",
       "default": "./dist/db/index.js"
+    },
+    "./queue": {
+      "types": "./dist/queue/index.d.ts",
+      "default": "./dist/queue/index.js"
     }
   },
   "scripts": {
@@ -25,6 +29,7 @@
   "dependencies": {
     "@ai-care/contracts": "workspace:*",
     "@aws-sdk/client-kms": "^3.1185.0",
+    "@aws-sdk/client-sqs": "^3.1185.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "fastify-type-provider-zod": "^7.0.0",
