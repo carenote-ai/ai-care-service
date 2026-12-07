@@ -98,8 +98,9 @@ resource "aws_iam_role" "github_apk_upload" {
 
 data "aws_iam_policy_document" "github_apk_upload" {
   statement {
-    sid       = "PutApk"
-    actions   = ["s3:PutObject"]
+    sid = "PutApk"
+    # GetObject는 같은 versionCode의 APK가 이미 있는지 head-object로 확인하는 데 씁니다(#216 ①).
+    actions   = ["s3:PutObject", "s3:GetObject"]
     resources = ["${aws_s3_bucket.apk.arn}/*.apk"]
   }
 }
