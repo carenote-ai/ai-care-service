@@ -4,11 +4,13 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { IncidentRecord } from "../../pages/ST-031_IncidentRecord/index.js";
 import { IncidentResponse } from "../../pages/ST-020_IncidentResponse/index.js";
+import { ActionConfirm } from "../../pages/ST-021_ActionConfirm/index.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { useEmergencyControls } from "../emergency/EmergencyContext.js";
 import { useExtendContactView, useIncidentCache, useIncidentDetail, useReadReport } from "./queries.js";
+import { useActionFlow } from "./useActionFlow.js";
 import { useNowMs } from "./useNowMs.js";
 import { screenFor, stripContact } from "./view.js";
 
@@ -30,6 +32,7 @@ export function IncidentScreen() {
   const { query, accountId } = useIncidentDetail(incidentId);
   const cache = useIncidentCache(accountId, incidentId);
   const extend = useExtendContactView(accountId, incidentId);
+  const actionFlow = useActionFlow(accountId, incidentId, me?.name ?? "");
   const detail = query.data;
   const nowMs = useNowMs(true);
   const screen = detail ? screenFor(detail, nowMs) : null;
@@ -77,17 +80,38 @@ export function IncidentScreen() {
   if (screen === "RECORD") return <IncidentRecord detail={detail} onBack={onBack} isStale={isStale} />;
 
   const otherIncidentCount = (controls?.activeIncidentIds ?? []).filter((id) => id !== incidentId).length;
+  const { dialog } = actionFlow;
   return (
-    <IncidentResponse
-      detail={detail}
-      nowMs={nowMs}
-      onBack={onBack}
-      otherIncidentCount={otherIncidentCount}
-      onShowOtherIncidents={() => controls?.showWindow()}
-      isStale={isStale}
-      onExtendContactView={() => extend.mutate()}
-      isExtending={extend.isPending}
-      extendFailed={extend.isError}
-    />
+    <>
+      <IncidentResponse
+        detail={detail}
+        nowMs={nowMs}
+        onBack={onBack}
+        otherIncidentCount={otherIncidentCount}
+        onShowOtherIncidents={() => controls?.showWindow()}
+        isStale={isStale}
+        onExtendContactView={() => extend.mutate()}
+        isExtending={extend.isPending}
+        extendFailed={extend.isError}
+        onSelectAction={actionFlow.select}
+        saveFailure={actionFlow.failure ? { text: actionFlow.failure.text, onRetry: actionFlow.failure.retry } : null}
+        actionNotice={actionFlow.notice}
+      />
+      {dialog ? (
+        <ActionConfirm
+          recipientName={detail.recipient.name}
+          actionKey={dialog.key}
+          closeMethod={dialog.closeMethod}
+          memo={dialog.memo}
+          phase={dialog.phase}
+          message={dialog.message}
+          isConfirmable={dialog.isConfirmable}
+          onCloseMethod={dialog.setCloseMethod}
+          onMemo={dialog.setMemo}
+          onConfirm={dialog.confirm}
+          onCancel={dialog.cancel}
+        />
+      ) : null}
+    </>
   );
 }

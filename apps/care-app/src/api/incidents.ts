@@ -1,5 +1,5 @@
 import type { Http } from "./client.js";
-import type { IncidentDetail, IncidentSummary, NotificationEventRequest, NotificationEventResponse } from "./types.js";
+import type { ActionRequest, ActionResponse, IncidentDetail, IncidentSummary, NotificationEventRequest, NotificationEventResponse } from "./types.js";
 
 /** `GET /incidents/{incidentId}` (사건 상세). 사건 ID는 경로에 들어가므로 인코딩해서 붙입니다. */
 export function getIncident(http: Http, incidentId: string): Promise<IncidentSummary> {
@@ -26,4 +26,13 @@ export function reportNotificationEvent(
  */
 export function extendContactView(http: Http, incidentId: string): Promise<unknown> {
   return http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/contact-view-extensions`, { body: {} });
+}
+
+/**
+ * `POST /incidents/{incidentId}/actions` (조치 기록, 명세 06장 3-2).
+ * 같은 `clientRequestId`로 다시 보내면 서버가 처음 결과를 그대로 돌려줍니다(멱등).
+ * 오류: 409 `INCIDENT_ALREADY_CLOSED`(`details.status`가 현재 상태), 403 `INCIDENT_ACTION_NOT_ALLOWED`, 400 `VALIDATION_FAILED`.
+ */
+export function recordAction(http: Http, incidentId: string, body: ActionRequest): Promise<ActionResponse> {
+  return http.request<ActionResponse>("POST", `/incidents/${encodeURIComponent(incidentId)}/actions`, { body });
 }

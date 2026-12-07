@@ -594,3 +594,25 @@ button.cn-band {
   font-size: var(--cn-fs-body);
   text-align: center;
 }
+
+/* ---------- 선택 칩과 여러 줄 입력 (조치 확인 창, 명세 05장 ST-021) ---------- */
+.cn-chips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-3);
+}
+.cn-chips-label {
+  margin: 0;
+  font-size: var(--cn-fs-label);
+  font-weight: var(--krds-font-weight-bold);
+  color: var(--cn-fg-strong);
+}
+/* 알약 모양 (KRDS 칩의 모서리 토큰을 알약으로) */
+.cn-chips .krds-form-chip .radio ~ .krds-form-chip-outline {
+  border-radius: var(--krds-radius-max);
+  white-space: nowrap;
+}
+/* KRDS textarea는 높이가 14.4rem이라 창 안에서는 낮춥니다. */
+textarea.krds-input.cn-textarea {
+  --krds-input--textarea-size-height: var(--krds-size-height-9);
+}
