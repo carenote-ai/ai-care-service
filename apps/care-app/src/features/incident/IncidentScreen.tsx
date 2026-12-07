@@ -77,10 +77,43 @@ export function IncidentScreen() {
   // 다시 받는 데 실패해도 이미 받은 상세는 그대로 보입니다.
   const isStale = query.isError;
 
-  if (screen === "RECORD") return <IncidentRecord detail={detail} onBack={onBack} isStale={isStale} />;
+  const { dialog } = actionFlow;
+  const saveFailure = actionFlow.failure ? { text: actionFlow.failure.text, onRetry: actionFlow.failure.retry } : null;
+  const confirm = dialog ? (
+    <ActionConfirm
+      recipientName={detail.recipient.name}
+      actionKey={dialog.key}
+      closeMethod={dialog.closeMethod}
+      memo={dialog.memo}
+      phase={dialog.phase}
+      message={dialog.message}
+      isConfirmable={dialog.isConfirmable}
+      onCloseMethod={dialog.setCloseMethod}
+      onMemo={dialog.setMemo}
+      onConfirm={dialog.confirm}
+      onCancel={dialog.cancel}
+    />
+  ) : null;
+
+  // 사건 기록에도 다른 담당자가 오탐으로 끝낸 사건이면 "119 신고"가 있어, 같은 확인 창을 씁니다.
+  if (screen === "RECORD") {
+    return (
+      <>
+        <IncidentRecord
+          detail={detail}
+          onBack={onBack}
+          isStale={isStale}
+          nowMs={nowMs}
+          onSelectAction={actionFlow.select}
+          saveFailure={saveFailure}
+          actionNotice={actionFlow.notice}
+        />
+        {confirm}
+      </>
+    );
+  }
 
   const otherIncidentCount = (controls?.activeIncidentIds ?? []).filter((id) => id !== incidentId).length;
-  const { dialog } = actionFlow;
   return (
     <>
       <IncidentResponse
@@ -94,24 +127,10 @@ export function IncidentScreen() {
         isExtending={extend.isPending}
         extendFailed={extend.isError}
         onSelectAction={actionFlow.select}
-        saveFailure={actionFlow.failure ? { text: actionFlow.failure.text, onRetry: actionFlow.failure.retry } : null}
+        saveFailure={saveFailure}
         actionNotice={actionFlow.notice}
       />
-      {dialog ? (
-        <ActionConfirm
-          recipientName={detail.recipient.name}
-          actionKey={dialog.key}
-          closeMethod={dialog.closeMethod}
-          memo={dialog.memo}
-          phase={dialog.phase}
-          message={dialog.message}
-          isConfirmable={dialog.isConfirmable}
-          onCloseMethod={dialog.setCloseMethod}
-          onMemo={dialog.setMemo}
-          onConfirm={dialog.confirm}
-          onCancel={dialog.cancel}
-        />
-      ) : null}
+      {confirm}
     </>
   );
 }

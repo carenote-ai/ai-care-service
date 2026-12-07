@@ -286,7 +286,8 @@ function actedBy(incident: MockIncident, viewerId: string): boolean {
 /**
  * 서버가 하는 열람 범위 판단을 흉내 냅니다(사건 상세와 사건 목록이 같은 판단을 씁니다).
  * 진행 중이면 대응 화면, 현장 대응·119 신고로 끝난 사건은 1·2차 담당자에게 열람 시간 동안만 대응 화면(`contactViewUntil`까지),
- * 다른 담당자가 오탐으로 끝낸 사건은 119 신고를 누를 수 있는 시간 동안 대응 화면(주소 없음), 그 밖에는 사건 기록입니다.
+ * 다른 담당자가 오탐으로 끝낸 사건은 사건 기록이지만, 119 신고를 누를 수 있는 시간 동안 1·2차에게 `canAct`와 `call119Until`을 줍니다
+ * (서버 #130과 같음. 명세 03 F-INC-02 "오탐으로 끝난 사건은 바로 `ST-031`"). 그 밖에는 사건 기록입니다.
  */
 function accessOf(incident: MockIncident, viewerId: string, nowMs: number) {
   const open = OPEN_STATUSES.has(incident.status);
@@ -295,7 +296,7 @@ function accessOf(incident: MockIncident, viewerId: string, nowMs: number) {
   const respondingAfterClose = !open && incident.canAct && until !== null && until > nowMs;
   const reopenOpen =
     incident.status === "DISMISSED" && incident.action !== null && !isActor && incident.canAct && incident.reopenUntilMs !== null && incident.reopenUntilMs > nowMs;
-  const view: "RESPONSE" | "RECORD" = open || respondingAfterClose || reopenOpen ? "RESPONSE" : "RECORD";
+  const view: "RESPONSE" | "RECORD" = open || respondingAfterClose ? "RESPONSE" : "RECORD";
   const contactViewUntil = respondingAfterClose ? new Date(until!).toISOString() : null;
   return { open, isActor, until, respondingAfterClose, reopenOpen, view, contactViewUntil };
 }

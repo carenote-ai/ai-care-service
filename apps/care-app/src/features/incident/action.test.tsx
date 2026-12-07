@@ -46,6 +46,15 @@ async function openIncident(init: MockIncidentInit) {
   return { harness, server: harness.server, incident };
 }
 
+/** 끝난 사건을 열면 사건 기록(ST-031)이 열립니다. */
+async function openRecord(init: MockIncidentInit) {
+  const harness = await openApp();
+  const incident = harness.server.incidents.create({ silent: true, ...init });
+  act(() => void router.navigate!(`/incidents/${incident.id}`));
+  await screen.findByRole("heading", { name: "사건 기록" });
+  return { harness, server: harness.server, incident };
+}
+
 const actionGroup = () => screen.getByRole("group", { name: "조치" });
 const actionButton = (name: string) => within(actionGroup()).getByRole("button", { name }) as HTMLButtonElement;
 const dialog = () => screen.findByRole("dialog", { name: "조치 확인" });
@@ -417,32 +426,38 @@ describe("다른 담당자가 먼저 조치해 끝난 사건: 119 신고만 남�
     expect(server.calls119).toHaveLength(1);
   });
 
-  it("다른 담당자가 오탐으로 끝낸 사건이 열려 있으면 119 신고만 눌리고, 누르면 119 신고가 저장된다", async () => {
-    const { server } = await openIncident(INCIDENT_SCENARIOS.falseAlarmByOther);
+  it("다른 담당자가 오탐으로 끝낸 사건은 사건 기록(ST-031)으로 열리고 119 신고 버튼 하나만 있으며, 누르면 119 신고가 저장되고 대응 화면으로 바뀐다", async () => {
+    const { server } = await openRecord(INCIDENT_SCENARIOS.falseAlarmByOther);
     expect(screen.getByText("이○○님이 13:58에 조치했습니다(오탐)")).toBeTruthy();
-    expect(actionButton("현장 출동·직접 대응").disabled).toBe(true);
-    expect(actionButton("오탐").disabled).toBe(true);
+    expect(within(actionGroup()).getAllByRole("button").map((b) => b.textContent)).toEqual(["119 신고"]);
     expect(actionButton("119 신고").disabled).toBe(false);
     press("119 신고");
     const d = await dialog();
     fireEvent.click(confirmButton(d));
     await waitFor(() => expect(server.actions).toHaveLength(1));
     expect(server.actions[0]).toMatchObject({ actionType: "CALL_119" });
+    expect(await respond()).toBeTruthy(); // 119 신고로 바뀐 사건은 대응 중(ST-020)
   });
 
-  it("오탐으로 끝난 뒤 서버가 정한 시간이 지나면 119 신고 버튼도 눌리지 않고, 까닭이 보인다", async () => {
-    await openIncident(INCIDENT_SCENARIOS.falseAlarmEnding); // 서버: 20초 뒤까지만 119 신고를 받음
+  it("오탐으로 끝난 뒤 서버가 정한 시간이 지나면 사건 기록의 119 신고 버튼도 눌리지 않고, 까닭이 보인다", async () => {
+    await openRecord(INCIDENT_SCENARIOS.falseAlarmEnding); // 서버: 20초 뒤까지만 119 신고를 받음
     expect(actionButton("119 신고").disabled).toBe(false);
     expect(screen.queryByText(/119 신고를 누를 수 없습니다/)).toBeNull();
     vi.setSystemTime(T0 + 25_000);
     await waitFor(() => expect(actionButton("119 신고").disabled).toBe(true), { timeout: 3000 });
     expect(screen.getByText("오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다")).toBeTruthy();
-    expect(actionButton("현장 출동·직접 대응").disabled).toBe(true);
-    expect(actionButton("오탐").disabled).toBe(true);
+  });
+
+  it("오탐을 누른 본인과, 119 신고를 누를 수 있는 시간이 지난 사건의 사건 기록에는 조치 버튼이 없다", async () => {
+    await openRecord({ ...INCIDENT_SCENARIOS.falseAlarmByOther, action: { ...INCIDENT_SCENARIOS.falseAlarmByOther.action, by: "SELF" } });
+    expect(screen.queryByRole("group", { name: "조치" })).toBeNull();
+    cleanup();
+    await openRecord(INCIDENT_SCENARIOS.falseAlarm); // 3시간 전에 오탐으로 끝남
+    expect(screen.queryByRole("group", { name: "조치" })).toBeNull();
   });
 
   it("그 시간이 지난 뒤 서버에 119 신고를 보내면 409다(앱의 시계가 아니라 서버가 판단한다)", async () => {
-    const { server, incident } = await openIncident(INCIDENT_SCENARIOS.falseAlarmByOther);
+    const { server, incident } = await openRecord(INCIDENT_SCENARIOS.falseAlarmByOther);
     press("119 신고");
     const d = await dialog();
     vi.setSystemTime(T0 + 11 * 60_000); // 서버 시계도 같은 가짜 Date를 쓴다

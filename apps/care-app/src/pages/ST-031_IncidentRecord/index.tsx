@@ -1,8 +1,18 @@
-import { Alert, AppFrame, Badge, Card, InfoRows, MediaSlot, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, Card, InfoRows, MediaSlot, formatKstTime } from "@ai-care/ui";
 import { Link } from "react-router-dom";
 import type { IncidentDetail } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
-import { CLOSE_METHOD_LABEL, TYPE_LABEL, actedText, cameraLines, genderLabel, resultLabel } from "../../features/incident/view.js";
+import {
+  CLOSE_METHOD_LABEL,
+  TYPE_LABEL,
+  actedText,
+  cameraLines,
+  genderLabel,
+  recordActionPanel,
+  resultLabel,
+  type ActionButtonKey,
+} from "../../features/incident/view.js";
+import { ActionButtons } from "../ST-020_IncidentResponse/ActionButtons.js";
 
 /**
  * ST-031 사건 기록이 쓰는 필드. 주소와 전화번호는 이 목록에 없습니다: 화면이 가리는 것이 아니라 읽지 않는 값입니다.
@@ -26,14 +36,26 @@ export interface IncidentRecordProps {
   detail: IncidentDetail;
   onBack: () => void;
   isStale: boolean;
+  /** 지금 시각(ms). 오탐 뒤 "119 신고"를 누를 수 있는 시간이 지났는지 보는 데만 씁니다. */
+  nowMs?: number;
+  /** "119 신고"를 눌렀을 때. 확인 창(`ST-021`)을 열고 거기서 확인해야 저장됩니다(#132). */
+  onSelectAction?: (key: ActionButtonKey) => void;
+  /** 저장에 실패해 창을 닫은 뒤의 "저장하지 못했습니다" 띠와 재시도 */
+  saveFailure?: { text: string; onRetry: () => void } | null;
+  /** 서버가 정한 상태로 화면을 바꾼 까닭 등 */
+  actionNotice?: { tone: "warning" | "danger"; text: string } | null;
 }
 
-/** ST-031 사건 기록 (명세 05장). 끝난 사건을 다시 보는 화면이라 조치 버튼과 상세 주소가 없습니다. */
-export function IncidentRecord({ detail, onBack, isStale }: IncidentRecordProps) {
+/**
+ * ST-031 사건 기록 (명세 05장). 끝난 사건을 다시 보는 화면이라 상세 주소가 없습니다.
+ * 조치 버튼도 없지만, 다른 담당자가 오탐으로 끝낸 사건은 서버가 정한 시간(`call119Until`) 동안 "119 신고" 하나를 둡니다(`recordActionPanel`).
+ */
+export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice }: IncidentRecordProps) {
   const view = toRecordView(detail);
   const time = (iso: string) => formatKstTime(iso);
   const acted = actedText(detail, time);
   const cameras = cameraLines(detail);
+  const panel = recordActionPanel(detail, nowMs);
   return (
     <AppFrame title="사건 기록" onBack={onBack}>
       <div className="flex flex-wrap items-center gap-2">
@@ -51,6 +73,17 @@ export function IncidentRecord({ detail, onBack, isStale }: IncidentRecordProps)
       </div>
 
       {isStale ? <Alert tone="warning">최신 상태를 불러오지 못했습니다. 마지막으로 받은 내용을 보여 줍니다.</Alert> : null}
+      {saveFailure ? (
+        <Alert tone="danger">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{saveFailure.text}</span>
+            <Button variant="danger" size="medium" onClick={saveFailure.onRetry}>
+              재시도
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
+      {actionNotice ? <Alert tone={actionNotice.tone}>{actionNotice.text}</Alert> : null}
 
       <Card title="대상자" titleAs="h2">
         <InfoRows
@@ -67,6 +100,7 @@ export function IncidentRecord({ detail, onBack, isStale }: IncidentRecordProps)
       <Card title="조치 내용" titleAs="h2">
         <p>{acted ?? "조치 기록이 없습니다"}</p>
         {view.close ? <p className="text-fg-subtle">종료 수단: {CLOSE_METHOD_LABEL[view.close.closeMethod]}</p> : null}
+        {panel.blockedText ? <p className="text-fg-subtle">{panel.blockedText}</p> : null}
         {view.close?.linkedIncidentId ? (
           <Link className="text-fg-primary underline" to={ROUTES.incident(view.close.linkedIncidentId)}>
             이어진 새 사건 보기
@@ -78,6 +112,8 @@ export function IncidentRecord({ detail, onBack, isStale }: IncidentRecordProps)
         <strong className="text-heading text-fg-strong">낙상 직전 10초</strong>
         <span>스켈레톤 재생은 준비 중입니다</span>
       </MediaSlot>
+
+      <ActionButtons buttons={panel.buttons} onSelect={onSelectAction} />
 
       {/* 사건 보고서 보기(요소 7)는 자리만 둡니다. `view.report`가 있을 때 `ST-060`·`SW-031`로 가는 버튼은 두 화면을 만드는 #160이 켭니다. */}
     </AppFrame>

@@ -132,6 +132,8 @@ export interface ActionPanel {
   blockedText: string | null;
 }
 
+const CALL119_LAPSED_TEXT = "오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다";
+
 const LABEL = {
   onSite: "현장 출동·직접 대응",
   falseAlarm: "오탐",
@@ -158,6 +160,28 @@ export function call119Lapsed(detail: IncidentDetail, nowMs: number | undefined)
   return !Number.isNaN(until) && nowMs >= until;
 }
 
+/** 사건 기록(`ST-031`)의 조치 자리. 버튼이 없으면 `buttons`가 비어 있습니다. */
+export interface RecordActionPanel {
+  buttons: ActionButton[];
+  blockedText: string | null;
+}
+
+/**
+ * 사건 기록(`ST-031`)에 둘 조치 버튼. 다른 담당자가 오탐으로 끝낸 사건에서, 서버가 `canAct`와 `call119Until`을 준 동안만
+ * "119 신고" 하나를 둡니다(서버 #130은 이 사건을 `view: RECORD`로 줍니다. 명세 03 F-INC-02 "오탐으로 끝난 사건은 바로 `ST-031`",
+ * 01장 상태 전이 `DISMISSED` → `RESOLVED`). 오탐을 누른 본인, 시간이 지난 사건, 그 밖의 끝난 사건은 버튼이 없습니다.
+ * 앱의 시계로 시간이 지난 것을 알면 버튼을 막고 까닭을 보이며, 저장할 수 있는지는 서버가 정합니다(지나면 409).
+ */
+export function recordActionPanel(detail: IncidentDetail, nowMs?: number): RecordActionPanel {
+  const none: RecordActionPanel = { buttons: [], blockedText: null };
+  if (!detail.myPermissions.canAct || detail.action?.actionType !== "FALSE_ALARM" || !detail.myPermissions.call119Until) return none;
+  const lapsed = call119Lapsed(detail, nowMs);
+  return {
+    buttons: [{ key: "CALL_119", label: LABEL.call119, disabled: lapsed }],
+    blockedText: lapsed ? CALL119_LAPSED_TEXT : null,
+  };
+}
+
 /**
  * 조치 버튼 자리(명세 05장 ST-020 상태별 변화). 버튼을 눌렀을 때의 동작과 확인 창은 `useActionFlow`(#132)가 붙입니다.
  * - `canAct`가 거짓: 버튼 없음
@@ -174,7 +198,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
     return {
       viewOnly: false,
       actedText: acted,
-      blockedText: lapsed ? "오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다" : null,
+      blockedText: lapsed ? CALL119_LAPSED_TEXT : null,
       buttons: [
         { key: "ON_SITE", label: LABEL.onSite, disabled: true },
         { key: "FALSE_ALARM", label: LABEL.falseAlarm, disabled: true },
