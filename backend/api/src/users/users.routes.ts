@@ -1,15 +1,20 @@
-import { ok } from "@ai-care/shared";
+import { UserListQuery } from "@ai-care/contracts";
+import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import type { AuthDeps } from "../auth/auth.service.js";
-import { getMe } from "./users.service.js";
+import { getMe, listUsers } from "./users.service.js";
 
 // `GET /api/v1/users/me` (06장 2-1). 승인 대기·반려 계정도 부를 수 있어야 앱이 `CM-030`을 열 수 있습니다(`allowInactive`).
+// `GET /api/v1/users` (관리자): 담당자 배정 화면이 후보를 고릅니다(#90).
 
 export function userRoutes(deps: AuthDeps) {
   const guard = createAccessGuard(deps);
 
-  return async function register(app: FastifyInstance): Promise<void> {
+  return async function register(instance: FastifyInstance): Promise<void> {
+    const app = instance.withTypeProvider<ZodTypeProvider>();
+
     app.get(
       "/users/me",
       {
@@ -20,6 +25,19 @@ export function userRoutes(deps: AuthDeps) {
         const me = await getMe(deps.db, requireAuthUser(request).userId);
         reply.header("cache-control", "no-store");
         return ok(request.traceId, me);
+      },
+    );
+
+    app.get(
+      "/users",
+      {
+        schema: { tags: ["users"], summary: "사용자 목록(관리자). 담당자 배정 화면의 후보는 status=ACTIVE", querystring: UserListQuery },
+        preHandler: guard({ roles: ["ADMIN"] }),
+      },
+      async (request, reply) => {
+        const { items, nextCursor } = await listUsers(deps.db, requireAuthUser(request).userId, request.query);
+        reply.header("cache-control", "no-store");
+        return okList(request.traceId, items, nextCursor);
       },
     );
   };

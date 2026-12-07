@@ -23,6 +23,10 @@
       "types": "./dist/incident/index.d.ts",
       "default": "./dist/incident/index.js"
     },
+    "./recipients": {
+      "types": "./dist/recipients/index.d.ts",
+      "default": "./dist/recipients/index.js"
+    },
     "./realtime": {
       "types": "./dist/realtime/index.d.ts",
       "default": "./dist/realtime/index.js"
