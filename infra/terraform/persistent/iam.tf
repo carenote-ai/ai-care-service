@@ -123,6 +123,18 @@ data "aws_iam_policy_document" "api" {
       values   = local.address_context.values
     }
   }
+  # 관리자 로그인 인증번호 메일을 API가 직접 보냅니다(명세 F-AUTH-10, 부록 B 72번, 12/7 결정).
+  # 조건은 worker_regular의 SesSendFromOurDomain과 같습니다.
+  statement {
+    sid       = "SesSendFromOurDomain"
+    actions   = ["ses:SendEmail", "ses:SendRawEmail"]
+    resources = ["arn:${local.partition}:ses:${var.region}:${local.account_id}:identity/*"]
+    condition {
+      test     = "StringLike"
+      variable = "ses:FromAddress"
+      values   = ["*@${var.domain_name}"]
+    }
+  }
 }
 
 data "aws_iam_policy_document" "worker_emergency" {
