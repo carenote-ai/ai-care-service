@@ -26,8 +26,8 @@ export interface WithEmergencyAuditOptions<T> {
   logger: Logger;
   entry: EmergencyAuditEntry;
   /**
-   * 감사 로그 저장을 기다리는 시간(밀리초). 명세는 2초입니다. 설정 로더의 값을 넘기며 코드에 기본값을 두지 않습니다.
-   * (`config/detection.yaml`에 이 값의 키가 아직 없습니다. PR 본문 참고)
+   * 감사 로그 저장을 기다리는 시간(밀리초). 명세는 2초이고 설정 `audit.fallback_save_timeout_sec`(초)에 있습니다.
+   * 부르는 쪽이 설정 값에 1000을 곱해 넘기며, 코드에 기본값을 두지 않습니다.
    */
   timeoutMs: number;
   /** 권한 검사. 통과하지 못하면 던져야 합니다. 던지면 `run`과 저장은 하지 않고 그 예외를 그대로 던집니다. */

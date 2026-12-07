@@ -98,6 +98,10 @@ const commonShape = {
     republish_after_sec: posNum,
     publish_timeout_sec: posNum,
   }),
+  audit: z.strictObject({
+    fallback_save_timeout_sec: posInt,
+    fallback_alert_interval_min: posInt,
+  }),
   incident: z.strictObject({
     merge_window_sec: posInt,
     live_link_ttl_min: posInt,
@@ -207,6 +211,7 @@ export const configSchema = z
     posture: commonShape.posture,
     alert: z.strictObject({ ...alertShape, ...alertProfileShape }),
     outbox: commonShape.outbox,
+    audit: commonShape.audit,
     incident: commonShape.incident,
     device: commonShape.device,
     realtime: commonShape.realtime,

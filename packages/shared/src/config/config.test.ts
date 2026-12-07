@@ -94,6 +94,11 @@ function readSpecRows(): SpecRow[] {
   return rows;
 }
 
+// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록. 지금은 없습니다.
+// `audit.*` 두 키는 명세 v0.19(PR #237)로 표에 올라왔습니다. 새 키를 명세보다 먼저 넣을 때만 여기에 적고,
+// 표에 올라오면 지웁니다(아래 "표에 올라오면 뺀다" 테스트가 알려 줍니다).
+const SPEC_PENDING_KEYS = new Set<string>([]);
+
 describe("설정 파일과 명세 01장 5 표", () => {
   const rows = readSpecRows();
   const operation = flatten(loadConfig({ profile: "operation" }));
@@ -111,10 +116,15 @@ describe("설정 파일과 명세 01장 5 표", () => {
     expect(missing).toEqual([]);
   });
 
-  it("파일의 모든 키가 표에 있다 (lying.*는 결정1126 3-2 표를 따름)", () => {
+  it("파일의 모든 키가 표에 있다 (lying.*는 결정1126 3-2 표를 따름, 명세 반영 대기 키 제외)", () => {
     const listed = new Set(rows.map((row) => row.key));
-    const extra = [...operation.keys()].filter((key) => !key.startsWith("lying.") && !listed.has(key));
+    const extra = [...operation.keys()].filter((key) => !key.startsWith("lying.") && !listed.has(key) && !SPEC_PENDING_KEYS.has(key));
     expect(extra).toEqual([]);
+  });
+
+  it("명세 반영 대기 키가 표에 올라오면 이 목록에서 뺀다", () => {
+    const listed = new Set(rows.map((row) => row.key));
+    expect([...SPEC_PENDING_KEYS].filter((key) => listed.has(key))).toEqual([]);
   });
 
   it("값이 표와 같다 (운영 프로필)", () => {
@@ -136,6 +146,41 @@ describe("설정 파일과 명세 01장 5 표", () => {
     for (const key of ["auth.security_blocked_version", "auth.min_supported_version", "device.min_supported_app_version"]) {
       expect(operation.get(key)).toBeNull();
     }
+  });
+});
+
+describe("감사 로그 비상 기록 키 (#81, 보안 확인 전)", () => {
+  it("명세의 값 2초와 10분이 들어 있다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      const { audit } = loadConfig({ profile });
+      expect(audit.fallback_save_timeout_sec).toBe(2);
+      expect(audit.fallback_alert_interval_min).toBe(10);
+    }
+  });
+
+  it("주석에 보안 확인 전이라고 적혀 있다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    const lines = text.split(/\r?\n/).filter((l) => l.includes("fallback_save_timeout_sec:") || l.includes("fallback_alert_interval_min:") || l.includes("audit: #"));
+    expect(lines).toHaveLength(3);
+    for (const line of lines) expect(line).toContain("보안 확인 전");
+  });
+
+  it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {
+    for (const key of ["fallback_save_timeout_sec", "fallback_alert_interval_min"]) {
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.audit[key]; }))).toContain(`common.audit.${key}`);
+      for (const value of [0, -1, 1.5, "2"]) {
+        expect(problemKeys(() => parseWith((raw) => { raw.common.audit[key] = value; })), `${key}=${String(value)}`).toContain(`common.audit.${key}`);
+      }
+    }
+  });
+
+  it("구역이 통째로 빠지거나 모르는 키가 있으면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.audit; }))).toContain("common.audit");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.audit.fallback_retry_count = 3; }))).toContain("common.audit.fallback_retry_count");
+  });
+
+  it("프로필마다 다른 키가 아니라서 profiles 아래에 두면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.profiles.demo.audit = { fallback_save_timeout_sec: 1 }; }))).toContain("profiles.demo.audit");
   });
 });
 
