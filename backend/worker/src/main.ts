@@ -3,6 +3,7 @@ import {
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
   createPgDedupe,
+  isWithinStartupGrace,
   loadConfigForStartup,
   opsAlertPolicyFromConfig,
   startHealthServer,
@@ -14,6 +15,7 @@ import {
   createStepTimeoutHandlers,
   createTimerScheduleFailureHook,
 } from "@ai-care/shared/escalation";
+import { startOfflineDetector } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createPushSendHandler, createRecordingDispatcher } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer } from "@ai-care/shared/queue";
@@ -80,10 +82,22 @@ const consumer = startQueueConsumer({
   shouldProcess: async (message) => (await chainStepGuard(message)) && (await escalationTimerGuard(message)),
 });
 
+// 기기 끊김 감지(#99). heartbeat가 `device.offline_threshold_sec` 동안 없거나 카메라 실패가 이어지는 기기를 끊김으로 적고 단계별로 알립니다.
+// 켜진 직후 같은 시간 동안은 판정을 미뤄, 서버가 꺼져 있던 공백 때문에 모든 기기가 한꺼번에 끊김으로 잡히지 않게 합니다(F-OPS-04 3번).
+const offlineDetector = startOfflineDetector({
+  db: queue.db,
+  outbox: queue.outbox,
+  config,
+  sendOpsAlert,
+  logger,
+  isWithinGrace: () => isWithinStartupGrace(config.device.offline_threshold_sec),
+});
+
 const health = await startHealthServer({ service: "worker", port: env.WORKER_PORT, logger });
 
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
+  await offlineDetector.stop();
   await consumer.stop();
   await redis.close();
   await queue.close();

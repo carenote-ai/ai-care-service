@@ -31,6 +31,7 @@ import type { z } from "zod";
 import type { IncidentRealtimeHooks } from "../realtime/hooks.js";
 import type { DeviceTokenVerifier } from "./device-token.js";
 import * as repo from "./device-events.repository.js";
+import { createHeartbeatService } from "./heartbeat.service.js";
 import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
 
 // 감지 이벤트 서버 검증과 사건 생성·병합 (명세 03 F-DET-03, F-INC-01, 이슈 #100).
@@ -77,6 +78,12 @@ export interface FallEventResult {
   data: { incidentId: string; merged: boolean; incidentMode: boolean };
 }
 
+/** heartbeat는 받은 것을 기록할 뿐이라 200이고 응답 본문은 없습니다. 서버 시각은 `meta.serverTime`입니다(회의1202 48번). */
+export interface HeartbeatResult {
+  statusCode: 200;
+  data: null;
+}
+
 type RejectReason = "RECIPIENT_NOT_ACTIVE" | "VALIDATION_FAILED" | "EVENT_TOO_OLD";
 
 const CHAIN_ACTIVE = new Set<string>(schema.CHAIN_ACTIVE_STATUSES);
@@ -89,6 +96,8 @@ function derivedUuid(name: string): string {
 }
 
 const isFallBody = (body: unknown) => typeof body === "object" && body !== null && (body as { type?: unknown }).type === "FALL_DETECTED";
+const isHeartbeatBody = (body: unknown) => typeof body === "object" && body !== null && (body as { type?: unknown }).type === "HEARTBEAT";
+const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 const eventIdOf = (body: unknown): string | null => {
   const id = typeof body === "object" && body !== null ? (body as { eventId?: unknown }).eventId : undefined;
@@ -97,8 +106,21 @@ const eventIdOf = (body: unknown): string | null => {
 
 export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
+  const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
   const staleMin = config.alert.stale_message_min;
   const secondsAfter = (at: Date, sec: number) => new Date(at.getTime() + sec * 1000);
+
+  /** 이 기기의 인증 실패를 적습니다. 실패해도 응답(401)은 바꾸지 않습니다. 기기 번호 형식이 아니면 적지 않습니다. */
+  async function markAuthFailure(deviceId: string, traceId: string): Promise<void> {
+    if (!UUID_PATTERN.test(deviceId)) {
+      return;
+    }
+    try {
+      await repo.markAuthFailed(db, deviceId);
+    } catch (error) {
+      logger.error("기기 인증 실패를 적지 못함", { traceId, deviceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    }
+  }
 
   /** 낙상 기록을 받지 않을 때: 기기 경고 `FALL_EVENT_REJECTED`와 운영 알림(기기 번호만). 실패해도 응답은 바꾸지 않습니다. */
   async function rejectFallRecord(deviceId: string, reason: RejectReason, body: unknown, traceId: string): Promise<void> {
@@ -383,21 +405,30 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
   }
 
   return {
-    /** 기기 토큰·기기 상태(401)와 대상자 상태(409)를 형식 검사보다 먼저 봅니다. */
+    /** 기기 토큰·기기 상태(401)와 대상자 상태(409)를 형식 검사보다 먼저 봅니다. heartbeat는 대상자가 아직 활성이 아니어도 받습니다. */
     async authenticate(deviceIdParam: string, authorization: string | undefined, body: unknown, traceId: string): Promise<AuthenticatedDevice> {
       const token = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
       const claims = token ? deps.verifyDeviceToken(token) : null;
       if (!claims || claims.deviceId !== deviceIdParam) {
+        // 서명이 맞지 않거나 만료된 토큰: 이 기기의 인증 실패로 적습니다(폐기와 구분, 보안 확인 전).
+        // 다른 기기의 유효한 토큰으로 이 경로를 부른 경우는 이 기기의 실패가 아니라 적지 않습니다.
+        if (token && !claims) {
+          await markAuthFailure(deviceIdParam, traceId);
+        }
         throw appErrorOf("AUTH_TOKEN_INVALID");
       }
       const device = await repo.findDevice(db, claims.deviceId);
       if (!device || device.tokenId !== claims.tokenId) {
+        if (device) {
+          await markAuthFailure(device.id, traceId);
+        }
         throw appErrorOf("AUTH_TOKEN_INVALID");
       }
       if (device.status !== "ACTIVE" || device.revokedAt !== null) {
         throw appErrorOf("DEVICE_TOKEN_REVOKED");
       }
-      if (device.recipientStatus !== "ACTIVE") {
+      // 대상자를 활성으로 바꾸려면 감지 폰이 온라인이어야 하므로(F-RCP-03 5번) heartbeat는 활성이 되기 전에도 받습니다.
+      if (device.recipientStatus !== "ACTIVE" && !isHeartbeatBody(body)) {
         if (isFallBody(body)) {
           await rejectFallRecord(device.id, "RECIPIENT_NOT_ACTIVE", body, traceId);
         }
@@ -406,7 +437,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       return { id: device.id, recipientId: device.recipientId, label: device.label, isDemoModeAllowed: device.isDemoModeAllowed };
     },
 
-    async receive(device: AuthenticatedDevice, body: unknown, traceId: string): Promise<FallEventResult> {
+    async receive(device: AuthenticatedDevice, body: unknown, traceId: string): Promise<FallEventResult | HeartbeatResult> {
       const parsed = DeviceEvent.safeParse(body);
       if (!parsed.success) {
         if (isFallBody(body)) {
@@ -416,8 +447,12 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         throw validationFailed(parsed.error.issues.map((issue) => ({ field: issue.path.map(String).join("."), reason: issue.code })));
       }
       const event = parsed.data;
+      if (event.type === "HEARTBEAT") {
+        await heartbeats.receive(device, event, traceId);
+        return { statusCode: 200, data: null };
+      }
       if (event.type !== "FALL_DETECTED") {
-        // 누움(#174)·heartbeat(#99)·활동 요약(#117)은 각 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.
+        // 누움(#174)·활동 요약(#117)은 각 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.
         throw appErrorOf("SERVICE_NOT_READY", { eventType: event.type });
       }
 

@@ -27,6 +27,10 @@
       "types": "./dist/recipients/index.d.ts",
       "default": "./dist/recipients/index.js"
     },
+    "./devices": {
+      "types": "./dist/devices/index.d.ts",
+      "default": "./dist/devices/index.js"
+    },
     "./realtime": {
       "types": "./dist/realtime/index.d.ts",
       "default": "./dist/realtime/index.js"
