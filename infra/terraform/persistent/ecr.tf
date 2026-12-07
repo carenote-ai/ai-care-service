@@ -1,7 +1,7 @@
-# 컨테이너 이미지 저장소 6개 (인프라 3.12).
+# 컨테이너 이미지 저장소 5개 (인프라 3.12). mock-119는 명세에서 빠져 12/4 삭제(풀스택 답변 3).
 # 태그는 덮어쓸 수 없고(IMMUTABLE), 푸시할 때 취약점 스캔을 돌립니다.
 resource "aws_ecr_repository" "this" {
-  for_each = toset(["fe", "api", "worker", "dlq-handler", "mock-119", "vllm"])
+  for_each = toset(["fe", "api", "worker", "dlq-handler", "vllm"])
 
   name                 = "ai-care/${each.key}"
   image_tag_mutability = "IMMUTABLE"
