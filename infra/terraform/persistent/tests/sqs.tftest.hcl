@@ -1,5 +1,10 @@
 # SQS 큐 시험. AWS를 호출하지 않고 mock provider로 plan만 돌립니다.
 
+# apk.tf의 us-east-1 공급자도 mock으로 둡니다.
+mock_provider "aws" {
+  alias = "us_east_1"
+}
+
 mock_provider "aws" {
   # 정책 JSON은 mock이 임의 문자열을 만들어 IAM 검증에 걸리므로 빈 객체로 고정합니다.
   mock_data "aws_iam_policy_document" {

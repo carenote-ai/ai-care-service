@@ -98,3 +98,16 @@ output "acm_certificate_arn" {
 output "service_kms_key_arn" {
   value = aws_kms_key.service.arn
 }
+
+# care-app 빌드 값 APP_DOWNLOAD_URL (GitHub Actions Variables에 넣음)
+output "app_download_url" {
+  value = "https://${local.apk_domain}/care-app/latest.apk"
+}
+
+output "apk_bucket_name" {
+  value = aws_s3_bucket.apk.bucket
+}
+
+output "github_apk_upload_role_arn" {
+  value = aws_iam_role.github_apk_upload.arn
+}
