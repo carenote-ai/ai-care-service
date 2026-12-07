@@ -99,6 +99,7 @@ export function createRealtimeGateway(deps: GatewayDeps) {
   const connections = new Set<Connection>();
   const deviceConnections = new Map<string, Connection>();
   let unsubscribe: (() => Promise<void>) | null = null;
+  let isStopping = false;
 
   function send(conn: Connection, type: WsMessage["type"], payload: Record<string, unknown>, traceId?: string): void {
     if (conn.isClosed || (conn.socket.readyState !== undefined && conn.socket.readyState !== OPEN_STATE)) {
@@ -135,6 +136,9 @@ export function createRealtimeGateway(deps: GatewayDeps) {
   }
 
   function startPing(conn: Connection): void {
+    if (conn.isClosed) {
+      return;
+    }
     conn.cancelPing?.();
     conn.awaitingPong = false;
     conn.cancelPing = scheduler.every(pingMs, () => {
@@ -213,7 +217,15 @@ export function createRealtimeGateway(deps: GatewayDeps) {
     conn.cancelAuthTimer = null;
     conn.session = { kind: "DEVICE", device: { id: device.id, recipientId: device.recipientId, tokenId: device.tokenId } };
     deviceConnections.set(device.id, conn);
-    await markDeviceConnected(redis, device.id, conn.id, presenceTtlSec);
+    // 연결 표시를 남기지 못해도(Redis 장애) 인증은 이어 갑니다. 그동안 이 기기에는 FCM `CHECK_STATE`로 알립니다.
+    await markDeviceConnected(redis, device.id, conn.id, presenceTtlSec).catch((error: unknown) =>
+      logger.warn("기기 연결 표시를 남기지 못함", { deviceId: device.id, reason: error instanceof Error ? error.name : "UNKNOWN" }),
+    );
+    if (conn.isClosed) {
+      // 연결 표시를 쓰는 사이 소켓이 닫힘. 정리(teardown)는 이미 끝났으므로 방금 쓴 연결 표시만 지우고 ping을 걸지 않습니다.
+      await clearDevicePresence(redis, device.id, conn.id).catch(() => undefined);
+      return;
+    }
     if (isFirst) {
       startPing(conn);
     }
@@ -297,16 +309,29 @@ export function createRealtimeGateway(deps: GatewayDeps) {
   }
 
   return {
-    /** Redis 채널을 구독합니다. 서버를 열기 전에 한 번 부릅니다. */
+    /**
+     * Redis 채널을 구독합니다. 서버를 열 때 한 번 부릅니다. 던지지 않습니다.
+     * Redis가 꺼져 있으면 붙을 때까지 끝나지 않으므로 부르는 쪽(서버 기동)은 기다리지 않습니다.
+     */
     async start(): Promise<void> {
-      unsubscribe = await redis.subscribe(REALTIME_CHANNEL, (raw) => {
-        const message = parseBusMessage(raw);
-        if (!message) {
-          logger.warn("알 수 없는 실시간 버스 메시지를 버림");
+      try {
+        const stop = await redis.subscribe(REALTIME_CHANNEL, (raw) => {
+          const message = parseBusMessage(raw);
+          if (!message) {
+            logger.warn("알 수 없는 실시간 버스 메시지를 버림");
+            return;
+          }
+          void deliver(message).catch((error: unknown) => logger.error("실시간 메시지를 전하지 못함", { reason: error instanceof Error ? error.name : "UNKNOWN" }));
+        });
+        if (isStopping) {
+          // 구독이 늦게 끝났는데 서버는 이미 멈추는 중
+          await stop();
           return;
         }
-        void deliver(message).catch((error: unknown) => logger.error("실시간 메시지를 전하지 못함", { reason: error instanceof Error ? error.name : "UNKNOWN" }));
-      });
+        unsubscribe = stop;
+      } catch (error) {
+        logger.error("실시간 버스를 구독하지 못함", { reason: error instanceof Error ? error.name : "UNKNOWN" });
+      }
     },
 
     /** 새 소켓을 받습니다. 5초 안에 `AUTH`가 오지 않으면 끊습니다. */
@@ -341,6 +366,7 @@ export function createRealtimeGateway(deps: GatewayDeps) {
 
     /** 연결을 모두 닫고 구독을 끝냅니다. */
     async stop(): Promise<void> {
+      isStopping = true;
       for (const conn of [...connections]) {
         close(conn, 1001, "SERVER_STOPPING");
       }

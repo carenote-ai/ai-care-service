@@ -166,6 +166,9 @@ describe("사건별 판정 자료", () => {
     expect(await countRecheckRejection(redis, INCIDENT, DEVICE_A)).toBe(1);
     expect(await countRecheckRejection(redis, INCIDENT, DEVICE_A)).toBe(2);
     expect(await countRecheckRejection(redis, INCIDENT, DEVICE_B)).toBe(1);
+    // 동시에 세어도 놓치지 않는다(한 번에 올림)
+    const counts = await Promise.all([1, 2, 3].map(() => countRecheckRejection(redis, INCIDENT, DEVICE_B)));
+    expect([...counts].sort()).toEqual([2, 3, 4]);
   });
 
   it("움직임이 없거나 좌표가 없으면 이동량은 0", () => {

@@ -12,6 +12,8 @@ export interface RedisLike {
   hset(key: string, field: string, value: string): Promise<void>;
   hget(key: string, field: string): Promise<string | null>;
   hdel(key: string, field: string): Promise<void>;
+  /** 해시 필드의 수를 한 번에(원자적으로) `by`만큼 올리고 올린 뒤 값을 돌려줍니다. */
+  hincrby(key: string, field: string, by: number): Promise<number>;
   hgetall(key: string): Promise<Record<string, string>>;
   /** 키가 있으면 남은 시간을 `sec`초로 다시 잡습니다. */
   expire(key: string, sec: number): Promise<void>;
@@ -85,6 +87,17 @@ export function createMemoryRedisHub(options: { now?: () => number } = {}): Memo
           if (entry && typeof entry.value !== "string") {
             entry.value.delete(field);
           }
+        },
+        async hincrby(key, field, by) {
+          let entry = live(key);
+          if (!entry || typeof entry.value === "string") {
+            entry = { value: new Map(), expiresAtMs: null };
+            store.set(key, entry);
+          }
+          const map = entry.value as Map<string, string>;
+          const next = Number(map.get(field) ?? "0") + by;
+          map.set(field, String(next));
+          return next;
         },
         async hgetall(key) {
           const entry = live(key);
@@ -172,6 +185,7 @@ export function createIoRedis(url: string, options: { logger: Logger }): RedisLi
     async hdel(key, field) {
       await command.hdel(key, field);
     },
+    hincrby: (key, field, by) => command.hincrby(key, field, by),
     hgetall: (key) => command.hgetall(key),
     async expire(key, sec) {
       await command.expire(key, sec);

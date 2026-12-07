@@ -12,7 +12,8 @@ const TOKEN_QUERY_NAMES = ["token", "access_token", "accesstoken", "authorizatio
 export function realtimeRoutes(gateway: RealtimeGateway) {
   return async function register(app: FastifyInstance): Promise<void> {
     await app.register(fastifyWebsocket, { options: { maxPayload: MAX_PAYLOAD_BYTES } });
-    await gateway.start();
+    // Redis 구독은 기다리지 않습니다. Redis가 꺼져 있어도 API(낙상 접수 P0)는 열려야 하고, 붙으면 그때부터 전달합니다.
+    void gateway.start();
     app.addHook("onClose", async () => {
       await gateway.stop();
     });

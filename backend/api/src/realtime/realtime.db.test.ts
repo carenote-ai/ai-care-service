@@ -20,6 +20,7 @@ import {
   SKELETON_TTL_SEC,
   type ModeKeepCondition,
   type ModeKeepConditions,
+  type RedisLike,
 } from "@ai-care/shared/realtime";
 import { buildApp } from "../app.js";
 import { createDeviceTokenVerifier, signDeviceToken } from "../devices/device-token.js";
@@ -397,7 +398,60 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       const w = await world();
       const res = await postFall(serverA(), w.bedroom);
       expect(res.statusCode).toBe(201);
-      expect(push.attemptCount).toBe(1); // 부엌 카메라만 토큰이 있음
+      await eventually(() => push.attemptCount === 1, "부엌 카메라만 토큰이 있음");
+    });
+
+    it("Redis가 응답하지 않아도 서버가 열리고, 낙상 이벤트는 실시간 알림을 기다리지 않고 201이다", async () => {
+      const w = await world();
+      const never = () => new Promise<never>(() => undefined);
+      const hanging: RedisLike = {
+        get: never,
+        set: never,
+        del: never,
+        hset: never,
+        hget: never,
+        hdel: never,
+        hincrby: never,
+        hgetall: never,
+        expire: never,
+        publish: never,
+        subscribe: never,
+        close: async () => undefined,
+      };
+      const rt = createRealtime({
+        db,
+        redis: hanging,
+        config,
+        logger,
+        push,
+        scheduler,
+        verifyUserToken: createUserTokenVerifier(SECRET),
+        verifyDeviceToken: createDeviceTokenVerifier(SECRET),
+      });
+      const verifyDeviceToken = createDeviceTokenVerifier(SECRET);
+      const outbox = createOutbox({ db, sqs: { send: async () => undefined }, config: config.outbox, logger });
+      // 구독이나 알림을 기다리면 여기서 멈춰 시험 시간이 넘습니다.
+      const app = await buildApp({
+        logger,
+        checkDatabase: async () => undefined,
+        realtime: { gateway: rt.gateway, deviceState: { db, verifyDeviceToken, modes: rt.modes } },
+        deviceEvents: {
+          db,
+          outbox,
+          config,
+          resolveFallConfig: (version) => (version === "v-current" ? config.fall : null),
+          verifyDeviceToken,
+          sendOpsAlert: async () => ({ status: "SENT", attempts: 1 }),
+          logger,
+          realtime: rt.hooks,
+        },
+      });
+      try {
+        const res = await postFall({ app }, w.bedroom);
+        expect(res.statusCode).toBe(201);
+      } finally {
+        await app.close();
+      }
     });
 
     it("다시 연결해 AUTH를 마친 기기에 현재 상태(사건 모드)를 다시 보낸다", async () => {
@@ -729,21 +783,50 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
 
     it("같은 폰의 반복 거부는 보안 이벤트(감사 로그 한 줄: actor DEVICE, detail.securityEvent)로 남긴다. 첫 거부는 남기지 않는다", async () => {
       const c = await recheckSetup();
-      const rejectOnce = async (n: number) => {
-        c.bedroom.send("SKELETON_FRAME", frame(c.incidentId, c.w.bedroom.id, { recheckRequestId: randomUUID(), seq: n }));
-        await c.bedroom.waitFor("RECHECK_REQUEST", n + 1);
-      };
-      await rejectOnce(1);
+      const reject = (n: number) => c.bedroom.send("SKELETON_FRAME", frame(c.incidentId, c.w.bedroom.id, { recheckRequestId: randomUUID(), seq: n }));
+      reject(1);
+      await c.bedroom.waitFor("RECHECK_REQUEST", 2); // 첫 거부는 새 좌표를 요청
       expect(await securityLines(c.w.bedroom.id)).toHaveLength(0);
       for (let n = 2; n <= RECHECK_REPEAT_REJECTION_COUNT + 1; n += 1) {
-        await rejectOnce(n);
+        reject(n);
       }
+      await eventually(async () => (await securityLines(c.w.bedroom.id)).length > 0, "보안 이벤트");
+      await quiet();
+      // 반복 거부로는 새 요청을 다시 내지 않으므로 요청 번호가 그대로이고, 같은 요청 번호 동안의 보안 이벤트는 한 줄입니다.
+      expect(c.bedroom.of("RECHECK_REQUEST")).toHaveLength(2);
       const lines = await securityLines(c.w.bedroom.id);
-      expect(lines).toHaveLength(RECHECK_REPEAT_REJECTION_COUNT);
+      expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ actorType: "DEVICE", actorId: c.w.bedroom.id, targetType: "DEVICE", result: "FAILURE" });
       expect(lines[0]!.detail).toMatchObject({ securityEvent: true, incidentId: c.incidentId, reason: "REQUEST_ID_MISMATCH" });
       // 다른 카메라의 거부는 따로 센다
       expect(await securityLines(c.w.living.id)).toHaveLength(0);
+    });
+
+    it("시계가 틀린 카메라 하나가 거부를 되풀이해도 새 요청은 한 번만 나가고, 정상 카메라의 좌표로 회복을 판정한다", async () => {
+      const c = await recheckSetup();
+      const latestId = () => c.living.of("RECHECK_REQUEST").at(-1)!.payload.recheckRequestId as string;
+      // 안방 카메라: 시계가 받은 시각 검사 기준보다 앞서 있어 모든 좌표가 거부됨
+      const stale = (seq: number) =>
+        c.bedroom.send("SKELETON_FRAME", frame(c.incidentId, c.w.bedroom.id, { recheckRequestId: latestId(), seq }), STALE_MS + 1000);
+      stale(1);
+      await c.living.waitFor("RECHECK_REQUEST", 2);
+      const newId = latestId();
+      for (let seq = 2; seq <= RECHECK_REPEAT_REJECTION_COUNT + 2; seq += 1) {
+        stale(seq);
+      }
+      // 거실 카메라: 새 번호로 앉음을 recovery_hold_sec 동안 보냄
+      c.living.send("SKELETON_FRAME", frame(c.incidentId, c.w.living.id, { posture: "SITTING", recheckRequestId: newId, seq: 1 }));
+      await eventually(async () => (await incidentOf(c.incidentId)).recheckLastSeq === 1, "거실 순번 1");
+      scheduler.advance(HOLD_MS);
+      c.living.send("SKELETON_FRAME", frame(c.incidentId, c.w.living.id, { posture: "SITTING", recheckRequestId: newId, seq: 2 }));
+      await eventually(async () => (await readIncidentJudgment(redis, c.incidentId, scheduler.now())).isRecovered, "회복");
+      await eventually(async () => (await securityLines(c.w.bedroom.id)).length > 0, "안방 보안 이벤트");
+      await quiet();
+      expect(c.living.of("RECHECK_REQUEST")).toHaveLength(2);
+      expect((await incidentOf(c.incidentId)).recheckRequestId).toBe(newId);
+      expect(await readIncidentJudgment(redis, c.incidentId, scheduler.now())).toMatchObject({ recheckRequestId: newId, isUndeterminable: false });
+      expect(await eventsOf(c.incidentId, "RECHECK_DATA_REJECTED")).toHaveLength(1);
+      expect(await securityLines(c.w.bedroom.id)).toHaveLength(1);
     });
 
     it("재확인 중 기기 토큰이 폐기되면 그 폰의 좌표는 쓰지 않는다", async () => {

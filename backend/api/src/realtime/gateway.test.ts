@@ -362,6 +362,42 @@ describe("WebSocket 게이트웨이", () => {
       expect(await isDeviceConnected(hub.client(), deviceId)).toBe(true);
     });
 
+    it("AUTH를 처리하는 사이 연결이 끊기면 ping 타이머와 연결 표시를 남기지 않는다", async () => {
+      const base = hub.client();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let markStarted!: () => void;
+      const marking = new Promise<void>((resolve) => (markStarted = resolve));
+      // 연결 표시를 쓰는 동안(Redis 왕복) 소켓이 닫히는 상황
+      const redis = {
+        ...base,
+        async set(key: string, value: string, options?: { exSec?: number }) {
+          markStarted();
+          await gate;
+          await base.set(key, value, options);
+        },
+      };
+      const gateway = makeGateway({ redis });
+      const conn = gateway.connect(new FakeSocket());
+      const auth = conn.receive(msg("AUTH", { token: deviceToken(deviceId) }, scheduler));
+      await marking;
+      conn.closed();
+      release();
+      await auth;
+      expect(scheduler.pendingCount()).toBe(0);
+      expect(await isDeviceConnected(hub.client(), deviceId)).toBe(false);
+      expect(gateway.stats()).toEqual({ connections: 0, devices: 0 });
+    });
+
+    it("연결 표시를 남기지 못해도(Redis 장애) 기기 인증은 이어 간다", async () => {
+      const base = hub.client();
+      const redis = { ...base, set: () => Promise.reject(new Error("redis down")) };
+      const socket = new FakeSocket();
+      await makeGateway({ redis }).connect(socket).receive(msg("AUTH", { token: deviceToken(deviceId) }, scheduler));
+      expect(socket.sent[0]).toMatchObject({ type: "AUTH_RESULT", payload: { isOk: true } });
+      expect(socket.closed).toBeNull();
+    });
+
     it("인증한 기기의 SKELETON_FRAME만 처리한다. 인증 전 좌표는 끊는다", async () => {
       const gateway = makeGateway();
       const frame = { incidentId: randomUUID(), deviceId, posture: "LYING", lm: null, recheckRequestId: null, seq: 0 };
@@ -407,6 +443,39 @@ describe("WebSocket 게이트웨이", () => {
       expect(mine.types()).toEqual(["AUTH_RESULT", "INCIDENT_MODE_STOP"]);
       expect(other.types()).toEqual(["AUTH_RESULT"]);
     });
+  });
+
+  it("Redis 구독이 끝나지 않아도 연결과 인증은 되고, 그 사이 stop하면 늦게 끝난 구독을 바로 해제한다", async () => {
+    const base = hub.client();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let isUnsubscribed = false;
+    const redis = {
+      ...base,
+      async subscribe(channel: string, handler: (message: string) => void) {
+        await gate; // Redis가 꺼져 있어 붙을 때까지 끝나지 않음
+        const stop = await base.subscribe(channel, handler);
+        return async () => {
+          isUnsubscribed = true;
+          await stop();
+        };
+      },
+    };
+    const gateway = makeGateway({ redis });
+    const started = gateway.start();
+    const socket = new FakeSocket();
+    const ttlMs = config.auth.access_token_ttl_min * 60_000;
+    await gateway.connect(socket).receive(msg("AUTH", { token: userToken("u1", "CARE_WORKER", scheduler.now() + ttlMs) }, scheduler));
+    expect(socket.sent[0]).toMatchObject({ type: "AUTH_RESULT", payload: { isOk: true } });
+    await gateway.stop();
+    release();
+    await started;
+    expect(isUnsubscribed).toBe(true);
+  });
+
+  it("Redis 구독이 실패해도 start는 던지지 않는다", async () => {
+    const redis = { ...hub.client(), subscribe: () => Promise.reject(new Error("redis down")) };
+    await expect(makeGateway({ redis }).start()).resolves.toBeUndefined();
   });
 
   it("stop은 모든 연결을 닫고 구독을 끝낸다", async () => {

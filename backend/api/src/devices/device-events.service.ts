@@ -361,7 +361,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     });
   }
 
-  /** 커밋된 사건 변경을 실시간으로 알립니다. 실패해도 이벤트 응답은 그대로입니다(훅이 던지지 않지만 한 번 더 막습니다). */
+  /** 커밋된 사건 변경을 실시간으로 알립니다. 응답 뒤에 따로 돌고, 실패해도 이벤트 응답은 그대로입니다(훅이 던지지 않지만 한 번 더 막습니다). */
   async function announce(effect: RealtimeEffect, device: AuthenticatedDevice, traceId: string): Promise<void> {
     const hooks = deps.realtime;
     if (!hooks) {
@@ -433,7 +433,8 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       const check = verifyFallEvent(event, deps.resolveFallConfig);
       const { result, isMismatchRepeated, effect } = await saveFallEvent(device, event, lateness, check, traceId);
       if (effect) {
-        await announce(effect, device, traceId);
+        // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
+        void announce(effect, device, traceId);
       }
       if (isMismatchRepeated) {
         await deps.sendOpsAlert({ kind: "SCORE_MISMATCH_REPEATED", subjectId: device.id, reason: "SCORE_MISMATCH", discriminator: event.eventId, traceId });

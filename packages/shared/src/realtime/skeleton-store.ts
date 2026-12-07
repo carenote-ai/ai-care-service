@@ -223,8 +223,8 @@ export async function endRecheckJudgment(redis: RedisLike, incidentId: string): 
 export async function countRecheckRejection(redis: RedisLike, incidentId: string, deviceId: string): Promise<number> {
   const key = judgmentKey(incidentId);
   const field = `reject:${deviceId}`;
-  const count = Number((await redis.hget(key, field)) ?? "0") + 1;
-  await redis.hset(key, field, String(count));
+  // 같은 폰의 좌표가 서버 여러 대에서 동시에 거부돼도 횟수를 놓치지 않게 한 번에 올립니다.
+  const count = await redis.hincrby(key, field, 1);
   await redis.expire(key, SKELETON_TTL_SEC);
   return count;
 }

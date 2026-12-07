@@ -25,6 +25,7 @@ type SkeletonFrameMessage = Extract<WsMessage, { type: "SKELETON_FRAME" }>;
 
 /**
  * "같은 폰의 반복 거부"의 횟수. 명세에 숫자가 없고 설정 키도 없어 두 번째 거부부터 보안 이벤트로 남기는 값으로 두었습니다.
+ * 반복 거부로 본 폰의 좌표로는 새 좌표 요청을 다시 내지 않습니다(`reject` 참고).
  * 키가 생기면 설정에서 읽습니다(PR 본문 "확인이 필요한 점").
  */
 export const RECHECK_REPEAT_REJECTION_COUNT = 2;
@@ -83,7 +84,11 @@ export function createRecheckService(deps: RecheckDeps) {
     return requestId;
   }
 
-  /** 거부한 좌표: 판정에 쓰지 않고, 새 좌표를 요청하며, 같은 폰이 반복하면 보안 이벤트(감사 로그 한 줄)로 남깁니다. */
+  /**
+   * 거부한 좌표: 판정에 쓰지 않고, 새 좌표를 요청하며, 같은 폰이 반복하면 보안 이벤트(감사 로그 한 줄)로 남깁니다.
+   * 새 좌표 요청은 그 폰의 거부가 반복 거부가 되기 전까지만 냅니다. 새 요청은 모든 카메라의 요청 번호를 바꾸고 회복 계산을 처음부터 다시 하게 하므로,
+   * 시계가 틀리거나 늦게 닿는 폰 하나가 거부될 때마다 요청을 내면 정상 카메라까지 끝내 "판정 불가"가 되고 이력·감사 로그가 끝없이 쌓입니다.
+   */
   async function reject(
     device: FrameDevice,
     incident: repo.IncidentModeRow,
@@ -106,7 +111,7 @@ export function createRecheckService(deps: RecheckDeps) {
       });
     }
     let reissuedRequestId: string | null = null;
-    if (options.mayReissue) {
+    if (options.mayReissue && count < RECHECK_REPEAT_REJECTION_COUNT) {
       reissuedRequestId = await issueRecheckRequest({ incidentId: incident.id, recipientId: incident.recipientId, traceId, expectedCurrent: currentId });
       if (reissuedRequestId) {
         await recordIncidentEvent(db, { incidentId: incident.id, kind: "RECHECK_DATA_REJECTED", detail: { reason, deviceId: device.id } });
