@@ -10,6 +10,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { createDashboardService } from "./dashboard.service.js";
 import { createRecipientsService, type RecipientsDeps } from "./recipients.service.js";
 
 // 대상자·담당자 배정 API (명세 06장 2-2, 이슈 #90). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
@@ -20,8 +21,15 @@ export type RecipientRoutesDeps = RecipientsDeps & { jwtSecret: string };
 const params = z.object({ recipientId: Uuid });
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 
+/**
+ * `GET /recipients`의 `view`. 명세 06장 8-4의 `dashboard`만 있습니다(없으면 기본 목록).
+ * contracts의 `RecipientListQuery`에는 아직 없어 이 라우트에서 더합니다(이슈 #289: contracts는 바꾸지 않음).
+ */
+const RecipientListRouteQuery = RecipientListQuery.extend({ view: z.enum(["dashboard"]).optional() });
+
 export function recipientRoutes(deps: RecipientRoutesDeps) {
   const service = createRecipientsService(deps);
+  const dashboard = createDashboardService(deps);
   const guard = createAccessGuard(deps);
 
   return async function register(instance: FastifyInstance): Promise<void> {
@@ -30,11 +38,20 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
     app.get(
       "/recipients",
       {
-        schema: { tags: ["recipients"], summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체. 상세 주소 없음", querystring: RecipientListQuery },
+        schema: {
+          tags: ["recipients"],
+          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체. 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자)",
+          querystring: RecipientListRouteQuery,
+        },
         preHandler: guard({ roles: STAFF_AND_ADMIN }),
       },
       async (request) => {
-        const { items, nextCursor } = await service.list(requireAuthUser(request), request.query);
+        const { view, ...query } = request.query;
+        if (view === "dashboard") {
+          const { items, nextCursor } = await dashboard.list(requireAuthUser(request), query);
+          return okList(request.traceId, items, nextCursor);
+        }
+        const { items, nextCursor } = await service.list(requireAuthUser(request), query);
         return okList(request.traceId, items, nextCursor);
       },
     );
