@@ -130,8 +130,8 @@ export interface MockIncidents {
   create(init?: MockIncidentInit): MockIncident;
   /** 사건을 바꾸고 `INCIDENT_UPDATED`(`isNew`: false)를 내보냅니다. */
   update(id: string, patch: Partial<Pick<MockIncident, "status" | "timer" | "dueAt" | "type">>, options?: { silent?: boolean }): void;
-  /** 사건을 끝냅니다(조치 완료·119 전환 등). */
-  close(id: string, status: Extract<IncidentStatus, "RESOLVED" | "DISMISSED" | "ESCALATED_119">): void;
+  /** 사건을 조치로 끝냅니다. 119 전환(`ESCALATED_119`)은 끝난 것이 아니므로 `update`로 바꿉니다. */
+  close(id: string, status: Extract<IncidentStatus, "RESOLVED" | "DISMISSED">): void;
   /** 사건 상세 조회를 서버 오류로 만듭니다(상세를 못 받아도 창이 뜨는지 확인). */
   failDetail(on: boolean): void;
   /** 사건 상세 응답을 붙들어 두고(내용은 요청 시점 그대로), `releaseDetail`로 한꺼번에 돌려줍니다(늦게 도착하는 응답 흉내). */
@@ -291,14 +291,23 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const incidents: MockIncidents = {
     create(init = {}) {
       const n = ++incidentSeq;
-      const status = init.status ?? "NOTIFYING_1ST";
+      const type = init.type ?? "FALL";
+      // 도움 요청은 만들 때부터 119(모의)로 넘어간 상태이고 다음 동작은 취소 유예입니다(명세 01장 4-1).
+      const status = init.status ?? (type === "HELP_REQUEST" ? "ESCALATED_119" : "NOTIFYING_1ST");
       const dueInSec = init.dueInSec === undefined ? 60 : init.dueInSec;
       const incident: MockIncident = {
         id: `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
         recipientId: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
-        type: init.type ?? "FALL",
+        type,
         status,
-        timer: init.timer === undefined ? (status === "RECOVERY_PENDING" ? "CLOSE_CHECK" : "READ") : init.timer,
+        timer:
+          init.timer === undefined
+            ? status === "RECOVERY_PENDING"
+              ? "CLOSE_CHECK"
+              : type === "HELP_REQUEST"
+                ? "HELP_GRACE"
+                : "READ"
+            : init.timer,
         step: status === "NOTIFYING_2ND" ? 2 : 1,
         dueAt: dueInSec === null ? null : new Date(now().getTime() + dueInSec * 1000).toISOString(),
         detectedAt: now().toISOString(),

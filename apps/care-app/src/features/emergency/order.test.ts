@@ -73,11 +73,11 @@ describe("sortCards", () => {
 });
 
 describe("isActiveStatus", () => {
-  it("체인이 진행 중인 상태만 창에 둔다", () => {
+  it("조치로 끝나지 않은 사건은 창에 두고, 조치로 끝난 사건만 뺀다(119로 넘어간 사건은 남김)", () => {
     expect(isActiveStatus("NOTIFYING_1ST")).toBe(true);
     expect(isActiveStatus("NOTIFYING_2ND")).toBe(true);
     expect(isActiveStatus("RECOVERY_PENDING")).toBe(true);
-    expect(isActiveStatus("ESCALATED_119")).toBe(false);
+    expect(isActiveStatus("ESCALATED_119")).toBe(true);
     expect(isActiveStatus("RESOLVED")).toBe(false);
     expect(isActiveStatus("DISMISSED")).toBe(false);
   });

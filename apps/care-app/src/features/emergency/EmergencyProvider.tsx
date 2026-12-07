@@ -36,8 +36,11 @@ function reduce(state: State, action: Action): State {
   switch (action.type) {
     case "put": {
       const exists = state.cards.some((c) => c.incidentId === action.card.incidentId);
+      // 상세가 없는 카드(다시 받는 중이거나 받지 못함)는 앞서 받은 상세를 지우지 않습니다. 이름·순서가 깜빡이거나 사라지지 않게 합니다.
+      const merge = (prev: EmergencyCard): EmergencyCard =>
+        action.card.detail === null && prev.detail !== null ? { ...prev, failed: action.card.failed } : action.card;
       const cards = exists
-        ? state.cards.map((c) => (c.incidentId === action.card.incidentId ? action.card : c))
+        ? state.cards.map((c) => (c.incidentId === action.card.incidentId ? merge(c) : c))
         : [...state.cards, action.card];
       // 알려야 하는 사건이면 창을 열고(닫아 둔 창도 다시), 아니면 열려 있는 창은 그대로 두고 닫혀 있으면 배너로 남깁니다.
       if (action.alert) return { ...state, cards, open: true, banner: false };
@@ -186,11 +189,14 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
 
   const confirm = useCallback(
     (incidentId: string) => {
-      arrived.current = false;
+      // 이미 그 사건 화면에 있으면(보던 사건의 확인하기) 같은 주소를 다시 쌓지 않고 도착한 것으로 둡니다. 그래야 떠날 때 창이 돌아옵니다.
+      const path = incidentPath(incidentId);
+      const already = location.pathname === path;
+      arrived.current = already;
       dispatch({ type: "view", incidentId });
-      navigate(incidentPath(incidentId));
+      if (!already) navigate(path);
     },
-    [incidentPath, navigate],
+    [incidentPath, navigate, location.pathname],
   );
 
   // 사건 화면에서 뒤로 가면, 진행 중인 사건이 더 있을 때 창으로 돌아옵니다(명세 05장 ST-010).

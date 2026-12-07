@@ -12,7 +12,7 @@ export interface EmergencyCard {
 
 /**
  * 카드 묶음(위에서 아래 순서).
- * - `DANGER` 위험 지속: 진행 중인 낙상·도움 요청 (상세를 모르는 카드도 여기)
+ * - `DANGER` 위험 지속: 진행 중인 낙상·도움 요청, 119로 넘어간 사건 (상세를 모르는 카드도 여기)
  * - `UNOBSERVED` 상태를 볼 수 없음
  * - `LYING` 누움 확인 요청: 명세가 순서를 정하지 않아 위험 지속·상태를 볼 수 없음 뒤, 회복 확인 대기 앞에 둠(PR 본문에 적음)
  * - `RECOVERY` 회복 확인 대기
@@ -21,9 +21,13 @@ export type CardGroup = "DANGER" | "UNOBSERVED" | "LYING" | "RECOVERY";
 
 const GROUP_ORDER: Record<CardGroup, number> = { DANGER: 0, UNOBSERVED: 1, LYING: 2, RECOVERY: 3 };
 
-/** 체인이 진행 중인 상태. 119로 넘어갔거나 끝난 사건의 카드는 창에서 뺍니다. */
+/**
+ * 창에 카드를 두는 진행 중 상태. 조치로 끝난 사건(`RESOLVED`·`DISMISSED`)의 카드만 뺍니다(명세 05장 ST-010).
+ * `ESCALATED_119`는 조치가 끝난 것이 아니므로 남깁니다: 담당자의 조치로 `RESOLVED`가 되고(명세 01장 4-1),
+ * 도움 요청은 만들 때부터 이 상태이며 ST-010의 "위험 지속(진행 중인 낙상·도움 요청)"에 들어갑니다.
+ */
 export function isActiveStatus(status: IncidentStatus): boolean {
-  return status === "NOTIFYING_1ST" || status === "NOTIFYING_2ND" || status === "RECOVERY_PENDING";
+  return status === "NOTIFYING_1ST" || status === "NOTIFYING_2ND" || status === "RECOVERY_PENDING" || status === "ESCALATED_119";
 }
 
 export function cardGroup(detail: IncidentSummary | null): CardGroup {

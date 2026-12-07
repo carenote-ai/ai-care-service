@@ -50,12 +50,6 @@ describe("앱을 보고 있는 중에 새 사건이 생기면 긴급 창이 뜬�
     expect(within(card).getByRole("button", { name: "확인하기" })).toBeTruthy();
   });
 
-  it("도움 요청은 도움 요청으로 보인다", async () => {
-    const { server } = await openAs("TEST-S01");
-    act(() => void server.incidents.create({ type: "HELP_REQUEST" }));
-    expect(await screen.findByRole("article", { name: /도움 요청/ })).toBeTruthy();
-  });
-
   it("창이 열리면 첫 버튼에 초점이 가고, 뒤 화면으로 Tab이 새지 않는다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => void server.incidents.create());
@@ -193,6 +187,24 @@ describe("확인하기", () => {
     expect(a).not.toBe("");
   });
 
+  it("보고 있던 사건 화면에서 새 사건으로 뜬 창의 같은 사건 '확인하기'를 눌러도, 뒤로 가면 남은 사건의 창이 돌아온다", async () => {
+    const { server } = await openAs("TEST-S01");
+    act(() => void server.incidents.create({ recipientName: "첫째", dueInSec: 10 }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    fireEvent.click(within(cards()[0]!).getByRole("button", { name: "확인하기" }));
+    await screen.findByText("ST-020 사건 대응");
+    // 첫째 사건 화면에 있는 동안 새 사건이 와서 창이 다시 뜬다
+    act(() => void server.incidents.create({ recipientName: "둘째", dueInSec: 30 }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    // 지금 보고 있는 첫째 사건의 확인하기를 누른다(같은 주소)
+    const first = cards().find((c) => within(c).queryByText("첫째"))!;
+    fireEvent.click(within(first).getByRole("button", { name: "확인하기" }));
+    expect(windowEl()).toBeNull();
+    // 사건 화면을 떠나면 둘째 사건이 남아 있으므로 창(또는 적어도 배너)이 보여야 한다
+    act(() => router.navigate!("/cw"));
+    expect(await screen.findByRole("alertdialog", { name: "긴급 알림" })).toBeTruthy();
+  });
+
   it("다른 사건이 없으면 뒤로 가도 창이 뜨지 않는다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => void server.incidents.create({}));
@@ -218,9 +230,27 @@ describe("조치가 끝난 사건", () => {
     act(() => server.incidents.close(first, "RESOLVED"));
     await waitFor(() => expect(cards()).toHaveLength(1));
     expect(within(cards()[0]!).getByText("둘째")).toBeTruthy();
-    act(() => server.incidents.close(second, "ESCALATED_119"));
+    act(() => server.incidents.close(second, "DISMISSED"));
     await waitFor(() => expect(windowEl()).toBeNull());
     expect(screen.queryByRole("button", { name: /진행 중 사건/ })).toBeNull();
+  });
+
+  it("119로 넘어간 사건은 조치가 끝난 것이 아니므로 카드가 남는다(명세 01장 4-1: ESCALATED_119 → RESOLVED는 담당자 조치)", async () => {
+    const { server } = await openAs("TEST-S01");
+    let id = "";
+    act(() => void (id = server.incidents.create({ recipientName: "넘어감" }).id));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    act(() => server.incidents.update(id, { status: "ESCALATED_119", timer: null }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(windowEl()).not.toBeNull();
+    expect(within(cards()[0]!).getByText("넘어감")).toBeTruthy();
+  });
+
+  it("도움 요청은 만들 때부터 ESCALATED_119이고 위험 지속 카드로 창에 뜬다(명세 05장 ST-010 '진행 중인 낙상·도움 요청')", async () => {
+    const { server, harness } = await openAs("TEST-S01");
+    act(() => void server.incidents.create({ type: "HELP_REQUEST", status: "ESCALATED_119", timer: "HELP_GRACE", dueInSec: 5 }));
+    expect(await screen.findByRole("article", { name: /도움 요청/ })).toBeTruthy();
+    expect(harness.feedback.alerts).toBe(1);
   });
 
   it("'나중에'로 닫아 둔 뒤 모두 끝나면 배너도 사라진다", async () => {
@@ -246,6 +276,29 @@ describe("조치가 끝난 사건", () => {
     await waitFor(() => expect(within(cards()[1]!).getByText("상태를 볼 수 없음")).toBeTruthy());
     expect(within(cards()[1]!).getByText("첫째")).toBeTruthy();
     expect(harness.feedback.alerts).toBe(2);
+  });
+
+  it("상태가 바뀌어 상세를 다시 받는 동안에도 카드의 이름·순서를 지우지 않고, 다시 받기에 실패해도 앞서 받은 내용을 남긴다", async () => {
+    const { server } = await openAs("TEST-S01");
+    let recovering = "";
+    act(() => {
+      server.incidents.create({ recipientName: "위험○", dueInSec: 30 });
+      recovering = server.incidents.create({ recipientName: "회복○", status: "RECOVERY_PENDING", timer: "CLOSE_CHECK", dueInSec: 5 }).id;
+    });
+    await waitFor(() => expect(within(cards()[1]!).getByText("회복○")).toBeTruthy());
+    // 회복 확인 대기 사건에 상태 변경이 오고(같은 상태로 마감만 바뀜), 상세 다시 받기가 늦게 온다
+    server.incidents.holdDetail();
+    act(() => server.incidents.update(recovering, { dueAt: new Date(T0 + 20_000).toISOString() }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(cards()[1]!).getByText("회복○")).toBeTruthy();
+    expect(within(cards()[1]!).getByText("움직임 확인")).toBeTruthy();
+    await act(async () => server.incidents.releaseDetail());
+    // 다시 받기가 실패해도 앞서 받은 이름과 묶음을 남긴다
+    server.incidents.failDetail(true);
+    act(() => server.incidents.update(recovering, { dueAt: new Date(T0 + 25_000).toISOString() }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(cards()[1]!).getByText("회복○")).toBeTruthy();
+    expect(within(cards()[1]!).queryByText("사건 정보를 불러오지 못했습니다")).toBeNull();
   });
 
   it("끝났다는 알림이 상세 조회보다 먼저 와도, 늦게 도착한 상세가 카드를 되살리지 않는다", async () => {
