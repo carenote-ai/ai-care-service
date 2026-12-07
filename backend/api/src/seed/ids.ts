@@ -1,0 +1,39 @@
+// 시드(#89)가 넣는 행의 고정 ID와 로그인 ID. 이후 이슈(#90 대상자·배정, #92 시뮬레이터, #130 사건 조회)와 시험이 같은 값을 씁니다.
+// ID는 UUID v4 형식(`…-4…-8…`)으로 정해 두어 `z.uuid()` 검사를 통과합니다. 실제 사람과 무관한 가상 값입니다.
+// 담당자·보호자·관리자 ID와 대상자 ID는 앱 mock(`apps/care-app/src/mocks/fixtures.ts`)과 같습니다.
+
+const id = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** 로그인 ID. 앱 mock 계정 이름과 같습니다. 비밀번호와 관리자 이메일은 환경변수(`SEED_*`)로만 넣습니다. */
+export const SEED_LOGIN_IDS = {
+  careWorker: "TEST-S01",
+  socialWorker: "TEST-W01",
+  guardian: "TEST-G01",
+  admin: "TEST-A01",
+} as const;
+
+export const SEED_IDS = {
+  agency: id("20000000", 1),
+  users: {
+    careWorker: id("00000000", 1),
+    socialWorker: id("00000000", 3),
+    guardian: id("00000000", 4),
+    admin: id("00000000", 5),
+  },
+  recipient: id("10000000", 1),
+  assignments: { first: id("30000000", 1), second: id("30000000", 2) },
+  guardianLink: id("40000000", 1),
+  devices: { bedroom: id("50000000", 1), livingRoom: id("50000000", 2) },
+  visitLogs: { visit: id("60000000", 1), phone: id("60000000", 2) },
+  incidents: { resolved: id("70000000", 1), dismissed: id("70000000", 2) },
+  reports: { daily: id("80000000", 1), incident: id("80000000", 2) },
+} as const;
+
+/** 가상 대상자 번호(`eval/`의 `TEST-S01`). */
+export const SEED_RECIPIENT_CODE = "TEST-S01";
+
+/**
+ * 기기 토큰의 식별자(`devices.token_id`). 토큰 자체는 저장하지 않고, 필요할 때 `signDeviceToken({ deviceId, tokenId }, AUTH_JWT_SECRET)`
+ * (`backend/api/src/devices/device-token.ts`)로 만듭니다.
+ */
+export const SEED_DEVICE_TOKEN_IDS = { bedroom: "seed-device-token-bedroom", livingRoom: "seed-device-token-living-room" } as const;
