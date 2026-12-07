@@ -15,10 +15,17 @@ export type ModalProps = {
   showClose?: boolean;
   /** 닫기 버튼의 화면 읽기 이름 */
   closeLabel?: string;
+  /** 화면 전체를 덮는 형태(KRDS `data-type="full"`). 긴급 창(`ST-010`)이 씁니다. */
+  fullScreen?: boolean;
+  /** 긴급하게 알려야 하면 `alertdialog`. 기본은 `dialog` */
+  role?: "dialog" | "alertdialog";
 };
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** 열려 있는 창(나중에 연 것이 뒤). 창 위에 창이 겹치면(예: 로그아웃 확인 위의 긴급 창) 맨 위 창만 키를 받습니다. */
+const openStack: object[] = [];
 
 /**
  * 창. 모양은 KRDS `krds-modal`이고, 동작(열고 닫기, 초점 가두기, Esc, 배경 스크롤 잠금)은 직접 구현합니다.
@@ -33,6 +40,8 @@ export function Modal({
   size,
   showClose = true,
   closeLabel = "닫기",
+  fullScreen = false,
+  role = "dialog",
 }: ModalProps) {
   const titleId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
@@ -41,6 +50,8 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
+    const token = {};
+    openStack.push(token);
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = document.documentElement;
     root.classList.add("cn-scroll-lock");
@@ -49,6 +60,7 @@ export function Modal({
     (first ?? content)?.focus();
 
     const onKey = (e: KeyboardEvent) => {
+      if (openStack[openStack.length - 1] !== token) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onCloseRef.current();
@@ -64,6 +76,12 @@ export function Modal({
       const head = items[0]!;
       const tail = items[items.length - 1]!;
       const active = document.activeElement;
+      // 초점이 있던 요소가 사라졌으면(예: 카드가 빠짐) 창 안으로 데려옵니다.
+      if (!(active instanceof Node) || !content.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? tail : head).focus();
+        return;
+      }
       if (e.shiftKey && (active === head || active === content)) {
         e.preventDefault();
         tail.focus();
@@ -75,14 +93,21 @@ export function Modal({
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      root.classList.remove("cn-scroll-lock");
+      openStack.splice(openStack.indexOf(token), 1);
+      if (openStack.length === 0) root.classList.remove("cn-scroll-lock");
       opener?.focus();
     };
   }, [open]);
 
   if (!open) return null;
   return (
-    <section className="krds-modal shown in" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <section
+      className="krds-modal shown in"
+      role={role}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      data-type={fullScreen ? "full" : undefined}
+    >
       <div className={cx("modal-dialog", size && `modal-${size}`)}>
         <div className="modal-content" ref={contentRef} tabIndex={-1}>
           <div className="modal-header">

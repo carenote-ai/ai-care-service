@@ -17,6 +17,7 @@ export const ROUTES = {
   socialWorkerReports: "/sw/reports", // SW-020
   guardianHome: "/gd", // GD-010
   guardianReports: "/gd/reports", // GD-030
+  guardianIncident: (incidentId: string) => `/gd/incidents/${incidentId}`, // GD-020
   incidents: "/incidents", // ST-030
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
   reportChat: "/chat", // CM-070

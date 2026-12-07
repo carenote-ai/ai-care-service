@@ -1,4 +1,4 @@
-import { DashboardItem, ERRORS, ErrorResponse, HomeSummary, RETRY_AFTER_ERRORS } from "@ai-care/contracts";
+import { DashboardItem, ERRORS, ErrorResponse, HomeSummary, IncidentUpdatedPayload, RETRY_AFTER_ERRORS } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { MOCK_ACCOUNTS } from "./fixtures.js";
 import { createMemoryCookieJar, createMemoryPersistence, createMockServer } from "./mockServer.js";
@@ -118,5 +118,48 @@ describe("mock 서버를 새로 만들어도(브라우저 새로 고침) 저장�
     const b = createMockServer({ accessTokenTtlSec: 60, refreshTokenTtlSec: 3600, cookieJar, persistence });
     const res = await b.fetch("/api/v1/auth/tokens", { method: "POST", headers: { "X-Requested-With": "carenote-web" } });
     expect(res.status).toBe(200);
+  });
+});
+
+describe("사건 상세 mock (GET /incidents/{id})", () => {
+  async function token(login: (id: string) => Promise<Response>, id: string) {
+    return ((await (await login(id)).json()) as { data: { accessToken: string } }).data.accessToken;
+  }
+
+  it("담당자에게는 카메라와 마감 시각까지, 보호자에게는 이름만 있는 요약을 준다", async () => {
+    const { server, call, login } = setup();
+    const incident = server.incidents.create({ camera: "거실", dueInSec: 30 });
+    const staff = ((await (await call("GET", `/incidents/${incident.id}`, { token: await token(login, "TEST-S01") })).json()) as { data: Record<string, unknown> }).data;
+    expect(staff).toMatchObject({ id: incident.id, type: "FALL", status: "NOTIFYING_1ST", chain: { step: 1, timer: "READ" } });
+    expect(staff.cameras).toHaveLength(1);
+    const guardian = ((await (await call("GET", `/incidents/${incident.id}`, { token: await token(login, "TEST-G01") })).json()) as { data: Record<string, unknown> }).data;
+    expect(guardian.cameras).toBeUndefined();
+    expect(guardian.chain).toBeUndefined();
+    expect(guardian.recipient).toMatchObject({ name: "홍○○" });
+  });
+
+  it("토큰이 없으면 401, 없는 사건이면 404, 응답은 ErrorResponse 형식", async () => {
+    const { server, call, login } = setup();
+    const incident = server.incidents.create();
+    const noToken = await call("GET", `/incidents/${incident.id}`);
+    expect(noToken.status).toBe(ERRORS.AUTH_TOKEN_INVALID.httpStatus);
+    const missing = await call("GET", "/incidents/nope", { token: await token(login, "TEST-S01") });
+    expect(missing.status).toBe(404);
+    expect(ErrorResponse.parse(await missing.json()).error.code).toBe("RESOURCE_NOT_FOUND");
+  });
+
+  it("사건 변경은 contracts의 INCIDENT_UPDATED 형식(isNew)으로 내보낸다", async () => {
+    const { server } = setup();
+    const received: unknown[] = [];
+    const off = server.realtime.subscribe((u) => received.push(u));
+    const incident = server.incidents.create();
+    server.incidents.close(incident.id, "RESOLVED");
+    off();
+    expect(received).toMatchObject([
+      { incidentId: incident.id, status: "NOTIFYING_1ST", step: 1, isNew: true },
+      { incidentId: incident.id, status: "RESOLVED", isNew: false },
+    ]);
+    expect(IncidentUpdatedPayload.parse(received[0])).toBeTruthy();
+    expect(server.realtimeSubscribers()).toBe(0);
   });
 });

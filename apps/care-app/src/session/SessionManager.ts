@@ -12,6 +12,7 @@ export class SessionManager implements SessionPort {
   private api: CareApi | null = null;
   private inflight: Promise<boolean> | null = null;
   private readonly lostListeners = new Set<() => void>();
+  private readonly tokenListeners = new Set<() => void>();
 
   constructor(private readonly options: SessionManagerOptions) {}
 
@@ -34,6 +35,17 @@ export class SessionManager implements SessionPort {
     return () => this.lostListeners.delete(listener);
   }
 
+  /** 접근 토큰이 새로 생겼을 때(로그인, 갱신) 불립니다. 실시간 연결이 새 토큰으로 다시 인증하는 데 씁니다. */
+  onAccessTokenChange(listener: () => void): () => void {
+    this.tokenListeners.add(listener);
+    return () => this.tokenListeners.delete(listener);
+  }
+
+  private setAccessToken(token: string | null): void {
+    this.accessToken = token;
+    if (token) this.tokenListeners.forEach((l) => l());
+  }
+
   handleSessionLost(): void {
     this.forget();
     this.lostListeners.forEach((l) => l());
@@ -46,7 +58,7 @@ export class SessionManager implements SessionPort {
       clientType: "CARE_APP",
       tokenDelivery: this.options.delivery,
     });
-    this.accessToken = result.accessToken;
+    this.setAccessToken(result.accessToken);
     if (this.options.delivery === "BODY" && result.refreshToken) this.options.refreshTokenStore.set(result.refreshToken);
     return result;
   }
@@ -71,7 +83,7 @@ export class SessionManager implements SessionPort {
     if (this.options.delivery === "BODY" && !stored) return false;
     try {
       const result = await this.requireApi().auth.refreshTokens(stored);
-      this.accessToken = result.accessToken;
+      this.setAccessToken(result.accessToken);
       return true;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
@@ -94,7 +106,7 @@ export class SessionManager implements SessionPort {
   }
 
   private forget(): void {
-    this.accessToken = null;
+    this.setAccessToken(null);
     this.options.refreshTokenStore.clear();
   }
 

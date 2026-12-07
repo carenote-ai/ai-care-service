@@ -1,0 +1,196 @@
+// 사용자 WebSocket(명세 06장 5): 연결 뒤 첫 메시지로 AUTH, `INCIDENT_UPDATED` 수신, 끊기면 백오프 + 지터로 다시 연결.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { backoffDelayMs, createWebSocketRealtime } from "./websocketClient.js";
+
+class FakeSocket {
+  static instances: FakeSocket[] = [];
+  readyState = 0;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeSocket.instances.push(this);
+  }
+  send(data: string) {
+    this.sent.push(data);
+  }
+  close() {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  receive(message: object) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+  get messages() {
+    return this.sent.map((s) => JSON.parse(s) as { type: string; payload: Record<string, unknown> });
+  }
+}
+
+const ID = "20000000-0000-4000-8000-000000000001";
+const updated = (overrides: object = {}) => ({
+  type: "INCIDENT_UPDATED",
+  ts: "2026-12-08T14:32:10+09:00",
+  traceId: "t-1",
+  payload: { incidentId: ID, status: "NOTIFYING_1ST", step: 1, isNew: true, updatedAt: "2026-12-08T14:32:10+09:00", ...overrides },
+});
+
+function setup(options: { token?: () => string | null; random?: () => number } = {}) {
+  let tokenListener: (() => void) | null = null;
+  const refresh = vi.fn(async () => true);
+  const source = createWebSocketRealtime({
+    url: "wss://example.test/api/v1/realtime",
+    getToken: options.token ?? (() => "access-token-1"),
+    onTokenChange: (l) => {
+      tokenListener = l;
+      return () => (tokenListener = null);
+    },
+    refreshToken: refresh,
+    WebSocketImpl: FakeSocket as never,
+    random: options.random ?? (() => 0.5),
+  });
+  return { source, refresh, changeToken: () => tokenListener?.() };
+}
+
+beforeEach(() => {
+  FakeSocket.instances = [];
+  vi.useFakeTimers();
+});
+afterEach(() => vi.useRealTimers());
+
+describe("연결과 인증", () => {
+  it("구독자가 생기기 전에는 연결하지 않고, 연결하면 첫 메시지가 AUTH(토큰은 주소가 아니라 본문)", () => {
+    const { source } = setup();
+    expect(FakeSocket.instances).toHaveLength(0);
+    source.subscribe(() => {});
+    const ws = FakeSocket.instances[0]!;
+    expect(ws.url).toBe("wss://example.test/api/v1/realtime");
+    expect(ws.url).not.toContain("access-token");
+    ws.open();
+    expect(ws.messages).toHaveLength(1);
+    expect(ws.messages[0]).toMatchObject({ type: "AUTH", payload: { token: "access-token-1" } });
+  });
+
+  it("토큰이 없으면(로그인 전) 연결하지 않는다", () => {
+    const { source } = setup({ token: () => null });
+    source.subscribe(() => {});
+    FakeSocket.instances[0]?.open();
+    expect(FakeSocket.instances[0]?.sent ?? []).toHaveLength(0);
+  });
+
+  it("접근 토큰이 바뀌면 같은 연결에서 새 토큰으로 AUTH를 다시 보낸다", () => {
+    let token = "t1";
+    const { source, changeToken } = setup({ token: () => token });
+    source.subscribe(() => {});
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    token = "t2";
+    changeToken();
+    expect(ws.messages.map((m) => m.payload.token)).toEqual(["t1", "t2"]);
+  });
+
+  it("PING에는 PONG으로 답한다", () => {
+    const { source } = setup();
+    source.subscribe(() => {});
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive({ type: "PING", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: {} });
+    expect(ws.messages.at(-1)?.type).toBe("PONG");
+  });
+});
+
+describe("INCIDENT_UPDATED 전달", () => {
+  it("형식에 맞는 메시지만 구독자에게 payload로 전한다", () => {
+    const { source } = setup();
+    const received: unknown[] = [];
+    source.subscribe((p) => received.push(p));
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive(updated());
+    ws.receive({ type: "INCIDENT_UPDATED", ts: "x", traceId: "t", payload: { incidentId: "not-a-uuid" } });
+    ws.onmessage?.({ data: "{깨진 JSON" });
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "TIME_OVER" } });
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({ incidentId: ID, isNew: true, status: "NOTIFYING_1ST" });
+  });
+
+  it("구독자가 여럿이어도 연결은 하나이고, 마지막 구독자가 빠지면 연결을 닫는다", () => {
+    const { source } = setup();
+    const a = vi.fn();
+    const b = vi.fn();
+    const offA = source.subscribe(a);
+    const offB = source.subscribe(b);
+    expect(FakeSocket.instances).toHaveLength(1);
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive(updated());
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(1);
+    offA();
+    ws.receive(updated());
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(2);
+    offB();
+    expect(ws.readyState).toBe(3);
+    vi.advanceTimersByTime(120_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("끊김과 다시 연결", () => {
+  it("끊기면 1초 → 2초 → 4초… 백오프로 다시 연결하고, 연결이 성공하면 처음 간격으로 돌아간다", () => {
+    const { source } = setup({ random: () => 0.5 }); // 지터 0%
+    source.subscribe(() => {});
+    FakeSocket.instances[0]!.close();
+    vi.advanceTimersByTime(999);
+    expect(FakeSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.instances).toHaveLength(2);
+    FakeSocket.instances[1]!.close();
+    vi.advanceTimersByTime(1999);
+    expect(FakeSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.instances).toHaveLength(3);
+    // 인증까지 성공하면 간격을 처음으로 되돌린다
+    const ws3 = FakeSocket.instances[2]!;
+    ws3.open();
+    ws3.receive({ type: "AUTH_RESULT", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { isOk: true, reason: null } });
+    ws3.close();
+    vi.advanceTimersByTime(1000);
+    expect(FakeSocket.instances).toHaveLength(4);
+  });
+
+  it("백오프는 60초를 넘지 않고 ±30% 지터가 붙는다", () => {
+    expect(backoffDelayMs(0, () => 0.5)).toBe(1000);
+    expect(backoffDelayMs(3, () => 0.5)).toBe(8000);
+    expect(backoffDelayMs(20, () => 0.5)).toBe(60_000);
+    expect(backoffDelayMs(0, () => 0)).toBe(700);
+    expect(backoffDelayMs(0, () => 1)).toBe(1300);
+  });
+
+  it("인증이 거절되면 접근 토큰을 갱신해 다시 시도한다", async () => {
+    const { source, refresh } = setup();
+    source.subscribe(() => {});
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive({ type: "AUTH_RESULT", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { isOk: false, reason: "TOKEN_EXPIRED" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it("구독을 끊은 뒤에는 예약된 다시 연결도 하지 않는다", () => {
+    const { source } = setup();
+    const off = source.subscribe(() => {});
+    FakeSocket.instances[0]!.close();
+    off();
+    vi.advanceTimersByTime(120_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+});

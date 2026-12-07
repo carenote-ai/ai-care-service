@@ -1,7 +1,7 @@
 // 로그인·내 정보 API의 요청·응답 모양.
 // `packages/contracts`에 아직 이 형식이 없어(#82가 서버와 함께 contract PR로 올림) 명세 02 F-AUTH-04·05, 06 2-1에
 // 적힌 필드만 여기에 둡니다. contracts에 올라오면 이 파일의 타입을 contracts의 것으로 바꿉니다(PR 본문 "중간발표 뒤 남은 조건").
-import type { Role, UserStatus } from "@ai-care/contracts";
+import type { EscalationPhase, IncidentStatus, IncidentType, Role, Step, UserStatus } from "@ai-care/contracts";
 
 export type TokenDelivery = "BODY" | "COOKIE";
 
@@ -40,4 +40,20 @@ export interface Me {
   agencyName: string | null;
   /** 1·2차로 배정돼 있는지. 로그아웃 확인 창을 거칠지 정합니다(F-AUTH-04 5번). */
   hasAlertAssignment: boolean;
+}
+
+/**
+ * `GET /incidents/{incidentId}` 응답의 `data` 가운데 긴급 창(`ST-010`)이 쓰는 필드만(명세 06장 3-4).
+ * `packages/contracts`에 사건 상세 형식이 아직 없어 로컬 타입으로 둡니다(#130이 서버와 함께 contract PR로 올림).
+ * 보호자가 부르면 `cameras`·`chain`이 빠지고 `recipient`는 이름만 옵니다(응답에서 빠지므로 optional).
+ */
+export interface IncidentSummary {
+  id: string;
+  type: IncidentType;
+  status: IncidentStatus;
+  isTest: boolean;
+  detectedAt: string;
+  recipient: { id: string; name: string };
+  cameras?: Array<{ deviceId: string; label: string; location: string; isTracking?: boolean }>;
+  chain?: { step: Step | null; timer: EscalationPhase | null; dueAt: string | null };
 }

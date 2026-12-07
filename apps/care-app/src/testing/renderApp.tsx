@@ -4,6 +4,7 @@ import { render, type RenderResult } from "@testing-library/react";
 import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-dom";
 import { App } from "../App.js";
 import { createMockServer, createMemoryCookieJar, type CookieJar, type MockServer } from "../mocks/mockServer.js";
+import type { AlertFeedback } from "../features/emergency/feedback.js";
 import { createServices } from "../services.js";
 import { SessionProvider, type Services } from "../session/SessionProvider.js";
 import type { RefreshTokenStore } from "../session/refreshTokenStore.js";
@@ -17,10 +18,16 @@ export function memoryRefreshTokenStore(): RefreshTokenStore {
   return { get: () => value, set: (t) => (value = t), clear: () => (value = null) };
 }
 
+/** 소리·진동을 내지 않고 몇 번 불렸는지만 셉니다. */
+export interface FakeFeedback extends AlertFeedback {
+  alerts: number;
+}
+
 export interface Harness {
   server: MockServer;
   services: Services;
   cookieJar: CookieJar;
+  feedback: FakeFeedback;
 }
 
 export function createHarness(
@@ -28,14 +35,23 @@ export function createHarness(
 ): Harness {
   const cookieJar = options.cookieJar ?? createMemoryCookieJar();
   const server = options.server ?? createMockServer({ ...TEST_MOCK, cookieJar });
+  const feedback: FakeFeedback = {
+    alerts: 0,
+    alert() {
+      feedback.alerts += 1;
+    },
+  };
   const services = createServices({
+    realtime: server.realtime,
+    push: server.push,
+    feedback,
     fetch: options.fetch ?? server.fetch,
     baseUrl: "/api/v1",
     appVersion: "0.0.0",
     delivery: options.delivery ?? "COOKIE",
     refreshTokenStore: options.refreshTokenStore ?? memoryRefreshTokenStore(),
   });
-  return { server, services, cookieJar };
+  return { server, services, cookieJar, feedback };
 }
 
 /** 시험이 라우터의 `navigate`를 꺼내 쓰게 합니다(주소로 직접 가는 경우 흉내). */
