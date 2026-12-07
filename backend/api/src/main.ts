@@ -76,17 +76,16 @@ const realtime = createRealtime({
   verifyDeviceToken,
 });
 // 119 접수 공통 함수(#104). 담당자의 `CALL_119`(#108)와 도움 요청(#170)이 같은 함수를 씁니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
-emergencyEscalation.set(
-  createEmergencyCallFromEnv({
-    service: "api",
-    config,
-    logger,
-    db: database.db,
-    sendOpsAlert,
-    notifyIncidentUpdated: realtime.incidentUpdated,
-    onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
-  }),
-);
+const emergencyCall = createEmergencyCallFromEnv({
+  service: "api",
+  config,
+  logger,
+  db: database.db,
+  sendOpsAlert,
+  notifyIncidentUpdated: realtime.incidentUpdated,
+  onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
+});
+emergencyEscalation.set(emergencyCall);
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -113,6 +112,20 @@ const app = await buildApp({
           jwtSecret: env.AUTH_JWT_SECRET,
           cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }),
           logger,
+          onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
+          incidentUpdated: realtime.hooks.incidentUpdated,
+        }
+      : undefined,
+  // 조치 기록(#108). 사건 조회와 같은 조건에서 엽니다. `CALL_119`의 모의 119 접수는 위의 119 접수 함수(`emergencyCall`)를 씁니다.
+  actions:
+    env.AUTH_JWT_SECRET && fieldCipherReady
+      ? {
+          db: database.db,
+          outbox: queue.outbox,
+          config,
+          jwtSecret: env.AUTH_JWT_SECRET,
+          logger,
+          emergencyCall,
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
         }
