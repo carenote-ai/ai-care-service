@@ -4,6 +4,7 @@ import { incidents, notificationEvents, notifications } from "../db/schema/index
 import type { Logger } from "../logger.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import type { OutboxDatabase } from "../queue/outbox.js";
+import { issueAckToken } from "./ack-token.js";
 import { safeFailReason, type DispatchResult, type NotificationDispatcher } from "./dispatcher.js";
 
 // `PUSH_SEND` 처리 (명세 F-ESC-01 1~4번, F-NTF-01 7번, F-NTF-02, 06장 4, 이슈 #102).
@@ -24,6 +25,11 @@ export interface PushSendHandlerDeps {
   logger: Logger;
   /** 발송기 응답을 기다리는 시간. `config.alert.fcm_timeout_sec` */
   dispatchTimeoutSec: number;
+  /**
+   * `ackToken`을 만드는 서명 키(로그인 서명 키 `AUTH_JWT_SECRET`). 있으면 받는 사람이 있는 알림마다 토큰을 만들어 해시를 저장하고 발송기에 넘깁니다(#126).
+   * 없으면 토큰 없이 보내고, 앱은 로그인 상태에서만 도착·열람을 보고할 수 있습니다.
+   */
+  ackTokenSecret?: string;
 }
 
 /** 발송에 실패했습니다. 던지면 `processQueueMessage`가 키를 기록하지 않고 메시지를 지우지 않습니다(다시 보이고, 3번째 수신 뒤 DLQ). */
@@ -109,6 +115,8 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
         return { kind: "ALREADY_SENT" };
       }
 
+      // 앱은 푸시를 받은 뒤에야 토큰을 쓰므로 해시를 발송 전에 저장합니다(같은 알림은 같은 토큰이라 다시 처리해도 같습니다).
+      const ackToken = deps.ackTokenSecret !== undefined && row.userId !== null ? await issueAckToken(db, deps.ackTokenSecret, notificationId) : null;
       const result = await dispatchWithTimeout(
         dispatcher,
         {
@@ -120,6 +128,7 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
           userId: row.userId,
           incidentId: row.incidentId,
           traceId: message.traceId,
+          ackToken,
         },
         deps.dispatchTimeoutSec,
       );

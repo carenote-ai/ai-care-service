@@ -1,0 +1,81 @@
+import { HEADERS, NotificationEventRequest, Uuid } from "@ai-care/contracts";
+import { appErrorOf, ok } from "@ai-care/shared";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { createAccessGuard, requireAuthUser, type AccessGuardDeps } from "../auth/access.js";
+import { createEmergencyBandService, type EmergencyBandDeps } from "./emergency-band.service.js";
+import { createNotificationEventsService, type EventCaller, type NotificationEventsDeps } from "./notification-events.service.js";
+
+// 도착·열람 보고와 로그인 전 긴급 띠 (명세 06장 3-3, 이슈 #126).
+// `POST /notifications/{notificationId}/events`는 로그인 토큰(`Authorization`)이 있으면 그것으로, 없으면 본문의 `ackToken`으로 인증합니다.
+// 로그인 토큰이 있는데 틀리면 `ackToken`으로 넘어가지 않고 그대로 거절합니다.
+// `GET /incidents/{incidentId}/emergency-band`는 요청 헤더 `X-Ack-Token`으로만 인증합니다(주소·쿼리의 토큰은 읽지 않음, G-56).
+
+export type NotificationRoutesDeps = NotificationEventsDeps & AccessGuardDeps & Pick<EmergencyBandDeps, "db">;
+
+const ACK_HEADER = HEADERS.ACK_TOKEN.toLowerCase();
+/** 알림을 받는 역할(생활지원사·사회복지사·보호자). 대상자 폰·관리자는 이 경로로 보고하지 않습니다. */
+const REPORTERS = ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN"] as const;
+
+export function notificationRoutes(deps: NotificationRoutesDeps) {
+  const events = createNotificationEventsService(deps);
+  const band = createEmergencyBandService({ db: deps.db, ackTokenSecret: deps.ackTokenSecret });
+  const guard = createAccessGuard(deps);
+  const userGuard = guard({ roles: REPORTERS });
+
+  return async function register(instance: FastifyInstance): Promise<void> {
+    const app = instance.withTypeProvider<ZodTypeProvider>();
+
+    app.post(
+      "/notifications/:notificationId/events",
+      {
+        schema: {
+          tags: ["notifications"],
+          summary: "도착(DELIVERED)·열람(READ) 보고. 로그인 토큰 또는 본문의 ackToken(DELIVERED만). 응답에 사건 진행 여부. 같은 보고는 처음 시각만 남김",
+          params: z.object({ notificationId: Uuid }),
+          body: NotificationEventRequest,
+        },
+        preHandler: async (request) => {
+          if (request.headers.authorization !== undefined) {
+            await userGuard(request);
+          }
+        },
+      },
+      async (request) => {
+        let caller: EventCaller;
+        if (request.authUser) {
+          const user = requireAuthUser(request);
+          caller = { kind: "USER", userId: user.userId, role: user.role };
+        } else if (request.body.ackToken !== undefined) {
+          caller = { kind: "ACK_TOKEN", token: request.body.ackToken };
+        } else {
+          throw appErrorOf("AUTH_TOKEN_INVALID");
+        }
+        return ok(request.traceId, await events.report(caller, request.params.notificationId, request.body, request.traceId));
+      },
+    );
+
+    app.get(
+      "/incidents/:incidentId/emergency-band",
+      {
+        schema: {
+          tags: ["notifications"],
+          summary: "로그인 전 긴급 띠: 가린 이름과 사건 시각만. 헤더 X-Ack-Token으로 인증하고 진행 중인 사건일 때만 답함(끝났으면 409 INCIDENT_ALREADY_CLOSED). 보안 확인 전",
+          params: z.object({ incidentId: Uuid }),
+        },
+      },
+      async (request, reply) => {
+        const header = request.headers[ACK_HEADER];
+        const token = typeof header === "string" ? header : undefined;
+        if (token === undefined || token.length === 0) {
+          throw appErrorOf("AUTH_TOKEN_INVALID");
+        }
+        const data = await band.get(request.params.incidentId, token);
+        // 이름이 든 응답이라 중간에서 저장하지 않게 합니다.
+        void reply.header("Cache-Control", "no-store");
+        return ok(request.traceId, data);
+      },
+    );
+  };
+}

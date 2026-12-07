@@ -117,6 +117,18 @@ const app = await buildApp({
           incidentUpdated: realtime.hooks.incidentUpdated,
         }
       : undefined,
+  // 도착·열람 보고와 로그인 전 긴급 띠(#126). `ackToken` 서명과 로그인 확인에 같은 서명 키를 쓰므로 키가 있을 때만 엽니다.
+  notifications: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        outbox: queue.outbox,
+        config,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        ackTokenSecret: env.AUTH_JWT_SECRET,
+        logger,
+        incidentUpdated: realtime.hooks.incidentUpdated,
+      }
+    : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {
