@@ -42,6 +42,7 @@ export const ERRORS = define({
   USER_STATUS_CONFLICT: { httpStatus: 409, message: "이미 처리된 가입 신청입니다." },
   RECIPIENT_NOT_ACTIVE: { httpStatus: 409, message: "운영 중이 아닌 대상자입니다." },
   RECIPIENT_HAS_ACTIVE_INCIDENT: { httpStatus: 409, message: "진행 중인 사건이 있어 운영을 종료할 수 없습니다." },
+  RECIPIENT_ACTIVATION_NOT_READY: { httpStatus: 409, message: "운영 중으로 바꾸기 위한 조건이 아직 갖춰지지 않았습니다." },
   REPORT_VERSION_CONFLICT: { httpStatus: 409, message: "다른 사람이 먼저 수정했습니다. 새로 불러온 뒤 다시 수정해 주세요." },
   REPORT_OUTCOME_REQUIRED: { httpStatus: 409, message: "결과 분류를 먼저 입력해 주세요." },
   REPORT_PREVIEW_REQUIRED: { httpStatus: 409, message: "기관용과 보호자용 미리 보기를 모두 확인해 주세요." },

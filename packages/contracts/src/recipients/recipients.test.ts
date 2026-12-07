@@ -1,0 +1,264 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { ERRORS } from "../errors/index.js";
+import { without } from "../test-helpers.js";
+import { UserListItem, UserListQuery } from "../users/index.js";
+import {
+  ActivationMissing,
+  RecipientActivationNotReadyDetails,
+  RecipientAdminDetail,
+  RecipientAssignment,
+  RecipientAssignmentsReplaceRequest,
+  RecipientCreateRequest,
+  RecipientDetail,
+  RecipientHasActiveIncidentDetails,
+  RecipientListItem,
+  RecipientListQuery,
+  RecipientUpdateRequest,
+} from "./index.js";
+
+const at = "2026-12-08T14:32:41+09:00";
+// 시험용 가짜 값. 실제 사람·주소·전화번호가 아닙니다.
+const create = {
+  name: "가상대상자01",
+  birthDate: "1945-03-02",
+  gender: "여",
+  addressRegion: "가상시 가상구 가상동",
+  addressDetail: "가상아파트 101동 101호",
+  phone: "010-0000-0001",
+  agencyId: randomUUID(),
+  careGroup: "INTENSIVE",
+  benefitType: "BASIC",
+  serviceStartDate: "2026-12-01",
+  sleepStart: "22:00",
+  sleepEnd: "06:00",
+} as const;
+const listItem = {
+  id: randomUUID(),
+  recipientCode: "TEST-S01",
+  name: "가상대상자01",
+  status: "ACTIVE",
+  addressRegion: "가상시 가상구 가상동",
+  careGroup: "INTENSIVE",
+  agencyId: randomUUID(),
+  serviceStartDate: "2026-12-01",
+  addressCheckRequiredAt: null,
+};
+const detail = {
+  ...listItem,
+  birthDate: "1945-03-02",
+  gender: "여",
+  benefitType: "BASIC",
+  isSpecializedSupport: false,
+  phone: "010-0000-0001",
+  sleepStart: "22:00",
+  sleepEnd: "06:00",
+  collectionConsentedAt: at,
+  healthConsentedAt: at,
+  liveVideoConsentedAt: null,
+  isGuardianAlertEnabled: true,
+  onlineDeviceCount: 1,
+};
+const FORBIDDEN_IN_LIST = ["addressDetail", "phone", "emergencyContacts", "healthNotes", "livingNotes"];
+
+describe("대상자 등록 요청 POST /recipients (F-RCP-02)", () => {
+  it("필수 항목만 보내면 기본값이 채워진다", () => {
+    const parsed = RecipientCreateRequest.parse(create);
+    expect(parsed.isSpecializedSupport).toBe(false);
+    expect(parsed.emergencyContacts).toEqual([]);
+    expect(parsed.isGuardianAlertEnabled).toBe(false);
+  });
+
+  it.each(["name", "birthDate", "gender", "addressRegion", "addressDetail", "agencyId", "careGroup", "benefitType", "serviceStartDate", "sleepStart", "sleepEnd"] as const)(
+    "필수 항목 %s이(가) 빠지면 거부한다",
+    (key) => {
+      const result = RecipientCreateRequest.safeParse(without(create, key));
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.some((issue) => issue.path[0] === key)).toBe(true);
+    },
+  );
+
+  it("전화번호·동의일은 없어도 된다(동의가 없으면 ACTIVE로 못 바꿀 뿐)", () => {
+    const parsed = RecipientCreateRequest.parse(without(create, "phone"));
+    expect(parsed.phone).toBeUndefined();
+    expect(RecipientCreateRequest.safeParse({ ...create, collectionConsentedAt: null, healthConsentedAt: null, liveVideoConsentedAt: null }).success).toBe(true);
+  });
+
+  it("구역(ROI)·주민등록번호는 받지 않는다(모르는 키는 버린다)", () => {
+    const parsed = RecipientCreateRequest.parse({ ...create, roi: [[0, 0]], residentRegistrationNumber: "000000-0000000" });
+    expect(parsed).not.toHaveProperty("roi");
+    expect(parsed).not.toHaveProperty("residentRegistrationNumber");
+  });
+
+  it("생활환경은 500자, 기저질환은 300자까지다", () => {
+    expect(RecipientCreateRequest.safeParse({ ...create, livingNotes: "가".repeat(500), healthNotes: "가".repeat(300) }).success).toBe(true);
+    expect(RecipientCreateRequest.safeParse({ ...create, livingNotes: "가".repeat(501) }).success).toBe(false);
+    expect(RecipientCreateRequest.safeParse({ ...create, healthNotes: "가".repeat(301) }).success).toBe(false);
+  });
+
+  it("취침 시간대·날짜 형식을 지킨다", () => {
+    expect(RecipientCreateRequest.safeParse({ ...create, sleepStart: "25:00" }).success).toBe(false);
+    expect(RecipientCreateRequest.safeParse({ ...create, serviceStartDate: "2026/12/01" }).success).toBe(false);
+    expect(RecipientCreateRequest.safeParse({ ...create, collectionConsentedAt: "2026-12-08" }).success).toBe(false);
+  });
+
+  it("대상구분·수급여부는 enum 값만 받는다", () => {
+    expect(RecipientCreateRequest.safeParse({ ...create, careGroup: "VIP" }).success).toBe(false);
+    expect(RecipientCreateRequest.safeParse({ ...create, benefitType: "ALL" }).success).toBe(false);
+  });
+
+  it("비상연락망은 이름·관계·전화번호를 모두 담는다", () => {
+    const contact = { name: "가상보호자", relationship: "자녀", phone: "010-0000-0002" };
+    expect(RecipientCreateRequest.safeParse({ ...create, emergencyContacts: [contact] }).success).toBe(true);
+    expect(RecipientCreateRequest.safeParse({ ...create, emergencyContacts: [without(contact, "phone")] }).success).toBe(false);
+  });
+});
+
+describe("대상자 수정 요청 PATCH /recipients/{recipientId} (F-RCP-02, 부록 B 135번)", () => {
+  it("보낸 필드만 받고, 빈 본문은 거부한다", () => {
+    expect(RecipientUpdateRequest.parse({ name: "가상대상자02" })).toEqual({ name: "가상대상자02" });
+    expect(RecipientUpdateRequest.safeParse({}).success).toBe(false);
+  });
+
+  it("기본값을 채우지 않는다(안 보낸 필드를 덮어쓰지 않음)", () => {
+    const parsed = RecipientUpdateRequest.parse({ name: "가상대상자02" });
+    expect(parsed).not.toHaveProperty("isSpecializedSupport");
+    expect(parsed).not.toHaveProperty("emergencyContacts");
+    expect(parsed).not.toHaveProperty("isGuardianAlertEnabled");
+  });
+
+  it("status는 ACTIVE·INACTIVE만 보낼 수 있다(PREPARING으로 돌아가지 않음)", () => {
+    expect(RecipientUpdateRequest.safeParse({ status: "ACTIVE" }).success).toBe(true);
+    expect(RecipientUpdateRequest.safeParse({ status: "INACTIVE" }).success).toBe(true);
+    expect(RecipientUpdateRequest.safeParse({ status: "PREPARING" }).success).toBe(false);
+  });
+
+  it("isAddressCheckResolved는 true만 받는다", () => {
+    expect(RecipientUpdateRequest.safeParse({ isAddressCheckResolved: true }).success).toBe(true);
+    expect(RecipientUpdateRequest.safeParse({ isAddressCheckResolved: false }).success).toBe(false);
+  });
+
+  it("동의 철회는 동의일 null로 보낸다", () => {
+    expect(RecipientUpdateRequest.parse({ liveVideoConsentedAt: null })).toEqual({ liveVideoConsentedAt: null });
+    expect(RecipientUpdateRequest.parse({ collectionConsentedAt: null })).toEqual({ collectionConsentedAt: null });
+  });
+
+  it("전화번호·기저질환을 null로 지울 수 있다", () => {
+    expect(RecipientUpdateRequest.safeParse({ phone: null, healthNotes: null, livingNotes: null }).success).toBe(true);
+  });
+});
+
+describe("대상자 응답 (허용 목록)", () => {
+  it("목록 항목에는 상세 주소·전화번호·비상연락망·건강정보가 없다", () => {
+    expect(RecipientListItem.safeParse(listItem).success).toBe(true);
+    const keys = Object.keys(RecipientListItem.shape);
+    for (const forbidden of FORBIDDEN_IN_LIST) expect(keys, forbidden).not.toContain(forbidden);
+  });
+
+  it("목록 항목은 필드를 빼지 않고 빈 값은 null이다", () => {
+    expect(RecipientListItem.safeParse(without(listItem, "addressCheckRequiredAt")).success).toBe(false);
+    expect(RecipientListItem.safeParse({ ...listItem, addressCheckRequiredAt: at }).success).toBe(true);
+  });
+
+  it("담당자용 상세에는 상세 주소·비상연락망·생활환경·기저질환이 없다", () => {
+    expect(RecipientDetail.safeParse(detail).success).toBe(true);
+    const keys = Object.keys(RecipientDetail.shape);
+    for (const forbidden of ["addressDetail", "emergencyContacts", "healthNotes", "livingNotes"]) expect(keys, forbidden).not.toContain(forbidden);
+  });
+
+  it("상세에는 켜져 있는 감지 폰 수가 있다", () => {
+    expect(RecipientDetail.safeParse(without(detail, "onlineDeviceCount")).success).toBe(false);
+    expect(RecipientDetail.safeParse({ ...detail, onlineDeviceCount: -1 }).success).toBe(false);
+  });
+
+  it("관리자용 상세는 상세 주소·비상연락망·생활환경·기저질환을 더한다", () => {
+    const admin = { ...detail, addressDetail: "가상아파트 101동 101호", emergencyContacts: [], livingNotes: null, healthNotes: null };
+    expect(RecipientAdminDetail.safeParse(admin).success).toBe(true);
+    expect(RecipientAdminDetail.safeParse(detail).success).toBe(false);
+  });
+});
+
+describe("목록 쿼리 (규약 5-3)", () => {
+  it("limit 기본 20, 최대 100, 문자열 숫자를 읽는다", () => {
+    expect(RecipientListQuery.parse({}).limit).toBe(20);
+    expect(RecipientListQuery.parse({ limit: "50" }).limit).toBe(50);
+    expect(RecipientListQuery.safeParse({ limit: "101" }).success).toBe(false);
+    expect(RecipientListQuery.safeParse({ limit: "0" }).success).toBe(false);
+  });
+
+  it("오프셋 쿼리는 받지 않는다", () => {
+    expect(RecipientListQuery.parse({ offset: "20", page: "2" })).not.toHaveProperty("offset");
+  });
+
+  it("status 필터는 RecipientStatus 값만 받는다", () => {
+    expect(RecipientListQuery.safeParse({ status: "ACTIVE" }).success).toBe(true);
+    expect(RecipientListQuery.safeParse({ status: "DELETED" }).success).toBe(false);
+  });
+});
+
+describe("담당자 배정 PUT·GET /recipients/{recipientId}/assignments (F-RCP-03)", () => {
+  const a = randomUUID();
+  const b = randomUUID();
+  const c = randomUUID();
+
+  it("1·2차와 순서 없는 배정(null)을 받는다", () => {
+    const body = { assignments: [{ userId: a, alertPriority: 1 }, { userId: b, alertPriority: 2 }, { userId: c, alertPriority: null }] };
+    expect(RecipientAssignmentsReplaceRequest.safeParse(body).success).toBe(true);
+  });
+
+  it("alertPriority는 1·2·null만, 빠지면 거부한다", () => {
+    expect(RecipientAssignmentsReplaceRequest.safeParse({ assignments: [{ userId: a, alertPriority: 3 }] }).success).toBe(false);
+    expect(RecipientAssignmentsReplaceRequest.safeParse({ assignments: [{ userId: a }] }).success).toBe(false);
+  });
+
+  it("배정이 비어 있으면 거부한다(사회복지사 1명 이상)", () => {
+    expect(RecipientAssignmentsReplaceRequest.safeParse({ assignments: [] }).success).toBe(false);
+  });
+
+  it("응답 항목에 수신 가능 여부가 있고 전화번호는 없다", () => {
+    const item = { userId: a, name: "가상지원사01", role: "CARE_WORKER", alertPriority: 1, isAlertReachable: true };
+    expect(RecipientAssignment.safeParse(item).success).toBe(true);
+    expect(RecipientAssignment.safeParse(without(item, "isAlertReachable")).success).toBe(false);
+    expect(Object.keys(RecipientAssignment.shape)).not.toContain("phone");
+  });
+});
+
+describe("사용자 목록 GET /users?status=ACTIVE (F-RCP-03 1번)", () => {
+  it("status·role 필터와 커서를 받는다", () => {
+    expect(UserListQuery.parse({ status: "ACTIVE" })).toEqual({ status: "ACTIVE", limit: 20 });
+    expect(UserListQuery.safeParse({ status: "ACTIVE", role: "CARE_WORKER", cursor: "abc", limit: "100" }).success).toBe(true);
+    expect(UserListQuery.safeParse({ status: "DELETED" }).success).toBe(false);
+  });
+
+  it("응답 항목에는 전화번호·로그인 ID·이메일이 없다", () => {
+    const item = { id: randomUUID(), name: "가상지원사01", role: "CARE_WORKER", status: "ACTIVE", agencyId: randomUUID() };
+    expect(UserListItem.safeParse(item).success).toBe(true);
+    expect(UserListItem.safeParse({ ...item, agencyId: null }).success).toBe(true);
+    const keys = Object.keys(UserListItem.shape);
+    for (const forbidden of ["phone", "loginId", "email", "passwordHash"]) expect(keys, forbidden).not.toContain(forbidden);
+  });
+});
+
+describe("오류 details (F-RCP-02·03)", () => {
+  it("RECIPIENT_HAS_ACTIVE_INCIDENT은 켜져 있는 감지 폰 수를 싣는다", () => {
+    expect(ERRORS.RECIPIENT_HAS_ACTIVE_INCIDENT.httpStatus).toBe(409);
+    expect(RecipientHasActiveIncidentDetails.safeParse({ onlineDeviceCount: 2 }).success).toBe(true);
+    expect(RecipientHasActiveIncidentDetails.safeParse({}).success).toBe(false);
+  });
+
+  it("RECIPIENT_ACTIVATION_NOT_READY는 409이고 못 채운 조건을 하나 이상 싣는다", () => {
+    expect(ERRORS.RECIPIENT_ACTIVATION_NOT_READY.httpStatus).toBe(409);
+    expect(RecipientActivationNotReadyDetails.safeParse({ missing: ["ASSIGNMENT", "ONLINE_DEVICE"] }).success).toBe(true);
+    expect(RecipientActivationNotReadyDetails.safeParse({ missing: [] }).success).toBe(false);
+    expect(RecipientActivationNotReadyDetails.safeParse({ missing: ["SOMETHING"] }).success).toBe(false);
+  });
+
+  it("못 채운 조건은 이슈 #90의 ACTIVE 조건과 같다", () => {
+    expect(ActivationMissing.options).toEqual(["ASSIGNMENT", "COLLECTION_CONSENT", "HEALTH_CONSENT", "ONLINE_DEVICE", "ALERT_UNREACHABLE"]);
+  });
+
+  it("ASSIGNMENT_CONFLICT·USER_HAS_ALERT_ASSIGNMENT은 409다", () => {
+    expect(ERRORS.ASSIGNMENT_CONFLICT.httpStatus).toBe(409);
+    expect(ERRORS.USER_HAS_ALERT_ASSIGNMENT.httpStatus).toBe(409);
+  });
+});
