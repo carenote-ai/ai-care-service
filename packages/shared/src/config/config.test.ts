@@ -1,0 +1,305 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
+import { describe, expect, it } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { ConfigError, defaultConfigPath, loadConfig, loadConfigForStartup, parseConfig } from "./load.js";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const specPath = resolve(root, "docs/02-requirements/상세_기능_명세서/01_공통_기준.md");
+
+// 시험에서 설정 파일 내용을 자유롭게 고치려고 느슨한 형을 씁니다.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function rawFile(): any {
+  return parseYaml(readFileSync(defaultConfigPath(), "utf8"));
+}
+
+/** 설정 파일을 복사해 일부를 고친 뒤 검사에 넣습니다. */
+function parseWith(edit: (raw: any) => void, profile?: "operation" | "demo") {
+  const raw = structuredClone(rawFile());
+  edit(raw);
+  return parseConfig(raw, profile ? { profile } : {});
+}
+
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+function problemKeys(run: () => unknown): string[] {
+  try {
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(ConfigError);
+    return (error as ConfigError).keys;
+  }
+  throw new Error("실패해야 합니다");
+}
+
+function flatten(value: unknown, prefix = ""): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      for (const [path, leaf] of flatten(child, prefix ? `${prefix}.${key}` : key)) {
+        out.set(path, leaf);
+      }
+    }
+  } else {
+    out.set(prefix, value);
+  }
+  return out;
+}
+
+// ---- 명세 01장 5 표 읽기 ----
+
+interface SpecRow {
+  key: string;
+  /** 두 번째 칸. 값을 읽을 수 없는 행(없음, 다른 키와 같음 등)은 undefined */
+  value: unknown;
+  demoValue?: unknown;
+}
+
+function parseCell(cell: string): unknown {
+  const text = cell.trim();
+  const head = text.replace(/\s*\(.*$/, "").replace(/\s+`\[.*$/, "").trim();
+  if (/^`?null`?$/.test(head)) return null;
+  if (/^-?\d+(\.\d+)?$/.test(head)) return Number(head);
+  const array = /^`(\[[\d\s,]+\])`$/.exec(head);
+  if (array?.[1]) return JSON.parse(array[1]);
+  const quoted = /^"(.+)"$/.exec(head);
+  if (quoted?.[1]) return quoted[1];
+  return undefined;
+}
+
+function readSpecRows(): SpecRow[] {
+  const text = readFileSync(specPath, "utf8");
+  const section = text.slice(text.indexOf("## 5. 설정값"), text.indexOf("## 6."));
+  const rows: SpecRow[] = [];
+  for (const line of section.split(/\r?\n/)) {
+    const cells = line.split("|").map((cell) => cell.trim());
+    const keyCell = cells[1];
+    const valueCell = cells[2];
+    if (!keyCell || valueCell === undefined || !keyCell.startsWith("`")) continue;
+    const keys = [...keyCell.matchAll(/`([a-z0-9_.*]+)`/g)].map((m) => m[1] as string);
+    if (keys.some((key) => key.startsWith("common."))) continue;
+    if (keys.length === 2 && valueCell.includes(" / ")) {
+      const values = valueCell.split(" / ").map(parseCell);
+      keys.forEach((key, i) => rows.push({ key, value: values[i] }));
+      continue;
+    }
+    const demo = /시연 프로필 ([\d.]+)/.exec(valueCell);
+    const row: SpecRow = { key: keys[0] as string, value: parseCell(valueCell) };
+    if (demo?.[1]) row.demoValue = Number(demo[1]);
+    rows.push(row);
+  }
+  return rows;
+}
+
+describe("설정 파일과 명세 01장 5 표", () => {
+  const rows = readSpecRows();
+  const operation = flatten(loadConfig({ profile: "operation" }));
+  const demo = flatten(loadConfig({ profile: "demo" }));
+
+  it("표를 읽었다 (키 100개 이상)", () => {
+    expect(rows.length).toBeGreaterThan(100);
+  });
+
+  it("표의 모든 키가 파일에 있다", () => {
+    const missing = rows
+      .filter((row) => !row.key.endsWith(".*"))
+      .filter((row) => !operation.has(row.key))
+      .map((row) => row.key);
+    expect(missing).toEqual([]);
+  });
+
+  it("파일의 모든 키가 표에 있다 (lying.*는 결정1126 3-2 표를 따름)", () => {
+    const listed = new Set(rows.map((row) => row.key));
+    const extra = [...operation.keys()].filter((key) => !key.startsWith("lying.") && !listed.has(key));
+    expect(extra).toEqual([]);
+  });
+
+  it("값이 표와 같다 (운영 프로필)", () => {
+    const different = rows
+      .filter((row) => row.value !== undefined && operation.has(row.key))
+      .filter((row) => JSON.stringify(operation.get(row.key)) !== JSON.stringify(row.value))
+      .map((row) => row.key);
+    expect(different).toEqual([]);
+  });
+
+  it("표에 시연 프로필 값이 있으면 시연 프로필이 그 값이다", () => {
+    const withDemo = rows.filter((row) => row.demoValue !== undefined);
+    expect(withDemo.length).toBeGreaterThanOrEqual(6);
+    const different = withDemo.filter((row) => demo.get(row.key) !== row.demoValue).map((row) => row.key);
+    expect(different).toEqual([]);
+  });
+
+  it("값이 없다고 적힌 키는 null이다", () => {
+    for (const key of ["auth.security_blocked_version", "auth.min_supported_version", "device.min_supported_app_version"]) {
+      expect(operation.get(key)).toBeNull();
+    }
+  });
+});
+
+describe("지운 키와 확정값", () => {
+  const keys = new Set(flatten(loadConfig()).keys());
+
+  it("지운 키가 파일에 없다", () => {
+    for (const key of ["alert.delayed_push_ttl_sec", "alert.realert_max_count", "lying.confirm_realert_count", "alert.realert_interval_sec"]) {
+      expect(keys.has(key)).toBe(false);
+    }
+  });
+
+  it("fall.score_threshold에 임시값 70이 있다", () => {
+    expect(loadConfig().fall.score_threshold).toBe(70);
+  });
+
+  it("값 변경: push_ttl 60, 일일 배치 10:00, 상한 사용 안 함", () => {
+    const config = loadConfig({ profile: "operation" });
+    expect(config.alert.push_ttl_sec).toBe(60);
+    expect(config.report.daily_batch_time).toBe("10:00");
+    expect(config.alert.escalation_hard_limit_sec).toBeNull();
+  });
+
+  it("alert.stale_message_min 주석이 새 뜻이다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    const line = text.split(/\r?\n/).find((l) => l.includes("stale_message_min:")) ?? "";
+    expect(line).toContain("다음 단계로 넘기지 않고");
+  });
+});
+
+describe("프로필", () => {
+  it("파일의 profile 값으로 고른다", () => {
+    const raw = rawFile();
+    expect(parseConfig({ ...raw, profile: "demo" }).alert.read_timeout_sec).toBe(raw.profiles.demo.alert.read_timeout_sec);
+    expect(parseConfig({ ...raw, profile: "operation" }).alert.read_timeout_sec).toBe(raw.profiles.operation.alert.read_timeout_sec);
+  });
+
+  it("시연 프로필은 알림 체인 타이머가 운영보다 짧다", () => {
+    const op = loadConfig({ profile: "operation" }).alert;
+    const dm = loadConfig({ profile: "demo" }).alert;
+    for (const key of ["read_timeout_sec", "action_timeout_sec", "recheck_sec", "push_ttl_sec"] as const) {
+      expect(dm[key]).toBeLessThan(op[key]);
+    }
+  });
+
+  it("프로필마다 다른 키를 common에 두면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.read_timeout_sec = 60; }))).toContain("common.alert.read_timeout_sec");
+  });
+
+  it("한 프로필에서 키가 빠지면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.profiles.demo.ai.min_train_samples; }))).toContain("profiles.demo.ai.min_train_samples");
+  });
+
+  it("모르는 프로필 이름은 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.profile = "prod"; }))).toContain("profile");
+  });
+});
+
+describe("검사", () => {
+  it("키가 빠지면 실패하고 어떤 키인지 알려 준다", () => {
+    const keys = problemKeys(() => parseWith((raw) => { delete raw.common.alert.sweep_interval_sec; }));
+    expect(keys).toEqual(["common.alert.sweep_interval_sec"]);
+  });
+
+  it("구역이 통째로 빠져도 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.chat; }))).toContain("common.chat");
+  });
+
+  it("모르는 키는 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.realert_max_count = 3; }))).toContain("common.alert.realert_max_count");
+  });
+
+  it("범위를 벗어난 값은 실패한다", () => {
+    const cases: [string, string, unknown][] = [
+      ["alert", "sweep_interval_sec", 0],
+      ["alert", "sweep_interval_sec", -1],
+      ["alert", "push_fail_rate_pct", 101],
+      ["fall", "score_threshold", 0],
+      ["fall", "score_threshold", 101],
+      ["fall", "score_threshold", null],
+      ["fall", "hip_drop_ratio", 1.5],
+      ["device", "low_battery_pct", 0],
+      ["device", "dark_luma_threshold", 256],
+      ["lying", "still_move_ratio", 0],
+      ["ai", "max_dangerous_miss_rate", 2],
+      ["auth", "access_token_ttl_min", 1.5],
+      ["report", "daily_batch_time", "25:00"],
+      ["report", "daily_batch_time", "9:00"],
+    ];
+    for (const [section, key, value] of cases) {
+      const found = problemKeys(() => parseWith((raw) => { raw.common[section][key] = value; }));
+      expect(found, `${section}.${key}=${String(value)}`).toContain(`common.${section}.${key}`);
+    }
+  });
+
+  it("숫자 자리에 문자가 오면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.fcm_timeout_sec = "5"; }))).toContain("common.alert.fcm_timeout_sec");
+  });
+
+  it("실패 메시지에 값을 적지 않는다", () => {
+    try {
+      parseWith((raw) => { raw.common.auth.min_supported_version = 123456789; });
+      throw new Error("실패해야 합니다");
+    } catch (error) {
+      expect((error as Error).message).toContain("auth.min_supported_version");
+      expect((error as Error).message).not.toContain("123456789");
+    }
+  });
+
+  it("alert.send_retry_delays_sec 길이가 재시도 횟수와 맞지 않으면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.send_retry_delays_sec = [2]; }))).toContain("alert.send_retry_delays_sec");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.send_retry_count = 5; }))).toContain("alert.send_retry_delays_sec");
+    expect(parseWith((raw) => { raw.common.alert.send_retry_count = 4; raw.common.alert.send_retry_delays_sec = [2, 5, 10]; }).alert.send_retry_count).toBe(4);
+  });
+
+  it("SQS 발행 제한시간이 재발송 기준보다 짧지 않으면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.outbox.publish_timeout_sec = 5; }))).toContain("outbox.publish_timeout_sec");
+  });
+
+  it("발열 fps 단계가 추론 fps보다 낮고 줄어들지 않으면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.device.thermal_fps_steps = [10, 12]; }))).toContain("device.thermal_fps_steps");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.device.thermal_fps_steps = [20]; }))).toContain("device.thermal_fps_steps");
+  });
+
+  it("비어 있어도 되는 키는 null과 문자열을 받는다", () => {
+    const config = parseWith((raw) => { raw.common.auth.min_supported_version = "1.2.0"; });
+    expect(config.auth.min_supported_version).toBe("1.2.0");
+  });
+});
+
+describe("파일 읽기", () => {
+  it("기본 경로는 저장소의 config/detection.yaml이다", () => {
+    expect(defaultConfigPath({})).toBe(resolve(root, "config/detection.yaml"));
+  });
+
+  it("DETECTION_CONFIG_PATH가 있으면 그 경로를 쓴다", () => {
+    expect(defaultConfigPath({ DETECTION_CONFIG_PATH: "/tmp/x.yaml" })).toBe("/tmp/x.yaml");
+  });
+
+  it("파일이 없으면 ConfigError다", () => {
+    expect(problemKeys(() => loadConfig({ path: "/no/such/detection.yaml" }))).toEqual(["(파일)"]);
+  });
+
+  it("실제 설정 파일이 검사를 통과한다", () => {
+    expect(() => loadConfig()).not.toThrow();
+  });
+});
+
+describe("기동 때 검사", () => {
+  it("키가 하나 빠진 파일이면 던지고, 어떤 키인지 로그에 남기며, 값은 남기지 않는다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8").replace(/^ {4}sweep_interval_sec:.*\r?\n/m, "");
+    const path = join(mkdtempSync(join(tmpdir(), "cfg-")), "detection.yaml");
+    writeFileSync(path, text);
+    const logs: { msg: string; fields: Record<string, unknown> | undefined }[] = [];
+    const logger = { error: (msg: string, fields?: Record<string, unknown>) => logs.push({ msg, fields }) };
+    expect(() => loadConfigForStartup(logger, { path })).toThrow(ConfigError);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.fields?.keys).toEqual(["common.alert.sweep_interval_sec"]);
+  });
+
+  it("정상 파일이면 설정을 돌려주고 로그를 남기지 않는다", () => {
+    const logs: string[] = [];
+    const config = loadConfigForStartup({ error: (msg) => logs.push(msg) });
+    expect(config.alert.send_retry_count).toBe(3);
+    expect(logs).toEqual([]);
+  });
+});

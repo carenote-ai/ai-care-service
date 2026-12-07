@@ -1,0 +1,270 @@
+import { z } from "zod";
+
+// 설정 파일(config/detection.yaml)의 모양과 허용 범위. 키가 빠지거나 모르는 키가 있거나 범위를 벗어나면 실패합니다.
+// 키 목록의 기준은 명세 01장 5 표입니다(표와 이 스키마가 같은지는 config.test.ts가 확인합니다).
+// 값은 출발값이며 2주차 측정 뒤 설정 파일에서 고칩니다. 이 파일의 범위는 "말이 되는 값"의 한계일 뿐 기본값이 아닙니다.
+
+const posInt = z.number().int().positive();
+const posNum = z.number().positive();
+const pct = z.number().int().min(1).max(100);
+const weight = z.number().int().min(0).max(100);
+const ratio = z.number().gt(0).lte(1);
+const nullableVersion = z.string().min(1).nullable();
+
+const lyingShape = {
+  torso_angle_deg: z.number().int().min(1).max(180),
+  still_window_sec: posInt,
+  still_move_ratio: ratio,
+  baseline_ratio: posNum,
+  baseline_days: posInt,
+  sleep_still_min: posInt,
+  after_recovery_still_min: posInt,
+  floor_margin_ratio: ratio,
+};
+const lyingProfileShape = {
+  floor_still_min: posInt,
+  non_bedroom_still_min: posInt,
+  daytime_still_min: posInt,
+};
+
+const alertShape = {
+  send_retry_count: z.number().int().min(1).max(10),
+  send_retry_delays_sec: z.array(posInt).min(1),
+  escalation_hard_limit_sec: posInt.nullable(),
+  still_confirm_sec: posInt,
+  recheck_stale_sec: posInt,
+  recheck_summary_stale_sec: posInt,
+  recovery_hold_sec: posInt,
+  recovery_renotice_min: posInt,
+  sweep_interval_sec: posInt,
+  stale_message_min: posInt,
+  fcm_timeout_sec: posInt,
+  mock119_timeout_sec: posInt,
+  push_fail_window_min: posInt,
+  push_fail_rate_pct: pct,
+  unobserved_confirm_sec: posInt,
+  unobserved_action_sec: posInt,
+  unobserved_release_sec: posInt,
+  call_hold_wait_min: posInt,
+  emergency_call_max_per_day: posInt,
+  system_call_window_min: posInt,
+  system_call_max_count: posInt,
+  false_call_window_day: posInt,
+  false_call_alert_count: posInt,
+};
+const alertProfileShape = {
+  read_timeout_sec: posInt,
+  action_timeout_sec: posInt,
+  recheck_sec: posInt,
+  push_ttl_sec: posInt,
+};
+
+const aiShape = {
+  retrain_interval_day: posInt,
+  min_eval_per_label: posInt,
+  max_dangerous_miss_rate: z.number().gte(0).lte(1),
+  false_alarm_threshold: ratio,
+};
+const aiProfileShape = {
+  min_train_samples: posInt,
+  min_samples_per_label: posInt,
+};
+
+const commonShape = {
+  lying: z.strictObject(lyingShape),
+  fall: z.strictObject({
+    score_threshold: pct,
+    high_score_threshold: pct,
+    clip_before_sec: posInt,
+    time_context_weight: weight,
+    hip_drop_window_sec: posNum,
+    hip_drop_ratio: ratio,
+    torso_change_deg: z.number().int().min(1).max(180),
+    torso_change_window_sec: posNum,
+    still_after_lying_sec: posInt,
+    weight_hip_drop: weight,
+    weight_torso_change: weight,
+    weight_box_flip: weight,
+    weight_still: weight,
+  }),
+  posture: z.strictObject({
+    standing_torso_deg: z.number().int().min(1).max(90),
+    standing_thigh_ratio: ratio,
+    vote_window_sec: posNum,
+  }),
+  alert: z.strictObject(alertShape),
+  outbox: z.strictObject({
+    poll_interval_sec: posNum,
+    republish_after_sec: posNum,
+    publish_timeout_sec: posNum,
+  }),
+  incident: z.strictObject({
+    merge_window_sec: posInt,
+    live_link_ttl_min: posInt,
+    live_extend_max_count: posInt,
+    skeleton_stream_fps: posInt,
+    reopen_window_min: posInt,
+    contact_view_after_close_min: posInt,
+    contact_view_extend_min: posInt,
+    contact_view_extend_max_count: posInt,
+    dispatch_check_min: posInt,
+    dispatch_reply_min: posInt,
+  }),
+  device: z.strictObject({
+    heartbeat_interval_sec: posInt,
+    landmark_batch_interval_min: posInt,
+    inference_fps: posInt,
+    thermal_fps_steps: z.array(posInt).min(1),
+    offline_threshold_sec: posInt,
+    offline_escalate_min: posInt,
+    offline_repeat_hour: posInt,
+    clock_skew_max_sec: posInt,
+    config_poll_min: posInt,
+    low_battery_pct: pct,
+    high_temp_c: z.number().int().min(30).max(100),
+    dark_warn_min: posInt,
+    dark_luma_threshold: z.number().int().min(0).max(255),
+    dark_confirm_sec: posInt,
+    camera_fail_min: posInt,
+    state_poll_sec: posInt,
+    state_poll_incident_sec: posInt,
+    incident_unreachable_stop_min: posInt,
+    min_supported_app_version: nullableVersion,
+  }),
+  realtime: z.strictObject({ ws_ping_interval_sec: posInt }),
+  live: z.strictObject({ video_fallback_sec: posInt, ws_ticket_ttl_sec: posInt }),
+  report: z.strictObject({
+    daily_batch_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    worker_concurrency: posInt,
+    llm_timeout_sec: posInt,
+    generate_retry_count: posInt,
+    resend_max_count: posInt,
+  }),
+  upload: z.strictObject({ pdf_max_mb: posInt, pdf_max_pages: posInt }),
+  help: z.strictObject({ request_max_per_hour: posInt }),
+  auth: z.strictObject({
+    access_token_ttl_min: posInt,
+    refresh_token_ttl_day: posInt,
+    admin_refresh_token_ttl_day: posInt,
+    refresh_expiring_notice_day: posInt,
+    login_fail_max_count: posInt,
+    login_lock_min: posInt,
+    inactive_warn_day: posInt,
+    device_code_ttl_min: posInt,
+    guardian_invite_ttl_hour: posInt,
+    admin_code_ttl_min: posInt,
+    admin_code_max_attempts: posInt,
+    admin_code_resend_sec: posInt,
+    min_supported_version: nullableVersion,
+    security_blocked_version: nullableVersion,
+  }),
+  retention: z.strictObject({
+    offline_cache_day: posInt,
+    draft_hour: posInt,
+    clip_after_report_day: posInt,
+    pdf_after_confirm_day: posInt,
+    heartbeat_day: posInt,
+    admin_code_after_expire_hour: posInt,
+    deleted_user_anonymize_day: posInt,
+  }),
+  ai: z.strictObject(aiShape),
+  chat: z.strictObject({
+    chunk_max_chars: posInt,
+    chunk_overlap_chars: z.number().int().min(0),
+    top_k: posInt,
+    ann_min_rows: posInt,
+    llm_timeout_sec: posInt,
+    rate_limit_per_min: posInt,
+    max_concurrency: posInt,
+  }),
+};
+
+/** 프로필마다 달라지는 키. 파일의 `common`에는 두지 않고 `profiles.<이름>` 아래에만 둡니다. */
+const profileSchema = z.strictObject({
+  lying: z.strictObject(lyingProfileShape),
+  alert: z.strictObject(alertProfileShape),
+  ai: z.strictObject(aiProfileShape),
+});
+
+const commonFileSchema = z.strictObject({
+  ...commonShape,
+});
+
+export const PROFILE_NAMES = ["operation", "demo"] as const;
+export type ProfileName = (typeof PROFILE_NAMES)[number];
+
+export const fileSchema = z.strictObject({
+  profile: z.enum(PROFILE_NAMES),
+  common: commonFileSchema,
+  profiles: z.strictObject({ operation: profileSchema, demo: profileSchema }),
+});
+
+/** 프로필을 합친 뒤의 설정. 코드는 이 모양으로만 읽습니다. */
+export const configSchema = z
+  .strictObject({
+    lying: z.strictObject({ ...lyingShape, ...lyingProfileShape }),
+    fall: commonShape.fall,
+    posture: commonShape.posture,
+    alert: z.strictObject({ ...alertShape, ...alertProfileShape }),
+    outbox: commonShape.outbox,
+    incident: commonShape.incident,
+    device: commonShape.device,
+    realtime: commonShape.realtime,
+    live: commonShape.live,
+    report: commonShape.report,
+    upload: commonShape.upload,
+    help: commonShape.help,
+    auth: commonShape.auth,
+    retention: commonShape.retention,
+    ai: z.strictObject({ ...aiShape, ...aiProfileShape }),
+    chat: commonShape.chat,
+  })
+  .superRefine((cfg, ctx) => {
+    // 키 하나만으로 정할 수 없는 조건. 어긋나면 어느 키가 문제인지 경로로 알립니다.
+    if (cfg.alert.send_retry_delays_sec.length !== cfg.alert.send_retry_count - 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["alert", "send_retry_delays_sec"],
+        message: "길이가 alert.send_retry_count - 1과 같아야 합니다",
+      });
+    }
+    if (cfg.outbox.publish_timeout_sec >= cfg.outbox.republish_after_sec) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["outbox", "publish_timeout_sec"],
+        message: "outbox.republish_after_sec보다 짧아야 합니다",
+      });
+    }
+    const steps = cfg.device.thermal_fps_steps;
+    const decreasing = steps.every((fps, i) => fps < (i === 0 ? cfg.device.inference_fps : (steps[i - 1] ?? 0)));
+    if (!decreasing) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["device", "thermal_fps_steps"],
+        message: "device.inference_fps보다 낮고 차례로 줄어야 합니다",
+      });
+    }
+    if (cfg.ai.min_samples_per_label > cfg.ai.min_train_samples) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ai", "min_samples_per_label"],
+        message: "ai.min_train_samples보다 클 수 없습니다",
+      });
+    }
+    if (cfg.chat.chunk_overlap_chars >= cfg.chat.chunk_max_chars) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["chat", "chunk_overlap_chars"],
+        message: "chat.chunk_max_chars보다 작아야 합니다",
+      });
+    }
+    if (cfg.device.state_poll_incident_sec > cfg.device.state_poll_sec) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["device", "state_poll_incident_sec"],
+        message: "device.state_poll_sec보다 길 수 없습니다",
+      });
+    }
+  });
+
+export type DetectionConfig = z.infer<typeof configSchema>;

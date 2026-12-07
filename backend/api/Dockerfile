@@ -9,7 +9,9 @@ RUN pnpm --filter @ai-care/api deploy --prod /out
 
 FROM node:24-alpine
 ENV NODE_ENV=production
+ENV DETECTION_CONFIG_PATH=/app/config/detection.yaml
 WORKDIR /app
 COPY --from=build /out .
+COPY --from=build /repo/config ./config
 USER node
 CMD ["node", "dist/main.js"]
