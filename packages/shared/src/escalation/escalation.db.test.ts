@@ -462,8 +462,9 @@ describe.skipIf(!TEST_DB_URL)("확인·조치 타이머와 2차 전이 (#103)", 
       });
       env.fake.mode = "error";
       const w = await world();
+      // 사건을 만든 트랜잭션의 커밋 직후 발행이 1번째 실패
       const [timerRow] = await outboxOf(w.incidentId, "ESCALATION_TIMER");
-      await hooked.publishNow([timerRow!.id]);
+      expect(timerRow!.publishAttempts).toBe(1);
       for (let attempt = 2; attempt < config.alert.send_retry_count; attempt += 1) {
         await ageRows();
         await hooked.republishDue();
