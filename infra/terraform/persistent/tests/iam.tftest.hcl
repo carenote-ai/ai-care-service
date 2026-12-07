@@ -60,3 +60,16 @@ run "trust_policies" {
     error_message = "GitHub 신뢰 조건은 와일드카드 없는 StringEquals여야 합니다."
   }
 }
+
+run "ebs_csi_kms" {
+  command = plan
+
+  # CreateGrant는 AWS 리소스(EBS)용 위임으로만 제한합니다
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.ebs_csi_kms.statement :
+      !contains(s.actions, "kms:CreateGrant") || anytrue([for c in s.condition : c.variable == "kms:GrantIsForAWSResource" && contains(c.values, "true")])
+    ])
+    error_message = "EBS CSI의 kms:CreateGrant에는 kms:GrantIsForAWSResource=true 조건이 있어야 합니다."
+  }
+}

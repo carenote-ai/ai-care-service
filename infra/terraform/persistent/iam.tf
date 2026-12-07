@@ -74,6 +74,32 @@ resource "aws_iam_role_policy_attachment" "ebs_csi" {
   policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
 }
 
+# Prometheus 볼륨은 서비스 키(CMK)로 암호화돼 있어, 관리형 정책만으로는 붙일 수 없습니다(12/7 모니터링 2단계).
+# CreateGrant는 EC2가 볼륨에 쓰는 위임(grant)만 허용합니다(kms:GrantIsForAWSResource).
+data "aws_iam_policy_document" "ebs_csi_kms" {
+  statement {
+    sid       = "UseServiceKeyForEbs"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:DescribeKey"]
+    resources = [aws_kms_key.service.arn]
+  }
+  statement {
+    sid       = "GrantForEbsAttach"
+    actions   = ["kms:CreateGrant"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = "Bool"
+      variable = "kms:GrantIsForAWSResource"
+      values   = ["true"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "ebs_csi_kms" {
+  name   = "ai-care-ebs-csi-kms"
+  role   = aws_iam_role.ebs_csi.id
+  policy = data.aws_iam_policy_document.ebs_csi_kms.json
+}
+
 # --- 권한 정책 (3.17 표) ---
 locals {
   data_objects   = "${aws_s3_bucket.data.arn}/*"
