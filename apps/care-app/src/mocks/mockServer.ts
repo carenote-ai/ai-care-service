@@ -560,9 +560,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const viewer = auth.account.me;
     const guardian = viewer.role === "GUARDIAN";
     const camerasList = incident.cameras
-      ? incident.cameras.map((c, i) => ({ deviceId: `40000000-0000-4000-8000-00000000000${i + 1}`, label: c.label, location: "LIVING_ROOM", isTracking: c.isTracking }))
+      ? incident.cameras.map((c, i) => ({ deviceId: `40000000-0000-4000-8000-00000000000${i + 1}`, label: c.label, location: "LIVING_ROOM" as const, isTracking: c.isTracking }))
       : incident.camera
-        ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM", isTracking: true }]
+        ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM" as const, isTracking: true }]
         : [];
     let body: IncidentSummary | IncidentDetail;
     if (guardian) {
@@ -625,11 +625,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
             }
           : null,
         outcome: null,
-        close: incident.close,
+        close: incident.close
+          ? { ...incident.close, closedAt: incident.action?.actedAt ?? incident.detectedAt, closedBy: incident.action ? (isActor ? viewer.id : "00000000-0000-4000-8000-999999999999") : null }
+          : null,
         emergencyCall: incident.emergencyCall ? { isAccepted: incident.emergencyCall.isAccepted, acceptedAt: incident.emergencyCall.isAccepted ? incident.detectedAt : null } : null,
         lateBySec: incident.lateBySec,
         resumedAt: incident.resumedAt,
         assignees: incident.assignees,
+        lying: null,
         report: null,
         myPermissions: {
           canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
@@ -763,16 +766,16 @@ export function createMockServer(options: MockServerOptions): MockServer {
     incident.contactViewUntilMs = until + 30 * 60_000;
     incident.extendCount += 1;
     emitUpdate(incident, false);
-    return ok({ contactViewUntil: new Date(incident.contactViewUntilMs).toISOString() });
+    return ok({ contactViewUntil: new Date(incident.contactViewUntilMs).toISOString(), extendCount: incident.extendCount });
   }
 
   /** 목록 한 줄(`GET /incidents`, 이 앱이 가정한 모양). 상세 주소와 전화번호는 어떤 경우에도 넣지 않습니다. */
   function listItem(incident: MockIncident, viewerId: string, nowMs: number): IncidentListItem {
     const { view, contactViewUntil } = accessOf(incident, viewerId, nowMs);
     const cameras = incident.cameras
-      ? incident.cameras.map((c, i) => ({ deviceId: `40000000-0000-4000-8000-00000000000${i + 1}`, label: c.label, location: "LIVING_ROOM", isTracking: c.isTracking }))
+      ? incident.cameras.map((c, i) => ({ deviceId: `40000000-0000-4000-8000-00000000000${i + 1}`, label: c.label, location: "LIVING_ROOM" as const, isTracking: c.isTracking }))
       : incident.camera
-        ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM", isTracking: true }]
+        ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM" as const, isTracking: true }]
         : [];
     return {
       id: incident.id,

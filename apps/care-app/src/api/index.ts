@@ -1,4 +1,4 @@
-import type { HomeSummary, DashboardItem } from "@ai-care/contracts";
+import type { ContactViewExtensionResponse, DashboardItem, HomeSummary } from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
 import * as incidents from "./incidents.js";
@@ -66,7 +66,7 @@ export interface CareApi {
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
-  extendContactView(incidentId: string): Promise<unknown>;
+  extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
 }

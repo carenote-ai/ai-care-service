@@ -32,7 +32,7 @@ function detail(overrides: Partial<IncidentDetail> = {}, permissions: Partial<In
     isTest: false,
     detectedAt: iso(-60),
     recipient: { id: "r1", name: "홍○○", age: 84, gender: "F", addressRegion: "가상동", addressDetail: "가상로 1, 101호", phone: "010-0000-0000" },
-    cameras: [{ deviceId: "d1", label: "거실", location: "거실" }],
+    cameras: [{ deviceId: "d1", label: "거실", location: "LIVING_ROOM", isTracking: false }],
     detection: { score: 82, verification: "PASSED", features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78 } },
     chain: { step: 1, timer: "READ", dueAt: iso(54), recheckResult: null, observation: { isRealtimeOk: true, postureSummary: null } },
     guardian: { isAlertEnabled: true, readAt: null },
@@ -171,15 +171,15 @@ describe("표시용 문구", () => {
   it("카메라가 여러 대일 때만 좌표가 잡히는 카메라를 표시한다", () => {
     const many = detail({
       cameras: [
-        { deviceId: "d1", label: "거실", location: "거실" },
-        { deviceId: "d2", label: "침실", location: "침실", isTracking: true },
+        { deviceId: "d1", label: "거실", location: "LIVING_ROOM", isTracking: false },
+        { deviceId: "d2", label: "침실", location: "BEDROOM", isTracking: true },
       ],
     });
     expect(cameraLines(many)).toEqual([
       { label: "거실", isTracking: false },
       { label: "침실", isTracking: true },
     ]);
-    expect(cameraLines(detail({ cameras: [{ deviceId: "d1", label: "거실", location: "거실", isTracking: true }] }))[0]!.isTracking).toBe(false);
+    expect(cameraLines(detail({ cameras: [{ deviceId: "d1", label: "거실", location: "LIVING_ROOM", isTracking: true }] }))[0]!.isTracking).toBe(false);
   });
   it("감지 뒤 지난 시간", () => {
     expect(relativeAgo(iso(-30), NOW)).toBe("방금 전");

@@ -1,3 +1,4 @@
+import type { ContactViewExtensionResponse } from "@ai-care/contracts";
 import type { Http } from "./client.js";
 import type {
   ActionRequest,
@@ -72,10 +73,10 @@ export function reportNotificationEvent(
 
 /**
  * `POST /incidents/{incidentId}/contact-view-extensions` (조치한 본인의 열람 연장, 명세 03 F-INC-02).
- * 성공 응답의 모양을 명세가 정하지 않아 읽지 않고, 호출한 쪽이 사건 상세를 다시 받습니다.
+ * 응답은 늘어난 마지막 시각과 연장한 횟수(contracts `ContactViewExtensionResponse`)입니다. 화면은 사건 상세를 다시 받아 그립니다.
  */
-export function extendContactView(http: Http, incidentId: string): Promise<unknown> {
-  return http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/contact-view-extensions`, { body: {} });
+export function extendContactView(http: Http, incidentId: string): Promise<ContactViewExtensionResponse> {
+  return http.request<ContactViewExtensionResponse>("POST", `/incidents/${encodeURIComponent(incidentId)}/contact-view-extensions`, { body: {} });
 }
 
 /**
