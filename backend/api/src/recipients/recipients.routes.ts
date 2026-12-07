@@ -10,6 +10,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { createDashboardService } from "./dashboard.service.js";
 import { createRecipientsService, type RecipientsDeps } from "./recipients.service.js";
 
 // 대상자·담당자 배정 API (명세 06장 2-2, 이슈 #90). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
@@ -22,6 +23,7 @@ const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 
 export function recipientRoutes(deps: RecipientRoutesDeps) {
   const service = createRecipientsService(deps);
+  const dashboard = createDashboardService(deps);
   const guard = createAccessGuard(deps);
 
   return async function register(instance: FastifyInstance): Promise<void> {
@@ -30,11 +32,20 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
     app.get(
       "/recipients",
       {
-        schema: { tags: ["recipients"], summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체. 상세 주소 없음", querystring: RecipientListQuery },
+        schema: {
+          tags: ["recipients"],
+          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체. 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자)",
+          querystring: RecipientListQuery,
+        },
         preHandler: guard({ roles: STAFF_AND_ADMIN }),
       },
       async (request) => {
-        const { items, nextCursor } = await service.list(requireAuthUser(request), request.query);
+        const { view, ...query } = request.query;
+        if (view === "dashboard") {
+          const { items, nextCursor } = await dashboard.list(requireAuthUser(request), query);
+          return okList(request.traceId, items, nextCursor);
+        }
+        const { items, nextCursor } = await service.list(requireAuthUser(request), query);
         return okList(request.traceId, items, nextCursor);
       },
     );
