@@ -119,6 +119,42 @@ describe("withEmergencyAudit (비상 기록 감싸기)", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it("onFallback은 비상 기록이 남을 때만 한 번 불리고, 개인정보 없이 번호와 결과만 받는다", async () => {
+    const { call, store, entry } = setup();
+    const onFallback = vi.fn();
+    await call({ onFallback });
+    expect(onFallback).not.toHaveBeenCalled();
+    store.failing = true;
+    await call({ onFallback });
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    const info = onFallback.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(Object.keys(info).sort()).toEqual(["eventId", "occurredAt", "outcome", "targetId", "traceId"]);
+    expect(info).toMatchObject({ targetId: entry.targetId, outcome: "FAILED", traceId: "trace-9" });
+    store.failing = false;
+    store.hanging = true;
+    await call({ onFallback });
+    expect(onFallback.mock.calls[1]?.[0]).toMatchObject({ outcome: "TIMEOUT" });
+    store.releaseHung();
+  });
+
+  it("onFallback이 끝나지 않아도 결과는 바로 돌아오고, 던지거나 거절해도 결과는 그대로다", async () => {
+    const { call, store, log } = setup();
+    store.failing = true;
+    expect(await call({ onFallback: () => new Promise<void>(() => undefined) })).toBe("복호화된 값");
+    expect(await call({ onFallback: () => Promise.reject(new Error("알림 실패")) })).toBe("복호화된 값");
+    expect(
+      await call({
+        onFallback: () => {
+          throw new Error("동기 실패");
+        },
+      }),
+    ).toBe("복호화된 값");
+    await new Promise((r) => setTimeout(r, 10));
+    // 비상 기록 줄은 호출마다 한 줄이고, 알림 처리 실패는 값 없이 경고로만 남습니다.
+    expect(log.records().filter((r) => r.msg === AUDIT_FALLBACK)).toHaveLength(3);
+    expect(log.lines.join("\n")).not.toContain("알림 실패");
+  });
+
   it("기다리는 시간이 0 이하이면 거부한다 (기본값을 두지 않는다)", async () => {
     const { call } = setup();
     await expect(call({ timeoutMs: 0 })).rejects.toBeInstanceOf(AuditInputError);
