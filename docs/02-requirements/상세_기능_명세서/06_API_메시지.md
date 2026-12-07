@@ -289,7 +289,7 @@
     "emergencyCall": null,
     "lateBySec": null,
     "resumedAt": null,
-    "myPermissions": { "canAct": true, "canExtendLive": true, "view": "RESPONSE", "contactViewUntil": null, "canExtendContactView": false }
+    "myPermissions": { "canAct": true, "canExtendLive": true, "view": "RESPONSE", "contactViewUntil": null, "canExtendContactView": false, "call119Until": null }
   }
 }
 ```
@@ -304,6 +304,7 @@
 - `lying`은 누움 사건의 누움 기준과 시작 시각입니다(`{ rule, since }`). 값은 `incidents.features`(JSON)의 `lyingRule`·`lyingSince`·`stillSec`에서 읽습니다(F-DET-04, 5장 `ST-020`). v0.15 `[제안]` (부록 B 206번)
 - `report`는 그 사건의 사건 보고서(`{ id, status }`)이고, 없으면 `null`입니다. 앱은 `report`가 있을 때만 "사건 보고서 보기"를 보이고, 사회복지사이고 `status`가 `PENDING_REVIEW`이면 `SW-031`, 아니면 `ST-060`을 엽니다(5장 `ST-031` 요소 7). v0.15 `[제안]` (부록 B 231번)
 - `myPermissions.view`가 `RESPONSE`이면 앱이 `ST-020`을, `RECORD`이면 `ST-031`을 엽니다. 대응 중일 때는 `contactViewUntil`에 주소가 보이는 마지막 시각을 줍니다. 앱은 이 시각이 지나면 `ST-031`로 바꿉니다. 판단은 서버가 하고 앱의 시계는 화면을 바꾸는 데만 씁니다. `[확정]` 60분과 화면 단위(회의1201), 필드 이름은 `[제안]`
+- `myPermissions.call119Until`은 다른 담당자가 오탐으로 끝낸 사건에서 1·2차 담당자(오탐을 누른 본인은 빼고)의 119 신고를 받는 마지막 시각(오탐 조치 시각 + `incident.reopen_window_min`)입니다. 그 밖에는 `null`입니다. 이때 `view`는 `RECORD`이고 `canAct`는 참이며, 앱은 `ST-031`에 "119 신고" 하나를 둡니다. 시각이 지나면 `canAct`는 거짓, `call119Until`은 `null`입니다. v0.19(추가) `[제안]` (풀스택 결정 2026-12-07, 부록 B 273번)
 
 ### 3-5. 실시간 열람 토큰 `POST /incidents/{incidentId}/live-tokens`
 
