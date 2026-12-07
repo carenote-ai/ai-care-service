@@ -8,7 +8,7 @@ import { revokeUserRefreshTokens } from "../auth/refresh-tokens.js";
 import { SEED_DEVICE_TOKEN_IDS, SEED_IDS, SEED_LOGIN_IDS, SEED_RECIPIENT_CODE } from "./ids.js";
 
 // 테스트 계정과 시드 데이터 (명세 02 F-AUTH-08, 이슈 #89).
-// 계정 4개(관리자, 1차·2차 담당자, 보호자), 기관 1곳, 가상 대상자 1명과 기기 2대, 1·2차 배정과 보호자 연결,
+// 계정 4개(관리자, 1차·2차 담당자, 보호자), 기관 1곳, 가상 대상자 1명과 기기 3대(카메라 2대와 시뮬레이터 1대), 1·2차 배정과 보호자 연결,
 // 안부확인 기록·이미 끝난 사건·보고서 예시를 넣습니다. 로그인 없는 돌봄 대상자는 `users`에 두지 않습니다(7장 4-1).
 //
 // - 두 번 실행해도 중복되지 않습니다: 모든 행의 ID가 고정이고 `ON CONFLICT DO NOTHING`으로 넣습니다.
@@ -201,7 +201,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
       .returning({ id: t.guardians.id });
     count("guardians", guardianLink);
 
-    // ── 등록된 기기 2대. 토큰은 저장하지 않고 `token_id`만 둡니다(ids.ts) ─
+    // ── 등록된 기기 3대. 토큰은 저장하지 않고 `token_id`만 둡니다(ids.ts) ─
     const devices = await tx
       .insert(t.devices)
       .values([
@@ -224,6 +224,18 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
           tokenId: SEED_DEVICE_TOKEN_IDS.livingRoom,
           floorLineY: "0.8",
           appVersion: "0.1.0",
+        },
+        {
+          // 감지 앱 대신 이벤트 시뮬레이터(`tools/device-simulator`, #92)가 쓰는 기기. 서버는 이 기기의 이벤트로 만든 사건에 테스트 표시를 붙입니다.
+          id: SEED_IDS.devices.simulator,
+          recipientId: SEED_IDS.recipient,
+          location: "OTHER",
+          label: "시뮬레이터",
+          status: "ACTIVE",
+          tokenId: SEED_DEVICE_TOKEN_IDS.simulator,
+          floorLineY: "0.8",
+          appVersion: "0.1.0",
+          isDemoModeAllowed: true,
         },
       ])
       .onConflictDoNothing()

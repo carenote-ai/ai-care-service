@@ -23,7 +23,8 @@ export const SEED_IDS = {
   recipient: id("10000000", 1),
   assignments: { first: id("30000000", 1), second: id("30000000", 2) },
   guardianLink: id("40000000", 1),
-  devices: { bedroom: id("50000000", 1), livingRoom: id("50000000", 2) },
+  // `simulator`는 감지 앱 대신 이벤트 시뮬레이터(`tools/device-simulator`, #92)가 쓰는 기기입니다("데모 모드 허용"을 켠 기기).
+  devices: { bedroom: id("50000000", 1), livingRoom: id("50000000", 2), simulator: id("50000000", 3) },
   visitLogs: { visit: id("60000000", 1), phone: id("60000000", 2) },
   incidents: { resolved: id("70000000", 1), dismissed: id("70000000", 2) },
   reports: { daily: id("80000000", 1), incident: id("80000000", 2) },
@@ -36,4 +37,8 @@ export const SEED_RECIPIENT_CODE = "TEST-S01";
  * 기기 토큰의 식별자(`devices.token_id`). 토큰 자체는 저장하지 않고, 필요할 때 `signDeviceToken({ deviceId, tokenId }, AUTH_JWT_SECRET)`
  * (`backend/api/src/devices/device-token.ts`)로 만듭니다.
  */
-export const SEED_DEVICE_TOKEN_IDS = { bedroom: "seed-device-token-bedroom", livingRoom: "seed-device-token-living-room" } as const;
+export const SEED_DEVICE_TOKEN_IDS = {
+  bedroom: "seed-device-token-bedroom",
+  livingRoom: "seed-device-token-living-room",
+  simulator: "seed-device-token-simulator",
+} as const;
