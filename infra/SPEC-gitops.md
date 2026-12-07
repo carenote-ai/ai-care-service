@@ -30,7 +30,8 @@
 [ArgoCD 루트 앱: root/eks]  apps/*.yaml 을 순서(sync wave)대로
   wave -1 namespaces(+LimitRange)
   wave 0  cert-manager, external-secrets
-  wave 1  aws-load-balancer-controller, cluster-secret-store, external-dns, metrics-server, keda
+  wave 1  aws-load-balancer-controller, cluster-secret-store, external-dns, metrics-server, keda,
+          db-init(RDS DB·계정 Job), monitoring-base(Prometheus PV, Grafana 비밀)
   wave 2  kube-prometheus-stack, loki, alloy, (tempo)
   wave 3  redis, litellm, (vllm)          ← 3·4단계
   wave 4  services(api, workers, fe, …), hello, (livekit)
@@ -63,8 +64,8 @@ ai-care-deploy/
 ├── manifests/                     # 차트가 아닌 우리 YAML
 │   ├── namespaces/                # 네임스페이스 6개 + LimitRange (argocd 제외)
 │   ├── cluster-secret-store/      # ESO ClusterSecretStore, ArgoCD admin 비밀번호 ExternalSecret
-│   ├── prometheus-pv/             # 영구 EBS 정적 PV
-│   ├── db-init/                   # grafana DB·계정 만드는 Job(멱등)
+│   ├── monitoring-base/           # 영구 EBS 정적 PV, Grafana 비밀 ExternalSecret(12/7)
+│   ├── db-init/                   # RDS DB·계정 만드는 Job(멱등, ArgoCD Sync 훅)
 │   └── hello/                     # 확인용 앱(Deployment, Service, Ingress)
 ├── services/                      # 우리 앱 Kustomize (3단계)
 │   ├── base/
@@ -90,7 +91,9 @@ ai-care-deploy/
 | metrics-server | `metrics-server/metrics-server` `3.14.0` | `platform` | 1 | 기본값 |
 | KEDA | `kedacore/keda` `2.21.1` | `platform` | 1 | SA `keda-operator`. 스케일 대상은 3단계 |
 | kube-prometheus-stack | `prometheus-community/kube-prometheus-stack` `94.4.2` | `monitoring` | 2 | 아래 "Prometheus 영구 볼륨", 컨트롤 플레인 수집 끔, 보존 30일·20GB, Node Exporter toleration(gpu·media), Grafana DB는 RDS `grafana`(3.15) |
-| Loki | `grafana/loki` `7.7.0` | `monitoring` | 2 | 단일 실행 모드, S3 `obs`, 보존 14일, SA `loki`(3.15-b) |
+| Loki | `grafana/loki` `7.7.0` | `monitoring` | 2 | 단일 실행 모드, S3 `obs`, 보존 14일, SA `loki`(3.15-b). PVC 없음, `/var/loki`는 emptyDir(재시작 때 S3에 아직 안 올라간 몇 분 로그는 잃을 수 있음) |
+| db-init | 매니페스트(Job) | `platform` | 1 | ArgoCD Sync 훅, 멱등. RDS 마스터 비밀(ESO, 이름 `rds!db-…`)로 `grafana` 계정·DB, `aicare`의 `vector` 확장. `CREATE DATABASE … OWNER`는 PG16+에서 마스터가 그 역할로 SET ROLE 해야 해서 쓰지 않고 마스터 소유 DB에 CONNECT·public 스키마 CREATE를 줌. 시간 제한 15분, 앱 `retry`. `grafana_ro`·`ml_job`·`mlflow`는 비밀값을 넣은 뒤 더함 |
+| monitoring-base | 매니페스트 | `monitoring` | 1 | 정적 PV `prometheus-ebs`(claimRef로 Prometheus PVC만), ExternalSecret `grafana-admin`·`grafana-db` |
 | Alloy | `grafana/alloy` `1.16.0` | `monitoring` | 2 | DaemonSet, Pod 로그 → Loki |
 | hello | 매니페스트 | `app` | 4 | 확인용. `hello.carenote-ai.cloud` Ingress. 1단계 확인 후 지움 |
 
@@ -131,7 +134,7 @@ ai-care-deploy/
 | ArgoCD admin 비밀번호 | `ai-care/argocd/admin-password`(있음). 값은 **bcrypt 해시** | ESO ExternalSecret이 `argocd-secret`에 합침(`creationPolicy: Merge`). ESO가 뜨기 전 몇 분은 ArgoCD 초기 비밀번호 |
 | ai-care-deploy 읽기 자격 증명 | `ai-care/argocd/repo-key` (**신규, persistent 변경**). 값은 GitHub App JSON `{appId, installationId, privateKey}` | `argocd-repo-secret.sh`가 ArgoCD 저장소 Secret(`githubApp*` 필드)으로 넣음(열린 질문 1) |
 | Grafana admin 비밀번호 | `ai-care/grafana/admin-password`(있음) | ExternalSecret → 차트 `admin.existingSecret` |
-| Grafana DB 계정 | `ai-care/grafana/db` (**신규, persistent 변경**) | ExternalSecret → Grafana `database` 설정 |
+| Grafana DB 계정 | `ai-care/grafana/db`(있음). 값은 문자열 그대로(랜덤 32자) | ExternalSecret → `db-init`(계정 비밀번호 설정)과 Grafana `GF_DATABASE_PASSWORD` |
 | RDS 마스터 비밀 | RDS 관리(있음) | `db-init` Job만 사용. `grafana` DB·계정을 멱등하게 만듦 |
 
 - persistent 변경(비밀 보관함 2개 추가)은 별도 PR과 apply 승인을 받습니다. ESO 역할은 이미 `ai-care/*`를 읽을 수 있어 IAM 변경은 없습니다.
@@ -158,6 +161,13 @@ ai-care-deploy/
 
 - **LB Controller 웹훅 인증서 → cert-manager:** 차트 기본값은 렌더링마다 CA를 새로 만듭니다(`genCA`). ArgoCD가 다시 렌더링하면서 웹훅 `caBundle`만 바뀌어, 파드 인증서(Secret `aws-load-balancer-tls`)와 짝이 깨졌습니다. 그 결과 API 서버의 웹훅 호출이 `x509: certificate signed by unknown authority`로 실패했고, Service를 만드는 앱 5개가 동기화에 실패했습니다. `ignoreDifferences`로 막는 방법(ai-care-deploy PR #3)은 웹훅 수가 바뀌면 빈 항목이 생기는 문제가 있어, cert-manager로 바꿨습니다(PR #4). ESO·KEDA는 파드가 실행 중에 인증서를 만들어 같은 문제가 없습니다.
 - **Service 웹훅 끔:** `type: LoadBalancer`(NLB)를 쓰지 않습니다. 켜 두면 LB Controller가 고장 날 때 모든 Service 생성이 막힙니다.
+- **모니터링 2단계 배포에서 막힌 곳(ai-care-deploy PR #6~#8):**
+  - RDS 마스터 비밀 `key`에 ARN 끝 임의 접미사(`-XXXXXX`)까지 넣어 AccessDenied. 이름만 씁니다.
+  - 비밀이 없으면 Job Pod가 `CreateContainerConfigError`로 멈춰 Sync 훅이 끝나지 않고, 고친 커밋이 적용되지 않았습니다. 진행 중 동기화를 중단(`kubectl -n argocd patch application <앱> --type merge -p '{"status":{"operationState":{"phase":"Terminating"}}}'`)해서 풀었고, Job에 `activeDeadlineSeconds: 900`을 넣었습니다.
+  - Loki PVC를 끄면 `/var/loki`가 읽기 전용이라 시작 실패 → emptyDir.
+  - Grafana가 `db-init`보다 먼저 접속하면 `password authentication failed`로 재시작을 반복합니다. 계정이 생기면 다음 재시작에 정상이 됩니다(재시작 간격 최대 5분).
+  - Loki가 뜨기 전 Alloy가 보낸 로그는 재시도 후 버려집니다(첫 배포 때 hello 시작 로그가 빠짐).
+  - EBS CSI 역할에 서비스 키(KMS) 권한이 없어 Prometheus 볼륨을 붙일 수 없어 persistent에 더했습니다(ai-care-service PR #254).
 - **ArgoCD admin 비밀번호:** 해시는 `read -rs`로 입력받아 만듭니다(`-r`이 없으면 `\`가 지워짐). 두 번 입력해 비교하고, 넣기 전에 `htpasswd -vb`로 검증합니다. 로그인 5회 실패 시 5분 잠금(ArgoCD 기본값)입니다.
 
 ## 메모리 (app 노드 t3.large×2, 쓸 수 있는 양 약 14GB, 3.15-b)
@@ -211,15 +221,15 @@ terraform fmt -check && terraform validate && terraform test
 
 ## 완료 조건
 
-- [ ] `helm template`·`kubeconform`(1.36)·`kubectl kustomize` 모두 통과
+- [x] `helm template`·`kubeconform`(1.36)·`kubectl kustomize` 모두 통과 (12/7, 2단계 차트 포함)
 - [ ] `terraform test` 통과(argocd 포함), `fmt`·`validate` 통과
 - [ ] kind 1.36에서 AWS 연동이 없는 앱이 Ready
 - [x] (승인 후, 사용자 실행) apply → 루트 앱 `Synced/Healthy`, wave 순서대로 설치 (12/7, 앱 10개 모두 `Synced/Healthy`)
 - [x] `https://hello.carenote-ai.cloud`가 열림: HTTP → HTTPS 전환, TLS 1.2 이상, Route 53 레코드를 external-dns가 만듦 (12/7: 301 전환, TLS 1.1 거부·1.2 200, A·AAAA·TXT 레코드)
 - [x] ESO: ClusterSecretStore `Valid`, ArgoCD admin 비밀번호가 Secrets Manager 값으로 바뀜 (12/7)
 - [x] `kubectl top nodes` 동작(metrics-server) (12/7)
-- [ ] Prometheus가 영구 EBS를 붙여 뜨고, destroy → apply 뒤에도 전날 지표가 남아 있음(열린 질문 6 마무리)
-- [ ] Grafana가 `grafana.carenote-ai.cloud`에서 로그인 후 열리고, 설정이 RDS `grafana` DB에 남음
+- [ ] Prometheus가 영구 EBS를 붙여 뜨고, destroy → apply 뒤에도 전날 지표가 남아 있음(열린 질문 6 마무리) — 12/7 붙여 뜸 확인, 다음 날 지표 유지는 미확인
+- [ ] Grafana가 `grafana.carenote-ai.cloud`에서 로그인 후 열리고, 설정이 RDS `grafana` DB에 남음 — 12/7 로그인 확인, 다음 날 설정 유지는 미확인
 - [ ] Loki에서 전날 로그가 검색됨(S3 `obs`)
 - [ ] 밤 순서대로 지운 뒤 ALB·대상 그룹·LB Controller가 만든 보안 그룹이 남지 않음, `terraform destroy` 성공
 
