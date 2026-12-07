@@ -13,6 +13,7 @@ import { createPgDedupe } from "../ops-alert/dedupe.js";
 import { createOpsAlerter } from "../ops-alert/send.js";
 import { FakeOpsAlertTransport } from "../ops-alert/transport.js";
 import { FakePushSender } from "../push/fake-push.js";
+import { createChainStepGuard } from "../queue/chain-guard.js";
 import { createHandlerRegistry, type ConsumerLoopDeps } from "../queue/consumer-loop.js";
 import { processQueueMessage } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
@@ -421,6 +422,13 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         ].sort(),
       );
       expect(holds[0]!.body).toContain(`${config.alert.call_hold_wait_min}분 안에`);
+      // 1차 담당자 앞의 `step` 2 알림도 "이전 담당자 앞"으로 버려지지 않고 발송됩니다(체인 단계 발송 확인, #103 할 일 8).
+      const guard = createChainStepGuard(env.db);
+      const holdPushes = (await queued(w.incidentId, "PUSH_SEND")).filter((p) => p.message.type === "PUSH_SEND" && holds.some((h) => h.id === p.message.payload.notificationId));
+      expect(holdPushes).toHaveLength(2);
+      for (const push of holdPushes) {
+        expect(await guard(push.message)).toBe(true);
+      }
       // 운영 알림(#80) 한 번
       expect(app.opsTransport.sent.filter((t) => t.includes("119 보류"))).toHaveLength(1);
       // 5분 타이머

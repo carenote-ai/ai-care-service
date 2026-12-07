@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RecheckCamera } from "../realtime/skeleton-store.js";
+import { firstNotifyLatencyMs } from "../notification/push-send-handler.js";
 import { escalationTimerKey } from "./timers.js";
 import { decideRecheck } from "./recheck.js";
 import { isAutoCallEligible } from "./recheck-handlers.js";
@@ -77,5 +78,22 @@ describe("escalationTimerKey", () => {
   it("처음 등록은 contracts 형식 그대로, 다시 등록하면 회차를 붙인다", () => {
     expect(escalationTimerKey("i-1", 2, "RECHECK")).toBe("ESCALATION_TIMER:i-1:2:RECHECK");
     expect(escalationTimerKey("i-1", 2, "RECHECK", 3)).toBe("ESCALATION_TIMER:i-1:2:RECHECK:3");
+  });
+});
+
+describe("firstNotifyLatencyMs (늦게 도착한 기록의 재확인 뒤 1차, PR #260 남은 것)", () => {
+  const sent = new Date("2026-12-07T05:00:00.000Z");
+  const received = new Date(sent.getTime() + 300);
+  const stepEntered = new Date(received.getTime() + 30_000);
+  const accepted = new Date(stepEntered.getTime() + 200);
+  it("재확인으로 1차가 시작된 늦은 기록은 기다린 재확인 시간을 빼고 잰다(전달 300ms + 1차 시작 뒤 200ms)", () => {
+    expect(firstNotifyLatencyMs({ deviceSentAt: sent, receivedAt: received, stepEnteredAt: stepEntered, lateBySec: 700, recheckResult: "DANGER_PERSISTS" }, accepted)).toBe(500);
+  });
+  it("재확인 없이 나중에 1차가 시작된 사건(제때 온 낙상이 붙음 등)은 여전히 재지 않는다", () => {
+    expect(firstNotifyLatencyMs({ deviceSentAt: sent, receivedAt: received, stepEnteredAt: stepEntered, lateBySec: 700, recheckResult: null }, accepted)).toBeNull();
+    expect(firstNotifyLatencyMs({ deviceSentAt: sent, receivedAt: received, stepEnteredAt: stepEntered, lateBySec: null, recheckResult: null }, accepted)).toBeNull();
+  });
+  it("바로 1차가 시작된 사건은 전과 같다", () => {
+    expect(firstNotifyLatencyMs({ deviceSentAt: sent, receivedAt: received, stepEnteredAt: received }, accepted)).toBe(accepted.getTime() - sent.getTime());
   });
 });
