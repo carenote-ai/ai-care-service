@@ -1,10 +1,11 @@
 import { schema } from "@ai-care/shared/db";
+import { findAlertAssignees as sharedFindAlertAssignees } from "@ai-care/shared/recipients";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 
 // 감지 이벤트·사건 생성이 읽고 쓰는 쿼리. 상태 변경은 모두 현재 상태를 조건으로 거는 조건부 업데이트입니다.
 
-const { CHAIN_ACTIVE_STATUSES, devices, guardians, incidentClips, incidentDevices, incidents, recipientAssignments, recipients } = schema;
+const { CHAIN_ACTIVE_STATUSES, deviceHeartbeats, devices, guardians, incidentClips, incidentDevices, incidents, recipients } = schema;
 
 export type IncidentRow = typeof incidents.$inferSelect;
 export type IncidentInsert = typeof incidents.$inferInsert;
@@ -66,17 +67,8 @@ export async function findRecipient(db: DbExecutor, recipientId: string) {
   return row;
 }
 
-/** 1·2차 담당자. #90 API를 기다리지 않고 #79의 배정 표를 직접 읽습니다(#150). */
-export async function findAlertAssignees(db: DbExecutor, recipientId: string): Promise<{ first: string | null; second: string | null }> {
-  const rows = await db
-    .select({ userId: recipientAssignments.userId, priority: recipientAssignments.alertPriority })
-    .from(recipientAssignments)
-    .where(and(eq(recipientAssignments.recipientId, recipientId), inArray(recipientAssignments.alertPriority, [1, 2])));
-  return {
-    first: rows.find((r) => r.priority === 1)?.userId ?? null,
-    second: rows.find((r) => r.priority === 2)?.userId ?? null,
-  };
-}
+/** 1·2차 담당자. #90 API를 기다리지 않고 #79의 배정 표를 직접 읽습니다(#150). 기기 끊김 알림(#99)과 같은 함수입니다. */
+export const findAlertAssignees = sharedFindAlertAssignees;
 
 /** 연결 중인 보호자 전원 */
 export async function findLinkedGuardians(db: DbExecutor, recipientId: string): Promise<string[]> {
@@ -198,4 +190,79 @@ export async function isMismatchRepeated(db: DbExecutor, deviceId: string): Prom
     ORDER BY d.created_at DESC, d.id DESC
     LIMIT 2`);
   return result.rows.length === 2 && result.rows.every((r) => r.is_mismatch);
+}
+
+// ── heartbeat (#99) ────────────────────────────────────────────────────────
+
+/** 폐기가 아닌 인증 실패로 요청이 거부된 때를 적습니다(처음 시각을 지킴). heartbeat가 다시 받아들여지면 지웁니다. */
+export async function markAuthFailed(db: DbExecutor, deviceId: string): Promise<void> {
+  await db
+    .update(devices)
+    .set({ authFailedAt: sql`now()` })
+    .where(and(eq(devices.id, deviceId), eq(devices.status, "ACTIVE"), isNull(devices.authFailedAt)));
+}
+
+/** heartbeat를 받는 동안 이 기기의 상태 행을 잠그고 읽습니다. 낙상 처리의 기기 경고 갱신과 겹치지 않게 합니다. */
+export async function lockDeviceState(db: DbExecutor, deviceId: string) {
+  const [row] = await db
+    .select({ warnings: devices.warnings })
+    .from(devices)
+    .where(eq(devices.id, deviceId))
+    .for("update");
+  return row ?? null;
+}
+
+export interface HeartbeatValues {
+  batteryPct: number;
+  isCharging: boolean;
+  temperatureC: number | null;
+  actualFps: number;
+  isCameraOk: boolean;
+  isWsConnected: boolean;
+  isTooDark: boolean;
+  appVersion: string;
+  pendingEventCount: number;
+  clockSkewSec: number;
+  /** 서버 시각으로 고친 마지막 움직임 시각. 없으면 바꾸지 않습니다. */
+  lastMotionAt: Date | null;
+  /** 바뀐 때만 옵니다. 로그에 남기지 않습니다. */
+  fcmToken: string | null;
+  warnings: Record<string, string>;
+}
+
+/**
+ * heartbeat 한 건을 기기 상태에 반영하고 이력을 남깁니다(같은 트랜잭션).
+ * 카메라가 정상이면 끊김 상태(시작 시각·알림 단계)를 풉니다. 카메라 실패가 실려 오면 끊김과 같으므로 풀지 않습니다.
+ */
+export async function applyHeartbeat(db: DbExecutor, deviceId: string, now: Date, values: HeartbeatValues): Promise<void> {
+  await db
+    .update(devices)
+    .set({
+      lastHeartbeatAt: now,
+      lastBatteryPct: values.batteryPct,
+      lastIsCharging: values.isCharging,
+      lastTemperatureC: values.temperatureC,
+      lastActualFps: values.actualFps,
+      isTooDark: values.isTooDark,
+      appVersion: values.appVersion,
+      pendingEventCount: values.pendingEventCount,
+      clockSkewSec: values.clockSkewSec,
+      authFailedAt: null,
+      warnings: values.warnings,
+      ...(values.lastMotionAt ? { lastMotionAt: sql`GREATEST(${devices.lastMotionAt}, ${values.lastMotionAt.toISOString()}::timestamptz)` } : {}),
+      ...(values.fcmToken ? { fcmToken: values.fcmToken } : {}),
+      ...(values.isCameraOk ? { offlineSince: null, offlineNoticeStage: null, offlineNotifiedAt: null } : {}),
+    })
+    .where(eq(devices.id, deviceId));
+  await db.insert(deviceHeartbeats).values({
+    deviceId,
+    receivedAt: now,
+    batteryPct: values.batteryPct,
+    isCharging: values.isCharging,
+    temperatureC: values.temperatureC,
+    actualFps: values.actualFps,
+    isCameraOk: values.isCameraOk,
+    isWsConnected: values.isWsConnected,
+    isTooDark: values.isTooDark,
+  });
 }

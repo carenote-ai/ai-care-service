@@ -39,6 +39,7 @@ export const OPS_ALERT_CATALOG = {
   INCIDENT_STALE_24H: incident("24시간이 넘어 잇지 않은 사건"),
   UNKNOWN_NEXT_ACTION: incident("모르는 다음 동작 값"),
   DEVICE_OFFLINE_30MIN: subjectOf("기기 끊김 30분", "DEVICE", "기기 번호"),
+  DEVICE_APP_VERSION_BELOW_MIN: subjectOf("감지 앱 최소 버전 미달", "DEVICE", "기기 번호"),
   AUTH_FAILURE_BURST: noSubject("여러 폰의 인증 실패 몰림"),
   FALL_RECORD_REJECTED: subjectOf("낙상 기록 거부", "DEVICE", "기기 번호"),
   FALSE_AUTO_CALL_REPEATED: subjectOf("잘못된 자동 신고 2건", "RECIPIENT", "대상자 번호"),
