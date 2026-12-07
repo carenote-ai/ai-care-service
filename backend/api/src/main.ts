@@ -1,9 +1,11 @@
 import {
+  createFallbackOpsAlert,
   createFieldCipher,
   createLogger,
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
   createPgDedupe,
+  emergencyAuditPolicyFromConfig,
   loadConfigForStartup,
   opsAlertPolicyFromConfig,
   type PushSender,
@@ -74,6 +76,19 @@ const app = await buildApp({
   recipients:
     env.AUTH_JWT_SECRET && fieldCipherReady && fieldKey
       ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }) }
+      : undefined,
+  // 사건 조회·열람 연장(#130). 대상자 API와 같은 조건(서명 키, `_enc` 암호화 키)에서만 엽니다.
+  incidents:
+    env.AUTH_JWT_SECRET && fieldCipherReady && fieldKey
+      ? {
+          db: database.db,
+          config,
+          jwtSecret: env.AUTH_JWT_SECRET,
+          cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }),
+          logger,
+          onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
+          incidentUpdated: realtime.hooks.incidentUpdated,
+        }
       : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
