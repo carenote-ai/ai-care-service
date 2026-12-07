@@ -14,4 +14,6 @@ export interface IncidentRealtimeHooks {
    * 요청 번호와 재확인 타이머는 사건을 만든 트랜잭션이 이미 저장했습니다.
    */
   recheckRequested?(input: { incidentId: string; recipientId: string; requestId: string; traceId: string }): Promise<void>;
+  /** 재확인을 그만둠(재확인을 기다리던 늦은 기록에 제때 온 낙상이 붙어 1차 시작, #105) → 판정 자료의 재확인 표시를 지움 */
+  recheckEnded?(input: { incidentId: string; traceId: string }): Promise<void>;
 }

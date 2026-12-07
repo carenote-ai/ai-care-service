@@ -8,7 +8,7 @@ import { createEnvelope } from "../queue/envelope.js";
 import type { OutboxContext } from "../queue/outbox.js";
 import { requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
-import { beginRecheck, type RecheckRequester, type RecheckVerdict } from "./recheck.js";
+import { beginRecheck, enqueueRecheckTimer, type RecheckRequester, type RecheckVerdict } from "./recheck.js";
 import { readTimerDueAt, secondsAfter } from "./timers.js";
 
 // 재확인·119 보류·전체 상한 미룸의 단계별 처리기 (명세 03 F-ESC-03 판정 표·1~5번, F-DET-03 8번, 01 4-1 "119 보류", 이슈 #105 할 일 1~5).
@@ -128,12 +128,13 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
 
     // 위험 지속
     const eligible = isAutoCallEligible(incident, config.fall);
+    const safetyDueAt = secondsAfter(now, alert.recheck_sec);
     const changed = await ctx.tx
       .update(incidents)
       .set({
         recheckResult: "DANGER_PERSISTS",
-        // 접수 공통 함수가 바로 다음 동작을 바꿉니다. 그 전에 멈추면 이 마감 뒤에 주기 점검이 재확인부터 다시 합니다.
-        ...(eligible ? { timerDueAt: secondsAfter(now, alert.recheck_sec) } : { timerPhase: null, timerDueAt: null }),
+        // 접수 공통 함수가 바로 다음 동작을 바꿉니다(`CALL_RETRY`·`CALL_HOLD`·`CAP_DEFERRED`). 그 전에 멈추면 이 마감에 재확인부터 다시 합니다.
+        ...(eligible ? { timerDueAt: safetyDueAt } : { timerPhase: null, timerDueAt: null }),
       })
       .where(where)
       .returning({ id: incidents.id });
@@ -141,6 +142,12 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
       return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
     }
     await recordResult(ctx, incident, now, verdict, { isAutoCallEligible: eligible });
+    if (eligible) {
+      // 119를 부르기 전에 프로세스가 멈추거나 접수 함수가 던지면 SQS가 이 사건을 다시 깨우도록 같은 트랜잭션에 재확인 타이머를 넣습니다(#105 독립 검토 2번).
+      // 정상이면 접수 공통 함수가 다음 동작을 바꿔 이 타이머는 지난 타이머로 버려지고, 멈췄으면 `RECHECK_RESTART`로 재확인부터 다시 합니다.
+      // 위의 결과 이력을 남긴 뒤에 넣으므로 `seq`가 앞의 재확인 타이머와 다릅니다.
+      await enqueueRecheckTimer(ctx, alert, incident, safetyDueAt);
+    }
     const end = () => requester.end({ incidentId: incident.id, traceId: incident.traceId });
     if (!eligible) {
       // 자동 신고 조건(높은 의심 점수)을 채우지 못함: 119를 보내지 않고 사람의 조치를 기다립니다(PR 본문 "확인이 필요한 점").

@@ -168,7 +168,8 @@ export async function switchLyingToChain(db: DbExecutor, incidentId: string, at:
 export async function startLateRecordChain(db: DbExecutor, incidentId: string, at: Date, timerDueAt: Date): Promise<boolean> {
   const rows = await db
     .update(incidents)
-    .set({ currentStep: 1, stepEnteredAt: at, timerPhase: "READ", timerDueAt })
+    // 재확인을 기다리지 않게 되므로 재확인 요청 번호를 비웁니다. 남기면 정상 체인 중의 좌표를 재확인 좌표로 검사합니다(#105 독립 검토 3번).
+    .set({ currentStep: 1, stepEnteredAt: at, timerPhase: "READ", timerDueAt, recheckRequestId: null, recheckLastSeq: null })
     .where(
       and(
         eq(incidents.id, incidentId),

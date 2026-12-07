@@ -72,6 +72,9 @@ export function createRealtime(deps: RealtimeDeps) {
     async recheckRequested(input) {
       await recheckRequester.publish({ ...input, previousRequestId: null, isRetry: false });
     },
+    async recheckEnded(input) {
+      await recheckRequester.end(input);
+    },
   };
 
   return { gateway, modes, rechecks, hooks, incidentUpdated };

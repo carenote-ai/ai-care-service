@@ -64,6 +64,8 @@ interface RealtimeEffect {
   updatedAt: Date;
   /** 늦게 도착한 기록: 커밋한 뒤 감지 기기에 보낼 재확인 요청 번호(#105). 없으면 null */
   recheckRequestId: string | null;
+  /** 재확인을 기다리던 늦은 기록 사건이 제때 온 낙상으로 1차를 시작함: 커밋한 뒤 판정 자료의 재확인 표시를 지웁니다(#105). */
+  isRecheckEnded?: boolean;
 }
 
 export interface AuthenticatedDevice {
@@ -238,7 +240,16 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               detail: { reason: "FALL_DETECTED", fromPhase: "RECHECK", toStep: 1, eventId: event.eventId },
               occurredAt: now,
             });
-            effect = { incidentId: active.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: false, updatedAt: now, recheckRequestId: null };
+            effect = {
+              incidentId: active.id,
+              recipientId: device.recipientId,
+              status: "NOTIFYING_1ST",
+              step: 1,
+              isNew: false,
+              updatedAt: now,
+              recheckRequestId: null,
+              isRecheckEnded: true,
+            };
             await notifyFirstStep(ctx, {
               incidentId: active.id,
               traceId: active.traceId,
@@ -357,6 +368,9 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       }
       if (effect.recheckRequestId) {
         await hooks.recheckRequested?.({ incidentId: effect.incidentId, recipientId: effect.recipientId, requestId: effect.recheckRequestId, traceId });
+      }
+      if (effect.isRecheckEnded) {
+        await hooks.recheckEnded?.({ incidentId: effect.incidentId, traceId });
       }
     } catch (error) {
       logger.error("사건 실시간 알림 실패", { traceId, incidentId: effect.incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });

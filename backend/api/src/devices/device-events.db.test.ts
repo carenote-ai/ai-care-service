@@ -632,6 +632,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       const kinds = (await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, id))).map((e) => e.kind).sort();
       expect(kinds).toEqual(["LATE_RECORD", "STEP_CHANGED"]);
       // 1단계를 시작한 트랜잭션에 확인 타이머가 들어갔다(#103)
+      // 재확인을 기다리지 않게 됐으므로 요청 번호를 비워, 정상 체인 중의 좌표를 재확인 좌표로 검사하지 않습니다(#105 독립 검토 3번).
+      expect(incident).toMatchObject({ recheckRequestId: null, recheckLastSeq: null });
       // 늦은 기록 때 건 재확인 타이머는 다음 동작이 바뀌어 지난 타이머가 됩니다(워커가 버림).
       const timers = (await outboxOf(id)).filter((o) => o.messageType === "ESCALATION_TIMER");
       expect(timers.map((o) => (o.envelope as { payload: { phase: string } }).payload.phase)).toEqual(["RECHECK", "READ"]);

@@ -23,6 +23,7 @@ export {
   createRecheckRequester,
   createRecordingDevicePush,
   decideRecheck,
+  enqueueRecheckTimer,
   type BeginRecheckResult,
   type RecheckReason,
   type RecheckRequester,

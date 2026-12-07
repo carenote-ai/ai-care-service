@@ -178,6 +178,21 @@ async function recheckRound(ctx: OutboxContext, incidentId: string): Promise<num
   return Number(row?.n ?? 0);
 }
 
+/**
+ * 재확인 타이머(`ESCALATION_TIMER`, `phase` `RECHECK`)를 부르는 쪽 트랜잭션의 아웃박스에 넣습니다. `dueAt`은 사건의 `timer_due_at`과 같아야 합니다.
+ * 2단계 사건은 `step` 2, 늦게 도착한 기록의 사건(단계 없음)은 `step` 1입니다. `seq`는 이 사건의 재확인 회차(`recheckRound`)입니다.
+ */
+export async function enqueueRecheckTimer(
+  ctx: OutboxContext,
+  alert: Pick<DetectionConfig["alert"], "recheck_sec">,
+  incident: Pick<IncidentRow, "id" | "traceId" | "currentStep">,
+  dueAt: Date,
+): Promise<void> {
+  const step: Step = incident.currentStep === 2 ? 2 : 1;
+  const seq = await recheckRound(ctx, incident.id);
+  await enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step, phase: "RECHECK", dueAt, delaySec: alert.recheck_sec, seq });
+}
+
 export interface BeginRecheckResult {
   requestId: string;
   dueAt: Date;
@@ -208,9 +223,7 @@ export async function beginRecheck(
   if (changed.length === 0) {
     return null;
   }
-  const step: Step = incident.currentStep === 2 ? 2 : 1;
-  const seq = await recheckRound(ctx, incident.id);
-  await enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step, phase: "RECHECK", dueAt, delaySec: deps.alert.recheck_sec, seq });
+  await enqueueRecheckTimer(ctx, deps.alert, incident, dueAt);
   const requester = deps.requester;
   return {
     requestId,

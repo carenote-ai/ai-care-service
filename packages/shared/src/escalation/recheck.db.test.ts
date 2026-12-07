@@ -78,7 +78,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
   });
 
   /** 긴급 워커 한 대: 등록표(#103 `READ`·`ACTION` + #105 `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`), 119 접수 공통 함수(#104) + 1단계 게이트(#105). */
-  function worker(options: { alert?: Partial<CallCapConfig> } = {}) {
+  function worker(options: { alert?: Partial<CallCapConfig>; beforeReport?: (incidentId: string) => Promise<void> } = {}) {
     const opsTransport = new FakeOpsAlertTransport(logger());
     const sendOpsAlert = createOpsAlerter({ transport: opsTransport, dedupe: createPgDedupe(env.tmp.pool), logger: logger(), policy: { attempts: 1, delaysSec: [], timeoutSec: 1 } });
     const devicePush = new FakePushSender(logger());
@@ -101,7 +101,10 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         config,
         logger: logger(),
         requester,
-        escalateTo119: async (incident) => void (await emergency.report(env.outbox, { incidentId: incident.id, trigger: "NO_RESPONSE" })),
+        escalateTo119: async (incident) => {
+          await options.beforeReport?.(incident.id);
+          await emergency.report(env.outbox, { incidentId: incident.id, trigger: "NO_RESPONSE" });
+        },
       }),
     );
     const timerGuard = createEscalationTimerGuard(env.db);
@@ -242,6 +245,14 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         { recoveryHoldSec: config.alert.recovery_hold_sec },
       );
     }
+  }
+
+  /** 조치 API(#108)의 현장 출동(`ON_SITE`)과 같은 갱신: 체인을 멈추고 `RESOLVED`(종료 수단 `VISIT`). 2차 진행 중일 때만 바꿉니다. */
+  async function actOnSite(incidentId: string) {
+    await env.db
+      .update(incidents)
+      .set({ status: "RESOLVED", closeMethod: "VISIT", closedAt: new Date(), chainStoppedAt: new Date(), timerPhase: null, timerDueAt: null })
+      .where(and(eq(incidents.id, incidentId), eq(incidents.status, "NOTIFYING_2ND")));
   }
 
   /** 2단계 확인 타이머를 만료시켜 재확인을 시작합니다. */
@@ -386,6 +397,68 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).not.toBe("PROCESSED");
       expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RESOLVED" });
       expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("위험 지속을 커밋한 뒤 119를 부르기 직전에 담당자가 현장 출동으로 조치하면(RESOLVED) 무응답 119가 나가지 않는다(독립 검토 1번)", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP, beforeReport: actOnSite });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING", { isMoving: true });
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RESOLVED", closeMethod: "VISIT" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(app.mock119.sent).toHaveLength(0);
+      expect((await notesOf(w.incidentId)).filter((n) => n.type === "INCIDENT_ESCALATED_119" || n.type === "INCIDENT_NO_RESPONSE")).toHaveLength(0);
+    });
+
+    it("위험 지속을 커밋한 뒤 119 전에 멈추면(접수 함수가 던짐) 같은 트랜잭션에 넣은 재확인 타이머가 재확인부터 다시 해 119까지 이어진다(독립 검토 2번)", async () => {
+      const w = await world();
+      let isCrashing = true;
+      const app = worker({
+        alert: NO_SYSTEM_CAP,
+        beforeReport: async () => {
+          if (isCrashing) {
+            throw new Error("시험: 119를 부르기 전에 멈춤");
+          }
+        },
+      });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const stuck = await incidentOf(w.incidentId);
+      expect(stuck).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK", recheckResult: "DANGER_PERSISTS" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+
+      // 위험 지속을 남긴 트랜잭션에 다음 재확인 타이머가 들어갔다(마감 = 사건의 마감, 키는 앞 것과 다름).
+      const rechecks = await timers(w.incidentId, "RECHECK");
+      expect(rechecks).toHaveLength(2);
+      const safety = rechecks[1]!.message;
+      expect(safety.type === "ESCALATION_TIMER" && safety.payload.dueAt).toBe(stuck.timerDueAt!.toISOString());
+      expect(new Set(rechecks.map((t) => t.message.idempotencyKey)).size).toBe(2);
+
+      // 그 타이머가 #107 없이 재확인부터 다시 시작합니다.
+      isCrashing = false;
+      expect(await app.process(safety)).toBe("PROCESSED");
+      await tick();
+      const restarted = await incidentOf(w.incidentId);
+      expect(restarted).toMatchObject({ timerPhase: "RECHECK", recheckResult: null });
+      expect(restarted.recheckRequestId).not.toBe(stuck.recheckRequestId);
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
+    });
+
+    it("위험 지속 뒤 정상으로 119가 나가면 같이 넣은 재확인 타이머는 지난 타이머로 버려진다", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("SKIPPED");
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
     });
 
     it("의심 점수가 높은 점수 기준보다 낮은 낙상은 위험 지속이어도 119를 보내지 않는다", async () => {
@@ -543,7 +616,8 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       expect(restarted).toMatchObject({ timerPhase: "RECHECK", recheckResult: null });
       expect(restarted.recheckRequestId).not.toBe(deferred.recheckRequestId);
       expect(commands().at(-1)?.payload.recheckRequestId).toBe(restarted.recheckRequestId);
-      expect(await timers(w.incidentId, "RECHECK")).toHaveLength(2);
+      // 처음 재확인, 위험 지속 때 넣은 안전 타이머(미뤄져 지난 타이머가 됨), 다시 시작한 재확인
+      expect(await timers(w.incidentId, "RECHECK")).toHaveLength(3);
 
       // 상한이 풀린 뒤(10분이 지남) 재확인이 위험 지속이면 119가 나갑니다.
       await env.db.execute(sql`UPDATE emergency_calls SET created_at = created_at - interval '11 minutes'`);

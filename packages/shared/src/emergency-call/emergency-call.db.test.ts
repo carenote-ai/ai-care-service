@@ -203,18 +203,28 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(recorded).toEqual(["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED", "HELP_REQUEST", "MANUAL"]);
     });
 
-    it("이미 RESOLVED인 사건은 상태를 그대로 두고 3단계부터 한다(출동 확인 끝의 119). 도움 요청·담당자 요청도 상태를 바꾸지 않는다", async () => {
-      for (const [status, trigger] of [
-        ["RESOLVED", "NO_RESPONSE"],
-        ["RESOLVED", "MANUAL"],
-        ["ESCALATED_119", "HELP_REQUEST"],
+    it("이미 RESOLVED인 사건은 상태를 그대로 두고 3단계부터 한다(출동 확인 끝의 119는 표시를 붙여서). 도움 요청·담당자 요청도 상태를 바꾸지 않는다", async () => {
+      for (const [status, trigger, isDispatchCheckEnd] of [
+        ["RESOLVED", "NO_RESPONSE", true],
+        ["RESOLVED", "MANUAL", false],
+        ["ESCALATED_119", "HELP_REQUEST", false],
       ] as const) {
         const w = await world(status, status === "ESCALATED_119" ? { type: "HELP_REQUEST" } : {});
         const { emergency, fake } = build();
-        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger })).toMatchObject({ kind: "ACCEPTED" });
+        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger, ...(isDispatchCheckEnd ? { isDispatchCheckEnd } : {}) })).toMatchObject({ kind: "ACCEPTED" });
         expect((await incidentOf(w.incidentId)).status).toBe(status);
         expect(fake.sent).toHaveLength(1);
         expect(await callsOf(w.incidentId)).toHaveLength(1);
+      }
+    });
+
+    it("자동 신고 사유(무응답·발송 실패·상태를 볼 수 없음)는 출동 확인 끝 표시 없이 RESOLVED 사건에 접수하지 않는다(#105 독립 검토 1번)", async () => {
+      for (const trigger of ["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"] as const) {
+        const w = await world("RESOLVED");
+        const { emergency, fake } = build();
+        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger })).toEqual({ kind: "NO_CHANGE", reason: "NOT_IN_STEP" });
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+        expect(fake.attemptCount).toBe(0);
       }
     });
 
@@ -521,6 +531,33 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       await hook.handle(message, env.outbox);
       expect(fake.sent).toHaveLength(1);
       expect(await callsOf(w.incidentId)).toHaveLength(1);
+    });
+
+    it("예약 실패를 확인한 뒤 119를 부르기 직전에 담당자가 현장 출동으로 조치하면(RESOLVED) 무응답 119가 나가지 않는다(#105 독립 검토 1번)", async () => {
+      const w = await world("NOTIFYING_2ND");
+      const dueAt = readTimerDueAt(new Date(), config.alert);
+      await env.db.update(incidents).set({ timerPhase: "READ", timerDueAt: dueAt, stepEnteredAt: new Date() }).where(eq(incidents.id, w.incidentId));
+      const { emergency, fake } = build();
+      const hook = createTimerScheduleFailureHook({
+        config,
+        logger: logger(),
+        escalateTo119: async (outbox, incident) => {
+          // 조치 API(#108)의 현장 출동과 같은 갱신이 확인 트랜잭션과 119 사이에 커밋됩니다.
+          await env.db
+            .update(incidents)
+            .set({ status: "RESOLVED", closeMethod: "VISIT", closedAt: new Date(), chainStoppedAt: new Date(), timerPhase: null, timerDueAt: null })
+            .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_2ND")));
+          return emergency.report(outbox, { incidentId: incident.id, trigger: "NO_RESPONSE" });
+        },
+      });
+      await env.outbox.transaction((ctx) =>
+        enqueueEscalationTimer(ctx, { incidentId: w.incidentId, traceId: w.traceId, step: 2, phase: "READ", dueAt, delaySec: config.alert.read_timeout_sec }),
+      );
+      const message = (await env.db.select().from(outboxMessages)).find((r) => r.messageType === "ESCALATION_TIMER" && (r.envelope as QueueMessage).incidentId === w.incidentId)!.envelope as QueueMessage;
+      await hook.handle(message, env.outbox);
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RESOLVED" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(fake.sent).toHaveLength(0);
     });
   });
 });
