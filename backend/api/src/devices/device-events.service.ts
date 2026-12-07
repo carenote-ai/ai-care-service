@@ -24,7 +24,7 @@ import {
   renderIncidentNotification,
   requestIncidentNotification,
 } from "@ai-care/shared/incident";
-import { readTimerDueAt, scheduleReadTimer } from "@ai-care/shared/escalation";
+import { beginRecheck, readTimerDueAt, requestFirstStep } from "@ai-care/shared/escalation";
 import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { z } from "zod";
@@ -62,6 +62,10 @@ interface RealtimeEffect {
   step: 1 | 2 | null;
   isNew: boolean;
   updatedAt: Date;
+  /** 늦게 도착한 기록: 커밋한 뒤 감지 기기에 보낼 재확인 요청 번호(#105). 없으면 null */
+  recheckRequestId: string | null;
+  /** 재확인을 기다리던 늦은 기록 사건이 제때 온 낙상으로 1차를 시작함: 커밋한 뒤 판정 자료의 재확인 표시를 지웁니다(#105). */
+  isRecheckEnded?: boolean;
 }
 
 export interface AuthenticatedDevice {
@@ -132,41 +136,13 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
   /**
    * 1단계 시작: 1차 담당자 단계 알림, (켜져 있으면) 보호자 공유 알림, 1단계 확인 타이머(#103).
    * 사건의 `timer_phase`=`READ`·`timer_due_at`=`readTimerDueAt(at)`을 저장한 같은 트랜잭션에서 부릅니다. 타이머는 발송 성공이 아니라 단계에 들어간 시각(`at`)부터 잽니다.
+   * 늦게 도착한 기록의 재확인 뒤 1차 시작(#105, 워커)과 같은 공통 함수(`requestFirstStep`)를 씁니다.
    */
   async function notifyFirstStep(
     ctx: OutboxContext,
     input: { incidentId: string; traceId: string; recipientId: string; recipientName: string; isGuardianAlertEnabled: boolean; cameraLabel: string; at: Date },
   ): Promise<void> {
-    await scheduleReadTimer(ctx, config.alert, { incidentId: input.incidentId, traceId: input.traceId, step: 1, enteredAt: input.at });
-    const { first } = await repo.findAlertAssignees(ctx.tx, input.recipientId);
-    const text = { recipientName: input.recipientName, cameraLabel: input.cameraLabel, at: input.at };
-    if (first) {
-      await requestIncidentNotification(ctx, {
-        incidentId: input.incidentId,
-        userId: first,
-        type: "INCIDENT_STEP",
-        step: 1,
-        target: "ASSIGNEE",
-        ...renderIncidentNotification("STEP_FALL", text),
-        traceId: input.traceId,
-      });
-    } else {
-      // 1차 배정이 없으면 보낼 곳이 없습니다. 확인 타이머는 등록돼 있어 마감에 2차로 넘어갑니다(#103).
-      logger.warn("1차 담당자가 없어 1차 알림을 만들지 않음", { traceId: input.traceId, incidentId: input.incidentId });
-    }
-    if (input.isGuardianAlertEnabled) {
-      for (const guardian of await repo.findLinkedGuardians(ctx.tx, input.recipientId)) {
-        await requestIncidentNotification(ctx, {
-          incidentId: input.incidentId,
-          userId: guardian,
-          type: "INCIDENT_GUARDIAN",
-          step: null,
-          target: "GUARDIAN",
-          ...renderIncidentNotification("GUARDIAN_FALL", text),
-          traceId: input.traceId,
-        });
-      }
-    }
+    await requestFirstStep(ctx, { alert: config.alert, logger }, input);
   }
 
   /** 늦게 도착한 기록: 1·2차에게 `INCIDENT_LATE_RECORD`만. 1차 단계 알림·보호자 알림은 재확인 뒤(#105) */
@@ -241,7 +217,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               detail: { reason: "FALL_DETECTED", fromMode: active.escalationMode, toMode: "CHAIN", toStep: 1, eventId: event.eventId },
               occurredAt: now,
             });
-            effect = { incidentId: active.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: false, updatedAt: now };
+            effect = { incidentId: active.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: false, updatedAt: now, recheckRequestId: null };
             await notifyFirstStep(ctx, {
               incidentId: active.id,
               traceId: active.traceId,
@@ -264,7 +240,16 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               detail: { reason: "FALL_DETECTED", fromPhase: "RECHECK", toStep: 1, eventId: event.eventId },
               occurredAt: now,
             });
-            effect = { incidentId: active.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: false, updatedAt: now };
+            effect = {
+              incidentId: active.id,
+              recipientId: device.recipientId,
+              status: "NOTIFYING_1ST",
+              step: 1,
+              isNew: false,
+              updatedAt: now,
+              recheckRequestId: null,
+              isRecheckEnded: true,
+            };
             await notifyFirstStep(ctx, {
               incidentId: active.id,
               traceId: active.traceId,
@@ -316,6 +301,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           step: (incident.currentStep as 1 | 2 | null) ?? null,
           isNew: true,
           updatedAt: now,
+          recheckRequestId: null,
         };
         await repo.insertIncidentDevice(tx, { ...camera, incidentId });
         await repo.insertClip(tx, incidentId, clip);
@@ -338,6 +324,9 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         const base = { incidentId, traceId, recipientId: device.recipientId, recipientName: recipient.name, cameraLabel: device.label };
         if (isLate) {
           await recordIncidentEvent(tx, { incidentId, kind: "LATE_RECORD", detail: { lateBySec: lateness.lateBySec, eventId: event.eventId }, occurredAt: now });
+          // 지금 상태를 새 재확인 좌표로 확인합니다(#105): 요청 번호·재확인 타이머를 같은 트랜잭션에 두고, 요청은 커밋한 뒤 보냅니다(`announce`).
+          const recheck = await beginRecheck(ctx, { alert: config.alert }, incident, now, { condition: undefined, isRetry: false });
+          effect.recheckRequestId = recheck?.requestId ?? null;
           // {감지 시각}은 서버 시각에서 늦은 만큼 뺀 값입니다(기기 시계를 믿지 않음).
           await notifyLateRecord(ctx, { ...base, detectedAt: new Date(now.getTime() - lateness.lateBySec * 1000) });
         } else {
@@ -376,6 +365,12 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       await hooks.incidentUpdated({ ...effect, traceId });
       if (effect.isNew) {
         await hooks.incidentCreated({ incidentId: effect.incidentId, recipientId: effect.recipientId, sourceDeviceId: device.id, traceId });
+      }
+      if (effect.recheckRequestId) {
+        await hooks.recheckRequested?.({ incidentId: effect.incidentId, recipientId: effect.recipientId, requestId: effect.recheckRequestId, traceId });
+      }
+      if (effect.isRecheckEnded) {
+        await hooks.recheckEnded?.({ incidentId: effect.incidentId, traceId });
       }
     } catch (error) {
       logger.error("사건 실시간 알림 실패", { traceId, incidentId: effect.incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });

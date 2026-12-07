@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { ActionResponse, IncidentDetail } from "@ai-care/contracts";
+import { ActionResponse, IncidentDetail, type QueueMessage } from "@ai-care/contracts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
@@ -8,7 +8,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAuditLog, createFieldCipher, createLogger, issueAccessToken, loadConfig, type AuditFallbackInfo, type AuditLog, type Logger } from "@ai-care/shared";
 import { createAuditStore, migrateUp, schema } from "@ai-care/shared/db";
 import { createEmergencyCall, FakeMock119Transport, emergencyCallPolicyFromConfig, type EmergencyCall } from "@ai-care/shared/emergency-call";
-import { createEscalationPhaseRegistry, createStepTimeoutHandlers, runEscalationPhase } from "@ai-care/shared/escalation";
+import {
+  createEscalationPhaseRegistry,
+  createStepTimeoutHandlers,
+  createTimerScheduleFailureHook,
+  enqueueEscalationTimer,
+  runEscalationPhase,
+} from "@ai-care/shared/escalation";
 import { createOutbox, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
 import type { ActionClosedEvent } from "./actions.service.js";
@@ -361,6 +367,32 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect(await incidentOf(incident.id)).toMatchObject({ status: "RESOLVED", currentStep: 1, timerPhase: null });
       expect(await step2Notifications(incident.id)).toHaveLength(0);
       expect(await callsOf(incident.id)).toHaveLength(0);
+    });
+
+    it("2단계 타이머 예약 실패 처리가 사건을 확인한 뒤 119를 부르기 전에 1차가 현장 대응을 저장해도 119가 나가지 않는다(#291 경합 재현)", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, { status: "NOTIFYING_2ND", currentStep: 2, dueInSec: 30 });
+      const sentBefore = fake119.attemptCount;
+      let actionStatus = 0;
+      const hook = createTimerScheduleFailureHook({
+        config,
+        logger: logger(),
+        escalateTo119: async (out, target) => {
+          // 확인 트랜잭션은 커밋됐고(`NEEDS_119`), 119를 부르기 직전에 1차의 현장 대응이 저장됩니다.
+          actionStatus = (await post(target.id, s.primary, action("ON_SITE"))).status;
+          return emergency().report(out, { incidentId: target.id, trigger: "NO_RESPONSE" });
+        },
+      });
+      await outbox.transaction((ctx) =>
+        enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step: 2, phase: "READ", dueAt: incident.timerDueAt!, delaySec: config.alert.read_timeout_sec }),
+      );
+      const [row] = (await db.select().from(outboxMessages)).filter((r) => r.messageType === "ESCALATION_TIMER" && (r.envelope as QueueMessage).incidentId === incident.id);
+      await hook.handle(row!.envelope as QueueMessage, outbox);
+
+      expect(actionStatus).toBe(200);
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "RESOLVED", closeMethod: "VISIT" });
+      expect(await callsOf(incident.id)).toHaveLength(0);
+      expect(fake119.attemptCount).toBe(sentBefore);
     });
 
     it("타이머가 먼저 2차로 넘긴 뒤에 1차 담당자의 조치가 와도 저장되고, 이미 간 2차 알림은 한 번뿐이다", async () => {

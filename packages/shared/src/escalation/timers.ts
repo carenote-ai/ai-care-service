@@ -38,10 +38,20 @@ export interface EscalationTimerInput {
   /** SQS 지연(초). 15분(`SQS_MAX_DELAY_SEC`)을 넘으면 아웃박스가 막습니다. 그보다 긴 대기는 마감 시각과 주기 점검(#107)으로만 다룹니다. */
   delaySec: number;
   /**
-   * 같은 단계·종류를 다시 등록한 횟수. 처음 등록은 0입니다. 명세에 뜻이 정해지지 않은 값이라 이 이슈는 0만 씁니다(PR 본문).
+   * 같은 단계·종류를 다시 등록한 횟수. 처음 등록은 0입니다. 확인·조치 타이머는 0만 씁니다.
+   * 재확인(`RECHECK`)은 한 사건에서 여러 번 등록됩니다(판정 불가 뒤, 119 보류 뒤, 전체 상한으로 미룬 뒤, #105). 1부터는 중복 방지 키에 붙습니다(`escalationTimerKey`).
    * 지난 타이머는 `seq`가 아니라 `dueAt`으로 가려냅니다.
    */
   seq?: number;
+}
+
+/**
+ * 타이머 메시지의 중복 방지 키. 처음 등록(`seq` 0)은 contracts의 `ESCALATION_TIMER:{incidentId}:{step}:{phase}` 그대로이고,
+ * 같은 단계·종류를 다시 등록하면 `:{seq}`를 붙입니다. 붙이지 않으면 처리된 첫 메시지의 키에 막혀 두 번째 재확인 타이머가 버려집니다(#105 PR 본문).
+ */
+export function escalationTimerKey(incidentId: string, step: Step, phase: EscalationPhase, seq = 0): string {
+  const base = idempotencyKey.escalationTimer(incidentId, step, phase);
+  return seq === 0 ? base : `${base}:${seq}`;
 }
 
 /** 타이머 메시지를 부르는 쪽 트랜잭션의 아웃박스에 넣습니다. 사건의 `timer_phase`·`timer_due_at`은 부르는 쪽이 같은 트랜잭션에서 바꿉니다. */
@@ -51,7 +61,7 @@ export async function enqueueEscalationTimer(ctx: OutboxContext, input: Escalati
     delaySec: input.delaySec,
     message: createEnvelope({
       type: "ESCALATION_TIMER",
-      idempotencyKey: idempotencyKey.escalationTimer(input.incidentId, input.step, input.phase),
+      idempotencyKey: escalationTimerKey(input.incidentId, input.step, input.phase, input.seq ?? 0),
       traceId: input.traceId,
       incidentId: input.incidentId,
       payload: { step: input.step, phase: input.phase, seq: input.seq ?? 0, dueAt: input.dueAt.toISOString() },

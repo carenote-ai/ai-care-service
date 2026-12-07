@@ -70,6 +70,8 @@ export interface EscalationTimerHandlerDeps {
 export interface EscalationTimerCommit {
   pendingIds: readonly string[];
   change: IncidentChange | null;
+  /** 처리기가 커밋 뒤에 하라고 남긴 일(#105). 없으면 null */
+  afterCommit: (() => Promise<void>) | null;
 }
 
 export function createEscalationTimerHandler(deps: EscalationTimerHandlerDeps): MessageHandler<null, EscalationTimerCommit> {
@@ -108,17 +110,25 @@ export function createEscalationTimerHandler(deps: EscalationTimerHandlerDeps): 
       }
       if (result.kind === "ADVANCED") {
         logger.info("타이머 만료 처리", fields);
-        return { pendingIds: [...ctx.pendingIds], change: result.change };
+        return { pendingIds: [...ctx.pendingIds], change: result.change, afterCommit: result.afterCommit ?? null };
       }
       // 이미 조치됐거나 다른 처리가 먼저 넘긴 타이머: 버립니다(키는 남김).
       logger.info("타이머를 버림", { ...fields, reason: result.reason });
-      return { pendingIds: [], change: null };
+      return { pendingIds: [], change: null, afterCommit: null };
     },
 
-    async afterCommit(_message, committed) {
+    async afterCommit(message, committed) {
       await outbox.publishNow(committed.pendingIds);
       if (committed.change && deps.notifyIncidentUpdated) {
         await deps.notifyIncidentUpdated({ ...committed.change, isNew: false });
+      }
+      if (committed.afterCommit) {
+        // 이미 커밋됐으므로 실패해도 메시지 처리는 성공입니다. 놓친 일은 사건의 다음 동작과 마감을 보고 주기 점검(#107)이 이어 갑니다.
+        try {
+          await committed.afterCommit();
+        } catch (error) {
+          logger.error("타이머 처리 뒤의 후속 작업 실패", { traceId: message.traceId, incidentId: message.incidentId ?? undefined, reason: error instanceof Error ? error.name : "UNKNOWN" });
+        }
       }
     },
   };

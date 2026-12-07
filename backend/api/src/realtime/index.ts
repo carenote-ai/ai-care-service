@@ -1,5 +1,6 @@
 import type { Logger, PushSender, DetectionConfig } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
+import { createRecheckRequester } from "@ai-care/shared/escalation";
 import { createIncidentUpdatedNotifier, type ModeKeepConditions, type RedisLike } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DeviceTokenVerifier } from "../devices/device-token.js";
@@ -34,7 +35,7 @@ export function createRealtime(deps: RealtimeDeps) {
   const scheduler = deps.scheduler ?? realScheduler;
 
   const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(), config, logger });
-  const rechecks = createRecheckService({ db, redis, config, modes, logger, now: () => scheduler.now() });
+  const rechecks = createRecheckService({ db, redis, config, modes, logger });
 
   const gateway = createRealtimeGateway({
     config,
@@ -61,10 +62,18 @@ export function createRealtime(deps: RealtimeDeps) {
   });
 
   const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
+  // 재확인 요청(#105). 워커가 2차 무응답 뒤에 쓰는 것과 같은 공통 함수입니다. 판정과 좌표를 받은 시각은 같은 Redis 서버 시각입니다(#105 독립 검토 minor 6번).
+  const recheckRequester = createRecheckRequester({ db, redis, push: deps.push, config, logger });
   const hooks: IncidentRealtimeHooks = {
     incidentUpdated,
     async incidentCreated(input) {
       await modes.startIncidentMode(input);
+    },
+    async recheckRequested(input) {
+      await recheckRequester.publish({ ...input, previousRequestId: null, isRetry: false });
+    },
+    async recheckEnded(input) {
+      await recheckRequester.end(input);
     },
   };
 

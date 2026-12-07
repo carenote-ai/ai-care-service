@@ -418,6 +418,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
         publish: never,
         subscribe: never,
         close: async () => undefined,
+        time: never,
       };
       const rt = createRealtime({
         db,

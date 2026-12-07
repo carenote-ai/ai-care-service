@@ -218,7 +218,7 @@ describe.skipIf(!TEST_DB_URL)("확인·조치 타이머와 2차 전이 (#103)", 
       expect(lines.join("\n")).not.toContain(RECIPIENT_NAME);
     });
 
-    it("2단계 확인 타이머가 만료되면 상태는 NOTIFYING_2ND 그대로 다음 동작을 RECHECK로 두고 마감을 저장한다(재확인은 #105)", async () => {
+    it("2단계 확인 타이머가 만료되면 상태는 NOTIFYING_2ND 그대로 다음 동작을 RECHECK로 두고 마감과 재확인 타이머를 저장한다(판정은 #105)", async () => {
       const w = await world({ enteredSecAgo: READ_SEC });
       const { process } = worker(createFakeDispatcher());
       await process(await timerOf(w.incidentId, 1, "READ"));
@@ -230,8 +230,9 @@ describe.skipIf(!TEST_DB_URL)("확인·조치 타이머와 2차 전이 (#103)", 
       expect(after.timerDueAt!.getTime()).toBeGreaterThan(now + (config.alert.recheck_sec - 5) * 1000);
       expect(after.timerDueAt!.getTime()).toBeLessThanOrEqual(now + config.alert.recheck_sec * 1000);
       expect((await notesOf(w.incidentId)).length).toBe(notesBefore);
-      // 재확인 타이머 메시지는 처리기와 함께 #105가 넣습니다
-      expect((await timerMessages(w.incidentId)).map((m) => (m.payload as { phase: string }).phase)).toEqual(["READ", "READ"]);
+      // 재확인 타이머 메시지는 #105가 처리기와 함께 넣습니다(요청 번호도 같은 트랜잭션).
+      expect((await timerMessages(w.incidentId)).map((m) => (m.payload as { phase: string }).phase)).toEqual(["READ", "READ", "RECHECK"]);
+      expect(after.recheckRequestId).not.toBeNull();
       const events = await eventsOf(w.incidentId);
       expect(events.map((e) => e.detail)).toContainEqual({ reason: "READ_TIMEOUT", step: 2, fromPhase: "READ", toPhase: "RECHECK" });
     });

@@ -1,0 +1,183 @@
+import type { CallHoldReason, EmergencyCallTrigger } from "@ai-care/contracts";
+import { and, eq, sql } from "drizzle-orm";
+import type { DetectionConfig } from "../config/schema.js";
+import { incidents, recipients } from "../db/schema/index.js";
+import type { EmergencyCallGate } from "../emergency-call/report.js";
+import { recordIncidentEvent } from "../incident/incident-events.js";
+import { requestIncidentNotification } from "../incident/incident-notification.js";
+import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../incident/notification-templates.js";
+import type { Logger } from "../logger.js";
+import type { SendOpsAlert } from "../ops-alert/send.js";
+import type { DbExecutor, OutboxContext } from "../queue/outbox.js";
+import type { NotifyIncidentUpdated } from "../realtime/incident-updated.js";
+import { findAlertAssignees } from "./first-step.js";
+import type { IncidentRow } from "./phase-registry.js";
+import { enqueueEscalationTimer, secondsAfter } from "./timers.js";
+
+// 119 접수 공통 함수의 1단계: 상한 확인 (명세 03 F-ESC-03 공통 함수 1단계·상한 목록, 01 4-1 "119 보류", F-DET-03 4번, 이슈 #105 할 일 4·5).
+//   - 대상자 하루 상한(`alert.emergency_call_max_per_day`)에 닿았거나 점수 불일치(`MISMATCH`) 사건 → 119 보류(`CALL_HOLD`).
+//     둘이 함께 해당하면 보류는 한 번, `call_hold_reason`은 `DAILY_CAP`, 사건 이력 `CALL_HOLD`의 `detail`에 두 사유(G-100).
+//     보류는 사건마다 한 번입니다. 보류 끝의 재확인이 위험 지속이면 다시 보류하지 않고 119로 넘깁니다(`call_hold_reason`이 이미 있음).
+//   - 시스템 전체 상한(`alert.system_call_window_min` 안에 `alert.system_call_max_count`건) → 미룸(`CAP_DEFERRED`)과 운영 알림.
+//     사람에게 가는 알림은 그대로 두고, 다음 주기 점검(#107)이 재확인부터 다시 합니다. **보안 확인 전**의 값입니다.
+//   - 점수 불일치의 119 보류는 **보안 동의 필요**(회의1202 42번)입니다.
+// 상한은 자동 신고에만 겁니다. 담당자가 고른 119(`MANUAL`)와 도움 요청(`HELP_REQUEST`, 재확인·조건 없이 바로 보냄)은 막지 않습니다.
+// 도움 요청은 상한의 건수에는 셉니다(명세 F-DET-05 "도움 요청에도 셉니다").
+
+/** 상한으로 막는 자동 신고 */
+const GATED_TRIGGERS: readonly EmergencyCallTrigger[] = ["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"];
+/** 상한의 건수에 넣는 신고. 담당자 요청(`MANUAL`)은 사람이 고른 신고라 세지 않습니다. */
+const COUNTED_TRIGGERS: readonly EmergencyCallTrigger[] = ["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED", "HELP_REQUEST"];
+
+/** 상한 계산을 한 줄로 세우는 잠금 키. 두 사건이 동시에 "아직 5건"으로 보고 함께 넘는 일을 막습니다. */
+const CAP_LOCK_KEY = "emergency_call_cap";
+
+export type CallCapConfig = Pick<
+  DetectionConfig["alert"],
+  "emergency_call_max_per_day" | "call_hold_wait_min" | "system_call_window_min" | "system_call_max_count"
+>;
+
+export interface CallCapGateDeps {
+  alert: CallCapConfig;
+  logger: Logger;
+  /** 운영 알림(#80). 커밋한 뒤에 보냅니다. */
+  sendOpsAlert: SendOpsAlert;
+  notifyIncidentUpdated?: NotifyIncidentUpdated;
+}
+
+const inList = (values: readonly string[]) =>
+  sql.join(
+    values.map((v) => sql`${v}`),
+    sql`, `,
+  );
+
+/** 그 대상자의 오늘(한국 시간 날짜) 자동 신고 수 */
+export async function countRecipientCallsToday(db: DbExecutor, recipientId: string, now: Date): Promise<number> {
+  const result = await db.execute<{ n: string | number }>(sql`
+    SELECT count(*) AS n
+    FROM emergency_calls ec
+    JOIN incidents i ON i.id = ec.incident_id
+    WHERE i.recipient_id = ${recipientId}
+      AND ec.trigger IN (${inList(COUNTED_TRIGGERS)})
+      AND ec.created_at >= (date_trunc('day', ${now.toISOString()}::timestamptz AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`);
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+/** 시스템 전체에서 최근 `windowMin`분 안의 자동 신고 수 */
+export async function countSystemCallsInWindow(db: DbExecutor, now: Date, windowMin: number): Promise<number> {
+  const result = await db.execute<{ n: string | number }>(sql`
+    SELECT count(*) AS n
+    FROM emergency_calls
+    WHERE trigger IN (${inList(COUNTED_TRIGGERS)})
+      AND created_at > ${now.toISOString()}::timestamptz - make_interval(mins => ${windowMin})`);
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+/** 119 보류에 들어감(할 일 5). 바뀐 행이 없으면 null. */
+async function enterCallHold(
+  ctx: OutboxContext,
+  deps: CallCapGateDeps,
+  input: { incident: IncidentRow; reasons: CallHoldReason[]; trigger: EmergencyCallTrigger; now: Date },
+): Promise<(() => Promise<void>) | null> {
+  const { incident, reasons, now } = input;
+  const reason = reasons[0]!;
+  const dueAt = secondsAfter(now, deps.alert.call_hold_wait_min * 60);
+  const changed = await ctx.tx
+    .update(incidents)
+    .set({ callHoldReason: reason, timerPhase: "CALL_HOLD", timerDueAt: dueAt })
+    .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_2ND")))
+    .returning({ id: incidents.id });
+  if (changed.length === 0) {
+    return null;
+  }
+  await recordIncidentEvent(ctx.tx, {
+    incidentId: incident.id,
+    kind: "CALL_HOLD",
+    detail: { reason, reasons, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min },
+    occurredAt: now,
+  });
+  // 1·2차 동시 긴급 알림: `INCIDENT_STEP`, `step` 2, 도착 화면 `ST-020`(G-59, 부록 B 193번). 문구는 #102의 119 보류 템플릿.
+  const { first, second } = await findAlertAssignees(ctx.tx, incident.recipientId);
+  const [recipient] = await ctx.tx.select({ name: recipients.name }).from(recipients).where(eq(recipients.id, incident.recipientId)).limit(1);
+  const text = renderIncidentNotification("HOLD_119", { recipientName: recipient?.name ?? "", holdWaitMin: deps.alert.call_hold_wait_min });
+  for (const userId of [...new Set([first, second].filter((u): u is string => u !== null))]) {
+    await requestIncidentNotification(ctx, {
+      incidentId: incident.id,
+      userId,
+      type: INCIDENT_NOTIFICATION_TYPES.HOLD_119,
+      step: 2,
+      target: "ASSIGNEE",
+      ...text,
+      traceId: incident.traceId,
+    });
+  }
+  await enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step: 2, phase: "CALL_HOLD", dueAt, delaySec: deps.alert.call_hold_wait_min * 60 });
+  deps.logger.info("119 보류에 들어감", { traceId: incident.traceId, incidentId: incident.id, reason, reasons });
+  return async () => {
+    await deps.sendOpsAlert({ kind: "CALL_HOLD_ENTERED", subjectId: incident.id, messageType: null, stage: 2, reason, traceId: incident.traceId });
+    await deps.notifyIncidentUpdated?.({ incidentId: incident.id, recipientId: incident.recipientId, status: "NOTIFYING_2ND", step: 2, isNew: false, updatedAt: now, traceId: incident.traceId });
+  };
+}
+
+/** 시스템 전체 상한으로 미룸(할 일 4). 마감은 지금이라 다음 주기 점검(#107)이 `CAP_DEFERRED` 처리기로 재확인부터 다시 합니다. */
+async function deferByCap(
+  ctx: OutboxContext,
+  deps: CallCapGateDeps,
+  input: { incident: IncidentRow; trigger: EmergencyCallTrigger; now: Date; count: number },
+): Promise<(() => Promise<void>) | null> {
+  const { incident, now } = input;
+  const changed = await ctx.tx
+    .update(incidents)
+    .set({ timerPhase: "CAP_DEFERRED", timerDueAt: now })
+    .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_2ND")))
+    .returning({ id: incidents.id });
+  if (changed.length === 0) {
+    return null;
+  }
+  await recordIncidentEvent(ctx.tx, {
+    incidentId: incident.id,
+    kind: "STEP_CHANGED",
+    detail: { reason: "SYSTEM_CALL_CAP", step: 2, fromPhase: incident.timerPhase, toPhase: "CAP_DEFERRED", trigger: input.trigger, recentCallCount: input.count },
+    occurredAt: now,
+  });
+  deps.logger.warn("시스템 전체 상한으로 자동 신고를 미룸", { traceId: incident.traceId, incidentId: incident.id, recentCallCount: input.count });
+  return async () => {
+    await deps.sendOpsAlert({ kind: "SYSTEM_CAP_DEFERRED", subjectId: incident.id, messageType: null, stage: 2, reason: "SYSTEM_CALL_CAP", traceId: incident.traceId });
+  };
+}
+
+/** 119 접수 공통 함수(#104)의 `gate` 자리에 끼우는 1단계(상한 확인). */
+export function createCallCapGate(deps: CallCapGateDeps): EmergencyCallGate {
+  return async (ctx, { incident, trigger, now }) => {
+    if (!GATED_TRIGGERS.includes(trigger) || incident.status !== "NOTIFYING_2ND") {
+      return { proceed: true };
+    }
+    await ctx.tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${CAP_LOCK_KEY}))`);
+
+    // 보류는 사건마다 한 번입니다. 하루 상한을 먼저 봅니다(공통 함수 1단계가 먼저 판정, G-100).
+    if (incident.callHoldReason === null) {
+      const reasons: CallHoldReason[] = [];
+      if ((await countRecipientCallsToday(ctx.tx, incident.recipientId, now)) >= deps.alert.emergency_call_max_per_day) {
+        reasons.push("DAILY_CAP");
+      }
+      if (incident.verification === "MISMATCH") {
+        reasons.push("MISMATCH");
+      }
+      if (reasons.length > 0) {
+        const afterCommit = await enterCallHold(ctx, deps, { incident, reasons, trigger, now });
+        if (afterCommit) {
+          return { proceed: false, reason: "CALL_HOLD", afterCommit };
+        }
+      }
+    }
+
+    const recent = await countSystemCallsInWindow(ctx.tx, now, deps.alert.system_call_window_min);
+    if (recent >= deps.alert.system_call_max_count) {
+      const afterCommit = await deferByCap(ctx, deps, { incident, trigger, now, count: recent });
+      if (afterCommit) {
+        return { proceed: false, reason: "CAP_DEFERRED", afterCommit };
+      }
+    }
+    return { proceed: true };
+  };
+}

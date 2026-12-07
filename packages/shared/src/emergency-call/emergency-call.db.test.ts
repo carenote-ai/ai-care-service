@@ -195,7 +195,8 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       for (const c of cases) {
         const w = await world(c.status, c.type ? { type: c.type } : {});
         const { emergency, fake } = build();
-        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: c.trigger })).toMatchObject({ kind: "ACCEPTED" });
+        const isClosedAllowed = c.status === "RESOLVED";
+        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: c.trigger, ...(isClosedAllowed ? { isClosedAllowed } : {}) })).toMatchObject({ kind: "ACCEPTED" });
         const [call] = await callsOf(w.incidentId);
         recorded.push(call!.trigger);
         expect(fake.sent[0]).toContain(`(${c.trigger})`);
@@ -203,19 +204,47 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(recorded).toEqual(["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED", "HELP_REQUEST", "MANUAL"]);
     });
 
-    it("이미 RESOLVED인 사건은 상태를 그대로 두고 3단계부터 한다(출동 확인 끝의 119). 도움 요청·담당자 요청도 상태를 바꾸지 않는다", async () => {
-      for (const [status, trigger] of [
-        ["RESOLVED", "NO_RESPONSE"],
-        ["RESOLVED", "MANUAL"],
-        ["ESCALATED_119", "HELP_REQUEST"],
+    it("닫힌 사건 접수를 허용한 RESOLVED 사건은 상태를 그대로 두고 3단계부터 한다(담당자 119, 출동 확인 끝의 119). 도움 요청은 허용 없이도 상태를 바꾸지 않는다(#291)", async () => {
+      for (const [status, trigger, isClosedAllowed] of [
+        ["RESOLVED", "NO_RESPONSE", true],
+        ["RESOLVED", "MANUAL", true],
+        ["ESCALATED_119", "HELP_REQUEST", false],
       ] as const) {
         const w = await world(status, status === "ESCALATED_119" ? { type: "HELP_REQUEST" } : {});
         const { emergency, fake } = build();
-        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger })).toMatchObject({ kind: "ACCEPTED" });
+        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger, ...(isClosedAllowed ? { isClosedAllowed } : {}) })).toMatchObject({ kind: "ACCEPTED" });
         expect((await incidentOf(w.incidentId)).status).toBe(status);
         expect(fake.sent).toHaveLength(1);
         expect(await callsOf(w.incidentId)).toHaveLength(1);
       }
+    });
+
+    it("RESOLVED·DISMISSED 사건에 허용 없이 무응답·발송 실패·상태를 볼 수 없음으로 부르면 NO_CHANGE이고 접수 기록·웹훅 호출이 0건이며 사건은 그대로다(#291, #105 독립 검토 1번)", async () => {
+      for (const status of ["RESOLVED", "DISMISSED"] as const) {
+        for (const trigger of ["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"] as const) {
+          const w = await world(status);
+          await env.db.update(incidents).set({ closeMethod: status === "RESOLVED" ? "VISIT" : "SCREEN_ONLY" }).where(eq(incidents.id, w.incidentId));
+          const before = await incidentOf(w.incidentId);
+          const { emergency, fake } = build();
+          expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+          expect(fake.attemptCount).toBe(0);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: before.status, timerPhase: before.timerPhase, timerDueAt: before.timerDueAt });
+        }
+      }
+    });
+
+    it("담당자 요청(MANUAL)도 허용 없이 닫힌 사건에 부르면 접수하지 않고, 허용이 있어도 DISMISSED 사건은 접수하지 않는다(#291)", async () => {
+      const resolved = await world("RESOLVED");
+      const dismissed = await world("DISMISSED");
+      const { emergency, fake } = build();
+      expect(await emergency.report(env.outbox, { incidentId: resolved.incidentId, trigger: "MANUAL" })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+      for (const trigger of ["MANUAL", "NO_RESPONSE"] as const) {
+        expect(await emergency.report(env.outbox, { incidentId: dismissed.incidentId, trigger, isClosedAllowed: true })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+      }
+      expect(await callsOf(resolved.incidentId)).toHaveLength(0);
+      expect(await callsOf(dismissed.incidentId)).toHaveLength(0);
+      expect(fake.attemptCount).toBe(0);
     });
 
     it("2차 진행 중이 아닌 사건(1차 진행 중 등)에 자동 전환을 부르면 아무것도 하지 않는다", async () => {
@@ -521,6 +550,33 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       await hook.handle(message, env.outbox);
       expect(fake.sent).toHaveLength(1);
       expect(await callsOf(w.incidentId)).toHaveLength(1);
+    });
+
+    it("예약 실패를 확인한 뒤 119를 부르기 직전에 담당자가 현장 출동으로 조치하면(RESOLVED) 무응답 119가 나가지 않는다(#105 독립 검토 1번)", async () => {
+      const w = await world("NOTIFYING_2ND");
+      const dueAt = readTimerDueAt(new Date(), config.alert);
+      await env.db.update(incidents).set({ timerPhase: "READ", timerDueAt: dueAt, stepEnteredAt: new Date() }).where(eq(incidents.id, w.incidentId));
+      const { emergency, fake } = build();
+      const hook = createTimerScheduleFailureHook({
+        config,
+        logger: logger(),
+        escalateTo119: async (outbox, incident) => {
+          // 조치 API(#108)의 현장 출동과 같은 갱신이 확인 트랜잭션과 119 사이에 커밋됩니다.
+          await env.db
+            .update(incidents)
+            .set({ status: "RESOLVED", closeMethod: "VISIT", closedAt: new Date(), chainStoppedAt: new Date(), timerPhase: null, timerDueAt: null })
+            .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_2ND")));
+          return emergency.report(outbox, { incidentId: incident.id, trigger: "NO_RESPONSE" });
+        },
+      });
+      await env.outbox.transaction((ctx) =>
+        enqueueEscalationTimer(ctx, { incidentId: w.incidentId, traceId: w.traceId, step: 2, phase: "READ", dueAt, delaySec: config.alert.read_timeout_sec }),
+      );
+      const message = (await env.db.select().from(outboxMessages)).find((r) => r.messageType === "ESCALATION_TIMER" && (r.envelope as QueueMessage).incidentId === w.incidentId)!.envelope as QueueMessage;
+      await hook.handle(message, env.outbox);
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RESOLVED" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(fake.sent).toHaveLength(0);
     });
   });
 });

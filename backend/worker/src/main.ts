@@ -8,9 +8,13 @@ import {
   startHealthServer,
 } from "@ai-care/shared";
 import {
+  createCallCapGate,
   createEscalationPhaseRegistry,
   createEscalationTimerGuard,
   createEscalationTimerHandler,
+  createRecheckHandlers,
+  createRecheckRequester,
+  createRecordingDevicePush,
   createStepTimeoutHandlers,
   createTimerScheduleFailureHook,
 } from "@ai-care/shared/escalation";
@@ -56,12 +60,28 @@ const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
 const dispatcher = createRecordingDispatcher({ db: queue.db, notifyIncidentUpdated, logger });
 
 // 119 접수 공통 함수(#104). 웹훅(`MOCK_119_PROVIDER`, `DISCORD_119_WEBHOOK_URL`)이 없으면 가짜 구현(콘솔 로그)입니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
-// 1단계(상한 확인)는 #105가 `gate`로 채우고, `CALL_RETRY` 처리기(#107)와 DLQ의 119 전환(#106)이 같은 함수를 씁니다.
-emergencyEscalation.set(createEmergencyCallFromEnv({ service: "worker", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated }));
+// 1단계(상한 확인)는 #105의 게이트(하루 상한·점수 불일치 → 119 보류, 시스템 전체 상한 → 미룸)입니다. `CALL_RETRY` 처리기(#107)와 DLQ의 119 전환(#106)이 같은 함수를 씁니다.
+const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated });
+emergencyEscalation.set(createEmergencyCallFromEnv({ service: "worker", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated, gate }));
+
+// 재확인 요청(#105): 감지 기기에 `RECHECK_REQUEST`(서버 사이 전달 채널 → 기기가 붙은 API 서버), 끊긴 기기에는 FCM `CHECK_STATE`.
+// 감지 폰 FCM 발송(#98)이 없어 `CHECK_STATE`는 기록 발송기에 남기는 데까지 합니다. #98이 생기면 이 자리를 바꿉니다.
+const recheckRequester = createRecheckRequester({ db: queue.db, redis, push: createRecordingDevicePush(logger), config, logger });
 
 // 단계별 처리기 등록표(#103). 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다:
-// `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105), `CALL_RETRY`(#107), `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
-const phaseRegistry = createEscalationPhaseRegistry(createStepTimeoutHandlers({ alert: config.alert, logger }));
+// `CALL_RETRY`(#107), `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
+const phaseRegistry = createEscalationPhaseRegistry(
+  createStepTimeoutHandlers({ alert: config.alert, logger, requester: recheckRequester }),
+  // `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105). 위험 지속이면 커밋한 뒤 119 접수 공통 함수(사유 `NO_RESPONSE`)를 부릅니다.
+  createRecheckHandlers({
+    config,
+    logger,
+    requester: recheckRequester,
+    escalateTo119: async (incident) => {
+      await emergencyEscalation.escalateTo119(queue.outbox, incident);
+    },
+  }),
+);
 const chainStepGuard = createChainStepGuard(queue.db);
 const escalationTimerGuard = createEscalationTimerGuard(queue.db);
 

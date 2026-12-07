@@ -8,7 +8,7 @@ import {
   startHealthServer,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
-import { createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
+import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { readEnv } from "./env.js";
 
@@ -35,7 +35,9 @@ const sendOpsAlert = createOpsAlerter({
   logger,
   policy: opsAlertPolicy,
 });
-emergencyEscalation.set(createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert }));
+// 1단계(상한 확인)는 #105의 게이트입니다. 점수 불일치 사건의 2차 발송 실패도 바로 119로 넘기지 않고 119 보류를 거칩니다(F-ESC-04 표).
+const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert });
+emergencyEscalation.set(createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert, gate }));
 
 // 상태 확인 서버 말고 SQS 처리 로직은 아직 없습니다. DLQ 처리기 (2차 전이·119 모의 전환, Discord 알림) 로직은 뒤 이슈가 이 자리에 더합니다.
 const health = await startHealthServer({ service: "dlq-handler", port: env.DLQ_HANDLER_PORT, logger });

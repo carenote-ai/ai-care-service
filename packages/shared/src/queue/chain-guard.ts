@@ -1,5 +1,5 @@
 import type { QueueMessage } from "@ai-care/contracts";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNotNull, lte, ne } from "drizzle-orm";
 import { CLOSED_INCIDENT_STATUSES, incidents, notifications, recipientAssignments } from "../db/schema/index.js";
 import type { OutboxDatabase } from "./outbox.js";
 
@@ -9,6 +9,9 @@ import type { OutboxDatabase } from "./outbox.js";
  * 10분 넘게 늦은 메시지의 처리는 #107(F-ESC-08)입니다. 이 함수는 늦은 정도를 보지 않습니다.
  * 담당자 단계 알림은 그 단계에 다른 사람이 배정돼 있으면(배정 변경, #103 할 일 8) 이전 담당자 앞으로 예약된 것이므로 보내지 않습니다.
  * 그 단계에 배정이 없으면 보냅니다(알림을 놓치는 것보다 한 번 더 가는 편이 안전합니다).
+ * 1·2차 동시 알림(119 보류 #105)은 1차 담당자에게도 `step` 2로 갑니다. 그 사건이 119 보류에 들어갔고(`call_hold_reason`이 있음)
+ * 받는 사람이 지금 그 단계 이하(1차)에 배정돼 있으면 이전 담당자가 아니므로 보냅니다. 보류가 없는 사건은 예전처럼 막습니다(#103 할 일 8:
+ * 1·2차가 서로 바뀐 뒤 예전 2차 앞으로 남은 2차 알림은 보내지 않음, #105 독립 검토 minor 5번). 상태를 볼 수 없음(#129)의 동시 알림은 #129가 이 조건을 넓힙니다.
  * `processQueueMessage`의 `shouldProcess`에 넘깁니다.
  */
 export function createChainStepGuard(db: OutboxDatabase): (message: QueueMessage) => Promise<boolean> {
@@ -38,6 +41,24 @@ export function createChainStepGuard(db: OutboxDatabase): (message: QueueMessage
       )
       .where(and(eq(notifications.id, message.payload.notificationId), ne(recipientAssignments.userId, notifications.userId)))
       .limit(1);
-    return replaced === undefined;
+    if (replaced === undefined) {
+      return true;
+    }
+    // 119 보류의 1·2차 동시 알림만: 보류에 들어간 사건이고 받는 사람이 지금 그 단계 이하에 배정돼 있음
+    const [current] = await db
+      .select({ id: recipientAssignments.id })
+      .from(notifications)
+      .innerJoin(incidents, and(eq(incidents.id, notifications.incidentId), isNotNull(incidents.callHoldReason)))
+      .innerJoin(
+        recipientAssignments,
+        and(
+          eq(recipientAssignments.recipientId, incidents.recipientId),
+          eq(recipientAssignments.userId, notifications.userId),
+          lte(recipientAssignments.alertPriority, notifications.step),
+        ),
+      )
+      .where(eq(notifications.id, message.payload.notificationId))
+      .limit(1);
+    return current !== undefined;
   };
 }

@@ -587,11 +587,21 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       );
       expect(notes[0]!.title).toBe(`[늦게 도착한 낙상 기록] ${RECIPIENT_NAME} 님`);
       const out = await outboxOf(incident!.id);
-      // 늦은 기록은 재확인 뒤(#105)에 1단계를 시작하므로 확인 타이머가 없다
-      expect(out.map((o) => o.messageType)).toEqual(["PUSH_SEND", "PUSH_SEND"]);
-      expect(out.map((o) => (o.envelope as { payload: { target: string; step: number | null } }).payload)).toEqual([
+      // 늦은 기록은 재확인 뒤(#105)에 1단계를 시작하므로 확인 타이머가 없고, 같은 트랜잭션에 재확인 요청 번호와 재확인 타이머(`step` 1)가 들어간다
+      expect(incident!.recheckRequestId).not.toBeNull();
+      expect(incident!.recheckStartedAt!.getTime()).toBe(incident!.receivedAt.getTime());
+      const pushes = out.filter((o) => o.messageType === "PUSH_SEND");
+      expect(pushes.map((o) => (o.envelope as { payload: { target: string; step: number | null } }).payload)).toEqual([
         expect.objectContaining({ target: "ASSIGNEE", step: null }),
         expect.objectContaining({ target: "ASSIGNEE", step: null }),
+      ]);
+      const timers = out.filter((o) => o.messageType === "ESCALATION_TIMER");
+      expect(timers.map((o) => [(o.envelope as { idempotencyKey: string }).idempotencyKey, (o.envelope as { payload: object }).payload, o.delaySec])).toEqual([
+        [
+          `ESCALATION_TIMER:${incident!.id}:1:RECHECK`,
+          { step: 1, phase: "RECHECK", seq: 0, dueAt: incident!.timerDueAt!.toISOString() },
+          config.alert.recheck_sec,
+        ],
       ]);
       const events = await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incident!.id));
       expect(events).toMatchObject([{ kind: "LATE_RECORD", detail: { lateBySec: staleSec + 60 } }]);
@@ -622,10 +632,12 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       const kinds = (await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, id))).map((e) => e.kind).sort();
       expect(kinds).toEqual(["LATE_RECORD", "STEP_CHANGED"]);
       // 1단계를 시작한 트랜잭션에 확인 타이머가 들어갔다(#103)
+      // 재확인을 기다리지 않게 됐으므로 요청 번호를 비워, 정상 체인 중의 좌표를 재확인 좌표로 검사하지 않습니다(#105 독립 검토 3번).
+      expect(incident).toMatchObject({ recheckRequestId: null, recheckLastSeq: null });
+      // 늦은 기록 때 건 재확인 타이머는 다음 동작이 바뀌어 지난 타이머가 됩니다(워커가 버림).
       const timers = (await outboxOf(id)).filter((o) => o.messageType === "ESCALATION_TIMER");
-      expect(timers.map((o) => (o.envelope as { payload: object }).payload)).toEqual([
-        { step: 1, phase: "READ", seq: 0, dueAt: incident!.timerDueAt!.toISOString() },
-      ]);
+      expect(timers.map((o) => (o.envelope as { payload: { phase: string } }).payload.phase)).toEqual(["RECHECK", "READ"]);
+      expect(timers.map((o) => (o.envelope as { payload: object }).payload)[1]).toEqual({ step: 1, phase: "READ", seq: 0, dueAt: incident!.timerDueAt!.toISOString() });
       // 좌표는 제때 온 기록의 것
       const [clip] = await db.select().from(incidentClips).where(eq(incidentClips.incidentId, id));
       expect(clip!.startAt.toISOString()).toBe(fresh.payload.clip.startAt);

@@ -1,0 +1,699 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { POSE_LANDMARKS, type Landmarks, type QueueMessage } from "@ai-care/contracts";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createAuditLog } from "../audit/log.js";
+import { createFieldCipher } from "../crypto/field-cipher.js";
+import { createAuditStore } from "../db/audit-store.js";
+import * as schema from "../db/schema/index.js";
+import { createEmergencyCall, emergencyCallPolicyFromConfig } from "../emergency-call/report.js";
+import { FakeMock119Transport } from "../emergency-call/webhook.js";
+import { createLogger } from "../logger.js";
+import { createPgDedupe } from "../ops-alert/dedupe.js";
+import { createOpsAlerter } from "../ops-alert/send.js";
+import { FakeOpsAlertTransport } from "../ops-alert/transport.js";
+import { FakePushSender } from "../push/fake-push.js";
+import { createChainStepGuard } from "../queue/chain-guard.js";
+import { createHandlerRegistry, type ConsumerLoopDeps } from "../queue/consumer-loop.js";
+import { processQueueMessage } from "../queue/consumer.js";
+import { createEnvelope } from "../queue/envelope.js";
+import type { ReceivedMessage } from "../queue/sqs.js";
+import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
+import { createRecipient, createUser } from "../queue/test-fixtures.js";
+import { REALTIME_CHANNEL, type RealtimeBusMessage } from "../realtime/bus.js";
+import { markDeviceConnected } from "../realtime/presence.js";
+import { createMemoryRedisHub, type RedisLike } from "../realtime/redis.js";
+import { recordFrameForJudgment } from "../realtime/skeleton-store.js";
+import { createCallCapGate, type CallCapConfig } from "./call-gate.js";
+import { createEscalationPhaseRegistry, runEscalationPhase } from "./phase-registry.js";
+import { beginRecheck, createRecheckRequester } from "./recheck.js";
+import { createRecheckHandlers } from "./recheck-handlers.js";
+import { createStepTimeoutHandlers } from "./step-timeout.js";
+import { createEscalationTimerGuard, createEscalationTimerHandler } from "./timer-handler.js";
+import { escalationTimerKey } from "./timers.js";
+
+// 이슈 #105 완료 조건 7개와 개발 작업 가이드 5-4의 "2차 무응답 → 재확인에서 위험 지속일 때만 119 전환"을 실제 PostgreSQL로 확인합니다.
+// SQS는 가짜, Redis는 메모리, 119는 가짜 웹훅(콘솔 로그), 감지 폰 FCM은 가짜입니다. 실제 Discord로는 보내지 않습니다.
+// 좌표는 #101의 검사(`recheck.service.ts`, 토큰·연결된 폰·요청 번호·순번·받은 시각)를 통과한 것으로 보고 판정 자료에 바로 넣습니다.
+// 받은 시각은 시험의 서버 시계(`clockMs`)이고, 재확인 판정도 같은 시계로 봅니다(기기 시각을 쓰지 않음).
+
+const { devices, emergencyCalls, guardians, incidentDevices, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, recipients } = schema;
+const ADDRESS_DETAIL = "서울특별시 종로구 시험로 12길 301호";
+const HEALTH_NOTE = "혈압약 복용 중";
+const RECIPIENT_NAME = "시험대상 박순자";
+/** 다른 시험이 만든 접수 기록이 시스템 전체 상한에 걸리지 않게 하는 값. 상한 시험만 실제 설정값(5건)을 씁니다. */
+const NO_SYSTEM_CAP: Partial<CallCapConfig> = { system_call_max_count: 1000 };
+
+describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류와 상한 (#105)", () => {
+  let env: QueueTestEnv;
+  let lines: string[];
+  let clockMs: number;
+  let redis: RedisLike;
+  let bus: RealtimeBusMessage[];
+  const key = randomBytes(32);
+  const workerCipher = createFieldCipher({ kind: "local", service: "worker", key });
+  const apiCipher = createFieldCipher({ kind: "local", service: "api", key });
+
+  beforeAll(async () => {
+    env = await setupQueueTestEnv();
+  });
+  afterAll(async () => {
+    await env?.close();
+  });
+  beforeEach(async () => {
+    lines = [];
+    clockMs = Date.now();
+    redis = createMemoryRedisHub({ now: () => clockMs }).client();
+    bus = [];
+    await redis.subscribe(REALTIME_CHANNEL, (raw) => void bus.push(JSON.parse(raw) as RealtimeBusMessage));
+  });
+
+  const logger = () => createLogger({ service: "test", write: (line) => lines.push(line) });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const received = (message: QueueMessage): ReceivedMessage => ({
+    sqsMessageId: randomUUID(),
+    receiptHandle: `handle-${randomUUID()}`,
+    body: JSON.stringify(message),
+    receiveCount: 1,
+  });
+
+  /** 긴급 워커 한 대: 등록표(#103 `READ`·`ACTION` + #105 `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`), 119 접수 공통 함수(#104) + 1단계 게이트(#105). */
+  function worker(options: { alert?: Partial<CallCapConfig>; beforeReport?: (incidentId: string) => Promise<void> } = {}) {
+    const opsTransport = new FakeOpsAlertTransport(logger());
+    const sendOpsAlert = createOpsAlerter({ transport: opsTransport, dedupe: createPgDedupe(env.tmp.pool), logger: logger(), policy: { attempts: 1, delaysSec: [], timeoutSec: 1 } });
+    const devicePush = new FakePushSender(logger());
+    const requester = createRecheckRequester({ db: env.db, redis, push: devicePush, config, logger: logger(), nowMs: () => clockMs });
+    const mock119 = new FakeMock119Transport(logger());
+    const emergency = createEmergencyCall({
+      policy: emergencyCallPolicyFromConfig(config),
+      transport: mock119,
+      cipher: workerCipher,
+      audit: createAuditLog({ store: createAuditStore(env.db) }),
+      auditTimeoutMs: config.audit.fallback_save_timeout_sec * 1000,
+      sendOpsAlert,
+      logger: logger(),
+      adminWebBaseUrl: "https://admin.example.test",
+      gate: createCallCapGate({ alert: { ...config.alert, ...options.alert }, logger: logger(), sendOpsAlert }),
+    });
+    const registry = createEscalationPhaseRegistry(
+      createStepTimeoutHandlers({ alert: config.alert, logger: logger(), requester }),
+      createRecheckHandlers({
+        config,
+        logger: logger(),
+        requester,
+        escalateTo119: async (incident) => {
+          await options.beforeReport?.(incident.id);
+          await emergency.report(env.outbox, { incidentId: incident.id, trigger: "NO_RESPONSE" });
+        },
+      }),
+    );
+    const timerGuard = createEscalationTimerGuard(env.db);
+    const deps: ConsumerLoopDeps<unknown> = {
+      db: env.db,
+      sqs: { receive: async () => [], delete: async () => undefined },
+      queue: "EMERGENCY",
+      handler: createHandlerRegistry({ ESCALATION_TIMER: createEscalationTimerHandler({ db: env.db, outbox: env.outbox, registry, sendOpsAlert, logger: logger() }) }),
+      logger: logger(),
+      shouldProcess: timerGuard,
+    };
+    return { process: (message: QueueMessage) => processQueueMessage(deps, received(message)), registry, requester, devicePush, mock119, opsTransport, emergency };
+  }
+
+  interface World {
+    incidentId: string;
+    recipientId: string;
+    first: string;
+    second: string;
+    guardian: string;
+    deviceIds: string[];
+    traceId: string;
+  }
+
+  /**
+   * 1·2차 담당자, 보호자, 감지 기기(`cameras`대)가 있는 대상자의 사건.
+   * 기본은 2차 진행 중이고 2단계 확인 타이머가 막 만료된 사건(`NOTIFYING_2ND`, 2단계, `READ`, 마감 지남)입니다.
+   * `late`면 #100이 만든 늦게 도착한 기록의 사건(`NOTIFYING_1ST`, 단계 없음, 다음 동작 `RECHECK`)입니다.
+   */
+  async function world(options: { cameras?: number; score?: number; verification?: "OK" | "MISMATCH"; late?: boolean } = {}): Promise<World> {
+    const { agency, user: first } = await createUser(env.db);
+    const { user: second } = await createUser(env.db);
+    const { user: guardian } = await createUser(env.db);
+    const recipient = await createRecipient(env.db, agency.id);
+    await env.db
+      .update(recipients)
+      .set({ name: RECIPIENT_NAME, addressDetailEnc: await apiCipher.encrypt("address", ADDRESS_DETAIL), healthNotesEnc: await apiCipher.encrypt("health", HEALTH_NOTE) })
+      .where(eq(recipients.id, recipient.id));
+    await env.db.insert(recipientAssignments).values([
+      { recipientId: recipient.id, userId: first.id, alertPriority: 1 },
+      { recipientId: recipient.id, userId: second.id, alertPriority: 2 },
+    ]);
+    await env.db.insert(guardians).values({ recipientId: recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+    const deviceRows = await env.db
+      .insert(devices)
+      .values(
+        Array.from({ length: options.cameras ?? 1 }, (_, i) => ({
+          recipientId: recipient.id,
+          location: i === 0 ? ("BEDROOM" as const) : ("LIVING_ROOM" as const),
+          label: i === 0 ? "안방" : "거실",
+          status: "ACTIVE" as const,
+          tokenId: randomUUID(),
+          appVersion: "1.0.0",
+          fcmToken: `fcm-test-${randomUUID()}`,
+        })),
+      )
+      .returning({ id: devices.id });
+    const traceId = `trace-${randomUUID()}`;
+    const now = new Date((await env.tmp.pool.query<{ now: Date }>("SELECT now() AS now")).rows[0]!.now);
+    const [incident] = await env.db
+      .insert(incidents)
+      .values({
+        displayNo: `FALL-20261207-${randomUUID().slice(0, 8)}`,
+        recipientId: recipient.id,
+        type: "FALL",
+        status: "NOTIFYING_1ST",
+        escalationMode: "CHAIN",
+        isTest: true,
+        traceId,
+        sourceEventId: randomUUID(),
+        detectedAt: new Date(now.getTime() - 180_000),
+        receivedAt: new Date(now.getTime() - 180_000),
+        score: options.score ?? 85,
+        verification: options.verification ?? "OK",
+        ...(options.late
+          ? { lateBySec: 700, deviceSentAt: new Date(now.getTime() - 180_500), currentStep: null, timerPhase: "RECHECK" as const, timerDueAt: new Date(now.getTime() + 30_000) }
+          : { status: "NOTIFYING_2ND" as const, currentStep: 2, stepEnteredAt: new Date(now.getTime() - 61_000), timerPhase: "READ" as const, timerDueAt: new Date(now.getTime() - 1000) }),
+      })
+      .returning();
+    await env.db.insert(incidentDevices).values({ incidentId: incident!.id, deviceId: deviceRows[0]!.id, eventId: randomUUID(), eventType: "FALL_DETECTED", detectedAt: incident!.detectedAt });
+    return { incidentId: incident!.id, recipientId: recipient.id, first: first.id, second: second.id, guardian: guardian.id, deviceIds: deviceRows.map((d) => d.id), traceId };
+  }
+
+  const incidentOf = async (id: string) => (await env.db.select().from(incidents).where(eq(incidents.id, id)))[0]!;
+  const callsOf = (incidentId: string) => env.db.select().from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId));
+  const notesOf = (incidentId: string) => env.db.select().from(notifications).where(eq(notifications.incidentId, incidentId)).orderBy(asc(notifications.createdAt));
+  const eventsOf = (incidentId: string) => env.db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incidentId)).orderBy(asc(incidentEvents.createdAt));
+  const queued = async (incidentId: string, type: QueueMessage["type"]) =>
+    (await env.db.select().from(outboxMessages).orderBy(asc(outboxMessages.createdAt)))
+      .filter((row) => row.messageType === type && (row.envelope as QueueMessage).incidentId === incidentId)
+      .map((row) => ({ message: row.envelope as QueueMessage, delaySec: row.delaySec }));
+  const timers = async (incidentId: string, phase: string) =>
+    (await queued(incidentId, "ESCALATION_TIMER")).filter((t) => t.message.type === "ESCALATION_TIMER" && t.message.payload.phase === phase);
+  const lastTimer = async (incidentId: string, phase: string) => (await timers(incidentId, phase)).at(-1)!.message;
+  const commands = () => bus.filter((m): m is Extract<RealtimeBusMessage, { kind: "DEVICE_COMMAND" }> => m.kind === "DEVICE_COMMAND" && m.type === "RECHECK_REQUEST");
+
+  /** 2단계 확인 타이머 메시지(#103이 등록한 것과 같은 모양) */
+  async function readTimerOf(w: World): Promise<QueueMessage> {
+    const incident = await incidentOf(w.incidentId);
+    return createEnvelope({
+      type: "ESCALATION_TIMER",
+      idempotencyKey: escalationTimerKey(w.incidentId, 2, "READ"),
+      traceId: w.traceId,
+      incidentId: w.incidentId,
+      payload: { step: 2, phase: "READ", seq: 0, dueAt: incident.timerDueAt!.toISOString() },
+    });
+  }
+
+  /** 33개 관절 좌표. `wiggle`만큼 팔다리(손목·발목)를 흔듭니다. */
+  function landmarks(lying: boolean, wiggle = 0): Landmarks {
+    return POSE_LANDMARKS.map((name, i) => {
+      const isLimb = /WRIST|ANKLE|ELBOW|KNEE/.test(name);
+      const x = lying ? 0.2 + (i / POSE_LANDMARKS.length) * 0.6 : 0.5;
+      const y = lying ? 0.85 : 0.2 + (i / POSE_LANDMARKS.length) * 0.6;
+      return [Math.min(1, Math.max(0, x + (isLimb ? wiggle : 0))), Math.min(1, Math.max(0, y + (isLimb ? wiggle : 0))), 0];
+    }) as Landmarks;
+  }
+
+  /** 검사를 통과한 재확인 좌표를 `fromSecAgo`초 전부터 지금까지 0.2초마다 넣습니다. */
+  async function frames(w: World, deviceIndex: number, posture: "LYING" | "SITTING" | "SIT_OR_STAND" | "UNKNOWN", options: { fromSecAgo?: number; toSecAgo?: number; isMoving?: boolean } = {}) {
+    const incident = await incidentOf(w.incidentId);
+    const from = clockMs - (options.fromSecAgo ?? 6) * 1000;
+    const to = clockMs - (options.toSecAgo ?? 0) * 1000;
+    let seq = 0;
+    for (let t = from; t <= to; t += 200) {
+      seq += 1;
+      await recordFrameForJudgment(
+        redis,
+        {
+          incidentId: w.incidentId,
+          deviceId: w.deviceIds[deviceIndex]!,
+          posture,
+          lm: landmarks(posture === "LYING", options.isMoving ? (seq % 2 === 0 ? 0.08 : -0.08) : 0),
+          recheckRequestId: incident.recheckRequestId,
+          seq,
+          receivedAtMs: t,
+        },
+        { recoveryHoldSec: config.alert.recovery_hold_sec },
+      );
+    }
+  }
+
+  /** 조치 API(#108)의 현장 출동(`ON_SITE`)과 같은 갱신: 체인을 멈추고 `RESOLVED`(종료 수단 `VISIT`). 2차 진행 중일 때만 바꿉니다. */
+  async function actOnSite(incidentId: string) {
+    await env.db
+      .update(incidents)
+      .set({ status: "RESOLVED", closeMethod: "VISIT", closedAt: new Date(), chainStoppedAt: new Date(), timerPhase: null, timerDueAt: null })
+      .where(and(eq(incidents.id, incidentId), eq(incidents.status, "NOTIFYING_2ND")));
+  }
+
+  /** 2단계 확인 타이머를 만료시켜 재확인을 시작합니다. */
+  async function startRecheck(w: World, app: ReturnType<typeof worker>) {
+    expect(await app.process(await readTimerOf(w))).toBe("PROCESSED");
+    await tick();
+    return incidentOf(w.incidentId);
+  }
+
+  /** 지금 시각으로 대상자에게 자동 신고 기록 `count`건(다른 사건)을 만듭니다(하루 상한·전체 상한 준비). */
+  async function seedCalls(recipientId: string, count: number) {
+    for (let i = 0; i < count; i += 1) {
+      const [other] = await env.db
+        .insert(incidents)
+        .values({
+          displayNo: `FALL-20261207-${randomUUID().slice(0, 8)}`,
+          recipientId,
+          type: "FALL",
+          status: "ESCALATED_119",
+          escalationMode: "CHAIN",
+          isTest: true,
+          traceId: randomUUID(),
+          sourceEventId: randomUUID(),
+          detectedAt: new Date(),
+          receivedAt: new Date(),
+        })
+        .returning({ id: incidents.id });
+      await env.db.insert(emergencyCalls).values({ incidentId: other!.id, trigger: "NO_RESPONSE", payloadEnc: "seed" });
+    }
+  }
+
+  describe("재확인 시작과 판정 (할 일 1·2, 완료 조건 1·2·3)", () => {
+    it("2차 무응답이면 재확인 요청 번호·마감·재확인 타이머를 한 번에 두고, 커밋한 뒤 RECHECK_REQUEST와 끊긴 기기의 CHECK_STATE를 보낸다", async () => {
+      const w = await world({ cameras: 2 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await markDeviceConnected(redis, w.deviceIds[0]!, "conn-1", 60);
+      const incident = await startRecheck(w, app);
+
+      expect(incident).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "RECHECK", recheckResult: null });
+      expect(incident.recheckRequestId).not.toBeNull();
+      expect(incident.timerDueAt!.getTime() - incident.recheckStartedAt!.getTime()).toBe(config.alert.recheck_sec * 1000);
+      const [timer] = await timers(w.incidentId, "RECHECK");
+      expect(timer).toMatchObject({ delaySec: config.alert.recheck_sec });
+      expect(timer!.message.idempotencyKey).toBe(`ESCALATION_TIMER:${w.incidentId}:2:RECHECK`);
+      expect(commands()).toHaveLength(1);
+      expect(commands()[0]).toMatchObject({ payload: { incidentId: w.incidentId, recheckRequestId: incident.recheckRequestId } });
+      expect([...commands()[0]!.deviceIds].sort()).toEqual([...w.deviceIds].sort());
+      // 붙어 있는 기기(0번)는 WebSocket으로 받고, 끊긴 기기(1번)에만 FCM `CHECK_STATE`가 갑니다. 지시 내용은 싣지 않습니다.
+      expect(app.devicePush.sent).toEqual([{ token: expect.any(String), data: { command: "CHECK_STATE" } }]);
+    });
+
+    it("1·2차 모두 응답이 없고 누운 채 팔다리를 움직이는 좌표면 위험 지속이고, 119(모의) 접수가 1건 생긴다. 같은 타이머가 다시 와도 1건이다", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING", { isMoving: true });
+      const recheckTimer = await lastTimer(w.incidentId, "RECHECK");
+
+      expect(await app.process(recheckTimer)).toBe("PROCESSED");
+      const incident = await incidentOf(w.incidentId);
+      expect(incident).toMatchObject({ status: "ESCALATED_119", recheckResult: "DANGER_PERSISTS" });
+      expect(await callsOf(w.incidentId)).toEqual([expect.objectContaining({ trigger: "NO_RESPONSE" })]);
+      expect(app.mock119.sent).toHaveLength(1);
+      const recheck = (await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK");
+      expect(recheck?.detail).toMatchObject({ result: "DANGER_PERSISTS", reason: "NOT_UPRIGHT", isAutoCallEligible: true });
+
+      expect(await app.process(recheckTimer)).not.toBe("PROCESSED");
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
+      expect(app.mock119.sent).toHaveLength(1);
+    });
+
+    it("접수 내용에 건강정보가 없다(이름·주소·나이·성별·감지 시각·상황만). Discord 메시지에는 이름·주소도 없다", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+
+      const [call] = await callsOf(w.incidentId);
+      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", call!.payloadEnc)) as Record<string, unknown>;
+      expect(Object.keys(payload).sort()).toEqual(["address", "age", "detectedAt", "gender", "name", "situation"]);
+      expect(payload.situation).toContain("재확인 위험 지속");
+      expect(JSON.stringify(payload)).not.toContain(HEALTH_NOTE);
+      expect(JSON.stringify(payload)).not.toMatch(/health|혈압|복용/i);
+      expect(app.mock119.sent.join("\n")).not.toContain(RECIPIENT_NAME);
+      expect(app.mock119.sent.join("\n")).not.toContain(HEALTH_NOTE);
+    });
+
+    it("재확인이 회복이면 119가 나가지 않고 회복 확인 대기가 된다. 카메라 2대 중 1대만 회복을 봐도 회복이다", async () => {
+      const w = await world({ cameras: 2 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await frames(w, 1, "SITTING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const incident = await incidentOf(w.incidentId);
+      expect(incident).toMatchObject({ status: "RECOVERY_PENDING", recheckResult: "RECOVERED", timerPhase: "RECOVERY_RENOTICE" });
+      expect(incident.chainStoppedAt).not.toBeNull();
+      expect(incident.recoveredAt).not.toBeNull();
+      expect(incident.timerDueAt!.getTime() - incident.chainStoppedAt!.getTime()).toBe(config.alert.recovery_renotice_min * 60_000);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(app.mock119.sent).toHaveLength(0);
+      // 회복 재통보·회복 알림은 #109입니다. 이 이슈는 알림을 만들지 않습니다.
+      expect((await notesOf(w.incidentId)).map((n) => n.type)).toEqual([]);
+    });
+
+    it("재확인 중 받은 좌표가 10초보다 오래됐으면 판정 불가가 되고, 새 요청 번호로 RECHECK_REQUEST와 CHECK_STATE(붙은 기기 포함)가 나간다", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await markDeviceConnected(redis, w.deviceIds[0]!, "conn-1", 60);
+      const before = await startRecheck(w, app);
+      expect(app.devicePush.sent).toHaveLength(0);
+      await frames(w, 0, "LYING", { fromSecAgo: 20, toSecAgo: config.alert.recheck_stale_sec + 1 });
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      await tick();
+      const after = await incidentOf(w.incidentId);
+      expect(after).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK", recheckResult: null });
+      expect(after.recheckRequestId).not.toBe(before.recheckRequestId);
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ result: "UNKNOWN", reason: "STALE" });
+      expect(commands().map((c) => c.payload.recheckRequestId)).toEqual([before.recheckRequestId, after.recheckRequestId]);
+      expect(app.devicePush.sent).toEqual([{ token: expect.any(String), data: { command: "CHECK_STATE" } }]);
+      // 다시 건 재확인 타이머는 키가 달라 처음 것에 막히지 않습니다.
+      const keys = (await timers(w.incidentId, "RECHECK")).map((t) => t.message.idempotencyKey);
+      expect(new Set(keys).size).toBe(2);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+
+      // 새 요청에 누운 좌표가 오면 그다음 판정에서 119로 갑니다.
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+    });
+
+    it("재확인 마감 전에 조치로 체인이 멈췄으면(조치와 타이머 동시 도착) 아무것도 하지 않는다", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await env.db.update(incidents).set({ status: "RESOLVED", timerPhase: null, timerDueAt: null, closedAt: new Date() }).where(eq(incidents.id, w.incidentId));
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).not.toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RESOLVED" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("위험 지속을 커밋한 뒤 119를 부르기 직전에 담당자가 현장 출동으로 조치하면(RESOLVED) 무응답 119가 나가지 않는다(독립 검토 1번)", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP, beforeReport: actOnSite });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING", { isMoving: true });
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RESOLVED", closeMethod: "VISIT" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(app.mock119.sent).toHaveLength(0);
+      expect((await notesOf(w.incidentId)).filter((n) => n.type === "INCIDENT_ESCALATED_119" || n.type === "INCIDENT_NO_RESPONSE")).toHaveLength(0);
+    });
+
+    it("위험 지속을 커밋한 뒤 119 전에 멈추면(접수 함수가 던짐) 같은 트랜잭션에 넣은 재확인 타이머가 재확인부터 다시 해 119까지 이어진다(독립 검토 2번)", async () => {
+      const w = await world();
+      let isCrashing = true;
+      const app = worker({
+        alert: NO_SYSTEM_CAP,
+        beforeReport: async () => {
+          if (isCrashing) {
+            throw new Error("시험: 119를 부르기 전에 멈춤");
+          }
+        },
+      });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const stuck = await incidentOf(w.incidentId);
+      expect(stuck).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK", recheckResult: "DANGER_PERSISTS" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+
+      // 위험 지속을 남긴 트랜잭션에 다음 재확인 타이머가 들어갔다(마감 = 사건의 마감, 키는 앞 것과 다름).
+      const rechecks = await timers(w.incidentId, "RECHECK");
+      expect(rechecks).toHaveLength(2);
+      const safety = rechecks[1]!.message;
+      expect(safety.type === "ESCALATION_TIMER" && safety.payload.dueAt).toBe(stuck.timerDueAt!.toISOString());
+      expect(new Set(rechecks.map((t) => t.message.idempotencyKey)).size).toBe(2);
+
+      // 그 타이머가 #107 없이 재확인부터 다시 시작합니다.
+      isCrashing = false;
+      expect(await app.process(safety)).toBe("PROCESSED");
+      await tick();
+      const restarted = await incidentOf(w.incidentId);
+      expect(restarted).toMatchObject({ timerPhase: "RECHECK", recheckResult: null });
+      expect(restarted.recheckRequestId).not.toBe(stuck.recheckRequestId);
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
+    });
+
+    it("위험 지속 뒤 정상으로 119가 나가면 같이 넣은 재확인 타이머는 지난 타이머로 버려진다", async () => {
+      const w = await world();
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("SKIPPED");
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
+    });
+
+    it("의심 점수가 높은 점수 기준보다 낮은 낙상은 위험 지속이어도 119를 보내지 않는다", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS", timerPhase: null });
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: false });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+  });
+
+  describe("119 보류 (할 일 4·5, 완료 조건 4)", () => {
+    /** 위험 지속 → 보류 → 5분 → 재확인 → 위험 지속 → 119 */
+    async function holdThen119(w: World, app: ReturnType<typeof worker>) {
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const held = await incidentOf(w.incidentId);
+      expect(held).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CALL_HOLD", recheckResult: "DANGER_PERSISTS" });
+      expect(held.timerDueAt!.getTime() - Date.now()).toBeGreaterThan((config.alert.call_hold_wait_min * 60 - 10) * 1000);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(app.mock119.sent).toHaveLength(0);
+
+      // 1·2차 동시 긴급 알림: `INCIDENT_STEP`, `step` 2, 119 보류 문구. 보호자에게는 가지 않습니다.
+      const holds = (await notesOf(w.incidentId)).filter((n) => n.title.includes("119 신고 보류"));
+      expect(holds.map((n) => [n.userId, n.type, n.step, n.channel]).sort()).toEqual(
+        [
+          [w.first, "INCIDENT_STEP", 2, "EMERGENCY"],
+          [w.second, "INCIDENT_STEP", 2, "EMERGENCY"],
+        ].sort(),
+      );
+      expect(holds[0]!.body).toContain(`${config.alert.call_hold_wait_min}분 안에`);
+      // 1차 담당자 앞의 `step` 2 알림도 "이전 담당자 앞"으로 버려지지 않고 발송됩니다(체인 단계 발송 확인, #103 할 일 8).
+      const guard = createChainStepGuard(env.db);
+      const holdPushes = (await queued(w.incidentId, "PUSH_SEND")).filter((p) => p.message.type === "PUSH_SEND" && holds.some((h) => h.id === p.message.payload.notificationId));
+      expect(holdPushes).toHaveLength(2);
+      for (const push of holdPushes) {
+        expect(await guard(push.message)).toBe(true);
+      }
+      // 운영 알림(#80) 한 번
+      expect(app.opsTransport.sent.filter((t) => t.includes("119 보류"))).toHaveLength(1);
+      // 5분 타이머
+      const [holdTimer] = await timers(w.incidentId, "CALL_HOLD");
+      expect(holdTimer).toMatchObject({ delaySec: config.alert.call_hold_wait_min * 60 });
+
+      // 5분 뒤에도 조치가 없음 → 재확인을 한 번 더
+      expect(await app.process(holdTimer!.message)).toBe("PROCESSED");
+      await tick();
+      const rechecking = await incidentOf(w.incidentId);
+      expect(rechecking).toMatchObject({ timerPhase: "RECHECK", recheckResult: null });
+      expect(rechecking.recheckRequestId).not.toBe(held.recheckRequestId);
+      expect(commands()).toHaveLength(2);
+
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const done = await incidentOf(w.incidentId);
+      expect(done).toMatchObject({ status: "ESCALATED_119" });
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
+      expect(app.mock119.sent).toHaveLength(1);
+      // 다시 보류하지 않습니다(보류 알림은 사람마다 한 번).
+      expect((await notesOf(w.incidentId)).filter((n) => n.title.includes("119 신고 보류"))).toHaveLength(2);
+      return done;
+    }
+
+    it("하루 상한(5건)에 닿은 대상자의 사건은 119 보류(1·2차 동시 알림, 5분, 재확인)를 거쳐 위험 지속이면 119가 나가고, call_hold_reason은 DAILY_CAP이다", async () => {
+      const w = await world();
+      await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day);
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const done = await holdThen119(w, app);
+      expect(done.callHoldReason).toBe("DAILY_CAP");
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "CALL_HOLD")?.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP"] });
+    });
+
+    it("MISMATCH 사건도 바로 보내지 않고 119 보류를 거쳐 위험 지속이면 119가 나가고, call_hold_reason은 MISMATCH다", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const done = await holdThen119(w, app);
+      expect(done.callHoldReason).toBe("MISMATCH");
+    });
+
+    it("하루 상한과 MISMATCH가 함께면 보류는 한 번, call_hold_reason은 DAILY_CAP, 이력에는 두 사유가 모두 남는다", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day);
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const done = await holdThen119(w, app);
+      expect(done.callHoldReason).toBe("DAILY_CAP");
+      const holds = (await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD");
+      expect(holds).toHaveLength(1);
+      expect(holds[0]!.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP", "MISMATCH"] });
+    });
+
+    it("하루 상한에 닿기 전(4건)이면 보류 없이 바로 119다", async () => {
+      const w = await world();
+      await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day - 1);
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null });
+    });
+
+    it("보류 중에 조치하면 보류 타이머는 아무것도 하지 않는다", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+      await env.db.update(incidents).set({ status: "RESOLVED", timerPhase: null, timerDueAt: null, closedAt: new Date() }).where(eq(incidents.id, w.incidentId));
+      const [holdTimer] = await timers(w.incidentId, "CALL_HOLD");
+      expect(await app.process(holdTimer!.message)).not.toBe("PROCESSED");
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("담당자가 고른 119(MANUAL)는 하루 상한에 닿아도 막지 않는다", async () => {
+      const w = await world();
+      await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day);
+      await env.db.update(incidents).set({ status: "RESOLVED", timerPhase: null, timerDueAt: null, closedAt: new Date() }).where(eq(incidents.id, w.incidentId));
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      expect(await app.emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "MANUAL", isClosedAllowed: true })).toMatchObject({ kind: "ACCEPTED" });
+    });
+  });
+
+  describe("시스템 전체 상한 (할 일 4, 완료 조건 5)", () => {
+    it("10분 안에 6번째 자동 신고는 미뤄지고(CAP_DEFERRED) 운영 알림이 가며, CAP_DEFERRED 처리기를 부르면 재확인부터 다시 한다", async () => {
+      // 다른 시험이 만든 접수 기록을 10분 밖으로 옮기고(시험 DB에서만), 다른 대상자들의 자동 신고 5건을 지금 시각으로 둡니다.
+      await env.db.execute(sql`UPDATE emergency_calls SET created_at = created_at - interval '11 minutes'`);
+      const others = await world();
+      await seedCalls(others.recipientId, config.alert.system_call_max_count);
+      const w = await world();
+      const app = worker();
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const deferred = await incidentOf(w.incidentId);
+      expect(deferred).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CAP_DEFERRED", callHoldReason: null });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(app.mock119.sent).toHaveLength(0);
+      expect(app.opsTransport.sent.filter((t) => t.includes("시스템 전체 상한"))).toHaveLength(1);
+      // 사람에게 가는 알림을 멈추거나 재알림을 반복하지 않습니다(새 알림 없음).
+      expect(await notesOf(w.incidentId)).toHaveLength(0);
+
+      // 주기 점검(#107)이 부를 처리기를 직접 부릅니다: 재확인부터 다시.
+      const result = await env.outbox.transaction((ctx) => runEscalationPhase(ctx, app.registry, { incidentId: w.incidentId }));
+      expect(result).toMatchObject({ kind: "ADVANCED", phase: "CAP_DEFERRED" });
+      if (result.kind === "ADVANCED") {
+        await result.afterCommit?.();
+      }
+      await tick();
+      const restarted = await incidentOf(w.incidentId);
+      expect(restarted).toMatchObject({ timerPhase: "RECHECK", recheckResult: null });
+      expect(restarted.recheckRequestId).not.toBe(deferred.recheckRequestId);
+      expect(commands().at(-1)?.payload.recheckRequestId).toBe(restarted.recheckRequestId);
+      // 처음 재확인, 위험 지속 때 넣은 안전 타이머(미뤄져 지난 타이머가 됨), 다시 시작한 재확인
+      expect(await timers(w.incidentId, "RECHECK")).toHaveLength(3);
+
+      // 상한이 풀린 뒤(10분이 지남) 재확인이 위험 지속이면 119가 나갑니다.
+      await env.db.execute(sql`UPDATE emergency_calls SET created_at = created_at - interval '11 minutes'`);
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+    });
+  });
+
+  describe("늦게 도착한 낙상 기록의 재확인 (지킬 것, 완료 조건 7)", () => {
+    /** #100이 만든 늦은 기록 사건에 재확인을 시작합니다(API가 사건을 만드는 트랜잭션에서 하는 것과 같음). */
+    async function lateWorld(app: ReturnType<typeof worker>) {
+      const w = await world({ late: true });
+      const incident = await incidentOf(w.incidentId);
+      const now = new Date((await env.tmp.pool.query<{ now: Date }>("SELECT now() AS now")).rows[0]!.now);
+      const started = await env.outbox.transaction((ctx) =>
+        beginRecheck(ctx, { alert: config.alert, requester: app.requester }, incident, now, { condition: eq(incidents.status, "NOTIFYING_1ST"), isRetry: false }),
+      );
+      await started!.afterCommit();
+      await tick();
+      return w;
+    }
+
+    it("재확인이 누움이면 그 사건에 1차 알림·확인 타이머·보호자 알림이 들어가 1차부터 시작된다", async () => {
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const w = await lateWorld(app);
+      const [timer] = await timers(w.incidentId, "RECHECK");
+      expect(timer!.message.idempotencyKey).toBe(`ESCALATION_TIMER:${w.incidentId}:1:RECHECK`);
+      expect(commands()).toHaveLength(1);
+      await frames(w, 0, "LYING");
+
+      expect(await app.process(timer!.message)).toBe("PROCESSED");
+      const incident = await incidentOf(w.incidentId);
+      expect(incident).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1, timerPhase: "READ", recheckResult: "DANGER_PERSISTS" });
+      expect(incident.timerDueAt!.getTime() - incident.stepEnteredAt!.getTime()).toBe(config.alert.read_timeout_sec * 1000);
+      const notes = await notesOf(w.incidentId);
+      expect(notes.map((n) => [n.userId, n.type, n.step])).toEqual(
+        expect.arrayContaining([
+          [w.first, "INCIDENT_STEP", 1],
+          [w.guardian, "INCIDENT_GUARDIAN", null],
+        ]),
+      );
+      expect(notes.find((n) => n.userId === w.first)?.body).toContain("안방");
+      expect(await timers(w.incidentId, "READ")).toEqual([expect.objectContaining({ delaySec: config.alert.read_timeout_sec })]);
+      expect((await eventsOf(w.incidentId)).map((e) => e.kind)).toEqual(["RECHECK", "STEP_CHANGED"]);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("재확인 좌표가 없어도(판정 불가) 1차부터 시작된다", async () => {
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const w = await lateWorld(app);
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1, recheckResult: "UNKNOWN" });
+    });
+
+    it("재확인이 앉음이면 알림 없이 DISMISSED(종료 수단 SCREEN_ONLY, 조치한 사람 없음)로 끝나고 RECHECK 결과가 이력에 남는다", async () => {
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const w = await lateWorld(app);
+      await frames(w, 0, "SITTING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const incident = await incidentOf(w.incidentId);
+      expect(incident).toMatchObject({ status: "DISMISSED", closeMethod: "SCREEN_ONLY", closedBy: null, recheckResult: "RECOVERED", timerPhase: null });
+      expect(incident.closedAt).not.toBeNull();
+      expect(await notesOf(w.incidentId)).toHaveLength(0);
+      expect(await timers(w.incidentId, "READ")).toHaveLength(0);
+      expect((await eventsOf(w.incidentId)).map((e) => [e.kind, (e.detail as { result?: string }).result])).toEqual([["RECHECK", "RECOVERED"]]);
+      expect(await queued(w.incidentId, "INCIDENT_CLOSED")).toHaveLength(1);
+    });
+  });
+
+  it("도움 요청 사건 등 재확인 대상이 아닌 사건은 RECHECK 처리기가 바꾸지 않는다", async () => {
+    const w = await world();
+    const app = worker({ alert: NO_SYSTEM_CAP });
+    await env.db.update(incidents).set({ status: "ESCALATED_119", timerPhase: "RECHECK", timerDueAt: new Date(Date.now() - 1000) }).where(and(eq(incidents.id, w.incidentId)));
+    const result = await env.outbox.transaction((ctx) => runEscalationPhase(ctx, app.registry, { incidentId: w.incidentId }));
+    expect(result).toMatchObject({ kind: "NO_CHANGE", reason: "NOT_IN_STEP" });
+  });
+});

@@ -26,6 +26,11 @@ export interface RedisLike {
   /** 이 채널의 메시지를 받습니다. 돌려주는 함수가 구독을 끝냅니다. */
   subscribe(channel: string, handler: (message: string) => void): Promise<() => Promise<void>>;
   close(): Promise<void>;
+  /**
+   * Redis 서버의 지금 시각(ms, `TIME`). 좌표를 받은 시각(API 서버)과 재확인 판정의 "받은 지 10초"(워커)를 같은 시계로 재려고 둡니다(#105 독립 검토 minor 6번).
+   * 서버마다 자기 시계를 쓰면 서버 사이의 시계 차이가 판정에 그대로 들어갑니다.
+   */
+  time(): Promise<number>;
 }
 
 // ── 메모리 가짜 ───────────────────────────────────────────────────────────
@@ -65,6 +70,9 @@ export function createMemoryRedisHub(options: { now?: () => number } = {}): Memo
     client() {
       const mine = new Set<() => Promise<void>>();
       return {
+        async time() {
+          return now();
+        },
         async get(key) {
           const entry = live(key);
           return typeof entry?.value === "string" ? entry.value : null;
@@ -198,6 +206,10 @@ export function createIoRedis(url: string, options: { logger: Logger }): RedisLi
   };
 
   return {
+    async time() {
+      const [sec, micro] = await command.time();
+      return Number(sec) * 1000 + Math.floor(Number(micro) / 1000);
+    },
     get: (key) => command.get(key),
     async set(key, value, opts) {
       if (opts?.exSec) {
