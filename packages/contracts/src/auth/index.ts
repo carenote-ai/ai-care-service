@@ -7,7 +7,7 @@
 // - `GET /users/me`의 `agencyName`, `hasAlertAssignment`, `mustChangePassword`
 //
 // 넣지 않은 것: 관리자 이메일 인증번호(`challengeId` 응답과 `POST /auth/sessions/challenges/…`, #164),
-// 로그인 전 긴급 띠(`GET /incidents/{incidentId}/emergency-band`, #126).
+// 로그인 전 긴급 띠(`GET /incidents/{incidentId}/emergency-band`)는 `../notifications/index.ts`에 있습니다(#126).
 // 쿠키 이름·속성, `X-Requested-With` 값, 토큰 수명은 보안 파트 검토 전이라 여기서 정하지 않습니다(부록 B 236·237번).
 import { z } from "zod";
 import { DateTime, Uuid } from "../common.js";
