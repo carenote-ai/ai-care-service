@@ -40,7 +40,7 @@ LiveKit은 `hostNetwork`로 노드 포트를 그대로 씁니다. 영상은 UDP�
 |---|---|---|
 | 대수 | 평소 0대. 영상 시험·시연 때만 1대 | 꺼져 있으면 노드 비용 없음 |
 | 공인 IP | launch template에서 공인 IP를 자동 할당 | public 서브넷은 공인 IP가 없으면 클러스터 합류·이미지 받기를 못 합니다(NAT는 private 서브넷용) |
-| 고정 IP | 영구 묶음의 EIP(`media_eip_allocation_id`)를 **노드를 1대로 올리는 워크플로가 연결**합니다(`ci` 모듈) | 노드 역할에 EIP 연결 권한을 주지 않습니다. hostNetwork Pod는 IMDS hop limit으로 막히지 않아 노드 역할 권한이 곧 Pod 권한이 됩니다(3.17) |
+| 고정 IP | 3주차 말 LiveKit 도입 때 영구 묶음에 만들 EIP(12/7 삭제, 연결 안 된 EIP 요금)를 **노드를 1대로 올리는 워크플로가 연결**합니다(`ci` 모듈) | 노드 역할에 EIP 연결 권한을 주지 않습니다. hostNetwork Pod는 IMDS hop limit으로 막히지 않아 노드 역할 권한이 곧 Pod 권한이 됩니다(3.17) |
 | 보안 그룹 (인바운드) | 7881/TCP, 7882/UDP, 443/TCP(TURN/TLS), 3478/UDP(TURN/UDP), 출발지 `0.0.0.0/0` | LTE·집 와이파이의 폰이 직접 접속해야 합니다. 시그널링(7880)은 열지 않고 ALB로만 받습니다. 포트 번호는 PoC에서 확인(3.20.3) |
 | 노드 역할 | EKS 노드 기본 정책만 (추가 권한 없음) | 위 hostNetwork 이유 |
 | LiveKit 설치 | 이 모듈 범위 밖. `gitops` 모듈에서 Helm으로 | Egress 미설치로 녹화 불가를 구성으로 보장(3.20.3) |

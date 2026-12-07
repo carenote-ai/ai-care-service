@@ -20,10 +20,10 @@
 | `secrets.tf` | Secrets Manager 보관함 | 3.16 대상 목록, 이름 `ai-care/<용도>`. **값은 넣지 않음**(state에 비밀이 남지 않게) |
 | `dns.tf` | Route 53 호스팅 영역, ACM 와일드카드 인증서(DNS 검증) | 도메인은 변수 `domain_name`(구입 전이라 기본값 없음) (3.4) |
 | `rds.tf` | RDS PostgreSQL 17 | **다중 AZ 인스턴스 배포**, `manage_master_user_password`, KMS 암호화, `deletion_protection`, `rds.force_ssl`, 자동 백업, app 노드 private 서브넷 CIDR에서만 5432 (3.7) |
-| `storage.tf` | Prometheus용 EBS 20GB(gp3, app 노드 AZ 고정), media용 EIP | (3.2, 3.15, 3.20) |
+| `storage.tf` | Prometheus용 EBS 20GB(gp3, app 노드 AZ 고정). media용 EIP는 3주차 말 LiveKit 도입 때 더함(12/7 삭제) | (3.2, 3.15, 3.20) |
 | `iam.tf` | Pod Identity 역할(3.17 표), GitHub OIDC 공급자, ECR 푸시 역할, Terraform 역할 | Pod Identity 역할은 신뢰 대상 `pods.eks.amazonaws.com`. ECR 푸시는 `main` 브랜치에서만. Terraform 역할 권한 범위는 보안팀 검토 대상 (3.13, 3.17) |
 | `alarms.tf` | SNS 토픽(운영팀 메일), CloudWatch 경보 2개, RDS 이벤트 구독 | 클러스터 밖 운영 알림 두 번째 경로. 긴급 큐·긴급 DLQ 적체, RDS 장애·장애 조치. 수신 메일은 변수 `ops_alert_emails`(코드에 적지 않음) (3.15, 12/2 안건 25번) |
-| `outputs.tf` | 일회용 묶음이 읽을 값 | VPC·서브넷 ID, 역할 ARN, 큐 URL, 버킷 이름, RDS 엔드포인트, EBS 볼륨 ID, EIP 할당 ID, 영역 ID, 인증서 ARN |
+| `outputs.tf` | 일회용 묶음이 읽을 값 | VPC·서브넷 ID, 역할 ARN, 큐 URL, 버킷 이름, RDS 엔드포인트, EBS 볼륨 ID, 영역 ID, 인증서 ARN |
 
 - 리전 `ap-northeast-2`. 모든 리소스에 공통 태그 `project=ai-care`, `bundle=persistent`, `budget=infra`(비용 집계, GPU는 `budget=gpu`).
 - 영구 묶음에 실수로 지우면 안 되는 것(state 버킷, RDS, S3, EBS)은 `prevent_destroy`를 겁니다.

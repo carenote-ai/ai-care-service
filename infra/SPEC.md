@@ -7,7 +7,7 @@
 | 모듈 id | 하는 일 | 저장소·위치 | 의존 |
 |---|---|---|---|
 | `local-dev` | 개발용 의존 서비스 docker compose(PostgreSQL, Valkey, SQS 대체, S3 대체, Mailpit, LiveKit 개발 모드), `.env.example`, 동작 확인 스크립트 | ai-care-service `infra/local` | 없음 |
-| `tf-persistent` | 영구 묶음: state 버킷, VPC, S3 3개, ECR, SQS 4개, KMS, Secrets Manager 보관함, Route 53, ACM, RDS(다중 AZ), Prometheus EBS, EIP, IAM(Pod Identity·GitHub OIDC) | ai-care-service `infra/terraform/persistent` | 없음 |
+| `tf-persistent` | 영구 묶음: state 버킷, VPC, S3 3개, ECR, SQS 4개, KMS, Secrets Manager 보관함, Route 53, ACM, RDS(다중 AZ), Prometheus EBS, IAM(Pod Identity·GitHub OIDC) | ai-care-service `infra/terraform/persistent` | 없음 |
 | `tf-ephemeral` | 일회용 묶음: EKS, 노드 그룹 3개, NAT, Pod Identity 연결, 애드온, ArgoCD·루트 앱 | ai-care-service `infra/terraform/ephemeral` | `tf-persistent` |
 | `gitops` | ArgoCD App of Apps, 플랫폼 도구, 모니터링 스택, 우리 앱 Kustomize(base, `eks`·`kind` overlay), kind 클러스터 정의 | ai-care-deploy | `tf-ephemeral` (kind로 먼저 시험) |
 | `ci` | GitHub Actions: PR 검사, 빌드·ECR 푸시·태그 갱신, 매일 원복·삭제와 Discord 안내 | ai-care-service `.github/workflows`, `infra/scripts` | `tf-persistent`, `gitops` |
