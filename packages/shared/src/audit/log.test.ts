@@ -176,7 +176,7 @@ describe("개인정보", () => {
 
   it("전화번호 모양의 값은 키 이름이 달라도 저장하지 않는다", async () => {
     const { audit, store } = setup();
-    for (const note of ["010-1234-5678", "연락처 01012345678", "02-123-4567"]) {
+    for (const note of ["010-1234-5678", "연락처 01012345678", "02-123-4567", "연락처01012345678", "tel:0212345678"]) {
       await expect(audit.record({ ...entryFor("RECIPIENT_UPDATED"), detail: { note } })).rejects.toBeInstanceOf(AuditDetailError);
     }
     expect(store.rows).toHaveLength(0);
@@ -185,6 +185,18 @@ describe("개인정보", () => {
   it("ID·시각·개수는 들어간다. UUID와 ISO 시각을 전화번호로 오인하지 않는다", async () => {
     const { audit, store } = setup();
     const detail = { reportIds: [uuid(), "00000000-0000-4000-8000-012345678901"], seenAt: "2026-12-07T01:02:03.000Z", minutes: 7, securityEvent: true };
+    await audit.record({ ...entryFor("REPORT_QUESTION_ASKED"), detail });
+    expect(store.rows[0]?.detail).toEqual(detail);
+  });
+
+  it("숫자 사이에 a~f가 낀 UUID와 16진수 ID를 전화번호로 오인하지 않는다", async () => {
+    // 무작위 UUID의 0.24%가 이런 모양입니다. 걸리면 낙상 이벤트가 500으로 떨어져 사건이 생기지 않습니다(#100 경로).
+    const { audit, store } = setup();
+    const detail = {
+      eventId: "8d2f80a9-b3f5-439a-b081-0206141d6724", // b + 081-0206141 + d
+      incidentIds: ["13c6a721-72ff-472c-ace7-b018268503c5", "95d10075-b09a-498a-947e-0f0178322996"], // b + 018268503 + c, f + 0178322996
+      digest: "c3ab8ff13720e8ad9047dd39466b3c8974e592c2fa383d4a3960714caef0c4f2",
+    };
     await audit.record({ ...entryFor("REPORT_QUESTION_ASKED"), detail });
     expect(store.rows[0]?.detail).toEqual(detail);
   });
