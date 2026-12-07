@@ -1,0 +1,16 @@
+# Android 셸(Capacitor) 빌드 결과물과 로컬 값. 추적하는 것은 android/의 소스 설정뿐입니다.
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+# `cap sync`가 매번 새로 만드는 파일
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+# 서명 키는 저장소에 두지 않습니다(명세 F-OPS-07 "APK 배포": GitHub Actions Secrets).
+*.keystore
+*.jks
+*.apk
+*.aab
