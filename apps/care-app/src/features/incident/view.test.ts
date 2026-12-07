@@ -1,0 +1,186 @@
+// 이슈 #131: 서버 응답을 화면 모양으로 옮기는 함수들. 권한·열람 범위는 서버 응답이 정하고, 이 함수들은 그 값을 옮기기만 합니다.
+import { describe, expect, it } from "vitest";
+import type { IncidentDetail } from "../../api/index.js";
+import { actionPanel, cameraLines, contactViewRemaining, featureRows, relativeAgo, resultLabel, scoreEvidence, screenFor, statusBands, stepLabel, stripContact, timerInfo } from "./view.js";
+
+const NOW = Date.parse("2026-12-08T05:00:00Z");
+const iso = (offsetSec: number) => new Date(NOW + offsetSec * 1000).toISOString();
+const time = (t: string) => `T${t.slice(11, 16)}`;
+
+function detail(overrides: Partial<IncidentDetail> = {}, permissions: Partial<IncidentDetail["myPermissions"]> = {}): IncidentDetail {
+  return {
+    id: "20000000-0000-4000-8000-000000000001",
+    displayNo: "INC-0001",
+    type: "FALL",
+    status: "NOTIFYING_1ST",
+    escalationMode: "STANDARD",
+    isTest: false,
+    detectedAt: iso(-60),
+    recipient: { id: "r1", name: "홍○○", age: 84, gender: "F", addressRegion: "가상동", addressDetail: "가상로 1, 101호", phone: "010-0000-0000" },
+    cameras: [{ deviceId: "d1", label: "거실", location: "거실" }],
+    detection: { score: 82, verification: "PASSED", features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78 } },
+    chain: { step: 1, timer: "READ", dueAt: iso(54), recheckResult: null, observation: { isRealtimeOk: true, postureSummary: null } },
+    guardian: { isAlertEnabled: true, readAt: null },
+    live: null,
+    action: null,
+    outcome: null,
+    close: null,
+    emergencyCall: null,
+    lateBySec: null,
+    resumedAt: null,
+    assignees: [],
+    report: null,
+    myPermissions: { canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, ...permissions },
+    ...overrides,
+  } as IncidentDetail;
+}
+
+const acted = (by: string | null = "이○○") => ({ id: "a1", actionType: "ON_SITE" as const, actedBy: "u1", actedByName: by, actedAt: iso(-30) });
+
+describe("screenFor: 서버의 view를 따르고, contactViewUntil이 지나면 사건 기록으로 바뀐다", () => {
+  it("서버가 RECORD라고 하면 시각과 상관없이 사건 기록이다", () => {
+    expect(screenFor(detail({}, { view: "RECORD" }), NOW)).toBe("RECORD");
+  });
+  it("RESPONSE이고 contactViewUntil이 없으면(진행 중) 시각이 흘러도 사건 대응이다", () => {
+    expect(screenFor(detail(), NOW + 24 * 3600_000)).toBe("RESPONSE");
+  });
+  it("RESPONSE이고 contactViewUntil 전이면 사건 대응, 그 시각이 되면 사건 기록이다", () => {
+    const d = detail({}, { contactViewUntil: iso(30) });
+    expect(screenFor(d, NOW)).toBe("RESPONSE");
+    expect(screenFor(d, NOW + 29_999)).toBe("RESPONSE");
+    expect(screenFor(d, NOW + 30_000)).toBe("RECORD");
+  });
+  it("읽을 수 없는 시각은 사건 대응으로 둔다(서버 응답을 믿는다)", () => {
+    expect(screenFor(detail({}, { contactViewUntil: "not-a-date" }), NOW)).toBe("RESPONSE");
+  });
+});
+
+describe("stripContact: 주소와 전화번호를 지운다", () => {
+  it("상세·전화번호·주소 오류 표시를 지우고 나머지는 그대로 둔다", () => {
+    const d = detail({ recipient: { id: "r1", name: "홍○○", age: 84, gender: "F", addressRegion: "가상동", addressDetail: "가상로 1", phone: "010", addressError: true } });
+    const stripped = stripContact(d);
+    expect(stripped.recipient).toEqual({ id: "r1", name: "홍○○", age: 84, gender: "F", addressRegion: "가상동" });
+    expect("addressDetail" in stripped.recipient).toBe(false);
+    expect(d.recipient.addressDetail).toBe("가상로 1"); // 원본은 건드리지 않는다
+  });
+});
+
+describe("actionPanel: 조치 버튼 3개의 상태", () => {
+  it("진행 중이고 조치할 수 있으면 세 버튼이 모두 켜져 있다", () => {
+    const panel = actionPanel(detail(), time);
+    expect(panel.viewOnly).toBe(false);
+    expect(panel.buttons.map((b) => [b.key, b.disabled])).toEqual([
+      ["ON_SITE", false],
+      ["FALSE_ALARM", false],
+      ["CALL_119", false],
+    ]);
+  });
+  it("canAct가 거짓이면 버튼 없이 보기 전용이다", () => {
+    expect(actionPanel(detail({}, { canAct: false }), time)).toMatchObject({ viewOnly: true, buttons: [] });
+  });
+  it("다른 담당자가 조치한 뒤에는 현장 대응·오탐이 막히고 119 신고만 켜져 있다", () => {
+    const panel = actionPanel(detail({ action: acted() }), time);
+    expect(panel.actedText).toBe("이○○님이 T04:59에 조치했습니다(현장 대응)");
+    expect(panel.buttons.map((b) => [b.key, b.disabled])).toEqual([
+      ["ON_SITE", true],
+      ["FALSE_ALARM", true],
+      ["CALL_119", false],
+    ]);
+  });
+  it("조치자 이름을 모르면 '다른 담당자'로 쓴다", () => {
+    expect(actionPanel(detail({ action: acted(null) }), time).actedText).toContain("다른 담당자님이");
+  });
+  it("회복 확인 대기에는 '확인하고 끝내기'와 119 신고", () => {
+    const panel = actionPanel(detail({ status: "RECOVERY_PENDING" }), time);
+    expect(panel.buttons.map((b) => b.key)).toEqual(["CLOSE_RECOVERY", "CALL_119"]);
+  });
+  it("119로 넘어간 사건에는 현장 대응과 오탐만 있다", () => {
+    const panel = actionPanel(detail({ status: "ESCALATED_119" }), time);
+    expect(panel.buttons.map((b) => b.key)).toEqual(["ON_SITE", "FALSE_ALARM"]);
+  });
+});
+
+describe("statusBands: 체인 상태 띠", () => {
+  it("회복 확인 대기: 움직임 확인 띠", () => {
+    expect(statusBands(detail({ status: "RECOVERY_PENDING" }), time).map((b) => b.id)).toEqual(["RECOVERY"]);
+  });
+  it("119 접수가 확인되면 '자동 신고했습니다(모의)'를 보인다", () => {
+    const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall: { isAccepted: true, acceptedAt: iso(0) } }), time);
+    expect(bands).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" }]);
+  });
+  it("119 접수가 확인되지 않았거나 접수 정보가 없으면 '자동 신고' 문구 없이 직접 전화 안내와 전화 버튼만 보인다", () => {
+    for (const emergencyCall of [{ isAccepted: false, acceptedAt: null }, null]) {
+      const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall }), time);
+      expect(bands).toHaveLength(1);
+      expect(bands[0]).toMatchObject({ id: "CALL_NOT_ACCEPTED", call: true });
+      expect(bands[0]!.text).not.toContain("자동 신고했습니다");
+    }
+  });
+  it("늦게 도착한 기록: 감지 시각과 알림 시각을 함께 보인다", () => {
+    const bands = statusBands(detail({ detectedAt: iso(0), lateBySec: 38 * 60 }), time);
+    expect(bands[0]!.text).toBe("늦게 도착한 기록입니다. 감지 T05:00 · 알림 T05:38");
+  });
+  it("복구 뒤 이어 간 사건 띠", () => {
+    expect(statusBands(detail({ resumedAt: iso(-10) }), time).map((b) => b.id)).toEqual(["RESUMED"]);
+  });
+  it("평상시에는 띠가 없다", () => {
+    expect(statusBands(detail(), time)).toEqual([]);
+  });
+});
+
+describe("timerInfo·contactViewRemaining·stepLabel", () => {
+  it("1차 알림 중에는 '조치까지', 상태를 볼 수 없음이면 '119까지', 2차이면 힌트가 붙는다", () => {
+    expect(timerInfo(detail(), NOW)).toMatchObject({ label: "조치까지 0:54" });
+    expect(timerInfo(detail({ status: "NOTIFYING_2ND", chain: { ...detail().chain, step: 2, timer: "UNOBSERVED" } }), NOW)).toMatchObject({
+      label: "119까지 0:54",
+      hint: "2차 담당자에게도 알렸습니다",
+    });
+  });
+  it("회복 확인 대기·끝난 사건에는 막대가 없다", () => {
+    expect(timerInfo(detail({ status: "RECOVERY_PENDING" }), NOW)).toBeNull();
+    expect(timerInfo(detail({ status: "RESOLVED" }), NOW)).toBeNull();
+  });
+  it("대응 중 남은 시간은 분 단위로 올린다. 시각이 지났으면 없다", () => {
+    expect(contactViewRemaining(detail({}, { contactViewUntil: iso(61) }), NOW)).toBe("주소 보기 2분 남음");
+    expect(contactViewRemaining(detail({}, { contactViewUntil: iso(0) }), NOW)).toBeNull();
+    expect(contactViewRemaining(detail(), NOW)).toBeNull();
+  });
+  it("단계 배지", () => {
+    expect(stepLabel(detail())).toBe("1차");
+    expect(stepLabel(detail({ status: "ESCALATED_119" }))).toBe("119 신고됨");
+    expect(stepLabel(detail({ status: "RESOLVED" }))).toBeNull();
+  });
+});
+
+describe("표시용 문구", () => {
+  it("카메라가 여러 대일 때만 좌표가 잡히는 카메라를 표시한다", () => {
+    const many = detail({
+      cameras: [
+        { deviceId: "d1", label: "거실", location: "거실" },
+        { deviceId: "d2", label: "침실", location: "침실", isTracking: true },
+      ],
+    });
+    expect(cameraLines(many)).toEqual([
+      { label: "거실", isTracking: false },
+      { label: "침실", isTracking: true },
+    ]);
+    expect(cameraLines(detail({ cameras: [{ deviceId: "d1", label: "거실", location: "거실", isTracking: true }] }))[0]!.isTracking).toBe(false);
+  });
+  it("감지 뒤 지난 시간", () => {
+    expect(relativeAgo(iso(-30), NOW)).toBe("방금 전");
+    expect(relativeAgo(iso(-5 * 60), NOW)).toBe("5분 전");
+    expect(relativeAgo(iso(-75 * 60), NOW)).toBe("1시간 15분 전");
+  });
+  it("특징값은 이름과 단위를 붙이고, 점수 근거는 이름을 아는 앞의 둘만 쓴다", () => {
+    expect(featureRows({ hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, boxRatioFlipped: true })).toEqual([
+      { key: "hipDropSpeed", label: "엉덩이 하강 속도", value: "1.8 신체 길이/초" },
+      { key: "torsoAngleChangeDeg", label: "몸통 각도 변화", value: "78°" },
+      { key: "boxRatioFlipped", label: "사람 영역 가로 전환", value: "예" },
+    ]);
+    expect(scoreEvidence({ hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, stillSec: 12 })).toBe("엉덩이 하강 속도 1.8 신체 길이/초 · 몸통 각도 변화 78°");
+  });
+  it("결과 배지 글자", () => {
+    expect(resultLabel({ action: acted() })).toBe("현장 대응");
+    expect(resultLabel({ action: null })).toBe("종료");
+  });
+});

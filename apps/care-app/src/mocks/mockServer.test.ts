@@ -1,6 +1,7 @@
 import { DashboardItem, ERRORS, ErrorResponse, HomeSummary, IncidentUpdatedPayload, RETRY_AFTER_ERRORS } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { MOCK_ACCOUNTS } from "./fixtures.js";
+import { INCIDENT_SCENARIOS } from "./incidentScenarios.js";
 import { createMemoryCookieJar, createMemoryPersistence, createMockServer } from "./mockServer.js";
 
 function setup(now = () => new Date("2026-12-08T05:00:00Z")) {
@@ -161,5 +162,108 @@ describe("사건 상세 mock (GET /incidents/{id})", () => {
     ]);
     expect(IncidentUpdatedPayload.parse(received[0])).toBeTruthy();
     expect(server.realtimeSubscribers()).toBe(0);
+  });
+});
+
+describe("사건 상세 mock: 서버가 정하는 보기 범위(이슈 131)", () => {
+  type Detail = { recipient: Record<string, unknown>; myPermissions: { view: string; canAct: boolean; contactViewUntil: string | null; canExtendContactView: boolean }; action: { actedByName: string } | null };
+  async function detailOf(setupResult: ReturnType<typeof setup>, id: string, loginId = "TEST-S01") {
+    const { call, login } = setupResult;
+    const token = ((await (await login(loginId)).json()) as { data: { accessToken: string } }).data.accessToken;
+    return ((await (await call("GET", `/incidents/${id}`, { token })).json()) as { data: Detail }).data;
+  }
+
+  it("진행 중이면 대응 화면: 주소와 전화번호가 응답에 있고 contactViewUntil은 null", async () => {
+    const s = setup();
+    const incident = s.server.incidents.create(INCIDENT_SCENARIOS.active);
+    const d = await detailOf(s, incident.id);
+    expect(d.myPermissions).toMatchObject({ view: "RESPONSE", canAct: true, contactViewUntil: null });
+    expect(d.recipient).toMatchObject({ addressDetail: "가상로 1, 101호", phone: "010-0000-0000" });
+  });
+
+  it("끝난 사건은 사건 기록: 응답에 상세 주소와 전화번호 필드가 아예 없다", async () => {
+    const s = setup();
+    const incident = s.server.incidents.create(INCIDENT_SCENARIOS.record);
+    const d = await detailOf(s, incident.id);
+    expect(d.myPermissions).toMatchObject({ view: "RECORD", canAct: false, contactViewUntil: null });
+    expect("addressDetail" in d.recipient).toBe(false);
+    expect("phone" in d.recipient).toBe(false);
+  });
+
+  it("조치 뒤 대응 중에는 열람 시간(contactViewUntil)이 있고, 시각이 지나면 사건 기록으로 바뀌며 주소가 빠진다", async () => {
+    let nowMs = Date.parse("2026-12-08T05:00:00Z");
+    const s = setup(() => new Date(nowMs));
+    const incident = s.server.incidents.create({ ...INCIDENT_SCENARIOS.acting, contactViewInSec: 600 });
+    const during = await detailOf(s, incident.id);
+    expect(during.myPermissions.view).toBe("RESPONSE");
+    expect(during.myPermissions.contactViewUntil).toBe(new Date(nowMs + 600_000).toISOString());
+    expect(during.recipient.addressDetail).toBe("가상로 1, 101호");
+    nowMs += 601_000;
+    const after = await detailOf(s, incident.id);
+    expect(after.myPermissions).toMatchObject({ view: "RECORD", contactViewUntil: null });
+    expect("addressDetail" in after.recipient).toBe(false);
+  });
+
+  it("주소를 풀지 못한 사건은 addressError가 참이고 상세 주소가 null이다", async () => {
+    const s = setup();
+    const incident = s.server.incidents.create(INCIDENT_SCENARIOS.addressError);
+    expect((await detailOf(s, incident.id)).recipient).toMatchObject({ addressDetail: null, addressError: true });
+  });
+
+  it("조치자 이름은 보는 사람 기준이다(다른 담당자가 조치했으면 그 사람 이름)", async () => {
+    const s = setup();
+    const incident = s.server.incidents.create(INCIDENT_SCENARIOS.otherActed);
+    expect((await detailOf(s, incident.id, "TEST-S01")).action!.actedByName).toBe("이○○");
+    expect((await detailOf(s, incident.id, "TEST-S02")).action!.actedByName).toBe("김○○");
+  });
+});
+
+describe("열람 시간 연장 mock (POST /incidents/{id}/contact-view-extensions)", () => {
+  async function extend(s: ReturnType<typeof setup>, id: string) {
+    const token = ((await (await s.login("TEST-S01")).json()) as { data: { accessToken: string } }).data.accessToken;
+    return s.call("POST", `/incidents/${id}/contact-view-extensions`, { token });
+  }
+
+  it("조치한 본인이 끝나기 10분 안쪽에 부르면 30분이 늘고, 최대 2번이다", async () => {
+    const nowMs = Date.parse("2026-12-08T05:00:00Z");
+    const s = setup(() => new Date(nowMs));
+    const incident = s.server.incidents.create(INCIDENT_SCENARIOS.actingEnding);
+    const first = await extend(s, incident.id);
+    expect(first.status).toBe(200);
+    expect(((await first.json()) as { data: { contactViewUntil: string } }).data.contactViewUntil).toBe(new Date(nowMs + 38 * 60_000).toISOString());
+    s.server.incidents.update(incident.id, { contactViewUntilMs: nowMs + 5 * 60_000 }, { silent: true });
+    expect((await extend(s, incident.id)).status).toBe(200);
+    s.server.incidents.update(incident.id, { contactViewUntilMs: nowMs + 5 * 60_000 }, { silent: true });
+    const third = await extend(s, incident.id);
+    expect(ErrorResponse.parse(await third.json()).error.code).toBe("CONTACT_VIEW_EXTEND_NOT_ALLOWED");
+  });
+
+  it("끝나기까지 10분이 넘게 남았거나, 다른 담당자가 조치했으면 거절한다", async () => {
+    const s = setup();
+    const early = s.server.incidents.create(INCIDENT_SCENARIOS.acting);
+    expect((await extend(s, early.id)).status).not.toBe(200);
+    const other = s.server.incidents.create({ ...INCIDENT_SCENARIOS.otherActed, contactViewInSec: 300 });
+    expect((await extend(s, other.id)).status).not.toBe(200);
+  });
+});
+
+describe("열람 보고 mock (POST /notifications/{id}/events)", () => {
+  it("로그인 토큰으로 READ를 받아 기록하고, 형식이 틀리면 거절하며, 토큰이 없으면 401이다", async () => {
+    const s = setup();
+    const token = ((await (await s.login("TEST-S01")).json()) as { data: { accessToken: string } }).data.accessToken;
+    const body = { status: "READ", occurredAt: "2026-12-08T05:00:00Z" };
+    expect((await s.call("POST", "/notifications/n1/events", { body })).status).toBe(401);
+    expect((await s.call("POST", "/notifications/n1/events", { body, token })).status).toBe(200);
+    expect(s.server.notificationEvents).toEqual([{ notificationId: "n1", status: "READ" }]);
+    expect((await s.call("POST", "/notifications/n1/events", { body: { status: "NOPE" }, token })).status).toBe(400);
+  });
+
+  it("failNextNotificationEvents: 정해 둔 횟수만큼 500을 돌려준 뒤 다시 받는다", async () => {
+    const s = setup();
+    const token = ((await (await s.login("TEST-S01")).json()) as { data: { accessToken: string } }).data.accessToken;
+    const body = { status: "READ", occurredAt: "2026-12-08T05:00:00Z" };
+    s.server.failNextNotificationEvents(1);
+    expect((await s.call("POST", "/notifications/n1/events", { body, token })).status).toBe(500);
+    expect((await s.call("POST", "/notifications/n1/events", { body, token })).status).toBe(200);
   });
 });

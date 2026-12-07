@@ -11,6 +11,7 @@ import type { Services } from "./session/SessionProvider.js";
 export async function createRuntimeServices(): Promise<Services> {
   if (USE_MOCK_API) {
     const { createMockServer, createStorageCookieJar, createStoragePersistence, MOCK_TOKEN_TTL } = await import("./mocks/mockServer.js");
+    const { INCIDENT_SCENARIOS, startScenario } = await import("./mocks/incidentScenarios.js");
     const server = createMockServer({
       ...MOCK_TOKEN_TTL,
       cookieJar: createStorageCookieJar(),
@@ -23,6 +24,12 @@ export async function createRuntimeServices(): Promise<Services> {
       // 사건이 생긴 것을 흉내 냅니다: 브라우저에서 `__careAppMock.incidents.create()`를 부르면 긴급 창이 뜹니다.
       incidents: server.incidents,
       emitPush: server.emitPush,
+      // 사건 대응·사건 기록 화면을 상태별로 봅니다: `__careAppMock.scenarios.start("acting")`, 이름 목록은 `scenarios.names`.
+      scenarios: {
+        names: Object.keys(INCIDENT_SCENARIOS),
+        start: (name: keyof typeof INCIDENT_SCENARIOS, overrides?: Parameters<typeof startScenario>[2]) =>
+          startScenario(server.incidents, name, overrides),
+      },
     };
     return createServices({ fetch: server.fetch, realtime: server.realtime, push: server.push, feedback: createWebAlertFeedback() });
   }

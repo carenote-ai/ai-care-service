@@ -502,3 +502,95 @@ button.cn-band {
 .krds-modal[data-type="full"] .modal-btn .krds-btn {
   flex: 1;
 }
+
+/* ---------- 넓은 틀과 두 칸 배치 (PC 전용 배치 화면, 명세 01장 10) ----------
+ * 넓은 틀의 너비 --cn-frame-wide-width는 KRDS 토큰에 없는 값입니다(--cn-frame-width와 같은 사정).
+ * 토큰 원본(theme.json)에 올리는 일은 PR 본문에 남겼습니다.
+ */
+:root {
+  --cn-frame-wide-width: 96rem;
+}
+@media (min-width: 768px) {
+  .cn-shell.wide .cn-shell-main {
+    max-width: var(--cn-frame-wide-width);
+  }
+}
+/* 모바일: 세 덩어리가 한 줄로 쌓이고(덩어리 껍데기는 레이아웃에서 빠짐), 조치 버튼 줄은 이 칸이 끝날 때까지 화면 아래에 붙어 있습니다. */
+.cn-split {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--krds-gap-6);
+}
+.cn-split > .cn-split-part,
+.cn-split > .cn-split-side {
+  display: contents;
+}
+@media (min-width: 768px) {
+  .cn-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    column-gap: var(--krds-gap-6);
+  }
+  .cn-split > .cn-split-part,
+  .cn-split > .cn-split-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--krds-gap-6);
+    min-width: 0;
+  }
+  .cn-split > .cn-split-part {
+    grid-column: 2;
+  }
+  .cn-split > .cn-split-part.after {
+    align-self: stretch;
+    justify-content: flex-end;
+  }
+  .cn-split > .cn-split-side {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* ---------- 이름과 값 목록 ---------- */
+.cn-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-2);
+  margin: 0;
+}
+.cn-info-row {
+  display: flex;
+  gap: var(--krds-gap-4);
+  font-size: var(--cn-fs-body);
+}
+.cn-info-row > dt {
+  flex: none;
+  min-width: 6em;
+  color: var(--cn-fg-subtle);
+}
+.cn-info-row > dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--cn-fg);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 재생 화면 자리 ---------- */
+.cn-media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--krds-gap-3);
+  min-height: var(--krds-size-height-11);
+  padding: var(--krds-padding-6);
+  background: var(--cn-surface-gray);
+  border: var(--cn-line) solid var(--cn-divider);
+  border-radius: var(--cn-card-radius);
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-body);
+  text-align: center;
+}

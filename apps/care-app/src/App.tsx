@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { IncidentScreen } from "./features/incident/IncidentScreen.js";
 import { ComingSoon } from "./components/ComingSoon.js";
 import { EmergencyLayout } from "./components/EmergencyLayout.js";
 import { RequireAuth } from "./components/RequireAuth.js";
@@ -25,7 +26,6 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.socialWorkerReports, screenId: "SW-020", title: "보고서", frame: "menu" },
   { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
   { path: ROUTES.incidents, screenId: "ST-030", title: "사건 목록", frame: "menu" }, // #133
-  { path: "/incidents/:incidentId", screenId: "ST-020", title: "사건 대응", frame: "menu" }, // #131
   { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
   { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
   { path: ROUTES.extractions, screenId: "CW-031", title: "추출 결과 확인", frame: "menu" },
@@ -51,6 +51,8 @@ export function App() {
         <Route element={<EmergencyLayout />}>
           <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
           <Route path={ROUTES.myInfo} element={<MyInfo />} />
+          {/* ST-020 사건 대응·ST-031 사건 기록: 서버가 준 view로 정합니다(#131). */}
+          <Route path="/incidents/:incidentId" element={<IncidentScreen />} />
           {PLACEHOLDERS.map((p) => (
             <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
           ))}

@@ -14,7 +14,7 @@
 
 | 단계 | 내용 | 목표일 |
 |---|---|---|
-| 1. 기반 | ArgoCD(Terraform Helm), 루트 앱, 네임스페이스·LimitRange, LB Controller, ESO, external-dns, metrics-server, KEDA, 확인용 `hello` 앱(ALB·인증서·DNS 끝까지 확인) | 12/8 |
+| 1. 기반 | ArgoCD(Terraform Helm), 루트 앱, 네임스페이스·LimitRange, cert-manager, LB Controller, ESO, external-dns, metrics-server, KEDA, 확인용 `hello` 앱(ALB·인증서·DNS 끝까지 확인) | 12/8 |
 | 2. 모니터링 | kube-prometheus-stack(영구 EBS 재부착, Grafana DB는 RDS), Alloy + Loki | 12/10 |
 | 3. 서비스 | 우리 앱 Kustomize(base, `eks`·`kind` overlay), Redis, LiteLLM, 모의 119. **풀스택 이미지가 ECR에 올라온 뒤** | 풀스택 일정 |
 | 4. 나중 | Tempo(3~4주차), LiveKit(3주차 말 LTE 시험 후), vLLM(4~5주차 GPU 창), MLOps(`ml-filter`, 승인 시) | 각 일정 |
@@ -28,8 +28,9 @@
                                                            │ Git 읽기(ai-care-deploy)
                                                            ▼
 [ArgoCD 루트 앱: root/eks]  apps/*.yaml 을 순서(sync wave)대로
-  wave 0  namespaces(+LimitRange), aws-load-balancer-controller, external-secrets
-  wave 1  cluster-secret-store, external-dns, metrics-server, keda
+  wave -1 namespaces(+LimitRange)
+  wave 0  cert-manager, external-secrets
+  wave 1  aws-load-balancer-controller, cluster-secret-store, external-dns, metrics-server, keda
   wave 2  kube-prometheus-stack, loki, alloy, (tempo)
   wave 3  redis, litellm, (vllm)          ← 3·4단계
   wave 4  services(api, workers, fe, …), hello, (livekit)
@@ -53,7 +54,7 @@ ai-care-deploy/
 │   ├── eks/kustomization.yaml     # 루트 앱이 읽는 곳: apps/ 중 EKS에서 쓸 앱 목록
 │   └── kind/kustomization.yaml    # kind 시험용 목록(AWS 연동 앱 제외)
 ├── apps/                          # ArgoCD Application (앱 1개 = 파일 1개)
-│   ├── platform/                  # namespaces, lb-controller, external-secrets, cluster-secret-store,
+│   ├── platform/                  # namespaces, cert-manager, lb-controller, external-secrets, cluster-secret-store,
 │   │                              # external-dns, metrics-server, keda
 │   ├── monitoring/                # kube-prometheus-stack, loki, alloy, (tempo)
 │   ├── media/                     # (livekit)
@@ -80,8 +81,9 @@ ai-care-deploy/
 |---|---|---|---|---|
 | ArgoCD | `argo/argo-cd` `10.20.4` (v3.6.4) | `argocd` | Terraform | dex·notifications·applicationSet 끔(메모리). 서버는 ClusterIP, `port-forward`로만 접속(3.13). 자동 동기화 + prune + selfHeal |
 | 루트 앱 | `argo/argocd-apps` (버전은 구현 시 고정) | `argocd` | Terraform | `root/eks` 경로, 대상 리비전 `main` |
-| namespaces | 매니페스트 | - | 0 | `app`·`llm`·`media`·`monitoring`·`platform`·`ml` + LimitRange(3.19). `argocd`는 Terraform(Helm)이 만듦(여기 두면 밤 삭제 때 ArgoCD 자신이 지워짐). `security`는 보안팀 요청 시 |
-| LB Controller | `eks/aws-load-balancer-controller` `3.7.1` | `platform` | 0 | `region`·`vpcId` 직접 입력(hop limit 1, 3.17). SA `aws-load-balancer-controller` |
+| namespaces | 매니페스트 | - | -1 | `app`·`llm`·`media`·`monitoring`·`platform`·`ml` + LimitRange(3.19). `argocd`는 Terraform(Helm)이 만듦(여기 두면 밤 삭제 때 ArgoCD 자신이 지워짐). `security`는 보안팀 요청 시 |
+| cert-manager | `jetstack/cert-manager` `v1.21.3` | `platform` | 0 | `crds.enabled: true`. 리소스는 LimitRange 기본값. LB Controller 웹훅 인증서 발급·갱신(12/7) |
+| LB Controller | `eks/aws-load-balancer-controller` `3.7.1` | `platform` | 1 | `region`·`vpcId` 직접 입력(hop limit 1, 3.17). SA `aws-load-balancer-controller`. `enableCertManager: true`, `enableServiceMutatorWebhook: false`(NLB 미사용). cert-manager 대기용 `retry` 10회(12/7) |
 | ESO | `external-secrets/external-secrets` `2.15.0` | `platform` | 0 | SA `external-secrets`. Pod Identity라 SecretStore에 `auth` 없음(3.17) |
 | ClusterSecretStore | 매니페스트 | - | 1 | Secrets Manager, 서울 리전, 갱신 1시간(3.16) |
 | external-dns | `external-dns/external-dns` `1.24.0` | `platform` | 1 | Route 53, `domainFilters=[carenote-ai.cloud]`, **`policy=upsert-only`**, `txtOwnerId=ai-care`(열린 질문 3) |
@@ -150,15 +152,23 @@ ai-care-deploy/
 
 1단계 시험에서 이 순서를 손으로 확인하고, `ci` 모듈이 스크립트로 옮깁니다.
 
+**wave는 만드는 순서만 정합니다.** 루트 앱은 하위 앱이 Healthy가 될 때까지 기다리지 않습니다(argocd-cm에 Application health 설정 없음). 앞 wave 앱이 준비되어야 하는 앱(LB Controller → cert-manager)은 `retry`로 기다립니다.
+
+### 12/7 첫 배포에서 바뀐 것
+
+- **LB Controller 웹훅 인증서 → cert-manager:** 차트 기본값은 렌더링마다 CA를 새로 만듭니다(`genCA`). ArgoCD가 다시 렌더링하면서 웹훅 `caBundle`만 바뀌어, 파드 인증서(Secret `aws-load-balancer-tls`)와 짝이 깨졌습니다. 그 결과 API 서버의 웹훅 호출이 `x509: certificate signed by unknown authority`로 실패했고, Service를 만드는 앱 5개가 동기화에 실패했습니다. `ignoreDifferences`로 막는 방법(ai-care-deploy PR #3)은 웹훅 수가 바뀌면 빈 항목이 생기는 문제가 있어, cert-manager로 바꿨습니다(PR #4). ESO·KEDA는 파드가 실행 중에 인증서를 만들어 같은 문제가 없습니다.
+- **Service 웹훅 끔:** `type: LoadBalancer`(NLB)를 쓰지 않습니다. 켜 두면 LB Controller가 고장 날 때 모든 Service 생성이 막힙니다.
+- **ArgoCD admin 비밀번호:** 해시는 `read -rs`로 입력받아 만듭니다(`-r`이 없으면 `\`가 지워짐). 두 번 입력해 비교하고, 넣기 전에 `htpasswd -vb`로 검증합니다. 로그인 5회 실패 시 5분 잠금(ArgoCD 기본값)입니다.
+
 ## 메모리 (app 노드 t3.large×2, 쓸 수 있는 양 약 14GB, 3.15-b)
 
 | 묶음 | requests 합계 (출발값) |
 |---|---|
 | ArgoCD (repo-server·controller·server·redis) | 약 0.8GB |
-| platform (LBC·ESO·external-dns·metrics-server·KEDA) | 약 0.6GB |
+| platform (cert-manager·LBC·ESO·external-dns·metrics-server·KEDA) | 약 0.8GB |
 | kube-prometheus-stack | 약 1.5GB |
 | Loki·Alloy | 약 0.8GB |
-| **1·2단계 합계** | **약 3.7GB** (시스템 약 1.5GB 별도) |
+| **1·2단계 합계** | **약 3.9GB** (시스템 약 1.5GB 별도) |
 
 - 3단계 앱과 LiteLLM·Redis를 더해도 약 8~10GB로 들어간다는 기존 계산(3.15-b)과 맞습니다. 모든 Pod에 requests·limits를 적습니다(3.18).
 
@@ -204,10 +214,10 @@ terraform fmt -check && terraform validate && terraform test
 - [ ] `helm template`·`kubeconform`(1.36)·`kubectl kustomize` 모두 통과
 - [ ] `terraform test` 통과(argocd 포함), `fmt`·`validate` 통과
 - [ ] kind 1.36에서 AWS 연동이 없는 앱이 Ready
-- [ ] (승인 후, 사용자 실행) apply → 루트 앱 `Synced/Healthy`, wave 순서대로 설치
-- [ ] `https://hello.carenote-ai.cloud`가 열림: HTTP → HTTPS 전환, TLS 1.2 이상, Route 53 레코드를 external-dns가 만듦
-- [ ] ESO: ClusterSecretStore `Valid`, ArgoCD admin 비밀번호가 Secrets Manager 값으로 바뀜
-- [ ] `kubectl top nodes` 동작(metrics-server)
+- [x] (승인 후, 사용자 실행) apply → 루트 앱 `Synced/Healthy`, wave 순서대로 설치 (12/7, 앱 10개 모두 `Synced/Healthy`)
+- [x] `https://hello.carenote-ai.cloud`가 열림: HTTP → HTTPS 전환, TLS 1.2 이상, Route 53 레코드를 external-dns가 만듦 (12/7: 301 전환, TLS 1.1 거부·1.2 200, A·AAAA·TXT 레코드)
+- [x] ESO: ClusterSecretStore `Valid`, ArgoCD admin 비밀번호가 Secrets Manager 값으로 바뀜 (12/7)
+- [x] `kubectl top nodes` 동작(metrics-server) (12/7)
 - [ ] Prometheus가 영구 EBS를 붙여 뜨고, destroy → apply 뒤에도 전날 지표가 남아 있음(열린 질문 6 마무리)
 - [ ] Grafana가 `grafana.carenote-ai.cloud`에서 로그인 후 열리고, 설정이 RDS `grafana` DB에 남음
 - [ ] Loki에서 전날 로그가 검색됨(S3 `obs`)
