@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
@@ -317,7 +317,14 @@ describe("파일 읽기", () => {
   });
 
   it("DETECTION_CONFIG_PATH가 있으면 그 경로를 쓴다", () => {
-    expect(defaultConfigPath({ DETECTION_CONFIG_PATH: "/tmp/x.yaml" })).toBe("/tmp/x.yaml");
+    // 절대 경로는 운영체제마다 모양이 다릅니다(Windows는 `D:\tmp\x.yaml`). 그 운영체제의 절대 경로로 확인합니다.
+    const absolute = join(tmpdir(), "x.yaml");
+    expect(isAbsolute(absolute)).toBe(true);
+    expect(defaultConfigPath({ DETECTION_CONFIG_PATH: absolute })).toBe(absolute);
+  });
+
+  it("DETECTION_CONFIG_PATH가 상대 경로면 현재 작업 폴더 기준 절대 경로로 바꾼다", () => {
+    expect(defaultConfigPath({ DETECTION_CONFIG_PATH: "x.yaml" })).toBe(resolve(process.cwd(), "x.yaml"));
   });
 
   it("파일이 없으면 ConfigError다", () => {
