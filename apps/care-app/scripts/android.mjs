@@ -2,14 +2,17 @@
 // care-app Android 셸 빌드 도우미 (이슈 #124). 사용법: apps/care-app/android/README.md
 //   node scripts/android.mjs sync   웹 묶음을 만들고 Capacitor 설정을 Android 프로젝트에 복사합니다.
 //   node scripts/android.mjs apk    sync 뒤 debug APK를 만듭니다(서명 키를 쓰지 않음).
+// 웹 묶음 전에 care-app이 쓰는 저장소 안 패키지(@ai-care/ui 등)를 먼저 빌드합니다.
 // 원격 화면 주소와 허용 도메인은 환경변수로 받습니다(capacitor.config.ts). 이 파일은 도구가 있는지 보고 순서대로 부르기만 합니다.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { commandSpec } from "./command.ts";
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const androidDir = join(appDir, "android");
+const repoRoot = resolve(appDir, "..", "..");
 const apkPath = join(androidDir, "app", "build", "outputs", "apk", "debug", "app-debug.apk");
 const toolGuide = ".claude/dev-env/풀스택_개발환경.md (설치는 사람이 합니다)";
 
@@ -26,7 +29,9 @@ function fail(message) {
 
 function run(label, cmd, args, cwd = appDir) {
   console.log(`\n> ${label}: ${cmd} ${args.join(" ")}`);
-  const result = spawnSync(cmd, args, { cwd, stdio: "inherit", env: process.env });
+  // Windows에서는 pnpm.CMD·gradlew.bat을 셸로 띄웁니다(scripts/command.ts).
+  const spec = commandSpec(process.platform, cmd, args);
+  const result = spawnSync(spec.file, spec.args, { cwd, stdio: "inherit", env: process.env, shell: spec.shell });
   if (result.error) fail(`${label}을 실행하지 못했습니다: ${result.error.message}`);
   if (result.status !== 0) fail(`${label}이 실패했습니다(종료 코드 ${result.status}).`);
 }
@@ -74,11 +79,14 @@ if (command === "apk") {
   if (missing.length > 0) fail(`APK를 만들 도구가 없습니다: ${missing.join(", ")}\n  안내: ${toolGuide}`);
 }
 
+// 웹 묶음은 저장소 안 패키지의 빌드 결과(dist)를 읽으므로 먼저 빌드합니다(이미 빌드돼 있으면 turbo가 캐시를 씁니다).
+run("의존 패키지 빌드", "pnpm", ["exec", "turbo", "run", "build", "--filter=@ai-care/care-app^..."], repoRoot);
 run("웹 묶음 만들기", "pnpm", ["exec", "vite", "build"]);
 run("Android 프로젝트에 복사", "pnpm", ["exec", "cap", "sync", "android"]);
 
 if (command === "apk") {
-  const gradle = process.platform === "win32" ? "gradlew.bat" : "./gradlew";
+  // Windows는 `.\`를 붙입니다. 현재 폴더에서 실행 파일을 찾지 않는 셸 설정(NoDefaultCurrentDirectoryInExePath)에서도 찾게 합니다.
+  const gradle = process.platform === "win32" ? ".\\gradlew.bat" : "./gradlew";
   run("debug APK 만들기", gradle, ["assembleDebug"], androidDir);
   if (!existsSync(apkPath)) fail(`빌드는 끝났지만 APK가 ${apkPath}에 없습니다.`);
   const sizeMb = (statSync(apkPath).size / 1024 / 1024).toFixed(1);

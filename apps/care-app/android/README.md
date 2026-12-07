@@ -31,13 +31,21 @@
 
 필요한 것: Node 24 이상, pnpm, JDK(Android Studio에 든 JDK 가능), Android SDK(`ANDROID_HOME`). 없으면 스크립트가 무엇이 없는지 알려 주고, 설치는 사람이 합니다(`.claude/dev-env/풀스택_개발환경.md`). 점검: `sh .claude/dev-env/check-fullstack.sh`.
 
-저장소 루트에서 처음 한 번 `pnpm install`을 합니다.
+저장소 루트에서 처음 한 번 `pnpm install`을 합니다. 스크립트가 care-app이 쓰는 저장소 안 패키지(`@ai-care/ui` 등)를 먼저 빌드하므로 따로 빌드하지 않아도 됩니다.
 
 시연용(개발 PC의 같은 Wi-Fi 주소):
 
 ```bash
 CARE_APP_BUILD_PROFILE=demo CARE_APP_REMOTE_URL=http://192.168.0.10:5173 pnpm --filter @ai-care/care-app android:apk
 ```
+
+Windows PowerShell:
+
+```powershell
+$env:CARE_APP_BUILD_PROFILE="demo"; $env:CARE_APP_REMOTE_URL="http://192.168.0.10:5173"; pnpm --filter @ai-care/care-app android:apk
+```
+
+Windows에서는 스크립트가 `pnpm`(pnpm.CMD)과 `gradlew.bat`을 셸로 띄웁니다(`../scripts/command.ts`). Node는 `.cmd`·`.bat`을 셸 없이 띄우지 못하기 때문입니다.
 
 운영 주소로 만든 debug APK(리허설용):
 
@@ -53,7 +61,7 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 ## 시연 폰·에뮬레이터에 설치
 
 1. 시연 PC에서 care-app 개발 서버를 같은 Wi-Fi에 엽니다: `pnpm --filter @ai-care/care-app dev --host` (포트 5173). 서버 없이 시연하려면 `VITE_USE_MOCK_API=true`를 줍니다(개발 서버는 기본이 mock입니다).
-2. PC의 Wi-Fi 주소를 확인합니다(macOS: `ipconfig getifaddr en0`). 폰 브라우저에서 `http://<그 주소>:5173`이 열리는지 먼저 봅니다.
+2. PC의 사설망 주소를 확인합니다(macOS: `ipconfig getifaddr en0`, Windows: `ipconfig`의 IPv4 주소). 폰 브라우저에서 `http://<그 주소>:5173`이 열리는지 먼저 봅니다. Windows에서 네트워크가 "공용"이면 방화벽이 5173을 막으므로, 개발 서버를 처음 켤 때 뜨는 창에서 허용하거나 네트워크를 "개인"으로 둡니다.
 3. 위 "시연용" 명령에 그 주소를 넣어 APK를 만듭니다.
 4. 폰은 USB 디버깅을 켜고 연결합니다. `adb install -r apps/care-app/android/app/build/outputs/apk/debug/app-debug.apk` (또는 APK 파일을 폰으로 보내 설치).
 5. "돌봄노트" 앱을 엽니다. 로그인 화면이 보이면 성공입니다. 안 열리면 폰과 PC가 같은 Wi-Fi인지, PC 방화벽이 5173을 막지 않는지 봅니다.
