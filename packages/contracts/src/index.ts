@@ -8,5 +8,6 @@ export * from "./data/index.js";
 export * from "./visit-log/index.js";
 export * from "./auth/index.js";
 export * from "./recipients/index.js";
+export * from "./incidents/index.js";
 export * from "./users/index.js";
 export { JSON_SCHEMAS, toJsonSchemas } from "./json-schema.js";

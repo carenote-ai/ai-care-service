@@ -1,0 +1,174 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { ERRORS } from "../errors/index.js";
+import { without } from "../test-helpers.js";
+import {
+  ContactViewExtensionResponse,
+  IncidentClipsResponse,
+  IncidentDetail,
+  IncidentListItem,
+  IncidentListQuery,
+} from "./index.js";
+
+const at = "2026-12-08T14:32:10+09:00";
+// 시험용 가짜 값. 실제 사람·주소·전화번호가 아닙니다.
+const camera = { deviceId: randomUUID(), label: "거실", location: "LIVING_ROOM", isTracking: true };
+const listItem = {
+  id: randomUUID(),
+  displayNo: "FALL-20261208-0003",
+  type: "FALL",
+  status: "NOTIFYING_1ST",
+  isTest: false,
+  detectedAt: at,
+  recipient: { id: randomUUID(), name: "가상대상자01" },
+  cameras: [camera],
+  chain: { step: 1, timer: "READ", dueAt: at },
+  action: null,
+  outcome: null,
+  myPermissions: { view: "RESPONSE", contactViewUntil: null },
+};
+const detail = {
+  id: randomUUID(),
+  displayNo: "FALL-20261208-0003",
+  type: "FALL",
+  status: "NOTIFYING_1ST",
+  escalationMode: "CHAIN",
+  isTest: false,
+  detectedAt: at,
+  recipient: { id: randomUUID(), name: "가상대상자01", age: 84, gender: "여", addressRegion: "가상동", addressDetail: "가상로 1, 101호", addressError: false, phone: "010-0000-0000" },
+  cameras: [camera],
+  detection: { score: 82, verification: "OK", features: { hipDropSpeed: 1.8, isLying: true } },
+  chain: { step: 1, timer: "READ", dueAt: at, recheckResult: null, observation: { isRealtimeOk: true, postureSummary: null } },
+  guardian: { isAlertEnabled: true, readAt: null },
+  live: { expiresAt: at, isVideoAvailable: true },
+  action: null,
+  outcome: null,
+  close: null,
+  emergencyCall: null,
+  lateBySec: null,
+  resumedAt: null,
+  assignees: [{ order: 1, name: "가상담당자01" }],
+  lying: null,
+  report: null,
+  myPermissions: { canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null },
+};
+
+describe("IncidentListQuery (GET /incidents)", () => {
+  it("아무것도 보내지 않으면 limit 20이고 거르기가 없다", () => {
+    expect(IncidentListQuery.parse({})).toEqual({ limit: 20 });
+  });
+
+  it("status는 하나만 보내도 여러 번 보내도 배열로 읽는다", () => {
+    expect(IncidentListQuery.parse({ status: "RESOLVED" }).status).toEqual(["RESOLVED"]);
+    expect(IncidentListQuery.parse({ status: ["NOTIFYING_1ST", "RECOVERY_PENDING"] }).status).toEqual(["NOTIFYING_1ST", "RECOVERY_PENDING"]);
+    expect(IncidentListQuery.safeParse({ status: "DETECTED" }).success).toBe(false);
+    expect(IncidentListQuery.safeParse({ status: [] }).success).toBe(false);
+  });
+
+  it("종류·기간·대상자·isTest·커서를 받는다", () => {
+    const parsed = IncidentListQuery.parse({ type: "HELP_REQUEST", from: "2026-12-01T00:00:00+09:00", to: "2026-12-08T00:00:00+09:00", recipientId: randomUUID(), isTest: "false", cursor: "abc", limit: "50" });
+    expect(parsed).toMatchObject({ type: "HELP_REQUEST", isTest: false, limit: 50, cursor: "abc" });
+    expect(IncidentListQuery.safeParse({ type: "SPAM" }).success).toBe(false);
+    expect(IncidentListQuery.safeParse({ recipientId: "r-1" }).success).toBe(false);
+    expect(IncidentListQuery.safeParse({ from: "어제" }).success).toBe(false);
+    expect(IncidentListQuery.safeParse({ isTest: "yes" }).success).toBe(false);
+  });
+
+  it("limit은 1~100이고 기간은 from이 to보다 앞이어야 한다", () => {
+    expect(IncidentListQuery.safeParse({ limit: 0 }).success).toBe(false);
+    expect(IncidentListQuery.safeParse({ limit: 101 }).success).toBe(false);
+    expect(IncidentListQuery.safeParse({ limit: 100 }).success).toBe(true);
+    const range = IncidentListQuery.safeParse({ from: "2026-12-08T00:00:00+09:00", to: "2026-12-08T00:00:00+09:00" });
+    expect(range.success).toBe(false);
+    expect(range.error?.issues[0]?.path).toEqual(["to"]);
+  });
+
+  it("오프셋 쿼리는 계약에 없다", () => {
+    expect(Object.keys(IncidentListQuery.parse({ offset: "20" } as never))).not.toContain("offset");
+  });
+});
+
+describe("IncidentListItem", () => {
+  it("사건 상세의 필드 이름을 쓴 한 줄을 받는다", () => {
+    expect(IncidentListItem.safeParse(listItem).success).toBe(true);
+    expect(IncidentListItem.safeParse({ ...listItem, action: { actionType: "ON_SITE", actedAt: at }, outcome: "REAL_FALL", myPermissions: { view: "RECORD", contactViewUntil: at } }).success).toBe(true);
+  });
+
+  it("view와 상태는 정해진 값만 받는다", () => {
+    expect(IncidentListItem.safeParse({ ...listItem, myPermissions: { view: "LIVE", contactViewUntil: null } }).success).toBe(false);
+    expect(IncidentListItem.safeParse({ ...listItem, status: "DETECTED" }).success).toBe(false);
+    expect(IncidentListItem.safeParse(without(listItem, "myPermissions")).success).toBe(false);
+  });
+
+  it("카메라는 isTracking(bool)을 싣는다", () => {
+    expect(IncidentListItem.safeParse({ ...listItem, cameras: [without(camera, "isTracking")] }).success).toBe(false);
+  });
+});
+
+describe("IncidentDetail", () => {
+  it("명세 06장 3-4의 필드와 myPermissions·assignees·isTracking·emergencyCall·lateBySec·resumedAt을 받는다", () => {
+    expect(IncidentDetail.safeParse(detail).success).toBe(true);
+    const ended = {
+      ...detail,
+      status: "RESOLVED",
+      action: { id: randomUUID(), actionType: "ON_SITE", actedBy: randomUUID(), actedByName: "가상담당자02", actedAt: at },
+      close: { closeMethod: "VISIT", closedAt: at, closedBy: randomUUID(), linkedIncidentId: null },
+      emergencyCall: { isAccepted: true, acceptedAt: at },
+      lateBySec: 120,
+      resumedAt: at,
+      lying: { rule: "FLOOR", since: at },
+      report: { id: randomUUID(), status: "PENDING_REVIEW" },
+      myPermissions: { canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: at, canExtendContactView: true, call119Until: null },
+    };
+    expect(IncidentDetail.safeParse(ended).success).toBe(true);
+  });
+
+  it("주소를 풀지 못하면 addressDetail은 null이고 addressError가 참이다", () => {
+    expect(IncidentDetail.safeParse({ ...detail, recipient: { ...detail.recipient, addressDetail: null, addressError: true } }).success).toBe(true);
+  });
+
+  it("주소를 열 수 없을 때는 addressDetail·phone·addressError 키가 없어도 된다", () => {
+    const closedRecipient = { id: detail.recipient.id, name: "가상대상자01", age: 84, gender: "여", addressRegion: "가상동" };
+    const parsed = IncidentDetail.parse({ ...detail, recipient: closedRecipient, myPermissions: { ...detail.myPermissions, view: "RECORD" } });
+    expect(parsed.recipient).not.toHaveProperty("addressDetail");
+    expect(parsed.recipient).not.toHaveProperty("phone");
+  });
+
+  it("assignees의 order는 1이나 2이고 myPermissions의 키가 모두 있어야 한다", () => {
+    expect(IncidentDetail.safeParse({ ...detail, assignees: [{ order: 3, name: "가상담당자03" }] }).success).toBe(false);
+    for (const key of ["canAct", "canExtendLive", "view", "contactViewUntil", "canExtendContactView", "call119Until"] as const) {
+      expect(IncidentDetail.safeParse({ ...detail, myPermissions: without(detail.myPermissions, key) }).success, key).toBe(false);
+    }
+  });
+
+  it("도움 요청 사건은 점수가 null이다", () => {
+    expect(IncidentDetail.safeParse({ ...detail, type: "HELP_REQUEST", detection: { score: null, verification: null, features: {} } }).success).toBe(true);
+  });
+});
+
+describe("IncidentClipsResponse", () => {
+  const frame = { t: 0, posture: "STANDING", lm: Array.from({ length: 33 }, () => [0.5, 0.5, 0.9]) };
+  const clip = { deviceId: randomUUID(), label: "거실", isDetected: true, fps: 15, startAt: at, frames: [frame], schemaVersion: 1, landmarkModel: "mediapipe-pose-33" };
+
+  it("카메라별 좌표와 보존 기간 표시를 받는다", () => {
+    expect(IncidentClipsResponse.safeParse({ isExpired: false, expiresAt: null, clips: [clip] }).success).toBe(true);
+    expect(IncidentClipsResponse.safeParse({ isExpired: true, expiresAt: at, clips: [] }).success).toBe(true);
+    expect(IncidentClipsResponse.safeParse({ isExpired: false, expiresAt: null, clips: [{ ...clip, deviceId: "d-1" }] }).success).toBe(false);
+    expect(IncidentClipsResponse.safeParse({ expiresAt: null, clips: [] }).success).toBe(false);
+  });
+});
+
+describe("ContactViewExtensionResponse", () => {
+  it("늘어난 마지막 시각과 연장한 횟수를 준다", () => {
+    expect(ContactViewExtensionResponse.safeParse({ contactViewUntil: at, extendCount: 1 }).success).toBe(true);
+    expect(ContactViewExtensionResponse.safeParse({ contactViewUntil: at, extendCount: 0 }).success).toBe(false);
+    expect(ContactViewExtensionResponse.safeParse({ extendCount: 1 }).success).toBe(false);
+  });
+});
+
+describe("오류 코드", () => {
+  it("열람 연장을 받을 수 없을 때는 409 CONTACT_VIEW_EXTEND_NOT_ALLOWED이고 한국어 문장이다", () => {
+    expect(ERRORS.CONTACT_VIEW_EXTEND_NOT_ALLOWED.httpStatus).toBe(409);
+    expect(ERRORS.CONTACT_VIEW_EXTEND_NOT_ALLOWED.message).toMatch(/[가-힣]/);
+  });
+});

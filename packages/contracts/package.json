@@ -39,6 +39,10 @@
       "types": "./dist/recipients/index.d.ts",
       "default": "./dist/recipients/index.js"
     },
+    "./incidents": {
+      "types": "./dist/incidents/index.d.ts",
+      "default": "./dist/incidents/index.js"
+    },
     "./users": {
       "types": "./dist/users/index.d.ts",
       "default": "./dist/users/index.js"

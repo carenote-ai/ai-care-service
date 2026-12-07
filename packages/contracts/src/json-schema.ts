@@ -21,6 +21,13 @@ import {
   RecipientListItem,
   RecipientUpdateRequest,
 } from "./recipients/index.js";
+import {
+  ContactViewExtensionResponse,
+  IncidentClipsResponse,
+  IncidentDetail,
+  IncidentListItem,
+  IncidentListQuery,
+} from "./incidents/index.js";
 import { UserListItem } from "./users/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
@@ -58,6 +65,11 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "recipient-update-request": RecipientUpdateRequest,
   "recipient-assignment": RecipientAssignment,
   "recipient-assignments-replace-request": RecipientAssignmentsReplaceRequest,
+  "incident-list-query": IncidentListQuery,
+  "incident-list-item": IncidentListItem,
+  "incident-detail": IncidentDetail,
+  "incident-clips-response": IncidentClipsResponse,
+  "contact-view-extension-response": ContactViewExtensionResponse,
   "user-list-item": UserListItem,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
