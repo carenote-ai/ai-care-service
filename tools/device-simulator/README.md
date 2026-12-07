@@ -50,6 +50,7 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 | `--no-realtime` | WebSocket 없이 이벤트만 보냄 |
 | `--config-version <값>` | 이벤트의 설정 버전 |
 | `--count`, `--interval` | `heartbeat` 전용. 횟수(0은 Ctrl+C까지), 간격(초) |
+| `--all-seed-devices` | `heartbeat` 전용. 시드 기기 3대(안방·거실·시뮬레이터)에 각자의 로컬 토큰으로 보냄. `--token`·`--device-id`·`--token-id`와 같이 쓸 수 없고, 접속 주소가 이 컴퓨터일 때만 씀(#297) |
 
 Ctrl+C를 누르면 진행 중인 각본을 멈추고 연결을 닫습니다.
 
@@ -62,6 +63,12 @@ pnpm db:seed                          # 시드 비밀번호 환경변수는 back
 pnpm --filter @ai-care/api dev        # 다른 터미널
 pnpm --filter @ai-care/worker dev     # 다른 터미널: 2차 알림·재확인·119 모의를 진행
 pnpm --filter @ai-care/device-simulator simulate fall --scenario lying
+```
+
+시연 중에는 시드 기기 3대가 모두 heartbeat를 보내야 홈의 대상자가 "정상"으로 보입니다(기기 하나라도 `device.offline_threshold_sec`(180초) 넘게 신호가 없으면 "주의"). 다른 터미널에서 계속 돌려 둡니다(#297).
+
+```bash
+pnpm --filter @ai-care/device-simulator simulate heartbeat --all-seed-devices --count 0
 ```
 
 `--scenario recover`로 바꾸면 재확인 요청 뒤 일어나 사건이 정리되는 흐름을 볼 수 있습니다. 재확인과 119 모의 단계는 워커가 시간 규칙에 따라 진행하므로, 워커 없이 API만 띄우면 1차 알림 단계에서 멈춥니다.

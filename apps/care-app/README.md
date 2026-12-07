@@ -95,7 +95,13 @@ PC 브라우저  http://localhost:5173 ───────────┐
    Remove-NetFirewallRule -DisplayName "care-app dev 5173"
    ```
 
-7. **시뮬레이터 각본:** 감지 앱 없이 낙상 한 번을 흘립니다(`tools/device-simulator/README.md`).
+7. **시드 기기 heartbeat:** 시드 기기 3대(안방·거실·시뮬레이터)가 모두 heartbeat를 보내야 홈의 대상자가 "정상"으로 보입니다. 다른 터미널에 계속 띄워 둡니다(`tools/device-simulator/README.md`).
+
+   ```powershell
+   pnpm --filter @ai-care/device-simulator simulate heartbeat --all-seed-devices --count 0
+   ```
+
+8. **시뮬레이터 각본:** 감지 앱 없이 낙상 한 번을 흘립니다(`tools/device-simulator/README.md`).
 
    ```powershell
    pnpm --filter @ai-care/device-simulator simulate fall --scenario lying
