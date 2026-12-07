@@ -1,0 +1,190 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { WsMessage } from "@ai-care/contracts";
+import { createAuditLog, type DetectionConfig, type Logger } from "@ai-care/shared";
+import { createAuditStore, type schema } from "@ai-care/shared/db";
+import { recordIncidentEvent } from "@ai-care/shared/incident";
+import {
+  countRecheckRejection,
+  isSupersededRecheckRequest,
+  markRecheckVerified,
+  recordFrameForJudgment,
+  startRecheckJudgment,
+  storeLatestFrame,
+  type RedisLike,
+} from "@ai-care/shared/realtime";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { findDevice } from "../devices/device-events.repository.js";
+import type { IncidentModeService } from "./incident-mode.service.js";
+import * as repo from "./repository.js";
+
+// 사건 모드의 좌표(`SKELETON_FRAME`) 받기와 재확인 좌표의 검사 (명세 03 F-DET-07 "재확인 좌표의 검사", 이슈 #101).
+// 재확인 좌표 검사는 `보안 확인 전`(회의1202 27번)입니다. 이슈의 값 그대로 구현했고 확정된 규칙이 아닙니다.
+
+type Db = NodePgDatabase<typeof schema>;
+type SkeletonFrameMessage = Extract<WsMessage, { type: "SKELETON_FRAME" }>;
+
+/**
+ * "같은 폰의 반복 거부"의 횟수. 명세에 숫자가 없고 설정 키도 없어 두 번째 거부부터 보안 이벤트로 남기는 값으로 두었습니다.
+ * 키가 생기면 설정에서 읽습니다(PR 본문 "확인이 필요한 점").
+ */
+export const RECHECK_REPEAT_REJECTION_COUNT = 2;
+
+export type RecheckRejectReason = "TOKEN_INVALID" | "NOT_LINKED_DEVICE" | "REQUEST_ID_MISMATCH" | "REQUEST_ID_MISSING" | "SEQ_NOT_INCREASING" | "STALE_FRAME";
+
+export type FrameOutcome =
+  | { kind: "ACCEPTED"; isRecheck: boolean }
+  | { kind: "IGNORED"; reason: "DEVICE_MISMATCH" | "UNKNOWN_INCIDENT" }
+  | { kind: "REJECTED"; reason: RecheckRejectReason; reissuedRequestId: string | null };
+
+/** 연결을 맺은 기기. 토큰 확인은 연결 때(`AUTH`)와 재확인 좌표를 받을 때마다 합니다. */
+export interface FrameDevice {
+  id: string;
+  recipientId: string;
+  tokenId: string;
+}
+
+export interface RecheckDeps {
+  db: Db;
+  redis: RedisLike;
+  config: Pick<DetectionConfig, "alert">;
+  modes: Pick<IncidentModeService, "publishCommand">;
+  logger: Logger;
+  /** 지금 시각(ms). 받은 시각 10초 검사에 씁니다. */
+  now: () => number;
+}
+
+/** 같은 기기의 같은 기록은 같은 값이라 감사 로그에 한 줄만 남습니다. */
+function derivedUuid(name: string): string {
+  const h = createHash("sha256").update(name).digest("hex");
+  const variant = ((parseInt(h[16] as string, 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+export function createRecheckService(deps: RecheckDeps) {
+  const { db, redis, config, modes, logger } = deps;
+
+  /**
+   * 재확인 요청 번호를 새로 내고 그 대상자의 감지 기기에 `RECHECK_REQUEST`를 보냅니다. 재확인을 시작하는 #105와, 좌표를 거부했을 때의 "새 좌표 요청"이 씁니다.
+   * `expectedCurrent`를 주면 그 번호가 지금 번호일 때만 바꿉니다. 끝난 사건이면 null.
+   */
+  async function issueRecheckRequest(input: { incidentId: string; recipientId: string; traceId: string; expectedCurrent?: string }): Promise<string | null> {
+    const requestId = randomUUID();
+    const changed = await repo.setRecheckRequest(db, input.incidentId, requestId, input.expectedCurrent);
+    if (!changed) {
+      return null;
+    }
+    await startRecheckJudgment(redis, input.incidentId, requestId, changed.previous);
+    const devices = await repo.findRecipientDevices(db, input.recipientId);
+    await modes.publishCommand(
+      devices.map((d) => d.id),
+      { type: "RECHECK_REQUEST", payload: { incidentId: input.incidentId, recheckRequestId: requestId } },
+      input.traceId,
+    );
+    return requestId;
+  }
+
+  /** 거부한 좌표: 판정에 쓰지 않고, 새 좌표를 요청하며, 같은 폰이 반복하면 보안 이벤트(감사 로그 한 줄)로 남깁니다. */
+  async function reject(
+    device: FrameDevice,
+    incident: repo.IncidentModeRow,
+    reason: RecheckRejectReason,
+    traceId: string,
+    options: { mayReissue: boolean },
+  ): Promise<FrameOutcome> {
+    const currentId = incident.recheckRequestId as string;
+    const count = await countRecheckRejection(redis, incident.id, device.id);
+    if (count >= RECHECK_REPEAT_REJECTION_COUNT) {
+      // `eventId`가 요청 번호마다 같아 같은 요청의 거부가 여러 번이어도 한 줄입니다. detail에는 코드와 ID만 넣습니다.
+      await createAuditLog({ store: createAuditStore(db) }).record({
+        action: "DEVICE_RECHECK_REJECTED",
+        actor: { type: "DEVICE", id: device.id },
+        targetId: device.id,
+        result: "FAILURE",
+        detail: { securityEvent: true, incidentId: incident.id, reason, rejectionCount: count },
+        eventId: derivedUuid(`DEVICE_RECHECK_REJECTED:${device.id}:${incident.id}:${currentId}`),
+        traceId,
+      });
+    }
+    let reissuedRequestId: string | null = null;
+    if (options.mayReissue) {
+      reissuedRequestId = await issueRecheckRequest({ incidentId: incident.id, recipientId: incident.recipientId, traceId, expectedCurrent: currentId });
+      if (reissuedRequestId) {
+        await recordIncidentEvent(db, { incidentId: incident.id, kind: "RECHECK_DATA_REJECTED", detail: { reason, deviceId: device.id } });
+      }
+    }
+    logger.warn("재확인 좌표를 받지 않음", { traceId, incidentId: incident.id, deviceId: device.id, reason, rejectionCount: count });
+    return { kind: "REJECTED", reason, reissuedRequestId };
+  }
+
+  return {
+    issueRecheckRequest,
+
+    /** 연결을 맺은 기기가 보낸 `SKELETON_FRAME` 한 건을 처리합니다. */
+    async handleFrame(device: FrameDevice, message: SkeletonFrameMessage): Promise<FrameOutcome> {
+      const frame = message.payload;
+      const traceId = message.traceId;
+      if (frame.deviceId !== device.id) {
+        logger.warn("다른 기기 번호가 실린 좌표를 버림", { traceId, deviceId: device.id });
+        return { kind: "IGNORED", reason: "DEVICE_MISMATCH" };
+      }
+      const incident = await repo.findIncident(db, frame.incidentId);
+      if (!incident || incident.recipientId !== device.recipientId) {
+        logger.warn("연결된 사건이 아닌 좌표를 버림", { traceId, deviceId: device.id });
+        return { kind: "IGNORED", reason: "UNKNOWN_INCIDENT" };
+      }
+
+      const receivedAtMs = deps.now();
+      const isRecheckActive =
+        incident.recheckRequestId !== null && incident.recheckResult === null && incident.status !== "RESOLVED" && incident.status !== "DISMISSED";
+      const store = async (recheckRequestId: string | null): Promise<void> => {
+        const input = {
+          incidentId: incident.id,
+          deviceId: device.id,
+          posture: frame.posture,
+          lm: frame.lm,
+          recheckRequestId,
+          seq: frame.seq,
+          receivedAtMs,
+        };
+        await storeLatestFrame(redis, input);
+        await recordFrameForJudgment(redis, input, { recoveryHoldSec: config.alert.recovery_hold_sec });
+      };
+
+      if (!isRecheckActive) {
+        await store(null);
+        return { kind: "ACCEPTED", isRecheck: false };
+      }
+
+      // 재확인 중: 토큰 → 연결된 폰 → 요청 번호 → 받은 시각 10초 → 순번 순서로 모두 통과해야 판정에 씁니다.
+      const current = incident.recheckRequestId as string;
+      const row = await findDevice(db, device.id);
+      if (!row || row.tokenId !== device.tokenId || row.status !== "ACTIVE" || row.revokedAt !== null) {
+        return reject(device, incident, "TOKEN_INVALID", traceId, { mayReissue: false });
+      }
+      if (row.recipientId !== incident.recipientId) {
+        return reject(device, incident, "NOT_LINKED_DEVICE", traceId, { mayReissue: false });
+      }
+      if (frame.recheckRequestId === null) {
+        // 기기가 아직 `RECHECK_REQUEST`를 받기 전에 보낸 좌표입니다. 쓰지는 않지만 새 요청을 내지도 않습니다(요청이 이미 가는 중).
+        return reject(device, incident, "REQUEST_ID_MISSING", traceId, { mayReissue: false });
+      }
+      if (frame.recheckRequestId !== current) {
+        // 새 요청이 나간 직후에 오는 바로 앞 번호의 좌표는 거부하되 또 요청하지 않습니다.
+        const isInFlight = await isSupersededRecheckRequest(redis, incident.id, frame.recheckRequestId);
+        return reject(device, incident, "REQUEST_ID_MISMATCH", traceId, { mayReissue: !isInFlight });
+      }
+      const sentAtMs = Date.parse(message.ts);
+      if (Number.isNaN(sentAtMs) || Math.abs(receivedAtMs - sentAtMs) > config.alert.recheck_stale_sec * 1000) {
+        return reject(device, incident, "STALE_FRAME", traceId, { mayReissue: true });
+      }
+      if (!(await repo.advanceRecheckSeq(db, incident.id, current, frame.seq))) {
+        return reject(device, incident, "SEQ_NOT_INCREASING", traceId, { mayReissue: true });
+      }
+      await store(current);
+      await markRecheckVerified(redis, incident.id, current);
+      return { kind: "ACCEPTED", isRecheck: true };
+    },
+  };
+}
+
+export type RecheckService = ReturnType<typeof createRecheckService>;

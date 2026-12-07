@@ -4,6 +4,9 @@ import fastifySwaggerUi from "@fastify/swagger-ui";
 import { jsonSchemaTransform } from "fastify-type-provider-zod";
 import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
 import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
+import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
+import type { RealtimeGateway } from "./realtime/gateway.js";
+import { realtimeRoutes } from "./realtime/routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
@@ -11,6 +14,8 @@ export interface BuildAppOptions {
   checkDatabase: () => Promise<void>;
   /** 감지 이벤트 경로(#100)의 의존성. 없으면 그 경로를 등록하지 않습니다(DB 없이 도는 시험). */
   deviceEvents?: DeviceEventsDeps;
+  /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
+  realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -22,7 +27,7 @@ export const DOCS_PATH = "/api/docs";
  * 다른 이슈의 기능은 `/api/v1` 아래 플러그인으로 더합니다.
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
-  const { logger, checkDatabase, deviceEvents } = options;
+  const { logger, checkDatabase, deviceEvents, realtime } = options;
   const app = Fastify({ logger: false });
 
   registerCommon(app, { logger });
@@ -57,6 +62,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       // #82(인증), #90(대상자) 등이 여기에 모듈을 더합니다.
       if (deviceEvents) {
         await v1.register(deviceEventRoutes(deviceEvents));
+      }
+      if (realtime) {
+        await v1.register(realtimeRoutes(realtime.gateway));
+        await v1.register(deviceStateRoutes(realtime.deviceState));
       }
     },
     { prefix: API_PREFIX },

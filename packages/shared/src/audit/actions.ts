@@ -38,6 +38,8 @@ const SPECS = {
   DEVICE_TOKEN_REVOKED: { group: "기기", targetType: "DEVICE" },
   DEVICE_EVENT_TOO_OLD: { group: "기기", targetType: "DEVICE" },
   DEVICE_EVENT_MISMATCH: { group: "기기", targetType: "DEVICE" },
+  // 재확인 좌표의 반복 거부(F-DET-07, 보안 이벤트). 이름은 [제안]이라 팀 확인 전입니다 (#101).
+  DEVICE_RECHECK_REJECTED: { group: "기기", targetType: "DEVICE" },
   // 사건
   INCIDENT_ACTION_RECORDED: { group: "사건", targetType: "INCIDENT" },
   INCIDENT_RESULT_CLASSIFIED: { group: "사건", targetType: "INCIDENT" },
