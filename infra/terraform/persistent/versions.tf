@@ -34,3 +34,4 @@ provider "aws" {
 
 # 계정 ID·ARN을 코드에 하드코딩하지 않고 현재 자격 증명에서 읽습니다.
 data "aws_caller_identity" "current" {}
+
