@@ -1,0 +1,53 @@
+// 화면 시험 도우미: mock 서버와 연결한 앱을 메모리 라우터에 그립니다.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, type RenderResult } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { App } from "../App.js";
+import { createMockServer, createMemoryCookieJar, type CookieJar, type MockServer } from "../mocks/mockServer.js";
+import { createServices } from "../services.js";
+import { SessionProvider, type Services } from "../session/SessionProvider.js";
+import type { RefreshTokenStore } from "../session/refreshTokenStore.js";
+import type { TokenDelivery } from "../api/index.js";
+
+/** 시험용 mock 값. 서버의 실제 설정값(접근 토큰 15분, 갱신 토큰 30일)과 같은 길이일 필요는 없습니다. */
+export const TEST_MOCK = { accessTokenTtlSec: 60, refreshTokenTtlSec: 3600 } as const;
+
+export function memoryRefreshTokenStore(): RefreshTokenStore {
+  let value: string | null = null;
+  return { get: () => value, set: (t) => (value = t), clear: () => (value = null) };
+}
+
+export interface Harness {
+  server: MockServer;
+  services: Services;
+  cookieJar: CookieJar;
+}
+
+export function createHarness(
+  options: { cookieJar?: CookieJar; delivery?: TokenDelivery; refreshTokenStore?: RefreshTokenStore; server?: MockServer; fetch?: typeof fetch } = {},
+): Harness {
+  const cookieJar = options.cookieJar ?? createMemoryCookieJar();
+  const server = options.server ?? createMockServer({ ...TEST_MOCK, cookieJar });
+  const services = createServices({
+    fetch: options.fetch ?? server.fetch,
+    baseUrl: "/api/v1",
+    appVersion: "0.0.0",
+    delivery: options.delivery ?? "COOKIE",
+    refreshTokenStore: options.refreshTokenStore ?? memoryRefreshTokenStore(),
+  });
+  return { server, services, cookieJar };
+}
+
+export function renderApp(path = "/", harness: Harness = createHarness()): RenderResult & { harness: Harness } {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider services={harness.services}>
+        <MemoryRouter initialEntries={[path]}>
+          <App />
+        </MemoryRouter>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  return { ...view, harness };
+}

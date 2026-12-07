@@ -1,0 +1,139 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { NetworkError, type CareApi, type Me } from "../api/index.js";
+import { needsPermissionSetup } from "../config/platform.js";
+import { decideDestination, type BlockReason, type Destination } from "./destination.js";
+import type { SessionManager } from "./SessionManager.js";
+
+export interface Services {
+  api: CareApi;
+  session: SessionManager;
+}
+
+const ServicesContext = createContext<Services | null>(null);
+
+export function useServices(): Services {
+  const services = useContext(ServicesContext);
+  if (!services) throw new Error("ServicesProvider 안에서만 쓸 수 있습니다.");
+  return services;
+}
+
+/**
+ * - `checking`: 앱을 열고 저장된 세션을 확인하는 중 (CM-001)
+ * - `unreachable`: 서버에 닿지 못해 세션을 확인하지 못함 (로그인이 풀린 것이 아님)
+ */
+export type SessionStatus = "checking" | "anonymous" | "authenticated" | "unreachable";
+
+export interface SessionValue {
+  status: SessionStatus;
+  me: Me | null;
+  /** 로그인이 끝난 뒤 처음 갈 곳. 로그인한 상태에서만 있음 */
+  destination: string | null;
+  /** 앞서 들어갈 수 없다고 막은 이유(관리자·정지 계정). 로그인 화면이 안내 문구로 보임 */
+  blocked: BlockReason | null;
+  /** 로그인. 성공하면 갈 곳을, 막히면 그 이유를 돌려줌. 서버 오류는 `ApiError`·`NetworkError`로 던짐 */
+  login(loginId: string, password: string): Promise<Destination>;
+  logout(): Promise<void>;
+  /** 서버에 닿지 못했을 때 세션 확인을 다시 함 */
+  retry(): void;
+}
+
+const SessionContext = createContext<SessionValue | null>(null);
+
+export function useSession(): SessionValue {
+  const value = useContext(SessionContext);
+  if (!value) throw new Error("SessionProvider 안에서만 쓸 수 있습니다.");
+  return value;
+}
+
+interface State {
+  status: SessionStatus;
+  me: Me | null;
+  destination: string | null;
+  blocked: BlockReason | null;
+}
+
+const CHECKING: State = { status: "checking", me: null, destination: null, blocked: null };
+const ANONYMOUS: State = { status: "anonymous", me: null, destination: null, blocked: null };
+
+export function SessionProvider({ services, children }: { services: Services; children: ReactNode }) {
+  const { api, session } = services;
+  const [state, setState] = useState<State>(CHECKING);
+  const [attempt, setAttempt] = useState(0);
+  const loginRunning = useRef(false);
+
+  /** 로그인 직후와 앱을 열 때 공통: 내 정보를 받아 갈 곳을 정하고, 막히면 로그아웃합니다. */
+  const enter = useCallback(
+    async (mustChangePassword: boolean): Promise<Destination> => {
+      const me = await api.getMe();
+      const destination = decideDestination({
+        role: me.role,
+        status: me.status,
+        mustChangePassword,
+        needsPermissionSetup: needsPermissionSetup(),
+      });
+      if (destination.kind === "blocked") {
+        await session.logout().catch(() => {});
+        setState({ ...ANONYMOUS, blocked: destination.reason });
+        return destination;
+      }
+      setState({ status: "authenticated", me, destination: destination.to, blocked: null });
+      return destination;
+    },
+    [api, session],
+  );
+
+  // 앱을 열 때 이어 갈 세션이 있는지 확인합니다(CM-001). PC 브라우저는 쿠키로 갱신을 불러 봅니다.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setState(CHECKING);
+      try {
+        const restored = await session.restore();
+        if (cancelled || loginRunning.current) return;
+        // 임시 비밀번호 여부는 로그인 응답에만 있어 이어 가는 세션에서는 알 수 없습니다(PR 본문 "남은 조건").
+        if (restored) await enter(false);
+        else setState(ANONYMOUS);
+      } catch (error) {
+        if (cancelled) return;
+        setState(error instanceof NetworkError ? { ...CHECKING, status: "unreachable" } : ANONYMOUS);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session, enter, attempt]);
+
+  // 갱신까지 실패해 로그인이 풀렸을 때: 로그인 화면으로 보냅니다(RequireAuth가 원래 화면을 기억해 둠).
+  useEffect(() => session.onSessionLost(() => setState(ANONYMOUS)), [session]);
+
+  const value = useMemo<SessionValue>(
+    () => ({
+      ...state,
+      async login(loginId, password) {
+        loginRunning.current = true;
+        try {
+          const result = await session.login(loginId, password);
+          return await enter(result.mustChangePassword);
+        } finally {
+          loginRunning.current = false;
+        }
+      },
+      async logout() {
+        try {
+          await session.logout();
+        } catch {
+          // 서버의 로그아웃이 실패해도 이 기기에서는 로그인이 풀립니다.
+        }
+        setState(ANONYMOUS);
+      },
+      retry: () => setAttempt((n) => n + 1),
+    }),
+    [state, session, enter],
+  );
+
+  return (
+    <ServicesContext.Provider value={services}>
+      <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+    </ServicesContext.Provider>
+  );
+}

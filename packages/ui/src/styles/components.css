@@ -242,3 +242,119 @@ button.cn-band {
 :root[data-cn-text="large"] .cn-actions .krds-btn:first-child {
   grid-column: 1 / 3;
 }
+
+/* ---------- 목록 세 상태, 403 안내 (명세 01장 10) ---------- */
+.cn-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--krds-gap-5);
+  padding: var(--krds-padding-9) var(--krds-padding-6);
+  text-align: center;
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-body);
+}
+.cn-state > .cn-alert {
+  width: 100%;
+  text-align: left;
+}
+.cn-state .svg-icon {
+  background-color: currentColor;
+}
+.cn-spin {
+  animation: cn-spin 1s linear infinite;
+}
+@keyframes cn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn-spin {
+    animation: none;
+  }
+}
+
+/* ---------- 비밀번호 보기 전환 ---------- */
+.cn-password {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--krds-gap-2);
+}
+.cn-password > .form-group {
+  width: 100%;
+}
+.cn-password .krds-btn .svg-icon {
+  background-color: currentColor;
+}
+
+/* ---------- 화면 틀 (모바일 기준, PC에서는 가운데 또는 왼쪽 메뉴) ----------
+ * 틀 너비 --cn-frame-width와 왼쪽 메뉴 너비 --cn-sidenav-width는 KRDS 토큰에 없는 값입니다.
+ * 토큰 원본(theme.json)에 올리는 일은 PR 본문에 남겼습니다.
+ */
+:root {
+  --cn-frame-width: 48rem;
+  --cn-sidenav-width: 22rem;
+}
+.cn-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--cn-page);
+  color: var(--cn-fg);
+  font-size: var(--cn-fs-body);
+}
+.cn-shell-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--cn-frame-width);
+  min-width: 0;
+  margin: 0 auto;
+}
+.cn-shell-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--krds-gap-6);
+  padding: var(--krds-padding-6);
+}
+.cn-shell-body.centered {
+  justify-content: center;
+}
+.cn-shell > .cn-tabbar {
+  position: sticky;
+  bottom: 0;
+}
+@media (min-width: 768px) {
+  .cn-shell.has-nav {
+    flex-direction: row;
+  }
+  .cn-shell.has-nav > .cn-tabbar {
+    order: -1;
+    position: sticky;
+    top: 0;
+    flex-direction: column;
+    justify-content: flex-start;
+    width: var(--cn-sidenav-width);
+    height: 100dvh;
+    padding: var(--krds-padding-6) 0;
+    border-top: 0;
+    border-right: var(--cn-line) solid var(--cn-divider);
+  }
+  .cn-shell.has-nav > .cn-tabbar .cn-tab {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--krds-gap-3);
+    border-top: 0;
+    padding: var(--krds-padding-4) var(--krds-padding-6);
+    font-size: var(--cn-fs-body);
+  }
+  :root[data-krds-mode="high-contrast"] .cn-shell.has-nav > .cn-tabbar .cn-tab[aria-current] {
+    border-top-color: transparent;
+    box-shadow: inset var(--krds-number-2) 0 0 var(--cn-primary-line);
+  }
+}

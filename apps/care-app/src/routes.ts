@@ -1,0 +1,23 @@
+// 화면 경로. 화면 ID는 명세 05장입니다. 아직 만들지 않은 화면은 경로 자리만 둡니다(자리 화면이 대신 보임).
+export const ROUTES = {
+  start: "/", // CM-001
+  login: "/login", // CM-010
+  newPassword: "/password/new", // CM-011 (화면은 #163)
+  signupCareWorker: "/signup/care", // CM-020
+  signupGuardian: "/signup/guardian", // CM-021
+  terms: "/terms", // CM-022
+  pendingApproval: "/pending", // CM-030 (화면은 #87)
+  permissions: "/permissions", // CM-040 (화면은 #97)
+  myInfo: "/me", // CM-060
+  careWorkerHome: "/cw", // CW-010
+  visitLogs: "/cw/visit-logs", // CW-040
+  newVisitLog: "/cw/visit-logs/new", // CW-020
+  pdfUpload: "/cw/pdf", // CW-030
+  socialWorkerHome: "/sw", // SW-010
+  socialWorkerReports: "/sw/reports", // SW-020
+  guardianHome: "/gd", // GD-010
+  guardianReports: "/gd/reports", // GD-030
+  incidents: "/incidents", // ST-030
+  incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
+  reportChat: "/chat", // CM-070
+} as const;
