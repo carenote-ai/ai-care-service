@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, NetworkError, type CareApi, type Me } from "../api/index.js";
 import { needsPermissionSetup } from "../config/platform.js";
@@ -32,6 +33,8 @@ export interface SessionValue {
   mustChangePassword: boolean;
   /** 앞서 들어갈 수 없다고 막은 이유(관리자·정지 계정). 로그인 화면이 안내 문구로 보임 */
   blocked: BlockReason | null;
+  /** 사용자가 직접 로그아웃해 로그인이 풀렸는지. 이때는 로그인 뒤 원래 화면으로 돌아가지 않고 갈 곳으로 감 */
+  loggedOut: boolean;
   /** 로그인. 성공하면 갈 곳을, 막히면 그 이유를 돌려줌. 서버 오류는 `ApiError`·`NetworkError`로 던짐 */
   login(loginId: string, password: string): Promise<Destination>;
   logout(): Promise<void>;
@@ -53,16 +56,30 @@ interface State {
   destination: string | null;
   mustChangePassword: boolean;
   blocked: BlockReason | null;
+  loggedOut: boolean;
 }
 
-const CHECKING: State = { status: "checking", me: null, destination: null, mustChangePassword: false, blocked: null };
-const ANONYMOUS: State = { status: "anonymous", me: null, destination: null, mustChangePassword: false, blocked: null };
+const CHECKING: State = { status: "checking", me: null, destination: null, mustChangePassword: false, blocked: null, loggedOut: false };
+const ANONYMOUS: State = { status: "anonymous", me: null, destination: null, mustChangePassword: false, blocked: null, loggedOut: false };
 
 export function SessionProvider({ services, children }: { services: Services; children: ReactNode }) {
   const { api, session } = services;
+  const queryClient = useQueryClient();
   const [state, setState] = useState<State>(CHECKING);
   const [attempt, setAttempt] = useState(0);
   const loginRunning = useRef(false);
+
+  /**
+   * 로그인이 풀릴 때(로그아웃, 갱신 실패, 들어갈 수 없는 계정): 앞 사람이 받은 서버 자료(대상자 목록 등)를 지웁니다.
+   * 같은 기기에서 다음 사람이 로그인했을 때 앞 사람의 자료가 캐시에서 먼저 보이지 않게 하려는 것입니다.
+   */
+  const signOut = useCallback(
+    (next: State) => {
+      queryClient.clear();
+      setState(next);
+    },
+    [queryClient],
+  );
 
   /** 로그인 직후와 앱을 열 때 공통: 내 정보를 받아 갈 곳을 정하고, 막히면 로그아웃합니다. */
   const enter = useCallback(
@@ -76,13 +93,13 @@ export function SessionProvider({ services, children }: { services: Services; ch
       });
       if (destination.kind === "blocked") {
         await session.logout().catch(() => {});
-        setState({ ...ANONYMOUS, blocked: destination.reason });
+        signOut({ ...ANONYMOUS, blocked: destination.reason });
         return destination;
       }
-      setState({ status: "authenticated", me, destination: destination.to, mustChangePassword, blocked: null });
+      setState({ status: "authenticated", me, destination: destination.to, mustChangePassword, blocked: null, loggedOut: false });
       return destination;
     },
-    [api, session],
+    [api, session, signOut],
   );
 
   // 앱을 열 때 이어 갈 세션이 있는지 확인합니다(CM-001). PC 브라우저는 쿠키로 갱신을 불러 봅니다.
@@ -108,7 +125,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
   }, [session, enter, attempt]);
 
   // 갱신까지 실패해 로그인이 풀렸을 때: 로그인 화면으로 보냅니다(RequireAuth가 원래 화면을 기억해 둠).
-  useEffect(() => session.onSessionLost(() => setState(ANONYMOUS)), [session]);
+  useEffect(() => session.onSessionLost(() => signOut(ANONYMOUS)), [session, signOut]);
 
   const value = useMemo<SessionValue>(
     () => ({
@@ -129,11 +146,11 @@ export function SessionProvider({ services, children }: { services: Services; ch
         } catch {
           // 서버의 로그아웃이 실패해도 이 기기에서는 로그인이 풀립니다.
         }
-        setState(ANONYMOUS);
+        signOut({ ...ANONYMOUS, loggedOut: true });
       },
       retry: () => setAttempt((n) => n + 1),
     }),
-    [state, session, enter],
+    [state, session, enter, signOut],
   );
 
   return (

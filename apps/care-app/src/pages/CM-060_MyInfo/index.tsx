@@ -49,7 +49,7 @@ export function MyInfo() {
         <dl>
           <Row label="이름">{me.name}</Row>
           <Row label="역할">{ROLE_LABELS[me.role]}</Row>
-          <Row label="소속 기관">{me.organizationName ?? "-"}</Row>
+          <Row label="소속 기관">{me.agencyName ?? "-"}</Row>
           <Row label="권한 상태">
             {/* 알림·절전 제외·방해 금지 예외는 #124의 네이티브 기능으로 읽습니다. PC 브라우저에서는 확인하지 않습니다. */}
             {isNativeShell() ? "확인 중" : "앱에서 확인합니다"}

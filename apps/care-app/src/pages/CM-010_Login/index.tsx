@@ -5,6 +5,7 @@ import { ApiError, NetworkError } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
 import { BLOCK_MESSAGES } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
+import { StartScreen } from "../CM-001_Start/StartScreen.js";
 
 /** 로그인 실패를 화면 문구로 바꿉니다(명세 CM-010 4번). ID와 비밀번호 중 무엇이 틀렸는지는 알려 주지 않습니다. */
 export function loginErrorMessage(error: unknown): string {
@@ -48,6 +49,9 @@ export function Login() {
     const back = isHome(destination) && from ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : destination;
     return <Navigate to={back} replace />;
   }
+  // 앱을 열 때의 세션 확인이 끝나기 전에는 로그인 폼을 보이지 않습니다. 확인과 로그인이 겹치면 확인 쪽의 늦은 결과가
+  // 방금 받은 접근 토큰을 지우거나 새 비밀번호 설정(CM-011) 여부를 덮어쓸 수 있습니다.
+  if (status === "checking") return <StartScreen />;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();

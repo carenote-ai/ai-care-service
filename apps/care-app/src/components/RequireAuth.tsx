@@ -8,10 +8,11 @@ import { StartScreen } from "../pages/CM-001_Start/StartScreen.js";
  * 승인 대기·반려 계정은 `CM-030`만, 임시 비밀번호 계정은 `CM-011`만 볼 수 있습니다. 서버가 요청마다 권한을 다시 확인하므로 이 문은 편의일 뿐입니다.
  */
 export function RequireAuth() {
-  const { status, me, mustChangePassword } = useSession();
+  const { status, me, mustChangePassword, loggedOut } = useSession();
   const location = useLocation();
   if (status === "checking" || status === "unreachable") return <StartScreen />;
-  if (status === "anonymous" || !me) return <Navigate to={ROUTES.login} replace state={{ from: location }} />;
+  // 직접 로그아웃한 경우에는 원래 화면을 넘기지 않습니다. 다음에 로그인하는 사람은 자기 갈 곳(홈 등)으로 갑니다.
+  if (status === "anonymous" || !me) return <Navigate to={ROUTES.login} replace state={loggedOut ? null : { from: location }} />;
   if ((me.status === "PENDING" || me.status === "REJECTED") && location.pathname !== ROUTES.pendingApproval) {
     return <Navigate to={ROUTES.pendingApproval} replace />;
   }
