@@ -2,7 +2,7 @@
 # 밤 삭제를 순서대로 한 번에 합니다(SPEC-gitops "아침·밤 순서", 인프라 1.2). 나중에 ci 모듈 워크플로가 --yes 로 그대로 부릅니다.
 #   1. 루트 앱 자동 동기화 끔: selfHeal 이 켜져 있으면 지운 하위 앱을 루트 앱이 바로 다시 만듦
 #   2. Ingress 를 가진 앱 삭제: LB Controller 가 살아 있을 때 지워야 ALB 가 지워짐
-#   3. ALB·대상 그룹·LB Controller 보안 그룹이 0개가 될 때까지 기다림
+#   3. ALB·대상 그룹·LB Controller 보안 그룹이 0개가 될 때까지 기다림, 남은 Retain PV 의 PVC 삭제
 #   4. 루트 앱 삭제(finalizer 로 하위 앱과 리소스까지 지움)
 #   5. terraform destroy(ephemeral)
 #   6. RDS 중지(--keep-rds 면 건너뜀)
@@ -101,6 +101,15 @@ if $cluster_up && kubectl get crd applications.argoproj.io >/dev/null 2>&1; then
   # 3. ALB·대상 그룹·보안 그룹 정리 대기(LB Controller 가 지움)
   log "3. LB Controller 가 만든 AWS 리소스 정리 대기"
   wait_until 600 "ALB·대상 그룹·보안 그룹 삭제" lbc_resources_gone
+
+  # 3-1. Retain PV 에 묶인 PVC 삭제. StatefulSet(Prometheus)이 만든 PVC 는 앱을 지워도 남아,
+  #      PV 의 pv-protection 때문에 PV 를 가진 앱(monitoring-base)과 루트 앱 삭제가 멈춤(12/7).
+  #      Retain 이라 EBS 볼륨과 데이터는 남음
+  retain_claims=$(kubectl get pv -o jsonpath='{range .items[?(@.spec.persistentVolumeReclaimPolicy=="Retain")]}{.spec.claimRef.namespace}/{.spec.claimRef.name}{"\n"}{end}')
+  for claim in $retain_claims; do
+    log "3-1. Retain PV 의 PVC 삭제: ${claim}"
+    kubectl -n "${claim%%/*}" delete pvc "${claim#*/}" --ignore-not-found --wait=false
+  done
 
   # 4. 루트 앱 삭제
   if kubectl -n argocd get application root >/dev/null 2>&1; then
