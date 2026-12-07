@@ -25,3 +25,15 @@ export {
 } from "./http/pagination.js";
 export { registerCommon, resolveTraceId, TRACE_HEADER, type RegisterCommonOptions } from "./http/register.js";
 export * from "./config/index.js";
+export {
+  awsKms,
+  createFieldCipher,
+  FIELD_PURPOSES,
+  FieldCipherError,
+  PURPOSE_POLICY,
+  type CipherService,
+  type FieldCipher,
+  type FieldCipherOptions,
+  type FieldPurpose,
+  type KmsLike,
+} from "./crypto/field-cipher.js";

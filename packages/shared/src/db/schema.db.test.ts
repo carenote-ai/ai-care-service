@@ -1,0 +1,399 @@
+// 마이그레이션과 제약을 실제 PostgreSQL로 확인합니다 (#79 완료 조건).
+// `TEST_DB_URL`이 없으면 건너뜁니다. 로컬 실행 방법은 packages/shared/db/README.md.
+import { randomBytes, randomUUID } from "node:crypto";
+import { eq, getTableName, is } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createFieldCipher } from "../crypto/field-cipher.js";
+import { loadMigrations, migrateDown, migrateUp } from "./migrate.js";
+import * as schema from "./schema/index.js";
+import { createTempDatabase, pgErrorCode, TEST_DB_URL, type TempDatabase } from "./test-db.js";
+
+const tables = (Object.values(schema) as unknown[]).filter((v) => is(v, PgTable)) as PgTable[];
+
+/** Drizzle 타입 이름을 PostgreSQL `format_type` 이름으로 맞춥니다. */
+const pgTypeName = (type: string) => (type === "time" ? "time without time zone" : type);
+
+describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
+  let tmp: TempDatabase;
+  let db: NodePgDatabase<typeof schema>;
+
+  beforeAll(async () => {
+    tmp = await createTempDatabase(TEST_DB_URL as string);
+    db = drizzle(tmp.pool, { schema });
+  });
+  afterAll(async () => {
+    await tmp?.drop();
+  });
+
+  const publicTables = async () =>
+    (
+      await tmp.pool.query<{ table_name: string }>(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
+      )
+    ).rows.map((r) => r.table_name);
+
+  describe("마이그레이션", () => {
+    it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
+      const migrations = await loadMigrations();
+      expect(migrations.map((m) => m.name)).toEqual(["202612071208_initial_schema"]);
+
+      expect(await migrateUp(tmp.pool)).toEqual(["202612071208_initial_schema"]);
+      expect(await publicTables()).toHaveLength(32);
+      expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
+
+      expect(await migrateDown(tmp.pool)).toEqual(["202612071208_initial_schema"]);
+      expect(await publicTables()).toEqual([]);
+      const fns = await tmp.pool.query("SELECT 1 FROM pg_proc WHERE proname IN ('set_updated_at', 'reject_row_change')");
+      expect(fns.rowCount).toBe(0);
+
+      expect(await migrateUp(tmp.pool)).toEqual(["202612071208_initial_schema"]);
+      expect(await publicTables()).toHaveLength(32);
+    });
+  });
+
+  describe("Drizzle 스키마와 SQL이 같다", () => {
+    it("표 목록이 같다", async () => {
+      expect(await publicTables()).toEqual(tables.map((t) => getTableName(t)).sort());
+    });
+
+    it("컬럼 이름·타입·null 허용이 같다", async () => {
+      const { rows } = await tmp.pool.query<{ table_name: string; column_name: string; type: string; is_nullable: string }>(
+        `SELECT c.table_name, c.column_name, format_type(a.atttypid, a.atttypmod) AS type, c.is_nullable
+           FROM information_schema.columns c
+           JOIN pg_attribute a ON a.attrelid = ('public.' || c.table_name)::regclass AND a.attname = c.column_name
+          WHERE c.table_schema = 'public'`,
+      );
+      const actual = rows.map((r) => `${r.table_name}.${r.column_name} ${r.type}${r.is_nullable === "NO" ? " not null" : ""}`).sort();
+      const expected = tables
+        .flatMap((t) => {
+          const c = getTableConfig(t);
+          return c.columns.map((col) => `${c.name}.${col.name} ${pgTypeName(col.getSQLType())}${col.notNull ? " not null" : ""}`);
+        })
+        .sort();
+      expect(actual).toEqual(expected);
+    });
+
+    it("상태 컬럼의 허용 값 제약이 contracts의 enum 값과 같다", async () => {
+      const { rows } = await tmp.pool.query<{ name: string; def: string }>(
+        "SELECT conname AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE contype = 'c' AND connamespace = 'public'::regnamespace",
+      );
+      const defs = new Map(rows.map((r) => [r.name, r.def]));
+      let checked = 0;
+      for (const t of tables) {
+        const c = getTableConfig(t);
+        for (const col of c.columns) {
+          const allowed = (col as { enumValues?: string[] }).enumValues;
+          if (!allowed?.length) continue;
+          const def = defs.get(`${c.name}_${col.name}_check`);
+          expect(def, `${c.name}.${col.name}`).toBeDefined();
+          const inDb = [...(def ?? "").matchAll(/'([^']+)'::text/g)].map((m) => m[1]).sort();
+          expect(inDb, `${c.name}.${col.name}`).toEqual([...allowed].sort());
+          checked++;
+        }
+      }
+      expect(checked).toBeGreaterThan(40);
+    });
+  });
+
+  // ── 고정 데이터 ──────────────────────────────────────────────────────────
+  const cipher = createFieldCipher({ kind: "local", service: "api", key: randomBytes(32) });
+
+  async function agency() {
+    const [row] = await db
+      .insert(schema.agencies)
+      .values({ sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" })
+      .returning();
+    return row!;
+  }
+
+  async function user(agencyId: string, role: "CARE_WORKER" | "SOCIAL_WORKER" = "CARE_WORKER") {
+    const [row] = await db
+      .insert(schema.users)
+      .values({
+        loginId: `user-${randomUUID()}`,
+        passwordHash: "argon2id$test",
+        name: "테스트 담당자",
+        phoneEnc: await cipher.encrypt("phone", "010-0000-0000"),
+        role,
+        status: "ACTIVE",
+        agencyId,
+        termsVersion: "v1",
+        termsAgreedAt: new Date(),
+      })
+      .returning();
+    return row!;
+  }
+
+  async function recipient(agencyId: string, plain = { address: "어딘가 1-1", phone: "010-1111-2222", contacts: "[]", health: "고혈압" }) {
+    const [row] = await db
+      .insert(schema.recipients)
+      .values({
+        recipientCode: `R-${randomUUID()}`,
+        name: "테스트 대상자",
+        birthDate: "1940-01-01",
+        gender: "F",
+        addressRegion: "서울특별시 종로구 테스트동",
+        addressDetailEnc: await cipher.encrypt("address", plain.address),
+        phoneEnc: await cipher.encrypt("phone", plain.phone),
+        agencyId,
+        careGroup: "GENERAL",
+        benefitType: "BASIC",
+        isSpecializedSupport: false,
+        serviceStartDate: "2026-12-01",
+        emergencyContactsEnc: await cipher.encrypt("contact", plain.contacts),
+        healthNotesEnc: await cipher.encrypt("health", plain.health),
+        sleepStart: "22:00",
+        sleepEnd: "06:00",
+        isGuardianAlertEnabled: true,
+        status: "ACTIVE",
+      })
+      .returning();
+    return row!;
+  }
+
+  async function device(recipientId: string) {
+    const [row] = await db
+      .insert(schema.devices)
+      .values({ recipientId, location: "BEDROOM", label: "안방", status: "ACTIVE", tokenId: randomUUID(), appVersion: "0.1.0" })
+      .returning();
+    return row!;
+  }
+
+  type IncidentStatus = (typeof schema.incidents.$inferInsert)["status"];
+  async function incident(recipientId: string, status: IncidentStatus, overrides: Partial<typeof schema.incidents.$inferInsert> = {}) {
+    const [row] = await db
+      .insert(schema.incidents)
+      .values({
+        displayNo: `FALL-20261207-${randomUUID().slice(0, 8)}`,
+        recipientId,
+        type: "FALL",
+        status,
+        escalationMode: "CHAIN",
+        isTest: true,
+        traceId: randomUUID(),
+        sourceEventId: randomUUID(),
+        detectedAt: new Date(),
+        receivedAt: new Date(),
+        ...overrides,
+      })
+      .returning();
+    return row!;
+  }
+
+  async function world() {
+    const a = await agency();
+    const u = await user(a.id);
+    const r = await recipient(a.id);
+    return { a, u, r };
+  }
+
+  describe("유일 제약 (7장 5)", () => {
+    it("incidents.source_event_id", async () => {
+      const { r } = await world();
+      const sourceEventId = randomUUID();
+      await incident(r.id, "RESOLVED", { sourceEventId });
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { sourceEventId }))).toBe("23505");
+    });
+
+    it("incidents.display_no", async () => {
+      const { r } = await world();
+      await incident(r.id, "RESOLVED", { displayNo: "FALL-20261207-0001" });
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { displayNo: "FALL-20261207-0001" }))).toBe("23505");
+    });
+
+    it("대상자별로 NOTIFYING_1ST·NOTIFYING_2ND 사건은 하나만 만들 수 있다", async () => {
+      const { r } = await world();
+      await incident(r.id, "NOTIFYING_1ST");
+      expect(await pgErrorCode(incident(r.id, "NOTIFYING_2ND"))).toBe("23505");
+      expect(await pgErrorCode(incident(r.id, "NOTIFYING_1ST"))).toBe("23505");
+    });
+
+    it("회복 확인 대기·119 전환·종료 사건은 진행 중 사건 제약에서 빠진다", async () => {
+      const { r } = await world();
+      await incident(r.id, "RECOVERY_PENDING");
+      await incident(r.id, "ESCALATED_119");
+      await incident(r.id, "RESOLVED");
+      await incident(r.id, "NOTIFYING_1ST");
+      // 다른 대상자는 따로 셉니다.
+      const other = await recipient(r.agencyId);
+      await incident(other.id, "NOTIFYING_1ST");
+    });
+
+    it("incident_actions.client_request_id", async () => {
+      const { u, r } = await world();
+      const inc = await incident(r.id, "RESOLVED");
+      const action = { incidentId: inc.id, userId: u.id, actionType: "ON_SITE" as const, clientRequestId: randomUUID(), actedAt: new Date() };
+      await db.insert(schema.incidentActions).values(action);
+      expect(await pgErrorCode(db.insert(schema.incidentActions).values(action))).toBe("23505");
+    });
+
+    it("emergency_calls.incident_id", async () => {
+      const { r } = await world();
+      const inc = await incident(r.id, "ESCALATED_119");
+      const enc = await createFieldCipher({ kind: "local", service: "worker", key: randomBytes(32) }).encrypt("emergency_call", "{}");
+      const call = { incidentId: inc.id, trigger: "NO_RESPONSE" as const, payloadEnc: enc };
+      await db.insert(schema.emergencyCalls).values(call);
+      expect(await pgErrorCode(db.insert(schema.emergencyCalls).values(call))).toBe("23505");
+    });
+
+    it("live_rooms.incident_id", async () => {
+      const { r } = await world();
+      const inc = await incident(r.id, "RESOLVED");
+      const room = { incidentId: inc.id, roomName: randomUUID(), openedAt: new Date(), expiresAt: new Date(), isVideoEnabled: false };
+      await db.insert(schema.liveRooms).values(room);
+      expect(await pgErrorCode(db.insert(schema.liveRooms).values(room))).toBe("23505");
+    });
+
+    it("processed_messages.idempotency_key", async () => {
+      const row = { idempotencyKey: `ESCALATION_TIMER:${randomUUID()}`, messageType: "ESCALATION_TIMER" };
+      await db.insert(schema.processedMessages).values(row);
+      expect(await pgErrorCode(db.insert(schema.processedMessages).values(row))).toBe("23505");
+    });
+
+    it("notification_events (notification_id, status)", async () => {
+      const { u, r } = await world();
+      const inc = await incident(r.id, "RESOLVED");
+      const [n] = await db
+        .insert(schema.notifications)
+        .values({ userId: u.id, type: "INCIDENT_STEP", channel: "EMERGENCY", incidentId: inc.id, step: 1, status: "SENT", title: "t", body: "b" })
+        .returning();
+      const ev = { notificationId: n!.id, status: "DELIVERED" as const, occurredAt: new Date(), source: "APP" as const };
+      await db.insert(schema.notificationEvents).values(ev);
+      expect(await pgErrorCode(db.insert(schema.notificationEvents).values(ev))).toBe("23505");
+      await db.insert(schema.notificationEvents).values({ ...ev, status: "READ" });
+    });
+
+    it("recipient_assignments: 대상자마다 1차·2차는 1명씩, 같은 담당자는 한 번", async () => {
+      const { a, u, r } = await world();
+      const u2 = await user(a.id);
+      const u3 = await user(a.id);
+      await db.insert(schema.recipientAssignments).values({ recipientId: r.id, userId: u.id, alertPriority: 1 });
+      expect(await pgErrorCode(db.insert(schema.recipientAssignments).values({ recipientId: r.id, userId: u2.id, alertPriority: 1 }))).toBe("23505");
+      expect(await pgErrorCode(db.insert(schema.recipientAssignments).values({ recipientId: r.id, userId: u.id, alertPriority: null }))).toBe("23505");
+      await db.insert(schema.recipientAssignments).values({ recipientId: r.id, userId: u2.id, alertPriority: 2 });
+      // 알림 순서가 없는 담당자는 여럿일 수 있습니다.
+      await db.insert(schema.recipientAssignments).values({ recipientId: r.id, userId: u3.id, alertPriority: null });
+      expect(await pgErrorCode(db.insert(schema.recipientAssignments).values({ recipientId: r.id, userId: (await user(a.id)).id, alertPriority: 3 }))).toBe(
+        "23514",
+      );
+    });
+
+    it("reports (type, recipient_id, report_date)", async () => {
+      const { r } = await world();
+      const report = { type: "DAILY" as const, recipientId: r.id, reportDate: "2026-12-07", status: "GENERATING" as const, isTest: true };
+      await db.insert(schema.reports).values(report);
+      expect(await pgErrorCode(db.insert(schema.reports).values(report))).toBe("23505");
+    });
+
+    it("reports.incident_id", async () => {
+      const { r } = await world();
+      const inc = await incident(r.id, "RESOLVED");
+      const report = { type: "INCIDENT" as const, recipientId: r.id, incidentId: inc.id, status: "GENERATING" as const, isTest: true };
+      await db.insert(schema.reports).values(report);
+      expect(await pgErrorCode(db.insert(schema.reports).values(report))).toBe("23505");
+    });
+
+    it("activity_batches (device_id, hour_start)", async () => {
+      const { r } = await world();
+      const d = await device(r.id);
+      const batch = { deviceId: d.id, recipientId: r.id, hourStart: new Date("2026-12-07T01:00:00Z"), buckets: [] };
+      await db.insert(schema.activityBatches).values(batch);
+      expect(await pgErrorCode(db.insert(schema.activityBatches).values(batch))).toBe("23505");
+    });
+
+    it("audit_logs.event_id", async () => {
+      const log = { eventId: randomUUID(), actorType: "SYSTEM" as const, action: "TEST", result: "OK", occurredAt: new Date() };
+      await db.insert(schema.auditLogs).values(log);
+      expect(await pgErrorCode(db.insert(schema.auditLogs).values(log))).toBe("23505");
+    });
+
+    it("job_runs (job_name, run_date)", async () => {
+      const run = { jobName: "daily-report", runDate: "2026-12-07", startedAt: new Date() };
+      await db.insert(schema.jobRuns).values(run);
+      expect(await pgErrorCode(db.insert(schema.jobRuns).values(run))).toBe("23505");
+    });
+
+    it("users.login_id, recipients.recipient_code, push_tokens.fcm_token", async () => {
+      const { u, r } = await world();
+      expect(await pgErrorCode(db.update(schema.users).set({ loginId: u.loginId }).where(eq(schema.users.id, (await user(r.agencyId)).id)))).toBe("23505");
+      expect(
+        await pgErrorCode(db.update(schema.recipients).set({ recipientCode: r.recipientCode }).where(eq(schema.recipients.id, (await recipient(r.agencyId)).id))),
+      ).toBe("23505");
+      const token = { userId: u.id, fcmToken: randomUUID(), platform: "android", isNotificationEnabled: true, isEmergencyChannelEnabled: true };
+      await db.insert(schema.pushTokens).values(token);
+      expect(await pgErrorCode(db.insert(schema.pushTokens).values(token))).toBe("23505");
+    });
+  });
+
+  describe("허용 값 제약", () => {
+    it("상태 컬럼에 enum 밖의 값을 넣으면 실패한다", async () => {
+      const { r } = await world();
+      const inc = await incident(r.id, "RESOLVED");
+      const bad = "DETECTED"; // 쓰지 않는 상태 (풀스택 결정 2026-12-04)
+      expect(await pgErrorCode(tmp.pool.query("UPDATE incidents SET status = $1 WHERE id = $2", [bad, inc.id]))).toBe("23514");
+      expect(await pgErrorCode(tmp.pool.query("UPDATE incidents SET timer_phase = 'REALERT' WHERE id = $1", [inc.id]))).toBe("23514");
+      expect(await pgErrorCode(tmp.pool.query("UPDATE users SET role = 'ROOT' WHERE agency_id = $1", [r.agencyId]))).toBe("23514");
+    });
+
+    it("푸시 토큰과 보고서 전달은 수신자를 정확히 하나만 가진다", async () => {
+      const { u, r } = await world();
+      const token = { fcmToken: randomUUID(), platform: "android", isNotificationEnabled: true, isEmergencyChannelEnabled: true };
+      expect(await pgErrorCode(db.insert(schema.pushTokens).values(token))).toBe("23514");
+      expect(await pgErrorCode(db.insert(schema.pushTokens).values({ ...token, userId: u.id, recipientDeviceId: randomUUID() }))).toBe("23514");
+      const [rep] = await db.insert(schema.reports).values({ type: "DAILY", recipientId: r.id, reportDate: "2026-12-06", status: "APPROVED", isTest: true }).returning();
+      const delivery = { reportId: rep!.id, audience: "AGENCY" as const, channel: "EMAIL" as const, status: "PENDING" as const };
+      expect(await pgErrorCode(db.insert(schema.reportDeliveries).values(delivery))).toBe("23514");
+      await db.insert(schema.reportDeliveries).values({ ...delivery, agencyId: r.agencyId });
+    });
+  });
+
+  describe("암호화 컬럼", () => {
+    it("_enc 컬럼에 평문이 저장되지 않고, 같은 purpose로만 되돌릴 수 있다", async () => {
+      const plain = { address: "테스트로 123 101동 202호", phone: "010-9876-5432", contacts: '[{"name":"보호자","phone":"010-1357-2468"}]', health: "당뇨, 고혈압" };
+      const a = await agency();
+      const r = await recipient(a.id, plain);
+      const { rows } = await tmp.pool.query<Record<string, string>>(
+        "SELECT address_detail_enc, phone_enc, emergency_contacts_enc, health_notes_enc FROM recipients WHERE id = $1",
+        [r.id],
+      );
+      const raw = JSON.stringify(rows[0]);
+      for (const value of [plain.address, plain.phone, "010-1357-2468", "당뇨", "123"]) expect(raw).not.toContain(value);
+      expect(await cipher.decrypt("address", rows[0]!.address_detail_enc!)).toBe(plain.address);
+      expect(await cipher.decrypt("contact", rows[0]!.emergency_contacts_enc!)).toBe(plain.contacts);
+      await expect(cipher.decrypt("phone", rows[0]!.address_detail_enc!)).rejects.toThrow();
+    });
+  });
+
+  describe("지우지 않는 표", () => {
+    it("사건·알림·보고서·감사 로그는 삭제할 수 없고 감사 로그는 고칠 수 없다", async () => {
+      const { r } = await world();
+      const inc = await incident(r.id, "RESOLVED");
+      expect(await pgErrorCode(db.delete(schema.incidents).where(eq(schema.incidents.id, inc.id)))).toBe("23001");
+      const eventId = randomUUID();
+      await db.insert(schema.auditLogs).values({ eventId, actorType: "SYSTEM", action: "TEST", result: "OK", occurredAt: new Date() });
+      expect(await pgErrorCode(db.update(schema.auditLogs).set({ result: "CHANGED" }).where(eq(schema.auditLogs.eventId, eventId)))).toBe("23001");
+      expect(await pgErrorCode(db.delete(schema.auditLogs).where(eq(schema.auditLogs.eventId, eventId)))).toBe("23001");
+    });
+
+    it("updated_at은 수정할 때 DB 시각으로 바뀐다", async () => {
+      const { r } = await world();
+      const inc = await incident(r.id, "NOTIFYING_1ST");
+      await tmp.pool.query("UPDATE incidents SET updated_at = '2000-01-01Z' WHERE id = $1", [inc.id]);
+      const { rows } = await tmp.pool.query<{ updated_at: Date }>("SELECT updated_at FROM incidents WHERE id = $1", [inc.id]);
+      expect(rows[0]!.updated_at.getUTCFullYear()).toBeGreaterThan(2000);
+    });
+  });
+
+  describe("색인 (7장 5)", () => {
+    it("주기 점검·목록·중복 판정·아웃박스 색인이 있다", async () => {
+      const { rows } = await tmp.pool.query<{ indexname: string; indexdef: string }>("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'");
+      const byName = new Map(rows.map((r) => [r.indexname, r.indexdef]));
+      expect(byName.get("incidents_timer_due_at_open_idx")).toContain("WHERE (status <> ALL");
+      expect(byName.get("incidents_recipient_id_detected_at_idx")).toContain("(recipient_id, detected_at)");
+      expect(byName.get("visit_logs_recipient_id_visit_date_idx")).toContain("(recipient_id, visit_date)");
+      expect(byName.get("outbox_messages_unpublished_idx")).toContain("WHERE (published_at IS NULL)");
+    });
+  });
+});
