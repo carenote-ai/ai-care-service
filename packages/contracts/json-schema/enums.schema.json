@@ -1,0 +1,384 @@
+{
+  "$id": "ai-care/contracts/enums.schema.json",
+  "title": "enums",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "IncidentStatus": {
+      "type": "string",
+      "enum": [
+        "NOTIFYING_1ST",
+        "NOTIFYING_2ND",
+        "RECOVERY_PENDING",
+        "ESCALATED_119",
+        "RESOLVED",
+        "DISMISSED"
+      ]
+    },
+    "NotificationStatus": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "SENT",
+        "DELIVERED",
+        "READ",
+        "ACTED",
+        "FAILED"
+      ]
+    },
+    "ActionType": {
+      "type": "string",
+      "enum": [
+        "FALSE_ALARM",
+        "ON_SITE",
+        "CALL_119",
+        "ESCALATE_CHAIN"
+      ]
+    },
+    "ReportStatus": {
+      "type": "string",
+      "enum": [
+        "GENERATING",
+        "PENDING_REVIEW",
+        "APPROVED",
+        "REJECTED",
+        "DELIVERED",
+        "DELIVERY_FAILED"
+      ]
+    },
+    "Role": {
+      "type": "string",
+      "enum": [
+        "CARE_WORKER",
+        "SOCIAL_WORKER",
+        "GUARDIAN",
+        "ADMIN",
+        "RECIPIENT"
+      ]
+    },
+    "IncidentType": {
+      "type": "string",
+      "enum": [
+        "FALL",
+        "HELP_REQUEST",
+        "LYING_LONG"
+      ]
+    },
+    "EscalationMode": {
+      "type": "string",
+      "enum": [
+        "CHAIN",
+        "CONFIRM_ONLY",
+        "DIRECT_119"
+      ]
+    },
+    "EscalationPhase": {
+      "type": "string",
+      "enum": [
+        "READ",
+        "ACTION",
+        "RECHECK",
+        "UNOBSERVED",
+        "CALL_HOLD",
+        "RECOVERY_RENOTICE",
+        "CALL_RETRY",
+        "CAP_DEFERRED",
+        "DISPATCH_CHECK",
+        "CLOSE_CHECK",
+        "HELP_GRACE"
+      ]
+    },
+    "CloseMethod": {
+      "type": "string",
+      "enum": [
+        "SCREEN_ONLY",
+        "PHONE",
+        "VISIT",
+        "SELF_CONFIRM",
+        "CALL_119",
+        "NEW_INCIDENT"
+      ]
+    },
+    "PostureSummary": {
+      "type": "string",
+      "enum": [
+        "LYING",
+        "SIT_OR_STAND",
+        "NOT_VISIBLE"
+      ]
+    },
+    "IncidentOutcome": {
+      "type": "string",
+      "enum": [
+        "REAL_FALL",
+        "FALSE_ALARM",
+        "OTHER"
+      ]
+    },
+    "FalseAlarmReason": {
+      "type": "string",
+      "enum": [
+        "SIT_OR_LIE",
+        "PICK_UP",
+        "CAMERA_BLOCKED",
+        "OTHER"
+      ]
+    },
+    "RecheckResult": {
+      "type": "string",
+      "enum": [
+        "DANGER_PERSISTS",
+        "RECOVERED",
+        "UNKNOWN"
+      ]
+    },
+    "EmergencyCallTrigger": {
+      "type": "string",
+      "enum": [
+        "NO_RESPONSE",
+        "PUSH_FAILED",
+        "MANUAL",
+        "HELP_REQUEST",
+        "UNOBSERVED"
+      ]
+    },
+    "Posture": {
+      "type": "string",
+      "enum": [
+        "STANDING",
+        "SITTING",
+        "LYING",
+        "UNKNOWN"
+      ]
+    },
+    "LyingRule": {
+      "type": "string",
+      "enum": [
+        "FLOOR",
+        "NON_BEDROOM",
+        "DAYTIME",
+        "SLEEP_BEDROOM",
+        "AFTER_RECOVERY"
+      ]
+    },
+    "CameraLocation": {
+      "type": "string",
+      "enum": [
+        "BEDROOM",
+        "LIVING_ROOM",
+        "ENTRANCE",
+        "KITCHEN",
+        "OTHER"
+      ]
+    },
+    "UserStatus": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "ACTIVE",
+        "REJECTED",
+        "SUSPENDED"
+      ]
+    },
+    "RecipientStatus": {
+      "type": "string",
+      "enum": [
+        "PREPARING",
+        "ACTIVE",
+        "INACTIVE"
+      ]
+    },
+    "DeviceStatus": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "REVOKED"
+      ]
+    },
+    "NotificationChannel": {
+      "type": "string",
+      "enum": [
+        "EMERGENCY",
+        "GENERAL"
+      ]
+    },
+    "NotificationType": {
+      "type": "string",
+      "enum": [
+        "INCIDENT_STEP",
+        "INCIDENT_GUARDIAN",
+        "INCIDENT_UNOBSERVED",
+        "INCIDENT_RECOVERED",
+        "INCIDENT_NO_RESPONSE",
+        "INCIDENT_LATE_RECORD",
+        "INCIDENT_NOT_RESUMED",
+        "INCIDENT_CLOSE_CHECK",
+        "INCIDENT_ESCALATED_119",
+        "EMERGENCY_CALL_FAILED",
+        "INCIDENT_CLOSED",
+        "DISPATCH_CHECK",
+        "CONTACT_VIEW_ENDING",
+        "SELF_CHECK",
+        "LYING_CHECK",
+        "REPORT_PENDING",
+        "REPORT_REJECTED",
+        "REPORT_DELIVERED",
+        "VISIT_FLAG",
+        "DEVICE_OFFLINE",
+        "DOCUMENT_EXTRACTED",
+        "ACCOUNT_APPROVED",
+        "SESSION_EXPIRING",
+        "ASSIGNMENT_CHANGED",
+        "VISIT_LOG_CHANGED"
+      ]
+    },
+    "VisitLogStatus": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "CONFIRMED",
+        "SUPERSEDED",
+        "CANCELLED"
+      ]
+    },
+    "VisitLogSource": {
+      "type": "string",
+      "enum": [
+        "FORM",
+        "PDF"
+      ]
+    },
+    "DocumentStatus": {
+      "type": "string",
+      "enum": [
+        "UPLOADED",
+        "EXTRACTING",
+        "EXTRACTED",
+        "FAILED"
+      ]
+    },
+    "ReportType": {
+      "type": "string",
+      "enum": [
+        "DAILY",
+        "INCIDENT"
+      ]
+    },
+    "ReportAudience": {
+      "type": "string",
+      "enum": [
+        "INTERNAL",
+        "AGENCY",
+        "GUARDIAN"
+      ]
+    },
+    "DeliveryChannel": {
+      "type": "string",
+      "enum": [
+        "APP_PUSH",
+        "EMAIL"
+      ]
+    },
+    "DeliveryStatus": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "DELIVERED",
+        "DELIVERY_FAILED"
+      ]
+    },
+    "CareGroup": {
+      "type": "string",
+      "enum": [
+        "INTENSIVE",
+        "GENERAL",
+        "POST_DISCHARGE"
+      ]
+    },
+    "BenefitType": {
+      "type": "string",
+      "enum": [
+        "BASIC",
+        "NEAR_POOR",
+        "GENERAL"
+      ]
+    },
+    "ChatAnswerType": {
+      "type": "string",
+      "enum": [
+        "ANSWERED",
+        "NOT_FOUND",
+        "AGGREGATE_REDIRECT",
+        "LLM_UNAVAILABLE"
+      ]
+    },
+    "CallHoldReason": {
+      "type": "string",
+      "enum": [
+        "DAILY_CAP",
+        "MISMATCH",
+        "DISPATCH_NO_REPLY"
+      ]
+    },
+    "IncidentEventKind": {
+      "type": "string",
+      "enum": [
+        "STEP_CHANGED",
+        "RECHECK",
+        "RECHECK_DATA_REJECTED",
+        "UNOBSERVED",
+        "CALL_HOLD",
+        "RECOVERED",
+        "RESUMED",
+        "LATE_RECORD",
+        "HELP_REQUESTED",
+        "SELF_CHECK",
+        "DISPATCH_CHECK",
+        "CLOSE_CHECK",
+        "CONTACT_VIEW_EXTENDED",
+        "ESCALATED_119",
+        "CALL_ACCEPTED",
+        "CALL_FAILED",
+        "MODE_STARTED",
+        "MODE_STOPPED",
+        "REOPENED"
+      ]
+    }
+  },
+  "required": [
+    "IncidentStatus",
+    "NotificationStatus",
+    "ActionType",
+    "ReportStatus",
+    "Role",
+    "IncidentType",
+    "EscalationMode",
+    "EscalationPhase",
+    "CloseMethod",
+    "PostureSummary",
+    "IncidentOutcome",
+    "FalseAlarmReason",
+    "RecheckResult",
+    "EmergencyCallTrigger",
+    "Posture",
+    "LyingRule",
+    "CameraLocation",
+    "UserStatus",
+    "RecipientStatus",
+    "DeviceStatus",
+    "NotificationChannel",
+    "NotificationType",
+    "VisitLogStatus",
+    "VisitLogSource",
+    "DocumentStatus",
+    "ReportType",
+    "ReportAudience",
+    "DeliveryChannel",
+    "DeliveryStatus",
+    "CareGroup",
+    "BenefitType",
+    "ChatAnswerType",
+    "CallHoldReason",
+    "IncidentEventKind"
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "$id": "ai-care/contracts/daily-report-llm-output.schema.json",
+  "title": "daily-report-llm-output",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "summaryLine": {
+      "type": "string"
+    },
+    "visitLogSummaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "visitLogId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "visitLogId",
+          "text"
+        ]
+      }
+    },
+    "anomalyTexts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INCIDENT_TODAY",
+              "HEALTH_ABNORMAL",
+              "MEDICATION_MISSED",
+              "MEAL_SKIPPED",
+              "EMOTION_CONCERN",
+              "CALL_UNANSWERED",
+              "VOICE_ABNORMAL",
+              "SPECIAL_NOTE",
+              "LOW_UPTIME",
+              "AI_GENERATION_FAILED",
+              "LYING_DOUBLED"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "text",
+          "basis"
+        ]
+      }
+    },
+    "recommendations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "text",
+          "basis"
+        ]
+      }
+    }
+  },
+  "required": [
+    "summaryLine",
+    "visitLogSummaries",
+    "anomalyTexts",
+    "recommendations"
+  ]
+}

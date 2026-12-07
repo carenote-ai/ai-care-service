@@ -1,2 +1,9 @@
-// 형식·enum·오류 코드는 #77이 채웁니다. 이 파일은 빈 골격입니다.
-export {};
+// @ai-care/contracts: 스키마·메시지·enum·오류 코드의 단일 기준 (규약 1장).
+// 하위 경로(`@ai-care/contracts/enums` 등)로도 가져올 수 있습니다.
+export * from "./common.js";
+export * from "./enums/index.js";
+export * from "./errors/index.js";
+export * from "./messages/index.js";
+export * from "./data/index.js";
+export * from "./visit-log/index.js";
+export { JSON_SCHEMAS, toJsonSchemas } from "./json-schema.js";

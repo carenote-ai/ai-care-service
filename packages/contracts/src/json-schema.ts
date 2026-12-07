@@ -1,0 +1,48 @@
+// JSON Schema로 내보낼 형식의 목록. 감지 앱(Kotlin)과 평가 세트는 내보낸 파일을 씁니다(규약 1장).
+// 파일은 `pnpm --filter @ai-care/contracts schemas`로 `json-schema/`에 다시 만듭니다. 테스트가 파일이 최신인지 확인합니다.
+import { z } from "zod";
+import { ENUMS } from "./enums/index.js";
+import { ErrorCode, ErrorResponse } from "./errors/index.js";
+import { DeviceEvent, SkeletonClip } from "./messages/index.js";
+import { FcmDeviceCommandData, FcmNotificationData } from "./messages/fcm.js";
+import { QueueMessage } from "./messages/sqs.js";
+import { WsMessage } from "./messages/websocket.js";
+import { ChatAnswer, ChatLlmOutput } from "./data/chat.js";
+import { Mock119Message } from "./data/mock-119.js";
+import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
+import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
+import { VISIT_LOG_SCHEMA_VERSION, VisitLogFields } from "./visit-log/index.js";
+
+/** 파일 이름(확장자 없음) → 스키마. */
+export const JSON_SCHEMAS: Record<string, z.ZodType> = {
+  "device-event": DeviceEvent,
+  "skeleton-clip": SkeletonClip,
+  "queue-message": QueueMessage,
+  "ws-message": WsMessage,
+  "fcm-notification-data": FcmNotificationData,
+  "fcm-device-command-data": FcmDeviceCommandData,
+  "error-code": ErrorCode,
+  "error-response": ErrorResponse,
+  "daily-report-content": DailyReportContent,
+  "incident-report-content": IncidentReportContent,
+  "daily-report-llm-output": DailyReportLlmOutput,
+  "guardian-llm-output": GuardianLlmOutput,
+  "dashboard-item": DashboardItem,
+  "home-summary": HomeSummary,
+  "timeline-entry": TimelineEntry,
+  "mock-119-message": Mock119Message,
+  "chat-llm-output": ChatLlmOutput,
+  "chat-answer": ChatAnswer,
+  "visit-log": VisitLogFields,
+  enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
+};
+
+/** 파일 이름 → JSON Schema 객체. 날짜·시각은 문자열 형식(`format`)으로 나옵니다. */
+export function toJsonSchemas(): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [name, schema] of Object.entries(JSON_SCHEMAS)) {
+    const json = z.toJSONSchema(schema, { target: "draft-2020-12", unrepresentable: "any", io: "input" }) as Record<string, unknown>;
+    out[name] = { $id: `ai-care/contracts/${name}.schema.json`, title: name, ...(name === "visit-log" ? { version: VISIT_LOG_SCHEMA_VERSION } : {}), ...json };
+  }
+  return out;
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "안부확인 기록 visitLog (초안)",
-  "version": "0.1-draft",
+  "version": "0.2-draft",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -106,6 +106,12 @@
         "NONE",
         "PRESENT",
         null
+      ]
+    },
+    "addressConfirmed": {
+      "type": [
+        "boolean",
+        "null"
       ]
     },
     "memo": {

@@ -1,0 +1,18 @@
+{
+  "$id": "ai-care/contracts/fcm-device-command-data.schema.json",
+  "title": "fcm-device-command-data",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "command": {
+      "type": "string",
+      "enum": [
+        "CHECK_STATE"
+      ]
+    }
+  },
+  "required": [
+    "command"
+  ],
+  "additionalProperties": {}
+}

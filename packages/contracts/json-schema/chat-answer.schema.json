@@ -1,0 +1,98 @@
+{
+  "$id": "ai-care/contracts/chat-answer.schema.json",
+  "title": "chat-answer",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "answerType": {
+      "type": "string",
+      "enum": [
+        "ANSWERED",
+        "NOT_FOUND",
+        "AGGREGATE_REDIRECT",
+        "LLM_UNAVAILABLE"
+      ]
+    },
+    "sentences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "sourceNos": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "required": [
+          "text",
+          "sourceNos"
+        ],
+        "additionalProperties": {}
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "no": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reportId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reportType": {
+            "type": "string",
+            "enum": [
+              "DAILY",
+              "INCIDENT"
+            ]
+          },
+          "reportDate": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "section": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sectionName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "no",
+          "reportId",
+          "reportType",
+          "reportDate",
+          "section",
+          "sectionName"
+        ],
+        "additionalProperties": {}
+      }
+    },
+    "statisticsLink": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "answerType",
+    "sentences",
+    "sources",
+    "statisticsLink"
+  ],
+  "additionalProperties": {}
+}

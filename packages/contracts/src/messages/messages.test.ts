@@ -1,0 +1,160 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { without } from "../test-helpers.js";
+import { DeviceEvent, DeviceEventType } from "./device-events.js";
+import { FcmNotificationData } from "./fcm.js";
+import { LANDMARK_COUNT, POSE_LANDMARKS, SkeletonClip } from "./skeleton.js";
+import { idempotencyKey, MESSAGE_VERSIONS, MessageType, PushSendMessage, QueueMessage } from "./sqs.js";
+import { WsMessage, WsMessageType } from "./websocket.js";
+
+const id = () => randomUUID();
+const at = "2026-12-08T14:32:10+09:00";
+const lm = Array.from({ length: LANDMARK_COUNT }, () => [0.5, 0.5, 0.9]);
+const clip = { fps: 15, startAt: at, frames: [{ t: 0, posture: "STANDING", lm }] };
+
+describe("좌표 형식 (skeleton.ts)", () => {
+  it("관절은 33개이고 이름이 겹치지 않는다", () => {
+    expect(LANDMARK_COUNT).toBe(33);
+    expect(new Set(POSE_LANDMARKS).size).toBe(33);
+  });
+
+  it("관절 수가 다르거나 좌표가 0~1 밖이면 거부한다", () => {
+    expect(SkeletonClip.safeParse(clip).success).toBe(true);
+    expect(SkeletonClip.safeParse({ ...clip, frames: [{ t: 0, posture: "STANDING", lm: lm.slice(1) }] }).success).toBe(false);
+    expect(SkeletonClip.safeParse({ ...clip, frames: [{ t: 0, posture: "STANDING", lm: [[1.2, 0, 0], ...lm.slice(1)] }] }).success).toBe(false);
+  });
+
+  it("옛 형식(schemaVersion·landmarkModel 없음)도 읽는다", () => {
+    expect(SkeletonClip.parse(clip).schemaVersion).toBeUndefined();
+  });
+});
+
+describe("기기 이벤트", () => {
+  const envelope = { eventId: id(), occurredAt: at, sentAt: at, configVersion: "2026-12-01.1" };
+
+  it("HELP_REQUESTED는 없다 (도움 요청은 POST /help-requests)", () => {
+    expect(DeviceEventType.options).not.toContain("HELP_REQUESTED");
+    expect(DeviceEvent.safeParse({ ...envelope, type: "HELP_REQUESTED", payload: {} }).success).toBe(false);
+  });
+
+  it("FALL_DETECTED를 읽고, 모르는 키는 남겨 둔다", () => {
+    const event = {
+      ...envelope,
+      type: "FALL_DETECTED",
+      futureField: 1,
+      payload: {
+        confirmedAt: at,
+        score: 82,
+        features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, torsoAngleChangeSec: 1.2, boxRatioFlipped: true, stillSec: 31 },
+        clip,
+      },
+    };
+    const parsed = DeviceEvent.parse(event);
+    expect(parsed.type).toBe("FALL_DETECTED");
+    expect(parsed).toHaveProperty("futureField", 1);
+  });
+
+  it("공통 봉투에 sentAt·configVersion이 없으면 거부한다", () => {
+    expect(DeviceEvent.safeParse({ ...without(envelope, "sentAt"), type: "LYING_DETECTED", payload: { rule: "FLOOR", lyingSince: at, stillSec: 600, clip } }).success).toBe(false);
+  });
+
+  it("HEARTBEAT의 fcmToken은 선택이다", () => {
+    const payload = {
+      batteryPct: 80,
+      isCharging: true,
+      temperatureC: 31.5,
+      appVersion: "0.1.0",
+      actualFps: 14.8,
+      isCameraOk: true,
+      isWsConnected: true,
+      lastMotionAt: null,
+      isTooDark: false,
+      deviceTime: at,
+      pendingEventCount: 0,
+    };
+    expect(DeviceEvent.safeParse({ ...envelope, type: "HEARTBEAT", payload }).success).toBe(true);
+    expect(DeviceEvent.safeParse({ ...envelope, type: "HEARTBEAT", payload: { ...payload, pendingEventCount: -1 } }).success).toBe(false);
+  });
+});
+
+describe("SQS 메시지", () => {
+  const base = { messageId: id(), version: 1, traceId: "trace-1234", incidentId: id(), createdAt: at };
+
+  it("모든 종류에 버전이 있다", () => {
+    expect(Object.keys(MESSAGE_VERSIONS).sort()).toEqual([...MessageType.options].sort());
+  });
+
+  it("중복 방지 키에 메시지 종류가 들어간다", () => {
+    const incidentId = "i-1";
+    expect(idempotencyKey.pushSend("n-1")).toBe("PUSH_SEND:n-1");
+    expect(idempotencyKey.escalationTimer(incidentId, 1, "READ")).toBe("ESCALATION_TIMER:i-1:1:READ");
+    expect(idempotencyKey.escalationTimer(incidentId, 2, "CALL_HOLD")).toBe("ESCALATION_TIMER:i-1:2:CALL_HOLD");
+    expect(idempotencyKey.reportGenerateDaily("r-1", "2026-12-07", 1)).toBe("REPORT_GENERATE:DAILY:r-1:2026-12-07:1");
+    expect(idempotencyKey.reportIndex("rp-1", 2, "INTERNAL", null)).toBe("REPORT_INDEX:rp-1:2:INTERNAL:-");
+    expect(idempotencyKey.reportIndex("rp-1", 2, "GUARDIAN", "g-1")).toBe("REPORT_INDEX:rp-1:2:GUARDIAN:g-1");
+  });
+
+  it("PUSH_SEND의 step은 1·2·null만 받는다", () => {
+    const notificationId = id();
+    const message = (step: unknown) => ({
+      ...base,
+      type: "PUSH_SEND",
+      idempotencyKey: idempotencyKey.pushSend(notificationId),
+      payload: { notificationId, step, target: "ASSIGNEE" },
+    });
+    expect(PushSendMessage.safeParse(message(1)).success).toBe(true);
+    expect(PushSendMessage.safeParse(message(null)).success).toBe(true);
+    expect(PushSendMessage.safeParse(message(3)).success).toBe(false);
+  });
+
+  it("ESCALATION_TIMER의 phase는 EscalationPhase만 받는다", () => {
+    const incidentId = id();
+    const message = (phase: string) => ({
+      ...base,
+      incidentId,
+      type: "ESCALATION_TIMER",
+      idempotencyKey: `ESCALATION_TIMER:${incidentId}:1:${phase}`,
+      payload: { step: 1, phase, seq: 0, dueAt: at },
+    });
+    expect(QueueMessage.safeParse(message("HELP_GRACE")).success).toBe(true);
+    expect(QueueMessage.safeParse(message("REALERT")).success).toBe(false);
+  });
+
+  it("REPORT_GENERATE는 일일과 사건 두 모양을 읽는다", () => {
+    const daily = { reportType: "DAILY", recipientId: id(), date: "2026-12-07", revision: 1 };
+    const incident = { reportType: "INCIDENT", incidentId: id(), revision: 1 };
+    for (const payload of [daily, incident]) {
+      expect(QueueMessage.safeParse({ ...base, type: "REPORT_GENERATE", idempotencyKey: "k", payload }).success).toBe(true);
+    }
+  });
+});
+
+describe("WebSocket 메시지", () => {
+  const ws = (type: string, payload: unknown) => ({ type, ts: at, traceId: "trace-1234", payload });
+
+  it("규약 7-2의 종류가 모두 있다", () => {
+    expect(WsMessageType.options).toEqual(
+      expect.arrayContaining(["AUTH", "AUTH_RESULT", "INCIDENT_MODE_START", "INCIDENT_MODE_STOP", "SUBSCRIBE", "UNSUBSCRIBE", "LIVE_CLOSED", "RECHECK_REQUEST"]),
+    );
+  });
+
+  it("SKELETON_FRAME은 recheckRequestId·seq를 싣는다", () => {
+    const payload = { incidentId: id(), deviceId: id(), posture: "LYING", lm, recheckRequestId: id(), seq: 3 };
+    expect(WsMessage.safeParse(ws("SKELETON_FRAME", payload)).success).toBe(true);
+    expect(WsMessage.safeParse(ws("SKELETON_FRAME", without(payload, "seq"))).success).toBe(false);
+  });
+
+  it("INCIDENT_UPDATED는 isNew를 싣는다", () => {
+    const payload = { incidentId: id(), status: "NOTIFYING_1ST", step: 1, isNew: true, updatedAt: at };
+    expect(WsMessage.safeParse(ws("INCIDENT_UPDATED", payload)).success).toBe(true);
+    expect(WsMessage.safeParse(ws("INCIDENT_UPDATED", { ...payload, status: "DETECTED" })).success).toBe(false);
+  });
+});
+
+describe("FCM 데이터", () => {
+  it("이름·주소 같은 키 없이 알림 데이터를 읽는다", () => {
+    const data = { notificationId: id(), type: "INCIDENT_STEP", channel: "EMERGENCY", ackToken: "k3", incidentId: id(), recipientId: id() };
+    expect(FcmNotificationData.safeParse(data).success).toBe(true);
+    expect(FcmNotificationData.safeParse({ ...data, type: "INCIDENT_REALERT" }).success).toBe(false);
+  });
+});

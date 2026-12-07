@@ -1,11 +1,14 @@
-// 공통 오류. 코드 목록의 원본은 `packages/contracts/errors`(#77)이고, 그 전까지 이 세 개만 상수로 둡니다.
-// #77이 contracts/errors를 만들면 이 값을 거기서 가져오게 바꿉니다.
+// 공통 오류. 코드·HTTP 상태·기본 문장의 원본은 `@ai-care/contracts`의 `ERRORS`(명세 1장 9)입니다.
+import { ERRORS, type ErrorCode } from "@ai-care/contracts/errors";
+
+const pick = <const C extends ErrorCode>(code: C) => ({ code, ...ERRORS[code] });
+
+/** 오류 처리기와 `/ready`가 직접 쓰는 코드. 값은 contracts에서 가져옵니다. */
 export const COMMON_ERRORS = {
-  VALIDATION_FAILED: { code: "VALIDATION_FAILED", httpStatus: 400, message: "입력값을 확인해 주세요." },
-  RESOURCE_NOT_FOUND: { code: "RESOURCE_NOT_FOUND", httpStatus: 404, message: "요청한 대상을 찾을 수 없습니다." },
-  INTERNAL_ERROR: { code: "INTERNAL_ERROR", httpStatus: 500, message: "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요." },
-  // `/ready` 전용. 명세 01장 9의 오류 코드 표에 없는 값이라 PR 본문에 남깁니다(#77에서 정함).
-  SERVICE_NOT_READY: { code: "SERVICE_NOT_READY", httpStatus: 503, message: "서비스가 아직 준비되지 않았습니다." },
+  VALIDATION_FAILED: pick("VALIDATION_FAILED"),
+  RESOURCE_NOT_FOUND: pick("RESOURCE_NOT_FOUND"),
+  INTERNAL_ERROR: pick("INTERNAL_ERROR"),
+  SERVICE_NOT_READY: pick("SERVICE_NOT_READY"),
 } as const;
 
 export type CommonErrorCode = keyof typeof COMMON_ERRORS;
@@ -23,9 +26,10 @@ export class AppError extends Error {
   }
 }
 
-export function appErrorOf(code: CommonErrorCode, details: unknown = null, message?: string): AppError {
-  const base = COMMON_ERRORS[code];
-  return new AppError(base.code, base.httpStatus, message ?? base.message, details);
+/** contracts의 오류 코드로 `AppError`를 만듭니다. HTTP 상태와 기본 문장은 목록의 값입니다. */
+export function appErrorOf(code: ErrorCode, details: unknown = null, message?: string): AppError {
+  const base = ERRORS[code];
+  return new AppError(code, base.httpStatus, message ?? base.message, details);
 }
 
 export interface FieldIssue {
