@@ -1,4 +1,4 @@
-# 상세 기능 명세서 (초안 v0.18)
+# 상세 기능 명세서 (초안 v0.19)
 
 - 작성일: 2026-11-30
 - 갱신: 2026-11-30 v0.2. `009`(상시 운영), `010`(큐 메시지 완료 기준과 DLQ 처리 범위), `006` A7 정정(Discord 수신자)을 반영했습니다. 기준은 main `09f79c7`입니다.
@@ -19,6 +19,7 @@
 - 갱신: 2026-12-06 v0.16. 이슈 초안을 GitHub에 올리기 시작하면서 풀스택이 추천값으로 정한 빈틈 G-103~G-115 13개를 `[제안]`으로 넣었습니다(부록 B 232~244번). 로컬 Compose와 명령 이름, 환경변수 이름, 로거가 가리는 키, 토큰 형식과 갱신 토큰 전달, 비밀번호 해시, 잠금 응답의 `retryAfterSec`, 로그인 만료 알림의 설정 키 `auth.refresh_expiring_notice_day`, 기기 보안 이벤트를 남기는 곳, 서버 최종 확인의 세부, 사건 표시 번호, 밀린 낙상 기록의 처리가 주요 내용입니다. 명세 안 모순 L9(기기 이벤트의 테스트 여부)를 부록 B 끝 "팀 결정 필요" 표에 더했고, v0.15 검토에서 나온 작은 고침(부록 B 192번의 근거 기능, 1장 4-1 전이 표의 주체 칸, 6장 열람 연장 응답, 꼬리표 바로 뒤에 붙은 새 문장 6곳)을 반영했습니다. 공통 규약, `config/detection.yaml`, `.claude/workflow.md`는 고치지 않았습니다(부록 C·D). "인프라 확인 전" 2개(232·234번), 보안 파트 검토 대상(235~238·241번), 보안 회신 대기 1개(242번)가 남아 있습니다. 기능과 화면의 수는 그대로입니다.
 - 갱신: 2026-12-06 v0.17. 부록 B 끝 "팀 결정 필요" 표의 여덟 건(L1, L3~L9)을 풀스택이 정해 본문의 두 곳을 맞췄습니다(부록 B 245~252번). 전화번호 열람의 감사 로그는 사건 대응 화면에서만, p95 10초는 감지 이벤트 전송 시각부터, 영상에 동의하지 않은 대상자의 열람 토큰은 200과 `video: null`(1장 9의 403 `LIVE_CONSENT_REQUIRED`는 뺌), 근거 ID가 입력에 없는 LLM 문장은 그 문장만 버림, 섀도 판정 Job은 새 판정용 뷰 `ml_shadow_incidents`를 읽음, 회복 통보는 대상자 폰과 보호자도 받음, 늦게 도착한 낙상 기록은 받은 즉시 사건 행을 만들고 재확인이 앉음·섬이면 닫음, 기기 이벤트의 테스트 여부는 서버가 정함. L1·L3~L5·L7~L9는 이미 있던 두 문장 가운데 한쪽으로 맞춘 것이고, L6만 새 뷰를 더했습니다. "인프라 확인 전"으로 남겨 둔 2개(232·234번)는 12/4 인프라 답변(`docs/04-infra/풀스택_질문_답변_1204.md` 9번·4번)으로 이미 정해져 있어 표시를 고쳤습니다. 남은 확인: 247번(보안 문서 `개인정보_처리_기준.md` 3.2는 403으로 적음), 249번(인프라에 뷰와 Job 계정 권한을 알림). 기능과 화면의 수는 그대로입니다.
 - 갱신: 2026-12-07 v0.18. 인프라의 12/6 요청 답변(`docs/04-infra/풀스택_요청_답변_1206.md`)과 이슈 #216 회신으로 정해진 것을 반영했습니다(부록 B 253~257번). ML Job 계정 `ml_job`과 Grafana 읽기 계정 `grafana_ro`는 인프라의 `db-init` Job이 만들고 권한은 앱 마이그레이션의 `GRANT`로 겁니다(127번을 고침). 자동 학습은 `ml-train`의 매시 점검으로 돕니다. pgvector 확장은 RDS에서 `db-init`이 켜고 앱은 0.8.0 기능까지만 씁니다. APK는 main 브랜치 워크플로가 S3에 올리고 `https://carenote-ai.cloud/download/care-app/latest.apk`에서 받습니다. 앱 버전 값의 형식(`주.부.수`)은 명세에 없던 것을 풀스택이 정했습니다(257번). "인프라 확인 전" 표시 일곱 곳(5장 `CM-091`, 7장 4-9 두 곳, 8장 네 곳)을 거뒀습니다. 남은 확인: 257번(규약 PR, 팀원 승인), RDS가 주는 pgvector 버전(인프라가 RDS 첫 기동 때 알림). 기능과 화면의 수는 그대로입니다.
+- 갱신: 2026-12-07 v0.19. 12/7에 병합된 구현 PR #229(#80 운영 알림), #230(#81 감사 로그), #231(#85 아웃박스), #232·#233(#83 로그인·홈)이 명세에 이름이 없어 지은 이름과 값을 `[제안]`으로 올렸습니다(부록 B 258~269번). 감사 로그 동작 코드 39개와 대상 종류, `result` 값 `SUCCESS`·`FAILURE`, "늦게 기록됨"의 `detail` 키, 비상 기록 줄의 칸과 옮기는 명령, 비상 기록의 설정 키 `audit.fallback_save_timeout_sec`·`audit.fallback_alert_interval_min`, 운영 알림의 환경변수 `OPS_ALERT_PROVIDER`·`DISCORD_OPS_WEBHOOK_URL`과 종류 코드 17개·중복 방지 키, 운영 알림 "3번"의 뜻(처음 포함 3번), SQS 고정 값 4개를 설정 키로 두지 않는 것, 로그인 응답의 `accountStatus`와 `COOKIE`일 때의 `refreshToken: null`, `GET /users/me`의 `agencyName`·`hasAlertAssignment`·`mustChangePassword`가 주요 내용입니다. 이름은 코드가 기준이고 새로 짓지 않았습니다. 비상 기록 규칙(2초, 적용 범위)과 웹훅 주소 관리 방법은 보안 확인 전 그대로입니다. 남은 확인: 258·259·263번(규약 PR, 팀원 승인), 262번(설정 PR #81), 268·269번(contracts PR #82), 266번(1장 5 "숫자는 설정 파일에만"의 예외). 기능과 화면의 수는 그대로입니다.
 - 상태: **초안**. 팀 검토 전입니다. 미결 항목은 12/1에 팀장이 모두 기본값으로 정했습니다(부록 B). 보안·인프라·공통 규약에 걸친 값은 해당 담당의 확인이 남아 있습니다. 12/1 팀 회의에서 부록 B의 보안·인프라 항목을 검토했고 그 결과를 v0.9에 넣었습니다. 12/2 회의와 12/3 팀장 확인의 결과는 v0.10에 넣었고, 팀 공유 전입니다.
 - 대상 서비스: AI 돌봄 서비스 (가칭 AI 안심돌봄 리포트). 카메라 폰으로 독거 어르신의 낙상을 감지해 담당자·보호자에게 단계별 알림을 보내고, 생활지원사 입력과 활동 데이터로 보고서를 자동 생성합니다.
 - 쓰임: ① 화면 와이어프레임의 입력 ② 기능별 GitHub 이슈의 원본 ③ 구현할 때의 기준. 공통 규약 13장이 말하는 "기능 명세서"가 이 문서입니다.
@@ -702,6 +703,23 @@
 | 256 | APK 배포 | main 브랜치의 워크플로가 S3 버킷에 `care-app/<versionCode>.apk`와 `care-app/latest.apk`를 올림(감지 앱은 `detect-app/`). 앱 버전 값이 든 파일이 바뀐 커밋과 수동 실행으로 돌고, 같은 `versionCode`가 있으면 올리지 않음. 버킷 이름·역할은 Actions Variables `APK_BUCKET_NAME`·`APK_UPLOAD_ROLE_ARN`, 서명 키는 Secrets `ANDROID_KEYSTORE_BASE64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_PASSWORD`·`CARE_APP_KEY_ALIAS`·`DETECT_APP_KEY_ALIAS`. 받는 주소는 `https://carenote-ai.cloud/download/care-app/latest.apk`이고 FE nginx의 `/download/`가 버킷으로 넘김(버킷 주소는 `APK_BUCKET_HOST`). 최소 지원 버전은 업로드를 확인한 뒤에 올림 | F-OPS-07, 5장 `CM-091` | 인프라 확인(12/6 답변 4번, #216 ①·②). 워크플로와 nginx 설정 PR은 인프라 리뷰 |
 | 257 | 앱 버전 값의 형식 | `X-App-Version`과 최소 지원 버전·보안 차단 버전 설정 값은 Android `versionName`, `주.부.수` 숫자 세 개. 앞자리부터 숫자로 견줌. 형식이 아니면 헤더가 없는 것으로 봄. APK 파일 이름의 `versionCode`와는 다른 값 | 6장 1, 1장 5, F-OPS-07, F-DEV-06, 5장 `CM-091` | 규약 PR, 팀원 승인 |
 
+**v0.19에서 정한 것** (12/7에 병합된 구현 PR #229·#230·#231·#232·#233이 명세에 이름이 없어 지은 이름과 값. 코드에 있는 이름을 그대로 적었고 새로 짓지 않음. 2026-12-07. 괄호 안은 근거 PR)
+
+| # | 항목 | 정한 값 | 영향 기능 | 확인할 곳 |
+|---|---|---|---|---|
+| 258 | 감사 로그 동작 코드와 대상 종류 (#230) | F-OPS-05 표의 동작마다 코드 하나와 대상 종류 하나. 코드 39개는 2장 F-OPS-05의 표. 대상 종류는 `USER`·`RECIPIENT`·`DEVICE`·`INCIDENT`·`REPORT`·`SETTINGS`. 241번의 `DEVICE_EVENT_TOO_OLD`·`DEVICE_EVENT_MISMATCH`는 그대로. 이름의 기준은 `packages/shared/src/audit/actions.ts` | F-OPS-05, 7장 4-8 | 규약 PR, 팀원 승인 |
+| 259 | 감사 로그 결과 값과 "늦게 기록됨"의 키 (#230) | `result`는 `SUCCESS`·`FAILURE`. 옮긴 비상 기록은 `SUCCESS`(권한 검사를 통과해 보여 준 열람에만 남으므로). `detail.lateRecorded`(`true`), `detail.lateRecordedAt`(옮긴 시각, ISO 8601) | F-OPS-05, 7장 4-8 | 규약 PR, 팀원 승인. 보안 파트에 알림 |
+| 260 | 표의 한 줄을 코드 둘로 나눈 곳 (#230) | 관리자 "보고서·안부확인 열람"은 `ADMIN_REPORT_VIEWED`(대상 `REPORT`)와 `ADMIN_VISIT_LOG_VIEWED`(대상 `RECIPIENT`). 사건 "열람 시간 연장"은 실시간 열람 연장 `INCIDENT_LIVE_EXTENDED`(F-LIVE-01), "조치 뒤 열람 연장"은 `CONTACT_VIEW_EXTENDED`(F-INC-02) | F-OPS-05 | 없음 |
+| 261 | 비상 기록 줄의 칸 이름과 옮기는 명령 (#230) | 칸 `msg`(`AUDIT_FALLBACK`), `eventId`, `actorType`·`actorId`, `action`, `targetId`, `occurredAt`. 비상 기록을 쓸 수 있는 동작은 `INCIDENT_ADDRESS_VIEWED`·`INCIDENT_PHONE_VIEWED`·`INCIDENT_LIVE_VIEWED`·`EMERGENCY_CALL_ADDRESS_DECRYPTED`. 옮기는 스크립트 `backend/api/src/db/import-audit-fallback.ts`, 로컬 명령 `pnpm --filter @ai-care/api audit:import-fallback <로그 파일>`(운영 이미지에서 돌리는 방법은 정하지 않음) | F-OPS-05 | 비상 기록 규칙은 보안 확인 전(회의1202 30번) |
+| 262 | 비상 기록의 설정 키 (#230, #81 설정 PR) | `audit.fallback_save_timeout_sec` 2, `audit.fallback_alert_interval_min` 10. 값은 F-OPS-05의 2초·10분 그대로 | F-OPS-05, 1장 5 | 설정 PR(#81), 팀원 승인. 값과 적용 범위는 보안 확인 전 |
+| 263 | 운영 알림 환경변수 (#229) | `OPS_ALERT_PROVIDER`(비어 있거나 `console`이면 가짜 구현, `discord`면 웹훅. 다른 값이거나 `discord`인데 주소가 없으면 오류), `DISCORD_OPS_WEBHOOK_URL`(웹훅 주소, 비밀값). 운영은 인프라가 Secrets Manager `discord/ops-webhook-url`을 이 이름으로 주입 | F-OPS-01, F-NTF-05 | 인프라에 알림. 규약 PR(3-2), 팀원 승인. 웹훅 주소 관리 방법은 보안 확인 전 |
+| 264 | 운영 알림 "3번"의 뜻과 설정 키 (#229) | 처음 포함 3번(`alert.send_retry_count` 3, 간격 `alert.send_retry_delays_sec` 2초·5초). Discord 호출 한 번의 제한시간은 `alert.mock119_timeout_sec`. 운영 알림 전용 키는 두지 않음 | F-NTF-05, 1장 5 | 없음 |
+| 265 | 운영 알림 종류 코드와 중복 방지 키 (#229) | 종류 코드 17개는 3장 F-NTF-05의 표. 키 `OPS_ALERT:{종류 코드}:{대상 번호}:{메시지 종류}:{단계}`(없는 칸은 `-`), 다시 알려야 하면 끝에 `:{구분 값}`. `processed_messages`에 `message_type` `OPS_ALERT`로 기록. 이름의 기준은 `packages/shared/src/ops-alert/catalog.ts` | F-NTF-05, 7장 4-5 | 없음 |
+| 266 | SQS 고정 값을 설정 키로 두지 않음 (#231, #81 설정 PR) | 롱 폴링 대기 20초, HTTP 읽기 여유 5초, 재발송 한 번에 집는 행 수 10, SQS 지연 한도 900초는 `packages/shared/src/queue/constants.ts`의 상수. 셋은 SQS 서비스 한도에 맞춘 값, 읽기 여유는 구현 세부 | F-NTF-01, 1장 5 | 1장 5 "숫자는 `config/detection.yaml`에만"(`[확정]`, `007` 4)의 예외라 팀 확인 |
+| 267 | 아웃박스 재발송이 행을 집는 방법과 실패 사유 (#231) | `SELECT … FOR UPDATE SKIP LOCKED`로 잠근 채 발행하고 같은 트랜잭션에서 보냄 표시. 커밋 직후 발행은 잠그지 않음. `last_error`는 `PUBLISH_TIMEOUT` 또는 오류 이름(오류 문장 없음). F-NTF-01 2번의 "방법은 구현할 때 정함" | F-NTF-01, 7장 4-5 | 없음 |
+| 268 | 로그인 응답의 필드 (#232, #233) | 토큰을 주는 `POST /auth/sessions` 응답 `accessToken`, `accessTokenExpiresAt`, `refreshToken`, `refreshTokenExpiresAt`, `accountStatus`(`UserStatus`), `mustChangePassword`. `tokenDelivery`가 `COOKIE`면 `refreshToken`은 `null` | F-AUTH-04, 6장 2-1 | contracts PR(#82), 팀원 승인 |
+| 269 | `GET /users/me` 응답의 필드 (#232, #233) | `id`, `name`, `role`, `status`, `agencyName`(없으면 `null`), `hasAlertAssignment`(1·2차로 배정된 대상자가 있는지), `mustChangePassword`. `mustChangePassword`는 쿠키로 이어 가는 세션(PC 새로 고침)에서도 `CM-011` 고정을 지키려고 여기에도 실음 | F-AUTH-05, F-AUTH-04, 6장 2-1, 5장 `CM-060` | contracts PR(#82), 팀원 승인. 앱 코드의 `Me`에는 `mustChangePassword`가 아직 없음 |
+
 **팀 결정 필요** (v0.15, L9는 v0.16. 명세 안에서 두 곳이 서로 다르게 적혀 있고, 다른 명세 줄이나 결정 번호로 답이 정해지지 않던 것. 번호는 이슈 초안 검토 기록의 L-번호이고, L2는 부록 B 170번으로 고쳤습니다. **v0.17에서 여덟 건을 모두 정해 본문을 맞췄습니다**(위 245~252번). 아래 표는 무엇이 달랐는지의 기록으로 남깁니다)
 
 | # | 서로 달랐던 두 곳 | 관련 빈틈 | 정한 결과 (v0.17) |
@@ -801,6 +819,12 @@
 | 규약 9장 테이블 (v0.16) | `devices.warnings`의 키 `FALL_EVENT_REJECTED`·`CONFIG_STALE`, `incidents.display_no`의 형식 (부록 B 242·243번) | 7장 4-3, 4-4 |
 | 규약 9장 테이블 (v0.17) | 뷰 `ml_shadow_incidents` 추가. ML Job 계정의 읽기 범위에 이 뷰와 `shadow_predictions`를 더함 (부록 B 249번) | 7장 4-9 |
 | 규약 5장 공통 응답 (v0.18) | 요청 헤더 `X-App-Version`의 값 형식 `주.부.수`와 견주는 방법 (부록 B 257번) | 6장 1 |
+| 감사 로그 동작 코드 (v0.19) | 동작 코드 39개와 대상 종류, `result` 값 `SUCCESS`·`FAILURE`, `detail.lateRecorded`·`detail.lateRecordedAt`, 비상 기록 줄의 칸 (부록 B 258~261번) | 2장 F-OPS-05, 7장 4-8 |
+| 규약 3-2 환경변수 (v0.19) | `OPS_ALERT_PROVIDER`, `DISCORD_OPS_WEBHOOK_URL` 추가 (부록 B 263번) | 2장 F-OPS-01 |
+| `config/detection.yaml` (v0.19) | `audit.fallback_save_timeout_sec` 2, `audit.fallback_alert_interval_min` 10 추가 (부록 B 262번. #81 설정 PR) | 1장 5 |
+| 규약 11장 설정값 (v0.19) | SQS 고정 값 4개(롱 폴링 20초, HTTP 읽기 여유 5초, 한 번에 집는 행 수 10, 지연 한도 900초)를 설정 키로 두지 않는 예외 (부록 B 266번) | 1장 5, F-NTF-01 |
+| 규약 9장 테이블 (v0.19) | `processed_messages.message_type`의 `OPS_ALERT`, `outbox_messages.last_error`의 값 (부록 B 265·267번) | 7장 4-5 |
+| API (v0.19) | `POST /auth/sessions` 응답의 `accountStatus`와 `COOKIE`일 때 `refreshToken: null`, `GET /users/me` 응답의 `agencyName`·`hasAlertAssignment`·`mustChangePassword` (부록 B 268·269번. #82 contracts PR) | 2장 F-AUTH-04, F-AUTH-05, 6장 2-1 |
 
 ## 부록 D. 함께 고쳐야 하는 문서
 
@@ -849,3 +873,7 @@
 | `docs/00-common/공통_규약.md` (v0.17) | 9장 테이블에 뷰 `ml_shadow_incidents`(부록 C). 3-2 환경변수 행의 "인프라 확인 전" 표시는 이 PR에서 함께 고침. 팀원 승인이 필요 |
 | `docs/04-infra/` 문서들 (v0.18) | 인프라가 12/7에 맞춤: `풀스택_요청_답변_1206.md`(결정 5건과 #216 회신 4건), `인프라_구성.md` 3.21(계정 `ml_job`·`grafana_ro`, `db-init` Job), `풀스택_질문_답변_1204.md` 8번(nginx `/download/`)과 12번(APK 워크플로를 돌리는 때), `infra/local/`(pgvector 이미지, `init-db.sql`). 이 명세가 더 고칠 것은 없음 |
 | `docs/00-common/공통_규약.md` (v0.18) | 5장 `X-App-Version`의 값 형식(부록 C, 부록 B 257번). 팀원 승인이 필요 |
+| `docs/00-common/공통_규약.md` (v0.19) | 부록 C의 v0.19 항목: 3-2 환경변수 표의 운영 알림 키 두 개, 8장 끝의 감사 로그 동작 코드 문장에 나머지 코드의 자리(`packages/shared/src/audit/actions.ts`)와 `result` 값, 11장 "숫자는 설정 파일에만"의 예외(SQS 고정 값 4개, 부록 B 266번). 팀원 승인이 필요 |
+| `config/detection.yaml` (v0.19) | `audit.*` 키 두 개(부록 B 262번). #81 설정 PR이 더함. 팀원 승인이 필요 |
+| `docs/04-infra/인프라_구성.md` (v0.19) | 인프라에 알림: 앱은 운영 알림 웹훅 주소를 `DISCORD_OPS_WEBHOOK_URL`로 읽고 `OPS_ALERT_PROVIDER=discord`일 때만 Discord로 보냄. Secrets Manager `discord/ops-webhook-url`(`infra/terraform/persistent/secrets.tf`)을 이 이름으로 운영 알림을 부르는 프로그램(API·워커·DLQ 처리기)에 주입 (부록 B 263번) |
+| `docs/05-security/` (v0.19) | 보안 확인 전 그대로인 것: 비상 기록 규칙(2초, 적용 범위, 관리자 화면 제외)과 그 값에 붙인 설정 키(부록 B 262번), 운영 알림 웹훅 주소 관리(263번). 알릴 것: 감사 로그 `result`·`detail` 키(259번), 비상 기록 줄의 칸(261번) |
