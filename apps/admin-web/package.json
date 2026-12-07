@@ -1,0 +1,13 @@
+{
+  "name": "@ai-care/admin-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "관리자(운영팀) 웹 (React). 화면은 #84부터 채웁니다.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

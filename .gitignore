@@ -26,3 +26,7 @@ data/raw/
 # 기타
 .DS_Store
 *.log
+
+# 모노레포 도구
+.turbo/
+coverage/

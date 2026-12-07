@@ -22,7 +22,8 @@
 |---|---|
 | `apps/` | 감지 앱, 담당자·보호자 앱, 관리자 웹 |
 | `backend/` | API, 워커, DLQ 처리기 |
-| `packages/` | 앱과 서버가 함께 쓰는 형식·코드 (생성 예정) |
+| `packages/` | 앱과 서버가 함께 쓰는 형식(`contracts`)·코드(`shared`) |
+| `tools/` | 개발 도구 (감지 앱 없이 쓰는 이벤트 시뮬레이터 등) |
 | `infra/` | Docker, Kubernetes, 모니터링 |
 | `security/` | 공격 시나리오 코드, 검증 도구 |
 | `config/` | 감지 기준값 설정 |
@@ -32,7 +33,65 @@
 
 ## 실행 방법
 
-아직 실행할 코드가 없습니다. 코드가 추가되면 이 절에 실행 순서를 적습니다.
+AWS 계정 없이 내 컴퓨터에서 API, 워커, DLQ 처리기와 의존 서비스(PostgreSQL, Valkey, SQS 대체, S3 대체, 메일)를 띄웁니다.
+
+### 준비
+
+- Git, GitHub CLI, Node.js 24, pnpm 12.26.0, Docker Desktop이 필요합니다. 설치와 점검은 [풀스택 개발 환경](.claude/dev-env/풀스택_개발환경.md)을 따릅니다.
+- 버전은 `.nvmrc`(Node.js), `package.json`의 `packageManager`(pnpm)에 고정되어 있습니다.
+
+```bash
+pnpm install
+```
+
+### 실행 순서
+
+1. Docker Desktop을 켭니다. 고래 아이콘이 멈추면 준비된 것입니다.
+2. 로컬 구성을 띄웁니다. 처음에는 이미지를 받고 빌드하느라 몇 분 걸립니다.
+
+   ```bash
+   pnpm local:up
+   ```
+
+   `infra/local/compose.yaml`의 의존 서비스(인프라 소유)와 이 저장소의 API·워커·DLQ 처리기가 함께 뜨고, 모두 정상(healthy)이 될 때까지 기다립니다. LiveKit까지 필요하면 `COMPOSE_PROFILES=live pnpm local:up`으로 띄웁니다.
+3. 확인합니다.
+
+   | 주소 | 내용 |
+   |---|---|
+   | http://localhost:3000/health | API 살아 있음 (DB를 확인하지 않음) |
+   | http://localhost:3000/ready | API 준비됨 (DB 연결 확인. 꺼져 있으면 503) |
+   | http://localhost:3000/api/docs | API 문서(Swagger) |
+   | http://localhost:3001/health, http://localhost:3002/health | 워커, DLQ 처리기 |
+   | http://localhost:8025 | 메일함(Mailpit) |
+
+4. DB 표와 시드 데이터는 뒤 이슈가 채웁니다. 명령 자리는 이미 있습니다.
+
+   ```bash
+   pnpm db:migrate   # #79가 채움
+   pnpm db:seed      # #89가 채움
+   ```
+
+5. 끝나면 내립니다. DB 볼륨까지 지우려면 `pnpm local:down -- -v`를 씁니다.
+
+   ```bash
+   pnpm local:down
+   ```
+
+접속 값은 `infra/local/.env.example`에 있고, 내 환경용으로 바꾸려면 `infra/local/.env`로 복사해 고칩니다(자세한 내용은 [infra/local/README.md](infra/local/README.md)). 컨테이너 안의 API·워커·DLQ 처리기는 이 값에서 호스트 이름만 서비스 이름으로 바꿔 읽습니다(`compose.yaml`). LLM은 가짜(`LLM_PROVIDER=mock`), 푸시는 콘솔 로그를 남기는 가짜 구현입니다.
+
+### 검증 명령
+
+저장소 루트에서 실행합니다. 새로 받은 저장소에서 `pnpm install` 뒤 `pnpm verify`가 통과해야 합니다.
+
+| 명령 | 내용 |
+|---|---|
+| `pnpm lint` | ESLint |
+| `pnpm typecheck` | TypeScript 검사 |
+| `pnpm test` | Vitest |
+| `pnpm build` | 모든 패키지 빌드 |
+| `pnpm verify` | 위 넷을 차례로 실행 |
+
+패키지 하나만 돌릴 때는 `pnpm --filter @ai-care/api test`처럼 씁니다.
 
 ## 주의
 

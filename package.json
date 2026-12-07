@@ -1,0 +1,30 @@
+{
+  "name": "ai-care-service",
+  "private": true,
+  "type": "module",
+  "description": "AI 돌봄 서비스 모노레포",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "local:up": "node tools/local-compose.mjs up -d --build --wait",
+    "local:down": "node tools/local-compose.mjs down",
+    "db:migrate": "pnpm --filter @ai-care/api db:migrate",
+    "db:seed": "pnpm --filter @ai-care/api db:seed",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "build": "turbo run build",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.16.0",
+    "turbo": "2.11.13",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

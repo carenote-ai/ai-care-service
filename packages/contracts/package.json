@@ -1,0 +1,21 @@
+{
+  "name": "@ai-care/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "스키마·메시지·enum의 단일 기준. 내용은 #77부터 채웁니다.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests"
+  }
+}

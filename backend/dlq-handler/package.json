@@ -1,0 +1,24 @@
+{
+  "name": "@ai-care/dlq-handler",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DLQ 처리기 (2차 전이·119 모의 전환, Discord 알림)",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "start": "node dist/main.js",
+    "dev": "tsx watch --env-file=../../infra/local/.env.example src/main.ts"
+  },
+  "dependencies": {
+    "@ai-care/contracts": "workspace:*",
+    "@ai-care/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

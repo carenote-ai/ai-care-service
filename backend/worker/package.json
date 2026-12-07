@@ -1,0 +1,24 @@
+{
+  "name": "@ai-care/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SQS 워커 (알림 체인 타이머, 푸시 발송, 보고서 생성)",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "start": "node dist/main.js",
+    "dev": "tsx watch --env-file=../../infra/local/.env.example src/main.ts"
+  },
+  "dependencies": {
+    "@ai-care/contracts": "workspace:*",
+    "@ai-care/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}
