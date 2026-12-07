@@ -133,7 +133,40 @@ export interface IncidentDetail {
     /** 대응 중일 때 주소가 보이는 마지막 시각. 아니면 `null` */
     contactViewUntil: string | null;
     canExtendContactView: boolean;
+    /**
+     * 오탐으로 끝난 사건에서 "119 신고"를 아직 누를 수 있는 마지막 시각(`incident.reopen_window_min`을 서버가 계산한 값).
+     * 명세 06장 3-4에 없는 이 앱의 가정입니다(#132, PR 본문 "#108이 맞춰야 할 것"). 없거나 `null`이면 시각으로 막지 않고 서버의 409에 맡깁니다.
+     */
+    call119Until?: string | null;
   };
+}
+
+/** 메모에 쓸 수 있는 글자 수(명세 03 F-INC-03 1번 "메모(200자)"). `config/detection.yaml`에 이 값의 키가 없습니다. */
+export const ACTION_MEMO_MAX_LENGTH = 200;
+
+/** 조치를 저장할 때 고르는 조치 종류(명세 03 F-INC-03 표). `ESCALATE_CHAIN`은 누움 확인(F-INC-08)이라 이 창에 없습니다. */
+export type RecordableActionType = Extract<ActionType, "ON_SITE" | "FALSE_ALARM" | "CALL_119">;
+
+/** 종료 수단 가운데 담당자가 고르는 셋(명세 05장 ST-021) */
+export type ChosenCloseMethod = Extract<CloseMethod, "SCREEN_ONLY" | "PHONE" | "VISIT">;
+
+/**
+ * `POST /incidents/{incidentId}/actions` 요청(명세 06장 3-2). `packages/contracts`에 아직 없어 로컬 타입으로 둡니다.
+ * `closeMethod`는 오탐과 현장 대응에서 반드시 넣고, 119 신고는 넣지 않습니다(서버가 `CALL_119`로 정함).
+ * `clientRequestId`는 버튼을 눌러 확인 창을 열 때 한 번 만들고 다시 보낼 때도 같은 값입니다.
+ */
+export interface ActionRequest {
+  clientRequestId: string;
+  actionType: RecordableActionType;
+  closeMethod?: ChosenCloseMethod;
+  memo?: string;
+}
+
+/** `POST /incidents/{incidentId}/actions` 응답의 `data`(명세 06장 3-2) */
+export interface ActionResponse {
+  incidentId: string;
+  status: IncidentStatus;
+  action: { id: string; actionType: ActionType; actedBy: string; actedAt: string };
 }
 
 /** `POST /notifications/{notificationId}/events` 요청(명세 06장 3-3). 로그인한 앱은 `ackToken`을 싣지 않습니다. */

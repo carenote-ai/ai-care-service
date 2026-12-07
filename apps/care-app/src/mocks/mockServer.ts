@@ -101,6 +101,12 @@ export function createStorageCookieJar(storage: Storage = window.localStorage): 
  */
 export const MOCK_TOKEN_TTL = { accessTokenTtlSec: 900, refreshTokenTtlSec: 2_592_000 } as const;
 
+/**
+ * mock 전용 조치 규칙 값. 서버의 `incident.reopen_window_min`(오탐으로 끝낸 뒤 119 신고를 누를 수 있는 시간)과
+ * `incident.contact_view_after_close_min`(대응 중 열람 시간)을 읽은 것이 아니라 비슷한 길이로 흉내만 냅니다(#132).
+ */
+export const MOCK_ACTION_RULES = { reopenWindowSec: 10 * 60, contactViewAfterCloseSec: 60 * 60 } as const;
+
 /** mock 서버가 가진 사건 하나. 사건 상세(`GET /incidents/{id}`)와 `INCIDENT_UPDATED`가 이 값에서 나옵니다. */
 export interface MockIncident {
   id: string;
@@ -121,7 +127,13 @@ export interface MockIncident {
   score: number | null;
   guardian: { isAlertEnabled: boolean; readAt: string | null };
   /** `by`가 `SELF`이면 지금 로그인한 계정이 조치한 것입니다. */
-  action: { actionType: ActionType; by: "SELF" | "OTHER"; actedAt: string } | null;
+  action: {
+    actionType: ActionType;
+    by: "SELF" | "OTHER";
+    actedAt: string;
+    /** 조치 API로 기록된 조치의 조치자 계정. 있으면 `by`보다 이 값으로 "내 조치"인지 정합니다(다른 계정으로 로그인하면 다른 담당자의 조치). */
+    actedById?: string;
+  } | null;
   close: { closeMethod: CloseMethod; linkedIncidentId: string | null } | null;
   emergencyCall: { isAccepted: boolean } | null;
   lateBySec: number | null;
@@ -135,6 +147,8 @@ export interface MockIncident {
   /** 연장하지 않았을 때의 마지막 시각. 조치한 본인이 아닌 담당자는 여기서 닫힙니다. */
   contactViewBaseUntilMs: number | null;
   extendCount: number;
+  /** 오탐으로 끝난 사건에서 "119 신고"를 누를 수 있는 마지막 시각(밀리초). 오탐이 아니면 `null` */
+  reopenUntilMs: number | null;
 }
 
 export interface MockIncidentInit {
@@ -165,6 +179,8 @@ export interface MockIncidentInit {
   addressError?: boolean;
   /** 지금부터 대응 중 열람이 끝나기까지(초). 사건이 끝난 뒤에만 뜻이 있습니다. */
   contactViewInSec?: number | null;
+  /** 오탐으로 끝난 사건에서 지금부터 "119 신고"를 누를 수 있는 시간이 끝나기까지(초). 기본은 오탐이면 mock의 `MOCK_REOPEN_WINDOW_SEC` */
+  reopenInSec?: number | null;
 }
 
 export interface MockIncidents {
@@ -181,6 +197,15 @@ export interface MockIncidents {
   releaseDetail(): void;
 }
 
+/** 서버가 기록한 조치 한 건 */
+export interface MockActionRecord {
+  clientRequestId: string;
+  incidentId: string;
+  actionType: ActionType;
+  closeMethod: CloseMethod;
+  memo: string | null;
+}
+
 export interface MockServer {
   fetch: typeof fetch;
   /** 서버가 받은 요청 기록(메서드와 `/api/v1` 뒤 경로). 열람 보고 같은 호출이 없는지 확인할 때 씁니다. */
@@ -193,6 +218,20 @@ export interface MockServer {
   notificationEvents: Array<{ notificationId: string; status: string }>;
   /** 다음 `count`번의 열람·도착 보고를 서버 오류(500)로 돌려줍니다(다시 보내는지 확인). */
   failNextNotificationEvents(count: number): void;
+  /** 서버가 기록한 조치(같은 요청 ID로 다시 온 것은 처음 한 번만 남습니다) */
+  actions: MockActionRecord[];
+  /** 서버가 받은 조치 요청 전부(다시 보낸 것 포함). 재시도가 같은 요청 ID로 갔는지 볼 때 씁니다. */
+  actionAttempts: Array<{ incidentId: string; clientRequestId: string | null; actionType: string | null; closeMethod: string | null }>;
+  /** 모의 119 접수가 생긴 사건 ID들(조치로 생긴 것) */
+  calls119: string[];
+  /**
+   * 다음 `count`번의 조치 요청을 서버 오류(500)로 돌려줍니다.
+   * `recorded`가 참이면 조치를 기록한 뒤 응답만 오류로 돌려줍니다(응답을 잃은 경우). 다시 보내도 1건이어야 합니다.
+   */
+  failNextActions(count: number, options?: { recorded?: boolean }): void;
+  /** 조치 요청 응답을 붙들어 두고 `releaseActions`로 돌려줍니다(저장 중, 늦게 도착하는 응답 흉내). */
+  holdActions(): void;
+  releaseActions(): void;
   /** 앱이 켜져 있을 때 받는 푸시(FCM 데이터 메시지) 흉내 */
   push: PushSource;
   emitPush(data: FcmNotificationData): void;
@@ -219,6 +258,12 @@ function loadRecords(persistence?: Persistence): Array<[string, RefreshRecord]> 
 /** 조치로 끝나지 않은 사건 상태(긴급 창의 `isActiveStatus`와 같은 뜻) */
 const OPEN_STATUSES: ReadonlySet<IncidentStatus> = new Set<IncidentStatus>(["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING", "ESCALATED_119"]);
 
+/** 지금 보는 사람이 이 사건에 조치한 본인인지 */
+function actedBy(incident: MockIncident, viewerId: string): boolean {
+  if (!incident.action) return false;
+  return incident.action.actedById ? incident.action.actedById === viewerId : incident.action.by === "SELF";
+}
+
 export function createMockServer(options: MockServerOptions): MockServer {
   const cookieJar = options.cookieJar ?? createMemoryCookieJar();
   const now = options.now ?? (() => new Date());
@@ -240,6 +285,13 @@ export function createMockServer(options: MockServerOptions): MockServer {
   let incidentSeq = 0;
   let detailFails = false;
   let held: Array<() => void> | null = null;
+  const actions: MockActionRecord[] = [];
+  const actionAttempts: MockServer["actionAttempts"] = [];
+  const calls119: string[] = [];
+  /** 요청 ID → 처음 돌려준 응답(같은 요청 ID가 다시 오면 그대로 돌려줍니다) */
+  const actionResults = new Map<string, unknown>();
+  let actionFailures: { count: number; recorded: boolean } = { count: 0, recorded: false };
+  let heldActions: Array<() => void> | null = null;
 
   const traceId = () => `mock-trace-${++seq}`;
   const json = (status: number, body: unknown) =>
@@ -391,6 +443,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
         contactViewUntilMs: init.contactViewInSec == null ? null : now().getTime() + init.contactViewInSec * 1000,
         contactViewBaseUntilMs: init.contactViewInSec == null ? null : now().getTime() + init.contactViewInSec * 1000,
         extendCount: 0,
+        reopenUntilMs:
+          init.reopenInSec !== undefined
+            ? init.reopenInSec === null
+              ? null
+              : now().getTime() + init.reopenInSec * 1000
+            : init.action?.actionType === "FALSE_ALARM"
+              ? now().getTime() - (init.action.actedAgoSec ?? 60) * 1000 + MOCK_ACTION_RULES.reopenWindowSec * 1000
+              : null,
       };
       incidentMap.set(incident.id, incident);
       if (init.push) {
@@ -457,10 +517,13 @@ export function createMockServer(options: MockServerOptions): MockServer {
     } else {
       const nowMs = now().getTime();
       const open = OPEN_STATUSES.has(incident.status);
-      const isActor = incident.action?.by === "SELF";
+      const isActor = actedBy(incident, viewer.id);
       const until = isActor ? incident.contactViewUntilMs : incident.contactViewBaseUntilMs;
       const respondingAfterClose = !open && incident.canAct && until !== null && until > nowMs;
-      const view = open || respondingAfterClose ? "RESPONSE" : "RECORD";
+      // 다른 담당자가 오탐으로 끝낸 사건은 119 신고를 누를 수 있는 시간 동안 열어 둔 대응 화면에 남습니다(주소는 없음).
+      const reopenOpen = incident.status === "DISMISSED" && incident.action !== null && !isActor && incident.canAct && incident.reopenUntilMs !== null && incident.reopenUntilMs > nowMs;
+      const view = open || respondingAfterClose || reopenOpen ? "RESPONSE" : "RECORD";
+      const showAddress = open || respondingAfterClose;
       const contactViewUntil = respondingAfterClose ? new Date(until!).toISOString() : null;
       const canExtend = respondingAfterClose && isActor && incident.extendCount < 2 && until! - nowMs <= 10 * 60_000;
       const otherName = viewer.name === "이○○" ? "김○○" : "이○○";
@@ -478,7 +541,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
           age: 84,
           gender: "F",
           addressRegion: "가상동",
-          ...(view === "RESPONSE"
+          ...(showAddress
             ? incident.addressError
               ? { addressDetail: null, addressError: true, phone: "010-0000-0000" }
               : { addressDetail: "가상로 1, 101호", phone: "010-0000-0000" }
@@ -516,11 +579,12 @@ export function createMockServer(options: MockServerOptions): MockServer {
         assignees: incident.assignees,
         report: null,
         myPermissions: {
-          canAct: incident.canAct && (open || respondingAfterClose),
+          canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
           canExtendLive: false,
           view,
           contactViewUntil,
           canExtendContactView: canExtend,
+          call119Until: reopenOpen ? new Date(incident.reopenUntilMs!).toISOString() : null,
         },
       };
     }
@@ -528,6 +592,103 @@ export function createMockServer(options: MockServerOptions): MockServer {
     // 붙들어 둔 동안에는 요청 시점의 내용 그대로 늦게 돌려줍니다.
     if (held) return new Promise<Response>((resolve) => held!.push(() => resolve(response)));
     return response;
+  }
+
+  /**
+   * `POST /incidents/{id}/actions`: 조치 기록(명세 03 F-INC-03, 06장 3-2). 서버(#108)가 할 일을 흉내 냅니다.
+   * - 같은 요청 ID는 처음 결과를 그대로 돌려주고 조치를 다시 기록하지 않습니다(멱등).
+   * - 1·2차 담당자가 아니면 403, 오탐·현장 대응에 종료 수단이 없으면 400(`VALIDATION_FAILED`), 끝난 사건이면 409(`details.status`가 현재 상태).
+   * - 예외(조치 우선순위 119 신고 > 현장 출동 > 오탐): 현장 대응으로 끝난 뒤 열람 시간 안, 오탐으로 끝난 뒤 119 신고를 누를 수 있는 시간 안에는 119 신고를 받아 조치를 바꿉니다.
+   */
+  async function recordAction(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    const body = (await req.json().catch(() => null)) as {
+      clientRequestId?: unknown;
+      actionType?: unknown;
+      closeMethod?: unknown;
+      memo?: unknown;
+    } | null;
+    const requestId = typeof body?.clientRequestId === "string" && body.clientRequestId !== "" ? body.clientRequestId : null;
+    actionAttempts.push({
+      incidentId: id,
+      clientRequestId: requestId,
+      actionType: typeof body?.actionType === "string" ? body.actionType : null,
+      closeMethod: typeof body?.closeMethod === "string" ? body.closeMethod : null,
+    });
+
+    // 붙들어 둔 동안에는 처리 결과를 늦게 돌려줍니다.
+    const later = <T extends Response>(response: T): T | Promise<T> =>
+      heldActions ? new Promise<T>((resolve) => heldActions!.push(() => resolve(response))) : response;
+
+    if (viewer.role === "GUARDIAN" || !incident.canAct) return later(fail("INCIDENT_ACTION_NOT_ALLOWED"));
+    const actionType = body?.actionType;
+    const closeMethod = body?.closeMethod;
+    const fields: Array<{ field: string; reason: string }> = [];
+    if (!requestId) fields.push({ field: "clientRequestId", reason: "REQUIRED" });
+    if (actionType !== "ON_SITE" && actionType !== "FALSE_ALARM" && actionType !== "CALL_119") fields.push({ field: "actionType", reason: "INVALID" });
+    else if (actionType !== "CALL_119" && closeMethod !== "SCREEN_ONLY" && closeMethod !== "PHONE" && closeMethod !== "VISIT") {
+      fields.push({ field: "closeMethod", reason: "REQUIRED" });
+    }
+    if (body?.memo !== undefined && (typeof body.memo !== "string" || body.memo.length > 200)) fields.push({ field: "memo", reason: "TOO_LONG" });
+    if (fields.length > 0) return later(fail("VALIDATION_FAILED", { fields }));
+
+    const resultKey = `${viewer.id}:${requestId}`;
+    const earlier = actionResults.get(resultKey);
+    if (earlier !== undefined) return later(ok(earlier));
+
+    const type = actionType as "ON_SITE" | "FALSE_ALARM" | "CALL_119";
+    const nowMs = now().getTime();
+    const open = OPEN_STATUSES.has(incident.status);
+    const answerLost = actionFailures.count > 0;
+    const dropBeforeRecording = answerLost && !actionFailures.recorded;
+    if (answerLost) actionFailures = { ...actionFailures, count: actionFailures.count - 1 };
+    if (dropBeforeRecording) return later(fail("INTERNAL_ERROR"));
+
+    if (!open) {
+      const callOverOnSite = type === "CALL_119" && incident.status === "RESOLVED" && incident.action?.actionType === "ON_SITE" && (incident.contactViewBaseUntilMs ?? 0) > nowMs;
+      const callOverFalseAlarm = type === "CALL_119" && incident.status === "DISMISSED" && (incident.reopenUntilMs ?? 0) > nowMs;
+      if (!callOverOnSite && !callOverFalseAlarm) return later(fail("INCIDENT_ALREADY_CLOSED", { status: incident.status }));
+    }
+
+    const actedAt = new Date(nowMs).toISOString();
+    const status: Extract<IncidentStatus, "RESOLVED" | "DISMISSED"> = type === "FALSE_ALARM" ? "DISMISSED" : "RESOLVED";
+    const chosen: CloseMethod = type === "CALL_119" ? "CALL_119" : (closeMethod as CloseMethod);
+    const memo = typeof body?.memo === "string" && body.memo !== "" ? body.memo : null;
+    actions.push({ clientRequestId: requestId!, incidentId: id, actionType: type, closeMethod: chosen, memo });
+    if (type === "CALL_119") {
+      calls119.push(id);
+      incident.emergencyCall = { isAccepted: true };
+    }
+    const responseData = {
+      incidentId: id,
+      status,
+      action: { id: `50000000-0000-4000-8000-${String(actions.length).padStart(12, "0")}`, actionType: type, actedBy: viewer.id, actedAt },
+    };
+    actionResults.set(resultKey, responseData);
+    const hadContactWindow = incident.contactViewBaseUntilMs !== null && incident.contactViewBaseUntilMs > nowMs;
+    incident.status = status;
+    incident.timer = null;
+    incident.dueAt = null;
+    incident.action = { actionType: type, by: "SELF", actedAt, actedById: viewer.id };
+    incident.close = { closeMethod: chosen, linkedIncidentId: null };
+    if (type === "FALSE_ALARM") {
+      incident.reopenUntilMs = nowMs + MOCK_ACTION_RULES.reopenWindowSec * 1000;
+      incident.contactViewUntilMs = null;
+      incident.contactViewBaseUntilMs = null;
+    } else {
+      incident.reopenUntilMs = null;
+      // 현장 대응으로 끝나 열람 시간이 남아 있을 때 119 신고로 바꾸면 그 시간을 그대로 둡니다.
+      if (!hadContactWindow) {
+        incident.contactViewBaseUntilMs = nowMs + MOCK_ACTION_RULES.contactViewAfterCloseSec * 1000;
+        incident.contactViewUntilMs = incident.contactViewBaseUntilMs;
+      }
+    }
+    emitUpdate(incident, false);
+    return later(answerLost ? fail("INTERNAL_ERROR") : ok(responseData));
   }
 
   /** `POST /incidents/{id}/contact-view-extensions`: 조치한 본인만, 끝나기 10분 전부터, 최대 2번(명세 03 F-INC-02). */
@@ -540,7 +701,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const until = incident.contactViewUntilMs;
     const allowed =
       !OPEN_STATUSES.has(incident.status) &&
-      incident.action?.by === "SELF" &&
+      actedBy(incident, auth.account.me.id) &&
       until !== null &&
       until > nowMs &&
       until - nowMs <= 10 * 60_000 &&
@@ -600,6 +761,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     requests.push({ method: req.method, path: `${path}${url.search}` });
     const incident = /^\/incidents\/([^/]+)$/.exec(path);
     if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
+    const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
+    if (req.method === "POST" && recording) return recordAction(req, decodeURIComponent(recording[1]!));
     const extension = /^\/incidents\/([^/]+)\/contact-view-extensions$/.exec(path);
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);
@@ -627,6 +790,20 @@ export function createMockServer(options: MockServerOptions): MockServer {
     },
     emitPush(data) {
       emitPushData(data);
+    },
+    actions,
+    actionAttempts,
+    calls119,
+    failNextActions(count, options = {}) {
+      actionFailures = { count, recorded: options.recorded === true };
+    },
+    holdActions() {
+      heldActions = [];
+    },
+    releaseActions() {
+      const waiting = heldActions ?? [];
+      heldActions = null;
+      for (const release of waiting) release();
     },
     notificationEvents,
     failNextNotificationEvents(count) {

@@ -1,0 +1,69 @@
+// 조치 확인 창(`ST-021`)이 서버에 보낼 값을 정하는 함수들(명세 03 F-INC-03, 05장 ST-021·11, 06장 3-2).
+// 화면 상태와 네트워크는 `useActionFlow.ts`가 맡고, 여기는 값만 다룹니다.
+import type { ActionRequest, ChosenCloseMethod, RecordableActionType } from "../../api/index.js";
+import { ACTION_MEMO_MAX_LENGTH } from "../../api/index.js";
+import type { ActionButtonKey } from "./view.js";
+
+/** 종료 수단 선택지(명세 05장 ST-021: "화면만 보고"·"전화"·"방문") */
+export const CLOSE_METHOD_CHOICES: ReadonlyArray<{ value: ChosenCloseMethod; label: string }> = [
+  { value: "SCREEN_ONLY", label: "화면만 보고" },
+  { value: "PHONE", label: "전화" },
+  { value: "VISIT", label: "방문" },
+];
+
+/** 고른 조치를 큰 글씨로 다시 보여 주는 문장 */
+export const CONFIRM_HEADLINE: Record<ActionButtonKey, string> = {
+  ON_SITE: "현장 출동·직접 대응합니다",
+  FALSE_ALARM: "오탐으로 끝냅니다",
+  CALL_119: "119에 신고합니다(모의)",
+  CLOSE_RECOVERY: "확인하고 끝냅니다",
+};
+
+/** 오탐·현장 대응·확인하고 끝내기는 종료 수단을 골라야 하고, 119 신고는 수단을 묻지 않습니다(서버가 `CALL_119`로 정함). */
+export function needsCloseMethod(key: ActionButtonKey): boolean {
+  return key !== "CALL_119";
+}
+
+/** "확인"을 누를 수 있는지 */
+export function canConfirm(key: ActionButtonKey, closeMethod: ChosenCloseMethod | null): boolean {
+  return !needsCloseMethod(key) || closeMethod !== null;
+}
+
+/**
+ * 버튼이 서버에 보내는 조치 종류. "확인하고 끝내기"는 고른 종료 수단이 `VISIT`이면 `ON_SITE`,
+ * `PHONE`·`SCREEN_ONLY`이면 `FALSE_ALARM`입니다(G-62, 풀스택 결정 2026-12-05).
+ */
+export function actionTypeFor(key: ActionButtonKey, closeMethod: ChosenCloseMethod | null): RecordableActionType {
+  if (key === "CLOSE_RECOVERY") return closeMethod === "VISIT" ? "ON_SITE" : "FALSE_ALARM";
+  return key;
+}
+
+export interface ConfirmDraft {
+  key: ActionButtonKey;
+  /** 확인 창을 열 때 한 번 만들고, 다시 보낼 때도 같은 값 */
+  requestId: string;
+  closeMethod: ChosenCloseMethod | null;
+  memo: string;
+}
+
+/** 보낼 요청. 종료 수단은 119 신고에는 싣지 않고, 메모는 앞뒤 공백을 떼어 비면 싣지 않습니다. */
+export function buildActionRequest(draft: ConfirmDraft): ActionRequest {
+  const memo = draft.memo.trim().slice(0, ACTION_MEMO_MAX_LENGTH);
+  return {
+    clientRequestId: draft.requestId,
+    actionType: actionTypeFor(draft.key, draft.closeMethod),
+    ...(needsCloseMethod(draft.key) && draft.closeMethod ? { closeMethod: draft.closeMethod } : {}),
+    ...(memo !== "" ? { memo } : {}),
+  };
+}
+
+/** 요청 ID(UUID v4). 브라우저와 WebView에 `crypto.randomUUID`가 없으면 `getRandomValues`로 만듭니다. */
+export function newRequestId(): string {
+  const c = globalThis.crypto;
+  if (typeof c?.randomUUID === "function") return c.randomUUID();
+  const bytes = c.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

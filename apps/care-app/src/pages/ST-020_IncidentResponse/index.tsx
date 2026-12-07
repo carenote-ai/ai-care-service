@@ -31,8 +31,12 @@ export interface IncidentResponseProps {
   onExtendContactView: () => void;
   isExtending: boolean;
   extendFailed: boolean;
-  /** 조치 버튼을 눌렀을 때(#132) */
+  /** 조치 버튼을 눌렀을 때(#132). 확인 창을 엽니다. */
   onSelectAction?: (key: ActionButtonKey) => void;
+  /** 조치를 저장하지 못한 채 확인 창을 닫았을 때 위쪽에 보이는 "저장하지 못했습니다" 띠(명세 05장 ST-020 "저장 실패") */
+  saveFailure?: { text: string; onRetry: () => void } | null;
+  /** 서버의 409·403에 따라 화면을 바꾼 까닭 */
+  actionNotice?: { tone: "warning" | "danger"; text: string } | null;
 }
 
 /** 남은 시간 막대의 비율. 서버가 한 단계의 전체 시간을 주지 않아, 이 마감을 처음 본 때의 남은 시간을 100%로 둡니다(막대는 꾸밈). */
@@ -53,7 +57,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
   const timer = timerInfo(detail, nowMs);
   const ratio = useCountdownRatio(timer?.dueMs ?? null, nowMs);
   const bands = statusBands(detail, time);
-  const panel = actionPanel(detail, time);
+  const panel = actionPanel(detail, time, nowMs);
   const remaining = contactViewRemaining(detail, nowMs);
   const { recipient } = detail;
   const step = stepLabel(detail);
@@ -91,6 +95,18 @@ export function IncidentResponse(props: IncidentResponseProps) {
       </div>
 
       {isStale ? <Alert tone="warning">최신 상태를 불러오지 못했습니다. 마지막으로 받은 내용을 보여 줍니다.</Alert> : null}
+
+      {props.saveFailure ? (
+        <Alert tone="danger">
+          <div className="flex flex-col gap-3">
+            <span>{props.saveFailure.text}</span>
+            <Button variant="danger" size="medium" onClick={props.saveFailure.onRetry}>
+              재시도
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
+      {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
 
       {timer ? <TimerBar ratio={ratio} label={timer.label} hint={timer.hint} /> : null}
 
@@ -207,6 +223,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 </div>
               </Alert>
             ) : null}
+
+            {panel.blockedText ? <p className="text-fg-subtle">{panel.blockedText}</p> : null}
 
             <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
           </>
