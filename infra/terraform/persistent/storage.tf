@@ -16,11 +16,4 @@ resource "aws_ebs_volume" "prometheus" {
   }
 }
 
-# LiveKit media 노드용 고정 IP (인프라 3.20).
-resource "aws_eip" "media" {
-  domain = "vpc"
-
-  tags = {
-    Name = "ai-care-media"
-  }
-}
+# LiveKit media 노드용 고정 IP(인프라 3.20)는 3주차 말 LiveKit 도입 때 만듦. 연결 안 된 EIP 는 요금이 나와 12/7 삭제

@@ -83,10 +83,6 @@ output "prometheus_ebs_volume_id" {
   value = aws_ebs_volume.prometheus.id
 }
 
-output "media_eip_allocation_id" {
-  value = aws_eip.media.allocation_id
-}
-
 output "route53_zone_id" {
   value = aws_route53_zone.main.zone_id
 }
