@@ -128,6 +128,8 @@ export interface ActionPanel {
   buttons: ActionButton[];
   /** 누가 언제 조치했는지 한 줄(조치가 있을 때) */
   actedText: string | null;
+  /** 오탐으로 끝난 지 시간이 지나 "119 신고"까지 막혔을 때 그 까닭을 알리는 문구 */
+  blockedText: string | null;
 }
 
 const LABEL = {
@@ -146,24 +148,37 @@ export function actedText(detail: IncidentDetail, formatTime: (iso: string) => s
 }
 
 /**
- * 조치 버튼 자리(명세 05장 ST-020 상태별 변화). 버튼을 눌렀을 때의 동작과 확인 창은 #132가 붙입니다.
+ * 오탐으로 끝난 사건에서 "119 신고"를 누를 수 있는 시간이 지났는지(`incident.reopen_window_min`).
+ * 시각은 서버가 응답의 `myPermissions.call119Until`로 줍니다(화면에 10분을 쓰지 않습니다). 값이 없으면 막지 않고 서버의 409에 맡깁니다.
+ * 앱의 시계는 버튼을 막는 데만 쓰고, 저장할 수 있는지는 서버가 정합니다.
+ */
+export function call119Lapsed(detail: IncidentDetail, nowMs: number | undefined): boolean {
+  if (nowMs === undefined || detail.action?.actionType !== "FALSE_ALARM") return false;
+  const until = detail.myPermissions.call119Until ? Date.parse(detail.myPermissions.call119Until) : NaN;
+  return !Number.isNaN(until) && nowMs >= until;
+}
+
+/**
+ * 조치 버튼 자리(명세 05장 ST-020 상태별 변화). 버튼을 눌렀을 때의 동작과 확인 창은 `useActionFlow`(#132)가 붙입니다.
  * - `canAct`가 거짓: 버튼 없음
  * - 조치가 있음(다른 담당자가 조치함, 대응 중): 셋 가운데 "119 신고"만 켜짐
  * - 회복 확인 대기: "확인하고 끝내기"와 "119 신고"
  * - 119로 넘어감: "현장 출동·직접 대응"과 "오탐" 둘
  * - 그 밖의 진행 중: 셋
  */
-export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) => string): ActionPanel {
+export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) => string, nowMs?: number): ActionPanel {
   const acted = actedText(detail, formatTime);
-  if (!detail.myPermissions.canAct) return { viewOnly: true, buttons: [], actedText: acted };
+  if (!detail.myPermissions.canAct) return { viewOnly: true, buttons: [], actedText: acted, blockedText: null };
   if (detail.action) {
+    const lapsed = call119Lapsed(detail, nowMs);
     return {
       viewOnly: false,
       actedText: acted,
+      blockedText: lapsed ? "오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다" : null,
       buttons: [
         { key: "ON_SITE", label: LABEL.onSite, disabled: true },
         { key: "FALSE_ALARM", label: LABEL.falseAlarm, disabled: true },
-        { key: "CALL_119", label: LABEL.call119, disabled: false },
+        { key: "CALL_119", label: LABEL.call119, disabled: lapsed },
       ],
     };
   }
@@ -171,6 +186,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
     return {
       viewOnly: false,
       actedText: null,
+      blockedText: null,
       buttons: [
         { key: "CLOSE_RECOVERY", label: LABEL.closeRecovery, disabled: false },
         { key: "CALL_119", label: LABEL.call119, disabled: false },
@@ -181,6 +197,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
     return {
       viewOnly: false,
       actedText: null,
+      blockedText: null,
       buttons: [
         { key: "ON_SITE", label: LABEL.onSite, disabled: false },
         { key: "FALSE_ALARM", label: LABEL.falseAlarm, disabled: false },
@@ -190,6 +207,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
   return {
     viewOnly: false,
     actedText: null,
+    blockedText: null,
     buttons: [
       { key: "ON_SITE", label: LABEL.onSite, disabled: false },
       { key: "FALSE_ALARM", label: LABEL.falseAlarm, disabled: false },

@@ -267,3 +267,117 @@ describe("열람 보고 mock (POST /notifications/{id}/events)", () => {
     expect((await s.call("POST", "/notifications/n1/events", { body, token })).status).toBe(200);
   });
 });
+
+
+describe("조치 기록 API(POST /incidents/{id}/actions)", () => {
+  async function ready(loginId = "TEST-S01", init = INCIDENT_SCENARIOS.active as Parameters<ReturnType<typeof setup>["server"]["incidents"]["create"]>[0]) {
+    const env = setup();
+    const { data } = (await (await env.login(loginId)).json()) as { data: { accessToken: string } };
+    const incident = env.server.incidents.create({ silent: true, ...init });
+    const act = (body: unknown) => env.call("POST", `/incidents/${incident.id}/actions`, { token: data.accessToken, body });
+    return { ...env, incident, act, token: data.accessToken };
+  }
+  const base = { clientRequestId: "req-1", actionType: "ON_SITE", closeMethod: "VISIT" } as const;
+
+  it("현장 대응은 종료되고(RESOLVED) 조치가 한 건 기록된다. 응답은 명세 3-2 모양이다", async () => {
+    const { act, incident, server } = await ready();
+    const res = await act({ ...base, memo: "방문 중" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { incidentId: string; status: string; action: { actionType: string; actedBy: string } } };
+    expect(body.data).toMatchObject({ incidentId: incident.id, status: "RESOLVED", action: { actionType: "ON_SITE" } });
+    expect(server.actions).toEqual([{ clientRequestId: "req-1", incidentId: incident.id, actionType: "ON_SITE", closeMethod: "VISIT", memo: "방문 중" }]);
+  });
+
+  it("오탐은 DISMISSED, 119 신고는 종료 수단 없이 받아 RESOLVED이고 모의 119 접수가 한 건 생긴다", async () => {
+    const a = await ready("TEST-S01", INCIDENT_SCENARIOS.active);
+    const falseAlarm = (await (await a.act({ clientRequestId: "r1", actionType: "FALSE_ALARM", closeMethod: "PHONE" })).json()) as { data: { status: string } };
+    expect(falseAlarm.data.status).toBe("DISMISSED");
+    const b = await ready("TEST-S01", INCIDENT_SCENARIOS.active);
+    const call = (await (await b.act({ clientRequestId: "r2", actionType: "CALL_119" })).json()) as { data: { status: string } };
+    expect(call.data.status).toBe("RESOLVED");
+    expect(b.server.actions[0]).toMatchObject({ actionType: "CALL_119", closeMethod: "CALL_119" });
+    expect(b.server.calls119).toEqual([b.incident.id]);
+  });
+
+  it("같은 요청 ID로 두 번 보내면 처음 결과를 그대로 돌려주고 조치는 한 건만 남는다", async () => {
+    const { act, server } = await ready();
+    const first = await (await act(base)).json();
+    const second = await (await act(base)).json();
+    expect(second).toMatchObject({ data: (first as { data: unknown }).data });
+    expect(server.actions).toHaveLength(1);
+    expect(server.actionAttempts).toHaveLength(2);
+  });
+
+  it("응답을 잃은 실패(기록은 됨)와 기록 전 실패 모두, 같은 요청 ID로 다시 보내면 한 건이다", async () => {
+    for (const recorded of [true, false]) {
+      const { act, server } = await ready();
+      server.failNextActions(1, { recorded });
+      expect((await act(base)).status).toBe(500);
+      expect(server.actions).toHaveLength(recorded ? 1 : 0);
+      expect((await act(base)).status).toBe(200);
+      expect(server.actions).toHaveLength(1);
+    }
+  });
+
+  it("종료 수단 없는 오탐·현장 대응은 400(VALIDATION_FAILED)이고 기록되지 않는다", async () => {
+    const { act, server } = await ready();
+    for (const actionType of ["ON_SITE", "FALSE_ALARM"]) {
+      const res = await act({ clientRequestId: `r-${actionType}`, actionType });
+      expect(res.status).toBe(400);
+      expect(ErrorResponse.parse(await res.json()).error.code).toBe("VALIDATION_FAILED");
+    }
+    expect(server.actions).toHaveLength(0);
+  });
+
+  it("끝난 사건에 현장 대응·오탐을 보내면 409(INCIDENT_ALREADY_CLOSED)이고 details.status가 현재 상태다", async () => {
+    const { act, incident, server } = await ready();
+    await act(base);
+    const res = await act({ clientRequestId: "r-other", actionType: "FALSE_ALARM", closeMethod: "PHONE" });
+    expect(res.status).toBe(409);
+    const error = ErrorResponse.parse(await res.json()).error;
+    expect(error.code).toBe("INCIDENT_ALREADY_CLOSED");
+    expect(error.details).toEqual({ status: "RESOLVED" });
+    expect(server.actions).toHaveLength(1);
+    expect(incident.status).toBe("RESOLVED");
+  });
+
+  it("보호자와 1·2차가 아닌 담당자는 403(INCIDENT_ACTION_NOT_ALLOWED)이다", async () => {
+    const guardian = await ready("TEST-G01");
+    expect((await guardian.act(base)).status).toBe(403);
+    const viewer = await ready("TEST-S01", INCIDENT_SCENARIOS.viewOnly);
+    const res = await viewer.act(base);
+    expect(res.status).toBe(403);
+    expect(ErrorResponse.parse(await res.json()).error.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
+    expect(viewer.server.actions).toHaveLength(0);
+  });
+
+  it("현장 대응으로 끝난 사건에서 119 신고를 누르면 조치가 119 신고로 바뀌고 모의 119 접수가 한 건 생긴다", async () => {
+    const { act, server, incident } = await ready("TEST-S01", INCIDENT_SCENARIOS.otherActed);
+    const res = await act({ clientRequestId: "r-119", actionType: "CALL_119" });
+    expect(res.status).toBe(200);
+    expect(incident.action?.actionType).toBe("CALL_119");
+    expect(server.calls119).toEqual([incident.id]);
+  });
+
+  it("오탐으로 끝난 뒤 119 신고를 누를 수 있는 시간 안이면 RESOLVED·119 신고가 되고, 지나면 409다", async () => {
+    const inside = await ready("TEST-S01", INCIDENT_SCENARIOS.falseAlarmByOther);
+    const ok = await inside.act({ clientRequestId: "r-119", actionType: "CALL_119" });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { data: { status: string } }).data.status).toBe("RESOLVED");
+    const outside = await ready("TEST-S01", INCIDENT_SCENARIOS.falseAlarm);
+    const late = await outside.act({ clientRequestId: "r-119", actionType: "CALL_119" });
+    expect(late.status).toBe(409);
+  });
+
+  it("낮은 쪽으로는 바꾸지 않는다: 119 신고로 끝난 사건에 현장 대응·오탐·119 신고를 다시 보내면 409다", async () => {
+    const { act } = await ready();
+    await act({ clientRequestId: "r-119", actionType: "CALL_119" });
+    for (const [i, body] of [
+      { actionType: "ON_SITE", closeMethod: "VISIT" },
+      { actionType: "FALSE_ALARM", closeMethod: "PHONE" },
+      { actionType: "CALL_119" },
+    ].entries()) {
+      expect((await act({ clientRequestId: `again-${i}`, ...body })).status).toBe(409);
+    }
+  });
+});

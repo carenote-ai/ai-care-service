@@ -1,0 +1,37 @@
+// 사건 모드 유지 판정 (명세 03 F-DET-07 4번, F-INC-07 1번). 판정 함수는 이 하나입니다.
+// 기기에 `INCIDENT_MODE_STOP`을 보낼지(서버)와 `GET /devices/{deviceId}/state`의 답이 같은 함수를 씁니다. #134(종료 후처리)도 이 함수를 부릅니다.
+//
+// 유지 조건 다섯 가지 가운데 하나라도 남아 있으면 유지합니다. 조건의 실제 판정은 주입받습니다.
+// 체인 진행은 사건 상태로 알 수 있어 이 이슈가 구현하고, 나머지는 만드는 이슈가 따로 있습니다.
+//   LIVE_VIEW(실시간 열람 시간), RESPONSE(대응 중 시간), DISPATCH_CHECK(출동 확인), CLOSE_CHECK(닫은 뒤 확인 30초)
+
+export const MODE_KEEP_CONDITIONS = ["CHAIN", "LIVE_VIEW", "RESPONSE", "DISPATCH_CHECK", "CLOSE_CHECK"] as const;
+export type ModeKeepCondition = (typeof MODE_KEEP_CONDITIONS)[number];
+
+/** 판정에 쓰는 사건의 값 */
+export interface ModeKeepIncident {
+  id: string;
+  recipientId: string;
+  status: string;
+}
+
+export interface ModeKeepConditions {
+  /** 조건마다 지금 남아 있는지. 시각은 서버(DB) 시각입니다. */
+  evaluate(incident: ModeKeepIncident, now: Date): Promise<Record<ModeKeepCondition, boolean>>;
+}
+
+export interface ModeKeepDecision {
+  keep: boolean;
+  /** 남아 있는 조건 */
+  reasons: ModeKeepCondition[];
+}
+
+export async function decideIncidentModeKeep(
+  conditions: ModeKeepConditions,
+  incident: ModeKeepIncident,
+  now: Date,
+): Promise<ModeKeepDecision> {
+  const result = await conditions.evaluate(incident, now);
+  const reasons = MODE_KEEP_CONDITIONS.filter((condition) => result[condition]);
+  return { keep: reasons.length > 0, reasons };
+}

@@ -5,6 +5,8 @@ import * as incidents from "./incidents.js";
 import * as recipients from "./recipients.js";
 import * as users from "./users.js";
 import type {
+  ActionRequest,
+  ActionResponse,
   IncidentDetail,
   IncidentSummary,
   LoginRequest,
@@ -17,7 +19,11 @@ import type {
 
 export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
+export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
 export type {
+  ActionRequest,
+  ActionResponse,
+  ChosenCloseMethod,
   IncidentDetail,
   IncidentSummary,
   IncidentView,
@@ -26,6 +32,7 @@ export type {
   Me,
   NotificationEventRequest,
   NotificationEventResponse,
+  RecordableActionType,
   RefreshResponse,
   TokenDelivery,
 } from "./types.js";
@@ -50,6 +57,8 @@ export interface CareApi {
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
   extendContactView(incidentId: string): Promise<unknown>;
+  /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
+  recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
 }
 
 /** `session`은 접근 토큰을 쥔 쪽입니다. 로그인·갱신은 토큰 없이, 나머지는 토큰을 싣고 부릅니다. */
@@ -69,5 +78,6 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
+    recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
   };
 }

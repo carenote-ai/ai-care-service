@@ -1,7 +1,7 @@
 // 이슈 #131: 서버 응답을 화면 모양으로 옮기는 함수들. 권한·열람 범위는 서버 응답이 정하고, 이 함수들은 그 값을 옮기기만 합니다.
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail } from "../../api/index.js";
-import { actionPanel, cameraLines, contactViewRemaining, featureRows, relativeAgo, resultLabel, scoreEvidence, screenFor, statusBands, stepLabel, stripContact, timerInfo } from "./view.js";
+import { actionPanel, call119Lapsed, cameraLines, contactViewRemaining, featureRows, relativeAgo, resultLabel, scoreEvidence, screenFor, statusBands, stepLabel, stripContact, timerInfo } from "./view.js";
 
 const NOW = Date.parse("2026-12-08T05:00:00Z");
 const iso = (offsetSec: number) => new Date(NOW + offsetSec * 1000).toISOString();
@@ -182,5 +182,42 @@ describe("표시용 문구", () => {
   it("결과 배지 글자", () => {
     expect(resultLabel({ action: acted() })).toBe("현장 대응");
     expect(resultLabel({ action: null })).toBe("종료");
+  });
+});
+
+describe("오탐으로 끝난 사건의 119 신고(서버가 준 call119Until로 판단, 화면에 시간을 직접 쓰지 않는다)", () => {
+  const falseAlarm = (until: string | null | undefined) =>
+    detail(
+      { action: { id: "a1", actionType: "FALSE_ALARM", actedBy: "u1", actedByName: "이○○", actedAt: iso(-120) }, status: "DISMISSED" },
+      { call119Until: until },
+    );
+
+  it("call119Until 전이면 119 신고만 켜져 있고, 그 시각이 되면 119 신고도 막히고 까닭이 보인다", () => {
+    const d = falseAlarm(iso(60));
+    const before = actionPanel(d, time, NOW);
+    expect(before.buttons.map((b) => [b.key, b.disabled])).toEqual([
+      ["ON_SITE", true],
+      ["FALSE_ALARM", true],
+      ["CALL_119", false],
+    ]);
+    expect(before.blockedText).toBeNull();
+    const after = actionPanel(d, time, NOW + 60_000);
+    expect(after.buttons.find((b) => b.key === "CALL_119")!.disabled).toBe(true);
+    expect(after.blockedText).toContain("119 신고를 누를 수 없습니다");
+  });
+
+  it("서버가 시각을 주지 않았거나 읽을 수 없으면 시각으로 막지 않는다(서버의 409에 맡긴다)", () => {
+    expect(call119Lapsed(falseAlarm(undefined), NOW + 99 * 3600_000)).toBe(false);
+    expect(call119Lapsed(falseAlarm(null), NOW + 99 * 3600_000)).toBe(false);
+    expect(call119Lapsed(falseAlarm("not-a-date"), NOW + 99 * 3600_000)).toBe(false);
+  });
+
+  it("현장 대응으로 끝난 사건의 119 신고는 시각으로 막지 않는다", () => {
+    const d = detail({ action: acted() }, { call119Until: iso(-60) });
+    expect(actionPanel(d, time, NOW).buttons.find((b) => b.key === "CALL_119")!.disabled).toBe(false);
+  });
+
+  it("지금 시각을 넘기지 않으면 막지 않는다(기존 호출과 같다)", () => {
+    expect(call119Lapsed(falseAlarm(iso(-60)), undefined)).toBe(false);
   });
 });

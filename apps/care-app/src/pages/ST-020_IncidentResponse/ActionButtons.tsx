@@ -3,10 +3,7 @@ import type { ActionButton, ActionButtonKey } from "../../features/incident/view
 
 export interface ActionButtonsProps {
   buttons: readonly ActionButton[];
-  /**
-   * 버튼을 눌렀을 때. 확인 창(`ST-021`)과 조치 저장은 #132가 이 자리에 붙입니다.
-   * 이 이슈(#131)는 자리와 막힘 상태까지만 만들어 handler가 없으면 눌러도 아무 일도 하지 않습니다.
-   */
+  /** 버튼을 눌렀을 때. 확인 창(`ST-021`)을 열고 거기서 확인해야 저장됩니다(#132). handler가 없으면 눌러도 아무 일도 하지 않습니다. */
   onSelect?: (key: ActionButtonKey) => void;
 }
 
