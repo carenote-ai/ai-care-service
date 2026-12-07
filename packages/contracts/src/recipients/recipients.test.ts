@@ -194,6 +194,14 @@ describe("목록 쿼리 (규약 5-3)", () => {
     expect(RecipientListQuery.safeParse({ status: "ACTIVE" }).success).toBe(true);
     expect(RecipientListQuery.safeParse({ status: "DELETED" }).success).toBe(false);
   });
+
+  it("view는 없어도 되고 dashboard만 받는다(명세 06장 8-4, #289)", () => {
+    expect(RecipientListQuery.parse({})).not.toHaveProperty("view");
+    expect(RecipientListQuery.parse({ view: "dashboard", limit: "10" })).toMatchObject({ view: "dashboard", limit: 10 });
+    expect(RecipientListQuery.safeParse({ view: "unknown" }).success).toBe(false);
+    // `offline-cache`는 서버가 아직 없어 받지 않습니다(#124가 더함).
+    expect(RecipientListQuery.safeParse({ view: "offline-cache" }).success).toBe(false);
+  });
 });
 
 describe("담당자 배정 PUT·GET /recipients/{recipientId}/assignments (F-RCP-03)", () => {
