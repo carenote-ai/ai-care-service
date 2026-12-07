@@ -537,6 +537,48 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(events).toMatchObject([{ kind: "LATE_RECORD", detail: { lateBySec: staleSec + 60 } }]);
     });
 
+    it("늦은 기록 사건이 재확인을 기다리는 동안 제때 온 낙상은 그 사건으로 1차부터 시작한다", async () => {
+      const w = await world();
+      const late = await post(w.deviceA, fallEvent({ lateSec: staleSec + 60 }));
+      const id = late.json().data.incidentId as string;
+      const fresh = fallEvent();
+      const res = await post(w.deviceB, fresh);
+      expect(res.statusCode).toBe(201);
+      expect(res.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1, timerPhase: "READ", lateBySec: staleSec + 60 });
+      expect(incident!.timerDueAt!.getTime() - incident!.stepEnteredAt!.getTime()).toBe(config.alert.read_timeout_sec * 1000);
+      const notes = await notificationsOf(id);
+      expect(notes.map((n) => [n.userId, n.type, n.step]).sort()).toEqual(
+        [
+          [w.first, "INCIDENT_LATE_RECORD", null],
+          [w.second, "INCIDENT_LATE_RECORD", null],
+          [w.first, "INCIDENT_STEP", 1],
+          [w.guardian, "INCIDENT_GUARDIAN", null],
+        ].sort(),
+      );
+      const kinds = (await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, id))).map((e) => e.kind).sort();
+      expect(kinds).toEqual(["LATE_RECORD", "STEP_CHANGED"]);
+      // 좌표는 제때 온 기록의 것
+      const [clip] = await db.select().from(incidentClips).where(eq(incidentClips.incidentId, id));
+      expect(clip!.startAt.toISOString()).toBe(fresh.payload.clip.startAt);
+
+      // 이미 1차가 시작된 뒤 온 낙상은 알림을 더 만들지 않는다
+      await post(w.deviceA, fallEvent());
+      expect(await notificationsOf(id)).toHaveLength(4);
+    });
+
+    it("늦은 기록 사건이 재확인을 기다리는 동안 온 다른 늦은 기록은 1차를 시작하지 않는다", async () => {
+      const w = await world();
+      const id = (await post(w.deviceA, fallEvent({ lateSec: staleSec + 300 }))).json().data.incidentId as string;
+      await post(w.deviceB, fallEvent({ lateSec: staleSec + 60 }));
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({ id, timerPhase: "RECHECK", currentStep: null });
+      expect((await notificationsOf(id)).map((n) => n.type)).toEqual(["INCIDENT_LATE_RECORD", "INCIDENT_LATE_RECORD"]);
+    });
+
     it("쌓여 있던 낙상 이벤트 3건이 한꺼번에 오면 가장 최근 1건만 사건이 되고 좌표는 가장 최근 기록의 것이다", async () => {
       const w = await world();
       const late = staleSec + 120;

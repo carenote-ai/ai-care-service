@@ -228,6 +228,25 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         } else if (active.lateBySec !== null && active.lateBySec > staleMin * 60) {
           // 밀린 기록: 사건은 먼저 도착한 기록 1건, 좌표는 가장 최근 기록의 것(G-115)
           await repo.replaceClipIfNewer(tx, active.id, clip);
+          // 재확인을 기다리는 늦은 기록 사건에 제때 온 낙상이 붙으면, 지금 누워 있다는 근거로 보고 이 사건으로 1차부터 시작합니다.
+          // 기다리지 않으면 재확인 처리(#101·#105) 전까지 새 낙상이 알림 없이 붙기만 합니다. 다른 늦은 기록은 재확인을 그대로 기다립니다.
+          if (lateness.kind === "ON_TIME" && (await repo.startLateRecordChain(tx, active.id, now, secondsAfter(now, config.alert.read_timeout_sec)))) {
+            await recordIncidentEvent(tx, {
+              incidentId: active.id,
+              kind: "STEP_CHANGED",
+              detail: { reason: "FALL_DETECTED", fromPhase: "RECHECK", toStep: 1, eventId: event.eventId },
+              occurredAt: now,
+            });
+            await notifyFirstStep(ctx, {
+              incidentId: active.id,
+              traceId: active.traceId,
+              recipientId: device.recipientId,
+              recipientName: recipient.name,
+              isGuardianAlertEnabled: recipient.isGuardianAlertEnabled,
+              cameraLabel: device.label,
+              at: now,
+            });
+          }
         }
       } else {
         const isLate = lateness.kind === "LATE";

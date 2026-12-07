@@ -1,6 +1,6 @@
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 
 // 감지 이벤트·사건 생성이 읽고 쓰는 쿼리. 상태 변경은 모두 현재 상태를 조건으로 거는 조건부 업데이트입니다.
 
@@ -155,6 +155,27 @@ export async function switchLyingToChain(db: DbExecutor, incidentId: string, at:
         eq(incidents.type, "LYING_LONG"),
         inArray(incidents.status, [...CHAIN_ACTIVE_STATUSES]),
         sql`${incidents.escalationMode} <> 'CHAIN'`,
+      ),
+    )
+    .returning({ id: incidents.id });
+  return rows.length > 0;
+}
+
+/**
+ * 재확인을 기다리는 늦은 기록 사건(다음 동작 `RECHECK`, 단계 없음)을 1차 단계로 시작합니다. 제때 온 낙상이 이 사건에 붙을 때 씁니다.
+ * 이미 1차가 시작됐거나 재확인 뒤 처리(#105)가 먼저 바꿨으면 바뀐 행이 없어 false.
+ */
+export async function startLateRecordChain(db: DbExecutor, incidentId: string, at: Date, timerDueAt: Date): Promise<boolean> {
+  const rows = await db
+    .update(incidents)
+    .set({ currentStep: 1, stepEnteredAt: at, timerPhase: "READ", timerDueAt })
+    .where(
+      and(
+        eq(incidents.id, incidentId),
+        eq(incidents.status, "NOTIFYING_1ST"),
+        eq(incidents.timerPhase, "RECHECK"),
+        isNull(incidents.currentStep),
+        isNotNull(incidents.lateBySec),
       ),
     )
     .returning({ id: incidents.id });
