@@ -1,9 +1,12 @@
 import {
+  ActionRequest,
+  ActionResponse,
   ContactViewExtensionResponse,
   DashboardItem,
   ERRORS,
   ErrorResponse,
   HomeSummary,
+  IncidentAlreadyClosedDetails,
   IncidentDetail,
   IncidentListItem,
   IncidentUpdatedPayload,
@@ -82,6 +85,41 @@ describe("mock 서버는 contracts의 형식을 지킨다", () => {
     const ending = server.incidents.create({ ...INCIDENT_SCENARIOS.actingEnding, silent: true });
     const extended = (await (await call("POST", `/incidents/${ending.id}/contact-view-extensions`, { token })).json()) as { data: unknown };
     expect(ContactViewExtensionResponse.parse(extended.data)).toMatchObject({ extendCount: 1 });
+  });
+
+  it("조치 기록의 요청·응답·오류가 contracts 스키마에 맞는다(현장 대응·오탐·119 신고, 같은 요청 ID 다시 보내기, 409·400)", async () => {
+    const { server, login, call } = setup();
+    const { data } = (await (await login("TEST-S01")).json()) as { data: { accessToken: string } };
+    const token = data.accessToken;
+    const requests = [
+      { clientRequestId: "r-on-site", actionType: "ON_SITE", closeMethod: "VISIT", memo: "방문함" },
+      { clientRequestId: "r-false-alarm", actionType: "FALSE_ALARM", closeMethod: "SCREEN_ONLY" },
+      { clientRequestId: "r-119", actionType: "CALL_119" },
+    ];
+    for (const request of requests) {
+      expect(ActionRequest.safeParse(request).success).toBe(true);
+      const incident = server.incidents.create({ ...INCIDENT_SCENARIOS.active, silent: true });
+      const res = await call("POST", `/incidents/${incident.id}/actions`, { token, body: request });
+      expect(res.status).toBe(200);
+      const first = ActionResponse.parse(((await res.json()) as { data: unknown }).data);
+      expect(first).toMatchObject({ incidentId: incident.id, action: { actionType: request.actionType } });
+
+      // 같은 요청 ID를 다시 보내도 같은 모양이고 `action`은 처음 것 그대로입니다.
+      const again = ActionResponse.parse(((await (await call("POST", `/incidents/${incident.id}/actions`, { token, body: request })).json()) as { data: unknown }).data);
+      expect(again.action).toEqual(first.action);
+
+      // 끝난 사건에 조치를 또 보내면 409이고 `details`가 contracts 모양이다.
+      const closed = await call("POST", `/incidents/${incident.id}/actions`, { token, body: { clientRequestId: `${request.clientRequestId}-2`, actionType: "ON_SITE", closeMethod: "VISIT" } });
+      expect(closed.status).toBe(ERRORS.INCIDENT_ALREADY_CLOSED.httpStatus);
+      const error = ErrorResponse.parse(await closed.json()).error;
+      expect(error.code).toBe("INCIDENT_ALREADY_CLOSED");
+      expect(error.message).toBe(ERRORS.INCIDENT_ALREADY_CLOSED.message);
+      expect(IncidentAlreadyClosedDetails.parse(error.details)).toEqual({ status: first.status });
+    }
+    const open = server.incidents.create({ ...INCIDENT_SCENARIOS.active, silent: true });
+    const invalid = await call("POST", `/incidents/${open.id}/actions`, { token, body: { clientRequestId: "r-bad", actionType: "ON_SITE" } });
+    expect(invalid.status).toBe(ERRORS.VALIDATION_FAILED.httpStatus);
+    expect(ErrorResponse.parse(await invalid.json()).error.code).toBe("VALIDATION_FAILED");
   });
 
   it("보호자는 대상자 목록을 못 본다(403)", async () => {
@@ -370,9 +408,74 @@ describe("조치 기록 API(POST /incidents/{id}/actions)", () => {
     expect(incident.status).toBe("RESOLVED");
   });
 
-  it("보호자와 1·2차가 아닌 담당자는 403(INCIDENT_ACTION_NOT_ALLOWED)이다", async () => {
+  it("119 신고에 종료 수단을 보내면 400이다(서버와 같게). 메모가 200자를 넘어도 400이다", async () => {
+    const { act, server } = await ready();
+    const withMethod = await act({ clientRequestId: "r-1", actionType: "CALL_119", closeMethod: "PHONE" });
+    expect(withMethod.status).toBe(400);
+    expect(ErrorResponse.parse(await withMethod.json()).error.code).toBe("VALIDATION_FAILED");
+    expect((await act({ ...base, clientRequestId: "r-2", memo: "가".repeat(201) })).status).toBe(400);
+    expect(server.actions).toHaveLength(0);
+  });
+
+  it("같은 요청 ID를 다시 보내면 action은 처음 것이고 status는 지금 사건 상태다(그 사이 119 신고로 바뀌어도 같은 조치 ID)", async () => {
+    const env = await ready();
+    const first = (await (await env.act(base)).json()) as { data: { status: string; action: { id: string; actionType: string } } };
+    expect(first.data.status).toBe("RESOLVED");
+    env.incident.status = "DISMISSED";
+    const again = (await (await env.act(base)).json()) as { data: { status: string; action: { id: string; actionType: string } } };
+    expect(again.data.action).toEqual(first.data.action);
+    expect(again.data.status).toBe("DISMISSED");
+    expect(env.server.actions).toHaveLength(1);
+  });
+
+  it("다른 사람이나 다른 사건이 쓴 요청 ID는 400이다", async () => {
+    const env = await ready();
+    expect((await env.act(base)).status).toBe(200);
+    const other = env.server.incidents.create({ silent: true, ...INCIDENT_SCENARIOS.active });
+    const res = await env.call("POST", `/incidents/${other.id}/actions`, { token: env.token, body: base });
+    expect(res.status).toBe(400);
+    expect(ErrorResponse.parse(await res.json()).error.code).toBe("VALIDATION_FAILED");
+    expect(env.server.actions).toHaveLength(1);
+  });
+
+  it("ESCALATED_119에서 119 신고는 403(details.status), 현장 대응·오탐은 둘 다 RESOLVED다", async () => {
+    const call = await ready("TEST-S01", INCIDENT_SCENARIOS.callAccepted);
+    const res = await call.act({ clientRequestId: "r-119", actionType: "CALL_119" });
+    expect(res.status).toBe(403);
+    const error = ErrorResponse.parse(await res.json()).error;
+    expect(error.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
+    expect(error.details).toEqual({ status: "ESCALATED_119" });
+    expect(call.server.actions).toHaveLength(0);
+    for (const request of [base, { clientRequestId: "r-fa", actionType: "FALSE_ALARM", closeMethod: "PHONE" }] as const) {
+      const env = await ready("TEST-S01", INCIDENT_SCENARIOS.callAccepted);
+      const done = (await (await env.act(request)).json()) as { data: { status: string } };
+      expect(done.data.status).toBe("RESOLVED");
+    }
+  });
+
+  it("RECOVERY_PENDING의 확인하고 끝내기: VISIT은 현장 대응, PHONE·SCREEN_ONLY는 오탐만 받고 어긋나면 400이다", async () => {
+    for (const [actionType, closeMethod, status, expected] of [
+      ["ON_SITE", "VISIT", 200, "RESOLVED"],
+      ["FALSE_ALARM", "PHONE", 200, "DISMISSED"],
+      ["FALSE_ALARM", "SCREEN_ONLY", 200, "DISMISSED"],
+      ["ON_SITE", "PHONE", 400, null],
+      ["ON_SITE", "SCREEN_ONLY", 400, null],
+      ["FALSE_ALARM", "VISIT", 400, null],
+    ] as const) {
+      const env = await ready("TEST-S01", INCIDENT_SCENARIOS.recovery);
+      const res = await env.act({ clientRequestId: `r-${actionType}-${closeMethod}`, actionType, closeMethod });
+      expect(res.status, `${actionType}+${closeMethod}`).toBe(status);
+      if (expected) expect(((await res.json()) as { data: { status: string } }).data.status).toBe(expected);
+      else expect(env.server.actions).toHaveLength(0);
+    }
+  });
+
+  it("보호자는 403 AUTH_ROLE_FORBIDDEN이고, 1·2차가 아닌 담당자는 403 INCIDENT_ACTION_NOT_ALLOWED다", async () => {
+    // 관리자는 care-app에 로그인되지 않아(`AUTH_ROLE_FORBIDDEN`) 보호자만 확인합니다.
     const guardian = await ready("TEST-G01");
-    expect((await guardian.act(base)).status).toBe(403);
+    const forbidden = await guardian.act(base);
+    expect(forbidden.status).toBe(403);
+    expect(ErrorResponse.parse(await forbidden.json()).error.code).toBe("AUTH_ROLE_FORBIDDEN");
     const viewer = await ready("TEST-S01", INCIDENT_SCENARIOS.viewOnly);
     const res = await viewer.act(base);
     expect(res.status).toBe(403);

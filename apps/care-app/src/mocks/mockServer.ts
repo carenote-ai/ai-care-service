@@ -2,6 +2,7 @@
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
 import {
+  ActionRequest,
   ERRORS,
   type ActionType,
   type CloseMethod,
@@ -12,7 +13,7 @@ import {
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
-import type { IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
+import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
@@ -339,7 +340,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const actionAttempts: MockServer["actionAttempts"] = [];
   const calls119: string[] = [];
   /** 요청 ID → 처음 돌려준 응답(같은 요청 ID가 다시 오면 그대로 돌려줍니다) */
-  const actionResults = new Map<string, unknown>();
+  /** 요청 ID별 처음 결과(멱등). 서버가 요청 ID를 저장 때의 사람·사건과 함께 기억하는 것을 흉내 냅니다. */
+  const actionResults = new Map<string, { viewerId: string; data: ActionResponse }>();
   let actionFailures: { count: number; recorded: boolean } = { count: 0, recorded: false };
   let heldActions: Array<() => void> | null = null;
   let listFailures = 0;
@@ -652,8 +654,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
   /**
    * `POST /incidents/{id}/actions`: 조치 기록(명세 03 F-INC-03, 06장 3-2). 서버(#108)가 할 일을 흉내 냅니다.
-   * - 같은 요청 ID는 처음 결과를 그대로 돌려주고 조치를 다시 기록하지 않습니다(멱등).
-   * - 1·2차 담당자가 아니면 403, 오탐·현장 대응에 종료 수단이 없으면 400(`VALIDATION_FAILED`), 끝난 사건이면 409(`details.status`가 현재 상태).
+   * 요청은 contracts의 `ActionRequest`로 확인하고, 응답·오류는 서버(#108, PR #286)와 같게 돌려줍니다.
+   * - 같은 요청 ID는 조치를 다시 기록하지 않고 처음 `action`을 돌려줍니다(멱등). `status`는 지금 사건 상태입니다. 다른 사람·다른 사건이 쓴 요청 ID는 400.
+   * - 관리자·보호자는 403 `AUTH_ROLE_FORBIDDEN`, 1·2차 담당자가 아니면 403 `INCIDENT_ACTION_NOT_ALLOWED`. 요청 형식이 틀리면 400(`VALIDATION_FAILED`, 119 신고에 종료 수단을 보내도 400).
+   * - 끝난 사건이면 409(`details.status`가 현재 상태). `ESCALATED_119`에서 119 신고는 403, 현장 대응·오탐은 둘 다 `RESOLVED`.
+   * - `RECOVERY_PENDING`은 종료 수단이 `VISIT`이면 현장 대응, `PHONE`·`SCREEN_ONLY`이면 오탐만 받고 어긋나면 400.
    * - 예외(조치 우선순위 119 신고 > 현장 출동 > 오탐): 현장 대응으로 끝난 뒤 열람 시간 안, 오탐으로 끝난 뒤 119 신고를 누를 수 있는 시간 안에는 119 신고를 받아 조치를 바꿉니다.
    */
   async function recordAction(req: Request, id: string): Promise<Response> {
@@ -680,29 +685,37 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const later = <T extends Response>(response: T): T | Promise<T> =>
       heldActions ? new Promise<T>((resolve) => heldActions!.push(() => resolve(response))) : response;
 
-    if (viewer.role === "GUARDIAN" || !incident.canAct) return later(fail("INCIDENT_ACTION_NOT_ALLOWED"));
-    const actionType = body?.actionType;
-    const closeMethod = body?.closeMethod;
-    const fields: Array<{ field: string; reason: string }> = [];
-    if (!requestId) fields.push({ field: "clientRequestId", reason: "REQUIRED" });
-    if (actionType !== "ON_SITE" && actionType !== "FALSE_ALARM" && actionType !== "CALL_119") fields.push({ field: "actionType", reason: "INVALID" });
-    else if (actionType !== "CALL_119" && closeMethod !== "SCREEN_ONLY" && closeMethod !== "PHONE" && closeMethod !== "VISIT") {
-      fields.push({ field: "closeMethod", reason: "REQUIRED" });
+    // 서버는 관리자·보호자를 라우터 단계에서 `AUTH_ROLE_FORBIDDEN`으로, 1·2차가 아닌 담당자를 서비스 계층에서 `INCIDENT_ACTION_NOT_ALLOWED`로 거절합니다.
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return later(fail("AUTH_ROLE_FORBIDDEN"));
+    if (!incident.canAct) return later(fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status }));
+    // 요청 형식은 서버와 같은 contracts 스키마로 확인합니다. 사유 코드만 싣고 입력값은 싣지 않습니다.
+    const request = ActionRequest.safeParse(body);
+    if (!request.success) {
+      const fields = request.error.issues.map((issue) => ({ field: issue.path.join(".") || "body", reason: issue.code }));
+      return later(fail("VALIDATION_FAILED", { fields }));
     }
-    if (body?.memo !== undefined && (typeof body.memo !== "string" || body.memo.length > 200)) fields.push({ field: "memo", reason: "TOO_LONG" });
-    if (fields.length > 0) return later(fail("VALIDATION_FAILED", { fields }));
+    const { actionType: type, closeMethod, clientRequestId } = request.data;
 
-    const resultKey = `${viewer.id}:${requestId}`;
-    const earlier = actionResults.get(resultKey);
-    if (earlier !== undefined) return later(ok(earlier));
-
-    const type = actionType as "ON_SITE" | "FALSE_ALARM" | "CALL_119";
+    const earlier = actionResults.get(clientRequestId);
+    if (earlier !== undefined) {
+      if (earlier.viewerId !== viewer.id || earlier.data.incidentId !== id) {
+        return later(fail("VALIDATION_FAILED", { fields: [{ field: "clientRequestId", reason: "already_used" }] }));
+      }
+      // 같은 요청 ID: `action`은 처음 것 그대로, `status`는 지금 사건 상태입니다(그 사이 119 신고로 바뀌었을 수 있음).
+      return later(ok({ ...earlier.data, status: incident.status }));
+    }
     const nowMs = now().getTime();
     const open = OPEN_STATUSES.has(incident.status);
     const answerLost = actionFailures.count > 0;
     const dropBeforeRecording = answerLost && !actionFailures.recorded;
     if (answerLost) actionFailures = { ...actionFailures, count: actionFailures.count - 1 };
     if (dropBeforeRecording) return later(fail("INTERNAL_ERROR"));
+
+    if (incident.status === "ESCALATED_119" && type === "CALL_119") return later(fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status }));
+    if (incident.status === "RECOVERY_PENDING") {
+      const matches = type === "ON_SITE" ? closeMethod === "VISIT" : type === "FALSE_ALARM" ? closeMethod === "PHONE" || closeMethod === "SCREEN_ONLY" : true;
+      if (!matches) return later(fail("VALIDATION_FAILED", { fields: [{ field: "closeMethod", reason: "invalid_for_recovery_pending" }] }));
+    }
 
     if (!open) {
       const callOverOnSite = type === "CALL_119" && incident.status === "RESOLVED" && incident.action?.actionType === "ON_SITE" && (incident.contactViewBaseUntilMs ?? 0) > nowMs;
@@ -711,10 +724,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
     }
 
     const actedAt = new Date(nowMs).toISOString();
-    const status: Extract<IncidentStatus, "RESOLVED" | "DISMISSED"> = type === "FALSE_ALARM" ? "DISMISSED" : "RESOLVED";
+    // `ESCALATED_119`에서 끝내면 오탐도 `RESOLVED`입니다(서버 `actions.policy.ts`).
+    const status: Extract<IncidentStatus, "RESOLVED" | "DISMISSED"> = type === "FALSE_ALARM" && incident.status !== "ESCALATED_119" ? "DISMISSED" : "RESOLVED";
     const chosen: CloseMethod = type === "CALL_119" ? "CALL_119" : (closeMethod as CloseMethod);
-    const memo = typeof body?.memo === "string" && body.memo !== "" ? body.memo : null;
-    actions.push({ clientRequestId: requestId!, incidentId: id, actionType: type, closeMethod: chosen, memo });
+    const memo = request.data.memo === undefined || request.data.memo === "" ? null : request.data.memo;
+    actions.push({ clientRequestId, incidentId: id, actionType: type, closeMethod: chosen, memo });
     if (type === "CALL_119") {
       calls119.push(id);
       incident.emergencyCall = { isAccepted: true };
@@ -724,7 +738,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       status,
       action: { id: `50000000-0000-4000-8000-${String(actions.length).padStart(12, "0")}`, actionType: type, actedBy: viewer.id, actedAt },
     };
-    actionResults.set(resultKey, responseData);
+    actionResults.set(clientRequestId, { viewerId: viewer.id, data: responseData });
     const hadContactWindow = incident.contactViewBaseUntilMs !== null && incident.contactViewBaseUntilMs > nowMs;
     incident.status = status;
     incident.timer = null;
