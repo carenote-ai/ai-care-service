@@ -101,7 +101,7 @@ output "service_kms_key_arn" {
 
 # care-app 빌드 값 APP_DOWNLOAD_URL (GitHub Actions Variables에 넣음)
 output "app_download_url" {
-  value = "https://${local.apk_domain}/care-app/latest.apk"
+  value = "https://${var.domain_name}/download/care-app/latest.apk"
 }
 
 output "apk_bucket_name" {

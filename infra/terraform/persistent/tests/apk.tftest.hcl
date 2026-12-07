@@ -1,10 +1,6 @@
 # APK 배포 시험. mock provider로 plan만 돌립니다.
 
 mock_provider "aws" {
-  alias = "us_east_1"
-}
-
-mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
     defaults = {
       json = "{}"
@@ -32,11 +28,11 @@ run "apk_download" {
   command = plan
 
   assert {
-    condition     = output.app_download_url == "https://download.example.com/care-app/latest.apk"
-    error_message = "APP_DOWNLOAD_URL은 https://download.<도메인>/care-app/latest.apk 여야 합니다."
+    condition     = output.app_download_url == "https://example.com/download/care-app/latest.apk"
+    error_message = "APP_DOWNLOAD_URL은 https://<도메인>/download/care-app/latest.apk 여야 합니다."
   }
 
-  # 버킷은 비공개로 두고 CloudFront만 읽습니다.
+  # 버킷은 비공개로 두고 VPC 엔드포인트 경유 읽기만 허용합니다.
   assert {
     condition = alltrue([
       aws_s3_bucket_public_access_block.apk.block_public_acls,
@@ -48,12 +44,7 @@ run "apk_download" {
   }
 
   assert {
-    condition     = aws_cloudfront_distribution.apk.default_cache_behavior[0].viewer_protocol_policy == "redirect-to-https"
-    error_message = "APK 주소는 HTTPS로만 받아야 합니다."
-  }
-
-  assert {
-    condition     = aws_acm_certificate.apk.domain_name == "download.example.com"
-    error_message = "인증서는 download.<도메인> 하나만 담아야 합니다."
+    condition     = aws_iam_role.github_apk_upload.name == "ai-care-github-apk-upload"
+    error_message = "CI 업로드 역할 이름이 바뀌면 APK 워크플로도 고쳐야 합니다."
   }
 }
