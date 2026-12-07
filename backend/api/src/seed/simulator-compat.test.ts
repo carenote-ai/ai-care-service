@@ -11,6 +11,7 @@ import { SEED_DEVICE_TOKEN_IDS, SEED_IDS } from "./ids.js";
 
 interface SimulatorModules {
   defaults: { SIMULATOR_DEVICE_ID: string; SIMULATOR_TOKEN_ID: string };
+  seedDevices: { SEED_DEVICES: ReadonlyArray<{ label: string; deviceId: string; tokenId: string }> };
   token: { signDeviceToken(claims: { deviceId: string; tokenId: string }, secret: string): string };
   events: { buildFallEvent(context: { now: Date }): unknown };
 }
@@ -19,6 +20,7 @@ const simulatorFile = (name: string) => fileURLToPath(new URL(`../../../../tools
 const load = async (): Promise<SimulatorModules> => ({
   defaults: (await import(/* @vite-ignore */ simulatorFile("defaults"))) as SimulatorModules["defaults"],
   token: (await import(/* @vite-ignore */ simulatorFile("token"))) as SimulatorModules["token"],
+  seedDevices: (await import(/* @vite-ignore */ simulatorFile("seed-devices"))) as SimulatorModules["seedDevices"],
   events: (await import(/* @vite-ignore */ simulatorFile("events"))) as SimulatorModules["events"],
 });
 
@@ -29,6 +31,15 @@ describe("이벤트 시뮬레이터와 서버가 맞는다 (#92)", () => {
     const { defaults } = await load();
     expect(defaults.SIMULATOR_DEVICE_ID).toBe(SEED_IDS.devices.simulator);
     expect(defaults.SIMULATOR_TOKEN_ID).toBe(SEED_DEVICE_TOKEN_IDS.simulator);
+  });
+
+  it("`--all-seed-devices`가 쓰는 시드 기기 3대의 기기 ID와 토큰 식별자가 시드와 같다 (#297)", async () => {
+    const { seedDevices } = await load();
+    expect(seedDevices.SEED_DEVICES).toEqual([
+      { label: "안방", deviceId: SEED_IDS.devices.bedroom, tokenId: SEED_DEVICE_TOKEN_IDS.bedroom },
+      { label: "거실", deviceId: SEED_IDS.devices.livingRoom, tokenId: SEED_DEVICE_TOKEN_IDS.livingRoom },
+      { label: "시뮬레이터", deviceId: SEED_IDS.devices.simulator, tokenId: SEED_DEVICE_TOKEN_IDS.simulator },
+    ]);
   });
 
   it("시뮬레이터가 만든 기기 토큰을 서버의 기기 토큰 확인이 풀어 기기 ID와 토큰 식별자를 돌려준다", async () => {

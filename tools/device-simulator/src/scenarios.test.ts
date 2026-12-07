@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createApiClient, type FetchLike } from "./api.js";
 import { SIMULATOR_APP_VERSION } from "./defaults.js";
 import { AuthRejectedError, openDeviceLink, realtimeUrl, type DeviceLink, type SocketLike } from "./realtime.js";
-import { runFallScenario, runHeartbeats, ScenarioError, SCENARIOS, type Clock } from "./scenarios.js";
+import { runFallScenario, runHeartbeats, runHeartbeatsForDevices, ScenarioError, SCENARIOS, type Clock } from "./scenarios.js";
 
 // 가짜 HTTP 서버와 가짜 WebSocket 서버로 각본을 돌립니다. 가짜 서버는 서버의 재확인 좌표 검사(명세 03 F-DET-07)를 흉내 냅니다:
 // 요청 번호가 지금 번호와 같고, 순번이 카메라별 요청 번호마다 늘어나고, 메시지 시각이 서버 시각과 10초 안이어야 합니다.
@@ -353,5 +353,54 @@ describe("heartbeat 명령", () => {
     const { clock, api, log } = setup();
     const result = await runHeartbeats({ api, clock, log }, { count: 2, intervalSec: 1 });
     expect(result).toEqual({ sent: 0, failed: 2 });
+  });
+});
+
+describe("heartbeat --all-seed-devices (#297)", () => {
+  const DEVICES = [
+    { label: "안방", id: "50000000-0000-4000-8000-000000000001" },
+    { label: "거실", id: "50000000-0000-4000-8000-000000000002" },
+    { label: "시뮬레이터", id: "50000000-0000-4000-8000-000000000003" },
+  ];
+
+  function devicesFor(statusOf: (deviceId: string) => number) {
+    const urls: string[] = [];
+    const fetch: FetchLike = async (input) => {
+      urls.push(input);
+      const status = statusOf(DEVICES.find((device) => input.includes(device.id))!.id);
+      return { status, text: async () => JSON.stringify(status < 300 ? { data: {}, meta: {} } : { error: { code: "SERVICE_NOT_READY" } }) };
+    };
+    const targets = DEVICES.map((device) => ({ label: device.label, api: createApiClient({ baseUrl: API_URL, deviceId: device.id, token: TOKEN, fetch }) }));
+    return { urls, targets };
+  }
+
+  it("기기마다 자기 주소로 정해진 횟수만큼 보내고 줄 앞에 기기 이름을 붙인다", async () => {
+    const { urls, targets } = devicesFor(() => 201);
+    const logs: string[] = [];
+    const result = await runHeartbeatsForDevices({ clock: fakeClock(), log: (line) => void logs.push(line) }, targets, { count: 2, intervalSec: 60 });
+    expect(result).toEqual({ sent: 6, failed: 0 });
+    for (const device of DEVICES) {
+      expect(urls.filter((url) => url.includes(device.id))).toHaveLength(2);
+      expect(logs.filter((line) => line.startsWith(`[${device.label}] `))).toHaveLength(2);
+    }
+    expect(logs.every((line) => line.startsWith("["))).toBe(true);
+    expect(logs.join(" ")).not.toContain(TOKEN);
+  });
+
+  it("한 기기가 실패해도 나머지는 계속 보내고 기기별로 실패를 센다", async () => {
+    const { targets } = devicesFor((deviceId) => (deviceId === DEVICES[1]!.id ? 503 : 201));
+    const logs: string[] = [];
+    const result = await runHeartbeatsForDevices({ clock: fakeClock(), log: (line) => void logs.push(line) }, targets, { count: 2, intervalSec: 1 });
+    expect(result).toEqual({ sent: 4, failed: 2 });
+    expect(logs.filter((line) => line.startsWith("[거실] ") && line.includes("받지 않음"))).toHaveLength(2);
+  });
+
+  it("멈춤 신호가 오면 더 보내지 않는다", async () => {
+    const { urls, targets } = devicesFor(() => 201);
+    const abort = new AbortController();
+    abort.abort();
+    const result = await runHeartbeatsForDevices({ clock: fakeClock(), log: () => undefined, signal: abort.signal }, targets, { count: 0, intervalSec: 60 });
+    expect(result).toEqual({ sent: 0, failed: 0 });
+    expect(urls).toHaveLength(0);
   });
 });

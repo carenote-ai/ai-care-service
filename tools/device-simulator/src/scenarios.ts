@@ -194,6 +194,21 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
   };
 }
 
+/**
+ * 여러 기기가 각자 heartbeat를 같은 주기로 동시에 보냅니다(`--all-seed-devices`, 이슈 #297). 한 기기가 실패해도 나머지는 계속 보냅니다.
+ * 로그 줄 앞에 `[기기 이름] `을 붙이고, 보낸 횟수와 실패 횟수는 기기 전체의 합입니다.
+ */
+export async function runHeartbeatsForDevices(
+  deps: Pick<RunDeps, "clock" | "log" | "signal">,
+  devices: ReadonlyArray<{ label: string; api: RunDeps["api"] }>,
+  options: { count: number; intervalSec: number; configVersion?: string | undefined },
+): Promise<{ sent: number; failed: number }> {
+  const results = await Promise.all(
+    devices.map((device) => runHeartbeats({ ...deps, api: device.api, log: (line) => deps.log(`[${device.label}] ${line}`) }, options)),
+  );
+  return { sent: results.reduce((sum, r) => sum + r.sent, 0), failed: results.reduce((sum, r) => sum + r.failed, 0) };
+}
+
 /** heartbeat만 보냅니다(기기가 켜져 있다는 신호). `count`가 0이면 멈춤 신호까지 계속 보냅니다. */
 export async function runHeartbeats(
   deps: Pick<RunDeps, "api" | "clock" | "log" | "signal">,
