@@ -38,3 +38,4 @@ export {
   type FieldPurpose,
   type KmsLike,
 } from "./crypto/field-cipher.js";
+export * from "./audit/index.js";
