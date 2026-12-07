@@ -1,4 +1,14 @@
-import { DashboardItem, ERRORS, ErrorResponse, HomeSummary, IncidentUpdatedPayload, RETRY_AFTER_ERRORS } from "@ai-care/contracts";
+import {
+  ContactViewExtensionResponse,
+  DashboardItem,
+  ERRORS,
+  ErrorResponse,
+  HomeSummary,
+  IncidentDetail,
+  IncidentListItem,
+  IncidentUpdatedPayload,
+  RETRY_AFTER_ERRORS,
+} from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { MOCK_ACCOUNTS } from "./fixtures.js";
 import { INCIDENT_SCENARIOS } from "./incidentScenarios.js";
@@ -53,6 +63,25 @@ describe("mock 서버는 contracts의 형식을 지킨다", () => {
     const list = (await (await call("GET", "/recipients?view=dashboard", { token: data.accessToken })).json()) as { data: unknown[] };
     expect(list.data.length).toBeGreaterThan(0);
     for (const item of list.data) expect(DashboardItem.safeParse(item).success).toBe(true);
+  });
+
+  it("사건 상세·목록·열람 연장 응답이 contracts의 사건 조회 스키마에 맞는다", async () => {
+    const { server, login, call } = setup();
+    const { data } = (await (await login("TEST-S01")).json()) as { data: { accessToken: string } };
+    const token = data.accessToken;
+    const ids = Object.values(INCIDENT_SCENARIOS).map((scenario) => server.incidents.create({ ...scenario, silent: true }).id);
+    for (const id of ids) {
+      const res = await call("GET", `/incidents/${id}`, { token });
+      expect(res.status).toBe(200);
+      const parsed = IncidentDetail.safeParse(((await res.json()) as { data: unknown }).data);
+      expect(parsed.error?.issues ?? []).toEqual([]);
+    }
+    const list = (await (await call("GET", "/incidents?limit=100", { token })).json()) as { data: unknown[] };
+    expect(list.data.length).toBe(ids.length);
+    for (const item of list.data) expect(IncidentListItem.safeParse(item).error?.issues ?? []).toEqual([]);
+    const ending = server.incidents.create({ ...INCIDENT_SCENARIOS.actingEnding, silent: true });
+    const extended = (await (await call("POST", `/incidents/${ending.id}/contact-view-extensions`, { token })).json()) as { data: unknown };
+    expect(ContactViewExtensionResponse.parse(extended.data)).toMatchObject({ extendCount: 1 });
   });
 
   it("보호자는 대상자 목록을 못 본다(403)", async () => {

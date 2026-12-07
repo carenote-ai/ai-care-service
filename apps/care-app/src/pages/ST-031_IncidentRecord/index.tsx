@@ -99,7 +99,7 @@ export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction,
 
       <Card title="조치 내용" titleAs="h2">
         <p>{acted ?? "조치 기록이 없습니다"}</p>
-        {view.close ? <p className="text-fg-subtle">종료 수단: {CLOSE_METHOD_LABEL[view.close.closeMethod]}</p> : null}
+        {view.close?.closeMethod ? <p className="text-fg-subtle">종료 수단: {CLOSE_METHOD_LABEL[view.close.closeMethod]}</p> : null}
         {panel.blockedText ? <p className="text-fg-subtle">{panel.blockedText}</p> : null}
         {view.close?.linkedIncidentId ? (
           <Link className="text-fg-primary underline" to={ROUTES.incident(view.close.linkedIncidentId)}>
