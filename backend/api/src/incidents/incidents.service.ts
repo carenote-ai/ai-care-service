@@ -377,7 +377,8 @@ export function createIncidentsService(deps: IncidentsDeps) {
             }
           : null,
         emergencyCall: emergencyCall ? { isAccepted: emergencyCall.acceptedAt !== null, acceptedAt: iso(emergencyCall.acceptedAt) } : null,
-        lateBySec: incident.lateBySec,
+        // 늦게 온 기록일 때만 값입니다. 저장된 `late_by_sec`은 제때 온 기록에도 보낸 때 − 확정한 때가 들어 있어(0 포함), 기준(`alert.stale_message_min`)을 넘길 때만 내려 줍니다(06장 3-4).
+        lateBySec: incident.lateBySec !== null && incident.lateBySec > config.alert.stale_message_min * 60 ? incident.lateBySec : null,
         resumedAt: iso(resumedAt),
         assignees: assignees.flatMap((a) => (a.order === 1 || a.order === 2 ? [{ order: a.order, name: a.name }] : [])),
         lying: lyingOf(incident.features),

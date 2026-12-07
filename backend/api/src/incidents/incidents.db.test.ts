@@ -23,6 +23,7 @@ const LIVING_PLAIN = "가상 생활환경 메모";
 
 const AFTER_CLOSE = config.incident.contact_view_after_close_min;
 const EXTEND_MIN = config.incident.contact_view_extend_min;
+const STALE_SEC = config.alert.stale_message_min * 60;
 const EXTEND_MAX = config.incident.contact_view_extend_max_count;
 const REOPEN = config.incident.reopen_window_min;
 
@@ -323,12 +324,31 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       ]);
     });
 
+    it("제때 온 기록으로 저장된 늦음 값(0 포함)은 lateBySec null로, 기준(alert.stale_message_min)을 넘긴 값만 그대로 준다", async () => {
+      const cases: Array<[number | null, number | null]> = [
+        [null, null],
+        [0, null],
+        [2, null],
+        [STALE_SEC, null],
+        [STALE_SEC + 1, STALE_SEC + 1],
+      ];
+      for (const [stored, expected] of cases) {
+        // 한 대상자에게 진행 중인 사건은 하나뿐이라 값마다 대상자를 새로 만듭니다.
+        const s = await setup();
+        const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST", lateBySec: stored });
+        const res = await detail(incident.id, s.primary);
+        expect(res.status, res.raw).toBe(200);
+        expect(IncidentDetail.safeParse(res.body.data).success).toBe(true);
+        expect(res.body.data.lateBySec, `저장 ${stored}`).toBe(expected);
+      }
+    });
+
     it("늦게 온 기록·복구 뒤 이어 간 사건·119 접수·누움 기준·보호자 열람·보고서를 띠 표시 값으로 준다", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id, s.camera.id, {
         type: "LYING_LONG",
         status: "ESCALATED_119",
-        lateBySec: 130,
+        lateBySec: STALE_SEC + 130,
         features: { lyingRule: "FLOOR", lyingSince: "2026-12-08T14:00:00+09:00", stillSec: 600 },
         postureSummary: "LYING",
       });
@@ -338,7 +358,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       const res = await detail(incident.id, s.primary);
       expect(res.status, res.raw).toBe(200);
       expect(res.body.data).toMatchObject({
-        lateBySec: 130,
+        lateBySec: STALE_SEC + 130,
         resumedAt: "2026-12-08T05:10:00.000Z",
         emergencyCall: { isAccepted: true, acceptedAt: "2026-12-08T05:20:00.000Z" },
         lying: { rule: "FLOOR", since: "2026-12-08T05:00:00.000Z" },
