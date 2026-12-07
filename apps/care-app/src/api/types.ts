@@ -6,6 +6,7 @@ import type {
   CloseMethod,
   EscalationMode,
   EscalationPhase,
+  IncidentOutcome,
   IncidentStatus,
   IncidentType,
   PostureSummary,
@@ -139,6 +140,52 @@ export interface IncidentDetail {
      */
     call119Until?: string | null;
   };
+}
+
+/**
+ * `GET /incidents` 요청의 쿼리(명세 03 F-INC-05, 05장 `ST-030`: 상태·종류·기간·대상자, 커서 20건씩).
+ * 명세 06장은 쿼리 이름을 정하지 않아 이 이름은 이 앱의 가정입니다(PR 본문 "#130이 맞춰야 할 것").
+ * 커서 방식만 씁니다(오프셋 없음). `isTest`는 보내지 않아 서버 기본(테스트 건도 넣음, 명세 06장 1)을 따릅니다.
+ */
+export interface IncidentListQuery {
+  /** 거를 상태. 여러 개를 `status=A&status=B`로 보냅니다. 없으면 모든 상태 */
+  status?: readonly IncidentStatus[];
+  type?: IncidentType;
+  /** 감지 시각의 기간(`from` 이상 `to` 미만, 오프셋을 붙인 ISO 8601) */
+  from?: string;
+  to?: string;
+  recipientId?: string;
+  /** 앞 쪽 응답의 `meta.nextCursor`. 값의 뜻은 서버만 압니다. */
+  cursor?: string;
+  /** 한 번에 받을 건수(기본 20, 최대 100) */
+  limit?: number;
+}
+
+/**
+ * `GET /incidents` 응답의 `data` 한 줄(`ST-030`). 명세 06장은 목록 한 줄의 모양을 정하지 않아, 사건 상세(3-4)의 필드 이름을
+ * 그대로 가져온 이 앱의 가정입니다. 상세 주소와 전화번호는 목록 응답에 넣지 않습니다(이슈 #133 "하지 말 것").
+ * 긴급 창(`ST-010`)과 같은 순서로 놓으려고 `IncidentSummary`(카메라·`chain`)를 넓힌 모양입니다.
+ */
+export interface IncidentListItem extends IncidentSummary {
+  displayNo: string;
+  cameras: Array<{ deviceId: string; label: string; location: string; isTracking?: boolean }>;
+  chain: { step: Step | null; timer: EscalationPhase | null; dueAt: string | null };
+  /** 조치. 조치 전이면 `null` */
+  action: { actionType: ActionType; actedAt: string } | null;
+  /** 결과 분류(`IncidentOutcome`). 분류 전이면 `null` */
+  outcome: IncidentOutcome | null;
+  /**
+   * 호출한 사람 기준의 열람 범위. 사건 상세의 `myPermissions`에서 `view`·`contactViewUntil`만 가져온 가정입니다.
+   * 현장 대응·119 신고로 끝난 사건이 1·2차 담당자에게(연장했으면 연장한 본인에게는 연장한 시간까지) "대응 중"인 동안
+   * `view`는 `RESPONSE`이고 `contactViewUntil`은 그 마지막 시각입니다. 60분을 앱이 재지 않고 이 값을 따릅니다.
+   */
+  myPermissions: { view: IncidentView; contactViewUntil: string | null };
+}
+
+/** 커서 목록 한 쪽. `nextCursor`가 `null`이면 더 없습니다. */
+export interface IncidentListPage {
+  items: IncidentListItem[];
+  nextCursor: string | null;
 }
 
 /** 메모에 쓸 수 있는 글자 수(명세 03 F-INC-03 1번 "메모(200자)"). `config/detection.yaml`에 이 값의 키가 없습니다. */

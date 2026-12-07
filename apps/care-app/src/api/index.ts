@@ -8,6 +8,8 @@ import type {
   ActionRequest,
   ActionResponse,
   IncidentDetail,
+  IncidentListPage,
+  IncidentListQuery,
   IncidentSummary,
   LoginRequest,
   LoginResponse,
@@ -25,6 +27,9 @@ export type {
   ActionResponse,
   ChosenCloseMethod,
   IncidentDetail,
+  IncidentListItem,
+  IncidentListPage,
+  IncidentListQuery,
   IncidentSummary,
   IncidentView,
   LoginRequest,
@@ -49,6 +54,8 @@ export interface CareApi {
   getMe(): Promise<Me>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
+  listIncidents(query?: IncidentListQuery): Promise<IncidentListPage>;
   /** 사건 상세(긴급 창 카드에 쓰는 필드만) */
   getIncident(incidentId: string): Promise<IncidentSummary>;
   /** 사건 상세 전체(`ST-020`·`ST-031`) */
@@ -74,6 +81,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getMe: () => users.getMe(authed),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listIncidents: (query) => incidents.listIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),

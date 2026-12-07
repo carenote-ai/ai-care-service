@@ -1,0 +1,49 @@
+import { Badge, formatKstDateTime } from "@ai-care/ui";
+import { Link } from "react-router-dom";
+import type { IncidentListItem } from "../../api/index.js";
+import { TYPE_LABEL } from "../../features/incident/view.js";
+import { STATUS_LABEL, actionText, cameraText, outcomeText } from "../../features/incidentList/view.js";
+import { ROUTES } from "../../routes.js";
+
+export type RowKind = "ACTIVE" | "RESPONDING" | "PAST";
+
+export interface IncidentRowProps {
+  item: IncidentListItem;
+  kind: RowKind;
+}
+
+/**
+ * 사건 목록의 한 줄(명세 05장 ST-030): 종류 배지, 대상자 성명, 감지 시각, 카메라 위치, 상태, 조치, 결과 분류, "테스트" 배지.
+ * 진행 중·대응 중·지난 사건 모두 `/incidents/:id`로 가고, `ST-020`과 `ST-031` 가운데 어느 화면이 열리는지는 서버의 `view`가 정합니다.
+ * 목록 응답에는 상세 주소와 전화번호가 없으므로 이 줄도 보이지 않습니다.
+ */
+export function IncidentRow({ item, kind }: IncidentRowProps) {
+  const outcome = outcomeText(item);
+  return (
+    <li className="border-b border-divider">
+      <Link className="flex flex-col gap-1 py-3 text-fg-strong" to={ROUTES.incident(item.id)}>
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge tone="gray" appearance="solid">
+            {TYPE_LABEL[item.type]}
+          </Badge>
+          {kind === "ACTIVE" ? (
+            <Badge tone="danger" appearance="solid">
+              진행 중
+            </Badge>
+          ) : null}
+          {item.status === "RECOVERY_PENDING" ? <Badge tone="warning">확인 필요</Badge> : null}
+          {kind === "RESPONDING" ? <Badge tone="information">대응 중</Badge> : null}
+          {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
+        </span>
+        <strong>{item.recipient.name}</strong>
+        <span className="text-meta text-fg-subtle">
+          {formatKstDateTime(item.detectedAt)} · {cameraText(item)}
+        </span>
+        <span className="text-meta text-fg-subtle">
+          {STATUS_LABEL[item.status]} · {actionText(item)}
+          {outcome ? ` · 결과 ${outcome}` : ""}
+        </span>
+      </Link>
+    </li>
+  );
+}

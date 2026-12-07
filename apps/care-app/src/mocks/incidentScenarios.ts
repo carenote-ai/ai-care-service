@@ -46,6 +46,43 @@ export const INCIDENT_SCENARIOS = {
 
 export type IncidentScenarioName = keyof typeof INCIDENT_SCENARIOS;
 
+/** 대시보드(`fixtures.ts`의 `mockDashboard`)와 같은 배정 대상자 셋 */
+export const LIST_RECIPIENTS = [
+  { recipientId: "10000000-0000-4000-8000-000000000001", recipientName: "홍○○" },
+  { recipientId: "10000000-0000-4000-8000-000000000002", recipientName: "김○○" },
+  { recipientId: "10000000-0000-4000-8000-000000000003", recipientName: "이○○" },
+] as const;
+
+/**
+ * 사건 목록(ST-030, #133)을 눈으로 보는 자료: 진행 중 둘(하나는 상태를 볼 수 없음), 회복 확인 대기, 대응 중 하나,
+ * 지난 사건 `pastCount`건(최신순, 종류·결과 분류·테스트 표시가 섞임), 배정되지 않은 대상자의 사건 하나.
+ * 진행 중 사건도 긴급 창을 띄우지 않게 `silent`로 만듭니다. 브라우저에서 `__careAppMock.scenarios.seedList()`로 부릅니다.
+ */
+export function seedIncidentList(incidents: MockIncidents, pastCount = 45) {
+  const [first, second, third] = LIST_RECIPIENTS;
+  incidents.create({ ...INCIDENT_SCENARIOS.active, ...first, silent: true, detectedAgoSec: 4 * MIN });
+  incidents.create({ ...INCIDENT_SCENARIOS.active, ...second, silent: true, detectedAgoSec: 9 * MIN, timer: "UNOBSERVED", dueInSec: 30 });
+  incidents.create({ ...INCIDENT_SCENARIOS.recovery, ...third, silent: true, detectedAgoSec: 20 * MIN });
+  incidents.create({ ...INCIDENT_SCENARIOS.acting, ...first, silent: true, detectedAgoSec: 30 * MIN });
+  incidents.create({ ...INCIDENT_SCENARIOS.record, ...first, silent: true, isAssigned: false, recipientId: "10000000-0000-4000-8000-000000000099", recipientName: "배정 밖" });
+  const outcomes = ["REAL_FALL", "FALSE_ALARM", "OTHER", null] as const;
+  const types = ["FALL", "FALL", "HELP_REQUEST", "LYING_LONG"] as const;
+  for (let i = 0; i < pastCount; i++) {
+    const recipient = LIST_RECIPIENTS[i % LIST_RECIPIENTS.length]!;
+    const falseAlarm = i % 3 === 1;
+    incidents.create({
+      ...(falseAlarm ? INCIDENT_SCENARIOS.falseAlarm : INCIDENT_SCENARIOS.record),
+      ...recipient,
+      type: types[i % types.length],
+      silent: true,
+      detectedAgoSec: 2 * 3600 + i * 7 * 3600,
+      outcome: outcomes[i % outcomes.length],
+      isTest: i % 7 === 3,
+      camera: i % 2 === 0 ? "거실" : "안방",
+    });
+  }
+}
+
 /** 시나리오로 사건을 만듭니다(`overrides`로 일부를 바꿈). 사건 둘을 같이 보려면 두 번 부릅니다("다른 사건 n건"). */
 export function startScenario(incidents: MockIncidents, name: IncidentScenarioName, overrides: MockIncidentInit = {}) {
   return incidents.create({ ...(INCIDENT_SCENARIOS[name] as MockIncidentInit), ...overrides });

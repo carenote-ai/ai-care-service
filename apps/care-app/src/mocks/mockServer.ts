@@ -8,10 +8,12 @@ import {
   type ErrorCode,
   type EscalationPhase,
   type FcmNotificationData,
+  type IncidentOutcome,
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
-import type { IncidentDetail, IncidentSummary, LoginRequest, Me } from "../api/index.js";
+import type { IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
+import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
 import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, type MockAccount } from "./fixtures.js";
@@ -149,6 +151,10 @@ export interface MockIncident {
   extendCount: number;
   /** 오탐으로 끝난 사건에서 "119 신고"를 누를 수 있는 마지막 시각(밀리초). 오탐이 아니면 `null` */
   reopenUntilMs: number | null;
+  /** 결과 분류. 분류 전이면 `null` */
+  outcome: IncidentOutcome | null;
+  /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세는 403). */
+  isAssigned: boolean;
 }
 
 export interface MockIncidentInit {
@@ -181,6 +187,14 @@ export interface MockIncidentInit {
   contactViewInSec?: number | null;
   /** 오탐으로 끝난 사건에서 지금부터 "119 신고"를 누를 수 있는 시간이 끝나기까지(초). 기본은 오탐이면 mock의 `MOCK_REOPEN_WINDOW_SEC` */
   reopenInSec?: number | null;
+  /** 대상자 ID. 같은 대상자의 사건을 여럿 만들거나 대시보드의 대상자와 맞출 때(기본은 사건마다 다른 대상자) */
+  recipientId?: string;
+  /** 감지한 지 몇 초가 지났는지(기본 0). 사건 목록의 최신순·기간 거르기를 볼 때 씁니다. */
+  detectedAgoSec?: number;
+  /** 결과 분류(기본 없음) */
+  outcome?: IncidentOutcome | null;
+  /** 거짓이면 배정되지 않은 대상자의 사건(기본 참) */
+  isAssigned?: boolean;
 }
 
 export interface MockIncidents {
@@ -232,6 +246,11 @@ export interface MockServer {
   /** 조치 요청 응답을 붙들어 두고 `releaseActions`로 돌려줍니다(저장 중, 늦게 도착하는 응답 흉내). */
   holdActions(): void;
   releaseActions(): void;
+  /** 다음 `count`번의 사건 목록 요청을 서버 오류(500)로 돌려줍니다. */
+  failNextLists(count: number): void;
+  /** 사건 목록 응답을 붙들어 두고(내용은 요청 시점 그대로) `releaseLists`로 돌려줍니다(늦게 도착하는 응답 흉내). */
+  holdLists(): void;
+  releaseLists(): void;
   /** 앱이 켜져 있을 때 받는 푸시(FCM 데이터 메시지) 흉내 */
   push: PushSource;
   emitPush(data: FcmNotificationData): void;
@@ -264,6 +283,28 @@ function actedBy(incident: MockIncident, viewerId: string): boolean {
   return incident.action.actedById ? incident.action.actedById === viewerId : incident.action.by === "SELF";
 }
 
+/**
+ * 서버가 하는 열람 범위 판단을 흉내 냅니다(사건 상세와 사건 목록이 같은 판단을 씁니다).
+ * 진행 중이면 대응 화면, 현장 대응·119 신고로 끝난 사건은 1·2차 담당자에게 열람 시간 동안만 대응 화면(`contactViewUntil`까지),
+ * 다른 담당자가 오탐으로 끝낸 사건은 119 신고를 누를 수 있는 시간 동안 대응 화면(주소 없음), 그 밖에는 사건 기록입니다.
+ */
+function accessOf(incident: MockIncident, viewerId: string, nowMs: number) {
+  const open = OPEN_STATUSES.has(incident.status);
+  const isActor = actedBy(incident, viewerId);
+  const until = isActor ? incident.contactViewUntilMs : incident.contactViewBaseUntilMs;
+  const respondingAfterClose = !open && incident.canAct && until !== null && until > nowMs;
+  const reopenOpen =
+    incident.status === "DISMISSED" && incident.action !== null && !isActor && incident.canAct && incident.reopenUntilMs !== null && incident.reopenUntilMs > nowMs;
+  const view: "RESPONSE" | "RECORD" = open || respondingAfterClose || reopenOpen ? "RESPONSE" : "RECORD";
+  const contactViewUntil = respondingAfterClose ? new Date(until!).toISOString() : null;
+  return { open, isActor, until, respondingAfterClose, reopenOpen, view, contactViewUntil };
+}
+
+/** 목록 정렬 키 안의 숫자 칸 폭. 문자열로 견줘도 숫자 순서가 되게 0으로 채웁니다. */
+const KEY_WIDTH = 15;
+const MAX_KEY_MS = 10 ** KEY_WIDTH - 1;
+const padKey = (n: number) => String(Math.max(0, Math.trunc(n))).padStart(KEY_WIDTH, "0");
+
 export function createMockServer(options: MockServerOptions): MockServer {
   const cookieJar = options.cookieJar ?? createMemoryCookieJar();
   const now = options.now ?? (() => new Date());
@@ -292,6 +333,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const actionResults = new Map<string, unknown>();
   let actionFailures: { count: number; recorded: boolean } = { count: 0, recorded: false };
   let heldActions: Array<() => void> | null = null;
+  let listFailures = 0;
+  let listHeld: Array<() => void> | null = null;
 
   const traceId = () => `mock-trace-${++seq}`;
   const json = (status: number, body: unknown) =>
@@ -406,7 +449,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       const dueInSec = init.dueInSec === undefined ? 60 : init.dueInSec;
       const incident: MockIncident = {
         id: `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
-        recipientId: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+        recipientId: init.recipientId ?? `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
         type,
         status,
         timer:
@@ -419,7 +462,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
             : init.timer,
         step: status === "NOTIFYING_2ND" ? 2 : 1,
         dueAt: dueInSec === null ? null : new Date(now().getTime() + dueInSec * 1000).toISOString(),
-        detectedAt: now().toISOString(),
+        detectedAt: new Date(now().getTime() - (init.detectedAgoSec ?? 0) * 1000).toISOString(),
         recipientName: init.recipientName ?? "홍○○",
         camera: init.camera === undefined ? "거실" : init.camera,
         notificationId: init.push ? `30000000-0000-4000-8000-${String(n).padStart(12, "0")}` : null,
@@ -451,6 +494,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
             : init.action?.actionType === "FALSE_ALARM"
               ? now().getTime() - (init.action.actedAgoSec ?? 60) * 1000 + MOCK_ACTION_RULES.reopenWindowSec * 1000
               : null,
+        outcome: init.outcome ?? null,
+        isAssigned: init.isAssigned ?? true,
       };
       incidentMap.set(incident.id, incident);
       if (init.push) {
@@ -496,6 +541,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (auth instanceof Response) return auth;
     const incident = incidentMap.get(id);
     if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
     if (detailFails) return fail("INTERNAL_ERROR");
     const viewer = auth.account.me;
     const guardian = viewer.role === "GUARDIAN";
@@ -516,15 +562,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
       };
     } else {
       const nowMs = now().getTime();
-      const open = OPEN_STATUSES.has(incident.status);
-      const isActor = actedBy(incident, viewer.id);
-      const until = isActor ? incident.contactViewUntilMs : incident.contactViewBaseUntilMs;
-      const respondingAfterClose = !open && incident.canAct && until !== null && until > nowMs;
-      // 다른 담당자가 오탐으로 끝낸 사건은 119 신고를 누를 수 있는 시간 동안 열어 둔 대응 화면에 남습니다(주소는 없음).
-      const reopenOpen = incident.status === "DISMISSED" && incident.action !== null && !isActor && incident.canAct && incident.reopenUntilMs !== null && incident.reopenUntilMs > nowMs;
-      const view = open || respondingAfterClose || reopenOpen ? "RESPONSE" : "RECORD";
+      const { open, isActor, until, respondingAfterClose, reopenOpen, view, contactViewUntil } = accessOf(incident, viewer.id, nowMs);
       const showAddress = open || respondingAfterClose;
-      const contactViewUntil = respondingAfterClose ? new Date(until!).toISOString() : null;
       const canExtend = respondingAfterClose && isActor && incident.extendCount < 2 && until! - nowMs <= 10 * 60_000;
       const otherName = viewer.name === "이○○" ? "김○○" : "이○○";
       body = {
@@ -713,6 +752,98 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return ok({ contactViewUntil: new Date(incident.contactViewUntilMs).toISOString() });
   }
 
+  /** 목록 한 줄(`GET /incidents`, 이 앱이 가정한 모양). 상세 주소와 전화번호는 어떤 경우에도 넣지 않습니다. */
+  function listItem(incident: MockIncident, viewerId: string, nowMs: number): IncidentListItem {
+    const { view, contactViewUntil } = accessOf(incident, viewerId, nowMs);
+    const cameras = incident.cameras
+      ? incident.cameras.map((c, i) => ({ deviceId: `40000000-0000-4000-8000-00000000000${i + 1}`, label: c.label, location: "LIVING_ROOM", isTracking: c.isTracking }))
+      : incident.camera
+        ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM", isTracking: true }]
+        : [];
+    return {
+      id: incident.id,
+      displayNo: `FALL-20261208-${incident.id.slice(-4)}`,
+      type: incident.type,
+      status: incident.status,
+      isTest: incident.isTest,
+      detectedAt: incident.detectedAt,
+      recipient: { id: incident.recipientId, name: incident.recipientName },
+      cameras,
+      chain: { step: incident.step, timer: incident.timer, dueAt: incident.dueAt },
+      action: incident.action ? { actionType: incident.action.actionType, actedAt: incident.action.actedAt } : null,
+      outcome: incident.outcome,
+      myPermissions: { view, contactViewUntil },
+    };
+  }
+
+  /**
+   * `GET /incidents`: 사건 목록(명세 03 F-INC-05, 05장 `ST-030`)을 서버(#130)가 할 일대로 흉내 냅니다.
+   * - 배정되지 않은 대상자의 사건은 내주지 않습니다.
+   * - 순서: 진행 중(긴급 창과 같은 순서) → 대응 중(최근 조치한 순) → 지난 사건(최신순). 모든 줄에 정렬 키를 붙이고
+   *   커서는 마지막 줄의 키입니다. 키보다 뒤에 있는 줄만 다음 쪽이므로, 쪽 사이에 사건이 생기거나 끝나도 같은 줄이 두 번 나오거나 빠지지 않습니다.
+   * - 거르기: `status`(여러 개), `type`, `from`·`to`(감지 시각), `recipientId`. `limit`은 기본 20, 최대 100.
+   */
+  function listIncidents(req: Request, url: URL): Response | Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    if (listFailures > 0) {
+      listFailures -= 1;
+      return fail("INTERNAL_ERROR");
+    }
+    const viewer = auth.account.me;
+    if (viewer.role === "GUARDIAN") return fail("AUTH_ROLE_FORBIDDEN");
+    const params = url.searchParams;
+    const limitText = params.get("limit");
+    const limit = limitText === null ? 20 : Number(limitText);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return fail("VALIDATION_FAILED", { fields: [{ field: "limit", reason: "INVALID" }] });
+    }
+    const statuses = new Set(params.getAll("status"));
+    const type = params.get("type");
+    const fromMs = params.get("from") ? Date.parse(params.get("from")!) : null;
+    const toMs = params.get("to") ? Date.parse(params.get("to")!) : null;
+    const recipientId = params.get("recipientId");
+    const cursor = params.get("cursor");
+    let after: string | null = null;
+    if (cursor !== null) {
+      try {
+        after = atob(cursor);
+      } catch {
+        return fail("VALIDATION_FAILED", { fields: [{ field: "cursor", reason: "INVALID" }] });
+      }
+    }
+
+    const nowMs = now().getTime();
+    const visible = [...incidentMap.values()].filter((incident) => {
+      if (!incident.isAssigned) return false;
+      if (statuses.size > 0 && !statuses.has(incident.status)) return false;
+      if (type && incident.type !== type) return false;
+      const detectedMs = Date.parse(incident.detectedAt);
+      if (fromMs !== null && detectedMs < fromMs) return false;
+      if (toMs !== null && detectedMs >= toMs) return false;
+      if (recipientId && incident.recipientId !== recipientId) return false;
+      return true;
+    });
+    const items = new Map(visible.map((incident) => [incident.id, listItem(incident, viewer.id, nowMs)] as const));
+    // 진행 중 사건의 순서는 긴급 창(`ST-010`)과 같습니다.
+    const activeOrder = sortCards(
+      visible.filter((i) => OPEN_STATUSES.has(i.status)).map((i) => ({ incidentId: i.id, detail: items.get(i.id)! })),
+    ).map((card) => card.incidentId);
+    const keyOf = (incident: MockIncident): string => {
+      const { open, respondingAfterClose } = accessOf(incident, viewer.id, nowMs);
+      if (open) return `0:${padKey(activeOrder.indexOf(incident.id))}:${incident.id}`;
+      if (respondingAfterClose) return `1:${padKey(MAX_KEY_MS - Date.parse(incident.action?.actedAt ?? incident.detectedAt))}:${incident.id}`;
+      return `2:${padKey(MAX_KEY_MS - Date.parse(incident.detectedAt))}:${incident.id}`;
+    };
+    const ordered = visible.map((incident) => ({ incident, key: keyOf(incident) })).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const rest = after === null ? ordered : ordered.filter((entry) => entry.key > after);
+    const page = rest.slice(0, limit);
+    const nextCursor = rest.length > limit ? btoa(page[page.length - 1]!.key) : null;
+    const response = json(200, { data: page.map((entry) => items.get(entry.incident.id)!), meta: { nextCursor, traceId: traceId() } });
+    if (listHeld) return new Promise<Response>((resolve) => listHeld!.push(() => resolve(response)));
+    return response;
+  }
+
   /** `POST /notifications/{id}/events`: 로그인 토큰으로 오는 열람·도착 보고(명세 06장 3-3). */
   async function notificationEvent(req: Request, notificationId: string): Promise<Response> {
     const auth = authenticate(req);
@@ -746,6 +877,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       const auth = authenticate(req);
       return auth instanceof Response ? auth : ok(MOCK_HOME_SUMMARY);
     },
+    "GET /incidents": (req, url) => listIncidents(req, url),
     "GET /recipients": (req, url) => {
       const auth = authenticate(req);
       if (auth instanceof Response) return auth;
@@ -803,6 +935,17 @@ export function createMockServer(options: MockServerOptions): MockServer {
     releaseActions() {
       const waiting = heldActions ?? [];
       heldActions = null;
+      for (const release of waiting) release();
+    },
+    failNextLists(count) {
+      listFailures = count;
+    },
+    holdLists() {
+      listHeld = [];
+    },
+    releaseLists() {
+      const waiting = listHeld ?? [];
+      listHeld = null;
       for (const release of waiting) release();
     },
     notificationEvents,

@@ -11,7 +11,7 @@ import type { Services } from "./session/SessionProvider.js";
 export async function createRuntimeServices(): Promise<Services> {
   if (USE_MOCK_API) {
     const { createMockServer, createStorageCookieJar, createStoragePersistence, MOCK_TOKEN_TTL } = await import("./mocks/mockServer.js");
-    const { INCIDENT_SCENARIOS, startScenario } = await import("./mocks/incidentScenarios.js");
+    const { INCIDENT_SCENARIOS, seedIncidentList, startScenario } = await import("./mocks/incidentScenarios.js");
     const server = createMockServer({
       ...MOCK_TOKEN_TTL,
       cookieJar: createStorageCookieJar(),
@@ -35,7 +35,10 @@ export async function createRuntimeServices(): Promise<Services> {
         names: Object.keys(INCIDENT_SCENARIOS),
         start: (name: keyof typeof INCIDENT_SCENARIOS, overrides?: Parameters<typeof startScenario>[2]) =>
           startScenario(server.incidents, name, overrides),
+        // 사건 목록(ST-030, #133)을 보려는 자료: 진행 중·대응 중·지난 사건 45건. `failNextLists(1)`은 목록 불러오기 실패를 보게 합니다.
+        seedList: (pastCount?: number) => seedIncidentList(server.incidents, pastCount),
       },
+      failNextLists: server.failNextLists,
     };
     return createServices({ fetch: server.fetch, realtime: server.realtime, push: server.push, feedback: createWebAlertFeedback() });
   }

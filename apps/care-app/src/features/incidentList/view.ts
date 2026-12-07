@@ -1,0 +1,82 @@
+// 사건 목록(ST-030)의 묶음과 줄 글자(명세 05장 ST-030, 03 F-INC-05).
+// 순서와 "대응 중" 판단은 서버 응답의 값으로 합니다: 진행 중은 상태, 대응 중은 `myPermissions.contactViewUntil`입니다.
+// 앱의 시계는 그 시각이 지났을 때 줄을 "지난 사건"으로 내리는 데만 씁니다(화면 전환용. 열람 권한은 서버가 정함).
+import type { IncidentOutcome, IncidentStatus } from "@ai-care/contracts";
+import type { IncidentListItem } from "../../api/index.js";
+import { isActiveStatus, sortCards } from "../emergency/order.js";
+import { ACTION_LABEL } from "../incident/view.js";
+
+export interface IncidentGroups {
+  /** 진행 중: 긴급 창(ST-010)과 같은 순서(위험 지속, 상태를 볼 수 없음, 누움 확인, 회복 확인 대기) */
+  active: IncidentListItem[];
+  /** 대응 중: 현장 대응·119 신고로 끝났고 서버가 준 `contactViewUntil` 전. 서버가 준 순서 그대로 */
+  responding: IncidentListItem[];
+  /** 지난 사건: 최신순 */
+  past: IncidentListItem[];
+}
+
+/** 같은 사건이 쪽이 겹쳐 두 번 오면 나중에 받은 것만 남깁니다(순서는 처음 나온 자리). */
+export function dedupeById(items: readonly IncidentListItem[]): IncidentListItem[] {
+  const byId = new Map<string, IncidentListItem>();
+  for (const item of items) byId.set(item.id, item);
+  return [...byId.values()];
+}
+
+function detectedMs(item: IncidentListItem): number {
+  const ms = Date.parse(item.detectedAt);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/** 대응 중인가: 진행 중이 아니고, 서버가 대응 화면(`RESPONSE`)과 마지막 시각을 줬고, 그 시각 전 */
+export function isResponding(item: IncidentListItem, nowMs: number): boolean {
+  if (isActiveStatus(item.status)) return false;
+  const { view, contactViewUntil } = item.myPermissions;
+  if (view !== "RESPONSE" || contactViewUntil === null) return false;
+  const until = Date.parse(contactViewUntil);
+  return !Number.isNaN(until) && nowMs < until;
+}
+
+/** 받은 줄을 세 묶음으로 나눕니다. 진행 중의 순서는 긴급 창의 `sortCards`를 그대로 씁니다. */
+export function groupIncidents(items: readonly IncidentListItem[], nowMs: number): IncidentGroups {
+  const unique = dedupeById(items);
+  const byId = new Map(unique.map((item) => [item.id, item] as const));
+  const active = sortCards(unique.filter((item) => isActiveStatus(item.status)).map((item) => ({ incidentId: item.id, detail: item })))
+    .map((card) => byId.get(card.incidentId)!);
+  const responding = unique.filter((item) => isResponding(item, nowMs));
+  const pinned = new Set([...active, ...responding].map((item) => item.id));
+  const past = unique
+    .filter((item) => !pinned.has(item.id))
+    .sort((a, b) => detectedMs(b) - detectedMs(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  return { active, responding, past };
+}
+
+export const STATUS_LABEL: Record<IncidentStatus, string> = {
+  NOTIFYING_1ST: "1차 알림 중",
+  NOTIFYING_2ND: "2차 알림 중",
+  RECOVERY_PENDING: "회복 확인 대기",
+  ESCALATED_119: "119 신고됨",
+  RESOLVED: "조치 완료",
+  DISMISSED: "오탐 종료",
+};
+
+export const OUTCOME_LABEL: Record<IncidentOutcome, string> = {
+  REAL_FALL: "실제 낙상",
+  FALSE_ALARM: "오탐",
+  OTHER: "기타",
+};
+
+/** 줄의 "조치" 칸. 조치 전이면 "조치 전" */
+export function actionText(item: Pick<IncidentListItem, "action">): string {
+  return item.action ? ACTION_LABEL[item.action.actionType] : "조치 전";
+}
+
+/** 줄의 "결과 분류" 칸. 끝난 사건만 보이고, 진행 중이면 `null`(아직 분류할 수 없음) */
+export function outcomeText(item: Pick<IncidentListItem, "status" | "outcome">): string | null {
+  if (isActiveStatus(item.status)) return null;
+  return item.outcome ? OUTCOME_LABEL[item.outcome] : "분류 전";
+}
+
+/** 줄의 카메라 위치. 카메라가 여럿이면 쉼표로 이어 보입니다. */
+export function cameraText(item: Pick<IncidentListItem, "cameras">): string {
+  return item.cameras.map((camera) => camera.label).join(", ") || "-";
+}
