@@ -11,7 +11,7 @@ import {
   type PushSender,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
-import { createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
+import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
@@ -84,6 +84,8 @@ const emergencyCall = createEmergencyCallFromEnv({
   sendOpsAlert,
   notifyIncidentUpdated: realtime.incidentUpdated,
   onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
+  // 1단계(상한 확인, #105). 담당자 요청(`MANUAL`)과 도움 요청은 막지 않고, 자동 신고(무응답·발송 실패·상태를 볼 수 없음)만 막습니다.
+  gate: createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated: realtime.incidentUpdated }),
 });
 emergencyEscalation.set(emergencyCall);
 const app = await buildApp({

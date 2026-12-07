@@ -49,19 +49,29 @@ export class NotificationNotFoundError extends Error {
 
 /**
  * 감지 이벤트 전송 시각(`sentAt`)부터 발송기가 받은 시각까지(ms). 감지 폰 시계가 틀리면 값도 틀립니다(허용 차이 `device.clock_skew_max_sec`).
- * 사건을 받을 때 1차 단계가 바로 시작된 사건만 잽니다(`step_entered_at` = `received_at`). 늦은 기록에 제때 온 낙상이 붙어 1차가 시작된 사건,
- * 누움 확인에서 낙상 체인으로 바뀐 사건, 재확인 뒤 1차가 시작된 사건은 `device_sent_at`이 1차를 시작시킨 이벤트의 전송 시각이 아니어서
- * 기다린 시간까지 들어가므로 null입니다. 전송 시각이 없어도 null.
+ * - 사건을 받을 때 1차 단계가 바로 시작된 사건(`step_entered_at` = `received_at`): 받은 시각 − 전송 시각.
+ * - 늦게 도착한 기록이 재확인 뒤 1차를 시작한 사건(`late_by_sec`·`recheck_result`가 있음, #105): 1차를 시작시킨 것은 그 기록이고 재확인은 일부러 기다린 시간이므로,
+ *   기록이 서버에 닿기까지(받은 시각 − 전송 시각)와 1차 시작부터 발송기가 받기까지(받은 시각 − 단계 시작)를 더합니다. 기다린 재확인 시간은 넣지 않습니다.
+ *   이렇게 재면 새 칼럼 없이 1차를 시작시킨 기록의 전송 시각(`device_sent_at`)을 그대로 씁니다(PR #260 "남은 것").
+ * - 그 밖(늦은 기록에 제때 온 낙상이 붙어 1차가 시작된 사건, 누움 확인에서 낙상 체인으로 바뀐 사건)은 `device_sent_at`이 1차를 시작시킨 이벤트의 전송 시각이 아니어서 null입니다.
+ *   전송 시각이 없어도 null.
  */
 export function firstNotifyLatencyMs(
-  incident: { deviceSentAt: Date | null; receivedAt: Date | null; stepEnteredAt: Date | null },
+  incident: { deviceSentAt: Date | null; receivedAt: Date | null; stepEnteredAt: Date | null; lateBySec?: number | null; recheckResult?: string | null },
   acceptedAt: Date,
 ): number | null {
   const { deviceSentAt, receivedAt, stepEnteredAt } = incident;
-  if (deviceSentAt === null || receivedAt === null || stepEnteredAt === null || stepEnteredAt.getTime() !== receivedAt.getTime()) {
+  if (deviceSentAt === null || receivedAt === null || stepEnteredAt === null) {
     return null;
   }
-  return acceptedAt.getTime() - deviceSentAt.getTime();
+  if (stepEnteredAt.getTime() === receivedAt.getTime()) {
+    return acceptedAt.getTime() - deviceSentAt.getTime();
+  }
+  const isStartedByRecheck = (incident.lateBySec ?? null) !== null && (incident.recheckResult ?? null) !== null;
+  if (isStartedByRecheck && stepEnteredAt.getTime() > receivedAt.getTime()) {
+    return receivedAt.getTime() - deviceSentAt.getTime() + (acceptedAt.getTime() - stepEnteredAt.getTime());
+  }
+  return null;
 }
 
 async function dispatchWithTimeout(
@@ -100,6 +110,8 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
           deviceSentAt: incidents.deviceSentAt,
           receivedAt: incidents.receivedAt,
           stepEnteredAt: incidents.stepEnteredAt,
+          lateBySec: incidents.lateBySec,
+          recheckResult: incidents.recheckResult,
         })
         .from(notifications)
         .leftJoin(incidents, eq(incidents.id, notifications.incidentId))

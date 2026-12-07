@@ -1,4 +1,5 @@
-// `@ai-care/shared/escalation`: 확인·조치 타이머와 2차 전이, 단계별 처리기 등록표 (명세 03 F-ESC-02, 이슈 #103).
+// `@ai-care/shared/escalation`: 확인·조치 타이머와 2차 전이, 단계별 처리기 등록표 (명세 03 F-ESC-02, 이슈 #103),
+// 재확인·119 보류·상한 확인 (명세 03 F-ESC-03, 이슈 #105).
 // api(사건 생성·열람·배정 변경), 긴급 워커(타이머 메시지), 주기 점검(#107), DLQ 처리기가 같은 함수를 씁니다.
 export {
   alertUnhandledPhase,
@@ -14,7 +15,21 @@ export {
   type PhaseHandlerResult,
   type TimerRef,
 } from "./phase-registry.js";
+export { countRecipientCallsToday, countSystemCallsInWindow, createCallCapGate, type CallCapConfig, type CallCapGateDeps } from "./call-gate.js";
+export { findAlertAssignees, findLinkedGuardians, requestFirstStep, type FirstStepInput } from "./first-step.js";
 export { notifyReassignedAssignees, type AssignmentChange } from "./reassignment.js";
+export {
+  beginRecheck,
+  createRecheckRequester,
+  createRecordingDevicePush,
+  decideRecheck,
+  type BeginRecheckResult,
+  type RecheckReason,
+  type RecheckRequester,
+  type RecheckRequesterDeps,
+  type RecheckVerdict,
+} from "./recheck.js";
+export { createRecheckHandlers, isAutoCallEligible, type RecheckHandlerDeps } from "./recheck-handlers.js";
 export {
   createTimerScheduleFailureHook,
   handleTimerScheduleFailure,
@@ -34,6 +49,7 @@ export {
 export {
   dbNow,
   enqueueEscalationTimer,
+  escalationTimerKey,
   isChainActive,
   readTimerDueAt,
   registerActionTimer,

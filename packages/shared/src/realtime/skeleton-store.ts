@@ -53,6 +53,8 @@ interface DeviceRecord {
   isRecovered: boolean;
   /** 이 기록을 만든 프레임들이 따른 재확인 요청 번호. 번호가 바뀌면 회복 계산을 처음부터 합니다. */
   requestId: string | null;
+  /** 마지막 프레임의 자세. 재확인 판정(#105)이 가림(`UNKNOWN`·`NOT_VISIBLE`)을 가려내는 데 씁니다. #105 전에 쌓인 기록에는 없습니다. */
+  lastPosture?: Posture | PostureSummary;
   /** [받은 시각 ms, 엉덩이 중심 x, y] */
   samples: Array<[number, number, number]>;
 }
@@ -141,6 +143,7 @@ export async function recordFrameForJudgment(redis: RedisLike, frame: FrameInput
   const from = frame.receivedAtMs - MOVEMENT_WINDOW_SEC * 1000;
   record.samples = record.samples.filter((s) => s[0] >= from);
   record.lastFrameAtMs = frame.receivedAtMs;
+  record.lastPosture = frame.posture;
 
   await redis.hset(key, field, JSON.stringify(record));
   await redis.expire(key, SKELETON_TTL_SEC);
@@ -187,6 +190,43 @@ export async function readIncidentJudgment(redis: RedisLike, incidentId: string,
     recheckRequestId: recheck?.requestId ?? null,
     isUndeterminable: recheck !== null && !recheck.hasVerifiedFrame,
   };
+}
+
+/** 재확인 판정(#105)이 읽는 카메라 한 대의 자료. 시각은 서버가 받은 시각입니다. */
+export interface RecheckCamera {
+  deviceId: string;
+  /** 마지막 프레임을 받은 시각(ms) */
+  lastFrameAtMs: number;
+  /** 마지막 프레임이 따른 재확인 요청 번호. 검사를 통과하지 않은 좌표(재확인 전 좌표 포함)는 null */
+  requestId: string | null;
+  /** 마지막 프레임의 자세. 모르면 null */
+  lastPosture: Posture | PostureSummary | null;
+  /** 앉음·섬이 `alert.recovery_hold_sec` 이상 이어짐 */
+  isRecovered: boolean;
+}
+
+/** 사건의 카메라별 판정 자료와 진행 중인 재확인 요청 번호. 판정 규칙은 `@ai-care/shared/escalation`의 `decideRecheck`에 있습니다. */
+export async function readRecheckCameras(redis: RedisLike, incidentId: string): Promise<{ recheckRequestId: string | null; cameras: RecheckCamera[] }> {
+  const hash = await redis.hgetall(judgmentKey(incidentId));
+  const recheck = parse<RecheckRecord>(hash.recheck);
+  const cameras: RecheckCamera[] = [];
+  for (const [field, raw] of Object.entries(hash)) {
+    if (!field.startsWith("device:")) {
+      continue;
+    }
+    const record = parse<DeviceRecord>(raw);
+    if (!record) {
+      continue;
+    }
+    cameras.push({
+      deviceId: field.slice("device:".length),
+      lastFrameAtMs: record.lastFrameAtMs,
+      requestId: record.requestId,
+      lastPosture: record.lastPosture ?? null,
+      isRecovered: record.isRecovered,
+    });
+  }
+  return { recheckRequestId: recheck?.requestId ?? null, cameras };
 }
 
 /** 새 재확인 요청 번호를 판정 자료에 둡니다. 이 번호의 좌표가 검사를 통과하기 전까지 결과는 "판정 불가"입니다. */

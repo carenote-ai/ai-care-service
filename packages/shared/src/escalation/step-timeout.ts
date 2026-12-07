@@ -8,17 +8,20 @@ import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../inci
 import type { Logger } from "../logger.js";
 import type { OutboxContext } from "../queue/outbox.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
-import { readTimerDueAt, scheduleReadTimer, secondsAfter, STEP_STATUS } from "./timers.js";
+import { beginRecheck, type RecheckRequester } from "./recheck.js";
+import { readTimerDueAt, scheduleReadTimer, STEP_STATUS } from "./timers.js";
 
 // 확인(`READ`)·조치(`ACTION`) 타이머가 만료됐을 때의 처리 (명세 03 F-ESC-02 4·5번, 이슈 #103 할 일 4).
 //   1단계 → 2차 전이: 조건부 업데이트 `NOTIFYING_1ST` → `NOTIFYING_2ND`, 같은 트랜잭션에서 2차 담당자 알림과 2차 확인 타이머.
-//   2단계 → 재확인: 상태는 `NOTIFYING_2ND` 그대로, 다음 동작을 `RECHECK`로 두고 마감을 저장. 재확인 처리기는 #105가 등록합니다.
+//   2단계 → 재확인: 상태는 `NOTIFYING_2ND` 그대로, 재확인을 시작합니다(요청 번호, 다음 동작 `RECHECK`, 마감, 재확인 타이머. 판정 처리기는 #105 `createRecheckHandlers`).
 
 export type StepTimeoutConfig = Pick<DetectionConfig["alert"], "read_timeout_sec" | "recheck_sec">;
 
 export interface StepTimeoutDeps {
   alert: StepTimeoutConfig;
   logger: Logger;
+  /** 재확인을 시작할 때 감지 기기에 요청을 보냅니다(#105). 없으면 DB 상태와 타이머만 저장합니다(요청이 없으면 판정은 "판정 불가"가 되어 다시 요청함). */
+  requester?: RecheckRequester;
 }
 
 /** 사건 이력(`STEP_CHANGED`)에 남기는 넘긴 이유. */
@@ -97,8 +100,8 @@ export async function escalateToSecond(
 }
 
 /**
- * 2단계의 확인·조치 타이머 만료(F-ESC-02 5번). 상태는 `NOTIFYING_2ND`로 두고 다음 동작을 `RECHECK`, 마감을 지금 + `alert.recheck_sec`로 저장합니다.
- * 재확인 요청·판정과 그 타이머 메시지는 재확인 처리기(#105)가 맡습니다. 처리기가 등록되기 전에는 주기 점검(#107)이 마감을 보고 처리합니다.
+ * 2단계의 확인·조치 타이머 만료(F-ESC-02 5번). 상태는 `NOTIFYING_2ND`로 두고 재확인을 시작합니다(#105 `beginRecheck`):
+ * 새 요청 번호, 다음 동작 `RECHECK`, 마감 지금 + `alert.recheck_sec`, 재확인 타이머. 커밋한 뒤 감지 기기에 `RECHECK_REQUEST`를 보냅니다.
  */
 async function startRecheckAfterSecond(
   ctx: OutboxContext,
@@ -108,18 +111,18 @@ async function startRecheckAfterSecond(
   reason: StepChangeReason,
 ): Promise<PhaseHandlerResult> {
   const fromPhase = incident.timerPhase;
-  const changed = await ctx.tx
-    .update(incidents)
-    .set({ timerPhase: "RECHECK", timerDueAt: secondsAfter(now, deps.alert.recheck_sec) })
-    .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_2ND"), eq(incidents.currentStep, 2), inArray(incidents.timerPhase, ["READ", "ACTION"])))
-    .returning({ id: incidents.id });
-  if (changed.length === 0) {
+  const started = await beginRecheck(ctx, deps, incident, now, {
+    condition: and(eq(incidents.status, "NOTIFYING_2ND"), eq(incidents.currentStep, 2), inArray(incidents.timerPhase, ["READ", "ACTION"])),
+    isRetry: false,
+  });
+  if (!started) {
     return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
   }
   await recordIncidentEvent(ctx.tx, { incidentId: incident.id, kind: "STEP_CHANGED", detail: { reason, step: 2, fromPhase, toPhase: "RECHECK" }, occurredAt: now });
-  deps.logger.info("2차 무응답, 재확인 대기로 둠", { traceId: incident.traceId, incidentId: incident.id, reason });
+  deps.logger.info("2차 무응답, 재확인을 시작함", { traceId: incident.traceId, incidentId: incident.id, reason });
   return {
     kind: "ADVANCED",
     change: { incidentId: incident.id, recipientId: incident.recipientId, status: "NOTIFYING_2ND", step: 2, updatedAt: now, traceId: incident.traceId },
+    afterCommit: started.afterCommit,
   };
 }

@@ -1,5 +1,6 @@
 import type { Logger, PushSender, DetectionConfig } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
+import { createRecheckRequester } from "@ai-care/shared/escalation";
 import { createIncidentUpdatedNotifier, type ModeKeepConditions, type RedisLike } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DeviceTokenVerifier } from "../devices/device-token.js";
@@ -61,10 +62,15 @@ export function createRealtime(deps: RealtimeDeps) {
   });
 
   const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
+  // 재확인 요청(#105). 워커가 2차 무응답 뒤에 쓰는 것과 같은 공통 함수입니다. 판정 시각은 좌표를 받은 시각과 같은 시계(`scheduler`)입니다.
+  const recheckRequester = createRecheckRequester({ db, redis, push: deps.push, config, logger, nowMs: () => scheduler.now() });
   const hooks: IncidentRealtimeHooks = {
     incidentUpdated,
     async incidentCreated(input) {
       await modes.startIncidentMode(input);
+    },
+    async recheckRequested(input) {
+      await recheckRequester.publish({ ...input, previousRequestId: null, isRetry: false });
     },
   };
 

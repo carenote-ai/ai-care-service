@@ -9,4 +9,9 @@ export interface IncidentRealtimeHooks {
   incidentUpdated: NotifyIncidentUpdated;
   /** 사건이 새로 생김 → 같은 대상자의 다른 기기에 `INCIDENT_MODE_START`(끊긴 기기는 FCM `CHECK_STATE`) */
   incidentCreated(input: { incidentId: string; recipientId: string; sourceDeviceId: string | null; traceId: string }): Promise<void>;
+  /**
+   * 재확인을 시작함(늦게 도착한 기록, #105) → 판정 자료에 요청 번호를 두고 대상자의 감지 기기에 `RECHECK_REQUEST`(끊긴 기기는 FCM `CHECK_STATE`).
+   * 요청 번호와 재확인 타이머는 사건을 만든 트랜잭션이 이미 저장했습니다.
+   */
+  recheckRequested?(input: { incidentId: string; recipientId: string; requestId: string; traceId: string }): Promise<void>;
 }

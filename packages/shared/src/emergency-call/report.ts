@@ -22,7 +22,7 @@ import type { Mock119SendResult, Mock119Transport } from "./webhook.js";
 // 119 접수 공통 함수 (명세 03 F-ESC-03 5번 처리 순서 2~5단계, F-ESC-07, 이슈 #104).
 // API 서버, 긴급 워커, DLQ 처리기가 같은 함수를 부릅니다. 담당자가 고른 `CALL_119`(#108)도 접수 기록과 호출만 이 함수를 씁니다(상태 전이는 부르는 쪽).
 //
-//   1단계(상한 확인): 비워 둡니다. #105가 `gate`로 채웁니다.
+//   1단계(상한 확인): `gate` 자리. #105의 `createCallCapGate`(하루 상한·점수 불일치 → 119 보류, 시스템 전체 상한 → 미룸)를 끼웁니다.
 //   2단계: 조건부 업데이트 `NOTIFYING_2ND` → `ESCALATED_119`. 바뀐 행이 없으면 끝납니다(두 번 불러도 한 번).
 //          이미 `RESOLVED`인 사건(출동 확인 끝의 119, 담당자의 `CALL_119`)과 도움 요청(만들 때 이미 `ESCALATED_119`)은 상태를 그대로 두고 3단계부터 합니다.
 //   3단계: 접수 기록(`emergency_calls`, 사건당 1건) + 신고 내용 암호화 → Discord 119 채널 호출. 주소 복호화는 이 함수 안에서만 하고 감사 로그 주체는 "시스템"입니다.
@@ -66,11 +66,15 @@ export function worstCaseCallSec(policy: EmergencyCallPolicy): number {
   return policy.attempts * policy.timeoutSec + policy.delaysSec.reduce((sum, sec) => sum + sec, 0);
 }
 
-/** 1단계(상한 확인) 자리. `proceed: false`면 아무것도 바꾸지 않고 끝납니다. 이 이슈는 비워 두고 #105가 채웁니다. */
+/**
+ * 1단계(상한 확인) 자리(#105 `createCallCapGate`). 사건 행을 잠근 트랜잭션 안에서 부릅니다.
+ * `proceed: false`면 접수 기록을 만들지 않고 끝납니다. 보류·미룸의 상태 변경과 알림(아웃박스)은 게이트가 같은 트랜잭션에 넣고,
+ * 운영 알림처럼 커밋 뒤에 할 일은 `afterCommit`으로 돌려줍니다(이 함수가 커밋 뒤에 부름).
+ */
 export type EmergencyCallGate = (
   ctx: OutboxContext,
   input: { incident: IncidentRow; trigger: EmergencyCallTrigger; now: Date },
-) => Promise<{ proceed: true } | { proceed: false; reason: string }>;
+) => Promise<{ proceed: true } | { proceed: false; reason: string; afterCommit?: () => Promise<void> }>;
 
 export interface EmergencyCallClock {
   /** 지난 시간을 재는 시계(밀리초). 시험에서 가짜 시계로 바꿉니다. */
@@ -98,7 +102,7 @@ export interface EmergencyCallDeps {
   /** `AD-061` 링크의 기본 주소(`ADMIN_WEB_BASE_URL`) */
   adminWebBaseUrl: string;
   notifyIncidentUpdated?: NotifyIncidentUpdated;
-  /** 1단계 자리(#105) */
+  /** 1단계(상한 확인) 자리. #105의 `createCallCapGate` */
   gate?: EmergencyCallGate;
   clock?: EmergencyCallClock;
 }
@@ -214,7 +218,9 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     return deps.cipher.encrypt("emergency_call", JSON.stringify(payload));
   }
 
-  type Prepared = { kind: "PREPARED"; change: { status: IncidentStatus; step: Step | null; recipientId: string; traceId: string; updatedAt: Date; incidentId: string } } | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange };
+  type Prepared =
+    | { kind: "PREPARED"; change: { status: IncidentStatus; step: Step | null; recipientId: string; traceId: string; updatedAt: Date; incidentId: string } }
+    | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange; afterCommit?: () => Promise<void> };
 
   async function prepare(ctx: OutboxContext, request: EmergencyCallRequest): Promise<Prepared> {
     const { tx } = ctx;
@@ -227,11 +233,11 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     if (existing) {
       return { kind: "NO_CHANGE", reason: "ALREADY_REPORTED" };
     }
-    // 1단계(상한 확인): 비워 둡니다(#105).
+    // 1단계(상한 확인, #105): 하루 상한·점수 불일치면 119 보류, 시스템 전체 상한이면 미룸. 게이트가 같은 트랜잭션에 상태와 알림을 남깁니다.
     const gate = (await deps.gate?.(ctx, { incident, trigger: request.trigger, now })) ?? { proceed: true as const };
     if (!gate.proceed) {
       logger.info("119 접수를 보류함", { traceId: incident.traceId, incidentId: incident.id, reason: gate.reason });
-      return { kind: "NO_CHANGE", reason: "HELD" };
+      return { kind: "NO_CHANGE", reason: "HELD", ...(gate.afterCommit ? { afterCommit: gate.afterCommit } : {}) };
     }
     // 접수 호출이 끝나기 전에 프로그램이 멈추면 이 마감 이후 주기 점검이 접수만 다시 시도합니다(가시성만큼 기다려 진행 중인 호출과 겹치지 않게 함).
     const retryDueAt = new Date(now.getTime() + policy.visibilitySec * 1000);
@@ -525,7 +531,15 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       const startedMs = clock.nowMs();
       const prepared = await outbox.transaction((ctx) => prepare(ctx, request));
       if (prepared.kind === "NO_CHANGE") {
-        return prepared;
+        if (prepared.afterCommit) {
+          // 보류·미룸은 이미 커밋됐습니다. 운영 알림 등이 실패해도 결과는 그대로입니다.
+          try {
+            await prepared.afterCommit();
+          } catch (error) {
+            logger.error("119 보류 뒤 후속 작업 실패", { incidentId: request.incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+          }
+        }
+        return { kind: "NO_CHANGE", reason: prepared.reason };
       }
       await publishChange(prepared.change);
       return deliver(outbox, request.incidentId, startedMs);

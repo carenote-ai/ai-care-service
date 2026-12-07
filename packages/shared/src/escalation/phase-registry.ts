@@ -35,8 +35,11 @@ export interface PhaseHandlerInput {
 }
 
 export type PhaseHandlerResult =
-  /** 사건을 바꿨습니다. */
-  | { kind: "ADVANCED"; change: IncidentChange }
+  /**
+   * 사건을 바꿨습니다. `afterCommit`은 커밋한 뒤에만 부르는 일입니다(감지 기기에 재확인 요청, 119 접수 공통 함수 호출 등, #105).
+   * DB 잠금을 쥔 채 외부 호출을 하지 않으려고 나눕니다. 부르는 쪽(타이머 처리기, 주기 점검 #107)이 커밋 뒤에 부르고, 던지지 않게 감쌉니다.
+   */
+  | { kind: "ADVANCED"; change: IncidentChange; afterCommit?: () => Promise<void> }
   /** 이미 다른 처리가 끝냈거나 조건이 맞지 않아 아무것도 하지 않았습니다(조건부 업데이트의 바뀐 행 0 포함). */
   | { kind: "NO_CHANGE"; reason: string };
 

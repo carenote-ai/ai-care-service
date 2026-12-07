@@ -1,0 +1,288 @@
+import { idempotencyKey, type RecheckResult } from "@ai-care/contracts";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import type { DetectionConfig } from "../config/schema.js";
+import { devices, incidentDevices, incidents, recipients } from "../db/schema/index.js";
+import { recordIncidentEvent } from "../incident/incident-events.js";
+import type { Logger } from "../logger.js";
+import { createEnvelope } from "../queue/envelope.js";
+import type { OutboxContext } from "../queue/outbox.js";
+import { requestFirstStep } from "./first-step.js";
+import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
+import { beginRecheck, type RecheckRequester, type RecheckVerdict } from "./recheck.js";
+import { readTimerDueAt, secondsAfter } from "./timers.js";
+
+// 재확인·119 보류·전체 상한 미룸의 단계별 처리기 (명세 03 F-ESC-03 판정 표·1~5번, F-DET-03 8번, 01 4-1 "119 보류", 이슈 #105 할 일 1~5).
+// #103의 단계별 처리기 등록표에 `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`로 등록합니다(`createRecheckHandlers`).
+//
+// `RECHECK`(재확인 마감):
+//   2단계 사건(`NOTIFYING_2ND`)
+//     - 회복 → 119 없음. 조건부 업데이트로 `RECOVERY_PENDING`, `chain_stopped_at`, 다음 동작 `RECOVERY_RENOTICE`(지금 + `alert.recovery_renotice_min`)를 한 번에.
+//       재통보와 회복 알림은 #109입니다(타이머 메시지도 처리기와 함께 #109가 넣음).
+//     - 판정 불가 → 신고하지 않고 새 요청 번호로 다시 요청(끊긴 기기와 붙은 기기 모두에 `CHECK_STATE`). 좌표 없음이 이어질 때의 "상태를 볼 수 없음"은 #129.
+//     - 위험 지속 → 자동 신고 조건(낙상은 의심 점수 ≥ `fall.high_score_threshold`, 누움 사건은 누움 기준을 채운 사실로 대신, 1·2차 모두 조치 없음 = 아직 `NOTIFYING_2ND`)을
+//       만족하면 커밋한 뒤 119 접수 공통 함수(#104, 사유 `NO_RESPONSE`)를 부릅니다. 상한·점수 불일치는 그 함수의 1단계(`createCallCapGate`)가 봅니다.
+//       처리가 늦어진 사건도 빼지 않습니다("지연된 사건이 아님"은 조건이 아님).
+//   늦게 도착한 기록의 사건(`NOTIFYING_1ST`, 단계 없음, #100)
+//     - 회복(앉거나 서 있음) → 체인 없이 `DISMISSED`(종료 수단 `SCREEN_ONLY`, 조치한 사람 없음).
+//     - 그 밖(누움, 좌표 없음 포함) → 그 사건에 1차 단계 알림·확인 타이머·보호자 알림을 넣어 1차부터 시작.
+// `CALL_HOLD`(119 보류 끝, 5분): 아직 조치가 없으면 재확인을 한 번 더 합니다. 그 결과가 위험 지속이면 공통 함수가 다시 보류하지 않고 119로 넘깁니다.
+// `CAP_DEFERRED`(전체 상한으로 미룸): 다음 주기 점검(#107)이 부르면 재확인부터 다시 합니다.
+// 판정에 기기 시각을 쓰지 않습니다(받은 시각은 서버 시각).
+
+export interface RecheckHandlerDeps {
+  config: {
+    alert: Pick<DetectionConfig["alert"], "recheck_sec" | "recovery_renotice_min" | "read_timeout_sec">;
+    fall: Pick<DetectionConfig["fall"], "high_score_threshold">;
+  };
+  logger: Logger;
+  requester: RecheckRequester;
+  /**
+   * 위험 지속일 때 커밋한 뒤 부르는 119 접수 공통 함수(#104, 접수 사유 `NO_RESPONSE`). 1단계(상한 확인)는 공통 함수의 게이트가 봅니다.
+   * 던지지 않게 감싸서 부릅니다. 접수되지 않은 채 멈추면 사건의 다음 동작(`RECHECK`)과 마감을 보고 주기 점검(#107)이 재확인부터 다시 합니다.
+   */
+  escalateTo119: (incident: { id: string; traceId: string }) => Promise<void>;
+}
+
+/** 자동 신고 조건 가운데 사건 종류에 따른 것(할 일 3). 도움 요청은 이 경로로 오지 않습니다(재확인 없이 바로 보냄, #170). */
+export function isAutoCallEligible(incident: Pick<IncidentRow, "type" | "score">, fall: Pick<DetectionConfig["fall"], "high_score_threshold">): boolean {
+  switch (incident.type) {
+    case "FALL":
+      return incident.score !== null && incident.score >= fall.high_score_threshold;
+    case "LYING_LONG":
+      // 누움 사건은 누움 기준을 채운 사실로 의심 점수를 대신합니다(회의1202 51번).
+      return true;
+    default:
+      return false;
+  }
+}
+
+const changeOf = (incident: IncidentRow, now: Date, status: IncidentRow["status"], step: 1 | 2 | null) => ({
+  incidentId: incident.id,
+  recipientId: incident.recipientId,
+  status,
+  step,
+  updatedAt: now,
+  traceId: incident.traceId,
+});
+
+export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhaseRegistry {
+  const { config, logger, requester } = deps;
+  const alert = config.alert;
+
+  /** 재확인 결과를 사건 이력에 남깁니다. ID·코드만 넣습니다. */
+  const recordResult = (ctx: OutboxContext, incident: IncidentRow, now: Date, verdict: RecheckVerdict, extra: Record<string, unknown> = {}) =>
+    recordIncidentEvent(ctx.tx, {
+      incidentId: incident.id,
+      kind: "RECHECK",
+      detail: { result: verdict.result, reason: verdict.reason, recheckRequestId: incident.recheckRequestId, ...extra },
+      occurredAt: now,
+    });
+
+  const isSecondStep = (incident: IncidentRow) => incident.status === "NOTIFYING_2ND" && incident.currentStep === 2;
+  const isLateRecord = (incident: IncidentRow) => incident.status === "NOTIFYING_1ST" && incident.currentStep === null;
+
+  // ---- 2단계 사건 ----
+
+  async function recheckSecondStep({ ctx, incident, now }: PhaseHandlerInput, verdict: RecheckVerdict): Promise<PhaseHandlerResult> {
+    const current = incident.recheckRequestId as string;
+    const where = and(
+      eq(incidents.id, incident.id),
+      eq(incidents.status, "NOTIFYING_2ND"),
+      eq(incidents.currentStep, 2),
+      eq(incidents.timerPhase, "RECHECK"),
+      eq(incidents.recheckRequestId, current),
+    );
+    const fields = { traceId: incident.traceId, incidentId: incident.id, result: verdict.result, reason: verdict.reason };
+
+    if (verdict.result === "RECOVERED") {
+      const changed = await ctx.tx
+        .update(incidents)
+        .set({
+          status: "RECOVERY_PENDING",
+          recheckResult: "RECOVERED",
+          recoveredAt: now,
+          chainStoppedAt: now,
+          timerPhase: "RECOVERY_RENOTICE",
+          timerDueAt: secondsAfter(now, alert.recovery_renotice_min * 60),
+        })
+        .where(where)
+        .returning({ id: incidents.id });
+      if (changed.length === 0) {
+        return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
+      }
+      await recordResult(ctx, incident, now, verdict);
+      logger.info("재확인: 회복, 119 없이 회복 확인 대기로 둠", fields);
+      return { kind: "ADVANCED", change: changeOf(incident, now, "RECOVERY_PENDING", 2), afterCommit: () => requester.end({ incidentId: incident.id, traceId: incident.traceId }) };
+    }
+
+    if (verdict.result === "UNKNOWN") {
+      // 판정 불가: 신고하지 않고 새 좌표를 요청합니다. 이력을 먼저 남겨야 새 타이머의 `seq`가 앞 타이머와 달라집니다.
+      await recordResult(ctx, incident, now, verdict);
+      const started = await beginRecheck(ctx, { alert, requester }, incident, now, { condition: where, isRetry: true });
+      if (!started) {
+        throw new Error("재확인을 다시 시작하지 못함");
+      }
+      logger.info("재확인: 판정 불가, 새 좌표를 요청함", fields);
+      return { kind: "ADVANCED", change: changeOf(incident, now, "NOTIFYING_2ND", 2), afterCommit: started.afterCommit };
+    }
+
+    // 위험 지속
+    const eligible = isAutoCallEligible(incident, config.fall);
+    const changed = await ctx.tx
+      .update(incidents)
+      .set({
+        recheckResult: "DANGER_PERSISTS",
+        // 접수 공통 함수가 바로 다음 동작을 바꿉니다. 그 전에 멈추면 이 마감 뒤에 주기 점검이 재확인부터 다시 합니다.
+        ...(eligible ? { timerDueAt: secondsAfter(now, alert.recheck_sec) } : { timerPhase: null, timerDueAt: null }),
+      })
+      .where(where)
+      .returning({ id: incidents.id });
+    if (changed.length === 0) {
+      return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
+    }
+    await recordResult(ctx, incident, now, verdict, { isAutoCallEligible: eligible });
+    const end = () => requester.end({ incidentId: incident.id, traceId: incident.traceId });
+    if (!eligible) {
+      // 자동 신고 조건(높은 의심 점수)을 채우지 못함: 119를 보내지 않고 사람의 조치를 기다립니다(PR 본문 "확인이 필요한 점").
+      logger.warn("재확인: 위험 지속이지만 자동 신고 조건을 채우지 못해 119를 보내지 않음", { ...fields, score: incident.score });
+      return { kind: "ADVANCED", change: changeOf(incident, now, "NOTIFYING_2ND", 2), afterCommit: end };
+    }
+    logger.info("재확인: 위험 지속, 119 접수 공통 함수로 넘김", fields);
+    return {
+      kind: "ADVANCED",
+      change: changeOf(incident, now, "NOTIFYING_2ND", 2),
+      afterCommit: async () => {
+        await end();
+        await deps.escalateTo119({ id: incident.id, traceId: incident.traceId });
+      },
+    };
+  }
+
+  // ---- 늦게 도착한 기록 ----
+
+  async function cameraLabelOf(ctx: OutboxContext, incidentId: string): Promise<string> {
+    const [row] = await ctx.tx
+      .select({ label: devices.label })
+      .from(incidentDevices)
+      .innerJoin(devices, eq(devices.id, incidentDevices.deviceId))
+      .where(eq(incidentDevices.incidentId, incidentId))
+      .orderBy(asc(incidentDevices.detectedAt))
+      .limit(1);
+    return row?.label ?? "감지 카메라";
+  }
+
+  async function recheckLateRecord({ ctx, incident, now }: PhaseHandlerInput, verdict: RecheckVerdict): Promise<PhaseHandlerResult> {
+    const where = and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_1ST"), isNull(incidents.currentStep), eq(incidents.timerPhase, "RECHECK"));
+    const fields = { traceId: incident.traceId, incidentId: incident.id, result: verdict.result, reason: verdict.reason };
+    const end = () => requester.end({ incidentId: incident.id, traceId: incident.traceId });
+
+    if (verdict.result === "RECOVERED") {
+      // 앉거나 서 있음: 체인 없이 기록으로 끝냅니다. 조치한 사람이 없으므로 `closed_by`는 비웁니다.
+      const changed = await ctx.tx
+        .update(incidents)
+        .set({ status: "DISMISSED", closeMethod: "SCREEN_ONLY", closedAt: now, closedBy: null, recheckResult: "RECOVERED", chainStoppedAt: now, timerPhase: null, timerDueAt: null })
+        .where(where)
+        .returning({ id: incidents.id });
+      if (changed.length === 0) {
+        return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
+      }
+      await recordResult(ctx, incident, now, verdict, { path: "LATE_RECORD" });
+      // 종료 후처리 메시지(F-INC-07). 처리기는 #134입니다(#100의 자동 종료와 같은 방식).
+      await ctx.enqueue({
+        queue: "EMERGENCY",
+        message: createEnvelope({
+          type: "INCIDENT_CLOSED",
+          idempotencyKey: idempotencyKey.incidentClosed(incident.id),
+          traceId: incident.traceId,
+          incidentId: incident.id,
+          payload: { incidentId: incident.id },
+        }),
+      });
+      logger.info("늦게 도착한 기록의 재확인: 앉거나 서 있어 체인 없이 끝냄", fields);
+      return { kind: "ADVANCED", change: changeOf(incident, now, "DISMISSED", null), afterCommit: end };
+    }
+
+    // 누움·판정 불가(좌표 없음 포함): 이 사건으로 1차부터 시작합니다(119까지 갈 수 있음).
+    const result: RecheckResult = verdict.result;
+    const changed = await ctx.tx
+      .update(incidents)
+      .set({ currentStep: 1, stepEnteredAt: now, timerPhase: "READ", timerDueAt: readTimerDueAt(now, alert), recheckResult: result })
+      .where(where)
+      .returning({ id: incidents.id });
+    if (changed.length === 0) {
+      return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
+    }
+    await recordResult(ctx, incident, now, verdict, { path: "LATE_RECORD" });
+    await recordIncidentEvent(ctx.tx, { incidentId: incident.id, kind: "STEP_CHANGED", detail: { reason: "LATE_RECORD_RECHECK", fromPhase: "RECHECK", toStep: 1 }, occurredAt: now });
+    const [recipient] = await ctx.tx
+      .select({ name: recipients.name, isGuardianAlertEnabled: recipients.isGuardianAlertEnabled })
+      .from(recipients)
+      .where(eq(recipients.id, incident.recipientId))
+      .limit(1);
+    await requestFirstStep(ctx, { alert, logger }, {
+      incidentId: incident.id,
+      traceId: incident.traceId,
+      recipientId: incident.recipientId,
+      recipientName: recipient?.name ?? "",
+      isGuardianAlertEnabled: recipient?.isGuardianAlertEnabled ?? false,
+      cameraLabel: await cameraLabelOf(ctx, incident.id),
+      at: now,
+    });
+    logger.info("늦게 도착한 기록의 재확인: 1차부터 시작함", fields);
+    return { kind: "ADVANCED", change: changeOf(incident, now, "NOTIFYING_1ST", 1), afterCommit: end };
+  }
+
+  // ---- 처리기 ----
+
+  async function restart(input: PhaseHandlerInput, reason: string, fromPhase: "RECHECK" | "CALL_HOLD" | "CAP_DEFERRED"): Promise<PhaseHandlerResult> {
+    const { ctx, incident, now } = input;
+    // 이력을 먼저 남겨 새 재확인 타이머의 `seq`가 앞의 것과 달라지게 합니다.
+    await recordIncidentEvent(ctx.tx, { incidentId: incident.id, kind: "STEP_CHANGED", detail: { reason, step: 2, fromPhase, toPhase: "RECHECK" }, occurredAt: now });
+    const started = await beginRecheck(ctx, { alert, requester }, incident, now, {
+      condition: and(eq(incidents.status, "NOTIFYING_2ND"), eq(incidents.currentStep, 2), eq(incidents.timerPhase, fromPhase)),
+      isRetry: false,
+    });
+    if (!started) {
+      throw new Error("재확인을 시작하지 못함");
+    }
+    logger.info("재확인을 다시 시작함", { traceId: incident.traceId, incidentId: incident.id, reason, fromPhase });
+    return { kind: "ADVANCED", change: changeOf(incident, now, "NOTIFYING_2ND", 2), afterCommit: started.afterCommit };
+  }
+
+  return {
+    async RECHECK(input) {
+      const { incident } = input;
+      const isActive = incident.recheckRequestId !== null && incident.recheckResult === null;
+      if (isSecondStep(incident)) {
+        if (!isActive) {
+          // 요청 없이 `RECHECK`에 있는 사건(위험 지속 판정 뒤 119 접수 전에 멈춤 등): 재확인을 처음부터 다시 합니다.
+          return restart(input, "RECHECK_RESTART", "RECHECK");
+        }
+        return recheckSecondStep(input, await requester.judge({ incidentId: incident.id, recheckRequestId: incident.recheckRequestId }));
+      }
+      if (isLateRecord(incident)) {
+        const verdict: RecheckVerdict = isActive
+          ? await requester.judge({ incidentId: incident.id, recheckRequestId: incident.recheckRequestId })
+          : { result: "UNKNOWN", reason: "NO_REQUEST" };
+        return recheckLateRecord(input, verdict);
+      }
+      return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
+    },
+
+    async CALL_HOLD(input) {
+      // 119 보류 끝: 그사이 조치가 없었으면(아직 2단계) 재확인을 한 번 더 합니다. 출동 확인 끝의 보류(`DISPATCH_NO_REPLY`)는 #135입니다.
+      if (!isSecondStep(input.incident) || input.incident.callHoldReason === null) {
+        return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
+      }
+      return restart(input, "CALL_HOLD_TIMEOUT", "CALL_HOLD");
+    },
+
+    async CAP_DEFERRED(input) {
+      // 전체 상한으로 미룬 사건: 재확인부터 다시 합니다(손으로 다시 켜는 절차 없음).
+      if (!isSecondStep(input.incident)) {
+        return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
+      }
+      return restart(input, "CAP_DEFERRED_RETRY", "CAP_DEFERRED");
+    },
+  };
+}
