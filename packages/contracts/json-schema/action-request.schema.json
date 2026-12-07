@@ -1,0 +1,37 @@
+{
+  "$id": "ai-care/contracts/action-request.schema.json",
+  "title": "action-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "clientRequestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "actionType": {
+      "type": "string",
+      "enum": [
+        "ON_SITE",
+        "FALSE_ALARM",
+        "CALL_119"
+      ]
+    },
+    "closeMethod": {
+      "type": "string",
+      "enum": [
+        "SCREEN_ONLY",
+        "PHONE",
+        "VISIT"
+      ]
+    },
+    "memo": {
+      "type": "string",
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "clientRequestId",
+    "actionType"
+  ]
+}

@@ -22,6 +22,8 @@ import {
   RecipientUpdateRequest,
 } from "./recipients/index.js";
 import {
+  ActionRequest,
+  ActionResponse,
   ContactViewExtensionResponse,
   IncidentClipsResponse,
   IncidentDetail,
@@ -71,6 +73,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "incident-detail": IncidentDetail,
   "incident-clips-response": IncidentClipsResponse,
   "contact-view-extension-response": ContactViewExtensionResponse,
+  "action-request": ActionRequest,
+  "action-response": ActionResponse,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "emergency-band-response": EmergencyBandResponse,

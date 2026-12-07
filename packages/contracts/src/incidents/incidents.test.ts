@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { ERRORS } from "../errors/index.js";
 import { without } from "../test-helpers.js";
 import {
+  ACTION_MEMO_MAX_LENGTH,
+  ActionRequest,
+  ActionResponse,
+  CLIENT_REQUEST_ID_MAX_LENGTH,
   ContactViewExtensionResponse,
+  IncidentAlreadyClosedDetails,
   IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
@@ -170,5 +175,68 @@ describe("오류 코드", () => {
   it("열람 연장을 받을 수 없을 때는 409 CONTACT_VIEW_EXTEND_NOT_ALLOWED이고 한국어 문장이다", () => {
     expect(ERRORS.CONTACT_VIEW_EXTEND_NOT_ALLOWED.httpStatus).toBe(409);
     expect(ERRORS.CONTACT_VIEW_EXTEND_NOT_ALLOWED.message).toMatch(/[가-힣]/);
+  });
+});
+
+describe("조치 기록 요청 (F-INC-03, 06장 3-2)", () => {
+  const base = { clientRequestId: "0d5a1f64-6a6e-4b73-8d0f-3f1c2a9b7e10" };
+
+  it("현장 대응·오탐은 종료 수단과 함께 받는다", () => {
+    expect(ActionRequest.parse({ ...base, actionType: "ON_SITE", closeMethod: "VISIT", memo: "전화 통화 후 방문 중" }).closeMethod).toBe("VISIT");
+    for (const closeMethod of ["SCREEN_ONLY", "PHONE", "VISIT"]) {
+      expect(ActionRequest.safeParse({ ...base, actionType: "FALSE_ALARM", closeMethod }).success).toBe(true);
+    }
+  });
+
+  it("현장 대응·오탐에 종료 수단이 없으면 거부한다(400)", () => {
+    for (const actionType of ["ON_SITE", "FALSE_ALARM"]) {
+      const result = ActionRequest.safeParse({ ...base, actionType });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["closeMethod"]);
+    }
+  });
+
+  it("119 신고는 종료 수단 없이 받고, 보내면 거부한다", () => {
+    expect(ActionRequest.safeParse({ ...base, actionType: "CALL_119" }).success).toBe(true);
+    expect(ActionRequest.safeParse({ ...base, actionType: "CALL_119", closeMethod: "PHONE" }).success).toBe(false);
+    expect(ActionRequest.safeParse({ ...base, actionType: "CALL_119", closeMethod: "CALL_119" }).success).toBe(false);
+  });
+
+  it("담당자가 고르지 않는 조치 종류와 종료 수단은 받지 않는다", () => {
+    expect(ActionRequest.safeParse({ ...base, actionType: "ESCALATE_CHAIN", closeMethod: "PHONE" }).success).toBe(false);
+    for (const closeMethod of ["SELF_CONFIRM", "CALL_119", "NEW_INCIDENT"]) {
+      expect(ActionRequest.safeParse({ ...base, actionType: "ON_SITE", closeMethod }).success).toBe(false);
+    }
+  });
+
+  it("메모는 200자까지, 요청 ID는 1~64자", () => {
+    const request = { ...base, actionType: "ON_SITE", closeMethod: "VISIT" };
+    expect(ActionRequest.safeParse({ ...request, memo: "가".repeat(ACTION_MEMO_MAX_LENGTH) }).success).toBe(true);
+    expect(ActionRequest.safeParse({ ...request, memo: "가".repeat(ACTION_MEMO_MAX_LENGTH + 1) }).success).toBe(false);
+    expect(ActionRequest.safeParse({ ...request, clientRequestId: "" }).success).toBe(false);
+    expect(ActionRequest.safeParse({ ...request, clientRequestId: "x".repeat(CLIENT_REQUEST_ID_MAX_LENGTH + 1) }).success).toBe(false);
+    expect(ActionRequest.safeParse({ actionType: "ON_SITE", closeMethod: "VISIT" }).success).toBe(false);
+  });
+});
+
+describe("조치 기록 응답과 409 (F-INC-03)", () => {
+  const response = { incidentId: randomUUID(), status: "RESOLVED", action: { id: randomUUID(), actionType: "ON_SITE", actedBy: randomUUID(), actedAt: at } };
+
+  it("사건 ID·상태·조치(ID·종류·조치한 사람 ID·시각)를 준다", () => {
+    expect(ActionResponse.parse(response)).toEqual(response);
+    expect(ActionResponse.safeParse(without(response, "status")).success).toBe(false);
+    expect(ActionResponse.safeParse({ ...response, action: without(response.action, "actedBy") }).success).toBe(false);
+  });
+
+  it("조치한 사람의 이름은 응답 형식에 없다(ID만)", () => {
+    expect(Object.keys(ActionResponse.shape.action.shape).sort()).toEqual(["actedAt", "actedBy", "actionType", "id"]);
+  });
+
+  it("409 `INCIDENT_ALREADY_CLOSED`는 현재 상태를 `details.status`로 준다", () => {
+    expect(ERRORS.INCIDENT_ALREADY_CLOSED.httpStatus).toBe(409);
+    expect(IncidentAlreadyClosedDetails.parse({ status: "DISMISSED" })).toEqual({ status: "DISMISSED" });
+    expect(IncidentAlreadyClosedDetails.safeParse({ status: "CLOSED" }).success).toBe(false);
+    expect(ERRORS.INCIDENT_ACTION_NOT_ALLOWED.httpStatus).toBe(403);
+    expect(ERRORS.VALIDATION_FAILED.httpStatus).toBe(400);
   });
 });

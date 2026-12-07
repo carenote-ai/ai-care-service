@@ -1,6 +1,7 @@
 // 사건 조회 API의 요청·응답 형식 (명세 03 F-INC-02·F-INC-05, 06장 3-4, 이슈 #130).
 // `GET /incidents`(목록), `GET /incidents/{incidentId}`(상세), `GET /incidents/{incidentId}/clips`(직전 10초 좌표),
-// `POST /incidents/{incidentId}/contact-view-extensions`(조치 뒤 열람 연장). 응답 스키마는 `{ data, meta }`의 `data` 부분입니다(규약 5-3).
+// `POST /incidents/{incidentId}/contact-view-extensions`(조치 뒤 열람 연장), `POST /incidents/{incidentId}/actions`(조치 기록, F-INC-03, 이슈 #108).
+// 응답 스키마는 `{ data, meta }`의 `data` 부분입니다(규약 5-3).
 //
 // 필드 이름은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `IncidentDetail`·`IncidentListItem`·`IncidentListQuery`)을 그대로 옮겼습니다.
 // 명세 06장이 모양을 정하지 않아 이 파일에서 정한 것(명세 반영 PR 전까지 `[제안]`):
@@ -9,6 +10,8 @@
 // - `GET /incidents/{incidentId}/clips`의 응답과 보존 기간이 지난 표시(`isExpired`). 명세는 "보존 기간이 지났습니다" 문구만 정했고 오류 코드를 정하지 않았습니다.
 // - 열람 연장의 응답(`contactViewUntil`, `extendCount`).
 // - 상세의 `close.closedAt`·`close.closedBy`, `outcome`(결과 분류 `IncidentOutcome`만. 이유 등 나머지는 F-INC-04가 정함).
+// - 조치 요청·응답의 모양은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `ActionRequest`·`ActionResponse`)을 그대로 옮겼습니다(PR #250).
+//   `clientRequestId`의 모양(1~64자 문자열), 119 신고에서 `closeMethod`를 보내지 않는 규칙, 409의 `details.status`는 이 파일에서 정한 `[제안]`입니다.
 //
 // 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 타임라인(`/timeline`), 결과 분류·다시 열기 API.
 // 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
@@ -260,3 +263,69 @@ export const ContactViewExtensionResponse = z.looseObject({
   extendCount: z.number().int().positive(),
 });
 export type ContactViewExtensionResponse = z.infer<typeof ContactViewExtensionResponse>;
+
+// ── 조치 기록 `POST /incidents/{incidentId}/actions` (F-INC-03, 06장 3-2) ──
+
+/** 메모에 쓸 수 있는 글자 수(명세 03 F-INC-03 1번 "메모(200자)"). `config/detection.yaml`에 이 값의 키가 없어 여기에 둡니다. */
+export const ACTION_MEMO_MAX_LENGTH = 200;
+
+/** `clientRequestId`의 최대 길이. UUID(36자)가 들어가고 그보다 긴 값은 받지 않습니다. */
+export const CLIENT_REQUEST_ID_MAX_LENGTH = 64;
+
+/** 담당자가 저장할 수 있는 조치 종류(명세 03 F-INC-03 표). `ESCALATE_CHAIN`은 누움 확인(F-INC-08)이라 이 API로 받지 않습니다. */
+export const RecordableActionType = ActionType.extract(["ON_SITE", "FALSE_ALARM", "CALL_119"]);
+export type RecordableActionType = z.infer<typeof RecordableActionType>;
+
+/** 종료 수단 가운데 담당자가 고르는 셋(명세 05장 `ST-021`). 119 신고의 수단 `CALL_119`는 서버가 정합니다. */
+export const ChosenCloseMethod = CloseMethod.extract(["SCREEN_ONLY", "PHONE", "VISIT"]);
+export type ChosenCloseMethod = z.infer<typeof ChosenCloseMethod>;
+
+/**
+ * 조치 요청 본문. 사건 ID는 경로에 있습니다.
+ * - `clientRequestId`: 버튼을 눌러 확인 창을 열 때 한 번 만들고, 다시 보낼 때도 같은 값입니다. 같은 값이 다시 오면 서버는 처음 결과를 돌려주고 조치를 더 만들지 않습니다.
+ * - `closeMethod`: 오탐(`FALSE_ALARM`)과 현장 대응(`ON_SITE`)은 반드시 넣습니다(없으면 400 `VALIDATION_FAILED`). 119 신고(`CALL_119`)는 넣지 않습니다(서버가 `CALL_119`로 정함).
+ * - `memo`: 선택, 최대 `ACTION_MEMO_MAX_LENGTH`자. 로그와 감사 로그에는 남기지 않습니다.
+ *
+ * 사건 상태에 따라 받는 조합(`RECOVERY_PENDING`의 "확인하고 끝내기"는 `VISIT`이면 `ON_SITE`, `PHONE`·`SCREEN_ONLY`이면 `FALSE_ALARM` 등)은 상태를 알아야 판단할 수 있어 서버가 정합니다.
+ */
+export const ActionRequest = z
+  .object({
+    clientRequestId: z.string().min(1).max(CLIENT_REQUEST_ID_MAX_LENGTH),
+    actionType: RecordableActionType,
+    closeMethod: ChosenCloseMethod.optional(),
+    memo: z.string().max(ACTION_MEMO_MAX_LENGTH).optional(),
+  })
+  .superRefine((request, ctx) => {
+    if (request.actionType === "CALL_119") {
+      if (request.closeMethod !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "119 신고는 종료 수단을 보내지 않습니다." });
+      }
+    } else if (request.closeMethod === undefined) {
+      ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "오탐과 현장 대응은 종료 수단이 필요합니다." });
+    }
+  });
+export type ActionRequest = z.infer<typeof ActionRequest>;
+
+/** 조치 응답 `200`의 `data`의 조치 부분. `actedBy`는 조치한 담당자의 ID이고 이름은 싣지 않습니다. */
+export const ActionResponseAction = z.looseObject({
+  id: Uuid,
+  actionType: ActionType,
+  actedBy: Uuid,
+  actedAt: DateTime,
+});
+export type ActionResponseAction = z.infer<typeof ActionResponseAction>;
+
+/**
+ * 조치 응답 `200`의 `data`. `status`는 조치를 저장한 뒤의 사건 상태입니다(`RESOLVED`·`DISMISSED`).
+ * 같은 `clientRequestId`로 다시 보내면 `action`은 처음 저장한 조치 그대로이고, `status`는 지금의 사건 상태입니다(그 사이 다른 담당자가 119 신고로 바꿨을 수 있음).
+ */
+export const ActionResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  action: ActionResponseAction,
+});
+export type ActionResponse = z.infer<typeof ActionResponse>;
+
+/** 409 `INCIDENT_ALREADY_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(앱이 화면을 그 상태로 바꿉니다). */
+export const IncidentAlreadyClosedDetails = z.object({ status: IncidentStatus });
+export type IncidentAlreadyClosedDetails = z.infer<typeof IncidentAlreadyClosedDetails>;
