@@ -1,0 +1,360 @@
+import type { IncidentStatus, IncidentType } from "@ai-care/contracts";
+import { schema } from "@ai-care/shared/db";
+import type { DbExecutor } from "@ai-care/shared/queue";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, max, min, sql, type SQL } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+
+// 사건 조회가 읽고 쓰는 쿼리 (이슈 #130). 시각은 DB 시각(`now()`)으로 잽니다. 상세 주소·전화번호는 이 파일에서 암호문 그대로만 읽고, 복호화는 서비스가 합니다.
+
+const {
+  devices,
+  emergencyCalls,
+  incidentActions,
+  incidentClips,
+  incidentDevices,
+  incidentEvents,
+  incidents,
+  liveRooms,
+  notificationEvents,
+  notifications,
+  recipientAssignments,
+  recipients,
+  reports,
+  users,
+} = schema;
+
+export type DbReader = DbExecutor;
+export type DbTransactional = NodePgDatabase<typeof schema>;
+
+export type IncidentRow = typeof incidents.$inferSelect;
+
+/** DB 시각. 트랜잭션 안에서는 트랜잭션을 연 시각입니다. */
+export async function dbNow(db: DbReader): Promise<Date> {
+  const result = await db.execute<{ now: string | Date }>(sql`select now() as now`);
+  return new Date(result.rows[0]!.now);
+}
+
+// ── 상세 ──
+
+export interface DetailRow {
+  incident: IncidentRow;
+  recipient: {
+    id: string;
+    name: string;
+    birthDate: string;
+    gender: string;
+    addressRegion: string;
+    addressDetailEnc: string;
+    phoneEnc: string | null;
+    isGuardianAlertEnabled: boolean;
+  };
+}
+
+const detailColumns = {
+  incident: incidents,
+  recipient: {
+    id: recipients.id,
+    name: recipients.name,
+    birthDate: recipients.birthDate,
+    gender: recipients.gender,
+    addressRegion: recipients.addressRegion,
+    addressDetailEnc: recipients.addressDetailEnc,
+    phoneEnc: recipients.phoneEnc,
+    isGuardianAlertEnabled: recipients.isGuardianAlertEnabled,
+  },
+} as const;
+
+export async function findIncidentDetail(db: DbReader, incidentId: string): Promise<DetailRow | null> {
+  const [row] = await db.select(detailColumns).from(incidents).innerJoin(recipients, eq(recipients.id, incidents.recipientId)).where(eq(incidents.id, incidentId)).limit(1);
+  return row ?? null;
+}
+
+/** 연장처럼 읽은 값을 고쳐 쓰는 동작: 행을 잠그고 읽습니다. 트랜잭션 안에서만 부릅니다. */
+export async function lockIncident(db: DbReader, incidentId: string): Promise<DetailRow | null> {
+  const [row] = await db
+    .select(detailColumns)
+    .from(incidents)
+    .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
+    .where(eq(incidents.id, incidentId))
+    .limit(1)
+    .for("update", { of: incidents });
+  return row ?? null;
+}
+
+/** 호출한 담당자의 이 대상자 배정. 배정이 없으면 `null`, 알림 순서가 없는 배정이면 `{ alertPriority: null }`. */
+export async function findViewerAssignment(db: DbReader, recipientId: string, userId: string): Promise<{ alertPriority: number | null } | null> {
+  const [row] = await db
+    .select({ alertPriority: recipientAssignments.alertPriority })
+    .from(recipientAssignments)
+    .where(and(eq(recipientAssignments.recipientId, recipientId), eq(recipientAssignments.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+export interface ActionRow {
+  incidentId: string;
+  id: string;
+  userId: string;
+  userName: string;
+  actionType: (typeof incidentActions.$inferSelect)["actionType"];
+  actedAt: Date;
+}
+
+/** 사건들의 조치. 오래된 것부터(같은 시각이면 기록한 순서). */
+export async function listActions(db: DbReader, incidentIds: readonly string[]): Promise<ActionRow[]> {
+  if (incidentIds.length === 0) {
+    return [];
+  }
+  return db
+    .select({
+      incidentId: incidentActions.incidentId,
+      id: incidentActions.id,
+      userId: incidentActions.userId,
+      userName: users.name,
+      actionType: incidentActions.actionType,
+      actedAt: incidentActions.actedAt,
+    })
+    .from(incidentActions)
+    .innerJoin(users, eq(users.id, incidentActions.userId))
+    .where(inArray(incidentActions.incidentId, [...incidentIds]))
+    .orderBy(asc(incidentActions.actedAt), asc(incidentActions.createdAt));
+}
+
+export interface CameraRow {
+  incidentId: string;
+  deviceId: string;
+  label: string;
+  location: (typeof devices.$inferSelect)["location"];
+  /** 그 카메라가 이 사건을 가장 최근에 감지한 시각 */
+  detectedAt: Date;
+}
+
+/** 사건을 감지한 카메라. 카메라마다 가장 최근 감지 시각을 줍니다. */
+export async function listCameras(db: DbReader, incidentIds: readonly string[]): Promise<CameraRow[]> {
+  if (incidentIds.length === 0) {
+    return [];
+  }
+  return db
+    .select({
+      incidentId: incidentDevices.incidentId,
+      deviceId: devices.id,
+      label: devices.label,
+      location: devices.location,
+      detectedAt: max(incidentDevices.detectedAt).mapWith(incidentDevices.detectedAt),
+    })
+    .from(incidentDevices)
+    .innerJoin(devices, eq(devices.id, incidentDevices.deviceId))
+    .where(inArray(incidentDevices.incidentId, [...incidentIds]))
+    .groupBy(incidentDevices.incidentId, devices.id, devices.label, devices.location);
+}
+
+export async function listAssignees(db: DbReader, recipientId: string): Promise<Array<{ order: number; name: string }>> {
+  const rows = await db
+    .select({ order: recipientAssignments.alertPriority, name: users.name })
+    .from(recipientAssignments)
+    .innerJoin(users, eq(users.id, recipientAssignments.userId))
+    .where(and(eq(recipientAssignments.recipientId, recipientId), isNotNull(recipientAssignments.alertPriority)))
+    .orderBy(asc(recipientAssignments.alertPriority));
+  return rows.flatMap((row) => (row.order === null ? [] : [{ order: row.order, name: row.name }]));
+}
+
+export async function findEmergencyCall(db: DbReader, incidentId: string): Promise<{ acceptedAt: Date | null } | null> {
+  const [row] = await db.select({ acceptedAt: emergencyCalls.acceptedAt }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).limit(1);
+  return row ?? null;
+}
+
+export async function findReport(db: DbReader, incidentId: string): Promise<{ id: string; status: (typeof reports.$inferSelect)["status"]; approvedAt: Date | null } | null> {
+  const [row] = await db
+    .select({ id: reports.id, status: reports.status, approvedAt: reports.approvedAt })
+    .from(reports)
+    .where(eq(reports.incidentId, incidentId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** 보호자 알림을 처음 읽은 시각. 읽은 기록이 없으면 `null`. */
+export async function findGuardianReadAt(db: DbReader, incidentId: string): Promise<Date | null> {
+  const [row] = await db
+    .select({ readAt: min(notificationEvents.occurredAt).mapWith(notificationEvents.occurredAt) })
+    .from(notificationEvents)
+    .innerJoin(notifications, eq(notifications.id, notificationEvents.notificationId))
+    .where(and(eq(notifications.incidentId, incidentId), eq(notifications.type, "INCIDENT_GUARDIAN"), eq(notificationEvents.status, "READ")));
+  return row?.readAt ?? null;
+}
+
+export async function findLiveRoom(db: DbReader, incidentId: string): Promise<{ expiresAt: Date; closedAt: Date | null; isVideoEnabled: boolean } | null> {
+  const [row] = await db
+    .select({ expiresAt: liveRooms.expiresAt, closedAt: liveRooms.closedAt, isVideoEnabled: liveRooms.isVideoEnabled })
+    .from(liveRooms)
+    .where(eq(liveRooms.incidentId, incidentId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** 복구 뒤 이어 간 사건이면 그 시각(`incident_events`의 `RESUMED` 가운데 가장 나중) */
+export async function findResumedAt(db: DbReader, incidentId: string): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: max(incidentEvents.occurredAt).mapWith(incidentEvents.occurredAt) })
+    .from(incidentEvents)
+    .where(and(eq(incidentEvents.incidentId, incidentId), eq(incidentEvents.kind, "RESUMED")));
+  return row?.at ?? null;
+}
+
+export interface ClipRow {
+  deviceId: string;
+  label: string;
+  fps: number;
+  startAt: Date;
+  frames: unknown;
+  schemaVersion: number;
+  landmarkModel: string;
+}
+
+export async function listClips(db: DbReader, incidentId: string): Promise<ClipRow[]> {
+  return db
+    .select({
+      deviceId: incidentClips.deviceId,
+      label: devices.label,
+      fps: incidentClips.fps,
+      startAt: incidentClips.startAt,
+      frames: incidentClips.frames,
+      schemaVersion: incidentClips.schemaVersion,
+      landmarkModel: incidentClips.landmarkModel,
+    })
+    .from(incidentClips)
+    .innerJoin(devices, eq(devices.id, incidentClips.deviceId))
+    .where(eq(incidentClips.incidentId, incidentId))
+    .orderBy(asc(incidentClips.createdAt));
+}
+
+export async function listDetectingDeviceIds(db: DbReader, incidentId: string): Promise<string[]> {
+  const rows = await db.select({ deviceId: incidentDevices.deviceId }).from(incidentDevices).where(eq(incidentDevices.incidentId, incidentId));
+  return rows.map((row) => row.deviceId);
+}
+
+// ── 연장 ──
+
+/**
+ * 열람을 연장합니다. 읽을 때 본 연장 횟수와 같고 사건이 `RESOLVED`일 때만 바꿉니다(조건부 업데이트).
+ * 바뀐 행이 없으면 `false`이고, 호출한 쪽은 연장하지 않은 것으로 다룹니다.
+ */
+export async function extendContactView(
+  db: DbReader,
+  input: { incidentId: string; expectedExtendCount: number; newUntil: Date; userId: string },
+): Promise<boolean> {
+  const rows = await db
+    .update(incidents)
+    .set({
+      contactViewUntil: input.newUntil,
+      contactViewExtendCount: input.expectedExtendCount + 1,
+      contactViewExtendedBy: input.userId,
+    })
+    .where(
+      and(
+        eq(incidents.id, input.incidentId),
+        eq(incidents.status, "RESOLVED"),
+        sql`COALESCE(${incidents.contactViewExtendCount}, 0) = ${input.expectedExtendCount}`,
+      ),
+    )
+    .returning({ id: incidents.id });
+  return rows.length === 1;
+}
+
+// ── 목록 ──
+
+export interface ListFilter {
+  userId: string;
+  statuses?: readonly IncidentStatus[];
+  type?: IncidentType;
+  from?: Date;
+  to?: Date;
+  recipientId?: string;
+  /** 참이면 테스트 사건을 뺍니다 */
+  excludeTest: boolean;
+}
+
+export interface CandidateRow {
+  id: string;
+  recipientId: string;
+  status: IncidentStatus;
+  type: IncidentType;
+  detectedAt: Date;
+  timerPhase: IncidentRow["timerPhase"];
+  timerDueAt: Date | null;
+  contactViewUntil: Date | null;
+  contactViewExtendCount: number | null;
+  contactViewExtendedBy: string | null;
+  alertPriority: number | null;
+}
+
+/**
+ * 호출한 담당자에게 배정된 대상자의 사건만 읽습니다(어떤 거르기에서도 배정 밖의 사건은 읽지 않습니다).
+ * 정렬 키가 읽는 시각의 열람 범위에 따라 달라지므로 쪽을 자르는 것은 서비스가 합니다. 여기서는 키에 필요한 칸만 읽습니다.
+ */
+export async function listCandidates(db: DbReader, filter: ListFilter): Promise<CandidateRow[]> {
+  const conditions: SQL[] = [eq(recipientAssignments.userId, filter.userId)];
+  if (filter.statuses && filter.statuses.length > 0) conditions.push(inArray(incidents.status, [...filter.statuses]));
+  if (filter.type) conditions.push(eq(incidents.type, filter.type));
+  if (filter.from) conditions.push(gte(incidents.detectedAt, filter.from));
+  if (filter.to) conditions.push(lt(incidents.detectedAt, filter.to));
+  if (filter.recipientId) conditions.push(eq(incidents.recipientId, filter.recipientId));
+  if (filter.excludeTest) conditions.push(eq(incidents.isTest, false));
+  return db
+    .select({
+      id: incidents.id,
+      recipientId: incidents.recipientId,
+      status: incidents.status,
+      type: incidents.type,
+      detectedAt: incidents.detectedAt,
+      timerPhase: incidents.timerPhase,
+      timerDueAt: incidents.timerDueAt,
+      contactViewUntil: incidents.contactViewUntil,
+      contactViewExtendCount: incidents.contactViewExtendCount,
+      contactViewExtendedBy: incidents.contactViewExtendedBy,
+      alertPriority: recipientAssignments.alertPriority,
+    })
+    .from(incidents)
+    .innerJoin(recipientAssignments, eq(recipientAssignments.recipientId, incidents.recipientId))
+    .where(and(...conditions))
+    .orderBy(desc(incidents.detectedAt), desc(incidents.id));
+}
+
+export interface ListPageRow {
+  id: string;
+  displayNo: string;
+  type: IncidentType;
+  status: IncidentStatus;
+  isTest: boolean;
+  detectedAt: Date;
+  recipientId: string;
+  recipientName: string;
+  currentStep: number | null;
+  timerPhase: IncidentRow["timerPhase"];
+  timerDueAt: Date | null;
+  outcome: IncidentRow["outcome"];
+}
+
+/** 쪽에 들어간 사건의 줄 내용. 상세 주소·전화번호·건강정보 칸은 읽지 않습니다. */
+export async function listPageRows(db: DbReader, incidentIds: readonly string[]): Promise<ListPageRow[]> {
+  if (incidentIds.length === 0) {
+    return [];
+  }
+  return db
+    .select({
+      id: incidents.id,
+      displayNo: incidents.displayNo,
+      type: incidents.type,
+      status: incidents.status,
+      isTest: incidents.isTest,
+      detectedAt: incidents.detectedAt,
+      recipientId: incidents.recipientId,
+      recipientName: recipients.name,
+      currentStep: incidents.currentStep,
+      timerPhase: incidents.timerPhase,
+      timerDueAt: incidents.timerDueAt,
+      outcome: incidents.outcome,
+    })
+    .from(incidents)
+    .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
+    .where(inArray(incidents.id, [...incidentIds]));
+}
