@@ -1,8 +1,10 @@
 // `listAllIncidents`(긴급 창이 진행 중 사건을 서버 목록과 맞출 때, #240): 커서를 따라 끝까지 받고 상태 거르기를 여러 번 싣습니다.
+// `recordAction`: 응답을 contracts의 `ActionResponse`로 확인합니다.
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../testing/renderApp.js";
 import { createHttp } from "./client.js";
-import { INCIDENT_LIST_MAX_LIMIT, listAllIncidents } from "./incidents.js";
+import { NetworkError } from "./client.js";
+import { INCIDENT_LIST_MAX_LIMIT, listAllIncidents, recordAction } from "./incidents.js";
 
 describe("listAllIncidents", () => {
   it("한 쪽(최대 100건)보다 많아도 커서를 따라 끝까지 받고, 진행 중 상태만 거른다", async () => {
@@ -34,5 +36,30 @@ describe("listAllIncidents", () => {
     const items = await listAllIncidents(http);
     expect(items.map((i) => i.id)).toEqual(["a", "b"]);
     expect(calls).toBe(2);
+  });
+});
+
+describe("recordAction", () => {
+  const request = { clientRequestId: "req-1", actionType: "ON_SITE", closeMethod: "VISIT" } as const;
+  const httpReturning = (data: unknown) =>
+    createHttp({
+      baseUrl: "/api/v1",
+      fetch: (async () => new Response(JSON.stringify({ data, meta: { traceId: "t" } }), { status: 200 })) as typeof fetch,
+      appVersion: "0.0.0",
+    });
+
+  it("contracts 모양의 응답은 그대로 돌려준다", async () => {
+    const data = {
+      incidentId: "10000000-0000-4000-8000-000000000001",
+      status: "RESOLVED",
+      action: { id: "50000000-0000-4000-8000-000000000001", actionType: "ON_SITE", actedBy: "20000000-0000-4000-8000-000000000001", actedAt: "2026-12-08T05:00:00.000Z" },
+    };
+    await expect(recordAction(httpReturning(data), "10000000-0000-4000-8000-000000000001", request)).resolves.toEqual(data);
+  });
+
+  it("스키마와 다른 응답(조치가 없음, 상태 값이 틀림)은 저장 결과로 믿지 않고 NetworkError로 던진다", async () => {
+    for (const data of [{ incidentId: "10000000-0000-4000-8000-000000000001", status: "RESOLVED" }, { incidentId: "x", status: "DONE", action: null }, null]) {
+      await expect(recordAction(httpReturning(data), "10000000-0000-4000-8000-000000000001", request)).rejects.toBeInstanceOf(NetworkError);
+    }
   });
 });

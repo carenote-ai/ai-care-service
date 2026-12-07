@@ -2,8 +2,6 @@
 // `packages/contracts`에 아직 이 형식이 없어(#82가 서버와 함께 contract PR로 올림) 명세 02 F-AUTH-04·05, 06 2-1에
 // 적힌 필드만 여기에 둡니다. contracts에 올라오면 이 파일의 타입을 contracts의 것으로 바꿉니다(PR 본문 "중간발표 뒤 남은 조건").
 import type {
-  ActionType,
-  CloseMethod,
   IncidentDetail,
   IncidentListItem,
   IncidentListQueryInput,
@@ -98,33 +96,13 @@ export interface IncidentListPage {
   nextCursor: string | null;
 }
 
-/** 메모에 쓸 수 있는 글자 수(명세 03 F-INC-03 1번 "메모(200자)"). `config/detection.yaml`에 이 값의 키가 없습니다. */
-export const ACTION_MEMO_MAX_LENGTH = 200;
-
-/** 조치를 저장할 때 고르는 조치 종류(명세 03 F-INC-03 표). `ESCALATE_CHAIN`은 누움 확인(F-INC-08)이라 이 창에 없습니다. */
-export type RecordableActionType = Extract<ActionType, "ON_SITE" | "FALSE_ALARM" | "CALL_119">;
-
-/** 종료 수단 가운데 담당자가 고르는 셋(명세 05장 ST-021) */
-export type ChosenCloseMethod = Extract<CloseMethod, "SCREEN_ONLY" | "PHONE" | "VISIT">;
-
 /**
- * `POST /incidents/{incidentId}/actions` 요청(명세 06장 3-2). `packages/contracts`에 아직 없어 로컬 타입으로 둡니다.
- * `closeMethod`는 오탐과 현장 대응에서 반드시 넣고, 119 신고는 넣지 않습니다(서버가 `CALL_119`로 정함).
- * `clientRequestId`는 버튼을 눌러 확인 창을 열 때 한 번 만들고 다시 보낼 때도 같은 값입니다.
+ * 조치 기록 `POST /incidents/{incidentId}/actions`(명세 06장 3-2)의 요청·응답과 상수는 `@ai-care/contracts`(PR #281, #108)가 정합니다.
+ * 앱은 같은 이름으로 다시 내보내 화면이 한 곳에서 가져오게 합니다. 이 앱에만 있는 조치 타입은 없습니다.
+ * (`clientRequestId`는 버튼을 눌러 확인 창을 열 때 한 번 만들어 다시 보낼 때도 같은 값, 메모 최대 길이는 `ACTION_MEMO_MAX_LENGTH`.)
  */
-export interface ActionRequest {
-  clientRequestId: string;
-  actionType: RecordableActionType;
-  closeMethod?: ChosenCloseMethod;
-  memo?: string;
-}
-
-/** `POST /incidents/{incidentId}/actions` 응답의 `data`(명세 06장 3-2) */
-export interface ActionResponse {
-  incidentId: string;
-  status: IncidentStatus;
-  action: { id: string; actionType: ActionType; actedBy: string; actedAt: string };
-}
+export { ACTION_MEMO_MAX_LENGTH } from "@ai-care/contracts";
+export type { ActionRequest, ActionResponse, ChosenCloseMethod, RecordableActionType } from "@ai-care/contracts";
 
 /** `POST /notifications/{notificationId}/events` 요청(명세 06장 3-3). 로그인한 앱은 `ackToken`을 싣지 않습니다. */
 export interface NotificationEventRequest {

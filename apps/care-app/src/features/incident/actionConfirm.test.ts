@@ -1,4 +1,5 @@
 // 이슈 #132: 조치 확인 창이 서버에 보낼 값(요청 ID, 종료 수단, 조치 종류)을 정하는 함수들.
+import { ActionRequest } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { ACTION_MEMO_MAX_LENGTH } from "../../api/index.js";
 import { actionTypeFor, buildActionRequest, canConfirm, needsCloseMethod, newRequestId, type ConfirmDraft } from "./actionConfirm.js";
@@ -49,6 +50,16 @@ describe("조치 요청", () => {
     expect(buildActionRequest(draft({ closeMethod: "PHONE", memo: "  통화함  " })).memo).toBe("통화함");
     expect("memo" in buildActionRequest(draft({ closeMethod: "PHONE", memo: "   " }))).toBe(false);
     expect(buildActionRequest(draft({ closeMethod: "PHONE", memo: "가".repeat(ACTION_MEMO_MAX_LENGTH + 30) })).memo).toHaveLength(ACTION_MEMO_MAX_LENGTH);
+  });
+
+  it("모든 버튼·종료 수단 조합이 만든 요청은 contracts의 ActionRequest 스키마를 통과한다(서버가 받는 모양)", () => {
+    for (const key of ["ON_SITE", "FALSE_ALARM", "CALL_119", "CLOSE_RECOVERY"] as const) {
+      for (const closeMethod of [null, "SCREEN_ONLY", "PHONE", "VISIT"] as const) {
+        if (!canConfirm(key, closeMethod)) continue;
+        const request = buildActionRequest(draft({ key, closeMethod, requestId: newRequestId(), memo: "가".repeat(ACTION_MEMO_MAX_LENGTH + 5) }));
+        expect(ActionRequest.safeParse(request).error?.issues ?? [], `${key}+${closeMethod}`).toEqual([]);
+      }
+    }
   });
 
   it("같은 초안은 몇 번을 만들어도 요청 ID가 같다(재시도는 같은 값)", () => {

@@ -1,5 +1,5 @@
-import type { ContactViewExtensionResponse } from "@ai-care/contracts";
-import type { Http } from "./client.js";
+import { ActionResponse as ActionResponseSchema, type ContactViewExtensionResponse } from "@ai-care/contracts";
+import { NetworkError, type Http } from "./client.js";
 import type {
   ActionRequest,
   ActionResponse,
@@ -80,10 +80,15 @@ export function extendContactView(http: Http, incidentId: string): Promise<Conta
 }
 
 /**
- * `POST /incidents/{incidentId}/actions` (조치 기록, 명세 06장 3-2).
- * 같은 `clientRequestId`로 다시 보내면 서버가 처음 결과를 그대로 돌려줍니다(멱등).
- * 오류: 409 `INCIDENT_ALREADY_CLOSED`(`details.status`가 현재 상태), 403 `INCIDENT_ACTION_NOT_ALLOWED`, 400 `VALIDATION_FAILED`.
+ * `POST /incidents/{incidentId}/actions` (조치 기록, 명세 06장 3-2). 요청·응답은 contracts의 `ActionRequest`·`ActionResponse`입니다.
+ * 같은 `clientRequestId`로 다시 보내면 `action`은 처음 것 그대로이고 `status`는 지금 사건 상태입니다(그 사이 119 신고로 바뀌었을 수 있음).
+ * 오류: 409 `INCIDENT_ALREADY_CLOSED`(`details.status`가 현재 상태), 403 `INCIDENT_ACTION_NOT_ALLOWED`·`AUTH_ROLE_FORBIDDEN`, 400 `VALIDATION_FAILED`.
+ * 응답이 contracts 스키마와 다르면(필드 빠짐·형식 다름) 저장 결과를 믿고 화면을 바꾸지 않도록 `NetworkError`로 던집니다.
+ * 그러면 화면은 "저장하지 못했습니다"와 재시도를 보이고, 같은 요청 ID로 다시 보내면 서버가 처음 결과를 돌려줍니다.
  */
-export function recordAction(http: Http, incidentId: string, body: ActionRequest): Promise<ActionResponse> {
-  return http.request<ActionResponse>("POST", `/incidents/${encodeURIComponent(incidentId)}/actions`, { body });
+export async function recordAction(http: Http, incidentId: string, body: ActionRequest): Promise<ActionResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/actions`, { body });
+  const parsed = ActionResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
 }
