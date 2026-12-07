@@ -1,6 +1,7 @@
 # Spec 초안: ml-filter (낙상 오탐 필터 MLOps) — 확정 전
 
 - 상태: **초안, 승인 전.** apply·코드 변경 없음. 12/17 2차 멘토링 이후 착수 여부를 정합니다.
+- 12/7 갱신: 풀스택 답변(명세 8장 v0.17)과 12/6 요청 결정 2·3·5 반영. 학습은 자동(매시 점검), Job은 뷰만 읽음, 계정 `ml_job`.
 - 근거: `../docs/04-infra/인프라_구성.md` v0.7 (3.6·3.7·3.10·3.15-b·3.17·6장), persistent 코드(`terraform/persistent/s3.tf`·`iam.tf`·`rds.tf`)
 - 모듈 id 제안: **`ml-filter`** (의존: `tf-persistent`, `gitops`). 작업 지도(`SPEC.md`)에는 승인 후 추가합니다.
 
@@ -20,10 +21,10 @@
 ## 3. 구성
 
 ```
-RDS aicare.incident_clips (좌표) ────────────────┐
-RDS aicare.incidents.outcome (라벨) ────────────┤
+RDS 뷰 ml_training_incidents (좌표·라벨) ───────┐
+(앱 마이그레이션이 만듦, 원본 테이블은 읽지 않음) ┤
                                                 ▼
-                  [Job] ml-train (Python, ECR 이미지, 수동 실행)
+                  [CronJob] ml-train (Python, ECR 이미지, 매시 점검: 7일 경과 + 새 라벨일 때만 학습, 수동 실행도 됨)
                     학습 → 고정 테스트셋 평가 → 챔피언 비교 게이트 → 통과 시 등록·@champion 이동
                                                 │ HTTP
                                                 ▼
@@ -31,7 +32,7 @@ RDS aicare.incidents.outcome (라벨) ────────────┤
                     backend: RDS DB `mlflow` / artifacts: models 버킷 mlflow/ (프록시)
                                                 ▲ HTTP
                   [CronJob] ml-shadow (Python, 1시간마다)
-                    @champion 불러 새 이벤트 판정 → RDS aicare.shadow_predictions
+                    @champion 불러 뷰 ml_shadow_incidents의 새 사건 판정 → RDS aicare.shadow_predictions
 ```
 
 - 네임스페이스: `ml` (mlflow, ml-train, ml-shadow)
@@ -49,13 +50,14 @@ RDS aicare.incidents.outcome (라벨) ────────────┤
 
 - Pod Identity 연결은 ephemeral `pod_identity.tf`의 맵에 `"ml/mlflow"` 하나만 추가합니다.
 - RDS 접속 비밀: Secrets Manager 보관함 `ai-care/mlflow/db` 1개를 추가합니다(값은 기존 규칙대로 인프라 담당이 CLI로 넣음). ESO가 `ml` 네임스페이스 Secret으로 내려 줍니다. ESO 역할은 이미 `ai-care/*`를 읽을 수 있어 바꿀 필요가 없습니다.
-- 학습·섀도 Job의 DB 계정(`incidents`·`incident_clips` SELECT, `shadow_predictions` INSERT)과 Grafana 읽기 전용 계정은 풀스택과 협의합니다(`docs/04-infra/MLOps_풀스택_공유.md` 4장).
+- 학습·섀도 Job의 DB 계정은 `ml_job` 하나입니다(12/6 결정 3). 계정은 `db-init` Job이 만들고 비밀번호는 보관함 `ai-care/ml/db`에 둡니다. 권한은 앱 마이그레이션이 `GRANT`로 겁니다: `ml_training_incidents`·`ml_shadow_incidents` SELECT, `shadow_predictions` SELECT·INSERT·UPDATE. 원본 테이블(`incidents`, `incident_clips`)은 읽지 못합니다. Grafana 읽기 전용 계정은 `db-init`이 만듭니다.
+- 설정 값은 `config/detection.yaml`의 `common.ai` → `profiles.<profile>.ai` 순으로 덮어써 읽습니다(앱과 같은 규칙, 12/6 결정 5). 같은 파일을 `ml` 네임스페이스 ConfigMap으로도 만듭니다.
 
 ### 4.2 RDS
 
 | 항목 | 안 |
 |---|---|
-| 만드는 방법 | **일회성 K8s Job `mlflow-db-init`**: 마스터 비밀(ESO)로 접속해 `CREATE ROLE mlflow LOGIN PASSWORD …`, `CREATE DATABASE mlflow OWNER mlflow`, `REVOKE CONNECT ON DATABASE aicare FROM PUBLIC`(필요한 계정에는 다시 GRANT)를 실행합니다. 이미 있으면 건너뛰도록 멱등하게 만듭니다. Terraform `postgresql` 공급자는 RDS가 private이라 VPC 밖 실행기에서 접속할 수 없어 쓰지 않습니다 |
+| 만드는 방법 | **`db-init` Job에 합침(12/6 결정 3, 이전 이름 `mlflow-db-init`)**. 이 Job은 `grafana`·`mlflow` DB와 계정, `ml_job` 계정, `vector` 확장을 함께 만들고 ArgoCD PreSync wave -1로 앱 마이그레이션보다 먼저 돕니다: 마스터 비밀(ESO)로 접속해 `CREATE ROLE mlflow LOGIN PASSWORD …`, `CREATE DATABASE mlflow OWNER mlflow`, `REVOKE CONNECT ON DATABASE aicare FROM PUBLIC`(필요한 계정에는 다시 GRANT)를 실행합니다. 이미 있으면 건너뛰도록 멱등하게 만듭니다. Terraform `postgresql` 공급자는 RDS가 private이라 VPC 밖 실행기에서 접속할 수 없어 쓰지 않습니다 |
 | 스키마 | MLflow 서버가 시작할 때 빈 DB에 테이블을 만듭니다. 버전을 올릴 때는 `mlflow db upgrade`를 실행해야 합니다. 이미지 태그를 고정합니다 |
 | 크기 | **db.t4g.micro로 충분합니다**(추정). 데이터는 실험 수백 건, 수 MB 수준입니다. 연결 수가 위험 요소입니다: micro(1GiB)의 `max_connections` 기본값은 약 80~110입니다(공식값은 `DBInstanceClassMemory/9531392`, 실측 필요). MLflow는 SQLAlchemy 풀을 워커마다 잡으므로 `--workers 1`과 `MLFLOW_SQLALCHEMYSTORE_POOL_SIZE=2`, `MLFLOW_SQLALCHEMYSTORE_MAX_OVERFLOW=0`으로 묶습니다(환경변수 이름은 착수 시 공식 문서로 확인) |
 | 가용성 | 다중 AZ와 매일 정지·시작을 그대로 따릅니다. RDS가 정지돼 있으면 MLflow도 쓸 수 없습니다(앱과 같음) |
@@ -67,9 +69,9 @@ RDS aicare.incidents.outcome (라벨) ────────────┤
 | Pod | requests | limits | 실행 시간 |
 |---|---|---|---|
 | mlflow (gunicorn 워커 1개) | cpu 100m, mem 384Mi | mem 768Mi | 항상(1개) |
-| ml-train Job | cpu 500m, mem 1Gi | mem 2Gi | 수동, 수 분 |
+| ml-train CronJob | cpu 500m, mem 1Gi | mem 2Gi | 매시 점검(학습 안 하면 수 초), 학습 때 수 분 |
 | ml-shadow CronJob | cpu 100m, mem 256Mi | mem 512Mi | 1시간마다, 1분 안쪽 |
-| mlflow-db-init Job | 50m / 64Mi | 128Mi | 한 번 |
+| db-init Job | 50m / 64Mi | 128Mi | 배포마다(멱등) |
 
 - 상시 추가분은 약 0.4~0.8GB이고, 학습할 때 최대 2GB가 더 듭니다. 합계 약 9~12.8GB로 들어가지만 여유가 줄어듭니다.
 - 규칙: **부하 시험·시연 중에는 학습 Job을 돌리지 않습니다.** 자리가 모자라면 `mlflow`를 replicas 0으로 내립니다. 기록은 RDS와 S3에 남아 있습니다.
@@ -110,7 +112,7 @@ RDS aicare.incidents.outcome (라벨) ────────────┤
    - 대응:
      - 좌표를 따로 복사해 두지 않고 `incident_clips`를 그대로 읽습니다.
      - 따라서 기존 보관 기간(보고서 승인 후 30일)을 그대로 따릅니다.
-     - 학습할 때는 `outcome`만 쓰고 담당자 ID(`outcome_by`)는 읽지 않습니다.
+     - 학습할 때는 `outcome`만 쓰고 담당자 ID(`outcome_by`)는 읽지 않습니다. 뷰에 그 칸이 없어 읽을 수도 없습니다.
 4. **이미지:** ECR 이미지 스캔(기존 3.12 규칙)과 의존성 버전 고정.
 
 ## 5. 경계
@@ -123,6 +125,8 @@ RDS aicare.incidents.outcome (라벨) ────────────┤
 ## 6. 성공 기준
 
 - [ ] `ml-train` Job 1회로 run·지표·모델이 MLflow에 남고, 게이트 통과 시 `@champion`이 이동한다
+- [ ] 마지막 학습 뒤 7일이 안 됐거나 새 라벨이 없으면 `ml-train`이 학습 없이 바로 끝난다
+- [ ] `ml_job` 계정으로 `incidents`를 직접 읽으면 권한 오류가 난다
 - [ ] 클러스터를 destroy→apply한 뒤에도 실험 기록과 `@champion`이 그대로 있다(RDS·S3)
 - [ ] `ml-shadow`가 새 이벤트를 판정해 `shadow_predictions`에 쓰고, 긴급 경보 지연(p95 10초)에 변화가 없다
 - [ ] 신뢰 목록 밖 타입이 든 모델 파일은 로딩이 실패한다(테스트)

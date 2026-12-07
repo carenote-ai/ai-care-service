@@ -133,12 +133,12 @@ footer{padding:24px max(5vw,16px);color:var(--soft);font-size:14px}
 <div class="scroll"><table class="stack">
 <thead><tr><th>상황</th><th>누가 다시 보이게 하나</th><th>걸리는 시간</th></tr></thead>
 <tbody>
-<tr><td data-l="상황">FCM이 실패를 응답</td><td data-l="누가">워커가 가시성을 0초로 바꿈(<code>ChangeMessageVisibility</code>)</td><td class="n" data-l="시간">즉시</td></tr>
+<tr><td data-l="상황">FCM이 실패를 응답</td><td data-l="누가">워커가 가시성을 1번째 실패 뒤 2초, 2번째 실패 뒤 5초로 바꿈(<code>ChangeMessageVisibility</code>)</td><td class="n" data-l="시간">2초·5초</td></tr>
 <tr><td data-l="상황">워커가 처리 중 죽음</td><td data-l="누가">아무도 못 함 → SQS 타이머 만료</td><td class="n" data-l="시간">30초</td></tr>
 </tbody></table></div>
-<p>0초로 바꾸면 "다음 워커"가 아니라 <b>먼저 묻는 아무 워커</b>가 가져갑니다. 방금 실패한 워커일 수도 있습니다.</p>
+<p>시간이 지나면 "다음 워커"가 아니라 <b>먼저 묻는 아무 워커</b>가 가져갑니다. 방금 실패한 워커일 수도 있습니다. 예전 0초는 바로 오는 실패 응답에 3번을 1~2초 만에 다 써서, 몇 초짜리 장애에도 1차 담당자를 건너뛰었습니다. 2초·5초면 약 7초 안에 풀리는 장애를 버팁니다(12/4 확정).</p>
 </div>
-<p class="say" style="grid-column:1/-1">실패를 아는 워커는 0초로 바로 넘기고, 죽은 워커의 메시지는 SQS가 30초 뒤 회수한다.</p>
+<p class="say" style="grid-column:1/-1">실패를 아는 워커는 2초·5초 쉬었다 다시 받고, 죽은 워커의 메시지는 SQS가 30초 뒤 회수한다.</p>
 </div></section>
 
 <section class="band" id="dlq"><div class="wrap two">
@@ -150,15 +150,15 @@ footer{padding:24px max(5vw,16px);color:var(--soft);font-size:14px}
   deadLetterTargetArn = aws_sqs_queue.emergency_dlq.arn
   maxReceiveCount     = 3
 })</code></pre>
-<p>SQS가 세는 건 <b>수신 횟수</b>입니다. 0초 재시도든 30초 타임아웃이든 꺼낼 때마다 1씩 오르고, 3번을 넘기는 순간 SQS가 직접 DLQ로 옮깁니다. 워커 코드에 "DLQ로 보내기"는 없습니다. <b>안 지우고 두기만 하면 됩니다.</b></p>
+<p>SQS가 세는 건 <b>수신 횟수</b>입니다. 2초·5초 재시도든 30초 타임아웃이든 꺼낼 때마다 1씩 오르고, 3번을 넘기는 순간 SQS가 직접 DLQ로 옮깁니다. 워커 코드에 "DLQ로 보내기"는 없습니다. <b>안 지우고 두기만 하면 됩니다.</b></p>
 </div>
 <div>
-<h3>예시 1: FCM 장애 (수 초 만에 DLQ)</h3>
+<h3>예시 1: FCM 장애 (약 7~22초 만에 DLQ)</h3>
 <div class="tl">
-<div><b>0초</b><span>A가 꺼냄(수신 1) → FCM 실패 → 가시성 0초</span></div>
-<div><b>1초</b><span>B가 꺼냄(수신 2) → 실패 → 0초</span></div>
-<div><b>2초</b><span>A가 꺼냄(수신 3) → 실패 → 0초</span></div>
-<div><b>2초</b><span class="bad">다음 수신 때 3번 초과 → SQS가 DLQ로 옮김</span></div>
+<div><b>0초</b><span>A가 꺼냄(수신 1) → FCM 실패 → 가시성 2초</span></div>
+<div><b>2초</b><span>B가 꺼냄(수신 2) → 실패 → 가시성 5초</span></div>
+<div><b>7초</b><span>A가 꺼냄(수신 3) → 실패</span></div>
+<div><b>약 7초</b><span class="bad">다음 수신 때 3번 초과 → SQS가 DLQ로 옮김. 3번 모두 FCM 제한시간 5초를 채우면 약 22초</span></div>
 </div>
 <h3>예시 2: 워커가 죽음 (약 90초 만에 DLQ)</h3>
 <div class="tl">
@@ -247,24 +247,24 @@ COMMIT;</code></pre>
 <thead><tr><th>DLQ에 들어온 메시지</th><th>처리</th></tr></thead>
 <tbody>
 <tr><td data-l="메시지">1차 담당자 <code>PUSH_SEND</code></td><td data-l="처리"><b>2차 담당자로 바로 넘김</b></td></tr>
-<tr><td data-l="메시지">2차 담당자 <code>PUSH_SEND</code></td><td data-l="처리"><b>119(모의) 전환</b>. DB를 확인할 수 없어도 전환</td></tr>
+<tr><td data-l="메시지">2차 담당자 <code>PUSH_SEND</code></td><td data-l="처리"><b>119(모의) 전환</b>. 단, DB를 확인할 수 없으면 보내지 않고 DLQ에 남김(12/3 변경)</td></tr>
 <tr><td data-l="메시지">보호자·일반 알림 <code>PUSH_SEND</code></td><td data-l="처리">119 전환 없음</td></tr>
 <tr><td data-l="메시지"><code>ESCALATION_TIMER</code></td><td data-l="처리">119 전환 없음, 타이머를 다시 처리</td></tr>
 <tr><td data-l="메시지"><code>LIVE_ROOM_CLOSE</code>, <code>LINK_EXPIRE</code>, <code>REPORT_*</code></td><td data-l="처리">119 전환 없음</td></tr>
-<tr><td data-l="메시지">지연된 사건의 메시지</td><td data-l="처리">119 전환 없음</td></tr>
+<tr><td data-l="메시지">오래된 발송 실패 메시지</td><td data-l="처리">재확인 없이 119로 넘기지 않음. 주기 점검이 이어 감</td></tr>
 </tbody></table></div>
 </div>
-<h3>DB 장애일 때: 2차 알림은 "DB 복구 + 최대 5분" 늦어진다</h3>
+<h3>DB 장애일 때: 2차 알림은 "DB 복구 + 최대 30초" 늦어진다</h3>
 <div class="two">
 <div class="tl">
 <div><b>00:00</b><span>낙상 → 워커가 DB에 접속하지 못해 3번 실패 → 수 초 만에 DLQ</span></div>
-<div><b>00:05</b><span>처리기가 꺼냄 → DB 확인 불가 → 남겨 둠(5분간 숨김)</span></div>
+<div><b>00:05</b><span>처리기가 꺼냄 → DB 확인 불가 → 119도 보내지 않고 DLQ에 남겨 둠(5분간 숨김), 운영 알림만</span></div>
 <div><b>02:00</b><span>DB 복구(다중 AZ 장애 조치 1~2분)</span></div>
-<div><b>05:05</b><span class="bad">처리기가 다시 꺼냄 → 그제야 2차로 넘김. 남은 3분은 가시성 5분 때문</span></div>
+<div><b>02:30</b><span>주기 점검(30초마다)이 마감이 지난 사건을 찾아 멈춘 단계부터 이어 감 → 2차로 넘김. DLQ 가시성 5분을 기다리지 않음</span></div>
 </div>
 <div>
 <p>2차 담당자의 연락처와 기기 토큰이 DB에 있어서, DB 없이는 2차에게 보낼 수 없습니다. 그래서 <b>DB 장애 시간은 피할 수 없고</b>, 다중 AZ로 1~2분까지 줄였습니다.</p>
-<p>문제는 그 위에 얹히는 최대 5분입니다. 5분은 "DB가 죽은 동안 Discord 알림이 반복되지 않게"였는데, 이건 꺼내는 간격이 아니라 알림 중복 문제라 따로 풀 수 있습니다(아래 요청 1번).</p>
+<p>DB가 돌아온 뒤에는 DLQ 메시지를 다시 꺼낼 때까지 기다리지 않습니다. 긴급 워커와 DLQ 처리기의 <b>주기 점검(30초)</b>이 사건을 이어 가므로, 더해지는 시간은 최대 30초입니다(명세 F-ESC-08·F-ESC-09, 12/4 확정). DLQ 가시성 5분은 "DB가 죽은 동안 Discord 알림이 반복되지 않게" 그대로 둡니다.</p>
 </div>
 </div>
 </div></section>
@@ -283,10 +283,10 @@ COMMIT;</code></pre>
 </div></section>
 
 <section class="band" id="requests"><div class="wrap">
-<h2>풀스택 요청: SQS 관련 2건</h2>
+<h2>풀스택 요청: SQS 관련 2건 (12/4 확정)</h2>
 <p>아웃박스, 중복 방지 키, 워커와 DLQ 처리기는 앱 코드라 풀스택 담당입니다. 인프라는 큐, DLQ, 권한, 경보를 맡습니다. 아래는 12/3 SQS 동작 검토에서 나온 요청입니다.</p>
 <ol class="req">
-<li><div><b>DB 장애 때 1차 실패 메시지는 DLQ 가시성을 30초로 줄이기</b><p>DLQ 기본 5분은 두고, "1차 담당자 발송 실패 + DB 확인 불가"일 때만 처리기가 <code>ChangeMessageVisibility(30)</code>으로 바꿉니다. Discord 중복 방지는 DB 밖(처리기 메모리나 Redis)에 둡니다. 효과: DB 복구 후 2차 알림 지연이 최대 5분에서 최대 30초로 줄어듭니다. <code>010</code> 남은 확인 "DB를 확인할 수 없을 때 1차 실패 처리"의 답안입니다.</p></div></li>
+<li><div><b>(12/4 정리됨) DB 장애 뒤 이어 가기는 주기 점검 30초로</b><p>처음에는 DLQ 가시성을 30초로 줄이는 안을 냈지만, 명세 v0.11에서 DB를 볼 수 없으면 119를 보내지 않고 DLQ에 남긴 뒤 주기 점검(30초)이 이어 가는 방식으로 정했습니다. DLQ 가시성은 5분 그대로입니다.</p></div></li>
 <li><div><b>롱 폴링 20초와 HTTP 읽기 타임아웃 확인</b><p>워커와 DLQ 처리기의 <code>ReceiveMessage</code>에 <code>WaitTimeSeconds=20</code>을 넣고, SDK의 HTTP 읽기 타임아웃은 20초보다 길게 둡니다. 짧게 바꾸면 빈 큐에서 매번 타임아웃 오류가 납니다.</p></div></li>
 </ol>
 </div></section>

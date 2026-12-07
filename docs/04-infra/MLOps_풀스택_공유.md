@@ -3,6 +3,7 @@
 - 작성: 인프라
 - 상태: **구상 단계, 확정 전.** 착수는 12/17 2차 멘토링 이후이고, 핵심 기능(119 흐름)보다 앞세우지 않습니다.
 - 인프라 쪽 상세: `infra/SPEC-ml-filter.md`(초안)
+- **12/7 갱신:** 풀스택 답변(상세 기능 명세서 8장, v0.17)과 12/6 요청 결정(`풀스택_요청_답변_1206.md`)을 반영했습니다. 4장 표 아래 "풀스택 답변" 참고.
 
 ## 1. 한 줄 요약
 
@@ -12,7 +13,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| 새로 만들 것 | 테이블 1개(`shadow_predictions`), DB 계정 권한 정리 |
+| 새로 만들 것 | 테이블 1개(`shadow_predictions`), 읽기 전용 뷰 2개(`ml_training_incidents`, `ml_shadow_incidents`), Job 계정 `ml_job`에 거는 `GRANT`(모두 앱 마이그레이션) |
 | 바꾸지 않는 것 | 화면, API, 긴급 워커, 알림 체인, 감지 앱 |
 | 이미 있는 것을 그대로 씀 | `incident_clips.frames`(좌표), `incidents.outcome`·`false_alarm_reason`(라벨), `incidents.score`·`features`, `incidents.is_test` |
 
@@ -37,9 +38,21 @@
 | 1 | **`outcome`이 빠짐없이 입력되는지.** 사건을 종료할 때 결과 분류가 비어 있으면 그 사건은 학습에 쓸 수 없습니다. 종료 화면에서 필수로 받는지, 나중에 입력하는지 알려 주세요 | 확인 | 12/17 전 |
 | 2 | **좌표 형식이 바뀌면 알려 주세요.** 모델은 `packages/contracts/messages/skeleton.ts`의 관절 순서에 의존합니다. 가능하면 clip에 형식 버전(예: `schemaVersion`, `landmarkModel`)을 넣는 것을 제안합니다. contracts 변경이라 팀원 승인이 필요합니다 | 제안 | 12/17 전 |
 | 3 | **`shadow_predictions` 테이블을 앱 마이그레이션에 넣어 주세요**(스키마의 단일 기준을 유지하려고). 컬럼안은 5장에 있습니다. 쓰는 쪽은 인프라의 Python 배치 Job입니다 | 요청 | 착수 시 |
-| 4 | **DB 계정:** ML Job이 쓸 계정을 하나 만들어 주세요. 권한은 `incidents`·`incident_clips` SELECT, `shadow_predictions` INSERT입니다. Grafana용 읽기 전용 계정도 하나 필요합니다. 계정을 마이그레이션으로 만들지, 인프라가 만들지 정해야 합니다 | 협의 | 착수 시 |
+| 4 | ~~DB 계정~~ → **정함(12/6 결정 3):** 계정은 인프라, 권한은 마이그레이션. 아래 "풀스택 답변" 4번. Grafana 읽기 전용 계정은 인프라 `db-init`이 만듭니다 | 협의 | 착수 시 |
 | 5 | **보관 기간과 학습 데이터:** 직전 10초 좌표는 보고서 승인 후 30일 뒤 지웁니다(`retention.clip_after_report_day`). 학습용으로 더 오래 두지 **않는 것**이 기본안입니다. 프로젝트 기간이 짧아 실제 영향은 작습니다. 다른 의견이 있으면 보안팀과 함께 정합니다 | 확인 | 착수 시 |
 | 6 | **연출 데이터:** 시연·테스트 때 낙상과 오탐 동작(앉기, 물건 줍기)을 일부러 섞어 만들고, 결과 분류를 정확히 입력해 주시면 학습 데이터가 됩니다 | 부탁 | 테스트 기간 |
+
+### 풀스택 답변 (명세 8장, 12/7 반영)
+
+| # | 답 |
+|---|---|
+| 1 | **결과 분류 입력 보장.** 자동 신고 사건도 사건 보고서를 승인하려면 결과 분류가 있어야 해서 빠지지 않습니다(F-INC-04) |
+| 2 | `incident_clips`에 `schema_version`, `landmark_model`을 더합니다(contracts 변경, 팀원 승인) |
+| 3 | 테이블과 함께 **뷰 2개**를 마이그레이션에 넣습니다. Job은 원본 테이블을 읽지 않습니다. 학습 `ml-train` → `ml_training_incidents`, 섀도 판정 `ml-shadow` → `ml_shadow_incidents`(칸 `incident_id`, `start_type`, `is_test`, `detected_at`, `clips`. 라벨·대상자 ID 없음) |
+| 3-1 | **학습 뷰에서 빼는 사건:** 낙상이 아닌 사건과 누움 확인에서 넘어온 사건, 대상자 본인이 닫은 사건(`SELF_CONFIRM`)과 새 사건으로 이어진 사건, 끝난 지 10분(`incident.reopen_window_min`)이 안 된 사건, 결과 분류가 없거나 `OTHER`인 사건, 클립이 없는 사건 |
+| 4 | **계정(12/6 결정 3):** `ml_job` 계정은 인프라 `db-init` Job이 만들고, 권한은 앱 마이그레이션이 `GRANT`로 겁니다(두 뷰 SELECT, `shadow_predictions` SELECT·INSERT·UPDATE). 마이그레이션에 `CREATE ROLE`은 넣지 않습니다. 로컬은 `infra/local/init-db.sql`이 같은 계정을 만듭니다 |
+| 5 | 좌표를 따로 복사하지 않고 기존 보존 기간을 따릅니다 |
+| - | **자동 학습 요청(12/6 결정 2):** 받아들였습니다. `ml-train`을 매시 점검 CronJob으로 두고, 마지막 학습 뒤 `ai.retrain_interval_day`(7일)가 지났고 새 라벨이 있을 때만 학습합니다. "새 라벨"은 지난 학습 run에 기록한 사건 ID 목록과 지금 뷰의 사건 ID를 비교해 셉니다. 결과 분류는 보고서 승인 때 늦게 들어올 수 있어 `closed_at`으로는 셀 수 없기 때문입니다. **뷰에 칸을 더할 필요는 없습니다** |
 
 ## 5. 새 테이블안: `shadow_predictions`
 
@@ -57,7 +70,7 @@
 | `created_at`, `updated_at` | timestamptz | 공통 |
 
 - 유일 조건: (`incident_id`, `model_name`, `model_version`). 같은 사건을 같은 모델로 두 번 기록하지 않습니다.
-- 사건이 지워지면 함께 지워집니다(`ON DELETE CASCADE`). 좌표 보관 기간을 따르기 위해서입니다.
+- 외래 키는 `ON DELETE CASCADE`입니다. 사건은 지우지 않으므로 실제로 함께 지워지는 일은 없고, 좌표 보존 기간과는 관계가 없습니다(명세 부록 B 132번, 12/7 이유 정정).
 
 ## 6. 하지 않는 것 (중요)
 

@@ -12,12 +12,15 @@ x-env: &env
 services:
   postgres:
     <<: *env
-    image: postgres:17.12-alpine
+    # pgvector 0.8 이상이 든 이미지(풀스택 12/6 요청 결정 1). RDS는 0.8.0 기능까지만 쓴다고 가정합니다.
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
     ports:
       - "5432:5432"
     volumes:
       # down -v 때 함께 지워집니다
       - pgdata:/var/lib/postgresql/data
+      # vector 확장과 ml_job 계정. 빈 볼륨에서 처음 뜰 때만 실행됩니다
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s

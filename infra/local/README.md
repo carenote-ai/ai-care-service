@@ -6,12 +6,14 @@ API와 워커가 기대는 외부 서비스(PostgreSQL, Valkey, SQS, S3, 메일)
 
 | 서비스 | 이미지 | 포트 | 운영에서 대응하는 것 |
 |---|---|---|---|
-| postgres | `postgres:17.12-alpine` | 5432 | RDS PostgreSQL |
+| postgres | `pgvector/pgvector:0.8.7-pg17-bookworm` | 5432 | RDS PostgreSQL (vector 확장, `ml_job` 계정은 `init-db.sql`) |
 | valkey | `valkey/valkey:8.1.12-alpine` | 6379 | 클러스터 Redis |
 | elasticmq | `softwaremill/elasticmq-native:1.7.1` | 9324(API), 9325(웹 UI) | SQS 큐 4개 |
 | s3mock | `adobe/s3mock:5.2.3` | 9090 | S3 `data` 버킷 (로컬 이름 `ai-care-data`) |
 | mailpit | `axllent/mailpit:v1.34.1` | 1025(SMTP), 8025(웹 UI) | SES |
 | livekit (profile `live`) | `livekit/livekit-server:v1.13.11` | 7880, 7881, 7882/udp | LiveKit |
+
+> **12/7 이미지 변경:** postgres를 pgvector 이미지로 바꿨습니다. 예전 볼륨에는 `init-db.sql`이 실행되지 않으므로 한 번 `docker compose -f infra/local/compose.yaml down -v` 뒤 다시 띄워 주세요(로컬 데이터가 지워집니다).
 
 ## 2. 준비물
 

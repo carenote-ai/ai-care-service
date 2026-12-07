@@ -5,13 +5,13 @@
 풀스택·보안 팀원이 **AWS 계정 없이 명령 한 줄로** API·워커·DLQ 처리기가 기대는 외부 서비스를 Mac에서 띄우게 합니다. 클라우드가 꺼진 시간에도 개발·시험이 됩니다(개발 작업 가이드 5-5, 인프라 3.19, 명세서 F-OPS-06).
 
 - 사용자: 풀스택(앱 개발·체인 시험), 보안(공격 시나리오 재현)
-- 범위 밖: 앱 서비스 자체(API·워커·DLQ 처리기·모의 119)의 Dockerfile과 compose 항목. 풀스택이 Dockerfile을 만들면 이 compose에 붙입니다(인프라 3.19 분담). kind 클러스터는 `gitops` 모듈
+- 범위 밖: 앱 서비스 자체(API·워커·DLQ 처리기)의 Dockerfile과 compose 항목. 루트 `compose.yaml`(풀스택)이 이 파일을 `include`로 불러오고 앱 서비스만 더합니다. 이 폴더의 파일은 인프라만 고칩니다(12/4 풀스택 답변 9번, 명세 부록 B 232번). kind 클러스터는 `gitops` 모듈
 
 ## 구성
 
 | 서비스 | 이미지 (정확한 태그는 구현 때 고정) | 포트 | 운영 환경의 대응 | 비고 |
 |---|---|---|---|---|
-| PostgreSQL | `postgres:17-alpine` | 5432 | RDS PostgreSQL | 메이저 버전을 RDS와 같게 |
+| PostgreSQL | `pgvector/pgvector:0.8.7-pg17-bookworm` (12/7, 이전 `postgres:17-alpine`) | 5432 | RDS PostgreSQL + pgvector | 메이저 버전을 RDS와 같게. `init-db.sql`이 `vector` 확장과 `ml_job` 계정(로그인 없음)을 만듦(풀스택 12/6 요청 결정 1·3) |
 | Valkey | `valkey/valkey:8-alpine` | 6379 | 클러스터 Redis(3.9) | 영속화 끔. 비밀번호 설정 |
 | SQS 대체 | `softwaremill/elasticmq-native` | 9324 (UI 9325) | SQS 4개(3.8) | LocalStack은 2026-03부터 인증 토큰이 필요해 쓰지 않음 |
 | S3 대체 | `adobe/s3mock` | 9090 | S3 `data` 버킷(3.10) | 시작할 때 버킷 생성 |
