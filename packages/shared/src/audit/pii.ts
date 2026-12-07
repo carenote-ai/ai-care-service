@@ -12,8 +12,13 @@ const isSensitiveDetailKey = (key: string) => {
   return SENSITIVE_KEY_WORDS.some((word) => lower.includes(word));
 };
 
-/** 국내 전화번호 모양(010-1234-5678, 02-123-4567, 01012345678). UUID 같은 긴 숫자열의 일부는 걸리지 않게 앞뒤를 봅니다. */
-const PHONE_LIKE = /(?<![\d-])0\d{1,2}-?\d{3,4}-?\d{4}(?![\d-])/;
+/**
+ * 국내 전화번호 모양(010-1234-5678, 02-123-4567, 01012345678).
+ * 앞뒤가 숫자·영문자·`-`이면 전화번호로 보지 않습니다. UUID와 16진수 ID는 숫자 사이에 a~f가 섞여 있어,
+ * 영문자를 빼고 보면 무작위 UUID의 0.24%가 전화번호 모양으로 걸립니다(예: `…-b081-0206141d6724`의 `081-0206141`).
+ * 한글이나 빈칸, 문장 부호에 붙은 번호는 그대로 걸립니다.
+ */
+const PHONE_LIKE = /(?<![0-9A-Za-z-])0\d{1,2}-?\d{3,4}-?\d{4}(?![0-9A-Za-z-])/;
 
 export class AuditDetailError extends Error {
   constructor(readonly path: string, readonly reason: "SENSITIVE_KEY" | "PHONE_LIKE_VALUE" | "TOO_DEEP") {

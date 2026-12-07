@@ -665,6 +665,37 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
     });
   });
 
+  describe("전화번호 모양으로 보이는 이벤트 번호 (감사 로그·사건 이력의 개인정보 검사, #81)", () => {
+    // 숫자 사이에 a~f가 낀 UUID입니다. 검사식이 영문자를 보지 않던 때에는 `081-0206141` 같은 부분이 전화번호로 걸려 500이 났습니다.
+    // `incidents.source_event_id`가 유일해서 시험마다 다른 값을 씁니다.
+    const PHONE_LIKE_EVENT_IDS = ["8d2f80a9-b3f5-439a-b081-0206141d6724", "13c6a721-72ff-472c-ace7-b018268503c5", "95d10075-b09a-498a-947e-0f0178322996"] as const;
+    const staleSec = config.alert.stale_message_min * 60;
+
+    it("MISMATCH 낙상도 사건이 생기고 보안 이벤트가 남는다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent({ eventId: PHONE_LIKE_EVENT_IDS[0], score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } }));
+      expect(res.statusCode).toBe(201);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      const audit = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, w.deviceA.id)));
+      expect(audit).toMatchObject([{ detail: { eventId: PHONE_LIKE_EVENT_IDS[0] } }]);
+    });
+
+    it("늦은 기록은 사건 이력이 남고, 25시간 지난 기록은 409와 보안 이벤트가 남는다", async () => {
+      const late = await world();
+      expect((await post(late.deviceA, fallEvent({ eventId: PHONE_LIKE_EVENT_IDS[1], lateSec: staleSec + 60 }))).statusCode).toBe(201);
+      const [incident] = await incidentsOf(late.recipientId);
+      const events = await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incident!.id));
+      expect(events).toMatchObject([{ kind: "LATE_RECORD", detail: { eventId: PHONE_LIKE_EVENT_IDS[1] } }]);
+
+      const old = await world();
+      const res = await post(old.deviceA, fallEvent({ eventId: PHONE_LIKE_EVENT_IDS[2], lateSec: EVENT_TOO_OLD_SEC + 3600 }));
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("EVENT_TOO_OLD");
+      const audit = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_TOO_OLD"), eq(auditLogs.targetId, old.deviceA.id)));
+      expect(audit).toMatchObject([{ detail: { securityEvent: true, eventId: PHONE_LIKE_EVENT_IDS[2] } }]);
+    });
+  });
+
   describe("거부", () => {
     it("폐기된 토큰은 401 DEVICE_TOKEN_REVOKED, 서명이 틀린 토큰은 401이고 사건이 생기지 않는다", async () => {
       const w = await world();
