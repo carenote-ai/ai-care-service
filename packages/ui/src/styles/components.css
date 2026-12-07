@@ -1,0 +1,244 @@
+/*
+ * KRDS에 없어 직접 만든 부품 (문서 9장 대응표, 11-2, 11-13, 11-16).
+ * 크기·간격·모서리·글자는 KRDS 토큰 변수(--krds-*)만, 색은 --cn-* 변수만 씁니다.
+ * 클래스는 이 패키지의 React 부품 안에서만 씁니다. 화면 코드는 부품을 가져다 씁니다.
+ */
+
+/* ---------- 위험 버튼: KRDS 버튼의 primary 색 변수를 danger 색으로 (11-2) ---------- */
+.krds-btn.cn-danger {
+  --krds-button--color-primary-fill: var(--cn-danger);
+  --krds-button--color-primary-border: var(--cn-danger);
+  --krds-button--color-primary-fill-hover: var(--cn-danger-hover);
+  --krds-button--color-primary-fill-pressed: var(--cn-danger-pressed);
+  --krds-button--color-primary-text: var(--cn-fg-on-fill);
+}
+
+/* ---------- 경고 상자 ---------- */
+.cn-alert {
+  display: flex;
+  gap: var(--krds-gap-3);
+  align-items: flex-start;
+  padding: var(--krds-padding-5) var(--krds-padding-6);
+  border: var(--cn-line) solid;
+  border-radius: var(--cn-card-radius);
+  font-size: var(--cn-fs-body);
+  color: var(--cn-fg);
+}
+.cn-alert > .cn-alert-body {
+  flex: 1;
+  min-width: 0;
+}
+.cn-alert-title {
+  display: block;
+  font-weight: var(--krds-font-weight-bold);
+}
+.cn-alert .svg-icon {
+  flex: none;
+  background-color: currentColor;
+}
+.cn-alert.danger {
+  background: var(--cn-danger-surface);
+  border-color: var(--cn-danger-border);
+}
+.cn-alert.danger .cn-alert-title,
+.cn-alert.danger > .svg-icon {
+  color: var(--cn-danger-fg);
+}
+.cn-alert.warning {
+  background: var(--cn-warning-surface);
+  border-color: var(--cn-warning-border);
+}
+.cn-alert.warning .cn-alert-title,
+.cn-alert.warning > .svg-icon {
+  color: var(--cn-warning-fg);
+}
+.cn-alert.info {
+  background: var(--cn-info-surface);
+  border-color: var(--cn-info-border);
+}
+.cn-alert.info .cn-alert-title,
+.cn-alert.info > .svg-icon {
+  color: var(--cn-info-fg);
+}
+.cn-alert.success {
+  background: var(--cn-success-surface);
+  border-color: var(--cn-success-border);
+}
+.cn-alert.success .cn-alert-title,
+.cn-alert.success > .svg-icon {
+  color: var(--cn-success-fg);
+}
+
+/* ---------- 카드 ---------- */
+.cn-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-card-gap);
+  padding: var(--cn-card-pad-y) var(--cn-card-pad-x);
+  background: var(--cn-surface);
+  border: var(--cn-line) solid var(--cn-card-border);
+  border-radius: var(--cn-card-radius);
+  box-shadow: var(--cn-elev);
+  color: var(--cn-fg);
+}
+.cn-card-title {
+  font-size: var(--cn-fs-heading);
+  font-weight: var(--krds-font-weight-bold);
+  color: var(--cn-fg-strong);
+}
+
+/* ---------- 남은 시간 막대 ---------- */
+.cn-timer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-2);
+}
+.cn-timer-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--krds-gap-3);
+  color: var(--cn-danger-fg);
+  font-size: var(--cn-fs-label);
+  font-weight: var(--krds-font-weight-bold);
+}
+.cn-timer-hint {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-regular);
+}
+.cn-timer-track {
+  height: var(--krds-size-height-1);
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+  overflow: hidden;
+}
+.cn-timer-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cn-danger);
+}
+
+/* ---------- 아래 탭 (아이콘은 KRDS 아이콘, 글자 위, 11-9) ---------- */
+.cn-tabbar {
+  display: flex;
+  flex: none;
+  background: var(--cn-surface);
+  border-top: var(--cn-line) solid var(--cn-divider);
+}
+.cn-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--krds-size-height-8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--krds-gap-1);
+  padding: var(--krds-padding-2) var(--krds-padding-1);
+  margin: 0;
+  background: none;
+  border: 0;
+  border-top: var(--krds-number-2) solid transparent;
+  color: var(--cn-fg-subtle);
+  font: inherit;
+  font-size: var(--cn-fs-tab);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.cn-tab .svg-icon {
+  flex: none;
+  background-color: currentColor;
+}
+.cn-tab[aria-current] {
+  color: var(--cn-fg-primary);
+  font-weight: var(--krds-font-weight-bold);
+}
+/* 선명한 화면은 그림자가 안 보여 고른 탭에 위 선을 둡니다 (11-13) */
+:root[data-krds-mode="high-contrast"] .cn-tab[aria-current] {
+  border-top-color: var(--cn-primary-line);
+}
+
+/* ---------- 화면 제목 줄 ---------- */
+.cn-appbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--krds-gap-3);
+  min-height: var(--krds-size-height-7);
+  padding: var(--krds-padding-2) var(--krds-padding-6);
+  background: var(--cn-surface);
+  border-bottom: var(--cn-line) solid var(--cn-divider);
+}
+.cn-appbar-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--cn-fs-title);
+  font-weight: var(--krds-font-weight-bold);
+  color: var(--cn-fg-strong);
+}
+.cn-appbar .krds-btn.icon {
+  margin-left: calc(var(--krds-padding-3) * -1);
+}
+
+/* ---------- 긴급 띠 ---------- */
+.cn-band {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--krds-gap-3);
+  min-height: var(--krds-size-height-6);
+  padding: var(--krds-padding-3) var(--krds-padding-6);
+  background: var(--cn-danger);
+  color: var(--cn-fg-on-fill);
+  font-size: var(--cn-fs-label);
+  font-weight: var(--krds-font-weight-bold);
+  text-decoration: none;
+  border: 0;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+}
+button.cn-band {
+  cursor: pointer;
+}
+.cn-band .svg-icon {
+  flex: none;
+  background-color: currentColor;
+}
+
+/* ---------- 아래에 고정하는 조치 버튼 줄 (11-3) ---------- */
+.cn-actions {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  display: flex;
+  gap: var(--krds-gap-3);
+  padding: var(--krds-padding-5) var(--krds-padding-6);
+  background: var(--cn-surface);
+  border-top: var(--cn-line) solid var(--cn-card-border);
+  box-shadow: var(--cn-elev);
+}
+.cn-actions .krds-btn {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: var(--krds-button--size-height-medium);
+  padding-left: var(--krds-padding-4);
+  padding-right: var(--krds-padding-4);
+  white-space: normal;
+  word-break: keep-all;
+  line-height: var(--krds-line-height-base);
+}
+/* 글자 크기 1.3배 이상: 첫 버튼은 위 줄 전체, 나머지는 아래 줄 (11-3, 팀장 결정 12/3) */
+:root[data-cn-text="large"] .cn-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+:root[data-cn-text="large"] .cn-actions .krds-btn:first-child {
+  grid-column: 1 / 3;
+}

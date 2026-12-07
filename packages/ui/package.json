@@ -1,0 +1,45 @@
+{
+  "name": "@ai-care/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "care-app·admin-web이 함께 쓰는 화면 부품과 디자인 토큰 (KRDS 1.1.0 + Tailwind v4). 디자인 값의 원본은 tokens/theme.json 하나입니다.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./styles.css": "./src/styles/index.css"
+  },
+  "bin": {
+    "cn-check-raw-values": "./scripts/check-raw-values.mjs"
+  },
+  "scripts": {
+    "tokens:build": "node scripts/build-tokens.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "krds-uiux": "1.1.0",
+    "pretendard": "1.3.9",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/node": "^4.3.5",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^31.0.1",
+    "postcss": "^8.5.34",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

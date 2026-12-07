@@ -12,6 +12,7 @@
     "local:down": "node tools/local-compose.mjs down",
     "db:migrate": "pnpm --filter @ai-care/api db:migrate",
     "db:seed": "pnpm --filter @ai-care/api db:seed",
+    "tokens:build": "pnpm --filter @ai-care/ui tokens:build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

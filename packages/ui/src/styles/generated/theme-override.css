@@ -1,0 +1,77 @@
+/*
+ * 자동 생성 파일입니다. 손으로 고치지 않습니다.
+ * 원본: packages/ui/tokens/theme.json  ·  다시 만들기: 루트에서 `pnpm tokens:build`
+ */
+
+/* 글꼴 선언. KRDS CSS에는 없어 직접 둡니다 (문서 4-4, 11-17). 파일은 빌드 묶음에 들어갑니다. */
+@font-face {
+  font-family: 'Pretendard';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 45 920;
+  src: url('../../../node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2') format('woff2');
+}
+
+/* primary 11단계, 기본 화면과 선명한 화면 (문서 11-13) */
+:root {
+  --krds-color-light-primary-5: #e2f7ed;
+  --krds-color-light-primary-10: #c3edda;
+  --krds-color-light-primary-20: #8addb7;
+  --krds-color-light-primary-30: #3ac686;
+  --krds-color-light-primary-40: #2e9e6b;
+  --krds-color-light-primary-50: #27855a;
+  --krds-color-light-primary-60: #1e6645;
+  --krds-color-light-primary-70: #154830;
+  --krds-color-light-primary-80: #0e2f1f;
+  --krds-color-light-primary-90: #081c13;
+  --krds-color-light-primary-95: #05130d;
+  --krds-color-high-contrast-primary-5: #e2f7ed;
+  --krds-color-high-contrast-primary-10: #c3edda;
+  --krds-color-high-contrast-primary-20: #8addb7;
+  --krds-color-high-contrast-primary-30: #3ac686;
+  --krds-color-high-contrast-primary-40: #2e9e6b;
+  --krds-color-high-contrast-primary-50: #27855a;
+  --krds-color-high-contrast-primary-60: #1e6645;
+  --krds-color-high-contrast-primary-70: #154830;
+  --krds-color-high-contrast-primary-80: #0e2f1f;
+  --krds-color-high-contrast-primary-90: #081c13;
+  --krds-color-high-contrast-primary-95: #05130d;
+  /* 글꼴과 자간 (문서 11-17) */
+  --krds-typo-font-type: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --krds-letter-spacing-none: -0.02em;
+}
+
+body {
+  letter-spacing: var(--krds-letter-spacing-none);
+}
+
+/* 배지: 고정 높이를 최소 높이로, 알약 모양 (문서 11-8, 11-13) */
+.krds-badge:not(.dot):not(.number) {
+  height: auto;
+  min-height: var(--krds-badge--size-height);
+  border-radius: var(--krds-radius-max);
+}
+.krds-badge.large:not(.dot):not(.number) {
+  min-height: var(--krds-badge--size-height-large);
+}
+
+/* 폰 화면 (문서 11-11, 11-13, 11-16, 11-17) */
+@media (max-width: 767px) {
+  .krds-badge:not(.dot):not(.number) {
+    padding: var(--krds-padding-1) var(--krds-padding-3);
+    font-size: var(--krds-mobile-font-size-body-xsmall);
+  }
+  .krds-btn {
+    --krds-button--padding-x-medium: var(--krds-padding-8);
+    --krds-button--padding-x-small: var(--krds-padding-6);
+    --krds-button--padding-x-xsmall: var(--krds-padding-5);
+    --krds-button--mobile-font-size-xsmall: var(--krds-mobile-font-size-label-xsmall);
+    font-weight: var(--krds-font-weight-bold);
+  }
+  .krds-btn.text {
+    font-weight: var(--krds-font-weight-regular);
+  }
+  .krds-btn:not(.icon):not(.text) {
+    border-radius: var(--krds-radius-max);
+  }
+}

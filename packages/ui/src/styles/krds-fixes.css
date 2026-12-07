@@ -1,0 +1,23 @@
+/*
+ * KRDS 1.1.0을 바로잡는 규칙. 값은 KRDS 토큰만 씁니다.
+ */
+
+/*
+ * 선명한 화면의 초점 테두리 (문서 6장 4번).
+ * KRDS common.css의 "[data-krds-mode=high-contrast] :root"는 맞는 요소가 없어 다시 적습니다.
+ */
+:root[data-krds-mode="high-contrast"] {
+  --krds-box-shadow-outline: 0 0 0 0.4rem var(--krds-high-contrast-color-border-primary);
+  --krds-box-shadow-outline-inset: inset 0 0 0 0.2rem var(--krds-high-contrast-color-border-primary);
+}
+
+/* 표 안의 배지는 줄을 바꾸지 않음 (문서 11-8) */
+.krds-table-wrap .krds-badge {
+  white-space: nowrap;
+}
+
+/* 창(krds-modal)을 열었을 때 뒤 화면 스크롤을 막음 (Modal 부품이 붙임) */
+:root.cn-scroll-lock,
+:root.cn-scroll-lock body {
+  overflow: hidden;
+}

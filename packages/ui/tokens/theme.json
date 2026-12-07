@@ -1,0 +1,120 @@
+{
+  "$comment": [
+    "디자인 값의 원본입니다. 이 파일을 고친 뒤 루트에서 `pnpm tokens:build`를 실행하면 src/styles/generated/의 CSS 세 개가 다시 만들어집니다.",
+    "근거: docs/03-design/디자인_시스템_KRDS_적용_기준.md. 숫자는 문서의 표를 옮긴 것이고, 나머지는 KRDS 1.1.0 토큰 이름(--krds- 뒤 부분)입니다.",
+    "색은 hex, 그 밖의 값은 KRDS 토큰 이름입니다. KRDS 토큰 밖의 값은 문서가 예외로 적은 것만 둡니다(자간, 화면 너비 기준, 글꼴 굵기 범위)."
+  ],
+  "krdsVersion": "1.1.0",
+  "primary": {
+    "$comment": "문서 11-13. #2E9E6B를 40단계에 두고 KRDS primary 같은 단계의 밝기에 맞춰 계산한 11단계. 기본 화면과 선명한 화면에 같은 값을 씁니다.",
+    "5": "#e2f7ed",
+    "10": "#c3edda",
+    "20": "#8addb7",
+    "30": "#3ac686",
+    "40": "#2e9e6b",
+    "50": "#27855a",
+    "60": "#1e6645",
+    "70": "#154830",
+    "80": "#0e2f1f",
+    "90": "#081c13",
+    "95": "#05130d"
+  },
+  "font": {
+    "$comment": "문서 11-17. 글꼴은 npm 패키지 pretendard 1.3.9의 가변 글꼴(OFL 1.1)이고 빌드 묶음에 넣습니다. 굵기 범위와 자간 -0.02em은 KRDS 토큰 밖의 예외입니다.",
+    "family": ["Pretendard", "-apple-system", "Apple SD Gothic Neo", "Noto Sans KR", "sans-serif"],
+    "file": "pretendard/dist/web/variable/woff2/PretendardVariable.woff2",
+    "weightRange": "45 920",
+    "letterSpacing": "-0.02em"
+  },
+  "mobileMaxWidth": {
+    "$comment": "KRDS의 화면 너비 기준(문서 6장 2번). 이 너비 이하에서 폰 값을 씁니다.",
+    "value": "767px"
+  },
+  "type": {
+    "$comment": "글자 역할별 KRDS 글자 크기 토큰. pc는 문서 11-1, mobile은 문서 11-16·11-17의 표.",
+    "title": { "pc": "pc-font-size-heading-small", "mobile": "mobile-font-size-heading-xsmall" },
+    "heading": { "pc": "pc-font-size-heading-xsmall", "mobile": "mobile-font-size-heading-xsmall" },
+    "body": { "pc": "pc-font-size-body-medium", "mobile": "mobile-font-size-body-small" },
+    "meta": { "pc": "pc-font-size-body-small", "mobile": "mobile-font-size-body-xsmall" },
+    "label": { "pc": "pc-font-size-label-medium", "mobile": "mobile-font-size-label-small" },
+    "tab": { "pc": "pc-font-size-label-small", "mobile": "mobile-font-size-label-small" },
+    "big": { "pc": "pc-font-size-heading-large", "mobile": "mobile-font-size-heading-medium" },
+    "huge": { "pc": "pc-font-size-display-small", "mobile": "mobile-font-size-display-small" }
+  },
+  "button": {
+    "$comment": "폰 화면의 KRDS 버튼(문서 11-13 둘째 꾸밈, 11-17). 좌우 여백, 아주 작은 버튼 글자, 굵기, 모서리.",
+    "mobile": {
+      "paddingX": { "medium": "padding-8", "small": "padding-6", "xsmall": "padding-5" },
+      "fontSizeXsmall": "mobile-font-size-label-xsmall",
+      "fontWeight": "font-weight-bold",
+      "radius": "radius-max"
+    }
+  },
+  "badge": {
+    "$comment": "문서 11-8(높이를 최소 높이로), 11-13(알약 모양), 11-16(폰 글자와 안쪽 여백).",
+    "minHeight": "badge--size-height",
+    "minHeightLarge": "badge--size-height-large",
+    "radius": "radius-max",
+    "mobile": {
+      "paddingY": "padding-1",
+      "paddingX": "padding-3",
+      "fontSize": "mobile-font-size-body-xsmall"
+    }
+  },
+  "colorRoles": {
+    "$comment": "우리 부품의 색 이름(--cn-*, Tailwind 색 이름)과 KRDS 쓰임새 토큰의 짝(문서 11-1). 'text-basic'은 기본 화면에서 --krds-light-color-text-basic, 선명한 화면에서 --krds-high-contrast-color-text-basic이 됩니다. '@danger-60'처럼 @로 시작하면 팔레트 토큰(--krds-color-light-danger-60)입니다. 두 화면이 다르면 { light, highContrast }로 적습니다.",
+    "fg": "text-basic",
+    "fg-strong": "text-bolder",
+    "fg-subtle": "text-subtle",
+    "fg-on-fill": "text-inverse-static",
+    "fg-primary": "text-primary",
+    "page": "background-white",
+    "page-gray": "background-gray-subtler",
+    "surface": "surface-white",
+    "surface-gray": "surface-gray-subtler",
+    "border": "border-gray-light",
+    "border-strong": "border-gray",
+    "divider": "divider-gray-light",
+    "track": "element-gray-light",
+    "primary": "element-primary",
+    "primary-line": "border-primary",
+    "primary-surface": "surface-primary-subtler",
+    "primary-tint": "element-primary-light",
+    "danger": "element-danger",
+    "danger-hover": "@danger-60",
+    "danger-pressed": "@danger-70",
+    "danger-surface": "surface-danger-subtler",
+    "danger-border": "border-danger",
+    "danger-fg": "text-danger",
+    "warning-surface": "surface-warning-subtler",
+    "warning-border": "border-warning",
+    "warning-fg": "text-warning",
+    "info-surface": "surface-information-subtler",
+    "info-border": "border-information",
+    "info-fg": "text-information",
+    "success-surface": "surface-success-subtler",
+    "success-border": "border-success",
+    "success-fg": "text-success",
+    "shadow": "alpha-shadow2",
+    "shadow-soft": "alpha-shadow1",
+    "dim": { "light": "alpha-inverse50", "highContrast": "alpha-base50" }
+  },
+  "line": {
+    "$comment": "우리 부품의 선 굵기. 선명한 화면은 KRDS처럼 굵게(문서 11-2).",
+    "light": "number-1",
+    "highContrast": "high-contrast-border-width-static-regular"
+  },
+  "tailwind": {
+    "$comment": "Tailwind 숫자 간격의 한 단위. 루트 글자 크기 62.5%(1rem = 10px)에서 4px이 되게 합니다(#211 할 일 4).",
+    "spacing": "0.4rem",
+    "radius": { "medium": "radius-medium2", "large": "radius-large1", "pill": "radius-max" }
+  },
+  "card": {
+    "$comment": "문서 11-13 둘째 꾸밈, 11-16. 기본 화면은 옅은 테두리와 그림자, 선명한 화면은 테두리만.",
+    "radius": "number-10",
+    "paddingY": "padding-6",
+    "paddingX": "padding-7",
+    "gap": "gap-3",
+    "shadow": { "y": "number-1", "blur": "number-5", "color": "shadow-soft" }
+  }
+}
