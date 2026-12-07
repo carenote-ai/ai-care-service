@@ -1,0 +1,100 @@
+// mock 계정과 자료. 실제 이름·전화번호·주소는 쓰지 않고 가린 이름("홍○○")과 `TEST-*` 계정 ID만 씁니다.
+// #89 시드가 들어오면 서버 쪽 시드가 이 자리를 대신합니다.
+import type { DashboardItem, HomeSummary, Role, UserStatus } from "@ai-care/contracts";
+import type { Me } from "../api/index.js";
+
+export interface MockAccount {
+  loginId: string;
+  /** 로그인 시 서버가 거부하는 경우 (care-app의 관리자, 정지) */
+  reject?: "ADMIN" | "SUSPENDED" | "LOCKED";
+  mustChangePassword?: boolean;
+  me: Me;
+}
+
+let accountSeq = 1;
+
+function account(
+  loginId: string,
+  role: Role,
+  status: UserStatus,
+  name: string,
+  extra: Partial<Pick<MockAccount, "reject" | "mustChangePassword">> & { hasAlertAssignment?: boolean } = {},
+): MockAccount {
+  const { hasAlertAssignment = false, ...rest } = extra;
+  return {
+    loginId,
+    ...rest,
+    me: {
+      id: `00000000-0000-4000-8000-${String(accountSeq++).padStart(12, "0")}`,
+      name,
+      role,
+      status,
+      organizationName: "시범 기관",
+      hasAlertAssignment,
+    },
+  };
+}
+
+/** 로그인 ID → 계정. 비밀번호는 검사하지 않고 빈 값만 거부합니다(mock이라 비밀값을 두지 않음). */
+export const MOCK_ACCOUNTS: readonly MockAccount[] = [
+  account("TEST-S01", "CARE_WORKER", "ACTIVE", "김○○", { hasAlertAssignment: true }),
+  account("TEST-S02", "CARE_WORKER", "ACTIVE", "이○○"),
+  account("TEST-W01", "SOCIAL_WORKER", "ACTIVE", "박○○", { hasAlertAssignment: true }),
+  account("TEST-G01", "GUARDIAN", "ACTIVE", "최○○"),
+  account("TEST-A01", "ADMIN", "ACTIVE", "관리자", { reject: "ADMIN" }),
+  account("TEST-X01", "CARE_WORKER", "SUSPENDED", "정○○", { reject: "SUSPENDED" }),
+  account("TEST-P01", "CARE_WORKER", "PENDING", "강○○"),
+  account("TEST-R01", "CARE_WORKER", "REJECTED", "조○○"),
+  account("TEST-M01", "CARE_WORKER", "ACTIVE", "윤○○", { mustChangePassword: true }),
+  account("TEST-L01", "CARE_WORKER", "ACTIVE", "장○○", { reject: "LOCKED" }),
+];
+
+/** 잠금 응답의 남은 시간(`retryAfterSec`)으로 mock이 돌려주는 값. 서버의 `auth.login_lock_min`과 상관없는 시연용입니다. */
+export const MOCK_LOCK_RETRY_AFTER_SEC = 120;
+
+export const MOCK_HOME_SUMMARY: HomeSummary = {
+  activeIncidents: 0,
+  supplementRequests: 1,
+  pendingExtractions: 2,
+  pendingReports: 0,
+  unreadNotifications: 3,
+  isPushReachable: true,
+};
+
+/** 가린 이름의 대상자 셋. `lastMotionAt`은 mock이 부를 때 정합니다. */
+export function mockDashboard(now: Date): DashboardItem[] {
+  const recent = now.toISOString();
+  const devices = { total: 1, offline: 0, tooDark: 0 };
+  return [
+    {
+      id: "10000000-0000-4000-8000-000000000001",
+      name: "홍○○",
+      level: "NORMAL",
+      badges: [],
+      lastMotionAt: recent,
+      hasVisitLogToday: true,
+      devices,
+      activeIncident: null,
+    },
+    {
+      id: "10000000-0000-4000-8000-000000000002",
+      name: "김○○",
+      level: "CAUTION",
+      badges: ["VISIT_FLAG"],
+      lastMotionAt: recent,
+      hasVisitLogToday: false,
+      devices,
+      activeIncident: null,
+    },
+    {
+      id: "10000000-0000-4000-8000-000000000003",
+      name: "이○○",
+      level: "NORMAL",
+      badges: [],
+      lastMotionAt: null,
+      hasVisitLogToday: false,
+      devices: { total: 1, offline: 1, tooDark: 0 },
+      activeIncident: null,
+    },
+  ];
+}

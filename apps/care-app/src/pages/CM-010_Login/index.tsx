@@ -1,0 +1,102 @@
+import { Alert, AppFrame, Button, PasswordInput, TextInput } from "@ai-care/ui";
+import { useState, type FormEvent } from "react";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import { ApiError, NetworkError } from "../../api/index.js";
+import { ROUTES } from "../../routes.js";
+import { BLOCK_MESSAGES } from "../../session/destination.js";
+import { useSession } from "../../session/SessionProvider.js";
+
+/** 로그인 실패를 화면 문구로 바꿉니다(명세 CM-010 4번). ID와 비밀번호 중 무엇이 틀렸는지는 알려 주지 않습니다. */
+export function loginErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "AUTH_INVALID_CREDENTIALS":
+        return "로그인 ID 또는 비밀번호가 맞지 않습니다.";
+      case "AUTH_LOGIN_LOCKED": {
+        const sec = (error.details as { retryAfterSec?: number } | null)?.retryAfterSec;
+        return typeof sec === "number"
+          ? `로그인 시도가 많아 잠겼습니다. ${Math.max(1, Math.ceil(sec / 60))}분 뒤에 다시 시도해 주세요.`
+          : "로그인 시도가 많아 잠시 잠겼습니다. 잠시 뒤 다시 시도해 주세요.";
+      }
+      case "AUTH_ACCOUNT_NOT_ACTIVE":
+        return BLOCK_MESSAGES.SUSPENDED;
+      case "AUTH_ROLE_FORBIDDEN":
+        return BLOCK_MESSAGES.ADMIN;
+      case "VALIDATION_FAILED":
+        return "로그인 ID와 비밀번호를 입력해 주세요.";
+      default:
+        return "로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
+    }
+  }
+  if (error instanceof NetworkError) return "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+  return "로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
+}
+
+/** CM-010 로그인. 성공하면 계정 상태에 따라 `CM-030`·`CM-011`·`CM-040`·역할별 홈으로 갑니다. */
+export function Login() {
+  const { status, destination, blocked, login } = useSession();
+  const location = useLocation();
+  const from = (location.state as { from?: { pathname: string; search?: string; hash?: string } } | null)?.from;
+  const [loginId, setLoginId] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // 로그인한 상태면 갈 곳으로 보냅니다. 로그인이 만료돼 온 것이면 홈으로 가는 경우에만 원래 화면으로 돌아가고,
+  // 승인 대기·새 비밀번호·권한 설정이 먼저인 계정은 그 화면부터 봅니다(5장 11).
+  if (status === "authenticated" && destination) {
+    const back = isHome(destination) && from ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : destination;
+    return <Navigate to={back} replace />;
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await login(loginId.trim(), password);
+      if (result.kind === "blocked") setError(BLOCK_MESSAGES[result.reason]);
+    } catch (e) {
+      setError(loginErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const notice = error ?? (blocked ? BLOCK_MESSAGES[blocked] : null);
+  return (
+    <AppFrame centered>
+      <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
+        <h1 className="text-big font-bold text-fg-strong">돌봄노트</h1>
+        {notice ? <Alert tone="danger">{notice}</Alert> : null}
+        <TextInput
+          label="로그인 ID"
+          value={loginId}
+          onChange={(e) => setLoginId(e.target.value)}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <PasswordInput label="비밀번호" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        <Button type="submit" block disabled={busy}>
+          {busy ? "로그인 중" : "로그인"}
+        </Button>
+        <p className="text-meta text-fg-subtle">비밀번호를 잊었으면 기관 관리자에게 문의하세요.</p>
+        <nav className="flex flex-col gap-2 text-body" aria-label="가입">
+          <Link className="text-fg-primary underline" to={ROUTES.signupCareWorker}>
+            담당자 가입
+          </Link>
+          <Link className="text-fg-primary underline" to={ROUTES.signupGuardian}>
+            보호자 가입(초대 코드)
+          </Link>
+        </nav>
+      </form>
+    </AppFrame>
+  );
+}
+
+const HOMES: readonly string[] = [ROUTES.careWorkerHome, ROUTES.socialWorkerHome, ROUTES.guardianHome];
+function isHome(path: string): boolean {
+  return HOMES.includes(path);
+}

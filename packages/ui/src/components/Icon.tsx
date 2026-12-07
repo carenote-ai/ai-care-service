@@ -17,7 +17,14 @@ export type IconName =
   | "popup-close"
   | "call"
   | "sch"
-  | "refresh";
+  | "refresh"
+  | "logout"
+  | "setting"
+  | "file"
+  | "pw-visible"
+  | "pw-visible-on"
+  | "urgent-danger"
+  | "complete-fill";
 
 export type IconProps = {
   name: IconName;

@@ -1,11 +1,54 @@
-import { Button } from "@ai-care/ui";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { ComingSoon } from "./components/ComingSoon.js";
+import { RequireAuth } from "./components/RequireAuth.js";
+import { Start } from "./pages/CM-001_Start/index.js";
+import { Login } from "./pages/CM-010_Login/index.js";
+import { MyInfo } from "./pages/CM-060_MyInfo/index.js";
+import { CareWorkerHome } from "./pages/CW-010_CareWorkerHome/index.js";
+import { ROUTES } from "./routes.js";
 
-/** 자리 화면. 화면은 #83부터 `pages/`에 만듭니다. */
+/**
+ * 만들지 않은 화면은 경로 자리만 둡니다. 화면을 만드는 이슈가 `pages/`에 화면을 만들고 이 목록에서 뺍니다.
+ * 홈에 들어가기 전에 보는 화면은 `standalone`, 로그인 전 화면은 `public`입니다.
+ */
+const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
+  { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
+  { path: ROUTES.pendingApproval, screenId: "CM-030", title: "승인 대기", frame: "standalone" }, // #87
+  { path: ROUTES.permissions, screenId: "CM-040", title: "권한 설정", frame: "standalone" }, // #97
+  { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
+  { path: ROUTES.guardianHome, screenId: "GD-010", title: "보호자 홈", frame: "menu" },
+  { path: ROUTES.visitLogs, screenId: "CW-040", title: "안부확인", frame: "menu" },
+  { path: ROUTES.newVisitLog, screenId: "CW-020", title: "안부확인 입력", frame: "menu" },
+  { path: ROUTES.pdfUpload, screenId: "CW-030", title: "PDF 올리기", frame: "menu" },
+  { path: ROUTES.socialWorkerReports, screenId: "SW-020", title: "보고서", frame: "menu" },
+  { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
+  { path: ROUTES.incidents, screenId: "ST-030", title: "사건 목록", frame: "menu" }, // #133
+  { path: "/incidents/:incidentId", screenId: "ST-020", title: "사건 대응", frame: "menu" }, // #131
+  { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
+  { path: ROUTES.terms, screenId: "CM-022", title: "약관·개인정보 동의 내용", frame: "menu" },
+];
+
+const PUBLIC_PLACEHOLDERS = [
+  { path: ROUTES.signupCareWorker, screenId: "CM-020", title: "담당자 가입" },
+  { path: ROUTES.signupGuardian, screenId: "CM-021", title: "보호자 가입" },
+] as const;
+
 export function App() {
   return (
-    <main className="flex min-h-screen flex-col gap-4 bg-page p-4 text-body text-fg">
-      <h1 className="text-title font-bold text-fg-strong">돌봄노트</h1>
-      <Button>시작하기</Button>
-    </main>
+    <Routes>
+      <Route path={ROUTES.start} element={<Start />} />
+      <Route path={ROUTES.login} element={<Login />} />
+      {PUBLIC_PLACEHOLDERS.map((p) => (
+        <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame="public" />} />
+      ))}
+      <Route element={<RequireAuth />}>
+        <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
+        <Route path={ROUTES.myInfo} element={<MyInfo />} />
+        {PLACEHOLDERS.map((p) => (
+          <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
+        ))}
+      </Route>
+      <Route path="*" element={<Navigate to={ROUTES.start} replace />} />
+    </Routes>
   );
 }

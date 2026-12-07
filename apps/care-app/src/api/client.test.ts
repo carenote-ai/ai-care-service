@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from "vitest";
+import { ErrorResponse } from "@ai-care/contracts";
+import { ApiError, NetworkError, createHttp, type SessionPort } from "./client.js";
+
+const config = (fetchImpl: typeof fetch) => ({ baseUrl: "/api/v1", fetch: fetchImpl, appVersion: "1.2.3" });
+const ok = (data: unknown) => new Response(JSON.stringify({ data, meta: { traceId: "t" } }), { status: 200 });
+const err = (status: number, code: string, details: unknown = null) =>
+  new Response(JSON.stringify({ error: { code, message: "m", details, traceId: "t" } }), { status });
+
+function session(overrides: Partial<SessionPort> = {}): SessionPort & { lost: ReturnType<typeof vi.fn> } {
+  const lost = vi.fn();
+  return { getAccessToken: () => "token-1", refreshAccessToken: async () => false, handleSessionLost: lost, lost, ...overrides };
+}
+
+describe("createHttp", () => {
+  it("응답 봉투의 data를 돌려주고, 경로 앞에 baseUrl을, 헤더에 앱 버전·위조 대책·토큰을 싣는다", async () => {
+    const fetchImpl = vi.fn(async () => ok({ hello: "world" }));
+    const http = createHttp(config(fetchImpl as unknown as typeof fetch), session());
+    await expect(http.request("GET", "/users/me")).resolves.toEqual({ hello: "world" });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/v1/users/me");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["X-App-Version"]).toBe("1.2.3");
+    expect(headers["X-Requested-With"]).toBe("carenote-web");
+    expect(headers.Authorization).toBe("Bearer token-1");
+  });
+
+  it("세션이 없는 호출(로그인·갱신)은 Authorization을 싣지 않는다", async () => {
+    const fetchImpl = vi.fn(async () => ok(null));
+    await createHttp(config(fetchImpl as unknown as typeof fetch)).request("POST", "/auth/sessions", { body: { a: 1 } });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(init.body).toBe('{"a":1}');
+  });
+
+  it("오류 응답은 contracts의 오류 형식으로 읽어 ApiError로 던진다", async () => {
+    const body = { error: { code: "AUTH_LOGIN_LOCKED", message: "잠김", details: { retryAfterSec: 60 }, traceId: "t" } };
+    expect(ErrorResponse.safeParse(body).success).toBe(true);
+    const http = createHttp(config((async () => new Response(JSON.stringify(body), { status: 429 })) as typeof fetch));
+    const error = await http.request("POST", "/auth/sessions").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "AUTH_LOGIN_LOCKED", status: 429, details: { retryAfterSec: 60 } });
+  });
+
+  it("형식을 모르는 오류 응답은 INTERNAL_ERROR로 던진다", async () => {
+    const http = createHttp(config((async () => new Response("<html>", { status: 502 })) as typeof fetch));
+    await expect(http.request("GET", "/x")).rejects.toMatchObject({ code: "INTERNAL_ERROR", status: 502 });
+  });
+
+  it("서버에 닿지 못하면 NetworkError", async () => {
+    const http = createHttp(
+      config((async () => {
+        throw new TypeError("failed");
+      }) as typeof fetch),
+    );
+    await expect(http.request("GET", "/x")).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it("401 AUTH_TOKEN_EXPIRED이면 한 번 갱신하고 원래 요청을 새 토큰으로 다시 보낸다", async () => {
+    let token = "old";
+    const calls: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      const auth = (init.headers as Record<string, string>).Authorization;
+      calls.push(auth ?? "");
+      return auth === "Bearer old" ? err(401, "AUTH_TOKEN_EXPIRED") : ok({ done: true });
+    }) as unknown as typeof fetch;
+    const s = session({
+      getAccessToken: () => token,
+      refreshAccessToken: async () => {
+        token = "new";
+        return true;
+      },
+    });
+    await expect(createHttp(config(fetchImpl), s).request("GET", "/users/me")).resolves.toEqual({ done: true });
+    expect(calls).toEqual(["Bearer old", "Bearer new"]);
+    expect(s.lost).not.toHaveBeenCalled();
+  });
+
+  it("갱신도 실패하면 로그인이 풀린 것으로 알리고 오류를 던진다", async () => {
+    const s = session();
+    const http = createHttp(config((async () => err(401, "AUTH_TOKEN_EXPIRED")) as unknown as typeof fetch), s);
+    await expect(http.request("GET", "/users/me")).rejects.toMatchObject({ code: "AUTH_TOKEN_EXPIRED" });
+    expect(s.lost).toHaveBeenCalledTimes(1);
+  });
+
+  it("갱신해도 또 401이면 무한히 되풀이하지 않고 한 번만 다시 보낸다", async () => {
+    const fetchImpl = vi.fn(async () => err(401, "AUTH_TOKEN_EXPIRED"));
+    const s = session({ refreshAccessToken: async () => true });
+    await expect(createHttp(config(fetchImpl as unknown as typeof fetch), s).request("GET", "/x")).rejects.toBeInstanceOf(ApiError);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(s.lost).toHaveBeenCalledTimes(1);
+  });
+
+  it("401 AUTH_TOKEN_INVALID는 갱신을 시도하지 않고 바로 로그인이 풀린 것으로 본다", async () => {
+    const refresh = vi.fn(async () => true);
+    const s = session({ refreshAccessToken: refresh });
+    await expect(createHttp(config((async () => err(401, "AUTH_TOKEN_INVALID")) as unknown as typeof fetch), s).request("GET", "/x")).rejects.toBeInstanceOf(ApiError);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(s.lost).toHaveBeenCalledTimes(1);
+  });
+
+  it("403은 로그인이 풀린 것이 아니다", async () => {
+    const s = session();
+    await expect(createHttp(config((async () => err(403, "AUTH_ROLE_FORBIDDEN")) as unknown as typeof fetch), s).request("GET", "/x")).rejects.toMatchObject({ status: 403 });
+    expect(s.lost).not.toHaveBeenCalled();
+  });
+});

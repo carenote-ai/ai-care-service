@@ -23,8 +23,11 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
+    "@ai-care/contracts": "workspace:*",
     "@ai-care/ui": "workspace:*",
+    "@tanstack/react-query": "^5.108.5",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
   }
 }
