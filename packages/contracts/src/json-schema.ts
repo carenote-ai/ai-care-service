@@ -12,6 +12,7 @@ import { Mock119Message } from "./data/mock-119.js";
 import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
 import { VISIT_LOG_SCHEMA_VERSION, VisitLogFields } from "./visit-log/index.js";
+import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
 export const JSON_SCHEMAS: Record<string, z.ZodType> = {
@@ -34,6 +35,12 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "chat-llm-output": ChatLlmOutput,
   "chat-answer": ChatAnswer,
   "visit-log": VisitLogFields,
+  "login-request": LoginRequest,
+  "login-response": LoginResponse,
+  "token-refresh-request": TokenRefreshRequest,
+  "token-refresh-response": TokenRefreshResponse,
+  "logout-request": LogoutRequest,
+  me: Me,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 
