@@ -1,0 +1,85 @@
+import type { FastifyInstance } from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { createLogger, listQuerySchema, ok } from "@ai-care/shared";
+import { buildApp } from "./app.js";
+
+const logger = createLogger({ service: "api", write: () => undefined });
+let app: FastifyInstance | undefined;
+
+async function start(checkDatabase: () => Promise<void>) {
+  app = await buildApp({ logger, checkDatabase });
+  return app;
+}
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+describe("/health와 /ready", () => {
+  it("DB가 꺼져 있어도 /health는 200", async () => {
+    const server = await start(() => Promise.reject(new Error("connect ECONNREFUSED")));
+    const res = await server.inject("/health");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.status).toBe("ok");
+    expect(res.json().meta.traceId).toBe(res.headers["x-trace-id"]);
+  });
+
+  it("DB가 켜져 있으면 /ready는 200", async () => {
+    const server = await start(() => Promise.resolve());
+    const res = await server.inject("/ready");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.status).toBe("ready");
+  });
+
+  it("DB가 꺼지면 /ready는 503이고 내부 사정을 새지 않는다", async () => {
+    const server = await start(() => Promise.reject(new Error("connect ECONNREFUSED 10.0.0.5:5432")));
+    const res = await server.inject("/ready");
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error.code).toBe("SERVICE_NOT_READY");
+    expect(res.body).not.toContain("10.0.0.5");
+  });
+});
+
+describe("/api/docs", () => {
+  it("화면이 열린다", async () => {
+    const server = await start(() => Promise.resolve());
+    await server.ready();
+    const res = await server.inject("/api/docs");
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("text/html");
+  });
+
+  it("시험용 경로를 하나 더하면 문서에 바로 보인다", async () => {
+    const server = await start(() => Promise.resolve());
+    // 시험용 경로는 테스트 코드 안에서만 등록합니다. 실행 빌드에는 넣지 않습니다.
+    await server.register(
+      async (v1) => {
+        v1.get(
+          "/probe-items",
+          { schema: { tags: ["probe"], querystring: listQuerySchema.extend({ kind: z.string().optional() }) } },
+          async (request) => ok(request.traceId, []),
+        );
+      },
+      { prefix: "/api/v1" },
+    );
+    await server.ready();
+    const res = await server.inject("/api/docs/json");
+    expect(res.statusCode).toBe(200);
+    const spec = res.json();
+    expect(spec.openapi).toMatch(/^3\./);
+    expect(Object.keys(spec.paths)).toContain("/api/v1/probe-items");
+    const names = spec.paths["/api/v1/probe-items"].get.parameters.map((p: { name: string }) => p.name);
+    expect(names).toEqual(expect.arrayContaining(["cursor", "limit", "kind"]));
+  });
+});
+
+describe("접두사", () => {
+  it("/api/v1 밖의 없는 경로는 404 RESOURCE_NOT_FOUND", async () => {
+    const server = await start(() => Promise.resolve());
+    const res = await server.inject("/api/v1/nothing");
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe("RESOURCE_NOT_FOUND");
+  });
+});

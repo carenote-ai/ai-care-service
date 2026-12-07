@@ -1,0 +1,26 @@
+{
+  "name": "@ai-care/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "API·워커·DLQ 처리기가 함께 쓰는 공통 기반 (로거, 응답 봉투, 오류 처리, 목록 공통, 재기동 유예, 가짜 푸시)",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8",
+    "fastify-type-provider-zod": "^7.0.0",
+    "zod": "^4.6.7"
+  }
+}

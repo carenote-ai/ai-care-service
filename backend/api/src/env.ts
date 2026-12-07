@@ -1,0 +1,22 @@
+import { z } from "zod";
+
+// API가 읽는 환경변수. 여러 프로그램이 함께 쓰는 접속 값은 인프라의 이름(`DB_URL` 등)을 그대로 읽고,
+// 이 프로그램만 쓰는 값에만 접두사를 붙입니다. (공통 규약 3-2, 명세 부록 B 234번)
+// 설정 파일(config/detection.yaml) 로더는 #78이 만듭니다. 여기는 접속 값과 포트만 읽습니다.
+const envSchema = z.object({
+  DB_URL: z.string().min(1),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
+});
+
+export type ApiEnv = z.infer<typeof envSchema>;
+
+export function readEnv(source: NodeJS.ProcessEnv = process.env): ApiEnv {
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    // 값은 적지 않고 키 이름만 알립니다.
+    const keys = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))];
+    throw new Error(`환경변수를 확인해 주세요: ${keys.join(", ")}`);
+  }
+  return parsed.data;
+}

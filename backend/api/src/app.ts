@@ -1,0 +1,60 @@
+import Fastify, { type FastifyInstance } from "fastify";
+import fastifySwagger from "@fastify/swagger";
+import fastifySwaggerUi from "@fastify/swagger-ui";
+import { jsonSchemaTransform } from "fastify-type-provider-zod";
+import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
+
+export interface BuildAppOptions {
+  logger: Logger;
+  /** DB에 닿는지 확인하는 함수. 닿지 않으면 던집니다. */
+  checkDatabase: () => Promise<void>;
+}
+
+/** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
+export const API_PREFIX = "/api/v1";
+export const DOCS_PATH = "/api/docs";
+
+/**
+ * API 서버를 만듭니다. 서버를 열지는 않습니다(`listen`은 main.ts).
+ * 다른 이슈의 기능은 `/api/v1` 아래 플러그인으로 더합니다.
+ */
+export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  const { logger, checkDatabase } = options;
+  const app = Fastify({ logger: false });
+
+  registerCommon(app, { logger });
+
+  // OpenAPI 문서는 라우트에 단 zod 스키마(contracts 스키마)에서 만듭니다. 라우트를 더하면 문서에 바로 보입니다.
+  await app.register(fastifySwagger, {
+    openapi: {
+      info: { title: "AI 돌봄 서비스 API", version: "0.0.0" },
+    },
+    transform: jsonSchemaTransform,
+  });
+  await app.register(fastifySwaggerUi, { routePrefix: DOCS_PATH });
+
+  // 상태 확인 경로는 접두사가 없습니다 (명세 06장 1).
+  app.get("/health", { schema: { tags: ["ops"], summary: "살아 있음 확인 (의존성 확인 없음)" } }, async (request) =>
+    ok(request.traceId, { status: "ok" }),
+  );
+
+  app.get("/ready", { schema: { tags: ["ops"], summary: "준비됨 확인 (DB 연결)" } }, async (request) => {
+    try {
+      await checkDatabase();
+    } catch (error) {
+      logger.warn("DB 연결 확인 실패", { traceId: request.traceId, err: error });
+      throw appErrorOf("SERVICE_NOT_READY", { dependency: "database" });
+    }
+    return ok(request.traceId, { status: "ready" });
+  });
+
+  // 기능 모듈은 이 접두사 아래에 등록합니다. 지금은 비어 있습니다.
+  await app.register(
+    async (_v1) => {
+      // #82(인증), #90(대상자) 등이 여기에 모듈을 더합니다.
+    },
+    { prefix: API_PREFIX },
+  );
+
+  return app;
+}

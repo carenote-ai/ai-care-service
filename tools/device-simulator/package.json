@@ -1,0 +1,13 @@
+{
+  "name": "@ai-care/device-simulator",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "감지 앱 없이 감지 이벤트·heartbeat·좌표를 보내는 시뮬레이터. 내용은 #92가 채웁니다.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

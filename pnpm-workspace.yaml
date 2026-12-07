@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "backend/*"
+  - "packages/*"
+  - "tools/*"
+
+# 의존성의 설치 스크립트는 기본으로 막고, 필요한 것만 허용합니다.
+# esbuild는 실행 파일을 플랫폼별 패키지로 받으므로 설치 스크립트가 필요 없습니다.
+allowBuilds:
+  esbuild: false
