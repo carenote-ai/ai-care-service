@@ -9,6 +9,7 @@ import type { RedisLike } from "./redis.js";
 //    - `device:{deviceId}` 카메라별 마지막 프레임 시각, 회복 여부, 최근 30초 이동 좌표
 //    - `recheck`           진행 중인 재확인 요청의 번호와 검사를 통과한 좌표가 왔는지
 //    - `reject:{deviceId}` 같은 폰의 거부 횟수
+//    - `seq:{recheckRequestId}:{deviceId}` 재확인 요청마다, 카메라마다 마지막으로 받은 순번
 // 시각은 서버가 받은 시각입니다(기기 시계를 믿지 않음).
 
 /** 최신 프레임과 판정 자료의 보관 시간. 명세 F-DET-07 2번(인프라 3.9)의 10분. 설정 키가 없어 상수로 둡니다(PR 본문에 적음). */
@@ -166,6 +167,7 @@ export async function readIncidentJudgment(redis: RedisLike, incidentId: string,
   let isRecovered = false;
   for (const [field, raw] of Object.entries(hash)) {
     if (!field.startsWith("device:")) {
+      // `recheck`, `reject:*`, `seq:*`는 판정 자료가 아닙니다.
       continue;
     }
     const record = parse<DeviceRecord>(raw);
@@ -217,6 +219,18 @@ export async function isSupersededRecheckRequest(redis: RedisLike, incidentId: s
 /** 재확인이 끝났을 때(#105) 요청 번호 표시를 지웁니다. 좌표 자료는 그대로 둡니다. */
 export async function endRecheckJudgment(redis: RedisLike, incidentId: string): Promise<void> {
   await redis.hdel(judgmentKey(incidentId), "recheck");
+}
+
+/**
+ * 재확인 좌표의 순번이 그 카메라가 이 요청 번호로 이미 보낸 것보다 클 때만 받아들이고 기록합니다(다시 보내기 막기).
+ * 감지 폰마다 순번을 따로 늘리므로 순번은 카메라별로 셉니다. 사건 하나에 하나로 세면 두 번째 카메라의 좌표가 모두 거부됩니다.
+ * 받아들였으면 true.
+ */
+export async function advanceDeviceRecheckSeq(
+  redis: RedisLike,
+  input: { incidentId: string; recheckRequestId: string; deviceId: string; seq: number },
+): Promise<boolean> {
+  return redis.hsetIfGreater(judgmentKey(input.incidentId), `seq:${input.recheckRequestId}:${input.deviceId}`, input.seq, SKELETON_TTL_SEC);
 }
 
 /** 같은 폰의 거부 횟수를 하나 올리고 올린 뒤 값을 돌려줍니다. */

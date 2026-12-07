@@ -412,6 +412,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
         hget: never,
         hdel: never,
         hincrby: never,
+        hsetIfGreater: never,
         hgetall: never,
         expire: never,
         publish: never,
@@ -800,6 +801,30 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       expect(lines[0]!.detail).toMatchObject({ securityEvent: true, incidentId: c.incidentId, reason: "REQUEST_ID_MISMATCH" });
       // 다른 카메라의 거부는 따로 센다
       expect(await securityLines(c.w.living.id)).toHaveLength(0);
+    });
+
+    it("카메라마다 순번을 따로 늘려도 모두 판정에 쓰고, 같은 카메라의 순번이 줄면 거부한다", async () => {
+      const c = await recheckSetup();
+      const send = (client: typeof c.bedroom, deviceId: string, seq: number) =>
+        client.send("SKELETON_FRAME", frame(c.incidentId, deviceId, { recheckRequestId: c.requestId, seq, posture: "SITTING" }));
+      for (let seq = 1; seq <= 3; seq += 1) {
+        send(c.bedroom, c.w.bedroom.id, seq);
+        await eventually(async () => (await readLatestFrame(redis, c.w.bedroom.id))?.seq === seq, `안방 순번 ${seq}`);
+        send(c.living, c.w.living.id, seq);
+        await eventually(async () => (await readLatestFrame(redis, c.w.living.id))?.seq === seq, `거실 순번 ${seq}`);
+      }
+      await quiet();
+      expect(c.living.of("RECHECK_REQUEST")).toHaveLength(1); // 새 요청 없음
+      expect((await incidentOf(c.incidentId)).recheckRequestId).toBe(c.requestId);
+      expect(await eventsOf(c.incidentId, "RECHECK_DATA_REJECTED")).toHaveLength(0);
+      expect(await securityLines(c.w.living.id)).toHaveLength(0);
+      expect(await securityLines(c.w.bedroom.id)).toHaveLength(0);
+
+      // 거실 카메라가 자기 순번보다 작은 값을 다시 보내면 거부(안방 순번과는 상관없음)
+      send(c.living, c.w.living.id, 2);
+      await c.living.waitFor("RECHECK_REQUEST", 2);
+      const rejected = await eventsOf(c.incidentId, "RECHECK_DATA_REJECTED");
+      expect(rejected.map((e) => e.detail)).toEqual([{ reason: "SEQ_NOT_INCREASING", deviceId: c.w.living.id }]);
     });
 
     it("시계가 틀린 카메라 하나가 거부를 되풀이해도 새 요청은 한 번만 나가고, 정상 카메라의 좌표로 회복을 판정한다", async () => {

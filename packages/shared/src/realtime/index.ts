@@ -12,6 +12,7 @@ export {
   type ModeKeepIncident,
 } from "./incident-mode.js";
 export {
+  advanceDeviceRecheckSeq,
   countRecheckRejection,
   endRecheckJudgment,
   isSupersededRecheckRequest,

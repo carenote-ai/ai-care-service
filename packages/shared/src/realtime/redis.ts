@@ -14,6 +14,11 @@ export interface RedisLike {
   hdel(key: string, field: string): Promise<void>;
   /** 해시 필드의 수를 한 번에(원자적으로) `by`만큼 올리고 올린 뒤 값을 돌려줍니다. */
   hincrby(key: string, field: string, by: number): Promise<number>;
+  /**
+   * 해시 필드에 정수 `value`를, 지금 값이 없거나 더 작을 때만 한 번에(원자적으로) 씁니다. 썼으면 키의 보관 시간을 `ttlSec`초로 다시 잡고 true.
+   * 순번 검사처럼 "이미 받은 것보다 큰지"를 서버 여러 대에서 동시에 봐도 한 번만 통과시키려고 둡니다.
+   */
+  hsetIfGreater(key: string, field: string, value: number, ttlSec: number): Promise<boolean>;
   hgetall(key: string): Promise<Record<string, string>>;
   /** 키가 있으면 남은 시간을 `sec`초로 다시 잡습니다. */
   expire(key: string, sec: number): Promise<void>;
@@ -99,6 +104,21 @@ export function createMemoryRedisHub(options: { now?: () => number } = {}): Memo
           map.set(field, String(next));
           return next;
         },
+        async hsetIfGreater(key, field, value, ttlSec) {
+          let entry = live(key);
+          if (!entry || typeof entry.value === "string") {
+            entry = { value: new Map(), expiresAtMs: null };
+            store.set(key, entry);
+          }
+          const map = entry.value as Map<string, string>;
+          const current = map.get(field);
+          if (current !== undefined && Number(current) >= value) {
+            return false;
+          }
+          map.set(field, String(value));
+          entry.expiresAtMs = now() + ttlSec * 1000;
+          return true;
+        },
         async hgetall(key) {
           const entry = live(key);
           return entry && typeof entry.value !== "string" ? Object.fromEntries(entry.value) : {};
@@ -146,6 +166,17 @@ export function createMemoryRedisHub(options: { now?: () => number } = {}): Memo
  * `REDIS_URL`로 붙는 실제 클라이언트. 구독은 명령 연결과 따로 연결을 하나 더 씁니다(Redis 규칙).
  * 주소에 비밀번호가 들어 있으므로 로그에는 오류의 종류만 남깁니다.
  */
+/** `hsetIfGreater`: 지금 값이 없거나 더 작을 때만 쓰고 보관 시간을 다시 잡습니다. 읽기와 쓰기 사이에 다른 서버가 끼지 않게 스크립트 하나로 돌립니다. */
+const HSET_IF_GREATER_SCRIPT = `
+local current = redis.call('HGET', KEYS[1], ARGV[1])
+if current and tonumber(current) >= tonumber(ARGV[2]) then
+  return 0
+end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
+return 1
+`;
+
 export function createIoRedis(url: string, options: { logger: Logger }): RedisLike {
   const { logger } = options;
   const command = new Redis(url, { maxRetriesPerRequest: 2 });
@@ -186,6 +217,10 @@ export function createIoRedis(url: string, options: { logger: Logger }): RedisLi
       await command.hdel(key, field);
     },
     hincrby: (key, field, by) => command.hincrby(key, field, by),
+    async hsetIfGreater(key, field, value, ttlSec) {
+      const result = await command.eval(HSET_IF_GREATER_SCRIPT, 1, key, field, String(value), String(ttlSec));
+      return result === 1;
+    },
     hgetall: (key) => command.hgetall(key),
     async expire(key, sec) {
       await command.expire(key, sec);

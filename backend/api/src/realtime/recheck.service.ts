@@ -4,6 +4,7 @@ import { createAuditLog, type DetectionConfig, type Logger } from "@ai-care/shar
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
 import {
+  advanceDeviceRecheckSeq,
   countRecheckRejection,
   isSupersededRecheckRequest,
   markRecheckVerified,
@@ -182,8 +183,13 @@ export function createRecheckService(deps: RecheckDeps) {
       if (Number.isNaN(sentAtMs) || Math.abs(receivedAtMs - sentAtMs) > config.alert.recheck_stale_sec * 1000) {
         return reject(device, incident, "STALE_FRAME", traceId, { mayReissue: true });
       }
-      if (!(await repo.advanceRecheckSeq(db, incident.id, current, frame.seq))) {
+      // 순번은 카메라마다 따로 늘어납니다. 이 카메라가 이 요청 번호로 이미 보낸 순번보다 커야 합니다.
+      if (!(await advanceDeviceRecheckSeq(redis, { incidentId: incident.id, recheckRequestId: current, deviceId: device.id, seq: frame.seq }))) {
         return reject(device, incident, "SEQ_NOT_INCREASING", traceId, { mayReissue: true });
+      }
+      if (!(await repo.recordRecheckSeq(db, incident.id, current, frame.seq))) {
+        // 검사하는 사이 새 요청이 나감. 앞 번호의 좌표이므로 쓰지 않고 또 요청하지도 않습니다.
+        return reject(device, incident, "REQUEST_ID_MISMATCH", traceId, { mayReissue: false });
       }
       await store(current);
       await markRecheckVerified(redis, incident.id, current);

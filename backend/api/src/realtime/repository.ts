@@ -127,18 +127,16 @@ export async function setRecheckRequest(db: DbExecutor, incidentId: string, requ
   return rows.length > 0 ? { previous: before?.previous ?? null } : null;
 }
 
-/** 순번이 이미 받은 것보다 클 때만 올립니다(요청 번호도 같아야 함). 바뀐 행이 없으면 false. */
-export async function advanceRecheckSeq(db: DbExecutor, incidentId: string, requestId: string, seq: number): Promise<boolean> {
+/**
+ * 검사를 통과한 재확인 좌표의 순번을 사건에 남깁니다(07장 `recheck_last_seq` "마지막으로 받은 순번"). 요청 번호가 그대로일 때만 씁니다.
+ * 순번이 늘어나는지는 카메라마다 다르므로 여기서 보지 않고 Redis에서 카메라별로 봅니다(`advanceDeviceRecheckSeq`).
+ * 그사이 새 요청이 나가 바뀐 행이 없으면 false.
+ */
+export async function recordRecheckSeq(db: DbExecutor, incidentId: string, requestId: string, seq: number): Promise<boolean> {
   const rows = await db
     .update(incidents)
     .set({ recheckLastSeq: seq })
-    .where(
-      and(
-        eq(incidents.id, incidentId),
-        eq(incidents.recheckRequestId, requestId),
-        or(isNull(incidents.recheckLastSeq), sql`${incidents.recheckLastSeq} < ${seq}`),
-      ),
-    )
+    .where(and(eq(incidents.id, incidentId), eq(incidents.recheckRequestId, requestId)))
     .returning({ id: incidents.id });
   return rows.length > 0;
 }

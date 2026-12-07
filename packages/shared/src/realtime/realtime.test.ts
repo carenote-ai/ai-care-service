@@ -7,6 +7,7 @@ import { createIncidentUpdatedNotifier } from "./incident-updated.js";
 import { decideIncidentModeKeep, type ModeKeepCondition } from "./incident-mode.js";
 import { createMemoryRedisHub } from "./redis.js";
 import {
+  advanceDeviceRecheckSeq,
   countRecheckRejection,
   endRecheckJudgment,
   judgmentKey,
@@ -169,6 +170,26 @@ describe("사건별 판정 자료", () => {
     // 동시에 세어도 놓치지 않는다(한 번에 올림)
     const counts = await Promise.all([1, 2, 3].map(() => countRecheckRejection(redis, INCIDENT, DEVICE_B)));
     expect([...counts].sort()).toEqual([2, 3, 4]);
+  });
+
+  it("재확인 순번은 요청 번호마다, 카메라마다 따로 늘어나야 한다", async () => {
+    const now = 0;
+    const hub = createMemoryRedisHub({ now: () => now });
+    const redis = hub.client();
+    const seq = (deviceId: string, value: number, recheckRequestId = "request-1") =>
+      advanceDeviceRecheckSeq(redis, { incidentId: INCIDENT, recheckRequestId, deviceId, seq: value });
+    expect(await seq(DEVICE_A, 1)).toBe(true);
+    expect(await seq(DEVICE_B, 1)).toBe(true); // 다른 카메라는 자기 순번으로 셈
+    expect(await seq(DEVICE_A, 1)).toBe(false); // 같은 순번(다시 보내기)
+    expect(await seq(DEVICE_A, 0)).toBe(false); // 줄어든 순번
+    expect(await seq(DEVICE_A, 2)).toBe(true);
+    expect(await seq(DEVICE_A, 1, "request-2")).toBe(true); // 새 요청 번호는 처음부터
+    // 동시에 같은 순번이 와도 하나만 통과
+    const results = await Promise.all([5, 5, 5].map((value) => seq(DEVICE_B, value)));
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(hub.ttlSec(judgmentKey(INCIDENT))).toBe(SKELETON_TTL_SEC);
+    // 판정 자료에는 섞이지 않음
+    expect(await readIncidentJudgment(redis, INCIDENT, now)).toMatchObject({ lastFrameAt: null, movement30s: 0 });
   });
 
   it("움직임이 없거나 좌표가 없으면 이동량은 0", () => {
