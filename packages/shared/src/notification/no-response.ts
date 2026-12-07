@@ -14,11 +14,14 @@ import type { OutboxContext } from "../queue/outbox.js";
 
 export async function requestNoResponseNotifications(ctx: OutboxContext, input: { incidentId: string }): Promise<{ notificationIds: string[] }> {
   const { tx } = ctx;
+  // 사건 행을 잠급니다. 같은 사건으로 두 곳(API 타이머, DLQ 처리기 등)이 동시에 불러도 뒤 호출은 앞 호출이 끝날 때까지 기다렸다가
+  // 이미 만든 알림을 보고 건너뜁니다. 잠그지 않으면 둘 다 "아직 없음"으로 보고 보호자에게 2건이 갑니다.
   const [incident] = await tx
     .select({ recipientId: incidents.recipientId, traceId: incidents.traceId })
     .from(incidents)
     .where(eq(incidents.id, input.incidentId))
-    .limit(1);
+    .limit(1)
+    .for("update");
   if (!incident) {
     throw new Error("사건을 찾을 수 없습니다");
   }
@@ -40,7 +43,7 @@ export async function requestNoResponseNotifications(ctx: OutboxContext, input: 
 
   const notificationIds: string[] = [];
   for (const userId of new Set(linked.map((g) => g.userId))) {
-    // 같은 사건에서 두 번 불려도(재시도) 보호자에게는 한 번만 갑니다.
+    // 같은 사건에서 두 번 불려도(재시도·동시 호출) 보호자에게는 한 번만 갑니다.
     const [already] = await tx
       .select({ id: notifications.id })
       .from(notifications)
