@@ -29,7 +29,7 @@ await audit.recordMany(reportIds.map((id) => ({ action: "REPORT_APPROVED", actor
 
 ## 비상 기록 (사건 대응 화면 `ST-020`)
 
-주소·전화번호·실시간 열람과 자동 신고의 주소 복호화(`EMERGENCY_AUDIT_ACTIONS`)만 씁니다. 관리자 화면 동작은 타입으로도, 실행 중에도 거부합니다.
+주소·전화번호·실시간 열람, 자동 신고의 주소 복호화, 조치 저장(`INCIDENT_ACTION_RECORDED`, #108. 저장이 실패해도 조치를 막지 않음)(`EMERGENCY_AUDIT_ACTIONS`)만 씁니다. 관리자 화면 동작은 타입으로도, 실행 중에도 거부합니다.
 
 ```ts
 import { createFallbackOpsAlert, emergencyAuditPolicyFromConfig, withEmergencyAudit } from "@ai-care/shared";

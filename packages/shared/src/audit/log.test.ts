@@ -26,10 +26,10 @@ describe("동작 코드 (명세 02 F-OPS-05 표)", () => {
     expect(AUDIT_ACTIONS).toContain("DEVICE_EVENT_MISMATCH");
   });
 
-  it("비상 기록은 사건 대응 화면의 열람 셋과 자동 신고의 주소 복호화에만 쓴다. 관리자 동작은 없다", () => {
+  it("비상 기록은 사건 대응 화면의 열람 셋, 자동 신고의 주소 복호화, 조치 저장(#108)에만 쓴다. 관리자 동작은 없다", () => {
     const emergency = AUDIT_ACTIONS.filter(isEmergencyAuditAction);
     expect(emergency.sort()).toEqual(
-      ["EMERGENCY_CALL_ADDRESS_DECRYPTED", "INCIDENT_ADDRESS_VIEWED", "INCIDENT_LIVE_VIEWED", "INCIDENT_PHONE_VIEWED"].sort(),
+      ["EMERGENCY_CALL_ADDRESS_DECRYPTED", "INCIDENT_ACTION_RECORDED", "INCIDENT_ADDRESS_VIEWED", "INCIDENT_LIVE_VIEWED", "INCIDENT_PHONE_VIEWED"].sort(),
     );
     expect(AUDIT_ACTIONS.filter((a) => groupOf(a) === "관리자").some(isEmergencyAuditAction)).toBe(false);
   });
