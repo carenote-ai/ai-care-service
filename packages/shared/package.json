@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "API·워커·DLQ 처리기가 함께 쓰는 공통 기반 (로거, 응답 봉투, 오류 처리, 목록 공통, 재기동 유예, 가짜 푸시, DB 스키마와 마이그레이션, `_enc` 컬럼 암호화)",
+  "description": "API·워커·DLQ 처리기가 함께 쓰는 공통 기반 (로거, 응답 봉투, 오류 처리, 목록 공통, 재기동 유예, 가짜 푸시, 운영 알림(Discord), DB 스키마와 마이그레이션, `_enc` 컬럼 암호화)",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
