@@ -91,7 +91,7 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
   };
 
   // ── 완료 조건 1: 시드 한 번으로 5종 ───────────────────────────────────────
-  it("시드 한 번으로 계정 4종과 로그인 없는 가상 대상자, 기관, 기기 2대, 1·2차 배정, 보호자 연결이 만들어진다", async () => {
+  it("시드 한 번으로 계정 4종과 로그인 없는 가상 대상자, 기관, 기기 3대(카메라 2대와 시뮬레이터), 1·2차 배정, 보호자 연결이 만들어진다", async () => {
     const result = await seed();
     expect(result.passwordReset).toEqual([]);
 
@@ -122,6 +122,8 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
     expect(deviceRows.map((d) => [d.location, d.status, d.isDemoModeAllowed]).sort()).toEqual([
       ["BEDROOM", "ACTIVE", false],
       ["LIVING_ROOM", "ACTIVE", false],
+      // 시뮬레이터 전용 기기(#92): "데모 모드 허용"이 켜져 있어 서버가 이 기기의 사건을 테스트로 표시합니다.
+      ["OTHER", "ACTIVE", true],
     ]);
 
     const assigned = await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, SEED_IDS.recipient));
@@ -309,6 +311,22 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
     expect(bedroom!.tokenId).toBe(SEED_DEVICE_TOKEN_IDS.bedroom);
     const token = signDeviceToken({ deviceId: bedroom!.id, tokenId: bedroom!.tokenId }, SECRET);
     expect(createDeviceTokenVerifier(SECRET)(token)).toEqual({ deviceId: SEED_IDS.devices.bedroom, tokenId: SEED_DEVICE_TOKEN_IDS.bedroom });
+  });
+
+  it("시뮬레이터 전용 기기(#92)는 '데모 모드 허용'이 켜져 있고 토큰 식별자가 있으며, 그 토큰도 기기 토큰 확인을 통과한다", async () => {
+    const simulators = await db.select().from(devices).where(eq(devices.isDemoModeAllowed, true));
+    // 켜진 기기는 시뮬레이터 하나뿐입니다(카메라 두 대는 실제 감지 폰 자리).
+    expect(simulators).toHaveLength(1);
+    const [simulator] = simulators;
+    expect(simulator).toMatchObject({
+      id: SEED_IDS.devices.simulator,
+      recipientId: SEED_IDS.recipient,
+      status: "ACTIVE",
+      tokenId: SEED_DEVICE_TOKEN_IDS.simulator,
+      revokedAt: null,
+    });
+    const token = signDeviceToken({ deviceId: simulator!.id, tokenId: simulator!.tokenId }, SECRET);
+    expect(createDeviceTokenVerifier(SECRET)(token)).toEqual({ deviceId: SEED_IDS.devices.simulator, tokenId: SEED_DEVICE_TOKEN_IDS.simulator });
   });
 
   // ── 비밀번호를 잊었을 때: 시드로 다시 넣기(F-AUTH-09) ─────────────────────

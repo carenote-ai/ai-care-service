@@ -24,7 +24,7 @@ pnpm --filter @ai-care/api dev   # API 서버
 | 계정 | 관리자 `TEST-A01`(`ADMIN`, 이메일은 `SEED_ADMIN_EMAIL`), 1차 담당자 `TEST-S01`(`CARE_WORKER`), 2차 담당자 `TEST-W01`(`SOCIAL_WORKER`), 보호자 `TEST-G01`(`GUARDIAN`). 로그인 ID는 앱 mock 계정과 같습니다 |
 | 기관 | `시범 기관` 1곳 |
 | 가상 대상자 | `TEST-S01`(가상대상자01), 로그인 없음. 1차 `TEST-S01` 계정, 2차 `TEST-W01` 계정, 보호자 `TEST-G01` 연결 |
-| 기기 | 안방(`BEDROOM`), 거실(`LIVING_ROOM`) 2대. 토큰은 저장하지 않습니다 |
+| 기기 | 안방(`BEDROOM`), 거실(`LIVING_ROOM`) 2대와 이벤트 시뮬레이터 전용 1대(`OTHER`, 라벨 `시뮬레이터`, "데모 모드 허용"이 켜짐). 토큰은 저장하지 않습니다 |
 | 안부확인 | `eval/expected`의 N01(방문 12/01), N02(전화, 날짜는 12/02로) |
 | 사건 | 이미 끝난 사건 둘: `FALL-20261203-0001`(`RESOLVED`, 방문), `FALL-20261205-0001`(`DISMISSED`, 오탐). 진행 중 사건은 넣지 않습니다 |
 | 보고서 | 일일(12/01)·사건 보고서 각 1건, `PENDING_REVIEW` |
@@ -33,6 +33,6 @@ pnpm --filter @ai-care/api dev   # API 서버
 
 ## 이후 이슈가 알아야 할 것
 
-- **기기 토큰**: 시드는 `devices.token_id`만 넣습니다. 토큰은 `signDeviceToken({ deviceId, tokenId }, AUTH_JWT_SECRET)`(`backend/api/src/devices/device-token.ts`)로 만듭니다. `deviceId`는 `SEED_IDS.devices.*`, `tokenId`는 `SEED_DEVICE_TOKEN_IDS.*`입니다. 시뮬레이터 전용 기기(`is_demo_mode_allowed`)는 #92가 더합니다.
+- **기기 토큰**: 시드는 `devices.token_id`만 넣습니다. 토큰은 `signDeviceToken({ deviceId, tokenId }, AUTH_JWT_SECRET)`(`backend/api/src/devices/device-token.ts`)로 만듭니다. `deviceId`는 `SEED_IDS.devices.*`, `tokenId`는 `SEED_DEVICE_TOKEN_IDS.*`입니다. 시뮬레이터 전용 기기(`SEED_IDS.devices.simulator`, `is_demo_mode_allowed` 켜짐)는 #92가 더했고, `tools/device-simulator`가 로컬 주소에서 이 토큰을 직접 만들어 씁니다(`tools/device-simulator/README.md`).
 - **이미 있는 행은 고치지 않습니다**: 사건·알림·보고서·감사 로그는 지울 수 없는 표라서 시드는 지우고 다시 넣지 않고, 고정 ID가 있으면 건너뜁니다.
 - 시드 사건의 표시 번호는 12/03·12/05 날짜입니다. 시뮬레이터가 만드는 사건과 겹치지 않습니다.

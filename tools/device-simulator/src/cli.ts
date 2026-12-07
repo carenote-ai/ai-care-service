@@ -1,0 +1,183 @@
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseArgs, parseEnv } from "node:util";
+import { createApiClient, type FetchLike } from "./api.js";
+import { DEFAULT_API_PORT, DEFAULT_MAX_SECONDS, DEFAULT_STREAM_FPS, HEARTBEAT_INTERVAL_SEC, SIMULATOR_DEVICE_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
+import { SimulatorError } from "./errors.js";
+import { openDeviceLink, realtimeUrl, type DeviceLink, type SocketFactory, type SocketLike } from "./realtime.js";
+import { isScenarioName, runFallScenario, runHeartbeats, SCENARIOS, systemClock } from "./scenarios.js";
+import { resolveDeviceToken } from "./token.js";
+
+// 감지 앱 없이 이벤트를 보내는 시뮬레이터 명령줄 (이슈 #92, 명세 02 F-OPS-08).
+//   fall       낙상 각본: 낙상 감지 이벤트 → 사건 모드 좌표 → 재확인 좌표
+//   heartbeat  heartbeat만 보냄
+//   scenarios  각본 목록
+// 기기 토큰은 `--token` 또는 환경변수 `DEVICE_TOKEN`으로 받습니다. 둘 다 없고 접속 주소가 이 컴퓨터(localhost)이면
+// `AUTH_JWT_SECRET`으로 시드의 시뮬레이터 기기 토큰을 직접 만듭니다. 토큰 값은 출력하지 않습니다.
+
+const USAGE = `사용법:
+  simulate fall [--scenario lying|recover] [옵션]   낙상 감지 → 사건 모드 좌표 → 재확인 좌표
+  simulate heartbeat [--count N] [--interval 초]    heartbeat만 보냄 (--count 0은 Ctrl+C까지)
+  simulate scenarios                                 각본 목록
+
+옵션:
+  --api-url <주소>       API 서버 주소 (기본 http://localhost:${DEFAULT_API_PORT}, 환경변수 API_PORT를 따름)
+  --device-id <ID>       기기 ID (기본: 시드의 시뮬레이터 기기)
+  --token-id <값>        로컬 토큰의 jti (기본: 시드의 시뮬레이터 기기 토큰 ID)
+  --token <값>           기기 토큰. 환경변수 DEVICE_TOKEN으로도 받음. 쉘 기록에 남으니 환경변수를 권장합니다
+  --fps <수>             사건 모드 좌표 빈도 (기본 ${DEFAULT_STREAM_FPS})
+  --max-seconds <초>     사건 모드가 끝나지 않을 때 멈출 시간 (기본 ${DEFAULT_MAX_SECONDS})
+  --no-realtime          WebSocket 없이 낙상 이벤트만 보냄
+  --config-version <값>  이벤트의 설정 버전
+  --help                 이 도움말`;
+
+/** `infra/local/.env`, `.env.example`에서 필요한 값만 읽습니다. 이미 있는 환경변수가 가장 앞서고, 그다음이 `.env`입니다. */
+function readLocalEnv(keys: readonly string[]): Record<string, string | undefined> {
+  const found: Record<string, string | undefined> = {};
+  for (const key of keys) {
+    found[key] = process.env[key];
+  }
+  for (const name of [".env", ".env.example"]) {
+    const file = fileURLToPath(new URL(`../../../infra/local/${name}`, import.meta.url));
+    if (!existsSync(file)) {
+      continue;
+    }
+    const values = parseEnv(readFileSync(file, "utf8"));
+    for (const key of keys) {
+      found[key] ||= values[key];
+    }
+  }
+  return found;
+}
+
+const realFetch: FetchLike = async (input, init) => {
+  const response = await fetch(input, init);
+  return { status: response.status, text: () => response.text() };
+};
+
+const realSocket: SocketFactory = (url) => new WebSocket(url) as unknown as SocketLike;
+
+function parseCommandLine(args: string[]) {
+  return parseArgs({
+    args,
+    options: {
+      scenario: { type: "string", default: "lying" },
+      "api-url": { type: "string" },
+      "device-id": { type: "string", default: SIMULATOR_DEVICE_ID },
+      "token-id": { type: "string", default: SIMULATOR_TOKEN_ID },
+      token: { type: "string" },
+      fps: { type: "string" },
+      "max-seconds": { type: "string" },
+      count: { type: "string", default: "1" },
+      interval: { type: "string", default: String(HEARTBEAT_INTERVAL_SEC) },
+      "no-realtime": { type: "boolean", default: false },
+      "config-version": { type: "string" },
+      help: { type: "boolean", default: false },
+    },
+    strict: true,
+  }).values;
+}
+
+function numberOption(name: string, raw: string | undefined, fallback: number, min: number): number {
+  if (raw === undefined) {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min) {
+    throw new SimulatorError(`--${name} 값을 확인해 주세요 (${min} 이상의 숫자)`);
+  }
+  return value;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [command, ...rest] = argv;
+  if (!command || command === "--help" || command === "help") {
+    console.log(USAGE);
+    return 0;
+  }
+  if (command === "scenarios") {
+    for (const scenario of Object.values(SCENARIOS)) {
+      console.log(`fall --scenario ${scenario.name}  ${scenario.title}`);
+    }
+    return 0;
+  }
+  if (command !== "fall" && command !== "heartbeat") {
+    console.error(`알 수 없는 명령입니다: ${command}\n\n${USAGE}`);
+    return 2;
+  }
+
+  let values: ReturnType<typeof parseCommandLine>;
+  try {
+    values = parseCommandLine(rest);
+  } catch (error) {
+    console.error(`${error instanceof Error ? error.message : "인자를 읽지 못했습니다"}\n\n${USAGE}`);
+    return 2;
+  }
+  if (values.help) {
+    console.log(USAGE);
+    return 0;
+  }
+
+  const env = readLocalEnv(["AUTH_JWT_SECRET", "API_PORT", "DEVICE_TOKEN"]);
+  const apiUrl = values["api-url"] ?? `http://localhost:${env.API_PORT ?? DEFAULT_API_PORT}`;
+  const deviceId = values["device-id"] as string;
+  const resolved = resolveDeviceToken({
+    tokenArgument: values.token,
+    tokenEnvironment: env.DEVICE_TOKEN,
+    secret: env.AUTH_JWT_SECRET,
+    apiUrl,
+    deviceId,
+    tokenId: values["token-id"] as string,
+  });
+
+  const abort = new AbortController();
+  process.once("SIGINT", () => abort.abort());
+  const log = (line: string) => console.log(line);
+  const clock = systemClock;
+  const api = createApiClient({ baseUrl: apiUrl, deviceId, token: resolved.token, fetch: realFetch });
+  const configVersion = values["config-version"];
+
+  if (command === "heartbeat") {
+    log(`heartbeat를 ${apiUrl}로 보냅니다 (기기 ${deviceId}, 토큰 ${resolved.source === "LOCAL_SIGNED" ? "로컬에서 만듦" : "받은 값 사용"})`);
+    const result = await runHeartbeats(
+      { api, clock, log, signal: abort.signal },
+      { count: numberOption("count", values.count, 1, 0), intervalSec: numberOption("interval", values.interval, HEARTBEAT_INTERVAL_SEC, 1), configVersion },
+    );
+    return result.failed > 0 && result.sent === 0 ? 1 : 0;
+  }
+
+  const scenarioName = values.scenario as string;
+  if (!isScenarioName(scenarioName)) {
+    console.error(`알 수 없는 각본입니다: ${scenarioName}. 목록: ${Object.keys(SCENARIOS).join(", ")}`);
+    return 2;
+  }
+  const scenario = SCENARIOS[scenarioName];
+  log(`각본 "${scenario.name}": ${scenario.title}`);
+  log(`${apiUrl} · 기기 ${deviceId} · 토큰 ${resolved.source === "LOCAL_SIGNED" ? "로컬에서 만듦" : "받은 값 사용"}`);
+
+  let link: DeviceLink | null = null;
+  if (!values["no-realtime"]) {
+    link = await openDeviceLink({ url: realtimeUrl(apiUrl), token: resolved.token, factory: realSocket, now: () => clock.now() });
+    log("실시간 연결과 인증을 마쳤습니다");
+  }
+  const result = await runFallScenario(
+    { api, link, clock, log, signal: abort.signal },
+    {
+      deviceId,
+      scenario,
+      fps: numberOption("fps", values.fps, DEFAULT_STREAM_FPS, 1),
+      maxSeconds: numberOption("max-seconds", values["max-seconds"], DEFAULT_MAX_SECONDS, 1),
+      configVersion,
+    },
+  );
+  log(`끝: 사건 ${result.incidentId}, 좌표 ${result.framesSent}개, 재확인 요청 ${result.recheckRequestsSeen}번, 이유 ${result.stopReason}`);
+  return 0;
+}
+
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  // 토큰·서명 키는 어떤 오류 문장에도 넣지 않습니다. 시뮬레이터가 만든 오류만 문장을 그대로 보이고, 나머지는 이름만 알립니다.
+  console.error(error instanceof SimulatorError ? error.message : `시뮬레이터가 멈췄습니다 (${error instanceof Error ? error.name : "UNKNOWN"})`);
+  process.exitCode = 1;
+}

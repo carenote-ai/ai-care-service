@@ -1,0 +1,357 @@
+import { randomUUID } from "node:crypto";
+import { DeviceEvent, WsMessage } from "@ai-care/contracts";
+import { describe, expect, it } from "vitest";
+import { createApiClient, type FetchLike } from "./api.js";
+import { SIMULATOR_APP_VERSION } from "./defaults.js";
+import { AuthRejectedError, openDeviceLink, realtimeUrl, type DeviceLink, type SocketLike } from "./realtime.js";
+import { runFallScenario, runHeartbeats, ScenarioError, SCENARIOS, type Clock } from "./scenarios.js";
+
+// 가짜 HTTP 서버와 가짜 WebSocket 서버로 각본을 돌립니다. 가짜 서버는 서버의 재확인 좌표 검사(명세 03 F-DET-07)를 흉내 냅니다:
+// 요청 번호가 지금 번호와 같고, 순번이 카메라별 요청 번호마다 늘어나고, 메시지 시각이 서버 시각과 10초 안이어야 합니다.
+
+const TOKEN = "test-device-token-value";
+const DEVICE_ID = "50000000-0000-4000-8000-000000000003";
+const INCIDENT_ID = "70000000-0000-4000-8000-0000000000aa";
+const API_URL = "http://localhost:3000";
+
+/** 시간을 건너뛰는 시계. `sleep`이 시계를 앞으로 보내고 다른 작업(가짜 서버의 메시지)이 돌 틈을 줍니다. */
+function fakeClock(): Clock & { elapsedMs(): number } {
+  let elapsed = 0;
+  const base = Date.parse("2026-12-11T10:00:00+09:00");
+  return {
+    now: () => new Date(base + elapsed),
+    sleep: async (ms) => {
+      elapsed += ms;
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    elapsedMs: () => elapsed,
+  };
+}
+
+interface Frame {
+  ts: string;
+  payload: { incidentId: string; deviceId: string; posture: string; lm: unknown[] | null; recheckRequestId: string | null; seq: number };
+}
+
+interface FallBehavior {
+  status: number;
+  body: unknown;
+}
+
+class FakeServer {
+  readonly requests: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
+  readonly sent: Array<{ type: string; payload: unknown }> = [];
+  readonly frames: Frame[] = [];
+  readonly violations: string[] = [];
+  /** 서버가 지금 정해 둔 재확인 요청 번호 */
+  currentRecheckId: string | null = null;
+  private readonly lastSeq = new Map<string, number>();
+  private socket: FakeSocket | null = null;
+  isTokenAccepted = true;
+  heartbeat: FallBehavior = { status: 503, body: { error: { code: "SERVICE_NOT_READY" } } };
+  fall: FallBehavior = { status: 201, body: { data: { incidentId: INCIDENT_ID, merged: false, incidentMode: true }, meta: {} } };
+  /** 좌표 하나를 받을 때마다 부릅니다. 가짜 서버가 응답하는 방식을 시험마다 정합니다. */
+  onFrame: (frame: Frame, index: number, server: FakeServer) => void = () => undefined;
+
+  constructor(private readonly clock: Clock) {}
+
+  readonly fetch: FetchLike = async (input, init) => {
+    const body: unknown = JSON.parse(init.body);
+    this.requests.push({ url: input, headers: init.headers, body });
+    const parsed = DeviceEvent.safeParse(body);
+    if (!parsed.success) {
+      return { status: 400, text: async () => JSON.stringify({ error: { code: "VALIDATION_FAILED" } }) };
+    }
+    const behavior = parsed.data.type === "FALL_DETECTED" ? this.fall : this.heartbeat;
+    return { status: behavior.status, text: async () => JSON.stringify(behavior.body) };
+  };
+
+  readonly factory = (url: string): SocketLike => {
+    expect(url).toBe("ws://localhost:3000/api/v1/realtime");
+    this.socket = new FakeSocket(this);
+    return this.socket;
+  };
+
+  /** 서버 → 기기 메시지 */
+  push(type: string, payload: Record<string, unknown>): void {
+    this.socket?.deliver({ type, ts: this.clock.now().toISOString(), traceId: randomUUID(), payload });
+  }
+
+  closeFromServer(): void {
+    this.socket?.closeFromServer();
+  }
+
+  receive(raw: string): void {
+    const message = WsMessage.parse(JSON.parse(raw));
+    this.sent.push({ type: message.type, payload: message.payload });
+    if (message.type === "AUTH") {
+      const isOk = this.isTokenAccepted && message.payload.token === TOKEN;
+      this.push("AUTH_RESULT", { isOk, reason: isOk ? null : "AUTH_TOKEN_INVALID" });
+      return;
+    }
+    if (message.type !== "SKELETON_FRAME") {
+      return;
+    }
+    const frame = { ts: message.ts, payload: message.payload } as unknown as Frame;
+    this.check(frame);
+    this.frames.push(frame);
+    this.onFrame(frame, this.frames.length, this);
+  }
+
+  /** 서버의 재확인 좌표 검사를 흉내 냅니다 */
+  private check(frame: Frame): void {
+    const { recheckRequestId, seq, deviceId } = frame.payload;
+    if (deviceId !== DEVICE_ID) {
+      this.violations.push("DEVICE_MISMATCH");
+    }
+    if (this.currentRecheckId === null) {
+      return;
+    }
+    if (recheckRequestId !== this.currentRecheckId) {
+      this.violations.push(`REQUEST_ID_MISMATCH:${String(recheckRequestId)}`);
+      return;
+    }
+    if (Math.abs(this.clock.now().getTime() - Date.parse(frame.ts)) > 10_000) {
+      this.violations.push("STALE_FRAME");
+    }
+    const key = `${recheckRequestId}:${deviceId}`;
+    if (seq <= (this.lastSeq.get(key) ?? 0)) {
+      this.violations.push(`SEQ_NOT_INCREASING:${seq}`);
+    }
+    this.lastSeq.set(key, seq);
+  }
+
+  recheck(): string {
+    const id = randomUUID();
+    this.currentRecheckId = id;
+    this.push("RECHECK_REQUEST", { incidentId: INCIDENT_ID, recheckRequestId: id });
+    return id;
+  }
+}
+
+class FakeSocket implements SocketLike {
+  private readonly listeners: Record<string, Array<(event: never) => void>> = {};
+  private isClosed = false;
+
+  constructor(private readonly server: FakeServer) {
+    setImmediate(() => this.emit("open", undefined as never));
+  }
+
+  addEventListener(type: "open" | "message" | "close" | "error", listener: (event: never) => void): void {
+    (this.listeners[type] ??= []).push(listener);
+  }
+
+  send(data: string): void {
+    this.server.receive(data);
+  }
+
+  close(): void {
+    this.closeFromServer();
+  }
+
+  closeFromServer(): void {
+    if (!this.isClosed) {
+      this.isClosed = true;
+      setImmediate(() => this.emit("close", {} as never));
+    }
+  }
+
+  deliver(message: unknown): void {
+    setImmediate(() => !this.isClosed && this.emit("message", { data: JSON.stringify(message) } as never));
+  }
+
+  private emit(type: string, event: never): void {
+    for (const listener of this.listeners[type] ?? []) {
+      listener(event);
+    }
+  }
+}
+
+function setup() {
+  const clock = fakeClock();
+  const server = new FakeServer(clock);
+  const logs: string[] = [];
+  const api = createApiClient({ baseUrl: API_URL, deviceId: DEVICE_ID, token: TOKEN, fetch: server.fetch });
+  const connect = (): Promise<DeviceLink> => openDeviceLink({ url: realtimeUrl(API_URL), token: TOKEN, factory: server.factory, now: () => clock.now() });
+  return { clock, server, logs, api, connect, log: (line: string) => logs.push(line) };
+}
+
+describe("낙상 각본", () => {
+  it("낙상 감지 이벤트: 기기 토큰으로 계약 형식을 보내고, 첫 실시간 메시지는 AUTH다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.onFrame = (_frame, index, s) => index === 2 && s.push("INCIDENT_MODE_STOP", { incidentId: INCIDENT_ID });
+    const link = await connect();
+    await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+
+    expect(server.sent[0]?.type).toBe("AUTH");
+    const fall = server.requests.find((r) => (r.body as { type?: string }).type === "FALL_DETECTED");
+    expect(fall?.url).toBe(`${API_URL}/api/v1/devices/${DEVICE_ID}/events`);
+    expect(fall?.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(fall?.headers["X-App-Version"]).toBe(SIMULATOR_APP_VERSION);
+    expect(DeviceEvent.safeParse(fall?.body).success).toBe(true);
+    // 테스트 표시는 서버가 붙입니다. 본문에 테스트 값을 넣지 않습니다.
+    expect(JSON.stringify(fall?.body)).not.toMatch(/isTest|isDemo|demo/i);
+  });
+
+  it("heartbeat 정상: 낙상보다 먼저 보내고, 서버가 아직 받지 않아도(503) 각본은 이어 간다", async () => {
+    const { clock, server, api, connect, log, logs } = setup();
+    server.onFrame = (_frame, index, s) => index === 1 && s.push("INCIDENT_MODE_STOP", { incidentId: INCIDENT_ID });
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+
+    expect((server.requests[0]?.body as { type: string }).type).toBe("HEARTBEAT");
+    expect((server.requests[1]?.body as { type: string }).type).toBe("FALL_DETECTED");
+    const heartbeat = DeviceEvent.parse(server.requests[0]?.body);
+    expect(heartbeat.type === "HEARTBEAT" && heartbeat.payload.isCameraOk && !heartbeat.payload.isTooDark && heartbeat.payload.isWsConnected).toBe(true);
+    expect(logs.some((line) => line.includes("heartbeat를 서버가 받지 않음") && line.includes("SERVICE_NOT_READY"))).toBe(true);
+    expect(result.stopReason).toBe("INCIDENT_MODE_STOP");
+  });
+
+  it("누움 유지: 이벤트 응답의 사건 ID로 좌표를 보내고, 재확인 요청마다 그 번호와 카메라별 순번을 싣는다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    let firstRecheckId = "";
+    let secondRecheckId = "";
+    server.onFrame = (_frame, index, s) => {
+      if (index === 3) {
+        firstRecheckId = s.recheck();
+      } else if (index === 13) {
+        secondRecheckId = s.recheck(); // 새 요청 번호 → 순번이 다시 1부터
+      } else if (index === 23) {
+        s.push("INCIDENT_MODE_STOP", { incidentId: INCIDENT_ID });
+      }
+    };
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+
+    expect(result).toMatchObject({ incidentId: INCIDENT_ID, merged: false, stopReason: "INCIDENT_MODE_STOP", recheckRequestsSeen: 2 });
+    const before = server.frames.filter((f) => f.payload.recheckRequestId === null);
+    expect(before.length).toBeGreaterThanOrEqual(3);
+    expect(before.every((f) => f.payload.incidentId === INCIDENT_ID && f.payload.deviceId === DEVICE_ID)).toBe(true);
+
+    const first = server.frames.filter((f) => f.payload.recheckRequestId === firstRecheckId);
+    const second = server.frames.filter((f) => f.payload.recheckRequestId === secondRecheckId);
+    expect(first.length).toBeGreaterThan(0);
+    expect(second.length).toBeGreaterThan(0);
+    expect(first.map((f) => f.payload.seq)).toEqual(first.map((_f, i) => i + 1));
+    expect(second.map((f) => f.payload.seq)).toEqual(second.map((_f, i) => i + 1));
+    expect(server.violations).toEqual([]);
+    // 끝까지 누워 있음
+    expect(new Set(server.frames.map((f) => f.payload.posture))).toEqual(new Set(["LYING"]));
+    // 좌표 형식은 계약대로(관절 33개)
+    expect(server.frames.every((f) => f.payload.lm?.length === 33)).toBe(true);
+  });
+
+  it("회복: 재확인 요청을 받은 뒤 일어나 앉고, 앉음이 회복 기준 5초 이상 이어진다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.onFrame = (_frame, index, s) => {
+      if (index === 3) {
+        s.recheck();
+      } else if (index === 3 + 50) {
+        s.push("INCIDENT_MODE_STOP", { incidentId: INCIDENT_ID });
+      }
+    };
+    const link = await connect();
+    await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.recover });
+
+    const afterRecheck = server.frames.filter((f) => f.payload.recheckRequestId !== null);
+    const upright = afterRecheck.filter((f) => f.payload.posture === "SIT_OR_STAND");
+    expect(afterRecheck[0]?.payload.posture).toBe("LYING");
+    expect(upright.length).toBeGreaterThan(0);
+    // 앉음이 시작된 뒤 마지막 좌표까지의 시간(서버는 받은 시각으로 셈) ≥ alert.recovery_hold_sec(5초)
+    const heldMs = Date.parse((afterRecheck.at(-1) as Frame).ts) - Date.parse((upright[0] as Frame).ts);
+    expect(heldMs).toBeGreaterThanOrEqual(5000);
+    // 앉은 뒤에는 다시 눕지 않음
+    const firstUpright = afterRecheck.indexOf(upright[0] as Frame);
+    expect(afterRecheck.slice(firstUpright).every((f) => f.payload.posture === "SIT_OR_STAND")).toBe(true);
+    expect(server.violations).toEqual([]);
+  });
+
+  it("사건 모드가 끝나지 않으면 최대 시간에 멈춘다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying, fps: 5, maxSeconds: 2 });
+    expect(result.stopReason).toBe("TIME_LIMIT");
+    expect(result.framesSent).toBe(10);
+    expect(server.frames).toHaveLength(10);
+  });
+
+  it("실시간 연결이 끊기면 멈춘다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.onFrame = (_frame, index, s) => index === 2 && s.closeFromServer();
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+    expect(result.stopReason).toBe("DISCONNECTED");
+  });
+
+  it("서버가 INCIDENT_MODE_START를 보내면 그 사건으로 좌표를 보낸다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.fall = { status: 201, body: { data: { incidentId: INCIDENT_ID, merged: true, incidentMode: false }, meta: {} } };
+    const other = "70000000-0000-4000-8000-0000000000bb";
+    server.onFrame = (frame, index, s) => {
+      if (index === 1) {
+        expect(frame.payload.incidentId).toBe(other);
+        s.push("INCIDENT_MODE_STOP", { incidentId: other });
+      }
+    };
+    const link = await connect();
+    server.push("INCIDENT_MODE_START", { incidentId: other }); // 인증 직후 서버가 보내는 현재 상태
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+    expect(result.stopReason).toBe("INCIDENT_MODE_STOP");
+  });
+
+  it("--no-realtime: 이벤트만 보내고 좌표는 보내지 않는다", async () => {
+    const { clock, server, api, log } = setup();
+    const result = await runFallScenario({ api, link: null, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+    expect(result).toMatchObject({ incidentId: INCIDENT_ID, framesSent: 0, stopReason: "EVENT_ONLY" });
+    expect(server.requests).toHaveLength(2);
+  });
+
+  it("서버가 낙상 이벤트를 거부하면 오류 코드와 함께 실패하고 연결을 닫는다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.fall = { status: 401, body: { error: { code: "AUTH_TOKEN_INVALID", message: "기기 토큰이 올바르지 않습니다." } } };
+    const link = await connect();
+    const failure = runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+    await expect(failure).rejects.toBeInstanceOf(ScenarioError);
+    await expect(failure).rejects.toThrow(/HTTP 401, AUTH_TOKEN_INVALID/);
+    await link.closed;
+    expect(server.frames).toHaveLength(0);
+  });
+
+  it("기기 토큰이 거부되면 실시간 연결 인증 실패로 알린다", async () => {
+    const { server, connect } = setup();
+    server.isTokenAccepted = false;
+    const failure = connect();
+    await expect(failure).rejects.toBeInstanceOf(AuthRejectedError);
+    await expect(failure).rejects.toThrow(/AUTH_TOKEN_INVALID/);
+  });
+
+  it("출력과 오류 문장에 토큰 값을 남기지 않는다", async () => {
+    const { clock, server, api, connect, log, logs } = setup();
+    server.onFrame = (_frame, index, s) => index === 2 && s.push("INCIDENT_MODE_STOP", { incidentId: INCIDENT_ID });
+    const link = await connect();
+    await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying });
+    expect(logs.join("\n")).not.toContain(TOKEN);
+
+    const failing = setup();
+    failing.server.fall = { status: 401, body: { error: { code: "AUTH_TOKEN_INVALID" } } };
+    const failLink = await failing.connect();
+    const error = await runFallScenario({ api: failing.api, link: failLink, clock: failing.clock, log: failing.log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying }).catch((e: unknown) => e);
+    expect(String((error as Error).message)).not.toContain(TOKEN);
+  });
+});
+
+describe("heartbeat 명령", () => {
+  it("정해진 횟수만큼 주기를 두고 보낸다", async () => {
+    const { clock, server, api, log } = setup();
+    server.heartbeat = { status: 201, body: { data: {}, meta: {} } };
+    const result = await runHeartbeats({ api, clock, log }, { count: 3, intervalSec: 60 });
+    expect(result).toEqual({ sent: 3, failed: 0 });
+    expect(clock.elapsedMs()).toBe(2 * 60_000);
+  });
+
+  it("서버가 받지 않으면 실패로 센다", async () => {
+    const { clock, api, log } = setup();
+    const result = await runHeartbeats({ api, clock, log }, { count: 2, intervalSec: 1 });
+    expect(result).toEqual({ sent: 0, failed: 2 });
+  });
+});

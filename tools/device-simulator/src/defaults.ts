@@ -1,0 +1,28 @@
+// 시뮬레이터의 기본값. 값은 시드(`backend/api/src/seed/ids.ts`)의 시뮬레이터 기기와 같아야 합니다.
+// 같은 값을 `backend/api/src/seed/simulator-compat.test.ts`가 시드 쪽에서 다시 확인합니다.
+
+/** 로컬 API 기본 주소. 포트는 `API_PORT`(없으면 3000)를 따릅니다. */
+export const DEFAULT_API_PORT = 3000;
+
+/** 모든 API 경로의 접두사 (공통 규약 5-1) */
+export const API_PREFIX = "/api/v1";
+
+/** 시드가 넣는 시뮬레이터 전용 기기. 대상자는 시드의 가상 대상자이고 "데모 모드 허용"이 켜져 있습니다. */
+export const SIMULATOR_DEVICE_ID = "50000000-0000-4000-8000-000000000003";
+/** 시드가 `devices.token_id`에 넣는 값. 로컬 서명 토큰의 `jti`가 됩니다. */
+export const SIMULATOR_TOKEN_ID = "seed-device-token-simulator";
+
+/** 감지 앱이 요청 헤더 `X-App-Version`에 싣는 버전 형식(`주.부.수`)의 시뮬레이터 값. 시드의 기기 버전과 같습니다. */
+export const SIMULATOR_APP_VERSION = "0.1.0";
+
+/** 사건 모드의 좌표 전송 빈도(초당 프레임). `config/detection.yaml`의 `incident.skeleton_stream_fps`와 같게 시작합니다. */
+export const DEFAULT_STREAM_FPS = 5;
+
+/** 사건이 끝나지 않아도 이 시간이 지나면 시뮬레이터를 끝냅니다(초). */
+export const DEFAULT_MAX_SECONDS = 300;
+
+/** 감지 앱의 heartbeat 주기(초). `config/detection.yaml`의 `device.heartbeat_interval_sec`와 같습니다. */
+export const HEARTBEAT_INTERVAL_SEC = 60;
+
+/** 이벤트의 `configVersion`. 설정 버전 보관(#95)이 들어오기 전에는 서버가 어떤 값이든 지금 설정으로 계산합니다. */
+export const DEFAULT_CONFIG_VERSION = "simulator-local";

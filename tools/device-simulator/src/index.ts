@@ -1,2 +1,6 @@
-// 빈 골격입니다. 내용은 해당 기능 이슈가 채웁니다.
-export {};
+// 시뮬레이터의 부품. 명령줄은 `cli.ts`입니다.
+export { createApiClient, parseEventResponse, type ApiClient, type EventResult, type FetchLike } from "./api.js";
+export { buildFallClip, buildFallEvent, buildHeartbeatEvent } from "./events.js";
+export { openDeviceLink, realtimeUrl, AuthRejectedError, type DeviceLink, type SocketFactory, type SocketLike } from "./realtime.js";
+export { isScenarioName, runFallScenario, runHeartbeats, SCENARIOS, ScenarioError, systemClock, type Clock, type Scenario, type ScenarioName } from "./scenarios.js";
+export { isLoopbackUrl, resolveDeviceToken, signDeviceToken, TokenError } from "./token.js";
