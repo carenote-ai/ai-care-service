@@ -10,6 +10,7 @@ export {
   type PushResult,
   type PushSender,
 } from "./push/fake-push.js";
+export * from "./ops-alert/index.js";
 export { AppError, appErrorOf, COMMON_ERRORS, notFound, validationFailed, type CommonErrorCode, type FieldIssue } from "./http/errors.js";
 export { errorBody, ok, okList, type Envelope, type ErrorEnvelope, type Meta } from "./http/envelope.js";
 export { serverTimeMeta } from "./http/server-time.js";
