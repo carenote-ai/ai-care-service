@@ -82,6 +82,50 @@ describe("Modal 전체 화면", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("창 위에 창이 겹치면(로그아웃 확인 위의 긴급 창) Esc는 맨 위 창만 닫고, 아래 창이 남는 동안 배경 스크롤 잠금을 풀지 않는다", () => {
+    const onCloseBelow = vi.fn();
+    const onCloseTop = vi.fn();
+    const view = (topOpen: boolean) => (
+      <>
+        <Modal open title="로그아웃" onClose={onCloseBelow}>
+          <Button size="medium">로그아웃</Button>
+        </Modal>
+        <Modal open={topOpen} fullScreen role="alertdialog" title="긴급 알림" showClose={false} onClose={onCloseTop}>
+          <Button size="medium">확인하기</Button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(view(false));
+    rerender(view(true));
+    act(() => {
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+    expect(onCloseTop).toHaveBeenCalledTimes(1);
+    expect(onCloseBelow).not.toHaveBeenCalled();
+    rerender(view(false));
+    expect(document.documentElement.classList.contains("cn-scroll-lock")).toBe(true);
+    act(() => {
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+    expect(onCloseBelow).toHaveBeenCalledTimes(1);
+  });
+
+  it("초점이 있던 버튼이 사라져도(카드가 빠짐) Tab은 창 밖으로 나가지 않는다", () => {
+    const view = (withCard: boolean) => (
+      <>
+        <button type="button">뒤 화면</button>
+        <Modal open title="긴급 알림" showClose={false} onClose={() => {}} actions={<Button size="medium">나중에</Button>}>
+          {withCard ? <Button size="medium">확인하기</Button> : null}
+        </Modal>
+      </>
+    );
+    const { rerender } = render(view(true));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "확인하기" }));
+    rerender(view(false));
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "나중에" }));
+  });
+
   it("fullScreen이 아니면 data-type이 없고 기본 역할은 dialog", () => {
     render(
       <Modal open title="제목" onClose={() => {}}>
