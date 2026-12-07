@@ -1,5 +1,35 @@
 import type { Http } from "./client.js";
-import type { ActionRequest, ActionResponse, IncidentDetail, IncidentSummary, NotificationEventRequest, NotificationEventResponse } from "./types.js";
+import type {
+  ActionRequest,
+  ActionResponse,
+  IncidentDetail,
+  IncidentListItem,
+  IncidentListPage,
+  IncidentListQuery,
+  IncidentSummary,
+  NotificationEventRequest,
+  NotificationEventResponse,
+} from "./types.js";
+
+/** 쿼리 문자열. 값이 없는 거르기는 싣지 않고, 상태는 여러 번 싣습니다. */
+export function incidentListSearch(query: IncidentListQuery): string {
+  const params = new URLSearchParams();
+  for (const status of query.status ?? []) params.append("status", status);
+  if (query.type) params.set("type", query.type);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.recipientId) params.set("recipientId", query.recipientId);
+  if (query.cursor) params.set("cursor", query.cursor);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+/** `GET /incidents` (사건 목록, 커서 방식). 다음 쪽은 응답 `meta.nextCursor`를 `cursor`로 보냅니다. */
+export async function listIncidents(http: Http, query: IncidentListQuery = {}): Promise<IncidentListPage> {
+  const page = await http.requestPage<IncidentListItem[]>("GET", `/incidents${incidentListSearch(query)}`);
+  return { items: page.data, nextCursor: page.meta.nextCursor ?? null };
+}
 
 /** `GET /incidents/{incidentId}` (사건 상세). 사건 ID는 경로에 들어가므로 인코딩해서 붙입니다. */
 export function getIncident(http: Http, incidentId: string): Promise<IncidentSummary> {

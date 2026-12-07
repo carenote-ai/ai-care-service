@@ -49,8 +49,16 @@ export interface RequestOptions {
   headers?: Record<string, string>;
 }
 
+/** 목록 응답의 `data`와 `meta`(다음 쪽 커서 `nextCursor` 등, 규약 5-3) */
+export interface Page<T> {
+  data: T;
+  meta: { nextCursor?: string | null } & Record<string, unknown>;
+}
+
 export interface Http {
   request<T>(method: string, path: string, options?: RequestOptions): Promise<T>;
+  /** `request`와 같지만 `meta`까지 돌려줍니다(커서 목록). */
+  requestPage<T>(method: string, path: string, options?: RequestOptions): Promise<Page<T>>;
 }
 
 /**
@@ -92,25 +100,32 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
       : new ApiError("INTERNAL_ERROR", "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.", res.status, null, null);
   }
 
+  async function envelope<T>(method: string, path: string, options: RequestOptions): Promise<Page<T>> {
+    let res = await send(method, path, options, session?.getAccessToken() ?? null);
+    if (session && res.status === 401) {
+      const error = await toError(res.clone());
+      if (error.code === "AUTH_TOKEN_EXPIRED" && (await session.refreshAccessToken())) {
+        res = await send(method, path, options, session.getAccessToken());
+      }
+      if (res.status === 401) {
+        session.handleSessionLost();
+      }
+    }
+    if (!res.ok) throw await toError(res);
+    try {
+      const body = (await res.json()) as { data: T; meta?: Page<T>["meta"] };
+      return { data: body.data, meta: body.meta ?? {} };
+    } catch {
+      throw new NetworkError("서버 응답을 읽을 수 없습니다.");
+    }
+  }
+
   return {
     async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-      let res = await send(method, path, options, session?.getAccessToken() ?? null);
-      if (session && res.status === 401) {
-        const error = await toError(res.clone());
-        if (error.code === "AUTH_TOKEN_EXPIRED" && (await session.refreshAccessToken())) {
-          res = await send(method, path, options, session.getAccessToken());
-        }
-        if (res.status === 401) {
-          session.handleSessionLost();
-        }
-      }
-      if (!res.ok) throw await toError(res);
-      try {
-        const body = (await res.json()) as { data: T };
-        return body.data;
-      } catch {
-        throw new NetworkError("서버 응답을 읽을 수 없습니다.");
-      }
+      return (await envelope<T>(method, path, options)).data;
+    },
+    requestPage<T>(method: string, path: string, options: RequestOptions = {}): Promise<Page<T>> {
+      return envelope<T>(method, path, options);
     },
   };
 }

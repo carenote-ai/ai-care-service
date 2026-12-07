@@ -381,3 +381,79 @@ describe("조치 기록 API(POST /incidents/{id}/actions)", () => {
     }
   });
 });
+
+describe("사건 목록 mock (GET /incidents)", () => {
+  type Page = { data: Array<{ id: string; status: string; type: string; myPermissions: { view: string; contactViewUntil: string | null } } & Record<string, unknown>>; meta: { nextCursor: string | null } };
+  async function ready(loginId = "TEST-S01") {
+    const s = setup();
+    const token = ((await (await s.login(loginId, "BODY")).json()) as { data: { accessToken: string } }).data.accessToken;
+    const list = async (query = "", as = token) => {
+      const res = await s.call("GET", `/incidents${query}`, { token: as });
+      return { res, page: (res.status === 200 ? await res.json() : null) as Page | null };
+    };
+    return { ...s, token, list };
+  }
+
+  it("토큰이 없으면 401, 보호자는 403, 범위를 벗어난 limit·깨진 cursor는 400이다", async () => {
+    const { call, login, list, token } = await ready();
+    expect((await call("GET", "/incidents")).status).toBe(401);
+    const guardianToken = ((await (await login("TEST-G01", "BODY")).json()) as { data: { accessToken: string } }).data.accessToken;
+    expect((await list("", guardianToken)).res.status).toBe(403);
+    expect((await list("?limit=0", token)).res.status).toBe(400);
+    expect((await list("?limit=101", token)).res.status).toBe(400);
+    expect((await list("?cursor=***", token)).res.status).toBe(400);
+  });
+
+  it("배정되지 않은 대상자의 사건은 내주지 않고, 줄에는 상세 주소와 전화번호가 없다", async () => {
+    const { server, list } = await ready();
+    server.incidents.create({ ...INCIDENT_SCENARIOS.active, silent: true });
+    server.incidents.create({ ...INCIDENT_SCENARIOS.active, silent: true, isAssigned: false });
+    const { page } = await list();
+    expect(page!.data).toHaveLength(1);
+    expect(JSON.stringify(page)).not.toMatch(/address|phone|가상로|010-/);
+  });
+
+  it("진행 중, 대응 중, 지난 사건 순으로 주고, 20건씩 끊어 커서로 이어 받으면 겹치거나 빠지는 줄이 없다", async () => {
+    const { server, list } = await ready();
+    const made = [
+      ...Array.from({ length: 30 }, (_, i) => server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true, detectedAgoSec: 3600 + i * 60 }).id),
+      server.incidents.create({ ...INCIDENT_SCENARIOS.active, silent: true }).id,
+    ];
+    const first = (await list("?limit=20")).page!;
+    expect(first.data).toHaveLength(20);
+    expect(first.meta.nextCursor).toBeTruthy();
+    expect(first.data[0]!.id).toBe(made[30]); // 진행 중이 맨 위
+    // 쪽 사이에 새 사건이 끼어도, 이미 받은 줄이 다시 오지 않는다
+    server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true, detectedAgoSec: 30 });
+    const second = (await list(`?limit=20&cursor=${encodeURIComponent(first.meta.nextCursor!)}`)).page!;
+    expect(second.meta.nextCursor).toBeNull();
+    const ids = [...first.data, ...second.data].map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => made.includes(id)).sort()).toEqual([...made].sort()); // 처음부터 있던 31건은 하나도 빠지지 않음
+  });
+
+  it("상태·종류·기간·대상자로 거른다", async () => {
+    const { server, list } = await ready();
+    const recipientId = "10000000-0000-4000-8000-000000000001";
+    server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true, recipientId, detectedAgoSec: 3600 });
+    server.incidents.create({ ...INCIDENT_SCENARIOS.falseAlarm, silent: true, detectedAgoSec: 2 * 3600 });
+    server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true, type: "HELP_REQUEST", detectedAgoSec: 40 * 24 * 3600 });
+    const count = async (query: string) => (await list(query)).page!.data.length;
+    expect(await count("?status=DISMISSED")).toBe(1);
+    expect(await count("?status=RESOLVED&status=DISMISSED")).toBe(3);
+    expect(await count("?type=HELP_REQUEST")).toBe(1);
+    expect(await count(`?recipientId=${recipientId}`)).toBe(1);
+    expect(await count(`?from=${encodeURIComponent("2026-12-01T00:00:00+09:00")}`)).toBe(2);
+  });
+
+  it("대응 중 줄에는 서버가 정한 열람 시각이 있고, 끝난 일반 사건에는 없다(대응 화면 여부는 서버가 정한다)", async () => {
+    const { server, list } = await ready();
+    server.incidents.create({ ...INCIDENT_SCENARIOS.acting, silent: true });
+    server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true });
+    const { page } = await list();
+    const [responding, past] = page!.data;
+    expect(responding!.myPermissions.view).toBe("RESPONSE");
+    expect(responding!.myPermissions.contactViewUntil).toBeTruthy();
+    expect(past!.myPermissions).toEqual({ view: "RECORD", contactViewUntil: null });
+  });
+});
