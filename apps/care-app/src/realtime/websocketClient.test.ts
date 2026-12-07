@@ -194,3 +194,47 @@ describe("끊김과 다시 연결", () => {
     expect(FakeSocket.instances).toHaveLength(1);
   });
 });
+
+describe("인증됨 알림 (이슈 240)", () => {
+  const authResult = (isOk: boolean) => ({ type: "AUTH_RESULT", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { isOk, reason: isOk ? null : "TOKEN_EXPIRED" } });
+
+  it("AUTH_RESULT(isOk 참)를 받을 때마다 알리고, 거절(isOk 거짓)이나 다른 메시지에는 알리지 않는다", () => {
+    const { source } = setup();
+    const authenticated = vi.fn();
+    source.onAuthenticated(authenticated);
+    source.subscribe(() => {});
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    expect(authenticated).not.toHaveBeenCalled(); // AUTH를 보냈을 뿐 결과를 받기 전
+    ws.receive(authResult(true));
+    expect(authenticated).toHaveBeenCalledTimes(1);
+    ws.receive(updated());
+    ws.receive({ type: "PING", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: {} });
+    expect(authenticated).toHaveBeenCalledTimes(1);
+    // 토큰을 바꿔 다시 AUTH하면 같은 연결에서 또 인증됨
+    ws.receive(authResult(true));
+    expect(authenticated).toHaveBeenCalledTimes(2);
+    ws.receive(authResult(false));
+    expect(authenticated).toHaveBeenCalledTimes(2);
+  });
+
+  it("끊겼다 다시 이어져 인증되면 다시 알리고, 지운 알림은 부르지 않는다", () => {
+    const { source } = setup();
+    const kept = vi.fn();
+    const removed = vi.fn();
+    source.onAuthenticated(kept);
+    const off = source.onAuthenticated(removed);
+    source.subscribe(() => {});
+    const first = FakeSocket.instances[0]!;
+    first.open();
+    first.receive(authResult(true));
+    first.close();
+    vi.advanceTimersByTime(1000);
+    const second = FakeSocket.instances[1]!;
+    second.open();
+    off();
+    second.receive(authResult(true));
+    expect(kept).toHaveBeenCalledTimes(2);
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+});

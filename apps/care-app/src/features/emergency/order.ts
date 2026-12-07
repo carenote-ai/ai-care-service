@@ -27,8 +27,11 @@ const GROUP_ORDER: Record<CardGroup, number> = { DANGER: 0, UNOBSERVED: 1, LYING
  * 도움 요청은 만들 때부터 이 상태이며 ST-010의 "위험 지속(진행 중인 낙상·도움 요청)"에 들어갑니다.
  */
 export function isActiveStatus(status: IncidentStatus): boolean {
-  return status === "NOTIFYING_1ST" || status === "NOTIFYING_2ND" || status === "RECOVERY_PENDING" || status === "ESCALATED_119";
+  return ACTIVE_STATUSES.includes(status);
 }
+
+/** 창에 카드를 두는 상태 전부. `GET /incidents`의 `status` 거르기로 보내 진행 중 사건만 받습니다(#133의 거르기, #240). */
+export const ACTIVE_STATUSES: readonly IncidentStatus[] = ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING", "ESCALATED_119"];
 
 export function cardGroup(detail: IncidentSummary | null): CardGroup {
   if (!detail) return "DANGER";

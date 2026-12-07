@@ -31,6 +31,26 @@ export async function listIncidents(http: Http, query: IncidentListQuery = {}): 
   return { items: page.data, nextCursor: page.meta.nextCursor ?? null };
 }
 
+/** 목록 한 쪽의 최대 건수(공통 규약 "목록은 커서 방식, `limit` 최대 100"). 끝까지 받을 때는 쪽 수를 줄이려고 이 값으로 요청합니다. */
+export const INCIDENT_LIST_MAX_LIMIT = 100;
+
+/**
+ * 조건에 맞는 사건을 커서를 따라 끝까지 받습니다(긴급 창의 진행 중 사건 맞추기, #240). 같은 사건이 쪽 사이에 겹쳐 와도 한 번만 담습니다.
+ * 서버가 같은 커서를 되풀이해 주면 무한히 부르지 않도록 거기서 멈춥니다.
+ */
+export async function listAllIncidents(http: Http, query: Omit<IncidentListQuery, "cursor" | "limit"> = {}): Promise<IncidentListItem[]> {
+  const items = new Map<string, IncidentListItem>();
+  const usedCursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page: IncidentListPage = await listIncidents(http, { ...query, limit: INCIDENT_LIST_MAX_LIMIT, ...(cursor ? { cursor } : {}) });
+    for (const item of page.items) items.set(item.id, item);
+    cursor = page.nextCursor && !usedCursors.has(page.nextCursor) ? page.nextCursor : null;
+    if (cursor) usedCursors.add(cursor);
+  } while (cursor);
+  return [...items.values()];
+}
+
 /** `GET /incidents/{incidentId}` (사건 상세). 사건 ID는 경로에 들어가므로 인코딩해서 붙입니다. */
 export function getIncident(http: Http, incidentId: string): Promise<IncidentSummary> {
   return http.request<IncidentSummary>("GET", `/incidents/${encodeURIComponent(incidentId)}`);

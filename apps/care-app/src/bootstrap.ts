@@ -24,6 +24,9 @@ export async function createRuntimeServices(): Promise<Services> {
       // 사건이 생긴 것을 흉내 냅니다: 브라우저에서 `__careAppMock.incidents.create()`를 부르면 긴급 창이 뜹니다.
       incidents: server.incidents,
       emitPush: server.emitPush,
+      // 실시간 연결 끊김(#240): `dropRealtime()` 뒤에 만든 사건은 알림이 오지 않고, `restoreRealtime()`으로 다시 인증되면 목록과 맞춰 창이 뜹니다.
+      dropRealtime: server.dropRealtime,
+      restoreRealtime: server.restoreRealtime,
       // 조치 저장(#132): `failNextActions(1)`을 부른 뒤 확인 창에서 "확인"을 누르면 저장 실패와 재시도를 볼 수 있고,
       // `failNextActions(1, { recorded: true })`는 서버가 기록한 뒤 응답만 잃는 경우입니다. `actions`는 서버가 기록한 조치입니다.
       failNextActions: server.failNextActions,

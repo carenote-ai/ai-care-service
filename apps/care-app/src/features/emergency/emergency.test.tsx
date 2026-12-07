@@ -1,6 +1,8 @@
 // 이슈 #125 완료 조건을 화면에서 확인합니다: 앱이 켜져 있을 때의 긴급 창(ST-010). 서버(#101)는 mock이고, 메시지 형식은 contracts 그대로입니다.
+// 끝의 "진행 중 사건 다시 맞추기"는 이슈 #240 완료 조건입니다(앱을 열 때와 실시간 연결이 다시 인증될 때 서버 목록과 맞춤).
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryCookieJar } from "../../mocks/mockServer.js";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
 
 const T0 = Date.parse("2026-12-08T05:00:00Z");
@@ -418,7 +420,8 @@ describe("사건을 보지 못하는 경우와 계정이 바뀔 때", () => {
 
   it("로그아웃하고 다른 계정으로 로그인하면 앞 계정의 카드와 배너가 남지 않는다", async () => {
     const { server } = await openAs("TEST-S01");
-    act(() => void server.incidents.create({ recipientName: "앞사람대상" }));
+    let mine!: { isAssigned: boolean };
+    act(() => void (mine = server.incidents.create({ recipientName: "앞사람대상" })));
     await waitFor(() => expect(cards()).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "나중에" }));
     expect(screen.getByRole("button", { name: "진행 중 사건 1건" })).toBeTruthy();
@@ -429,11 +432,215 @@ describe("사건을 보지 못하는 경우와 계정이 바뀔 때", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "로그아웃" }));
     await screen.findByRole("button", { name: "로그인" });
     expect(screen.queryByRole("button", { name: /진행 중 사건/ })).toBeNull();
+    // mock의 사건은 모든 계정에 같이 보이므로, 다음 계정에게는 배정되지 않은 사건으로 바꿉니다(로그인하면 진행 중 사건 목록을 맞추기 때문, #240).
+    mine.isAssigned = false;
     await logIn("TEST-S02");
     await screen.findByRole("heading", { name: "홈" });
     await waitFor(() => expect(server.realtimeSubscribers()).toBeGreaterThan(0));
     expect(screen.queryByRole("button", { name: /진행 중 사건/ })).toBeNull();
     expect(windowEl()).toBeNull();
     expect(screen.queryByText("앞사람대상")).toBeNull();
+  });
+});
+
+describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
+  const banner = (n: number) => screen.findByRole("button", { name: `진행 중 사건 ${n}건` });
+  const waitForListCalls = (server: { requests: Array<{ method: string; path: string }> }, atLeast: number) =>
+    waitFor(() => expect(server.requests.filter((r) => r.method === "GET" && r.path.startsWith("/incidents?")).length).toBeGreaterThanOrEqual(atLeast));
+  const logOut = async () => {
+    act(() => router.navigate!("/me"));
+    fireEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
+    const confirm = await screen.findByRole("dialog", { name: "로그아웃" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "로그아웃" }));
+    await screen.findByRole("button", { name: "로그인" });
+  };
+
+  it("진행 중 사건이 있는 상태에서 로그인하면 소리와 창 없이 카드와 '진행 중 사건 n건' 배너가 보이고, 배너를 누르면 창이 열린다", async () => {
+    const harness = createHarness();
+    harness.server.incidents.create({ silent: true, recipientName: "먼저", dueInSec: 10 });
+    harness.server.incidents.create({ silent: true, recipientName: "나중", dueInSec: 30 });
+    await openAs("TEST-S01", harness);
+    await banner(2);
+    expect(windowEl()).toBeNull();
+    expect(harness.feedback.alerts).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "진행 중 사건 2건" }));
+    await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    await waitFor(() => expect(cards().map((c) => within(c).queryByText(/먼저|나중/)?.textContent)).toEqual(["먼저", "나중"]));
+    expect(harness.feedback.alerts).toBe(0);
+  });
+
+  it("PC 브라우저를 새로 고쳐 앱을 새로 열어도(쿠키로 세션을 이음) 같은 카드와 배너가 보인다", async () => {
+    const cookieJar = createMemoryCookieJar();
+    const first = createHarness({ cookieJar });
+    const view = await openAs("TEST-S01", first);
+    view.unmount();
+    first.server.incidents.create({ silent: true, recipientName: "새로고침" });
+    const reopened = createHarness({ cookieJar, server: first.server });
+    renderApp("/", reopened);
+    await screen.findByRole("heading", { name: "홈" });
+    await banner(1);
+    expect(windowEl()).toBeNull();
+    expect(reopened.feedback.alerts).toBe(0);
+  });
+
+  it("끊긴 사이 생긴 새 사건은 다시 인증된 뒤 소리와 함께 창에 카드로 뜨고, 끊긴 사이 끝난 사건의 카드는 빠진다", async () => {
+    const { server, harness } = await openAs("TEST-S01");
+    let ended = "";
+    act(() => void (ended = server.incidents.create({ recipientName: "끝날사건" }).id));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "나중에" }));
+    expect(harness.feedback.alerts).toBe(1);
+
+    server.dropRealtime();
+    server.incidents.close(ended, "RESOLVED"); // 끊겨 있어 알림이 오지 않습니다
+    server.incidents.create({ recipientName: "끊긴사이" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(windowEl()).toBeNull();
+
+    act(() => server.restoreRealtime());
+    await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(within(cards()[0]!).getByText("끊긴사이")).toBeTruthy();
+    expect(screen.queryByText("끝날사건")).toBeNull();
+    expect(harness.feedback.alerts).toBe(2);
+  });
+
+  it("끊긴 사이 사건이 모두 끝났으면 다시 인증된 뒤 카드가 빠지고 창과 배너가 사라진다", async () => {
+    const { server } = await openAs("TEST-S01");
+    let id = "";
+    act(() => void (id = server.incidents.create({}).id));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    server.dropRealtime();
+    server.incidents.close(id, "DISMISSED");
+    act(() => server.restoreRealtime());
+    await waitFor(() => expect(windowEl()).toBeNull());
+    expect(screen.queryByRole("button", { name: /진행 중 사건/ })).toBeNull();
+  });
+
+  it("끊긴 사이 새 사건이 여럿이어도 소리는 한 번이고, 이미 알던 사건은 다시 소리를 내지 않는다", async () => {
+    const { server, harness } = await openAs("TEST-S01");
+    act(() => void server.incidents.create({ recipientName: "알던사건" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "나중에" }));
+    act(() => server.emitAuthenticated()); // 토큰을 바꿔 다시 인증됐을 뿐 달라진 것이 없음
+    await new Promise((r) => setTimeout(r, 30));
+    expect(harness.feedback.alerts).toBe(1);
+    expect(windowEl()).toBeNull();
+
+    server.dropRealtime();
+    server.incidents.create({ recipientName: "둘째" });
+    server.incidents.create({ recipientName: "셋째" });
+    act(() => server.restoreRealtime());
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(harness.feedback.alerts).toBe(2);
+  });
+
+  it("2차로 넘어와 처음 보는 사건도 끊긴 사이 생긴 것으로 보고 소리와 함께 띄운다", async () => {
+    const { server, harness } = await openAs("TEST-S01");
+    server.dropRealtime();
+    server.incidents.create({ status: "NOTIFYING_2ND", timer: "READ", recipientName: "두번째단계" });
+    act(() => server.restoreRealtime());
+    await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    expect(within(cards()[0]!).getByText("두번째단계")).toBeTruthy();
+    expect(harness.feedback.alerts).toBe(1);
+  });
+
+  it("목록 조회가 실패하면 기존 카드가 그대로 남고, 다음 인증 때 다시 맞춘다", async () => {
+    const { server } = await openAs("TEST-S01");
+    let id = "";
+    act(() => void (id = server.incidents.create({ recipientName: "남는카드" }).id));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    server.dropRealtime();
+    server.incidents.close(id, "RESOLVED");
+    server.failNextLists(1);
+    const before = server.requests.length;
+    act(() => server.restoreRealtime());
+    await waitFor(() => expect(server.requests.slice(before).some((r) => r.path.startsWith("/incidents?"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(within(cards()[0]!).getByText("남는카드")).toBeTruthy();
+    act(() => server.emitAuthenticated());
+    await waitFor(() => expect(windowEl()).toBeNull());
+  });
+
+  it("목록 응답이 늦게 와도 요청 뒤 INCIDENT_UPDATED로 받은 상태를 덮지 않고, 목록에 있던 다른 사건은 더한다", async () => {
+    const { server } = await openAs("TEST-S01");
+    let first = "";
+    act(() => void (first = server.incidents.create({ recipientName: "곧끝남" }).id));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    // 이 시점의 서버 목록: 곧끝남 + 목록에만 있는 사건
+    server.incidents.create({ silent: true, recipientName: "목록에만" });
+    server.holdLists();
+    act(() => server.emitAuthenticated());
+    await waitForListCalls(server, 2);
+    // 목록 요청을 보낸 뒤: 곧끝남은 끝나고(알림으로 카드가 빠짐), 새 사건이 알림으로 옴
+    act(() => server.incidents.close(first, "RESOLVED"));
+    act(() => void server.incidents.create({ recipientName: "요청뒤새사건" }));
+    await waitFor(() => expect(screen.queryByText("곧끝남")).toBeNull());
+    server.releaseLists();
+    await waitFor(() => expect(screen.queryByText("목록에만")).not.toBeNull());
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    // 늦게 온 목록(곧끝남 진행 중, 요청뒤새사건 없음)이 요청 뒤 받은 갱신을 덮지 않는다
+    expect(screen.queryByText("곧끝남")).toBeNull();
+    expect(screen.queryByText("요청뒤새사건")).not.toBeNull();
+  });
+
+  it("맞추는 동안 이미 받은 카드의 상세를 지우지 않고, 열람·도착 보고는 하지 않으며 목록·상세 조회만 한다", async () => {
+    const { server } = await openAs("TEST-S01");
+    act(() => void server.incidents.create({ recipientName: "지키는이름", dueInSec: 30 }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    const before = server.requests.length;
+    server.incidents.holdDetail();
+    act(() => server.emitAuthenticated());
+    await waitFor(() => expect(server.requests.slice(before).some((r) => /^\/incidents\/[^/?]+$/.test(r.path))).toBe(true));
+    await waitFor(() => expect(screen.getAllByText("지키는이름").length).toBeGreaterThan(0));
+    expect(within(cards()[0]!).getByText("지키는이름")).toBeTruthy();
+    await act(async () => server.incidents.releaseDetail());
+    await new Promise((r) => setTimeout(r, 20));
+    const sent = server.requests.slice(before);
+    expect(sent.every((r) => r.method === "GET" && r.path.startsWith("/incidents"))).toBe(true);
+    expect(server.requests.some((r) => r.path.includes("/notifications/"))).toBe(false);
+    expect(server.notificationEvents).toEqual([]);
+  });
+
+  it("로그아웃 뒤에 맞추기 응답이 도착해도 다음 계정의 화면에 앞 계정의 카드·배너가 생기지 않는다", async () => {
+    const harness = createHarness();
+    const mine = harness.server.incidents.create({ silent: true, recipientName: "앞계정사건" });
+    harness.server.holdLists();
+    const { server } = await openAs("TEST-S01", harness);
+    await waitForListCalls(server, 1); // 앞 계정의 목록 응답이 붙들려 있다(내용은 요청 시점 그대로: 앞계정사건 포함)
+    await logOut();
+    mine.isAssigned = false; // 다음 계정에게는 배정되지 않은 사건
+    await logIn("TEST-S02");
+    await screen.findByRole("heading", { name: "홈" });
+    await waitFor(() => expect(server.realtimeSubscribers()).toBeGreaterThan(0));
+    await act(async () => server.releaseLists());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: /진행 중 사건/ })).toBeNull();
+    expect(windowEl()).toBeNull();
+    expect(screen.queryByText("앞계정사건")).toBeNull();
+  });
+
+  it("로그아웃 뒤에 도착한 맞추기 응답은 새 사건이 들어 있어도 소리를 내지 않는다", async () => {
+    const { server, harness } = await openAs("TEST-S01");
+    await new Promise((r) => setTimeout(r, 30)); // 앱을 열 때의 맞추기가 끝나 있음
+    server.incidents.create({ silent: true, recipientName: "늦게옴" });
+    server.holdLists();
+    act(() => server.emitAuthenticated());
+    await waitFor(() => expect(server.requests.filter((r) => r.path.startsWith("/incidents?")).length).toBeGreaterThanOrEqual(3));
+    await logOut();
+    await act(async () => server.releaseLists());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(harness.feedback.alerts).toBe(0);
+    expect(windowEl()).toBeNull();
+  });
+
+  it("보호자는 목록을 받을 수 없어도(mock은 403) 알림으로 받은 카드를 그대로 두고 오류 화면을 만들지 않는다", async () => {
+    const { server } = await openAs("TEST-G01");
+    act(() => void server.incidents.create({ recipientName: "보호대상" }));
+    await screen.findByRole("alertdialog", { name: "확인이 필요합니다" });
+    act(() => server.emitAuthenticated());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByRole("alertdialog", { name: "확인이 필요합니다" })).toBeTruthy();
+    expect(screen.getByText("보호대상")).toBeTruthy();
   });
 });
