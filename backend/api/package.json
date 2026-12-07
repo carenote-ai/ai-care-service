@@ -12,7 +12,8 @@
     "test": "vitest run",
     "start": "node dist/main.js",
     "dev": "tsx watch --env-file=../../infra/local/.env.example src/main.ts",
-    "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate": "tsx --env-file=../../infra/local/.env.example src/db/migrate.ts up",
+    "db:migrate:down": "tsx --env-file=../../infra/local/.env.example src/db/migrate.ts down",
     "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {

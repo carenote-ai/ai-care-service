@@ -1,0 +1,89 @@
+// 7장 4-7 보고서.
+import { DeliveryChannel, DeliveryStatus, ReportAudience, ReportStatus, ReportType } from "@ai-care/contracts";
+import { sql } from "drizzle-orm";
+import { boolean, check, date, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { agencies, users } from "./accounts.js";
+import { baseColumns, ts, values } from "./columns.js";
+import { incidents } from "./incidents.js";
+import { recipients } from "./recipients.js";
+import { ReportAiStatus, ReportRevisionReason } from "./values.js";
+
+/** 보고서. 행을 지우지 않습니다. */
+export const reports = pgTable(
+  "reports",
+  {
+    ...baseColumns(),
+    type: text("type", { enum: values(ReportType) }).notNull(),
+    recipientId: uuid("recipient_id")
+      .notNull()
+      .references(() => recipients.id),
+    /** 일일 리포트의 대상 날짜 */
+    reportDate: date("report_date"),
+    incidentId: uuid("incident_id")
+      .unique("reports_incident_id_key")
+      .references(() => incidents.id),
+    status: text("status", { enum: values(ReportStatus) }).notNull(),
+    /** 판 번호. 재생성하면 1 증가 */
+    revision: integer("revision").notNull().default(1),
+    /** 동시 수정 방지용 번호 */
+    version: integer("version").notNull().default(1),
+    /** 생성 중(`GENERATING`)에는 비어 있습니다. */
+    content: jsonb("content"),
+    aiStatus: text("ai_status", { enum: values(ReportAiStatus) }),
+    modelName: text("model_name"),
+    promptVersion: text("prompt_version"),
+    generationMs: integer("generation_ms"),
+    hasAnomaly: boolean("has_anomaly").notNull().default(false),
+    anomalyReasons: jsonb("anomaly_reasons").notNull().default([]),
+    isTest: boolean("is_test").notNull(),
+    /** 생성 뒤에 그 날짜의 안부확인이 바뀌었는지 */
+    isInputChanged: boolean("is_input_changed").notNull().default(false),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    approvedAt: ts("approved_at"),
+    rejectedAt: ts("rejected_at"),
+    rejectionReason: text("rejection_reason"),
+    rejectionMissingItems: jsonb("rejection_missing_items"),
+    isAgencyPreviewChecked: boolean("is_agency_preview_checked").notNull().default(false),
+    isGuardianPreviewChecked: boolean("is_guardian_preview_checked").notNull().default(false),
+  },
+  (t) => [unique("reports_type_recipient_id_report_date_key").on(t.type, t.recipientId, t.reportDate)],
+);
+
+/** 보고서 판과 수정 내역. */
+export const reportRevisions = pgTable("report_revisions", {
+  ...baseColumns(),
+  reportId: uuid("report_id")
+    .notNull()
+    .references(() => reports.id),
+  revision: integer("revision").notNull(),
+  /** 그 판의 본문 */
+  content: jsonb("content").notNull(),
+  aiDraft: jsonb("ai_draft"),
+  edits: jsonb("edits"),
+  reason: text("reason", { enum: values(ReportRevisionReason) }).notNull(),
+  /** AI이면 null */
+  createdBy: uuid("created_by").references(() => users.id),
+});
+
+/** 전달 기록. 수신자는 `guardian_user_id`와 `agency_id` 가운데 하나입니다. */
+export const reportDeliveries = pgTable(
+  "report_deliveries",
+  {
+    ...baseColumns(),
+    reportId: uuid("report_id")
+      .notNull()
+      .references(() => reports.id),
+    audience: text("audience", { enum: values(ReportAudience) }).notNull(),
+    channel: text("channel", { enum: values(DeliveryChannel) }).notNull(),
+    guardianUserId: uuid("guardian_user_id").references(() => users.id),
+    agencyId: uuid("agency_id").references(() => agencies.id),
+    status: text("status", { enum: values(DeliveryStatus) }).notNull(),
+    /** 기관에 보낸 PDF의 S3 경로 (개인정보 없음) */
+    attachmentStorageKey: text("attachment_storage_key"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    lastError: text("last_error"),
+    deliveredAt: ts("delivered_at"),
+    readAt: ts("read_at"),
+  },
+  () => [check("report_deliveries_target_check", sql`num_nonnulls(guardian_user_id, agency_id) = 1`)],
+);
