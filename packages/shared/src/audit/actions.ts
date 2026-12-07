@@ -1,0 +1,91 @@
+// 감사 로그 동작 코드와 대상 종류 (명세 02 F-OPS-05 표).
+// 명세가 코드 이름을 정한 것은 `DEVICE_EVENT_TOO_OLD`·`DEVICE_EVENT_MISMATCH` 둘뿐입니다(부록 B 241번).
+// 나머지 이름은 표의 동작을 옮긴 `[제안]`이라 팀 확인 전입니다. 이름을 바꿀 때는 이 표만 고칩니다.
+// 동작마다 대상 종류가 하나로 정해져 있어 호출하는 쪽은 대상 ID만 넘깁니다.
+
+export const AUDIT_TARGET_TYPES = ["USER", "RECIPIENT", "DEVICE", "INCIDENT", "REPORT", "SETTINGS"] as const;
+export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
+
+interface ActionSpec {
+  /** 명세 표의 분류 */
+  group: "계정" | "대상자" | "기기" | "사건" | "보고서" | "관리자";
+  targetType: AuditTargetType;
+  /** 사건 대응 화면(`ST-020`)과 자동 신고의 비상 기록 대상. 관리자 화면 동작은 절대 넣지 않습니다. */
+  emergencyFallback?: true;
+}
+
+const SPECS = {
+  // 계정
+  ACCOUNT_APPROVED: { group: "계정", targetType: "USER" },
+  ACCOUNT_REJECTED: { group: "계정", targetType: "USER" },
+  LOGIN_LOCKED: { group: "계정", targetType: "USER" },
+  PASSWORD_RESET: { group: "계정", targetType: "USER" },
+  BACKUP_CODE_ISSUED: { group: "계정", targetType: "USER" },
+  BACKUP_CODE_USED: { group: "계정", targetType: "USER" },
+  ABSENCE_SET: { group: "계정", targetType: "USER" },
+  ABSENCE_CLEARED: { group: "계정", targetType: "USER" },
+  // 대상자
+  RECIPIENT_CREATED: { group: "대상자", targetType: "RECIPIENT" },
+  RECIPIENT_UPDATED: { group: "대상자", targetType: "RECIPIENT" },
+  ASSIGNMENT_CHANGED: { group: "대상자", targetType: "RECIPIENT" },
+  GUARDIAN_LINKED: { group: "대상자", targetType: "RECIPIENT" },
+  GUARDIAN_UNLINKED: { group: "대상자", targetType: "RECIPIENT" },
+  RECIPIENT_ADDRESS_VIEWED: { group: "대상자", targetType: "RECIPIENT" },
+  RECIPIENT_PHONE_REGISTERED: { group: "대상자", targetType: "RECIPIENT" },
+  RECIPIENT_PHONE_DISCONNECTED: { group: "대상자", targetType: "RECIPIENT" },
+  // 기기
+  DEVICE_REGISTERED: { group: "기기", targetType: "DEVICE" },
+  DEVICE_TOKEN_REVOKED: { group: "기기", targetType: "DEVICE" },
+  DEVICE_EVENT_TOO_OLD: { group: "기기", targetType: "DEVICE" },
+  DEVICE_EVENT_MISMATCH: { group: "기기", targetType: "DEVICE" },
+  // 사건
+  INCIDENT_ACTION_RECORDED: { group: "사건", targetType: "INCIDENT" },
+  INCIDENT_RESULT_CLASSIFIED: { group: "사건", targetType: "INCIDENT" },
+  EMERGENCY_CALL_REPORTED: { group: "사건", targetType: "INCIDENT" },
+  EMERGENCY_CALL_ADDRESS_DECRYPTED: { group: "사건", targetType: "INCIDENT", emergencyFallback: true },
+  INCIDENT_ADDRESS_VIEWED: { group: "사건", targetType: "INCIDENT", emergencyFallback: true },
+  INCIDENT_PHONE_VIEWED: { group: "사건", targetType: "INCIDENT", emergencyFallback: true },
+  INCIDENT_LIVE_VIEWED: { group: "사건", targetType: "INCIDENT", emergencyFallback: true },
+  INCIDENT_LIVE_EXTENDED: { group: "사건", targetType: "INCIDENT" },
+  CONTACT_VIEW_EXTENDED: { group: "사건", targetType: "INCIDENT" },
+  // 보고서
+  REPORT_VIEWED: { group: "보고서", targetType: "REPORT" },
+  REPORT_EDITED: { group: "보고서", targetType: "REPORT" },
+  REPORT_APPROVED: { group: "보고서", targetType: "REPORT" },
+  REPORT_REJECTED: { group: "보고서", targetType: "REPORT" },
+  REPORT_DELIVERED: { group: "보고서", targetType: "REPORT" },
+  REPORT_RESENT: { group: "보고서", targetType: "REPORT" },
+  REPORT_QUESTION_ASKED: { group: "보고서", targetType: "REPORT" },
+  // 관리자
+  ADMIN_REPORT_VIEWED: { group: "관리자", targetType: "REPORT" },
+  ADMIN_VISIT_LOG_VIEWED: { group: "관리자", targetType: "RECIPIENT" },
+  ADMIN_SETTINGS_VIEWED: { group: "관리자", targetType: "SETTINGS" },
+} as const satisfies Record<string, ActionSpec>;
+
+export const AUDIT_ACTIONS = Object.keys(SPECS) as AuditAction[];
+export type AuditAction = keyof typeof SPECS;
+
+/** 비상 기록을 쓸 수 있는 동작(사건 대응 화면의 주소·전화번호·실시간 열람, 자동 신고의 주소 복호화). */
+export type EmergencyAuditAction = {
+  [A in AuditAction]: (typeof SPECS)[A] extends { emergencyFallback: true } ? A : never;
+}[AuditAction];
+
+export const EMERGENCY_AUDIT_ACTIONS = AUDIT_ACTIONS.filter(
+  (a): a is EmergencyAuditAction => "emergencyFallback" in SPECS[a],
+);
+
+export function isAuditAction(value: unknown): value is AuditAction {
+  return typeof value === "string" && Object.hasOwn(SPECS, value);
+}
+
+export function isEmergencyAuditAction(value: unknown): value is EmergencyAuditAction {
+  return isAuditAction(value) && "emergencyFallback" in SPECS[value];
+}
+
+export function targetTypeOf(action: AuditAction): AuditTargetType {
+  return SPECS[action].targetType;
+}
+
+export function groupOf(action: AuditAction): ActionSpec["group"] {
+  return SPECS[action].group;
+}
