@@ -20,6 +20,25 @@ export const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
  */
 export const looseObject = z.looseObject;
 
+/**
+ * 앱 버전 `X-App-Version`과 최소 지원 버전·보안 차단 버전 설정 값의 형식 (명세 6장 1, 부록 B 257번).
+ * Android `versionName`의 `주.부.수` 숫자 세 개. APK 파일 이름의 `versionCode`와는 다른 값입니다.
+ */
+export const AppVersion = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+export type AppVersion = z.infer<typeof AppVersion>;
+
+/** 형식이 맞으면 `[주, 부, 수]`, 아니면 `null`. 형식이 아닌 헤더는 헤더가 없는 것으로 봅니다. */
+export function parseAppVersion(value: string | null | undefined): [number, number, number] | null {
+  if (value === null || value === undefined || !AppVersion.safeParse(value).success) return null;
+  const [major, minor, patch] = value.split(".").map(Number) as [number, number, number];
+  return [major, minor, patch];
+}
+
+/** 앞자리부터 숫자로 견줍니다(`1.10.0` > `1.9.0`). `a`가 낮으면 음수, 같으면 0, 높으면 양수. */
+export function compareAppVersion(a: [number, number, number], b: [number, number, number]): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
 /** 요청 헤더 이름 (규약 5-3, 명세 6장 1·3-3). */
 export const HEADERS = {
   /** 앱 셸, 감지 앱, 대상자 폰 앱이 모든 요청에 싣는 자기 버전 (부록 B 110번). */
