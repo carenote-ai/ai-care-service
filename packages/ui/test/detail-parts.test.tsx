@@ -1,0 +1,84 @@
+// #131: 사건 대응·사건 기록 화면에서 쓰려고 더한 부품(ButtonLink, InfoRows, MediaSlot, SplitPane, AppFrame의 wide).
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { AppFrame, ButtonLink, InfoRows, MediaSlot, SplitPane } from "../src/index.js";
+
+afterEach(cleanup);
+
+describe("ButtonLink", () => {
+  it("버튼과 같은 모양의 링크이고 주소를 그대로 쓴다(전화 걸기)", () => {
+    render(<ButtonLink href="tel:119">119에 전화하기</ButtonLink>);
+    const link = screen.getByRole("link", { name: "119에 전화하기" });
+    expect(link.getAttribute("href")).toBe("tel:119");
+    expect(link.className).toContain("krds-btn");
+    expect(link.className).toContain("primary");
+  });
+
+  it("danger는 위험 버튼 모양, secondary·크기·block이 반영된다", () => {
+    render(
+      <>
+        <ButtonLink href="tel:119" variant="danger" size="medium">
+          위험
+        </ButtonLink>
+        <ButtonLink href="tel:010" variant="secondary" size="medium" block>
+          보조
+        </ButtonLink>
+      </>,
+    );
+    expect(screen.getByRole("link", { name: "위험" }).className).toContain("cn-danger");
+    const secondary = screen.getByRole("link", { name: "보조" });
+    expect(secondary.className).toContain("secondary");
+    expect(secondary.className).toContain("medium");
+    expect(secondary.className).toContain("cn-block");
+  });
+});
+
+describe("InfoRows", () => {
+  it("이름과 값을 한 줄씩 보이고 목록 이름이 읽힌다", () => {
+    render(
+      <InfoRows
+        label="대상자 요약"
+        rows={[
+          { label: "성명", value: "홍○○" },
+          { label: "카메라", value: <span>거실</span> },
+        ]}
+      />,
+    );
+    const list = screen.getByLabelText("대상자 요약");
+    expect(within(list).getAllByRole("term").map((el) => el.textContent)).toEqual(["성명", "카메라"]);
+    expect(within(list).getAllByRole("definition").map((el) => el.textContent)).toEqual(["홍○○", "거실"]);
+  });
+});
+
+describe("MediaSlot", () => {
+  it("이름이 붙은 영역에 안내 글자를 담는다", () => {
+    render(<MediaSlot label="낙상 직전 10초">스켈레톤 재생은 준비 중입니다</MediaSlot>);
+    expect(within(screen.getByRole("region", { name: "낙상 직전 10초" })).getByText("스켈레톤 재생은 준비 중입니다")).toBeTruthy();
+  });
+});
+
+describe("SplitPane", () => {
+  it("문서 순서는 primary → side → secondary이고 세 칸 모두 그려진다", () => {
+    const { container } = render(<SplitPane primary={<p>요약</p>} side={<p>재생</p>} secondary={<p>조치</p>} />);
+    expect(container.textContent).toBe("요약재생조치");
+    expect(container.querySelector(".cn-split")).not.toBeNull();
+  });
+
+  it("secondary가 없어도 그려진다", () => {
+    const { container } = render(<SplitPane primary={<p>요약</p>} side={<p>재생</p>} />);
+    expect(container.textContent).toBe("요약재생");
+  });
+});
+
+describe("AppFrame wide", () => {
+  it("wide를 주면 틀에 wide 표시가 붙고, 주지 않으면 붙지 않는다", () => {
+    const { container, rerender } = render(<AppFrame title="사건">본문</AppFrame>);
+    expect(container.querySelector(".cn-shell")!.classList.contains("wide")).toBe(false);
+    rerender(
+      <AppFrame title="사건" wide>
+        본문
+      </AppFrame>,
+    );
+    expect(container.querySelector(".cn-shell")!.classList.contains("wide")).toBe(true);
+  });
+});

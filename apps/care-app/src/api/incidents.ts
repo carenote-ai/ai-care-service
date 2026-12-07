@@ -1,7 +1,29 @@
 import type { Http } from "./client.js";
-import type { IncidentSummary } from "./types.js";
+import type { IncidentDetail, IncidentSummary, NotificationEventRequest, NotificationEventResponse } from "./types.js";
 
 /** `GET /incidents/{incidentId}` (사건 상세). 사건 ID는 경로에 들어가므로 인코딩해서 붙입니다. */
 export function getIncident(http: Http, incidentId: string): Promise<IncidentSummary> {
   return http.request<IncidentSummary>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+}
+
+/** 같은 응답의 담당자용 전체 모양(`ST-020`·`ST-031`). 보호자가 부르면 일부 필드가 빠집니다(명세 06장 3-4). */
+export function getIncidentDetail(http: Http, incidentId: string): Promise<IncidentDetail> {
+  return http.request<IncidentDetail>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+}
+
+/** `POST /notifications/{notificationId}/events` (열람 보고, 명세 06장 3-3). */
+export function reportNotificationEvent(
+  http: Http,
+  notificationId: string,
+  body: NotificationEventRequest,
+): Promise<NotificationEventResponse> {
+  return http.request<NotificationEventResponse>("POST", `/notifications/${encodeURIComponent(notificationId)}/events`, { body });
+}
+
+/**
+ * `POST /incidents/{incidentId}/contact-view-extensions` (조치한 본인의 열람 연장, 명세 03 F-INC-02).
+ * 성공 응답의 모양을 명세가 정하지 않아 읽지 않고, 호출한 쪽이 사건 상세를 다시 받습니다.
+ */
+export function extendContactView(http: Http, incidentId: string): Promise<unknown> {
+  return http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/contact-view-extensions`, { body: {} });
 }

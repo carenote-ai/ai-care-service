@@ -1,7 +1,20 @@
 // 로그인·내 정보 API의 요청·응답 모양.
 // `packages/contracts`에 아직 이 형식이 없어(#82가 서버와 함께 contract PR로 올림) 명세 02 F-AUTH-04·05, 06 2-1에
 // 적힌 필드만 여기에 둡니다. contracts에 올라오면 이 파일의 타입을 contracts의 것으로 바꿉니다(PR 본문 "중간발표 뒤 남은 조건").
-import type { EscalationPhase, IncidentStatus, IncidentType, Role, Step, UserStatus } from "@ai-care/contracts";
+import type {
+  ActionType,
+  CloseMethod,
+  EscalationMode,
+  EscalationPhase,
+  IncidentStatus,
+  IncidentType,
+  PostureSummary,
+  RecheckResult,
+  ReportStatus,
+  Role,
+  Step,
+  UserStatus,
+} from "@ai-care/contracts";
 
 export type TokenDelivery = "BODY" | "COOKIE";
 
@@ -56,4 +69,82 @@ export interface IncidentSummary {
   recipient: { id: string; name: string };
   cameras?: Array<{ deviceId: string; label: string; location: string; isTracking?: boolean }>;
   chain?: { step: Step | null; timer: EscalationPhase | null; dueAt: string | null };
+}
+
+/** 사건 상세가 어느 화면을 여는지: `RESPONSE`는 `ST-020`, `RECORD`는 `ST-031`(명세 06장 3-4). 판단은 서버가 합니다. */
+export type IncidentView = "RESPONSE" | "RECORD";
+
+/**
+ * `GET /incidents/{incidentId}` 응답의 `data`(담당자용, 명세 06장 3-4)로, `ST-020`·`ST-031`이 쓰는 모양입니다.
+ * `packages/contracts`에 사건 상세 형식이 아직 없어 로컬 타입으로 둡니다(#130이 서버와 함께 contract PR로 올리면 그쪽으로 옮김).
+ * 필드 이름과 모양은 명세 그대로이고, 명세가 모양을 정하지 않은 것은 아래 주석에 적었습니다.
+ * `addressDetail`·`phone`은 주소를 열 수 있을 때만 응답에 있습니다(화면이 가리는 것이 아니라 응답에 없는 값입니다).
+ */
+export interface IncidentDetail {
+  id: string;
+  displayNo: string;
+  type: IncidentType;
+  status: IncidentStatus;
+  escalationMode: EscalationMode;
+  isTest: boolean;
+  detectedAt: string;
+  recipient: {
+    id: string;
+    name: string;
+    age: number;
+    gender: "F" | "M";
+    addressRegion: string;
+    addressDetail?: string | null;
+    /** 주소를 풀지 못했으면 참(`addressDetail`은 `null`) */
+    addressError?: boolean;
+    phone?: string | null;
+  };
+  cameras: Array<{ deviceId: string; label: string; location: string; isTracking?: boolean }>;
+  detection: { score: number | null; verification: string; features: Record<string, number | boolean> };
+  chain: {
+    step: Step | null;
+    timer: EscalationPhase | null;
+    dueAt: string | null;
+    recheckResult: RecheckResult | null;
+    observation: { isRealtimeOk: boolean; postureSummary: PostureSummary | null };
+  };
+  guardian: { isAlertEnabled: boolean; readAt: string | null };
+  live: { expiresAt: string | null; isVideoAvailable: boolean } | null;
+  /**
+   * 조치. 명세 3-4의 예시에는 `null`만 있고 3-2 응답에는 `actedBy`(사용자 ID)만 있어, 화면의 "○○님이"에 쓸 이름 `actedByName`은
+   * 이 앱의 가정입니다(PR 본문 "명세와 다른 곳").
+   */
+  action: { id: string; actionType: ActionType; actedBy: string; actedByName?: string | null; actedAt: string } | null;
+  /** 결과 분류. 모양을 명세가 정하지 않아 화면은 읽지 않습니다. */
+  outcome: unknown;
+  /** 종료 수단과 이어진 새 사건 번호. 끝낸 사람의 필드 이름은 명세가 정하지 않아 읽지 않습니다. */
+  close: { closeMethod: CloseMethod; linkedIncidentId: string | null } | null;
+  emergencyCall: { isAccepted: boolean; acceptedAt: string | null } | null;
+  lateBySec: number | null;
+  resumedAt: string | null;
+  /** 1·2차 담당자 이름(v0.15 `[제안]`, 부록 B 198번) */
+  assignees?: Array<{ order: 1 | 2; name: string }>;
+  /** 사건 보고서(v0.15 `[제안]`, 부록 B 231번). 없으면 `null` */
+  report?: { id: string; status: ReportStatus } | null;
+  myPermissions: {
+    canAct: boolean;
+    canExtendLive: boolean;
+    view: IncidentView;
+    /** 대응 중일 때 주소가 보이는 마지막 시각. 아니면 `null` */
+    contactViewUntil: string | null;
+    canExtendContactView: boolean;
+  };
+}
+
+/** `POST /notifications/{notificationId}/events` 요청(명세 06장 3-3). 로그인한 앱은 `ackToken`을 싣지 않습니다. */
+export interface NotificationEventRequest {
+  status: "DELIVERED" | "READ";
+  occurredAt: string;
+}
+
+/** `POST /notifications/{notificationId}/events` 응답의 `data` */
+export interface NotificationEventResponse {
+  notificationId: string;
+  status: "DELIVERED" | "READ";
+  incident: { id: string; isActive: boolean };
 }

@@ -1,0 +1,217 @@
+import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, MediaSlot, SplitPane, TimerBar, formatKstTime } from "@ai-care/ui";
+import { useState } from "react";
+import type { IncidentDetail } from "../../api/index.js";
+import {
+  TYPE_LABEL,
+  actionPanel,
+  cameraLines,
+  contactViewRemaining,
+  featureRows,
+  genderLabel,
+  relativeAgo,
+  scoreEvidence,
+  statusBands,
+  stepLabel,
+  timerInfo,
+  type ActionButtonKey,
+} from "../../features/incident/view.js";
+import { ActionButtons } from "./ActionButtons.js";
+
+export interface IncidentResponseProps {
+  detail: IncidentDetail;
+  /** 앱의 지금 시각(밀리초). 남은 시간과 "3분 전" 표시에만 씁니다. */
+  nowMs: number;
+  onBack: () => void;
+  /** 이 사건 말고 진행 중인 사건 수. 있으면 위쪽에 "다른 사건 n건" 띠를 보입니다. */
+  otherIncidentCount: number;
+  onShowOtherIncidents: () => void;
+  /** 최신 상태를 받지 못해 마지막으로 받은 내용을 보이는 중 */
+  isStale: boolean;
+  /** 열람 연장 */
+  onExtendContactView: () => void;
+  isExtending: boolean;
+  extendFailed: boolean;
+  /** 조치 버튼을 눌렀을 때(#132) */
+  onSelectAction?: (key: ActionButtonKey) => void;
+}
+
+/** 남은 시간 막대의 비율. 서버가 한 단계의 전체 시간을 주지 않아, 이 마감을 처음 본 때의 남은 시간을 100%로 둡니다(막대는 꾸밈). */
+function useCountdownRatio(dueMs: number | null, nowMs: number): number {
+  const [base, setBase] = useState<{ dueMs: number; total: number } | null>(null);
+  if (dueMs !== null && base?.dueMs !== dueMs) setBase({ dueMs, total: Math.max(1000, dueMs - nowMs) });
+  if (dueMs === null || base === null || base.dueMs !== dueMs) return 1;
+  return Math.max(0, dueMs - nowMs) / base.total;
+}
+
+/**
+ * ST-020 사건 대응 (명세 05장). 위쪽 정보, 남은 시간, 체인 상태 띠, 대상자 요약, 의심 점수, 보호자 상태, 조치 버튼 자리입니다.
+ * 버튼 동작(#132), 스켈레톤 재생(플레이어가 저장소에 없음), 실시간 영역(#184·#185), "상태를 볼 수 없음"(#129)은 이 화면에 없습니다.
+ */
+export function IncidentResponse(props: IncidentResponseProps) {
+  const { detail, nowMs, onBack, otherIncidentCount, onShowOtherIncidents, isStale } = props;
+  const time = (iso: string) => formatKstTime(iso);
+  const timer = timerInfo(detail, nowMs);
+  const ratio = useCountdownRatio(timer?.dueMs ?? null, nowMs);
+  const bands = statusBands(detail, time);
+  const panel = actionPanel(detail, time);
+  const remaining = contactViewRemaining(detail, nowMs);
+  const { recipient } = detail;
+  const step = stepLabel(detail);
+  const cameras = cameraLines(detail);
+  const features = featureRows(detail.detection.features);
+  const evidence = scoreEvidence(detail.detection.features);
+
+  const addressText = recipient.addressError
+    ? "주소를 불러오지 못했습니다"
+    : [recipient.addressRegion, recipient.addressDetail].filter(Boolean).join(" ");
+
+  return (
+    <AppFrame
+      wide
+      title="사건 대응"
+      onBack={onBack}
+      banner={
+        otherIncidentCount > 0 ? <EmergencyBand onClick={onShowOtherIncidents}>다른 사건 {otherIncidentCount}건</EmergencyBand> : undefined
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="danger" appearance="solid" size="large">
+          {TYPE_LABEL[detail.type]}
+        </Badge>
+        {step ? (
+          <Badge tone={detail.status === "ESCALATED_119" ? "danger" : "information"} size="large">
+            {step}
+          </Badge>
+        ) : null}
+        {detail.isTest ? (
+          <Badge tone="gray" size="large">
+            테스트
+          </Badge>
+        ) : null}
+      </div>
+
+      {isStale ? <Alert tone="warning">최신 상태를 불러오지 못했습니다. 마지막으로 받은 내용을 보여 줍니다.</Alert> : null}
+
+      {timer ? <TimerBar ratio={ratio} label={timer.label} hint={timer.hint} /> : null}
+
+      {bands.map((band) => (
+        <Alert key={band.id} tone={band.tone}>
+          <div className="flex flex-col gap-3">
+            <span>{band.text}</span>
+            {band.call ? (
+              <ButtonLink href="tel:119" variant="danger" size="medium">
+                119에 전화하기
+              </ButtonLink>
+            ) : null}
+          </div>
+        </Alert>
+      ))}
+
+      <SplitPane
+        primary={
+          <>
+            <Card title="대상자" titleAs="h2">
+              <InfoRows
+                label="대상자 요약"
+                rows={[
+                  { label: "성명", value: <strong className="text-fg-strong">{recipient.name}</strong> },
+                  { label: "나이·성별", value: `${recipient.age}세 ${genderLabel(recipient.gender)}`.trim() },
+                  {
+                    label: "카메라",
+                    value: (
+                      <>
+                        {cameras.map((c) => (
+                          <div key={c.label}>
+                            {c.label}
+                            {c.isTracking ? " (지금 좌표가 잡힘)" : ""}
+                          </div>
+                        ))}
+                      </>
+                    ),
+                  },
+                  { label: "감지", value: `${time(detail.detectedAt)} (${relativeAgo(detail.detectedAt, nowMs)})` },
+                  { label: "주소", value: addressText },
+                ]}
+              />
+              {recipient.phone ? (
+                <ButtonLink href={`tel:${recipient.phone}`} variant="secondary" size="medium">
+                  전화 걸기
+                </ButtonLink>
+              ) : null}
+            </Card>
+
+            <Card title="의심 점수" titleAs="h2">
+              {detail.type === "HELP_REQUEST" ? (
+                <p>도움 요청 버튼을 눌렀습니다</p>
+              ) : detail.detection.score !== null ? (
+                <>
+                  <p className="text-heading font-bold text-fg-strong">의심 점수 {detail.detection.score}점</p>
+                  {evidence ? <p className="text-fg-subtle">{evidence}</p> : null}
+                  {features.length > 0 ? (
+                    <details>
+                      <summary className="cursor-pointer text-fg-primary">측정값 보기</summary>
+                      <div className="pt-3">
+                        <InfoRows label="특징별 측정값" rows={features.map((row) => ({ label: row.label, value: row.value }))} />
+                      </div>
+                    </details>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-fg-subtle">점수를 받지 못했습니다</p>
+              )}
+            </Card>
+          </>
+        }
+        side={
+          // 직전 10초 스켈레톤 플레이어 자리. 저장소에 플레이어가 아직 없어 자리만 둡니다(PR 본문 "중간발표 뒤 남은 조건").
+          <MediaSlot label="낙상 직전 10초">
+            <strong className="text-heading text-fg-strong">낙상 직전 10초</strong>
+            <span>스켈레톤 재생은 준비 중입니다</span>
+          </MediaSlot>
+        }
+        secondary={
+          <>
+            {detail.guardian.isAlertEnabled ? (
+              <Card title="보호자" titleAs="h2">
+                <p>{detail.guardian.readAt ? `보호자 확인함 ${time(detail.guardian.readAt)}` : "보호자 미확인"}</p>
+              </Card>
+            ) : null}
+
+            {panel.viewOnly ? (
+              <Alert tone="info" title="1·2차 담당자가 아니어서 조치할 수 없습니다">
+                {detail.assignees && detail.assignees.length > 0 ? (
+                  <ul>
+                    {[...detail.assignees]
+                      .sort((a, b) => a.order - b.order)
+                      .map((a) => (
+                        <li key={a.order}>
+                          {a.order}차 담당자 {a.name}
+                        </li>
+                      ))}
+                  </ul>
+                ) : null}
+              </Alert>
+            ) : null}
+
+            {panel.actedText ? (
+              <Alert tone="info">
+                <div className="flex flex-col gap-3">
+                  <span>{panel.actedText}</span>
+                  {remaining ? <span className="font-bold">{remaining}</span> : null}
+                  {detail.myPermissions.canExtendContactView ? (
+                    <Button variant="secondary" size="medium" onClick={props.onExtendContactView} disabled={props.isExtending}>
+                      30분 연장
+                    </Button>
+                  ) : null}
+                  {props.extendFailed ? <span role="alert">시간을 늘리지 못했습니다. 잠시 뒤 다시 시도해 주세요.</span> : null}
+                </div>
+              </Alert>
+            ) : null}
+
+            <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
+          </>
+        }
+      />
+    </AppFrame>
+  );
+}

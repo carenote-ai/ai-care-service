@@ -31,6 +31,9 @@ async function openAs(loginId: string, harness = createHarness()) {
   return { ...view, harness, server: harness.server };
 }
 
+/** ST-020이 열렸는지: 사건 화면의 제목 줄(받는 중 "사건", 받은 뒤 "사건 대응"). 사건 화면 자체의 시험은 features/incident에 있습니다(#131). */
+const incidentScreen = () => screen.findByRole("heading", { name: /^사건( 대응)?$/ });
+
 const windowEl = () => screen.queryByRole("alertdialog", { name: "긴급 알림" });
 const cards = () => within(screen.getByRole("alertdialog", { name: "긴급 알림" })).getAllByRole("article");
 
@@ -179,7 +182,7 @@ describe("확인하기", () => {
     });
     await waitFor(() => expect(cards()).toHaveLength(2));
     fireEvent.click(within(cards()[0]!).getByRole("button", { name: "확인하기" }));
-    expect(await screen.findByText("ST-020 사건 대응")).toBeTruthy();
+    expect(await incidentScreen()).toBeTruthy();
     expect(windowEl()).toBeNull();
     // ST-020을 떠난다(뒤로 가기)
     act(() => router.navigate!("/cw"));
@@ -192,7 +195,7 @@ describe("확인하기", () => {
     act(() => void server.incidents.create({ recipientName: "첫째", dueInSec: 10 }));
     await waitFor(() => expect(cards()).toHaveLength(1));
     fireEvent.click(within(cards()[0]!).getByRole("button", { name: "확인하기" }));
-    await screen.findByText("ST-020 사건 대응");
+    await incidentScreen();
     // 첫째 사건 화면에 있는 동안 새 사건이 와서 창이 다시 뜬다
     act(() => void server.incidents.create({ recipientName: "둘째", dueInSec: 30 }));
     await waitFor(() => expect(cards()).toHaveLength(2));
@@ -210,7 +213,7 @@ describe("확인하기", () => {
     act(() => void server.incidents.create({}));
     await waitFor(() => expect(cards()).toHaveLength(1));
     fireEvent.click(within(cards()[0]!).getByRole("button", { name: "확인하기" }));
-    await screen.findByText("ST-020 사건 대응");
+    await incidentScreen();
     act(() => router.navigate!("/cw"));
     await screen.findByRole("heading", { name: "홈" });
     expect(windowEl()).toBeNull();
@@ -324,7 +327,7 @@ describe("상세를 받지 못해도 놓치지 않는다", () => {
     // 이름·위치를 모르므로 보이지 않고, 글자로 알린다
     expect(within(card).getByText("사건 정보를 불러오지 못했습니다")).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "확인하기" }));
-    expect(await screen.findByText("ST-020 사건 대응")).toBeTruthy();
+    expect(await incidentScreen()).toBeTruthy();
     expect(id).not.toBe("");
   });
 });

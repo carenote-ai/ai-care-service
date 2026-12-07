@@ -6,6 +6,7 @@ import { createSeenNotifications, type SeenNotifications } from "../../push/inde
 import type { IncidentUpdate } from "../../realtime/index.js";
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
+import { EmergencyControlsContext, type EmergencyControls } from "./EmergencyContext.js";
 import { EmergencyWindow } from "./EmergencyWindow.js";
 import { isActiveStatus, type EmergencyCard } from "./order.js";
 
@@ -97,6 +98,8 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   const latestRequest = useRef(new Map<string, number>());
   const requestSeq = useRef(0);
   const arrived = useRef(false);
+  /** 푸시로 받은 알림 ID. "확인하기"로 사건 화면에 들어갈 때 넘겨, 화면이 열람(READ)을 그 알림으로 보고하게 합니다(명세 03 F-NTF-03). */
+  const notificationIds = useRef(new Map<string, string>());
 
   useEffect(() => {
     mounted.current = true;
@@ -167,6 +170,7 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
         return;
       }
       if (!incidentId) return;
+      notificationIds.current.set(incidentId, notificationId);
       known.current.add(incidentId);
       latestStatus.current.delete(incidentId);
       feedback.alert();
@@ -194,7 +198,8 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       const already = location.pathname === path;
       arrived.current = already;
       dispatch({ type: "view", incidentId });
-      if (!already) navigate(path);
+      const notificationId = notificationIds.current.get(incidentId);
+      if (!already) navigate(path, notificationId ? { state: { notificationId } } : undefined);
     },
     [incidentPath, navigate, location.pathname],
   );
@@ -210,8 +215,13 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
     }
   }, [viewing, location.pathname, incidentPath]);
 
+  const controls = useMemo<EmergencyControls>(
+    () => ({ activeIncidentIds: state.cards.map((c) => c.incidentId), showWindow: () => dispatch({ type: "reopen" }) }),
+    [state.cards],
+  );
+
   return (
-    <>
+    <EmergencyControlsContext.Provider value={controls}>
       {state.notice ? (
         <NoticeStrip label="일반 알림" onClose={() => dispatch({ type: "notice", on: false })}>
           새 알림이 있습니다
@@ -230,6 +240,6 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
         onConfirm={confirm}
         onLater={() => dispatch({ type: "later" })}
       />
-    </>
+    </EmergencyControlsContext.Provider>
   );
 }
