@@ -27,6 +27,8 @@ export const SEED_IDS = {
   devices: { bedroom: id("50000000", 1), livingRoom: id("50000000", 2), simulator: id("50000000", 3) },
   visitLogs: { visit: id("60000000", 1), phone: id("60000000", 2) },
   incidents: { resolved: id("70000000", 1), dismissed: id("70000000", 2) },
+  // 지난 사건 둘이 감지된 카메라(`incident_devices`)의 행 ID. 이 표에는 유일 제약이 없어 고정 ID로 두 번 넣기를 막습니다(#280).
+  incidentDevices: { resolved: id("71100000", 1), dismissed: id("71100000", 2) },
   reports: { daily: id("80000000", 1), incident: id("80000000", 2) },
 } as const;
 
