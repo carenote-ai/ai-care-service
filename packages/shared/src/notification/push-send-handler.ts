@@ -1,0 +1,157 @@
+import type { Step } from "@ai-care/contracts";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { incidents, notificationEvents, notifications } from "../db/schema/index.js";
+import type { Logger } from "../logger.js";
+import type { MessageHandler } from "../queue/consumer.js";
+import type { OutboxDatabase } from "../queue/outbox.js";
+import { safeFailReason, type DispatchResult, type NotificationDispatcher } from "./dispatcher.js";
+
+// `PUSH_SEND` 처리 (명세 F-ESC-01 1~4번, F-NTF-01 7번, F-NTF-02, 06장 4, 이슈 #102).
+//   ① 발송기가 요청을 받음  ② 트랜잭션 하나로 알림 `SENT`와 중복 방지 키 저장  ③ 메시지 삭제
+// ①과 ②를 잇는 일(키 확인·키 저장·삭제)은 `processQueueMessage`가 하고, 이 처리기는 ①과 ②의 업무 기록을 맡습니다.
+// 1차 담당자와 보호자는 각자 다른 `PUSH_SEND` 메시지라, 보호자 발송이 실패해도 1차 처리는 영향을 받지 않습니다(F-ESC-01 4번).
+// 확인 타이머는 여기서 등록하지 않습니다. 사건을 만드는 트랜잭션(#100)에서 이미 등록돼 있고(#103), 발송 성공 시각부터 재지 않습니다.
+
+export type PushSendResult =
+  /** 발송기가 받았습니다. */
+  | { kind: "ACCEPTED"; acceptedAt: Date; step: Step | null; incidentId: string | null }
+  /** 알림이 이미 `QUEUED`가 아닙니다(발송기가 받은 뒤 `SENT`만 저장되지 못했던 메시지를 앱이 이미 `DELIVERED`·`READ`로 올린 경우 등). 다시 보내지 않고 키만 저장합니다. */
+  | { kind: "ALREADY_SENT" };
+
+export interface PushSendHandlerDeps {
+  db: OutboxDatabase;
+  dispatcher: NotificationDispatcher;
+  logger: Logger;
+  /** 발송기 응답을 기다리는 시간. `config.alert.fcm_timeout_sec` */
+  dispatchTimeoutSec: number;
+}
+
+/** 발송에 실패했습니다. 던지면 `processQueueMessage`가 키를 기록하지 않고 메시지를 지우지 않습니다(다시 보이고, 3번째 수신 뒤 DLQ). */
+export class PushDispatchError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "PushDispatchError";
+  }
+}
+
+export class NotificationNotFoundError extends Error {
+  constructor() {
+    super("알림 행을 찾을 수 없습니다");
+    this.name = "NotificationNotFoundError";
+  }
+}
+
+/** 감지 이벤트 전송 시각(`sentAt`)부터 발송기가 받은 시각까지(ms). 전송 시각이 없으면 null. 감지 폰 시계가 틀리면 값도 틀립니다(허용 차이 `device.clock_skew_max_sec`). */
+export function firstNotifyLatencyMs(deviceSentAt: Date | null, acceptedAt: Date): number | null {
+  return deviceSentAt === null ? null : acceptedAt.getTime() - deviceSentAt.getTime();
+}
+
+async function dispatchWithTimeout(
+  dispatcher: NotificationDispatcher,
+  request: Parameters<NotificationDispatcher["dispatch"]>[0],
+  timeoutSec: number,
+): Promise<DispatchResult> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<DispatchResult>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false, error: "DISPATCH_TIMEOUT" }), timeoutSec * 1000);
+  });
+  const call = dispatcher.dispatch(request).catch((): DispatchResult => ({ ok: false, error: "DISPATCH_ERROR" }));
+  try {
+    return await Promise.race([call, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler<PushSendResult> {
+  const { db, dispatcher, logger } = deps;
+
+  return {
+    async execute(message) {
+      if (message.type !== "PUSH_SEND") {
+        throw new Error("PUSH_SEND가 아닌 메시지");
+      }
+      const { notificationId, step, target } = message.payload;
+      const [row] = await db
+        .select({
+          userId: notifications.userId,
+          type: notifications.type,
+          channel: notifications.channel,
+          incidentId: notifications.incidentId,
+          status: notifications.status,
+          deviceSentAt: incidents.deviceSentAt,
+        })
+        .from(notifications)
+        .leftJoin(incidents, eq(incidents.id, notifications.incidentId))
+        .where(eq(notifications.id, notificationId))
+        .limit(1);
+      if (!row) {
+        throw new NotificationNotFoundError();
+      }
+      const fields = { traceId: message.traceId, notificationId, ...(row.incidentId ? { incidentId: row.incidentId } : {}) };
+      if (row.status !== "QUEUED") {
+        // FCM이 받은 알림은 다시 보내지 않습니다(F-NTF-02 6번).
+        logger.info("이미 발송된 알림이라 다시 보내지 않음", { ...fields, status: row.status });
+        return { kind: "ALREADY_SENT" };
+      }
+
+      const result = await dispatchWithTimeout(
+        dispatcher,
+        {
+          notificationId,
+          type: row.type,
+          channel: row.channel,
+          step,
+          target,
+          userId: row.userId,
+          incidentId: row.incidentId,
+          traceId: message.traceId,
+        },
+        deps.dispatchTimeoutSec,
+      );
+      if (!result.ok) {
+        const reason = safeFailReason(result.error);
+        logger.warn("알림 발송 실패, 다시 시도하게 둠", { ...fields, reason, target, ...(step !== null ? { step } : {}) });
+        try {
+          await db
+            .update(notifications)
+            .set({ retryCount: sql`${notifications.retryCount} + 1`, failReason: reason })
+            .where(and(eq(notifications.id, notificationId), eq(notifications.status, "QUEUED")));
+        } catch {
+          // 실패 기록을 남기지 못해도 메시지는 다시 보입니다.
+        }
+        throw new PushDispatchError(reason);
+      }
+
+      // 지표(#102 할 일 7, 01장 8): 감지 이벤트 전송 시각 → 발송기가 받은 시각. 1차 담당자 알림에만 잽니다.
+      const latencyMs = step === 1 ? firstNotifyLatencyMs(row.deviceSentAt, result.acceptedAt) : null;
+      logger.info("알림 발송기가 받음", { ...fields, target, ...(step !== null ? { step } : {}), ...(latencyMs !== null ? { firstNotifyLatencyMs: latencyMs } : {}) });
+      return { kind: "ACCEPTED", acceptedAt: result.acceptedAt, step, incidentId: row.incidentId };
+    },
+
+    async commit(tx, message, result) {
+      if (message.type !== "PUSH_SEND" || result.kind === "ALREADY_SENT") {
+        return;
+      }
+      const { notificationId } = message.payload;
+      // 조건부 업데이트: 그 사이 앱이 `DELIVERED`·`READ`로 올렸으면 `SENT`로 되돌리지 않습니다.
+      await tx
+        .update(notifications)
+        .set({ status: "SENT" })
+        .where(and(eq(notifications.id, notificationId), eq(notifications.status, "QUEUED")));
+      // 같은 상태는 처음 시각만 남깁니다(7장 `notification_events`).
+      await tx
+        .insert(notificationEvents)
+        .values({ notificationId, status: "SENT", occurredAt: result.acceptedAt, source: "WORKER" })
+        .onConflictDoNothing();
+      // 사건의 단계별 알림 시각. 처음 받은 시각만 남깁니다. 타이머의 기준이 아닙니다(마감은 단계에 들어갈 때 이미 정해짐).
+      if (result.step !== null && result.incidentId !== null) {
+        const column = result.step === 1 ? incidents.step1NotifiedAt : incidents.step2NotifiedAt;
+        await tx
+          .update(incidents)
+          .set(result.step === 1 ? { step1NotifiedAt: result.acceptedAt } : { step2NotifiedAt: result.acceptedAt })
+          .where(and(eq(incidents.id, result.incidentId), isNull(column)));
+      }
+    },
+  };
+}

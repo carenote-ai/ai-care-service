@@ -4,12 +4,14 @@ import { loadConfig } from "../config/load.js";
 import type { DetectionConfig } from "../config/schema.js";
 import * as schema from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
-import { createOutbox, type Outbox } from "./outbox.js";
+import { createOutbox, type Outbox, type OutboxDatabase } from "./outbox.js";
 import { createSqsClient, createSqsGateway, readSqsEnv, type SqsGateway } from "./sqs.js";
 
 export interface OutboxRuntime {
   outbox: Outbox;
   sqs: SqsGateway;
+  /** 아웃박스가 쓰는 DB 연결. 워커가 같은 연결을 재사용합니다. `close()`가 닫습니다. */
+  db: OutboxDatabase;
   /** 재발송을 멈추고 연결을 닫습니다. */
   close(): Promise<void>;
 }
@@ -35,11 +37,13 @@ export function startOutboxRuntime(options: {
   pool.on("error", () => undefined);
   const client = createSqsClient(sqsEnv);
   const sqs = createSqsGateway({ client, urls: sqsEnv.urls, publishTimeoutSec: config.outbox.publish_timeout_sec });
-  const outbox = createOutbox({ db: drizzle(pool, { schema }), sqs, config: config.outbox, logger: options.logger });
+  const db = drizzle(pool, { schema });
+  const outbox = createOutbox({ db, sqs, config: config.outbox, logger: options.logger });
   const republisher = outbox.startRepublisher();
   return {
     outbox,
     sqs,
+    db,
     async close() {
       await republisher.stop();
       client.destroy();

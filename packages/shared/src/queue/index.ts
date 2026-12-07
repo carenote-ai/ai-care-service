@@ -8,6 +8,15 @@ export {
   type QueueName,
 } from "./constants.js";
 export {
+  createHandlerRegistry,
+  pollQueueOnce,
+  startQueueConsumer,
+  UnhandledMessageTypeError,
+  type ConsumerLoopDeps,
+  type HandlerRegistry,
+  type QueueConsumer,
+} from "./consumer-loop.js";
+export {
   parseQueueMessage,
   processQueueMessage,
   type MessageHandler,

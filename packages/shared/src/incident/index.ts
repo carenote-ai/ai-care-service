@@ -6,6 +6,7 @@ export { kstDateKey, kstTimeLabel } from "./kst.js";
 export { lockRecipientIncidents } from "./locks.js";
 export {
   INCIDENT_NOTIFICATION_TEMPLATES,
+  INCIDENT_NOTIFICATION_TYPES,
   renderIncidentNotification,
   type IncidentNotificationContext,
   type IncidentNotificationTemplate,
