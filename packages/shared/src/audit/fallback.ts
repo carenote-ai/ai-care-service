@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import type { DetectionConfig } from "../config/index.js";
 import { AuditActorType } from "../db/schema/values.js";
 import type { Logger } from "../logger.js";
 import { type EmergencyAuditAction, isEmergencyAuditAction } from "./actions.js";
@@ -12,6 +13,7 @@ import { type AuditEntryInput, type AuditLog, AuditInputError, toAuditRow } from
 // - 권한 검사가 실패하면 예외를 그대로 던집니다. 비상 기록으로 우회해 보여 주지 않습니다.
 // - 관리자 화면의 동작은 비상 기록을 쓸 수 없습니다(`EmergencyAuditAction`에 없음). 저장이 실패하면 그대로 실패합니다.
 // - 사건 진행 중과 조치 뒤 60분(연장 포함)에만 쓰는 것은 부르는 쪽(서비스 계층)이 정합니다.
+// - 비상 기록이 남으면 `onFallback`을 한 번 부릅니다(운영 알림은 `fallback-alert.ts`). 기다리지 않고, 실패해도 결과는 그대로입니다.
 
 /** 서버 로그의 `msg`. 비상 기록 줄을 찾는 고정 표시입니다. */
 export const AUDIT_FALLBACK = "AUDIT_FALLBACK";
@@ -19,6 +21,17 @@ export const AUDIT_FALLBACK = "AUDIT_FALLBACK";
 export interface EmergencyAuditEntry
   extends Omit<AuditEntryInput, "action" | "result" | "eventId" | "occurredAt" | "late"> {
   action: EmergencyAuditAction;
+}
+
+/** 비상 기록이 남을 때 `onFallback`이 받는 값. 개인정보와 "누가·무슨 동작"은 담지 않고 번호와 결과만 있습니다. */
+export interface AuditFallbackInfo {
+  eventId: string;
+  /** 사건 번호(비상 기록 동작의 대상은 모두 사건입니다) */
+  targetId: string | null;
+  /** 저장이 실패했는지(`FAILED`), 제한 시간 안에 끝나지 않았는지(`TIMEOUT`) */
+  outcome: "FAILED" | "TIMEOUT";
+  occurredAt: Date;
+  traceId: string | null;
 }
 
 export interface WithEmergencyAuditOptions<T> {
@@ -34,7 +47,20 @@ export interface WithEmergencyAuditOptions<T> {
   authorize: () => void | Promise<void>;
   /** 보여 줄 값을 만드는 동작(주소 복호화 등). 던지면 보여 줄 것이 없으므로 저장 없이 그대로 던집니다. */
   run: () => T | Promise<T>;
+  /**
+   * 비상 기록이 남을 때 한 번 부릅니다(운영 알림 등, `createFallbackOpsAlert`). 기다리지 않습니다:
+   * 늦거나 끝나지 않거나 던져도 `run`의 결과는 그대로 돌아오고, 처리 실패는 값 없이 경고 로그로만 남습니다.
+   */
+  onFallback?: (info: AuditFallbackInfo) => void | Promise<void>;
   now?: () => Date;
+}
+
+/** 설정에서 읽은 값을 이 함수가 받는 모양으로 바꿉니다. 부르는 쪽(#130 등)이 `timeoutMs`와 알림 간격에 씁니다. */
+export function emergencyAuditPolicyFromConfig(config: Pick<DetectionConfig, "audit">): { timeoutMs: number; alertIntervalMin: number } {
+  return {
+    timeoutMs: config.audit.fallback_save_timeout_sec * 1000,
+    alertIntervalMin: config.audit.fallback_alert_interval_min,
+  };
 }
 
 type SaveOutcome = "SAVED" | "FAILED" | "TIMEOUT";
@@ -84,8 +110,27 @@ export async function withEmergencyAudit<T>(options: WithEmergencyAuditOptions<T
       targetId: entry.targetId ?? null,
       occurredAt: occurredAt.toISOString(),
     });
+    if (options.onFallback) {
+      notifyWithoutWaiting(options.onFallback, logger, {
+        eventId,
+        targetId: entry.targetId ?? null,
+        outcome: outcome === "TIMEOUT" ? "TIMEOUT" : "FAILED",
+        occurredAt,
+        traceId: entry.traceId ?? null,
+      });
+    }
   }
   return value;
+}
+
+/** 기다리지 않고 부릅니다. 던지거나 거절해도 호출한 쪽의 결과를 바꾸지 않습니다. 오류 문구는 값이 들었을 수 있어 옮기지 않습니다. */
+function notifyWithoutWaiting(onFallback: NonNullable<WithEmergencyAuditOptions<unknown>["onFallback"]>, logger: Logger, info: AuditFallbackInfo): void {
+  const warn = () => logger.warn("비상 기록 알림 처리에 실패함", { traceId: info.traceId ?? undefined, eventId: info.eventId });
+  try {
+    Promise.resolve(onFallback(info)).catch(warn);
+  } catch {
+    warn();
+  }
 }
 
 // ---- 비상 기록 줄 읽기 (옮기기 스크립트가 씁니다) ----
