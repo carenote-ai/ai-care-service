@@ -12,6 +12,8 @@ const envSchema = z.object({
   AUTH_JWT_SECRET: z.string().min(1).optional(),
   // 갱신 토큰 쿠키로 부르는 요청의 `Origin` 허용 목록(쉼표로 나눔, 명세 부록 B 234·236번, #82). 없으면 쿠키로 부르는 요청은 모두 거절합니다.
   WEB_ORIGINS: z.string().optional(),
+  // 실시간(WebSocket) 서버 여러 대 사이의 전달과 좌표 보관(인프라 이름 `REDIS_URL`, Valkey). 없으면 이 프로세스 안 메모리로 대신하고 서버 1대로만 씁니다(#101).
+  REDIS_URL: z.string().min(1).optional(),
 });
 
 export type ApiEnv = z.infer<typeof envSchema>;

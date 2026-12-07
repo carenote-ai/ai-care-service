@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { DeviceEvent, idempotencyKey, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION, type FallDetectedEvent } from "@ai-care/contracts";
+import {
+  DeviceEvent,
+  idempotencyKey,
+  LANDMARK_MODEL,
+  SKELETON_SCHEMA_VERSION,
+  type FallDetectedEvent,
+  type IncidentStatus,
+} from "@ai-care/contracts";
 import {
   appErrorOf,
   createAuditLog,
@@ -20,6 +27,7 @@ import {
 import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { z } from "zod";
+import type { IncidentRealtimeHooks } from "../realtime/hooks.js";
 import type { DeviceTokenVerifier } from "./device-token.js";
 import * as repo from "./device-events.repository.js";
 import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
@@ -41,6 +49,18 @@ export interface DeviceEventsDeps {
   /** 운영 알림(#80). 기기 번호만 싣습니다. */
   sendOpsAlert: SendOpsAlert;
   logger: Logger;
+  /** 커밋 뒤 실시간 알림(#101). 없으면 알리지 않습니다(DB만 도는 시험). */
+  realtime?: IncidentRealtimeHooks;
+}
+
+/** 커밋된 사건 변경. 트랜잭션 안에서 정하고, 커밋한 뒤에 실시간으로 알립니다. */
+interface RealtimeEffect {
+  incidentId: string;
+  recipientId: string;
+  status: IncidentStatus;
+  step: 1 | 2 | null;
+  isNew: boolean;
+  updatedAt: Date;
 }
 
 export interface AuthenticatedDevice {
@@ -184,13 +204,14 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     lateness: Lateness,
     check: FallVerification,
     traceId: string,
-  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean }> {
+  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null }> {
     return outbox.transaction(async (ctx) => {
+      let effect: RealtimeEffect | null = null;
       const { tx } = ctx;
       await lockRecipientIncidents(tx, device.recipientId);
       const replay = await repo.findReceivedEvent(tx, device.id, event.eventId);
       if (replay) {
-        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false };
+        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false, effect: null };
       }
 
       const now = await repo.dbNow(tx);
@@ -215,6 +236,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               detail: { reason: "FALL_DETECTED", fromMode: active.escalationMode, toMode: "CHAIN", toStep: 1, eventId: event.eventId },
               occurredAt: now,
             });
+            effect = { incidentId: active.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: false, updatedAt: now };
             await notifyFirstStep(ctx, {
               incidentId: active.id,
               traceId: active.traceId,
@@ -237,6 +259,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               detail: { reason: "FALL_DETECTED", fromPhase: "RECHECK", toStep: 1, eventId: event.eventId },
               occurredAt: now,
             });
+            effect = { incidentId: active.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: false, updatedAt: now };
             await notifyFirstStep(ctx, {
               incidentId: active.id,
               traceId: active.traceId,
@@ -281,6 +304,14 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         );
         incidentId = incident.id;
         merged = false;
+        effect = {
+          incidentId,
+          recipientId: device.recipientId,
+          status: incident.status,
+          step: (incident.currentStep as 1 | 2 | null) ?? null,
+          isNew: true,
+          updatedAt: now,
+        };
         await repo.insertIncidentDevice(tx, { ...camera, incidentId });
         await repo.insertClip(tx, incidentId, clip);
 
@@ -326,8 +357,24 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       if (check.isConfigStale) {
         await repo.setDeviceWarning(tx, device.id, "CONFIG_STALE");
       }
-      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated };
+      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated, effect };
     });
+  }
+
+  /** 커밋된 사건 변경을 실시간으로 알립니다. 응답 뒤에 따로 돌고, 실패해도 이벤트 응답은 그대로입니다(훅이 던지지 않지만 한 번 더 막습니다). */
+  async function announce(effect: RealtimeEffect, device: AuthenticatedDevice, traceId: string): Promise<void> {
+    const hooks = deps.realtime;
+    if (!hooks) {
+      return;
+    }
+    try {
+      await hooks.incidentUpdated({ ...effect, traceId });
+      if (effect.isNew) {
+        await hooks.incidentCreated({ incidentId: effect.incidentId, recipientId: effect.recipientId, sourceDeviceId: device.id, traceId });
+      }
+    } catch (error) {
+      logger.error("사건 실시간 알림 실패", { traceId, incidentId: effect.incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    }
   }
 
   return {
@@ -384,7 +431,11 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       }
 
       const check = verifyFallEvent(event, deps.resolveFallConfig);
-      const { result, isMismatchRepeated } = await saveFallEvent(device, event, lateness, check, traceId);
+      const { result, isMismatchRepeated, effect } = await saveFallEvent(device, event, lateness, check, traceId);
+      if (effect) {
+        // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
+        void announce(effect, device, traceId);
+      }
       if (isMismatchRepeated) {
         await deps.sendOpsAlert({ kind: "SCORE_MISMATCH_REPEATED", subjectId: device.id, reason: "SCORE_MISMATCH", discriminator: event.eventId, traceId });
       }

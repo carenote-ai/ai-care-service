@@ -1,0 +1,74 @@
+import type { Logger, PushSender, DetectionConfig } from "@ai-care/shared";
+import type { schema } from "@ai-care/shared/db";
+import { createIncidentUpdatedNotifier, type ModeKeepConditions, type RedisLike } from "@ai-care/shared/realtime";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { DeviceTokenVerifier } from "../devices/device-token.js";
+import { findDevice } from "../devices/device-events.repository.js";
+import { createRealtimeGateway } from "./gateway.js";
+import type { IncidentRealtimeHooks } from "./hooks.js";
+import { createDbModeConditions, createIncidentModeService } from "./incident-mode.service.js";
+import { createRecheckService } from "./recheck.service.js";
+import * as repo from "./repository.js";
+import { realScheduler, type Scheduler } from "./scheduler.js";
+import type { UserTokenVerifier } from "./user-token.js";
+
+// 실시간 기능(#101)을 한 번에 엮습니다. main.ts와 시험이 이 함수 하나로 만듭니다.
+
+export interface RealtimeDeps {
+  db: NodePgDatabase<typeof schema>;
+  redis: RedisLike;
+  config: DetectionConfig;
+  logger: Logger;
+  /** 끊긴 기기에 보내는 FCM 데이터 메시지(`CHECK_STATE`). 실제 FCM은 #98 뒤에 붙입니다. */
+  push: PushSender;
+  /** 사용자 접근 토큰 검증. 12/10 통합 때 #82의 함수로 바꿉니다. */
+  verifyUserToken: UserTokenVerifier;
+  verifyDeviceToken: DeviceTokenVerifier;
+  /** 사건 모드 유지 조건. 생략하면 체인 진행만 보는 `createDbModeConditions()`(나머지는 #134·#135) */
+  conditions?: ModeKeepConditions;
+  scheduler?: Scheduler;
+}
+
+export function createRealtime(deps: RealtimeDeps) {
+  const { db, redis, config, logger } = deps;
+  const scheduler = deps.scheduler ?? realScheduler;
+
+  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(), config, logger });
+  const rechecks = createRecheckService({ db, redis, config, modes, logger, now: () => scheduler.now() });
+
+  const gateway = createRealtimeGateway({
+    config,
+    scheduler,
+    redis,
+    logger,
+    verifyUserToken: deps.verifyUserToken,
+    verifyDeviceToken: deps.verifyDeviceToken,
+    async findDevice(deviceId, tokenId) {
+      const row = await findDevice(db, deviceId);
+      if (!row || row.tokenId !== tokenId) {
+        return null;
+      }
+      return {
+        id: row.id,
+        recipientId: row.recipientId,
+        tokenId: row.tokenId,
+        isActive: row.status === "ACTIVE" && row.revokedAt === null && row.recipientStatus === "ACTIVE",
+      };
+    },
+    canViewRecipient: (user, recipientId) => repo.canViewRecipient(db, user, recipientId),
+    currentCommands: (recipientId) => modes.currentCommands(recipientId),
+    handleFrame: (device, message) => rechecks.handleFrame(device, message),
+  });
+
+  const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
+  const hooks: IncidentRealtimeHooks = {
+    incidentUpdated,
+    async incidentCreated(input) {
+      await modes.startIncidentMode(input);
+    },
+  };
+
+  return { gateway, modes, rechecks, hooks, incidentUpdated };
+}
+
+export type Realtime = ReturnType<typeof createRealtime>;

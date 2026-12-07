@@ -5,14 +5,18 @@ import {
   createPgDedupe,
   loadConfigForStartup,
   opsAlertPolicyFromConfig,
+  type PushSender,
 } from "@ai-care/shared";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
+import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { currentFallConfigResolver } from "./devices/fall-verification.js";
 import { readEnv } from "./env.js";
+import { createRealtime } from "./realtime/index.js";
+import { createUserTokenVerifier } from "./realtime/user-token.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
@@ -35,6 +39,24 @@ const webOrigins = parseWebOrigins(env.WEB_ORIGINS);
 if (!env.AUTH_JWT_SECRET) {
   logger.warn("토큰 서명 키가 없어 로그인 API를 열지 않습니다", { key: "AUTH_JWT_SECRET" });
 }
+// 실시간(#101). REDIS_URL이 없으면 프로세스 안 메모리를 쓰므로 서버 1대에서만 맞습니다.
+if (!env.REDIS_URL) {
+  logger.warn("REDIS_URL이 없어 프로세스 안 메모리로 실시간을 처리함(서버 1대만)", { key: "REDIS_URL" });
+}
+const notSentDevicePush: PushSender = { send: async () => ({ ok: false, error: "DEVICE_FCM_NOT_CONNECTED" }) };
+const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
+const verifyDeviceToken = createDeviceTokenVerifier(env.AUTH_JWT_SECRET);
+const realtime = createRealtime({
+  db: database.db,
+  redis,
+  config,
+  logger,
+  // 끊긴 기기에 보내는 FCM `CHECK_STATE`는 #98(기기 FCM 발송)이 없어 보내지 않는 자리만 둡니다. 실제 발송 함수가 생기면 바꿉니다.
+  push: notSentDevicePush,
+  // 사용자 접근 토큰 검증: 12/10 통합 때 #82의 함수로 바꿉니다.
+  verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
+  verifyDeviceToken,
+});
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -42,6 +64,7 @@ const app = await buildApp({
   auth: env.AUTH_JWT_SECRET
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
     : undefined,
+  realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {
     db: database.db,
@@ -51,12 +74,14 @@ const app = await buildApp({
     verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
     sendOpsAlert,
     logger,
+    realtime: realtime.hooks,
   },
 });
 
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await app.close();
+  await redis.close();
   await queue.close();
   await database.close();
   process.exit(0);
