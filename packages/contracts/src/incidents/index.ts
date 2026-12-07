@@ -1,0 +1,262 @@
+// 사건 조회 API의 요청·응답 형식 (명세 03 F-INC-02·F-INC-05, 06장 3-4, 이슈 #130).
+// `GET /incidents`(목록), `GET /incidents/{incidentId}`(상세), `GET /incidents/{incidentId}/clips`(직전 10초 좌표),
+// `POST /incidents/{incidentId}/contact-view-extensions`(조치 뒤 열람 연장). 응답 스키마는 `{ data, meta }`의 `data` 부분입니다(규약 5-3).
+//
+// 필드 이름은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `IncidentDetail`·`IncidentListItem`·`IncidentListQuery`)을 그대로 옮겼습니다.
+// 명세 06장이 모양을 정하지 않아 이 파일에서 정한 것(명세 반영 PR 전까지 `[제안]`):
+// - 목록의 쿼리 이름과 한 줄의 모양(PR #259 "명세에 없는 가정"), `meta.nextCursor`.
+// - `myPermissions.call119Until`: 오탐으로 끝난 사건에서 다른 1·2차 담당자가 "119 신고"를 누를 수 있는 마지막 시각(`incident.reopen_window_min`, PR #250).
+// - `GET /incidents/{incidentId}/clips`의 응답과 보존 기간이 지난 표시(`isExpired`). 명세는 "보존 기간이 지났습니다" 문구만 정했고 오류 코드를 정하지 않았습니다.
+// - 열람 연장의 응답(`contactViewUntil`, `extendCount`).
+// - 상세의 `close.closedAt`·`close.closedBy`, `outcome`(결과 분류 `IncidentOutcome`만. 이유 등 나머지는 F-INC-04가 정함).
+//
+// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 타임라인(`/timeline`), 결과 분류·다시 열기 API.
+// 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
+import { z } from "zod";
+import { CursorQuery, DateTime, Uuid } from "../common.js";
+import {
+  ActionType,
+  CameraLocation,
+  CloseMethod,
+  EscalationMode,
+  EscalationPhase,
+  IncidentOutcome,
+  IncidentStatus,
+  IncidentType,
+  LyingRule,
+  PostureSummary,
+  RecheckResult,
+  ReportStatus,
+} from "../enums/index.js";
+import { SkeletonClip } from "../messages/skeleton.js";
+import { Step } from "../messages/sqs.js";
+
+/** 사건 상세가 여는 화면: `RESPONSE`는 `ST-020`(사건 대응), `RECORD`는 `ST-031`(사건 기록). 판단은 서버가 하고 앱의 시계는 화면을 바꾸는 데만 씁니다. */
+export const IncidentView = z.enum(["RESPONSE", "RECORD"]);
+export type IncidentView = z.infer<typeof IncidentView>;
+
+/** 사건에 잡힌 카메라. `isTracking`은 지금 그 카메라에 좌표가 잡히는지입니다(F-INC-02 2번, G-63). */
+export const IncidentCamera = z.looseObject({
+  deviceId: Uuid,
+  label: z.string(),
+  location: CameraLocation,
+  isTracking: z.boolean(),
+});
+export type IncidentCamera = z.infer<typeof IncidentCamera>;
+
+// ── 목록 `GET /incidents` (F-INC-05) ──
+
+/**
+ * `status`는 `status=A&status=B`처럼 여러 번 보냅니다. 하나만 보내도 받습니다.
+ * 보낸 상태 가운데 하나라도 맞는 사건이 나오고, 없으면 모든 상태입니다.
+ */
+const StatusFilter = z.union([IncidentStatus, z.array(IncidentStatus).min(1).max(IncidentStatus.options.length)]).transform((value) => (Array.isArray(value) ? value : [value]));
+
+/**
+ * 목록 쿼리. 담당자 역할만 부르고, 배정된 대상자의 사건만 나옵니다.
+ * 커서 방식이라 오프셋은 없습니다(`cursor`는 앞 쪽 응답의 `meta.nextCursor`, `limit` 기본 20·최대 100).
+ * `from` 이상 `to` 미만은 감지 시각(`detectedAt`) 기준이고 오프셋을 붙인 ISO 8601입니다.
+ * `isTest`를 보내지 않으면 테스트 사건도 넣습니다(명세 06장 1).
+ */
+export const IncidentListQuery = CursorQuery.extend({
+  status: StatusFilter.optional(),
+  type: IncidentType.optional(),
+  from: DateTime.optional(),
+  to: DateTime.optional(),
+  recipientId: Uuid.optional(),
+  isTest: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+}).superRefine((query, ctx) => {
+  if (query.from !== undefined && query.to !== undefined && Date.parse(query.from) >= Date.parse(query.to)) {
+    ctx.addIssue({ code: "custom", path: ["to"], message: "`to`는 `from`보다 뒤여야 합니다." });
+  }
+});
+export type IncidentListQuery = z.output<typeof IncidentListQuery>;
+export type IncidentListQueryInput = z.input<typeof IncidentListQuery>;
+
+/** 목록 한 줄의 호출한 사람 기준 열람 범위. 상세의 `myPermissions`에서 `view`·`contactViewUntil`만 가져왔고, 같은 판단으로 정합니다. */
+export const IncidentListPermissions = z.looseObject({
+  view: IncidentView,
+  /** 대응 중일 때 주소가 보이는 마지막 시각. 아니면 `null`. 열람을 연장한 본인에게는 연장한 시각입니다. */
+  contactViewUntil: DateTime.nullable(),
+});
+export type IncidentListPermissions = z.infer<typeof IncidentListPermissions>;
+
+/**
+ * 목록 `data[]`의 한 줄. 사건 상세(06장 3-4)의 필드 이름을 썼고, 상세 주소·전화번호·건강정보는 싣지 않습니다.
+ * 순서는 진행 중(긴급 창과 같은 순서) → 대응 중 → 지난 사건(감지 최신순)입니다. 쪽 사이에 사건이 생기거나 끝나도 같은 줄이 두 번 나오거나 빠지지 않습니다.
+ */
+export const IncidentListItem = z.looseObject({
+  id: Uuid,
+  displayNo: z.string(),
+  type: IncidentType,
+  status: IncidentStatus,
+  isTest: z.boolean(),
+  detectedAt: DateTime,
+  recipient: z.looseObject({ id: Uuid, name: z.string() }),
+  cameras: z.array(IncidentCamera),
+  chain: z.looseObject({ step: Step.nullable(), timer: EscalationPhase.nullable(), dueAt: DateTime.nullable() }),
+  /** 조치. 조치 전이면 `null` */
+  action: z.looseObject({ actionType: ActionType, actedAt: DateTime }).nullable(),
+  /** 결과 분류. 분류 전이면 `null` */
+  outcome: IncidentOutcome.nullable(),
+  myPermissions: IncidentListPermissions,
+});
+export type IncidentListItem = z.infer<typeof IncidentListItem>;
+
+// ── 상세 `GET /incidents/{incidentId}` (F-INC-02, 담당자) ──
+
+/**
+ * 호출한 사람의 권한.
+ * - `canAct`: 1·2차이고 조치할 수 있는 상태일 때만 참. 대응 중에도 1·2차는 참이지만 서버는 119 신고만 받습니다(#108).
+ * - `canExtendLive`: 이 이슈에서는 자리만 두고 거짓입니다. 값은 #182가 채웁니다.
+ * - `view`·`contactViewUntil`: 위 `IncidentListPermissions`와 같습니다.
+ * - `canExtendContactView`: 끝나기 10분 전부터 조치한 본인에게만 참입니다.
+ * - `call119Until`: 오탐으로 끝난 사건에서 다른 1·2차 담당자가 119 신고를 누를 수 있는 마지막 시각. 아니면 `null`.
+ */
+export const IncidentMyPermissions = z.looseObject({
+  canAct: z.boolean(),
+  canExtendLive: z.boolean(),
+  view: IncidentView,
+  contactViewUntil: DateTime.nullable(),
+  canExtendContactView: z.boolean(),
+  call119Until: DateTime.nullable(),
+});
+export type IncidentMyPermissions = z.infer<typeof IncidentMyPermissions>;
+
+/**
+ * 상세의 대상자. `addressDetail`·`phone`·`addressError`는 주소를 열 수 있을 때만 응답에 있습니다(진행 중인 사건의 배정된 담당자,
+ * 대응 중인 1·2차 담당자, 연장한 시간의 본인). 그 밖에는 키가 없습니다. 화면이 가리는 것이 아니라 응답에 없는 값입니다(06장 3-4).
+ * 주소를 풀지 못하면 `addressDetail`은 `null`이고 `addressError`가 참입니다.
+ */
+export const IncidentDetailRecipient = z.looseObject({
+  id: Uuid,
+  name: z.string(),
+  age: z.number().int().nonnegative(),
+  gender: z.string(),
+  addressRegion: z.string(),
+  addressDetail: z.string().nullable().optional(),
+  addressError: z.boolean().optional(),
+  phone: z.string().nullable().optional(),
+});
+export type IncidentDetailRecipient = z.infer<typeof IncidentDetailRecipient>;
+
+/** 조치. 같은 사건에 조치가 여럿이면(예: 현장 대응 뒤 119 신고) 가장 나중 것입니다. */
+export const IncidentActionSummary = z.looseObject({
+  id: Uuid,
+  actionType: ActionType,
+  actedBy: Uuid,
+  /** 화면의 "○○님이 14:34에 조치했습니다"에 쓰는 조치한 담당자의 이름 */
+  actedByName: z.string().nullable(),
+  actedAt: DateTime,
+});
+export type IncidentActionSummary = z.infer<typeof IncidentActionSummary>;
+
+/** 119(모의) 접수 기록. 접수 기록이 없으면 상세의 `emergencyCall`이 `null`입니다. */
+export const IncidentEmergencyCall = z.looseObject({
+  isAccepted: z.boolean(),
+  acceptedAt: DateTime.nullable(),
+});
+export type IncidentEmergencyCall = z.infer<typeof IncidentEmergencyCall>;
+
+/** 끝난 사건의 종료 수단, 끝낸 사람, 이어진 새 사건. 끝나지 않았으면 상세의 `close`가 `null`입니다. */
+export const IncidentClose = z.looseObject({
+  closeMethod: CloseMethod.nullable(),
+  closedAt: DateTime,
+  closedBy: Uuid.nullable(),
+  /** 새 사건으로 이어지며 끝났으면 그 사건 ID(`incidents.next_incident_id`) */
+  linkedIncidentId: Uuid.nullable(),
+});
+export type IncidentClose = z.infer<typeof IncidentClose>;
+
+/** 1·2차 담당자의 이름. 1·2차가 아닌 배정 담당자도 누가 1·2차인지 볼 수 있게 줍니다(G-64). */
+export const IncidentAssignee = z.looseObject({
+  order: Step,
+  name: z.string(),
+});
+export type IncidentAssignee = z.infer<typeof IncidentAssignee>;
+
+/**
+ * 사건 상세 `data` (담당자용). 건강정보는 싣지 않습니다.
+ * `lying`은 누움 사건의 기준과 시작 시각(`incidents.features`의 `lyingRule`·`lyingSince`), 아니면 `null`입니다.
+ * `lateBySec`은 늦게 온 기록일 때만, `resumedAt`은 복구 뒤 이어 간 사건일 때만 값이 있고 그 밖에는 `null`입니다(`ST-020`의 띠 표시).
+ * `chain.observation.isRealtimeOk`는 실시간 좌표 경로가 살아 있는지, `postureSummary`는 감지 폰이 보낸 자세 요약입니다(F-ESC-11).
+ */
+export const IncidentDetail = z.looseObject({
+  id: Uuid,
+  displayNo: z.string(),
+  type: IncidentType,
+  status: IncidentStatus,
+  escalationMode: EscalationMode,
+  isTest: z.boolean(),
+  detectedAt: DateTime,
+  recipient: IncidentDetailRecipient,
+  cameras: z.array(IncidentCamera),
+  detection: z.looseObject({
+    /** 도움 요청 사건은 점수가 없어 `null`("도움 요청 버튼"으로 표시) */
+    score: z.number().int().nullable(),
+    verification: z.string().nullable(),
+    features: z.record(z.string(), z.union([z.number(), z.boolean()])),
+  }),
+  chain: z.looseObject({
+    step: Step.nullable(),
+    timer: EscalationPhase.nullable(),
+    dueAt: DateTime.nullable(),
+    recheckResult: RecheckResult.nullable(),
+    observation: z.looseObject({ isRealtimeOk: z.boolean(), postureSummary: PostureSummary.nullable() }),
+  }),
+  guardian: z.looseObject({ isAlertEnabled: z.boolean(), readAt: DateTime.nullable() }),
+  live: z.looseObject({ expiresAt: DateTime.nullable(), isVideoAvailable: z.boolean() }).nullable(),
+  action: IncidentActionSummary.nullable(),
+  outcome: IncidentOutcome.nullable(),
+  close: IncidentClose.nullable(),
+  emergencyCall: IncidentEmergencyCall.nullable(),
+  lateBySec: z.number().int().nonnegative().nullable(),
+  resumedAt: DateTime.nullable(),
+  assignees: z.array(IncidentAssignee),
+  lying: z.looseObject({ rule: LyingRule, since: DateTime }).nullable(),
+  /** 사건 보고서. 없으면 `null` */
+  report: z.looseObject({ id: Uuid, status: ReportStatus }).nullable(),
+  myPermissions: IncidentMyPermissions,
+});
+export type IncidentDetail = z.infer<typeof IncidentDetail>;
+
+// ── 직전 10초 좌표 `GET /incidents/{incidentId}/clips` (F-INC-02 3번) ──
+
+/**
+ * 카메라 한 대의 직전 10초 좌표. `SkeletonClip`(감지 앱이 올린 형식)에 어느 카메라인지와 그 카메라가 사건을 감지했는지를 더했습니다.
+ * 영상이 아니라 좌표입니다. `isDetected`는 이 사건을 감지한 카메라이면 참입니다(명세 7장 `incident_devices`).
+ */
+export const IncidentClip = SkeletonClip.extend({
+  deviceId: Uuid,
+  label: z.string(),
+  isDetected: z.boolean(),
+});
+export type IncidentClip = z.infer<typeof IncidentClip>;
+
+/**
+ * 직전 10초 좌표는 사건 보고서가 승인된 뒤 `retention.clip_after_report_day`일(보고서가 없으면 종료 뒤 같은 날 수)이 지나면 지웁니다.
+ * 지난 뒤에는 `isExpired`가 참이고 `clips`가 비어 있으며 앱은 재생 자리에 "보존 기간이 지났습니다"를 보여 줍니다.
+ * `expiresAt`은 좌표를 지우는 시각입니다. 아직 끝나지 않은 사건이나 보고서가 승인 전이면 정해지지 않아 `null`입니다.
+ */
+export const IncidentClipsResponse = z.looseObject({
+  isExpired: z.boolean(),
+  expiresAt: DateTime.nullable(),
+  clips: z.array(IncidentClip),
+});
+export type IncidentClipsResponse = z.infer<typeof IncidentClipsResponse>;
+
+// ── 조치 뒤 열람 연장 `POST /incidents/{incidentId}/contact-view-extensions` (F-INC-02) ──
+
+/**
+ * 연장 요청은 본문이 없습니다. 조치한 본인만 `incident.contact_view_extend_min`분씩 `incident.contact_view_extend_max_count`번까지 늘릴 수 있고,
+ * 끝나기 10분 전부터만 받습니다. 끝난 뒤나 횟수를 넘었거나 너무 일찍 요청하거나 조치하지 않은 사람이 요청하면 409 `CONTACT_VIEW_EXTEND_NOT_ALLOWED`입니다.
+ * 응답은 늘어난 마지막 시각과 지금까지 연장한 횟수입니다.
+ */
+export const ContactViewExtensionResponse = z.looseObject({
+  contactViewUntil: DateTime,
+  extendCount: z.number().int().positive(),
+});
+export type ContactViewExtensionResponse = z.infer<typeof ContactViewExtensionResponse>;
