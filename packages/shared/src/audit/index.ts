@@ -26,10 +26,13 @@ export {
 } from "./log.js";
 export {
   AUDIT_FALLBACK,
+  emergencyAuditPolicyFromConfig,
   parseFallbackLine,
   withEmergencyAudit,
+  type AuditFallbackInfo,
   type EmergencyAuditEntry,
   type FallbackLineParse,
   type WithEmergencyAuditOptions,
 } from "./fallback.js";
 export { importFallbackLines, type FallbackImportSummary } from "./fallback-import.js";
+export { createFallbackOpsAlert, type FallbackOpsAlertOptions } from "./fallback-alert.js";
