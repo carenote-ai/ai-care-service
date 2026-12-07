@@ -1,4 +1,4 @@
-# 상세 기능 명세서 (초안 v0.17)
+# 상세 기능 명세서 (초안 v0.18)
 
 - 작성일: 2026-11-30
 - 갱신: 2026-11-30 v0.2. `009`(상시 운영), `010`(큐 메시지 완료 기준과 DLQ 처리 범위), `006` A7 정정(Discord 수신자)을 반영했습니다. 기준은 main `09f79c7`입니다.
@@ -18,6 +18,7 @@
 - 갱신: 2026-12-06 v0.15. 이슈 초안 124건을 명세와 대조하면서 풀스택이 추천값으로 정한 빈틈(G-37~G-102) 가운데 명세에 둘 60개를 `[제안]`으로 넣었습니다(부록 B 172~231번). 로그인 요청의 클라이언트 종류, 알림 세 종류의 도착 화면, DLQ 처리 결과 칼럼, 낙상 점수의 기준·가중치와 어두움·누움·영상 설정 키, 사건 상세 응답 필드(`isTracking`, `assignees`, `lying`, `report`), 사건 보고서 본문의 키와 미리 보기 확인, 새 오류 코드 3개(`USER_STATUS_CONFLICT`, `LIVE_EXTEND_NOT_ALLOWED`, `REPORT_PREVIEW_REQUIRED`)가 주요 내용입니다. 이슈 사이 분담과 코드 구조인 3개(G-80, G-86, G-101)는 넣지 않았고, 명세 안 모순에 걸린 3개(G-51, G-76, G-87)는 풀지 않고 부록 B 끝의 "팀 결정 필요" 표에 남은 모순과 함께 올렸습니다. 공통 규약과 `config/detection.yaml`은 고치지 않았습니다(부록 C·D). "보안 확인 전"·"인프라 확인 전"으로 적은 4개는 해당 담당의 확인이 남아 있습니다. 기능과 화면의 수는 그대로입니다.
 - 갱신: 2026-12-06 v0.16. 이슈 초안을 GitHub에 올리기 시작하면서 풀스택이 추천값으로 정한 빈틈 G-103~G-115 13개를 `[제안]`으로 넣었습니다(부록 B 232~244번). 로컬 Compose와 명령 이름, 환경변수 이름, 로거가 가리는 키, 토큰 형식과 갱신 토큰 전달, 비밀번호 해시, 잠금 응답의 `retryAfterSec`, 로그인 만료 알림의 설정 키 `auth.refresh_expiring_notice_day`, 기기 보안 이벤트를 남기는 곳, 서버 최종 확인의 세부, 사건 표시 번호, 밀린 낙상 기록의 처리가 주요 내용입니다. 명세 안 모순 L9(기기 이벤트의 테스트 여부)를 부록 B 끝 "팀 결정 필요" 표에 더했고, v0.15 검토에서 나온 작은 고침(부록 B 192번의 근거 기능, 1장 4-1 전이 표의 주체 칸, 6장 열람 연장 응답, 꼬리표 바로 뒤에 붙은 새 문장 6곳)을 반영했습니다. 공통 규약, `config/detection.yaml`, `.claude/workflow.md`는 고치지 않았습니다(부록 C·D). "인프라 확인 전" 2개(232·234번), 보안 파트 검토 대상(235~238·241번), 보안 회신 대기 1개(242번)가 남아 있습니다. 기능과 화면의 수는 그대로입니다.
 - 갱신: 2026-12-06 v0.17. 부록 B 끝 "팀 결정 필요" 표의 여덟 건(L1, L3~L9)을 풀스택이 정해 본문의 두 곳을 맞췄습니다(부록 B 245~252번). 전화번호 열람의 감사 로그는 사건 대응 화면에서만, p95 10초는 감지 이벤트 전송 시각부터, 영상에 동의하지 않은 대상자의 열람 토큰은 200과 `video: null`(1장 9의 403 `LIVE_CONSENT_REQUIRED`는 뺌), 근거 ID가 입력에 없는 LLM 문장은 그 문장만 버림, 섀도 판정 Job은 새 판정용 뷰 `ml_shadow_incidents`를 읽음, 회복 통보는 대상자 폰과 보호자도 받음, 늦게 도착한 낙상 기록은 받은 즉시 사건 행을 만들고 재확인이 앉음·섬이면 닫음, 기기 이벤트의 테스트 여부는 서버가 정함. L1·L3~L5·L7~L9는 이미 있던 두 문장 가운데 한쪽으로 맞춘 것이고, L6만 새 뷰를 더했습니다. "인프라 확인 전"으로 남겨 둔 2개(232·234번)는 12/4 인프라 답변(`docs/04-infra/풀스택_질문_답변_1204.md` 9번·4번)으로 이미 정해져 있어 표시를 고쳤습니다. 남은 확인: 247번(보안 문서 `개인정보_처리_기준.md` 3.2는 403으로 적음), 249번(인프라에 뷰와 Job 계정 권한을 알림). 기능과 화면의 수는 그대로입니다.
+- 갱신: 2026-12-07 v0.18. 인프라의 12/6 요청 답변(`docs/04-infra/풀스택_요청_답변_1206.md`)과 이슈 #216 회신으로 정해진 것을 반영했습니다(부록 B 253~257번). ML Job 계정 `ml_job`과 Grafana 읽기 계정 `grafana_ro`는 인프라의 `db-init` Job이 만들고 권한은 앱 마이그레이션의 `GRANT`로 겁니다(127번을 고침). 자동 학습은 `ml-train`의 매시 점검으로 돕니다. pgvector 확장은 RDS에서 `db-init`이 켜고 앱은 0.8.0 기능까지만 씁니다. APK는 main 브랜치 워크플로가 S3에 올리고 `https://carenote-ai.cloud/download/care-app/latest.apk`에서 받습니다. 앱 버전 값의 형식(`주.부.수`)은 명세에 없던 것을 풀스택이 정했습니다(257번). "인프라 확인 전" 표시 일곱 곳(5장 `CM-091`, 7장 4-9 두 곳, 8장 네 곳)을 거뒀습니다. 남은 확인: 257번(규약 PR, 팀원 승인), RDS가 주는 pgvector 버전(인프라가 RDS 첫 기동 때 알림). 기능과 화면의 수는 그대로입니다.
 - 상태: **초안**. 팀 검토 전입니다. 미결 항목은 12/1에 팀장이 모두 기본값으로 정했습니다(부록 B). 보안·인프라·공통 규약에 걸친 값은 해당 담당의 확인이 남아 있습니다. 12/1 팀 회의에서 부록 B의 보안·인프라 항목을 검토했고 그 결과를 v0.9에 넣었습니다. 12/2 회의와 12/3 팀장 확인의 결과는 v0.10에 넣었고, 팀 공유 전입니다.
 - 대상 서비스: AI 돌봄 서비스 (가칭 AI 안심돌봄 리포트). 카메라 폰으로 독거 어르신의 낙상을 감지해 담당자·보호자에게 단계별 알림을 보내고, 생활지원사 입력과 활동 데이터로 보고서를 자동 생성합니다.
 - 쓰임: ① 화면 와이어프레임의 입력 ② 기능별 GitHub 이슈의 원본 ③ 구현할 때의 기준. 공통 규약 13장이 말하는 "기능 명세서"가 이 문서입니다.
@@ -543,9 +544,9 @@
 | 123 | 챗봇 기록 범위 | 질문·답 원문은 저장·로그하지 않음. 감사 로그(사용자, 시각, 보고서 ID)와 원문 없는 지표만 | F-CHAT-03 | 보안 |
 | 124 | 챗봇의 LLM 호출 위치 | API가 LiteLLM을 직접 부름(F-RPT-02 1번의 예외). 긴급 큐·긴급 워커는 그대로 부르지 않음 | F-CHAT-03, F-RPT-02 | 인프라 (네트워크 허용) |
 | 125 | 챗봇의 집계 질문 | 답하지 않고 안내. 사회복지사에게는 `SW-040`이 생긴 뒤 링크 | F-CHAT-03, 04 | - |
-| 126 | 벡터 DB와 임베딩 | RDS pgvector(0.8 이상), Titan Text Embeddings V2(1024차원) | F-CHAT-01, 02 | 인프라 |
-| 127 | ML Job의 DB 계정 | 인프라의 DB 초기화 Job이 계정을 만들고, 권한은 학습용 뷰 읽기와 `shadow_predictions` 쓰기만. Grafana는 읽기 전용 계정. v0.17에서 판정용 뷰 `ml_shadow_incidents` 읽기와 `shadow_predictions` 읽기를 더함(249번) | F-AI-01, 03 | 인프라 |
-| 128 | v0.13 설정 키 | `ai.*` 6개, `chat.*` 7개(1장 5). 시연 프로필의 학습 기준은 20건·라벨별 5건 | 8장 | 설정 PR, 팀원 승인 |
+| 126 | 벡터 DB와 임베딩 | RDS pgvector(0.8 이상), Titan Text Embeddings V2(1024차원) | F-CHAT-01, 02 | 인프라 확인(12/6 답변 1번). 앱은 0.8.0 기능까지(255번) |
+| 127 | ML Job의 DB 계정 | 인프라의 DB 초기화 Job이 계정을 만들고, 권한은 학습용 뷰 읽기와 `shadow_predictions` 쓰기만. Grafana는 읽기 전용 계정. v0.17에서 판정용 뷰 `ml_shadow_incidents` 읽기와 `shadow_predictions` 읽기를 더함(249번). v0.18에서 고침: 계정은 인프라가 만들고 권한은 앱 마이그레이션이 검(253번) | F-AI-01, 03 | 인프라 확인(12/6 답변 3번) |
+| 128 | v0.13 설정 키 | `ai.*` 6개, `chat.*` 7개(1장 5). 시연 프로필의 학습 기준은 20건·라벨별 5건 | 8장 | 설정 PR, 팀원 승인. `ai.*`의 키 이름과 위치는 인프라 확인(12/6 답변 5번): 인프라의 Python Job이 같은 파일을 읽으므로 바꿀 때는 인프라에 먼저 알림 |
 | 129 | 좌표 형식 버전 | `incident_clips.schema_version`, `landmark_model` 추가 | F-AI-01 | contracts PR, 팀원 승인 |
 
 **v0.14에서 정한 것** (이슈 초안 검토에서 찾은 명세 자체의 모순과, 풀스택 결정이 나 있던 빈틈. 풀스택 결정 2026-12-04. 괄호 안은 이슈 초안의 G-번호. 149~171번은 2026-12-05에 이슈 124건을 명세와 대조해 더한 것)
@@ -554,7 +555,7 @@
 |---|---|---|---|---|
 | 130 | 보안 요구 번호 S14·S15가 두 번 쓰임 | 뒤의 두 줄(LLM에 데이터로만, AWS·Firebase 키)을 S23·S24로 옮김. 앞의 S14·S15를 가리키는 기존 참조는 그대로 | 1장 7 | 없음(문구) |
 | 131 | `REPORT_INDEX`의 발행 주체 | 원본 보고서는 API(승인 시), 보호자용 전달본은 `REPORT_DELIVER`를 처리하는 워커(전달 성공 시) | F-CHAT-01, F-RPT-08 | 없음(문구) |
-| 132 | `shadow_predictions.incident_id`의 외래 키 | 인프라 초안대로 `ON DELETE CASCADE`. 사건은 지우지 않으므로 실제로 지워지는 일은 없음 | F-AI-03 | 인프라 |
+| 132 | `shadow_predictions.incident_id`의 외래 키 | 인프라 초안대로 `ON DELETE CASCADE`. 사건은 지우지 않으므로 실제로 지워지는 일은 없음 | F-AI-03 | 인프라 확인(12/6 답변 6절) |
 | 133 | `CM-021` 초대 코드 사전 확인 (G-31) | 사전 확인 API를 두지 않고 제출(`POST /users`) 때 한 번에 검사. 가린 이름 미리 보기는 사전 확인 API를 정한 뒤에 넣음 | F-AUTH-03 | 보안 (사전 확인 API를 둘 경우) |
 | 134 | 감지 폰의 FCM 토큰 (G-33) | `devices.fcm_token`(null 가능). 감지 앱이 `POST /devices`와, 토큰이 바뀐 때의 heartbeat에 `fcmToken`을 실음. 로그에 남기지 않음 | F-DET-07, F-DEV-02, F-DEV-04 | contracts PR, 팀원 승인 |
 | 135 | "주소 확인함"을 받는 API (G-34) | 새 API 없이 `PATCH /recipients/{recipientId}`의 `isAddressCheckResolved: true`. 주소를 고친 요청도 표시를 지움 | F-RCP-02, F-VLOG-01 | contracts PR, 팀원 승인 |
@@ -567,7 +568,7 @@
 | 142 | `RC-010` 카메라 꺼짐 안내를 지우는 때 (G-36) | `DEVICE_OFFLINE` 푸시를 받아 화면을 열었을 때 보여 주고 다음에 앱을 열 때는 보여 주지 않음. 서버에 기기 상태 조회를 더하지 않음 | F-DEV-04, F-DET-05 | 없음 |
 | 143 | 부록 D의 가이드 6장 인용 | 가이드의 실제 문구 "학습 모델 2차 판정"으로 고침 | 8장 | 없음(문구) |
 | 144 | 시뮬레이터 사건의 지표 제외 (G-24) | 시뮬레이터 전용 기기의 `device_id`로 Grafana 질의에서 거름. 새 칼럼은 만들지 않음 | F-AI-05 | 인프라 (Grafana 질의) |
-| 145 | `report_chunks`의 HNSW 색인을 만드는 때 (G-27) | 마이그레이션이 처음부터 만듦. 질문마다 조건에 맞는 조각 수를 세어 `chat.ann_min_rows`보다 적으면 그 질의에서만 색인 탐색을 끄고 정확 검색 | F-CHAT-01, F-CHAT-02 | 인프라 (pgvector 0.8 이상) |
+| 145 | `report_chunks`의 HNSW 색인을 만드는 때 (G-27) | 마이그레이션이 처음부터 만듦. 질문마다 조건에 맞는 조각 수를 세어 `chat.ann_min_rows`보다 적으면 그 질의에서만 색인 탐색을 끄고 정확 검색 | F-CHAT-01, F-CHAT-02 | 인프라 확인(12/6 답변 1번. `hnsw.iterative_scan`은 pgvector 0.8.0에 있음) |
 | 146 | 임베딩 모델을 바꿀 때 이전 조각을 지우는 때 (G-28) | 이전 판 조각 삭제는 같은 모델 이름 안에서만. 재색인은 새 모델 조각을 옆에 넣고, `EMBEDDING_MODEL`을 바꿔 배포한 뒤 정리 단계가 이전 모델 조각을 지움 | F-CHAT-01 | 없음 |
 | 147 | `SW-040`이 있는지 아는 방법 (G-29) | `packages/shared`의 기능 표시 `isStatisticsScreenEnabled`(기본 `false`). `SW-040`을 만들 때 `true`로 바꿈. 숫자 설정이 아니라서 `config/detection.yaml`에 두지 않음 | F-CHAT-03, F-CHAT-04 | 없음 |
 | 148 | 챗봇 사용자별 횟수를 세는 곳 (G-30) | Redis의 사용자별 1분 고정 창 카운터. Redis에 닿지 않으면 프로세스 안 카운터로 세고 질문은 막지 않음 | F-CHAT-03 | 없음 |
@@ -602,7 +603,7 @@
 | 172 | 로그인 요청의 클라이언트 종류 (G-37) | `POST /auth/sessions` 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받습니다 | F-AUTH-04 | contracts PR, 팀원 승인 |
 | 173 | 로그아웃 때 푸시 토큰 (G-38) | `DELETE /auth/sessions/current` 본문에 `pushTokenId`(선택)를 받고, 있으면 그 토큰도 폐기합니다 | F-AUTH-04, F-NTF-01 | contracts PR, 팀원 승인 |
 | 174 | 이미 처리된 가입 신청의 409 코드 (G-39) | 409 `USER_STATUS_CONFLICT` | F-AUTH-02 | contracts PR, 팀원 승인 |
-| 175 | APK 배포 주소 (G-40) | care-app 빌드 값 `APP_DOWNLOAD_URL` | 05장 `CM-091` | 인프라 |
+| 175 | APK 배포 주소 (G-40) | care-app 빌드 값 `APP_DOWNLOAD_URL`. v0.18: 값은 `https://carenote-ai.cloud/download/care-app/latest.apk`(256번) | 05장 `CM-091` | 인프라 확인(12/6 답변 4번) |
 | 176 | 일반 알림 세 종류(`SESSION_EXPIRING`·`ASSIGNMENT_CHANGED`·`VISIT_LOG_CHANGED`)의 받는 사람·채널·도착 화면 (G-41) | `SESSION_EXPIRING`: 본인, 일반, 역할별 홈. `ASSIGNMENT_CHANGED`: 바뀐 담당자, 일반, `ST-040`(`recipientId`). `VISIT_LOG_CHANGED`: 배정 사회복지사, 일반, `ST-050`(`visitLogId`) | 05장 12 | 없음 |
 | 177 | `AD-062`의 "DLQ 처리 결과" (G-42) | `notifications.dlq_result`(text, null 가능): `ADVANCED`(다음 단계로 넘김), `ALREADY_ADVANCED`(이미 진행돼 넘기지 않음), `STALE_HELD`(늦은 메시지라 넘기지 않음). DLQ 처리기가 채웁니다 | 05장 관리자 화면 표 | contracts PR, 팀원 승인 |
 | 178 | 취소한 초대 코드의 오류 (G-43) | 409 `REGISTRATION_CODE_EXPIRED`를 그대로 씁니다 | F-AUTH-03 | 없음 |
@@ -644,7 +645,7 @@
 | 214 | 일괄 승인에 사건 보고서 ID가 섞였을 때 (G-82) | 그 건만 409 `REPORT_STATUS_CONFLICT` | F-RPT-05 | 없음 |
 | 215 | 수동 재전송 횟수 초과 (G-83) | 409 `REPORT_STATUS_CONFLICT`(받는 사람마다 `report.resend_max_count`를 넘을 때) | F-RPT-08 | 없음 |
 | 216 | 사건 보고서 `content`의 키 (G-84) | `summary`(0) · `agency`(1) · `recipient`(2) · `environment`(3) · `accident`(4: `accidentTypes`, `place`, `occurredAt`, `cause`, `foundAt`, `foundBy`, `timeline`, `actions`, `plan`, `hospital`, `guardianContactResult`) · `evidence`(5) · `judgement`(6) · `result`(7) · `guardian`(보호자용으로 따로 만든 문장) | F-RPT-03 | contracts PR, 팀원 승인 |
-| 217 | 로컬·테스트 DB의 pgvector (G-85) | 로컬·테스트 DB는 pgvector 0.8 이상이 든 PostgreSQL 이미지를 씁니다 | F-CHAT-01 | 인프라 |
+| 217 | 로컬·테스트 DB의 pgvector (G-85) | 로컬·테스트 DB는 pgvector 0.8 이상이 든 PostgreSQL 이미지를 씁니다 | F-CHAT-01 | 인프라 확인(12/6 답변 1번). 이미지와 CI는 255번 |
 | 218 | 대상자 폰 등록 코드의 유효시간 키 (G-88) | `auth.device_code_ttl_min`을 함께 씁니다 | F-AUTH-11 | 없음 |
 | 219 | 일반 채널 푸시의 우선순위와 유효시간 (G-89) | 일반 채널은 FCM 우선순위 `normal`, `android.ttl`은 따로 두지 않습니다(FCM 기본값) | F-NTF-02 | 없음 |
 | 220 | 보호자에게 기관명과 기관 대표 전화를 주는 응답 (G-90) | 보호자 범위 `GET /recipients` 항목에 `agency: { name, phone }` | F-MON-03 | contracts PR, 팀원 승인 |
@@ -690,6 +691,16 @@
 | 250 | `INCIDENT_RECOVERED`를 받는 사람 (L7, G-87) | F-ESC-05 4번대로 대상자 폰(있으면)과 보호자(공유 알림을 켠 경우)도 받음. 도착 화면은 담당자 `ST-020`, 대상자 폰 `RC-010`, 보호자 `GD-020`. 5장 12, 6장 6, 7장 `notifications`를 맞춤 | F-ESC-05, 5장 12, 6장 6, 7장 4-5 | 없음 |
 | 251 | 늦게 도착한 낙상 기록을 두는 곳 (L8, G-51) | 받은 즉시 사건 행을 만듦(`late_by_sec`, `incident_events` `LATE_RECORD`, 상태 `NOTIFYING_1ST`, 다음 동작 `RECHECK`). 1차 단계 알림·확인 타이머·보호자 알림은 재확인 뒤에 넣고, 재확인이 앉음·섬이면 체인 없이 `DISMISSED`(종료 수단 `SCREEN_ONLY`). F-DET-03 8번과 완료 조건을 맞춤 | F-DET-03, F-INC-01 | 없음 |
 | 252 | 기기 이벤트의 테스트 여부 (L9) | 요청에 싣지 않고 서버가 정함(6장 1, F-DET-08 3번, 보안 SR-20). F-DET-03 "보내는 값"에서 뺌 | F-DET-03, F-DET-08 | 없음 |
+
+**v0.18에서 정한 것** (인프라의 12/6 요청 답변과 이슈 #216 회신으로 정해진 것. 2026-12-07. 257번은 그 과정에서 명세에 없던 것을 풀스택이 정함)
+
+| # | 항목 | 정한 값 | 영향 기능 | 확인할 곳 |
+|---|---|---|---|---|
+| 253 | ML Job·Grafana의 DB 계정을 만드는 곳과 권한을 거는 곳 | 계정 `ml_job`(ML Job)과 `grafana_ro`(Grafana 읽기)는 인프라의 `db-init` Job이 만듦. 권한은 앱 마이그레이션이 `GRANT`로 걸고 `CREATE ROLE`은 넣지 않음. `ml_job`은 두 뷰 `SELECT`와 `shadow_predictions` `SELECT`·`INSERT`·`UPDATE`, `grafana_ro`는 `ml_training_incidents`·`shadow_predictions` `SELECT`. 뷰는 `security_invoker`를 켜지 않음. 로컬·CI는 `infra/local/init-db.sql`이 같은 이름의 계정을 만듦. 127번의 "DB 초기화 Job이 권한을 줌"을 고침 | F-AI-01, F-AI-03, 7장 4-9 | 인프라 확인(12/6 답변 3번, #216 ③) |
+| 254 | 자동 학습의 실행 방식 | 인프라의 `ml-train`은 매시 점검하는 CronJob. 마지막 학습 뒤 `ai.retrain_interval_day`가 지났고 새 라벨이 있을 때만 학습. 새 라벨은 지난 학습 기록의 사건 ID와 지금 `ml_training_incidents`의 사건 ID를 견주어 세고, 뷰에 칸을 더하지 않음. 수동 실행도 됨 | F-AI-02 | 인프라 확인(12/6 답변 2번) |
+| 255 | pgvector 확장을 켜는 곳과 쓰는 범위, 로컬·CI의 DB | RDS는 인프라의 `db-init` Job이 확장을 켬. 마이그레이션 첫 줄에도 `CREATE EXTENSION IF NOT EXISTS vector`를 둠. 앱은 0.8.0 기능까지만 씀. 로컬·CI는 `infra/local/compose.yaml`의 PostgreSQL 이미지(12/7 기준 `pgvector/pgvector:0.8.7-pg17-bookworm`)를 쓰고, CI는 띄운 뒤 `infra/local/init-db.sql`을 실행. 이미지가 바뀌기 전의 로컬 볼륨은 한 번 지움 | F-CHAT-01, F-CHAT-02, F-OPS-06 | 인프라 확인(12/6 답변 1번, #216 ④). RDS가 주는 버전은 인프라가 RDS 첫 기동 때 알림 |
+| 256 | APK 배포 | main 브랜치의 워크플로가 S3 버킷에 `care-app/<versionCode>.apk`와 `care-app/latest.apk`를 올림(감지 앱은 `detect-app/`). 앱 버전 값이 든 파일이 바뀐 커밋과 수동 실행으로 돌고, 같은 `versionCode`가 있으면 올리지 않음. 버킷 이름·역할은 Actions Variables `APK_BUCKET_NAME`·`APK_UPLOAD_ROLE_ARN`, 서명 키는 Secrets `ANDROID_KEYSTORE_BASE64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_PASSWORD`·`CARE_APP_KEY_ALIAS`·`DETECT_APP_KEY_ALIAS`. 받는 주소는 `https://carenote-ai.cloud/download/care-app/latest.apk`이고 FE nginx의 `/download/`가 버킷으로 넘김(버킷 주소는 `APK_BUCKET_HOST`). 최소 지원 버전은 업로드를 확인한 뒤에 올림 | F-OPS-07, 5장 `CM-091` | 인프라 확인(12/6 답변 4번, #216 ①·②). 워크플로와 nginx 설정 PR은 인프라 리뷰 |
+| 257 | 앱 버전 값의 형식 | `X-App-Version`과 최소 지원 버전·보안 차단 버전 설정 값은 Android `versionName`, `주.부.수` 숫자 세 개. 앞자리부터 숫자로 견줌. 형식이 아니면 헤더가 없는 것으로 봄. APK 파일 이름의 `versionCode`와는 다른 값 | 6장 1, 1장 5, F-OPS-07, F-DEV-06, 5장 `CM-091` | 규약 PR, 팀원 승인 |
 
 **팀 결정 필요** (v0.15, L9는 v0.16. 명세 안에서 두 곳이 서로 다르게 적혀 있고, 다른 명세 줄이나 결정 번호로 답이 정해지지 않던 것. 번호는 이슈 초안 검토 기록의 L-번호이고, L2는 부록 B 170번으로 고쳤습니다. **v0.17에서 여덟 건을 모두 정해 본문을 맞췄습니다**(위 245~252번). 아래 표는 무엇이 달랐는지의 기록으로 남깁니다)
 
@@ -789,6 +800,7 @@
 | 감사 로그 동작 코드 (v0.16) | `DEVICE_EVENT_TOO_OLD`, `DEVICE_EVENT_MISMATCH`, `detail.securityEvent` (부록 B 241번) | 2장 F-OPS-05 |
 | 규약 9장 테이블 (v0.16) | `devices.warnings`의 키 `FALL_EVENT_REJECTED`·`CONFIG_STALE`, `incidents.display_no`의 형식 (부록 B 242·243번) | 7장 4-3, 4-4 |
 | 규약 9장 테이블 (v0.17) | 뷰 `ml_shadow_incidents` 추가. ML Job 계정의 읽기 범위에 이 뷰와 `shadow_predictions`를 더함 (부록 B 249번) | 7장 4-9 |
+| 규약 5장 공통 응답 (v0.18) | 요청 헤더 `X-App-Version`의 값 형식 `주.부.수`와 견주는 방법 (부록 B 257번) | 6장 1 |
 
 ## 부록 D. 함께 고쳐야 하는 문서
 
@@ -816,7 +828,7 @@
 | `docs/decisions/` (v0.13) | 결정1126 이슈 6(담당자 AI 질의 챗 제외)을 바꾸는 결정 문서. 12/4 팀 내 결정(챗봇 MVP, 판단 보조 `P1`) |
 | 가이드 6장 (v0.13) | 표의 "시간 남으면" 줄에 있는 "학습 모델 2차 판정"을 "판단 보조 섀도 판정 `P1`, 화면 표시 `P2`"로. 팀원 승인이 필요 (인용을 가이드의 실제 문구로 고침, v0.14) |
 | `docs/04-infra/MLOps_풀스택_공유.md`, `infra/SPEC-ml-filter.md` (v0.13) | 풀스택 답변(8장 기준): 결과 분류 입력 보장, Job은 원본 테이블 대신 학습용 뷰를 읽음, 빼는 사건 규칙(본인이 닫은 사건 등), 자동 학습 요청(초안은 수동), `shadow_predictions`의 `ON DELETE CASCADE` 이유 정정(사건은 지우지 않으므로 좌표 보존 기간과 관계없음) |
-| `docs/04-infra/인프라_구성.md` (v0.13) | 3.21 MLOps 절, pgvector 확장(0.8 이상), API에서 LiteLLM 호출 허용, `PSEUDONYM_HMAC_KEY` 비밀값 |
+| `docs/04-infra/인프라_구성.md` (v0.13) | 3.21 MLOps 절, pgvector 확장(0.8 이상), API에서 LiteLLM 호출 허용, `PSEUDONYM_HMAC_KEY` 비밀값. 인프라가 12/7에 반영함(12/6 답변 6절) |
 | `docs/05-security/` (v0.13) | 보안 확인 전인 것: 10초 좌표의 학습용 장기 보관(119번), 챗봇 권한·기록 범위(122·123번), 임베딩 가명 처리와 등록되지 않은 이름(121번), 학습용 뷰의 대상자 ID, MLflow 무인증과 모델 파일 로딩(인프라 ml-filter 4.6) |
 | `docs/01-planning/제안_보고서_품질_평가세트.md` (v0.13) | RAG 문항 추가 (F-CHAT-05) |
 | 화면 와이어프레임 (v0.13) | 새 화면 `CM-070`, 입구 6개 화면의 "보고서에 질문" |
@@ -826,12 +838,14 @@
 | `docs/00-common/공통_규약.md`, `packages/contracts` (v0.15) | 부록 C의 v0.15 항목(사건 상태 전이 하나, 오류 코드 3개, 칼럼, 요청·응답 필드). 팀원 승인이 필요 |
 | `config/detection.yaml` (v0.15) | 부록 C의 v0.15 설정 키 15개. 팀원 승인이 필요 |
 | `docs/05-security/` (v0.15) | 보안 확인 전인 것: 긴급 띠 조회의 `X-Ack-Token` 헤더(부록 B 190번), 하루 상한과 `MISMATCH`가 함께일 때의 119 보류(부록 B 230번. `MISMATCH`의 119 보류 자체가 회의1202 42번의 보안 확인 대상). 부록 B 끝 "팀 결정 필요"의 L1은 v0.17에서 정함(245번) |
-| `docs/04-infra/인프라_구성.md` (v0.15) | 인프라 확인 전인 것: APK 배포 주소를 담는 care-app 빌드 값 `APP_DOWNLOAD_URL`(부록 B 175번), 로컬·테스트 DB의 pgvector 0.8 이상 이미지(부록 B 217번). 부록 B 끝 "팀 결정 필요"의 L6은 v0.17에서 정함(249번) |
+| `docs/04-infra/인프라_구성.md` (v0.15) | 인프라 확인 전인 것: APK 배포 주소를 담는 care-app 빌드 값 `APP_DOWNLOAD_URL`(부록 B 175번), 로컬·테스트 DB의 pgvector 0.8 이상 이미지(부록 B 217번). 부록 B 끝 "팀 결정 필요"의 L6은 v0.17에서 정함(249번). 두 건 모두 v0.18에서 인프라 확인을 마침(12/6 답변 4번·1번, 부록 B 256·255번) |
 | `docs/00-common/공통_규약.md`, `packages/contracts` (v0.16) | 부록 C의 v0.16 항목(잠금 응답의 `retryAfterSec`, 토큰과 갱신 토큰 전달, 환경변수 이름, 감사 로그 동작 코드, `devices.warnings` 키, 사건 표시 번호). 팀원 승인이 필요 |
 | `config/detection.yaml` (v0.16) | `auth.refresh_expiring_notice_day`(부록 B 240번). 팀원 승인이 필요 |
 | `.claude/workflow.md` (v0.16) | 풀스택 검증 명령을 `pnpm verify`로(부록 B 233번). 팀원 승인이 필요 |
 | `docs/05-security/` (v0.16) | 보안 파트 검토: 로거가 가리는 키(부록 B 235번), 갱신 토큰 전달과 요청 위조 대책(236번), 토큰 형식과 갱신 토큰을 바꾸지 않는 것(237번), 비밀번호 해시(238번), 기기 보안 이벤트를 보안 관제가 읽는 형식(241번). 보안 회신 대기: 서버 최종 확인의 세부(242번, 부록 B 67번) |
 | `docs/04-infra/인프라_구성.md`, `infra/SPEC-local-dev.md` (v0.16, v0.17에서 표시를 고침) | 루트 `compose.yaml`이 `infra/local/compose.yaml`을 `include`로 불러오는 방식(부록 B 232번)은 12/4 인프라 답변 9번과 같음. SPEC-local-dev의 "앱 서비스를 인프라 compose에 붙인다"는 문장을 그 답변에 맞춤. 앱이 읽는 환경변수 이름(234번)은 풀스택이 정해 `.env.example`에 적고 인프라가 연결함(답변 4번) |
 | `docs/05-security/개인정보_처리_기준.md` (v0.17) | 보안 확인 전: 3.2 "서버 검사"는 동의하지 않은 대상자에게 403 `LIVE_CONSENT_REQUIRED`를 돌려준다고 적음. 이 명세는 열람 토큰 응답을 200과 `video: null`로 정함(부록 B 247번). 발급할 때마다 동의를 확인하고 영상 토큰을 만들지 않는 것은 같음. 알릴 것: 전화번호 열람 감사 로그의 범위(245번) |
-| `docs/04-infra/MLOps_풀스택_공유.md`, `infra/SPEC-ml-filter.md` (v0.17) | 섀도 판정 Job(`ml-shadow`)은 `ml_shadow_incidents`를, 학습 Job(`ml-train`)은 `ml_training_incidents`를 읽음. Job 계정 권한은 두 뷰 읽기와 `shadow_predictions` 읽기·쓰기(부록 B 249번, 127번) |
+| `docs/04-infra/MLOps_풀스택_공유.md`, `infra/SPEC-ml-filter.md` (v0.17) | 섀도 판정 Job(`ml-shadow`)은 `ml_shadow_incidents`를, 학습 Job(`ml-train`)은 `ml_training_incidents`를 읽음. Job 계정 권한은 두 뷰 읽기와 `shadow_predictions` 읽기·쓰기(부록 B 249번, 127번). 인프라가 12/7에 반영함(12/6 답변 6절) |
 | `docs/00-common/공통_규약.md` (v0.17) | 9장 테이블에 뷰 `ml_shadow_incidents`(부록 C). 3-2 환경변수 행의 "인프라 확인 전" 표시는 이 PR에서 함께 고침. 팀원 승인이 필요 |
+| `docs/04-infra/` 문서들 (v0.18) | 인프라가 12/7에 맞춤: `풀스택_요청_답변_1206.md`(결정 5건과 #216 회신 4건), `인프라_구성.md` 3.21(계정 `ml_job`·`grafana_ro`, `db-init` Job), `풀스택_질문_답변_1204.md` 8번(nginx `/download/`)과 12번(APK 워크플로를 돌리는 때), `infra/local/`(pgvector 이미지, `init-db.sql`). 이 명세가 더 고칠 것은 없음 |
+| `docs/00-common/공통_규약.md` (v0.18) | 5장 `X-App-Version`의 값 형식(부록 C, 부록 B 257번). 팀원 승인이 필요 |
