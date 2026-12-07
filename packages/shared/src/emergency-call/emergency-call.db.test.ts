@@ -195,7 +195,8 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       for (const c of cases) {
         const w = await world(c.status, c.type ? { type: c.type } : {});
         const { emergency, fake } = build();
-        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: c.trigger })).toMatchObject({ kind: "ACCEPTED" });
+        const isClosedAllowed = c.status === "RESOLVED";
+        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: c.trigger, ...(isClosedAllowed ? { isClosedAllowed } : {}) })).toMatchObject({ kind: "ACCEPTED" });
         const [call] = await callsOf(w.incidentId);
         recorded.push(call!.trigger);
         expect(fake.sent[0]).toContain(`(${c.trigger})`);
@@ -203,29 +204,47 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(recorded).toEqual(["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED", "HELP_REQUEST", "MANUAL"]);
     });
 
-    it("이미 RESOLVED인 사건은 상태를 그대로 두고 3단계부터 한다(출동 확인 끝의 119는 표시를 붙여서). 도움 요청·담당자 요청도 상태를 바꾸지 않는다", async () => {
-      for (const [status, trigger, isDispatchCheckEnd] of [
+    it("닫힌 사건 접수를 허용한 RESOLVED 사건은 상태를 그대로 두고 3단계부터 한다(담당자 119, 출동 확인 끝의 119). 도움 요청은 허용 없이도 상태를 바꾸지 않는다(#291)", async () => {
+      for (const [status, trigger, isClosedAllowed] of [
         ["RESOLVED", "NO_RESPONSE", true],
-        ["RESOLVED", "MANUAL", false],
+        ["RESOLVED", "MANUAL", true],
         ["ESCALATED_119", "HELP_REQUEST", false],
       ] as const) {
         const w = await world(status, status === "ESCALATED_119" ? { type: "HELP_REQUEST" } : {});
         const { emergency, fake } = build();
-        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger, ...(isDispatchCheckEnd ? { isDispatchCheckEnd } : {}) })).toMatchObject({ kind: "ACCEPTED" });
+        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger, ...(isClosedAllowed ? { isClosedAllowed } : {}) })).toMatchObject({ kind: "ACCEPTED" });
         expect((await incidentOf(w.incidentId)).status).toBe(status);
         expect(fake.sent).toHaveLength(1);
         expect(await callsOf(w.incidentId)).toHaveLength(1);
       }
     });
 
-    it("자동 신고 사유(무응답·발송 실패·상태를 볼 수 없음)는 출동 확인 끝 표시 없이 RESOLVED 사건에 접수하지 않는다(#105 독립 검토 1번)", async () => {
-      for (const trigger of ["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"] as const) {
-        const w = await world("RESOLVED");
-        const { emergency, fake } = build();
-        expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger })).toEqual({ kind: "NO_CHANGE", reason: "NOT_IN_STEP" });
-        expect(await callsOf(w.incidentId)).toHaveLength(0);
-        expect(fake.attemptCount).toBe(0);
+    it("RESOLVED·DISMISSED 사건에 허용 없이 무응답·발송 실패·상태를 볼 수 없음으로 부르면 NO_CHANGE이고 접수 기록·웹훅 호출이 0건이며 사건은 그대로다(#291, #105 독립 검토 1번)", async () => {
+      for (const status of ["RESOLVED", "DISMISSED"] as const) {
+        for (const trigger of ["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"] as const) {
+          const w = await world(status);
+          await env.db.update(incidents).set({ closeMethod: status === "RESOLVED" ? "VISIT" : "SCREEN_ONLY" }).where(eq(incidents.id, w.incidentId));
+          const before = await incidentOf(w.incidentId);
+          const { emergency, fake } = build();
+          expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+          expect(fake.attemptCount).toBe(0);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: before.status, timerPhase: before.timerPhase, timerDueAt: before.timerDueAt });
+        }
       }
+    });
+
+    it("담당자 요청(MANUAL)도 허용 없이 닫힌 사건에 부르면 접수하지 않고, 허용이 있어도 DISMISSED 사건은 접수하지 않는다(#291)", async () => {
+      const resolved = await world("RESOLVED");
+      const dismissed = await world("DISMISSED");
+      const { emergency, fake } = build();
+      expect(await emergency.report(env.outbox, { incidentId: resolved.incidentId, trigger: "MANUAL" })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+      for (const trigger of ["MANUAL", "NO_RESPONSE"] as const) {
+        expect(await emergency.report(env.outbox, { incidentId: dismissed.incidentId, trigger, isClosedAllowed: true })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+      }
+      expect(await callsOf(resolved.incidentId)).toHaveLength(0);
+      expect(await callsOf(dismissed.incidentId)).toHaveLength(0);
+      expect(fake.attemptCount).toBe(0);
     });
 
     it("2차 진행 중이 아닌 사건(1차 진행 중 등)에 자동 전환을 부르면 아무것도 하지 않는다", async () => {

@@ -24,7 +24,8 @@ import type { Mock119SendResult, Mock119Transport } from "./webhook.js";
 //
 //   1단계(상한 확인): `gate` 자리. #105의 `createCallCapGate`(하루 상한·점수 불일치 → 119 보류, 시스템 전체 상한 → 미룸)를 끼웁니다.
 //   2단계: 조건부 업데이트 `NOTIFYING_2ND` → `ESCALATED_119`. 바뀐 행이 없으면 끝납니다(두 번 불러도 한 번).
-//          이미 `RESOLVED`인 사건(출동 확인 끝의 119는 `isDispatchCheckEnd` 표시로만, 담당자의 `CALL_119`)과 도움 요청(만들 때 이미 `ESCALATED_119`)은 상태를 그대로 두고 3단계부터 합니다.
+//          닫힌 사건(`RESOLVED`·`DISMISSED`)은 부르는 쪽이 `isClosedAllowed`를 넘긴 `RESOLVED`만 받습니다(담당자의 `CALL_119`, 출동 확인 끝의 119. 기본은 거부, #291).
+//          허용된 `RESOLVED` 사건과 도움 요청(만들 때 이미 `ESCALATED_119`)은 상태를 그대로 두고 3단계부터 합니다.
 //   3단계: 접수 기록(`emergency_calls`, 사건당 1건) + 신고 내용 암호화 → Discord 119 채널 호출. 주소 복호화는 이 함수 안에서만 하고 감사 로그 주체는 "시스템"입니다.
 //   4단계: 접수 결과를 받은 뒤에만 "119 신고됨(모의)"을 보냅니다. 접수되지 않으면 `EMERGENCY_CALL_FAILED`를 담당자와 보호자에게 보내고,
 //          운영 알림을 한 번 보내며, 사건 상태는 `ESCALATED_119`로 두고 다음 동작을 `CALL_RETRY`로 둡니다. DLQ로 보내지 않습니다.
@@ -111,17 +112,22 @@ export interface EmergencyCallRequest {
   incidentId: string;
   trigger: EmergencyCallTrigger;
   /**
-   * 출동 확인 끝의 119(#135, 명세 F-INC-11: 사건은 `RESOLVED` 그대로, 사유 `NO_RESPONSE`)일 때만 참으로 넘깁니다.
-   * 이 표시가 없으면 자동 신고 사유(`NO_RESPONSE`·`PUSH_FAILED`·`UNOBSERVED`)는 `RESOLVED` 사건에 접수하지 않습니다.
-   * 부르는 쪽이 사건을 확인한 뒤 담당자가 조치(현장 출동 등)로 끝낸 사건에 "무응답 119"가 나가지 않게 하려는 것입니다(#105 독립 검토 1번).
+   * 닫힌 사건(`RESOLVED`)에 접수하는 것을 허용합니다. 기본은 허용하지 않음입니다(#291).
+   * 사건을 스스로 `RESOLVED`로 닫은 뒤 부르는 쪽만 참으로 넘깁니다: 담당자의 119 신고(`CALL_119`, #108 `reportEmergency`)와
+   * 출동 확인 끝의 119(#135, 명세 F-INC-11: 사건은 `RESOLVED` 그대로, 사유 `NO_RESPONSE`).
+   * 허용이 없으면 닫힌 사건에는 사유와 상관없이 접수하지 않습니다. 자동 경로(무응답·발송 실패·상태를 볼 수 없음)가 사건을 확인한 뒤
+   * `report()`를 부르기 전에 담당자가 조치로 끝낸 사건에 119가 나가지 않게 하려는 것입니다(#105 독립 검토 1번, #108 검토 important 1번).
+   * 허용이 있어도 `DISMISSED`(오탐) 사건은 접수하지 않습니다(오탐 뒤 119는 #108이 먼저 `RESOLVED`로 바꾼 뒤 부름).
    */
-  isDispatchCheckEnd?: boolean;
+  isClosedAllowed?: boolean;
 }
 
 export type EmergencyCallNoChange =
   | "NOT_FOUND"
   /** 2단계의 조건(`NOTIFYING_2ND`)이 아님: 이미 119로 넘어갔거나 다른 처리가 끝냈습니다. */
   | "NOT_IN_STEP"
+  /** 닫힌 사건(`RESOLVED`·`DISMISSED`)이고 부르는 쪽이 닫힌 사건 접수를 허용하지 않음(#291). `DISMISSED`는 허용이 있어도 이 값입니다. */
+  | "CLOSED"
   | "ALREADY_REPORTED"
   | "ALREADY_ACCEPTED"
   /** 1단계(상한 확인)가 보류함 */
@@ -144,9 +150,6 @@ export interface EmergencyCall {
    */
   retryAcceptance(outbox: Outbox, request: { incidentId: string }): Promise<EmergencyCallResult>;
 }
-
-/** 담당자 무응답·발송 실패·상태를 볼 수 없음으로 나가는 자동 신고. 1·2차 모두 조치하지 않았을 때만 나갑니다(F-ESC-03 4번). */
-const AUTO_TRIGGERS: readonly EmergencyCallTrigger[] = ["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"];
 
 /** 상태 전이를 이 함수가 하지 않는 접수 사유: 도움 요청은 만들 때 이미 `ESCALATED_119`이고, 담당자의 `CALL_119`는 부르는 쪽이 사건을 끝냅니다. */
 const NO_TRANSITION: readonly EmergencyCallTrigger[] = ["HELP_REQUEST", "MANUAL"];
@@ -237,16 +240,16 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     if (!incident) {
       return { kind: "NO_CHANGE", reason: "NOT_FOUND" };
     }
+    // 닫힌 사건은 부르는 쪽이 허용했을 때(`RESOLVED`만)만 접수합니다. 접수 기록 확인과 1단계보다 먼저 봅니다(#291).
+    // 자동 경로가 사건을 확인한 뒤 잠그기 전에 담당자가 조치로 끝냈을 수 있습니다. 그 사건에 무응답 119가 나가면 안 됩니다.
+    if (CLOSED.includes(incident.status) && (incident.status !== "RESOLVED" || request.isClosedAllowed !== true)) {
+      logger.info("닫힌 사건이라 119를 접수하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger, status: incident.status });
+      return { kind: "NO_CHANGE", reason: "CLOSED" };
+    }
     const now = await dbNow(tx);
     const [existing] = await tx.select({ id: emergencyCalls.id }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incident.id)).limit(1);
     if (existing) {
       return { kind: "NO_CHANGE", reason: "ALREADY_REPORTED" };
-    }
-    // 자동 신고는 조치로 끝난 사건(`RESOLVED`)에 나가지 않습니다. 부르는 쪽이 사건을 확인한 뒤 잠그기 전에 담당자가 조치했을 수 있습니다.
-    // 출동 확인 끝의 119(#135)만 표시를 붙여 `RESOLVED`에서 접수합니다.
-    if (incident.status === "RESOLVED" && AUTO_TRIGGERS.includes(request.trigger) && request.isDispatchCheckEnd !== true) {
-      logger.info("조치로 끝난 사건이라 자동 신고를 하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger });
-      return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
     }
     // 1단계(상한 확인, #105): 하루 상한·점수 불일치면 119 보류, 시스템 전체 상한이면 미룸. 게이트가 같은 트랜잭션에 상태와 알림을 남깁니다.
     const gate = (await deps.gate?.(ctx, { incident, trigger: request.trigger, now })) ?? { proceed: true as const };

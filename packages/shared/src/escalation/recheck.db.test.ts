@@ -581,7 +581,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day);
       await env.db.update(incidents).set({ status: "RESOLVED", timerPhase: null, timerDueAt: null, closedAt: new Date() }).where(eq(incidents.id, w.incidentId));
       const app = worker({ alert: NO_SYSTEM_CAP });
-      expect(await app.emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "MANUAL" })).toMatchObject({ kind: "ACCEPTED" });
+      expect(await app.emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "MANUAL", isClosedAllowed: true })).toMatchObject({ kind: "ACCEPTED" });
     });
   });
 

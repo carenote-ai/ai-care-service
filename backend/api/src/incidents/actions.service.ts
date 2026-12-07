@@ -127,13 +127,16 @@ export function createActionsService(deps: ActionsDeps) {
     }
   }
 
-  /** 모의 119 접수(사유 `MANUAL`). 접수 기록이 이미 있으면 아무것도 하지 않습니다(사건당 1건). */
+  /**
+   * 모의 119 접수(사유 `MANUAL`). 접수 기록이 이미 있으면 아무것도 하지 않습니다(사건당 1건).
+   * 119 신고 조치는 늘 사건을 `RESOLVED`로 닫은 뒤 부르므로 닫힌 사건 접수를 허용합니다(`isClosedAllowed`, #291).
+   */
   async function reportEmergency(incidentId: string, traceId: string): Promise<void> {
     if (!deps.emergencyCall) {
       logger.error("119 신고 조치를 저장했지만 119 접수 함수가 켜져 있지 않아 접수하지 못함", { traceId, incidentId });
       return;
     }
-    const result = await deps.emergencyCall.report(outbox, { incidentId, trigger: "MANUAL" });
+    const result = await deps.emergencyCall.report(outbox, { incidentId, trigger: "MANUAL", isClosedAllowed: true });
     logger.info("119 신고 조치의 접수 결과", { traceId, incidentId, result: result.kind, ...(result.kind === "NO_CHANGE" ? { reason: result.reason } : {}) });
   }
 
