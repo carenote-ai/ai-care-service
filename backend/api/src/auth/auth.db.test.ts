@@ -483,15 +483,43 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     expect(JSON.stringify(rows[0])).not.toContain("가명담당자");
   });
 
-  it("동시에 틀린 로그인이 와도 실패를 빠뜨리지 않고 잠금 감사 로그는 한 줄이다", async () => {
+  it("동시에 틀린 로그인이 와도 auth.login_fail_max_count개까지만 대조하고 나머지는 429이며, 잠금 감사 로그는 한 줄이다", async () => {
     const user = await createUser();
-    const total = auth.login_fail_max_count * 2;
-    await Promise.all(Array.from({ length: total }, () => login(user.loginId, { password: "wrong-password" })));
+    const max = auth.login_fail_max_count;
+    const results = await Promise.all(Array.from({ length: max * 2 }, () => login(user.loginId, { password: "wrong-password" })));
+    const statuses = results.map((r) => r.status);
+    expect(statuses.filter((s) => s === 401)).toHaveLength(max);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(max);
+    for (const locked of results.filter((r) => r.status === 429)) {
+      expect(locked.body.error.code).toBe("AUTH_LOGIN_LOCKED");
+      expect(locked.body.error.details.retryAfterSec).toBeGreaterThan(0);
+    }
     const [row] = await db.select({ count: users.failedLoginCount, lockedUntil: users.lockedUntil }).from(users).where(eq(users.id, user.id));
-    expect(row!.count).toBe(total);
+    expect(row!.count).toBe(max);
     expect(row!.lockedUntil).not.toBeNull();
     const audits = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "LOGIN_LOCKED"), eq(auditLogs.targetId, user.id)));
     expect(audits).toHaveLength(1);
+  });
+
+  it("잠금 직전에 틀린 비밀번호와 맞는 비밀번호가 함께 와도 대조는 한 번뿐이고, 나머지는 맞든 틀리든 429다", async () => {
+    const user = await createUser();
+    const max = auth.login_fail_max_count;
+    await db.update(users).set({ failedLoginCount: max - 1 }).where(eq(users.id, user.id));
+    const results = await Promise.all([
+      ...Array.from({ length: max * 2 }, () => login(user.loginId, { password: "wrong-password" })),
+      login(user.loginId),
+    ]);
+    const answered = results.filter((r) => r.status !== 429);
+    expect(answered).toHaveLength(1);
+    expect([200, 401]).toContain(answered[0]!.status);
+    const [row] = await db.select({ count: users.failedLoginCount, lockedUntil: users.lockedUntil }).from(users).where(eq(users.id, user.id));
+    if (answered[0]!.status === 200) {
+      // 맞는 비밀번호가 대조됐으면 잠금이 풀린다
+      expect(row).toEqual({ count: 0, lockedUntil: null });
+    } else {
+      expect(row!.count).toBe(max);
+      expect(row!.lockedUntil).not.toBeNull();
+    }
   });
 
   it("로그인에 성공하면 실패 횟수가 0으로 돌아가 다시 처음부터 센다", async () => {

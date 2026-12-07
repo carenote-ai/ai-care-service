@@ -80,8 +80,10 @@ export function createAuthService(deps: AuthDeps) {
 
   return {
     /**
-     * 로그인 (F-AUTH-04 1~2·6번). 검사 순서: 없는 ID·삭제 → 잠금(429) → 비밀번호(틀리면 횟수 증가, 최대치에 이르면 잠금과 감사 로그)
-     * → 정지(403 `AUTH_ACCOUNT_NOT_ACTIVE`) → 클라이언트 종류와 역할(403 `AUTH_ROLE_FORBIDDEN`).
+     * 로그인 (F-AUTH-04 1~2·6번). 검사 순서: 없는 ID·삭제 → 잠금(429) → 시도를 먼저 셈(이미 잠겼으면 429)
+     * → 비밀번호(틀리면 센 것을 그대로 두고, 이 시도로 최대치에 이르렀으면 감사 로그) → 정지(403 `AUTH_ACCOUNT_NOT_ACTIVE`)
+     * → 클라이언트 종류와 역할(403 `AUTH_ROLE_FORBIDDEN`).
+     * 시도를 대조 전에 세므로 동시에 온 요청도 잠금 시간마다 `auth.login_fail_max_count`개까지만 대조됩니다.
      * 틀린 것이 ID인지 비밀번호인지는 알리지 않고, 정지·역할은 비밀번호가 맞은 뒤에만 알립니다.
      */
     async login(body: LoginRequest, traceId: string): Promise<LoginResult> {
@@ -93,19 +95,24 @@ export function createAuthService(deps: AuthDeps) {
       if (user.lockRemainingSec > 0) {
         throw appErrorOf("AUTH_LOGIN_LOCKED", { retryAfterSec: user.lockRemainingSec });
       }
+      const attempt = await repo.reserveLoginAttempt(db, user.id, { maxCount: authConfig.login_fail_max_count, lockMin: authConfig.login_lock_min });
+      if (attempt.locked) {
+        throw appErrorOf("AUTH_LOGIN_LOCKED", { retryAfterSec: attempt.lockRemainingSec });
+      }
       if (!(await verifyPassword(body.password, user.passwordHash))) {
-        const failure = await repo.recordLoginFailure(db, user.id, { maxCount: authConfig.login_fail_max_count, lockMin: authConfig.login_lock_min });
-        if (failure.justLocked) {
+        if (attempt.justLocked) {
           logger.warn("로그인 실패가 쌓여 계정을 잠금", { traceId, userId: user.id });
-          await recordLockAudit(user.id, failure.failedCount, traceId);
+          await recordLockAudit(user.id, attempt.failedCount, traceId);
         }
         throw appErrorOf("AUTH_INVALID_CREDENTIALS");
       }
       if (user.status === "SUSPENDED") {
+        await repo.clearLoginFailures(db, user.id);
         throw appErrorOf("AUTH_ACCOUNT_NOT_ACTIVE");
       }
       const clientAllowsRole = body.clientType === "ADMIN_WEB" ? user.role === "ADMIN" : user.role !== "ADMIN" && user.role !== "RECIPIENT";
       if (!clientAllowsRole) {
+        await repo.clearLoginFailures(db, user.id);
         throw appErrorOf("AUTH_ROLE_FORBIDDEN");
       }
 

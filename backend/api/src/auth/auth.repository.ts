@@ -38,44 +38,54 @@ export async function findLoginUser(db: DbExecutor, loginId: string): Promise<Lo
   return row ?? null;
 }
 
-export interface LoginFailureResult {
-  failedCount: number;
-  /** 이번 실패로 잠금이 걸렸는지 */
-  justLocked: boolean;
-}
+export type LoginAttemptResult =
+  /** 이미 잠겨 있어 시도를 세지 않았습니다. 비밀번호를 대조하지 않고 429로 답합니다. */
+  | { locked: true; lockRemainingSec: number }
+  /** 시도를 셌습니다. 이 시도로 최대치에 이르렀으면 `justLocked`이고, 대조가 끝나기 전부터 다른 요청은 잠겨 있습니다. */
+  | { locked: false; failedCount: number; justLocked: boolean };
 
 /**
- * 로그인 실패를 한 번 셉니다. 한 문장으로 읽고 갱신해(행 잠금) 동시에 온 실패도 빠뜨리지 않습니다.
- * 잠금이 풀린 뒤 첫 실패는 1번째로 다시 셉니다. 이미 잠겨 있으면 잠금 시각을 늘리지 않습니다.
+ * 비밀번호를 대조하기 **전에** 로그인 시도를 한 번 셉니다(실패로 셈). 맞으면 `clearLoginFailures`·`recordLoginSuccess`가 되돌립니다.
+ * 행을 잠그고 한 문장으로 읽고 갱신하므로, 동시에 온 요청도 순서대로 세고 최대치에 이른 뒤의 요청은 대조 없이 잠금으로 끝납니다.
+ * 그래서 잠금 시간마다 대조되는 비밀번호는 `maxCount`개를 넘지 않습니다.
+ * 잠금이 풀린 뒤 첫 시도는 1번째로 다시 셉니다. 이미 잠겨 있으면 횟수도 잠금 시각도 바꾸지 않습니다.
  */
-export async function recordLoginFailure(
+export async function reserveLoginAttempt(
   db: DbExecutor,
   userId: string,
   limits: { maxCount: number; lockMin: number },
-): Promise<LoginFailureResult> {
-  const result = await db.execute<{ failed_count: number; just_locked: boolean }>(sql`
+): Promise<LoginAttemptResult> {
+  const result = await db.execute<{ was_locked: boolean; lock_remaining_sec: number; failed_count: number | null; just_locked: boolean | null }>(sql`
     WITH cur AS (
       SELECT id,
         (locked_until IS NOT NULL AND locked_until > now()) AS was_locked,
+        CASE WHEN locked_until IS NOT NULL AND locked_until > now() THEN CEIL(EXTRACT(EPOCH FROM (locked_until - now())))::int ELSE 0 END AS lock_remaining_sec,
         CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 1 ELSE failed_login_count + 1 END AS next_count
       FROM users WHERE id = ${userId} FOR UPDATE
+    ), upd AS (
+      UPDATE users u SET
+        failed_login_count = cur.next_count,
+        locked_until = CASE WHEN cur.next_count >= ${limits.maxCount}::int THEN now() + make_interval(mins => ${limits.lockMin}::int) ELSE NULL END
+      FROM cur
+      WHERE u.id = cur.id AND NOT cur.was_locked
+      RETURNING u.failed_login_count AS failed_count, (u.locked_until IS NOT NULL) AS just_locked
     )
-    UPDATE users u SET
-      failed_login_count = cur.next_count,
-      locked_until = CASE
-        WHEN cur.was_locked THEN u.locked_until
-        WHEN cur.next_count >= ${limits.maxCount}::int THEN now() + make_interval(mins => ${limits.lockMin}::int)
-        ELSE NULL
-      END
-    FROM cur
-    WHERE u.id = cur.id
-    RETURNING u.failed_login_count AS failed_count, (NOT cur.was_locked AND cur.next_count >= ${limits.maxCount}::int) AS just_locked
+    SELECT cur.was_locked, cur.lock_remaining_sec, upd.failed_count, upd.just_locked
+    FROM cur LEFT JOIN upd ON true
   `);
   const row = result.rows[0];
   if (!row) {
-    return { failedCount: 0, justLocked: false };
+    return { locked: false, failedCount: 0, justLocked: false };
   }
-  return { failedCount: Number(row.failed_count), justLocked: row.just_locked };
+  if (row.was_locked) {
+    return { locked: true, lockRemainingSec: Number(row.lock_remaining_sec) };
+  }
+  return { locked: false, failedCount: Number(row.failed_count), justLocked: row.just_locked === true };
+}
+
+/** 비밀번호가 맞았지만 로그인을 거절할 때(정지, 클라이언트 종류) 미리 센 시도를 되돌립니다. */
+export async function clearLoginFailures(db: DbExecutor, userId: string): Promise<void> {
+  await db.update(users).set({ failedLoginCount: 0, lockedUntil: null }).where(eq(users.id, userId));
 }
 
 /** 로그인에 성공하면 실패 횟수와 잠금을 지우고 마지막 접속을 남깁니다. */
