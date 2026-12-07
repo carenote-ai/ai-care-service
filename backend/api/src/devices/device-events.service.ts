@@ -296,7 +296,8 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
             receivedAt: now,
             confirmedAt: new Date(event.payload.confirmedAt),
             deviceSentAt: new Date(event.sentAt),
-            lateBySec: lateness.lateBySec,
+            // 늦게 온 기록일 때만 채웁니다. 제때 온 기록은 null이어야 사건 상세의 `lateBySec`가 "늦게 도착한 기록" 띠를 켜지 않습니다(03 F-DET-03 8번, 06장 3-4).
+            lateBySec: isLate ? lateness.lateBySec : null,
             score: Math.round(event.payload.score),
             features: event.payload.features,
             verification: check.verification,

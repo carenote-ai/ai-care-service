@@ -90,7 +90,7 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     const stepEnteredAt = late === undefined ? incident.receivedAt : new Date(incident.receivedAt.getTime() + late * 1000);
     await env.db
       .update(incidents)
-      .set({ currentStep: 1, stepEnteredAt, deviceSentAt, lateBySec: late === undefined ? 0 : late })
+      .set({ currentStep: 1, stepEnteredAt, deviceSentAt, lateBySec: late === undefined ? null : late })
       .where(eq(incidents.id, incident.id));
     const guardianIds: string[] = [];
     for (let i = 0; i < (options.guardianCount ?? 0); i += 1) {

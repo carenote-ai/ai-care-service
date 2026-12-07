@@ -4,7 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createLogger, loadConfig, type OpsAlertInput } from "@ai-care/shared";
+import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type OpsAlertInput } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
@@ -45,6 +45,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   let pool: pg.Pool;
   let db: Db;
   let app: FastifyInstance;
+  /** 사건 상세 응답까지 확인하는 시험용. 기기 이벤트 쪽 `app`과 같은 DB를 봅니다. */
+  let detailApp: FastifyInstance;
   const sent: string[] = [];
   const opsAlerts: OpsAlertInput[] = [];
   /** 시험마다 바꾸는 설정 버전 조회. 기본은 지금 설정만 압니다. */
@@ -85,9 +87,22 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         logger,
       },
     });
+    detailApp = await buildApp({
+      logger,
+      checkDatabase: async () => undefined,
+      incidents: {
+        db,
+        config,
+        jwtSecret: SECRET,
+        cipher: createFieldCipher({ kind: "local", service: "api", key: randomBytes(32) }),
+        logger,
+        incidentUpdated: async () => undefined,
+      },
+    });
   });
 
   afterAll(async () => {
+    await detailApp?.close();
     await app?.close();
     await pool?.end();
     const admin = new pg.Client({ connectionString: TEST_DB_URL });
@@ -269,7 +284,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         isTest: false,
         traceId: body.meta.traceId,
         configVersion: "v-current",
-        lateBySec: 2,
+        // 제때 온 기록은 늦은 기록이 아니므로 늦음 칸을 비웁니다(03 F-DET-03 8번, 07장 `late_by_sec`). 보낸 때와 확정한 때는 2초 차이입니다.
+        lateBySec: null,
       });
       expect(incident!.displayNo).toMatch(/^FALL-\d{8}-\d{4}$/);
       expect(incident!.timerDueAt!.getTime() - incident!.stepEnteredAt!.getTime()).toBe(config.alert.read_timeout_sec * 1000);
@@ -524,6 +540,37 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
 
   describe("늦게 도착한 기록과 오래된 기록", () => {
     const staleSec = config.alert.stale_message_min * 60;
+
+    /** 담당자가 사건 상세 API로 읽은 `lateBySec`. 응답이 계약대로 값 또는 `null`인지까지 봅니다. */
+    async function detailLateBySec(userId: string, incidentId: string) {
+      const token = issueAccessToken({ userId, role: "CARE_WORKER" }, { secret: SECRET, ttlMin: config.auth.access_token_ttl_min }).token;
+      const res = await detailApp.inject({ method: "GET", url: `/api/v1/incidents/${incidentId}`, headers: { authorization: `Bearer ${token}` } });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().data.lateBySec as number | null;
+    }
+
+    it("제때 온 기록으로 만든 사건의 상세 응답 lateBySec는 null이고, 늦게 도착한 기록은 값이 있다", async () => {
+      const onTime = await world();
+      const onTimeRes = await post(onTime.deviceA, fallEvent({ lateSec: 2 }));
+      expect(onTimeRes.statusCode).toBe(201);
+      expect(await detailLateBySec(onTime.first, onTimeRes.json().data.incidentId)).toBeNull();
+
+      const late = await world();
+      const lateRes = await post(late.deviceA, fallEvent({ lateSec: staleSec + 60 }));
+      expect(lateRes.statusCode).toBe(201);
+      expect(await detailLateBySec(late.first, lateRes.json().data.incidentId)).toBe(staleSec + 60);
+    });
+
+    it("늦은 기록의 기준(alert.stale_message_min) 바로 안쪽은 제때 온 기록이라 lateBySec가 null이고, 넘기면 값이 있다", async () => {
+      const edge = await world();
+      const edgeRes = await post(edge.deviceA, fallEvent({ lateSec: staleSec }));
+      expect(edgeRes.statusCode).toBe(201);
+      expect(await detailLateBySec(edge.first, edgeRes.json().data.incidentId)).toBeNull();
+
+      const over = await world();
+      const overRes = await post(over.deviceA, fallEvent({ lateSec: staleSec + 1 }));
+      expect(await detailLateBySec(over.first, overRes.json().data.incidentId)).toBe(staleSec + 1);
+    });
 
     it("감지·보낸 시각이 11분 차이면 늦은 기록 사건 행이 생기고, 1·2차에게 늦은 기록 알림만 가며 1차 단계 알림은 아직 없다", async () => {
       const w = await world();
