@@ -24,3 +24,4 @@ export {
   type ListQuery,
 } from "./http/pagination.js";
 export { registerCommon, resolveTraceId, TRACE_HEADER, type RegisterCommonOptions } from "./http/register.js";
+export * from "./config/index.js";

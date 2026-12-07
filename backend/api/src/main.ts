@@ -1,10 +1,12 @@
-import { createLogger } from "@ai-care/shared";
+import { createLogger, loadConfigForStartup } from "@ai-care/shared";
 import { buildApp } from "./app.js";
 import { createDatabase } from "./db/client.js";
 import { readEnv } from "./env.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
+// 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
+loadConfigForStartup(logger); // 값은 뒤 이슈가 이 자리에서 받아 씁니다
 const database = createDatabase(env.DB_URL);
 const app = await buildApp({ logger, checkDatabase: () => database.ping() });
 
