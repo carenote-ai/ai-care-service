@@ -51,8 +51,6 @@ export interface RecheckDeps {
   config: Pick<DetectionConfig, "alert">;
   modes: Pick<IncidentModeService, "publishCommand">;
   logger: Logger;
-  /** 지금 시각(ms). 받은 시각 10초 검사에 씁니다. */
-  now: () => number;
 }
 
 /** 같은 기기의 같은 기록은 같은 값이라 감사 로그에 한 줄만 남습니다. */
@@ -139,7 +137,8 @@ export function createRecheckService(deps: RecheckDeps) {
         return { kind: "IGNORED", reason: "UNKNOWN_INCIDENT" };
       }
 
-      const receivedAtMs = deps.now();
+      // 받은 시각은 Redis 서버 시각입니다. 재확인 판정(워커)이 같은 시계로 "받은 지 10초"를 잽니다(#105 독립 검토 minor 6번).
+      const receivedAtMs = await redis.time();
       const isRecheckActive =
         incident.recheckRequestId !== null && incident.recheckResult === null && incident.status !== "RESOLVED" && incident.status !== "DISMISSED";
       const store = async (recheckRequestId: string | null): Promise<void> => {

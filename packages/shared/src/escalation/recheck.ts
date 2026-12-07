@@ -92,13 +92,16 @@ export interface RecheckRequesterDeps {
   push: PushSender;
   config: Pick<DetectionConfig, "alert">;
   logger: Logger;
-  /** 지금 시각(ms). 판정의 "받은 시각 10초"에 씁니다. 좌표를 받은 시각과 같은 서버 시계입니다. */
+  /**
+   * 시험에서만 지금 시각(ms)을 바꿔 끼웁니다. 없으면 Redis 서버 시각(`redis.time()`)으로 판정의 "받은 시각 10초"를 잽니다.
+   * 좌표를 받은 시각도 API 서버가 같은 Redis 시각으로 남기므로 서버 사이의 시계 차이가 들어가지 않습니다(#105 독립 검토 minor 6번).
+   */
   nowMs?: () => number;
 }
 
 export function createRecheckRequester(deps: RecheckRequesterDeps): RecheckRequester {
   const { db, redis, push, logger } = deps;
-  const nowMs = deps.nowMs ?? (() => Date.now());
+  const nowMs = deps.nowMs ?? (() => redis.time());
 
   return {
     async publish(input) {
@@ -148,7 +151,7 @@ export function createRecheckRequester(deps: RecheckRequesterDeps): RecheckReque
     async judge(input) {
       const data = await readRecheckCameras(redis, input.incidentId);
       // 요청 번호는 DB(사건 행)의 값이 기준입니다. Redis의 표시는 판정 자료를 고르는 데만 씁니다.
-      return decideRecheck({ recheckRequestId: input.recheckRequestId, cameras: data.cameras }, nowMs(), deps.config.alert.recheck_stale_sec);
+      return decideRecheck({ recheckRequestId: input.recheckRequestId, cameras: data.cameras }, await nowMs(), deps.config.alert.recheck_stale_sec);
     },
 
     async end(input) {

@@ -35,7 +35,7 @@ export function createRealtime(deps: RealtimeDeps) {
   const scheduler = deps.scheduler ?? realScheduler;
 
   const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(), config, logger });
-  const rechecks = createRecheckService({ db, redis, config, modes, logger, now: () => scheduler.now() });
+  const rechecks = createRecheckService({ db, redis, config, modes, logger });
 
   const gateway = createRealtimeGateway({
     config,
@@ -62,8 +62,8 @@ export function createRealtime(deps: RealtimeDeps) {
   });
 
   const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
-  // 재확인 요청(#105). 워커가 2차 무응답 뒤에 쓰는 것과 같은 공통 함수입니다. 판정 시각은 좌표를 받은 시각과 같은 시계(`scheduler`)입니다.
-  const recheckRequester = createRecheckRequester({ db, redis, push: deps.push, config, logger, nowMs: () => scheduler.now() });
+  // 재확인 요청(#105). 워커가 2차 무응답 뒤에 쓰는 것과 같은 공통 함수입니다. 판정과 좌표를 받은 시각은 같은 Redis 서버 시각입니다(#105 독립 검토 minor 6번).
+  const recheckRequester = createRecheckRequester({ db, redis, push: deps.push, config, logger });
   const hooks: IncidentRealtimeHooks = {
     incidentUpdated,
     async incidentCreated(input) {
