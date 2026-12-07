@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 
 // 감지 이벤트·사건 생성이 읽고 쓰는 쿼리. 상태 변경은 모두 현재 상태를 조건으로 거는 조건부 업데이트입니다.
 
-const { devices, guardians, incidentClips, incidentDevices, incidents, recipientAssignments, recipients } = schema;
+const { CHAIN_ACTIVE_STATUSES, devices, guardians, incidentClips, incidentDevices, incidents, recipientAssignments, recipients } = schema;
 
 export type IncidentRow = typeof incidents.$inferSelect;
 export type IncidentInsert = typeof incidents.$inferInsert;
@@ -87,13 +87,19 @@ export async function findLinkedGuardians(db: DbExecutor, recipientId: string): 
   return rows.map((r) => r.userId);
 }
 
-/** 병합 대상과 자동 종료 대상: 체인 진행 중(`NOTIFYING_1ST`·`NOTIFYING_2ND`)과 회복 확인 대기 사건. 최근 것부터. */
+/**
+ * 병합 대상과 자동 종료 대상: 체인 진행 중(`NOTIFYING_1ST`·`NOTIFYING_2ND`)과 회복 확인 대기 사건. 최근 것부터.
+ * 행을 잠가(FOR UPDATE) 커밋할 때까지 다른 처리(조치·타이머)가 상태를 바꾸지 못하게 합니다. 대상자 잠금은 사건 상태를 바꾸는
+ * 모든 경로가 잡지 않으므로, 잠그지 않으면 방금 끝난 사건에 새 낙상이 "추가 감지"로 붙어 알림 없이 사라질 수 있습니다.
+ * 다른 처리가 먼저 잠갔으면 그 커밋을 기다린 뒤 바뀐 상태로 다시 고릅니다.
+ */
 export async function findOpenIncidents(db: DbExecutor, recipientId: string): Promise<IncidentRow[]> {
   return db
     .select()
     .from(incidents)
-    .where(and(eq(incidents.recipientId, recipientId), inArray(incidents.status, ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING"])))
-    .orderBy(desc(incidents.receivedAt));
+    .where(and(eq(incidents.recipientId, recipientId), inArray(incidents.status, [...CHAIN_ACTIVE_STATUSES, "RECOVERY_PENDING"])))
+    .orderBy(desc(incidents.receivedAt))
+    .for("update");
 }
 
 export async function insertIncident(db: DbExecutor, values: IncidentInsert): Promise<IncidentRow> {
@@ -147,7 +153,7 @@ export async function switchLyingToChain(db: DbExecutor, incidentId: string, at:
       and(
         eq(incidents.id, incidentId),
         eq(incidents.type, "LYING_LONG"),
-        inArray(incidents.status, ["NOTIFYING_1ST", "NOTIFYING_2ND"]),
+        inArray(incidents.status, [...CHAIN_ACTIVE_STATUSES]),
         sql`${incidents.escalationMode} <> 'CHAIN'`,
       ),
     )

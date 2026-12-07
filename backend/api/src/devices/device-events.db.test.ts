@@ -423,6 +423,30 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect((await outboxOf(id)).length).toBe(outBefore);
     });
 
+    it("진행 중 사건이 끝나는 것과 동시에 온 낙상은 끝난 사건에 붙지 않고 새 사건이 된다", async () => {
+      const w = await world();
+      const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;
+      // 다른 처리(조치 저장 등)가 사건을 끝내는 중이고 아직 커밋하지 않았습니다.
+      const other = await pool.connect();
+      try {
+        await other.query("BEGIN");
+        await other.query(`UPDATE incidents SET status = 'RESOLVED', closed_at = now() WHERE id = $1 AND status = 'NOTIFYING_1ST'`, [old]);
+        const pending = post(w.deviceB, fallEvent());
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await other.query("COMMIT");
+        const res = await pending;
+        expect(res.statusCode).toBe(201);
+        expect(res.json().data.merged).toBe(false);
+        expect(res.json().data.incidentId).not.toBe(old);
+      } finally {
+        other.release();
+      }
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, old))).toHaveLength(1);
+      const [created] = (await incidentsOf(w.recipientId)).filter((i) => i.id !== old);
+      expect(created).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1 });
+      expect((await notificationsOf(created!.id)).map((n) => n.type)).toContain("INCIDENT_STEP");
+    });
+
     it("회복 확인 대기 중 낙상이 오면 새 사건이 생기고, 대기 사건은 '새 사건으로 이어짐'과 새 사건 번호를 남기고 끝난다", async () => {
       const w = await world();
       const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;

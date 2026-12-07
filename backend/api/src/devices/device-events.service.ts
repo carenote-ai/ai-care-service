@@ -9,7 +9,7 @@ import {
   type Logger,
   type SendOpsAlert,
 } from "@ai-care/shared";
-import { createAuditStore, type schema } from "@ai-care/shared/db";
+import { createAuditStore, schema } from "@ai-care/shared/db";
 import {
   insertWithDisplayNo,
   lockRecipientIncidents,
@@ -58,7 +58,7 @@ export interface FallEventResult {
 
 type RejectReason = "RECIPIENT_NOT_ACTIVE" | "VALIDATION_FAILED" | "EVENT_TOO_OLD";
 
-const CHAIN_ACTIVE = new Set(["NOTIFYING_1ST", "NOTIFYING_2ND"]);
+const CHAIN_ACTIVE = new Set<string>(schema.CHAIN_ACTIVE_STATUSES);
 
 /** 감사 로그 `event_id`. 같은 기기의 같은 기록이면 같은 값이라 다시 보내도 한 줄이고, 기기가 고른 값이 다른 줄과 부딪히지 않습니다. */
 function derivedUuid(name: string): string {
