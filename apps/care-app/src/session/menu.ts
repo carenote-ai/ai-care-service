@@ -14,7 +14,7 @@ export interface MenuEntry {
 }
 
 const INCIDENTS: MenuEntry = { screenId: "ST-030", label: "사건", icon: "urgent-danger", path: ROUTES.incidents, enabled: true };
-const NOTIFICATIONS: MenuEntry = { screenId: "CM-050", label: "알림", icon: "tooltip", path: "/notifications", enabled: false }; // #180이 켬
+const NOTIFICATIONS: MenuEntry = { screenId: "CM-050", label: "알림", icon: "tooltip", path: ROUTES.notifications, enabled: false }; // #180이 켬
 const MY_INFO: MenuEntry = { screenId: "CM-060", label: "내 정보", icon: "my", path: ROUTES.myInfo, enabled: true };
 
 const MENUS: Partial<Record<Role, readonly MenuEntry[]>> = {

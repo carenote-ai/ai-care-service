@@ -32,7 +32,8 @@ export function ConfirmDialog({
   return (
     <Modal
       open={open}
-      onClose={onCancel}
+      // 처리 중에는 Esc·배경 클릭으로 닫지 않습니다.
+      onClose={busy ? () => {} : onCancel}
       title={title}
       showClose={false}
       size="sm"

@@ -84,6 +84,12 @@ export function createStorageCookieJar(storage: Storage = window.localStorage): 
   };
 }
 
+/**
+ * mock 전용 토큰 유효시간(초). 서버의 `auth.access_token_ttl_min`·`auth.refresh_token_ttl_day` 값을 읽은 것이 아니라
+ * 비슷한 길이로 흉내만 냅니다. 이 파일은 mock 분기 안에서만 불러와 배포 묶음에 들어가지 않습니다.
+ */
+export const MOCK_TOKEN_TTL = { accessTokenTtlSec: 900, refreshTokenTtlSec: 2_592_000 } as const;
+
 export interface MockServer {
   fetch: typeof fetch;
   /** 발급된 접근 토큰을 모두 만료시킵니다(갱신 흐름 확인용). */

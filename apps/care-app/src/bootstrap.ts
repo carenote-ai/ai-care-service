@@ -4,15 +4,13 @@ import type { Services } from "./session/SessionProvider.js";
 
 /**
  * 앱이 쓸 서비스를 만듭니다. 서버(#82)가 붙기 전에는 mock 서버의 `fetch`를 쓰고, 통합할 때는 이 파일의 mock 분기와
- * `src/mocks/`를 지웁니다(`VITE_USE_MOCK_API=false`로 빌드하면 mock은 묶음에서 빠집니다).
+ * `src/mocks/`를 지웁니다(`VITE_USE_MOCK_API`를 주지 않은 빌드에서는 mock이 묶음에서 빠집니다).
  */
 export async function createRuntimeServices(): Promise<Services> {
   if (USE_MOCK_API) {
-    const { createMockServer, createStorageCookieJar, createStoragePersistence } = await import("./mocks/mockServer.js");
-    // mock 전용 값: 서버의 `auth.access_token_ttl_min`(15분)·`auth.refresh_token_ttl_day`(30일)와 같은 길이로 흉내만 냅니다.
+    const { createMockServer, createStorageCookieJar, createStoragePersistence, MOCK_TOKEN_TTL } = await import("./mocks/mockServer.js");
     const server = createMockServer({
-      accessTokenTtlSec: 15 * 60,
-      refreshTokenTtlSec: 30 * 24 * 60 * 60,
+      ...MOCK_TOKEN_TTL,
       cookieJar: createStorageCookieJar(),
       persistence: createStoragePersistence(),
     });

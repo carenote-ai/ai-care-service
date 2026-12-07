@@ -25,6 +25,9 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.incidents, screenId: "ST-030", title: "사건 목록", frame: "menu" }, // #133
   { path: "/incidents/:incidentId", screenId: "ST-020", title: "사건 대응", frame: "menu" }, // #131
   { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
+  { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
+  { path: ROUTES.extractions, screenId: "CW-031", title: "추출 결과 확인", frame: "menu" },
+  { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
   { path: ROUTES.terms, screenId: "CM-022", title: "약관·개인정보 동의 내용", frame: "menu" },
 ];
 

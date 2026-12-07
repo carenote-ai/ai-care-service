@@ -32,14 +32,14 @@ export function CareWorkerHome() {
           <ul className="flex flex-col gap-2">
             {summary.data.supplementRequests > 0 ? (
               <li>
-                <Link className="text-fg-primary underline" to="/supplements">
+                <Link className="text-fg-primary underline" to={ROUTES.supplements}>
                   보완 요청 {summary.data.supplementRequests}건
                 </Link>
               </li>
             ) : null}
             {summary.data.pendingExtractions > 0 ? (
               <li>
-                <Link className="text-fg-primary underline" to="/cw/extractions">
+                <Link className="text-fg-primary underline" to={ROUTES.extractions}>
                   추출 확인 {summary.data.pendingExtractions}건
                 </Link>
               </li>

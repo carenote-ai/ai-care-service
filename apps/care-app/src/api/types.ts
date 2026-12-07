@@ -36,8 +36,8 @@ export interface Me {
   name: string;
   role: Role;
   status: UserStatus;
-  /** 소속 기관 이름. 없으면 `null` */
-  organizationName: string | null;
+  /** 소속 기관(`agency`, 규약 3-1) 이름. 없으면 `null`. 필드 이름은 #82가 contracts에 올릴 때 확정합니다. */
+  agencyName: string | null;
   /** 1·2차로 배정돼 있는지. 로그아웃 확인 창을 거칠지 정합니다(F-AUTH-04 5번). */
   hasAlertAssignment: boolean;
 }

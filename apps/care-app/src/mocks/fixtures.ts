@@ -29,7 +29,7 @@ function account(
       name,
       role,
       status,
-      organizationName: "시범 기관",
+      agencyName: "시범 기관",
       hasAlertAssignment,
     },
   };

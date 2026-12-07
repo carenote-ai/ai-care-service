@@ -88,6 +88,13 @@ describe("ConfirmDialog: 확인 창", () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
   });
 
+  it("busy이면 Esc로 닫히지 않는다", () => {
+    const onCancel = vi.fn();
+    render(<ConfirmDialog open title="제목" confirmLabel="확인함" busy onConfirm={() => {}} onCancel={onCancel} />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
   it("busy이면 두 버튼을 막고, danger이면 위험 버튼이다", () => {
     render(<ConfirmDialog open title="제목" confirmLabel="신고" tone="danger" busy onConfirm={() => {}} onCancel={() => {}} />);
     expect((screen.getByRole("button", { name: "취소" }) as HTMLButtonElement).disabled).toBe(true);
