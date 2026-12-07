@@ -100,4 +100,19 @@ describe("SessionManager", () => {
     expect(h.services.session.getAccessToken()).toBeNull();
     await expect(h.services.session.restore()).resolves.toBe(false);
   });
+
+  it("접근 토큰이 새로 생길 때(로그인·갱신)만 알리고, 지워질 때는 알리지 않는다(실시간 연결이 새 토큰으로 다시 인증하는 데 씀)", async () => {
+    const h = createHarness();
+    const listener = vi.fn();
+    const off = h.services.session.onAccessTokenChange(listener);
+    await h.services.session.login("TEST-S01", "x");
+    expect(listener).toHaveBeenCalledTimes(1);
+    await h.services.session.refreshAccessToken();
+    expect(listener).toHaveBeenCalledTimes(2);
+    await h.services.session.logout();
+    expect(listener).toHaveBeenCalledTimes(2);
+    off();
+    await h.services.session.login("TEST-S01", "x");
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
 });

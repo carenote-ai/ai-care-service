@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ComingSoon } from "./components/ComingSoon.js";
+import { EmergencyLayout } from "./components/EmergencyLayout.js";
 import { RequireAuth } from "./components/RequireAuth.js";
 import { Start } from "./pages/CM-001_Start/index.js";
 import { Login } from "./pages/CM-010_Login/index.js";
@@ -17,6 +18,7 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.permissions, screenId: "CM-040", title: "권한 설정", frame: "standalone" }, // #97
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: ROUTES.guardianHome, screenId: "GD-010", title: "보호자 홈", frame: "menu" },
+  { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
   { path: ROUTES.visitLogs, screenId: "CW-040", title: "안부확인", frame: "menu" },
   { path: ROUTES.newVisitLog, screenId: "CW-020", title: "안부확인 입력", frame: "menu" },
   { path: ROUTES.pdfUpload, screenId: "CW-030", title: "PDF 올리기", frame: "menu" },
@@ -45,11 +47,14 @@ export function App() {
         <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame="public" />} />
       ))}
       <Route element={<RequireAuth />}>
-        <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
-        <Route path={ROUTES.myInfo} element={<MyInfo />} />
-        {PLACEHOLDERS.map((p) => (
-          <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
-        ))}
+        {/* 로그인한 모든 화면 위에 긴급 창(ST-010)을 띄웁니다(#125). */}
+        <Route element={<EmergencyLayout />}>
+          <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
+          <Route path={ROUTES.myInfo} element={<MyInfo />} />
+          {PLACEHOLDERS.map((p) => (
+            <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
+          ))}
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to={ROUTES.start} replace />} />
     </Routes>

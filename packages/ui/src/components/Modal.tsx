@@ -15,6 +15,10 @@ export type ModalProps = {
   showClose?: boolean;
   /** 닫기 버튼의 화면 읽기 이름 */
   closeLabel?: string;
+  /** 화면 전체를 덮는 형태(KRDS `data-type="full"`). 긴급 창(`ST-010`)이 씁니다. */
+  fullScreen?: boolean;
+  /** 긴급하게 알려야 하면 `alertdialog`. 기본은 `dialog` */
+  role?: "dialog" | "alertdialog";
 };
 
 const FOCUSABLE =
@@ -33,6 +37,8 @@ export function Modal({
   size,
   showClose = true,
   closeLabel = "닫기",
+  fullScreen = false,
+  role = "dialog",
 }: ModalProps) {
   const titleId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
@@ -82,7 +88,13 @@ export function Modal({
 
   if (!open) return null;
   return (
-    <section className="krds-modal shown in" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <section
+      className="krds-modal shown in"
+      role={role}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      data-type={fullScreen ? "full" : undefined}
+    >
       <div className={cx("modal-dialog", size && `modal-${size}`)}>
         <div className="modal-content" ref={contentRef} tabIndex={-1}>
           <div className="modal-header">

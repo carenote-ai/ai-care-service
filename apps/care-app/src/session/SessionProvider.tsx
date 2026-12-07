@@ -2,12 +2,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, NetworkError, type CareApi, type Me } from "../api/index.js";
 import { needsPermissionSetup } from "../config/platform.js";
+import type { AlertFeedback } from "../features/emergency/feedback.js";
+import type { PushSource } from "../push/index.js";
+import type { RealtimeSource } from "../realtime/index.js";
 import { decideDestination, type BlockReason, type Destination } from "./destination.js";
 import type { SessionManager } from "./SessionManager.js";
 
 export interface Services {
   api: CareApi;
   session: SessionManager;
+  /** 사용자 WebSocket에서 오는 사건 변경 (명세 06장 5) */
+  realtime: RealtimeSource;
+  /** 앱이 켜져 있을 때 받는 푸시 (명세 06장 6) */
+  push: PushSource;
+  /** 긴급 창의 소리·진동 */
+  feedback: AlertFeedback;
 }
 
 const ServicesContext = createContext<Services | null>(null);

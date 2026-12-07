@@ -1,4 +1,6 @@
-import { USE_MOCK_API } from "./config/env.js";
+import { API_BASE_URL, USE_MOCK_API } from "./config/env.js";
+import { createWebAlertFeedback } from "./features/emergency/feedback.js";
+import { createWebSocketRealtime } from "./realtime/index.js";
 import { createServices } from "./services.js";
 import type { Services } from "./session/SessionProvider.js";
 
@@ -18,8 +20,29 @@ export async function createRuntimeServices(): Promise<Services> {
     (globalThis as { __careAppMock?: unknown }).__careAppMock = {
       expireAccessTokens: server.expireAccessTokens,
       revokeRefreshTokens: server.revokeRefreshTokens,
+      // 사건이 생긴 것을 흉내 냅니다: 브라우저에서 `__careAppMock.incidents.create()`를 부르면 긴급 창이 뜹니다.
+      incidents: server.incidents,
+      emitPush: server.emitPush,
     };
-    return createServices({ fetch: server.fetch });
+    return createServices({ fetch: server.fetch, realtime: server.realtime, push: server.push, feedback: createWebAlertFeedback() });
   }
-  return createServices({ fetch: window.fetch.bind(window) });
+  return createServices({
+    fetch: window.fetch.bind(window),
+    realtime: (session) =>
+      createWebSocketRealtime({
+        url: realtimeUrl(API_BASE_URL),
+        getToken: () => session.getAccessToken(),
+        onTokenChange: (listener) => session.onAccessTokenChange(listener),
+        refreshToken: () => session.refreshAccessToken(),
+      }),
+    feedback: createWebAlertFeedback(),
+  });
+}
+
+/** `/api/v1` 또는 `https://<도메인>/api/v1` → `wss://<도메인>/api/v1/realtime` (명세 06장 5) */
+export function realtimeUrl(apiBaseUrl: string, location: Pick<Location, "protocol" | "host"> = window.location): string {
+  const absolute = /^https?:\/\//.test(apiBaseUrl) ? new URL(apiBaseUrl) : new URL(apiBaseUrl, `${location.protocol}//${location.host}`);
+  absolute.protocol = absolute.protocol === "https:" ? "wss:" : "ws:";
+  absolute.pathname = `${absolute.pathname.replace(/\/$/, "")}/realtime`;
+  return absolute.toString();
 }

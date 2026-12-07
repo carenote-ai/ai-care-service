@@ -358,3 +358,147 @@ button.cn-band {
     box-shadow: inset var(--krds-number-2) 0 0 var(--cn-primary-line);
   }
 }
+
+/* ---------- 위에 붙는 긴급 띠 ---------- */
+.cn-band.sticky {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* ---------- 일반 알림 띠 (긴급 창이 아닌 일반 푸시를 앱이 켜져 있을 때 위쪽에 잠깐 보임) ---------- */
+.cn-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--krds-gap-3);
+  padding: var(--krds-padding-2) var(--krds-padding-6);
+  background: var(--cn-info-surface);
+  border-bottom: var(--cn-line) solid var(--cn-info-border);
+  color: var(--cn-info-fg);
+  font-size: var(--cn-fs-label);
+  font-weight: var(--krds-font-weight-bold);
+}
+
+/* ---------- 사건 카드 (긴급 창 ST-010, 홈 CW-010·SW-010이 같이 씀) ----------
+ * 색은 상태(빨강·주황·초록)이고, 글자(제목·배지)가 같은 뜻을 한 번 더 전합니다(명세 01장 10).
+ */
+.cn-incident {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-card-gap);
+  padding: var(--cn-card-pad-y) var(--cn-card-pad-x);
+  background: var(--cn-surface);
+  border: var(--cn-line) solid var(--cn-card-border);
+  border-left-width: var(--krds-number-4);
+  border-radius: var(--cn-card-radius);
+  box-shadow: var(--cn-elev);
+  color: var(--cn-fg);
+}
+.cn-incident.danger {
+  background: var(--cn-danger-surface);
+  border-color: var(--cn-danger-border);
+  border-left-color: var(--cn-danger);
+}
+.cn-incident.warning {
+  background: var(--cn-warning-surface);
+  border-color: var(--cn-warning-border);
+  border-left-color: var(--cn-warning-fg);
+}
+.cn-incident.success {
+  background: var(--cn-success-surface);
+  border-color: var(--cn-success-border);
+  border-left-color: var(--cn-success-fg);
+}
+.cn-incident-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--krds-gap-3);
+}
+.cn-incident-title {
+  margin: 0;
+  font-size: var(--cn-fs-heading);
+  font-weight: var(--krds-font-weight-bold);
+  color: var(--cn-fg-strong);
+}
+.cn-incident.large .cn-incident-title {
+  font-size: var(--cn-fs-big);
+}
+.cn-incident-badge {
+  padding: var(--krds-padding-1) var(--krds-padding-3);
+  border-radius: var(--krds-radius-max);
+  border: var(--cn-line) solid currentColor;
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-bold);
+}
+.cn-incident.danger .cn-incident-badge {
+  color: var(--cn-danger-fg);
+}
+.cn-incident.warning .cn-incident-badge {
+  color: var(--cn-warning-fg);
+}
+.cn-incident.success .cn-incident-badge {
+  color: var(--cn-success-fg);
+}
+.cn-incident-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-2);
+  margin: 0;
+}
+.cn-incident-row {
+  display: flex;
+  gap: var(--krds-gap-4);
+  font-size: var(--cn-fs-body);
+}
+.cn-incident-row > dt {
+  flex: none;
+  min-width: 6em;
+  color: var(--cn-fg-subtle);
+}
+.cn-incident-row > dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--cn-fg);
+}
+.cn-incident-name {
+  font-weight: var(--krds-font-weight-bold);
+  color: var(--cn-fg-strong);
+}
+.cn-incident.large .cn-incident-row {
+  font-size: var(--cn-fs-heading);
+}
+.cn-incident-remaining {
+  font-weight: var(--krds-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+.cn-incident.danger .cn-incident-remaining {
+  color: var(--cn-danger-fg);
+}
+
+/* ---------- 전체 화면 창 (KRDS data-type="full"의 안쪽 여백이 0이라 직접 잡음) ----------
+ * 폭은 화면 틀(--cn-frame-width)과 같게 가운데에 모아 PC에서도 카드가 너무 넓어지지 않게 합니다.
+ */
+.krds-modal[data-type="full"] .modal-dialog {
+  max-width: var(--cn-frame-width);
+}
+.krds-modal[data-type="full"] .modal-header {
+  padding: var(--krds-padding-6) var(--krds-padding-6) var(--krds-padding-3);
+}
+.krds-modal[data-type="full"] .modal-header .modal-title {
+  font-size: var(--cn-fs-title);
+  color: var(--cn-fg-strong);
+}
+.krds-modal[data-type="full"] .modal-conts {
+  padding: var(--krds-padding-3) var(--krds-padding-6) var(--krds-padding-6);
+}
+.krds-modal[data-type="full"] .modal-btn {
+  padding: var(--krds-padding-5) var(--krds-padding-6);
+  background: var(--cn-surface);
+  border-top: var(--cn-line) solid var(--cn-card-border);
+}
+.krds-modal[data-type="full"] .modal-btn .krds-btn {
+  flex: 1;
+}

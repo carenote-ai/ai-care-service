@@ -1,8 +1,17 @@
 // #82 로그인 서버가 붙기 전까지 `fetch`를 대신하는 mock 서버.
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
-import { ERRORS, type ErrorCode } from "@ai-care/contracts";
-import type { LoginRequest, Me } from "../api/index.js";
+import {
+  ERRORS,
+  type ErrorCode,
+  type EscalationPhase,
+  type FcmNotificationData,
+  type IncidentStatus,
+  type IncidentType,
+} from "@ai-care/contracts";
+import type { IncidentSummary, LoginRequest, Me } from "../api/index.js";
+import type { PushSource } from "../push/index.js";
+import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
 import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, type MockAccount } from "./fixtures.js";
 
 export interface MockServerOptions {
@@ -90,8 +99,57 @@ export function createStorageCookieJar(storage: Storage = window.localStorage): 
  */
 export const MOCK_TOKEN_TTL = { accessTokenTtlSec: 900, refreshTokenTtlSec: 2_592_000 } as const;
 
+/** mock 서버가 가진 사건 하나. 사건 상세(`GET /incidents/{id}`)와 `INCIDENT_UPDATED`가 이 값에서 나옵니다. */
+export interface MockIncident {
+  id: string;
+  recipientId: string;
+  type: IncidentType;
+  status: IncidentStatus;
+  timer: EscalationPhase | null;
+  step: 1 | 2;
+  dueAt: string | null;
+  detectedAt: string;
+  recipientName: string;
+  camera: string | null;
+}
+
+export interface MockIncidentInit {
+  type?: IncidentType;
+  status?: IncidentStatus;
+  timer?: EscalationPhase | null;
+  /** 지금부터 다음 동작 마감까지(초). `null`이면 마감 없음 */
+  dueInSec?: number | null;
+  recipientName?: string;
+  camera?: string | null;
+  /** 참이면 서버가 WebSocket으로 알리지 않고 사건만 만듭니다(푸시로만 받는 경우 흉내) */
+  silent?: boolean;
+}
+
+export interface MockIncidents {
+  /** 새 사건을 만들고 `INCIDENT_UPDATED`(`isNew`: true)를 내보냅니다. */
+  create(init?: MockIncidentInit): MockIncident;
+  /** 사건을 바꾸고 `INCIDENT_UPDATED`(`isNew`: false)를 내보냅니다. */
+  update(id: string, patch: Partial<Pick<MockIncident, "status" | "timer" | "dueAt" | "type">>, options?: { silent?: boolean }): void;
+  /** 사건을 끝냅니다(조치 완료·119 전환 등). */
+  close(id: string, status: Extract<IncidentStatus, "RESOLVED" | "DISMISSED" | "ESCALATED_119">): void;
+  /** 사건 상세 조회를 서버 오류로 만듭니다(상세를 못 받아도 창이 뜨는지 확인). */
+  failDetail(on: boolean): void;
+  /** 사건 상세 응답을 붙들어 두고(내용은 요청 시점 그대로), `releaseDetail`로 한꺼번에 돌려줍니다(늦게 도착하는 응답 흉내). */
+  holdDetail(): void;
+  releaseDetail(): void;
+}
+
 export interface MockServer {
   fetch: typeof fetch;
+  /** 서버가 받은 요청 기록(메서드와 `/api/v1` 뒤 경로). 열람 보고 같은 호출이 없는지 확인할 때 씁니다. */
+  requests: Array<{ method: string; path: string }>;
+  incidents: MockIncidents;
+  /** 사용자 WebSocket 흉내. 구독자가 있는 동안 "연결된" 것으로 칩니다. */
+  realtime: RealtimeSource;
+  realtimeSubscribers(): number;
+  /** 앱이 켜져 있을 때 받는 푸시(FCM 데이터 메시지) 흉내 */
+  push: PushSource;
+  emitPush(data: FcmNotificationData): void;
   /** 발급된 접근 토큰을 모두 만료시킵니다(갱신 흐름 확인용). */
   expireAccessTokens(): void;
   /** 갱신 토큰을 폐기합니다(로그인이 풀리는 흐름 확인용). */
@@ -121,6 +179,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
   /** 갱신 토큰 → 계정 번호와 만료 시각 */
   const refreshTokens = new Map<string, RefreshRecord>(loadRecords(options.persistence));
   const persist = () => options.persistence?.write(JSON.stringify([...refreshTokens]));
+
+  const requests: MockServer["requests"] = [];
+  const incidentMap = new Map<string, MockIncident>();
+  const realtimeListeners = new Set<(update: IncidentUpdate) => void>();
+  const pushListeners = new Set<(data: FcmNotificationData) => void>();
+  let incidentSeq = 0;
+  let detailFails = false;
+  let held: Array<() => void> | null = null;
 
   const traceId = () => `mock-trace-${++seq}`;
   const json = (status: number, body: unknown) =>
@@ -211,6 +277,89 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return ok(null);
   }
 
+  function emitUpdate(incident: MockIncident, isNew: boolean) {
+    const update: IncidentUpdate = {
+      incidentId: incident.id,
+      status: incident.status,
+      step: incident.step,
+      isNew,
+      updatedAt: now().toISOString(),
+    };
+    for (const listener of [...realtimeListeners]) listener(update);
+  }
+
+  const incidents: MockIncidents = {
+    create(init = {}) {
+      const n = ++incidentSeq;
+      const status = init.status ?? "NOTIFYING_1ST";
+      const dueInSec = init.dueInSec === undefined ? 60 : init.dueInSec;
+      const incident: MockIncident = {
+        id: `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+        recipientId: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+        type: init.type ?? "FALL",
+        status,
+        timer: init.timer === undefined ? (status === "RECOVERY_PENDING" ? "CLOSE_CHECK" : "READ") : init.timer,
+        step: status === "NOTIFYING_2ND" ? 2 : 1,
+        dueAt: dueInSec === null ? null : new Date(now().getTime() + dueInSec * 1000).toISOString(),
+        detectedAt: now().toISOString(),
+        recipientName: init.recipientName ?? "홍○○",
+        camera: init.camera === undefined ? "거실" : init.camera,
+      };
+      incidentMap.set(incident.id, incident);
+      if (!init.silent) emitUpdate(incident, true);
+      return incident;
+    },
+    update(id, patch, options = {}) {
+      const incident = incidentMap.get(id);
+      if (!incident) return;
+      Object.assign(incident, patch);
+      if (patch.status === "NOTIFYING_2ND") incident.step = 2;
+      if (!options.silent) emitUpdate(incident, false);
+    },
+    close(id, status) {
+      this.update(id, { status, timer: null });
+    },
+    failDetail(on) {
+      detailFails = on;
+    },
+    holdDetail() {
+      held = [];
+    },
+    releaseDetail() {
+      const waiting = held ?? [];
+      held = null;
+      for (const release of waiting) release();
+    },
+  };
+
+  /** 사건 상세 응답. 보호자에게는 이름만 있는 요약(카메라·마감 시각 없음)을 줍니다(명세 06장 3-4). */
+  function incidentDetail(req: Request, id: string): Response | Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (detailFails) return fail("INTERNAL_ERROR");
+    const guardian = auth.account.me.role === "GUARDIAN";
+    const body: IncidentSummary = {
+      id: incident.id,
+      type: incident.type,
+      status: incident.status,
+      isTest: false,
+      detectedAt: incident.detectedAt,
+      recipient: { id: incident.recipientId, name: incident.recipientName },
+      ...(guardian
+        ? {}
+        : {
+            cameras: incident.camera ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM", isTracking: true }] : [],
+            chain: { step: incident.step, timer: incident.timer, dueAt: incident.dueAt },
+          }),
+    };
+    const response = ok(body);
+    // 붙들어 둔 동안에는 요청 시점의 내용 그대로 늦게 돌려줍니다.
+    if (held) return new Promise<Response>((resolve) => held!.push(() => resolve(response)));
+    return response;
+  }
+
   const handlers: Record<string, (req: Request, url: URL) => Response | Promise<Response>> = {
     "POST /auth/sessions": (req) => login(req),
     "POST /auth/tokens": (req) => refresh(req),
@@ -235,12 +384,33 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const req = new Request(input instanceof Request ? input : new URL(String(input), "http://mock.local"), init);
     const url = new URL(req.url);
     const path = url.pathname.replace(/^.*\/api\/v1/, "");
+    requests.push({ method: req.method, path: `${path}${url.search}` });
+    const incident = /^\/incidents\/([^/]+)$/.exec(path);
+    if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
     const handler = handlers[`${req.method} ${path}`];
     return handler ? handler(req, url) : fail("RESOURCE_NOT_FOUND");
   };
 
   return {
     fetch: mockFetch,
+    requests,
+    incidents,
+    realtime: {
+      subscribe(listener) {
+        realtimeListeners.add(listener);
+        return () => realtimeListeners.delete(listener);
+      },
+    },
+    realtimeSubscribers: () => realtimeListeners.size,
+    push: {
+      subscribe(listener) {
+        pushListeners.add(listener);
+        return () => pushListeners.delete(listener);
+      },
+    },
+    emitPush(data) {
+      for (const listener of [...pushListeners]) listener(data);
+    },
     expireAccessTokens() {
       for (const record of accessTokens.values()) record.expiresAt = 0;
     },
