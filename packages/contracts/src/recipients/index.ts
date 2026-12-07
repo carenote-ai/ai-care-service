@@ -102,9 +102,17 @@ export type RecipientUpdateRequest = z.infer<typeof RecipientUpdateRequest>;
 
 // ── 응답 ──
 
-/** `GET /recipients` 쿼리. 담당자는 배정된 대상자만, 관리자는 전체가 나옵니다. */
+/**
+ * `GET /recipients` 쿼리. 담당자는 배정된 대상자만, 관리자는 전체가 나옵니다.
+ * `view`가 없으면 기본 목록(`RecipientListItem`), `dashboard`면 상태 요약을 더한 줄(`DashboardItem`, 명세 06장 8-4)입니다.
+ * 명세 06장의 `view=offline-cache`(담당자 폰 저장용 번호·이름·전화번호)는 서버가 아직 없어 넣지 않았습니다(#124가 더함).
+ */
+export const RecipientListView = z.enum(["dashboard"]);
+export type RecipientListView = z.infer<typeof RecipientListView>;
+
 export const RecipientListQuery = CursorQuery.extend({
   status: RecipientStatus.optional(),
+  view: RecipientListView.optional(),
 });
 export type RecipientListQuery = z.infer<typeof RecipientListQuery>;
 
