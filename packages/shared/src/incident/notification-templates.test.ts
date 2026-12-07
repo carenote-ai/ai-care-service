@@ -1,0 +1,117 @@
+import { NotificationType } from "@ai-care/contracts";
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../config/load.js";
+import {
+  INCIDENT_NOTIFICATION_TEMPLATES,
+  INCIDENT_NOTIFICATION_TYPES,
+  renderIncidentNotification,
+  type IncidentNotificationContext,
+  type IncidentNotificationTemplate,
+} from "./notification-templates.js";
+
+// 고정 템플릿 (명세 03 F-ESC-01 표 13종 + 표에 문구가 없던 119 보류·누움 확인 + 도움 요청 보호자 문구). LLM을 쓰지 않으므로 같은 입력은 같은 문구입니다.
+
+const config = loadConfig();
+const NAME = "김가명";
+const at = new Date("2026-12-08T05:32:00.000Z"); // 한국 시간 14:32
+const full: IncidentNotificationContext = {
+  recipientName: NAME,
+  cameraLabel: "안방",
+  at,
+  placeLabel: "거실",
+  lyingMinutes: 12,
+  unobservedActionSec: config.alert.unobserved_action_sec,
+  holdWaitMin: config.alert.call_hold_wait_min,
+};
+const keys = Object.keys(INCIDENT_NOTIFICATION_TEMPLATES) as IncidentNotificationTemplate[];
+
+describe("알림 고정 템플릿", () => {
+  it("명세 표의 13종과 119 보류·누움 확인·보호자 도움 요청까지 16가지가 있다", () => {
+    expect(keys.sort()).toEqual(
+      [
+        "CALL_FAILED",
+        "CLOSE_CHECK",
+        "DISPATCH_CHECK",
+        "ESCALATED_119",
+        "GUARDIAN_FALL",
+        "GUARDIAN_HELP_REQUEST",
+        "GUARDIAN_NO_RESPONSE",
+        "HOLD_119",
+        "LATE_RECORD",
+        "LYING_CHECK",
+        "RECOVERED",
+        "SELF_CHECK",
+        "STEP_FALL",
+        "STEP_HELP_REQUEST",
+        "STEP_SECOND",
+        "UNOBSERVED",
+      ].sort(),
+    );
+  });
+
+  it("문구마다 명세 표와 같은 제목과 본문이 나온다", () => {
+    const text = (template: IncidentNotificationTemplate) => renderIncidentNotification(template, full);
+    expect(text("STEP_FALL")).toEqual({ title: `[낙상 의심] ${NAME} 님`, body: "안방 · 14:32 감지. 지금 확인해 주세요." });
+    expect(text("STEP_HELP_REQUEST")).toEqual({ title: `[도움 요청] ${NAME} 님`, body: "14:32에 도움을 요청해 119에 신고합니다. 상황을 확인해 주세요." });
+    expect(text("GUARDIAN_FALL")).toEqual({
+      title: `[확인 필요] ${NAME} 님`,
+      body: "14:32에 낙상이 의심됩니다. 담당자에게 알렸습니다. 응급 시 직접 119에 신고하세요.",
+    });
+    expect(text("STEP_SECOND")).toEqual({ title: `[낙상 의심·2차] ${NAME} 님`, body: "1차 담당자가 조치하지 않았습니다. 지금 확인해 주세요." });
+    expect(text("UNOBSERVED")).toEqual({
+      title: `[상태 확인 불가] ${NAME} 님`,
+      body: "낙상 뒤 카메라에 모습이 잡히지 않습니다. 1분 안에 조치가 없으면 119에 신고합니다.",
+    });
+    expect(text("RECOVERED")).toEqual({ title: `[움직임 확인] ${NAME} 님`, body: "정상 움직임이 확인되었습니다. 확인하고 끝내 주세요." });
+    expect(text("LATE_RECORD")).toEqual({
+      title: `[늦게 도착한 낙상 기록] ${NAME} 님`,
+      body: "14:32의 낙상 기록이 늦게 도착했습니다. 지금 상태를 확인하고 있습니다.",
+    });
+    expect(text("GUARDIAN_NO_RESPONSE")).toEqual({ title: `[확인 필요] ${NAME} 님`, body: "담당자가 응답하지 않습니다. 직접 확인하거나 119에 신고해 주세요." });
+    expect(text("ESCALATED_119")).toEqual({ title: `[119 신고됨(모의)] ${NAME} 님`, body: "담당자 응답이 없어 119에 자동 신고했습니다." });
+    expect(text("CALL_FAILED")).toEqual({ title: `[119 접수 안 됨] ${NAME} 님`, body: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요." });
+    expect(text("CLOSE_CHECK")).toEqual({ title: `[다시 확인 필요] ${NAME} 님`, body: "오탐으로 닫힌 뒤에도 일어나지 않았습니다. 확인해 주세요." });
+    expect(text("DISPATCH_CHECK")).toEqual({ title: `[도착 확인] ${NAME} 님`, body: "도착하셨나요?" });
+    expect(text("SELF_CHECK")).toEqual({ title: "넘어지셨나요?", body: '괜찮으시면 "괜찮아요"를 눌러 주세요.' });
+  });
+
+  it("도움 요청 사건의 보호자 문구는 낙상이 아니라 도움 요청 버튼을 말한다", () => {
+    const { body } = renderIncidentNotification("GUARDIAN_HELP_REQUEST", full);
+    expect(body).toContain("도움 요청 버튼을 눌렀습니다. 119에 신고합니다");
+    expect(body).not.toContain("낙상");
+  });
+
+  it("명세 표에 문구가 없던 둘은 풀스택 결정 2026-12-05의 문구를 쓰고, 숫자는 설정에서 읽은 값이다", () => {
+    expect(renderIncidentNotification("HOLD_119", full)).toEqual({
+      title: `[119 신고 보류] ${NAME} 님`,
+      body: `자동 신고를 보류했습니다. ${config.alert.call_hold_wait_min}분 안에 조치가 없으면 다시 확인한 뒤 119에 신고합니다. 지금 확인해 주세요.`,
+    });
+    expect(renderIncidentNotification("HOLD_119", { ...full, holdWaitMin: 7 }).body).toContain("7분 안에");
+    expect(renderIncidentNotification("LYING_CHECK", full).body).toBe("거실에서 12분째 누워 계십니다. 확인해 주세요");
+    expect(renderIncidentNotification("UNOBSERVED", { ...full, unobservedActionSec: 90 }).body).toContain("90초 안에");
+  });
+
+  it("필요한 값이 빠지면 빈 칸이 나가지 않고 던진다", () => {
+    expect(() => renderIncidentNotification("STEP_FALL", { recipientName: NAME })).toThrow("cameraLabel");
+    expect(() => renderIncidentNotification("HOLD_119", { recipientName: NAME })).toThrow("holdWaitMin");
+    expect(() => renderIncidentNotification("LYING_CHECK", { recipientName: NAME, placeLabel: "거실" })).toThrow("lyingMinutes");
+    expect(() => renderIncidentNotification("GUARDIAN_FALL", { recipientName: NAME })).toThrow("at");
+  });
+
+  it("어떤 문구에도 채우지 않은 자리표시({…})나 건강정보가 없고, 이름은 제목과 본문 어디에도 성명 밖의 형태로 새지 않는다", () => {
+    for (const key of keys) {
+      const { title, body } = renderIncidentNotification(key, full);
+      expect(`${title} ${body}`).not.toMatch(/[{}]|undefined|null/);
+      expect(`${title} ${body}`).not.toMatch(/혈압|당뇨|질환|투약|약 |병원|진단|주소/);
+      expect(body).not.toContain(NAME); // 성명은 제목에만 있다
+    }
+  });
+
+  it("문구마다 알림 종류가 정해져 있고, 모두 contracts의 NotificationType이다", () => {
+    expect(Object.keys(INCIDENT_NOTIFICATION_TYPES).sort()).toEqual([...keys].sort());
+    for (const type of Object.values(INCIDENT_NOTIFICATION_TYPES)) {
+      expect(NotificationType.options).toContain(type);
+    }
+    expect(INCIDENT_NOTIFICATION_TYPES.GUARDIAN_NO_RESPONSE).toBe("INCIDENT_NO_RESPONSE");
+  });
+});

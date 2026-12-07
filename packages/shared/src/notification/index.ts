@@ -1,0 +1,13 @@
+// `@ai-care/shared/notification`: 알림 발송 처리를 api·worker·dlq-handler가 함께 쓰는 것 (이슈 #102).
+export { safeFailReason, type DispatchRequest, type DispatchResult, type NotificationDispatcher } from "./dispatcher.js";
+export { createFakeDispatcher, type FakeDispatcher, type FakeDispatcherOptions } from "./fake-dispatcher.js";
+export { createRecordingDispatcher, type RecordingDispatcherDeps } from "./recording-dispatcher.js";
+export {
+  createPushSendHandler,
+  firstNotifyLatencyMs,
+  NotificationNotFoundError,
+  PushDispatchError,
+  type PushSendHandlerDeps,
+  type PushSendResult,
+} from "./push-send-handler.js";
+export { requestNoResponseNotifications } from "./no-response.js";

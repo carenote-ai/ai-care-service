@@ -1,9 +1,11 @@
 import { z } from "zod";
 
-// 접속 값(DB_URL, SQS_* 등)은 이 프로그램이 일을 시작하는 이슈에서 더합니다. 지금은 포트와 로그 레벨만 읽습니다.
+// DB·SQS 접속 값(`DB_URL`, `SQS_*`)은 `startOutboxRuntime`이 직접 읽습니다. 여기서는 포트·로그 레벨과 실시간 알림용 `REDIS_URL`만 읽습니다.
 const envSchema = z.object({
   WORKER_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
+  /** 사건 갱신 알림(`INCIDENT_UPDATED`)을 API 서버들에 퍼뜨리는 Redis(Valkey). 없으면 프로세스 안 메모리라 다른 프로그램에는 닿지 않습니다. */
+  REDIS_URL: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

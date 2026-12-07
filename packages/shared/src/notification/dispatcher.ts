@@ -1,0 +1,34 @@
+import type { NotificationChannel, NotificationType, PushTarget, Step } from "@ai-care/contracts";
+
+// 알림 발송기 (명세 F-ESC-01 1번, F-NTF-02, 이슈 #102·#98).
+// 긴급 워커는 `PUSH_SEND`를 꺼내 이 인터페이스로 보냅니다. 실제 FCM 발송 함수(#98)가 생기면 같은 인터페이스를 맞춰 꽂고,
+// 중간발표 구현은 `createRecordingDispatcher`(기록 + 실시간 알림)입니다. 시험은 `createFakeDispatcher`를 씁니다.
+// 발송기에는 알림 ID와 분류만 넘깁니다. 이름·주소 같은 문구는 `notifications` 행에만 있고 발송기는 읽지 않습니다.
+
+export interface DispatchRequest {
+  notificationId: string;
+  type: NotificationType;
+  channel: NotificationChannel;
+  /** 체인 단계 발송에만 있습니다(06장 4). */
+  step: Step | null;
+  target: PushTarget;
+  /** 받는 사람. 대상자 폰으로 가는 알림은 null */
+  userId: string | null;
+  incidentId: string | null;
+  traceId: string;
+}
+
+/**
+ * 발송기가 요청을 받은 결과. `acceptedAt`은 FCM이 요청을 받은 시각(중간발표 구현에서는 발송기가 받은 시각)입니다.
+ * 실패의 `error`는 `FCM_TIMEOUT`처럼 대문자 코드만 씁니다. 토큰·주소·문장은 넣지 않습니다(알림 행의 `fail_reason`에 그대로 남습니다).
+ */
+export type DispatchResult = { ok: true; acceptedAt: Date } | { ok: false; error: string };
+
+export interface NotificationDispatcher {
+  dispatch(request: DispatchRequest): Promise<DispatchResult>;
+}
+
+/** 발송기가 돌려준 오류 코드를 `fail_reason`에 넣어도 되는 모양으로 바꿉니다. 코드 모양이 아니면 일반 코드로 바꿉니다. */
+export function safeFailReason(error: string): string {
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(error) ? error : "DISPATCH_FAILED";
+}
