@@ -8,7 +8,9 @@ export const APP_VERSION: string = __APP_VERSION__;
 export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
 /**
- * 서버(#82)가 붙기 전까지는 mock으로 돕니다. 통합할 때 `VITE_USE_MOCK_API=false`로 빌드하고
- * `src/mocks/`를 지우면 됩니다(`main.tsx`의 mock 연결 한 줄만 함께 뺍니다).
+ * 서버(#82)가 붙기 전까지 개발 서버(`pnpm dev`)는 mock으로 돕니다. 빌드 결과물은 `VITE_USE_MOCK_API=true`를 줄 때만
+ * mock을 쓰고, 주지 않으면 서버(`API_BASE_URL`)를 부릅니다. 통합할 때는 `src/mocks/`와 `bootstrap.ts`의 mock 분기를 지웁니다.
  */
-export const USE_MOCK_API: boolean = import.meta.env.VITE_USE_MOCK_API !== "false";
+export const USE_MOCK_API: boolean = import.meta.env.VITE_USE_MOCK_API
+  ? import.meta.env.VITE_USE_MOCK_API === "true"
+  : import.meta.env.DEV;

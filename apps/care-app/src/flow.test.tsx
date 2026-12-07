@@ -1,7 +1,8 @@
 // 이슈 #83 완료 조건을 화면에서 확인합니다 (mock 서버 연결).
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, renderApp } from "./testing/renderApp.js";
+import { act } from "@testing-library/react";
+import { createHarness, renderApp, router } from "./testing/renderApp.js";
 
 afterEach(cleanup);
 
@@ -94,6 +95,27 @@ describe("CM-001 시작과 CM-010 로그인", () => {
     renderApp("/");
     await logIn("TEST-M01");
     expect(await screen.findByText("CM-011 새 비밀번호 설정")).toBeTruthy();
+  });
+
+  it("임시 비밀번호 계정은 다른 화면으로 가려 해도 CM-011로 돌아온다", async () => {
+    renderApp("/");
+    await logIn("TEST-M01");
+    await screen.findByText("CM-011 새 비밀번호 설정");
+    // 자리 화면에는 메뉴가 없어 주소로만 갈 수 있습니다. 같은 세션에서 홈 경로를 직접 엽니다.
+    act(() => router.navigate!("/cw"));
+    await screen.findByText("CM-011 새 비밀번호 설정");
+    expect(screen.queryByRole("heading", { name: "홈" })).toBeNull();
+    expect(await screen.findByText("CM-011 새 비밀번호 설정")).toBeTruthy();
+  });
+
+  it("막힌 안내는 다시 로그인을 시도하면 지워진다", async () => {
+    renderApp("/");
+    await logIn("TEST-A01");
+    expect(await screen.findByText("관리자는 관리자 웹을 사용합니다.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("로그인 ID"), { target: { value: "TEST-S02" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await screen.findByRole("heading", { name: "홈" });
+    expect(screen.queryByText("관리자는 관리자 웹을 사용합니다.")).toBeNull();
   });
 });
 

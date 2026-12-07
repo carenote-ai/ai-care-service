@@ -35,8 +35,12 @@ export function MyInfo() {
 
   async function doLogout() {
     setBusy(true);
-    await logout();
-    navigate(ROUTES.login, { replace: true });
+    try {
+      await logout();
+      navigate(ROUTES.login, { replace: true });
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

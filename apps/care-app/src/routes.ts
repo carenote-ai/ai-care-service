@@ -20,4 +20,7 @@ export const ROUTES = {
   incidents: "/incidents", // ST-030
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
   reportChat: "/chat", // CM-070
+  notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
+  supplements: "/supplements", // ST-070
+  extractions: "/cw/extractions", // CW-031
 } as const;

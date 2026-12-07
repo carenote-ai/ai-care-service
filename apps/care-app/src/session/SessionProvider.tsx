@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { NetworkError, type CareApi, type Me } from "../api/index.js";
+import { ApiError, NetworkError, type CareApi, type Me } from "../api/index.js";
 import { needsPermissionSetup } from "../config/platform.js";
 import { decideDestination, type BlockReason, type Destination } from "./destination.js";
 import type { SessionManager } from "./SessionManager.js";
@@ -28,6 +28,8 @@ export interface SessionValue {
   me: Me | null;
   /** 로그인이 끝난 뒤 처음 갈 곳. 로그인한 상태에서만 있음 */
   destination: string | null;
+  /** 임시 비밀번호로 로그인해 새 비밀번호 설정(`CM-011`)을 마쳐야 하는지 (로그인 응답 값) */
+  mustChangePassword: boolean;
   /** 앞서 들어갈 수 없다고 막은 이유(관리자·정지 계정). 로그인 화면이 안내 문구로 보임 */
   blocked: BlockReason | null;
   /** 로그인. 성공하면 갈 곳을, 막히면 그 이유를 돌려줌. 서버 오류는 `ApiError`·`NetworkError`로 던짐 */
@@ -49,11 +51,12 @@ interface State {
   status: SessionStatus;
   me: Me | null;
   destination: string | null;
+  mustChangePassword: boolean;
   blocked: BlockReason | null;
 }
 
-const CHECKING: State = { status: "checking", me: null, destination: null, blocked: null };
-const ANONYMOUS: State = { status: "anonymous", me: null, destination: null, blocked: null };
+const CHECKING: State = { status: "checking", me: null, destination: null, mustChangePassword: false, blocked: null };
+const ANONYMOUS: State = { status: "anonymous", me: null, destination: null, mustChangePassword: false, blocked: null };
 
 export function SessionProvider({ services, children }: { services: Services; children: ReactNode }) {
   const { api, session } = services;
@@ -76,7 +79,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
         setState({ ...ANONYMOUS, blocked: destination.reason });
         return destination;
       }
-      setState({ status: "authenticated", me, destination: destination.to, blocked: null });
+      setState({ status: "authenticated", me, destination: destination.to, mustChangePassword, blocked: null });
       return destination;
     },
     [api, session],
@@ -95,7 +98,8 @@ export function SessionProvider({ services, children }: { services: Services; ch
         else setState(ANONYMOUS);
       } catch (error) {
         if (cancelled) return;
-        setState(error instanceof NetworkError ? { ...CHECKING, status: "unreachable" } : ANONYMOUS);
+        const unreachable = error instanceof NetworkError || (error instanceof ApiError && error.status >= 500);
+        setState(unreachable ? { ...CHECKING, status: "unreachable" } : ANONYMOUS);
       }
     })();
     return () => {
@@ -111,6 +115,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
       ...state,
       async login(loginId, password) {
         loginRunning.current = true;
+        setState((prev) => (prev.blocked ? { ...prev, blocked: null } : prev));
         try {
           const result = await session.login(loginId, password);
           return await enter(result.mustChangePassword);

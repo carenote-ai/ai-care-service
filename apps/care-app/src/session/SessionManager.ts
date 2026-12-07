@@ -74,11 +74,12 @@ export class SessionManager implements SessionPort {
       this.accessToken = result.accessToken;
       return true;
     } catch (error) {
-      if (error instanceof ApiError) {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         // 갱신 토큰이 없거나 폐기됐거나 만료됨: 로그인이 풀린 것입니다.
         this.forget();
         return false;
       }
+      // 서버 오류(5xx)와 연결 실패는 로그인이 풀린 것이 아닙니다. 갱신 토큰을 지키고 오류를 올립니다.
       throw error;
     }
   }
