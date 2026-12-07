@@ -1,0 +1,843 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import type { FastifyInstance } from "fastify";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type Logger } from "@ai-care/shared";
+import { migrateUp, schema } from "@ai-care/shared/db";
+import { buildApp } from "../app.js";
+import { assertCanSuspend } from "../users/users.service.js";
+
+// 이슈 #90 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
+// 푸시 토큰·알림 설정(#97), 기기·heartbeat(#94)는 아직 없어 표에 행을 직접 넣어 만듭니다. 시간·횟수의 기준은 설정 파일에서 읽습니다.
+// 사람·주소·전화번호는 모두 가상 값이고, 로그와 감사 로그에 남지 않는지도 이 값으로 확인합니다.
+
+const TEST_DB_URL = process.env.TEST_DB_URL;
+const config = loadConfig();
+const SECRET = randomBytes(24).toString("hex");
+const ADDRESS_PLAIN = "가상아파트 비밀동 999호";
+const PHONE_PLAIN = "010-9999-8888";
+const HEALTH_PLAIN = "가상 기저질환 메모";
+
+const { agencies, auditLogs, devices, incidents, pushTokens, recipientAssignments, recipients, refreshTokens, users } = schema;
+type Db = ReturnType<typeof drizzle<typeof schema>>;
+type Role = (typeof users.$inferInsert)["role"];
+
+interface Body {
+  data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- 시험에서 응답의 여러 모양을 읽습니다.
+  error?: { code: string; message: string; details: any; traceId: string }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  meta?: { nextCursor?: string | null; traceId: string };
+}
+
+describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배정 (#90)", () => {
+  let dbName: string;
+  let pool: pg.Pool;
+  let db: Db;
+  let app: FastifyInstance;
+  let agencyId: string;
+  let otherAgencyId: string;
+  let adminToken: string;
+  let adminId: string;
+  const logLines: string[] = [];
+  const cipher = createFieldCipher({ kind: "local", service: "api", key: randomBytes(32) });
+  const offlineSec = config.device.offline_threshold_sec;
+
+  beforeAll(async () => {
+    dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    await admin.end();
+    const url = new URL(TEST_DB_URL as string);
+    url.pathname = `/${dbName}`;
+    pool = new pg.Pool({ connectionString: url.toString() });
+    await migrateUp(pool);
+    db = drizzle(pool, { schema });
+    const [a, b] = await db
+      .insert(agencies)
+      .values([
+        { sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" },
+        { sido: "서울특별시", sigungu: "중구", name: "다른 기관", reportEmail: "other@example.test", phone: "02-000-0001" },
+      ])
+      .returning();
+    agencyId = a!.id;
+    otherAgencyId = b!.id;
+    const logger: Logger = createLogger({ service: "test", level: "debug", write: (line) => void logLines.push(line) });
+    app = await buildApp({
+      logger,
+      checkDatabase: async () => undefined,
+      auth: { db, config, jwtSecret: SECRET, webOrigins: [], secureCookie: true, logger },
+      recipients: { db, config, jwtSecret: SECRET, cipher },
+    });
+    const adminUser = await makeUser("ADMIN", { agencyId: null });
+    adminId = adminUser.id;
+    adminToken = tokenOf(adminUser.id, "ADMIN");
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+    await admin.end();
+  });
+
+  // ── 도우미 ─────────────────────────────────────────────────────────────
+  const tokenOf = (userId: string, role: Role) =>
+    issueAccessToken({ userId, role }, { secret: SECRET, ttlMin: config.auth.access_token_ttl_min }).token;
+
+  async function makeUser(role: Role, overrides: Partial<typeof users.$inferInsert> = {}) {
+    const [row] = await db
+      .insert(users)
+      .values({
+        loginId: `u-${randomUUID()}`,
+        passwordHash: "argon2id$test",
+        name: `가상${role}${randomBytes(2).toString("hex")}`,
+        phoneEnc: await cipher.encrypt("phone", "010-0000-0000"),
+        role,
+        status: "ACTIVE",
+        agencyId,
+        termsVersion: "v1",
+        termsAgreedAt: new Date(),
+        ...overrides,
+      })
+      .returning();
+    return row!;
+  }
+
+  /** 로그인이 살아 있고 알림이 켜져 있는 담당자(수신 가능) */
+  async function reachableUser(role: "CARE_WORKER" | "SOCIAL_WORKER") {
+    const user = await makeUser(role);
+    await db.insert(refreshTokens).values({ userId: user.id, tokenHash: randomBytes(16).toString("hex"), expiresAt: sql`now() + interval '1 day'` });
+    await db.insert(pushTokens).values({ userId: user.id, fcmToken: randomBytes(16).toString("hex"), platform: "ANDROID", isNotificationEnabled: true, isEmergencyChannelEnabled: true });
+    return user;
+  }
+
+  async function req(method: "GET" | "POST" | "PATCH" | "PUT", url: string, token: string | null, payload?: unknown) {
+    const res = await app.inject({
+      method,
+      url: `/api/v1${url}`,
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+      payload: payload as object | undefined,
+    });
+    return { status: res.statusCode, body: (res.body ? JSON.parse(res.body) : {}) as Body, raw: res.body };
+  }
+
+  const createBody = (overrides: Record<string, unknown> = {}) => ({
+    name: "가상대상자",
+    birthDate: "1945-03-02",
+    gender: "여",
+    addressRegion: "가상시 가상구 가상동",
+    addressDetail: ADDRESS_PLAIN,
+    phone: PHONE_PLAIN,
+    agencyId,
+    careGroup: "INTENSIVE",
+    benefitType: "BASIC",
+    serviceStartDate: "2026-12-01",
+    emergencyContacts: [{ name: "가상보호자", relationship: "자녀", phone: "010-7777-6666" }],
+    healthNotes: HEALTH_PLAIN,
+    sleepStart: "22:00",
+    sleepEnd: "06:00",
+    ...overrides,
+  });
+
+  async function createRecipient(overrides: Record<string, unknown> = {}) {
+    const res = await req("POST", "/recipients", adminToken, createBody(overrides));
+    expect(res.status, res.raw).toBe(201);
+    return res.body.data.id as string;
+  }
+
+  /** 1·2차와 사회복지사까지 배정된 대상자 */
+  async function assignedRecipient(options: { reachable?: boolean } = {}) {
+    const id = await createRecipient();
+    const reachable = options.reachable ?? true;
+    const make = reachable ? reachableUser : (role: "CARE_WORKER" | "SOCIAL_WORKER") => makeUser(role);
+    const primary = await make("CARE_WORKER");
+    const secondary = await make("CARE_WORKER");
+    const social = await make("SOCIAL_WORKER");
+    const put = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+      assignments: [
+        { userId: primary.id, alertPriority: 1 },
+        { userId: secondary.id, alertPriority: 2 },
+        { userId: social.id, alertPriority: null },
+      ],
+    });
+    expect(put.status, put.raw).toBe(200);
+    return { id, primary, secondary, social };
+  }
+
+  const onlineDevice = (recipientId: string, secondsAgo = 10) =>
+    db
+      .insert(devices)
+      .values({
+        recipientId,
+        location: "BEDROOM",
+        label: "안방",
+        status: "ACTIVE",
+        tokenId: randomUUID(),
+        appVersion: "0.1.0",
+        lastHeartbeatAt: sql`now() - make_interval(secs => ${secondsAgo}::int)`,
+      })
+      .returning();
+
+  const consent = { collectionConsentedAt: "2026-12-01T09:00:00+09:00", healthConsentedAt: "2026-12-01T09:00:00+09:00" };
+
+  const incidentFor = (recipientId: string, status: (typeof incidents.$inferInsert)["status"]) =>
+    db.insert(incidents).values({
+      displayNo: `FALL-20261207-${randomUUID().slice(0, 8)}`,
+      recipientId,
+      type: "FALL",
+      status,
+      escalationMode: "CHAIN",
+      isTest: true,
+      traceId: randomUUID(),
+      sourceEventId: randomUUID(),
+      detectedAt: new Date(),
+      receivedAt: new Date(),
+    });
+
+  const auditOf = (action: string, targetId: string) =>
+    db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, action), eq(auditLogs.targetId, targetId)));
+
+  // ── 등록 (F-RCP-02) ──────────────────────────────────────────────────────
+  describe("등록 POST /recipients", () => {
+    it("필수 항목이 빠지면 400과 필드별 사유가 온다", async () => {
+      const rest: Record<string, unknown> = { ...createBody() };
+      delete rest.name;
+      delete rest.addressDetail;
+      const res = await req("POST", "/recipients", adminToken, rest);
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe("VALIDATION_FAILED");
+      const fields = (res.body.error?.details.fields as Array<{ field: string }>).map((f) => f.field);
+      expect(fields).toEqual(expect.arrayContaining(["name", "addressDetail"]));
+      expect(res.raw).not.toContain(PHONE_PLAIN);
+    });
+
+    it("등록하면 PREPARING이고 대상자 번호가 자동으로 생긴다", async () => {
+      const res = await req("POST", "/recipients", adminToken, createBody());
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ status: "PREPARING", name: "가상대상자", addressDetail: ADDRESS_PLAIN, onlineDeviceCount: 0 });
+      expect(res.body.data.recipientCode).toMatch(/^RC-[A-Z0-9]{6}$/);
+      expect(res.body.data.sleepStart).toBe("22:00");
+    });
+
+    it("상세 주소·전화번호·비상연락망·기저질환은 DB에 암호화되어 저장된다", async () => {
+      const id = await createRecipient();
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      for (const stored of [row!.addressDetailEnc, row!.phoneEnc!, row!.emergencyContactsEnc, row!.healthNotesEnc!]) {
+        expect(stored.startsWith("local:v1:")).toBe(true);
+        expect([ADDRESS_PLAIN, PHONE_PLAIN, "가상보호자", HEALTH_PLAIN].some((plain) => stored.includes(plain))).toBe(false);
+      }
+      expect(await cipher.decrypt("address", row!.addressDetailEnc)).toBe(ADDRESS_PLAIN);
+      expect(await cipher.decrypt("phone", row!.phoneEnc!)).toBe(PHONE_PLAIN);
+      expect(JSON.parse(await cipher.decrypt("contact", row!.emergencyContactsEnc))).toHaveLength(1);
+      expect(await cipher.decrypt("health", row!.healthNotesEnc!)).toBe(HEALTH_PLAIN);
+    });
+
+    it("등록은 감사 로그에 남고 감사 로그에 개인정보가 없다", async () => {
+      const id = await createRecipient();
+      const rows = await auditOf("RECIPIENT_CREATED", id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ actorId: adminId, targetType: "RECIPIENT", result: "SUCCESS" });
+      expect(JSON.stringify(rows[0]!.detail)).not.toContain(ADDRESS_PLAIN);
+    });
+
+    it("없는 기관이면 400이고 담당자는 등록할 수 없다(403)", async () => {
+      const bad = await req("POST", "/recipients", adminToken, createBody({ agencyId: randomUUID() }));
+      expect(bad.status).toBe(400);
+      expect(bad.body.error?.details.fields).toEqual([{ field: "agencyId", reason: "not_found" }]);
+      const worker = await makeUser("CARE_WORKER");
+      const forbidden = await req("POST", "/recipients", tokenOf(worker.id, "CARE_WORKER"), createBody());
+      expect(forbidden.status).toBe(403);
+      expect(forbidden.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+    });
+
+    it("구역(ROI)과 주민등록번호는 받지 않고 저장하지 않는다", async () => {
+      const res = await req("POST", "/recipients", adminToken, createBody({ roi: [[0, 0]], rrn: "000000-0000000" }));
+      expect(res.status).toBe(201);
+      expect(Object.keys(res.body.data)).not.toEqual(expect.arrayContaining(["roi"]));
+      expect(res.raw).not.toContain("000000-0000000");
+    });
+  });
+
+  // ── 목록·상세 (F-RCP-02·03, 완료 조건 5) ───────────────────────────────────
+  describe("목록 GET /recipients와 상세", () => {
+    it("배정된 담당자의 목록에는 그 대상자가 보이고 배정이 빠진 담당자에게는 보이지 않는다", async () => {
+      const { id, primary } = await assignedRecipient();
+      const outsider = await makeUser("CARE_WORKER");
+      const mine = await req("GET", "/recipients?limit=100", tokenOf(primary.id, "CARE_WORKER"));
+      expect(mine.status).toBe(200);
+      expect((mine.body.data as Array<{ id: string }>).map((r) => r.id)).toEqual([id]);
+      const theirs = await req("GET", "/recipients", tokenOf(outsider.id, "CARE_WORKER"));
+      expect(theirs.body.data).toEqual([]);
+
+      // 배정이 빠지면 바로 보이지 않는다
+      const others = await reachableUser("CARE_WORKER");
+      const others2 = await reachableUser("CARE_WORKER");
+      const social = (await req("GET", `/recipients/${id}/assignments`, adminToken)).body.data.find((a: { role: string }) => a.role === "SOCIAL_WORKER");
+      const swap = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: others.id, alertPriority: 1 },
+          { userId: others2.id, alertPriority: 2 },
+          { userId: social.userId, alertPriority: null },
+        ],
+      });
+      expect(swap.status, swap.raw).toBe(200);
+      expect((await req("GET", "/recipients", tokenOf(primary.id, "CARE_WORKER"))).body.data).toEqual([]);
+      expect((await req("GET", `/recipients/${id}`, tokenOf(primary.id, "CARE_WORKER"))).status).toBe(403);
+    });
+
+    it("목록 응답에 상세 주소·전화번호·비상연락망·기저질환이 없다(담당자와 관리자 모두)", async () => {
+      const { id, primary } = await assignedRecipient();
+      for (const token of [tokenOf(primary.id, "CARE_WORKER"), adminToken]) {
+        const res = await req("GET", "/recipients?limit=100", token);
+        expect(res.status).toBe(200);
+        const item = (res.body.data as Array<Record<string, unknown>>).find((r) => r.id === id)!;
+        expect(Object.keys(item).sort()).toEqual(
+          ["addressCheckRequiredAt", "addressRegion", "agencyId", "careGroup", "id", "name", "recipientCode", "serviceStartDate", "status"].sort(),
+        );
+        for (const plain of [ADDRESS_PLAIN, PHONE_PLAIN, HEALTH_PLAIN, "가상보호자"]) expect(res.raw).not.toContain(plain);
+      }
+    });
+
+    it("커서로 다음 쪽을 받고 오프셋은 쓰지 않는다", async () => {
+      const worker = await reachableUser("CARE_WORKER");
+      const social = await reachableUser("SOCIAL_WORKER");
+      const second = await reachableUser("CARE_WORKER");
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const id = await createRecipient();
+        await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+          assignments: [
+            { userId: worker.id, alertPriority: 1 },
+            { userId: second.id, alertPriority: 2 },
+            { userId: social.id, alertPriority: null },
+          ],
+        });
+        ids.push(id);
+      }
+      const token = tokenOf(worker.id, "CARE_WORKER");
+      const first = await req("GET", "/recipients?limit=2", token);
+      expect(first.body.data).toHaveLength(2);
+      expect(first.body.meta?.nextCursor).toBeTruthy();
+      const next = await req("GET", `/recipients?limit=2&cursor=${first.body.meta!.nextCursor}`, token);
+      expect(next.body.data).toHaveLength(1);
+      expect(next.body.meta?.nextCursor).toBeNull();
+      const seen = [...first.body.data, ...next.body.data].map((r: { id: string }) => r.id).sort();
+      expect(seen).toEqual([...ids].sort());
+      expect((await req("GET", "/recipients?cursor=!!!", token)).status).toBe(400);
+      expect((await req("GET", "/recipients?limit=101", token)).status).toBe(400);
+    });
+
+    it("상태로 거를 수 있다", async () => {
+      const { id } = await assignedRecipient();
+      const preparing = await req("GET", "/recipients?status=PREPARING&limit=100", adminToken);
+      expect((preparing.body.data as Array<{ id: string }>).some((r) => r.id === id)).toBe(true);
+      const active = await req("GET", "/recipients?status=ACTIVE&limit=100", adminToken);
+      expect((active.body.data as Array<{ id: string }>).some((r) => r.id === id)).toBe(false);
+    });
+
+    it("담당자 상세에는 전화번호는 있고 상세 주소·비상연락망·기저질환은 없다", async () => {
+      const { id, primary } = await assignedRecipient();
+      const res = await req("GET", `/recipients/${id}`, tokenOf(primary.id, "CARE_WORKER"));
+      expect(res.status).toBe(200);
+      expect(res.body.data.phone).toBe(PHONE_PLAIN);
+      for (const key of ["addressDetail", "emergencyContacts", "healthNotes", "livingNotes"]) expect(res.body.data).not.toHaveProperty(key);
+      for (const plain of [ADDRESS_PLAIN, HEALTH_PLAIN, "가상보호자"]) expect(res.raw).not.toContain(plain);
+    });
+
+    it("배정되지 않은 담당자의 상세·배정 조회는 403 RECIPIENT_NOT_ASSIGNED다", async () => {
+      const { id } = await assignedRecipient();
+      const outsider = await makeUser("SOCIAL_WORKER");
+      const token = tokenOf(outsider.id, "SOCIAL_WORKER");
+      for (const url of [`/recipients/${id}`, `/recipients/${id}/assignments`]) {
+        const res = await req("GET", url, token);
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      }
+    });
+
+    it("관리자 상세는 상세 주소를 주고 볼 때마다 감사 로그를 남긴다", async () => {
+      const id = await createRecipient();
+      const first = await req("GET", `/recipients/${id}`, adminToken);
+      expect(first.status).toBe(200);
+      expect(first.body.data).toMatchObject({ addressDetail: ADDRESS_PLAIN, healthNotes: HEALTH_PLAIN, phone: PHONE_PLAIN });
+      expect(first.body.data.emergencyContacts).toHaveLength(1);
+      await req("GET", `/recipients/${id}`, adminToken);
+      const rows = await auditOf("RECIPIENT_ADDRESS_VIEWED", id);
+      expect(rows).toHaveLength(2);
+      expect(rows.every((row) => row.actorId === adminId && Object.keys(row.detail as object).length === 0)).toBe(true);
+    });
+
+    it("없는 대상자는 관리자에게 404, 담당자에게 403이다", async () => {
+      const missing = randomUUID();
+      expect((await req("GET", `/recipients/${missing}`, adminToken)).status).toBe(404);
+      const worker = await makeUser("CARE_WORKER");
+      expect((await req("GET", `/recipients/${missing}`, tokenOf(worker.id, "CARE_WORKER"))).status).toBe(403);
+      expect((await req("GET", `/recipients/not-a-uuid`, adminToken)).status).toBe(400);
+    });
+
+    it("로그인하지 않으면 401이고 보호자는 열 수 없다(403)", async () => {
+      const id = await createRecipient();
+      expect((await req("GET", "/recipients", null)).status).toBe(401);
+      const guardian = await makeUser("GUARDIAN", { agencyId: null });
+      expect((await req("GET", `/recipients/${id}`, tokenOf(guardian.id, "GUARDIAN"))).status).toBe(403);
+    });
+  });
+
+  // ── 담당자 배정 (F-RCP-03, 완료 조건 4·5) ───────────────────────────────────
+  describe("담당자 배정 PUT·GET /recipients/{recipientId}/assignments", () => {
+    it("1차와 2차에 같은 사람을 넣으면 409 ASSIGNMENT_CONFLICT다", async () => {
+      const id = await createRecipient();
+      const worker = await reachableUser("CARE_WORKER");
+      const social = await reachableUser("SOCIAL_WORKER");
+      const res = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: worker.id, alertPriority: 1 },
+          { userId: worker.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("ASSIGNMENT_CONFLICT");
+      expect(await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, id))).toHaveLength(0);
+    });
+
+    it("같은 순서가 둘이어도 409다", async () => {
+      const id = await createRecipient();
+      const a = await reachableUser("CARE_WORKER");
+      const b = await reachableUser("CARE_WORKER");
+      const res = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: a.id, alertPriority: 1 },
+          { userId: b.id, alertPriority: 1 },
+        ],
+      });
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("ASSIGNMENT_CONFLICT");
+    });
+
+    it("배정을 바꾸면 감사 로그에 남고 감사 로그에 개인정보가 없다", async () => {
+      const id = await createRecipient();
+      const primary = await reachableUser("CARE_WORKER");
+      const secondary = await reachableUser("CARE_WORKER");
+      const social = await reachableUser("SOCIAL_WORKER");
+      const body = {
+        assignments: [
+          { userId: primary.id, alertPriority: 1 },
+          { userId: secondary.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      };
+      const res = await req("PUT", `/recipients/${id}/assignments`, adminToken, body);
+      expect(res.status).toBe(200);
+      const rows = await auditOf("ASSIGNMENT_CHANGED", id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ actorId: adminId, targetType: "RECIPIENT", result: "SUCCESS" });
+      expect(rows[0]!.detail).toMatchObject({ assignmentCount: 3, addedCount: 3, removedCount: 0, priorityChangedCount: 0, primaryUserId: primary.id, secondaryUserId: secondary.id });
+      // 같은 배정을 다시 보내면 바뀐 것이 없어 한 줄 더 남기지 않는다
+      expect((await req("PUT", `/recipients/${id}/assignments`, adminToken, body)).status).toBe(200);
+      expect(await auditOf("ASSIGNMENT_CHANGED", id)).toHaveLength(1);
+      // 1차와 2차를 맞바꾸면 순서만 바뀐 것으로 센다
+      const swapped = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: secondary.id, alertPriority: 1 },
+          { userId: primary.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      expect(swapped.status, swapped.raw).toBe(200);
+      const after = await auditOf("ASSIGNMENT_CHANGED", id);
+      expect(after).toHaveLength(2);
+      expect(after.map((row) => row.detail)).toContainEqual(expect.objectContaining({ addedCount: 0, removedCount: 0, priorityChangedCount: 2 }));
+    });
+
+    it("배정된 담당자는 배정을 조회할 수 있고 전체 교체는 403이다", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      const token = tokenOf(primary.id, "CARE_WORKER");
+      const get = await req("GET", `/recipients/${id}/assignments`, token);
+      expect(get.status).toBe(200);
+      expect(get.body.data.map((a: { userId: string }) => a.userId)).toEqual([primary.id, secondary.id, social.id]);
+      const put = await req("PUT", `/recipients/${id}/assignments`, token, { assignments: [{ userId: primary.id, alertPriority: 1 }] });
+      expect(put.status).toBe(403);
+      expect(put.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      expect((await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, id))).length).toBe(3);
+    });
+
+    it("배정 조회 응답에 담당자마다 수신 가능 여부가 있고 전화번호는 없다", async () => {
+      const id = await createRecipient();
+      const ok1 = await reachableUser("CARE_WORKER");
+      const noToken = await makeUser("CARE_WORKER");
+      const social = await reachableUser("SOCIAL_WORKER");
+      await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: ok1.id, alertPriority: 1 },
+          { userId: noToken.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      const res = await req("GET", `/recipients/${id}/assignments`, adminToken);
+      expect(res.body.data).toEqual([
+        expect.objectContaining({ userId: ok1.id, alertPriority: 1, isAlertReachable: true }),
+        expect.objectContaining({ userId: noToken.id, alertPriority: 2, isAlertReachable: false }),
+        expect.objectContaining({ userId: social.id, alertPriority: null, isAlertReachable: true }),
+      ]);
+      expect(res.raw).not.toContain("010-0000-0000");
+      expect(Object.keys(res.body.data[0]).sort()).toEqual(["alertPriority", "isAlertReachable", "name", "role", "userId"]);
+    });
+
+    it("1·2차 각 1명과 사회복지사 1명 이상이 아니면 400이다", async () => {
+      const id = await createRecipient();
+      const a = await reachableUser("CARE_WORKER");
+      const b = await reachableUser("CARE_WORKER");
+      const social = await reachableUser("SOCIAL_WORKER");
+      const noSocial = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: a.id, alertPriority: 1 },
+          { userId: b.id, alertPriority: 2 },
+        ],
+      });
+      expect(noSocial.status).toBe(400);
+      expect(noSocial.body.error?.details.fields).toEqual([{ field: "assignments", reason: "social_worker_required" }]);
+      const noSecondary = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: a.id, alertPriority: 1 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      expect(noSecondary.status).toBe(400);
+      expect(noSecondary.body.error?.details.fields).toEqual([{ field: "assignments", reason: "secondary_required" }]);
+      expect((await req("PUT", `/recipients/${id}/assignments`, adminToken, { assignments: [] })).status).toBe(400);
+    });
+
+    it("ACTIVE가 아니거나 다른 기관이거나 담당자 역할이 아닌 계정은 넣을 수 없다", async () => {
+      const id = await createRecipient();
+      const good = await reachableUser("CARE_WORKER");
+      const social = await reachableUser("SOCIAL_WORKER");
+      const suspended = await makeUser("CARE_WORKER", { status: "SUSPENDED" });
+      const pending = await makeUser("CARE_WORKER", { status: "PENDING" });
+      const foreign = await makeUser("CARE_WORKER", { agencyId: otherAgencyId });
+      const guardian = await makeUser("GUARDIAN", { agencyId: null });
+      const deleted = await makeUser("CARE_WORKER", { deletedAt: new Date() });
+      for (const [bad, reason] of [
+        [suspended, "user_not_assignable"],
+        [pending, "user_not_assignable"],
+        [guardian, "user_not_assignable"],
+        [deleted, "user_not_assignable"],
+        [foreign, "agency_mismatch"],
+      ] as const) {
+        const res = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+          assignments: [
+            { userId: good.id, alertPriority: 1 },
+            { userId: bad.id, alertPriority: 2 },
+            { userId: social.id, alertPriority: null },
+          ],
+        });
+        expect(res.status, reason).toBe(400);
+        expect(res.body.error?.details.fields).toEqual([{ field: "assignments[1].userId", reason }]);
+      }
+      expect((await req("PUT", `/recipients/${id}/assignments`, adminToken, { assignments: [{ userId: randomUUID(), alertPriority: 1 }] })).status).toBe(400);
+    });
+
+    it("없는 대상자의 배정은 404다", async () => {
+      expect((await req("GET", `/recipients/${randomUUID()}/assignments`, adminToken)).status).toBe(404);
+      const a = await reachableUser("CARE_WORKER");
+      const b = await reachableUser("CARE_WORKER");
+      const social = await reachableUser("SOCIAL_WORKER");
+      const res = await req("PUT", `/recipients/${randomUUID()}/assignments`, adminToken, {
+        assignments: [
+          { userId: a.id, alertPriority: 1 },
+          { userId: b.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      expect(res.status).toBe(404);
+    });
+
+    it("진행 중인 사건이 있어도 배정을 바꿀 수 있고 이전 담당자는 바로 접근할 수 없다", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      await incidentFor(id, "NOTIFYING_1ST");
+      const replacement = await reachableUser("CARE_WORKER");
+      const res = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: replacement.id, alertPriority: 1 },
+          { userId: secondary.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      expect(res.status, res.raw).toBe(200);
+      expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(primary.id, "CARE_WORKER"))).status).toBe(403);
+      expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(replacement.id, "CARE_WORKER"))).status).toBe(200);
+    });
+
+    it("두 요청이 동시에 와도 한쪽이 이기고 1·2차는 각 1명이다", async () => {
+      const id = await createRecipient();
+      const people = await Promise.all([reachableUser("CARE_WORKER"), reachableUser("CARE_WORKER"), reachableUser("CARE_WORKER"), reachableUser("CARE_WORKER")]);
+      const social = await reachableUser("SOCIAL_WORKER");
+      const make = (first: number, second: number) => ({
+        assignments: [
+          { userId: people[first]!.id, alertPriority: 1 },
+          { userId: people[second]!.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      const results = await Promise.all([
+        req("PUT", `/recipients/${id}/assignments`, adminToken, make(0, 1)),
+        req("PUT", `/recipients/${id}/assignments`, adminToken, make(2, 3)),
+        req("PUT", `/recipients/${id}/assignments`, adminToken, make(1, 0)),
+      ]);
+      expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+      const rows = await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, id));
+      expect(rows).toHaveLength(3);
+      expect(rows.filter((r) => r.alertPriority === 1)).toHaveLength(1);
+      expect(rows.filter((r) => r.alertPriority === 2)).toHaveLength(1);
+    });
+  });
+
+  // ── 상태 (F-RCP-02·03, 완료 조건 3·6) ───────────────────────────────────────
+  describe("ACTIVE 전환 PATCH /recipients/{recipientId}", () => {
+    const toActive = (id: string, extra: Record<string, unknown> = {}) => req("PATCH", `/recipients/${id}`, adminToken, { status: "ACTIVE", ...extra });
+
+    it("아무것도 갖추지 못하면 못 채운 조건을 모두 알려 주는 409다", async () => {
+      const id = await createRecipient();
+      const res = await toActive(id);
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("RECIPIENT_ACTIVATION_NOT_READY");
+      expect(res.body.error?.details).toEqual({ missing: ["ASSIGNMENT", "COLLECTION_CONSENT", "HEALTH_CONSENT", "ONLINE_DEVICE"] });
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row!.status).toBe("PREPARING");
+    });
+
+    it("1·2차 배정이 없으면 ACTIVE로 바꿀 수 없다", async () => {
+      const id = await createRecipient(consent);
+      await onlineDevice(id);
+      const res = await toActive(id);
+      expect(res.body.error?.details).toEqual({ missing: ["ASSIGNMENT"] });
+    });
+
+    it("수집 동의나 건강정보 처리 동의가 없으면 ACTIVE로 바꿀 수 없다", async () => {
+      const { id } = await assignedRecipient();
+      await onlineDevice(id);
+      expect((await toActive(id)).body.error?.details).toEqual({ missing: ["COLLECTION_CONSENT", "HEALTH_CONSENT"] });
+      await req("PATCH", `/recipients/${id}`, adminToken, { collectionConsentedAt: consent.collectionConsentedAt });
+      expect((await toActive(id)).body.error?.details).toEqual({ missing: ["HEALTH_CONSENT"] });
+    });
+
+    it("온라인 감지 폰이 없으면 ACTIVE로 바꿀 수 없다(끊긴 폰·폐기된 폰은 세지 않음)", async () => {
+      const { id } = await assignedRecipient();
+      await req("PATCH", `/recipients/${id}`, adminToken, consent);
+      await onlineDevice(id, offlineSec + 60);
+      await db.insert(devices).values({ recipientId: id, location: "LIVING_ROOM", label: "거실", status: "REVOKED", revokedAt: new Date(), tokenId: randomUUID(), appVersion: "0.1.0", lastHeartbeatAt: sql`now()` });
+      const res = await toActive(id);
+      expect(res.status).toBe(409);
+      expect(res.body.error?.details).toEqual({ missing: ["ONLINE_DEVICE"] });
+    });
+
+    it("1차나 2차가 수신 불가이면 ACTIVE로 바꿀 수 없다", async () => {
+      const { id } = await assignedRecipient({ reachable: false });
+      await req("PATCH", `/recipients/${id}`, adminToken, consent);
+      await onlineDevice(id);
+      const res = await toActive(id);
+      expect(res.status).toBe(409);
+      expect(res.body.error?.details).toEqual({ missing: ["ALERT_UNREACHABLE"] });
+    });
+
+    it("앱의 긴급 채널을 끈 1차는 수신 불가다", async () => {
+      const { id, primary } = await assignedRecipient();
+      await req("PATCH", `/recipients/${id}`, adminToken, consent);
+      await onlineDevice(id);
+      await db.update(pushTokens).set({ isEmergencyChannelEnabled: false }).where(eq(pushTokens.userId, primary.id));
+      expect((await toActive(id)).body.error?.details).toEqual({ missing: ["ALERT_UNREACHABLE"] });
+      await db.update(pushTokens).set({ isEmergencyChannelEnabled: true }).where(eq(pushTokens.userId, primary.id));
+      expect((await toActive(id)).status).toBe(200);
+    });
+
+    it("조건이 모두 맞으면 ACTIVE가 되고 같은 요청에서 동의를 함께 보내도 된다", async () => {
+      const { id } = await assignedRecipient();
+      await onlineDevice(id);
+      const res = await toActive(id, consent);
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data).toMatchObject({ status: "ACTIVE", onlineDeviceCount: 1 });
+      const rows = await auditOf("RECIPIENT_UPDATED", id);
+      expect(rows.at(-1)!.detail).toMatchObject({ statusFrom: "PREPARING", statusTo: "ACTIVE" });
+      // 이미 ACTIVE이면 같은 값을 보내도 그대로 200
+      expect((await toActive(id)).status).toBe(200);
+    });
+
+    it("이미 운영 중인 대상자의 수집 동의를 비우는 요청은 거절한다(철회 처리는 뒤에)", async () => {
+      const { id } = await assignedRecipient();
+      await onlineDevice(id);
+      expect((await toActive(id, consent)).status).toBe(200);
+      const res = await req("PATCH", `/recipients/${id}`, adminToken, { collectionConsentedAt: null });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.details.fields).toEqual([{ field: "collectionConsentedAt", reason: "withdrawal_not_supported" }]);
+    });
+  });
+
+  describe("INACTIVE 전환", () => {
+    it("진행 중인 사건이 있으면 409 RECIPIENT_HAS_ACTIVE_INCIDENT이고 켜져 있는 감지 폰 수를 싣는다", async () => {
+      const { id } = await assignedRecipient();
+      await onlineDevice(id);
+      await onlineDevice(id);
+      await req("PATCH", `/recipients/${id}`, adminToken, { status: "ACTIVE", ...consent });
+      await incidentFor(id, "NOTIFYING_1ST");
+      const res = await req("PATCH", `/recipients/${id}`, adminToken, { status: "INACTIVE" });
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("RECIPIENT_HAS_ACTIVE_INCIDENT");
+      expect(res.body.error?.details).toEqual({ onlineDeviceCount: 2 });
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row!.status).toBe("ACTIVE");
+    });
+
+    it.each(["NOTIFYING_2ND", "RECOVERY_PENDING", "ESCALATED_119"] as const)("사건이 %s여도 운영을 종료할 수 없다", async (status) => {
+      const id = await createRecipient();
+      await incidentFor(id, status);
+      const res = await req("PATCH", `/recipients/${id}`, adminToken, { status: "INACTIVE" });
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("RECIPIENT_HAS_ACTIVE_INCIDENT");
+    });
+
+    it("끝난 사건만 있으면 INACTIVE로 바꿀 수 있고 대상자는 지워지지 않는다", async () => {
+      const id = await createRecipient();
+      await incidentFor(id, "RESOLVED");
+      await incidentFor(id, "DISMISSED");
+      const res = await req("PATCH", `/recipients/${id}`, adminToken, { status: "INACTIVE" });
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data.status).toBe("INACTIVE");
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row).toMatchObject({ status: "INACTIVE", deletedAt: null });
+    });
+  });
+
+  describe("수정 PATCH /recipients/{recipientId}", () => {
+    it("바꾼 필드만 고치고 암호화 칼럼은 다시 암호화한다", async () => {
+      const id = await createRecipient();
+      const res = await req("PATCH", `/recipients/${id}`, adminToken, { name: "가상대상자2", addressDetail: "가상 새 주소 12호", phone: null, healthNotes: null });
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data).toMatchObject({ name: "가상대상자2", addressDetail: "가상 새 주소 12호", phone: null, healthNotes: null, careGroup: "INTENSIVE" });
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(await cipher.decrypt("address", row!.addressDetailEnc)).toBe("가상 새 주소 12호");
+      expect(row!.phoneEnc).toBeNull();
+      expect(row!.healthNotesEnc).toBeNull();
+      const audit = await auditOf("RECIPIENT_UPDATED", id);
+      expect(audit).toHaveLength(1);
+      expect(audit[0]!.detail).toEqual({ changedCount: 4 });
+    });
+
+    it("빈 본문과 허용하지 않는 값은 400이다", async () => {
+      const id = await createRecipient();
+      expect((await req("PATCH", `/recipients/${id}`, adminToken, {})).status).toBe(400);
+      expect((await req("PATCH", `/recipients/${id}`, adminToken, { status: "PREPARING" })).status).toBe(400);
+      expect((await req("PATCH", `/recipients/${id}`, adminToken, { isAddressCheckResolved: false })).status).toBe(400);
+      expect((await req("PATCH", `/recipients/${randomUUID()}`, adminToken, { name: "가상" })).status).toBe(404);
+    });
+
+    it("isAddressCheckResolved와 주소 수정은 주소 확인 필요 표시를 지운다", async () => {
+      const a = await createRecipient();
+      const b = await createRecipient();
+      const c = await createRecipient();
+      await db.update(recipients).set({ addressCheckRequiredAt: new Date() }).where(sql`${recipients.id} in (${a}, ${b}, ${c})`);
+      const adminList = await req("GET", "/recipients?limit=100", adminToken);
+      expect(adminList.body.data.find((r: { id: string }) => r.id === a).addressCheckRequiredAt).not.toBeNull();
+      expect((await req("PATCH", `/recipients/${a}`, adminToken, { isAddressCheckResolved: true })).status).toBe(200);
+      expect((await req("PATCH", `/recipients/${b}`, adminToken, { addressDetail: "가상 새 주소" })).status).toBe(200);
+      expect((await req("PATCH", `/recipients/${c}`, adminToken, { name: "가상대상자3" })).status).toBe(200);
+      const rows = await db.select().from(recipients).where(sql`${recipients.id} in (${a}, ${b}, ${c})`);
+      const byId = new Map(rows.map((r) => [r.id, r.addressCheckRequiredAt]));
+      expect(byId.get(a)).toBeNull();
+      expect(byId.get(b)).toBeNull();
+      expect(byId.get(c)).not.toBeNull();
+    });
+
+    it("담당자는 고칠 수 없다(403)", async () => {
+      const { id, primary } = await assignedRecipient();
+      const res = await req("PATCH", `/recipients/${id}`, tokenOf(primary.id, "CARE_WORKER"), { name: "가상" });
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+    });
+
+    it("담당자의 목록에서는 주소 확인 필요 표시가 보이지 않는다", async () => {
+      const { id, primary } = await assignedRecipient();
+      await db.update(recipients).set({ addressCheckRequiredAt: new Date() }).where(eq(recipients.id, id));
+      const res = await req("GET", "/recipients?limit=100", tokenOf(primary.id, "CARE_WORKER"));
+      expect(res.body.data.find((r: { id: string }) => r.id === id).addressCheckRequiredAt).toBeNull();
+    });
+  });
+
+  // ── 사용자 목록, 정지 불가 검사 ─────────────────────────────────────────────
+  describe("GET /users?status=ACTIVE", () => {
+    it("관리자만 부를 수 있고 같은 기관의 ACTIVE 계정만 주며 전화번호는 없다", async () => {
+      const worker = await makeUser("CARE_WORKER");
+      const suspended = await makeUser("CARE_WORKER", { status: "SUSPENDED" });
+      const deleted = await makeUser("CARE_WORKER", { deletedAt: new Date() });
+      const foreign = await makeUser("CARE_WORKER", { agencyId: otherAgencyId });
+      const asAgencyAdmin = await makeUser("ADMIN", { agencyId });
+      const token = tokenOf(asAgencyAdmin.id, "ADMIN");
+      const res = await req("GET", "/users?status=ACTIVE&limit=100", token);
+      expect(res.status).toBe(200);
+      const ids = (res.body.data as Array<{ id: string }>).map((u) => u.id);
+      expect(ids).toContain(worker.id);
+      for (const excluded of [suspended.id, deleted.id, foreign.id]) expect(ids).not.toContain(excluded);
+      expect(Object.keys(res.body.data[0]).sort()).toEqual(["agencyId", "id", "name", "role", "status"]);
+      expect(res.raw).not.toContain("010-0000-0000");
+      expect((await req("GET", "/users?status=ACTIVE", tokenOf(worker.id, "CARE_WORKER"))).status).toBe(403);
+      expect((await req("GET", "/users?status=NOPE", token)).status).toBe(400);
+    });
+
+    it("역할로 거르고 커서로 나눠 받는다", async () => {
+      const socials = await Promise.all([makeUser("SOCIAL_WORKER"), makeUser("SOCIAL_WORKER"), makeUser("SOCIAL_WORKER")]);
+      const first = await req("GET", "/users?status=ACTIVE&role=SOCIAL_WORKER&limit=2", adminToken);
+      expect(first.body.data).toHaveLength(2);
+      expect(first.body.meta?.nextCursor).toBeTruthy();
+      const collected = [...first.body.data];
+      let cursor: string | null | undefined = first.body.meta?.nextCursor;
+      while (cursor) {
+        const next = await req("GET", `/users?status=ACTIVE&role=SOCIAL_WORKER&limit=2&cursor=${cursor}`, adminToken);
+        collected.push(...next.body.data);
+        cursor = next.body.meta?.nextCursor;
+      }
+      expect(collected.every((u: { role: string }) => u.role === "SOCIAL_WORKER")).toBe(true);
+      const ids = collected.map((u: { id: string }) => u.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const s of socials) expect(ids).toContain(s.id);
+    });
+  });
+
+  describe("1·2차 배정 계정 정지 불가 검사 (정지 API는 #163)", () => {
+    it("1차·2차로 배정된 계정은 409 USER_HAS_ALERT_ASSIGNMENT, 순서 없는 배정과 배정 없는 계정은 통과한다", async () => {
+      const { primary, secondary, social } = await assignedRecipient();
+      await expect(assertCanSuspend(db, primary.id)).rejects.toMatchObject({ code: "USER_HAS_ALERT_ASSIGNMENT", httpStatus: 409 });
+      await expect(assertCanSuspend(db, secondary.id)).rejects.toMatchObject({ code: "USER_HAS_ALERT_ASSIGNMENT" });
+      await expect(assertCanSuspend(db, social.id)).resolves.toBeUndefined();
+      const free = await makeUser("CARE_WORKER");
+      await expect(assertCanSuspend(db, free.id)).resolves.toBeUndefined();
+    });
+
+    it("배정을 바꾸면 이전 1차는 정지할 수 있다", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      const replacement = await reachableUser("CARE_WORKER");
+      await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: replacement.id, alertPriority: 1 },
+          { userId: secondary.id, alertPriority: 2 },
+          { userId: social.id, alertPriority: null },
+        ],
+      });
+      await expect(assertCanSuspend(db, primary.id)).resolves.toBeUndefined();
+    });
+  });
+
+  describe("로그에 개인정보가 남지 않는다", () => {
+    it("요청·오류 로그에 주소·전화번호·기저질환이 없다", async () => {
+      await createRecipient();
+      await req("POST", "/recipients", adminToken, createBody({ name: undefined }));
+      const joined = logLines.join("\n");
+      for (const plain of [ADDRESS_PLAIN, PHONE_PLAIN, HEALTH_PLAIN, "010-7777-6666"]) expect(joined).not.toContain(plain);
+    });
+  });
+});

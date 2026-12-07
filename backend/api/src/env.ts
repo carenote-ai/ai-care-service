@@ -14,6 +14,9 @@ const envSchema = z.object({
   WEB_ORIGINS: z.string().optional(),
   // 실시간(WebSocket) 서버 여러 대 사이의 전달과 좌표 보관(인프라 이름 `REDIS_URL`, Valkey). 없으면 이 프로세스 안 메모리로 대신하고 서버 1대로만 씁니다(#101).
   REDIS_URL: z.string().min(1).optional(),
+  // `_enc` 컬럼(상세 주소·전화번호·비상연락망·건강정보)을 로컬에서 암호화하는 32바이트 키(base64). 로컬·시험 전용이고 운영은 KMS를 씁니다.
+  // #89 시드와 같은 이름입니다(`infra/local/.env.example`, PR #248). 없으면 대상자 API를 열지 않습니다. 운영 KMS 연결(키 ID 이름)은 정해지지 않았습니다(#150).
+  FIELD_ENCRYPTION_LOCAL_KEY: z.string().min(1).optional(),
 });
 
 export type ApiEnv = z.infer<typeof envSchema>;

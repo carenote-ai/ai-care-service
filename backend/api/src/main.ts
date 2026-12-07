@@ -1,4 +1,5 @@
 import {
+  createFieldCipher,
   createLogger,
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
@@ -43,6 +44,12 @@ if (!env.AUTH_JWT_SECRET) {
 if (!env.REDIS_URL) {
   logger.warn("REDIS_URL이 없어 프로세스 안 메모리로 실시간을 처리함(서버 1대만)", { key: "REDIS_URL" });
 }
+// 대상자·배정(#90). `_enc` 컬럼을 암호화하는 키가 있고 로그인 서명 키가 있을 때만 엽니다. 운영 KMS 연결은 아직 없어 운영에서는 열지 않습니다.
+const fieldKey = env.FIELD_ENCRYPTION_LOCAL_KEY ? Buffer.from(env.FIELD_ENCRYPTION_LOCAL_KEY, "base64") : null;
+const fieldCipherReady = fieldKey?.length === 32 && process.env.NODE_ENV !== "production";
+if (!fieldCipherReady) {
+  logger.warn("`_enc` 암호화 키가 없거나 맞지 않아 대상자 API를 열지 않습니다", { key: "FIELD_ENCRYPTION_LOCAL_KEY" });
+}
 const notSentDevicePush: PushSender = { send: async () => ({ ok: false, error: "DEVICE_FCM_NOT_CONNECTED" }) };
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 const verifyDeviceToken = createDeviceTokenVerifier(env.AUTH_JWT_SECRET);
@@ -64,6 +71,10 @@ const app = await buildApp({
   auth: env.AUTH_JWT_SECRET
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
     : undefined,
+  recipients:
+    env.AUTH_JWT_SECRET && fieldCipherReady && fieldKey
+      ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }) }
+      : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {

@@ -1,0 +1,417 @@
+import { randomInt } from "node:crypto";
+import type {
+  RecipientAdminDetail,
+  RecipientAssignment,
+  RecipientAssignmentsReplaceRequest,
+  RecipientCreateRequest,
+  RecipientDetail,
+  RecipientListItem,
+  RecipientListQuery,
+  RecipientUpdateRequest,
+  Role,
+} from "@ai-care/contracts";
+import {
+  appErrorOf,
+  createAuditLog,
+  decodeCursor,
+  encodeCursor,
+  notFound,
+  validationFailed,
+  type DetectionConfig,
+  type FieldCipher,
+  type FieldIssue,
+} from "@ai-care/shared";
+import { createAuditStore, type schema } from "@ai-care/shared/db";
+import { countOnlineDevices, evaluateActivation, loadAlertReachability, loadAssignmentFacts } from "@ai-care/shared/recipients";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { z } from "zod";
+import { assertRecipientAccess } from "../auth/assignment.js";
+import * as repo from "./recipients.repository.js";
+
+// 대상자 등록·수정·조회와 담당자 배정 (명세 02 F-RCP-02·03, 이슈 #90).
+// 역할 확인은 라우터가, 배정 확인(`assertRecipientAccess`)은 이 서비스가 합니다(규약 5-5).
+// 응답 필드는 역할별 허용 목록으로 고릅니다. 상세 주소·전화번호·비상연락망·건강정보는 로그와 감사 로그 `detail`에 넣지 않습니다.
+
+export interface RecipientsDeps {
+  db: NodePgDatabase<typeof schema>;
+  config: DetectionConfig;
+  /** `_enc` 컬럼 암호화(`createFieldCipher`). 로컬은 `FIELD_ENCRYPTION_LOCAL_KEY`의 키, 운영은 KMS */
+  cipher: FieldCipher;
+}
+
+export interface RecipientActor {
+  userId: string;
+  role: Role;
+}
+
+type StaffOrAdmin = Extract<Role, "ADMIN" | "CARE_WORKER" | "SOCIAL_WORKER">;
+const asScope = (actor: RecipientActor): repo.ListScope => ({ role: actor.role as StaffOrAdmin, userId: actor.userId });
+
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
+/** 대상자 번호 `RC-` + 무작위 6자(헷갈리는 글자 제외). 겹치면 다시 만듭니다. */
+function newRecipientCode(): string {
+  return `RC-${Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("")}`;
+}
+
+function pgErrorOf(err: unknown): { code?: string; constraint?: string } {
+  const e = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+  return { code: e.code ?? e.cause?.code, constraint: e.constraint ?? e.cause?.constraint };
+}
+
+const hhmm = (time: string): string => time.slice(0, 5);
+const iso = (date: Date | null): string | null => (date ? date.toISOString() : null);
+
+const CursorPayload = z.object({ code: z.string() });
+
+type ListRow = Pick<
+  repo.RecipientRow,
+  "id" | "recipientCode" | "name" | "status" | "addressRegion" | "careGroup" | "agencyId" | "serviceStartDate" | "addressCheckRequiredAt"
+>;
+
+function listItemOf(row: ListRow, isAdmin: boolean): RecipientListItem {
+  return {
+    id: row.id,
+    recipientCode: row.recipientCode,
+    name: row.name,
+    status: row.status,
+    addressRegion: row.addressRegion,
+    careGroup: row.careGroup,
+    agencyId: row.agencyId,
+    serviceStartDate: row.serviceStartDate,
+    // 주소 확인 필요 표시는 관리자 화면(`AD-040`·`AD-041`)용입니다.
+    addressCheckRequiredAt: isAdmin ? iso(row.addressCheckRequiredAt) : null,
+  };
+}
+
+export function createRecipientsService(deps: RecipientsDeps) {
+  const { db, config, cipher } = deps;
+  const offlineThresholdSec = config.device.offline_threshold_sec;
+  const audit = (store: Parameters<typeof createAuditStore>[0]) => createAuditLog({ store: createAuditStore(store) });
+
+  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow, isAdmin: false): Promise<RecipientDetail>;
+  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow, isAdmin: true): Promise<RecipientAdminDetail>;
+  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow, isAdmin: boolean): Promise<RecipientDetail | RecipientAdminDetail> {
+    const base: RecipientDetail = {
+      ...listItemOf(row, isAdmin),
+      birthDate: row.birthDate,
+      gender: row.gender,
+      benefitType: row.benefitType,
+      isSpecializedSupport: row.isSpecializedSupport,
+      phone: row.phoneEnc ? await cipher.decrypt("phone", row.phoneEnc) : null,
+      sleepStart: hhmm(row.sleepStart),
+      sleepEnd: hhmm(row.sleepEnd),
+      collectionConsentedAt: iso(row.collectionConsentedAt),
+      healthConsentedAt: iso(row.healthConsentedAt),
+      liveVideoConsentedAt: iso(row.liveVideoConsentedAt),
+      isGuardianAlertEnabled: row.isGuardianAlertEnabled,
+      onlineDeviceCount: await countOnlineDevices(executor, row.id, offlineThresholdSec),
+    };
+    if (!isAdmin) {
+      return base;
+    }
+    return {
+      ...base,
+      addressDetail: await cipher.decrypt("address", row.addressDetailEnc),
+      emergencyContacts: JSON.parse(await cipher.decrypt("contact", row.emergencyContactsEnc)) as RecipientAdminDetail["emergencyContacts"],
+      livingNotes: row.livingNotes,
+      healthNotes: row.healthNotesEnc ? await cipher.decrypt("health", row.healthNotesEnc) : null,
+    };
+  }
+
+  async function assignmentsOf(executor: repo.DbWriter, recipientId: string): Promise<RecipientAssignment[]> {
+    const rows = await repo.listAssignmentRows(executor, recipientId);
+    const reachable = await loadAlertReachability(
+      executor,
+      rows.map((row) => row.userId),
+    );
+    return rows.map((row) => ({
+      userId: row.userId,
+      name: row.name,
+      role: row.role,
+      alertPriority: row.alertPriority === 1 || row.alertPriority === 2 ? row.alertPriority : null,
+      isAlertReachable: reachable.get(row.userId) ?? false,
+    }));
+  }
+
+  return {
+    /** `GET /recipients` — 담당자는 배정된 대상자만, 관리자는 전체. 상세 주소 등은 읽지 않습니다. */
+    async list(actor: RecipientActor, query: RecipientListQuery): Promise<{ items: RecipientListItem[]; nextCursor: string | null }> {
+      const after = query.cursor ? decodeCursor(query.cursor, CursorPayload).code : undefined;
+      const rows = await repo.listRecipients(db, { scope: asScope(actor), status: query.status, afterCode: after, limit: query.limit });
+      const page = rows.slice(0, query.limit);
+      const last = page.at(-1);
+      return {
+        items: page.map((row) => listItemOf(row, actor.role === "ADMIN")),
+        nextCursor: rows.length > query.limit && last ? encodeCursor({ code: last.recipientCode }) : null,
+      };
+    },
+
+    /**
+     * `GET /recipients/{recipientId}` — 배정된 담당자는 상세(전화번호 포함), 관리자는 상세 주소·비상연락망 등을 더한 응답.
+     * 관리자가 상세 주소를 볼 때마다 감사 로그를 남깁니다(S13). 감사 로그를 못 남기면 응답하지 않습니다.
+     */
+    async get(actor: RecipientActor, recipientId: string, traceId: string): Promise<RecipientDetail | RecipientAdminDetail> {
+      await assertRecipientAccess(db, actor, recipientId);
+      const row = await repo.findRecipient(db, recipientId);
+      if (!row) {
+        throw notFound();
+      }
+      if (actor.role !== "ADMIN") {
+        return detailOf(db, row, false);
+      }
+      const detail = await detailOf(db, row, true);
+      await audit(db).record({
+        action: "RECIPIENT_ADDRESS_VIEWED",
+        actor: { type: "USER", id: actor.userId },
+        targetId: recipientId,
+        result: "SUCCESS",
+        traceId,
+      });
+      return detail;
+    },
+
+    /** `POST /recipients` (관리자) — 등록하면 `PREPARING`. 상세 주소·전화번호·비상연락망·건강정보는 암호화해 저장합니다. */
+    async create(actor: RecipientActor, body: RecipientCreateRequest, traceId: string): Promise<RecipientAdminDetail> {
+      if (!(await repo.agencyExists(db, body.agencyId))) {
+        throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
+      }
+      const encrypted = {
+        addressDetailEnc: await cipher.encrypt("address", body.addressDetail),
+        phoneEnc: body.phone ? await cipher.encrypt("phone", body.phone) : null,
+        emergencyContactsEnc: await cipher.encrypt("contact", JSON.stringify(body.emergencyContacts)),
+        healthNotesEnc: body.healthNotes ? await cipher.encrypt("health", body.healthNotes) : null,
+      };
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          return await db.transaction(async (tx) => {
+            const row = await repo.insertRecipient(tx, {
+              recipientCode: newRecipientCode(),
+              name: body.name,
+              birthDate: body.birthDate,
+              gender: body.gender,
+              addressRegion: body.addressRegion,
+              ...encrypted,
+              agencyId: body.agencyId,
+              careGroup: body.careGroup,
+              benefitType: body.benefitType,
+              isSpecializedSupport: body.isSpecializedSupport,
+              serviceStartDate: body.serviceStartDate,
+              livingNotes: body.livingNotes ?? null,
+              sleepStart: body.sleepStart,
+              sleepEnd: body.sleepEnd,
+              collectionConsentedAt: body.collectionConsentedAt ? new Date(body.collectionConsentedAt) : null,
+              healthConsentedAt: body.healthConsentedAt ? new Date(body.healthConsentedAt) : null,
+              liveVideoConsentedAt: body.liveVideoConsentedAt ? new Date(body.liveVideoConsentedAt) : null,
+              isGuardianAlertEnabled: body.isGuardianAlertEnabled,
+              status: "PREPARING",
+            });
+            await audit(tx).record({
+              action: "RECIPIENT_CREATED",
+              actor: { type: "USER", id: actor.userId },
+              targetId: row.id,
+              result: "SUCCESS",
+              detail: { status: "PREPARING" },
+              traceId,
+            });
+            return detailOf(tx, row, true);
+          });
+        } catch (err) {
+          const { code, constraint } = pgErrorOf(err);
+          if (code === "23505" && constraint === "recipients_recipient_code_key") {
+            continue; // 대상자 번호가 겹침. 다시 만듭니다.
+          }
+          throw err;
+        }
+      }
+      throw new Error("대상자 번호를 만들지 못했습니다");
+    },
+
+    /**
+     * `PATCH /recipients/{recipientId}` (관리자) — 보낸 필드만 고칩니다.
+     * `ACTIVE`로 바꾸려면 조건이 모두 맞아야 하고(409 `RECIPIENT_ACTIVATION_NOT_READY`), `INACTIVE`로 바꾸려면 진행 중인 사건이 없어야 합니다
+     * (409 `RECIPIENT_HAS_ACTIVE_INCIDENT`, 응답에 켜져 있는 감지 폰 수). 행을 잠그고 한 트랜잭션에서 검사합니다.
+     * 동의 철회 처리(수집 동의 철회 → `INACTIVE`·기기 토큰 폐기, 영상 송출 정지)는 이 PR에 없어, 이미 운영을 시작한 대상자의 수집 동의를 비우는 요청은 거절합니다.
+     */
+    async update(actor: RecipientActor, recipientId: string, body: RecipientUpdateRequest, traceId: string): Promise<RecipientAdminDetail> {
+      if (body.agencyId !== undefined && !(await repo.agencyExists(db, body.agencyId))) {
+        throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
+      }
+      return db.transaction(async (tx) => {
+        const current = await repo.findRecipient(tx, recipientId, { forUpdate: true });
+        if (!current) {
+          throw notFound();
+        }
+        const issues: FieldIssue[] = [];
+        if (body.collectionConsentedAt === null && current.collectionConsentedAt !== null && current.status !== "PREPARING") {
+          issues.push({ field: "collectionConsentedAt", reason: "withdrawal_not_supported" });
+        }
+        if (body.healthConsentedAt === null && current.healthConsentedAt !== null && current.status !== "PREPARING") {
+          issues.push({ field: "healthConsentedAt", reason: "withdrawal_not_supported" });
+        }
+        if (issues.length > 0) {
+          throw validationFailed(issues);
+        }
+
+        const set: Partial<repo.RecipientInsert> = {};
+        const changed: string[] = [];
+        const put = <K extends keyof repo.RecipientInsert>(name: string, key: K, value: repo.RecipientInsert[K] | undefined) => {
+          if (value !== undefined) {
+            set[key] = value;
+            changed.push(name);
+          }
+        };
+        const date = (value: string | null | undefined) => (value === undefined ? undefined : value === null ? null : new Date(value));
+        put("name", "name", body.name);
+        put("birthDate", "birthDate", body.birthDate);
+        put("gender", "gender", body.gender);
+        put("addressRegion", "addressRegion", body.addressRegion);
+        if (body.addressDetail !== undefined) {
+          put("addressDetail", "addressDetailEnc", await cipher.encrypt("address", body.addressDetail));
+        }
+        if (body.phone !== undefined) {
+          put("phone", "phoneEnc", body.phone === null ? null : await cipher.encrypt("phone", body.phone));
+        }
+        put("agencyId", "agencyId", body.agencyId);
+        put("careGroup", "careGroup", body.careGroup);
+        put("benefitType", "benefitType", body.benefitType);
+        put("isSpecializedSupport", "isSpecializedSupport", body.isSpecializedSupport);
+        put("serviceStartDate", "serviceStartDate", body.serviceStartDate);
+        if (body.emergencyContacts !== undefined) {
+          put("emergencyContacts", "emergencyContactsEnc", await cipher.encrypt("contact", JSON.stringify(body.emergencyContacts)));
+        }
+        put("livingNotes", "livingNotes", body.livingNotes);
+        if (body.healthNotes !== undefined) {
+          put("healthNotes", "healthNotesEnc", body.healthNotes === null ? null : await cipher.encrypt("health", body.healthNotes));
+        }
+        put("sleepStart", "sleepStart", body.sleepStart);
+        put("sleepEnd", "sleepEnd", body.sleepEnd);
+        put("collectionConsentedAt", "collectionConsentedAt", date(body.collectionConsentedAt));
+        put("healthConsentedAt", "healthConsentedAt", date(body.healthConsentedAt));
+        put("liveVideoConsentedAt", "liveVideoConsentedAt", date(body.liveVideoConsentedAt));
+        put("isGuardianAlertEnabled", "isGuardianAlertEnabled", body.isGuardianAlertEnabled);
+        // 주소를 고친 요청도 "주소 확인 필요" 표시를 함께 지웁니다(부록 B 111·135번). 값을 채우는 것은 안부확인 저장(#114)입니다.
+        if (body.isAddressCheckResolved === true || body.addressDetail !== undefined || body.addressRegion !== undefined) {
+          set.addressCheckRequiredAt = null;
+        }
+
+        const targetStatus = body.status !== undefined && body.status !== current.status ? body.status : undefined;
+        if (targetStatus === "ACTIVE") {
+          const merged = {
+            collectionConsentedAt: set.collectionConsentedAt === undefined ? current.collectionConsentedAt : (set.collectionConsentedAt ?? null),
+            healthConsentedAt: set.healthConsentedAt === undefined ? current.healthConsentedAt : (set.healthConsentedAt ?? null),
+          };
+          const missing = evaluateActivation({
+            assignments: await loadAssignmentFacts(tx, recipientId),
+            ...merged,
+            onlineDeviceCount: await countOnlineDevices(tx, recipientId, offlineThresholdSec),
+          });
+          if (missing.length > 0) {
+            throw appErrorOf("RECIPIENT_ACTIVATION_NOT_READY", { missing });
+          }
+        }
+        if (targetStatus !== undefined) {
+          set.status = targetStatus;
+        }
+
+        const row = Object.keys(set).length === 0 ? current : await repo.updateRecipient(tx, recipientId, set, { requireNoActiveIncident: targetStatus === "INACTIVE" });
+        if (!row) {
+          // 진행 중인 사건이 있어 운영 종료가 거절됨. 화면이 경고할 수 있게 켜져 있는 감지 폰 수를 싣습니다.
+          throw appErrorOf("RECIPIENT_HAS_ACTIVE_INCIDENT", { onlineDeviceCount: await countOnlineDevices(tx, recipientId, offlineThresholdSec) });
+        }
+        if (changed.length > 0 || targetStatus !== undefined) {
+          await audit(tx).record({
+            action: "RECIPIENT_UPDATED",
+            actor: { type: "USER", id: actor.userId },
+            targetId: recipientId,
+            result: "SUCCESS",
+            detail: { changedCount: changed.length, ...(targetStatus ? { statusFrom: current.status, statusTo: targetStatus } : {}) },
+            traceId,
+          });
+        }
+        return detailOf(tx, row, true);
+      });
+    },
+
+    /** `GET /recipients/{recipientId}/assignments` — 관리자와 그 대상자에 배정된 담당자. 담당자마다 "수신 가능" 여부를 싣습니다. */
+    async getAssignments(actor: RecipientActor, recipientId: string): Promise<RecipientAssignment[]> {
+      await assertRecipientAccess(db, actor, recipientId);
+      if (!(await repo.findRecipient(db, recipientId))) {
+        throw notFound();
+      }
+      return assignmentsOf(db, recipientId);
+    },
+
+    /**
+     * `PUT /recipients/{recipientId}/assignments` (관리자) — 전체 교체. 한 트랜잭션에서 대상자 행을 잠그고 검사한 뒤 바꿉니다.
+     * 같은 사람이 겹치거나(1차·2차가 같은 사람 포함) 같은 순서가 둘이면 409 `ASSIGNMENT_CONFLICT`.
+     * 1차·2차 각 1명, 사회복지사 1명 이상, 같은 기관의 `ACTIVE` 생활지원사·사회복지사가 아니면 400 `VALIDATION_FAILED`.
+     * 진행 중인 사건이 있어도 바꿀 수 있고, 이전 담당자의 접근은 배정을 지우는 순간 끊깁니다(접근 확인이 이 표를 읽음).
+     * 새 담당자에게 사건을 알리고 예약된 알림을 다시 만드는 것은 #103 뒤(이 PR에 없음)입니다.
+     */
+    async replaceAssignments(actor: RecipientActor, recipientId: string, body: RecipientAssignmentsReplaceRequest, traceId: string): Promise<RecipientAssignment[]> {
+      const requested = body.assignments;
+      const userIds = requested.map((item) => item.userId);
+      const primaryCount = requested.filter((item) => item.alertPriority === 1).length;
+      const secondaryCount = requested.filter((item) => item.alertPriority === 2).length;
+      if (new Set(userIds).size !== userIds.length || primaryCount > 1 || secondaryCount > 1) {
+        throw appErrorOf("ASSIGNMENT_CONFLICT");
+      }
+      return db.transaction(async (tx) => {
+        const recipient = await repo.findRecipient(tx, recipientId, { forUpdate: true });
+        if (!recipient) {
+          throw notFound();
+        }
+        const candidates = new Map((await repo.findUsersByIds(tx, userIds)).map((user) => [user.id, user]));
+        const issues: FieldIssue[] = [];
+        requested.forEach((item, index) => {
+          const user = candidates.get(item.userId);
+          const assignable = user && user.deletedAt === null && user.status === "ACTIVE" && (user.role === "CARE_WORKER" || user.role === "SOCIAL_WORKER");
+          if (!assignable) {
+            issues.push({ field: `assignments[${index}].userId`, reason: "user_not_assignable" });
+          } else if (user.agencyId !== recipient.agencyId) {
+            issues.push({ field: `assignments[${index}].userId`, reason: "agency_mismatch" });
+          }
+        });
+        if (primaryCount === 0) {
+          issues.push({ field: "assignments", reason: "primary_required" });
+        }
+        if (secondaryCount === 0) {
+          issues.push({ field: "assignments", reason: "secondary_required" });
+        }
+        if (!requested.some((item) => candidates.get(item.userId)?.role === "SOCIAL_WORKER")) {
+          issues.push({ field: "assignments", reason: "social_worker_required" });
+        }
+        if (issues.length > 0) {
+          throw validationFailed(issues);
+        }
+
+        const before = new Map((await repo.listAssignmentRows(tx, recipientId)).map((row) => [row.userId, row.alertPriority]));
+        await repo.replaceAssignmentRows(tx, recipientId, requested);
+        const after = new Map(requested.map((item) => [item.userId, item.alertPriority]));
+        const addedCount = [...after.keys()].filter((id) => !before.has(id)).length;
+        const removedCount = [...before.keys()].filter((id) => !after.has(id)).length;
+        const priorityChangedCount = [...after].filter(([id, priority]) => before.has(id) && before.get(id) !== priority).length;
+        if (addedCount + removedCount + priorityChangedCount > 0) {
+          await audit(tx).record({
+            action: "ASSIGNMENT_CHANGED",
+            actor: { type: "USER", id: actor.userId },
+            targetId: recipientId,
+            result: "SUCCESS",
+            detail: {
+              assignmentCount: requested.length,
+              addedCount,
+              removedCount,
+              priorityChangedCount,
+              primaryUserId: requested.find((item) => item.alertPriority === 1)?.userId,
+              secondaryUserId: requested.find((item) => item.alertPriority === 2)?.userId,
+            },
+            traceId,
+          });
+        }
+        return assignmentsOf(tx, recipientId);
+      });
+    },
+  };
+}
+
+export type RecipientsService = ReturnType<typeof createRecipientsService>;

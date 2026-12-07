@@ -5,6 +5,7 @@ import { jsonSchemaTransform } from "fastify-type-provider-zod";
 import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
 import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
 import { authRoutes, type AuthDeps } from "./auth/index.js";
+import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
@@ -18,6 +19,8 @@ export interface BuildAppOptions {
   deviceEvents?: DeviceEventsDeps;
   /** 로그인·토큰·`GET /users/me`(#82)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   auth?: AuthDeps;
+  /** 대상자·담당자 배정(#90)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
+  recipients?: RecipientRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -70,6 +73,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.auth) {
         await v1.register(authRoutes(options.auth));
         await v1.register(userRoutes(options.auth));
+      }
+      if (options.recipients) {
+        await v1.register(recipientRoutes(options.recipients));
       }
       if (realtime) {
         await v1.register(realtimeRoutes(realtime.gateway));
