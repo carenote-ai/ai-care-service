@@ -10,9 +10,12 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint . && cn-check-raw-values src",
-    "test": "vitest run"
+    "test": "vitest run",
+    "android:sync": "node scripts/android.mjs sync",
+    "android:apk": "node scripts/android.mjs apk"
   },
   "devDependencies": {
+    "@capacitor/cli": "9.1.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
@@ -25,6 +28,8 @@
   "dependencies": {
     "@ai-care/contracts": "workspace:*",
     "@ai-care/ui": "workspace:*",
+    "@capacitor/android": "9.1.0",
+    "@capacitor/core": "9.1.0",
     "@tanstack/react-query": "^5.108.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

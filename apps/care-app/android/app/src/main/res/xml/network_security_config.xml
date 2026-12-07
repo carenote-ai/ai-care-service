@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 평문(http) 통신을 막습니다. release 빌드는 이 설정을 그대로 씁니다.
+     로컬 시연용 http는 src/debug/res/xml/network_security_config.xml이 debug 빌드에서만 덮어 열어 줍니다. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

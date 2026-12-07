@@ -1,0 +1,72 @@
+# care-app Android 셸 (Capacitor)
+
+담당자·보호자 앱의 Android 껍데기입니다(이슈 #124, 명세 F-OPS-07). 앱을 열면 **원격 주소의 care-app 웹 화면**을 불러옵니다(결정 `006` D6).
+이 폴더는 Capacitor가 만든 Android 프로젝트이고, 웹 코드는 `apps/care-app/src/`에 있습니다.
+
+중간발표 범위(#150)는 "APK를 만들고 원격 화면을 불러오는 것"까지입니다. 내장 긴급 화면, 서버 없이 보는 목록, 푸시, 토큰 암호화 저장, 버전 확인은 아직 없습니다.
+
+## 빌드 값(환경변수)
+
+주소와 허용 도메인은 코드에 쓰지 않고 빌드할 때 받습니다. `cap sync`가 값을 APK 안의 `capacitor.config.json`에 넣으므로, 값을 바꾸면 APK를 다시 만듭니다.
+검사 규칙은 `apps/care-app/capacitor.config.ts`와 그 시험(`capacitor.config.test.ts`)에 있습니다.
+
+| 이름 | 뜻 | 기본 |
+|---|---|---|
+| `CARE_APP_REMOTE_URL` | 원격 화면 주소(도메인과 포트까지만). **꼭 줘야 합니다** | 없음 |
+| `CARE_APP_BUILD_PROFILE` | `demo`(시연용) 또는 `production`(운영용) | `production` |
+| `CARE_APP_ALLOWED_HOSTS` | 앱 안에서 더 열 도메인(쉼표로 나눔, `*.도메인` 가능) | 비움 |
+
+| | `production` | `demo` |
+|---|---|---|
+| 주소 | `https`만 | `https` 또는 같은 기기·같은 Wi-Fi(localhost, 사설 IP, `.local`)의 `http` |
+| 웹뷰 디버깅(크롬 `chrome://inspect`) | 꺼짐 | 켜짐 |
+| 로그 | 없음 | debug 빌드에서만 |
+
+- 운영 주소는 `https://carenote-ai.cloud`입니다(인프라 12/1 확정, `docs/04-infra/풀스택_질문_답변_1204.md` 8장). 시연 주소는 개발 PC의 같은 Wi-Fi 주소입니다(예: `http://192.168.0.10:5173`).
+- 원격 주소의 도메인은 앱 안에서 열리고, **그 밖의 주소는 폰의 외부 브라우저로 열립니다**(Capacitor 기본 동작). `CARE_APP_ALLOWED_HOSTS`에 적은 도메인도 앱 안에서 열리고 앱의 네이티브 기능에 닿으므로 비워 두는 것이 기본입니다.
+- Capacitor는 도메인(와 `http`·`https`)만 견주고 포트는 견주지 않습니다. 같은 도메인의 다른 포트는 앱 안에서 열립니다.
+- `http`는 **debug 빌드에서만** 통합니다(`app/src/debug/res/xml/network_security_config.xml`). release 빌드는 `app/src/main/res/xml/network_security_config.xml`이 항상 평문을 막습니다.
+
+## APK 만들기
+
+필요한 것: Node 24 이상, pnpm, JDK(Android Studio에 든 JDK 가능), Android SDK(`ANDROID_HOME`). 없으면 스크립트가 무엇이 없는지 알려 주고, 설치는 사람이 합니다(`.claude/dev-env/풀스택_개발환경.md`). 점검: `sh .claude/dev-env/check-fullstack.sh`.
+
+저장소 루트에서 처음 한 번 `pnpm install`을 합니다.
+
+시연용(개발 PC의 같은 Wi-Fi 주소):
+
+```bash
+CARE_APP_BUILD_PROFILE=demo CARE_APP_REMOTE_URL=http://192.168.0.10:5173 pnpm --filter @ai-care/care-app android:apk
+```
+
+운영 주소로 만든 debug APK(리허설용):
+
+```bash
+CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app android:apk
+```
+
+결과: `apps/care-app/android/app/build/outputs/apk/debug/app-debug.apk`. 서명 키를 쓰지 않는 debug 빌드입니다.
+웹 묶음과 설정만 갱신하려면 `pnpm --filter @ai-care/care-app android:sync`를 씁니다.
+
+운영 배포용 서명 APK는 이 명령으로 만들지 않습니다. 명세 부록 B 256번의 GitHub Actions 워크플로(인프라 리뷰)가 서명 키(Secrets)로 만듭니다. 서명 키와 keystore는 저장소에 두지 않습니다.
+
+## 시연 폰·에뮬레이터에 설치
+
+1. 시연 PC에서 care-app 개발 서버를 같은 Wi-Fi에 엽니다: `pnpm --filter @ai-care/care-app dev --host` (포트 5173). 서버 없이 시연하려면 `VITE_USE_MOCK_API=true`를 줍니다(개발 서버는 기본이 mock입니다).
+2. PC의 Wi-Fi 주소를 확인합니다(macOS: `ipconfig getifaddr en0`). 폰 브라우저에서 `http://<그 주소>:5173`이 열리는지 먼저 봅니다.
+3. 위 "시연용" 명령에 그 주소를 넣어 APK를 만듭니다.
+4. 폰은 USB 디버깅을 켜고 연결합니다. `adb install -r apps/care-app/android/app/build/outputs/apk/debug/app-debug.apk` (또는 APK 파일을 폰으로 보내 설치).
+5. "돌봄노트" 앱을 엽니다. 로그인 화면이 보이면 성공입니다. 안 열리면 폰과 PC가 같은 Wi-Fi인지, PC 방화벽이 5173을 막지 않는지 봅니다.
+
+에뮬레이터는 PC의 `localhost`를 직접 부르지 못합니다. `adb reverse tcp:5173 tcp:5173`을 실행하고 주소를 `http://localhost:5173`으로 만듭니다(`10.0.2.2` 주소는 에뮬레이터에 따라 연결되지 않을 수 있습니다).
+
+## 파일
+
+| 파일 | 설명 |
+|---|---|
+| `../capacitor.config.ts` | 빌드 값을 받아 Capacitor 설정을 만듭니다 |
+| `../scripts/android.mjs` | 도구 점검 → 웹 묶음 → `cap sync` → `gradlew assembleDebug` |
+| `app/build.gradle` | `versionName`을 `apps/care-app/package.json`의 `version`에서 읽습니다(웹의 `X-App-Version`과 같은 값) |
+| `app/src/main/AndroidManifest.xml` | 자동 백업을 끕니다(갱신 토큰이 웹뷰 저장소에 들어가므로) |
+
+앱 아이콘과 시작 화면은 Capacitor 기본 그림입니다. 디자인이 정해지면 바꿉니다.

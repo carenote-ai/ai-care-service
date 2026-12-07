@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- debug 빌드에만 합쳐집니다(release에는 들어가지 않음). 같은 Wi-Fi의 개발 PC 주소(http://192.168.x.x 등)로 시연할 때 필요합니다.
+     어느 주소로 열지는 capacitor.config.ts가 검사합니다(시연용 빌드는 사설망 주소에만 http를 받음). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
