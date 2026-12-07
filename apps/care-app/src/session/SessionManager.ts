@@ -7,12 +7,18 @@ export interface SessionManagerOptions {
   refreshTokenStore: RefreshTokenStore;
 }
 
+/** `setTimeout`이 받는 가장 긴 시간(약 24.8일). 접근 토큰은 이보다 훨씬 짧지만 넘치면 바로 돌아 버리므로 막아 둡니다. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 export class SessionManager implements SessionPort {
   private accessToken: string | null = null;
   private api: CareApi | null = null;
   private inflight: Promise<boolean> | null = null;
   private readonly lostListeners = new Set<() => void>();
   private readonly tokenListeners = new Set<() => void>();
+  /** 접근 토큰이 끝나는 시각(밀리초). 서버가 알려 준 `accessTokenExpiresAt`이고, 기기 시계로 만료를 판단하는 것은 이 예약뿐입니다. */
+  private expiresAtMs: number | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly options: SessionManagerOptions) {}
 
@@ -41,10 +47,56 @@ export class SessionManager implements SessionPort {
     return () => this.tokenListeners.delete(listener);
   }
 
-  private setAccessToken(token: string | null): void {
+  private setAccessToken(token: string | null, expiresAt: string | null = null): void {
     this.accessToken = token;
-    if (token) this.tokenListeners.forEach((l) => l());
+    this.cancelScheduledRefresh();
+    if (token) {
+      this.scheduleRefresh(expiresAt);
+      this.tokenListeners.forEach((l) => l());
+    }
   }
+
+  /**
+   * 접근 토큰이 끝나는 시각에 API 호출 없이도 갱신합니다(명세 06장 5: 만료 전에 새 토큰으로 `AUTH`를 다시 보내고, 서버는 만료 뒤 60초 안의 다시 인증을 받음).
+   * 그래서 앞당기는 여유 시간을 두지 않습니다. 새 토큰이 생기면 `onAccessTokenChange`로 열린 WebSocket이 `AUTH`를 다시 보냅니다.
+   * 갱신이 실패해도(연결 실패 등) 다시 예약하지 않습니다: 끊긴 WebSocket의 인증 거절이나 다음 API 호출이 갱신을 이어 갑니다.
+   */
+  private scheduleRefresh(expiresAt: string | null): void {
+    const ms = expiresAt ? Date.parse(expiresAt) : NaN;
+    if (Number.isNaN(ms)) return;
+    this.expiresAtMs = ms;
+    this.refreshTimer = setTimeout(() => this.refreshWhenDue(), Math.min(Math.max(0, ms - Date.now()), MAX_TIMER_MS));
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
+  }
+
+  private cancelScheduledRefresh(): void {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    this.expiresAtMs = null;
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
+  }
+
+  /** 타이머는 지금 시각이 만료 시각에 이르기 전에 돌 수도 있으므로(긴 대기를 쪼갠 경우) 시각을 다시 확인합니다. */
+  private refreshWhenDue(): void {
+    this.refreshTimer = null;
+    if (this.expiresAtMs === null || !this.accessToken) return;
+    const left = this.expiresAtMs - Date.now();
+    if (left > 0) {
+      this.refreshTimer = setTimeout(() => this.refreshWhenDue(), Math.min(left, MAX_TIMER_MS));
+      return;
+    }
+    this.refreshAccessToken().catch(() => {});
+  }
+
+  /** 화면이 숨겨진 동안은 브라우저가 타이머를 늦출 수 있어서, 다시 보일 때 만료 시각이 지났으면 바로 갱신합니다. */
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState !== "visible") return;
+    if (this.expiresAtMs !== null && Date.now() >= this.expiresAtMs) {
+      if (this.refreshTimer) clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+      this.refreshAccessToken().catch(() => {});
+    }
+  };
 
   handleSessionLost(): void {
     this.forget();
@@ -58,7 +110,7 @@ export class SessionManager implements SessionPort {
       clientType: "CARE_APP",
       tokenDelivery: this.options.delivery,
     });
-    this.setAccessToken(result.accessToken);
+    this.setAccessToken(result.accessToken, result.accessTokenExpiresAt);
     if (this.options.delivery === "BODY" && result.refreshToken) this.options.refreshTokenStore.set(result.refreshToken);
     return result;
   }
@@ -83,7 +135,7 @@ export class SessionManager implements SessionPort {
     if (this.options.delivery === "BODY" && !stored) return false;
     try {
       const result = await this.requireApi().auth.refreshTokens(stored);
-      this.setAccessToken(result.accessToken);
+      this.setAccessToken(result.accessToken, result.accessTokenExpiresAt);
       return true;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {

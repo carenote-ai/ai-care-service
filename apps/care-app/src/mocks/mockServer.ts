@@ -225,9 +225,15 @@ export interface MockServer {
   /** 서버가 받은 요청 기록(메서드와 `/api/v1` 뒤 경로). 열람 보고 같은 호출이 없는지 확인할 때 씁니다. */
   requests: Array<{ method: string; path: string }>;
   incidents: MockIncidents;
-  /** 사용자 WebSocket 흉내. 구독자가 있는 동안 "연결된" 것으로 칩니다. */
+  /** 사용자 WebSocket 흉내. 구독자가 있는 동안 "연결된" 것으로 칩니다. 구독자가 처음 생길 때(연결) 인증됨 알림(`AUTH_RESULT` 흉내)을 한 번 냅니다. */
   realtime: RealtimeSource;
   realtimeSubscribers(): number;
+  /** 연결이 끊긴 것으로 칩니다. 끊긴 동안의 `INCIDENT_UPDATED`는 구독자에게 가지 않고 다시 오지도 않습니다(푸시는 따로). */
+  dropRealtime(): void;
+  /** 끊긴 연결이 다시 이어지고 인증됩니다(`AUTH_RESULT` 흉내): 인증됨 알림을 냅니다. */
+  restoreRealtime(): void;
+  /** 연결된 채로 다시 인증된 것으로 칩니다(토큰을 바꿔 `AUTH`를 다시 보낸 경우). */
+  emitAuthenticated(): void;
   /** 열람·도착 보고(`POST /notifications/{id}/events`)로 서버가 받은 것 */
   notificationEvents: Array<{ notificationId: string; status: string }>;
   /** 다음 `count`번의 열람·도착 보고를 서버 오류(500)로 돌려줍니다(다시 보내는지 확인). */
@@ -322,6 +328,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const notificationEvents: MockServer["notificationEvents"] = [];
   let notificationEventFailures = 0;
   const realtimeListeners = new Set<(update: IncidentUpdate) => void>();
+  const authListeners = new Set<() => void>();
+  let realtimeConnected = true;
   const pushListeners = new Set<(data: FcmNotificationData) => void>();
   let incidentSeq = 0;
   let detailFails = false;
@@ -437,7 +445,12 @@ export function createMockServer(options: MockServerOptions): MockServer {
       isNew,
       updatedAt: now().toISOString(),
     };
+    if (!realtimeConnected) return;
     for (const listener of [...realtimeListeners]) listener(update);
+  }
+
+  function emitAuthenticated() {
+    for (const listener of [...authListeners]) listener();
   }
 
   const incidents: MockIncidents = {
@@ -910,10 +923,24 @@ export function createMockServer(options: MockServerOptions): MockServer {
     realtime: {
       subscribe(listener) {
         realtimeListeners.add(listener);
+        // 처음 구독하면 연결하고 인증합니다. 구독하는 쪽이 인증됨 알림도 등록한 뒤에 받도록 한 박자 늦춥니다.
+        if (realtimeListeners.size === 1) queueMicrotask(() => realtimeListeners.size > 0 && realtimeConnected && emitAuthenticated());
         return () => realtimeListeners.delete(listener);
+      },
+      onAuthenticated(listener) {
+        authListeners.add(listener);
+        return () => authListeners.delete(listener);
       },
     },
     realtimeSubscribers: () => realtimeListeners.size,
+    dropRealtime() {
+      realtimeConnected = false;
+    },
+    restoreRealtime() {
+      realtimeConnected = true;
+      emitAuthenticated();
+    },
+    emitAuthenticated,
     push: {
       subscribe(listener) {
         pushListeners.add(listener);

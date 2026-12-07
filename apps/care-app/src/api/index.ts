@@ -8,6 +8,7 @@ import type {
   ActionRequest,
   ActionResponse,
   IncidentDetail,
+  IncidentListItem,
   IncidentListPage,
   IncidentListQuery,
   IncidentSummary,
@@ -56,6 +57,8 @@ export interface CareApi {
   listDashboardRecipients(): Promise<DashboardItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
   listIncidents(query?: IncidentListQuery): Promise<IncidentListPage>;
+  /** 조건에 맞는 사건 전부(커서를 따라 끝까지). 긴급 창이 진행 중 사건을 서버 목록과 맞출 때 씁니다(#240). */
+  listAllIncidents(query?: Omit<IncidentListQuery, "cursor" | "limit">): Promise<IncidentListItem[]>;
   /** 사건 상세(긴급 창 카드에 쓰는 필드만) */
   getIncident(incidentId: string): Promise<IncidentSummary>;
   /** 사건 상세 전체(`ST-020`·`ST-031`) */
@@ -82,6 +85,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
+    listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),

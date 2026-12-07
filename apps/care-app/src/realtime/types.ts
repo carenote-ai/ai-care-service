@@ -9,7 +9,12 @@ export type IncidentUpdate = IncidentUpdatedPayload;
  */
 export interface RealtimeSource {
   subscribe(listener: (update: IncidentUpdate) => void): () => void;
+  /**
+   * 연결이 (다시) 인증될 때마다 부릅니다: `AUTH_RESULT`(`isOk` 참)를 받을 때(처음 연결, 끊겼다 다시 연결, 토큰을 바꿔 다시 `AUTH`). 지우는 함수를 돌려줍니다.
+   * 끊긴 사이의 `INCIDENT_UPDATED`는 다시 오지 않으므로, 받는 쪽이 이때 서버 목록과 맞춥니다(명세 03 F-NTF-02 7번).
+   */
+  onAuthenticated(listener: () => void): () => void;
 }
 
 /** 연결하지 않는 구현(시험·서버 없는 실행에서 기본값) */
-export const noRealtime: RealtimeSource = { subscribe: () => () => {} };
+export const noRealtime: RealtimeSource = { subscribe: () => () => {}, onAuthenticated: () => () => {} };

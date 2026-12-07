@@ -8,7 +8,7 @@ import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { EmergencyControlsContext, type EmergencyControls } from "./EmergencyContext.js";
 import { EmergencyWindow } from "./EmergencyWindow.js";
-import { isActiveStatus, type EmergencyCard } from "./order.js";
+import { ACTIVE_STATUSES, isActiveStatus, type EmergencyCard } from "./order.js";
 
 interface State {
   cards: EmergencyCard[];
@@ -81,6 +81,9 @@ export interface EmergencyProviderProps {
  * - 새 사건이면 소리·진동과 함께 창을 띄우고, 사건 상세(`GET /incidents/{id}`)로 카드를 채웁니다. 상세를 못 받아도 카드는 만듭니다.
  * - 이 컴포넌트는 로그인한 화면 안에서만 그려지므로 로그아웃하면 카드·배너·연결이 함께 사라집니다.
  * - 열람(READ)·도착(DELIVERED) 보고는 하지 않습니다(#127·#131).
+ * - 알림은 연결이 끊긴 사이에는 오지 않으므로, 연결될 때 한 번과 사용자 WebSocket이 (다시) 인증될 때마다 진행 중 사건 목록(`GET /incidents`)과
+ *   카드를 맞춥니다(명세 03 F-NTF-02 7번, #240). 앱을 열 때 이미 있던 사건은 소리·창 없이 카드와 배너로, 그 뒤 처음 보는 사건은 끊긴 사이
+ *   생긴 것으로 보고 소리와 함께 창으로 알립니다.
  */
 export function EmergencyProvider({ enabled, isGuardian, children, seenNotifications }: EmergencyProviderProps) {
   const { api, realtime, push, feedback } = useServices();
@@ -97,6 +100,16 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   /** 사건마다 가장 최근 상세 요청 번호: 오래된 응답이 새 응답을 덮지 않게 */
   const latestRequest = useRef(new Map<string, number>());
   const requestSeq = useRef(0);
+  /** 맞추기 요청 번호와 이미 반영한 가장 큰 번호: 먼저 보낸 요청의 응답이 나중에 와서 더 새 목록을 덮지 않게 */
+  const syncSeq = useRef(0);
+  const appliedSync = useRef(0);
+  /** 한 번이라도 목록을 받아 맞췄는지. 처음 맞춘 목록의 사건은 "앱을 열 때 이미 있던 사건"으로 소리 없이 알립니다. */
+  const baselined = useRef(false);
+  /** 알림(`INCIDENT_UPDATED`·푸시)을 받은 순서: 목록 요청을 보낸 뒤에 알림이 온 사건은 늦게 온 목록이 아니라 그 알림을 따르려고 */
+  const eventClock = useRef(0);
+  const lastEvent = useRef(new Map<string, number>());
+  /** 연결(구독)이 바뀔 때마다 올립니다. 로그아웃·계정 전환·연결 해제 뒤에 도착한 맞추기 응답을 버리려고 */
+  const generation = useRef(0);
   const arrived = useRef(false);
   /** 푸시로 받은 알림 ID. "확인하기"로 사건 화면에 들어갈 때 넘겨, 화면이 열람(READ)을 그 알림으로 보고하게 합니다(명세 03 F-NTF-03). */
   const notificationIds = useRef(new Map<string, string>());
@@ -139,6 +152,7 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   const onIncidentUpdated = useCallback(
     (update: IncidentUpdate) => {
       const { incidentId, status, isNew } = update;
+      lastEvent.current.set(incidentId, ++eventClock.current);
       latestStatus.current.set(incidentId, status);
       if (!isActiveStatus(status)) {
         known.current.delete(incidentId);
@@ -171,6 +185,7 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       }
       if (!incidentId) return;
       notificationIds.current.set(incidentId, notificationId);
+      lastEvent.current.set(incidentId, ++eventClock.current);
       known.current.add(incidentId);
       latestStatus.current.delete(incidentId);
       feedback.alert();
@@ -179,15 +194,65 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
     [feedback, load, seen],
   );
 
+  /**
+   * 진행 중 사건 목록을 받아 카드와 맞춥니다(#240). 실패하면 아무것도 바꾸지 않고 다음 인증 때 다시 맞춥니다.
+   * - 목록에 있고 카드가 없으면 카드를 더합니다: 처음 맞출 때는 소리·창 없이(배너), 그 뒤에는 소리와 창으로.
+   * - 카드가 있는데 목록에 없으면 끝난 것으로 보고 뺍니다.
+   * - 목록 요청을 보낸 뒤 알림을 받은 사건은 건드리지 않습니다(그 알림이 더 새롭습니다).
+   */
+  const resync = useCallback(async () => {
+    const mine = generation.current;
+    const seq = ++syncSeq.current;
+    const sentAt = ++eventClock.current;
+    let items: Awaited<ReturnType<typeof api.listAllIncidents>>;
+    try {
+      items = await api.listAllIncidents({ status: ACTIVE_STATUSES });
+    } catch {
+      return;
+    }
+    if (!mounted.current || generation.current !== mine || seq < appliedSync.current) return;
+    appliedSync.current = seq;
+    const fresh = (incidentId: string) => (lastEvent.current.get(incidentId) ?? 0) > sentAt;
+    const opening = !baselined.current;
+    baselined.current = true;
+
+    const listed = new Set<string>();
+    let alert = false;
+    for (const item of items) {
+      if (!isActiveStatus(item.status)) continue;
+      listed.add(item.id);
+      if (fresh(item.id)) continue;
+      latestStatus.current.set(item.id, item.status);
+      const unknown = !known.current.has(item.id);
+      known.current.add(item.id);
+      const loud = unknown && !opening;
+      if (loud) alert = true;
+      void load(item.id, loud);
+    }
+    for (const incidentId of [...known.current]) {
+      if (listed.has(incidentId) || fresh(incidentId)) continue;
+      known.current.delete(incidentId);
+      latestStatus.current.delete(incidentId);
+      latestRequest.current.delete(incidentId);
+      dispatch({ type: "remove", incidentId });
+    }
+    if (alert) feedback.alert();
+  }, [api, feedback, load]);
+
   useEffect(() => {
     if (!enabled) return;
+    const mine = ++generation.current;
     const offRealtime = realtime.subscribe(onIncidentUpdated);
     const offPush = push.subscribe(onPush);
+    const offAuthenticated = realtime.onAuthenticated(() => void resync());
+    void resync();
     return () => {
       offRealtime();
       offPush();
+      offAuthenticated();
+      if (generation.current === mine) generation.current += 1;
     };
-  }, [enabled, realtime, push, onIncidentUpdated, onPush]);
+  }, [enabled, realtime, push, onIncidentUpdated, onPush, resync]);
 
   const incidentPath = useCallback((id: string) => (isGuardian ? ROUTES.guardianIncident(id) : ROUTES.incident(id)), [isGuardian]);
 

@@ -54,6 +54,7 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
   const Impl = options.WebSocketImpl ?? (globalThis.WebSocket as unknown as new (url: string) => SocketLike);
   const random = options.random ?? Math.random;
   const listeners = new Set<(update: IncidentUpdate) => void>();
+  const authListeners = new Set<() => void>();
   let socket: SocketLike | null = null;
   let attempt = 0;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -96,8 +97,10 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
       const message = parsed.data;
       if (message.type === "PING") send("PONG", {});
       else if (message.type === "AUTH_RESULT") {
-        if (message.payload.isOk) attempt = 0;
-        else {
+        if (message.payload.isOk) {
+          attempt = 0;
+          for (const listener of [...authListeners]) listener();
+        } else {
           // 거절: 토큰이 만료됐을 수 있으니 갱신하고 이 연결을 닫아 백오프로 다시 시도합니다.
           void (options.refreshToken?.() ?? Promise.resolve(false)).finally(() => ws.close());
         }
@@ -129,6 +132,10 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
   }
 
   return {
+    onAuthenticated(listener) {
+      authListeners.add(listener);
+      return () => authListeners.delete(listener);
+    },
     subscribe(listener) {
       listeners.add(listener);
       if (listeners.size === 1) {

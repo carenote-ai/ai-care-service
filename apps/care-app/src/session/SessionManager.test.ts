@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NetworkError } from "../api/index.js";
 import { createMemoryCookieJar } from "../mocks/mockServer.js";
+import { createWebSocketRealtime } from "../realtime/index.js";
 import { createHarness, memoryRefreshTokenStore } from "../testing/renderApp.js";
 
 describe("SessionManager", () => {
@@ -114,5 +115,147 @@ describe("SessionManager", () => {
     off();
     await h.services.session.login("TEST-S01", "x");
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("접근 토큰 만료 시각에 미리 갱신 (이슈 240, 명세 06장 5)", () => {
+  // 시험용 mock의 접근 토큰 유효시간은 60초입니다(testing/renderApp.tsx의 TEST_MOCK).
+  const TTL_MS = 60_000;
+  afterEach(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+
+  function setVisibility(state: "visible" | "hidden") {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  }
+
+  async function loggedIn() {
+    vi.useFakeTimers();
+    const h = createHarness();
+    await h.services.session.login("TEST-S01", "x");
+    const refresh = vi.spyOn(h.services.api.auth, "refreshTokens");
+    return { h, refresh, session: h.services.session };
+  }
+
+  it("만료 시각이 되면 API 호출이 없어도 접근 토큰을 갱신하고, 바뀐 토큰을 알린다", async () => {
+    const { h, refresh, session } = await loggedIn();
+    const first = session.getAccessToken();
+    const changed = vi.fn();
+    session.onAccessTokenChange(changed);
+    await vi.advanceTimersByTimeAsync(TTL_MS - 1);
+    expect(refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(session.getAccessToken()).toBeTruthy();
+    expect(session.getAccessToken()).not.toBe(first);
+    expect(changed).toHaveBeenCalledTimes(1);
+    // 새 토큰의 만료 시각에 다시 갱신한다
+    await vi.advanceTimersByTimeAsync(TTL_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(h.server.requests.filter((r) => r.path === "/auth/tokens")).toHaveLength(2);
+  });
+
+  it("API 호출로 먼저 갱신되면 예약은 새 만료 시각으로 옮겨 가 이중으로 갱신하지 않는다", async () => {
+    const { refresh, session } = await loggedIn();
+    await vi.advanceTimersByTimeAsync(TTL_MS - 5000);
+    await session.refreshAccessToken();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000); // 처음 만료 시각을 지남
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(TTL_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("로그아웃하면 예약이 사라지고, 로그인이 풀려도(갱신 거절) 다시 예약하지 않는다", async () => {
+    const out = await loggedIn();
+    await out.session.logout();
+    await vi.advanceTimersByTimeAsync(TTL_MS * 3);
+    expect(out.refresh).not.toHaveBeenCalled();
+    vi.useRealTimers();
+
+    const lost = await loggedIn();
+    const onLost = vi.fn();
+    lost.session.onSessionLost(onLost);
+    lost.h.server.revokeRefreshTokens();
+    await vi.advanceTimersByTimeAsync(TTL_MS);
+    expect(lost.refresh).toHaveBeenCalledTimes(1);
+    expect(lost.session.getAccessToken()).toBeNull();
+    await vi.advanceTimersByTimeAsync(TTL_MS * 3);
+    expect(lost.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("세션을 잃었다고 알려도(handleSessionLost) 예약이 사라진다", async () => {
+    const { refresh, session } = await loggedIn();
+    session.handleSessionLost();
+    await vi.advanceTimersByTimeAsync(TTL_MS * 3);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("화면이 숨겨져 타이머가 늦게 돌았어도, 다시 보일 때 만료 시각이 지났으면 바로 갱신한다", async () => {
+    const { refresh, session } = await loggedIn();
+    setVisibility("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    // 숨겨진 동안 시각만 흘렀고 타이머는 돌지 못했다고 칩니다.
+    vi.setSystemTime(Date.now() + TTL_MS + 5000);
+    expect(refresh).not.toHaveBeenCalled();
+    setVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(session.getAccessToken()).toBeTruthy();
+  });
+
+  it("다시 보일 때 아직 만료 전이면 갱신하지 않는다", async () => {
+    const { refresh } = await loggedIn();
+    vi.setSystemTime(Date.now() + TTL_MS - 5000);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("열린 WebSocket에는 갱신된 새 토큰으로 AUTH를 다시 보낸다", async () => {
+    vi.useFakeTimers();
+    const sockets: FakeAuthSocket[] = [];
+    class FakeAuthSocket {
+      readyState = 0;
+      sent: Array<{ type: string; payload: { token?: string } }> = [];
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        sockets.push(this);
+      }
+      send(data: string) {
+        this.sent.push(JSON.parse(data));
+      }
+      close() {
+        this.readyState = 3;
+        this.onclose?.();
+      }
+    }
+    const h = createHarness();
+    const session = h.services.session;
+    const realtime = createWebSocketRealtime({
+      url: "wss://example.test/api/v1/realtime",
+      getToken: () => session.getAccessToken(),
+      onTokenChange: (listener) => session.onAccessTokenChange(listener),
+      refreshToken: () => session.refreshAccessToken(),
+      WebSocketImpl: FakeAuthSocket as never,
+    });
+    await session.login("TEST-S01", "x");
+    realtime.subscribe(() => {});
+    const ws = sockets[0]!;
+    ws.readyState = 1;
+    ws.onopen?.();
+    const first = session.getAccessToken();
+    expect(ws.sent.map((m) => m.payload.token)).toEqual([first]);
+    await vi.advanceTimersByTimeAsync(TTL_MS);
+    const second = session.getAccessToken();
+    expect(second).not.toBe(first);
+    expect(sockets).toHaveLength(1); // 연결은 그대로
+    expect(ws.sent.map((m) => m.payload.token)).toEqual([first, second]);
+    expect(h.server.requests.some((r) => r.path === "/users/me")).toBe(false); // 다른 API 호출 없이 갱신됨
   });
 });
