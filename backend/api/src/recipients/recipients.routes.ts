@@ -21,12 +21,6 @@ export type RecipientRoutesDeps = RecipientsDeps & { jwtSecret: string };
 const params = z.object({ recipientId: Uuid });
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 
-/**
- * `GET /recipients`의 `view`. 명세 06장 8-4의 `dashboard`만 있습니다(없으면 기본 목록).
- * contracts의 `RecipientListQuery`에는 아직 없어 이 라우트에서 더합니다(이슈 #289: contracts는 바꾸지 않음).
- */
-const RecipientListRouteQuery = RecipientListQuery.extend({ view: z.enum(["dashboard"]).optional() });
-
 export function recipientRoutes(deps: RecipientRoutesDeps) {
   const service = createRecipientsService(deps);
   const dashboard = createDashboardService(deps);
@@ -41,7 +35,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
         schema: {
           tags: ["recipients"],
           summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체. 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자)",
-          querystring: RecipientListRouteQuery,
+          querystring: RecipientListQuery,
         },
         preHandler: guard({ roles: STAFF_AND_ADMIN }),
       },
