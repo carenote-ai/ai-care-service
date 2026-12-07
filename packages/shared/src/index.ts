@@ -39,3 +39,4 @@ export {
   type KmsLike,
 } from "./crypto/field-cipher.js";
 export * from "./audit/index.js";
+export * from "./auth/index.js";

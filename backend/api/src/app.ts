@@ -4,6 +4,8 @@ import fastifySwaggerUi from "@fastify/swagger-ui";
 import { jsonSchemaTransform } from "fastify-type-provider-zod";
 import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
 import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
+import { authRoutes, type AuthDeps } from "./auth/index.js";
+import { userRoutes } from "./users/users.routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
@@ -11,6 +13,8 @@ export interface BuildAppOptions {
   checkDatabase: () => Promise<void>;
   /** 감지 이벤트 경로(#100)의 의존성. 없으면 그 경로를 등록하지 않습니다(DB 없이 도는 시험). */
   deviceEvents?: DeviceEventsDeps;
+  /** 로그인·토큰·`GET /users/me`(#82)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  auth?: AuthDeps;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -57,6 +61,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       // #82(인증), #90(대상자) 등이 여기에 모듈을 더합니다.
       if (deviceEvents) {
         await v1.register(deviceEventRoutes(deviceEvents));
+      }
+      if (options.auth) {
+        await v1.register(authRoutes(options.auth));
+        await v1.register(userRoutes(options.auth));
       }
     },
     { prefix: API_PREFIX },

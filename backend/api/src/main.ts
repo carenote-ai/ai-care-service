@@ -8,6 +8,7 @@ import {
 } from "@ai-care/shared";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { buildApp } from "./app.js";
+import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { currentFallConfigResolver } from "./devices/fall-verification.js";
@@ -30,9 +31,17 @@ const sendOpsAlert = createOpsAlerter({
 if (!env.AUTH_JWT_SECRET) {
   logger.warn("토큰 서명 키가 없어 기기 토큰을 모두 거절합니다", { key: "AUTH_JWT_SECRET" });
 }
+const webOrigins = parseWebOrigins(env.WEB_ORIGINS);
+if (!env.AUTH_JWT_SECRET) {
+  logger.warn("토큰 서명 키가 없어 로그인 API를 열지 않습니다", { key: "AUTH_JWT_SECRET" });
+}
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
+  // 로그인·토큰·내 정보(#82). 서명 키가 없으면 열지 않습니다.
+  auth: env.AUTH_JWT_SECRET
+    ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
+    : undefined,
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {
     db: database.db,

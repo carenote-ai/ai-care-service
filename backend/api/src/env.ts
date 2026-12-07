@@ -10,6 +10,8 @@ const envSchema = z.object({
   // 토큰 서명 키(인프라 Secrets Manager `auth/jwt-secret`). 감지 이벤트 경로가 기기 토큰을 확인할 때 씁니다(#100 임시, #94·#96이 바꿈).
   // 없으면 서버는 켜지되 기기 토큰을 모두 거절합니다.
   AUTH_JWT_SECRET: z.string().min(1).optional(),
+  // 갱신 토큰 쿠키로 부르는 요청의 `Origin` 허용 목록(쉼표로 나눔, 명세 부록 B 234·236번, #82). 없으면 쿠키로 부르는 요청은 모두 거절합니다.
+  WEB_ORIGINS: z.string().optional(),
 });
 
 export type ApiEnv = z.infer<typeof envSchema>;
