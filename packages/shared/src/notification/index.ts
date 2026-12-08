@@ -12,3 +12,18 @@ export {
 } from "./push-send-handler.js";
 export { requestNoResponseNotifications } from "./no-response.js";
 export { deriveAckToken, hashAckToken, issueAckToken, matchesStoredAckTokenHash, openAckToken, type AckTokenCheck } from "./ack-token.js";
+export {
+  buildFcmData,
+  createCombinedDispatcher,
+  createDbFcmTokenStore,
+  createFcmDispatcher,
+  createFcmHttpClient,
+  createGoogleFcmClient,
+  type FcmClient,
+  type FcmDispatcherDeps,
+  type FcmFailureCode,
+  type FcmHttpClientDeps,
+  type FcmMessage,
+  type FcmSendOutcome,
+  type FcmTokenStore,
+} from "./fcm-dispatcher.js";

@@ -21,10 +21,17 @@ import {
 } from "@ai-care/shared/escalation";
 import { startOfflineDetector } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
-import { createPushSendHandler, createRecordingDispatcher } from "@ai-care/shared/notification";
+import {
+  createCombinedDispatcher,
+  createDbFcmTokenStore,
+  createFcmDispatcher,
+  createGoogleFcmClient,
+  createPushSendHandler,
+  createRecordingDispatcher,
+} from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer } from "@ai-care/shared/queue";
 import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
-import { readEnv, warnIfAckTokenSecretMissing } from "./env.js";
+import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "worker", level: env.LOG_LEVEL });
@@ -58,10 +65,22 @@ if (!env.REDIS_URL) {
 warnIfAckTokenSecretMissing(env, logger);
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 
-// 알림 발송기. 중간발표에서는 FCM 발송 함수(#98)가 없어 "기록 + 실시간 알림"으로 대신합니다(#150).
-// #98이 생기면 이 한 줄을 FCM 발송기로 바꿉니다.
+// 알림 발송기. 기본은 "기록 + 실시간 알림"(#150)이고, `PUSH_PROVIDER=fcm`(키 파일 있음)이면 실시간 알림을 먼저 낸 뒤 FCM으로도 보냅니다(#98 중간발표).
+// 키가 없으면 키 이름만 경고하고 기록 발송기로 동작합니다.
 const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
-const dispatcher = createRecordingDispatcher({ db: queue.db, notifyIncidentUpdated, logger });
+const recordingDispatcher = createRecordingDispatcher({ db: queue.db, notifyIncidentUpdated, logger });
+const dispatcher =
+  resolvePushProvider(env, logger) === "fcm"
+    ? createCombinedDispatcher(
+        recordingDispatcher,
+        createFcmDispatcher({
+          tokens: createDbFcmTokenStore(queue.db),
+          client: await createGoogleFcmClient({ logger }),
+          config: { fcmTimeoutSec: config.alert.fcm_timeout_sec, pushTtlSec: config.alert.push_ttl_sec },
+          logger,
+        }),
+      )
+    : recordingDispatcher;
 
 // 119 접수 공통 함수(#104). 웹훅(`MOCK_119_PROVIDER`, `DISCORD_119_WEBHOOK_URL`)이 없으면 가짜 구현(콘솔 로그)입니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
 // 1단계(상한 확인)는 #105의 게이트(하루 상한·점수 불일치 → 119 보류, 시스템 전체 상한 → 미룸)입니다. `CALL_RETRY` 처리기(#107)와 DLQ의 119 전환(#106)이 같은 함수를 씁니다.
