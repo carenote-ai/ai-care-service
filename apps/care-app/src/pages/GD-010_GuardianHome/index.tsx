@@ -1,0 +1,86 @@
+import type { GuardianRecipientListItem } from "@ai-care/contracts";
+import { Alert, Badge, ButtonLink, Card, ForbiddenNotice, formatKstDate, ListState } from "@ai-care/ui";
+import { useNavigate } from "react-router-dom";
+import { isForbidden } from "../../api/index.js";
+import { AppShell } from "../../components/AppShell.js";
+import { useGuardianRecipients } from "../../features/home/queries.js";
+import { ROUTES } from "../../routes.js";
+
+/** 어르신마다 기관이 같으면 한 번만 보이도록 이름·번호가 같은 기관을 합칩니다. */
+function distinctAgencies(items: readonly GuardianRecipientListItem[]): GuardianRecipientListItem["agency"][] {
+  const seen = new Map<string, GuardianRecipientListItem["agency"]>();
+  for (const { agency } of items) seen.set(`${agency.name}\n${agency.phone}`, agency);
+  return [...seen.values()];
+}
+
+/**
+ * GD-010 보호자 홈. 연결된 어르신 카드, 진행 중 사건 안내와 119 안내, 최근 보고서 칸, 기관 연락처 (명세 05장 `GD-010`, F-MON-03).
+ * 중간발표 범위(#146): 보고서 목록(#145)·사건 공유 화면 `GD-020`(#128)·초대 코드 입력 `GD-040`이 없어
+ * 사건 카드는 누를 수 없고, 보고서 칸은 빈 상태 문구만 보이며, "초대 코드 입력" 버튼은 숨깁니다.
+ */
+export function GuardianHome() {
+  const navigate = useNavigate();
+  const recipients = useGuardianRecipients();
+  const items = recipients.data ?? [];
+  const needsCheck = items.filter((item) => item.activeIncident !== null);
+
+  return (
+    <AppShell title="보호자 홈">
+      {recipients.isPending ? (
+        <ListState state="loading" />
+      ) : recipients.isError && isForbidden(recipients.error) ? (
+        <ForbiddenNotice onHome={() => navigate(ROUTES.guardianHome)} />
+      ) : recipients.isError ? (
+        <ListState state="error" onRetry={() => void recipients.refetch()} />
+      ) : items.length === 0 ? (
+        <ListState state="empty" emptyMessage="연결된 어르신이 없습니다." />
+      ) : (
+        <>
+          {needsCheck.length > 0 ? (
+            <Alert tone="danger" title="확인이 필요합니다">
+              <p>{needsCheck.map((item) => item.name).join(", ")} 님의 상태를 확인하고 있습니다.</p>
+              <p className="text-big font-bold">응급 시 직접 119에 신고하세요</p>
+            </Alert>
+          ) : null}
+
+          {items.map((item) => (
+            <Card key={item.id} title={item.name} titleAs="h2">
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-3">
+                  <Badge tone={item.condition === "CHECK_NEEDED" ? "danger" : "information"}>
+                    {item.condition === "CHECK_NEEDED" ? "확인 필요" : "정상"}
+                  </Badge>
+                  <span className="text-meta text-fg-subtle">
+                    {item.lastReportDeliveredAt ? `최근 보고서 ${formatKstDate(item.lastReportDeliveredAt)}` : "아직 받은 보고서가 없습니다"}
+                  </span>
+                </div>
+                {item.phone ? (
+                  <ButtonLink block variant="secondary" href={`tel:${item.phone}`} aria-label={`${item.name} 님께 전화 걸기`}>
+                    전화 걸기
+                  </ButtonLink>
+                ) : null}
+              </div>
+            </Card>
+          ))}
+
+          <Card title="최근 보고서" titleAs="h2">
+            <p className="text-fg-subtle">아직 전달받은 보고서가 없습니다.</p>
+          </Card>
+
+          <Card title="기관 연락처" titleAs="h2">
+            <ul className="flex flex-col gap-2">
+              {distinctAgencies(items).map((agency) => (
+                <li key={`${agency.name}${agency.phone}`} className="flex flex-col gap-1">
+                  <span className="font-bold text-fg-strong">{agency.name}</span>
+                  <a className="text-fg-primary underline" href={`tel:${agency.phone}`}>
+                    {agency.phone}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </>
+      )}
+    </AppShell>
+  );
+}

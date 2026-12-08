@@ -1,4 +1,4 @@
-import { DashboardItem } from "@ai-care/contracts";
+import { DashboardItem, GuardianRecipientListItem } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 /**
@@ -9,6 +9,17 @@ import { NetworkError, type Http } from "./client.js";
 export async function listDashboardRecipients(http: Http): Promise<DashboardItem[]> {
   const data = await http.request<unknown>("GET", "/recipients?view=dashboard");
   const parsed = DashboardItem.array().safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * 보호자에게 연결된 어르신 목록(보호자 홈 `GD-010`, 보호자 범위 `GET /recipients`).
+ * 허용 목록 형식(`GuardianRecipientListItem`)이 아닌 응답은 오류 상태로 던져, 점수·주소 같은 값이 화면 근처에 오지 않게 합니다.
+ */
+export async function listGuardianRecipients(http: Http): Promise<GuardianRecipientListItem[]> {
+  const data = await http.request<unknown>("GET", "/recipients");
+  const parsed = GuardianRecipientListItem.array().safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }
