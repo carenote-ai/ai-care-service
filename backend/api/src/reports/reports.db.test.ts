@@ -1,0 +1,513 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { DailyReportContent, ReportApprovalResponse, ReportDetail, ReportListItem } from "@ai-care/contracts";
+import { and, count, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import type { FastifyInstance } from "fastify";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
+import { migrateUp, schema } from "@ai-care/shared/db";
+import { createOutbox, type Outbox } from "@ai-care/shared/queue";
+import { buildApp } from "../app.js";
+
+// 이슈 #141 중간발표 범위의 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
+// 사람·본문은 모두 가상 값입니다. SQS로는 보내지 않습니다(`send`가 아무것도 하지 않는 가짜).
+
+const TEST_DB_URL = process.env.TEST_DB_URL;
+const config = loadConfig();
+const SECRET = randomBytes(24).toString("hex");
+const RECIPIENT_NAME = "가상대상자이영희";
+
+const { agencies, auditLogs, incidents, outboxMessages, recipientAssignments, recipients, reports, users } = schema;
+type Db = ReturnType<typeof drizzle<typeof schema>>;
+type Role = (typeof users.$inferInsert)["role"];
+type ReportInsert = typeof reports.$inferInsert;
+
+interface Body {
+  data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- 시험에서 응답의 여러 모양을 읽습니다.
+  error?: { code: string; message: string; details: any; traceId: string }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  meta?: { nextCursor?: string | null; traceId: string };
+}
+
+const dailyContent = DailyReportContent.parse({
+  header: { who: "가상대상자", when: "2026-12-01", where: ["거실"], what: "일일 케어 리포트", how: "카메라 감지", why: "일상 안전 확인" },
+  summaryLine: { text: "건강 양호", source: "AI" },
+  overallStatus: { activity: "NORMAL", health: "GOOD", meal: "CONFIRMED", mealCount: 2, medication: "TAKEN", emotion: "STABLE" },
+  activity: { postureMinutes: { standing: 1, sitting: 1, lying: 1, absent: 1 }, byCamera: [], hourly: [], baseline: null },
+  visitLogs: [],
+  anomalies: [],
+  incidents: [],
+  recommendations: [],
+  guardian: { summaryLine: "건강하게 지내셨습니다.", recommendations: [] },
+});
+
+describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발표 범위)", () => {
+  let dbName: string;
+  let pool: pg.Pool;
+  let db: Db;
+  let outbox: Outbox;
+  let app: FastifyInstance;
+  let agencyId: string;
+  const logger = createLogger({ service: "test", write: () => undefined });
+
+  /** `enqueueFails`면 아웃박스 등록이 던져 승인 트랜잭션이 통째로 되돌아가는지 봅니다. */
+  async function makeApp(options: { enqueueFails?: boolean } = {}): Promise<FastifyInstance> {
+    const used: Outbox = options.enqueueFails
+      ? { ...outbox, transaction: (work) => outbox.transaction((ctx) => work({ tx: ctx.tx, pendingIds: ctx.pendingIds, enqueue: async () => Promise.reject(new Error("등록 실패")) })) }
+      : outbox;
+    return buildApp({ logger, checkDatabase: async () => undefined, reports: { db, outbox: used, jwtSecret: SECRET, logger } });
+  }
+
+  beforeAll(async () => {
+    dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    await admin.end();
+    const url = new URL(TEST_DB_URL as string);
+    url.pathname = `/${dbName}`;
+    pool = new pg.Pool({ connectionString: url.toString() });
+    await migrateUp(pool);
+    db = drizzle(pool, { schema });
+    outbox = createOutbox({ db, sqs: { send: async () => undefined }, config: config.outbox, logger });
+    const [agency] = await db
+      .insert(agencies)
+      .values({ sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" })
+      .returning();
+    agencyId = agency!.id;
+    app = await makeApp();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+    await admin.end();
+  });
+
+  // ── 도우미 ─────────────────────────────────────────────────────────────
+  const tokenOf = (userId: string, role: Role) => issueAccessToken({ userId, role }, { secret: SECRET, ttlMin: config.auth.access_token_ttl_min }).token;
+
+  async function makeUser(role: Role) {
+    const [row] = await db
+      .insert(users)
+      .values({
+        loginId: `u-${randomUUID()}`,
+        passwordHash: "argon2id$test",
+        name: `가상${role}${randomBytes(2).toString("hex")}`,
+        phoneEnc: "enc:test",
+        role,
+        status: "ACTIVE",
+        agencyId: role === "ADMIN" ? null : agencyId,
+        termsVersion: "v1",
+        termsAgreedAt: new Date(),
+      })
+      .returning();
+    return row!;
+  }
+  type User = Awaited<ReturnType<typeof makeUser>>;
+
+  async function request(method: "GET" | "POST", url: string, user: User | null, instance: FastifyInstance = app) {
+    const res = await instance.inject({ method, url: `/api/v1${url}`, headers: user ? { authorization: `Bearer ${tokenOf(user.id, user.role)}` } : {} });
+    return { status: res.statusCode, body: (res.body ? JSON.parse(res.body) : {}) as Body, raw: res.body };
+  }
+
+  /** 대상자 한 명에 사회복지사(1차)와 생활지원사가 배정되고, 배정되지 않은 사회복지사·생활지원사·관리자가 있는 세계 */
+  async function setup() {
+    const [recipient] = await db
+      .insert(recipients)
+      .values({
+        recipientCode: `RC-${randomBytes(3).toString("hex").toUpperCase()}`,
+        name: RECIPIENT_NAME,
+        birthDate: "1945-03-02",
+        gender: "여",
+        addressRegion: "가상시 가상구 가상동",
+        addressDetailEnc: "enc:address",
+        phoneEnc: "enc:phone",
+        agencyId,
+        careGroup: "INTENSIVE",
+        benefitType: "BASIC",
+        isSpecializedSupport: false,
+        serviceStartDate: "2026-12-01",
+        emergencyContactsEnc: "enc:contacts",
+        livingNotes: "가상 생활환경 메모",
+        healthNotesEnc: "enc:health",
+        sleepStart: "22:00",
+        sleepEnd: "06:00",
+        isGuardianAlertEnabled: true,
+        status: "ACTIVE",
+      })
+      .returning();
+    const social = await makeUser("SOCIAL_WORKER");
+    const careWorker = await makeUser("CARE_WORKER");
+    const otherSocial = await makeUser("SOCIAL_WORKER");
+    const otherCare = await makeUser("CARE_WORKER");
+    const admin = await makeUser("ADMIN");
+    await db.insert(recipientAssignments).values([
+      { recipientId: recipient!.id, userId: social.id, alertPriority: 2 },
+      { recipientId: recipient!.id, userId: careWorker.id, alertPriority: 1 },
+    ]);
+    return { recipient: recipient!, social, careWorker, otherSocial, otherCare, admin };
+  }
+
+  let seq = 0;
+  async function makeReport(recipientId: string, overrides: Partial<ReportInsert> = {}) {
+    seq += 1;
+    const [row] = await db
+      .insert(reports)
+      .values({
+        type: "DAILY",
+        recipientId,
+        reportDate: `2027-01-${String(seq).padStart(2, "0")}`,
+        status: "PENDING_REVIEW",
+        content: dailyContent,
+        aiStatus: "OK",
+        modelName: "test-model",
+        promptVersion: "test",
+        generationMs: 0,
+        hasAnomaly: false,
+        isTest: true,
+        ...overrides,
+      })
+      .returning();
+    return row!;
+  }
+
+  async function makeIncidentReport(recipientId: string, options: { outcome: boolean; agencyChecked?: boolean; guardianChecked?: boolean }) {
+    const [incident] = await db
+      .insert(incidents)
+      .values({
+        displayNo: `FALL-20261208-${randomBytes(4).toString("hex")}`,
+        recipientId,
+        type: "FALL",
+        status: "RESOLVED",
+        escalationMode: "CHAIN",
+        isTest: true,
+        traceId: randomUUID(),
+        sourceEventId: randomUUID(),
+        detectedAt: sql`now() - interval '2 hours'` as unknown as Date,
+        receivedAt: new Date(),
+        score: 82,
+        verification: "OK",
+        features: { hipDropSpeed: 1.8 },
+        ...(options.outcome ? { outcome: "REAL_FALL" as const, outcomeAt: new Date() } : {}),
+      })
+      .returning();
+    return makeReport(recipientId, {
+      type: "INCIDENT",
+      reportDate: null,
+      incidentId: incident!.id,
+      content: { summary: { text: "가상 요약", source: "AI" } },
+      isAgencyPreviewChecked: options.agencyChecked ?? false,
+      isGuardianPreviewChecked: options.guardianChecked ?? false,
+    });
+  }
+
+  const statusOf = async (reportId: string) => (await db.select({ status: reports.status }).from(reports).where(eq(reports.id, reportId)))[0]?.status;
+  const deliverRows = async (reportId: string) =>
+    (await db.select().from(outboxMessages).where(eq(outboxMessages.messageType, "REPORT_DELIVER"))).filter(
+      (row) => (row.envelope as { payload?: { reportId?: string } }).payload?.reportId === reportId,
+    );
+  const approvalAudits = async (reportId: string) => db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_APPROVED"), eq(auditLogs.targetId, reportId)));
+  const approve = (reportId: string, user: User | null, instance?: FastifyInstance) => request("POST", `/reports/${reportId}/approval`, user, instance);
+
+  // ── 승인 권한 (완료 조건 1) ────────────────────────────────────────────
+  describe("승인 권한", () => {
+    it("배정되지 않은 사회복지사·생활지원사·관리자의 승인은 403이고 아무것도 바뀌지 않는다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const cases: [User, string][] = [
+        [w.otherSocial, "RECIPIENT_NOT_ASSIGNED"],
+        [w.careWorker, "AUTH_ROLE_FORBIDDEN"], // 배정된 생활지원사도 승인할 수 없다
+        [w.otherCare, "AUTH_ROLE_FORBIDDEN"],
+        [w.admin, "AUTH_ROLE_FORBIDDEN"],
+      ];
+      for (const [user, code] of cases) {
+        const res = await approve(report.id, user);
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe(code);
+      }
+      expect((await approve(report.id, null)).status).toBe(401);
+      expect(await statusOf(report.id)).toBe("PENDING_REVIEW");
+      expect(await deliverRows(report.id)).toHaveLength(0);
+      expect(await approvalAudits(report.id)).toHaveLength(0);
+    });
+
+    it("없는 보고서는 404이고 UUID가 아니면 400이다", async () => {
+      const w = await setup();
+      expect((await approve(randomUUID(), w.social)).status).toBe(404);
+      expect((await approve("not-a-uuid", w.social)).status).toBe(400);
+    });
+  });
+
+  // ── 승인 (완료 조건 2) ─────────────────────────────────────────────────
+  describe("승인", () => {
+    it("승인하면 APPROVED와 REPORT_DELIVER 아웃박스 행과 감사 로그가 함께 생긴다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const res = await approve(report.id, w.social);
+      expect(res.status).toBe(200);
+      const data = ReportApprovalResponse.parse(res.body.data);
+      expect(data).toMatchObject({ id: report.id, status: "APPROVED", approvedBy: w.social.id });
+
+      const [row] = await db.select().from(reports).where(eq(reports.id, report.id));
+      expect(row).toMatchObject({ status: "APPROVED", reviewedBy: w.social.id });
+      expect(row?.approvedAt?.toISOString()).toBe(data.approvedAt);
+
+      const delivers = await deliverRows(report.id);
+      expect(delivers).toHaveLength(1);
+      expect(delivers[0]).toMatchObject({ queue: "REPORT", messageType: "REPORT_DELIVER" });
+      expect(delivers[0]?.envelope).toMatchObject({
+        type: "REPORT_DELIVER",
+        idempotencyKey: `REPORT_DELIVER:${report.id}:1`,
+        traceId: res.body.meta?.traceId,
+        payload: { reportId: report.id },
+      });
+      // 개인정보(대상자 이름)는 메시지에 없다.
+      expect(JSON.stringify(delivers[0]?.envelope)).not.toContain(RECIPIENT_NAME);
+
+      const audits = await approvalAudits(report.id);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ actorId: w.social.id, targetType: "REPORT", result: "SUCCESS", traceId: res.body.meta?.traceId });
+      expect(JSON.stringify(audits[0]?.detail)).not.toContain(RECIPIENT_NAME);
+    });
+
+    it("이미 승인된 보고서의 승인은 409 REPORT_STATUS_CONFLICT이고 전달 작업이 더 생기지 않는다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      expect((await approve(report.id, w.social)).status).toBe(200);
+      const again = await approve(report.id, w.social);
+      expect(again.status).toBe(409);
+      expect(again.body.error).toMatchObject({ code: "REPORT_STATUS_CONFLICT", details: { status: "APPROVED" } });
+      expect(await deliverRows(report.id)).toHaveLength(1);
+      expect(await approvalAudits(report.id)).toHaveLength(1);
+    });
+
+    it("검토 대기가 아닌 상태(GENERATING·REJECTED·DELIVERED)의 승인은 409다", async () => {
+      const w = await setup();
+      for (const status of ["GENERATING", "REJECTED", "DELIVERED", "DELIVERY_FAILED"] as const) {
+        const report = await makeReport(w.recipient.id, { status, ...(status === "GENERATING" ? { content: null, aiStatus: null } : {}) });
+        const res = await approve(report.id, w.social);
+        expect(res.status).toBe(409);
+        expect(res.body.error).toMatchObject({ code: "REPORT_STATUS_CONFLICT", details: { status } });
+        expect(await statusOf(report.id)).toBe(status);
+        expect(await deliverRows(report.id)).toHaveLength(0);
+      }
+    });
+
+    it("동시에 두 번 승인하면 한 번만 성공하고 나머지는 409이며 전달 작업·감사 로그는 한 건이다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const secondSocial = await makeUser("SOCIAL_WORKER");
+      await db.insert(recipientAssignments).values({ recipientId: w.recipient.id, userId: secondSocial.id, alertPriority: null });
+      const results = await Promise.all([approve(report.id, w.social), approve(report.id, secondSocial), approve(report.id, w.social), approve(report.id, secondSocial)]);
+      const statuses = results.map((r) => r.status).sort();
+      expect(statuses).toEqual([200, 409, 409, 409]);
+      for (const loser of results.filter((r) => r.status === 409)) {
+        expect(loser.body.error?.code).toBe("REPORT_STATUS_CONFLICT");
+      }
+      expect(await statusOf(report.id)).toBe("APPROVED");
+      expect(await deliverRows(report.id)).toHaveLength(1);
+      expect(await approvalAudits(report.id)).toHaveLength(1);
+    });
+
+    it("전달 작업을 등록하지 못하면 승인도 감사 로그도 남지 않는다(한 트랜잭션)", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const broken = await makeApp({ enqueueFails: true });
+      try {
+        const res = await approve(report.id, w.social, broken);
+        expect(res.status).toBe(500);
+      } finally {
+        await broken.close();
+      }
+      expect(await statusOf(report.id)).toBe("PENDING_REVIEW");
+      expect(await deliverRows(report.id)).toHaveLength(0);
+      expect(await approvalAudits(report.id)).toHaveLength(0);
+      // 실패 뒤 다시 승인하면 정상으로 승인된다.
+      expect((await approve(report.id, w.social)).status).toBe(200);
+      expect(await deliverRows(report.id)).toHaveLength(1);
+    });
+  });
+
+  // ── 사건 보고서 (완료 조건 3) ──────────────────────────────────────────
+  describe("사건 보고서 승인", () => {
+    it("결과 분류가 없으면 409 REPORT_OUTCOME_REQUIRED다", async () => {
+      const w = await setup();
+      const report = await makeIncidentReport(w.recipient.id, { outcome: false, agencyChecked: true, guardianChecked: true });
+      const res = await approve(report.id, w.social);
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("REPORT_OUTCOME_REQUIRED");
+      expect(await statusOf(report.id)).toBe("PENDING_REVIEW");
+      expect(await deliverRows(report.id)).toHaveLength(0);
+    });
+
+    it("결과 분류가 있어도 미리 보기 확인이 하나라도 없으면 409 REPORT_PREVIEW_REQUIRED다(이번 범위에는 확인을 채우는 길이 없다)", async () => {
+      const w = await setup();
+      for (const [agencyChecked, guardianChecked] of [
+        [false, false],
+        [true, false],
+        [false, true],
+      ] as const) {
+        const report = await makeIncidentReport(w.recipient.id, { outcome: true, agencyChecked, guardianChecked });
+        const res = await approve(report.id, w.social);
+        expect(res.status).toBe(409);
+        expect(res.body.error?.code).toBe("REPORT_PREVIEW_REQUIRED");
+        expect(await statusOf(report.id)).toBe("PENDING_REVIEW");
+      }
+    });
+
+    it("결과 분류와 미리 보기 확인이 모두 있으면 승인되고 전달 작업에 사건 ID가 실린다", async () => {
+      const w = await setup();
+      const report = await makeIncidentReport(w.recipient.id, { outcome: true, agencyChecked: true, guardianChecked: true });
+      expect((await approve(report.id, w.social)).status).toBe(200);
+      const [deliver] = await deliverRows(report.id);
+      expect(deliver?.envelope).toMatchObject({ incidentId: report.incidentId });
+    });
+  });
+
+  // ── 목록·상세 (완료 조건 4) ────────────────────────────────────────────
+  describe("목록과 상세", () => {
+    it("목록은 contracts 형식이고 다른 사회복지사의 대상자 보고서는 없다", async () => {
+      const w = await setup();
+      const mine = await makeReport(w.recipient.id, { hasAnomaly: true, anomalyReasons: [{ code: "MEAL_SKIPPED", text: "식사를 거름" }], aiStatus: "FAILED", isInputChanged: true });
+      const other = await setup();
+      const theirs = await makeReport(other.recipient.id);
+
+      const res = await request("GET", "/reports?limit=100", w.social);
+      expect(res.status).toBe(200);
+      const items = (res.body.data as unknown[]).map((item) => ReportListItem.parse(item));
+      const ids = items.map((item) => item.id);
+      expect(ids).toContain(mine.id);
+      expect(ids).not.toContain(theirs.id);
+      expect(items.find((item) => item.id === mine.id)).toMatchObject({
+        type: "DAILY",
+        status: "PENDING_REVIEW",
+        hasAnomaly: true,
+        isAiGenerationFailed: true,
+        isInputChanged: true,
+        isTest: true,
+        recipient: { id: w.recipient.id, name: RECIPIENT_NAME },
+      });
+      // 목록 줄에는 본문이 없다.
+      expect(res.raw).not.toContain("summaryLine");
+      expect(res.body.meta).toHaveProperty("nextCursor");
+    });
+
+    it("목록은 사회복지사만 부를 수 있다", async () => {
+      const w = await setup();
+      for (const user of [w.careWorker, w.admin]) {
+        const res = await request("GET", "/reports", user);
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      }
+      expect((await request("GET", "/reports", null)).status).toBe(401);
+    });
+
+    it("이상 소견 건이 위, 그 안에서 최신순이고 커서로 이어 읽어도 줄이 겹치거나 빠지지 않는다", async () => {
+      const w = await setup();
+      const plain1 = await makeReport(w.recipient.id);
+      const anomaly = await makeReport(w.recipient.id, { hasAnomaly: true });
+      const plain2 = await makeReport(w.recipient.id);
+      const plain3 = await makeReport(w.recipient.id);
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let pageNo = 0; pageNo < 10; pageNo += 1) {
+        const res: Awaited<ReturnType<typeof request>> = await request("GET", `/reports?limit=2${cursor ? `&cursor=${cursor}` : ""}`, w.social);
+        expect(res.status).toBe(200);
+        const page = (res.body.data as { id: string }[]).map((item) => item.id);
+        expect(page.length).toBeLessThanOrEqual(2);
+        seen.push(...page);
+        cursor = res.body.meta?.nextCursor ?? null;
+        if (!cursor) break;
+      }
+      expect(seen).toEqual([anomaly.id, plain3.id, plain2.id, plain1.id]);
+      expect(new Set(seen).size).toBe(seen.length);
+    });
+
+    it("상태·종류로 거르고, 깨진 커서는 400이다", async () => {
+      const w = await setup();
+      const pending = await makeReport(w.recipient.id);
+      const approved = await makeReport(w.recipient.id, { status: "APPROVED" });
+      const incident = await makeIncidentReport(w.recipient.id, { outcome: true });
+
+      const ids = async (query: string) => ((await request("GET", `/reports?limit=100&${query}`, w.social)).body.data as { id: string }[]).map((item) => item.id);
+      const byStatus = await ids("status=APPROVED");
+      expect(byStatus).toContain(approved.id);
+      expect(byStatus).not.toContain(pending.id);
+      const byType = await ids("type=INCIDENT");
+      expect(byType).toContain(incident.id);
+      expect(byType).not.toContain(pending.id);
+
+      expect((await request("GET", "/reports?cursor=%25%25", w.social)).status).toBe(400);
+      expect((await request("GET", "/reports?status=NOPE", w.social)).status).toBe(400);
+    });
+
+    it("`isTest=false`이면 테스트 건을 뺀다", async () => {
+      const w = await setup();
+      const test = await makeReport(w.recipient.id, { isTest: true });
+      const real = await makeReport(w.recipient.id, { isTest: false });
+      const res = await request("GET", "/reports?limit=100&isTest=false", w.social);
+      const ids = (res.body.data as { id: string }[]).map((item) => item.id);
+      expect(ids).toContain(real.id);
+      expect(ids).not.toContain(test.id);
+    });
+
+    it("상세는 배정된 사회복지사·생활지원사에게 본문과 이상 소견 사유와 모델 이름을 주고 열람을 감사 로그에 남긴다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id, { hasAnomaly: true, anomalyReasons: [{ code: "MEAL_SKIPPED", text: "식사를 거름" }] });
+      for (const user of [w.social, w.careWorker]) {
+        const res = await request("GET", `/reports/${report.id}`, user);
+        expect(res.status).toBe(200);
+        const detail = ReportDetail.parse(res.body.data);
+        expect(detail).toMatchObject({
+          id: report.id,
+          modelName: "test-model",
+          version: 1,
+          revision: 1,
+          anomalyReasons: [{ code: "MEAL_SKIPPED", text: "식사를 거름" }],
+          recipient: { name: RECIPIENT_NAME },
+        });
+        expect(detail.content).toMatchObject({ summaryLine: { text: "건강 양호" } });
+      }
+      const [counted] = await db
+        .select({ n: count() })
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, "REPORT_VIEWED"), eq(auditLogs.targetId, report.id)));
+      expect(counted?.n).toBe(2);
+    });
+
+    it("다른 사회복지사·생활지원사의 대상자 보고서 상세는 403이고 관리자는 이번 범위에서 403이다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const forbidden: [User, string][] = [
+        [w.otherSocial, "RECIPIENT_NOT_ASSIGNED"],
+        [w.otherCare, "RECIPIENT_NOT_ASSIGNED"],
+        [w.admin, "AUTH_ROLE_FORBIDDEN"],
+      ];
+      for (const [user, code] of forbidden) {
+        const res = await request("GET", `/reports/${report.id}`, user);
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe(code);
+        expect(res.raw).not.toContain("summaryLine");
+      }
+      const [counted] = await db
+        .select({ n: count() })
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, "REPORT_VIEWED"), eq(auditLogs.targetId, report.id)));
+      expect(counted?.n).toBe(0);
+      expect((await request("GET", `/reports/${randomUUID()}`, w.social)).status).toBe(404);
+    });
+
+    it("생성 중인 보고서의 상세는 본문이 null이다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id, { status: "GENERATING", content: null, aiStatus: null, modelName: null });
+      const res = await request("GET", `/reports/${report.id}`, w.social);
+      expect(res.status).toBe(200);
+      expect(ReportDetail.parse(res.body.data)).toMatchObject({ status: "GENERATING", content: null, modelName: null });
+    });
+  });
+});

@@ -144,6 +144,8 @@ const app = await buildApp({
         incidentUpdated: realtime.hooks.incidentUpdated,
       }
     : undefined,
+  // 보고서 목록·상세·승인(#141). 승인은 `REPORT_DELIVER`를 아웃박스에 넣습니다(처리기는 #143). 로그인 서명 키가 있을 때만 엽니다.
+  reports: env.AUTH_JWT_SECRET ? { db: database.db, outbox: queue.outbox, jwtSecret: env.AUTH_JWT_SECRET, logger } : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {
