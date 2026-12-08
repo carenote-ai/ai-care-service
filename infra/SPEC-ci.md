@@ -19,7 +19,7 @@ GitHub Actions 워크플로로 **매일 원복·삭제**를 자동으로 돌립�
 | `infra-notice.yml` | `schedule: '0 13 * * *'`, `'50 14 * * *'` | 22:00, 23:50 | 클러스터가 떠 있을 때만 삭제 권유·최종 예고를 Discord로. 건너뛰기 표시가 있으면 그 사실을 알림 |
 | `infra-skip.yml` | `workflow_dispatch`(오늘 삭제 건너뛰기, 사유 입력) | 수시 | 클러스터에 태그 `ai-care/skip-teardown=<KST 날짜>`를 붙이고 Discord에 사유와 실행자를 기록 |
 
-- **건너뛰기 표시는 클러스터 태그**에 둡니다. 클러스터와 함께 사라지므로 다음 날 자동으로 풀리고, 따로 지울 저장소가 없습니다. `infra-down`은 태그 날짜가 오늘(KST)일 때만 건너뜁니다. 낮에 손으로 `terraform plan`을 하면 이 태그가 차이로 보이는데, 무시해도 됩니다.
+- **건너뛰기 표시는 클러스터 태그**에 둡니다. 클러스터와 함께 사라지므로 다음 날 자동으로 풀리고, 따로 지울 저장소가 없습니다. `infra-down`의 **예약 실행**은 태그 날짜가 오늘(KST)일 때만 건너뜁니다. 수동 실행(지금 삭제)은 태그와 상관없이 지웁니다. 낮에 손으로 `terraform plan`을 하면 이 태그가 차이로 보이는데, 무시해도 됩니다.
 - **예약 실행 스위치**: `infra-up`·`infra-down`·`infra-notice`의 예약 실행은 Actions Variable `INFRA_SCHEDULE_ENABLED=true`일 때만 돕니다(수동 실행은 항상). 첫 수동 시험이 성공한 뒤 켜고, 여러 날 끌 때도 이 값을 바꿉니다.
 - **심사일(12/11, 12/28)**: 당일 `infra-skip`을 누릅니다.
 - 주말 원복은 `infra-up`을 손으로 실행합니다. 삭제는 주말에도 돕니다(켜 둔 것을 잊는 경우 대비).
@@ -58,8 +58,6 @@ GitHub Actions 워크플로로 **매일 원복·삭제**를 자동으로 돌립�
 ## 명령
 
 ```bash
-# 워크플로 문법 검사(로컬)
-actionlint .github/workflows/infra-*.yml
 # 권한 정책 시험(AWS 호출 없음)
 terraform -chdir=infra/terraform/persistent test
 # 수동 실행(첫 시험)
@@ -87,11 +85,12 @@ infra/terraform/persistent/
 
 | 대상 | 방법 |
 |---|---|
-| 워크플로 문법 | `actionlint` |
+| 워크플로 문법 | GitHub 등록 상태(잘못된 YAML은 invalid로 표시)와 수동 실행. `actionlint`는 쓰지 않음(12/8 결정, 워크플로가 늘어나는 2단계에서 다시 판단) |
 | 권한 정책 | `terraform test`: IAM 역할 리소스 범위, `iam:PolicyARN`·`iam:PassedToService` 조건, 와일드카드 액션 없음 |
 | `discord-notify.sh` | 로컬에서 운영 채널로 시험 메시지 1개 |
 | 원복·삭제 | 사용자가 보는 자리에서 `workflow_dispatch`로 `infra-down` → `infra-up` 순서로 1회씩. 성공한 뒤에 `schedule`을 켭니다 |
-| 건너뛰기 | `infra-skip` 실행 → `infra-down` 수동 실행 → 건너뛰었다는 Discord 메시지와 클러스터 유지 확인 |
+| 예약 실행 조건·예고 | 수동 실행으로는 확인되지 않음. 예약 실행을 켠 첫날 22:00·23:50 예고와 23:59 삭제 메시지로 확인 |
+| 건너뛰기 | `infra-skip` 실행 → 클러스터 태그와 Discord 메시지 확인. 실제로 건너뛰는지는 예약 실행을 켠 뒤 첫 심사일(12/11) 23:59에 확인(수동 `infra-down`은 태그를 무시하고 지우므로 시험에 쓰지 않음) |
 
 ## 경계
 
@@ -101,14 +100,94 @@ infra/terraform/persistent/
 
 ## 완료 조건
 
-- [ ] 이 스펙 승인
-- [ ] `iam.tf` 권한 확장 + `terraform test` 통과, 보안팀 검토, 사용자 persistent apply
-- [ ] 워크플로 4개 + `discord-notify.sh`, `actionlint` 통과
+- [x] 이 스펙 승인
+- [x] `iam.tf` 권한 확장 + `terraform test` 통과, 사용자 persistent apply (PR #312, 12/8)
+- [ ] 보안팀 검토
+- [x] 워크플로 4개 + `discord-notify.sh` (PR #317). `discord-notify.sh` 운영 채널 시험 메시지 확인(12/8)
 - [ ] 수동 실행으로 삭제·원복 각 1회 성공, Discord 메시지 확인
-- [ ] 건너뛰기 시험 통과
-- [ ] 예약 실행 켬, 다음 날 23:59 자동 삭제와 08:30 자동 원복 확인
+- [ ] `infra-skip` 실행 후 태그·Discord 메시지 확인
+- [ ] 예약 실행 켬, 첫날 22:00·23:50 예고, 23:59 자동 삭제, 다음 날 08:30 자동 원복 확인
+- [ ] 심사일(12/11) `infra-skip` 후 23:59 예약 삭제가 건너뛰어지는지 확인
 
 ## 열린 질문
 
 1. 22:00·23:50 예고를 주말에도 보낼지. 추천: 클러스터가 떠 있을 때만 보내므로 매일 둡니다.
 2. `infra-up` 실패 시 자동 재시도 여부. 추천: 하지 않음. `morning.sh`가 이어서 실행되도록 만들어져 있어 사람이 원인을 보고 다시 누릅니다.
+
+---
+
+# 2단계: 빌드·ECR 푸시·태그 갱신 (초안, 12/8)
+
+## 목표
+
+`main`에 병합된 서비스 코드를 이미지로 빌드해 ECR에 올리고, `ai-care-deploy`의 이미지 태그를 바꿔 ArgoCD가 배포하게 합니다(인프라 3.12, 3.13 배포 흐름 3~5). 사람이 이미지를 손으로 만들거나 태그를 고치는 일을 없앱니다.
+
+## 지금 상태 (12/8 확인)
+
+| 항목 | 상태 |
+|---|---|
+| ECR 저장소 `ai-care/{fe,api,worker,dlq-handler,vllm}` | 있음. 태그 불변, 푸시 시 스캔, 최근 20개 유지 |
+| ECR 푸시 역할 `ai-care-github-ecr-push` | 있음(main 브랜치 OIDC, 우리 저장소에만 푸시). Actions Variable `ECR_PUSH_ROLE_ARN`은 아직 없음 |
+| Dockerfile | `backend/api`, `backend/worker`, `backend/dlq-handler`, `apps/Dockerfile`(FE, #226을 12/8 인프라가 가져옴, PR #335). 빌드 컨텍스트는 모두 저장소 루트 |
+| 쓰기용 GitHub App | `DEPLOY_APP_ID`, `DEPLOY_APP_PRIVATE_KEY` 등록됨(12/4) |
+| `ai-care-deploy`의 앱 매니페스트 | **없음**. `manifests/hello`만 있음. 태그를 바꿀 대상이 아직 없음 |
+
+## 범위
+
+- **2-1 빌드·푸시**: `fe`, `api`, `worker`, `dlq-handler` 4개. `vllm`은 외부 이미지 복사본이라 제외(필요할 때 손으로 복사)
+- **2-2 태그 갱신**: `ai-care-deploy`에 서비스 매니페스트(`manifests/<서비스>/base`, Kustomize `images:`)가 생긴 뒤에 붙입니다. 매니페스트 작성은 이 스펙 밖(gitops)입니다
+
+## 워크플로 `build.yml` (2-1)
+
+| 항목 | 내용 |
+|---|---|
+| 트리거 | `push` to `main`, `workflow_dispatch`(서비스를 골라 또는 전부) |
+| 대상 결정 | **바뀐 서비스만 빌드**합니다(12/4 답변 1번 약속, 무료 플랜 월 2,000분). 첫 job이 `git diff <before>..<sha>`로 서비스를 고르고 matrix로 넘깁니다(새 액션 없이). 서비스별 경로: `fe` = `apps/care-app/**`·`apps/admin-web/**`·`apps/nginx/**`·`apps/Dockerfile`·`packages/ui/**`·`packages/contracts/**`, 백엔드 3개 = `backend/<서비스>/**`·`packages/shared/**`·`packages/contracts/**`·`config/**`. `pnpm-lock.yaml`·루트 `package.json`·`build.yml`이 바뀌면 전부 |
+| 태그 | 커밋 SHA 앞 12자리(`${GITHUB_SHA::12}`). 같은 태그가 이미 있으면(재실행) 푸시를 건너뜀. 태그 불변이라 덮어쓰기는 ECR이 거부 |
+| 빌드 | `docker/build-push-action`, 캐시는 GitHub Actions 캐시(`type=gha`). 플랫폼 `linux/amd64`만(노드가 x86) |
+| 인증 | OIDC → `ECR_PUSH_ROLE_ARN`(main만). 다른 권한 없음 |
+| 결과 | 실패 시 Discord 운영 채널 알림(1단계 `discord-notify.sh` 재사용). 이 역할에는 Secrets Manager 권한이 없어 **권한 1줄 추가 필요**(아래) |
+| 동시 실행 | `concurrency: build-${{ github.ref }}`, 취소 안 함 |
+
+## 태그 갱신 (2-2, 매니페스트가 생긴 뒤)
+
+같은 워크플로 마지막 job에서:
+1. `actions/create-github-app-token`으로 `ai-care-deploy` 전용 1시간 토큰 발급
+2. `ai-care-deploy` 체크아웃 → 서비스마다 `kustomize edit set image <ECR 주소>/ai-care/<서비스>=…:<태그>`
+3. 커밋 메시지에 원본 커밋 SHA·PR 링크 → `main`에 바로 push. 앞질러진 경우(non-fast-forward) `pull --rebase` 후 3회까지 재시도
+- `ai-care-deploy`는 비공개·무료 요금제라 브랜치 보호가 없어 App이 바로 push할 수 있습니다
+- 롤백은 이 커밋을 revert(3.13)
+
+## 권한 변경 (persistent, 보안팀 검토)
+
+| 역할 | 추가 | 이유 |
+|---|---|---|
+| `ai-care-github-ecr-push` | `secretsmanager:GetSecretValue` on `ai-care/discord/ops-webhook-url` + `kms:Decrypt`(`kms:ViaService` 조건) | 실패 알림 |
+| `ai-care-github-ecr-push` | `ecr:DescribeImages` on 우리 저장소 | 같은 태그가 있는지 확인 |
+
+## 시험
+
+| 대상 | 방법 |
+|---|---|
+| 권한 | `terraform test`(ECR 푸시 역할에 `*` 액션 없음, Secrets 범위 1개) |
+| 빌드·푸시 | `workflow_dispatch` 1회 → ECR 4개 저장소에 같은 SHA 태그, 스캔 결과 확인 |
+| 재실행 | 같은 커밋으로 다시 실행 → 푸시 건너뜀, 성공 |
+| 태그 갱신(2-2) | `hello`로 먼저 시험: 태그 바뀐 커밋이 `ai-care-deploy`에 생기고 ArgoCD가 새 이미지로 바꾸는지 |
+
+## 경계
+
+- 항상: 액션 SHA 고정, main 브랜치 OIDC, 태그 불변 유지
+- 먼저 묻기: 역할 권한 추가(persistent apply는 사용자), `ECR_PUSH_ROLE_ARN` 등록(사용자), `ai-care-deploy`에 자동 push 시작
+- 하지 않음: `latest` 같은 바뀌는 태그, PAT·장기 키, 워크플로가 클러스터에 직접 배포, FE Dockerfile 작성(#226 풀스택)
+
+## 완료 조건
+
+- [ ] 이 초안 승인
+- [ ] ECR 푸시 역할 권한 추가 + `terraform test`, 사용자 persistent apply, `ECR_PUSH_ROLE_ARN` 등록
+- [ ] `build.yml` 수동 실행으로 4개 이미지 푸시 확인, 한 서비스만 바꾼 병합에서 그 서비스만 빌드되는지 확인
+- [ ] (2-2) 서비스 매니페스트가 생기면 태그 갱신 job 추가, `hello`로 먼저 시험
+
+## 열린 질문
+
+1. 서비스 매니페스트(`fe`·`api`·`worker`·`dlq-handler`)를 `ai-care-deploy`에 누가 언제 쓰는지. 추천: 인프라가 이번 주에 `gitops` 작업으로 씀(환경변수·시크릿 목록은 풀스택 확인)
+2. PR 검사(3단계)의 Trivy를 이 워크플로 빌드에도 넣을지. 추천: 넣지 않음. ECR 푸시 시 스캔이 이미 돌고, 3단계 PR 검사에서 막습니다
