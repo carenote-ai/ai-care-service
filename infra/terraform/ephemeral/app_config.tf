@@ -24,7 +24,8 @@ resource "kubernetes_namespace_v1" "this" {
     ignore_changes = [metadata[0].labels, metadata[0].annotations]
   }
 
-  depends_on = [module.eks]
+  # 접근 권한보다 먼저 지워지게(argocd.tf helm_release.argocd와 같은 이유)
+  depends_on = [module.eks, aws_eks_access_policy_association.admin]
 }
 
 resource "kubernetes_config_map_v1" "aws_endpoints" {
