@@ -1,6 +1,7 @@
 import {
   createFallbackOpsAlert,
-  createFieldCipher,
+  createFieldCipherFromEnv,
+  probeFieldCipher,
   createLogger,
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
@@ -56,12 +57,18 @@ if (!env.AUTH_JWT_SECRET) {
 if (!env.REDIS_URL) {
   logger.warn("REDIS_URL이 없어 프로세스 안 메모리로 실시간을 처리함(서버 1대만)", { key: "REDIS_URL" });
 }
-// 대상자·배정(#90). `_enc` 컬럼을 암호화하는 키가 있고 로그인 서명 키가 있을 때만 엽니다. 운영 KMS 연결은 아직 없어 운영에서는 열지 않습니다.
-const fieldKey = env.FIELD_ENCRYPTION_LOCAL_KEY ? Buffer.from(env.FIELD_ENCRYPTION_LOCAL_KEY, "base64") : null;
-const fieldCipherReady = fieldKey?.length === 32 && process.env.NODE_ENV !== "production";
-if (!fieldCipherReady) {
-  logger.warn("`_enc` 암호화 키가 없거나 맞지 않아 대상자 API를 열지 않습니다", { key: "FIELD_ENCRYPTION_LOCAL_KEY" });
+// 대상자·배정(#90). `_enc` 컬럼 암호화와 로그인 서명 키가 있을 때만 엽니다.
+// 암호화는 worker·DLQ 처리기와 같은 공통 함수로 고릅니다(#358): `FIELD_ENCRYPTION_KMS_KEY_ID`가 있으면 KMS, 없으면 로컬 키.
+// 운영(`NODE_ENV=production`)에서 KMS 키 ID가 없으면 로컬 키가 있어도 열지 않습니다.
+const fieldCipher = createFieldCipherFromEnv("api");
+const cipher = fieldCipher.ok ? fieldCipher.cipher : null;
+if (fieldCipher.ok) {
+  logger.info("`_enc` 암호화 방식", { kind: fieldCipher.kind });
+} else {
+  logger.warn("`_enc` 암호화 키가 없거나 맞지 않아 대상자 API를 열지 않습니다", { key: fieldCipher.missingKey });
 }
+// KMS 방식이면 시작 때 `emergency_call` 암호화와 `address` 왕복을 한 번 해 봅니다. 실패해도 멈추지 않고 경고와 운영 알림만 남깁니다(로컬 키는 건너뜀).
+void probeFieldCipher({ service: "api", fieldCipher, logger, sendOpsAlert });
 const notSentDevicePush: PushSender = { send: async () => ({ ok: false, error: "DEVICE_FCM_NOT_CONNECTED" }) };
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 const verifyDeviceToken = createDeviceTokenVerifier(env.AUTH_JWT_SECRET);
@@ -79,6 +86,8 @@ const realtime = createRealtime({
 // 119 접수 공통 함수(#104). 담당자의 `CALL_119`(#108)와 도움 요청(#170)이 같은 함수를 씁니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
 const emergencyCall = createEmergencyCallFromEnv({
   service: "api",
+  // 위에서 만든 암호화를 그대로 씁니다(KMS 클라이언트 한 번만, 시작 점검도 위에서 한 번).
+  fieldCipher,
   config,
   logger,
   db: database.db,
@@ -110,23 +119,23 @@ const app = await buildApp({
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
     : undefined,
   recipients:
-    env.AUTH_JWT_SECRET && fieldCipherReady && fieldKey
+    env.AUTH_JWT_SECRET && cipher
       ? {
           db: database.db,
           config,
           jwtSecret: env.AUTH_JWT_SECRET,
-          cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }),
+          cipher,
           outbox: queue.outbox,
         }
       : undefined,
   // 사건 조회·열람 연장(#130). 대상자 API와 같은 조건(서명 키, `_enc` 암호화 키)에서만 엽니다.
   incidents:
-    env.AUTH_JWT_SECRET && fieldCipherReady && fieldKey
+    env.AUTH_JWT_SECRET && cipher
       ? {
           db: database.db,
           config,
           jwtSecret: env.AUTH_JWT_SECRET,
-          cipher: createFieldCipher({ kind: "local", service: "api", key: fieldKey }),
+          cipher,
           logger,
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
@@ -134,7 +143,7 @@ const app = await buildApp({
       : undefined,
   // 조치 기록(#108). 사건 조회와 같은 조건에서 엽니다. `CALL_119`의 모의 119 접수는 위의 119 접수 함수(`emergencyCall`)를 씁니다.
   actions:
-    env.AUTH_JWT_SECRET && fieldCipherReady
+    env.AUTH_JWT_SECRET && cipher
       ? {
           db: database.db,
           outbox: queue.outbox,

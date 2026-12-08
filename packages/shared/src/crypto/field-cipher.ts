@@ -130,3 +130,40 @@ export function awsKms(region?: string): KmsLike {
     },
   };
 }
+
+/** 운영 KMS 키 ID(또는 별칭·ARN). 값은 인프라가 넣고 코드·설정 파일에는 적지 않습니다(이슈 #358). */
+export const FIELD_ENCRYPTION_KMS_KEY_ID_ENV = "FIELD_ENCRYPTION_KMS_KEY_ID";
+/** 로컬·시험용 32바이트 키(base64). 운영(`NODE_ENV=production`)에서는 읽지 않습니다. */
+export const FIELD_ENCRYPTION_LOCAL_KEY_ENV = "FIELD_ENCRYPTION_LOCAL_KEY";
+
+export type FieldCipherFromEnv =
+  | { ok: true; kind: FieldCipherOptions["kind"]; cipher: FieldCipher }
+  /** 만들지 못함. `missingKey`는 넣어야 할 환경변수 이름이고 값은 담지 않습니다. */
+  | { ok: false; missingKey: string };
+
+export interface FieldCipherFromEnvOptions {
+  env?: NodeJS.ProcessEnv;
+  /** KMS 클라이언트를 만드는 함수. 기본은 `awsKms`이고 시험에서는 가짜를 넣습니다. */
+  createKms?: (region?: string) => KmsLike;
+}
+
+/**
+ * api·긴급 워커·DLQ 처리기가 같은 규칙으로 `_enc` 암호화를 고르는 공통 함수 (이슈 #358).
+ * - `FIELD_ENCRYPTION_KMS_KEY_ID`가 있으면 KMS(`awsKms(AWS_REGION)`)를 씁니다. 권한은 Pod Identity가 줍니다.
+ * - 없으면 운영(`NODE_ENV=production`)에서는 만들지 않습니다(로컬 키가 있어도). 암호화가 필요한 기능은 닫힌 채로 시작합니다.
+ * - 운영이 아니면 지금처럼 `FIELD_ENCRYPTION_LOCAL_KEY`(32바이트 base64)를 씁니다.
+ */
+export function createFieldCipherFromEnv(service: CipherService, options: FieldCipherFromEnvOptions = {}): FieldCipherFromEnv {
+  const env = options.env ?? process.env;
+  const keyId = env[FIELD_ENCRYPTION_KMS_KEY_ID_ENV]?.trim();
+  if (keyId) {
+    const region = env.AWS_REGION?.trim() || undefined;
+    const kms = (options.createKms ?? awsKms)(region);
+    return { ok: true, kind: "kms", cipher: createFieldCipher({ kind: "kms", service, keyId, kms }) };
+  }
+  if (env.NODE_ENV === "production") return { ok: false, missingKey: FIELD_ENCRYPTION_KMS_KEY_ID_ENV };
+  const keyText = env[FIELD_ENCRYPTION_LOCAL_KEY_ENV]?.trim();
+  const key = keyText ? Buffer.from(keyText, "base64") : null;
+  if (key?.length !== 32) return { ok: false, missingKey: FIELD_ENCRYPTION_LOCAL_KEY_ENV };
+  return { ok: true, kind: "local", cipher: createFieldCipher({ kind: "local", service, key }) };
+}

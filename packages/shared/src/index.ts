@@ -29,14 +29,20 @@ export * from "./config/index.js";
 export {
   awsKms,
   createFieldCipher,
+  createFieldCipherFromEnv,
+  FIELD_ENCRYPTION_KMS_KEY_ID_ENV,
+  FIELD_ENCRYPTION_LOCAL_KEY_ENV,
   FIELD_PURPOSES,
   FieldCipherError,
   PURPOSE_POLICY,
   type CipherService,
   type FieldCipher,
+  type FieldCipherFromEnv,
+  type FieldCipherFromEnvOptions,
   type FieldCipherOptions,
   type FieldPurpose,
   type KmsLike,
 } from "./crypto/field-cipher.js";
+export { probeFieldCipher, type FieldCipherProbeResult, type ProbeFieldCipherOptions } from "./crypto/field-cipher-probe.js";
 export * from "./audit/index.js";
 export * from "./auth/index.js";
