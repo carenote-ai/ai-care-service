@@ -41,7 +41,7 @@ export function createDocumentsService(deps: DocumentsDeps) {
   const { db, outbox, config, storage, logger } = deps;
 
   async function upload(actor: Actor, input: UploadInput, traceId: string): Promise<DocumentUploadResponse> {
-    // 배정된 대상자만(없는 대상자도 같은 403). 파일을 읽기 전에 막습니다.
+    // 배정된 대상자만(없는 대상자도 같은 403). 파일은 라우트가 이미 메모리로 받았습니다(크기는 `upload.pdf_max_mb`+1바이트까지만). 여기서 막으면 PDF를 풀어 검사하거나 저장하지 않습니다.
     await assertRecipientAccess(db, actor, input.recipientId);
     let pageCount: number;
     try {

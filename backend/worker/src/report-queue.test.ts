@@ -7,11 +7,12 @@ import {
   createEnvelope,
   createHandlerRegistry,
   OutboxInputError,
+  startQueueConsumer,
   QUEUE_ALLOWED_TYPES,
   UnhandledMessageTypeError,
   type OutboxRuntime,
 } from "@ai-care/shared/queue";
-import { createLlmForWorker, createReportHandlers, startReportConsumer } from "./report-queue.js";
+import { createLlmForWorker, createReportHandlers, startReportConsumer, startReportConsumerFromEnv } from "./report-queue.js";
 
 // 이슈 #152: 워커에 보고서 큐 소비자를 더해도 긴급 큐 처리 경로(체인)는 바뀌지 않습니다.
 
@@ -77,7 +78,55 @@ describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
     expect(block).toContain("shouldProcess: async (message) => (await chainStepGuard(message)) && (await escalationTimerGuard(message))");
     expect(block).not.toContain("DOCUMENT_EXTRACT");
     expect(block).not.toContain("REPORT_GENERATE");
-    expect(mainSource).toContain("startReportConsumer(");
+    expect(mainSource).toContain("startReportConsumerFromEnv(");
+  });
+});
+
+describe("보고서 소비자를 켜지 못해도 긴급 큐 소비자는 돈다", () => {
+  const warnings: string[] = [];
+  const warnLogger = createLogger({ service: "test", write: (line: string) => void warnings.push(line) });
+  const polled = new Set<string>();
+  const sqs = {
+    receive: async (queue: string) => {
+      polled.add(queue);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return [];
+    },
+    delete: async () => undefined,
+  } as unknown as OutboxRuntime["sqs"];
+  const pollRuntime = { db: runtime.db, sqs };
+
+  // 루트 `.env.example`처럼 이름만 있고 값이 빈 설정. 예전에는 S3 클라이언트를 만들다 던져 워커가 죽고 긴급 소비자도 멈췄습니다.
+  const blankEnv = { S3_BUCKET: "data", S3_ENDPOINT: "", S3_FORCE_PATH_STYLE: "", AWS_REGION: "" };
+
+  async function startBoth(env: NodeJS.ProcessEnv) {
+    polled.clear();
+    // main.ts와 같은 순서: 긴급 큐 소비자를 먼저 켜고, 보고서 소비자를 켭니다.
+    const emergency = startQueueConsumer({ queue: "EMERGENCY", db: runtime.db, sqs, logger, handler: createHandlerRegistry({}) });
+    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, llm: null, logger: warnLogger });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await emergency.stop({ timeoutMs: 500 });
+    await report?.stop({ timeoutMs: 500 });
+    return report;
+  }
+
+  it("S3_ENDPOINT·S3_FORCE_PATH_STYLE·AWS_REGION이 빈 문자열이어도 던지지 않고 두 소비자가 모두 돈다", async () => {
+    const report = await startBoth(blankEnv);
+    expect(report).not.toBeNull();
+    expect(polled).toEqual(new Set(["EMERGENCY", "REPORT"]));
+  });
+
+  it("S3 설정이 틀려도 던지지 않고 경고만 남기며 긴급 소비자는 돈다", async () => {
+    warnings.length = 0;
+    const report = await startBoth({ S3_BUCKET: "data", S3_FORCE_PATH_STYLE: "maybe" });
+    expect(report).toBeNull();
+    expect(polled).toEqual(new Set(["EMERGENCY"]));
+    expect(warnings.join("\n")).toContain("보고서 큐 소비자를 켜지 못함");
+  });
+
+  it("S3_BUCKET이 비어 있으면 보고서 소비자만 켜지 않는다", async () => {
+    expect((await startBoth({ S3_BUCKET: "" })) ).toBeNull();
+    expect(polled).toEqual(new Set(["EMERGENCY"]));
   });
 });
 

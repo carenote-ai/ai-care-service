@@ -7,7 +7,7 @@ import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
 import { extractWithRetry, type ExtractedRecord } from "./extraction.js";
 import type { LlmClient } from "./llm.js";
 import { readPdfText } from "./pdf.js";
-import { aliasesFor, containsAnyName, maskLabeledNames, replaceNames } from "./pseudonymize.js";
+import { aliasesFor, containsAnyName, maskLabeledNames, replaceNames, restoreNames } from "./pseudonymize.js";
 import { documentKeys, type DocumentStorage } from "./storage.js";
 
 // `DOCUMENT_EXTRACT` 처리 (명세 04 F-VLOG-03 5~7번, 이슈 #152 중간발표 범위 4번).
@@ -117,7 +117,10 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
       logger.warn("추출 실패", { traceId: message.traceId, documentId, reason: result.reason });
       return failed(result.reason);
     }
-    const { record, review } = result.output;
+    // LLM이 메모·근거 문장에 그대로 옮긴 가명(`대상자A`·`지원사A`)은 저장하기 전에 등록 이름으로 되돌립니다(메모는 원문 그대로 둔다는 규칙).
+    const { record: extracted, review: extractedReview } = result.output;
+    const record = { ...extracted, memo: extracted.memo === null ? null : restoreNames(extracted.memo, aliases) };
+    const review = { ...extractedReview, ambiguous: extractedReview.ambiguous.map((item) => ({ ...item, evidence: restoreNames(item.evidence, aliases) })) };
     if (record.visitDate === null) {
       return failed("NO_DATE");
     }

@@ -2,6 +2,7 @@ import type { DetectionConfig, Logger } from "@ai-care/shared";
 import {
   createDocumentExtractHandler,
   createLlmFromEnv,
+  createS3DocumentStorage,
   mockDocumentExtractResponder,
   type DocumentStorage,
   type LlmClient,
@@ -45,4 +46,22 @@ export function startReportConsumer(deps: ReportQueueDeps): QueueConsumer {
     logger: deps.logger,
     handler: createHandlerRegistry(createReportHandlers(deps)),
   });
+}
+
+/**
+ * 환경변수로 보고서 소비자를 켭니다. 켜지 못해도 던지지 않고 경고만 남겨, 긴급 큐 소비자가 계속 돌게 합니다.
+ * S3 설정이 없거나(`S3_BUCKET` 비어 있음) 틀린 경우 `null`입니다. 빈 문자열은 값이 없는 것으로 봅니다.
+ */
+export function startReportConsumerFromEnv(env: NodeJS.ProcessEnv, deps: Omit<ReportQueueDeps, "storage">): QueueConsumer | null {
+  if (!env.S3_BUCKET?.trim()) {
+    deps.logger.warn("S3 버킷 설정이 없어 보고서 큐 소비자를 켜지 않음", { key: "S3_BUCKET" });
+    return null;
+  }
+  try {
+    return startReportConsumer({ ...deps, storage: createS3DocumentStorage(env) });
+  } catch (error) {
+    // 이유(환경변수 이름 목록)만 남깁니다. 값은 남기지 않습니다.
+    deps.logger.warn("보고서 큐 소비자를 켜지 못함. 긴급 큐 처리는 계속함", { key: "S3_BUCKET", reason: error instanceof Error ? error.message : "알 수 없음" });
+    return null;
+  }
 }

@@ -152,6 +152,23 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
     expect(log?.review).toMatchObject({ missing: expect.arrayContaining(["endTime", "health"]), ambiguous: [{ field: "mealStatus" }] });
   });
 
+  it("LLM이 메모·근거 문장에 쓴 가명(대상자A·지원사A)은 저장 전에 등록 이름으로 되돌린다", async () => {
+    const { storage, documentId } = await upload("A02");
+    const llm = createMockLlm({
+      DOCUMENT_EXTRACT: (request) => {
+        const output = JSON.parse(mockDocumentExtractResponder(request));
+        output.record.memo = "대상자A 어르신이 지원사A와 경로당에 다녀옴";
+        output.review.ambiguous = [{ field: "mealStatus", evidence: "대상자A가 식사를 한 듯함 (지원사A 메모)" }];
+        return JSON.stringify(output);
+      },
+    });
+    await run(documentId, storage, llm);
+    const [log] = await db.select().from(visitLogs).where(eq(visitLogs.documentId, documentId));
+    expect(log?.memo).toBe("가상대상자01 어르신이 가상지원사A와 경로당에 다녀옴");
+    expect(log?.review).toMatchObject({ ambiguous: [{ field: "mealStatus", evidence: "가상대상자01가 식사를 한 듯함 (가상지원사A 메모)" }] });
+    expect(JSON.stringify(log?.extractedValues)).not.toContain("대상자A");
+  });
+
   it("문서 속 대상자 번호가 선택한 대상자와 다르면 경고(isRecipientCodeMismatch)를 단다", async () => {
     const { storage, documentId } = await upload("N02"); // 문서 번호는 TEST-S02, 선택한 대상자는 TEST-S01
     await run(documentId, storage, mock());
