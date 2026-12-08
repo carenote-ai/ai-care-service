@@ -22,8 +22,8 @@ const deps = { runtime, storage: createMemoryDocumentStorage(), llm: null, logge
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
 describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
-  it("보고서 큐 처리기는 문서 추출만 갖고, 체인 메시지(PUSH_SEND·ESCALATION_TIMER)는 처리하지 않는다", () => {
-    expect(Object.keys(createReportHandlers(deps))).toEqual(["DOCUMENT_EXTRACT"]);
+  it("보고서 큐 처리기는 문서 추출·일일 리포트 생성만 갖고, 체인 메시지(PUSH_SEND·ESCALATION_TIMER)는 처리하지 않는다", () => {
+    expect(Object.keys(createReportHandlers(deps))).toEqual(["DOCUMENT_EXTRACT", "REPORT_GENERATE"]);
     const registry = createHandlerRegistry(createReportHandlers(deps));
     for (const type of ["PUSH_SEND", "ESCALATION_TIMER"] as const) {
       const message = createEnvelope({
@@ -76,13 +76,24 @@ describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
     expect(block).toContain("ESCALATION_TIMER: createEscalationTimerHandler");
     expect(block).toContain("shouldProcess: async (message) => (await chainStepGuard(message)) && (await escalationTimerGuard(message))");
     expect(block).not.toContain("DOCUMENT_EXTRACT");
+    expect(block).not.toContain("REPORT_GENERATE");
     expect(mainSource).toContain("startReportConsumer(");
   });
 });
 
 describe("LLM 선택", () => {
+  it("보고서 큐의 REPORT_GENERATE 처리기는 보고서 큐 소비자에만 있고 긴급 큐 소비자(main.ts)의 등록표에는 없다", () => {
+    expect(mainSource).not.toMatch(/REPORT_GENERATE|createDailyReportHandler|@ai-care\/shared\/reports/);
+    expect(QUEUE_ALLOWED_TYPES.EMERGENCY).not.toContain("REPORT_GENERATE");
+  });
+
   it("LLM_PROVIDER=mock이면 가짜 구현, 비어 있으면 꺼짐", () => {
     expect(createLlmForWorker({ LLM_PROVIDER: "mock" }, config)?.modelName).toBe("mock");
     expect(createLlmForWorker({}, config)).toBeNull();
+  });
+
+  it("LLM_PROVIDER=mock이면 일일 리포트 요청에도 답한다", async () => {
+    const answer = await createLlmForWorker({ LLM_PROVIDER: "mock" }, config)?.complete({ task: "DAILY_REPORT", system: "s", user: '<input>{"date":"2026-12-09","visitLogs":[],"incidents":[],"anomalies":[]}</input>' });
+    expect(JSON.parse(answer ?? "{}")).toMatchObject({ summaryLine: expect.any(String), visitLogSummaries: [] });
   });
 });
