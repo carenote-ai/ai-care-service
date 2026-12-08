@@ -153,6 +153,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
   }
 
   let seq = 0;
+  const dateOf = (n: number) => new Date(Date.UTC(2027, 0, n)).toISOString().slice(0, 10);
   async function makeReport(recipientId: string, overrides: Partial<ReportInsert> = {}) {
     seq += 1;
     const [row] = await db
@@ -160,7 +161,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       .values({
         type: "DAILY",
         recipientId,
-        reportDate: `2027-01-${String(seq).padStart(2, "0")}`,
+        reportDate: dateOf(seq),
         status: "PENDING_REVIEW",
         content: dailyContent,
         aiStatus: "OK",
@@ -297,16 +298,39 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       }
     });
 
-    it("동시에 두 번 승인하면 한 번만 성공하고 나머지는 409이며 전달 작업·감사 로그는 한 건이다", async () => {
+    it("행 잠금을 잡은 채 승인 4건을 동시에 보내면 한 번만 성공하고 나머지는 409이며 전달 작업·감사 로그는 한 건이다", async () => {
       const w = await setup();
       const report = await makeReport(w.recipient.id);
       const secondSocial = await makeUser("SOCIAL_WORKER");
       await db.insert(recipientAssignments).values({ recipientId: w.recipient.id, userId: secondSocial.id, alertPriority: null });
-      const results = await Promise.all([approve(report.id, w.social), approve(report.id, secondSocial), approve(report.id, w.social), approve(report.id, secondSocial)]);
+
+      // 장벽: 별도 연결이 보고서 행 잠금을 쥐고 있는 동안 승인 요청이 모두 도착해 기다리게 한다. 잠금을 풀면 경합이 한꺼번에 풀린다.
+      const barrier = new pg.Client({ connectionString: new URL(`/${dbName}`, TEST_DB_URL).toString() });
+      await barrier.connect();
+      let released = false;
+      const release = async (command: "COMMIT" | "ROLLBACK") => {
+        if (released) return;
+        released = true;
+        await barrier.query(command);
+        await barrier.end();
+      };
+      let results: Awaited<ReturnType<typeof approve>>[];
+      try {
+        await barrier.query("BEGIN");
+        await barrier.query("SELECT id FROM reports WHERE id = $1 FOR UPDATE", [report.id]);
+        const inflight = [approve(report.id, w.social), approve(report.id, secondSocial), approve(report.id, w.social), approve(report.id, secondSocial)];
+        // 승인 4건이 모두 도착해 잠금 대기에 들어갈 시간을 준다.
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await release("COMMIT");
+        results = await Promise.all(inflight);
+      } finally {
+        await release("ROLLBACK");
+      }
+
       const statuses = results.map((r) => r.status).sort();
       expect(statuses).toEqual([200, 409, 409, 409]);
       for (const loser of results.filter((r) => r.status === 409)) {
-        expect(loser.body.error?.code).toBe("REPORT_STATUS_CONFLICT");
+        expect(loser.body.error).toMatchObject({ code: "REPORT_STATUS_CONFLICT" });
       }
       expect(await statusOf(report.id)).toBe("APPROVED");
       expect(await deliverRows(report.id)).toHaveLength(1);
@@ -426,6 +450,44 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       }
       expect(seen).toEqual([anomaly.id, plain3.id, plain2.id, plain1.id]);
       expect(new Set(seen).size).toBe(seen.length);
+    });
+
+    it("created_at이 같은 줄이 여럿이어도 id 순서로 끊기고 커서로 이어 읽어도 겹치거나 빠지지 않는다", async () => {
+      const w = await setup();
+      // 한 INSERT는 한 트랜잭션이라 created_at(now())이 모두 같다.
+      const rows = await db
+        .insert(reports)
+        .values(
+          [0, 1, 2, 3, 4].map(() => {
+            seq += 1;
+            return {
+              type: "DAILY" as const,
+              recipientId: w.recipient.id,
+              reportDate: dateOf(seq),
+              status: "PENDING_REVIEW" as const,
+              content: dailyContent,
+              aiStatus: "OK" as const,
+              modelName: "test-model",
+              promptVersion: "test",
+              generationMs: 0,
+              hasAnomaly: false,
+              isTest: true,
+            };
+          }),
+        )
+        .returning({ id: reports.id, createdAt: reports.createdAt });
+      expect(new Set(rows.map((r) => r.createdAt.getTime())).size).toBe(1);
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let pageNo = 0; pageNo < 10; pageNo += 1) {
+        const res: Awaited<ReturnType<typeof request>> = await request("GET", `/reports?limit=2${cursor ? `&cursor=${cursor}` : ""}`, w.social);
+        expect(res.status).toBe(200);
+        seen.push(...(res.body.data as { id: string }[]).map((item) => item.id));
+        cursor = res.body.meta?.nextCursor ?? null;
+        if (!cursor) break;
+      }
+      expect(seen).toEqual(rows.map((r) => r.id).sort().reverse());
     });
 
     it("상태·종류로 거르고, 깨진 커서는 400이다", async () => {
