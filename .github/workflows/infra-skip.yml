@@ -1,0 +1,44 @@
+# 오늘 삭제 건너뛰기(SPEC-ci). 클러스터에 오늘(KST) 날짜 태그를 붙입니다. 태그는 클러스터와 함께 사라집니다.
+name: infra-skip
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 건너뛰는 이유(Discord에 기록)
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-lifecycle
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+
+jobs:
+  skip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - env:
+          REASON: ${{ inputs.reason }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          arn=$(aws eks describe-cluster --name ai-care --query cluster.arn --output text)
+          today=$(TZ=Asia/Seoul date +%F)
+          aws eks tag-resource --resource-arn "$arn" --tags "ai-care/skip-teardown=$today"
+          infra/scripts/discord-notify.sh "⏭️ ${today} 자동 삭제 건너뛰기(${ACTOR}): ${REASON}"

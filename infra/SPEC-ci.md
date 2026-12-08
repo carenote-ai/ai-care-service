@@ -20,7 +20,8 @@ GitHub Actions 워크플로로 **매일 원복·삭제**를 자동으로 돌립�
 | `infra-skip.yml` | `workflow_dispatch`(오늘 삭제 건너뛰기, 사유 입력) | 수시 | 클러스터에 태그 `ai-care/skip-teardown=<KST 날짜>`를 붙이고 Discord에 사유와 실행자를 기록 |
 
 - **건너뛰기 표시는 클러스터 태그**에 둡니다. 클러스터와 함께 사라지므로 다음 날 자동으로 풀리고, 따로 지울 저장소가 없습니다. `infra-down`은 태그 날짜가 오늘(KST)일 때만 건너뜁니다. 낮에 손으로 `terraform plan`을 하면 이 태그가 차이로 보이는데, 무시해도 됩니다.
-- **심사일(12/11, 12/28)**: 당일 `infra-skip`을 누릅니다. 여러 날 끄려면 GitHub 화면에서 `infra-down` 워크플로를 Disable 합니다.
+- **예약 실행 스위치**: `infra-up`·`infra-down`·`infra-notice`의 예약 실행은 Actions Variable `INFRA_SCHEDULE_ENABLED=true`일 때만 돕니다(수동 실행은 항상). 첫 수동 시험이 성공한 뒤 켜고, 여러 날 끌 때도 이 값을 바꿉니다.
+- **심사일(12/11, 12/28)**: 당일 `infra-skip`을 누릅니다.
 - 주말 원복은 `infra-up`을 손으로 실행합니다. 삭제는 주말에도 돕니다(켜 둔 것을 잊는 경우 대비).
 - `infra-up`·`infra-down`·`infra-skip`은 같은 `concurrency` 그룹(`infra-lifecycle`, 취소 안 함)이라 겹쳐 돌지 않습니다.
 - 시간 제한: `infra-up` 60분, `infra-down` 60분.

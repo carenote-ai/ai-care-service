@@ -1,0 +1,64 @@
+# 매일 삭제(SPEC-ci). 매일 23:59 KST 예약 + 수동 실행(지금 삭제). teardown.sh 를 그대로 부릅니다.
+# 예약 실행은 오늘(KST) 날짜의 건너뛰기 태그(infra-skip)가 클러스터에 있으면 건너뜁니다. 수동 실행은 태그와 상관없이 지웁니다.
+name: infra-down
+
+on:
+  schedule:
+    - cron: '59 14 * * *' # 매일 23:59 KST
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-lifecycle
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  down:
+    # 예약 실행은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(수동 시험 뒤 켬, 끄는 스위치로도 씀)
+    if: github.event_name != 'schedule' || vars.INFRA_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          role-duration-seconds: 3600
+      - name: 건너뛰기 확인
+        id: skip
+        run: |
+          skip=$(aws eks describe-cluster --name ai-care --query 'cluster.tags."ai-care/skip-teardown"' --output text 2>/dev/null || true)
+          if [[ "${{ github.event_name }}" == schedule && "$skip" == "$(TZ=Asia/Seoul date +%F)" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            infra/scripts/discord-notify.sh "⏭️ 오늘은 자동 삭제를 건너뜁니다(infra-skip). 클러스터가 켜져 있습니다."$'\n'"$RUN_URL"
+          fi
+      - if: steps.skip.outputs.skip != 'true'
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - if: steps.skip.outputs.skip != 'true'
+        run: terraform -chdir=infra/terraform/ephemeral init -input=false
+      - if: steps.skip.outputs.skip != 'true'
+        run: infra/scripts/teardown.sh --yes
+      - name: 결과 알림
+        if: always() && steps.skip.outputs.skip != 'true'
+        run: |
+          if [[ "${{ job.status }}" == success ]]; then
+            msg="✅ 삭제 완료(${{ github.event_name }}). 클러스터·NAT 삭제, RDS 중지."
+          else
+            msg="🚨 삭제 실패(${{ github.event_name }}). 비용이 계속 나갑니다. 로그를 확인하고 다시 실행하세요."
+          fi
+          infra/scripts/discord-notify.sh "$msg"$'\n'"$RUN_URL"

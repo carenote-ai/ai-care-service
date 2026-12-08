@@ -1,0 +1,43 @@
+# 삭제 예고(SPEC-ci). 22:00 권유, 23:50 최종 예고. 클러스터가 떠 있을 때만 보냅니다.
+name: infra-notice
+
+on:
+  schedule:
+    - cron: '0 13 * * *'  # 22:00 KST
+    - cron: '50 14 * * *' # 23:50 KST
+
+permissions:
+  id-token: write
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+
+jobs:
+  notice:
+    # 예약 실행은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(수동 시험 뒤 켬, 끄는 스위치로도 씀)
+    if: github.event_name != 'schedule' || vars.INFRA_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - run: |
+          if ! skip=$(aws eks describe-cluster --name ai-care --query 'cluster.tags."ai-care/skip-teardown"' --output text 2>/dev/null); then
+            echo "클러스터가 없어 알리지 않습니다"; exit 0
+          fi
+          if [[ "$skip" == "$(TZ=Asia/Seoul date +%F)" ]]; then
+            msg="ℹ️ 오늘은 자동 삭제를 건너뜁니다(infra-skip). 클러스터가 밤새 켜져 있습니다."
+          elif [[ "${{ github.event.schedule }}" == '0 13 * * *' ]]; then
+            msg="🌙 클러스터가 켜져 있습니다. 작업이 끝났으면 \`infra-down\`을 수동 실행해 주세요. 23:59에 자동 삭제됩니다."
+          else
+            msg="⏰ 23:59에 클러스터를 자동 삭제합니다. 밤새 써야 하면 지금 \`infra-skip\`을 실행하세요."
+          fi
+          infra/scripts/discord-notify.sh "$msg"
