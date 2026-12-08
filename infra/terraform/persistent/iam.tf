@@ -115,6 +115,10 @@ locals {
     variable = "kms:EncryptionContext:purpose"
     values   = ["address"]
   }
+
+  # 앱이 암호화하는 용도 전체(packages/shared/src/crypto/field-cipher.ts FIELD_PURPOSES).
+  # API는 모두 암호화하고, 긴급 워커·DLQ 처리기는 119 접수 기록(emergency_call)만 암호화합니다(PURPOSE_POLICY).
+  field_purposes = ["address", "phone", "contact", "health", "email", "emergency_call"]
 }
 
 data "aws_iam_policy_document" "api" {
@@ -138,15 +142,15 @@ data "aws_iam_policy_document" "api" {
     actions   = local.sqs_send
     resources = [aws_sqs_queue.emergency.arn, aws_sqs_queue.report.arn]
   }
-  # 주소 암호화(복호화는 DataKms의 kms:Decrypt로 이미 가능)
+  # 개인정보 필드 암호화(복호화는 DataKms의 kms:Decrypt로 이미 가능). purpose 표시가 있는 요청만.
   statement {
-    sid       = "AddressEncrypt"
+    sid       = "FieldEncrypt"
     actions   = ["kms:Encrypt"]
     resources = [aws_kms_key.service.arn]
     condition {
-      test     = local.address_context.test
-      variable = local.address_context.variable
-      values   = local.address_context.values
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:purpose"
+      values   = local.field_purposes
     }
   }
   # 관리자 로그인 인증번호 메일을 API가 직접 보냅니다(명세 F-AUTH-10, 부록 B 72번, 12/7 결정).
@@ -177,6 +181,17 @@ data "aws_iam_policy_document" "worker_emergency" {
       test     = local.address_context.test
       variable = local.address_context.variable
       values   = local.address_context.values
+    }
+  }
+  # 119 접수 기록 암호화(packages/shared/src/emergency-call/report.ts)
+  statement {
+    sid       = "EmergencyCallEncrypt"
+    actions   = ["kms:Encrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:purpose"
+      values   = ["emergency_call"]
     }
   }
 }
@@ -237,6 +252,17 @@ data "aws_iam_policy_document" "dlq_handler" {
       test     = local.address_context.test
       variable = local.address_context.variable
       values   = local.address_context.values
+    }
+  }
+  # 119 접수 기록 암호화(packages/shared/src/emergency-call/report.ts)
+  statement {
+    sid       = "EmergencyCallEncrypt"
+    actions   = ["kms:Encrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:purpose"
+      values   = ["emergency_call"]
     }
   }
 }
