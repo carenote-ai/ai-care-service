@@ -17,7 +17,7 @@ ECR에 올라간 서비스 이미지(`fe`, `api`, `worker`, `dlq-handler`)를 Ar
 | RDS | DB `aicare`, 마스터 `aicare_admin`(비밀은 RDS가 Secrets Manager에 관리). **앱 전용 DB 계정 없음** |
 | Secrets Manager 값 | `api/jwt-key`, `redis/password`, `fcm/service-account`, `seed/accounts`, `pseudonym/hmac-key` 등 **모두 비어 있음**(보관함만) |
 | 개인정보 암호화(KMS) | 앱 코드에 운영 KMS 연결이 아직 없음. API가 운영(`NODE_ENV=production`)에서는 대상자 API를 열지 않음(`backend/api/src/main.ts`). 배포는 막지 않음 |
-| 정기 워커 | 같은 `worker` 이미지가 `S3_BUCKET`이 있으면 보고서 큐도 읽음(`report-queue.ts`). 긴급 큐 처리는 끌 수 없어 긴급·정기를 배포로 나눌 수 없음(열린 질문 2) |
+| 정기 워커 | 같은 `worker` 이미지가 `S3_BUCKET`이 있으면 보고서 큐도 읽음(`report-queue.ts`). 긴급 큐 처리는 끌 수 없어 긴급·정기를 배포로 나눌 수 없음(결정 2, #357) |
 
 ## 배포 구성
 
@@ -43,14 +43,14 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 
 | 환경변수 | 서비스 | 값 출처 |
 |---|---|---|
-| `DB_URL` | api, worker, dlq-handler | **열린 질문 1** |
+| `DB_URL` | api, worker, dlq-handler, 마이그레이션 Job | `ai-care/api/db`(`app` 계정 비밀번호) → ExternalSecret 템플릿으로 `postgres://app:<비밀번호>@<RDS>:5432/aicare` (결정 1) |
 | `REDIS_URL` | api, worker | `ai-care/redis/password` → `redis://:<비밀번호>@redis:6379` |
 | `AUTH_JWT_SECRET` | api, worker | `ai-care/api/jwt-key` |
-| `SQS_EMERGENCY_QUEUE_URL`, `SQS_EMERGENCY_DLQ_URL`, `SQS_REPORT_QUEUE_URL` | 각자 | 평문(큐 URL에 계정 ID가 들어가 저장소에 적지 않음 → **열린 질문 3**) |
-| `S3_BUCKET` | api | 평문(버킷 이름에 계정 ID → 열린 질문 3). worker에는 넣지 않음(열린 질문 2) |
+| `SQS_EMERGENCY_QUEUE_URL`, `SQS_EMERGENCY_DLQ_URL`, `SQS_REPORT_QUEUE_URL` | 각자 | ConfigMap `aws-endpoints`(결정 3) |
+| `S3_BUCKET` | api | ConfigMap `aws-endpoints`. worker에는 넣지 않음(결정 2, 그래서 worker는 `envFrom`이 아니라 키를 골라 `configMapKeyRef`로 읽음) |
 | `AWS_REGION`, `NODE_ENV=production`, `LOG_LEVEL=info`, 포트 | 전부 | 매니페스트에 직접 |
 | `WEB_ORIGINS` | api | `https://carenote-ai.cloud,https://admin.carenote-ai.cloud` |
-| `APK_BUCKET_HOST` | fe | 평문(계정 ID → 열린 질문 3) |
+| `APK_BUCKET_HOST` | fe | ConfigMap `aws-endpoints`(`<버킷>.s3.ap-northeast-2.amazonaws.com`) |
 | `PUSH_PROVIDER`, `GOOGLE_APPLICATION_CREDENTIALS` | worker | FCM 값이 들어오기 전까지 `fake` |
 | `LLM_PROVIDER` | worker | LiteLLM이 생기기 전까지 `mock` |
 
@@ -67,10 +67,11 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 ## 작업 순서
 
 1. 이 스펙 승인
-2. 사용자: Secrets Manager 값 넣기(`api/jwt-key`, `redis/password`), 열린 질문 1에 따른 DB 계정
-3. `ai-care-deploy` PR: redis → fe → api(+마이그레이션) → worker-emergency·dlq-handler. 태그는 현재 ECR 최신(`5785c2e1985f`, FE는 `44e2fd6c11aa`)
-4. `ai-care-service` PR: `build.yml` 태그 갱신 job
-5. 시험
+2. `ai-care-service` PR: 보관함 `ai-care/api/db`(persistent), ConfigMap `aws-endpoints`(ephemeral). 사용자: apply, Secrets Manager 값 넣기(`api/db`, `api/jwt-key`, `redis/password`)
+3. `ai-care-deploy` PR: `db-init`에 `app` 계정 추가
+4. `ai-care-deploy` PR: redis → fe → api(+마이그레이션) → worker-emergency·dlq-handler. 태그는 현재 ECR 최신(`5785c2e1985f`, FE는 `44e2fd6c11aa`)
+5. `ai-care-service` PR: `build.yml` 태그 갱신 job
+6. 시험
 
 ## 시험
 
@@ -85,20 +86,20 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 ## 경계
 
 - 항상: 보안 설정(non-root·읽기 전용), 비밀값은 Secrets Manager → ExternalSecret만, 태그 불변
-- 먼저 묻기: DB 계정·권한(열린 질문 1), 마이그레이션 첫 실행(DB 스키마 변경), Ingress 공개
+- 먼저 묻기: 마이그레이션 첫 실행(DB 스키마 변경), Ingress 공개
 - 하지 않음: 시드 자동 실행, 앱 코드 수정(KMS 연결 등은 풀스택), 계정 ID를 저장소에 적기
 
 ## 완료 조건
 
-- [ ] 스펙 승인
+- [x] 스펙 승인(12/8, 결정 1·3 추천안)
 - [ ] Secrets Manager 값·DB 계정 준비(사용자)
 - [ ] 서비스 매니페스트 병합, ArgoCD 전부 Synced/Healthy, 두 호스트 HTTPS 응답
 - [ ] 마이그레이션 Job 성공
 - [ ] `build.yml` 태그 갱신, 병합 한 번으로 새 Pod까지 확인
 - [ ] 다음 날 아침 원복에 포함돼 정상
 
-## 열린 질문
+## 결정 (12/8)
 
-1. **앱 DB 계정.** 추천: `db-init`이 `app` 역할을 만들고(마이그레이션이 표를 만들므로 `aicare` DB 스키마 권한), 비밀은 새 보관함 `ai-care/api/db`(Terraform 껍데기 + 사용자가 값). 마스터 계정을 앱에 쓰지 않습니다. 대안: 마이그레이션 Job만 마스터, 앱은 `app` 계정(DML만) — 더 안전하지만 권한 설계가 늘어 12/10 이후로
-2. **정기 워커.** `worker` 이미지는 긴급 큐 처리가 항상 켜지고, 보고서 큐 처리는 `S3_BUCKET`이 있을 때만 켜집니다. IAM은 `worker-emergency`(긴급 큐만)와 `worker-regular`(보고서 큐·S3·Bedrock·SES)로 나뉘어 있어, 어느 역할로 띄워도 한쪽 큐에서 `AccessDenied`가 납니다. 추천: 이번에는 `worker-emergency`만 `S3_BUCKET` 없이 띄워 보고서 처리를 끕니다. 풀스택에 큐 선택 설정(예: `WORKER_QUEUES=emergency|report`)을 요청하고, 생기면 같은 이미지로 `worker-regular`를 더합니다. 그때까지 운영에서 보고서 생성은 동작하지 않습니다
-3. **계정 ID가 들어간 값**(큐 URL, 버킷 이름, `APK_BUCKET_HOST`). 비밀은 아니지만 저장소에 계정 ID를 적지 않는 규칙이 있습니다. 추천: tf-ephemeral이 아침마다 `app` 네임스페이스에 ConfigMap `aws-endpoints`를 만들어 줍니다(값은 persistent output에서 읽음, 사람 손 입력 없음). 대안: Secrets Manager 보관함에 JSON으로 넣고 ExternalSecret으로 읽기(값을 손으로 넣어야 함)
+1. **앱 DB 계정: `app` 하나(추천안 승인).** `db-init`이 `app` 역할을 만들고 `aicare` DB에 `CONNECT`, `public` 스키마에 `USAGE`·`CREATE`를 줍니다. 마이그레이션이 만든 표는 `app`이 소유합니다. api·worker·dlq-handler·마이그레이션 Job이 모두 이 계정을 씁니다. 마스터 계정은 앱에 쓰지 않습니다. 비밀번호는 새 보관함 `ai-care/api/db`(Terraform은 껍데기만, 값은 사용자가 CLI로, URL에 그대로 들어가도록 `openssl rand -hex 32`). 되돌리기: `REASSIGN OWNED BY app TO aicare_admin; DROP OWNED BY app; DROP ROLE app;`. 마이그레이션만 마스터로 돌리고 앱은 DML만 주는 분리는 12/10 이후
+2. **정기 워커: 이번에는 `worker-emergency`만.** `S3_BUCKET` 없이 띄워 보고서 처리를 끕니다. 큐 선택 설정은 #357로 요청했고, 생기면 같은 이미지로 `worker-regular`를 더합니다. 그때까지 운영에서 보고서 생성은 동작하지 않습니다
+3. **계정 ID가 들어간 값: ConfigMap `aws-endpoints`(추천안 승인).** tf-ephemeral이 아침마다 persistent output(`sqs_queue_urls`, `s3_buckets`, `apk_bucket_name`)을 읽어 `app` 네임스페이스에 만듭니다. 키는 환경변수 이름 그대로(`SQS_EMERGENCY_QUEUE_URL`, `SQS_EMERGENCY_DLQ_URL`, `SQS_REPORT_QUEUE_URL`, `S3_BUCKET`, `APK_BUCKET_HOST`). ArgoCD보다 먼저 만들어야 해서 `app` 네임스페이스도 Terraform이 만들고, ArgoCD `namespaces` 앱이 그대로 이어받습니다. 밤 삭제 때는 루트 앱 삭제로 네임스페이스가 먼저 지워지고 `terraform destroy`는 이미 없는 것으로 넘어갑니다
