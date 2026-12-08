@@ -34,6 +34,7 @@ import {
   IncidentListQuery,
 } from "./incidents/index.js";
 import { EmergencyBandResponse, NotificationEventRequest, NotificationEventResponse } from "./notifications/index.js";
+import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
 import { UserListItem } from "./users/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
@@ -86,6 +87,10 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "emergency-band-response": EmergencyBandResponse,
+  "report-list-query": ReportListQuery,
+  "report-list-item": ReportListItem,
+  "report-detail": ReportDetail,
+  "report-approval-response": ReportApprovalResponse,
   "user-list-item": UserListItem,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
