@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1060" viewBox="0 0 1200 1060" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1100" viewBox="0 0 1200 1100" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/></marker></defs>
-<rect width="1200" height="1060" fill="#ffffff"/>
+<rect width="1200" height="1100" fill="#ffffff"/>
 <text x="600" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">AI 안심돌봄 — 데이터 흐름 한눈에 보기</text>
 <rect x="20" y="60" width="270" height="120" rx="14" fill="#fef9c3" stroke="#a16207" stroke-width="1.5"/>
 <text x="34" y="84" font-size="14" font-weight="700" fill="#a16207">어르신 댁</text>
@@ -33,7 +33,7 @@
 <text x="500.0" y="470.0" text-anchor="middle" font-size="12" fill="#475569">알림 발송 · 보고서 생성</text>
 <rect x="390" y="520" width="220" height="54" rx="9" fill="#f8fafc" stroke="#334155" stroke-width="1.4"/>
 <text x="500.0" y="543.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">DB · 저장소</text>
-<text x="500.0" y="562.0" text-anchor="middle" font-size="12" fill="#475569">주소·전화번호 암호화</text>
+<text x="500.0" y="562.0" text-anchor="middle" font-size="12" fill="#475569">주소·전화번호 암호화 · 보고서 조각</text>
 <rect x="935" y="100" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
 <text x="1045.0" y="124.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">119 (모의)</text>
 <text x="1045.0" y="143.0" text-anchor="middle" font-size="12" fill="#475569">자동 신고</text>
@@ -42,7 +42,7 @@
 <text x="1045.0" y="243.0" text-anchor="middle" font-size="12" fill="#475569">승인된 보고서만</text>
 <rect x="935" y="330" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
 <text x="1045.0" y="354.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">AI (Bedrock)</text>
-<text x="1045.0" y="373.0" text-anchor="middle" font-size="12" fill="#475569">보고서 문장 작성</text>
+<text x="1045.0" y="373.0" text-anchor="middle" font-size="12" fill="#475569">보고서 작성 · 챗봇 답변</text>
 <rect x="935" y="470" width="220" height="56" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
 <text x="1045.0" y="494.0" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">푸시 (FCM)</text>
 <text x="1045.0" y="513.0" text-anchor="middle" font-size="12" fill="#475569">Google 서버 경유</text>
@@ -83,6 +83,9 @@
 <text x="335" y="460" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">10</text>
 <path d="M500,490 L500,520" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
 <path d="M390,300 C360,360 360,500 390,540" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<path d="M610,312 L935,372" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
+<circle cx="800" cy="347" r="13" fill="#1d4ed8"/>
+<text x="800" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">11</text>
 <text x="20" y="660" font-size="16" font-weight="700" fill="#0f172a">흐름별 주요 위협</text>
 <text x="200" y="660" font-size="12" fill="#475569">빨간 화살표는 사람의 승인 없이 밖으로 나가는 유일한 경로 · 점선은 사건 때만 생기는 흐름</text>
 <rect x="20" y="670" width="1160" height="30" fill="#e2e8f0"/>
@@ -145,4 +148,10 @@
 <text x="62" y="1019" font-size="13" fill="#0f172a">관리자 → 서버: 가입 승인 · 배정 · 설정</text>
 <text x="440" y="1019" font-size="13" fill="#7f1d1d">⚠ 관리자 계정 탈취로 전체 조회 · 감지 기준 변조</text>
 <text x="1050" y="1019" font-size="13" fill="#475569">T-01, T-26, T-36</text>
+<rect x="20" y="1031" width="1160" height="33" fill="#f8fafc"/>
+<circle cx="38" cy="1047" r="13" fill="#1d4ed8"/>
+<text x="38" y="1052" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">11</text>
+<text x="62" y="1052" font-size="13" fill="#0f172a">담당자·보호자 → 서버 → AI: 보고서 질문 (챗봇)</text>
+<text x="440" y="1052" font-size="13" fill="#7f1d1d">⚠ 검색에 남의 대상자 보고서가 섞임 · 색인된 보고서 속 숨은 지시 · 가명 처리 누락</text>
+<text x="1050" y="1052" font-size="13" fill="#475569">T-42, T-43, T-44</text>
 </svg>
