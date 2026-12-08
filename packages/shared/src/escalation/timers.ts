@@ -95,6 +95,7 @@ export type ActionTimerResult =
  * 타이머에 영향을 주는 열람: 지금 단계(`current_step`)의 단계 알림(`INCIDENT_STEP`, 같은 `step`)이고, 읽은 사람이 지금 그 단계에 배정된 담당자이며,
  * 사건이 아직 확인 대기(`timer_phase`=`READ`)일 때. 다른 사람의 열람, 이미 다음 단계로 넘어간 뒤의 열람, 두 번째 열람은 아무것도 바꾸지 않습니다.
  * 열람(확인)만으로 체인을 멈추지 않습니다. 사건 상태는 그대로 두고 마감 시각만 "열람 + 60초"로 바꿉니다.
+ * 잠금 순서는 사건 → 알림입니다(#304): 부르는 쪽이 알림 행을 잠갔다면 그보다 먼저 이 사건 행을 잠가 둬야 조치 저장과 교착하지 않습니다.
  */
 export async function registerActionTimer(
   ctx: OutboxContext,
