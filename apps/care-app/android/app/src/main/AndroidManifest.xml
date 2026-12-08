@@ -39,4 +39,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 13(API 33) 이상에서 알림을 띄우려면 앱이 직접 허용을 받아야 합니다(이슈 #97). 로그인한 뒤 푸시 플러그인이 묻습니다. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

@@ -70,6 +70,13 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 
 에뮬레이터는 PC의 `localhost`를 직접 부르지 못합니다. `adb reverse tcp:5173 tcp:5173`을 실행하고 주소를 `http://localhost:5173`으로 만듭니다(`10.0.2.2` 주소는 에뮬레이터에 따라 연결되지 않을 수 있습니다).
 
+## 푸시(FCM) 준비 (이슈 #97, #125)
+
+- `@capacitor/push-notifications`를 더했습니다. 로그인한 담당자·보호자 폰이 알림 권한을 묻고 FCM 토큰을 `POST /push-tokens`로 등록합니다(PC 브라우저는 아무것도 하지 않음).
+- `app/build.gradle`은 `app/google-services.json`이 있을 때만 google-services 플러그인을 적용합니다. **파일이 없어도 빌드는 통과**하고, 이때는 FCM 토큰이 만들어지지 않아 등록되지 않습니다.
+- `google-services.json`은 인프라가 발급하고 사람이 `apps/care-app/android/app/`에 넣습니다. 저장소에 올리지 않고 값을 문서·PR·로그에 쓰지 않습니다. 서버(워커)의 서비스 계정 키와 같은 Firebase 프로젝트의 것이어야 합니다.
+- 알림 권한(`POST_NOTIFICATIONS`)은 main 매니페스트에 선언했습니다(Android 13 이상).
+
 ## 파일
 
 | 파일 | 설명 |

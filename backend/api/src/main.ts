@@ -158,6 +158,8 @@ const app = await buildApp({
         incidentUpdated: realtime.hooks.incidentUpdated,
       }
     : undefined,
+  // 푸시 토큰 등록(#97). 로그인 확인에 서명 키가 필요합니다.
+  pushTokens: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   documents:
     env.AUTH_JWT_SECRET && documentStorage
       ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }
