@@ -51,7 +51,9 @@ resource "helm_release" "argocd" {
   })]
 
   # 노드가 준비된 뒤 설치해야 Pod가 뜹니다(노드 그룹은 모듈 안에 있음).
-  depends_on = [module.eks]
+  # 접근 항목(access.tf)에도 의존해야 destroy 때 이 release를 먼저 지우고 접근 권한을 나중에 지웁니다.
+  # 없으면 둘이 동시에 지워져 GitHub 역할이 권한을 잃은 뒤 helm uninstall이 실패합니다(12/8 infra-down).
+  depends_on = [module.eks, aws_eks_access_policy_association.admin]
 }
 
 # 루트 앱: ai-care-deploy의 root/eks에 적힌 ArgoCD 앱 목록을 설치합니다(App of Apps).
