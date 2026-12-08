@@ -20,6 +20,7 @@
   "dependencies": {
     "@ai-care/contracts": "workspace:*",
     "@ai-care/shared": "workspace:*",
+    "@fastify/multipart": "^10.1.9",
     "@fastify/swagger": "^9.9.5",
     "@fastify/swagger-ui": "^6.1.5",
     "@fastify/websocket": "^11.3.8",

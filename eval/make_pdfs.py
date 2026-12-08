@@ -1,8 +1,12 @@
-"""source/*.txt를 텍스트 기반 PDF(inputs/*.pdf)로 만든다. 실행: python3 eval/make_pdfs.py (Chrome 필요, 네트워크 사용 없음)."""
+"""source/*.txt를 텍스트 기반 PDF(inputs/*.pdf)로 만든다. 실행: python3 eval/make_pdfs.py (Chrome 필요, 네트워크 사용 없음).
+
+원문 폴더와 출력 폴더를 인자로 줄 수 있다(시연용 가상 문서: python3 eval/make_pdfs.py eval/demo/source eval/demo).
+인자가 없으면 source/ → inputs/ 이다(9건 평가 세트)."""
 import html
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -26,18 +30,20 @@ def render(text: str) -> str:
 
 
 def main() -> None:
-    (ROOT / "inputs").mkdir(exist_ok=True)
+    source_dir = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "source"
+    output_dir = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ROOT / "inputs"
+    output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        for source in sorted((ROOT / "source").glob("*.txt")):
+        for source in sorted(source_dir.glob("*.txt")):
             page = pathlib.Path(tmp) / f"{source.stem}.html"
             page.write_text(render(source.read_text(encoding="utf-8")), encoding="utf-8")
-            target = ROOT / "inputs" / f"{source.stem}.pdf"
+            target = output_dir / f"{source.stem}.pdf"
             subprocess.run(
                 [CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer",
                  f"--user-data-dir={tmp}/profile", f"--print-to-pdf={target}", page.as_uri()],
                 check=True, capture_output=True, timeout=60,
             )
-            print(target.relative_to(ROOT.parent))
+            print(target.relative_to(ROOT.parent) if target.is_relative_to(ROOT.parent) else target)
 
 
 if __name__ == "__main__":
