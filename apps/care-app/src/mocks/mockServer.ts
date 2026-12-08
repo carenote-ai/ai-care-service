@@ -636,6 +636,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         assignees: incident.assignees,
         lying: null,
         report: null,
+        myNotification: null,
         myPermissions: {
           canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
           canExtendLive: false,

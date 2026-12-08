@@ -185,6 +185,7 @@ export type IncidentAssignee = z.infer<typeof IncidentAssignee>;
  * 사건 상세 `data` (담당자용). 건강정보는 싣지 않습니다.
  * `lying`은 누움 사건의 기준과 시작 시각(`incidents.features`의 `lyingRule`·`lyingSince`), 아니면 `null`입니다.
  * `lateBySec`은 늦게 온 기록일 때만, `resumedAt`은 복구 뒤 이어 간 사건일 때만 값이 있고 그 밖에는 `null`입니다(`ST-020`의 띠 표시).
+ * `myNotification`은 호출한 담당자 본인의 체인 알림(`id`, `step`)이고, 알림을 받지 않았으면 `null`입니다.
  * `chain.observation.isRealtimeOk`는 실시간 좌표 경로가 살아 있는지, `postureSummary`는 감지 폰이 보낸 자세 요약입니다(F-ESC-11).
  */
 export const IncidentDetail = z.looseObject({
@@ -222,6 +223,11 @@ export const IncidentDetail = z.looseObject({
   lying: z.looseObject({ rule: LyingRule, since: DateTime }).nullable(),
   /** 사건 보고서. 없으면 `null` */
   report: z.looseObject({ id: Uuid, status: ReportStatus }).nullable(),
+  /**
+   * 이 사건에서 호출한 담당자에게 간 체인 알림(`step`이 1 또는 2) 가운데 가장 최근 것. 없으면 `null`입니다.
+   * 푸시 없이 앱 안에서 사건을 연 담당자가 `ST-020`에서 열람(`READ`)을 보고할 알림 ID로 씁니다(F-NTF-03).
+   */
+  myNotification: z.looseObject({ id: Uuid, step: Step }).nullable(),
   myPermissions: IncidentMyPermissions,
 });
 export type IncidentDetail = z.infer<typeof IncidentDetail>;

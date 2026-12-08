@@ -55,6 +55,7 @@ const detail = {
   assignees: [{ order: 1, name: "가상담당자01" }],
   lying: null,
   report: null,
+  myNotification: { id: randomUUID(), step: 1 },
   myPermissions: { canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null },
 };
 
@@ -144,6 +145,14 @@ describe("IncidentDetail", () => {
     for (const key of ["canAct", "canExtendLive", "view", "contactViewUntil", "canExtendContactView", "call119Until"] as const) {
       expect(IncidentDetail.safeParse({ ...detail, myPermissions: without(detail.myPermissions, key) }).success, key).toBe(false);
     }
+  });
+
+  it("myNotification은 알림 ID와 1·2차 단계이거나 null이고, 키가 없으면 거부한다", () => {
+    expect(IncidentDetail.safeParse({ ...detail, myNotification: null }).success).toBe(true);
+    expect(IncidentDetail.safeParse({ ...detail, myNotification: { id: randomUUID(), step: 2 } }).success).toBe(true);
+    expect(IncidentDetail.safeParse({ ...detail, myNotification: { id: randomUUID(), step: 3 } }).success).toBe(false);
+    expect(IncidentDetail.safeParse({ ...detail, myNotification: { id: "n-1", step: 1 } }).success).toBe(false);
+    expect(IncidentDetail.safeParse(without(detail, "myNotification")).success).toBe(false);
   });
 
   it("도움 요청 사건은 점수가 null이다", () => {
