@@ -61,15 +61,21 @@ export function anomalyReasonLines(reasons: ReportDetail["anomalyReasons"]): str
   return [...counts].map(([code, n]) => (code === "AI_GENERATION_FAILED" ? ANOMALY_SHORT_LABEL[code] : `${ANOMALY_SHORT_LABEL[code]} ${n}건`));
 }
 
-/** "이상 징후" 카드의 줄. 같은 코드에 같은 문장이 되풀이되면(사건 줄을 만들기 전의 옛 보고서) 한 줄로 묶고 "(n건)"을 붙입니다. */
+/** 사건 줄을 만들기 전의 옛 보고서가 사건마다 넣은 문장 */
+export const LEGACY_INCIDENT_TEXT = "당일 사건이 있었습니다.";
+
+/**
+ * "이상 징후" 카드의 줄. 옛 보고서의 사건 문장(`LEGACY_INCIDENT_TEXT`)만 한 줄로 묶고 "(n건)"을 붙입니다.
+ * 새 사건 줄은 같은 분·같은 상태라 문장이 같아도 사건마다 따로 보입니다.
+ */
 export function anomalyCardLines(anomalies: DailyReportContent["anomalies"]): string[] {
-  const lines: Array<{ key: string; text: string; n: number }> = [];
+  const lines: Array<{ text: string; n: number; isLegacy: boolean }> = [];
   for (const a of anomalies) {
     const text = a.text === "" ? ANOMALY_LABEL[a.code] : a.text;
-    const key = `${a.code}\u0000${text}`;
-    const found = lines.find((line) => line.key === key);
+    const isLegacy = a.code === "INCIDENT_TODAY" && text === LEGACY_INCIDENT_TEXT;
+    const found = isLegacy ? lines.find((line) => line.isLegacy) : undefined;
     if (found) found.n += 1;
-    else lines.push({ key, text, n: 1 });
+    else lines.push({ text, n: 1, isLegacy });
   }
   return lines.map((line) => (line.n > 1 ? `${line.text} (${line.n}건)` : line.text));
 }

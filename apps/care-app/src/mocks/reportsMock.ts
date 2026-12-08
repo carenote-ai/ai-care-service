@@ -4,6 +4,7 @@
 // - `GET /reports/{id}`: 사회복지사·생활지원사.
 // - `POST /reports/{id}/approval`: 사회복지사만. `PENDING_REVIEW`가 아니면 409 `REPORT_STATUS_CONFLICT`,
 //   결과 분류가 없는 사건 보고서는 409 `REPORT_OUTCOME_REQUIRED`(이번 범위에는 결과 분류를 채우는 길이 없어 사건 보고서는 승인되지 않습니다).
+import { INCIDENT_HANDLING_LABEL, REPORT_INCIDENT_STATUS_LABEL } from "../features/reports/labels.js";
 import type { DailyReportContent, ErrorCode, IncidentHandling, IncidentOutcome, IncidentStatus, IncidentType, ReportDetail, ReportListItem, Role } from "@ai-care/contracts";
 
 const REPORT_ID = (n: number) => `60000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -46,17 +47,6 @@ function dailyContent(who: string, date: string, overrides: { summary?: string; 
 
 const TYPE_TEXT: Record<IncidentType, string> = { FALL: "낙상 의심", HELP_REQUEST: "도움 요청", LYING_LONG: "장시간 누움" };
 const TYPE_PREFIX: Record<IncidentType, string> = { FALL: "FALL", HELP_REQUEST: "HELP", LYING_LONG: "LYING" };
-const STATUS_TEXT: Partial<Record<IncidentStatus, string>> = { NOTIFYING_1ST: "진행 중", ESCALATED_119: "119 신고됨", RESOLVED: "조치 완료", DISMISSED: "오탐 종료" };
-const HANDLING_TEXT: Partial<Record<IncidentHandling, string>> = {
-  ON_SITE: "현장 대응",
-  FALSE_ALARM: "오탐 처리",
-  RECOVERED: "회복 확인",
-  CALL_119_HELP_REQUEST: "도움 요청으로 자동 신고",
-  CALL_119_NO_RESPONSE: "담당자 무응답으로 자동 신고",
-  CALL_119_MANUAL: "담당자 119 신고",
-  PENDING: "조치 전",
-};
-
 /** 사건이 많은 날(7건). 서버(`detectAnomalies`)처럼 사건마다 "시각 종류 · 상태 · 처리" 한 줄을 이상 징후에 넣습니다. */
 function busyDayIncidents(date: string) {
   const rows: Array<[string, IncidentType, IncidentStatus, IncidentHandling, IncidentOutcome | null]> = [
@@ -83,7 +73,7 @@ function busyDayIncidents(date: string) {
     at: incidents[i]!.detectedAt!,
     refType: "INCIDENT",
     refId: incidents[i]!.incidentId,
-    text: `${time} ${TYPE_TEXT[type]} · ${STATUS_TEXT[status]} · ${HANDLING_TEXT[handling]}`,
+    text: `${time} ${TYPE_TEXT[type]} · ${REPORT_INCIDENT_STATUS_LABEL[status]} · ${INCIDENT_HANDLING_LABEL[handling]}`,
   }));
   return { incidents, anomalies };
 }
