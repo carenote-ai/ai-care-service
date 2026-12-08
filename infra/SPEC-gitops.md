@@ -141,7 +141,7 @@ ai-care-deploy/
 
 ## 아침·밤 순서
 
-**아침 (1단계 시험은 사용자가 손으로, 자동화는 `ci` 모듈)**
+**아침** — `infra/scripts/morning.sh`가 이 순서대로 한 번에 하고, 모든 앱이 `Synced/Healthy`가 될 때까지 최대 20분 기다립니다(12/8). `ci` 모듈 워크플로는 `--yes`로 부릅니다
 1. RDS 시작
 2. `terraform apply`(ephemeral): 클러스터 → ArgoCD → 루트 앱
 3. `infra/scripts/argocd-repo-secret.sh`: 저장소 읽기 키를 넣음. 그 전까지 루트 앱은 "저장소 접근 실패"로 재시도하며 기다립니다
