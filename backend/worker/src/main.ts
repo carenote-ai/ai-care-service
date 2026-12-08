@@ -79,8 +79,12 @@ if (plan.report !== "off") {
   // 값이 없을 때(지금 동작)는 켜지 못해도(빈 값·잘못된 값) 긴급 큐 소비자는 위에서 이미 돌고 있고, 여기서는 경고만 남깁니다.
   reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, logger });
   if (!reportConsumer && plan.report === "required") {
-    // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다.
-    logger.error("정기 워커인데 보고서 큐 소비자를 켜지 못해 워커를 켜지 않음", { key: "S3_BUCKET" });
+    // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
+    const hasBucket = Boolean(process.env.S3_BUCKET?.trim());
+    logger.error("정기 워커인데 보고서 큐 소비자를 켜지 못해 워커를 켜지 않음", {
+      key: hasBucket ? "S3_*" : "S3_BUCKET",
+      reason: hasBucket ? "S3 설정이 틀림(바로 앞 경고에 키 이름)" : "S3_BUCKET이 없음",
+    });
     await queue.close();
     process.exit(1);
   }

@@ -109,6 +109,17 @@ describe("환경변수", () => {
     expect(() => readSqsEnv({ SQS_EMERGENCY_QUEUE_URL: urls.EMERGENCY })).toThrow("SQS_REPORT_QUEUE_URL");
   });
 
+  it("쓰지 않는 큐 주소가 빈 값이어도 시작하고, 필요한 큐 주소가 빈 값이면 그 키만 없다고 알린다", () => {
+    // `.env.example`의 빈 줄, `--env-file`, 배포 템플릿은 키를 빈 문자열로 넣습니다.
+    expect(readSqsEnv({ SQS_EMERGENCY_QUEUE_URL: "", SQS_REPORT_QUEUE_URL: urls.REPORT, SQS_ENDPOINT: "", AWS_REGION: "" }, ["REPORT"])).toEqual({
+      urls: { REPORT: urls.REPORT },
+    });
+    const emergencyMissing = () => readSqsEnv({ SQS_EMERGENCY_QUEUE_URL: "", SQS_REPORT_QUEUE_URL: urls.REPORT }, ["EMERGENCY"]);
+    expect(emergencyMissing).toThrow("환경변수를 확인해 주세요: SQS_EMERGENCY_QUEUE_URL");
+    expect(emergencyMissing).not.toThrow("SQS_REPORT_QUEUE_URL");
+    expect(() => readSqsEnv({ SQS_EMERGENCY_QUEUE_URL: "  ", SQS_REPORT_QUEUE_URL: urls.REPORT }, ["EMERGENCY"])).toThrow(/SQS_EMERGENCY_QUEUE_URL$/);
+  });
+
   it("주소를 읽지 않은 큐에 보내면 AWS를 부르지 않고 QueueNotConfiguredError를 던진다", async () => {
     const client = createSqsClient({ endpoint: "http://127.0.0.1:9", region: "ap-northeast-2" });
     try {

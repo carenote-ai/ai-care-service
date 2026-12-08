@@ -13,12 +13,18 @@ export const SQS_QUEUE_URL_KEYS = {
 /** 모든 큐. `readSqsEnv`·`startOutboxRuntime`에 큐를 정하지 않으면 이 값입니다(API·DLQ 처리기, 지금 동작). */
 export const ALL_QUEUES: readonly QueueName[] = ["EMERGENCY", "REPORT"];
 
+/**
+ * 빈 값(공백만 있는 값 포함)은 값이 없는 것으로 봅니다. `.env.example`의 빈 줄과 `--env-file`, 배포 템플릿은 키를 빈 문자열로 넣습니다.
+ * 빈 값을 거부하면 쓰지 않는 큐의 빈 주소 때문에 검사 전체가 실패하고, 필요한 큐 주소까지 "없음"으로 잘못 알립니다.
+ */
+const optionalValue = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().min(1).optional());
+
 const envSchema = z.object({
-  SQS_EMERGENCY_QUEUE_URL: z.string().min(1).optional(),
-  SQS_REPORT_QUEUE_URL: z.string().min(1).optional(),
+  SQS_EMERGENCY_QUEUE_URL: optionalValue,
+  SQS_REPORT_QUEUE_URL: optionalValue,
   /** 로컬 대체(ElasticMQ) 주소. 운영은 비웁니다. */
-  SQS_ENDPOINT: z.string().min(1).optional(),
-  AWS_REGION: z.string().min(1).optional(),
+  SQS_ENDPOINT: optionalValue,
+  AWS_REGION: optionalValue,
 });
 
 export interface SqsEnv {

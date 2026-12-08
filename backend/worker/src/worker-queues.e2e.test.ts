@@ -175,10 +175,13 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
   let sqs: FakeQueueServer;
   let worker: RunningWorker | undefined;
   const reportUrl = () => `${sqs.endpoint}/000000000000/ai-care-report`;
+  const emergencyUrl = () => `${sqs.endpoint}/000000000000/ai-care-emergency`;
   const baseEnv = () => ({
     WORKER_QUEUES: "report",
     SQS_ENDPOINT: sqs.endpoint,
     SQS_REPORT_QUEUE_URL: reportUrl(),
+    // 긴급 큐 주소도 같은 가짜 서버로 넣어 둡니다. 코드가 긴급 큐를 부르면 로컬 오류로 끝나지 않고 서버에 기록되어 시험이 잡습니다.
+    SQS_EMERGENCY_QUEUE_URL: emergencyUrl(),
     AWS_REGION: "ap-northeast-2",
     AWS_ACCESS_KEY_ID: "local", // 가짜 SQS용 더미 값
     AWS_SECRET_ACCESS_KEY: "local",
@@ -200,7 +203,7 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
     await sqs.close();
   });
 
-  it("긴급 큐 주소 없이 켜지고 /health가 200이며, SQS 호출은 모두 보고서 큐에만 간다", async () => {
+  it("긴급 큐 주소가 있어도 긴급 큐는 한 번도 부르지 않고, /health가 200이며 SQS 호출은 모두 보고서 큐에만 간다", async () => {
     // 메시지가 없으면 DB에 닿지 않습니다. 접속되지 않는 주소를 둡니다.
     worker = await startWorker({ ...baseEnv(), DB_URL: "postgres://nobody:nothing@127.0.0.1:9/none" });
     const running = worker;
@@ -209,9 +212,34 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
 
     expect(sqs.calls.length).toBeGreaterThan(0);
     expect(new Set(sqs.calls.map((c) => c.queueUrl))).toEqual(new Set([reportUrl()]));
-    expect(sqs.calls.some((c) => c.queueUrl?.includes("emergency"))).toBe(false);
+    expect(sqs.calls.filter((c) => c.queueUrl === emergencyUrl())).toHaveLength(0);
     expect(running.output.join("")).toContain("정기 워커 시작");
     expect(await running.stop()).toBe(0);
+  });
+
+  it("긴급 큐 주소가 없거나 빈 값이어도 켜지고 /health가 200이다", async () => {
+    for (const emergency of [undefined, ""]) {
+      const env = Object.fromEntries(Object.entries(baseEnv()).filter(([key]) => key !== "SQS_EMERGENCY_QUEUE_URL"));
+      worker = await startWorker({ ...env, ...(emergency === undefined ? {} : { SQS_EMERGENCY_QUEUE_URL: emergency }), DB_URL: "postgres://nobody:nothing@127.0.0.1:9/none" });
+      const running = worker;
+      expect(await waitFor(async () => ((await healthStatus(running.port)) === 200 ? 200 : undefined), "/health 200", running)).toBe(200);
+      expect(await running.stop()).toBe(0);
+      worker = undefined;
+    }
+  });
+
+  it("보고서 소비자를 켜지 못하면 켜지지 않고, 이유(버킷 없음·S3 설정 틀림)를 나눠 남긴다", async () => {
+    const cases = [
+      { env: { S3_BUCKET: "" }, key: '"key":"S3_BUCKET"' },
+      { env: { S3_FORCE_PATH_STYLE: "maybe" }, key: '"key":"S3_*"' },
+    ];
+    for (const { env, key } of cases) {
+      worker = await startWorker({ ...baseEnv(), ...env, DB_URL: "postgres://nobody:nothing@127.0.0.1:9/none" });
+      expect(await worker.exited).toBe(1);
+      const errorLine = worker.output.join("").split("\n").find((line) => line.includes("보고서 큐 소비자를 켜지 못해 워커를 켜지 않음"));
+      expect(errorLine).toContain(key);
+      worker = undefined;
+    }
   });
 
   it("알 수 없는 값이면 키 이름과 허용값을 남기고 켜지지 않는다", async () => {
@@ -277,7 +305,7 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
         await check.close();
       }
       expect(sqs.calls.filter((c) => c.action === "DeleteMessage").map((c) => c.queueUrl)).toEqual([reportUrl()]);
-      expect(sqs.calls.some((c) => c.queueUrl?.includes("emergency"))).toBe(false);
+      expect(sqs.calls.filter((c) => c.queueUrl === emergencyUrl())).toHaveLength(0);
       expect(await running.stop()).toBe(0);
     });
   });
