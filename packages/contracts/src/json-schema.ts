@@ -11,6 +11,8 @@ import { ChatAnswer, ChatLlmOutput } from "./data/chat.js";
 import { Mock119Message } from "./data/mock-119.js";
 import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
+import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationResponse } from "./documents/index.js";
+import { DocumentExtractPayload } from "./messages/sqs.js";
 import { VISIT_LOG_SCHEMA_VERSION, VisitLogFields } from "./visit-log/index.js";
 import {
   RecipientAdminDetail,
@@ -56,6 +58,10 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "chat-llm-output": ChatLlmOutput,
   "chat-answer": ChatAnswer,
   "visit-log": VisitLogFields,
+  "document-upload-response": DocumentUploadResponse,
+  "document-detail-response": DocumentDetailResponse,
+  "visit-log-confirmation-response": VisitLogConfirmationResponse,
+  "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,
   "token-refresh-request": TokenRefreshRequest,
