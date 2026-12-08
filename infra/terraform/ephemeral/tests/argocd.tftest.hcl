@@ -25,6 +25,7 @@ mock_provider "aws" {
   }
 }
 mock_provider "tls" {}
+mock_provider "kubernetes" {}
 mock_provider "time" {}
 mock_provider "cloudinit" {}
 mock_provider "helm" {}
@@ -45,6 +46,14 @@ override_data {
       public_subnet_ids     = ["subnet-pub-a", "subnet-pub-c"]
       app_az                = "ap-northeast-2a"
       app_private_subnet_id = "subnet-priv-a"
+      sqs_queue_urls = {
+        emergency     = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency"
+        emergency_dlq = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency-dlq"
+        report        = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-report"
+        report_dlq    = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-report-dlq"
+      }
+      s3_buckets      = { data = "ai-care-data-test", models = "ai-care-models-test", obs = "ai-care-obs-test" }
+      apk_bucket_name = "ai-care-apk-test"
       pod_role_arns = {
         "api"                = "arn:aws:iam::123456789012:role/test-api"
         "worker-emergency"   = "arn:aws:iam::123456789012:role/test-worker-emergency"
@@ -123,5 +132,25 @@ run "argocd_and_root_app" {
       !can(yamldecode(helm_release.argocd.values[0]).server.service.type)
     )
     error_message = "ArgoCD 구성이 스펙과 다릅니다."
+  }
+}
+
+# 앱이 읽는 AWS 주소 ConfigMap(SPEC-apps 결정 3): 키가 환경변수 이름 그대로, 값은 persistent output
+run "aws_endpoints" {
+  command = plan
+
+  assert {
+    condition = (
+      kubernetes_config_map_v1.aws_endpoints.metadata[0].namespace == "app" &&
+      kubernetes_config_map_v1.aws_endpoints.data.SQS_EMERGENCY_QUEUE_URL == "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency" &&
+      kubernetes_config_map_v1.aws_endpoints.data.S3_BUCKET == "ai-care-data-test" &&
+      kubernetes_config_map_v1.aws_endpoints.data.APK_BUCKET_HOST == "ai-care-apk-test.s3.ap-northeast-2.amazonaws.com"
+    )
+    error_message = "aws-endpoints ConfigMap 값이 persistent output과 다릅니다."
+  }
+
+  assert {
+    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST"])
+    error_message = "aws-endpoints ConfigMap 키가 정한 5개가 아닙니다."
   }
 }

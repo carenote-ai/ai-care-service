@@ -11,6 +11,11 @@ terraform {
       source  = "hashicorp/helm"
       version = "~> 3.3"
     }
+    # 앱이 읽는 AWS 주소 ConfigMap(app_config.tf)
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 3.0"
+    }
   }
 
   # 부분 backend 설정: bucket은 여기 적지 않고
