@@ -30,3 +30,9 @@ data/raw/
 # 모노레포 도구
 .turbo/
 coverage/
+
+# 개인 비밀 파일(Firebase 서비스 계정 키 등). 저장소 폴더 안에 둘 때 여기에 둡니다
+.secrets/
+
+# 개인 compose 덮어쓰기(포트를 127.0.0.1로 묶기 등). tools/demo/README.md 4장
+compose.override.yaml
