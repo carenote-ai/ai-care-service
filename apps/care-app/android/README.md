@@ -64,8 +64,9 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 2. PC의 사설망 주소를 확인합니다(macOS: `ipconfig getifaddr en0`, Windows: `ipconfig`의 IPv4 주소). 폰 브라우저에서 `http://<그 주소>:5173`이 열리는지 먼저 봅니다. Windows에서 네트워크가 "공용"이면 방화벽이 5173을 막으므로, 개발 서버를 처음 켤 때 뜨는 창에서 허용하거나 네트워크를 "개인"으로 둡니다(명령으로 5173만 여는 방법은 `../README.md`).
 3. 위 "시연용" 명령에 그 주소를 넣어 APK를 만듭니다.
 4. 폰은 USB 디버깅을 켜고 연결합니다. `adb install -r apps/care-app/android/app/build/outputs/apk/debug/app-debug.apk` (또는 APK 파일을 폰으로 보내 설치).
-5. "돌봄노트" 앱을 엽니다. 로그인 화면이 보이면 성공입니다. 안 열리면 폰과 PC가 같은 Wi-Fi인지, PC 방화벽이 5173을 막지 않는지(네트워크가 "공용"이면 막힙니다. 여는 방법은 `../README.md`) 봅니다.
-6. 앱 안의 로그인은 응답 본문(`BODY`) 방식이라 서버의 `WEB_ORIGINS`에 폰 주소를 더하지 않아도 됩니다(근거는 `../README.md`의 "APK 로그인"). 실제 폰 확인은 아직 하지 않았습니다.
+5. **Android 17 이상 폰만:** 설정 → 애플리케이션 → 돌봄노트 → 권한 → **근처 기기**를 허용합니다. Android 17부터는 같은 Wi-Fi의 PC(사설 IP)에 붙으려면 로컬 네트워크 권한(`ACCESS_LOCAL_NETWORK`)이 필요하고, 없으면 `net::ERR_LOCAL_NETWORK_PERMISSION_MISSING`이 뜹니다. 시연(debug) 빌드에만 이 권한을 선언했고(`app/src/debug/AndroidManifest.xml`) 앱이 직접 묻지 않으므로 설정에서 한 번 켭니다. `adb reverse`로 `localhost`를 쓰면 필요 없습니다.
+6. "돌봄노트" 앱을 엽니다. 로그인 화면이 보이면 성공입니다. 안 열리면 폰과 PC가 같은 Wi-Fi인지, PC 방화벽이 5173을 막지 않는지(네트워크가 "공용"이면 막힙니다. 여는 방법은 `../README.md`) 봅니다.
+7. 앱 안의 로그인은 응답 본문(`BODY`) 방식이라 서버의 `WEB_ORIGINS`에 폰 주소를 더하지 않아도 됩니다(근거는 `../README.md`의 "APK 로그인"). 실제 폰(Android 17)에서 Wi-Fi로 로그인 화면이 뜨는 것까지 확인했습니다(2026-12-08).
 
 에뮬레이터는 PC의 `localhost`를 직접 부르지 못합니다. `adb reverse tcp:5173 tcp:5173`을 실행하고 주소를 `http://localhost:5173`으로 만듭니다(`10.0.2.2` 주소는 에뮬레이터에 따라 연결되지 않을 수 있습니다).
 
@@ -77,5 +78,6 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 | `../scripts/android.mjs` | 도구 점검 → 웹 묶음 → `cap sync` → `gradlew assembleDebug` |
 | `app/build.gradle` | `versionName`을 `apps/care-app/package.json`의 `version`에서 읽습니다(웹의 `X-App-Version`과 같은 값) |
 | `app/src/main/AndroidManifest.xml` | 자동 백업을 끕니다(갱신 토큰이 웹뷰 저장소에 들어가므로) |
+| `app/src/debug/AndroidManifest.xml` | 시연(debug) 빌드에만 로컬 네트워크 권한(`ACCESS_LOCAL_NETWORK`)을 더합니다(Android 17) |
 
 앱 아이콘과 시작 화면은 Capacitor 기본 그림입니다. 디자인이 정해지면 바꿉니다.

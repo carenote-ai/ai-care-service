@@ -69,13 +69,30 @@ PC 브라우저  http://localhost:5173 ───────────┐
 
 4. **api와 worker:** 각각 다른 터미널에서 띄웁니다. 워커가 없으면 1차 알림 단계에서 멈춥니다(2차 알림·재확인·119 모의가 안 돕니다).
 
-   ```powershell
-   pnpm --filter @ai-care/api dev
-   ```
+   - **`local:up`이 띄운 api·worker 컨테이너를 먼저 멈춥니다.** `pnpm local:up`은 api(3000)·worker(3001)·dlq-handler 컨테이너도 띄워서 `dev`와 포트가 겹칩니다. 컨테이너는 `NODE_ENV=production`이라 119 접수 함수가 꺼져 있어 시연에 쓰지 않습니다.
 
-   ```powershell
-   pnpm --filter @ai-care/worker dev
-   ```
+     ```powershell
+     docker stop ai-care-local-api-1 ai-care-local-worker-1 ai-care-local-dlq-handler-1
+     ```
+
+   - **시연 프로필(`demo`)을 켭니다.** 저장소의 `config/detection.yaml`은 `profile: operation`(1·2차 60초, 재확인 30초)이고 저장소 값은 바꾸지 않습니다. 저장소 밖에 `profile: demo` 사본을 만들고 api·worker를 띄우는 **두 터미널 모두**에서 `DETECTION_CONFIG_PATH`로 그 사본을 줍니다(1·2차 15초, 재확인 10초). `pnpm --filter`는 패키지 폴더에서 실행되므로 절대 경로로 줍니다.
+
+     ```powershell
+     (Get-Content config/detection.yaml) -replace '^profile: operation', 'profile: demo' | Set-Content "$env:TEMP\detection.demo.yaml" -Encoding utf8
+     ```
+
+     ```powershell
+     $env:DETECTION_CONFIG_PATH = "$env:TEMP\detection.demo.yaml"
+     pnpm --filter @ai-care/api dev
+     ```
+
+     ```powershell
+     $env:DETECTION_CONFIG_PATH = "$env:TEMP\detection.demo.yaml"
+     pnpm --filter @ai-care/worker dev
+     ```
+
+   - 119(모의) 메시지의 접수 내역 링크 주소 `ADMIN_WEB_BASE_URL`은 `infra/local/.env.example`에 로컬 값(`http://localhost:5174`)으로 있습니다. 이 값이 비어 있으면 두 로그에 `관리자 웹 기본 주소가 없어 119 접수 함수를 켜지 않음`이 뜨고 119가 접수되지 않습니다.
+   - 확인: 낙상 뒤 1차 알림에서 2차로 넘어가기까지 약 15초면 시연 프로필입니다(60초면 `operation`).
 
 5. **앱 개발 서버(`--host`, mock 끔):** `--host`가 있어야 같은 Wi-Fi의 폰이 닿습니다. API 주소가 `http://localhost:3000`이 아니면 `DEV_API_PROXY_TARGET`을 바꿉니다.
 
