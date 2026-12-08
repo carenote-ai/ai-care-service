@@ -1,9 +1,11 @@
-import type { ContactViewExtensionResponse, DashboardItem, HomeSummary } from "@ai-care/contracts";
+import type { ContactViewExtensionResponse, DashboardItem, HomeSummary, ReportListQueryInput } from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
 import * as incidents from "./incidents.js";
 import * as recipients from "./recipients.js";
+import * as reports from "./reports.js";
 import * as users from "./users.js";
+import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
 import type {
   ActionRequest,
   ActionResponse,
@@ -23,6 +25,7 @@ import type {
 export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
+export type { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListPage } from "./reports.js";
 export type {
   ActionRequest,
   ActionResponse,
@@ -69,6 +72,12 @@ export interface CareApi {
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
+  /** 보고서 목록 한 쪽(`SW-020`, 커서 방식) */
+  listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
+  /** 보고서 상세(`SW-030`) */
+  getReport(reportId: string): Promise<ReportDetail>;
+  /** 보고서 승인(`SW-030`). 본문 없음. 409는 서버 문구가 담긴 `ApiError` */
+  approveReport(reportId: string): Promise<ReportApprovalResponse>;
 }
 
 /** `session`은 접근 토큰을 쥔 쪽입니다. 로그인·갱신은 토큰 없이, 나머지는 토큰을 싣고 부릅니다. */
@@ -91,5 +100,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
+    listReports: (query) => reports.listReports(authed, query),
+    getReport: (reportId) => reports.getReport(authed, reportId),
+    approveReport: (reportId) => reports.approveReport(authed, reportId),
   };
 }
