@@ -128,21 +128,21 @@ infra/terraform/persistent/
 |---|---|
 | ECR 저장소 `ai-care/{fe,api,worker,dlq-handler,vllm}` | 있음. 태그 불변, 푸시 시 스캔, 최근 20개 유지 |
 | ECR 푸시 역할 `ai-care-github-ecr-push` | 있음(main 브랜치 OIDC, 우리 저장소에만 푸시). Actions Variable `ECR_PUSH_ROLE_ARN`은 아직 없음 |
-| Dockerfile | `backend/api`, `backend/worker`, `backend/dlq-handler` 있음(빌드 컨텍스트는 저장소 루트). **FE는 없음**(#226, 풀스택) |
+| Dockerfile | `backend/api`, `backend/worker`, `backend/dlq-handler`, `apps/Dockerfile`(FE, #226을 12/8 인프라가 가져옴, PR #335). 빌드 컨텍스트는 모두 저장소 루트 |
 | 쓰기용 GitHub App | `DEPLOY_APP_ID`, `DEPLOY_APP_PRIVATE_KEY` 등록됨(12/4) |
 | `ai-care-deploy`의 앱 매니페스트 | **없음**. `manifests/hello`만 있음. 태그를 바꿀 대상이 아직 없음 |
 
 ## 범위
 
-- **2-1 빌드·푸시**: `api`, `worker`, `dlq-handler` 3개. `fe`는 #226에서 Dockerfile이 생기면 목록에 한 줄 더합니다. `vllm`은 외부 이미지 복사본이라 제외(필요할 때 손으로 복사)
+- **2-1 빌드·푸시**: `fe`, `api`, `worker`, `dlq-handler` 4개. `vllm`은 외부 이미지 복사본이라 제외(필요할 때 손으로 복사)
 - **2-2 태그 갱신**: `ai-care-deploy`에 서비스 매니페스트(`manifests/<서비스>/base`, Kustomize `images:`)가 생긴 뒤에 붙입니다. 매니페스트 작성은 이 스펙 밖(gitops)입니다
 
 ## 워크플로 `build.yml` (2-1)
 
 | 항목 | 내용 |
 |---|---|
-| 트리거 | `push` to `main` (경로: `backend/**`, `packages/**`, `config/**`, `pnpm-lock.yaml`, `package.json`, `.github/workflows/build.yml`), `workflow_dispatch` |
-| 대상 결정 | 서비스 3개를 matrix로 돌립니다. 바뀐 경로로 서비스를 골라내지 않고 **3개를 모두 빌드**합니다(공통 패키지 `packages/**` 변경이 모두에 영향을 주고, 골라내는 로직이 틀리면 배포가 빠짐) |
+| 트리거 | `push` to `main`, `workflow_dispatch`(서비스를 골라 또는 전부) |
+| 대상 결정 | **바뀐 서비스만 빌드**합니다(12/4 답변 1번 약속, 무료 플랜 월 2,000분). 첫 job이 `git diff <before>..<sha>`로 서비스를 고르고 matrix로 넘깁니다(새 액션 없이). 서비스별 경로: `fe` = `apps/care-app/**`·`apps/admin-web/**`·`apps/nginx/**`·`apps/Dockerfile`·`packages/ui/**`·`packages/contracts/**`, 백엔드 3개 = `backend/<서비스>/**`·`packages/shared/**`·`packages/contracts/**`·`config/**`. `pnpm-lock.yaml`·루트 `package.json`·`build.yml`이 바뀌면 전부 |
 | 태그 | 커밋 SHA 앞 12자리(`${GITHUB_SHA::12}`). 같은 태그가 이미 있으면(재실행) 푸시를 건너뜀. 태그 불변이라 덮어쓰기는 ECR이 거부 |
 | 빌드 | `docker/build-push-action`, 캐시는 GitHub Actions 캐시(`type=gha`). 플랫폼 `linux/amd64`만(노드가 x86) |
 | 인증 | OIDC → `ECR_PUSH_ROLE_ARN`(main만). 다른 권한 없음 |
@@ -170,7 +170,7 @@ infra/terraform/persistent/
 | 대상 | 방법 |
 |---|---|
 | 권한 | `terraform test`(ECR 푸시 역할에 `*` 액션 없음, Secrets 범위 1개) |
-| 빌드·푸시 | `workflow_dispatch` 1회 → ECR 3개 저장소에 같은 SHA 태그, 스캔 결과 확인 |
+| 빌드·푸시 | `workflow_dispatch` 1회 → ECR 4개 저장소에 같은 SHA 태그, 스캔 결과 확인 |
 | 재실행 | 같은 커밋으로 다시 실행 → 푸시 건너뜀, 성공 |
 | 태그 갱신(2-2) | `hello`로 먼저 시험: 태그 바뀐 커밋이 `ai-care-deploy`에 생기고 ArgoCD가 새 이미지로 바꾸는지 |
 
@@ -184,10 +184,10 @@ infra/terraform/persistent/
 
 - [ ] 이 초안 승인
 - [ ] ECR 푸시 역할 권한 추가 + `terraform test`, 사용자 persistent apply, `ECR_PUSH_ROLE_ARN` 등록
-- [ ] `build.yml` 수동 실행으로 3개 이미지 푸시 확인
+- [ ] `build.yml` 수동 실행으로 4개 이미지 푸시 확인, 한 서비스만 바꾼 병합에서 그 서비스만 빌드되는지 확인
 - [ ] (2-2) 서비스 매니페스트가 생기면 태그 갱신 job 추가, `hello`로 먼저 시험
 
 ## 열린 질문
 
-1. 서비스 매니페스트(`api`·`worker`·`dlq-handler`)를 `ai-care-deploy`에 누가 언제 쓰는지. 추천: 인프라가 이번 주에 `gitops` 작업으로 씀(환경변수·시크릿 목록은 풀스택 확인)
+1. 서비스 매니페스트(`fe`·`api`·`worker`·`dlq-handler`)를 `ai-care-deploy`에 누가 언제 쓰는지. 추천: 인프라가 이번 주에 `gitops` 작업으로 씀(환경변수·시크릿 목록은 풀스택 확인)
 2. PR 검사(3단계)의 Trivy를 이 워크플로 빌드에도 넣을지. 추천: 넣지 않음. ECR 푸시 시 스캔이 이미 돌고, 3단계 PR 검사에서 막습니다
