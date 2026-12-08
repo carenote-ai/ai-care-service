@@ -33,6 +33,10 @@ const SPECS = {
   RECIPIENT_ADDRESS_VIEWED: { group: "대상자", targetType: "RECIPIENT" },
   RECIPIENT_PHONE_REGISTERED: { group: "대상자", targetType: "RECIPIENT" },
   RECIPIENT_PHONE_DISCONNECTED: { group: "대상자", targetType: "RECIPIENT" },
+  // 안부확인 기록 수정·취소(F-VLOG-02 6·7번 "고친 내용은 감사 로그에 남깁니다"). 명세 F-OPS-05 표에 없어 [제안]으로 더했습니다(이슈 #114 PR 본문).
+  // 대상 종류에 안부확인이 없어 대상은 대상자이고, 기록 ID와 바꾼 칸 이름은 `detail`에 넣습니다(값은 넣지 않음).
+  VISIT_LOG_EDITED: { group: "대상자", targetType: "RECIPIENT" },
+  VISIT_LOG_CANCELLED: { group: "대상자", targetType: "RECIPIENT" },
   // 기기
   DEVICE_REGISTERED: { group: "기기", targetType: "DEVICE" },
   DEVICE_TOKEN_REVOKED: { group: "기기", targetType: "DEVICE" },
