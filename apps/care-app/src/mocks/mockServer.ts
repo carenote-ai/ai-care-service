@@ -124,6 +124,8 @@ export interface MockIncident {
   camera: string | null;
   /** 푸시로 알린 사건이면 그 알림 ID(열람 보고의 `notificationId`) */
   notificationId: string | null;
+  /** 사건 상세가 `myNotification`으로 주는, 지금 로그인한 담당자의 체인 알림 ID. 푸시 없이도 알림이 있으면 값이 있습니다. */
+  myNotificationId: string | null;
   isTest: boolean;
   /** 카메라가 여러 대일 때. 없으면 `camera` 한 대 */
   cameras: Array<{ label: string; isTracking: boolean }> | null;
@@ -170,6 +172,8 @@ export interface MockIncidentInit {
   silent?: boolean;
   /** 참이면 `INCIDENT_UPDATED` 대신 푸시(FCM 데이터 메시지)로 알립니다. 알림 ID가 생겨 사건 화면이 열람(`READ`)을 보고할 수 있습니다. */
   push?: boolean;
+  /** 참이면 푸시 없이도 사건 상세가 이 담당자의 체인 알림 ID(`myNotification`)를 줍니다. `push`이면 푸시와 같은 알림 ID를 줍니다. */
+  myNotification?: boolean;
   isTest?: boolean;
   cameras?: Array<{ label: string; isTracking?: boolean }>;
   score?: number | null;
@@ -482,6 +486,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         recipientName: init.recipientName ?? "홍○○",
         camera: init.camera === undefined ? "거실" : init.camera,
         notificationId: init.push ? `30000000-0000-4000-8000-${String(n).padStart(12, "0")}` : null,
+        myNotificationId: init.push ? `30000000-0000-4000-8000-${String(n).padStart(12, "0")}` : init.myNotification ? `31000000-0000-4000-8000-${String(n).padStart(12, "0")}` : null,
         isTest: init.isTest ?? false,
         cameras: init.cameras ? init.cameras.map((c) => ({ label: c.label, isTracking: c.isTracking === true })) : null,
         score: init.score === undefined ? 82 : init.score,
@@ -514,6 +519,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         isAssigned: init.isAssigned ?? true,
       };
       incidentMap.set(incident.id, incident);
+      if (incident.myNotificationId) notificationIncident.set(incident.myNotificationId, incident.id);
       if (init.push) {
         // 푸시(FCM 데이터 메시지)로 알립니다. 사건 ID와 알림 ID만 싣고 이름·주소는 싣지 않습니다(명세 06장 6).
         notificationIncident.set(incident.notificationId!, incident.id);
@@ -636,7 +642,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         assignees: incident.assignees,
         lying: null,
         report: null,
-        myNotification: null,
+        myNotification: incident.myNotificationId ? { id: incident.myNotificationId, step: incident.step } : null,
         myPermissions: {
           canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
           canExtendLive: false,

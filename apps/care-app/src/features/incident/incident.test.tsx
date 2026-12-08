@@ -316,6 +316,39 @@ describe("열람(READ) 보고", () => {
     expect(harness.server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(3);
   });
 
+  it("푸시 없이(라우터 상태 없이) 열어도 사건 상세의 myNotification.id로 READ를 한 번 보낸다", async () => {
+    const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: true });
+    await respond();
+    const notificationId = incident.myNotificationId!;
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId, status: "READ" }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(1);
+  });
+
+  it("라우터 상태의 알림 ID와 myNotification.id가 둘 다 있으면 라우터 상태 값만 보낸다", async () => {
+    const stateId = "30000000-0000-4000-8000-0000000000aa";
+    const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: true }, { state: { notificationId: stateId } });
+    await respond();
+    expect(incident.myNotificationId).not.toBe(stateId);
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId: stateId, status: "READ" }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.notificationEvents).toHaveLength(1);
+  });
+
+  it("긴급 창을 띄운 것만으로는 보내지 않고, 창의 확인하기로 사건 화면에 들어오면 푸시 없이도 보낸다", async () => {
+    const harness = await openApp();
+    let notificationId = "";
+    act(() => void (notificationId = harness.server.incidents.create({ myNotification: true }).myNotificationId!));
+    const dialog = await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(harness.server.notificationEvents).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "확인하기" }));
+    await respond();
+    await waitFor(() => expect(harness.server.notificationEvents).toEqual([{ notificationId, status: "READ" }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(harness.server.notificationEvents).toHaveLength(1);
+  });
+
   it("알림 ID를 모르는 채(주소로 바로 들어옴) 열면 보내지 않는다", async () => {
     const { server } = await openIncident(INCIDENT_SCENARIOS.active);
     await respond();
