@@ -17,7 +17,7 @@ ECR에 올라간 서비스 이미지(`fe`, `api`, `worker`, `dlq-handler`)를 Ar
 | RDS | DB `aicare`, 마스터 `aicare_admin`(비밀은 RDS가 Secrets Manager에 관리). **앱 전용 DB 계정 없음** |
 | Secrets Manager 값 | `api/jwt-key`, `redis/password`, `fcm/service-account`, `seed/accounts`, `pseudonym/hmac-key` 등 **모두 비어 있음**(보관함만) |
 | 개인정보 암호화(KMS) | 앱 코드에 운영 KMS 연결이 아직 없음. API가 운영(`NODE_ENV=production`)에서는 대상자 API를 열지 않음(`backend/api/src/main.ts`). 배포는 막지 않음 |
-| 정기 워커 | 같은 `worker` 이미지가 보고서 큐도 읽음(`report-queue.ts`). 긴급·정기를 배포로 나누는 설정은 아직 없음 |
+| 정기 워커 | 같은 `worker` 이미지가 `S3_BUCKET`이 있으면 보고서 큐도 읽음(`report-queue.ts`). 긴급 큐 처리는 끌 수 없어 긴급·정기를 배포로 나눌 수 없음(열린 질문 2) |
 
 ## 배포 구성
 
@@ -47,7 +47,7 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 | `REDIS_URL` | api, worker | `ai-care/redis/password` → `redis://:<비밀번호>@redis:6379` |
 | `AUTH_JWT_SECRET` | api, worker | `ai-care/api/jwt-key` |
 | `SQS_EMERGENCY_QUEUE_URL`, `SQS_EMERGENCY_DLQ_URL`, `SQS_REPORT_QUEUE_URL` | 각자 | 평문(큐 URL에 계정 ID가 들어가 저장소에 적지 않음 → **열린 질문 3**) |
-| `S3_BUCKET` | api, worker | 평문(버킷 이름에 계정 ID → 열린 질문 3) |
+| `S3_BUCKET` | api | 평문(버킷 이름에 계정 ID → 열린 질문 3). worker에는 넣지 않음(열린 질문 2) |
 | `AWS_REGION`, `NODE_ENV=production`, `LOG_LEVEL=info`, 포트 | 전부 | 매니페스트에 직접 |
 | `WEB_ORIGINS` | api | `https://carenote-ai.cloud,https://admin.carenote-ai.cloud` |
 | `APK_BUCKET_HOST` | fe | 평문(계정 ID → 열린 질문 3) |
@@ -100,5 +100,5 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 ## 열린 질문
 
 1. **앱 DB 계정.** 추천: `db-init`이 `app` 역할을 만들고(마이그레이션이 표를 만들므로 `aicare` DB 스키마 권한), 비밀은 새 보관함 `ai-care/api/db`(Terraform 껍데기 + 사용자가 값). 마스터 계정을 앱에 쓰지 않습니다. 대안: 마이그레이션 Job만 마스터, 앱은 `app` 계정(DML만) — 더 안전하지만 권한 설계가 늘어 12/10 이후로
-2. **정기 워커.** 추천: 이번에는 `worker-emergency` 하나가 보고서 큐도 같이 읽게 둡니다(앱 코드가 지금 그렇게 동작). 긴급·정기 분리는 앱이 큐 선택 설정을 넣은 뒤
+2. **정기 워커.** `worker` 이미지는 긴급 큐 처리가 항상 켜지고, 보고서 큐 처리는 `S3_BUCKET`이 있을 때만 켜집니다. IAM은 `worker-emergency`(긴급 큐만)와 `worker-regular`(보고서 큐·S3·Bedrock·SES)로 나뉘어 있어, 어느 역할로 띄워도 한쪽 큐에서 `AccessDenied`가 납니다. 추천: 이번에는 `worker-emergency`만 `S3_BUCKET` 없이 띄워 보고서 처리를 끕니다. 풀스택에 큐 선택 설정(예: `WORKER_QUEUES=emergency|report`)을 요청하고, 생기면 같은 이미지로 `worker-regular`를 더합니다. 그때까지 운영에서 보고서 생성은 동작하지 않습니다
 3. **계정 ID가 들어간 값**(큐 URL, 버킷 이름, `APK_BUCKET_HOST`). 비밀은 아니지만 저장소에 계정 ID를 적지 않는 규칙이 있습니다. 추천: tf-ephemeral이 아침마다 `app` 네임스페이스에 ConfigMap `aws-endpoints`를 만들어 줍니다(값은 persistent output에서 읽음, 사람 손 입력 없음). 대안: Secrets Manager 보관함에 JSON으로 넣고 ExternalSecret으로 읽기(값을 손으로 넣어야 함)
