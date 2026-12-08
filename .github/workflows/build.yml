@@ -1,0 +1,108 @@
+# 이미지 빌드·ECR 푸시(SPEC-ci 2단계 2-1). main 에 병합되면 바뀐 서비스만 빌드해 커밋 SHA 태그로 올립니다.
+# ai-care-deploy 태그 갱신(2-2)은 서비스 매니페스트가 생긴 뒤 이 파일에 job 을 더합니다.
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      service:
+        description: 빌드할 서비스
+        type: choice
+        options: [all, fe, api, worker, dlq-handler]
+        default: all
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.service }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            if [[ "$INPUT" == all ]]; then s='["fe","api","worker","dlq-handler"]'; else s="[\"$INPUT\"]"; fi
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            s=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" | infra/scripts/changed-services.sh)
+          else
+            # 이전 커밋을 모르면(첫 push·강제 push) 전부
+            s='["fe","api","worker","dlq-handler"]'
+          fi
+          echo "빌드 대상: $s"
+          echo "services=$s" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.ECR_PUSH_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - id: meta
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
+          echo "::add-mask::$registry"
+          tag="${GITHUB_SHA::12}"
+          if [[ "$SERVICE" == fe ]]; then dockerfile=apps/Dockerfile; else dockerfile="backend/$SERVICE/Dockerfile"; fi
+          {
+            echo "image=$registry/ai-care/$SERVICE:$tag"
+            echo "dockerfile=$dockerfile"
+            echo "registry=$registry"
+          } >> "$GITHUB_OUTPUT"
+          # 태그 불변이라 같은 태그가 있으면(재실행) 푸시를 건너뜀
+          if aws ecr describe-images --repository-name "ai-care/$SERVICE" --image-ids imageTag="$tag" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "ai-care/$SERVICE:$tag 이미 있음, 건너뜀"
+          fi
+      - if: steps.meta.outputs.exists != 'true'
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "${{ steps.meta.outputs.registry }}"
+      - if: steps.meta.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: steps.meta.outputs.exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ steps.meta.outputs.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.image }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: 실패 알림
+        if: failure()
+        run: |
+          infra/scripts/discord-notify.sh "🚨 이미지 빌드 실패: ${{ matrix.service }} (${GITHUB_SHA::7})"$'\n'"$RUN_URL"
