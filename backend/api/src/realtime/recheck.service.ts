@@ -66,14 +66,22 @@ export function createRecheckService(deps: RecheckDeps) {
   /**
    * 재확인 요청 번호를 새로 내고 그 대상자의 감지 기기에 `RECHECK_REQUEST`를 보냅니다. 재확인을 시작하는 #105와, 좌표를 거부했을 때의 "새 좌표 요청"이 씁니다.
    * `expectedCurrent`를 주면 그 번호가 지금 번호일 때만 바꿉니다. 끝난 사건이면 null.
+   * `afterChange`는 번호를 바꾼 뒤, 기기에 요청을 보내기 전에 부릅니다. 기기가 요청에 바로 답해도 그 앞의 기록이 이미 있게 하려는 것입니다.
    */
-  async function issueRecheckRequest(input: { incidentId: string; recipientId: string; traceId: string; expectedCurrent?: string }): Promise<string | null> {
+  async function issueRecheckRequest(input: {
+    incidentId: string;
+    recipientId: string;
+    traceId: string;
+    expectedCurrent?: string;
+    afterChange?: () => Promise<unknown>;
+  }): Promise<string | null> {
     const requestId = randomUUID();
     const changed = await repo.setRecheckRequest(db, input.incidentId, requestId, input.expectedCurrent);
     if (!changed) {
       return null;
     }
     await startRecheckJudgment(redis, input.incidentId, requestId, changed.previous);
+    await input.afterChange?.();
     const devices = await repo.findRecipientDevices(db, input.recipientId);
     await modes.publishCommand(
       devices.map((d) => d.id),
@@ -111,10 +119,14 @@ export function createRecheckService(deps: RecheckDeps) {
     }
     let reissuedRequestId: string | null = null;
     if (options.mayReissue && count < RECHECK_REPEAT_REJECTION_COUNT) {
-      reissuedRequestId = await issueRecheckRequest({ incidentId: incident.id, recipientId: incident.recipientId, traceId, expectedCurrent: currentId });
-      if (reissuedRequestId) {
-        await recordIncidentEvent(db, { incidentId: incident.id, kind: "RECHECK_DATA_REJECTED", detail: { reason, deviceId: device.id } });
-      }
+      // 거부 이력은 새 요청을 기기에 보내기 전에 남깁니다. 요청을 보낸 뒤에 남기면, 요청을 받은 쪽이 이력을 읽을 때 아직 없을 수 있습니다(#101).
+      reissuedRequestId = await issueRecheckRequest({
+        incidentId: incident.id,
+        recipientId: incident.recipientId,
+        traceId,
+        expectedCurrent: currentId,
+        afterChange: () => recordIncidentEvent(db, { incidentId: incident.id, kind: "RECHECK_DATA_REJECTED", detail: { reason, deviceId: device.id } }),
+      });
     }
     logger.warn("재확인 좌표를 받지 않음", { traceId, incidentId: incident.id, deviceId: device.id, reason, rejectionCount: count });
     return { kind: "REJECTED", reason, reissuedRequestId };
