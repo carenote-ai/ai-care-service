@@ -134,6 +134,7 @@ USB 케이블로 연결한 폰과 에뮬레이터는 Wi-Fi 대신 `adb reverse t
 - ②가 "준비됐습니다"와 폰 주소를 보여 줄 때까지 1~2분 걸립니다(공통 패키지 빌드).
 - ③은 재확인이 끝날 때까지 끄지 않습니다. 중간에 끄면 119가 나가지 않습니다.
 - 체인 시간은 [`demo-timings.env`](demo-timings.env)에서 바꿉니다(기본 10초씩: 낙상 → 약 10초 2차 → 약 30초 119). 저장소의 `config/detection.yaml`은 바꾸지 않습니다.
+- 낙상은 몇 번이든 보낼 수 있습니다. 실제 설정은 같은 대상자의 자동 119를 하루 5건으로 막아(보안 SR-12) 6번째부터 "119 보류"(1·2차 동시 알림 → 5분 뒤 재확인)로 바뀌므로, 시연 사본에서만 이 상한을 `demo-timings.env`의 `EMERGENCY_CALL_MAX_PER_DAY`·`SYSTEM_CALL_MAX_COUNT`(1000)로 올립니다. ② 화면의 "119 상한" 줄로 확인합니다.
 - 로그: `$TMPDIR/carenote-demo-logs/{api,worker,app,heartbeat}.log`
 - Discord 없이 확인하려면 `tools/demo/demo-up.sh --console`(119를 worker 로그에만 남김).
 
