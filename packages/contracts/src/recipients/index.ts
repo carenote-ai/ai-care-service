@@ -7,12 +7,13 @@
 // - `onlineDeviceCount`(켜져 있는 감지 폰 수. F-RCP-02 3번 경고용), `isAlertReachable`("수신 가능", F-RCP-03 5번).
 // - 응답을 역할별로 나눈 `RecipientListItem`(목록)·`RecipientDetail`(담당자·관리자)·`RecipientAdminDetail`(관리자). 필드는 허용 목록으로 고릅니다.
 //
-// 넣지 않은 것: 보호자 응답(`GD`, 연결된 대상자의 제한 필드와 `agency`, F-RCP-05), `view=dashboard`(8-4, `DashboardItem`),
+// 보호자 범위 목록 항목 `GuardianRecipientListItem`은 #146(보호자 홈 `GD-010`)이 더했습니다. 보호자의 상세 응답은 #120에 남깁니다.
+// 넣지 않은 것: 보호자 상세 응답(`GET /recipients/{recipientId}`, F-RCP-05), `view=dashboard`(8-4, `DashboardItem`),
 // `view=offline-cache`(#123), 활동 요약(`/activity`), 대상자 폰 등록 코드(F-AUTH-11), 보호자 초대(F-RCP-04).
 // 대리 동의와 서비스를 끝낸 대상자의 자료 보관은 정하지 않았습니다(부록 B 69번). 동의일 입력만 받습니다.
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, TimeOfDay, Uuid } from "../common.js";
-import { BenefitType, CareGroup, RecipientStatus, Role } from "../enums/index.js";
+import { BenefitType, CareGroup, IncidentType, RecipientStatus, Role } from "../enums/index.js";
 
 // ── 입력 항목 (F-RCP-02 표) ──
 
@@ -132,6 +133,29 @@ export const RecipientListItem = z.looseObject({
   addressCheckRequiredAt: DateTime.nullable(),
 });
 export type RecipientListItem = z.infer<typeof RecipientListItem>;
+
+/**
+ * 보호자 범위 `GET /recipients`의 `data[]` 한 항목 (보호자 홈 `GD-010`, F-MON-03, 이슈 #146). 연결된(`unlinked_at IS NULL`) 운영 중 대상자만 나옵니다.
+ * 필드는 아래 허용 목록뿐입니다. 의심 점수·감지 근거·기기 상태·주소·생년월일·비상연락망·담당자 개인 전화번호는 싣지 않습니다.
+ * - `phone`: 연결된 대상자의 전화번호(F-RCP-05 3번). 없으면 `null`이고 화면은 "전화 걸기"를 숨깁니다.
+ * - `condition`: 화면의 "정상"·"확인 필요". 대상자 운영 상태(`status`)와 헷갈리지 않게 이름을 나눴습니다. 진행 중인 사건이 있으면 `CHECK_NEEDED`입니다.
+ * - `activeIncident`: 진행 중인 사건 요약. 대상자의 `is_guardian_alert_enabled`가 `false`이면 사건이 있어도 `null`입니다(부록 B 63번).
+ * - `lastReportDeliveredAt`: 이 보호자에게 전달된 보호자용 보고서 가운데 가장 최근 전달 시각. 없으면 `null`.
+ * - `agency`: 대상자 소속 기관의 이름과 대표 전화(`agencies.phone`, G-90). 담당자 개인 번호가 아닙니다.
+ */
+export const GuardianCondition = z.enum(["NORMAL", "CHECK_NEEDED"]);
+export type GuardianCondition = z.infer<typeof GuardianCondition>;
+
+export const GuardianRecipientListItem = z.strictObject({
+  id: Uuid,
+  name: z.string(),
+  phone: z.string().nullable(),
+  condition: GuardianCondition,
+  activeIncident: z.strictObject({ id: Uuid, type: IncidentType, detectedAt: DateTime }).nullable(),
+  lastReportDeliveredAt: DateTime.nullable(),
+  agency: z.strictObject({ name: z.string(), phone: z.string() }),
+});
+export type GuardianRecipientListItem = z.infer<typeof GuardianRecipientListItem>;
 
 /**
  * 상세 `GET /recipients/{recipientId}` (배정된 담당자·관리자). 전화번호는 배정된 담당자에게도 평소에 보여 줍니다(01장 3).

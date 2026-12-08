@@ -5,6 +5,7 @@ import { without } from "../test-helpers.js";
 import { UserListItem, UserListQuery } from "../users/index.js";
 import {
   ActivationMissing,
+  GuardianRecipientListItem,
   RecipientActivationNotReadyDetails,
   RecipientAdminDetail,
   RecipientAssignment,
@@ -268,5 +269,42 @@ describe("오류 details (F-RCP-02·03)", () => {
   it("ASSIGNMENT_CONFLICT·USER_HAS_ALERT_ASSIGNMENT은 409다", () => {
     expect(ERRORS.ASSIGNMENT_CONFLICT.httpStatus).toBe(409);
     expect(ERRORS.USER_HAS_ALERT_ASSIGNMENT.httpStatus).toBe(409);
+  });
+});
+
+const GUARDIAN_ITEM_ID = "11111111-1111-4111-8111-111111111111";
+const guardianBase = {
+  id: GUARDIAN_ITEM_ID,
+  name: "가상대상자01",
+  phone: null,
+  condition: "NORMAL",
+  activeIncident: null,
+  lastReportDeliveredAt: null,
+  agency: { name: "테스트 기관", phone: "02-000-0000" },
+};
+
+describe("GuardianRecipientListItem (보호자 범위 목록 항목)", () => {
+  it("허용 목록 키만 받는다", () => {
+    expect(GuardianRecipientListItem.safeParse(guardianBase).success).toBe(true);
+    expect(Object.keys(GuardianRecipientListItem.shape).sort()).toEqual(
+      ["activeIncident", "agency", "condition", "id", "lastReportDeliveredAt", "name", "phone"],
+    );
+  });
+
+  it("진행 중 사건은 id·type·detectedAt만 갖는다", () => {
+    const withIncident = { ...guardianBase, condition: "CHECK_NEEDED", activeIncident: { id: GUARDIAN_ITEM_ID, type: "FALL", detectedAt: "2026-12-09T10:00:00+09:00" } };
+    expect(GuardianRecipientListItem.safeParse(withIncident).success).toBe(true);
+    const leaked = { ...withIncident, activeIncident: { ...withIncident.activeIncident, score: 0.9 } };
+    expect(GuardianRecipientListItem.safeParse(leaked).success).toBe(false);
+  });
+
+  it("점수·기기 상태·주소·담당자 전화번호 같은 키가 끼면 거부한다", () => {
+    for (const extra of ["suspicionScore", "devices", "addressRegion", "assigneePhone", "birthDate"]) {
+      expect(GuardianRecipientListItem.safeParse({ ...guardianBase, [extra]: 1 }).success, extra).toBe(false);
+    }
+  });
+
+  it("condition은 NORMAL·CHECK_NEEDED만 받는다", () => {
+    expect(GuardianRecipientListItem.safeParse({ ...guardianBase, condition: "ACTIVE" }).success).toBe(false);
   });
 });
