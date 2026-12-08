@@ -13,7 +13,18 @@ import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js"
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
 import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationResponse } from "./documents/index.js";
 import { DocumentExtractPayload } from "./messages/sqs.js";
-import { VISIT_LOG_SCHEMA_VERSION, VisitLogFields } from "./visit-log/index.js";
+import {
+  VISIT_LOG_SCHEMA_VERSION,
+  VisitLogCancellationResponse,
+  VisitLogConfirmationRequest,
+  VisitLogCreateRequest,
+  VisitLogDetail,
+  VisitLogDuplicateDetails,
+  VisitLogFields,
+  VisitLogSaveResponse,
+  VisitLogSchemaResponse,
+  VisitLogUpdateRequest,
+} from "./visit-log/index.js";
 import {
   RecipientAdminDetail,
   RecipientAssignment,
@@ -63,6 +74,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "document-upload-response": DocumentUploadResponse,
   "document-detail-response": DocumentDetailResponse,
   "visit-log-confirmation-response": VisitLogConfirmationResponse,
+  "visit-log-confirmation-request": VisitLogConfirmationRequest,
+  "visit-log-create-request": VisitLogCreateRequest,
+  "visit-log-update-request": VisitLogUpdateRequest,
+  "visit-log-save-response": VisitLogSaveResponse,
+  "visit-log-detail": VisitLogDetail,
+  "visit-log-cancellation-response": VisitLogCancellationResponse,
+  "visit-log-duplicate-details": VisitLogDuplicateDetails,
+  "visit-log-schema-response": VisitLogSchemaResponse,
   "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,

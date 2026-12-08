@@ -1,0 +1,233 @@
+{
+  "$id": "ai-care/contracts/visit-log-schema-response.schema.json",
+  "title": "visit-log-schema-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string"
+    },
+    "jsonSchema": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "visitDate",
+              "startTime",
+              "endTime",
+              "serviceType",
+              "health",
+              "mealStatus",
+              "mealCount",
+              "medication",
+              "emotion",
+              "specialNote",
+              "memo",
+              "temperatureC",
+              "systolicBp",
+              "diastolicBp",
+              "fallRiskEnv",
+              "fireHeating",
+              "cameraStatus",
+              "callResult",
+              "missedCallCount",
+              "voiceAbnormality",
+              "addressConfirmed"
+            ]
+          },
+          "choices": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serviceType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "VISIT",
+                  "PHONE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isAlwaysRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "choices",
+          "serviceType",
+          "isAlwaysRequired"
+        ]
+      }
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "alwaysRequired": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "visitDate",
+              "startTime",
+              "endTime",
+              "serviceType",
+              "health",
+              "mealStatus",
+              "mealCount",
+              "medication",
+              "emotion",
+              "specialNote",
+              "memo",
+              "temperatureC",
+              "systolicBp",
+              "diastolicBp",
+              "fallRiskEnv",
+              "fireHeating",
+              "cameraStatus",
+              "callResult",
+              "missedCallCount",
+              "voiceAbnormality",
+              "addressConfirmed"
+            ]
+          }
+        },
+        "requiredUnlessMissedCall": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "visitDate",
+              "startTime",
+              "endTime",
+              "serviceType",
+              "health",
+              "mealStatus",
+              "mealCount",
+              "medication",
+              "emotion",
+              "specialNote",
+              "memo",
+              "temperatureC",
+              "systolicBp",
+              "diastolicBp",
+              "fallRiskEnv",
+              "fireHeating",
+              "cameraStatus",
+              "callResult",
+              "missedCallCount",
+              "voiceAbnormality",
+              "addressConfirmed"
+            ]
+          }
+        },
+        "visitOnly": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "visitDate",
+              "startTime",
+              "endTime",
+              "serviceType",
+              "health",
+              "mealStatus",
+              "mealCount",
+              "medication",
+              "emotion",
+              "specialNote",
+              "memo",
+              "temperatureC",
+              "systolicBp",
+              "diastolicBp",
+              "fallRiskEnv",
+              "fireHeating",
+              "cameraStatus",
+              "callResult",
+              "missedCallCount",
+              "voiceAbnormality",
+              "addressConfirmed"
+            ]
+          }
+        },
+        "phoneOnly": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "visitDate",
+              "startTime",
+              "endTime",
+              "serviceType",
+              "health",
+              "mealStatus",
+              "mealCount",
+              "medication",
+              "emotion",
+              "specialNote",
+              "memo",
+              "temperatureC",
+              "systolicBp",
+              "diastolicBp",
+              "fallRiskEnv",
+              "fireHeating",
+              "cameraStatus",
+              "callResult",
+              "missedCallCount",
+              "voiceAbnormality",
+              "addressConfirmed"
+            ]
+          }
+        },
+        "memoMaxLength": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "backdateDays": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "alwaysRequired",
+        "requiredUnlessMissedCall",
+        "visitOnly",
+        "phoneOnly",
+        "memoMaxLength",
+        "backdateDays"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "jsonSchema",
+    "fields",
+    "rules"
+  ]
+}

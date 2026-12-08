@@ -1,0 +1,26 @@
+{
+  "$id": "ai-care/contracts/visit-log-confirmation-request.schema.json",
+  "title": "visit-log-confirmation-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "duplicateResolution": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "KEEP_EXISTING",
+            "REPLACE",
+            "KEEP_BOTH"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "duplicateResolution"
+  ]
+}

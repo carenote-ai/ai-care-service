@@ -46,7 +46,7 @@ describe("문서 API 응답 (F-VLOG-03, 06장 3-7)", () => {
   });
 
   it("확인 완료 응답은 `CONFIRMED`만 준다", () => {
-    const data = { visitLogId: randomUUID(), status: "CONFIRMED", confirmedAt: "2026-12-09T10:00:00+09:00" };
+    const data = { visitLogId: randomUUID(), status: "CONFIRMED", confirmedAt: "2026-12-09T10:00:00+09:00", duplicateResolution: null, supersededVisitLogId: null, discardedVisitLogId: null };
     expect(VisitLogConfirmationResponse.parse(data)).toEqual(data);
     expect(VisitLogConfirmationResponse.safeParse({ ...data, status: "DRAFT" }).success).toBe(false);
   });

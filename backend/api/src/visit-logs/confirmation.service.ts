@@ -66,7 +66,7 @@ export function createConfirmationService(deps: ConfirmationDeps) {
       throw appErrorOf("REPORT_STATUS_CONFLICT", { status: "CHANGED" }, "이미 확인했거나 취소된 기록입니다.");
     }
     logger.info("안부확인 기록 확인 완료", { traceId, visitLogId });
-    return { visitLogId, status: "CONFIRMED", confirmedAt: done.confirmedAt.toISOString() };
+    return { visitLogId, status: "CONFIRMED", confirmedAt: done.confirmedAt.toISOString(), duplicateResolution: null, supersededVisitLogId: null, discardedVisitLogId: null };
   }
 
   return { confirm };

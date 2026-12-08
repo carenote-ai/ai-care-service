@@ -176,7 +176,7 @@ export function createMockDocuments(deps: MockDocumentDeps) {
       doc.confirmedAt = deps.now().toISOString();
       state.confirmed.push(visitLogId);
     }
-    return deps.ok({ visitLogId, status: "CONFIRMED", confirmedAt: doc.confirmedAt });
+    return deps.ok({ visitLogId, status: "CONFIRMED", confirmedAt: doc.confirmedAt, duplicateResolution: null, supersededVisitLogId: null, discardedVisitLogId: null });
   }
 
   /** `/api/v1` 뒤 경로를 받아 문서 API면 응답을, 아니면 `null`을 돌려줍니다. */
