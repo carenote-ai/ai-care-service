@@ -383,6 +383,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
         assignees: assignees.flatMap((a) => (a.order === 1 || a.order === 2 ? [{ order: a.order, name: a.name }] : [])),
         lying: lyingOf(incident.features),
         report: report ? { id: report.id, status: report.status } : null,
+        myNotification: null, // 값은 #314 기능 PR이 채웁니다. 이 PR은 계약만 바꿉니다.
         myPermissions: {
           canAct: access.canAct,
           // 실시간 열람 연장은 #182가 채웁니다. 이 이슈에서는 자리만 두고 거짓으로 돌려줍니다.
