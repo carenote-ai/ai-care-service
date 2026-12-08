@@ -12,6 +12,7 @@ import {
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
+import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
@@ -88,6 +89,11 @@ const emergencyCall = createEmergencyCallFromEnv({
   gate: createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated: realtime.incidentUpdated }),
 });
 emergencyEscalation.set(emergencyCall);
+// PDF 업로드(#152). 로그인 서명 키와 S3 `data` 버킷 이름이 있을 때만 엽니다.
+const documentStorage = env.AUTH_JWT_SECRET && process.env.S3_BUCKET ? createS3DocumentStorage(process.env) : null;
+if (!documentStorage) {
+  logger.warn("서명 키나 S3 버킷 설정이 없어 문서 API를 열지 않습니다", { key: "S3_BUCKET" });
+}
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -144,6 +150,11 @@ const app = await buildApp({
         incidentUpdated: realtime.hooks.incidentUpdated,
       }
     : undefined,
+  documents:
+    env.AUTH_JWT_SECRET && documentStorage
+      ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }
+      : undefined,
+  visitLogs: env.AUTH_JWT_SECRET ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {

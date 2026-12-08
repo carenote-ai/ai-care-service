@@ -1,0 +1,144 @@
+import { z } from "zod";
+
+// LLM 호출 (결정 002, 이슈 #152 중간발표 범위 5번). 코드는 두 가지뿐입니다.
+//  - OpenAI 형식 클라이언트 하나: LiteLLM 프록시든 로컬 Ollama(OpenAI 호환 주소)든 같은 코드로 부르고 환경변수만 다릅니다.
+//  - 가짜 구현(`LLM_PROVIDER=mock`): 규칙으로 답하는 시험·개발용입니다.
+// 제공자별 분기는 만들지 않습니다. 프롬프트·응답 본문은 로그에 남기지 않습니다(가이드 4).
+
+/** 어떤 일을 시키는지. 가짜 구현이 일에 맞는 답을 고르는 데만 쓰고 서버로는 보내지 않습니다. */
+export type LlmTask = "DOCUMENT_EXTRACT" | "DAILY_REPORT";
+
+export interface LlmRequest {
+  task: LlmTask;
+  system: string;
+  user: string;
+}
+
+export interface LlmClient {
+  /** `documents.model_name`·`reports.model_name`에 남기는 이름 */
+  readonly modelName: string;
+  /** 응답 글자(JSON 문자열)를 돌려줍니다. 시간 안에 못 받거나 오류면 `LlmError`를 던집니다. */
+  complete(request: LlmRequest): Promise<string>;
+}
+
+/** 오류의 종류만 담습니다. 응답 본문과 주소는 적지 않습니다. */
+export class LlmError extends Error {
+  constructor(readonly kind: "TIMEOUT" | "HTTP" | "NETWORK" | "EMPTY") {
+    super(kind);
+    this.name = "LlmError";
+  }
+}
+
+export interface OpenAiLlmOptions {
+  /** 예: `http://localhost:11434/v1` (Ollama), LiteLLM 프록시 주소. 끝의 `/chat/completions`는 이 코드가 붙입니다. */
+  baseUrl: string;
+  model: string;
+  /** LiteLLM 등이 요구할 때만. 로컬 Ollama는 없어도 됩니다. */
+  apiKey?: string;
+  /** `report.llm_timeout_sec` */
+  timeoutSec: number;
+  fetchImpl?: typeof fetch;
+}
+
+const completionSchema = z.object({
+  choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
+});
+
+export function createOpenAiLlm(options: OpenAiLlmOptions): LlmClient {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const url = `${options.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  return {
+    modelName: options.model,
+    async complete(request) {
+      let response: Response;
+      try {
+        response = await fetchImpl(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}) },
+          body: JSON.stringify({
+            model: options.model,
+            temperature: 0,
+            stream: false,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: request.system },
+              { role: "user", content: request.user },
+            ],
+          }),
+          signal: AbortSignal.timeout(options.timeoutSec * 1000),
+        });
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        throw new LlmError(name === "TimeoutError" || name === "AbortError" ? "TIMEOUT" : "NETWORK");
+      }
+      if (!response.ok) {
+        throw new LlmError("HTTP");
+      }
+      const parsed = completionSchema.safeParse(await response.json().catch(() => null));
+      const content = parsed.success ? parsed.data.choices[0]?.message.content : null;
+      if (!content || content.trim() === "") {
+        throw new LlmError("EMPTY");
+      }
+      return content;
+    },
+  };
+}
+
+/** 가짜 구현. `responders`에 일별로 답하는 함수를 넣습니다. 없는 일은 `EMPTY`로 실패합니다. */
+export function createMockLlm(responders: Partial<Record<LlmTask, (request: LlmRequest) => string>>, modelName = "mock"): LlmClient {
+  return {
+    modelName,
+    async complete(request) {
+      const respond = responders[request.task];
+      if (!respond) {
+        throw new LlmError("EMPTY");
+      }
+      return respond(request);
+    },
+  };
+}
+
+/** 모든 일에서 실패하는 클라이언트(시험용). */
+export function createFailingLlm(): LlmClient {
+  return {
+    modelName: "failing",
+    async complete() {
+      throw new LlmError("NETWORK");
+    },
+  };
+}
+
+const envSchema = z.object({
+  LLM_PROVIDER: z.string().optional(),
+  LLM_BASE_URL: z.string().optional(),
+  LLM_MODEL: z.string().optional(),
+  LLM_API_KEY: z.string().optional(),
+});
+
+/**
+ * 환경변수로 클라이언트를 고릅니다. `LLM_PROVIDER`가 `mock`이면 가짜 구현, 비어 있으면 `null`(LLM 꺼짐 → 추출은 `FAILED`와 원문 텍스트로 끝남),
+ * 그 밖의 값(`ollama`, `litellm` 등)은 모두 OpenAI 형식 클라이언트이고 `LLM_BASE_URL`·`LLM_MODEL`이 있어야 합니다.
+ * 값이 모자라면 `null`로 두어 LLM이 꺼진 것으로 다룹니다(서버가 못 켜지는 것보다 직접 입력으로 이어지는 편이 낫습니다).
+ */
+export function createLlmFromEnv(
+  source: NodeJS.ProcessEnv,
+  options: { timeoutSec: number; mockResponders: Partial<Record<LlmTask, (request: LlmRequest) => string>> },
+): LlmClient | null {
+  const env = envSchema.parse(source);
+  const provider = env.LLM_PROVIDER?.trim() ?? "";
+  if (provider === "") {
+    return null;
+  }
+  if (provider === "mock") {
+    return createMockLlm(options.mockResponders);
+  }
+  if (!env.LLM_BASE_URL?.trim() || !env.LLM_MODEL?.trim()) {
+    return null;
+  }
+  return createOpenAiLlm({
+    baseUrl: env.LLM_BASE_URL.trim(),
+    model: env.LLM_MODEL.trim(),
+    timeoutSec: options.timeoutSec,
+    ...(env.LLM_API_KEY?.trim() ? { apiKey: env.LLM_API_KEY.trim() } : {}),
+  });
+}

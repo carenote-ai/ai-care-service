@@ -1,0 +1,201 @@
+import { DocumentExtractPayload, VISIT_LOG_SCHEMA_VERSION, type DocumentReview } from "@ai-care/contracts";
+import { and, eq, inArray } from "drizzle-orm";
+import * as schema from "../db/schema/index.js";
+import type { Logger } from "../logger.js";
+import type { MessageHandler } from "../queue/consumer.js";
+import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
+import { extractWithRetry, type ExtractedRecord } from "./extraction.js";
+import type { LlmClient } from "./llm.js";
+import { readPdfText } from "./pdf.js";
+import { aliasesFor, containsAnyName, maskLabeledNames, replaceNames } from "./pseudonymize.js";
+import { documentKeys, type DocumentStorage } from "./storage.js";
+
+// `DOCUMENT_EXTRACT` 처리 (명세 04 F-VLOG-03 5~7번, 이슈 #152 중간발표 범위 4번).
+// 순서: `EXTRACTING` → `unpdf`로 글자 추출 → 등록된 이름을 가명으로 바꿈 → LLM → `VisitLogFields`로 검증, 실패하면 한 번 더 →
+// 성공이면 `visit_logs` `DRAFT`(AI 추출값과 최종값을 함께 저장)와 `EXTRACTED`, 실패면 `FAILED`와 원문 텍스트.
+// LLM이 꺼져 있어도 업로드는 `FAILED`와 원문 텍스트로 끝나 직접 입력으로 이어집니다. `DOCUMENT_EXTRACTED` 푸시는 #85가 생길 때까지 보내지 않습니다(앱이 문서 상태를 다시 받아 압니다).
+
+const { documents, recipients, users, visitLogs } = schema;
+
+export const FAIL_REASONS = {
+  LLM_OFF: "자동 추출을 쓸 수 없습니다. 아래 원문을 보고 직접 입력해 주세요.",
+  LLM_ERROR: "자동 추출에 실패했습니다. 아래 원문을 보고 직접 입력해 주세요.",
+  INVALID_OUTPUT: "자동 추출 결과를 정리하지 못했습니다. 아래 원문을 보고 직접 입력해 주세요.",
+  NO_DATE: "문서에서 날짜를 읽지 못했습니다. 아래 원문을 보고 직접 입력해 주세요.",
+  UNREADABLE: "PDF를 읽지 못했습니다. 직접 입력해 주세요.",
+} as const;
+export type FailReasonCode = keyof typeof FAIL_REASONS;
+
+export type ExtractOutcome =
+  | { kind: "SKIP" }
+  | { kind: "FAILED"; documentId: string; reason: FailReasonCode; pageCount: number | null; hasText: boolean; modelName: string | null }
+  | {
+      kind: "EXTRACTED";
+      documentId: string;
+      recipientId: string;
+      careWorkerId: string;
+      pageCount: number;
+      modelName: string;
+      record: ExtractedRecord;
+      review: DocumentReview;
+      visitDate: string;
+    };
+
+export interface DocumentExtractDeps {
+  db: OutboxDatabase;
+  storage: DocumentStorage;
+  /** `null`이면 LLM이 꺼진 것으로 보고 `FAILED`와 원문 텍스트로 끝냅니다. */
+  llm: LlmClient | null;
+  logger: Logger;
+}
+
+/** LLM 요청에 들어가는 글에서 이름을 바꾼 뒤에도 이름이 남았는지 보는 마지막 확인과, 요청 본문을 시험이 볼 수 있게 하는 자리는 `llm`입니다. */
+export function createDocumentExtractHandler(deps: DocumentExtractDeps): MessageHandler<ExtractOutcome, void> {
+  const { db, storage, llm, logger } = deps;
+
+  async function execute(message: Parameters<MessageHandler<ExtractOutcome>["execute"]>[0]): Promise<ExtractOutcome> {
+    const payload = DocumentExtractPayload.safeParse(message.payload);
+    if (!payload.success) {
+      return { kind: "SKIP" };
+    }
+    const documentId = payload.data.documentId;
+    const [row] = await db
+      .select({
+        status: documents.status,
+        storageKey: documents.storageKey,
+        recipientId: documents.recipientId,
+        uploadedBy: documents.uploadedBy,
+        recipientName: recipients.name,
+        careWorkerName: users.name,
+      })
+      .from(documents)
+      .innerJoin(recipients, eq(recipients.id, documents.recipientId))
+      .innerJoin(users, eq(users.id, documents.uploadedBy))
+      .where(eq(documents.id, documentId))
+      .limit(1);
+    if (!row || (row.status !== "UPLOADED" && row.status !== "EXTRACTING")) {
+      logger.info("처리할 문서가 아니라 건너뜀", { traceId: message.traceId, documentId });
+      return { kind: "SKIP" };
+    }
+    // 조건부 업데이트: 올린 직후(`UPLOADED`)이거나 이전 처리가 도중에 끊겨 다시 받은(`EXTRACTING`) 때만 시작합니다.
+    await db
+      .update(documents)
+      .set({ status: "EXTRACTING" })
+      .where(and(eq(documents.id, documentId), inArray(documents.status, ["UPLOADED", "EXTRACTING"])));
+
+    // 저장소를 못 읽는 것은 다시 시도할 일이라 던집니다(메시지가 다시 보임). PDF 안의 문제만 `FAILED`로 끝냅니다.
+    const bytes = await storage.get(row.storageKey);
+    let text: string;
+    let pageCount: number;
+    try {
+      ({ text, pageCount } = await readPdfText(bytes));
+    } catch {
+      return { kind: "FAILED", documentId, reason: "UNREADABLE", pageCount: null, hasText: false, modelName: llm?.modelName ?? null };
+    }
+    await storage.put(documentKeys.text(documentId), text, "text/plain; charset=utf-8");
+    const failed = (reason: FailReasonCode): ExtractOutcome => ({
+      kind: "FAILED",
+      documentId,
+      reason,
+      pageCount,
+      hasText: true,
+      modelName: llm?.modelName ?? null,
+    });
+
+    if (!llm) {
+      return failed("LLM_OFF");
+    }
+    const aliases = aliasesFor({ recipientName: row.recipientName, careWorkerName: row.careWorkerName });
+    const pseudonymized = maskLabeledNames(replaceNames(text, aliases));
+    if (containsAnyName(pseudonymized, aliases)) {
+      // 바꾸고도 이름이 남았다면 보내지 않습니다(로그에는 이름을 적지 않음).
+      logger.error("이름을 바꾼 뒤에도 이름이 남아 LLM에 보내지 않음", { traceId: message.traceId, documentId });
+      return failed("INVALID_OUTPUT");
+    }
+    const result = await extractWithRetry(llm, pseudonymized);
+    if (!result.ok) {
+      logger.warn("추출 실패", { traceId: message.traceId, documentId, reason: result.reason });
+      return failed(result.reason);
+    }
+    const { record, review } = result.output;
+    if (record.visitDate === null) {
+      return failed("NO_DATE");
+    }
+    const [recipient] = await db.select({ code: recipients.recipientCode }).from(recipients).where(eq(recipients.id, row.recipientId)).limit(1);
+    return {
+      kind: "EXTRACTED",
+      documentId,
+      recipientId: row.recipientId,
+      careWorkerId: row.uploadedBy,
+      pageCount,
+      modelName: llm.modelName,
+      record,
+      // 문서 속 대상자 번호가 선택한 대상자와 다르면 경고로 올립니다(G-93). 번호를 못 읽었으면 다르다고 보지 않습니다.
+      review: { ...review, isRecipientCodeMismatch: record.recipientCode !== null && record.recipientCode !== recipient?.code },
+      visitDate: record.visitDate,
+    };
+  }
+
+  async function commit(tx: DbExecutor, _message: unknown, outcome: ExtractOutcome): Promise<void> {
+    if (outcome.kind === "SKIP") {
+      return;
+    }
+    // 같은 문서를 다른 처리가 먼저 끝냈으면(바뀐 행 0) 기록을 만들지 않습니다.
+    if (outcome.kind === "FAILED") {
+      await tx
+        .update(documents)
+        .set({
+          status: "FAILED",
+          failReason: FAIL_REASONS[outcome.reason],
+          pageCount: outcome.pageCount,
+          modelName: outcome.modelName,
+          ...(outcome.hasText ? { textStorageKey: documentKeys.text(outcome.documentId) } : {}),
+        })
+        .where(and(eq(documents.id, outcome.documentId), eq(documents.status, "EXTRACTING")));
+      return;
+    }
+    const { record } = outcome;
+    const updated = await tx
+      .update(documents)
+      .set({ status: "EXTRACTED", pageCount: outcome.pageCount, modelName: outcome.modelName, textStorageKey: documentKeys.text(outcome.documentId) })
+      .where(and(eq(documents.id, outcome.documentId), eq(documents.status, "EXTRACTING")))
+      .returning({ id: documents.id });
+    if (updated.length === 0) {
+      return;
+    }
+    await tx.insert(visitLogs).values({
+      recipientId: outcome.recipientId,
+      careWorkerId: outcome.careWorkerId,
+      schemaVersion: VISIT_LOG_SCHEMA_VERSION,
+      status: "DRAFT",
+      source: "PDF",
+      documentId: outcome.documentId,
+      visitDate: outcome.visitDate,
+      startTime: record.startTime,
+      endTime: record.endTime,
+      serviceType: record.serviceType,
+      health: record.health,
+      mealStatus: record.mealStatus,
+      mealCount: record.mealCount,
+      medication: record.medication,
+      emotion: record.emotion,
+      specialNote: record.specialNote,
+      memo: record.memo,
+      temperatureC: record.temperatureC,
+      systolicBp: record.systolicBp,
+      diastolicBp: record.diastolicBp,
+      fallRiskEnv: record.fallRiskEnv,
+      fireHeating: record.fireHeating,
+      cameraStatus: record.cameraStatus,
+      callResult: record.callResult,
+      missedCallCount: record.missedCallCount,
+      voiceAbnormality: record.voiceAbnormality,
+      addressConfirmed: record.addressConfirmed ?? null,
+      // AI가 추출한 원래 값(사람이 고치기 전)과 누락·확인 필요 목록을 함께 저장합니다.
+      extractedValues: record,
+      review: outcome.review,
+    });
+  }
+
+  return { execute, commit };
+}
