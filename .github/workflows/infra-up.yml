@@ -39,7 +39,11 @@ jobs:
         with:
           terraform_version: 1.17.2
           terraform_wrapper: false
-      - run: terraform -chdir=infra/terraform/ephemeral init -input=false
+      - run: |
+          # state 버킷 이름에 계정 ID가 들어가 코드에 적지 않고 실행 중에 만듭니다(versions.tf 부분 backend 설정)
+          account=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::$account"
+          terraform -chdir=infra/terraform/ephemeral init -input=false -backend-config="bucket=ai-care-tfstate-$account"
       - run: infra/scripts/morning.sh --yes
       - name: 결과 알림
         if: always()
