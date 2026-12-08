@@ -1,0 +1,64 @@
+import { buildVisitLogSchemaResponse, type VisitLogSchemaResponse } from "@ai-care/contracts";
+import { describe, expect, it } from "vitest";
+import { durationMinutes, formFieldsOf, requestFieldsOf, visibleFields } from "./form.js";
+import { isRuleAlertValue } from "./view.js";
+
+describe("formFieldsOf: 정의 응답만으로 칸을 만든다", () => {
+  it("새 칸(선택형·숫자)이 정의 순서대로 생기고, 화면 이름이 없으면 칸 이름을 쓴다", () => {
+    const base = buildVisitLogSchemaResponse();
+    const schema = {
+      ...base,
+      fields: [
+        ...base.fields,
+        { name: "bathAssist", choices: ["DONE", "NOT_DONE"], serviceType: null, isAlwaysRequired: false },
+        { name: "weightKg", choices: null, serviceType: "VISIT", isAlwaysRequired: false },
+      ],
+      jsonSchema: { ...base.jsonSchema, properties: { ...(base.jsonSchema.properties as object), weightKg: { anyOf: [{ type: "number" }, { type: "null" }] } } },
+    } as unknown as VisitLogSchemaResponse;
+    const fields = formFieldsOf(schema);
+    expect(fields.find((f) => f.name === "bathAssist")).toMatchObject({ kind: "choice", label: "bathAssist", serviceType: null });
+    expect(fields.find((f) => f.name === "weightKg")).toMatchObject({ kind: "number", serviceType: "VISIT" });
+    const { common, typed } = visibleFields(fields, "VISIT");
+    expect(common.map((f) => f.name)).toContain("bathAssist");
+    expect(typed.map((f) => f.name)).toContain("weightKg");
+    expect(visibleFields(fields, "PHONE").typed.map((f) => f.name)).not.toContain("weightKg");
+  });
+
+  it("계약의 칸 형식을 읽는다(정수·실수·예아니오·선택형)", () => {
+    const fields = formFieldsOf(buildVisitLogSchemaResponse());
+    const kind = (name: string) => fields.find((f) => f.name === name)?.kind;
+    expect(kind("mealCount")).toBe("integer");
+    expect(kind("temperatureC")).toBe("number");
+    expect(kind("addressConfirmed")).toBe("boolean");
+    expect(kind("health")).toBe("choice");
+  });
+});
+
+describe("requestFieldsOf", () => {
+  it("지금 제공 형태에 맞지 않는 칸은 null로 보낸다", () => {
+    const schema = buildVisitLogSchemaResponse();
+    const out = requestFieldsOf(schema, { serviceType: "PHONE", fallRiskEnv: "NEEDS_FIX", callResult: "ANSWERED" });
+    expect(out.fallRiskEnv).toBeNull();
+    expect(out.callResult).toBe("ANSWERED");
+  });
+});
+
+describe("durationMinutes", () => {
+  it("소요 시간을 분으로, 자정을 넘기면 다음 날로 본다", () => {
+    expect(durationMinutes("10:00", "10:40")).toBe(40);
+    expect(durationMinutes("23:50", "00:10")).toBe(20);
+    expect(durationMinutes("10:00", null)).toBeNull();
+  });
+});
+
+describe("isRuleAlertValue (규칙 알림 강조)", () => {
+  it("위기 언급, 미수신 2회 이상, 음성 이상만 참", () => {
+    expect(isRuleAlertValue("emotion", "CRISIS_MENTION")).toBe(true);
+    expect(isRuleAlertValue("emotion", "DEPRESSED_LONELY")).toBe(false);
+    expect(isRuleAlertValue("missedCallCount", 2)).toBe(true);
+    expect(isRuleAlertValue("missedCallCount", 1)).toBe(false);
+    expect(isRuleAlertValue("voiceAbnormality", "DELAYED")).toBe(true);
+    expect(isRuleAlertValue("voiceAbnormality", "NONE")).toBe(false);
+    expect(isRuleAlertValue("voiceAbnormality", null)).toBe(false);
+  });
+});

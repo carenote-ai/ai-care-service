@@ -8,7 +8,13 @@ import type {
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   ReportListQueryInput,
+  VisitLogCancellationResponse,
   VisitLogConfirmationResponse,
+  VisitLogCreateRequest,
+  VisitLogDetail,
+  VisitLogSaveResponse,
+  VisitLogSchemaResponse,
+  VisitLogUpdateRequest,
 } from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
@@ -18,6 +24,7 @@ import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
 import * as users from "./users.js";
+import * as visitLogs from "./visitLogs.js";
 import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
 import type {
   ActionRequest,
@@ -93,6 +100,16 @@ export interface CareApi {
   getDocument(documentId: string): Promise<DocumentDetailResponse>;
   /** 추출 결과 확인 완료(`CW-031`) */
   confirmVisitLog(visitLogId: string): Promise<VisitLogConfirmationResponse>;
+  /** 안부확인 입력 항목 정의(`CW-020`이 폼을 그림) */
+  getVisitLogSchema(): Promise<VisitLogSchemaResponse>;
+  /** 안부확인 저장(`CW-020`). 중복이면 409 `VISIT_LOG_DUPLICATE`가 `ApiError`로 던져지고, `CW-021`에서 고른 값으로 다시 부릅니다. */
+  createVisitLog(body: VisitLogCreateRequest): Promise<VisitLogSaveResponse>;
+  /** 안부확인 기록 1건(`ST-050`, `CW-021`의 기존 기록) */
+  getVisitLog(visitLogId: string): Promise<VisitLogDetail>;
+  /** 안부확인 수정(`CW-020` 수정 모드, 작성자) */
+  updateVisitLog(visitLogId: string, body: VisitLogUpdateRequest): Promise<VisitLogDetail>;
+  /** 안부확인 취소(`ST-050`, 작성자) */
+  cancelVisitLog(visitLogId: string): Promise<VisitLogCancellationResponse>;
   /** 보고서 목록 한 쪽(`SW-020`, 커서 방식) */
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
   /** 보고서 상세(`SW-030`) */
@@ -127,6 +144,11 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),
+    getVisitLogSchema: () => visitLogs.getVisitLogSchema(authed),
+    createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
+    getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),
+    updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
+    cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),
     getReport: (reportId) => reports.getReport(authed, reportId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),

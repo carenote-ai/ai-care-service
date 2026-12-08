@@ -11,7 +11,9 @@ export const ROUTES = {
   myInfo: "/me", // CM-060
   careWorkerHome: "/cw", // CW-010
   visitLogs: "/cw/visit-logs", // CW-040
-  newVisitLog: "/cw/visit-logs/new", // CW-020
+  newVisitLog: "/cw/visit-logs/new", // CW-020 (새 기록, `?recipientId=`로 대상자를 고른 채 열 수 있음)
+  editVisitLog: (visitLogId: string) => `/cw/visit-logs/${visitLogId}/edit`, // CW-020 (수정)
+  visitLog: (visitLogId: string) => `/visit-logs/${visitLogId}`, // ST-050 (담당자 공통)
   pdfUpload: "/cw/pdf", // CW-030
   socialWorkerHome: "/sw", // SW-010
   socialWorkerReports: "/sw/reports", // SW-020
