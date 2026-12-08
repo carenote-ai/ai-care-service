@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 시연(디버그) 빌드 전용. Android 17부터는 같은 Wi-Fi의 시연 PC(사설 IP)에 붙으려면 로컬 네트워크 권한이 필요합니다.
+     릴리스 빌드는 https 서버만 부르므로 이 권한을 넣지 않습니다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>
