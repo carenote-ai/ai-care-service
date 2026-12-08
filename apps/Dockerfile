@@ -15,6 +15,10 @@ ENV APK_BUCKET_HOST="" \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     NGINX_ENVSUBST_OUTPUT_DIR=/tmp \
     NGINX_ENVSUBST_FILTER="^(APK_BUCKET_HOST|NGINX_LOCAL_RESOLVERS)$"
+# 베이스 이미지의 OS 패키지 취약점(ECR 스캔 CRITICAL·HIGH)을 빌드 때 최신 보안 패치로 올립니다.
+# 버전은 고정하지 않습니다(Alpine 저장소는 최신 버전만 남겨 고정하면 빌드가 깨짐). curl 은 쓰지 않아 지웁니다.
+USER root
+RUN apk upgrade --no-cache && apk del --no-cache curl
 COPY apps/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY apps/nginx/spa.conf /etc/nginx/snippets/spa.conf
 COPY apps/nginx/fe.conf.template /etc/nginx/templates/nginx/fe.conf.template
