@@ -8,7 +8,7 @@ import { authRoutes, type AuthDeps } from "./auth/index.js";
 import { actionRoutes, type ActionRoutesDeps } from "./incidents/actions.routes.js";
 import { incidentRoutes, type IncidentRoutesDeps } from "./incidents/incidents.routes.js";
 import { documentRoutes, type DocumentRoutesDeps } from "./documents/documents.routes.js";
-import { confirmationRoutes, type ConfirmationRoutesDeps } from "./visit-logs/confirmation.routes.js";
+import { visitLogRoutes, type VisitLogRoutesDeps } from "./visit-logs/visit-logs.routes.js";
 import { notificationRoutes, type NotificationRoutesDeps } from "./notifications/index.js";
 import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js";
 import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
@@ -40,8 +40,8 @@ export interface BuildAppOptions {
   pushTokens?: PushTokenRoutesDeps;
   /** PDF 업로드·추출 조회(#152). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 S3 설정이 없는 환경, DB 없이 도는 시험). */
   documents?: DocumentRoutesDeps;
-  /** 추출 결과 확인 완료(#152). 없으면 그 경로를 등록하지 않습니다. */
-  visitLogs?: ConfirmationRoutesDeps;
+  /** 안부확인 정의·저장·조회·수정·취소(#114)와 추출 결과 확인 완료(#152). 없으면 그 경로를 등록하지 않습니다. */
+  visitLogs?: VisitLogRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -117,7 +117,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         await v1.register(documentRoutes(options.documents));
       }
       if (options.visitLogs) {
-        await v1.register(confirmationRoutes(options.visitLogs));
+        await v1.register(visitLogRoutes(options.visitLogs));
       }
       if (realtime) {
         await v1.register(realtimeRoutes(realtime.gateway));
