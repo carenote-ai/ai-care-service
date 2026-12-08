@@ -1,0 +1,32 @@
+{
+  "$id": "ai-care/contracts/push-token-register-request.schema.json",
+  "title": "push-token-register-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "fcmToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "platform": {
+      "type": "string",
+      "enum": [
+        "ANDROID",
+        "IOS"
+      ]
+    },
+    "isNotificationEnabled": {
+      "type": "boolean"
+    },
+    "isEmergencyChannelEnabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "fcmToken",
+    "platform",
+    "isNotificationEnabled",
+    "isEmergencyChannelEnabled"
+  ]
+}

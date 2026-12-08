@@ -13,6 +13,7 @@
     "db:migrate": "pnpm --filter @ai-care/api db:migrate",
     "db:migrate:down": "pnpm --filter @ai-care/api db:migrate:down",
     "db:seed": "pnpm --filter @ai-care/api db:seed",
+    "eval:documents": "node eval/run_eval.mjs",
     "tokens:build": "pnpm --filter @ai-care/ui tokens:build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

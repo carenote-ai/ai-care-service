@@ -1,0 +1,65 @@
+import type { DetectionConfig, Logger } from "@ai-care/shared";
+import {
+  createDocumentExtractHandler,
+  createLlmFromEnv,
+  createS3DocumentStorage,
+  mockDocumentExtractResponder,
+  type DocumentStorage,
+  type LlmClient,
+} from "@ai-care/shared/documents";
+import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type OutboxRuntime, type QueueConsumer } from "@ai-care/shared/queue";
+
+// 보고서 큐(`REPORT`) 소비자 (이슈 #152 중간발표 범위 4번). 긴급 큐(`EMERGENCY`) 소비자와는 따로 돌고, 같은 `startQueueConsumer`와 처리기 등록표 방식을 씁니다.
+// 긴급 큐 처리 경로(`main.ts`의 `PUSH_SEND`·`ESCALATION_TIMER` 등록표와 `shouldProcess`)는 바꾸지 않습니다. LLM을 쓰는 일은 이 큐에서만 합니다(규약 6-2).
+// 다른 보고서 종류(`REPORT_GENERATE` #116 등)의 처리기는 그 이슈가 `createReportHandlers`에 더합니다.
+
+export interface ReportQueueDeps {
+  runtime: Pick<OutboxRuntime, "db" | "sqs">;
+  storage: DocumentStorage;
+  /** `null`이면 LLM이 꺼진 것으로 보고 문서 추출은 `FAILED`와 원문 텍스트로 끝납니다. */
+  llm: LlmClient | null;
+  logger: Logger;
+}
+
+/** 보고서 큐가 처리하는 메시지 종류별 처리기 */
+export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
+  return {
+    DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger }),
+  };
+}
+
+/** 환경변수(`LLM_PROVIDER`·`LLM_BASE_URL`·`LLM_MODEL`)로 LLM 클라이언트를 고릅니다. 제한시간은 `report.llm_timeout_sec`입니다. */
+export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConfig): LlmClient | null {
+  return createLlmFromEnv(env, {
+    timeoutSec: config.report.llm_timeout_sec,
+    mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder },
+  });
+}
+
+export function startReportConsumer(deps: ReportQueueDeps): QueueConsumer {
+  return startQueueConsumer({
+    queue: "REPORT",
+    db: deps.runtime.db,
+    sqs: deps.runtime.sqs,
+    logger: deps.logger,
+    handler: createHandlerRegistry(createReportHandlers(deps)),
+  });
+}
+
+/**
+ * 환경변수로 보고서 소비자를 켭니다. 켜지 못해도 던지지 않고 경고만 남겨, 긴급 큐 소비자가 계속 돌게 합니다.
+ * S3 설정이 없거나(`S3_BUCKET` 비어 있음) 틀린 경우 `null`입니다. 빈 문자열은 값이 없는 것으로 봅니다.
+ */
+export function startReportConsumerFromEnv(env: NodeJS.ProcessEnv, deps: Omit<ReportQueueDeps, "storage">): QueueConsumer | null {
+  if (!env.S3_BUCKET?.trim()) {
+    deps.logger.warn("S3 버킷 설정이 없어 보고서 큐 소비자를 켜지 않음", { key: "S3_BUCKET" });
+    return null;
+  }
+  try {
+    return startReportConsumer({ ...deps, storage: createS3DocumentStorage(env) });
+  } catch (error) {
+    // 이유(환경변수 이름 목록)만 남깁니다. 값은 남기지 않습니다.
+    deps.logger.warn("보고서 큐 소비자를 켜지 못함. 긴급 큐 처리는 계속함", { key: "S3_BUCKET", reason: error instanceof Error ? error.message : "알 수 없음" });
+    return null;
+  }
+}
