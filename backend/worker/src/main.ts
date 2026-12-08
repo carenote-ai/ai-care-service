@@ -24,7 +24,7 @@ import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-c
 import { createPushSendHandler, createRecordingDispatcher } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer } from "@ai-care/shared/queue";
 import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
-import { readEnv } from "./env.js";
+import { readEnv, warnIfAckTokenSecretMissing } from "./env.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "worker", level: env.LOG_LEVEL });
@@ -54,6 +54,8 @@ const sendOpsAlert = createOpsAlerter({
 if (!env.REDIS_URL) {
   logger.warn("REDIS_URL이 없어 실시간 알림이 이 프로세스 안에서만 돎", { key: "REDIS_URL" });
 }
+// 푸시의 `ackToken` 서명 키(#126). 없으면 토큰 없이 보내므로 시작할 때 알립니다(#304).
+warnIfAckTokenSecretMissing(env, logger);
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 
 // 알림 발송기. 중간발표에서는 FCM 발송 함수(#98)가 없어 "기록 + 실시간 알림"으로 대신합니다(#150).
