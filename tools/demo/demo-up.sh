@@ -94,19 +94,23 @@ done
 TIMINGS_FILE="${TIMINGS_FILE:-$SCRIPT_DIR/demo-timings.env}"
 timing() { [[ -f "$TIMINGS_FILE" ]] && grep -E "^$1=" "$TIMINGS_FILE" | tail -1 | cut -d= -f2- | tr -d '[:space:]' || true; }
 READ_T="$(timing READ_TIMEOUT_SEC)"; ACTION_T="$(timing ACTION_TIMEOUT_SEC)"; RECHECK_T="$(timing RECHECK_SEC)"; TTL_T="$(timing PUSH_TTL_SEC)"
-for v in "$READ_T" "$ACTION_T" "$RECHECK_T" "$TTL_T"; do
+DAY_CAP="$(timing EMERGENCY_CALL_MAX_PER_DAY)"; SYS_CAP="$(timing SYSTEM_CALL_MAX_COUNT)"
+for v in "$READ_T" "$ACTION_T" "$RECHECK_T" "$TTL_T" "$DAY_CAP" "$SYS_CAP"; do
   [[ -z "$v" || "$v" =~ ^[1-9][0-9]*$ ]] || { echo "[시연] demo-timings.env 값은 1 이상의 정수여야 합니다: '$v'"; exit 1; }
 done
-sed 's/^profile: operation/profile: demo/' config/detection.yaml | awk -v r="$READ_T" -v a="$ACTION_T" -v c="$RECHECK_T" -v t="$TTL_T" '
+sed 's/^profile: operation/profile: demo/' config/detection.yaml | awk -v r="$READ_T" -v a="$ACTION_T" -v c="$RECHECK_T" -v t="$TTL_T" -v dc="$DAY_CAP" -v sc="$SYS_CAP" '
   /^  demo:/ { demo=1 } /^  operation:/ { demo=0 }
   demo && /^      read_timeout_sec:/   && r!="" { sub(/: [0-9]+/, ": " r) }
   demo && /^      action_timeout_sec:/ && a!="" { sub(/: [0-9]+/, ": " a) }
   demo && /^      recheck_sec:/        && c!="" { sub(/: [0-9]+/, ": " c) }
   demo && /^      push_ttl_sec:/       && t!="" { sub(/: [0-9]+/, ": " t) }
+  /^    emergency_call_max_per_day:/ && dc!="" { sub(/: [0-9]+/, ": " dc) }
+  /^    system_call_max_count:/      && sc!="" { sub(/: [0-9]+/, ": " sc) }
   { print }' > "$DEMO_CONFIG"
 grep -q '^profile: demo' "$DEMO_CONFIG" || { echo "[시연] 시연 프로필 사본을 만들지 못했습니다"; exit 1; }
 export DETECTION_CONFIG_PATH="$DEMO_CONFIG"
 say "시연 프로필: $DEMO_CONFIG"
+say "119 상한: 대상자 하루 $(awk '/^    emergency_call_max_per_day:/{print $2}' "$DEMO_CONFIG")건, 10분에 $(awk '/^    system_call_max_count:/{print $2}' "$DEMO_CONFIG")건(시연 사본)"
 say "체인 시간(초): $(awk '/^  demo:/{d=1} /^  operation:/{d=0} d && /_sec:/ && /(read_timeout|action_timeout|recheck|push_ttl)/{gsub(/ *#.*/,""); gsub(/^ +/,""); printf "%s  ", $0}' "$DEMO_CONFIG")"
 
 # 4) 앱이 쓰는 공통 패키지 빌드(오래된 dist면 화면 오류가 남)
