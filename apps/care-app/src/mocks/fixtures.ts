@@ -1,6 +1,6 @@
 // mock 계정과 자료. 실제 이름·전화번호·주소는 쓰지 않고 가린 이름("홍○○")과 `TEST-*` 계정 ID만 씁니다.
 // #89 시드가 들어오면 서버 쪽 시드가 이 자리를 대신합니다.
-import type { DashboardItem, HomeSummary, Role, UserStatus } from "@ai-care/contracts";
+import type { DashboardItem, GuardianRecipientListItem, HomeSummary, Role, UserStatus } from "@ai-care/contracts";
 import type { Me } from "../api/index.js";
 
 export interface MockAccount {
@@ -60,6 +60,21 @@ export const MOCK_HOME_SUMMARY: HomeSummary = {
   unreadNotifications: 3,
   isPushReachable: true,
 };
+
+/** 보호자(`TEST-G01`)에게 연결된 어르신 한 명(보호자 범위 `GET /recipients`). 진행 중 사건은 mock 서버가 사건 목록에서 채웁니다. */
+export function mockGuardianRecipients(): GuardianRecipientListItem[] {
+  return [
+    {
+      id: "10000000-0000-4000-8000-000000000001",
+      name: "홍○○",
+      phone: "010-0000-0000",
+      condition: "NORMAL",
+      activeIncident: null,
+      lastReportDeliveredAt: null,
+      agency: { name: "시범 기관", phone: "02-000-0000" },
+    },
+  ];
+}
 
 /** 가린 이름의 대상자 셋. `lastMotionAt`은 mock이 부를 때 정합니다. */
 export function mockDashboard(now: Date): DashboardItem[] {

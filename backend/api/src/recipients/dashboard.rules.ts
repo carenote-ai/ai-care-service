@@ -61,7 +61,7 @@ function incidentBadges(incident: OpenIncidentFact): DashboardBadge[] {
 }
 
 /** 진행 중 사건으로 보여 줄 한 건: 낙상·도움 요청이 먼저이고, 같은 묶음에서는 가장 최근에 감지한 것입니다. */
-function pickActiveIncident(openIncidents: readonly OpenIncidentFact[]): OpenIncidentFact | undefined {
+export function pickActiveIncident(openIncidents: readonly OpenIncidentFact[]): OpenIncidentFact | undefined {
   return [...openIncidents].sort((a, b) => Number(!isDangerIncident(a)) - Number(!isDangerIncident(b)) || b.detectedAt.getTime() - a.detectedAt.getTime())[0];
 }
 

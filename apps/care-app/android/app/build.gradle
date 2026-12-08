@@ -6,6 +6,7 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def firebaseMessagingVersion = rootProject.ext.firebaseMessagingVersion
 
 // 앱 버전의 원본은 apps/care-app/package.json의 version입니다. 웹 쪽 `X-App-Version` 헤더와 같은 값이어야 하므로(명세 6장 1, 부록 B 257번)
 // versionName은 그 값(`주.부.수`)을 그대로 씁니다. versionCode는 명세에 규칙이 없어 `주*10000 + 부*100 + 수`(최소 1)로 임시로 정했습니다.
@@ -42,6 +43,8 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // CareMessagingService가 FirebaseMessagingService를 이어받으므로 앱도 직접 의존합니다(이슈 #125). 이 라이브러리는 google-services.json이 없어도 빌드됩니다.
+    implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

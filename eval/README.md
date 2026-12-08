@@ -13,7 +13,9 @@
 | `inputs/` | 시험용 텍스트 기반 PDF |
 | `expected/` | 1차 기대 JSON과 요약 확인 항목 |
 | `schema/` | 안부확인 기록 입력 항목 정의 초안 |
-| `make_pdfs.py` | `source/`로 PDF를 다시 만드는 스크립트 (Chrome 필요) |
+| `make_pdfs.py` | `source/`로 PDF를 다시 만드는 스크립트 (Chrome 필요). 원문 폴더와 출력 폴더를 인자로 줄 수 있음 |
+| `run_eval.mjs` | `inputs/` 9건을 API로 올려 `expected/`와 필드별로 비교하는 스크립트 (`pnpm eval:documents`) |
+| `demo/` | 시연용 가상 문서(`D01.pdf`, 원문은 `demo/source/`). 9건 평가 세트가 아니라 시연 흐름용이고 비교 대상이 아님 |
 
 | 번호 | 유형 | 내용 |
 |---|---|---|
@@ -76,3 +78,15 @@ JSON 필드는 camelCase, 선택지 값은 UPPER_SNAKE_CASE입니다. 원문(PDF
 - 악성 지시문 PDF(보안), 반려 사유 처리 케이스, 평가 실행 스크립트(인프라)
 - 11/30 회의에서 나온 카메라 측정 데이터(활동 시간, 위험 이벤트) 입력, 채점표, 기준 보고서
 - 보호자용 보고서에 나오면 안 되는 항목 확인
+
+## 추출 비교 실행 (이슈 #152)
+
+서버(api)와 워커가 떠 있고 워커의 `LLM_PROVIDER`가 정해져 있어야 합니다. 비밀번호는 명령줄에 쓰지 말고 환경변수로 넘깁니다.
+
+```bash
+EVAL_LOGIN_ID=<생활지원사 로그인 ID> EVAL_PASSWORD=<비밀번호> pnpm eval:documents
+```
+
+- 대상자·작성자 이름과 대상자 번호(`recipientCode`·`recipientName`·`careWorkerName`)는 서버가 채운 값이라 비교하지 않습니다.
+- `memo`는 공백·줄바꿈 차이를 무시합니다. 통과 기준이 아니라 일치 건수를 보는 도구입니다.
+- 시연용 문서 `demo/D01.pdf`는 N01과 같은 정상 기록이고 날짜만 2026-12-09입니다(시드의 대상자 `TEST-S01`, 시드 일일 리포트 2026-12-01과 겹치지 않음). 다시 만들 때: `python3 eval/make_pdfs.py eval/demo/source eval/demo`

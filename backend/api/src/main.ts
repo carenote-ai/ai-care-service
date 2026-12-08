@@ -12,6 +12,7 @@ import {
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
+import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
@@ -88,6 +89,19 @@ const emergencyCall = createEmergencyCallFromEnv({
   gate: createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated: realtime.incidentUpdated }),
 });
 emergencyEscalation.set(emergencyCall);
+// PDF 업로드(#152). 로그인 서명 키와 S3 `data` 버킷 이름이 있을 때만 엽니다.
+// 빈 문자열 설정은 값이 없는 것으로 보고, S3 설정이 틀려도 API는 켜지고 문서 API만 열지 않습니다.
+let documentStorage: ReturnType<typeof createS3DocumentStorage> | null = null;
+if (env.AUTH_JWT_SECRET && process.env.S3_BUCKET?.trim()) {
+  try {
+    documentStorage = createS3DocumentStorage(process.env);
+  } catch (error) {
+    logger.warn("S3 설정이 틀려 문서 API를 열지 않습니다", { key: "S3_BUCKET", reason: error instanceof Error ? error.message : "알 수 없음" });
+  }
+}
+if (!documentStorage) {
+  logger.warn("서명 키나 S3 버킷 설정이 없어 문서 API를 열지 않습니다", { key: "S3_BUCKET" });
+}
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -144,6 +158,15 @@ const app = await buildApp({
         incidentUpdated: realtime.hooks.incidentUpdated,
       }
     : undefined,
+  // 보고서 목록·상세·승인(#141). 승인은 `REPORT_DELIVER`를 아웃박스에 넣습니다(처리기는 #143). 로그인 서명 키가 있을 때만 엽니다.
+  reports: env.AUTH_JWT_SECRET ? { db: database.db, outbox: queue.outbox, jwtSecret: env.AUTH_JWT_SECRET, logger } : undefined,
+  // 푸시 토큰 등록(#97). 로그인 확인에 서명 키가 필요합니다.
+  pushTokens: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  documents:
+    env.AUTH_JWT_SECRET && documentStorage
+      ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }
+      : undefined,
+  visitLogs: env.AUTH_JWT_SECRET ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {

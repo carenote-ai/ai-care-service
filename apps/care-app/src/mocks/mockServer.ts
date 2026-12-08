@@ -9,6 +9,7 @@ import {
   type ErrorCode,
   type EscalationPhase,
   type FcmNotificationData,
+  type GuardianRecipientListItem,
   type IncidentOutcome,
   type IncidentStatus,
   type IncidentType,
@@ -18,7 +19,7 @@ import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
 import { createReportMock, type ReportMock } from "./reportsMock.js";
-import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, type MockAccount } from "./fixtures.js";
+import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, type MockAccount } from "./fixtures.js";
 
 export interface MockServerOptions {
   /** 접근 토큰이 살아 있는 시간(초). 실제 값은 서버의 `auth.access_token_ttl_min`입니다. */
@@ -908,6 +909,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
     });
   }
 
+  /** 보호자 홈 목록. 공유 알림이 켜진 진행 중 사건이 있으면 그 어르신이 "확인 필요"가 됩니다(없는 필드는 서버처럼 싣지 않음). */
+  function guardianRecipients(): GuardianRecipientListItem[] {
+    const open = [...incidentMap.values()].find((i) => i.isAssigned && i.guardian.isAlertEnabled && OPEN_STATUSES.has(i.status));
+    return mockGuardianRecipients().map((item) =>
+      open ? { ...item, condition: "CHECK_NEEDED", activeIncident: { id: open.id, type: open.type, detectedAt: open.detectedAt } } : item,
+    );
+  }
+
   const handlers: Record<string, (req: Request, url: URL) => Response | Promise<Response>> = {
     "POST /auth/sessions": (req) => login(req),
     "POST /auth/tokens": (req) => refresh(req),
@@ -925,7 +934,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
     "GET /recipients": (req, url) => {
       const auth = authenticate(req);
       if (auth instanceof Response) return auth;
-      if (auth.account.me.role === "GUARDIAN" || url.searchParams.get("view") !== "dashboard") return fail("AUTH_ROLE_FORBIDDEN");
+      if (auth.account.me.role === "GUARDIAN") {
+        if (url.searchParams.get("view") !== null) return fail("AUTH_ROLE_FORBIDDEN");
+        return ok(guardianRecipients());
+      }
+      if (url.searchParams.get("view") !== "dashboard") return fail("AUTH_ROLE_FORBIDDEN");
       return ok(mockDashboard(now()));
     },
   };

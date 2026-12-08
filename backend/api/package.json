@@ -15,11 +15,13 @@
     "db:migrate": "tsx --env-file=../../infra/local/.env.example src/db/migrate.ts up",
     "db:migrate:down": "tsx --env-file=../../infra/local/.env.example src/db/migrate.ts down",
     "db:seed": "tsx src/db/seed.ts",
+    "report:generate": "tsx src/reports/generate-cli.ts",
     "audit:import-fallback": "tsx --env-file=../../infra/local/.env.example src/db/import-audit-fallback.ts"
   },
   "dependencies": {
     "@ai-care/contracts": "workspace:*",
     "@ai-care/shared": "workspace:*",
+    "@fastify/multipart": "^10.1.9",
     "@fastify/swagger": "^9.9.5",
     "@fastify/swagger-ui": "^6.1.5",
     "@fastify/websocket": "^11.3.8",

@@ -70,6 +70,26 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 
 에뮬레이터는 PC의 `localhost`를 직접 부르지 못합니다. `adb reverse tcp:5173 tcp:5173`을 실행하고 주소를 `http://localhost:5173`으로 만듭니다(`10.0.2.2` 주소는 에뮬레이터에 따라 연결되지 않을 수 있습니다).
 
+## 푸시(FCM) 준비 (이슈 #97, #125)
+
+- `@capacitor/push-notifications`를 더했습니다. 로그인한 담당자·보호자 폰이 알림 권한을 묻고 FCM 토큰을 `POST /push-tokens`로 등록합니다(PC 브라우저는 아무것도 하지 않음).
+- `app/build.gradle`은 `app/google-services.json`이 있을 때만 google-services 플러그인을 적용합니다. **파일이 없어도 빌드는 통과**하고, 이때는 FCM 토큰이 만들어지지 않아 등록되지 않습니다.
+- `google-services.json`은 인프라가 발급하고 사람이 `apps/care-app/android/app/`에 넣습니다. 저장소에 올리지 않고 값을 문서·PR·로그에 쓰지 않습니다. 서버(워커)의 서비스 계정 키와 같은 Firebase 프로젝트의 것이어야 합니다.
+- 알림 권한(`POST_NOTIFICATIONS`)은 main 매니페스트에 선언했습니다(Android 13 이상).
+- **긴급 알림 수신(#125)**: 긴급 푸시는 FCM 데이터 메시지라 앱이 백그라운드이거나 꺼져 있으면 플러그인이 알림을 띄우지 않습니다. 그래서 `CareMessagingService`(`app/src/main/java/cloud/carenoteai/care/`)가 플러그인의 `MessagingService`를 이어받아 받습니다(매니페스트에서 플러그인 서비스는 `tools:node="remove"`로 지우고 이 서비스만 등록: 둘이 함께 있으면 한쪽만 메시지를 받습니다).
+  - 앱이 앞에 있으면 플러그인에 넘겨 앱 안의 긴급 창이 뜹니다(시스템 알림 없음). 앞에 없으면 "긴급" 채널(`emergency`, 높은 중요도·소리·진동)로 고정 문구 "긴급 알림 · 확인이 필요합니다"를 띄웁니다. 알림 태그는 사건 ID, 같은 알림 ID는 한 번만 띄웁니다(`EmergencyPushPolicy`, `ShownNotificationIds`).
+  - 알림을 누르면 알림 ID·사건 ID가 인텐트로 앱에 넘어가 `ST-020`(보호자는 `GD-020`)이 열립니다(`src/push/PushTapNavigator.tsx`).
+  - 채널은 앱을 열 때(`MainActivity`)와 푸시를 받을 때 만듭니다. Android는 채널을 만든 뒤 소리·중요도를 앱이 바꾸지 못하므로, 설정을 고쳤으면 앱을 지우고 다시 설치하거나 설정에서 채널을 직접 바꿉니다.
+  - 네이티브 단위 시험: `cd apps/care-app/android && ./gradlew testDebugUnitTest`
+
+### 실기기 확인 순서 (FCM)
+
+1. 인프라가 준 `google-services.json`을 `apps/care-app/android/app/`에 넣습니다(커밋 금지). 워커의 서비스 계정 키와 같은 Firebase 프로젝트의 것이어야 합니다.
+2. 위 "APK 만들기"의 시연용 명령으로 APK를 만들어 설치합니다.
+3. 담당자 계정으로 로그인하고 알림 권한을 허용합니다(`push_tokens`에 행이 생김).
+4. Firebase 콘솔의 "시험 메시지"는 알림 메시지라 앱이 꺼져 있으면 시스템이 직접 띄우고 `CareMessagingService`를 거치지 않습니다. 토큰과 Firebase 연결이 맞는지 보는 용도입니다(채널·고정 문구는 이 경로에서 확인되지 않음).
+5. 긴급 알림 자체는 앱을 백그라운드로 두거나 끈 채 시뮬레이터로 낙상을 보내(워커가 FCM 데이터 메시지 발송, #98) 확인합니다: 소리·진동과 함께 "긴급" 채널 알림이 뜨고, 누르면 `ST-020`이 열리는지 봅니다.
+
 ## 파일
 
 | 파일 | 설명 |

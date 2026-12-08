@@ -11,12 +11,15 @@ import { ChatAnswer, ChatLlmOutput } from "./data/chat.js";
 import { Mock119Message } from "./data/mock-119.js";
 import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
+import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationResponse } from "./documents/index.js";
+import { DocumentExtractPayload } from "./messages/sqs.js";
 import { VISIT_LOG_SCHEMA_VERSION, VisitLogFields } from "./visit-log/index.js";
 import {
   RecipientAdminDetail,
   RecipientAssignment,
   RecipientAssignmentsReplaceRequest,
   RecipientCreateRequest,
+  GuardianRecipientListItem,
   RecipientDetail,
   RecipientListItem,
   RecipientUpdateRequest,
@@ -31,6 +34,7 @@ import {
   IncidentListQuery,
 } from "./incidents/index.js";
 import { EmergencyBandResponse, NotificationEventRequest, NotificationEventResponse } from "./notifications/index.js";
+import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
 import { UserListItem } from "./users/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
@@ -56,6 +60,10 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "chat-llm-output": ChatLlmOutput,
   "chat-answer": ChatAnswer,
   "visit-log": VisitLogFields,
+  "document-upload-response": DocumentUploadResponse,
+  "document-detail-response": DocumentDetailResponse,
+  "visit-log-confirmation-response": VisitLogConfirmationResponse,
+  "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,
   "token-refresh-request": TokenRefreshRequest,
@@ -63,6 +71,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "logout-request": LogoutRequest,
   me: Me,
   "recipient-list-item": RecipientListItem,
+  "guardian-recipient-list-item": GuardianRecipientListItem,
   "recipient-detail": RecipientDetail,
   "recipient-admin-detail": RecipientAdminDetail,
   "recipient-create-request": RecipientCreateRequest,
@@ -79,6 +88,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "emergency-band-response": EmergencyBandResponse,
+  "push-token-register-request": PushTokenRegisterRequest,
+  "push-token-register-response": PushTokenRegisterResponse,
   "report-list-query": ReportListQuery,
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
