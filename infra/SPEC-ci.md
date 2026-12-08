@@ -19,7 +19,7 @@ GitHub Actions 워크플로로 **매일 원복·삭제**를 자동으로 돌립�
 | `infra-notice.yml` | `schedule: '0 13 * * *'`, `'50 14 * * *'` | 22:00, 23:50 | 클러스터가 떠 있을 때만 삭제 권유·최종 예고를 Discord로. 건너뛰기 표시가 있으면 그 사실을 알림 |
 | `infra-skip.yml` | `workflow_dispatch`(오늘 삭제 건너뛰기, 사유 입력) | 수시 | 클러스터에 태그 `ai-care/skip-teardown=<KST 날짜>`를 붙이고 Discord에 사유와 실행자를 기록 |
 
-- **건너뛰기 표시는 클러스터 태그**에 둡니다. 클러스터와 함께 사라지므로 다음 날 자동으로 풀리고, 따로 지울 저장소가 없습니다. `infra-down`은 태그 날짜가 오늘(KST)일 때만 건너뜁니다. 낮에 손으로 `terraform plan`을 하면 이 태그가 차이로 보이는데, 무시해도 됩니다.
+- **건너뛰기 표시는 클러스터 태그**에 둡니다. 클러스터와 함께 사라지므로 다음 날 자동으로 풀리고, 따로 지울 저장소가 없습니다. `infra-down`의 **예약 실행**은 태그 날짜가 오늘(KST)일 때만 건너뜁니다. 수동 실행(지금 삭제)은 태그와 상관없이 지웁니다. 낮에 손으로 `terraform plan`을 하면 이 태그가 차이로 보이는데, 무시해도 됩니다.
 - **예약 실행 스위치**: `infra-up`·`infra-down`·`infra-notice`의 예약 실행은 Actions Variable `INFRA_SCHEDULE_ENABLED=true`일 때만 돕니다(수동 실행은 항상). 첫 수동 시험이 성공한 뒤 켜고, 여러 날 끌 때도 이 값을 바꿉니다.
 - **심사일(12/11, 12/28)**: 당일 `infra-skip`을 누릅니다.
 - 주말 원복은 `infra-up`을 손으로 실행합니다. 삭제는 주말에도 돕니다(켜 둔 것을 잊는 경우 대비).
@@ -58,8 +58,6 @@ GitHub Actions 워크플로로 **매일 원복·삭제**를 자동으로 돌립�
 ## 명령
 
 ```bash
-# 워크플로 문법 검사(로컬)
-actionlint .github/workflows/infra-*.yml
 # 권한 정책 시험(AWS 호출 없음)
 terraform -chdir=infra/terraform/persistent test
 # 수동 실행(첫 시험)
@@ -87,11 +85,12 @@ infra/terraform/persistent/
 
 | 대상 | 방법 |
 |---|---|
-| 워크플로 문법 | `actionlint` |
+| 워크플로 문법 | GitHub 등록 상태(잘못된 YAML은 invalid로 표시)와 수동 실행. `actionlint`는 쓰지 않음(12/8 결정, 워크플로가 늘어나는 2단계에서 다시 판단) |
 | 권한 정책 | `terraform test`: IAM 역할 리소스 범위, `iam:PolicyARN`·`iam:PassedToService` 조건, 와일드카드 액션 없음 |
 | `discord-notify.sh` | 로컬에서 운영 채널로 시험 메시지 1개 |
 | 원복·삭제 | 사용자가 보는 자리에서 `workflow_dispatch`로 `infra-down` → `infra-up` 순서로 1회씩. 성공한 뒤에 `schedule`을 켭니다 |
-| 건너뛰기 | `infra-skip` 실행 → `infra-down` 수동 실행 → 건너뛰었다는 Discord 메시지와 클러스터 유지 확인 |
+| 예약 실행 조건·예고 | 수동 실행으로는 확인되지 않음. 예약 실행을 켠 첫날 22:00·23:50 예고와 23:59 삭제 메시지로 확인 |
+| 건너뛰기 | `infra-skip` 실행 → 클러스터 태그와 Discord 메시지 확인. 실제로 건너뛰는지는 예약 실행을 켠 뒤 첫 심사일(12/11) 23:59에 확인(수동 `infra-down`은 태그를 무시하고 지우므로 시험에 쓰지 않음) |
 
 ## 경계
 
@@ -101,12 +100,14 @@ infra/terraform/persistent/
 
 ## 완료 조건
 
-- [ ] 이 스펙 승인
-- [ ] `iam.tf` 권한 확장 + `terraform test` 통과, 보안팀 검토, 사용자 persistent apply
-- [ ] 워크플로 4개 + `discord-notify.sh`, `actionlint` 통과
+- [x] 이 스펙 승인
+- [x] `iam.tf` 권한 확장 + `terraform test` 통과, 사용자 persistent apply (PR #312, 12/8)
+- [ ] 보안팀 검토
+- [x] 워크플로 4개 + `discord-notify.sh` (PR #317). `discord-notify.sh` 운영 채널 시험 메시지 확인(12/8)
 - [ ] 수동 실행으로 삭제·원복 각 1회 성공, Discord 메시지 확인
-- [ ] 건너뛰기 시험 통과
-- [ ] 예약 실행 켬, 다음 날 23:59 자동 삭제와 08:30 자동 원복 확인
+- [ ] `infra-skip` 실행 후 태그·Discord 메시지 확인
+- [ ] 예약 실행 켬, 첫날 22:00·23:50 예고, 23:59 자동 삭제, 다음 날 08:30 자동 원복 확인
+- [ ] 심사일(12/11) `infra-skip` 후 23:59 예약 삭제가 건너뛰어지는지 확인
 
 ## 열린 질문
 
