@@ -194,6 +194,21 @@ export async function findLiveRoom(db: DbReader, incidentId: string): Promise<{ 
   return row ?? null;
 }
 
+/**
+ * 이 사건에서 호출한 사용자에게 간 체인 알림(`step`이 1이나 2) 가운데 가장 최근 것. 없으면 `null`.
+ * 읽기만 하고 알림 행을 잠그지 않습니다. 열람 처리는 `POST /notifications/{id}/events`가 합니다(F-NTF-03).
+ */
+export async function findMyChainNotification(db: DbReader, incidentId: string, userId: string): Promise<{ id: string; step: 1 | 2 } | null> {
+  const [row] = await db
+    .select({ id: notifications.id, step: notifications.step })
+    .from(notifications)
+    .where(and(eq(notifications.incidentId, incidentId), eq(notifications.userId, userId), inArray(notifications.step, [1, 2])))
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(1);
+  if (!row || (row.step !== 1 && row.step !== 2)) return null;
+  return { id: row.id, step: row.step };
+}
+
 /** 복구 뒤 이어 간 사건이면 그 시각(`incident_events`의 `RESUMED` 가운데 가장 나중) */
 export async function findResumedAt(db: DbReader, incidentId: string): Promise<Date | null> {
   const [row] = await db

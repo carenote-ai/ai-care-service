@@ -27,7 +27,7 @@ const STALE_SEC = config.alert.stale_message_min * 60;
 const EXTEND_MAX = config.incident.contact_view_extend_max_count;
 const REOPEN = config.incident.reopen_window_min;
 
-const { agencies, auditLogs, devices, emergencyCalls, incidentActions, incidentClips, incidentDevices, incidentEvents, incidents, recipientAssignments, recipients, reports, users } = schema;
+const { agencies, auditLogs, devices, emergencyCalls, incidentActions, incidentClips, incidentDevices, incidentEvents, incidents, notificationEvents, notifications, recipientAssignments, recipients, reports, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type IncidentInsert = typeof incidents.$inferInsert;
@@ -192,6 +192,29 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
     if (cameraId) {
       await db.insert(incidentDevices).values({ incidentId: row!.id, deviceId: cameraId, eventId: randomUUID(), eventType: "FALL", detectedAt: row!.detectedAt });
     }
+    return row!;
+  }
+
+  /** 알림 한 건을 행으로 직접 넣습니다(체인 발송은 워커가 하는 일). `secondsAgo`초 전에 만든 것으로 둡니다. */
+  async function makeNotification(
+    incidentId: string,
+    userId: string,
+    options: { step?: 1 | 2 | null; type?: (typeof notifications.$inferInsert)["type"]; channel?: "EMERGENCY" | "GENERAL"; secondsAgo?: number } = {},
+  ) {
+    const [row] = await db
+      .insert(notifications)
+      .values({
+        userId,
+        incidentId,
+        type: options.type ?? "INCIDENT_STEP",
+        channel: options.channel ?? "EMERGENCY",
+        step: options.step === undefined ? 1 : options.step,
+        status: "SENT",
+        title: "가상 긴급 알림",
+        body: "가상 본문",
+        createdAt: sql`now() - make_interval(secs => ${options.secondsAgo ?? 0})` as unknown as Date,
+      })
+      .returning();
     return row!;
   }
 
@@ -628,12 +651,90 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
     }, 15_000);
   });
 
+  // ── 상세: 내 알림 ID (#314) ──────────────────────────────────────────────
+  describe("상세의 myNotification", () => {
+    it("1차 담당자는 자기 1차 알림 ID를, 2차 전이 뒤 2차 담당자는 자기 2차 알림 ID를 받는다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST" });
+      const first = await makeNotification(incident.id, s.primary.id, { step: 1, secondsAgo: 20 });
+
+      const before = await detail(incident.id, s.primary);
+      expect(before.status, before.raw).toBe(200);
+      expect(IncidentDetail.safeParse(before.body.data).success).toBe(true);
+      expect(before.body.data.myNotification).toEqual({ id: first.id, step: 1 });
+      expect((await detail(incident.id, s.secondary)).body.data.myNotification).toBeNull();
+
+      await db.update(incidents).set({ status: "NOTIFYING_2ND", currentStep: 2 }).where(eq(incidents.id, incident.id));
+      const second = await makeNotification(incident.id, s.secondary.id, { step: 2 });
+      const after = await detail(incident.id, s.secondary);
+      expect(after.body.data.myNotification).toEqual({ id: second.id, step: 2 });
+      // 1차 담당자는 자기 알림을 그대로 받고, 2차 알림 ID를 받지 않는다.
+      expect((await detail(incident.id, s.primary)).body.data.myNotification).toEqual({ id: first.id, step: 1 });
+    });
+
+    it("같은 사람에게 알림이 여러 건이면 가장 최근 것이고, 다른 사건·보호자·일반 알림은 고르지 않는다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_2ND", currentStep: 2 });
+      const other = await makeIncident(s.recipient.id, s.camera.id);
+      await makeNotification(incident.id, s.primary.id, { step: 1, secondsAgo: 60 });
+      const latest = await makeNotification(incident.id, s.primary.id, { step: 2, secondsAgo: 10 });
+      // 더 최근이어도 체인 단계가 없는 알림, 보호자 알림, 다른 사건의 알림, 다른 사람의 알림은 후보가 아니다.
+      await makeNotification(incident.id, s.primary.id, { step: null, type: "INCIDENT_CLOSED", channel: "GENERAL", secondsAgo: 1 });
+      await makeNotification(incident.id, s.primary.id, { step: null, type: "INCIDENT_GUARDIAN", secondsAgo: 2 });
+      await makeNotification(other.id, s.primary.id, { step: 1, secondsAgo: 0 });
+      await makeNotification(incident.id, s.secondary.id, { step: 2, secondsAgo: 0 });
+      const res = await detail(incident.id, s.primary);
+      expect(res.body.data.myNotification).toEqual({ id: latest.id, step: 2 });
+    });
+
+    it("알림을 받지 않은 배정 담당자는 null이다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST" });
+      await makeNotification(incident.id, s.primary.id, { step: 1 });
+      const res = await detail(incident.id, s.social);
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data.myNotification).toBeNull();
+    });
+
+    it("보호자·관리자와 배정되지 않은(다른 기관 포함) 담당자는 상세를 받지 못하고 알림 ID가 응답에 없다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST" });
+      const notification = await makeNotification(incident.id, s.primary.id, { step: 1 });
+      const [otherAgency] = await db
+        .insert(agencies)
+        .values({ sido: "서울특별시", sigungu: "중구", name: "다른 기관", reportEmail: "other@example.test", phone: "02-111-1111" })
+        .returning();
+      const foreign = await makeUser("CARE_WORKER");
+      await db.update(users).set({ agencyId: otherAgency!.id }).where(eq(users.id, foreign.id));
+      const callers = [await makeUser("GUARDIAN"), await makeUser("ADMIN"), s.outsider, foreign];
+      for (const user of callers) {
+        const res = await detail(incident.id, user);
+        expect(res.status, `${user.role} ${res.raw}`).toBe(403);
+        expect(res.raw).not.toContain("myNotification");
+        expect(res.raw).not.toContain(notification.id);
+      }
+    });
+
+    it("사건 상세를 불러도 알림 상태나 열람 기록이 바뀌지 않는다(READ는 앱의 보고로만 기록)", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST" });
+      const notification = await makeNotification(incident.id, s.primary.id, { step: 1 });
+      await detail(incident.id, s.primary);
+      await detail(incident.id, s.primary);
+      const [after] = await db.select().from(notifications).where(eq(notifications.id, notification.id));
+      expect(after).toMatchObject({ status: "SENT" });
+      expect(await db.select().from(notificationEvents).where(eq(notificationEvents.notificationId, notification.id))).toHaveLength(0);
+      const [row] = await db.select().from(incidents).where(eq(incidents.id, incident.id));
+      expect(row).toMatchObject({ status: "NOTIFYING_1ST", timerPhase: "READ" });
+    });
+  });
+
   // ── 응답 필드의 허용 목록 ────────────────────────────────────────────────
   describe("응답에 넣지 않는 것", () => {
     const FORBIDDEN = [HEALTH_PLAIN, "healthNotes", "health_notes", LIVING_PLAIN, "emergencyContacts", "가상보호자", "010-7777-6666", "birthDate", "1945-03-02", "phoneEnc", "addressDetailEnc"];
     const DETAIL_KEYS = [
       "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "guardian", "id",
-      "isTest", "lateBySec", "live", "lying", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
+      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
     ].sort();
     const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
 

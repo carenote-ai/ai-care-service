@@ -69,7 +69,7 @@ export function useExtendContactView(accountId: string, incidentId: string) {
 
 /**
  * 화면에 들어온 시점의 열람(`READ`) 보고(명세 03 F-NTF-03). 로그인 토큰으로 부르고 `ackToken`은 싣지 않습니다.
- * - 알림 ID는 푸시로 들어온 경우에만 알 수 있어 `notificationId`가 없으면 보내지 않습니다(PR 본문 "확인이 필요한 점").
+ * - 알림 ID는 호출하는 화면이 고릅니다(푸시로 받은 값 → 사건 상세의 `myNotification.id`). 둘 다 없으면 `notificationId`가 `null`이라 보내지 않습니다. 열람 처리와 단계 판단은 서버가 합니다.
  * - 실패하면 최대 3번 다시 보냅니다. 서버가 거절한 요청(4xx)은 다시 보내지 않습니다. 다시 보내는 간격은 명세에 없어 바로 다시 보냅니다.
  * - 같은 알림은 이 화면이 떠 있는 동안 한 번만 보냅니다. 계정이 바뀌면 이 화면이 사라지므로 다음 계정이 보내지 않습니다.
  */

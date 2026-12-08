@@ -301,7 +301,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const viewer = await requireViewer(db, actor, incident.recipientId);
       const now = await repo.dbNow(db);
 
-      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt] = await Promise.all([
+      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt, myNotification] = await Promise.all([
         repo.listActions(db, [incident.id]),
         repo.listCameras(db, [incident.id]),
         repo.listAssignees(db, incident.recipientId),
@@ -310,6 +310,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
         repo.findGuardianReadAt(db, incident.id),
         repo.findLiveRoom(db, incident.id),
         repo.findResumedAt(db, incident.id),
+        repo.findMyChainNotification(db, incident.id, viewer.userId),
       ]);
       const access = computeAccess(accessInputOf(incident, viewer, actions, now), accessConfig);
       const isOpen = isOpenStatus(incident.status);
@@ -383,7 +384,8 @@ export function createIncidentsService(deps: IncidentsDeps) {
         assignees: assignees.flatMap((a) => (a.order === 1 || a.order === 2 ? [{ order: a.order, name: a.name }] : [])),
         lying: lyingOf(incident.features),
         report: report ? { id: report.id, status: report.status } : null,
-        myNotification: null, // 값은 #314 기능 PR이 채웁니다. 이 PR은 계약만 바꿉니다.
+        // 호출한 담당자 본인의 가장 최근 체인 알림. 앱이 푸시 없이 `ST-020`을 열 때 열람 보고에 씁니다(F-NTF-03). 사건 상세를 부른 것은 `READ`로 기록하지 않습니다.
+        myNotification,
         myPermissions: {
           canAct: access.canAct,
           // 실시간 열람 연장은 #182가 채웁니다. 이 이슈에서는 자리만 두고 거짓으로 돌려줍니다.
