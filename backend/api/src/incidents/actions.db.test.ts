@@ -7,7 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAuditLog, createFieldCipher, createLogger, issueAccessToken, loadConfig, type AuditFallbackInfo, type AuditLog, type Logger } from "@ai-care/shared";
 import { createAuditStore, migrateUp, schema } from "@ai-care/shared/db";
-import { createEmergencyCall, FakeMock119Transport, emergencyCallPolicyFromConfig, type EmergencyCall } from "@ai-care/shared/emergency-call";
+import { createEmergencyCall, FakeMock119Transport, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls, type EmergencyCall } from "@ai-care/shared/emergency-call";
 import {
   createEscalationPhaseRegistry,
   createStepTimeoutHandlers,
@@ -813,6 +813,51 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect((await post(incident.id, s.primary, body)).status).toBe(200);
       expect(fake119.attemptCount).toBe(0);
       expect((await callsOf(incident.id))[0]).toMatchObject({ acceptedAt: null });
+    });
+
+    // #292 독립 검토 important 1: 자동 119가 실패한 뒤 담당자가 조치로 닫은 사건은 접수 재시도 대상이 아닙니다(F-INC-03 완료 조건 1, 주기 점검 "종료된 사건: 대상이 아님").
+    /** 2차 진행 중 사건에 무응답 자동 119를 불러 웹훅 3번 실패로 끝냅니다(`ESCALATED_119`, `CALL_RETRY`, 기록 `FAILED:HTTP_500`). */
+    async function failedAuto119(recipientId: string) {
+      const incident = await makeIncident(recipientId, { status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "RECHECK" });
+      fake119.setSteps([], { status: 500 });
+      const result = await emergency({ fast: true }).report(outbox, { incidentId: incident.id, trigger: "NO_RESPONSE" });
+      expect(result).toMatchObject({ kind: "FAILED" });
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "ESCALATED_119", timerPhase: "CALL_RETRY" });
+      return incident;
+    }
+
+    it.each([
+      ["FALSE_ALARM", { closeMethod: "PHONE" }],
+      ["ON_SITE", {}],
+    ] as const)("자동 119가 실패한 뒤 %s로 닫은 사건은 접수되지 않은 기록 조회에 없고, 접수를 다시 시도해도 웹훅을 부르지 않는다", async (actionType, extra) => {
+      const s = await setup();
+      const incident = await failedAuto119(s.recipient.id);
+      const res = await post(incident.id, s.primary, action(actionType, extra));
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data.status).toBe("RESOLVED");
+      await ageSentAt(incident.id, IN_FLIGHT_SEC + 10);
+      fake119.setSteps([], "OK");
+      try {
+        expect(await listUnacceptedEmergencyCalls(db, emergencyCallPolicyFromConfig(config))).not.toContain(incident.id);
+        expect(await emergency().retryAcceptance(outbox, { incidentId: incident.id })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+        expect(fake119.attemptCount).toBe(0);
+        expect((await callsOf(incident.id))[0]).toMatchObject({ acceptedAt: null, result: "FAILED:HTTP_500" });
+      } finally {
+        fake119.setSteps([], "OK");
+      }
+    });
+
+    it("자동 119가 실패한 뒤 현장 대응으로 닫은 사건이라도 대응 중에 담당자가 119 신고를 누르면 접수를 이어 간다", async () => {
+      const s = await setup();
+      const incident = await failedAuto119(s.recipient.id);
+      expect((await post(incident.id, s.primary, action("ON_SITE"))).status).toBe(200);
+      await ageSentAt(incident.id, IN_FLIGHT_SEC + 10);
+      fake119.setSteps([], "OK");
+      const res = await post(incident.id, s.primary, action("CALL_119"));
+      expect(res.status, res.raw).toBe(200);
+      expect(fake119.attemptCount).toBe(1);
+      expect((await callsOf(incident.id))[0]).toMatchObject({ result: "ACCEPTED" });
+      expect(await listUnacceptedEmergencyCalls(db, emergencyCallPolicyFromConfig(config))).not.toContain(incident.id);
     });
 
     it("119 접수 함수가 꺼져 있어도(암호화 키 없음) 조치는 저장하고 접수하지 못한 사실을 오류 로그에 남긴다", async () => {
