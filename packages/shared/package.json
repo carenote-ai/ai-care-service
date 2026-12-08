@@ -46,6 +46,10 @@
     "./emergency-call": {
       "types": "./dist/emergency-call/index.d.ts",
       "default": "./dist/emergency-call/index.js"
+    },
+    "./documents": {
+      "types": "./dist/documents/index.d.ts",
+      "default": "./dist/documents/index.js"
     }
   },
   "scripts": {
@@ -57,12 +61,15 @@
   "dependencies": {
     "@ai-care/contracts": "workspace:*",
     "@aws-sdk/client-kms": "^3.1185.0",
+    "@aws-sdk/client-s3": "^3.1185.0",
     "@aws-sdk/client-sqs": "^3.1185.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "fastify-type-provider-zod": "^7.0.0",
+    "google-auth-library": "10.9.0",
     "ioredis": "^6.1.1",
     "pg": "^8.23.1",
+    "unpdf": "^2.2.3",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
