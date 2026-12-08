@@ -1,0 +1,56 @@
+# 매일 원복(SPEC-ci). 평일 08:30 KST 예약 + 수동 실행(주말 원복). morning.sh 를 그대로 부릅니다.
+name: infra-up
+
+on:
+  schedule:
+    - cron: '30 23 * * 0-4' # 월~금 08:30 KST
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-lifecycle
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  up:
+    # 예약 실행은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(수동 시험 뒤 켬, 끄는 스위치로도 씀)
+    if: github.event_name != 'schedule' || vars.INFRA_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          role-duration-seconds: 3600
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: terraform -chdir=infra/terraform/ephemeral init -input=false
+      - run: infra/scripts/morning.sh --yes
+      - name: 결과 알림
+        if: always()
+        run: |
+          if [[ "${{ job.status }}" == success ]]; then
+            left=$(kubectl -n argocd get applications --no-headers \
+              -o custom-columns=N:.metadata.name,S:.status.sync.status,H:.status.health.status 2>/dev/null \
+              | awk '$2!="Synced" || $3!="Healthy" {print $1" "$2"/"$3}' || true)
+            msg="✅ 원복 완료(${{ github.event_name }})."
+            [[ -n "$left" ]] && msg+=$'\n준비 안 된 앱:\n'"$left"
+          else
+            msg="🚨 원복 실패(${{ github.event_name }}). 로그를 확인하세요."
+          fi
+          infra/scripts/discord-notify.sh "$msg"$'\n'"$RUN_URL"
