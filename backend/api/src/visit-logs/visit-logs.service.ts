@@ -1,0 +1,304 @@
+import {
+  VISIT_LOG_SCHEMA_VERSION,
+  VisitLogInputFieldName,
+  applyVisitLogDefaults,
+  buildVisitLogSchemaResponse,
+  findVisitLogProblems,
+  isVisitDateInRange,
+  type DuplicateResolution,
+  type Role,
+  type VisitLogCancellationResponse,
+  type VisitLogCreateRequest,
+  type VisitLogDetail,
+  type VisitLogProblem,
+  type VisitLogSaveResponse,
+  type VisitLogSchemaResponse,
+  type VisitLogUpdateRequest,
+} from "@ai-care/contracts";
+import { createAuditLog } from "@ai-care/shared";
+import { appErrorOf, notFound, validationFailed, type Logger } from "@ai-care/shared";
+import { createAuditStore, schema } from "@ai-care/shared/db";
+import type { DbExecutor } from "@ai-care/shared/queue";
+import { onVisitLogChanged, type VisitLogChange, type VisitLogChangedHook } from "@ai-care/shared/reports";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { assertRecipientAccess } from "../auth/assignment.js";
+import * as repo from "./visit-logs.repository.js";
+
+// 안부확인 입력 (명세 04 F-VLOG-01·02·05, 06장 2-5·3-6, 이슈 #114).
+// - 검증은 contracts의 입력 항목 정의(zod, 라우터)와 조건 규칙(`findVisitLogProblems`)으로만 합니다. 서버에 정의를 따로 두지 않습니다.
+// - 같은 대상자·같은 날짜의 확정 기록이 있으면 409 `VISIT_LOG_DUPLICATE`이고, `duplicateResolution`으로 다시 보내면 고른 대로 처리합니다.
+//   PDF 확인 완료(`confirmation.service.ts`)도 같은 함수(`resolveDuplicate`)를 씁니다.
+// - 수정·취소는 그 날짜의 일일 리포트가 승인되기 전까지 작성자만 하고, 감사 로그와 같은 트랜잭션입니다. 기록을 지우지 않습니다.
+// - 저장·수정·취소 뒤에는 "기록 변경" 자리(`onVisitLogChanged`, #116이 붙임)를 부릅니다. 보고서를 다시 만들지 않습니다.
+
+export interface VisitLogsDeps {
+  db: NodePgDatabase<typeof schema>;
+  logger: Logger;
+  /** "기록 변경" 자리. 시험에서 바꿔 끼웁니다. 기본은 아무것도 하지 않는 함수입니다. */
+  onChanged?: VisitLogChangedHook;
+}
+
+export interface VisitLogActor {
+  userId: string;
+  role: Role;
+}
+
+type Row = repo.VisitLogRow;
+type Fields = VisitLogDetail["fields"];
+type Tx = DbExecutor;
+
+const FIELD_NAMES = VisitLogInputFieldName.options;
+const EDITABLE_STATUSES: readonly Row["status"][] = ["DRAFT", "CONFIRMED"];
+
+/** `time` 칸은 `HH:mm:ss`로 읽히므로 `HH:mm`으로 줄입니다. */
+const hhmm = (value: string | null): string | null => (value === null ? null : value.slice(0, 5));
+
+/** DB 행 → 입력 항목 값. 칸 이름은 정의와 같습니다. */
+export function fieldsOf(row: Row): Fields {
+  const out: Record<string, unknown> = {};
+  for (const name of FIELD_NAMES) {
+    out[name] = (row as Record<string, unknown>)[name] ?? null;
+  }
+  out.startTime = hhmm(row.startTime);
+  out.endTime = hhmm(row.endTime);
+  return out as Fields;
+}
+
+/** 입력 항목 값 → DB 칸. 정의에 있는 칸만 옮깁니다. */
+function columnsOf(fields: Partial<Fields>): repo.VisitLogSet {
+  const out: Record<string, unknown> = {};
+  for (const name of FIELD_NAMES) {
+    if (name in fields) out[name] = (fields as Record<string, unknown>)[name] ?? null;
+  }
+  return out as repo.VisitLogSet;
+}
+
+const throwIfProblems = (problems: VisitLogProblem[]): void => {
+  if (problems.length > 0) throw validationFailed(problems.map(({ field, reason }) => ({ field, reason })));
+};
+
+const duplicateError = (existingVisitLogId: string) => appErrorOf("VISIT_LOG_DUPLICATE", { existingVisitLogId });
+
+export interface DuplicateOutcome {
+  /** 기존 확정 기록. 없으면 `undefined`입니다. */
+  existing: Row | undefined;
+  /** 실제로 적용한 선택. 중복이 없었으면 `null`입니다. */
+  applied: DuplicateResolution | null;
+}
+
+/**
+ * 중복 판정(F-VLOG-05). 트랜잭션 안에서 `lockRecipientDate` 뒤에 부릅니다.
+ * 같은 대상자·같은 날짜의 확정 기록이 있는데 선택이 없으면 409 `VISIT_LOG_DUPLICATE`(`details.existingVisitLogId`)를 던집니다.
+ */
+export async function resolveDuplicate(tx: Tx, recipientId: string, visitDate: string, resolution: DuplicateResolution | null): Promise<DuplicateOutcome> {
+  await repo.lockRecipientDate(tx, recipientId, visitDate);
+  const existing = await repo.findLatestConfirmed(tx, recipientId, visitDate);
+  if (!existing) return { existing: undefined, applied: null };
+  if (resolution === null) throw duplicateError(existing.id);
+  return { existing, applied: resolution };
+}
+
+/** `REPLACE`: 기존 기록을 `SUPERSEDED`로 바꾸고 새 기록을 가리킵니다. 지우지 않습니다. 이미 바뀌었으면 409로 되돌립니다. */
+export async function supersede(tx: Tx, existing: Row, newId: string): Promise<void> {
+  const done = await repo.updateVisitLogIfStatus(tx, existing.id, "CONFIRMED", { status: "SUPERSEDED", supersededById: newId });
+  if (!done) throw duplicateError(existing.id);
+}
+
+/** 주소 확인 "아니오"로 확정하면 대상자에 "주소 확인 필요"를 남깁니다(부록 B 111번, 할 일 8). */
+export async function markAddressIfNeeded(tx: Tx, recipientId: string, addressConfirmed: boolean | null | undefined): Promise<void> {
+  if (addressConfirmed === false) await repo.markAddressCheckRequired(tx, recipientId);
+}
+
+export function createVisitLogsService(deps: VisitLogsDeps) {
+  const { db, logger } = deps;
+  const onChanged = deps.onChanged ?? onVisitLogChanged;
+  const auditOf = (executor: Tx) => createAuditLog({ store: createAuditStore(executor) });
+
+  /** 변경 자리는 기록 저장을 되돌리지 않습니다. 실패하면 남기고 넘어갑니다. */
+  async function notify(changes: VisitLogChange[]): Promise<void> {
+    for (const change of changes) {
+      try {
+        await onChanged(change);
+      } catch (error) {
+        logger.warn("안부확인 기록 변경 후속 처리 실패", { traceId: change.traceId, visitLogId: change.visitLogId, kind: change.kind, err: error });
+      }
+    }
+  }
+
+  /** 없으면 404, 배정되지 않은 대상자면 403 `RECIPIENT_NOT_ASSIGNED`. */
+  async function loadVisible(actor: VisitLogActor, visitLogId: string): Promise<Row> {
+    const row = await repo.findVisitLog(db, visitLogId);
+    if (!row) throw notFound();
+    await assertRecipientAccess(db, actor, row.recipientId);
+    return row;
+  }
+
+  /** 작성자이고, 고칠 수 있는 상태이고, 그 날짜 일일 리포트가 승인 전인지. */
+  async function canEdit(actor: VisitLogActor, row: Row): Promise<boolean> {
+    if (row.careWorkerId !== actor.userId || !EDITABLE_STATUSES.includes(row.status)) return false;
+    return !(await repo.isDailyReportApproved(db, row.recipientId, row.visitDate));
+  }
+
+  /** 수정·취소 전 확인. 작성자가 아니면 403, 상태가 맞지 않거나 승인 뒤면 409. */
+  async function assertEditable(actor: VisitLogActor, row: Row): Promise<void> {
+    if (row.careWorkerId !== actor.userId) {
+      throw appErrorOf("AUTH_ROLE_FORBIDDEN", null, "작성한 사람만 고치거나 취소할 수 있습니다.");
+    }
+    if (!EDITABLE_STATUSES.includes(row.status)) {
+      throw appErrorOf("REPORT_STATUS_CONFLICT", { status: row.status }, "이미 교체되었거나 취소된 기록입니다.");
+    }
+    if (await repo.isDailyReportApproved(db, row.recipientId, row.visitDate)) {
+      throw appErrorOf("REPORT_STATUS_CONFLICT", { status: row.status, reason: "REPORT_APPROVED" }, "그 날짜의 일일 리포트가 승인되어 고치거나 취소할 수 없습니다.");
+    }
+  }
+
+  async function toDetail(actor: VisitLogActor, row: Row): Promise<VisitLogDetail> {
+    // 응답 칸은 허용 목록입니다(규약 5-5). 새 칸은 여기에 적어야 나갑니다.
+    return {
+      visitLogId: row.id,
+      recipientId: row.recipientId,
+      careWorkerId: row.careWorkerId,
+      status: row.status,
+      source: row.source,
+      documentId: row.documentId,
+      schemaVersion: row.schemaVersion,
+      fields: fieldsOf(row),
+      confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
+      supersededById: row.supersededById,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      myPermissions: { canEdit: await canEdit(actor, row) },
+    };
+  }
+
+  return {
+    /** `GET /visit-log-schema` — contracts 정의에서 만든 값을 그대로 냅니다. */
+    schema(): VisitLogSchemaResponse {
+      return buildVisitLogSchemaResponse();
+    },
+
+    /**
+     * `POST /visit-logs` — 생활지원사. 배정되지 않은 대상자는 403, 규칙 위반은 400(필드별 사유), 중복이면 409.
+     * `created`가 거짓이면 `KEEP_EXISTING`이라 새 기록을 만들지 않았습니다(200).
+     */
+    async create(actor: VisitLogActor, body: VisitLogCreateRequest, traceId: string): Promise<{ created: boolean; result: VisitLogSaveResponse }> {
+      await assertRecipientAccess(db, actor, body.recipientId);
+      const input = applyVisitLogDefaults(body);
+      const problems = findVisitLogProblems(input);
+      if (!isVisitDateInRange(input.visitDate, await repo.todayKst(db))) {
+        problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
+      }
+      throwIfProblems(problems);
+
+      const outcome = await db.transaction(async (tx) => {
+        const { existing, applied } = await resolveDuplicate(tx, body.recipientId, input.visitDate, body.duplicateResolution);
+        if (existing && applied === "KEEP_EXISTING") {
+          return { created: false, row: existing, existing: undefined, applied };
+        }
+        const row = await repo.insertVisitLog(tx, {
+          ...(columnsOf(input) as repo.VisitLogInsert),
+          recipientId: body.recipientId,
+          careWorkerId: actor.userId,
+          schemaVersion: VISIT_LOG_SCHEMA_VERSION,
+          status: "CONFIRMED",
+          source: "FORM",
+          visitDate: input.visitDate,
+          confirmedAt: new Date(),
+        });
+        if (existing && applied === "REPLACE") await supersede(tx, existing, row.id);
+        await markAddressIfNeeded(tx, body.recipientId, input.addressConfirmed);
+        return { created: true, row, existing: applied === "REPLACE" ? existing : undefined, applied };
+      });
+
+      const { row } = outcome;
+      if (outcome.created) {
+        logger.info("안부확인 기록 저장", { traceId, visitLogId: row.id, duplicateResolution: outcome.applied });
+        const base = { recipientId: row.recipientId, visitDate: row.visitDate, actorUserId: actor.userId, traceId };
+        await notify([
+          { kind: "CREATED", visitLogId: row.id, ...base },
+          ...(outcome.existing ? [{ kind: "SUPERSEDED" as const, visitLogId: outcome.existing.id, ...base }] : []),
+        ]);
+      } else {
+        logger.info("안부확인 중복: 기존 기록 유지", { traceId, visitLogId: row.id });
+      }
+      return {
+        created: outcome.created,
+        result: {
+          visitLogId: row.id,
+          status: "CONFIRMED",
+          confirmedAt: (row.confirmedAt ?? row.createdAt).toISOString(),
+          duplicateResolution: outcome.applied,
+          supersededVisitLogId: outcome.existing?.id ?? null,
+          discardedVisitLogId: null,
+        },
+      };
+    },
+
+    /** `GET /visit-logs/{visitLogId}` — 배정된 담당자. 없으면 404, 배정되지 않았으면 403. */
+    async detail(actor: VisitLogActor, visitLogId: string): Promise<VisitLogDetail> {
+      return toDetail(actor, await loadVisible(actor, visitLogId));
+    },
+
+    /**
+     * `PATCH /visit-logs/{visitLogId}` — 작성자, 그 날짜 일일 리포트 승인 전. 고친 뒤의 기록 전체를 같은 규칙으로 다시 검사합니다.
+     * 확인 전 추출 초안(`DRAFT`)은 형식만 보고 필수 검사는 확인 완료 때 합니다. 확정된 기록의 방문일은 바꾸지 않습니다.
+     */
+    async update(actor: VisitLogActor, visitLogId: string, body: VisitLogUpdateRequest, traceId: string): Promise<VisitLogDetail> {
+      const row = await loadVisible(actor, visitLogId);
+      await assertEditable(actor, row);
+      const current = fieldsOf(row);
+      const isConfirmed = row.status === "CONFIRMED";
+      if (isConfirmed && body.visitDate !== undefined && body.visitDate !== current.visitDate) {
+        throwIfProblems([{ field: "visitDate", reason: "NOT_EDITABLE" }]);
+      }
+      const merged = applyVisitLogDefaults({ ...current, ...body });
+      if (isConfirmed) throwIfProblems(findVisitLogProblems(merged));
+
+      const changed = FIELD_NAMES.filter((name) => (merged as Record<string, unknown>)[name] !== (current as Record<string, unknown>)[name]);
+      if (changed.length === 0) return toDetail(actor, row);
+
+      const updated = await db.transaction(async (tx) => {
+        const done = await repo.updateVisitLogIfStatus(tx, row.id, row.status, columnsOf(Object.fromEntries(changed.map((n) => [n, (merged as Record<string, unknown>)[n]]))));
+        if (!done) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: "CHANGED" }, "다른 곳에서 먼저 바뀐 기록입니다. 다시 불러와 주세요.");
+        if (isConfirmed && changed.includes("addressConfirmed")) await markAddressIfNeeded(tx, row.recipientId, merged.addressConfirmed);
+        await auditOf(tx).record({
+          action: "VISIT_LOG_EDITED",
+          actor: { type: "USER", id: actor.userId },
+          targetId: row.recipientId,
+          result: "SUCCESS",
+          detail: { visitLogId: row.id, status: row.status, changedFields: changed },
+          traceId,
+        });
+        return done;
+      });
+      logger.info("안부확인 기록 수정", { traceId, visitLogId: row.id, changedCount: changed.length });
+      if (isConfirmed) {
+        await notify([{ kind: "UPDATED", visitLogId: row.id, recipientId: row.recipientId, visitDate: updated.visitDate, actorUserId: actor.userId, traceId }]);
+      }
+      return toDetail(actor, updated);
+    },
+
+    /** `POST /visit-logs/{visitLogId}/cancellation` — 작성자, 그 날짜 일일 리포트 승인 전. `CANCELLED`로 남기고 지우지 않습니다. */
+    async cancel(actor: VisitLogActor, visitLogId: string, traceId: string): Promise<VisitLogCancellationResponse> {
+      const row = await loadVisible(actor, visitLogId);
+      await assertEditable(actor, row);
+      await db.transaction(async (tx) => {
+        const done = await repo.updateVisitLogIfStatus(tx, row.id, row.status, { status: "CANCELLED" });
+        if (!done) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: "CHANGED" }, "다른 곳에서 먼저 바뀐 기록입니다. 다시 불러와 주세요.");
+        await auditOf(tx).record({
+          action: "VISIT_LOG_CANCELLED",
+          actor: { type: "USER", id: actor.userId },
+          targetId: row.recipientId,
+          result: "SUCCESS",
+          detail: { visitLogId: row.id, status: row.status },
+          traceId,
+        });
+      });
+      logger.info("안부확인 기록 취소", { traceId, visitLogId: row.id, fromStatus: row.status });
+      if (row.status === "CONFIRMED") {
+        await notify([{ kind: "CANCELLED", visitLogId: row.id, recipientId: row.recipientId, visitDate: row.visitDate, actorUserId: actor.userId, traceId }]);
+      }
+      return { visitLogId: row.id, status: "CANCELLED" };
+    },
+  };
+}

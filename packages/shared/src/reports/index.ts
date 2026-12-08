@@ -11,3 +11,4 @@ export {
   validateDailyReportOutput,
   type DailyReportGeneration,
 } from "./prompt.js";
+export { onVisitLogChanged, type VisitLogChange, type VisitLogChangeKind, type VisitLogChangedHook } from "./visit-log-changed.js";

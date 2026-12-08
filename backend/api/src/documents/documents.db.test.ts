@@ -348,7 +348,9 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
     const done = await confirm(writer.token, visitLogId);
     expect(done.status).toBe(200);
     expect(done.body.data).toMatchObject({ visitLogId, status: "CONFIRMED" });
-    expect(Object.keys(done.body.data).sort()).toEqual(["confirmedAt", "status", "visitLogId"]);
+    // #114가 중복 처리 칸 셋을 더했습니다. 중복이 없으면 모두 null입니다.
+    expect(Object.keys(done.body.data).sort()).toEqual(["confirmedAt", "discardedVisitLogId", "duplicateResolution", "status", "supersededVisitLogId", "visitLogId"]);
+    expect(done.body.data).toMatchObject({ duplicateResolution: null, supersededVisitLogId: null, discardedVisitLogId: null });
     expect(Date.parse(done.body.data.confirmedAt)).not.toBeNaN();
     const [log] = await db.select().from(visitLogs).where(eq(visitLogs.id, visitLogId));
     expect(log?.status).toBe("CONFIRMED");
