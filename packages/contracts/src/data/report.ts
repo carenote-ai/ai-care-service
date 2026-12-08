@@ -1,6 +1,6 @@
 // 보고서 본문 `reports.content`와 LLM 출력 (명세 6장 8-1·8-2, F-RPT-01~03).
 import { z } from "zod";
-import { IncidentOutcome, IncidentType } from "../enums/index.js";
+import { IncidentOutcome, IncidentStatus, IncidentType } from "../enums/index.js";
 import { DateTime, Uuid } from "../common.js";
 import { Emotion, Health, MealStatus, Medication } from "../visit-log/index.js";
 
@@ -30,6 +30,22 @@ export const AnomalyCode = z.enum([
   "LYING_DOUBLED",
 ]);
 export type AnomalyCode = z.infer<typeof AnomalyCode>;
+
+/**
+ * 일일 리포트에 적는 사건의 처리(어떻게 끝났나). 사건 목록의 조치·119 접수 사유·재확인 결과에서 코드가 고릅니다.
+ * 119 접수가 있으면 그 사유가 먼저이고, 없으면 담당자 조치, 그다음 회복·오탐 종료 순입니다. 아무것도 없으면 `PENDING`(조치 전).
+ */
+export const IncidentHandling = z.enum([
+  "ON_SITE",
+  "FALSE_ALARM",
+  "CALL_119_MANUAL",
+  "CALL_119_NO_RESPONSE",
+  "CALL_119_UNOBSERVED",
+  "CALL_119_HELP_REQUEST",
+  "RECOVERED",
+  "PENDING",
+]);
+export type IncidentHandling = z.infer<typeof IncidentHandling>;
 
 export const PostureMinutes = z.looseObject({
   standing: z.number().nonnegative(),
@@ -113,6 +129,11 @@ export const DailyReportContent = z.looseObject({
       type: IncidentType,
       outcome: IncidentOutcome.nullable(),
       reportId: Uuid.nullable(),
+      /** 아래 셋은 나중에 더한 필드라 그 전에 만든 보고서에는 없습니다. 감지 시각(오프셋을 붙인 ISO 8601). */
+      detectedAt: DateTime.optional(),
+      /** 보고서를 만든 때의 사건 상태. */
+      status: IncidentStatus.optional(),
+      handling: IncidentHandling.optional(),
     }),
   ),
   /** 구성 7 권고 사항 (LLM). `basis`는 근거 ID. */

@@ -40,6 +40,18 @@ describe("일일 케어 리포트 본문 (6장 8-1)", () => {
     expect(DailyReportContent.safeParse({ ...daily, activity: { ...daily.activity, baseline } }).success).toBe(true);
     expect(DailyReportContent.safeParse({ ...daily, activity: { ...daily.activity, baseline: { days: 7 } } }).success).toBe(false);
   });
+
+  it("사건 항목은 감지 시각·상태·처리를 실을 수 있다", () => {
+    const incident = { ...daily.incidents[0], detectedAt: at, status: "ESCALATED_119", handling: "CALL_119_NO_RESPONSE" };
+    expect(DailyReportContent.safeParse({ ...daily, incidents: [incident] }).success).toBe(true);
+    expect(DailyReportContent.safeParse({ ...daily, incidents: [{ ...incident, handling: "UNKNOWN" }] }).success).toBe(false);
+    expect(DailyReportContent.safeParse({ ...daily, incidents: [{ ...incident, detectedAt: "14:57" }] }).success).toBe(false);
+  });
+
+  it("감지 시각·상태·처리가 없는 옛 보고서도 읽는다", () => {
+    expect(daily.incidents[0]).not.toHaveProperty("handling");
+    expect(DailyReportContent.safeParse(daily).success).toBe(true);
+  });
 });
 
 describe("사건 보고서 본문 키 (부록 B 216번)", () => {
