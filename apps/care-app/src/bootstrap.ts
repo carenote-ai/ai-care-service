@@ -1,5 +1,7 @@
 import { API_BASE_URL, USE_MOCK_API } from "./config/env.js";
+import { isNativeShell } from "./config/platform.js";
 import { createWebAlertFeedback } from "./features/emergency/feedback.js";
+import { createNativePushSource, loadNativePushPlugin } from "./push/index.js";
 import { createWebSocketRealtime } from "./realtime/index.js";
 import { createServices } from "./services.js";
 import type { Services } from "./session/SessionProvider.js";
@@ -55,6 +57,8 @@ export async function createRuntimeServices(): Promise<Services> {
         refreshToken: () => session.refreshAccessToken(),
       }),
     feedback: createWebAlertFeedback(),
+    // 앱이 앞에 있을 때 FCM 데이터와 "알림을 눌러 들어옴"을 받습니다(#125). PC 브라우저는 푸시를 받지 못하므로 연결하지 않습니다.
+    push: isNativeShell() ? createNativePushSource(loadNativePushPlugin) : undefined,
   });
 }
 

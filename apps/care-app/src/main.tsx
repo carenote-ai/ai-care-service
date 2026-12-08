@@ -7,6 +7,7 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { createRuntimeServices } from "./bootstrap";
 import { PushRegistrar } from "./push/PushRegistrar";
+import { PushTapNavigator } from "./push/PushTapNavigator";
 import { SessionProvider } from "./session/SessionProvider";
 
 // 기기에 저장된 글자 크기를 적용합니다(없으면 1배). 보호자 앱의 기본값과 "내 정보"의 글자 크기 항목은 화면 이슈가 정합니다.
@@ -21,6 +22,7 @@ createRoot(document.getElementById("root")!).render(
       <SessionProvider services={services}>
         <PushRegistrar />
         <BrowserRouter>
+          <PushTapNavigator />
           <App />
         </BrowserRouter>
       </SessionProvider>
