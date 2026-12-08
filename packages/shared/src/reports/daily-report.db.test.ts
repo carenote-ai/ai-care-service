@@ -1,0 +1,282 @@
+import { idempotencyKey } from "@ai-care/contracts";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrateUp } from "../db/migrate.js";
+import { incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
+import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
+import { createFailingLlm, createMockLlm, type LlmClient, type LlmRequest } from "../documents/llm.js";
+import { createLogger } from "../logger.js";
+import { processQueueMessage } from "../queue/consumer.js";
+import { createEnvelope } from "../queue/envelope.js";
+import { loadConfig } from "../config/load.js";
+import { createOutbox } from "../queue/outbox.js";
+import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-fixtures.js";
+import { createDailyReportHandler } from "./daily-handler.js";
+import { enqueueDailyReport } from "./enqueue.js";
+import { mockDailyReportResponder } from "./mock-daily.js";
+
+// 이슈 #116 중간발표 완료 조건: 같은 날짜 두 번 → 보고서 1건, `DRAFT` 제외, `NO_RECORD`, LLM 실패 경로, LLM 요청에 등록 이름 없음. 시험마다 임시 DB를 만듭니다.
+
+const DATE = "2026-12-09";
+const logger = createLogger({ service: "test", write: () => undefined });
+
+describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
+  let tmp: TempDatabase;
+  let db: TestDb;
+  let careWorkerId: string;
+  let agencyId: string;
+
+  beforeAll(async () => {
+    tmp = await createTempDatabase(TEST_DB_URL as string);
+    await migrateUp(tmp.pool);
+    db = testDb(tmp.pool);
+    const { agency, user } = await createUser(db);
+    await db.update(users).set({ name: "가상지원사A" }).where(eq(users.id, user.id));
+    careWorkerId = user.id;
+    agencyId = agency.id;
+  });
+  afterAll(async () => {
+    await tmp?.drop();
+  });
+
+  /** 시험마다 새 대상자를 씁니다. */
+  async function newRecipient(code = "TEST-S01") {
+    const recipient = await createRecipient(db, agencyId);
+    await db.update(recipients).set({ name: "가상대상자01", recipientCode: `${code}-${randomUUID().slice(0, 6)}` }).where(eq(recipients.id, recipient.id));
+    return recipient.id;
+  }
+
+  async function addLog(recipientId: string, fields: Partial<typeof visitLogs.$inferInsert> = {}) {
+    const [row] = await db
+      .insert(visitLogs)
+      .values({
+        recipientId,
+        careWorkerId,
+        schemaVersion: "0.2-draft",
+        status: "CONFIRMED",
+        source: "PDF",
+        visitDate: DATE,
+        startTime: "10:00",
+        endTime: "10:30",
+        serviceType: "VISIT",
+        health: "GOOD",
+        mealStatus: "CONFIRMED",
+        mealCount: 2,
+        medication: "TAKEN",
+        emotion: "STABLE",
+        specialNote: "NONE",
+        memo: "가상대상자01 님과 가상지원사A가 함께 산책했습니다.",
+        confirmedAt: new Date(),
+        ...fields,
+      })
+      .returning();
+    return row!;
+  }
+
+  async function run(recipientId: string, llm: LlmClient | null, date = DATE) {
+    const handler = createDailyReportHandler({ db, llm, logger });
+    const message = createEnvelope({
+      type: "REPORT_GENERATE",
+      idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, date, 1),
+      traceId: "trace-report",
+      payload: { reportType: "DAILY", recipientId, date, revision: 1 },
+    });
+    return processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger }, { sqsMessageId: randomUUID(), receiptHandle: "h", body: JSON.stringify(message), receiveCount: 1 });
+  }
+
+  const mock = (seen: LlmRequest[] = []) => createMockLlm({ DAILY_REPORT: (request) => (seen.push(request), mockDailyReportResponder(request)) });
+  const reportsOf = (recipientId: string) => db.select().from(reports).where(eq(reports.recipientId, recipientId));
+
+  it("확정 기록이 있으면 PENDING_REVIEW 보고서가 1건 생기고, 같은 메시지를 다시 처리해도 2건이 되지 않는다", async () => {
+    const recipientId = await newRecipient();
+    const log = await addLog(recipientId);
+    expect(await run(recipientId, mock())).toBe("PROCESSED");
+    expect(await run(recipientId, mock())).toBe("DUPLICATE");
+    // 다른 판 번호·다른 키로 다시 들어와도 같은 날짜는 만들지 않는다.
+    const handler = createDailyReportHandler({ db, llm: mock(), logger });
+    const again = createEnvelope({
+      type: "REPORT_GENERATE",
+      idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, DATE, 2),
+      traceId: "trace-report-2",
+      payload: { reportType: "DAILY", recipientId, date: DATE, revision: 2 },
+    });
+    await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger }, { sqsMessageId: randomUUID(), receiptHandle: "h", body: JSON.stringify(again), receiveCount: 1 });
+
+    const rows = await reportsOf(recipientId);
+    expect(rows).toHaveLength(1);
+    const report = rows[0]!;
+    expect(report).toMatchObject({ type: "DAILY", reportDate: DATE, status: "PENDING_REVIEW", revision: 1, aiStatus: "OK", modelName: "mock", hasAnomaly: false, isTest: true });
+    expect(report.promptVersion).toBeTruthy();
+    const content = report.content as { summaryLine: { source: string }; visitLogs: Array<{ visitLogId: string; serviceName: string; durationMin: number; workSummary: { source: string } }>; overallStatus: Record<string, unknown> };
+    expect(content.summaryLine.source).toBe("AI");
+    expect(content.visitLogs).toMatchObject([{ visitLogId: log.id, serviceName: "안전지원-안부확인-방문 안부확인", durationMin: 30, workSummary: { source: "AI" } }]);
+    expect(content.overallStatus).toMatchObject({ activity: "NO_RECORD", health: "GOOD", meal: "CONFIRMED", mealCount: 2, medication: "TAKEN", emotion: "STABLE" });
+    const revisions = await db.select().from(reportRevisions).where(eq(reportRevisions.reportId, report.id));
+    expect(revisions).toMatchObject([{ revision: 1, reason: "GENERATED", createdBy: null }]);
+  });
+
+  it("명령으로 두 번 넣어도 보고서는 1건이다(같은 키의 메시지 두 통)", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId);
+    const sent: Array<{ queue: string; body: string }> = [];
+    const outbox = createOutbox({ db, sqs: { send: async (queue, body) => void sent.push({ queue, body }) }, config: loadConfig().outbox, logger });
+    const first = await enqueueDailyReport(outbox, { recipientId, date: DATE, traceId: "t1" });
+    const second = await enqueueDailyReport(outbox, { recipientId, date: DATE, traceId: "t2" });
+    expect(first.idempotencyKey).toBe(`REPORT_GENERATE:DAILY:${recipientId}:${DATE}:1`);
+    expect(second.idempotencyKey).toBe(first.idempotencyKey);
+    expect(sent.map((entry) => entry.queue)).toEqual(["REPORT", "REPORT"]);
+    for (const { body } of sent) {
+      const handler = createDailyReportHandler({ db, llm: mock(), logger });
+      await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
+    }
+    expect(await reportsOf(recipientId)).toHaveLength(1);
+  });
+
+  it("확인 전(DRAFT) 기록과 다른 날짜의 기록은 들어가지 않는다", async () => {
+    const recipientId = await newRecipient();
+    const confirmed = await addLog(recipientId);
+    await addLog(recipientId, { status: "DRAFT", health: "ABNORMAL", memo: "초안" });
+    await addLog(recipientId, { visitDate: "2026-12-08", health: "ABNORMAL" });
+    await run(recipientId, mock());
+    const [report] = await reportsOf(recipientId);
+    const content = report!.content as { visitLogs: Array<{ visitLogId: string }>; overallStatus: { health: string } };
+    expect(content.visitLogs.map((entry) => entry.visitLogId)).toEqual([confirmed.id]);
+    expect(content.overallStatus.health).toBe("GOOD");
+    expect(report!.hasAnomaly).toBe(false);
+  });
+
+  it("안부확인이 없고 사건만 있으면 건강·식사·복약·정서가 NO_RECORD다", async () => {
+    const recipientId = await newRecipient();
+    const [incident] = await db
+      .insert(incidents)
+      .values({
+        displayNo: `FALL-20261209-${randomUUID().slice(0, 8)}`,
+        recipientId,
+        type: "FALL",
+        status: "RESOLVED",
+        escalationMode: "CHAIN",
+        isTest: true,
+        traceId: randomUUID(),
+        sourceEventId: randomUUID(),
+        detectedAt: new Date(`${DATE}T15:00:00+09:00`),
+        receivedAt: new Date(`${DATE}T15:00:01+09:00`),
+        outcome: "REAL_FALL",
+      })
+      .returning();
+    await run(recipientId, mock());
+    const [report] = await reportsOf(recipientId);
+    const content = report!.content as { overallStatus: Record<string, unknown>; visitLogs: unknown[]; incidents: Array<{ incidentId: string; displayNo: string }> };
+    expect(content.overallStatus).toMatchObject({ activity: "NO_RECORD", health: "NO_RECORD", meal: "NO_RECORD", medication: "NO_RECORD", emotion: "NO_RECORD", mealCount: null });
+    expect(content.visitLogs).toEqual([]);
+    expect(content.incidents).toMatchObject([{ incidentId: incident!.id, displayNo: incident!.displayNo }]);
+    expect(report!.hasAnomaly).toBe(true);
+    expect(report!.anomalyReasons).toMatchObject([{ code: "INCIDENT_TODAY" }]);
+  });
+
+  it("다른 날 사건은 들어가지 않고, 안부확인·사건이 모두 없으면 보고서를 만들지 않는다", async () => {
+    const recipientId = await newRecipient();
+    await db.insert(incidents).values({
+      displayNo: `FALL-20261208-${randomUUID().slice(0, 8)}`,
+      recipientId,
+      type: "FALL",
+      status: "RESOLVED",
+      escalationMode: "CHAIN",
+      isTest: true,
+      traceId: randomUUID(),
+      sourceEventId: randomUUID(),
+      detectedAt: new Date("2026-12-08T23:59:59+09:00"),
+      receivedAt: new Date("2026-12-08T23:59:59+09:00"),
+    });
+    await addLog(recipientId, { status: "DRAFT" });
+    expect(await run(recipientId, mock())).toBe("PROCESSED");
+    expect(await reportsOf(recipientId)).toHaveLength(0);
+  });
+
+  it("LLM이 계속 실패해도 PENDING_REVIEW까지 가고 AI_GENERATION_FAILED가 붙는다(코드가 채운 부분만)", async () => {
+    for (const llm of [createFailingLlm(), null]) {
+      const recipientId = await newRecipient();
+      await addLog(recipientId, { memo: "혼자 식사하심" });
+      expect(await run(recipientId, llm)).toBe("PROCESSED");
+      const [report] = await reportsOf(recipientId);
+      expect(report).toMatchObject({ status: "PENDING_REVIEW", aiStatus: "FAILED", hasAnomaly: true, modelName: llm ? "failing" : null });
+      expect(report!.anomalyReasons).toMatchObject([{ code: "AI_GENERATION_FAILED" }]);
+      const content = report!.content as { summaryLine: { source: string }; visitLogs: Array<{ workSummary: { text: string; source: string } }>; overallStatus: Record<string, unknown> };
+      expect(content.summaryLine.source).toBe("AUTO");
+      expect(content.visitLogs[0]!.workSummary).toEqual({ text: "혼자 식사하심", source: "INPUT" });
+      expect(content.overallStatus).toMatchObject({ health: "GOOD", meal: "CONFIRMED" });
+    }
+  });
+
+  it("LLM이 형식에 맞지 않게 한 번 답하면 한 번 더 요청하고, 두 번 다 틀리면 실패로 끝난다", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId);
+    let calls = 0;
+    const flaky = createMockLlm({ DAILY_REPORT: (request) => (++calls === 1 ? "형식이 아닌 글" : mockDailyReportResponder(request)) });
+    await run(recipientId, flaky);
+    expect(calls).toBe(2);
+    expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK" }]);
+
+    const other = await newRecipient();
+    await addLog(other);
+    let badCalls = 0;
+    await run(other, createMockLlm({ DAILY_REPORT: () => (++badCalls, JSON.stringify({ summaryLine: "" })) }));
+    expect(badCalls).toBe(2);
+    expect(await reportsOf(other)).toMatchObject([{ aiStatus: "FAILED" }]);
+  });
+
+  it("이상 소견 표시는 확정 기록의 값으로 붙는다", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId, { health: "ABNORMAL", medication: "MISSED", mealStatus: "SKIPPED", mealCount: 0, emotion: "DEPRESSED_LONELY", specialNote: "PRESENT", memo: "특이" });
+    await addLog(recipientId, { serviceType: "PHONE", callResult: "MISSED", voiceAbnormality: "SLURRED", startTime: "14:00", endTime: "14:10" });
+    await run(recipientId, mock());
+    const [report] = await reportsOf(recipientId);
+    const codes = (report!.anomalyReasons as Array<{ code: string }>).map((entry) => entry.code).sort();
+    expect(codes).toEqual(["CALL_UNANSWERED", "EMOTION_CONCERN", "HEALTH_ABNORMAL", "MEAL_SKIPPED", "MEDICATION_MISSED", "SPECIAL_NOTE", "VOICE_ABNORMAL"]);
+    expect(report!.hasAnomaly).toBe(true);
+    const content = report!.content as { anomalies: Array<{ code: string; refType: string; refId: string; at: string | null }>; overallStatus: Record<string, unknown> };
+    expect(content.anomalies.find((entry) => entry.code === "CALL_UNANSWERED")).toMatchObject({ refType: "VISIT_LOG", at: `${DATE}T14:00:00+09:00` });
+    expect(content.overallStatus).toMatchObject({ health: "ABNORMAL", meal: "SKIPPED", medication: "MISSED", emotion: "DEPRESSED_LONELY" });
+    expect(codes).not.toContain("LOW_UPTIME");
+  });
+
+  it("LLM 요청 본문에 대상자·생활지원사의 등록 이름이 없고, 돌아온 가명은 실명으로 되돌린다", async () => {
+    const recipientId = await newRecipient();
+    const log = await addLog(recipientId);
+    const seen: LlmRequest[] = [];
+    const echo = createMockLlm({
+      DAILY_REPORT: (request) => {
+        seen.push(request);
+        return JSON.stringify({ summaryLine: "대상자A는 지원사A와 안정적으로 지냈습니다.", visitLogSummaries: [{ visitLogId: log.id, text: "지원사A가 대상자A의 안부를 확인했습니다." }], anomalyTexts: [], recommendations: [{ text: "근거 없는 권고", basis: [randomUUID()] }, { text: "대상자A의 식사를 계속 살핍니다.", basis: [log.id] }] });
+      },
+    });
+    await run(recipientId, echo);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const request of seen) {
+      const body = `${request.system}\n${request.user}`;
+      expect(body).not.toContain("가상대상자01");
+      expect(body).not.toContain("가상지원사A");
+      expect(body).toContain("대상자A");
+    }
+    const [report] = await reportsOf(recipientId);
+    const content = report!.content as { summaryLine: { text: string }; visitLogs: Array<{ workSummary: { text: string } }>; recommendations: Array<{ text: string }> };
+    expect(content.summaryLine.text).toBe("가상대상자01는 가상지원사A와 안정적으로 지냈습니다.");
+    expect(content.visitLogs[0]!.workSummary.text).toContain("가상지원사A가 가상대상자01의 안부");
+    // 근거 ID가 입력에 없는 권고만 버립니다.
+    expect(content.recommendations).toEqual([{ text: "가상대상자01의 식사를 계속 살핍니다.", basis: [log.id] }]);
+  });
+
+  it("이전 처리가 끊겨 GENERATING으로 남은 행은 이어받고, 이미 끝난 보고서는 다시 만들지 않는다", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId);
+    const [stuck] = await db.insert(reports).values({ type: "DAILY", recipientId, reportDate: DATE, status: "GENERATING", isTest: true }).returning();
+    await run(recipientId, mock());
+    const [done] = await reportsOf(recipientId);
+    expect(done).toMatchObject({ id: stuck!.id, status: "PENDING_REVIEW" });
+    const before = done!.content;
+    await db.update(reports).set({ status: "APPROVED" }).where(eq(reports.id, done!.id));
+    await run(recipientId, mock(), DATE);
+    const [after] = await reportsOf(recipientId);
+    expect(after).toMatchObject({ status: "APPROVED", content: before });
+  });
+});

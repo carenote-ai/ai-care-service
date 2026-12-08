@@ -7,11 +7,12 @@ import {
   type DocumentStorage,
   type LlmClient,
 } from "@ai-care/shared/documents";
+import { createDailyReportHandler, mockDailyReportResponder } from "@ai-care/shared/reports";
 import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type OutboxRuntime, type QueueConsumer } from "@ai-care/shared/queue";
 
 // 보고서 큐(`REPORT`) 소비자 (이슈 #152 중간발표 범위 4번). 긴급 큐(`EMERGENCY`) 소비자와는 따로 돌고, 같은 `startQueueConsumer`와 처리기 등록표 방식을 씁니다.
 // 긴급 큐 처리 경로(`main.ts`의 `PUSH_SEND`·`ESCALATION_TIMER` 등록표와 `shouldProcess`)는 바꾸지 않습니다. LLM을 쓰는 일은 이 큐에서만 합니다(규약 6-2).
-// 다른 보고서 종류(`REPORT_GENERATE` #116 등)의 처리기는 그 이슈가 `createReportHandlers`에 더합니다.
+// `REPORT_GENERATE`(일일, #116)는 이 소비자에서만 처리합니다. 사건 보고서·보호자용 등 다른 종류의 처리기는 그 이슈가 `createReportHandlers`에 더합니다.
 
 export interface ReportQueueDeps {
   runtime: Pick<OutboxRuntime, "db" | "sqs">;
@@ -25,6 +26,7 @@ export interface ReportQueueDeps {
 export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
   return {
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger }),
+    REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, logger: deps.logger }),
   };
 }
 
@@ -32,7 +34,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
 export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConfig): LlmClient | null {
   return createLlmFromEnv(env, {
     timeoutSec: config.report.llm_timeout_sec,
-    mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder },
+    mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder },
   });
 }
 

@@ -50,6 +50,10 @@
     "./documents": {
       "types": "./dist/documents/index.d.ts",
       "default": "./dist/documents/index.js"
+    },
+    "./reports": {
+      "types": "./dist/reports/index.d.ts",
+      "default": "./dist/reports/index.js"
     }
   },
   "scripts": {
