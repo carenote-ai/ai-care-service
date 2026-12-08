@@ -186,10 +186,12 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       if (!incidentId) return;
       notificationIds.current.set(incidentId, notificationId);
       lastEvent.current.set(incidentId, ++eventClock.current);
+      // 같은 사건을 WebSocket(`INCIDENT_UPDATED`)이 먼저 알렸으면 소리·창은 그때 냈으므로 다시 내지 않습니다(#125, 소리가 두 번 나지 않게).
+      const alreadyKnown = known.current.has(incidentId);
       known.current.add(incidentId);
       latestStatus.current.delete(incidentId);
-      feedback.alert();
-      void load(incidentId, true);
+      if (!alreadyKnown) feedback.alert();
+      void load(incidentId, !alreadyKnown);
     },
     [feedback, load, seen],
   );
