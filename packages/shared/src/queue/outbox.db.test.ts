@@ -197,6 +197,57 @@ describe.skipIf(!TEST_DB_URL)("아웃박스 (명세 F-NTF-01)", () => {
       expect((await rows())[0]?.publishedAt).not.toBeNull();
     });
 
+    it("보낼 큐를 정한 프로그램(긴급 워커)은 다른 큐의 행을 집지 않고 실패 횟수도 쌓지 않는다", async () => {
+      // 긴급 워커(`WORKER_QUEUES=emergency`)는 보고서 큐에 보낼 IAM 권한이 없습니다. 보고서 큐 행은 API의 재발송이 보냅니다.
+      const worker = env.another({ publishQueues: ["EMERGENCY"] });
+      try {
+        const emergency = testMessage();
+        const report = createEnvelope({
+          type: "REPORT_GENERATE",
+          idempotencyKey: `REPORT_GENERATE:${randomUUID()}`,
+          traceId: `trace-${randomUUID()}`,
+          payload: { reportType: "DAILY", recipientId: randomUUID(), date: "2026-12-08", revision: 1 },
+        });
+        await worker.outbox.transaction(async (ctx) => {
+          await ctx.enqueue({ queue: "EMERGENCY", message: emergency });
+          await ctx.enqueue({ queue: "REPORT", message: report });
+        });
+        // 커밋 직후 발행: 긴급 큐 행만 보냅니다.
+        expect(env.fake.calls.filter((c) => c.action === "SendMessage").map((c) => c.input.QueueUrl)).toEqual([urls.EMERGENCY]);
+        const reportRow = (await rows()).find((row) => row.queue === "REPORT");
+        expect(reportRow?.publishedAt).toBeNull();
+        expect(reportRow?.publishAttempts).toBe(0);
+
+        // 재발송도 보고서 큐 행은 집지 않습니다.
+        await ageRows();
+        expect(await worker.outbox.republishDue()).toEqual({ attempted: 0, published: 0 });
+        expect((await rows()).find((row) => row.queue === "REPORT")?.publishAttempts).toBe(0);
+
+        // 모든 큐에 보내는 프로그램(API)의 재발송이 보냅니다.
+        expect(await env.outbox.republishDue()).toEqual({ attempted: 1, published: 1 });
+        expect(env.fake.calls.filter((c) => c.action === "SendMessage").at(-1)?.input.QueueUrl).toBe(urls.REPORT);
+      } finally {
+        await worker.close();
+      }
+    });
+
+    it("보낼 큐가 없는 프로그램(정기 워커)은 행을 만들 수는 있지만 보내지 않고 재발송도 돌리지 않는다", async () => {
+      const worker = env.another({ publishQueues: [] });
+      try {
+        await worker.outbox.transaction((ctx) => ctx.enqueue({ queue: "EMERGENCY", message: testMessage() }));
+        await ageRows();
+        expect(await worker.outbox.republishDue()).toEqual({ attempted: 0, published: 0 });
+        const loop = worker.outbox.startRepublisher();
+        await loop.stop();
+        expect(env.fake.sendCount()).toBe(0);
+        const [row] = await rows();
+        expect(row?.publishedAt).toBeNull();
+        expect(row?.publishAttempts).toBe(0);
+      } finally {
+        await worker.close();
+      }
+    });
+
     it("여러 프로그램이 동시에 돌려도 같은 행을 함께 집지 않는다", async () => {
       env.fake.mode = "error";
       const total = 18;

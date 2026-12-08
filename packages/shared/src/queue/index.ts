@@ -46,9 +46,12 @@ export {
 } from "./outbox.js";
 export { startOutboxRuntime, type OutboxRuntime } from "./runtime.js";
 export {
+  ALL_QUEUES,
   createSqsClient,
   createSqsGateway,
+  QueueNotConfiguredError,
   readSqsEnv,
+  SQS_QUEUE_URL_KEYS,
   type ReceivedMessage,
   type SqsEnv,
   type SqsGateway,

@@ -72,7 +72,7 @@ describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
     expect(mainSource.match(/startQueueConsumer\(/g)).toHaveLength(1);
     expect(mainSource.match(/queue: "EMERGENCY"/g)).toHaveLength(1);
     expect(mainSource).not.toMatch(/queue: "REPORT"/);
-    const block = mainSource.slice(mainSource.indexOf('queue: "EMERGENCY"'), mainSource.indexOf("// 보고서 큐 처리(#152)"));
+    const block = mainSource.slice(mainSource.indexOf('queue: "EMERGENCY"'), mainSource.indexOf("// 기기 끊김 감지(#99)"));
     expect(block).toContain("PUSH_SEND: createPushSendHandler");
     expect(block).toContain("ESCALATION_TIMER: createEscalationTimerHandler");
     expect(block).toContain("shouldProcess: async (message) => (await chainStepGuard(message)) && (await escalationTimerGuard(message))");

@@ -6,7 +6,7 @@ import * as schema from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import { assertQueueAccepts } from "./envelope.js";
 import { REPUBLISH_BATCH_SIZE, type QueueName } from "./constants.js";
-import type { SqsGateway } from "./sqs.js";
+import { ALL_QUEUES, type SqsGateway } from "./sqs.js";
 
 // 아웃박스 (명세 F-NTF-01 1~3번). 상태 변경과 보낼 메시지를 같은 트랜잭션으로 저장하고,
 // 커밋 직후 SQS로 보내며, 못 보낸 행은 재발송이 다시 보냅니다.
@@ -72,6 +72,13 @@ export interface OutboxDeps {
   logger: Logger;
   /** 발행이 계속 실패한 행을 넘기는 곳. 없으면 재발송만 계속합니다. */
   onPublishExhausted?: PublishExhaustedHook;
+  /**
+   * 이 프로그램이 SQS로 보내는 큐. 정하지 않으면 모든 큐입니다(API·DLQ 처리기, 지금 동작).
+   * 다른 큐의 행은 만들 수는 있지만 보내지 않고, 그 큐에 보낼 권한이 있는 프로그램(API 등)의 재발송에 맡깁니다.
+   * 권한 없는 큐로 보내다 실패하면 발행 실패 횟수가 쌓여 `onPublishExhausted`(다음 단계 넘김)가 잘못 불리므로 아예 집지 않습니다.
+   * 빈 목록이면 아무것도 보내지 않고 재발송도 돌리지 않습니다.
+   */
+  publishQueues?: readonly QueueName[];
 }
 
 export interface RepublishResult {
@@ -100,6 +107,7 @@ function failureReason(error: unknown): string {
 
 export function createOutbox(deps: OutboxDeps): Outbox {
   const { db, sqs, config, logger, onPublishExhausted } = deps;
+  const publishQueues = [...(deps.publishQueues ?? ALL_QUEUES)];
 
   // 첫 발행이 끝나기 전에 재발송이 같은 행을 다시 집으면 같은 메시지가 2통이 됩니다(명세 F-NTF-01 2번).
   if (!(config.publish_timeout_sec < config.republish_after_sec)) {
@@ -171,7 +179,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
   }
 
   async function publishNow(ids: readonly string[]): Promise<void> {
-    if (ids.length === 0) {
+    if (ids.length === 0 || publishQueues.length === 0) {
       return;
     }
     const exhausted: OutboxRow[] = [];
@@ -179,7 +187,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       const rows = await db
         .select()
         .from(outboxMessages)
-        .where(and(inArray(outboxMessages.id, [...ids]), isNull(outboxMessages.publishedAt)));
+        .where(and(inArray(outboxMessages.id, [...ids]), isNull(outboxMessages.publishedAt), inArray(outboxMessages.queue, publishQueues)));
       await sendRows(db, rows, exhausted);
     } catch (error) {
       // 발행 도중 DB 오류가 나도 행은 남아 있어 재발송이 보냅니다.
@@ -189,6 +197,9 @@ export function createOutbox(deps: OutboxDeps): Outbox {
   }
 
   async function republishDue(): Promise<RepublishResult> {
+    if (publishQueues.length === 0) {
+      return { attempted: 0, published: 0 };
+    }
     const exhausted: OutboxRow[] = [];
     const result = await db.transaction(async (tx) => {
       // 여러 프로그램(API·긴급 워커·DLQ 처리기)이 같은 행을 함께 집지 않게 행을 잠급니다.
@@ -200,6 +211,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
         .where(
           and(
             isNull(outboxMessages.publishedAt),
+            inArray(outboxMessages.queue, publishQueues),
             lte(outboxMessages.createdAt, sql`now() - (${config.republish_after_sec}::double precision * interval '1 second')`),
           ),
         )
@@ -226,6 +238,9 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     publishNow,
     republishDue,
     startRepublisher() {
+      if (publishQueues.length === 0) {
+        return { stop: async () => undefined };
+      }
       let stopped = false;
       let timer: NodeJS.Timeout | undefined;
       let running: Promise<void> = Promise.resolve();

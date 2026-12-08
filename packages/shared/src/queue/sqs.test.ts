@@ -3,7 +3,7 @@ import { loadConfig } from "../config/load.js";
 import { LONG_POLL_WAIT_SEC } from "./constants.js";
 import { startFakeSqs, type FakeSqs } from "./fake-sqs.js";
 import { createOutbox } from "./outbox.js";
-import { createSqsClient, createSqsGateway, readSqsEnv, type SqsGateway } from "./sqs.js";
+import { createSqsClient, createSqsGateway, QueueNotConfiguredError, readSqsEnv, type SqsGateway } from "./sqs.js";
 import { createLogger } from "../logger.js";
 
 const config = loadConfig();
@@ -95,5 +95,28 @@ describe("환경변수", () => {
     });
     expect(env.urls.REPORT).toBe(urls.REPORT);
     expect(env.endpoint).toBe("http://localhost:9324");
+  });
+
+  it("읽기로 한 큐의 주소만 필수이고, 그 큐의 주소만 돌려준다", () => {
+    // 정기 워커(`WORKER_QUEUES=report`)는 긴급 큐 주소 없이 켜집니다.
+    expect(readSqsEnv({ SQS_REPORT_QUEUE_URL: urls.REPORT }, ["REPORT"]).urls).toEqual({ REPORT: urls.REPORT });
+    expect(() => readSqsEnv({ SQS_REPORT_QUEUE_URL: urls.REPORT }, ["EMERGENCY"])).toThrow("SQS_EMERGENCY_QUEUE_URL");
+    // 다른 큐 주소가 있어도 읽기로 하지 않았으면 넣지 않습니다.
+    expect(readSqsEnv({ SQS_EMERGENCY_QUEUE_URL: urls.EMERGENCY, SQS_REPORT_QUEUE_URL: urls.REPORT }, ["EMERGENCY"]).urls).toEqual({ EMERGENCY: urls.EMERGENCY });
+    // 빈 값은 없는 것으로 봅니다.
+    expect(() => readSqsEnv({ SQS_EMERGENCY_QUEUE_URL: "" }, ["EMERGENCY"])).toThrow("SQS_EMERGENCY_QUEUE_URL");
+    // 큐를 정하지 않으면 두 큐 모두 필수입니다(지금 동작).
+    expect(() => readSqsEnv({ SQS_EMERGENCY_QUEUE_URL: urls.EMERGENCY })).toThrow("SQS_REPORT_QUEUE_URL");
+  });
+
+  it("주소를 읽지 않은 큐에 보내면 AWS를 부르지 않고 QueueNotConfiguredError를 던진다", async () => {
+    const client = createSqsClient({ endpoint: "http://127.0.0.1:9", region: "ap-northeast-2" });
+    try {
+      const gateway = createSqsGateway({ client, urls: { REPORT: urls.REPORT }, publishTimeoutSec: 1 });
+      await expect(gateway.send("EMERGENCY", "{}")).rejects.toBeInstanceOf(QueueNotConfiguredError);
+      await expect(gateway.receive("EMERGENCY", 1)).rejects.toThrow("SQS_EMERGENCY_QUEUE_URL");
+    } finally {
+      client.destroy();
+    }
   });
 });

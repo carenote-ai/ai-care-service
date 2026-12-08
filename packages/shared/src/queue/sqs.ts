@@ -4,30 +4,53 @@ import { HTTP_READ_MARGIN_SEC, LONG_POLL_WAIT_SEC, type QueueName } from "./cons
 
 // 큐 접속. AWS 키는 코드·환경변수에 넣지 않고 SDK 기본 자격 증명을 씁니다(가이드 4). 로컬은 ElasticMQ의 더미 값입니다.
 
+/** 큐별 주소 환경변수 이름. */
+export const SQS_QUEUE_URL_KEYS = {
+  EMERGENCY: "SQS_EMERGENCY_QUEUE_URL",
+  REPORT: "SQS_REPORT_QUEUE_URL",
+} as const satisfies Record<QueueName, string>;
+
+/** 모든 큐. `readSqsEnv`·`startOutboxRuntime`에 큐를 정하지 않으면 이 값입니다(API·DLQ 처리기, 지금 동작). */
+export const ALL_QUEUES: readonly QueueName[] = ["EMERGENCY", "REPORT"];
+
 const envSchema = z.object({
-  SQS_EMERGENCY_QUEUE_URL: z.string().min(1),
-  SQS_REPORT_QUEUE_URL: z.string().min(1),
+  SQS_EMERGENCY_QUEUE_URL: z.string().min(1).optional(),
+  SQS_REPORT_QUEUE_URL: z.string().min(1).optional(),
   /** 로컬 대체(ElasticMQ) 주소. 운영은 비웁니다. */
   SQS_ENDPOINT: z.string().min(1).optional(),
   AWS_REGION: z.string().min(1).optional(),
 });
 
 export interface SqsEnv {
-  urls: Record<QueueName, string>;
+  /** 읽기로 한 큐의 주소만 들어 있습니다. 워커 종류(`WORKER_QUEUES`)에 따라 한 큐만 있을 수 있습니다. */
+  urls: Partial<Record<QueueName, string>>;
   endpoint?: string;
   region?: string;
 }
 
-export function readSqsEnv(source: NodeJS.ProcessEnv = process.env): SqsEnv {
+/**
+ * SQS 접속 값을 읽습니다. `queues`에 적은 큐의 주소만 필수이고, 그 큐의 주소만 돌려줍니다.
+ * 정기 워커(`WORKER_QUEUES=report`)는 긴급 큐 주소 없이 켜집니다. 큐를 정하지 않으면 두 큐 모두 필수입니다(지금 동작).
+ */
+export function readSqsEnv(source: NodeJS.ProcessEnv = process.env, queues: readonly QueueName[] = ALL_QUEUES): SqsEnv {
   const parsed = envSchema.safeParse(source);
-  if (!parsed.success) {
-    // 값은 적지 않고 키 이름만 알립니다.
-    const keys = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))];
-    throw new Error(`환경변수를 확인해 주세요: ${keys.join(", ")}`);
+  // 값은 적지 않고 키 이름만 알립니다.
+  const keys = parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join("."));
+  const env = parsed.success ? parsed.data : undefined;
+  const urls: Partial<Record<QueueName, string>> = {};
+  for (const queue of queues) {
+    const url = env?.[SQS_QUEUE_URL_KEYS[queue]];
+    if (url) {
+      urls[queue] = url;
+    } else {
+      keys.push(SQS_QUEUE_URL_KEYS[queue]);
+    }
   }
-  const env = parsed.data;
+  if (!env || keys.length > 0) {
+    throw new Error(`환경변수를 확인해 주세요: ${[...new Set(keys)].join(", ")}`);
+  }
   return {
-    urls: { EMERGENCY: env.SQS_EMERGENCY_QUEUE_URL, REPORT: env.SQS_REPORT_QUEUE_URL },
+    urls,
     ...(env.SQS_ENDPOINT ? { endpoint: env.SQS_ENDPOINT } : {}),
     ...(env.AWS_REGION ? { region: env.AWS_REGION } : {}),
   };
@@ -66,19 +89,35 @@ export interface SqsGateway {
 
 export interface SqsGatewayOptions {
   client: SQSClient;
-  urls: Record<QueueName, string>;
+  /** 주소가 없는 큐에 보내거나 받으려 하면 `QueueNotConfiguredError`를 던집니다. */
+  urls: Partial<Record<QueueName, string>>;
   /** `config.outbox.publish_timeout_sec` */
   publishTimeoutSec: number;
 }
 
+/** 이 프로그램이 주소를 읽지 않은 큐를 쓰려 할 때 던집니다. 큐 이름만 담습니다. */
+export class QueueNotConfiguredError extends Error {
+  override readonly name = "QueueNotConfiguredError";
+  constructor(readonly queue: QueueName) {
+    super(`큐 주소를 읽지 않은 큐입니다: ${SQS_QUEUE_URL_KEYS[queue]}`);
+  }
+}
+
 export function createSqsGateway(options: SqsGatewayOptions): SqsGateway {
   const { client, urls, publishTimeoutSec } = options;
+  const urlOf = (queue: QueueName): string => {
+    const url = urls[queue];
+    if (!url) {
+      throw new QueueNotConfiguredError(queue);
+    }
+    return url;
+  };
   return {
     async send(queue, body, sendOptions = {}) {
       const delay = sendOptions.delaySec ?? 0;
       await client.send(
         new SendMessageCommand({
-          QueueUrl: urls[queue],
+          QueueUrl: urlOf(queue),
           MessageBody: body,
           ...(delay > 0 ? { DelaySeconds: delay } : {}),
         }),
@@ -88,7 +127,7 @@ export function createSqsGateway(options: SqsGatewayOptions): SqsGateway {
     async receive(queue, maxMessages) {
       const out = await client.send(
         new ReceiveMessageCommand({
-          QueueUrl: urls[queue],
+          QueueUrl: urlOf(queue),
           MaxNumberOfMessages: maxMessages,
           WaitTimeSeconds: LONG_POLL_WAIT_SEC,
           MessageSystemAttributeNames: ["ApproximateReceiveCount"],
@@ -108,7 +147,7 @@ export function createSqsGateway(options: SqsGatewayOptions): SqsGateway {
       );
     },
     async delete(queue, receiptHandle) {
-      await client.send(new DeleteMessageCommand({ QueueUrl: urls[queue], ReceiptHandle: receiptHandle }));
+      await client.send(new DeleteMessageCommand({ QueueUrl: urlOf(queue), ReceiptHandle: receiptHandle }));
     },
   };
 }
