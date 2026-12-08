@@ -1,10 +1,11 @@
-# Secrets Manager 보관함 16개 (인프라 3.16). 이름은 ai-care/<용도>.
+# Secrets Manager 보관함 17개 (인프라 3.16). 이름은 ai-care/<용도>.
 # 보관함(껍데기)만 Terraform으로 만듭니다.
 # aws_secretsmanager_secret_version은 만들지 않습니다. 값을 Terraform으로 넣으면
 # 비밀이 state 파일에 남기 때문입니다. 값은 인프라 담당이 AWS CLI로 직접 넣습니다.
 resource "aws_secretsmanager_secret" "this" {
   for_each = toset([
     "api/jwt-key",
+    "api/db", # 앱 DB 계정 app 비밀번호(SPEC-apps 결정 1). DB_URL에 그대로 들어가므로 hex 문자열
     "api/device-token-key",
     "fcm/service-account",
     "livekit/api",

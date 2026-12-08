@@ -25,6 +25,7 @@ mock_provider "aws" {
   }
 }
 mock_provider "tls" {}
+mock_provider "kubernetes" {}
 mock_provider "time" {}
 mock_provider "cloudinit" {}
 
@@ -44,6 +45,14 @@ override_data {
       public_subnet_ids     = ["subnet-pub-a", "subnet-pub-c"]
       app_az                = "ap-northeast-2a"
       app_private_subnet_id = "subnet-priv-a"
+      sqs_queue_urls = {
+        emergency     = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency"
+        emergency_dlq = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency-dlq"
+        report        = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-report"
+        report_dlq    = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-report-dlq"
+      }
+      s3_buckets      = { data = "ai-care-data-test", models = "ai-care-models-test", obs = "ai-care-obs-test" }
+      apk_bucket_name = "ai-care-apk-test"
       pod_role_arns = {
         "api"                = "arn:aws:iam::123456789012:role/test-api"
         "worker-emergency"   = "arn:aws:iam::123456789012:role/test-worker-emergency"
