@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { EmergencyCallTrigger, IncidentStatus } from "@ai-care/contracts";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAuditLog, type AuditLog } from "../audit/log.js";
 import { createFieldCipher } from "../crypto/field-cipher.js";
@@ -14,14 +14,14 @@ import type { QueueMessage } from "@ai-care/contracts";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createDiscordMock119Transport, FakeMock119Transport, type FakeMock119Step, type Mock119SendResult, type Mock119Transport } from "./webhook.js";
-import { createEmergencyCall, emergencyCallPolicyFromConfig, worstCaseCallSec, type EmergencyCallGate } from "./report.js";
+import { createEmergencyCall, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls, worstCaseCallSec, type EmergencyCallGate } from "./report.js";
 import { createTimerScheduleFailureHook } from "../escalation/schedule-failure.js";
 import { enqueueEscalationTimer, readTimerDueAt } from "../escalation/timers.js";
 
 // 이슈 #104 완료 조건 7개와 개발 작업 가이드 5-4의 119 관련 시나리오를 실제 PostgreSQL로 확인합니다.
 // 가짜 웹훅(콘솔 로그, 5xx·429·제한시간 초과를 낼 수 있음)만 쓰고 실제 Discord로는 보내지 않습니다. 22초짜리 재시도는 가짜 시계로 돌립니다.
 
-const { emergencyCalls, guardians, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, auditLogs, recipients } = schema;
+const { emergencyCalls, guardians, incidentActions, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, auditLogs, recipients } = schema;
 const POLICY = emergencyCallPolicyFromConfig(config);
 const ADDRESS_DETAIL = "서울특별시 종로구 시험로 12길 301호";
 const RECIPIENT_NAME = "시험대상 김순자";
@@ -438,6 +438,91 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       const { emergency } = build({ transport: throwing });
       expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "NO_RESPONSE" })).toMatchObject({ kind: "FAILED", reason: "TRANSPORT_ERROR", attempts: 3 });
       expect(lines.join("\n")).not.toContain("FAKE-TEST-119-SECRET");
+    });
+  });
+
+  describe("접수되지 않은 접수 기록 조회 (#292)", () => {
+    /** 접수 기록만 넣습니다: 호출 전에 끊긴 상태(`sent_at`·`accepted_at` 없음)에서 `agoSec`초 전에 호출을 시작했다고 칩니다. */
+    async function recordOnly(w: World, patch: { sentAgoSec?: number | null; accepted?: boolean } = {}) {
+      const { sentAgoSec = null, accepted = false } = patch;
+      await env.db.insert(emergencyCalls).values({
+        incidentId: w.incidentId,
+        trigger: "MANUAL",
+        payloadEnc: "x",
+        ...(sentAgoSec === null ? {} : { sentAt: sql`now() - make_interval(secs => ${sentAgoSec})` as unknown as Date }),
+        ...(accepted ? { acceptedAt: new Date(), result: "ACCEPTED" } : {}),
+      });
+    }
+    const idsOf = async () => new Set(await listUnacceptedEmergencyCalls(env.db, POLICY));
+    /** 사건을 닫은 시각을 DB 시각 기준 `minutes`분 전(음수면 뒤)으로 둡니다. 접수 기록이 닫기 전·뒤 어느 쪽에 만들어졌는지 정합니다. */
+    const closedAgo = (w: World, minutes: number) => env.tmp.pool.query("UPDATE incidents SET closed_at = now() - make_interval(mins => $2) WHERE id = $1", [w.incidentId, minutes]);
+    /** 그 사건에 담당자(1차)의 조치 한 건 */
+    const actedBy = (w: World, actionType: "CALL_119" | "ON_SITE" | "FALSE_ALARM") =>
+      env.db.insert(incidentActions).values({ incidentId: w.incidentId, userId: w.first, actionType, clientRequestId: randomUUID(), actedAt: new Date() });
+
+    it("RESOLVED 사건의 닫은 뒤 허용된 접수(담당자 CALL_119 조치가 있음, 닫은 뒤에 만든 기록)를 호출 전·시작한 지 오래됨 모두 돌려준다", async () => {
+      // 담당자 119 신고: 조치가 있으면 기록 시각과 상관없이 대상(닫은 시각을 일부러 뒤로 둠)
+      const manual = await world("RESOLVED");
+      await closedAgo(manual, -1);
+      await actedBy(manual, "CALL_119");
+      await recordOnly(manual);
+      // #135 출동 확인 끝의 119: 닫은 뒤에 만든 기록
+      const dispatch = await world("RESOLVED");
+      await closedAgo(dispatch, 1);
+      await recordOnly(dispatch, { sentAgoSec: POLICY.visibilitySec + POLICY.timeoutSec + 5 });
+      const ids = await idsOf();
+      expect(ids.has(manual.incidentId)).toBe(true);
+      expect(ids.has(dispatch.incidentId)).toBe(true);
+    });
+
+    it("닫히지 않은 사건(ESCALATED_119)의 기록은 돌려준다", async () => {
+      const open = await world("ESCALATED_119");
+      await recordOnly(open);
+      expect((await idsOf()).has(open.incidentId)).toBe(true);
+    });
+
+    it.each(["ON_SITE", "FALSE_ALARM"] as const)(
+      "자동 119 기록을 만든 뒤 %s로 닫은 RESOLVED 사건과 DISMISSED 사건은 돌려주지 않고, retryAcceptance()도 웹훅을 부르지 않는다(#292 독립 검토 important 1)",
+      async (actionType) => {
+        const closedByAction = await world("RESOLVED");
+        await recordOnly(closedByAction, { sentAgoSec: 120 });
+        await closedAgo(closedByAction, -1);
+        await actedBy(closedByAction, actionType);
+        const dismissed = await world("DISMISSED");
+        await closedAgo(dismissed, 1);
+        await recordOnly(dismissed, { sentAgoSec: 120 });
+        const ids = await idsOf();
+        expect(ids.has(closedByAction.incidentId)).toBe(false);
+        expect(ids.has(dismissed.incidentId)).toBe(false);
+        const { emergency, fake } = build();
+        expect(await emergency.retryAcceptance(env.outbox, { incidentId: closedByAction.incidentId })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+        expect(await emergency.retryAcceptance(env.outbox, { incidentId: dismissed.incidentId })).toEqual({ kind: "NO_CHANGE", reason: "CLOSED" });
+        expect(fake.attemptCount).toBe(0);
+      },
+    );
+
+    it("접수된 기록과 호출 중(inFlightSec 안) 기록은 돌려주지 않는다", async () => {
+      const accepted = await world("RESOLVED");
+      const inFlight = await world("RESOLVED");
+      await closedAgo(accepted, 1);
+      await closedAgo(inFlight, 1);
+      await recordOnly(accepted, { sentAgoSec: 120, accepted: true });
+      await recordOnly(inFlight, { sentAgoSec: 5 });
+      const ids = await idsOf();
+      expect(ids.has(accepted.incidentId)).toBe(false);
+      expect(ids.has(inFlight.incidentId)).toBe(false);
+    });
+
+    it("접수 기록이 없는 사건은 돌려주지 않고, 실패한 접수는 호출 중 시간이 지나면 돌려준다", async () => {
+      const none = await world("RESOLVED");
+      const failed = await world();
+      const { emergency } = build({ transport: new FakeMock119Transport(logger(), [], { status: 500 }) });
+      await emergency.report(env.outbox, { incidentId: failed.incidentId, trigger: "NO_RESPONSE" });
+      expect((await idsOf()).has(failed.incidentId)).toBe(false);
+      await env.tmp.pool.query("UPDATE emergency_calls SET sent_at = now() - interval '40 seconds' WHERE incident_id = $1", [failed.incidentId]);
+      const ids = await idsOf();
+      expect(ids.has(failed.incidentId)).toBe(true);
+      expect(ids.has(none.incidentId)).toBe(false);
     });
   });
 

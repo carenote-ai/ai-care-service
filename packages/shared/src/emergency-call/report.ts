@@ -1,11 +1,11 @@
 import type { EmergencyCallTrigger, IncidentStatus, Step } from "@ai-care/contracts";
-import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { AuditFallbackInfo } from "../audit/fallback.js";
 import { withEmergencyAudit } from "../audit/fallback.js";
 import type { AuditLog } from "../audit/log.js";
 import type { DetectionConfig } from "../config/schema.js";
 import type { FieldCipher } from "../crypto/field-cipher.js";
-import { CLOSED_INCIDENT_STATUSES, emergencyCalls, guardians, incidents, notifications, recipientAssignments, recipients } from "../db/schema/index.js";
+import { CLOSED_INCIDENT_STATUSES, emergencyCalls, guardians, incidentActions, incidents, notifications, recipientAssignments, recipients } from "../db/schema/index.js";
 import type { IncidentRow } from "../escalation/phase-registry.js";
 import { dbNow } from "../escalation/timers.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
@@ -14,7 +14,7 @@ import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../inci
 import type { Logger } from "../logger.js";
 import { requestNoResponseNotifications } from "../notification/no-response.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
-import type { Outbox, OutboxContext } from "../queue/outbox.js";
+import type { DbExecutor, Outbox, OutboxContext } from "../queue/outbox.js";
 import type { NotifyIncidentUpdated } from "../realtime/incident-updated.js";
 import { adminCallLink, renderMock119Message } from "./message.js";
 import type { Mock119SendResult, Mock119Transport } from "./webhook.js";
@@ -34,6 +34,14 @@ import type { Mock119SendResult, Mock119Transport } from "./webhook.js";
 // DB 잠금과 외부 호출을 한 트랜잭션에 묶지 않습니다(호출은 최대 22초가 걸립니다). 두 단계로 나눕니다:
 //   (가) 트랜잭션: 사건 잠금 → 2단계 → 기록 → 커밋.  (나) 커밋 뒤: 호출 → 트랜잭션: 결과·알림·다음 동작 → 커밋.
 // (가)와 (나) 사이에 프로그램이 멈춰도 사건에 다음 동작 `CALL_RETRY`가 저장돼 있어 주기 점검(#107)이 접수만 다시 시도합니다.
+// 사건이 이미 `RESOLVED`인 담당자의 119 신고(`MANUAL`)는 `CALL_RETRY` 칸을 쓰지 않습니다(그 칸은 출동 확인과 나눠 쓰지 않음, #292).
+// 그 접수는 사건 상태가 아니라 접수 기록으로 찾습니다: `listUnacceptedEmergencyCalls()`가 접수되지 않은 기록을 돌려주면 주기 점검(#107)이 `retryAcceptance()`를 부르고,
+// 같은 요청 ID 재전송도 `report()`가 `ALREADY_REPORTED`로 끝난 뒤 `retryAcceptance()`를 이어 부릅니다(`actions.service.ts`).
+// 다만 접수를 다시 시도하는 것은 "재시도해도 되는 기록"(`retryableCall()`)뿐입니다: 닫히지 않은 사건이거나, `RESOLVED` 사건에서 닫은 뒤 허용된 접수
+// (담당자 `CALL_119` 조치가 있음, 또는 사건을 닫은 뒤에 만든 접수 기록 = #135 출동 확인 끝의 119)입니다. 자동 119가 실패한 뒤 담당자가 현장 대응·오탐으로 닫은 사건은
+// 대상이 아닙니다(F-INC-03 완료 조건 1, 주기 점검 "종료된 사건: 대상이 아님", #291). 조회와 `retryAcceptance()`가 같은 조건을 씁니다.
+// 웹훅이 모두 실패한 기록도 `sent_at`이 끝난 시각이라 그 뒤 `inFlightSec` 동안은 호출 중으로 봅니다. 그 사이 같은 요청 ID 재전송은 접수를 잇지 않고(호출이 두 번 나가지 않게),
+// 그 뒤는 재전송이나 주기 점검(#107)이 잇습니다.
 
 /**
  * 긴급 큐의 메시지 가시성(초). 명세 F-ESC-07 4번의 30초이고 인프라(`infra/terraform/persistent/sqs.tf`, 로컬 `elasticmq.conf`)가 정합니다.
@@ -65,6 +73,55 @@ export function emergencyCallPolicyFromConfig(config: Pick<DetectionConfig, "ale
 /** 모두 실패할 때까지 걸리는 최대 시간(초): 시도마다 제한시간 + 시도 사이 대기. 22초가 나와야 합니다(5 + 2 + 5 + 5 + 5). */
 export function worstCaseCallSec(policy: EmergencyCallPolicy): number {
   return policy.attempts * policy.timeoutSec + policy.delaysSec.reduce((sum, sec) => sum + sec, 0);
+}
+
+/** 이전 호출이 아직 돌고 있다고 보는 시간(초): 가시성 + 429 대기 뒤 마지막 시도의 제한시간. `claim()`과 `listUnacceptedEmergencyCalls()`가 같은 값을 씁니다. */
+export function inFlightSecOf(policy: EmergencyCallPolicy): number {
+  return policy.visibilitySec + policy.timeoutSec;
+}
+
+/**
+ * 접수를 다시 시도해도 되는 기록인지(`emergency_calls`와 `incidents`를 이은 행에서 봄).
+ * - 사건이 닫히지 않음(`RESOLVED`·`DISMISSED`가 아님): 자동 119의 접수 실패(`CALL_RETRY`)와 도움 요청.
+ * - 사건이 `RESOLVED`이고 닫은 뒤 허용된 접수: 그 사건에 담당자 `CALL_119` 조치가 있거나, 접수 기록이 사건을 닫은 시각(`closed_at`)보다 뒤에 만들어짐(#135 출동 확인 끝의 119).
+ *   `report()`는 닫힌 사건에 `isClosedAllowed`가 있을 때만 기록을 만들므로(#291) 닫은 뒤에 만든 기록은 허용된 접수뿐입니다.
+ * 자동 119가 실패한 뒤 현장 대응·오탐으로 닫힌 사건은 기록이 닫기 전에 만들어졌고 `CALL_119` 조치가 없어 대상이 아닙니다. `DISMISSED`는 늘 대상이 아닙니다.
+ */
+function retryableCall(): SQL {
+  return or(
+    notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES]),
+    and(
+      eq(incidents.status, "RESOLVED"),
+      or(
+        sql`exists (select 1 from ${incidentActions} where ${incidentActions.incidentId} = ${incidents.id} and ${incidentActions.actionType} = 'CALL_119')`,
+        and(isNotNull(incidents.closedAt), gt(emergencyCalls.createdAt, incidents.closedAt)),
+      ),
+    ),
+  ) as SQL;
+}
+
+/**
+ * 접수되지 않은 접수 기록의 사건 ID(오래된 기록부터). `accepted_at`이 없고, `sent_at`이 없거나 DB 시각 기준 `inFlightSec` 넘게 지났으며,
+ * 접수를 다시 시도해도 되는(`retryableCall()`: 닫히지 않은 사건, 또는 `RESOLVED` 사건의 닫은 뒤 허용된 접수) 기록입니다.
+ * 호출 중인 기록(`sent_at`이 `inFlightSec` 안), 접수된 기록, 조치로 닫힌 사건의 자동 119 기록은 돌려주지 않습니다. 주기 점검(#107)이 이 사건마다 `retryAcceptance()`를 부릅니다.
+ * 닫힌 사건(`RESOLVED`)의 담당자 119 신고는 `CALL_RETRY` 타이머를 걸지 않으므로(타이머 칸은 출동 확인과 나눠 쓰지 않음) 이 조회가 유일한 길입니다.
+ * 부를 때 `claim()`이 다시 확인하므로 겹쳐 불러도 호출은 한 번입니다.
+ */
+export async function listUnacceptedEmergencyCalls(db: Pick<DbExecutor, "select">, policy: EmergencyCallPolicy, options: { limit?: number } = {}): Promise<string[]> {
+  const rows = await db
+    .select({ incidentId: emergencyCalls.incidentId })
+    .from(emergencyCalls)
+    .innerJoin(incidents, eq(incidents.id, emergencyCalls.incidentId))
+    .where(
+      and(
+        isNull(emergencyCalls.acceptedAt),
+        or(isNull(emergencyCalls.sentAt), lt(emergencyCalls.sentAt, sql`now() - make_interval(secs => ${inFlightSecOf(policy)})`)),
+        retryableCall(),
+      ),
+    )
+    .orderBy(asc(emergencyCalls.createdAt))
+    .limit(options.limit ?? 100);
+  return rows.map((row) => row.incidentId);
 }
 
 /**
@@ -126,7 +183,10 @@ export type EmergencyCallNoChange =
   | "NOT_FOUND"
   /** 2단계의 조건(`NOTIFYING_2ND`)이 아님: 이미 119로 넘어갔거나 다른 처리가 끝냈습니다. */
   | "NOT_IN_STEP"
-  /** 닫힌 사건(`RESOLVED`·`DISMISSED`)이고 부르는 쪽이 닫힌 사건 접수를 허용하지 않음(#291). `DISMISSED`는 허용이 있어도 이 값입니다. */
+  /**
+   * 닫힌 사건(`RESOLVED`·`DISMISSED`)이고 부르는 쪽이 닫힌 사건 접수를 허용하지 않음(#291). `DISMISSED`는 허용이 있어도 이 값입니다.
+   * `retryAcceptance()`에서는 재시도해도 되는 기록이 아님(조치로 닫힌 사건의 자동 119, #292)도 이 값입니다.
+   */
   | "CLOSED"
   | "ALREADY_REPORTED"
   | "ALREADY_ACCEPTED"
@@ -145,8 +205,9 @@ export interface EmergencyCall {
   /** 2~5단계. 접수 기록이 이미 있거나 상태 조건이 맞지 않으면 아무것도 하지 않습니다. */
   report(outbox: Outbox, request: EmergencyCallRequest): Promise<EmergencyCallResult>;
   /**
-   * 접수만 다시 시도합니다(`CALL_RETRY`, 주기 점검 #107이 부름). 상태는 바꾸지 않고, 접수 기록이 있고 아직 접수되지 않았을 때만 보냅니다.
-   * 성공하면 그때 "119 신고됨(모의)"을 보냅니다.
+   * 접수만 다시 시도합니다. 주기 점검(#107)과, 같은 요청 ID로 다시 온 담당자 119 신고(#292)가 부릅니다. 상태는 바꾸지 않고, 접수 기록이 있고 아직 접수되지 않았을 때만 보냅니다.
+   * 이미 접수됐거나(`ALREADY_ACCEPTED`) 다른 곳이 호출 중이면(`IN_FLIGHT`) 아무것도 하지 않아 겹쳐 불러도 호출은 한 번입니다. 성공하면 그때 "119 신고됨(모의)"을 보냅니다.
+   * 조치로 닫힌 사건의 자동 119처럼 재시도해도 되는 기록이 아니면(`listUnacceptedEmergencyCalls()`와 같은 조건) `CLOSED`로 끝납니다.
    */
   retryAcceptance(outbox: Outbox, request: { incidentId: string }): Promise<EmergencyCallResult>;
 }
@@ -190,8 +251,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
   if (!(worstCaseCallSec(policy) < policy.visibilitySec)) {
     throw new Error("모의 119 호출의 최대 소요 시간이 긴급 큐 가시성보다 짧아야 합니다");
   }
-  // 이전 호출이 아직 돌고 있다고 보는 시간(초): 가시성 + 429 대기 뒤 마지막 시도의 제한시간.
-  const inFlightSec = policy.visibilitySec + policy.timeoutSec;
+  const inFlightSec = inFlightSecOf(policy);
 
   // ---- 3단계 (가): 접수 기록 ----
 
@@ -297,8 +357,12 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     traceId: string;
   }
 
-  /** 접수 기록을 잠그고 호출할 권리를 잡습니다. 접수됐거나 다른 곳이 호출 중이면 잡지 못합니다. */
-  async function claim(ctx: OutboxContext, incidentId: string): Promise<Claimed | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange }> {
+  /**
+   * 접수 기록을 잠그고 호출할 권리를 잡습니다. 접수됐거나 다른 곳이 호출 중이면 잡지 못합니다.
+   * `isRetry`(`retryAcceptance()`)면 재시도해도 되는 기록(`retryableCall()`)일 때만 잡습니다. 아니면 `CLOSED`입니다.
+   * `report()`의 첫 호출은 `prepare()`가 같은 판단(닫힌 사건은 `isClosedAllowed`일 때만)을 이미 했으므로 다시 보지 않습니다.
+   */
+  async function claim(ctx: OutboxContext, incidentId: string, isRetry: boolean): Promise<Claimed | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange }> {
     const { tx } = ctx;
     const [incident] = await tx.select().from(incidents).where(eq(incidents.id, incidentId)).for("update");
     if (!incident) {
@@ -310,6 +374,17 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     }
     if (call.acceptedAt !== null) {
       return { kind: "NO_CHANGE", reason: "ALREADY_ACCEPTED" };
+    }
+    if (isRetry) {
+      const [retryable] = await tx
+        .select({ id: emergencyCalls.id })
+        .from(emergencyCalls)
+        .innerJoin(incidents, eq(incidents.id, emergencyCalls.incidentId))
+        .where(and(eq(emergencyCalls.id, call.id), retryableCall()));
+      if (!retryable) {
+        logger.info("조치로 닫힌 사건이라 119 접수를 다시 시도하지 않음", { traceId: incident.traceId, incidentId, trigger: call.trigger, status: incident.status });
+        return { kind: "NO_CHANGE", reason: "CLOSED" };
+      }
     }
     const now = await dbNow(tx);
     if (call.sentAt !== null && now.getTime() - call.sentAt.getTime() < inFlightSec * 1000) {
@@ -503,8 +578,8 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     await deps.notifyIncidentUpdated?.({ ...change, isNew: false });
   }
 
-  async function deliver(outbox: Outbox, incidentId: string, startedMs: number): Promise<EmergencyCallResult> {
-    const claimed = await outbox.transaction((ctx) => claim(ctx, incidentId));
+  async function deliver(outbox: Outbox, incidentId: string, startedMs: number, isRetry: boolean): Promise<EmergencyCallResult> {
+    const claimed = await outbox.transaction((ctx) => claim(ctx, incidentId, isRetry));
     if ("kind" in claimed) {
       return claimed;
     }
@@ -560,10 +635,10 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
         return { kind: "NO_CHANGE", reason: prepared.reason };
       }
       await publishChange(prepared.change);
-      return deliver(outbox, request.incidentId, startedMs);
+      return deliver(outbox, request.incidentId, startedMs, false);
     },
     retryAcceptance(outbox, request) {
-      return deliver(outbox, request.incidentId, clock.nowMs());
+      return deliver(outbox, request.incidentId, clock.nowMs(), true);
     },
   };
 }

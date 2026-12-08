@@ -128,7 +128,10 @@ export function createActionsService(deps: ActionsDeps) {
   }
 
   /**
-   * 모의 119 접수(사유 `MANUAL`). 접수 기록이 이미 있으면 아무것도 하지 않습니다(사건당 1건).
+   * 모의 119 접수(사유 `MANUAL`). 처음 요청과 같은 요청 ID 재전송(`REPLAY`)이 모두 이 함수를 씁니다.
+   * 접수 기록이 이미 있으면(`ALREADY_REPORTED`) 접수 기록을 만들지 않고 `retryAcceptance()`로 호출만 이어 갑니다(#292):
+   * 앞의 요청이 웹훅 3번 실패로 끝났거나, 접수 기록만 커밋하고 호출 전에 멈춘 경우입니다. `retryAcceptance()`는 이미 접수됐거나(`ALREADY_ACCEPTED`)
+   * 호출 중이면(`IN_FLIGHT`) 아무것도 하지 않아 중복 호출이 생기지 않습니다. 호출은 트랜잭션 밖에서 합니다(사건 잠금을 쥔 채 부르지 않음).
    * 119 신고 조치는 늘 사건을 `RESOLVED`로 닫은 뒤 부르므로 닫힌 사건 접수를 허용합니다(`isClosedAllowed`, #291).
    */
   async function reportEmergency(incidentId: string, traceId: string): Promise<void> {
@@ -136,8 +139,12 @@ export function createActionsService(deps: ActionsDeps) {
       logger.error("119 신고 조치를 저장했지만 119 접수 함수가 켜져 있지 않아 접수하지 못함", { traceId, incidentId });
       return;
     }
-    const result = await deps.emergencyCall.report(outbox, { incidentId, trigger: "MANUAL", isClosedAllowed: true });
-    logger.info("119 신고 조치의 접수 결과", { traceId, incidentId, result: result.kind, ...(result.kind === "NO_CHANGE" ? { reason: result.reason } : {}) });
+    const reported = await deps.emergencyCall.report(outbox, { incidentId, trigger: "MANUAL", isClosedAllowed: true });
+    logger.info("119 신고 조치의 접수 결과", { traceId, incidentId, result: reported.kind, ...(reported.kind === "NO_CHANGE" ? { reason: reported.reason } : {}) });
+    if (reported.kind === "NO_CHANGE" && reported.reason === "ALREADY_REPORTED") {
+      const retried = await deps.emergencyCall.retryAcceptance(outbox, { incidentId });
+      logger.info("119 신고 조치의 접수를 이어 감", { traceId, incidentId, result: retried.kind, ...(retried.kind === "NO_CHANGE" ? { reason: retried.reason } : {}) });
+    }
   }
 
   async function publishUpdated(input: { incidentId: string; recipientId: string; status: IncidentStatus; step: Step | null; at: Date; traceId: string }): Promise<void> {
@@ -271,7 +278,7 @@ export function createActionsService(deps: ActionsDeps) {
       });
 
       if (committed.kind === "REPLAY") {
-        // 앞의 요청이 저장은 했지만 119 접수에서 끊겼을 수 있습니다(응답을 못 받은 앱의 재시도). 접수 기록이 이미 있으면 아무것도 하지 않습니다.
+        // 앞의 요청이 저장은 했지만 119 접수에서 끊겼을 수 있습니다(응답을 못 받은 앱의 재시도). 접수 기록이 없으면 만들고, 있으면 접수되지 않은 호출을 이어 갑니다(#292).
         if (committed.actionType === "CALL_119") {
           await reportEmergency(committed.incidentId, traceId);
         }

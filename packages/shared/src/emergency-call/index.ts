@@ -4,6 +4,8 @@ export {
   createEmergencyCall,
   EMERGENCY_QUEUE_VISIBILITY_SEC,
   emergencyCallPolicyFromConfig,
+  inFlightSecOf,
+  listUnacceptedEmergencyCalls,
   worstCaseCallSec,
   type EmergencyCall,
   type EmergencyCallClock,
