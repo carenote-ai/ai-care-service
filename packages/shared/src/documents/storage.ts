@@ -23,8 +23,13 @@ const envSchema = z.object({
   AWS_REGION: z.string().min(1).optional(),
 });
 
+/** 빈 문자열(`KEY=`)은 값이 없는 것으로 봅니다. 루트 `.env.example`처럼 이름만 적어 둔 설정이 켜기를 막지 않게 합니다. */
+function withoutBlank(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(source).filter(([, value]) => value === undefined || value.trim() !== ""));
+}
+
 export function createS3DocumentStorage(source: NodeJS.ProcessEnv = process.env): DocumentStorage {
-  const parsed = envSchema.safeParse(source);
+  const parsed = envSchema.safeParse(withoutBlank(source));
   if (!parsed.success) {
     const keys = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))];
     throw new Error(`환경변수를 확인해 주세요: ${keys.join(", ")}`);

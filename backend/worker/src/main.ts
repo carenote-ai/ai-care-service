@@ -22,11 +22,10 @@ import {
 import { startOfflineDetector } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createPushSendHandler, createRecordingDispatcher } from "@ai-care/shared/notification";
-import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer } from "@ai-care/shared/queue";
 import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { readEnv, warnIfAckTokenSecretMissing } from "./env.js";
-import { createLlmForWorker, startReportConsumer } from "./report-queue.js";
+import { createLlmForWorker, startReportConsumerFromEnv } from "./report-queue.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "worker", level: env.LOG_LEVEL });
@@ -113,12 +112,8 @@ const reportLlm = createLlmForWorker(process.env, config);
 if (!reportLlm) {
   logger.warn("LLM이 꺼져 있어 문서 추출은 FAILED와 원문 텍스트로 끝남", { key: "LLM_PROVIDER" });
 }
-const reportConsumer = process.env.S3_BUCKET
-  ? startReportConsumer({ runtime: queue, storage: createS3DocumentStorage(process.env), llm: reportLlm, logger })
-  : null;
-if (!reportConsumer) {
-  logger.warn("S3 버킷 설정이 없어 보고서 큐 소비자를 켜지 않음", { key: "S3_BUCKET" });
-}
+// 켜지 못해도(빈 값·잘못된 값) 긴급 큐 소비자는 위에서 이미 돌고 있고, 여기서는 경고만 남깁니다.
+const reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, logger });
 
 // 기기 끊김 감지(#99). heartbeat가 `device.offline_threshold_sec` 동안 없거나 카메라 실패가 이어지는 기기를 끊김으로 적고 단계별로 알립니다.
 // 켜진 직후 같은 시간 동안은 판정을 미뤄, 서버가 꺼져 있던 공백 때문에 모든 기기가 한꺼번에 끊김으로 잡히지 않게 합니다(F-OPS-04 3번).
