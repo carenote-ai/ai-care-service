@@ -1,4 +1,4 @@
-import type { ContactViewExtensionResponse, DashboardItem, HomeSummary } from "@ai-care/contracts";
+import type { ContactViewExtensionResponse, DashboardItem, GuardianRecipientListItem, HomeSummary } from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
 import * as incidents from "./incidents.js";
@@ -55,6 +55,8 @@ export interface CareApi {
   getMe(): Promise<Me>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 보호자에게 연결된 어르신 목록(`GD-010`) */
+  listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
   listIncidents(query?: IncidentListQuery): Promise<IncidentListPage>;
   /** 조건에 맞는 사건 전부(커서를 따라 끝까지). 긴급 창이 진행 중 사건을 서버 목록과 맞출 때 씁니다(#240). */
@@ -84,6 +86,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getMe: () => users.getMe(authed),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
