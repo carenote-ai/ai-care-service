@@ -1,7 +1,14 @@
-import type { ContactViewExtensionResponse, DashboardItem, HomeSummary } from "@ai-care/contracts";
+import type {
+  ContactViewExtensionResponse,
+  DashboardItem,
+  HomeSummary,
+  PushTokenRegisterRequest,
+  PushTokenRegisterResponse,
+} from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
 import * as incidents from "./incidents.js";
+import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
 import * as users from "./users.js";
 import type {
@@ -69,6 +76,8 @@ export interface CareApi {
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
+  /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
+  registerPushToken(body: PushTokenRegisterRequest): Promise<PushTokenRegisterResponse>;
 }
 
 /** `session`은 접근 토큰을 쥔 쪽입니다. 로그인·갱신은 토큰 없이, 나머지는 토큰을 싣고 부릅니다. */
@@ -91,5 +100,6 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
+    registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
   };
 }

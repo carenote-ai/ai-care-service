@@ -144,6 +144,8 @@ const app = await buildApp({
         incidentUpdated: realtime.hooks.incidentUpdated,
       }
     : undefined,
+  // 푸시 토큰 등록(#97). 로그인 확인에 서명 키가 필요합니다.
+  pushTokens: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {

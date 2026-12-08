@@ -8,6 +8,7 @@ import { authRoutes, type AuthDeps } from "./auth/index.js";
 import { actionRoutes, type ActionRoutesDeps } from "./incidents/actions.routes.js";
 import { incidentRoutes, type IncidentRoutesDeps } from "./incidents/incidents.routes.js";
 import { notificationRoutes, type NotificationRoutesDeps } from "./notifications/index.js";
+import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
@@ -30,6 +31,8 @@ export interface BuildAppOptions {
   actions?: ActionRoutesDeps;
   /** 도착·열람 보고와 로그인 전 긴급 띠(#126). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   notifications?: NotificationRoutesDeps;
+  /** 푸시 토큰 등록(#97). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  pushTokens?: PushTokenRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -94,6 +97,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.notifications) {
         await v1.register(notificationRoutes(options.notifications));
+      }
+      if (options.pushTokens) {
+        await v1.register(pushTokenRoutes(options.pushTokens));
       }
       if (realtime) {
         await v1.register(realtimeRoutes(realtime.gateway));
