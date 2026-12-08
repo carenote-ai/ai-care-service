@@ -5,25 +5,28 @@ import {
   RecipientUpdateRequest,
   Uuid,
 } from "@ai-care/contracts";
-import { ok, okList } from "@ai-care/shared";
+import { appErrorOf, ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import { createDashboardService } from "./dashboard.service.js";
+import { createGuardianRecipientsService } from "./guardian.service.js";
 import { createRecipientsService, type RecipientsDeps } from "./recipients.service.js";
 
 // 대상자·담당자 배정 API (명세 06장 2-2, 이슈 #90). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
-// 보호자(`GUARDIAN`)의 제한 필드 응답은 contracts에 없어 이 PR에서 열지 않습니다(담당자·관리자만).
+// 보호자(`GUARDIAN`)는 `GET /recipients` 목록만 엽니다(연결된 대상자의 제한 필드, #146). 상세·`view`는 열지 않습니다(#120).
 
 export type RecipientRoutesDeps = RecipientsDeps & { jwtSecret: string };
 
 const params = z.object({ recipientId: Uuid });
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
+const LIST_ROLES = [...STAFF_AND_ADMIN, "GUARDIAN"] as const;
 
 export function recipientRoutes(deps: RecipientRoutesDeps) {
   const service = createRecipientsService(deps);
   const dashboard = createDashboardService(deps);
+  const guardianList = createGuardianRecipientsService(deps);
   const guard = createAccessGuard(deps);
 
   return async function register(instance: FastifyInstance): Promise<void> {
@@ -34,13 +37,22 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
       {
         schema: {
           tags: ["recipients"],
-          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체. 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자)",
+          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체, 보호자는 연결된 운영 중 대상자의 허용 목록(이름·전화·상태·진행 중 사건·최근 보고서 전달 시각·기관). 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자)",
           querystring: RecipientListQuery,
         },
-        preHandler: guard({ roles: STAFF_AND_ADMIN }),
+        preHandler: guard({ roles: LIST_ROLES }),
       },
       async (request) => {
         const { view, ...query } = request.query;
+        const actor = requireAuthUser(request);
+        if (actor.role === "GUARDIAN") {
+          // `view`는 보호자에게 열지 않습니다(403). 보호자는 연결된 운영 중 대상자의 허용 목록만 받습니다.
+          if (view !== undefined) {
+            throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+          }
+          const { items, nextCursor } = await guardianList.list(actor, query);
+          return okList(request.traceId, items, nextCursor);
+        }
         if (view === "dashboard") {
           const { items, nextCursor } = await dashboard.list(requireAuthUser(request), query);
           return okList(request.traceId, items, nextCursor);
