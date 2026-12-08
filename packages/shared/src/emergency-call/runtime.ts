@@ -3,7 +3,8 @@ import { emergencyAuditPolicyFromConfig } from "../audit/fallback.js";
 import type { AuditFallbackInfo } from "../audit/fallback.js";
 import { createAuditLog } from "../audit/log.js";
 import type { DetectionConfig } from "../config/schema.js";
-import { createFieldCipherFromEnv, type CipherService, type KmsLike } from "../crypto/field-cipher.js";
+import { probeFieldCipher } from "../crypto/field-cipher-probe.js";
+import { createFieldCipherFromEnv, type CipherService, type FieldCipherFromEnv, type KmsLike } from "../crypto/field-cipher.js";
 import { createAuditStore } from "../db/audit-store.js";
 import type * as schema from "../db/schema/index.js";
 import type { EscalateTo119OnScheduleFailure } from "../escalation/schedule-failure.js";
@@ -32,6 +33,11 @@ export interface EmergencyCallFromEnvOptions {
   gate?: EmergencyCallGate;
   /** KMS 클라이언트를 만드는 함수. 기본은 `awsKms`이고 시험에서는 가짜를 넣습니다. */
   createKms?: (region?: string) => KmsLike;
+  /**
+   * 이미 만든 암호화(`createFieldCipherFromEnv` 결과). 넘기면 새로 만들지 않고(KMS 클라이언트 한 번만), 시작 점검도 부르는 쪽이 합니다.
+   * 넘기지 않으면 여기서 만들고, KMS 방식이면 시작 점검(`probeFieldCipher`)을 기다리지 않고 돌립니다.
+   */
+  fieldCipher?: FieldCipherFromEnv;
 }
 
 /**
@@ -41,7 +47,10 @@ export interface EmergencyCallFromEnvOptions {
 export function createEmergencyCallFromEnv(options: EmergencyCallFromEnvOptions): EmergencyCall | null {
   const env = options.env ?? process.env;
   const { logger } = options;
-  const fieldCipher = createFieldCipherFromEnv(options.service, { env, ...(options.createKms ? { createKms: options.createKms } : {}) });
+  const fieldCipher = options.fieldCipher ?? createFieldCipherFromEnv(options.service, { env, ...(options.createKms ? { createKms: options.createKms } : {}) });
+  if (!options.fieldCipher) {
+    void probeFieldCipher({ service: options.service, fieldCipher, logger, sendOpsAlert: options.sendOpsAlert });
+  }
   if (!fieldCipher.ok) {
     logger.warn("`_enc` 암호화 키가 없거나 맞지 않아 119 접수 함수를 켜지 않음", { key: fieldCipher.missingKey });
     return null;

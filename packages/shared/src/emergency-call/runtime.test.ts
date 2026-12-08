@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/index.js";
+import { createFieldCipherFromEnv } from "../crypto/field-cipher.js";
 import { createLogger } from "../logger.js";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "./runtime.js";
 
@@ -48,6 +49,27 @@ describe("119 접수 함수 켜기 (환경변수)", () => {
       expect(lines.join("\n")).toContain("FIELD_ENCRYPTION_KMS_KEY_ID");
       expect(lines.join("\n")).not.toContain(key);
     }
+  });
+
+  it("KMS 방식이면 켤 때 시작 점검을 돌리고, 이미 만든 암호화를 넘기면 새로 만들지도 점검하지도 않는다", async () => {
+    const env = { ADMIN_WEB_BASE_URL: "https://admin.example.test", FIELD_ENCRYPTION_KMS_KEY_ID: "alias/test-key" };
+    const purposes: string[] = [];
+    let created = 0;
+    const createKms = () => {
+      created += 1;
+      return {
+        encrypt: async ({ context }: { context: Record<string, string> }) => (purposes.push(context.purpose ?? ""), new Uint8Array([1])),
+        decrypt: async () => new Uint8Array(),
+      };
+    };
+    const quiet = createLogger({ service: "test", write: () => {} });
+    expect(createEmergencyCallFromEnv({ service: "worker", env, config, logger: quiet, db, sendOpsAlert, createKms })).not.toBeNull();
+    await vi.waitFor(() => expect(purposes).toEqual(["emergency_call"]));
+    const fieldCipher = createFieldCipherFromEnv("api", { env, createKms });
+    expect(createEmergencyCallFromEnv({ service: "api", env, config, logger: quiet, db, sendOpsAlert, createKms, fieldCipher })).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(created).toBe(2);
+    expect(purposes).toEqual(["emergency_call"]);
   });
 
   it("웹훅 설정이 틀리면 켜지 않고 던진다(주소 값은 오류에 없음)", () => {

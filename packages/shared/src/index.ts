@@ -43,5 +43,6 @@ export {
   type FieldPurpose,
   type KmsLike,
 } from "./crypto/field-cipher.js";
+export { probeFieldCipher, type FieldCipherProbeResult, type ProbeFieldCipherOptions } from "./crypto/field-cipher-probe.js";
 export * from "./audit/index.js";
 export * from "./auth/index.js";
