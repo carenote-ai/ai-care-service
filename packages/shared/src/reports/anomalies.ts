@@ -1,4 +1,5 @@
-import type { AnomalyCode } from "@ai-care/contracts";
+import type { AnomalyCode, IncidentHandling, IncidentStatus, IncidentType } from "@ai-care/contracts";
+import { incidentLineText, kstIsoString } from "./incident-handling.js";
 
 // 이상 소견 판정 (명세 04 F-RPT-01 이상 소견 목록, 이슈 #116 할 일 5). 확정된 안부확인의 값과 당일 사건만 보고 판정합니다.
 // 알림 발송(#187)과는 관계없습니다. `LOW_UPTIME`(카메라 가동률)은 가동률 자료(#118·#121)가 없어 이 범위에서 판정하지 않고, `LYING_DOUBLED`는 `P1`(#189)입니다.
@@ -19,6 +20,9 @@ export interface AnomalyVisitLog {
 export interface AnomalyIncident {
   id: string;
   detectedAt: Date;
+  type: IncidentType;
+  status: IncidentStatus;
+  handling: IncidentHandling;
 }
 
 export interface DetectedAnomaly {
@@ -27,7 +31,7 @@ export interface DetectedAnomaly {
   refId: string | null;
   /** 안부확인의 시작 시각 또는 사건 감지 시각(오프셋을 붙인 ISO 8601). 알 수 없으면 `null`. */
   at: string | null;
-  /** 코드가 쓰는 한국어 문장. AI 문장이 쓸 수 없을 때 이 문장을 씁니다. */
+  /** 코드가 쓰는 한국어 문장. AI 문장이 쓸 수 없을 때 이 문장을 씁니다. 사건(`INCIDENT_TODAY`)은 사건마다 "시각 종류 · 상태 · 처리" 한 줄이고 AI 문장으로 바꾸지 않습니다. */
   text: string;
 }
 
@@ -56,7 +60,7 @@ export function visitLogInstant(date: string, startTime: string | null): string 
 export function detectAnomalies(input: { date: string; visitLogs: readonly AnomalyVisitLog[]; incidents: readonly AnomalyIncident[]; aiFailed: boolean }): DetectedAnomaly[] {
   const found: DetectedAnomaly[] = [];
   for (const incident of input.incidents) {
-    found.push({ code: "INCIDENT_TODAY", refType: "INCIDENT", refId: incident.id, at: incident.detectedAt.toISOString(), text: "당일 사건이 있었습니다." });
+    found.push({ code: "INCIDENT_TODAY", refType: "INCIDENT", refId: incident.id, at: kstIsoString(incident.detectedAt), text: incidentLineText(incident) });
   }
   for (const log of input.visitLogs) {
     for (const rule of RULES) {

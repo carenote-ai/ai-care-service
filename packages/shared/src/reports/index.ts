@@ -1,6 +1,15 @@
 export { AI_FAILED_TEXT, detectAnomalies, visitLogInstant, type AnomalyIncident, type AnomalyVisitLog, type DetectedAnomaly } from "./anomalies.js";
 export { SERVICE_NAMES, buildDailyReportContent, overallStatus, serviceNameOf, type BuildResult, type DailyIncident, type DailyReportInput, type DailyVisitLog } from "./daily-content.js";
 export { createDailyReportHandler, type DailyReportDeps, type DailyReportOutcome } from "./daily-handler.js";
+export {
+  INCIDENT_HANDLING_LABEL,
+  REPORT_INCIDENT_STATUS_LABEL,
+  REPORT_INCIDENT_TYPE_LABEL,
+  decideIncidentHandling,
+  incidentLineText,
+  kstIsoString,
+  type IncidentHandlingInput,
+} from "./incident-handling.js";
 export { enqueueDailyReport, type EnqueueDailyReportInput } from "./enqueue.js";
 export { mockDailyReportResponder } from "./mock-daily.js";
 export {

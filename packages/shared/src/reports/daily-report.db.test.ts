@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
-import { incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
+import { emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createFailingLlm, createMockLlm, type LlmClient, type LlmRequest } from "../documents/llm.js";
 import { createLogger } from "../logger.js";
@@ -169,9 +169,56 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     const content = report!.content as { overallStatus: Record<string, unknown>; visitLogs: unknown[]; incidents: Array<{ incidentId: string; displayNo: string }> };
     expect(content.overallStatus).toMatchObject({ activity: "NO_RECORD", health: "NO_RECORD", meal: "NO_RECORD", medication: "NO_RECORD", emotion: "NO_RECORD", mealCount: null });
     expect(content.visitLogs).toEqual([]);
-    expect(content.incidents).toMatchObject([{ incidentId: incident!.id, displayNo: incident!.displayNo }]);
+    expect(content.incidents).toMatchObject([{ incidentId: incident!.id, displayNo: incident!.displayNo, detectedAt: `${DATE}T15:00:00+09:00`, status: "RESOLVED", handling: "RECOVERED" }]);
     expect(report!.hasAnomaly).toBe(true);
-    expect(report!.anomalyReasons).toMatchObject([{ code: "INCIDENT_TODAY" }]);
+    expect(report!.anomalyReasons).toMatchObject([{ code: "INCIDENT_TODAY", text: "15:00 낙상 의심 · 조치 완료 · 회복 확인" }]);
+  });
+
+  it("사건마다 처리를 119 접수 사유 → 마지막 담당자 조치 순으로 고르고, 한 줄씩 적는다", async () => {
+    const recipientId = await newRecipient();
+    const addIncident = async (time: string, status: typeof incidents.$inferInsert.status) => {
+      const [row] = await db
+        .insert(incidents)
+        .values({
+          displayNo: `FALL-20261209-${randomUUID().slice(0, 8)}`,
+          recipientId,
+          type: "FALL",
+          status,
+          escalationMode: "CHAIN",
+          isTest: true,
+          traceId: randomUUID(),
+          sourceEventId: randomUUID(),
+          detectedAt: new Date(`${DATE}T${time}+09:00`),
+          receivedAt: new Date(`${DATE}T${time}+09:00`),
+        })
+        .returning();
+      return row!;
+    };
+    const called = await addIncident("14:57:00", "ESCALATED_119");
+    await db.insert(emergencyCalls).values({ incidentId: called.id, trigger: "NO_RESPONSE", payloadEnc: "test" });
+    const onSite = await addIncident("15:30:00", "RESOLVED");
+    const action = (actionType: typeof incidentActions.$inferInsert.actionType, minute: string) => ({
+      incidentId: onSite.id,
+      userId: careWorkerId,
+      actionType,
+      clientRequestId: randomUUID(),
+      actedAt: new Date(`${DATE}T15:${minute}:00+09:00`),
+    });
+    await db.insert(incidentActions).values([action("ESCALATE_CHAIN", "31"), action("ON_SITE", "32")]);
+    await addIncident("16:00:00", "NOTIFYING_1ST");
+    await run(recipientId, mock());
+    const [report] = await reportsOf(recipientId);
+    const content = report!.content as { incidents: Array<{ status: string; handling: string }>; anomalies: Array<{ text: string }> };
+    expect(content.incidents.map((entry) => [entry.status, entry.handling])).toEqual([
+      ["ESCALATED_119", "CALL_119_NO_RESPONSE"],
+      ["RESOLVED", "ON_SITE"],
+      ["NOTIFYING_1ST", "PENDING"],
+    ]);
+    expect(content.anomalies.map((entry) => entry.text)).toEqual([
+      "14:57 낙상 의심 · 119 신고됨 · 담당자 무응답으로 자동 신고",
+      "15:30 낙상 의심 · 조치 완료 · 현장 대응",
+      "16:00 낙상 의심 · 진행 중 · 조치 전",
+    ]);
   });
 
   it("다른 날 사건은 들어가지 않고, 안부확인·사건이 모두 없으면 보고서를 만들지 않는다", async () => {

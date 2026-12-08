@@ -7,6 +7,7 @@ import type { Logger } from "../logger.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
 import { buildDailyReportContent, type DailyIncident, type DailyVisitLog } from "./daily-content.js";
+import { decideIncidentHandling } from "./incident-handling.js";
 import { buildDailyReportUserPrompt, DAILY_REPORT_PROMPT_VERSION, generateDailyReportText } from "./prompt.js";
 
 // `REPORT_GENERATE`(일일) 처리 (명세 04 F-RPT-01, 이슈 #116 중간발표 범위 2~5번).
@@ -14,7 +15,7 @@ import { buildDailyReportUserPrompt, DAILY_REPORT_PROMPT_VERSION, generateDailyR
 // 이름을 가명으로 바꿔 LLM 한 번(실패하면 한 번 더) → 코드가 채운 부분과 합쳐 `PENDING_REVIEW`. LLM이 끝내 실패하면 `ai_status='FAILED'`와 `AI_GENERATION_FAILED`로 코드가 채운 부분만 둡니다.
 // 정해진 시각 실행(#153)·`REPORT_PENDING` 알림(#85)·입력 변경 처리·보호자용(#140)은 이 범위가 아닙니다.
 
-const { incidents, recipients, reportRevisions, reports, users, visitLogs } = schema;
+const { emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } = schema;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -81,7 +82,16 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
     // 대상 기간은 한국 시간 그날 00:00~24:00입니다.
     const dayStart = new Date(`${date}T00:00:00+09:00`);
     const incidentRows = await db
-      .select({ id: incidents.id, displayNo: incidents.displayNo, type: incidents.type, outcome: incidents.outcome, detectedAt: incidents.detectedAt, isTest: incidents.isTest })
+      .select({
+        id: incidents.id,
+        displayNo: incidents.displayNo,
+        type: incidents.type,
+        status: incidents.status,
+        recheckResult: incidents.recheckResult,
+        outcome: incidents.outcome,
+        detectedAt: incidents.detectedAt,
+        isTest: incidents.isTest,
+      })
       .from(incidents)
       .where(and(eq(incidents.recipientId, recipientId), gte(incidents.detectedAt, dayStart), lt(incidents.detectedAt, new Date(dayStart.getTime() + DAY_MS))))
       .orderBy(asc(incidents.detectedAt));
@@ -89,9 +99,17 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       logger.info("안부확인·사건이 없는 날이라 보고서를 만들지 않음", { traceId: message.traceId, date });
       return { kind: "SKIP", reason: "NO_INPUT" };
     }
-    const incidentReports =
-      incidentRows.length > 0
-        ? await db.select({ incidentId: reports.incidentId, id: reports.id }).from(reports).where(inArray(reports.incidentId, incidentRows.map((row) => row.id)))
+    const incidentIds = incidentRows.map((row) => row.id);
+    const incidentReports = incidentIds.length > 0 ? await db.select({ incidentId: reports.incidentId, id: reports.id }).from(reports).where(inArray(reports.incidentId, incidentIds)) : [];
+    // 처리(어떻게 끝났나)를 고르려고 119 접수 사유와 담당자 조치를 읽기만 합니다.
+    const calls = incidentIds.length > 0 ? await db.select({ incidentId: emergencyCalls.incidentId, trigger: emergencyCalls.trigger }).from(emergencyCalls).where(inArray(emergencyCalls.incidentId, incidentIds)) : [];
+    const actions =
+      incidentIds.length > 0
+        ? await db
+            .select({ incidentId: incidentActions.incidentId, actionType: incidentActions.actionType })
+            .from(incidentActions)
+            .where(inArray(incidentActions.incidentId, incidentIds))
+            .orderBy(asc(incidentActions.actedAt), asc(incidentActions.createdAt))
         : [];
 
     // `GENERATING` 행. 같은 날짜의 보고서가 이미 끝났으면 만들지 않고, 이전 처리가 도중에 끊겨 `GENERATING`으로 남은 행만 이어받습니다.
@@ -126,7 +144,16 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       date,
       recipientName: recipient.name,
       visitLogs: logRows satisfies DailyVisitLog[],
-      incidents: incidentRows.map((row) => ({ ...row, reportId: incidentReports.find((entry) => entry.incidentId === row.id)?.id ?? null })) satisfies DailyIncident[],
+      incidents: incidentRows.map(({ recheckResult, isTest: _isTest, ...row }) => ({
+        ...row,
+        handling: decideIncidentHandling({
+          status: row.status,
+          recheckResult,
+          emergencyTrigger: calls.find((call) => call.incidentId === row.id)?.trigger ?? null,
+          actionTypes: actions.filter((action) => action.incidentId === row.id).map((action) => action.actionType),
+        }),
+        reportId: incidentReports.find((entry) => entry.incidentId === row.id)?.id ?? null,
+      })) satisfies DailyIncident[],
     };
     const started = Date.now();
     // 대상자는 "대상자A", 안부확인을 쓴 생활지원사는 이름마다 "지원사A", "지원사B"…로 바꿉니다.
