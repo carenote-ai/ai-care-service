@@ -1,20 +1,7 @@
 // CW-031 추출 결과를 항목 이름·값 목록으로 바꿉니다(중간발표 범위: 읽기만, 고치기는 #138 폼 뒤).
 // 항목 이름·선택지 이름·필수 조건은 명세 04장 F-VLOG-01 표를 따릅니다.
 import type { DocumentDetailResponse, ExtractedVisitLogFields, VisitLogFieldName } from "@ai-care/contracts";
-
-const CHOICE_LABELS: Record<string, Record<string, string>> = {
-  serviceType: { VISIT: "방문", PHONE: "전화" },
-  health: { GOOD: "양호", CAUTION: "주의", ABNORMAL: "이상" },
-  mealStatus: { CONFIRMED: "확인", SKIPPED: "거름", UNKNOWN: "확인 못 함" },
-  medication: { TAKEN: "복용", MISSED: "누락", NOT_APPLICABLE: "해당 없음", UNKNOWN: "확인 못 함" },
-  emotion: { STABLE: "안정", DEPRESSED_LONELY: "우울·고독", CRISIS_MENTION: "위기 언급" },
-  specialNote: { NONE: "없음", PRESENT: "있음" },
-  fallRiskEnv: { OK: "이상 없음", NEEDS_FIX: "개선 필요" },
-  fireHeating: { OK: "이상 없음", ABNORMAL: "이상" },
-  cameraStatus: { OK: "정상", MISALIGNED: "위치 틀어짐", POWER_ISSUE: "전원 문제" },
-  callResult: { ANSWERED: "수신", MISSED: "미수신" },
-  voiceAbnormality: { NONE: "없음", SLURRED: "발음 어눌", DELAYED: "반응 지연", OTHER: "기타" },
-};
+import { CHOICE_LABELS } from "../visitLog/labels.js";
 
 /** 화면에 보이는 항목 순서와 이름. 대상자·작성자 이름은 서버가 채운 값이라 대상자 줄 하나로만 보입니다. */
 const FIELD_ORDER: ReadonlyArray<{ field: VisitLogFieldName; label: string; only?: "VISIT" | "PHONE"; unit?: string }> = [

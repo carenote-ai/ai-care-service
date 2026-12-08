@@ -20,6 +20,7 @@ import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
 import { createReportMock, type ReportMock } from "./reportsMock.js";
+import { createMockVisitLogs, type MockVisitLogs } from "./visitLogs.js";
 import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, type MockAccount } from "./fixtures.js";
 
 export interface MockServerOptions {
@@ -269,6 +270,8 @@ export interface MockServer {
   releaseLists(): void;
   /** 문서 API(`POST /documents` 등)로 서버가 받은 것(#157) */
   documents: MockDocuments;
+  /** 안부확인 API(`GET /visit-log-schema`, `/visit-logs`)의 기록과 정의 바꾸기(#138) */
+  visitLogs: MockVisitLogs;
   /** 앱이 켜져 있을 때 받는 푸시(FCM 데이터 메시지) 흉내 */
   push: PushSource;
   emitPush(data: FcmNotificationData): void;
@@ -958,6 +961,18 @@ export function createMockServer(options: MockServerOptions): MockServer {
     assignedRecipientIds: () => mockDashboard(now()).map((r) => r.id),
   });
 
+  const visitLogApi = createMockVisitLogs({
+    ok,
+    fail,
+    now,
+    viewer(req) {
+      const auth = authenticate(req);
+      return auth instanceof Response ? auth : { viewerId: auth.account.me.id, role: auth.account.me.role };
+    },
+    assignedRecipientIds: () => mockDashboard(now()).map((r) => r.id),
+    userIdOf: (loginId) => MOCK_ACCOUNTS.find((a) => a.loginId === loginId)!.me.id,
+  });
+
   const mockFetch: typeof fetch = async (input, init) => {
     // 파일을 담은 `FormData`는 Request에 싣지 않고 따로 넘깁니다(시험 환경에서 Request가 `FormData`를 다르게 읽기 때문).
     const form = init?.body instanceof FormData ? init.body : null;
@@ -967,6 +982,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     requests.push({ method: req.method, path: `${path}${url.search}` });
     const documentResponse = documentApi.handle(req, path, form);
     if (documentResponse) return documentResponse;
+    const visitLogResponse = visitLogApi.handle(req, path);
+    if (visitLogResponse) return visitLogResponse;
     const incident = /^\/incidents\/([^/]+)$/.exec(path);
     if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
@@ -1001,6 +1018,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       },
     },
     documents: documentApi.state,
+    visitLogs: visitLogApi.state,
     realtimeSubscribers: () => realtimeListeners.size,
     dropRealtime() {
       realtimeConnected = false;
