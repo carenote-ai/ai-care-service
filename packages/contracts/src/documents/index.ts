@@ -7,11 +7,11 @@
 // - `review`의 `missing`·`ambiguous`는 `eval/expected/*.json`의 `review`와 같은 모양입니다. 항목 이름은 `VisitLogFields`의 필드 이름만 받습니다.
 //   `isRecipientCodeMismatch`는 문서 속 대상자 번호가 선택한 대상자와 다른지입니다(G-93, 부록 B 223번). 추출 전·실패면 `review`는 `null`입니다.
 // - `extractedText`는 추출한 원문 텍스트입니다. 실패(`FAILED`)여도 텍스트를 뽑은 뒤였다면 담아 직접 입력에 씁니다.
-// - 확인 완료 응답은 확정된 기록의 ID·상태·확정 시각입니다. 요청 본문(`duplicateResolution`)과 중복 처리(409)는 #114 몫이라 이 PR에 두지 않습니다.
+// - 확인 완료 응답은 확정된 기록의 ID·상태·확정 시각입니다. #114가 요청 본문(`duplicateResolution`)과 중복 처리 칸을 더해 `POST /visit-logs` 응답과 같은 모양(`VisitLogSaveResponse`)으로 맞췄습니다.
 import { z } from "zod";
-import { DateTime, Uuid } from "../common.js";
+import { Uuid } from "../common.js";
 import { DocumentStatus } from "../enums/index.js";
-import { ServiceType, VisitLogFields } from "../visit-log/index.js";
+import { ServiceType, VisitLogFields, VisitLogSaveResponse } from "../visit-log/index.js";
 
 /** `POST /documents` 응답 `202`의 `data`. 올린 직후라 `status`는 `EXTRACTING`이거나 막 만든 `UPLOADED`입니다. */
 export const DocumentUploadResponse = z.object({
@@ -62,10 +62,9 @@ export const DocumentDetailResponse = z.object({
 });
 export type DocumentDetailResponse = z.infer<typeof DocumentDetailResponse>;
 
-/** `POST /visit-logs/{visitLogId}/confirmation` 응답 `200`의 `data`. */
-export const VisitLogConfirmationResponse = z.object({
-  visitLogId: Uuid,
-  status: z.literal("CONFIRMED"),
-  confirmedAt: DateTime,
-});
+/**
+ * `POST /visit-logs/{visitLogId}/confirmation` 응답 `200`의 `data`. `POST /visit-logs` 응답과 같은 모양입니다(#114).
+ * 옛 칸(`visitLogId`·`status`·`confirmedAt`)은 그대로이고 중복 처리 칸이 더해졌습니다. `KEEP_EXISTING`이면 `visitLogId`는 기존 기록, `discardedVisitLogId`는 취소된 추출 초안입니다.
+ */
+export const VisitLogConfirmationResponse = VisitLogSaveResponse;
 export type VisitLogConfirmationResponse = z.infer<typeof VisitLogConfirmationResponse>;

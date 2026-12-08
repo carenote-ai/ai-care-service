@@ -1,0 +1,409 @@
+{
+  "$id": "ai-care/contracts/visit-log-detail.schema.json",
+  "title": "visit-log-detail",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "visitLogId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "recipientId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "careWorkerId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "CONFIRMED",
+        "SUPERSEDED",
+        "CANCELLED"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "FORM",
+        "PDF"
+      ]
+    },
+    "documentId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schemaVersion": {
+      "type": "string"
+    },
+    "fields": {
+      "type": "object",
+      "properties": {
+        "visitDate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startTime": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "endTime": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "serviceType": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "VISIT",
+                "PHONE"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "health": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "GOOD",
+                "CAUTION",
+                "ABNORMAL"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mealStatus": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "CONFIRMED",
+                "SKIPPED",
+                "UNKNOWN"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mealCount": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "medication": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "TAKEN",
+                "MISSED",
+                "NOT_APPLICABLE",
+                "UNKNOWN"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "emotion": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "STABLE",
+                "DEPRESSED_LONELY",
+                "CRISIS_MENTION"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "specialNote": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "PRESENT"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memo": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "temperatureC": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "systolicBp": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diastolicBp": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallRiskEnv": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "OK",
+                "NEEDS_FIX"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fireHeating": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "OK",
+                "ABNORMAL"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cameraStatus": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "OK",
+                "MISALIGNED",
+                "POWER_ISSUE"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "callResult": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "ANSWERED",
+                "MISSED"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missedCallCount": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "voiceAbnormality": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "SLURRED",
+                "DELAYED",
+                "OTHER"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "addressConfirmed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "visitDate",
+        "startTime",
+        "endTime",
+        "serviceType",
+        "health",
+        "mealStatus",
+        "mealCount",
+        "medication",
+        "emotion",
+        "specialNote",
+        "memo",
+        "temperatureC",
+        "systolicBp",
+        "diastolicBp",
+        "fallRiskEnv",
+        "fireHeating",
+        "cameraStatus",
+        "callResult",
+        "missedCallCount",
+        "voiceAbnormality",
+        "addressConfirmed"
+      ]
+    },
+    "confirmedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "supersededById": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "myPermissions": {
+      "type": "object",
+      "properties": {
+        "canEdit": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "canEdit"
+      ]
+    }
+  },
+  "required": [
+    "visitLogId",
+    "recipientId",
+    "careWorkerId",
+    "status",
+    "source",
+    "documentId",
+    "schemaVersion",
+    "fields",
+    "confirmedAt",
+    "supersededById",
+    "createdAt",
+    "updatedAt",
+    "myPermissions"
+  ]
+}
