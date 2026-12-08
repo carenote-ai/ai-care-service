@@ -63,6 +63,20 @@ export function createNotificationEventsService(deps: NotificationEventsDeps) {
 
       const outcome = await outbox.transaction(async (ctx) => {
         const { tx } = ctx;
+        // 잠금 순서는 사건 → 알림입니다(#304). 열람은 뒤에서 조치 타이머를 등록하며 사건 행을 잠그는데, 조치 저장은 사건 행을 먼저 잠그고
+        // 같은 사람의 알림을 `ACTED`로 바꿉니다. 알림을 먼저 잠그면 두 요청이 서로를 기다려 한쪽이 교착(`40P01`)으로 끊깁니다.
+        // 그래서 열람이면 알림의 사건을 잠그지 않고 먼저 읽어(알림의 사건·받는 사람은 만든 뒤 바뀌지 않음) 사건 행부터 잠급니다.
+        // 남의 알림이면 잠그지 않고 아래에서 404로 끝냅니다. 도착 보고와 사건이 없는 알림은 사건을 잠그지 않으므로 순서가 그대로입니다.
+        if (body.status === "READ" && caller.kind === "USER") {
+          const [target] = await tx
+            .select({ incidentId: notifications.incidentId, userId: notifications.userId })
+            .from(notifications)
+            .where(eq(notifications.id, notificationId))
+            .limit(1);
+          if (target?.incidentId && target.userId === caller.userId) {
+            await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, target.incidentId)).for("update");
+          }
+        }
         // 같은 알림의 보고가 겹쳐도 차례로 처리되게 알림 행을 잠급니다(처음 시각만 남기고, 상태가 뒤로 가지 않게).
         const [note] = await tx.select().from(notifications).where(eq(notifications.id, notificationId)).for("update");
         if (caller.kind === "ACK_TOKEN") {

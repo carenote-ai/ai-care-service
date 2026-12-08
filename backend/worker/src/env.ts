@@ -1,3 +1,4 @@
+import type { Logger } from "@ai-care/shared";
 import { z } from "zod";
 
 // DB·SQS 접속 값(`DB_URL`, `SQS_*`)은 `startOutboxRuntime`이 직접 읽습니다. 여기서는 포트·로그 레벨과 실시간 알림용 `REDIS_URL`만 읽습니다.
@@ -19,4 +20,14 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`환경변수를 확인해 주세요: ${keys.join(", ")}`);
   }
   return parsed.data;
+}
+
+/**
+ * 시작할 때 `AUTH_JWT_SECRET`이 없으면 키 이름만 경고로 남깁니다(#304, API의 같은 경고와 같은 방식). 값은 남기지 않습니다.
+ * 동작은 바꾸지 않습니다: 키가 없어도 워커는 켜지고 알림을 `ackToken` 없이 보냅니다.
+ */
+export function warnIfAckTokenSecretMissing(env: Pick<Env, "AUTH_JWT_SECRET">, logger: Pick<Logger, "warn">): void {
+  if (!env.AUTH_JWT_SECRET) {
+    logger.warn("토큰 서명 키가 없어 알림을 ackToken 없이 보냅니다(앱이 꺼진 상태의 도착 보고·로그인 전 긴급 띠가 동작하지 않음)", { key: "AUTH_JWT_SECRET" });
+  }
 }

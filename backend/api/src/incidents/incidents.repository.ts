@@ -69,7 +69,10 @@ export async function findIncidentDetail(db: DbReader, incidentId: string): Prom
   return row ?? null;
 }
 
-/** 연장처럼 읽은 값을 고쳐 쓰는 동작: 행을 잠그고 읽습니다. 트랜잭션 안에서만 부릅니다. */
+/**
+ * 연장처럼 읽은 값을 고쳐 쓰는 동작: 행을 잠그고 읽습니다. 트랜잭션 안에서만 부릅니다.
+ * 사건과 알림을 함께 잠그는 트랜잭션은 사건 → 알림 순서로 잠급니다(#304, 조치 저장의 `markStepNotificationsActed`·열람 보고).
+ */
 export async function lockIncident(db: DbReader, incidentId: string): Promise<DetailRow | null> {
   const [row] = await db
     .select(detailColumns)

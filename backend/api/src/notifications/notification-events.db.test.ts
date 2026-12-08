@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { renderIncidentNotification, requestIncidentNotification } from "@ai-care/shared/incident";
@@ -502,6 +502,110 @@ describe.skipIf(!TEST_DB_URL)("도착·열람 보고와 로그인 전 긴급 띠
       expect(await incidentOf(w.incident.id)).toMatchObject({ status: "NOTIFYING_1ST", timerPhase: "READ", timerDueAt: before.timerDueAt });
       expect(await actionTimers(w.incident.id)).toHaveLength(0);
     });
+  });
+
+  // ── 열람 보고와 조치 저장이 겹칠 때 (#304) ─────────────────────────────
+  // 두 경로가 같은 두 행(사건, 알림)을 잠급니다. 잠그는 순서가 다르면 PostgreSQL이 한쪽을 교착(`40P01`)으로 끊어 500이 됩니다.
+  // 순서는 사건 → 알림으로 통일했습니다. 두 요청이 같은 순간에 오기는 어려워서, 첫 번째 시험은 다른 연결이 알림 행을 잡고 있는 동안
+  // 열람 보고와 조치 저장을 차례로 기다리게 한 뒤 함께 풀어 줍니다(같은 알림의 다른 보고가 먼저 와 있는 상황).
+  describe("열람 보고와 조치 저장이 겹칠 때 (#304)", () => {
+    const ROUNDS = 5;
+    let both: FastifyInstance;
+    const failures: string[] = [];
+
+    beforeEach(() => {
+      failures.length = 0;
+      errorCodes.length = 0;
+    });
+    /** 트랜잭션이 실패한 PostgreSQL 오류 코드(교착이면 `40P01`). 앱 로그에는 코드가 남지 않아 outbox를 감싸 모읍니다. */
+    const errorCodes: string[] = [];
+
+    beforeAll(async () => {
+      const watched: Outbox = {
+        ...outbox,
+        transaction: (work) =>
+          outbox.transaction(work).catch((error: unknown) => {
+            const { code, cause } = error as { code?: unknown; cause?: { code?: unknown } };
+            errorCodes.push(String(code ?? cause?.code ?? "UNKNOWN"));
+            throw error;
+          }),
+      };
+      both = await buildApp({
+        logger,
+        checkDatabase: async () => undefined,
+        notifications: { db, outbox: watched, config, jwtSecret: SECRET, ackTokenSecret: SECRET, logger, incidentUpdated: updated },
+        actions: { db, outbox: watched, config, jwtSecret: SECRET, logger, emergencyCall: null },
+      });
+    });
+    afterAll(async () => {
+      await both?.close();
+    });
+
+    const readBy = (w: World) => post(w.notes.step1, { status: "READ", occurredAt: at() }, w.first, both);
+    async function actBy(w: World) {
+      const res = await both.inject({
+        method: "POST",
+        url: `/api/v1/incidents/${w.incident.id}/actions`,
+        headers: { authorization: `Bearer ${loginOf(w.first)}` },
+        payload: { clientRequestId: randomUUID(), actionType: "ON_SITE", closeMethod: "VISIT" },
+      });
+      return { status: res.statusCode, body: (res.body ? JSON.parse(res.body) : {}) as Body };
+    }
+    /** 이 시험 DB에서 행 잠금을 기다리는 연결 수 */
+    const lockWaiters = async () =>
+      Number((await pool.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'", [dbName])).rows[0]!.n);
+    async function untilLockWaiters(count: number) {
+      const deadline = Date.now() + 5_000;
+      while ((await lockWaiters()) < count) {
+        if (Date.now() > deadline) throw new Error(`잠금을 기다리는 연결이 ${count}개가 되지 않음`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+    /** 두 응답이 모두 200이고 실패한 트랜잭션이 없는지 봅니다. 아니면 무엇이 났는지 모아 시험 끝에 한꺼번에 보여 줍니다. */
+    function bothOk(name: string, round: number, read: { status: number }, act: { status: number }): boolean {
+      const codes = errorCodes.splice(0);
+      if (read.status === 200 && act.status === 200 && codes.length === 0) return true;
+      failures.push(`${name} ${round}회: READ ${read.status}, 조치 ${act.status}, 오류 코드 [${codes.join(", ")}]`);
+      return false;
+    }
+
+    it("알림 행이 잡혀 있는 동안 열람 보고와 조치 저장이 함께 기다렸다가 풀려도 교착 없이 둘 다 성공한다 (반복)", async () => {
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        const w = await world();
+        const base = await lockWaiters();
+        const holder = await pool.connect();
+        try {
+          await holder.query("BEGIN");
+          await holder.query("SELECT id FROM notifications WHERE id = $1 FOR UPDATE", [w.notes.step1]);
+          const read = readBy(w);
+          await untilLockWaiters(base + 1);
+          const act = actBy(w);
+          await untilLockWaiters(base + 2);
+          await holder.query("COMMIT");
+          const [readRes, actRes] = await Promise.all([read, act]);
+          if (!bothOk("잠금 대기", round, readRes, actRes)) continue;
+        } finally {
+          holder.release();
+        }
+        // 열람이 먼저 잠금을 얻었으므로 조치 타이머가 등록된 뒤 조치로 끝났습니다.
+        expect((await noteOf(w.notes.step1)).status).toBe("ACTED");
+        expect((await eventsOf(w.notes.step1)).map((e) => e.status).sort()).toEqual(["ACTED", "QUEUED", "READ"]);
+        expect((await incidentOf(w.incident.id)).status).toBe("RESOLVED");
+        expect(await actionTimers(w.incident.id)).toHaveLength(1);
+      }
+      expect(failures).toEqual([]);
+    }, 60_000);
+
+    it("열람 보고와 조치 저장을 동시에 여러 번 보내도 둘 다 성공한다", async () => {
+      for (let round = 1; round <= 20; round += 1) {
+        const w = await world();
+        const [readRes, actRes] = await Promise.all([readBy(w), actBy(w)]);
+        if (!bothOk("동시", round, readRes, actRes)) continue;
+        expect((await noteOf(w.notes.step1)).status).toBe("ACTED");
+        expect((await incidentOf(w.incident.id)).status).toBe("RESOLVED");
+      }
+      expect(failures).toEqual([]);
+    }, 60_000);
   });
 
   // ── 로그·개인정보 ──────────────────────────────────────────────────────
