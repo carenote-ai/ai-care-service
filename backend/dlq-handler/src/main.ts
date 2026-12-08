@@ -37,6 +37,7 @@ const sendOpsAlert = createOpsAlerter({
 });
 // 1단계(상한 확인)는 #105의 게이트입니다. 점수 불일치 사건의 2차 발송 실패도 바로 119로 넘기지 않고 119 보류를 거칩니다(F-ESC-04 표).
 const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert });
+// 119 접수 기록 암호화는 `FIELD_ENCRYPTION_KMS_KEY_ID`가 있으면 KMS, 없으면 로컬 키(`FIELD_ENCRYPTION_LOCAL_KEY`)로 api와 같은 공통 함수가 고릅니다(#358).
 emergencyEscalation.set(createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert, gate }));
 
 // 상태 확인 서버 말고 SQS 처리 로직은 아직 없습니다. DLQ 처리기 (2차 전이·119 모의 전환, Discord 알림) 로직은 뒤 이슈가 이 자리에 더합니다.

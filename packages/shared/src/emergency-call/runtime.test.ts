@@ -36,6 +36,20 @@ describe("119 접수 함수 켜기 (환경변수)", () => {
     expect(make({ FIELD_ENCRYPTION_LOCAL_KEY: key, ADMIN_WEB_BASE_URL: "https://admin.example.test", NODE_ENV: "production" }).emergency).toBeNull();
   });
 
+  it("운영에서 FIELD_ENCRYPTION_KMS_KEY_ID가 있으면 KMS로 켜지고(api·worker·dlq-handler), 없으면 로컬 키가 있어도 켜지지 않는다 (#358)", () => {
+    const base = { NODE_ENV: "production", ADMIN_WEB_BASE_URL: "https://admin.example.test", FIELD_ENCRYPTION_LOCAL_KEY: key };
+    const createKms = () => ({ encrypt: async () => new Uint8Array(), decrypt: async () => new Uint8Array() });
+    for (const service of ["api", "worker", "dlq-handler"] as const) {
+      const on = createEmergencyCallFromEnv({ service, env: { ...base, FIELD_ENCRYPTION_KMS_KEY_ID: "alias/test-key" }, config, logger: createLogger({ service: "test", write: () => {} }), db, sendOpsAlert, createKms });
+      expect(on).not.toBeNull();
+      const lines: string[] = [];
+      const off = createEmergencyCallFromEnv({ service, env: base, config, logger: createLogger({ service: "test", write: (l) => lines.push(l) }), db, sendOpsAlert, createKms });
+      expect(off).toBeNull();
+      expect(lines.join("\n")).toContain("FIELD_ENCRYPTION_KMS_KEY_ID");
+      expect(lines.join("\n")).not.toContain(key);
+    }
+  });
+
   it("웹훅 설정이 틀리면 켜지 않고 던진다(주소 값은 오류에 없음)", () => {
     expect(() => make({ FIELD_ENCRYPTION_LOCAL_KEY: key, ADMIN_WEB_BASE_URL: "https://admin.example.test", MOCK_119_PROVIDER: "discord" })).toThrow("DISCORD_119_WEBHOOK_URL");
   });
