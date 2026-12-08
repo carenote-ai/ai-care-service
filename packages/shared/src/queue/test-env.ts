@@ -4,6 +4,7 @@ import { migrateUp } from "../db/migrate.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createLogger } from "../logger.js";
 import { startFakeSqs, type FakeSqs } from "./fake-sqs.js";
+import type { QueueName } from "./constants.js";
 import { createOutbox, type Outbox } from "./outbox.js";
 import { createSqsClient, createSqsGateway, type SqsGateway } from "./sqs.js";
 import { testDb, type TestDb } from "./test-fixtures.js";
@@ -25,7 +26,7 @@ export interface QueueTestEnv {
   outbox: Outbox;
   logLines: string[];
   /** 같은 임시 DB에 별도 연결로 붙는 다른 프로그램(긴급 워커, DLQ 처리기 흉내)의 아웃박스 */
-  another(): { outbox: Outbox; close(): Promise<void> };
+  another(options?: { publishQueues?: readonly QueueName[] }): { outbox: Outbox; close(): Promise<void> };
   close(): Promise<void>;
 }
 
@@ -50,11 +51,17 @@ export async function setupQueueTestEnv(): Promise<QueueTestEnv> {
     gateway,
     outbox,
     logLines,
-    another() {
+    another(options = {}) {
       const pool = new pg.Pool({ connectionString: tmp.pool.options.connectionString });
       others.push(pool);
       return {
-        outbox: createOutbox({ db: testDb(pool), sqs: gateway, config: config.outbox, logger }),
+        outbox: createOutbox({
+          db: testDb(pool),
+          sqs: gateway,
+          config: config.outbox,
+          logger,
+          ...(options.publishQueues ? { publishQueues: options.publishQueues } : {}),
+        }),
         close: () => pool.end(),
       };
     },
