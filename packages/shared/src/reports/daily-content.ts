@@ -1,5 +1,6 @@
 import type { AnomalyCode, DailyReportContent, DailyReportLlmOutput } from "@ai-care/contracts";
 import { NO_RECORD } from "@ai-care/contracts";
+import { kstIsoString } from "./incident-handling.js";
 import { detectAnomalies, type AnomalyIncident, type AnomalyVisitLog, type DetectedAnomaly } from "./anomalies.js";
 
 // 일일 리포트 본문 `reports.content` 만들기 (명세 06장 8-1, 04 F-RPT-01 보고서 구성). 코드가 채우는 부분과 AI가 채우는 부분을 나눕니다.
@@ -124,7 +125,8 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
       at: anomaly.at,
       refType: anomaly.refType,
       refId: anomaly.refId,
-      text: aiAnomalyText.get(anomaly.code) ?? anomaly.text,
+      // 사건 줄은 사건마다 다른 사실(시각·상태·처리)이라 AI 문장 하나로 덮지 않습니다.
+      text: anomaly.code === "INCIDENT_TODAY" ? anomaly.text : (aiAnomalyText.get(anomaly.code) ?? anomaly.text),
     })),
     incidents: incidents.map((incident) => ({
       incidentId: incident.id,
@@ -132,6 +134,9 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
       type: incident.type,
       outcome: incident.outcome,
       reportId: incident.reportId,
+      detectedAt: kstIsoString(incident.detectedAt),
+      status: incident.status,
+      handling: incident.handling,
     })),
     recommendations: (ai?.recommendations ?? [])
       .filter((entry) => entry.text.trim() !== "" && hasValidBasis(entry.basis, allowedBasis))

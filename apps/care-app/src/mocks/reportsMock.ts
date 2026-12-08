@@ -4,7 +4,8 @@
 // - `GET /reports/{id}`: 사회복지사·생활지원사.
 // - `POST /reports/{id}/approval`: 사회복지사만. `PENDING_REVIEW`가 아니면 409 `REPORT_STATUS_CONFLICT`,
 //   결과 분류가 없는 사건 보고서는 409 `REPORT_OUTCOME_REQUIRED`(이번 범위에는 결과 분류를 채우는 길이 없어 사건 보고서는 승인되지 않습니다).
-import type { DailyReportContent, ErrorCode, ReportDetail, ReportListItem, Role } from "@ai-care/contracts";
+import { INCIDENT_HANDLING_LABEL, REPORT_INCIDENT_STATUS_LABEL } from "../features/reports/labels.js";
+import type { DailyReportContent, ErrorCode, IncidentHandling, IncidentOutcome, IncidentStatus, IncidentType, ReportDetail, ReportListItem, Role } from "@ai-care/contracts";
 
 const REPORT_ID = (n: number) => `60000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const RECIPIENT = {
@@ -44,6 +45,39 @@ function dailyContent(who: string, date: string, overrides: { summary?: string; 
   };
 }
 
+const TYPE_TEXT: Record<IncidentType, string> = { FALL: "낙상 의심", HELP_REQUEST: "도움 요청", LYING_LONG: "장시간 누움" };
+const TYPE_PREFIX: Record<IncidentType, string> = { FALL: "FALL", HELP_REQUEST: "HELP", LYING_LONG: "LYING" };
+/** 사건이 많은 날(7건). 서버(`detectAnomalies`)처럼 사건마다 "시각 종류 · 상태 · 처리" 한 줄을 이상 징후에 넣습니다. */
+function busyDayIncidents(date: string) {
+  const rows: Array<[string, IncidentType, IncidentStatus, IncidentHandling, IncidentOutcome | null]> = [
+    ["08:12", "FALL", "RESOLVED", "ON_SITE", "REAL_FALL"],
+    ["09:40", "FALL", "DISMISSED", "FALSE_ALARM", "FALSE_ALARM"],
+    ["11:05", "LYING_LONG", "RESOLVED", "RECOVERED", null],
+    ["13:20", "HELP_REQUEST", "ESCALATED_119", "CALL_119_HELP_REQUEST", null],
+    ["14:57", "FALL", "ESCALATED_119", "CALL_119_NO_RESPONSE", null],
+    ["16:30", "FALL", "RESOLVED", "CALL_119_MANUAL", "OTHER"],
+    ["18:45", "FALL", "NOTIFYING_1ST", "PENDING", null],
+  ];
+  const incidents: DailyReportContent["incidents"] = rows.map(([time, type, status, handling, outcome], i) => ({
+    incidentId: `80000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`,
+    displayNo: `${TYPE_PREFIX[type]}-${date.replaceAll("-", "")}-${String(i + 1).padStart(4, "0")}`,
+    type,
+    outcome,
+    reportId: null,
+    detectedAt: `${date}T${time}:00+09:00`,
+    status,
+    handling,
+  }));
+  const anomalies: DailyReportContent["anomalies"] = rows.map(([time, type, status, handling], i) => ({
+    code: "INCIDENT_TODAY",
+    at: incidents[i]!.detectedAt!,
+    refType: "INCIDENT",
+    refId: incidents[i]!.incidentId,
+    text: `${time} ${TYPE_TEXT[type]} · ${REPORT_INCIDENT_STATUS_LABEL[status]} · ${INCIDENT_HANDLING_LABEL[handling]}`,
+  }));
+  return { incidents, anomalies };
+}
+
 function report(n: number, partial: Partial<MockReport> & Pick<MockReport, "recipient" | "createdAt">): MockReport {
   return {
     id: REPORT_ID(n),
@@ -70,7 +104,12 @@ export function initialReports(): MockReport[] {
   const normalContent = dailyContent("홍○○", "2026-12-09");
   const anomalyContent = dailyContent("김○○", "2026-12-09", { summary: "복약을 놓치셔서 확인이 필요합니다." });
   anomalyContent.overallStatus = { ...anomalyContent.overallStatus, medication: "MISSED" };
-  anomalyContent.anomalies = [{ code: "MEDICATION_MISSED", at: "10:20", refType: "VISIT_LOG", refId: "70000000-0000-4000-8000-000000000001", text: "오늘 복약을 하지 않았습니다." }];
+  const busy = busyDayIncidents("2026-12-09");
+  anomalyContent.incidents = busy.incidents;
+  anomalyContent.anomalies = [
+    ...busy.anomalies,
+    { code: "MEDICATION_MISSED", at: "2026-12-09T10:20:00+09:00", refType: "VISIT_LOG", refId: "70000000-0000-4000-8000-000000000001", text: "오늘 복약을 하지 않았습니다." },
+  ];
   return [
     report(1, { recipient: RECIPIENT.hong, createdAt: "2026-12-10T00:10:00+09:00", content: normalContent, isInputChanged: true }),
     report(2, {
@@ -78,7 +117,7 @@ export function initialReports(): MockReport[] {
       createdAt: "2026-12-10T00:09:00+09:00",
       hasAnomaly: true,
       content: anomalyContent,
-      anomalyReasons: [{ code: "MEDICATION_MISSED", text: "복약을 놓쳤습니다." }],
+      anomalyReasons: [...busy.anomalies.map((a) => ({ code: a.code, text: a.text })), { code: "MEDICATION_MISSED", text: "복약을 놓쳤습니다." }],
     }),
     report(3, {
       recipient: RECIPIENT.lee,
