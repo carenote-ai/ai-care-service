@@ -1,0 +1,71 @@
+# FE nginx 설정(#226, docs/04-infra/풀스택_질문_답변_1204.md 8번).
+# 이 파일의 ${APK_BUCKET_HOST}, ${NGINX_LOCAL_RESOLVERS} 는 시작할 때 값으로 바뀝니다. 나머지 $변수는 nginx 변수입니다.
+
+server_tokens off;
+resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
+
+# 맞는 호스트가 없을 때(ALB 헬스 체크는 Pod IP로 옴): 헬스 체크만 답합니다.
+server {
+    listen 8080 default_server;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+server {
+    listen 8080;
+    server_name carenote-ai.cloud localhost;
+    root /usr/share/nginx/care-app;
+    include /etc/nginx/snippets/spa.conf;
+
+    # APK 받기: care-app/·detect-app/ 아래 .apk 만 버킷의 같은 경로로 넘깁니다. 그 밖의 /download/ 는 404.
+    location /download/ {
+        return 404;
+    }
+
+    location ~ ^/download/(?<apk_path>(care-app|detect-app)/[A-Za-z0-9._-]+\.apk)$ {
+        if ($request_method !~ ^(GET|HEAD)$) {
+            return 405;
+        }
+        set $apk_host "${APK_BUCKET_HOST}";
+        if ($apk_host = "") {
+            return 404;
+        }
+
+        # 주소에 변수를 써서 요청 때마다 이름을 다시 찾습니다(resolver).
+        proxy_pass https://$apk_host/$apk_path;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $apk_host;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        # 이 location 에서 proxy_set_header 를 쓰면 바깥 설정은 물려받지 않습니다.
+        proxy_set_header Host $apk_host;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_buffering off;
+
+        # 버킷의 오류 본문(버킷 이름이 들어갈 수 있음)을 내보내지 않습니다.
+        proxy_intercept_errors on;
+        error_page 403 404 = @apk_not_found;
+    }
+
+    location @apk_not_found {
+        return 404;
+    }
+}
+
+server {
+    listen 8080;
+    server_name admin.carenote-ai.cloud admin.localhost;
+    root /usr/share/nginx/admin-web;
+    include /etc/nginx/snippets/spa.conf;
+}
