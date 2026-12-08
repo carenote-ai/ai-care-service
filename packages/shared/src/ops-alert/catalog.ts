@@ -38,6 +38,8 @@ export const OPS_ALERT_CATALOG = {
   SCORE_MISMATCH_REPEATED: subjectOf("점수 불일치 연속 2건", "DEVICE", "기기 번호"),
   INCIDENT_STALE_24H: incident("24시간이 넘어 잇지 않은 사건"),
   UNKNOWN_NEXT_ACTION: incident("모르는 다음 동작 값"),
+  // [제안] 재확인에서 위험 지속인데 자동 신고 조건을 채우지 못해 체인이 멈춘 사건(#298). 명세 표에 아직 없는 종류입니다.
+  AUTO_CALL_NOT_ELIGIBLE: incident("자동 신고 조건 미충족으로 멈춘 사건"),
   DEVICE_OFFLINE_30MIN: subjectOf("기기 끊김 30분", "DEVICE", "기기 번호"),
   DEVICE_APP_VERSION_BELOW_MIN: subjectOf("감지 앱 최소 버전 미달", "DEVICE", "기기 번호"),
   AUTH_FAILURE_BURST: noSubject("여러 폰의 인증 실패 몰림"),
