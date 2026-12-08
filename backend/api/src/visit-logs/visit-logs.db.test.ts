@@ -493,6 +493,26 @@ describe.skipIf(!TEST_DB_URL)("안부확인 정의·저장·중복·수정·취�
     expect(kept.body.data).toMatchObject({ visitLogId: existing, duplicateResolution: "KEEP_EXISTING", discardedVisitLogId: draft });
     expect((await rowOf(draft))?.status).toBe("CANCELLED");
     expect((await confirmedOn(recipientId, today)).map((r) => r.id)).toEqual([existing]);
+    // 취소 API처럼 초안 취소를 감사 로그에 남깁니다.
+    const audits = await db.select().from(auditLogs).where(eq(auditLogs.action, "VISIT_LOG_CANCELLED"));
+    const audit = audits.find((row) => (row.detail as { visitLogId?: string }).visitLogId === draft);
+    expect(audit).toMatchObject({ actorId: writer.id, targetId: recipientId, result: "SUCCESS" });
+    expect(audit?.detail).toMatchObject({ duplicateResolution: "KEEP_EXISTING", existingVisitLogId: existing });
+  });
+
+  it("PDF 추출이 제공 형태 밖 칸(화면에서 숨긴 칸)을 채웠어도 확인 완료는 400이 아니고, 그 칸을 비워 확정한다", async () => {
+    const recipientId = await newRecipient();
+    // 방문 기록인데 LLM이 전화 전용 칸을 채운 경우. CW-031은 이 칸을 숨겨 사람이 고칠 수 없습니다.
+    const extracted = { voiceAbnormality: "NONE", callResult: "ANSWERED" };
+    const visitDraft = await draftOf(recipientId, { ...extracted, extractedValues: extracted });
+    const done = await confirm(visitDraft);
+    expect(done.status).toBe(200);
+    expect(await rowOf(visitDraft)).toMatchObject({ status: "CONFIRMED", voiceAbnormality: null, callResult: null, extractedValues: extracted });
+
+    // 전화 기록에 방문 전용 칸이 채워진 경우도 같습니다.
+    const phoneDraft = await draftOf(recipientId, { visitDate: minusDays(today, 1), serviceType: "PHONE", callResult: "ANSWERED", temperatureC: 36.5, cameraStatus: "OK" });
+    expect((await confirm(phoneDraft)).status).toBe(200);
+    expect(await rowOf(phoneDraft)).toMatchObject({ status: "CONFIRMED", callResult: "ANSWERED", temperatureC: null, cameraStatus: null });
   });
 
   it("PDF 확인 완료의 REPLACE·KEEP_BOTH도 폼 저장과 같고, 식사를 거르면 끼니 수 0으로 확정한다", async () => {
