@@ -25,7 +25,7 @@ import {
   createCombinedDispatcher,
   createDbFcmTokenStore,
   createFcmDispatcher,
-  createGoogleFcmClient,
+  createVerifiedGoogleFcmClient,
   createPushSendHandler,
   createRecordingDispatcher,
 } from "@ai-care/shared/notification";
@@ -70,18 +70,19 @@ const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createM
 // 키가 없으면 키 이름만 경고하고 기록 발송기로 동작합니다.
 const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
 const recordingDispatcher = createRecordingDispatcher({ db: queue.db, notifyIncidentUpdated, logger });
-const dispatcher =
-  resolvePushProvider(env, logger) === "fcm"
-    ? createCombinedDispatcher(
-        recordingDispatcher,
-        createFcmDispatcher({
-          tokens: createDbFcmTokenStore(queue.db),
-          client: await createGoogleFcmClient({ logger }),
-          config: { fcmTimeoutSec: config.alert.fcm_timeout_sec, pushTtlSec: config.alert.push_ttl_sec },
-          logger,
-        }),
-      )
-    : recordingDispatcher;
+// 키는 시작할 때 한 번 실제로 써 봅니다. 깨졌거나 폐기된 키면 그때 경고하고 기록 발송기로 동작합니다.
+const fcmClient = resolvePushProvider(env, logger) === "fcm" ? await createVerifiedGoogleFcmClient({ logger }) : null;
+const dispatcher = fcmClient
+  ? createCombinedDispatcher(
+      recordingDispatcher,
+      createFcmDispatcher({
+        tokens: createDbFcmTokenStore(queue.db),
+        client: fcmClient,
+        config: { fcmTimeoutSec: config.alert.fcm_timeout_sec, pushTtlSec: config.alert.push_ttl_sec },
+        logger,
+      }),
+    )
+  : recordingDispatcher;
 
 // 119 접수 공통 함수(#104). 웹훅(`MOCK_119_PROVIDER`, `DISCORD_119_WEBHOOK_URL`)이 없으면 가짜 구현(콘솔 로그)입니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
 // 1단계(상한 확인)는 #105의 게이트(하루 상한·점수 불일치 → 119 보류, 시스템 전체 상한 → 미룸)입니다. `CALL_RETRY` 처리기(#107)와 DLQ의 119 전환(#106)이 같은 함수를 씁니다.

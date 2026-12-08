@@ -31,7 +31,7 @@ function memoryStore(tokens: string[]): FcmTokenStore & { deleted: string[] } {
   return {
     deleted,
     listTokens: async () => tokens.filter((t) => !deleted.includes(t)),
-    deleteToken: async (token) => void deleted.push(token),
+    deleteToken: async (_userId, token) => void deleted.push(token),
   };
 }
 
@@ -135,12 +135,33 @@ describe("FCM 발송기 (#98 중간발표)", () => {
     expect(store.deleted).toEqual(["tok-dead"]);
   });
 
-  it("모든 토큰이 무효면 지우고 실패(FCM_TOKEN_INVALID)를 돌려준다", async () => {
+  it("모든 토큰이 무효면 지우고 성공으로 돌린다(토큰 없음과 같은 판정, 재시도해도 받을 토큰이 없음)", async () => {
     const client = fakeClient(() => ({ ok: false, code: "UNREGISTERED" }));
-    const { dispatcher, store } = setup(["tok-a"], client);
+    const { dispatcher, store } = setup(["tok-a", "tok-b"], client);
     const result = await dispatcher.dispatch(request());
-    expect(store.deleted).toEqual(["tok-a"]);
-    expect(result).toEqual({ ok: false, error: "FCM_TOKEN_INVALID" });
+    expect(store.deleted.sort()).toEqual(["tok-a", "tok-b"]);
+    expect(result.ok).toBe(true);
+  });
+
+  it("토큰 지우기는 받는 사람(userId)과 함께 부른다", async () => {
+    const calls: Array<[string, string]> = [];
+    const store = { deleted: [] as string[], listTokens: async () => ["tok-a"], deleteToken: async (userId: string, token: string) => void calls.push([userId, token]) };
+    const client = fakeClient(() => ({ ok: false, code: "UNREGISTERED" }));
+    const { dispatcher } = setup([], client, store);
+    await dispatcher.dispatch(request());
+    expect(calls).toEqual([[USER, "tok-a"]]);
+  });
+
+  it("바깥 마감(deadlineAtMs)이 있으면 남은 시간만 제한시간으로 쓰고, 설정값을 넘지 않는다", async () => {
+    const client = fakeClient(() => ({ ok: true }));
+    const { dispatcher } = setup(["tok-1"], client);
+    await dispatcher.dispatch(request({ deadlineAtMs: Date.now() + 1500 }));
+    await dispatcher.dispatch(request({ deadlineAtMs: Date.now() + 60_000 }));
+    await dispatcher.dispatch(request({ deadlineAtMs: Date.now() - 10 }));
+    expect(client.timeouts[0]).toBeGreaterThan(1000);
+    expect(client.timeouts[0]).toBeLessThanOrEqual(1500);
+    expect(client.timeouts[1]).toBe(5000);
+    expect(client.timeouts[2]).toBe(1);
   });
 
   it("일시 오류(타임아웃·서버 오류) 응답이면 토큰을 지우지 않는다", async () => {

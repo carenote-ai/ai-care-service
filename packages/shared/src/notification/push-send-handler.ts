@@ -74,6 +74,9 @@ export function firstNotifyLatencyMs(
   return null;
 }
 
+/** 안쪽 발송기의 마감을 바깥 제한시간보다 이르게 잡는 여유(ms). */
+const DISPATCH_DEADLINE_MARGIN_MS = 200;
+
 async function dispatchWithTimeout(
   dispatcher: NotificationDispatcher,
   request: Parameters<NotificationDispatcher["dispatch"]>[0],
@@ -129,6 +132,8 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
 
       // 앱은 푸시를 받은 뒤에야 토큰을 쓰므로 해시를 발송 전에 저장합니다(같은 알림은 같은 토큰이라 다시 처리해도 같습니다).
       const ackToken = deps.ackTokenSecret !== undefined && row.userId !== null ? await issueAckToken(db, deps.ackTokenSecret, notificationId) : null;
+      // 안쪽 발송기(FCM)가 바깥보다 먼저 끝나 `FCM_TIMEOUT`이 남도록, 바깥 제한시간보다 조금 이른 마감을 넘깁니다.
+      const deadlineAtMs = Date.now() + Math.max(1, deps.dispatchTimeoutSec * 1000 - DISPATCH_DEADLINE_MARGIN_MS);
       const result = await dispatchWithTimeout(
         dispatcher,
         {
@@ -141,6 +146,7 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
           incidentId: row.incidentId,
           traceId: message.traceId,
           ackToken,
+          deadlineAtMs,
         },
         deps.dispatchTimeoutSec,
       );

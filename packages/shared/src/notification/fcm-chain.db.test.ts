@@ -23,7 +23,7 @@ import { REALTIME_CHANNEL } from "../realtime/bus.js";
 import { createIncidentUpdatedNotifier } from "../realtime/incident-updated.js";
 import { createMemoryRedisHub } from "../realtime/redis.js";
 import type { NotificationDispatcher } from "./dispatcher.js";
-import { createCombinedDispatcher, createDbFcmTokenStore, createFcmDispatcher, type FcmClient, type FcmMessage, type FcmSendOutcome } from "./fcm-dispatcher.js";
+import { createCombinedDispatcher, createDbFcmTokenStore, createFcmDispatcher, createFcmHttpClient, type FcmClient, type FcmMessage, type FcmSendOutcome } from "./fcm-dispatcher.js";
 import { createPushSendHandler } from "./push-send-handler.js";
 import { createRecordingDispatcher } from "./recording-dispatcher.js";
 
@@ -276,6 +276,18 @@ describe.skipIf(!TEST_DB_URL)("FCM 발송과 체인 (#98 중간발표)", () => {
     expect(bus().filter((m) => m.kind === "INCIDENT_UPDATED").length).toBeGreaterThanOrEqual(3);
     expect(await process(await timerOf(w.incidentId, 2))).toBe("PROCESSED");
     expect((await incidentOf(w.incidentId)).timerPhase).toBe("RECHECK");
+  });
+
+  it("FCM이 바깥 제한시간 안에 응답하지 않으면 안쪽이 먼저 끝나 fail_reason이 FCM_TIMEOUT으로 남는다", async () => {
+    const w = await world();
+    await addToken(w.first);
+    const note = await noteFor(w, w.first, 1);
+    // 응답이 영영 오지 않는 가짜 FCM(HTTP 클라이언트의 제한시간이 바깥보다 먼저 와야 한다)
+    const hangingFetch: typeof fetch = (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "TimeoutError"))));
+    const client = createFcmHttpClient({ getAccessToken: async () => "access", getProjectId: async () => "demo", fetchFn: hangingFetch });
+    const { process } = await worker(client, { timeoutSec: 1 });
+    expect(await process(await pushOf(note.id))).toBe("FAILED");
+    expect((await env.db.select().from(notifications).where(eq(notifications.id, note.id)))[0]!.failReason).toBe("FCM_TIMEOUT");
   });
 
   it("FCM 실패 결과(failReason)에는 토큰·ackToken 값이 없다", async () => {

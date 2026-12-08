@@ -19,6 +19,8 @@ export {
   createFcmDispatcher,
   createFcmHttpClient,
   createGoogleFcmClient,
+  createVerifiedGoogleFcmClient,
+  verifyFcmCredentials,
   type FcmClient,
   type FcmDispatcherDeps,
   type FcmFailureCode,

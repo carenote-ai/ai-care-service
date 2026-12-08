@@ -47,6 +47,14 @@ describe("worker 환경변수", () => {
       }
     });
 
+    it("알 수 없는 값(예: FCM)이면 기록 발송기로 동작하되 키 이름만 경고한다(값은 남기지 않는다)", () => {
+      const { lines, logger } = capture();
+      expect(resolvePushProvider(readEnv({ PUSH_PROVIDER: "FCM" }), logger, exists)).toBe("console");
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toMatchObject({ level: "warn", key: "PUSH_PROVIDER" });
+      expect(lines[0]).not.toContain('"FCM"');
+    });
+
     it("fcm이고 키 파일이 있으면 fcm이다", () => {
       const { lines, logger } = capture();
       expect(resolvePushProvider(readEnv({ PUSH_PROVIDER: "fcm", GOOGLE_APPLICATION_CREDENTIALS: "/secret/path/key.json" }), logger, exists)).toBe("fcm");

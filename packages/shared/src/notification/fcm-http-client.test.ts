@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createFcmHttpClient, type FcmMessage } from "./fcm-dispatcher.js";
+import { createFcmHttpClient, verifyFcmCredentials, type FcmMessage } from "./fcm-dispatcher.js";
+import { createLogger } from "../logger.js";
 
 // FCM HTTP v1 클라이언트 시험. 가짜 fetch만 씁니다(실제 FCM·구글 인증 호출 없음).
 
@@ -58,5 +59,45 @@ describe("FCM HTTP v1 클라이언트", () => {
     });
     expect(await client.send(message, { timeoutMs: 1000 })).toEqual({ ok: false, code: "FCM_ERROR" });
     expect(lines.join("")).not.toMatch(/tok-secret-value|access-secret/);
+  });
+
+  it("성공 응답의 본문은 읽지 않고 닫는다", async () => {
+    let cancelled = false;
+    const body = new ReadableStream({ cancel: () => void (cancelled = true) });
+    const client = createFcmHttpClient({ ...deps, fetchFn: async () => new Response(body, { status: 200 }) });
+    expect(await client.send(message, { timeoutMs: 1000 })).toEqual({ ok: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cancelled).toBe(true);
+  });
+});
+
+describe("FCM 키 시작 확인", () => {
+  const capture = () => {
+    const lines: string[] = [];
+    return { lines, logger: createLogger({ service: "worker", write: (line) => void lines.push(line) }) };
+  };
+
+  it("접근 토큰과 프로젝트 ID를 얻으면 통과하고 경고가 없다", async () => {
+    const { lines, logger } = capture();
+    expect(await verifyFcmCredentials({ ...deps, logger })).toBe(true);
+    expect(lines).toEqual([]);
+  });
+
+  it("키가 깨졌거나 폐기돼 접근 토큰을 못 얻으면 키 이름·오류 코드만 경고하고 실패다(오류 문장·키 값은 남기지 않는다)", async () => {
+    const { lines, logger } = capture();
+    const failing = Object.assign(new Error("invalid_grant private-key-body /secret/path/key.json"), { code: "ERR_INVALID_GRANT" });
+    expect(await verifyFcmCredentials({ getAccessToken: async () => Promise.reject(failing), getProjectId: deps.getProjectId, logger })).toBe(false);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ level: "warn", key: "GOOGLE_APPLICATION_CREDENTIALS", reason: "FCM_AUTH_ERROR:ERR_INVALID_GRANT" });
+    expect(lines[0]).not.toMatch(/private-key-body|secret\/path/);
+  });
+
+  it("프로젝트 ID를 못 얻어도 실패이고, 응답이 없으면 FCM_TIMEOUT이다", async () => {
+    const a = capture();
+    expect(await verifyFcmCredentials({ getAccessToken: deps.getAccessToken, getProjectId: async () => Promise.reject(new Error("x")), logger: a.logger })).toBe(false);
+    expect(JSON.parse(a.lines[0]!)).toMatchObject({ reason: "FCM_AUTH_ERROR" });
+    const b = capture();
+    expect(await verifyFcmCredentials({ getAccessToken: () => new Promise(() => undefined), getProjectId: deps.getProjectId, logger: b.logger }, 20)).toBe(false);
+    expect(JSON.parse(b.lines[0]!)).toMatchObject({ reason: "FCM_TIMEOUT" });
   });
 });

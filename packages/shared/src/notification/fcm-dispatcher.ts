@@ -1,5 +1,5 @@
 import { FcmNotificationData } from "@ai-care/contracts";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { pushTokens } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import type { OutboxDatabase } from "../queue/outbox.js";
@@ -33,7 +33,8 @@ export interface FcmClient {
 
 export interface FcmTokenStore {
   listTokens(userId: string): Promise<string[]>;
-  deleteToken(token: string): Promise<void>;
+  /** 그 사용자의 토큰만 지웁니다(다른 사용자가 같은 토큰 값을 가졌어도 건드리지 않음). */
+  deleteToken(userId: string, token: string): Promise<void>;
 }
 
 export function createDbFcmTokenStore(db: Pick<OutboxDatabase, "select" | "delete">): FcmTokenStore {
@@ -42,8 +43,8 @@ export function createDbFcmTokenStore(db: Pick<OutboxDatabase, "select" | "delet
       const rows = await db.select({ fcmToken: pushTokens.fcmToken }).from(pushTokens).where(eq(pushTokens.userId, userId));
       return rows.map((row) => row.fcmToken);
     },
-    async deleteToken(token) {
-      await db.delete(pushTokens).where(eq(pushTokens.fcmToken, token));
+    async deleteToken(userId, token) {
+      await db.delete(pushTokens).where(and(eq(pushTokens.userId, userId), eq(pushTokens.fcmToken, token)));
     },
   };
 }
@@ -100,7 +101,9 @@ export function createFcmDispatcher(deps: FcmDispatcherDeps): NotificationDispat
         return { ok: true, acceptedAt: now() };
       }
       const android: FcmMessage["android"] = request.channel === "EMERGENCY" ? { priority: "HIGH", ttl: `${deps.config.pushTtlSec}s` } : { priority: "NORMAL" };
-      const timeoutMs = deps.config.fcmTimeoutSec * 1000;
+      // 바깥 처리기가 정한 마감(`deadlineAtMs`)까지 남은 시간만 씁니다. 안쪽이 먼저 끝나야 `fail_reason`이 `FCM_TIMEOUT`으로 남습니다.
+      const configuredMs = deps.config.fcmTimeoutSec * 1000;
+      const timeoutMs = request.deadlineAtMs === undefined ? configuredMs : Math.max(1, Math.min(configuredMs, request.deadlineAtMs - Date.now()));
 
       const outcomes = await Promise.all(
         list.map(async (token): Promise<FcmSendOutcome> => {
@@ -118,7 +121,7 @@ export function createFcmDispatcher(deps: FcmDispatcherDeps): NotificationDispat
       });
       for (const token of invalid) {
         try {
-          await tokens.deleteToken(token);
+          await tokens.deleteToken(request.userId, token);
         } catch {
           logger.warn("무효 푸시 토큰을 지우지 못함", fields);
         }
@@ -130,9 +133,12 @@ export function createFcmDispatcher(deps: FcmDispatcherDeps): NotificationDispat
       if (accepted > 0) {
         return { ok: true, acceptedAt: now() };
       }
-      // 모두 실패: 일시 오류가 있으면 그 코드를, 전부 무효 토큰이면 `FCM_TOKEN_INVALID`를 돌려줍니다.
+      // 모두 실패: 일시 오류가 있으면 그 코드를 돌려줍니다. 전부 무효 토큰이면 지운 뒤 "토큰 없음"과 같게 성공으로 둡니다(다시 보내도 받을 토큰이 없고, 시연 체인이 멈추지 않게).
       const transient = failedCodes.find((code) => code !== "UNREGISTERED");
-      return { ok: false, error: transient ?? "FCM_TOKEN_INVALID" };
+      if (transient === undefined) {
+        return { ok: true, acceptedAt: now() };
+      }
+      return { ok: false, error: transient };
     },
   };
 }
@@ -196,6 +202,8 @@ export function createFcmHttpClient(deps: FcmHttpClientDeps): FcmClient {
           signal,
         });
         if (response.ok) {
+          // 본문은 쓰지 않으므로 닫아 연결을 돌려줍니다(기다리지 않음).
+          void response.body?.cancel().catch(() => undefined);
           return { ok: true };
         }
         let body: FcmErrorBody = {};
@@ -245,4 +253,49 @@ export async function createGoogleFcmClient(deps: { fetchFn?: typeof fetch; logg
     getProjectId: () => auth.getProjectId(),
     ...deps,
   });
+}
+
+/**
+ * 시작할 때 키를 한 번 실제로 써 봅니다(접근 토큰·프로젝트 ID). 깨졌거나 폐기된 키, 읽을 수 없는 파일이면 첫 낙상 때가 아니라 지금 드러납니다.
+ * 실패하면 키 이름·오류 코드만 경고하고 null을 돌려줍니다(호출한 쪽이 기록 발송기로 동작). 키 내용·경로·오류 문장은 남기지 않습니다.
+ */
+export async function verifyFcmCredentials(
+  deps: { getAccessToken: () => Promise<string>; getProjectId: () => Promise<string>; logger: Pick<Logger, "warn"> },
+  timeoutMs = 10_000,
+): Promise<boolean> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    await withTimeout(Promise.all([deps.getAccessToken(), deps.getProjectId()]), signal);
+    return true;
+  } catch (error) {
+    let reason = "FCM_AUTH_ERROR";
+    if (error instanceof TimeoutError) {
+      reason = "FCM_TIMEOUT";
+    } else if (error instanceof Error) {
+      const code = (error as { code?: unknown }).code;
+      if ((typeof code === "string" || typeof code === "number") && /^[A-Za-z0-9_.-]{1,40}$/.test(String(code))) {
+        reason = `FCM_AUTH_ERROR:${String(code)}`;
+      }
+    }
+    deps.logger.warn("FCM 키를 시작할 때 확인하지 못해 FCM 없이 기록 발송기로 동작합니다(WebSocket 알림만 나감)", { key: "GOOGLE_APPLICATION_CREDENTIALS", reason });
+    return false;
+  }
+}
+
+/** `createGoogleFcmClient`에 시작 확인을 더한 것. 확인에 실패하면 null입니다. */
+export async function createVerifiedGoogleFcmClient(deps: { fetchFn?: typeof fetch; logger: Pick<Logger, "warn"> }): Promise<FcmClient | null> {
+  const { GoogleAuth } = await import("google-auth-library");
+  const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/firebase.messaging"] });
+  const getAccessToken = async () => {
+    const token = await auth.getAccessToken();
+    if (!token) {
+      throw new Error("no access token");
+    }
+    return token;
+  };
+  const getProjectId = () => auth.getProjectId();
+  if (!(await verifyFcmCredentials({ getAccessToken, getProjectId, logger: deps.logger }))) {
+    return null;
+  }
+  return createFcmHttpClient({ getAccessToken, getProjectId, ...deps });
 }
