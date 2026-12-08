@@ -85,5 +85,11 @@ resource "helm_release" "argocd_apps" {
     }
   })]
 
-  depends_on = [helm_release.argocd]
+  # 루트 앱이 namespaces 앱을 동기화하기 전에 Terraform이 네임스페이스·ConfigMap을 먼저 만들어야 합니다(app_config.tf).
+  # 순서가 바뀌면 네임스페이스 생성이 "already exists"로 실패합니다.
+  depends_on = [
+    helm_release.argocd,
+    kubernetes_config_map_v1.aws_endpoints,
+    kubernetes_config_map_v1.monitoring_aws_endpoints,
+  ]
 }
