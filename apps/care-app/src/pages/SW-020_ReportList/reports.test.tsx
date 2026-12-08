@@ -51,10 +51,26 @@ describe("SW-030 보고서 검토", () => {
 
   it("본문은 읽기 전용이라 고칠 수 있는 칸이 없다. 출처 표시와 모델 이름이 보인다", async () => {
     await openDetail("김○○");
-    await screen.findByText("복약을 놓쳤습니다.");
+    await screen.findByText("복약 누락 1건");
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.getByText("생성 모델: mock-llm-1")).toBeTruthy();
     expect(screen.getAllByText("[AI]").length).toBeGreaterThan(0);
+  });
+
+  it("사건이 여러 건이면 위쪽 띠는 코드별 한 줄, 이상 징후는 사건마다 한 줄, 낙상 의심 이벤트 카드가 보인다", async () => {
+    await openDetail("김○○");
+    const band = await screen.findByRole("region", { name: "보고서 요약" });
+    expect(within(band).getByText("당일 사건 7건")).toBeTruthy();
+    expect(within(band).queryByText(/2026/)).toBeNull();
+    const summary = screen.getByRole("heading", { name: "오늘의 한 줄 요약" }).closest("section")!;
+    expect(within(summary).getByText(/2026/)).toBeTruthy();
+    const anomalies = screen.getByRole("heading", { name: "이상 징후" }).closest("section")!;
+    expect(within(anomalies).getAllByRole("listitem")).toHaveLength(8);
+    expect(within(anomalies).getByText("14:57 낙상 의심 · 119 신고됨 · 담당자 무응답으로 자동 신고")).toBeTruthy();
+    const events = screen.getByRole("heading", { name: "낙상 의심 이벤트" }).closest("section")!;
+    expect(within(events).getAllByRole("listitem")).toHaveLength(7);
+    expect(within(events).getByText("08:12 · FALL-20261209-0001 · 조치 완료 · 현장 대응 · 실제 낙상")).toBeTruthy();
+    expect(within(events).getByText("18:45 · FALL-20261209-0007 · 진행 중 · 조치 전")).toBeTruthy();
   });
 
   it("AI 생성 실패 건은 위쪽 띠에 안내가 보인다", async () => {

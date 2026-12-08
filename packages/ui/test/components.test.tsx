@@ -178,4 +178,19 @@ describe("직접 만든 부품", () => {
     expect(onClick).toHaveBeenCalled();
     expect(screen.getByRole("group", { name: "조치" }).className).toBe("cn-actions");
   });
+
+  it("Card: aside는 제목 줄 오른쪽에 붙고, 없으면 제목 줄을 감싸지 않는다", () => {
+    render(
+      <>
+        <Card title="오늘의 한 줄 요약" titleAs="h2" aside="2026. 12. 9.">
+          본문
+        </Card>
+        <Card title="권고 사항">본문</Card>
+      </>,
+    );
+    const heading = screen.getByRole("heading", { name: "오늘의 한 줄 요약" });
+    expect(heading.parentElement?.className).toBe("cn-card-head");
+    expect(screen.getByText("2026. 12. 9.").className).toBe("cn-card-aside");
+    expect(screen.getByRole("heading", { name: "권고 사항" }).parentElement?.className).toBe("cn-card");
+  });
 });
