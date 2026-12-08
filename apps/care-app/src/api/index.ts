@@ -1,14 +1,18 @@
 import type {
   ContactViewExtensionResponse,
   DashboardItem,
+  DocumentDetailResponse,
+  DocumentUploadResponse,
   GuardianRecipientListItem,
   HomeSummary,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   ReportListQueryInput,
+  VisitLogConfirmationResponse,
 } from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
+import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
 import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
@@ -83,6 +87,12 @@ export interface CareApi {
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
+  /** PDF 올리기(`CW-030`). 대상자는 배정된 사람만. */
+  uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
+  /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
+  getDocument(documentId: string): Promise<DocumentDetailResponse>;
+  /** 추출 결과 확인 완료(`CW-031`) */
+  confirmVisitLog(visitLogId: string): Promise<VisitLogConfirmationResponse>;
   /** 보고서 목록 한 쪽(`SW-020`, 커서 방식) */
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
   /** 보고서 상세(`SW-030`) */
@@ -114,6 +124,9 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
+    uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
+    getDocument: (documentId) => documents.getDocument(authed, documentId),
+    confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),
     getReport: (reportId) => reports.getReport(authed, reportId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),

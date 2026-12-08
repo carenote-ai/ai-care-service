@@ -18,6 +18,7 @@ import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary,
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
+import { createMockDocuments, type MockDocuments } from "./documents.js";
 import { createReportMock, type ReportMock } from "./reportsMock.js";
 import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, type MockAccount } from "./fixtures.js";
 
@@ -266,6 +267,8 @@ export interface MockServer {
   /** 사건 목록 응답을 붙들어 두고(내용은 요청 시점 그대로) `releaseLists`로 돌려줍니다(늦게 도착하는 응답 흉내). */
   holdLists(): void;
   releaseLists(): void;
+  /** 문서 API(`POST /documents` 등)로 서버가 받은 것(#157) */
+  documents: MockDocuments;
   /** 앱이 켜져 있을 때 받는 푸시(FCM 데이터 메시지) 흉내 */
   push: PushSource;
   emitPush(data: FcmNotificationData): void;
@@ -943,11 +946,27 @@ export function createMockServer(options: MockServerOptions): MockServer {
     },
   };
 
+  const documentApi = createMockDocuments({
+    ok,
+    fail,
+    now,
+    requireCareWorker(req) {
+      const auth = authenticate(req);
+      if (auth instanceof Response) return auth;
+      return auth.account.me.role === "CARE_WORKER" ? { viewerId: auth.account.me.id } : fail("AUTH_ROLE_FORBIDDEN");
+    },
+    assignedRecipientIds: () => mockDashboard(now()).map((r) => r.id),
+  });
+
   const mockFetch: typeof fetch = async (input, init) => {
-    const req = new Request(input instanceof Request ? input : new URL(String(input), "http://mock.local"), init);
+    // 파일을 담은 `FormData`는 Request에 싣지 않고 따로 넘깁니다(시험 환경에서 Request가 `FormData`를 다르게 읽기 때문).
+    const form = init?.body instanceof FormData ? init.body : null;
+    const req = new Request(input instanceof Request ? input : new URL(String(input), "http://mock.local"), form ? { ...init, body: undefined } : init);
     const url = new URL(req.url);
     const path = url.pathname.replace(/^.*\/api\/v1/, "");
     requests.push({ method: req.method, path: `${path}${url.search}` });
+    const documentResponse = documentApi.handle(req, path, form);
+    if (documentResponse) return documentResponse;
     const incident = /^\/incidents\/([^/]+)$/.exec(path);
     if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
@@ -981,6 +1000,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         return () => authListeners.delete(listener);
       },
     },
+    documents: documentApi.state,
     realtimeSubscribers: () => realtimeListeners.size,
     dropRealtime() {
       realtimeConnected = false;

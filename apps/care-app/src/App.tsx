@@ -7,6 +7,8 @@ import { Start } from "./pages/CM-001_Start/index.js";
 import { Login } from "./pages/CM-010_Login/index.js";
 import { MyInfo } from "./pages/CM-060_MyInfo/index.js";
 import { CareWorkerHome } from "./pages/CW-010_CareWorkerHome/index.js";
+import { PdfUpload } from "./pages/CW-030_PdfUpload/index.js";
+import { ExtractionReview } from "./pages/CW-031_ExtractionReview/index.js";
 import { ReportList } from "./pages/SW-020_ReportList/index.js";
 import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
 import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
@@ -25,11 +27,9 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
   { path: ROUTES.visitLogs, screenId: "CW-040", title: "안부확인", frame: "menu" },
   { path: ROUTES.newVisitLog, screenId: "CW-020", title: "안부확인 입력", frame: "menu" },
-  { path: ROUTES.pdfUpload, screenId: "CW-030", title: "PDF 올리기", frame: "menu" },
   { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
   { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
   { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
-  { path: ROUTES.extractions, screenId: "CW-031", title: "추출 결과 확인", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
   { path: ROUTES.terms, screenId: "CM-022", title: "약관·개인정보 동의 내용", frame: "menu" },
 ];
@@ -53,6 +53,9 @@ export function App() {
           <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
           <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
           <Route path={ROUTES.myInfo} element={<MyInfo />} />
+          <Route path={ROUTES.pdfUpload} element={<PdfUpload />} />
+          <Route path={ROUTES.extractions} element={<ExtractionReview />} />
+          <Route path="/cw/extractions/:documentId" element={<ExtractionReview />} />
           <Route path={ROUTES.incidents} element={<IncidentList />} />
           {/* ST-020 사건 대응·ST-031 사건 기록: 서버가 준 view로 정합니다(#131). */}
           <Route path="/incidents/:incidentId" element={<IncidentScreen />} />

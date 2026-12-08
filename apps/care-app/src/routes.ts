@@ -24,5 +24,6 @@ export const ROUTES = {
   reportChat: "/chat", // CM-070
   notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
   supplements: "/supplements", // ST-070
-  extractions: "/cw/extractions", // CW-031
+  extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리)
+  extraction: (documentId: string) => `/cw/extractions/${documentId}`, // CW-031
 } as const;
