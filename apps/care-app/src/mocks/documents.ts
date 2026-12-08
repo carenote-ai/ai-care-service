@@ -1,0 +1,193 @@
+// 문서 API mock(#157, 이슈 #152 중간발표 범위). 응답 형식은 `packages/contracts`의 문서 응답 그대로입니다.
+// 올린 파일 이름으로 장면을 고릅니다: `scan`=글자 없음(400), `fail`=추출 실패, `slow`=첫 확인은 아직 읽는 중,
+// `partial`=누락·확인 필요 항목이 있고 필수 항목이 비어 있음, `mismatch`=문서 속 대상자 번호가 다름. 그 밖에는 정상 기록(`eval/source/N01.txt` 모양).
+import type { DocumentDetailResponse, ErrorCode, ExtractedVisitLogFields } from "@ai-care/contracts";
+import { requiredMissing } from "../features/documents/view.js";
+
+export interface MockDocumentDeps {
+  ok(data: unknown, status?: number): Response;
+  fail(code: ErrorCode, details?: unknown): Response;
+  now(): Date;
+  /** 지금 로그인한 사람이 생활지원사인지 확인하고, 아니면 돌려줄 응답 */
+  requireCareWorker(req: Request): Response | { viewerId: string };
+  /** 배정된 대상자 ID들 */
+  assignedRecipientIds(): string[];
+}
+
+interface MockDocument {
+  id: string;
+  visitLogId: string;
+  uploaderId: string;
+  scenario: "normal" | "fail" | "slow" | "partial" | "mismatch";
+  status: DocumentDetailResponse["status"];
+  recipientId: string;
+  confirmedAt: string | null;
+}
+
+export interface MockDocuments {
+  /** 서버가 받은 올리기(받은 파일 이름과 대상자) */
+  uploads: Array<{ recipientId: string; fileName: string }>;
+  /** 확인 완료가 처리된 기록 ID들 */
+  confirmed: string[];
+}
+
+const SOURCE_TEXT = [
+  "대상자 번호: TEST-S01",
+  "방문일: 2026-12-09 10:05~10:40 (방문)",
+  "건강: 양호 / 식사: 확인(2끼) / 복약: 복용 / 정서: 안정 / 특이사항: 없음",
+  "메모: 아침과 점심을 드셨고 약도 드신 것을 약통으로 확인함.",
+].join("\n");
+
+function fieldsFor(scenario: MockDocument["scenario"]): ExtractedVisitLogFields {
+  const normal: ExtractedVisitLogFields = {
+    recipientCode: "TEST-S01",
+    recipientName: "홍○○",
+    careWorkerName: "김○○",
+    visitDate: "2026-12-09",
+    startTime: "10:05",
+    endTime: "10:40",
+    serviceType: "VISIT",
+    health: "GOOD",
+    mealStatus: "CONFIRMED",
+    mealCount: 2,
+    medication: "TAKEN",
+    emotion: "STABLE",
+    specialNote: "NONE",
+    memo: "아침과 점심을 드셨고 약도 드신 것을 약통으로 확인함.",
+    temperatureC: 36.4,
+    systolicBp: 124,
+    diastolicBp: 78,
+    fallRiskEnv: "OK",
+    fireHeating: "OK",
+    cameraStatus: "OK",
+    callResult: null,
+    missedCallCount: null,
+    voiceAbnormality: null,
+  };
+  if (scenario === "partial") return { ...normal, endTime: null, health: null };
+  return normal;
+}
+
+/** 파일 이름·대상자로 만든 문서 하나를 다루는 mock. `createMockServer`가 `/documents`·`/visit-logs/{id}/confirmation`을 이쪽으로 넘깁니다. */
+export function createMockDocuments(deps: MockDocumentDeps) {
+  const documents = new Map<string, MockDocument>();
+  const state: MockDocuments = { uploads: [], confirmed: [] };
+  let seq = 0;
+  const uuid = (kind: number) => `${kind}0000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
+
+  function detail(doc: MockDocument): DocumentDetailResponse {
+    if (doc.status === "FAILED") {
+      return {
+        documentId: doc.id,
+        status: "FAILED",
+        visitLogId: null,
+        fields: null,
+        review: null,
+        extractedText: SOURCE_TEXT,
+        failReason: "내용을 정리하지 못했습니다.",
+      };
+    }
+    if (doc.status !== "EXTRACTED") {
+      return { documentId: doc.id, status: doc.status, visitLogId: null, fields: null, review: null, extractedText: null, failReason: null };
+    }
+    const fields = fieldsFor(doc.scenario);
+    const partial = doc.scenario === "partial";
+    return {
+      documentId: doc.id,
+      status: "EXTRACTED",
+      visitLogId: doc.visitLogId,
+      fields,
+      review: {
+        missing: partial ? ["endTime", "health"] : [],
+        ambiguous: partial ? [{ field: "mealStatus", evidence: "대충 드신 듯 / 언제 드셨는지는 알 수 없음" }] : [],
+        isRecipientCodeMismatch: doc.scenario === "mismatch",
+      },
+      extractedText: SOURCE_TEXT,
+      failReason: null,
+    };
+  }
+
+  async function upload(req: Request, form: FormData | null): Promise<Response> {
+    const auth = deps.requireCareWorker(req);
+    if (auth instanceof Response) return auth;
+    const recipientId = form?.get("recipientId");
+    const file = form?.get("file");
+    if (typeof recipientId !== "string" || !(file instanceof File)) {
+      return deps.fail("VALIDATION_FAILED", {
+        fields: [
+          ...(typeof recipientId === "string" ? [] : [{ field: "recipientId", reason: "REQUIRED" }]),
+          ...(file instanceof File ? [] : [{ field: "file", reason: "REQUIRED" }]),
+        ],
+      });
+    }
+    if (!deps.assignedRecipientIds().includes(recipientId)) return deps.fail("AUTH_ROLE_FORBIDDEN");
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".pdf") || (file.type !== "" && file.type !== "application/pdf")) {
+      return deps.fail("DOCUMENT_TYPE_NOT_ALLOWED", { reason: "NOT_PDF" });
+    }
+    if (lower.includes("scan")) return deps.fail("DOCUMENT_NO_TEXT");
+    state.uploads.push({ recipientId, fileName: file.name });
+    const scenario = lower.includes("fail")
+      ? "fail"
+      : lower.includes("slow")
+        ? "slow"
+        : lower.includes("partial")
+          ? "partial"
+          : lower.includes("mismatch")
+            ? "mismatch"
+            : "normal";
+    const doc: MockDocument = {
+      id: uuid(2),
+      visitLogId: uuid(3),
+      uploaderId: auth.viewerId,
+      scenario,
+      status: "EXTRACTING",
+      recipientId,
+      confirmedAt: null,
+    };
+    documents.set(doc.id, doc);
+    return deps.ok({ documentId: doc.id, status: doc.status }, 202);
+  }
+
+  function get(req: Request, documentId: string): Response {
+    const auth = deps.requireCareWorker(req);
+    if (auth instanceof Response) return auth;
+    const doc = documents.get(documentId);
+    if (!doc || doc.uploaderId !== auth.viewerId) return deps.fail("RESOURCE_NOT_FOUND");
+    // 확인하면 읽기가 끝납니다(`slow`는 한 번 더 기다림).
+    if (doc.status === "EXTRACTING") {
+      if (doc.scenario === "slow") {
+        doc.scenario = "normal";
+        return deps.ok(detail(doc));
+      }
+      doc.status = doc.scenario === "fail" ? "FAILED" : "EXTRACTED";
+    }
+    return deps.ok(detail(doc));
+  }
+
+  function confirm(req: Request, visitLogId: string): Response {
+    const auth = deps.requireCareWorker(req);
+    if (auth instanceof Response) return auth;
+    const doc = [...documents.values()].find((d) => d.visitLogId === visitLogId);
+    if (!doc || doc.uploaderId !== auth.viewerId || doc.status !== "EXTRACTED") return deps.fail("RESOURCE_NOT_FOUND");
+    const missing = requiredMissing(fieldsFor(doc.scenario));
+    if (missing.length > 0) return deps.fail("VALIDATION_FAILED", { fields: missing.map((field) => ({ field, reason: "REQUIRED" })) });
+    if (doc.confirmedAt === null) {
+      doc.confirmedAt = deps.now().toISOString();
+      state.confirmed.push(visitLogId);
+    }
+    return deps.ok({ visitLogId, status: "CONFIRMED", confirmedAt: doc.confirmedAt });
+  }
+
+  /** `/api/v1` 뒤 경로를 받아 문서 API면 응답을, 아니면 `null`을 돌려줍니다. */
+  function handle(req: Request, path: string, form: FormData | null): Response | Promise<Response> | null {
+    if (req.method === "POST" && path === "/documents") return upload(req, form);
+    const doc = /^\/documents\/([^/]+)$/.exec(path);
+    if (req.method === "GET" && doc) return get(req, decodeURIComponent(doc[1]!));
+    const confirmation = /^\/visit-logs\/([^/]+)\/confirmation$/.exec(path);
+    if (req.method === "POST" && confirmation) return confirm(req, decodeURIComponent(confirmation[1]!));
+    return null;
+  }
+
+  return { handle, state };
+}

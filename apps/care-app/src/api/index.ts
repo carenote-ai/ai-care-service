@@ -1,6 +1,14 @@
-import type { ContactViewExtensionResponse, DashboardItem, HomeSummary } from "@ai-care/contracts";
+import type {
+  ContactViewExtensionResponse,
+  DashboardItem,
+  DocumentDetailResponse,
+  DocumentUploadResponse,
+  HomeSummary,
+  VisitLogConfirmationResponse,
+} from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
+import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
 import * as recipients from "./recipients.js";
 import * as users from "./users.js";
@@ -69,6 +77,12 @@ export interface CareApi {
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
+  /** PDF 올리기(`CW-030`). 대상자는 배정된 사람만. */
+  uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
+  /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
+  getDocument(documentId: string): Promise<DocumentDetailResponse>;
+  /** 추출 결과 확인 완료(`CW-031`) */
+  confirmVisitLog(visitLogId: string): Promise<VisitLogConfirmationResponse>;
 }
 
 /** `session`은 접근 토큰을 쥔 쪽입니다. 로그인·갱신은 토큰 없이, 나머지는 토큰을 싣고 부릅니다. */
@@ -91,5 +105,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
+    uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
+    getDocument: (documentId) => documents.getDocument(authed, documentId),
+    confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),
   };
 }

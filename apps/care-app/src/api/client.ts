@@ -73,13 +73,15 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
       "X-Requested-With": "carenote-web",
       ...options.headers,
     };
-    if (options.body !== undefined) headers["Content-Type"] = "application/json";
+    // 파일 올리기(`FormData`)는 브라우저가 경계값이 든 `Content-Type`을 직접 정합니다.
+    const isForm = options.body instanceof FormData;
+    if (options.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
     if (token) headers.Authorization = `Bearer ${token}`;
     try {
       return await config.fetch(`${config.baseUrl}${path}`, {
         method,
         headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
         credentials: "include",
       });
     } catch {
