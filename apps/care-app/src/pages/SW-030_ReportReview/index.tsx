@@ -5,10 +5,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import {
-  ANOMALY_LABEL,
+  INCIDENT_HANDLING_LABEL,
+  REPORT_INCIDENT_STATUS_LABEL,
+  REPORT_OUTCOME_LABEL,
   REPORT_STATUS_LABEL,
   REPORT_TYPE_LABEL,
   SOURCE_LABEL,
+  anomalyCardLines,
+  anomalyReasonLines,
   emotionText,
   healthText,
   mealText,
@@ -30,9 +34,39 @@ function Sourced({ value }: { value: SourcedText }) {
   );
 }
 
+const EMPTY = "-";
+const timeFormat = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** 감지 시각(ISO)을 한국 시각 `HH:mm`으로. 옛 보고서처럼 값이 없으면 "-". */
+function kstTime(at: string | undefined): string {
+  if (!at) return EMPTY;
+  const time = new Date(at);
+  return Number.isNaN(time.getTime()) ? EMPTY : timeFormat.format(time);
+}
+
+/** 구성 6 낙상 의심 이벤트: 시각 · 사건 번호 · 상태 · 처리 · 결과 분류(값이 있을 때만). 옛 보고서에 없는 칸은 "-". */
+function IncidentEvents({ incidents }: { incidents: DailyReportContent["incidents"] }) {
+  if (incidents.length === 0) return <p className="text-fg-subtle">없음</p>;
+  return (
+    <ul className="flex flex-col gap-2">
+      {incidents.map((incident) => (
+        <li key={incident.incidentId}>
+          {[
+            kstTime(incident.detectedAt),
+            incident.displayNo,
+            incident.status ? REPORT_INCIDENT_STATUS_LABEL[incident.status] : EMPTY,
+            incident.handling ? INCIDENT_HANDLING_LABEL[incident.handling] : EMPTY,
+            ...(incident.outcome ? [REPORT_OUTCOME_LABEL[incident.outcome]] : []),
+          ].join(" · ")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 일일 리포트 본문(구성 0~7)을 읽기만 합니다. 수치·표는 코드가 계산한 값이라 고칠 수 없고, 문장 고치기는 중간발표 뒤입니다. */
-function DailyBody({ content }: { content: DailyReportContent }) {
-  const { header, overallStatus: s, activity, visitLogs, anomalies, recommendations } = content;
+function DailyBody({ content, date }: { content: DailyReportContent; date: string }) {
+  const { header, overallStatus: s, activity, visitLogs, anomalies, incidents, recommendations } = content;
   const p = activity.postureMinutes;
   return (
     <>
@@ -46,7 +80,7 @@ function DailyBody({ content }: { content: DailyReportContent }) {
           ]}
         />
       </Card>
-      <Card title="오늘의 한 줄 요약" titleAs="h2">
+      <Card title="오늘의 한 줄 요약" titleAs="h2" aside={date}>
         <Sourced value={content.summaryLine} />
       </Card>
       <Card title="종합 상태" titleAs="h2">
@@ -93,11 +127,14 @@ function DailyBody({ content }: { content: DailyReportContent }) {
           <p className="text-fg-subtle">없음</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {anomalies.map((a, i) => (
-              <li key={i}>{a.text === "" ? ANOMALY_LABEL[a.code] : a.text}</li>
+            {anomalyCardLines(anomalies).map((line, i) => (
+              <li key={i}>{line}</li>
             ))}
           </ul>
         )}
+      </Card>
+      <Card title="낙상 의심 이벤트" titleAs="h2">
+        <IncidentEvents incidents={incidents} />
       </Card>
       <Card title="권고 사항" titleAs="h2">
         {recommendations.length === 0 ? (
@@ -116,13 +153,19 @@ function DailyBody({ content }: { content: DailyReportContent }) {
   );
 }
 
-/** 위쪽 띠: 대상자, 날짜, 상태, 이상 소견 사유, "AI 생성 실패" 안내, "입력이 바뀜" 안내, 생성 모델 이름(명세 05장 SW-030). */
-function TopBand({ report }: { report: ReportDetail }) {
+/** 보고서 날짜. 일일 리포트는 보고 날짜, 없으면 만든 날짜. */
+const reportDateText = (report: ReportDetail) => formatKstDate(report.reportDate ?? report.createdAt);
+
+/**
+ * 위쪽 띠: 대상자, 상태, 이상 소견 사유(코드별 한 줄), "AI 생성 실패" 안내, "입력이 바뀜" 안내, 생성 모델 이름(명세 05장 SW-030).
+ * 일일 리포트 본문이 있으면 날짜는 "오늘의 한 줄 요약" 카드 제목 줄 오른쪽에 보이고, 없을 때만 여기에 둡니다.
+ */
+function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean }) {
   return (
     <section className="flex flex-col gap-2" aria-label="보고서 요약">
       <div className="flex flex-wrap items-center gap-2">
         <strong>{report.recipient.name}</strong>
-        <span className="text-meta text-fg-subtle">{report.reportDate ? formatKstDate(report.reportDate) : formatKstDate(report.createdAt)}</span>
+        {showDate ? <span className="text-meta text-fg-subtle">{reportDateText(report)}</span> : null}
         <Badge tone="gray" appearance="solid">
           {REPORT_TYPE_LABEL[report.type]}
         </Badge>
@@ -132,8 +175,8 @@ function TopBand({ report }: { report: ReportDetail }) {
       {report.anomalyReasons.length > 0 ? (
         <Alert tone="warning" title="이상 소견">
           <ul>
-            {report.anomalyReasons.map((r, i) => (
-              <li key={i}>{r.text ?? ANOMALY_LABEL[r.code]}</li>
+            {anomalyReasonLines(report.anomalyReasons).map((line) => (
+              <li key={line}>{line}</li>
             ))}
           </ul>
         </Alert>
@@ -179,6 +222,7 @@ export function ReportReview() {
   const data = report.data;
   const isSocialWorker = me?.role === "SOCIAL_WORKER";
   const canApprove = isSocialWorker && data?.status === "PENDING_REVIEW";
+  const hasDailyBody = data?.type === "DAILY" && data.content !== null;
 
   return (
     <AppShell title="보고서 검토" onBack={back}>
@@ -192,7 +236,7 @@ export function ReportReview() {
         )
       ) : data ? (
         <>
-          <TopBand report={data} />
+          <TopBand report={data} showDate={!hasDailyBody} />
           {conflict ? (
             <Alert tone="danger" title="승인하지 못했습니다">
               {conflict}
@@ -202,7 +246,7 @@ export function ReportReview() {
           {data.content === null ? (
             <Alert tone="info">보고서 본문을 아직 만들고 있습니다.</Alert>
           ) : data.type === "DAILY" ? (
-            <DailyBody content={data.content as DailyReportContent} />
+            <DailyBody content={data.content as DailyReportContent} date={reportDateText(data)} />
           ) : (
             <Alert tone="info">사건 보고서 본문 화면은 준비 중입니다.</Alert>
           )}
