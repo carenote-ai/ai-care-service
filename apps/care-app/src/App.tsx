@@ -7,6 +7,8 @@ import { Start } from "./pages/CM-001_Start/index.js";
 import { Login } from "./pages/CM-010_Login/index.js";
 import { MyInfo } from "./pages/CM-060_MyInfo/index.js";
 import { CareWorkerHome } from "./pages/CW-010_CareWorkerHome/index.js";
+import { ReportList } from "./pages/SW-020_ReportList/index.js";
+import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
 import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { ROUTES } from "./routes.js";
@@ -24,7 +26,6 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.visitLogs, screenId: "CW-040", title: "안부확인", frame: "menu" },
   { path: ROUTES.newVisitLog, screenId: "CW-020", title: "안부확인 입력", frame: "menu" },
   { path: ROUTES.pdfUpload, screenId: "CW-030", title: "PDF 올리기", frame: "menu" },
-  { path: ROUTES.socialWorkerReports, screenId: "SW-020", title: "보고서", frame: "menu" },
   { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
   { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
   { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
@@ -55,6 +56,9 @@ export function App() {
           <Route path={ROUTES.incidents} element={<IncidentList />} />
           {/* ST-020 사건 대응·ST-031 사건 기록: 서버가 준 view로 정합니다(#131). */}
           <Route path="/incidents/:incidentId" element={<IncidentScreen />} />
+          {/* SW-020 보고서 목록·SW-030 일일 리포트 검토(#142) */}
+          <Route path={ROUTES.socialWorkerReports} element={<ReportList />} />
+          <Route path="/sw/reports/:reportId" element={<ReportReview />} />
           {PLACEHOLDERS.map((p) => (
             <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
           ))}

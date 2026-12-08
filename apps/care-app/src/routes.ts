@@ -15,6 +15,7 @@ export const ROUTES = {
   pdfUpload: "/cw/pdf", // CW-030
   socialWorkerHome: "/sw", // SW-010
   socialWorkerReports: "/sw/reports", // SW-020
+  socialWorkerReport: (reportId: string) => `/sw/reports/${reportId}`, // SW-030
   guardianHome: "/gd", // GD-010
   guardianReports: "/gd/reports", // GD-030
   guardianIncident: (incidentId: string) => `/gd/incidents/${incidentId}`, // GD-020
