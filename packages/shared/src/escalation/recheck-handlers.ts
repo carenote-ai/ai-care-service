@@ -4,6 +4,7 @@ import type { DetectionConfig } from "../config/schema.js";
 import { devices, incidentDevices, incidents, recipients } from "../db/schema/index.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
 import type { Logger } from "../logger.js";
+import type { SendOpsAlert } from "../ops-alert/send.js";
 import { createEnvelope } from "../queue/envelope.js";
 import type { OutboxContext } from "../queue/outbox.js";
 import { requestFirstStep } from "./first-step.js";
@@ -37,6 +38,11 @@ export interface RecheckHandlerDeps {
   logger: Logger;
   requester: RecheckRequester;
   /**
+   * 위험 지속인데 자동 신고 조건을 채우지 못한 사건을 운영에 알립니다(#298, 종류 `AUTO_CALL_NOT_ELIGIBLE`).
+   * 커밋한 뒤 부르고, 같은 사건은 중복 방지 키로 한 번만 갑니다. 사람(1·2차)에게는 알리지 않습니다(명세 결정 전).
+   */
+  sendOpsAlert: SendOpsAlert;
+  /**
    * 위험 지속일 때 커밋한 뒤 부르는 119 접수 공통 함수(#104, 접수 사유 `NO_RESPONSE`). 1단계(상한 확인)는 공통 함수의 게이트가 봅니다.
    * 던지지 않게 감싸서 부릅니다. 접수되지 않은 채 멈추면 사건의 다음 동작(`RECHECK`)과 마감을 보고 주기 점검(#107)이 재확인부터 다시 합니다.
    */
@@ -54,6 +60,11 @@ export function isAutoCallEligible(incident: Pick<IncidentRow, "type" | "score">
     default:
       return false;
   }
+}
+
+/** 자동 신고 조건을 채우지 못한 사유 코드(사건 이력과 운영 알림에 싣습니다). */
+export function autoCallBlockedReason(incident: Pick<IncidentRow, "type">): string {
+  return incident.type === "FALL" ? "SCORE_BELOW_HIGH_THRESHOLD" : "TYPE_NOT_AUTO_CALL";
 }
 
 const changeOf = (incident: IncidentRow, now: Date, status: IncidentRow["status"], step: 1 | 2 | null) => ({
@@ -141,7 +152,7 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     if (changed.length === 0) {
       return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
     }
-    await recordResult(ctx, incident, now, verdict, { isAutoCallEligible: eligible });
+    await recordResult(ctx, incident, now, verdict, eligible ? { isAutoCallEligible: true } : { isAutoCallEligible: false, autoCallBlockedReason: autoCallBlockedReason(incident) });
     if (eligible) {
       // 119를 부르기 전에 프로세스가 멈추거나 접수 함수가 던지면 SQS가 이 사건을 다시 깨우도록 같은 트랜잭션에 재확인 타이머를 넣습니다(#105 독립 검토 2번).
       // 정상이면 접수 공통 함수가 다음 동작을 바꿔 이 타이머는 지난 타이머로 버려지고, 멈췄으면 `RECHECK_RESTART`로 재확인부터 다시 합니다.
@@ -152,7 +163,22 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     if (!eligible) {
       // 자동 신고 조건(높은 의심 점수)을 채우지 못함: 119를 보내지 않고 사람의 조치를 기다립니다(PR 본문 "확인이 필요한 점").
       logger.warn("재확인: 위험 지속이지만 자동 신고 조건을 채우지 못해 119를 보내지 않음", { ...fields, score: incident.score });
-      return { kind: "ADVANCED", change: changeOf(incident, now, "NOTIFYING_2ND", 2), afterCommit: end };
+      // 이 사건은 다음 동작이 없어 조용히 멈추므로 운영에 알립니다(#298). 메시지에는 사건 번호와 사유 코드만 넣습니다.
+      return {
+        kind: "ADVANCED",
+        change: changeOf(incident, now, "NOTIFYING_2ND", 2),
+        afterCommit: async () => {
+          await end();
+          await deps.sendOpsAlert({
+            kind: "AUTO_CALL_NOT_ELIGIBLE",
+            subjectId: incident.id,
+            messageType: null,
+            stage: 2,
+            reason: autoCallBlockedReason(incident),
+            traceId: incident.traceId,
+          });
+        },
+      };
     }
     logger.info("재확인: 위험 지속, 119 접수 공통 함수로 넘김", fields);
     return {

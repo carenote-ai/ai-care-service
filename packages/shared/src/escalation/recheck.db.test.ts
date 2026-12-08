@@ -101,6 +101,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         config,
         logger: logger(),
         requester,
+        sendOpsAlert,
         escalateTo119: async (incident) => {
           await options.beforeReport?.(incident.id);
           await emergency.report(env.outbox, { incidentId: incident.id, trigger: "NO_RESPONSE" });
@@ -471,6 +472,54 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS", timerPhase: null });
       expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: false });
       expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("그 사건은 조용히 멈추지 않고 운영 알림이 1건 가며, 사건 이력에 사유가 남는다. 알림에는 이름·주소·전화번호·건강정보가 없다 (#298)", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(app.opsTransport.sent).toHaveLength(1);
+      const text = app.opsTransport.sent[0]!;
+      expect(text).toContain("AUTO_CALL_NOT_ELIGIBLE");
+      expect(text).toContain(w.incidentId);
+      expect(text).toContain("SCORE_BELOW_HIGH_THRESHOLD");
+      for (const secret of [RECIPIENT_NAME, ADDRESS_DETAIL, HEALTH_NOTE]) {
+        expect(text).not.toContain(secret);
+      }
+      expect(text).not.toMatch(/\d{2,4}-\d{3,4}-\d{4}/);
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({
+        isAutoCallEligible: false,
+        autoCallBlockedReason: "SCORE_BELOW_HIGH_THRESHOLD",
+      });
+    });
+
+    it("같은 사건이 그 분기를 두 번 지나도 운영 알림은 1건이다 (#298)", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      const timer = await lastTimer(w.incidentId, "RECHECK");
+      await app.process(timer);
+      expect(app.opsTransport.sent).toHaveLength(1);
+
+      // 다음 동작이 다시 재확인으로 돌아온 경우(같은 재확인 요청 번호)를 만들어 같은 분기를 한 번 더 지나게 합니다.
+      await env.db.update(incidents).set({ timerPhase: "RECHECK", timerDueAt: new Date(Date.now() - 1000) }).where(eq(incidents.id, w.incidentId));
+      await app.process(timer);
+      expect(app.opsTransport.sent).toHaveLength(1);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("높은 점수 기준을 채운 낙상은 이 운영 알림이 가지 않는다 (#298)", async () => {
+      const w = await world({ score: config.fall.high_score_threshold });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+      expect(app.opsTransport.sent.filter((t) => t.includes("AUTO_CALL_NOT_ELIGIBLE"))).toHaveLength(0);
     });
   });
 

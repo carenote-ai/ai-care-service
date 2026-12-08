@@ -79,6 +79,7 @@ const phaseRegistry = createEscalationPhaseRegistry(
     config,
     logger,
     requester: recheckRequester,
+    sendOpsAlert,
     escalateTo119: async (incident) => {
       await emergencyEscalation.escalateTo119(queue.outbox, incident);
     },
