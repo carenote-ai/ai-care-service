@@ -394,8 +394,25 @@ data "aws_iam_policy_document" "github_ecr_push" {
       "ecr:CompleteLayerUpload",
       "ecr:PutImage",
       "ecr:BatchGetImage",
+      "ecr:DescribeImages", # 같은 커밋 태그가 이미 있으면 푸시를 건너뜀(태그 불변이라 재실행이 실패하지 않게, SPEC-ci 2단계)
     ]
     resources = [for r in aws_ecr_repository.this : r.arn]
+  }
+  # 빌드 실패를 Discord 운영 채널로 알림(infra/scripts/discord-notify.sh)
+  statement {
+    sid       = "NotifySecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.this["discord/ops-webhook-url"].arn]
+  }
+  statement {
+    sid       = "NotifySecretDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.${var.region}.amazonaws.com"]
+    }
   }
 }
 

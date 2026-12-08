@@ -116,3 +116,51 @@ run "github_terraform_ephemeral" {
     error_message = "IAM 역할 생성·삭제·정책 붙이기는 일회용 역할 이름 패턴에만 허용합니다."
   }
 }
+
+run "github_ecr_push" {
+  command = plan
+
+  # 리소스 ARN을 plan 때 알 수 있게 고정(조건 계산용)
+  override_resource {
+    target          = aws_ecr_repository.this
+    override_during = plan
+    values          = { arn = "arn:aws:ecr:ap-northeast-2:123456789012:repository/ai-care/x" }
+  }
+  override_resource {
+    target          = aws_secretsmanager_secret.this
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:ap-northeast-2:123456789012:secret:ai-care/x" }
+  }
+  override_resource {
+    target          = aws_kms_key.service
+    override_during = plan
+    values          = { arn = "arn:aws:kms:ap-northeast-2:123456789012:key/x" }
+  }
+
+  # 리소스 * 는 로그인 토큰 발급(리소스 단위 권한 미지원)에만
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.github_ecr_push.statement :
+      !contains(s.resources, "*") || s.actions == toset(["ecr:GetAuthorizationToken"])
+    ])
+    error_message = "ECR 푸시 역할에서 리소스 * 는 ecr:GetAuthorizationToken 에만 허용합니다."
+  }
+
+  # 시크릿 읽기는 1개(Discord 운영 채널 웹훅)만
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.github_ecr_push.statement :
+      !contains(s.actions, "secretsmanager:GetSecretValue") || length(s.resources) == 1
+    ])
+    error_message = "ECR 푸시 역할의 GetSecretValue 는 시크릿 1개에만 허용합니다."
+  }
+
+  # 복호화는 Secrets Manager 경유만
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.github_ecr_push.statement :
+      !contains(s.actions, "kms:Decrypt") || anytrue([for c in s.condition : c.variable == "kms:ViaService"])
+    ])
+    error_message = "ECR 푸시 역할의 kms:Decrypt 에는 kms:ViaService 조건이 있어야 합니다."
+  }
+}
