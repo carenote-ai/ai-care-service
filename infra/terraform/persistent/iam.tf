@@ -441,3 +441,140 @@ resource "aws_iam_role_policy" "github_terraform" {
   role   = aws_iam_role.github_terraform.id
   policy = data.aws_iam_policy_document.github_terraform.json
 }
+
+# ②-2 Terraform 역할: 일회용 묶음(EKS·노드·NAT) 만들기·지우기와 원복·삭제 스크립트(SPEC-ci "GitHub Terraform 역할 권한").
+# 범위는 12/7 삭제·12/8 원복 때 실제로 부른 API(CloudTrail)에서 뽑았습니다.
+# IAM 은 정해진 이름의 역할만 만들고, 붙일 정책도 AWS 관리형 4개로 묶어 권한 상승을 막습니다.
+locals {
+  eks_arn_prefix = "arn:${local.partition}:eks:${var.region}:${local.account_id}"
+  ephemeral_role_arns = [
+    for p in ["ai-care-cluster-*", "app-eks-node-group-*", "gpu-eks-node-group-*", "media-eks-node-group-*"] :
+    "arn:${local.partition}:iam::${local.account_id}:role/${p}"
+  ]
+  ephemeral_role_policy_arns = [
+    for p in ["AmazonEKSClusterPolicy", "AmazonEKSWorkerNodePolicy", "AmazonEKS_CNI_Policy", "AmazonEC2ContainerRegistryReadOnly"] :
+    "arn:${local.partition}:iam::aws:policy/${p}"
+  ]
+}
+
+data "aws_iam_policy_document" "github_terraform_ephemeral" {
+  statement {
+    sid = "EksClusterAiCare"
+    actions = [
+      "eks:CreateCluster", "eks:DeleteCluster", "eks:DescribeCluster", "eks:UpdateClusterConfig",
+      "eks:TagResource", "eks:UntagResource", "eks:ListTagsForResource",
+      "eks:CreateNodegroup", "eks:DeleteNodegroup", "eks:DescribeNodegroup", "eks:ListNodegroups", "eks:UpdateNodegroupConfig",
+      "eks:CreateAddon", "eks:DeleteAddon", "eks:DescribeAddon", "eks:ListAddons", "eks:UpdateAddon",
+      "eks:CreateAccessEntry", "eks:DeleteAccessEntry", "eks:DescribeAccessEntry", "eks:ListAccessEntries",
+      "eks:AssociateAccessPolicy", "eks:DisassociateAccessPolicy", "eks:ListAssociatedAccessPolicies",
+      "eks:CreatePodIdentityAssociation", "eks:DeletePodIdentityAssociation", "eks:DescribePodIdentityAssociation",
+      "eks:UpdatePodIdentityAssociation", "eks:ListPodIdentityAssociations",
+    ]
+    resources = [
+      "${local.eks_arn_prefix}:cluster/ai-care",
+      "${local.eks_arn_prefix}:nodegroup/ai-care/*",
+      "${local.eks_arn_prefix}:addon/ai-care/*",
+      "${local.eks_arn_prefix}:access-entry/ai-care/*",
+      "${local.eks_arn_prefix}:podidentityassociation/ai-care/*",
+    ]
+  }
+  statement {
+    sid       = "EksRead"
+    actions   = ["eks:DescribeAddonVersions", "eks:DescribeAddonConfiguration", "eks:ListClusters", "eks:ListAccessPolicies"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "ReadOnlyLookups"
+    actions   = ["ec2:Describe*", "elasticloadbalancing:Describe*"]
+    resources = ["*"]
+  }
+  statement {
+    sid = "Ec2EphemeralNetworkAndNodes"
+    actions = [
+      "ec2:AllocateAddress", "ec2:ReleaseAddress", "ec2:AssociateAddress", "ec2:DisassociateAddress",
+      "ec2:CreateNatGateway", "ec2:DeleteNatGateway",
+      "ec2:CreateRoute", "ec2:DeleteRoute", "ec2:ReplaceRoute",
+      "ec2:CreateSecurityGroup", "ec2:DeleteSecurityGroup",
+      "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
+      "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress", "ec2:ModifySecurityGroupRules",
+      "ec2:CreateLaunchTemplate", "ec2:CreateLaunchTemplateVersion", "ec2:ModifyLaunchTemplate", "ec2:DeleteLaunchTemplate",
+      "ec2:RunInstances", "ec2:CreateTags", "ec2:DeleteTags",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [var.region]
+    }
+  }
+  statement {
+    sid = "IamEphemeralRoles"
+    actions = [
+      "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:TagRole", "iam:UntagRole",
+      "iam:ListRolePolicies", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole",
+    ]
+    resources = local.ephemeral_role_arns
+  }
+  statement {
+    sid       = "IamAttachEksManagedPoliciesOnly"
+    actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+    resources = local.ephemeral_role_arns
+    condition {
+      test     = "ArnEquals"
+      variable = "iam:PolicyARN"
+      values   = local.ephemeral_role_policy_arns
+    }
+  }
+  statement {
+    sid       = "PassEphemeralRolesToEksEc2"
+    actions   = ["iam:PassRole"]
+    resources = local.ephemeral_role_arns
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["eks.amazonaws.com", "ec2.amazonaws.com"]
+    }
+  }
+  statement {
+    sid       = "PassPodRolesToPodIdentity"
+    actions   = ["iam:PassRole"]
+    resources = concat([for r in aws_iam_role.pod : r.arn], [aws_iam_role.ebs_csi.arn])
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["pods.eks.amazonaws.com"]
+    }
+  }
+  # Pod Identity 연결을 만들 때 역할을 조회하고, 세션 정보(aws_iam_session_context)로 자기 역할을 읽음
+  statement {
+    sid       = "GetPodRolesAndSelf"
+    actions   = ["iam:GetRole"]
+    resources = concat([for r in aws_iam_role.pod : r.arn], [aws_iam_role.ebs_csi.arn, aws_iam_role.github_terraform.arn])
+  }
+  statement {
+    sid       = "ScriptSecrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [for k in ["argocd/repo-key", "discord/ops-webhook-url"] : aws_secretsmanager_secret.this[k].arn]
+  }
+  statement {
+    sid       = "ScriptSecretsDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.${var.region}.amazonaws.com"]
+    }
+  }
+  statement {
+    sid       = "EksAmiLookup"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:${local.partition}:ssm:${var.region}::parameter/aws/service/eks/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_terraform_ephemeral" {
+  name   = "ai-care-github-terraform-ephemeral"
+  role   = aws_iam_role.github_terraform.id
+  policy = data.aws_iam_policy_document.github_terraform_ephemeral.json
+}

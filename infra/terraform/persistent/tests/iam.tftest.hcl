@@ -73,3 +73,46 @@ run "ebs_csi_kms" {
     error_message = "EBS CSI의 kms:CreateGrant에는 kms:GrantIsForAWSResource=true 조건이 있어야 합니다."
   }
 }
+
+run "github_terraform_ephemeral" {
+  command = plan
+
+  # 액션에 서비스 전체 와일드카드(<서비스>:*)가 없어야 함
+  assert {
+    condition = alltrue(flatten([
+      for s in data.aws_iam_policy_document.github_terraform_ephemeral.statement : [
+        for a in s.actions : !endswith(a, ":*")
+      ]
+    ]))
+    error_message = "GitHub Terraform 역할에 <서비스>:* 액션이 있으면 안 됩니다."
+  }
+
+  # 정책 붙이기·떼기는 AWS 관리형 EKS 정책 4개로만 제한
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.github_terraform_ephemeral.statement :
+      !anytrue([for a in s.actions : contains(["iam:AttachRolePolicy", "iam:DetachRolePolicy"], a)]) ||
+      anytrue([for c in s.condition : c.variable == "iam:PolicyARN" && length(c.values) == 4])
+    ])
+    error_message = "AttachRolePolicy·DetachRolePolicy에는 iam:PolicyARN 조건(정책 4개)이 있어야 합니다."
+  }
+
+  # PassRole 은 넘길 서비스를 반드시 지정
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.github_terraform_ephemeral.statement :
+      !contains(s.actions, "iam:PassRole") || anytrue([for c in s.condition : c.variable == "iam:PassedToService"])
+    ])
+    error_message = "iam:PassRole에는 iam:PassedToService 조건이 있어야 합니다."
+  }
+
+  # IAM 쓰기 권한은 일회용 역할 이름 패턴에만
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.github_terraform_ephemeral.statement :
+      !anytrue([for a in s.actions : contains(["iam:CreateRole", "iam:DeleteRole", "iam:AttachRolePolicy"], a)]) ||
+      alltrue([for r in s.resources : can(regex(":role/(ai-care-cluster|app-eks-node-group|gpu-eks-node-group|media-eks-node-group)-\\*$", r))])
+    ])
+    error_message = "IAM 역할 생성·삭제·정책 붙이기는 일회용 역할 이름 패턴에만 허용합니다."
+  }
+}
