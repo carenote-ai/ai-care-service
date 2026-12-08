@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { EmergencyCallTrigger, IncidentStatus } from "@ai-care/contracts";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAuditLog, type AuditLog } from "../audit/log.js";
 import { createFieldCipher } from "../crypto/field-cipher.js";
@@ -14,7 +14,7 @@ import type { QueueMessage } from "@ai-care/contracts";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createDiscordMock119Transport, FakeMock119Transport, type FakeMock119Step, type Mock119SendResult, type Mock119Transport } from "./webhook.js";
-import { createEmergencyCall, emergencyCallPolicyFromConfig, worstCaseCallSec, type EmergencyCallGate } from "./report.js";
+import { createEmergencyCall, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls, worstCaseCallSec, type EmergencyCallGate } from "./report.js";
 import { createTimerScheduleFailureHook } from "../escalation/schedule-failure.js";
 import { enqueueEscalationTimer, readTimerDueAt } from "../escalation/timers.js";
 
@@ -438,6 +438,59 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       const { emergency } = build({ transport: throwing });
       expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "NO_RESPONSE" })).toMatchObject({ kind: "FAILED", reason: "TRANSPORT_ERROR", attempts: 3 });
       expect(lines.join("\n")).not.toContain("FAKE-TEST-119-SECRET");
+    });
+  });
+
+  describe("접수되지 않은 접수 기록 조회 (#292)", () => {
+    /** 접수 기록만 넣습니다: 호출 전에 끊긴 상태(`sent_at`·`accepted_at` 없음)에서 `agoSec`초 전에 호출을 시작했다고 칩니다. */
+    async function recordOnly(w: World, patch: { sentAgoSec?: number | null; accepted?: boolean } = {}) {
+      const { sentAgoSec = null, accepted = false } = patch;
+      await env.db.insert(emergencyCalls).values({
+        incidentId: w.incidentId,
+        trigger: "MANUAL",
+        payloadEnc: "x",
+        ...(sentAgoSec === null ? {} : { sentAt: sql`now() - make_interval(secs => ${sentAgoSec})` as unknown as Date }),
+        ...(accepted ? { acceptedAt: new Date(), result: "ACCEPTED" } : {}),
+      });
+    }
+    const idsOf = async () => new Set(await listUnacceptedEmergencyCalls(env.db, POLICY));
+
+    it("RESOLVED 사건의 접수되지 않은 기록(호출 전·시작한 지 오래됨)을 돌려준다", async () => {
+      const beforeCall = await world("RESOLVED");
+      const stale = await world("RESOLVED");
+      await recordOnly(beforeCall);
+      await recordOnly(stale, { sentAgoSec: POLICY.visibilitySec + POLICY.timeoutSec + 5 });
+      const ids = await idsOf();
+      expect(ids.has(beforeCall.incidentId)).toBe(true);
+      expect(ids.has(stale.incidentId)).toBe(true);
+    });
+
+    it("상태와 상관없이 돌려준다(ESCALATED_119도 포함)", async () => {
+      const open = await world("ESCALATED_119");
+      await recordOnly(open);
+      expect((await idsOf()).has(open.incidentId)).toBe(true);
+    });
+
+    it("접수된 기록과 호출 중(inFlightSec 안) 기록은 돌려주지 않는다", async () => {
+      const accepted = await world("RESOLVED");
+      const inFlight = await world("RESOLVED");
+      await recordOnly(accepted, { sentAgoSec: 120, accepted: true });
+      await recordOnly(inFlight, { sentAgoSec: 5 });
+      const ids = await idsOf();
+      expect(ids.has(accepted.incidentId)).toBe(false);
+      expect(ids.has(inFlight.incidentId)).toBe(false);
+    });
+
+    it("접수 기록이 없는 사건은 돌려주지 않고, 실패한 접수는 호출 중 시간이 지나면 돌려준다", async () => {
+      const none = await world("RESOLVED");
+      const failed = await world();
+      const { emergency } = build({ transport: new FakeMock119Transport(logger(), [], { status: 500 }) });
+      await emergency.report(env.outbox, { incidentId: failed.incidentId, trigger: "NO_RESPONSE" });
+      expect((await idsOf()).has(failed.incidentId)).toBe(false);
+      await env.tmp.pool.query("UPDATE emergency_calls SET sent_at = now() - interval '40 seconds' WHERE incident_id = $1", [failed.incidentId]);
+      const ids = await idsOf();
+      expect(ids.has(failed.incidentId)).toBe(true);
+      expect(ids.has(none.incidentId)).toBe(false);
     });
   });
 

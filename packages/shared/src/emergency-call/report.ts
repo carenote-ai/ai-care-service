@@ -1,5 +1,5 @@
 import type { EmergencyCallTrigger, IncidentStatus, Step } from "@ai-care/contracts";
-import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import type { AuditFallbackInfo } from "../audit/fallback.js";
 import { withEmergencyAudit } from "../audit/fallback.js";
 import type { AuditLog } from "../audit/log.js";
@@ -14,7 +14,7 @@ import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../inci
 import type { Logger } from "../logger.js";
 import { requestNoResponseNotifications } from "../notification/no-response.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
-import type { Outbox, OutboxContext } from "../queue/outbox.js";
+import type { DbExecutor, Outbox, OutboxContext } from "../queue/outbox.js";
 import type { NotifyIncidentUpdated } from "../realtime/incident-updated.js";
 import { adminCallLink, renderMock119Message } from "./message.js";
 import type { Mock119SendResult, Mock119Transport } from "./webhook.js";
@@ -34,6 +34,9 @@ import type { Mock119SendResult, Mock119Transport } from "./webhook.js";
 // DB 잠금과 외부 호출을 한 트랜잭션에 묶지 않습니다(호출은 최대 22초가 걸립니다). 두 단계로 나눕니다:
 //   (가) 트랜잭션: 사건 잠금 → 2단계 → 기록 → 커밋.  (나) 커밋 뒤: 호출 → 트랜잭션: 결과·알림·다음 동작 → 커밋.
 // (가)와 (나) 사이에 프로그램이 멈춰도 사건에 다음 동작 `CALL_RETRY`가 저장돼 있어 주기 점검(#107)이 접수만 다시 시도합니다.
+// 사건이 이미 `RESOLVED`인 담당자의 119 신고(`MANUAL`)는 `CALL_RETRY` 칸을 쓰지 않습니다(그 칸은 출동 확인과 나눠 쓰지 않음, #292).
+// 그 접수는 사건 상태가 아니라 접수 기록으로 찾습니다: `listUnacceptedEmergencyCalls()`가 접수되지 않은 기록을 돌려주면 주기 점검(#107)이 `retryAcceptance()`를 부르고,
+// 같은 요청 ID 재전송도 `report()`가 `ALREADY_REPORTED`로 끝난 뒤 `retryAcceptance()`를 이어 부릅니다(`actions.service.ts`).
 
 /**
  * 긴급 큐의 메시지 가시성(초). 명세 F-ESC-07 4번의 30초이고 인프라(`infra/terraform/persistent/sqs.tf`, 로컬 `elasticmq.conf`)가 정합니다.
@@ -65,6 +68,32 @@ export function emergencyCallPolicyFromConfig(config: Pick<DetectionConfig, "ale
 /** 모두 실패할 때까지 걸리는 최대 시간(초): 시도마다 제한시간 + 시도 사이 대기. 22초가 나와야 합니다(5 + 2 + 5 + 5 + 5). */
 export function worstCaseCallSec(policy: EmergencyCallPolicy): number {
   return policy.attempts * policy.timeoutSec + policy.delaysSec.reduce((sum, sec) => sum + sec, 0);
+}
+
+/** 이전 호출이 아직 돌고 있다고 보는 시간(초): 가시성 + 429 대기 뒤 마지막 시도의 제한시간. `claim()`과 `listUnacceptedEmergencyCalls()`가 같은 값을 씁니다. */
+export function inFlightSecOf(policy: EmergencyCallPolicy): number {
+  return policy.visibilitySec + policy.timeoutSec;
+}
+
+/**
+ * 접수되지 않은 접수 기록의 사건 ID(오래된 기록부터). 사건 상태와 상관없이 `accepted_at`이 없고, `sent_at`이 없거나 DB 시각 기준 `inFlightSec` 넘게 지난 기록입니다.
+ * 호출 중인 기록(`sent_at`이 `inFlightSec` 안)과 접수된 기록은 돌려주지 않습니다. 주기 점검(#107)이 이 사건마다 `retryAcceptance()`를 부릅니다.
+ * 닫힌 사건(`RESOLVED`)의 담당자 119 신고는 `CALL_RETRY` 타이머를 걸지 않으므로(타이머 칸은 출동 확인과 나눠 쓰지 않음) 이 조회가 유일한 길입니다.
+ * 부를 때 `claim()`이 다시 확인하므로 겹쳐 불러도 호출은 한 번입니다.
+ */
+export async function listUnacceptedEmergencyCalls(db: Pick<DbExecutor, "select">, policy: EmergencyCallPolicy, options: { limit?: number } = {}): Promise<string[]> {
+  const rows = await db
+    .select({ incidentId: emergencyCalls.incidentId })
+    .from(emergencyCalls)
+    .where(
+      and(
+        isNull(emergencyCalls.acceptedAt),
+        or(isNull(emergencyCalls.sentAt), lt(emergencyCalls.sentAt, sql`now() - make_interval(secs => ${inFlightSecOf(policy)})`)),
+      ),
+    )
+    .orderBy(asc(emergencyCalls.createdAt))
+    .limit(options.limit ?? 100);
+  return rows.map((row) => row.incidentId);
 }
 
 /**
@@ -145,8 +174,8 @@ export interface EmergencyCall {
   /** 2~5단계. 접수 기록이 이미 있거나 상태 조건이 맞지 않으면 아무것도 하지 않습니다. */
   report(outbox: Outbox, request: EmergencyCallRequest): Promise<EmergencyCallResult>;
   /**
-   * 접수만 다시 시도합니다(`CALL_RETRY`, 주기 점검 #107이 부름). 상태는 바꾸지 않고, 접수 기록이 있고 아직 접수되지 않았을 때만 보냅니다.
-   * 성공하면 그때 "119 신고됨(모의)"을 보냅니다.
+   * 접수만 다시 시도합니다. 주기 점검(#107)과, 같은 요청 ID로 다시 온 담당자 119 신고(#292)가 부릅니다. 상태는 바꾸지 않고, 접수 기록이 있고 아직 접수되지 않았을 때만 보냅니다.
+   * 이미 접수됐거나(`ALREADY_ACCEPTED`) 다른 곳이 호출 중이면(`IN_FLIGHT`) 아무것도 하지 않아 겹쳐 불러도 호출은 한 번입니다. 성공하면 그때 "119 신고됨(모의)"을 보냅니다.
    */
   retryAcceptance(outbox: Outbox, request: { incidentId: string }): Promise<EmergencyCallResult>;
 }
@@ -190,8 +219,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
   if (!(worstCaseCallSec(policy) < policy.visibilitySec)) {
     throw new Error("모의 119 호출의 최대 소요 시간이 긴급 큐 가시성보다 짧아야 합니다");
   }
-  // 이전 호출이 아직 돌고 있다고 보는 시간(초): 가시성 + 429 대기 뒤 마지막 시도의 제한시간.
-  const inFlightSec = policy.visibilitySec + policy.timeoutSec;
+  const inFlightSec = inFlightSecOf(policy);
 
   // ---- 3단계 (가): 접수 기록 ----
 
