@@ -79,6 +79,10 @@ pnpm install
 
 접속 값은 `infra/local/.env.example`에 있고, 내 환경용으로 바꾸려면 `infra/local/.env`로 복사해 고칩니다(자세한 내용은 [infra/local/README.md](infra/local/README.md)). 컨테이너 안의 API·워커·DLQ 처리기는 이 값에서 호스트 이름만 서비스 이름으로 바꿔 읽습니다(`compose.yaml`). LLM은 가짜(`LLM_PROVIDER=mock`), 푸시는 콘솔 로그를 남기는 가짜 구현입니다.
 
+### 시연 PC
+
+12/10 리허설·12/11 중간발표용 PC를 처음 세팅하는 순서(설치할 프로그램, 따로 받을 비밀 파일, APK, 시연 명령)는 [tools/demo/README.md](tools/demo/README.md)에 있습니다.
+
 ### 검증 명령
 
 저장소 루트에서 실행합니다. 새로 받은 저장소에서 `pnpm install` 뒤 `pnpm verify`가 통과해야 합니다.
