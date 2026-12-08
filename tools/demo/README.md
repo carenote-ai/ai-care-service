@@ -30,6 +30,22 @@
 | `firebase-sa.json` | `.secrets/firebase-sa.json` (저장소 루트, Git 무시) | 서버가 FCM 푸시를 보내는 서비스 계정 키 |
 | `google-services.json` | `apps/care-app/android/app/google-services.json` (Git 무시) | APK가 FCM 토큰을 받는 설정. APK를 이 PC에서 만들 때만 필요 |
 
+**받은 파일 넣기 (macOS).** 받은 세 파일을 한 폴더에 모아 둡니다. `.env`는 숨김 파일이 되지 않게 `env.txt`라는 이름으로 주고받습니다. 저장소 루트에서 실행하고, `SRC`만 받은 폴더 위치로 바꿉니다.
+
+```bash
+SRC=~/Desktop/시연-비밀파일
+mkdir -p .secrets && chmod 700 .secrets \
+  && cp "$SRC/env.txt" infra/local/.env \
+  && cp "$SRC/firebase-sa.json" .secrets/firebase-sa.json && chmod 600 .secrets/firebase-sa.json \
+  && cp "$SRC/google-services.json" apps/care-app/android/app/google-services.json \
+  && git status --short && echo "넣기 끝"
+```
+
+- 마지막 `git status --short`에 세 파일(`.env`, `.secrets/`, `google-services.json`)이 나오지 않아야 합니다. 모두 Git 무시 대상이라는 뜻입니다. 나오면 커밋하지 말고 파일을 넘겨준 사람에게 알립니다.
+- 넣은 뒤 받은 폴더는 지웁니다: `rm -rf ~/Desktop/시연-비밀파일`
+- 숨김 파일(`.env`, `.secrets`)은 Finder에서 `⌘ + ⇧ + .`을 누르면 보입니다.
+- Windows는 같은 세 자리에 탐색기로 복사하고, `env.txt`는 이름을 `.env`로 바꿉니다.
+
 - `.env`를 받지 않고 새로 만들어도 됩니다: `cp infra/local/.env.example infra/local/.env` 뒤 `SEED_*` 비밀번호를 직접 정해 채우고, 아래 3장의 줄을 더합니다.
 - `.secrets/`는 `.gitignore`에 있어 `git add`에 잡히지 않습니다. `git add -f`로 강제로 넣지 마세요. 저장소 폴더를 압축해 통째로 넘기면 키도 함께 넘어가니 주의합니다.
 
