@@ -6,6 +6,14 @@ export function isNativeShell(): boolean {
   return cap?.isNativePlatform?.() === true;
 }
 
+/** 껍데기의 운영체제. 껍데기가 아니면(PC 브라우저) `null`입니다. */
+export function nativePlatform(): "ANDROID" | "IOS" | null {
+  if (!isNativeShell()) return null;
+  const cap = (globalThis as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
+  const name = cap?.getPlatform?.();
+  return name === "android" ? "ANDROID" : name === "ios" ? "IOS" : null;
+}
+
 /**
  * 갱신 토큰 전달 방식 (명세 F-AUTH-04, 부록 B 236번).
  * PC 브라우저는 읽을 수 없는 HttpOnly 쿠키(`COOKIE`), 껍데기는 응답 본문(`BODY`)으로 받아 기기 암호화 저장소에 둡니다.

@@ -11,6 +11,7 @@ import { documentRoutes, type DocumentRoutesDeps } from "./documents/documents.r
 import { confirmationRoutes, type ConfirmationRoutesDeps } from "./visit-logs/confirmation.routes.js";
 import { notificationRoutes, type NotificationRoutesDeps } from "./notifications/index.js";
 import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js";
+import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
@@ -35,6 +36,8 @@ export interface BuildAppOptions {
   notifications?: NotificationRoutesDeps;
   /** 보고서 목록·상세·승인(#141). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   reports?: ReportRoutesDeps;
+  /** 푸시 토큰 등록(#97). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  pushTokens?: PushTokenRoutesDeps;
   /** PDF 업로드·추출 조회(#152). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 S3 설정이 없는 환경, DB 없이 도는 시험). */
   documents?: DocumentRoutesDeps;
   /** 추출 결과 확인 완료(#152). 없으면 그 경로를 등록하지 않습니다. */
@@ -106,6 +109,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.reports) {
         await v1.register(reportRoutes(options.reports));
+      }
+      if (options.pushTokens) {
+        await v1.register(pushTokenRoutes(options.pushTokens));
       }
       if (options.documents) {
         await v1.register(documentRoutes(options.documents));

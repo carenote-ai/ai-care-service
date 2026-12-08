@@ -50,6 +50,10 @@
     "./documents": {
       "types": "./dist/documents/index.d.ts",
       "default": "./dist/documents/index.js"
+    },
+    "./reports": {
+      "types": "./dist/reports/index.d.ts",
+      "default": "./dist/reports/index.js"
     }
   },
   "scripts": {
@@ -66,6 +70,7 @@
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "fastify-type-provider-zod": "^7.0.0",
+    "google-auth-library": "10.9.0",
     "ioredis": "^6.1.1",
     "pg": "^8.23.1",
     "unpdf": "^2.2.3",

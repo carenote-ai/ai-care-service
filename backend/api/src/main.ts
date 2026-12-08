@@ -160,6 +160,8 @@ const app = await buildApp({
     : undefined,
   // 보고서 목록·상세·승인(#141). 승인은 `REPORT_DELIVER`를 아웃박스에 넣습니다(처리기는 #143). 로그인 서명 키가 있을 때만 엽니다.
   reports: env.AUTH_JWT_SECRET ? { db: database.db, outbox: queue.outbox, jwtSecret: env.AUTH_JWT_SECRET, logger } : undefined,
+  // 푸시 토큰 등록(#97). 로그인 확인에 서명 키가 필요합니다.
+  pushTokens: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   documents:
     env.AUTH_JWT_SECRET && documentStorage
       ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }

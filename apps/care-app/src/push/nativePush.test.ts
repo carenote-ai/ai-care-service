@@ -1,0 +1,62 @@
+// 앱이 켜져 있을 때의 푸시와 알림 누름을 `PushSource`로 잇는 부분(#125). 플러그인은 가짜입니다.
+import { describe, expect, it, vi } from "vitest";
+import { createNativePushSource, type NativePushEvents } from "./nativePush.js";
+
+const NOTIF = "30000000-0000-4000-8000-000000000001";
+const INCIDENT = "20000000-0000-4000-8000-000000000001";
+
+function fakePlugin() {
+  const listeners = new Map<string, (event: never) => void>();
+  const remove = vi.fn(async () => {});
+  const plugin = {
+    addListener: vi.fn(async (event: string, cb: (event: never) => void) => {
+      listeners.set(event, cb);
+      return { remove };
+    }),
+  } as unknown as NativePushEvents;
+  return { plugin, remove, emit: (event: string, payload: unknown) => listeners.get(event)?.(payload as never) };
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("createNativePushSource.subscribe (앞에 있을 때 받은 FCM 데이터)", () => {
+  it("FcmNotificationData 형식이면 그대로 넘기고, 아니면 버린다", async () => {
+    const f = fakePlugin();
+    const got: unknown[] = [];
+    createNativePushSource(async () => f.plugin).subscribe((d) => got.push(d));
+    await flush();
+    f.emit("pushNotificationReceived", { data: { notificationId: NOTIF, type: "INCIDENT_STEP", channel: "EMERGENCY", incidentId: INCIDENT } });
+    f.emit("pushNotificationReceived", { data: { notificationId: "not-a-uuid", type: "INCIDENT_STEP", channel: "EMERGENCY" } });
+    f.emit("pushNotificationReceived", {});
+    expect(got).toEqual([{ notificationId: NOTIF, type: "INCIDENT_STEP", channel: "EMERGENCY", incidentId: INCIDENT }]);
+  });
+
+  it("등록이 끝나기 전에 풀어도 듣기가 남지 않는다", async () => {
+    const f = fakePlugin();
+    const off = createNativePushSource(async () => f.plugin).subscribe(() => {});
+    off();
+    await flush();
+    expect(f.remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("createNativePushSource.onNotificationTap (알림을 눌러 들어옴)", () => {
+  it("알림 ID와 사건 ID를 넘긴다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, type: "INCIDENT_STEP", channel: "EMERGENCY" } } });
+    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT }]);
+  });
+
+  it("ID가 없거나 UUID가 아니면 버린다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    f.emit("pushNotificationActionPerformed", { notification: { data: { incidentId: INCIDENT } } });
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: "x", incidentId: INCIDENT } } });
+    f.emit("pushNotificationActionPerformed", {});
+    expect(taps).toEqual([]);
+  });
+});
