@@ -164,3 +164,45 @@ run "github_ecr_push" {
     error_message = "ECR 푸시 역할의 kms:Decrypt 에는 kms:ViaService 조건이 있어야 합니다."
   }
 }
+
+run "field_encrypt_purposes" {
+  command = plan
+
+  override_resource {
+    target          = aws_kms_key.service
+    override_during = plan
+    values          = { arn = "arn:aws:kms:ap-northeast-2:123456789012:key/x" }
+  }
+
+  # 역할별 kms:Encrypt 허용 용도 = 코드 PURPOSE_POLICY (api 전부, 긴급 워커·DLQ 처리기는 emergency_call 만)
+  assert {
+    condition = toset(flatten([
+      for s in data.aws_iam_policy_document.api.statement : [
+        for c in s.condition : tolist(c.values) if c.variable == "kms:EncryptionContext:purpose"
+      ] if contains(s.actions, "kms:Encrypt")
+    ])) == toset(["address", "phone", "contact", "health", "email", "emergency_call"])
+    error_message = "API의 kms:Encrypt 허용 용도는 FIELD_PURPOSES 6개여야 합니다."
+  }
+  assert {
+    condition = alltrue([
+      for d in [data.aws_iam_policy_document.worker_emergency, data.aws_iam_policy_document.dlq_handler] :
+      toset(flatten([
+        for s in d.statement : [
+          for c in s.condition : tolist(c.values) if c.variable == "kms:EncryptionContext:purpose"
+        ] if contains(s.actions, "kms:Encrypt")
+      ])) == toset(["emergency_call"])
+    ])
+    error_message = "긴급 워커·DLQ 처리기의 kms:Encrypt 허용 용도는 emergency_call 하나여야 합니다."
+  }
+
+  # 조건 없는 kms:Encrypt 금지(모든 Pod 역할)
+  assert {
+    condition = alltrue(flatten([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker_emergency, data.aws_iam_policy_document.worker_regular, data.aws_iam_policy_document.dlq_handler] : [
+        for s in d.statement :
+        !contains(s.actions, "kms:Encrypt") || anytrue([for c in s.condition : c.variable == "kms:EncryptionContext:purpose" && c.test == "StringEquals"])
+      ]
+    ]))
+    error_message = "kms:Encrypt 에는 kms:EncryptionContext:purpose StringEquals 조건이 있어야 합니다."
+  }
+}

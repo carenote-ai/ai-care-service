@@ -5,6 +5,11 @@ resource "aws_kms_key" "service" {
   description             = "ai-care 서비스 데이터(S3 data, Secrets Manager, RDS)"
   enable_key_rotation     = true
   deletion_window_in_days = 30
+
+  # 지우면 이 키로 암호화한 주소·연락처·119 기록을 영영 풀 수 없습니다(RDS·S3와 같이 보호).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_kms_alias" "service" {
