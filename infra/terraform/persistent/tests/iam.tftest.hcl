@@ -47,7 +47,7 @@ run "trust_policies" {
   assert {
     condition = contains(
       flatten([for c in data.aws_iam_policy_document.github_main_trust.statement[0].condition : tolist(c.values) if c.variable == "token.actions.githubusercontent.com:sub"]),
-      "repo:carenote-ai/ai-care-service:ref:refs/heads/main",
+      "repo:carenote-ai@361426681/ai-care-service@1472749715:ref:refs/heads/main",
     )
     error_message = "GitHub 역할의 sub 조건은 main 브랜치여야 합니다."
   }
