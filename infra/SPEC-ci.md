@@ -113,3 +113,81 @@ infra/terraform/persistent/
 
 1. 22:00·23:50 예고를 주말에도 보낼지. 추천: 클러스터가 떠 있을 때만 보내므로 매일 둡니다.
 2. `infra-up` 실패 시 자동 재시도 여부. 추천: 하지 않음. `morning.sh`가 이어서 실행되도록 만들어져 있어 사람이 원인을 보고 다시 누릅니다.
+
+---
+
+# 2단계: 빌드·ECR 푸시·태그 갱신 (초안, 12/8)
+
+## 목표
+
+`main`에 병합된 서비스 코드를 이미지로 빌드해 ECR에 올리고, `ai-care-deploy`의 이미지 태그를 바꿔 ArgoCD가 배포하게 합니다(인프라 3.12, 3.13 배포 흐름 3~5). 사람이 이미지를 손으로 만들거나 태그를 고치는 일을 없앱니다.
+
+## 지금 상태 (12/8 확인)
+
+| 항목 | 상태 |
+|---|---|
+| ECR 저장소 `ai-care/{fe,api,worker,dlq-handler,vllm}` | 있음. 태그 불변, 푸시 시 스캔, 최근 20개 유지 |
+| ECR 푸시 역할 `ai-care-github-ecr-push` | 있음(main 브랜치 OIDC, 우리 저장소에만 푸시). Actions Variable `ECR_PUSH_ROLE_ARN`은 아직 없음 |
+| Dockerfile | `backend/api`, `backend/worker`, `backend/dlq-handler` 있음(빌드 컨텍스트는 저장소 루트). **FE는 없음**(#226, 풀스택) |
+| 쓰기용 GitHub App | `DEPLOY_APP_ID`, `DEPLOY_APP_PRIVATE_KEY` 등록됨(12/4) |
+| `ai-care-deploy`의 앱 매니페스트 | **없음**. `manifests/hello`만 있음. 태그를 바꿀 대상이 아직 없음 |
+
+## 범위
+
+- **2-1 빌드·푸시**: `api`, `worker`, `dlq-handler` 3개. `fe`는 #226에서 Dockerfile이 생기면 목록에 한 줄 더합니다. `vllm`은 외부 이미지 복사본이라 제외(필요할 때 손으로 복사)
+- **2-2 태그 갱신**: `ai-care-deploy`에 서비스 매니페스트(`manifests/<서비스>/base`, Kustomize `images:`)가 생긴 뒤에 붙입니다. 매니페스트 작성은 이 스펙 밖(gitops)입니다
+
+## 워크플로 `build.yml` (2-1)
+
+| 항목 | 내용 |
+|---|---|
+| 트리거 | `push` to `main` (경로: `backend/**`, `packages/**`, `config/**`, `pnpm-lock.yaml`, `package.json`, `.github/workflows/build.yml`), `workflow_dispatch` |
+| 대상 결정 | 서비스 3개를 matrix로 돌립니다. 바뀐 경로로 서비스를 골라내지 않고 **3개를 모두 빌드**합니다(공통 패키지 `packages/**` 변경이 모두에 영향을 주고, 골라내는 로직이 틀리면 배포가 빠짐) |
+| 태그 | 커밋 SHA 앞 12자리(`${GITHUB_SHA::12}`). 같은 태그가 이미 있으면(재실행) 푸시를 건너뜀. 태그 불변이라 덮어쓰기는 ECR이 거부 |
+| 빌드 | `docker/build-push-action`, 캐시는 GitHub Actions 캐시(`type=gha`). 플랫폼 `linux/amd64`만(노드가 x86) |
+| 인증 | OIDC → `ECR_PUSH_ROLE_ARN`(main만). 다른 권한 없음 |
+| 결과 | 실패 시 Discord 운영 채널 알림(1단계 `discord-notify.sh` 재사용). 이 역할에는 Secrets Manager 권한이 없어 **권한 1줄 추가 필요**(아래) |
+| 동시 실행 | `concurrency: build-${{ github.ref }}`, 취소 안 함 |
+
+## 태그 갱신 (2-2, 매니페스트가 생긴 뒤)
+
+같은 워크플로 마지막 job에서:
+1. `actions/create-github-app-token`으로 `ai-care-deploy` 전용 1시간 토큰 발급
+2. `ai-care-deploy` 체크아웃 → 서비스마다 `kustomize edit set image <ECR 주소>/ai-care/<서비스>=…:<태그>`
+3. 커밋 메시지에 원본 커밋 SHA·PR 링크 → `main`에 바로 push. 앞질러진 경우(non-fast-forward) `pull --rebase` 후 3회까지 재시도
+- `ai-care-deploy`는 비공개·무료 요금제라 브랜치 보호가 없어 App이 바로 push할 수 있습니다
+- 롤백은 이 커밋을 revert(3.13)
+
+## 권한 변경 (persistent, 보안팀 검토)
+
+| 역할 | 추가 | 이유 |
+|---|---|---|
+| `ai-care-github-ecr-push` | `secretsmanager:GetSecretValue` on `ai-care/discord/ops-webhook-url` + `kms:Decrypt`(`kms:ViaService` 조건) | 실패 알림 |
+| `ai-care-github-ecr-push` | `ecr:DescribeImages` on 우리 저장소 | 같은 태그가 있는지 확인 |
+
+## 시험
+
+| 대상 | 방법 |
+|---|---|
+| 권한 | `terraform test`(ECR 푸시 역할에 `*` 액션 없음, Secrets 범위 1개) |
+| 빌드·푸시 | `workflow_dispatch` 1회 → ECR 3개 저장소에 같은 SHA 태그, 스캔 결과 확인 |
+| 재실행 | 같은 커밋으로 다시 실행 → 푸시 건너뜀, 성공 |
+| 태그 갱신(2-2) | `hello`로 먼저 시험: 태그 바뀐 커밋이 `ai-care-deploy`에 생기고 ArgoCD가 새 이미지로 바꾸는지 |
+
+## 경계
+
+- 항상: 액션 SHA 고정, main 브랜치 OIDC, 태그 불변 유지
+- 먼저 묻기: 역할 권한 추가(persistent apply는 사용자), `ECR_PUSH_ROLE_ARN` 등록(사용자), `ai-care-deploy`에 자동 push 시작
+- 하지 않음: `latest` 같은 바뀌는 태그, PAT·장기 키, 워크플로가 클러스터에 직접 배포, FE Dockerfile 작성(#226 풀스택)
+
+## 완료 조건
+
+- [ ] 이 초안 승인
+- [ ] ECR 푸시 역할 권한 추가 + `terraform test`, 사용자 persistent apply, `ECR_PUSH_ROLE_ARN` 등록
+- [ ] `build.yml` 수동 실행으로 3개 이미지 푸시 확인
+- [ ] (2-2) 서비스 매니페스트가 생기면 태그 갱신 job 추가, `hello`로 먼저 시험
+
+## 열린 질문
+
+1. 서비스 매니페스트(`api`·`worker`·`dlq-handler`)를 `ai-care-deploy`에 누가 언제 쓰는지. 추천: 인프라가 이번 주에 `gitops` 작업으로 씀(환경변수·시크릿 목록은 풀스택 확인)
+2. PR 검사(3단계)의 Trivy를 이 워크플로 빌드에도 넣을지. 추천: 넣지 않음. ECR 푸시 시 스캔이 이미 돌고, 3단계 PR 검사에서 막습니다
