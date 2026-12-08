@@ -3,15 +3,22 @@ import type {
   DashboardItem,
   DocumentDetailResponse,
   DocumentUploadResponse,
+  GuardianRecipientListItem,
   HomeSummary,
+  PushTokenRegisterRequest,
+  PushTokenRegisterResponse,
+  ReportListQueryInput,
   VisitLogConfirmationResponse,
 } from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
 import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
+import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
+import * as reports from "./reports.js";
 import * as users from "./users.js";
+import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
 import type {
   ActionRequest,
   ActionResponse,
@@ -31,6 +38,7 @@ import type {
 export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
+export type { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListPage } from "./reports.js";
 export type {
   ActionRequest,
   ActionResponse,
@@ -63,6 +71,8 @@ export interface CareApi {
   getMe(): Promise<Me>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 보호자에게 연결된 어르신 목록(`GD-010`) */
+  listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
   listIncidents(query?: IncidentListQuery): Promise<IncidentListPage>;
   /** 조건에 맞는 사건 전부(커서를 따라 끝까지). 긴급 창이 진행 중 사건을 서버 목록과 맞출 때 씁니다(#240). */
@@ -83,6 +93,14 @@ export interface CareApi {
   getDocument(documentId: string): Promise<DocumentDetailResponse>;
   /** 추출 결과 확인 완료(`CW-031`) */
   confirmVisitLog(visitLogId: string): Promise<VisitLogConfirmationResponse>;
+  /** 보고서 목록 한 쪽(`SW-020`, 커서 방식) */
+  listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
+  /** 보고서 상세(`SW-030`) */
+  getReport(reportId: string): Promise<ReportDetail>;
+  /** 보고서 승인(`SW-030`). 본문 없음. 409는 서버 문구가 담긴 `ApiError` */
+  approveReport(reportId: string): Promise<ReportApprovalResponse>;
+  /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
+  registerPushToken(body: PushTokenRegisterRequest): Promise<PushTokenRegisterResponse>;
 }
 
 /** `session`은 접근 토큰을 쥔 쪽입니다. 로그인·갱신은 토큰 없이, 나머지는 토큰을 싣고 부릅니다. */
@@ -98,6 +116,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getMe: () => users.getMe(authed),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
@@ -108,5 +127,9 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),
+    listReports: (query) => reports.listReports(authed, query),
+    getReport: (reportId) => reports.getReport(authed, reportId),
+    approveReport: (reportId) => reports.approveReport(authed, reportId),
+    registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
   };
 }

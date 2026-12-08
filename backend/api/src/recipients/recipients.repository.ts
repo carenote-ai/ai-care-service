@@ -8,7 +8,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 /** `DbExecutor`에 삭제가 더해진 모양(연결과 트랜잭션이 모두 만족) */
 export type DbWriter = DbExecutor & Pick<NodePgDatabase<typeof schema>, "delete">;
 
-const { agencies, CLOSED_INCIDENT_STATUSES, incidents, recipientAssignments, recipients, users } = schema;
+const { agencies, CLOSED_INCIDENT_STATUSES, guardians, incidents, recipientAssignments, recipients, reportDeliveries, reports, users } = schema;
 
 export type RecipientRow = typeof recipients.$inferSelect;
 export type RecipientInsert = typeof recipients.$inferInsert;
@@ -166,4 +166,75 @@ export async function replaceAssignmentRows(
   if (rows.length > 0) {
     await db.insert(recipientAssignments).values(rows.map((row) => ({ recipientId, userId: row.userId, alertPriority: row.alertPriority })));
   }
+}
+
+export interface GuardianRecipientRow {
+  id: string;
+  recipientCode: string;
+  name: string;
+  phoneEnc: string | null;
+  isGuardianAlertEnabled: boolean;
+  agencyName: string;
+  agencyPhone: string;
+}
+
+/**
+ * 보호자에게 연결된 대상자(대상자 번호 순). 연결이 살아 있고(`unlinked_at IS NULL`) 운영 중(`ACTIVE`)이며 지워지지 않은 대상자만입니다.
+ * #119가 연결 확인 함수를 만들면 이 조회를 그 함수로 바꿉니다. 응답에 필요한 칸만 읽습니다(주소·생년월일·비상연락망·건강정보는 읽지 않음).
+ * `limit + 1`개를 읽어 다음 쪽이 있는지 알립니다.
+ */
+export async function listGuardianRecipients(
+  db: DbExecutor,
+  options: { guardianUserId: string; afterCode?: string; limit: number },
+): Promise<GuardianRecipientRow[]> {
+  const { guardianUserId, afterCode, limit } = options;
+  return db
+    .select({
+      id: recipients.id,
+      recipientCode: recipients.recipientCode,
+      name: recipients.name,
+      phoneEnc: recipients.phoneEnc,
+      isGuardianAlertEnabled: recipients.isGuardianAlertEnabled,
+      agencyName: agencies.name,
+      agencyPhone: agencies.phone,
+    })
+    .from(guardians)
+    .innerJoin(recipients, eq(recipients.id, guardians.recipientId))
+    .innerJoin(agencies, eq(agencies.id, recipients.agencyId))
+    .where(
+      and(
+        eq(guardians.userId, guardianUserId),
+        isNull(guardians.unlinkedAt),
+        isNull(recipients.deletedAt),
+        eq(recipients.status, "ACTIVE"),
+        afterCode ? gt(recipients.recipientCode, afterCode) : undefined,
+      ),
+    )
+    .orderBy(asc(recipients.recipientCode))
+    .limit(limit + 1);
+}
+
+/** 이 보호자에게 전달된(`DELIVERED`) 보호자용 보고서 가운데 대상자별 가장 최근 전달 시각. */
+export async function loadLastGuardianReportDelivered(
+  db: DbExecutor,
+  guardianUserId: string,
+  recipientIds: readonly string[],
+): Promise<Map<string, Date>> {
+  if (recipientIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({ recipientId: reports.recipientId, deliveredAt: sql<Date | string>`max(${reportDeliveries.deliveredAt})` })
+    .from(reportDeliveries)
+    .innerJoin(reports, eq(reports.id, reportDeliveries.reportId))
+    .where(
+      and(
+        eq(reportDeliveries.audience, "GUARDIAN"),
+        eq(reportDeliveries.guardianUserId, guardianUserId),
+        eq(reportDeliveries.status, "DELIVERED"),
+        inArray(reports.recipientId, [...recipientIds]),
+      ),
+    )
+    .groupBy(reports.recipientId);
+  return new Map(rows.flatMap((row) => (row.deliveredAt === null ? [] : [[row.recipientId, new Date(row.deliveredAt)] as const])));
 }

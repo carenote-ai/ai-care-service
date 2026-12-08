@@ -9,6 +9,7 @@ import {
   type ErrorCode,
   type EscalationPhase,
   type FcmNotificationData,
+  type GuardianRecipientListItem,
   type IncidentOutcome,
   type IncidentStatus,
   type IncidentType,
@@ -18,7 +19,8 @@ import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
-import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, type MockAccount } from "./fixtures.js";
+import { createReportMock, type ReportMock } from "./reportsMock.js";
+import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, type MockAccount } from "./fixtures.js";
 
 export interface MockServerOptions {
   /** 접근 토큰이 살아 있는 시간(초). 실제 값은 서버의 `auth.access_token_ttl_min`입니다. */
@@ -231,6 +233,8 @@ export interface MockServer {
   /** 서버가 받은 요청 기록(메서드와 `/api/v1` 뒤 경로). 열람 보고 같은 호출이 없는지 확인할 때 씁니다. */
   requests: Array<{ method: string; path: string }>;
   incidents: MockIncidents;
+  /** 보고서 mock(`SW-020`·`SW-030`). 서버가 받은 승인 요청 ID가 `reports.approvals`에 쌓입니다. */
+  reports: ReportMock;
   /** 사용자 WebSocket 흉내. 구독자가 있는 동안 "연결된" 것으로 칩니다. 구독자가 처음 생길 때(연결) 인증됨 알림(`AUTH_RESULT` 흉내)을 한 번 냅니다. */
   realtime: RealtimeSource;
   realtimeSubscribers(): number;
@@ -360,6 +364,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const ok = (data: unknown, status = 200) => json(status, { data, meta: { traceId: traceId() } });
   const fail = (code: ErrorCode, details: unknown = null) =>
     json(ERRORS[code].httpStatus, { error: { code, message: ERRORS[code].message, details, traceId: traceId() } });
+
+  const reports = createReportMock({ authenticate, json, traceId, fail, now });
 
   function issueAccessToken(accountIndex: number) {
     const expiresAt = now().getTime() + options.accessTokenTtlSec * 1000;
@@ -906,6 +912,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
     });
   }
 
+  /** 보호자 홈 목록. 공유 알림이 켜진 진행 중 사건이 있으면 그 어르신이 "확인 필요"가 됩니다(없는 필드는 서버처럼 싣지 않음). */
+  function guardianRecipients(): GuardianRecipientListItem[] {
+    const open = [...incidentMap.values()].find((i) => i.isAssigned && i.guardian.isAlertEnabled && OPEN_STATUSES.has(i.status));
+    return mockGuardianRecipients().map((item) =>
+      open ? { ...item, condition: "CHECK_NEEDED", activeIncident: { id: open.id, type: open.type, detectedAt: open.detectedAt } } : item,
+    );
+  }
+
   const handlers: Record<string, (req: Request, url: URL) => Response | Promise<Response>> = {
     "POST /auth/sessions": (req) => login(req),
     "POST /auth/tokens": (req) => refresh(req),
@@ -919,10 +933,15 @@ export function createMockServer(options: MockServerOptions): MockServer {
       return auth instanceof Response ? auth : ok(MOCK_HOME_SUMMARY);
     },
     "GET /incidents": (req, url) => listIncidents(req, url),
+    "GET /reports": (req, url) => reports.list(req, url),
     "GET /recipients": (req, url) => {
       const auth = authenticate(req);
       if (auth instanceof Response) return auth;
-      if (auth.account.me.role === "GUARDIAN" || url.searchParams.get("view") !== "dashboard") return fail("AUTH_ROLE_FORBIDDEN");
+      if (auth.account.me.role === "GUARDIAN") {
+        if (url.searchParams.get("view") !== null) return fail("AUTH_ROLE_FORBIDDEN");
+        return ok(guardianRecipients());
+      }
+      if (url.searchParams.get("view") !== "dashboard") return fail("AUTH_ROLE_FORBIDDEN");
       return ok(mockDashboard(now()));
     },
   };
@@ -954,6 +973,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "POST" && recording) return recordAction(req, decodeURIComponent(recording[1]!));
     const extension = /^\/incidents\/([^/]+)\/contact-view-extensions$/.exec(path);
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
+    const reportDetail = /^\/reports\/([^/]+)$/.exec(path);
+    if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
+    const reportApproval = /^\/reports\/([^/]+)\/approval$/.exec(path);
+    if (req.method === "POST" && reportApproval) return reports.approve(req, decodeURIComponent(reportApproval[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);
     if (req.method === "POST" && event) return notificationEvent(req, decodeURIComponent(event[1]!));
     const handler = handlers[`${req.method} ${path}`];
@@ -964,6 +987,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     fetch: mockFetch,
     requests,
     incidents,
+    reports,
     realtime: {
       subscribe(listener) {
         realtimeListeners.add(listener);

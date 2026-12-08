@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:networkSecurityConfig="@xml/network_security_config"
@@ -25,6 +25,19 @@
 
         </activity>
 
+        <!-- FCM 데이터 메시지 수신(이슈 #125). 푸시 플러그인의 서비스는 지우고, 그것을 이어받은 이 서비스가 대신 받습니다.
+             둘이 함께 있으면 어느 한쪽만 메시지를 받게 되므로 하나만 둡니다. -->
+        <service
+            android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
+            tools:node="remove" />
+        <service
+            android:name=".CareMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -39,4 +52,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 13(API 33) 이상에서 알림을 띄우려면 앱이 직접 허용을 받아야 합니다(이슈 #97). 로그인한 뒤 푸시 플러그인이 묻습니다. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>
