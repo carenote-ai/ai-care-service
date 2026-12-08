@@ -21,6 +21,11 @@ export interface DispatchRequest {
    * 토큰 값입니다. 로그·오류·`fail_reason`에 쓰지 않습니다. 서명 키가 없는 환경에서는 null입니다.
    */
   ackToken: string | null;
+  /**
+   * 바깥 처리기가 정한 마감(epoch ms). 발송기는 이 시각 전에 끝나야 합니다. FCM 발송기는 남은 시간을 자기 제한시간으로 씁니다.
+   * 없으면 발송기의 설정값(`alert.fcm_timeout_sec`)을 씁니다.
+   */
+  deadlineAtMs?: number;
 }
 
 /**
