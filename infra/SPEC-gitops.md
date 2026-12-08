@@ -168,6 +168,7 @@ ai-care-deploy/
   - Loki PVC를 끄면 `/var/loki`가 읽기 전용이라 시작 실패 → emptyDir.
   - Grafana가 `db-init`보다 먼저 접속하면 `password authentication failed`로 재시작을 반복합니다. 계정이 생기면 다음 재시작에 정상이 됩니다(재시작 간격 최대 5분).
   - Loki가 뜨기 전 Alloy가 보낸 로그는 재시도 후 버려집니다(첫 배포 때 hello 시작 로그가 빠짐).
+  - 12/8 아침: ESO 웹훅이 뜨기 전에 `db-init`이 동기화되어 ExternalSecret 생성이 실패했는데 Sync 훅 Job은 만들어져 멈췄습니다. ExternalSecret을 wave -1로 옮겨(ai-care-deploy PR #10·#11) 생성이 실패하면 Job을 만들지 않고 재시도합니다. 웹훅을 0개로 내리는 시험으로 확인했습니다. ArgoCD는 ExternalSecret health를 보지 않으므로 값이 늦게 오는 경우는 kubelet 재시도에 맡깁니다.
   - EBS CSI 역할에 서비스 키(KMS) 권한이 없어 Prometheus 볼륨을 붙일 수 없어 persistent에 더했습니다(ai-care-service PR #254).
 - **ArgoCD admin 비밀번호:** 해시는 `read -rs`로 입력받아 만듭니다(`-r`이 없으면 `\`가 지워짐). 두 번 입력해 비교하고, 넣기 전에 `htpasswd -vb`로 검증합니다. 로그인 5회 실패 시 5분 잠금(ArgoCD 기본값)입니다.
 
@@ -229,8 +230,8 @@ terraform fmt -check && terraform validate && terraform test
 - [x] `https://hello.carenote-ai.cloud`가 열림: HTTP → HTTPS 전환, TLS 1.2 이상, Route 53 레코드를 external-dns가 만듦 (12/7: 301 전환, TLS 1.1 거부·1.2 200, A·AAAA·TXT 레코드)
 - [x] ESO: ClusterSecretStore `Valid`, ArgoCD admin 비밀번호가 Secrets Manager 값으로 바뀜 (12/7)
 - [x] `kubectl top nodes` 동작(metrics-server) (12/7)
-- [ ] Prometheus가 영구 EBS를 붙여 뜨고, destroy → apply 뒤에도 전날 지표가 남아 있음(열린 질문 6 마무리) — 12/7 붙여 뜸 확인, 다음 날 지표 유지는 미확인
-- [ ] Grafana가 `grafana.carenote-ai.cloud`에서 로그인 후 열리고, 설정이 RDS `grafana` DB에 남음 — 12/7 로그인 확인, 다음 날 설정 유지는 미확인
+- [x] Prometheus가 영구 EBS를 붙여 뜨고, destroy → apply 뒤에도 전날 지표가 남아 있음(열린 질문 6 마무리) — 12/8 확인: 12/7 17:00 KST `count(up)`=19, 가장 오래된 데이터 12/7 16:58 KST. Loki도 12/7 로그(S3) 조회됨
+- [x] Grafana가 `grafana.carenote-ai.cloud`에서 로그인 후 열리고, 설정이 RDS `grafana` DB에 남음 — 12/8 확인: admin 계정 생성 시각이 12/7 그대로
 - [ ] Loki에서 전날 로그가 검색됨(S3 `obs`)
 - [ ] 밤 순서대로 지운 뒤 ALB·대상 그룹·LB Controller가 만든 보안 그룹이 남지 않음, `terraform destroy` 성공
 
