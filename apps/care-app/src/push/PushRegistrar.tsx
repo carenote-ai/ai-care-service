@@ -6,9 +6,19 @@ import { startPushRegistration, type PushPlugin, type PushPlatform } from "./pus
 /** 푸시를 받는 역할. 서버가 이 역할에만 `POST /push-tokens`를 엽니다(관리자·대상자 폰 제외). */
 const RECEIVING_ROLES = ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN"] as const;
 
-async function loadNativePlugin(): Promise<PushPlugin> {
-  const { PushNotifications } = await import("@capacitor/push-notifications");
-  return PushNotifications;
+/**
+ * 실제 플러그인을 늦게 불러옵니다.
+ * Capacitor 플러그인은 모든 속성을 네이티브 메서드로 보는 Proxy라서 그대로 Promise로 돌려주면
+ * `await`가 `then`을 불러 "PushNotifications.then() is not implemented"로 실패합니다. 쓰는 메서드만 담은 보통 객체로 감쌉니다.
+ */
+export async function loadNativePlugin(): Promise<PushPlugin> {
+  const { PushNotifications: plugin } = await import("@capacitor/push-notifications");
+  return {
+    checkPermissions: () => plugin.checkPermissions(),
+    requestPermissions: () => plugin.requestPermissions(),
+    register: () => plugin.register(),
+    addListener: (event, listener) => plugin.addListener(event, listener),
+  };
 }
 
 export interface PushRegistrarProps {

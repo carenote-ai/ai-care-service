@@ -62,8 +62,12 @@ export function createNativePushSource(loadPlugin: () => Promise<NativePushEvent
   };
 }
 
-/** 실제 플러그인을 늦게 불러옵니다(PC 브라우저 묶음에 네이티브 코드가 먼저 실리지 않게). */
+/**
+ * 실제 플러그인을 늦게 불러옵니다(PC 브라우저 묶음에 네이티브 코드가 먼저 실리지 않게).
+ * 플러그인 Proxy를 그대로 Promise로 돌려주면 `await`가 `then`을 불러 실패하므로 보통 객체로 감쌉니다.
+ */
 export async function loadNativePushPlugin(): Promise<NativePushEvents> {
   const { PushNotifications } = await import("@capacitor/push-notifications");
-  return PushNotifications;
+  const plugin: NativePushEvents = PushNotifications;
+  return { addListener: plugin.addListener.bind(plugin) };
 }
