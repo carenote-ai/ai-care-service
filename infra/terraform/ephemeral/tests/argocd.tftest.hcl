@@ -153,4 +153,9 @@ run "aws_endpoints" {
     condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST"])
     error_message = "aws-endpoints ConfigMap 키가 정한 5개가 아닙니다."
   }
+
+  assert {
+    condition     = kubernetes_config_map_v1.monitoring_aws_endpoints.metadata[0].namespace == "monitoring" && kubernetes_config_map_v1.monitoring_aws_endpoints.data.S3_OBS_BUCKET == "ai-care-obs-test"
+    error_message = "monitoring aws-endpoints ConfigMap 값이 persistent output과 다릅니다."
+  }
 }
