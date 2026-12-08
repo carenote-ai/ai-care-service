@@ -22,6 +22,21 @@ variable "github_repo" {
   default     = "ai-care-service"
 }
 
+# 저장소가 불변 subject(use_immutable_subject)를 써서 OIDC 토큰 sub 에 숫자 ID가 붙습니다.
+# 예: repo:carenote-ai@361426681/ai-care-service@1472749715:ref:refs/heads/main
+# 확인: gh api repos/carenote-ai/ai-care-service/actions/oidc/customization/sub (sub_claim_prefix)
+variable "github_org_id" {
+  description = "GitHub 조직 숫자 ID (OIDC sub)"
+  type        = string
+  default     = "361426681"
+}
+
+variable "github_repo_id" {
+  description = "GitHub 저장소 숫자 ID (OIDC sub)"
+  type        = string
+  default     = "1472749715"
+}
+
 variable "azs" {
   description = "사용할 가용 영역 목록 (2개 이상, 서브넷을 이 영역들에 나눕니다)"
   type        = list(string)

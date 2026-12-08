@@ -5,7 +5,7 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
 
-  github_sub_main = "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main"
+  github_sub_main = "repo:${var.github_org}@${var.github_org_id}/${var.github_repo}@${var.github_repo_id}:ref:refs/heads/main"
 
   # bootstrap 묶음이 만든 state 버킷 이름 규칙과 같습니다(infra/terraform/bootstrap)
   state_bucket = "ai-care-tfstate-${local.account_id}"
