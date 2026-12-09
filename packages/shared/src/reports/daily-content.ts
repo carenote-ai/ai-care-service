@@ -51,6 +51,26 @@ const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const Buckets = z.array(ActivityBucket);
 
+const SEC_PER_MINUTE = 60;
+
+/**
+ * 1분 칸이 60초를 넘지 않게 자릅니다. 서버가 받을 때 막지만(#386 검토 1), 그 전에 저장된 값이나 잘못 들어온 값이
+ * 보고서 시간을 부풀리지 않게 합니다. 서 있음 → 앉음 → 누움 → 화면에 없음 순서로 남은 초만큼만 셉니다.
+ */
+function clampBucket(bucket: ActivityBucket): ActivityBucket {
+  let left = SEC_PER_MINUTE;
+  const take = (value: number) => {
+    const used = Math.min(value, left);
+    left -= used;
+    return used;
+  };
+  const standingSec = take(bucket.standingSec);
+  const sittingSec = take(bucket.sittingSec);
+  const lyingSec = take(bucket.lyingSec);
+  const absentSec = take(bucket.absentSec);
+  return { standingSec, sittingSec, lyingSec, absentSec, activityIndex: bucket.activityIndex };
+}
+
 const visibleSec = (bucket: ActivityBucket): number => bucket.standingSec + bucket.sittingSec + bucket.lyingSec;
 
 /**
@@ -78,7 +98,7 @@ export function summarizeActivity(date: string, batches: readonly DailyActivityB
       }
       const byCamera = minutes.get(at) ?? new Map<string, ActivityBucket>();
       if (!byCamera.has(batch.deviceId)) {
-        byCamera.set(batch.deviceId, bucket);
+        byCamera.set(batch.deviceId, clampBucket(bucket));
       }
       minutes.set(at, byCamera);
     });
@@ -106,7 +126,7 @@ export function summarizeActivity(date: string, batches: readonly DailyActivityB
     }
   }
 
-  const toMinutes = (value: number) => Math.round(value / 60);
+  const toMinutes = (value: number) => Math.round(value / SEC_PER_MINUTE);
   const where = [...activeMinutes.entries()]
     .sort(([a, am], [b, bm]) => bm - am || a.localeCompare(b))
     .map(([deviceId]) => labels.get(deviceId) as string)

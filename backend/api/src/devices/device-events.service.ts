@@ -112,7 +112,7 @@ const eventIdOf = (body: unknown): string | null => {
 export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
   const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
-  const activityBatches = createActivityBatchService({ db, logger });
+  const activityBatches = createActivityBatchService({ db, config, logger });
   const staleMin = config.alert.stale_message_min;
   const secondsAfter = (at: Date, sec: number) => new Date(at.getTime() + sec * 1000);
 

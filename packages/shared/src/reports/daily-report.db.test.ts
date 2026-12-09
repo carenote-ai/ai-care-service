@@ -345,14 +345,15 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     const bedroom = await addCamera(recipientId, "안방");
     const living = await addCamera(recipientId, "거실");
     const kitchen = await addCamera(recipientId, "부엌");
-    // 안방: 그날 09시대 60분 내내 30초 서 있음·30초 앉음.
-    await db.insert(activityBatches).values({ deviceId: bedroom, recipientId, hourStart: new Date(`${DATE}T09:00:00+09:00`), buckets: Array.from({ length: 60 }, () => bucket(30, 30, 0, 0)) });
-    // 거실: 같은 09시대를 함께 봄. 앞 30분은 사람이 더 오래 보여(60초 누움) 거실을, 뒤 30분은 덜 보여(10초) 안방을 셉니다.
+    // 안방: 그날 09시대 60분 내내 20초 서 있음·20초 앉음·20초 화면에 없음(사람이 보인 40초).
+    await db.insert(activityBatches).values({ deviceId: bedroom, recipientId, hourStart: new Date(`${DATE}T09:00:00+09:00`), buckets: Array.from({ length: 60 }, () => bucket(20, 20, 0, 20)) });
+    // 거실: 같은 09시대를 함께 봄. 앞 35분은 사람이 더 오래 보여(60초 누움) 거실을, 뒤 25분은 덜 보여(10초) 안방을 셉니다.
+    // 보인 시간·분이 같으면 기기 번호 순서로 정해져 시험마다 달라지므로, 같은 값이 되지 않게 둡니다.
     await db.insert(activityBatches).values({
       deviceId: living,
       recipientId,
       hourStart: new Date(`${DATE}T09:00:00+09:00`),
-      buckets: Array.from({ length: 60 }, (_, i) => (i < 30 ? bucket(0, 0, 60, 0) : bucket(0, 10, 0, 50))),
+      buckets: Array.from({ length: 60 }, (_, i) => (i < 35 ? bucket(0, 0, 60, 0) : bucket(0, 10, 0, 50))),
     });
     // 부엌: 사람이 한 번도 보이지 않음 → "어디서"에 넣지 않습니다.
     await db.insert(activityBatches).values({ deviceId: kitchen, recipientId, hourStart: new Date(`${DATE}T10:00:00+09:00`), buckets: Array.from({ length: 60 }, () => bucket(0, 0, 0, 60)) });
@@ -362,8 +363,8 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(await run(recipientId, mock())).toBe("PROCESSED");
     const [report] = await reportsOf(recipientId);
     const content = report!.content as { header: { where: string[] }; activity: { postureMinutes: object; byCamera: unknown[]; hourly: unknown[]; baseline: unknown }; overallStatus: { activity: string } };
-    // 09시대: 앞 30분 거실 누움 30분, 뒤 30분 안방 서 있음 15분·앉음 15분. 10시대: 부엌 화면에 없음 60분.
-    expect(content.activity.postureMinutes).toEqual({ standing: 15, sitting: 15, lying: 30, absent: 60 });
+    // 09시대: 앞 35분 거실 누움 35분, 뒤 25분 안방 서 있음·앉음·화면에 없음 500초씩(초 합계를 마지막에 반올림해 8분). 10시대: 부엌 화면에 없음 60분.
+    expect(content.activity.postureMinutes).toEqual({ standing: 8, sitting: 8, lying: 35, absent: 68 });
     expect(content.header.where).toEqual(["거실", "안방"]);
     expect(content.activity).toMatchObject({ byCamera: [], hourly: [], baseline: null });
     expect(content.overallStatus.activity).toBe("NO_RECORD");

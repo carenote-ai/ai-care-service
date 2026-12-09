@@ -830,7 +830,10 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   });
 
   describe("활동 요약 ACTIVITY_BATCH (#380)", () => {
-    const HOUR_START = "2026-12-09T01:00:00.000Z";
+    const HOUR_MS = 60 * 60 * 1000;
+    /** 지금 시각 바로 앞의 끝난 1시간보다 한 시간 앞(정각). 서버의 시각 검사를 지납니다. */
+    const hourAgo = (hours: number) => new Date((Math.floor(Date.now() / HOUR_MS) - hours) * HOUR_MS).toISOString();
+    const HOUR_START = hourAgo(2);
     const bucket = (i: number) => ({ standingSec: i % 2 === 0 ? 30 : 0, sittingSec: 20, lyingSec: 0, absentSec: i % 2 === 0 ? 10 : 40, activityIndex: 0.25 });
     function activityBatch(options: { eventId?: string; hourStart?: string; extraBucket?: object; extraPayload?: object } = {}) {
       const now = new Date().toISOString();
@@ -894,6 +897,40 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(stored).not.toContain("frames");
       expect(stored).not.toContain("videoUrl");
       expect(Object.keys((row!.buckets as object[])[0]!).sort()).toEqual(["absentSec", "activityIndex", "lyingSec", "sittingSec", "standingSec"]);
+    });
+
+    describe("값 범위와 시각 검사 (#386 검토 1): 400이고 저장하지 않는다", () => {
+      const cases: Array<{ name: string; reason: string; build: () => ReturnType<typeof activityBatch> }> = [
+        { name: "1분 칸의 네 초 합이 60을 넘음", reason: "SECONDS_OVER_MINUTE", build: () => withBucket(7, { standingSec: 100000 }) },
+        { name: "합이 61초", reason: "SECONDS_OVER_MINUTE", build: () => withBucket(0, { standingSec: 30, sittingSec: 20, lyingSec: 0, absentSec: 11 }) },
+        { name: "활동량 지수가 1을 넘음", reason: "OUT_OF_RANGE", build: () => withBucket(3, { activityIndex: 1.5 }) },
+        { name: "hourStart가 정각이 아님", reason: "NOT_ON_THE_HOUR", build: () => activityBatch({ hourStart: new Date(Date.parse(hourAgo(2)) + 30 * 60 * 1000).toISOString() }) },
+        { name: "아직 시작하지 않은 다음 1시간", reason: "IN_FUTURE", build: () => activityBatch({ hourStart: hourAgo(-1) }) },
+        { name: "먼 미래", reason: "IN_FUTURE", build: () => activityBatch({ hourStart: hourAgo(-48) }) },
+        { name: "끝난 지 24시간이 넘음", reason: "TOO_OLD", build: () => activityBatch({ hourStart: hourAgo(27) }) },
+      ];
+      function withBucket(index: number, values: object) {
+        const event = activityBatch();
+        event.payload.buckets[index] = { ...event.payload.buckets[index]!, ...values };
+        return event;
+      }
+
+      it.each(cases)("$name → $reason", async ({ build, reason }) => {
+        const w = await world();
+        const res = await post(w.deviceA, build());
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error.code).toBe("VALIDATION_FAILED");
+        expect(JSON.stringify(res.json().error.details)).toContain(reason);
+        expect(await batchesOf(w.deviceA.id)).toHaveLength(0);
+      });
+
+      it("경계 값은 받는다: 합이 꼭 60초, 지수 1, 끝난 지 24시간 안", async () => {
+        const w = await world();
+        const event = withBucket(0, { standingSec: 15, sittingSec: 15, lyingSec: 15, absentSec: 15, activityIndex: 1 });
+        expect((await post(w.deviceA, event)).statusCode).toBe(201);
+        expect((await post(w.deviceA, activityBatch({ hourStart: hourAgo(24) }))).statusCode).toBe(201);
+        expect((await post(w.deviceA, activityBatch({ hourStart: hourAgo(1) }))).statusCode).toBe(201);
+      });
     });
 
     it("칸이 60개가 아니면 400이고 저장하지 않는다", async () => {

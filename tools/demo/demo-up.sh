@@ -158,7 +158,8 @@ cat <<EOF
   폰(같은 Wi-Fi): http://${IP:-<PC IP>}:5173  (APK는 이 주소로 만든 것을 씀)
   낙상 보내기:  다른 터미널에서 tools/demo/demo-fall.sh  (회복 각본: tools/demo/demo-fall.sh recover)
   일일 리포트: 다른 터미널에서 pnpm --filter @ai-care/api report:generate -- --recipient TEST-S01 --date <오늘 YYYY-MM-DD>
-               (같은 날짜는 한 번만 만들어짐. 활동 요약이 들어가려면 위 활동 요약을 보낸 뒤에 만듦)
+               (같은 날짜는 한 번만 만들어짐. 이미 만든 날짜는 활동 요약을 보내도 0분으로 남음.
+                리허설은 발표 날짜 말고 다른 --date나 별도 DB로. 00:00~02:59에 켜면 지난 3시간 일부가 전날로 빠짐)
   로그:        $LOG_DIR/{api,worker,app,heartbeat,activity}.log
   끄기:        이 터미널에서 Ctrl+C 또는 tools/demo/demo-down.sh
 EOF

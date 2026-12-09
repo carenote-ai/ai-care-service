@@ -37,6 +37,13 @@ describe("summarizeActivity", () => {
     expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 60 }, where: [] });
   });
 
+  it("1분 칸이 60초를 넘으면 60초로 잘라 센다(서 있음 → 앉음 → 누움 → 화면에 없음 순서)", () => {
+    const result = summarizeActivity(DATE, [batch("a", "안방", `${DATE}T12:00:00+09:00`, Array.from({ length: 60 }, () => bucket(100000, 30, 30, 30)))]);
+    expect(result.postureMinutes).toEqual({ standing: 60, sitting: 0, lying: 0, absent: 0 });
+    const split = summarizeActivity(DATE, [batch("a", "안방", `${DATE}T12:00:00+09:00`, Array.from({ length: 60 }, () => bucket(0, 40, 40, 40)))]);
+    expect(split.postureMinutes).toEqual({ standing: 0, sitting: 40, lying: 20, absent: 0 });
+  });
+
   it("형식이 맞지 않는 묶음은 집계에서 뺀다", () => {
     const result = summarizeActivity(DATE, [batch("a", "안방", `${DATE}T12:00:00+09:00`, [{ standingSec: "많이" }])]);
     expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [] });
