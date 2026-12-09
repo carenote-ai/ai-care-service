@@ -1,5 +1,5 @@
 // 이슈 #438 완료 조건: 관리자 화면 경로·보호·"준비 중"·메뉴를 연결 표(`screens.tsx`)로 확인합니다.
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App";
@@ -8,7 +8,7 @@ import routesSource from "./routes.ts?raw";
 import { HIDE_UNREADY_MENU, MENU, SCREENS } from "./screens";
 import { createServices } from "./services";
 import { SessionProvider } from "./session/SessionProvider";
-import { FakeServer } from "./testing/fakeServer";
+import { error, FakeServer, json, TEST_PASSWORD } from "./testing/fakeServer";
 
 /** 명세 05장 9의 관리자 화면 ID 18개 */
 const SPEC_SCREEN_IDS = [
@@ -70,6 +70,37 @@ describe("로그인하지 않았을 때", () => {
   it.each(protectedPaths)("%s %s 는 AD-001로 보내진다", async (_id, path) => {
     openPage(new FakeServer(), concrete(path));
     expect(await screen.findByRole("form", { name: "관리자 로그인" })).toBeTruthy();
+  });
+});
+
+describe("로그인하지 않고 보호 화면 주소를 열었을 때", () => {
+  it("로그인하면 원래 주소의 화면으로 돌아온다 (from 유지)", async () => {
+    // "/"는 로그인 뒤 기본으로 가는 곳과 같아 from을 증명하지 못하므로, 다른 화면 주소로 시험합니다.
+    openPage(new FakeServer(), ROUTES.users);
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-A01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: TEST_PASSWORD } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    expect(await screen.findByRole("heading", { name: "AD-021 사용자 목록 — 준비 중" })).toBeTruthy();
+  });
+});
+
+describe("가짜 서버 확장 지점 (FakeServer.on)", () => {
+  it("등록한 경로는 로그인한 요청에만 답하고, 등록하지 않은 경로는 404다", async () => {
+    const server = new FakeServer();
+    server.on("GET", "/signup-requests", ({ account }) => json(200, { data: [{ by: account.loginId }], meta: { traceId: "t" } }));
+    server.signInFromOtherApp("TEST-A01");
+
+    const anon = await server.fetch("/api/v1/signup-requests");
+    expect(anon.status).toBe(401);
+
+    const refreshed = await server.fetch("/api/v1/auth/tokens", { method: "POST", headers: { "X-Requested-With": "carenote-web" } });
+    const token = ((await refreshed.json()) as { data: { accessToken: string } }).data.accessToken;
+    const headers = { Authorization: `Bearer ${token}` };
+    const ok = await server.fetch("/api/v1/signup-requests", { headers });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { data: { by: string }[] }).data[0]?.by).toBe("TEST-A01");
+    expect((await server.fetch("/api/v1/other", { headers })).status).toBe(404);
+    expect(error(404, "NOT_FOUND", "x").status).toBe(404);
   });
 });
 

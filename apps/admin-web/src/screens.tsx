@@ -7,14 +7,16 @@
  * 1. 자기 화면 폴더를 만듭니다: `pages/AD-xxx_이름/`. 화면 컴포넌트는 이름 있는 export로 만들고,
  *    `AdminLayout`으로 감싸지 않습니다(레이아웃은 `App.tsx`가 한 번만 씌웁니다).
  * 2. 자기 API를 `api/<기능>.ts`의 인터페이스·구현에 더합니다(`api/index.ts`는 고치지 않습니다).
- *    화면에서는 `useServices().api`로 부릅니다.
- * 3. `SCREENS`에서 자기 화면 줄의 `component: null`을 바꿉니다. 줄 위쪽에 import를 더하지 않도록 `screen()`을 씁니다:
+ *    화면에서는 `useServices().api`로 부릅니다. 기능별 타입(목록 항목 등)은 `api/<기능>.js`에서 바로 import하고,
+ *    `api/index.ts`에 다시 내보내기를 더하지 않습니다.
+ * 3. 화면 시험의 가짜 서버 경로는 `testing/fakeServer.ts`를 고치지 않고 자기 시험에서 `server.on("GET", "/경로", handler)`로 등록합니다.
+ * 4. `SCREENS`에서 자기 화면 줄의 `component: null`을 바꿉니다. 줄 위쪽에 import를 더하지 않도록 `screen()`을 씁니다:
  *    `component: screen(() => import("./pages/AD-020_SignupApprovals/SignupApprovals.js"), "SignupApprovals")`
- * 4. `MENU`에서 자기 화면 줄의 `ready: false`를 `true`로 바꿉니다.
+ * 5. `MENU`에서 자기 화면 줄의 `ready: false`를 `true`로 바꿉니다.
  *
  * 주소 상수는 `routes.ts`에 이미 있습니다. 줄을 합치거나 다른 화면 줄을 고치지 않습니다. 줄 사이의 빈 줄도 지우지 않습니다
  * (바로 옆 줄을 서로 다른 PR이 고치면 git이 충돌로 봅니다).
- * 3과 4를 어긋나게 고치면 `screens.test.tsx`가 알려 줍니다.
+ * 4와 5를 어긋나게 고치면 `screens.test.tsx`가 알려 줍니다.
  */
 import { lazy, type ComponentType } from "react";
 import { ROUTES } from "./routes.js";
