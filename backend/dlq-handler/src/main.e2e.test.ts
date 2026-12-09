@@ -17,9 +17,10 @@ import { createEnvelope, startOutboxRuntime, type OutboxRuntime } from "@ai-care
 // SQS는 이 파일의 가짜 서버(AWS JSON 프로토콜)이고, 받은 요청을 모두 기록합니다.
 
 const DLQ_HANDLER_DIR = fileURLToPath(new URL("..", import.meta.url));
-const TSX = fileURLToPath(new URL("../node_modules/.bin/tsx", import.meta.url));
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const START_TIMEOUT_MS = 20_000;
+// 자식 프로세스를 여러 번 띄우는 시험용. Windows는 node·tsx 기동이 느려 vitest 기본(5초)을 넘길 수 있다.
+const SPAWN_TEST_TIMEOUT_MS = 60_000;
 const UNREACHABLE_DB_URL = "postgres://nobody:nothing@127.0.0.1:9/none";
 
 interface SqsCall {
@@ -87,6 +88,17 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/**
+ * 종료 신호(SIGTERM) 뒤 종료 코드가 0인지 확인합니다.
+ * Windows의 SIGTERM은 강제 종료라 `main.ts`의 종료 처리기가 불리지 않고 `code: null`로 끝남. 정상 종료 확인은 Linux·macOS에서 함.
+ */
+function expectGracefulExit(code: number | null): void {
+  if (process.platform === "win32") {
+    return;
+  }
+  expect(code).toBe(0);
+}
+
 interface RunningHandler {
   child: ChildProcess;
   port: number;
@@ -98,7 +110,7 @@ interface RunningHandler {
 async function startHandler(env: Record<string, string>): Promise<RunningHandler> {
   const port = await freePort();
   const output: string[] = [];
-  const child = spawn(TSX, ["src/main.ts"], {
+  const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
     cwd: DLQ_HANDLER_DIR,
     env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", DLQ_HANDLER_PORT: String(port), LOG_LEVEL: "debug", ...env },
     stdio: ["ignore", "pipe", "pipe"],
@@ -175,10 +187,10 @@ describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", () => {
       const running = handler;
       expect(await waitFor(async () => ((await healthStatus(running.port)) === 200 ? 200 : undefined), "/health 200", running)).toBe(200);
       expect(running.output.join("")).not.toContain("SQS_REPORT_QUEUE_URL");
-      expect(await running.stop()).toBe(0);
+      expectGracefulExit(await running.stop());
       handler = undefined;
     }
-  });
+  }, SPAWN_TEST_TIMEOUT_MS);
 
   describe.skipIf(!TEST_DB_URL)("아웃박스 재발송(임시 DB)", () => {
     const logger = createLogger({ service: "test", write: () => undefined });
@@ -261,7 +273,7 @@ describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", () => {
       expect(sends.length).toBeGreaterThan(0);
       expect(new Set(sends.map((c) => c.queueUrl))).toEqual(new Set([emergencyUrl()]));
       expect(sqs.calls.filter((c) => c.queueUrl === reportUrl())).toHaveLength(0);
-      expect(await running.stop()).toBe(0);
+      expectGracefulExit(await running.stop());
     });
 
     it("긴급 큐 타이머 행의 발행이 정한 횟수만큼 실패하면 타이머 예약 실패 넘김이 불려 119 전환 자리까지 가고, 보고서 큐 행은 횟수가 늘지 않는다", async () => {
@@ -343,7 +355,7 @@ describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", () => {
       // 보고서 큐 행은 집지 않으므로 실패 횟수가 늘지 않고 넘김도 불리지 않습니다.
       expect(await outboxRow(reportId)).toEqual({ published: false, publish_attempts: lastTry });
       expect(sqs.calls.filter((c) => c.queueUrl === reportUrl())).toHaveLength(0);
-      expect(await running.stop()).toBe(0);
+      expectGracefulExit(await running.stop());
     });
   });
 });
