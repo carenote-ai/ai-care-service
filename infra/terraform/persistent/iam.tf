@@ -594,6 +594,15 @@ data "aws_iam_policy_document" "github_terraform_ephemeral" {
     actions   = ["iam:GetRole"]
     resources = concat([for r in aws_iam_role.pod : r.arn], [aws_iam_role.ebs_csi.arn, aws_iam_role.github_terraform.arn])
   }
+  # EKS가 클러스터·노드 그룹을 만들 때 호출자 권한으로 서비스 연결 역할(SLR)이 있는지 확인함(12/9 infra-up 노드 그룹 생성 실패)
+  statement {
+    sid     = "GetEksServiceLinkedRoles"
+    actions = ["iam:GetRole"]
+    resources = [
+      "arn:${local.partition}:iam::${local.account_id}:role/aws-service-role/eks.amazonaws.com/AWSServiceRoleForAmazonEKS",
+      "arn:${local.partition}:iam::${local.account_id}:role/aws-service-role/eks-nodegroup.amazonaws.com/AWSServiceRoleForAmazonEKSNodegroup",
+    ]
+  }
   statement {
     sid       = "ScriptSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
