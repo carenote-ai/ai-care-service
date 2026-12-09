@@ -71,14 +71,33 @@ else
   say "푸시: WebSocket만(앱이 앞에 켜져 있어야 받음)"
 fi
 
-# LLM(#152·#116): infra/local/.env에 LLM_PROVIDER·LLM_BASE_URL·LLM_MODEL. 없으면 가짜 LLM(mock)
+# LLM(#152·#116): infra/local/.env에 LLM_PROVIDER·LLM_BASE_URL·LLM_MODEL·LLM_API_KEY. 없으면 가짜 LLM(mock)
+# worker의 --env-file(.env.example)은 이미 있는 환경변수를 덮지 않으므로, 여기서 export한 값이 쓰입니다.
+# LLM_API_KEY는 비밀값입니다. 값은 화면·로그에 찍지 않고 "키 있음/없음"만 알립니다.
 LLM_PROVIDER="$(read_key LLM_PROVIDER || true)"; LLM_BASE_URL="$(read_key LLM_BASE_URL || true)"; LLM_MODEL="$(read_key LLM_MODEL || true)"
-export LLM_PROVIDER="${LLM_PROVIDER:-mock}" LLM_BASE_URL LLM_MODEL
+LLM_API_KEY="$(read_key LLM_API_KEY || true)"
+export LLM_PROVIDER="${LLM_PROVIDER:-mock}" LLM_BASE_URL LLM_MODEL LLM_API_KEY
+# 주소 확인. 키는 명령줄 인자가 아니라 표준 입력(curl -K -)으로 넘겨 ps에 보이지 않게 합니다(printf는 셸 내장 명령).
+llm_probe() {
+  local url="${LLM_BASE_URL%/}/models"
+  if [[ -n "$LLM_API_KEY" ]]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$LLM_API_KEY" | curl -s -o /dev/null -w '%{http_code}' --max-time 5 -K - "$url" 2>/dev/null || true
+  else
+    curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url" 2>/dev/null || true
+  fi
+}
 if [[ "$LLM_PROVIDER" == "mock" ]]; then
   say "LLM: 가짜 구현(mock)"
 else
-  curl -sf "${LLM_BASE_URL%/}/models" >/dev/null 2>&1 || echo "[시연] 경고: LLM 주소에 닿지 않습니다($LLM_BASE_URL). Ollama가 켜져 있는지 보세요."
-  say "LLM: $LLM_PROVIDER / ${LLM_MODEL:-<모델 없음>}"
+  LLM_KEY_STATE="키 없음"; [[ -n "$LLM_API_KEY" ]] && LLM_KEY_STATE="키 있음"
+  LLM_STATUS="$(llm_probe)"
+  case "$LLM_STATUS" in
+    2??) ;;
+    401|403) echo "[시연] 경고: LLM 주소는 닿지만 인증에 실패했습니다(HTTP $LLM_STATUS, $LLM_KEY_STATE). infra/local/.env의 LLM_API_KEY를 확인하세요." ;;
+    ""|000) echo "[시연] 경고: LLM 주소에 닿지 않습니다($LLM_BASE_URL). Ollama가 켜져 있는지, 주소가 맞는지 보세요." ;;
+    *) echo "[시연] 경고: LLM 주소 확인 응답이 HTTP $LLM_STATUS입니다($LLM_BASE_URL). 주소를 확인하세요." ;;
+  esac
+  say "LLM: $LLM_PROVIDER / ${LLM_MODEL:-<모델 없음>} ($LLM_KEY_STATE)"
 fi
 
 # 2) local:up 컨테이너의 api·worker·dlq-handler는 포트가 겹치고 119가 꺼져 있어 멈춥니다.

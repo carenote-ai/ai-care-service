@@ -97,6 +97,7 @@ git check-ignore -v infra/local/.env
 - Valkey는 영속화를 껐습니다. 컨테이너를 지우면 데이터도 사라집니다.
 - LiveKit는 `--dev` 모드입니다. 키는 `devkey`, `secret`으로 고정됩니다.
 - FCM(가짜 구현), Discord(콘솔), LLM(`LLM_PROVIDER=mock`, Mac의 Ollama, 또는 DeepSeek API — 값은 `.env.example`의 LLM 절. DeepSeek는 로컬·시연 PC 시험용이고 운영은 LiteLLM 별칭), 모의 119는 앱 코드 쪽 설정이라 여기 없습니다.
+  - LLM 값(`LLM_API_KEY` 포함)은 `infra/local/.env`에 넣으면 `tools/demo/demo-up.sh`가 읽어 worker에 넘깁니다. dev worker는 `.env.example`만 읽으므로 `pnpm --filter @ai-care/worker dev`를 따로 띄울 때는 같은 값을 환경변수로 주어야 합니다. 키 값은 화면·로그에 찍히지 않습니다.
 
 ## 7. 자주 막히는 곳
 
