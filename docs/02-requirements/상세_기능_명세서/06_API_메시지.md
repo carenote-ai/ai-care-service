@@ -535,7 +535,7 @@
   },
   "visitLogs": [ { "visitLogId": "v-77…", "serviceName": "안전지원-안부확인-전화 안부확인", "startTime": "10:02", "endTime": "10:12", "durationMin": 10, "workSummary": { "text": "…", "source": "AI" } } ],
   "anomalies": [ { "code": "MEDICATION_MISSED", "at": "10:02", "refType": "VISIT_LOG", "refId": "v-77…", "text": "…" } ],
-  "incidents": [ { "incidentId": "b0a7…", "displayNo": "FALL-20261207-0002", "type": "FALL", "outcome": "FALSE_ALARM", "reportId": null, "detectedAt": "2026-12-07T14:57:00+09:00", "status": "RESOLVED", "handling": "FALSE_ALARM" } ],
+  "incidents": [ { "incidentId": "b0a7…", "displayNo": "FALL-20261207-0002", "type": "FALL", "outcome": "FALSE_ALARM", "reportId": null, "detectedAt": "2026-12-07T14:57:00+09:00", "status": "DISMISSED", "handling": "FALSE_ALARM" } ],
   "recommendations": [ { "text": "…", "basis": ["v-77…"] } ],
   "guardian": { "summaryLine": "…", "recommendations": ["…"] }
 }
