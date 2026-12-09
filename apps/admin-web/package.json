@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "관리자(운영팀) 웹 (React). 화면은 #84부터 채웁니다.",
+  "description": "관리자(운영팀) 웹 (React). 로그인(AD-001)과 개요 축소판(AD-010)부터 채웁니다(#84).",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -23,8 +23,10 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
+    "@ai-care/contracts": "workspace:*",
     "@ai-care/ui": "workspace:*",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
   }
 }
