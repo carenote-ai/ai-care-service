@@ -56,6 +56,7 @@ import {
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
+import { AuditLogListItem, AuditLogListQuery } from "./audit-logs/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -129,6 +130,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "user-approval-response": UserApprovalResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
+  "audit-log-list-query": AuditLogListQuery,
+  "audit-log-list-item": AuditLogListItem,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

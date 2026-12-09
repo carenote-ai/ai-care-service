@@ -55,6 +55,10 @@
       "types": "./dist/agencies/index.d.ts",
       "default": "./dist/agencies/index.js"
     },
+    "./audit-logs": {
+      "types": "./dist/audit-logs/index.d.ts",
+      "default": "./dist/audit-logs/index.js"
+    },
     "./json-schema/*": "./json-schema/*"
   },
   "scripts": {
