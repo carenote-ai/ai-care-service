@@ -17,8 +17,8 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 
 | 이름 | 흐름 | 끝나는 조건 |
 |---|---|---|
-| `lying` (기본) | 낙상 이벤트 → 사건 모드 좌표(누운 자세) → 재확인 요청 때도 누운 채로 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄 (모의 119까지 간 경우 포함), 또는 `--max-seconds` |
-| `recover` | 낙상 이벤트 → 누운 좌표 → 재확인 요청이 오면 2초에 걸쳐 일어나 선 자세 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄, 또는 `--max-seconds` |
+| `lying` (기본) | 낙상 이벤트 → 사건 모드 좌표(누운 자세) → 재확인 요청 때도 누운 채로 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄, 또는 사건이 끝남(모의 119·조치·회복, 이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
+| `recover` | 낙상 이벤트 → 누운 좌표 → 재확인 요청이 오면 2초에 걸쳐 일어나 선 자세 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄, 또는 사건이 끝남(회복·조치, 이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
 
 공통 동작:
 
@@ -26,7 +26,8 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 2. `낙상 감지` 이벤트를 `POST /api/v1/devices/{deviceId}/events`로 보냅니다. 응답의 사건 ID로 사건 모드를 시작합니다.
 3. WebSocket(`/api/v1/realtime`)은 가장 먼저 `AUTH`를 보냅니다. 사건 모드 동안 `--fps`(기본 5)로 좌표 프레임을 보냅니다.
 4. `RECHECK_REQUEST`가 오면 그 `recheckRequestId`를 프레임에 담고, 카메라별 `seq`를 1부터 다시 셉니다.
-5. `--no-realtime`이면 이벤트만 보내고 끝냅니다.
+5. 사건 모드 동안 2초마다 `GET /api/v1/devices/{deviceId}/state`를 묻습니다. 서버가 사건 모드가 아니라고(또는 다른 사건이라고) 답하면 "서버가 사건 모드를 끝냈다고 답해 … 멈춥니다"를 남기고 끝냅니다(이유 `INCIDENT_ENDED`). 서버가 아직 `INCIDENT_MODE_STOP`을 보내지 않아서(보내는 쪽은 #134) 두는 동작입니다. 묻지 못하면 경고를 한 번 남기고 `--max-seconds`까지 계속 보냅니다.
+6. `--no-realtime`이면 이벤트만 보내고 끝냅니다.
 
 ## 기기 토큰을 얻는 방법
 

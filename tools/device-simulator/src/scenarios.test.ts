@@ -40,6 +40,10 @@ interface FallBehavior {
 
 class FakeServer {
   readonly requests: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
+  /** `GET /devices/{deviceId}/state` 요청 */
+  readonly stateRequests: Array<{ url: string; headers: Record<string, string>; atMs: number }> = [];
+  /** `GET /devices/{deviceId}/state`의 답. 기본은 이벤트 응답의 사건으로 사건 모드 유지 */
+  state: FallBehavior = { status: 200, body: { data: { incidentMode: true, incidentId: INCIDENT_ID, recoveryPending: false, recheckRequestId: null }, meta: {} } };
   readonly sent: Array<{ type: string; payload: unknown }> = [];
   readonly frames: Frame[] = [];
   readonly violations: string[] = [];
@@ -56,7 +60,12 @@ class FakeServer {
   constructor(private readonly clock: Clock) {}
 
   readonly fetch: FetchLike = async (input, init) => {
-    const body: unknown = JSON.parse(init.body);
+    if (init.method === "GET") {
+      expect(input).toBe(`${API_URL}/api/v1/devices/${DEVICE_ID}/state`);
+      this.stateRequests.push({ url: input, headers: init.headers, atMs: this.clock.now().getTime() });
+      return { status: this.state.status, text: async () => JSON.stringify(this.state.body) };
+    }
+    const body: unknown = JSON.parse(init.body ?? "");
     this.requests.push({ url: input, headers: init.headers, body });
     const parsed = DeviceEvent.safeParse(body);
     if (!parsed.success) {
@@ -273,6 +282,59 @@ describe("낙상 각본", () => {
     expect(result.stopReason).toBe("TIME_LIMIT");
     expect(result.framesSent).toBe(10);
     expect(server.frames).toHaveLength(10);
+  });
+
+  it("사건이 끝나면(119·조치·회복) 서버 상태를 물어 스스로 멈추고, 멈춘 이유를 로그에 남긴다", async () => {
+    const { clock, server, api, connect, log, logs } = setup();
+    // 좌표 5개(1초) 뒤 사건이 끝남: 서버는 INCIDENT_MODE_STOP을 보내지 않고, 상태 조회만 "사건 모드 아님"으로 답함
+    server.onFrame = (_frame, index, s) => {
+      if (index === 5) {
+        s.state = { status: 200, body: { data: { incidentMode: false, incidentId: null, recoveryPending: false, recheckRequestId: null }, meta: {} } };
+      }
+    };
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying, fps: 5, maxSeconds: 120 });
+
+    expect(result.stopReason).toBe("INCIDENT_ENDED");
+    // 기본 2초마다 물어 2초에 바로 멈춤(최대 시간 120초까지 가지 않음)
+    expect(server.stateRequests).toHaveLength(1);
+    expect(clock.elapsedMs()).toBeLessThan(3000);
+    expect(result.framesSent).toBe(10);
+    expect(server.stateRequests[0]?.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(logs.some((line) => line.includes(`사건 ${INCIDENT_ID}`) && line.includes("사건 모드 아님") && line.includes("INCIDENT_ENDED"))).toBe(true);
+    expect(logs.join("\n")).not.toContain(TOKEN);
+  });
+
+  it("사건 모드가 이어지는 동안은 정한 간격마다 묻고 계속 보낸다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.onFrame = (_frame, index, s) => index === 30 && s.push("INCIDENT_MODE_STOP", { incidentId: INCIDENT_ID });
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying, fps: 5, stateCheckSec: 1 });
+    expect(result.stopReason).toBe("INCIDENT_MODE_STOP");
+    expect(result.framesSent).toBe(30);
+    // 6초 동안 1초마다: 1·2·3·4·5초
+    expect(server.stateRequests.map((r) => r.atMs - (server.stateRequests[0]?.atMs ?? 0))).toEqual([0, 1000, 2000, 3000, 4000]);
+  });
+
+  it("서버 상태가 다른 사건을 사건 모드로 답하면 이 사건은 끝난 것으로 보고 멈춘다", async () => {
+    const { clock, server, api, connect, log, logs } = setup();
+    const other = "70000000-0000-4000-8000-0000000000cc";
+    server.state = { status: 200, body: { data: { incidentMode: true, incidentId: other, recoveryPending: false, recheckRequestId: null }, meta: {} } };
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying, maxSeconds: 60 });
+    expect(result.stopReason).toBe("INCIDENT_ENDED");
+    expect(logs.some((line) => line.includes(`다른 사건 ${other}`))).toBe(true);
+  });
+
+  it("서버 상태를 묻지 못하면 한 번만 경고하고 좌표를 계속 보내다 최대 시간에 멈춘다", async () => {
+    const { clock, server, api, connect, log, logs } = setup();
+    server.state = { status: 503, body: { error: { code: "SERVICE_NOT_READY" } } };
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying, fps: 5, maxSeconds: 10 });
+    expect(result.stopReason).toBe("TIME_LIMIT");
+    expect(result.framesSent).toBe(50);
+    expect(server.stateRequests.length).toBeGreaterThan(1);
+    expect(logs.filter((line) => line.includes("사건 모드 상태를 묻지 못함"))).toEqual(["사건 모드 상태를 묻지 못함 (HTTP 503, SERVICE_NOT_READY). 좌표를 계속 보냅니다"]);
   });
 
   it("실시간 연결이 끊기면 멈춘다", async () => {

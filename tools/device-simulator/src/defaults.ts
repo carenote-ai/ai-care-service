@@ -21,6 +21,9 @@ export const DEFAULT_STREAM_FPS = 5;
 /** 사건이 끝나지 않아도 이 시간이 지나면 시뮬레이터를 끝냅니다(초). */
 export const DEFAULT_MAX_SECONDS = 300;
 
+/** 사건 모드 동안 사건이 끝났는지(`GET /devices/{deviceId}/state`) 묻는 간격(초). */
+export const DEFAULT_STATE_CHECK_SEC = 2;
+
 /** 감지 앱의 heartbeat 주기(초). `config/detection.yaml`의 `device.heartbeat_interval_sec`와 같습니다. */
 export const HEARTBEAT_INTERVAL_SEC = 60;
 
