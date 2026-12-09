@@ -152,6 +152,33 @@ describe("AD-041 대상자 등록·수정", () => {
   });
 });
 
+describe("AD-041 대상자 등록·수정 — 동의 철회·안내 문구", () => {
+  it("운영을 시작한 대상자의 동의일을 비워 서버가 withdrawal_not_supported로 거절하면 '필수 항목'이 아니라 그 사유가 보인다", async () => {
+    const { server } = open(`/recipients/${RECIPIENT_ID}/edit`, { detail: recipientDetail({ status: "ACTIVE" }) });
+    server.on("PATCH", `/recipients/${RECIPIENT_ID}`, () =>
+      new Response(
+        JSON.stringify({
+          error: { code: "VALIDATION_FAILED", message: "입력값을 확인해 주세요.", details: { fields: [{ field: "collectionConsentedAt", reason: "withdrawal_not_supported" }] }, traceId: "t" },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    fireEvent.change(await screen.findByLabelText("수집 동의일"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("운영을 시작한 대상자의 동의 철회는 아직 지원하지 않습니다. 동의일을 비우지 마세요.")).toBeTruthy();
+    expect(screen.queryByText("필수 항목입니다.")).toBeNull();
+    expect(sent(server, "PATCH", `/recipients/${RECIPIENT_ID}`).map((r) => r.body)).toEqual([{ collectionConsentedAt: null }]);
+  });
+
+  it("등록 화면에는 '열면 열람이 감사 로그에 남는다' 안내 대신 저장 안내가 보인다", async () => {
+    open("/recipients/new");
+    await screen.findByRole("form", { name: "대상자 등록" });
+    expect(screen.getByText("개인정보 저장 안내")).toBeTruthy();
+    expect(screen.queryByText("개인정보 열람 안내")).toBeNull();
+    expect(screen.queryByText(/이 화면을 열면 상세 주소 열람이 감사 로그에 남습니다/)).toBeNull();
+  });
+});
+
 describe("AD-042 대상자 상세 — 기본 정보", () => {
   it("상세 주소·전화번호·비상연락망·기저질환·생활환경은 보이지 않는다", async () => {
     open(`/recipients/${RECIPIENT_ID}`);

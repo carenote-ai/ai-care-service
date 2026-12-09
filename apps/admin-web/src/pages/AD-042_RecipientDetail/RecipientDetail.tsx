@@ -1,9 +1,10 @@
 import { Badge, Button, Card, ForbiddenNotice, ListState } from "@ai-care/ui";
-import type { AgencyListItem, RecipientAdminDetail, RecipientAssignment } from "@ai-care/contracts";
+import type { AgencyListItem, RecipientAssignment } from "@ai-care/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { generatePath, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { RECIPIENT_STATUS } from "../../features/recipients/labels.js";
+import { summaryOf, type RecipientSummary } from "../../features/recipients/summary.js";
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { AssignmentTab } from "./AssignmentTab.js";
@@ -27,7 +28,7 @@ type Load =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "forbidden" }
-  | { kind: "ready"; recipient: RecipientAdminDetail; assignments: RecipientAssignment[] };
+  | { kind: "ready"; recipient: RecipientSummary; assignments: RecipientAssignment[] };
 
 /**
  * `AD-042` 대상자 상세(명세 05장 9, 02 F-RCP-02·03, 이슈 #91 할 일 2~4).
@@ -47,7 +48,8 @@ export function RecipientDetail() {
     setLoad({ kind: "loading" });
     try {
       const [recipient, assignments] = await Promise.all([api.getRecipient(recipientId), api.listRecipientAssignments(recipientId)]);
-      setLoad({ kind: "ready", recipient, assignments });
+      // 상세 주소·전화번호 등은 상태에 두지 않습니다(`features/recipients/summary.ts`).
+      setLoad({ kind: "ready", recipient: summaryOf(recipient), assignments });
     } catch (error) {
       if (isForbidden(error)) setLoad({ kind: "forbidden" });
       else if (error instanceof ApiError && error.status === 404) setLoad({ kind: "error", message: "없는 대상자입니다." });

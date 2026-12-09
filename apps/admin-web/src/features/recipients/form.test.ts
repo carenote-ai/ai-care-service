@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { recipientDetail } from "../../testing/fake/recipients";
 import { missingActivationConditions } from "./activation";
 import { checkForm, emptyForm, formOf, updateBodyOf } from "./form";
-import { kstDateOf } from "./labels";
+import { fieldReasonText, kstDateOf } from "./labels";
+import { summaryOf } from "./summary";
 
 describe("kstDateOf", () => {
   it("UTC로 온 시각도 한국 날짜로 읽는다", () => {
@@ -58,5 +59,23 @@ describe("missingActivationConditions", () => {
     expect(missingActivationConditions(recipientDetail(), [{ ...worker, alertPriority: 1 }, { ...social, alertPriority: 2, isAlertReachable: false }])).toEqual([
       "PRIORITY_REACHABLE",
     ]);
+  });
+});
+
+describe("summaryOf (AD-042 화면 상태)", () => {
+  it("상세 주소·전화번호·비상연락망·생활환경·기저질환·수급여부를 남기지 않는다", () => {
+    const summary = summaryOf(recipientDetail()) as Record<string, unknown>;
+    for (const key of ["addressDetail", "phone", "emergencyContacts", "livingNotes", "healthNotes", "benefitType", "addressCheckRequiredAt"]) {
+      expect(key in summary, key).toBe(false);
+    }
+    expect(summary.name).toBe("가상대상자01");
+    expect(JSON.stringify(summary)).not.toMatch(/가상아파트|010-0000|가상가족|가상 기저질환|가상 생활환경/);
+  });
+});
+
+describe("fieldReasonText", () => {
+  it("withdrawal_not_supported는 칸이 비어 있어도 그 사유를 보인다", () => {
+    expect(fieldReasonText("withdrawal_not_supported", true)).toContain("동의 철회는 아직 지원하지 않습니다");
+    expect(fieldReasonText("too_small", true)).toBe("필수 항목입니다.");
   });
 });

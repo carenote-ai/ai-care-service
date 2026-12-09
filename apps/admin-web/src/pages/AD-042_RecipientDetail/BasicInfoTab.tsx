@@ -1,16 +1,17 @@
 import { Alert, Badge, Button, Card, ConfirmDialog, formatKstDate, InfoRows } from "@ai-care/ui";
-import { RecipientActivationNotReadyDetails, type RecipientAdminDetail, type RecipientAssignment } from "@ai-care/contracts";
+import { RecipientActivationNotReadyDetails, type RecipientAssignment } from "@ai-care/contracts";
 import { useState } from "react";
 import { ApiError } from "../../api/index.js";
 import { ACTIVATION_CONDITION_LABEL, missingActivationConditions } from "../../features/recipients/activation.js";
 import { ACTIVATION_MISSING, CARE_GROUP, genderLabel, RECIPIENT_STATUS } from "../../features/recipients/labels.js";
+import { summaryOf, type RecipientSummary } from "../../features/recipients/summary.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 export interface BasicInfoTabProps {
-  recipient: RecipientAdminDetail;
+  recipient: RecipientSummary;
   assignments: RecipientAssignment[];
   agencyName: string | null;
-  onChanged: (next: RecipientAdminDetail) => void;
+  onChanged: (next: RecipientSummary) => void;
   onShowAssignments: () => void;
 }
 
@@ -39,7 +40,8 @@ export function BasicInfoTab({ recipient, assignments, agencyName, onChanged, on
     setDone(null);
     try {
       const next = await api.updateRecipient(recipient.id, { status });
-      onChanged(next);
+      // PATCH 응답도 상세 주소 등을 실으므로 요약만 넘깁니다.
+      onChanged(summaryOf(next));
       setDone(status === "ACTIVE" ? "운영 중으로 바꿨습니다." : "운영을 종료했습니다.");
     } catch (e) {
       if (e instanceof ApiError && e.code === "RECIPIENT_ACTIVATION_NOT_READY") {

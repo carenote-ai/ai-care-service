@@ -52,6 +52,8 @@ export function kstMidnight(date: string): string {
 
 /** 400 `VALIDATION_FAILED`의 사유 코드(zod 문제 코드 또는 서버의 사유) → 화면 문구 */
 export function fieldReasonText(reason: string, isEmpty: boolean): string {
+  // 서버가 이유를 따로 정한 코드는 칸이 비었는지보다 먼저 봅니다(비운 것 자체가 거절 이유인 경우).
+  if (reason === "withdrawal_not_supported") return "운영을 시작한 대상자의 동의 철회는 아직 지원하지 않습니다. 동의일을 비우지 마세요.";
   if (isEmpty) return "필수 항목입니다.";
   switch (reason) {
     case "too_big":

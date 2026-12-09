@@ -1,8 +1,9 @@
 import { Alert, Badge, Button, Card, ChoiceChips, ListState, Modal } from "@ai-care/ui";
-import { ValidationFailedDetails, type RecipientAdminDetail, type RecipientAssignment, type UserListItem } from "@ai-care/contracts";
+import { ValidationFailedDetails, type RecipientAssignment, type UserListItem } from "@ai-care/contracts";
 import { useState } from "react";
 import { ApiError } from "../../api/index.js";
 import { roleLabel } from "../../features/recipients/labels.js";
+import type { RecipientSummary } from "../../features/recipients/summary.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 /** 고치는 중인 배정 한 줄. 새로 더한 담당자는 저장하기 전까지 수신 가능 여부를 모릅니다(`null`). */
@@ -54,7 +55,7 @@ function draftProblems(rows: DraftRow[]): string[] {
 }
 
 export interface AssignmentTabProps {
-  recipient: RecipientAdminDetail;
+  recipient: Pick<RecipientSummary, "id" | "agencyId">;
   assignments: RecipientAssignment[];
   onSaved: (next: RecipientAssignment[]) => void;
 }
@@ -157,8 +158,8 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
       {problems.length > 0 ? (
         <Alert tone="danger" title="배정을 저장하지 못했습니다">
           <ul className="list-disc pl-6">
-            {problems.map((p) => (
-              <li key={p}>{p}</li>
+            {problems.map((p, i) => (
+              <li key={`${i}-${p}`}>{p}</li>
             ))}
           </ul>
         </Alert>
