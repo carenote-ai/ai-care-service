@@ -205,8 +205,18 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
   const recipientName = recipients.find((r) => r.id === recipientId)?.name;
 
   return (
-    <>
-      <Card title="대상자와 일자">
+    <div className="visit-log-form">
+      <section className="visit-log-intro" aria-label="입력 안내">
+        <div className="visit-log-intro-top">
+          <span className="visit-log-kicker">오늘의 돌봄 기록</span>
+          <span className="visit-log-required">* 필수 항목</span>
+        </div>
+        <p>만난 뒤 기억이 생생할 때 기록해 주세요.</p>
+        <div className="visit-log-progress" aria-hidden="true"><span /></div>
+        <small>기본 정보부터 메모까지 차례대로 입력할 수 있어요.</small>
+      </section>
+
+      <Card className="visit-log-section" title="누구를, 언제 만났나요" aside="1 / 기본 정보">
         <div id={fieldId("recipientId")} data-field="recipientId">
           {editing ? (
             <p className="font-bold text-fg-strong">{recipientName ?? "배정된 대상자"}</p>
@@ -238,9 +248,9 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
         </div>
       </Card>
 
-      <Card title="제공 형태">{field("serviceType")}</Card>
+      <Card className="visit-log-section" title="어떤 방식으로 확인했나요" aside="2 / 확인 방식">{field("serviceType")}</Card>
 
-      <Card title="시작·종료">
+      <Card className="visit-log-section" title="확인한 시간을 기록해 주세요" aside="3 / 시간">
         <div className="flex flex-col gap-3">
           <div id={fieldId("startTime")} data-field="startTime" className="flex items-end gap-2">
             <Button variant="secondary" size="medium" onClick={() => set("startTime", nowHhmmKst(new Date()))}>
@@ -271,18 +281,18 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
         </div>
       </Card>
 
-      <Card title="공통 항목">
+      <Card className="visit-log-section" title="오늘의 상태를 확인해 주세요" aside="4 / 건강·생활">
         {isMissedCall ? <Alert tone="info">전화를 받지 않았으면 건강·식사·복약·정서는 비워 둘 수 있습니다.</Alert> : null}
         <div className="flex flex-col gap-3">{common.map((f) => field(f.name))}</div>
       </Card>
 
       {typed.length > 0 ? (
-        <Card title={draft.serviceType === "PHONE" ? "전화 항목" : "방문 항목"}>
+        <Card className="visit-log-section" title={draft.serviceType === "PHONE" ? "통화 내용을 확인해 주세요" : "방문 내용을 확인해 주세요"} aside="5 / 추가 확인">
           <div className="flex flex-col gap-3">{typed.map((f) => field(f.name))}</div>
         </Card>
       ) : null}
 
-      <Card title="메모">
+      <Card className="visit-log-section" title="덧붙일 내용이 있나요" aside="6 / 선택">
         <div id={fieldId("memo")} data-field="memo">
           <TextArea
             label={fieldLabel("memo")}
@@ -315,7 +325,7 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
         onChoose={(resolution) => send(resolution)}
         onClose={() => setDuplicateId(null)}
       />
-    </>
+    </div>
   );
 }
 

@@ -1,0 +1,211 @@
+/*
+ * 로컬 미리보기 전용 (커밋하지 않음). 브랜치 design/local-soft-preview
+ * CARE LINK "섞은 버전"(carelink-soft.css)의 색·모서리·그림자를 기존 화면에 덮어씌웁니다.
+ * 레이어 밖에 두어 @ai-care/ui 의 레이어 스타일을 이깁니다. 선명한 화면에서는 꺼집니다.
+ */
+:root:not([data-krds-mode="high-contrast"]) {
+  /* 초록을 조금 밝게 (흰 글자 대비 약 5:1) */
+  --krds-color-light-primary-5: #e4f2e6;
+  --krds-color-light-primary-10: #d0e9d6;
+  --krds-color-light-primary-50: #347c58;
+  --krds-color-light-primary-60: #2c6b4b;
+  --krds-color-light-primary-70: #245a3f;
+
+  --cn-page: #fffaf1;
+  --cn-page-gray: #fffaf1;
+  --cn-surface-gray: #f4eee4;
+  --cn-border: #efe4d4;
+  --cn-divider: #efe4d4;
+  --cn-card-border: #efe4d4;
+  --cn-fg: #39443f;
+  --cn-fg-strong: #2f3a35;
+  --cn-fg-subtle: #5f6b63;
+  --cn-primary-surface: #e4f2e6;
+  --cn-danger-surface: #ffe9e3;
+  --cn-danger-border: #f8d3c6;
+  --cn-warning-surface: #fff1dc;
+  --cn-card-radius: 2.2rem;
+  --cn-elev: 0 0.5rem 0 #f3e9da;
+}
+
+:root:not([data-krds-mode="high-contrast"]) body {
+  background: #fffaf1;
+  letter-spacing: -0.04em;
+}
+
+/* 오른쪽 위 둥근 얼룩 장식 */
+:root:not([data-krds-mode="high-contrast"]) .cn-shell-main {
+  position: relative;
+  overflow-x: clip;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-shell-main::before {
+  content: "";
+  position: absolute;
+  top: -7.2rem;
+  right: -7.4rem;
+  width: 19rem;
+  height: 19rem;
+  border-radius: 48% 52% 63% 37%;
+  background: #fce8bd;
+  opacity: 0.7;
+  transform: rotate(24deg);
+  pointer-events: none;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-shell-main > * {
+  position: relative;
+}
+
+/* 제목 줄: 바탕과 하나로 */
+:root:not([data-krds-mode="high-contrast"]) .cn-appbar {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+
+/* 카드: 크림 테두리 + 납작한 그림자 */
+:root:not([data-krds-mode="high-contrast"]) :is(.cn-card, .cn-incident) {
+  border-width: 0.15rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-incident {
+  border-left-width: 0.15rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-incident.danger {
+  box-shadow: 0 0.5rem 0 #f7e1d8;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-alert {
+  border-radius: 1.8rem;
+}
+
+/* 버튼: 둥글고 눌리는 느낌 */
+:root:not([data-krds-mode="high-contrast"]) .krds-btn:not(.icon):not(.text):not(.link) {
+  border-radius: 1.8rem;
+  font-weight: var(--krds-font-weight-bold);
+  box-shadow: 0 0.4rem 0 rgba(57, 68, 63, 0.14);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+:root:not([data-krds-mode="high-contrast"]) .krds-btn.primary:not(.cn-danger) {
+  box-shadow: 0 0.4rem 0 #245a3f;
+}
+:root:not([data-krds-mode="high-contrast"]) .krds-btn.cn-danger {
+  box-shadow: 0 0.4rem 0 #8a240f;
+}
+:root:not([data-krds-mode="high-contrast"]) .krds-btn.secondary {
+  border-color: transparent;
+}
+:root:not([data-krds-mode="high-contrast"]) .krds-btn:not(.icon):active {
+  transform: translateY(0.2rem);
+  box-shadow: none;
+}
+
+/* 입력 */
+:root:not([data-krds-mode="high-contrast"]) :is(.krds-input, .krds-form-select) {
+  border-radius: 1.4rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .krds-form-chip label {
+  border-radius: 99rem !important;
+}
+
+/* 아래 탭·조치 줄: 위쪽 둥글게 */
+:root:not([data-krds-mode="high-contrast"]) .cn-tabbar,
+:root:not([data-krds-mode="high-contrast"]) .cn-actions {
+  border-radius: 2.4rem 2.4rem 0 0;
+  border: 0.1rem solid #efe4d4;
+  border-bottom: 0;
+  box-shadow: 0 -0.6rem 2rem rgba(80, 67, 45, 0.06);
+}
+@media (min-width: 768px) {
+  :root:not([data-krds-mode="high-contrast"]) .cn-shell.has-nav > .cn-tabbar {
+    border-radius: 0;
+    border: 0;
+    border-right: 0.1rem solid #efe4d4;
+    box-shadow: none;
+  }
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-tab[aria-current] {
+  color: #2c6b4b;
+}
+
+/* 배지는 알약 */
+:root:not([data-krds-mode="high-contrast"]) .krds-badge:not(.dot) {
+  border-radius: 99rem;
+}
+
+/* 안부확인 입력: 읽기 화면보다 작성 화면처럼 단계와 입력 영역을 분명히 보입니다. */
+:root:not([data-krds-mode="high-contrast"]) .visit-log-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-intro {
+  padding: 1.6rem 1.8rem;
+  border: 0.15rem solid #d8e9d9;
+  border-radius: 2rem;
+  background: linear-gradient(135deg, #f0f7ed, #fffaf1 72%);
+  box-shadow: 0 0.4rem 0 #e5eddf;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-intro-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-kicker {
+  color: #2c6b4b;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-required {
+  color: #68746b;
+  font-size: 1.15rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-intro p {
+  margin: 0.4rem 0 1rem;
+  color: #2f3a35;
+  font-size: 1.7rem;
+  font-weight: 750;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-progress {
+  height: 0.55rem;
+  overflow: hidden;
+  border-radius: 99rem;
+  background: #e5e8dd;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-progress span {
+  display: block;
+  width: 18%;
+  height: 100%;
+  border-radius: inherit;
+  background: #6b9a72;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-intro small {
+  display: block;
+  margin-top: 0.6rem;
+  color: #68746b;
+  font-size: 1.15rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-section {
+  gap: 1.4rem;
+  padding: 1.6rem;
+  border-color: #e9dfcf;
+  box-shadow: 0 0.35rem 0 #f3e9da;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-section .cn-card-title {
+  font-size: 1.55rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-section .cn-card-aside {
+  padding: 0.35rem 0.8rem;
+  border-radius: 99rem;
+  background: #f3f2e9;
+  color: #68746b;
+  font-size: 1.05rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-section [data-field] {
+  padding: 1rem 1.1rem;
+  border: 0.1rem solid #f0eadd;
+  border-radius: 1.5rem;
+  background: #fffefa;
+}
+:root:not([data-krds-mode="high-contrast"]) .visit-log-section .krds-form-chip label {
+  min-height: 4.4rem;
+  background: #fff;
+}

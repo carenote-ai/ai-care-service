@@ -1,5 +1,6 @@
 import { initTextScale } from "@ai-care/ui";
 import "@ai-care/ui/styles.css";
+import "./soft-preview.css"; // 로컬 미리보기 전용 (커밋하지 않음)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
