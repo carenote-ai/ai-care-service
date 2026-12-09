@@ -15,6 +15,7 @@
     "db:migrate": "tsx --env-file=../../infra/local/.env.example src/db/migrate.ts up",
     "db:migrate:down": "tsx --env-file=../../infra/local/.env.example src/db/migrate.ts down",
     "db:seed": "tsx src/db/seed.ts",
+    "admin:create": "tsx --env-file=../../infra/local/.env.example src/db/create-admin.ts",
     "report:generate": "tsx src/reports/generate-cli.ts",
     "audit:import-fallback": "tsx --env-file=../../infra/local/.env.example src/db/import-audit-fallback.ts"
   },
