@@ -107,7 +107,8 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       } finally {
         await other.drop();
       }
-    });
+      // 임시 DB를 하나 더 만들고 마이그레이션을 올리므로 기본 5초보다 오래 걸릴 수 있습니다.
+    }, 30_000);
   });
 
   describe("Drizzle 스키마와 SQL이 같다", () => {

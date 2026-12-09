@@ -101,7 +101,8 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
     await admin.connect();
     await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
     await admin.end();
-  });
+    // 같은 Postgres를 다른 시험이 함께 쓰면 DB 지우기가 10초를 넘길 때가 있습니다(#437).
+  }, 30_000);
 
   beforeEach(() => {
     lines.length = 0;
