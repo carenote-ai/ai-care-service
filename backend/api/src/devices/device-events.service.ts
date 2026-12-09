@@ -31,6 +31,7 @@ import type { z } from "zod";
 import type { IncidentRealtimeHooks } from "../realtime/hooks.js";
 import type { DeviceTokenVerifier } from "./device-token.js";
 import * as repo from "./device-events.repository.js";
+import { createActivityBatchService, type ActivityBatchResult } from "./activity-batch.service.js";
 import { createHeartbeatService } from "./heartbeat.service.js";
 import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
 
@@ -111,6 +112,7 @@ const eventIdOf = (body: unknown): string | null => {
 export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
   const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
+  const activityBatches = createActivityBatchService({ db, logger });
   const staleMin = config.alert.stale_message_min;
   const secondsAfter = (at: Date, sec: number) => new Date(at.getTime() + sec * 1000);
 
@@ -432,7 +434,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       return { id: device.id, recipientId: device.recipientId, label: device.label, isDemoModeAllowed: device.isDemoModeAllowed };
     },
 
-    async receive(device: AuthenticatedDevice, body: unknown, traceId: string): Promise<FallEventResult | HeartbeatResult> {
+    async receive(device: AuthenticatedDevice, body: unknown, traceId: string): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult> {
       const parsed = DeviceEvent.safeParse(body);
       if (!parsed.success) {
         if (isFallBody(body)) {
@@ -446,8 +448,11 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         await heartbeats.receive(device, event, traceId);
         return { statusCode: 200, data: null };
       }
+      if (event.type === "ACTIVITY_BATCH") {
+        return activityBatches.receive(device, event, traceId);
+      }
       if (event.type !== "FALL_DETECTED") {
-        // 누움(#174)·활동 요약(#117)은 각 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.
+        // 누움(#174)은 그 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.
         throw appErrorOf("SERVICE_NOT_READY", { eventType: event.type });
       }
 

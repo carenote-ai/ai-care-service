@@ -813,22 +813,96 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(opsAlerts).toEqual([expect.objectContaining({ kind: "FALL_RECORD_REJECTED", reason: "VALIDATION_FAILED" })]);
     });
 
-    it("낙상이 아닌 감지 이벤트는 아직 받지 않고 503으로 다시 보내게 한다", async () => {
+    it("누움 이벤트는 아직 받지 않고 503으로 다시 보내게 한다", async () => {
       const w = await world();
+      const event = fallEvent();
       const res = await post(w.deviceA, {
         eventId: randomUUID(),
-        type: "ACTIVITY_BATCH",
-        occurredAt: new Date().toISOString(),
-        sentAt: new Date().toISOString(),
+        type: "LYING_DETECTED",
+        occurredAt: event.occurredAt,
+        sentAt: event.sentAt,
         configVersion: "v-current",
-        payload: {
-          hourStart: new Date().toISOString(),
-          buckets: Array.from({ length: 60 }, () => ({ standingSec: 0, sittingSec: 0, lyingSec: 0, absentSec: 60, activityIndex: 0 })),
-          cancelledFallCandidates: 0,
-        },
+        payload: { rule: "FLOOR", lyingSince: event.occurredAt, stillSec: 600, clip: event.payload.clip },
       });
       expect(res.statusCode).toBe(503);
       expect(res.json().error.code).toBe("SERVICE_NOT_READY");
+    });
+  });
+
+  describe("활동 요약 ACTIVITY_BATCH (#380)", () => {
+    const HOUR_START = "2026-12-09T01:00:00.000Z";
+    const bucket = (i: number) => ({ standingSec: i % 2 === 0 ? 30 : 0, sittingSec: 20, lyingSec: 0, absentSec: i % 2 === 0 ? 10 : 40, activityIndex: 0.25 });
+    function activityBatch(options: { eventId?: string; hourStart?: string; extraBucket?: object; extraPayload?: object } = {}) {
+      const now = new Date().toISOString();
+      return {
+        eventId: options.eventId ?? randomUUID(),
+        type: "ACTIVITY_BATCH",
+        occurredAt: now,
+        sentAt: now,
+        configVersion: "v-current",
+        payload: {
+          hourStart: options.hourStart ?? HOUR_START,
+          buckets: Array.from({ length: 60 }, (_, i) => ({ ...bucket(i), ...options.extraBucket })),
+          cancelledFallCandidates: 2,
+          ...options.extraPayload,
+        },
+      };
+    }
+    const batchesOf = (deviceId: string) => db.select().from(schema.activityBatches).where(eq(schema.activityBatches.deviceId, deviceId));
+
+    it("한 행으로 저장되고 201이 온다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, activityBatch());
+      expect(res.statusCode).toBe(201);
+      expect(res.json().meta.serverTime).toBeTruthy();
+      const rows = await batchesOf(w.deviceA.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.recipientId).toBe(w.recipientId);
+      expect(rows[0]!.hourStart.toISOString()).toBe(HOUR_START);
+      expect(rows[0]!.cancelledFallCandidates).toBe(2);
+      expect(rows[0]!.buckets).toEqual(Array.from({ length: 60 }, (_, i) => bucket(i)));
+    });
+
+    it("같은 묶음을 두 번 보내도 한 행이고 두 번 다 성공이다(다른 eventId로 다시 보내도 같음)", async () => {
+      const w = await world();
+      const event = activityBatch();
+      const first = await post(w.deviceA, event);
+      const again = await post(w.deviceA, event);
+      const resent = await post(w.deviceA, activityBatch());
+      expect([first.statusCode, again.statusCode, resent.statusCode]).toEqual([201, 200, 200]);
+      expect(await batchesOf(w.deviceA.id)).toHaveLength(1);
+    });
+
+    it("같은 시각이라도 다른 기기의 묶음은 따로 남는다", async () => {
+      const w = await world();
+      expect((await post(w.deviceA, activityBatch())).statusCode).toBe(201);
+      expect((await post(w.deviceB, activityBatch())).statusCode).toBe(201);
+      expect(await batchesOf(w.deviceA.id)).toHaveLength(1);
+      expect(await batchesOf(w.deviceB.id)).toHaveLength(1);
+    });
+
+    it("관절 좌표·영상 같은 형식 밖 필드는 저장하지 않는다", async () => {
+      const w = await world();
+      const res = await post(
+        w.deviceA,
+        activityBatch({ extraBucket: { lm: [[0.1, 0.2, 0.3, 0.9]] }, extraPayload: { frames: [{ t: 0, lm: [] }], videoUrl: "https://example.invalid/v.mp4" } }),
+      );
+      expect(res.statusCode).toBe(201);
+      const [row] = await batchesOf(w.deviceA.id);
+      const stored = JSON.stringify(row!.buckets);
+      expect(stored).not.toContain("lm");
+      expect(stored).not.toContain("frames");
+      expect(stored).not.toContain("videoUrl");
+      expect(Object.keys((row!.buckets as object[])[0]!).sort()).toEqual(["absentSec", "activityIndex", "lyingSec", "sittingSec", "standingSec"]);
+    });
+
+    it("칸이 60개가 아니면 400이고 저장하지 않는다", async () => {
+      const w = await world();
+      const event = activityBatch();
+      const res = await post(w.deviceA, { ...event, payload: { ...event.payload, buckets: event.payload.buckets.slice(0, 59) } });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("VALIDATION_FAILED");
+      expect(await batchesOf(w.deviceA.id)).toHaveLength(0);
     });
   });
 

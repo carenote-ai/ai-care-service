@@ -3,6 +3,7 @@
 # 처음 세팅과 준비물은 같은 폴더의 README.md를 보세요.
 #
 # 켜는 것: api(3000) · worker(3001) · 앱 개발 서버(5173, mock 끔, 같은 Wi-Fi 폰 접속 허용) · 시드 기기 heartbeat
+#          · 활동 요약 한 번(시드 안방·거실, 지난 3시간분. 일일 리포트의 활동 요약·"어디서"에 쓰임, #380)
 # 시연 프로필(demo, 1·2차 15초 · 재확인 10초)로 띄웁니다. 저장소의 config/detection.yaml은 고치지 않습니다.
 #
 # 사용법:
@@ -137,6 +138,13 @@ curl -sf http://localhost:3000/health >/dev/null || { echo "[시연] api가 뜨�
 
 pnpm --filter @ai-care/device-simulator simulate heartbeat --all-seed-devices --count 0 > "$LOG_DIR/heartbeat.log" 2>&1 & PIDS+=($!)
 
+# 활동 요약(#380): 감지 앱 대신 지난 몇 시간분을 한 번 보냅니다. 같은 시간대를 다시 보내도 서버에 한 번만 남습니다.
+if pnpm --filter @ai-care/device-simulator simulate activity > "$LOG_DIR/activity.log" 2>&1; then
+  say "활동 요약: 시드 안방·거실의 지난 3시간분을 보냄"
+else
+  echo "[시연] 경고: 활동 요약을 보내지 못했습니다(시연은 계속됩니다): $LOG_DIR/activity.log"
+fi
+
 sleep 3
 if grep -q "119 접수 함수를 켜지 않음" "$LOG_DIR/api.log" "$LOG_DIR/worker.log"; then
   echo "[시연] 경고: 119 접수 함수가 꺼져 있습니다. 로그를 보세요: $LOG_DIR/api.log, $LOG_DIR/worker.log"
@@ -149,7 +157,9 @@ cat <<EOF
   PC 브라우저:  http://localhost:5173
   폰(같은 Wi-Fi): http://${IP:-<PC IP>}:5173  (APK는 이 주소로 만든 것을 씀)
   낙상 보내기:  다른 터미널에서 tools/demo/demo-fall.sh  (회복 각본: tools/demo/demo-fall.sh recover)
-  로그:        $LOG_DIR/{api,worker,app,heartbeat}.log
+  일일 리포트: 다른 터미널에서 pnpm --filter @ai-care/api report:generate -- --recipient TEST-S01 --date <오늘 YYYY-MM-DD>
+               (같은 날짜는 한 번만 만들어짐. 활동 요약이 들어가려면 위 활동 요약을 보낸 뒤에 만듦)
+  로그:        $LOG_DIR/{api,worker,app,heartbeat,activity}.log
   끄기:        이 터미널에서 Ctrl+C 또는 tools/demo/demo-down.sh
 EOF
 
