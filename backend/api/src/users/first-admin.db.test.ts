@@ -227,6 +227,24 @@ describe.skipIf(!TEST_DB_URL)("운영 첫 관리자 계정 생성 명령 (#387)"
     expect((await ctx.db.select({ n: count() }).from(users))[0]!.n).toBe(1);
   });
 
+  it("INSERT 단계에서 DB 오류가 나면 종료 코드 1이고, 로그에 입력값·해시·암호문이 없다 (PR #396 검토)", async () => {
+    const ctx = await tempDb();
+    pools.push(ctx.pool);
+    // users에 INSERT를 막는 트리거로 drizzle `DrizzleQueryError`(메시지에 params 전체가 들어감)를 일으킵니다.
+    await ctx.pool.query(`
+      CREATE FUNCTION reject_insert() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'insert blocked by test'; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER reject_users_insert BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION reject_insert();
+    `);
+    const input = newInput();
+    const { code, output } = await run(ctx.url, { ...input, FIELD_ENCRYPTION_LOCAL_KEY: randomBytes(32).toString("base64") });
+    expect(code).toBe(1);
+    expect(output).toContain("관리자를 만들지 못했습니다");
+    expect(output).toContain('"errCode":"P0001"');
+    expectNoSecrets(output, input);
+    for (const marker of ["$argon2id", "local:v1:", "params", "Failed query", "insert blocked"]) expect(output).not.toContain(marker);
+    expect((await ctx.db.select({ n: count() }).from(users))[0]!.n).toBe(0);
+  });
+
   describe("명령 진입점(src/db/create-admin.ts)", () => {
     const spawn = (env: Record<string, string>) =>
       spawnSync(process.execPath, ["--import", "tsx", "src/db/create-admin.ts"], {

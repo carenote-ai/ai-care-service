@@ -1,6 +1,6 @@
 import { createLogger } from "@ai-care/shared";
 import { describe, expect, it } from "vitest";
-import { FIRST_ADMIN_ENV_KEYS, meetsPasswordPolicy, readFirstAdminInput, runCreateAdmin } from "./first-admin.js";
+import { errorKindOf, FIRST_ADMIN_ENV_KEYS, meetsPasswordPolicy, readFirstAdminInput, runCreateAdmin } from "./first-admin.js";
 
 // 이슈 #387: DB 없이 확인하는 입력 검사. DB까지 닿는 경우는 `first-admin.db.test.ts`(TEST_DB_URL)에서 봅니다.
 // 값은 모두 시험용 가짜입니다.
@@ -84,6 +84,45 @@ describe("첫 관리자 입력 검사 (#387)", () => {
     expect(code).toBe(1);
     expect(opened).toBe(false);
     expect(output).toContain("FIELD_ENCRYPTION_KMS_KEY_ID");
+  });
+
+  it("KMS 오류가 나면 종료 코드 1이고, 오류 메시지 속 역할·키 ARN과 입력값은 로그에 없다 (PR #396 검토)", async () => {
+    const roleArn = "arn:aws:sts::000000000000:assumed-role/fake-role/fake-session";
+    const keyArn = "arn:aws:kms:ap-northeast-2:000000000000:key/fake-key";
+    class AccessDeniedException extends Error {
+      override name = "AccessDeniedException";
+    }
+    const lines: string[] = [];
+    const code = await runCreateAdmin({
+      env: { ...VALID, NODE_ENV: "production", FIELD_ENCRYPTION_KMS_KEY_ID: keyArn },
+      logger: createLogger({ service: "test", write: (line) => void lines.push(line) }),
+      openDb: () => ({ db: {} as never, close: async () => undefined }),
+      createKms: () => ({
+        encrypt: async () => {
+          throw new AccessDeniedException(`User: ${roleArn} is not authorized to perform: kms:Encrypt on resource: ${keyArn} (${VALID.ADMIN_EMAIL})`);
+        },
+        decrypt: async () => {
+          throw new Error("쓰지 않음");
+        },
+      }),
+    });
+    const output = lines.join("\n");
+    expect(code).toBe(1);
+    expect(output).toContain("AccessDeniedException");
+    expect(output).not.toContain(roleArn);
+    expect(output).not.toContain(keyArn);
+    expect(output).not.toContain("arn:aws");
+    for (const [k, value] of Object.entries(VALID)) {
+      if (k !== "DB_URL") expect(output).not.toContain(value);
+    }
+  });
+
+  it("errorKindOf는 메시지를 버리고 종류와 원인의 코드만 남긴다", () => {
+    const pgError = Object.assign(new Error("secret in pg message"), { code: "23514" });
+    const wrapped = new Error("Failed query: insert ...\nparams: first-admin@example.test", { cause: pgError });
+    expect(errorKindOf(wrapped)).toEqual({ errType: "Error", errCode: "23514" });
+    expect(errorKindOf(Object.assign(new Error("x"), { code: "has space 010-0000-0099" }))).toEqual({ errType: "Error" });
+    expect(errorKindOf("문자열 오류")).toEqual({ errType: "string" });
   });
 
   it("로컬에서 암호화 키가 없으면 키 이름만 알린다", async () => {

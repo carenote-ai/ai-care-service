@@ -131,6 +131,25 @@ export interface RunCreateAdminOptions {
   createKms?: (region?: string) => KmsLike;
 }
 
+/**
+ * 오류의 종류만 꺼냅니다. 메시지는 남기지 않습니다.
+ * drizzle `DrizzleQueryError`의 메시지에는 쿼리 파라미터(이메일 원문·이름·해시·암호문)가 들어 있고,
+ * AWS SDK 오류 메시지에는 역할·키 ARN이 들어 있기 때문입니다(PR #396 검토).
+ * PG 오류 코드는 drizzle이 감싼 원인(`cause`)에 있어 함께 봅니다. 코드는 영문·숫자·밑줄로 된 값만 남깁니다.
+ */
+export function errorKindOf(err: unknown): { errType: string; errName?: string; errCode?: string } {
+  if (!(err instanceof Error)) return { errType: typeof err };
+  const safe = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9_]{1,64}$/.test(v) ? v : undefined);
+  const cause = (err as { cause?: unknown }).cause;
+  const code = safe((err as { code?: unknown }).code) ?? safe(cause instanceof Object ? (cause as { code?: unknown }).code : undefined);
+  const name = safe(err.name);
+  return {
+    errType: err.constructor.name,
+    ...(name && name !== err.constructor.name ? { errName: name } : {}),
+    ...(code ? { errCode: code } : {}),
+  };
+}
+
 /** 명령 하나를 끝까지 돌리고 종료 코드(0 성공·이미 있음, 1 실패)를 돌려줍니다. */
 export async function runCreateAdmin(options: RunCreateAdminOptions): Promise<0 | 1> {
   const { env, logger } = options;
@@ -161,7 +180,7 @@ export async function runCreateAdmin(options: RunCreateAdminOptions): Promise<0 
     logger.info("첫 관리자 계정을 만들었습니다. 로그인 ID는 ADMIN_EMAIL 값입니다", { userId: result.userId, encryption: fieldCipher.kind });
     return 0;
   } catch (err) {
-    logger.error("관리자를 만들지 못했습니다", { err: err instanceof Error ? err.message : String(err) });
+    logger.error("관리자를 만들지 못했습니다", errorKindOf(err));
     return 1;
   } finally {
     await close();
