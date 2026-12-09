@@ -44,6 +44,8 @@ class FakeServer {
   readonly stateRequests: Array<{ url: string; headers: Record<string, string>; atMs: number; signal: AbortSignal | undefined }> = [];
   /** 남은 횟수만큼 상태 조회가 네트워크 예외를 던집니다(`fetch failed`) */
   stateThrowCount = 0;
+  /** 참이면 상태 조회에 답하지 않습니다. 요청의 시간 제한 신호가 끊을 때까지 기다립니다 */
+  isStateHanging = false;
   /** `GET /devices/{deviceId}/state`의 답. 기본은 이벤트 응답의 사건으로 사건 모드 유지 */
   state: FallBehavior = { status: 200, body: { data: { incidentMode: true, incidentId: INCIDENT_ID, recoveryPending: false, recheckRequestId: null }, meta: {} } };
   readonly sent: Array<{ type: string; payload: unknown }> = [];
@@ -65,6 +67,10 @@ class FakeServer {
     if (init.method === "GET") {
       expect(input).toBe(`${API_URL}/api/v1/devices/${DEVICE_ID}/state`);
       this.stateRequests.push({ url: input, headers: init.headers, atMs: this.clock.now().getTime(), signal: init.signal });
+      if (this.isStateHanging) {
+        const signal = init.signal;
+        return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason as Error)));
+      }
       if (this.stateThrowCount > 0) {
         this.stateThrowCount -= 1;
         throw new TypeError("fetch failed");
@@ -356,6 +362,20 @@ describe("낙상 각본", () => {
     expect(logs.filter((line) => line.includes("사건 모드 상태를 묻지 못함"))).toEqual(["사건 모드 상태를 묻지 못함 (연결 실패). 좌표를 계속 보냅니다"]);
     // 조회마다 시간 제한 신호를 싣습니다(서버가 답하지 않아도 좌표 루프가 오래 멈추지 않게)
     expect(server.stateRequests.every((r) => r.signal instanceof AbortSignal)).toBe(true);
+  });
+
+  it("상태 조회에 서버가 답하지 않으면 시간 제한 뒤 실패로 보고 좌표를 계속 보낸다", async () => {
+    const { clock, server, api, connect, log, logs } = setup();
+    server.isStateHanging = true;
+    const link = await connect();
+    const startedAt = Date.now();
+    // 2초에 한 번 묻고(시간 제한 1.5초, 실제 시간), 4초에 최대 시간으로 멈춤
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying, fps: 5, maxSeconds: 4 });
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1400);
+    expect(result.stopReason).toBe("TIME_LIMIT");
+    expect(server.stateRequests).toHaveLength(1);
+    expect(result.framesSent).toBe(20);
+    expect(logs.filter((line) => line.includes("사건 모드 상태를 묻지 못함"))).toEqual(["사건 모드 상태를 묻지 못함 (연결 실패). 좌표를 계속 보냅니다"]);
   });
 
   it("회복: 재확인 중에는 사건 모드가 이어져 좌표를 계속 보내고, 회복으로 사건 모드가 끝나면 멈춘다", async () => {
