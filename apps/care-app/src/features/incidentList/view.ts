@@ -65,6 +65,14 @@ export const OUTCOME_LABEL: Record<IncidentOutcome, string> = {
   OTHER: "기타",
 };
 
+/**
+ * 줄의 119 배지. 119(모의) 접수 기록이 있으면(자동·수동) 상태가 `RESOLVED` 등으로 바뀌어도 "119 신고됨"이고, 없으면 `null`(#374).
+ * 글자는 명세 05장 `ST-020` 단계 배지의 "119 신고됨"을 그대로 씁니다.
+ */
+export function emergencyCallBadge(item: Pick<IncidentListItem, "emergencyCall">): string | null {
+  return item.emergencyCall ? "119 신고됨" : null;
+}
+
 /** 줄의 "조치" 칸. 조치 전이면 "조치 전" */
 export function actionText(item: Pick<IncidentListItem, "action">): string {
   return item.action ? ACTION_LABEL[item.action.actionType] : "조치 전";

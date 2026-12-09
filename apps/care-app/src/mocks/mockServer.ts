@@ -824,7 +824,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       chain: { step: incident.step, timer: incident.timer, dueAt: incident.dueAt },
       action: incident.action ? { actionType: incident.action.actionType, actedAt: incident.action.actedAt } : null,
       outcome: incident.outcome,
-      emergencyCall: null,
+      emergencyCall: incident.emergencyCall ? { trigger: incident.emergencyCall.trigger ?? "NO_RESPONSE", isAccepted: incident.emergencyCall.isAccepted } : null,
       myPermissions: { view, contactViewUntil },
     };
   }

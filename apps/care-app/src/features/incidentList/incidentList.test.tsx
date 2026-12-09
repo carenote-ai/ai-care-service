@@ -289,6 +289,20 @@ describe("ST-030 줄의 모양", () => {
     expect(document.querySelector('a[href^="tel:"]')).toBeNull();
   });
 
+  it("119 접수 기록이 있는 사건 줄에는 조치로 끝난 뒤에도 '119 신고됨'이 붙고, 없는 줄에는 붙지 않는다(이슈 374)", async () => {
+    await openList(({ server }) => {
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, emergencyCall: { isAccepted: true }, recipientName: "자동", detectedAgoSec: 3600 }));
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, action: { actionType: "CALL_119", by: "SELF", actedAgoSec: 3 * 3600 }, emergencyCall: { isAccepted: true, trigger: "MANUAL" }, recipientName: "수동", detectedAgoSec: 2 * 3600 }));
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, recipientName: "없음", detectedAgoSec: 3 * 3600 }));
+    });
+    const auto = (await screen.findByText("자동")).closest("a")!;
+    expect(within(auto).getByText("119 신고됨")).toBeTruthy();
+    expect(auto.textContent).toContain("조치 완료");
+    expect(auto.textContent).toContain("현장 대응");
+    expect(within(screen.getByText("수동").closest("a")!).getByText("119 신고됨")).toBeTruthy();
+    expect(within(screen.getByText("없음").closest("a")!).queryByText("119 신고됨")).toBeNull();
+  });
+
   it("테스트 사건에는 '테스트' 배지가 붙고, 실제 사건에는 붙지 않는다", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, isTest: true, recipientName: "시험", detectedAgoSec: 3600 }));

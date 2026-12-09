@@ -60,9 +60,17 @@ export function genderLabel(gender: string): string {
   return gender === "F" ? "여성" : gender === "M" ? "남성" : "";
 }
 
-/** 단계 배지: 1차·2차·119 신고됨. 끝난 사건은 `null`(단계를 보이지 않음) */
+/** 119(모의) 접수 기록이 있는가(자동·수동). 사건이 `RESOLVED` 등으로 끝난 뒤에도 서버는 기록을 그대로 줍니다(#374). */
+export function hasEmergencyCall(detail: Pick<IncidentDetail, "emergencyCall">): boolean {
+  return detail.emergencyCall !== null && detail.emergencyCall !== undefined;
+}
+
+/**
+ * 단계 배지: 1차·2차·119 신고됨. 119 접수 기록이 있으면 상태와 상관없이 "119 신고됨"입니다(자동 119 뒤 현장 대응한 사건, #374).
+ * 그 밖의 끝난 사건은 `null`(단계를 보이지 않음)
+ */
 export function stepLabel(detail: IncidentDetail): string | null {
-  if (detail.status === "ESCALATED_119") return "119 신고됨";
+  if (detail.status === "ESCALATED_119" || hasEmergencyCall(detail)) return "119 신고됨";
   if (detail.status === "NOTIFYING_1ST") return "1차";
   if (detail.status === "NOTIFYING_2ND") return "2차";
   if (detail.status === "RECOVERY_PENDING") return detail.chain.step === 2 ? "2차" : "1차";
@@ -174,6 +182,7 @@ export interface RecordActionPanel {
  */
 export function recordActionPanel(detail: IncidentDetail, nowMs?: number): RecordActionPanel {
   const none: RecordActionPanel = { buttons: [], blockedText: null };
+  if (hasEmergencyCall(detail)) return none;
   if (!detail.myPermissions.canAct || detail.action?.actionType !== "FALSE_ALARM" || !detail.myPermissions.call119Until) return none;
   const lapsed = call119Lapsed(detail, nowMs);
   return {
@@ -189,11 +198,13 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
  * - 회복 확인 대기: "확인하고 끝내기"와 "119 신고"
  * - 119로 넘어감: "현장 출동·직접 대응"과 "오탐" 둘
  * - 그 밖의 진행 중: 셋
+ * - 119 접수 기록이 이미 있으면(자동·수동) 어느 경우든 "119 신고"를 두지 않습니다(#374). 조치가 있으면 버튼이 남지 않습니다.
  */
 export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) => string, nowMs?: number): ActionPanel {
   const acted = actedText(detail, formatTime);
   if (!detail.myPermissions.canAct) return { viewOnly: true, buttons: [], actedText: acted, blockedText: null };
   if (detail.action) {
+    if (hasEmergencyCall(detail)) return { viewOnly: false, actedText: acted, blockedText: null, buttons: [] };
     const lapsed = call119Lapsed(detail, nowMs);
     return {
       viewOnly: false,
@@ -213,7 +224,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
       blockedText: null,
       buttons: [
         { key: "CLOSE_RECOVERY", label: LABEL.closeRecovery, disabled: false },
-        { key: "CALL_119", label: LABEL.call119, disabled: false },
+        ...(hasEmergencyCall(detail) ? [] : [{ key: "CALL_119" as const, label: LABEL.call119, disabled: false }]),
       ],
     };
   }
@@ -235,7 +246,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
     buttons: [
       { key: "ON_SITE", label: LABEL.onSite, disabled: false },
       { key: "FALSE_ALARM", label: LABEL.falseAlarm, disabled: false },
-      { key: "CALL_119", label: LABEL.call119, disabled: false },
+      ...(hasEmergencyCall(detail) ? [] : [{ key: "CALL_119" as const, label: LABEL.call119, disabled: false }]),
     ],
   };
 }
@@ -250,17 +261,21 @@ export interface Band {
 
 /**
  * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠와 실시간 연결 끊김 띠는 #129·#177 몫입니다.
- * "119에 자동 신고했습니다(모의)"는 접수가 확인된(`emergencyCall.isAccepted`) 뒤에만 보입니다.
+ * "119에 자동 신고했습니다(모의)"는 자동 신고(`trigger`가 `MANUAL`이 아님)의 접수가 확인된(`emergencyCall.isAccepted`) 뒤에만 보이고,
+ * 조치로 사건이 끝난 뒤에도 남습니다(#374). 수동 119는 띠 없이 조치 문구 "(119 신고)"로 보입니다.
+ * "119 신고가 접수되지 않았습니다…" 띠는 지금처럼 `ESCALATED_119`일 때만 보입니다.
  */
 export function statusBands(detail: IncidentDetail, formatTime: (iso: string) => string): Band[] {
   const bands: Band[] = [];
   if (detail.status === "RECOVERY_PENDING") {
     bands.push({ id: "RECOVERY", tone: "success", text: "움직임이 다시 확인되었습니다" });
   }
-  if (detail.status === "ESCALATED_119") {
-    if (detail.emergencyCall?.isAccepted === true) {
-      bands.push({ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" });
-    } else {
+  const call = detail.emergencyCall;
+  const autoAccepted = call?.isAccepted === true && call.trigger !== "MANUAL";
+  if (autoAccepted) {
+    bands.push({ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" });
+  } else if (detail.status === "ESCALATED_119") {
+    if (call?.isAccepted !== true) {
       bands.push({ id: "CALL_NOT_ACCEPTED", tone: "danger", text: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요", call: true });
     }
   }
