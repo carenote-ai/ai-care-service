@@ -149,7 +149,7 @@ describe("설정 파일과 명세 01장 5 표", () => {
   });
 });
 
-describe("감사 로그 비상 기록 키 (#81, 보안 확인 전)", () => {
+describe("감사 로그 비상 기록 키 (#81, 보안 확인 12/9)", () => {
   it("명세의 값 2초와 10분이 들어 있다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
       const { audit } = loadConfig({ profile });
@@ -158,11 +158,14 @@ describe("감사 로그 비상 기록 키 (#81, 보안 확인 전)", () => {
     }
   });
 
-  it("주석에 보안 확인 전이라고 적혀 있다", () => {
+  it("주석에 보안 확인 12/9라고 적혀 있다", () => {
     const text = readFileSync(defaultConfigPath(), "utf8");
     const lines = text.split(/\r?\n/).filter((l) => l.includes("fallback_save_timeout_sec:") || l.includes("fallback_alert_interval_min:") || l.includes("audit: #"));
     expect(lines).toHaveLength(3);
-    for (const line of lines) expect(line).toContain("보안 확인 전");
+    for (const line of lines) {
+      expect(line).toContain("보안 확인 12/9");
+      expect(line).toContain("#308 S12");
+    }
   });
 
   it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {

@@ -50,7 +50,7 @@ const address = await withEmergencyAudit({
 
 순서는 권한 검사 → `run`(복호화) → 감사 로그 저장 한 번입니다. 저장이 `timeoutMs` 안에 되지 않거나 실패하면 `run`의 결과를 그대로 돌려주고 서버 로그에 한 줄을 남깁니다.
 
-`timeoutMs`는 필수 인자이고 코드에 기본값을 두지 않습니다. 값은 설정 `audit.fallback_save_timeout_sec`(명세 2초, 초 단위)에서 읽어 밀리초로 바꿔 넘깁니다(`emergencyAuditPolicyFromConfig`가 해 줍니다). 부르는 쪽(#130 등)이 설정을 직접 읽어 `* 1000`을 해도 같습니다. 이 규칙은 `보안 확인 전`입니다.
+`timeoutMs`는 필수 인자이고 코드에 기본값을 두지 않습니다. 값은 설정 `audit.fallback_save_timeout_sec`(명세 2초, 초 단위)에서 읽어 밀리초로 바꿔 넘깁니다(`emergencyAuditPolicyFromConfig`가 해 줍니다). 부르는 쪽(#130 등)이 설정을 직접 읽어 `* 1000`을 해도 같습니다. 이 규칙은 보안 확인 12/9(#308 S12)입니다.
 
 ```json
 {"msg":"AUDIT_FALLBACK","eventId":"…","actorType":"USER","actorId":"…","action":"INCIDENT_ADDRESS_VIEWED","targetId":"…","occurredAt":"…","traceId":"…"}

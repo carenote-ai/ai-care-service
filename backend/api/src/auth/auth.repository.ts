@@ -224,6 +224,8 @@ export interface MeRow {
   status: (typeof users.$inferSelect)["status"];
   agencyName: string | null;
   mustChangePassword: boolean;
+  /** 반려 사유(#86). 반려되지 않았으면 보통 null */
+  rejectedReason: string | null;
 }
 
 export async function findMe(db: DbExecutor, userId: string): Promise<MeRow | null> {
@@ -235,6 +237,7 @@ export async function findMe(db: DbExecutor, userId: string): Promise<MeRow | nu
       status: users.status,
       agencyName: agencies.name,
       mustChangePassword: users.mustChangePassword,
+      rejectedReason: users.rejectedReason,
     })
     .from(users)
     .leftJoin(agencies, eq(agencies.id, users.agencyId))
