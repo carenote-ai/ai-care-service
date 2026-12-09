@@ -11,6 +11,7 @@ import {
   REPORT_STATUS_LABEL,
   REPORT_TYPE_LABEL,
   SOURCE_LABEL,
+  activityText,
   anomalyCardLines,
   anomalyReasonLines,
   emotionText,
@@ -86,7 +87,7 @@ function DailyBody({ content, date }: { content: DailyReportContent; date: strin
       <Card title="종합 상태" titleAs="h2">
         <InfoRows
           rows={[
-            { label: "활동", value: s.activity },
+            { label: "활동", value: activityText(s.activity) },
             { label: "건강", value: healthText(s.health) },
             { label: "식사", value: `${mealText(s.meal)}${s.mealCount !== null ? ` (${s.mealCount}끼)` : ""}` },
             { label: "복약", value: medicationText(s.medication) },
