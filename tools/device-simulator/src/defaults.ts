@@ -36,3 +36,9 @@ export const HEARTBEAT_INTERVAL_SEC = 60;
 
 /** 이벤트의 `configVersion`. 설정 버전 보관(#95)이 들어오기 전에는 서버가 어떤 값이든 지금 설정으로 계산합니다. */
 export const DEFAULT_CONFIG_VERSION = "simulator-local";
+
+/** `simulate activity`가 기본으로 보내는 시간 수. 지금 시각 바로 앞의 끝난 1시간부터 거슬러 셉니다(#380). */
+export const DEFAULT_ACTIVITY_HOURS = 3;
+
+/** `simulate activity --hours`의 상한. 하루치를 넘게 보내지 않습니다. */
+export const MAX_ACTIVITY_HOURS = 24;

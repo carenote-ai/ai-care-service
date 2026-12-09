@@ -523,6 +523,141 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
     });
   });
 
+  describe("위험 지속인데 자동 신고 조건을 못 채운 사건의 1·2차 동시 긴급 알림 (#343)", () => {
+    const TITLE = "[위험 지속] 확인 필요";
+    /** 이 분기에서 만든 1·2차 동시 알림(2차 단계 알림 `STEP_SECOND`와 가르려고 고정 제목으로 고릅니다) */
+    const alertsOf = async (incidentId: string) => (await notesOf(incidentId)).filter((n) => n.title === TITLE);
+
+    /** 점수가 기준 미만인 낙상을 2차 무응답 → 재확인 → 위험 지속까지 보냅니다. */
+    async function notEligible(w: World, app: ReturnType<typeof worker>) {
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      const timer = await lastTimer(w.incidentId, "RECHECK");
+      expect(await app.process(timer)).toBe("PROCESSED");
+      await tick();
+      return timer;
+    }
+
+    it("1·2차 담당자 각각에게 INCIDENT_STEP 긴급 알림(step 2)이 하나씩 생기고, 운영 알림은 1건, 119 접수는 없다", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await notEligible(w, app);
+
+      const alerts = await alertsOf(w.incidentId);
+      expect(alerts.map((n) => n.userId).sort()).toEqual([w.first, w.second].sort());
+      for (const n of alerts) {
+        expect(n).toMatchObject({ type: "INCIDENT_STEP", channel: "EMERGENCY", step: 2, status: "QUEUED" });
+      }
+      // 보호자에게는 보내지 않습니다.
+      expect((await notesOf(w.incidentId)).filter((n) => n.userId === w.guardian)).toHaveLength(0);
+      // 알림 요청은 사건 변경과 같은 트랜잭션의 아웃박스(PUSH_SEND, 긴급)로 들어갑니다.
+      const pushes = (await queued(w.incidentId, "PUSH_SEND")).filter((p) => p.message.type === "PUSH_SEND" && alerts.some((n) => n.id === p.message.payload.notificationId));
+      expect(pushes).toHaveLength(2);
+      for (const p of pushes) {
+        expect(p.message.payload).toMatchObject({ step: 2, target: "ASSIGNEE" });
+        expect(p.message.idempotencyKey).toContain("PUSH_SEND");
+      }
+      expect(app.opsTransport.sent.filter((s) => s.includes("AUTO_CALL_NOT_ELIGIBLE"))).toHaveLength(1);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(app.mock119.sent).toHaveLength(0);
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS", timerPhase: null });
+    });
+
+    it("알림 문구와 푸시 데이터에 대상자 이름·주소·점수·건강정보가 없다", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await notEligible(w, app);
+
+      const alerts = await alertsOf(w.incidentId);
+      expect(alerts).toHaveLength(2);
+      const pushes = (await queued(w.incidentId, "PUSH_SEND")).filter((p) => p.message.type === "PUSH_SEND" && alerts.some((n) => n.id === p.message.payload.notificationId));
+      const texts = [...alerts.map((n) => `${n.title} ${n.body}`), ...pushes.map((p) => JSON.stringify(p.message))];
+      for (const text of texts) {
+        for (const secret of [RECIPIENT_NAME, ADDRESS_DETAIL, HEALTH_NOTE]) {
+          expect(text).not.toContain(secret);
+        }
+      }
+      // 문구에는 119 밖의 숫자(점수 등)가 없고, 푸시 데이터에는 알림 ID·단계·수신자 종류만 있습니다.
+      for (const n of alerts) {
+        expect(`${n.title} ${n.body}`.replaceAll("119", "")).not.toMatch(/\d/);
+      }
+      for (const p of pushes) {
+        expect(Object.keys(p.message.payload).sort()).toEqual(["notificationId", "step", "target"]);
+        expect(JSON.stringify(p.message)).not.toMatch(/score|title|body|name|address/i);
+      }
+    });
+
+    it("같은 사건에서 재확인 처리기가 두 번 돌아도 1·2차 알림은 사람마다 한 번이다", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const timer = await notEligible(w, app);
+      expect(await alertsOf(w.incidentId)).toHaveLength(2);
+
+      // 같은 메시지가 다시 와도(조건부 업데이트에서 걸러짐) 늘지 않습니다.
+      await app.process(timer);
+      expect(await alertsOf(w.incidentId)).toHaveLength(2);
+
+      // 같은 재확인 요청 번호로 다음 동작이 다시 재확인이 된 경우를 만들고, 주기 점검(#107)이 부를 처리기를 직접 불러
+      // 위험 지속 분기를 실제로 한 번 더 지나게 합니다(같은 타이머 메시지는 중복 방지 키로 이미 걸러짐).
+      const recheckResultCount = async () => (await eventsOf(w.incidentId)).filter((e) => e.kind === "RECHECK").length;
+      const before = await recheckResultCount();
+      // 보낸 사람은 재확인 결과 이력에 남습니다. 중복 확인은 이 이력으로 하므로, 그사이 문구(제목)를 고쳐도 다시 가지 않습니다.
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK" && (e.detail as Record<string, unknown>).isAutoCallEligible === false)?.detail).toMatchObject({
+        notEligibleAlertUserIds: expect.arrayContaining([w.first, w.second]),
+      });
+      const firstIds = (await alertsOf(w.incidentId)).map((n) => n.id);
+      await env.db.update(notifications).set({ title: "[바뀐 제목] 확인 필요" }).where(sql`${notifications.id} IN (${sql.join(firstIds.map((id) => sql`${id}`), sql`, `)})`);
+      await env.db.update(incidents).set({ timerPhase: "RECHECK", timerDueAt: new Date(Date.now() - 1000), recheckResult: null }).where(eq(incidents.id, w.incidentId));
+      const result = await env.outbox.transaction((ctx) => runEscalationPhase(ctx, app.registry, { incidentId: w.incidentId }));
+      expect(result).toMatchObject({ kind: "ADVANCED", phase: "RECHECK" });
+      if (result.kind === "ADVANCED") {
+        await result.afterCommit?.();
+      }
+      await tick();
+      expect(await recheckResultCount()).toBe(before + 1);
+      // 새 알림 행이 없고(지금 제목의 행 0개), 앞서 보낸 두 행만 있습니다.
+      expect(await alertsOf(w.incidentId)).toHaveLength(0);
+      const alerts = (await notesOf(w.incidentId)).filter((n) => firstIds.includes(n.id));
+      expect(alerts.map((n) => n.userId).sort()).toEqual([w.first, w.second].sort());
+      expect(app.opsTransport.sent.filter((s) => s.includes("AUTO_CALL_NOT_ELIGIBLE"))).toHaveLength(1);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("1·2차 가운데 한 명만 배정돼 있으면 그 사람에게만 간다", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      await env.db.delete(recipientAssignments).where(and(eq(recipientAssignments.recipientId, w.recipientId), eq(recipientAssignments.alertPriority, 2)));
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await notEligible(w, app);
+
+      const alerts = await alertsOf(w.incidentId);
+      expect(alerts.map((n) => n.userId)).toEqual([w.first]);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+    });
+
+    it("같은 사람이 1·2차 양쪽이면 한 번만 간다: DB가 한 대상자에 같은 사람을 두 번 배정하지 못하게 막아, 그 사람에게 알림은 1건이다", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      // 2차 자리를 1차 담당자로 바꾸려 하면 `recipient_assignments`의 (대상자, 사용자) 유일 제약에 걸립니다.
+      await env.db.delete(recipientAssignments).where(and(eq(recipientAssignments.recipientId, w.recipientId), eq(recipientAssignments.alertPriority, 2)));
+      await expect(env.db.insert(recipientAssignments).values({ recipientId: w.recipientId, userId: w.first, alertPriority: 2 })).rejects.toThrow();
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await notEligible(w, app);
+
+      const alerts = await alertsOf(w.incidentId);
+      expect(alerts.filter((n) => n.userId === w.first)).toHaveLength(1);
+      expect(alerts).toHaveLength(1);
+    });
+
+    it("높은 점수 기준을 채운 낙상은 이 알림이 생기지 않고 119로 넘어간다", async () => {
+      const w = await world({ score: config.fall.high_score_threshold });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      await app.process(await lastTimer(w.incidentId, "RECHECK"));
+      expect(await alertsOf(w.incidentId)).toHaveLength(0);
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
+    });
+  });
+
   describe("119 보류 (할 일 4·5, 완료 조건 4)", () => {
     /** 위험 지속 → 보류 → 5분 → 재확인 → 위험 지속 → 119 */
     async function holdThen119(w: World, app: ReturnType<typeof worker>) {

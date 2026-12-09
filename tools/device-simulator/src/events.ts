@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION, type ClipFrame, type SkeletonClip } from "@ai-care/contracts";
+import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION, type ActivityBucket, type ClipFrame, type SkeletonClip } from "@ai-care/contracts";
 import { DEFAULT_CONFIG_VERSION, SIMULATOR_APP_VERSION } from "./defaults.js";
 import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
 
@@ -8,6 +8,7 @@ import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
 
 export type FallDetectedEvent = Extract<DeviceEvent, { type: "FALL_DETECTED" }>;
 export type HeartbeatEvent = Extract<DeviceEvent, { type: "HEARTBEAT" }>;
+export type ActivityBatchEvent = Extract<DeviceEvent, { type: "ACTIVITY_BATCH" }>;
 
 export interface EventContext {
   /** 이벤트에 찍는 시각(기기 시계). 보낸 시각(`sentAt`)도 같은 값이라 늦게 도착한 기록이 아닙니다. */
@@ -95,4 +96,22 @@ export function buildHeartbeatEvent(context: EventContext & { isWsConnected: boo
     },
   };
   return DeviceEvent.parse(event) as HeartbeatEvent;
+}
+
+/** 활동 요약 1시간 묶음(명세 03 F-DET-06). 1분 단위 60칸만 싣고 관절 좌표·영상은 싣지 않습니다. 취소된 낙상 후보는 0으로 둡니다. */
+export function buildActivityBatchEvent(context: EventContext & { hourStart: Date; buckets: readonly ActivityBucket[] }): ActivityBatchEvent {
+  const { now } = context;
+  const event = {
+    eventId: context.eventId ?? randomUUID(),
+    type: "ACTIVITY_BATCH",
+    occurredAt: now.toISOString(),
+    sentAt: now.toISOString(),
+    configVersion: context.configVersion ?? DEFAULT_CONFIG_VERSION,
+    payload: {
+      hourStart: context.hourStart.toISOString(),
+      buckets: context.buckets.map((bucket) => ({ ...bucket })),
+      cancelledFallCandidates: 0,
+    },
+  };
+  return DeviceEvent.parse(event) as ActivityBatchEvent;
 }

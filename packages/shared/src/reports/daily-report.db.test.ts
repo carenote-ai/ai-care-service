@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
-import { emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
+import { activityBatches, devices, emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createFailingLlm, createMockLlm, type LlmClient, type LlmRequest } from "../documents/llm.js";
 import { createLogger } from "../logger.js";
@@ -325,5 +325,63 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     await run(recipientId, mock(), DATE);
     const [after] = await reportsOf(recipientId);
     expect(after).toMatchObject({ status: "APPROVED", content: before });
+  });
+
+  // ── 활동 요약 (#380) ─────────────────────────────────────────────────────
+
+  async function addCamera(recipientId: string, label: string) {
+    const [row] = await db
+      .insert(devices)
+      .values({ recipientId, location: "BEDROOM", label, status: "ACTIVE", tokenId: randomUUID(), appVersion: "1.0.0" })
+      .returning({ id: devices.id });
+    return row!.id;
+  }
+
+  const bucket = (standingSec: number, sittingSec: number, lyingSec: number, absentSec: number) => ({ standingSec, sittingSec, lyingSec, absentSec, activityIndex: 0.1 });
+
+  it("활동 요약 묶음이 있으면 자세별 시간(분)과 사람이 보인 카메라 위치가 채워지고, 같은 1분은 카메라 1대만 센다", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId);
+    const bedroom = await addCamera(recipientId, "안방");
+    const living = await addCamera(recipientId, "거실");
+    const kitchen = await addCamera(recipientId, "부엌");
+    // 안방: 그날 09시대 60분 내내 20초 서 있음·20초 앉음·20초 화면에 없음(사람이 보인 40초).
+    await db.insert(activityBatches).values({ deviceId: bedroom, recipientId, hourStart: new Date(`${DATE}T09:00:00+09:00`), buckets: Array.from({ length: 60 }, () => bucket(20, 20, 0, 20)) });
+    // 거실: 같은 09시대를 함께 봄. 앞 35분은 사람이 더 오래 보여(60초 누움) 거실을, 뒤 25분은 덜 보여(10초) 안방을 셉니다.
+    // 보인 시간·분이 같으면 기기 번호 순서로 정해져 시험마다 달라지므로, 같은 값이 되지 않게 둡니다.
+    await db.insert(activityBatches).values({
+      deviceId: living,
+      recipientId,
+      hourStart: new Date(`${DATE}T09:00:00+09:00`),
+      buckets: Array.from({ length: 60 }, (_, i) => (i < 35 ? bucket(0, 0, 60, 0) : bucket(0, 10, 0, 50))),
+    });
+    // 부엌: 사람이 한 번도 보이지 않음 → "어디서"에 넣지 않습니다.
+    await db.insert(activityBatches).values({ deviceId: kitchen, recipientId, hourStart: new Date(`${DATE}T10:00:00+09:00`), buckets: Array.from({ length: 60 }, () => bucket(0, 0, 0, 60)) });
+    // 전날 23시대 묶음은 그날에 걸리지 않습니다.
+    await db.insert(activityBatches).values({ deviceId: bedroom, recipientId, hourStart: new Date("2026-12-08T23:00:00+09:00"), buckets: Array.from({ length: 60 }, () => bucket(60, 0, 0, 0)) });
+
+    expect(await run(recipientId, mock())).toBe("PROCESSED");
+    const [report] = await reportsOf(recipientId);
+    const content = report!.content as { header: { where: string[] }; activity: { postureMinutes: object; byCamera: unknown[]; hourly: unknown[]; baseline: unknown }; overallStatus: { activity: string } };
+    // 09시대: 앞 35분 거실 누움 35분, 뒤 25분 안방 서 있음·앉음·화면에 없음 500초씩(초 합계를 마지막에 반올림해 8분). 10시대: 부엌 화면에 없음 60분.
+    expect(content.activity.postureMinutes).toEqual({ standing: 8, sitting: 8, lying: 35, absent: 68 });
+    expect(content.header.where).toEqual(["거실", "안방"]);
+    expect(content.activity).toMatchObject({ byCamera: [], hourly: [], baseline: null });
+    expect(content.overallStatus.activity).toBe("NO_RECORD");
+  });
+
+  it("안부확인·사건이 없어도 활동 요약만 있으면 보고서를 만들고, 묶음이 없는 날은 0분·빈 목록이다", async () => {
+    const onlyActivity = await newRecipient();
+    const camera = await addCamera(onlyActivity, "안방");
+    await db.insert(activityBatches).values({ deviceId: camera, recipientId: onlyActivity, hourStart: new Date(`${DATE}T23:00:00+09:00`), buckets: Array.from({ length: 60 }, () => bucket(0, 60, 0, 0)) });
+    expect(await run(onlyActivity, mock())).toBe("PROCESSED");
+    const [withActivity] = await reportsOf(onlyActivity);
+    expect(withActivity!.content).toMatchObject({ header: { where: ["안방"] }, activity: { postureMinutes: { standing: 0, sitting: 60, lying: 0, absent: 0 } } });
+
+    const noActivity = await newRecipient();
+    await addLog(noActivity);
+    expect(await run(noActivity, mock())).toBe("PROCESSED");
+    const [withoutActivity] = await reportsOf(noActivity);
+    expect(withoutActivity!.content).toMatchObject({ header: { where: [] }, activity: { postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, byCamera: [] } });
   });
 });
