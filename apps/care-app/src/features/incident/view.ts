@@ -66,7 +66,7 @@ export function genderLabel(gender: string): string {
  */
 export function call119Badge(emergencyCall: { isAccepted: boolean } | null | undefined): string | null {
   if (emergencyCall === null || emergencyCall === undefined) return null;
-  return emergencyCall.isAccepted ? "119 신고됨" : "119 접수 확인 필요";
+  return emergencyCall.isAccepted ? "119 신고됨" : CALL119_NOT_ACCEPTED_LABEL;
 }
 
 /**
@@ -91,6 +91,17 @@ export function stepLabel(detail: IncidentDetail): string | null {
   if (detail.status === "NOTIFYING_2ND") return "2차";
   if (detail.status === "RECOVERY_PENDING") return detail.chain.step === 2 ? "2차" : "1차";
   return null;
+}
+
+/** 119 배지 글자 가운데 접수가 확인되지 않았을 때의 글자. 목록 배지처럼 두 화면 모두 `danger`로 보입니다. */
+const CALL119_NOT_ACCEPTED_LABEL = "119 접수 확인 필요";
+
+/**
+ * 단계 배지의 색. `ESCALATED_119`와 "119 접수 확인 필요"는 `danger`(목록 줄 배지와 같은 색), 그 밖은 `information`입니다.
+ * 끝난 사건의 "119 신고됨"은 지금처럼 `information`입니다.
+ */
+export function stepBadgeTone(detail: Pick<IncidentDetail, "status">, step: string): "danger" | "information" {
+  return detail.status === "ESCALATED_119" || step === CALL119_NOT_ACCEPTED_LABEL ? "danger" : "information";
 }
 
 /** 카메라 이름들. 카메라가 여러 대일 때만 지금 좌표가 잡히는 카메라에 표시를 붙입니다. */

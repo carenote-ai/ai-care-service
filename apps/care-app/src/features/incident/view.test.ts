@@ -14,6 +14,7 @@ import {
   scoreEvidence,
   screenFor,
   statusBands,
+  stepBadgeTone,
   stepLabel,
   stripContact,
   timerInfo,
@@ -161,6 +162,13 @@ describe("119 접수 뒤 조치로 끝난 사건(이슈 374, 12/9 시연 재점�
     expect(stepLabel(d)).toBe("119 접수 확인 필요");
     expect(statusBands(d, time).map((b) => b.id)).toEqual(["CALL_NOT_ACCEPTED"]);
     expect(actionPanel(d, time, NOW).buttons).toEqual([]);
+  });
+
+  it("stepBadgeTone: '119 접수 확인 필요'는 끝난 사건에서도 danger(목록과 같은 색), 끝난 사건의 '119 신고됨'은 information", () => {
+    expect(stepBadgeTone({ status: "RESOLVED" }, "119 접수 확인 필요")).toBe("danger");
+    expect(stepBadgeTone({ status: "RESOLVED" }, "119 신고됨")).toBe("information");
+    expect(stepBadgeTone({ status: "ESCALATED_119" }, "119 신고됨")).toBe("danger");
+    expect(stepBadgeTone({ status: "NOTIFYING_1ST" }, "1차")).toBe("information");
   });
 
   it("call119Badge: 기록이 없으면 null, 접수 확인이면 '119 신고됨', 아니면 '119 접수 확인 필요'", () => {
