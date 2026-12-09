@@ -21,7 +21,15 @@ pnpm db:migrate:down       # 마지막 1개를 되돌림 (개수를 붙일 수 �
 
 ## DB 테스트
 
-`TEST_DB_URL`이 있을 때만 돌고, 없으면 건너뜁니다. 실행마다 임시 DB를 만들고 끝나면 지웁니다. 루트에서 `TEST_DB_URL=… pnpm verify`로 돌려도 이 값이 각 패키지 시험에 넘어갑니다(`turbo.json`의 `test.env`). 값이 없으면 `pnpm verify`가 통과해도 DB 시험은 건너뛴 것입니다. 로컬 DB(`pnpm local:up`)를 쓸 때:
+`TEST_DB_URL`이 있을 때만 돌고, 없으면 건너뜁니다. 실행마다 임시 DB를 만들고 끝나면 지웁니다. 루트의 `pnpm verify`·`pnpm test`에도 이 값이 각 패키지 시험에 넘어갑니다(`turbo.json`의 `test.env`). 값이 없으면 `pnpm verify`가 통과해도 DB 시험은 건너뛴 것입니다.
+
+루트에서 DB 시험까지 돌릴 때는 패키지를 하나씩 돌립니다. 여러 패키지의 DB 시험이 같은 Postgres에서 동시에 돌면 시간 초과(`HookTimeoutError`)로 실패할 수 있습니다.
+
+```bash
+TEST_DB_URL=… pnpm test --concurrency=1
+```
+
+`pnpm verify -- --concurrency=1`은 쓰지 않습니다. 인자가 마지막 `pnpm build`에만 붙어 시험에는 적용되지 않습니다. 로컬 DB(`pnpm local:up`)를 쓸 때:
 
 ```bash
 TEST_DB_URL=postgres://ai_care:local-only-postgres-password@localhost:5432/ai_care pnpm --filter @ai-care/shared test

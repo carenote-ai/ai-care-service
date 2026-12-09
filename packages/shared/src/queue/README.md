@@ -33,4 +33,4 @@ await outbox.transaction((ctx) => requestGeneralNotification(ctx, { userId, type
 
 ## 시험
 
-`TEST_DB_URL` 없이 `pnpm verify`를 돌리면 DB 없이 도는 시험(봉투, 가짜 SQS 서버로 제한시간·재시도 없음·롱 폴링)만 돕니다. DB가 필요한 시험(`*.db.test.ts`)은 `TEST_DB_URL`이 있을 때만 돌고, 루트의 `pnpm verify`·`pnpm test`에도 이 값이 넘어갑니다(`turbo.json`의 `test.env`). 방법은 `packages/shared/db/README.md`입니다. 로컬 큐(ElasticMQ)로 한 바퀴 도는 시험은 `TEST_SQS_ENV_FILE=../../infra/local/.env.example`을 더하면 돕니다.
+`TEST_DB_URL` 없이 `pnpm verify`를 돌리면 DB 없이 도는 시험(봉투, 가짜 SQS 서버로 제한시간·재시도 없음·롱 폴링)만 돕니다. DB가 필요한 시험(`*.db.test.ts`)은 `TEST_DB_URL`이 있을 때만 돌고, 루트의 `pnpm verify`·`pnpm test`에도 이 값이 넘어갑니다(`turbo.json`의 `test.env`). 루트에서 DB 시험까지 돌릴 때는 `TEST_DB_URL=… pnpm test --concurrency=1`로 패키지를 하나씩 돌립니다. 여러 패키지의 DB 시험이 같은 Postgres에서 동시에 돌면 시간 초과로 실패할 수 있습니다. `pnpm verify -- --concurrency=1`은 인자가 마지막 `pnpm build`에만 붙어 시험에는 적용되지 않습니다. 방법은 `packages/shared/db/README.md`입니다. 로컬 큐(ElasticMQ)로 한 바퀴 도는 시험은 `TEST_SQS_ENV_FILE=../../infra/local/.env.example`을 더하면 돕니다.
