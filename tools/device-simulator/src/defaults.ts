@@ -21,6 +21,16 @@ export const DEFAULT_STREAM_FPS = 5;
 /** 사건이 끝나지 않아도 이 시간이 지나면 시뮬레이터를 끝냅니다(초). */
 export const DEFAULT_MAX_SECONDS = 300;
 
+/**
+ * 사건 모드 동안 사건이 끝났는지(`GET /devices/{deviceId}/state`) 묻는 간격(초).
+ * 명세 06장 2-3은 감지 앱이 30초마다 부른다고 정합니다. 시뮬레이터는 시연에서 사건이 끝난 뒤 몇 초 안에 멈추려고 2초를 씁니다.
+ * 감지 앱(#122·#175)은 이 값을 따르지 않습니다.
+ */
+export const DEFAULT_STATE_CHECK_SEC = 2;
+
+/** 상태 조회 한 번의 시간 제한(ms). 좌표 루프가 조회를 기다리는 동안 좌표가 끊기지 않게 조회 간격보다 짧게 둡니다. */
+export const STATE_CHECK_TIMEOUT_MS = 1500;
+
 /** 감지 앱의 heartbeat 주기(초). `config/detection.yaml`의 `device.heartbeat_interval_sec`와 같습니다. */
 export const HEARTBEAT_INTERVAL_SEC = 60;
 

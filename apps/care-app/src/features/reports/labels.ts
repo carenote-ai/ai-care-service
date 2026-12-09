@@ -114,3 +114,9 @@ export const mealText = (v: Status["meal"]) => pick(v, { CONFIRMED: "드셨음",
 export const medicationText = (v: Status["medication"]) =>
   pick(v, { TAKEN: "복용", MISSED: "놓침", NOT_APPLICABLE: "해당 없음", UNKNOWN: "확인 못 함" });
 export const emotionText = (v: Status["emotion"]) => pick(v, { STABLE: "안정", DEPRESSED_LONELY: "우울·외로움", CRISIS_MENTION: "위기 언급" });
+
+/** 활동 값의 문구는 명세에 없습니다. 시드·계약 시험에서 쓰는 `NORMAL`만 추천값("평소와 같음")으로 바꾸고, 목록에 없는 값은 영어 코드를 보이지 않도록 "확인 필요"로 둡니다. */
+const ACTIVITY_LABEL: Record<string, string> = { NORMAL: "평소와 같음" };
+export const UNKNOWN_ACTIVITY_TEXT = "확인 필요";
+export const activityText = (v: Status["activity"] | null): string =>
+  v === null || v === "NO_RECORD" ? NO_RECORD_TEXT : (ACTIVITY_LABEL[v] ?? UNKNOWN_ACTIVITY_TEXT);
