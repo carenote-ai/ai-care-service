@@ -66,6 +66,10 @@ export type FalseAlarmReason = z.infer<typeof FalseAlarmReason>;
 export const RecheckResult = z.enum(["DANGER_PERSISTS", "RECOVERED", "UNKNOWN"]);
 export type RecheckResult = z.infer<typeof RecheckResult>;
 
+/** 관리자 모의 낙상의 각본 (명세 F-ADM-05, 1장 4-4, 부록 B 295번). `LYING`은 재확인을 위험 지속으로, `RECOVER`는 회복으로 판정합니다. */
+export const MockFallScenario = z.enum(["LYING", "RECOVER"]);
+export type MockFallScenario = z.infer<typeof MockFallScenario>;
+
 /** 모의 119 접수 사유. */
 export const EmergencyCallTrigger = z.enum(["NO_RESPONSE", "PUSH_FAILED", "MANUAL", "HELP_REQUEST", "UNOBSERVED"]);
 export type EmergencyCallTrigger = z.infer<typeof EmergencyCallTrigger>;
@@ -206,6 +210,7 @@ export const ENUMS = {
   IncidentOutcome,
   FalseAlarmReason,
   RecheckResult,
+  MockFallScenario,
   EmergencyCallTrigger,
   Posture,
   LyingRule,

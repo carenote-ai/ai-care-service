@@ -132,6 +132,13 @@
         "UNKNOWN"
       ]
     },
+    "MockFallScenario": {
+      "type": "string",
+      "enum": [
+        "LYING",
+        "RECOVER"
+      ]
+    },
     "EmergencyCallTrigger": {
       "type": "string",
       "enum": [
@@ -359,6 +366,7 @@
     "IncidentOutcome",
     "FalseAlarmReason",
     "RecheckResult",
+    "MockFallScenario",
     "EmergencyCallTrigger",
     "Posture",
     "LyingRule",
