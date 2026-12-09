@@ -45,3 +45,6 @@ agentdb.rvf
 agentdb.rvf.lock
 **/.claude/proven-config.json
 **/.claude/.proven-config-version
+
+# Claude 미리보기 서버 설정(.claude/launch.json)은 사람마다 달라 개인 설정으로 둡니다
+**/.claude/launch.json
