@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, InfoRows, ListState, formatKstDate } from "@ai-care/ui";
 import type { DailyReportContent, SourcedText } from "@ai-care/contracts";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import {
@@ -45,20 +45,31 @@ function kstTime(at: string | undefined): string {
   return Number.isNaN(time.getTime()) ? EMPTY : timeFormat.format(time);
 }
 
-/** 구성 6 낙상 의심 이벤트: 시각 · 사건 번호 · 상태 · 처리 · 결과 분류(값이 있을 때만). 옛 보고서에 없는 칸은 "-". */
+/**
+ * 구성 6 낙상 의심 이벤트: 시각 · 사건 번호 · 상태 · 처리 · 결과 분류(값이 있을 때만). 옛 보고서에 없는 칸은 "-".
+ * 사건 보고서(`reportId`)가 있으면 줄 끝에 "사건 보고서 보기" 링크를 둡니다. `null`이면(사건 보고서를 아직 만들기 전) 링크 없이 글자만 보입니다.
+ * 링크는 보고서 검토 화면(`/sw/reports/{reportId}`)으로 갑니다. 사건 보고서 본문 화면(`SW-031`)이 생기면 그 화면이 이 주소를 이어받습니다.
+ */
 function IncidentEvents({ incidents }: { incidents: DailyReportContent["incidents"] }) {
   if (incidents.length === 0) return <p className="text-fg-subtle">없음</p>;
   return (
     <ul className="flex flex-col gap-2">
       {incidents.map((incident) => (
-        <li key={incident.incidentId}>
-          {[
-            kstTime(incident.detectedAt),
-            incident.displayNo,
-            incident.status ? REPORT_INCIDENT_STATUS_LABEL[incident.status] : EMPTY,
-            incident.handling ? INCIDENT_HANDLING_LABEL[incident.handling] : EMPTY,
-            ...(incident.outcome ? [REPORT_OUTCOME_LABEL[incident.outcome]] : []),
-          ].join(" · ")}
+        <li key={incident.incidentId} className="flex flex-wrap items-baseline gap-x-2">
+          <span>
+            {[
+              kstTime(incident.detectedAt),
+              incident.displayNo,
+              incident.status ? REPORT_INCIDENT_STATUS_LABEL[incident.status] : EMPTY,
+              incident.handling ? INCIDENT_HANDLING_LABEL[incident.handling] : EMPTY,
+              ...(incident.outcome ? [REPORT_OUTCOME_LABEL[incident.outcome]] : []),
+            ].join(" · ")}
+          </span>
+          {incident.reportId ? (
+            <Link className="text-fg-primary underline" to={ROUTES.socialWorkerReport(incident.reportId)}>
+              사건 보고서 보기
+            </Link>
+          ) : null}
         </li>
       ))}
     </ul>
