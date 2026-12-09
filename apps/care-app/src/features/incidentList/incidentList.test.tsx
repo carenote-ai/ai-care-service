@@ -315,7 +315,7 @@ describe("ST-030 줄의 모양", () => {
     }
   });
 
-  it("진행 중 119 줄은 배지와 상태 글자가 같은 119 문구다: 접수 미확인은 둘 다 '119 접수 확인 필요', 접수 확인은 둘 다 '119 신고됨'(이슈 #392)", async () => {
+  it("진행 중 119 줄은 배지와 상태 글자가 같은 119 문구다: 접수 미확인은 둘 다 '119 접수 확인 필요', 접수 확인은 둘 다 '119 신고됨'(이슈 392)", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.callNotAccepted, recipientName: "미접수", detectedAgoSec: 600 }));
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.callAccepted, recipientName: "접수됨", detectedAgoSec: 1200 }));
@@ -328,7 +328,7 @@ describe("ST-030 줄의 모양", () => {
     expect(within(accepted).queryByText(/119 접수 확인 필요/)).toBeNull();
   });
 
-  it("접수 기록이 없는 진행 중 119 줄은 상태 글자만 '119 신고됨'이고 배지는 없다(이슈 #392)", async () => {
+  it("접수 기록이 없는 진행 중 119 줄은 상태 글자만 '119 신고됨'이고 배지는 없다(이슈 392)", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ type: "FALL", status: "ESCALATED_119", dueInSec: null, recipientName: "기록없음", detectedAgoSec: 600 }));
     });
