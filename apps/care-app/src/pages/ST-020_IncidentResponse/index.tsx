@@ -11,6 +11,7 @@ import {
   relativeAgo,
   scoreEvidence,
   statusBands,
+  stepBadgeTone,
   stepLabel,
   timerInfo,
   type ActionButtonKey,
@@ -83,7 +84,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
           {TYPE_LABEL[detail.type]}
         </Badge>
         {step ? (
-          <Badge tone={detail.status === "ESCALATED_119" ? "danger" : "information"} size="large">
+          <Badge tone={stepBadgeTone(detail, step)} size="large">
             {step}
           </Badge>
         ) : null}

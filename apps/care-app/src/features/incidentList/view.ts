@@ -4,7 +4,7 @@
 import type { IncidentOutcome, IncidentStatus } from "@ai-care/contracts";
 import type { IncidentListItem } from "../../api/index.js";
 import { isActiveStatus, sortCards } from "../emergency/order.js";
-import { ACTION_LABEL } from "../incident/view.js";
+import { ACTION_LABEL, call119Badge } from "../incident/view.js";
 
 export interface IncidentGroups {
   /** 진행 중: 긴급 창(ST-010)과 같은 순서(위험 지속, 상태를 볼 수 없음, 누움 확인, 회복 확인 대기) */
@@ -66,11 +66,11 @@ export const OUTCOME_LABEL: Record<IncidentOutcome, string> = {
 };
 
 /**
- * 줄의 119 배지. 119(모의) 접수 기록이 있으면(자동·수동) 상태가 `RESOLVED` 등으로 바뀌어도 "119 신고됨"이고, 없으면 `null`(#374).
- * 글자는 명세 05장 `ST-020` 단계 배지의 "119 신고됨"을 그대로 씁니다.
+ * 줄의 119 배지. 119(모의) 접수 기록이 있으면(자동·수동) 상태가 `RESOLVED` 등으로 바뀌어도 배지를 두고, 없으면 `null`(#374).
+ * 글자는 `ST-020` 단계 배지와 같은 함수(`call119Badge`)로 고릅니다: 접수 확인이면 "119 신고됨", 아니면 "119 접수 확인 필요"(부록 B 278번).
  */
 export function emergencyCallBadge(item: Pick<IncidentListItem, "emergencyCall">): string | null {
-  return item.emergencyCall ? "119 신고됨" : null;
+  return call119Badge(item.emergencyCall);
 }
 
 /** 줄의 "조치" 칸. 조치 전이면 "조치 전" */

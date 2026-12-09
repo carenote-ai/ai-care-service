@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { IncidentDetail } from "../../api/index.js";
 import {
   actionPanel,
+  call119Badge,
   call119Lapsed,
   cameraLines,
   contactViewRemaining,
@@ -13,6 +14,7 @@ import {
   scoreEvidence,
   screenFor,
   statusBands,
+  stepBadgeTone,
   stepLabel,
   stripContact,
   timerInfo,
@@ -139,10 +141,41 @@ describe("119 접수 뒤 조치로 끝난 사건(이슈 374, 12/9 시연 재점�
     expect(actionPanel(d, time, NOW).actedText).toBe("이○○님이 T04:59에 조치했습니다(119 신고)");
   });
 
-  it("끝난 사건에서 접수가 확인되지 않았으면 띠를 더하지 않는다(접수 안 됨 띠는 ESCALATED_119에서만)", () => {
-    const d = detail({ status: "RESOLVED", action: acted(), emergencyCall: { ...autoCall, isAccepted: false, acceptedAt: null } });
-    expect(statusBands(d, time)).toEqual([]);
+  it("끝난 사건에서 자동 119 접수가 확인되지 않았으면 배지 '119 접수 확인 필요'와 접수 안 됨 띠, '119 신고' 버튼이 있다(부록 B 278번)", () => {
+    const d = detail({ status: "RESOLVED", action: acted(), emergencyCall: { ...autoCall, isAccepted: false, acceptedAt: null } }, { contactViewUntil: iso(3600) });
+    expect(stepLabel(d)).toBe("119 접수 확인 필요");
+    expect(statusBands(d, time)).toEqual([
+      { id: "CALL_NOT_ACCEPTED", tone: "danger", text: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요", call: true },
+    ]);
+    expect(actionPanel(d, time, NOW).buttons.map((b) => [b.key, b.disabled])).toContainEqual(["CALL_119", false]);
+  });
+
+  it("끝난 사건에서 접수가 확인됐으면 배지 '119 신고됨'이고 접수 안 됨 띠와 '119 신고' 버튼이 없다", () => {
+    const d = resolvedAfterAuto();
     expect(stepLabel(d)).toBe("119 신고됨");
+    expect(statusBands(d, time).map((b) => b.id)).not.toContain("CALL_NOT_ACCEPTED");
+    expect(actionPanel(d, time, NOW).buttons).toEqual([]);
+  });
+
+  it("수동 119 접수가 확인되지 않았으면 배지 '119 접수 확인 필요'와 접수 안 됨 띠가 있고 '119 신고' 버튼은 없다", () => {
+    const d = detail({ status: "RESOLVED", action: { ...acted(), actionType: "CALL_119" }, emergencyCall: { ...manualCall, isAccepted: false, acceptedAt: null } });
+    expect(stepLabel(d)).toBe("119 접수 확인 필요");
+    expect(statusBands(d, time).map((b) => b.id)).toEqual(["CALL_NOT_ACCEPTED"]);
+    expect(actionPanel(d, time, NOW).buttons).toEqual([]);
+  });
+
+  it("stepBadgeTone: '119 접수 확인 필요'는 끝난 사건에서도 danger(목록과 같은 색), 끝난 사건의 '119 신고됨'은 information", () => {
+    expect(stepBadgeTone({ status: "RESOLVED" }, "119 접수 확인 필요")).toBe("danger");
+    expect(stepBadgeTone({ status: "RESOLVED" }, "119 신고됨")).toBe("information");
+    expect(stepBadgeTone({ status: "ESCALATED_119" }, "119 신고됨")).toBe("danger");
+    expect(stepBadgeTone({ status: "NOTIFYING_1ST" }, "1차")).toBe("information");
+  });
+
+  it("call119Badge: 기록이 없으면 null, 접수 확인이면 '119 신고됨', 아니면 '119 접수 확인 필요'", () => {
+    expect(call119Badge(null)).toBeNull();
+    expect(call119Badge(undefined)).toBeNull();
+    expect(call119Badge({ isAccepted: true })).toBe("119 신고됨");
+    expect(call119Badge({ isAccepted: false })).toBe("119 접수 확인 필요");
   });
 
   it("자동 119 접수가 확인되지 않은 채(접수 중·웹훅 실패) 조치로 끝나면 '119 신고'가 켜져 있어 다시 접수할 수 있다", () => {
@@ -197,6 +230,10 @@ describe("statusBands: 체인 상태 띠", () => {
       expect(bands[0]).toMatchObject({ id: "CALL_NOT_ACCEPTED", call: true });
       expect(bands[0]!.text).not.toContain("자동 신고했습니다");
     }
+  });
+  it("진행 중 ESCALATED_119의 단계 배지: 접수 기록이 없으면 '119 신고됨', 접수 전이면 '119 접수 확인 필요'", () => {
+    expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: null }))).toBe("119 신고됨");
+    expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE" as const, isAccepted: false, acceptedAt: null } }))).toBe("119 접수 확인 필요");
   });
   it("늦게 도착한 기록: 감지 시각과 알림 시각을 함께 보인다", () => {
     const bands = statusBands(detail({ detectedAt: iso(0), lateBySec: 38 * 60 }), time);

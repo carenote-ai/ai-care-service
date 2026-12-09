@@ -303,6 +303,18 @@ describe("ST-030 줄의 모양", () => {
     expect(within(screen.getByText("없음").closest("a")!).queryByText("119 신고됨")).toBeNull();
   });
 
+  it("119 접수가 확인되지 않은 사건 줄은 '119 신고됨' 대신 '119 접수 확인 필요'가 붙는다(부록 B 278번)", async () => {
+    await openList(({ server }) => {
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, emergencyCall: { isAccepted: false }, recipientName: "자동미접수", detectedAgoSec: 3600 }));
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, action: { actionType: "CALL_119", by: "SELF", actedAgoSec: 3 * 3600 }, emergencyCall: { isAccepted: false, trigger: "MANUAL" }, recipientName: "수동미접수", detectedAgoSec: 2 * 3600 }));
+    });
+    for (const name of ["자동미접수", "수동미접수"]) {
+      const row = (await screen.findByText(name)).closest("a")!;
+      expect(within(row).getByText("119 접수 확인 필요")).toBeTruthy();
+      expect(within(row).queryByText("119 신고됨")).toBeNull();
+    }
+  });
+
   it("테스트 사건에는 '테스트' 배지가 붙고, 실제 사건에는 붙지 않는다", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, isTest: true, recipientName: "시험", detectedAgoSec: 3600 }));

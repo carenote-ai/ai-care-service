@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentListItem } from "../../api/index.js";
 import { DEFAULT_FILTERS, activeFilterCount, periodFrom, toKstIso, toListQuery } from "./filters.js";
-import { actionText, dedupeById, groupIncidents, isResponding, outcomeText } from "./view.js";
+import { stepLabel } from "../incident/view.js";
+import { actionText, dedupeById, emergencyCallBadge, groupIncidents, isResponding, outcomeText } from "./view.js";
 
 const NOW = Date.parse("2026-12-08T05:00:00Z"); // KST 14:00
 
@@ -85,5 +86,22 @@ describe("사건 목록 거르기", () => {
   it("거르기 개수는 전체가 아닌 것만 센다", () => {
     expect(activeFilterCount(DEFAULT_FILTERS)).toBe(0);
     expect(activeFilterCount({ status: "RESOLVED", type: "ALL", period: "WEEK", recipientId: null })).toBe(2);
+  });
+});
+
+describe("줄의 119 배지(부록 B 278번)", () => {
+  it("접수 기록이 없으면 배지가 없고, 접수 확인이면 '119 신고됨', 아니면 '119 접수 확인 필요'", () => {
+    expect(emergencyCallBadge(item("a", { emergencyCall: null }))).toBeNull();
+    expect(emergencyCallBadge(item("b", { emergencyCall: { trigger: "NO_RESPONSE", isAccepted: true } }))).toBe("119 신고됨");
+    expect(emergencyCallBadge(item("c", { emergencyCall: { trigger: "NO_RESPONSE", isAccepted: false } }))).toBe("119 접수 확인 필요");
+    expect(emergencyCallBadge(item("d", { emergencyCall: { trigger: "MANUAL", isAccepted: false } }))).toBe("119 접수 확인 필요");
+  });
+
+  it("같은 사건이면 목록 배지와 사건 화면(ST-020) 단계 배지가 같은 글자다", () => {
+    for (const isAccepted of [true, false]) {
+      const emergencyCall = { trigger: "NO_RESPONSE" as const, isAccepted };
+      const detail = { status: "RESOLVED", chain: { step: 1 }, emergencyCall } as unknown as Parameters<typeof stepLabel>[0];
+      expect(emergencyCallBadge(item("e", { emergencyCall }))).toBe(stepLabel(detail));
+    }
   });
 });

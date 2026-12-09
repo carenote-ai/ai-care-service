@@ -60,9 +60,13 @@ export function genderLabel(gender: string): string {
   return gender === "F" ? "여성" : gender === "M" ? "남성" : "";
 }
 
-/** 119(모의) 접수 기록이 있는가(자동·수동). 사건이 `RESOLVED` 등으로 끝난 뒤에도 서버는 기록을 그대로 줍니다(#374). */
-export function hasEmergencyCall(detail: Pick<IncidentDetail, "emergencyCall">): boolean {
-  return detail.emergencyCall !== null && detail.emergencyCall !== undefined;
+/**
+ * 119 배지 글자. 사건이 `RESOLVED` 등으로 끝난 뒤에도 서버는 접수 기록(`emergencyCall`)을 그대로 줍니다(#374). 사건 화면(`ST-020`)의 단계 배지와 사건 목록(`ST-030`)의 줄 배지가 함께 씁니다(명세 05장, 부록 B 278번).
+ * 접수 기록이 있으면 접수가 확인됐을 때(`isAccepted`) "119 신고됨", 아니면(접수 중·접수 실패, 자동·수동 모두) "119 접수 확인 필요"이고, 기록이 없으면 `null`입니다.
+ */
+export function call119Badge(emergencyCall: { isAccepted: boolean } | null | undefined): string | null {
+  if (emergencyCall === null || emergencyCall === undefined) return null;
+  return emergencyCall.isAccepted ? "119 신고됨" : CALL119_NOT_ACCEPTED_LABEL;
 }
 
 /**
@@ -76,15 +80,28 @@ export function isCall119Settled(detail: Pick<IncidentDetail, "emergencyCall">):
 }
 
 /**
- * 단계 배지: 1차·2차·119 신고됨. 119 접수 기록이 있으면 상태와 상관없이 "119 신고됨"입니다(자동 119 뒤 현장 대응한 사건, #374).
- * 그 밖의 끝난 사건은 `null`(단계를 보이지 않음)
+ * 단계 배지: 1차·2차·119 신고됨·119 접수 확인 필요. 119 접수 기록이 있으면 상태와 상관없이 `call119Badge`의 글자입니다(#374, 부록 B 278번).
+ * 접수 기록이 없는 `ESCALATED_119`는 "119 신고됨"이고, 그 밖의 끝난 사건은 `null`(단계를 보이지 않음)
  */
 export function stepLabel(detail: IncidentDetail): string | null {
-  if (detail.status === "ESCALATED_119" || hasEmergencyCall(detail)) return "119 신고됨";
+  const call119 = call119Badge(detail.emergencyCall);
+  if (call119 !== null) return call119;
+  if (detail.status === "ESCALATED_119") return "119 신고됨";
   if (detail.status === "NOTIFYING_1ST") return "1차";
   if (detail.status === "NOTIFYING_2ND") return "2차";
   if (detail.status === "RECOVERY_PENDING") return detail.chain.step === 2 ? "2차" : "1차";
   return null;
+}
+
+/** 119 배지 글자 가운데 접수가 확인되지 않았을 때의 글자. 목록 배지처럼 두 화면 모두 `danger`로 보입니다. */
+const CALL119_NOT_ACCEPTED_LABEL = "119 접수 확인 필요";
+
+/**
+ * 단계 배지의 색. `ESCALATED_119`와 "119 접수 확인 필요"는 `danger`(목록 줄 배지와 같은 색), 그 밖은 `information`입니다.
+ * 끝난 사건의 "119 신고됨"은 지금처럼 `information`입니다.
+ */
+export function stepBadgeTone(detail: Pick<IncidentDetail, "status">, step: string): "danger" | "information" {
+  return detail.status === "ESCALATED_119" || step === CALL119_NOT_ACCEPTED_LABEL ? "danger" : "information";
 }
 
 /** 카메라 이름들. 카메라가 여러 대일 때만 지금 좌표가 잡히는 카메라에 표시를 붙입니다. */
@@ -274,7 +291,8 @@ export interface Band {
  * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠와 실시간 연결 끊김 띠는 #129·#177 몫입니다.
  * "119에 자동 신고했습니다(모의)"는 자동 신고(`trigger`가 `MANUAL`이 아님)의 접수가 확인된(`emergencyCall.isAccepted`) 뒤에만 보이고,
  * 조치로 사건이 끝난 뒤에도 남습니다(#374). 수동 119는 띠 없이 조치 문구 "(119 신고)"로 보입니다.
- * "119 신고가 접수되지 않았습니다…" 띠는 지금처럼 `ESCALATED_119`일 때만 보입니다.
+ * "119 신고가 접수되지 않았습니다…" 띠는 접수 기록이 있는데 접수가 확인되지 않았으면 상태와 상관없이 보입니다(끝난 사건에 "119 신고" 버튼이 남는 까닭, 부록 B 278번).
+ * 접수 기록이 없는 `ESCALATED_119`에도 지금처럼 보입니다.
  */
 export function statusBands(detail: IncidentDetail, formatTime: (iso: string) => string): Band[] {
   const bands: Band[] = [];
@@ -285,10 +303,8 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
   const autoAccepted = call?.isAccepted === true && call.trigger !== "MANUAL";
   if (autoAccepted) {
     bands.push({ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" });
-  } else if (detail.status === "ESCALATED_119") {
-    if (call?.isAccepted !== true) {
-      bands.push({ id: "CALL_NOT_ACCEPTED", tone: "danger", text: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요", call: true });
-    }
+  } else if (call ? !call.isAccepted : detail.status === "ESCALATED_119") {
+    bands.push({ id: "CALL_NOT_ACCEPTED", tone: "danger", text: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요", call: true });
   }
   if (detail.lateBySec !== null) {
     const detectedMs = Date.parse(detail.detectedAt);
