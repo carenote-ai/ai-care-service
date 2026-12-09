@@ -73,6 +73,17 @@ export function emergencyCallBadge(item: Pick<IncidentListItem, "emergencyCall">
   return call119Badge(item.emergencyCall);
 }
 
+/**
+ * 줄의 "상태" 칸 글자. 상태 글자는 이 함수 하나로 정합니다(`IncidentRow`가 `STATUS_LABEL`을 직접 쓰지 않음).
+ * `ESCALATED_119`이면 줄 배지와 같은 함수(`call119Badge`)의 글자를 써서, 배지와 상태 글자가 서로 다른 119 문구를 보이지 않게 합니다:
+ * 접수 확인이면 "119 신고됨", 아니면 "119 접수 확인 필요"이고, 접수 기록이 없으면 "119 신고됨"입니다(부록 B 279번, #392).
+ * 그 밖의 상태는 `STATUS_LABEL` 그대로입니다.
+ */
+export function statusText(item: Pick<IncidentListItem, "status" | "emergencyCall">): string {
+  if (item.status === "ESCALATED_119") return call119Badge(item.emergencyCall) ?? STATUS_LABEL.ESCALATED_119;
+  return STATUS_LABEL[item.status];
+}
+
 /** 줄의 "조치" 칸. 조치 전이면 "조치 전" */
 export function actionText(item: Pick<IncidentListItem, "action">): string {
   return item.action ? ACTION_LABEL[item.action.actionType] : "조치 전";

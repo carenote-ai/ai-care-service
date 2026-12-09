@@ -315,6 +315,19 @@ describe("ST-030 줄의 모양", () => {
     }
   });
 
+  it("진행 중 119 줄은 배지와 상태 글자가 같은 119 문구다: 접수 미확인은 둘 다 '119 접수 확인 필요', 접수 확인은 둘 다 '119 신고됨'(부록 B 279번, 이슈 392)", async () => {
+    await openList(({ server }) => {
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.callNotAccepted, recipientName: "미접수", detectedAgoSec: 600 }));
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.callAccepted, recipientName: "접수됨", detectedAgoSec: 1200 }));
+    });
+    const notAccepted = (await screen.findByText("미접수")).closest("a")!;
+    expect(within(notAccepted).getAllByText(/119 접수 확인 필요/)).toHaveLength(2); // 배지 + 상태 글자
+    expect(within(notAccepted).queryByText(/119 신고됨/)).toBeNull();
+    const accepted = screen.getByText("접수됨").closest("a")!;
+    expect(within(accepted).getAllByText(/119 신고됨/)).toHaveLength(2);
+    expect(within(accepted).queryByText(/119 접수 확인 필요/)).toBeNull();
+  });
+
   it("테스트 사건에는 '테스트' 배지가 붙고, 실제 사건에는 붙지 않는다", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, isTest: true, recipientName: "시험", detectedAgoSec: 3600 }));
