@@ -1,17 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
+import { runActivityBatches, type ActivityProfileName } from "./activity.js";
 import { createApiClient, type FetchLike } from "./api.js";
-import { DEFAULT_API_PORT, DEFAULT_MAX_SECONDS, DEFAULT_STREAM_FPS, HEARTBEAT_INTERVAL_SEC, SIMULATOR_DEVICE_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
+import { DEFAULT_ACTIVITY_HOURS, DEFAULT_API_PORT, DEFAULT_MAX_SECONDS, MAX_ACTIVITY_HOURS, DEFAULT_STREAM_FPS, HEARTBEAT_INTERVAL_SEC, SIMULATOR_DEVICE_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
 import { SimulatorError } from "./errors.js";
 import { openDeviceLink, realtimeUrl, type DeviceLink, type SocketFactory, type SocketLike } from "./realtime.js";
 import { isScenarioName, runFallScenario, runHeartbeats, runHeartbeatsForDevices, SCENARIOS, systemClock } from "./scenarios.js";
-import { conflictingOptions, SEED_DEVICES } from "./seed-devices.js";
+import { ACTIVITY_SEED_DEVICES, conflictingOptions, SEED_DEVICES } from "./seed-devices.js";
 import { resolveDeviceToken } from "./token.js";
 
 // 감지 앱 없이 이벤트를 보내는 시뮬레이터 명령줄 (이슈 #92, 명세 02 F-OPS-08).
 //   fall       낙상 각본: 낙상 감지 이벤트 → 사건 모드 좌표 → 재확인 좌표
 //   heartbeat  heartbeat만 보냄 (`--all-seed-devices`면 시드 기기 3대 모두)
+//   activity   활동 요약(지난 몇 시간분)을 보냄. 기본은 시드의 안방·거실 기기 (#380)
 //   scenarios  각본 목록
 // 기기 토큰은 `--token` 또는 환경변수 `DEVICE_TOKEN`으로 받습니다. 둘 다 없고 접속 주소가 이 컴퓨터(localhost)이면
 // `AUTH_JWT_SECRET`으로 시드의 시뮬레이터 기기 토큰을 직접 만듭니다. 토큰 값은 출력하지 않습니다.
@@ -20,6 +22,8 @@ const USAGE = `사용법:
   simulate fall [--scenario lying|recover] [옵션]   낙상 감지 → 사건 모드 좌표 → 재확인 좌표
   simulate heartbeat [--count N] [--interval 초]    heartbeat만 보냄 (--count 0은 Ctrl+C까지)
   simulate heartbeat --all-seed-devices [옵션]      시드 기기 3대(안방·거실·시뮬레이터) 모두에 heartbeat. 시연 중 홈이 "정상"으로 보이게 함
+  simulate activity [--hours N]                      지난 N시간분(기본 ${DEFAULT_ACTIVITY_HOURS}) 활동 요약. 기본은 시드 기기 안방·거실 두 대.
+                                                     --device-id·--token을 주면 그 기기 하나만 보냄. 다시 보내도 서버에 한 번만 남음
   simulate scenarios                                 각본 목록
 
 옵션:
@@ -73,6 +77,7 @@ function parseCommandLine(args: string[]) {
       fps: { type: "string" },
       "max-seconds": { type: "string" },
       count: { type: "string", default: "1" },
+      hours: { type: "string", default: String(DEFAULT_ACTIVITY_HOURS) },
       interval: { type: "string", default: String(HEARTBEAT_INTERVAL_SEC) },
       "no-realtime": { type: "boolean", default: false },
       "config-version": { type: "string" },
@@ -93,6 +98,21 @@ function numberOption(name: string, raw: string | undefined, fallback: number, m
   return value;
 }
 
+/** `simulate activity`에 기기를 정하는 옵션을 준 경우: 그 기기 하나에 서 있음·앉음·누움·화면에 없음이 모두 든 모양을 보냅니다. */
+function singleActivityTarget(values: ReturnType<typeof parseCommandLine>, env: Record<string, string | undefined>, apiUrl: string) {
+  const deviceId = values["device-id"] ?? SIMULATOR_DEVICE_ID;
+  const token = resolveDeviceToken({
+    tokenArgument: values.token,
+    tokenEnvironment: env.DEVICE_TOKEN,
+    secret: env.AUTH_JWT_SECRET,
+    apiUrl,
+    deviceId,
+    tokenId: values["token-id"] ?? SIMULATOR_TOKEN_ID,
+  });
+  const profile: ActivityProfileName = "mixed";
+  return { label: `기기 ${deviceId}`, profile, api: createApiClient({ baseUrl: apiUrl, deviceId, token: token.token, fetch: realFetch }) };
+}
+
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (!command || command === "--help" || command === "help") {
@@ -105,7 +125,7 @@ async function main(argv: string[]): Promise<number> {
     }
     return 0;
   }
-  if (command !== "fall" && command !== "heartbeat") {
+  if (command !== "fall" && command !== "heartbeat" && command !== "activity") {
     console.error(`알 수 없는 명령입니다: ${command}\n\n${USAGE}`);
     return 2;
   }
@@ -129,6 +149,29 @@ async function main(argv: string[]): Promise<number> {
   process.once("SIGINT", () => abort.abort());
   const log = (line: string) => console.log(line);
   const clock = systemClock;
+
+  if (command === "activity") {
+    const hours = numberOption("hours", values.hours, DEFAULT_ACTIVITY_HOURS, 1);
+    if (!Number.isInteger(hours) || hours > MAX_ACTIVITY_HOURS) {
+      throw new SimulatorError(`--hours 값을 확인해 주세요 (1~${MAX_ACTIVITY_HOURS}의 정수)`);
+    }
+    if (values["all-seed-devices"]) {
+      console.error(`activity는 기본으로 시드 기기에 보내므로 --all-seed-devices를 쓰지 않습니다\n\n${USAGE}`);
+      return 2;
+    }
+    // 기기를 정하는 옵션이 없으면 시드의 안방·거실 두 대에 각자 로컬 토큰으로 보냅니다(카메라 위치가 둘로 보이게).
+    const isSingle = conflictingOptions(values).length > 0 || Boolean(env.DEVICE_TOKEN);
+    const targets = isSingle
+      ? [singleActivityTarget(values, env, apiUrl)]
+      : ACTIVITY_SEED_DEVICES.map((device) => {
+          const token = resolveDeviceToken({ tokenArgument: undefined, tokenEnvironment: undefined, secret: env.AUTH_JWT_SECRET, apiUrl, deviceId: device.deviceId, tokenId: device.tokenId });
+          return { label: device.label, profile: device.profile, api: createApiClient({ baseUrl: apiUrl, deviceId: device.deviceId, token: token.token, fetch: realFetch }) };
+        });
+    log(`활동 요약 지난 ${hours}시간분을 ${apiUrl}로 보냅니다 (${targets.map((target) => target.label).join("·")}, 토큰은 ${isSingle ? "받은 값 또는 로컬" : "로컬"}에서)`);
+    const result = await runActivityBatches({ clock, log, signal: abort.signal }, targets, { hours, configVersion: values["config-version"] });
+    log(`끝: 보냄 ${result.sent}개, 실패 ${result.failed}개`);
+    return result.failed > 0 ? 1 : 0;
+  }
 
   if (values["all-seed-devices"]) {
     if (command !== "heartbeat") {

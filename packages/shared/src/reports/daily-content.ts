@@ -1,10 +1,13 @@
 import type { AnomalyCode, DailyReportContent, DailyReportLlmOutput } from "@ai-care/contracts";
-import { NO_RECORD } from "@ai-care/contracts";
+import { ActivityBucket, NO_RECORD } from "@ai-care/contracts";
+import { z } from "zod";
 import { kstIsoString } from "./incident-handling.js";
 import { detectAnomalies, type AnomalyIncident, type AnomalyVisitLog, type DetectedAnomaly } from "./anomalies.js";
 
 // 일일 리포트 본문 `reports.content` 만들기 (명세 06장 8-1, 04 F-RPT-01 보고서 구성). 코드가 채우는 부분과 AI가 채우는 부분을 나눕니다.
-// 중간발표 범위: 활동 요약(구성 3)·카메라 가동률은 자료가 없어 비워 두고 종합 상태의 `activity`를 `NO_RECORD`로 둡니다. 보호자용(`guardian`)은 #140이 채웁니다.
+// 활동 요약(구성 3)은 자세별 시간만, 머리말(구성 0) "어디서"는 사람이 보인 카메라의 위치 목록만 `activity_batches`로 채웁니다(#380).
+// 카메라별 활동 시간·가동률(`byCamera`), 시간대별 활동량(`hourly`), 평소 대비(`baseline`)는 비워 둡니다.
+// 종합 상태의 `activity`는 값 목록이 명세에 없어 `NO_RECORD`로 둡니다. 보호자용(`guardian`)은 #140이 채웁니다.
 
 export interface DailyVisitLog extends AnomalyVisitLog {
   serviceType: string | null;
@@ -20,11 +23,118 @@ export interface DailyIncident extends AnomalyIncident {
   reportId: string | null;
 }
 
+/** 그날에 걸친 활동 요약 1시간 묶음 한 개(`activity_batches` 행)와 그 카메라의 표시 이름. */
+export interface DailyActivityBatch {
+  deviceId: string;
+  cameraLabel: string;
+  hourStart: Date;
+  /** DB의 JSON 그대로. 형식이 맞지 않는 묶음은 집계에서 뺍니다. */
+  buckets: unknown;
+}
+
 export interface DailyReportInput {
   date: string;
   recipientName: string;
   visitLogs: readonly DailyVisitLog[];
   incidents: readonly DailyIncident[];
+  /** 없으면 활동 요약은 0분, "어디서"는 빈 목록입니다. */
+  activityBatches?: readonly DailyActivityBatch[];
+}
+
+export interface ActivitySummary {
+  postureMinutes: DailyReportContent["activity"]["postureMinutes"];
+  /** 사람이 보인 카메라의 표시 이름. 사람이 보인 분이 많은 순서입니다. */
+  where: string[];
+}
+
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const Buckets = z.array(ActivityBucket);
+
+const SEC_PER_MINUTE = 60;
+
+/**
+ * 1분 칸이 60초를 넘지 않게 자릅니다. 서버가 받을 때 막지만(#386 검토 1), 그 전에 저장된 값이나 잘못 들어온 값이
+ * 보고서 시간을 부풀리지 않게 합니다. 서 있음 → 앉음 → 누움 → 화면에 없음 순서로 남은 초만큼만 셉니다.
+ */
+function clampBucket(bucket: ActivityBucket): ActivityBucket {
+  let left = SEC_PER_MINUTE;
+  const take = (value: number) => {
+    const used = Math.min(value, left);
+    left -= used;
+    return used;
+  };
+  const standingSec = take(bucket.standingSec);
+  const sittingSec = take(bucket.sittingSec);
+  const lyingSec = take(bucket.lyingSec);
+  const absentSec = take(bucket.absentSec);
+  return { standingSec, sittingSec, lyingSec, absentSec, activityIndex: bucket.activityIndex };
+}
+
+const visibleSec = (bucket: ActivityBucket): number => bucket.standingSec + bucket.sittingSec + bucket.lyingSec;
+
+/**
+ * 활동 요약 묶음을 한국 시간 그날(00:00~24:00)의 자세별 시간과 카메라 위치 목록으로 모읍니다(명세 03 F-DET-06 3번).
+ * 같은 1분을 여러 카메라가 봤으면 사람이 보인 시간(서 있음+앉음+누움)이 가장 긴 카메라 1대의 값만 그 1분의 자세 시간으로 씁니다.
+ * 그 1분은 그 카메라의 활동 시간입니다. 어느 카메라에도 사람이 보이지 않은 1분은 "화면에 없음"만 늘어납니다.
+ * 시간이 같으면 기기 번호 순서로 앞의 카메라를 고릅니다(같은 입력이면 같은 결과). 자료가 없는 1분은 어느 쪽에도 넣지 않습니다.
+ */
+export function summarizeActivity(date: string, batches: readonly DailyActivityBatch[]): ActivitySummary {
+  const dayStart = new Date(`${date}T00:00:00+09:00`).getTime();
+  const dayEnd = dayStart + DAY_MS;
+  /** 1분(분 단위 시각) → 카메라별 칸. 같은 카메라의 같은 1분이 두 번 오면 처음 것만 씁니다. */
+  const minutes = new Map<number, Map<string, ActivityBucket>>();
+  const labels = new Map<string, string>();
+  for (const batch of batches) {
+    const parsed = Buckets.safeParse(batch.buckets);
+    if (!parsed.success) {
+      continue;
+    }
+    labels.set(batch.deviceId, batch.cameraLabel);
+    parsed.data.forEach((bucket, index) => {
+      const at = Math.floor(batch.hourStart.getTime() / MINUTE_MS) * MINUTE_MS + index * MINUTE_MS;
+      if (at < dayStart || at >= dayEnd) {
+        return;
+      }
+      const byCamera = minutes.get(at) ?? new Map<string, ActivityBucket>();
+      if (!byCamera.has(batch.deviceId)) {
+        byCamera.set(batch.deviceId, clampBucket(bucket));
+      }
+      minutes.set(at, byCamera);
+    });
+  }
+
+  const sec = { standing: 0, sitting: 0, lying: 0, absent: 0 };
+  const activeMinutes = new Map<string, number>();
+  for (const byCamera of minutes.values()) {
+    let chosen: [string, ActivityBucket] | null = null;
+    for (const entry of [...byCamera.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      if (chosen === null || visibleSec(entry[1]) > visibleSec(chosen[1])) {
+        chosen = entry;
+      }
+    }
+    if (chosen === null) {
+      continue;
+    }
+    const [deviceId, bucket] = chosen;
+    sec.standing += bucket.standingSec;
+    sec.sitting += bucket.sittingSec;
+    sec.lying += bucket.lyingSec;
+    sec.absent += bucket.absentSec;
+    if (visibleSec(bucket) > 0) {
+      activeMinutes.set(deviceId, (activeMinutes.get(deviceId) ?? 0) + 1);
+    }
+  }
+
+  const toMinutes = (value: number) => Math.round(value / SEC_PER_MINUTE);
+  const where = [...activeMinutes.entries()]
+    .sort(([a, am], [b, bm]) => bm - am || a.localeCompare(b))
+    .map(([deviceId]) => labels.get(deviceId) as string)
+    .filter((label, index, all) => all.indexOf(label) === index);
+  return {
+    postureMinutes: { standing: toMinutes(sec.standing), sitting: toMinutes(sec.sitting), lying: toMinutes(sec.lying), absent: toMinutes(sec.absent) },
+    where,
+  };
 }
 
 export const SERVICE_NAMES: Record<string, string> = {
@@ -93,12 +203,13 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
     }
   }
   const services = [...new Set(visitLogs.map((log) => serviceNameOf(log.serviceType)))];
+  const activity = summarizeActivity(date, input.activityBatches ?? []);
 
   const content: DailyReportContent = {
     header: {
       who: input.recipientName,
       when: date,
-      where: [],
+      where: activity.where,
       what: `일일 케어 리포트 (안부확인 ${visitLogs.length}건, 사건 ${incidents.length}건)`,
       how: services.length > 0 ? services.join(", ") : "안부확인 기록 없음",
       why: "그날 확정된 안부확인 기록과 당일 사건을 모아 검토할 수 있게 정리합니다.",
@@ -107,7 +218,7 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
       ? { text: restore(ai.summaryLine.trim()), source: "AI" }
       : { text: "AI 요약을 만들지 못했습니다. 아래 기록을 직접 확인해 주세요.", source: "AUTO" },
     overallStatus: overallStatus(visitLogs),
-    activity: { postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, byCamera: [], hourly: [], baseline: null },
+    activity: { postureMinutes: activity.postureMinutes, byCamera: [], hourly: [], baseline: null },
     visitLogs: visitLogs.map((log) => {
       const aiText = aiSummaries.get(log.id);
       const memo = log.memo?.trim();

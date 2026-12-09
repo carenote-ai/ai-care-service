@@ -1,23 +1,24 @@
 import { ReportGeneratePayload } from "@ai-care/contracts";
-import { and, asc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
 import * as schema from "../db/schema/index.js";
 import type { LlmClient } from "../documents/llm.js";
 import { containsAnyName, maskLabeledNames, replaceNames, restoreNames, type NameAlias } from "../documents/pseudonymize.js";
 import type { Logger } from "../logger.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
-import { buildDailyReportContent, type DailyIncident, type DailyVisitLog } from "./daily-content.js";
+import { buildDailyReportContent, type DailyActivityBatch, type DailyIncident, type DailyVisitLog } from "./daily-content.js";
 import { decideIncidentHandling } from "./incident-handling.js";
 import { buildDailyReportUserPrompt, DAILY_REPORT_PROMPT_VERSION, generateDailyReportText } from "./prompt.js";
 
 // `REPORT_GENERATE`(일일) 처리 (명세 04 F-RPT-01, 이슈 #116 중간발표 범위 2~5번).
-// 순서: 그날의 `CONFIRMED` 안부확인과 당일 사건을 읽음(둘 다 없으면 만들지 않음) → `GENERATING` 행(같은 날짜가 이미 있으면 건너뜀) →
+// 순서: 그날의 `CONFIRMED` 안부확인, 당일 사건, 활동 요약 묶음(#380)을 읽음(셋 다 없으면 만들지 않음, F-RPT-01 3번) → `GENERATING` 행(같은 날짜가 이미 있으면 건너뜀) →
 // 이름을 가명으로 바꿔 LLM 한 번(실패하면 한 번 더) → 코드가 채운 부분과 합쳐 `PENDING_REVIEW`. LLM이 끝내 실패하면 `ai_status='FAILED'`와 `AI_GENERATION_FAILED`로 코드가 채운 부분만 둡니다.
 // 정해진 시각 실행(#153)·`REPORT_PENDING` 알림(#85)·입력 변경 처리·보호자용(#140)은 이 범위가 아닙니다.
 
-const { emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } = schema;
+const { activityBatches, devices, emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } = schema;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 export type DailyReportOutcome =
   | { kind: "SKIP"; reason: "NOT_DAILY" | "NO_RECIPIENT" | "EXISTS" | "NO_INPUT" }
@@ -95,8 +96,22 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       .from(incidents)
       .where(and(eq(incidents.recipientId, recipientId), gte(incidents.detectedAt, dayStart), lt(incidents.detectedAt, new Date(dayStart.getTime() + DAY_MS))))
       .orderBy(asc(incidents.detectedAt));
-    if (logRows.length === 0 && incidentRows.length === 0) {
-      logger.info("안부확인·사건이 없는 날이라 보고서를 만들지 않음", { traceId: message.traceId, date });
+    // 활동 요약은 1시간 묶음이라 전날 23시대에 시작해 그날 0시를 넘는 묶음도 읽고, 그날 안의 1분만 셉니다(`summarizeActivity`).
+    // 폐기된 기기의 묶음도 그날 기록이므로 셉니다.
+    const batchRows: DailyActivityBatch[] = await db
+      .select({ deviceId: activityBatches.deviceId, cameraLabel: devices.label, hourStart: activityBatches.hourStart, buckets: activityBatches.buckets })
+      .from(activityBatches)
+      .innerJoin(devices, eq(devices.id, activityBatches.deviceId))
+      .where(
+        and(
+          eq(activityBatches.recipientId, recipientId),
+          gt(activityBatches.hourStart, new Date(dayStart.getTime() - HOUR_MS)),
+          lt(activityBatches.hourStart, new Date(dayStart.getTime() + DAY_MS)),
+        ),
+      )
+      .orderBy(asc(activityBatches.hourStart), asc(activityBatches.deviceId));
+    if (logRows.length === 0 && incidentRows.length === 0 && batchRows.length === 0) {
+      logger.info("안부확인·사건·활동 요약이 없는 날이라 보고서를 만들지 않음", { traceId: message.traceId, date });
       return { kind: "SKIP", reason: "NO_INPUT" };
     }
     const incidentIds = incidentRows.map((row) => row.id);
@@ -154,6 +169,7 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
         }),
         reportId: incidentReports.find((entry) => entry.incidentId === row.id)?.id ?? null,
       })) satisfies DailyIncident[],
+      activityBatches: batchRows,
     };
     const started = Date.now();
     // 대상자는 "대상자A", 안부확인을 쓴 생활지원사는 이름마다 "지원사A", "지원사B"…로 바꿉니다.
