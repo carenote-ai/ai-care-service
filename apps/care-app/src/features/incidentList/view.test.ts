@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IncidentListItem } from "../../api/index.js";
 import { DEFAULT_FILTERS, activeFilterCount, periodFrom, toKstIso, toListQuery } from "./filters.js";
 import { stepLabel } from "../incident/view.js";
-import { actionText, dedupeById, emergencyCallBadge, groupIncidents, isResponding, outcomeText } from "./view.js";
+import { STATUS_LABEL, actionText, dedupeById, emergencyCallBadge, groupIncidents, isResponding, outcomeText, statusText } from "./view.js";
 
 const NOW = Date.parse("2026-12-08T05:00:00Z"); // KST 14:00
 
@@ -86,6 +86,44 @@ describe("사건 목록 거르기", () => {
   it("거르기 개수는 전체가 아닌 것만 센다", () => {
     expect(activeFilterCount(DEFAULT_FILTERS)).toBe(0);
     expect(activeFilterCount({ status: "RESOLVED", type: "ALL", period: "WEEK", recipientId: null })).toBe(2);
+  });
+});
+
+describe("줄의 상태 글자(이슈 392)", () => {
+  it("ESCALATED_119 + 접수 미확인이면 상태 글자와 배지가 모두 '119 접수 확인 필요'", () => {
+    const row = item("a", { status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE", isAccepted: false } });
+    expect(statusText(row)).toBe("119 접수 확인 필요");
+    expect(emergencyCallBadge(row)).toBe("119 접수 확인 필요");
+  });
+
+  it("ESCALATED_119 + 접수 확인이면 상태 글자와 배지가 모두 '119 신고됨'", () => {
+    const row = item("b", { status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE", isAccepted: true } });
+    expect(statusText(row)).toBe("119 신고됨");
+    expect(emergencyCallBadge(row)).toBe("119 신고됨");
+  });
+
+  it("ESCALATED_119 + 접수 기록 없음(null)이면 '119 신고됨'이고 배지는 없다", () => {
+    const row = item("c", { status: "ESCALATED_119", emergencyCall: null });
+    expect(statusText(row)).toBe("119 신고됨");
+    expect(emergencyCallBadge(row)).toBeNull();
+  });
+
+  it("ESCALATED_119가 아닌 상태는 접수 여부와 상관없이 지금 글자 그대로", () => {
+    const statuses = ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING", "RESOLVED", "DISMISSED"] as const;
+    for (const status of statuses) {
+      for (const emergencyCall of [null, { trigger: "NO_RESPONSE" as const, isAccepted: false }, { trigger: "MANUAL" as const, isAccepted: true }]) {
+        expect(statusText(item("d", { status, emergencyCall }))).toBe(STATUS_LABEL[status]);
+      }
+    }
+    expect(STATUS_LABEL).toMatchObject({ NOTIFYING_1ST: "1차 알림 중", NOTIFYING_2ND: "2차 알림 중", RECOVERY_PENDING: "회복 확인 대기", RESOLVED: "조치 완료", DISMISSED: "오탐 종료", ESCALATED_119: "119 신고됨" });
+  });
+
+  it("상태 글자도 사건 화면(ST-020) 단계 배지와 같은 글자다(접수 기록이 있을 때)", () => {
+    for (const isAccepted of [true, false]) {
+      const emergencyCall = { trigger: "NO_RESPONSE" as const, isAccepted };
+      const detail = { status: "ESCALATED_119", chain: { step: 2 }, emergencyCall } as unknown as Parameters<typeof stepLabel>[0];
+      expect(statusText(item("e", { status: "ESCALATED_119", emergencyCall }))).toBe(stepLabel(detail));
+    }
   });
 });
 
