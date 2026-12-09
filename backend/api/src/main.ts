@@ -118,6 +118,10 @@ const app = await buildApp({
   auth: env.AUTH_JWT_SECRET
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
     : undefined,
+  // 담당자 가입 신청·승인·반려(#86). 전화번호 `_enc` 암호화와 로그인 서명 키가 있을 때만 엽니다. 승인 알림은 아웃박스로 보냅니다.
+  signup: env.AUTH_JWT_SECRET && cipher ? { db: database.db, cipher, outbox: queue.outbox, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
+  agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
       ? {

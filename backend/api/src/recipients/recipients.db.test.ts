@@ -837,7 +837,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const ids = (res.body.data as Array<{ id: string }>).map((u) => u.id);
       expect(ids).toContain(worker.id);
       for (const excluded of [suspended.id, deleted.id, foreign.id]) expect(ids).not.toContain(excluded);
-      expect(Object.keys(res.body.data[0]).sort()).toEqual(["agencyId", "id", "name", "role", "status"]);
+      expect(Object.keys(res.body.data[0]).sort()).toEqual(["agencyId", "appliedAt", "id", "name", "role", "status"]);
       expect(res.raw).not.toContain("010-0000-0000");
       expect((await req("GET", "/users?status=ACTIVE", tokenOf(worker.id, "CARE_WORKER"))).status).toBe(403);
       expect((await req("GET", "/users?status=NOPE", token)).status).toBe(400);

@@ -6,7 +6,7 @@ import type { Logger } from "../logger.js";
 import { type EmergencyAuditAction, isEmergencyAuditAction } from "./actions.js";
 import { type AuditEntryInput, type AuditLog, AuditInputError, toAuditRow } from "./log.js";
 
-// 비상 기록 (명세 02 F-OPS-05, 이슈 #81 할 일 4번). 비상 기록 규칙은 "보안 확인 전"입니다(회의1202 30번).
+// 비상 기록 (명세 02 F-OPS-05, 이슈 #81 할 일 4번). 비상 기록 규칙은 보안 확인 12/9(#308 S12)입니다(회의1202 30번).
 //
 // 사건 대응 화면(`ST-020`)의 주소·전화번호·실시간 열람은 "권한 검사 → 주소 복호화 → 감사 로그 저장" 순입니다.
 // 감사 로그 저장을 한 번 시도해 제한 시간 안에 되지 않으면 서버 로그에 `AUDIT_FALLBACK` 한 줄을 남기고 결과를 돌려줍니다.

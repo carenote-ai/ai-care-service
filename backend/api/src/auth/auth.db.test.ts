@@ -704,7 +704,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     ]);
 
     const workerMe = (await me((await loginOk(worker.loginId)).body.data.accessToken)).json().data;
-    expect(Object.keys(workerMe).sort()).toEqual(["agencyName", "hasAlertAssignment", "id", "mustChangePassword", "name", "role", "status"]);
+    expect(Object.keys(workerMe).sort()).toEqual(["agencyName", "hasAlertAssignment", "id", "mustChangePassword", "name", "rejectedReason", "role", "status"]);
     expect(Me.safeParse(workerMe).success).toBe(true);
     expect(workerMe).toEqual({
       id: worker.id,
@@ -714,6 +714,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
       agencyName: "테스트 기관",
       hasAlertAssignment: true,
       mustChangePassword: false,
+      rejectedReason: null,
     });
     const noAlertMe = (await me((await loginOk(noAlert.loginId)).body.data.accessToken)).json().data;
     expect(noAlertMe.hasAlertAssignment).toBe(false);

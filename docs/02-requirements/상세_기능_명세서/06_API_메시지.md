@@ -156,6 +156,8 @@
 | GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값 |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
 | POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
+| GET | `/mock-fall-targets` | AD | F-ADM-05 | 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기 (3-11). v0.19 `[제안]` |
+| POST | `/mock-falls` | AD | F-ADM-05 | 모의 낙상 보내기. 요청 `deviceId`, `scenario`(`MockFallScenario`). 201과 만든 사건. 403 `MOCK_FALL_DISABLED`, 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`·`MOCK_FALL_INCIDENT_IN_PROGRESS` (3-11). v0.19 `[제안]` (보안 확인 전) |
 | GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
 
 ### 2-7. 보고서 챗봇
@@ -421,6 +423,45 @@
 - 응답에 대상자 이름·주소를 넣지 않습니다.
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
 
+### 3-11. 모의 낙상 `GET /mock-fall-targets`, `POST /mock-falls` (v0.19)
+
+관리자 모의 낙상(2장 F-ADM-05)의 API입니다. v0.19 `[제안]` (부록 B 297번. 권한 범위는 보안 확인 전)
+
+```json
+// GET /mock-fall-targets
+{
+  "data": {
+    "enabled": true,
+    "devices": [
+      { "deviceId": "50000000-0000-4000-8000-000000000003", "label": "시뮬레이터", "recipientCode": "TEST-S01", "activeIncidentId": null }
+    ]
+  },
+  "meta": { "traceId": "…" }
+}
+```
+
+- `enabled`는 환경변수 `MOCK_FALL_ENABLED`가 `true`인지입니다. 거짓이면 `devices`는 빈 배열입니다.
+- `devices`는 대상 기기(시뮬레이터 기기, "데모 모드 허용" 켜짐, 기기·대상자 `ACTIVE`)만입니다. `activeIncidentId`는 그 대상자의 끝나지 않은 사건 ID이고 없으면 `null`입니다. 대상자 이름은 넣지 않고 대상자 번호만 넣습니다.
+
+```json
+// POST /mock-falls
+{ "deviceId": "50000000-0000-4000-8000-000000000003", "scenario": "LYING" }
+
+// 201
+{
+  "data": { "incidentId": "…", "displayNo": "FALL-20261212-0001", "scenario": "LYING", "status": "NOTIFYING_1ST" },
+  "meta": { "traceId": "…" }
+}
+```
+
+- 서버 처리 순서: 역할 확인(관리자) → 스위치 확인 → 대상 기기 확인 → 끝나지 않은 사건 확인 → 낙상 이벤트를 만들어 기기 이벤트 처리 함수에 넣음 → 사건에 모의 표시 저장 → 감사 로그. 사건 행과 모의 표시는 같은 트랜잭션에서 저장합니다(모의 표시는 기기 이벤트 처리 함수에 서버 안에서만 쓰는 인자로 넘김). 모의 표시 없이 사건만 남으면 실제 낙상처럼 "상태를 볼 수 없음"으로 가기 때문입니다. 추적 ID는 이 요청에서 처음 만들고 사건과 감사 로그에 같은 값을 씁니다.
+- `scenario`는 필수이고 `LYING`·`RECOVER`만 받습니다. 다른 값이거나 `deviceId`가 UUID 형식이 아니면 400 `VALIDATION_FAILED`입니다.
+- 없는 기기도 대상이 아닌 기기와 같이 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`로 답합니다. 404를 따로 두면 대상 기기 여부가 드러나기 때문입니다.
+- `receive()`가 새 사건을 만들지 않고 기존 사건에 병합하면(`merged: true`. 버튼을 두 번 빨리 눌러 두 요청이 모두 끝나지 않은 사건 확인을 통과한 경우) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`(`details.incidentId`는 병합된 사건)로 답하고, 모의 표시는 쓰지 않으며, 감사 로그는 `FAILURE`입니다. 모의 표시는 새로 만든 사건에만 씁니다. 끝나지 않은 사건 확인은 `receive()`의 대상자 잠금 밖에서 하므로 이 경우가 생길 수 있습니다.
+- 응답에 기기 토큰, 토큰 ID, 서명 비밀값, 만든 특징값·좌표를 넣지 않습니다.
+- 같은 요청을 두 번 보내면 두 번째는 첫 사건이 끝나지 않았으므로(또는 위의 병합으로) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`입니다. 따로 중복 방지 키를 두지 않습니다.
+- 관리자에게 주는 사건 목록(`GET /incidents`)의 한 줄과 사건 상세에 `mockFall`(`{ "scenario": "LYING", "requestedBy": "<관리자 users.id>" }`, 모의 사건이 아니면 `null`)을 더합니다. `AD-060`의 "모의 낙상" 배지에 씁니다. 담당자·보호자 응답에는 넣지 않고, 기존 `isTest`로 "테스트" 배지만 보입니다.
+
 ## 4. SQS 메시지
 
 공통 봉투(메시지 ID, `type`, `version`, `idempotencyKey`, `traceId`, `incidentId`, `createdAt`, `payload`)는 공통 규약 6-1과 같습니다. `payload`에는 개인정보를 넣지 않고 ID만 넣습니다. `[확정]`
@@ -535,7 +576,7 @@
   },
   "visitLogs": [ { "visitLogId": "v-77…", "serviceName": "안전지원-안부확인-전화 안부확인", "startTime": "10:02", "endTime": "10:12", "durationMin": 10, "workSummary": { "text": "…", "source": "AI" } } ],
   "anomalies": [ { "code": "MEDICATION_MISSED", "at": "10:02", "refType": "VISIT_LOG", "refId": "v-77…", "text": "…" } ],
-  "incidents": [ { "incidentId": "b0a7…", "displayNo": "FALL-20261207-0002", "type": "FALL", "outcome": "FALSE_ALARM", "reportId": null, "detectedAt": "2026-12-07T14:57:00+09:00", "status": "RESOLVED", "handling": "FALSE_ALARM" } ],
+  "incidents": [ { "incidentId": "b0a7…", "displayNo": "FALL-20261207-0002", "type": "FALL", "outcome": "FALSE_ALARM", "reportId": null, "detectedAt": "2026-12-07T14:57:00+09:00", "status": "DISMISSED", "handling": "FALSE_ALARM" } ],
   "recommendations": [ { "text": "…", "basis": ["v-77…"] } ],
   "guardian": { "summaryLine": "…", "recommendations": ["…"] }
 }
@@ -623,6 +664,7 @@
 
 - 응답: `2xx`는 성공이고, 응답의 메시지 ID를 `emergency_calls.accept_no`에 저장합니다. `429`는 긴급 큐 가시성(30초) 안이면 `retry_after`만큼 쉬고 넘으면 실패로 처리하며(부록 B 94번), `5xx`와 타임아웃은 2초·5초 간격으로 3번까지 보냅니다. `401`, `403`, `404`는 바로 접수 실패입니다(F-ESC-07 4번).
 - 이름, 주소, 나이·성별, 전화번호는 메시지에 넣지 않습니다. 신고 내용은 `emergency_calls.payload_enc`에만 둡니다. (보안 확인 전)
+- 관리자 모의 낙상(F-ADM-05)으로 만든 사건이면 접수·정상 회복 메시지의 첫머리에 `[모의 낙상]`을 붙입니다. 실제 감지에서 온 신고와 채널에서 바로 구분하기 위해서입니다. 메시지의 다른 항목은 같습니다. v0.19 `[제안]` (부록 B 296번)
 - 웹훅 주소는 비밀값으로 주입하고 저장소와 로그에 넣지 않습니다. 운영 알림(F-NTF-05)과 다른 웹훅을 씁니다. (주소 관리 방법은 보안 확인 전)
 - 보낸 기록은 우리 DB의 `emergency_calls`에 남고, 관리자 화면(`AD-061`)은 이 기록을 보여 줍니다.
 - 접수 응답(접수 번호)을 받은 뒤에만 "119 신고됨"으로 표시합니다. 응답이 없으면 접수만 다시 시도하고 담당자·보호자에게 "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요"를 보냅니다(F-ESC-07). `[팀장 결정 12/3]` (33번)

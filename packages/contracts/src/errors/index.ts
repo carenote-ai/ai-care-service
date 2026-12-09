@@ -28,6 +28,7 @@ export const ERRORS = define({
   INCIDENT_ACTION_NOT_ALLOWED: { httpStatus: 403, message: "이 사건에 조치할 수 있는 담당자가 아닙니다." },
   LIVE_ACCESS_EXPIRED: { httpStatus: 403, message: "실시간 보기 시간이 끝났습니다." },
   CLIENT_VERSION_UNSUPPORTED: { httpStatus: 403, message: "앱을 최신 버전으로 업데이트해 주세요." },
+  MOCK_FALL_DISABLED: { httpStatus: 403, message: "이 환경에서는 모의 낙상을 보낼 수 없습니다." },
   // 404
   RESOURCE_NOT_FOUND: { httpStatus: 404, message: "요청한 대상을 찾을 수 없습니다." },
   // 409
@@ -52,6 +53,8 @@ export const ERRORS = define({
   LIVE_EXTEND_NOT_ALLOWED: { httpStatus: 409, message: "실시간 보기 시간을 더 늘릴 수 없습니다." },
   RECHECK_DATA_REJECTED: { httpStatus: 409, message: "재확인 자료를 받을 수 없습니다." },
   EVENT_TOO_OLD: { httpStatus: 409, message: "너무 오래된 감지 기록입니다." },
+  MOCK_FALL_DEVICE_NOT_ALLOWED: { httpStatus: 409, message: "모의 낙상을 보낼 수 없는 기기입니다." },
+  MOCK_FALL_INCIDENT_IN_PROGRESS: { httpStatus: 409, message: "끝나지 않은 사건이 있어 모의 낙상을 보낼 수 없습니다. 앞 사건을 먼저 끝내 주세요." },
   // 422
   REJECTION_REASON_REQUIRED: { httpStatus: 422, message: "반려 사유를 입력해 주세요." },
   // 429

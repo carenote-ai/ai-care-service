@@ -13,6 +13,7 @@ const UserCursor = z.object({ name: z.string(), id: z.string() });
 /**
  * `GET /users` (관리자, 명세 06장 2-1, F-RCP-03 1번). 배정 화면이 `status=ACTIVE`로 담당자 후보를 고릅니다.
  * 관리자 계정에 소속 기관이 있으면 같은 기관의 계정만, 없으면 전체입니다(P0는 기관 1곳, F-RCP-01).
+ * 가입 승인 화면(`AD-020`, #86)은 `status=PENDING`으로 승인 대기 목록을 받습니다.
  * 삭제된 계정은 빼고, 응답에는 전화번호·로그인 ID·이메일을 싣지 않습니다(허용 목록). 이름 순, 같으면 ID 순입니다.
  */
 export async function listUsers(
@@ -23,7 +24,7 @@ export async function listUsers(
   const [admin] = await db.select({ agencyId: users.agencyId }).from(users).where(eq(users.id, adminUserId)).limit(1);
   const after = query.cursor ? decodeCursor(query.cursor, UserCursor) : undefined;
   const rows = await db
-    .select({ id: users.id, name: users.name, role: users.role, status: users.status, agencyId: users.agencyId })
+    .select({ id: users.id, name: users.name, role: users.role, status: users.status, agencyId: users.agencyId, termsAgreedAt: users.termsAgreedAt })
     .from(users)
     .where(
       and(
@@ -38,7 +39,9 @@ export async function listUsers(
     .limit(query.limit + 1);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
-  return { items: page, nextCursor: rows.length > query.limit && last ? encodeCursor({ name: last.name, id: last.id }) : null };
+  // 신청 시각(`appliedAt`, #86)은 약관 동의 시각입니다. 가입과 재신청이 그때의 DB 시각으로 다시 씁니다.
+  const items = page.map(({ termsAgreedAt, ...row }) => ({ ...row, appliedAt: termsAgreedAt.toISOString() }));
+  return { items, nextCursor: rows.length > query.limit && last ? encodeCursor({ name: last.name, id: last.id }) : null };
 }
 
 /**
@@ -70,5 +73,7 @@ export async function getMe(db: DbExecutor, userId: string): Promise<Me> {
     agencyName: row.agencyName,
     hasAlertAssignment: await hasAlertAssignment(db, userId),
     mustChangePassword: row.mustChangePassword,
+    // 반려 사유는 `REJECTED`일 때만 보여 줍니다(`CM-030`, #86).
+    rejectedReason: row.status === "REJECTED" ? row.rejectedReason : null,
   };
 }
