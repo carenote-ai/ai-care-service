@@ -11,7 +11,7 @@ import { processQueueMessage } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
 import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-fixtures.js";
 import { createDocumentExtractHandler } from "./extract-handler.js";
-import { createFailingLlm, createMockLlm, type LlmClient, type LlmRequest } from "./llm.js";
+import { createFailingLlm, createMockLlm, createOpenAiLlm, type LlmClient, type LlmRequest } from "./llm.js";
 import { mockDocumentExtractResponder } from "./mock-extractor.js";
 import { createMemoryDocumentStorage, documentKeys } from "./storage.js";
 
@@ -64,6 +64,64 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
   }
 
   const mock = (seen: LlmRequest[] = []) => createMockLlm({ DOCUMENT_EXTRACT: (request) => (seen.push(request), mockDocumentExtractResponder(request)) });
+
+  /**
+   * LiteLLM 별칭 하나(`report`)가 실제 모델로 바뀌어 답하는 것을 흉내 낸 OpenAI 형식 클라이언트(#412).
+   * `answeredModel`이 `undefined`면 응답에 `model`이 없습니다. `answer`가 `null`이면 HTTP 500으로 실패합니다.
+   */
+  const routed = (answeredModel: string | undefined, answer: ((request: LlmRequest) => string) | null = mockDocumentExtractResponder) =>
+    createOpenAiLlm({
+      baseUrl: "http://litellm.test/v1",
+      model: "report",
+      timeoutSec: 5,
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        if (!answer) return new Response("down", { status: 500 });
+        const { messages } = JSON.parse(String(init.body)) as { messages: { content: string }[] };
+        const content = answer({ task: "DOCUMENT_EXTRACT", system: messages[0]!.content, user: messages[1]!.content });
+        return new Response(JSON.stringify({ ...(answeredModel === undefined ? {} : { model: answeredModel }), choices: [{ message: { content } }] }));
+      }) as unknown as typeof fetch,
+    });
+  const modelOf = async (documentId: string) => (await db.select({ modelName: documents.modelName }).from(documents).where(eq(documents.id, documentId)))[0]?.modelName;
+
+  describe("documents.model_name에는 실제로 답한 모델을 남긴다 (#412)", () => {
+    it("추출 성공: 응답의 model을 저장한다", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed("bedrock/amazon.nova-lite-v1:0"));
+      const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
+      expect(doc).toMatchObject({ status: "EXTRACTED", modelName: "bedrock/amazon.nova-lite-v1:0" });
+    });
+
+    it("추출 성공: 응답에 model이 없으면 설정값(LLM_MODEL)을 저장한다", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed(undefined));
+      expect(await modelOf(documentId)).toBe("report");
+    });
+
+    it("FAILED(형식 오류): 응답은 받았으므로 응답의 model을 저장한다", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed("hosted_vllm/qwen2.5-7b", () => "{\"record\":1}"));
+      const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
+      expect(doc).toMatchObject({ status: "FAILED", modelName: "hosted_vllm/qwen2.5-7b" });
+    });
+
+    it("FAILED(응답 없음): HTTP 오류로 응답을 못 받으면 설정값을 저장한다", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed("bedrock/amazon.nova-lite-v1:0", null));
+      const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
+      expect(doc).toMatchObject({ status: "FAILED", modelName: "report" });
+    });
+
+    it("FAILED(LLM 부르기 전): PDF를 못 읽으면 설정값, LLM이 꺼져 있으면 null이다", async () => {
+      const broken = new TextEncoder().encode("%PDF-1.4 깨진 파일");
+      const first = await upload("N01", broken);
+      await run(first.documentId, first.storage, routed("bedrock/amazon.nova-lite-v1:0"));
+      const [doc] = await db.select().from(documents).where(eq(documents.id, first.documentId));
+      expect(doc).toMatchObject({ status: "FAILED", modelName: "report" });
+      const second = await upload("N01", broken);
+      await run(second.documentId, second.storage, null);
+      expect(await modelOf(second.documentId)).toBeNull();
+    });
+  });
 
   it("N01을 올리면 EXTRACTED와 DRAFT 기록이 생기고 AI 추출값이 함께 저장된다", async () => {
     const { storage, documentId } = await upload("N01");

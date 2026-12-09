@@ -29,21 +29,27 @@ export function validateDailyReportOutput(raw: string): DailyReportLlmOutput | n
   return parsed.success && parsed.data.summaryLine.trim() !== "" ? parsed.data : null;
 }
 
-export type DailyReportGeneration = { ok: true; output: DailyReportLlmOutput } | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT" };
+/** `model`은 마지막으로 받은 응답의 실제 모델 이름이고, 응답을 한 번도 받지 못했으면 `null`입니다(이슈 #412). */
+export type DailyReportGeneration =
+  | { ok: true; output: DailyReportLlmOutput; model: string }
+  | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT"; model: string | null };
 
 /** 최대 두 번(처음 + 다시 한 번) 요청합니다. */
 export async function generateDailyReportText(llm: LlmClient, userPrompt: string): Promise<DailyReportGeneration> {
   let reason: "LLM_ERROR" | "INVALID_OUTPUT" = "LLM_ERROR";
+  let model: string | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const output = validateDailyReportOutput(await llm.complete({ task: "DAILY_REPORT", system: DAILY_REPORT_SYSTEM_PROMPT, user: userPrompt }));
+      const completion = await llm.complete({ task: "DAILY_REPORT", system: DAILY_REPORT_SYSTEM_PROMPT, user: userPrompt });
+      model = completion.model;
+      const output = validateDailyReportOutput(completion.content);
       if (output) {
-        return { ok: true, output };
+        return { ok: true, output, model };
       }
       reason = "INVALID_OUTPUT";
     } catch {
       reason = "LLM_ERROR";
     }
   }
-  return { ok: false, reason };
+  return { ok: false, reason, model };
 }

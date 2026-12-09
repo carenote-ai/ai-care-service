@@ -92,15 +92,24 @@ export function validateExtractionOutput(raw: string): LlmExtractionOutput | nul
   return parsed.success ? parsed.data : null;
 }
 
-export type ExtractionResult = { ok: true; output: LlmExtractionOutput } | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT" };
+/**
+ * `model`은 마지막으로 받은 응답의 실제 모델 이름입니다. 응답을 한 번도 받지 못했으면 `null`이고,
+ * 이때 호출한 쪽은 설정값(`llm.modelName`)을 남깁니다(이슈 #412).
+ */
+export type ExtractionResult =
+  | { ok: true; output: LlmExtractionOutput; model: string }
+  | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT"; model: string | null };
 
 /** 검증에 실패하면 한 번 더 요청합니다(명세 F-VLOG-03 6번). LLM 호출이 실패해도 한 번 더 합니다. */
 export async function extractWithRetry(llm: LlmClient, pseudonymizedText: string, attempts = 2): Promise<ExtractionResult> {
   let last: "LLM_ERROR" | "INVALID_OUTPUT" = "INVALID_OUTPUT";
+  let model: string | null = null;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     let raw: string;
     try {
-      raw = await llm.complete({ task: "DOCUMENT_EXTRACT", system: EXTRACTION_SYSTEM_PROMPT, user: buildExtractionUserPrompt(pseudonymizedText) });
+      const completion = await llm.complete({ task: "DOCUMENT_EXTRACT", system: EXTRACTION_SYSTEM_PROMPT, user: buildExtractionUserPrompt(pseudonymizedText) });
+      raw = completion.content;
+      model = completion.model;
     } catch (error) {
       void error;
       last = "LLM_ERROR";
@@ -108,9 +117,9 @@ export async function extractWithRetry(llm: LlmClient, pseudonymizedText: string
     }
     const output = validateExtractionOutput(raw);
     if (output) {
-      return { ok: true, output };
+      return { ok: true, output, model };
     }
     last = "INVALID_OUTPUT";
   }
-  return { ok: false, reason: last };
+  return { ok: false, reason: last, model };
 }

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
 import { activityBatches, devices, emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
-import { createFailingLlm, createMockLlm, type LlmClient, type LlmRequest } from "../documents/llm.js";
+import { createFailingLlm, createMockLlm, createOpenAiLlm, type LlmClient, type LlmRequest } from "../documents/llm.js";
 import { createLogger } from "../logger.js";
 import { processQueueMessage } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
@@ -253,6 +253,50 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
       expect(content.visitLogs[0]!.workSummary).toEqual({ text: "혼자 식사하심", source: "INPUT" });
       expect(content.overallStatus).toMatchObject({ health: "GOOD", meal: "CONFIRMED" });
     }
+  });
+
+  describe("reports.model_name에는 실제로 답한 모델을 남긴다 (#412)", () => {
+    /** LiteLLM 별칭 `report`가 실제 모델로 바뀌어 답하는 OpenAI 형식 응답. `answeredModel`이 `undefined`면 `model`이 없고, `answer`가 `null`이면 HTTP 500입니다. */
+    const routed = (answeredModel: string | undefined, answer: ((request: LlmRequest) => string) | null = mockDailyReportResponder) =>
+      createOpenAiLlm({
+        baseUrl: "http://litellm.test/v1",
+        model: "report",
+        timeoutSec: 5,
+        fetchImpl: (async (_url: string, init: RequestInit) => {
+          if (!answer) return new Response("down", { status: 500 });
+          const { messages } = JSON.parse(String(init.body)) as { messages: { content: string }[] };
+          const content = answer({ task: "DAILY_REPORT", system: messages[0]!.content, user: messages[1]!.content });
+          return new Response(JSON.stringify({ ...(answeredModel === undefined ? {} : { model: answeredModel }), choices: [{ message: { content } }] }));
+        }) as unknown as typeof fetch,
+      });
+
+    it("생성 성공: 응답의 model을 저장한다", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed("bedrock/amazon.nova-lite-v1:0"));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK", modelName: "bedrock/amazon.nova-lite-v1:0" }]);
+    });
+
+    it("생성 성공: 응답에 model이 없으면 설정값(LLM_MODEL)을 저장한다", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed(undefined));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK", modelName: "report" }]);
+    });
+
+    it("FAILED(형식 오류): 응답은 받았으므로 응답의 model을 저장한다", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed("anthropic/claude-haiku", () => "형식이 아닌 글"));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "FAILED", modelName: "anthropic/claude-haiku" }]);
+    });
+
+    it("FAILED(응답 없음): HTTP 오류로 응답을 못 받으면 설정값을 저장한다", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed("bedrock/amazon.nova-lite-v1:0", null));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "FAILED", modelName: "report" }]);
+    });
   });
 
   it("LLM이 형식에 맞지 않게 한 번 답하면 한 번 더 요청하고, 두 번 다 틀리면 실패로 끝난다", async () => {
