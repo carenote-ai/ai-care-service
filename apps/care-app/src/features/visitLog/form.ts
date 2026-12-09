@@ -12,6 +12,7 @@ import {
   type VisitLogDetail,
   type VisitLogRuleInput,
   type VisitLogSchemaResponse,
+  type VisitLogStatus,
 } from "@ai-care/contracts";
 import { ApiError } from "../../api/index.js";
 import { BOOLEAN_LABELS, CHOICE_LABELS, fieldLabel } from "./labels.js";
@@ -193,10 +194,14 @@ export function validateCreate(schema: VisitLogSchemaResponse, draft: VisitLogDr
   return problems;
 }
 
-/** 수정 전 검사. 서버(`PATCH`)처럼 형식을 본 뒤, 고친 뒤의 기록 전체를 조건 규칙으로 봅니다(날짜 범위는 보지 않음). */
-export function validateUpdate(schema: VisitLogSchemaResponse, draft: VisitLogDraft): FormProblem[] {
+/**
+ * 수정 전 검사. 서버(`PATCH`)와 같습니다: 형식을 먼저 보고, 확정(`CONFIRMED`)된 기록만 고친 뒤의 기록 전체를 조건 규칙으로 봅니다(날짜 범위는 보지 않음).
+ * 확인 전 추출 초안(`DRAFT`)은 덜 채운 기록을 받는 단계라 형식만 보고, 조건 규칙은 확인 완료(`CW-031`)에서 서버가 검사합니다(이슈 #400).
+ */
+export function validateUpdate(schema: VisitLogSchemaResponse, draft: VisitLogDraft, status: VisitLogStatus): FormProblem[] {
   const parsed = VisitLogUpdateRequest.safeParse(updateBodyOf(schema, draft));
   if (!parsed.success) return zodProblems(parsed.error.issues);
+  if (status !== "CONFIRMED") return [];
   return findVisitLogProblems(applyVisitLogDefaults({ ...requestFieldsOf(schema, draft), ...parsed.data }));
 }
 

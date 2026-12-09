@@ -2,7 +2,7 @@ import { Badge, formatKstDateTime } from "@ai-care/ui";
 import { Link } from "react-router-dom";
 import type { IncidentListItem } from "../../api/index.js";
 import { TYPE_LABEL } from "../../features/incident/view.js";
-import { STATUS_LABEL, actionText, cameraText, emergencyCallBadge, outcomeText } from "../../features/incidentList/view.js";
+import { actionText, cameraText, emergencyCallBadge, outcomeText, statusText } from "../../features/incidentList/view.js";
 import { ROUTES } from "../../routes.js";
 
 export type RowKind = "ACTIVE" | "RESPONDING" | "PAST";
@@ -43,7 +43,7 @@ export function IncidentRow({ item, kind }: IncidentRowProps) {
           {formatKstDateTime(item.detectedAt)} · {cameraText(item)}
         </span>
         <span className="text-meta text-fg-subtle">
-          {STATUS_LABEL[item.status]} · {actionText(item)}
+          {statusText(item)} · {actionText(item)}
           {outcome ? ` · 결과 ${outcome}` : ""}
         </span>
       </Link>

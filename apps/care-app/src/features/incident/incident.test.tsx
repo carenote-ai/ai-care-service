@@ -372,7 +372,8 @@ describe("열람(READ) 보고", () => {
   });
 
   it("알림 ID를 모르는 채(주소로 바로 들어옴) 열면 보내지 않는다", async () => {
-    const { server } = await openIncident(INCIDENT_SCENARIOS.active);
+    // 이 담당자에게 간 체인 알림이 없어 사건 상세의 myNotification도 null이다(mock 기본은 알림을 받은 1차 담당자, #405).
+    const { server } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: false });
     await respond();
     await new Promise((r) => setTimeout(r, 50));
     expect(server.notificationEvents).toEqual([]);
