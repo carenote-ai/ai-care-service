@@ -2,8 +2,9 @@
 import { buildVisitLogSchemaResponse } from "@ai-care/contracts";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, renderApp, router, type Harness } from "../../testing/renderApp.js";
-import { createBodyOf, emptyDraft, todayKst, validateCreate } from "./form.js";
+import { createMemoryCookieJar, createMockServer } from "../../mocks/mockServer.js";
+import { TEST_MOCK, createHarness, renderApp, router, type Harness } from "../../testing/renderApp.js";
+import { createBodyOf, emptyDraft, todayKst, validateCreate, validateUpdate } from "./form.js";
 
 afterEach(cleanup);
 
@@ -24,8 +25,8 @@ const group = (name: string | RegExp) => screen.getByRole("radiogroup", { name }
 const pick = (groupName: string | RegExp, option: string) => fireEvent.click(within(group(groupName)).getByRole("radio", { name: option }));
 const typeIn = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-async function openForm(loginId = "TEST-S01") {
-  const view = await login(loginId);
+async function openForm(loginId = "TEST-S01", harness?: Harness) {
+  const view = await login(loginId, harness);
   await go("/cw/visit-logs/new");
   await screen.findByRole("heading", { name: "안부확인 입력" });
   await screen.findByRole("radiogroup", { name: /^제공 형태/ });
@@ -165,9 +166,26 @@ describe("CW-020 안부확인 입력", () => {
   });
 });
 
+/** 중복 선택 뒤 다시 보내는 요청(`duplicateResolution`이 있는 `POST /visit-logs`)만 실패시키는 서버. `fault.mode`로 실패 종류를 바꿉니다. */
+function createFlakyResendHarness() {
+  const cookieJar = createMemoryCookieJar();
+  const server = createMockServer({ ...TEST_MOCK, cookieJar });
+  const fault: { mode: "NONE" | "VALIDATION" | "FORBIDDEN" | "NETWORK" } = { mode: "NONE" };
+  const errorBody = (status: number, code: string, message: string, details: unknown) =>
+    new Response(JSON.stringify({ error: { code, message, details, traceId: "trace-test" } }), { status, headers: { "Content-Type": "application/json" } });
+  const flaky: typeof fetch = async (input, init) => {
+    const isResend = init?.method === "POST" && String(input).endsWith("/visit-logs") && /"duplicateResolution":"/.test(String(init.body ?? ""));
+    if (isResend && fault.mode === "NETWORK") throw new TypeError("network down");
+    if (isResend && fault.mode === "VALIDATION") return errorBody(400, "VALIDATION_FAILED", "입력값을 확인해 주세요.", { fields: [{ field: "memo", reason: "too_big" }] });
+    if (isResend && fault.mode === "FORBIDDEN") return errorBody(403, "RECIPIENT_NOT_ASSIGNED", "이 대상자는 담당하지 않습니다.", null);
+    return server.fetch(input, init);
+  };
+  return { harness: createHarness({ cookieJar, server, fetch: flaky }), fault };
+}
+
 describe("CW-021 중복 기록 선택", () => {
-  async function saveDuplicate() {
-    const view = await openForm();
+  async function saveDuplicate(harness?: Harness) {
+    const view = await openForm("TEST-S01", harness);
     fillVisit("홍○○");
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
@@ -208,6 +226,111 @@ describe("CW-021 중복 기록 선택", () => {
     expect(sameDay).toHaveLength(2);
     const sent = posts(view.harness);
     expect(sent).toHaveLength(2);
+  });
+});
+
+describe("CW-021 재전송 실패(이슈 400)", () => {
+  const cases = [
+    { name: "400(서버 검증 실패)", mode: "VALIDATION", message: "입력값을 확인해 주세요." },
+    { name: "403(권한 없음)", mode: "FORBIDDEN", message: "이 대상자는 담당하지 않습니다." },
+    { name: "네트워크 오류", mode: "NETWORK", message: "서버에 연결할 수 없습니다." },
+  ] as const;
+
+  for (const c of cases) {
+    it(`${c.name}면 창을 닫지 않고 창 안에 오류를 보이며, 다시 고르면 저장된다`, async () => {
+      const { harness, fault } = createFlakyResendHarness();
+      const view = await openForm("TEST-S01", harness);
+      fillVisit("홍○○");
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
+      await within(dialog).findByRole("table", { name: "기존 기록과 새 기록" });
+
+      fault.mode = c.mode;
+      fireEvent.click(within(dialog).getByRole("button", { name: "둘 다 유지" }));
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert.textContent).toContain("저장하지 못했습니다");
+      expect(alert.textContent).toContain(c.message);
+      // 창이 그대로 열려 있고, 같은 선택지를 다시 고를 수 있습니다.
+      expect(screen.getByRole("dialog", { name: "같은 날짜의 기록이 있습니다" })).toBeTruthy();
+      expect((within(dialog).getByRole("button", { name: "둘 다 유지" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(view.harness.server.visitLogs.records.filter((r) => r.status === "CONFIRMED" && r.recipientId === "10000000-0000-4000-8000-000000000001")).toHaveLength(1);
+
+      fault.mode = "NONE";
+      fireEvent.click(within(dialog).getByRole("button", { name: "둘 다 유지" }));
+      expect(await screen.findByText("두 기록을 모두 저장했습니다.")).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  }
+
+  it("실패한 뒤 창을 닫으면 오류 문구는 남지 않고, 다시 저장하면 새 창에 지난 오류가 보이지 않는다", async () => {
+    const { harness, fault } = createFlakyResendHarness();
+    await openForm("TEST-S01", harness);
+    fillVisit("홍○○");
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
+    await within(dialog).findByRole("table", { name: "기존 기록과 새 기록" });
+    fault.mode = "NETWORK";
+    fireEvent.click(within(dialog).getByRole("button", { name: "둘 다 유지" }));
+    await within(dialog).findByRole("alert");
+    fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    const again = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("DRAFT 기록 수정 검사(이슈 400)", () => {
+  it("validateUpdate: 형식 오류는 DRAFT도 막지만, 조건 규칙(메모 필수)은 CONFIRMED만 막는다", () => {
+    const schema = buildVisitLogSchemaResponse();
+    const draft = {
+      ...emptyDraft(schema, todayKst(new Date())),
+      serviceType: "VISIT",
+      startTime: "10:00",
+      endTime: "10:30",
+      health: "ABNORMAL",
+      mealStatus: "CONFIRMED",
+      medication: "TAKEN",
+      emotion: "STABLE",
+      specialNote: "NONE",
+    };
+    expect(validateUpdate(schema, draft, "DRAFT")).toEqual([]);
+    expect(validateUpdate(schema, draft, "CONFIRMED").map((p) => p.field)).toContain("memo");
+    // 형식이 틀린 값은 DRAFT도 막습니다.
+    expect(validateUpdate(schema, { ...draft, startTime: "25:00" }, "DRAFT").map((p) => p.field)).toContain("startTime");
+  });
+
+  async function openEdit(status: "DRAFT" | "CONFIRMED") {
+    const harness = createHarness();
+    await login("TEST-S01", harness);
+    const log = harness.server.visitLogs.records.find((r) => r.id === harness.server.visitLogs.seeded.todayVisit)!;
+    log.status = status;
+    await go(`/cw/visit-logs/${log.id}/edit`);
+    await screen.findByRole("heading", { name: "안부확인 수정" });
+    await screen.findByLabelText("메모");
+    return { harness, log };
+  }
+
+  it("DRAFT 수정: 건강 '이상'에 메모가 없어도 앱이 막지 않고 저장된다", async () => {
+    const { harness, log } = await openEdit("DRAFT");
+    pick(/^건강 컨디션/, "이상");
+    typeIn("메모", "");
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("고친 내용을 저장했습니다.")).toBeTruthy();
+    expect(harness.server.requests.some((r) => r.method === "PATCH")).toBe(true);
+    expect(log.status).toBe("DRAFT");
+    expect(log.fields.health).toBe("ABNORMAL");
+    expect(log.fields.memo).toBeNull();
+  });
+
+  it("CONFIRMED 수정: 같은 입력이면 메모 칸에 표시하고 보내지 않는다", async () => {
+    const { harness } = await openEdit("CONFIRMED");
+    pick(/^건강 컨디션/, "이상");
+    typeIn("메모", "");
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("건강 '이상'이나 특이사항 '있음'이면 메모를 적어 주세요.")).toBeTruthy();
+    expect(harness.server.requests.some((r) => r.method === "PATCH")).toBe(false);
   });
 });
 
