@@ -33,4 +33,4 @@ await outbox.transaction((ctx) => requestGeneralNotification(ctx, { userId, type
 
 ## 시험
 
-`pnpm verify`는 DB 없이 도는 시험(봉투, 가짜 SQS 서버로 제한시간·재시도 없음·롱 폴링)만 돌립니다. DB가 필요한 시험(`*.db.test.ts`)은 `TEST_DB_URL`이 있을 때만 돕니다. 방법은 `packages/shared/db/README.md`입니다. 로컬 큐(ElasticMQ)로 한 바퀴 도는 시험은 `TEST_SQS_ENV_FILE=../../infra/local/.env.example`을 더하면 돕니다.
+`TEST_DB_URL` 없이 `pnpm verify`를 돌리면 DB 없이 도는 시험(봉투, 가짜 SQS 서버로 제한시간·재시도 없음·롱 폴링)만 돕니다. DB가 필요한 시험(`*.db.test.ts`)은 `TEST_DB_URL`이 있을 때만 돌고, 루트의 `pnpm verify`·`pnpm test`에도 이 값이 넘어갑니다(`turbo.json`의 `test.env`). 방법은 `packages/shared/db/README.md`입니다. 로컬 큐(ElasticMQ)로 한 바퀴 도는 시험은 `TEST_SQS_ENV_FILE=../../infra/local/.env.example`을 더하면 돕니다.
