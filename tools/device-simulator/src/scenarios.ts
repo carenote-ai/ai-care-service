@@ -1,6 +1,6 @@
 import type { PostureSummary } from "@ai-care/contracts";
 import type { ApiClient, EventResult } from "./api.js";
-import { DEFAULT_MAX_SECONDS, DEFAULT_STREAM_FPS } from "./defaults.js";
+import { DEFAULT_MAX_SECONDS, DEFAULT_STATE_CHECK_SEC, DEFAULT_STREAM_FPS } from "./defaults.js";
 import { SimulatorError } from "./errors.js";
 import { buildFallEvent, buildHeartbeatEvent } from "./events.js";
 import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
@@ -12,7 +12,8 @@ import type { DeviceLink, ServerMessage } from "./realtime.js";
 //   3) `FALL_DETECTED`를 보냅니다. 응답의 사건 ID로 사건 모드를 시작하고, `INCIDENT_MODE_START`를 받아도 같게 시작합니다.
 //   4) 사건 모드 동안 `SKELETON_FRAME`을 초당 `fps`번 보냅니다. `RECHECK_REQUEST`를 받으면 그 `recheckRequestId`를 싣고
 //      카메라별 순번을 1부터 다시 셉니다(명세 03 F-DET-07 "재확인 좌표의 검사").
-//   5) `INCIDENT_MODE_STOP`을 받으면 끝납니다.
+//   5) `INCIDENT_MODE_STOP`을 받으면 끝납니다. 서버가 아직 이 지시를 보내지 않으므로(보내는 쪽은 #134),
+//      `GET /devices/{deviceId}/state`를 몇 초마다 물어 사건 모드가 끝났으면(119·조치·회복) 스스로 끝냅니다.
 
 export type ScenarioName = "lying" | "recover";
 
@@ -43,7 +44,7 @@ export const systemClock: Clock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
-export type StopReason = "INCIDENT_MODE_STOP" | "TIME_LIMIT" | "ABORTED" | "DISCONNECTED" | "EVENT_ONLY";
+export type StopReason = "INCIDENT_MODE_STOP" | "INCIDENT_ENDED" | "TIME_LIMIT" | "ABORTED" | "DISCONNECTED" | "EVENT_ONLY";
 
 export interface RunDeps {
   api: ApiClient;
@@ -59,6 +60,8 @@ export interface FallRunOptions {
   scenario: Scenario;
   fps?: number;
   maxSeconds?: number;
+  /** 사건 모드가 끝났는지 서버에 묻는 간격(초). 기본 `DEFAULT_STATE_CHECK_SEC` */
+  stateCheckSec?: number;
   configVersion?: string | undefined;
 }
 
@@ -93,6 +96,7 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
   const fps = options.fps ?? DEFAULT_STREAM_FPS;
   const frameMs = 1000 / fps;
   const maxSeconds = options.maxSeconds ?? DEFAULT_MAX_SECONDS;
+  const stateCheckMs = (options.stateCheckSec ?? DEFAULT_STATE_CHECK_SEC) * 1000;
   const state: RunState = { stop: null, incidentId: null, recheck: null, seq: 0, framesSent: 0, recheckRequestsSeen: 0 };
 
   const startMode = (id: string, via: string) => {
@@ -151,11 +155,29 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
   const startedAtMs = clock.now().getTime();
   const lying = skeletonOf("LYING");
   const sitting = skeletonOf("SITTING");
+  let lastStateCheckMs = startedAtMs;
+  let isStateCheckFailureLogged = false;
+  let endedState: { incidentMode: boolean; incidentId: string | null } | null = null;
   while (!state.stop) {
     const nowMs = clock.now().getTime();
     if (nowMs - startedAtMs >= maxSeconds * 1000) {
       state.stop = "TIME_LIMIT";
       break;
+    }
+    if (state.incidentId && nowMs - lastStateCheckMs >= stateCheckMs) {
+      lastStateCheckMs = nowMs;
+      // 서버 판정은 `INCIDENT_MODE_STOP`을 보낼 때와 같습니다. 묻지 못하면 좌표를 계속 보내고 `--max-seconds`로 끝납니다.
+      const checked = await api.getDeviceState().catch(() => null);
+      if (checked?.isOk && checked.incidentMode !== null) {
+        if (!checked.incidentMode || checked.incidentId !== state.incidentId) {
+          endedState = { incidentMode: checked.incidentMode, incidentId: checked.incidentId };
+          state.stop ??= "INCIDENT_ENDED";
+          break;
+        }
+      } else if (!isStateCheckFailureLogged) {
+        isStateCheckFailureLogged = true;
+        log(`사건 모드 상태를 묻지 못함 (${checked ? `HTTP ${checked.status}${checked.errorCode ? `, ${checked.errorCode}` : ""}` : "연결 실패"}). 좌표를 계속 보냅니다`);
+      }
     }
     if (state.incidentId) {
       const rise = options.scenario.afterRecheck === "RECOVER" && state.recheck ? Math.min(1, (nowMs - state.recheck.startedAtMs) / RISE_MS) : 0;
@@ -179,7 +201,9 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
   log(
     stopReason === "INCIDENT_MODE_STOP"
       ? "사건 모드가 끝나 시뮬레이터를 멈춥니다"
-      : stopReason === "TIME_LIMIT"
+      : stopReason === "INCIDENT_ENDED"
+        ? `사건 ${state.incidentId ?? fall.incident.incidentId}: 서버가 사건 모드를 끝냈다고 답해(${endedState?.incidentMode ? `다른 사건 ${endedState.incidentId ?? "없음"}이 사건 모드` : "사건 모드 아님"}) 시뮬레이터를 멈춥니다 (이유 INCIDENT_ENDED)`
+        : stopReason === "TIME_LIMIT"
         ? `사건 모드가 ${maxSeconds}초 안에 끝나지 않아 멈춥니다`
         : stopReason === "DISCONNECTED"
           ? "실시간 연결이 끊겨 멈춥니다"
