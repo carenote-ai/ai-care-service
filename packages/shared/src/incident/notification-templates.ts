@@ -4,7 +4,7 @@ import { kstTimeLabel } from "./kst.js";
 // 사건 알림의 고정 문구 (명세 03 F-ESC-01 표). LLM을 쓰지 않습니다.
 // 이 문구는 `notifications.title`·`body`(07장 4-5 "템플릿으로 만든 문구")에만 저장하고, 푸시·로그·SQS 메시지에는 싣지 않습니다.
 // 푸시에는 대상 ID만 싣고, 앱이 로그인 상태에서 서버에 물어 보여 줍니다(부록 B 162번, 보안 SR-17).
-// 표의 13종과 표에 문구가 없는 둘(119 보류, 누움 확인)을 모두 둡니다(#102). 알림을 만드는 쪽(#100·#103·#104·#105·#108·#109·#176)이
+// 표의 13종과 표에 문구가 없던 둘(119 보류, 누움 확인), 재확인 위험 지속(#343)을 모두 둡니다(#102). 알림을 만드는 쪽(#100·#103·#104·#105·#108·#109·#176)이
 // 이 파일의 `renderIncidentNotification`으로 문구를 만들어 `requestIncidentNotification`에 넘깁니다. 건강정보는 어떤 문구에도 넣지 않습니다.
 
 export interface IncidentNotificationContext {
@@ -120,6 +120,14 @@ export const INCIDENT_NOTIFICATION_TEMPLATES = {
       `자동 신고를 보류했습니다. ${need(c.holdWaitMin, "holdWaitMin")}분 안에 조치가 없으면 다시 확인한 뒤 119에 신고합니다. 지금 확인해 주세요.`,
   },
   /**
+   * 1·2차 동시 (재확인 위험 지속, 자동 신고 조건 아님). 명세 03 F-ESC-01 표, 부록 B 276번(#343).
+   * 119 보류가 아니라 119를 보내지 않으므로 `HOLD_119` 문구를 쓰지 않습니다. 성명·주소·점수를 넣지 않는 고정 문구입니다.
+   */
+  DANGER_NOT_ELIGIBLE: {
+    title: () => "[위험 지속] 확인 필요",
+    body: () => "다시 확인했지만 위험한 상태가 이어집니다. 자동 신고 조건이 아니어서 119에 신고하지 않았습니다. 지금 확인하고, 필요하면 직접 119에 신고해 주세요.",
+  },
+  /**
    * 누움 확인 요청(`LYING_CHECK`). 본문은 풀스택 결정 2026-12-05(G-73)입니다. 제목은 명세에 없어 다른 문구와 같은 모양으로 둔 `[제안]`입니다.
    * 보내는 쪽은 `P1` #176입니다.
    */
@@ -151,6 +159,7 @@ export const INCIDENT_NOTIFICATION_TYPES = {
   DISPATCH_CHECK: "DISPATCH_CHECK",
   SELF_CHECK: "SELF_CHECK",
   HOLD_119: "INCIDENT_STEP",
+  DANGER_NOT_ELIGIBLE: "INCIDENT_STEP",
   LYING_CHECK: "LYING_CHECK",
 } as const satisfies Record<IncidentNotificationTemplate, NotificationType>;
 

@@ -9,7 +9,7 @@ import {
   type IncidentNotificationTemplate,
 } from "./notification-templates.js";
 
-// 고정 템플릿 (명세 03 F-ESC-01 표 13종 + 표에 문구가 없던 119 보류·누움 확인 + 도움 요청 보호자 문구). LLM을 쓰지 않으므로 같은 입력은 같은 문구입니다.
+// 고정 템플릿 (명세 03 F-ESC-01 표 13종 + 표에 문구가 없던 119 보류·누움 확인 + 도움 요청 보호자 문구 + 재확인 위험 지속(#343)). LLM을 쓰지 않으므로 같은 입력은 같은 문구입니다.
 
 const config = loadConfig();
 const NAME = "김가명";
@@ -26,11 +26,12 @@ const full: IncidentNotificationContext = {
 const keys = Object.keys(INCIDENT_NOTIFICATION_TEMPLATES) as IncidentNotificationTemplate[];
 
 describe("알림 고정 템플릿", () => {
-  it("명세 표의 13종과 119 보류·누움 확인·보호자 도움 요청까지 16가지가 있다", () => {
+  it("명세 표의 13종과 119 보류·누움 확인·보호자 도움 요청·재확인 위험 지속까지 17가지가 있다", () => {
     expect(keys.sort()).toEqual(
       [
         "CALL_FAILED",
         "CLOSE_CHECK",
+        "DANGER_NOT_ELIGIBLE",
         "DISPATCH_CHECK",
         "ESCALATED_119",
         "GUARDIAN_FALL",
@@ -89,6 +90,20 @@ describe("알림 고정 템플릿", () => {
     expect(renderIncidentNotification("HOLD_119", { ...full, holdWaitMin: 7 }).body).toContain("7분 안에");
     expect(renderIncidentNotification("LYING_CHECK", full).body).toBe("거실에서 12분째 누워 계십니다. 확인해 주세요");
     expect(renderIncidentNotification("UNOBSERVED", { ...full, unobservedActionSec: 90 }).body).toContain("90초 안에");
+  });
+
+  it("재확인 위험 지속(자동 신고 조건 아님)은 성명·주소·점수 없는 고정 문구이고, 119 보류 문구와 다르며 종류는 INCIDENT_STEP이다 (#343)", () => {
+    const text = renderIncidentNotification("DANGER_NOT_ELIGIBLE", full);
+    expect(text).toEqual({
+      title: "[위험 지속] 확인 필요",
+      body: "다시 확인했지만 위험한 상태가 이어집니다. 자동 신고 조건이 아니어서 119에 신고하지 않았습니다. 지금 확인하고, 필요하면 직접 119에 신고해 주세요.",
+    });
+    // 대상자 값이 없어도 같은 문구가 나옵니다(넣을 자리가 없음).
+    expect(renderIncidentNotification("DANGER_NOT_ELIGIBLE", { recipientName: "" })).toEqual(text);
+    expect(`${text.title} ${text.body}`).not.toContain(NAME);
+    expect(`${text.title} ${text.body}`.replaceAll("119", "")).not.toMatch(/\d/); // 119 밖에는 점수·시간 같은 숫자가 없음
+    expect(text.body).not.toContain("보류");
+    expect(INCIDENT_NOTIFICATION_TYPES.DANGER_NOT_ELIGIBLE).toBe("INCIDENT_STEP");
   });
 
   it("필요한 값이 빠지면 빈 칸이 나가지 않고 던진다", () => {
