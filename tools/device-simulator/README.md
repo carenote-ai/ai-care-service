@@ -26,7 +26,7 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 2. `낙상 감지` 이벤트를 `POST /api/v1/devices/{deviceId}/events`로 보냅니다. 응답의 사건 ID로 사건 모드를 시작합니다.
 3. WebSocket(`/api/v1/realtime`)은 가장 먼저 `AUTH`를 보냅니다. 사건 모드 동안 `--fps`(기본 5)로 좌표 프레임을 보냅니다.
 4. `RECHECK_REQUEST`가 오면 그 `recheckRequestId`를 프레임에 담고, 카메라별 `seq`를 1부터 다시 셉니다.
-5. 사건 모드 동안 2초마다 `GET /api/v1/devices/{deviceId}/state`를 묻습니다. 서버가 사건 모드가 아니라고(또는 다른 사건이라고) 답하면 "서버가 사건 모드를 끝냈다고 답해 … 멈춥니다"를 남기고 끝냅니다(이유 `INCIDENT_ENDED`). 서버가 아직 `INCIDENT_MODE_STOP`을 보내지 않아서(보내는 쪽은 #134) 두는 동작입니다. 묻지 못하면 경고를 한 번 남기고 `--max-seconds`까지 계속 보냅니다.
+5. 사건 모드 동안 2초마다 `GET /api/v1/devices/{deviceId}/state`를 묻습니다. 서버가 사건 모드가 아니라고(또는 다른 사건이라고) 답하면 "서버가 사건 모드를 끝냈다고 답해 … 멈춥니다"를 남기고 끝냅니다(이유 `INCIDENT_ENDED`). 서버가 아직 `INCIDENT_MODE_STOP`을 보내지 않아서(보내는 쪽은 #134) 두는 동작입니다. 묻지 못하면(연결 실패, 서버 오류, 1.5초 안에 답이 없음) 좌표를 계속 보내며 경고를 한 번 남기고, 다음 주기에 다시 묻습니다. 계속 실패하면 `--max-seconds`에 멈춥니다. 조회 간격 2초는 시연용입니다(명세 06장의 감지 앱은 30초).
 6. `--no-realtime`이면 이벤트만 보내고 끝냅니다.
 
 ## 기기 토큰을 얻는 방법

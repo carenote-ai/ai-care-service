@@ -1,11 +1,11 @@
 import type { DeviceEvent } from "@ai-care/contracts";
-import { API_PREFIX, SIMULATOR_APP_VERSION } from "./defaults.js";
+import { API_PREFIX, SIMULATOR_APP_VERSION, STATE_CHECK_TIMEOUT_MS } from "./defaults.js";
 
 // 감지 이벤트를 보내는 HTTP 클라이언트 (`POST /api/v1/devices/{deviceId}/events`, 명세 6장 3-1)와
 // 사건 모드를 유지할지 묻는 조회 (`GET /api/v1/devices/{deviceId}/state`, 명세 6장 2-3).
 // 토큰은 `Authorization` 헤더에만 싣고, 오류 문장·반환값에 넣지 않습니다.
 
-export type FetchLike = (input: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (input: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   status: number;
   text(): Promise<string>;
 }>;
@@ -93,10 +93,12 @@ export function createApiClient(options: ApiClientOptions) {
       });
       return parseEventResponse(response.status, await response.text());
     },
+    /** 서버가 `STATE_CHECK_TIMEOUT_MS` 안에 답하지 않으면 던집니다(부르는 쪽은 실패와 같게 다룸). */
     async getDeviceState(): Promise<DeviceStateResult> {
       const response = await options.fetch(`${base}${API_PREFIX}/devices/${options.deviceId}/state`, {
         method: "GET",
         headers: { Authorization: `Bearer ${options.token}`, "X-App-Version": options.appVersion ?? SIMULATOR_APP_VERSION },
+        signal: AbortSignal.timeout(STATE_CHECK_TIMEOUT_MS),
       });
       return parseStateResponse(response.status, await response.text());
     },

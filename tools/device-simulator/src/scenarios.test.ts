@@ -41,7 +41,9 @@ interface FallBehavior {
 class FakeServer {
   readonly requests: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
   /** `GET /devices/{deviceId}/state` 요청 */
-  readonly stateRequests: Array<{ url: string; headers: Record<string, string>; atMs: number }> = [];
+  readonly stateRequests: Array<{ url: string; headers: Record<string, string>; atMs: number; signal: AbortSignal | undefined }> = [];
+  /** 남은 횟수만큼 상태 조회가 네트워크 예외를 던집니다(`fetch failed`) */
+  stateThrowCount = 0;
   /** `GET /devices/{deviceId}/state`의 답. 기본은 이벤트 응답의 사건으로 사건 모드 유지 */
   state: FallBehavior = { status: 200, body: { data: { incidentMode: true, incidentId: INCIDENT_ID, recoveryPending: false, recheckRequestId: null }, meta: {} } };
   readonly sent: Array<{ type: string; payload: unknown }> = [];
@@ -62,7 +64,11 @@ class FakeServer {
   readonly fetch: FetchLike = async (input, init) => {
     if (init.method === "GET") {
       expect(input).toBe(`${API_URL}/api/v1/devices/${DEVICE_ID}/state`);
-      this.stateRequests.push({ url: input, headers: init.headers, atMs: this.clock.now().getTime() });
+      this.stateRequests.push({ url: input, headers: init.headers, atMs: this.clock.now().getTime(), signal: init.signal });
+      if (this.stateThrowCount > 0) {
+        this.stateThrowCount -= 1;
+        throw new TypeError("fetch failed");
+      }
       return { status: this.state.status, text: async () => JSON.stringify(this.state.body) };
     }
     const body: unknown = JSON.parse(init.body ?? "");
@@ -335,6 +341,45 @@ describe("낙상 각본", () => {
     expect(result.framesSent).toBe(50);
     expect(server.stateRequests.length).toBeGreaterThan(1);
     expect(logs.filter((line) => line.includes("사건 모드 상태를 묻지 못함"))).toEqual(["사건 모드 상태를 묻지 못함 (HTTP 503, SERVICE_NOT_READY). 좌표를 계속 보냅니다"]);
+  });
+
+  it("상태 조회가 네트워크 예외를 던져도 죽지 않고, 다음 주기에 다시 물어 답을 받으면 멈춘다", async () => {
+    const { clock, server, api, connect, log, logs } = setup();
+    server.stateThrowCount = 2;
+    server.state = { status: 200, body: { data: { incidentMode: false, incidentId: null, recoveryPending: false, recheckRequestId: null }, meta: {} } };
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.lying, fps: 5, maxSeconds: 60 });
+    expect(result.stopReason).toBe("INCIDENT_ENDED");
+    // 2초·4초에 실패, 6초에 성공
+    expect(server.stateRequests).toHaveLength(3);
+    expect(result.framesSent).toBe(30);
+    expect(logs.filter((line) => line.includes("사건 모드 상태를 묻지 못함"))).toEqual(["사건 모드 상태를 묻지 못함 (연결 실패). 좌표를 계속 보냅니다"]);
+    // 조회마다 시간 제한 신호를 싣습니다(서버가 답하지 않아도 좌표 루프가 오래 멈추지 않게)
+    expect(server.stateRequests.every((r) => r.signal instanceof AbortSignal)).toBe(true);
+  });
+
+  it("회복: 재확인 중에는 사건 모드가 이어져 좌표를 계속 보내고, 회복으로 사건 모드가 끝나면 멈춘다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.onFrame = (_frame, index, s) => {
+      if (index === 3) {
+        s.recheck();
+      } else if (index === 3 + 50) {
+        // 앉음 5초 이상 → 서버가 회복 대기(RECOVERY_PENDING)로 바꿔 사건 모드가 끝남
+        s.state = { status: 200, body: { data: { incidentMode: false, incidentId: null, recoveryPending: true, recheckRequestId: null }, meta: {} } };
+      }
+    };
+    const link = await connect();
+    const result = await runFallScenario({ api, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.recover, fps: 5, maxSeconds: 120 });
+
+    expect(result.stopReason).toBe("INCIDENT_ENDED");
+    // 재확인 중에도 여러 번 물었지만 멈추지 않음
+    expect(server.stateRequests.length).toBeGreaterThanOrEqual(5);
+    const afterRecheck = server.frames.filter((f) => f.payload.recheckRequestId !== null);
+    expect(afterRecheck.length).toBeGreaterThanOrEqual(50);
+    expect(afterRecheck.at(-1)?.payload.posture).toBe("SIT_OR_STAND");
+    expect(server.violations).toEqual([]);
+    // 사건 모드가 끝난 뒤 다음 조회(2초 안)에 멈춤
+    expect(result.framesSent).toBeLessThanOrEqual(3 + 50 + 10);
   });
 
   it("실시간 연결이 끊기면 멈춘다", async () => {
