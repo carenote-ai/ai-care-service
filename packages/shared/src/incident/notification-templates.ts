@@ -122,6 +122,7 @@ export const INCIDENT_NOTIFICATION_TEMPLATES = {
   /**
    * 1·2차 동시 (재확인 위험 지속, 자동 신고 조건 아님). 명세 03 F-ESC-01 표, 부록 B 277번(#343).
    * 119 보류가 아니라 119를 보내지 않으므로 `HOLD_119` 문구를 쓰지 않습니다. 성명·주소·점수를 넣지 않는 고정 문구입니다.
+   * 중복 확인은 문구가 아니라 사건 이력(`recheck-handlers.ts`의 `notEligibleAlertUserIds`)으로 하므로 문구를 고쳐도 같은 사건에 다시 가지 않습니다.
    */
   DANGER_NOT_ELIGIBLE: {
     title: () => "[위험 지속] 확인 필요",

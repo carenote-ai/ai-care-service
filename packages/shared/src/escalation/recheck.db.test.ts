@@ -601,6 +601,12 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       // 위험 지속 분기를 실제로 한 번 더 지나게 합니다(같은 타이머 메시지는 중복 방지 키로 이미 걸러짐).
       const recheckResultCount = async () => (await eventsOf(w.incidentId)).filter((e) => e.kind === "RECHECK").length;
       const before = await recheckResultCount();
+      // 보낸 사람은 재확인 결과 이력에 남습니다. 중복 확인은 이 이력으로 하므로, 그사이 문구(제목)를 고쳐도 다시 가지 않습니다.
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK" && (e.detail as Record<string, unknown>).isAutoCallEligible === false)?.detail).toMatchObject({
+        notEligibleAlertUserIds: expect.arrayContaining([w.first, w.second]),
+      });
+      const firstIds = (await alertsOf(w.incidentId)).map((n) => n.id);
+      await env.db.update(notifications).set({ title: "[바뀐 제목] 확인 필요" }).where(sql`${notifications.id} IN (${sql.join(firstIds.map((id) => sql`${id}`), sql`, `)})`);
       await env.db.update(incidents).set({ timerPhase: "RECHECK", timerDueAt: new Date(Date.now() - 1000), recheckResult: null }).where(eq(incidents.id, w.incidentId));
       const result = await env.outbox.transaction((ctx) => runEscalationPhase(ctx, app.registry, { incidentId: w.incidentId }));
       expect(result).toMatchObject({ kind: "ADVANCED", phase: "RECHECK" });
@@ -609,7 +615,9 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       }
       await tick();
       expect(await recheckResultCount()).toBe(before + 1);
-      const alerts = await alertsOf(w.incidentId);
+      // 새 알림 행이 없고(지금 제목의 행 0개), 앞서 보낸 두 행만 있습니다.
+      expect(await alertsOf(w.incidentId)).toHaveLength(0);
+      const alerts = (await notesOf(w.incidentId)).filter((n) => firstIds.includes(n.id));
       expect(alerts.map((n) => n.userId).sort()).toEqual([w.first, w.second].sort());
       expect(app.opsTransport.sent.filter((s) => s.includes("AUTO_CALL_NOT_ELIGIBLE"))).toHaveLength(1);
       expect(await callsOf(w.incidentId)).toHaveLength(0);
