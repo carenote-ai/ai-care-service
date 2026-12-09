@@ -84,7 +84,7 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-063", name: "보고서·안부확인 조회", path: ROUTES.reports, component: null },
 
-  { id: "AD-070", name: "감사 로그", path: ROUTES.auditLogs, component: null },
+  { id: "AD-070", name: "감사 로그", path: ROUTES.auditLogs, component: screen(() => import("./pages/AD-070_AuditLogs/AuditLogs.js"), "AuditLogs") },
 
   { id: "AD-080", name: "설정값 조회", path: ROUTES.settings, component: null },
 
@@ -113,7 +113,7 @@ export const MENU: readonly MenuItem[] = [
 
   { label: "보고서 조회", screen: "AD-063", ready: false },
 
-  { label: "감사 로그", screen: "AD-070", ready: false },
+  { label: "감사 로그", screen: "AD-070", ready: true },
 
   { label: "설정", screen: "AD-080", ready: false },
 
