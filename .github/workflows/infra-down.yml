@@ -39,7 +39,15 @@ jobs:
       - name: 건너뛰기 확인
         id: skip
         run: |
-          skip=$(aws eks describe-cluster --name ai-care --query 'cluster.tags."ai-care/skip-teardown"' --output text 2>/dev/null || true)
+          if ! skip=$(aws eks describe-cluster --name ai-care --query 'cluster.tags."ai-care/skip-teardown"' --output text 2>/dev/null); then
+            # 17:30 수동 삭제로 이미 내려갔으면 예약 실행은 할 일이 없음(알림도 보내지 않음). 수동 실행은 RDS 중지 등 나머지를 위해 그대로 진행
+            if [[ "${{ github.event_name }}" == schedule ]]; then
+              echo "클러스터가 없어 건너뜁니다(이미 삭제됨)"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            skip=""
+          fi
           if [[ "${{ github.event_name }}" == schedule && "$skip" == "$(TZ=Asia/Seoul date +%F)" ]]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             infra/scripts/discord-notify.sh "⏭️ 오늘은 자동 삭제를 건너뜁니다(infra-skip). 클러스터가 켜져 있습니다."$'\n'"$RUN_URL"
