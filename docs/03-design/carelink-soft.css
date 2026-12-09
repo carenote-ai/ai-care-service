@@ -1,0 +1,88 @@
+/* ---------- 16. 부드러운 테마 (귀여운 돌봄앱 시안과 섞음) ----------
+   html[data-theme="soft"] 를 붙이면 켜집니다. 선명한 화면에서는 꺼집니다.
+   구조·클래스는 그대로, 색·모서리·그림자만 바꿉니다. */
+html[data-theme="soft"]:not([data-mode="high-contrast"]){
+  --cl-bg:#fffaf1; --cl-bg-2:#fdf0d9; --cl-surface:#ffffff; --cl-surface-2:#f4eee4;
+  --cl-line:#efe4d4; --cl-text:#39443f; --cl-text-sub:#5f6b63; --cl-text-mute:#727a72;
+  --cl-primary:#347c58; --cl-primary-text:#2c6b4b; --cl-primary-soft:#e4f2e6; --cl-primary-line:#7fbf95;
+  --cl-danger:#d0433a; --cl-danger-text:#b2352d; --cl-danger-soft:#ffe4dd;
+  --cl-warning-text:#9a5a24; --cl-warning-soft:#ffecd4;
+  --cl-r-sm:1rem; --cl-r-md:2rem; --cl-r-lg:2.8rem; --cl-r-sheet:3rem;
+  --cl-pop:0 0.5rem 0 #f3e9da;          /* 카드 아래 납작한 그림자 */
+  --cl-pop-btn:0 0.4rem 0 rgba(57,68,63,.14);
+}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-app{letter-spacing:-0.04em}
+
+/* 오른쪽 위 둥근 얼룩 장식 (알림·관리자 화면 제외) */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-screen:not(.cl-alarm)::before{content:"";position:absolute;top:-7.2rem;right:-7.4rem;width:19rem;height:19rem;
+  border-radius:48% 52% 63% 37%;background:#fce8bd;opacity:.7;transform:rotate(24deg);pointer-events:none;z-index:0}
+html[data-theme="soft"] .cl-screen>*:not(.cl-backdrop){position:relative;z-index:1}
+html[data-theme="soft"] .cl-backdrop{z-index:2}
+
+/* 버튼: 둥글고 눌리는 느낌 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-btn:not(.is-ghost),
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-icon-btn{box-shadow:var(--cl-pop-btn);transition:transform .15s,box-shadow .15s}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-btn{border-radius:1.8rem}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-btn.is-danger{box-shadow:0 0.4rem 0 #a8322b}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-btn.is-primary{box-shadow:0 0.4rem 0 #285f43}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-btn:active,
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-icon-btn:active{transform:translateY(0.2rem);box-shadow:none}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-icon-btn{background:#fff;border-color:var(--cl-line)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-tag{border-radius:var(--cl-r-pill)}
+
+/* 카드·목록: 크림 테두리 + 납작한 그림자 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) :is(.cl-card,.cl-list,.cl-stat,.cl-panel,.cl-novideo){border-width:0.15rem;box-shadow:var(--cl-pop)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-camera{border-radius:var(--cl-r-md)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-skeleton{border-radius:1.4rem}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-avatar{border-radius:43% 57% 52% 48%}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-avatar.is-warm{background:#f8d9b7;color:#7a5538}
+
+/* 남은 시간: 어두운 카드 → 연두 카드 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-countdown.cl-dark-card{background:var(--cl-primary-soft);border-color:transparent;color:var(--cl-text);
+  --cl-on-ink-sub:#4d6356;--cl-ink:var(--cl-primary-soft);--cl-ink-line:#c6e3cd;--cl-accent:#347c58}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-countdown strong{color:var(--cl-primary-text)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-gauge::before{background:#fff}
+
+/* 보호자 홈 확인 필요 카드: 어두운 카드 → 살구 카드 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-dark-card.is-urgent{background:var(--cl-danger-soft);border:0.2rem solid #f8d3c6;color:var(--cl-text);
+  --cl-on-ink-sub:#7a4a42;box-shadow:0 0.6rem 0 #f7e1d8}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-dark-card.is-urgent .cl-h2{color:#9e3931}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-dark-card.is-urgent .cl-tag{background:var(--cl-danger);color:#fff}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-dark-card.is-urgent .cl-btn.is-light{background:var(--cl-danger);color:#fff;border-color:transparent;box-shadow:0 0.4rem 0 #a8322b}
+
+/* 시트 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-backdrop{background:#3a302399}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-sheet{background:#fffaf2}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-grab{width:4.8rem;height:0.5rem;background:#e3d8c8}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-callout{border-left:0;border:0.1rem solid #d3e8d7;border-radius:var(--cl-r-md)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-choice span{border-radius:1.6rem;border-width:0.15rem}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) :is(.cl-input,.cl-textarea,.cl-select){border-radius:1.4rem;border-width:0.15rem}
+
+/* 아래 탭·조치 줄 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-tabbar{border-radius:2.4rem 2.4rem 0 0;border:0.1rem solid var(--cl-line);border-bottom:0}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-actions{border-radius:2.4rem 2.4rem 0 0;border:0.1rem solid var(--cl-line);border-bottom:0;box-shadow:0 -0.6rem 2rem rgba(80,67,45,.06)}
+
+/* 긴급 알림: 붉은 바탕은 그대로, 모양만 부드럽게 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-orbit{border:0;background:rgba(255,255,255,.14);border-radius:43% 57% 52% 48%;transform:rotate(-5deg);box-shadow:none;width:13.2rem;height:13.2rem}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-orbit>b{width:7.6rem;height:7.6rem;border:0.6rem solid #ffd9d2;box-shadow:0 0.5rem 0 rgba(0,0,0,.18);font-weight:900;transform:rotate(5deg)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-alarm .cl-dark-card{background:#fff;color:#39443f;border:0;border-radius:2.4rem;box-shadow:0 0.5rem 0 rgba(0,0,0,.18);
+  --cl-on-ink-sub:#8a3a33;--cl-ink-line:#f5d8d2;--cl-accent-2:#e34e43}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-alarm .cl-dark-card strong{color:#c03a30}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-alarm .cl-btn.is-light{box-shadow:0 0.5rem 0 rgba(0,0,0,.2)}
+
+/* 대상자 도움 요청: 진한 초록 유지(잘 보이게), 더 둥글게 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-screen.is-rc{background:#f5f5e9}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-help{border-radius:3.4rem;box-shadow:0 0.8rem 0 #c7dfc9}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-help .cl-hold{background:#fff;color:var(--cl-primary-text);border:0}
+
+/* 관리자: 흰 머리줄 + 알약 메뉴 */
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-admin-top{background:#fff;color:var(--cl-text);border-bottom:0.2rem solid var(--cl-line)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-admin-top .cl-meta{color:var(--cl-text-sub)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-brand{color:#4d705a}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-brand span{color:#e0903f}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-admin-nav{align-items:center}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-admin-nav a{height:auto;padding:0.9rem 1.3rem;border:0;border-radius:var(--cl-r-pill);color:var(--cl-text-sub)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-admin-nav a[aria-current="page"]{background:var(--cl-primary-soft);color:var(--cl-primary-text)}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-table th{background:#f3f6ed}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-pager a{border-radius:1rem}
+html[data-theme="soft"]:not([data-mode="high-contrast"]) .cl-top:not(.is-tint){background:transparent}

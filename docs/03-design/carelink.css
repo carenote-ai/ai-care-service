@@ -1,0 +1,293 @@
+/* CARE LINK 디자인 프레임워크 (초안)
+   - 근거: CARE_LINK_화면구조_전면리디자인.html 의 시안 디자인
+   - 접두사: cl-
+   - 글자 크기 조절: html 의 font-size 로 (62.5% = 1배, 1rem = 10px). 크기는 모두 rem.
+   - 선명한 화면: html[data-mode="high-contrast"]
+   - 글자 1.3배 이상: html[data-text="large"] (조치 버튼을 세로로 쌓음)
+*/
+
+/* ---------- 1. 토큰 ---------- */
+:root{
+  --cl-font:'Pretendard',-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
+
+  /* 색: 짙은 잉크 + 숲 초록 + 주황 강조 */
+  --cl-ink:#202e2a;          /* 어두운 카드, 알림 화면 바탕 */
+  --cl-ink-2:#2d3e36;        /* 어두운 카드 안쪽 */
+  --cl-ink-line:#506158;
+  --cl-on-ink:#ffffff;
+  --cl-on-ink-sub:#c4d3cb;
+
+  --cl-primary:#246d4d;      /* 주 버튼 */
+  --cl-primary-text:#1d6845;
+  --cl-primary-soft:#e6f2e9;
+  --cl-primary-line:#327b55;
+
+  --cl-accent:#f2a65a;       /* 게이지, 남은 시간 */
+  --cl-accent-2:#ed8c69;
+
+  --cl-danger:#b92e25;
+  --cl-danger-text:#a92e24;
+  --cl-danger-soft:#fce7e2;
+  --cl-warning-text:#956318;
+  --cl-warning-soft:#fff3df;
+
+  --cl-bg:#f5f7f2;           /* 화면 바탕 */
+  --cl-bg-2:#e5eee5;         /* 머리 영역 */
+  --cl-surface:#ffffff;
+  --cl-surface-2:#edf1ee;    /* 보조 버튼, 칩 */
+  --cl-line:#e2e8e3;
+  --cl-text:#26342c;
+  --cl-text-sub:#66756b;
+  --cl-text-mute:#89938c;
+
+  /* 글자 (최소 1.2rem: 시안의 8~10px 는 너무 작아서 올림) */
+  --cl-fs-kicker:1.1rem;
+  --cl-fs-meta:1.2rem;
+  --cl-fs-body:1.4rem;
+  --cl-fs-label:1.5rem;
+  --cl-fs-h3:1.6rem;
+  --cl-fs-h2:2.0rem;
+  --cl-fs-h1:2.4rem;
+  --cl-fs-display:3.4rem;
+  --cl-fs-number:3.2rem;
+
+  /* 모양 */
+  --cl-r-sm:0.4rem;
+  --cl-r-md:0.7rem;
+  --cl-r-lg:1.2rem;
+  --cl-r-sheet:1.8rem;
+  --cl-r-pill:99rem;
+  --cl-gap:1.2rem;
+  --cl-pad:1.6rem;
+  --cl-tap:4.8rem;           /* 최소 누르는 높이 */
+  --cl-border:1px;
+  --cl-shadow:0 0.8rem 2.4rem rgba(0,0,0,.08);
+}
+
+/* 선명한 화면: 바탕 검정, 글자 흰색, 테두리 두껍게 */
+html[data-mode="high-contrast"]{
+  --cl-ink:#000000; --cl-ink-2:#131416; --cl-ink-line:#8a949e;
+  --cl-on-ink:#ffffff; --cl-on-ink-sub:#e6e8ea;
+  --cl-primary:#27855a; --cl-primary-text:#8addb7; --cl-primary-soft:#05130d; --cl-primary-line:#8addb7;
+  --cl-accent:#ffc95c; --cl-accent-2:#ffb114;
+  --cl-danger:#de3412; --cl-danger-text:#f7afa1; --cl-danger-soft:#260903;
+  --cl-warning-text:#ffc95c; --cl-warning-soft:#241800;
+  --cl-bg:#000000; --cl-bg-2:#131416; --cl-surface:#131416; --cl-surface-2:#1e2124;
+  --cl-line:#8a949e; --cl-text:#f4f5f6; --cl-text-sub:#e6e8ea; --cl-text-mute:#cdd1d5;
+  --cl-border:2px; --cl-shadow:none;
+}
+
+/* ---------- 2. 기본 ---------- */
+.cl-app{font-family:var(--cl-font);color:var(--cl-text);background:var(--cl-bg);font-size:var(--cl-fs-body);
+  letter-spacing:-0.03em;line-height:1.5;-webkit-font-smoothing:antialiased}
+.cl-app *,.cl-app *::before,.cl-app *::after{box-sizing:border-box}
+/* 초기화는 :where 로 감싸 부품 클래스보다 약하게 */
+:where(.cl-app) :where(h1,h2,h3,p){margin:0}
+:where(.cl-app) :where(button){font:inherit;cursor:pointer;color:inherit}
+:where(.cl-app) :where(a){color:inherit}
+.cl-num{font-variant-numeric:tabular-nums}
+
+/* 화면 틀: 위 고정 / 가운데 스크롤 / 아래 고정 */
+.cl-screen{display:flex;flex-direction:column;height:100%;min-height:0;position:relative;overflow:hidden;background:var(--cl-bg)}
+.cl-body{flex:1;min-height:0;overflow:auto;padding:0 var(--cl-pad) var(--cl-pad);display:flex;flex-direction:column;gap:var(--cl-gap)}
+.cl-screen.is-dark{background:var(--cl-ink);color:var(--cl-on-ink)}
+
+/* ---------- 3. 글자 부품 ---------- */
+.cl-kicker{font-size:var(--cl-fs-kicker);font-weight:800;letter-spacing:.16em;color:var(--cl-text-mute);text-transform:uppercase}
+.is-dark .cl-kicker{color:var(--cl-on-ink-sub)}
+.cl-h1{font-size:var(--cl-fs-h1);font-weight:850;line-height:1.25}
+.cl-h2{font-size:var(--cl-fs-h2);font-weight:800;line-height:1.3}
+.cl-h3{font-size:var(--cl-fs-h3);font-weight:800}
+.cl-meta{font-size:var(--cl-fs-meta);color:var(--cl-text-sub)}
+.is-dark .cl-meta,.cl-dark-card .cl-meta{color:var(--cl-on-ink-sub)}
+
+/* ---------- 4. 머리 영역 ---------- */
+.cl-top{display:flex;justify-content:space-between;align-items:center;gap:var(--cl-gap);padding:2rem var(--cl-pad) 1.2rem;background:var(--cl-bg)}
+.cl-top.is-tint{background:var(--cl-bg-2)}
+.cl-live{font-size:var(--cl-fs-meta);font-weight:800;color:var(--cl-danger-text)}
+.cl-person{display:flex;justify-content:space-between;align-items:center;gap:var(--cl-gap);padding:0 var(--cl-pad) 1.6rem}
+.cl-person .cl-h1{margin:0.8rem 0 0.2rem}
+
+/* ---------- 5. 태그·상태 ---------- */
+.cl-tag{display:inline-flex;align-items:center;padding:0.5rem 0.9rem;border-radius:var(--cl-r-sm);font-size:var(--cl-fs-meta);font-weight:800;
+  background:var(--cl-danger-soft);color:var(--cl-danger-text)}
+.cl-tag.is-ok{background:var(--cl-primary-soft);color:var(--cl-primary-text)}
+.cl-tag.is-warn{background:var(--cl-warning-soft);color:var(--cl-warning-text)}
+.cl-tag.is-mute{background:var(--cl-surface-2);color:var(--cl-text-sub)}
+.cl-tag.is-pill{border-radius:var(--cl-r-pill)}
+.cl-dot{width:0.8rem;height:0.8rem;border-radius:50%;background:var(--cl-line);flex:none}
+.cl-dot.is-new{background:var(--cl-primary)}
+
+/* ---------- 6. 버튼 ---------- */
+.cl-btn{display:inline-flex;align-items:center;justify-content:center;gap:0.6rem;min-height:var(--cl-tap);padding:1.2rem 1.6rem;
+  border:var(--cl-border) solid transparent;border-radius:var(--cl-r-md);font-size:var(--cl-fs-label);font-weight:800;text-decoration:none;
+  word-break:keep-all;text-align:center}
+.cl-btn.is-primary{background:var(--cl-primary);color:#fff}
+.cl-btn.is-secondary{background:var(--cl-surface-2);color:var(--cl-text)}
+.cl-btn.is-danger{background:var(--cl-danger);color:#fff}
+.cl-btn.is-light{background:var(--cl-surface);color:var(--cl-primary-text);border-color:var(--cl-line)}
+.cl-btn.is-ghost{background:transparent;color:var(--cl-text-sub);font-weight:600}
+.is-dark .cl-btn.is-ghost{color:var(--cl-on-ink-sub)}
+.cl-btn.is-block{width:100%}
+.cl-btn.is-arrow{justify-content:space-between}
+.cl-icon-btn{flex:none;display:grid;place-items:center;width:var(--cl-tap);height:var(--cl-tap);border-radius:50%;border:var(--cl-border) solid transparent;
+  background:var(--cl-primary-soft);color:var(--cl-primary-text);font-size:2rem}
+html[data-mode="high-contrast"] .cl-btn,html[data-mode="high-contrast"] .cl-icon-btn{border-color:var(--cl-line)}
+
+/* 아래 고정 조치 버튼 (ST-020): 2칸 + 위험 1줄 */
+.cl-actions{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:0.8rem;padding:1.2rem var(--cl-pad) 1.6rem;
+  background:var(--cl-surface);border-top:var(--cl-border) solid var(--cl-line)}
+.cl-actions .is-danger{grid-column:1/-1}
+html[data-text="large"] .cl-actions{grid-template-columns:1fr}
+
+/* ---------- 7. 카드 ---------- */
+.cl-card{background:var(--cl-surface);border:var(--cl-border) solid var(--cl-line);border-radius:var(--cl-r-md);padding:1.2rem 1.4rem}
+.cl-card.is-flat{border-color:transparent}
+.cl-dark-card{background:var(--cl-ink);color:var(--cl-on-ink);border-radius:var(--cl-r-md);padding:1.4rem 1.6rem;border:var(--cl-border) solid var(--cl-ink-line)}
+.cl-sec{display:flex;justify-content:space-between;align-items:baseline;gap:var(--cl-gap);margin-top:0.4rem}
+.cl-sec a{font-size:var(--cl-fs-meta);color:var(--cl-primary-text);text-decoration:none;font-weight:700}
+
+/* 남은 시간 (어두운 카드 + 게이지) */
+.cl-countdown{display:flex;justify-content:space-between;align-items:center;gap:var(--cl-gap)}
+.cl-countdown strong{display:block;font-size:var(--cl-fs-number);line-height:1.2;font-variant-numeric:tabular-nums}
+.cl-gauge{--p:70;flex:none;width:5.6rem;height:5.6rem;border-radius:50%;display:grid;place-items:center;font-size:var(--cl-fs-meta);font-weight:800;
+  background:conic-gradient(var(--cl-accent) calc(var(--p)*1%),var(--cl-ink-line) 0);position:relative}
+.cl-gauge::before{content:"";position:absolute;inset:0.5rem;border-radius:50%;background:var(--cl-ink)}
+.cl-gauge>*{position:relative}
+.cl-bar{height:0.6rem;border-radius:var(--cl-r-pill);background:var(--cl-ink-line);overflow:hidden}
+.cl-bar>i{display:block;height:100%;background:var(--cl-accent-2);border-radius:inherit}
+
+/* 감지 상황 (뼈대 + 설명) */
+.cl-detect{display:flex;align-items:center;gap:1.2rem}
+.cl-skeleton{flex:none;width:8rem;height:7.2rem;border-radius:var(--cl-r-sm);background:var(--cl-primary-soft);color:var(--cl-primary-text);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:var(--cl-fs-meta);text-align:center}
+.cl-skeleton b{font-size:2rem}
+.cl-score{color:var(--cl-danger-text);font-size:var(--cl-fs-h2);font-weight:850;font-style:normal}
+
+/* 현장 영상 */
+.cl-camera{border-radius:var(--cl-r-md);overflow:hidden;background:var(--cl-ink);color:var(--cl-on-ink)}
+.cl-camera-head{display:flex;justify-content:space-between;padding:0.8rem 1.2rem;font-size:var(--cl-fs-meta)}
+.cl-camera-view{height:14rem;background:linear-gradient(135deg,#37453f,#1b2924);display:grid;place-items:center;color:var(--cl-on-ink-sub);font-size:var(--cl-fs-meta)}
+.cl-camera-tabs{display:flex;justify-content:space-around;padding:0.4rem}
+.cl-camera-tabs button{border:0;background:none;color:var(--cl-on-ink-sub);font-size:var(--cl-fs-meta);min-height:var(--cl-tap);padding:0 0.8rem}
+.cl-camera-tabs [aria-pressed="true"]{color:var(--cl-accent);font-weight:800}
+/* 영상 동의 없음 */
+.cl-novideo{border:var(--cl-border) dashed var(--cl-line);border-radius:var(--cl-r-md);padding:1.4rem;color:var(--cl-text-sub);font-size:var(--cl-fs-meta);background:var(--cl-surface)}
+
+/* 한 줄 정보 (보호자 확인함 · 14:33 · 타임라인 →) */
+.cl-inline{display:flex;align-items:center;gap:0.8rem;font-size:var(--cl-fs-meta);color:var(--cl-text-sub)}
+.cl-inline b{color:var(--cl-text)}
+.cl-inline a{margin-left:auto;color:var(--cl-primary-text);text-decoration:none;font-weight:700}
+
+/* ---------- 8. 목록 ---------- */
+.cl-list{background:var(--cl-surface);border:var(--cl-border) solid var(--cl-line);border-radius:var(--cl-r-md);padding:0 1.4rem;margin:0;list-style:none}
+.cl-list>li{display:flex;align-items:center;gap:1rem;padding:1.2rem 0;border-bottom:var(--cl-border) solid var(--cl-line);min-height:var(--cl-tap)}
+.cl-list>li:last-child{border-bottom:0}
+.cl-list .cl-grow{flex:1;min-width:0}
+.cl-avatar{flex:none;width:4rem;height:4rem;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--cl-primary-soft);color:var(--cl-primary-text)}
+.cl-avatar.is-warm{background:#f6e8df;color:#85553c}
+html[data-mode="high-contrast"] .cl-avatar.is-warm{background:var(--cl-warning-soft);color:var(--cl-warning-text)}
+
+/* ---------- 9. 아래 탭 ---------- */
+.cl-tabbar{flex:none;display:flex;background:var(--cl-surface);border-top:var(--cl-border) solid var(--cl-line)}
+.cl-tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.2rem;min-height:5.6rem;
+  text-decoration:none;color:var(--cl-text-mute);font-size:2rem}
+.cl-tabbar a small{font-size:var(--cl-fs-meta)}
+.cl-tabbar a[aria-current="page"]{color:var(--cl-primary-text);font-weight:800}
+
+/* ---------- 10. 창 (아래에서 올라오는 시트) ---------- */
+.cl-backdrop{position:absolute;inset:0;background:linear-gradient(160deg,#172a22cc,#345344cc);display:flex;align-items:flex-end}
+.cl-sheet{width:100%;max-height:100%;overflow:auto;background:var(--cl-surface);border-radius:var(--cl-r-sheet) var(--cl-r-sheet) 0 0;
+  padding:1.2rem 2rem 2rem;display:flex;flex-direction:column;gap:1.2rem;box-shadow:0 -1.2rem 4rem rgba(0,0,0,.2)}
+.cl-grab{width:3.6rem;height:0.4rem;border-radius:var(--cl-r-pill);background:var(--cl-line);margin:0 auto 0.4rem}
+.cl-callout{padding:1.2rem;background:var(--cl-primary-soft);border-left:0.3rem solid var(--cl-primary-line)}
+.cl-callout strong{display:block;font-size:var(--cl-fs-h3);margin:0.2rem 0}
+
+/* ---------- 11. 입력 ---------- */
+.cl-field{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:0.8rem;min-width:0}
+.cl-label{font-size:var(--cl-fs-body);font-weight:800}
+.cl-label small{font-weight:400;color:var(--cl-text-mute);margin-left:0.4rem}
+.cl-choice{display:grid;grid-template-columns:repeat(3,1fr);gap:0.6rem}
+html[data-text="large"] .cl-choice{grid-template-columns:1fr}
+.cl-choice input{position:absolute;opacity:0;pointer-events:none}
+.cl-choice span{display:flex;align-items:center;justify-content:center;min-height:var(--cl-tap);border:var(--cl-border) solid var(--cl-line);
+  border-radius:var(--cl-r-sm);font-size:var(--cl-fs-body);background:var(--cl-surface)}
+.cl-choice input:checked+span{background:var(--cl-primary-soft);border-color:var(--cl-primary-line);color:var(--cl-primary-text);font-weight:800}
+.cl-choice input:focus-visible+span{outline:0.3rem solid var(--cl-primary-line);outline-offset:0.2rem}
+.cl-input,.cl-textarea,.cl-select{width:100%;min-height:var(--cl-tap);border:var(--cl-border) solid var(--cl-line);border-radius:var(--cl-r-sm);
+  padding:1rem 1.2rem;font:inherit;font-size:var(--cl-fs-body);background:var(--cl-surface);color:var(--cl-text)}
+.cl-textarea{min-height:8rem;resize:none}
+.cl-input:focus,.cl-textarea:focus,.cl-select:focus{outline:0.2rem solid var(--cl-primary-line);outline-offset:0}
+
+/* ---------- 12. 긴급 알림 화면 (ST-010) ---------- */
+.cl-alarm{align-items:center;text-align:center;padding:2rem 2.2rem;
+  /* 붉은 바탕: 흰 글자 대비 약 7:1 */
+  --cl-on-ink-sub:#ffd9d2;--cl-ink-line:#c9625a;--cl-accent-2:#ffd06b;
+  background:var(--cl-alarm-bg,#9e2a20)}
+.cl-screen.cl-alarm{background:var(--cl-alarm-bg,#9e2a20)}
+html[data-mode="high-contrast"] .cl-alarm{--cl-alarm-bg:#390d05;--cl-on-ink-sub:#fcdfd9}
+.cl-alarm .cl-dark-card{background:rgba(0,0,0,.22);border-color:var(--cl-ink-line)}
+.cl-alarm .cl-orbit>b{background:#fff;color:#9e2a20}
+.cl-alarm .cl-tag{background:#fff;color:#9e2a20}
+.cl-alarm .cl-alarm-mark span{color:#fff}
+.cl-alarm-mark{width:100%;display:flex;justify-content:space-between;font-size:var(--cl-fs-kicker);letter-spacing:.13em;font-weight:800;color:var(--cl-on-ink-sub)}
+.cl-alarm-mark span{letter-spacing:0;color:var(--cl-danger-text)}
+.cl-orbit{margin:3.2rem auto 1.6rem;width:11.2rem;height:11.2rem;border-radius:50%;border:1px solid var(--cl-ink-line);display:grid;place-items:center;
+  box-shadow:0 0 0 1.2rem rgba(255,255,255,.03),0 0 0 2.5rem rgba(255,255,255,.02)}
+.cl-orbit>b{width:6.6rem;height:6.6rem;border-radius:50%;background:var(--cl-danger);color:#fff;font-size:4rem;display:grid;place-items:center}
+.cl-display{font-size:var(--cl-fs-display);font-weight:850;line-height:1.2}
+.cl-alarm .cl-dark-card{width:100%;text-align:left;margin:2rem 0 1.6rem}
+.cl-alarm .cl-dark-card strong{display:block;font-size:var(--cl-fs-number);font-variant-numeric:tabular-nums}
+.cl-alarm .cl-btn.is-light{color:#1d382a}
+.cl-foot{margin-top:auto;padding-top:1.6rem;font-size:var(--cl-fs-meta);color:var(--cl-on-ink-sub)}
+
+/* ---------- 13. 대상자 도움 요청 (RC-010) ---------- */
+.cl-help{width:100%;min-height:50%;flex:1;border:var(--cl-border) solid transparent;border-radius:var(--cl-r-lg);background:var(--cl-primary);color:#fff;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.8rem;box-shadow:0 0.8rem 0 #d2dfd2}
+html[data-mode="high-contrast"] .cl-help{box-shadow:none;border-color:#fff}
+.cl-help-ring{width:7.2rem;height:7.2rem;border-radius:50%;border:0.2rem solid rgba(255,255,255,.6);display:grid;place-items:center;font-size:4rem;font-weight:300}
+.cl-help b{font-size:var(--cl-fs-display)}
+.cl-help small{font-size:var(--cl-fs-body);opacity:.9}
+.cl-help .cl-hold{border:1px solid rgba(255,255,255,.5);border-radius:var(--cl-r-pill);padding:0.6rem 1.8rem;font-size:var(--cl-fs-meta)}
+
+/* ---------- 14. 관리자 웹 ---------- */
+.cl-admin{min-height:100%;background:var(--cl-bg)}
+.cl-admin-top{height:6.4rem;background:var(--cl-ink);color:var(--cl-on-ink);display:flex;align-items:center;gap:3.2rem;padding:0 3rem}
+.cl-admin-top .cl-meta{color:var(--cl-on-ink-sub)}
+.cl-brand{font-size:1.8rem;font-weight:900;letter-spacing:-.04em}
+.cl-brand span{color:var(--cl-primary-text)}
+html:not([data-mode="high-contrast"]) .cl-brand span{color:#9bd0ad}
+.cl-admin-nav{flex:1;display:flex;gap:2.2rem;height:100%;overflow-x:auto}
+.cl-admin-nav a{display:flex;align-items:center;height:100%;font-size:var(--cl-fs-body);color:var(--cl-on-ink-sub);text-decoration:none;border-bottom:0.3rem solid transparent;white-space:nowrap}
+.cl-admin-nav a[aria-current="page"]{color:var(--cl-on-ink);font-weight:800;border-color:#9bd0ad}
+.cl-admin-main{padding:2.8rem 3.4rem;max-width:140rem;margin:0 auto;display:flex;flex-direction:column;gap:2rem}
+.cl-crumb{font-size:var(--cl-fs-meta);color:var(--cl-text-mute)}
+.cl-page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--cl-gap)}
+.cl-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2rem}
+.cl-stat{background:var(--cl-surface);border:var(--cl-border) solid var(--cl-line);border-radius:var(--cl-r-md);padding:1.6rem 1.8rem}
+.cl-stat b{display:block;font-size:var(--cl-fs-number);margin:0.4rem 0}
+.cl-stat b small{font-size:var(--cl-fs-body);margin-left:0.3rem}
+.cl-panel{background:var(--cl-surface);border:var(--cl-border) solid var(--cl-line);border-radius:var(--cl-r-md);padding:2rem}
+.cl-toolbar{display:flex;gap:0.8rem;flex-wrap:wrap}
+.cl-toolbar .cl-input{flex:1;min-width:20rem}
+.cl-toolbar .cl-select{width:auto}
+.cl-table-wrap{overflow:auto;margin-top:1.6rem}
+.cl-table{width:100%;border-collapse:collapse;font-size:var(--cl-fs-body);white-space:nowrap}
+.cl-table th{text-align:left;background:var(--cl-bg);color:var(--cl-text-sub);padding:1.1rem 1rem;border-block:var(--cl-border) solid var(--cl-line);font-weight:700}
+.cl-table td{padding:1.2rem 1rem;border-bottom:var(--cl-border) solid var(--cl-line);color:var(--cl-text-sub)}
+.cl-table td b{display:block;color:var(--cl-text)}
+.cl-table td small{display:block;color:var(--cl-text-mute);font-size:var(--cl-fs-meta)}
+.cl-pager{display:flex;justify-content:center;gap:0.6rem;margin-top:1.6rem}
+.cl-pager a{min-width:3.6rem;min-height:3.6rem;display:grid;place-items:center;border-radius:var(--cl-r-sm);text-decoration:none;color:var(--cl-text-sub)}
+.cl-pager a[aria-current="page"]{background:var(--cl-primary);color:#fff;font-weight:800}
+@media (max-width:760px){
+  .cl-admin-top{padding:0 1.2rem;gap:1.2rem}
+  .cl-admin-main{padding:2rem 1.2rem}
+  .cl-stats{grid-template-columns:repeat(2,1fr)}
+  .cl-page-head{flex-direction:column;align-items:flex-start}
+}
+
+/* ---------- 15. 공통 접근성 ---------- */
+.cl-app :focus-visible{outline:0.3rem solid var(--cl-primary-line);outline-offset:0.2rem}
+.cl-sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.cl-app *{transition:none!important;animation:none!important}}
