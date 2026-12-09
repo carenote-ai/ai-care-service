@@ -203,6 +203,28 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
       expect(await db.select().from(users).where(eq(users.loginId, body.loginId as string))).toHaveLength(1);
     });
 
+    it("본문에 상태·승인 칸을 섞어 보내도 `PENDING`과 신청 역할 그대로 생긴다(필드 주입 방지)", async () => {
+      const injectedId = randomUUID();
+      const body = signupBody({
+        status: "ACTIVE",
+        approvedBy: randomUUID(),
+        approvedAt: "2026-12-01T00:00:00+09:00",
+        rejectedReason: "주입",
+        mustChangePassword: true,
+        passwordHash: "주입된해시",
+        termsAgreedAt: "2000-01-01T00:00:00+09:00",
+        id: injectedId,
+      });
+      const res = await signup(body);
+      expect(res.statusCode).toBe(201);
+      const userId = res.json().data.id as string;
+      expect(userId).not.toBe(injectedId);
+      const [row] = await db.select().from(users).where(eq(users.id, userId));
+      expect(row).toMatchObject({ status: "PENDING", role: "CARE_WORKER", approvedBy: null, approvedAt: null, rejectedReason: null, mustChangePassword: false });
+      expect(row!.passwordHash.startsWith("$argon2id$")).toBe(true);
+      expect(row!.termsAgreedAt.getFullYear()).not.toBe(2000);
+    });
+
     it("로그에 비밀번호·전화번호·이름·로그인 ID가 남지 않는다", async () => {
       const body = signupBody({ name: "로그확인용가상이름" });
       await signup(body);
@@ -233,6 +255,15 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
       expect(push.statusCode).toBe(201);
 
       // `GET /users/me/summary`는 `allowInactive` 없이 가드를 붙인 보호 경로입니다. 대상자 API 연결은 #90.
+      const summary = await get("/api/v1/users/me/summary", token);
+      expect(summary.statusCode).toBe(403);
+      expect(summary.json().error.code).toBe("AUTH_ACCOUNT_NOT_ACTIVE");
+    });
+
+    it("반려된(`REJECTED`) 계정도 내 정보는 되지만 보호 경로는 403 `AUTH_ACCOUNT_NOT_ACTIVE`", async () => {
+      const { userId, token } = await applyAndLogin();
+      expect((await decide(userId, { decision: "REJECT", reason: "가상 사유" })).statusCode).toBe(200);
+      expect((await get("/api/v1/users/me", token)).statusCode).toBe(200);
       const summary = await get("/api/v1/users/me/summary", token);
       expect(summary.statusCode).toBe(403);
       expect(summary.json().error.code).toBe("AUTH_ACCOUNT_NOT_ACTIVE");
@@ -406,6 +437,27 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
       await decide(userId, { decision: "APPROVE", role: "CARE_WORKER" });
       const active = await reapply(token, reapplyBody());
       expect(active.statusCode).toBe(409);
+    });
+
+    it("재신청 본문에 상태·로그인 ID·비밀번호를 섞어 보내도 바뀌지 않는다(필드 주입 방지)", async () => {
+      const { userId, token, loginId } = await applyAndLogin();
+      await decide(userId, { decision: "REJECT", reason: "가상 사유" });
+      const [before] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId));
+      const res = await reapply(token, {
+        ...reapplyBody(),
+        status: "ACTIVE",
+        loginId: `other-${randomUUID()}@example.test`,
+        password: "changedPass999",
+        approvedBy: randomUUID(),
+        approvedAt: "2026-12-01T00:00:00+09:00",
+      });
+      expect(res.statusCode).toBe(200);
+      const [row] = await db.select().from(users).where(eq(users.id, userId));
+      expect(row).toMatchObject({ status: "PENDING", loginId, approvedBy: null, approvedAt: null });
+      expect(row!.passwordHash).toBe(before!.passwordHash);
+      // 옛 비밀번호로 그대로 로그인됩니다.
+      const login = await app.inject({ method: "POST", url: "/api/v1/auth/sessions", payload: { loginId, password: PASSWORD, clientType: "CARE_APP" } });
+      expect(login.statusCode).toBe(200);
     });
 
     it("재신청에서도 역할 `ADMIN`은 400이다", async () => {
