@@ -114,3 +114,6 @@ export const mealText = (v: Status["meal"]) => pick(v, { CONFIRMED: "드셨음",
 export const medicationText = (v: Status["medication"]) =>
   pick(v, { TAKEN: "복용", MISSED: "놓침", NOT_APPLICABLE: "해당 없음", UNKNOWN: "확인 못 함" });
 export const emotionText = (v: Status["emotion"]) => pick(v, { STABLE: "안정", DEPRESSED_LONELY: "우울·외로움", CRISIS_MENTION: "위기 언급" });
+
+/** 활동 값의 목록은 명세에 없습니다. `NO_RECORD`·`null`만 "기록 없음"으로 바꾸고, 그 밖의 값(문장일 수 있음)은 받은 그대로 보입니다. */
+export const activityText = (v: Status["activity"] | null): string => (v === null || v === "NO_RECORD" ? NO_RECORD_TEXT : v);
