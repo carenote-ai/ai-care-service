@@ -153,7 +153,8 @@ infra/terraform/persistent/
 
 같은 워크플로 마지막 job에서:
 1. `actions/create-github-app-token`으로 `ai-care-deploy` 전용 1시간 토큰 발급
-2. `ai-care-deploy` 체크아웃 → 서비스마다 `kustomize edit set image <ECR 주소>/ai-care/<서비스>=…:<태그>`
+2. `ai-care-deploy` 체크아웃 → 빌드한 서비스마다 `infra/scripts/set-image-tag.sh`가 `manifests/*/base/kustomization.yaml`의 `images` 중 그 서비스 항목의 `newTag`만 바꿈. 항목이 없는 서비스(아직 배포 전)는 건너뜀. `worker` 이미지는 그 이미지를 쓰는 앱(`worker-emergency`, 나중에 `worker-regular`) 모두에 반영
+   - 빌드가 하나라도 실패하면 태그를 바꾸지 않음(12/9). 실패 알림은 빌드 job이 보냄
 3. 커밋 메시지에 원본 커밋 SHA·PR 링크 → `main`에 바로 push. 앞질러진 경우(non-fast-forward) `pull --rebase` 후 3회까지 재시도
 - `ai-care-deploy`는 비공개·무료 요금제라 브랜치 보호가 없어 App이 바로 push할 수 있습니다
 - 롤백은 이 커밋을 revert(3.13)
@@ -185,7 +186,7 @@ infra/terraform/persistent/
 - [ ] 이 초안 승인
 - [ ] ECR 푸시 역할 권한 추가 + `terraform test`, 사용자 persistent apply, `ECR_PUSH_ROLE_ARN` 등록
 - [ ] `build.yml` 수동 실행으로 4개 이미지 푸시 확인, 한 서비스만 바꾼 병합에서 그 서비스만 빌드되는지 확인
-- [ ] (2-2) 서비스 매니페스트가 생기면 태그 갱신 job 추가, `hello`로 먼저 시험
+- [x] (2-2) 태그 갱신 job 추가(`build.yml`의 `deploy`, 12/9). 서비스별 ArgoCD 앱으로 나눈 뒤라 `hello` 대신 실제 서비스로 시험
 
 ## 열린 질문
 
