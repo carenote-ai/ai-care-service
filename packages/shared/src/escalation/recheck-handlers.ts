@@ -1,13 +1,15 @@
 import { idempotencyKey, type RecheckResult } from "@ai-care/contracts";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DetectionConfig } from "../config/schema.js";
-import { devices, incidentDevices, incidents, recipients } from "../db/schema/index.js";
+import { devices, incidentDevices, incidentEvents, incidents, recipients } from "../db/schema/index.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
+import { requestIncidentNotification } from "../incident/incident-notification.js";
+import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../incident/notification-templates.js";
 import type { Logger } from "../logger.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
 import { createEnvelope } from "../queue/envelope.js";
 import type { OutboxContext } from "../queue/outbox.js";
-import { requestFirstStep } from "./first-step.js";
+import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { beginRecheck, enqueueRecheckTimer, type RecheckRequester, type RecheckVerdict } from "./recheck.js";
 import { readTimerDueAt, secondsAfter } from "./timers.js";
@@ -23,6 +25,7 @@ import { readTimerDueAt, secondsAfter } from "./timers.js";
 //     - 위험 지속 → 자동 신고 조건(낙상은 의심 점수 ≥ `fall.high_score_threshold`, 누움 사건은 누움 기준을 채운 사실로 대신, 1·2차 모두 조치 없음 = 아직 `NOTIFYING_2ND`)을
 //       만족하면 커밋한 뒤 119 접수 공통 함수(#104, 사유 `NO_RESPONSE`)를 부릅니다. 상한·점수 불일치는 그 함수의 1단계(`createCallCapGate`)가 봅니다.
 //       처리가 늦어진 사건도 빼지 않습니다("지연된 사건이 아님"은 조건이 아님).
+//       조건을 채우지 못하면 119는 보내지 않고, 같은 트랜잭션에 1·2차 동시 긴급 알림(사건당 한 사람에게 한 번)을 넣고 커밋한 뒤 운영 알림을 보냅니다(#298, #343).
 //   늦게 도착한 기록의 사건(`NOTIFYING_1ST`, 단계 없음, #100)
 //     - 회복(앉거나 서 있음) → 체인 없이 `DISMISSED`(종료 수단 `SCREEN_ONLY`, 조치한 사람 없음).
 //     - 그 밖(누움, 좌표 없음 포함) → 그 사건에 1차 단계 알림·확인 타이머·보호자 알림을 넣어 1차부터 시작.
@@ -39,7 +42,8 @@ export interface RecheckHandlerDeps {
   requester: RecheckRequester;
   /**
    * 위험 지속인데 자동 신고 조건을 채우지 못한 사건을 운영에 알립니다(#298, 종류 `AUTO_CALL_NOT_ELIGIBLE`).
-   * 커밋한 뒤 부르고, 같은 사건은 중복 방지 키로 한 번만 갑니다. 사람(1·2차)에게는 알리지 않습니다(명세 결정 전).
+   * 커밋한 뒤 부르고, 같은 사건은 중복 방지 키로 한 번만 갑니다. 1·2차 담당자에게는 이것과 별도로 같은 트랜잭션에서 동시 긴급 알림을 요청합니다
+   * (명세 03 F-ESC-03 4번, 부록 B 277번, #343).
    */
   sendOpsAlert: SendOpsAlert;
   /**
@@ -67,6 +71,14 @@ export function autoCallBlockedReason(incident: Pick<IncidentRow, "type">): stri
   return incident.type === "FALL" ? "SCORE_BELOW_HIGH_THRESHOLD" : "TYPE_NOT_AUTO_CALL";
 }
 
+/** 사건 이력 `RECHECK`의 `detail`에서 이 사건의 1·2차 동시 알림(#343)을 받은 사람(사용자 ID)을 적는 키 */
+export const NOT_ELIGIBLE_ALERTED_KEY = "notEligibleAlertUserIds";
+
+/** 1·2차 담당자를 알림 받을 사람 목록으로 바꿉니다. 빈 자리는 빼고, 같은 사람이 양쪽이면 한 번만 넣습니다(1차가 앞). */
+export function uniqueAlertAssignees(assignees: { first: string | null; second: string | null }): string[] {
+  return [...new Set([assignees.first, assignees.second].filter((u): u is string => u !== null))];
+}
+
 const changeOf = (incident: IncidentRow, now: Date, status: IncidentRow["status"], step: 1 | 2 | null) => ({
   incidentId: incident.id,
   recipientId: incident.recipientId,
@@ -91,6 +103,38 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
 
   const isSecondStep = (incident: IncidentRow) => incident.status === "NOTIFYING_2ND" && incident.currentStep === 2;
   const isLateRecord = (incident: IncidentRow) => incident.status === "NOTIFYING_1ST" && incident.currentStep === null;
+
+  /**
+   * 위험 지속인데 자동 신고 조건을 못 채운 사건의 1·2차 동시 긴급 알림(#343, 명세 F-ESC-03 4번, 부록 B 277번).
+   * 119 보류 알림(`call-gate.ts`)과 같이 `INCIDENT_STEP`·`step` 2·도착 화면 `ST-020`이고, 문구는 성명 없는 고정 문구입니다.
+   * 사건당 한 사람에게 한 번입니다. 같은 사람이 1·2차 양쪽이면 한 번만 보내고(`uniqueAlertAssignees`), 이 사건의 앞선 재확인 이력
+   * (`RECHECK`의 `detail.notEligibleAlertUserIds`)에 이미 있는 사람에게는 만들지 않습니다. 알림 행의 종류(`INCIDENT_STEP`·`step` 2)는
+   * 2차 단계 알림·119 보류 알림과 같아 행으로는 가를 수 없고, 제목 문구로 가르면 문구를 고칠 때 중복이 생기므로 사건 이력으로 판정합니다.
+   * 부르는 쪽이 사건 행을 조건부 업데이트로 잠근 뒤이므로 동시에 두 번 만들지 않습니다. 이번에 보낸 사람의 ID 목록을 돌려줍니다(부르는 쪽이 이력에 남김).
+   */
+  async function notifyAssigneesNotEligible(ctx: OutboxContext, incident: IncidentRow): Promise<string[]> {
+    const earlier = await ctx.tx
+      .select({ detail: incidentEvents.detail })
+      .from(incidentEvents)
+      .where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "RECHECK")));
+    const alreadyAlerted = new Set(
+      earlier.flatMap((row) => {
+        const ids = (row.detail as Record<string, unknown> | null)?.[NOT_ELIGIBLE_ALERTED_KEY];
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+      }),
+    );
+    const text = renderIncidentNotification("DANGER_NOT_ELIGIBLE", { recipientName: "" });
+    const type = INCIDENT_NOTIFICATION_TYPES.DANGER_NOT_ELIGIBLE;
+    const alerted: string[] = [];
+    for (const userId of uniqueAlertAssignees(await findAlertAssignees(ctx.tx, incident.recipientId))) {
+      if (alreadyAlerted.has(userId)) {
+        continue;
+      }
+      await requestIncidentNotification(ctx, { incidentId: incident.id, userId, type, step: 2, target: "ASSIGNEE", ...text, traceId: incident.traceId });
+      alerted.push(userId);
+    }
+    return alerted;
+  }
 
   // ---- 2단계 사건 ----
 
@@ -152,7 +196,16 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     if (changed.length === 0) {
       return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
     }
-    await recordResult(ctx, incident, now, verdict, eligible ? { isAutoCallEligible: true } : { isAutoCallEligible: false, autoCallBlockedReason: autoCallBlockedReason(incident) });
+    // 1·2차 동시 긴급 알림은 사건 변경과 같은 트랜잭션의 아웃박스로 넣고(#343), 보낸 사람을 이 재확인 결과 이력에 남깁니다. 119는 보내지 않습니다.
+    // 앞선 이력을 읽어 중복을 거르므로 이번 결과 이력보다 먼저 부릅니다.
+    const alerted = eligible ? [] : await notifyAssigneesNotEligible(ctx, incident);
+    await recordResult(
+      ctx,
+      incident,
+      now,
+      verdict,
+      eligible ? { isAutoCallEligible: true } : { isAutoCallEligible: false, autoCallBlockedReason: autoCallBlockedReason(incident), [NOT_ELIGIBLE_ALERTED_KEY]: alerted },
+    );
     if (eligible) {
       // 119를 부르기 전에 프로세스가 멈추거나 접수 함수가 던지면 SQS가 이 사건을 다시 깨우도록 같은 트랜잭션에 재확인 타이머를 넣습니다(#105 독립 검토 2번).
       // 정상이면 접수 공통 함수가 다음 동작을 바꿔 이 타이머는 지난 타이머로 버려지고, 멈췄으면 `RECHECK_RESTART`로 재확인부터 다시 합니다.
@@ -161,9 +214,10 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     }
     const end = () => requester.end({ incidentId: incident.id, traceId: incident.traceId });
     if (!eligible) {
-      // 자동 신고 조건(높은 의심 점수)을 채우지 못함: 119를 보내지 않고 사람의 조치를 기다립니다(PR 본문 "확인이 필요한 점").
-      logger.warn("재확인: 위험 지속이지만 자동 신고 조건을 채우지 못해 119를 보내지 않음", { ...fields, score: incident.score });
-      // 이 사건은 다음 동작이 없어 조용히 멈추므로 운영에 알립니다(#298). 메시지에는 사건 번호와 사유 코드만 넣습니다.
+      // 자동 신고 조건(높은 의심 점수)을 채우지 못함: 119를 보내지 않고 사람의 조치를 기다립니다.
+      logger.warn("재확인: 위험 지속이지만 자동 신고 조건을 채우지 못해 119를 보내지 않음", { ...fields, score: incident.score, assigneeAlerts: alerted.length });
+      // 이 사건은 다음 동작이 없어 조용히 멈추므로 1·2차에게 위에서 알리고(#343), 커밋한 뒤 운영에도 알립니다(#298).
+      // 운영 알림의 내용과 채널은 그대로입니다(사건 번호와 사유 코드만).
       return {
         kind: "ADVANCED",
         change: changeOf(incident, now, "NOTIFYING_2ND", 2),
