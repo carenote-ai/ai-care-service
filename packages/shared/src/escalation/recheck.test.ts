@@ -3,7 +3,7 @@ import type { RecheckCamera } from "../realtime/skeleton-store.js";
 import { firstNotifyLatencyMs } from "../notification/push-send-handler.js";
 import { escalationTimerKey } from "./timers.js";
 import { decideRecheck } from "./recheck.js";
-import { isAutoCallEligible } from "./recheck-handlers.js";
+import { isAutoCallEligible, uniqueAlertAssignees } from "./recheck-handlers.js";
 
 // 재확인 판정 규칙(명세 03 F-ESC-03 판정 표·2·3번, 이슈 #105 할 일 1·2)을 DB 없이 확인합니다.
 
@@ -95,5 +95,21 @@ describe("firstNotifyLatencyMs (늦게 도착한 기록의 재확인 뒤 1차, P
   });
   it("바로 1차가 시작된 사건은 전과 같다", () => {
     expect(firstNotifyLatencyMs({ deviceSentAt: sent, receivedAt: received, stepEnteredAt: received }, accepted)).toBe(accepted.getTime() - sent.getTime());
+  });
+});
+
+describe("1·2차 동시 알림을 받을 사람 (#343)", () => {
+  const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  it("1·2차가 다르면 둘 다, 1차가 앞이다", () => {
+    expect(uniqueAlertAssignees({ first: A, second: B })).toEqual([A, B]);
+  });
+  it("같은 사람이 1·2차 양쪽이면 한 번만 넣는다", () => {
+    expect(uniqueAlertAssignees({ first: A, second: A })).toEqual([A]);
+  });
+  it("한 자리만 배정돼 있으면 그 사람만, 아무도 없으면 빈 목록이다", () => {
+    expect(uniqueAlertAssignees({ first: A, second: null })).toEqual([A]);
+    expect(uniqueAlertAssignees({ first: null, second: B })).toEqual([B]);
+    expect(uniqueAlertAssignees({ first: null, second: null })).toEqual([]);
   });
 });
