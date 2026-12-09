@@ -30,6 +30,7 @@ const listItem = {
   chain: { step: 1, timer: "READ", dueAt: at },
   action: null,
   outcome: null,
+  emergencyCall: null,
   myPermissions: { view: "RESPONSE", contactViewUntil: null },
 };
 const detail = {
@@ -106,6 +107,14 @@ describe("IncidentListItem", () => {
     expect(IncidentListItem.safeParse(without(listItem, "myPermissions")).success).toBe(false);
   });
 
+  it("끝난 사건에도 119 접수의 사유와 접수 여부를 싣고, 칸이 없거나 사유가 정해진 값이 아니면 거부한다", () => {
+    const escalatedThenActed = { ...listItem, status: "RESOLVED", action: { actionType: "ON_SITE", actedAt: at }, emergencyCall: { trigger: "NO_RESPONSE", isAccepted: true } };
+    expect(IncidentListItem.safeParse(escalatedThenActed).success).toBe(true);
+    expect(IncidentListItem.safeParse({ ...escalatedThenActed, emergencyCall: { trigger: "MANUAL", isAccepted: false } }).success).toBe(true);
+    expect(IncidentListItem.safeParse({ ...escalatedThenActed, emergencyCall: { trigger: "AUTO", isAccepted: true } }).success).toBe(false);
+    expect(IncidentListItem.safeParse(without(listItem, "emergencyCall")).success).toBe(false);
+  });
+
   it("카메라는 isTracking(bool)을 싣는다", () => {
     expect(IncidentListItem.safeParse({ ...listItem, cameras: [without(camera, "isTracking")] }).success).toBe(false);
   });
@@ -119,7 +128,7 @@ describe("IncidentDetail", () => {
       status: "RESOLVED",
       action: { id: randomUUID(), actionType: "ON_SITE", actedBy: randomUUID(), actedByName: "가상담당자02", actedAt: at },
       close: { closeMethod: "VISIT", closedAt: at, closedBy: randomUUID(), linkedIncidentId: null },
-      emergencyCall: { isAccepted: true, acceptedAt: at },
+      emergencyCall: { trigger: "NO_RESPONSE", isAccepted: true, acceptedAt: at },
       lateBySec: 120,
       resumedAt: at,
       lying: { rule: "FLOOR", since: at },
@@ -127,6 +136,7 @@ describe("IncidentDetail", () => {
       myPermissions: { canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: at, canExtendContactView: true, call119Until: null },
     };
     expect(IncidentDetail.safeParse(ended).success).toBe(true);
+    expect(IncidentDetail.safeParse({ ...ended, emergencyCall: { isAccepted: true, acceptedAt: at } }).success).toBe(false);
   });
 
   it("주소를 풀지 못하면 addressDetail은 null이고 addressError가 참이다", () => {

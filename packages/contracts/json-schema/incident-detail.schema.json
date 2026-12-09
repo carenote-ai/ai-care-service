@@ -474,6 +474,16 @@
         {
           "type": "object",
           "properties": {
+            "trigger": {
+              "type": "string",
+              "enum": [
+                "NO_RESPONSE",
+                "PUSH_FAILED",
+                "MANUAL",
+                "HELP_REQUEST",
+                "UNOBSERVED"
+              ]
+            },
             "isAccepted": {
               "type": "boolean"
             },
@@ -491,6 +501,7 @@
             }
           },
           "required": [
+            "trigger",
             "isAccepted",
             "acceptedAt"
           ],

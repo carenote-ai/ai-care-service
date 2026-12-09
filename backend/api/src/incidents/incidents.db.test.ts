@@ -736,7 +736,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "guardian", "id",
       "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
     ].sort();
-    const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
+    const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
 
     it("상세는 정해진 키만 주고 건강정보·비상연락망·생활환경·생년월일·암호문이 없다", async () => {
       const s = await setup();

@@ -120,11 +120,11 @@ describe("statusBands: 체인 상태 띠", () => {
     expect(statusBands(detail({ status: "RECOVERY_PENDING" }), time).map((b) => b.id)).toEqual(["RECOVERY"]);
   });
   it("119 접수가 확인되면 '자동 신고했습니다(모의)'를 보인다", () => {
-    const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall: { isAccepted: true, acceptedAt: iso(0) } }), time);
+    const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE" as const, isAccepted: true, acceptedAt: iso(0) } }), time);
     expect(bands).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" }]);
   });
   it("119 접수가 확인되지 않았거나 접수 정보가 없으면 '자동 신고' 문구 없이 직접 전화 안내와 전화 버튼만 보인다", () => {
-    for (const emergencyCall of [{ isAccepted: false, acceptedAt: null }, null]) {
+    for (const emergencyCall of [{ trigger: "NO_RESPONSE" as const, isAccepted: false, acceptedAt: null }, null]) {
       const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall }), time);
       expect(bands).toHaveLength(1);
       expect(bands[0]).toMatchObject({ id: "CALL_NOT_ACCEPTED", call: true });
