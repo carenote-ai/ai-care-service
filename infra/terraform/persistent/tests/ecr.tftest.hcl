@@ -22,8 +22,8 @@ run "ecr_repositories" {
   command = plan
 
   assert {
-    condition     = length(aws_ecr_repository.this) == 5
-    error_message = "ECR 저장소는 5개여야 합니다."
+    condition     = length(aws_ecr_repository.this) == 6
+    error_message = "ECR 저장소는 6개여야 합니다."
   }
 
   assert {
