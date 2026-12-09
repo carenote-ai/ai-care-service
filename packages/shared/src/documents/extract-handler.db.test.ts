@@ -11,7 +11,7 @@ import { processQueueMessage } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
 import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-fixtures.js";
 import { createDocumentExtractHandler } from "./extract-handler.js";
-import { createFailingLlm, createMockLlm, createOpenAiLlm, type LlmClient, type LlmRequest } from "./llm.js";
+import { createFailingLlm, createMockLlm, createOpenAiLlm, LITELLM_MODEL_HEADER, type LlmClient, type LlmRequest } from "./llm.js";
 import { mockDocumentExtractResponder } from "./mock-extractor.js";
 import { createMemoryDocumentStorage, documentKeys } from "./storage.js";
 
@@ -67,9 +67,14 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
 
   /**
    * LiteLLM 별칭 하나(`report`)가 실제 모델로 바뀌어 답하는 것을 흉내 낸 OpenAI 형식 클라이언트(#412).
-   * `answeredModel`이 `undefined`면 응답에 `model`이 없습니다. `answer`가 `null`이면 HTTP 500으로 실패합니다.
+   * 운영 LiteLLM처럼 실제 모델은 헤더 `x-litellm-model-name`에 싣고, 본문 `model`에는 `bodyModel`(기본: 별칭 `report`)을 싣습니다.
+   * `headerModel`이 `undefined`면 헤더가 없습니다. `answer`가 `null`이면 HTTP 500으로 실패합니다.
    */
-  const routed = (answeredModel: string | undefined, answer: ((request: LlmRequest) => string) | null = mockDocumentExtractResponder) =>
+  const routed = (
+    headerModel: string | undefined,
+    answer: ((request: LlmRequest) => string) | null = mockDocumentExtractResponder,
+    bodyModel = "report",
+  ) =>
     createOpenAiLlm({
       baseUrl: "http://litellm.test/v1",
       model: "report",
@@ -78,26 +83,37 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
         if (!answer) return new Response("down", { status: 500 });
         const { messages } = JSON.parse(String(init.body)) as { messages: { content: string }[] };
         const content = answer({ task: "DOCUMENT_EXTRACT", system: messages[0]!.content, user: messages[1]!.content });
-        return new Response(JSON.stringify({ ...(answeredModel === undefined ? {} : { model: answeredModel }), choices: [{ message: { content } }] }));
+        return new Response(JSON.stringify({ model: bodyModel, choices: [{ message: { content } }] }), {
+          headers: headerModel === undefined ? {} : { [LITELLM_MODEL_HEADER]: headerModel },
+        });
       }) as unknown as typeof fetch,
     });
   const modelOf = async (documentId: string) => (await db.select({ modelName: documents.modelName }).from(documents).where(eq(documents.id, documentId)))[0]?.modelName;
 
   describe("documents.model_name에는 실제로 답한 모델을 남긴다 (#412)", () => {
-    it("추출 성공: 응답의 model을 저장한다", async () => {
+    it("추출 성공: 응답 헤더 x-litellm-model-name 값을 저장한다", async () => {
       const { storage, documentId } = await upload("N01");
-      await run(documentId, storage, routed("bedrock/amazon.nova-lite-v1:0"));
+      await run(documentId, storage, routed("bedrock/apac.amazon.nova-lite-v1:0"));
       const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
-      expect(doc).toMatchObject({ status: "EXTRACTED", modelName: "bedrock/amazon.nova-lite-v1:0" });
+      expect(doc).toMatchObject({ status: "EXTRACTED", modelName: "bedrock/apac.amazon.nova-lite-v1:0" });
     });
 
-    it("추출 성공: 응답에 model이 없으면 설정값(LLM_MODEL)을 저장한다", async () => {
+    it("추출 성공: 헤더가 없거나 비어 있으면 설정값(LLM_MODEL)을 저장한다", async () => {
+      const first = await upload("N01");
+      await run(first.documentId, first.storage, routed(undefined));
+      expect(await modelOf(first.documentId)).toBe("report");
+      const second = await upload("N01");
+      await run(second.documentId, second.storage, routed(""));
+      expect(await modelOf(second.documentId)).toBe("report");
+    });
+
+    it("추출 성공: 본문에 model이 있어도 헤더가 없으면 설정값을 저장한다(본문 model은 쓰지 않음)", async () => {
       const { storage, documentId } = await upload("N01");
-      await run(documentId, storage, routed(undefined));
+      await run(documentId, storage, routed(undefined, mockDocumentExtractResponder, "qwen2.5:7b"));
       expect(await modelOf(documentId)).toBe("report");
     });
 
-    it("FAILED(형식 오류): 응답은 받았으므로 응답의 model을 저장한다", async () => {
+    it("FAILED(형식 오류): 응답은 받았으므로 헤더의 모델을 저장한다", async () => {
       const { storage, documentId } = await upload("N01");
       await run(documentId, storage, routed("hosted_vllm/qwen2.5-7b", () => "{\"record\":1}"));
       const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
