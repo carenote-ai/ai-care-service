@@ -61,7 +61,7 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 
 빌드가 끝나면 job 하나가:
 1. `actions/create-github-app-token`으로 `ai-care-deploy` 토큰(1시간) 발급(`DEPLOY_APP_ID`, `DEPLOY_APP_PRIVATE_KEY`, 12/4 등록)
-2. 빌드한 서비스마다 `kustomize edit set image`로 태그 변경. `worker` 이미지는 `worker-emergency` 매니페스트에 반영
+2. 빌드한 서비스마다 `infra/scripts/set-image-tag.sh`로 `newTag` 변경. 서비스마다 ArgoCD 앱이 따로라(`api`, `worker-emergency`, `dlq-handler`) 한 서비스 태그가 바뀌어도 다른 앱은 다시 동기화되지 않음. `worker` 이미지는 `worker-emergency` 매니페스트에 반영
 3. 커밋 메시지에 원본 커밋·실행 링크, `main`에 바로 push. 앞질러지면 `pull --rebase` 후 3회까지 재시도
 
 ## 작업 순서

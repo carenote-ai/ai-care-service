@@ -1,5 +1,5 @@
 # 이미지 빌드·ECR 푸시(SPEC-ci 2단계 2-1). main 에 병합되면 바뀐 서비스만 빌드해 커밋 SHA 태그로 올립니다.
-# ai-care-deploy 태그 갱신(2-2)은 서비스 매니페스트가 생긴 뒤 이 파일에 job 을 더합니다.
+# 빌드가 모두 성공하면 ai-care-deploy 의 이미지 태그를 바꿔 main 에 push 합니다(2-2). ArgoCD 가 그 커밋으로 다시 배포합니다.
 name: build
 
 on:
@@ -110,3 +110,54 @@ jobs:
         if: failure()
         run: |
           infra/scripts/discord-notify.sh "🚨 이미지 빌드 실패: ${{ matrix.service }} (${GITHUB_SHA::7})"$'\n'"$RUN_URL"
+
+  deploy:
+    needs: [changes, build]
+    # 하나라도 빌드에 실패하면 태그를 바꾸지 않음(실패 알림은 build 가 보냄). 다시 실행하면 이미 있는 이미지는 건너뛰고 여기로 옴
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ai-care-deploy
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/ai-care-deploy
+          token: ${{ steps.token.outputs.token }}
+          path: deploy
+      - name: 태그 바꾸고 push
+        env:
+          SERVICES: ${{ needs.changes.outputs.services }}
+          SLUG: ${{ steps.token.outputs.app-slug }}
+        run: |
+          tag="${GITHUB_SHA::12}"
+          for s in $(jq -r '.[]' <<<"$SERVICES"); do infra/scripts/set-image-tag.sh deploy "$s" "$tag"; done
+          cd deploy
+          if git diff --quiet; then echo "바꿀 태그 없음(아직 배포하지 않은 서비스)"; exit 0; fi
+          git config user.name "$SLUG[bot]"
+          git config user.email "$SLUG[bot]@users.noreply.github.com"
+          git commit -qam "deploy: $(jq -r 'join(", ")' <<<"$SERVICES") → $tag" \
+            -m "원본: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" -m "실행: $RUN_URL"
+          # 다른 실행·사람이 먼저 push 했으면(non-fast-forward) 받아서 다시 올림
+          for i in 1 2 3; do
+            git push -q origin HEAD:main && exit 0
+            git pull -q --rebase origin main
+          done
+          exit 1
+      # 알림 웹훅을 Secrets Manager 에서 읽으므로 실패했을 때만 AWS 로그인(빌드 역할에 읽기 권한 있음)
+      - if: failure()
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.ECR_PUSH_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - name: 실패 알림
+        if: failure()
+        run: |
+          infra/scripts/discord-notify.sh "🚨 배포 태그 갱신 실패 (${GITHUB_SHA::7})"$'\n'"$RUN_URL"
