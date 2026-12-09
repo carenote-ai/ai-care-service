@@ -428,19 +428,18 @@
 ```json
 {
   "data": {
-    "defaultModel": "report",
-    "allowedModels": ["report", "ollama"],
+    "allowedModels": ["report", "chat", "ollama"],
     "tasks": [
-      { "task": "DOCUMENT_EXTRACT", "modelAlias": "report", "isDefault": true, "updatedAt": null },
-      { "task": "REPORT_GENERATE", "modelAlias": "ollama", "isDefault": false, "updatedAt": "2026-12-12T10:00:00+09:00" },
-      { "task": "CHAT", "modelAlias": "report", "isDefault": true, "updatedAt": null }
+      { "task": "DOCUMENT_EXTRACT", "modelAlias": "report", "defaultModel": "report", "isDefault": true, "updatedAt": null },
+      { "task": "DAILY_REPORT", "modelAlias": "ollama", "defaultModel": "report", "isDefault": false, "updatedAt": "2026-12-12T10:00:00+09:00" },
+      { "task": "CHAT", "modelAlias": "chat", "defaultModel": "chat", "isDefault": true, "updatedAt": null }
     ]
   },
   "meta": { "traceId": "…" }
 }
 ```
 
-- `defaultModel`은 `LLM_MODEL`, `allowedModels`는 `LLM_ALLOWED_MODELS`입니다. `tasks`는 `LlmTask`의 값마다 한 줄이고, 저장된 값이 없으면 처음 값과 `isDefault: true`입니다.
+- `allowedModels`는 `LLM_ALLOWED_MODELS`, 줄마다 `defaultModel`은 그 작업의 처음 값(`CHAT`은 `LLM_CHAT_MODEL`, 나머지는 `LLM_MODEL`)입니다. 위 예시는 로컬 값입니다(운영 허용 목록은 `report`·`chat`). `tasks`는 `LlmTask`의 값마다 한 줄이고, 저장된 값이 없으면 처음 값과 `isDefault: true`입니다.
 - 저장된 별칭이 허용 목록에서 빠졌으면 그 줄은 처음 값과 `isDefault: true`로 보여 줍니다(워커가 실제로 부르는 값).
 - `PUT /settings/llm-models/{task}`는 요청 `{ "modelAlias": "ollama" }`, 응답은 `tasks`의 한 줄입니다. `modelAlias`가 `null`이면 저장된 값을 지워 처음 값으로 돌립니다. `{task}`가 `LlmTask`가 아니면 400 `VALIDATION_FAILED`입니다.
 - 응답에 모델의 주소·키·실제 모델 ID를 넣지 않습니다. v0.19 `[제안]` (부록 B 282번)
@@ -528,7 +527,7 @@
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
-| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`) | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 285번) | `[확정]` `002` |
+| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)는 GPU(vLLM, 필요할 때만) → Gemini → Bedrock, `chat`(챗봇)은 Gemini → Bedrock(GPU 안 씀). 2·3순위는 바뀔 수 있음. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 286번). Gemini 키는 LiteLLM에만 둠 | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 285번) | `[확정]` `002` |
 | FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |
