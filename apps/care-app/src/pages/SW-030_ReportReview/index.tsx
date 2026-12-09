@@ -212,7 +212,7 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
  *
  * 일일 리포트의 사건 링크(#399)로 `/sw/reports/A`에서 `/sw/reports/B`로 가면 같은 라우트라 React가 화면을 다시 만들지 않습니다.
  * 그래서 보고서마다 `key`를 줘서 본문 화면 전체를 새로 만듭니다(#444). 확인 창·승인 오류(`confirming`·`conflict`)뿐 아니라
- * 승인 요청 상태(`approve`)도 앞 보고서 것이 남지 않습니다. 보고서 본문은 TanStack Query 캐시라 다시 받지 않고 그대로 보입니다.
+ * 승인 요청 상태(`approve`)도 앞 보고서 것이 남지 않습니다. 보고서 본문은 TanStack Query 캐시에 있으면 바로 보이고 뒤에서 한 번 다시 받습니다(`key`가 없던 때와 같은 방식).
  */
 export function ReportReview() {
   const { reportId = "" } = useParams();
