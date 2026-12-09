@@ -122,6 +122,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
   "report-approval-response": ReportApprovalResponse,
+  "audit-log-list-query": AuditLogListQuery,
+  "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,
   "staff-signup-request": StaffSignupRequest,
   "reapplication-request": ReapplicationRequest,
@@ -130,8 +132,6 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "user-approval-response": UserApprovalResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
-  "audit-log-list-query": AuditLogListQuery,
-  "audit-log-list-item": AuditLogListItem,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 
