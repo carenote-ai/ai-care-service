@@ -65,11 +65,15 @@ export function SessionProvider({ services, children }: { services: Services; ch
   const [attempt, setAttempt] = useState(0);
   const loginRunning = useRef(false);
 
-  /** 내 정보를 받아 관리자인지 확인합니다. 아니면 서버 세션을 끊습니다. */
+  /**
+   * 내 정보를 받아 관리자인지 확인합니다. 아니면 메모리 토큰만 버리고 로그인 화면으로 보냅니다.
+   * 서버 로그아웃(`DELETE /auth/sessions/current`)은 부르지 않습니다: 로컬에서 care-app과 쿠키를 함께 쓸 때
+   * 담당자의 갱신 토큰을 폐기하게 됩니다(`SessionManager.discard`). 사용자가 누른 로그아웃만 서버에 알립니다.
+   */
   const enter = useCallback(async (): Promise<void> => {
     const me = await api.getMe();
     if (me.role !== "ADMIN") {
-      await session.logout().catch(() => {});
+      session.discard();
       setState(anonymous("NOT_ADMIN"));
       throw new NotAdminError();
     }

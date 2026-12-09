@@ -56,6 +56,15 @@ export class FakeServer {
     },
   ];
 
+  /** 같은 브라우저의 다른 앱(로컬 care-app, 포트만 다름)이 이 계정으로 로그인해 쿠키를 남긴 상태를 만듭니다. */
+  signInFromOtherApp(loginId: string): void {
+    const account = ACCOUNTS.find((a) => a.loginId === loginId);
+    if (!account) throw new Error(`없는 계정: ${loginId}`);
+    const refresh = `refresh-${++this.seq}`;
+    this.refreshTokens.set(refresh, account);
+    this.cookieJar = refresh;
+  }
+
   get hasCookie(): boolean {
     return this.cookieJar !== null;
   }

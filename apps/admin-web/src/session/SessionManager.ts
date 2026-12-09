@@ -72,6 +72,15 @@ export class SessionManager implements SessionPort {
     this.lostListeners.forEach((l) => l());
   }
 
+  /**
+   * 서버에 알리지 않고 이 탭의 메모리 토큰만 버립니다.
+   * 로컬에서 같은 브라우저로 care-app(5173)과 admin-web(5174)을 함께 열면 쿠키는 포트를 가리지 않아 `refresh_token`을 함께 씁니다.
+   * 그 쿠키로 이은 세션이 관리자가 아닐 때 서버 로그아웃을 부르면 담당자의 갱신 토큰을 폐기해 care-app 로그인이 풀리므로 이것만 씁니다.
+   */
+  discard(): void {
+    this.setAccessToken(null);
+  }
+
   /** 서버의 로그아웃이 실패해도 이 브라우저에서는 로그인이 풀린 것으로 칩니다. */
   async logout(): Promise<void> {
     try {

@@ -116,6 +116,19 @@ describe("AD-001 관리자 로그인", () => {
     expect(await screen.findByRole("heading", { name: "개요" })).toBeTruthy();
   });
 
+  it("쿠키로 이은 세션이 관리자가 아니면 서버 로그아웃 없이 메모리 토큰만 버리고 AD-001로 간다", async () => {
+    // 로컬에서 같은 브라우저로 care-app(5173)과 admin-web(5174)을 열면 쿠키를 함께 씁니다. 담당자의 갱신 토큰을 폐기하면 안 됩니다.
+    const server = new FakeServer();
+    server.signInFromOtherApp("TEST-S01");
+    const services = openPage(server, "/");
+    expect(await screen.findByRole("form", { name: "관리자 로그인" })).toBeTruthy();
+    expect(screen.getByText("관리자 계정만 사용할 수 있습니다.")).toBeTruthy();
+    expect(server.requests.some((r) => r.method === "DELETE" && r.path === "/auth/sessions/current")).toBe(false);
+    expect(services.session.getAccessToken()).toBeNull();
+    expect(server.hasCookie).toBe(true);
+    expect(screen.queryByRole("heading", { name: "개요" })).toBeNull();
+  });
+
   it("접근 토큰이 만료되면 쿠키로 한 번 갱신하고 원래 요청을 다시 보낸다", async () => {
     const server = new FakeServer();
     openPage(server, "/login");
