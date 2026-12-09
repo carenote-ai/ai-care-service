@@ -36,3 +36,12 @@ coverage/
 
 # 개인 compose 덮어쓰기(포트를 127.0.0.1로 묶기 등). tools/demo/README.md 4장
 compose.override.yaml
+
+# 여러 세션이 쓰는 AI 도구(claude-flow·ruflo)의 작업 파일. 하위 폴더에도 생기므로 위치를 묶지 않습니다
+.claude-flow/
+.swarm/
+ruvector.db
+agentdb.rvf
+agentdb.rvf.lock
+**/.claude/proven-config.json
+**/.claude/.proven-config-version
