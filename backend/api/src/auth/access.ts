@@ -15,7 +15,7 @@ export interface RouteAccess {
   roles?: readonly Role[];
   /**
    * `ACTIVE`가 아니어도 되는 경로 표시. `PENDING`·`REJECTED` 계정도 부를 수 있어야 하는 경로
-   * (`GET /users/me`, `POST /auth/tokens`, `DELETE /auth/sessions/current`, 뒤에 `POST /push-tokens`, `POST /users/me/reapplication`)에 붙입니다.
+   * (`GET /users/me`, `POST /auth/tokens`, `DELETE /auth/sessions/current`, `POST /push-tokens`, `POST /users/me/reapplication`, `GET /agencies`)에 붙입니다.
    * 표시가 없으면 `PENDING`·`REJECTED`는 403 `AUTH_ACCOUNT_NOT_ACTIVE`입니다. `SUSPENDED`·삭제된 계정은 표시와 상관없이 거절합니다.
    */
   allowInactive?: boolean;

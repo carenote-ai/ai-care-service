@@ -14,6 +14,8 @@ import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js
 import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
 import { userRoutes } from "./users/users.routes.js";
+import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
+import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
@@ -26,6 +28,10 @@ export interface BuildAppOptions {
   deviceEvents?: DeviceEventsDeps;
   /** 로그인·토큰·`GET /users/me`(#82)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   auth?: AuthDeps;
+  /** 담당자 가입 신청·승인·반려·재신청(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
+  signup?: SignupRoutesDeps;
+  /** 기관 목록 `GET /agencies`(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  agencies?: AgencyRoutesDeps;
   /** 대상자·담당자 배정(#90)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   recipients?: RecipientRoutesDeps;
   /** 사건 목록·상세·좌표·열람 연장(#130). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
@@ -94,6 +100,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.auth) {
         await v1.register(authRoutes(options.auth));
         await v1.register(userRoutes(options.auth));
+      }
+      if (options.signup) {
+        await v1.register(signupRoutes(options.signup));
+      }
+      if (options.agencies) {
+        await v1.register(agencyRoutes(options.agencies));
       }
       if (options.recipients) {
         await v1.register(recipientRoutes(options.recipients));
