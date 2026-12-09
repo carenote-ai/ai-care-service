@@ -6,6 +6,7 @@ import {
   ERRORS,
   type ActionType,
   type CloseMethod,
+  type EmergencyCallTrigger,
   type ErrorCode,
   type EscalationPhase,
   type FcmNotificationData,
@@ -144,7 +145,8 @@ export interface MockIncident {
     actedById?: string;
   } | null;
   close: { closeMethod: CloseMethod; linkedIncidentId: string | null } | null;
-  emergencyCall: { isAccepted: boolean } | null;
+  /** `trigger`가 없으면 자동 신고(`NO_RESPONSE`)로 봅니다. */
+  emergencyCall: { isAccepted: boolean; trigger?: EmergencyCallTrigger } | null;
   lateBySec: number | null;
   resumedAt: string | null;
   /** 거짓이면 1·2차가 아닌 배정 담당자입니다(조회만). */
@@ -185,7 +187,7 @@ export interface MockIncidentInit {
   /** 조치. `actedAgoSec`는 지금부터 몇 초 전에 조치했는지(기본 60) */
   action?: { actionType: ActionType; by: "SELF" | "OTHER"; actedAgoSec?: number } | null;
   close?: { closeMethod: CloseMethod; linkedIncidentId?: string | null } | null;
-  emergencyCall?: { isAccepted: boolean } | null;
+  emergencyCall?: { isAccepted: boolean; trigger?: EmergencyCallTrigger } | null;
   lateBySec?: number | null;
   /** 참이면 복구 뒤 이어 간 사건 */
   resumed?: boolean;
@@ -648,7 +650,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         close: incident.close
           ? { ...incident.close, closedAt: incident.action?.actedAt ?? incident.detectedAt, closedBy: incident.action ? (isActor ? viewer.id : "00000000-0000-4000-8000-999999999999") : null }
           : null,
-        emergencyCall: incident.emergencyCall ? { isAccepted: incident.emergencyCall.isAccepted, acceptedAt: incident.emergencyCall.isAccepted ? incident.detectedAt : null } : null,
+        emergencyCall: incident.emergencyCall ? { trigger: incident.emergencyCall.trigger ?? "NO_RESPONSE", isAccepted: incident.emergencyCall.isAccepted, acceptedAt: incident.emergencyCall.isAccepted ? incident.detectedAt : null } : null,
         lateBySec: incident.lateBySec,
         resumedAt: incident.resumedAt,
         assignees: incident.assignees,
@@ -750,7 +752,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     actions.push({ clientRequestId, incidentId: id, actionType: type, closeMethod: chosen, memo });
     if (type === "CALL_119") {
       calls119.push(id);
-      incident.emergencyCall = { isAccepted: true };
+      incident.emergencyCall = { isAccepted: true, trigger: "MANUAL" };
     }
     const responseData = {
       incidentId: id,
@@ -822,6 +824,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       chain: { step: incident.step, timer: incident.timer, dueAt: incident.dueAt },
       action: incident.action ? { actionType: incident.action.actionType, actedAt: incident.action.actedAt } : null,
       outcome: incident.outcome,
+      emergencyCall: null,
       myPermissions: { view, contactViewUntil },
     };
   }

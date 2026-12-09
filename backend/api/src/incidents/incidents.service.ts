@@ -284,6 +284,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
           chain: { step: stepOf(row.currentStep), timer: row.timerPhase, dueAt: iso(row.timerDueAt) },
           action: latest ? { actionType: latest.actionType, actedAt: latest.actedAt.toISOString() } : null,
           outcome: row.outcome,
+          emergencyCall: null,
           myPermissions: { view: access.view, contactViewUntil: iso(access.contactViewUntil) },
         });
       }
@@ -377,7 +378,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
               linkedIncidentId: incident.nextIncidentId,
             }
           : null,
-        emergencyCall: emergencyCall ? { isAccepted: emergencyCall.acceptedAt !== null, acceptedAt: iso(emergencyCall.acceptedAt) } : null,
+        emergencyCall: emergencyCall ? { trigger: emergencyCall.trigger, isAccepted: emergencyCall.acceptedAt !== null, acceptedAt: iso(emergencyCall.acceptedAt) } : null,
         // 늦게 온 기록일 때만 값입니다. 저장된 `late_by_sec`은 제때 온 기록에도 보낸 때 − 확정한 때가 들어 있어(0 포함), 기준(`alert.stale_message_min`)을 넘길 때만 내려 줍니다(06장 3-4).
         lateBySec: incident.lateBySec !== null && incident.lateBySec > config.alert.stale_message_min * 60 ? incident.lateBySec : null,
         resumedAt: iso(resumedAt),

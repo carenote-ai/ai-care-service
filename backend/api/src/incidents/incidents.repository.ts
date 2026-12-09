@@ -161,8 +161,8 @@ export async function listAssignees(db: DbReader, recipientId: string): Promise<
   return rows.flatMap((row) => (row.order === null ? [] : [{ order: row.order, name: row.name }]));
 }
 
-export async function findEmergencyCall(db: DbReader, incidentId: string): Promise<{ acceptedAt: Date | null } | null> {
-  const [row] = await db.select({ acceptedAt: emergencyCalls.acceptedAt }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).limit(1);
+export async function findEmergencyCall(db: DbReader, incidentId: string): Promise<{ trigger: (typeof emergencyCalls.$inferSelect)["trigger"]; acceptedAt: Date | null } | null> {
+  const [row] = await db.select({ trigger: emergencyCalls.trigger, acceptedAt: emergencyCalls.acceptedAt }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).limit(1);
   return row ?? null;
 }
 
