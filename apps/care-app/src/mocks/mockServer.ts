@@ -122,7 +122,8 @@ export interface MockIncident {
   type: IncidentType;
   status: IncidentStatus;
   timer: EscalationPhase | null;
-  step: 1 | 2;
+  /** 체인 단계. 재확인 전 늦은 기록이면 `null`(1·2차 모두에게 단계 없는 `INCIDENT_LATE_RECORD`만 감) */
+  step: 1 | 2 | null;
   dueAt: string | null;
   detectedAt: string;
   recipientName: string;
@@ -183,6 +184,8 @@ export interface MockIncidentInit {
    * 거짓이면 아직 알림을 받지 않은 배정 담당자(예: 1차 단계의 2차 담당자)라 `null`입니다. `push`이면 푸시와 같은 알림 ID를 줍니다.
    */
   myNotification?: boolean;
+  /** 참이면 재확인 전 늦은 기록(#105): 체인 단계가 없고(`step: null`, 다음 동작 `RECHECK`) 체인 알림도 없어 `myNotification`이 `null`입니다. */
+  lateRecord?: boolean;
   isTest?: boolean;
   cameras?: Array<{ label: string; isTracking?: boolean }>;
   score?: number | null;
@@ -491,19 +494,21 @@ export function createMockServer(options: MockServerOptions): MockServer {
         status,
         timer:
           init.timer === undefined
-            ? status === "RECOVERY_PENDING"
+            ? init.lateRecord
+              ? "RECHECK"
+              : status === "RECOVERY_PENDING"
               ? "CLOSE_CHECK"
               : type === "HELP_REQUEST"
                 ? "HELP_GRACE"
                 : "READ"
             : init.timer,
-        step: status === "NOTIFYING_2ND" ? 2 : 1,
+        step: init.lateRecord ? null : status === "NOTIFYING_2ND" ? 2 : 1,
         dueAt: dueInSec === null ? null : new Date(now().getTime() + dueInSec * 1000).toISOString(),
         detectedAt: new Date(now().getTime() - (init.detectedAgoSec ?? 0) * 1000).toISOString(),
         recipientName: init.recipientName ?? "홍○○",
         camera: init.camera === undefined ? "거실" : init.camera,
         notificationId: init.push ? `30000000-0000-4000-8000-${String(n).padStart(12, "0")}` : null,
-        myNotificationId: init.push ? `30000000-0000-4000-8000-${String(n).padStart(12, "0")}` : init.myNotification !== false ? `31000000-0000-4000-8000-${String(n).padStart(12, "0")}` : null,
+        myNotificationId: init.push ? `30000000-0000-4000-8000-${String(n).padStart(12, "0")}` : init.myNotification !== false && !init.lateRecord ? `31000000-0000-4000-8000-${String(n).padStart(12, "0")}` : null,
         isTest: init.isTest ?? false,
         cameras: init.cameras ? init.cameras.map((c) => ({ label: c.label, isTracking: c.isTracking === true })) : null,
         score: init.score === undefined ? 82 : init.score,
@@ -661,7 +666,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         assignees: incident.assignees,
         lying: null,
         report: null,
-        myNotification: incident.myNotificationId ? { id: incident.myNotificationId, step: incident.step } : null,
+        myNotification: incident.myNotificationId && incident.step !== null ? { id: incident.myNotificationId, step: incident.step } : null,
         myPermissions: {
           canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
           canExtendLive: false,

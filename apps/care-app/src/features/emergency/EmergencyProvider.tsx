@@ -34,13 +34,14 @@ type Action =
 /**
  * 상세(`GET /incidents/{id}`)를 받으며 소리·창을 정하는 방법.
  * - `NOW`: 받자마자 창을 엶(소리는 부르는 쪽이 냄). 보호자의 새 사건, 담당자에게 온 긴급 푸시
- * - `IF_MINE`: 담당자의 새 사건. 상세에 자기 체인 알림(`myNotification`)이 있으면 소리·창, 없으면 카드만 두고 기다림. 상세를 못 받으면 놓치지 않게 알림
- * - `ARM`: 담당자가 앱을 열 때 이미 있던 사건. 소리 없음. 자기 알림이 아직 없으면 기다림
+ * - `IF_MINE`: 담당자의 새 사건. 상세에 자기 체인 알림(`myNotification`)이 있거나 아직 체인 단계가 없으면(`chain.step`이 `null`,
+ *   재확인 전 늦은 기록처럼 1·2차 모두에게 단계 없는 긴급 알림이 간 사건) 소리·창, 아니면 카드만 두고 기다림. 상세를 못 받으면 놓치지 않게 알림
+ * - `ARM`: 담당자가 앱을 열 때 이미 있던 사건. 소리 없음. 자기 알림이 아직 없으면(또는 상세를 못 받으면) 기다림
  * - `SILENT`: 소리 없음. 다만 담당자가 기다리던 사건에 자기 알림이 생겼으면 그때 한 번 알림
  */
 type Notify = "NOW" | "IF_MINE" | "ARM" | "SILENT";
 
-const INITIAL: State ={ cards: [], open: false, banner: false, notice: false, viewing: null };
+const INITIAL: State = { cards: [], open: false, banner: false, notice: false, viewing: null };
 
 function reduce(state: State, action: Action): State {
   switch (action.type) {
@@ -131,12 +132,20 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   const waiting = useRef(new Set<string>());
   /** 담당자: 앱을 열 때 이미 있던 사건으로, 상세를 받아 자기 알림이 이미 있는지(`notified`) 아직 없는지(`waiting`) 가를 사건. 요청이 밀려나도 남깁니다. */
   const arming = useRef(new Set<string>());
+  /** 담당자: 새 사건인데 상세를 아직 한 번도 받지 못해 알릴지 정하지 못한 사건. 상세를 끝내 못 받으면 놓치지 않게 알립니다. 요청이 밀려나도 남깁니다. */
+  const undecided = useRef(new Set<string>());
+
+  /** 담당자: 앱을 열 때 이미 있던 사건의 분류가 끝나기 전에 새 알림(갱신·푸시)이 오면, 그 알림을 놓치지 않게 "기다리는 사건"으로 돌립니다. */
+  const unarm = useCallback((incidentId: string) => {
+    if (arming.current.delete(incidentId)) waiting.current.add(incidentId);
+  }, []);
 
   const forget = useCallback((incidentId: string) => {
     known.current.delete(incidentId);
     notified.current.delete(incidentId);
     waiting.current.delete(incidentId);
     arming.current.delete(incidentId);
+    undecided.current.delete(incidentId);
   }, []);
 
   /**
@@ -146,6 +155,7 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   const fire = useCallback(
     (incidentId: string, sound = true) => {
       waiting.current.delete(incidentId);
+      undecided.current.delete(incidentId);
       if (notified.current.has(incidentId)) return false;
       notified.current.add(incidentId);
       if (sound) feedback.alert();
@@ -167,7 +177,10 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       const request = ++requestSeq.current;
       latestRequest.current.set(incidentId, request);
       // 담당자의 새 사건은 상세를 받기 전부터 "자기 알림이 생기면 알릴 사건"으로 둡니다. 더 새 요청이 이 요청을 밀어내도 그 응답이 알립니다.
-      if (notify === "IF_MINE") waiting.current.add(incidentId);
+      if (notify === "IF_MINE") {
+        waiting.current.add(incidentId);
+        undecided.current.add(incidentId);
+      }
       if (notify === "ARM") arming.current.add(incidentId);
       // 상세를 기다리는 동안에도 카드를 먼저 놓아 알림을 놓치지 않게 합니다(이미 있는 카드의 내용은 그대로 둠).
       dispatch({ type: "put", card: { incidentId, detail: null }, alert: notify === "NOW" });
@@ -188,21 +201,26 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
         if (!isGuardian) {
           // 자기 체인 알림(`myNotification`)이 있는지로 소리·창을 정합니다(명세 05장 ST-010, #405).
           const mine = detail.myNotification != null;
+          // 새 사건인데 아직 체인 단계가 없으면(재확인 전 늦은 기록) 1·2차 담당자 모두에게 단계 없는 긴급 알림(`INCIDENT_LATE_RECORD`)이 가고
+          // `myNotification`은 `null`입니다. 이 경우는 지금처럼 알립니다(명세 05장 ST-010의 예외).
+          const stepless = undecided.current.delete(incidentId) && detail.chain?.step == null;
           if (arming.current.delete(incidentId)) (mine ? notified : waiting).current.add(incidentId);
-          else if (mine && waiting.current.has(incidentId)) alert = fire(incidentId, sound);
+          else if ((mine || stepless) && waiting.current.has(incidentId)) alert = fire(incidentId, sound);
           else if (mine) notified.current.add(incidentId);
         }
         dispatch({ type: "put", card: { incidentId, detail }, alert });
         return alert;
       } catch {
         if (!current() || !stillActive()) return false;
-        // 담당자의 새 사건인데 상세를 못 받으면 자기 알림인지 모르지만, 놓치지 않게 지금처럼 알립니다.
-        const alert = !isGuardian && notify === "IF_MINE" && waiting.current.has(incidentId) ? fire(incidentId, sound) : false;
+        // 담당자의 새 사건인데 상세를 한 번도 못 받으면 자기 알림인지 모르지만, 놓치지 않게 지금처럼 알립니다(이 요청이 같은 사건의 앞 요청을 밀어낸 경우 포함).
+        // 앱을 열 때 이미 있던 사건의 상세를 못 받으면, 나중에 자기 알림이 생길 때 알리도록 기다리는 사건으로 둡니다.
+        const alert = !isGuardian && undecided.current.has(incidentId) ? fire(incidentId, sound) : false;
+        if (!isGuardian) unarm(incidentId);
         dispatch({ type: "put", card: { incidentId, detail: null, failed: true }, alert });
         return alert;
       }
     },
-    [api, isGuardian, fire, forget],
+    [api, isGuardian, fire, forget, unarm],
   );
 
   const onIncidentUpdated = useCallback(
@@ -227,9 +245,10 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
         void load(incidentId, isNewHere ? "NOW" : "SILENT");
         return;
       }
+      if (!isNewHere) unarm(incidentId);
       void load(incidentId, isNewHere ? "IF_MINE" : "SILENT");
     },
-    [feedback, load, isGuardian, forget],
+    [feedback, load, isGuardian, forget, unarm],
   );
 
   const onPush = useCallback(
@@ -253,6 +272,7 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       latestStatus.current.delete(incidentId);
       // 담당자에게 온 긴급 푸시는 자기 체인 알림이므로 상세를 기다리지 않습니다. 이미 알린 사건만 소리를 다시 내지 않고,
       // 카드만 더해 두고 미뤄 둔 사건(예: 1차 단계에 받은 2차 담당자)은 이때 처음 알립니다(#405).
+      if (!isGuardian) arming.current.delete(incidentId);
       const alert = isGuardian ? !alreadyKnown : fire(incidentId);
       if (isGuardian && alert) feedback.alert();
       void load(incidentId, alert ? "NOW" : "SILENT");

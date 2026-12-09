@@ -800,3 +800,63 @@ describe("자기에게 체인 알림이 간 사건만 소리·창으로 알린�
     expect(harness.feedback.alerts).toBe(1);
   });
 });
+
+// 이슈 #405 검토(PR #433) 뒤 보강: 자기 알림 기준이 긴급을 놓치게 만들지 않는지.
+describe("자기 알림 기준이 긴급을 놓치지 않는다 (이슈 405 보강)", () => {
+  const SECOND = "31000000-0000-4000-8000-0000000000bb";
+  const banner = (n: number) => screen.findByRole("button", { name: `진행 중 사건 ${n}건` });
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  const toSecondStage = { status: "NOTIFYING_2ND" as const, timer: "READ" as const, myNotificationId: SECOND };
+
+  it("재확인 전 늦은 기록(체인 단계 없음, myNotification 없음)의 새 사건은 1·2차 담당자 모두 지금처럼 바로 소리·창이 뜨고, 재확인 뒤 1차가 시작돼도 다시 울리지 않는다", async () => {
+    const { server, harness } = await openAs("TEST-S01");
+    let id = "";
+    act(() => void (id = server.incidents.create({ lateRecord: true, recipientName: "늦은기록" }).id));
+    const dialog = await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    await waitFor(() => expect(within(dialog).getByText("늦은기록")).toBeTruthy());
+    expect(harness.feedback.alerts).toBe(1);
+    act(() => server.incidents.update(id, { step: 1, timer: "READ", myNotificationId: SECOND }));
+    await settle();
+    expect(harness.feedback.alerts).toBe(1);
+  });
+
+  it("새 사건의 상세 요청이 같은 사건의 갱신 요청에 밀려나고 그 요청마저 실패해도, 놓치지 않게 소리·창으로 알린다", async () => {
+    const { server, harness } = await openAs("TEST-S01");
+    server.incidents.failDetail(true);
+    act(() => {
+      const { id } = server.incidents.create({ myNotification: false });
+      server.incidents.update(id, { timer: "ACTION" });
+    });
+    await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    await screen.findByText("사건 정보를 불러오지 못했습니다");
+    expect(harness.feedback.alerts).toBe(1);
+  });
+
+  it("앱을 열 때 있던 사건의 상세를 받지 못했어도, 나중에 2차로 넘어와 내 알림이 생기면 소리·창이 한 번 뜬다", async () => {
+    const harness = createHarness();
+    const incident = harness.server.incidents.create({ silent: true, myNotification: false });
+    harness.server.incidents.failDetail(true);
+    const { server } = await openAs("TEST-S01", harness);
+    await banner(1);
+    await waitFor(() => expect(server.requests.some((r) => /^\/incidents\/[^/?]+$/.test(r.path))).toBe(true));
+    await settle();
+    expect(harness.feedback.alerts).toBe(0);
+    server.incidents.failDetail(false);
+    act(() => server.incidents.update(incident.id, toSecondStage));
+    await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    expect(harness.feedback.alerts).toBe(1);
+  });
+
+  it("앱을 열 때 있던 사건의 상세가 오기 전에 2차로 넘어간 갱신이 먼저 와도, 그 갱신으로 생긴 내 알림을 소리·창으로 알린다", async () => {
+    const harness = createHarness();
+    const incident = harness.server.incidents.create({ silent: true, myNotification: false });
+    harness.server.incidents.holdDetail(); // 앱을 열 때의 상세(내 알림 없음)를 붙들어 둔다
+    const { server } = await openAs("TEST-S01", harness);
+    await waitFor(() => expect(server.requests.some((r) => /^\/incidents\/[^/?]+$/.test(r.path))).toBe(true));
+    act(() => server.incidents.update(incident.id, toSecondStage)); // 이 갱신의 상세에는 2차 알림이 있다
+    await act(async () => server.incidents.releaseDetail());
+    await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    await settle();
+    expect(harness.feedback.alerts).toBe(1);
+  });
+});
