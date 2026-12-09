@@ -30,6 +30,7 @@ export default defineConfig({
           hookTimeout: 60_000,
           testTimeout: 60_000,
           // 일반 시험이 끝난 뒤 DB 시험을 돌려, 두 묶음이 CPU를 나눠 쓰지 않게 합니다.
+          // 지우지 마세요: vitest 5.1.2는 maxWorkers가 다른 프로젝트끼리 groupOrder가 같으면 오류를 냅니다.
           sequence: { groupOrder: 1 },
         },
       },
