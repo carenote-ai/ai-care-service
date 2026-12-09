@@ -89,7 +89,7 @@ describe("사건 목록 거르기", () => {
   });
 });
 
-describe("줄의 상태 글자(부록 B 279번)", () => {
+describe("줄의 상태 글자(이슈 #392)", () => {
   it("ESCALATED_119 + 접수 미확인이면 상태 글자와 배지가 모두 '119 접수 확인 필요'", () => {
     const row = item("a", { status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE", isAccepted: false } });
     expect(statusText(row)).toBe("119 접수 확인 필요");
