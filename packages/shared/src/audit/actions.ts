@@ -33,7 +33,7 @@ const SPECS = {
   RECIPIENT_ADDRESS_VIEWED: { group: "대상자", targetType: "RECIPIENT" },
   RECIPIENT_PHONE_REGISTERED: { group: "대상자", targetType: "RECIPIENT" },
   RECIPIENT_PHONE_DISCONNECTED: { group: "대상자", targetType: "RECIPIENT" },
-  // 안부확인 기록 수정·취소(F-VLOG-02 6·7번 "고친 내용은 감사 로그에 남깁니다"). 명세에는 부록 B 279번([제안])으로 올라 있습니다(이슈 #114).
+  // 안부확인 기록 수정·취소(F-VLOG-02 6·7번, F-VLOG-04·05. "고친 내용은 감사 로그에 남깁니다"는 6번에만 있음). 명세에는 부록 B 279번([제안])으로 올라 있습니다(이슈 #114).
   // 대상 종류에 안부확인이 없어 대상은 대상자이고, 기록 ID와 바꾼 칸 이름은 `detail`에 넣습니다(값은 넣지 않음).
   VISIT_LOG_EDITED: { group: "대상자", targetType: "RECIPIENT" },
   VISIT_LOG_CANCELLED: { group: "대상자", targetType: "RECIPIENT" },
@@ -72,7 +72,7 @@ const SPECS = {
 export const AUDIT_ACTIONS = Object.keys(SPECS) as AuditAction[];
 export type AuditAction = keyof typeof SPECS;
 
-/** 비상 기록을 쓸 수 있는 동작(사건 대응 화면의 주소·전화번호·실시간 열람, 자동 신고의 주소 복호화). */
+/** 비상 기록을 쓸 수 있는 동작(사건 대응 화면의 주소·전화번호·실시간 열람, 자동 신고의 주소 복호화, 조치 저장). */
 export type EmergencyAuditAction = {
   [A in AuditAction]: (typeof SPECS)[A] extends { emergencyFallback: true } ? A : never;
 }[AuditAction];
