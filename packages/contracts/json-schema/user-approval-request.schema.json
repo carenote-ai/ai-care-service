@@ -1,0 +1,45 @@
+{
+  "$id": "ai-care/contracts/user-approval-request.schema.json",
+  "title": "user-approval-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "type": "string",
+          "const": "APPROVE"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "CARE_WORKER",
+            "SOCIAL_WORKER"
+          ]
+        }
+      },
+      "required": [
+        "decision",
+        "role"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "type": "string",
+          "const": "REJECT"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "decision",
+        "reason"
+      ]
+    }
+  ]
+}

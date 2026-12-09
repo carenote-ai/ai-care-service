@@ -4,7 +4,7 @@
 // 명세에 이름이 없어 이 파일에서 정한 이름(명세 반영 PR 전까지 `[제안]`):
 // - 로그인 요청 `loginId`·`password`, 갱신 요청 `refreshToken` (07장 `users.login_id`, 06장 2-1 "갱신 토큰")
 // - 로그인 응답의 계정 상태 `accountStatus`, `COOKIE` 방식의 `refreshToken: null`, `refreshTokenExpiresAt`
-// - `GET /users/me`의 `agencyName`, `hasAlertAssignment`, `mustChangePassword`
+// - `GET /users/me`의 `agencyName`, `hasAlertAssignment`, `mustChangePassword`, `rejectedReason`(#86)
 //
 // 넣지 않은 것: 관리자 이메일 인증번호(`challengeId` 응답과 `POST /auth/sessions/challenges/…`, #164),
 // 로그인 전 긴급 띠(`GET /incidents/{incidentId}/emergency-band`)는 `../notifications/index.ts`에 있습니다(#126).
@@ -110,5 +110,10 @@ export const Me = z.looseObject({
   hasAlertAssignment: z.boolean(),
   /** 임시 비밀번호로 초기화된 상태(07장 `users.must_change_password`). `true`면 `CM-011`만 엽니다. */
   mustChangePassword: z.boolean(),
+  /**
+   * 반려 사유(`users.rejected_reason`). `REJECTED`일 때만 값이 있고 그 밖에는 `null`입니다. `CM-030`이 보여 줍니다(F-AUTH-02 4번).
+   * 서버는 #86부터 항상 싣습니다. 옛 서버의 응답도 읽도록 선택으로 둡니다(회의1202 14번).
+   */
+  rejectedReason: z.string().nullable().optional(),
 });
 export type Me = z.infer<typeof Me>;
