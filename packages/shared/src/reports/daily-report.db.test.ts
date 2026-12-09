@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
 import { activityBatches, devices, emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
-import { createFailingLlm, createMockLlm, createOpenAiLlm, type LlmClient, type LlmRequest } from "../documents/llm.js";
+import { createFailingLlm, createMockLlm, createOpenAiLlm, LITELLM_MODEL_HEADER, type LlmClient, type LlmRequest } from "../documents/llm.js";
 import { createLogger } from "../logger.js";
 import { processQueueMessage } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
@@ -256,8 +256,15 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
   });
 
   describe("reports.model_name에는 실제로 답한 모델을 남긴다 (#412)", () => {
-    /** LiteLLM 별칭 `report`가 실제 모델로 바뀌어 답하는 OpenAI 형식 응답. `answeredModel`이 `undefined`면 `model`이 없고, `answer`가 `null`이면 HTTP 500입니다. */
-    const routed = (answeredModel: string | undefined, answer: ((request: LlmRequest) => string) | null = mockDailyReportResponder) =>
+    /**
+     * LiteLLM 별칭 `report`가 실제 모델로 바뀌어 답하는 OpenAI 형식 응답. 운영처럼 실제 모델은 헤더 `x-litellm-model-name`에,
+     * 본문 `model`에는 `bodyModel`(기본: 별칭 `report`)을 싣습니다. `headerModel`이 `undefined`면 헤더가 없고, `answer`가 `null`이면 HTTP 500입니다.
+     */
+    const routed = (
+      headerModel: string | undefined,
+      answer: ((request: LlmRequest) => string) | null = mockDailyReportResponder,
+      bodyModel = "report",
+    ) =>
       createOpenAiLlm({
         baseUrl: "http://litellm.test/v1",
         model: "report",
@@ -266,25 +273,41 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
           if (!answer) return new Response("down", { status: 500 });
           const { messages } = JSON.parse(String(init.body)) as { messages: { content: string }[] };
           const content = answer({ task: "DAILY_REPORT", system: messages[0]!.content, user: messages[1]!.content });
-          return new Response(JSON.stringify({ ...(answeredModel === undefined ? {} : { model: answeredModel }), choices: [{ message: { content } }] }));
+          return new Response(JSON.stringify({ model: bodyModel, choices: [{ message: { content } }] }), {
+            headers: headerModel === undefined ? {} : { [LITELLM_MODEL_HEADER]: headerModel },
+          });
         }) as unknown as typeof fetch,
       });
 
-    it("생성 성공: 응답의 model을 저장한다", async () => {
+    it("생성 성공: 응답 헤더 x-litellm-model-name 값을 저장한다", async () => {
       const recipientId = await newRecipient();
       await addLog(recipientId);
-      await run(recipientId, routed("bedrock/amazon.nova-lite-v1:0"));
-      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK", modelName: "bedrock/amazon.nova-lite-v1:0" }]);
+      await run(recipientId, routed("bedrock/apac.amazon.nova-lite-v1:0"));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK", modelName: "bedrock/apac.amazon.nova-lite-v1:0" }]);
     });
 
-    it("생성 성공: 응답에 model이 없으면 설정값(LLM_MODEL)을 저장한다", async () => {
+    it("생성 성공: 헤더가 없으면 설정값(LLM_MODEL)을 저장한다", async () => {
       const recipientId = await newRecipient();
       await addLog(recipientId);
       await run(recipientId, routed(undefined));
       expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK", modelName: "report" }]);
     });
 
-    it("FAILED(형식 오류): 응답은 받았으므로 응답의 model을 저장한다", async () => {
+    it("생성 성공: 헤더가 비어 있으면 설정값을 저장한다", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed(" "));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK", modelName: "report" }]);
+    });
+
+    it("생성 성공: 본문에 model이 있어도 헤더가 없으면 설정값을 저장한다(본문 model은 쓰지 않음)", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed(undefined, mockDailyReportResponder, "bedrock/amazon.nova-lite-v1:0"));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK", modelName: "report" }]);
+    });
+
+    it("FAILED(형식 오류): 응답은 받았으므로 헤더의 모델을 저장한다", async () => {
       const recipientId = await newRecipient();
       await addLog(recipientId);
       await run(recipientId, routed("anthropic/claude-haiku", () => "형식이 아닌 글"));
