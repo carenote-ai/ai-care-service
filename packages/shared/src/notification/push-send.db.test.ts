@@ -3,6 +3,7 @@ import type { QueueMessage } from "@ai-care/contracts";
 import { and, count, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "../db/schema/index.js";
+import { pgErrorCode } from "../db/test-db.js";
 import { renderIncidentNotification } from "../incident/notification-templates.js";
 import { requestIncidentNotification } from "../incident/incident-notification.js";
 import { createLogger } from "../logger.js";
@@ -382,6 +383,134 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     pending.push(received(message));
     expect(await pollQueueOnce(setup(createFakeDispatcher()))).toEqual(["FAILED"]);
     expect(deleted).toHaveLength(0);
+  });
+
+  // ── 첫 발송 커밋과 조치 저장이 겹칠 때 (#309) ─────────────────────────────
+  // 첫 발송 커밋은 알림 `SENT`와 사건 `step1_notified_at`을 쓰고, 조치 저장(api `actions.service`의 `record`)은 사건을 잠근 뒤 같은 사람의 단계 알림을 `ACTED`로 바꿉니다.
+  // 두 트랜잭션이 같은 두 행을 다른 순서로 잠그면 PostgreSQL이 한쪽을 교착(`40P01`)으로 끊습니다. 순서는 사건 → 알림입니다(#304).
+  // shared 시험에서 api의 조치 저장을 부를 수 없어, 같은 순서(사건 `FOR UPDATE` → 알림 `UPDATE`)로 잠그는 트랜잭션을 직접 만들어 대신합니다.
+  // 두 커밋이 같은 순간에 오기는 어려워서, 다른 연결이 알림 행을 잡고 있는 동안 첫 발송 커밋과 조치 트랜잭션을 차례로 기다리게 한 뒤
+  // 함께 풀어 줍니다(#304 시험과 같은 방식. 같은 알림의 도착 보고가 먼저 와 있는 상황).
+  describe("첫 발송 커밋과 조치 저장이 겹칠 때 (#309)", () => {
+    const ROUNDS = 5;
+    const failures: string[] = [];
+    let dbName: string;
+
+    beforeAll(async () => {
+      dbName = (await env.tmp.pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]!.name;
+    });
+    beforeEach(() => {
+      failures.length = 0;
+    });
+
+    /** 이 시험 DB에서 행 잠금을 기다리는 연결 수 */
+    const lockWaiters = async () =>
+      Number((await env.tmp.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'", [dbName])).rows[0]!.n);
+    async function untilLockWaiters(n: number) {
+      const deadline = Date.now() + 5_000;
+      while ((await lockWaiters()) < n) {
+        if (Date.now() > deadline) throw new Error(`잠금을 기다리는 연결이 ${n}개가 되지 않음`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+
+    /** 조치 저장과 같은 순서로 잠그는 트랜잭션: 사건 `FOR UPDATE` → 조치한 사람의 단계 알림 `ACTED`(`markStepNotificationsActed`와 같은 조건) */
+    async function actLike(w: World): Promise<void> {
+      const client = await env.tmp.pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT id FROM incidents WHERE id = $1 FOR UPDATE", [w.incidentId]);
+        await client.query(
+          "UPDATE notifications SET status = 'ACTED' WHERE incident_id = $1 AND user_id = $2 AND type = 'INCIDENT_STEP' AND status IN ('QUEUED', 'SENT', 'DELIVERED', 'READ')",
+          [w.incidentId, w.first],
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+
+    /** 실제 `PUSH_SEND` 처리기로 메시지 하나를 처리합니다(발송은 트랜잭션 밖, 커밋 안에서 알림 `SENT`·이력·단계 시각). */
+    function sendFirst(message: QueueMessage, acceptedAt: Date) {
+      const handler = createPushSendHandler({ db: env.db, dispatcher: createFakeDispatcher({ now: () => acceptedAt }), logger: logger(), dispatchTimeoutSec: 5 });
+      return processQueueMessage({ db: env.db, sqs: { delete: async () => undefined }, queue: "EMERGENCY", handler, logger: logger() }, received(message));
+    }
+
+    /** 두 쪽이 모두 성공했는지 봅니다. 아니면 무엇이 났는지 모아 시험 끝에 한꺼번에 보여 줍니다. */
+    async function bothOk(name: string, round: number, send: Promise<unknown>, act: Promise<unknown>): Promise<boolean> {
+      const [sendCode, actCode] = await Promise.all([pgErrorCode(send), pgErrorCode(act)]);
+      const outcome = await send.catch(() => "THREW");
+      if (sendCode === undefined && actCode === undefined && outcome === "PROCESSED") return true;
+      failures.push(`${name} ${round}회: 발송 커밋 ${sendCode ?? String(outcome)}, 조치 ${actCode ?? "성공"}`);
+      return false;
+    }
+
+    /** 다른 연결이 알림 행을 잡은 동안 첫 발송 커밋 → 조치 트랜잭션 순서로 잠금을 기다리게 한 뒤 함께 풉니다. */
+    async function raceWhileHeld(w: World, notificationId: string, message: QueueMessage, acceptedAt: Date) {
+      const base = await lockWaiters();
+      const holder = await env.tmp.pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("SELECT id FROM notifications WHERE id = $1 FOR UPDATE", [notificationId]);
+        const send = sendFirst(message, acceptedAt);
+        send.catch(() => undefined);
+        await untilLockWaiters(base + 1);
+        const act = actLike(w);
+        act.catch(() => undefined);
+        await untilLockWaiters(base + 2);
+        await holder.query("COMMIT");
+        return { send, act };
+      } finally {
+        holder.release();
+      }
+    }
+
+    it("알림 행이 잡혀 있는 동안 첫 발송 커밋과 사건 → 알림 순서의 트랜잭션이 함께 기다렸다가 풀려도 교착 없이 둘 다 성공한다 (반복)", async () => {
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        const w = await world();
+        const { firstId, firstMessage } = await notify(w);
+        expect((await incidentOf(w.incidentId)).step1NotifiedAt).toBeNull();
+        const acceptedAt = new Date(w.deviceSentAt.getTime() + 2500);
+        const { send, act } = await raceWhileHeld(w, firstId, firstMessage, acceptedAt);
+        if (!(await bothOk("첫 발송", round, send, act))) continue;
+        // 발송 커밋이 먼저 잠금을 얻었으므로 `SENT`를 쓴 뒤 조치가 `ACTED`로 올렸습니다.
+        expect((await rowOf(firstId)).status).toBe("ACTED");
+        expect(await eventCount(firstId, "SENT")).toBe(1);
+        expect(await keyCount(firstMessage.idempotencyKey)).toBe(1);
+        expect((await incidentOf(w.incidentId)).step1NotifiedAt?.getTime()).toBe(acceptedAt.getTime());
+      }
+      expect(failures).toEqual([]);
+    }, 60_000);
+
+    it("사건의 단계 알림 시각이 이미 있어 사건 행을 바꾸지 않는 발송 커밋도 교착 없이 둘 다 성공하고, 처음 시각은 그대로다", async () => {
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        const w = await world();
+        const { firstId, firstMessage } = await notify(w);
+        const earlier = new Date(w.deviceSentAt.getTime() + 1000);
+        await env.db.update(incidents).set({ step1NotifiedAt: earlier }).where(eq(incidents.id, w.incidentId));
+        const { send, act } = await raceWhileHeld(w, firstId, firstMessage, new Date(w.deviceSentAt.getTime() + 2500));
+        if (!(await bothOk("시각 있음", round, send, act))) continue;
+        expect((await rowOf(firstId)).status).toBe("ACTED");
+        expect((await incidentOf(w.incidentId)).step1NotifiedAt?.getTime()).toBe(earlier.getTime());
+      }
+      expect(failures).toEqual([]);
+    }, 60_000);
+
+    it("첫 발송 커밋과 사건 → 알림 순서의 트랜잭션을 동시에 여러 번 실행해도 둘 다 성공한다", async () => {
+      for (let round = 1; round <= 20; round += 1) {
+        const w = await world();
+        const { firstId, firstMessage } = await notify(w);
+        const send = sendFirst(firstMessage, new Date(w.deviceSentAt.getTime() + 2500));
+        const act = actLike(w);
+        if (!(await bothOk("동시", round, send, act))) continue;
+        expect((await rowOf(firstId)).status).toBe("ACTED");
+        expect((await incidentOf(w.incidentId)).step1NotifiedAt).not.toBeNull();
+      }
+      expect(failures).toEqual([]);
+    }, 60_000);
   });
 
   describe("중간발표용 발송기: 기록 + 실시간 알림", () => {
