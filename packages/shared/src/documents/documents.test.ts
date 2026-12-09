@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ExtractedRecord, extractWithRetry, validateExtractionOutput } from "./extraction.js";
-import { createFailingLlm, createLlmFromEnv, createMockLlm, createOpenAiLlm, LlmError, type LlmRequest } from "./llm.js";
+import { createFailingLlm, createLlmFromEnv, createMockLlm, createOpenAiLlm, LITELLM_MODEL_HEADER, LlmError, type LlmRequest } from "./llm.js";
 import { mockDocumentExtractResponder, mockExtract } from "./mock-extractor.js";
 import { inspectPdf, PdfRejectedError, readPdfText } from "./pdf.js";
 import { aliasesFor, containsAnyName, replaceNames, restoreNames } from "./pseudonymize.js";
@@ -177,7 +177,7 @@ describe("LLM 클라이언트", () => {
         return new Response(JSON.stringify({ choices: [{ message: { content: "{\"ok\":true}" } }] }));
       }) as unknown as typeof fetch,
     });
-    // 응답에 `model`이 없으면 설정값을 돌려줍니다(이슈 #412).
+    // 응답 헤더 `x-litellm-model-name`이 없으면 설정값을 돌려줍니다(이슈 #412).
     expect(await client.complete({ task: "DOCUMENT_EXTRACT", system: "s", user: "u" })).toEqual({ content: "{\"ok\":true}", model: "demo-model" });
     expect(seen?.url).toBe("http://localhost:11434/v1/chat/completions");
     const body = JSON.parse(String(seen?.init.body)) as { model: string; messages: { role: string }[] };
@@ -186,21 +186,25 @@ describe("LLM 클라이언트", () => {
     expect((seen?.init.headers as Record<string, string>).authorization).toBe("Bearer k");
   });
 
-  it("응답 본문의 model을 실제로 답한 모델로 돌려주고, 없거나 비었거나 형식이 다르면 설정값을 돌려준다 (#412)", async () => {
-    const make = (body: unknown) =>
-      createOpenAiLlm({ baseUrl: "http://x/v1", model: "report", timeoutSec: 1, fetchImpl: (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch });
+  it("응답 헤더 x-litellm-model-name을 실제로 답한 모델로 돌려주고, 없거나 비었으면 설정값을 돌려준다. 본문 model은 쓰지 않는다 (#412)", async () => {
+    const make = (body: unknown, headers: Record<string, string> = {}) =>
+      createOpenAiLlm({ baseUrl: "http://x/v1", model: "report", timeoutSec: 1, fetchImpl: (async () => new Response(JSON.stringify(body), { headers })) as unknown as typeof fetch });
     const choices = [{ message: { content: "{}" } }];
     const request = { task: "DAILY_REPORT", system: "", user: "" } as const;
-    // LiteLLM이 별칭 `report`를 Bedrock으로 넘긴 응답
-    expect((await make({ model: "bedrock/amazon.nova-lite-v1:0", choices }).complete(request)).model).toBe("bedrock/amazon.nova-lite-v1:0");
-    // Ollama OpenAI 호환 응답(`/v1/chat/completions`)도 `model`을 싣습니다(로컬 Ollama 대신 가짜 응답으로 확인).
+    // 운영 LiteLLM(12/9 확인): 본문 `model`은 별칭 `report` 그대로이고, 실제 모델은 헤더에만 옵니다.
+    expect((await make({ model: "report", choices }, { [LITELLM_MODEL_HEADER]: "bedrock/apac.amazon.nova-lite-v1:0" }).complete(request)).model).toBe("bedrock/apac.amazon.nova-lite-v1:0");
+    // 대체 모델로 넘어간 응답. 헤더 이름은 대소문자를 가리지 않고, 앞뒤 공백은 지웁니다.
+    expect(
+      (await make({ model: "report", choices }, { "X-LiteLLM-Model-Name": " bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0 " }).complete(request)).model,
+    ).toBe("bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0");
+    // 헤더가 없으면 본문에 `model`이 있어도 설정값입니다(Ollama OpenAI 호환 응답 모양. 로컬 Ollama 대신 가짜 응답으로 확인).
     expect(
       (await make({ id: "chatcmpl-1", object: "chat.completion", created: 1, model: "qwen2.5:7b", system_fingerprint: "fp_ollama", choices: [{ index: 0, message: { role: "assistant", content: "{}" }, finish_reason: "stop" }] }).complete(request))
         .model,
-    ).toBe("qwen2.5:7b");
+    ).toBe("report");
     expect((await make({ choices }).complete(request)).model).toBe("report");
-    expect((await make({ model: "  ", choices }).complete(request)).model).toBe("report");
-    expect((await make({ model: 42, choices }).complete(request)).model).toBe("report");
+    expect((await make({ choices }, { [LITELLM_MODEL_HEADER]: "" }).complete(request)).model).toBe("report");
+    expect((await make({ model: "bedrock/amazon.nova-lite-v1:0", choices }, { [LITELLM_MODEL_HEADER]: "  " }).complete(request)).model).toBe("report");
   });
 
   it("가짜 구현은 정한 모델 이름을 돌려준다", async () => {
