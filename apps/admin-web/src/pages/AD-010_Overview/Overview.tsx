@@ -2,7 +2,6 @@ import { Badge, Button, Card, ForbiddenNotice, formatKstDate, InfoRows, ListStat
 import type { CareGroup, RecipientStatus, UserStatus } from "@ai-care/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, isForbidden, type RecipientListItem } from "../../api/index.js";
-import { AdminLayout } from "../../components/AdminLayout.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
 // 화면 문구는 명세 01장 4-4의 한국어 이름입니다.
@@ -62,7 +61,7 @@ export function Overview() {
   }
 
   return (
-    <AdminLayout>
+    <>
       <h1 className="text-big font-bold text-fg-strong">개요</h1>
       <Card title="내 정보" titleAs="h2">
         <InfoRows
@@ -121,6 +120,6 @@ export function Overview() {
           </div>
         ) : null}
       </Card>
-    </AdminLayout>
+    </>
   );
 }
