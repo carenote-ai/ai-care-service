@@ -43,7 +43,7 @@ export interface RecheckHandlerDeps {
   /**
    * 위험 지속인데 자동 신고 조건을 채우지 못한 사건을 운영에 알립니다(#298, 종류 `AUTO_CALL_NOT_ELIGIBLE`).
    * 커밋한 뒤 부르고, 같은 사건은 중복 방지 키로 한 번만 갑니다. 1·2차 담당자에게는 이것과 별도로 같은 트랜잭션에서 동시 긴급 알림을 요청합니다
-   * (명세 03 F-ESC-03 4번, 부록 B 276번, #343).
+   * (명세 03 F-ESC-03 4번, 부록 B 277번, #343).
    */
   sendOpsAlert: SendOpsAlert;
   /**
@@ -97,7 +97,7 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
   const isLateRecord = (incident: IncidentRow) => incident.status === "NOTIFYING_1ST" && incident.currentStep === null;
 
   /**
-   * 위험 지속인데 자동 신고 조건을 못 채운 사건의 1·2차 동시 긴급 알림(#343, 명세 F-ESC-03 4번, 부록 B 276번).
+   * 위험 지속인데 자동 신고 조건을 못 채운 사건의 1·2차 동시 긴급 알림(#343, 명세 F-ESC-03 4번, 부록 B 277번).
    * 119 보류 알림(`call-gate.ts`)과 같이 `INCIDENT_STEP`·`step` 2·도착 화면 `ST-020`이고, 문구는 성명 없는 고정 문구입니다.
    * 사건당 한 사람에게 한 번입니다. 같은 사람이 1·2차 양쪽이면 한 번만 보내고, 같은 사건에 이 알림(같은 종류·같은 고정 제목)이 이미 있는 사람에게는 만들지 않습니다.
    * 2차 단계 알림도 `INCIDENT_STEP`·`step` 2라 종류만으로는 가를 수 없어 고정 제목을 함께 봅니다. 부르는 쪽이 사건 행을 조건부 업데이트로 잠근 뒤이므로 동시에 두 번 만들지 않습니다.
