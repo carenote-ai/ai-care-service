@@ -39,6 +39,8 @@ export interface SignupFakeOptions {
   pageSize?: number;
   /** 커서가 있는 `GET /users`(더 보기)를 이 약속이 풀릴 때까지 붙잡아 둡니다. 응답 순서 경쟁 시험용 */
   holdNextPage?: Promise<void>;
+  /** 있으면 `holdNextPage`는 이 ID의 줄 바로 뒤부터 받는 커서 요청만 붙잡습니다(다른 커서는 바로 답함). */
+  holdOnlyAfterId?: string;
 }
 
 function fail(status: number, code: string, message: string, details: unknown = null) {
@@ -55,7 +57,7 @@ export function installSignupFakes(server: FakeServer, options: SignupFakeOption
   server.on("GET", "/users", async ({ url }) => {
     const status = url.searchParams.get("status");
     const cursor = url.searchParams.get("cursor");
-    if (cursor && options.holdNextPage) await options.holdNextPage;
+    if (cursor && options.holdNextPage && (!options.holdOnlyAfterId || cursor.endsWith(`\u0000${options.holdOnlyAfterId}`))) await options.holdNextPage;
     const matched = state.users
       .filter((u) => options.ignoreStatusQuery || !status || u.status === status)
       .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))

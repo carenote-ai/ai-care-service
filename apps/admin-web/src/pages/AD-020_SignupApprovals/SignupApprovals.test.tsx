@@ -114,6 +114,27 @@ describe("AD-020 가입 승인 — 응답 순서", () => {
     expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["가상신청자02", "가상신청자03"]);
     expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   });
+
+  it("'새로 고침' 뒤에 늦게 온 '더 보기' 응답은 버린다 (새 목록에 끼어들어 줄을 건너뛰지 않음)", async () => {
+    let release!: () => void;
+    const holdNextPage = new Promise<void>((resolve) => (release = resolve));
+    const { server } = open({ pageSize: 1, users: [applicant(1), applicant(2), applicant(3), applicant(4)], holdNextPage, holdOnlyAfterId: applicant(2).id });
+    await screen.findByRole("rowheader", { name: "가상신청자01" });
+    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    await screen.findByRole("rowheader", { name: "가상신청자02" });
+    // 두 번째 더 보기(02 뒤부터)는 붙잡혀 있습니다.
+    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    await screen.findByRole("button", { name: "불러오는 중" });
+
+    fireEvent.click(screen.getByRole("button", { name: "새로 고침" }));
+    await waitFor(() => expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["가상신청자01"]));
+
+    release();
+    await waitFor(() => expect(server.requests.filter((r) => r.path.includes("cursor="))).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["가상신청자01"]);
+    expect(screen.getByRole("button", { name: "더 보기" })).toBeTruthy();
+  });
 });
 
 describe("AD-020 가입 승인 — 승인", () => {
