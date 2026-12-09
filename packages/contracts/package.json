@@ -51,6 +51,10 @@
       "types": "./dist/users/index.d.ts",
       "default": "./dist/users/index.js"
     },
+    "./agencies": {
+      "types": "./dist/agencies/index.d.ts",
+      "default": "./dist/agencies/index.js"
+    },
     "./json-schema/*": "./json-schema/*"
   },
   "scripts": {

@@ -47,7 +47,15 @@ import {
 import { EmergencyBandResponse, NotificationEventRequest, NotificationEventResponse } from "./notifications/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
-import { UserListItem } from "./users/index.js";
+import { AgencyListItem, AgencyOption } from "./agencies/index.js";
+import {
+  ReapplicationRequest,
+  SignupResponse,
+  StaffSignupRequest,
+  UserApprovalRequest,
+  UserApprovalResponse,
+  UserListItem,
+} from "./users/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -114,6 +122,13 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-detail": ReportDetail,
   "report-approval-response": ReportApprovalResponse,
   "user-list-item": UserListItem,
+  "staff-signup-request": StaffSignupRequest,
+  "reapplication-request": ReapplicationRequest,
+  "signup-response": SignupResponse,
+  "user-approval-request": UserApprovalRequest,
+  "user-approval-response": UserApprovalResponse,
+  "agency-option": AgencyOption,
+  "agency-list-item": AgencyListItem,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

@@ -3,7 +3,7 @@
 // 쿠키로 부르는 요청은 `X-Requested-With: carenote-web`이 있어야 함.
 // 쿠키 저장소는 이 객체 안에만 있어 `document.cookie`에 보이지 않습니다(HttpOnly와 같음). 새로 고침 시험은 같은 서버를 다시 씁니다.
 
-interface Account {
+export interface Account {
   loginId: string;
   password: string;
   id: string;
@@ -25,13 +25,24 @@ export interface Recorded {
   body: unknown;
 }
 
-function json(status: number, body: unknown): Response {
+export function json(status: number, body: unknown): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function error(status: number, code: string, message: string): Response {
+export function error(status: number, code: string, message: string): Response {
   return json(status, { error: { code, message, details: null, traceId: "00000000-0000-4000-8000-000000000000" } });
 }
+
+/** `FakeServer.on`으로 더하는 가짜 경로가 받는 것. 로그인한(접근 토큰이 맞는) 요청만 여기까지 옵니다. */
+export interface FakeRequest {
+  account: Account;
+  /** `/api/v1`을 뺀 경로(쿼리 제외) */
+  path: string;
+  url: URL;
+  body: unknown;
+}
+
+export type FakeHandler = (request: FakeRequest) => Response | Promise<Response>;
 
 export class FakeServer {
   /** 브라우저 쿠키 저장소 대신. 스크립트에서 보이지 않습니다. */
@@ -55,6 +66,18 @@ export class FakeServer {
       addressCheckRequiredAt: null,
     },
   ];
+
+  private readonly handlers = new Map<string, FakeHandler>();
+
+  /**
+   * 화면 시험용 가짜 경로를 더하는 확장 지점입니다. 화면 PR은 이 파일을 고치지 않고 자기 시험(또는 `testing/fake/<기능>.ts`)에서 등록합니다.
+   * 인증(접근 토큰)을 확인한 뒤, 기본 경로에 없을 때만 불립니다. 같은 메서드·경로를 다시 등록하면 덮어씁니다.
+   * 예: `server.on("GET", "/signup-requests", () => json(200, { data: [], meta: { traceId: "t", nextCursor: null } }))`
+   */
+  on(method: string, path: string, handler: FakeHandler): this {
+    this.handlers.set(`${method.toUpperCase()} ${path}`, handler);
+    return this;
+  }
 
   /** 같은 브라우저의 다른 앱(로컬 care-app, 포트만 다름)이 이 계정으로 로그인해 쿠키를 남긴 상태를 만듭니다. */
   signInFromOtherApp(loginId: string): void {
@@ -141,6 +164,8 @@ export class FakeServer {
       if (account.role !== "ADMIN") return error(403, "FORBIDDEN", "권한이 없습니다.");
       return json(200, { data: this.recipients, meta: { traceId: "t", nextCursor: null } });
     }
+    const handler = this.handlers.get(`${method.toUpperCase()} ${path}`);
+    if (handler) return handler({ account, path, url, body });
     return error(404, "NOT_FOUND", "없습니다.");
   };
 }
