@@ -1,6 +1,6 @@
 import type { EmergencyCallTrigger } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
-import { adminCallLink, DISCORD_CONTENT_MAX, renderMock119Message, TRIGGER_LABEL } from "./message.js";
+import { adminCallLink, DISCORD_CONTENT_MAX, MOCK_FALL_MESSAGE_PREFIX, renderMock119Message, TRIGGER_LABEL } from "./message.js";
 
 const INCIDENT_ID = "0b2f6c9e-7c7e-4b6e-8f0e-5f6f7a1d2c3b";
 const base = {
@@ -64,5 +64,24 @@ describe("AD-061 링크", () => {
 
   it("기본 주소가 http(s)가 아니면 만들지 않는다", () => {
     expect(() => adminCallLink("javascript:alert(1)", INCIDENT_ID)).toThrow("ADMIN_WEB_BASE_URL");
+  });
+});
+
+describe("관리자 모의 낙상 사건의 메시지 (F-ADM-05 7번, 06장 8-7, #415)", () => {
+  it("첫머리에 [모의 낙상]을 붙이고 다른 항목은 같다", () => {
+    const input = { kind: "ACCEPT" as const, ...base, trigger: "NO_RESPONSE" as const, retryCount: 0 };
+    const plain = renderMock119Message(input);
+    const mock = renderMock119Message(input, { isMockFall: true });
+    expect(mock).toBe(`${MOCK_FALL_MESSAGE_PREFIX} ${plain}`);
+    expect(mock.startsWith("[모의 낙상] [모의 119 신고]")).toBe(true);
+  });
+
+  it("정상 회복 메시지에도 붙는다", () => {
+    const text = renderMock119Message({ kind: "RECOVERED", displayNo: base.displayNo, recoveredAt: base.detectedAt, adminLink: base.adminLink }, { isMockFall: true });
+    expect(text.split("\n")[0]).toBe("[모의 낙상] [모의 119 신고] 정상 회복");
+  });
+
+  it("모의 사건이 아니면 붙지 않는다", () => {
+    expect(renderMock119Message({ kind: "ACCEPT", ...base, trigger: "MANUAL", retryCount: 0 }, { isMockFall: false })).not.toContain(MOCK_FALL_MESSAGE_PREFIX);
   });
 });

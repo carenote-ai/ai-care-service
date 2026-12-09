@@ -39,6 +39,8 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 
 다른 호스트를 가리키면서 토큰이 없으면 직접 만들지 않고 멈춥니다. 운영 서버로 가짜 토큰을 만들어 보내는 일을 막기 위해서입니다.
 
+운영에서는 기기 토큰을 발급하는 경로가 없어(#96) 이 도구로 낙상을 보낼 수 없습니다. 운영에서 긴급 체인을 시험할 때는 관리자 웹 `AD-060` 사건 모니터의 "모의 낙상"(명세 F-ADM-05, #415)을 씁니다. 서버가 이 도구의 `lying` 낙상 이벤트와 같은 값(`buildFallEvent`)을 서버 안에서 만들어 넣습니다(`backend/api/src/mock-falls/mock-fall-event.ts`, 같은 값인지는 `mock-fall-event.test.ts`가 확인). 시드의 시뮬레이터 기기는 `is_simulator`가 켜져 있어 모의 낙상의 대상입니다.
+
 ## 옵션
 
 | 옵션 | 뜻 |

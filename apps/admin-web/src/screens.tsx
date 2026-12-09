@@ -76,7 +76,7 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-050", name: "기기 목록", path: ROUTES.devices, component: null },
 
-  { id: "AD-060", name: "사건 모니터", path: ROUTES.incidents, component: null },
+  { id: "AD-060", name: "사건 모니터", path: ROUTES.incidents, component: screen(() => import("./pages/AD-060_IncidentMonitor/IncidentMonitor.js"), "IncidentMonitor") },
 
   { id: "AD-061", name: "모의 119 접수", path: ROUTES.mock119, component: null },
 
@@ -105,7 +105,7 @@ export const MENU: readonly MenuItem[] = [
 
   { label: "기기", screen: "AD-050", ready: false },
 
-  { label: "사건 모니터", screen: "AD-060", ready: false },
+  { label: "사건 모니터", screen: "AD-060", ready: true },
 
   { label: "모의 119", screen: "AD-061", ready: false },
 

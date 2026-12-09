@@ -11,6 +11,7 @@ import {
   IncidentOutcome,
   IncidentStatus,
   IncidentType,
+  MockFallScenario,
   PostureSummary,
   RecheckResult,
 } from "@ai-care/contracts";
@@ -97,6 +98,12 @@ export const incidents = pgTable(
     falseAlarmReason: text("false_alarm_reason", { enum: values(FalseAlarmReason) }),
     outcomeBy: uuid("outcome_by").references(() => users.id),
     outcomeAt: ts("outcome_at"),
+    /**
+     * 관리자 모의 낙상(F-ADM-05)으로 만든 사건의 각본과 누른 관리자(7장 4-4, 부록 B 296번). 값이 있으면 모의 사건이고,
+     * 재확인은 각본 값으로 판정하며 "상태를 볼 수 없음"·일일 리포트·잘못된 자동 신고 집계·판단 보조 뷰에서 뺍니다. 둘 다 있거나 둘 다 없습니다.
+     */
+    mockFallScenario: text("mock_fall_scenario", { enum: values(MockFallScenario) }),
+    mockFallRequestedBy: uuid("mock_fall_requested_by").references(() => users.id),
   },
   (t) => [
     uniqueIndex("incidents_display_no_key").on(t.displayNo),
@@ -107,6 +114,7 @@ export const incidents = pgTable(
     index("incidents_timer_due_at_open_idx").on(t.timerDueAt).where(sql`status NOT IN ('RESOLVED', 'DISMISSED')`),
     index("incidents_recipient_id_detected_at_idx").on(t.recipientId, t.detectedAt),
     check("incidents_current_step_check", sql`current_step IN (1, 2)`),
+    check("incidents_mock_fall_pair_check", sql`(mock_fall_scenario IS NULL) = (mock_fall_requested_by IS NULL)`),
   ],
 );
 

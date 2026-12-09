@@ -19,9 +19,11 @@ import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
+import { createDeviceEventService, type DeviceEventsDeps } from "./devices/device-events.service.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { currentFallConfigResolver } from "./devices/fall-verification.js";
 import { readEnv } from "./env.js";
+import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
 import { createRealtime } from "./realtime/index.js";
 import { createUserTokenVerifier } from "./realtime/user-token.js";
 
@@ -111,6 +113,22 @@ if (env.AUTH_JWT_SECRET && process.env.S3_BUCKET?.trim()) {
 if (!documentStorage) {
   logger.warn("서명 키나 S3 버킷 설정이 없어 문서 API를 열지 않습니다", { key: "S3_BUCKET" });
 }
+// 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다. 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
+const deviceEvents: DeviceEventsDeps = {
+  db: database.db,
+  outbox: queue.outbox,
+  config,
+  resolveFallConfig: currentFallConfigResolver(config),
+  verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
+  sendOpsAlert,
+  logger,
+  realtime: realtime.hooks,
+};
+// 관리자 모의 낙상(#415). 스위치 `MOCK_FALL_ENABLED`는 기본 꺼짐입니다. 켜졌을 때만 알립니다(운영에서 켤지는 보안 확인 전).
+const mockFallEnabled = isMockFallEnabled(env.MOCK_FALL_ENABLED);
+if (mockFallEnabled) {
+  logger.warn("관리자 모의 낙상이 켜져 있습니다. 실제 담당자에게 긴급 알림과 모의 119가 나갈 수 있습니다", { key: "MOCK_FALL_ENABLED" });
+}
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -177,17 +195,11 @@ const app = await buildApp({
       : undefined,
   visitLogs: env.AUTH_JWT_SECRET ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
-  // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
-  deviceEvents: {
-    db: database.db,
-    outbox: queue.outbox,
-    config,
-    resolveFallConfig: currentFallConfigResolver(config),
-    verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
-    sendOpsAlert,
-    logger,
-    realtime: realtime.hooks,
-  },
+  deviceEvents,
+  // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
+  mockFalls: env.AUTH_JWT_SECRET
+    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), logger }
+    : undefined,
 });
 
 async function shutdown(signal: string): Promise<void> {

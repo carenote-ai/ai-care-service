@@ -8,7 +8,7 @@ import { dbNow } from "./timers.js";
 // 단계별 처리기 등록표 (이슈 #103 할 일 7). 사건의 다음 동작(`timer_phase`, `EscalationPhase`)마다 처리기를 하나 둡니다.
 // 타이머 메시지(긴급 워커), 주기 점검(#107), DLQ 처리기가 같은 표와 같은 함수(`runEscalationPhase`)로 처리기를 부릅니다.
 // 이 이슈는 표와 `READ`·`ACTION` 처리기를 만들고, 다른 단계는 그 단계를 만드는 이슈가 등록합니다:
-//   `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105), `CALL_RETRY`(#107), `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109),
+//   `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105), `CALL_RETRY`(#107), `UNOBSERVED`(#129. 관리자 모의 낙상 사건은 `mock-fall.ts`의 `isUnobservedCandidate`로 뺌), `RECOVERY_RENOTICE`(#109),
 //   `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170), 누움 확인 방식 분기(#176).
 // 처리기가 없는 단계가 오면 사건을 바꾸지 않고 운영 알림(`UNKNOWN_NEXT_ACTION`)을 한 번 보냅니다(`alertUnhandledPhase`).
 // 누움 확인의 `CONFIRM_ONLY`는 사건의 알림 방식 값이라 이 표의 단계가 아닙니다.

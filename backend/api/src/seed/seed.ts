@@ -234,6 +234,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
         },
         {
           // 감지 앱 대신 이벤트 시뮬레이터(`tools/device-simulator`, #92)가 쓰는 기기. 서버는 이 기기의 이벤트로 만든 사건에 테스트 표시를 붙입니다.
+          // 관리자 모의 낙상(F-ADM-05, #415)이 고를 수 있는 기기이기도 합니다(`is_simulator`). 이미 시드가 들어간 DB는 마이그레이션 `202612092330_mock_fall`이 켭니다.
           id: SEED_IDS.devices.simulator,
           recipientId: SEED_IDS.recipient,
           location: "OTHER",
@@ -243,6 +244,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
           floorLineY: "0.8",
           appVersion: "0.1.0",
           isDemoModeAllowed: true,
+          isSimulator: true,
         },
       ])
       .onConflictDoNothing()

@@ -15,6 +15,7 @@ import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.j
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
+import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
 
@@ -42,6 +43,8 @@ export interface BuildAppOptions {
   documents?: DocumentRoutesDeps;
   /** 안부확인 정의·저장·조회·수정·취소(#114)와 추출 결과 확인 완료(#152). 없으면 그 경로를 등록하지 않습니다. */
   visitLogs?: VisitLogRoutesDeps;
+  /** 관리자 모의 낙상(#415). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 스위치가 꺼져 있어도 경로는 열고 403으로 답합니다. */
+  mockFalls?: MockFallRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -118,6 +121,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.visitLogs) {
         await v1.register(visitLogRoutes(options.visitLogs));
+      }
+      if (options.mockFalls) {
+        await v1.register(mockFallRoutes(options.mockFalls));
       }
       if (realtime) {
         await v1.register(realtimeRoutes(realtime.gateway));

@@ -32,7 +32,9 @@ export type RecheckReason =
   /** 받은 좌표가 가림(`UNKNOWN`·`NOT_VISIBLE`)뿐임 */
   | "OCCLUDED"
   /** 앉음·섬으로 바뀌었지만 아직 `alert.recovery_hold_sec`을 채우지 못함 */
-  | "RECOVERING";
+  | "RECOVERING"
+  /** 관리자 모의 낙상 사건: 좌표 대신 고른 각본으로 판정함(F-ADM-05 6번, `mock-fall.ts`) */
+  | "MOCK_FALL_SCENARIO";
 
 export interface RecheckVerdict {
   result: RecheckResult;
