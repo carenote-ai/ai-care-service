@@ -145,6 +145,33 @@ describe("119 접수 뒤 조치로 끝난 사건(이슈 374, 12/9 시연 재점�
     expect(stepLabel(d)).toBe("119 신고됨");
   });
 
+  it("자동 119 접수가 확인되지 않은 채(접수 중·웹훅 실패) 조치로 끝나면 '119 신고'가 켜져 있어 다시 접수할 수 있다", () => {
+    const failed = { ...autoCall, isAccepted: false, acceptedAt: null };
+    const panel = actionPanel(detail({ status: "RESOLVED", action: acted(), emergencyCall: failed }, { contactViewUntil: iso(3600) }), time, NOW);
+    expect(panel.buttons.map((b) => [b.key, b.disabled])).toEqual([
+      ["ON_SITE", true],
+      ["FALSE_ALARM", true],
+      ["CALL_119", false],
+    ]);
+    // 오탐으로 끝난 뒤 다른 1·2차(ST-031)도 같다
+    const dismissed = detail(
+      { status: "DISMISSED", action: { ...acted(), actionType: "FALSE_ALARM" }, emergencyCall: failed },
+      { view: "RECORD", call119Until: iso(60) },
+    );
+    expect(recordActionPanel(dismissed, NOW).buttons.map((b) => b.key)).toEqual(["CALL_119"]);
+  });
+
+  it("접수가 확인됐거나 수동 119이면(접수 전이어도) '119 신고'가 없다", () => {
+    expect(actionPanel(detail({ status: "RESOLVED", action: acted(), emergencyCall: autoCall }), time, NOW).buttons).toEqual([]);
+    const manualPending = { ...manualCall, isAccepted: false, acceptedAt: null };
+    expect(actionPanel(detail({ status: "RESOLVED", action: { ...acted(), actionType: "CALL_119" }, emergencyCall: manualPending }), time, NOW).buttons).toEqual([]);
+    const dismissedAccepted = detail(
+      { status: "DISMISSED", action: { ...acted(), actionType: "FALSE_ALARM" }, emergencyCall: autoCall },
+      { view: "RECORD", call119Until: iso(60) },
+    );
+    expect(recordActionPanel(dismissedAccepted, NOW).buttons).toEqual([]);
+  });
+
   it("진행 중인데 접수 기록이 있으면(회복 확인 대기 등) '119 신고' 버튼을 빼고 나머지는 그대로 둔다", () => {
     expect(actionPanel(detail({ status: "RECOVERY_PENDING", emergencyCall: autoCall }), time).buttons.map((b) => b.key)).toEqual(["CLOSE_RECOVERY"]);
     expect(actionPanel(detail({ emergencyCall: autoCall }), time).buttons.map((b) => b.key)).toEqual(["ON_SITE", "FALSE_ALARM"]);

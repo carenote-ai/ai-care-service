@@ -66,6 +66,16 @@ export function hasEmergencyCall(detail: Pick<IncidentDetail, "emergencyCall">):
 }
 
 /**
+ * "119 신고" 버튼을 뺄 만큼 119 신고가 끝났는가: 접수가 확인됐거나(`isAccepted`), 담당자의 수동 신고(`MANUAL`)인 경우입니다.
+ * 수동 신고는 `CALL_119` 조치가 있어 접수가 실패해도 서버의 주기 재시도가 이어지고, 같은 조치를 다시 보내면 서버가 409로 받지 않습니다.
+ * 접수되지 않은 자동 신고(접수 중·웹훅 실패)는 버튼을 남겨, 담당자의 "119 신고"로 서버가 접수를 다시 시도하게 합니다(`retryAcceptance`, #292).
+ */
+export function isCall119Settled(detail: Pick<IncidentDetail, "emergencyCall">): boolean {
+  const call = detail.emergencyCall;
+  return call !== null && call !== undefined && (call.isAccepted || call.trigger === "MANUAL");
+}
+
+/**
  * 단계 배지: 1차·2차·119 신고됨. 119 접수 기록이 있으면 상태와 상관없이 "119 신고됨"입니다(자동 119 뒤 현장 대응한 사건, #374).
  * 그 밖의 끝난 사건은 `null`(단계를 보이지 않음)
  */
@@ -182,7 +192,7 @@ export interface RecordActionPanel {
  */
 export function recordActionPanel(detail: IncidentDetail, nowMs?: number): RecordActionPanel {
   const none: RecordActionPanel = { buttons: [], blockedText: null };
-  if (hasEmergencyCall(detail)) return none;
+  if (isCall119Settled(detail)) return none;
   if (!detail.myPermissions.canAct || detail.action?.actionType !== "FALSE_ALARM" || !detail.myPermissions.call119Until) return none;
   const lapsed = call119Lapsed(detail, nowMs);
   return {
@@ -198,13 +208,14 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
  * - 회복 확인 대기: "확인하고 끝내기"와 "119 신고"
  * - 119로 넘어감: "현장 출동·직접 대응"과 "오탐" 둘
  * - 그 밖의 진행 중: 셋
- * - 119 접수 기록이 이미 있으면(자동·수동) 어느 경우든 "119 신고"를 두지 않습니다(#374). 조치가 있으면 버튼이 남지 않습니다.
+ * - 119 신고가 끝났으면(접수 확인 또는 수동 신고, `isCall119Settled`) 어느 경우든 "119 신고"를 두지 않습니다(#374). 조치가 있으면 버튼이 남지 않습니다.
+ *   접수되지 않은 자동 신고는 "119 신고"를 그대로 둡니다(다시 접수할 길).
  */
 export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) => string, nowMs?: number): ActionPanel {
   const acted = actedText(detail, formatTime);
   if (!detail.myPermissions.canAct) return { viewOnly: true, buttons: [], actedText: acted, blockedText: null };
   if (detail.action) {
-    if (hasEmergencyCall(detail)) return { viewOnly: false, actedText: acted, blockedText: null, buttons: [] };
+    if (isCall119Settled(detail)) return { viewOnly: false, actedText: acted, blockedText: null, buttons: [] };
     const lapsed = call119Lapsed(detail, nowMs);
     return {
       viewOnly: false,
@@ -224,7 +235,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
       blockedText: null,
       buttons: [
         { key: "CLOSE_RECOVERY", label: LABEL.closeRecovery, disabled: false },
-        ...(hasEmergencyCall(detail) ? [] : [{ key: "CALL_119" as const, label: LABEL.call119, disabled: false }]),
+        ...(isCall119Settled(detail) ? [] : [{ key: "CALL_119" as const, label: LABEL.call119, disabled: false }]),
       ],
     };
   }
@@ -246,7 +257,7 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
     buttons: [
       { key: "ON_SITE", label: LABEL.onSite, disabled: false },
       { key: "FALSE_ALARM", label: LABEL.falseAlarm, disabled: false },
-      ...(hasEmergencyCall(detail) ? [] : [{ key: "CALL_119" as const, label: LABEL.call119, disabled: false }]),
+      ...(isCall119Settled(detail) ? [] : [{ key: "CALL_119" as const, label: LABEL.call119, disabled: false }]),
     ],
   };
 }

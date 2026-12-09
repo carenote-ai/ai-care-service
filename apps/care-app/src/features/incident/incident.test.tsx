@@ -159,6 +159,14 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     expect(screen.queryByRole("group", { name: "조치" })).toBeNull();
   });
 
+  it("자동 119 접수가 확인되지 않은 채 현장 대응으로 끝나면 '119 신고'가 켜져 있다(다시 접수할 길, 이슈 374 후속)", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.callAcceptedThenActed, emergencyCall: { isAccepted: false } });
+    await respond();
+    expect(screen.queryByText("119에 자동 신고했습니다(모의)")).toBeNull();
+    const call119 = within(actionGroup()).getByRole("button", { name: "119 신고" }) as HTMLButtonElement;
+    expect(call119.disabled).toBe(false);
+  });
+
   it("늦게 도착한 기록은 감지 시각과 알림 시각을 함께 보인다", async () => {
     await openIncident(INCIDENT_SCENARIOS.late);
     await respond();
