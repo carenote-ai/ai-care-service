@@ -1,5 +1,5 @@
 // 이슈 #378: 사회복지사 보고서 화면(SW-030)의 종합 상태 "활동" 칸에 코드 `NO_RECORD`가 그대로 보이지 않는지 확인합니다.
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DailyReportContent } from "@ai-care/contracts";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
@@ -30,8 +30,8 @@ describe("SW-030 종합 상태 활동 칸", () => {
     await act(() => router.navigate!("/sw/reports/60000000-0000-4000-8000-000000000001"));
     const heading = await screen.findByRole("heading", { name: "종합 상태" });
     const card = heading.closest("section, div")!.parentElement!;
-    await waitFor(() => expect(card.textContent).toContain("활동"));
-    expect(card.textContent).toContain("기록 없음");
+    const label = await within(card).findByText("활동");
+    expect(label.parentElement!.textContent).toContain("기록 없음");
     expect(document.body.textContent).not.toContain("NO_RECORD");
   });
 });

@@ -29,7 +29,11 @@ describe("종합 상태 활동 칸", () => {
     expect(activityText(null)).toBe("기록 없음");
   });
 
-  it("그 밖의 값은 받은 문자열 그대로 보인다", () => {
-    expect(activityText("보통")).toBe("보통");
+  it("NORMAL은 '평소와 같음'으로 보인다", () => {
+    expect(activityText("NORMAL")).toBe("평소와 같음");
+  });
+
+  it("목록에 없는 값은 영어 코드를 보이지 않고 '확인 필요'로 보인다", () => {
+    expect(activityText("SOMETHING_NEW")).toBe("확인 필요");
   });
 });

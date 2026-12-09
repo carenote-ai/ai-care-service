@@ -21,7 +21,7 @@ function dailyContent(who: string, date: string, overrides: { summary?: string; 
   return {
     header: { who, when: date, where: ["거실", "침실"], what: "일일 케어 리포트", how: "카메라·안부확인 기록", why: "정기 보고" },
     summaryLine: { text: failed ? "" : (overrides.summary ?? "하루 종일 안정적으로 지내셨습니다."), source: "AI" },
-    overallStatus: { activity: "보통", health: "GOOD", meal: "CONFIRMED", mealCount: 3, medication: "TAKEN", emotion: "STABLE" },
+    overallStatus: { activity: "NORMAL", health: "GOOD", meal: "CONFIRMED", mealCount: 3, medication: "TAKEN", emotion: "STABLE" },
     activity: {
       postureMinutes: { standing: 180, sitting: 420, lying: 600, absent: 240 },
       byCamera: [],
