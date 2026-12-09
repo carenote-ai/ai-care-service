@@ -154,6 +154,8 @@
 | GET | `/admin/overview` | AD | F-ADM-01 | 시스템 현황 숫자 |
 | GET | `/audit-logs` | AD | F-ADM-03 | 감사 로그 |
 | GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값 |
+| GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
+| PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
 | POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
 | GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
@@ -421,6 +423,28 @@
 - 응답에 대상자 이름·주소를 넣지 않습니다.
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
 
+### 3-10. LLM 모델 별칭 `GET /settings/llm-models` (v0.19)
+
+```json
+{
+  "data": {
+    "defaultModel": "report",
+    "allowedModels": ["report", "ollama"],
+    "tasks": [
+      { "task": "DOCUMENT_EXTRACT", "modelAlias": "report", "isDefault": true, "updatedAt": null },
+      { "task": "REPORT_GENERATE", "modelAlias": "ollama", "isDefault": false, "updatedAt": "2026-12-12T10:00:00+09:00" },
+      { "task": "CHAT", "modelAlias": "report", "isDefault": true, "updatedAt": null }
+    ]
+  },
+  "meta": { "traceId": "…" }
+}
+```
+
+- `defaultModel`은 `LLM_MODEL`, `allowedModels`는 `LLM_ALLOWED_MODELS`입니다. `tasks`는 `LlmTask`의 값마다 한 줄이고, 저장된 값이 없으면 처음 값과 `isDefault: true`입니다.
+- 저장된 별칭이 허용 목록에서 빠졌으면 그 줄은 처음 값과 `isDefault: true`로 보여 줍니다(워커가 실제로 부르는 값).
+- `PUT /settings/llm-models/{task}`는 요청 `{ "modelAlias": "ollama" }`, 응답은 `tasks`의 한 줄입니다. `modelAlias`가 `null`이면 저장된 값을 지워 처음 값으로 돌립니다. `{task}`가 `LlmTask`가 아니면 400 `VALIDATION_FAILED`입니다.
+- 응답에 모델의 주소·키·실제 모델 ID를 넣지 않습니다. v0.19 `[제안]` (부록 B 282번)
+
 ## 4. SQS 메시지
 
 공통 봉투(메시지 ID, `type`, `version`, `idempotencyKey`, `traceId`, `incidentId`, `createdAt`, `payload`)는 공통 규약 6-1과 같습니다. `payload`에는 개인정보를 넣지 않고 ID만 넣습니다. `[확정]`
@@ -504,7 +528,7 @@
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
-| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄 | `LLM_PROVIDER=mock` 또는 로컬 Ollama | `[확정]` `002` |
+| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`) | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 285번) | `[확정]` `002` |
 | FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |
