@@ -3,7 +3,7 @@ import type { SendOpsAlert } from "../ops-alert/index.js";
 import type { AuditFallbackInfo } from "./fallback.js";
 
 // 비상 기록이 생기면 Discord 운영 채널로 사건 번호만 알립니다. (명세 02 F-OPS-05, 03 F-NTF-05, 이슈 #81 할 일 5번)
-// 비상 기록 규칙은 "보안 확인 전"입니다(회의1202 30번). 알림 간격은 설정 `audit.fallback_alert_interval_min`입니다.
+// 비상 기록 규칙은 보안 확인 12/9(#308 S12)입니다(회의1202 30번). 알림 간격은 설정 `audit.fallback_alert_interval_min`입니다.
 //
 // "같은 장애 동안 10분에 한 번"은 운영 알림 함수의 중복 방지 키로 맞춥니다(PR #229 확인이 필요한 점 9번).
 // 부르는 쪽이 시간 구간을 `discriminator`로 넘기면, 같은 사건·종류·구간의 알림은 먼저 기록한 곳만 보냅니다.
