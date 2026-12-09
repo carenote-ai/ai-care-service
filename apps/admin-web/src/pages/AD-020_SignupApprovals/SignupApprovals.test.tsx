@@ -70,7 +70,48 @@ describe("AD-020 가입 승인 — 목록", () => {
     expect(screen.queryByRole("rowheader", { name: "가상신청자02" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
     expect(await screen.findByRole("rowheader", { name: "가상신청자02" })).toBeTruthy();
-    expect(sent(server, "GET", "/users?status=PENDING&limit=20&cursor=1")).toHaveLength(1);
+    expect(server.requests.filter((r) => r.method === "GET" && r.path.startsWith("/users?status=PENDING&limit=20&cursor="))).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+  });
+});
+
+describe("AD-020 가입 승인 — 응답 순서", () => {
+  it("'더 보기' 응답을 기다리는 동안 승인한 줄은 응답이 온 뒤에도 다시 나타나지 않는다", async () => {
+    let release!: () => void;
+    const holdNextPage = new Promise<void>((resolve) => (release = resolve));
+    open({ pageSize: 1, users: [applicant(1), applicant(2), applicant(3)], holdNextPage });
+    await screen.findByRole("rowheader", { name: "가상신청자01" });
+    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    expect(await screen.findByRole("button", { name: "불러오는 중" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "가상신청자01 승인" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "가입 승인" })).getByRole("button", { name: "승인" }));
+    expect(await screen.findByText("가상신청자01님을 생활지원사(으)로 승인했습니다.")).toBeTruthy();
+    expect(screen.queryByRole("rowheader", { name: "가상신청자01" })).toBeNull();
+
+    release();
+    expect(await screen.findByRole("rowheader", { name: "가상신청자02" })).toBeTruthy();
+    expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["가상신청자02"]);
+    expect(screen.getByRole("button", { name: "더 보기" })).toBeTruthy();
+  });
+
+  it("409 뒤 새로 받은 목록을, 늦게 온 '더 보기' 응답이 덮지 않는다", async () => {
+    let release!: () => void;
+    const holdNextPage = new Promise<void>((resolve) => (release = resolve));
+    const { server } = open({ pageSize: 2, users: [applicant(1), applicant(2), applicant(3)], processedByOtherAdmin: { id: applicant(1).id, status: "ACTIVE" }, holdNextPage });
+    await screen.findByRole("rowheader", { name: "가상신청자02" });
+    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    await screen.findByRole("button", { name: "불러오는 중" });
+
+    fireEvent.click(screen.getByRole("button", { name: "가상신청자01 승인" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "가입 승인" })).getByRole("button", { name: "승인" }));
+    expect(await screen.findByText("이미 처리된 신청입니다. 목록을 새로 불러옵니다.")).toBeTruthy();
+    await waitFor(() => expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["가상신청자02", "가상신청자03"]));
+
+    release();
+    await waitFor(() => expect(server.requests.filter((r) => r.path.includes("cursor="))).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["가상신청자02", "가상신청자03"]);
     expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 });
@@ -101,6 +142,17 @@ describe("AD-020 가입 승인 — 승인", () => {
     expect(screen.queryByRole("dialog", { name: "가입 승인" })).toBeNull();
     expect(screen.queryByRole("rowheader", { name: "가상신청자01" })).toBeNull();
     expect(screen.getByRole("rowheader", { name: "가상신청자02" })).toBeTruthy();
+  });
+
+  it("확인 버튼을 연달아 눌러도 승인 요청은 한 번만 간다", async () => {
+    const { server } = open();
+    fireEvent.click(await screen.findByRole("button", { name: "가상신청자01 승인" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "가입 승인" })).getByRole("button", { name: "승인" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(await screen.findByText("가상신청자01님을 생활지원사(으)로 승인했습니다.")).toBeTruthy();
+    expect(sent(server, "POST", `/users/${applicant(1).id}/approval`)).toHaveLength(1);
   });
 
   it("확인 창에서 취소하면 요청을 보내지 않는다", async () => {
@@ -136,6 +188,19 @@ describe("AD-020 가입 승인 — 반려", () => {
     expect(server.requests.filter((r) => r.method === "POST" && r.path.endsWith("/approval"))).toHaveLength(0);
   });
 
+  it("확인 버튼을 연달아 눌러도 반려 요청은 한 번만 간다", async () => {
+    const { server } = open();
+    fireEvent.click(await screen.findByRole("button", { name: "가상신청자01 반려" }));
+    const dialog = await screen.findByRole("dialog", { name: "가입 반려" });
+    fireEvent.change(within(dialog).getByLabelText("반려 사유 (필수)"), { target: { value: "중복 신청" } });
+    const confirm = within(dialog).getByRole("button", { name: "반려" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(await screen.findByText("가상신청자01님의 가입 신청을 반려했습니다.")).toBeTruthy();
+    expect(sent(server, "POST", `/users/${applicant(1).id}/approval`)).toHaveLength(1);
+  });
+
   it("사유를 적으면 앞뒤 공백을 뺀 사유로 REJECTED가 되고 목록에서 빠진다", async () => {
     const { server, state } = open();
     fireEvent.click(await screen.findByRole("button", { name: "가상신청자02 반려" }));
@@ -160,7 +225,7 @@ describe("AD-020 가입 승인 — 다른 관리자가 먼저 처리함 (409 USE
     expect(listCalls(server)).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole("button", { name: "승인" }));
 
-    expect(await screen.findByText("이미 처리된 신청입니다. 목록을 새로 불러왔습니다.")).toBeTruthy();
+    expect(await screen.findByText("이미 처리된 신청입니다. 목록을 새로 불러옵니다.")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "가입 승인" })).toBeNull();
     await waitFor(() => expect(listCalls(server)).toHaveLength(2));
     // 새로 받은 목록에는 다른 관리자가 처리한 신청이 없습니다.
@@ -176,7 +241,7 @@ describe("AD-020 가입 승인 — 다른 관리자가 먼저 처리함 (409 USE
     fireEvent.change(within(dialog).getByLabelText("반려 사유 (필수)"), { target: { value: "중복 신청" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "반려" }));
 
-    expect(await screen.findByText("이미 처리된 신청입니다. 목록을 새로 불러왔습니다.")).toBeTruthy();
+    expect(await screen.findByText("이미 처리된 신청입니다. 목록을 새로 불러옵니다.")).toBeTruthy();
     await waitFor(() => expect(listCalls(server)).toHaveLength(2));
     await waitFor(() => expect(screen.queryByRole("rowheader", { name: "가상신청자02" })).toBeNull());
     expect(screen.getByRole("rowheader", { name: "가상신청자01" })).toBeTruthy();

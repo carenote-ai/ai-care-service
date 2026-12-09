@@ -1,6 +1,6 @@
 import { Alert, Button, Card, ChoiceChips, ConfirmDialog, ForbiddenNotice, formatKstDateTime, ListState, TextArea } from "@ai-care/ui";
 import { StaffRole, type AgencyOption, type Role, type UserListItem } from "@ai-care/contracts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { useServices } from "../../session/SessionProvider.js";
 
@@ -52,15 +52,32 @@ export function SignupApprovals() {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  // 늦게 온 목록 응답이 새 목록이나 방금 처리한 결과를 덮지 않게 합니다.
+  // - `generation`: `loadFirst`가 부를 때마다 1씩 올립니다. 세대가 바뀐 뒤 도착한 응답(더 보기 포함)은 버립니다.
+  // - `processedAt`: 승인·반려에 성공한 신청과 그때의 `clock`. 요청을 보낸 뒤 처리된 줄은 응답에 있어도 넣지 않습니다.
+  //   요청을 보내기 전에 처리된 줄은 서버를 믿습니다(반려 뒤 다시 신청하면 다시 `PENDING`으로 나타나야 하므로).
+  const generation = useRef(0);
+  const clock = useRef(0);
+  const processedAt = useRef(new Map<string, number>());
+
+  const pendingOnly = useCallback(
+    (items: UserListItem[], startedAt: number) => items.filter((u) => u.status === "PENDING" && (processedAt.current.get(u.id) ?? -1) <= startedAt),
+    [],
+  );
+
   const loadFirst = useCallback(async () => {
+    const gen = ++generation.current;
+    const startedAt = clock.current;
     setList({ kind: "loading" });
     try {
       const page = await api.listPendingSignups();
-      setList({ kind: "ready", items: page.items.filter((u) => u.status === "PENDING"), nextCursor: page.nextCursor, loadingMore: false, moreError: false });
+      if (gen !== generation.current) return;
+      setList({ kind: "ready", items: pendingOnly(page.items, startedAt), nextCursor: page.nextCursor, loadingMore: false, moreError: false });
     } catch (error) {
+      if (gen !== generation.current) return;
       setList(isForbidden(error) ? { kind: "forbidden" } : { kind: "error" });
     }
-  }, [api]);
+  }, [api, pendingOnly]);
 
   useEffect(() => {
     void loadFirst();
@@ -70,15 +87,23 @@ export function SignupApprovals() {
 
   async function loadMore() {
     if (list.kind !== "ready" || !list.nextCursor || list.loadingMore) return;
-    const current = list;
-    setList({ ...current, loadingMore: true, moreError: false });
+    const gen = generation.current;
+    const startedAt = clock.current;
+    const cursor = list.nextCursor;
+    setList((latest) => (latest.kind === "ready" ? { ...latest, loadingMore: true, moreError: false } : latest));
     try {
-      const page = await api.listPendingSignups(current.nextCursor);
-      const known = new Set(current.items.map((u) => u.id));
-      const added = page.items.filter((u) => u.status === "PENDING" && !known.has(u.id));
-      setList({ kind: "ready", items: [...current.items, ...added], nextCursor: page.nextCursor, loadingMore: false, moreError: false });
+      const page = await api.listPendingSignups(cursor);
+      if (gen !== generation.current) return;
+      // 기다리는 동안 처리해 뺀 줄이 있을 수 있으므로, 시작할 때가 아니라 지금의 목록에 붙입니다.
+      setList((latest) => {
+        if (latest.kind !== "ready") return latest;
+        const known = new Set(latest.items.map((u) => u.id));
+        const added = pendingOnly(page.items, startedAt).filter((u) => !known.has(u.id));
+        return { ...latest, items: [...latest.items, ...added], nextCursor: page.nextCursor, loadingMore: false, moreError: false };
+      });
     } catch {
-      setList({ ...current, loadingMore: false, moreError: true });
+      if (gen !== generation.current) return;
+      setList((latest) => (latest.kind === "ready" ? { ...latest, loadingMore: false, moreError: true } : latest));
     }
   }
 
@@ -121,17 +146,18 @@ export function SignupApprovals() {
         await api.decideSignup(user.id, { decision: "REJECT", reason });
         setNotice({ tone: "success", text: `${user.name}님의 가입 신청을 반려했습니다.` });
       }
+      processedAt.current.set(user.id, ++clock.current);
       setDecision(null);
       setList((current) => (current.kind === "ready" ? { ...current, items: current.items.filter((u) => u.id !== user.id) } : current));
     } catch (error) {
       if (error instanceof ApiError && error.code === "USER_STATUS_CONFLICT") {
         // 다른 관리자가 먼저 승인·반려했습니다. 지금 목록이 낡았으므로 처음부터 다시 받습니다.
         setDecision(null);
-        setNotice({ tone: "warning", text: "이미 처리된 신청입니다. 목록을 새로 불러왔습니다." });
+        setNotice({ tone: "warning", text: "이미 처리된 신청입니다. 목록을 새로 불러옵니다." });
         void loadFirst();
       } else if (error instanceof ApiError && error.status === 404) {
         setDecision(null);
-        setNotice({ tone: "warning", text: "없는 신청입니다. 목록을 새로 불러왔습니다." });
+        setNotice({ tone: "warning", text: "없는 신청입니다. 목록을 새로 불러옵니다." });
         void loadFirst();
       } else if (isForbidden(error)) {
         setDialogError("이 신청을 처리할 권한이 없습니다. 다른 기관의 신청일 수 있습니다.");

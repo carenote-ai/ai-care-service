@@ -1,16 +1,17 @@
 // 가입 승인 화면(`AD-020`, 이슈 #88) 시험의 가짜 경로. `testing/fakeServer.ts`는 고치지 않고 `FakeServer.on`으로 등록합니다.
 // #86 서버(PR #451)의 규칙 가운데 화면이 기대는 것만 흉내 냅니다:
-// `GET /users?status=…`는 그 상태만, `POST /users/{userId}/approval`은 `PENDING`이 아니면 409 `USER_STATUS_CONFLICT`(`details.status`),
+// `GET /users?status=…`는 그 상태만 이름·ID 순으로 주고 커서는 마지막 줄의 (이름, ID) 다음부터(keyset. 줄이 빠져도 다음 쪽이 밀리지 않음), `POST /users/{userId}/approval`은 `PENDING`이 아니면 409 `USER_STATUS_CONFLICT`(`details.status`),
 // 다른 기관 신청은 403 `AUTH_ROLE_FORBIDDEN`. 본문 형식은 contracts `UserApprovalRequest`로 검사합니다(틀리면 400).
-import { UserApprovalRequest, type AgencyOption, type UserApprovalResponse, type UserListItem } from "@ai-care/contracts";
+import { UserApprovalRequest, type AgencyListItem, type UserApprovalResponse, type UserListItem } from "@ai-care/contracts";
 import { json, type FakeServer } from "../fakeServer";
 
 export const AGENCY_ID = "00000000-0000-4000-8000-0000000000d1";
 export const OTHER_AGENCY_ID = "00000000-0000-4000-8000-0000000000d2";
 
-export const AGENCIES: AgencyOption[] = [
-  { id: AGENCY_ID, name: "가상복지관" },
-  { id: OTHER_AGENCY_ID, name: "다른가상복지관" },
+/** 관리자 토큰으로 부른 `GET /agencies`처럼 전체 항목(대표 이메일·전화 포함)을 줍니다. */
+export const AGENCIES: AgencyListItem[] = [
+  { id: AGENCY_ID, sido: "서울", sigungu: "가상구", name: "가상복지관", reportEmail: "agency@example.test", phone: "02-0000-0000" },
+  { id: OTHER_AGENCY_ID, sido: "서울", sigungu: "가상구", name: "다른가상복지관", reportEmail: "other@example.test", phone: "02-0000-0001" },
 ];
 
 /** 신청 하나. 전화번호는 화면에 나오면 안 되는지 확인하려고 알아보기 쉬운 가짜 값을 붙입니다(목록 응답에 서버가 싣지 않는 값). */
@@ -36,6 +37,8 @@ export interface SignupFakeOptions {
   ignoreStatusQuery?: boolean;
   /** 한 쪽 개수. 넘으면 `nextCursor`를 줍니다. */
   pageSize?: number;
+  /** 커서가 있는 `GET /users`(더 보기)를 이 약속이 풀릴 때까지 붙잡아 둡니다. 응답 순서 경쟁 시험용 */
+  holdNextPage?: Promise<void>;
 }
 
 function fail(status: number, code: string, message: string, details: unknown = null) {
@@ -47,12 +50,19 @@ export function installSignupFakes(server: FakeServer, options: SignupFakeOption
   const state = { users: (options.users ?? [applicant(1), applicant(2, { role: "SOCIAL_WORKER" })]).map((u) => ({ ...u, rejectedReason: null as string | null })) };
   const pageSize = options.pageSize ?? 20;
 
-  server.on("GET", "/users", ({ url }) => {
+  const key = (u: { name: string; id: string }) => `${u.name}\u0000${u.id}`;
+
+  server.on("GET", "/users", async ({ url }) => {
     const status = url.searchParams.get("status");
-    const matched = state.users.filter((u) => options.ignoreStatusQuery || !status || u.status === status);
-    const start = Number(url.searchParams.get("cursor") ?? "0");
-    const page = matched.slice(start, start + pageSize);
-    const next = start + pageSize < matched.length ? String(start + pageSize) : null;
+    const cursor = url.searchParams.get("cursor");
+    if (cursor && options.holdNextPage) await options.holdNextPage;
+    const matched = state.users
+      .filter((u) => options.ignoreStatusQuery || !status || u.status === status)
+      .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+      .filter((u) => !cursor || key(u) > cursor);
+    const page = matched.slice(0, pageSize);
+    const last = page[page.length - 1];
+    const next = matched.length > pageSize && last ? key(last) : null;
     return json(200, { data: page.map(({ rejectedReason: _r, ...item }) => item), meta: { traceId: "t", nextCursor: next } });
   });
 

@@ -43,7 +43,8 @@ export function createSignupApprovalsApi({ authed }: ApiHttp): SignupApprovalsAp
         const query = new URLSearchParams({ limit: String(AGENCY_PAGE_SIZE) });
         if (cursor) query.set("cursor", cursor);
         const page = await authed.requestPage<unknown>("GET", `/agencies?${query.toString()}`);
-        items.push(...parsed(AgencyOption.array(), page.data));
+        // 관리자 토큰이면 대표 이메일·전화까지 오지만(`AgencyListItem`) 이 화면은 이름만 씁니다. 나머지는 들고 있지 않습니다.
+        items.push(...parsed(AgencyOption.array(), page.data).map(({ id, name }) => ({ id, name })));
         cursor = page.meta.nextCursor ?? null;
       } while (cursor);
       return items;
