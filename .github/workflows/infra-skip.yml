@@ -1,4 +1,4 @@
-# 오늘 삭제 건너뛰기(SPEC-ci). 클러스터에 오늘(KST) 날짜 태그를 붙입니다. 태그는 클러스터와 함께 사라집니다.
+# 오늘 삭제 건너뛰기(SPEC-ci). 클러스터에 만료 시각(다음 06:00 KST) 태그를 붙입니다. 만료 뒤에는 다시 자동 삭제되고, 태그는 클러스터와 함께 사라집니다.
 name: infra-skip
 
 on:
@@ -39,6 +39,8 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           arn=$(aws eks describe-cluster --name ai-care --query cluster.arn --output text)
-          today=$(TZ=Asia/Seoul date +%F)
-          aws eks tag-resource --resource-arn "$arn" --tags "ai-care/skip-teardown=$today"
-          infra/scripts/discord-notify.sh "⏭️ ${today} 자동 삭제 건너뛰기(${ACTOR}): ${REASON}"
+          # 06시 전에 누르면 그날 06:00, 아니면 다음 날 06:00까지
+          day=tomorrow; (( 10#$(TZ=Asia/Seoul date +%H) < 6 )) && day=today
+          until=$(TZ=Asia/Seoul date -d "$day 06:00" +%FT%H:%M%:z)
+          aws eks tag-resource --resource-arn "$arn" --tags "ai-care/skip-teardown=$until"
+          infra/scripts/discord-notify.sh "⏭️ 자동 삭제 건너뛰기(${until}까지, ${ACTOR}): ${REASON}"
