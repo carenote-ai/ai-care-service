@@ -1,11 +1,17 @@
-// 사용자 목록 API의 형식 (명세 02 F-RCP-03 1번, 06장 2-1 `GET /users`).
-// 담당자 배정 화면이 같은 기관의 `ACTIVE` 계정 가운데 1·2차와 사회복지사를 고를 때 씁니다(`GET /users?status=ACTIVE`).
-// 응답은 `{ data: UserListItem[], meta: { nextCursor, traceId } }`입니다(규약 5-3).
+// 사용자 API의 형식 (명세 02 F-AUTH-01·02, F-RCP-03 1번, 06장 2-1, 07장 4-1 `users`).
+// 응답은 `{ data, meta: { traceId } }`, 목록은 `{ data: […], meta: { nextCursor, traceId } }`입니다(규약 5-3).
 //
-// 명세에 필드 이름이 없어 이 파일에서 정한 이름(명세 반영 PR 전까지 `[제안]`): `id`, `name`, `role`, `status`, `agencyId`.
-// 전화번호·로그인 ID·이메일은 싣지 않습니다(허용 목록). 관리자 사용자 목록(`AD-021`, F-AUTH-02)의 전화번호 열은 그 이슈가 따로 정합니다.
+// - `GET /users` (관리자): 담당자 배정 화면(`status=ACTIVE`, #90)과 가입 승인 화면(`AD-020`, `status=PENDING`, #86)이 씁니다.
+// - `POST /users` (인증 없음): 담당자 가입 신청(F-AUTH-01). 보호자 초대 코드 가입(F-AUTH-03)은 #119가 같은 경로에 더합니다.
+// - `POST /users/{userId}/approval` (관리자): 승인(역할 확정)·반려(F-AUTH-02).
+// - `POST /users/me/reapplication` (반려된 본인): 고친 값으로 다시 신청(F-AUTH-02 4번, 부록 B 62번).
+//
+// 명세에 필드 이름이 없어 이 파일에서 정한 이름(명세 반영 PR 전까지 `[제안]`):
+// `id`, `name`, `role`, `status`, `agencyId`, `appliedAt`, `loginId`, `password`, `phone`, `termsVersion`, `isTermsAgreed`, `isPrivacyAgreed`,
+// `decision`(`APPROVE`·`REJECT`), `reason`, `rejectedReason`, `approvedAt`.
+// 목록 항목에는 전화번호·로그인 ID·이메일을 싣지 않습니다(허용 목록). 관리자 사용자 목록(`AD-021`)의 전화번호 열은 그 이슈가 따로 정합니다.
 import { z } from "zod";
-import { CursorQuery, Uuid } from "../common.js";
+import { CursorQuery, DateTime, Uuid } from "../common.js";
 import { Role, UserStatus } from "../enums/index.js";
 
 /** `GET /users` 쿼리. 관리자만 부릅니다. 같은 기관의 계정만 돌려줍니다. */
@@ -19,9 +25,105 @@ export type UserListQuery = z.infer<typeof UserListQuery>;
 export const UserListItem = z.looseObject({
   id: Uuid,
   name: z.string(),
+  /** 승인 전(`PENDING`·`REJECTED`)에는 신청 역할, 승인 뒤에는 확정 역할입니다. */
   role: Role,
   status: UserStatus,
   /** 소속 기관. 없으면 `null`. */
   agencyId: Uuid.nullable(),
+  /**
+   * 신청 시각(`AD-020`의 "신청 시각"). 다시 신청하면 그 시각입니다. 서버는 #86부터 항상 채웁니다.
+   * 옛 서버의 응답도 읽도록 선택으로 둡니다(회의1202 14번).
+   */
+  appliedAt: DateTime.optional(),
 });
 export type UserListItem = z.infer<typeof UserListItem>;
+
+// ── 가입 신청 (F-AUTH-01) ──
+
+/**
+ * 담당자가 신청·확정할 수 있는 역할. `ADMIN`·`GUARDIAN`·`RECIPIENT`는 없습니다.
+ * 가입 요청으로 역할을 올리는 길을 막습니다(결정1126 3-1). 보호자는 초대 코드 가입(#119)으로만 생깁니다.
+ */
+export const StaffRole = z.enum(["CARE_WORKER", "SOCIAL_WORKER"]);
+export type StaffRole = z.infer<typeof StaffRole>;
+
+/** 비밀번호 규칙: 8자 이상, 영문과 숫자를 모두 포함 (F-AUTH-01 `[제안]`). 해시로만 저장합니다. */
+export const Password = z
+  .string()
+  .min(8)
+  .max(128)
+  .regex(/[A-Za-z]/, { message: "영문을 포함해야 합니다." })
+  .regex(/\d/, { message: "숫자를 포함해야 합니다." });
+
+/**
+ * 지금 화면(`CM-022`)이 보여 주는 약관·개인정보 수집·이용 문구의 버전. 시연용 초안 문구입니다(부록 B 58번, 보안 파트 확인 대상).
+ * 앱은 동의한 버전을 `termsVersion`에 싣고, 서버는 그 값과 서버 시각을 저장합니다(07장 `terms_version`·`terms_agreed_at`).
+ */
+export const CURRENT_TERMS_VERSION = "v1";
+
+/** 가입·재신청이 함께 쓰는 신청 항목. */
+const applicationFields = {
+  name: z.string().trim().min(1).max(50),
+  /** 전화번호. 암호화해 저장합니다(`phone_enc`). */
+  phone: z.string().trim().min(1).max(30),
+  /** 신청 역할. 승인할 때 관리자가 확정합니다(바꿀 수 있음). */
+  role: StaffRole,
+  /** 소속 기관(`GET /agencies`의 ID). */
+  agencyId: Uuid,
+  /** 동의한 약관 버전(`CURRENT_TERMS_VERSION`). */
+  termsVersion: z.string().min(1).max(32),
+  /** 서비스 이용 약관 동의(필수). */
+  isTermsAgreed: z.literal(true),
+  /** 개인정보 수집·이용 동의(필수). */
+  isPrivacyAgreed: z.literal(true),
+};
+
+/**
+ * `POST /users` 담당자 가입 신청 본문. 계정은 `PENDING`으로 생깁니다.
+ * - `role`이 `ADMIN`·`GUARDIAN`이면 400 `VALIDATION_FAILED`입니다. 초대 코드가 있는 보호자 가입은 #119가 이 경로에 따로 더합니다.
+ * - 로그인 ID(이메일 형식)가 이미 있으면 409 `USER_LOGIN_ID_TAKEN`입니다.
+ */
+export const StaffSignupRequest = z.object({
+  /** 로그인 ID. 이메일 형식입니다. 메일 인증은 하지 않습니다. */
+  loginId: z.email().max(254),
+  password: Password,
+  ...applicationFields,
+});
+export type StaffSignupRequest = z.infer<typeof StaffSignupRequest>;
+
+/** `POST /users/me/reapplication` 본문. 로그인 ID·비밀번호는 그대로 두고 신청 항목만 고쳐 다시 냅니다. 반려된 계정만 부릅니다. */
+export const ReapplicationRequest = z.object(applicationFields);
+export type ReapplicationRequest = z.infer<typeof ReapplicationRequest>;
+
+/** `POST /users`(201)·`POST /users/me/reapplication`(200) 응답의 `data`. 앱은 `CM-030`으로 갑니다. */
+export const SignupResponse = z.looseObject({
+  id: Uuid,
+  status: z.literal("PENDING"),
+});
+export type SignupResponse = z.infer<typeof SignupResponse>;
+
+// ── 승인·반려 (F-AUTH-02) ──
+
+/**
+ * `POST /users/{userId}/approval` 본문 (관리자).
+ * - `APPROVE`: 역할을 확정해 `ACTIVE`로 바꿉니다. 신청 역할과 달라도 됩니다.
+ * - `REJECT`: 사유(필수)를 남기고 `REJECTED`로 바꿉니다. 신청자가 `CM-030`에서 봅니다. 개인정보를 적지 않도록 화면에서 안내합니다.
+ * `PENDING`이 아닌 계정(이미 처리됨)이면 409 `USER_STATUS_CONFLICT`입니다.
+ */
+export const UserApprovalRequest = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("APPROVE"), role: StaffRole }),
+  z.object({ decision: z.literal("REJECT"), reason: z.string().trim().min(1).max(500) }),
+]);
+export type UserApprovalRequest = z.infer<typeof UserApprovalRequest>;
+
+/** `POST /users/{userId}/approval` 응답의 `data`. */
+export const UserApprovalResponse = z.looseObject({
+  id: Uuid,
+  status: z.enum(["ACTIVE", "REJECTED"]),
+  role: Role,
+  /** 승인 시각. 반려면 `null`. */
+  approvedAt: DateTime.nullable(),
+  /** 반려 사유. 승인이면 `null`. */
+  rejectedReason: z.string().nullable(),
+});
+export type UserApprovalResponse = z.infer<typeof UserApprovalResponse>;
