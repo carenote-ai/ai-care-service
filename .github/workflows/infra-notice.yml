@@ -1,10 +1,11 @@
-# 삭제 예고(SPEC-ci). 17:30 수동 삭제 권유(실행 링크), 23:50 최종 예고. 클러스터가 떠 있을 때만 보냅니다.
+# 삭제 예고(SPEC-ci). 17:30 수동 삭제 권유(실행 링크), 18·20·22시 상기, 23:30 최종 예고(건너뛰기 링크). 클러스터가 떠 있을 때만 보냅니다.
 name: infra-notice
 
 on:
   schedule:
     - cron: '30 8 * * *'  # 17:30 KST. 퇴실(18:00) 전에 수동 삭제·확인
-    - cron: '50 14 * * *' # 23:50 KST
+    - cron: '0 9,11,13 * * *' # 18:00·20:00·22:00 KST 상기
+    - cron: '30 14 * * *' # 23:30 KST 최종 예고. 예약 실행 지연을 감안해 23:59보다 넉넉히 앞에 둠
 
 permissions:
   id-token: write
@@ -33,12 +34,16 @@ jobs:
           if ! skip=$(aws eks describe-cluster --name ai-care --query 'cluster.tags."ai-care/skip-teardown"' --output text 2>/dev/null); then
             echo "클러스터가 없어 알리지 않습니다"; exit 0
           fi
-          if [[ "$skip" == "$(TZ=Asia/Seoul date +%F)" ]]; then
-            msg="ℹ️ 오늘은 자동 삭제를 건너뜁니다(infra-skip). 클러스터가 밤새 켜져 있습니다."
+          # 태그 값은 건너뛰기 만료 시각(infra-skip이 다음 06:00 KST로 적음)
+          if until=$(date -d "$skip" +%s 2>/dev/null) && (( $(date +%s) < until )); then
+            [[ "${{ github.event.schedule }}" == '30 14 * * *' ]] || exit 0
+            msg="ℹ️ 오늘은 자동 삭제를 건너뜁니다(infra-skip, ${skip}까지). 클러스터가 밤새 켜져 있습니다."
           elif [[ "${{ github.event.schedule }}" == '30 8 * * *' ]]; then
             # 링크는 워크플로 페이지. "Run workflow" → "Run workflow" 두 번 눌러 실행
             msg="🌆 퇴실 전 클러스터 삭제: 아래 링크에서 Run workflow를 눌러 주세요(약 15분). 안 하면 23:59에 자동 삭제됩니다."$'\n'"${{ github.server_url }}/${{ github.repository }}/actions/workflows/infra-down.yml"
+          elif [[ "${{ github.event.schedule }}" == '30 14 * * *' ]]; then
+            msg="⏰ 23:59에 클러스터를 자동 삭제합니다. 오늘만 중지하려면 아래 링크에서 Run workflow(사유 입력)를 눌러 주세요."$'\n'"${{ github.server_url }}/${{ github.repository }}/actions/workflows/infra-skip.yml"
           else
-            msg="⏰ 23:59에 클러스터를 자동 삭제합니다. 밤새 써야 하면 지금 \`infra-skip\`을 실행하세요."
+            msg="🔔 클러스터가 아직 켜져 있습니다. 다 썼으면 삭제해 주세요(23:59 자동 삭제)."$'\n'"${{ github.server_url }}/${{ github.repository }}/actions/workflows/infra-down.yml"
           fi
           infra/scripts/discord-notify.sh "$msg"
