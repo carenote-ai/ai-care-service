@@ -96,7 +96,7 @@ git check-ignore -v infra/local/.env
 - SES는 Mailpit의 SMTP로 대체합니다. 메일은 실제로 나가지 않으며 `http://localhost:8025`에서 봅니다.
 - Valkey는 영속화를 껐습니다. 컨테이너를 지우면 데이터도 사라집니다.
 - LiveKit는 `--dev` 모드입니다. 키는 `devkey`, `secret`으로 고정됩니다.
-- FCM(가짜 구현), Discord(콘솔), LLM(`LLM_PROVIDER=mock` 또는 Mac의 Ollama), 모의 119는 앱 코드 쪽 설정이라 여기 없습니다.
+- FCM(가짜 구현), Discord(콘솔), LLM(`LLM_PROVIDER=mock`, Mac의 Ollama, 또는 DeepSeek API — 값은 `.env.example`의 LLM 절. DeepSeek는 로컬·시연 PC 시험용이고 운영은 LiteLLM 별칭), 모의 119는 앱 코드 쪽 설정이라 여기 없습니다.
 
 ## 7. 자주 막히는 곳
 
