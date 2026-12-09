@@ -163,6 +163,10 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     await openIncident({ ...INCIDENT_SCENARIOS.callAcceptedThenActed, emergencyCall: { isAccepted: false } });
     await respond();
     expect(screen.queryByText("119에 자동 신고했습니다(모의)")).toBeNull();
+    // 목록과 같은 배지, 버튼이 남은 까닭을 알리는 접수 안 됨 띠(부록 B 278번)
+    expect(screen.getByText("119 접수 확인 필요")).toBeTruthy();
+    expect(screen.queryByText("119 신고됨")).toBeNull();
+    expect(screen.getByText("119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요")).toBeTruthy();
     const call119 = within(actionGroup()).getByRole("button", { name: "119 신고" }) as HTMLButtonElement;
     expect(call119.disabled).toBe(false);
   });
