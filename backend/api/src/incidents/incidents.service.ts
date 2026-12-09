@@ -173,6 +173,11 @@ function featuresOf(raw: unknown): Record<string, number | boolean> {
   return out;
 }
 
+/** 목록 한 줄의 119 접수 기록. 사건이 끝난 뒤에도 그대로 줍니다(자동 119 뒤 현장 대응한 사건의 "119 신고됨"). */
+function callOf(row: { trigger: NonNullable<IncidentListItem["emergencyCall"]>["trigger"]; acceptedAt: Date | null } | undefined): IncidentListItem["emergencyCall"] {
+  return row ? { trigger: row.trigger, isAccepted: row.acceptedAt !== null } : null;
+}
+
 function lyingOf(raw: unknown): IncidentDetail["lying"] {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
@@ -261,10 +266,16 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const nextCursor = rest.length > query.limit ? encodeCursor({ k: page[page.length - 1]!.key }) : null;
 
       const pageIds = page.map((entry) => entry.candidate.id);
-      const [rows, cameraRows, actionRows] = await Promise.all([repo.listPageRows(db, pageIds), repo.listCameras(db, pageIds), repo.listActions(db, pageIds)]);
+      const [rows, cameraRows, actionRows, callRows] = await Promise.all([
+        repo.listPageRows(db, pageIds),
+        repo.listCameras(db, pageIds),
+        repo.listActions(db, pageIds),
+        repo.listEmergencyCalls(db, pageIds),
+      ]);
       const rowById = new Map(rows.map((row) => [row.id, row]));
       const camerasById = groupBy(cameraRows, (c) => c.incidentId);
       const actionsById = groupBy(actionRows, (a) => a.incidentId);
+      const callById = new Map(callRows.map((c) => [c.incidentId, c] as const));
 
       const items: IncidentListItem[] = [];
       for (const { candidate } of page) {
@@ -284,6 +295,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
           chain: { step: stepOf(row.currentStep), timer: row.timerPhase, dueAt: iso(row.timerDueAt) },
           action: latest ? { actionType: latest.actionType, actedAt: latest.actedAt.toISOString() } : null,
           outcome: row.outcome,
+          emergencyCall: callOf(callById.get(row.id)),
           myPermissions: { view: access.view, contactViewUntil: iso(access.contactViewUntil) },
         });
       }
@@ -377,7 +389,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
               linkedIncidentId: incident.nextIncidentId,
             }
           : null,
-        emergencyCall: emergencyCall ? { isAccepted: emergencyCall.acceptedAt !== null, acceptedAt: iso(emergencyCall.acceptedAt) } : null,
+        emergencyCall: emergencyCall ? { trigger: emergencyCall.trigger, isAccepted: emergencyCall.acceptedAt !== null, acceptedAt: iso(emergencyCall.acceptedAt) } : null,
         // 늦게 온 기록일 때만 값입니다. 저장된 `late_by_sec`은 제때 온 기록에도 보낸 때 − 확정한 때가 들어 있어(0 포함), 기준(`alert.stale_message_min`)을 넘길 때만 내려 줍니다(06장 3-4).
         lateBySec: incident.lateBySec !== null && incident.lateBySec > config.alert.stale_message_min * 60 ? incident.lateBySec : null,
         resumedAt: iso(resumedAt),

@@ -383,7 +383,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.body.data).toMatchObject({
         lateBySec: STALE_SEC + 130,
         resumedAt: "2026-12-08T05:10:00.000Z",
-        emergencyCall: { isAccepted: true, acceptedAt: "2026-12-08T05:20:00.000Z" },
+        emergencyCall: { trigger: "NO_RESPONSE", isAccepted: true, acceptedAt: "2026-12-08T05:20:00.000Z" },
         lying: { rule: "FLOOR", since: "2026-12-08T05:00:00.000Z" },
         report: { status: "PENDING_REVIEW" },
         chain: { observation: { isRealtimeOk: false, postureSummary: "LYING" } },
@@ -409,6 +409,33 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         expect(res.body.data.action).toMatchObject({ actionType, actedBy: s.primary.id, actedByName: s.primary.name });
         expect(res.body.data.close).toMatchObject({ closedBy: s.primary.id });
         expect(IncidentDetail.safeParse(res.body.data).success).toBe(true);
+      }
+    });
+
+    it("자동 119 뒤 현장 대응으로 끝나도 상세와 목록에 119 접수 사유와 접수 여부가 남는다(#374)", async () => {
+      const s = await setup();
+      const escalated = await makeIncident(s.recipient.id, s.camera.id, { status: "ESCALATED_119" });
+      await db.insert(emergencyCalls).values({ incidentId: escalated.id, trigger: "NO_RESPONSE", payloadEnc: await cipher.encrypt("emergency_call", "{}"), acceptedAt: new Date("2026-12-08T05:20:00Z") });
+      await closeBy(escalated.id, s.primary.id, "ON_SITE", 1);
+      const manual = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(manual.id, s.primary.id, "CALL_119", 2);
+      await db.insert(emergencyCalls).values({ incidentId: manual.id, trigger: "MANUAL", payloadEnc: await cipher.encrypt("emergency_call", "{}") });
+      const plain = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(plain.id, s.primary.id, "ON_SITE", 3);
+
+      const res = await detail(escalated.id, s.primary);
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data).toMatchObject({ status: "RESOLVED", action: { actionType: "ON_SITE" }, emergencyCall: { trigger: "NO_RESPONSE", isAccepted: true, acceptedAt: "2026-12-08T05:20:00.000Z" } });
+      expect(IncidentDetail.safeParse(res.body.data).success).toBe(true);
+
+      const list = await req("GET", "/incidents?limit=100", asToken(s.primary));
+      expect(list.status, list.raw).toBe(200);
+      const byId = new Map((list.body.data as Array<{ id: string; emergencyCall: unknown }>).map((item) => [item.id, item]));
+      expect(byId.get(escalated.id)?.emergencyCall).toEqual({ trigger: "NO_RESPONSE", isAccepted: true });
+      expect(byId.get(manual.id)?.emergencyCall).toEqual({ trigger: "MANUAL", isAccepted: false });
+      expect(byId.get(plain.id)?.emergencyCall).toBeNull();
+      for (const item of list.body.data) {
+        expect(IncidentListItem.safeParse(item).success).toBe(true);
       }
     });
 
@@ -736,7 +763,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "guardian", "id",
       "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
     ].sort();
-    const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
+    const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
 
     it("상세는 정해진 키만 주고 건강정보·비상연락망·생활환경·생년월일·암호문이 없다", async () => {
       const s = await setup();

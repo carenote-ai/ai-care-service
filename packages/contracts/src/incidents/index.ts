@@ -21,6 +21,7 @@ import {
   ActionType,
   CameraLocation,
   CloseMethod,
+  EmergencyCallTrigger,
   EscalationMode,
   EscalationPhase,
   IncidentOutcome,
@@ -105,6 +106,8 @@ export const IncidentListItem = z.looseObject({
   action: z.looseObject({ actionType: ActionType, actedAt: DateTime }).nullable(),
   /** 결과 분류. 분류 전이면 `null` */
   outcome: IncidentOutcome.nullable(),
+  /** 119(모의) 접수 기록의 사유와 접수 여부. 접수 기록이 없으면 `null`. 사건이 끝난 뒤에도 그대로 줍니다(자동 119 뒤 현장 대응한 사건의 119 표시). */
+  emergencyCall: z.looseObject({ trigger: EmergencyCallTrigger, isAccepted: z.boolean() }).nullable(),
   myPermissions: IncidentListPermissions,
 });
 export type IncidentListItem = z.infer<typeof IncidentListItem>;
@@ -157,8 +160,12 @@ export const IncidentActionSummary = z.looseObject({
 });
 export type IncidentActionSummary = z.infer<typeof IncidentActionSummary>;
 
-/** 119(모의) 접수 기록. 접수 기록이 없으면 상세의 `emergencyCall`이 `null`입니다. */
+/**
+ * 119(모의) 접수 기록. 접수 기록이 없으면 상세의 `emergencyCall`이 `null`입니다.
+ * 사건이 `RESOLVED` 등으로 끝난 뒤에도 접수 기록이 있으면 그대로 줍니다. `trigger`는 신고 사유이고, `MANUAL`은 담당자의 "119 신고", 그 밖은 자동 신고입니다.
+ */
 export const IncidentEmergencyCall = z.looseObject({
+  trigger: EmergencyCallTrigger,
   isAccepted: z.boolean(),
   acceptedAt: DateTime.nullable(),
 });

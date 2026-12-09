@@ -26,6 +26,8 @@ export const INCIDENT_SCENARIOS = {
   recovery: { type: "FALL", status: "RECOVERY_PENDING", dueInSec: null },
   /** 119(모의)에 자동 신고하고 접수까지 확인됨 */
   callAccepted: { type: "FALL", status: "ESCALATED_119", dueInSec: null, emergencyCall: { isAccepted: true } },
+  /** 119(모의) 자동 신고가 접수된 뒤 다른 담당자가 현장 대응으로 조치함(#374): "119 신고됨"과 자동 신고 띠가 남고 "119 신고" 버튼이 없음 */
+  callAcceptedThenActed: { type: "FALL", status: "RESOLVED", timer: null, dueInSec: null, emergencyCall: { isAccepted: true }, action: { actionType: "ON_SITE", by: "OTHER" }, contactViewInSec: 42 * MIN },
   /** 119로 넘어갔지만 접수가 확인되지 않음: "119에 자동 신고했습니다" 띠가 없다 */
   callNotAccepted: { type: "FALL", status: "ESCALATED_119", dueInSec: null, emergencyCall: { isAccepted: false } },
   /** 늦게 온 기록(감지 14:32 → 알림 15:10 꼴) */

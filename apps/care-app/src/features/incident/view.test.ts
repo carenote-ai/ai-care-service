@@ -115,16 +115,56 @@ describe("actionPanel: 조치 버튼 3개의 상태", () => {
   });
 });
 
+describe("119 접수 뒤 조치로 끝난 사건(이슈 374, 12/9 시연 재점검 8번)", () => {
+  const autoCall = { trigger: "NO_RESPONSE" as const, isAccepted: true, acceptedAt: iso(-60) };
+  const manualCall = { trigger: "MANUAL" as const, isAccepted: true, acceptedAt: iso(-10) };
+  const resolvedAfterAuto = () => detail({ status: "RESOLVED", action: acted(), emergencyCall: autoCall }, { contactViewUntil: iso(3600) });
+
+  it("자동 119 뒤 현장 대응으로 RESOLVED가 돼도 배지 '119 신고됨'과 띠 '119에 자동 신고했습니다(모의)'가 남는다", () => {
+    const d = resolvedAfterAuto();
+    expect(stepLabel(d)).toBe("119 신고됨");
+    expect(statusBands(d, time)).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" }]);
+  });
+
+  it("자동 119 뒤 조치한 사건에는 '119 신고' 버튼이 없고 조치 문구만 남는다", () => {
+    const panel = actionPanel(resolvedAfterAuto(), time, NOW);
+    expect(panel).toEqual({ viewOnly: false, actedText: "이○○님이 T04:59에 조치했습니다(현장 대응)", blockedText: null, buttons: [] });
+  });
+
+  it("수동 119로 끝난 사건은 배지는 남지만 '자동 신고' 띠는 없고, '119 신고' 버튼도 없다", () => {
+    const d = detail({ status: "RESOLVED", action: { ...acted(), actionType: "CALL_119" }, emergencyCall: manualCall });
+    expect(stepLabel(d)).toBe("119 신고됨");
+    expect(statusBands(d, time)).toEqual([]);
+    expect(actionPanel(d, time, NOW).buttons).toEqual([]);
+    expect(actionPanel(d, time, NOW).actedText).toBe("이○○님이 T04:59에 조치했습니다(119 신고)");
+  });
+
+  it("끝난 사건에서 접수가 확인되지 않았으면 띠를 더하지 않는다(접수 안 됨 띠는 ESCALATED_119에서만)", () => {
+    const d = detail({ status: "RESOLVED", action: acted(), emergencyCall: { ...autoCall, isAccepted: false, acceptedAt: null } });
+    expect(statusBands(d, time)).toEqual([]);
+    expect(stepLabel(d)).toBe("119 신고됨");
+  });
+
+  it("진행 중인데 접수 기록이 있으면(회복 확인 대기 등) '119 신고' 버튼을 빼고 나머지는 그대로 둔다", () => {
+    expect(actionPanel(detail({ status: "RECOVERY_PENDING", emergencyCall: autoCall }), time).buttons.map((b) => b.key)).toEqual(["CLOSE_RECOVERY"]);
+    expect(actionPanel(detail({ emergencyCall: autoCall }), time).buttons.map((b) => b.key)).toEqual(["ON_SITE", "FALSE_ALARM"]);
+  });
+
+  it("접수 기록이 없으면 지금처럼 조치 뒤에도 '119 신고'가 켜져 있다", () => {
+    expect(actionPanel(detail({ status: "RESOLVED", action: acted() }), time, NOW).buttons.map((b) => [b.key, b.disabled])).toContainEqual(["CALL_119", false]);
+  });
+});
+
 describe("statusBands: 체인 상태 띠", () => {
   it("회복 확인 대기: 움직임 확인 띠", () => {
     expect(statusBands(detail({ status: "RECOVERY_PENDING" }), time).map((b) => b.id)).toEqual(["RECOVERY"]);
   });
   it("119 접수가 확인되면 '자동 신고했습니다(모의)'를 보인다", () => {
-    const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall: { isAccepted: true, acceptedAt: iso(0) } }), time);
+    const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE" as const, isAccepted: true, acceptedAt: iso(0) } }), time);
     expect(bands).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" }]);
   });
   it("119 접수가 확인되지 않았거나 접수 정보가 없으면 '자동 신고' 문구 없이 직접 전화 안내와 전화 버튼만 보인다", () => {
-    for (const emergencyCall of [{ isAccepted: false, acceptedAt: null }, null]) {
+    for (const emergencyCall of [{ trigger: "NO_RESPONSE" as const, isAccepted: false, acceptedAt: null }, null]) {
       const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall }), time);
       expect(bands).toHaveLength(1);
       expect(bands[0]).toMatchObject({ id: "CALL_NOT_ACCEPTED", call: true });
@@ -247,6 +287,7 @@ describe("사건 기록(ST-031)의 119 신고(다른 담당자가 오탐으로 �
   it("canAct가 참이고 call119Until 전이면 119 신고 하나만 켜져 있고, 그 시각이 되면 막히고 까닭이 보인다", () => {
     const d = falseAlarm({ call119Until: iso(60) });
     expect(recordActionPanel(d, NOW)).toEqual({ buttons: [{ key: "CALL_119", label: "119 신고", disabled: false }], blockedText: null });
+    expect(recordActionPanel({ ...d, emergencyCall: { trigger: "MANUAL", isAccepted: true, acceptedAt: iso(0) } }, NOW)).toEqual({ buttons: [], blockedText: null });
     const after = recordActionPanel(d, NOW + 60_000);
     expect(after.buttons.map((b) => [b.key, b.disabled])).toEqual([["CALL_119", true]]);
     expect(after.blockedText).toBe("오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다");
