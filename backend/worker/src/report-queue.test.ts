@@ -143,6 +143,7 @@ describe("LLM 선택", () => {
 
   it("LLM_PROVIDER=mock이면 일일 리포트 요청에도 답한다", async () => {
     const answer = await createLlmForWorker({ LLM_PROVIDER: "mock" }, config)?.complete({ task: "DAILY_REPORT", system: "s", user: '<input>{"date":"2026-12-09","visitLogs":[],"incidents":[],"anomalies":[]}</input>' });
-    expect(JSON.parse(answer ?? "{}")).toMatchObject({ summaryLine: expect.any(String), visitLogSummaries: [] });
+    expect(answer?.model).toBe("mock");
+    expect(JSON.parse(answer?.content ?? "{}")).toMatchObject({ summaryLine: expect.any(String), visitLogSummaries: [] });
   });
 });

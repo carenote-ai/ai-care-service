@@ -90,16 +90,18 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
     try {
       ({ text, pageCount } = await readPdfText(bytes));
     } catch {
+      // LLM을 부르기 전이라 응답이 없습니다. 설정값(없으면 null)을 남깁니다(이슈 #412).
       return { kind: "FAILED", documentId, reason: "UNREADABLE", pageCount: null, hasText: false, modelName: llm?.modelName ?? null };
     }
     await storage.put(documentKeys.text(documentId), text, "text/plain; charset=utf-8");
-    const failed = (reason: FailReasonCode): ExtractOutcome => ({
+    // `answeredModel`은 LLM 응답의 실제 모델 이름입니다. 응답을 받지 못했으면 설정값(LLM이 꺼졌으면 null)을 남깁니다(이슈 #412).
+    const failed = (reason: FailReasonCode, answeredModel: string | null = null): ExtractOutcome => ({
       kind: "FAILED",
       documentId,
       reason,
       pageCount,
       hasText: true,
-      modelName: llm?.modelName ?? null,
+      modelName: answeredModel ?? llm?.modelName ?? null,
     });
 
     if (!llm) {
@@ -115,14 +117,14 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
     const result = await extractWithRetry(llm, pseudonymized);
     if (!result.ok) {
       logger.warn("추출 실패", { traceId: message.traceId, documentId, reason: result.reason });
-      return failed(result.reason);
+      return failed(result.reason, result.model);
     }
     // LLM이 메모·근거 문장에 그대로 옮긴 가명(`대상자A`·`지원사A`)은 저장하기 전에 등록 이름으로 되돌립니다(메모는 원문 그대로 둔다는 규칙).
     const { record: extracted, review: extractedReview } = result.output;
     const record = { ...extracted, memo: extracted.memo === null ? null : restoreNames(extracted.memo, aliases) };
     const review = { ...extractedReview, ambiguous: extractedReview.ambiguous.map((item) => ({ ...item, evidence: restoreNames(item.evidence, aliases) })) };
     if (record.visitDate === null) {
-      return failed("NO_DATE");
+      return failed("NO_DATE", result.model);
     }
     const [recipient] = await db.select({ code: recipients.recipientCode }).from(recipients).where(eq(recipients.id, row.recipientId)).limit(1);
     return {
@@ -131,7 +133,7 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
       recipientId: row.recipientId,
       careWorkerId: row.uploadedBy,
       pageCount,
-      modelName: llm.modelName,
+      modelName: result.model,
       record,
       // 문서 속 대상자 번호가 선택한 대상자와 다르면 경고로 올립니다(G-93). 번호를 못 읽었으면 다르다고 보지 않습니다.
       review: { ...review, isRecipientCodeMismatch: record.recipientCode !== null && record.recipientCode !== recipient?.code },

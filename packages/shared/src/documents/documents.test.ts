@@ -147,9 +147,10 @@ describe("추출 검증과 재요청 (F-VLOG-03 6번)", () => {
 
   it("두 번 다 틀리면 실패이고 세 번째는 요청하지 않는다", async () => {
     calls.length = 0;
-    expect(await extractWithRetry(sequence(["not json"]), "글")).toEqual({ ok: false, reason: "INVALID_OUTPUT" });
+    // 응답은 받았으니 실제 모델 이름이 남고, 응답을 못 받았으면 null입니다(#412).
+    expect(await extractWithRetry(sequence(["not json"]), "글")).toEqual({ ok: false, reason: "INVALID_OUTPUT", model: "mock" });
     expect(calls).toHaveLength(2);
-    expect(await extractWithRetry(createFailingLlm(), "글")).toEqual({ ok: false, reason: "LLM_ERROR" });
+    expect(await extractWithRetry(createFailingLlm(), "글")).toEqual({ ok: false, reason: "LLM_ERROR", model: null });
   });
 
   it("프롬프트에 추출 규칙 다섯 가지가 들어 있다", async () => {
@@ -176,12 +177,35 @@ describe("LLM 클라이언트", () => {
         return new Response(JSON.stringify({ choices: [{ message: { content: "{\"ok\":true}" } }] }));
       }) as unknown as typeof fetch,
     });
-    expect(await client.complete({ task: "DOCUMENT_EXTRACT", system: "s", user: "u" })).toBe("{\"ok\":true}");
+    // 응답에 `model`이 없으면 설정값을 돌려줍니다(이슈 #412).
+    expect(await client.complete({ task: "DOCUMENT_EXTRACT", system: "s", user: "u" })).toEqual({ content: "{\"ok\":true}", model: "demo-model" });
     expect(seen?.url).toBe("http://localhost:11434/v1/chat/completions");
     const body = JSON.parse(String(seen?.init.body)) as { model: string; messages: { role: string }[] };
     expect(body.model).toBe("demo-model");
     expect(body.messages.map((m) => m.role)).toEqual(["system", "user"]);
     expect((seen?.init.headers as Record<string, string>).authorization).toBe("Bearer k");
+  });
+
+  it("응답 본문의 model을 실제로 답한 모델로 돌려주고, 없거나 비었거나 형식이 다르면 설정값을 돌려준다 (#412)", async () => {
+    const make = (body: unknown) =>
+      createOpenAiLlm({ baseUrl: "http://x/v1", model: "report", timeoutSec: 1, fetchImpl: (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch });
+    const choices = [{ message: { content: "{}" } }];
+    const request = { task: "DAILY_REPORT", system: "", user: "" } as const;
+    // LiteLLM이 별칭 `report`를 Bedrock으로 넘긴 응답
+    expect((await make({ model: "bedrock/amazon.nova-lite-v1:0", choices }).complete(request)).model).toBe("bedrock/amazon.nova-lite-v1:0");
+    // Ollama OpenAI 호환 응답(`/v1/chat/completions`)도 `model`을 싣습니다(로컬 Ollama 대신 가짜 응답으로 확인).
+    expect(
+      (await make({ id: "chatcmpl-1", object: "chat.completion", created: 1, model: "qwen2.5:7b", system_fingerprint: "fp_ollama", choices: [{ index: 0, message: { role: "assistant", content: "{}" }, finish_reason: "stop" }] }).complete(request))
+        .model,
+    ).toBe("qwen2.5:7b");
+    expect((await make({ choices }).complete(request)).model).toBe("report");
+    expect((await make({ model: "  ", choices }).complete(request)).model).toBe("report");
+    expect((await make({ model: 42, choices }).complete(request)).model).toBe("report");
+  });
+
+  it("가짜 구현은 정한 모델 이름을 돌려준다", async () => {
+    const answer = await createMockLlm({ DAILY_REPORT: () => "{}" }, "mock-x").complete({ task: "DAILY_REPORT", system: "", user: "" });
+    expect(answer).toEqual({ content: "{}", model: "mock-x" });
   });
 
   it("HTTP 오류·빈 응답은 LlmError로 던진다", async () => {

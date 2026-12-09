@@ -16,6 +16,7 @@ export {
   createMockLlm,
   createOpenAiLlm,
   type LlmClient,
+  type LlmCompletion,
   type LlmRequest,
   type LlmTask,
   type OpenAiLlmOptions,

@@ -1,4 +1,4 @@
-import { ReportGeneratePayload } from "@ai-care/contracts";
+import { type DailyReportLlmOutput, ReportGeneratePayload } from "@ai-care/contracts";
 import { and, asc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
 import * as schema from "../db/schema/index.js";
 import type { LlmClient } from "../documents/llm.js";
@@ -179,7 +179,7 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       ...workers.map((name, index) => ({ name, alias: `지원사${String.fromCharCode(65 + (index % 26))}` })),
     ];
     const restore = (text: string) => restoreNames(text, aliases);
-    const ai = await generate(input, aliases, message.traceId);
+    const { output: ai, model } = await generate(input, aliases, message.traceId);
     const { content, anomalies } = buildDailyReportContent(input, ai, restore);
     return {
       kind: "GENERATED",
@@ -188,15 +188,23 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       content,
       anomalies,
       aiStatus: ai ? "OK" : "FAILED",
-      modelName: llm?.modelName ?? null,
+      // 응답의 실제 모델 이름. 응답을 받지 못했으면 설정값(LLM이 꺼졌으면 null)입니다(결정 002, 이슈 #412).
+      modelName: model ?? llm?.modelName ?? null,
       generationMs: Date.now() - started,
     };
   }
 
-  /** 이름을 가명으로 바꾼 입력으로 LLM을 부릅니다. LLM이 꺼졌거나 실패하거나 이름이 남으면 `null`입니다. */
-  async function generate(input: Parameters<typeof buildDailyReportContent>[0], aliases: NameAlias[], traceId: string) {
+  /**
+   * 이름을 가명으로 바꾼 입력으로 LLM을 부릅니다. LLM이 꺼졌거나 실패하거나 이름이 남으면 `output`이 `null`입니다.
+   * `model`은 받은 응답의 실제 모델 이름이고, 응답을 받지 못했으면 `null`입니다.
+   */
+  async function generate(
+    input: Parameters<typeof buildDailyReportContent>[0],
+    aliases: NameAlias[],
+    traceId: string,
+  ): Promise<{ output: DailyReportLlmOutput | null; model: string | null }> {
     if (!llm) {
-      return null;
+      return { output: null, model: null };
     }
     const mask = (text: string | null) => (text === null ? null : maskLabeledNames(replaceNames(text, aliases)));
     const prompt = buildDailyReportUserPrompt({
@@ -222,14 +230,14 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
     if (containsAnyName(prompt, aliases)) {
       // 바꾸고도 이름이 남았다면 보내지 않습니다(로그에는 이름을 적지 않음).
       logger.error("이름을 바꾼 뒤에도 이름이 남아 LLM에 보내지 않음", { traceId });
-      return null;
+      return { output: null, model: null };
     }
     const result = await generateDailyReportText(llm, prompt);
     if (!result.ok) {
       logger.warn("일일 리포트 문장 생성 실패", { traceId, reason: result.reason });
-      return null;
+      return { output: null, model: result.model };
     }
-    return result.output;
+    return { output: result.output, model: result.model };
   }
 
   async function commit(tx: DbExecutor, message: { traceId: string }, outcome: DailyReportOutcome): Promise<void> {

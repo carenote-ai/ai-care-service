@@ -14,11 +14,25 @@ export interface LlmRequest {
   user: string;
 }
 
+/** 한 번의 호출 결과. */
+export interface LlmCompletion {
+  /** 응답 글자(JSON 문자열) */
+  content: string;
+  /**
+   * 실제로 답한 모델 이름. LiteLLM 별칭 하나가 vLLM·Bedrock 등으로 바뀌어 가므로(결정 002) 응답 본문의 `model`을 씁니다.
+   * 응답에 없거나 비어 있으면 설정값(`modelName`)입니다.
+   */
+  model: string;
+}
+
 export interface LlmClient {
-  /** `documents.model_name`·`reports.model_name`에 남기는 이름 */
+  /**
+   * 설정한 모델 이름(`LLM_MODEL`). 응답을 받지 못해 실제로 답한 모델을 모를 때만
+   * `documents.model_name`·`reports.model_name`에 남깁니다(이슈 #412).
+   */
   readonly modelName: string;
-  /** 응답 글자(JSON 문자열)를 돌려줍니다. 시간 안에 못 받거나 오류면 `LlmError`를 던집니다. */
-  complete(request: LlmRequest): Promise<string>;
+  /** 응답 글자와 실제로 답한 모델을 돌려줍니다. 시간 안에 못 받거나 오류면 `LlmError`를 던집니다. */
+  complete(request: LlmRequest): Promise<LlmCompletion>;
 }
 
 /** 오류의 종류만 담습니다. 응답 본문과 주소는 적지 않습니다. */
@@ -41,6 +55,8 @@ export interface OpenAiLlmOptions {
 }
 
 const completionSchema = z.object({
+  // OpenAI 형식 응답(LiteLLM·Ollama `/v1/chat/completions` 모두)의 `model`. 형식이 다르면 없는 것으로 봅니다.
+  model: z.unknown().optional(),
   choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
 });
 
@@ -79,7 +95,8 @@ export function createOpenAiLlm(options: OpenAiLlmOptions): LlmClient {
       if (!content || content.trim() === "") {
         throw new LlmError("EMPTY");
       }
-      return content;
+      const answered = parsed.success && typeof parsed.data.model === "string" ? parsed.data.model.trim() : "";
+      return { content, model: answered === "" ? options.model : answered };
     },
   };
 }
@@ -93,7 +110,7 @@ export function createMockLlm(responders: Partial<Record<LlmTask, (request: LlmR
       if (!respond) {
         throw new LlmError("EMPTY");
       }
-      return respond(request);
+      return { content: respond(request), model: modelName };
     },
   };
 }
