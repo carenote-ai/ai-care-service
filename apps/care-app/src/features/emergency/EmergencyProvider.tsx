@@ -31,7 +31,16 @@ type Action =
   | { type: "returned" }
   | { type: "notice"; on: boolean };
 
-const INITIAL: State = { cards: [], open: false, banner: false, notice: false, viewing: null };
+/**
+ * 상세(`GET /incidents/{id}`)를 받으며 소리·창을 정하는 방법.
+ * - `NOW`: 받자마자 창을 엶(소리는 부르는 쪽이 냄). 보호자의 새 사건, 담당자에게 온 긴급 푸시
+ * - `IF_MINE`: 담당자의 새 사건. 상세에 자기 체인 알림(`myNotification`)이 있으면 소리·창, 없으면 카드만 두고 기다림. 상세를 못 받으면 놓치지 않게 알림
+ * - `ARM`: 담당자가 앱을 열 때 이미 있던 사건. 소리 없음. 자기 알림이 아직 없으면 기다림
+ * - `SILENT`: 소리 없음. 다만 담당자가 기다리던 사건에 자기 알림이 생겼으면 그때 한 번 알림
+ */
+type Notify = "NOW" | "IF_MINE" | "ARM" | "SILENT";
+
+const INITIAL: State ={ cards: [], open: false, banner: false, notice: false, viewing: null };
 
 function reduce(state: State, action: Action): State {
   switch (action.type) {
@@ -84,6 +93,9 @@ export interface EmergencyProviderProps {
  * - 알림은 연결이 끊긴 사이에는 오지 않으므로, 연결될 때 한 번과 사용자 WebSocket이 (다시) 인증될 때마다 진행 중 사건 목록(`GET /incidents`)과
  *   카드를 맞춥니다(명세 03 F-NTF-02 7번, #240). 앱을 열 때 이미 있던 사건은 소리·창 없이 카드와 배너로, 그 뒤 처음 보는 사건은 끊긴 사이
  *   생긴 것으로 보고 소리와 함께 창으로 알립니다.
+ * - 담당자는 자기에게 체인 알림이 간 사건만 소리·창으로 알립니다(명세 05장 ST-010, #405). 서버는 새 사건을 배정 담당자 모두에게
+ *   알리므로(1차 단계의 2차 담당자 포함), 사건 상세의 `myNotification`(#314)이 있을 때만 알리고 없으면 카드·배너만 더한 뒤
+ *   기다립니다. 그 뒤 갱신·긴급 푸시·맞추기로 자기 알림이 생기면 그때 한 번 알립니다. 보호자는 지금처럼 새 사건에서 바로 알립니다.
  */
 export function EmergencyProvider({ enabled, isGuardian, children, seenNotifications }: EmergencyProviderProps) {
   const { api, realtime, push, feedback } = useServices();
@@ -113,6 +125,34 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   const arrived = useRef(false);
   /** 푸시로 받은 알림 ID. "확인하기"로 사건 화면에 들어갈 때 넘겨, 화면이 열람(READ)을 그 알림으로 보고하게 합니다(명세 03 F-NTF-03). */
   const notificationIds = useRef(new Map<string, string>());
+  /** 담당자: 자기 체인 알림을 이미 소리·창으로 알렸거나, 앱을 열 때 이미 받아 있던 사건. 같은 사건에 소리를 두 번 내지 않으려고(#125, #405) */
+  const notified = useRef(new Set<string>());
+  /** 담당자: 알림 대상(새 사건 등)이지만 아직 자기 체인 알림이 없어 소리·창을 미룬 사건. 자기 알림이 생기면 그때 한 번 알립니다(#405). */
+  const waiting = useRef(new Set<string>());
+  /** 담당자: 앱을 열 때 이미 있던 사건으로, 상세를 받아 자기 알림이 이미 있는지(`notified`) 아직 없는지(`waiting`) 가를 사건. 요청이 밀려나도 남깁니다. */
+  const arming = useRef(new Set<string>());
+
+  const forget = useCallback((incidentId: string) => {
+    known.current.delete(incidentId);
+    notified.current.delete(incidentId);
+    waiting.current.delete(incidentId);
+    arming.current.delete(incidentId);
+  }, []);
+
+  /**
+   * 담당자: 아직 알리지 않은 사건이면 알린 것으로 적고 참을 돌려줍니다. 이미 알렸으면 거짓(소리를 두 번 내지 않음).
+   * `sound`가 거짓이면 소리는 부르는 쪽이 냅니다(맞추기에서 여러 사건을 소리 한 번으로 묶을 때).
+   */
+  const fire = useCallback(
+    (incidentId: string, sound = true) => {
+      waiting.current.delete(incidentId);
+      if (notified.current.has(incidentId)) return false;
+      notified.current.add(incidentId);
+      if (sound) feedback.alert();
+      return true;
+    },
+    [feedback],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -121,12 +161,16 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
     };
   }, []);
 
+  /** 상세를 받아 카드를 채웁니다. 담당자에게 이 호출로 소리·창을 알렸으면 참을 돌려줍니다. `sound`가 거짓이면 소리는 부르는 쪽이 냅니다. */
   const load = useCallback(
-    async (incidentId: string, alert: boolean) => {
+    async (incidentId: string, notify: Notify, sound = true): Promise<boolean> => {
       const request = ++requestSeq.current;
       latestRequest.current.set(incidentId, request);
+      // 담당자의 새 사건은 상세를 받기 전부터 "자기 알림이 생기면 알릴 사건"으로 둡니다. 더 새 요청이 이 요청을 밀어내도 그 응답이 알립니다.
+      if (notify === "IF_MINE") waiting.current.add(incidentId);
+      if (notify === "ARM") arming.current.add(incidentId);
       // 상세를 기다리는 동안에도 카드를 먼저 놓아 알림을 놓치지 않게 합니다(이미 있는 카드의 내용은 그대로 둠).
-      dispatch({ type: "put", card: { incidentId, detail: null }, alert });
+      dispatch({ type: "put", card: { incidentId, detail: null }, alert: notify === "NOW" });
       const current = () => mounted.current && latestRequest.current.get(incidentId) === request;
       const stillActive = () => {
         const status = latestStatus.current.get(incidentId);
@@ -134,19 +178,31 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       };
       try {
         const detail = await api.getIncident(incidentId);
-        if (!current() || !stillActive()) return;
+        if (!current() || !stillActive()) return false;
         if (!isActiveStatus(detail.status)) {
-          known.current.delete(incidentId);
+          forget(incidentId);
           dispatch({ type: "remove", incidentId });
-          return;
+          return false;
         }
-        dispatch({ type: "put", card: { incidentId, detail }, alert: false });
+        let alert = false;
+        if (!isGuardian) {
+          // 자기 체인 알림(`myNotification`)이 있는지로 소리·창을 정합니다(명세 05장 ST-010, #405).
+          const mine = detail.myNotification != null;
+          if (arming.current.delete(incidentId)) (mine ? notified : waiting).current.add(incidentId);
+          else if (mine && waiting.current.has(incidentId)) alert = fire(incidentId, sound);
+          else if (mine) notified.current.add(incidentId);
+        }
+        dispatch({ type: "put", card: { incidentId, detail }, alert });
+        return alert;
       } catch {
-        if (!current() || !stillActive()) return;
-        dispatch({ type: "put", card: { incidentId, detail: null, failed: true }, alert: false });
+        if (!current() || !stillActive()) return false;
+        // 담당자의 새 사건인데 상세를 못 받으면 자기 알림인지 모르지만, 놓치지 않게 지금처럼 알립니다.
+        const alert = !isGuardian && notify === "IF_MINE" && waiting.current.has(incidentId) ? fire(incidentId, sound) : false;
+        dispatch({ type: "put", card: { incidentId, detail: null, failed: true }, alert });
+        return alert;
       }
     },
-    [api],
+    [api, isGuardian, fire, forget],
   );
 
   const onIncidentUpdated = useCallback(
@@ -155,20 +211,25 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       lastEvent.current.set(incidentId, ++eventClock.current);
       latestStatus.current.set(incidentId, status);
       if (!isActiveStatus(status)) {
-        known.current.delete(incidentId);
+        forget(incidentId);
         latestRequest.current.delete(incidentId);
         dispatch({ type: "remove", incidentId });
         return;
       }
       const alreadyKnown = known.current.has(incidentId);
       known.current.add(incidentId);
-      // 새 사건이고 이 기기가 처음 알면 소리와 함께 창을 띄웁니다. 처음 알지만 새 사건이 아니면(예: 2차로 넘어와 처음 받음)
-      // 소리 없이 카드를 더하고 배너로 알립니다.
-      const alert = isNew && !alreadyKnown;
-      if (alert) feedback.alert();
-      void load(incidentId, alert);
+      // 새 사건이고 이 기기가 처음 알면 알립니다. 보호자는 바로 소리와 함께 창을, 담당자는 상세의 자기 알림을 보고 정합니다(#405).
+      // 처음 알지만 새 사건이 아니면 소리 없이 카드를 더하고 배너로 알립니다. 이미 아는 사건의 갱신(예: 2차로 넘어감)은
+      // 상세를 다시 받아, 담당자가 미뤄 둔 사건에 자기 알림이 생겼으면 그때 알립니다.
+      const isNewHere = isNew && !alreadyKnown;
+      if (isGuardian) {
+        if (isNewHere) feedback.alert();
+        void load(incidentId, isNewHere ? "NOW" : "SILENT");
+        return;
+      }
+      void load(incidentId, isNewHere ? "IF_MINE" : "SILENT");
     },
-    [feedback, load],
+    [feedback, load, isGuardian, forget],
   );
 
   const onPush = useCallback(
@@ -190,15 +251,18 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       const alreadyKnown = known.current.has(incidentId);
       known.current.add(incidentId);
       latestStatus.current.delete(incidentId);
-      if (!alreadyKnown) feedback.alert();
-      void load(incidentId, !alreadyKnown);
+      // 담당자에게 온 긴급 푸시는 자기 체인 알림이므로 상세를 기다리지 않습니다. 이미 알린 사건만 소리를 다시 내지 않고,
+      // 카드만 더해 두고 미뤄 둔 사건(예: 1차 단계에 받은 2차 담당자)은 이때 처음 알립니다(#405).
+      const alert = isGuardian ? !alreadyKnown : fire(incidentId);
+      if (isGuardian && alert) feedback.alert();
+      void load(incidentId, alert ? "NOW" : "SILENT");
     },
-    [feedback, load, seen],
+    [feedback, load, seen, isGuardian, fire],
   );
 
   /**
    * 진행 중 사건 목록을 받아 카드와 맞춥니다(#240). 실패하면 아무것도 바꾸지 않고 다음 인증 때 다시 맞춥니다.
-   * - 목록에 있고 카드가 없으면 카드를 더합니다: 처음 맞출 때는 소리·창 없이(배너), 그 뒤에는 소리와 창으로.
+   * - 목록에 있고 카드가 없으면 카드를 더합니다: 처음 맞출 때는 소리·창 없이(배너), 그 뒤에는 소리와 창으로(담당자는 자기 알림이 있을 때만, #405).
    * - 카드가 있는데 목록에 없으면 끝난 것으로 보고 뺍니다.
    * - 목록 요청을 보낸 뒤 알림을 받은 사건은 건드리지 않습니다(그 알림이 더 새롭습니다).
    */
@@ -220,6 +284,7 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
 
     const listed = new Set<string>();
     let alert = false;
+    const loads: Promise<boolean>[] = [];
     for (const item of items) {
       if (!isActiveStatus(item.status)) continue;
       listed.add(item.id);
@@ -227,19 +292,30 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       latestStatus.current.set(item.id, item.status);
       const unknown = !known.current.has(item.id);
       known.current.add(item.id);
-      const loud = unknown && !opening;
-      if (loud) alert = true;
-      void load(item.id, loud);
+      // 담당자는 상세의 자기 알림으로 정합니다(#405): 끊긴 사이 생긴 사건은 자기 알림이 있으면 알리고, 앱을 열 때 이미 있던 사건은
+      // 소리 없이 두되 자기 알림이 아직 없으면 생길 때 알립니다. 이미 아는 사건도 다시 받아, 미뤄 둔 사건에 끊긴 사이 자기 알림이
+      // 생겼으면 알립니다. 보호자는 지금처럼 끊긴 사이 생긴 사건을 한 번의 소리와 함께 창으로 알립니다.
+      if (isGuardian) {
+        const loud = unknown && !opening;
+        if (loud) alert = true;
+        void load(item.id, loud ? "NOW" : "SILENT");
+      } else {
+        // 소리는 상세를 모두 받은 뒤 한 번만 냅니다(끊긴 사이 생긴 사건이 여럿이어도 한 번, #240).
+        loads.push(load(item.id, !unknown ? "SILENT" : opening ? "ARM" : "IF_MINE", false));
+      }
     }
     for (const incidentId of [...known.current]) {
       if (listed.has(incidentId) || fresh(incidentId)) continue;
-      known.current.delete(incidentId);
+      forget(incidentId);
       latestStatus.current.delete(incidentId);
       latestRequest.current.delete(incidentId);
       dispatch({ type: "remove", incidentId });
     }
     if (alert) feedback.alert();
-  }, [api, feedback, load]);
+    if (loads.length === 0) return;
+    const alerted = await Promise.all(loads);
+    if (alerted.some(Boolean) && mounted.current && generation.current === mine) feedback.alert();
+  }, [api, feedback, load, isGuardian, forget]);
 
   useEffect(() => {
     if (!enabled) return;
