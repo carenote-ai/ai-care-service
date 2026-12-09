@@ -23,3 +23,16 @@
 - 그 밖의 값이면 키 이름과 허용값만 로그에 남기고 켜지지 않습니다.
 - `/health`는 모든 종류에서 응답합니다.
 - 코드: `worker/src/worker-queues.ts`(종류 해석), `worker/src/main.ts`(종류별로 켜기).
+
+## DLQ 처리기가 다루는 큐
+
+DLQ 처리기(`dlq-handler`)의 IAM 역할은 긴급 큐에만 보낼 수 있습니다(인프라 구성 3.17). 그래서 큐 주소는 `SQS_EMERGENCY_QUEUE_URL`만 읽고, 아웃박스 재발송도 긴급 큐 행만 보냅니다(#395). `SQS_REPORT_QUEUE_URL`이 없어도 켜지고, 있어도 쓰지 않습니다.
+
+| 프로그램 | 필요한 큐 주소 | 아웃박스가 보내는 큐 |
+|---|---|---|
+| API | 긴급·보고서 | 두 큐(다른 프로그램이 보내지 않는 보고서 큐 행도 여기서 보냄) |
+| 긴급 워커(`WORKER_QUEUES=emergency`) | 긴급 | 긴급 큐 |
+| 정기 워커(`WORKER_QUEUES=report`) | 보고서 | 없음 |
+| DLQ 처리기 | 긴급 | 긴급 큐 |
+
+- 코드: `dlq-handler/src/outbox-runtime.ts`(큐 범위), `dlq-handler/src/main.ts`(켜기).

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-// 접속 값(DB_URL, SQS_* 등)은 이 프로그램이 일을 시작하는 이슈에서 더합니다. 지금은 포트와 로그 레벨만 읽습니다.
+// 포트와 로그 레벨만 읽습니다. 접속 값(`DB_URL`, `SQS_EMERGENCY_QUEUE_URL` 등)은 아웃박스 런타임(`outbox-runtime.ts`)이 직접 읽습니다.
+// 큐 주소는 긴급 큐만 읽고, 보고서 큐 주소(`SQS_REPORT_QUEUE_URL`)는 읽지 않습니다(#395).
 const envSchema = z.object({
   DLQ_HANDLER_PORT: z.coerce.number().int().min(1).max(65535).default(3002),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),

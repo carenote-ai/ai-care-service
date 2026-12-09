@@ -10,7 +10,7 @@ export const SQS_QUEUE_URL_KEYS = {
   REPORT: "SQS_REPORT_QUEUE_URL",
 } as const satisfies Record<QueueName, string>;
 
-/** 모든 큐. `readSqsEnv`·`startOutboxRuntime`에 큐를 정하지 않으면 이 값입니다(API·DLQ 처리기, 지금 동작). */
+/** 모든 큐. `readSqsEnv`·`startOutboxRuntime`에 큐를 정하지 않으면 이 값입니다(API, 지금 동작). 긴급 워커와 DLQ 처리기는 긴급 큐만 정합니다(#357·#395). */
 export const ALL_QUEUES: readonly QueueName[] = ["EMERGENCY", "REPORT"];
 
 /**
