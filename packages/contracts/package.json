@@ -43,6 +43,10 @@
       "types": "./dist/incidents/index.d.ts",
       "default": "./dist/incidents/index.js"
     },
+    "./mock-falls": {
+      "types": "./dist/mock-falls/index.d.ts",
+      "default": "./dist/mock-falls/index.js"
+    },
     "./notifications": {
       "types": "./dist/notifications/index.d.ts",
       "default": "./dist/notifications/index.js"

@@ -13,6 +13,8 @@
 // - 조치 요청·응답의 모양은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `ActionRequest`·`ActionResponse`)을 그대로 옮겼습니다(PR #250).
 //   `clientRequestId`의 모양(1~64자 문자열), 119 신고에서 `closeMethod`를 보내지 않는 규칙, 409의 `details.status`는 이 파일에서 정한 `[제안]`입니다.
 //
+// - `mockFall`(관리자 모의 낙상의 표시)은 관리자 응답에만 싣는 선택 키입니다(06장 3-11, 이슈 #415). 관리자의 사건 목록·상세 API는 #137이 엽니다.
+//
 // 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 타임라인(`/timeline`), 결과 분류·다시 열기 API.
 // 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
 import { z } from "zod";
@@ -33,6 +35,7 @@ import {
   ReportStatus,
 } from "../enums/index.js";
 import { SkeletonClip } from "../messages/skeleton.js";
+import { IncidentMockFall } from "../mock-falls/index.js";
 import { Step } from "../messages/sqs.js";
 
 /** 사건 상세가 여는 화면: `RESPONSE`는 `ST-020`(사건 대응), `RECORD`는 `ST-031`(사건 기록). 판단은 서버가 하고 앱의 시계는 화면을 바꾸는 데만 씁니다. */
@@ -109,6 +112,8 @@ export const IncidentListItem = z.looseObject({
   /** 119(모의) 접수 기록의 사유와 접수 여부. 접수 기록이 없으면 `null`. 사건이 끝난 뒤에도 그대로 줍니다(자동 119 뒤 현장 대응한 사건의 119 표시). */
   emergencyCall: z.looseObject({ trigger: EmergencyCallTrigger, isAccepted: z.boolean() }).nullable(),
   myPermissions: IncidentListPermissions,
+  /** 관리자 모의 낙상(F-ADM-05)의 각본과 누른 관리자. 관리자에게 주는 목록에만 키가 있고(모의 사건이 아니면 `null`), 담당자·보호자 응답에는 키가 없습니다(06장 3-11). */
+  mockFall: IncidentMockFall.nullable().optional(),
 });
 export type IncidentListItem = z.infer<typeof IncidentListItem>;
 
@@ -236,6 +241,8 @@ export const IncidentDetail = z.looseObject({
    */
   myNotification: z.looseObject({ id: Uuid, step: Step }).nullable(),
   myPermissions: IncidentMyPermissions,
+  /** 관리자 모의 낙상(F-ADM-05)의 각본과 누른 관리자. 관리자에게 주는 상세에만 키가 있고(모의 사건이 아니면 `null`), 담당자·보호자 응답에는 키가 없습니다(06장 3-11). */
+  mockFall: IncidentMockFall.nullable().optional(),
 });
 export type IncidentDetail = z.infer<typeof IncidentDetail>;
 
