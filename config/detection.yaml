@@ -62,9 +62,9 @@ common:
     poll_interval_sec: 1 # 남은 아웃박스 행을 찾는 주기 (G-16)
     republish_after_sec: 5 # 만든 지 이 시간이 지난 행만 다시 발행 (G-15)
     publish_timeout_sec: 3 # SQS 발행 제한시간. republish_after_sec보다 짧아야 함 (G-14)
-  audit: # 감사 로그 비상 기록(F-OPS-05). 비상 기록 규칙은 보안 확인 전이고, 키 이름은 [제안] (#81)
-    fallback_save_timeout_sec: 2 # 비상 기록에서 감사 로그 저장을 기다리는 시간. 넘으면 AUDIT_FALLBACK을 남기고 보여 줌 (회의1202 30번, 보안 확인 전)
-    fallback_alert_interval_min: 10 # 같은 장애 동안 비상 기록 운영 알림(Discord, 사건 번호만)을 다시 보내지 않는 시간 (회의1202 30번, 보안 확인 전)
+  audit: # 감사 로그 비상 기록(F-OPS-05). 비상 기록 규칙은 보안 확인 12/9(#308 S12)이고, 키 이름은 [제안] (#81)
+    fallback_save_timeout_sec: 2 # 비상 기록에서 감사 로그 저장을 기다리는 시간. 넘으면 AUDIT_FALLBACK을 남기고 보여 줌 (회의1202 30번, 보안 확인 12/9(#308 S12))
+    fallback_alert_interval_min: 10 # 같은 장애 동안 비상 기록 운영 알림(Discord, 사건 번호만)을 다시 보내지 않는 시간 (회의1202 30번, 보안 확인 12/9(#308 S12))
   incident:
     merge_window_sec: 30
     live_link_ttl_min: 10
