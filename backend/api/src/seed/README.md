@@ -15,7 +15,34 @@ pnpm --filter @ai-care/api dev   # API 서버
 - `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_CARE_WORKER_PASSWORD`, `SEED_SOCIAL_WORKER_PASSWORD`, `SEED_GUARDIAN_PASSWORD`, `FIELD_ENCRYPTION_LOCAL_KEY` 가운데 하나라도 비어 있으면 아무것도 넣지 않고 빠진 키 이름만 알립니다(종료 코드 0). 값은 로그에 쓰지 않습니다.
 - `.env`는 Git에 올라가지 않습니다. `infra/local/.env`가 `.env.example`보다 앞섭니다(이미 설정된 환경변수가 가장 앞).
 - 비밀번호를 잊었을 때: `.env`의 값을 바꿔 `pnpm db:seed`를 다시 실행하면 그 계정의 비밀번호가 바뀌고 잠금과 갱신 토큰이 풀립니다(F-AUTH-09).
-- 운영(`NODE_ENV=production`)에서는 실행되지 않습니다.
+- 운영(`NODE_ENV=production`)에서는 실행되지 않습니다. 운영에는 아래 "운영 시연 시드"의 별도 명령을 씁니다.
+
+## 운영 시연 시드 (`seed-demo`, 12/9 회의)
+
+중간발표·리허설 때 운영(EKS·RDS)에서도 로컬과 같은 시드 계정으로 화면을 확인하려고 둔 별도 명령입니다. 넣는 데이터는 `pnpm db:seed`와 같습니다(아래 "넣는 데이터"). 로컬 시드 명령의 운영 차단은 그대로 두었습니다.
+
+- 운영 실행: 인프라가 api 이미지로 Kubernetes Job을 띄워 `node dist/db/seed-demo.js`를 실행합니다. 마이그레이션 Job(`node dist/db/migrate.js`)·첫 관리자 Job(`node dist/db/create-admin.js`)과 같은 방식이고, 마이그레이션 뒤에 돌립니다.
+- 로컬 확인: `pnpm --filter @ai-care/api db:seed-demo` (환경변수는 아래와 같음).
+- 다시 돌려도 중복되지 않습니다. 비밀번호만은 환경변수 값으로 맞추고, 바뀐 계정은 잠금·갱신 토큰을 풉니다(위 "비밀번호를 잊었을 때"와 같음).
+- 첫 관리자 명령(#387)이 만든 운영 관리자는 건드리지 않습니다. 시드 계정은 로그인 ID `TEST-*`와 고정 ID로만 넣습니다.
+- 지난 사건 예시의 표시 번호(`FALL-20261203-0001`, `FALL-20261205-0001`)를 실제 사건이 이미 쓰고 있으면 사건 예시 묶음(사건·조치·감지 카메라·사건 보고서)만 건너뛰고 나머지는 넣습니다. 로그의 `skipped`에 `incidents`가 보입니다.
+- 로그에는 넣은 행 수, 비밀번호를 바꾼 로그인 ID(`TEST-*`), 건너뛴 예시, 암호화 방식(`kms`·`local`)만 남깁니다. 이메일·비밀번호·오류 메시지 원문은 남기지 않습니다(오류는 종류와 코드만).
+
+| 환경변수 | 필요 | 내용 |
+|---|---|---|
+| `DB_URL` | 필수 | api와 같은 DB 주소 |
+| `SEED_ADMIN_EMAIL` | 필수 | 시드 관리자 `TEST-A01`의 이메일(관리자 인증번호를 받는 주소). 이메일 형식 |
+| `SEED_ADMIN_PASSWORD` | 필수 | `TEST-A01` 비밀번호 |
+| `SEED_CARE_WORKER_PASSWORD` | 필수 | `TEST-S01`(1차, 생활지원사) 비밀번호 |
+| `SEED_SOCIAL_WORKER_PASSWORD` | 필수 | `TEST-W01`(2차, 사회복지사) 비밀번호 |
+| `SEED_GUARDIAN_PASSWORD` | 필수 | `TEST-G01`(보호자) 비밀번호 |
+| `FIELD_ENCRYPTION_KMS_KEY_ID` | 운영 필수 | `_enc` 컬럼 암호화 KMS 키. api와 같은 값. 운영에서 없으면 로컬 키가 있어도 실패합니다 |
+| `AWS_REGION` | 선택 | KMS 리전. api와 같은 값 |
+| `FIELD_ENCRYPTION_LOCAL_KEY` | 로컬만 | KMS 키 ID가 없을 때(운영 아님) 쓰는 base64 32바이트 키 |
+
+- 비밀번호는 8자 이상, 영문·숫자 포함입니다(첫 관리자 명령과 같은 규칙).
+- 값은 Secrets Manager → ExternalSecret으로 넣고 저장소·이슈·PR·채팅에 쓰지 않습니다. Job의 서비스 계정은 api처럼 KMS `Encrypt` 권한이 있어야 합니다.
+- 종료 코드: 0 성공(다시 실행 포함), 1 실패. 값이 비었거나 형식이 틀리면 아무것도 넣지 않고 키 이름만 알립니다. DB 오류가 나면 한 트랜잭션이라 전부 되돌립니다.
 
 ## 넣는 데이터
 

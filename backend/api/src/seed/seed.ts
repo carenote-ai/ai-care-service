@@ -2,7 +2,7 @@ import { DailyReportContent, IncidentReportContent, VISIT_LOG_SCHEMA_VERSION } f
 import { formatDisplayNo } from "@ai-care/shared/incident";
 import { verifyPassword, hashPassword, type FieldCipher, type Logger } from "@ai-care/shared";
 import { schema as t } from "@ai-care/shared/db";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { revokeUserRefreshTokens } from "../auth/refresh-tokens.js";
 import { SEED_DEVICE_TOKEN_IDS, SEED_IDS, SEED_LOGIN_IDS, SEED_RECIPIENT_CODE } from "./ids.js";
@@ -38,6 +38,11 @@ export interface SeedResult {
   inserted: Record<string, number>;
   /** 이미 있던 계정의 비밀번호를 환경변수 값으로 바꾼 로그인 ID */
   passwordReset: string[];
+  /**
+   * 넣지 않고 건너뛴 예시 묶음. `incidents`는 지난 사건 예시의 표시 번호를 다른 사건이 이미 쓰고 있어
+   * 사건·조치·감지 카메라·사건 보고서 예시를 넣지 않았다는 뜻입니다(운영 DB에서 시연 시드를 돌릴 때).
+   */
+  skipped: string[];
 }
 
 const KST = "+09:00";
@@ -62,6 +67,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
     reports: 0,
   };
   const passwordReset: string[] = [];
+  const skipped: string[] = [];
   const count = (table: string, rows: readonly unknown[]) => {
     inserted[table] = (inserted[table] ?? 0) + rows.length;
   };
@@ -304,116 +310,131 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
     // ── 이미 끝난 사건 둘(진행 중 사건은 넣지 않습니다) ───────────────────
     // 07장 5의 제약을 지킵니다: 체인이 진행 중인 사건(`NOTIFYING_*`)이 아니므로 대상자별 유일 제약에 걸리지 않고,
     // 끝난 사건이라 `timer_phase`·`timer_due_at`은 비웁니다. 표시 번호는 `{종류}-{한국 날짜}-{순번}`입니다.
-    const incidents = await tx
-      .insert(t.incidents)
-      .values([
-        {
-          id: SEED_IDS.incidents.resolved,
-          displayNo: formatDisplayNo("FALL", "20261203", 1),
-          recipientId: SEED_IDS.recipient,
-          type: "FALL",
-          status: "RESOLVED",
-          escalationMode: "CHAIN",
-          isTest: true,
-          traceId: "5eed0000000000000000000000000001",
-          sourceEventId: "71000000-0000-4000-8000-000000000001",
-          detectedAt: at("2026-12-03T14:20:00"),
-          confirmedAt: at("2026-12-03T14:20:05"),
-          score: 82,
-          verification: "OK",
-          currentStep: 1,
-          stepEnteredAt: at("2026-12-03T14:20:06"),
-          step1NotifiedAt: at("2026-12-03T14:20:08"),
-          receivedAt: at("2026-12-03T14:20:06"),
-          closedAt: at("2026-12-03T14:48:00"),
-          closedBy: careWorkerId,
-          closeMethod: "VISIT",
-          outcome: "REAL_FALL",
-          outcomeBy: careWorkerId,
-          outcomeAt: at("2026-12-03T14:50:00"),
-        },
-        {
-          id: SEED_IDS.incidents.dismissed,
-          displayNo: formatDisplayNo("FALL", "20261205", 1),
-          recipientId: SEED_IDS.recipient,
-          type: "FALL",
-          status: "DISMISSED",
-          escalationMode: "CHAIN",
-          isTest: true,
-          traceId: "5eed0000000000000000000000000002",
-          sourceEventId: "71000000-0000-4000-8000-000000000002",
-          detectedAt: at("2026-12-05T09:10:00"),
-          confirmedAt: at("2026-12-05T09:10:05"),
-          score: 61,
-          verification: "OK",
-          currentStep: 1,
-          stepEnteredAt: at("2026-12-05T09:10:06"),
-          step1NotifiedAt: at("2026-12-05T09:10:08"),
-          receivedAt: at("2026-12-05T09:10:06"),
-          closedAt: at("2026-12-05T09:13:00"),
-          closedBy: careWorkerId,
-          closeMethod: "SCREEN_ONLY",
-          outcome: "FALSE_ALARM",
-          falseAlarmReason: "PICK_UP",
-          outcomeBy: careWorkerId,
-          outcomeAt: at("2026-12-05T09:13:00"),
-        },
-      ])
-      .onConflictDoNothing()
-      .returning({ id: t.incidents.id });
-    count("incidents", incidents);
+    // 운영 DB(시연 시드, `src/db/seed-demo.ts`)에서는 같은 날짜의 실제 사건이 이미 이 표시 번호를 쓰고 있을 수 있습니다.
+    // 그때 사건을 넣으면 유일 제약 때문에 조용히 건너뛰고, 그 사건을 가리키는 조치·카메라가 외래 키에 걸려 시드 전체가 실패합니다.
+    // 그래서 표시 번호를 다른 사건이 쓰고 있으면 지난 사건 예시 묶음(사건·조치·감지 카메라·사건 보고서)만 건너뜁니다.
+    const sampleIncidentIds = [SEED_IDS.incidents.resolved, SEED_IDS.incidents.dismissed];
+    const sampleDisplayNos = [formatDisplayNo("FALL", "20261203", 1), formatDisplayNo("FALL", "20261205", 1)];
+    const takenDisplayNos = await tx
+      .select({ id: t.incidents.id })
+      .from(t.incidents)
+      .where(and(inArray(t.incidents.displayNo, sampleDisplayNos), notInArray(t.incidents.id, sampleIncidentIds)))
+      .limit(1);
+    const withIncidentSamples = takenDisplayNos.length === 0;
+    if (!withIncidentSamples) skipped.push("incidents");
 
-    const actions = await tx
-      .insert(t.incidentActions)
-      .values([
-        {
-          incidentId: SEED_IDS.incidents.resolved,
-          userId: careWorkerId,
-          actionType: "ON_SITE",
-          closeMethod: "VISIT",
-          memo: "가상 시드 데이터: 현장 방문 확인",
-          clientRequestId: "seed-action-resolved",
-          actedAt: at("2026-12-03T14:48:00"),
-        },
-        {
-          incidentId: SEED_IDS.incidents.dismissed,
-          userId: careWorkerId,
-          actionType: "FALSE_ALARM",
-          closeMethod: "SCREEN_ONLY",
-          memo: "가상 시드 데이터: 물건을 줍는 동작",
-          clientRequestId: "seed-action-dismissed",
-          actedAt: at("2026-12-05T09:13:00"),
-        },
-      ])
-      .onConflictDoNothing()
-      .returning({ id: t.incidentActions.id });
-    count("incident_actions", actions);
+    if (withIncidentSamples) {
+      const incidents = await tx
+        .insert(t.incidents)
+        .values([
+          {
+            id: SEED_IDS.incidents.resolved,
+            displayNo: formatDisplayNo("FALL", "20261203", 1),
+            recipientId: SEED_IDS.recipient,
+            type: "FALL",
+            status: "RESOLVED",
+            escalationMode: "CHAIN",
+            isTest: true,
+            traceId: "5eed0000000000000000000000000001",
+            sourceEventId: "71000000-0000-4000-8000-000000000001",
+            detectedAt: at("2026-12-03T14:20:00"),
+            confirmedAt: at("2026-12-03T14:20:05"),
+            score: 82,
+            verification: "OK",
+            currentStep: 1,
+            stepEnteredAt: at("2026-12-03T14:20:06"),
+            step1NotifiedAt: at("2026-12-03T14:20:08"),
+            receivedAt: at("2026-12-03T14:20:06"),
+            closedAt: at("2026-12-03T14:48:00"),
+            closedBy: careWorkerId,
+            closeMethod: "VISIT",
+            outcome: "REAL_FALL",
+            outcomeBy: careWorkerId,
+            outcomeAt: at("2026-12-03T14:50:00"),
+          },
+          {
+            id: SEED_IDS.incidents.dismissed,
+            displayNo: formatDisplayNo("FALL", "20261205", 1),
+            recipientId: SEED_IDS.recipient,
+            type: "FALL",
+            status: "DISMISSED",
+            escalationMode: "CHAIN",
+            isTest: true,
+            traceId: "5eed0000000000000000000000000002",
+            sourceEventId: "71000000-0000-4000-8000-000000000002",
+            detectedAt: at("2026-12-05T09:10:00"),
+            confirmedAt: at("2026-12-05T09:10:05"),
+            score: 61,
+            verification: "OK",
+            currentStep: 1,
+            stepEnteredAt: at("2026-12-05T09:10:06"),
+            step1NotifiedAt: at("2026-12-05T09:10:08"),
+            receivedAt: at("2026-12-05T09:10:06"),
+            closedAt: at("2026-12-05T09:13:00"),
+            closedBy: careWorkerId,
+            closeMethod: "SCREEN_ONLY",
+            outcome: "FALSE_ALARM",
+            falseAlarmReason: "PICK_UP",
+            outcomeBy: careWorkerId,
+            outcomeAt: at("2026-12-05T09:13:00"),
+          },
+        ])
+        .onConflictDoNothing()
+        .returning({ id: t.incidents.id });
+      count("incidents", incidents);
 
-    // 지난 사건이 어느 카메라에서 감지됐는지(사건 목록·기록의 카메라 이름). 사건을 만든 이벤트(`source_event_id`)와 같은 이벤트·시각입니다.
-    // 이 표에는 유일 제약이 없어 고정 ID가 있는 행을 건너뛰는 것으로 중복을 막습니다. 이미 있는 행은 고치지 않습니다.
-    const incidentCameras = await tx
-      .insert(t.incidentDevices)
-      .values([
-        {
-          id: SEED_IDS.incidentDevices.resolved,
-          incidentId: SEED_IDS.incidents.resolved,
-          deviceId: SEED_IDS.devices.bedroom,
-          eventId: "71000000-0000-4000-8000-000000000001",
-          eventType: "FALL_DETECTED",
-          detectedAt: at("2026-12-03T14:20:00"),
-        },
-        {
-          id: SEED_IDS.incidentDevices.dismissed,
-          incidentId: SEED_IDS.incidents.dismissed,
-          deviceId: SEED_IDS.devices.livingRoom,
-          eventId: "71000000-0000-4000-8000-000000000002",
-          eventType: "FALL_DETECTED",
-          detectedAt: at("2026-12-05T09:10:00"),
-        },
-      ])
-      .onConflictDoNothing()
-      .returning({ id: t.incidentDevices.id });
-    count("incident_devices", incidentCameras);
+      const actions = await tx
+        .insert(t.incidentActions)
+        .values([
+          {
+            incidentId: SEED_IDS.incidents.resolved,
+            userId: careWorkerId,
+            actionType: "ON_SITE",
+            closeMethod: "VISIT",
+            memo: "가상 시드 데이터: 현장 방문 확인",
+            clientRequestId: "seed-action-resolved",
+            actedAt: at("2026-12-03T14:48:00"),
+          },
+          {
+            incidentId: SEED_IDS.incidents.dismissed,
+            userId: careWorkerId,
+            actionType: "FALSE_ALARM",
+            closeMethod: "SCREEN_ONLY",
+            memo: "가상 시드 데이터: 물건을 줍는 동작",
+            clientRequestId: "seed-action-dismissed",
+            actedAt: at("2026-12-05T09:13:00"),
+          },
+        ])
+        .onConflictDoNothing()
+        .returning({ id: t.incidentActions.id });
+      count("incident_actions", actions);
+
+      // 지난 사건이 어느 카메라에서 감지됐는지(사건 목록·기록의 카메라 이름). 사건을 만든 이벤트(`source_event_id`)와 같은 이벤트·시각입니다.
+      // 이 표에는 유일 제약이 없어 고정 ID가 있는 행을 건너뛰는 것으로 중복을 막습니다. 이미 있는 행은 고치지 않습니다.
+      const incidentCameras = await tx
+        .insert(t.incidentDevices)
+        .values([
+          {
+            id: SEED_IDS.incidentDevices.resolved,
+            incidentId: SEED_IDS.incidents.resolved,
+            deviceId: SEED_IDS.devices.bedroom,
+            eventId: "71000000-0000-4000-8000-000000000001",
+            eventType: "FALL_DETECTED",
+            detectedAt: at("2026-12-03T14:20:00"),
+          },
+          {
+            id: SEED_IDS.incidentDevices.dismissed,
+            incidentId: SEED_IDS.incidents.dismissed,
+            deviceId: SEED_IDS.devices.livingRoom,
+            eventId: "71000000-0000-4000-8000-000000000002",
+            eventType: "FALL_DETECTED",
+            detectedAt: at("2026-12-05T09:10:00"),
+          },
+        ])
+        .onConflictDoNothing()
+        .returning({ id: t.incidentDevices.id });
+      count("incident_devices", incidentCameras);
+    }
 
     // ── 보고서 예시. 검토자는 2차 담당자(사회복지사)이고 검토 대기 상태로 둡니다 ─
     const dailyContent = DailyReportContent.parse({
@@ -477,43 +498,44 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
       result: { status: "RESOLVED" },
       guardian: { summary: "낙상이 있었으나 담당자가 확인했습니다." },
     });
+    const reportRows: (typeof t.reports.$inferInsert)[] = [
+      {
+        id: SEED_IDS.reports.daily,
+        type: "DAILY",
+        recipientId: SEED_IDS.recipient,
+        reportDate: "2026-12-01",
+        status: "PENDING_REVIEW",
+        content: dailyContent,
+        aiStatus: "OK",
+        modelName: "seed-fixture",
+        promptVersion: "seed",
+        generationMs: 0,
+        hasAnomaly: false,
+        isTest: true,
+      },
+      {
+        id: SEED_IDS.reports.incident,
+        type: "INCIDENT",
+        recipientId: SEED_IDS.recipient,
+        incidentId: SEED_IDS.incidents.resolved,
+        status: "PENDING_REVIEW",
+        content: incidentContent,
+        aiStatus: "OK",
+        modelName: "seed-fixture",
+        promptVersion: "seed",
+        generationMs: 0,
+        hasAnomaly: false,
+        isTest: true,
+      },
+    ];
     const reports = await tx
       .insert(t.reports)
-      .values([
-        {
-          id: SEED_IDS.reports.daily,
-          type: "DAILY",
-          recipientId: SEED_IDS.recipient,
-          reportDate: "2026-12-01",
-          status: "PENDING_REVIEW",
-          content: dailyContent,
-          aiStatus: "OK",
-          modelName: "seed-fixture",
-          promptVersion: "seed",
-          generationMs: 0,
-          hasAnomaly: false,
-          isTest: true,
-        },
-        {
-          id: SEED_IDS.reports.incident,
-          type: "INCIDENT",
-          recipientId: SEED_IDS.recipient,
-          incidentId: SEED_IDS.incidents.resolved,
-          status: "PENDING_REVIEW",
-          content: incidentContent,
-          aiStatus: "OK",
-          modelName: "seed-fixture",
-          promptVersion: "seed",
-          generationMs: 0,
-          hasAnomaly: false,
-          isTest: true,
-        },
-      ])
+      .values(withIncidentSamples ? reportRows : reportRows.filter((row) => row.type !== "INCIDENT"))
       .onConflictDoNothing()
       .returning({ id: t.reports.id });
     count("reports", reports);
   });
 
-  logger.info("시드를 넣었습니다", { inserted, passwordReset });
-  return { inserted, passwordReset };
+  logger.info("시드를 넣었습니다", { inserted, passwordReset, skipped });
+  return { inserted, passwordReset, skipped };
 }
