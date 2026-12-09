@@ -149,6 +149,16 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["현장 출동·직접 대응", "오탐"]);
   });
 
+  it("자동 119 접수 뒤 현장 대응으로 끝나도 '119 신고됨'과 자동 신고 띠가 남고 '119 신고' 버튼이 없다(이슈 374)", async () => {
+    await openIncident(INCIDENT_SCENARIOS.callAcceptedThenActed);
+    await respond();
+    expect(screen.getByText("119 신고됨")).toBeTruthy();
+    expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
+    expect(screen.getByText("이○○님이 13:59에 조치했습니다(현장 대응)")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "119 신고" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "조치" })).toBeNull();
+  });
+
   it("늦게 도착한 기록은 감지 시각과 알림 시각을 함께 보인다", async () => {
     await openIncident(INCIDENT_SCENARIOS.late);
     await respond();

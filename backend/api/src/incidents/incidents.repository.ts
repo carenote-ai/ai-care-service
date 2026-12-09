@@ -161,6 +161,20 @@ export async function listAssignees(db: DbReader, recipientId: string): Promise<
   return rows.flatMap((row) => (row.order === null ? [] : [{ order: row.order, name: row.name }]));
 }
 
+/** 목록 한 쪽의 119(모의) 접수 기록. 사건당 한 건(`emergency_calls_incident_id_key`)이고 사건 상태와 상관없이 읽습니다. */
+export async function listEmergencyCalls(
+  db: DbReader,
+  incidentIds: readonly string[],
+): Promise<Array<{ incidentId: string; trigger: (typeof emergencyCalls.$inferSelect)["trigger"]; acceptedAt: Date | null }>> {
+  if (incidentIds.length === 0) {
+    return [];
+  }
+  return db
+    .select({ incidentId: emergencyCalls.incidentId, trigger: emergencyCalls.trigger, acceptedAt: emergencyCalls.acceptedAt })
+    .from(emergencyCalls)
+    .where(inArray(emergencyCalls.incidentId, [...incidentIds]));
+}
+
 export async function findEmergencyCall(db: DbReader, incidentId: string): Promise<{ trigger: (typeof emergencyCalls.$inferSelect)["trigger"]; acceptedAt: Date | null } | null> {
   const [row] = await db.select({ trigger: emergencyCalls.trigger, acceptedAt: emergencyCalls.acceptedAt }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).limit(1);
   return row ?? null;
