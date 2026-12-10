@@ -1,0 +1,21 @@
+{
+  "$id": "ai-care/contracts/device-registration-qr-payload.schema.json",
+  "title": "device-registration-qr-payload",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "serverUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "serverUrl",
+    "code"
+  ],
+  "additionalProperties": false
+}

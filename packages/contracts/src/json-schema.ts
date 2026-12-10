@@ -50,6 +50,16 @@ import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery }
 import { AgencyListItem, AgencyOption } from "./agencies/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
+  AdminDeviceListItem,
+  DeviceListItem,
+  DeviceRegistrationCodeCreateRequest,
+  DeviceRegistrationCodeCreateResponse,
+  DeviceRegistrationCodeStatusResponse,
+  DeviceRegistrationQrPayload,
+  DeviceRevocationResponse,
+  DeviceUpdateRequest,
+} from "./devices/index.js";
+import {
   ReapplicationRequest,
   SignupResponse,
   StaffSignupRequest,
@@ -134,6 +144,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,
   "mock-fall-in-progress-details": MockFallInProgressDetails,
+  "device-registration-code-create-request": DeviceRegistrationCodeCreateRequest,
+  "device-registration-code-create-response": DeviceRegistrationCodeCreateResponse,
+  "device-registration-code-status-response": DeviceRegistrationCodeStatusResponse,
+  "device-registration-qr-payload": DeviceRegistrationQrPayload,
+  "device-list-item": DeviceListItem,
+  "admin-device-list-item": AdminDeviceListItem,
+  "device-update-request": DeviceUpdateRequest,
+  "device-revocation-response": DeviceRevocationResponse,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

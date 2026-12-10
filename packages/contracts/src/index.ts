@@ -11,6 +11,7 @@ export * from "./auth/index.js";
 export * from "./recipients/index.js";
 export * from "./incidents/index.js";
 export * from "./mock-falls/index.js";
+export * from "./devices/index.js";
 export * from "./users/index.js";
 export * from "./agencies/index.js";
 export * from "./notifications/index.js";
