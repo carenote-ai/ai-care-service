@@ -15,7 +15,7 @@ import { createCallRetryHandlers } from "./call-retry.js";
 import { createEscalationPhaseRegistry, type EscalationPhaseRegistry } from "./phase-registry.js";
 import { INCIDENT_RESUME_LIMIT_HOUR, withResumeRules } from "./resume-rules.js";
 import { createStepTimeoutHandlers } from "./step-timeout.js";
-import { findDueIncidents, sweepDueIncidents, type EscalationSweepDeps } from "./sweep.js";
+import { findDueIncidents, startEscalationSweep, sweepDueIncidents, type EscalationSweepDeps } from "./sweep.js";
 import { readTimerDueAt } from "./timers.js";
 
 // 이슈 #107 완료 조건 가운데 긴급 워커 쪽 주기 점검과 늦어진 사건 이어 가기를 실제 PostgreSQL로 확인합니다.
@@ -247,6 +247,27 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
       await env.tmp.pool.query("UPDATE incidents SET timer_due_at = now() - interval '5 seconds' WHERE id = $1", [w.incidentId]);
       await sweep();
       expect((await incidentOf(w.incidentId)).status).toBe("NOTIFYING_2ND");
+    });
+
+    it("서버가 1시간 꺼졌다 켜지면 점검이 켜지자마자 한 번 돌아 멈춘 단계의 알림부터 다시 보내고 119로 넘기지 않는다(#153 할 일 1)", async () => {
+      // 꺼져 있던 동안 마감이 지난 사건: 1차 확인 대기, 2차 조치 대기
+      const first = await world({ lateMs: 60 * MIN });
+      const second = await world({ lateMs: 60 * MIN, step: 2, phase: "ACTION" });
+
+      // 주기는 길게 두어 켜질 때의 한 번만 돌게 합니다.
+      const sweeper = startEscalationSweep({ db: env.db, outbox: env.outbox, registry: registryOf(), sendOpsAlert: sendOpsAlert(), logger, intervalSec: 3600 });
+      await sweeper.stop();
+
+      expect(await incidentOf(first.incidentId)).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1, timerPhase: "READ" });
+      expect((await stepNotes(first.incidentId, 1)).map((n) => n.userId)).toEqual([first.first, first.first]);
+      expect(await stepNotes(first.incidentId, 2)).toHaveLength(0);
+      expect(await incidentOf(second.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "READ", escalatedAt: null });
+      expect((await stepNotes(second.incidentId, 2)).map((n) => n.userId)).toEqual([second.second, second.second]);
+      for (const w of [first, second]) {
+        expect(await env.db.select().from(schema.emergencyCalls).where(eq(schema.emergencyCalls.incidentId, w.incidentId))).toHaveLength(0);
+        expect(await eventsOf(w.incidentId, "RESUMED")).toHaveLength(1);
+        expect((await incidentOf(w.incidentId)).timerDueAt!.getTime()).toBeGreaterThan(await dbNowMs());
+      }
     });
 
     it("30분 늦은 2차 사건도 재확인 없이 119로 가지 않고 2차 알림을 다시 보낸다", async () => {
