@@ -3,7 +3,8 @@
 //
 // 값 목록(동작 코드, 주체 종류, 대상 종류, 결과)은 명세 F-OPS-05와 07장 4-8 그대로입니다.
 // 동작 코드의 기록 쪽 기준은 `packages/shared/src/audit/actions.ts`이고, 거기 있는 코드는 모두 여기에도 있어야 합니다.
-// `ADMIN_MOCK_FALL_TRIGGERED`는 명세(코드 43개)에 있고 기록 쪽은 #415가 더합니다.
+// `ADMIN_MOCK_FALL_TRIGGERED`는 명세(코드 44개)에 있고 기록 쪽은 #415가 더합니다.
+// `DEVICE_REGISTRATION_CODE_ISSUED`(등록 코드 발급, 대상 `RECIPIENT`)는 #94가 더했습니다(`[제안]`).
 //
 // 명세 06장이 쿼리 이름과 한 줄의 모양을 정하지 않아 이 파일에서 정한 것(명세 반영 PR 전까지 `[제안]`):
 // - 쿼리 `from`·`to`(기간), `actorId`(사용자), `action`(동작). 기간은 `occurredAt` 기준 `from` 이상 `to` 미만입니다.
@@ -27,7 +28,7 @@ export type AuditTargetType = z.infer<typeof AuditTargetType>;
 export const AuditResult = z.enum(["SUCCESS", "FAILURE"]);
 export type AuditResult = z.infer<typeof AuditResult>;
 
-/** 동작 코드 `audit_logs.action`. 명세 F-OPS-05 "동작 코드와 대상 종류" 표의 43개를 표 순서대로 둡니다. */
+/** 동작 코드 `audit_logs.action`. 명세 F-OPS-05 "동작 코드와 대상 종류" 표의 44개를 표 순서대로 둡니다. */
 export const AuditAction = z.enum([
   // 계정
   "ACCOUNT_APPROVED",
@@ -55,6 +56,7 @@ export const AuditAction = z.enum([
   "DEVICE_EVENT_TOO_OLD",
   "DEVICE_EVENT_MISMATCH",
   "DEVICE_RECHECK_REJECTED",
+  "DEVICE_REGISTRATION_CODE_ISSUED",
   // 사건
   "INCIDENT_ACTION_RECORDED",
   "INCIDENT_RESULT_CLASSIFIED",
