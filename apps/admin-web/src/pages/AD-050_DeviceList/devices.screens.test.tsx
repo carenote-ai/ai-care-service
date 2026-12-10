@@ -1,0 +1,266 @@
+// @vitest-environment-options { "url": "https://admin.example.test" }
+// 등록 QR은 https 출처에서만 만듭니다. 그래서 이 파일은 https 주소의 관리자 웹으로 돌립니다(http 주소는 `registrationOrigin.test.tsx`).
+// 이슈 #94 완료 조건 가운데 화면 쪽을 흐름으로 확인합니다(`AD-042` 기기 탭, `AD-043` 기기 등록 QR, `AD-050` 기기 목록).
+// 가짜 경로는 `testing/fake/devices.ts`와 `testing/fake/recipients.ts`가 `FakeServer.on`으로 등록합니다.
+import { DeviceRegistrationQrPayload } from "@ai-care/contracts";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../../App";
+import { canMakeRegistrationQr, registrationQrText, registrationServerUrl } from "../../features/devices/qrPayload";
+import { createServices } from "../../services";
+import { SessionProvider } from "../../session/SessionProvider";
+import { FakeServer } from "../../testing/fakeServer";
+import { device, installDeviceFakes, type DeviceFakeOptions } from "../../testing/fake/devices";
+import { installRecipientFakes, RECIPIENT_ID } from "../../testing/fake/recipients";
+import { REGISTRATION_POLL_MS } from "../AD-043_DeviceRegistrationQr/DeviceRegistrationQrDialog";
+
+/** 관리자로 로그인된 브라우저에서 `path`를 엽니다. */
+function open(path: string, options: DeviceFakeOptions = {}) {
+  const server = new FakeServer();
+  server.signInFromOtherApp("TEST-A01");
+  installRecipientFakes(server);
+  const state = installDeviceFakes(server, options);
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <SessionProvider services={createServices(server.fetch, "/api/v1")}>
+        <App />
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+  return { server, state };
+}
+
+const sent = (server: FakeServer, method: string, path: string) => server.requests.filter((r) => r.method === method && r.path === path);
+const CODE_PATH = `/recipients/${RECIPIENT_ID}/device-registration-codes`;
+const REGISTRATION_PATH = `/recipients/${RECIPIENT_ID}/devices/new`;
+
+/** 창에서 위치 라벨과 표시 이름을 넣고 QR을 만듭니다. */
+async function makeQr(location = "침실", label = "안방") {
+  const dialog = await screen.findByRole("dialog", { name: "기기 등록 QR" });
+  fireEvent.click(within(dialog).getByRole("radio", { name: location }));
+  fireEvent.change(within(dialog).getByLabelText(/표시 이름/), { target: { value: label } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "QR 만들기" }));
+  await within(dialog).findByRole("img", { name: "기기 등록 QR" });
+  return dialog;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("AD-050 기기 목록", () => {
+  it("메뉴 '기기'로 열리고 대상자·위치·토큰 상태·등록 시각이 보인다", async () => {
+    const { server } = open("/", { devices: [device(1), device(2, { location: "LIVING_ROOM", status: "REVOKED", revokedAt: "2026-12-09T02:00:00Z" })] });
+    const nav = await screen.findByRole("navigation", { name: "관리자 메뉴" });
+    const link = within(nav).getByRole("link", { name: "기기" });
+    expect(link.getAttribute("href")).toBe("/devices");
+    fireEvent.click(link);
+    expect(await screen.findByRole("heading", { name: "기기 목록", level: 1 })).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "등록된 기기" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["대상자", "위치", "토큰 상태", "등록 시각", "처리"]);
+    const active = within(table).getByRole("rowheader", { name: "침실 · 가상기기01" }).closest("tr")!;
+    expect(active.textContent).toContain("가상대상자01");
+    expect(active.textContent).toContain("TEST-R01");
+    expect(within(active).getByText("사용 중")).toBeTruthy();
+    expect(within(active).getByText("2026년 12월 9일 10:30")).toBeTruthy();
+    const revoked = within(table).getByRole("rowheader", { name: "거실 · 가상기기02" }).closest("tr")!;
+    expect(within(revoked).getByText("폐기됨")).toBeTruthy();
+    // 폐기한 기기에는 폐기 버튼이 없습니다.
+    expect(within(revoked).queryByRole("button")).toBeNull();
+    expect(sent(server, "GET", "/devices?limit=20")).toHaveLength(1);
+  });
+
+  it("'토큰 폐기'는 확인 창을 거치고, 취소하면 요청을 보내지 않는다 (완료 조건: 폐기 전 확인 창)", async () => {
+    const { server, state } = open("/devices");
+    const id = state.devices[0]!.id;
+    fireEvent.click(await screen.findByRole("button", { name: "가상대상자01 침실 · 가상기기01 토큰 폐기" }));
+    const dialog = await screen.findByRole("dialog", { name: "토큰 폐기" });
+    expect(within(dialog).getByText(/이 기기는 다시 등록해야 합니다/)).toBeTruthy();
+    expect(sent(server, "POST", `/devices/${id}/revocation`)).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "토큰 폐기" })).toBeNull());
+    expect(sent(server, "POST", `/devices/${id}/revocation`)).toHaveLength(0);
+    expect(state.devices[0]!.status).toBe("ACTIVE");
+  });
+
+  it("확인하면 폐기하고 그 줄이 '폐기됨'으로 바뀐다", async () => {
+    const { server, state } = open("/devices");
+    const id = state.devices[0]!.id;
+    fireEvent.click(await screen.findByRole("button", { name: "가상대상자01 침실 · 가상기기01 토큰 폐기" }));
+    const dialog = await screen.findByRole("dialog", { name: "토큰 폐기" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "토큰 폐기" }));
+    expect(await screen.findByText(/기기의 토큰을 폐기했습니다/)).toBeTruthy();
+    expect(sent(server, "POST", `/devices/${id}/revocation`)).toHaveLength(1);
+    // 폐기 요청에는 본문이 없습니다.
+    expect(sent(server, "POST", `/devices/${id}/revocation`)[0]!.body).toBeUndefined();
+    const row = screen.getByRole("rowheader", { name: "침실 · 가상기기01" }).closest("tr")!;
+    expect(within(row).getByText("폐기됨")).toBeTruthy();
+    expect(within(row).queryByRole("button")).toBeNull();
+    // 다른 기기는 그대로입니다.
+    expect(screen.getByRole("button", { name: "가상대상자01 거실 · 가상기기02 토큰 폐기" })).toBeTruthy();
+  });
+
+  it("없는 기기(404)면 알리고 목록을 새로 받는다", async () => {
+    const devices = [device(1), device(2)];
+    const { server } = open("/devices", { devices, missingDeviceId: devices[0]!.id });
+    fireEvent.click(await screen.findByRole("button", { name: "가상대상자01 침실 · 가상기기01 토큰 폐기" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "토큰 폐기" })).getByRole("button", { name: "토큰 폐기" }));
+    expect(await screen.findByText("없는 기기입니다. 목록을 새로 불러옵니다.")).toBeTruthy();
+    await waitFor(() => expect(sent(server, "GET", "/devices?limit=20")).toHaveLength(2));
+  });
+
+  it("목록이 길면 '더 보기'로 다음 쪽을 커서로 받는다", async () => {
+    const { server } = open("/devices", { pageSize: 1 });
+    await screen.findByRole("rowheader", { name: "침실 · 가상기기01" });
+    expect(screen.queryByRole("rowheader", { name: "거실 · 가상기기02" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    expect(await screen.findByRole("rowheader", { name: "거실 · 가상기기02" })).toBeTruthy();
+    expect(sent(server, "GET", "/devices?limit=20&cursor=1")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+  });
+});
+
+describe("AD-042 기기 탭", () => {
+  it("등록된 기기의 표시 이름·위치 라벨·상태가 보인다", async () => {
+    open(`/recipients/${RECIPIENT_ID}?tab=devices`, { devices: [device(1), device(2, { location: "KITCHEN", status: "REVOKED", revokedAt: "2026-12-09T02:00:00Z" })] });
+    const table = await screen.findByRole("table", { name: "등록된 기기" });
+    const first = within(table).getByRole("rowheader", { name: "가상기기01" }).closest("tr")!;
+    expect(within(first).getByText("침실")).toBeTruthy();
+    expect(within(first).getByText("사용 중")).toBeTruthy();
+    const second = within(table).getByRole("rowheader", { name: "가상기기02" }).closest("tr")!;
+    expect(within(second).getByText("주방")).toBeTruthy();
+    expect(within(second).getByText("폐기됨")).toBeTruthy();
+    // 폐기한 기기는 고치지 않습니다.
+    expect(within(second).queryByRole("button")).toBeNull();
+  });
+
+  it("위치 라벨을 고치면 바뀐 항목만 보낸다", async () => {
+    const { server, state } = open(`/recipients/${RECIPIENT_ID}?tab=devices`);
+    const id = state.devices[0]!.id;
+    fireEvent.click(await screen.findByRole("button", { name: "가상기기01 수정" }));
+    const dialog = await screen.findByRole("dialog", { name: "기기 수정" });
+    // 바꾼 것이 없으면 저장할 수 없습니다.
+    expect((within(dialog).getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole("radio", { name: "현관" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("현관 · 가상기기01 기기를 고쳤습니다.")).toBeTruthy();
+    expect(sent(server, "PATCH", `/devices/${id}`).map((r) => r.body)).toEqual([{ location: "ENTRANCE" }]);
+    expect(within(screen.getByRole("rowheader", { name: "가상기기01" }).closest("tr")!).getByText("현관")).toBeTruthy();
+  });
+
+  it("기기가 없으면 안내가 보이고, '기기 추가'가 등록 QR 창을 연다", async () => {
+    open(`/recipients/${RECIPIENT_ID}?tab=devices`, { devices: [] });
+    expect(await screen.findByText("등록된 기기가 없습니다.")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "기기 추가" })[0]!);
+    expect(await screen.findByRole("dialog", { name: "기기 등록 QR" })).toBeTruthy();
+    // 창 아래에는 대상자 상세의 기기 탭이 그대로 있습니다.
+    expect(screen.getByRole("tab", { name: "기기", hidden: true }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("AD-043 기기 등록 QR", () => {
+  it("위치 라벨과 표시 이름을 넣어야 QR을 만든다", async () => {
+    const { server } = open(REGISTRATION_PATH);
+    const dialog = await screen.findByRole("dialog", { name: "기기 등록 QR" });
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(5);
+    for (const name of ["침실", "거실", "현관", "주방", "기타"]) expect(within(dialog).getByRole("radio", { name })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "QR 만들기" }));
+    expect(await within(dialog).findByText("위치 라벨을 골라 주세요.")).toBeTruthy();
+    expect(within(dialog).getByText("표시 이름을 입력해 주세요.")).toBeTruthy();
+    expect(sent(server, "POST", CODE_PATH)).toHaveLength(0);
+  });
+
+  it("QR을 만들면 위치 라벨·표시 이름만 보내고, 등록 코드는 글자로 보이지도 저장되지도 않는다", async () => {
+    const { server, state } = open(REGISTRATION_PATH);
+    const dialog = await makeQr("거실", "  거실 창가  ");
+    expect(sent(server, "POST", CODE_PATH).map((r) => r.body)).toEqual([{ location: "LIVING_ROOM", label: "거실 창가" }]);
+    expect(within(dialog).getByText("거실 · 거실 창가")).toBeTruthy();
+    const code = state.codes[0]!.code;
+    expect(document.body.textContent).not.toContain(code);
+    expect(document.body.innerHTML).not.toContain(code);
+    expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain(code);
+    // 주소(쿼리 포함)에도 코드를 싣지 않습니다.
+    expect(server.requests.some((r) => r.path.includes(code))).toBe(false);
+  });
+
+  it("남은 시간은 화면 시계가 아니라 서버 시각으로 센다 (10분)", async () => {
+    // 가짜 서버의 시각(`SERVER_NOW`)은 이 시험이 도는 시각과 다릅니다. 화면 시계로 세면 0초이거나 터무니없는 값이 됩니다.
+    open(REGISTRATION_PATH);
+    const dialog = await makeQr();
+    expect(within(dialog).getByText(/^(10분 0초|9분 5\d초) 남음$/)).toBeTruthy();
+  });
+
+  it("3초마다 상태를 물어, 기기가 등록되면 '등록 완료'로 바뀌고 QR이 사라진다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { server, state } = open(REGISTRATION_PATH);
+    const dialog = await makeQr();
+    const statusPath = `/device-registration-codes/${state.codes[0]!.codeId}`;
+    expect(sent(server, "GET", statusPath)).toHaveLength(0);
+    await act(() => vi.advanceTimersByTimeAsync(REGISTRATION_POLL_MS));
+    await waitFor(() => expect(sent(server, "GET", statusPath)).toHaveLength(1));
+    // 아직 등록 전이면 QR이 그대로입니다.
+    expect(within(dialog).getByRole("img", { name: "기기 등록 QR" })).toBeTruthy();
+    state.registerWith(state.codes[0]!.codeId);
+    await act(() => vi.advanceTimersByTimeAsync(REGISTRATION_POLL_MS));
+    expect(await within(dialog).findByText("등록 완료")).toBeTruthy();
+    expect(within(dialog).getByText("침실 · 안방 기기가 등록됐습니다.")).toBeTruthy();
+    expect(within(dialog).queryByRole("img", { name: "기기 등록 QR" })).toBeNull();
+    // 등록이 끝나면 더 묻지 않습니다.
+    const calls = sent(server, "GET", statusPath).length;
+    await act(() => vi.advanceTimersByTimeAsync(REGISTRATION_POLL_MS * 2));
+    expect(sent(server, "GET", statusPath)).toHaveLength(calls);
+    // 닫으면 기기 탭으로 돌아가고 새 기기가 목록에 있습니다.
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "닫기" })[0]!);
+    expect(await screen.findByRole("rowheader", { name: "안방" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "기기 등록 QR" })).toBeNull();
+  });
+
+  it("시간이 지나면 만료로 바뀌어 QR이 사라지고, '새로 만들기'가 새 코드를 발급한다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { server, state } = open(REGISTRATION_PATH, { ttlMs: 2000 });
+    const dialog = await makeQr();
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    expect(await within(dialog).findByText("QR이 만료됐습니다")).toBeTruthy();
+    expect(within(dialog).queryByRole("img", { name: "기기 등록 QR" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "새로 만들기" }));
+    expect(await within(dialog).findByRole("img", { name: "기기 등록 QR" })).toBeTruthy();
+    expect(sent(server, "POST", CODE_PATH).map((r) => r.body)).toEqual([
+      { location: "BEDROOM", label: "안방" },
+      { location: "BEDROOM", label: "안방" },
+    ]);
+    expect(state.codes).toHaveLength(2);
+  });
+
+  it("서버가 만료라고 답해도 만료로 바뀐다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state } = open(REGISTRATION_PATH);
+    const dialog = await makeQr();
+    state.expire(state.codes[0]!.codeId);
+    await act(() => vi.advanceTimersByTimeAsync(REGISTRATION_POLL_MS));
+    expect(await within(dialog).findByText("QR이 만료됐습니다")).toBeTruthy();
+  });
+});
+
+describe("등록 QR에 넣는 내용", () => {
+  it("서버 주소와 등록 코드만 들어간다 (완료 조건: QR에 대상자 이름·주소가 없음)", () => {
+    const text = registrationQrText("test-only-code", registrationServerUrl("/api/v1", "https://admin.example.test"))!;
+    expect(JSON.parse(text)).toEqual({ serverUrl: "https://admin.example.test", code: "test-only-code" });
+    // contracts의 QR 형식은 다른 키를 받지 않습니다(strict).
+    expect(DeviceRegistrationQrPayload.safeParse(JSON.parse(text)).success).toBe(true);
+  });
+
+  it("API가 다른 출처면 그 출처를 넣고, 경로는 넣지 않는다", () => {
+    expect(registrationServerUrl("https://api.example.test/api/v1", "https://admin.example.test")).toBe("https://api.example.test");
+  });
+
+  it("https 출처가 아니면 QR 글자를 만들지 않는다", () => {
+    for (const origin of ["http://localhost:5173", "http://192.168.0.10:5173", "http://admin.example.test"]) {
+      const serverUrl = registrationServerUrl("/api/v1", origin);
+      expect(canMakeRegistrationQr(serverUrl), origin).toBe(false);
+      expect(registrationQrText("test-only-code", serverUrl), origin).toBeNull();
+    }
+    expect(canMakeRegistrationQr("https://admin.example.test")).toBe(true);
+  });
+});

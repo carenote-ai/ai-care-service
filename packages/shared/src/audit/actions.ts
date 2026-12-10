@@ -38,6 +38,9 @@ const SPECS = {
   VISIT_LOG_EDITED: { group: "대상자", targetType: "RECIPIENT" },
   VISIT_LOG_CANCELLED: { group: "대상자", targetType: "RECIPIENT" },
   // 기기
+  // 등록 코드(QR) 발급(F-DEV-01, 이슈 #94). 명세 F-OPS-05 표에 이름이 없는 `[제안]`입니다. 아직 기기가 없으므로 대상은 대상자이고,
+  // 코드 ID와 위치 라벨만 `detail`에 넣습니다(코드·해시·표시 이름은 넣지 않음).
+  DEVICE_REGISTRATION_CODE_ISSUED: { group: "기기", targetType: "RECIPIENT" },
   DEVICE_REGISTERED: { group: "기기", targetType: "DEVICE" },
   DEVICE_TOKEN_REVOKED: { group: "기기", targetType: "DEVICE" },
   DEVICE_EVENT_TOO_OLD: { group: "기기", targetType: "DEVICE" },

@@ -185,6 +185,16 @@ const app = await buildApp({
       : undefined,
   visitLogs: env.AUTH_JWT_SECRET ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
+  // 기기 등록 코드(QR)·기기 목록·토큰 폐기(#94). 로그인 서명 키가 있을 때만 엽니다. 폐기하면 그 기기의 열린 실시간 연결을 닫습니다.
+  deviceManagement: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        config,
+        logger,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        disconnectDevice: (deviceId, traceId) => realtime.gateway.disconnectDevices([deviceId], traceId),
+      }
+    : undefined,
   // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
   deviceEvents: {
     db: database.db,
