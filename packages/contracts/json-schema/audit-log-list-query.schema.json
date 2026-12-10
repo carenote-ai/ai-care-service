@@ -1,0 +1,81 @@
+{
+  "$id": "ai-care/contracts/audit-log-list-query.schema.json",
+  "title": "audit-log-list-query",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "cursor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "limit": {
+      "default": 20,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "from": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "to": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "actorId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "ACCOUNT_APPROVED",
+        "ACCOUNT_REJECTED",
+        "LOGIN_LOCKED",
+        "PASSWORD_RESET",
+        "BACKUP_CODE_ISSUED",
+        "BACKUP_CODE_USED",
+        "ABSENCE_SET",
+        "ABSENCE_CLEARED",
+        "RECIPIENT_CREATED",
+        "RECIPIENT_UPDATED",
+        "ASSIGNMENT_CHANGED",
+        "GUARDIAN_LINKED",
+        "GUARDIAN_UNLINKED",
+        "RECIPIENT_ADDRESS_VIEWED",
+        "RECIPIENT_PHONE_REGISTERED",
+        "RECIPIENT_PHONE_DISCONNECTED",
+        "VISIT_LOG_EDITED",
+        "VISIT_LOG_CANCELLED",
+        "DEVICE_REGISTERED",
+        "DEVICE_TOKEN_REVOKED",
+        "DEVICE_EVENT_TOO_OLD",
+        "DEVICE_EVENT_MISMATCH",
+        "DEVICE_RECHECK_REJECTED",
+        "INCIDENT_ACTION_RECORDED",
+        "INCIDENT_RESULT_CLASSIFIED",
+        "EMERGENCY_CALL_REPORTED",
+        "EMERGENCY_CALL_ADDRESS_DECRYPTED",
+        "INCIDENT_ADDRESS_VIEWED",
+        "INCIDENT_PHONE_VIEWED",
+        "INCIDENT_LIVE_VIEWED",
+        "INCIDENT_LIVE_EXTENDED",
+        "CONTACT_VIEW_EXTENDED",
+        "REPORT_VIEWED",
+        "REPORT_EDITED",
+        "REPORT_APPROVED",
+        "REPORT_REJECTED",
+        "REPORT_DELIVERED",
+        "REPORT_RESENT",
+        "REPORT_QUESTION_ASKED",
+        "ADMIN_REPORT_VIEWED",
+        "ADMIN_VISIT_LOG_VIEWED",
+        "ADMIN_SETTINGS_VIEWED",
+        "ADMIN_MOCK_FALL_TRIGGERED"
+      ]
+    }
+  }
+}
