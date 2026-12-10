@@ -63,7 +63,7 @@ export type EmergencyBandResponse = z.infer<typeof EmergencyBandResponse>;
 
 /**
  * 발송 실패 이력 쿼리. 관리자(AD)만 부르고 `status=FAILED`가 있어야 합니다. 실패가 기록된 시각의 최신순이고 커서 방식입니다.
- * `status`가 없는 호출(내 알림함)은 #180이 엽니다.
+ * `status`가 없는 호출(내 알림함)은 #180이 엽니다. #180이 같은 경로를 열 때 이 형식(`status` 고정)과 합쳐 라우터 쿼리 형식을 넓혀야 합니다.
  */
 export const FailedNotificationListQuery = CursorQuery.extend({
   status: z.literal("FAILED"),
@@ -73,6 +73,7 @@ export type FailedNotificationListQuery = z.output<typeof FailedNotificationList
 /**
  * DLQ 처리 결과(`notifications.dlq_result`, 07장 4-5, 부록 B 177번): `ADVANCED`(다음 단계로 넘김), `ALREADY_ADVANCED`(이미 진행돼 넘기지 않음),
  * `STALE_HELD`(늦은 메시지라 넘기지 않음). DLQ 처리기가 채웁니다(#106).
+ * 같은 값이 `packages/shared/src/db/schema/values.ts`의 `DlqResult`에도 있습니다. 한쪽을 바꾸면 다른 쪽도 함께 바꿉니다(한 곳으로 모으는 것은 후속 작업).
  */
 export const DlqResult = z.enum(["ADVANCED", "ALREADY_ADVANCED", "STALE_HELD"]);
 export type DlqResult = z.infer<typeof DlqResult>;

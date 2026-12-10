@@ -66,6 +66,7 @@ import {
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
+import { AuditLogListItem, AuditLogListQuery } from "./audit-logs/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -136,6 +137,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
   "report-approval-response": ReportApprovalResponse,
+  "audit-log-list-query": AuditLogListQuery,
+  "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,
   "staff-signup-request": StaffSignupRequest,
   "reapplication-request": ReapplicationRequest,
