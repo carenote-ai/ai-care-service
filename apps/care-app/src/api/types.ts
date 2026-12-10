@@ -47,6 +47,11 @@ export interface Me {
   agencyName: string | null;
   /** 1·2차로 배정돼 있는지. 로그아웃 확인 창을 거칠지 정합니다(F-AUTH-04 5번). */
   hasAlertAssignment: boolean;
+  /**
+   * 가입 반려 사유(`CM-030`). `REJECTED`일 때만 값이 있고 그 밖에는 `null`입니다(#86).
+   * #86 전의 서버는 이 필드를 싣지 않으므로 없을 수도 있습니다.
+   */
+  rejectedReason?: string | null;
 }
 
 /**

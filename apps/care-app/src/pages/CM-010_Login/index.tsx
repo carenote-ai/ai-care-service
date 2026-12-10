@@ -37,7 +37,10 @@ export function loginErrorMessage(error: unknown): string {
 export function Login() {
   const { status, destination, blocked, login } = useSession();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string; search?: string; hash?: string } } | null)?.from;
+  const navState = location.state as { from?: { pathname: string; search?: string; hash?: string }; notice?: string } | null;
+  const from = navState?.from;
+  // 가입 신청 뒤 바로 로그인하지 못해 넘어온 경우의 안내(CM-020).
+  const info = typeof navState?.notice === "string" ? navState.notice : null;
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +76,7 @@ export function Login() {
     <AppFrame centered>
       <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
         <h1 className="text-big font-bold text-fg-strong">돌봄노트</h1>
-        {notice ? <Alert tone="danger">{notice}</Alert> : null}
+        {notice ? <Alert tone="danger">{notice}</Alert> : info ? <Alert tone="info">{info}</Alert> : null}
         <TextInput
           label="로그인 ID"
           value={loginId}

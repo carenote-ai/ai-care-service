@@ -21,6 +21,7 @@ import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
 import { createReportMock, type ReportMock } from "./reportsMock.js";
+import { createSignupMock, type SignupDecision } from "./signupMock.js";
 import { createMockVisitLogs, type MockVisitLogs } from "./visitLogs.js";
 import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, type MockAccount } from "./fixtures.js";
 
@@ -244,6 +245,8 @@ export interface MockServer {
   incidents: MockIncidents;
   /** 보고서 mock(`SW-020`·`SW-030`). 서버가 받은 승인 요청 ID가 `reports.approvals`에 쌓입니다. */
   reports: ReportMock;
+  /** 관리자의 가입 승인·반려(`AD-020`) 흉내(#87). `PENDING`이 아닌 계정이면 거짓 */
+  decideSignup(loginId: string, decision: SignupDecision): boolean;
   /** 사용자 WebSocket 흉내. 구독자가 있는 동안 "연결된" 것으로 칩니다. 구독자가 처음 생길 때(연결) 인증됨 알림(`AUTH_RESULT` 흉내)을 한 번 냅니다. */
   realtime: RealtimeSource;
   realtimeSubscribers(): number;
@@ -338,9 +341,12 @@ const padKey = (n: number) => String(Math.max(0, Math.trunc(n))).padStart(KEY_WI
 export function createMockServer(options: MockServerOptions): MockServer {
   const cookieJar = options.cookieJar ?? createMemoryCookieJar();
   const now = options.now ?? (() => new Date());
+  /** 이 mock 서버의 계정 목록. 가입하면 늘고 승인·반려·재신청으로 상태가 바뀝니다(고정 계정 표는 바꾸지 않음). */
+  const accounts: MockAccount[] = MOCK_ACCOUNTS.map((a) => ({ ...a, me: { ...a.me } }));
   let seq = 0;
   /** 접근 토큰 → 계정 번호와 만료 시각 */
-  const accessTokens = new Map<string, { accountIndex: number; expiresAt: number }>();
+  // 접근 토큰에는 발급 때의 역할을 담습니다. 서버처럼 계정 역할이 바뀌면 그 토큰은 401 `AUTH_TOKEN_INVALID`입니다(`backend/api/src/auth/access.ts`).
+  const accessTokens = new Map<string, { accountIndex: number; role: string; expiresAt: number }>();
   /** 갱신 토큰 → 계정 번호와 만료 시각 */
   const refreshTokens = new Map<string, RefreshRecord>(loadRecords(options.persistence));
   const persist = () => options.persistence?.write(JSON.stringify([...refreshTokens]));
@@ -381,7 +387,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
   function issueAccessToken(accountIndex: number) {
     const expiresAt = now().getTime() + options.accessTokenTtlSec * 1000;
     const token = `mock-access-${++seq}`;
-    accessTokens.set(token, { accountIndex, expiresAt });
+    accessTokens.set(token, { accountIndex, role: accounts[accountIndex]!.me.role, expiresAt });
     return { token, expiresAt: new Date(expiresAt).toISOString() };
   }
 
@@ -397,7 +403,15 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const record = token ? accessTokens.get(token) : undefined;
     if (!record) return fail("AUTH_TOKEN_INVALID");
     if (record.expiresAt <= now().getTime()) return fail("AUTH_TOKEN_EXPIRED");
-    return { account: MOCK_ACCOUNTS[record.accountIndex]! };
+    const account = accounts[record.accountIndex];
+    if (!account || account.me.role !== record.role) return fail("AUTH_TOKEN_INVALID");
+    return { account };
+  }
+
+  /** 접근 토큰의 계정 번호. 가입 mock이 본인 계정을 고칠 때 씁니다. */
+  function authenticateIndex(req: Request): number | Response {
+    const auth = authenticate(req);
+    return auth instanceof Response ? auth : accounts.indexOf(auth.account);
   }
 
   async function login(req: Request): Promise<Response> {
@@ -410,8 +424,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         ],
       });
     }
-    const accountIndex = MOCK_ACCOUNTS.findIndex((a) => a.loginId === body.loginId);
-    const account = MOCK_ACCOUNTS[accountIndex];
+    const accountIndex = accounts.findIndex((a) => a.loginId === body.loginId);
+    const account = accounts[accountIndex];
     // ID가 틀린 것과 비밀번호가 틀린 것을 구분하지 않습니다.
     if (!account) return fail("AUTH_INVALID_CREDENTIALS");
     if (account.reject === "LOCKED") return fail("AUTH_LOGIN_LOCKED", { retryAfterSec: MOCK_LOCK_RETRY_AFTER_SEC });
@@ -442,7 +456,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     // 쿠키로 부르는 요청은 위조 대책 헤더를 검사합니다(F-AUTH-04).
     if (!body?.refreshToken && req.headers.get("X-Requested-With") !== "carenote-web") return fail("AUTH_TOKEN_INVALID");
     const record = token ? refreshTokens.get(token) : undefined;
-    if (!token || !record || record.expiresAt <= now().getTime()) return fail("AUTH_TOKEN_INVALID");
+    // 새로 고친 뒤 mock 서버가 다시 만들어지면 그 전에 가입한 계정은 없습니다.
+    if (!token || !record || record.expiresAt <= now().getTime() || !accounts[record.accountIndex]) return fail("AUTH_TOKEN_INVALID");
     const refreshTokenExpiresAt = slideRefresh(token, record);
     const access = issueAccessToken(record.accountIndex);
     return ok({ accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshTokenExpiresAt });
@@ -983,7 +998,15 @@ export function createMockServer(options: MockServerOptions): MockServer {
       return auth instanceof Response ? auth : { viewerId: auth.account.me.id, role: auth.account.me.role };
     },
     assignedRecipientIds: () => mockDashboard(now()).map((r) => r.id),
-    userIdOf: (loginId) => MOCK_ACCOUNTS.find((a) => a.loginId === loginId)!.me.id,
+    userIdOf: (loginId) => accounts.find((a) => a.loginId === loginId)!.me.id,
+  });
+
+  const signupApi = createSignupMock({
+    accounts,
+    ok,
+    okList: (data) => json(200, { data, meta: { nextCursor: null, traceId: traceId() } }),
+    fail,
+    authenticateIndex,
   });
 
   const mockFetch: typeof fetch = async (input, init) => {
@@ -997,6 +1020,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (documentResponse) return documentResponse;
     const visitLogResponse = visitLogApi.handle(req, path);
     if (visitLogResponse) return visitLogResponse;
+    const signupResponse = signupApi.handle(req, path);
+    if (signupResponse) return signupResponse;
     const incident = /^\/incidents\/([^/]+)$/.exec(path);
     if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
@@ -1018,6 +1043,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     requests,
     incidents,
     reports,
+    decideSignup: (loginId, decision) => signupApi.decide(loginId, decision),
     realtime: {
       subscribe(listener) {
         realtimeListeners.add(listener);

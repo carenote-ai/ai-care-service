@@ -5,6 +5,7 @@ import { needsPermissionSetup } from "../config/platform.js";
 import type { AlertFeedback } from "../features/emergency/feedback.js";
 import type { PushSource } from "../push/index.js";
 import type { RealtimeSource } from "../realtime/index.js";
+import { ROUTES } from "../routes.js";
 import { decideDestination, type BlockReason, type Destination } from "./destination.js";
 import type { SessionManager } from "./SessionManager.js";
 
@@ -47,6 +48,12 @@ export interface SessionValue {
   /** 로그인. 성공하면 갈 곳을, 막히면 그 이유를 돌려줌. 서버 오류는 `ApiError`·`NetworkError`로 던짐 */
   login(loginId: string, password: string): Promise<Destination>;
   logout(): Promise<void>;
+  /**
+   * 내 정보를 다시 받아 갈 곳을 새로 정합니다(승인 대기 화면 `CM-030`의 새로 고침·재신청 뒤).
+   * 승인·재신청으로 역할이 바뀌었을 수 있어 접근 토큰을 먼저 다시 받습니다. 갱신이 실패하면 로그인이 풀립니다.
+   * 승인됐으면 `destination`이 홈 등으로 바뀝니다. 서버 오류는 `ApiError`·`NetworkError`로 던집니다.
+   */
+  refresh(): Promise<Destination>;
   /** 서버에 닿지 못했을 때 세션 확인을 다시 함 */
   retry(): void;
 }
@@ -77,6 +84,8 @@ export function SessionProvider({ services, children }: { services: Services; ch
   const [state, setState] = useState<State>(CHECKING);
   const [attempt, setAttempt] = useState(0);
   const loginRunning = useRef(false);
+  /** 로그인이 풀릴 때마다 늘어납니다. 그 전에 보낸 내 정보 요청의 응답이 늦게 와서 세션을 되살리지 않게 합니다. */
+  const generation = useRef(0);
 
   /**
    * 로그인이 풀릴 때(로그아웃, 갱신 실패, 들어갈 수 없는 계정): 앞 사람이 받은 서버 자료(대상자 목록 등)를 지웁니다.
@@ -84,6 +93,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
    */
   const signOut = useCallback(
     (next: State) => {
+      generation.current += 1;
       queryClient.clear();
       setState(next);
     },
@@ -92,8 +102,10 @@ export function SessionProvider({ services, children }: { services: Services; ch
 
   /** 로그인 직후와 앱을 열 때 공통: 내 정보를 받아 갈 곳을 정하고, 막히면 로그아웃합니다. */
   const enter = useCallback(
-    async (mustChangePassword: boolean): Promise<Destination> => {
+    async (mustChangePassword: boolean, startedAt = generation.current): Promise<Destination> => {
       const me = await api.getMe();
+      // 응답을 기다리는 동안 로그아웃했으면 결과를 버립니다.
+      if (startedAt !== generation.current) return { kind: "route", to: ROUTES.login };
       const destination = decideDestination({
         role: me.role,
         status: me.status,
@@ -156,6 +168,16 @@ export function SessionProvider({ services, children }: { services: Services; ch
           // 서버의 로그아웃이 실패해도 이 기기에서는 로그인이 풀립니다.
         }
         signOut({ ...ANONYMOUS, loggedOut: true });
+      },
+      async refresh() {
+        const startedAt = generation.current;
+        // 서버는 토큰의 역할이 DB 역할과 다르면 401 `AUTH_TOKEN_INVALID`를 주고, 클라이언트는 이 오류에서 갱신하지 않습니다.
+        // 관리자가 다른 역할로 승인했거나 재신청에서 역할을 바꿨으면 지금 토큰으로는 내 정보를 못 받으므로, 먼저 새 토큰을 받습니다.
+        if (!(await session.refreshAccessToken())) {
+          session.handleSessionLost();
+          throw new ApiError("AUTH_TOKEN_INVALID", "로그인이 풀렸습니다. 다시 로그인해 주세요.", 401, null, null);
+        }
+        return enter(state.mustChangePassword, startedAt);
       },
       retry: () => setAttempt((n) => n + 1),
     }),

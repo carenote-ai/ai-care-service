@@ -87,7 +87,7 @@ describe("CM-001 시작과 CM-010 로그인", () => {
   it("승인 대기 계정은 CM-030만 본다(메뉴 없음, 다른 화면으로 가도 CM-030)", async () => {
     renderApp("/");
     await logIn("TEST-P01");
-    expect(await screen.findByText("CM-030 승인 대기")).toBeTruthy();
+    expect(await screen.findByText("관리자 승인을 기다리는 중입니다")).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "주 메뉴" })).toBeNull();
   });
 

@@ -1,6 +1,6 @@
 // mock 계정과 자료. 실제 이름·전화번호·주소는 쓰지 않고 가린 이름("홍○○")과 `TEST-*` 계정 ID만 씁니다.
 // #89 시드가 들어오면 서버 쪽 시드가 이 자리를 대신합니다.
-import type { DashboardItem, GuardianRecipientListItem, HomeSummary, Role, UserStatus } from "@ai-care/contracts";
+import type { AgencyOption, DashboardItem, GuardianRecipientListItem, HomeSummary, Role, UserStatus } from "@ai-care/contracts";
 import type { Me } from "../api/index.js";
 
 export interface MockAccount {
@@ -13,14 +13,20 @@ export interface MockAccount {
 
 let accountSeq = 1;
 
+/** 가입 화면의 소속 기관 목록(`GET /agencies` 인증 없는 호출). 가상 기관입니다. */
+export const MOCK_AGENCIES: readonly AgencyOption[] = [
+  { id: "40000000-0000-4000-8000-000000000001", name: "시범 기관" },
+  { id: "40000000-0000-4000-8000-000000000002", name: "시범 기관 2" },
+];
+
 function account(
   loginId: string,
   role: Role,
   status: UserStatus,
   name: string,
-  extra: Partial<Pick<MockAccount, "reject" | "mustChangePassword">> & { hasAlertAssignment?: boolean } = {},
+  extra: Partial<Pick<MockAccount, "reject" | "mustChangePassword">> & { hasAlertAssignment?: boolean; rejectedReason?: string } = {},
 ): MockAccount {
-  const { hasAlertAssignment = false, ...rest } = extra;
+  const { hasAlertAssignment = false, rejectedReason = null, ...rest } = extra;
   return {
     loginId,
     ...rest,
@@ -29,8 +35,9 @@ function account(
       name,
       role,
       status,
-      agencyName: "시범 기관",
+      agencyName: MOCK_AGENCIES[0]!.name,
       hasAlertAssignment,
+      rejectedReason: status === "REJECTED" ? rejectedReason : null,
     },
   };
 }
@@ -44,7 +51,7 @@ export const MOCK_ACCOUNTS: readonly MockAccount[] = [
   account("TEST-A01", "ADMIN", "ACTIVE", "관리자", { reject: "ADMIN" }),
   account("TEST-X01", "CARE_WORKER", "SUSPENDED", "정○○", { reject: "SUSPENDED" }),
   account("TEST-P01", "CARE_WORKER", "PENDING", "강○○"),
-  account("TEST-R01", "CARE_WORKER", "REJECTED", "조○○"),
+  account("TEST-R01", "CARE_WORKER", "REJECTED", "조○○", { rejectedReason: "소속 기관을 확인할 수 없습니다." }),
   account("TEST-M01", "CARE_WORKER", "ACTIVE", "윤○○", { mustChangePassword: true }),
   account("TEST-L01", "CARE_WORKER", "ACTIVE", "장○○", { reject: "LOCKED" }),
 ];
