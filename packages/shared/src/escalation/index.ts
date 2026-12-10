@@ -31,6 +31,7 @@ export {
   type RecheckVerdict,
 } from "./recheck.js";
 export { createRecheckHandlers, isAutoCallEligible, type RecheckHandlerDeps } from "./recheck-handlers.js";
+export { isMockFallIncident, isUnobservedCandidate, mockFallRecheckVerdict } from "./mock-fall.js";
 export {
   createTimerScheduleFailureHook,
   handleTimerScheduleFailure,

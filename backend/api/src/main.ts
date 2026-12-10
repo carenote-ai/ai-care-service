@@ -7,7 +7,7 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   emergencyAuditPolicyFromConfig,
-  loadConfigForStartup,
+  loadAppliedConfigForStartup,
   opsAlertPolicyFromConfig,
   type PushSender,
 } from "@ai-care/shared";
@@ -19,16 +19,20 @@ import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
+import { createDeviceEventService, type DeviceEventsDeps } from "./devices/device-events.service.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { currentFallConfigResolver } from "./devices/fall-verification.js";
 import { readEnv } from "./env.js";
+import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
 import { createRealtime } from "./realtime/index.js";
 import { createUserTokenVerifier } from "./realtime/user-token.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
 // 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
-const config = loadConfigForStartup(logger);
+// 적용된 프로필 이름은 설정값 조회(#198)가 씁니다.
+const appliedConfig = loadAppliedConfigForStartup(logger);
+const config = appliedConfig.config;
 const database = createDatabase(env.DB_URL);
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
@@ -111,6 +115,22 @@ if (env.AUTH_JWT_SECRET && process.env.S3_BUCKET?.trim()) {
 if (!documentStorage) {
   logger.warn("서명 키나 S3 버킷 설정이 없어 문서 API를 열지 않습니다", { key: "S3_BUCKET" });
 }
+// 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다. 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
+const deviceEvents: DeviceEventsDeps = {
+  db: database.db,
+  outbox: queue.outbox,
+  config,
+  resolveFallConfig: currentFallConfigResolver(config),
+  verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
+  sendOpsAlert,
+  logger,
+  realtime: realtime.hooks,
+};
+// 관리자 모의 낙상(#415). 스위치 `MOCK_FALL_ENABLED`는 기본 꺼짐입니다. 켜졌을 때만 알립니다(운영에서 켤지는 보안 확인 전).
+const mockFallEnabled = isMockFallEnabled(env.MOCK_FALL_ENABLED);
+if (mockFallEnabled) {
+  logger.warn("관리자 모의 낙상이 켜져 있습니다. 실제 담당자에게 긴급 알림과 모의 119가 나갈 수 있습니다", { key: "MOCK_FALL_ENABLED" });
+}
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -118,6 +138,12 @@ const app = await buildApp({
   auth: env.AUTH_JWT_SECRET
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
     : undefined,
+  // 담당자 가입 신청·승인·반려(#86). 전화번호 `_enc` 암호화와 로그인 서명 키가 있을 때만 엽니다. 승인 알림은 아웃박스로 보냅니다.
+  signup: env.AUTH_JWT_SECRET && cipher ? { db: database.db, cipher, outbox: queue.outbox, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
+  agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 설정값 조회(#198). 위에서 한 번 읽은 프로필 이름과 값 그대로입니다.
+  settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
       ? {
@@ -177,17 +203,21 @@ const app = await buildApp({
       : undefined,
   visitLogs: env.AUTH_JWT_SECRET ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
-  // 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다.
-  deviceEvents: {
-    db: database.db,
-    outbox: queue.outbox,
-    config,
-    resolveFallConfig: currentFallConfigResolver(config),
-    verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
-    sendOpsAlert,
-    logger,
-    realtime: realtime.hooks,
-  },
+  deviceEvents,
+  // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
+  mockFalls: env.AUTH_JWT_SECRET
+    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), logger }
+    : undefined,
+  // 기기 등록 코드(QR)·기기 목록·토큰 폐기(#94). 로그인 서명 키가 있을 때만 엽니다. 폐기하면 그 기기의 열린 실시간 연결을 닫습니다.
+  deviceManagement: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        config,
+        logger,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        disconnectDevice: (deviceId, traceId) => realtime.gateway.disconnectDevices([deviceId], traceId),
+      }
+    : undefined,
 });
 
 async function shutdown(signal: string): Promise<void> {

@@ -115,6 +115,8 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
   const [duplicateId, setDuplicateId] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ visitLogId: string; message: string } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  /** 중복 선택 창(`CW-021`)이 열린 채로 다시 보낸 요청의 실패. 폼 아래 오류는 창 뒤에 가려지므로 창 안에 보입니다(이슈 #400). */
+  const [duplicateFailure, setDuplicateFailure] = useState<string | null>(null);
   const create = useCreateVisitLog();
   const update = useUpdateVisitLog(editing?.visitLogId ?? "");
   const busy = create.isPending || update.isPending;
@@ -140,10 +142,17 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
 
   const onSaved = (result: VisitLogSaveResponse | VisitLogDetail, resolution: DuplicateResolution | null) => {
     setDuplicateId(null);
+    setDuplicateFailure(null);
     setSaved({ visitLogId: result.visitLogId, message: saveMessage(resolution, editing !== null) });
   };
 
+  const closeDuplicate = () => {
+    setDuplicateId(null);
+    setDuplicateFailure(null);
+  };
+
   const onError = (error: unknown) => {
+    const message = error instanceof Error ? error.message : "저장하지 못했습니다. 다시 시도해 주세요.";
     const existingId = duplicateOf(error);
     if (existingId) {
       setDuplicateId(existingId);
@@ -151,14 +160,21 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
     }
     const serverProblems = problemsFromError(error);
     if (serverProblems) {
+      // 창이 열려 있으면 창 안에도 알립니다. 창을 닫으면 칸별 사유가 보입니다.
+      if (duplicateId !== null) setDuplicateFailure(message);
       showProblems(serverProblems);
       return;
     }
-    setFailure(error instanceof Error ? error.message : "저장하지 못했습니다. 다시 시도해 주세요.");
+    if (duplicateId !== null) {
+      setDuplicateFailure(message);
+      return;
+    }
+    setFailure(message);
   };
 
   const send = (resolution: DuplicateResolution | null) => {
     setFailure(null);
+    setDuplicateFailure(null);
     // 본문은 저장 전 검사(`validateCreate`·`validateUpdate`)가 같은 contracts 스키마로 확인한 것입니다.
     if (editing) {
       update.mutate(updateBodyOf(schema, draft) as VisitLogUpdateRequest, { onSuccess: (detail) => onSaved(detail, null), onError });
@@ -171,7 +187,7 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
   };
 
   const save = () => {
-    const found = editing ? validateUpdate(schema, draft) : validateCreate(schema, draft, recipientId, today);
+    const found = editing ? validateUpdate(schema, draft, editing.status) : validateCreate(schema, draft, recipientId, today);
     if (found.length > 0) {
       showProblems(found);
       return;
@@ -312,8 +328,9 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
         existingVisitLogId={duplicateId}
         incoming={{ fields: { ...draft }, source: "FORM" }}
         busy={busy}
+        error={duplicateFailure}
         onChoose={(resolution) => send(resolution)}
-        onClose={() => setDuplicateId(null)}
+        onClose={closeDuplicate}
       />
     </>
   );

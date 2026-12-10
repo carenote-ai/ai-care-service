@@ -5,7 +5,7 @@ import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { ConfigError, defaultConfigPath, loadConfig, loadConfigForStartup, parseConfig } from "./load.js";
+import { ConfigError, defaultConfigPath, loadAppliedConfig, loadAppliedConfigForStartup, loadConfig, loadConfigForStartup, parseAppliedConfig, parseConfig } from "./load.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const specPath = resolve(root, "docs/02-requirements/상세_기능_명세서/01_공통_기준.md");
@@ -149,7 +149,7 @@ describe("설정 파일과 명세 01장 5 표", () => {
   });
 });
 
-describe("감사 로그 비상 기록 키 (#81, 보안 확인 전)", () => {
+describe("감사 로그 비상 기록 키 (#81, 보안 확인 12/9)", () => {
   it("명세의 값 2초와 10분이 들어 있다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
       const { audit } = loadConfig({ profile });
@@ -158,11 +158,14 @@ describe("감사 로그 비상 기록 키 (#81, 보안 확인 전)", () => {
     }
   });
 
-  it("주석에 보안 확인 전이라고 적혀 있다", () => {
+  it("주석에 보안 확인 12/9라고 적혀 있다", () => {
     const text = readFileSync(defaultConfigPath(), "utf8");
     const lines = text.split(/\r?\n/).filter((l) => l.includes("fallback_save_timeout_sec:") || l.includes("fallback_alert_interval_min:") || l.includes("audit: #"));
     expect(lines).toHaveLength(3);
-    for (const line of lines) expect(line).toContain("보안 확인 전");
+    for (const line of lines) {
+      expect(line).toContain("보안 확인 12/9");
+      expect(line).toContain("#308 S12");
+    }
   });
 
   it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {
@@ -216,6 +219,25 @@ describe("프로필", () => {
     const raw = rawFile();
     expect(parseConfig({ ...raw, profile: "demo" }).alert.read_timeout_sec).toBe(raw.profiles.demo.alert.read_timeout_sec);
     expect(parseConfig({ ...raw, profile: "operation" }).alert.read_timeout_sec).toBe(raw.profiles.operation.alert.read_timeout_sec);
+  });
+
+  it("적용한 프로필 이름을 값과 함께 돌려준다 (#198)", () => {
+    const raw = rawFile();
+    const applied = parseAppliedConfig({ ...raw, profile: "demo" });
+    expect(applied.profile).toBe("demo");
+    expect(applied.config).toEqual(parseConfig({ ...raw, profile: "demo" }));
+    // 시험용으로 프로필을 넘기면 파일의 값이 아니라 넘긴 프로필입니다.
+    expect(parseAppliedConfig({ ...raw, profile: "demo" }, { profile: "operation" }).profile).toBe("operation");
+    expect(loadAppliedConfig().profile).toBe(raw.profile);
+    expect(loadAppliedConfig().config).toEqual(loadConfig());
+  });
+
+  it.each(["operation", "demo"] as const)("%s: 합친 값이 파일의 공통 값에 그 프로필 값을 덮은 것과 키 하나까지 같다 (#198)", (profile) => {
+    const raw = rawFile();
+    const expected: Record<string, Record<string, unknown>> = {};
+    for (const [section, values] of Object.entries(raw.common)) expected[section] = { ...(values as object) };
+    for (const [section, values] of Object.entries(raw.profiles[profile])) expected[section] = { ...expected[section], ...(values as object) };
+    expect(loadAppliedConfig({ profile }).config).toEqual(expected);
   });
 
   it("시연 프로필은 알림 체인 타이머가 운영보다 짧다", () => {
@@ -353,5 +375,19 @@ describe("기동 때 검사", () => {
     const config = loadConfigForStartup({ error: (msg) => logs.push(msg) });
     expect(config.alert.send_retry_count).toBe(3);
     expect(logs).toEqual([]);
+  });
+
+  it("프로필 이름을 함께 돌려주는 기동 함수도 같은 로그를 남기고 던진다 (#198)", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8").replace(/^ {4}sweep_interval_sec:.*\r?\n/m, "");
+    const path = join(mkdtempSync(join(tmpdir(), "cfg-")), "detection.yaml");
+    writeFileSync(path, text);
+    const logs: { msg: string; fields: Record<string, unknown> | undefined }[] = [];
+    const logger = { error: (msg: string, fields?: Record<string, unknown>) => logs.push({ msg, fields }) };
+    expect(() => loadAppliedConfigForStartup(logger, { path })).toThrow(ConfigError);
+    expect(logs[0]?.fields?.keys).toEqual(["common.alert.sweep_interval_sec"]);
+    const applied = loadAppliedConfigForStartup(logger);
+    expect(applied.profile).toBe(rawFile().profile);
+    expect(applied.config).toEqual(loadConfigForStartup(logger));
+    expect(logs).toHaveLength(1);
   });
 });

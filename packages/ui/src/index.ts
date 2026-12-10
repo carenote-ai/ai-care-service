@@ -21,6 +21,7 @@ export { MediaSlot, type MediaSlotProps } from "./components/MediaSlot.js";
 export { Modal, type ModalProps } from "./components/Modal.js";
 export { NoticeStrip, type NoticeStripProps } from "./components/NoticeStrip.js";
 export { PasswordInput, type PasswordInputProps } from "./components/PasswordInput.js";
+export { Select, type SelectOption, type SelectProps } from "./components/Select.js";
 export { SplitPane, type SplitPaneProps } from "./components/SplitPane.js";
 export { StatusBadge, type StatusBadgeProps, type StatusLevel } from "./components/StatusBadge.js";
 export { TabBar, type TabBarProps, type TabItem } from "./components/TabBar.js";

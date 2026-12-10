@@ -21,6 +21,11 @@ export const devices = pgTable("devices", {
   floorLineY: numeric("floor_line_y"),
   /** 데모 모드 허용 (F-DET-08). 시뮬레이터 기기와 테스트 표시에 씀 */
   isDemoModeAllowed: boolean("is_demo_mode_allowed").notNull().default(false),
+  /**
+   * 이벤트 시뮬레이터 전용 기기(7장 4-3, 부록 B 294번). 관리자 모의 낙상(F-ADM-05)이 고를 수 있는 기기를 가립니다.
+   * 바꾸는 API는 없습니다. 시드가 새 DB에 참으로 넣고, 이미 시드가 들어간 DB는 마이그레이션 `202612092330_mock_fall`이 시드 고정 ID 행을 참으로 바꿉니다.
+   */
+  isSimulator: boolean("is_simulator").notNull().default(false),
   appVersion: text("app_version").notNull(),
   /** 감지 폰의 FCM 토큰(`CHECK_STATE`를 보낼 곳). 로그에 남기지 않음 */
   fcmToken: text("fcm_token"),

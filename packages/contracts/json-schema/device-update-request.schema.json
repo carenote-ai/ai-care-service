@@ -1,0 +1,23 @@
+{
+  "$id": "ai-care/contracts/device-update-request.schema.json",
+  "title": "device-update-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "location": {
+      "type": "string",
+      "enum": [
+        "BEDROOM",
+        "LIVING_ROOM",
+        "ENTRANCE",
+        "KITCHEN",
+        "OTHER"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 30
+    }
+  }
+}

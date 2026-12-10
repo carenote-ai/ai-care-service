@@ -19,8 +19,9 @@ export interface LlmCompletion {
   /** 응답 글자(JSON 문자열) */
   content: string;
   /**
-   * 실제로 답한 모델 이름. LiteLLM 별칭 하나가 vLLM·Bedrock 등으로 바뀌어 가므로(결정 002) 응답 본문의 `model`을 씁니다.
-   * 응답에 없거나 비어 있으면 설정값(`modelName`)입니다.
+   * 실제로 답한 모델 이름. LiteLLM 별칭 하나가 vLLM·Bedrock 등으로 바뀌어 가므로(결정 002) 응답 헤더 `x-litellm-model-name`을 씁니다.
+   * 응답 본문의 `model`은 별칭(`report`) 그대로라 쓰지 않습니다(`infra/SPEC-llm.md`, 이슈 #412).
+   * 헤더가 없거나 비어 있으면(가짜 구현·Ollama) 설정값(`modelName`)입니다.
    */
   model: string;
 }
@@ -54,9 +55,10 @@ export interface OpenAiLlmOptions {
   fetchImpl?: typeof fetch;
 }
 
+/** LiteLLM이 실제로 답한 모델(예: `bedrock/apac.amazon.nova-lite-v1:0`)을 싣는 응답 헤더(이슈 #412). */
+export const LITELLM_MODEL_HEADER = "x-litellm-model-name";
+
 const completionSchema = z.object({
-  // OpenAI 형식 응답(LiteLLM·Ollama `/v1/chat/completions` 모두)의 `model`. 형식이 다르면 없는 것으로 봅니다.
-  model: z.unknown().optional(),
   choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
 });
 
@@ -95,7 +97,8 @@ export function createOpenAiLlm(options: OpenAiLlmOptions): LlmClient {
       if (!content || content.trim() === "") {
         throw new LlmError("EMPTY");
       }
-      const answered = parsed.success && typeof parsed.data.model === "string" ? parsed.data.model.trim() : "";
+      // 본문의 `model`은 LiteLLM 별칭 그대로라 보지 않습니다. 헤더가 없으면(Ollama 등) 설정값입니다.
+      const answered = response.headers.get(LITELLM_MODEL_HEADER)?.trim() ?? "";
       return { content, model: answered === "" ? options.model : answered };
     },
   };

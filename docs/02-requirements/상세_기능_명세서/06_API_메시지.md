@@ -158,6 +158,8 @@
 | PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
 | POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
+| GET | `/mock-fall-targets` | AD | F-ADM-05 | 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기 (3-11). v0.19 `[제안]` |
+| POST | `/mock-falls` | AD | F-ADM-05 | 모의 낙상 보내기. 요청 `deviceId`, `scenario`(`MockFallScenario`). 201과 만든 사건. 403 `MOCK_FALL_DISABLED`, 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`·`MOCK_FALL_INCIDENT_IN_PROGRESS` (3-11). v0.19 `[제안]` (보안 확인 전) |
 | GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
 
 ### 2-7. 보고서 챗봇
@@ -322,7 +324,7 @@
 }
 ```
 
-- 영상에 동의하지 않은 대상자이거나 영상 기능이 꺼져 있으면 `video`는 `null`입니다. 오류가 아니라 200으로 답하고 `skeleton`은 그대로 줍니다. 서버는 발급할 때마다 지금의 동의 상태를 확인하고, 동의하지 않았으면 영상 토큰을 만들지 않습니다(1장 7 S7). 1장 9에 있던 403 `LIVE_CONSENT_REQUIRED`는 v0.17에서 뺐습니다. v0.17 `[제안]` (부록 B 247번, 보안 확인 전)
+- 영상에 동의하지 않은 대상자이거나 영상 기능이 꺼져 있으면 `video`는 `null`입니다. 오류가 아니라 200으로 답하고 `skeleton`은 그대로 줍니다. 서버는 발급할 때마다 지금의 동의 상태를 확인하고, 동의하지 않았으면 영상 토큰을 만들지 않습니다(1장 7 S7). 1장 9에 있던 403 `LIVE_CONSENT_REQUIRED`는 v0.17에서 뺐습니다. v0.17 `[제안]` (부록 B 247번, 보안 확인 12/9)
 - `wsTicket`은 1회용이며 60초 안에 써야 합니다. `[제안]`
 
 ### 3-6. 안부확인 저장 `POST /visit-logs`
@@ -442,7 +444,46 @@
 - `allowedModels`는 `LLM_ALLOWED_MODELS`, 줄마다 `defaultModel`은 그 작업의 처음 값(`CHAT`은 `LLM_CHAT_MODEL`, 나머지는 `LLM_MODEL`)입니다. 위 예시는 로컬 값입니다(운영 허용 목록은 `report`·`chat`). `tasks`는 `LlmTask`의 값마다 한 줄이고, 저장된 값이 없으면 처음 값과 `isDefault: true`입니다.
 - 저장된 별칭이 허용 목록에서 빠졌으면 그 줄은 처음 값과 `isDefault: true`로 보여 줍니다(워커가 실제로 부르는 값).
 - `PUT /settings/llm-models/{task}`는 요청 `{ "modelAlias": "ollama" }`, 응답은 `tasks`의 한 줄입니다. `modelAlias`가 `null`이면 저장된 값을 지워 처음 값으로 돌립니다. `{task}`가 `LlmTask`가 아니면 400 `VALIDATION_FAILED`입니다.
-- 응답에 모델의 주소·키·실제 모델 ID를 넣지 않습니다. v0.19 `[제안]` (부록 B 282번)
+- 응답에 모델의 주소·키·실제 모델 ID를 넣지 않습니다. v0.19 `[제안]` (부록 B 286번)
+
+### 3-11. 모의 낙상 `GET /mock-fall-targets`, `POST /mock-falls` (v0.19)
+
+관리자 모의 낙상(2장 F-ADM-05)의 API입니다. v0.19 `[제안]` (부록 B 297번. 권한 범위는 보안 확인 전)
+
+```json
+// GET /mock-fall-targets
+{
+  "data": {
+    "enabled": true,
+    "devices": [
+      { "deviceId": "50000000-0000-4000-8000-000000000003", "label": "시뮬레이터", "recipientCode": "TEST-S01", "activeIncidentId": null }
+    ]
+  },
+  "meta": { "traceId": "…" }
+}
+```
+
+- `enabled`는 환경변수 `MOCK_FALL_ENABLED`가 `true`인지입니다. 거짓이면 `devices`는 빈 배열입니다.
+- `devices`는 대상 기기(시뮬레이터 기기, "데모 모드 허용" 켜짐, 기기·대상자 `ACTIVE`)만입니다. `activeIncidentId`는 그 대상자의 끝나지 않은 사건 ID이고 없으면 `null`입니다. 대상자 이름은 넣지 않고 대상자 번호만 넣습니다.
+
+```json
+// POST /mock-falls
+{ "deviceId": "50000000-0000-4000-8000-000000000003", "scenario": "LYING" }
+
+// 201
+{
+  "data": { "incidentId": "…", "displayNo": "FALL-20261212-0001", "scenario": "LYING", "status": "NOTIFYING_1ST" },
+  "meta": { "traceId": "…" }
+}
+```
+
+- 서버 처리 순서: 역할 확인(관리자) → 스위치 확인 → 대상 기기 확인 → 끝나지 않은 사건 확인 → 낙상 이벤트를 만들어 기기 이벤트 처리 함수에 넣음 → 사건에 모의 표시 저장 → 감사 로그. 사건 행과 모의 표시는 같은 트랜잭션에서 저장합니다(모의 표시는 기기 이벤트 처리 함수에 서버 안에서만 쓰는 인자로 넘김). 모의 표시 없이 사건만 남으면 실제 낙상처럼 "상태를 볼 수 없음"으로 가기 때문입니다. 추적 ID는 이 요청에서 처음 만들고 사건과 감사 로그에 같은 값을 씁니다.
+- `scenario`는 필수이고 `LYING`·`RECOVER`만 받습니다. 다른 값이거나 `deviceId`가 UUID 형식이 아니면 400 `VALIDATION_FAILED`입니다.
+- 없는 기기도 대상이 아닌 기기와 같이 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`로 답합니다. 404를 따로 두면 대상 기기 여부가 드러나기 때문입니다.
+- `receive()`가 새 사건을 만들지 않고 기존 사건에 병합하면(`merged: true`. 버튼을 두 번 빨리 눌러 두 요청이 모두 끝나지 않은 사건 확인을 통과한 경우) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`(`details.incidentId`는 병합된 사건)로 답하고, 모의 표시는 쓰지 않으며, 감사 로그는 `FAILURE`입니다. 모의 표시는 새로 만든 사건에만 씁니다. 끝나지 않은 사건 확인은 `receive()`의 대상자 잠금 밖에서 하므로 이 경우가 생길 수 있습니다.
+- 응답에 기기 토큰, 토큰 ID, 서명 비밀값, 만든 특징값·좌표를 넣지 않습니다.
+- 같은 요청을 두 번 보내면 두 번째는 첫 사건이 끝나지 않았으므로(또는 위의 병합으로) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`입니다. 따로 중복 방지 키를 두지 않습니다.
+- 관리자에게 주는 사건 목록(`GET /incidents`)의 한 줄과 사건 상세에 `mockFall`(`{ "scenario": "LYING", "requestedBy": "<관리자 users.id>" }`, 모의 사건이 아니면 `null`)을 더합니다. `AD-060`의 "모의 낙상" 배지에 씁니다. 담당자·보호자 응답에는 넣지 않고, 기존 `isTest`로 "테스트" 배지만 보입니다.
 
 ## 4. SQS 메시지
 
@@ -497,7 +538,7 @@
 - 감지 앱의 WebSocket이 끊겨 있으면 `INCIDENT_MODE_START`와 `STREAM_START`를 FCM 데이터 메시지로도 알립니다. `[확정]` (`006` C3) FCM에는 토큰을 싣지 않고 "지시 확인" 신호만 보내며, 감지 앱이 `GET /devices/{deviceId}/state`로 내용을 받아 옵니다. `[제안]` 보낼 곳은 `devices.fcm_token`입니다. 감지 앱이 `POST /devices`와, 토큰이 바뀐 때의 heartbeat에 `fcmToken`을 싣습니다. 이 토큰은 로그에 남기지 않습니다. v0.14 `[제안]` (부록 B 134번)
 - 감지 앱이 다시 연결되면 서버가 현재 상태(사건 모드, 송출 지시)를 다시 보냅니다. `[제안]`
 - 서버는 재확인 좌표에서 토큰, 그 사건의 대상자에 연결된 폰인지, 요청 번호, 순번이 그 폰에서 이미 받은 것보다 큰지(카메라별, v0.19 `[제안]`, 부록 B 270번), 받은 시각이 10초 안인지를 모두 봅니다. 하나라도 어긋나면 그 좌표는 판정에 쓰지 않고 "판정 불가"로 둔 뒤 새 좌표를 다시 요청합니다(F-DET-07). `[팀장 결정 12/3]` (27번, 보안 확인 전)
-- `INCIDENT_UPDATED`는 구독 없이, `AUTH`를 마친 연결 가운데 그 사건을 볼 권한이 있는 사용자에게 보냅니다. 새 사건은 `isNew`가 참으로 오며, 대시보드 갱신과 긴급 알림 창(`ST-010`)에 씁니다. `SUBSCRIBE`는 실시간 좌표를 받을 때만 씁니다. 내용에 개인정보를 넣지 않습니다. `[제안]`
+- `INCIDENT_UPDATED`는 구독 없이, `AUTH`를 마친 연결 가운데 그 사건을 볼 권한이 있는 사용자에게 보냅니다. 새 사건은 `isNew`가 참으로 오며, 대시보드 갱신과 긴급 알림 창(`ST-010`)에 씁니다. 받는 사람은 1·2차를 가리지 않으므로(1차 단계의 2차 담당자도 `isNew`를 받음), 담당자 앱은 사건 상세의 `myNotification`이 있을 때(체인 알림을 받은 담당자)만 창과 소리를 내고, 없으면 카드·목록만 갱신합니다. 아직 체인 단계가 없는 새 사건(`chain.step`이 `null`, 재확인 전 늦은 기록)은 예외로 바로 창과 소리를 냅니다. v0.19(추가) `[제안]` (부록 B 281번) `SUBSCRIBE`는 실시간 좌표를 받을 때만 씁니다. 내용에 개인정보를 넣지 않습니다. `[제안]`
 - 접근 토큰이 만료되기 전에 앱이 새 토큰으로 `AUTH`를 다시 보냅니다. 만료 뒤 60초 안에 다시 인증하지 않으면 서버가 연결을 끊습니다. `[제안]`
 
 ## 6. FCM 데이터 메시지
@@ -527,7 +568,7 @@
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
-| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)는 GPU(vLLM, 필요할 때만) → Gemini(보안 확인 전, 부록 B 281번) → Bedrock, `chat`(챗봇)은 Gemini → Bedrock(GPU 안 씀). 순서는 인프라 확인 전(`infra/SPEC-llm.md`에 `chat`과 Gemini가 아직 없음). 2·3순위는 바뀔 수 있음. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 286번). Gemini 키는 LiteLLM에만 둠 | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 285번) | `[확정]` `002`. 경로별 별칭과 순서는 `[제안]` (부록 B 286번) |
+| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)는 GPU(vLLM, 필요할 때만) → Gemini(보안 확인 전, 부록 B 285번) → Bedrock, `chat`(챗봇)은 Gemini → Bedrock(GPU 안 씀). 순서는 인프라 확인 전(`infra/SPEC-llm.md`에 `chat`과 Gemini가 아직 없음). 2·3순위는 바뀔 수 있음. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 290번). Gemini 키는 LiteLLM에만 둠 | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 289번) | `[확정]` `002`. 경로별 별칭과 순서는 `[제안]` (부록 B 290번) |
 | FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |
@@ -558,7 +599,7 @@
   },
   "visitLogs": [ { "visitLogId": "v-77…", "serviceName": "안전지원-안부확인-전화 안부확인", "startTime": "10:02", "endTime": "10:12", "durationMin": 10, "workSummary": { "text": "…", "source": "AI" } } ],
   "anomalies": [ { "code": "MEDICATION_MISSED", "at": "10:02", "refType": "VISIT_LOG", "refId": "v-77…", "text": "…" } ],
-  "incidents": [ { "incidentId": "b0a7…", "displayNo": "FALL-20261207-0002", "type": "FALL", "outcome": "FALSE_ALARM", "reportId": null } ],
+  "incidents": [ { "incidentId": "b0a7…", "displayNo": "FALL-20261207-0002", "type": "FALL", "outcome": "FALSE_ALARM", "reportId": null, "detectedAt": "2026-12-07T14:57:00+09:00", "status": "DISMISSED", "handling": "FALSE_ALARM" } ],
   "recommendations": [ { "text": "…", "basis": ["v-77…"] } ],
   "guardian": { "summaryLine": "…", "recommendations": ["…"] }
 }
@@ -566,6 +607,7 @@
 
 - 입력이 없는 항목은 `NO_RECORD`로 채웁니다(화면에는 "기록 없음").
 - `anomalies[].code`는 `INCIDENT_TODAY`, `HEALTH_ABNORMAL`, `MEDICATION_MISSED`, `MEAL_SKIPPED`, `EMOTION_CONCERN`, `CALL_UNANSWERED`, `VOICE_ABNORMAL`, `SPECIAL_NOTE`, `LOW_UPTIME`, `AI_GENERATION_FAILED`, `LYING_DOUBLED`(`P1`)입니다. `activity.baseline`은 `{ days, postureMinutesAvg: { standing, sitting, lying, absent }, lyingRatio }`(`P1`, 없으면 `null`)입니다(F-RPT-01). v0.15 `[제안]` (부록 B 213번)
+- `incidents[]`의 `reportId`는 그 사건의 사건 보고서 ID이고, 사건 보고서가 아직 없으면 `null`입니다(사건 보고서 생성 #159 전). `detectedAt`(감지 시각, `+09:00` 오프셋을 붙인 ISO 8601)·`status`(보고서를 만든 때의 사건 상태)·`handling`(처리: `ON_SITE`·`FALSE_ALARM`·`CALL_119_MANUAL`·`CALL_119_NO_RESPONSE`·`CALL_119_UNOBSERVED`·`CALL_119_HELP_REQUEST`·`RECOVERED`·`PENDING`)은 나중에 더한 필드라 그 전에 만든 보고서에는 없습니다. 화면은 없는 칸을 "-"로 보입니다. 처리는 119 접수(`emergency_calls.trigger`) → 마지막 담당자 조치(`incident_actions`) → 상태 `DISMISSED` → 재확인 `RECOVERED`·상태 `RESOLVED` 순으로 고르고 아무것도 없으면 `PENDING`입니다. `anomalies`의 `INCIDENT_TODAY` 문장도 사건마다 한 줄 `14:57 낙상 의심 · 119 신고됨 · 담당자 무응답으로 자동 신고`로 씁니다. 이미 만든 보고서는 다시 만들어야 새 문장이 됩니다. v0.19(추가) `[제안]` (부록 B 282번, 코드 `packages/contracts/src/data/report.ts`·`packages/shared/src/reports/incident-handling.ts`)
 - `guardian`은 보호자용으로 따로 생성한 문장입니다(F-RPT-02). 보호자용 전달본은 이 값과 허용 목록의 필드로만 만듭니다.
 - 검토 기록(구성 8)은 본문에 넣지 않고 보고서의 검토 컬럼과 판 이력에서 만듭니다.
 - 사건 보고서 본문도 같은 방식으로 F-RPT-03의 구성 0~7을 키로 둡니다. 키는 `summary`(0) · `agency`(1) · `recipient`(2) · `environment`(3) · `accident`(4: `accidentTypes`, `place`, `occurredAt`, `cause`, `foundAt`, `foundBy`, `timeline`, `actions`, `plan`, `hospital`, `guardianContactResult`) · `evidence`(5) · `judgement`(6) · `result`(7) · `guardian`(보호자용으로 따로 만든 문장)입니다. v0.15 `[제안]` (부록 B 216번)
@@ -645,6 +687,7 @@
 
 - 응답: `2xx`는 성공이고, 응답의 메시지 ID를 `emergency_calls.accept_no`에 저장합니다. `429`는 긴급 큐 가시성(30초) 안이면 `retry_after`만큼 쉬고 넘으면 실패로 처리하며(부록 B 94번), `5xx`와 타임아웃은 2초·5초 간격으로 3번까지 보냅니다. `401`, `403`, `404`는 바로 접수 실패입니다(F-ESC-07 4번).
 - 이름, 주소, 나이·성별, 전화번호는 메시지에 넣지 않습니다. 신고 내용은 `emergency_calls.payload_enc`에만 둡니다. (보안 확인 전)
+- 관리자 모의 낙상(F-ADM-05)으로 만든 사건이면 접수·정상 회복 메시지의 첫머리에 `[모의 낙상]`을 붙입니다. 실제 감지에서 온 신고와 채널에서 바로 구분하기 위해서입니다. 메시지의 다른 항목은 같습니다. v0.19 `[제안]` (부록 B 296번)
 - 웹훅 주소는 비밀값으로 주입하고 저장소와 로그에 넣지 않습니다. 운영 알림(F-NTF-05)과 다른 웹훅을 씁니다. (주소 관리 방법은 보안 확인 전)
 - 보낸 기록은 우리 DB의 `emergency_calls`에 남고, 관리자 화면(`AD-061`)은 이 기록을 보여 줍니다.
 - 접수 응답(접수 번호)을 받은 뒤에만 "119 신고됨"으로 표시합니다. 응답이 없으면 접수만 다시 시도하고 담당자·보호자에게 "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요"를 보냅니다(F-ESC-07). `[팀장 결정 12/3]` (33번)

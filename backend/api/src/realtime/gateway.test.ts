@@ -478,6 +478,49 @@ describe("WebSocket 게이트웨이", () => {
     await expect(makeGateway({ redis }).start()).resolves.toBeUndefined();
   });
 
+  describe("토큰을 폐기한 기기의 연결 닫기 (#94)", () => {
+    it("폐기를 알리면 다른 서버에 붙어 있는 그 기기의 연결도 바로 닫히고, 다른 기기의 연결은 남는다", async () => {
+      // 서버 두 대가 같은 Redis 채널을 봅니다. 기기는 A에 붙어 있고 폐기 요청은 B가 받습니다.
+      const serverA = makeGateway();
+      const serverB = makeGateway();
+      await serverA.start();
+      await serverB.start();
+      const otherDeviceId = randomUUID();
+      const socket = new FakeSocket();
+      const otherSocket = new FakeSocket();
+      await serverA.connect(socket).receive(msg("AUTH", { token: deviceToken(deviceId) }, scheduler));
+      await serverA.connect(otherSocket).receive(msg("AUTH", { token: deviceToken(otherDeviceId) }, scheduler));
+      expect(serverA.stats().devices).toBe(2);
+
+      await serverB.disconnectDevices([deviceId], "trace-revoke");
+      await settle();
+
+      expect(socket.closed).toEqual({ code: CLOSE.AUTH_FAILED, reason: "DEVICE_TOKEN_REVOKED" });
+      expect(socket.sent.at(-1)).toMatchObject({ type: "AUTH_RESULT", payload: { isOk: false, reason: "DEVICE_TOKEN_REVOKED" } });
+      expect(otherSocket.closed).toBeNull();
+      expect(serverA.stats().devices).toBe(1);
+      expect(await isDeviceConnected(hub.client(), deviceId)).toBe(false);
+      await serverA.stop();
+      await serverB.stop();
+    });
+
+    it("닫힌 뒤 폐기된 토큰으로 다시 붙으면 `DEVICE_TOKEN_REVOKED`로 거부한다", async () => {
+      const gateway = makeGateway();
+      await gateway.start();
+      const socket = new FakeSocket();
+      await gateway.connect(socket).receive(msg("AUTH", { token: deviceToken(deviceId) }, scheduler));
+      revoked.add(deviceId);
+      await gateway.disconnectDevices([deviceId], "trace-revoke");
+      await settle();
+      expect(socket.closed?.reason).toBe("DEVICE_TOKEN_REVOKED");
+
+      const again = new FakeSocket();
+      await gateway.connect(again).receive(msg("AUTH", { token: deviceToken(deviceId) }, scheduler));
+      expect(again.closed).toEqual({ code: CLOSE.AUTH_FAILED, reason: "DEVICE_TOKEN_REVOKED" });
+      await gateway.stop();
+    });
+  });
+
   it("stop은 모든 연결을 닫고 구독을 끝낸다", async () => {
     const gateway = makeGateway();
     await gateway.start();

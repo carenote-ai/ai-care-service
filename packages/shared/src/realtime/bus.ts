@@ -26,6 +26,13 @@ export const RealtimeBusMessage = z.discriminatedUnion("kind", [
     payload: z.record(z.string(), z.unknown()),
     traceId: z.string(),
   }),
+  /** 감지 기기의 열린 연결을 닫음(토큰 폐기, #94). 그 기기가 붙어 있는 서버만 닫습니다. `reason`은 닫힘 사유로 기기에 전합니다. */
+  z.object({
+    kind: z.literal("DEVICE_DISCONNECT"),
+    deviceIds: z.array(z.uuid()),
+    reason: z.literal("DEVICE_TOKEN_REVOKED"),
+    traceId: z.string(),
+  }),
 ]);
 export type RealtimeBusMessage = z.infer<typeof RealtimeBusMessage>;
 

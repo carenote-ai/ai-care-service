@@ -170,11 +170,22 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
       return { kind: "ACCEPTED", acceptedAt: result.acceptedAt, step, incidentId: row.incidentId };
     },
 
+    // 잠금 순서는 사건 → 알림입니다(#304, #309). 조치 저장·열람 보고가 사건 행을 먼저 잠그고 같은 사람의 단계 알림을 바꾸므로,
+    // 여기서 알림을 먼저 잠그면 첫 발송 커밋과 겹칠 때 서로를 기다려 한쪽이 교착(`40P01`)으로 끊깁니다.
+    // 사건 `UPDATE`는 단계 알림 시각이 비어 있을 때만 행을 잠그고, 이미 있으면 사건 행을 잠그지 않아 알림 행 하나만 잡으므로 어느 쪽이든 순서가 어긋나지 않습니다.
     async commit(tx, message, result) {
       if (message.type !== "PUSH_SEND" || result.kind === "ALREADY_SENT") {
         return;
       }
       const { notificationId } = message.payload;
+      // 사건의 단계별 알림 시각. 처음 받은 시각만 남깁니다. 타이머의 기준이 아닙니다(마감은 단계에 들어갈 때 이미 정해짐).
+      if (result.step !== null && result.incidentId !== null) {
+        const column = result.step === 1 ? incidents.step1NotifiedAt : incidents.step2NotifiedAt;
+        await tx
+          .update(incidents)
+          .set(result.step === 1 ? { step1NotifiedAt: result.acceptedAt } : { step2NotifiedAt: result.acceptedAt })
+          .where(and(eq(incidents.id, result.incidentId), isNull(column)));
+      }
       // 조건부 업데이트: 그 사이 앱이 `DELIVERED`·`READ`로 올렸으면 `SENT`로 되돌리지 않습니다.
       await tx
         .update(notifications)
@@ -185,14 +196,6 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
         .insert(notificationEvents)
         .values({ notificationId, status: "SENT", occurredAt: result.acceptedAt, source: "WORKER" })
         .onConflictDoNothing();
-      // 사건의 단계별 알림 시각. 처음 받은 시각만 남깁니다. 타이머의 기준이 아닙니다(마감은 단계에 들어갈 때 이미 정해짐).
-      if (result.step !== null && result.incidentId !== null) {
-        const column = result.step === 1 ? incidents.step1NotifiedAt : incidents.step2NotifiedAt;
-        await tx
-          .update(incidents)
-          .set(result.step === 1 ? { step1NotifiedAt: result.acceptedAt } : { step2NotifiedAt: result.acceptedAt })
-          .where(and(eq(incidents.id, result.incidentId), isNull(column)));
-      }
     },
   };
 }

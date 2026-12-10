@@ -76,6 +76,8 @@ export type IncidentSummary = Pick<IncidentDetail, "id" | "type" | "status" | "i
   recipient: Pick<IncidentDetail["recipient"], "id" | "name">;
   cameras?: IncidentDetail["cameras"];
   chain?: Pick<IncidentDetail["chain"], "step" | "timer" | "dueAt">;
+  /** 호출한 담당자 본인에게 간 체인 알림(#314). 담당자 응답에만 있고, 긴급 창은 이 값이 생긴 때 소리·창을 냅니다(#405). */
+  myNotification?: IncidentDetail["myNotification"];
 };
 
 /**

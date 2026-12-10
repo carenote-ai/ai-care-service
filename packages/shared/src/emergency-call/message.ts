@@ -39,6 +39,12 @@ function kstLabel(at: Date): string {
   return `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)} ${kstTimeLabel(at)}`;
 }
 
+/**
+ * 관리자 모의 낙상(F-ADM-05)으로 만든 사건의 메시지 첫머리(명세 06장 8-7, 부록 B 296번). 실제 감지에서 온 신고와 채널에서 바로 구분하려는 것입니다.
+ * 메시지의 다른 항목은 같습니다. 고정 문구라 계약(`Mock119Message`)의 허용 목록 필드가 아닙니다.
+ */
+export const MOCK_FALL_MESSAGE_PREFIX = "[모의 낙상]";
+
 /** 시각은 계약이 오프셋을 붙인 ISO 8601을 요구하므로 변환해 검사합니다. */
 export type Mock119MessageInput =
   | { kind: "ACCEPT"; displayNo: string; trigger: EmergencyCallTrigger; detectedAt: Date; retryCount: number; adminLink: string }
@@ -46,9 +52,9 @@ export type Mock119MessageInput =
 
 /**
  * 메시지 본문을 만듭니다. 계약(`Mock119Message`, strictObject)으로 먼저 검사해 모르는 필드가 있으면 던지고, 2000자를 넘으면 던집니다.
- * 정상 회복 메시지(#109가 부름)도 같은 함수로 만듭니다.
+ * 정상 회복 메시지(#109가 부름)도 같은 함수로 만듭니다. `isMockFall`이면 첫머리에 `[모의 낙상]`을 붙입니다(관리자 모의 낙상 사건, #415).
  */
-export function renderMock119Message(input: Mock119MessageInput): string {
+export function renderMock119Message(input: Mock119MessageInput, options: { isMockFall?: boolean } = {}): string {
   const parsed = Mock119Message.parse(
     input.kind === "ACCEPT"
       ? { ...input, detectedAt: input.detectedAt.toISOString() }
@@ -70,6 +76,9 @@ export function renderMock119Message(input: Mock119MessageInput): string {
           `- 회복 판정 시각: ${kstLabel(new Date(parsed.recoveredAt))} (한국 시간)`,
           `- 접수 내역: ${parsed.adminLink}`,
         ];
+  if (options.isMockFall) {
+    lines[0] = `${MOCK_FALL_MESSAGE_PREFIX} ${lines[0]}`;
+  }
   const content = lines.join("\n");
   if (content.length > DISCORD_CONTENT_MAX) {
     throw new Error(`모의 119 메시지가 ${DISCORD_CONTENT_MAX}자를 넘습니다`);

@@ -63,7 +63,8 @@ function busyDayIncidents(date: string) {
     displayNo: `${TYPE_PREFIX[type]}-${date.replaceAll("-", "")}-${String(i + 1).padStart(4, "0")}`,
     type,
     outcome,
-    reportId: null,
+    // 첫 사건만 사건 보고서가 있는 것으로 둡니다(시연 mock). 나머지는 사건 보고서 생성(#159) 전이라 `null`.
+    reportId: i === 0 ? REPORT_ID(5) : null,
     detectedAt: `${date}T${time}:00+09:00`,
     status,
     handling,

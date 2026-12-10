@@ -355,6 +355,8 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     displayNo: string;
     detectedAt: Date;
     traceId: string;
+    /** 관리자 모의 낙상 사건이면 메시지 첫머리에 `[모의 낙상]`을 붙입니다(06장 8-7, #415). */
+    isMockFall: boolean;
   }
 
   /**
@@ -399,6 +401,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       displayNo: incident.displayNo,
       detectedAt: incident.detectedAt,
       traceId: incident.traceId,
+      isMockFall: incident.mockFallScenario !== null,
     };
   }
 
@@ -420,14 +423,17 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     let attempts = 0;
     for (;;) {
       // 메시지에는 사건 번호와 재전송 횟수를 넣어, 응답을 못 받았는데 올라간 메시지도 같은 신고임을 알 수 있게 합니다(중복 방지).
-      const content = renderMock119Message({
-        kind: "ACCEPT",
-        displayNo: claimed.displayNo,
-        trigger: claimed.trigger,
-        detectedAt: claimed.detectedAt,
-        retryCount: claimed.firstResend + attempts,
-        adminLink,
-      });
+      const content = renderMock119Message(
+        {
+          kind: "ACCEPT",
+          displayNo: claimed.displayNo,
+          trigger: claimed.trigger,
+          detectedAt: claimed.detectedAt,
+          retryCount: claimed.firstResend + attempts,
+          adminLink,
+        },
+        { isMockFall: claimed.isMockFall },
+      );
       let result: Mock119SendResult;
       try {
         result = await transport.send(content);

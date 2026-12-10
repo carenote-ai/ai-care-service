@@ -14,7 +14,13 @@ import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js
 import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
 import { userRoutes } from "./users/users.routes.js";
+import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
+import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
+import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
+import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
+import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
+import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
 
@@ -26,6 +32,10 @@ export interface BuildAppOptions {
   deviceEvents?: DeviceEventsDeps;
   /** 로그인·토큰·`GET /users/me`(#82)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   auth?: AuthDeps;
+  /** 담당자 가입 신청·승인·반려·재신청(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
+  signup?: SignupRoutesDeps;
+  /** 기관 목록 `GET /agencies`(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  agencies?: AgencyRoutesDeps;
   /** 대상자·담당자 배정(#90)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   recipients?: RecipientRoutesDeps;
   /** 사건 목록·상세·좌표·열람 연장(#130). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
@@ -42,6 +52,12 @@ export interface BuildAppOptions {
   documents?: DocumentRoutesDeps;
   /** 안부확인 정의·저장·조회·수정·취소(#114)와 추출 결과 확인 완료(#152). 없으면 그 경로를 등록하지 않습니다. */
   visitLogs?: VisitLogRoutesDeps;
+  /** 관리자 모의 낙상(#415). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 스위치가 꺼져 있어도 경로는 열고 403으로 답합니다. */
+  mockFalls?: MockFallRoutesDeps;
+  /** 기기 등록 코드(QR)·기기 목록·위치 라벨 수정·토큰 폐기(#94). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  deviceManagement?: DeviceManagementRoutesDeps;
+  /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  settings?: SettingsRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -94,6 +110,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.auth) {
         await v1.register(authRoutes(options.auth));
         await v1.register(userRoutes(options.auth));
+        await v1.register(auditLogRoutes(options.auth));
+      }
+      if (options.signup) {
+        await v1.register(signupRoutes(options.signup));
+      }
+      if (options.agencies) {
+        await v1.register(agencyRoutes(options.agencies));
       }
       if (options.recipients) {
         await v1.register(recipientRoutes(options.recipients));
@@ -118,6 +141,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.visitLogs) {
         await v1.register(visitLogRoutes(options.visitLogs));
+      }
+      if (options.mockFalls) {
+        await v1.register(mockFallRoutes(options.mockFalls));
+      }
+      if (options.deviceManagement) {
+        await v1.register(deviceManagementRoutes(options.deviceManagement));
+      }
+      if (options.settings) {
+        await v1.register(settingsRoutes(options.settings));
       }
       if (realtime) {
         await v1.register(realtimeRoutes(realtime.gateway));

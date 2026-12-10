@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { HEADERS } from "../common.js";
 import { ERRORS } from "../errors/index.js";
-import { EmergencyBandResponse, NotificationEventRequest, NotificationEventResponse } from "./index.js";
+import { DlqResult, EmergencyBandResponse, FailedNotificationListItem, FailedNotificationListQuery, NotificationEventRequest, NotificationEventResponse } from "./index.js";
 
 const at = "2026-12-08T14:32:44+09:00";
 
@@ -71,5 +71,51 @@ describe("`ackToken` 헤더와 오류 코드", () => {
 
   it("`ackToken`이 맞지 않으면 기존 401 `AUTH_TOKEN_INVALID`를 쓴다 (새 오류 코드를 만들지 않는다)", () => {
     expect(ERRORS.AUTH_TOKEN_INVALID.httpStatus).toBe(401);
+  });
+});
+
+describe("관리자 발송 실패 이력 (F-ADM-02, `AD-062`)", () => {
+  const item = {
+    id: randomUUID(),
+    failedAt: at,
+    type: "INCIDENT_STEP",
+    channel: "EMERGENCY",
+    incident: { id: randomUUID(), displayNo: "FALL-20261208-0003", isTest: false },
+    step: 1,
+    receiver: { id: randomUUID(), name: "가상담당자01", role: "CARE_WORKER" },
+    failReason: "UNREGISTERED",
+    retryCount: 3,
+    dlqResult: "ADVANCED",
+  };
+
+  it("쿼리는 `status=FAILED`가 있어야 하고 커서 방식이다", () => {
+    expect(FailedNotificationListQuery.parse({ status: "FAILED" })).toEqual({ status: "FAILED", limit: 20 });
+    expect(FailedNotificationListQuery.safeParse({}).success).toBe(false);
+    expect(FailedNotificationListQuery.safeParse({ status: "SENT" }).success).toBe(false);
+    expect(FailedNotificationListQuery.safeParse({ status: "FAILED", limit: "101" }).success).toBe(false);
+  });
+
+  it("한 줄에 시각·사건·단계·수신자·실패 사유·재시도 횟수·DLQ 처리 결과가 있다", () => {
+    expect(FailedNotificationListItem.parse(item)).toEqual(item);
+    expect(Object.keys(FailedNotificationListItem.shape).sort()).toEqual(
+      ["channel", "dlqResult", "failReason", "failedAt", "id", "incident", "receiver", "retryCount", "step", "type"].sort(),
+    );
+  });
+
+  it("알림 제목·본문·전화번호·토큰 칸은 형식에 없고, 수신자는 이름과 역할만이다", () => {
+    const keys = Object.keys(FailedNotificationListItem.shape);
+    for (const forbidden of ["title", "body", "phone", "ackToken", "ackTokenHash", "pushToken"]) expect(keys).not.toContain(forbidden);
+    expect(Object.keys(FailedNotificationListItem.shape.receiver.unwrap().shape).sort()).toEqual(["id", "name", "role"]);
+  });
+
+  it("사건에 딸리지 않은 알림·대상자 폰 알림·DLQ 처리 전은 `null`이다", () => {
+    const parsed = FailedNotificationListItem.parse({ ...item, incident: null, step: null, receiver: null, failReason: null, dlqResult: null });
+    expect(parsed.incident).toBeNull();
+    expect(parsed.dlqResult).toBeNull();
+  });
+
+  it("DLQ 처리 결과는 세 가지다 (07장 4-5, 부록 B 177번)", () => {
+    expect(DlqResult.options).toEqual(["ADVANCED", "ALREADY_ADVANCED", "STALE_HELD"]);
+    expect(FailedNotificationListItem.safeParse({ ...item, dlqResult: "RETRIED" }).success).toBe(false);
   });
 });

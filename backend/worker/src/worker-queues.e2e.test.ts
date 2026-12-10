@@ -16,9 +16,10 @@ import { createEnvelope, startOutboxRuntime, type OutboxRuntime } from "@ai-care
 // SQS는 이 파일의 가짜 서버(AWS JSON 프로토콜)이고, 받은 요청을 모두 기록합니다.
 
 const WORKER_DIR = fileURLToPath(new URL("..", import.meta.url));
-const TSX = fileURLToPath(new URL("../node_modules/.bin/tsx", import.meta.url));
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const START_TIMEOUT_MS = 20_000;
+// 자식 프로세스를 여러 번 띄우는 시험용. Windows는 node·tsx 기동이 느려 vitest 기본(5초)을 넘길 수 있다.
+const SPAWN_TEST_TIMEOUT_MS = 60_000;
 
 interface SqsCall {
   action: string;
@@ -113,6 +114,17 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/**
+ * 종료 신호(SIGTERM) 뒤 종료 코드가 0인지 확인합니다.
+ * Windows의 SIGTERM은 강제 종료라 `main.ts`의 종료 처리기가 불리지 않고 `code: null`로 끝남. 정상 종료 확인은 Linux·macOS에서 함.
+ */
+function expectGracefulExit(code: number | null): void {
+  if (process.platform === "win32") {
+    return;
+  }
+  expect(code).toBe(0);
+}
+
 interface RunningWorker {
   child: ChildProcess;
   port: number;
@@ -126,7 +138,7 @@ interface RunningWorker {
 async function startWorker(env: Record<string, string>): Promise<RunningWorker> {
   const port = await freePort();
   const output: string[] = [];
-  const child = spawn(TSX, ["src/main.ts"], {
+  const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
     cwd: WORKER_DIR,
     env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", WORKER_PORT: String(port), LOG_LEVEL: "debug", ...env },
     stdio: ["ignore", "pipe", "pipe"],
@@ -214,7 +226,7 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
     expect(new Set(sqs.calls.map((c) => c.queueUrl))).toEqual(new Set([reportUrl()]));
     expect(sqs.calls.filter((c) => c.queueUrl === emergencyUrl())).toHaveLength(0);
     expect(running.output.join("")).toContain("정기 워커 시작");
-    expect(await running.stop()).toBe(0);
+    expectGracefulExit(await running.stop());
   });
 
   it("긴급 큐 주소가 없거나 빈 값이어도 켜지고 /health가 200이다", async () => {
@@ -223,10 +235,10 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
       worker = await startWorker({ ...env, ...(emergency === undefined ? {} : { SQS_EMERGENCY_QUEUE_URL: emergency }), DB_URL: "postgres://nobody:nothing@127.0.0.1:9/none" });
       const running = worker;
       expect(await waitFor(async () => ((await healthStatus(running.port)) === 200 ? 200 : undefined), "/health 200", running)).toBe(200);
-      expect(await running.stop()).toBe(0);
+      expectGracefulExit(await running.stop());
       worker = undefined;
     }
-  });
+  }, SPAWN_TEST_TIMEOUT_MS);
 
   it("보고서 소비자를 켜지 못하면 켜지지 않고, 이유(버킷 없음·S3 설정 틀림)를 나눠 남긴다", async () => {
     const cases = [
@@ -240,7 +252,7 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
       expect(errorLine).toContain(key);
       worker = undefined;
     }
-  });
+  }, SPAWN_TEST_TIMEOUT_MS);
 
   it("알 수 없는 값이면 키 이름과 허용값을 남기고 켜지지 않는다", async () => {
     worker = await startWorker({ ...baseEnv(), WORKER_QUEUES: "foo", DB_URL: "postgres://nobody:nothing@127.0.0.1:9/none" });
@@ -306,7 +318,7 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
       }
       expect(sqs.calls.filter((c) => c.action === "DeleteMessage").map((c) => c.queueUrl)).toEqual([reportUrl()]);
       expect(sqs.calls.filter((c) => c.queueUrl === emergencyUrl())).toHaveLength(0);
-      expect(await running.stop()).toBe(0);
+      expectGracefulExit(await running.stop());
     });
   });
 });

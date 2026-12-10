@@ -10,6 +10,7 @@ shopt -s nullglob
 for f in "$dir"/manifests/*/base/kustomization.yaml; do
   grep -qx "  - name: $svc" "$f" || continue
   # images 항목 형식(- name / newName / newTag)을 그대로 따름: 그 name 다음 첫 newTag 만 바꿈
-  sed -i.bak "/^  - name: $svc\$/,/newTag:/ s/^\(    newTag: \).*/\1$tag/" "$f" && rm -f "$f.bak"
+  # 따옴표로 감쌈: 2007214303e7 처럼 숫자+e 하나인 SHA 는 YAML 이 지수 숫자로 읽어 kustomize 가 실패함(12/9)
+  sed -i.bak "/^  - name: $svc\$/,/newTag:/ s/^\(    newTag: \).*/\1\"$tag\"/" "$f" && rm -f "$f.bak"
   echo "${f#"$dir"/}"
 done

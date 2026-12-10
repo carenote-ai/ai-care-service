@@ -33,11 +33,14 @@ const SPECS = {
   RECIPIENT_ADDRESS_VIEWED: { group: "대상자", targetType: "RECIPIENT" },
   RECIPIENT_PHONE_REGISTERED: { group: "대상자", targetType: "RECIPIENT" },
   RECIPIENT_PHONE_DISCONNECTED: { group: "대상자", targetType: "RECIPIENT" },
-  // 안부확인 기록 수정·취소(F-VLOG-02 6·7번 "고친 내용은 감사 로그에 남깁니다"). 명세 F-OPS-05 표에 없어 [제안]으로 더했습니다(이슈 #114 PR 본문).
+  // 안부확인 기록 수정·취소(F-VLOG-02 6·7번, F-VLOG-04·05. "고친 내용은 감사 로그에 남깁니다"는 6번에만 있음). 명세에는 부록 B 279번([제안])으로 올라 있습니다(이슈 #114).
   // 대상 종류에 안부확인이 없어 대상은 대상자이고, 기록 ID와 바꾼 칸 이름은 `detail`에 넣습니다(값은 넣지 않음).
   VISIT_LOG_EDITED: { group: "대상자", targetType: "RECIPIENT" },
   VISIT_LOG_CANCELLED: { group: "대상자", targetType: "RECIPIENT" },
   // 기기
+  // 등록 코드(QR) 발급(F-DEV-01, 이슈 #94). 명세 F-OPS-05 표에 이름이 없는 `[제안]`입니다. 아직 기기가 없으므로 대상은 대상자이고,
+  // 코드 ID와 위치 라벨만 `detail`에 넣습니다(코드·해시·표시 이름은 넣지 않음).
+  DEVICE_REGISTRATION_CODE_ISSUED: { group: "기기", targetType: "RECIPIENT" },
   DEVICE_REGISTERED: { group: "기기", targetType: "DEVICE" },
   DEVICE_TOKEN_REVOKED: { group: "기기", targetType: "DEVICE" },
   DEVICE_EVENT_TOO_OLD: { group: "기기", targetType: "DEVICE" },
@@ -45,7 +48,7 @@ const SPECS = {
   // 재확인 좌표의 반복 거부(F-DET-07, 보안 이벤트). 이름은 [제안]이라 팀 확인 전입니다 (#101).
   DEVICE_RECHECK_REJECTED: { group: "기기", targetType: "DEVICE" },
   // 사건
-  // 조치 저장은 감사 로그 저장이 실패해도 막지 않고 비상 기록을 남깁니다(이슈 #108 할 일 8). 명세 02 F-OPS-05는 비상 기록 동작을 넷으로 적고 있어 PR 본문에 적었습니다.
+  // 조치 저장은 감사 로그 저장이 실패해도 막지 않고 비상 기록을 남깁니다(이슈 #108 할 일 8). 명세 02 F-OPS-05와 부록 B 261번도 12/10에 이 다섯으로 맞췄습니다(이슈 #445).
   INCIDENT_ACTION_RECORDED: { group: "사건", targetType: "INCIDENT", emergencyFallback: true },
   INCIDENT_RESULT_CLASSIFIED: { group: "사건", targetType: "INCIDENT" },
   EMERGENCY_CALL_REPORTED: { group: "사건", targetType: "INCIDENT" },
@@ -67,12 +70,14 @@ const SPECS = {
   ADMIN_REPORT_VIEWED: { group: "관리자", targetType: "REPORT" },
   ADMIN_VISIT_LOG_VIEWED: { group: "관리자", targetType: "RECIPIENT" },
   ADMIN_SETTINGS_VIEWED: { group: "관리자", targetType: "SETTINGS" },
+  // 관리자 모의 낙상(F-ADM-05, 부록 B 298번, #415). 대상은 고른 기기이고 `detail`은 `scenario`, `incidentId`(만들었을 때만), `traceId`, `reason`(거부 때 오류 코드)만.
+  ADMIN_MOCK_FALL_TRIGGERED: { group: "관리자", targetType: "DEVICE" },
 } as const satisfies Record<string, ActionSpec>;
 
 export const AUDIT_ACTIONS = Object.keys(SPECS) as AuditAction[];
 export type AuditAction = keyof typeof SPECS;
 
-/** 비상 기록을 쓸 수 있는 동작(사건 대응 화면의 주소·전화번호·실시간 열람, 자동 신고의 주소 복호화). */
+/** 비상 기록을 쓸 수 있는 동작(사건 대응 화면의 주소·전화번호·실시간 열람, 자동 신고의 주소 복호화, 조치 저장). */
 export type EmergencyAuditAction = {
   [A in AuditAction]: (typeof SPECS)[A] extends { emergencyFallback: true } ? A : never;
 }[AuditAction];

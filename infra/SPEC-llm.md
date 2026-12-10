@@ -15,7 +15,7 @@
 |---|---|
 | Bedrock 모델 | 서울에서 `apac.amazon.nova-lite-v1:0`, `global.anthropic.claude-haiku-4-5-20251001-v1:0`, `global.anthropic.claude-haiku-5-5` 추론 프로필 ACTIVE. `amazon.titan-embed-text-v2:0` AUTHORIZED |
 | IAM | Pod Identity 역할 `litellm`: Nova Lite·Claude Haiku(교차 리전), Titan V2(서울) 호출만 허용(persistent `iam.tf`). `worker-regular`·`report-cronjob`·`vllm` 연결도 있음(tf-ephemeral `pod_identity.tf`) |
-| Secrets Manager | `litellm/master-key` 보관함만 있음(값 없음). `litellm/db`·`litellm/salt-key` 보관함은 없음(persistent 추가 필요) |
+| Secrets Manager | `litellm/master-key`만 있었음(값 없음) → 12/9 `salt-key`·`db`·`worker-key` 추가(#414), 4개 모두 값 입력 |
 | 워커 코드 | 같은 `worker` 이미지. `WORKER_QUEUES=report`면 보고서 큐만 읽음(#357). LLM은 `LLM_PROVIDER`(비면 꺼짐, `mock`, 그 밖은 OpenAI 형식)·`LLM_BASE_URL`·`LLM_MODEL`·`LLM_API_KEY`(`packages/shared/src/documents/llm.ts`). `/chat/completions`는 코드가 붙임 |
 | 보고서 큐에 넣는 곳 | PDF 업로드 → `DOCUMENT_EXTRACT`(운영 동작). 일일 보고서 `REPORT_GENERATE`는 명세상 매일 10:00 정기 작업(F-RPT-01, F-OPS-04)이 넣지만 미개발(#153). 지금은 로컬 CLI(`report:generate`)뿐 |
 | 가명 처리 키 | `pseudonym/hmac-key` 보관함은 있지만 앱 코드가 아직 읽지 않음 → 이번 범위 밖 |
@@ -38,7 +38,7 @@
 | 가중치 업로드 (B단계) | k8s Job 1회 | Hugging Face에서 받아 S3 `models`에 올림(NAT 경유 약 수십 GB, 한 번만) |
 | LiteLLM DB | RDS 안 DB `litellm`, 계정 `litellm` | db-init Job에 Grafana(`grafana/db`)와 같은 방식으로 추가. LiteLLM이 시작할 때 자기 테이블을 만듦(Prisma 마이그레이션) |
 | 비밀 (`llm` ns) | ExternalSecret | `litellm/master-key`(관리용), `litellm/salt-key`(DB에 저장하는 자격 증명 암호화, **한 번 정하면 바꾸지 않음**), `litellm/db`(→ `DATABASE_URL`) |
-| 워커용 가상 키 | LiteLLM이 발급 | 마스터 키로 `report` 모델만 쓸 수 있는 키를 발급 → Secrets Manager `litellm/worker-key`에 저장 → `app` ns의 `LLM_API_KEY`. RAG는 별도 키 |
+| 워커용 가상 키 | LiteLLM이 발급 | 마스터 키로 `report`·`report-fallback`만 쓸 수 있는 키를 발급(키가 `report-fallback`을 허용하지 않으면 대체로 넘어가지 않음, 12/9 로컬 확인) → Secrets Manager `litellm/worker-key`에 저장 → `app` ns의 `LLM_API_KEY`. RAG는 별도 키 |
 
 ### 모델 목록 (LiteLLM `model_list`)
 
@@ -56,7 +56,7 @@
 Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **실제로 답한 모델**을 남깁니다(결정 002 "보고서에 실제로 생성한 모델 이름을 기록").
 
 - 지금 앱은 `model_name`(`visits`·`reports`)에 설정값 `LLM_MODEL`을 넣습니다(`packages/shared/src/documents/llm.ts`의 `modelName: options.model`). 별칭 `report`를 쓰면 모두 `report`로 남아 구분되지 않습니다 → 앱이 응답의 `model`을 저장하도록 풀스택에 요청(#412)
-- 인프라: LiteLLM 응답의 `model`에 실제 모델(vLLM 모델 이름 또는 Bedrock 모델 ID)이 오는지 구축 때 확인. LiteLLM DB의 호출 기록(모델·토큰·지연)은 교차 확인용
+- 인프라(12/9 확인): 응답 **본문 `model`은 별칭 `report` 그대로**이고, 실제 모델은 **응답 헤더 `x-litellm-model-name`**(예: `bedrock/apac.amazon.nova-lite-v1:0`), 대체로 넘어갔는지는 `x-litellm-attempted-fallbacks`에 옵니다. #412를 헤더 기준으로 고침. LiteLLM DB의 호출 기록(모델·토큰·지연)은 교차 확인용
 - 비교 방법: 같은 평가 세트(`eval/`, `pnpm eval:documents`)를 GPU를 켠 상태(vLLM)와 끈 상태(Nova Lite)로 한 번씩 돌려 필드별 일치율을 비교
 
 ### 환경변수 (`worker-regular`)
@@ -73,12 +73,12 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 
 ## 작업 순서
 
-1. persistent: 보관함 `litellm/db`·`litellm/salt-key`·`litellm/worker-key` 추가 PR → (사용자) apply, 값 입력(`master-key`는 `sk-` + `openssl rand -hex 32`, `salt-key`·`db`는 `openssl rand -hex 32`)
-1-1. db-init에 `litellm` DB·계정 추가(ai-care-deploy), 병합 뒤 Job 성공 확인
-2. `ai-care-deploy`: `manifests/litellm/base`(Deployment·Service·ConfigMap·ExternalSecret·SA) + `apps/services/litellm.yaml`, 서버 dry-run 후 PR
-3. 병합 뒤 클러스터 안에서 `report`·`embedding` 호출 1회씩 확인, 워커용 가상 키 발급 → (사용자) `litellm/worker-key`에 저장
-4. `ai-care-deploy`: `manifests/worker-regular/base` + 앱, PR
-5. 병합 뒤 PDF 1건 업로드로 문서 추출이 LLM으로 끝나는지 확인 (A단계 끝)
+1. ✅ (12/9, #414) persistent: 보관함 `litellm/db`·`litellm/salt-key`·`litellm/worker-key` 추가 PR → (사용자) apply, 값 입력(`master-key`는 `sk-` + `openssl rand -hex 32`, `salt-key`·`db`는 `openssl rand -hex 32`)
+1-1. ✅ (12/9, deploy#24) db-init에 `litellm` DB·계정 추가(ai-care-deploy), 병합 뒤 Job 성공 확인
+2. ✅ (12/9, deploy#25·#26·#27, 이미지는 ECR `ai-care/litellm` #421) `ai-care-deploy`: `manifests/litellm/base`(Deployment·Service·ConfigMap·ExternalSecret·SA) + `apps/services/litellm.yaml`, 서버 dry-run 후 PR
+3. ✅ (12/9) 병합 뒤 클러스터 안에서 `report`·`embedding` 호출 1회씩 확인, 워커용 가상 키 발급 → (사용자) `litellm/worker-key`에 저장
+4. ✅ (12/9, deploy#29) `ai-care-deploy`: `manifests/worker-regular/base` + 앱, PR
+5. (12/9 범위 조정) `worker-regular` Pod 안에서 운영 환경변수로 `report` 200·`embedding` 403 확인으로 인프라 연동 확인 끝. PDF 업로드부터 추출까지는 풀스택이 업무 흐름(#153)을 정한 뒤 확인. 원래 내용: 병합 뒤 PDF 1건 업로드로 문서 추출이 LLM으로 끝나는지 확인 (A단계 끝)
 6. NVIDIA device plugin 앱, vLLM 이미지 ECR 복사, 가중치 업로드 Job
 7. (사용자) GPU 노드 1대로 올림 → vLLM 앱 배포, LiteLLM 1순위에 vLLM 추가. 시험이 끝나면 (사용자) 0대로 내림
 8. 보고서 1건을 vLLM으로 생성, GPU를 내렸을 때 Nova Lite로 넘어가는지 확인 (B단계 끝)
@@ -86,22 +86,22 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 
 ## 완료 조건
 
-- [ ] `litellm`·`worker-regular` 앱 Synced/Healthy, 재시작 0, LiteLLM 2개가 서로 다른 노드에 있음
-- [ ] 클러스터 안에서 `report` 호출이 Nova Lite 응답을 돌려줌. 기본을 막으면 Haiku로 넘어감(1회 확인)
-- [ ] `embedding` 호출이 1024차원 벡터를 돌려줌
-- [ ] LiteLLM DB에 호출 기록이 남고, 워커용 가상 키로는 `embedding` 등 허용하지 않은 모델을 부를 수 없음
+- [x] `litellm`·`worker-regular` 앱 Synced/Healthy, 재시작 0, LiteLLM 2개가 서로 다른 노드에 있음(12/9. 롤아웃 때 한 노드로 모여 `matchLabelKeys: [pod-template-hash]` 추가, deploy#27)
+- [x] 클러스터 안에서 `report` 호출이 Nova Lite 응답을 돌려줌(12/9). 기본을 막으면 Haiku로 넘어감: 운영에서 강제 실패 시험 파라미터는 위험 설정이라 켜지 않음. `report-fallback` 직접 호출 200 + 로컬에서 대체 시도 로그로 갈음
+- [x] `embedding` 호출이 1024차원 벡터를 돌려줌(12/9)
+- [ ] LiteLLM DB에 호출 기록이 남고, 워커용 가상 키로는 `embedding` 등 허용하지 않은 모델을 부를 수 없음(403은 12/9 확인, DB 호출 기록은 미확인)
 - [ ] 클러스터를 지웠다 다시 만들어도 가상 키가 그대로 동작(DB·salt key 유지)
-- [ ] `worker-regular` 시작 로그에 `LLM_PROVIDER` 경고가 없음
+- [x] `worker-regular` 시작 로그에 `LLM_PROVIDER` 경고가 없음(12/9)
 - [ ] 보고서 큐에 메시지를 쌓으면 `worker-regular`가 2대 이상으로 늘고, 비면 1대로 돌아옴(Pending이면 기록)
 - [ ] 운영에서 PDF 1건 업로드 → 추출 결과가 `FAILED`가 아님
 - [ ] 다음 날 아침 원복에 포함돼 정상(앱 wave 순서로 LiteLLM이 워커보다 먼저)
 - [ ] (B) GPU 노드에서 `nvidia.com/gpu: 1`이 잡히고 vLLM이 Ready, `report` 호출이 vLLM 모델 이름으로 응답
 - [ ] (B) GPU 노드를 0대로 내리면 `report` 호출이 Nova Lite로 넘어감
 - [ ] (B) GPU 비용이 `budget=gpu` 태그로 따로 집계됨
-- [ ] LiteLLM 응답의 `model`이 실제로 답한 모델을 가리킴(기본·대체 각 1회 확인)
+- [x] 실제로 답한 모델 확인(기본·대체 각 1회, 12/9): 본문 `model`이 아니라 헤더 `x-litellm-model-name`
 - [ ] (B, 앱 반영 뒤) 평가 세트를 vLLM·Nova Lite로 한 번씩 돌려 `model_name`으로 구분된 결과와 일치율을 이 스펙에 기록
 - [ ] (B) Qwen3.5 9B 로딩 때 GPU·호스트 메모리 실측값과 쓴 설정(`max-model-len`, 양자화 여부)을 이 스펙에 기록
-- [ ] LiteLLM은 `llm`·`app` 네임스페이스 밖에서 부를 수 없음(NetworkPolicy 또는 확인 기록)
+- [x] LiteLLM은 `llm`·`app` 네임스페이스 밖에서 부를 수 없음(확인 기록, 12/9): VPC CNI 네트워크 정책이 꺼져 있어(`enable-network-policy-controller=false`) NetworkPolicy는 적용되지 않음. 대신 모든 호출에 마스터 키나 가상 키가 필요해 키 없는 호출은 401
 
 ## 경계
 
@@ -122,6 +122,7 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 
 ## 위험
 
+- **ECR 이미지 인덱스 수명 주기(12/9):** LiteLLM을 인덱스째 복사해 플랫폼별 매니페스트가 태그 없음 → 1일 뒤 삭제될 수 있음. amd64 매니페스트에 `v1.108.28-amd64` 태그를 붙이고 그 digest를 씀(deploy#30). vLLM 이미지도 같은 방식으로 복사
 - **서울 g5 용량 부족(InsufficientInstanceCapacity):** 그동안은 LiteLLM이 Bedrock으로 넘기므로 서비스는 멈추지 않습니다. 오래 이어지면 버지니아 GPU를 검토합니다. 그때는 클러스터 밖 별도 구성이 되고, 보고서(건강 정보)가 국외로 나가므로 보안팀 확인이 먼저입니다
 - **LiteLLM 시작이 DB에 묶임:** 아침 원복 때 db-init(wave)보다 먼저 뜨면 재시작을 반복하다 DB가 준비되면 풀립니다. 앱 wave를 db-init 뒤로 둡니다. `readOnlyRootFilesystem`에서 Prisma가 동작하는지 구축 때 확인합니다
 - **app 노드 CPU 여유:** 남은 CPU 요청 약 1.2 vCPU를 LiteLLM 2대·정기 워커 1~3대가 나눠 씁니다. 워커가 3대로 늘면 Pending이 날 가능성이 높습니다. 구축 때 실제 사용량을 보고 요청값을 줄이거나, app 노드를 늘리는 것(비용, 사용자 결정)을 검토합니다

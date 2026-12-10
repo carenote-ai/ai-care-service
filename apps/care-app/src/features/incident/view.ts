@@ -66,7 +66,7 @@ export function genderLabel(gender: string): string {
  */
 export function call119Badge(emergencyCall: { isAccepted: boolean } | null | undefined): string | null {
   if (emergencyCall === null || emergencyCall === undefined) return null;
-  return emergencyCall.isAccepted ? "119 신고됨" : CALL119_NOT_ACCEPTED_LABEL;
+  return emergencyCall.isAccepted ? CALL119_ACCEPTED_LABEL : CALL119_NOT_ACCEPTED_LABEL;
 }
 
 /**
@@ -86,12 +86,15 @@ export function isCall119Settled(detail: Pick<IncidentDetail, "emergencyCall">):
 export function stepLabel(detail: IncidentDetail): string | null {
   const call119 = call119Badge(detail.emergencyCall);
   if (call119 !== null) return call119;
-  if (detail.status === "ESCALATED_119") return "119 신고됨";
+  if (detail.status === "ESCALATED_119") return CALL119_ACCEPTED_LABEL;
   if (detail.status === "NOTIFYING_1ST") return "1차";
   if (detail.status === "NOTIFYING_2ND") return "2차";
   if (detail.status === "RECOVERY_PENDING") return detail.chain.step === 2 ? "2차" : "1차";
   return null;
 }
+
+/** 119 배지 글자 가운데 접수가 확인됐을 때(또는 접수 기록이 없는 `ESCALATED_119`)의 글자. 목록 줄의 상태 글자도 이 상수를 씁니다(#392). */
+export const CALL119_ACCEPTED_LABEL = "119 신고됨";
 
 /** 119 배지 글자 가운데 접수가 확인되지 않았을 때의 글자. 목록 배지처럼 두 화면 모두 `danger`로 보입니다. */
 const CALL119_NOT_ACCEPTED_LABEL = "119 접수 확인 필요";

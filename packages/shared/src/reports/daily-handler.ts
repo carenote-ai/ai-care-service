@@ -94,7 +94,15 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
         isTest: incidents.isTest,
       })
       .from(incidents)
-      .where(and(eq(incidents.recipientId, recipientId), gte(incidents.detectedAt, dayStart), lt(incidents.detectedAt, new Date(dayStart.getTime() + DAY_MS))))
+      .where(
+        and(
+          eq(incidents.recipientId, recipientId),
+          gte(incidents.detectedAt, dayStart),
+          lt(incidents.detectedAt, new Date(dayStart.getTime() + DAY_MS)),
+          // 관리자 모의 낙상(F-ADM-05)으로 만든 사건은 실제 대상자에게 일어난 일이 아니라 넣지 않고 "사건"으로도 세지 않습니다(명세 04 F-RPT-01, 부록 B 296번).
+          isNull(incidents.mockFallScenario),
+        ),
+      )
       .orderBy(asc(incidents.detectedAt));
     // 활동 요약은 1시간 묶음이라 전날 23시대에 시작해 그날 0시를 넘는 묶음도 읽고, 그날 안의 1분만 셉니다(`summarizeActivity`).
     // 폐기된 기기의 묶음도 그날 기록이므로 셉니다.

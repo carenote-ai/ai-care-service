@@ -11,6 +11,8 @@ export interface DuplicateChoiceProps {
   incoming: SummaryInput;
   /** 고른 값으로 다시 보내는 중 */
   busy: boolean;
+  /** 고른 값으로 다시 보냈는데 실패했을 때의 오류 문구(공통 오류 메시지 그대로). 창을 닫지 않고 창 안에 보이며, 다시 고르거나 닫을 수 있습니다. */
+  error?: string | null;
   onChoose: (resolution: DuplicateResolution) => void;
   /** 고르지 않고 닫기(저장하지 않고 폼으로 돌아감) */
   onClose: () => void;
@@ -26,7 +28,7 @@ const CHOICES: ReadonlyArray<{ resolution: DuplicateResolution; label: string; v
  * CW-021 중복 기록 선택 (창). 같은 대상자·같은 날짜의 확정 기록과 새 기록을 나란히 보이고 셋 중 하나를 고릅니다(명세 04 F-VLOG-05, 05장 `CW-021`).
  * 폼 저장(`CW-020`)과 추출 결과 확인 완료(`CW-031`)가 함께 씁니다. 모바일 폭에서도 나란히 보이도록 항목·기존·새 세 열의 표로 보입니다.
  */
-export function DuplicateChoice({ open, existingVisitLogId, incoming, busy, onChoose, onClose }: DuplicateChoiceProps) {
+export function DuplicateChoice({ open, existingVisitLogId, incoming, busy, error = null, onChoose, onClose }: DuplicateChoiceProps) {
   const existing = useVisitLog(open ? existingVisitLogId : null);
   const incomingRows = summaryRows(incoming);
   const existingRows = existing.data ? summaryRows({ fields: existing.data.fields as Record<string, unknown>, source: existing.data.source }) : null;
@@ -67,6 +69,11 @@ export function DuplicateChoice({ open, existingVisitLogId, incoming, busy, onCh
             </tbody>
           </table>
         )}
+        {error ? (
+          <Alert tone="danger" title="저장하지 못했습니다">
+            {error}
+          </Alert>
+        ) : null}
         <div className="flex flex-col gap-2" role="group" aria-label="고르기">
           {CHOICES.map((choice) => (
             <Button key={choice.resolution} block variant={choice.variant} size="medium" disabled={busy} onClick={() => onChoose(choice.resolution)}>

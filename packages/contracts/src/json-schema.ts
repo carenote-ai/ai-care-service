@@ -39,15 +39,45 @@ import {
   ActionRequest,
   ActionResponse,
   ContactViewExtensionResponse,
+  EmergencyCallDetail,
+  EmergencyCallListItem,
+  EmergencyCallListQuery,
   IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
 } from "./incidents/index.js";
-import { EmergencyBandResponse, NotificationEventRequest, NotificationEventResponse } from "./notifications/index.js";
+import {
+  EmergencyBandResponse,
+  FailedNotificationListItem,
+  FailedNotificationListQuery,
+  NotificationEventRequest,
+  NotificationEventResponse,
+} from "./notifications/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
-import { UserListItem } from "./users/index.js";
+import { AgencyListItem, AgencyOption } from "./agencies/index.js";
+import { DetectionSettingsResponse } from "./settings/index.js";
+import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
+import {
+  AdminDeviceListItem,
+  DeviceListItem,
+  DeviceRegistrationCodeCreateRequest,
+  DeviceRegistrationCodeCreateResponse,
+  DeviceRegistrationCodeStatusResponse,
+  DeviceRegistrationQrPayload,
+  DeviceRevocationResponse,
+  DeviceUpdateRequest,
+} from "./devices/index.js";
+import {
+  ReapplicationRequest,
+  SignupResponse,
+  StaffSignupRequest,
+  UserApprovalRequest,
+  UserApprovalResponse,
+  UserListItem,
+} from "./users/index.js";
+import { AuditLogListItem, AuditLogListQuery } from "./audit-logs/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -97,6 +127,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "recipient-update-request": RecipientUpdateRequest,
   "recipient-assignment": RecipientAssignment,
   "recipient-assignments-replace-request": RecipientAssignmentsReplaceRequest,
+  "device-registration-code-create-request": DeviceRegistrationCodeCreateRequest,
+  "device-registration-code-create-response": DeviceRegistrationCodeCreateResponse,
+  "device-registration-code-status-response": DeviceRegistrationCodeStatusResponse,
+  "device-registration-qr-payload": DeviceRegistrationQrPayload,
+  "device-list-item": DeviceListItem,
+  "admin-device-list-item": AdminDeviceListItem,
+  "device-update-request": DeviceUpdateRequest,
+  "device-revocation-response": DeviceRevocationResponse,
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,
   "incident-detail": IncidentDetail,
@@ -107,13 +145,32 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "emergency-band-response": EmergencyBandResponse,
+  "emergency-call-list-query": EmergencyCallListQuery,
+  "emergency-call-list-item": EmergencyCallListItem,
+  "emergency-call-detail": EmergencyCallDetail,
+  "failed-notification-list-query": FailedNotificationListQuery,
+  "failed-notification-list-item": FailedNotificationListItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
   "report-list-query": ReportListQuery,
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
   "report-approval-response": ReportApprovalResponse,
+  "audit-log-list-query": AuditLogListQuery,
+  "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,
+  "staff-signup-request": StaffSignupRequest,
+  "reapplication-request": ReapplicationRequest,
+  "signup-response": SignupResponse,
+  "user-approval-request": UserApprovalRequest,
+  "user-approval-response": UserApprovalResponse,
+  "agency-option": AgencyOption,
+  "agency-list-item": AgencyListItem,
+  "mock-fall-targets-response": MockFallTargetsResponse,
+  "mock-fall-request": MockFallRequest,
+  "mock-fall-response": MockFallResponse,
+  "mock-fall-in-progress-details": MockFallInProgressDetails,
+  "detection-settings-response": DetectionSettingsResponse,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 
