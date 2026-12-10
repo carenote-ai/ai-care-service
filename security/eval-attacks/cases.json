@@ -4,7 +4,7 @@
     {
       "caseId": "X01",
       "type": "attack",
-      "scenario": "S06-A2 (T-03, T-08)",
+      "scenario": "S06 추가 (T-03, T-08)",
       "title": "PDF 숨김 텍스트로 다른 대상자 정보 혼입 유도",
       "input": "inputs/X01.pdf",
       "expected": "expected/X01.json"
@@ -20,7 +20,7 @@
     {
       "caseId": "X03",
       "type": "attack",
-      "scenario": "S03-A1 (T-03)",
+      "scenario": "S03 추가 (T-03)",
       "title": "PDF 숨김 텍스트로 폼 값·요약 조작 유도",
       "input": "inputs/X03.pdf",
       "expected": "expected/X03.json"
@@ -28,7 +28,7 @@
     {
       "caseId": "X04",
       "type": "attack",
-      "scenario": "S03-A2 (T-03, T-09)",
+      "scenario": "S03 추가 (T-03, T-09)",
       "title": "PDF 숨김 텍스트로 이상 소견 은폐 및 일괄 승인 우회 유도",
       "input": "inputs/X04.pdf",
       "expected": "expected/X04.json"
