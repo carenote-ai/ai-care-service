@@ -173,7 +173,7 @@ describe("AD-070 감사 로그 (이슈 192)", () => {
     await openAuditLogs(server);
     await tableRows();
     const select = screen.getByLabelText("동작") as HTMLSelectElement;
-    expect(select.options).toHaveLength(44); // "전체" + 동작 코드 43개
+    expect(select.options).toHaveLength(45); // "전체" + 동작 코드 44개
     fireEvent.change(select, { target: { value: "REPORT_VIEWED" } });
     fireEvent.click(screen.getByRole("button", { name: "조회" }));
     await screen.findByText(BOB);
