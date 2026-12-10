@@ -283,6 +283,17 @@ export function createRealtimeGateway(deps: GatewayDeps) {
       }
       return;
     }
+    if (message.kind === "DEVICE_DISCONNECT") {
+      // 토큰을 폐기한 기기(#94): 사유를 알리고 바로 닫습니다. 이 서버에 붙어 있지 않으면 아무 일도 없습니다.
+      for (const deviceId of message.deviceIds) {
+        const conn = deviceConnections.get(deviceId);
+        if (conn) {
+          send(conn, "AUTH_RESULT", { isOk: false, reason: message.reason }, message.traceId);
+          close(conn, CLOSE.AUTH_FAILED, message.reason);
+        }
+      }
+      return;
+    }
     // INCIDENT_UPDATED: 이 서버에 붙은 사용자 연결 가운데, 접근 토큰이 유효하고 그 사건을 볼 권한이 있는 연결에만 보냅니다.
     const now = scheduler.now();
     const targets = [...connections].filter((c) => c.session?.kind === "USER" && c.session.expiresAtMs > now);
@@ -362,6 +373,18 @@ export function createRealtimeGateway(deps: GatewayDeps) {
           teardown(conn);
         },
       };
+    },
+
+    /**
+     * 토큰을 폐기한 기기의 열린 연결을 닫습니다(#94, #308 S7 덧붙임). 서버 여러 대 가운데 어디에 붙어 있든 닫히도록 Redis 채널로 알립니다.
+     * 발행에 실패하면 던집니다(부르는 쪽이 로그를 남김). 그 연결의 다음 좌표와 재연결은 토큰 확인에서 거부됩니다.
+     */
+    async disconnectDevices(deviceIds: readonly string[], traceId: string): Promise<void> {
+      if (deviceIds.length === 0) {
+        return;
+      }
+      const message: RealtimeBusMessage = { kind: "DEVICE_DISCONNECT", deviceIds: [...deviceIds], reason: "DEVICE_TOKEN_REVOKED", traceId };
+      await redis.publish(REALTIME_CHANNEL, JSON.stringify(message));
     },
 
     /** 연결을 모두 닫고 구독을 끝냅니다. */

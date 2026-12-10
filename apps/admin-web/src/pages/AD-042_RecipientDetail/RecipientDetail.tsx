@@ -8,14 +8,16 @@ import { summaryOf, type RecipientSummary } from "../../features/recipients/summ
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { AssignmentTab } from "./AssignmentTab.js";
+import { DeviceRegistrationQrDialog } from "../AD-043_DeviceRegistrationQr/DeviceRegistrationQrDialog.js";
 import { BasicInfoTab } from "./BasicInfoTab.js";
+import { DevicesTab } from "./DevicesTab.js";
 
-/** 탭 5개(명세 05장 9). 이 이슈(#91)는 기본 정보·배정만 만들고, 나머지는 `ownerIssue` 번호의 이슈가 채웁니다(보호자 #119, 기기 #94, 대상자 폰 #169). */
+/** 탭 5개(명세 05장 9). #91이 기본 정보·배정을, #94가 기기를 만들었고, 나머지는 `ownerIssue` 번호의 이슈가 채웁니다(보호자 #119, 대상자 폰 #169). */
 const TABS = [
   { key: "basic", label: "기본 정보" },
   { key: "assignments", label: "배정" },
   { key: "guardians", label: "보호자", ownerIssue: 119 },
-  { key: "devices", label: "기기", ownerIssue: 94 },
+  { key: "devices", label: "기기" },
   { key: "recipient-phone", label: "대상자 폰", ownerIssue: 169 },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -30,17 +32,23 @@ type Load =
   | { kind: "forbidden" }
   | { kind: "ready"; recipient: RecipientSummary; assignments: RecipientAssignment[] };
 
+export interface RecipientDetailProps {
+  /** `AD-043` 기기 등록 QR 창의 주소로 열렸을 때. 기기 탭을 보이고 그 위에 창을 띄웁니다(#94). */
+  registeringDevice?: boolean;
+}
+
 /**
  * `AD-042` 대상자 상세(명세 05장 9, 02 F-RCP-02·03, 이슈 #91 할 일 2~4).
  * 탭은 주소의 `?tab=`으로 고릅니다(새로 고침·뒤로 가기에도 그 탭). 상세 주소·전화번호·비상연락망·건강정보는 이 화면에 보이지 않습니다
  * (명세 01장 3. 관리자는 대상자 등록·수정 `AD-041`에서만 봄).
  */
-export function RecipientDetail() {
+export function RecipientDetail({ registeringDevice = false }: RecipientDetailProps = {}) {
   const { recipientId = "" } = useParams();
   const { api } = useServices();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = tabOf(params.get("tab"));
+  const tab = registeringDevice ? "devices" : tabOf(params.get("tab"));
+  const detailPath = generatePath(ROUTES.recipientDetail, { recipientId });
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [agencies, setAgencies] = useState<AgencyListItem[]>([]);
 
@@ -63,7 +71,9 @@ export function RecipientDetail() {
   }, [api, loadAll]);
 
   function selectTab(key: TabKey) {
-    setParams(key === "basic" ? {} : { tab: key }, { replace: true });
+    // 기기 등록 QR 주소에서 탭을 누르면 대상자 상세 주소로 돌아갑니다.
+    if (registeringDevice) navigate(key === "basic" ? detailPath : `${detailPath}?tab=${key}`, { replace: true });
+    else setParams(key === "basic" ? {} : { tab: key }, { replace: true });
   }
 
   if (load.kind !== "ready") {
@@ -132,12 +142,15 @@ export function RecipientDetail() {
         {tab === "assignments" ? (
           <AssignmentTab recipient={recipient} assignments={assignments} onSaved={(next) => setLoad({ ...load, assignments: next })} />
         ) : null}
+        {tab === "devices" ? <DevicesTab recipientId={recipient.id} onAddDevice={() => navigate(generatePath(ROUTES.deviceRegistration, { recipientId: recipient.id }))} /> : null}
         {"ownerIssue" in current ? (
           <Card title={current.label} titleAs="h2">
             <ListState state="empty" emptyMessage={`${current.label} 탭은 아직 준비 중입니다.`} />
           </Card>
         ) : null}
       </div>
+
+      {registeringDevice ? <DeviceRegistrationQrDialog recipientId={recipient.id} onClose={() => navigate(`${detailPath}?tab=devices`, { replace: true })} /> : null}
     </>
   );
 }

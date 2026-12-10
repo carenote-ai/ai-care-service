@@ -208,6 +208,16 @@ const app = await buildApp({
   mockFalls: env.AUTH_JWT_SECRET
     ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), logger }
     : undefined,
+  // 기기 등록 코드(QR)·기기 목록·토큰 폐기(#94). 로그인 서명 키가 있을 때만 엽니다. 폐기하면 그 기기의 열린 실시간 연결을 닫습니다.
+  deviceManagement: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        config,
+        logger,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        disconnectDevice: (deviceId, traceId) => realtime.gateway.disconnectDevices([deviceId], traceId),
+      }
+    : undefined,
 });
 
 async function shutdown(signal: string): Promise<void> {
