@@ -60,7 +60,7 @@ export function screen<K extends string>(load: () => Promise<Record<K, Component
 export const SCREENS: readonly ScreenDef[] = [
   { id: "AD-010", name: "개요", path: ROUTES.overview, component: screen(() => import("./pages/AD-010_Overview/Overview.js"), "Overview") },
 
-  { id: "AD-020", name: "가입 승인", path: ROUTES.signupApprovals, component: null },
+  { id: "AD-020", name: "가입 승인", path: ROUTES.signupApprovals, component: screen(() => import("./pages/AD-020_SignupApprovals/SignupApprovals.js"), "SignupApprovals") },
 
   { id: "AD-021", name: "사용자 목록", path: ROUTES.users, component: null },
 
@@ -95,7 +95,7 @@ export const SCREENS: readonly ScreenDef[] = [
 export const MENU: readonly MenuItem[] = [
   { label: "개요", screen: "AD-010", ready: true },
 
-  { label: "가입 승인", screen: "AD-020", ready: false },
+  { label: "가입 승인", screen: "AD-020", ready: true },
 
   { label: "사용자", screen: "AD-021", ready: false },
 
