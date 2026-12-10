@@ -1,0 +1,105 @@
+import { DeviceListQuery, DeviceRegistrationCodeCreateRequest, DeviceUpdateRequest, Uuid } from "@ai-care/contracts";
+import { ok, okList } from "@ai-care/shared";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { createDeviceManagementService, type DeviceManagementDeps } from "./device-management.service.js";
+
+// 기기 등록 코드(QR)·기기 목록·위치 라벨 수정·토큰 폐기 API (명세 06장 2-3, 이슈 #94).
+// 역할은 라우터가, 배정·관리자 확인은 서비스 계층이 한 번 더 합니다. 등록 코드 교환 `POST /devices`는 #96입니다.
+
+export type DeviceManagementRoutesDeps = DeviceManagementDeps & { jwtSecret: string };
+
+const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
+const ADMIN_ONLY = ["ADMIN"] as const;
+const recipientParams = z.object({ recipientId: Uuid });
+const deviceParams = z.object({ deviceId: Uuid });
+const codeParams = z.object({ codeId: Uuid });
+
+export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
+  const service = createDeviceManagementService(deps);
+  const guard = createAccessGuard(deps);
+
+  return async function register(instance: FastifyInstance): Promise<void> {
+    const app = instance.withTypeProvider<ZodTypeProvider>();
+
+    app.post(
+      "/recipients/:recipientId/device-registration-codes",
+      {
+        schema: {
+          tags: ["devices"],
+          summary: "기기 등록 코드(QR) 발급(관리자). 1회용, auth.device_code_ttl_min 뒤 만료. 코드 원문은 이 응답에만 있음",
+          params: recipientParams,
+          body: DeviceRegistrationCodeCreateRequest,
+        },
+        preHandler: guard({ roles: ADMIN_ONLY }),
+      },
+      async (request, reply) => {
+        const created = await service.issueRegistrationCode(requireAuthUser(request), request.params.recipientId, request.body, request.traceId);
+        // 코드 원문이 든 응답은 어디에도 저장하지 않게 합니다.
+        reply.header("cache-control", "no-store");
+        return reply.status(201).send(ok(request.traceId, created));
+      },
+    );
+
+    app.get(
+      "/device-registration-codes/:codeId",
+      {
+        schema: { tags: ["devices"], summary: "등록 코드 상태(대기·사용됨·만료)와 등록된 기기(관리자)", params: codeParams },
+        preHandler: guard({ roles: ADMIN_ONLY }),
+      },
+      async (request, reply) => {
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, await service.getRegistrationCodeStatus(requireAuthUser(request), request.params.codeId));
+      },
+    );
+
+    app.get(
+      "/recipients/:recipientId/devices",
+      {
+        schema: {
+          tags: ["devices"],
+          summary: "대상자의 기기 목록(커서). 배정된 담당자와 관리자. 배정되지 않은 담당자는 403 RECIPIENT_NOT_ASSIGNED",
+          params: recipientParams,
+          querystring: DeviceListQuery,
+        },
+        preHandler: guard({ roles: STAFF_AND_ADMIN }),
+      },
+      async (request) => {
+        const { items, nextCursor } = await service.listForRecipient(requireAuthUser(request), request.params.recipientId, request.query);
+        return okList(request.traceId, items, nextCursor);
+      },
+    );
+
+    app.get(
+      "/devices",
+      {
+        schema: { tags: ["devices"], summary: "전체 기기 목록(커서, 관리자). 대상자 번호·이름 포함", querystring: DeviceListQuery },
+        preHandler: guard({ roles: ADMIN_ONLY }),
+      },
+      async (request) => {
+        const { items, nextCursor } = await service.listAll(requireAuthUser(request), request.query);
+        return okList(request.traceId, items, nextCursor);
+      },
+    );
+
+    app.patch(
+      "/devices/:deviceId",
+      {
+        schema: { tags: ["devices"], summary: "기기 위치 라벨·표시 이름 수정(관리자)", params: deviceParams, body: DeviceUpdateRequest },
+        preHandler: guard({ roles: ADMIN_ONLY }),
+      },
+      async (request) => ok(request.traceId, await service.update(requireAuthUser(request), request.params.deviceId, request.body)),
+    );
+
+    app.post(
+      "/devices/:deviceId/revocation",
+      {
+        schema: { tags: ["devices"], summary: "기기 토큰 폐기(관리자). 이후 그 토큰의 요청은 401 DEVICE_TOKEN_REVOKED", params: deviceParams },
+        preHandler: guard({ roles: ADMIN_ONLY }),
+      },
+      async (request) => ok(request.traceId, await service.revoke(requireAuthUser(request), request.params.deviceId, request.traceId)),
+    );
+  };
+}

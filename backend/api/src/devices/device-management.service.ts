@@ -1,0 +1,234 @@
+import type {
+  AdminDeviceListItem,
+  DeviceListItem,
+  DeviceListQuery,
+  DeviceRegistrationCodeCreateRequest,
+  DeviceRegistrationCodeCreateResponse,
+  DeviceRegistrationCodeStatusResponse,
+  DeviceRevocationResponse,
+  DeviceUpdateRequest,
+  Role,
+} from "@ai-care/contracts";
+import { appErrorOf, createAuditLog, decodeCursor, encodeCursor, notFound, type DetectionConfig, type Logger } from "@ai-care/shared";
+import { createAuditStore, type schema } from "@ai-care/shared/db";
+import { evaluateDeviceStatus } from "@ai-care/shared/devices";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { z } from "zod";
+import { assertRecipientAccess } from "../auth/assignment.js";
+import * as repo from "./device-management.repository.js";
+import { generateDeviceRegistrationCode, hashDeviceRegistrationCode, registrationCodeStatusOf } from "./registration-code.js";
+
+// 기기 등록 코드(QR) 발급·상태 조회, 기기 목록, 위치 라벨 수정, 토큰 폐기 (명세 02 F-DEV-01·05, 06장 2-3, 이슈 #94).
+// - 역할 확인은 라우터가 하고, 이 서비스가 한 번 더 합니다(관리자 전용 동작, 배정 확인 `assertRecipientAccess`). 화면에서 버튼만 숨기지 않습니다.
+// - 등록 코드 원문은 발급 응답에만 싣습니다. DB에는 해시만 두고, 로그·감사 로그에는 코드도 해시도 남기지 않습니다.
+// - 기기 토큰은 서버에 저장하지 않습니다(`devices.token_id`만 둠). 폐기하면 `status`가 `REVOKED`가 되고, 기기 인증은 요청마다 DB의 이 값을 보므로
+//   다음 요청부터 바로 401 `DEVICE_TOKEN_REVOKED`입니다. 열려 있는 실시간 연결은 `disconnectDevice`로 닫습니다.
+// - 응답 필드는 허용 목록으로 고릅니다. 토큰 식별자·FCM 토큰은 어느 응답에도 없습니다.
+
+export interface DeviceManagementDeps {
+  db: NodePgDatabase<typeof schema>;
+  config: DetectionConfig;
+  logger: Logger;
+  /**
+   * 폐기한 기기의 열린 실시간(WebSocket) 연결을 닫습니다(#308 S7 덧붙임). 커밋한 뒤에 부릅니다.
+   * 없으면 닫지 않습니다(실시간 없이 도는 시험). 그래도 그 연결의 다음 좌표와 재연결은 토큰 확인에서 거부됩니다.
+   */
+  disconnectDevice?: (deviceId: string, traceId: string) => Promise<void>;
+}
+
+export interface DeviceActor {
+  userId: string;
+  role: Role;
+}
+
+type DeviceRow = repo.DeviceRow;
+
+const CursorPayload = z.object({ createdAt: z.iso.datetime({ offset: true }), id: z.uuid() });
+
+export function createDeviceManagementService(deps: DeviceManagementDeps) {
+  const { db, config, logger } = deps;
+  const ttlMin = config.auth.device_code_ttl_min;
+  const audit = (store: Parameters<typeof createAuditStore>[0]) => createAuditLog({ store: createAuditStore(store) });
+
+  /** 관리자 전용 동작. 라우터의 역할 확인과 별도로 서비스에서도 막습니다. */
+  function assertAdmin(actor: DeviceActor): void {
+    if (actor.role !== "ADMIN") {
+      throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+    }
+  }
+
+  function itemOf(row: DeviceRow, now: Date): DeviceListItem {
+    return {
+      id: row.id,
+      recipientId: row.recipientId,
+      location: row.location,
+      label: row.label,
+      status: row.status,
+      registeredAt: row.createdAt.toISOString(),
+      revokedAt: row.revokedAt?.toISOString() ?? null,
+      health: evaluateDeviceStatus(row, config.device, now),
+    };
+  }
+
+  function pageOf<R extends DeviceRow, T>(rows: R[], limit: number, map: (row: R) => T): { items: T[]; nextCursor: string | null } {
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      items: page.map(map),
+      nextCursor: rows.length > limit && last ? encodeCursor({ createdAt: last.createdAt.toISOString(), id: last.id }) : null,
+    };
+  }
+
+  const cursorOf = (query: DeviceListQuery) => (query.cursor ? decodeCursor(query.cursor, CursorPayload) : undefined);
+
+  return {
+    /**
+     * `POST /recipients/{recipientId}/device-registration-codes` (관리자) — 1회용 등록 코드를 만듭니다.
+     * 코드는 이 대상자와 위치 라벨에 묶이고 `auth.device_code_ttl_min` 뒤(DB 시각)에 만료됩니다. 발급은 감사 로그에 남깁니다(같은 트랜잭션).
+     */
+    async issueRegistrationCode(
+      actor: DeviceActor,
+      recipientId: string,
+      body: DeviceRegistrationCodeCreateRequest,
+      traceId: string,
+    ): Promise<DeviceRegistrationCodeCreateResponse> {
+      assertAdmin(actor);
+      if (!(await repo.recipientExists(db, recipientId))) {
+        throw notFound();
+      }
+      const code = generateDeviceRegistrationCode();
+      const row = await db.transaction(async (tx) => {
+        const inserted = await repo.insertRegistrationCode(tx, {
+          recipientId,
+          location: body.location,
+          label: body.label,
+          codeHash: hashDeviceRegistrationCode(code),
+          createdBy: actor.userId,
+          ttlMin,
+        });
+        await audit(tx).record({
+          action: "DEVICE_REGISTRATION_CODE_ISSUED",
+          actor: { type: "USER", id: actor.userId },
+          targetId: recipientId,
+          result: "SUCCESS",
+          // 코드와 해시, 표시 이름은 넣지 않습니다.
+          detail: { codeId: inserted.id, location: inserted.location },
+          traceId,
+        });
+        return inserted;
+      });
+      logger.info("기기 등록 코드를 발급함", { traceId, userId: actor.userId, codeId: row.id });
+      return {
+        codeId: row.id,
+        code,
+        location: row.location,
+        label: row.label,
+        expiresAt: row.expiresAt.toISOString(),
+        // 넣은 시각(트랜잭션 시작의 DB 시각). 화면이 남은 시간을 자기 시계와 상관없이 셉니다.
+        serverTime: row.createdAt.toISOString(),
+      };
+    },
+
+    /** `GET /device-registration-codes/{codeId}` (관리자) — 대기·사용됨·만료와 등록된 기기. 코드 원문은 없습니다. */
+    async getRegistrationCodeStatus(actor: DeviceActor, codeId: string): Promise<DeviceRegistrationCodeStatusResponse> {
+      assertAdmin(actor);
+      const row = await repo.findRegistrationCode(db, codeId);
+      if (!row) {
+        throw notFound();
+      }
+      const now = new Date(row.now);
+      return {
+        codeId: row.id,
+        recipientId: row.recipientId,
+        status: registrationCodeStatusOf(row, now),
+        expiresAt: row.expiresAt.toISOString(),
+        usedAt: row.usedAt?.toISOString() ?? null,
+        device: row.deviceId && row.deviceLocation && row.deviceLabel !== null ? { id: row.deviceId, location: row.deviceLocation, label: row.deviceLabel } : null,
+        serverTime: now.toISOString(),
+      };
+    },
+
+    /**
+     * `GET /recipients/{recipientId}/devices` — 배정된 담당자와 관리자. 그 대상자의 기기만 돌려줍니다.
+     * 배정되지 않은 담당자는 403 `RECIPIENT_NOT_ASSIGNED`입니다(없는 대상자도 같은 응답).
+     */
+    async listForRecipient(actor: DeviceActor, recipientId: string, query: DeviceListQuery): Promise<{ items: DeviceListItem[]; nextCursor: string | null }> {
+      if (actor.role !== "ADMIN" && actor.role !== "CARE_WORKER" && actor.role !== "SOCIAL_WORKER") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
+      await assertRecipientAccess(db, actor, recipientId);
+      if (actor.role === "ADMIN" && !(await repo.recipientExists(db, recipientId))) {
+        throw notFound();
+      }
+      const rows = await repo.listRecipientDevices(db, { recipientId, cursor: cursorOf(query), limit: query.limit });
+      const now = await repo.dbNow(db);
+      return pageOf(rows, query.limit, (row) => itemOf(row, now));
+    },
+
+    /** `GET /devices` (관리자) — 전체 기기. 대상자 번호와 이름을 더합니다. */
+    async listAll(actor: DeviceActor, query: DeviceListQuery): Promise<{ items: AdminDeviceListItem[]; nextCursor: string | null }> {
+      assertAdmin(actor);
+      const rows = await repo.listAllDevices(db, { cursor: cursorOf(query), limit: query.limit });
+      const now = await repo.dbNow(db);
+      return pageOf(rows, query.limit, (row) => ({ ...itemOf(row, now), recipientCode: row.recipientCode, recipientName: row.recipientName }));
+    },
+
+    /** `PATCH /devices/{deviceId}` (관리자) — 위치 라벨·표시 이름 수정. "데모 모드 허용"은 #162입니다. */
+    async update(actor: DeviceActor, deviceId: string, body: DeviceUpdateRequest): Promise<DeviceListItem> {
+      assertAdmin(actor);
+      const row = await repo.updateDeviceLabels(db, deviceId, {
+        ...(body.location !== undefined ? { location: body.location } : {}),
+        ...(body.label !== undefined ? { label: body.label } : {}),
+      });
+      if (!row) {
+        throw notFound();
+      }
+      return itemOf(row, await repo.dbNow(db));
+    },
+
+    /**
+     * `POST /devices/{deviceId}/revocation` (관리자) — 기기 토큰 폐기. 폐기와 감사 로그는 한 트랜잭션입니다.
+     * 이미 폐기한 기기에 다시 부르면 처음 폐기 시각을 그대로 돌려주고 감사 로그를 더 남기지 않습니다.
+     * 재등록은 등록 코드를 새로 발급해 다시 거칩니다(새 기기 ID). 토큰 자동 교체는 없습니다.
+     */
+    async revoke(actor: DeviceActor, deviceId: string, traceId: string): Promise<DeviceRevocationResponse> {
+      assertAdmin(actor);
+      const revoked = await db.transaction(async (tx) => {
+        const changed = await repo.revokeDevice(tx, deviceId);
+        if (!changed) {
+          return null;
+        }
+        await audit(tx).record({
+          action: "DEVICE_TOKEN_REVOKED",
+          actor: { type: "USER", id: actor.userId },
+          targetId: deviceId,
+          result: "SUCCESS",
+          detail: { recipientId: changed.recipientId },
+          traceId,
+        });
+        return changed;
+      });
+      if (!revoked) {
+        const existing = await repo.findDeviceRow(db, deviceId);
+        if (!existing) {
+          throw notFound();
+        }
+        if (existing.status !== "REVOKED" || existing.revokedAt === null) {
+          // 상태가 그 사이 바뀐 드문 경우. 폐기됐다고 답하지 않습니다.
+          throw appErrorOf("INTERNAL_ERROR");
+        }
+        return { id: existing.id, status: "REVOKED", revokedAt: existing.revokedAt.toISOString() };
+      }
+      logger.info("기기 토큰을 폐기함", { traceId, userId: actor.userId, deviceId });
+      // 열린 실시간 연결을 닫습니다. 못 닫아도 폐기는 끝났고, 그 연결의 다음 좌표·재연결은 토큰 확인에서 거부됩니다.
+      try {
+        await deps.disconnectDevice?.(deviceId, traceId);
+      } catch (error) {
+        logger.error("폐기한 기기의 실시간 연결을 닫지 못함", { traceId, deviceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+      }
+      return { id: revoked.id, status: "REVOKED", revokedAt: revoked.revokedAt.toISOString() };
+    },
+  };
+}
+
+export type DeviceManagementService = ReturnType<typeof createDeviceManagementService>;
