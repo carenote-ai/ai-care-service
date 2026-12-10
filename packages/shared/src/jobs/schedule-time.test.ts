@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addDays, backfillDates, isPastDailyBatchTime, kstDateOf, kstInstant, msUntilNextDailyBatch } from "./daily-schedule.js";
+import { addDays, isPastDailyBatchTime, kstDateOf, kstInstant, msUntilNextDailyBatch } from "./schedule-time.js";
+import { backfillDates } from "../reports/daily-schedule.js";
 
 // 이슈 #153 할 일 2: 일일 리포트 배치 시각과 보충 날짜 계산. 시각은 한국 시간(+9시간, 서머타임 없음)입니다.
 

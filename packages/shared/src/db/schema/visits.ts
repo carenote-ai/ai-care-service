@@ -22,6 +22,8 @@ export const documents = pgTable("documents", {
   status: text("status", { enum: values(DocumentStatus) }).notNull(),
   failReason: text("fail_reason"),
   modelName: text("model_name"),
+  /** 보존 기간이 지나 S3에서 원본과 추출 텍스트를 지운 시각(#153). 값이 있으면 파일은 없고 경로만 남아 있습니다. */
+  originalDeletedAt: ts("original_deleted_at"),
 });
 
 /**

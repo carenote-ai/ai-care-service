@@ -32,7 +32,7 @@ import {
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer, type QueueConsumer } from "@ai-care/shared/queue";
 import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
-import { createLlmForWorker, startReportConsumerFromEnv, startReportScheduler } from "./report-queue.js";
+import { createLlmForWorker, startReportConsumerFromEnv, startScheduledJobs } from "./report-queue.js";
 import { resolveWorkerPlan } from "./worker-queues.js";
 
 const env = readEnv();
@@ -90,15 +90,15 @@ if (plan.report !== "off") {
   }
 }
 
-// 일일 리포트 정해진 시각 등록과 보충(#153 할 일 2, 내용은 report-queue.ts). 보고서 큐 소비자가 켜진 워커에서만 돌립니다.
-const dailyReportScheduler = reportConsumer ? startReportScheduler({ runtime: queue, config, logger }) : null;
+// 하루 한 번 도는 정기 작업(#153: 일일 리포트 등록·로그인 만료 알림·보존 기간 삭제, 내용은 report-queue.ts). 보고서 큐 소비자가 켜진 워커에서만 돌립니다.
+const scheduledJobs = reportConsumer ? startScheduledJobs({ runtime: queue, config, logger, env: process.env }) : null;
 
 const health = await startHealthServer({ service: "worker", port: env.WORKER_PORT, logger });
 
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await emergencyPart?.stopBeforeReport();
-  await dailyReportScheduler?.stop();
+  await scheduledJobs?.stop();
   await reportConsumer?.stop();
   await emergencyPart?.stopAfterReport();
   await queue.close();

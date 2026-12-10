@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { jobRuns, outboxMessages, processedMessages, recipients, reports } from "../db/schema/index.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createRecipient, createUser } from "../queue/test-fixtures.js";
-import { findMissingDailyReports, runDailyReportJob, startDailyReportScheduler } from "./daily-schedule.js";
+import { startDailyJobScheduler } from "../jobs/scheduler.js";
+import { findMissingDailyReports, runDailyReportJob } from "./daily-schedule.js";
 
 // 이슈 #153 할 일 2·4·5: 배치 시각이 지나면 하루 한 번, 최근 7일 가운데 빠진 (대상자, 날짜)마다 REPORT_GENERATE를 보고서 큐에 넣습니다.
 // 완료 조건: 배치 시각에 서버가 꺼져 있었어도 켜진 뒤 전날 보고서 작업이 들어가고, 같은 날짜의 작업이 두 번 등록되지 않는다.
@@ -135,7 +136,13 @@ describe.skipIf(!TEST_DB_URL)("일일 리포트 정해진 시각 등록과 보�
 
   it("스케줄러는 켜질 때 바로 한 번 돈다 (배치 시각에 꺼져 있던 경우의 보충)", async () => {
     const id = await recipient();
-    const scheduler = startDailyReportScheduler({ db: env.db, outbox: env.outbox, config: batchConfig, logger: silentLogger(), now: () => kst("2026-12-13", "11:00") });
+    const now = () => kst("2026-12-13", "11:00");
+    const scheduler = startDailyJobScheduler({
+      batchTime: batchConfig.report.daily_batch_time,
+      logger: silentLogger(),
+      now,
+      tasks: [{ name: "DAILY_REPORT", run: () => runDailyReportJob({ db: env.db, outbox: env.outbox, config: batchConfig, logger: silentLogger(), now }) }],
+    });
     await scheduler.stop();
 
     expect(await enqueuedDates(id)).toContain("2026-12-12");
