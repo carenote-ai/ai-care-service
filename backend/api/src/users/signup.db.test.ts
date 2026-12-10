@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
@@ -23,6 +23,8 @@ type Status = (typeof users.$inferInsert)["status"];
 
 const PASSWORD = "demoPass123";
 const PHONE = "010-9999-0001";
+/** 마이그레이션 `202612101500_default_agency`(#173)가 넣는 기본 기관. */
+const DEFAULT_AGENCY_ID = "20000000-0000-4000-8000-000000000001";
 
 describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)", () => {
   let dbName: string;
@@ -186,6 +188,13 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
         const res = await signup(signupBody(overrides));
         expect(res.statusCode, JSON.stringify(Object.keys(overrides))).toBe(400);
       }
+    });
+
+    it("마이그레이션이 넣은 기본 기관(#173)으로도 가입 신청이 된다", async () => {
+      const res = await signup(signupBody({ agencyId: DEFAULT_AGENCY_ID }));
+      expect(res.statusCode).toBe(201);
+      const [row] = await db.select().from(users).where(eq(users.id, res.json().data.id));
+      expect(row).toMatchObject({ status: "PENDING", agencyId: DEFAULT_AGENCY_ID });
     });
 
     it("없는 기관이면 400 `VALIDATION_FAILED`(`agencyId`)", async () => {
@@ -473,22 +482,29 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
   // ── 기관 목록 `GET /agencies` ─────────────────────────────────────────
 
   describe("`GET /agencies`", () => {
+    // 한글 이름의 정렬 순서는 DB 콜레이션에 따라 달라서, 기대 순서도 같은 DB에서 같은 정렬(이름, ID)로 구합니다.
+    const orderedAgencyIds = async () =>
+      (await db.select({ id: agencies.id }).from(agencies).orderBy(asc(agencies.name), asc(agencies.id))).map((r) => r.id);
+
     it("인증 없이 부르면 기관의 ID와 이름만 오고 대표 이메일·전화는 없다", async () => {
       const res = await get("/api/v1/agencies");
       expect(res.statusCode).toBe(200);
       const items = res.json().data as Record<string, unknown>[];
-      expect(items.map((item) => item.id)).toEqual([agencyId, otherAgencyId]);
+      expect(items.map((item) => item.id)).toEqual(await orderedAgencyIds());
+      expect(items.map((item) => item.id).sort()).toEqual([agencyId, otherAgencyId, DEFAULT_AGENCY_ID].sort());
       for (const item of items) {
         expect(Object.keys(item).sort()).toEqual(["id", "name"]);
       }
       expect(res.body).not.toContain("example.test");
       expect(res.body).not.toContain("02-000-000");
+      expect(res.body).not.toContain("agency-reports@example.com");
+      expect(res.body).not.toContain("02-0000-0000");
     });
 
     it("관리자 토큰이면 전체 항목을 준다", async () => {
       const res = await get("/api/v1/agencies", adminToken);
       expect(res.statusCode).toBe(200);
-      expect(res.json().data[0]).toEqual({
+      expect((res.json().data as { id: string }[]).find((item) => item.id === agencyId)).toEqual({
         id: agencyId,
         sido: "서울특별시",
         sigungu: "종로구",
@@ -507,13 +523,16 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
     });
 
     it("커서로 나눠 받는다", async () => {
-      const first = await get("/api/v1/agencies?limit=1");
-      expect(first.json().data).toHaveLength(1);
-      const cursor = first.json().meta.nextCursor as string;
-      expect(cursor).toEqual(expect.any(String));
-      const second = await get(`/api/v1/agencies?limit=1&cursor=${encodeURIComponent(cursor)}`);
-      expect(second.json().data.map((item: { id: string }) => item.id)).toEqual([otherAgencyId]);
-      expect(second.json().meta.nextCursor).toBeNull();
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 3; page++) {
+        const res = await get(`/api/v1/agencies?limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+        expect(res.json().data).toHaveLength(1);
+        seen.push(res.json().data[0].id as string);
+        cursor = res.json().meta.nextCursor as string | null;
+        expect(cursor).toEqual(page < 2 ? expect.any(String) : null);
+      }
+      expect(seen).toEqual(await orderedAgencyIds());
     });
   });
 });
