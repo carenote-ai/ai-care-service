@@ -67,9 +67,9 @@ variable "db_instance_class" {
 }
 
 variable "pdf_original_prefix" {
-  description = "업로드 PDF 원본 객체 키 접두사(이전 버전 1일 보관 규칙에 씀). 풀스택 확정 전 임시값"
+  description = "업로드 PDF 원본·추출 텍스트 객체 키 접두사(이전 버전 1일 보관 규칙에 씀). packages/shared/src/documents/storage.ts 의 documents/{id}/original.pdf·text.txt"
   type        = string
-  default     = "uploads/pdf/"
+  default     = "documents/"
 }
 
 variable "ops_alert_emails" {
