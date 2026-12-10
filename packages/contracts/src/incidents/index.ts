@@ -15,7 +15,14 @@
 //
 // - `mockFall`(관리자 모의 낙상의 표시)은 관리자 응답에만 싣는 선택 키입니다(06장 3-11, 이슈 #415). 관리자의 사건 목록·상세 API는 #137이 엽니다.
 //
-// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 타임라인(`/timeline`), 결과 분류·다시 열기 API.
+// 관리자 화면(`AD-060`·`AD-061`, 명세 02 F-ADM-02, 03 F-ESC-07, 이슈 #137)이 쓰는 형식도 이 파일에 둡니다:
+// - 목록 쿼리의 `nextPhase`("다음 동작" 필터, 05장 9 `AD-060`).
+// - `GET /emergency-calls`(모의 119 접수 내역)의 쿼리·한 줄, `GET /emergency-calls/{emergencyCallId}`(신고 내용)의 응답.
+//   명세 06장 2는 `GET /emergency-calls`만 두었습니다. 신고 내용(이름·주소)은 줄을 누를 때만 보이고 조회마다 감사 로그를 남겨야 해서(01장 3, S13)
+//   목록에 싣지 않고 한 건 조회로 나눴습니다. 경로와 모양은 명세 반영 PR 전까지 `[제안]`입니다.
+// - 타임라인(`GET /incidents/{incidentId}/timeline`)의 한 줄은 `data/monitoring.ts`의 `TimelineEntry`(06장 8-6)를 그대로 씁니다.
+//
+// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 결과 분류·다시 열기 API.
 // 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
@@ -60,7 +67,7 @@ export type IncidentCamera = z.infer<typeof IncidentCamera>;
 const StatusFilter = z.union([IncidentStatus, z.array(IncidentStatus).min(1).max(IncidentStatus.options.length)]).transform((value) => (Array.isArray(value) ? value : [value]));
 
 /**
- * 목록 쿼리. 담당자 역할만 부르고, 배정된 대상자의 사건만 나옵니다.
+ * 목록 쿼리. 담당자는 배정된 대상자의 사건만, 관리자는 자기 기관(기관이 없는 관리자는 전체)의 사건이 나옵니다(F-ADM-02, #137).
  * 커서 방식이라 오프셋은 없습니다(`cursor`는 앞 쪽 응답의 `meta.nextCursor`, `limit` 기본 20·최대 100).
  * `from` 이상 `to` 미만은 감지 시각(`detectedAt`) 기준이고 오프셋을 붙인 ISO 8601입니다.
  * `isTest`를 보내지 않으면 테스트 사건도 넣습니다(명세 06장 1).
@@ -71,6 +78,8 @@ export const IncidentListQuery = CursorQuery.extend({
   from: DateTime.optional(),
   to: DateTime.optional(),
   recipientId: Uuid.optional(),
+  /** 다음 동작(`incidents.timer_phase`)이 이 값인 사건만. 관리자 사건 모니터(`AD-060`)의 "다음 동작" 필터입니다(#137, `[제안]`). */
+  nextPhase: EscalationPhase.optional(),
   isTest: z
     .enum(["true", "false"])
     .transform((value) => value === "true")
@@ -349,3 +358,66 @@ export type ActionResponse = z.infer<typeof ActionResponse>;
 /** 409 `INCIDENT_ALREADY_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(앱이 화면을 그 상태로 바꿉니다). */
 export const IncidentAlreadyClosedDetails = z.object({ status: IncidentStatus });
 export type IncidentAlreadyClosedDetails = z.infer<typeof IncidentAlreadyClosedDetails>;
+
+// ── 관리자: 모의 119 접수 내역 `GET /emergency-calls` (F-ESC-07, F-ADM-02, `AD-061`, 이슈 #137) ──
+
+/**
+ * 접수 내역 쿼리. 관리자(AD)만 부릅니다. 접수 기록이 생긴 시각의 최신순이고 커서 방식입니다.
+ * `incidentId`를 보내면 그 사건의 접수 기록만 나옵니다(Discord 메시지의 `AD-061` 링크 `?incidentId=`, 06장 8-7).
+ */
+export const EmergencyCallListQuery = CursorQuery.extend({
+  incidentId: Uuid.optional(),
+});
+export type EmergencyCallListQuery = z.output<typeof EmergencyCallListQuery>;
+
+/** 접수 결과. `PENDING`은 아직 접수 응답을 받지 못함(보내는 중이거나 다시 시도 전), `ACCEPTED`는 접수 번호를 받음, `FAILED`는 접수 실패(F-ESC-07 4번). */
+export const EmergencyCallResult = z.enum(["PENDING", "ACCEPTED", "FAILED"]);
+export type EmergencyCallResult = z.infer<typeof EmergencyCallResult>;
+
+/**
+ * 접수 내역 `data[]`의 한 줄. 신고 내용(이름·주소·나이·성별)은 싣지 않습니다. 대상자 성명만 사건 목록과 같이 가리지 않고 싣습니다(F-ADM-02).
+ * `recoveryNotifiedAt`이 있으면 화면은 "정상 회복 알림"과 그 시각을 보입니다(F-ESC-07 6번).
+ */
+export const EmergencyCallListItem = z.looseObject({
+  id: Uuid,
+  /** 접수 기록이 생긴 시각(`emergency_calls.created_at`). 표의 "접수 시각"입니다. */
+  createdAt: DateTime,
+  incident: z.looseObject({ id: Uuid, displayNo: z.string(), type: IncidentType, status: IncidentStatus, isTest: z.boolean(), detectedAt: DateTime }),
+  recipient: z.looseObject({ id: Uuid, name: z.string() }),
+  trigger: EmergencyCallTrigger,
+  result: EmergencyCallResult,
+  /** 접수 실패 사유 코드(`TIMEOUT`·`HTTP_404` 등). 실패가 아니면 `null`. 개인정보·주소를 넣지 않습니다. */
+  failReason: z.string().nullable(),
+  /** 모의 119(Discord 웹훅)를 마지막으로 부른 시각. 부르기 전이면 `null` */
+  sentAt: DateTime.nullable(),
+  acceptedAt: DateTime.nullable(),
+  /** 접수 번호(Discord 메시지 ID). 접수 전이면 `null` */
+  acceptNo: z.string().nullable(),
+  retryCount: z.number().int().nonnegative(),
+  recoveryNotifiedAt: DateTime.nullable(),
+});
+export type EmergencyCallListItem = z.infer<typeof EmergencyCallListItem>;
+
+/**
+ * 신고 내용(F-ESC-03): 이름, 주소, 나이·성별, 감지 시각, 상황. `emergency_calls.payload_enc`를 푼 값이고 건강정보·전화번호는 없습니다.
+ * 저장된 신고 내용을 풀지 못했으면 `report`가 `null`이고 `isReportUnavailable`이 참입니다.
+ */
+export const EmergencyCallReport = z.looseObject({
+  name: z.string(),
+  address: z.looseObject({ region: z.string(), detail: z.string().nullable() }),
+  age: z.number().int().nonnegative(),
+  gender: z.string(),
+  detectedAt: DateTime,
+  situation: z.string(),
+});
+export type EmergencyCallReport = z.infer<typeof EmergencyCallReport>;
+
+/**
+ * `GET /emergency-calls/{emergencyCallId}`의 `data`. 관리자(AD)만 부르고, 부를 때마다 상세 주소 조회로 감사 로그를 남깁니다(01장 3, S13).
+ * 상세 주소는 관리자 화면 가운데 `AD-061`과 대상자 등록·수정에서만 보입니다.
+ */
+export const EmergencyCallDetail = EmergencyCallListItem.extend({
+  report: EmergencyCallReport.nullable(),
+  isReportUnavailable: z.boolean(),
+});
+export type EmergencyCallDetail = z.infer<typeof EmergencyCallDetail>;

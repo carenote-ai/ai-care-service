@@ -8,6 +8,10 @@ import {
   ActionResponse,
   CLIENT_REQUEST_ID_MAX_LENGTH,
   ContactViewExtensionResponse,
+  EmergencyCallDetail,
+  EmergencyCallListItem,
+  EmergencyCallListQuery,
+  EmergencyCallResult,
   IncidentAlreadyClosedDetails,
   IncidentClipsResponse,
   IncidentDetail,
@@ -257,5 +261,69 @@ describe("조치 기록 응답과 409 (F-INC-03)", () => {
     expect(IncidentAlreadyClosedDetails.safeParse({ status: "CLOSED" }).success).toBe(false);
     expect(ERRORS.INCIDENT_ACTION_NOT_ALLOWED.httpStatus).toBe(403);
     expect(ERRORS.VALIDATION_FAILED.httpStatus).toBe(400);
+  });
+});
+
+describe("관리자 사건 모니터의 목록 쿼리 (F-ADM-02, `AD-060`)", () => {
+  it("`nextPhase`로 다음 동작을 거른다", () => {
+    expect(IncidentListQuery.parse({ nextPhase: "RECHECK" }).nextPhase).toBe("RECHECK");
+    expect(IncidentListQuery.parse({}).nextPhase).toBeUndefined();
+    expect(IncidentListQuery.safeParse({ nextPhase: "REALERT" }).success).toBe(false);
+  });
+});
+
+describe("모의 119 접수 내역 (F-ESC-07, `AD-061`)", () => {
+  const call = {
+    id: randomUUID(),
+    createdAt: at,
+    incident: { id: randomUUID(), displayNo: "FALL-20261208-0003", type: "FALL", status: "ESCALATED_119", isTest: false, detectedAt: at },
+    recipient: { id: randomUUID(), name: "가상대상자01" },
+    trigger: "NO_RESPONSE",
+    result: "ACCEPTED",
+    failReason: null,
+    sentAt: at,
+    acceptedAt: at,
+    acceptNo: "1234567890",
+    retryCount: 0,
+    recoveryNotifiedAt: null,
+  };
+  // 시험용 가짜 값. 실제 사람·주소가 아닙니다.
+  const report = { name: "가상대상자01", address: { region: "가상동", detail: "가상로 1, 101호" }, age: 84, gender: "여", detectedAt: at, situation: "낙상 감지, 무응답" };
+
+  it("쿼리는 커서 방식이고 `incidentId`로 한 사건만 고를 수 있다", () => {
+    expect(EmergencyCallListQuery.parse({})).toEqual({ limit: 20 });
+    const incidentId = randomUUID();
+    expect(EmergencyCallListQuery.parse({ incidentId, limit: "50" })).toEqual({ incidentId, limit: 50 });
+    expect(EmergencyCallListQuery.safeParse({ incidentId: "abc" }).success).toBe(false);
+    expect(EmergencyCallListQuery.safeParse({ limit: "101" }).success).toBe(false);
+  });
+
+  it("한 줄에 사유·접수 결과·정상 회복 알림 시각이 있고 신고 내용 칸은 없다", () => {
+    expect(EmergencyCallListItem.parse(call)).toEqual(call);
+    expect(Object.keys(EmergencyCallListItem.shape).sort()).toEqual(
+      ["acceptNo", "acceptedAt", "createdAt", "failReason", "id", "incident", "recipient", "recoveryNotifiedAt", "result", "retryCount", "sentAt", "trigger"].sort(),
+    );
+    expect(Object.keys(EmergencyCallListItem.shape.recipient.shape).sort()).toEqual(["id", "name"]);
+    expect(EmergencyCallListItem.parse({ ...call, recoveryNotifiedAt: at }).recoveryNotifiedAt).toBe(at);
+  });
+
+  it("사유는 다섯 가지, 접수 결과는 세 가지만 받는다", () => {
+    for (const trigger of ["NO_RESPONSE", "PUSH_FAILED", "MANUAL", "HELP_REQUEST", "UNOBSERVED"]) {
+      expect(EmergencyCallListItem.safeParse({ ...call, trigger }).success).toBe(true);
+    }
+    expect(EmergencyCallListItem.safeParse({ ...call, trigger: "OTHER" }).success).toBe(false);
+    expect(EmergencyCallResult.options).toEqual(["PENDING", "ACCEPTED", "FAILED"]);
+    expect(EmergencyCallListItem.safeParse({ ...call, result: "SENT" }).success).toBe(false);
+  });
+
+  it("한 건 조회에만 신고 내용(이름·주소·나이·성별·감지 시각·상황)이 있다", () => {
+    expect(EmergencyCallDetail.parse({ ...call, report, isReportUnavailable: false }).report).toEqual(report);
+    expect(Object.keys(EmergencyCallDetail.shape.report.unwrap().shape).sort()).toEqual(["address", "age", "detectedAt", "gender", "name", "situation"]);
+    expect(EmergencyCallDetail.safeParse(call).success).toBe(false);
+  });
+
+  it("신고 내용을 풀지 못했으면 `report`가 `null`이다. 주소를 못 풀고 신고한 기록은 `address.detail`이 `null`이다", () => {
+    expect(EmergencyCallDetail.parse({ ...call, report: null, isReportUnavailable: true }).report).toBeNull();
+    expect(EmergencyCallDetail.parse({ ...call, report: { ...report, address: { region: "가상동", detail: null } }, isReportUnavailable: false }).report?.address.detail).toBeNull();
   });
 });

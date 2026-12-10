@@ -9,8 +9,13 @@
 //
 // `ackToken`은 `DELIVERED` 보고(요청 본문)와 긴급 띠 조회(요청 헤더 `X-Ack-Token`, `HEADERS.ACK_TOKEN`)에만 씁니다. `READ`는 로그인 토큰으로만 받습니다.
 // 긴급 띠 조회의 `ackToken`은 주소와 쿼리에 싣지 않습니다(부록 B 190번, 보안 확인 전).
+//
+// 관리자 발송 실패 이력(`GET /notifications?status=FAILED`, 명세 02 F-ADM-02, 05장 9 `AD-062`, 이슈 #137)의 쿼리와 한 줄도 이 파일에 둡니다.
+// 명세 06장이 모양을 정하지 않아 이 파일에서 정한 `[제안]`입니다. 내 알림함(`GET /notifications`, F-NTF-04)의 형식은 #180이 정합니다.
 import { z } from "zod";
-import { DateTime, Uuid } from "../common.js";
+import { CursorQuery, DateTime, Uuid } from "../common.js";
+import { NotificationChannel, NotificationType, Role } from "../enums/index.js";
+import { Step } from "../messages/sqs.js";
 
 /** 앱이 보고하는 상태. `ACTED`는 조치 API가 기록합니다(06장 3-3). */
 export const NotificationEventStatus = z.enum(["DELIVERED", "READ"]);
@@ -53,3 +58,44 @@ export const EmergencyBandResponse = z.object({
   detectedAt: DateTime,
 });
 export type EmergencyBandResponse = z.infer<typeof EmergencyBandResponse>;
+
+// ── 관리자: 발송 실패 이력 `GET /notifications?status=FAILED` (F-ADM-02, `AD-062`) ──
+
+/**
+ * 발송 실패 이력 쿼리. 관리자(AD)만 부르고 `status=FAILED`가 있어야 합니다. 실패가 기록된 시각의 최신순이고 커서 방식입니다.
+ * `status`가 없는 호출(내 알림함)은 #180이 엽니다.
+ */
+export const FailedNotificationListQuery = CursorQuery.extend({
+  status: z.literal("FAILED"),
+});
+export type FailedNotificationListQuery = z.output<typeof FailedNotificationListQuery>;
+
+/**
+ * DLQ 처리 결과(`notifications.dlq_result`, 07장 4-5, 부록 B 177번): `ADVANCED`(다음 단계로 넘김), `ALREADY_ADVANCED`(이미 진행돼 넘기지 않음),
+ * `STALE_HELD`(늦은 메시지라 넘기지 않음). DLQ 처리기가 채웁니다(#106).
+ */
+export const DlqResult = z.enum(["ADVANCED", "ALREADY_ADVANCED", "STALE_HELD"]);
+export type DlqResult = z.infer<typeof DlqResult>;
+
+/**
+ * 발송 실패 이력 `data[]`의 한 줄(05장 9 `AD-062`: 시각, 사건, 단계, 수신자, 실패 사유, 재시도 횟수, DLQ 처리 결과).
+ * 알림 제목·본문, 전화번호, 푸시 토큰은 싣지 않습니다. 수신자는 이름과 역할만입니다.
+ */
+export const FailedNotificationListItem = z.looseObject({
+  id: Uuid,
+  /** 실패가 기록된 시각(`notification_events`의 `FAILED`). 이력이 없으면 알림 행을 마지막으로 고친 시각입니다. */
+  failedAt: DateTime,
+  type: NotificationType,
+  channel: NotificationChannel,
+  /** 딸린 사건. 사건 알림이 아니면 `null` */
+  incident: z.looseObject({ id: Uuid, displayNo: z.string(), isTest: z.boolean() }).nullable(),
+  /** 체인 단계(1·2). 보호자·일반 알림은 `null` */
+  step: Step.nullable(),
+  /** 수신자. 대상자 폰으로 보낸 알림은 `null` */
+  receiver: z.looseObject({ id: Uuid, name: z.string(), role: Role }).nullable(),
+  /** 실패 사유 코드. 개인정보·토큰을 넣지 않습니다. */
+  failReason: z.string().nullable(),
+  retryCount: z.number().int().nonnegative(),
+  dlqResult: DlqResult.nullable(),
+});
+export type FailedNotificationListItem = z.infer<typeof FailedNotificationListItem>;
