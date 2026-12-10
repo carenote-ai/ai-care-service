@@ -1,0 +1,25 @@
+{
+  "$id": "ai-care/contracts/failed-notification-list-query.schema.json",
+  "title": "failed-notification-list-query",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "cursor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "limit": {
+      "default": 20,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "status": {
+      "type": "string",
+      "const": "FAILED"
+    }
+  },
+  "required": [
+    "status"
+  ]
+}

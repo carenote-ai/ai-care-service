@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { DetectionProfile, DetectionSettingsResponse } from "@ai-care/contracts";
+import { PROFILE_NAMES, loadAppliedConfig, loadConfig } from "@ai-care/shared";
+import { detectionSettingsOf } from "./settings.service.js";
+
+// 설정값 조회의 응답 내용 (이슈 #198 완료 조건 "값이 config/detection.yaml의 현재 프로필 값과 같다"). DB 없이 돕니다.
+// 설정 로더가 돌려준 값이 파일의 공통 값 + 그 프로필 값과 같다는 것은 `packages/shared/src/config/config.test.ts`가 확인합니다.
+// 여기서는 응답의 줄이 로더의 값과 하나도 빠짐없이 같은지 봅니다.
+
+/** 로더의 설정을 `구역.키` → 값으로 폅니다(시험용 기대값). */
+function expectedOf(profile: (typeof PROFILE_NAMES)[number]): Record<string, unknown> {
+  const expected: Record<string, unknown> = {};
+  for (const [section, values] of Object.entries(loadConfig({ profile }))) {
+    for (const [key, value] of Object.entries(values)) expected[`${section}.${key}`] = value;
+  }
+  return expected;
+}
+
+describe("설정값 조회 응답 (#198)", () => {
+  it("contracts의 프로필 목록이 설정 로더의 프로필 목록과 같다", () => {
+    expect(DetectionProfile.options).toEqual([...PROFILE_NAMES]);
+  });
+
+  it.each(PROFILE_NAMES)("%s 프로필: 줄이 설정 파일의 그 프로필 값과 하나도 빠짐없이 같다", (profile) => {
+    const data = detectionSettingsOf(loadAppliedConfig({ profile }));
+    expect(data.profile).toBe(profile);
+    const actual = new Map(data.items.map((item) => [item.key, item.value]));
+    expect(actual.size).toBe(data.items.length); // 같은 키가 두 번 나오지 않음
+    expect(Object.fromEntries(actual)).toEqual(expectedOf(profile));
+  });
+
+  it("시연 프로필의 알림 타이머는 시연값이고 운영 프로필의 값은 섞이지 않는다", () => {
+    const demo = new Map(detectionSettingsOf(loadAppliedConfig({ profile: "demo" })).items.map((i) => [i.key, i.value]));
+    const operation = new Map(detectionSettingsOf(loadAppliedConfig({ profile: "operation" })).items.map((i) => [i.key, i.value]));
+    expect(demo.get("alert.read_timeout_sec")).toBe(loadConfig({ profile: "demo" }).alert.read_timeout_sec);
+    expect(demo.get("alert.read_timeout_sec")).not.toBe(operation.get("alert.read_timeout_sec"));
+    expect([...demo.keys()].some((key) => key.startsWith("profiles.") || key.startsWith("common."))).toBe(false);
+  });
+
+  it("응답은 계약 형식이고 줄에는 `key`·`value`만 있다(허용 목록)", () => {
+    const data = detectionSettingsOf(loadAppliedConfig());
+    expect(DetectionSettingsResponse.safeParse(data).success).toBe(true);
+    expect(Object.keys(data).sort()).toEqual(["items", "profile"]);
+    for (const item of data.items) expect(Object.keys(item).sort()).toEqual(["key", "value"]);
+  });
+
+  it("환경변수와 비밀값이 섞이지 않는다", () => {
+    const names = ["AUTH_JWT_SECRET", "DB_URL", "DISCORD_WEBHOOK_URL", "FIELD_ENCRYPTION_KMS_KEY_ID"];
+    const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+    const marker = "settings-test-secret-marker";
+    try {
+      for (const name of names) process.env[name] = `${marker}-${name}`;
+      const data = detectionSettingsOf(loadAppliedConfig());
+      expect(JSON.stringify(data)).not.toContain(marker);
+      // 문자열 값은 시각(`10:00`)이나 버전(`1.2.0`)뿐입니다. 주소·키·ARN 같은 문자열 설정이 파일에 생기면 여기서 걸려, 응답에 실어도 되는지 사람이 보게 합니다.
+      const strings = data.items.filter((item) => typeof item.value === "string");
+      for (const item of strings) expect(item.value, item.key).toMatch(/^(\d{2}:\d{2}|\d+\.\d+\.\d+)$/);
+    } finally {
+      for (const name of names) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+    }
+  });
+});

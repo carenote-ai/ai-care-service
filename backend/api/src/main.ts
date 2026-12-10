@@ -7,7 +7,7 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   emergencyAuditPolicyFromConfig,
-  loadConfigForStartup,
+  loadAppliedConfigForStartup,
   opsAlertPolicyFromConfig,
   type PushSender,
 } from "@ai-care/shared";
@@ -30,7 +30,9 @@ import { createUserTokenVerifier } from "./realtime/user-token.js";
 const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
 // 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
-const config = loadConfigForStartup(logger);
+// 적용된 프로필 이름은 설정값 조회(#198)가 씁니다.
+const appliedConfig = loadAppliedConfigForStartup(logger);
+const config = appliedConfig.config;
 const database = createDatabase(env.DB_URL);
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
@@ -140,6 +142,8 @@ const app = await buildApp({
   signup: env.AUTH_JWT_SECRET && cipher ? { db: database.db, cipher, outbox: queue.outbox, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
   agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 설정값 조회(#198). 위에서 한 번 읽은 프로필 이름과 값 그대로입니다.
+  settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
       ? {

@@ -1,0 +1,27 @@
+{
+  "$id": "ai-care/contracts/device-registration-code-create-request.schema.json",
+  "title": "device-registration-code-create-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "location": {
+      "type": "string",
+      "enum": [
+        "BEDROOM",
+        "LIVING_ROOM",
+        "ENTRANCE",
+        "KITCHEN",
+        "OTHER"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 30
+    }
+  },
+  "required": [
+    "location",
+    "label"
+  ]
+}

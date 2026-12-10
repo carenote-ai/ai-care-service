@@ -47,6 +47,10 @@
       "types": "./dist/mock-falls/index.d.ts",
       "default": "./dist/mock-falls/index.js"
     },
+    "./devices": {
+      "types": "./dist/devices/index.d.ts",
+      "default": "./dist/devices/index.js"
+    },
     "./notifications": {
       "types": "./dist/notifications/index.d.ts",
       "default": "./dist/notifications/index.js"
@@ -58,6 +62,14 @@
     "./agencies": {
       "types": "./dist/agencies/index.d.ts",
       "default": "./dist/agencies/index.js"
+    },
+    "./audit-logs": {
+      "types": "./dist/audit-logs/index.d.ts",
+      "default": "./dist/audit-logs/index.js"
+    },
+    "./settings": {
+      "types": "./dist/settings/index.d.ts",
+      "default": "./dist/settings/index.js"
     },
     "./json-schema/*": "./json-schema/*"
   },

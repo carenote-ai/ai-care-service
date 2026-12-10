@@ -78,15 +78,15 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-060", name: "사건 모니터", path: ROUTES.incidents, component: screen(() => import("./pages/AD-060_IncidentMonitor/IncidentMonitor.js"), "IncidentMonitor") },
 
-  { id: "AD-061", name: "모의 119 접수", path: ROUTES.mock119, component: null },
+  { id: "AD-061", name: "모의 119 접수", path: ROUTES.mock119, component: screen(() => import("./pages/AD-061_Mock119/Mock119.js"), "Mock119") },
 
-  { id: "AD-062", name: "발송 실패 이력", path: ROUTES.deliveryFailures, component: null },
+  { id: "AD-062", name: "발송 실패 이력", path: ROUTES.deliveryFailures, component: screen(() => import("./pages/AD-062_DeliveryFailures/DeliveryFailures.js"), "DeliveryFailures") },
 
   { id: "AD-063", name: "보고서·안부확인 조회", path: ROUTES.reports, component: null },
 
   { id: "AD-070", name: "감사 로그", path: ROUTES.auditLogs, component: null },
 
-  { id: "AD-080", name: "설정값 조회", path: ROUTES.settings, component: null },
+  { id: "AD-080", name: "설정값 조회", path: ROUTES.settings, component: screen(() => import("./pages/AD-080_Settings/Settings.js"), "Settings") },
 
   { id: "AD-090", name: "검증용 영상 분석", path: ROUTES.validationVideos, component: null },
 ];
@@ -107,15 +107,15 @@ export const MENU: readonly MenuItem[] = [
 
   { label: "사건 모니터", screen: "AD-060", ready: true },
 
-  { label: "모의 119", screen: "AD-061", ready: false },
+  { label: "모의 119", screen: "AD-061", ready: true },
 
-  { label: "발송 실패", screen: "AD-062", ready: false },
+  { label: "발송 실패", screen: "AD-062", ready: true },
 
   { label: "보고서 조회", screen: "AD-063", ready: false },
 
   { label: "감사 로그", screen: "AD-070", ready: false },
 
-  { label: "설정", screen: "AD-080", ready: false },
+  { label: "설정", screen: "AD-080", ready: true },
 
   { label: "검증용 영상", screen: "AD-090", ready: false },
 ];

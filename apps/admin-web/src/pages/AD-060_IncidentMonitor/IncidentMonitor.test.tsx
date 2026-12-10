@@ -1,168 +1,143 @@
-// 이슈 #415: `AD-060` "모의 낙상" 구역(명세 F-ADM-05, 05장 9·11, 흐름 24)을 가짜 서버로 확인합니다.
-// 가짜 경로는 `testing/fakeServer.ts`를 고치지 않고 `server.on(...)`으로 등록합니다(#438 확장 지점).
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+// 이슈 #137 완료 조건 가운데 `AD-060` 사건 모니터 부분을 화면 흐름으로 확인합니다.
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { App } from "../../App";
-import { ROUTES } from "../../routes";
-import { createServices } from "../../services";
-import { SessionProvider } from "../../session/SessionProvider";
-import { error, FakeServer, json, TEST_PASSWORD } from "../../testing/fakeServer";
-
-const SIMULATOR = "50000000-0000-4000-8000-000000000003";
-const OTHER = "50000000-0000-4000-8000-000000000009";
-const INCIDENT = "00000000-0000-4000-8000-0000000000e1";
-const OPEN_INCIDENT = "00000000-0000-4000-8000-0000000000e2";
-
-function targets(enabled: boolean, devices: Array<{ deviceId: string; label: string; recipientCode: string; activeIncidentId: string | null }> = []) {
-  return () => json(200, { data: { enabled, devices }, meta: { traceId: "t" } });
-}
-
-async function openIncidents(server: FakeServer) {
-  const services = createServices(server.fetch, "/api/v1");
-  render(
-    <MemoryRouter initialEntries={[ROUTES.incidents]}>
-      <SessionProvider services={services}>
-        <App />
-      </SessionProvider>
-    </MemoryRouter>,
-  );
-  fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-A01" } });
-  fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: TEST_PASSWORD } });
-  fireEvent.click(screen.getByRole("button", { name: "로그인" }));
-  await screen.findByRole("heading", { name: "사건 모니터", level: 1 });
-}
+import { incident, incidentId, SECRET_ADDRESS } from "../../testing/fake/incidentHistory";
+import { gets, openHistory } from "../../testing/fake/openHistory";
 
 afterEach(cleanup);
 
-describe("AD-060 사건 모니터의 모의 낙상 구역 (이슈 415)", () => {
-  it("메뉴의 '사건 모니터'가 열리는 화면이 된다", async () => {
-    const server = new FakeServer().on("GET", "/mock-fall-targets", targets(false));
-    await openIncidents(server);
-    expect(within(screen.getByRole("navigation", { name: "관리자 메뉴" })).getByRole("link", { name: "사건 모니터" })).toBeTruthy();
+const table = () => screen.getByRole("table", { name: "사건 목록" });
+
+describe("AD-060 사건 모니터 — 목록", () => {
+  it("메뉴 '사건 모니터'로 열리고 사건 번호·대상자·종류·상태·다음 동작을 보인다", async () => {
+    const { server } = openHistory("/", {
+      incidents: [incident(1), incident(2, { status: "ESCALATED_119", isTest: true, chain: { step: 2, timer: null, dueAt: null }, emergencyCall: { trigger: "NO_RESPONSE", isAccepted: true } })],
+    });
+    const nav = await screen.findByRole("navigation", { name: "관리자 메뉴" });
+    fireEvent.click(within(nav).getByRole("link", { name: "사건 모니터" }));
+    expect(await screen.findByRole("heading", { name: "사건 모니터", level: 1 })).toBeTruthy();
+    const first = (await screen.findByRole("rowheader", { name: "INC-20261208-0001" })).closest("tr")!;
+    expect(within(first).getByText("가상대상자01")).toBeTruthy();
+    expect(within(first).getByText("낙상")).toBeTruthy();
+    expect(within(first).getByText("1차 알림 중")).toBeTruthy();
+    expect(first.textContent).toContain("1차 · 확인");
+    expect(within(first).getByText("조치 전")).toBeTruthy();
+    const second = screen.getByRole("rowheader", { name: /INC-20261208-0002/ }).closest("tr")!;
+    expect(within(second).getByText("테스트")).toBeTruthy();
+    expect(within(second).getByText("119(모의) 전환")).toBeTruthy();
+    expect(second.textContent).toContain("119 무응답");
+    expect(gets(server, "/incidents?")).toEqual(["/incidents?limit=20"]);
   });
 
-  it("스위치가 꺼진 환경에서는 구역이 보이지 않는다", async () => {
-    const server = new FakeServer().on("GET", "/mock-fall-targets", targets(false));
-    await openIncidents(server);
-    await screen.findByText("사건 표와 체인 타임라인은 준비 중입니다.");
-    expect(server.requests.some((r) => r.path === "/mock-fall-targets")).toBe(true);
-    expect(screen.queryByRole("heading", { name: "모의 낙상" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "모의 낙상 보내기" })).toBeNull();
+  it("조회만 한다: 조치·종결 버튼과 상세 주소·전화번호가 없다", async () => {
+    openHistory("/incidents");
+    await screen.findByRole("rowheader", { name: "INC-20261208-0001" });
+    expect(within(table()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["감지 시각", "사건", "대상자", "종류", "상태", "단계·다음 동작", "조치", "타임라인"]);
+    expect(within(table()).getAllByRole("button").map((b) => b.textContent)).toEqual(["타임라인"]);
+    for (const name of [/오탐/, /현장 대응/, /119 신고/, /종결/, /종료하기/]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(document.body.textContent).not.toContain(SECRET_ADDRESS);
+    expect(screen.queryByText(/전화/)).toBeNull();
+    expect(screen.queryByText(/주소/)).toBeNull();
   });
 
-  it("목록을 불러오지 못하면(관리자 권한 없음 등) 구역을 그리지 않는다", async () => {
-    const server = new FakeServer().on("GET", "/mock-fall-targets", () => error(403, "AUTH_ROLE_FORBIDDEN", "이 기능을 쓸 권한이 없습니다."));
-    await openIncidents(server);
-    await screen.findByText("사건 표와 체인 타임라인은 준비 중입니다.");
-    expect(screen.queryByRole("heading", { name: "모의 낙상" })).toBeNull();
+  it("필터(상태·종류·테스트·다음 동작)를 쿼리로 보낸다", async () => {
+    const { server } = openHistory("/incidents", { incidents: [incident(1), incident(2, { isTest: true, status: "RESOLVED", chain: { step: null, timer: null, dueAt: null } })] });
+    await screen.findByRole("rowheader", { name: /INC-20261208-0002/ });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "테스트 사건" })).getByRole("radio", { name: "제외" }));
+    await waitFor(() => expect(screen.queryByRole("rowheader", { name: /INC-20261208-0002/ })).toBeNull());
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "상태" })).getByRole("radio", { name: "1차 알림 중" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "낙상" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "다음 동작" })).getByRole("radio", { name: "확인" }));
+    await waitFor(() => expect(gets(server, "/incidents?").at(-1)).toBe("/incidents?status=NOTIFYING_1ST&type=FALL&nextPhase=READ&isTest=false&limit=20"));
+    expect(await screen.findByRole("rowheader", { name: "INC-20261208-0001" })).toBeTruthy();
   });
 
-  it("켜진 환경: 기기·각본(기본 누움 계속)·안내 문구를 보이고, 확인 창을 거쳐 보내면 사건 번호와 타임라인 링크를 보인다", async () => {
-    const server = new FakeServer()
-      .on("GET", "/mock-fall-targets", targets(true, [{ deviceId: SIMULATOR, label: "시뮬레이터", recipientCode: "TEST-S01", activeIncidentId: null }]))
-      .on("POST", "/mock-falls", () =>
-        json(201, { data: { incidentId: INCIDENT, displayNo: "FALL-20261212-0001", scenario: "LYING", status: "NOTIFYING_1ST" }, meta: { traceId: "t" } }),
-      );
-    await openIncidents(server);
-    await screen.findByRole("heading", { name: "모의 낙상" });
-    expect(screen.getByText(/모의 낙상도 실제 담당자에게 긴급 알림을 보내고/)).toBeTruthy();
-    expect((screen.getByRole("radio", { name: "누움 계속" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole("radio", { name: "회복" })).toBeTruthy();
+  it("조건에 맞는 사건이 없으면 안내를 보이고, 길면 '더 보기'로 다음 쪽을 받는다", async () => {
+    const { server } = openHistory("/incidents", { incidents: [incident(1), incident(2)], pageSize: 1 });
+    await screen.findByRole("rowheader", { name: "INC-20261208-0001" });
+    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+    expect(await screen.findByRole("rowheader", { name: "INC-20261208-0002" })).toBeTruthy();
+    expect(gets(server, "/incidents?").at(-1)).toBe(`/incidents?limit=20&cursor=${incidentId(1)}`);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "도움 요청" }));
+    expect(await screen.findByText("조건에 맞는 사건이 없습니다.")).toBeTruthy();
+  });
+});
 
-    // 기기를 고르기 전에는 누를 수 없습니다.
-    const send = screen.getByRole("button", { name: "모의 낙상 보내기" }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("radio", { name: "시뮬레이터 · TEST-S01" }));
-    expect(send.disabled).toBe(false);
-    fireEvent.click(send);
+describe("AD-060 사건 모니터 — 체인 타임라인", () => {
+  const timeline = [
+    { at: "2026-12-08T05:32:41Z", kind: "DETECTED" as const, source: "AUTO" as const, detail: { type: "FALL" } },
+    { at: "2026-12-08T05:32:42Z", kind: "PUSH_SENT" as const, source: "AUTO" as const, detail: { step: 1, receiverRole: "CARE_WORKER" } },
+    { at: "2026-12-08T05:32:44Z", kind: "PUSH_DELIVERED" as const, source: "AUTO" as const, detail: { step: 1 } },
+    { at: "2026-12-08T05:33:41Z", kind: "STEP_CHANGED" as const, source: "AUTO" as const, detail: { fromStep: 1, toStep: 2, reason: "READ_TIMEOUT" } },
+    { at: "2026-12-08T05:35:41Z", kind: "ESCALATED_119" as const, source: "AUTO" as const, detail: { trigger: "NO_RESPONSE" } },
+    { at: "2026-12-08T05:40:00Z", kind: "ACTION" as const, source: "INPUT" as const, detail: { actionType: "ON_SITE", closeMethod: "VISIT" } },
+  ];
 
-    // 확인 창: 기기·각본과 경고 문구. 누르기 전에는 서버에 보내지 않습니다.
-    const dialog = await screen.findByRole("dialog", { name: "모의 낙상 보내기" });
-    expect(within(dialog).getByText("기기: 시뮬레이터 · TEST-S01")).toBeTruthy();
-    expect(within(dialog).getByText("각본: 누움 계속")).toBeTruthy();
-    expect(within(dialog).getByText("실제 담당자에게 긴급 알림이 갑니다. 보내시겠습니까?")).toBeTruthy();
-    expect(server.requests.some((r) => r.path === "/mock-falls")).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", { name: "보내기" }));
-
-    await screen.findByText("모의 낙상을 보냈습니다.");
-    expect(screen.getByText(/FALL-20261212-0001/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "사건 타임라인 열기" }).getAttribute("href")).toBe(`/incidents?incidentId=${INCIDENT}`);
-    expect(server.requests.find((r) => r.method === "POST" && r.path === "/mock-falls")?.body).toEqual({ deviceId: SIMULATOR, scenario: "LYING" });
+  it("줄의 '타임라인'으로 열면 서버가 준 시각을 초까지 그 순서대로 보인다 (완료 조건 3)", async () => {
+    const { server } = openHistory("/incidents", { timelines: { [incidentId(1)]: timeline } });
+    fireEvent.click(await screen.findByRole("button", { name: "INC-20261208-0001 타임라인" }));
+    const dialog = await screen.findByRole("dialog", { name: "체인 타임라인 · INC-20261208-0001" });
+    const list = await within(dialog).findByRole("list", { name: "체인 타임라인" });
+    const rows = within(list).getAllByRole("listitem");
+    // 서버 시각(UTC) → 한국 시간 초 단위. 05:32:41Z = 14:32:41
+    expect(rows.map((row) => row.querySelector("time")!.textContent)).toEqual([
+      "12월 8일 14:32:41",
+      "12월 8일 14:32:42",
+      "12월 8일 14:32:44",
+      "12월 8일 14:33:41",
+      "12월 8일 14:35:41",
+      "12월 8일 14:40:00",
+    ]);
+    expect(rows.map((row) => row.querySelector("time")!.getAttribute("datetime"))).toEqual(timeline.map((entry) => entry.at));
+    expect(rows[0]!.textContent).toContain("낙상 감지");
+    expect(rows[1]!.textContent).toContain("1차 담당자 알림 발송");
+    expect(rows[2]!.textContent).toContain("1차 담당자 알림 도착");
+    expect(rows[3]!.textContent).toContain("1차 → 2차");
+    expect(rows[3]!.textContent).toContain("사유 코드: READ_TIMEOUT");
+    expect(rows[4]!.textContent).toContain("사유: 무응답");
+    expect(rows[5]!.textContent).toContain("조치: 현장 대응");
+    expect(rows[5]!.textContent).toContain("종료 수단: 방문");
+    expect(gets(server, `/incidents/${incidentId(1)}/timeline`)).toHaveLength(1);
+    // 창에도 조치·메모 버튼은 없습니다.
+    expect(within(dialog).getAllByRole("button").map((b) => b.textContent).filter((t) => t !== "" && t !== "닫기" && t !== "새로 고침")).toEqual([]);
   });
 
-  it("각본을 '회복'으로 바꾸면 그 값으로 보내고, 확인 창에서 취소하면 보내지 않는다", async () => {
-    const server = new FakeServer()
-      .on("GET", "/mock-fall-targets", targets(true, [{ deviceId: SIMULATOR, label: "시뮬레이터", recipientCode: "TEST-S01", activeIncidentId: null }]))
-      .on("POST", "/mock-falls", () =>
-        json(201, { data: { incidentId: INCIDENT, displayNo: "FALL-20261212-0002", scenario: "RECOVER", status: "NOTIFYING_1ST" }, meta: { traceId: "t" } }),
-      );
-    await openIncidents(server);
-    fireEvent.click(await screen.findByRole("radio", { name: "시뮬레이터 · TEST-S01" }));
-    fireEvent.click(screen.getByRole("radio", { name: "회복" }));
-    fireEvent.click(screen.getByRole("button", { name: "모의 낙상 보내기" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "모의 낙상 보내기" })).getByRole("button", { name: "취소" }));
-    expect(server.requests.some((r) => r.path === "/mock-falls")).toBe(false);
-
-    fireEvent.click(screen.getByRole("button", { name: "모의 낙상 보내기" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "모의 낙상 보내기" })).getByRole("button", { name: "보내기" }));
-    await screen.findByText("모의 낙상을 보냈습니다.");
-    expect(server.requests.find((r) => r.method === "POST" && r.path === "/mock-falls")?.body).toEqual({ deviceId: SIMULATOR, scenario: "RECOVER" });
+  it("새로 고침 응답을 기다리다 닫고 다른 사건을 열면, 늦게 온 앞 사건의 응답이 새 창을 덮지 않는다", async () => {
+    let release!: () => void;
+    const until = new Promise<void>((resolve) => (release = resolve));
+    const other = [{ at: "2026-12-08T06:00:00Z", kind: "DETECTED" as const, source: "AUTO" as const, detail: { type: "HELP_REQUEST" } }];
+    const { server } = openHistory("/incidents", {
+      incidents: [incident(1), incident(2, { type: "HELP_REQUEST" })],
+      timelines: { [incidentId(1)]: timeline, [incidentId(2)]: other },
+      // 사건 1의 두 번째 요청(새로 고침)만 붙잡습니다.
+      holdTimeline: { [incidentId(1)]: { from: 2, until } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "INC-20261208-0001 타임라인" }));
+    const first = await screen.findByRole("dialog", { name: "체인 타임라인 · INC-20261208-0001" });
+    await within(first).findByText("낙상 감지");
+    fireEvent.click(within(first).getByRole("button", { name: "새로 고침" }));
+    await waitFor(() => expect(gets(server, `/incidents/${incidentId(1)}/timeline`)).toHaveLength(2));
+    fireEvent.click(within(first).getAllByRole("button", { name: "닫기" }).at(-1)!);
+    fireEvent.click(await screen.findByRole("button", { name: "INC-20261208-0002 타임라인" }));
+    const second = await screen.findByRole("dialog", { name: "체인 타임라인 · INC-20261208-0002" });
+    await within(second).findByText("도움 요청 감지");
+    await act(async () => {
+      release();
+      await until;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const rows = within(within(second).getByRole("list", { name: "체인 타임라인" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain("도움 요청 감지");
+    expect(within(second).queryByText("낙상 감지")).toBeNull();
   });
 
-  it("끝나지 않은 사건이 있는 기기는 고를 수 없고 그 사건으로 가는 링크가 있다", async () => {
-    const server = new FakeServer().on(
-      "GET",
-      "/mock-fall-targets",
-      targets(true, [
-        { deviceId: SIMULATOR, label: "시뮬레이터", recipientCode: "TEST-S01", activeIncidentId: OPEN_INCIDENT },
-        { deviceId: OTHER, label: "시뮬레이터2", recipientCode: "TEST-S02", activeIncidentId: null },
-      ]),
-    );
-    await openIncidents(server);
-    await screen.findByRole("heading", { name: "모의 낙상" });
-    expect(screen.queryByRole("radio", { name: "시뮬레이터 · TEST-S01" })).toBeNull();
-    expect(screen.getByRole("radio", { name: "시뮬레이터2 · TEST-S02" })).toBeTruthy();
-    const busy = screen.getByRole("list", { name: "고를 수 없는 기기" });
-    expect(within(busy).getByText(/시뮬레이터 · TEST-S01: 끝나지 않은 사건이 있어 고를 수 없습니다/)).toBeTruthy();
-    expect(within(busy).getByRole("link", { name: "그 사건 보기" }).getAttribute("href")).toBe(`/incidents?incidentId=${OPEN_INCIDENT}`);
-  });
-
-  it("보내기가 409 MOCK_FALL_INCIDENT_IN_PROGRESS이면 안내와 그 사건 링크를 보이고 목록을 다시 불러온다", async () => {
-    let calls = 0;
-    const server = new FakeServer()
-      .on("GET", "/mock-fall-targets", () => {
-        calls += 1;
-        return targets(true, [{ deviceId: SIMULATOR, label: "시뮬레이터", recipientCode: "TEST-S01", activeIncidentId: calls > 1 ? OPEN_INCIDENT : null }])();
-      })
-      .on("POST", "/mock-falls", () =>
-        json(409, {
-          error: { code: "MOCK_FALL_INCIDENT_IN_PROGRESS", message: "끝나지 않은 사건이 있어 모의 낙상을 보낼 수 없습니다.", details: { incidentId: OPEN_INCIDENT }, traceId: "t" },
-        }),
-      );
-    await openIncidents(server);
-    fireEvent.click(await screen.findByRole("radio", { name: "시뮬레이터 · TEST-S01" }));
-    fireEvent.click(screen.getByRole("button", { name: "모의 낙상 보내기" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "모의 낙상 보내기" })).getByRole("button", { name: "보내기" }));
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(/끝나지 않은 사건이 있어 보낼 수 없습니다/)).toBeTruthy();
-    expect(within(alert).getByRole("link", { name: "그 사건 보기" }).getAttribute("href")).toBe(`/incidents?incidentId=${OPEN_INCIDENT}`);
-    await screen.findByRole("list", { name: "고를 수 없는 기기" });
-    expect(calls).toBe(2);
-    expect((screen.getByRole("button", { name: "모의 낙상 보내기" }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it.each([
-    ["MOCK_FALL_DISABLED", 403, "이 환경에서는 모의 낙상이 꺼져 있습니다."],
-    ["MOCK_FALL_DEVICE_NOT_ALLOWED", 409, "이 기기로는 모의 낙상을 보낼 수 없습니다. 기기 목록을 새로 불러왔습니다."],
-  ] as const)("보내기가 %s이면 그 문구를 보인다", async (code, status, text) => {
-    const server = new FakeServer()
-      .on("GET", "/mock-fall-targets", targets(true, [{ deviceId: SIMULATOR, label: "시뮬레이터", recipientCode: "TEST-S01", activeIncidentId: null }]))
-      .on("POST", "/mock-falls", () => error(status, code, "서버 문구"));
-    await openIncidents(server);
-    fireEvent.click(await screen.findByRole("radio", { name: "시뮬레이터 · TEST-S01" }));
-    fireEvent.click(screen.getByRole("button", { name: "모의 낙상 보내기" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "모의 낙상 보내기" })).getByRole("button", { name: "보내기" }));
-    expect(await screen.findByText(text)).toBeTruthy();
+  it("주소의 ?incidentId=로 바로 열리고, 없는 사건이면 안내를 보인다", async () => {
+    openHistory(`/incidents?incidentId=${incidentId(1)}`, { timelines: { [incidentId(1)]: timeline } });
+    const dialog = await screen.findByRole("dialog", { name: /체인 타임라인/ });
+    expect(await within(dialog).findByText("낙상 감지")).toBeTruthy();
+    cleanup();
+    openHistory(`/incidents?incidentId=${incidentId(7)}`);
+    expect(await within(await screen.findByRole("dialog", { name: /체인 타임라인/ })).findByText("없는 사건입니다.")).toBeTruthy();
   });
 });

@@ -1,0 +1,122 @@
+// 감사 로그 조회 API의 형식 (명세 02 F-ADM-03·F-OPS-05, 05장 `AD-070`, 06장 2-6, 07장 4-8, 이슈 #192).
+// `GET /audit-logs` (관리자). 응답은 `{ data: AuditLogListItem[], meta: { nextCursor, traceId } }`입니다(규약 5-3).
+//
+// 값 목록(동작 코드, 주체 종류, 대상 종류, 결과)은 명세 F-OPS-05와 07장 4-8 그대로입니다.
+// 동작 코드의 기록 쪽 기준은 `packages/shared/src/audit/actions.ts`이고, 거기 있는 코드는 모두 여기에도 있어야 합니다.
+// `ADMIN_MOCK_FALL_TRIGGERED`는 명세(코드 44개)에 있고 기록 쪽은 #415가 더합니다.
+// `DEVICE_REGISTRATION_CODE_ISSUED`(등록 코드 발급, 대상 `RECIPIENT`)는 #94가 더했습니다(`[제안]`).
+//
+// 명세 06장이 쿼리 이름과 한 줄의 모양을 정하지 않아 이 파일에서 정한 것(명세 반영 PR 전까지 `[제안]`):
+// - 쿼리 `from`·`to`(기간), `actorId`(사용자), `action`(동작). 기간은 `occurredAt` 기준 `from` 이상 `to` 미만입니다.
+// - 한 줄의 필드 이름. 07장 4-8 `audit_logs`의 칼럼 이름을 camelCase로 옮겼습니다.
+// - 순서: 시각 최신순, 시각이 같으면 ID 내림차순.
+//
+// 넣지 않은 것(허용 목록): `detail`, `eventId`, `traceId`. 화면(05장 `AD-070`)의 표가 시각, 사용자, 동작, 대상, 결과뿐이라서입니다.
+// 이름·주소·전화번호는 감사 로그에 기록 때부터 없고(#81), 응답도 같습니다. 사용자와 대상은 ID로만 줍니다.
+import { z } from "zod";
+import { CursorQuery, DateTime, Uuid } from "../common.js";
+
+/** 누가 했는가 `audit_logs.actor_type` (07장 4-8). */
+export const AuditActorType = z.enum(["USER", "DEVICE", "SYSTEM"]);
+export type AuditActorType = z.infer<typeof AuditActorType>;
+
+/** 대상 종류 `audit_logs.target_type` (F-OPS-05, 07장 4-8). */
+export const AuditTargetType = z.enum(["USER", "RECIPIENT", "DEVICE", "INCIDENT", "REPORT", "SETTINGS"]);
+export type AuditTargetType = z.infer<typeof AuditTargetType>;
+
+/** 결과 `audit_logs.result` (F-OPS-05, 07장 4-8). */
+export const AuditResult = z.enum(["SUCCESS", "FAILURE"]);
+export type AuditResult = z.infer<typeof AuditResult>;
+
+/** 동작 코드 `audit_logs.action`. 명세 F-OPS-05 "동작 코드와 대상 종류" 표의 44개를 표 순서대로 둡니다. */
+export const AuditAction = z.enum([
+  // 계정
+  "ACCOUNT_APPROVED",
+  "ACCOUNT_REJECTED",
+  "LOGIN_LOCKED",
+  "PASSWORD_RESET",
+  "BACKUP_CODE_ISSUED",
+  "BACKUP_CODE_USED",
+  "ABSENCE_SET",
+  "ABSENCE_CLEARED",
+  // 대상자
+  "RECIPIENT_CREATED",
+  "RECIPIENT_UPDATED",
+  "ASSIGNMENT_CHANGED",
+  "GUARDIAN_LINKED",
+  "GUARDIAN_UNLINKED",
+  "RECIPIENT_ADDRESS_VIEWED",
+  "RECIPIENT_PHONE_REGISTERED",
+  "RECIPIENT_PHONE_DISCONNECTED",
+  "VISIT_LOG_EDITED",
+  "VISIT_LOG_CANCELLED",
+  // 기기
+  "DEVICE_REGISTERED",
+  "DEVICE_TOKEN_REVOKED",
+  "DEVICE_EVENT_TOO_OLD",
+  "DEVICE_EVENT_MISMATCH",
+  "DEVICE_RECHECK_REJECTED",
+  "DEVICE_REGISTRATION_CODE_ISSUED",
+  // 사건
+  "INCIDENT_ACTION_RECORDED",
+  "INCIDENT_RESULT_CLASSIFIED",
+  "EMERGENCY_CALL_REPORTED",
+  "EMERGENCY_CALL_ADDRESS_DECRYPTED",
+  "INCIDENT_ADDRESS_VIEWED",
+  "INCIDENT_PHONE_VIEWED",
+  "INCIDENT_LIVE_VIEWED",
+  "INCIDENT_LIVE_EXTENDED",
+  "CONTACT_VIEW_EXTENDED",
+  // 보고서
+  "REPORT_VIEWED",
+  "REPORT_EDITED",
+  "REPORT_APPROVED",
+  "REPORT_REJECTED",
+  "REPORT_DELIVERED",
+  "REPORT_RESENT",
+  "REPORT_QUESTION_ASKED",
+  // 관리자
+  "ADMIN_REPORT_VIEWED",
+  "ADMIN_VISIT_LOG_VIEWED",
+  "ADMIN_SETTINGS_VIEWED",
+  "ADMIN_MOCK_FALL_TRIGGERED",
+]);
+export type AuditAction = z.infer<typeof AuditAction>;
+
+// ── 목록 `GET /audit-logs` (F-ADM-03) ──
+
+/**
+ * 목록 쿼리. 관리자만 부릅니다. 필터는 모두 선택이고, 여러 개를 보내면 모두 맞는 줄만 나옵니다.
+ * - `from` 이상 `to` 미만: 감사 로그의 시각(`occurredAt`) 기준. 오프셋을 붙인 ISO 8601입니다.
+ * - `actorId`: 한 사람(주체 ID)의 기록만. 기기·시스템 기록은 주체가 사용자가 아니라 나오지 않습니다.
+ * - `action`: 동작 코드 하나.
+ * 커서 방식이라 오프셋은 없습니다(`cursor`는 앞 쪽 응답의 `meta.nextCursor`, `limit` 기본 20·최대 100).
+ */
+export const AuditLogListQuery = CursorQuery.extend({
+  from: DateTime.optional(),
+  to: DateTime.optional(),
+  actorId: Uuid.optional(),
+  action: AuditAction.optional(),
+}).superRefine((query, ctx) => {
+  if (query.from !== undefined && query.to !== undefined && Date.parse(query.from) >= Date.parse(query.to)) {
+    ctx.addIssue({ code: "custom", path: ["to"], message: "`to`는 `from`보다 뒤여야 합니다." });
+  }
+});
+export type AuditLogListQuery = z.output<typeof AuditLogListQuery>;
+export type AuditLogListQueryInput = z.input<typeof AuditLogListQuery>;
+
+/**
+ * 목록 `data[]`의 한 줄. 화면 `AD-070`의 표(시각, 사용자, 동작, 대상, 결과)에 쓰는 칸만 둡니다.
+ * 시스템이 한 동작은 `actorId`가 `null`이고, 대상 ID가 없는 동작(`ADMIN_SETTINGS_VIEWED`)은 `targetId`가 `null`입니다.
+ */
+export const AuditLogListItem = z.looseObject({
+  id: Uuid,
+  occurredAt: DateTime,
+  actorType: AuditActorType,
+  actorId: Uuid.nullable(),
+  action: AuditAction,
+  targetType: AuditTargetType.nullable(),
+  targetId: Uuid.nullable(),
+  result: AuditResult,
+});
+export type AuditLogListItem = z.infer<typeof AuditLogListItem>;

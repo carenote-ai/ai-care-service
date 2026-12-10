@@ -273,7 +273,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(await auditRows(incident.id, "INCIDENT_ADDRESS_VIEWED")).toHaveLength(0);
     });
 
-    it("없는 사건은 404, 토큰이 없으면 401, 보호자·관리자·대상자 역할은 403 AUTH_ROLE_FORBIDDEN", async () => {
+    it("없는 사건은 404, 토큰이 없으면 401, 보호자·관리자·대상자 역할은 403 AUTH_ROLE_FORBIDDEN (목록만 관리자에게 열림, #137)", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id, s.camera.id);
       expect((await detail(randomUUID(), s.primary)).status).toBe(404);
@@ -281,7 +281,9 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect((await req("GET", `/incidents/not-a-uuid`, asToken(s.primary))).status).toBe(400);
       for (const role of ["GUARDIAN", "ADMIN"] as const) {
         const user = await makeUser(role);
-        for (const res of [await detail(incident.id, user), await req("GET", "/incidents", asToken(user)), await extend(incident.id, user)]) {
+        // 관리자의 목록(`AD-060`)은 #137이 열었습니다(`admin-history.db.test.ts`). 상세와 열람 연장은 그대로 담당자만입니다.
+        const list = role === "ADMIN" ? [] : [await req("GET", "/incidents", asToken(user))];
+        for (const res of [await detail(incident.id, user), ...list, await extend(incident.id, user)]) {
           expect(res.status, `${role} ${res.raw}`).toBe(403);
           expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
         }
