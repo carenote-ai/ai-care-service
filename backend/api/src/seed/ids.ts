@@ -44,3 +44,17 @@ export const SEED_DEVICE_TOKEN_IDS = {
   livingRoom: "seed-device-token-living-room",
   simulator: "seed-device-token-simulator",
 } as const;
+
+/**
+ * 로컬 시연에만 넣는 가상 대상자 02~06과 시뮬레이터 기기(#469, `local-demo-recipients.ts`). 관리자 모의 낙상(F-ADM-05)을 연달아 누르려는 것입니다.
+ * 운영 시연 시드(`demo.ts`)에는 넣지 않습니다. 번호는 `SEED_IDS`의 값과 겹치지 않습니다.
+ */
+export const SEED_LOCAL_DEMO = [2, 3, 4, 5, 6].map((n) => ({
+  no: n,
+  recipientId: id("10000000", n),
+  recipientCode: `TEST-S0${n}`,
+  name: `가상대상자0${n}`,
+  assignments: { first: id("30000000", 2 * n - 1), second: id("30000000", 2 * n) },
+  deviceId: id("50000000", n + 2),
+  tokenId: `seed-device-token-simulator-0${n}`,
+}));

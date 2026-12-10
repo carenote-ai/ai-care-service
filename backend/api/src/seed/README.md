@@ -19,7 +19,7 @@ pnpm --filter @ai-care/api dev   # API 서버
 
 ## 운영 시연 시드 (`seed-demo`, 12/9 회의)
 
-중간발표·리허설 때 운영(EKS·RDS)에서도 로컬과 같은 시드 계정으로 화면을 확인하려고 둔 별도 명령입니다. 넣는 데이터는 `pnpm db:seed`와 같습니다(아래 "넣는 데이터"). 로컬 시드 명령의 운영 차단은 그대로 두었습니다.
+중간발표·리허설 때 운영(EKS·RDS)에서도 로컬과 같은 시드 계정으로 화면을 확인하려고 둔 별도 명령입니다. 넣는 데이터는 `pnpm db:seed`와 같습니다(아래 "넣는 데이터"). 다만 로컬 시연용 가상대상자02~06은 넣지 않습니다. 로컬 시드 명령의 운영 차단은 그대로 두었습니다.
 
 - 운영 실행: 인프라가 api 이미지로 Kubernetes Job을 띄워 `node dist/db/seed-demo.js`를 실행합니다. 마이그레이션 Job(`node dist/db/migrate.js`)·첫 관리자 Job(`node dist/db/create-admin.js`)과 같은 방식이고, 마이그레이션 뒤에 돌립니다.
 - 로컬 확인: `pnpm --filter @ai-care/api db:seed-demo` (환경변수는 아래와 같음).
@@ -55,6 +55,7 @@ pnpm --filter @ai-care/api dev   # API 서버
 | 안부확인 | `eval/expected`의 N01(방문 12/01), N02(전화, 날짜는 12/02로) |
 | 사건 | 이미 끝난 사건 둘: `FALL-20261203-0001`(`RESOLVED`, 방문, 안방 카메라), `FALL-20261205-0001`(`DISMISSED`, 오탐, 거실 카메라). 감지한 카메라(`incident_devices`)가 하나씩 붙어 사건 목록·기록에 카메라 이름이 보입니다(#280). 진행 중 사건은 넣지 않습니다 |
 | 보고서 | 일일(12/01)·사건 보고서 각 1건, `PENDING_REVIEW` |
+| 로컬 전용 대상자(#469) | 로컬 시드(`pnpm db:seed`)에만 가상대상자02~06(`TEST-S02`~`TEST-S06`)과 시뮬레이터 기기 5대가 더 들어가고, 운영 시연 시드에는 없습니다. 1·2차 배정은 가상대상자01과 같고, 보호자 연결·보호자 알림·안부확인·사건·보고서는 없습니다. 관리자 모의 낙상(F-ADM-05)을 연달아 누르려는 것입니다 |
 
 고정 ID와 로그인 ID는 `ids.ts`(`SEED_IDS`, `SEED_LOGIN_IDS`)에 있고, 사용자·대상자 ID는 앱 mock(`apps/care-app/src/mocks/fixtures.ts`)과 같습니다.
 
