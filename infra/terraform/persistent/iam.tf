@@ -203,15 +203,27 @@ data "aws_iam_policy_document" "worker_regular" {
     resources = [aws_s3_bucket.data.arn]
   }
   # 보고서 PDF(Puppeteer)를 만들어 data에 저장하므로 읽기·쓰기 (12/1 결정)
+  # 삭제는 보존 기간이 지난 PDF 원본·추출 텍스트 정리용(#482, #153 7번)
   statement {
     sid       = "DataObjectsRW"
-    actions   = ["s3:GetObject", "s3:PutObject"]
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = [local.data_objects]
   }
   statement {
     sid       = "DataKms"
     actions   = local.kms_data_use
     resources = [aws_kms_key.service.arn]
+  }
+  # 탈퇴 사용자 전화번호를 빈 값 암호문으로 덮어쓰기(#482). purpose=phone 만
+  statement {
+    sid       = "PhoneEncrypt"
+    actions   = ["kms:Encrypt"]
+    resources = [aws_kms_key.service.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:purpose"
+      values   = ["phone"]
+    }
   }
   statement {
     sid       = "ReportConsume"

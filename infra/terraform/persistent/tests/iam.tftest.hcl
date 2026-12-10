@@ -195,6 +195,16 @@ run "field_encrypt_purposes" {
     error_message = "긴급 워커·DLQ 처리기의 kms:Encrypt 허용 용도는 emergency_call 하나여야 합니다."
   }
 
+  # 정기 워커는 보존 기간 삭제의 전화번호 덮어쓰기만 암호화(#482)
+  assert {
+    condition = toset(flatten([
+      for s in data.aws_iam_policy_document.worker_regular.statement : [
+        for c in s.condition : tolist(c.values) if c.variable == "kms:EncryptionContext:purpose"
+      ] if contains(s.actions, "kms:Encrypt")
+    ])) == toset(["phone"])
+    error_message = "정기 워커의 kms:Encrypt 허용 용도는 phone 하나여야 합니다."
+  }
+
   # 조건 없는 kms:Encrypt 금지(모든 Pod 역할)
   assert {
     condition = alltrue(flatten([
