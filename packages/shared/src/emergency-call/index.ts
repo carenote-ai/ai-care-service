@@ -16,7 +16,7 @@ export {
   type EmergencyCallRequest,
   type EmergencyCallResult,
 } from "./report.js";
-export { ADMIN_CALL_PATH, ADMIN_WEB_BASE_URL_ENV, adminCallLink, DISCORD_CONTENT_MAX, renderMock119Message, TRIGGER_LABEL, type Mock119MessageInput } from "./message.js";
+export { ADMIN_CALL_PATH, ADMIN_WEB_BASE_URL_ENV, adminCallLink, DISCORD_CONTENT_MAX, MOCK_FALL_MESSAGE_PREFIX, renderMock119Message, TRIGGER_LABEL, type Mock119MessageInput } from "./message.js";
 export {
   createDiscordMock119Transport,
   createMock119TransportFromEnv,

@@ -11,6 +11,7 @@ import { createEnvelope } from "../queue/envelope.js";
 import type { OutboxContext } from "../queue/outbox.js";
 import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
+import { mockFallRecheckVerdict } from "./mock-fall.js";
 import { beginRecheck, enqueueRecheckTimer, type RecheckRequester, type RecheckVerdict } from "./recheck.js";
 import { readTimerDueAt, secondsAfter } from "./timers.js";
 
@@ -32,6 +33,7 @@ import { readTimerDueAt, secondsAfter } from "./timers.js";
 // `CALL_HOLD`(119 보류 끝, 5분): 아직 조치가 없으면 재확인을 한 번 더 합니다. 그 결과가 위험 지속이면 공통 함수가 다시 보류하지 않고 119로 넘깁니다.
 // `CAP_DEFERRED`(전체 상한으로 미룸): 다음 주기 점검(#107)이 부르면 재확인부터 다시 합니다.
 // 판정에 기기 시각을 쓰지 않습니다(받은 시각은 서버 시각).
+// 관리자 모의 낙상 사건(`mock_fall_scenario`가 있음, F-ADM-05 6번)은 좌표 대신 각본 값으로 판정합니다(`judge`). 판정 뒤의 처리는 같습니다.
 
 export interface RecheckHandlerDeps {
   config: {
@@ -102,6 +104,10 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     });
 
   const isSecondStep = (incident: IncidentRow) => incident.status === "NOTIFYING_2ND" && incident.currentStep === 2;
+
+  /** 재확인 판정의 입력. 모의 낙상 사건은 각본 값, 그 밖은 판정 자료(좌표)입니다(F-ESC-03 "모의 낙상 사건", #415). */
+  const judge = async (incident: IncidentRow): Promise<RecheckVerdict> =>
+    mockFallRecheckVerdict(incident) ?? requester.judge({ incidentId: incident.id, recheckRequestId: incident.recheckRequestId });
   const isLateRecord = (incident: IncidentRow) => incident.status === "NOTIFYING_1ST" && incident.currentStep === null;
 
   /**
@@ -345,12 +351,10 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
           // 요청 없이 `RECHECK`에 있는 사건(위험 지속 판정 뒤 119 접수 전에 멈춤 등): 재확인을 처음부터 다시 합니다.
           return restart(input, "RECHECK_RESTART", "RECHECK");
         }
-        return recheckSecondStep(input, await requester.judge({ incidentId: incident.id, recheckRequestId: incident.recheckRequestId }));
+        return recheckSecondStep(input, await judge(incident));
       }
       if (isLateRecord(incident)) {
-        const verdict: RecheckVerdict = isActive
-          ? await requester.judge({ incidentId: incident.id, recheckRequestId: incident.recheckRequestId })
-          : { result: "UNKNOWN", reason: "NO_REQUEST" };
+        const verdict: RecheckVerdict = isActive ? await judge(incident) : { result: "UNKNOWN", reason: "NO_REQUEST" };
         return recheckLateRecord(input, verdict);
       }
       return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };

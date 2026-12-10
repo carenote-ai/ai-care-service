@@ -6,6 +6,7 @@ import {
   SKELETON_SCHEMA_VERSION,
   type FallDetectedEvent,
   type IncidentStatus,
+  type MockFallScenario,
 } from "@ai-care/contracts";
 import {
   appErrorOf,
@@ -77,10 +78,21 @@ export interface AuthenticatedDevice {
   isDemoModeAllowed: boolean;
 }
 
+/**
+ * `receive()`에 서버 안에서만 넘기는 인자(명세 F-ADM-05 1번, 부록 B 292번). HTTP 요청(`POST /devices/{deviceId}/events`)은 이 인자를 받지 않습니다.
+ * `mockFall`이 있으면 새로 만든 사건 행에 각본과 누른 관리자를 같은 트랜잭션에서 함께 저장합니다.
+ * 대상자 잠금 안에서 끝나지 않은 사건이 보이면 병합하지 않고 아무것도 쓰지 않은 채 `mockFallRefused`로 돌려줍니다(실제 사건에 서버가 만든 기록이 붙지 않게).
+ */
+export interface ReceiveOptions {
+  mockFall?: { scenario: MockFallScenario; requestedBy: string };
+}
+
 export interface FallEventResult {
   /** 처음이면 201, 같은 이벤트 ID를 다시 받으면 200 */
   statusCode: 200 | 201;
   data: { incidentId: string; merged: boolean; incidentMode: boolean };
+  /** 모의 낙상만: 잠금 안에서 끝나지 않은 사건을 보고 아무것도 쓰지 않았음. `data.incidentId`는 그 사건입니다. 응답 본문에는 싣지 않습니다. */
+  mockFallRefused?: true;
 }
 
 /** heartbeat는 받은 것을 기록할 뿐이라 200이고 응답 본문은 없습니다. 서버 시각은 `meta.serverTime`입니다(회의1202 48번). */
@@ -209,6 +221,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     lateness: Lateness,
     check: FallVerification,
     traceId: string,
+    options: ReceiveOptions,
   ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null }> {
     return outbox.transaction(async (ctx) => {
       let effect: RealtimeEffect | null = null;
@@ -223,6 +236,17 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       const recipient = await repo.findRecipient(tx, device.recipientId);
       const open = await repo.findOpenIncidents(tx, device.recipientId);
       const active = open.find((i) => CHAIN_ACTIVE.has(i.status));
+      // 관리자 모의 낙상(F-ADM-05 8번): 서비스의 사전 확인은 이 잠금 밖이라, 그 사이 같은 대상자에 사건이 생길 수 있습니다.
+      // 병합하면 실제 사건에 기기 기록이 붙고 누움 확인 사건이면 실제 체인이 시작되므로, 쓰지 않고 돌려줍니다.
+      // `ESCALATED_119`는 `open`에 없지만 새 사건이 처음부터 그 상태일 수 없어, 사전 확인을 지난 뒤 생긴 사건은 여기서 모두 보입니다.
+      const blocking = options.mockFall ? open[0] : undefined;
+      if (blocking) {
+        return {
+          result: { statusCode: 201, data: { incidentId: blocking.id, merged: false, incidentMode: true }, mockFallRefused: true },
+          isMismatchRepeated: false,
+          effect: null,
+        };
+      }
       const clip = clipOf(device, event);
       const camera = { deviceId: device.id, eventId: event.eventId, eventType: "FALL_DETECTED", detectedAt: now };
       let incidentId: string;
@@ -314,6 +338,8 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               ? { currentStep: null, stepEnteredAt: null, timerPhase: "RECHECK" as const, timerDueAt: secondsAfter(now, config.alert.recheck_sec) }
               : { currentStep: 1, stepEnteredAt: now, timerPhase: "READ" as const, timerDueAt: readTimerDueAt(now, config.alert) }),
             previousIncidentId: pending[0]?.id ?? null,
+            // 관리자 모의 낙상(F-ADM-05): 새 사건에만 모의 표시를 씁니다. 표시 없이 사건만 남으면 실제 낙상처럼 다뤄지기 때문입니다.
+            ...(options.mockFall ? { mockFallScenario: options.mockFall.scenario, mockFallRequestedBy: options.mockFall.requestedBy } : {}),
           }),
         );
         incidentId = incident.id;
@@ -434,7 +460,13 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       return { id: device.id, recipientId: device.recipientId, label: device.label, isDemoModeAllowed: device.isDemoModeAllowed };
     },
 
-    async receive(device: AuthenticatedDevice, body: unknown, traceId: string): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult> {
+    /** `options`는 서버 안에서만 넘깁니다(관리자 모의 낙상). 기기 경로는 넘기지 않습니다. */
+    async receive(
+      device: AuthenticatedDevice,
+      body: unknown,
+      traceId: string,
+      options: ReceiveOptions = {},
+    ): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult> {
       const parsed = DeviceEvent.safeParse(body);
       if (!parsed.success) {
         if (isFallBody(body)) {
@@ -471,7 +503,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       }
 
       const check = verifyFallEvent(event, deps.resolveFallConfig);
-      const { result, isMismatchRepeated, effect } = await saveFallEvent(device, event, lateness, check, traceId);
+      const { result, isMismatchRepeated, effect } = await saveFallEvent(device, event, lateness, check, traceId, options);
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
         void announce(effect, device, traceId);
@@ -484,9 +516,11 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         incidentId: result.data.incidentId,
         deviceId: device.id,
         merged: result.data.merged,
+        isMockFallRefused: result.mockFallRefused === true,
         isReplay: result.statusCode === 200,
         verification: check.verification,
         lateness: lateness.kind,
+        isMockFall: options.mockFall !== undefined,
       });
       return result;
     },

@@ -20,6 +20,9 @@ const envSchema = z.object({
   // 운영 `_enc` 암호화 KMS 키 ID(별칭·ARN 가능, 값은 인프라가 넣음). 있으면 로컬 키 대신 KMS를 씁니다(#358).
   // 운영에서 없으면 대상자 API를 열지 않습니다. 실제로는 `createFieldCipherFromEnv`가 읽고, 여기는 이름을 적어 두는 자리입니다(빈 값 허용).
   FIELD_ENCRYPTION_KMS_KEY_ID: z.string().optional(),
+  // 관리자 모의 낙상(명세 F-ADM-05, F-OPS-01, 부록 B 293번) 스위치. 정확히 `true`일 때만 켜고(`isMockFallEnabled`), 비어 있거나 다른 값이면 꺼짐입니다.
+  // 운영에서 켤지는 보안 확인 전입니다(부록 B 299번).
+  MOCK_FALL_ENABLED: z.string().optional(),
 });
 
 export type ApiEnv = z.infer<typeof envSchema>;

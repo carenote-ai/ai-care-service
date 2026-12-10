@@ -51,7 +51,7 @@ pnpm --filter @ai-care/api dev   # API 서버
 | 계정 | 관리자 `TEST-A01`(`ADMIN`, 이메일은 `SEED_ADMIN_EMAIL`), 1차 담당자 `TEST-S01`(`CARE_WORKER`), 2차 담당자 `TEST-W01`(`SOCIAL_WORKER`), 보호자 `TEST-G01`(`GUARDIAN`). 로그인 ID는 앱 mock 계정과 같습니다 |
 | 기관 | `시범 기관` 1곳 |
 | 가상 대상자 | `TEST-S01`(가상대상자01), 로그인 없음. 1차 `TEST-S01` 계정, 2차 `TEST-W01` 계정, 보호자 `TEST-G01` 연결 |
-| 기기 | 안방(`BEDROOM`), 거실(`LIVING_ROOM`) 2대와 이벤트 시뮬레이터 전용 1대(`OTHER`, 라벨 `시뮬레이터`, "데모 모드 허용"이 켜짐). 토큰은 저장하지 않습니다 |
+| 기기 | 안방(`BEDROOM`), 거실(`LIVING_ROOM`) 2대와 이벤트 시뮬레이터 전용 1대(`OTHER`, 라벨 `시뮬레이터`, "데모 모드 허용"과 `is_simulator`가 켜짐. `is_simulator`는 관리자 모의 낙상(F-ADM-05, #415)이 고를 수 있는 기기를 가리고, 이미 시드가 들어간 DB는 마이그레이션 `202612092330_mock_fall`이 켬). 토큰은 저장하지 않습니다 |
 | 안부확인 | `eval/expected`의 N01(방문 12/01), N02(전화, 날짜는 12/02로) |
 | 사건 | 이미 끝난 사건 둘: `FALL-20261203-0001`(`RESOLVED`, 방문, 안방 카메라), `FALL-20261205-0001`(`DISMISSED`, 오탐, 거실 카메라). 감지한 카메라(`incident_devices`)가 하나씩 붙어 사건 목록·기록에 카메라 이름이 보입니다(#280). 진행 중 사건은 넣지 않습니다 |
 | 보고서 | 일일(12/01)·사건 보고서 각 1건, `PENDING_REVIEW` |

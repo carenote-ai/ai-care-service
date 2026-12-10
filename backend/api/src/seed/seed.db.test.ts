@@ -374,6 +374,11 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
     expect(createDeviceTokenVerifier(SECRET)(token)).toEqual({ deviceId: SEED_IDS.devices.simulator, tokenId: SEED_DEVICE_TOKEN_IDS.simulator });
   });
 
+  it("관리자 모의 낙상(#415)이 고를 수 있는 기기(`is_simulator`)는 시뮬레이터 기기 하나뿐이다", async () => {
+    const simulators = await db.select({ id: devices.id }).from(devices).where(eq(devices.isSimulator, true));
+    expect(simulators).toEqual([{ id: SEED_IDS.devices.simulator }]);
+  });
+
   // ── 비밀번호를 잊었을 때: 시드로 다시 넣기(F-AUTH-09) ─────────────────────
   it("환경변수의 비밀번호를 바꿔 다시 실행하면 그 계정만 새 비밀번호가 되고 잠금과 갱신 토큰이 풀린다", async () => {
     const before = await rowCounts();

@@ -1,6 +1,7 @@
 // 사건·모의 119·발송 실패(`AD-060`~`AD-062`) 호출. 이 화면을 연결하는 PR이 이 파일의 인터페이스와 구현만 고칩니다.
 // 인터페이스에 메서드를 더하고, `createIncidentsApi`가 돌려주는 객체에 구현을 더하세요. `api/index.ts`는 고치지 않습니다.
 // 경로·응답은 명세 02 F-ADM-02, 06장과 `@ai-care/contracts`(incidents·notifications·data)를 따릅니다(이슈 #137).
+// 모의 낙상(F-ADM-05, #415)도 이 파일에 있습니다.
 import {
   EmergencyCallDetail,
   EmergencyCallListItem,
@@ -10,6 +11,9 @@ import {
   type EscalationPhase,
   type IncidentStatus,
   type IncidentType,
+  MockFallResponse,
+  MockFallTargetsResponse,
+  type MockFallRequest,
 } from "@ai-care/contracts";
 import { parsed, type ApiHttp } from "./shared.js";
 
@@ -31,6 +35,10 @@ export interface AdminIncidentFilter {
 }
 
 export interface IncidentsApi {
+  /** `GET /mock-fall-targets` 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기(`AD-060` "모의 낙상" 구역, 명세 F-ADM-05, #415). */
+  getMockFallTargets(): Promise<MockFallTargetsResponse>;
+  /** `POST /mock-falls` 모의 낙상 보내기. 실제 담당자에게 긴급 알림이 갑니다(#415). */
+  sendMockFall(request: MockFallRequest): Promise<MockFallResponse>;
   /** `GET /incidents` (관리자: 기관 전체). 커서 방식입니다. 상세 주소·전화번호는 오지 않습니다. */
   listAdminIncidents(filter: AdminIncidentFilter, cursor?: string | null): Promise<HistoryPage<IncidentListItem>>;
   /** `GET /incidents/{incidentId}/timeline`. 시간순 줄. 이름·주소는 오지 않습니다. */
@@ -52,6 +60,12 @@ export function createIncidentsApi({ authed }: ApiHttp): IncidentsApi {
   }
 
   return {
+    async getMockFallTargets() {
+      return parsed(MockFallTargetsResponse, await authed.request<unknown>("GET", "/mock-fall-targets"));
+    },
+    async sendMockFall(request) {
+      return parsed(MockFallResponse, await authed.request<unknown>("POST", "/mock-falls", { body: request }));
+    },
     listAdminIncidents(filter, cursor) {
       const query = new URLSearchParams();
       if (filter.status) query.set("status", filter.status);

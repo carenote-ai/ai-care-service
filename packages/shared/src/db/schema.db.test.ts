@@ -35,22 +35,80 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall"];
+
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
-      expect(migrations.map((m) => m.name)).toEqual(["202612071208_initial_schema"]);
+      expect(migrations.map((m) => m.name)).toEqual(ALL);
 
-      expect(await migrateUp(tmp.pool)).toEqual(["202612071208_initial_schema"]);
+      expect(await migrateUp(tmp.pool)).toEqual(ALL);
       expect(await publicTables()).toHaveLength(32);
       expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
 
-      expect(await migrateDown(tmp.pool)).toEqual(["202612071208_initial_schema"]);
+      expect(await migrateDown(tmp.pool, ALL.length)).toEqual([...ALL].reverse());
       expect(await publicTables()).toEqual([]);
       const fns = await tmp.pool.query("SELECT 1 FROM pg_proc WHERE proname IN ('set_updated_at', 'reject_row_change')");
       expect(fns.rowCount).toBe(0);
 
-      expect(await migrateUp(tmp.pool)).toEqual(["202612071208_initial_schema"]);
+      expect(await migrateUp(tmp.pool)).toEqual(ALL);
       expect(await publicTables()).toHaveLength(32);
     });
+
+    it("모의 낙상 마이그레이션(#415)은 이미 있는 시드 시뮬레이터 기기 행만 is_simulator를 켜고, 되돌리면 칸만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const all = await loadMigrations();
+        await migrateUp(other.pool, all.slice(0, 1));
+        // 운영처럼 첫 마이그레이션과 시드(PR #411)가 들어간 DB: 시드 고정 ID 시뮬레이터 기기와 다른 기기 하나.
+        const SEED_SIMULATOR = "50000000-0000-4000-8000-000000000003";
+        const otherDb = drizzle(other.pool, { schema });
+        const [ag] = await otherDb.insert(schema.agencies).values({ sido: "서울특별시", sigungu: "종로구", name: "기관", reportEmail: "a@example.test", phone: "02-000-0000" }).returning();
+        const [rc] = await otherDb
+          .insert(schema.recipients)
+          .values({
+            recipientCode: "TEST-S01",
+            name: "가명",
+            birthDate: "1940-01-01",
+            gender: "F",
+            addressRegion: "테스트동",
+            addressDetailEnc: "x",
+            agencyId: ag!.id,
+            careGroup: "GENERAL",
+            benefitType: "BASIC",
+            isSpecializedSupport: false,
+            serviceStartDate: "2026-12-01",
+            emergencyContactsEnc: "x",
+            sleepStart: "22:00",
+            sleepEnd: "06:00",
+            isGuardianAlertEnabled: false,
+            status: "ACTIVE",
+          })
+          .returning();
+        // 첫 마이그레이션에는 is_simulator 칸이 없으므로 SQL로 넣습니다.
+        for (const id of [SEED_SIMULATOR, randomUUID()]) {
+          await other.pool.query(
+            "INSERT INTO devices (id, recipient_id, location, label, status, token_id, app_version, is_demo_mode_allowed) VALUES ($1, $2, 'OTHER', '기기', 'ACTIVE', $3, '0.1.0', true)",
+            [id, rc!.id, `t-${id}`],
+          );
+        }
+        expect(await migrateUp(other.pool, all)).toEqual(["202612092330_mock_fall"]);
+        const flags = await other.pool.query<{ id: string; is_simulator: boolean }>("SELECT id, is_simulator FROM devices ORDER BY is_simulator DESC");
+        expect(flags.rows.map((r) => [r.id === SEED_SIMULATOR, r.is_simulator])).toEqual([
+          [true, true],
+          [false, false],
+        ]);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual(["202612092330_mock_fall"]);
+        const cols = await other.pool.query(
+          "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('is_simulator', 'mock_fall_scenario', 'mock_fall_requested_by')",
+        );
+        expect(cols.rowCount).toBe(0);
+        expect((await other.pool.query("SELECT 1 FROM devices")).rowCount).toBe(2);
+      } finally {
+        await other.drop();
+      }
+      // 임시 DB를 하나 더 만들고 마이그레이션을 올리므로 기본 5초보다 오래 걸릴 수 있습니다.
+    }, 30_000);
   });
 
   describe("Drizzle 스키마와 SQL이 같다", () => {
@@ -219,6 +277,16 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       // 다른 대상자는 따로 셉니다.
       const other = await recipient(r.agencyId);
       await incident(other.id, "NOTIFYING_1ST");
+    });
+
+    it("모의 낙상의 각본과 누른 관리자는 둘 다 있거나 둘 다 없고, 각본은 LYING·RECOVER만이다 (#415)", async () => {
+      const { u, r } = await world();
+      await incident(r.id, "RESOLVED", { mockFallScenario: "LYING", mockFallRequestedBy: u.id });
+      await incident(r.id, "RESOLVED");
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { mockFallScenario: "LYING" }))).toBe("23514");
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { mockFallRequestedBy: u.id }))).toBe("23514");
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { mockFallScenario: "NONE" as never, mockFallRequestedBy: u.id }))).toBe("23514");
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { mockFallScenario: "LYING", mockFallRequestedBy: randomUUID() }))).toBe("23503");
     });
 
     it("incident_actions.client_request_id", async () => {
