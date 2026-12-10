@@ -10,6 +10,7 @@ import {
 } from "@ai-care/shared";
 import {
   createCallCapGate,
+  createCallRetryHandlers,
   createEscalationPhaseRegistry,
   createEscalationTimerGuard,
   createEscalationTimerHandler,
@@ -18,9 +19,11 @@ import {
   createRecordingDevicePush,
   createStepTimeoutHandlers,
   createTimerScheduleFailureHook,
+  startEscalationSweep,
+  withResumeRules,
 } from "@ai-care/shared/escalation";
 import { startOfflineDetector } from "@ai-care/shared/devices";
-import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
+import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
 import {
   createCombinedDispatcher,
   createDbFcmTokenStore,
@@ -150,26 +153,41 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
   // 119 접수 공통 함수(#104). 웹훅(`MOCK_119_PROVIDER`, `DISCORD_119_WEBHOOK_URL`)이 없으면 가짜 구현(콘솔 로그)입니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
   // 1단계(상한 확인)는 #105의 게이트(하루 상한·점수 불일치 → 119 보류, 시스템 전체 상한 → 미룸)입니다. `CALL_RETRY` 처리기(#107)와 DLQ의 119 전환(#106)이 같은 함수를 씁니다.
   const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated });
-  emergencyEscalation.set(createEmergencyCallFromEnv({ service: "worker", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated, gate }));
+  const emergencyCall = createEmergencyCallFromEnv({ service: "worker", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated, gate });
+  emergencyEscalation.set(emergencyCall);
+  // 접수만 다시 시도(#107 `CALL_RETRY`, #292). 119 접수 함수가 켜져 있지 않으면 마감 시각을 남겨 두고 아무것도 하지 않습니다.
+  const retryAcceptance = async (incidentId: string): Promise<void> => {
+    if (!emergencyCall) {
+      logger.error("119 접수 재시도 대상이 있지만 119 접수 함수가 켜져 있지 않음", { incidentId });
+      return;
+    }
+    await emergencyCall.retryAcceptance(queue.outbox, { incidentId });
+  };
 
   // 재확인 요청(#105): 감지 기기에 `RECHECK_REQUEST`(서버 사이 전달 채널 → 기기가 붙은 API 서버), 끊긴 기기에는 FCM `CHECK_STATE`.
   // 감지 폰 FCM 발송(#98)이 없어 `CHECK_STATE`는 기록 발송기에 남기는 데까지 합니다. #98이 생기면 이 자리를 바꿉니다.
   const recheckRequester = createRecheckRequester({ db: queue.db, redis, push: createRecordingDevicePush(logger), config, logger });
 
   // 단계별 처리기 등록표(#103). 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다:
-  // `CALL_RETRY`(#107), `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
-  const phaseRegistry = createEscalationPhaseRegistry(
-    createStepTimeoutHandlers({ alert: config.alert, logger, requester: recheckRequester }),
-    // `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105). 위험 지속이면 커밋한 뒤 119 접수 공통 함수(사유 `NO_RESPONSE`)를 부릅니다.
-    createRecheckHandlers({
-      config,
-      logger,
-      requester: recheckRequester,
-      sendOpsAlert,
-      escalateTo119: async (incident) => {
-        await emergencyEscalation.escalateTo119(queue.outbox, incident);
-      },
-    }),
+  // `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
+  // 늦어진 사건 규칙(#107 `withResumeRules`: 10분 넘게 늦으면 멈춘 단계를 다시, 24시간 넘은 사건은 잇지 않음)을 모든 처리기에 씌웁니다.
+  const phaseRegistry = withResumeRules(
+    createEscalationPhaseRegistry(
+      createStepTimeoutHandlers({ alert: config.alert, logger, requester: recheckRequester }),
+      // `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105). 위험 지속이면 커밋한 뒤 119 접수 공통 함수(사유 `NO_RESPONSE`)를 부릅니다.
+      createRecheckHandlers({
+        config,
+        logger,
+        requester: recheckRequester,
+        sendOpsAlert,
+        escalateTo119: async (incident) => {
+          await emergencyEscalation.escalateTo119(queue.outbox, incident);
+        },
+      }),
+      // `CALL_RETRY`(#107): 119로 넘어갔지만 접수 결과가 없는 사건은 접수만 다시 시도합니다.
+      createCallRetryHandlers({ retryAcceptance }),
+    ),
+    { alert: config.alert, logger, sendOpsAlert },
   );
   const chainStepGuard = createChainStepGuard(queue.db);
   const escalationTimerGuard = createEscalationTimerGuard(queue.db);
@@ -200,8 +218,24 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     isWithinGrace: () => isWithinStartupGrace(config.device.offline_threshold_sec),
   });
 
+  // 주기 점검(#107). 켜질 때 바로 한 번, 그 뒤 `alert.sweep_interval_sec`마다 마감 시각이 지난 사건을 같은 등록표로 이어 갑니다.
+  // 접수되지 않은 119 접수 기록(#292)도 사건 상태와 상관없이 접수만 다시 시도합니다. DLQ 처리기의 점검은 #106과 함께 더합니다.
+  const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
+  const sweeper = startEscalationSweep({
+    db: queue.db,
+    outbox: queue.outbox,
+    registry: phaseRegistry,
+    sendOpsAlert,
+    logger,
+    notifyIncidentUpdated,
+    listUnaccepted: () => listUnacceptedEmergencyCalls(queue.db, emergencyCallPolicy),
+    retryAcceptance,
+    intervalSec: config.alert.sweep_interval_sec,
+  });
+
   return {
     async stopBeforeReport() {
+      await sweeper.stop();
       await offlineDetector.stop();
       await consumer.stop();
     },

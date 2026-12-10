@@ -62,3 +62,14 @@ export {
   type AlertTimerConfig,
   type EscalationTimerInput,
 } from "./timers.js";
+export { createCallRetryHandlers, type CallRetryHandlerDeps } from "./call-retry.js";
+export { INCIDENT_RESUME_LIMIT_HOUR, lateMsOf, withResumeRules, type ResumeRulesDeps } from "./resume-rules.js";
+export {
+  findDueIncidents,
+  startEscalationSweep,
+  sweepDueIncidents,
+  SWEEP_BATCH_LIMIT,
+  type EscalationSweepDeps,
+  type EscalationSweeper,
+  type EscalationSweepResult,
+} from "./sweep.js";
