@@ -1,10 +1,14 @@
-# 매일 원복(SPEC-ci). 평일 08:30 KST 예약 + 수동 실행(주말 원복). morning.sh 를 그대로 부릅니다.
+# 매일 원복(SPEC-ci). 평일 08:30 KST 예약(EventBridge Scheduler → workflow_dispatch trigger=scheduler, persistent scheduler.tf) + 수동 실행(주말 원복). morning.sh 를 그대로 부릅니다.
 name: infra-up
 
 on:
-  schedule:
-    - cron: '30 23 * * 0-4' # 월~금 08:30 KST
   workflow_dispatch:
+    inputs:
+      trigger:
+        description: 실행 주체(scheduler 는 EventBridge Scheduler 가 넣음. 사람은 manual 그대로)
+        type: choice
+        options: [manual, scheduler]
+        default: manual
 
 permissions:
   id-token: write
@@ -24,8 +28,8 @@ env:
 
 jobs:
   up:
-    # 예약 실행은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(수동 시험 뒤 켬, 끄는 스위치로도 씀)
-    if: github.event_name != 'schedule' || vars.INFRA_SCHEDULE_ENABLED == 'true'
+    # 예약 실행(trigger=scheduler)은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(끄는 스위치로도 씀)
+    if: inputs.trigger != 'scheduler' || vars.INFRA_SCHEDULE_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -52,9 +56,9 @@ jobs:
             left=$(kubectl -n argocd get applications --no-headers \
               -o custom-columns=N:.metadata.name,S:.status.sync.status,H:.status.health.status 2>/dev/null \
               | awk '$2!="Synced" || $3!="Healthy" {print $1" "$2"/"$3}' || true)
-            msg="✅ 원복 완료(${{ github.event_name }})."
+            msg="✅ 원복 완료(${{ inputs.trigger || 'manual' }})."
             [[ -n "$left" ]] && msg+=$'\n준비 안 된 앱:\n'"$left"
           else
-            msg="🚨 원복 실패(${{ github.event_name }}). 로그를 확인하세요."
+            msg="🚨 원복 실패(${{ inputs.trigger || 'manual' }}). 로그를 확인하세요."
           fi
           infra/scripts/discord-notify.sh "$msg"$'\n'"$RUN_URL"

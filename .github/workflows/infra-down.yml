@@ -1,11 +1,16 @@
-# 매일 삭제(SPEC-ci). 매일 23:59 KST 예약 + 수동 실행(지금 삭제). teardown.sh 를 그대로 부릅니다.
+# 매일 삭제(SPEC-ci). 매일 23:59 KST 예약(EventBridge Scheduler → workflow_dispatch trigger=scheduler, persistent scheduler.tf) + 수동 실행(지금 삭제). teardown.sh 를 그대로 부릅니다.
+# GitHub schedule 은 8~15시간 늦거나 빠져(12/9 실측) 쓰지 않음. 늦게 온 삭제가 낮에 클러스터를 지울 수 있기 때문
 # 예약 실행은 만료 전인 건너뛰기 태그(infra-skip)가 클러스터에 있으면 건너뜁니다. 수동 실행은 태그와 상관없이 지웁니다.
 name: infra-down
 
 on:
-  schedule:
-    - cron: '59 14 * * *' # 매일 23:59 KST
   workflow_dispatch:
+    inputs:
+      trigger:
+        description: 실행 주체(scheduler 는 EventBridge Scheduler 가 넣음. 사람은 manual 그대로)
+        type: choice
+        options: [manual, scheduler]
+        default: manual
 
 permissions:
   id-token: write
@@ -25,8 +30,8 @@ env:
 
 jobs:
   down:
-    # 예약 실행은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(수동 시험 뒤 켬, 끄는 스위치로도 씀)
-    if: github.event_name != 'schedule' || vars.INFRA_SCHEDULE_ENABLED == 'true'
+    # 예약 실행(trigger=scheduler)은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(끄는 스위치로도 씀)
+    if: inputs.trigger != 'scheduler' || vars.INFRA_SCHEDULE_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -41,7 +46,7 @@ jobs:
         run: |
           if ! skip=$(aws eks describe-cluster --name ai-care --query 'cluster.tags."ai-care/skip-teardown"' --output text 2>/dev/null); then
             # 17:30 수동 삭제로 이미 내려갔으면 예약 실행은 할 일이 없음(알림도 보내지 않음). 수동 실행은 RDS 중지 등 나머지를 위해 그대로 진행
-            if [[ "${{ github.event_name }}" == schedule ]]; then
+            if [[ "${{ inputs.trigger }}" == scheduler ]]; then
               echo "클러스터가 없어 건너뜁니다(이미 삭제됨)"
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
@@ -49,7 +54,7 @@ jobs:
             skip=""
           fi
           # 태그 값은 만료 시각. 날짜로 비교하면 23:59 예약이 자정 넘어 지연될 때 건너뛰기가 무시됨
-          if [[ "${{ github.event_name }}" == schedule ]] && until=$(date -d "$skip" +%s 2>/dev/null) && (( $(date +%s) < until )); then
+          if [[ "${{ inputs.trigger }}" == scheduler ]] && until=$(date -d "$skip" +%s 2>/dev/null) && (( $(date +%s) < until )); then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             infra/scripts/discord-notify.sh "⏭️ 오늘은 자동 삭제를 건너뜁니다(infra-skip). 클러스터가 켜져 있습니다."$'\n'"$RUN_URL"
           fi
@@ -70,8 +75,8 @@ jobs:
         if: always() && steps.skip.outputs.skip != 'true'
         run: |
           if [[ "${{ job.status }}" == success ]]; then
-            msg="✅ 삭제 완료(${{ github.event_name }}). 클러스터·NAT 삭제, RDS 중지."
+            msg="✅ 삭제 완료(${{ inputs.trigger || 'manual' }}). 클러스터·NAT 삭제, RDS 중지."
           else
-            msg="🚨 삭제 실패(${{ github.event_name }}). 비용이 계속 나갑니다. 로그를 확인하고 다시 실행하세요."
+            msg="🚨 삭제 실패(${{ inputs.trigger || 'manual' }}). 비용이 계속 나갑니다. 로그를 확인하고 다시 실행하세요."
           fi
           infra/scripts/discord-notify.sh "$msg"$'\n'"$RUN_URL"
