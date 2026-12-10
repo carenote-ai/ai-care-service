@@ -13,24 +13,59 @@ def firebaseMessagingVersion = rootProject.ext.firebaseMessagingVersion
 def careAppVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version as String
 def careAppVersionParts = careAppVersion.tokenize('.').collect { it as int }
 assert careAppVersionParts.size() == 3 : "package.json의 version은 주.부.수 형식이어야 합니다: ${careAppVersion}"
+def careAppVersionCode = Math.max(1, careAppVersionParts[0] * 10000 + careAppVersionParts[1] * 100 + careAppVersionParts[2])
+
+// release 서명(이슈 #225). keystore 경로·비밀번호·별칭은 환경변수로만 받고 저장소·빌드 파일에 두지 않습니다.
+// ANDROID_KEYSTORE_PATH가 없으면(로컬·PR 검사) 서명 설정을 만들지 않아 release도 서명 없이(app-release-unsigned.apk) 빌드됩니다.
+// 경로가 있으면 나머지 세 값도 있어야 합니다. 하나라도 비면 서명 안 된 APK가 배포되지 않도록 빌드를 멈춥니다.
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH') ?: ''
+def releaseSigningEnv = ['ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']
+if (releaseKeystorePath) {
+    def missing = releaseSigningEnv.findAll { !System.getenv(it) }
+    if (missing) {
+        throw new GradleException("ANDROID_KEYSTORE_PATH가 있으면 서명 값도 있어야 합니다. 비어 있는 값: ${missing.join(', ')}")
+    }
+}
+
+// CM-091 "업데이트" 버튼이 여는 배포 주소(명세 부록 B 175번). GitHub Actions Variables `APP_DOWNLOAD_URL`을 빌드 값으로 받아
+// 문자열 리소스 `app_download_url`로 넣습니다. 버튼(#124)이 이 값을 읽습니다. 로컬 빌드에서는 비어 있습니다.
+def appDownloadUrl = System.getenv('APP_DOWNLOAD_URL') ?: ''
 
 android {
     namespace = "cloud.carenoteai.care"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        // 아래 resValue(app_download_url)를 쓰려면 켭니다. AGP 9부터 기본이 꺼짐입니다.
+        resValues = true
+    }
     defaultConfig {
         applicationId "cloud.carenoteai.care"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode Math.max(1, careAppVersionParts[0] * 10000 + careAppVersionParts[1] * 100 + careAppVersionParts[2])
+        versionCode careAppVersionCode
         versionName careAppVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        resValue "string", "app_download_url", appDownloadUrl
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (releaseKeystorePath) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (releaseKeystorePath) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -51,6 +86,16 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+// APK 워크플로(.github/workflows/apk.yml)가 S3 파일 이름과 중복 확인에 쓰는 버전 값을 빌드 파일에서 읽습니다.
+tasks.register('printAppVersion') {
+    def code = careAppVersionCode
+    def name = careAppVersion
+    doLast {
+        println "versionCode=${code}"
+        println "versionName=${name}"
+    }
+}
 
 try {
     def servicesJSON = file('google-services.json')

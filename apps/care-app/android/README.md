@@ -58,6 +58,14 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 
 운영 배포용 서명 APK는 이 명령으로 만들지 않습니다. 명세 부록 B 256번의 GitHub Actions 워크플로(인프라 리뷰)가 서명 키(Secrets)로 만듭니다. 서명 키와 keystore는 저장소에 두지 않습니다.
 
+### 운영 배포 (release, 이슈 #225)
+
+- 워크플로: `.github/workflows/apk.yml`. main에서 `apps/care-app/package.json`의 `version`이 바뀌거나 수동 실행하면 서명된 release APK를 S3 `care-app/<versionCode>.apk`와 `care-app/latest.apk`로 올립니다. 같은 `versionCode`가 이미 있으면 올리지 않습니다. 새로 배포하려면 `version`을 올립니다.
+- release 서명 값은 환경변수로만 받습니다: `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. `ANDROID_KEYSTORE_PATH`가 없으면 서명 없이(`app-release-unsigned.apk`) 빌드되고, 경로만 있고 나머지가 비면 빌드가 멈춥니다.
+- `APP_DOWNLOAD_URL`(CM-091 업데이트 주소)을 주면 문자열 리소스 `app_download_url`로 들어갑니다. 로컬 빌드에서는 비어 있습니다.
+- 버전 확인: `./gradlew -q :app:printAppVersion`
+- 덮어 설치는 서명 키가 같고 `versionCode`가 더 클 때만 됩니다. 처음 배포하는 APK부터 운영 keystore로 서명하고, keystore를 잃지 않게 보관합니다.
+
 ## 시연 폰·에뮬레이터에 설치
 
 1. 시연 PC를 켭니다. 실제 서버로 시연하는 구성(개발 서버 프록시, CORS 없음)은 `../README.md`의 "시연 PC 켜기"를 따릅니다(서비스·시드·api·worker·`dev --host`·방화벽). 서버 없이 시연하려면 `VITE_USE_MOCK_API=true`를 주고 `pnpm --filter @ai-care/care-app dev --host`만 띄웁니다(개발 서버는 기본이 mock입니다).
