@@ -88,7 +88,7 @@ pnpm local:up
 pnpm db:migrate && pnpm db:seed
 ```
 
-시드는 `TEST-A01`(관리자), `TEST-S01`(1차 담당자), `TEST-W01`(2차 담당자), `TEST-G01`(보호자) 계정과 가상 대상자·기기 3대를 넣습니다. 비밀번호는 `.env`의 `SEED_*` 값입니다([시드 README](../../backend/api/src/seed/README.md)).
+시드는 `TEST-A01`(관리자), `TEST-S01`(1차 담당자), `TEST-W01`(2차 담당자), `TEST-G01`(보호자) 계정과 가상 대상자·기기 3대를 넣습니다. 로컬 시드에만 가상대상자02~06과 시뮬레이터 기기 5대가 더 들어가고, 운영 시연 시드에는 없습니다. 비밀번호는 `.env`의 `SEED_*` 값입니다([시드 README](../../backend/api/src/seed/README.md)).
 
 **(권장) DB·큐 포트를 같은 Wi-Fi에 열지 않기.** 기본 설정은 DB(5432) 등을 PC의 모든 네트워크에 엽니다. 학원 Wi-Fi에서는 저장소 루트에 `compose.override.yaml`을 만들어 이 PC 안에서만 열리게 합니다(개인 파일. 커밋하지 않음). `compose.yaml`과 같은 폴더에 있으면 자동으로 읽힙니다.
 
