@@ -62,7 +62,7 @@ describe("serverErrorOf", () => {
     const unknown = new ApiError("VALIDATION_FAILED", "", 400, { fields: [{ field: "termsVersion", reason: "too_big" }] }, "t");
     expect(serverErrorOf(unknown)).toEqual({ fields: {}, message: "입력값을 확인해 주세요." });
     expect(serverErrorOf(new ApiError("USER_STATUS_CONFLICT", "", 409, { status: "PENDING" }, "t")).message).toContain("이미 처리된 가입 신청");
-    expect(serverErrorOf(new NetworkError()).message).toBe("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    expect(serverErrorOf(new NetworkError()).message).toBe("서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.");
   });
 });
 

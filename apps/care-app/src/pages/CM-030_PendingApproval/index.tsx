@@ -16,7 +16,7 @@ const STATUS_LABELS: Partial<Record<Me["status"], string>> = {
 
 function refreshErrorMessage(error: unknown): string {
   if (error instanceof NetworkError || (error instanceof ApiError && error.status >= 500)) {
-    return "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+    return "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.";
   }
   return "상태를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 }
@@ -76,7 +76,8 @@ export function PendingApproval({ alert }: PendingApprovalProps = {}) {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "danger" | "info" | "success"; text: string } | null>(null);
+  /** `pendingOnly`: 승인 대기일 때만 맞는 안내("아직 승인되지 않았습니다"). 새로 고침 결과가 반려면 보이지 않습니다. */
+  const [notice, setNotice] = useState<{ tone: "danger" | "info" | "success" | "warning"; text: string; pendingOnly?: boolean } | null>(null);
   const [leaving, setLeaving] = useState(false);
 
   if (!me) return null;
@@ -92,7 +93,7 @@ export function PendingApproval({ alert }: PendingApprovalProps = {}) {
     try {
       const result = await refresh();
       if (result.kind === "route" && result.to === ROUTES.pendingApproval) {
-        setNotice({ tone: "info", text: "아직 승인되지 않았습니다." });
+        setNotice({ tone: "info", text: "아직 승인되지 않았습니다.", pendingOnly: true });
       }
     } catch (error) {
       setNotice({ tone: "danger", text: refreshErrorMessage(error) });
@@ -124,8 +125,9 @@ export function PendingApproval({ alert }: PendingApprovalProps = {}) {
             try {
               await refresh();
               setNotice({ tone: "success", text: "다시 신청했습니다. 관리자 승인을 기다려 주세요." });
-            } catch (error) {
-              setNotice({ tone: "danger", text: refreshErrorMessage(error) });
+            } catch {
+              // 다시 신청은 서버가 받았습니다. 반려 화면이 남아 있어도 다시 내지 않도록 접수 사실을 알립니다.
+              setNotice({ tone: "warning", text: "다시 신청은 접수됐습니다. 새로 고침을 눌러 확인해 주세요." });
             }
           }}
         />
@@ -146,7 +148,7 @@ export function PendingApproval({ alert }: PendingApprovalProps = {}) {
             승인되면 바로 앱을 쓸 수 있습니다.
           </Alert>
         )}
-        {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
+        {notice && !(notice.pendingOnly && rejected) ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
         <ApplicationSummary me={me} />
         {rejected ? (
           <Button block onClick={() => setEditing(true)}>
@@ -157,7 +159,7 @@ export function PendingApproval({ alert }: PendingApprovalProps = {}) {
           {checking ? "확인 중" : "새로 고침"}
         </Button>
         {rejected ? null : <ApprovalAlertButton {...alert} />}
-        <Button variant="secondary" block onClick={() => void signOut()} disabled={leaving}>
+        <Button variant="secondary" block onClick={() => void signOut()} disabled={leaving || checking}>
           로그아웃
         </Button>
       </div>

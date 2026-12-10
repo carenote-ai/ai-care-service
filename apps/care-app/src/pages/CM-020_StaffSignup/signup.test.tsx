@@ -241,6 +241,80 @@ describe("CM-030 승인 대기·반려·재신청", () => {
     act(() => router.navigate!("/pending"));
     expect(await screen.findByRole("button", { name: "로그인" })).toBeTruthy();
   });
+  // PR #475 검토 지적 1: 서버는 토큰의 역할이 DB 역할과 다르면 401 `AUTH_TOKEN_INVALID`를 줍니다(mock도 같음).
+  it("관리자가 신청과 다른 역할로 승인해도 새로 고침이 토큰을 다시 받아 홈으로 간다", async () => {
+    const { harness } = renderApp("/signup/care");
+    await fillSignup(); // 사회복지사로 신청
+    submit();
+    await screen.findByText("관리자 승인을 기다리는 중입니다");
+    harness.server.decideSignup(FAKE.loginId, { decision: "APPROVE", role: "CARE_WORKER" });
+    const before = harness.server.requests.filter((r) => r.path === "/auth/tokens").length;
+    fireEvent.click(screen.getByRole("button", { name: "새로 고침" }));
+    expect(await screen.findByRole("heading", { name: "홈" })).toBeTruthy();
+    expect(harness.server.requests.filter((r) => r.path === "/auth/tokens").length).toBe(before + 1);
+  });
+
+  it("새로 고침에서 토큰 갱신이 실패하면 로그인이 풀려 로그인 화면으로 간다", async () => {
+    const { harness } = renderApp("/");
+    await logIn("TEST-P01");
+    await screen.findByText("관리자 승인을 기다리는 중입니다");
+    harness.server.revokeRefreshTokens();
+    fireEvent.click(screen.getByRole("button", { name: "새로 고침" }));
+    expect(await screen.findByRole("button", { name: "로그인" })).toBeTruthy();
+    expect(screen.queryByText("관리자 승인을 기다리는 중입니다")).toBeNull();
+  });
+
+  it("기다리는 동안 반려되면 새로 고침 뒤 '아직 승인되지 않았습니다'를 보이지 않는다", async () => {
+    const { harness } = renderApp("/signup/care");
+    await fillSignup();
+    submit();
+    await screen.findByText("관리자 승인을 기다리는 중입니다");
+    harness.server.decideSignup(FAKE.loginId, { decision: "REJECT", reason: "소속 기관 확인 필요" });
+    fireEvent.click(screen.getByRole("button", { name: "새로 고침" }));
+    expect(await screen.findByText("가입 신청이 반려되었습니다")).toBeTruthy();
+    expect(screen.queryByText("아직 승인되지 않았습니다.")).toBeNull();
+  });
+
+  it("새로 고침 중에는 로그아웃을 막는다", async () => {
+    const base = createHarness();
+    let hold: (() => void) | null = null;
+    let holding = false;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (String(input).endsWith("/users/me") && hold === null && holding) await new Promise<void>((r) => (hold = r));
+      return base.server.fetch(input, init);
+    };
+    renderApp("/", createHarness({ server: base.server, cookieJar: base.cookieJar, fetch: fetchImpl }));
+    await logIn("TEST-P01");
+    await screen.findByText("관리자 승인을 기다리는 중입니다");
+    holding = true;
+    fireEvent.click(screen.getByRole("button", { name: "새로 고침" }));
+    await screen.findByRole("button", { name: "확인 중" });
+    expect((screen.getByRole("button", { name: "로그아웃" }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(hold).not.toBeNull());
+    holding = false;
+    act(() => hold!());
+    expect(await screen.findByText("아직 승인되지 않았습니다.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "로그아웃" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("다시 신청은 됐는데 상태 확인이 실패하면 접수됐다고 알린다", async () => {
+    const base = createHarness();
+    let offlineAfterReapply = false;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (offlineAfterReapply) throw new TypeError("offline");
+      const res = await base.server.fetch(input, init);
+      if (String(input).endsWith("/users/me/reapplication")) offlineAfterReapply = true;
+      return res;
+    };
+    renderApp("/", createHarness({ server: base.server, cookieJar: base.cookieJar, fetch: fetchImpl }));
+    await logIn("TEST-R01");
+    fireEvent.click(await screen.findByRole("button", { name: "다시 신청" }));
+    fireEvent.change(await screen.findByLabelText("전화번호"), { target: { value: FAKE.phone } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "서비스 이용 약관에 동의합니다." }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "개인정보 수집·이용에 동의합니다." }));
+    fireEvent.click(screen.getByRole("button", { name: "다시 신청" }));
+    expect(await screen.findByText("다시 신청은 접수됐습니다. 새로 고침을 눌러 확인해 주세요.")).toBeTruthy();
+  });
 });
 
 describe("승인되면 알림 받기", () => {

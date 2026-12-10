@@ -345,7 +345,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const accounts: MockAccount[] = MOCK_ACCOUNTS.map((a) => ({ ...a, me: { ...a.me } }));
   let seq = 0;
   /** 접근 토큰 → 계정 번호와 만료 시각 */
-  const accessTokens = new Map<string, { accountIndex: number; expiresAt: number }>();
+  // 접근 토큰에는 발급 때의 역할을 담습니다. 서버처럼 계정 역할이 바뀌면 그 토큰은 401 `AUTH_TOKEN_INVALID`입니다(`backend/api/src/auth/access.ts`).
+  const accessTokens = new Map<string, { accountIndex: number; role: string; expiresAt: number }>();
   /** 갱신 토큰 → 계정 번호와 만료 시각 */
   const refreshTokens = new Map<string, RefreshRecord>(loadRecords(options.persistence));
   const persist = () => options.persistence?.write(JSON.stringify([...refreshTokens]));
@@ -386,7 +387,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
   function issueAccessToken(accountIndex: number) {
     const expiresAt = now().getTime() + options.accessTokenTtlSec * 1000;
     const token = `mock-access-${++seq}`;
-    accessTokens.set(token, { accountIndex, expiresAt });
+    accessTokens.set(token, { accountIndex, role: accounts[accountIndex]!.me.role, expiresAt });
     return { token, expiresAt: new Date(expiresAt).toISOString() };
   }
 
@@ -403,7 +404,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (!record) return fail("AUTH_TOKEN_INVALID");
     if (record.expiresAt <= now().getTime()) return fail("AUTH_TOKEN_EXPIRED");
     const account = accounts[record.accountIndex];
-    return account ? { account } : fail("AUTH_TOKEN_INVALID");
+    if (!account || account.me.role !== record.role) return fail("AUTH_TOKEN_INVALID");
+    return { account };
   }
 
   /** 접근 토큰의 계정 번호. 가입 mock이 본인 계정을 고칠 때 씁니다. */

@@ -66,4 +66,15 @@ describe("Tabs (내용 탭)", () => {
     fireEvent.keyDown(screen.getByRole("tab", { name: "가 문서" }), { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: "나 문서" }).getAttribute("aria-selected")).toBe("true");
   });
+
+  it("aria-controls는 그려진 패널만 가리킨다(고르지 않은 탭에는 없음)", () => {
+    render(<Harness />);
+    const a = screen.getByRole("tab", { name: "가 문서" });
+    const b = screen.getByRole("tab", { name: "나 문서" });
+    expect(document.getElementById(a.getAttribute("aria-controls")!)?.getAttribute("role")).toBe("tabpanel");
+    expect(b.hasAttribute("aria-controls")).toBe(false);
+    fireEvent.click(b);
+    expect(a.hasAttribute("aria-controls")).toBe(false);
+    expect(document.getElementById(b.getAttribute("aria-controls")!)?.textContent).toBe("나 내용");
+  });
 });

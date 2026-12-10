@@ -127,7 +127,7 @@ export function serverErrorOf(error: unknown): { fields: FieldErrors; message: s
         return { fields: {}, message: "가입 신청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요." };
     }
   }
-  if (error instanceof NetworkError) return { fields: {}, message: "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요." };
+  if (error instanceof NetworkError) return { fields: {}, message: "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요." };
   return { fields: {}, message: "가입 신청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요." };
 }
 

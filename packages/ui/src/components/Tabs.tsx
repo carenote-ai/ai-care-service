@@ -51,7 +51,8 @@ export function Tabs<K extends string>({ items, current, onSelect, label }: Tabs
                   role="tab"
                   id={tabId(item.key)}
                   aria-selected={selected}
-                  aria-controls={panelId(item.key)}
+                  // 선택된 탭의 패널만 그리므로, 없는 패널을 가리키지 않게 선택된 탭에만 연결합니다.
+                  aria-controls={selected ? panelId(item.key) : undefined}
                   tabIndex={selected ? 0 : -1}
                   className="btn-tab"
                   onClick={() => onSelect(item.key)}
