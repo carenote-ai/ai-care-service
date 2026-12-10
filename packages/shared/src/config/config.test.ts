@@ -5,7 +5,7 @@ import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { ConfigError, defaultConfigPath, loadConfig, loadConfigForStartup, parseConfig } from "./load.js";
+import { ConfigError, defaultConfigPath, loadAppliedConfig, loadConfig, loadConfigForStartup, parseAppliedConfig, parseConfig } from "./load.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const specPath = resolve(root, "docs/02-requirements/상세_기능_명세서/01_공통_기준.md");
@@ -219,6 +219,25 @@ describe("프로필", () => {
     const raw = rawFile();
     expect(parseConfig({ ...raw, profile: "demo" }).alert.read_timeout_sec).toBe(raw.profiles.demo.alert.read_timeout_sec);
     expect(parseConfig({ ...raw, profile: "operation" }).alert.read_timeout_sec).toBe(raw.profiles.operation.alert.read_timeout_sec);
+  });
+
+  it("적용한 프로필 이름을 값과 함께 돌려준다 (#198)", () => {
+    const raw = rawFile();
+    const applied = parseAppliedConfig({ ...raw, profile: "demo" });
+    expect(applied.profile).toBe("demo");
+    expect(applied.config).toEqual(parseConfig({ ...raw, profile: "demo" }));
+    // 시험용으로 프로필을 넘기면 파일의 값이 아니라 넘긴 프로필입니다.
+    expect(parseAppliedConfig({ ...raw, profile: "demo" }, { profile: "operation" }).profile).toBe("operation");
+    expect(loadAppliedConfig().profile).toBe(raw.profile);
+    expect(loadAppliedConfig().config).toEqual(loadConfig());
+  });
+
+  it.each(["operation", "demo"] as const)("%s: 합친 값이 파일의 공통 값에 그 프로필 값을 덮은 것과 키 하나까지 같다 (#198)", (profile) => {
+    const raw = rawFile();
+    const expected: Record<string, Record<string, unknown>> = {};
+    for (const [section, values] of Object.entries(raw.common)) expected[section] = { ...(values as object) };
+    for (const [section, values] of Object.entries(raw.profiles[profile])) expected[section] = { ...expected[section], ...(values as object) };
+    expect(loadAppliedConfig({ profile }).config).toEqual(expected);
   });
 
   it("시연 프로필은 알림 체인 타이머가 운영보다 짧다", () => {

@@ -66,8 +66,14 @@ function mergeProfile(common: Record<string, unknown>, profile: Record<string, u
   return merged;
 }
 
-/** 이미 읽은 YAML 내용(JS 값)을 검사하고 `profile`에 맞춰 합칩니다. */
-export function parseConfig(raw: unknown, options: { profile?: ProfileName } = {}): DetectionConfig {
+/** 적용된 프로필 이름과 그 프로필을 합친 설정. 설정값 조회(`GET /settings/detection`, #198)가 씁니다. */
+export interface AppliedConfig {
+  readonly profile: ProfileName;
+  readonly config: DetectionConfig;
+}
+
+/** 이미 읽은 YAML 내용(JS 값)을 검사하고 `profile`에 맞춰 합칩니다. 어느 프로필을 적용했는지도 함께 돌려줍니다. */
+export function parseAppliedConfig(raw: unknown, options: { profile?: ProfileName } = {}): AppliedConfig {
   const file = fileSchema.safeParse(raw);
   if (!file.success) {
     throw new ConfigError(problemsOf(file.error));
@@ -78,7 +84,12 @@ export function parseConfig(raw: unknown, options: { profile?: ProfileName } = {
   if (!result.success) {
     throw new ConfigError(problemsOf(result.error));
   }
-  return result.data;
+  return { profile: name, config: result.data };
+}
+
+/** 이미 읽은 YAML 내용(JS 값)을 검사하고 `profile`에 맞춰 합칩니다. */
+export function parseConfig(raw: unknown, options: { profile?: ProfileName } = {}): DetectionConfig {
+  return parseAppliedConfig(raw, options).config;
 }
 
 export interface LoadConfigOptions {
@@ -88,7 +99,8 @@ export interface LoadConfigOptions {
   profile?: ProfileName;
 }
 
-export function loadConfig(options: LoadConfigOptions = {}): DetectionConfig {
+/** 설정 파일을 읽어 적용된 프로필 이름과 설정을 함께 돌려줍니다. */
+export function loadAppliedConfig(options: LoadConfigOptions = {}): AppliedConfig {
   const path = options.path ?? defaultConfigPath();
   let text: string;
   try {
@@ -102,7 +114,11 @@ export function loadConfig(options: LoadConfigOptions = {}): DetectionConfig {
   } catch {
     throw new ConfigError([{ key: "(파일)", reason: "YAML 형식이 맞지 않음" }]);
   }
-  return parseConfig(raw, options.profile ? { profile: options.profile } : {});
+  return parseAppliedConfig(raw, options.profile ? { profile: options.profile } : {});
+}
+
+export function loadConfig(options: LoadConfigOptions = {}): DetectionConfig {
+  return loadAppliedConfig(options).config;
 }
 
 /**

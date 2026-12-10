@@ -7,6 +7,7 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   emergencyAuditPolicyFromConfig,
+  loadAppliedConfig,
   loadConfigForStartup,
   opsAlertPolicyFromConfig,
   type PushSender,
@@ -122,6 +123,10 @@ const app = await buildApp({
   signup: env.AUTH_JWT_SECRET && cipher ? { db: database.db, cipher, outbox: queue.outbox, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
   agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 설정값 조회(#198). 값은 위에서 읽어 다른 모듈이 쓰는 `config` 그대로이고, 프로필 이름만 같은 파일에서 한 번 더 읽습니다.
+  settings: env.AUTH_JWT_SECRET
+    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: { profile: loadAppliedConfig().profile, config } }
+    : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
       ? {
