@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
+import { createLogger, encodeCursor, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { buildApp } from "../app.js";
 
@@ -250,6 +250,8 @@ describe.skipIf(!TEST_DB_URL)("감사 로그 조회 `GET /audit-logs` (#192)", (
       ["`to`가 `from`과 같음", { from: "2026-12-02T00:00:00+09:00", to: "2026-12-02T00:00:00+09:00" }],
       ["limit 101", { limit: "101" }],
       ["깨진 커서", { cursor: "not-a-cursor" }],
+      ["시각이 아닌 커서", { cursor: encodeCursor({ t: "abc", i: randomUUID() }) }],
+      ["없는 날짜의 커서", { cursor: encodeCursor({ t: "2026-02-30 00:00:00+00", i: randomUUID() }) }],
     ])("%s → 400 VALIDATION_FAILED", async (_name, query) => {
       const res = await list(query as Record<string, string>);
       expect(res.statusCode).toBe(400);
