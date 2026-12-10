@@ -6,7 +6,7 @@ export const ROUTES = {
   signupCareWorker: "/signup/care", // CM-020
   signupGuardian: "/signup/guardian", // CM-021
   terms: "/terms", // CM-022
-  pendingApproval: "/pending", // CM-030 (화면은 #87)
+  pendingApproval: "/pending", // CM-030
   permissions: "/permissions", // CM-040 (화면은 #97)
   myInfo: "/me", // CM-060
   careWorkerHome: "/cw", // CW-010

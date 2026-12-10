@@ -628,3 +628,33 @@ button.cn-band {
 textarea.krds-input.cn-textarea {
   --krds-input--textarea-size-height: var(--krds-size-height-9);
 }
+
+/* 내용 탭(`Tabs`). KRDS 탭은 높이를 고정하고 줄을 바꾸지 않아, 글자를 키우면(1.5배) 좁은 폰에서 글이 넘칩니다. 높이를 최소값으로 두고 줄을 바꿉니다. */
+.cn-tabs {
+  gap: var(--krds-gap-5);
+}
+.cn-tabs .tab.full .btn-tab {
+  height: auto;
+  min-height: var(--krds-tab--full-button-size-height);
+  white-space: normal;
+  word-break: keep-all;
+}
+/* 체크 상자(`Checkbox`) 글이 길면 줄을 바꿉니다. */
+.cn-check .krds-form-check label {
+  word-break: keep-all;
+}
+
+/* 창(`Modal`)을 큰 글자(1.3배 이상)로 볼 때: KRDS는 제목을 한 줄로 자르고 버튼을 한 줄에 두어 좁은 폰에서 글이 잘립니다.
+ * 제목은 줄을 바꾸고, 버튼은 한 줄에 하나씩 꽉 채웁니다(#87 `CM-022` 창에서 발견). 보통 글자와 전체 화면 창(긴급 창)은 그대로입니다. */
+:root[data-cn-text="large"] .krds-modal:not([data-type="full"]) .modal-dialog .modal-header .modal-title {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  word-break: keep-all;
+}
+:root[data-cn-text="large"] .krds-modal:not([data-type="full"]) .modal-dialog .modal-btn {
+  flex-wrap: wrap;
+}
+:root[data-cn-text="large"] .krds-modal:not([data-type="full"]) .modal-dialog .modal-btn .krds-btn {
+  flex: 1 1 100%;
+}

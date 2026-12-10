@@ -47,6 +47,11 @@ export interface SessionValue {
   /** 로그인. 성공하면 갈 곳을, 막히면 그 이유를 돌려줌. 서버 오류는 `ApiError`·`NetworkError`로 던짐 */
   login(loginId: string, password: string): Promise<Destination>;
   logout(): Promise<void>;
+  /**
+   * 내 정보를 다시 받아 갈 곳을 새로 정합니다(승인 대기 화면 `CM-030`의 새로 고침·재신청 뒤).
+   * 승인됐으면 `destination`이 홈 등으로 바뀝니다. 서버 오류는 `ApiError`·`NetworkError`로 던집니다.
+   */
+  refresh(): Promise<Destination>;
   /** 서버에 닿지 못했을 때 세션 확인을 다시 함 */
   retry(): void;
 }
@@ -157,6 +162,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
         }
         signOut({ ...ANONYMOUS, loggedOut: true });
       },
+      refresh: () => enter(state.mustChangePassword),
       retry: () => setAttempt((n) => n + 1),
     }),
     [state, session, enter, signOut],

@@ -5,6 +5,9 @@ import { EmergencyLayout } from "./components/EmergencyLayout.js";
 import { RequireAuth } from "./components/RequireAuth.js";
 import { Start } from "./pages/CM-001_Start/index.js";
 import { Login } from "./pages/CM-010_Login/index.js";
+import { StaffSignup } from "./pages/CM-020_StaffSignup/index.js";
+import { TermsPage } from "./pages/CM-022_Terms/index.js";
+import { PendingApproval } from "./pages/CM-030_PendingApproval/index.js";
 import { MyInfo } from "./pages/CM-060_MyInfo/index.js";
 import { CareWorkerHome } from "./pages/CW-010_CareWorkerHome/index.js";
 import { PdfUpload } from "./pages/CW-030_PdfUpload/index.js";
@@ -23,7 +26,6 @@ import { ROUTES } from "./routes.js";
  */
 const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
-  { path: ROUTES.pendingApproval, screenId: "CM-030", title: "승인 대기", frame: "standalone" }, // #87
   { path: ROUTES.permissions, screenId: "CM-040", title: "권한 설정", frame: "standalone" }, // #97
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
@@ -32,25 +34,26 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
   { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
-  { path: ROUTES.terms, screenId: "CM-022", title: "약관·개인정보 동의 내용", frame: "menu" },
 ];
 
-const PUBLIC_PLACEHOLDERS = [
-  { path: ROUTES.signupCareWorker, screenId: "CM-020", title: "담당자 가입" },
-  { path: ROUTES.signupGuardian, screenId: "CM-021", title: "보호자 가입" },
-] as const;
+const PUBLIC_PLACEHOLDERS = [{ path: ROUTES.signupGuardian, screenId: "CM-021", title: "보호자 가입" }] as const; // #119
 
 export function App() {
   return (
     <Routes>
       <Route path={ROUTES.start} element={<Start />} />
       <Route path={ROUTES.login} element={<Login />} />
+      {/* CM-020 담당자 가입, CM-022 약관 내용(내 정보의 "약관 보기"도 이 화면. 로그인 전에도 봄) (#87) */}
+      <Route path={ROUTES.signupCareWorker} element={<StaffSignup />} />
+      <Route path={ROUTES.terms} element={<TermsPage />} />
       {PUBLIC_PLACEHOLDERS.map((p) => (
         <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame="public" />} />
       ))}
       <Route element={<RequireAuth />}>
         {/* 로그인한 모든 화면 위에 긴급 창(ST-010)을 띄웁니다(#125). */}
         <Route element={<EmergencyLayout />}>
+          {/* CM-030 승인 대기·반려(#87). 승인 전 계정은 긴급 창이 연결하지 않습니다. */}
+          <Route path={ROUTES.pendingApproval} element={<PendingApproval />} />
           <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
           <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
           <Route path={ROUTES.myInfo} element={<MyInfo />} />

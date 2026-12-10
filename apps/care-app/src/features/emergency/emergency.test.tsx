@@ -404,7 +404,7 @@ describe("사건을 보지 못하는 경우와 계정이 바뀔 때", () => {
     const pending = createHarness();
     renderApp("/", pending);
     await logIn("TEST-P01");
-    await screen.findByText("CM-030 승인 대기");
+    await screen.findByText("관리자 승인을 기다리는 중입니다");
     expect(pending.server.realtimeSubscribers()).toBe(0);
   });
 

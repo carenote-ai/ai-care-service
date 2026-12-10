@@ -1,4 +1,5 @@
 import type {
+  AgencyOption,
   ContactViewExtensionResponse,
   DashboardItem,
   DocumentDetailResponse,
@@ -7,7 +8,10 @@ import type {
   HomeSummary,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
+  ReapplicationRequest,
   ReportListQueryInput,
+  SignupResponse,
+  StaffSignupRequest,
   VisitLogCancellationResponse,
   VisitLogConfirmationResponse,
   VisitLogCreateRequest,
@@ -23,6 +27,7 @@ import * as incidents from "./incidents.js";
 import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
+import * as signup from "./signup.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
 import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
@@ -72,10 +77,16 @@ export interface CareApi {
   auth: {
     login(body: LoginRequest): Promise<LoginResponse>;
     refreshTokens(refreshToken: string | null): Promise<RefreshResponse>;
+    /** 담당자 가입 신청(`CM-020`, `POST /users`). 성공하면 계정은 `PENDING`입니다. */
+    signup(body: StaffSignupRequest): Promise<SignupResponse>;
+    /** 가입 화면의 소속 기관 목록(`GET /agencies`, 인증 없이 ID와 이름만) */
+    listAgencyOptions(): Promise<AgencyOption[]>;
   };
   /** 토큰을 싣고 만료 때 한 번 갱신해 다시 보내는 호출 */
   logout(pushTokenId?: string): Promise<null>;
   getMe(): Promise<Me>;
+  /** 반려된 가입을 고친 값으로 다시 신청(`CM-030`, `POST /users/me/reapplication`) */
+  reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
@@ -128,9 +139,12 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     auth: {
       login: (body) => auth.login(open, body),
       refreshTokens: (refreshToken) => auth.refreshTokens(open, refreshToken),
+      signup: (body) => signup.signup(open, body),
+      listAgencyOptions: () => signup.listAgencyOptions(open),
     },
     logout: (pushTokenId) => auth.logout(authed, pushTokenId),
     getMe: () => users.getMe(authed),
+    reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
