@@ -1,3 +1,5 @@
+// @vitest-environment-options { "url": "https://admin.example.test" }
+// 등록 QR은 https 출처에서만 만듭니다. 그래서 이 파일은 https 주소의 관리자 웹으로 돌립니다(http 주소는 `registrationOrigin.test.tsx`).
 // 이슈 #94 완료 조건 가운데 화면 쪽을 흐름으로 확인합니다(`AD-042` 기기 탭, `AD-043` 기기 등록 QR, `AD-050` 기기 목록).
 // 가짜 경로는 `testing/fake/devices.ts`와 `testing/fake/recipients.ts`가 `FakeServer.on`으로 등록합니다.
 import { DeviceRegistrationQrPayload } from "@ai-care/contracts";
@@ -5,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App";
-import { registrationQrText } from "../../features/devices/qrPayload";
+import { canMakeRegistrationQr, registrationQrText, registrationServerUrl } from "../../features/devices/qrPayload";
 import { createServices } from "../../services";
 import { SessionProvider } from "../../session/SessionProvider";
 import { FakeServer } from "../../testing/fakeServer";
@@ -243,13 +245,22 @@ describe("AD-043 기기 등록 QR", () => {
 
 describe("등록 QR에 넣는 내용", () => {
   it("서버 주소와 등록 코드만 들어간다 (완료 조건: QR에 대상자 이름·주소가 없음)", () => {
-    const text = registrationQrText("test-only-code", "/api/v1", "https://admin.example.test");
+    const text = registrationQrText("test-only-code", registrationServerUrl("/api/v1", "https://admin.example.test"))!;
     expect(JSON.parse(text)).toEqual({ serverUrl: "https://admin.example.test", code: "test-only-code" });
     // contracts의 QR 형식은 다른 키를 받지 않습니다(strict).
     expect(DeviceRegistrationQrPayload.safeParse(JSON.parse(text)).success).toBe(true);
   });
 
   it("API가 다른 출처면 그 출처를 넣고, 경로는 넣지 않는다", () => {
-    expect(JSON.parse(registrationQrText("c", "https://api.example.test/api/v1", "https://admin.example.test"))).toEqual({ serverUrl: "https://api.example.test", code: "c" });
+    expect(registrationServerUrl("https://api.example.test/api/v1", "https://admin.example.test")).toBe("https://api.example.test");
+  });
+
+  it("https 출처가 아니면 QR 글자를 만들지 않는다", () => {
+    for (const origin of ["http://localhost:5173", "http://192.168.0.10:5173", "http://admin.example.test"]) {
+      const serverUrl = registrationServerUrl("/api/v1", origin);
+      expect(canMakeRegistrationQr(serverUrl), origin).toBe(false);
+      expect(registrationQrText("test-only-code", serverUrl), origin).toBeNull();
+    }
+    expect(canMakeRegistrationQr("https://admin.example.test")).toBe(true);
   });
 });

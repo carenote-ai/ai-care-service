@@ -43,7 +43,11 @@ export interface DeviceActor {
 
 type DeviceRow = repo.DeviceRow;
 
-const CursorPayload = z.object({ createdAt: z.iso.datetime({ offset: true }), id: z.uuid() });
+/** 커서의 `createdAt`은 DB가 준 `created_at::text`(마이크로초, 예: `2026-12-10 03:00:00.123456+00`)입니다. 그 모양만 받습니다. */
+const CursorPayload = z.object({
+  createdAt: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2}){0,2}$/),
+  id: z.uuid(),
+});
 
 export function createDeviceManagementService(deps: DeviceManagementDeps) {
   const { db, config, logger } = deps;
@@ -75,7 +79,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
     const last = page.at(-1);
     return {
       items: page.map(map),
-      nextCursor: rows.length > limit && last ? encodeCursor({ createdAt: last.createdAt.toISOString(), id: last.id }) : null,
+      nextCursor: rows.length > limit && last ? encodeCursor({ createdAt: last.createdAtText, id: last.id }) : null,
     };
   }
 
@@ -85,6 +89,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
     /**
      * `POST /recipients/{recipientId}/device-registration-codes` (관리자) — 1회용 등록 코드를 만듭니다.
      * 코드는 이 대상자와 위치 라벨에 묶이고 `auth.device_code_ttl_min` 뒤(DB 시각)에 만료됩니다. 발급은 감사 로그에 남깁니다(같은 트랜잭션).
+     * 같은 관리자가 같은 대상자에게 낸 대기 중 코드는 같은 트랜잭션에서 만료시킵니다("새로 만들기"를 누르면 앞의 QR은 못 씀. `[제안]`).
      */
     async issueRegistrationCode(
       actor: DeviceActor,
@@ -98,6 +103,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       }
       const code = generateDeviceRegistrationCode();
       const row = await db.transaction(async (tx) => {
+        await repo.expirePendingRegistrationCodes(tx, { recipientId, createdBy: actor.userId });
         const inserted = await repo.insertRegistrationCode(tx, {
           recipientId,
           location: body.location,
@@ -173,7 +179,10 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       return pageOf(rows, query.limit, (row) => ({ ...itemOf(row, now), recipientCode: row.recipientCode, recipientName: row.recipientName }));
     },
 
-    /** `PATCH /devices/{deviceId}` (관리자) — 위치 라벨·표시 이름 수정. "데모 모드 허용"은 #162입니다. */
+    /**
+     * `PATCH /devices/{deviceId}` (관리자) — 위치 라벨·표시 이름 수정. "데모 모드 허용"은 #162입니다.
+     * 폐기한 기기는 고치지 않습니다(사건 이력에 남은 위치 표시가 달라지지 않게). 그때의 답은 없는 기기와 같은 404입니다(전용 오류 코드가 명세에 없음, `[제안]`).
+     */
     async update(actor: DeviceActor, deviceId: string, body: DeviceUpdateRequest): Promise<DeviceListItem> {
       assertAdmin(actor);
       const row = await repo.updateDeviceLabels(db, deviceId, {

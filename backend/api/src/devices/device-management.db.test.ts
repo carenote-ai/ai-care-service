@@ -283,6 +283,36 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(second.code).not.toBe(first.code);
     });
 
+    it("새로 발급하면 같은 관리자가 같은 대상자에게 낸 대기 중 코드는 바로 못 쓴다", async () => {
+      const recipient = await makeRecipient();
+      const first = await issue(recipient.id);
+      const second = await issue(recipient.id, { location: "KITCHEN", label: "주방" });
+      await expect(verifyDeviceRegistrationCode(db, first.code)).rejects.toMatchObject({ code: "REGISTRATION_CODE_EXPIRED", httpStatus: 409 });
+      const status = DeviceRegistrationCodeStatusResponse.parse((await req("GET", `/device-registration-codes/${first.codeId}`, adminToken)).body.data);
+      expect(status.status).toBe("EXPIRED");
+      // 새 코드는 그대로 씁니다.
+      await expect(verifyDeviceRegistrationCode(db, second.code)).resolves.toMatchObject({ codeId: second.codeId, location: "KITCHEN" });
+    });
+
+    it("다른 대상자의 코드, 다른 관리자의 코드, 이미 쓴 코드는 새 발급이 건드리지 않는다", async () => {
+      const recipient = await makeRecipient();
+      const otherRecipient = await makeRecipient("가상다른대상자");
+      const elsewhere = await issue(otherRecipient.id);
+      const otherAdmin = await makeUser("ADMIN");
+      const byOther = await req("POST", `/recipients/${recipient.id}/device-registration-codes`, tokenOf(otherAdmin.id, "ADMIN"), { location: "BEDROOM", label: "안방" });
+      expect(byOther.status, byOther.raw).toBe(201);
+      const otherCode = DeviceRegistrationCodeCreateResponse.parse(byOther.body.data);
+      const used = await issue(recipient.id);
+      // `used`를 발급하면서 이 관리자의 앞 코드만 만료됩니다. 다른 관리자의 코드는 그대로입니다.
+      const registered = await exchange(used.code);
+      await issue(recipient.id);
+
+      await expect(verifyDeviceRegistrationCode(db, elsewhere.code)).resolves.toMatchObject({ codeId: elsewhere.codeId });
+      await expect(verifyDeviceRegistrationCode(db, otherCode.code)).resolves.toMatchObject({ codeId: otherCode.codeId });
+      const usedStatus = DeviceRegistrationCodeStatusResponse.parse((await req("GET", `/device-registration-codes/${used.codeId}`, adminToken)).body.data);
+      expect(usedStatus).toMatchObject({ status: "USED", device: { id: registered.deviceId } });
+    });
+
     it("발급이 감사 로그에 남고, 감사 로그와 서버 로그에 코드와 해시가 없다", async () => {
       const recipient = await makeRecipient();
       const data = await issue(recipient.id);
@@ -479,6 +509,46 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(item).toMatchObject({ recipientId: first.id, recipientCode: first.recipientCode, recipientName: "가상하나" });
     });
 
+    it("등록 시각이 마이크로초까지 같은 기기들도 쪽 경계에서 빠지거나 겹치지 않는다", async () => {
+      // 한 트랜잭션에서 넣은 기기들은 `created_at`(`now()`)이 완전히 같습니다. 커서를 밀리초로 자르면 다음 쪽이 이 줄들을 건너뜁니다.
+      const recipient = await makeRecipient("가상동시등록");
+      const inserted = await db
+        .insert(devices)
+        .values(
+          ["하나", "둘", "셋", "넷", "다섯"].map((label) => ({
+            recipientId: recipient.id,
+            location: "BEDROOM" as const,
+            label,
+            status: "ACTIVE" as const,
+            tokenId: randomUUID(),
+            appVersion: "1.0.0",
+            createdAt: sql`'2026-12-01 00:00:00.123456+00'::timestamptz`,
+          })),
+        )
+        .returning({ id: devices.id });
+      const expected = inserted.map((row) => row.id).sort();
+
+      for (const base of [`/recipients/${recipient.id}/devices`, "/devices"]) {
+        const seen: string[] = [];
+        let cursor: string | null | undefined;
+        let pages = 0;
+        do {
+          const res = await req("GET", `${base}?limit=2${cursor ? `&cursor=${cursor}` : ""}`, adminToken);
+          expect(res.status, res.raw).toBe(200);
+          seen.push(...(res.body.data as { id: string; recipientId: string }[]).filter((item) => item.recipientId === recipient.id).map((item) => item.id));
+          cursor = res.body.meta?.nextCursor;
+          pages += 1;
+        } while (cursor && pages < 100);
+        expect([...seen].sort(), base).toEqual(expected);
+      }
+    });
+
+    it("모양이 맞지 않는 커서는 400이다", async () => {
+      const bad = Buffer.from(JSON.stringify({ createdAt: "2026-12-01'; DROP TABLE devices; --", id: randomUUID() })).toString("base64url");
+      expect((await req("GET", `/devices?cursor=${bad}`, adminToken)).status).toBe(400);
+      expect((await req("GET", "/devices?cursor=not-a-cursor", adminToken)).status).toBe(400);
+    });
+
     it("관리자도 대상자별 목록을 볼 수 있고 없는 대상자는 404다", async () => {
       const recipient = await makeRecipient();
       const device = await makeDevice(recipient.id);
@@ -529,6 +599,16 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       await req("PATCH", `/devices/${device.deviceId}`, adminToken, { label: "거실", status: "REVOKED" });
       const [row] = await db.select().from(devices).where(eq(devices.id, device.deviceId));
       expect(row!.status).toBe("ACTIVE");
+    });
+
+    it("폐기한 기기는 고칠 수 없다(화면에서만 숨기지 않고 서버가 막는다)", async () => {
+      const recipient = await makeRecipient();
+      const device = await makeDevice(recipient.id);
+      expect((await req("POST", `/devices/${device.deviceId}/revocation`, adminToken)).status).toBe(200);
+      const res = await req("PATCH", `/devices/${device.deviceId}`, adminToken, { location: "KITCHEN", label: "주방" });
+      expect(res.status, res.raw).toBe(404);
+      const [row] = await db.select().from(devices).where(eq(devices.id, device.deviceId));
+      expect(row).toMatchObject({ location: "BEDROOM", label: "안방", status: "REVOKED" });
     });
   });
 

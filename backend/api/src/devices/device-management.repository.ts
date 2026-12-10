@@ -16,6 +16,8 @@ const DEVICE_COLUMNS = {
   label: devices.label,
   status: devices.status,
   createdAt: devices.createdAt,
+  /** 커서용. 마이크로초까지 그대로 담은 DB의 글자입니다(JS 시각은 밀리초라, 그것으로 커서를 만들면 쪽 경계에서 줄을 건너뜁니다). */
+  createdAtText: sql<string>`${devices.createdAt}::text`,
   revokedAt: devices.revokedAt,
   appVersion: devices.appVersion,
   lastHeartbeatAt: devices.lastHeartbeatAt,
@@ -35,7 +37,7 @@ const ADMIN_DEVICE_COLUMNS = { ...DEVICE_COLUMNS, recipientCode: recipients.reci
 export type DeviceRow = Awaited<ReturnType<typeof findDeviceRow>> & object;
 export type AdminDeviceRow = Awaited<ReturnType<typeof listAllDevices>>[number];
 
-/** 커서: 등록 시각(최신순)과 ID. `created_at`이 같은 행은 ID 내림차순으로 잇습니다. */
+/** 커서: 등록 시각(최신순)과 ID. `created_at`이 같은 행은 ID 내림차순으로 잇습니다. `createdAt`은 DB가 준 글자(`created_at::text`) 그대로입니다. */
 export interface DeviceCursor {
   createdAt: string;
   id: string;
@@ -59,6 +61,26 @@ export async function recipientExists(db: DbExecutor, recipientId: string): Prom
     .where(and(eq(recipients.id, recipientId), isNull(recipients.deletedAt)))
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * 이 관리자가 이 대상자에게 낸 대기 중 코드를 지금 만료시킵니다(쓰지 않았고 아직 유효한 것만). 만료시킨 줄 수를 돌려줍니다.
+ * 새 코드를 발급하는 트랜잭션에서 먼저 부릅니다. 화면에 떠 있던 앞의 QR이 사진으로 찍혔더라도 "새로 만들기" 뒤에는 쓸 수 없게 하려는 것입니다.
+ */
+export async function expirePendingRegistrationCodes(db: DbExecutor, options: { recipientId: string; createdBy: string }): Promise<number> {
+  const rows = await db
+    .update(deviceRegistrationCodes)
+    .set({ expiresAt: sql`now()` })
+    .where(
+      and(
+        eq(deviceRegistrationCodes.recipientId, options.recipientId),
+        eq(deviceRegistrationCodes.createdBy, options.createdBy),
+        isNull(deviceRegistrationCodes.usedAt),
+        sql`${deviceRegistrationCodes.expiresAt} > now()`,
+      ),
+    )
+    .returning({ id: deviceRegistrationCodes.id });
+  return rows.length;
 }
 
 /** 등록 코드 한 줄을 넣습니다. 만료 시각은 DB 시각에 `ttlMin`분을 더한 값입니다. */
@@ -132,9 +154,13 @@ export async function findDeviceRow(db: DbExecutor, deviceId: string) {
   return row ?? null;
 }
 
-/** 위치 라벨·표시 이름을 고칩니다. 없는 기기면 `null`입니다. */
+/** 위치 라벨·표시 이름을 고칩니다. `ACTIVE`인 기기만 고칩니다. 없는 기기이거나 폐기한 기기면 `null`입니다. */
 export async function updateDeviceLabels(db: DbExecutor, deviceId: string, set: { location?: CameraLocation; label?: string }) {
-  const [row] = await db.update(devices).set(set).where(eq(devices.id, deviceId)).returning(DEVICE_COLUMNS);
+  const [row] = await db
+    .update(devices)
+    .set(set)
+    .where(and(eq(devices.id, deviceId), eq(devices.status, "ACTIVE")))
+    .returning(DEVICE_COLUMNS);
   return row ?? null;
 }
 
