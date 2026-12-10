@@ -104,7 +104,7 @@ export function Mock119() {
           onReload={() => void reload()}
           onMore={() => void loadMore()}
           renderRow={(call) => (
-            <tr key={call.id} className={fresh.has(call.id) ? "border-b border-divider bg-surface-danger-subtle" : "border-b border-divider"}>
+            <tr key={call.id} className={fresh.has(call.id) ? "border-b border-divider bg-danger-surface" : "border-b border-divider"}>
               <td className="py-2 pr-4">
                 <span className="flex flex-wrap items-center gap-2">
                   {formatKstSeconds(call.createdAt)}

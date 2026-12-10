@@ -1,5 +1,5 @@
 // 이슈 #137 완료 조건 가운데 `AD-060` 사건 모니터 부분을 화면 흐름으로 확인합니다.
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { incident, incidentId, SECRET_ADDRESS } from "../../testing/fake/incidentHistory";
 import { gets, openHistory } from "../../testing/fake/openHistory";
@@ -100,6 +100,36 @@ describe("AD-060 사건 모니터 — 체인 타임라인", () => {
     expect(gets(server, `/incidents/${incidentId(1)}/timeline`)).toHaveLength(1);
     // 창에도 조치·메모 버튼은 없습니다.
     expect(within(dialog).getAllByRole("button").map((b) => b.textContent).filter((t) => t !== "" && t !== "닫기" && t !== "새로 고침")).toEqual([]);
+  });
+
+  it("새로 고침 응답을 기다리다 닫고 다른 사건을 열면, 늦게 온 앞 사건의 응답이 새 창을 덮지 않는다", async () => {
+    let release!: () => void;
+    const until = new Promise<void>((resolve) => (release = resolve));
+    const other = [{ at: "2026-12-08T06:00:00Z", kind: "DETECTED" as const, source: "AUTO" as const, detail: { type: "HELP_REQUEST" } }];
+    const { server } = openHistory("/incidents", {
+      incidents: [incident(1), incident(2, { type: "HELP_REQUEST" })],
+      timelines: { [incidentId(1)]: timeline, [incidentId(2)]: other },
+      // 사건 1의 두 번째 요청(새로 고침)만 붙잡습니다.
+      holdTimeline: { [incidentId(1)]: { from: 2, until } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "INC-20261208-0001 타임라인" }));
+    const first = await screen.findByRole("dialog", { name: "체인 타임라인 · INC-20261208-0001" });
+    await within(first).findByText("낙상 감지");
+    fireEvent.click(within(first).getByRole("button", { name: "새로 고침" }));
+    await waitFor(() => expect(gets(server, `/incidents/${incidentId(1)}/timeline`)).toHaveLength(2));
+    fireEvent.click(within(first).getAllByRole("button", { name: "닫기" }).at(-1)!);
+    fireEvent.click(await screen.findByRole("button", { name: "INC-20261208-0002 타임라인" }));
+    const second = await screen.findByRole("dialog", { name: "체인 타임라인 · INC-20261208-0002" });
+    await within(second).findByText("도움 요청 감지");
+    await act(async () => {
+      release();
+      await until;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const rows = within(within(second).getByRole("list", { name: "체인 타임라인" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain("도움 요청 감지");
+    expect(within(second).queryByText("낙상 감지")).toBeNull();
   });
 
   it("주소의 ?incidentId=로 바로 열리고, 없는 사건이면 안내를 보인다", async () => {

@@ -4,6 +4,7 @@ import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { requireAdminAgencyId } from "../incidents/incidents.repository.js";
 
 // 관리자 발송 실패 이력 `GET /notifications?status=FAILED` (명세 02 F-ADM-02, 05장 9 `AD-062`, 이슈 #137).
 // 관리자만 부릅니다. 라우터의 역할 확인과 별도로 여기서 한 번 더 확인합니다(규약 5-5). 읽기만 하고 알림 행을 고치지 않습니다.
@@ -30,8 +31,7 @@ export async function listFailedNotifications(
 ): Promise<{ items: FailedNotificationListItem[]; nextCursor: string | null }> {
   if (actor.role !== "ADMIN") throw appErrorOf("AUTH_ROLE_FORBIDDEN");
   const after = query.cursor ? decodeCursor(query.cursor, CursorPayload) : undefined;
-  const [admin] = await db.select({ agencyId: users.agencyId }).from(users).where(eq(users.id, actor.userId)).limit(1);
-  const agencyId = admin?.agencyId ?? null;
+  const agencyId = await requireAdminAgencyId(db, actor.userId);
 
   const receiver = users;
   const conditions: SQL[] = [eq(notifications.status, "FAILED")];

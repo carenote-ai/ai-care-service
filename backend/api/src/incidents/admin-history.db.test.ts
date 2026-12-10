@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { EmergencyCallDetail, EmergencyCallListItem, FailedNotificationListItem, IncidentListItem, TimelineEntry } from "@ai-care/contracts";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
@@ -313,6 +313,31 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
       expect((await req("GET", "/incidents?nextPhase=REALERT", asToken(admin))).status).toBe(400);
     });
 
+    it("진행 중 → 끝난 사건, 그 안에서 감지 최신순이고, 커서로 이어 받아도 겹치거나 빠지지 않는다", async () => {
+      const s = await setup();
+      const made = {
+        closedNew: await makeIncident(s, { status: "RESOLVED", closedAt: secondsAgo(10), closeMethod: "VISIT", detectedAt: secondsAgo(20) }),
+        openOld: await makeIncident(s, { status: "NOTIFYING_1ST", detectedAt: secondsAgo(900) }),
+        closedOld: await makeIncident(s, { status: "DISMISSED", closedAt: secondsAgo(700), closeMethod: "PHONE", detectedAt: secondsAgo(800) }),
+        openNew: await makeIncident(s, { status: "ESCALATED_119", detectedAt: secondsAgo(100) }),
+        // 감지 시각이 같은 두 줄은 ID로 순서가 정해집니다.
+        sameA: await makeIncident(s, { status: "RESOLVED", closedAt: secondsAgo(5), closeMethod: "VISIT" }),
+        sameB: await makeIncident(s, { status: "RESOLVED", closedAt: secondsAgo(5), closeMethod: "VISIT" }),
+      };
+      await db.update(incidents).set({ detectedAt: new Date("2026-01-01T00:00:00.123Z") }).where(inArray(incidents.id, [made.sameA.id, made.sameB.id]));
+      const admin = await makeUser("ADMIN");
+      const path = `/incidents?recipientId=${s.recipient.id}`;
+      const same = [made.sameA.id, made.sameB.id].sort().reverse();
+      const expected = [made.openNew.id, made.openOld.id, made.closedNew.id, made.closedOld.id, ...same];
+      for (const pageSize of [1, 2, 4, 20]) {
+        expect((await listAll(path, asToken(admin), pageSize)).map((i) => i.id), `limit=${pageSize}`).toEqual(expected);
+      }
+      // 틀린 커서와 담당자 목록의 커서 모양은 400입니다.
+      const bad = Buffer.from(JSON.stringify({ k: "2:000000000000001:x" })).toString("base64url");
+      expect((await req("GET", `${path}&cursor=${bad}`, asToken(admin))).status).toBe(400);
+      expect((await req("GET", `${path}&cursor=zzz`, asToken(admin))).status).toBe(400);
+    });
+
     it("보호자는 목록을 부르지 못하고, 관리자도 사건 상세·열람 연장은 부르지 못한다", async () => {
       const s = await setup();
       const incident = await makeIncident(s);
@@ -421,6 +446,26 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
       for (const secret of [s.recipient.name, s.primary.name, s.secondary.name, ADDRESS_PLAIN, PHONE_PLAIN, TITLE_PLAIN, BODY_PLAIN, "가상 메모"]) {
         expect(res.raw).not.toContain(secret);
       }
+    });
+
+    it("incident_events.detail은 종류별 허용 목록의 키만, 값이 숫자·불리언·코드일 때만 내보낸다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s, { status: "NOTIFYING_2ND", detectedAt: secondsAgo(600) });
+      await db.insert(incidentEvents).values([
+        // 허용 목록에 없는 키와, 허용된 키라도 문장인 값은 나가지 않아야 합니다.
+        { incidentId: incident.id, kind: "STEP_CHANGED", detail: { reason: "READ_TIMEOUT", fromStep: 1, toStep: 2, memo: "가상 비밀 메모", toPhase: "문장으로 된 값입니다" }, occurredAt: secondsAgo(500) },
+        { incidentId: incident.id, kind: "CALL_HOLD", detail: { reason: "DAILY_CAP", reasons: ["DAILY_CAP", "LOW_SCORE"], waitMin: 5, internal: { nested: "가상 비밀 값" } }, occurredAt: secondsAgo(400) },
+        // 종류에 따로 둔 키가 없으면 공통 키(사유·단계 코드)만 나갑니다.
+        { incidentId: incident.id, kind: "RECOVERED", detail: { text: "가상 비밀 메모 글", reason: "SELF_CONFIRM" }, occurredAt: secondsAgo(300) },
+      ]);
+      const res = await req("GET", `/incidents/${incident.id}/timeline`, asToken(await makeUser("ADMIN")));
+      expect(res.status, res.raw).toBe(200);
+      const rows: TimelineEntry[] = res.body.data;
+      expect(rows.find((r) => r.kind === "STEP_CHANGED")?.detail).toEqual({ reason: "READ_TIMEOUT", fromStep: 1, toStep: 2 });
+      expect(rows.find((r) => r.kind === "CALL_HOLD")?.detail).toEqual({ reason: "DAILY_CAP", reasons: ["DAILY_CAP", "LOW_SCORE"], waitMin: 5 });
+      expect(rows.find((r) => r.kind === "RECOVERED")?.detail).toEqual({ reason: "SELF_CONFIRM" });
+      expect(res.raw).not.toContain("가상 비밀");
+      expect(res.raw).not.toContain("문장으로 된 값");
     });
 
     it("타임라인을 불러도 사건·이력·알림 행이 바뀌지 않는다", async () => {

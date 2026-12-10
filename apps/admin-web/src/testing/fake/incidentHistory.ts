@@ -82,6 +82,8 @@ export interface HistoryFakeOptions {
   reports?: Record<string, EmergencyCallReport | null>;
   failures?: FailedNotificationListItem[];
   pageSize?: number;
+  /** 사건 ID별로, 그 타임라인의 n번째(1부터) 요청부터는 이 약속이 풀릴 때까지 붙잡아 둡니다. 응답 순서 경쟁 시험용 */
+  holdTimeline?: Record<string, { from: number; until: Promise<void> }>;
 }
 
 function fail(status: number, code: string, message: string) {
@@ -120,7 +122,13 @@ export function installHistoryFakes(server: FakeServer, options: HistoryFakeOpti
   });
 
   for (const [id, rows] of Object.entries(options.timelines ?? {})) {
-    server.on("GET", `/incidents/${id}/timeline`, () => json(200, { data: rows, meta: { traceId: "t" } }));
+    let calls = 0;
+    server.on("GET", `/incidents/${id}/timeline`, async () => {
+      calls += 1;
+      const hold = options.holdTimeline?.[id];
+      if (hold && calls >= hold.from) await hold.until;
+      return json(200, { data: rows, meta: { traceId: "t" } });
+    });
   }
 
   server.on("GET", "/emergency-calls", ({ account, url }) => {

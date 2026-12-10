@@ -14,6 +14,7 @@ import {
   emergencyAuditPolicyFromConfig,
   encodeCursor,
   includeTestRecords,
+  validationFailed,
   notFound,
   withEmergencyAudit,
   type AuditFallbackInfo,
@@ -160,6 +161,19 @@ function keyOf(candidate: repo.CandidateRow, access: IncidentAccess, latestActio
 
 const CursorPayload = z.object({ k: z.string().min(1).max(200) });
 
+/** 사건 목록을 부를 수 있는 역할 */
+const LIST_ROLES = new Set<string>(["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"]);
+
+/** 관리자 목록의 커서: `a|묶음|감지 시각(마이크로초)|사건 ID`. 담당자 목록의 커서와 모양이 달라 서로 바꿔 쓸 수 없습니다. */
+const ADMIN_CURSOR_PREFIX = "a|";
+const AdminCursorParts = z.tuple([z.enum(["0", "1"]), z.iso.datetime({ offset: true }), z.uuid()]);
+
+function adminCursorOf(key: string): repo.AdminPageCursor {
+  const parts = AdminCursorParts.safeParse(key.startsWith(ADMIN_CURSOR_PREFIX) ? key.slice(ADMIN_CURSOR_PREFIX.length).split("|") : []);
+  if (!parts.success) throw validationFailed([{ field: "cursor", reason: "invalid_cursor" }]);
+  return { section: parts.data[0] === "0" ? 0 : 1, detectedAt: parts.data[1], id: parts.data[2] };
+}
+
 /** 관리자는 조회만 합니다(01장 7 S17). 사건 대응 화면·주소·조치·연장이 모두 닫힌 범위입니다. */
 const ADMIN_ACCESS: IncidentAccess = { view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null };
 
@@ -243,9 +257,12 @@ export function createIncidentsService(deps: IncidentsDeps) {
      * 상세 주소·전화번호는 읽지 않습니다. 관리자 줄의 `myPermissions`는 늘 `RECORD`이고 주소 시각이 없습니다.
      */
     async list(actor: IncidentActor, query: IncidentListQuery): Promise<{ items: IncidentListItem[]; nextCursor: string | null }> {
-      const after = query.cursor ? decodeCursor(query.cursor, CursorPayload).k : null;
-      const now = await repo.dbNow(db);
+      // 보호자에게는 주지 않습니다. 라우터의 역할 확인과 별도로 여기서 한 번 더 확인합니다(규약 5-5).
+      if (!LIST_ROLES.has(actor.role)) throw appErrorOf("AUTH_ROLE_FORBIDDEN");
       const isAdmin = actor.role === "ADMIN";
+      const adminAfter = isAdmin && query.cursor ? adminCursorOf(decodeCursor(query.cursor, CursorPayload).k) : null;
+      const after = !isAdmin && query.cursor ? decodeCursor(query.cursor, CursorPayload).k : null;
+      const now = await repo.dbNow(db);
       const filter = {
         statuses: query.status,
         type: query.type,
@@ -255,9 +272,13 @@ export function createIncidentsService(deps: IncidentsDeps) {
         nextPhase: query.nextPhase,
         excludeTest: !includeTestRecords(query.isTest, "list"),
       };
-      const candidates = isAdmin
-        ? await repo.listAdminCandidates(db, { ...filter, agencyId: await repo.findAdminAgencyId(db, actor.userId) })
-        : await repo.listCandidates(db, { ...filter, userId: actor.userId });
+      // 관리자: 정렬·커서·개수를 DB가 처리합니다(한 쪽에 `limit + 1`줄). 담당자: 배정된 대상자의 사건을 읽어 여기서 정렬합니다.
+      let adminRows: Awaited<ReturnType<typeof repo.listAdminCandidates>> = [];
+      if (isAdmin) {
+        const agencyId = await repo.requireAdminAgencyId(db, actor.userId);
+        adminRows = await repo.listAdminCandidates(db, { ...filter, agencyId, after: adminAfter, limit: query.limit + 1 });
+      }
+      const candidates: repo.CandidateRow[] = isAdmin ? adminRows : await repo.listCandidates(db, { ...filter, userId: actor.userId });
 
       // 관리자는 "대응 중"이 없어 정렬에 조치가 필요 없습니다.
       const closedIds = isAdmin ? [] : candidates.filter((c) => !isOpenStatus(c.status)).map((c) => c.id);
@@ -268,13 +289,20 @@ export function createIncidentsService(deps: IncidentsDeps) {
         const access = isAdmin ? ADMIN_ACCESS : computeAccess(accessInputOf(candidate, { userId: actor.userId, alertPriority: candidate.alertPriority }, actions, now), accessConfig);
         accessById.set(candidate.id, access);
         const latest = actions[actions.length - 1];
+        if (isAdmin) return { candidate, section: 0 as const, key: "" };
         return { candidate, ...keyOf(candidate, access, latest ? latest.actedAt : null) };
       });
-      entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      if (!isAdmin) entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
       const rest = after === null ? entries : entries.filter((entry) => entry.key > after);
       const page = rest.slice(0, query.limit);
-      const nextCursor = rest.length > query.limit ? encodeCursor({ k: page[page.length - 1]!.key }) : null;
+      const lastAdmin = adminRows[page.length - 1];
+      const nextCursor =
+        rest.length <= query.limit
+          ? null
+          : isAdmin
+            ? encodeCursor({ k: `${ADMIN_CURSOR_PREFIX}${lastAdmin!.section}|${lastAdmin!.detectedAtKey}|${lastAdmin!.id}` })
+            : encodeCursor({ k: page[page.length - 1]!.key });
 
       const pageIds = page.map((entry) => entry.candidate.id);
       const [rows, cameraRows, actionRows, callRows] = await Promise.all([

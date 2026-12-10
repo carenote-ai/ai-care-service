@@ -4,7 +4,7 @@ import { createAuditStore, type schema } from "@ai-care/shared/db";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import * as repo from "./emergency-calls.repository.js";
-import { findAdminAgencyId } from "./incidents.repository.js";
+import { requireAdminAgencyId } from "./incidents.repository.js";
 
 // 모의 119 접수 내역 `GET /emergency-calls`, 신고 내용 `GET /emergency-calls/{emergencyCallId}` (명세 03 F-ESC-07, 02 F-ADM-02, `AD-061`, 이슈 #137).
 // 관리자만 부릅니다. 라우터의 역할 확인과 별도로 여기서 한 번 더 확인합니다(규약 5-5).
@@ -75,7 +75,7 @@ export function createEmergencyCallsService(deps: EmergencyCallsDeps) {
       assertAdmin(actor);
       const after = query.cursor ? decodeCursor(query.cursor, CursorPayload) : undefined;
       const rows = await repo.listEmergencyCallRows(db, {
-        agencyId: await findAdminAgencyId(db, actor.userId),
+        agencyId: await requireAdminAgencyId(db, actor.userId),
         incidentId: query.incidentId,
         after,
         limit: query.limit,
@@ -90,7 +90,7 @@ export function createEmergencyCallsService(deps: EmergencyCallsDeps) {
       assertAdmin(actor);
       const row = await repo.findEmergencyCallRow(db, emergencyCallId);
       if (!row) throw notFound();
-      const agencyId = await findAdminAgencyId(db, actor.userId);
+      const agencyId = await requireAdminAgencyId(db, actor.userId);
       if (agencyId !== null && agencyId !== row.agencyId) throw notFound();
 
       let report: EmergencyCallReport | null = null;

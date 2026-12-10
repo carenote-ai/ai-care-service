@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, ListState, Modal } from "@ai-care/ui";
 import type { TimelineEntry } from "@ai-care/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { describeTimeline, formatKstSeconds } from "../../features/incidents/labels.js";
 import { useServices } from "../../session/SessionProvider.js";
@@ -23,8 +23,13 @@ export function IncidentTimeline({ incidentId, displayNo, onClose }: IncidentTim
   const { api } = useServices();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
 
+  /** 요청 세대. 창을 닫거나 다른 사건을 열면 올려서, 앞선 요청(처음 불러오기·새로 고침)의 늦은 응답을 버립니다. */
+  const generation = useRef(0);
+
   const fetchRows = useCallback(
-    async (id: string, isCurrent: () => boolean) => {
+    async (id: string) => {
+      const gen = ++generation.current;
+      const isCurrent = () => gen === generation.current;
       setLoad({ kind: "loading" });
       try {
         const rows = await api.getIncidentTimeline(id);
@@ -45,10 +50,9 @@ export function IncidentTimeline({ incidentId, displayNo, onClose }: IncidentTim
 
   useEffect(() => {
     if (!incidentId) return;
-    let current = true;
-    void fetchRows(incidentId, () => current);
+    void fetchRows(incidentId);
     return () => {
-      current = false;
+      generation.current += 1;
     };
   }, [incidentId, fetchRows]);
 
@@ -60,7 +64,7 @@ export function IncidentTimeline({ incidentId, displayNo, onClose }: IncidentTim
       title={displayNo ? `체인 타임라인 · ${displayNo}` : "체인 타임라인"}
       actions={
         <>
-          <Button variant="secondary" size="medium" onClick={() => incidentId && void fetchRows(incidentId, () => true)} disabled={load.kind === "loading"}>
+          <Button variant="secondary" size="medium" onClick={() => incidentId && void fetchRows(incidentId)} disabled={load.kind === "loading"}>
             새로 고침
           </Button>
           <Button size="medium" onClick={onClose}>
