@@ -14,6 +14,7 @@ import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js
 import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
 import { userRoutes } from "./users/users.routes.js";
+import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
 import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
 import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
@@ -103,6 +104,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.auth) {
         await v1.register(authRoutes(options.auth));
         await v1.register(userRoutes(options.auth));
+        await v1.register(auditLogRoutes(options.auth));
       }
       if (options.signup) {
         await v1.register(signupRoutes(options.signup));
