@@ -10,6 +10,7 @@ import { createFieldCipher, createLogger } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+import { runLocalDemoRecipients } from "../seed/local-demo-recipients.js";
 import { runSeed } from "../seed/seed.js";
 
 const log = createLogger({ service: "api-seed" });
@@ -55,16 +56,16 @@ async function main(): Promise<void> {
 
   const pool = new pg.Pool({ connectionString: url });
   try {
-    await runSeed(
-      { db: drizzle(pool, { schema }), cipher: createFieldCipher({ kind: "local", service: "api", key: keyBytes }), logger: log },
-      {
-        adminEmail,
-        adminPassword: process.env.SEED_ADMIN_PASSWORD as string,
-        careWorkerPassword: process.env.SEED_CARE_WORKER_PASSWORD as string,
-        socialWorkerPassword: process.env.SEED_SOCIAL_WORKER_PASSWORD as string,
-        guardianPassword: process.env.SEED_GUARDIAN_PASSWORD as string,
-      },
-    );
+    const deps = { db: drizzle(pool, { schema }), cipher: createFieldCipher({ kind: "local", service: "api", key: keyBytes }), logger: log };
+    await runSeed(deps, {
+      adminEmail,
+      adminPassword: process.env.SEED_ADMIN_PASSWORD as string,
+      careWorkerPassword: process.env.SEED_CARE_WORKER_PASSWORD as string,
+      socialWorkerPassword: process.env.SEED_SOCIAL_WORKER_PASSWORD as string,
+      guardianPassword: process.env.SEED_GUARDIAN_PASSWORD as string,
+    });
+    // 로컬 시연 전용(#469). `runSeed` 밖에서 불러야 운영 시연 시드(`seed/demo.ts`)에 들어가지 않습니다.
+    await runLocalDemoRecipients(deps);
   } finally {
     await pool.end();
   }

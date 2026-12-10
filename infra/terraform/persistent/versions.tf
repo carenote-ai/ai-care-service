@@ -6,6 +6,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.74"
     }
+    # Lambda 코드(lambda/infra_dispatch.py)를 zip 으로 묶음(scheduler.tf)
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 
   # 부분 backend 설정: bucket은 여기 적지 않고
