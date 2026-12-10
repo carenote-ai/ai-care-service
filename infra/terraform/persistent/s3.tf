@@ -222,7 +222,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "data" {
   }
 
   # 업로드 PDF 원본의 이전 버전은 1일만 보관합니다(확인 완료 후 원본 삭제와 맞춤, 3.10).
-  # 풀스택 확정 전 임시값: 접두사는 변수 pdf_original_prefix로 받습니다.
+  # PDF 원본·추출 텍스트(documents/{id}/…). 보존 기간 삭제(#482) 뒤 이전 버전이 30일 남지 않게 1일. 접두사는 변수 pdf_original_prefix
   rule {
     id     = "pdf-original-noncurrent-1d"
     status = "Enabled"
