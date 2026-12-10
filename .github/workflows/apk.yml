@@ -148,6 +148,26 @@ jobs:
           mkdir -p /tmp/apk-signing
           base64 -d <<<"$ANDROID_KEYSTORE_BASE64" > /tmp/apk-signing/release.jks
 
+      # FCM 설정. Secret 이름 CARE_APP_GOOGLE_SERVICES_JSON_BASE64는 제안이며 인프라와 합의가 필요합니다(PR #480).
+      # app/build.gradle은 이 파일이 있을 때만 google-services 플러그인을 적용합니다. 없으면 푸시 토큰이 만들어지지 않으므로 경고를 남깁니다.
+      - name: FCM 설정 풀기
+        if: steps.exists.outputs.state == 'missing'
+        env:
+          CARE_APP_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.CARE_APP_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [[ -z "$CARE_APP_GOOGLE_SERVICES_JSON_BASE64" ]]; then
+            echo "::warning::Secrets CARE_APP_GOOGLE_SERVICES_JSON_BASE64가 없어 google-services.json 없이 빌드합니다. 이 APK는 푸시를 받지 못합니다."
+            exit 0
+          fi
+          umask 077
+          target=apps/care-app/android/app/google-services.json
+          base64 -d <<<"$CARE_APP_GOOGLE_SERVICES_JSON_BASE64" > "$target"
+          if ! node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$target" 2>/dev/null; then
+            rm -f "$target"
+            echo "CARE_APP_GOOGLE_SERVICES_JSON_BASE64를 풀었지만 JSON이 아닙니다." >&2
+            exit 1
+          fi
+
       - name: release APK 빌드
         if: steps.exists.outputs.state == 'missing'
         env:
@@ -187,6 +207,6 @@ jobs:
             --content-type application/vnd.android.package-archive --cache-control no-cache --only-show-errors
           echo "::notice::$APP_PATH/$VERSION_CODE.apk, $APP_PATH/latest.apk 올림 (versionName ${{ steps.version.outputs.name }})"
 
-      - name: 서명 키 지우기
+      - name: 서명 키·FCM 설정 지우기
         if: always()
-        run: rm -rf /tmp/apk-signing
+        run: rm -rf /tmp/apk-signing apps/care-app/android/app/google-services.json
