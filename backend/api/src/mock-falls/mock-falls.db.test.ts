@@ -35,6 +35,7 @@ import { buildApp } from "../app.js";
 import { createDeviceEventService, type DeviceEventsDeps } from "../devices/device-events.service.js";
 import { createDeviceTokenVerifier } from "../devices/device-token.js";
 import { currentFallConfigResolver } from "../devices/fall-verification.js";
+import { buildMockFallEvent } from "./mock-fall-event.js";
 import { createMockFallService } from "./mock-falls.service.js";
 
 // 이슈 #415 완료 조건과 명세 F-ADM-05 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
@@ -47,7 +48,7 @@ const config = loadConfig();
 const SECRET = randomBytes(24).toString("hex");
 const SIMULATOR_TOKEN_ID = `seed-device-token-${randomUUID()}`;
 
-const { agencies, auditLogs, devices, emergencyCalls, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, recipients, reports, users } = schema;
+const { agencies, auditLogs, devices, emergencyCalls, guardians, incidentDevices, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, recipients, reports, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 
 describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => {
@@ -101,8 +102,8 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
     await admin.connect();
     await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
     await admin.end();
-    // 같은 Postgres를 다른 시험이 함께 쓰면 DB 지우기가 10초를 넘길 때가 있습니다(#437).
-  }, 30_000);
+    // 제한 시간은 프로젝트 설정(`vitest.config.ts`, #437)을 따릅니다.
+  });
 
   beforeEach(() => {
     lines.length = 0;
@@ -147,7 +148,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
   }
 
   /** 시험용 가상 대상자(`TEST-` 번호), 1·2차 담당자, 관리자, 시뮬레이터 기기와 실제 카메라. 표에 직접 넣습니다. */
-  async function world(options: { recipientStatus?: "ACTIVE" | "INACTIVE" } = {}): Promise<World> {
+  async function world(options: { recipientStatus?: "ACTIVE" | "INACTIVE"; isGuardianAlertEnabled?: boolean } = {}): Promise<World> {
     const [agency] = await db
       .insert(agencies)
       .values({ sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" })
@@ -170,7 +171,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
         emergencyContactsEnc: "test-only",
         sleepStart: "22:00",
         sleepEnd: "06:00",
-        isGuardianAlertEnabled: false,
+        isGuardianAlertEnabled: options.isGuardianAlertEnabled ?? false,
         status: options.recipientStatus ?? "ACTIVE",
       })
       .returning();
@@ -353,6 +354,23 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
       const queuedTypes = (await db.select().from(outboxMessages)).filter((row) => (row.envelope as QueueMessage).incidentId === incident!.id).map((row) => row.messageType);
       expect(queuedTypes).toEqual(expect.arrayContaining(["PUSH_SEND", "ESCALATION_TIMER"]));
     });
+
+    it("대상자의 보호자 알림이 켜져 있으면 연결된 보호자에게도 INCIDENT_GUARDIAN 알림이 간다(실제 낙상과 같음, 지금 동작을 고정)", async () => {
+      // 운영 대상 기기는 시드 대상자의 시뮬레이터이고 시드는 그 대상자의 보호자 알림을 켜 둡니다(PR #457 검토 중요 3).
+      // 안내 문구·명세는 아직 "담당자"만 말하므로, 이 동작을 바꾸거나 문구를 맞추는 것은 사람이 정합니다.
+      const w = await world({ isGuardianAlertEnabled: true });
+      const guardian = await createUser("GUARDIAN", null);
+      await db.insert(guardians).values({ recipientId: w.recipientId, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+      const incidentId = await trigger(w);
+      const notes = await db.select().from(notifications).where(eq(notifications.incidentId, incidentId));
+      expect(notes).toHaveLength(2);
+      expect(notes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ userId: w.first, type: "INCIDENT_STEP", step: 1 }),
+          expect.objectContaining({ userId: guardian.id, type: "INCIDENT_GUARDIAN", step: null }),
+        ]),
+      );
+    });
   });
 
   describe("`POST /mock-falls`: 거부 (완료 조건 3)", () => {
@@ -456,6 +474,73 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
       const [audit] = await auditsOf(w.simulatorId);
       expect(audit).toMatchObject({ result: "FAILURE", traceId: "trace-merged", detail: { scenario: "LYING", reason: "MOCK_FALL_INCIDENT_IN_PROGRESS", traceId: "trace-merged" } });
       expect(audit!.detail).not.toHaveProperty("incidentId");
+    });
+
+    it.each([
+      ["체인이 도는 실제 사건(NOTIFYING_1ST)", "CHAIN"],
+      ["누움 확인 사건(LYING_LONG, 체인 아님)", "CONFIRM_ONLY"],
+    ] as const)("사전 확인 뒤 %s이 생기면 처리 함수가 잠금 안에서 거부하고 아무것도 쓰지 않는다", async (_name, mode) => {
+      // 서비스의 사전 확인과 `receive()` 사이에 같은 대상자의 실제 사건이 생긴 경우(PR #457 검토 사소 1). 사전 확인을 건너뛰려고 처리 함수를 직접 부릅니다.
+      const w = await world();
+      const realId = await trigger(w);
+      await db
+        .update(incidents)
+        .set({ mockFallScenario: null, mockFallRequestedBy: null, isTest: false, ...(mode === "CONFIRM_ONLY" ? { type: "LYING_LONG", escalationMode: "CONFIRM_ONLY" } : {}) })
+        .where(eq(incidents.id, realId));
+      const before = await incidentOf(realId);
+      const devicesBefore = await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, realId));
+      const notesBefore = await db.select().from(notifications).where(eq(notifications.incidentId, realId));
+      const service = createDeviceEventService(deviceEventsDeps);
+      const result = await service.receive(
+        { id: w.simulatorId, recipientId: w.recipientId, label: "시뮬레이터", isDemoModeAllowed: true },
+        buildMockFallEvent({ now: new Date() }),
+        "trace-race",
+        { mockFall: { scenario: "LYING", requestedBy: w.adminId } },
+      );
+      expect(result).toMatchObject({ mockFallRefused: true, data: { incidentId: realId, merged: false } });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      const after = await incidentOf(realId);
+      expect({ status: after.status, escalationMode: after.escalationMode, mockFallScenario: after.mockFallScenario }).toEqual({
+        status: before.status,
+        escalationMode: before.escalationMode,
+        mockFallScenario: null,
+      });
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, realId))).toHaveLength(devicesBefore.length);
+      expect(await db.select().from(notifications).where(eq(notifications.incidentId, realId))).toHaveLength(notesBefore.length);
+    });
+
+    it("처리 함수가 잠금 안에서 거부하면 서비스는 409이고 감사 로그는 FAILURE다", async () => {
+      const w = await world();
+      const otherId = randomUUID();
+      const service = createMockFallService({
+        db,
+        enabled: true,
+        logger: logger(),
+        deviceEvents: { receive: async () => ({ statusCode: 201, data: { incidentId: otherId, merged: false, incidentMode: true }, mockFallRefused: true }) },
+      });
+      const admin = { userId: w.adminId, role: "ADMIN" as const, status: "ACTIVE" as const, mustChangePassword: false };
+      await expect(service.trigger(admin, { deviceId: w.simulatorId, scenario: "LYING" }, "trace-refused")).rejects.toMatchObject({
+        code: "MOCK_FALL_INCIDENT_IN_PROGRESS",
+        details: { incidentId: otherId },
+      });
+      expect(await auditsOf(w.simulatorId)).toEqual([expect.objectContaining({ result: "FAILURE", detail: expect.objectContaining({ reason: "MOCK_FALL_INCIDENT_IN_PROGRESS" }) })]);
+    });
+
+    it("사건을 만든 뒤 요약 조회가 실패해도 감사 로그 SUCCESS는 남는다", async () => {
+      // 사건과 알림은 이미 커밋됐으므로 누가 눌렀는지가 먼저 남아야 합니다(PR #457 검토 사소 2).
+      const w = await world();
+      const missingIncident = randomUUID();
+      const service = createMockFallService({
+        db,
+        enabled: true,
+        logger: logger(),
+        deviceEvents: { receive: async () => ({ statusCode: 201, data: { incidentId: missingIncident, merged: false, incidentMode: true } }) },
+      });
+      const admin = { userId: w.adminId, role: "ADMIN" as const, status: "ACTIVE" as const, mustChangePassword: false };
+      await expect(service.trigger(admin, { deviceId: w.simulatorId, scenario: "RECOVER" }, "trace-summary")).rejects.toThrow();
+      expect(await auditsOf(w.simulatorId)).toEqual([
+        expect.objectContaining({ result: "SUCCESS", traceId: "trace-summary", detail: expect.objectContaining({ scenario: "RECOVER", incidentId: missingIncident }) }),
+      ]);
     });
   });
 

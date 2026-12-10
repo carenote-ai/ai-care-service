@@ -89,7 +89,7 @@ export function createMockFallService(deps: MockFallDeps) {
       if (!target) {
         return reject(admin, request, traceId, "MOCK_FALL_DEVICE_NOT_ALLOWED");
       }
-      // 실제 낙상처럼 합치지 않고 거부합니다(F-ADM-05 8번). 이 확인은 `receive()`의 대상자 잠금 밖이라 동시 요청은 아래 병합 확인이 막습니다.
+      // 실제 낙상처럼 합치지 않고 거부합니다(F-ADM-05 8번). 이 확인은 `receive()`의 대상자 잠금 밖이라, 그 사이 생긴 사건은 `receive()`가 잠금 안에서 다시 보고 막습니다.
       const openId = (await repo.findOpenIncidentIds(db, [target.recipientId])).get(target.recipientId);
       if (openId) {
         return reject(admin, request, traceId, "MOCK_FALL_INCIDENT_IN_PROGRESS", { incidentId: openId });
@@ -107,16 +107,18 @@ export function createMockFallService(deps: MockFallDeps) {
         throw new Error("모의 낙상 이벤트가 낙상으로 처리되지 않음");
       }
       const { incidentId, merged } = result.data;
-      if (merged) {
-        // 버튼을 두 번 빨리 눌러 두 요청이 모두 위 확인을 통과한 경우: 앞 사건에 병합됐으므로 새 사건이 아니고 모의 표시도 쓰지 않았습니다.
+      if (result.mockFallRefused || merged) {
+        // 버튼을 두 번 빨리 눌렀거나 그 사이 실제 사건이 생겨 위 확인을 지난 뒤 끝나지 않은 사건이 보인 경우:
+        // `receive()`가 대상자 잠금 안에서 아무것도 쓰지 않고 돌려줬습니다(`merged`는 한 번 더 막는 것).
         return reject(admin, request, traceId, "MOCK_FALL_INCIDENT_IN_PROGRESS", { incidentId });
       }
+      // 사건과 알림은 이미 커밋됐으므로 감사 로그를 먼저 남깁니다. 아래 요약 조회가 실패해도 누가 눌렀는지는 남습니다.
+      await record(admin, request.deviceId, traceId, { scenario: request.scenario, incidentId });
+      await notifyOutsideAudit({ adminUserId: admin.userId, deviceId: request.deviceId, scenario: request.scenario, incidentId, traceId }, logger);
       const summary = await repo.findIncidentSummary(db, incidentId);
       if (!summary) {
         throw new Error("만든 모의 낙상 사건을 찾지 못함");
       }
-      await record(admin, request.deviceId, traceId, { scenario: request.scenario, incidentId });
-      await notifyOutsideAudit({ adminUserId: admin.userId, deviceId: request.deviceId, scenario: request.scenario, incidentId, traceId }, logger);
       return { incidentId, displayNo: summary.displayNo, scenario: request.scenario, status: summary.status };
     },
   };

@@ -80,7 +80,8 @@ export interface AuthenticatedDevice {
 
 /**
  * `receive()`에 서버 안에서만 넘기는 인자(명세 F-ADM-05 1번, 부록 B 292번). HTTP 요청(`POST /devices/{deviceId}/events`)은 이 인자를 받지 않습니다.
- * `mockFall`이 있으면 새로 만든 사건 행에 각본과 누른 관리자를 같은 트랜잭션에서 함께 저장합니다. 기존 사건에 병합되면 쓰지 않습니다.
+ * `mockFall`이 있으면 새로 만든 사건 행에 각본과 누른 관리자를 같은 트랜잭션에서 함께 저장합니다.
+ * 대상자 잠금 안에서 끝나지 않은 사건이 보이면 병합하지 않고 아무것도 쓰지 않은 채 `mockFallRefused`로 돌려줍니다(실제 사건에 서버가 만든 기록이 붙지 않게).
  */
 export interface ReceiveOptions {
   mockFall?: { scenario: MockFallScenario; requestedBy: string };
@@ -90,6 +91,8 @@ export interface FallEventResult {
   /** 처음이면 201, 같은 이벤트 ID를 다시 받으면 200 */
   statusCode: 200 | 201;
   data: { incidentId: string; merged: boolean; incidentMode: boolean };
+  /** 모의 낙상만: 잠금 안에서 끝나지 않은 사건을 보고 아무것도 쓰지 않았음. `data.incidentId`는 그 사건입니다. 응답 본문에는 싣지 않습니다. */
+  mockFallRefused?: true;
 }
 
 /** heartbeat는 받은 것을 기록할 뿐이라 200이고 응답 본문은 없습니다. 서버 시각은 `meta.serverTime`입니다(회의1202 48번). */
@@ -233,6 +236,17 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       const recipient = await repo.findRecipient(tx, device.recipientId);
       const open = await repo.findOpenIncidents(tx, device.recipientId);
       const active = open.find((i) => CHAIN_ACTIVE.has(i.status));
+      // 관리자 모의 낙상(F-ADM-05 8번): 서비스의 사전 확인은 이 잠금 밖이라, 그 사이 같은 대상자에 사건이 생길 수 있습니다.
+      // 병합하면 실제 사건에 기기 기록이 붙고 누움 확인 사건이면 실제 체인이 시작되므로, 쓰지 않고 돌려줍니다.
+      // `ESCALATED_119`는 `open`에 없지만 새 사건이 처음부터 그 상태일 수 없어, 사전 확인을 지난 뒤 생긴 사건은 여기서 모두 보입니다.
+      const blocking = options.mockFall ? open[0] : undefined;
+      if (blocking) {
+        return {
+          result: { statusCode: 201, data: { incidentId: blocking.id, merged: false, incidentMode: true }, mockFallRefused: true },
+          isMismatchRepeated: false,
+          effect: null,
+        };
+      }
       const clip = clipOf(device, event);
       const camera = { deviceId: device.id, eventId: event.eventId, eventType: "FALL_DETECTED", detectedAt: now };
       let incidentId: string;
@@ -502,6 +516,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         incidentId: result.data.incidentId,
         deviceId: device.id,
         merged: result.data.merged,
+        isMockFallRefused: result.mockFallRefused === true,
         isReplay: result.statusCode === 200,
         verification: check.verification,
         lateness: lateness.kind,
