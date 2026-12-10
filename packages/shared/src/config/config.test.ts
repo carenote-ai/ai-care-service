@@ -5,7 +5,7 @@ import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { ConfigError, defaultConfigPath, loadAppliedConfig, loadConfig, loadConfigForStartup, parseAppliedConfig, parseConfig } from "./load.js";
+import { ConfigError, defaultConfigPath, loadAppliedConfig, loadAppliedConfigForStartup, loadConfig, loadConfigForStartup, parseAppliedConfig, parseConfig } from "./load.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const specPath = resolve(root, "docs/02-requirements/상세_기능_명세서/01_공통_기준.md");
@@ -375,5 +375,19 @@ describe("기동 때 검사", () => {
     const config = loadConfigForStartup({ error: (msg) => logs.push(msg) });
     expect(config.alert.send_retry_count).toBe(3);
     expect(logs).toEqual([]);
+  });
+
+  it("프로필 이름을 함께 돌려주는 기동 함수도 같은 로그를 남기고 던진다 (#198)", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8").replace(/^ {4}sweep_interval_sec:.*\r?\n/m, "");
+    const path = join(mkdtempSync(join(tmpdir(), "cfg-")), "detection.yaml");
+    writeFileSync(path, text);
+    const logs: { msg: string; fields: Record<string, unknown> | undefined }[] = [];
+    const logger = { error: (msg: string, fields?: Record<string, unknown>) => logs.push({ msg, fields }) };
+    expect(() => loadAppliedConfigForStartup(logger, { path })).toThrow(ConfigError);
+    expect(logs[0]?.fields?.keys).toEqual(["common.alert.sweep_interval_sec"]);
+    const applied = loadAppliedConfigForStartup(logger);
+    expect(applied.profile).toBe(rawFile().profile);
+    expect(applied.config).toEqual(loadConfigForStartup(logger));
+    expect(logs).toHaveLength(1);
   });
 });

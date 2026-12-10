@@ -82,12 +82,17 @@ describe("AD-080 설정값 조회", () => {
     const server = open(() => ok(OPERATION));
     await screen.findByRole("rowheader", { name: "alert.read_timeout_sec" });
     expect(screen.getByText(/읽기 전용입니다/)).toBeTruthy();
+    // 설정값 표 안만 봅니다. 같은 화면에 다른 기능의 입력이 생겨도(#417) 이 시험은 그대로입니다.
+    const tables = screen.getAllByRole("table");
+    expect(tables.length).toBeGreaterThan(0);
+    for (const settingsTable of tables) {
+      for (const role of ["textbox", "spinbutton", "combobox", "checkbox", "switch", "button", "link"]) {
+        expect(within(settingsTable).queryAllByRole(role), role).toHaveLength(0);
+      }
+      expect(settingsTable.querySelectorAll("input, select, textarea, [contenteditable]")).toHaveLength(0);
+    }
+    expect(screen.queryByRole("button", { name: /저장|수정|변경|적용/ })).toBeNull();
     const main = screen.getByRole("main");
-    expect(within(main).queryAllByRole("textbox")).toHaveLength(0);
-    expect(within(main).queryAllByRole("spinbutton")).toHaveLength(0);
-    expect(within(main).queryAllByRole("combobox")).toHaveLength(0);
-    expect(within(main).queryAllByRole("checkbox")).toHaveLength(0);
-    expect(within(main).getAllByRole("button").map((b) => b.textContent)).toEqual(["새로 고침"]);
     fireEvent.click(within(main).getByRole("button", { name: "새로 고침" }));
     await waitFor(() => expect(settingsCalls(server)).toHaveLength(2));
     expect(settingsCalls(server).every((r) => r.method === "GET" && r.body === undefined)).toBe(true);

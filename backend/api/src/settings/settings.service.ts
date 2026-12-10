@@ -37,20 +37,32 @@ export function detectionSettingsOf(applied: AppliedConfig): DetectionSettingsRe
   return { profile: parsed.profile, items: parsed.items.map(({ key, value }) => ({ key, value })) };
 }
 
-export async function viewDetectionSettings(deps: SettingsDeps, user: AuthUser, traceId: string): Promise<DetectionSettingsResponse> {
-  // 라우터의 역할 확인에 더해 서비스 계층에서도 확인합니다. 관리자가 아니면 감사 로그도 남기지 않습니다.
-  if (user.role !== "ADMIN") {
-    throw appErrorOf("AUTH_ROLE_FORBIDDEN");
-  }
+export interface SettingsService {
+  view(user: AuthUser, traceId: string): Promise<DetectionSettingsResponse>;
+}
+
+/**
+ * 응답은 만들 때(기동 때 경로를 등록하면서) 한 번만 계산합니다. 값은 기동 뒤 바뀌지 않기 때문입니다.
+ * 설정에 계약 밖의 값 형식이 있으면 여기서 던져 기동에서 드러납니다(요청마다 500이 나지 않게).
+ */
+export function createSettingsService(deps: SettingsDeps): SettingsService {
   const data = detectionSettingsOf(deps.applied);
   const audit = createAuditLog({ store: createAuditStore(deps.db) });
-  // 대상 ID가 없는 동작입니다(대상 종류 `SETTINGS`). 값은 남기지 않고 프로필 이름과 줄 수만 남깁니다.
-  await audit.record({
-    action: "ADMIN_SETTINGS_VIEWED",
-    actor: { type: "USER", id: user.userId },
-    result: "SUCCESS",
-    detail: { profile: data.profile, itemCount: data.items.length },
-    traceId,
-  });
-  return data;
+  return {
+    async view(user, traceId) {
+      // 라우터의 역할 확인에 더해 서비스 계층에서도 확인합니다. 관리자가 아니면 감사 로그도 남기지 않습니다.
+      if (user.role !== "ADMIN") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
+      // 대상 ID가 없는 동작입니다(대상 종류 `SETTINGS`). 값은 남기지 않고 프로필 이름과 줄 수만 남깁니다.
+      await audit.record({
+        action: "ADMIN_SETTINGS_VIEWED",
+        actor: { type: "USER", id: user.userId },
+        result: "SUCCESS",
+        detail: { profile: data.profile, itemCount: data.items.length },
+        traceId,
+      });
+      return data;
+    },
+  };
 }

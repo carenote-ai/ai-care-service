@@ -142,11 +142,21 @@ describe.skipIf(!TEST_DB_URL)("설정값 조회 GET /settings/detection (#198)",
     expect(res.statusCode).toBe(404);
   });
 
-  it("`/settings` 아래에 등록된 경로는 GET 하나뿐이다", () => {
-    const routes = app.printRoutes({ commonPrefix: false });
-    const lines = routes.split("\n").filter((line) => line.includes("settings"));
-    expect(lines.join("\n")).toMatch(/GET/);
-    expect(lines.join("\n")).not.toMatch(/POST|PUT|PATCH|DELETE/);
+  it("`/settings/detection`에 등록된 메서드는 GET(과 HEAD)뿐이다", () => {
+    // 이 경로만 봅니다. `/settings` 아래에 다른 기능의 경로가 생겨도(#417) 이 시험은 그대로입니다.
+    const url = "/api/v1/settings/detection";
+    expect(app.hasRoute({ method: "GET", url })).toBe(true);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      expect(app.hasRoute({ method, url })).toBe(false);
+    }
+  });
+
+  it("설정에 계약 밖의 값 형식이 있으면 요청 때가 아니라 경로를 등록할 때(기동) 실패한다", async () => {
+    const broken = { profile: applied.profile, config: { ...applied.config, alert: { ...applied.config.alert, read_timeout_sec: { nested: 1 } } } };
+    const logger = createLogger({ service: "test", level: "debug", write: () => undefined });
+    await expect(
+      buildApp({ logger, checkDatabase: async () => undefined, settings: { db, jwtSecret: SECRET, applied: broken as unknown as typeof applied } }),
+    ).rejects.toThrow();
   });
 
   it("로그에 설정값이나 토큰이 찍히지 않는다", async () => {
