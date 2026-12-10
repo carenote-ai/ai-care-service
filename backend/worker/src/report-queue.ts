@@ -7,7 +7,7 @@ import {
   type DocumentStorage,
   type LlmClient,
 } from "@ai-care/shared/documents";
-import { createDailyReportHandler, mockDailyReportResponder } from "@ai-care/shared/reports";
+import { createDailyReportHandler, mockDailyReportResponder, startDailyReportScheduler, type DailyReportScheduler } from "@ai-care/shared/reports";
 import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type OutboxRuntime, type QueueConsumer } from "@ai-care/shared/queue";
 
 // 보고서 큐(`REPORT`) 소비자 (이슈 #152 중간발표 범위 4번). 긴급 큐(`EMERGENCY`) 소비자와는 따로 돌고, 같은 `startQueueConsumer`와 처리기 등록표 방식을 씁니다.
@@ -36,6 +36,15 @@ export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConf
     timeoutSec: config.report.llm_timeout_sec,
     mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder },
   });
+}
+
+/**
+ * 일일 리포트 정해진 시각 등록과 보충(#153 할 일 2). 켜질 때 한 번, 그 뒤 `report.daily_batch_time`마다 돕니다.
+ * 워커가 여러 대여도 `job_runs`로 하루 한 번만 넣습니다. 정기 워커는 SQS로 보내는 권한이 없어 아웃박스에 행만 쓰고,
+ * API의 재발송이 보고서 큐로 보냅니다(worker-queues.ts).
+ */
+export function startReportScheduler(deps: { runtime: Pick<OutboxRuntime, "db" | "outbox">; config: DetectionConfig; logger: Logger }): DailyReportScheduler {
+  return startDailyReportScheduler({ db: deps.runtime.db, outbox: deps.runtime.outbox, config: deps.config, logger: deps.logger });
 }
 
 export function startReportConsumer(deps: ReportQueueDeps): QueueConsumer {

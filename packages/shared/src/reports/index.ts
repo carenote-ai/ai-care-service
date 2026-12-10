@@ -11,6 +11,16 @@ export {
   type IncidentHandlingInput,
 } from "./incident-handling.js";
 export { enqueueDailyReport, type EnqueueDailyReportInput } from "./enqueue.js";
+export {
+  DAILY_REPORT_BACKFILL_DAY,
+  findMissingDailyReports,
+  runDailyReportJob,
+  startDailyReportScheduler,
+  type DailyReportJobDeps,
+  type DailyReportJobResult,
+  type DailyReportScheduler,
+  type MissingDailyReport,
+} from "./daily-schedule.js";
 export { mockDailyReportResponder } from "./mock-daily.js";
 export {
   DAILY_REPORT_PROMPT_VERSION,
