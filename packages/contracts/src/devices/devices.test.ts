@@ -54,6 +54,27 @@ describe("QR 내용 `DeviceRegistrationQrPayload`", () => {
     });
   });
 
+  it("https 출처만 받는다: http, 다른 스킴, 경로·쿼리·계정 정보가 붙은 주소는 거부한다", () => {
+    const ok = (serverUrl: string) => DeviceRegistrationQrPayload.safeParse({ serverUrl, code: "test-code" }).success;
+    expect(ok("https://api.example.test:8443")).toBe(true);
+    expect(ok("http://api.example.test")).toBe(false);
+    expect(ok("http://localhost:3000")).toBe(false);
+    expect(ok("ftp://api.example.test")).toBe(false);
+    expect(ok("https://api.example.test/")).toBe(false);
+    expect(ok("https://api.example.test/api/v1")).toBe(false);
+    expect(ok("https://api.example.test?x=1")).toBe(false);
+    expect(ok("https://user@api.example.test")).toBe(false);
+  });
+
+  it("등록 코드는 128자까지만 받는다", () => {
+    const payload = (code: string) => DeviceRegistrationQrPayload.safeParse({ serverUrl: "https://api.example.test", code }).success;
+    expect(payload("c".repeat(128))).toBe(true);
+    expect(payload("c".repeat(129))).toBe(false);
+    expect(payload("")).toBe(false);
+    const issued = { codeId: randomUUID(), location: "KITCHEN", label: "주방", expiresAt: at, serverTime: at };
+    expect(DeviceRegistrationCodeCreateResponse.safeParse({ ...issued, code: "c".repeat(129) }).success).toBe(false);
+  });
+
   it("다른 칸(대상자 이름 등)이 있으면 거부한다", () => {
     expect(DeviceRegistrationQrPayload.safeParse({ serverUrl: "https://api.example.test", code: "test-code", recipientName: "홍길동" }).success).toBe(false);
     expect(DeviceRegistrationQrPayload.safeParse({ serverUrl: "서버", code: "test-code" }).success).toBe(false);

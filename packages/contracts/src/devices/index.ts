@@ -21,6 +21,12 @@ import { CameraLocation, DeviceStatus } from "../enums/index.js";
 /** 표시 이름(예: "안방"). 07장 `devices.label`. 길이 상한은 명세에 없어 `[제안]`입니다. */
 export const DeviceLabel = z.string().trim().min(1).max(30);
 
+/**
+ * 등록 코드 원문. 서버는 base64url 43자를 만듭니다. 길이 상한은 아주 긴 값이 해시 계산까지 가지 않게 하려는 것입니다.
+ * 정확한 길이·글자 종류로 좁힐지는 교환 API(#96)에서 정합니다.
+ */
+export const DeviceRegistrationCodeText = z.string().min(1).max(128);
+
 // ── 등록 코드 발급 `POST /recipients/{recipientId}/device-registration-codes` (관리자) ──
 
 /** 요청 본문. 코드는 이 대상자와 위치 라벨에 묶이고 기기마다 따로 발급합니다(F-DEV-01 3번). */
@@ -36,7 +42,7 @@ export type DeviceRegistrationCodeCreateRequest = z.infer<typeof DeviceRegistrat
  */
 export const DeviceRegistrationCodeCreateResponse = z.looseObject({
   codeId: Uuid,
-  code: z.string().min(1),
+  code: DeviceRegistrationCodeText,
   location: CameraLocation,
   label: z.string(),
   expiresAt: DateTime,
@@ -44,14 +50,30 @@ export const DeviceRegistrationCodeCreateResponse = z.looseObject({
 });
 export type DeviceRegistrationCodeCreateResponse = z.infer<typeof DeviceRegistrationCodeCreateResponse>;
 
+/** `https://호스트[:포트]`만 받습니다. 경로·쿼리·계정 정보가 붙은 주소와 https가 아닌 주소는 거부합니다. */
+function isHttpsOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * QR에 넣는 내용(JSON 문자열). 서버 주소와 등록 코드만 넣습니다. 대상자 이름·주소·번호와 위치 라벨은 넣지 않습니다(F-DEV-01 완료 조건).
  * 감지 앱(`DT-020`)은 `serverUrl` + `/api/v1/devices`로 코드를 교환합니다(#96·#95).
+ * `serverUrl`은 https 출처만 받습니다. 감지 앱이 이 주소로 등록 코드를 보내고 기기 토큰을 받으므로 평문 http를 막습니다
+ * (로컬 개발의 http를 따로 허용할지는 `[제안]`, PR #461 본문).
  */
 export const DeviceRegistrationQrPayload = z.strictObject({
   /** API 서버의 출처(`https://호스트`). 경로(`/api/v1`)는 넣지 않습니다. */
-  serverUrl: z.url(),
-  code: z.string().min(1),
+  serverUrl: z
+    .url({ protocol: /^https$/ })
+    // JSON Schema만 보는 쪽(감지 앱)도 같은 조건을 보게 `pattern`으로도 둡니다. zod `refine`은 스키마 파일에 나오지 않습니다.
+    .regex(/^https:\/\/[^/?#@\s]+$/)
+    .refine(isHttpsOrigin, { message: "https 출처(경로 없음)만 넣을 수 있습니다." }),
+  code: DeviceRegistrationCodeText,
 });
 export type DeviceRegistrationQrPayload = z.infer<typeof DeviceRegistrationQrPayload>;
 
@@ -114,7 +136,10 @@ export type AdminDeviceListItem = z.infer<typeof AdminDeviceListItem>;
 
 // ── 위치 라벨 수정 `PATCH /devices/{deviceId}` (관리자) ──
 
-/** 보낸 필드만 바꿉니다. 한 필드 이상은 있어야 합니다. "데모 모드 허용" 칸은 #162가 더합니다. 응답은 `DeviceListItem`입니다. */
+/**
+ * 보낸 필드만 바꿉니다. 한 필드 이상은 있어야 합니다. "데모 모드 허용" 칸은 #162가 더합니다. 응답은 `DeviceListItem`입니다.
+ * "한 필드 이상" 조건은 zod `refine`이라 JSON Schema 파일에는 나오지 않습니다. 서버는 zod로 검사해 빈 본문을 400으로 답합니다.
+ */
 export const DeviceUpdateRequest = z
   .object({
     location: CameraLocation.optional(),
