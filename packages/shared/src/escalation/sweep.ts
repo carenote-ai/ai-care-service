@@ -1,5 +1,5 @@
-import type { Step } from "@ai-care/contracts";
-import { and, asc, isNotNull, lte, notInArray, sql } from "drizzle-orm";
+import type { EscalationPhase, Step } from "@ai-care/contracts";
+import { and, asc, inArray, isNotNull, lte, notInArray, sql, type SQL } from "drizzle-orm";
 import { CLOSED_INCIDENT_STATUSES, incidents } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
@@ -19,8 +19,14 @@ import { alertUnhandledPhase, runEscalationPhase, type EscalationPhaseRegistry, 
 // 명세는 긴급 워커의 점검이 타이머 메시지를 큐에 다시 넣는다고 적었지만, 여기서는 DLQ 처리기와 같이 처리 함수를 직접 부릅니다(#107 PR 본문).
 // 같은 잠금·조건부 업데이트를 거치므로 결과는 같고, 메시지를 다시 넣을 때 생기는 중복 방지 키 문제(처리된 키에 막힘)가 없습니다.
 
-/** 한 번 점검에서 처리하는 사건 수 상한. 넘으면 다음 점검이 이어서 합니다. 설정 키가 없어 #292 조회의 기본값과 같게 둡니다. */
+/** 한 번에 가져오는 사건 수. 설정 키가 없어 #292 조회의 기본값과 같게 둡니다. */
 export const SWEEP_BATCH_LIMIT = 100;
+
+/**
+ * 한 번 점검에서 가져오는 묶음 수 상한(한 번에 최대 `SWEEP_BATCH_LIMIT` × 이 값). 넘으면 다음 점검이 이어서 합니다.
+ * 처리기가 바꾸지 않은 사건(마감이 그대로)은 같은 점검 안에서 다시 가져오지 않고 다음 묶음으로 넘어가, 그런 사건이 쌓여도 다른 사건을 막지 않습니다.
+ */
+export const SWEEP_MAX_BATCHES = 10;
 
 export interface EscalationSweepDeps {
   db: OutboxDatabase;
@@ -33,6 +39,8 @@ export interface EscalationSweepDeps {
   listUnaccepted?: () => Promise<string[]>;
   /** 접수만 다시 시도합니다(#104 `retryAcceptance`). */
   retryAcceptance?: (incidentId: string) => Promise<unknown>;
+  /** 한 번에 가져오는 사건 수. 기본 `SWEEP_BATCH_LIMIT`. 시험에서 줄입니다. */
+  batchLimit?: number;
 }
 
 export interface EscalationSweepResult {
@@ -43,14 +51,30 @@ export interface EscalationSweepResult {
   retried: number;
 }
 
-/** 다음 동작의 마감이 DB 시각으로 지난, 끝나지 않은 사건(마감이 이른 것부터) */
-export async function findDueIncidents(db: Pick<OutboxDatabase, "select">, limit = SWEEP_BATCH_LIMIT): Promise<string[]> {
+/**
+ * 다음 동작의 마감이 DB 시각으로 지난, 끝나지 않은 사건(마감이 이른 것부터).
+ * `phases`를 주면 그 다음 동작만(`only`) 또는 그 밖의 다음 동작만(`except`) 찾고, `excludeIds`의 사건은 뺍니다.
+ */
+export async function findDueIncidents(
+  db: Pick<OutboxDatabase, "select">,
+  options: { limit?: number; phases?: { only?: readonly EscalationPhase[]; except?: readonly EscalationPhase[] }; excludeIds?: readonly string[] } = {},
+): Promise<string[]> {
+  const conditions: SQL[] = [isNotNull(incidents.timerPhase), lte(incidents.timerDueAt, sql`now()`), notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES])];
+  if (options.phases?.only) {
+    conditions.push(options.phases.only.length > 0 ? inArray(incidents.timerPhase, [...options.phases.only]) : sql`false`);
+  }
+  if (options.phases?.except && options.phases.except.length > 0) {
+    conditions.push(notInArray(incidents.timerPhase, [...options.phases.except]));
+  }
+  if (options.excludeIds && options.excludeIds.length > 0) {
+    conditions.push(notInArray(incidents.id, [...options.excludeIds]));
+  }
   const rows = await db
     .select({ id: incidents.id })
     .from(incidents)
-    .where(and(isNotNull(incidents.timerPhase), lte(incidents.timerDueAt, sql`now()`), notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES])))
+    .where(and(...conditions))
     .orderBy(asc(incidents.timerDueAt))
-    .limit(limit);
+    .limit(options.limit ?? SWEEP_BATCH_LIMIT);
   return rows.map((row) => row.id);
 }
 
@@ -58,11 +82,10 @@ export async function findDueIncidents(db: Pick<OutboxDatabase, "select">, limit
 export async function sweepDueIncidents(deps: EscalationSweepDeps): Promise<EscalationSweepResult> {
   const { logger } = deps;
   const result: EscalationSweepResult = { due: 0, advanced: 0, unhandled: 0, failed: 0, retried: 0 };
-  const due = await findDueIncidents(deps.db);
-  result.due = due.length;
   const handled = new Set<string>();
-  for (const incidentId of due) {
+  const runOne = async (incidentId: string): Promise<void> => {
     handled.add(incidentId);
+    result.due += 1;
     try {
       const run = await deps.outbox.transaction((ctx) => runEscalationPhase(ctx, deps.registry, { incidentId }));
       await afterRun(deps, incidentId, run, result);
@@ -70,6 +93,23 @@ export async function sweepDueIncidents(deps: EscalationSweepDeps): Promise<Esca
       result.failed += 1;
       logger.error("주기 점검에서 사건 처리 실패, 다음 점검에서 다시 함", { incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
     }
+  };
+
+  // 처리기가 있는 다음 동작. 바꾸지 못한 사건(마감 그대로)은 이번 점검에서 다시 가져오지 않고 다음 묶음으로 넘어갑니다.
+  const registered = Object.keys(deps.registry) as EscalationPhase[];
+  for (let batch = 0; batch < SWEEP_MAX_BATCHES; batch += 1) {
+    const limit = deps.batchLimit ?? SWEEP_BATCH_LIMIT;
+    const due = await findDueIncidents(deps.db, { limit, phases: { only: registered }, excludeIds: [...handled] });
+    for (const incidentId of due) {
+      await runOne(incidentId);
+    }
+    if (due.length < limit) {
+      break;
+    }
+  }
+  // 처리기가 없는 다음 동작은 따로 한 묶음만 봅니다(운영 알림은 사건·단계마다 한 번). 이런 사건이 쌓여도 위 사건을 막지 않습니다.
+  for (const incidentId of await findDueIncidents(deps.db, { limit: deps.batchLimit ?? SWEEP_BATCH_LIMIT, phases: { except: registered } })) {
+    await runOne(incidentId);
   }
 
   if (deps.listUnaccepted && deps.retryAcceptance) {

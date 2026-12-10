@@ -178,6 +178,27 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
     });
   });
 
+  describe("바꾸지 못한 사건이 쌓여도 (리뷰 반영)", () => {
+    it("처리기가 없거나 바꾸지 못한 사건이 묶음보다 많아도 뒤의 사건을 이어 간다", async () => {
+      // 마감이 더 이른 막힌 사건들: 처리기 없음(UNOBSERVED) 2건, 처리기가 바꾸지 못함(CALL_RETRY인데 119 전) 2건
+      const stuck = [
+        await world({ lateMs: 60 * 1000, step: 2, phase: "UNOBSERVED" }),
+        await world({ lateMs: 59 * 1000, step: 2, phase: "UNOBSERVED" }),
+        await world({ lateMs: 58 * 1000, step: 2, phase: "CALL_RETRY" }),
+        await world({ lateMs: 57 * 1000, step: 2, phase: "CALL_RETRY" }),
+      ];
+      const target = await world({ lateMs: 5 * 1000 });
+
+      const result = await sweep({ batchLimit: 1 });
+
+      expect((await incidentOf(target.incidentId)).status).toBe("NOTIFYING_2ND");
+      expect(result.advanced).toBe(1);
+      for (const w of stuck) {
+        expect((await incidentOf(w.incidentId)).status).toBe("NOTIFYING_2ND");
+      }
+    });
+  });
+
   describe("처리기가 없는 다음 동작 (할 일 3)", () => {
     it("사건을 바꾸지 않고 운영에 한 번만 알린다", async () => {
       const w = await world({ lateMs: 5 * 1000, step: 2, phase: "UNOBSERVED" });
@@ -281,6 +302,31 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
       expect(retried).toEqual([w.incidentId, manualResolved]);
       expect(result).toMatchObject({ advanced: 1, retried: 1 });
       expect((await incidentOf(w.incidentId)).status).toBe("ESCALATED_119");
+    });
+
+    it("접수를 다시 시도하기 전에 안전 마감을 미뤄, 접수가 아무것도 바꾸지 못해도 다음 점검이 바로 다시 잡지 않는다", async () => {
+      const w = await world({ lateMs: 5 * 1000, step: 2, phase: "CALL_RETRY", status: "ESCALATED_119" });
+      const retried: string[] = [];
+
+      await sweep({ registry: registryOf(retried) });
+      await sweep({ registry: registryOf(retried) });
+
+      expect(retried).toEqual([w.incidentId]);
+      const after = await incidentOf(w.incidentId);
+      expect(after.timerPhase).toBe("CALL_RETRY");
+      expect(after.timerDueAt!.getTime()).toBeGreaterThan(await dbNowMs());
+    });
+
+    it("이미 접수된 기록이 있으면 접수를 다시 시도하지 않고 CALL_RETRY를 비운다", async () => {
+      const w = await world({ lateMs: 5 * 1000, step: 2, phase: "CALL_RETRY", status: "ESCALATED_119" });
+      await env.db.insert(schema.emergencyCalls).values({ incidentId: w.incidentId, trigger: "NO_RESPONSE", payloadEnc: "enc", acceptedAt: new Date() });
+      const retried: string[] = [];
+
+      const result = await sweep({ registry: registryOf(retried) });
+
+      expect(retried).toEqual([]);
+      expect(result.advanced).toBe(0);
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", timerPhase: null, timerDueAt: null });
     });
 
     it("늦은 지 오래된 CALL_RETRY도 잇지 않는 규칙 없이 접수를 다시 시도한다", async () => {
