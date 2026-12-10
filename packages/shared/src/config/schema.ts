@@ -194,6 +194,9 @@ const commonFileSchema = z.strictObject({
   ...commonShape,
 });
 
+// 프로필을 늘리거나 값 형식(숫자·문자열·불리언·숫자 목록·`null` 밖의 문자열 목록·객체 등)을 더하면
+// 설정값 조회 계약(`packages/contracts/src/settings/index.ts`의 `DetectionProfile`·`DetectionSettingValue`)도 함께 고칩니다.
+// 어긋나면 API가 기동 때 멈춥니다(`backend/api/src/settings`, #198).
 export const PROFILE_NAMES = ["operation", "demo"] as const;
 export type ProfileName = (typeof PROFILE_NAMES)[number];
 

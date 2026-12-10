@@ -66,8 +66,14 @@ function mergeProfile(common: Record<string, unknown>, profile: Record<string, u
   return merged;
 }
 
-/** 이미 읽은 YAML 내용(JS 값)을 검사하고 `profile`에 맞춰 합칩니다. */
-export function parseConfig(raw: unknown, options: { profile?: ProfileName } = {}): DetectionConfig {
+/** 적용된 프로필 이름과 그 프로필을 합친 설정. 설정값 조회(`GET /settings/detection`, #198)가 씁니다. */
+export interface AppliedConfig {
+  readonly profile: ProfileName;
+  readonly config: DetectionConfig;
+}
+
+/** 이미 읽은 YAML 내용(JS 값)을 검사하고 `profile`에 맞춰 합칩니다. 어느 프로필을 적용했는지도 함께 돌려줍니다. */
+export function parseAppliedConfig(raw: unknown, options: { profile?: ProfileName } = {}): AppliedConfig {
   const file = fileSchema.safeParse(raw);
   if (!file.success) {
     throw new ConfigError(problemsOf(file.error));
@@ -78,7 +84,12 @@ export function parseConfig(raw: unknown, options: { profile?: ProfileName } = {
   if (!result.success) {
     throw new ConfigError(problemsOf(result.error));
   }
-  return result.data;
+  return { profile: name, config: result.data };
+}
+
+/** 이미 읽은 YAML 내용(JS 값)을 검사하고 `profile`에 맞춰 합칩니다. */
+export function parseConfig(raw: unknown, options: { profile?: ProfileName } = {}): DetectionConfig {
+  return parseAppliedConfig(raw, options).config;
 }
 
 export interface LoadConfigOptions {
@@ -88,7 +99,8 @@ export interface LoadConfigOptions {
   profile?: ProfileName;
 }
 
-export function loadConfig(options: LoadConfigOptions = {}): DetectionConfig {
+/** 설정 파일을 읽어 적용된 프로필 이름과 설정을 함께 돌려줍니다. */
+export function loadAppliedConfig(options: LoadConfigOptions = {}): AppliedConfig {
   const path = options.path ?? defaultConfigPath();
   let text: string;
   try {
@@ -102,23 +114,33 @@ export function loadConfig(options: LoadConfigOptions = {}): DetectionConfig {
   } catch {
     throw new ConfigError([{ key: "(파일)", reason: "YAML 형식이 맞지 않음" }]);
   }
-  return parseConfig(raw, options.profile ? { profile: options.profile } : {});
+  return parseAppliedConfig(raw, options.profile ? { profile: options.profile } : {});
+}
+
+export function loadConfig(options: LoadConfigOptions = {}): DetectionConfig {
+  return loadAppliedConfig(options).config;
 }
 
 /**
  * 프로그램을 켤 때 부릅니다. 설정이 틀리면 어느 키가 문제인지 로그에 남기고 그대로 던지므로, 부르는 쪽은 잡지 않고 종료합니다.
+ * 적용된 프로필 이름도 함께 돌려줍니다(설정값 조회 #198). 파일은 한 번만 읽으므로 이름과 값이 어긋나지 않습니다.
  * (Discord 운영 알림은 #80이 이 자리에 더합니다.)
  */
-export function loadConfigForStartup(
-  logger: Pick<Logger, "error">,
-  options: LoadConfigOptions = {},
-): DetectionConfig {
+export function loadAppliedConfigForStartup(logger: Pick<Logger, "error">, options: LoadConfigOptions = {}): AppliedConfig {
   try {
-    return loadConfig(options);
+    return loadAppliedConfig(options);
   } catch (error) {
     if (error instanceof ConfigError) {
       logger.error("설정 파일 검사에 실패해 기동을 멈춤", { keys: error.keys, problems: error.problems });
     }
     throw error;
   }
+}
+
+/** `loadAppliedConfigForStartup`에서 값만 돌려줍니다. */
+export function loadConfigForStartup(
+  logger: Pick<Logger, "error">,
+  options: LoadConfigOptions = {},
+): DetectionConfig {
+  return loadAppliedConfigForStartup(logger, options).config;
 }

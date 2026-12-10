@@ -39,15 +39,25 @@ import {
   ActionRequest,
   ActionResponse,
   ContactViewExtensionResponse,
+  EmergencyCallDetail,
+  EmergencyCallListItem,
+  EmergencyCallListQuery,
   IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
 } from "./incidents/index.js";
-import { EmergencyBandResponse, NotificationEventRequest, NotificationEventResponse } from "./notifications/index.js";
+import {
+  EmergencyBandResponse,
+  FailedNotificationListItem,
+  FailedNotificationListQuery,
+  NotificationEventRequest,
+  NotificationEventResponse,
+} from "./notifications/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
 import { AgencyListItem, AgencyOption } from "./agencies/index.js";
+import { DetectionSettingsResponse } from "./settings/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
@@ -135,6 +145,11 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "emergency-band-response": EmergencyBandResponse,
+  "emergency-call-list-query": EmergencyCallListQuery,
+  "emergency-call-list-item": EmergencyCallListItem,
+  "emergency-call-detail": EmergencyCallDetail,
+  "failed-notification-list-query": FailedNotificationListQuery,
+  "failed-notification-list-item": FailedNotificationListItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
   "report-list-query": ReportListQuery,
@@ -155,6 +170,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,
   "mock-fall-in-progress-details": MockFallInProgressDetails,
+  "detection-settings-response": DetectionSettingsResponse,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 
