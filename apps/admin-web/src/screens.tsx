@@ -72,9 +72,9 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-042", name: "대상자 상세", path: ROUTES.recipientDetail, component: screen(() => import("./pages/AD-042_RecipientDetail/RecipientDetail.js"), "RecipientDetail") },
 
-  { id: "AD-043", name: "기기 등록 QR", path: ROUTES.deviceRegistration, component: null },
+  { id: "AD-043", name: "기기 등록 QR", path: ROUTES.deviceRegistration, component: screen(() => import("./pages/AD-043_DeviceRegistrationQr/DeviceRegistrationQr.js"), "DeviceRegistrationQr") },
 
-  { id: "AD-050", name: "기기 목록", path: ROUTES.devices, component: null },
+  { id: "AD-050", name: "기기 목록", path: ROUTES.devices, component: screen(() => import("./pages/AD-050_DeviceList/DeviceList.js"), "DeviceList") },
 
   { id: "AD-060", name: "사건 모니터", path: ROUTES.incidents, component: null },
 
@@ -103,7 +103,7 @@ export const MENU: readonly MenuItem[] = [
 
   { label: "대상자", screen: "AD-040", ready: true },
 
-  { label: "기기", screen: "AD-050", ready: false },
+  { label: "기기", screen: "AD-050", ready: true },
 
   { label: "사건 모니터", screen: "AD-060", ready: false },
 

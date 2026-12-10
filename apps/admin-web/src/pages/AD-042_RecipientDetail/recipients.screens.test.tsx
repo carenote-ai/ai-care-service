@@ -346,9 +346,9 @@ describe("AD-042 대상자 상세 — 배정", () => {
     expect(await screen.findByText(`${OTHER_AGENCY.name}님은 대상자와 다른 기관 소속입니다.`)).toBeTruthy();
   });
 
-  it("보호자·기기·대상자 폰 탭은 준비 중이다", async () => {
+  it("보호자·대상자 폰 탭은 준비 중이다", async () => {
     open(`/recipients/${RECIPIENT_ID}`);
-    for (const label of ["보호자", "기기", "대상자 폰"]) {
+    for (const label of ["보호자", "대상자 폰"]) {
       fireEvent.click(await screen.findByRole("tab", { name: label }));
       await waitFor(() => expect(screen.getByText(`${label} 탭은 아직 준비 중입니다.`)).toBeTruthy());
     }
