@@ -49,7 +49,7 @@ pnpm --filter @ai-care/api dev   # API 서버
 | 구분 | 내용 |
 |---|---|
 | 계정 | 관리자 `TEST-A01`(`ADMIN`, 이메일은 `SEED_ADMIN_EMAIL`), 1차 담당자 `TEST-S01`(`CARE_WORKER`), 2차 담당자 `TEST-W01`(`SOCIAL_WORKER`), 보호자 `TEST-G01`(`GUARDIAN`). 로그인 ID는 앱 mock 계정과 같습니다 |
-| 기관 | `시범 기관` 1곳. 마이그레이션 `202612101500_default_agency`(#173)가 같은 ID(`SEED_IDS.agency`)로 먼저 넣으므로, 마이그레이션 뒤의 DB에서는 시드가 기관을 건너뛰고 마이그레이션 값(강남구, `agency-reports@example.com`)이 남습니다 |
+| 기관 | `시범 기관` 1곳. 마이그레이션 `202612101500_default_agency`(#173)가 같은 ID(`SEED_IDS.agency`)와 같은 값으로 먼저 넣으므로, 마이그레이션 뒤의 DB에서는 시드가 기관만 건너뜁니다. 시드의 기관 값을 바꾸면 새 마이그레이션으로 운영 값도 맞춥니다 |
 | 가상 대상자 | `TEST-S01`(가상대상자01), 로그인 없음. 1차 `TEST-S01` 계정, 2차 `TEST-W01` 계정, 보호자 `TEST-G01` 연결 |
 | 기기 | 안방(`BEDROOM`), 거실(`LIVING_ROOM`) 2대와 이벤트 시뮬레이터 전용 1대(`OTHER`, 라벨 `시뮬레이터`, "데모 모드 허용"과 `is_simulator`가 켜짐. `is_simulator`는 관리자 모의 낙상(F-ADM-05, #415)이 고를 수 있는 기기를 가리고, 이미 시드가 들어간 DB는 마이그레이션 `202612092330_mock_fall`이 켬). 토큰은 저장하지 않습니다 |
 | 안부확인 | `eval/expected`의 N01(방문 12/01), N02(전화, 날짜는 12/02로) |

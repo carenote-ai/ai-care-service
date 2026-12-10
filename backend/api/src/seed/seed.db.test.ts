@@ -92,8 +92,15 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
 
   // ── 완료 조건 1: 시드 한 번으로 5종 ───────────────────────────────────────
   it("시드 한 번으로 계정 4종과 로그인 없는 가상 대상자, 기관, 기기 3대(카메라 2대와 시뮬레이터), 1·2차 배정, 보호자 연결이 만들어진다", async () => {
+    // 기관은 마이그레이션 `202612101500_default_agency`(#173)가 시드와 같은 ID·값으로 먼저 넣었습니다.
+    // 시드는 그 행을 건너뛰고(트랜잭션 전체가 실패하지 않고) 나머지를 넣어, 기관은 1건 그대로이고 시드 계정·대상자가 그 기관에 붙습니다.
+    const [migrated] = await db.select().from(agencies);
+    expect(migrated).toMatchObject({ id: SEED_IDS.agency, sido: "서울특별시", sigungu: "○○구", name: "시범 기관", reportEmail: "agency@example.test", phone: "02-000-0000" });
     const result = await seed();
     expect(result.passwordReset).toEqual([]);
+    expect(result.inserted.agencies).toBe(0);
+    expect(result.inserted.users).toBe(4);
+    expect(await db.select().from(agencies)).toEqual([migrated]);
 
     const accountRows = await db.select().from(users);
     expect(accountRows.map((u) => [u.loginId, u.role, u.status]).sort()).toEqual(
@@ -315,9 +322,8 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
     expect(recipient!.addressRegion).toBe("○○시 ○○동");
     const contacts = JSON.parse(await cipher.decrypt("contact", recipient!.emergencyContactsEnc)) as { name: string; phone: string }[];
     expect(contacts.every((c) => c.name.startsWith("가상") && /^010-0000-\d{4}$/.test(c.phone))).toBe(true);
-    // 기관 행은 마이그레이션 `202612101500_default_agency`(#173)가 같은 ID로 먼저 넣고 시드는 건너뜁니다. 둘 다 예약 도메인입니다.
     const [agency] = await db.select().from(agencies);
-    expect(agency!.reportEmail).toMatch(/@example\.(test|com)$/);
+    expect(agency!.reportEmail).toMatch(/@example\.test$/);
     // 관리자 이메일은 암호화되어 저장되고 평문이 DB 어디에도 없습니다.
     const [adminRow] = await db.select().from(users).where(eq(users.loginId, SEED_LOGIN_IDS.admin));
     expect(adminRow!.emailEnc).not.toContain(accounts.adminEmail);

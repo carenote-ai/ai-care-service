@@ -497,8 +497,6 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
       }
       expect(res.body).not.toContain("example.test");
       expect(res.body).not.toContain("02-000-000");
-      expect(res.body).not.toContain("agency-reports@example.com");
-      expect(res.body).not.toContain("02-0000-0000");
     });
 
     it("관리자 토큰이면 전체 항목을 준다", async () => {

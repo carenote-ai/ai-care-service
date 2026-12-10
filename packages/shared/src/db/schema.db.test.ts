@@ -122,10 +122,10 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       const expected = {
         id: DEFAULT_AGENCY,
         sido: "서울특별시",
-        sigungu: "강남구",
+        sigungu: "○○구",
         name: "시범 기관",
-        report_email: "agency-reports@example.com",
-        phone: "02-0000-0000",
+        report_email: "agency@example.test",
+        phone: "02-000-0000",
       };
 
       // 1) 빈 DB: 1건. 같은 SQL을 다시 돌려도 1건.
@@ -151,13 +151,13 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         await empty.drop();
       }
 
-      // 2) 시드가 이미 들어간 DB: 같은 ID의 시드 기관과 다른 기관이 있으면 둘 다 그대로 둔다.
+      // 2) 시드가 이미 들어간 DB: 같은 ID의 기관(값을 고쳐 둔 행)과 다른 기관이 있으면 둘 다 그대로 둔다.
       const seeded = await createTempDatabase(TEST_DB_URL as string);
       try {
         await migrateUp(seeded.pool, all.filter((m) => m.name !== name));
         const otherId = randomUUID();
         await seeded.pool.query(
-          "INSERT INTO agencies (id, sido, sigungu, name, report_email, phone) VALUES ($1, '서울특별시', '○○구', '시범 기관', 'agency@example.test', '02-000-0000'), ($2, '서울특별시', '종로구', '다른 기관', 'b@example.test', '02-000-0001')",
+          "INSERT INTO agencies (id, sido, sigungu, name, report_email, phone) VALUES ($1, '서울특별시', '강남구', '고친 기관', 'changed@example.test', '02-000-0009'), ($2, '서울특별시', '종로구', '다른 기관', 'b@example.test', '02-000-0001')",
           [DEFAULT_AGENCY, otherId],
         );
         const before = await agencyRows(seeded.pool);
