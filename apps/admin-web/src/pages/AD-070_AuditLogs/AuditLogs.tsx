@@ -1,8 +1,10 @@
 import { Badge, Button, Card, ForbiddenNotice, formatKstDateTime, ListState, Select, TextInput, type BadgeTone } from "@ai-care/ui";
-import { AuditAction, Uuid, type AuditActorType, type AuditLogListItem, type AuditResult, type AuditTargetType } from "@ai-care/contracts";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { AuditAction, Uuid, type AuditActorType, type AuditResult, type AuditTargetType } from "@ai-care/contracts";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
-import type { AuditLogFilter } from "../../api/audit.js";
+import type { AuditLogFilter, AuditLogRow } from "../../api/audit.js";
+import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 // `AD-070` 감사 로그 (명세 02 F-ADM-03, 05장 9, 이슈 #192).
@@ -56,6 +58,10 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   ADMIN_SETTINGS_VIEWED: "관리자 · 설정 조회",
   ADMIN_MOCK_FALL_TRIGGERED: "관리자 · 모의 낙상",
 };
+/** 동작 코드의 화면 이름. contracts에 없는 코드(기록 쪽에 먼저 더해졌거나 옛 코드)는 `null`이고, 화면은 코드만 보입니다. */
+function actionLabel(code: string): string | null {
+  return Object.hasOwn(ACTION_LABEL, code) ? ACTION_LABEL[code as AuditAction] : null;
+}
 const ACTION_OPTIONS = AuditAction.options.map((value) => ({ value, label: ACTION_LABEL[value] }));
 const ACTOR_LABEL: Record<AuditActorType, string> = { USER: "사용자", DEVICE: "기기", SYSTEM: "시스템" };
 const TARGET_LABEL: Record<AuditTargetType, string> = { USER: "사용자", RECIPIENT: "대상자", DEVICE: "기기", INCIDENT: "사건", REPORT: "보고서", SETTINGS: "설정" };
@@ -103,7 +109,7 @@ type ListLoad =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "forbidden" }
-  | { kind: "ready"; items: AuditLogListItem[]; nextCursor: string | null; loadingMore: boolean; moreError: string | null };
+  | { kind: "ready"; items: AuditLogRow[]; nextCursor: string | null; loadingMore: boolean; moreError: string | null };
 
 function listErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 400) return "조회 조건을 확인해 주세요.";
@@ -116,14 +122,23 @@ export function AuditLogs() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [applied, setApplied] = useState<AuditLogFilter>({});
   const [list, setList] = useState<ListLoad>({ kind: "loading" });
+  const navigate = useNavigate();
+
+  // 늦게 온 목록 응답이 새 조건의 목록을 덮지 않게 합니다(#88 `AD-020`과 같은 방식).
+  // `loadFirst`가 부를 때마다 세대를 1씩 올리고, 세대가 바뀐 뒤 도착한 응답("더 보기" 포함)은 버립니다.
+  // 그래서 필터 칸은 새 조건인데 표는 옛 조건의 줄인 상태가 생기지 않습니다.
+  const generation = useRef(0);
 
   const loadFirst = useCallback(
     async (filter: AuditLogFilter) => {
+      const gen = ++generation.current;
       setList({ kind: "loading" });
       try {
         const page = await api.listAuditLogs(filter);
+        if (gen !== generation.current) return;
         setList({ kind: "ready", items: page.items, nextCursor: page.nextCursor, loadingMore: false, moreError: null });
       } catch (error) {
+        if (gen !== generation.current) return;
         setList(isForbidden(error) ? { kind: "forbidden" } : { kind: "error", message: listErrorMessage(error) });
       }
     },
@@ -136,13 +151,19 @@ export function AuditLogs() {
 
   async function loadMore() {
     if (list.kind !== "ready" || !list.nextCursor || list.loadingMore) return;
-    const current = list;
-    setList({ ...current, loadingMore: true, moreError: null });
+    const gen = generation.current;
+    const cursor = list.nextCursor;
+    setList((latest) => (latest.kind === "ready" ? { ...latest, loadingMore: true, moreError: null } : latest));
     try {
-      const page = await api.listAuditLogs(applied, current.nextCursor);
-      setList({ ...current, items: [...current.items, ...page.items], nextCursor: page.nextCursor, loadingMore: false, moreError: null });
+      const page = await api.listAuditLogs(applied, cursor);
+      if (gen !== generation.current) return;
+      setList((latest) =>
+        latest.kind === "ready" ? { ...latest, items: [...latest.items, ...page.items], nextCursor: page.nextCursor, loadingMore: false, moreError: null } : latest,
+      );
     } catch (error) {
-      setList({ ...current, loadingMore: false, moreError: listErrorMessage(error) });
+      if (gen !== generation.current) return;
+      const message = listErrorMessage(error);
+      setList((latest) => (latest.kind === "ready" ? { ...latest, loadingMore: false, moreError: message } : latest));
     }
   }
 
@@ -203,7 +224,7 @@ export function AuditLogs() {
       <Card title="감사 로그 목록" titleAs="h2">
         {list.kind === "loading" ? <ListState state="loading" /> : null}
         {list.kind === "error" ? <ListState state="error" errorMessage={list.message} onRetry={() => void loadFirst(applied)} /> : null}
-        {list.kind === "forbidden" ? <ForbiddenNotice onHome={() => void loadFirst(applied)}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
+        {list.kind === "forbidden" ? <ForbiddenNotice onHome={() => navigate(ROUTES.overview)}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
         {list.kind === "ready" && list.items.length === 0 ? <ListState state="empty" emptyMessage="조건에 맞는 감사 로그가 없습니다." /> : null}
         {list.kind === "ready" && list.items.length > 0 ? (
           <div className="flex flex-col gap-4">
@@ -233,7 +254,7 @@ export function AuditLogs() {
                       )}
                     </td>
                     <td className="py-2 pr-4">
-                      <span className="block">{ACTION_LABEL[row.action]}</span>
+                      <span className="block">{actionLabel(row.action) ?? "알 수 없는 동작"}</span>
                       <span className="block text-meta text-fg-subtle">{row.action}</span>
                     </td>
                     <td className="py-2 pr-4">
