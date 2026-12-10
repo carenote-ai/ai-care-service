@@ -1,11 +1,15 @@
 # 삭제 예고(SPEC-ci). 17:30 수동 삭제 권유(실행 링크), 18·20·22시 상기, 23:30 최종 예고(건너뛰기 링크). 클러스터가 떠 있을 때만 보냅니다.
 name: infra-notice
 
+# 시각은 EventBridge Scheduler(persistent scheduler.tf)가 정하고 kind 를 넣어 실행함. GitHub schedule 은 늦거나 빠져(12/9 실측) 쓰지 않음
 on:
-  schedule:
-    - cron: '30 8 * * *'  # 17:30 KST. 퇴실(18:00) 전에 수동 삭제·확인
-    - cron: '0 9,11,13 * * *' # 18:00·20:00·22:00 KST 상기
-    - cron: '30 14 * * *' # 23:30 KST 최종 예고. 예약 실행 지연을 감안해 23:59보다 넉넉히 앞에 둠
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "evening(17:30 수동 삭제 권유), reminder(18·20·22시 상기), final(23:30 최종 예고)"
+        type: choice
+        options: [evening, reminder, final]
+        default: reminder
 
 permissions:
   id-token: write
@@ -20,8 +24,8 @@ env:
 
 jobs:
   notice:
-    # 예약 실행은 Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만(수동 시험 뒤 켬, 끄는 스위치로도 씀)
-    if: github.event_name != 'schedule' || vars.INFRA_SCHEDULE_ENABLED == 'true'
+    # Actions Variable INFRA_SCHEDULE_ENABLED=true 일 때만 알림(끄는 스위치)
+    if: vars.INFRA_SCHEDULE_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -36,12 +40,12 @@ jobs:
           fi
           # 태그 값은 건너뛰기 만료 시각(infra-skip이 다음 06:00 KST로 적음)
           if until=$(date -d "$skip" +%s 2>/dev/null) && (( $(date +%s) < until )); then
-            [[ "${{ github.event.schedule }}" == '30 14 * * *' ]] || exit 0
+            [[ "${{ inputs.kind }}" == final ]] || exit 0
             msg="ℹ️ 오늘은 자동 삭제를 건너뜁니다(infra-skip, ${skip}까지). 클러스터가 밤새 켜져 있습니다."
-          elif [[ "${{ github.event.schedule }}" == '30 8 * * *' ]]; then
+          elif [[ "${{ inputs.kind }}" == evening ]]; then
             # 링크는 워크플로 페이지. "Run workflow" → "Run workflow" 두 번 눌러 실행
             msg="🌆 퇴실 전 클러스터 삭제: 아래 링크에서 Run workflow를 눌러 주세요(약 15분). 안 하면 23:59에 자동 삭제됩니다."$'\n'"${{ github.server_url }}/${{ github.repository }}/actions/workflows/infra-down.yml"
-          elif [[ "${{ github.event.schedule }}" == '30 14 * * *' ]]; then
+          elif [[ "${{ inputs.kind }}" == final ]]; then
             msg="⏰ 23:59에 클러스터를 자동 삭제합니다. 오늘만 중지하려면 아래 링크에서 Run workflow(사유 입력)를 눌러 주세요."$'\n'"${{ github.server_url }}/${{ github.repository }}/actions/workflows/infra-skip.yml"
           else
             msg="🔔 클러스터가 아직 켜져 있습니다. 다 썼으면 삭제해 주세요(23:59 자동 삭제)."$'\n'"${{ github.server_url }}/${{ github.repository }}/actions/workflows/infra-down.yml"
