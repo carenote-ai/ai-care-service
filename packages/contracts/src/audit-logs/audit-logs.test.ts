@@ -14,8 +14,8 @@ describe("명세 F-OPS-05 표와 contracts의 동작 코드가 같다", () => {
   const targetTypes: readonly string[] = AuditTargetType.options;
   const codes = tableRows(table).flatMap((row) => codeValues(row[1] ?? "").filter((value) => !targetTypes.includes(value)));
 
-  it("명세 표의 코드가 순서까지 같다 (43개)", () => {
-    expect(codes).toHaveLength(43);
+  it("명세 표의 코드가 순서까지 같다 (44개)", () => {
+    expect(codes).toHaveLength(44);
     expect([...AuditAction.options]).toEqual(codes);
   });
 });

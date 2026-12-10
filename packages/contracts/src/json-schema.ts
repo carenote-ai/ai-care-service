@@ -51,6 +51,16 @@ import { AgencyListItem, AgencyOption } from "./agencies/index.js";
 import { DetectionSettingsResponse } from "./settings/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
+  AdminDeviceListItem,
+  DeviceListItem,
+  DeviceRegistrationCodeCreateRequest,
+  DeviceRegistrationCodeCreateResponse,
+  DeviceRegistrationCodeStatusResponse,
+  DeviceRegistrationQrPayload,
+  DeviceRevocationResponse,
+  DeviceUpdateRequest,
+} from "./devices/index.js";
+import {
   ReapplicationRequest,
   SignupResponse,
   StaffSignupRequest,
@@ -108,6 +118,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "recipient-update-request": RecipientUpdateRequest,
   "recipient-assignment": RecipientAssignment,
   "recipient-assignments-replace-request": RecipientAssignmentsReplaceRequest,
+  "device-registration-code-create-request": DeviceRegistrationCodeCreateRequest,
+  "device-registration-code-create-response": DeviceRegistrationCodeCreateResponse,
+  "device-registration-code-status-response": DeviceRegistrationCodeStatusResponse,
+  "device-registration-qr-payload": DeviceRegistrationQrPayload,
+  "device-list-item": DeviceListItem,
+  "admin-device-list-item": AdminDeviceListItem,
+  "device-update-request": DeviceUpdateRequest,
+  "device-revocation-response": DeviceRevocationResponse,
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,
   "incident-detail": IncidentDetail,

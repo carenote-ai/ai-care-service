@@ -47,6 +47,10 @@
       "types": "./dist/mock-falls/index.d.ts",
       "default": "./dist/mock-falls/index.js"
     },
+    "./devices": {
+      "types": "./dist/devices/index.d.ts",
+      "default": "./dist/devices/index.js"
+    },
     "./notifications": {
       "types": "./dist/notifications/index.d.ts",
       "default": "./dist/notifications/index.js"

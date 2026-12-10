@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import {
+  AdminDeviceListItem,
+  DeviceListItem,
+  DeviceRegistrationCodeCreateRequest,
+  DeviceRegistrationCodeCreateResponse,
+  DeviceRegistrationCodeStatus,
+  DeviceRegistrationCodeStatusResponse,
+  DeviceRegistrationQrPayload,
+  DeviceRevocationResponse,
+  DeviceUpdateRequest,
+} from "./index.js";
+
+// 기기 등록 코드·목록·폐기 API 형식 (명세 F-DEV-01·05, 06장 2-3, 이슈 #94). 시험용 가상 값입니다.
+const at = "2026-12-10T10:00:00+09:00";
+const health = {
+  connection: "OFFLINE",
+  offlineReason: "NO_HEARTBEAT",
+  offlineSince: null,
+  lastHeartbeatAt: null,
+  lastBatteryPct: null,
+  lastIsCharging: null,
+  lastTemperatureC: null,
+  lastActualFps: null,
+  lastMotionAt: null,
+  appVersion: "1.0.0",
+  warnings: [],
+};
+const device = { id: randomUUID(), recipientId: randomUUID(), location: "BEDROOM", label: "안방", status: "ACTIVE", registeredAt: at, revokedAt: null, health };
+
+describe("등록 코드 발급 `POST /recipients/{recipientId}/device-registration-codes`", () => {
+  it("위치 라벨과 표시 이름을 받고, 표시 이름의 앞뒤 빈칸을 뗀다", () => {
+    expect(DeviceRegistrationCodeCreateRequest.parse({ location: "BEDROOM", label: " 안방 " })).toEqual({ location: "BEDROOM", label: "안방" });
+  });
+
+  it("모르는 위치, 빈 표시 이름, 너무 긴 표시 이름은 받지 않는다", () => {
+    expect(DeviceRegistrationCodeCreateRequest.safeParse({ location: "ROOF", label: "안방" }).success).toBe(false);
+    expect(DeviceRegistrationCodeCreateRequest.safeParse({ location: "BEDROOM", label: "  " }).success).toBe(false);
+    expect(DeviceRegistrationCodeCreateRequest.safeParse({ location: "BEDROOM", label: "가".repeat(31) }).success).toBe(false);
+  });
+
+  it("발급 응답은 코드 ID, 코드, 만료 시각, 서버 시각을 싣는다", () => {
+    const data = { codeId: randomUUID(), code: "test-code", location: "KITCHEN", label: "주방", expiresAt: at, serverTime: at };
+    expect(DeviceRegistrationCodeCreateResponse.parse(data)).toEqual(data);
+  });
+});
+
+describe("QR 내용 `DeviceRegistrationQrPayload`", () => {
+  it("서버 주소와 등록 코드만 받는다", () => {
+    expect(DeviceRegistrationQrPayload.parse({ serverUrl: "https://api.example.test", code: "test-code" })).toEqual({
+      serverUrl: "https://api.example.test",
+      code: "test-code",
+    });
+  });
+
+  it("https 출처만 받는다: http, 다른 스킴, 경로·쿼리·계정 정보가 붙은 주소는 거부한다", () => {
+    const ok = (serverUrl: string) => DeviceRegistrationQrPayload.safeParse({ serverUrl, code: "test-code" }).success;
+    expect(ok("https://api.example.test:8443")).toBe(true);
+    expect(ok("http://api.example.test")).toBe(false);
+    expect(ok("http://localhost:3000")).toBe(false);
+    expect(ok("ftp://api.example.test")).toBe(false);
+    expect(ok("https://api.example.test/")).toBe(false);
+    expect(ok("https://api.example.test/api/v1")).toBe(false);
+    expect(ok("https://api.example.test?x=1")).toBe(false);
+    expect(ok("https://user@api.example.test")).toBe(false);
+  });
+
+  it("등록 코드는 128자까지만 받는다", () => {
+    const payload = (code: string) => DeviceRegistrationQrPayload.safeParse({ serverUrl: "https://api.example.test", code }).success;
+    expect(payload("c".repeat(128))).toBe(true);
+    expect(payload("c".repeat(129))).toBe(false);
+    expect(payload("")).toBe(false);
+    const issued = { codeId: randomUUID(), location: "KITCHEN", label: "주방", expiresAt: at, serverTime: at };
+    expect(DeviceRegistrationCodeCreateResponse.safeParse({ ...issued, code: "c".repeat(129) }).success).toBe(false);
+  });
+
+  it("다른 칸(대상자 이름 등)이 있으면 거부한다", () => {
+    expect(DeviceRegistrationQrPayload.safeParse({ serverUrl: "https://api.example.test", code: "test-code", recipientName: "홍길동" }).success).toBe(false);
+    expect(DeviceRegistrationQrPayload.safeParse({ serverUrl: "서버", code: "test-code" }).success).toBe(false);
+  });
+});
+
+describe("등록 코드 상태 `GET /device-registration-codes/{codeId}`", () => {
+  it("상태는 대기·사용됨·만료 셋이다", () => {
+    expect(DeviceRegistrationCodeStatus.options).toEqual(["PENDING", "USED", "EXPIRED"]);
+  });
+
+  it("대기 중이면 기기가 없고, 사용됨이면 등록된 기기를 싣는다", () => {
+    const base = { codeId: randomUUID(), recipientId: randomUUID(), expiresAt: at, serverTime: at };
+    expect(DeviceRegistrationCodeStatusResponse.parse({ ...base, status: "PENDING", usedAt: null, device: null }).device).toBeNull();
+    const used = DeviceRegistrationCodeStatusResponse.parse({ ...base, status: "USED", usedAt: at, device: { id: device.id, location: "BEDROOM", label: "안방" } });
+    expect(used.device?.id).toBe(device.id);
+  });
+});
+
+describe("기기 목록", () => {
+  it("담당자·관리자 공통 항목을 읽는다", () => {
+    expect(DeviceListItem.parse(device)).toEqual(device);
+    expect(DeviceListItem.safeParse({ ...device, status: "ONLINE" }).success).toBe(false);
+  });
+
+  it("관리자 전체 목록은 대상자 번호와 이름이 있어야 한다", () => {
+    expect(AdminDeviceListItem.safeParse(device).success).toBe(false);
+    expect(AdminDeviceListItem.parse({ ...device, recipientCode: "RC-TEST01", recipientName: "시험 대상자" }).recipientCode).toBe("RC-TEST01");
+  });
+});
+
+describe("위치 라벨 수정 `PATCH /devices/{deviceId}`", () => {
+  it("위치나 표시 이름 가운데 하나는 있어야 한다", () => {
+    expect(DeviceUpdateRequest.safeParse({}).success).toBe(false);
+    expect(DeviceUpdateRequest.parse({ label: "거실" })).toEqual({ label: "거실" });
+    expect(DeviceUpdateRequest.parse({ location: "LIVING_ROOM" })).toEqual({ location: "LIVING_ROOM" });
+  });
+});
+
+describe("토큰 폐기 `POST /devices/{deviceId}/revocation`", () => {
+  it("폐기 응답의 상태는 `REVOKED`뿐이다", () => {
+    expect(DeviceRevocationResponse.parse({ id: device.id, status: "REVOKED", revokedAt: at }).status).toBe("REVOKED");
+    expect(DeviceRevocationResponse.safeParse({ id: device.id, status: "ACTIVE", revokedAt: at }).success).toBe(false);
+  });
+});
