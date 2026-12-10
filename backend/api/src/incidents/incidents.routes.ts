@@ -1,21 +1,28 @@
-import { IncidentListQuery, Uuid } from "@ai-care/contracts";
+import { EmergencyCallListQuery, IncidentListQuery, Uuid } from "@ai-care/contracts";
 import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { createEmergencyCallsService } from "./emergency-calls.service.js";
 import { createIncidentsService, type IncidentsDeps } from "./incidents.service.js";
+import { createTimelineService } from "./timeline.service.js";
 
 // 사건 조회 API (명세 03 F-INC-02·F-INC-05, 06장 3-4, 이슈 #130). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
-// 담당자(생활지원사·사회복지사)만 부릅니다. 보호자·관리자의 응답(06장 3-4 "보호자가 부르면 …")은 이 이슈의 범위가 아니라 열지 않습니다(403 `AUTH_ROLE_FORBIDDEN`).
+// 상세·좌표·열람 연장은 담당자(생활지원사·사회복지사)만 부릅니다. 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …")는 열지 않습니다(403 `AUTH_ROLE_FORBIDDEN`).
+// 관리자 화면(F-ADM-02, 이슈 #137)이 쓰는 것: 목록(관리자는 기관 전체), 타임라인, 모의 119 접수 내역. 관리자는 조회만 합니다(01장 7 S17).
 
 export type IncidentRoutesDeps = IncidentsDeps & { jwtSecret: string };
 
 const params = z.object({ incidentId: Uuid });
 const STAFF = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
+const STAFF_OR_ADMIN = [...STAFF, "ADMIN"] as const;
+const ADMIN_ONLY = ["ADMIN"] as const;
 
 export function incidentRoutes(deps: IncidentRoutesDeps) {
   const service = createIncidentsService(deps);
+  const timeline = createTimelineService({ db: deps.db });
+  const emergencyCalls = createEmergencyCallsService({ db: deps.db, cipher: deps.cipher, logger: deps.logger, auditLog: deps.auditLog });
   const guard = createAccessGuard(deps);
 
   return async function register(instance: FastifyInstance): Promise<void> {
@@ -26,10 +33,10 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
       {
         schema: {
           tags: ["incidents"],
-          summary: "사건 목록(커서). 배정된 대상자의 사건만. 진행 중 → 대응 중 → 지난 사건. 상세 주소·전화번호 없음",
+          summary: "사건 목록(커서). 담당자는 배정된 대상자의 사건만(진행 중 → 대응 중 → 지난 사건), 관리자는 기관 전체. 상세 주소·전화번호 없음",
           querystring: IncidentListQuery,
         },
-        preHandler: guard({ roles: STAFF }),
+        preHandler: guard({ roles: STAFF_OR_ADMIN }),
       },
       async (request) => {
         const { items, nextCursor } = await service.list(requireAuthUser(request), request.query);
@@ -57,6 +64,53 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
         preHandler: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.clips(requireAuthUser(request), request.params.incidentId)),
+    );
+
+    app.get(
+      "/incidents/:incidentId/timeline",
+      {
+        schema: {
+          tags: ["incidents"],
+          summary: "사건 타임라인(시간순): 감지, 발송·도착·열람·실패, 단계 전환, 재확인 결과, 119 보류·접수, 조치, 종료. 배정된 담당자와 관리자. 이름·주소 없음",
+          params,
+        },
+        preHandler: guard({ roles: STAFF_OR_ADMIN }),
+      },
+      async (request) => ok(request.traceId, await timeline.get(requireAuthUser(request), request.params.incidentId)),
+    );
+
+    app.get(
+      "/emergency-calls",
+      {
+        schema: {
+          tags: ["incidents"],
+          summary: "모의 119 접수 내역(커서, 최신순). 관리자만. 사유·접수 결과·정상 회복 알림 시각. 신고 내용(주소) 없음",
+          querystring: EmergencyCallListQuery,
+        },
+        preHandler: guard({ roles: ADMIN_ONLY }),
+      },
+      async (request) => {
+        const { items, nextCursor } = await emergencyCalls.list(requireAuthUser(request), request.query);
+        return okList(request.traceId, items, nextCursor);
+      },
+    );
+
+    app.get(
+      "/emergency-calls/:emergencyCallId",
+      {
+        schema: {
+          tags: ["incidents"],
+          summary: "모의 119 접수 한 건과 신고 내용(이름, 주소, 나이·성별, 감지 시각, 상황). 관리자만. 조회마다 감사 로그를 남김",
+          params: z.object({ emergencyCallId: Uuid }),
+        },
+        preHandler: guard({ roles: ADMIN_ONLY }),
+      },
+      async (request, reply) => {
+        const data = await emergencyCalls.detail(requireAuthUser(request), request.params.emergencyCallId, request.traceId);
+        // 이름과 주소가 든 응답이라 중간에서 저장하지 않게 합니다.
+        void reply.header("Cache-Control", "no-store");
+        return ok(request.traceId, data);
+      },
     );
 
     app.post(

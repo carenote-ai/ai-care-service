@@ -160,6 +160,9 @@ function keyOf(candidate: repo.CandidateRow, access: IncidentAccess, latestActio
 
 const CursorPayload = z.object({ k: z.string().min(1).max(200) });
 
+/** 관리자는 조회만 합니다(01장 7 S17). 사건 대응 화면·주소·조치·연장이 모두 닫힌 범위입니다. */
+const ADMIN_ACCESS: IncidentAccess = { view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null };
+
 // ── 상세의 값 고르기 ──
 
 /** `incidents.features`에서 숫자·불리언 값만 허용 목록으로 고릅니다. 누움 기준 키는 `lying`으로 따로 줍니다. */
@@ -235,26 +238,34 @@ export function createIncidentsService(deps: IncidentsDeps) {
   }
 
   return {
-    /** `GET /incidents` — 배정된 대상자의 사건만. 진행 중 → 대응 중 → 지난 사건. 상세 주소·전화번호는 읽지 않습니다. */
+    /**
+     * `GET /incidents` — 담당자는 배정된 대상자의 사건만(진행 중 → 대응 중 → 지난 사건), 관리자는 자기 기관의 모든 사건(진행 중 → 지난 사건, F-ADM-02 `AD-060`).
+     * 상세 주소·전화번호는 읽지 않습니다. 관리자 줄의 `myPermissions`는 늘 `RECORD`이고 주소 시각이 없습니다.
+     */
     async list(actor: IncidentActor, query: IncidentListQuery): Promise<{ items: IncidentListItem[]; nextCursor: string | null }> {
       const after = query.cursor ? decodeCursor(query.cursor, CursorPayload).k : null;
       const now = await repo.dbNow(db);
-      const candidates = await repo.listCandidates(db, {
-        userId: actor.userId,
+      const isAdmin = actor.role === "ADMIN";
+      const filter = {
         statuses: query.status,
         type: query.type,
         from: query.from ? new Date(query.from) : undefined,
         to: query.to ? new Date(query.to) : undefined,
         recipientId: query.recipientId,
+        nextPhase: query.nextPhase,
         excludeTest: !includeTestRecords(query.isTest, "list"),
-      });
+      };
+      const candidates = isAdmin
+        ? await repo.listAdminCandidates(db, { ...filter, agencyId: await repo.findAdminAgencyId(db, actor.userId) })
+        : await repo.listCandidates(db, { ...filter, userId: actor.userId });
 
-      const closedIds = candidates.filter((c) => !isOpenStatus(c.status)).map((c) => c.id);
+      // 관리자는 "대응 중"이 없어 정렬에 조치가 필요 없습니다.
+      const closedIds = isAdmin ? [] : candidates.filter((c) => !isOpenStatus(c.status)).map((c) => c.id);
       const actionsByIncident = groupBy(await repo.listActions(db, closedIds), (a) => a.incidentId);
       const accessById = new Map<string, IncidentAccess>();
       const entries = candidates.map((candidate) => {
         const actions = actionsByIncident.get(candidate.id) ?? [];
-        const access = computeAccess(accessInputOf(candidate, { userId: actor.userId, alertPriority: candidate.alertPriority }, actions, now), accessConfig);
+        const access = isAdmin ? ADMIN_ACCESS : computeAccess(accessInputOf(candidate, { userId: actor.userId, alertPriority: candidate.alertPriority }, actions, now), accessConfig);
         accessById.set(candidate.id, access);
         const latest = actions[actions.length - 1];
         return { candidate, ...keyOf(candidate, access, latest ? latest.actedAt : null) };

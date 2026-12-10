@@ -1,4 +1,4 @@
-import type { IncidentStatus, IncidentType } from "@ai-care/contracts";
+import type { EscalationPhase, IncidentStatus, IncidentType } from "@ai-care/contracts";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, asc, desc, eq, gte, inArray, isNotNull, lt, max, min, sql, type SQL } from "drizzle-orm";
@@ -301,8 +301,23 @@ export interface ListFilter {
   from?: Date;
   to?: Date;
   recipientId?: string;
+  /** 다음 동작(`timer_phase`)이 이 값인 사건만 */
+  nextPhase?: EscalationPhase;
   /** 참이면 테스트 사건을 뺍니다 */
   excludeTest: boolean;
+}
+
+/** 거르기 조건 가운데 호출한 사람과 상관없는 것 */
+function filterConditions(filter: Omit<ListFilter, "userId">): SQL[] {
+  const conditions: SQL[] = [];
+  if (filter.statuses && filter.statuses.length > 0) conditions.push(inArray(incidents.status, [...filter.statuses]));
+  if (filter.type) conditions.push(eq(incidents.type, filter.type));
+  if (filter.from) conditions.push(gte(incidents.detectedAt, filter.from));
+  if (filter.to) conditions.push(lt(incidents.detectedAt, filter.to));
+  if (filter.recipientId) conditions.push(eq(incidents.recipientId, filter.recipientId));
+  if (filter.nextPhase) conditions.push(eq(incidents.timerPhase, filter.nextPhase));
+  if (filter.excludeTest) conditions.push(eq(incidents.isTest, false));
+  return conditions;
 }
 
 export interface CandidateRow {
@@ -324,13 +339,7 @@ export interface CandidateRow {
  * 정렬 키가 읽는 시각의 열람 범위에 따라 달라지므로 쪽을 자르는 것은 서비스가 합니다. 여기서는 키에 필요한 칸만 읽습니다.
  */
 export async function listCandidates(db: DbReader, filter: ListFilter): Promise<CandidateRow[]> {
-  const conditions: SQL[] = [eq(recipientAssignments.userId, filter.userId)];
-  if (filter.statuses && filter.statuses.length > 0) conditions.push(inArray(incidents.status, [...filter.statuses]));
-  if (filter.type) conditions.push(eq(incidents.type, filter.type));
-  if (filter.from) conditions.push(gte(incidents.detectedAt, filter.from));
-  if (filter.to) conditions.push(lt(incidents.detectedAt, filter.to));
-  if (filter.recipientId) conditions.push(eq(incidents.recipientId, filter.recipientId));
-  if (filter.excludeTest) conditions.push(eq(incidents.isTest, false));
+  const conditions: SQL[] = [eq(recipientAssignments.userId, filter.userId), ...filterConditions(filter)];
   return db
     .select({
       id: incidents.id,
@@ -347,6 +356,39 @@ export async function listCandidates(db: DbReader, filter: ListFilter): Promise<
     })
     .from(incidents)
     .innerJoin(recipientAssignments, eq(recipientAssignments.recipientId, incidents.recipientId))
+    .where(and(...conditions))
+    .orderBy(desc(incidents.detectedAt), desc(incidents.id));
+}
+
+/** 관리자의 기관(`users.agency_id`). 기관이 없는 관리자는 `null`이고 모든 기관을 봅니다(가입 승인 목록과 같은 규칙). */
+export async function findAdminAgencyId(db: DbReader, userId: string): Promise<string | null> {
+  const [row] = await db.select({ agencyId: users.agencyId }).from(users).where(eq(users.id, userId)).limit(1);
+  return row?.agencyId ?? null;
+}
+
+/**
+ * 관리자 사건 모니터(`AD-060`, F-ADM-02): 배정과 상관없이 기관의 모든 사건을 읽습니다. `agencyId`가 `null`이면 모든 기관입니다.
+ * 관리자는 배정이 없으므로 `alertPriority`는 `null`입니다. 상세 주소·전화번호 칸은 읽지 않습니다.
+ */
+export async function listAdminCandidates(db: DbReader, filter: Omit<ListFilter, "userId"> & { agencyId: string | null }): Promise<CandidateRow[]> {
+  const conditions = filterConditions(filter);
+  if (filter.agencyId !== null) conditions.push(eq(recipients.agencyId, filter.agencyId));
+  return db
+    .select({
+      id: incidents.id,
+      recipientId: incidents.recipientId,
+      status: incidents.status,
+      type: incidents.type,
+      detectedAt: incidents.detectedAt,
+      timerPhase: incidents.timerPhase,
+      timerDueAt: incidents.timerDueAt,
+      contactViewUntil: incidents.contactViewUntil,
+      contactViewExtendCount: incidents.contactViewExtendCount,
+      contactViewExtendedBy: incidents.contactViewExtendedBy,
+      alertPriority: sql<number | null>`null`,
+    })
+    .from(incidents)
+    .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
     .where(and(...conditions))
     .orderBy(desc(incidents.detectedAt), desc(incidents.id));
 }
