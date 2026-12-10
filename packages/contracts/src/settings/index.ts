@@ -6,11 +6,19 @@
 // - 키는 설정 파일의 키를 점으로 이은 이름 그대로입니다(예: `alert.read_timeout_sec`). 화면 `AD-080`이 파일과 견줘 볼 수 있게 이름을 바꾸지 않습니다.
 import { z } from "zod";
 
-/** 설정 프로필. `config/detection.yaml`의 `profile` 값과 같습니다. `operation`은 운영, `demo`는 시연입니다(01장 5). */
+/**
+ * 설정 프로필. `config/detection.yaml`의 `profile` 값과 같습니다. `operation`은 운영, `demo`는 시연입니다(01장 5).
+ * 값 목록이 닫혀 있어, 모르는 프로필이 오면 받는 쪽(화면)은 응답 전체를 버립니다. 프로필을 늘리는 PR은
+ * 이 목록, 설정 로더의 `PROFILE_NAMES`(`packages/shared/src/config/schema.ts`), 화면 문구(`AD-080`)를 함께 고칩니다.
+ */
 export const DetectionProfile = z.enum(["operation", "demo"]);
 export type DetectionProfile = z.infer<typeof DetectionProfile>;
 
-/** 설정값 하나. 숫자, 문자열(시각 `"10:00"`·버전), 불리언, 숫자 목록(재시도 간격 등), 비어 있음(`null`) 중 하나입니다. */
+/**
+ * 설정값 하나. 숫자, 문자열(시각 `"10:00"`·버전), 불리언, 숫자 목록(재시도 간격 등), 비어 있음(`null`) 중 하나입니다.
+ * 형식이 닫혀 있습니다. 설정 파일에 문자열 목록이나 객체 값이 생기면 서버가 이 형식에 맞지 않아 응답을 만들지 못하므로,
+ * 설정 스키마(`packages/shared/src/config/schema.ts`)에 새 값 형식을 더하는 PR은 이 형식도 함께 고칩니다.
+ */
 export const DetectionSettingValue = z.union([z.number(), z.string(), z.boolean(), z.array(z.number()), z.null()]);
 export type DetectionSettingValue = z.infer<typeof DetectionSettingValue>;
 

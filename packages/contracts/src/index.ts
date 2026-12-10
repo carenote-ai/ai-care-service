@@ -13,6 +13,7 @@ export * from "./incidents/index.js";
 export * from "./mock-falls/index.js";
 export * from "./users/index.js";
 export * from "./agencies/index.js";
+export * from "./audit-logs/index.js";
 export * from "./notifications/index.js";
 export * from "./push-tokens/index.js";
 export * from "./reports/index.js";
