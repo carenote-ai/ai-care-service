@@ -22,7 +22,7 @@ export const DetectionSettingItem = z.looseObject({
 });
 export type DetectionSettingItem = z.infer<typeof DetectionSettingItem>;
 
-/** `GET /settings/detection`의 `data`. `items`는 설정 파일의 구역·키 순서입니다. */
+/** `GET /settings/detection`의 `data`. `items`는 같은 구역의 키끼리 이어서 싣습니다(순서는 서버의 설정 로더 순서). */
 export const DetectionSettingsResponse = z.looseObject({
   profile: DetectionProfile,
   items: z.array(DetectionSettingItem),
