@@ -35,7 +35,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
@@ -91,14 +91,16 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
             [id, rc!.id, `t-${id}`],
           );
         }
-        expect(await migrateUp(other.pool, all)).toEqual(["202612092330_mock_fall"]);
+        // 이 시험은 모의 낙상 마이그레이션까지만 봅니다. 뒤의 마이그레이션은 각자의 시험에서 봅니다.
+        const upToMockFall = all.slice(0, 2);
+        expect(await migrateUp(other.pool, upToMockFall)).toEqual(["202612092330_mock_fall"]);
         const flags = await other.pool.query<{ id: string; is_simulator: boolean }>("SELECT id, is_simulator FROM devices ORDER BY is_simulator DESC");
         expect(flags.rows.map((r) => [r.id === SEED_SIMULATOR, r.is_simulator])).toEqual([
           [true, true],
           [false, false],
         ]);
 
-        expect(await migrateDown(other.pool, 1, all)).toEqual(["202612092330_mock_fall"]);
+        expect(await migrateDown(other.pool, 1, upToMockFall)).toEqual(["202612092330_mock_fall"]);
         const cols = await other.pool.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('is_simulator', 'mock_fall_scenario', 'mock_fall_requested_by')",
         );
@@ -108,6 +110,62 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         await other.drop();
       }
       // 임시 DB를 하나 더 만들고 마이그레이션을 올리므로 기본 5초보다 오래 걸릴 수 있습니다.
+    }, 30_000);
+
+    it("기본 기관 마이그레이션(#173)은 기관 1건을 한 번만 넣고, 이미 있는 같은 ID·다른 기관은 그대로 두고, 되돌리면 아무도 가리키지 않을 때만 지운다", async () => {
+      const DEFAULT_AGENCY = "20000000-0000-4000-8000-000000000001";
+      const name = "202612101500_default_agency";
+      const all = await loadMigrations();
+      const migration = all.find((m) => m.name === name)!;
+      const agencyRows = async (pool: TempDatabase["pool"]) =>
+        (await pool.query("SELECT id, sido, sigungu, name, report_email, phone FROM agencies ORDER BY id")).rows;
+      const expected = {
+        id: DEFAULT_AGENCY,
+        sido: "서울특별시",
+        sigungu: "○○구",
+        name: "시범 기관",
+        report_email: "agency@example.test",
+        phone: "02-000-0000",
+      };
+
+      // 1) 빈 DB: 1건. 같은 SQL을 다시 돌려도 1건.
+      const empty = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        await migrateUp(empty.pool, all);
+        expect(await agencyRows(empty.pool)).toEqual([expected]);
+        await empty.pool.query(migration.up);
+        expect(await agencyRows(empty.pool)).toEqual([expected]);
+
+        // 되돌리기: 이 기관을 가리키는 사용자가 있으면 남기고, 없으면 지운다.
+        const userId = randomUUID();
+        await empty.pool.query(
+          "INSERT INTO users (id, login_id, password_hash, name, phone_enc, role, status, agency_id, terms_version, terms_agreed_at) VALUES ($1, $2, 'x', '가명', 'x', 'CARE_WORKER', 'PENDING', $3, 'v1', now())",
+          [userId, `u-${userId}`, DEFAULT_AGENCY],
+        );
+        expect(await migrateDown(empty.pool, 1, all)).toEqual([name]);
+        expect(await agencyRows(empty.pool)).toEqual([expected]);
+        await empty.pool.query("DELETE FROM users WHERE id = $1", [userId]);
+        await empty.pool.query(migration.down);
+        expect(await agencyRows(empty.pool)).toEqual([]);
+      } finally {
+        await empty.drop();
+      }
+
+      // 2) 시드가 이미 들어간 DB: 같은 ID의 기관(값을 고쳐 둔 행)과 다른 기관이 있으면 둘 다 그대로 둔다.
+      const seeded = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        await migrateUp(seeded.pool, all.filter((m) => m.name !== name));
+        const otherId = randomUUID();
+        await seeded.pool.query(
+          "INSERT INTO agencies (id, sido, sigungu, name, report_email, phone) VALUES ($1, '서울특별시', '강남구', '고친 기관', 'changed@example.test', '02-000-0009'), ($2, '서울특별시', '종로구', '다른 기관', 'b@example.test', '02-000-0001')",
+          [DEFAULT_AGENCY, otherId],
+        );
+        const before = await agencyRows(seeded.pool);
+        expect(await migrateUp(seeded.pool, all)).toEqual([name]);
+        expect(await agencyRows(seeded.pool)).toEqual(before);
+      } finally {
+        await seeded.drop();
+      }
     }, 30_000);
   });
 
