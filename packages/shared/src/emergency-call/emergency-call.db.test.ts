@@ -247,6 +247,16 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(fake.attemptCount).toBe(0);
     });
 
+    it("부르는 쪽이 확인한 다음 동작(expectedPhase)이 잠근 뒤와 다르면 접수하지 않는다(#129)", async () => {
+      const w = await world("NOTIFYING_2ND");
+      const { emergency, fake } = build();
+
+      expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "UNOBSERVED", expectedPhase: "UNOBSERVED" })).toEqual({ kind: "NO_CHANGE", reason: "NOT_IN_STEP" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(fake.attemptCount).toBe(0);
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK" });
+    });
+
     it("2차 진행 중이 아닌 사건(1차 진행 중 등)에 자동 전환을 부르면 아무것도 하지 않는다", async () => {
       const w = await world("NOTIFYING_1ST");
       const { emergency, fake } = build();

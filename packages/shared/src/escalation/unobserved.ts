@@ -90,6 +90,8 @@ export async function enterUnobserved(ctx: OutboxContext, deps: { alert: Unobser
       ...(incident.currentStep === 2 ? {} : { stepEnteredAt: now }),
       timerPhase: "UNOBSERVED",
       timerDueAt: dueAt,
+      // 진행 중인 재확인은 "판정 불가"로 끝냅니다. 열어 두면 API가 좌표를 재확인 검사로만 받아(요청 번호 없는 좌표는 버림) 좌표로 풀리지 않을 수 있습니다.
+      ...(incident.recheckRequestId !== null && incident.recheckResult === null ? { recheckResult: "UNKNOWN" as const } : {}),
     })
     .where(and(eq(incidents.id, incident.id), eq(incidents.status, incident.status), eq(incidents.timerPhase, incident.timerPhase!)))
     .returning({ id: incidents.id });
@@ -295,8 +297,8 @@ export interface UnobservedCheckDeps {
   /** 서버가 켜진 뒤 유예 중인지(`isWithinStartupGrace(device.offline_threshold_sec)`). 유예 중에는 들어가지 않고 풀기만 합니다. */
   isWithinGrace: () => boolean;
   notifyIncidentUpdated?: NotifyIncidentUpdated;
-  /** 좌표 시각과 비교할 지금(ms). 좌표 시각은 서버가 받은 시각입니다. 시험에서 바꿉니다. */
-  nowMs?: () => number;
+  /** 좌표 시각과 비교할 지금(ms). 생략하면 Redis 서버 시각(`redis.time()`)입니다. 좌표의 받은 시각도 API가 Redis 시각으로 찍으므로 같은 시계로 잽니다. */
+  nowMs?: () => Promise<number>;
   /** 좌표가 이어진다고 보는 최대 간격(ms). 기본 `FRAME_STREAK_GAP_MS` */
   gapMs: number;
 }
@@ -310,7 +312,7 @@ export interface UnobservedCheckResult {
 /** 점검 한 번: 들어갈 사건과 풀 사건을 찾아 사건마다 따로 트랜잭션으로 바꿉니다. */
 export async function runUnobservedCheck(deps: UnobservedCheckDeps): Promise<UnobservedCheckResult> {
   const result: UnobservedCheckResult = { entered: 0, released: 0, failed: 0 };
-  const nowMs = (deps.nowMs ?? Date.now)();
+  const nowMs = await (deps.nowMs ?? (() => deps.redis.time()))();
   const rows = await deps.db
     .select({ id: incidents.id, timerPhase: incidents.timerPhase, receivedAt: incidents.receivedAt, type: incidents.type, mockFallScenario: incidents.mockFallScenario })
     .from(incidents)

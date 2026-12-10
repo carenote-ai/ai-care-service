@@ -166,12 +166,13 @@ describe.skipIf(!TEST_DB_URL)("상태를 볼 수 없음 (#129)", () => {
       expect((await incidentOf(hold.incidentId)).timerPhase).toBe("CALL_HOLD");
     });
 
-    it("재확인 중인 2차 사건도 들어간다", async () => {
+    it("재확인 중인 2차 사건도 들어가고, 진행 중인 재확인은 판정 불가로 끝낸다(좌표를 재확인 검사로만 받지 않게)", async () => {
       const w = await world({ receivedSecAgo: 120, step: 2, phase: "RECHECK" });
+      await env.tmp.pool.query("UPDATE incidents SET recheck_request_id = 'req-1', recheck_started_at = now() WHERE id = $1", [w.incidentId]);
 
       await check();
 
-      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "UNOBSERVED" });
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "UNOBSERVED", recheckRequestId: "req-1", recheckResult: "UNKNOWN" });
       expect(await unobservedNotes(w.incidentId)).toHaveLength(2);
     });
 
@@ -202,6 +203,17 @@ describe.skipIf(!TEST_DB_URL)("상태를 볼 수 없음 (#129)", () => {
       expect(after).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "ACTION" });
       expect(after.timerDueAt!.getTime()).toBeGreaterThanOrEqual(before + A.action_timeout_sec * SEC - 2 * SEC);
       expect(await timerKeys(w.incidentId)).toContain(`ESCALATION_TIMER:${w.incidentId}:2:ACTION:2`);
+    });
+
+    it("지금 시각은 Redis 시계로 잰다(워커 시계가 좌표를 찍은 Redis 시계와 어긋나도 풀린다)", async () => {
+      const hub = createMemoryRedisHub({ now: () => Date.now() - 5 * SEC });
+      redis = hub.client();
+      const w = await world({ receivedSecAgo: 60 });
+      await check();
+      // 좌표의 받은 시각은 Redis 시계(5초 느림) 기준입니다.
+      await frames(w.incidentId, randomUUID(), A.unobserved_release_sec + 6, 5);
+
+      expect((await check()).released).toBe(1);
     });
 
     it("좌표가 10초보다 짧게 들어왔거나, 들어오다 다시 끊겼으면 풀지 않는다", async () => {

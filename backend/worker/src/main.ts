@@ -172,7 +172,8 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
       logger.error("상태를 볼 수 없음 마감이지만 119 접수 함수가 켜져 있지 않아 마감 시각과 주기 점검에 맡김", { incidentId: incident.id });
       return;
     }
-    await emergencyCall.report(queue.outbox, { incidentId: incident.id, trigger: "UNOBSERVED" });
+    // 커밋한 뒤 좌표가 다시 들어와 풀렸으면 접수하지 않습니다(다음 동작이 아직 `UNOBSERVED`일 때만).
+    await emergencyCall.report(queue.outbox, { incidentId: incident.id, trigger: "UNOBSERVED", expectedPhase: "UNOBSERVED" });
   };
 
   // 재확인 요청(#105): 감지 기기에 `RECHECK_REQUEST`(서버 사이 전달 채널 → 기기가 붙은 API 서버), 끊긴 기기에는 FCM `CHECK_STATE`.
