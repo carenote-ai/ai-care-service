@@ -11,7 +11,7 @@ import type { OutboxDatabase } from "./outbox.js";
  * 그 단계에 배정이 없으면 보냅니다(알림을 놓치는 것보다 한 번 더 가는 편이 안전합니다).
  * 1·2차 동시 알림(119 보류 #105)은 1차 담당자에게도 `step` 2로 갑니다. 그 사건이 119 보류에 들어갔고(`call_hold_reason`이 있음)
  * 받는 사람이 지금 그 단계 이하(1차)에 배정돼 있으면 이전 담당자가 아니므로 보냅니다. 보류가 없는 사건은 예전처럼 막습니다(#103 할 일 8:
- * 1·2차가 서로 바뀐 뒤 예전 2차 앞으로 남은 2차 알림은 보내지 않음, #105 독립 검토 minor 5번). 상태를 볼 수 없음(#129)의 동시 알림은 #129가 이 조건을 넓힙니다.
+ * 1·2차가 서로 바뀐 뒤 예전 2차 앞으로 남은 2차 알림은 보내지 않음, #105 독립 검토 minor 5번). 상태를 볼 수 없음(#129)의 동시 알림은 받는 사람마다 자기 순서(`step`)로 만들어 이 조건에 막히지 않습니다.
  * `processQueueMessage`의 `shouldProcess`에 넘깁니다.
  */
 export function createChainStepGuard(db: OutboxDatabase): (message: QueueMessage) => Promise<boolean> {

@@ -17,6 +17,13 @@ export const SKELETON_TTL_SEC = 10 * 60;
 /** "최근 30초 이동량"의 시간 구간. 명세 F-DET-07 3번. 설정 키가 없어 상수로 둡니다. */
 export const MOVEMENT_WINDOW_SEC = 30;
 
+/**
+ * 좌표가 "이어서 들어온다"고 보는 프레임 사이 최대 간격(ms). 이보다 길게 끊기면 이어진 시작 시각을 새로 잡습니다.
+ * "상태를 볼 수 없음"의 풀림(좌표가 `alert.unobserved_release_sec` 이상 다시 들어옴, F-ESC-10 4번, #129)에 씁니다.
+ * 전송 빈도(`device.skeleton_stream_fps` 5)로 10프레임쯤입니다. 설정 키가 없어 상수로 둡니다(#129 PR 본문).
+ */
+export const FRAME_STREAK_GAP_MS = 2000;
+
 export const latestFrameKey = (deviceId: string) => `skeleton:latest:${deviceId}`;
 export const judgmentKey = (incidentId: string) => `incident:${incidentId}:judgment`;
 
@@ -49,6 +56,8 @@ const HIP_INDEXES = [POSE_LANDMARKS.indexOf("LEFT_HIP"), POSE_LANDMARKS.indexOf(
 
 interface DeviceRecord {
   lastFrameAtMs: number;
+  /** 좌표가 끊기지 않고(`FRAME_STREAK_GAP_MS` 안) 이어서 들어오기 시작한 시각. #129 전에 쌓인 기록에는 없습니다. */
+  streakSinceMs?: number;
   uprightSinceMs: number | null;
   isRecovered: boolean;
   /** 이 기록을 만든 프레임들이 따른 재확인 요청 번호. 번호가 바뀌면 회복 계산을 처음부터 합니다. */
@@ -142,6 +151,8 @@ export async function recordFrameForJudgment(redis: RedisLike, frame: FrameInput
   }
   const from = frame.receivedAtMs - MOVEMENT_WINDOW_SEC * 1000;
   record.samples = record.samples.filter((s) => s[0] >= from);
+  const isContinued = previous !== null && previous.streakSinceMs !== undefined && frame.receivedAtMs - previous.lastFrameAtMs <= FRAME_STREAK_GAP_MS;
+  record.streakSinceMs = isContinued ? previous.streakSinceMs : frame.receivedAtMs;
   record.lastFrameAtMs = frame.receivedAtMs;
   record.lastPosture = frame.posture;
 
@@ -227,6 +238,31 @@ export async function readRecheckCameras(redis: RedisLike, incidentId: string): 
     });
   }
   return { recheckRequestId: recheck?.requestId ?? null, cameras };
+}
+
+/** "상태를 볼 수 없음"(#129) 판정이 읽는 카메라 한 대의 좌표 수신 상태. 시각은 서버가 받은 시각(ms)입니다. */
+export interface CameraPresence {
+  deviceId: string;
+  lastFrameAtMs: number;
+  /** 이어서 들어오기 시작한 시각 */
+  streakSinceMs: number;
+}
+
+/** 사건의 카메라별 좌표 수신 상태. 좌표를 한 번도 보내지 않은 카메라는 없습니다. */
+export async function readCameraPresence(redis: RedisLike, incidentId: string): Promise<CameraPresence[]> {
+  const hash = await redis.hgetall(judgmentKey(incidentId));
+  const cameras: CameraPresence[] = [];
+  for (const [field, raw] of Object.entries(hash)) {
+    if (!field.startsWith("device:")) {
+      continue;
+    }
+    const record = parse<DeviceRecord>(raw);
+    if (!record || record.lastFrameAtMs <= 0) {
+      continue;
+    }
+    cameras.push({ deviceId: field.slice("device:".length), lastFrameAtMs: record.lastFrameAtMs, streakSinceMs: record.streakSinceMs ?? record.lastFrameAtMs });
+  }
+  return cameras;
 }
 
 /** 새 재확인 요청 번호를 판정 자료에 둡니다. 이 번호의 좌표가 검사를 통과하기 전까지 결과는 "판정 불가"입니다. */

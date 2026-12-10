@@ -5,6 +5,7 @@ import type {
   IncidentListItem,
   IncidentListQuery,
   Role,
+  StateConfirmationResponse,
 } from "@ai-care/contracts";
 import { DateTime, LyingRule } from "@ai-care/contracts";
 import {
@@ -24,7 +25,9 @@ import {
   type Logger,
 } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
+import { confirmIncidentState } from "@ai-care/shared/escalation";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
+import { createOutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
@@ -542,6 +545,37 @@ export function createIncidentsService(deps: IncidentsDeps) {
         traceId,
       });
       return result.response;
+    },
+
+    /**
+     * `POST /incidents/{incidentId}/state-confirmations` — "상태 확인됨"(F-ESC-10 4번, #129). 이 대상자의 1·2차 담당자만 부릅니다.
+     * 사건 행을 잠근 트랜잭션에서 "상태를 볼 수 없음"인 사건만 `RECOVERY_PENDING`으로 바꿔 체인을 멈춥니다(회복 통보 없음). 주기 점검·좌표 풀림과 같은 행을 잠그므로 한쪽만 이깁니다.
+     * 이미 풀렸거나 "상태를 볼 수 없음"이 아닌 진행 중 사건은 바꾸지 않고 `isConfirmed: false`, 끝난 사건은 409 `INCIDENT_ALREADY_CLOSED`입니다.
+     * 사건 이력(`UNOBSERVED`, 사유 `STATE_CONFIRMED`)은 같은 트랜잭션에 남고, 커밋 뒤 `INCIDENT_UPDATED`를 보냅니다.
+     */
+    async confirmState(actor: IncidentActor, incidentId: string, traceId: string): Promise<StateConfirmationResponse> {
+      const result = await db.transaction(async (tx) => {
+        const row = await repo.lockIncident(tx, incidentId);
+        if (!row) throw notFound();
+        const { incident } = row;
+        await assertRecipientAccess(tx, actor, incident.recipientId);
+        const assignment = await repo.findViewerAssignment(tx, incident.recipientId, actor.userId);
+        if (!assignment || (assignment.alertPriority !== 1 && assignment.alertPriority !== 2)) {
+          throw appErrorOf("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+        }
+        if (!isOpenStatus(incident.status)) {
+          throw appErrorOf("INCIDENT_ALREADY_CLOSED", { status: incident.status });
+        }
+        const now = await repo.dbNow(tx);
+        const confirmed = await confirmIncidentState(createOutboxContext(tx), { alert: config.alert }, { incident, userId: actor.userId, now });
+        return { incident, now, confirmed };
+      });
+      if (result.confirmed.kind !== "CONFIRMED") {
+        return { isConfirmed: false, status: result.incident.status };
+      }
+      logger.info("상태 확인됨으로 상태를 볼 수 없음을 풂", { traceId, incidentId: result.incident.id });
+      await deps.incidentUpdated?.({ ...result.confirmed.change, isNew: false });
+      return { isConfirmed: true, status: result.confirmed.change.status };
     },
   };
 }

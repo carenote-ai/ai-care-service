@@ -1,0 +1,27 @@
+{
+  "$id": "ai-care/contracts/state-confirmation-response.schema.json",
+  "title": "state-confirmation-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "isConfirmed": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "NOTIFYING_1ST",
+        "NOTIFYING_2ND",
+        "RECOVERY_PENDING",
+        "ESCALATED_119",
+        "RESOLVED",
+        "DISMISSED"
+      ]
+    }
+  },
+  "required": [
+    "isConfirmed",
+    "status"
+  ],
+  "additionalProperties": {}
+}
