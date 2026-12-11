@@ -63,7 +63,6 @@ override_data {
         "keda-operator"      = "arn:aws:iam::123456789012:role/test-keda-operator"
         "litellm"            = "arn:aws:iam::123456789012:role/test-litellm"
         "vllm"               = "arn:aws:iam::123456789012:role/test-vllm"
-        "model-upload"       = "arn:aws:iam::123456789012:role/test-model-upload"
         "external-secrets"   = "arn:aws:iam::123456789012:role/test-external-secrets"
         "observability-obs"  = "arn:aws:iam::123456789012:role/test-observability-obs"
         "grafana"            = "arn:aws:iam::123456789012:role/test-grafana"

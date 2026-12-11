@@ -62,7 +62,6 @@ override_data {
         "keda-operator"      = "arn:aws:iam::123456789012:role/test-keda-operator"
         "litellm"            = "arn:aws:iam::123456789012:role/test-litellm"
         "vllm"               = "arn:aws:iam::123456789012:role/test-vllm"
-        "model-upload"       = "arn:aws:iam::123456789012:role/test-model-upload"
         "external-secrets"   = "arn:aws:iam::123456789012:role/test-external-secrets"
         "observability-obs"  = "arn:aws:iam::123456789012:role/test-observability-obs"
         "grafana"            = "arn:aws:iam::123456789012:role/test-grafana"
@@ -97,7 +96,7 @@ run "pod_identity" {
   command = plan
 
   assert {
-    condition     = length(aws_eks_pod_identity_association.this) == 15
+    condition     = length(aws_eks_pod_identity_association.this) == 14
     error_message = "Pod Identity 연결은 14개여야 합니다(ebs-csi는 애드온에서 따로 연결)."
   }
 
