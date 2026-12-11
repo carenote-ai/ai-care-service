@@ -156,10 +156,10 @@ profiles:
       non_bedroom_still_min: 10
       daytime_still_min: 30
     alert: # 알림 체인 타이머. 시연 프로필만 짧게 둠 (#150)
-      read_timeout_sec: 60 # 알림 확인 대기
-      action_timeout_sec: 60 # 확인 후 조치 대기
+      read_timeout_sec: 10 # 알림 확인 대기. 12/11 시연용 임시값(원래 60), 시연 뒤 되돌림
+      action_timeout_sec: 10 # 확인 후 조치 대기. 12/11 시연용 임시값(원래 60)
       recheck_sec: 30 # 2차 무응답 후 119 신고 전 재확인
-      push_ttl_sec: 60 # 긴급 푸시의 배달 유효시간. read_timeout_sec와 같게 둠
+      push_ttl_sec: 10 # 긴급 푸시의 배달 유효시간. read_timeout_sec와 같게 둠
     ai:
       min_train_samples: 200 # 학습에 필요한 라벨 수
       min_samples_per_label: 20 # 라벨마다 필요한 최소 수

@@ -200,9 +200,9 @@ describe("지운 키와 확정값", () => {
     expect(loadConfig().fall.score_threshold).toBe(70);
   });
 
-  it("값 변경: push_ttl 60, 일일 배치 10:00, 상한 사용 안 함", () => {
+  it("값 변경: push_ttl 10(12/11 시연용 임시, 원래 60), 일일 배치 10:00, 상한 사용 안 함", () => {
     const config = loadConfig({ profile: "operation" });
-    expect(config.alert.push_ttl_sec).toBe(60);
+    expect(config.alert.push_ttl_sec).toBe(10);
     expect(config.report.daily_batch_time).toBe("10:00");
     expect(config.alert.escalation_hard_limit_sec).toBeNull();
   });
