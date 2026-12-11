@@ -10,27 +10,19 @@ export type TextInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "size">
   size?: "small" | "medium" | "large";
   /** 입력 칸과 같은 자리에 겹쳐 놓는 요소(예: 비밀번호 보기 버튼) */
   trailing?: ReactNode;
-  /** 오류 문구 자리. `label`이면 레이블 오른쪽에 띄워, 오류가 떠도 아래 화면이 밀리지 않습니다. 기본은 입력란 아래. */
-  errorPlacement?: "below" | "label";
 };
 
 /** KRDS 글자 입력(`form-group` + `krds-input`). 레이블과 도움말을 포함합니다. */
-export function TextInput({ label, hint, error, size, trailing, errorPlacement = "below", id, className, ...rest }: TextInputProps) {
+export function TextInput({ label, hint, error, size, trailing, id, className, ...rest }: TextInputProps) {
   const autoId = useId();
   const inputId = id ?? `cn-input-${autoId}`;
   const hintId = hint ? `${inputId}-hint` : undefined;
   const errorId = error ? `${inputId}-error` : undefined;
   const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
-  const errorAtLabel = errorPlacement === "label";
   return (
     <div className={cx("form-group", className)}>
-      <div className={cx("form-tit", errorAtLabel && "cn-tit-row")}>
+      <div className="form-tit">
         <label htmlFor={inputId}>{label}</label>
-        {error && errorAtLabel ? (
-          <p id={errorId} className="cn-label-error">
-            {error}
-          </p>
-        ) : null}
       </div>
       <div className={cx("form-conts", error ? "is-error" : undefined)}>
         <input
@@ -43,7 +35,7 @@ export function TextInput({ label, hint, error, size, trailing, errorPlacement =
         />
         {trailing}
       </div>
-      {error && !errorAtLabel ? (
+      {error ? (
         <p id={errorId} className="form-hint-invalid">
           {error}
         </p>
