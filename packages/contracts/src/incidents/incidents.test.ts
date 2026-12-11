@@ -8,6 +8,7 @@ import {
   ActionResponse,
   CLIENT_REQUEST_ID_MAX_LENGTH,
   ContactViewExtensionResponse,
+  StateConfirmationResponse,
   EmergencyCallDetail,
   EmergencyCallListItem,
   EmergencyCallListQuery,
@@ -183,6 +184,16 @@ describe("IncidentClipsResponse", () => {
     expect(IncidentClipsResponse.safeParse({ isExpired: true, expiresAt: at, clips: [] }).success).toBe(true);
     expect(IncidentClipsResponse.safeParse({ isExpired: false, expiresAt: null, clips: [{ ...clip, deviceId: "d-1" }] }).success).toBe(false);
     expect(IncidentClipsResponse.safeParse({ expiresAt: null, clips: [] }).success).toBe(false);
+  });
+});
+
+describe("StateConfirmationResponse (#129)", () => {
+  it("풀었는지와 처리한 뒤 상태를 받는다", () => {
+    expect(StateConfirmationResponse.safeParse({ incidentId: randomUUID(), isConfirmed: true, status: "RECOVERY_PENDING" }).success).toBe(true);
+    expect(StateConfirmationResponse.safeParse({ incidentId: randomUUID(), isConfirmed: false, status: "NOTIFYING_2ND" }).success).toBe(true);
+    expect(StateConfirmationResponse.safeParse({ isConfirmed: false, status: "NOTIFYING_2ND" }).success).toBe(false);
+    expect(StateConfirmationResponse.safeParse({ incidentId: randomUUID(), isConfirmed: true, status: "EXPIRED" }).success).toBe(false);
+    expect(StateConfirmationResponse.safeParse({ status: "RECOVERY_PENDING" }).success).toBe(false);
   });
 });
 

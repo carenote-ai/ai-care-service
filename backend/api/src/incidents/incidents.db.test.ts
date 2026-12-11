@@ -1017,4 +1017,60 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(last.body.meta?.nextCursor).toBeNull();
     });
   });
+
+  describe("POST /incidents/{incidentId}/state-confirmations (#129)", () => {
+    const confirm = (incidentId: string, user: User) => req("POST", `/incidents/${incidentId}/state-confirmations`, asToken(user));
+    const unobserved = (recipientId: string) =>
+      makeIncident(recipientId, null, { status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "UNOBSERVED", timerDueAt: sql`now() + interval '60 seconds'` as unknown as Date });
+
+    it("1·2차 담당자가 누르면 회복 확인 대기로 바꿔 체인을 멈추고, 다시 누르면 바꾸지 않는다", async () => {
+      const s = await setup();
+      const incident = await unobserved(s.recipient.id);
+      updated.mockClear();
+
+      const first = await confirm(incident.id, s.secondary);
+      const again = await confirm(incident.id, s.primary);
+
+      expect(first.status).toBe(200);
+      expect(first.body.data).toEqual({ incidentId: incident.id, isConfirmed: true, status: "RECOVERY_PENDING" });
+      expect(again.body.data).toEqual({ incidentId: incident.id, isConfirmed: false, status: "RECOVERY_PENDING" });
+      const [row] = await db.select().from(incidents).where(eq(incidents.id, incident.id));
+      expect(row).toMatchObject({ status: "RECOVERY_PENDING", timerPhase: "RECOVERY_RENOTICE" });
+      expect(row!.chainStoppedAt).toBeInstanceOf(Date);
+      const events = await db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "UNOBSERVED")));
+      expect(events.map((e) => e.detail)).toEqual([expect.objectContaining({ reason: "STATE_CONFIRMED" })]);
+      expect(updated).toHaveBeenCalledTimes(1);
+      // 감사 로그는 바꾼 요청 한 번만
+      const audits = await auditRows(incident.id, "INCIDENT_STATE_CONFIRMED");
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ actorId: s.secondary.id, targetType: "INCIDENT", result: "SUCCESS", traceId: first.body.meta?.traceId });
+      expect(audits[0]!.detail).toEqual({ fromStatus: "NOTIFYING_2ND", toStatus: "RECOVERY_PENDING" });
+    });
+
+    it("상태를 볼 수 없음이 아닌 진행 중 사건은 바꾸지 않는다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, null, { status: "ESCALATED_119", timerPhase: "CALL_RETRY" });
+
+      const res = await confirm(incident.id, s.primary);
+
+      expect(res.body.data).toEqual({ incidentId: incident.id, isConfirmed: false, status: "ESCALATED_119" });
+      expect(await auditRows(incident.id, "INCIDENT_STATE_CONFIRMED")).toHaveLength(0);
+    });
+
+    it("알림 순서가 없는 담당자·배정되지 않은 담당자·보호자는 부를 수 없고, 끝난 사건은 409다", async () => {
+      const s = await setup();
+      const incident = await unobserved(s.recipient.id);
+      const guardian = await makeUser("GUARDIAN");
+
+      expect((await confirm(incident.id, s.social)).body.error?.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
+      expect((await confirm(incident.id, s.outsider)).status).toBe(403);
+      expect((await confirm(incident.id, guardian)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      expect((await db.select().from(incidents).where(eq(incidents.id, incident.id)))[0]!.status).toBe("NOTIFYING_2ND");
+
+      const closed = await makeIncident(s.recipient.id, null, { status: "RESOLVED", closedAt: new Date(), timerPhase: null });
+      const res = await confirm(closed.id, s.primary);
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("INCIDENT_ALREADY_CLOSED");
+    });
+  });
 });

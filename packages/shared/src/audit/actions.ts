@@ -58,6 +58,8 @@ const SPECS = {
   INCIDENT_LIVE_VIEWED: { group: "사건", targetType: "INCIDENT", emergencyFallback: true },
   INCIDENT_LIVE_EXTENDED: { group: "사건", targetType: "INCIDENT" },
   CONTACT_VIEW_EXTENDED: { group: "사건", targetType: "INCIDENT" },
+  // "상태 확인됨"(F-ESC-10 4번, #129). 상태 변경과 같은 트랜잭션에 남깁니다(비상 기록 대상 아님). `[제안]` (12/11 팀 확인)
+  INCIDENT_STATE_CONFIRMED: { group: "사건", targetType: "INCIDENT" },
   // 보고서
   REPORT_VIEWED: { group: "보고서", targetType: "REPORT" },
   REPORT_EDITED: { group: "보고서", targetType: "REPORT" },

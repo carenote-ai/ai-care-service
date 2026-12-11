@@ -1,4 +1,4 @@
-import type { EmergencyCallTrigger, IncidentStatus, Step } from "@ai-care/contracts";
+import type { EmergencyCallTrigger, EscalationPhase, IncidentStatus, Step } from "@ai-care/contracts";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { AuditFallbackInfo } from "../audit/fallback.js";
 import { withEmergencyAudit } from "../audit/fallback.js";
@@ -177,6 +177,11 @@ export interface EmergencyCallRequest {
    * 허용이 있어도 `DISMISSED`(오탐) 사건은 접수하지 않습니다(오탐 뒤 119는 #108이 먼저 `RESOLVED`로 바꾼 뒤 부름).
    */
   isClosedAllowed?: boolean;
+  /**
+   * 부르는 쪽이 확인한 다음 동작. 주면 사건 행을 잠근 뒤 다음 동작이 이 값이 아니면 접수하지 않습니다(`NOT_IN_STEP`).
+   * 처리기가 커밋한 뒤 접수하기 전에 사건이 다른 다음 동작으로 바뀐 경우를 막습니다. 예: "상태를 볼 수 없음" 마감 뒤 좌표가 다시 들어와 풀림(#129).
+   */
+  expectedPhase?: EscalationPhase;
 }
 
 export type EmergencyCallNoChange =
@@ -305,6 +310,10 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     if (CLOSED.includes(incident.status) && (incident.status !== "RESOLVED" || request.isClosedAllowed !== true)) {
       logger.info("닫힌 사건이라 119를 접수하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger, status: incident.status });
       return { kind: "NO_CHANGE", reason: "CLOSED" };
+    }
+    if (request.expectedPhase !== undefined && incident.timerPhase !== request.expectedPhase) {
+      logger.info("다음 동작이 바뀌어 119를 접수하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger, timerPhase: incident.timerPhase });
+      return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
     }
     const now = await dbNow(tx);
     const [existing] = await tx.select({ id: emergencyCalls.id }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incident.id)).limit(1);

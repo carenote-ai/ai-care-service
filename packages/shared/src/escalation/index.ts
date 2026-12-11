@@ -62,3 +62,30 @@ export {
   type AlertTimerConfig,
   type EscalationTimerInput,
 } from "./timers.js";
+export { createCallRetryHandlers, type CallRetryHandlerDeps } from "./call-retry.js";
+export { lateMsOf, withResumeRules, type ResumeRulesDeps } from "./resume-rules.js";
+export {
+  findDueIncidents,
+  startEscalationSweep,
+  sweepDueIncidents,
+  type EscalationSweepDeps,
+  type EscalationSweeper,
+  type EscalationSweepResult,
+} from "./sweep.js";
+export {
+  confirmIncidentState,
+  createUnobservedHandlers,
+  enterUnobserved,
+  isObservedAgain,
+  isUnobserved,
+  releaseUnobserved,
+  runUnobservedCheck,
+  startUnobservedDetector,
+  UNOBSERVED_FROM_PHASES,
+  type ReportUnobserved,
+  type StateConfirmationResult,
+  type UnobservedCheckDeps,
+  type UnobservedCheckResult,
+  type UnobservedConfig,
+  type UnobservedTransition,
+} from "./unobserved.js";

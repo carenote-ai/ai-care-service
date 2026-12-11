@@ -44,6 +44,10 @@ common:
     recovery_hold_sec: 5 # 앉음·서 있음이 이 시간 이상이면 회복
     recovery_renotice_min: 10 # 회복 통보 뒤 다시 알리고 2차에게 일반 알림을 보내는 시간
     sweep_interval_sec: 30 # 기한 지난 사건 점검 주기
+    sweep_batch_size: 100 # 주기 점검이 한 번에 가져오는 사건 수 (#107)
+    sweep_max_batches: 10 # 주기 점검 한 번에 가져오는 묶음 수 상한. 넘으면 다음 점검이 이어서 함 (#107)
+    resume_limit_hour: 24 # 감지된 지 이만큼 지난 사건은 늦어져도 자동으로 잇지 않고 알림만 보냄 (F-ESC-08 4번)
+    call_retry_safety_sec: 30 # 119 접수를 다시 시도한 뒤 다음 시도까지의 여유. 긴급 큐 가시성과 같음 (#107)
     stale_message_min: 10 # 이보다 늦은 체인 메시지는 다음 단계로 넘기지 않고 멈춘 단계의 알림을 다시 보냄 (119에서 빼지 않음)
     fcm_timeout_sec: 5 # FCM 요청 제한시간. 긴급 큐 가시성 30초의 전제
     mock119_timeout_sec: 5 # 모의 119(Discord) 호출 제한시간 (G-15)
@@ -52,6 +56,8 @@ common:
     unobserved_confirm_sec: 30 # 낙상 뒤 좌표 없음이 이만큼 이어지면 "상태를 볼 수 없음"
     unobserved_action_sec: 60 # "상태를 볼 수 없음" 알림 뒤 119까지 기다리는 시간
     unobserved_release_sec: 10 # 좌표가 이만큼 다시 들어오면 정상 체인으로 돌아감
+    unobserved_check_interval_sec: 5 # 좌표 끊김·풀림을 보는 주기. 30초·10초 기준을 몇 초 안에 잡으려는 값 (#129)
+    unobserved_frame_gap_sec: 2 # 프레임 사이가 이보다 길게 끊기면 좌표가 이어서 들어오는 시작을 새로 잡음. 전송 5fps의 10프레임 (#129)
     call_hold_wait_min: 5 # 119 보류에서 1·2차 동시 알림 뒤 재확인까지 기다리는 시간
     emergency_call_max_per_day: 5 # 대상자 한 명의 하루 자동 신고 상한 (보안 SR-12)
     system_call_window_min: 10 # 시스템 전체 자동 신고 상한을 세는 시간

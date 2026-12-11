@@ -243,7 +243,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
           seq,
           receivedAtMs: t,
         },
-        { recoveryHoldSec: config.alert.recovery_hold_sec },
+        { recoveryHoldSec: config.alert.recovery_hold_sec, frameGapSec: config.alert.unobserved_frame_gap_sec },
       );
     }
   }
