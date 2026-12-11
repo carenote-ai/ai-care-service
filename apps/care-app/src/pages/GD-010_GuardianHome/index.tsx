@@ -44,16 +44,20 @@ export function GuardianHome() {
           ) : null}
 
           {items.map((item) => (
-            <Card key={item.id} title={item.name} titleAs="h2">
+            <Card
+              key={item.id}
+              title={item.name}
+              titleAs="h2"
+              aside={
+                <Badge tone={item.condition === "CHECK_NEEDED" ? "danger" : "information"}>
+                  {item.condition === "CHECK_NEEDED" ? "확인 필요" : "정상"}
+                </Badge>
+              }
+            >
               <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Badge tone={item.condition === "CHECK_NEEDED" ? "danger" : "information"}>
-                    {item.condition === "CHECK_NEEDED" ? "확인 필요" : "정상"}
-                  </Badge>
-                  <span className="text-meta text-fg-subtle">
-                    {item.lastReportDeliveredAt ? `최근 보고서 ${formatKstDate(item.lastReportDeliveredAt)}` : "아직 받은 보고서가 없습니다"}
-                  </span>
-                </div>
+                <span className="text-meta text-fg-subtle">
+                  {item.lastReportDeliveredAt ? `최근 보고서 ${formatKstDate(item.lastReportDeliveredAt)}` : "아직 받은 보고서가 없습니다"}
+                </span>
                 {item.phone ? (
                   <ButtonLink block variant="secondary" href={`tel:${item.phone}`} aria-label={`${item.name} 님께 전화 걸기`}>
                     전화 걸기
@@ -68,13 +72,16 @@ export function GuardianHome() {
           </Card>
 
           <Card title="기관 연락처" titleAs="h2">
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col gap-3">
               {distinctAgencies(items).map((agency) => (
-                <li key={`${agency.name}${agency.phone}`} className="flex flex-col gap-1">
-                  <span className="font-bold text-fg-strong">{agency.name}</span>
-                  <a className="text-fg-primary underline" href={`tel:${agency.phone}`}>
-                    {agency.phone}
-                  </a>
+                <li key={`${agency.name}${agency.phone}`} className="flex items-center justify-between gap-3">
+                  <div className="flex flex-col gap-1">
+                    <span className="font-bold text-fg-strong">{agency.name}</span>
+                    <span className="text-meta text-fg-subtle">{agency.phone}</span>
+                  </div>
+                  <ButtonLink size="small" variant="secondary" href={`tel:${agency.phone}`} aria-label={`${agency.name}에 전화 걸기`}>
+                    전화
+                  </ButtonLink>
                 </li>
               ))}
             </ul>
