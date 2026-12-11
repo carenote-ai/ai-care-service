@@ -80,7 +80,7 @@ ai-care-deploy/
 
 | 앱 | 차트 (버전) | 네임스페이스 | wave | 핵심 값 (근거) |
 |---|---|---|---|---|
-| ArgoCD | `argo/argo-cd` `10.20.4` (v3.6.4) | `argocd` | Terraform | dex·notifications·applicationSet 끔(메모리). 웹 화면은 `argocd.carenote-ai.cloud`(공유 ALB, 허용 IP만, 12/11), CLI는 `port-forward`. 자동 동기화 + prune + selfHeal |
+| ArgoCD | `argo/argo-cd` `10.20.4` (v3.6.4) | `argocd` | Terraform | dex·notifications·applicationSet 끔(메모리). 웹 화면은 `argocd.carenote-ai.cloud`(공유 ALB, 허용 IP만, 12/11). Ingress와 허용 IP는 ai-care-deploy `argocd-ingress` 앱이 관리. CLI는 `port-forward`. 자동 동기화 + prune + selfHeal |
 | 루트 앱 | `argo/argocd-apps` (버전은 구현 시 고정) | `argocd` | Terraform | `root/eks` 경로, 대상 리비전 `main` |
 | namespaces | 매니페스트 | - | -1 | `app`·`llm`·`media`·`monitoring`·`platform`·`ml` + LimitRange(3.19). `argocd`는 Terraform(Helm)이 만듦(여기 두면 밤 삭제 때 ArgoCD 자신이 지워짐). `security`는 보안팀 요청 시 |
 | cert-manager | `jetstack/cert-manager` `v1.21.3` | `platform` | 0 | `crds.enabled: true`. 리소스는 LimitRange 기본값. LB Controller 웹훅 인증서 발급·갱신(12/7) |
