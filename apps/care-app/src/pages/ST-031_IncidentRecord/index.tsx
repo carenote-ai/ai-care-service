@@ -59,7 +59,7 @@ export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction,
   return (
     <AppFrame title="사건 기록" onBack={onBack}>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="gray" appearance="solid" size="large">
+        <Badge tone="gray" size="large">
           {TYPE_LABEL[view.type]}
         </Badge>
         <Badge tone="information" size="large">

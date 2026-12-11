@@ -90,11 +90,11 @@ export function Login() {
           {busy ? "로그인 중" : "로그인"}
         </Button>
         <p className="text-meta text-fg-subtle">비밀번호를 잊었으면 기관 관리자에게 문의하세요.</p>
-        <nav className="flex flex-col gap-2 text-body" aria-label="가입">
-          <Link className="text-fg-primary underline" to={ROUTES.signupCareWorker}>
+        <nav className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-body" aria-label="가입">
+          <Link className="font-bold text-fg-primary no-underline" to={ROUTES.signupCareWorker}>
             담당자 가입
           </Link>
-          <Link className="text-fg-primary underline" to={ROUTES.signupGuardian}>
+          <Link className="font-bold text-fg-primary no-underline" to={ROUTES.signupGuardian}>
             보호자 가입(초대 코드)
           </Link>
         </nav>

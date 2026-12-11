@@ -1,4 +1,4 @@
-import { Button, Card, ConfirmDialog } from "@ai-care/ui";
+import { Button, Card, ConfirmDialog, Icon } from "@ai-care/ui";
 import type { Role } from "@ai-care/contracts";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -57,9 +57,12 @@ export function MyInfo() {
           <Row label="앱 버전">{APP_VERSION}</Row>
         </dl>
       </Card>
-      <Link className="text-fg-primary underline" to={ROUTES.terms}>
-        약관 보기
-      </Link>
+      <Card>
+        <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.terms}>
+          <span>약관 보기</span>
+          <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+        </Link>
+      </Card>
       <Button
         variant="secondary"
         block
