@@ -41,8 +41,10 @@ import { dbNow } from "./timers.js";
 export type DlqHandledReason =
   /** 1차 발송 실패로 2차로 넘김 */
   | "ADVANCED_TO_SECOND"
-  /** 2차 발송 실패로 119 접수 공통 함수를 불렀고 사건이 바뀜(접수, 접수 실패 뒤 재시도 대기, 보류 포함) */
+  /** 2차 발송 실패로 119 접수 공통 함수를 불러 사건이 119로 넘어감(접수 실패 뒤 재시도 대기 포함) */
   | "ESCALATED_119"
+  /** 2차 발송 실패였지만 접수 함수의 1단계(점수 불일치·하루 상한)가 119 보류로 돌림. 보류 알림은 게이트가 따로 보냄 */
+  | "CALL_HELD"
   /** 사건이 이미 다음 단계로 갔거나 끝나 넘기지 않음 */
   | "ALREADY_ADVANCED"
   /** 만든 지 `alert.stale_message_min` 넘은 단계 발송이라 넘기지 않음 */
@@ -232,7 +234,8 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
     incidentId: decision.incidentId,
     result: result.kind === "NO_CHANGE" ? result.reason : result.kind,
   });
-  return { kind: "HANDLED", reason: isChanged ? "ESCALATED_119" : "ALREADY_ADVANCED" };
+  const reason: DlqHandledReason = !isChanged ? "ALREADY_ADVANCED" : result.kind === "NO_CHANGE" ? "CALL_HELD" : "ESCALATED_119";
+  return { kind: "HANDLED", reason };
 }
 
 /** 타이머: 긴급 큐에 한 번 다시 넣습니다. 다시 DLQ로 오면(키가 이미 있음) 알리고 주기 점검에 맡깁니다. */
