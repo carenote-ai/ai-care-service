@@ -72,3 +72,20 @@ export {
   type EscalationSweeper,
   type EscalationSweepResult,
 } from "./sweep.js";
+export {
+  confirmIncidentState,
+  createUnobservedHandlers,
+  enterUnobserved,
+  isObservedAgain,
+  isUnobserved,
+  releaseUnobserved,
+  runUnobservedCheck,
+  startUnobservedDetector,
+  UNOBSERVED_FROM_PHASES,
+  type ReportUnobserved,
+  type StateConfirmationResult,
+  type UnobservedCheckDeps,
+  type UnobservedCheckResult,
+  type UnobservedConfig,
+  type UnobservedTransition,
+} from "./unobserved.js";

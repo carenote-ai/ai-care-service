@@ -164,7 +164,7 @@ export function createRecheckService(deps: RecheckDeps) {
           receivedAtMs,
         };
         await storeLatestFrame(redis, input);
-        await recordFrameForJudgment(redis, input, { recoveryHoldSec: config.alert.recovery_hold_sec });
+        await recordFrameForJudgment(redis, input, { recoveryHoldSec: config.alert.recovery_hold_sec, frameGapSec: config.alert.unobserved_frame_gap_sec });
       };
 
       if (!isRecheckActive) {

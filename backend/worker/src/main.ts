@@ -19,7 +19,9 @@ import {
   createRecordingDevicePush,
   createStepTimeoutHandlers,
   createTimerScheduleFailureHook,
+  createUnobservedHandlers,
   startEscalationSweep,
+  startUnobservedDetector,
   withResumeRules,
 } from "@ai-care/shared/escalation";
 import { startOfflineDetector } from "@ai-care/shared/devices";
@@ -163,13 +165,22 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     }
     await emergencyCall.retryAcceptance(queue.outbox, { incidentId });
   };
+  // "상태를 볼 수 없음" 마감의 119(#129, 사유 `UNOBSERVED`). 재확인 없이 접수 공통 함수로 넘깁니다(하루·시스템 상한은 게이트가 셈).
+  const reportUnobserved = async (incident: { id: string }): Promise<void> => {
+    if (!emergencyCall) {
+      logger.error("상태를 볼 수 없음 마감이지만 119 접수 함수가 켜져 있지 않아 마감 시각과 주기 점검에 맡김", { incidentId: incident.id });
+      return;
+    }
+    // 커밋한 뒤 좌표가 다시 들어와 풀렸으면 접수하지 않습니다(다음 동작이 아직 `UNOBSERVED`일 때만).
+    await emergencyCall.report(queue.outbox, { incidentId: incident.id, trigger: "UNOBSERVED", expectedPhase: "UNOBSERVED" });
+  };
 
   // 재확인 요청(#105): 감지 기기에 `RECHECK_REQUEST`(서버 사이 전달 채널 → 기기가 붙은 API 서버), 끊긴 기기에는 FCM `CHECK_STATE`.
   // 감지 폰 FCM 발송(#98)이 없어 `CHECK_STATE`는 기록 발송기에 남기는 데까지 합니다. #98이 생기면 이 자리를 바꿉니다.
   const recheckRequester = createRecheckRequester({ db: queue.db, redis, push: createRecordingDevicePush(logger), config, logger });
 
   // 단계별 처리기 등록표(#103). 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다:
-  // `UNOBSERVED`(#129), `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
+  // `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
   // 늦어진 사건 규칙(#107 `withResumeRules`: 10분 넘게 늦으면 멈춘 단계를 다시, 24시간 넘은 사건은 잇지 않음)을 모든 처리기에 씌웁니다.
   const phaseRegistry = withResumeRules(
     createEscalationPhaseRegistry(
@@ -186,6 +197,8 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
       }),
       // `CALL_RETRY`(#107): 119로 넘어갔지만 접수 결과가 없는 사건은 접수만 다시 시도합니다.
       createCallRetryHandlers({ alert: config.alert, retryAcceptance }),
+      // `UNOBSERVED`(#129): 마감까지 조치·풀림이 없으면 재확인 없이 119(사유 `UNOBSERVED`).
+      createUnobservedHandlers({ alert: config.alert, logger, reportUnobserved }),
     ),
     { alert: config.alert, logger, sendOpsAlert },
   );
@@ -234,8 +247,21 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     intervalSec: config.alert.sweep_interval_sec,
   });
 
+  // "상태를 볼 수 없음"(#129). 진행 중 낙상 사건의 카메라 좌표가 `alert.unobserved_confirm_sec` 동안 없으면 1·2차에게 동시에 알리고,
+  // 좌표가 `alert.unobserved_release_sec` 이상 다시 들어오면 2차 조치 대기로 돌립니다. 켜진 직후 `device.offline_threshold_sec` 동안은 들어가지 않습니다(F-ESC-08 1번).
+  const unobservedDetector = startUnobservedDetector({
+    db: queue.db,
+    outbox: queue.outbox,
+    redis,
+    alert: config.alert,
+    logger,
+    isWithinGrace: () => isWithinStartupGrace(config.device.offline_threshold_sec),
+    notifyIncidentUpdated,
+  });
+
   return {
     async stopBeforeReport() {
+      await unobservedDetector.stop();
       await sweeper.stop();
       await offlineDetector.stop();
       await consumer.stop();

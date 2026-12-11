@@ -56,6 +56,8 @@ common:
     unobserved_confirm_sec: 30 # 낙상 뒤 좌표 없음이 이만큼 이어지면 "상태를 볼 수 없음"
     unobserved_action_sec: 60 # "상태를 볼 수 없음" 알림 뒤 119까지 기다리는 시간
     unobserved_release_sec: 10 # 좌표가 이만큼 다시 들어오면 정상 체인으로 돌아감
+    unobserved_check_interval_sec: 5 # 좌표 끊김·풀림을 보는 주기. 30초·10초 기준을 몇 초 안에 잡으려는 값 (#129)
+    unobserved_frame_gap_sec: 2 # 프레임 사이가 이보다 길게 끊기면 좌표가 이어서 들어오는 시작을 새로 잡음. 전송 5fps의 10프레임 (#129)
     call_hold_wait_min: 5 # 119 보류에서 1·2차 동시 알림 뒤 재확인까지 기다리는 시간
     emergency_call_max_per_day: 5 # 대상자 한 명의 하루 자동 신고 상한 (보안 SR-12)
     system_call_window_min: 10 # 시스템 전체 자동 신고 상한을 세는 시간

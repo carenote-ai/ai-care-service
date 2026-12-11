@@ -1,6 +1,7 @@
 // 사건 조회 API의 요청·응답 형식 (명세 03 F-INC-02·F-INC-05, 06장 3-4, 이슈 #130).
 // `GET /incidents`(목록), `GET /incidents/{incidentId}`(상세), `GET /incidents/{incidentId}/clips`(직전 10초 좌표),
-// `POST /incidents/{incidentId}/contact-view-extensions`(조치 뒤 열람 연장), `POST /incidents/{incidentId}/actions`(조치 기록, F-INC-03, 이슈 #108).
+// `POST /incidents/{incidentId}/contact-view-extensions`(조치 뒤 열람 연장), `POST /incidents/{incidentId}/actions`(조치 기록, F-INC-03, 이슈 #108),
+// `POST /incidents/{incidentId}/state-confirmations`("상태 확인됨", F-ESC-10, 이슈 #129).
 // 응답 스키마는 `{ data, meta }`의 `data` 부분입니다(규약 5-3).
 //
 // 필드 이름은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `IncidentDetail`·`IncidentListItem`·`IncidentListQuery`)을 그대로 옮겼습니다.
@@ -292,6 +293,24 @@ export const ContactViewExtensionResponse = z.looseObject({
   extendCount: z.number().int().positive(),
 });
 export type ContactViewExtensionResponse = z.infer<typeof ContactViewExtensionResponse>;
+
+// ── "상태 확인됨" `POST /incidents/{incidentId}/state-confirmations` (F-ESC-10 4번, 이슈 #129) ──
+
+/**
+ * 요청은 본문이 없습니다. 1·2차 담당자가 "상태를 볼 수 없음"(다음 동작 `UNOBSERVED`)인 사건에서 누르면 사건을 `RECOVERY_PENDING`으로 바꿔 체인을 멈춥니다(회복 통보 없음, G-58).
+ * 이미 풀렸거나(좌표가 다시 들어옴·다른 담당자가 먼저 누름) "상태를 볼 수 없음"이 아닌 진행 중 사건이면 바꾸지 않고 `isConfirmed: false`와 지금 상태를 돌려줍니다.
+ * 끝난 사건은 409 `INCIDENT_ALREADY_CLOSED`, 이 대상자의 1·2차가 아니면 403 `INCIDENT_ACTION_NOT_ALLOWED`입니다.
+ * 응답은 조치 응답(`ActionResponse`)처럼 사건 ID와 처리한 뒤의 사건 상태를 줍니다(12/11 팀 확인. 명세 06장에 없어 `[제안]`).
+ * 바꿨으면 감사 로그 `INCIDENT_STATE_CONFIRMED`를 남깁니다.
+ */
+export const StateConfirmationResponse = z.looseObject({
+  incidentId: Uuid,
+  /** 이 요청으로 "상태를 볼 수 없음"을 풀었는지 */
+  isConfirmed: z.boolean(),
+  /** 요청을 처리한 뒤 사건 상태 */
+  status: IncidentStatus,
+});
+export type StateConfirmationResponse = z.infer<typeof StateConfirmationResponse>;
 
 // ── 조치 기록 `POST /incidents/{incidentId}/actions` (F-INC-03, 06장 3-2) ──
 
