@@ -1,0 +1,254 @@
+/* 생성물입니다. 직접 고치지 마세요. 원본의 `@media (max-width: 767px)` 규칙을 옮겨 적은 것 (`pnpm tokens:build`). */
+@media (min-width: 768px) {
+.krds-badge:not(.dot):not(.number) {
+    padding: var(--krds-padding-1) var(--krds-padding-3);
+    font-size: var(--krds-mobile-font-size-body-xsmall);
+  }
+  .krds-btn {
+    --krds-button--padding-x-medium: var(--krds-padding-8);
+    --krds-button--padding-x-small: var(--krds-padding-6);
+    --krds-button--padding-x-xsmall: var(--krds-padding-5);
+    --krds-button--mobile-font-size-xsmall: var(--krds-mobile-font-size-label-xsmall);
+    font-weight: var(--krds-font-weight-bold);
+  }
+  .krds-btn.text {
+    font-weight: var(--krds-font-weight-regular);
+  }
+  .krds-btn:not(.icon):not(.text) {
+    border-radius: var(--krds-radius-medium3);
+  }
+:root {
+    --cn-fs-title: var(--krds-mobile-font-size-heading-xsmall);
+    --cn-fs-heading: var(--krds-mobile-font-size-heading-xsmall);
+    --cn-fs-body: var(--krds-mobile-font-size-body-small);
+    --cn-fs-meta: var(--krds-mobile-font-size-body-xsmall);
+    --cn-fs-label: var(--krds-mobile-font-size-label-small);
+    --cn-fs-tab: var(--krds-mobile-font-size-label-xsmall);
+    --cn-fs-big: var(--krds-mobile-font-size-heading-medium);
+    --cn-fs-huge: var(--krds-mobile-font-size-display-small);
+  }
+:root,
+  .krds-btn,
+  .krds-input,
+  .krds-form-chip {
+    --krds-button--size-height-xlarge: var(--krds-size-height-8);
+    --krds-button--size-height-large: var(--krds-size-height-7);
+    --krds-button--size-height-medium: var(--krds-size-height-6);
+    --krds-button--size-height-small: var(--krds-size-height-5);
+    --krds-button--mobile-font-size-xlarge: var(--krds-mobile-font-size-label-small);
+    --krds-button--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
+    --krds-button--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-button--mobile-font-size-small: var(--krds-mobile-font-size-label-small);
+    --krds-input--size-height-large: var(--krds-size-height-7);
+    --krds-input--size-height-medium: var(--krds-size-height-7);
+    --krds-input--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
+    --krds-input--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-input--radius-large: var(--krds-radius-medium3);
+    --krds-input--radius-medium: var(--krds-radius-medium3);
+    --krds-form-chip--size-height-large: var(--krds-size-height-6);
+    --krds-form-chip--size-height-medium: var(--krds-size-height-6);
+    --krds-form-chip--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
+    --krds-form-chip--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+  }
+  :root {
+    --cn-card-radius: var(--krds-number-7);
+    --cn-card-pad-x: var(--krds-padding-6);
+  }
+  :root:not([data-krds-mode="high-contrast"]) {
+    --cn-page: var(--cn-page-gray);
+    --cn-card-border: transparent;
+    --cn-elev: none;
+  }
+  /* 2단계: 선 대신 면으로 구분합니다. 보조 버튼은 옅은 색 채움, 셋째 버튼은 회색 채움, 입력은 회색 채움에 옅은 테두리(고르면 KRDS의 primary 테두리 그대로). */
+  :root:not([data-krds-mode="high-contrast"]) .krds-btn {
+    --krds-button--color-secondary-border: transparent;
+    --krds-button--color-tertiary-border: transparent;
+    --krds-button--color-tertiary-fill: var(--cn-track);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-input {
+    --krds-input--color-border: var(--cn-border);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-chip {
+    --krds-form-chip--color-border: var(--cn-border-strong);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-alert {
+    border-color: transparent;
+    border-radius: var(--krds-radius-medium3);
+  }
+  /* 화면 제목 줄: 높이 56px, 회색 바탕 위에서는 아래 선 없이 */
+  .cn-appbar {
+    min-height: var(--krds-size-height-8);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-appbar {
+    border-bottom-color: transparent;
+  }
+  /* 확인 창(전체 화면 창 제외): 모서리 20px, 제목 19px, 본문 15px, 버튼은 같은 너비로 나란히 48px */
+  .krds-modal:not([data-type="full"]) .modal-content {
+    border-radius: var(--krds-number-8);
+  }
+  .krds-modal:not([data-type="full"]) .modal-header {
+    padding-top: var(--krds-padding-8);
+    border-radius: var(--krds-number-8) var(--krds-number-8) 0 0;
+  }
+  .krds-modal:not([data-type="full"]) .modal-header .modal-title {
+    font-size: var(--krds-mobile-font-size-heading-small);
+  }
+  .krds-modal:not([data-type="full"]) .modal-conts {
+    padding-top: var(--krds-padding-3);
+    font-size: var(--cn-fs-body);
+  }
+  .krds-modal:not([data-type="full"]) .modal-btn .krds-btn {
+    flex: 1;
+    min-height: var(--krds-size-height-7);
+  }
+  /* 4단계: 빨강은 넓은 면이 아니라 글자·가는 막대·긴급 버튼에만 씁니다.
+   * 사건 카드는 흰 카드에 제목과 남은 시간만 상태 색으로, 남은 시간 막대는 4px로 둡니다. 선명한 화면은 KRDS 그대로입니다. */
+  .cn-timer-track {
+    height: var(--krds-number-3);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident,
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.danger,
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.warning,
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.success {
+    background: var(--cn-surface);
+    border-color: transparent;
+    border-left-width: var(--cn-line);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.danger .cn-incident-title {
+    color: var(--cn-danger-fg);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.warning .cn-incident-title {
+    color: var(--cn-warning-fg);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.success .cn-incident-title {
+    color: var(--cn-success-fg);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-media {
+    border-color: transparent;
+    background: var(--cn-track);
+  }
+  /* 아래 조치 버튼 줄: 버튼 48px, 그림자 없이 위 선만 */
+  .cn-actions .krds-btn {
+    min-height: var(--krds-size-height-7);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-actions {
+    box-shadow: none;
+    border-top-color: var(--cn-divider);
+  }
+  /* 고르는 칸·체크 상자·탭도 입력과 같은 밀도로 (가입·약관 화면에서 발견) */
+  :root,
+  .krds-form-select,
+  .krds-form-check,
+  .krds-tab-area,
+  .krds-tab-area .tab {
+    --krds-form-select--size-height-large: var(--krds-size-height-7);
+    --krds-form-select--size-height-medium: var(--krds-size-height-7);
+    --krds-form-select--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
+    --krds-form-select--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-form-select--radius-large: var(--krds-radius-medium3);
+    --krds-form-select--radius-medium: var(--krds-radius-medium3);
+    --krds-form-check--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
+    --krds-form-check--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-tab--button-mobile-font-size: var(--krds-mobile-font-size-label-small);
+    --krds-tab--full-button-mobile-font-size: var(--krds-mobile-font-size-label-small);
+    --krds-tab--full-button-size-height: var(--krds-size-height-7);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-select {
+    --krds-form-select--color-border: var(--cn-border);
+  }
+  /* 고른 탭은 KRDS의 남색 대신 primary */
+  :root:not([data-krds-mode="high-contrast"]) .krds-tab-area,
+  :root:not([data-krds-mode="high-contrast"]) .krds-tab-area .tab {
+    --krds-tab--line-button-color-text-active: var(--cn-fg-primary);
+    --krds-tab--line-button-color-line-active: var(--cn-fg-primary);
+  }
+  /* 입력의 회색 채움은 흰 카드·창 안에서만. 회색 바탕 위에 바로 놓인 입력은 흰 채움 */
+  :root:not([data-krds-mode="high-contrast"]) .krds-input {
+    --krds-input--color-surface: var(--cn-surface);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-card .krds-input,
+  :root:not([data-krds-mode="high-contrast"]) .krds-modal .krds-input {
+    --krds-input--color-surface: var(--cn-surface-gray);
+  }
+/* 굵은 글자를 700에서 600으로. Pretendard는 가변 글꼴이라 600을 그릴 수 있습니다 */
+  :root {
+    --krds-font-weight-bold: 500;
+    --font-weight-bold: 500;
+  }
+  strong,
+  b {
+    font-weight: 500;
+  }
+  /* 제목만 600. 참고 앱: 카드 제목 16px 600, 제목 줄 16px 500, 항목 이름·버튼 15px 500, 본문 14px, 보조 12~13px */
+  .cn-card-title {
+    font-size: var(--krds-number-8);
+    font-weight: 600;
+  }
+  .cn-appbar-title {
+    font-size: var(--krds-number-8);
+  }
+  :root:not([data-cn-text="large"]) {
+    --cn-fs-body: calc(var(--krds-number-7) + var(--krds-number-2));
+  }
+  /* 보조 글자색을 한 단계 옅게(gray-70 → gray-60, 흰 바탕 대비 6:1 이상) */
+  :root:not([data-krds-mode="high-contrast"]) {
+    --cn-fg-subtle: var(--krds-color-light-gray-60);
+  }
+  /* 제목 줄: 바탕과 같은 색, 제목 가운데, 뒤로 가기 누르는 자리 40px */
+  :root:not([data-krds-mode="high-contrast"]) .cn-appbar {
+    background: var(--cn-page);
+  }
+  .cn-appbar {
+    position: relative;
+    justify-content: center;
+  }
+  .cn-appbar-title {
+    flex: none;
+    max-width: calc(100% - var(--krds-size-height-9) * 2);
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cn-appbar .krds-btn.icon {
+    position: absolute;
+    left: var(--krds-padding-3);
+    top: 50%;
+    width: var(--krds-size-height-6);
+    height: var(--krds-size-height-6);
+    min-width: var(--krds-size-height-6);
+    margin: 0;
+    transform: translateY(-50%);
+  }
+  /* 칩: 테두리 없이 회색 채움, 고르면 primary 채움에 흰 글자 */
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-chip {
+    --krds-form-chip--color-border: transparent;
+    --krds-form-chip--color-action: var(--cn-track);
+    --krds-form-chip--color-border-checked: transparent;
+    --krds-form-chip--color-action-checked: var(--cn-primary);
+    --krds-form-chip--color-text-checked: var(--krds-light-color-text-inverse-static);
+    --krds-form-chip--color-check-checked: var(--krds-light-color-text-inverse-static);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-chip input:checked ~ .krds-form-chip-outline {
+    background-color: var(--cn-primary);
+    border-color: transparent;
+    color: var(--krds-light-color-text-inverse-static);
+  }
+  .chip-wrap {
+    justify-content: flex-start;
+  }
+  .cn-appbar .krds-btn.icon .svg-icon {
+    width: var(--krds-number-9);
+    height: var(--krds-number-9);
+  }
+  /* 입력·고르는 칸: 테두리 없이 채움만. 회색 바탕 위는 흰색, 흰 카드·창 안은 옅은 회색 */
+  :root:not([data-krds-mode="high-contrast"]) .krds-input,
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-select {
+    --krds-input--color-border: transparent;
+    --krds-form-select--color-border: transparent;
+  }
+.krds-badge:not(.dot):not(.number),
+  .cn-incident-badge {
+    border-radius: var(--krds-radius-medium1);
+  }
+}
