@@ -20,21 +20,16 @@ import { enqueueEscalationTimer, readTimerDueAt, STEP_STATUS } from "./timers.js
 //   다음 단계로 건너뛰지 않으므로 2단계가 30분 늦어도 재확인 없이 119로 가지 않습니다(F-ESC-08 3번).
 // - 그보다 늦음, 다른 다음 동작(재확인·119 보류 등): 처리기를 그대로 부릅니다. 그 처리기들은 119 전에 항상 재확인을 거칩니다.
 // - 늦게 이어 간 사건에는 사건 이력 `RESUMED`를 남깁니다(사건 상세의 `resumedAt`, 통계의 이어 간 사건 수).
-// - 늦음이 `alert.stale_message_min`을 넘고 사건이 감지된 지 `INCIDENT_RESUME_LIMIT_HOUR`시간이 넘었으면 잇지 않습니다(F-ESC-08 4번):
+// - 늦음이 `alert.stale_message_min`을 넘고 사건이 감지된 지 `alert.resume_limit_hour`(24)시간이 넘었으면 잇지 않습니다(F-ESC-08 4번):
 //   다음 동작과 마감을 비워 점검이 다시 잡지 않게 하고, 1·2차 담당자에게 `INCIDENT_NOT_RESUMED`, 운영에 `INCIDENT_STALE_24H`를 한 번 보냅니다.
 //   사건 상태는 바꾸지 않습니다(`EXPIRED`를 쓰지 않음, F-ESC-08 7번).
 // - 접수만 다시 하는 `CALL_RETRY`는 늦어도 그대로 부릅니다. 119 접수 자체는 막지 않습니다(F-ESC-08 3번).
 //
 // "먼저 지금 상태를 봅니다"(F-ESC-08 1번: 회복이면 회복 확인 대기, 좌표가 없으면 상태를 볼 수 없음)는 그 단계를 만드는 #109·#129가 더합니다.
 
-/**
- * 잇지 않는 사건의 나이(시간). 명세 F-ESC-08 4번 "24시간이 넘은 사건", 감지 앱이 이벤트를 보관하는 한도와 같습니다.
- * 설정 키가 없어 코드에 두었습니다. 키를 만들지는 #107 PR 본문에서 확인합니다.
- */
-export const INCIDENT_RESUME_LIMIT_HOUR = 24;
-
 export interface ResumeRulesDeps {
-  alert: Pick<DetectionConfig["alert"], "read_timeout_sec" | "stale_message_min">;
+  /** `resume_limit_hour`: 잇지 않는 사건의 나이(시간). 명세 F-ESC-08 4번 "24시간이 넘은 사건", 감지 앱이 이벤트를 보관하는 한도와 같습니다. */
+  alert: Pick<DetectionConfig["alert"], "read_timeout_sec" | "stale_message_min" | "resume_limit_hour">;
   logger: Logger;
   /** 24시간이 넘은 사건을 운영에 알립니다(#80). 커밋한 뒤에 부릅니다. */
   sendOpsAlert: SendOpsAlert;
@@ -66,7 +61,7 @@ async function runWithResumeRules(phase: EscalationPhase, handler: EscalationPha
   if (!isStale || ALWAYS_RUN_PHASES.includes(phase)) {
     return handler(input);
   }
-  if (now.getTime() - incident.detectedAt.getTime() > INCIDENT_RESUME_LIMIT_HOUR * 60 * 60 * 1000) {
+  if (now.getTime() - incident.detectedAt.getTime() > deps.alert.resume_limit_hour * 60 * 60 * 1000) {
     return stopTooOldIncident(input, phase, deps);
   }
   const lateBySec = Math.floor(lateMs / 1000);

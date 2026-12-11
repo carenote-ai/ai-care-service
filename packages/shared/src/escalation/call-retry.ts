@@ -1,6 +1,7 @@
 import type { Step } from "@ai-care/contracts";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { emergencyCalls, incidents } from "../db/schema/index.js";
+import type { DetectionConfig } from "../config/schema.js";
 import type { EscalationPhaseRegistry, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { secondsAfter } from "./timers.js";
 
@@ -12,10 +13,9 @@ import { secondsAfter } from "./timers.js";
 // 접수가 아무것도 바꾸지 못해도(119 접수 함수가 꺼짐, 다른 곳이 호출 중) 같은 사건을 점검마다 붙잡지 않게, 부르기 전에 안전 마감을 미룹니다.
 // 이미 접수된 기록이면 다음 동작을 비우고 끝냅니다.
 
-/** 접수를 다시 시도한 뒤 다음 시도까지의 여유(초). 큐 가시성(`EMERGENCY_QUEUE_VISIBILITY_SEC`)과 같게 둡니다. 설정 키가 없어 상수로 둡니다. */
-export const CALL_RETRY_SAFETY_SEC = 30;
-
 export interface CallRetryHandlerDeps {
+  /** `call_retry_safety_sec`: 접수를 다시 시도한 뒤 다음 시도까지의 여유(초). 큐 가시성(`EMERGENCY_QUEUE_VISIBILITY_SEC`)과 같게 둡니다. */
+  alert: Pick<DetectionConfig["alert"], "call_retry_safety_sec">;
   /** #104 `EmergencyCall.retryAcceptance`. 119 접수 함수가 켜져 있지 않으면 아무것도 하지 않는 함수를 넘깁니다. */
   retryAcceptance: (incidentId: string) => Promise<unknown>;
 }
@@ -36,7 +36,7 @@ export function createCallRetryHandlers(deps: CallRetryHandlerDeps): EscalationP
         await ctx.tx.update(incidents).set({ timerPhase: null, timerDueAt: null }).where(onlyRetry);
         return { kind: "NO_CHANGE", reason: "ALREADY_ACCEPTED" };
       }
-      await ctx.tx.update(incidents).set({ timerDueAt: secondsAfter(now, CALL_RETRY_SAFETY_SEC) }).where(onlyRetry);
+      await ctx.tx.update(incidents).set({ timerDueAt: secondsAfter(now, deps.alert.call_retry_safety_sec) }).where(onlyRetry);
       return {
         kind: "ADVANCED",
         change: {

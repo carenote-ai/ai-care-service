@@ -13,7 +13,7 @@ import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../qu
 import { createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createCallRetryHandlers } from "./call-retry.js";
 import { createEscalationPhaseRegistry, type EscalationPhaseRegistry } from "./phase-registry.js";
-import { INCIDENT_RESUME_LIMIT_HOUR, withResumeRules } from "./resume-rules.js";
+import { withResumeRules } from "./resume-rules.js";
 import { createStepTimeoutHandlers } from "./step-timeout.js";
 import { findDueIncidents, startEscalationSweep, sweepDueIncidents, type EscalationSweepDeps } from "./sweep.js";
 import { readTimerDueAt } from "./timers.js";
@@ -51,12 +51,12 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
     withResumeRules(
       createEscalationPhaseRegistry(
         createStepTimeoutHandlers({ alert: config.alert, logger }),
-        createCallRetryHandlers({ retryAcceptance: async (id) => void retried.push(id) }),
+        createCallRetryHandlers({ alert: config.alert, retryAcceptance: async (id) => void retried.push(id) }),
       ),
       { alert: config.alert, logger, sendOpsAlert: sendOpsAlert() },
     );
   const sweep = (overrides: Partial<EscalationSweepDeps> = {}) =>
-    sweepDueIncidents({ db: env.db, outbox: env.outbox, registry: registryOf(), sendOpsAlert: sendOpsAlert(), logger, ...overrides });
+    sweepDueIncidents({ db: env.db, alert: config.alert, outbox: env.outbox, registry: registryOf(), sendOpsAlert: sendOpsAlert(), logger, ...overrides });
 
   const dbNowMs = async () => new Date((await env.tmp.pool.query<{ now: Date }>("SELECT now() AS now")).rows[0]!.now).getTime();
 
@@ -158,7 +158,7 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
       const closed = await world({ lateMs: 5 * 1000, status: "RESOLVED" });
       const before = [await incidentOf(notDue.incidentId), await incidentOf(closed.incidentId)];
 
-      const due = await findDueIncidents(env.db);
+      const due = await findDueIncidents(env.db, { limit: config.alert.sweep_batch_size });
       await sweep();
 
       expect(due).not.toContain(notDue.incidentId);
@@ -189,7 +189,7 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
       ];
       const target = await world({ lateMs: 5 * 1000 });
 
-      const result = await sweep({ batchLimit: 1 });
+      const result = await sweep({ alert: { ...config.alert, sweep_batch_size: 1 } });
 
       expect((await incidentOf(target.incidentId)).status).toBe("NOTIFYING_2ND");
       expect(result.advanced).toBe(1);
@@ -255,7 +255,7 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
       const second = await world({ lateMs: 60 * MIN, step: 2, phase: "ACTION" });
 
       // 주기는 길게 두어 켜질 때의 한 번만 돌게 합니다.
-      const sweeper = startEscalationSweep({ db: env.db, outbox: env.outbox, registry: registryOf(), sendOpsAlert: sendOpsAlert(), logger, intervalSec: 3600 });
+      const sweeper = startEscalationSweep({ db: env.db, alert: config.alert, outbox: env.outbox, registry: registryOf(), sendOpsAlert: sendOpsAlert(), logger, intervalSec: 3600 });
       await sweeper.stop();
 
       expect(await incidentOf(first.incidentId)).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1, timerPhase: "READ" });
@@ -289,8 +289,8 @@ describe.skipIf(!TEST_DB_URL)("주기 점검과 늦어진 사건 이어 가기 (
       expect(await eventsOf(w.incidentId, "RESUMED")).toHaveLength(1);
     });
 
-    it(`감지된 지 ${INCIDENT_RESUME_LIMIT_HOUR + 1}시간 지난 사건은 잇지 않고 1·2차와 운영에 한 번만 알린다`, async () => {
-      const w = await world({ lateMs: (INCIDENT_RESUME_LIMIT_HOUR + 1) * 60 * MIN - MIN, ageMs: (INCIDENT_RESUME_LIMIT_HOUR + 1) * 60 * MIN });
+    it(`감지된 지 ${config.alert.resume_limit_hour + 1}시간 지난 사건은 잇지 않고 1·2차와 운영에 한 번만 알린다`, async () => {
+      const w = await world({ lateMs: (config.alert.resume_limit_hour + 1) * 60 * MIN - MIN, ageMs: (config.alert.resume_limit_hour + 1) * 60 * MIN });
 
       await sweep();
       await sweep();

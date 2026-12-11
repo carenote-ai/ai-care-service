@@ -185,7 +185,7 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
         },
       }),
       // `CALL_RETRY`(#107): 119로 넘어갔지만 접수 결과가 없는 사건은 접수만 다시 시도합니다.
-      createCallRetryHandlers({ retryAcceptance }),
+      createCallRetryHandlers({ alert: config.alert, retryAcceptance }),
     ),
     { alert: config.alert, logger, sendOpsAlert },
   );
@@ -223,6 +223,7 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
   const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
   const sweeper = startEscalationSweep({
     db: queue.db,
+    alert: config.alert,
     outbox: queue.outbox,
     registry: phaseRegistry,
     sendOpsAlert,

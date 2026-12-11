@@ -1,5 +1,6 @@
 import type { EscalationPhase, Step } from "@ai-care/contracts";
 import { and, asc, inArray, isNotNull, lte, notInArray, sql, type SQL } from "drizzle-orm";
+import type { DetectionConfig } from "../config/schema.js";
 import { CLOSED_INCIDENT_STATUSES, incidents } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
@@ -19,15 +20,6 @@ import { alertUnhandledPhase, runEscalationPhase, type EscalationPhaseRegistry, 
 // 명세는 긴급 워커의 점검이 타이머 메시지를 큐에 다시 넣는다고 적었지만, 여기서는 DLQ 처리기와 같이 처리 함수를 직접 부릅니다(#107 PR 본문).
 // 같은 잠금·조건부 업데이트를 거치므로 결과는 같고, 메시지를 다시 넣을 때 생기는 중복 방지 키 문제(처리된 키에 막힘)가 없습니다.
 
-/** 한 번에 가져오는 사건 수. 설정 키가 없어 #292 조회의 기본값과 같게 둡니다. */
-export const SWEEP_BATCH_LIMIT = 100;
-
-/**
- * 한 번 점검에서 가져오는 묶음 수 상한(한 번에 최대 `SWEEP_BATCH_LIMIT` × 이 값). 넘으면 다음 점검이 이어서 합니다.
- * 처리기가 바꾸지 않은 사건(마감이 그대로)은 같은 점검 안에서 다시 가져오지 않고 다음 묶음으로 넘어가, 그런 사건이 쌓여도 다른 사건을 막지 않습니다.
- */
-export const SWEEP_MAX_BATCHES = 10;
-
 export interface EscalationSweepDeps {
   db: OutboxDatabase;
   outbox: Pick<Outbox, "transaction">;
@@ -39,8 +31,12 @@ export interface EscalationSweepDeps {
   listUnaccepted?: () => Promise<string[]>;
   /** 접수만 다시 시도합니다(#104 `retryAcceptance`). */
   retryAcceptance?: (incidentId: string) => Promise<unknown>;
-  /** 한 번에 가져오는 사건 수. 기본 `SWEEP_BATCH_LIMIT`. 시험에서 줄입니다. */
-  batchLimit?: number;
+  /**
+   * `sweep_batch_size`: 한 번에 가져오는 사건 수(#292 조회의 기본값과 같음).
+   * `sweep_max_batches`: 한 번 점검에서 가져오는 묶음 수 상한. 넘으면 다음 점검이 이어서 합니다.
+   * 처리기가 바꾸지 않은 사건(마감이 그대로)은 같은 점검 안에서 다시 가져오지 않고 다음 묶음으로 넘어가, 그런 사건이 쌓여도 다른 사건을 막지 않습니다.
+   */
+  alert: Pick<DetectionConfig["alert"], "sweep_batch_size" | "sweep_max_batches">;
 }
 
 export interface EscalationSweepResult {
@@ -57,7 +53,7 @@ export interface EscalationSweepResult {
  */
 export async function findDueIncidents(
   db: Pick<OutboxDatabase, "select">,
-  options: { limit?: number; phases?: { only?: readonly EscalationPhase[]; except?: readonly EscalationPhase[] }; excludeIds?: readonly string[] } = {},
+  options: { limit: number; phases?: { only?: readonly EscalationPhase[]; except?: readonly EscalationPhase[] }; excludeIds?: readonly string[] },
 ): Promise<string[]> {
   const conditions: SQL[] = [isNotNull(incidents.timerPhase), lte(incidents.timerDueAt, sql`now()`), notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES])];
   if (options.phases?.only) {
@@ -74,7 +70,7 @@ export async function findDueIncidents(
     .from(incidents)
     .where(and(...conditions))
     .orderBy(asc(incidents.timerDueAt))
-    .limit(options.limit ?? SWEEP_BATCH_LIMIT);
+    .limit(options.limit);
   return rows.map((row) => row.id);
 }
 
@@ -97,8 +93,8 @@ export async function sweepDueIncidents(deps: EscalationSweepDeps): Promise<Esca
 
   // 처리기가 있는 다음 동작. 바꾸지 못한 사건(마감 그대로)은 이번 점검에서 다시 가져오지 않고 다음 묶음으로 넘어갑니다.
   const registered = Object.keys(deps.registry) as EscalationPhase[];
-  for (let batch = 0; batch < SWEEP_MAX_BATCHES; batch += 1) {
-    const limit = deps.batchLimit ?? SWEEP_BATCH_LIMIT;
+  const limit = deps.alert.sweep_batch_size;
+  for (let batch = 0; batch < deps.alert.sweep_max_batches; batch += 1) {
     const due = await findDueIncidents(deps.db, { limit, phases: { only: registered }, excludeIds: [...handled] });
     for (const incidentId of due) {
       await runOne(incidentId);
@@ -108,7 +104,7 @@ export async function sweepDueIncidents(deps: EscalationSweepDeps): Promise<Esca
     }
   }
   // 처리기가 없는 다음 동작은 따로 한 묶음만 봅니다(운영 알림은 사건·단계마다 한 번). 이런 사건이 쌓여도 위 사건을 막지 않습니다.
-  for (const incidentId of await findDueIncidents(deps.db, { limit: deps.batchLimit ?? SWEEP_BATCH_LIMIT, phases: { except: registered } })) {
+  for (const incidentId of await findDueIncidents(deps.db, { limit, phases: { except: registered } })) {
     await runOne(incidentId);
   }
 
