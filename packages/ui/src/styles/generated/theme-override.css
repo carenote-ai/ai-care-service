@@ -36,6 +36,18 @@
   --krds-color-high-contrast-primary-80: #0e2f1f;
   --krds-color-high-contrast-primary-90: #081c13;
   --krds-color-high-contrast-primary-95: #05130d;
+  /* danger 11단계, 기본 화면만 (앱 디자인 개편 4단계) */
+  --krds-color-light-danger-5: #fdf0f0;
+  --krds-color-light-danger-10: #fbdddd;
+  --krds-color-light-danger-20: #f4b4b4;
+  --krds-color-light-danger-30: #eb8787;
+  --krds-color-light-danger-40: #df5f5f;
+  --krds-color-light-danger-50: #d14343;
+  --krds-color-light-danger-60: #b23434;
+  --krds-color-light-danger-70: #882828;
+  --krds-color-light-danger-80: #5c1b1b;
+  --krds-color-light-danger-90: #391111;
+  --krds-color-light-danger-95: #260b0b;
   /* 글꼴과 자간 (문서 11-17) */
   --krds-typo-font-type: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --krds-letter-spacing-none: -0.02em;

@@ -63,6 +63,9 @@ export function generate(theme, krdsNames) {
     k(`color-light-primary-${step}`);
     k(`color-high-contrast-primary-${step}`);
   }
+  // danger는 기본 화면만 덮어씁니다. 선명한 화면은 KRDS 값 그대로입니다.
+  const dangerSteps = theme.danger ? entries(theme.danger) : [];
+  for (const [step] of dangerSteps) k(`color-light-danger-${step}`);
   k("typo-font-type");
   k("letter-spacing-none");
   const fontFamily = theme.font.family
@@ -87,6 +90,8 @@ export function generate(theme, krdsNames) {
     ":root {",
     ...steps.map(([s, hex]) => `  --krds-color-light-primary-${s}: ${hex};`),
     ...steps.map(([s, hex]) => `  --krds-color-high-contrast-primary-${s}: ${hex};`),
+    ...(dangerSteps.length > 0 ? ["  /* danger 11단계, 기본 화면만 (앱 디자인 개편 4단계) */"] : []),
+    ...dangerSteps.map(([s, hex]) => `  --krds-color-light-danger-${s}: ${hex};`),
     "  /* 글꼴과 자간 (문서 11-17) */",
     `  --krds-typo-font-type: ${fontFamily};`,
     `  --krds-letter-spacing-none: ${theme.font.letterSpacing};`,
