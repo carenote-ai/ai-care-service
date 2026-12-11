@@ -927,3 +927,9 @@ input.krds-input[type="datetime-local"] {
   -webkit-appearance: none;
   appearance: none;
 }
+
+/* 화면 틀 밖(상태 표시줄 뒤, 아래 안전 영역, 끝까지 당겼을 때)도 화면 바탕색과 같게 합니다. 없으면 흰 띠가 보입니다. */
+html,
+body {
+  background: var(--cn-page);
+}
