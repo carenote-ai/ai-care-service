@@ -92,11 +92,11 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 ## 완료 조건
 
 - [x] 스펙 승인(12/8, 결정 1·3 추천안)
-- [ ] Secrets Manager 값·DB 계정 준비(사용자)
-- [ ] 서비스 매니페스트 병합, ArgoCD 전부 Synced/Healthy, 두 호스트 HTTPS 응답
-- [ ] 마이그레이션 Job 성공
-- [ ] `build.yml` 태그 갱신, 병합 한 번으로 새 Pod까지 확인
-- [ ] 다음 날 아침 원복에 포함돼 정상
+- [x] Secrets Manager 값·DB 계정 준비(사용자) (12/11: 아래 앱이 모두 Healthy, 마이그레이션 성공으로 확인)
+- [x] 서비스 매니페스트 병합, ArgoCD 전부 Synced/Healthy, 두 호스트 HTTPS 응답 (12/11: 앱 23개 모두 `Synced/Healthy`, `carenote-ai.cloud`·`admin.carenote-ai.cloud` 200)
+- [x] 마이그레이션 Job 성공 (12/11 아침 원복 뒤 k8s Job `api-migrate` succeeded 1)
+- [x] `build.yml` 태그 갱신, 병합 한 번으로 새 Pod까지 확인 (PR #487 병합 → build run 48723484259의 GitHub Actions job `deploy`가 ai-care-deploy에 `deploy: fe, api, worker, dlq-handler → b65fe5f0e78a` 커밋 → api Pod 이미지 `ai-care/api:b65fe5f0e78a`)
+- [x] 다음 날 아침 원복에 포함돼 정상 (12/11 08:30 예약 `infra-up` run 48672960252 성공 뒤 위 상태)
 
 ## 결정 (12/8)
 

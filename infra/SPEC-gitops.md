@@ -224,7 +224,7 @@ terraform fmt -check && terraform validate && terraform test
 ## 완료 조건
 
 - [x] `helm template`·`kubeconform`(1.36)·`kubectl kustomize` 모두 통과 (12/7, 2단계 차트 포함)
-- [ ] `terraform test` 통과(argocd 포함), `fmt`·`validate` 통과
+- [x] `terraform test` 통과(argocd 포함), `fmt`·`validate` 통과 (12/11 ephemeral: 9 passed, `argocd_ingress_ip_only` 포함)
 - [ ] kind 1.36에서 AWS 연동이 없는 앱이 Ready
 - [x] (승인 후, 사용자 실행) apply → 루트 앱 `Synced/Healthy`, wave 순서대로 설치 (12/7, 앱 10개 모두 `Synced/Healthy`)
 - [x] `https://hello.carenote-ai.cloud`가 열림: HTTP → HTTPS 전환, TLS 1.2 이상, Route 53 레코드를 external-dns가 만듦 (12/7: 301 전환, TLS 1.1 거부·1.2 200, A·AAAA·TXT 레코드)
@@ -232,8 +232,8 @@ terraform fmt -check && terraform validate && terraform test
 - [x] `kubectl top nodes` 동작(metrics-server) (12/7)
 - [x] Prometheus가 영구 EBS를 붙여 뜨고, destroy → apply 뒤에도 전날 지표가 남아 있음(열린 질문 6 마무리) — 12/8 확인: 12/7 17:00 KST `count(up)`=19, 가장 오래된 데이터 12/7 16:58 KST. Loki도 12/7 로그(S3) 조회됨
 - [x] Grafana가 `grafana.carenote-ai.cloud`에서 로그인 후 열리고, 설정이 RDS `grafana` DB에 남음 — 12/8 확인: admin 계정 생성 시각이 12/7 그대로
-- [ ] Loki에서 전날 로그가 검색됨(S3 `obs`)
-- [ ] 밤 순서대로 지운 뒤 ALB·대상 그룹·LB Controller가 만든 보안 그룹이 남지 않음, `terraform destroy` 성공
+- [x] Loki에서 전날 로그가 검색됨(S3 `obs`) (12/8: destroy → apply 뒤 12/7 로그 조회, 위 Prometheus 항목)
+- [x] 밤 순서대로 지운 뒤 ALB·대상 그룹·LB Controller가 만든 보안 그룹이 남지 않음, `terraform destroy` 성공 (12/10 `infra-down` run 48512922192: `ALB·대상 그룹 0개, 보안 그룹 0개`, `Destroy complete! Resources: 74 destroyed.`)
 
 ## 열린 질문
 
