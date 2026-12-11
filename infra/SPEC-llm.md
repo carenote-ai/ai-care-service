@@ -35,7 +35,7 @@
 | `worker-regular` (ns `app`) | Deployment (`worker` 이미지) + KEDA `ScaledObject` 1~3대 | `WORKER_QUEUES=report`. 보고서 큐 길이로 확장(`aws-sqs-queue`, 대당 메시지 5개 기준에서 시작), `TriggerAuthentication`은 `podIdentity.provider: aws`(keda-operator 역할, `GetQueueAttributes` 권한 이미 있음, 3.18) |
 | `vllm` (ns `llm`, B단계) | Deployment 1, Service `vllm:8000` | `gpu` 노드에만(toleration·nodeSelector `workload=gpu`, `nvidia.com/gpu: 1`). 이미지는 `vllm/vllm-openai` 버전 고정본을 ECR `ai-care/vllm`에 복사. 시작 때 S3 `models`에서 가중치를 받아 로딩(initContainer), startupProbe 넉넉히(최대 20분) |
 | NVIDIA device plugin (B단계) | DaemonSet(`gpu` 노드에만) | 버전 고정 Helm 차트를 ArgoCD 플랫폼 앱으로 |
-| 가중치 업로드 (B단계) | k8s Job 1회 | Hugging Face에서 받아 S3 `models`에 올림(NAT 경유 약 수십 GB, 한 번만) |
+| 가중치 업로드 (B단계) | k8s Job 1회 | Hugging Face에서 받아 S3 `models`에 올림(NAT 경유 약 19GB, 한 번만). 역할 `model-upload`(ListBucket·PutObject만, `llm/model-upload`). app 노드 디스크(20GB)로는 모자라 `gpu` 노드에서 실행(12/11) |
 | LiteLLM DB | RDS 안 DB `litellm`, 계정 `litellm` | db-init Job에 Grafana(`grafana/db`)와 같은 방식으로 추가. LiteLLM이 시작할 때 자기 테이블을 만듦(Prisma 마이그레이션) |
 | 비밀 (`llm` ns) | ExternalSecret | `litellm/master-key`(관리용), `litellm/salt-key`(DB에 저장하는 자격 증명 암호화, **한 번 정하면 바꾸지 않음**), `litellm/db`(→ `DATABASE_URL`) |
 | 워커용 가상 키 | LiteLLM이 발급 | 마스터 키로 `report`·`report-fallback`만 쓸 수 있는 키를 발급(키가 `report-fallback`을 허용하지 않으면 대체로 넘어가지 않음, 12/9 로컬 확인) → Secrets Manager `litellm/worker-key`에 저장 → `app` ns의 `LLM_API_KEY`. RAG는 별도 키 |
@@ -79,7 +79,7 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 3. ✅ (12/9) 병합 뒤 클러스터 안에서 `report`·`embedding` 호출 1회씩 확인, 워커용 가상 키 발급 → (사용자) `litellm/worker-key`에 저장
 4. ✅ (12/9, deploy#29) `ai-care-deploy`: `manifests/worker-regular/base` + 앱, PR
 5. (12/9 범위 조정) `worker-regular` Pod 안에서 운영 환경변수로 `report` 200·`embedding` 403 확인으로 인프라 연동 확인 끝. PDF 업로드부터 추출까지는 풀스택이 업무 흐름(#153)을 정한 뒤 확인. 원래 내용: 병합 뒤 PDF 1건 업로드로 문서 추출이 LLM으로 끝나는지 확인 (A단계 끝)
-6. NVIDIA device plugin 앱, vLLM 이미지 ECR 복사, 가중치 업로드 Job
+6. NVIDIA device plugin 앱, vLLM 이미지 ECR 복사, 가중치 업로드 Job. `gpu` 노드 루트 디스크 100GB(AMI 기본 20GB로는 이미지 10GB·가중치 19GB가 안 들어감, 12/11). 버전: vLLM v0.35.0(`Qwen3_5ForConditionalGeneration` 지원), device plugin v0.20.2
 7. (사용자) GPU 노드 1대로 올림 → vLLM 앱 배포, LiteLLM 1순위에 vLLM 추가. 시험이 끝나면 (사용자) 0대로 내림
 8. 보고서 1건을 vLLM으로 생성, GPU를 내렸을 때 Nova Lite로 넘어가는지 확인 (B단계 끝)
 9. 이 스펙 완료 조건 체크, #370 갱신

@@ -62,6 +62,7 @@ override_data {
         "keda-operator"      = "arn:aws:iam::123456789012:role/test-keda-operator"
         "litellm"            = "arn:aws:iam::123456789012:role/test-litellm"
         "vllm"               = "arn:aws:iam::123456789012:role/test-vllm"
+        "model-upload"       = "arn:aws:iam::123456789012:role/test-model-upload"
         "external-secrets"   = "arn:aws:iam::123456789012:role/test-external-secrets"
         "observability-obs"  = "arn:aws:iam::123456789012:role/test-observability-obs"
         "grafana"            = "arn:aws:iam::123456789012:role/test-grafana"
@@ -117,6 +118,14 @@ run "node_groups" {
       local.node_groups.gpu.taints.gpu.effect == "NO_SCHEDULE"
     )
     error_message = "gpu 노드 그룹은 g5.xlarge NVIDIA 0/0/1, nvidia.com/gpu taint이어야 합니다."
+  }
+
+  assert {
+    condition = (
+      local.node_groups.gpu.block_device_mappings.xvda.ebs.volume_size >= 100 &&
+      local.node_groups.gpu.block_device_mappings.xvda.ebs.encrypted
+    )
+    error_message = "gpu 노드 루트 디스크는 vLLM 이미지와 가중치가 들어가게 100GB 이상, 암호화여야 합니다."
   }
 
   assert {

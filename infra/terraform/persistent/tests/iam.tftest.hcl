@@ -39,7 +39,7 @@ run "trust_policies" {
   }
 
   assert {
-    condition     = length(aws_iam_role.pod) == 13
+    condition     = length(aws_iam_role.pod) == 14
     error_message = "3.17 표의 Pod 역할 13개(EBS CSI 별도)가 있어야 합니다."
   }
 
@@ -214,5 +214,15 @@ run "field_encrypt_purposes" {
       ]
     ]))
     error_message = "kms:Encrypt 에는 kms:EncryptionContext:purpose StringEquals 조건이 있어야 합니다."
+  }
+}
+
+run "model_upload_no_delete" {
+  command = plan
+
+  # 가중치 업로드 Job은 올리기만. 지우기·읽기 권한은 주지 않음(SPEC-llm B단계)
+  assert {
+    condition     = toset(flatten([for s in data.aws_iam_policy_document.model_upload.statement : s.actions])) == toset(["s3:ListBucket", "s3:PutObject", "s3:AbortMultipartUpload"])
+    error_message = "model-upload 역할은 ListBucket·PutObject·AbortMultipartUpload만 가져야 합니다."
   }
 }

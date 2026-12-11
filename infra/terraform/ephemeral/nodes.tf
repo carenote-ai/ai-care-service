@@ -70,6 +70,18 @@ locals {
       max_size       = 1
       subnet_ids     = [local.p.app_private_subnet_id]
       labels         = { workload = "gpu" }
+      # AMI 기본 루트 20GB로는 vLLM 이미지(압축 10GB)와 Qwen3.5 9B 가중치(19GB)가 들어가지 않습니다(SPEC-llm B단계).
+      block_device_mappings = {
+        xvda = {
+          device_name = "/dev/xvda"
+          ebs = {
+            volume_size           = 100
+            volume_type           = "gp3"
+            encrypted             = true
+            delete_on_termination = true
+          }
+        }
+      }
       taints = {
         gpu = { key = "nvidia.com/gpu", value = "true", effect = "NO_SCHEDULE" }
       }
