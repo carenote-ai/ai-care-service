@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, ForbiddenNotice, ListState, formatKstDate } from "@ai-care/ui";
+import { Alert, Badge, Button, Card, ForbiddenNotice, Icon, ListState, formatKstDate } from "@ai-care/ui";
 import { useMemo } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { isForbidden, type ReportListItem } from "../../api/index.js";
@@ -16,10 +16,14 @@ export interface ReportListLocationState {
 
 function ReportRow({ item }: { item: ReportListItem }) {
   return (
-    <li className="border-b border-divider">
-      <Link className="flex flex-col gap-1 py-3 text-fg-strong" to={ROUTES.socialWorkerReport(item.id)}>
+    <li className="border-b border-divider last:border-b-0">
+      <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.socialWorkerReport(item.id)}>
+        <span className="flex items-center justify-between gap-3">
+          <strong>{item.recipient.name}</strong>
+          <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+        </span>
         <span className="flex flex-wrap items-center gap-2">
-          <Badge tone="gray" appearance="solid">
+          <Badge tone="gray">
             {REPORT_TYPE_LABEL[item.type]}
           </Badge>
           {item.hasAnomaly ? <Badge tone="danger">이상 소견</Badge> : null}
@@ -27,7 +31,6 @@ function ReportRow({ item }: { item: ReportListItem }) {
           {item.isInputChanged ? <Badge tone="warning">입력이 바뀜</Badge> : null}
           {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
         </span>
-        <strong>{item.recipient.name}</strong>
         <span className="text-meta text-fg-subtle">{item.reportDate ? formatKstDate(item.reportDate) : formatKstDate(item.createdAt)}</span>
       </Link>
     </li>

@@ -178,7 +178,7 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
       <div className="flex flex-wrap items-center gap-2">
         <strong>{report.recipient.name}</strong>
         {showDate ? <span className="text-meta text-fg-subtle">{reportDateText(report)}</span> : null}
-        <Badge tone="gray" appearance="solid">
+        <Badge tone="gray">
           {REPORT_TYPE_LABEL[report.type]}
         </Badge>
         <Badge tone="information">{REPORT_STATUS_LABEL[report.status]}</Badge>
