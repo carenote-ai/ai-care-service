@@ -704,7 +704,6 @@ textarea.krds-input.cn-textarea {
   }
   :root:not([data-krds-mode="high-contrast"]) .krds-input {
     --krds-input--color-border: var(--cn-border);
-    --krds-input--color-surface: var(--cn-surface-gray);
   }
   :root:not([data-krds-mode="high-contrast"]) .krds-form-chip {
     --krds-form-chip--color-border: var(--cn-border-strong);
@@ -773,4 +772,44 @@ textarea.krds-input.cn-textarea {
     box-shadow: none;
     border-top-color: var(--cn-divider);
   }
+  /* 고르는 칸·체크 상자·탭도 입력과 같은 밀도로 (가입·약관 화면에서 발견) */
+  :root,
+  .krds-form-select,
+  .krds-form-check,
+  .krds-tab-area,
+  .krds-tab-area .tab {
+    --krds-form-select--size-height-large: var(--krds-size-height-7);
+    --krds-form-select--size-height-medium: var(--krds-size-height-7);
+    --krds-form-select--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
+    --krds-form-select--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-form-select--radius-large: var(--krds-radius-xlarge1);
+    --krds-form-select--radius-medium: var(--krds-radius-xlarge1);
+    --krds-form-check--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
+    --krds-form-check--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-tab--button-mobile-font-size: var(--krds-mobile-font-size-label-small);
+    --krds-tab--full-button-mobile-font-size: var(--krds-mobile-font-size-label-small);
+    --krds-tab--full-button-size-height: var(--krds-size-height-7);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-select {
+    --krds-form-select--color-border: var(--cn-border);
+  }
+  /* 고른 탭은 KRDS의 남색 대신 primary */
+  :root:not([data-krds-mode="high-contrast"]) .krds-tab-area,
+  :root:not([data-krds-mode="high-contrast"]) .krds-tab-area .tab {
+    --krds-tab--line-button-color-text-active: var(--cn-fg-primary);
+    --krds-tab--line-button-color-line-active: var(--cn-fg-primary);
+  }
+  /* 입력의 회색 채움은 흰 카드·창 안에서만. 회색 바탕 위에 바로 놓인 입력은 흰 채움 */
+  :root:not([data-krds-mode="high-contrast"]) .krds-input {
+    --krds-input--color-surface: var(--cn-surface);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-card .krds-input,
+  :root:not([data-krds-mode="high-contrast"]) .krds-modal .krds-input {
+    --krds-input--color-surface: var(--cn-surface-gray);
+  }
+}
+
+/* 뒤로 가기 아이콘: KRDS `ico-angle`은 아래를 보는 꺾쇠라 왼쪽을 보게 돌립니다(모든 화면 너비). */
+.cn-appbar .krds-btn.icon .svg-icon.ico-angle {
+  transform: rotate(90deg);
 }
