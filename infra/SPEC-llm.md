@@ -95,9 +95,9 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 - [x] 보고서 큐에 메시지를 쌓으면 `worker-regular`가 2대 이상으로 늘고, 비면 1대로 돌아옴(Pending이면 기록)(12/10 PDF 20건 동시 업로드: HPA `11/5` → 3대, Pending 없음. 처리가 14초 만에 끝나 늘어난 파드는 일감을 받지 못함. 1대로 줄어든 시각은 기록하지 못함, 12/11 원복 뒤 1대)
 - [x] 운영에서 PDF 1건 업로드 → 추출 결과가 `FAILED`가 아님(12/10 20건 중 10건 `EXTRACTED`, 모두 `model_name` Nova Lite. 나머지 10건 `INVALID_OUTPUT`은 출력 형식 문제로 #481)
 - [x] 다음 날 아침 원복에 포함돼 정상(앱 wave 순서로 LiteLLM이 워커보다 먼저)(12/11 08:30 예약 infra-up 뒤 `litellm`·`worker-regular` Synced/Healthy, LiteLLM 2개가 서로 다른 노드, KEDA ScaledObject READY)
-- [ ] (B) GPU 노드에서 `nvidia.com/gpu: 1`이 잡히고 vLLM이 Ready, `report` 호출이 vLLM 모델 이름으로 응답
-- [ ] (B) GPU 노드를 0대로 내리면 `report` 호출이 Nova Lite로 넘어감
-- [ ] (B) GPU 비용이 `budget=gpu` 태그로 따로 집계됨
+- [x] (B) GPU 노드에서 `nvidia.com/gpu: 1`이 잡히고 vLLM이 Ready, `report` 호출이 vLLM 모델 이름으로 응답(12/11 15:29, `x-litellm-model-name: openai/qwen3.5-9b`. 실제 PDF 추출도 `documents.model_name`이 같은 값)
+- [x] (B) GPU 노드를 0대로 내리면 `report` 호출이 Nova Lite로 넘어감(12/11 `infra-gpu-down` 뒤 GPU 노드 0대에서 200, `bedrock/apac.amazon.nova-lite-v1:0`, `x-litellm-attempted-fallbacks: 1`)
+- [ ] (B) GPU 비용이 `budget=gpu` 태그로 따로 집계됨 — gpu 노드 그룹의 인스턴스·볼륨·ENI에 `budget=gpu`(12/11 코드). 남은 일: 결제 콘솔에서 비용 할당 태그 `budget` 활성화(12/11 확인 시 `Inactive`, 사람), 다음 GPU 기동 하루 뒤 Cost Explorer에서 `budget=gpu` 확인
 - [x] 실제로 답한 모델 확인(기본·대체 각 1회, 12/9): 본문 `model`이 아니라 헤더 `x-litellm-model-name`
 - [x] (B) 평가 세트를 vLLM·Nova Lite로 돌려 실제로 답한 모델로 구분된 결과와 점수를 기록(12/11, 9건×3회): Qwen 91.4점·Nova Lite 89.1점, 스키마 통과 둘 다 27/27. 공통 감점(체온·메모 누락)은 프롬프트에 항목 이름 목록이 없어서 생김 → `llm-eval/README.md`
 - [x] (B) Qwen3.5 9B 로딩 때 GPU·호스트 메모리 실측값과 쓴 설정(12/11, g5.xlarge A10G)
