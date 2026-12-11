@@ -11,6 +11,8 @@ locals {
     repo_url           = "https://github.com/carenote-ai/ai-care-deploy.git" # GitHub App 인증은 HTTPS 주소만 씁니다
     root_path          = "root/eks"
     revision           = "main"
+    host               = "argocd.carenote-ai.cloud"
+    allowed_cidrs      = ["58.235.174.52/32"] # 인프라 담당 공유기의 외부 IP(12/11). 바뀌면 여기를 고칩니다
   }
 }
 
@@ -43,11 +45,33 @@ resource "helm_release" "argocd" {
     # ApplicationSet은 쓰지 않습니다(App of Apps). CRD는 차트가 그대로 설치합니다.
     applicationSet = { replicas = 0 }
 
-    # 서버는 ClusterIP 그대로 두고 port-forward로만 접속합니다(인프라 3.13).
+    # 웹 화면은 공유 ALB의 argocd.carenote-ai.cloud로 엽니다. 허용한 IP에서 온 요청만 규칙에 걸립니다.
+    # TLS는 ALB에서 끝내므로 서버는 HTTP로 받습니다(server.insecure). CLI(gRPC)는 port-forward 그대로.
+    global     = { domain = local.argocd.host }
+    configs    = { params = { "server.insecure" = true } }
     controller = { resources = { requests = { cpu = "250m", memory = "384Mi" }, limits = { memory = "1Gi" } } }
     repoServer = { resources = { requests = { cpu = "100m", memory = "192Mi" }, limits = { memory = "512Mi" } } }
-    server     = { resources = { requests = { cpu = "50m", memory = "128Mi" }, limits = { memory = "256Mi" } } }
-    redis      = { resources = { requests = { cpu = "50m", memory = "64Mi" }, limits = { memory = "128Mi" } } }
+    server = {
+      resources = { requests = { cpu = "50m", memory = "128Mi" }, limits = { memory = "256Mi" } }
+      ingress = {
+        enabled          = true
+        ingressClassName = "alb"
+        annotations = {
+          "alb.ingress.kubernetes.io/group.name"       = "ai-care"
+          "alb.ingress.kubernetes.io/scheme"           = "internet-facing"
+          "alb.ingress.kubernetes.io/target-type"      = "ip"
+          "alb.ingress.kubernetes.io/listen-ports"     = "[{\"HTTP\":80},{\"HTTPS\":443}]"
+          "alb.ingress.kubernetes.io/ssl-redirect"     = "443"
+          "alb.ingress.kubernetes.io/ssl-policy"       = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+          "alb.ingress.kubernetes.io/healthcheck-path" = "/healthz"
+          # 허용 IP 밖의 요청은 이 규칙에 안 걸리고 ALB 기본 응답(404)을 받습니다.
+          "alb.ingress.kubernetes.io/conditions.argocd-server" = jsonencode([
+            { field = "source-ip", sourceIpConfig = { values = local.argocd.allowed_cidrs } }
+          ])
+        }
+      }
+    }
+    redis = { resources = { requests = { cpu = "50m", memory = "64Mi" }, limits = { memory = "128Mi" } } }
   })]
 
   # 노드가 준비된 뒤 설치해야 Pod가 뜹니다(노드 그룹은 모듈 안에 있음).

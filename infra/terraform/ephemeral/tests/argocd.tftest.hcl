@@ -136,6 +136,21 @@ run "argocd_and_root_app" {
 }
 
 # 앱이 읽는 AWS 주소 ConfigMap(SPEC-apps 결정 3): 키가 환경변수 이름 그대로, 값은 persistent output
+run "argocd_ingress_ip_only" {
+  command = plan
+
+  # 웹 화면은 허용 IP만. 조건이 빠지면 admin 로그인 화면이 인터넷 전체에 열립니다.
+  assert {
+    condition = (
+      yamldecode(helm_release.argocd.values[0]).server.ingress.enabled == true &&
+      yamldecode(helm_release.argocd.values[0]).global.domain == "argocd.carenote-ai.cloud" &&
+      length(jsondecode(yamldecode(helm_release.argocd.values[0]).server.ingress.annotations["alb.ingress.kubernetes.io/conditions.argocd-server"])[0].sourceIpConfig.values) > 0 &&
+      !contains(jsondecode(yamldecode(helm_release.argocd.values[0]).server.ingress.annotations["alb.ingress.kubernetes.io/conditions.argocd-server"])[0].sourceIpConfig.values, "0.0.0.0/0")
+    )
+    error_message = "ArgoCD Ingress에 허용 IP 조건이 없거나 전체 공개입니다."
+  }
+}
+
 run "aws_endpoints" {
   command = plan
 
