@@ -167,6 +167,19 @@
   :root:not([data-krds-mode="high-contrast"]) .krds-input {
     --krds-input--color-surface: var(--cn-surface);
   }
+  /* 회색 바탕 위의 흰 입력·고르는 칸은 옅은 그림자로 자리를 구분합니다(12/11 사용자 결정: 테두리 대신 그림자). 카드·창 안에서는 회색 채움이 구분해 주므로 그림자 없음 */
+  :root:not([data-krds-mode="high-contrast"]) .krds-input,
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-select {
+    box-shadow:
+      0 var(--krds-number-1) var(--krds-number-2) var(--cn-shadow-soft),
+      0 var(--krds-number-3) var(--krds-number-7) var(--cn-shadow-soft);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-card .krds-input,
+  :root:not([data-krds-mode="high-contrast"]) .krds-modal .krds-input,
+  :root:not([data-krds-mode="high-contrast"]) .cn-card .krds-form-select,
+  :root:not([data-krds-mode="high-contrast"]) .krds-modal .krds-form-select {
+    box-shadow: none;
+  }
   :root:not([data-krds-mode="high-contrast"]) .cn-card .krds-input,
   :root:not([data-krds-mode="high-contrast"]) .krds-modal .krds-input {
     --krds-input--color-surface: var(--cn-surface-gray);
