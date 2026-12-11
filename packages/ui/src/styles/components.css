@@ -316,6 +316,11 @@ button.cn-band {
   background-color: currentColor;
 }
 
+/* 도움말·오류 한 줄 자리만 잡는 빈 줄 (TextInput reserveMessage) */
+.cn-msg-slot {
+  visibility: hidden;
+}
+
 /* ---------- 로그인 화면(CM-010): 로고 자리, 구분선 글자, 가입 칩 링크 ---------- */
 /* 로고 자리(80px). 로고 그림이 정해지면 이 상자 안에 그림을 넣습니다. */
 .cn-logo-slot {
@@ -351,6 +356,9 @@ button.cn-band {
   border: var(--cn-line) solid var(--cn-border);
   border-radius: var(--krds-radius-max);
   color: var(--cn-fg);
+  /* 주 버튼(로그인)보다 한 단계 작고 가늘게. 보조 동작이라 눈에 덜 띄게 합니다. */
+  font-size: var(--cn-fs-body);
+  font-weight: var(--krds-font-weight-regular);
   white-space: nowrap;
 }
 
