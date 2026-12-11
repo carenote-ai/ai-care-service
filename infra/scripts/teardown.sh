@@ -2,7 +2,6 @@
 # 밤 삭제를 순서대로 한 번에 합니다(SPEC-gitops "아침·밤 순서", 인프라 1.2). 나중에 ci 모듈 워크플로가 --yes 로 그대로 부릅니다.
 #   1. 루트 앱 자동 동기화 끔: selfHeal 이 켜져 있으면 지운 하위 앱을 루트 앱이 바로 다시 만듦
 #   2. Ingress 를 가진 앱 삭제: LB Controller 가 살아 있을 때 지워야 ALB 가 지워짐
-#      Terraform 이 만든 ArgoCD 웹 화면 Ingress(argocd-server)도 여기서 지움
 #   3. ALB·대상 그룹·LB Controller 보안 그룹이 0개가 될 때까지 기다림, 남은 Retain PV 의 PVC 삭제
 #   4. 루트 앱 삭제(finalizer 로 하위 앱과 리소스까지 지움)
 #   5. terraform destroy(ephemeral)
@@ -93,9 +92,6 @@ if $cluster_up && kubectl get crd applications.argoproj.io >/dev/null 2>&1; then
     log "2. Ingress 앱 삭제: ${app}"
     kubectl -n argocd delete application "$app" --ignore-not-found --wait --timeout=10m
   done
-  # 2-1. ArgoCD 웹 화면 Ingress 는 앱이 아니라 Terraform(helm argocd 값, #497)이 만들어 위에서 지워지지 않음.
-  #      같은 ALB 그룹이라 남으면 ALB 가 안 지워짐. helm 은 다시 만들지 않고 다음 apply 가 다시 만듦
-  kubectl -n argocd delete ingress argocd-server --ignore-not-found --wait --timeout=5m
   if [[ -n "$(kubectl get ingress -A -o name)" ]]; then
     echo "ArgoCD 가 관리하지 않는 Ingress 가 남아 있습니다. 직접 지운 뒤 다시 실행하세요:" >&2
     kubectl get ingress -A >&2
