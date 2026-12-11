@@ -28,15 +28,12 @@ import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 //    - 담당자의 조치: 조치 API가 사건을 끝내므로 따로 할 일이 없습니다.
 // 관리자 모의 낙상 사건(`isUnobservedCandidate`)은 좌표를 보내는 폰이 없어 뺍니다.
 
-/** 좌표 끊김을 보는 주기(초). 30초·10초 기준을 몇 초 안에 잡으려는 값입니다. 설정 키가 없어 상수로 둡니다(#129 PR 본문). */
-export const UNOBSERVED_CHECK_INTERVAL_SEC = 5;
-
 /** "상태를 볼 수 없음"으로 들어갈 수 있는 다음 동작. 확인·조치 대기와 재확인 중. 119 보류·미룸·접수 재시도·회복 확인 대기는 뺍니다. */
 export const UNOBSERVED_FROM_PHASES = ["READ", "ACTION", "RECHECK"] as const satisfies readonly EscalationPhase[];
 
 export type UnobservedConfig = Pick<
   DetectionConfig["alert"],
-  "unobserved_confirm_sec" | "unobserved_action_sec" | "unobserved_release_sec" | "action_timeout_sec" | "recovery_renotice_min"
+  "unobserved_confirm_sec" | "unobserved_action_sec" | "unobserved_release_sec" | "unobserved_frame_gap_sec" | "action_timeout_sec" | "recovery_renotice_min"
 >;
 
 /** 좌표가 마지막으로 들어온 뒤(없으면 `sinceMs`부터) `confirmSec` 이상 지났는가. 카메라 한 대라도 최근에 들어왔으면 아닙니다. */
@@ -226,9 +223,6 @@ export async function confirmIncidentState(
 /** 마감이 지나도록 조치가 없을 때 쓸 119 접수(사유 `UNOBSERVED`). 커밋한 뒤 부릅니다. */
 export type ReportUnobserved = (incident: { id: string; traceId: string }) => Promise<void>;
 
-/** 119 접수가 멈췄을 때 이 마감에 다시 깨우는 여유(초). 정상이면 접수 공통 함수가 다음 동작을 바꿉니다. 큐 가시성(30초)과 같게 둡니다. */
-const REPORT_SAFETY_SEC = 30;
-
 /**
  * `UNOBSERVED` 처리기(F-ESC-10 3번). 마감이 지나도록 조치·풀림이 없으면 재확인 없이 119로 넘깁니다.
  * 접수는 외부 호출이라 커밋한 뒤에 부르고, 그 전에 멈추면 짧은 마감으로 이 처리기가 다시 불리게 둡니다.
@@ -237,7 +231,8 @@ const REPORT_SAFETY_SEC = 30;
  */
 export function createUnobservedHandlers(deps: {
   reportUnobserved: ReportUnobserved;
-  alert: Pick<UnobservedConfig, "unobserved_action_sec"> & Pick<DetectionConfig["alert"], "stale_message_min">;
+  /** `call_retry_safety_sec`: 119 접수가 멈췄을 때 이 마감에 다시 깨우는 여유(초). 정상이면 접수 공통 함수가 다음 동작을 바꿉니다. */
+  alert: Pick<UnobservedConfig, "unobserved_action_sec"> & Pick<DetectionConfig["alert"], "stale_message_min" | "call_retry_safety_sec">;
   logger: Logger;
 }): EscalationPhaseRegistry {
   return {
@@ -250,7 +245,7 @@ export function createUnobservedHandlers(deps: {
       }
       const changed = await ctx.tx
         .update(incidents)
-        .set({ timerDueAt: secondsAfter(now, REPORT_SAFETY_SEC) })
+        .set({ timerDueAt: secondsAfter(now, deps.alert.call_retry_safety_sec) })
         .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_2ND"), eq(incidents.timerPhase, "UNOBSERVED")))
         .returning({ id: incidents.id });
       if (changed.length === 0) {
@@ -299,8 +294,6 @@ export interface UnobservedCheckDeps {
   notifyIncidentUpdated?: NotifyIncidentUpdated;
   /** 좌표 시각과 비교할 지금(ms). 생략하면 Redis 서버 시각(`redis.time()`)입니다. 좌표의 받은 시각도 API가 Redis 시각으로 찍으므로 같은 시계로 잽니다. */
   nowMs?: () => Promise<number>;
-  /** 좌표가 이어진다고 보는 최대 간격(ms). 기본 `FRAME_STREAK_GAP_MS` */
-  gapMs: number;
 }
 
 export interface UnobservedCheckResult {
@@ -323,7 +316,7 @@ export async function runUnobservedCheck(deps: UnobservedCheckDeps): Promise<Uno
       const cameras = await readCameraPresence(deps.redis, row.id);
       let transition: UnobservedTransition | null = null;
       if (row.timerPhase === "UNOBSERVED") {
-        if (isObservedAgain(cameras, nowMs, deps.alert.unobserved_release_sec, deps.gapMs)) {
+        if (isObservedAgain(cameras, nowMs, deps.alert.unobserved_release_sec, deps.alert.unobserved_frame_gap_sec * 1000)) {
           transition = await deps.outbox.transaction((ctx) => releaseUnobserved(ctx, deps, row.id));
           if (transition.kind === "CHANGED") result.released += 1;
         }
@@ -342,8 +335,8 @@ export async function runUnobservedCheck(deps: UnobservedCheckDeps): Promise<Uno
   return result;
 }
 
-/** `intervalSec`마다 점검합니다. 앞 점검이 끝나지 않았으면 이번 차례는 건너뜁니다. */
-export function startUnobservedDetector(deps: UnobservedCheckDeps & { intervalSec: number }): { stop(): Promise<void> } {
+/** `alert.unobserved_check_interval_sec`마다 점검합니다. 앞 점검이 끝나지 않았으면 이번 차례는 건너뜁니다. */
+export function startUnobservedDetector(deps: UnobservedCheckDeps & { alert: Pick<DetectionConfig["alert"], "unobserved_check_interval_sec"> }): { stop(): Promise<void> } {
   let isRunning = false;
   let current: Promise<void> = Promise.resolve();
   const tick = (): void => {
@@ -360,7 +353,7 @@ export function startUnobservedDetector(deps: UnobservedCheckDeps & { intervalSe
         isRunning = false;
       });
   };
-  const timer = setInterval(tick, deps.intervalSec * 1000);
+  const timer = setInterval(tick, deps.alert.unobserved_check_interval_sec * 1000);
   timer.unref();
   return {
     async stop() {

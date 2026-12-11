@@ -22,7 +22,6 @@ import {
   createUnobservedHandlers,
   startEscalationSweep,
   startUnobservedDetector,
-  UNOBSERVED_CHECK_INTERVAL_SEC,
   withResumeRules,
 } from "@ai-care/shared/escalation";
 import { startOfflineDetector } from "@ai-care/shared/devices";
@@ -36,7 +35,7 @@ import {
   createRecordingDispatcher,
 } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer, type QueueConsumer } from "@ai-care/shared/queue";
-import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub, FRAME_STREAK_GAP_MS } from "@ai-care/shared/realtime";
+import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
 import { createLlmForWorker, startReportConsumerFromEnv } from "./report-queue.js";
 import { resolveWorkerPlan } from "./worker-queues.js";
@@ -258,8 +257,6 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     logger,
     isWithinGrace: () => isWithinStartupGrace(config.device.offline_threshold_sec),
     notifyIncidentUpdated,
-    gapMs: FRAME_STREAK_GAP_MS,
-    intervalSec: UNOBSERVED_CHECK_INTERVAL_SEC,
   });
 
   return {

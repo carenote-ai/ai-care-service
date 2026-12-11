@@ -81,7 +81,6 @@ export {
   releaseUnobserved,
   runUnobservedCheck,
   startUnobservedDetector,
-  UNOBSERVED_CHECK_INTERVAL_SEC,
   UNOBSERVED_FROM_PHASES,
   type ReportUnobserved,
   type StateConfirmationResult,

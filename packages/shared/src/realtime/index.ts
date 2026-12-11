@@ -23,7 +23,6 @@ export {
   movementOf,
   readCameraPresence,
   readIncidentJudgment,
-  FRAME_STREAK_GAP_MS,
   type CameraPresence,
   readLatestFrame,
   readRecheckCameras,

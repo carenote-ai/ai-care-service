@@ -26,7 +26,7 @@ describe("재확인 판정의 시계", () => {
     await recordFrameForJudgment(
       redis,
       { incidentId, deviceId: "00000000-0000-4000-8000-000000000003", posture: "LYING", lm: lying, recheckRequestId: requestId, seq: 1, receivedAtMs: await redis.time() },
-      { recoveryHoldSec: config.alert.recovery_hold_sec },
+      { recoveryHoldSec: config.alert.recovery_hold_sec, frameGapSec: config.alert.unobserved_frame_gap_sec },
     );
 
     // 받은 지 5초: 판정 서버 시계로는 하루가 지났어도 위험 지속

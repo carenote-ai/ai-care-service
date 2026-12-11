@@ -7,7 +7,7 @@ import { createLogger } from "../logger.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createMemoryRedisHub, type RedisLike } from "../realtime/redis.js";
-import { FRAME_STREAK_GAP_MS, recordFrameForJudgment } from "../realtime/skeleton-store.js";
+import { recordFrameForJudgment } from "../realtime/skeleton-store.js";
 import { createEscalationPhaseRegistry, runEscalationPhase } from "./phase-registry.js";
 import { confirmIncidentState, createUnobservedHandlers, runUnobservedCheck, type UnobservedCheckDeps } from "./unobserved.js";
 
@@ -35,7 +35,7 @@ describe.skipIf(!TEST_DB_URL)("상태를 볼 수 없음 (#129)", () => {
   });
 
   const check = (overrides: Partial<UnobservedCheckDeps> = {}) =>
-    runUnobservedCheck({ db: env.db, outbox: env.outbox, redis, alert: A, logger, isWithinGrace: () => false, gapMs: FRAME_STREAK_GAP_MS, ...overrides });
+    runUnobservedCheck({ db: env.db, outbox: env.outbox, redis, alert: A, logger, isWithinGrace: () => false, ...overrides });
 
   interface World {
     incidentId: string;
@@ -91,7 +91,7 @@ describe.skipIf(!TEST_DB_URL)("상태를 볼 수 없음 (#129)", () => {
       await recordFrameForJudgment(
         redis,
         { incidentId, deviceId, posture: "LYING", lm: null, recheckRequestId: null, seq: 0, receivedAtMs: at },
-        { recoveryHoldSec: A.recovery_hold_sec },
+        { recoveryHoldSec: A.recovery_hold_sec, frameGapSec: A.unobserved_frame_gap_sec },
       );
     }
   }

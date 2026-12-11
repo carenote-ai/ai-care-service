@@ -87,9 +87,9 @@ describe("사건별 판정 자료", () => {
     let now = 100_000;
     const hub = createMemoryRedisHub({ now: () => now });
     const redis = hub.client();
-    await recordFrameForJudgment(redis, frame({ lm: landmarks(0.1, 0.1), receivedAtMs: now }), { recoveryHoldSec: hold });
+    await recordFrameForJudgment(redis, frame({ lm: landmarks(0.1, 0.1), receivedAtMs: now }), { recoveryHoldSec: hold, frameGapSec: config.alert.unobserved_frame_gap_sec });
     now += 1000;
-    await recordFrameForJudgment(redis, frame({ lm: landmarks(0.4, 0.5), receivedAtMs: now }), { recoveryHoldSec: hold });
+    await recordFrameForJudgment(redis, frame({ lm: landmarks(0.4, 0.5), receivedAtMs: now }), { recoveryHoldSec: hold, frameGapSec: config.alert.unobserved_frame_gap_sec });
 
     const judgment = await readIncidentJudgment(redis, INCIDENT, now);
     expect(judgment.lastFrameAt?.getTime()).toBe(now);
@@ -103,7 +103,7 @@ describe("사건별 판정 자료", () => {
   it("앉음·섬이 recovery_hold_sec 이상 이어져야 회복이고, 누우면 다시 아니다", async () => {
     let now = 0;
     const redis = createMemoryRedisHub({ now: () => now }).client();
-    const send = (posture: FrameInput["posture"]) => recordFrameForJudgment(redis, frame({ posture, receivedAtMs: now }), { recoveryHoldSec: hold });
+    const send = (posture: FrameInput["posture"]) => recordFrameForJudgment(redis, frame({ posture, receivedAtMs: now }), { recoveryHoldSec: hold, frameGapSec: config.alert.unobserved_frame_gap_sec });
 
     await send("LYING");
     now += 1000;
@@ -123,8 +123,8 @@ describe("사건별 판정 자료", () => {
   it("카메라 둘이 동시에 써도 서로의 기록을 덮어쓰지 않는다", async () => {
     const redis = createMemoryRedisHub().client();
     await Promise.all([
-      recordFrameForJudgment(redis, frame({ deviceId: DEVICE_A, receivedAtMs: 1000 }), { recoveryHoldSec: hold }),
-      recordFrameForJudgment(redis, frame({ deviceId: DEVICE_B, receivedAtMs: 2000, lm: landmarks(0.9, 0.9) }), { recoveryHoldSec: hold }),
+      recordFrameForJudgment(redis, frame({ deviceId: DEVICE_A, receivedAtMs: 1000 }), { recoveryHoldSec: hold, frameGapSec: config.alert.unobserved_frame_gap_sec }),
+      recordFrameForJudgment(redis, frame({ deviceId: DEVICE_B, receivedAtMs: 2000, lm: landmarks(0.9, 0.9) }), { recoveryHoldSec: hold, frameGapSec: config.alert.unobserved_frame_gap_sec }),
     ]);
     expect((await readIncidentJudgment(redis, INCIDENT, 2000)).lastFrameAt?.getTime()).toBe(2000);
     expect(Object.keys(await redis.hgetall(judgmentKey(INCIDENT)))).toEqual(["device:" + DEVICE_A, "device:" + DEVICE_B]);
@@ -133,7 +133,7 @@ describe("사건별 판정 자료", () => {
   it("재확인 중에는 검사를 통과한 지금 요청의 좌표로만 회복을 센다", async () => {
     let now = 0;
     const redis = createMemoryRedisHub({ now: () => now }).client();
-    const send = (input: Partial<FrameInput>) => recordFrameForJudgment(redis, frame({ receivedAtMs: now, ...input }), { recoveryHoldSec: hold });
+    const send = (input: Partial<FrameInput>) => recordFrameForJudgment(redis, frame({ receivedAtMs: now, ...input }), { recoveryHoldSec: hold, frameGapSec: config.alert.unobserved_frame_gap_sec });
 
     // 재확인 전에 이미 오래 앉아 있었다고 보낸 프레임
     await send({ posture: "SITTING" });

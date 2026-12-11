@@ -17,13 +17,6 @@ export const SKELETON_TTL_SEC = 10 * 60;
 /** "최근 30초 이동량"의 시간 구간. 명세 F-DET-07 3번. 설정 키가 없어 상수로 둡니다. */
 export const MOVEMENT_WINDOW_SEC = 30;
 
-/**
- * 좌표가 "이어서 들어온다"고 보는 프레임 사이 최대 간격(ms). 이보다 길게 끊기면 이어진 시작 시각을 새로 잡습니다.
- * "상태를 볼 수 없음"의 풀림(좌표가 `alert.unobserved_release_sec` 이상 다시 들어옴, F-ESC-10 4번, #129)에 씁니다.
- * 전송 빈도(`device.skeleton_stream_fps` 5)로 10프레임쯤입니다. 설정 키가 없어 상수로 둡니다(#129 PR 본문).
- */
-export const FRAME_STREAK_GAP_MS = 2000;
-
 export const latestFrameKey = (deviceId: string) => `skeleton:latest:${deviceId}`;
 export const judgmentKey = (incidentId: string) => `incident:${incidentId}:judgment`;
 
@@ -56,7 +49,7 @@ const HIP_INDEXES = [POSE_LANDMARKS.indexOf("LEFT_HIP"), POSE_LANDMARKS.indexOf(
 
 interface DeviceRecord {
   lastFrameAtMs: number;
-  /** 좌표가 끊기지 않고(`FRAME_STREAK_GAP_MS` 안) 이어서 들어오기 시작한 시각. #129 전에 쌓인 기록에는 없습니다. */
+  /** 좌표가 끊기지 않고(`alert.unobserved_frame_gap_sec` 안) 이어서 들어오기 시작한 시각. #129 전에 쌓인 기록에는 없습니다. */
   streakSinceMs?: number;
   uprightSinceMs: number | null;
   isRecovered: boolean;
@@ -126,7 +119,18 @@ export async function readLatestFrame(redis: RedisLike, deviceId: string): Promi
 }
 
 /** 사건별 판정 자료를 갱신합니다. 카메라마다 자기 필드만 쓰므로 여러 카메라가 동시에 보내도 서로 덮어쓰지 않습니다. */
-export async function recordFrameForJudgment(redis: RedisLike, frame: FrameInput, options: { recoveryHoldSec: number }): Promise<void> {
+export async function recordFrameForJudgment(
+  redis: RedisLike,
+  frame: FrameInput,
+  options: {
+    recoveryHoldSec: number;
+    /**
+     * 좌표가 "이어서 들어온다"고 보는 프레임 사이 최대 간격(초, `alert.unobserved_frame_gap_sec`). 이보다 길게 끊기면 이어진 시작 시각을 새로 잡습니다.
+     * "상태를 볼 수 없음"의 풀림(좌표가 `alert.unobserved_release_sec` 이상 다시 들어옴, F-ESC-10 4번, #129)에 씁니다.
+     */
+    frameGapSec: number;
+  },
+): Promise<void> {
   const key = judgmentKey(frame.incidentId);
   const field = `device:${frame.deviceId}`;
   const previous = parse<DeviceRecord>(await redis.hget(key, field));
@@ -151,7 +155,7 @@ export async function recordFrameForJudgment(redis: RedisLike, frame: FrameInput
   }
   const from = frame.receivedAtMs - MOVEMENT_WINDOW_SEC * 1000;
   record.samples = record.samples.filter((s) => s[0] >= from);
-  const isContinued = previous !== null && previous.streakSinceMs !== undefined && frame.receivedAtMs - previous.lastFrameAtMs <= FRAME_STREAK_GAP_MS;
+  const isContinued = previous !== null && previous.streakSinceMs !== undefined && frame.receivedAtMs - previous.lastFrameAtMs <= options.frameGapSec * 1000;
   record.streakSinceMs = isContinued ? previous.streakSinceMs : frame.receivedAtMs;
   record.lastFrameAtMs = frame.receivedAtMs;
   record.lastPosture = frame.posture;
