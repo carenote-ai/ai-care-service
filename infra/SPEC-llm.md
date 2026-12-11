@@ -80,7 +80,7 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 4. ✅ (12/9, deploy#29) `ai-care-deploy`: `manifests/worker-regular/base` + 앱, PR
 5. (12/9 범위 조정) `worker-regular` Pod 안에서 운영 환경변수로 `report` 200·`embedding` 403 확인으로 인프라 연동 확인 끝. PDF 업로드부터 추출까지는 풀스택이 업무 흐름(#153)을 정한 뒤 확인. 원래 내용: 병합 뒤 PDF 1건 업로드로 문서 추출이 LLM으로 끝나는지 확인 (A단계 끝)
 6. NVIDIA device plugin 앱, vLLM 이미지 ECR 복사, 가중치는 vLLM 기동 때 S3에 없으면 받아 올림. `gpu` 노드 루트 디스크 100GB(AMI 기본 20GB로는 이미지 10GB·가중치 19GB가 안 들어감, 12/11). 버전: vLLM v0.35.0(`Qwen3_5ForConditionalGeneration` 지원), device plugin v0.20.2
-7. (사용자) GPU 노드 1대로 올림 → vLLM 앱 배포, LiteLLM 1순위에 vLLM 추가. 시험이 끝나면 (사용자) 0대로 내림
+7. (사용자) `infra-gpu-up` 실행 → vLLM 앱 배포, LiteLLM 1순위에 vLLM 추가. 시험이 끝나면 (사용자) `infra-gpu-down`
 8. 보고서 1건을 vLLM으로 생성, GPU를 내렸을 때 Nova Lite로 넘어가는지 확인 (B단계 끝)
 9. 이 스펙 완료 조건 체크, #370 갱신
 
@@ -118,7 +118,7 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 5. ~~LiteLLM 대수~~ → **2대(12/9 사용자 결정, 도식 원안)**. 노드마다 1개씩 두어 노드 하나가 빠져도 호출이 이어지게 함
 6. ~~일일 보고서를 운영에서 누가 넣는지~~ → **#153(P0, 김진수, 대기)이 맡음, 새 요청 없음**. 명세 04 F-RPT-01은 매일 10:00(KST) 정기 작업(F-OPS-04)이 `ACTIVE` 대상자마다 `REPORT_GENERATE`를 넣고, 서버가 꺼져 있었으면 켜질 때 보충하도록 정해 둠. 워커 처리(#116)는 있고 큐에 넣는 쪽만 미개발. #153 전까지 운영 LLM 호출은 PDF 추출(`DOCUMENT_EXTRACT`)뿐
 7. ~~vLLM 모델~~ → **Qwen3.5 9B(12/9 사용자 결정, Apache-2.0, 공식 `Qwen/Qwen3.5-9B`)**. BF16 약 18GB라 A10G 24GB·호스트 16GB에서 빠듯함 → B단계에서 `--max-model-len`을 작게(시작 8192), 이미지 입력을 쓰지 않는 설정, 로딩이 실패하면 FP8(Ampere는 가중치만 8비트) 순서로 맞춤. 비교 후보 Kanana 1.5 8B·Qwen3 14B AWQ는 같은 PDF로 B단계 뒤 비교
-8. ~~GPU를 언제 켜고 끄는지~~ → **필요할 때만(12/9 사용자 결정)**. 시험·시연 전에 사용자가 `gpu` 노드 그룹을 1대로 올리고 끝나면 0대로 내림(`aws eks update-nodegroup-config`). 꺼져 있으면 LiteLLM이 Nova Lite로 넘김. 잊어도 밤 삭제로 꺼짐(하루 최대 약 $19). g5.xlarge 서울 약 $1.24/시간(제3자 가격 사이트 기준), 크레딧 약 $137 ≈ 110시간
+8. ~~GPU를 언제 켜고 끄는지~~ → **필요할 때만(12/9 사용자 결정)**. 시험·시연 전에 사용자가 GitHub Actions `infra-gpu-up`(노드 1대 → GPU 등록 → vllm 1대 → Ready)을 실행하고 끝나면 `infra-gpu-down`(vllm 0대 → 노드 0대)을 실행함(12/11). 꺼져 있으면 LiteLLM이 Nova Lite로 넘김. 잊어도 밤 삭제로 꺼짐(하루 최대 약 $19). g5.xlarge 서울 약 $1.24/시간(제3자 가격 사이트 기준), 크레딧 약 $137 ≈ 110시간
 
 ## 위험
 
