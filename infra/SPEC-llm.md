@@ -33,7 +33,7 @@
 | `litellm` (ns `llm`) | Deployment 2(app 노드 2대에 1개씩, `topologySpreadConstraints`), PodDisruptionBudget `minAvailable: 1`, Service `litellm:4000` | 이미지 `ghcr.io/berriai/litellm`(비루트 변형 여부는 구축 때 확인, 버전 태그 + digest 고정). 모델 목록은 설정 파일, 키·사용량은 RDS DB `litellm`(결정 3). 헬스 `/health/liveliness`·`/health/readiness` |
 | LiteLLM 설정 | ConfigMap(`ai-care-deploy`) | 아래 "모델 목록" |
 | `worker-regular` (ns `app`) | Deployment (`worker` 이미지) + KEDA `ScaledObject` 1~3대 | `WORKER_QUEUES=report`. 보고서 큐 길이로 확장(`aws-sqs-queue`, 대당 메시지 5개 기준에서 시작), `TriggerAuthentication`은 `podIdentity.provider: aws`(keda-operator 역할, `GetQueueAttributes` 권한 이미 있음, 3.18) |
-| `vllm` (ns `llm`, B단계) | Deployment 1, Service `vllm:8000` | `gpu` 노드에만(toleration·nodeSelector `workload=gpu`, `nvidia.com/gpu: 1`). 이미지는 `vllm/vllm-openai` 버전 고정본을 ECR `ai-care/vllm`에 복사. 시작 때 S3 `models`에서 가중치를 받아 로딩(initContainer), startupProbe 넉넉히(최대 20분) |
+| `vllm` (ns `llm`, B단계) | Deployment 1, Service `vllm:8000` | `gpu` 노드에만(toleration·nodeSelector `workload=gpu`, `nvidia.com/gpu: 1`). 이미지는 `vllm/vllm-openai` v0.35.0 amd64 digest를 ECR pull-through 캐시(`docker-hub/vllm/vllm-openai`)로 받음(12/11, 사람이 복사하지 않음). 시작 때 S3 `models`에서 가중치를 받아 로딩(initContainer), startupProbe 넉넉히(최대 20분) |
 | NVIDIA device plugin (B단계) | DaemonSet(`gpu` 노드에만) | 버전 고정 Helm 차트를 ArgoCD 플랫폼 앱으로 |
 | 가중치 받기 (B단계) | `vllm` initContainer | 버킷 `Qwen/Qwen3.5-9B/<판>/_COMPLETE`가 있으면 S3에서 받음. 없으면 Hugging Face에서 받아(NAT 경유 약 19GB, 처음 한 번) S3에 올리고 마지막에 `_COMPLETE`를 올림. 판을 바꾸면 경로가 달라져 다시 받음. 따로 업로드 Job을 두지 않음 → 역할 `vllm`이 ListBucket·GetObject·PutObject·AbortMultipartUpload(지우기 없음). 버킷 버전 관리는 꺼져 있어 덮어쓰면 되돌릴 수 없지만 판을 고정해 다시 받을 수 있음(12/11 사용자 결정) |
 | LiteLLM DB | RDS 안 DB `litellm`, 계정 `litellm` | db-init Job에 Grafana(`grafana/db`)와 같은 방식으로 추가. LiteLLM이 시작할 때 자기 테이블을 만듦(Prisma 마이그레이션) |
@@ -122,7 +122,7 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 
 ## 위험
 
-- **ECR 이미지 인덱스 수명 주기(12/9):** LiteLLM을 인덱스째 복사해 플랫폼별 매니페스트가 태그 없음 → 1일 뒤 삭제될 수 있음. amd64 매니페스트에 `v1.108.28-amd64` 태그를 붙이고 그 digest를 씀(deploy#30). vLLM 이미지도 같은 방식으로 복사
+- **ECR 이미지 인덱스 수명 주기(12/9):** LiteLLM을 인덱스째 복사해 플랫폼별 매니페스트가 태그 없음 → 1일 뒤 삭제될 수 있어 amd64 매니페스트에 태그를 붙였음(deploy#30). 12/11부터 외부 이미지(LiteLLM, vLLM)는 ECR pull-through 캐시(persistent `ecr.tf`)로 받아 손으로 복사·태그하지 않음. 캐시가 지워져도 다음에 받을 때 원본에서 다시 가져옴
 - **서울 g5 용량 부족(InsufficientInstanceCapacity):** 그동안은 LiteLLM이 Bedrock으로 넘기므로 서비스는 멈추지 않습니다. 오래 이어지면 버지니아 GPU를 검토합니다. 그때는 클러스터 밖 별도 구성이 되고, 보고서(건강 정보)가 국외로 나가므로 보안팀 확인이 먼저입니다
 - **LiteLLM 시작이 DB에 묶임:** 아침 원복 때 db-init(wave)보다 먼저 뜨면 재시작을 반복하다 DB가 준비되면 풀립니다. 앱 wave를 db-init 뒤로 둡니다. `readOnlyRootFilesystem`에서 Prisma가 동작하는지 구축 때 확인합니다
 - **app 노드 CPU 여유:** 남은 CPU 요청 약 1.2 vCPU를 LiteLLM 2대·정기 워커 1~3대가 나눠 씁니다. 워커가 3대로 늘면 Pending이 날 가능성이 높습니다. 구축 때 실제 사용량을 보고 요청값을 줄이거나, app 노드를 늘리는 것(비용, 사용자 결정)을 검토합니다
