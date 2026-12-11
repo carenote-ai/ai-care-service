@@ -20,7 +20,7 @@ function ReportRow({ item }: { item: ReportListItem }) {
       <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.socialWorkerReport(item.id)}>
         <span className="flex items-center justify-between gap-3">
           <strong>{item.recipient.name}</strong>
-          <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+          <Icon name="angle" className="cn-chevron" />
         </span>
         <span className="flex flex-wrap items-center gap-2">
           <Badge tone="gray">

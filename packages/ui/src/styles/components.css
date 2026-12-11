@@ -809,6 +809,86 @@ textarea.krds-input.cn-textarea {
   }
 }
 
+/* 참고 앱과 다시 비교해 맞춘 것(12/11): 굵기, 제목 줄, 칩, 입력, 긴급 띠 화살표 */
+@media (max-width: 767px) {
+  /* 굵은 글자를 700에서 600으로. Pretendard는 가변 글꼴이라 600을 그릴 수 있습니다 */
+  :root {
+    --krds-font-weight-bold: 600;
+    --font-weight-bold: 600;
+  }
+  strong,
+  b {
+    font-weight: 600;
+  }
+  /* 제목 줄: 바탕과 같은 색, 제목 가운데, 뒤로 가기 누르는 자리 40px */
+  :root:not([data-krds-mode="high-contrast"]) .cn-appbar {
+    background: var(--cn-page);
+  }
+  .cn-appbar {
+    position: relative;
+    justify-content: center;
+  }
+  .cn-appbar-title {
+    flex: none;
+    max-width: calc(100% - var(--krds-size-height-9) * 2);
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cn-appbar .krds-btn.icon {
+    position: absolute;
+    left: var(--krds-padding-3);
+    top: 50%;
+    width: var(--krds-size-height-6);
+    height: var(--krds-size-height-6);
+    min-width: var(--krds-size-height-6);
+    margin: 0;
+    transform: translateY(-50%);
+  }
+  /* 칩: 테두리 없이 회색 채움, 고르면 primary 채움에 흰 글자 */
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-chip {
+    --krds-form-chip--color-border: transparent;
+    --krds-form-chip--color-action: var(--cn-track);
+    --krds-form-chip--color-border-checked: transparent;
+    --krds-form-chip--color-action-checked: var(--cn-primary);
+    --krds-form-chip--color-text-checked: var(--krds-light-color-text-inverse-static);
+    --krds-form-chip--color-check-checked: var(--krds-light-color-text-inverse-static);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-chip input:checked ~ .krds-form-chip-outline {
+    background-color: var(--cn-primary);
+    border-color: transparent;
+    color: var(--krds-light-color-text-inverse-static);
+  }
+  .chip-wrap {
+    justify-content: flex-start;
+  }
+  .cn-appbar .krds-btn.icon .svg-icon {
+    width: var(--krds-number-9);
+    height: var(--krds-number-9);
+  }
+  /* 입력·고르는 칸: 테두리 없이 채움만. 회색 바탕 위는 흰색, 흰 카드·창 안은 옅은 회색 */
+  :root:not([data-krds-mode="high-contrast"]) .krds-input,
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-select {
+    --krds-input--color-border: transparent;
+    --krds-form-select--color-border: transparent;
+  }
+}
+
+/* 목록 줄 끝 화살표: 16px, 오른쪽을 봄 */
+.svg-icon.cn-chevron {
+  flex: none;
+  width: var(--krds-number-8);
+  height: var(--krds-number-8);
+  rotate: -90deg;
+  color: var(--cn-fg-subtle);
+  opacity: 0.6;
+}
+/* 긴급 띠 화살표도 아래가 아니라 오른쪽 */
+.cn-band .svg-icon.ico-angle {
+  rotate: -90deg;
+}
+
 /* 뒤로 가기 아이콘: KRDS `ico-angle`은 아래를 보는 꺾쇠라 왼쪽을 보게 돌립니다(모든 화면 너비). */
 .cn-appbar .krds-btn.icon .svg-icon.ico-angle {
   transform: rotate(90deg);

@@ -60,7 +60,7 @@ export function MyInfo() {
       <Card>
         <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.terms}>
           <span>약관 보기</span>
-          <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+          <Icon name="angle" className="cn-chevron" />
         </Link>
       </Card>
       <Button

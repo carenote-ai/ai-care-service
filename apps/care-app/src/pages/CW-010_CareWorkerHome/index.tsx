@@ -37,7 +37,7 @@ export function CareWorkerHome() {
               <li>
                 <Link className={ROW_LINK} to={ROUTES.supplements}>
                   <span>보완 요청 {summary.data.supplementRequests}건</span>
-                  <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+                  <Icon name="angle" className="cn-chevron" />
                 </Link>
               </li>
             ) : null}
@@ -45,7 +45,7 @@ export function CareWorkerHome() {
               <li>
                 <Link className={ROW_LINK} to={ROUTES.extractions}>
                   <span>추출 확인 {summary.data.pendingExtractions}건</span>
-                  <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+                  <Icon name="angle" className="cn-chevron" />
                 </Link>
               </li>
             ) : null}
@@ -99,7 +99,7 @@ export function CareWorkerHome() {
       <Card title="보고서에 질문">
         <Link className={ROW_LINK} to={ROUTES.reportChat}>
           <span>질문하기</span>
-          <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+          <Icon name="angle" className="cn-chevron" />
         </Link>
       </Card>
     </AppShell>
