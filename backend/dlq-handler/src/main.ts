@@ -7,9 +7,20 @@ import {
   opsAlertPolicyFromConfig,
   startHealthServer,
 } from "@ai-care/shared";
-import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
-import { createCallCapGate, startDlqConsumer, type DlqConsumer } from "@ai-care/shared/escalation";
+import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
+import {
+  createCallCapGate,
+  createDlqSweepEscalation,
+  createEmergencyCallAdapters,
+  createEmergencyPhaseRegistry,
+  createRecheckRequester,
+  createRecordingDevicePush,
+  startDlqConsumer,
+  startEscalationSweep,
+  type DlqConsumer,
+} from "@ai-care/shared/escalation";
 import { createSqsClient, createSqsGateway, readSqsEnv } from "@ai-care/shared/queue";
+import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { readEnv } from "./env.js";
 import { startDlqHandlerOutbox } from "./outbox-runtime.js";
 
@@ -34,11 +45,47 @@ const sendOpsAlert = createOpsAlerter({
   logger,
   policy: opsAlertPolicy,
 });
+// 사건 갱신 알림(#101)과 재확인 요청(#105)이 쓰는 Redis. 주기 점검(#107)이 사건을 넘기면 화면에 알리고, 재확인 요청을 감지 기기가 붙은 API 서버로 보냅니다.
+// REDIS_URL이 없으면 이 프로세스 안에서만 돌아 화면 갱신과 재확인 요청이 API 서버에 닿지 않습니다(재확인은 응답이 없는 것으로 판정).
+if (!env.REDIS_URL) {
+  logger.warn("REDIS_URL이 없어 실시간 알림·재확인 요청이 이 프로세스 안에서만 돎", { key: "REDIS_URL" });
+}
+const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
+const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
+
 // 1단계(상한 확인)는 #105의 게이트입니다. 점수 불일치 사건의 2차 발송 실패도 바로 119로 넘기지 않고 119 보류를 거칩니다(F-ESC-04 표).
-const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert });
+const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated });
 // 119 접수 기록 암호화는 `FIELD_ENCRYPTION_KMS_KEY_ID`가 있으면 KMS, 없으면 로컬 키(`FIELD_ENCRYPTION_LOCAL_KEY`)로 api와 같은 공통 함수가 고릅니다(#358).
-const emergencyCall = createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert, gate });
+const emergencyCall = createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated, gate });
 emergencyEscalation.set(emergencyCall);
+const report119 = emergencyCall ? emergencyCall.report.bind(emergencyCall) : null;
+
+// 주기 점검(#107 할 일 5·6). 긴급 워커와 같은 등록표로, 켜질 때 바로 한 번, 그 뒤 `alert.sweep_interval_sec`마다 마감이 지난 사건의 처리 함수를 직접 실행합니다.
+// 긴급 워커가 모두 멈춰도 사건이 마감 시각대로 이어집니다. 여러 곳이 같은 사건을 잡아도 사건 행 잠금과 조건부 업데이트로 한 곳만 진행합니다.
+// 재확인에서 위험 지속이면 1·2차 단계 알림이 하나도 발송되지 않았을 때 접수 사유를 "발송 실패"(`PUSH_FAILED`)로 남기고 운영에 한 번 알립니다(G-60).
+const { retryAcceptance, reportUnobserved } = createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger });
+const phaseRegistry = createEmergencyPhaseRegistry({
+  config,
+  logger,
+  sendOpsAlert,
+  requester: createRecheckRequester({ db: queue.db, redis, push: createRecordingDevicePush(logger), config, logger }),
+  escalateTo119: createDlqSweepEscalation({ db: queue.db, outbox: queue.outbox, report119, sendOpsAlert, logger }),
+  retryAcceptance,
+  reportUnobserved,
+});
+const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
+const sweeper = startEscalationSweep({
+  db: queue.db,
+  alert: config.alert,
+  outbox: queue.outbox,
+  registry: phaseRegistry,
+  sendOpsAlert,
+  logger,
+  notifyIncidentUpdated,
+  listUnaccepted: () => listUnacceptedEmergencyCalls(queue.db, emergencyCallPolicy),
+  retryAcceptance,
+  intervalSec: config.alert.sweep_interval_sec,
+});
 
 // 긴급 DLQ 처리(#106, F-ESC-04 DLQ 처리 표). 1차 발송 실패는 2차로, 2차 발송 실패는 119 접수 공통 함수로 넘기고, 처리마다 운영 알림을 한 번 보냅니다.
 // DLQ 주소(`SQS_EMERGENCY_DLQ_URL`)는 받기·지우기에만 쓰고, 보내는 곳은 긴급 큐뿐입니다(인프라 구성 3.17).
@@ -57,7 +104,7 @@ if (process.env.SQS_EMERGENCY_DLQ_URL) {
     alert: config.alert,
     logger,
     sendOpsAlert,
-    report119: emergencyCall ? (outbox, request) => emergencyCall.report(outbox, request) : null,
+    report119,
   });
 } else {
   logger.error("SQS_EMERGENCY_DLQ_URL이 없어 긴급 DLQ를 읽지 않음");
@@ -68,8 +115,10 @@ const health = await startHealthServer({ service: "dlq-handler", port: env.DLQ_H
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await dlqConsumer?.stop();
+  await sweeper.stop();
   dlqClient?.destroy();
   await queue.close();
+  await redis.close();
   await health.close();
   process.exit(0);
 }

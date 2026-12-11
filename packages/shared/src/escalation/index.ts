@@ -90,3 +90,5 @@ export {
   type UnobservedTransition,
 } from "./unobserved.js";
 export { dlqProcessedKey, processDlqMessage, startDlqConsumer, type DlqConsumer, type DlqHandledReason, type DlqOutcome, type DlqProcessorDeps } from "./dlq.js";
+export { createEmergencyCallAdapters, createEmergencyPhaseRegistry, type EmergencyPhaseRegistryDeps } from "./emergency-registry.js";
+export { chooseSweepTrigger, createDlqSweepEscalation, type DlqSweepEscalationDeps } from "./dlq-sweep.js";

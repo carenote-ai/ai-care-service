@@ -20,7 +20,7 @@ import { readTimerDueAt } from "./timers.js";
 
 // 이슈 #107 완료 조건 가운데 긴급 워커 쪽 주기 점검과 늦어진 사건 이어 가기를 실제 PostgreSQL로 확인합니다.
 // 시간을 기다리지 않고 사건의 마감 시각(`timer_due_at`)과 감지 시각을 과거로 넣어 늦음을 만듭니다. 타이머 메시지는 큐에 넣지 않습니다(사라진 것과 같음).
-// DLQ 처리기에서 도는 점검(할 일 5·6)은 #106이 들어온 뒤 더합니다.
+// DLQ 처리기에서 도는 점검(할 일 5·6)은 `dlq-sweep.db.test.ts`에서 확인합니다.
 
 const { incidentEvents, incidents, notifications, outboxMessages, recipientAssignments } = schema;
 const READ_SEC = config.alert.read_timeout_sec;
