@@ -765,4 +765,12 @@ textarea.krds-input.cn-textarea {
     border-color: transparent;
     background: var(--cn-track);
   }
+  /* 아래 조치 버튼 줄: 버튼 48px, 그림자 없이 위 선만 */
+  .cn-actions .krds-btn {
+    min-height: var(--krds-size-height-7);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-actions {
+    box-shadow: none;
+    border-top-color: var(--cn-divider);
+  }
 }

@@ -1,4 +1,4 @@
-import { Badge, formatKstDateTime } from "@ai-care/ui";
+import { Badge, formatKstDateTime, Icon } from "@ai-care/ui";
 import { Link } from "react-router-dom";
 import type { IncidentListItem } from "../../api/index.js";
 import { TYPE_LABEL } from "../../features/incident/view.js";
@@ -22,12 +22,14 @@ export function IncidentRow({ item, kind }: IncidentRowProps) {
   const outcome = outcomeText(item);
   const call119 = emergencyCallBadge(item);
   return (
-    <li className="border-b border-divider">
-      <Link className="flex flex-col gap-1 py-3 text-fg-strong" to={ROUTES.incident(item.id)}>
+    <li className="border-b border-divider last:border-b-0">
+      <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.incident(item.id)}>
+        <span className="flex items-center justify-between gap-3">
+          <strong>{item.recipient.name}</strong>
+          <Icon name="angle" className="-rotate-90 text-fg-subtle" />
+        </span>
         <span className="flex flex-wrap items-center gap-2">
-          <Badge tone="gray" appearance="solid">
-            {TYPE_LABEL[item.type]}
-          </Badge>
+          <Badge tone="gray">{TYPE_LABEL[item.type]}</Badge>
           {kind === "ACTIVE" ? (
             <Badge tone="danger">
               진행 중
@@ -38,7 +40,6 @@ export function IncidentRow({ item, kind }: IncidentRowProps) {
           {kind === "RESPONDING" ? <Badge tone="information">대응 중</Badge> : null}
           {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
         </span>
-        <strong>{item.recipient.name}</strong>
         <span className="text-meta text-fg-subtle">
           {formatKstDateTime(item.detectedAt)} · {cameraText(item)}
         </span>
