@@ -11,7 +11,7 @@ import { enqueueDailyReport } from "./enqueue.js";
 
 // 일일 리포트 정해진 시각 등록과 보충 (명세 02 F-OPS-04 2번, 04 F-RPT-01 1·2번, 이슈 #153 할 일 2).
 // 매일 `report.daily_batch_time`(한국 시간)이 지나면 `job_runs`의 `DAILY_REPORT`로 하루 한 번만,
-// 최근 `DAILY_REPORT_BACKFILL_DAY`일 가운데 아직 보고서가 없는 (대상자, 날짜)마다 `REPORT_GENERATE`(판 1)를 보고서 큐에 넣습니다.
+// 최근 `report.daily_backfill_day`일 가운데 아직 보고서가 없는 (대상자, 날짜)마다 `REPORT_GENERATE`(판 1)를 보고서 큐에 넣습니다.
 // 전날분 등록과 "그 시각에 꺼져 있었으면 켜질 때 보충"을 한 번의 같은 동작으로 합니다. 켜질 때 한 번 돌고, 그 뒤 다음 배치 시각마다 돕니다.
 // 운영 시간 값(09:00, 18:00)은 쓰지 않습니다(`009`). 깨우는 일은 `jobs/scheduler.ts`의 정기 작업 스케줄러가 합니다.
 //
@@ -25,15 +25,9 @@ import { enqueueDailyReport } from "./enqueue.js";
 
 const { recipients, reports, processedMessages } = schema;
 
-/**
- * 보충할 날 수. 명세 F-RPT-01 2번·F-OPS-04 2번의 "최근 7일"입니다(`[제안]`).
- * 설정 키가 없어 코드에 두었습니다. 키를 만들지는 #153 PR 본문에서 확인합니다.
- */
-export const DAILY_REPORT_BACKFILL_DAY = 7;
-
-/** 보충 대상 날짜: 오늘(한국 시간) 전날부터 `DAILY_REPORT_BACKFILL_DAY`일, 오래된 날짜부터 */
-export function backfillDates(today: string): string[] {
-  return Array.from({ length: DAILY_REPORT_BACKFILL_DAY }, (_, index) => addDays(today, index - DAILY_REPORT_BACKFILL_DAY));
+/** 보충 대상 날짜: 오늘(한국 시간) 전날부터 `days`일(`report.daily_backfill_day`, 명세 F-RPT-01 2번·F-OPS-04 2번의 "최근 7일"), 오래된 날짜부터 */
+export function backfillDates(today: string, days: number): string[] {
+  return Array.from({ length: days }, (_, index) => addDays(today, index - days));
 }
 
 export interface MissingDailyReport {
@@ -116,7 +110,7 @@ export async function runDailyReportJob(deps: DailyReportJobDeps): Promise<JobRu
     runDate: today,
     traceId,
     run: async () => {
-      const dates = backfillDates(today);
+      const dates = backfillDates(today, deps.config.report.daily_backfill_day);
       const missing = await findMissingDailyReports(deps.db, dates);
       for (const item of missing) {
         await enqueueDailyReport(deps.outbox, { recipientId: item.recipientId, date: item.date, revision: 1, traceId });

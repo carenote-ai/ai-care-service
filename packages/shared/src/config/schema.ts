@@ -139,6 +139,7 @@ const commonShape = {
   live: z.strictObject({ video_fallback_sec: posInt, ws_ticket_ttl_sec: posInt }),
   report: z.strictObject({
     daily_batch_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    daily_backfill_day: posInt,
     worker_concurrency: posInt,
     llm_timeout_sec: posInt,
     generate_retry_count: posInt,
