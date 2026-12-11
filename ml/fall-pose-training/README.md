@@ -10,7 +10,7 @@ AI Hub `71641`(**낙상사고 위험동작 영상-센서 쌍 데이터**, 20,400
 ## 폴더 구성
 
 ```text
-tools/fall-pose-training/
+ml/fall-pose-training/
 ├─ README.md
 ├─ requirements.txt
 ├─ .gitignore
@@ -60,7 +60,7 @@ tools/fall-pose-training/
 ### 1. 환경 설치
 
 ```bash
-cd tools/fall-pose-training
+cd ml/fall-pose-training
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -68,10 +68,10 @@ pip install -r requirements.txt
 
 ### 2. Google Drive 모델·데이터 배치
 
-Google Drive에서 받은 파일들을 이 폴더(`tools/fall-pose-training/`) 아래에 다음과 같이 배치합니다(`.gitignore`로 Git 추적에서 자동 제외됩니다).
+Google Drive에서 받은 파일들을 이 폴더(`ml/fall-pose-training/`) 아래에 다음과 같이 배치합니다(`.gitignore`로 Git 추적에서 자동 제외됩니다).
 
 ```text
-tools/fall-pose-training/
+ml/fall-pose-training/
 ├─ models/
 │  ├─ best_fall_model_fp32.onnx
 │  ├─ best_fall_model_int8.onnx
