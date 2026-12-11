@@ -37,10 +37,11 @@ describe("CM-001 시작과 CM-010 로그인", () => {
     expect(await screen.findByText("로그인 ID 또는 비밀번호가 맞지 않습니다.")).toBeTruthy();
   });
 
-  it("빈 값은 서버가 거부하고 안내 문구를 보인다", async () => {
+  it("빈 칸은 그 칸 아래에 안내 문구를 보인다", async () => {
     renderApp("/");
     await logIn("TEST-S01", "");
-    expect(await screen.findByText("로그인 ID와 비밀번호를 입력해 주세요.")).toBeTruthy();
+    expect(await screen.findByText("비밀번호를 입력해 주세요.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("잠긴 계정은 남은 시간을 보인다", async () => {

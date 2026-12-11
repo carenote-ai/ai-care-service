@@ -42,6 +42,22 @@ export function loginErrorMessage(error: unknown): string {
   return "로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 }
 
+/** 입력 칸 아래에 보일 오류. 화면 위 알림 상자는 화면을 밀어서, 입력을 고치면 되는 오류는 칸 아래에 둡니다. */
+type FieldErrors = {
+  loginId?: string | undefined;
+  password?: string | undefined;
+};
+const PASSWORD_HINT = "비밀번호를 잊었으면 기관 관리자에게 문의하세요.";
+
+/** 칸 아래에 보일 오류인지. 틀린 ID·비밀번호와 빈 값만 해당하고, 잠금·정지·연결 실패는 알림 상자로 보입니다. */
+function isFieldError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === "AUTH_INVALID_CREDENTIALS" ||
+      error.code === "VALIDATION_FAILED")
+  );
+}
+
 /** CM-010 로그인. 성공하면 계정 상태에 따라 `CM-030`·`CM-011`·`CM-040`·역할별 홈으로 갑니다. */
 export function Login() {
   const { status, destination, blocked, login } = useSession();
@@ -56,6 +72,7 @@ export function Login() {
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
   // 로그인한 상태면 갈 곳으로 보냅니다. 로그인이 만료돼 온 것이면 홈으로 가는 경우에만 원래 화면으로 돌아가고,
@@ -74,13 +91,21 @@ export function Login() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    setBusy(true);
     setError(null);
+    // 빈 칸은 서버에 보내지 않고 그 칸 아래에 바로 알립니다.
+    const empty: FieldErrors = {};
+    if (loginId.trim() === "") empty.loginId = "로그인 ID를 입력해 주세요.";
+    if (password === "") empty.password = "비밀번호를 입력해 주세요.";
+    setFieldErrors(empty);
+    if (empty.loginId || empty.password) return;
+    setBusy(true);
     try {
       const result = await login(loginId.trim(), password);
       if (result.kind === "blocked") setError(BLOCK_MESSAGES[result.reason]);
     } catch (e) {
-      setError(loginErrorMessage(e));
+      // ID와 비밀번호 중 무엇이 틀렸는지 알려 주지 않으므로 마지막 칸(비밀번호) 아래에 둡니다.
+      if (isFieldError(e)) setFieldErrors({ password: loginErrorMessage(e) });
+      else setError(loginErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -102,7 +127,12 @@ export function Login() {
           <TextInput
             label="로그인 ID"
             value={loginId}
-            onChange={(e) => setLoginId(e.target.value)}
+            onChange={(e) => {
+              setLoginId(e.target.value);
+              if (fieldErrors.loginId)
+                setFieldErrors((f) => ({ ...f, loginId: undefined }));
+            }}
+            error={fieldErrors.loginId}
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
@@ -110,9 +140,19 @@ export function Login() {
           <PasswordInput
             label="비밀번호"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (fieldErrors.password)
+                setFieldErrors((f) => ({ ...f, password: undefined }));
+            }}
             autoComplete="current-password"
-            hint="비밀번호를 잊었으면 기관 관리자에게 문의하세요."
+            error={fieldErrors.password}
+            // 빈 칸 오류는 안내 글 자리에 바꿔 넣어 화면이 밀리지 않게 합니다. 틀린 비밀번호일 때는 안내를 같이 보입니다.
+            hint={
+              fieldErrors.password && password === ""
+                ? undefined
+                : PASSWORD_HINT
+            }
           />
         </div>
         <Button type="submit" block disabled={busy}>
