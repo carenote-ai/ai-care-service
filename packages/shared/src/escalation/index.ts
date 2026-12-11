@@ -30,7 +30,7 @@ export {
   type RecheckRequesterDeps,
   type RecheckVerdict,
 } from "./recheck.js";
-export { createRecheckHandlers, isAutoCallEligible, type RecheckHandlerDeps } from "./recheck-handlers.js";
+export { createRecheckHandlers, isAutoCallEligible, NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY, type RecheckHandlerDeps } from "./recheck-handlers.js";
 export { isMockFallIncident, isUnobservedCandidate, mockFallRecheckVerdict } from "./mock-fall.js";
 export {
   createTimerScheduleFailureHook,
@@ -89,3 +89,4 @@ export {
   type UnobservedConfig,
   type UnobservedTransition,
 } from "./unobserved.js";
+export { dlqProcessedKey, processDlqMessage, startDlqConsumer, type DlqConsumer, type DlqHandledReason, type DlqOutcome, type DlqProcessorDeps } from "./dlq.js";

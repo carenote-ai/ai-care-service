@@ -8,7 +8,8 @@ import {
   startHealthServer,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
-import { createCallCapGate } from "@ai-care/shared/escalation";
+import { createCallCapGate, startDlqConsumer, type DlqConsumer } from "@ai-care/shared/escalation";
+import { createSqsClient, createSqsGateway, readSqsEnv } from "@ai-care/shared/queue";
 import { readEnv } from "./env.js";
 import { startDlqHandlerOutbox } from "./outbox-runtime.js";
 
@@ -36,13 +37,38 @@ const sendOpsAlert = createOpsAlerter({
 // 1단계(상한 확인)는 #105의 게이트입니다. 점수 불일치 사건의 2차 발송 실패도 바로 119로 넘기지 않고 119 보류를 거칩니다(F-ESC-04 표).
 const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert });
 // 119 접수 기록 암호화는 `FIELD_ENCRYPTION_KMS_KEY_ID`가 있으면 KMS, 없으면 로컬 키(`FIELD_ENCRYPTION_LOCAL_KEY`)로 api와 같은 공통 함수가 고릅니다(#358).
-emergencyEscalation.set(createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert, gate }));
+const emergencyCall = createEmergencyCallFromEnv({ service: "dlq-handler", config, logger, db: queue.db, sendOpsAlert, gate });
+emergencyEscalation.set(emergencyCall);
 
-// 상태 확인 서버 말고 SQS 처리 로직은 아직 없습니다. DLQ 처리기 (2차 전이·119 모의 전환, Discord 알림) 로직은 뒤 이슈가 이 자리에 더합니다.
+// 긴급 DLQ 처리(#106, F-ESC-04 DLQ 처리 표). 1차 발송 실패는 2차로, 2차 발송 실패는 119 접수 공통 함수로 넘기고, 처리마다 운영 알림을 한 번 보냅니다.
+// DLQ 주소(`SQS_EMERGENCY_DLQ_URL`)는 받기·지우기에만 쓰고, 보내는 곳은 긴급 큐뿐입니다(인프라 구성 3.17).
+// 주소가 없으면 상태 확인 서버와 아웃박스 재발송만 켜고 DLQ는 읽지 않습니다(로그로 알림).
+let dlqConsumer: DlqConsumer | null = null;
+let dlqClient: { destroy(): void } | null = null;
+if (process.env.SQS_EMERGENCY_DLQ_URL) {
+  const dlqEnv = readSqsEnv(process.env, ["EMERGENCY", "EMERGENCY_DLQ"]);
+  const client = createSqsClient(dlqEnv);
+  dlqClient = client;
+  const dlqSqs = createSqsGateway({ client, urls: dlqEnv.urls, publishTimeoutSec: config.outbox.publish_timeout_sec });
+  dlqConsumer = startDlqConsumer({
+    db: queue.db,
+    outbox: queue.outbox,
+    sqs: dlqSqs,
+    alert: config.alert,
+    logger,
+    sendOpsAlert,
+    report119: emergencyCall ? (outbox, request) => emergencyCall.report(outbox, request) : null,
+  });
+} else {
+  logger.error("SQS_EMERGENCY_DLQ_URL이 없어 긴급 DLQ를 읽지 않음");
+}
+
 const health = await startHealthServer({ service: "dlq-handler", port: env.DLQ_HANDLER_PORT, logger });
 
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
+  await dlqConsumer?.stop();
+  dlqClient?.destroy();
   await queue.close();
   await health.close();
   process.exit(0);
