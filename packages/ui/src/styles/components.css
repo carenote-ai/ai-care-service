@@ -287,18 +287,71 @@ button.cn-band {
   }
 }
 
-/* ---------- 비밀번호 보기 전환 ---------- */
-.cn-password {
+/* ---------- 비밀번호 보기 전환: 입력 칸 오른쪽 안의 눈 아이콘 버튼 (글자 없음, 이름은 aria-label) ---------- */
+.cn-password .form-conts {
+  position: relative;
+}
+.cn-password .krds-input {
+  padding-right: var(--krds-size-height-7);
+}
+.cn-password-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--krds-gap-2);
+  align-items: center;
+  justify-content: center;
+  width: var(--krds-size-height-7);
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--krds-radius-medium3);
+  color: var(--cn-fg-subtle);
+  cursor: pointer;
 }
-.cn-password > .form-group {
-  width: 100%;
-}
-.cn-password .krds-btn .svg-icon {
+.cn-password-toggle .svg-icon {
+  width: var(--krds-number-9);
+  height: var(--krds-number-9);
   background-color: currentColor;
+}
+
+/* ---------- 로그인 화면(CM-010): 로고 자리, 구분선 글자, 가입 칩 링크 ---------- */
+/* 로고 자리(80px). 로고 그림이 정해지면 이 상자 안에 그림을 넣습니다. */
+.cn-logo-slot {
+  width: calc(var(--krds-number-9) * 4);
+  height: calc(var(--krds-number-9) * 4);
+  margin: 0 auto var(--krds-padding-8);
+  border-radius: var(--krds-number-9);
+  background: var(--cn-track);
+}
+.cn-divider-text {
+  display: flex;
+  align-items: center;
+  gap: var(--krds-gap-3);
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-divider-text::before,
+.cn-divider-text::after {
+  content: "";
+  flex: 1;
+  height: var(--cn-line);
+  background: var(--cn-divider);
+}
+/* 흰 채움 + 옅은 테두리의 알약 모양 링크. 여러 개를 한 줄에 두면 너비를 똑같이 나눕니다.
+ * 클래스를 겹쳐 적은 것은 폰 값의 버튼 모서리 규칙보다 앞서게 하려는 것입니다. */
+.krds-btn.cn-chip-link.cn-chip-link.cn-chip-link {
+  flex: 1;
+  justify-content: center;
+  gap: var(--krds-gap-2);
+  min-height: var(--krds-size-height-6);
+  padding: 0 var(--krds-padding-5);
+  background: var(--cn-surface);
+  border: var(--cn-line) solid var(--cn-border);
+  border-radius: var(--krds-radius-max);
+  color: var(--cn-fg);
+  white-space: nowrap;
 }
 
 /* ---------- 화면 틀 (모바일 기준, PC에서는 가운데 또는 왼쪽 메뉴) ----------

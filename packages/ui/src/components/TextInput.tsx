@@ -1,17 +1,31 @@
 import { useId, type InputHTMLAttributes, type ReactNode } from "react";
 import { cx } from "./cx.js";
 
-export type TextInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & {
+export type TextInputProps = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  "size"
+> & {
   label: ReactNode;
   /** 입력란 아래 도움말 */
   hint?: ReactNode;
   /** 오류 문구. 있으면 입력란을 오류 상태로 보입니다. */
   error?: ReactNode;
   size?: "small" | "medium" | "large";
+  /** 입력 칸과 같은 자리에 겹쳐 놓는 요소(예: 비밀번호 보기 버튼) */
+  trailing?: ReactNode;
 };
 
 /** KRDS 글자 입력(`form-group` + `krds-input`). 레이블과 도움말을 포함합니다. */
-export function TextInput({ label, hint, error, size, id, className, ...rest }: TextInputProps) {
+export function TextInput({
+  label,
+  hint,
+  error,
+  size,
+  trailing,
+  id,
+  className,
+  ...rest
+}: TextInputProps) {
   const autoId = useId();
   const inputId = id ?? `cn-input-${autoId}`;
   const hintId = hint ? `${inputId}-hint` : undefined;
@@ -31,6 +45,7 @@ export function TextInput({ label, hint, error, size, id, className, ...rest }: 
           aria-describedby={describedBy}
           {...rest}
         />
+        {trailing}
       </div>
       {error ? (
         <p id={errorId} className="form-hint-invalid">

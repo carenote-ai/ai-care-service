@@ -10,13 +10,17 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** `@media (max-width: 767px) { ... }` 덩어리의 안쪽만 모읍니다. 다른 조건이 섞인 것은 건너뜁니다. */
+/**
+ * `@media (max-width: 767px) { ... }` 덩어리의 안쪽만 모읍니다. 다른 조건이 섞인 것은 건너뜁니다.
+ * @param {string} css
+ * @returns {string[]}
+ */
 export function extractPhoneBlocks(css) {
   const out = [];
   const re = /@media([^{]*)\{/g;
   let m;
   while ((m = re.exec(css))) {
-    const prelude = m[1].replace(/\s+/g, " ").trim();
+    const prelude = (m[1] ?? "").replace(/\s+/g, " ").trim();
     let depth = 1;
     let i = re.lastIndex;
     for (; i < css.length && depth > 0; i++) {
@@ -31,6 +35,7 @@ export function extractPhoneBlocks(css) {
 }
 
 const HEAD = "/* 생성물입니다. 직접 고치지 마세요. 원본의 `@media (max-width: 767px)` 규칙을 옮겨 적은 것 (`pnpm tokens:build`). */\n";
+/** @param {string[]} blocks */
 const wrap = (blocks) => `${HEAD}@media (min-width: 768px) {\n${blocks.join("\n")}\n}\n`;
 
 export function generatePhoneCss() {
