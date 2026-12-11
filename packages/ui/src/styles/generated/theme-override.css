@@ -72,6 +72,6 @@ body {
     font-weight: var(--krds-font-weight-regular);
   }
   .krds-btn:not(.icon):not(.text) {
-    border-radius: var(--krds-radius-max);
+    border-radius: var(--krds-radius-xlarge1);
   }
 }

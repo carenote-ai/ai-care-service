@@ -37,17 +37,17 @@
     "body": { "pc": "pc-font-size-body-medium", "mobile": "mobile-font-size-body-small" },
     "meta": { "pc": "pc-font-size-body-small", "mobile": "mobile-font-size-body-xsmall" },
     "label": { "pc": "pc-font-size-label-medium", "mobile": "mobile-font-size-label-small" },
-    "tab": { "pc": "pc-font-size-label-small", "mobile": "mobile-font-size-label-small" },
+    "tab": { "pc": "pc-font-size-label-small", "mobile": "mobile-font-size-label-xsmall" },
     "big": { "pc": "pc-font-size-heading-large", "mobile": "mobile-font-size-heading-medium" },
     "huge": { "pc": "pc-font-size-display-small", "mobile": "mobile-font-size-display-small" }
   },
   "button": {
-    "$comment": "폰 화면의 KRDS 버튼(문서 11-13 둘째 꾸밈, 11-17). 좌우 여백, 아주 작은 버튼 글자, 굵기, 모서리.",
+    "$comment": "폰 화면의 KRDS 버튼(문서 11-13 둘째 꾸밈, 11-17). 좌우 여백, 아주 작은 버튼 글자, 굵기, 모서리. 모서리는 알약 대신 12px입니다(앱 디자인 개편 1단계, docs/03-design/앱_디자인_개편_작업_계획.md).",
     "mobile": {
       "paddingX": { "medium": "padding-8", "small": "padding-6", "xsmall": "padding-5" },
       "fontSizeXsmall": "mobile-font-size-label-xsmall",
       "fontWeight": "font-weight-bold",
-      "radius": "radius-max"
+      "radius": "radius-xlarge1"
     }
   },
   "badge": {

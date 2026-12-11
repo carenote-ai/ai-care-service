@@ -64,7 +64,7 @@
     --cn-fs-body: var(--krds-mobile-font-size-body-small);
     --cn-fs-meta: var(--krds-mobile-font-size-body-xsmall);
     --cn-fs-label: var(--krds-mobile-font-size-label-small);
-    --cn-fs-tab: var(--krds-mobile-font-size-label-small);
+    --cn-fs-tab: var(--krds-mobile-font-size-label-xsmall);
     --cn-fs-big: var(--krds-mobile-font-size-heading-medium);
     --cn-fs-huge: var(--krds-mobile-font-size-display-small);
   }
