@@ -59,6 +59,8 @@ export function generate(theme, krdsNames) {
 
   // ---------- theme-override.css : KRDS 값을 덮어씀 ----------
   const steps = entries(theme.primary);
+  // 선명한 화면의 primary. 따로 적지 않으면 기본 화면과 같은 값을 씁니다.
+  const hcSteps = theme.primaryHighContrast ? entries(theme.primaryHighContrast) : steps;
   for (const [step] of steps) {
     k(`color-light-primary-${step}`);
     k(`color-high-contrast-primary-${step}`);
@@ -89,7 +91,7 @@ export function generate(theme, krdsNames) {
     "/* primary 11단계, 기본 화면과 선명한 화면 (문서 11-13) */",
     ":root {",
     ...steps.map(([s, hex]) => `  --krds-color-light-primary-${s}: ${hex};`),
-    ...steps.map(([s, hex]) => `  --krds-color-high-contrast-primary-${s}: ${hex};`),
+    ...hcSteps.map(([s, hex]) => `  --krds-color-high-contrast-primary-${s}: ${hex};`),
     ...(dangerSteps.length > 0 ? ["  /* danger 11단계, 기본 화면만 (앱 디자인 개편 4단계) */"] : []),
     ...dangerSteps.map(([s, hex]) => `  --krds-color-light-danger-${s}: ${hex};`),
     "  /* 글꼴과 자간 (문서 11-17) */",

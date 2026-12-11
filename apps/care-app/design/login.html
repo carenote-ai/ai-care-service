@@ -9,34 +9,8 @@
       - 디자인 시스템과 연동: `@ai-care/ui`의 CSS와 부품(AppFrame, TextInput, Button, ButtonLink, Icon)을 그대로 씁니다.
         토큰(theme.json)이나 components.css를 고치면 이 시안도 같이 바뀝니다.
       - 앱 빌드에는 들어가지 않습니다(빌드 입력은 index.html 하나).
-      - 화면 모양은 전부 packages/ui에 있습니다(12/11 실제 로그인 화면에 반영). 아래 <style>은 주 색 후보 미리보기 도구뿐입니다.
+      - 화면 모양과 색은 전부 packages/ui에 있습니다(12/11 실제 로그인 화면과 주 색에 반영). 시안 전용 CSS는 없습니다.
     -->
-    <style>
-      /* 시안 도구: 주 색 후보 미리보기. 화면에 들어가는 것이 아닙니다. */
-      .mock-tools {
-        position: fixed;
-        top: var(--krds-padding-3);
-        right: var(--krds-padding-3);
-        z-index: 10;
-      }
-      /*
-        주 색 후보(#47C98D 근처, 보내 준 화면에서 눈으로 뽑은 값)를 버튼 채움 단계(50)에 둔 임시 11단계입니다.
-        실제로 바꿀 때는 tokens/theme.json의 primary 11단계를 계산해 넣습니다.
-      */
-      :root[data-mock-primary="candidate"] {
-        --krds-color-light-primary-5: #eefbf5;
-        --krds-color-light-primary-10: #dcf6e9;
-        --krds-color-light-primary-20: #c0eed8;
-        --krds-color-light-primary-30: #9be3c0;
-        --krds-color-light-primary-40: #6fd6a5;
-        --krds-color-light-primary-50: #47c98d;
-        --krds-color-light-primary-60: #25875a;
-        --krds-color-light-primary-70: #1c6644;
-        --krds-color-light-primary-80: #13452e;
-        --krds-color-light-primary-90: #0b2b1c;
-        --krds-color-light-primary-95: #071c12;
-      }
-    </style>
   </head>
   <body>
     <div id="root"></div>
@@ -44,26 +18,13 @@
       import "@ai-care/ui/styles.css";
       import "@ai-care/ui/phone.css";
       import { AppFrame, Button, ButtonLink, Icon, PasswordInput, TextInput } from "@ai-care/ui";
-      import { createElement as h, useState } from "react";
+      import { createElement as h } from "react";
       import { createRoot } from "react-dom/client";
 
       function Mockup() {
-        // 처음부터 후보 색으로 보입니다(사용자 요청). 오른쪽 위 버튼으로 지금 색과 견줘 봅니다.
-        const [candidate, setCandidate] = useState(true);
-        const toggle = () => {
-          const next = !candidate;
-          setCandidate(next);
-          if (next) document.documentElement.dataset.mockPrimary = "candidate";
-          else delete document.documentElement.dataset.mockPrimary;
-        };
         return h(
           "div",
           null,
-          h(
-            "div",
-            { className: "mock-tools" },
-            h(Button, { variant: "tertiary", size: "xsmall", onClick: toggle }, candidate ? "주 색: 후보" : "주 색: 현재"),
-          ),
           h(
             AppFrame,
             { centered: true },
@@ -97,7 +58,6 @@
         );
       }
 
-      document.documentElement.dataset.mockPrimary = "candidate";
       createRoot(document.getElementById("root")).render(h(Mockup));
     </script>
   </body>

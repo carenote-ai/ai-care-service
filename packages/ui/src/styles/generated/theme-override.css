@@ -14,17 +14,17 @@
 
 /* primary 11단계, 기본 화면과 선명한 화면 (문서 11-13) */
 :root {
-  --krds-color-light-primary-5: #e2f7ed;
-  --krds-color-light-primary-10: #c3edda;
-  --krds-color-light-primary-20: #8addb7;
-  --krds-color-light-primary-30: #3ac686;
-  --krds-color-light-primary-40: #2e9e6b;
-  --krds-color-light-primary-50: #27855a;
-  --krds-color-light-primary-60: #1e6645;
-  --krds-color-light-primary-70: #154830;
-  --krds-color-light-primary-80: #0e2f1f;
-  --krds-color-light-primary-90: #081c13;
-  --krds-color-light-primary-95: #05130d;
+  --krds-color-light-primary-5: #eefbf5;
+  --krds-color-light-primary-10: #dcf6e9;
+  --krds-color-light-primary-20: #c0eed8;
+  --krds-color-light-primary-30: #9be3c0;
+  --krds-color-light-primary-40: #6fd6a5;
+  --krds-color-light-primary-50: #47c98d;
+  --krds-color-light-primary-60: #237c53;
+  --krds-color-light-primary-70: #1e6645;
+  --krds-color-light-primary-80: #154830;
+  --krds-color-light-primary-90: #0e2f1f;
+  --krds-color-light-primary-95: #081c13;
   --krds-color-high-contrast-primary-5: #e2f7ed;
   --krds-color-high-contrast-primary-10: #c3edda;
   --krds-color-high-contrast-primary-20: #8addb7;

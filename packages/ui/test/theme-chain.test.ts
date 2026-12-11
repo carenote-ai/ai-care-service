@@ -24,10 +24,10 @@ describe("토큰 원본 → 화면", () => {
     const button = [".krds-btn", ".krds-btn.primary"];
     const tab = [".cn-tab", ".cn-tab[aria-current]"];
 
-    // 지금 값: 문서 11-13 표(50단계 버튼, 60단계 글자)
-    expect(original.resolve("--krds-button--color-primary-fill", button)).toBe("#27855a");
-    expect(original.resolve("background-color", [".bg-primary"])).toBe("#27855a");
-    expect(original.resolve("color", tab)).toBe("#1e6645");
+    // 지금 값: theme.json primary(50단계 버튼, 60단계 글자)
+    expect(original.resolve("--krds-button--color-primary-fill", button)).toBe("#47c98d");
+    expect(original.resolve("background-color", [".bg-primary"])).toBe("#47c98d");
+    expect(original.resolve("color", tab)).toBe("#237c53");
 
     // 원본만 바꾼 값
     expect(changed.resolve("--krds-button--color-primary-fill", button)).toBe(changedTheme.primary["50"]);
@@ -70,7 +70,7 @@ describe("토큰 원본 → 화면", () => {
     expect(hc).toBe(c.resolve("--krds-high-contrast-color-surface-white", [".x"], true));
     expect(light).toBe(c.resolve("--krds-light-color-surface-white", [".x"], false));
     expect(c.resolve("box-shadow", card, true)).toBe("none");
-    // 버튼은 KRDS가 선명한 화면용 변수로 바꿉니다. primary는 두 화면의 값이 같습니다(문서 11-13).
+    // 버튼은 KRDS가 선명한 화면용 변수로 바꿉니다. 선명한 화면의 primary는 밝은 주 색으로 바꾸기 전 값입니다(theme.json primaryHighContrast).
     expect(c.resolve("--krds-button--color-primary-fill", [".krds-btn", ".krds-btn.primary"], true)).toBe("#27855a");
     // 경고 상자 제목 색은 선명한 화면에서 다른 값
     expect(c.resolve("color", [".cn-alert-title", ".cn-alert.danger .cn-alert-title"], true)).not.toBe(
