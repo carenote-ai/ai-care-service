@@ -696,4 +696,21 @@ textarea.krds-input.cn-textarea {
     --cn-card-border: transparent;
     --cn-elev: none;
   }
+  /* 2단계: 선 대신 면으로 구분합니다. 보조 버튼은 옅은 색 채움, 셋째 버튼은 회색 채움, 입력은 회색 채움에 옅은 테두리(고르면 KRDS의 primary 테두리 그대로). */
+  :root:not([data-krds-mode="high-contrast"]) .krds-btn {
+    --krds-button--color-secondary-border: transparent;
+    --krds-button--color-tertiary-border: transparent;
+    --krds-button--color-tertiary-fill: var(--cn-track);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-input {
+    --krds-input--color-border: var(--cn-border);
+    --krds-input--color-surface: var(--cn-surface-gray);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .krds-form-chip {
+    --krds-form-chip--color-border: var(--cn-border-strong);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-alert {
+    border-color: transparent;
+    border-radius: var(--krds-radius-xlarge1);
+  }
 }
