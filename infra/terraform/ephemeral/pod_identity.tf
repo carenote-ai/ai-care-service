@@ -11,6 +11,7 @@ locals {
     "app/report-cronjob"                    = "report-cronjob"
     "llm/litellm"                           = "litellm"
     "llm/vllm"                              = "vllm"
+    "llm/model-upload"                      = "model-upload"
     "platform/keda-operator"                = "keda-operator"
     "platform/external-secrets"             = "external-secrets"
     "platform/external-dns"                 = "external-dns"

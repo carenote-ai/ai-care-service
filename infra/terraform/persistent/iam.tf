@@ -20,6 +20,7 @@ locals {
     keda-operator     = data.aws_iam_policy_document.keda_operator.json
     litellm           = data.aws_iam_policy_document.litellm.json
     vllm              = data.aws_iam_policy_document.vllm.json
+    model-upload      = data.aws_iam_policy_document.model_upload.json
     external-secrets  = data.aws_iam_policy_document.external_secrets.json
     observability-obs = data.aws_iam_policy_document.obs_rw.json # loki, tempo 공용
     grafana           = data.aws_iam_policy_document.grafana.json
@@ -326,6 +327,20 @@ data "aws_iam_policy_document" "vllm" {
   statement {
     sid       = "ModelsRead"
     actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.models.arn}/*"]
+  }
+}
+
+# vLLM 가중치를 Hugging Face에서 받아 models 버킷에 올리는 k8s Job 1회용(SPEC-llm B단계). 지우기 권한은 주지 않습니다.
+data "aws_iam_policy_document" "model_upload" {
+  statement {
+    sid       = "ModelsList"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.models.arn]
+  }
+  statement {
+    sid       = "ModelsWrite"
+    actions   = ["s3:PutObject", "s3:AbortMultipartUpload"]
     resources = ["${aws_s3_bucket.models.arn}/*"]
   }
 }
