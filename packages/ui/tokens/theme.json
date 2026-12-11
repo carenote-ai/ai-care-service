@@ -61,7 +61,7 @@
       "paddingX": { "medium": "padding-8", "small": "padding-6", "xsmall": "padding-5" },
       "fontSizeXsmall": "mobile-font-size-label-xsmall",
       "fontWeight": "font-weight-bold",
-      "radius": "radius-xlarge1"
+      "radius": "radius-medium3"
     }
   },
   "badge": {

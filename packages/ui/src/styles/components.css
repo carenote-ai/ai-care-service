@@ -672,23 +672,23 @@ textarea.krds-input.cn-textarea {
     --krds-button--size-height-large: var(--krds-size-height-7);
     --krds-button--size-height-medium: var(--krds-size-height-6);
     --krds-button--size-height-small: var(--krds-size-height-5);
-    --krds-button--mobile-font-size-xlarge: var(--krds-mobile-font-size-label-medium);
-    --krds-button--mobile-font-size-large: var(--krds-mobile-font-size-label-medium);
+    --krds-button--mobile-font-size-xlarge: var(--krds-mobile-font-size-label-small);
+    --krds-button--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
     --krds-button--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
     --krds-button--mobile-font-size-small: var(--krds-mobile-font-size-label-small);
     --krds-input--size-height-large: var(--krds-size-height-7);
     --krds-input--size-height-medium: var(--krds-size-height-7);
     --krds-input--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
     --krds-input--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
-    --krds-input--radius-large: var(--krds-radius-xlarge1);
-    --krds-input--radius-medium: var(--krds-radius-xlarge1);
+    --krds-input--radius-large: var(--krds-radius-medium3);
+    --krds-input--radius-medium: var(--krds-radius-medium3);
     --krds-form-chip--size-height-large: var(--krds-size-height-6);
     --krds-form-chip--size-height-medium: var(--krds-size-height-6);
     --krds-form-chip--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
     --krds-form-chip--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
   }
   :root {
-    --cn-card-radius: var(--krds-number-8);
+    --cn-card-radius: var(--krds-number-7);
     --cn-card-pad-x: var(--krds-padding-6);
   }
   :root:not([data-krds-mode="high-contrast"]) {
@@ -710,7 +710,7 @@ textarea.krds-input.cn-textarea {
   }
   :root:not([data-krds-mode="high-contrast"]) .cn-alert {
     border-color: transparent;
-    border-radius: var(--krds-radius-xlarge1);
+    border-radius: var(--krds-radius-medium3);
   }
   /* 화면 제목 줄: 높이 56px, 회색 바탕 위에서는 아래 선 없이 */
   .cn-appbar {
@@ -721,11 +721,11 @@ textarea.krds-input.cn-textarea {
   }
   /* 확인 창(전체 화면 창 제외): 모서리 20px, 제목 19px, 본문 15px, 버튼은 같은 너비로 나란히 48px */
   .krds-modal:not([data-type="full"]) .modal-content {
-    border-radius: var(--krds-number-9);
+    border-radius: var(--krds-number-8);
   }
   .krds-modal:not([data-type="full"]) .modal-header {
     padding-top: var(--krds-padding-8);
-    border-radius: var(--krds-number-9) var(--krds-number-9) 0 0;
+    border-radius: var(--krds-number-8) var(--krds-number-8) 0 0;
   }
   .krds-modal:not([data-type="full"]) .modal-header .modal-title {
     font-size: var(--krds-mobile-font-size-heading-small);
@@ -782,8 +782,8 @@ textarea.krds-input.cn-textarea {
     --krds-form-select--size-height-medium: var(--krds-size-height-7);
     --krds-form-select--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
     --krds-form-select--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
-    --krds-form-select--radius-large: var(--krds-radius-xlarge1);
-    --krds-form-select--radius-medium: var(--krds-radius-xlarge1);
+    --krds-form-select--radius-large: var(--krds-radius-medium3);
+    --krds-form-select--radius-medium: var(--krds-radius-medium3);
     --krds-form-check--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
     --krds-form-check--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
     --krds-tab--button-mobile-font-size: var(--krds-mobile-font-size-label-small);
@@ -813,12 +813,27 @@ textarea.krds-input.cn-textarea {
 @media (max-width: 767px) {
   /* 굵은 글자를 700에서 600으로. Pretendard는 가변 글꼴이라 600을 그릴 수 있습니다 */
   :root {
-    --krds-font-weight-bold: 600;
-    --font-weight-bold: 600;
+    --krds-font-weight-bold: 500;
+    --font-weight-bold: 500;
   }
   strong,
   b {
+    font-weight: 500;
+  }
+  /* 제목만 600. 참고 앱: 카드 제목 16px 600, 제목 줄 16px 500, 항목 이름·버튼 15px 500, 본문 14px, 보조 12~13px */
+  .cn-card-title {
+    font-size: var(--krds-number-8);
     font-weight: 600;
+  }
+  .cn-appbar-title {
+    font-size: var(--krds-number-8);
+  }
+  :root:not([data-cn-text="large"]) {
+    --cn-fs-body: calc(var(--krds-number-7) + var(--krds-number-2));
+  }
+  /* 보조 글자색을 한 단계 옅게(gray-70 → gray-60, 흰 바탕 대비 6:1 이상) */
+  :root:not([data-krds-mode="high-contrast"]) {
+    --cn-fg-subtle: var(--krds-color-light-gray-60);
   }
   /* 제목 줄: 바탕과 같은 색, 제목 가운데, 뒤로 가기 누르는 자리 40px */
   :root:not([data-krds-mode="high-contrast"]) .cn-appbar {
@@ -872,6 +887,14 @@ textarea.krds-input.cn-textarea {
   :root:not([data-krds-mode="high-contrast"]) .krds-form-select {
     --krds-input--color-border: transparent;
     --krds-form-select--color-border: transparent;
+  }
+}
+
+/* 모서리를 한 단계씩 줄임(12/11 사용자 지적): 카드 12, 버튼·입력·알림 8, 확인 창 16, 배지 6. 칩만 알약 모양 유지 */
+@media (max-width: 767px) {
+  .krds-badge:not(.dot):not(.number),
+  .cn-incident-badge {
+    border-radius: var(--krds-radius-medium1);
   }
 }
 
