@@ -10,3 +10,4 @@ export {
   type IssueAccessTokenOptions,
 } from "./access-token.js";
 export { generateRefreshToken, hashRefreshToken } from "./refresh-token.js";
+export { listExpiringRefreshTokens, type ExpiringRefreshToken } from "./refresh-token-expiry.js";
