@@ -100,7 +100,13 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 - [ ] (B) GPU 비용이 `budget=gpu` 태그로 따로 집계됨
 - [x] 실제로 답한 모델 확인(기본·대체 각 1회, 12/9): 본문 `model`이 아니라 헤더 `x-litellm-model-name`
 - [x] (B) 평가 세트를 vLLM·Nova Lite로 돌려 실제로 답한 모델로 구분된 결과와 점수를 기록(12/11, 9건×3회): Qwen 91.4점·Nova Lite 89.1점, 스키마 통과 둘 다 27/27. 공통 감점(체온·메모 누락)은 프롬프트에 항목 이름 목록이 없어서 생김 → `llm-eval/README.md`
-- [ ] (B) Qwen3.5 9B 로딩 때 GPU·호스트 메모리 실측값과 쓴 설정(`max-model-len`, 양자화 여부)을 이 스펙에 기록
+- [x] (B) Qwen3.5 9B 로딩 때 GPU·호스트 메모리 실측값과 쓴 설정(12/11, g5.xlarge A10G)
+  - 설정: BF16(양자화 없음), `--max-model-len=8192`, `--language-model-only`, `--gpu-memory-utilization=0.9`, `--max-num-seqs=32`, `enableServiceLinks: false`
+  - GPU: 가중치 16.71GiB, KV 캐시 2.20GiB(42,666 토큰, 8192 토큰 요청 동시 5.2개), CUDA graph 0.18GiB, `nvidia-smi` 20,030/23,028MiB
+  - 호스트: vLLM 컨테이너 4,062Mi(`kubectl top`, limit 14Gi)
+  - 시간: S3에서 가중치 받기 약 2.5분, 가중치 로드 131초, 엔진 준비 약 6초. 처음 한 번은 Hugging Face 받기 약 2.7분 + S3 올리기 약 2.8분이 더 걸림
+  - `report` 호출 200, 0.54초, `x-litellm-model-name: openai/qwen3.5-9b`, 폴백 0회, thinking 출력 없음
+  - 기동 실패 2건과 원인: ① `max_num_seqs (256) exceeds available Mamba cache blocks (97)` → `--max-num-seqs=32`(deploy #35) ② Service 이름 `vllm` 때문에 Kubernetes가 넣는 `VLLM_PORT=tcp://…`를 vLLM이 설정으로 읽음 → `enableServiceLinks: false`(deploy #36)
 - [x] LiteLLM은 `llm`·`app` 네임스페이스 밖에서 부를 수 없음(확인 기록, 12/9): VPC CNI 네트워크 정책이 꺼져 있어(`enable-network-policy-controller=false`) NetworkPolicy는 적용되지 않음. 대신 모든 호출에 마스터 키나 가상 키가 필요해 키 없는 호출은 401
 
 ## 경계
