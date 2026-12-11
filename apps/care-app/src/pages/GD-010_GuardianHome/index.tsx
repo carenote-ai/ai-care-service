@@ -1,5 +1,5 @@
 import type { GuardianRecipientListItem } from "@ai-care/contracts";
-import { Alert, Badge, ButtonLink, Card, ForbiddenNotice, formatKstDate, ListState } from "@ai-care/ui";
+import { Alert, Badge, ButtonLink, Card, ForbiddenNotice, formatKstDate, Icon, ListState } from "@ai-care/ui";
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
@@ -75,12 +75,10 @@ export function GuardianHome() {
             <ul className="flex flex-col gap-3">
               {distinctAgencies(items).map((agency) => (
                 <li key={`${agency.name}${agency.phone}`} className="flex items-center justify-between gap-3">
-                  <div className="flex flex-col gap-1">
-                    <span className="font-bold text-fg-strong">{agency.name}</span>
-                    <span className="text-meta text-fg-subtle">{agency.phone}</span>
-                  </div>
-                  <ButtonLink size="small" variant="secondary" href={`tel:${agency.phone}`} aria-label={`${agency.name}에 전화 걸기`}>
-                    전화
+                  <span className="font-bold text-fg-strong">{agency.name}</span>
+                  <ButtonLink size="small" variant="secondary" href={`tel:${agency.phone}`}>
+                    <Icon name="call" />
+                    {agency.phone}
                   </ButtonLink>
                 </li>
               ))}
