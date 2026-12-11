@@ -1,0 +1,20 @@
+# 대용량 모델·데이터·영상은 저장소에 올리지 않음 (Google Drive 보관)
+*.pt
+*.pth
+*.onnx
+*.task
+*.npy
+*.npz
+*.tar.gz
+*.zip
+*.mp4
+*.mov
+*.avi
+
+pose_npy/
+models/
+models_fps/
+demo_outputs/
+.venv/
+__pycache__/
+*.pyc
