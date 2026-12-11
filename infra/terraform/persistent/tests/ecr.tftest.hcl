@@ -22,8 +22,8 @@ run "ecr_repositories" {
   command = plan
 
   assert {
-    condition     = length(aws_ecr_repository.this) == 6
-    error_message = "ECR 저장소는 6개여야 합니다."
+    condition     = length(aws_ecr_repository.this) == 5
+    error_message = "빌드 이미지 ECR 저장소는 5개여야 합니다."
   }
 
   assert {
@@ -34,5 +34,31 @@ run "ecr_repositories" {
   assert {
     condition     = alltrue([for r in values(aws_ecr_repository.this) : r.image_scanning_configuration[0].scan_on_push])
     error_message = "모든 ECR 저장소는 푸시 시 스캔이 켜져 있어야 합니다."
+  }
+}
+
+run "ecr_pull_through_cache" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_ecr_pull_through_cache_rule.this["docker-hub"].upstream_registry_url == "registry-1.docker.io" &&
+      aws_ecr_pull_through_cache_rule.this["ghcr"].upstream_registry_url == "ghcr.io"
+    )
+    error_message = "pull-through 캐시 규칙은 docker-hub, ghcr 두 개여야 합니다."
+  }
+
+  # ECR 제약: 원본 자격 증명 비밀은 ecr-pullthroughcache/ 이름, AWS 관리형 키(고객 관리형 KMS 키 불가)
+  assert {
+    condition = alltrue([
+      for s in values(aws_secretsmanager_secret.ecr_cache) :
+      startswith(s.name, "ecr-pullthroughcache/") && s.kms_key_id == null
+    ])
+    error_message = "pull-through 자격 증명 비밀은 ecr-pullthroughcache/ 로 시작하고 kms_key_id 를 지정하지 않아야 합니다."
+  }
+
+  assert {
+    condition     = toset(keys(aws_ecr_repository.cache)) == toset(["docker-hub/vllm/vllm-openai", "ghcr/berriai/litellm-non_root"])
+    error_message = "캐시 저장소는 vLLM, LiteLLM 두 개여야 합니다."
   }
 }
