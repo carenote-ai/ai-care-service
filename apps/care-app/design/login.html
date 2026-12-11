@@ -40,8 +40,29 @@
         background-color: currentColor;
       }
       /* 시안 전용 2: 가입 칩 버튼(알약 모양) */
+      /* 흰 채움 + 옅은 테두리 + 앞 아이콘(primary) + 뒤 화살표. 두 칩이 한 줄을 반씩 나눠 씁니다. */
       .mock-chip.krds-btn {
+        flex: 1;
+        justify-content: center;
+        gap: var(--krds-gap-2);
+        min-height: var(--krds-size-height-6);
+        padding: 0 var(--krds-padding-5);
+        background: var(--cn-surface);
+        border: var(--cn-line) solid var(--cn-border);
         border-radius: var(--krds-radius-max);
+        color: var(--cn-fg);
+        white-space: nowrap;
+      }
+      .mock-chip .svg-icon:not(.cn-chevron) {
+        flex: none;
+        width: var(--krds-number-9);
+        height: var(--krds-number-9);
+        background-color: var(--cn-fg-primary);
+      }
+      .mock-chip small {
+        color: var(--cn-fg-subtle);
+        font-size: var(--cn-fs-meta);
+        font-weight: var(--krds-font-weight-regular);
       }
       /* 시안 전용 3: 구분선 사이 글자 */
       .mock-divider {
@@ -65,7 +86,7 @@
         justify-content: center;
         width: calc(var(--krds-size-height-7) * 2);
         height: calc(var(--krds-size-height-7) * 2);
-        margin: 0 auto;
+        margin: 0 auto var(--krds-padding-8);
         border: var(--krds-number-2) dashed var(--cn-border-strong);
         border-radius: var(--krds-number-9);
         color: var(--cn-fg-subtle);
@@ -134,7 +155,8 @@
       }
 
       function Mockup() {
-        const [candidate, setCandidate] = useState(false);
+        // 처음부터 후보 색으로 보입니다(사용자 요청). 오른쪽 위 버튼으로 지금 색과 견줘 봅니다.
+        const [candidate, setCandidate] = useState(true);
         const toggle = () => {
           const next = !candidate;
           setCandidate(next);
@@ -171,16 +193,18 @@
                 h("p", { className: "mock-divider" }, "처음이신가요?"),
                 h(
                   "div",
-                  { className: "flex flex-wrap justify-center gap-2" },
-                  h(ButtonLink, { className: "mock-chip", variant: "tertiary", size: "small", href: "#" }, "담당자 가입"),
-                  h(ButtonLink, { className: "mock-chip", variant: "tertiary", size: "small", href: "#" }, "보호자 가입(초대 코드)"),
+                  { className: "flex gap-2" },
+                  h(ButtonLink, { className: "mock-chip", variant: "tertiary", size: "small", href: "#" }, h(Icon, { name: "file" }), "담당자 가입", h(Icon, { name: "angle", className: "cn-chevron" })),
+                  h(ButtonLink, { className: "mock-chip", variant: "tertiary", size: "small", href: "#" }, h(Icon, { name: "my" }), "보호자 가입", h(Icon, { name: "angle", className: "cn-chevron" })),
                 ),
+                h("p", { className: "-mt-5 text-center text-meta text-fg-subtle" }, "보호자는 기관에서 받은 초대 코드로 가입합니다."),
               ),
             ),
           ),
         );
       }
 
+      document.documentElement.dataset.mockPrimary = "candidate";
       createRoot(document.getElementById("root")).render(h(Mockup));
     </script>
   </body>
