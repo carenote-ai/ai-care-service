@@ -89,12 +89,12 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 - [x] `litellm`·`worker-regular` 앱 Synced/Healthy, 재시작 0, LiteLLM 2개가 서로 다른 노드에 있음(12/9. 롤아웃 때 한 노드로 모여 `matchLabelKeys: [pod-template-hash]` 추가, deploy#27)
 - [x] 클러스터 안에서 `report` 호출이 Nova Lite 응답을 돌려줌(12/9). 기본을 막으면 Haiku로 넘어감: 운영에서 강제 실패 시험 파라미터는 위험 설정이라 켜지 않음. `report-fallback` 직접 호출 200 + 로컬에서 대체 시도 로그로 갈음
 - [x] `embedding` 호출이 1024차원 벡터를 돌려줌(12/9)
-- [ ] LiteLLM DB에 호출 기록이 남고, 워커용 가상 키로는 `embedding` 등 허용하지 않은 모델을 부를 수 없음(403은 12/9 확인, DB 호출 기록은 미확인)
-- [ ] 클러스터를 지웠다 다시 만들어도 가상 키가 그대로 동작(DB·salt key 유지)
+- [x] LiteLLM DB에 호출 기록이 남고, 워커용 가상 키로는 `embedding` 등 허용하지 않은 모델을 부를 수 없음(403은 12/9 확인. 12/11 `/spend/logs` 44건: 12/9 11건, 12/10 `report` 34건. 클러스터를 두 번 다시 만든 뒤에도 남아 있음)
+- [x] 클러스터를 지웠다 다시 만들어도 가상 키가 그대로 동작(DB·salt key 유지)(12/10 재생성 뒤 워커 호출 200, `/key/info`에 사용량 기록)
 - [x] `worker-regular` 시작 로그에 `LLM_PROVIDER` 경고가 없음(12/9)
-- [ ] 보고서 큐에 메시지를 쌓으면 `worker-regular`가 2대 이상으로 늘고, 비면 1대로 돌아옴(Pending이면 기록)
-- [ ] 운영에서 PDF 1건 업로드 → 추출 결과가 `FAILED`가 아님
-- [ ] 다음 날 아침 원복에 포함돼 정상(앱 wave 순서로 LiteLLM이 워커보다 먼저)
+- [x] 보고서 큐에 메시지를 쌓으면 `worker-regular`가 2대 이상으로 늘고, 비면 1대로 돌아옴(Pending이면 기록)(12/10 PDF 20건 동시 업로드: HPA `11/5` → 3대, Pending 없음. 처리가 14초 만에 끝나 늘어난 파드는 일감을 받지 못함. 1대로 줄어든 시각은 기록하지 못함, 12/11 원복 뒤 1대)
+- [x] 운영에서 PDF 1건 업로드 → 추출 결과가 `FAILED`가 아님(12/10 20건 중 10건 `EXTRACTED`, 모두 `model_name` Nova Lite. 나머지 10건 `INVALID_OUTPUT`은 출력 형식 문제로 #481)
+- [x] 다음 날 아침 원복에 포함돼 정상(앱 wave 순서로 LiteLLM이 워커보다 먼저)(12/11 08:30 예약 infra-up 뒤 `litellm`·`worker-regular` Synced/Healthy, LiteLLM 2개가 서로 다른 노드, KEDA ScaledObject READY)
 - [ ] (B) GPU 노드에서 `nvidia.com/gpu: 1`이 잡히고 vLLM이 Ready, `report` 호출이 vLLM 모델 이름으로 응답
 - [ ] (B) GPU 노드를 0대로 내리면 `report` 호출이 Nova Lite로 넘어감
 - [ ] (B) GPU 비용이 `budget=gpu` 태그로 따로 집계됨
