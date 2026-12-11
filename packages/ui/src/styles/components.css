@@ -678,8 +678,9 @@ textarea.krds-input.cn-textarea {
     --krds-button--mobile-font-size-small: var(--krds-mobile-font-size-label-small);
     --krds-input--size-height-large: var(--krds-size-height-7);
     --krds-input--size-height-medium: var(--krds-size-height-7);
-    --krds-input--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
-    --krds-input--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    /* 입력 글자는 16px. iOS Safari·WKWebView는 16px보다 작은 입력에 초점이 가면 화면을 확대하고 그대로 둡니다(좌우 여백이 사라지고 아래 탭이 잘림) */
+    --krds-input--mobile-font-size-large: var(--krds-number-8);
+    --krds-input--mobile-font-size-medium: var(--krds-number-8);
     --krds-input--radius-large: var(--krds-radius-medium3);
     --krds-input--radius-medium: var(--krds-radius-medium3);
     --krds-form-chip--size-height-large: var(--krds-size-height-6);
@@ -780,8 +781,8 @@ textarea.krds-input.cn-textarea {
   .krds-tab-area .tab {
     --krds-form-select--size-height-large: var(--krds-size-height-7);
     --krds-form-select--size-height-medium: var(--krds-size-height-7);
-    --krds-form-select--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
-    --krds-form-select--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-form-select--mobile-font-size-large: var(--krds-number-8);
+    --krds-form-select--mobile-font-size-medium: var(--krds-number-8);
     --krds-form-select--radius-large: var(--krds-radius-medium3);
     --krds-form-select--radius-medium: var(--krds-radius-medium3);
     --krds-form-check--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
@@ -915,4 +916,14 @@ textarea.krds-input.cn-textarea {
 /* 뒤로 가기 아이콘: KRDS `ico-angle`은 아래를 보는 꺾쇠라 왼쪽을 보게 돌립니다(모든 화면 너비). */
 .cn-appbar .krds-btn.icon .svg-icon.ico-angle {
   transform: rotate(90deg);
+}
+
+/* iOS Safari·WKWebView의 날짜·시각 입력은 안쪽 최소 너비가 있어 좁은 칸을 넘칩니다. 칸 너비 안에 가둡니다. */
+input.krds-input[type="time"],
+input.krds-input[type="date"],
+input.krds-input[type="datetime-local"] {
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
 }

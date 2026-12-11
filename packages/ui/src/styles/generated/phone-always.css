@@ -41,8 +41,9 @@
     --krds-button--mobile-font-size-small: var(--krds-mobile-font-size-label-small);
     --krds-input--size-height-large: var(--krds-size-height-7);
     --krds-input--size-height-medium: var(--krds-size-height-7);
-    --krds-input--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
-    --krds-input--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    /* 입력 글자는 16px. iOS Safari·WKWebView는 16px보다 작은 입력에 초점이 가면 화면을 확대하고 그대로 둡니다(좌우 여백이 사라지고 아래 탭이 잘림) */
+    --krds-input--mobile-font-size-large: var(--krds-number-8);
+    --krds-input--mobile-font-size-medium: var(--krds-number-8);
     --krds-input--radius-large: var(--krds-radius-medium3);
     --krds-input--radius-medium: var(--krds-radius-medium3);
     --krds-form-chip--size-height-large: var(--krds-size-height-6);
@@ -143,8 +144,8 @@
   .krds-tab-area .tab {
     --krds-form-select--size-height-large: var(--krds-size-height-7);
     --krds-form-select--size-height-medium: var(--krds-size-height-7);
-    --krds-form-select--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
-    --krds-form-select--mobile-font-size-medium: var(--krds-mobile-font-size-label-small);
+    --krds-form-select--mobile-font-size-large: var(--krds-number-8);
+    --krds-form-select--mobile-font-size-medium: var(--krds-number-8);
     --krds-form-select--radius-large: var(--krds-radius-medium3);
     --krds-form-select--radius-medium: var(--krds-radius-medium3);
     --krds-form-check--mobile-font-size-large: var(--krds-mobile-font-size-label-small);
