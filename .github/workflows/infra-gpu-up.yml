@@ -1,0 +1,73 @@
+# GPU 켜기(SPEC-llm 결정 8, B단계). gpu 노드 그룹 1대 → device plugin 이 GPU 를 등록할 때까지 대기 → vllm 1대 → Ready 대기.
+# 켜져 있는 동안 g5.xlarge 요금(약 $1.24/시간)이 나갑니다. 끄기는 infra-gpu-down. 잊어도 23:59 infra-down 이 클러스터째 지웁니다.
+# vLLM 첫 기동은 가중치를 Hugging Face 에서 받아 S3 에 올리느라 오래 걸리고(약 20~30분 추정), 그 뒤로는 S3 에서 받습니다.
+name: infra-gpu-up
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-lifecycle
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  up:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          role-duration-seconds: 3600   # 역할 최대 세션 1시간. 아래 대기 시간 합(15분 + 40분)을 그 안에 맞춤
+      - name: gpu 노드 1대
+        run: |
+          # shellcheck disable=SC2016  # 작은따옴표 안 백틱은 JMESPath 문자열
+          ng=$(aws eks list-nodegroups --cluster-name ai-care --query 'nodegroups[?starts_with(@,`gpu`)]|[0]' --output text)
+          aws eks update-nodegroup-config --cluster-name ai-care --nodegroup-name "$ng" \
+            --scaling-config minSize=0,maxSize=1,desiredSize=1 >/dev/null
+          aws eks update-kubeconfig --name ai-care >/dev/null
+          # 노드가 합류하고 device plugin 이 nvidia.com/gpu 를 등록할 때까지(최대 15분)
+          for _ in $(seq 1 90); do
+            gpu=$(kubectl get nodes -l workload=gpu -o jsonpath='{.items[0].status.allocatable.nvidia\.com/gpu}' 2>/dev/null || true)
+            [[ "$gpu" == 1 ]] && break
+            sleep 10
+          done
+          if [[ "$gpu" != 1 ]]; then
+            # 서울 g5 용량 부족(InsufficientInstanceCapacity)이면 여기 나옴. 그동안 report 는 Nova Lite 가 처리
+            aws eks describe-nodegroup --cluster-name ai-care --nodegroup-name "$ng" --query 'nodegroup.health.issues' --output text
+            echo "::error::15분 안에 GPU 노드가 준비되지 않았습니다"
+            exit 1
+          fi
+      - name: vllm 1대
+        run: |
+          kubectl -n llm scale deploy vllm --replicas=1
+          if ! kubectl -n llm rollout status deploy/vllm --timeout=40m; then
+            kubectl -n llm get pods -l app=vllm -o wide
+            for c in fetch-s3 fetch-hf seed-s3 vllm; do
+              echo "== $c"; kubectl -n llm logs deploy/vllm -c "$c" --tail=30 2>&1 || true
+            done
+            exit 1
+          fi
+      - name: 결과 알림
+        if: always()
+        run: |
+          if [[ "${{ job.status }}" == success ]]; then
+            msg="🟢 GPU 켜짐. vLLM Ready, report 가 vLLM 으로 갑니다. 다 쓰면 infra-gpu-down 을 실행하세요(시간당 약 \$1.24)."
+          else
+            msg="🚨 GPU 켜기 실패. report 는 Nova Lite 가 처리합니다. GPU 노드가 떠 있으면 비용이 나가니 로그 확인 뒤 infra-gpu-down 을 실행하세요."
+          fi
+          infra/scripts/discord-notify.sh "$msg"$'\n'"$RUN_URL"
