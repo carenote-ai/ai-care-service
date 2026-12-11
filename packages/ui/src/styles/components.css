@@ -739,4 +739,30 @@ textarea.krds-input.cn-textarea {
     flex: 1;
     min-height: var(--krds-size-height-7);
   }
+  /* 4단계: 빨강은 넓은 면이 아니라 글자·가는 막대·긴급 버튼에만 씁니다.
+   * 사건 카드는 흰 카드에 제목과 남은 시간만 상태 색으로, 남은 시간 막대는 4px로 둡니다. 선명한 화면은 KRDS 그대로입니다. */
+  .cn-timer-track {
+    height: var(--krds-number-3);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident,
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.danger,
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.warning,
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.success {
+    background: var(--cn-surface);
+    border-color: transparent;
+    border-left-width: var(--cn-line);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.danger .cn-incident-title {
+    color: var(--cn-danger-fg);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.warning .cn-incident-title {
+    color: var(--cn-warning-fg);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-incident.success .cn-incident-title {
+    color: var(--cn-success-fg);
+  }
+  :root:not([data-krds-mode="high-contrast"]) .cn-media {
+    border-color: transparent;
+    background: var(--cn-track);
+  }
 }

@@ -18,7 +18,7 @@ function valueOf(row: DetailRow): ReactNode {
   return (
     <span className="flex items-center gap-2" data-alert="true">
       <strong className="text-danger-fg">{text}</strong>
-      <Badge tone="danger" appearance="solid">
+      <Badge tone="danger">
         규칙 알림
       </Badge>
     </span>

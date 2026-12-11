@@ -29,7 +29,7 @@ export function IncidentRow({ item, kind }: IncidentRowProps) {
             {TYPE_LABEL[item.type]}
           </Badge>
           {kind === "ACTIVE" ? (
-            <Badge tone="danger" appearance="solid">
+            <Badge tone="danger">
               진행 중
             </Badge>
           ) : null}

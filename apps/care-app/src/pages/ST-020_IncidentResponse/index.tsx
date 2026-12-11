@@ -80,7 +80,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="danger" appearance="solid" size="large">
+        <Badge tone="danger" size="large">
           {TYPE_LABEL[detail.type]}
         </Badge>
         {step ? (
