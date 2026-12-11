@@ -86,6 +86,20 @@
         color: var(--cn-fg-subtle);
         font-size: var(--cn-fs-meta);
       }
+      /* 시안 도구: 입력 칸 구분 방법 견주기(채움만 / 테두리 / 그림자). 정해지면 components.css에 넣습니다. */
+      :root[data-mock-input="border"] .krds-input {
+        --krds-input--color-border: var(--cn-border-strong);
+      }
+      :root[data-mock-input="shadow"] .krds-input {
+        /* 그림자 값은 토큰에 없어 시안에만 직접 적었습니다 */
+        box-shadow:
+          0 1px 2px rgb(0 0 0 / 0.06),
+          0 4px 12px rgb(0 0 0 / 0.05);
+      }
+      .mock-tools {
+        display: flex;
+        gap: var(--krds-gap-2);
+      }
       /* 시안 도구: 주 색 후보 미리보기. 화면에 들어가는 것이 아닙니다. */
       .mock-tools {
         position: fixed;
@@ -151,6 +165,14 @@
       function Mockup() {
         // 처음부터 후보 색으로 보입니다(사용자 요청). 오른쪽 위 버튼으로 지금 색과 견줘 봅니다.
         const [candidate, setCandidate] = useState(true);
+        const INPUT_MODES = ["border", "shadow", "fill"];
+        const INPUT_LABEL = { border: "테두리", shadow: "그림자", fill: "채움만" };
+        const [inputMode, setInputMode] = useState("border");
+        const nextInput = () => {
+          const next = INPUT_MODES[(INPUT_MODES.indexOf(inputMode) + 1) % INPUT_MODES.length];
+          setInputMode(next);
+          document.documentElement.dataset.mockInput = next;
+        };
         const toggle = () => {
           const next = !candidate;
           setCandidate(next);
@@ -163,6 +185,7 @@
           h(
             "div",
             { className: "mock-tools" },
+            h(Button, { variant: "tertiary", size: "xsmall", onClick: nextInput }, `입력: ${INPUT_LABEL[inputMode]}`),
             h(Button, { variant: "tertiary", size: "xsmall", onClick: toggle }, candidate ? "주 색: 후보" : "주 색: 현재"),
           ),
           h(
@@ -199,6 +222,7 @@
       }
 
       document.documentElement.dataset.mockPrimary = "candidate";
+      document.documentElement.dataset.mockInput = "border";
       createRoot(document.getElementById("root")).render(h(Mockup));
     </script>
   </body>
