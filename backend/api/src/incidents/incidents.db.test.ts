@@ -1032,14 +1032,19 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       const again = await confirm(incident.id, s.primary);
 
       expect(first.status).toBe(200);
-      expect(first.body.data).toEqual({ isConfirmed: true, status: "RECOVERY_PENDING" });
-      expect(again.body.data).toEqual({ isConfirmed: false, status: "RECOVERY_PENDING" });
+      expect(first.body.data).toEqual({ incidentId: incident.id, isConfirmed: true, status: "RECOVERY_PENDING" });
+      expect(again.body.data).toEqual({ incidentId: incident.id, isConfirmed: false, status: "RECOVERY_PENDING" });
       const [row] = await db.select().from(incidents).where(eq(incidents.id, incident.id));
       expect(row).toMatchObject({ status: "RECOVERY_PENDING", timerPhase: "RECOVERY_RENOTICE" });
       expect(row!.chainStoppedAt).toBeInstanceOf(Date);
       const events = await db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "UNOBSERVED")));
       expect(events.map((e) => e.detail)).toEqual([expect.objectContaining({ reason: "STATE_CONFIRMED" })]);
       expect(updated).toHaveBeenCalledTimes(1);
+      // 감사 로그는 바꾼 요청 한 번만
+      const audits = await auditRows(incident.id, "INCIDENT_STATE_CONFIRMED");
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ actorId: s.secondary.id, targetType: "INCIDENT", result: "SUCCESS", traceId: first.body.meta?.traceId });
+      expect(audits[0]!.detail).toEqual({ fromStatus: "NOTIFYING_2ND", toStatus: "RECOVERY_PENDING" });
     });
 
     it("상태를 볼 수 없음이 아닌 진행 중 사건은 바꾸지 않는다", async () => {
@@ -1048,7 +1053,8 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
 
       const res = await confirm(incident.id, s.primary);
 
-      expect(res.body.data).toEqual({ isConfirmed: false, status: "ESCALATED_119" });
+      expect(res.body.data).toEqual({ incidentId: incident.id, isConfirmed: false, status: "ESCALATED_119" });
+      expect(await auditRows(incident.id, "INCIDENT_STATE_CONFIRMED")).toHaveLength(0);
     });
 
     it("알림 순서가 없는 담당자·배정되지 않은 담당자·보호자는 부를 수 없고, 끝난 사건은 409다", async () => {

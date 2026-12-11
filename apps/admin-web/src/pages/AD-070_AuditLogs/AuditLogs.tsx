@@ -47,6 +47,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   INCIDENT_LIVE_VIEWED: "사건 · 실시간 열람",
   INCIDENT_LIVE_EXTENDED: "사건 · 실시간 열람 연장",
   CONTACT_VIEW_EXTENDED: "사건 · 조치 뒤 열람 연장",
+  INCIDENT_STATE_CONFIRMED: "사건 · 상태 확인됨",
   REPORT_VIEWED: "보고서 · 열람",
   REPORT_EDITED: "보고서 · 수정",
   REPORT_APPROVED: "보고서 · 승인",

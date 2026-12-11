@@ -189,9 +189,10 @@ describe("IncidentClipsResponse", () => {
 
 describe("StateConfirmationResponse (#129)", () => {
   it("풀었는지와 처리한 뒤 상태를 받는다", () => {
-    expect(StateConfirmationResponse.safeParse({ isConfirmed: true, status: "RECOVERY_PENDING" }).success).toBe(true);
-    expect(StateConfirmationResponse.safeParse({ isConfirmed: false, status: "NOTIFYING_2ND" }).success).toBe(true);
-    expect(StateConfirmationResponse.safeParse({ isConfirmed: true, status: "EXPIRED" }).success).toBe(false);
+    expect(StateConfirmationResponse.safeParse({ incidentId: randomUUID(), isConfirmed: true, status: "RECOVERY_PENDING" }).success).toBe(true);
+    expect(StateConfirmationResponse.safeParse({ incidentId: randomUUID(), isConfirmed: false, status: "NOTIFYING_2ND" }).success).toBe(true);
+    expect(StateConfirmationResponse.safeParse({ isConfirmed: false, status: "NOTIFYING_2ND" }).success).toBe(false);
+    expect(StateConfirmationResponse.safeParse({ incidentId: randomUUID(), isConfirmed: true, status: "EXPIRED" }).success).toBe(false);
     expect(StateConfirmationResponse.safeParse({ status: "RECOVERY_PENDING" }).success).toBe(false);
   });
 });

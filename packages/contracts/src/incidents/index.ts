@@ -300,9 +300,11 @@ export type ContactViewExtensionResponse = z.infer<typeof ContactViewExtensionRe
  * 요청은 본문이 없습니다. 1·2차 담당자가 "상태를 볼 수 없음"(다음 동작 `UNOBSERVED`)인 사건에서 누르면 사건을 `RECOVERY_PENDING`으로 바꿔 체인을 멈춥니다(회복 통보 없음, G-58).
  * 이미 풀렸거나(좌표가 다시 들어옴·다른 담당자가 먼저 누름) "상태를 볼 수 없음"이 아닌 진행 중 사건이면 바꾸지 않고 `isConfirmed: false`와 지금 상태를 돌려줍니다.
  * 끝난 사건은 409 `INCIDENT_ALREADY_CLOSED`, 이 대상자의 1·2차가 아니면 403 `INCIDENT_ACTION_NOT_ALLOWED`입니다.
- * 응답 모양은 명세 06장에 없어 여기에서 정했습니다(`[제안]`, #129 PR 본문).
+ * 응답은 조치 응답(`ActionResponse`)처럼 사건 ID와 처리한 뒤의 사건 상태를 줍니다(12/11 팀 확인. 명세 06장에 없어 `[제안]`).
+ * 바꿨으면 감사 로그 `INCIDENT_STATE_CONFIRMED`를 남깁니다.
  */
 export const StateConfirmationResponse = z.looseObject({
+  incidentId: Uuid,
   /** 이 요청으로 "상태를 볼 수 없음"을 풀었는지 */
   isConfirmed: z.boolean(),
   /** 요청을 처리한 뒤 사건 상태 */

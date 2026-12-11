@@ -552,6 +552,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
      * 사건 행을 잠근 트랜잭션에서 "상태를 볼 수 없음"인 사건만 `RECOVERY_PENDING`으로 바꿔 체인을 멈춥니다(회복 통보 없음). 주기 점검·좌표 풀림과 같은 행을 잠그므로 한쪽만 이깁니다.
      * 이미 풀렸거나 "상태를 볼 수 없음"이 아닌 진행 중 사건은 바꾸지 않고 `isConfirmed: false`, 끝난 사건은 409 `INCIDENT_ALREADY_CLOSED`입니다.
      * 사건 이력(`UNOBSERVED`, 사유 `STATE_CONFIRMED`)은 같은 트랜잭션에 남고, 커밋 뒤 `INCIDENT_UPDATED`를 보냅니다.
+     * 바꿨으면 같은 트랜잭션에 감사 로그 `INCIDENT_STATE_CONFIRMED`를 남깁니다. 저장하지 못하면 상태도 바뀌지 않아 체인이 그대로 이어집니다(비상 기록 대상 아님).
      */
     async confirmState(actor: IncidentActor, incidentId: string, traceId: string): Promise<StateConfirmationResponse> {
       const result = await db.transaction(async (tx) => {
@@ -568,14 +569,25 @@ export function createIncidentsService(deps: IncidentsDeps) {
         }
         const now = await repo.dbNow(tx);
         const confirmed = await confirmIncidentState(createOutboxContext(tx), { alert: config.alert }, { incident, userId: actor.userId, now });
+        if (confirmed.kind === "CONFIRMED") {
+          await createAuditLog({ store: createAuditStore(tx) }).record({
+            action: "INCIDENT_STATE_CONFIRMED",
+            actor: { type: "USER", id: actor.userId },
+            targetId: incident.id,
+            result: "SUCCESS",
+            detail: { fromStatus: incident.status, toStatus: confirmed.change.status },
+            traceId,
+          });
+        }
         return { incident, now, confirmed };
       });
       if (result.confirmed.kind !== "CONFIRMED") {
-        return { isConfirmed: false, status: result.incident.status };
+        return { incidentId: result.incident.id, isConfirmed: false, status: result.incident.status };
       }
+      const toStatus = result.confirmed.change.status;
       logger.info("상태 확인됨으로 상태를 볼 수 없음을 풂", { traceId, incidentId: result.incident.id });
       await deps.incidentUpdated?.({ ...result.confirmed.change, isNew: false });
-      return { isConfirmed: true, status: result.confirmed.change.status };
+      return { incidentId: result.incident.id, isConfirmed: true, status: toStatus };
     },
   };
 }
