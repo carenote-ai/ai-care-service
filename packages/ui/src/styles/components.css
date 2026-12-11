@@ -316,9 +316,21 @@ button.cn-band {
   background-color: currentColor;
 }
 
-/* 도움말·오류 한 줄 자리만 잡는 빈 줄 (TextInput reserveMessage) */
-.cn-msg-slot {
-  visibility: hidden;
+/* 레이블 오른쪽에 띄우는 오류 문구 (TextInput errorPlacement="label"). 입력란 아래에 줄이 생기지 않아 화면이 밀리지 않습니다. */
+.cn-tit-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--krds-gap-3);
+}
+.cn-tit-row > label {
+  flex: none;
+}
+.cn-label-error {
+  margin: 0;
+  color: var(--cn-danger-fg);
+  font-size: var(--cn-fs-meta);
+  text-align: right;
 }
 
 /* ---------- 로그인 화면(CM-010): 로고 자리, 구분선 글자, 가입 칩 링크 ---------- */

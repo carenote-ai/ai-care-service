@@ -97,8 +97,8 @@ export function Login() {
         <h1 className="sr-only">돌봄노트</h1>
         <div className="cn-logo-slot" aria-hidden />
         {notice ? <Alert tone="danger">{notice}</Alert> : info ? <Alert tone="info">{info}</Alert> : null}
-        {/* 오류 한 줄 자리를 미리 잡아 둡니다. 로그인을 눌러 오류가 떠도 화면이 밀리지 않습니다. */}
-        <div className="flex flex-col gap-2">
+        {/* 오류는 레이블 오른쪽에 띄웁니다. 로그인을 눌러 오류가 떠도 화면이 밀리지 않습니다. */}
+        <div className="flex flex-col gap-4">
           <TextInput
             label="로그인 ID"
             value={loginId}
@@ -107,7 +107,7 @@ export function Login() {
               if (fieldErrors.loginId) setFieldErrors((f) => ({ ...f, loginId: undefined }));
             }}
             error={fieldErrors.loginId}
-            reserveMessage
+            errorPlacement="label"
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
@@ -121,7 +121,8 @@ export function Login() {
             }}
             autoComplete="current-password"
             error={fieldErrors.password}
-            hint={fieldErrors.password ? undefined : PASSWORD_HINT}
+            errorPlacement="label"
+            hint={PASSWORD_HINT}
           />
         </div>
         <Button type="submit" block disabled={busy}>
