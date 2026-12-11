@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>시안: 로그인 (CM-010)</title>
+    <!--
+      로그인 화면 시안입니다. 개발 서버에서 엽니다: http://localhost:5173/design/login.html
+      - 디자인 시스템과 연동: `@ai-care/ui`의 CSS와 부품(AppFrame, TextInput, Button, ButtonLink, Icon)을 그대로 씁니다.
+        토큰(theme.json)이나 components.css를 고치면 이 시안도 같이 바뀝니다.
+      - 앱 빌드에는 들어가지 않습니다(빌드 입력은 index.html 하나).
+      - 아래 <style>은 아직 부품에 없는 모양만 담습니다. 값은 전부 토큰입니다. 확정되면 packages/ui로 옮기고 지웁니다.
+    -->
+    <style>
+      /* 시안 전용 1: 비밀번호 칸 오른쪽 안의 눈 아이콘 버튼 */
+      .mock-pw {
+        position: relative;
+      }
+      .mock-pw .krds-input {
+        padding-right: var(--krds-size-height-7);
+      }
+      .mock-pw-toggle {
+        position: absolute;
+        top: 0;
+        right: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: var(--krds-size-height-7);
+        height: 100%;
+        padding: 0;
+        background: none;
+        border: 0;
+        color: var(--cn-fg-subtle);
+        cursor: pointer;
+      }
+      .mock-pw-toggle .svg-icon {
+        width: var(--krds-number-9);
+        height: var(--krds-number-9);
+        background-color: currentColor;
+      }
+      /* 시안 전용 2: 가입 칩 버튼(알약 모양) */
+      .mock-chip.krds-btn {
+        border-radius: var(--krds-radius-max);
+      }
+      /* 시안 전용 3: 구분선 사이 글자 */
+      .mock-divider {
+        display: flex;
+        align-items: center;
+        gap: var(--krds-gap-3);
+        color: var(--cn-fg-subtle);
+        font-size: var(--cn-fs-meta);
+      }
+      .mock-divider::before,
+      .mock-divider::after {
+        content: "";
+        flex: 1;
+        height: var(--cn-line);
+        background: var(--cn-divider);
+      }
+      /* 시안 도구: 주 색 후보 미리보기. 화면에 들어가는 것이 아닙니다. */
+      .mock-tools {
+        position: fixed;
+        top: var(--krds-padding-3);
+        right: var(--krds-padding-3);
+        z-index: 10;
+      }
+      /*
+        주 색 후보(#47C98D 근처, 보내 준 화면에서 눈으로 뽑은 값)를 버튼 채움 단계(50)에 둔 임시 11단계입니다.
+        실제로 바꿀 때는 tokens/theme.json의 primary 11단계를 계산해 넣습니다.
+      */
+      :root[data-mock-primary="candidate"] {
+        --krds-color-light-primary-5: #eefbf5;
+        --krds-color-light-primary-10: #dcf6e9;
+        --krds-color-light-primary-20: #c0eed8;
+        --krds-color-light-primary-30: #9be3c0;
+        --krds-color-light-primary-40: #6fd6a5;
+        --krds-color-light-primary-50: #47c98d;
+        --krds-color-light-primary-60: #25875a;
+        --krds-color-light-primary-70: #1c6644;
+        --krds-color-light-primary-80: #13452e;
+        --krds-color-light-primary-90: #0b2b1c;
+        --krds-color-light-primary-95: #071c12;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import "@ai-care/ui/styles.css";
+      import "@ai-care/ui/phone.css";
+      import { AppFrame, Button, ButtonLink, Icon, TextInput } from "@ai-care/ui";
+      import { createElement as h, useState } from "react";
+      import { createRoot } from "react-dom/client";
+
+      function PasswordField() {
+        const [visible, setVisible] = useState(false);
+        // TextInput과 같은 KRDS 구조(form-group > form-tit + form-conts)에 눈 아이콘 버튼만 더했습니다.
+        return h(
+          "div",
+          { className: "form-group" },
+          h("div", { className: "form-tit" }, h("label", { htmlFor: "mock-pw" }, "비밀번호")),
+          h(
+            "div",
+            { className: "form-conts mock-pw" },
+            h("input", { id: "mock-pw", type: visible ? "text" : "password", className: "krds-input", autoComplete: "current-password" }),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "mock-pw-toggle",
+                "aria-pressed": visible,
+                "aria-label": visible ? "비밀번호 숨기기" : "비밀번호 보기",
+                onClick: () => setVisible((v) => !v),
+              },
+              h(Icon, { name: visible ? "pw-visible-on" : "pw-visible" }),
+            ),
+          ),
+          h("p", { className: "form-hint" }, "비밀번호를 잊었으면 기관 관리자에게 문의하세요."),
+        );
+      }
+
+      function Mockup() {
+        const [candidate, setCandidate] = useState(false);
+        const toggle = () => {
+          const next = !candidate;
+          setCandidate(next);
+          if (next) document.documentElement.dataset.mockPrimary = "candidate";
+          else delete document.documentElement.dataset.mockPrimary;
+        };
+        return h(
+          "div",
+          null,
+          h(
+            "div",
+            { className: "mock-tools" },
+            h(Button, { variant: "tertiary", size: "xsmall", onClick: toggle }, candidate ? "주 색: 후보" : "주 색: 현재"),
+          ),
+          h(
+            AppFrame,
+            { centered: true },
+            h(
+              "form",
+              { className: "flex flex-col gap-6", onSubmit: (e) => e.preventDefault(), noValidate: true },
+              h(
+                "div",
+                { className: "flex flex-col gap-1" },
+                h("h1", { className: "text-big font-bold text-fg-strong" }, "돌봄노트"),
+                h("p", { className: "text-body text-fg-subtle" }, "돌봄 현장의 기록과 긴급 알림"),
+              ),
+              h(
+                "div",
+                { className: "flex flex-col gap-4" },
+                h(TextInput, { label: "로그인 ID", autoComplete: "username", autoCapitalize: "none", spellCheck: false }),
+                h(PasswordField),
+              ),
+              h(Button, { type: "submit", block: true }, "로그인"),
+              h(
+                "nav",
+                { className: "flex flex-col gap-3", "aria-label": "가입" },
+                h("p", { className: "mock-divider" }, "처음이신가요?"),
+                h(
+                  "div",
+                  { className: "flex flex-wrap justify-center gap-2" },
+                  h(ButtonLink, { className: "mock-chip", variant: "tertiary", size: "small", href: "#" }, "담당자 가입"),
+                  h(ButtonLink, { className: "mock-chip", variant: "tertiary", size: "small", href: "#" }, "보호자 가입(초대 코드)"),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      createRoot(document.getElementById("root")).render(h(Mockup));
+    </script>
+  </body>
+</html>
