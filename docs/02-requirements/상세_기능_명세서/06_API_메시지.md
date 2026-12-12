@@ -95,10 +95,10 @@
 - 인증은 없고 등록 코드가 자격입니다. 요청 본문(모르는 필드는 400):
   - `code`: 등록 코드 원문(1~128자).
   - `fcmToken`: `string | null`. FCM 설정이 없는 감지 앱도 등록되도록 `null`을 허용하되 **필드는 빼지 않습니다**. 값이 있으면 1~4096자(빈 문자열은 `null`과 구별되지 않아 거부).
-  - `appVersion`: 본문으로 받는 앱 버전, `주.부.수`. 헤더 `X-App-Version`이 아닙니다(12/12 결정).
+  - `appVersion`: `devices.app_version`에 저장할 앱 버전, `주.부.수`. 이 값은 본문으로 받습니다(12/12 결정. 모든 요청에 `X-App-Version`을 싣는 공통 헤더 규칙은 그대로).
 - 응답 201 `data`(6개): `deviceId`, `deviceToken`(기기 토큰. **이 응답에만 한 번** 싣고 다른 응답·로그에는 없음), `location`(위치 라벨 enum), `label`(표시 이름), `recipient`(`name`, `addressRegion` = 읍·면·동까지의 주소), `serverTime`. 응답 헤더는 `cache-control: no-store`입니다.
 - `recipient`의 이름·주소는 `DT-030` 설치 확인에서 한 번 보여 주는 용도입니다. 폰에 저장하지 않고 로그에 남기지 않는 방식은 보안 확인 전입니다(부록 B 79번).
-- 오류: 이미 쓴 코드 409 `REGISTRATION_CODE_USED`, 만료·취소된 코드 409 `REGISTRATION_CODE_EXPIRED`, **없는(틀린) 코드도 409 `REGISTRATION_CODE_EXPIRED`**(코드가 있는지 없는지 알려 주지 않으려는 `[제안]`, 부록 B 302번), 형식이 틀린 본문 400 `VALIDATION_FAILED`.
+- 오류: 이미 쓴 코드 409 `REGISTRATION_CODE_USED`, 만료된 코드 409 `REGISTRATION_CODE_EXPIRED`, **없는(틀린) 코드와 대상자가 지워진 코드도 409 `REGISTRATION_CODE_EXPIRED`**(코드가 있는지 없는지 알려 주지 않으려는 `[제안]`, 부록 B 302번), 형식이 틀린 본문 400 `VALIDATION_FAILED`.
 
 ### 2-4. 사건·알림·실시간
 
