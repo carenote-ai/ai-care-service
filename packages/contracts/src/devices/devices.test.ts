@@ -8,6 +8,8 @@ import {
   DeviceRegistrationCodeStatus,
   DeviceRegistrationCodeStatusResponse,
   DeviceRegistrationQrPayload,
+  DeviceRegistrationRequest,
+  DeviceRegistrationResponse,
   DeviceRevocationResponse,
   DeviceUpdateRequest,
 } from "./index.js";
@@ -118,5 +120,59 @@ describe("토큰 폐기 `POST /devices/{deviceId}/revocation`", () => {
   it("폐기 응답의 상태는 `REVOKED`뿐이다", () => {
     expect(DeviceRevocationResponse.parse({ id: device.id, status: "REVOKED", revokedAt: at }).status).toBe("REVOKED");
     expect(DeviceRevocationResponse.safeParse({ id: device.id, status: "ACTIVE", revokedAt: at }).success).toBe(false);
+  });
+});
+
+describe("등록 코드 교환 `POST /devices` (이슈 #517)", () => {
+  const request = { code: "c".repeat(43), fcmToken: "fcm-token-sample", appVersion: "1.0.0" };
+  const response = {
+    deviceId: randomUUID(),
+    deviceToken: "device-token-sample",
+    location: "BEDROOM",
+    label: "안방",
+    recipient: { name: "홍길동", addressRegion: "서울특별시 종로구 사직동" },
+    serverTime: at,
+  };
+
+  it("요청이 정상 값이면 통과하고, 모르는 필드는 거부한다", () => {
+    expect(DeviceRegistrationRequest.safeParse(request).success).toBe(true);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, extra: 1 }).success).toBe(false);
+  });
+
+  it("code가 빈 문자열이거나 129자이면 거부하고 128자는 받는다", () => {
+    expect(DeviceRegistrationRequest.safeParse({ ...request, code: "" }).success).toBe(false);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, code: "c".repeat(129) }).success).toBe(false);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, code: "c".repeat(128) }).success).toBe(true);
+  });
+
+  it("fcmToken은 null이면 통과하고 빠지면 거부한다", () => {
+    expect(DeviceRegistrationRequest.safeParse({ ...request, fcmToken: null }).success).toBe(true);
+    const withoutFcm: Record<string, unknown> = { ...request };
+    delete withoutFcm.fcmToken;
+    expect(DeviceRegistrationRequest.safeParse(withoutFcm).success).toBe(false);
+  });
+
+  it("appVersion이 주.부.수가 아니거나 빠지면 거부한다", () => {
+    for (const appVersion of ["1.2", "1.2.0-beta", "v1.2.0", ""]) expect(DeviceRegistrationRequest.safeParse({ ...request, appVersion }).success, appVersion).toBe(false);
+    const withoutVersion: Record<string, unknown> = { ...request };
+    delete withoutVersion.appVersion;
+    expect(DeviceRegistrationRequest.safeParse(withoutVersion).success).toBe(false);
+  });
+
+  it("응답이 정상 값이면 통과한다", () => {
+    expect(DeviceRegistrationResponse.safeParse(response).success).toBe(true);
+  });
+
+  it("응답에서 필수 필드가 하나라도 빠지면 거부한다", () => {
+    for (const key of ["deviceId", "deviceToken", "location", "label", "recipient", "serverTime"]) {
+      const rest: Record<string, unknown> = { ...response };
+      delete rest[key];
+      expect(DeviceRegistrationResponse.safeParse(rest).success, key).toBe(false);
+    }
+    for (const key of ["name", "addressRegion"]) {
+      const recipient: Record<string, unknown> = { ...response.recipient };
+      delete recipient[key];
+      expect(DeviceRegistrationResponse.safeParse({ ...response, recipient }).success, `recipient.${key}`).toBe(false);
+    }
   });
 });
