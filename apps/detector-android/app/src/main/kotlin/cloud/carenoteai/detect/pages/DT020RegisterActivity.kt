@@ -1,6 +1,7 @@
 package cloud.carenoteai.detect.pages
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -8,6 +9,7 @@ import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.camera.core.CameraSelector
@@ -44,10 +46,14 @@ class DT020RegisterActivity : ComponentActivity() {
         setContentView(R.layout.activity_dt020)
         previewView = findViewById(R.id.preview)
         statusText = findViewById(R.id.text_status)
+        if (intent.getBooleanExtra(EXTRA_REGISTER_AGAIN, false)) {
+            showStatus(R.string.dt020_register_again)
+        }
         val devButton = findViewById<Button>(R.id.button_dev_skip_register)
         if (BuildConfig.DEBUG) {
             devButton.setOnClickListener {
-                InstallTargetHolder.current = null
+                // 개발 빌드 전용: 가상 대상자로 설치 확인·상시 구동을 에뮬레이터에서 보려는 것
+                InstallTargetHolder.current = InstallTarget(getString(R.string.dev_fake_recipient_name), getString(R.string.dev_fake_recipient_address))
                 startActivity(Intent(this, DT030InstallCheckActivity::class.java))
             }
         } else {
@@ -104,6 +110,7 @@ class DT020RegisterActivity : ComponentActivity() {
                 val registration = result.registration
                 DeviceCredentialStore(this).save(DeviceCredentials(payload.serverUrl, registration.deviceId, registration.deviceToken))
                 InstallTargetHolder.current = InstallTarget(registration.recipientName, registration.recipientAddressRegion)
+                Toast.makeText(this, getString(R.string.dt020_registered, registration.label), Toast.LENGTH_LONG).show()
                 startActivity(Intent(this, DT030InstallCheckActivity::class.java))
                 finish()
             }
@@ -134,7 +141,12 @@ class DT020RegisterActivity : ComponentActivity() {
         networkExecutor.shutdown()
     }
 
-    private companion object {
-        const val TAG = "DT020"
+    companion object {
+        private const val TAG = "DT020"
+        private const val EXTRA_REGISTER_AGAIN = "register_again"
+
+        /** 다시 등록이 필요할 때(설치 확인 전 대상자 정보 없음, 뒤에 토큰 폐기 #101 등) */
+        fun registerAgainIntent(context: Context): Intent =
+            Intent(context, DT020RegisterActivity::class.java).putExtra(EXTRA_REGISTER_AGAIN, true)
     }
 }

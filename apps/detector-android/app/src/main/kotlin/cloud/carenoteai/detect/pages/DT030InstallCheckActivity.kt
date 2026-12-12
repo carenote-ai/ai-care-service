@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -20,6 +21,7 @@ import cloud.carenoteai.detect.config.InvalidDeviceConfigException
 import cloud.carenoteai.detect.pose.PoseAnalyzer
 import cloud.carenoteai.detect.service.DetectionService
 import cloud.carenoteai.detect.service.DetectionState
+import cloud.carenoteai.detect.storage.DeviceCredentialStore
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -33,6 +35,10 @@ class DT030InstallCheckActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var overlay: SkeletonOverlayView
     private lateinit var completeButton: Button
+    private lateinit var confirmButton: Button
+    private lateinit var reRegisterButton: Button
+    private lateinit var recognitionText: TextView
+    private var state = InstallCheckState(hasTarget = false, isConfigOk = false, isHomeConfirmed = false)
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var analyzer: PoseAnalyzer? = null
     private var cameraProvider: ProcessCameraProvider? = null
@@ -43,19 +49,46 @@ class DT030InstallCheckActivity : ComponentActivity() {
         previewView = findViewById(R.id.preview)
         overlay = findViewById(R.id.skeleton_overlay)
         completeButton = findViewById(R.id.button_complete)
+        confirmButton = findViewById(R.id.button_confirm_home)
+        reRegisterButton = findViewById(R.id.button_register_again)
+        recognitionText = findViewById(R.id.text_recognition)
 
         val target = InstallTargetHolder.current
         findViewById<TextView>(R.id.text_recipient_name).text = target?.recipientName ?: getString(R.string.dt030_target_unknown)
-        findViewById<TextView>(R.id.text_recipient_address).text = target?.addressRegion ?: getString(R.string.dt030_target_unknown)
+        findViewById<TextView>(R.id.text_recipient_address).text = target?.addressRegion.orEmpty()
+        state = state.copy(hasTarget = target != null)
 
-        val confirmButton = findViewById<Button>(R.id.button_confirm_home)
-        completeButton.isEnabled = false
-        confirmButton.setOnClickListener {
-            confirmButton.isEnabled = false
-            confirmButton.text = getString(R.string.dt030_home_confirmed)
-            completeButton.isEnabled = true
+        confirmButton.setOnClickListener { render(state.copy(isHomeConfirmed = true)) }
+        completeButton.setOnClickListener { if (state.canComplete) completeInstall() }
+        // 대상자 정보가 없으면 "이 댁이 맞습니까"를 확인할 수 없으므로 저장한 토큰을 지우고 다시 등록합니다.
+        // 서버에 남은 기기 행은 관리자가 폐기합니다(PR 본문).
+        reRegisterButton.setOnClickListener {
+            DeviceCredentialStore(this).clear()
+            startActivity(DT020RegisterActivity.registerAgainIntent(this))
+            finish()
         }
-        completeButton.setOnClickListener { completeInstall() }
+        render(state)
+    }
+
+    private fun render(next: InstallCheckState) {
+        state = next
+        confirmButton.isEnabled = next.canConfirmHome
+        if (next.isHomeConfirmed) {
+            confirmButton.setText(R.string.dt030_home_confirmed)
+        }
+        completeButton.isEnabled = next.canComplete
+        reRegisterButton.visibility = if (next.needsReRegister) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.text_register_again).visibility = if (next.needsReRegister) View.VISIBLE else View.GONE
+    }
+
+    private fun showRecognition(recognition: RecognitionState) {
+        recognitionText.setText(
+            when (recognition) {
+                RecognitionState.VISIBLE -> R.string.dt030_recognition_visible
+                RecognitionState.PARTLY_HIDDEN -> R.string.dt030_recognition_partly_hidden
+                RecognitionState.NO_PERSON -> R.string.dt030_recognition_no_person
+            },
+        )
     }
 
     override fun onStart() {
@@ -76,10 +109,16 @@ class DT030InstallCheckActivity : ComponentActivity() {
             DeviceConfigRepository(this).current()
         } catch (e: InvalidDeviceConfigException) {
             findViewById<TextView>(R.id.text_error).setText(R.string.error_config_unavailable)
-            completeButton.isEnabled = false
+            render(state.copy(isConfigOk = false))
             return
         }
-        val poseAnalyzer = PoseAnalyzer(this, config.inferenceFps) { frame -> overlay.post { overlay.setPose(frame) } }
+        render(state.copy(isConfigOk = true))
+        val poseAnalyzer = PoseAnalyzer(this, config.inferenceFps) { frame ->
+            overlay.post {
+                overlay.setPose(frame)
+                showRecognition(RecognitionState.of(frame.landmarks))
+            }
+        }
         analyzer = poseAnalyzer
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
@@ -102,6 +141,9 @@ class DT030InstallCheckActivity : ComponentActivity() {
     }
 
     private fun completeInstall() {
+        if (!state.canComplete) {
+            return
+        }
         // 미리 보기를 닫고 감지 서비스가 카메라를 이어받습니다.
         cameraProvider?.unbindAll()
         InstallTargetHolder.current = null

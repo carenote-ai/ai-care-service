@@ -22,6 +22,11 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 - 빌드 때 `config/detection.yaml`의 `common.device`를 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 값을 바꾸려면 그 파일만 고칩니다.
 - 서버 설정 `GET /devices/{deviceId}/config`(#95)가 들어오면 서버 값을 쓰고, 기본 설정 자원은 서버 설정을 받기 전까지만 씁니다.
 
+## 설치할 때 지킬 것
+
+- 감지 폰은 **화면 잠금을 "없음"으로** 둡니다. `BOOT_COMPLETED`는 첫 잠금 해제 뒤에 오므로, 잠금이 있으면 재부팅 뒤 감지가 저절로 켜지지 않습니다.
+- `DT-010`의 권한(카메라, 알림, 절전 모드 제외, 다른 앱 위에 표시)을 모두 허용합니다.
+
 ## 화면과 구성
 
 | 위치 | 내용 |

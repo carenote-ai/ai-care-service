@@ -26,6 +26,9 @@ class DT010PermissionActivity : ComponentActivity() {
     private lateinit var buttons: Map<RequiredPermission, Button>
     private lateinit var nextButton: Button
 
+    /** 이 화면에서 한 번 요청했다가 거부된 권한. 다시 누르면 기기 설정 화면으로 보냅니다(05장 `DT-010`). */
+    private val askedOnce = mutableSetOf<RequiredPermission>()
+
     private val requestPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,9 +43,16 @@ class DT010PermissionActivity : ComponentActivity() {
         buttons.forEach { (permission, button) -> button.setOnClickListener { request(permission) } }
         nextButton = findViewById(R.id.button_next)
         nextButton.setOnClickListener {
-            // 등록은 했지만 설치 완료 전에 앱이 다시 열린 경우는 설치 확인으로 바로 갑니다(이름·주소는 저장하지 않아 다시 볼 수 없음).
-            val next = if (DeviceCredentialStore(this).load() != null) DT030InstallCheckActivity::class.java else DT020RegisterActivity::class.java
-            startActivity(Intent(this, next))
+            val store = DeviceCredentialStore(this)
+            when (NextAfterPermissions.of(hasCredentials = store.load() != null, hasTarget = InstallTargetHolder.current != null)) {
+                NextAfterPermissions.REGISTER -> startActivity(Intent(this, DT020RegisterActivity::class.java))
+                NextAfterPermissions.INSTALL_CHECK -> startActivity(Intent(this, DT030InstallCheckActivity::class.java))
+                // 등록 뒤 설치 완료 전에 앱이 다시 열림: 이름·주소를 저장하지 않아 "이 댁이 맞습니까"를 다시 볼 수 없으므로 다시 등록합니다.
+                NextAfterPermissions.REGISTER_AGAIN -> {
+                    store.clear()
+                    startActivity(DT020RegisterActivity.registerAgainIntent(this))
+                }
+            }
         }
     }
 
@@ -80,6 +90,11 @@ class DT010PermissionActivity : ComponentActivity() {
     @SuppressLint("BatteryLife")
     private fun request(permission: RequiredPermission) {
         val packageUri = "package:$packageName".toUri()
+        if ((permission == RequiredPermission.CAMERA || permission == RequiredPermission.NOTIFICATION) && !askedOnce.add(permission)) {
+            // 거부한 권한은 기기 설정의 앱 정보 화면에서 켭니다.
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+            return
+        }
         when (permission) {
             RequiredPermission.CAMERA -> requestPermission.launch(Manifest.permission.CAMERA)
             RequiredPermission.NOTIFICATION -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -29,11 +29,23 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/item_spacing" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt010_reason_camera"
+            android:textSize="@dimen/body_text" />
+
         <Button
             android:id="@+id/button_notification"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/item_spacing" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt010_reason_notification"
+            android:textSize="@dimen/body_text" />
 
         <Button
             android:id="@+id/button_battery"
@@ -41,11 +53,23 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/item_spacing" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt010_reason_battery"
+            android:textSize="@dimen/body_text" />
+
         <Button
             android:id="@+id/button_overlay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/item_spacing" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt010_reason_overlay"
+            android:textSize="@dimen/body_text" />
 
         <Button
             android:id="@+id/button_next"

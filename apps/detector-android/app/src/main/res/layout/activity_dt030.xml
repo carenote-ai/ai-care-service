@@ -33,6 +33,13 @@
         </FrameLayout>
 
         <TextView
+            android:id="@+id/text_recognition"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt030_recognition_no_person"
+            android:textSize="@dimen/body_text" />
+
+        <TextView
             android:id="@+id/text_error"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -67,6 +74,12 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:text="@string/dt030_guide_no_lock"
+            android:textSize="@dimen/body_text" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/screen_padding"
             android:text="@string/dt030_target_title"
             android:textSize="@dimen/body_text"
@@ -83,6 +96,21 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textSize="@dimen/body_text" />
+
+        <TextView
+            android:id="@+id/text_register_again"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt030_register_again"
+            android:textSize="@dimen/body_text"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/button_register_again"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/dt030_register_again_button"
+            android:visibility="gone" />
 
         <TextView
             android:layout_width="wrap_content"
