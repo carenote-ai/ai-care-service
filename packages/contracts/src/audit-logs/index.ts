@@ -83,7 +83,7 @@ export const AuditAction = z.enum([
   "ADMIN_VISIT_LOG_VIEWED",
   "ADMIN_SETTINGS_VIEWED",
   "ADMIN_MOCK_FALL_TRIGGERED",
-  // v0.19 `[제안]` (부록 B 288번). 대상 종류 `SETTINGS`, 대상 ID는 작업 값(`LlmTask`). `detail`은 `AdminLlmModelChangedDetail`.
+  // v0.19 `[제안]` (부록 B 288번). 대상 종류 `SETTINGS`, 명세의 대상 ID는 작업 값(`LlmTask`)이지만 `targetId`는 UUID라 맞지 않습니다(형식은 #417이 정함, PR #533 본문). `detail`은 `AdminLlmModelChangedDetail`.
   "ADMIN_LLM_MODEL_CHANGED",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
