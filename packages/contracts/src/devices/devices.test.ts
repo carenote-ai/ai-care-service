@@ -145,8 +145,10 @@ describe("등록 코드 교환 `POST /devices` (이슈 #517)", () => {
     expect(DeviceRegistrationRequest.safeParse({ ...request, code: "c".repeat(128) }).success).toBe(true);
   });
 
-  it("fcmToken은 null이면 통과하고 빠지면 거부한다", () => {
+  it("fcmToken은 null이면 통과하고, 빠지거나 빈 문자열·4097자이면 거부한다", () => {
     expect(DeviceRegistrationRequest.safeParse({ ...request, fcmToken: null }).success).toBe(true);
+    for (const fcmToken of ["", "f".repeat(4097)]) expect(DeviceRegistrationRequest.safeParse({ ...request, fcmToken }).success, String(fcmToken.length)).toBe(false);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, fcmToken: "f".repeat(4096) }).success).toBe(true);
     const withoutFcm: Record<string, unknown> = { ...request };
     delete withoutFcm.fcmToken;
     expect(DeviceRegistrationRequest.safeParse(withoutFcm).success).toBe(false);

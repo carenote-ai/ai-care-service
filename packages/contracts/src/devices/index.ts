@@ -89,12 +89,13 @@ export type DeviceRegistrationQrPayload = z.infer<typeof DeviceRegistrationQrPay
 
 /**
  * 요청 본문 `[제안]`. 모르는 필드는 거부합니다. `fcmToken`은 FCM 설정이 없는 감지 앱도 등록되도록 `null`을 허용하되 필드는 빼지 않습니다
- * (DB `devices.fcm_token`은 null 가능). `appVersion`은 `devices.app_version`(NOT NULL)을 채우며 `주.부.수`입니다.
+ * (DB `devices.fcm_token`은 null 가능). 값이 있으면 `push-tokens`와 같게 1~4096자이고, 빈 문자열은 `null`과 구별되지 않아 거부합니다. `appVersion`은 `devices.app_version`(NOT NULL)을 채우며 `주.부.수`입니다.
  * 코드가 이미 쓰였으면 `REGISTRATION_CODE_USED`, 만료됐으면 `REGISTRATION_CODE_EXPIRED`(`errors/index.ts`)입니다.
+ * 없는 코드·틀린 코드의 응답(상태·오류 코드)은 #96 서버 구현에서 정합니다.
  */
 export const DeviceRegistrationRequest = z.strictObject({
   code: DeviceRegistrationCodeText,
-  fcmToken: z.string().nullable(),
+  fcmToken: z.string().min(1).max(4096).nullable(),
   appVersion: AppVersion,
 });
 export type DeviceRegistrationRequest = z.infer<typeof DeviceRegistrationRequest>;
