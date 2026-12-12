@@ -22,6 +22,7 @@ data class DeviceConfig(
     }
 
     companion object {
+        // 아래 `KEY_` 상수는 `const val KEY_… = "…"` 형식을 유지해야 합니다. app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
         const val KEY_INFERENCE_FPS = "inference_fps"
         const val KEY_CONFIG_POLL_MIN = "config_poll_min"
 
