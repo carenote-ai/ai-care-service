@@ -53,6 +53,8 @@ export interface IncidentModeRow {
   recheckRequestId: string | null;
   recheckLastSeq: number | null;
   recheckResult: string | null;
+  recoveredAt: Date | null;
+  traceId: string;
 }
 
 export async function findIncident(db: DbExecutor, incidentId: string): Promise<IncidentModeRow | null> {
@@ -64,6 +66,8 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
       recheckRequestId: incidents.recheckRequestId,
       recheckLastSeq: incidents.recheckLastSeq,
       recheckResult: incidents.recheckResult,
+      recoveredAt: incidents.recoveredAt,
+      traceId: incidents.traceId,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
@@ -81,6 +85,8 @@ export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<
       recheckRequestId: incidents.recheckRequestId,
       recheckLastSeq: incidents.recheckLastSeq,
       recheckResult: incidents.recheckResult,
+      recoveredAt: incidents.recoveredAt,
+      traceId: incidents.traceId,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))

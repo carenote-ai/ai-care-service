@@ -84,6 +84,8 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기의 주기 점검 (#107 할 일 5·6
       escalateTo119: createDlqSweepEscalation({ db: env.db, outbox: env.outbox, report119: emergencyCall.report.bind(emergencyCall), sendOpsAlert: alerter, logger }),
       retryAcceptance,
       reportUnobserved,
+      // 좌표 판정 자료는 쓰지 않습니다(회복은 재확인 판정으로만 봄).
+      recoveryWatch: { isRecovered: async () => false },
     });
     return {
       mock119,

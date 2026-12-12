@@ -13,6 +13,7 @@ import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { mockFallRecheckVerdict } from "./mock-fall.js";
 import { beginRecheck, enqueueRecheckTimer, type RecheckRequester, type RecheckVerdict } from "./recheck.js";
+import { requestRecoveryNotices } from "./recovery.js";
 import { readTimerDueAt, secondsAfter } from "./timers.js";
 
 // 재확인·119 보류·전체 상한 미룸의 단계별 처리기 (명세 03 F-ESC-03 판정 표·1~5번, F-DET-03 8번, 01 4-1 "119 보류", 이슈 #105 할 일 1~5).
@@ -182,7 +183,9 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
         return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
       }
       await recordResult(ctx, incident, now, verdict);
-      logger.info("재확인: 회복, 119 없이 회복 확인 대기로 둠", fields);
+      // 회복 통보(F-ESC-05 4번, #109). 2단계이므로 1·2차와 보호자(공유 알림을 켠 경우)에게 한 번 갑니다.
+      const notified = await requestRecoveryNotices(ctx, incident);
+      logger.info("재확인: 회복, 119 없이 회복 확인 대기로 둠", { ...fields, notified });
       return { kind: "ADVANCED", change: changeOf(incident, now, "RECOVERY_PENDING", 2), afterCommit: () => requester.end({ incidentId: incident.id, traceId: incident.traceId }) };
     }
 

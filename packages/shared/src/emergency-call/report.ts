@@ -215,7 +215,18 @@ export interface EmergencyCall {
    * 조치로 닫힌 사건의 자동 119처럼 재시도해도 되는 기록이 아니면(`listUnacceptedEmergencyCalls()`와 같은 조건) `CLOSED`로 끝납니다.
    */
   retryAcceptance(outbox: Outbox, request: { incidentId: string }): Promise<EmergencyCallResult>;
+  /**
+   * 119로 넘어간 뒤 회복된 사건을 모의 119에 알립니다(F-ESC-07 6번, #109). 같은 사건 번호로 "정상 회복" 메시지를 한 번 보내고
+   * 접수 기록의 `recovery_notified_at`에 시각을 남깁니다. 접수 기록이 없거나, 사건에 회복 시각이 없거나, 이미 알렸으면 보내지 않습니다.
+   * 5xx·제한시간 초과는 접수와 같은 간격으로 다시 보내고, 끝내 실패하면 운영 알림(`MOCK_119_CALL_FAILED`, 사유 `RECOVERY_NOTICE_FAILED`)을 한 번 보냅니다.
+   */
+  notifyRecovered(outbox: Outbox, request: { incidentId: string }): Promise<RecoveryNoticeResult>;
 }
+
+export type RecoveryNoticeResult =
+  | { kind: "SENT"; attempts: number }
+  | { kind: "FAILED"; reason: string; attempts: number }
+  | { kind: "SKIPPED"; reason: "NO_RECORD" | "NOT_RECOVERED" | "ALREADY_NOTIFIED" };
 
 /** 상태 전이를 이 함수가 하지 않는 접수 사유: 도움 요청은 만들 때 이미 `ESCALATED_119`이고, 담당자의 `CALL_119`는 부르는 쪽이 사건을 끝냅니다. */
 const NO_TRANSITION: readonly EmergencyCallTrigger[] = ["HELP_REQUEST", "MANUAL"];
@@ -654,6 +665,79 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     },
     retryAcceptance(outbox, request) {
       return deliver(outbox, request.incidentId, clock.nowMs(), true);
+    },
+    async notifyRecovered(outbox, request) {
+      const found = await outbox.transaction(async ({ tx }) => {
+        const [row] = await tx
+          .select({
+            displayNo: incidents.displayNo,
+            recoveredAt: incidents.recoveredAt,
+            traceId: incidents.traceId,
+            mockFallScenario: incidents.mockFallScenario,
+            recoveryNotifiedAt: emergencyCalls.recoveryNotifiedAt,
+          })
+          .from(emergencyCalls)
+          .innerJoin(incidents, eq(incidents.id, emergencyCalls.incidentId))
+          .where(eq(emergencyCalls.incidentId, request.incidentId));
+        return row ?? null;
+      });
+      if (!found) {
+        return { kind: "SKIPPED", reason: "NO_RECORD" };
+      }
+      if (found.recoveredAt === null) {
+        return { kind: "SKIPPED", reason: "NOT_RECOVERED" };
+      }
+      if (found.recoveryNotifiedAt !== null) {
+        return { kind: "SKIPPED", reason: "ALREADY_NOTIFIED" };
+      }
+      const fields = { traceId: found.traceId, incidentId: request.incidentId };
+      const content = renderMock119Message(
+        { kind: "RECOVERED", displayNo: found.displayNo, recoveredAt: found.recoveredAt, adminLink: adminCallLink(deps.adminWebBaseUrl, request.incidentId) },
+        { isMockFall: found.mockFallScenario !== null },
+      );
+      let attempts = 0;
+      let reason: string;
+      for (;;) {
+        let result: Mock119SendResult;
+        try {
+          result = await transport.send(content);
+        } catch {
+          result = { ok: false, kind: "RETRYABLE", reason: "TRANSPORT_ERROR" };
+        }
+        attempts += 1;
+        if (result.ok) {
+          // 회복 시각을 넣은 곳(`applyRecovery`)이 한 번만 부르지만, 겹쳐 불러도 시각은 처음 것만 남깁니다.
+          await outbox.transaction(({ tx }) =>
+            tx
+              .update(emergencyCalls)
+              .set({ recoveryNotifiedAt: sql`now()` })
+              .where(and(eq(emergencyCalls.incidentId, request.incidentId), isNull(emergencyCalls.recoveryNotifiedAt))),
+          );
+          logger.info("모의 119에 정상 회복을 알림", { ...fields, attempts });
+          return { kind: "SENT", attempts };
+        }
+        reason = safeReason(result.reason);
+        // 정상 회복 알림은 큐 메시지 처리 안에서 부르지 않으므로 429도 접수와 같은 간격으로 다시 보냅니다(가시성 계산 없음).
+        if (result.kind === "FATAL" || attempts >= policy.attempts) {
+          break;
+        }
+        await clock.sleep((policy.delaysSec[attempts - 1] ?? 0) * 1000);
+      }
+      logger.error("모의 119에 정상 회복을 알리지 못함", { ...fields, attempts, failure: reason });
+      try {
+        await deps.sendOpsAlert({
+          kind: "MOCK_119_CALL_FAILED",
+          subjectId: request.incidentId,
+          messageType: null,
+          stage: null,
+          reason: "RECOVERY_NOTICE_FAILED",
+          discriminator: "RECOVERED",
+          traceId: found.traceId,
+        });
+      } catch {
+        logger.warn("정상 회복 알림 실패 운영 알림을 보내지 못함", fields);
+      }
+      return { kind: "FAILED", reason, attempts };
     },
   };
 }

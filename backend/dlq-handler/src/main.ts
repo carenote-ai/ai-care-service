@@ -14,6 +14,7 @@ import {
   createEmergencyCallAdapters,
   createEmergencyPhaseRegistry,
   createRecheckRequester,
+  createRecoveryWatch,
   createRecordingDevicePush,
   startDlqConsumer,
   startEscalationSweep,
@@ -72,6 +73,8 @@ const phaseRegistry = createEmergencyPhaseRegistry({
   escalateTo119: createDlqSweepEscalation({ db: queue.db, outbox: queue.outbox, report119, sendOpsAlert, logger }),
   retryAcceptance,
   reportUnobserved,
+  // 단계를 넘기기 전에 회복을 다시 봅니다(#109, F-ESC-05 2번).
+  recoveryWatch: createRecoveryWatch(redis),
 });
 const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
 const sweeper = startEscalationSweep({

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { WsMessage } from "@ai-care/contracts";
+import type { IncidentStatus, WsMessage } from "@ai-care/contracts";
 import { createAuditLog, type DetectionConfig, type Logger } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
@@ -51,6 +51,11 @@ export interface RecheckDeps {
   config: Pick<DetectionConfig, "alert">;
   modes: Pick<IncidentModeService, "publishCommand">;
   logger: Logger;
+  /**
+   * 좌표를 저장한 뒤 회복을 봅니다(#109, F-ESC-05 2번). 판정 자료가 회복이면 사건을 회복 확인 대기로 두고 회복 통보를 보냅니다(119 뒤면 정상 회복 알림).
+   * 던지지 않습니다. 없으면 회복은 단계를 넘기기 전 확인(워커)과 재확인 판정이 봅니다.
+   */
+  applyRecovery?: (incident: { id: string; status: IncidentStatus; recoveredAt: Date | null; traceId: string }) => Promise<unknown>;
 }
 
 /** 같은 기기의 같은 기록은 같은 값이라 감사 로그에 한 줄만 남습니다. */
@@ -165,6 +170,8 @@ export function createRecheckService(deps: RecheckDeps) {
         };
         await storeLatestFrame(redis, input);
         await recordFrameForJudgment(redis, input, { recoveryHoldSec: config.alert.recovery_hold_sec, frameGapSec: config.alert.unobserved_frame_gap_sec });
+        // 앉음·섬이 `alert.recovery_hold_sec` 이어졌으면 이 좌표에서 바로 회복을 적용합니다(#109).
+        await deps.applyRecovery?.({ id: incident.id, status: incident.status as IncidentStatus, recoveredAt: incident.recoveredAt, traceId: incident.traceId });
       };
 
       if (!isRecheckActive) {

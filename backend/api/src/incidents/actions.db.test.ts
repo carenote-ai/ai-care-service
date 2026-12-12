@@ -690,6 +690,7 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
           return real.report(box, request);
         },
         retryAcceptance: (box, request) => real.retryAcceptance(box, request),
+        notifyRecovered: (box, request) => real.notifyRecovered(box, request),
       };
       const flakyApp = await makeApp({ emergencyCall: flaky });
       try {
@@ -762,6 +763,7 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
           return { kind: "NO_CHANGE", reason: "NO_RECORD" };
         },
         retryAcceptance: (box, request) => real.retryAcceptance(box, request),
+        notifyRecovered: (box, request) => real.notifyRecovered(box, request),
       };
       const cutApp = await makeApp({ emergencyCall: cutOff });
       try {
@@ -802,6 +804,7 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
           return { kind: "NO_CHANGE", reason: "NO_RECORD" };
         },
         retryAcceptance: (box, request) => real.retryAcceptance(box, request),
+        notifyRecovered: (box, request) => real.notifyRecovered(box, request),
       };
       const cutApp = await makeApp({ emergencyCall: cutOff });
       try {
