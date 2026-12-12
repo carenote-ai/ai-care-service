@@ -1,5 +1,38 @@
 # 감지 앱 (Android, Kotlin)
 
-돌봄 대상자 댁 폰에서 카메라로 관절 좌표를 뽑고 감지 이벤트를 서버로 보내는 앱입니다.
+돌봄 대상자 댁 폰에서 카메라로 관절 좌표를 뽑고 감지 이벤트를 서버로 보내는 앱입니다. 기능은 최소로 둡니다(카메라 → MediaPipe → 좌표 전송 → 송출 신호 시 송출).
+이 앱 없이 쓰는 시뮬레이터는 `tools/device-simulator`(#92)에 있습니다.
 
-이 폴더는 아직 비어 있습니다. Gradle 프로젝트는 #96이 만들고, 이 앱 없이 쓰는 시뮬레이터는 `tools/device-simulator`에 #92가 만듭니다.
+## 빌드와 시험
+
+Android Studio의 JDK(`JAVA_HOME`)와 Android SDK(`ANDROID_HOME`, 플랫폼 `android-37.0`)가 필요합니다(`.claude/dev-env/풀스택_개발환경.md`).
+pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
+
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+- 처음 빌드할 때 MediaPipe 자세 모델(`pose_landmarker_lite.task`)을 받아 해시를 확인한 뒤 `assets`에 넣습니다. 모델은 저장소에 올리지 않습니다.
+- `NoHardcodedNumbersTest`는 앱 코드에 숫자 상수가 없는지 봅니다(02 F-DEV-06). 0·1이 아닌 숫자는 설정으로 옮기거나, 설정값이 아닌 계산이면 그 줄에 `// 숫자 허용: 이유`를 적습니다.
+
+## 설정값
+
+타이머·임계값은 코드에 두지 않습니다.
+
+- 빌드 때 `config/detection.yaml`의 `common.device`를 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 값을 바꾸려면 그 파일만 고칩니다.
+- 서버 설정 `GET /devices/{deviceId}/config`(#95)가 들어오면 서버 값을 쓰고, 기본 설정 자원은 서버 설정을 받기 전까지만 씁니다.
+
+## 화면과 구성
+
+| 위치 | 내용 |
+|---|---|
+| `pages/DT010PermissionActivity` | 권한: 카메라, 알림, 절전 모드 제외, 다른 앱 위에 표시(재부팅 뒤 자동 시작) |
+| `pages/DT020RegisterActivity` | QR 등록 자리. `POST /devices` 교환은 계약 PR 뒤에 붙임. 개발 빌드만 "등록 없이 설치 확인" 버튼 |
+| `pages/DT030InstallCheckActivity` | 미리 보기 + 스켈레톤, 대상자 이름·동까지 주소(메모리에만), "이 댁이 맞습니까" 확인 뒤 설치 완료 |
+| `pages/DT040RunningActivity` | 감지 중 화면. 오른쪽 위 구석을 길게 누르면 숨은 메뉴 |
+| `service/DetectionService` | 카메라 포그라운드 서비스, "돌봄 진행 중" 고정 알림, 부분 wake lock, `START_STICKY` |
+| `service/BootReceiver` | 재부팅·업데이트 뒤 감지 화면을 띄워 서비스를 다시 켬(`RestartPolicy`) |
+
+## release 서명
+
+담당자 앱과 keystore 하나를 같이 쓰고 키만 따로 둡니다(명세 부록 B 256번). 환경변수 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `DETECT_APP_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`로 받고, `ANDROID_KEYSTORE_PATH`가 없으면 서명 없이 빌드합니다.

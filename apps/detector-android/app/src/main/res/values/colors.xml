@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="skeleton_line">#FF00E5A0</color>
+    <color name="skeleton_point">#FFFFFFFF</color>
+    <color name="running_background">#FF101418</color>
+    <color name="running_text">#FFE6EDF3</color>
+</resources>
