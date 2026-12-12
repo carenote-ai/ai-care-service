@@ -82,13 +82,23 @@
 | GET | `/device-registration-codes/{codeId}` | AD | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기 |
 | GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
 | GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
-| POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번) |
+| POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번). 요청·응답 이름과 오류는 이 표 아래 "`POST /devices` 요청·응답"을 봄(v0.19 `[제안]`, 부록 B 301~303번) |
 | PATCH | `/devices/{deviceId}` | AD | F-DEV-01, F-DET-08 | 위치 라벨 수정, 데모 모드 허용 |
 | POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
 | GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번) |
 | PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
 | POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~04, F-DET-06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약. 도움 요청은 대상자 폰의 `POST /help-requests`로 옮김 |
+
+**`POST /devices` 요청·응답** (v0.19 `[제안]`, 부록 B 301~303번. `packages/contracts/src/devices/index.ts`의 `DeviceRegistrationRequest`·`DeviceRegistrationResponse`와 같음. 구현 PR #518, 계약 PR #519)
+
+- 인증은 없고 등록 코드가 자격입니다. 요청 본문(모르는 필드는 400):
+  - `code`: 등록 코드 원문(1~128자).
+  - `fcmToken`: `string | null`. FCM 설정이 없는 감지 앱도 등록되도록 `null`을 허용하되 **필드는 빼지 않습니다**. 값이 있으면 1~4096자(빈 문자열은 `null`과 구별되지 않아 거부).
+  - `appVersion`: `devices.app_version`에 저장할 앱 버전, `주.부.수`. 이 값은 본문으로 받습니다(12/12 결정. 모든 요청에 `X-App-Version`을 싣는 공통 헤더 규칙은 그대로).
+- 응답 201 `data`(6개): `deviceId`, `deviceToken`(기기 토큰. **이 응답에만 한 번** 싣고 다른 응답·로그에는 없음), `location`(위치 라벨 enum), `label`(표시 이름), `recipient`(`name`, `addressRegion` = 읍·면·동까지의 주소), `serverTime`. 응답 헤더는 `cache-control: no-store`입니다.
+- `recipient`의 이름·주소는 `DT-030` 설치 확인에서 한 번 보여 주는 용도입니다. 폰에 저장하지 않고 로그에 남기지 않는 방식은 보안 확인 전입니다(부록 B 79번).
+- 오류: 이미 쓴 코드 409 `REGISTRATION_CODE_USED`, 만료된 코드 409 `REGISTRATION_CODE_EXPIRED`, **없는(틀린) 코드와 대상자가 지워진 코드도 409 `REGISTRATION_CODE_EXPIRED`**(코드가 있는지 없는지 알려 주지 않으려는 `[제안]`, 부록 B 302번), 형식이 틀린 본문 400 `VALIDATION_FAILED`.
 
 ### 2-4. 사건·알림·실시간
 
