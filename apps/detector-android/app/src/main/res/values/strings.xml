@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">돌봄 감지</string>
+
+    <!-- 상태 표시줄 -->
+    <string name="channel_running_name">돌봄 진행 중</string>
+    <string name="channel_restart_name">감지 다시 시작</string>
+    <string name="notification_running_title">돌봄 진행 중</string>
+    <string name="notification_running_text">이 폰이 안전을 지켜보고 있습니다.</string>
+    <string name="notification_restart_title">감지가 멈췄습니다</string>
+    <string name="notification_restart_text">눌러서 감지를 다시 시작해 주세요.</string>
+
+    <!-- DT-010 권한 -->
+    <string name="dt010_title">처음 설정</string>
+    <string name="dt010_description">감지를 계속하려면 아래 권한이 모두 필요합니다.</string>
+    <string name="dt010_request_camera">카메라 권한 허용</string>
+    <string name="dt010_granted_camera">카메라 권한 허용됨</string>
+    <string name="dt010_request_notification">알림 권한 허용</string>
+    <string name="dt010_granted_notification">알림 권한 허용됨</string>
+    <string name="dt010_request_battery">절전 모드에서 제외</string>
+    <string name="dt010_granted_battery">절전 모드에서 제외됨</string>
+    <string name="dt010_request_overlay">다른 앱 위에 표시 허용(재부팅 뒤 자동 시작)</string>
+    <string name="dt010_granted_overlay">다른 앱 위에 표시 허용됨</string>
+    <string name="dt010_next">다음</string>
+    <string name="dt010_reason_camera">방 안의 움직임(관절 위치)을 보려고 씁니다. 영상은 저장하지 않습니다.</string>
+    <string name="dt010_reason_notification">\"돌봄 진행 중\" 표시와 감지가 멈췄을 때의 안내에 씁니다.</string>
+    <string name="dt010_reason_battery">절전 모드에서도 감지가 멈추지 않게 합니다.</string>
+    <string name="dt010_reason_overlay">재부팅한 뒤 사람 손 없이 감지를 다시 켜는 데 씁니다.</string>
+
+    <!-- DT-020 등록 -->
+    <string name="dt020_title">기기 등록</string>
+    <string name="dt020_guide">관리자 화면의 QR을 카메라에 비춰 주세요.</string>
+    <string name="dt020_invalid_qr">이 앱에서 쓰는 QR이 아닙니다.</string>
+    <string name="dt020_registering">등록하는 중입니다…</string>
+    <string name="dt020_code_used">이미 사용한 QR입니다. 관리자에게 새 QR을 받아 주세요.</string>
+    <string name="dt020_code_expired">만료되었거나 취소된 QR입니다. 관리자에게 새 QR을 받아 주세요.</string>
+    <string name="dt020_register_failed">등록하지 못했습니다. 잠시 뒤 다시 비춰 주세요.</string>
+    <string name="dt020_network_error">서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.</string>
+    <string name="dt020_dev_skip">등록 없이 설치 확인 열기(개발용)</string>
+    <string name="dt020_registered">%1$s 카메라로 등록되었습니다.</string>
+    <string name="dt020_register_again">다시 등록이 필요합니다. 관리자에게 새 QR을 받아 비춰 주세요.</string>
+    <string name="dev_fake_recipient_name">개발용 가상 대상자</string>
+    <string name="dev_fake_recipient_address">개발용 가상 주소</string>
+
+    <!-- DT-030 설치 확인 -->
+    <string name="dt030_title">설치 확인</string>
+    <string name="dt030_guide_title">이렇게 놓아 주세요</string>
+    <string name="dt030_guide_height">바닥에서 1.5~2m 높이에 놓습니다.</string>
+    <string name="dt030_guide_corner">방 모서리에서 방 전체가 보이게 놓습니다.</string>
+    <string name="dt030_guide_full_body">사람이 머리부터 발까지 보이게 놓아 주세요.</string>
+    <string name="dt030_guide_no_lock">이 폰은 화면 잠금을 \"없음\"으로 둡니다. 잠금이 있으면 재부팅 뒤 감지가 저절로 켜지지 않습니다.</string>
+    <string name="dt030_recognition_visible">인식 상태: 잘 보임</string>
+    <string name="dt030_recognition_partly_hidden">인식 상태: 일부 가림(머리나 발이 화면 밖)</string>
+    <string name="dt030_recognition_no_person">인식 상태: 사람 없음</string>
+    <string name="dt030_register_again">대상자 정보를 확인할 수 없습니다. 다시 등록이 필요합니다.</string>
+    <string name="dt030_register_again_button">다시 등록</string>
+    <string name="dt030_target_title">연결된 대상자</string>
+    <string name="dt030_target_unknown">정보 없음</string>
+    <string name="dt030_question">이 댁이 맞습니까?</string>
+    <string name="dt030_confirm_home">네, 맞습니다</string>
+    <string name="dt030_home_confirmed">확인했습니다</string>
+    <string name="dt030_complete">설치 완료</string>
+
+    <!-- DT-040 감지 중 -->
+    <string name="dt040_running">돌봄 진행 중</string>
+    <string name="dt040_collection_notice">영상은 저장하지 않습니다. 몸의 움직임(관절 위치)만 분석합니다.</string>
+    <string name="dt040_hidden_menu_description">관리 메뉴(길게 누르기)</string>
+    <string name="menu_title">관리 메뉴</string>
+    <string name="menu_service_running">감지 서비스: 실행 중</string>
+    <string name="menu_service_stopped">감지 서비스: 멈춤</string>
+    <string name="menu_config_server">설정: 서버에서 받음</string>
+    <string name="menu_config_build_default">설정: 앱 기본값(서버 설정 전)</string>
+    <string name="menu_close">닫기</string>
+
+    <!-- 오류 -->
+    <string name="error_config_unavailable">연결 오류: 감지 설정을 받지 못했습니다.</string>
+    <string name="error_camera_unavailable">카메라를 열 수 없습니다.</string>
+</resources>

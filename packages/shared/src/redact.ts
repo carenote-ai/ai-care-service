@@ -6,6 +6,8 @@ export const SENSITIVE_KEY_WORDS = [
   "name",
   "phone",
   "address",
+  // 읍·면·동까지의 주소(`addressRegion`, 기기 등록 응답 #96). `region`만으로 끝나 위 낱말에 걸리지 않아 따로 둡니다.
+  "addressregion",
   "rrn",
   "token",
   "password",

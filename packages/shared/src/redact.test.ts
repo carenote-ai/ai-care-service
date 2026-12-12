@@ -9,7 +9,7 @@ describe("redact", () => {
     },
   );
 
-  it.each(["accessToken", "fcmToken", "guardianPhone", "recipientName", "refresh_token", "userPassword", "llmPrompt"])(
+  it.each(["accessToken", "fcmToken", "guardianPhone", "recipientName", "addressRegion", "deviceToken", "refresh_token", "userPassword", "llmPrompt"])(
     "이 낱말로 끝나는 키 %s의 값을 가린다",
     (key) => {
       expect(isSensitiveKey(key)).toBe(true);
