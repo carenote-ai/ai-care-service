@@ -67,6 +67,8 @@ import {
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
   DeviceRegistrationQrPayload,
+  DeviceRegistrationRequest,
+  DeviceRegistrationResponse,
   DeviceRevocationResponse,
   DeviceUpdateRequest,
 } from "./devices/index.js";
@@ -132,6 +134,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-registration-code-create-response": DeviceRegistrationCodeCreateResponse,
   "device-registration-code-status-response": DeviceRegistrationCodeStatusResponse,
   "device-registration-qr-payload": DeviceRegistrationQrPayload,
+  "device-registration-request": DeviceRegistrationRequest,
+  "device-registration-response": DeviceRegistrationResponse,
   "device-list-item": DeviceListItem,
   "admin-device-list-item": AdminDeviceListItem,
   "device-update-request": DeviceUpdateRequest,
