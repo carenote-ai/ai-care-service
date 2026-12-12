@@ -107,10 +107,10 @@ describe("운영 알림 함수: 중복 방지", () => {
 });
 
 describe("운영 알림 내용 형식", () => {
-  it("알릴 종류가 명세의 목록과 같다 (F-NTF-05의 17개 + 감지 앱 최소 버전 미달 1개 + 자동 신고 조건 미충족 1개)", () => {
+  it("알릴 종류가 명세의 목록과 같다 (F-NTF-05의 18개 + 감지 앱 최소 버전 미달 1개 + 자동 신고 조건 미충족 1개)", () => {
     // 최소 버전 미달(DEVICE_APP_VERSION_BELOW_MIN)은 02 F-DEV-06 4번이 Discord로 알리라고 한 것이라 #99가 더했습니다.
-    expect(OPS_ALERT_KINDS).toHaveLength(19);
-    expect(new Set(OPS_ALERT_KINDS).size).toBe(19);
+    expect(OPS_ALERT_KINDS).toHaveLength(20);
+    expect(new Set(OPS_ALERT_KINDS).size).toBe(20);
   });
 
   it.each(OPS_ALERT_KINDS)("%s: 종류·대상·메시지 종류·단계·사유가 정해진 모양으로 간다", async (kind) => {
