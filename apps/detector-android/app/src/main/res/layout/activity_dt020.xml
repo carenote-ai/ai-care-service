@@ -35,12 +35,5 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/item_spacing"
             android:textSize="@dimen/body_text" />
-
-        <Button
-            android:id="@+id/button_dev_skip_register"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/screen_padding"
-            android:text="@string/dt020_dev_skip" />
     </LinearLayout>
 </ScrollView>

@@ -36,11 +36,8 @@
     <string name="dt020_code_expired">만료되었거나 취소된 QR입니다. 관리자에게 새 QR을 받아 주세요.</string>
     <string name="dt020_register_failed">등록하지 못했습니다. 잠시 뒤 다시 비춰 주세요.</string>
     <string name="dt020_network_error">서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.</string>
-    <string name="dt020_dev_skip">등록 없이 설치 확인 열기(개발용)</string>
     <string name="dt020_registered">%1$s 카메라로 등록되었습니다.</string>
     <string name="dt020_register_again">다시 등록이 필요합니다. 관리자에게 새 QR을 받아 비춰 주세요.</string>
-    <string name="dev_fake_recipient_name">개발용 가상 대상자</string>
-    <string name="dev_fake_recipient_address">개발용 가상 주소</string>
 
     <!-- DT-030 설치 확인 -->
     <string name="dt030_title">설치 확인</string>

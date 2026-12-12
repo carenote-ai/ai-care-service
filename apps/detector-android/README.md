@@ -15,11 +15,16 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 - 처음 빌드할 때 MediaPipe 자세 모델(`pose_landmarker_lite.task`)을 받아 해시를 확인한 뒤 `assets`에 넣습니다. 모델은 저장소에 올리지 않습니다.
 - `NoHardcodedNumbersTest`는 앱 코드에 숫자 상수가 없는지 봅니다(02 F-DEV-06). 0·1이 아닌 숫자는 설정으로 옮기거나, 설정값이 아닌 계산이면 그 줄에 `// 숫자 허용: 이유`를 적습니다.
 
+## 개발 중 설치 화면 확인
+
+기기 토큰 없이 설치 확인(`DT-030`)·감지를 켜는 경로는 없습니다. 로컬 서버에서 등록 QR을 발급해 에뮬레이터·실기기 카메라에 비춥니다.
+개발 빌드는 `localhost`·`127.0.0.1`·`10.0.2.2`(에뮬레이터에서 PC)의 http 주소를 담은 QR을 받습니다. 에뮬레이터는 서버 주소를 `http://10.0.2.2:<포트>`로 둡니다. 다른 로컬 주소가 필요하면 `app/src/debug/res/xml/network_security_config.xml`에 따로 정해 더합니다.
+
 ## 설정값
 
 타이머·임계값은 코드에 두지 않습니다.
 
-- 빌드 때 `config/detection.yaml`의 `common.device`를 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 값을 바꾸려면 그 파일만 고칩니다.
+- 빌드 때 `config/detection.yaml`의 `common.device` 중 앱이 읽는 키(`DeviceConfig.kt`의 `KEY_` 상수와 `KEYS`)만 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 읽는 키가 yaml에 없으면 빌드가 실패합니다. 뒤 이슈가 키를 더하면 `KEY_` 상수와 `KEYS`에 더합니다. 값을 바꾸려면 yaml만 고칩니다.
 - 서버 설정 `GET /devices/{deviceId}/config`(#95)가 들어오면 서버 값을 쓰고, 기본 설정 자원은 서버 설정을 받기 전까지만 씁니다.
 
 ## 설치할 때 지킬 것
@@ -32,7 +37,7 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 | 위치 | 내용 |
 |---|---|
 | `pages/DT010PermissionActivity` | 권한: 카메라, 알림, 절전 모드 제외, 다른 앱 위에 표시(재부팅 뒤 자동 시작) |
-| `pages/DT020RegisterActivity` | QR(ZXing)을 읽어 `POST /devices`로 기기 토큰을 받음. 토큰은 `storage/DeviceCredentialStore`(Android Keystore AES-GCM)에 둠. 개발 빌드만 http 서버 주소와 "등록 없이 설치 확인" 버튼 |
+| `pages/DT020RegisterActivity` | QR(ZXing)을 읽어 `POST /devices`로 기기 토큰을 받음. 토큰은 `storage/DeviceCredentialStore`(Android Keystore AES-GCM)에 둠. 개발 빌드만 `localhost`·`127.0.0.1`·`10.0.2.2`의 http 서버 주소 |
 | `pages/DT030InstallCheckActivity` | 미리 보기 + 스켈레톤, 대상자 이름·동까지 주소(메모리에만), "이 댁이 맞습니까" 확인 뒤 설치 완료 |
 | `pages/DT040RunningActivity` | 감지 중 화면. 오른쪽 위 구석을 길게 누르면 숨은 메뉴 |
 | `service/DetectionService` | 카메라 포그라운드 서비스, "돌봄 진행 중" 고정 알림, 부분 wake lock, `START_STICKY` |

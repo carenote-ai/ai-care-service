@@ -6,8 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
-import android.view.View
-import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -48,16 +46,6 @@ class DT020RegisterActivity : ComponentActivity() {
         statusText = findViewById(R.id.text_status)
         if (intent.getBooleanExtra(EXTRA_REGISTER_AGAIN, false)) {
             showStatus(R.string.dt020_register_again)
-        }
-        val devButton = findViewById<Button>(R.id.button_dev_skip_register)
-        if (BuildConfig.DEBUG) {
-            devButton.setOnClickListener {
-                // 개발 빌드 전용: 가상 대상자로 설치 확인·상시 구동을 에뮬레이터에서 보려는 것
-                InstallTargetHolder.current = InstallTarget(getString(R.string.dev_fake_recipient_name), getString(R.string.dev_fake_recipient_address))
-                startActivity(Intent(this, DT030InstallCheckActivity::class.java))
-            }
-        } else {
-            devButton.visibility = View.GONE
         }
     }
 

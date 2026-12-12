@@ -3,6 +3,7 @@ package cloud.carenoteai.detect
 import cloud.carenoteai.detect.config.DeviceConfig
 import cloud.carenoteai.detect.config.InvalidDeviceConfigException
 import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -13,6 +14,9 @@ class DeviceConfigTest {
         val path = System.getProperty("detector.defaultConfigPath") ?: error("app/build.gradle.kts가 경로를 넘겨야 합니다.")
         val config = DeviceConfig.fromBuildDefault(File(path).readText())
         assertEquals(DeviceConfig.Source.BUILD_DEFAULT, config.source)
+        // 앱이 읽는 키만 들어 있어야 합니다(서버 전용 키가 앱에 섞이지 않게). 키가 yaml에서 빠지면 빌드 단계에서 먼저 실패합니다.
+        val keys = JSONObject(File(path).readText()).getJSONObject("device").keys().asSequence().toSet()
+        assertEquals(DeviceConfig.KEYS.toSet(), keys)
         // 값 자체는 config/detection.yaml이 원본이라 시험에 적지 않습니다. 양수인지만 fromBuildDefault가 확인합니다.
     }
 

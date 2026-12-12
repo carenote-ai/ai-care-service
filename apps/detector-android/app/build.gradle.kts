@@ -39,12 +39,17 @@ if (releaseKeystorePath.isNotEmpty()) {
 
 // ── 기본 설정 자원 ──
 // 감지 앱은 타이머·임계값 숫자를 코드에 두지 않습니다(02 F-DEV-06). 서버 설정 `GET /devices/{deviceId}/config`(#95)를 받기 전까지는
-// 빌드 때 config/detection.yaml의 `common.device`를 그대로 assets/default-config.json으로 넣고 그 값을 씁니다(지휘 결정 12/12).
-// 값을 바꾸려면 config/detection.yaml만 고칩니다.
+// 빌드 때 config/detection.yaml의 `common.device` 중 앱이 읽는 키만 assets/default-config.json으로 넣고 그 값을 씁니다(지휘 결정 12/12).
+// 앱이 읽는 키는 DeviceConfig.kt의 `KEY_` 상수가 원본입니다(뒤 이슈가 키를 더하면 그 상수만 더하면 됩니다).
+// 그 키가 config/detection.yaml에 없으면 빌드가 실패합니다. 값을 바꾸려면 config/detection.yaml만 고칩니다.
 abstract class GenerateDefaultDeviceConfig : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val detectionYaml: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val deviceConfigSource: RegularFileProperty
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -55,7 +60,16 @@ abstract class GenerateDefaultDeviceConfig : DefaultTask() {
             ?: throw GradleException("config/detection.yaml이 비어 있습니다.")
         val common = root["common"] as? Map<*, *> ?: throw GradleException("config/detection.yaml에 common이 없습니다.")
         val device = common["device"] as? Map<*, *> ?: throw GradleException("config/detection.yaml에 common.device가 없습니다.")
-        val json = JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("source" to "config/detection.yaml", "device" to device)))
+        val appKeys = Regex("""const val KEY_\w+ = "(\w+)"""").findAll(deviceConfigSource.get().asFile.readText()).map { it.groupValues[1] }.toList()
+        if (appKeys.isEmpty()) {
+            throw GradleException("DeviceConfig.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
+        }
+        val missing = appKeys.filter { !device.containsKey(it) }
+        if (missing.isNotEmpty()) {
+            throw GradleException("앱이 읽는 키가 config/detection.yaml의 common.device에 없습니다: ${missing.joinToString(", ")}")
+        }
+        val picked = appKeys.associateWith { device[it] }
+        val json = JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("source" to "config/detection.yaml", "device" to picked)))
         val dir = outputDir.get().asFile
         dir.deleteRecursively()
         dir.mkdirs()
@@ -99,6 +113,7 @@ abstract class DownloadPoseModel : DefaultTask() {
 
 val generateDefaultDeviceConfig = tasks.register<GenerateDefaultDeviceConfig>("generateDefaultDeviceConfig") {
     detectionYaml.set(rootProject.layout.projectDirectory.file("../../config/detection.yaml"))
+    deviceConfigSource.set(layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DeviceConfig.kt"))
     outputDir.set(layout.buildDirectory.dir("generated/detector/config-assets"))
 }
 
