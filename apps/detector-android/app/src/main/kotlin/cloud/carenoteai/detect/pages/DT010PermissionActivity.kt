@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.service.DetectionState
+import cloud.carenoteai.detect.storage.DeviceCredentialStore
 
 /**
  * `DT-010` 권한 요청. 처음 열면 카메라, 알림, 절전 모드 제외를 요청합니다(이슈 #96 할 일 1번).
@@ -39,7 +40,9 @@ class DT010PermissionActivity : ComponentActivity() {
         buttons.forEach { (permission, button) -> button.setOnClickListener { request(permission) } }
         nextButton = findViewById(R.id.button_next)
         nextButton.setOnClickListener {
-            startActivity(Intent(this, DT020RegisterActivity::class.java))
+            // 등록은 했지만 설치 완료 전에 앱이 다시 열린 경우는 설치 확인으로 바로 갑니다(이름·주소는 저장하지 않아 다시 볼 수 없음).
+            val next = if (DeviceCredentialStore(this).load() != null) DT030InstallCheckActivity::class.java else DT020RegisterActivity::class.java
+            startActivity(Intent(this, next))
         }
     }
 

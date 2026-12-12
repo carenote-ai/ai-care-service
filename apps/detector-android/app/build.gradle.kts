@@ -183,6 +183,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraVersion")
     implementation("androidx.camera:camera-view:$cameraVersion")
     implementation("com.google.mediapipe:tasks-vision:1.3.0")
+    // QR 읽기(DT-020). Play 서비스 없이 도는 순수 Java 해독기
+    implementation("com.google.zxing:core:3.5.4")
 
     testImplementation("junit:junit:4.13.2")
     // 단위 시험(JVM)에서 android.jar의 org.json 빈 구현 대신 실제 구현을 씁니다.

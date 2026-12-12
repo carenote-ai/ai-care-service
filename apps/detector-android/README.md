@@ -27,7 +27,7 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 | 위치 | 내용 |
 |---|---|
 | `pages/DT010PermissionActivity` | 권한: 카메라, 알림, 절전 모드 제외, 다른 앱 위에 표시(재부팅 뒤 자동 시작) |
-| `pages/DT020RegisterActivity` | QR 등록 자리. `POST /devices` 교환은 계약 PR 뒤에 붙임. 개발 빌드만 "등록 없이 설치 확인" 버튼 |
+| `pages/DT020RegisterActivity` | QR(ZXing)을 읽어 `POST /devices`로 기기 토큰을 받음. 토큰은 `storage/DeviceCredentialStore`(Android Keystore AES-GCM)에 둠. 개발 빌드만 http 서버 주소와 "등록 없이 설치 확인" 버튼 |
 | `pages/DT030InstallCheckActivity` | 미리 보기 + 스켈레톤, 대상자 이름·동까지 주소(메모리에만), "이 댁이 맞습니까" 확인 뒤 설치 완료 |
 | `pages/DT040RunningActivity` | 감지 중 화면. 오른쪽 위 구석을 길게 누르면 숨은 메뉴 |
 | `service/DetectionService` | 카메라 포그라운드 서비스, "돌봄 진행 중" 고정 알림, 부분 wake lock, `START_STICKY` |

@@ -25,7 +25,13 @@
 
     <!-- DT-020 등록 -->
     <string name="dt020_title">기기 등록</string>
-    <string name="dt020_pending">QR 등록은 준비 중입니다.</string>
+    <string name="dt020_guide">관리자 화면의 QR을 카메라에 비춰 주세요.</string>
+    <string name="dt020_invalid_qr">이 앱에서 쓰는 QR이 아닙니다.</string>
+    <string name="dt020_registering">등록하는 중입니다…</string>
+    <string name="dt020_code_used">이미 사용한 QR입니다. 관리자에게 새 QR을 받아 주세요.</string>
+    <string name="dt020_code_expired">만료되었거나 취소된 QR입니다. 관리자에게 새 QR을 받아 주세요.</string>
+    <string name="dt020_register_failed">등록하지 못했습니다. 잠시 뒤 다시 비춰 주세요.</string>
+    <string name="dt020_network_error">서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.</string>
     <string name="dt020_dev_skip">등록 없이 설치 확인 열기(개발용)</string>
 
     <!-- DT-030 설치 확인 -->
