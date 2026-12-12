@@ -139,6 +139,14 @@
         "RECOVER"
       ]
     },
+    "LlmTask": {
+      "type": "string",
+      "enum": [
+        "DOCUMENT_EXTRACT",
+        "DAILY_REPORT",
+        "CHAT"
+      ]
+    },
     "EmergencyCallTrigger": {
       "type": "string",
       "enum": [
@@ -367,6 +375,7 @@
     "FalseAlarmReason",
     "RecheckResult",
     "MockFallScenario",
+    "LlmTask",
     "EmergencyCallTrigger",
     "Posture",
     "LyingRule",
