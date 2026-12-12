@@ -102,8 +102,8 @@ export type DeviceRegistrationRequest = z.infer<typeof DeviceRegistrationRequest
 
 /** 응답에 싣는 대상자 정보. 이름과 읍·면·동까지의 주소(`recipients.address_region`)를 등록 응답으로 한 번만 줍니다(F-DEV-02). */
 export const DeviceRegistrationRecipient = z.looseObject({
-  name: z.string(),
-  addressRegion: z.string(),
+  name: z.string().min(1),
+  addressRegion: z.string().min(1),
 });
 export type DeviceRegistrationRecipient = z.infer<typeof DeviceRegistrationRecipient>;
 
