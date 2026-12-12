@@ -177,4 +177,13 @@ describe("등록 코드 교환 `POST /devices` (이슈 #517)", () => {
       expect(DeviceRegistrationResponse.safeParse({ ...response, recipient }).success, `recipient.${key}`).toBe(false);
     }
   });
+
+  it("recipient.name·addressRegion이 빈 문자열이면 거부하고 한 글자 이상이면 통과한다", () => {
+    for (const key of ["name", "addressRegion"]) {
+      const empty = { ...response, recipient: { ...response.recipient, [key]: "" } };
+      expect(DeviceRegistrationResponse.safeParse(empty).success, `recipient.${key} 빈 값`).toBe(false);
+      const oneChar = { ...response, recipient: { ...response.recipient, [key]: "가" } };
+      expect(DeviceRegistrationResponse.safeParse(oneChar).success, `recipient.${key} 한 글자`).toBe(true);
+    }
+  });
 });
