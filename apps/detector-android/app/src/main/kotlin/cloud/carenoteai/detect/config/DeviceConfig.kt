@@ -22,8 +22,15 @@ data class DeviceConfig(
     }
 
     companion object {
+        // 아래 `KEY_` 상수는 `const val KEY_… = "…"` 형식을 유지해야 합니다. app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
         const val KEY_INFERENCE_FPS = "inference_fps"
         const val KEY_CONFIG_POLL_MIN = "config_poll_min"
+
+        /**
+         * 앱이 읽는 키 전체. 빌드(`generateDefaultDeviceConfig`)가 위 `KEY_` 상수를 읽어 기본 설정 자원에 이 키만 넣습니다.
+         * 뒤 이슈(#118 heartbeat 등)가 키를 더하면 `KEY_` 상수를 만들고 여기에 더합니다. `DeviceConfigTest`가 둘이 같은지 확인합니다.
+         */
+        val KEYS: List<String> = listOf(KEY_INFERENCE_FPS, KEY_CONFIG_POLL_MIN)
 
         /** `{ "device": { ... } }` 형식의 기본 설정 자원을 읽습니다. */
         fun fromBuildDefault(json: String): DeviceConfig {

@@ -40,4 +40,14 @@ class QrPayloadTest {
         assertNull(QrPayload.parse(text, allowCleartext = false))
         assertEquals(QrPayload("http://10.0.2.2:3000", code), QrPayload.parse(text, allowCleartext = true))
     }
+
+    @Test
+    fun `개발 빌드도 로컬 주소가 아닌 http 주소는 받지 않는다`() {
+        listOf("http://192.168.0.5:3000", "http://example.test", "http://localhost.example.test", "http://10.0.2.20").forEach {
+            assertNull(it, QrPayload.parse("""{"serverUrl":"$it","code":"$code"}""", allowCleartext = true))
+        }
+        listOf("http://localhost:3000", "http://127.0.0.1:3000", "http://10.0.2.2").forEach {
+            assertEquals(QrPayload(it, code), QrPayload.parse("""{"serverUrl":"$it","code":"$code"}""", allowCleartext = true))
+        }
+    }
 }
