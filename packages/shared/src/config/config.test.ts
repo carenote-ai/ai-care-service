@@ -94,10 +94,11 @@ function readSpecRows(): SpecRow[] {
   return rows;
 }
 
-// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록. 지금은 없습니다.
+// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록.
+// `alert.call_hold_unreached_wait_sec`는 명세 표에 줄이 생기면 지웁니다(#553, 12/13 사용자 결정).
 // `audit.*` 두 키는 명세 v0.19(PR #237)로 표에 올라왔습니다. 새 키를 명세보다 먼저 넣을 때만 여기에 적고,
 // 표에 올라오면 지웁니다(아래 "표에 올라오면 뺀다" 테스트가 알려 줍니다).
-const SPEC_PENDING_KEYS = new Set<string>([]);
+const SPEC_PENDING_KEYS = new Set<string>(["alert.call_hold_unreached_wait_sec"]);
 
 describe("설정 파일과 명세 01장 5 표", () => {
   const rows = readSpecRows();
@@ -206,6 +207,23 @@ describe("자세 분류의 관절 신뢰도 기준 (#540, F-DET-01)", () => {
     expect(problemKeys(() => parseWith((raw) => { delete raw.common.posture.min_landmark_confidence; }))).toContain(key);
     for (const value of [-0.1, 1.1, "0.5", null, true, Number.NaN]) {
       expect(problemKeys(() => parseWith((raw) => { raw.common.posture.min_landmark_confidence = value; })), String(value)).toContain(key);
+    }
+  });
+});
+
+describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 (#553, F-ESC-04)", () => {
+  const key = "common.alert.call_hold_unreached_wait_sec";
+
+  it("설정 파일의 값이 60이다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).alert.call_hold_unreached_wait_sec).toBe(60);
+    }
+  });
+
+  it("키가 없거나 0 이하이거나 정수가 아니거나 숫자가 아니면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.alert.call_hold_unreached_wait_sec; }))).toContain(key);
+    for (const value of [0, -1, 1.5, "60", null, true, Number.NaN]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.alert.call_hold_unreached_wait_sec = value; })), String(value)).toContain(key);
     }
   });
 });
