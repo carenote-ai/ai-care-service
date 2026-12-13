@@ -214,6 +214,8 @@ val skeletonContract = rootProject.layout.projectDirectory.file("../../packages/
 // 단위 시험이 실제 config/detection.yaml에서 만든 기본 설정 자원을 읽어 보게 합니다(DeviceConfigTest, DetectionRulesTest).
 tasks.withType<Test>().configureEach {
     dependsOn(generateDefaultDeviceConfig)
+    // 규칙 판정 측정(#539)의 자료 폴더. 자료는 저장소 밖에 있고, 값이 바뀌면 시험을 다시 돌립니다.
+    inputs.property("fallPoseDataDir", providers.environmentVariable("FALL_POSE_DATA_DIR").orElse(""))
     inputs.dir(fallFixtures).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(skeletonContract).withPathSensitivity(PathSensitivity.NONE)
     systemProperty("detector.fallFixturesDir", fallFixtures.asFile.absolutePath)

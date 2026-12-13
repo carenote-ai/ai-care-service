@@ -42,6 +42,17 @@ class FallJudge(private val rules: DetectionRules) {
     var cancelledCandidateCount: Int = 0
         private set
 
+    // 아래 셋은 오프라인 측정(#539, 시험 소스의 `measure`)이 읽기만 하는 값입니다. 판정에는 쓰지 않습니다.
+
+    /** 지금 확인 중인 낙상 후보가 된 때. 후보가 없으면 null */
+    internal val candidateStartedMs: Long? get() = candidate?.startedMs
+
+    /** 지금 후보의 특징값. `stillSec`은 [now]까지 센 값입니다. */
+    internal fun candidateFeatures(now: Long): FallFeatures? = candidate?.let { it.features(it.stillSec(now)) }
+
+    /** 후보를 정할 때 보는 [now]까지의 동작. 후보가 아니어도 나옵니다. */
+    internal fun motionAt(now: Long): FallMotion? = track.motion(now)
+
     /** 시각이 앞 프레임보다 늦지 않은 프레임은 버리고 null을 돌려줍니다. */
     @Synchronized
     fun onFrame(frame: PoseFrame): JudgedFrame? {

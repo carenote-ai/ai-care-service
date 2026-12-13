@@ -52,6 +52,7 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 - 서버가 특징값으로 점수를 다시 계산합니다(`backend/api/src/devices/fall-verification.ts`). 점수 식을 고치면 `FallScore.kt`와 서버를 함께 고칩니다.
   두 쪽 시험이 `backend/api/src/devices/fixtures/`의 같은 파일을 읽습니다. 앱이 만드는 이벤트가 바뀌면 시험이 `app/build/fall-detected-payload.json`에 새 값을 쓰고 실패하므로, 확인한 뒤 그 파일로 바꿉니다.
 - 시험 좌표는 직접 만든 합성 좌표만 씁니다. 실제 사람의 영상·좌표를 저장소에 올리지 않습니다.
+- 공개 낙상 좌표로 낙상 후보를 세는 측정(`measure/RuleMeasureTest`)은 환경변수 `FALL_POSE_DATA_DIR`이 있을 때만 돌고 없으면 건너뜁니다. 방법과 결과는 `ml/fall-pose-training/reports/rule_measure.md`.
 
 ## release 서명
 
