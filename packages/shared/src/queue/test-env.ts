@@ -15,6 +15,7 @@ export const config = loadConfig();
 export const urls = {
   EMERGENCY: "http://fake/000000000000/ai-care-emergency",
   REPORT: "http://fake/000000000000/ai-care-report",
+  EMERGENCY_DLQ: "http://fake/000000000000/ai-care-emergency-dlq",
 };
 export { TEST_DB_URL };
 

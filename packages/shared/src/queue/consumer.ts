@@ -12,9 +12,15 @@ import type { ReceivedMessage, SqsGateway } from "./sqs.js";
 
 const { processedMessages } = schema;
 
+/** 처리기가 받는 수신 정보. */
+export interface MessageContext {
+  /** 몇 번째로 받았는지(`ApproximateReceiveCount`, 1부터). 마지막 시도인지 판단하는 데 씁니다(F-ESC-04 3번). */
+  receiveCount: number;
+}
+
 export interface MessageHandler<R, C = void> {
   /** ① 외부 호출. 던지면 실패로 봅니다(키를 기록하지 않고 메시지를 지우지 않아 다시 보입니다). */
-  execute(message: QueueMessage): Promise<R>;
+  execute(message: QueueMessage, context?: MessageContext): Promise<R>;
   /** ② 업무 기록(예: 알림 `SENT`). 중복 방지 키와 같은 트랜잭션입니다. 던지면 둘 다 저장되지 않습니다. */
   commit(tx: DbExecutor, message: QueueMessage, result: R): Promise<C>;
   /**
@@ -38,7 +44,7 @@ export type ProcessOutcome =
 
 export interface ProcessDeps<R, C = unknown> {
   db: OutboxDatabase;
-  sqs: Pick<SqsGateway, "delete">;
+  sqs: Pick<SqsGateway, "delete"> & Partial<Pick<SqsGateway, "changeVisibility">>;
   queue: QueueName;
   handler: MessageHandler<R, C>;
   logger: Logger;
@@ -49,6 +55,12 @@ export interface ProcessDeps<R, C = unknown> {
    * 이 이슈는 호출 자리만 둡니다. 로그는 항상 남깁니다.
    */
   onUnknown?: (info: { queue: QueueName; sqsMessageId: string; reason: string }) => void | Promise<void>;
+  /**
+   * 처리에 실패한 메시지가 다시 보이기까지 쉬는 시간(초). `null`이면 큐의 가시성 타임아웃 그대로 둡니다.
+   * 긴급 워커는 발송 실패(`PUSH_SEND`)에 1번째 실패 뒤 2초, 2번째 뒤 5초를 줍니다(F-ESC-04 1번, `alert.send_retry_delays_sec`, #106).
+   * 세 번째 실패는 0초로 바로 다시 보이게 해, SQS가 다음 수신 때 곧바로 DLQ로 옮깁니다. `sqs.changeVisibility`가 없으면 쓰지 않습니다.
+   */
+  retryVisibilitySec?: (message: QueueMessage, receiveCount: number) => number | null;
 }
 
 /**
@@ -72,6 +84,27 @@ export function parseQueueMessage(body: string): { ok: true; message: QueueMessa
     return { ok: false, reason: "모르는 버전" };
   }
   return { ok: true, message: parsed.data };
+}
+
+/** 실패한 메시지가 다시 보이기까지의 시간을 바꿉니다. 바꾸지 못하면 큐의 가시성 타임아웃 뒤에 다시 보입니다(로그만 남김). */
+async function delayRetry(
+  deps: Pick<ProcessDeps<unknown, unknown>, "sqs" | "queue" | "logger" | "retryVisibilitySec">,
+  received: ReceivedMessage,
+  message: QueueMessage,
+  fields: Record<string, unknown>,
+): Promise<void> {
+  if (!deps.retryVisibilitySec || !deps.sqs.changeVisibility) {
+    return;
+  }
+  const visibilitySec = deps.retryVisibilitySec(message, received.receiveCount);
+  if (visibilitySec === null) {
+    return;
+  }
+  try {
+    await deps.sqs.changeVisibility(deps.queue, received.receiptHandle, visibilitySec);
+  } catch {
+    deps.logger.warn("다시 받을 시간을 바꾸지 못함, 큐의 가시성 타임아웃 뒤에 다시 보임", { ...fields, visibilitySec });
+  }
 }
 
 export async function processQueueMessage<R, C = unknown>(deps: ProcessDeps<R, C>, received: ReceivedMessage): Promise<ProcessOutcome> {
@@ -115,10 +148,11 @@ export async function processQueueMessage<R, C = unknown>(deps: ProcessDeps<R, C
 
   let result: R;
   try {
-    result = await handler.execute(message);
+    result = await handler.execute(message, { receiveCount: received.receiveCount });
   } catch (error) {
     // 실패한 메시지의 중복 방지 키는 기록하지 않습니다.
-    logger.warn("메시지 처리 실패, 키를 기록하지 않고 둠", { ...fields, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    logger.warn("메시지 처리 실패, 키를 기록하지 않고 둠", { ...fields, receiveCount: received.receiveCount, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    await delayRetry(deps, received, message, fields);
     return "FAILED";
   }
 
