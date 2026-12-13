@@ -43,6 +43,11 @@ export function lateMsOf(incident: Pick<IncidentRow, "timerDueAt">, now: Date): 
   return incident.timerDueAt === null ? 0 : Math.max(0, now.getTime() - incident.timerDueAt.getTime());
 }
 
+/** 사건이 감지된 지 `alert.resume_limit_hour`시간을 넘었나(F-ESC-08 4번). DB 시각으로 잽니다. DLQ 처리기의 부록 B 312번 한계도 같은 판정을 씁니다(#579). */
+export function isOverResumeLimit(incident: Pick<IncidentRow, "detectedAt">, now: Date, alert: Pick<DetectionConfig["alert"], "resume_limit_hour">): boolean {
+  return now.getTime() - incident.detectedAt.getTime() > alert.resume_limit_hour * 60 * 60 * 1000;
+}
+
 /** 등록표의 모든 처리기에 늦어진 사건 규칙을 씌웁니다. */
 export function withResumeRules(registry: EscalationPhaseRegistry, deps: ResumeRulesDeps): EscalationPhaseRegistry {
   const wrapped: Partial<Record<EscalationPhase, EscalationPhaseHandler>> = {};
@@ -61,7 +66,7 @@ async function runWithResumeRules(phase: EscalationPhase, handler: EscalationPha
   if (!isStale || ALWAYS_RUN_PHASES.includes(phase)) {
     return handler(input);
   }
-  if (now.getTime() - incident.detectedAt.getTime() > deps.alert.resume_limit_hour * 60 * 60 * 1000) {
+  if (isOverResumeLimit(incident, now, deps.alert)) {
     return stopTooOldIncident(input, phase, deps);
   }
   const lateBySec = Math.floor(lateMs / 1000);
@@ -166,13 +171,7 @@ async function stopTooOldIncident(input: PhaseHandlerInput, phase: EscalationPha
   if (changed.length === 0) {
     return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
   }
-  const assignees = await tx
-    .select({ userId: recipientAssignments.userId, priority: recipientAssignments.alertPriority })
-    .from(recipientAssignments)
-    .where(eq(recipientAssignments.recipientId, incident.recipientId));
-  for (const { userId } of assignees.filter((a) => a.priority === 1 || a.priority === 2)) {
-    await requestGeneralNotification(ctx, { userId, type: "INCIDENT_NOT_RESUMED", reference: { kind: "incident", id: incident.id }, traceId: incident.traceId });
-  }
+  await notifyIncidentNotResumed(ctx, incident);
   const step = (incident.currentStep as Step | null) ?? null;
   deps.logger.warn("24시간이 넘은 사건이라 잇지 않음", { traceId: incident.traceId, incidentId: incident.id, phase });
   return {
@@ -190,4 +189,18 @@ async function stopTooOldIncident(input: PhaseHandlerInput, phase: EscalationPha
       });
     },
   };
+}
+
+/**
+ * 잇지 않은 사건을 1·2차 담당자에게 알립니다(`INCIDENT_NOT_RESUMED`, F-ESC-08 4번). 같은 트랜잭션의 아웃박스로 보냅니다.
+ * 24시간이 넘은 사건을 잇지 않을 때(`stopTooOldIncident`)와 DLQ 처리기의 부록 B 312번 한계(#579)가 같은 알림을 씁니다.
+ */
+export async function notifyIncidentNotResumed(ctx: OutboxContext, incident: Pick<IncidentRow, "id" | "recipientId" | "traceId">): Promise<void> {
+  const assignees = await ctx.tx
+    .select({ userId: recipientAssignments.userId, priority: recipientAssignments.alertPriority })
+    .from(recipientAssignments)
+    .where(eq(recipientAssignments.recipientId, incident.recipientId));
+  for (const { userId } of assignees.filter((a) => a.priority === 1 || a.priority === 2)) {
+    await requestGeneralNotification(ctx, { userId, type: "INCIDENT_NOT_RESUMED", reference: { kind: "incident", id: incident.id }, traceId: incident.traceId });
+  }
 }

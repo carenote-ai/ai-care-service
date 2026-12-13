@@ -14,6 +14,7 @@ import { createPushSendHandler, pushRetryVisibilitySec } from "../notification/p
 import { createRecordingDispatcher } from "../notification/recording-dispatcher.js";
 import { createPgDedupe } from "../ops-alert/dedupe.js";
 import { createOpsAlerter } from "../ops-alert/send.js";
+import type { OpsAlertInput } from "../ops-alert/catalog.js";
 import { FakeOpsAlertTransport } from "../ops-alert/transport.js";
 import { FakePushSender } from "../push/fake-push.js";
 import { createChainStepGuard } from "../queue/chain-guard.js";
@@ -1340,6 +1341,188 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
         expect((await callsOf(w.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
         expect(app.mock119.sent).toHaveLength(1);
+      });
+
+      // ---- 312번: 늦게(만든 지 alert.stale_message_min 넘게) 처리한 보류 알림 실패는 311번을 늦은 메시지 규칙보다 먼저 봄 (#579) ----
+
+      describe("늦게 처리한 보류 알림 실패의 판정 순서 (#579, 부록 B 312번, F-ESC-08 3·4번)", () => {
+        /** 같은 발송 메시지를 만든 지 `alert.stale_message_min` + 1분 지난 것으로 바꿉니다(DLQ에 늦게 닿은 모양). */
+        const staleOf = (message: QueueMessage): QueueMessage => ({
+          ...message,
+          createdAt: new Date(Date.now() - (config.alert.stale_message_min * 60 + 60) * 1000).toISOString(),
+        });
+        /** 운영 알림을 받아 두는 DLQ 처리기. 그 밖은 `dlq(app)`과 같습니다. */
+        function dlqWithAlerts(app: ReturnType<typeof worker>) {
+          const alerts: OpsAlertInput[] = [];
+          const deps = {
+            ...dlq(app),
+            sendOpsAlert: async (input: OpsAlertInput) => {
+              alerts.push(input);
+              return { status: "SENT" as const, attempts: 1 };
+            },
+          };
+          return { deps, alerts };
+        }
+        /** `dlq-handler`의 `main.ts`처럼 접수 함수에 `onChanged`를 넘기는 DLQ 처리기(#522). 처리기 2대가 겹칠 때 사건을 바꾼 쪽이 결과를 남깁니다. */
+        const dlqLikeMain = (app: ReturnType<typeof worker>) => ({
+          ...dlq(app),
+          report119: (outbox: typeof env.outbox, request: Parameters<typeof app.emergency.report>[1], hooks?: Pick<Parameters<typeof app.emergency.report>[1], "onChanged">) =>
+            app.emergency.report(outbox, { ...request, ...hooks }),
+        });
+        /** 사건을 감지된 지 `alert.resume_limit_hour` + 1분 지난 것으로 바꿉니다. */
+        const ageOverResumeLimit = (w: World) =>
+          env.db
+            .update(incidents)
+            .set({ detectedAt: new Date(Date.now() - (config.alert.resume_limit_hour * 3600 + 60) * 1000) })
+            .where(eq(incidents.id, w.incidentId));
+        const notResumedOf = async (w: World) => (await notesOf(w.incidentId)).filter((n) => n.type === "INCIDENT_NOT_RESUMED");
+        const dlqResultsOf = async (messages: QueueMessage[]) => {
+          const ids = messages.map((m) => (m.type === "PUSH_SEND" ? m.payload.notificationId : ""));
+          return (await notesOf(messages[0]!.incidentId!)).filter((n) => ids.includes(n.id)).map((n) => n.dlqResult);
+        };
+        const handledReasons = (alerts: OpsAlertInput[]) => alerts.filter((a) => a.kind === "DLQ_MESSAGE_HANDLED").map((a) => a.reason);
+
+        it("311번 조건을 모두 만족하는 사건에서 마지막 보류 알림 실패가 만든 지 stale_message_min + 1분 지나 처리돼도 119(모의)로 넘어가 접수 기록(PUSH_FAILED)이 1건 생긴다", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app);
+          const holdPushes = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHoldAndRecheck(w, app);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: null, recheckResult: "DANGER_PERSISTS" });
+
+          // 첫 실패: 다른 보류 알림이 아직 재시도 중이라 311번을 만족하지 않아 지금처럼 늦은 메시지(STALE_HELD)입니다. 마지막 실패가 119로 넘깁니다.
+          expect((await failInDlq(app, holdPushes)).map(outcomeOf)).toEqual(["STALE_HELD", "ESCALATED_119"]);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+          expect((await callsOf(w.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
+          expect(app.mock119.sent).toHaveLength(1);
+          expect(await dlqResultsOf(holdPushes)).toEqual(expect.arrayContaining(["STALE_HELD", "ADVANCED"]));
+          expect(await notResumedOf(w)).toHaveLength(0);
+        });
+
+        it("늦은 보류 알림 실패라도 \"[위험 지속]\" 알림을 누가 받았으면 311번을 만족하지 않아 119가 없고 STALE_HELD로 남는다", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app, { receivedBy: "first" });
+          const holdPushes = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHoldAndRecheck(w, app);
+          expect((await failInDlq(app, holdPushes)).map(outcomeOf)).toEqual(["STALE_HELD", "STALE_HELD"]);
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: null });
+          expect(await dlqResultsOf(holdPushes)).toEqual(["STALE_HELD", "STALE_HELD"]);
+          expect(await notResumedOf(w)).toHaveLength(0);
+        });
+
+        it("보류 끝 재확인이 아직 끝나지 않았을 때 처리한 늦은 보류 알림 실패는 119가 없고 STALE_HELD로 남으며, 재확인(307번)이 정한다", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app);
+          const holdPushes = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHold(w, app);
+          expect((await failInDlq(app, holdPushes)).map(outcomeOf)).toEqual(["STALE_HELD", "STALE_HELD"]);
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+          expect(await dlqResultsOf(holdPushes)).toEqual(["STALE_HELD", "STALE_HELD"]);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          await tick();
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+          expect((await callsOf(w.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
+        });
+
+        it("감지된 지 resume_limit_hour를 넘긴 사건은 311번 조건을 만족해도 119 없이 1·2차 담당자에게 INCIDENT_NOT_RESUMED, 운영에 INCIDENT_STALE_24H를 한 번 보내고, DLQ 운영 알림(STALE_HELD)은 그대로 보낸다 (F-ESC-08 4번)", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app);
+          const holdPushes = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHoldAndRecheck(w, app);
+          await ageOverResumeLimit(w);
+          const { deps, alerts } = dlqWithAlerts(app);
+          const outcomes = [];
+          for (const message of holdPushes) {
+            outcomes.push(await processDlqMessage(deps, received(message)));
+          }
+          expect(outcomes.map(outcomeOf)).toEqual(["STALE_HELD", "STALE_HELD"]);
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+          expect(app.mock119.sent).toHaveLength(0);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: null, timerDueAt: null });
+          expect((await notResumedOf(w)).map((n) => n.userId).sort()).toEqual([w.first, w.second].sort());
+          expect(alerts.filter((a) => a.kind === "INCIDENT_STALE_24H")).toEqual([expect.objectContaining({ subjectId: w.incidentId, stage: 2 })]);
+          expect(handledReasons(alerts)).toEqual(["STALE_HELD", "STALE_HELD"]);
+          expect(await dlqResultsOf(holdPushes)).toEqual(["STALE_HELD", "STALE_HELD"]);
+
+          // 같은 메시지가 다시 와도(지우기 실패 등) 알림이 늘지 않습니다.
+          expect(outcomeOf(await processDlqMessage(deps, received(holdPushes[1]!)))).toBe("DUPLICATE");
+          expect(await notResumedOf(w)).toHaveLength(2);
+          expect(alerts.filter((a) => a.kind === "INCIDENT_STALE_24H")).toHaveLength(1);
+        });
+
+        it("감지된 지 resume_limit_hour를 넘긴 사건이라도 311번을 만족하지 않으면 F-ESC-08 4번 알림이 없고 STALE_HELD로 남는다(DLQ 운영 알림은 보냄)", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app, { receivedBy: "first" });
+          const holdPushes = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHoldAndRecheck(w, app);
+          await ageOverResumeLimit(w);
+          const { deps, alerts } = dlqWithAlerts(app);
+          const outcomes = [];
+          for (const message of holdPushes) {
+            outcomes.push(await processDlqMessage(deps, received(message)));
+          }
+          expect(outcomes.map(outcomeOf)).toEqual(["STALE_HELD", "STALE_HELD"]);
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+          expect(await notResumedOf(w)).toHaveLength(0);
+          expect(alerts.filter((a) => a.kind === "INCIDENT_STALE_24H")).toHaveLength(0);
+          expect(handledReasons(alerts)).toEqual(["STALE_HELD", "STALE_HELD"]);
+        });
+
+        it("마지막 늦은 보류 알림 실패를 DLQ 처리기 2대가 동시에 처리해도 119 접수 기록은 1건이다", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app);
+          const [first, last] = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHoldAndRecheck(w, app);
+          expect((await failInDlq(app, [first!])).map(outcomeOf)).toEqual(["STALE_HELD"]);
+          const [a, b] = await Promise.all([processDlqMessage(dlqLikeMain(app), received(last!)), processDlqMessage(dlqLikeMain(app), received(last!))]);
+          expect([outcomeOf(a), outcomeOf(b)].sort()).toEqual(["DUPLICATE", "ESCALATED_119"]);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+          expect((await callsOf(w.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
+          expect(app.mock119.sent).toHaveLength(1);
+        });
+
+        it("늦은 보류 알림 두 건(워커가 둘 다 FAILED로 남김)을 DLQ 처리기 2대가 동시에 처리해도 119 접수 기록은 1건이다", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app);
+          const holdPushes = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHoldAndRecheck(w, app);
+          for (const p of holdPushes) {
+            if (p.type === "PUSH_SEND") {
+              await env.db.update(notifications).set({ status: "FAILED" }).where(eq(notifications.id, p.payload.notificationId));
+            }
+          }
+          const outcomes = await Promise.all(holdPushes.map((p) => processDlqMessage(dlqLikeMain(app), received(p))));
+          expect(outcomes.map(outcomeOf).filter((r) => r === "ESCALATED_119")).toHaveLength(1);
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+          expect((await callsOf(w.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
+          expect(app.mock119.sent).toHaveLength(1);
+        });
+
+        it("감지 24시간이 넘은 사건의 늦은 보류 알림 두 건을 DLQ 처리기 2대가 동시에 처리해도 119가 없고 F-ESC-08 4번 알림은 한 번이다", async () => {
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const w = await heldAfterDangerAlert(app);
+          const holdPushes = (await pushesOf(w.incidentId, HOLD_TITLE)).map(staleOf);
+          await endHoldAndRecheck(w, app);
+          await ageOverResumeLimit(w);
+          for (const p of holdPushes) {
+            if (p.type === "PUSH_SEND") {
+              await env.db.update(notifications).set({ status: "FAILED" }).where(eq(notifications.id, p.payload.notificationId));
+            }
+          }
+          const one = dlqWithAlerts(app);
+          const two = dlqWithAlerts(app);
+          const outcomes = await Promise.all([
+            processDlqMessage(one.deps, received(holdPushes[0]!)),
+            processDlqMessage(two.deps, received(holdPushes[1]!)),
+            processDlqMessage(two.deps, received(holdPushes[1]!)),
+          ]);
+          expect(outcomes.map(outcomeOf).sort()).toEqual(["DUPLICATE", "STALE_HELD", "STALE_HELD"]);
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+          expect(await notResumedOf(w)).toHaveLength(2);
+          expect([...one.alerts, ...two.alerts].filter((a) => a.kind === "INCIDENT_STALE_24H")).toHaveLength(1);
+          expect(handledReasons([...one.alerts, ...two.alerts])).toEqual(["STALE_HELD", "STALE_HELD"]);
+        });
       });
     });
   });
