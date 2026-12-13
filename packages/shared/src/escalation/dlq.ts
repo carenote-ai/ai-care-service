@@ -11,8 +11,7 @@ import { parseQueueMessage } from "../queue/consumer.js";
 import type { DbExecutor, Outbox, OutboxContext } from "../queue/outbox.js";
 import type { ReceivedMessage, SqsGateway } from "../queue/sqs.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
-import { CALL_HOLD_ALERT_NOTIFICATIONS_KEY } from "./call-gate.js";
-import { NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY } from "./recheck-handlers.js";
+import { callHoldsOf, failedAlertsSinceHoldOf, NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY, type CallHoldRecord } from "./call-hold-unreached.js";
 import { escalateToSecond } from "./step-timeout.js";
 import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 
@@ -160,49 +159,9 @@ async function notEligibleAlertGroupOf(tx: DbExecutor, incidentId: string, notif
   return null;
 }
 
-interface CallHoldRecord {
-  occurredAt: Date;
-  /** 그 보류의 보류 알림 행 ID. #546 배포 전에 들어간 보류는 이력에 없어 `null` */
-  alertIds: string[] | null;
-}
-
-/** 이 사건의 119 보류 이력(사건 이력 `CALL_HOLD`). 보류에 다시 들어가면 여러 줄일 수 있습니다(부록 B 305번). 오래된 것부터. */
-async function callHoldsOf(tx: DbExecutor, incidentId: string): Promise<CallHoldRecord[]> {
-  const rows = await tx
-    .select({ detail: incidentEvents.detail, occurredAt: incidentEvents.occurredAt })
-    .from(incidentEvents)
-    .where(and(eq(incidentEvents.incidentId, incidentId), eq(incidentEvents.kind, "CALL_HOLD")));
-  return rows
-    .map((row) => {
-      const ids = (row.detail as Record<string, unknown> | null)?.[CALL_HOLD_ALERT_NOTIFICATIONS_KEY];
-      return { occurredAt: row.occurredAt, alertIds: Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : null };
-    })
-    .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
-}
-
-/**
- * 지금 보류(가장 최근 `CALL_HOLD` 이력)에 들어간 뒤 이 사건에 보낸 알림 행 ID: 보류 알림 + 그 뒤의 "[위험 지속]" 알림(부록 B 306번).
- * 지금 보류의 이력에 보류 알림 ID가 없으면(배포 전 보류) 판정하지 않고 `null`.
- */
-async function alertsSinceHoldOf(tx: DbExecutor, incidentId: string, holds: CallHoldRecord[]): Promise<string[] | null> {
-  const current = holds.at(-1);
-  if (!current || current.alertIds === null) {
-    return null;
-  }
-  const rechecks = await tx
-    .select({ detail: incidentEvents.detail })
-    .from(incidentEvents)
-    .where(and(eq(incidentEvents.incidentId, incidentId), eq(incidentEvents.kind, "RECHECK"), gt(incidentEvents.occurredAt, current.occurredAt)));
-  const later = rechecks.flatMap((row) => {
-    const ids = (row.detail as Record<string, unknown> | null)?.[NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY];
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  });
-  return [...new Set([...current.alertIds, ...later])];
-}
-
 /**
  * 119 보류 중 담당자 전원에게 닿지 않았으면 보류 마감을 `alert.call_hold_unreached_wait_sec` 뒤로 앞당깁니다(F-ESC-03, 부록 B 306번).
- * 판정: 보류에 들어간 뒤 보낸 알림(`alertsSinceHoldOf`)이 모두 `FAILED`. 아직 발송 중인 알림이 있으면 그 알림의 마지막 실패가 판정합니다(사건 행을 잠가 차례로 봄).
+ * 판정: 보류에 들어간 뒤 보낸 알림이 모두 `FAILED`(`failedAlertsSinceHoldOf`, 재확인 처리기의 부록 B 307번과 같은 판정). 아직 발송 중인 알림이 있으면 그 알림의 마지막 실패가 판정합니다(사건 행을 잠가 차례로 봄).
  * 마감은 조건부 업데이트로 앞당깁니다. 원래 마감이 더 이르거나, 이미 앞당겼으면(뒤늦게 온 실패) 바꾸지 않습니다.
  * 앞당긴 마감의 `CALL_HOLD` 타이머를 같은 트랜잭션에 넣습니다. 원래 5분 타이머는 마감이 달라 지난 타이머로 버려집니다.
  */
@@ -213,12 +172,8 @@ async function advanceHoldIfUnreached(
 ): Promise<boolean> {
   const { tx } = ctx;
   const { incident, now } = input;
-  const sent = await alertsSinceHoldOf(tx, incident.id, input.holds);
+  const sent = await failedAlertsSinceHoldOf(tx, incident.id, input.holds);
   if (sent === null || !sent.includes(input.notificationId)) {
-    return false;
-  }
-  const states = await tx.select({ status: notifications.status }).from(notifications).where(inArray(notifications.id, sent));
-  if (states.length === 0 || states.some((row) => row.status !== "FAILED")) {
     return false;
   }
   const waitSec = deps.alert.call_hold_unreached_wait_sec;
