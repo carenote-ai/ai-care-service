@@ -9,7 +9,7 @@ import type { Logger } from "../logger.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
 import { createEnvelope } from "../queue/envelope.js";
 import type { OutboxContext } from "../queue/outbox.js";
-import { failedAlertsSinceHoldOf, NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY } from "./call-hold-unreached.js";
+import { CALL_HOLD_END_REASON, CALL_HOLD_UNREACHED_KEY, failedAlertsSinceHoldOf, NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY } from "./call-hold-unreached.js";
 import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { mockFallRecheckVerdict } from "./mock-fall.js";
@@ -30,6 +30,7 @@ import { readTimerDueAt, secondsAfter } from "./timers.js";
 //       조건을 채우지 못하면 119는 보내지 않고, 같은 트랜잭션에 1·2차 동시 긴급 알림(사건당 한 사람에게 한 번)을 넣고 커밋한 뒤 운영 알림을 보냅니다(#298, #343).
 //       예외(부록 B 307번, #556): 119 보류를 거쳤고 보류에 들어간 뒤 보낸 알림이 담당자 전원에게 모두 실패했으면(#546의 판정 `failedAlertsSinceHoldOf`)
 //       조건을 채우지 못해도 커밋한 뒤 119 접수 공통 함수(사유 `PUSH_FAILED`)를 부르고, 위의 동시 알림과 운영 알림은 보내지 않습니다([제안]).
+//       119 보류를 거친 사건의 1·2차 담당자가 지금 0명이어도 같습니다(부록 B 310번, #566).
 //   늦게 도착한 기록의 사건(`NOTIFYING_1ST`, 단계 없음, #100)
 //     - 회복(앉거나 서 있음) → 체인 없이 `DISMISSED`(종료 수단 `SCREEN_ONLY`, 조치한 사람 없음).
 //     - 그 밖(누움, 좌표 없음 포함) → 그 사건에 1차 단계 알림·확인 타이머·보호자 알림을 넣어 1차부터 시작.
@@ -83,8 +84,8 @@ export const NOT_ELIGIBLE_ALERTED_KEY = "notEligibleAlertUserIds";
 /** 같은 `RECHECK` 이력의 `detail`에 이 동시 알림의 알림 행 ID를 적는 키(#106). 정의는 `call-hold-unreached.ts`에 있습니다. */
 export { NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY };
 
-/** 사건 이력 `RECHECK`의 `detail`에 119 보류 중 담당자 전원 미도달로 조건 미달이어도 119로 넘겼음을 적는 키(부록 B 307번, #556) */
-export const CALL_HOLD_UNREACHED_KEY = "isCallHoldUnreached";
+/** 사건 이력 `RECHECK`의 `detail`에 119 보류 중 담당자 전원 미도달로 조건 미달이어도 119로 넘겼음을 적는 키(부록 B 307·310번). 정의는 `call-hold-unreached.ts`에 있습니다. */
+export { CALL_HOLD_UNREACHED_KEY };
 
 /** 1·2차 담당자를 알림 받을 사람 목록으로 바꿉니다. 빈 자리는 빼고, 같은 사람이 양쪽이면 한 번만 넣습니다(1차가 앞). */
 export function uniqueAlertAssignees(assignees: { first: string | null; second: string | null }): string[] {
@@ -204,7 +205,11 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     const isEligible = isAutoCallEligible(incident, config.fall);
     // 자동 신고 조건을 못 채웠어도, 119 보류에 들어간 뒤 보낸 알림이 담당자 전원에게 모두 실패했으면 119로 넘깁니다(부록 B 307번, #556).
     // "모두 실패"는 #546의 판정을 그대로 쓰고, 이 재확인 결과를 처리하는 때의 알림 상태로 봅니다(재시도 중이면 아님). 보류를 거치지 않은 사건은 해당하지 않습니다.
-    const isUnreached = !isEligible && incident.callHoldReason !== null && (await failedAlertsSinceHoldOf(ctx.tx, incident.id)) !== null;
+    // 1·2차 담당자가 0명인 사건도 "아무에게도 닿지 않음"으로 보고 같은 예외로 넘깁니다(부록 B 310번, #566). 0명인지는 이 재확인 결과를 처리하는 때로 봅니다([제안]).
+    const isUnreached =
+      !isEligible &&
+      incident.callHoldReason !== null &&
+      ((await failedAlertsSinceHoldOf(ctx.tx, incident.id)) !== null || uniqueAlertAssignees(await findAlertAssignees(ctx.tx, incident.recipientId)).length === 0);
     const isCalling119 = isEligible || isUnreached;
     const safetyDueAt = secondsAfter(now, alert.recheck_sec);
     const changed = await ctx.tx
@@ -397,7 +402,8 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
       if (!isSecondStep(input.incident) || input.incident.callHoldReason === null) {
         return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
       }
-      return restart(input, "CALL_HOLD_TIMEOUT", "CALL_HOLD");
+      // 이 이력(`CALL_HOLD_END_REASON`)의 시각이 "보류 끝의 재확인을 시작한 때"입니다(DLQ 처리기의 부록 B 309·311번 판정, #566).
+      return restart(input, CALL_HOLD_END_REASON, "CALL_HOLD");
     },
 
     async CAP_DEFERRED(input) {

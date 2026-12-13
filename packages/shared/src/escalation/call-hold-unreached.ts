@@ -1,11 +1,12 @@
 import { and, eq, gt, inArray } from "drizzle-orm";
-import { incidentEvents, notifications } from "../db/schema/index.js";
+import { incidentEvents, incidents, notifications } from "../db/schema/index.js";
 import type { DbExecutor } from "../queue/outbox.js";
 import { CALL_HOLD_ALERT_NOTIFICATIONS_KEY } from "./call-gate.js";
 
 // 119 보류 중 담당자 전원에게 알림이 닿지 않았는지의 판정 (명세 03 F-ESC-03, 부록 B 306·307번, #546·#556).
 // DLQ 처리기(`dlq.ts`, 306번: 보류 마감을 앞당김)와 재확인 처리기(`recheck-handlers.ts`, 307번: 조건 미달이어도 119)가 같은 판정을 씁니다.
 // #546이 `dlq.ts`에 둔 판정을 두 곳에서 부를 수 있게 이 파일로 옮겼고, 판정 내용은 바꾸지 않았습니다.
+// 보류를 거친 사건의 늦은 발송 실패(부록 B 309·311번, #566)를 DLQ 처리기가 가를 때 쓰는 이력 읽기도 여기에 둡니다.
 
 /**
  * 사건 이력 `RECHECK`의 `detail`에 "[위험 지속] 확인 필요" 동시 알림(#343)의 알림 행 ID를 적는 키(#106, #343 보강 댓글의 추천값).
@@ -13,6 +14,18 @@ import { CALL_HOLD_ALERT_NOTIFICATIONS_KEY } from "./call-gate.js";
  * (대상자 전원에게 실패했을 때만 119, F-ESC-04 표). `recheck-handlers.ts`가 다시 내보냅니다(그 파일과 이 파일이 서로 부르지 않게 여기에 둠).
  */
 export const NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY = "notEligibleAlertNotificationIds";
+
+/**
+ * 사건 이력 `RECHECK`의 `detail`에 119 보류 중 담당자 전원 미도달로 조건 미달이어도 119로 넘겼음을 적는 키(부록 B 307·310번, #556).
+ * `recheck-handlers.ts`가 다시 내보냅니다(311번 판정이 이 키를 읽어, 두 파일이 서로 부르지 않게 여기에 둠).
+ */
+export const CALL_HOLD_UNREACHED_KEY = "isCallHoldUnreached";
+
+/**
+ * 보류 끝의 재확인을 시작한 사건 이력(`STEP_CHANGED`, `CALL_HOLD` → `RECHECK`)의 사유. `CALL_HOLD` 처리기(`recheck-handlers.ts`)가 남깁니다.
+ * DLQ 처리기가 "보류가 끝나기 전(보류 끝의 재확인을 시작하기 전)에 만든 일반 2차 알림"을 가를 때 이 이력의 시각을 씁니다(부록 B 309번, #566).
+ */
+export const CALL_HOLD_END_REASON = "CALL_HOLD_TIMEOUT";
 
 export interface CallHoldRecord {
   occurredAt: Date;
@@ -69,4 +82,70 @@ export async function failedAlertsSinceHoldOf(tx: DbExecutor, incidentId: string
     return null;
   }
   return sent;
+}
+
+/**
+ * 이 사건의 보류 끝 재확인을 시작한 때: 가장 최근의 보류 끝 이력(`STEP_CHANGED`, 사유 `CALL_HOLD_END_REASON`, `CALL_HOLD` → `RECHECK`)의 시각.
+ * 보류가 아직 끝나지 않았거나 보류를 거치지 않았으면 `null`입니다(부록 B 309번, #566).
+ * 시각은 처리기 트랜잭션의 DB 시각(`dbNow`)이고, 알림 행의 `created_at`도 DB 시각이라 같은 시계로 비교합니다.
+ */
+export async function holdEndedAtOf(tx: DbExecutor, incidentId: string): Promise<Date | null> {
+  const rows = await tx
+    .select({ detail: incidentEvents.detail, occurredAt: incidentEvents.occurredAt })
+    .from(incidentEvents)
+    .where(and(eq(incidentEvents.incidentId, incidentId), eq(incidentEvents.kind, "STEP_CHANGED")));
+  let latest: Date | null = null;
+  for (const row of rows) {
+    const detail = row.detail as Record<string, unknown> | null;
+    if (detail?.reason === CALL_HOLD_END_REASON && detail.fromPhase === "CALL_HOLD" && detail.toPhase === "RECHECK" && (latest === null || row.occurredAt > latest)) {
+      latest = row.occurredAt;
+    }
+  }
+  return latest;
+}
+
+/**
+ * 보류 끝 재확인 뒤 늦게 모두 실패한 보류 알림인가(부록 B 311번, #566). DLQ 처리기가 보류 알림의 발송 실패를 `FAILED`로 남긴 뒤 부릅니다.
+ * 셋을 모두 만족할 때만 `true`입니다.
+ *   (1) 보류가 끝난 뒤: 보류 끝 이력이 있고, 사건이 아직 2단계(`NOTIFYING_2ND`)이며 다음 동작이 없음(조건 미달 판정 뒤 사람을 기다리는 모양).
+ *       재확인이 진행 중이면(`RECHECK`) 그 결과(307번)가 정하므로 여기서는 보지 않습니다.
+ *   (2) 그 보류 끝 재확인의 결과(보류 끝 이력 뒤의 마지막 판정 `RECHECK` 이력, 판정 불가는 건너뜀)가 "위험 지속인데 자동 신고 조건 미달"이고,
+ *       307·310번 예외로 이미 119로 넘긴 결과가 아님.
+ *   (3) 이 사건의 보류 알림(모든 `CALL_HOLD` 이력의 알림 행 ID)과 "[위험 지속]" 알림(모든 `RECHECK` 이력의 알림 행 ID, 보류 전에 만든 것 포함)이
+ *       모두 `FAILED`. 306번과 같은 "모두 실패" 기준이라 재시도 중(`QUEUED`)이면 아니고, 그 알림의 마지막 실패가 다시 판정합니다.
+ * 보류 알림 ID가 없는 보류(#546 배포 전)가 있으면 모두 실패했는지 알 수 없어 `false`입니다(지금 규칙 그대로).
+ * 307번(재확인 처리 때 보류 뒤의 알림만 봄)과 판정 시점·대상 알림이 달라 합치지 않습니다(311번).
+ */
+export async function isLateHoldAlertsUnreached(
+  tx: DbExecutor,
+  input: { incident: Pick<typeof incidents.$inferSelect, "id" | "status" | "timerPhase">; holds: CallHoldRecord[] },
+): Promise<boolean> {
+  const { incident, holds } = input;
+  if (incident.status !== "NOTIFYING_2ND" || incident.timerPhase !== null || holds.length === 0 || holds.some((hold) => hold.alertIds === null)) {
+    return false;
+  }
+  const holdAlertIds = holds.flatMap((hold) => hold.alertIds ?? []);
+  const holdEndedAt = await holdEndedAtOf(tx, incident.id);
+  if (holdEndedAt === null || holdAlertIds.length === 0) {
+    return false;
+  }
+  const rechecks = await tx
+    .select({ detail: incidentEvents.detail, occurredAt: incidentEvents.occurredAt })
+    .from(incidentEvents)
+    .where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "RECHECK")));
+  const decided = rechecks
+    .filter((row) => row.occurredAt >= holdEndedAt && (row.detail as Record<string, unknown> | null)?.result !== "UNKNOWN")
+    .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
+    .at(-1);
+  const result = decided?.detail as Record<string, unknown> | null | undefined;
+  if (!result || result.result !== "DANGER_PERSISTS" || result.isAutoCallEligible !== false || result[CALL_HOLD_UNREACHED_KEY] === true) {
+    return false;
+  }
+  const dangerAlertIds = rechecks.flatMap((row) => {
+    const ids = (row.detail as Record<string, unknown> | null)?.[NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY];
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+  });
+  const ids = [...new Set([...holdAlertIds, ...dangerAlertIds])];
+  const states = await tx.select({ status: notifications.status }).from(notifications).where(inArray(notifications.id, ids));
+  return states.length === ids.length && states.every((row) => row.status === "FAILED");
 }
