@@ -14,7 +14,7 @@ data class DetectionRules(
     val standingTorsoDeg: Double,
     val standingThighRatio: Double,
     val voteWindowSec: Double,
-    /** 어깨·엉덩이의 신뢰도가 이보다 낮으면 `UNKNOWN`(사용자 결정 12/13) */
+    /** 신뢰도가 이보다 낮은 관절은 안 보이는 것으로 봅니다. 어깨가 둘 다 또는 엉덩이가 둘 다 안 보이면 `UNKNOWN`(사용자 결정 12/13) */
     val minLandmarkConfidence: Double,
     /** 비어 있으면(null) 낙상 이벤트를 내지 않습니다(F-DET-02). */
     val scoreThreshold: Double?,

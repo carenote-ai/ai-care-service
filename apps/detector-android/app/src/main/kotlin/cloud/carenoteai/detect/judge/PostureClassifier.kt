@@ -11,10 +11,9 @@ class PostureClassifier(private val rules: DetectionRules) {
         else -> Posture.SITTING
     }
 
-    private fun isStanding(body: BodyMeasure): Boolean {
-        val thigh = body.hip.distanceTo(body.knee)
-        return body.torsoDeg < rules.standingTorsoDeg && thigh > 0 && body.knee.y - body.hip.y >= thigh * rules.standingThighRatio
-    }
+    /** 무릎이 둘 다 안 보이면 서 있는지 알 수 없으므로 `STANDING`이 아닙니다(표에 따라 `SITTING`). */
+    private fun isStanding(body: BodyMeasure): Boolean =
+        body.torsoDeg < rules.standingTorsoDeg && body.thighVerticalRatio.let { it != null && it >= rules.standingThighRatio }
 }
 
 /** 최근 `posture.vote_window_sec` 동안 가장 많이 나온 자세. 같은 수이면 더 최근에 나온 자세입니다. 구간은 프레임 수가 아니라 시각으로 자릅니다. */

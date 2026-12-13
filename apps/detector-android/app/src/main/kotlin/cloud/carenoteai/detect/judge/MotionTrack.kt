@@ -2,9 +2,6 @@ package cloud.carenoteai.detect.judge
 
 import cloud.carenoteai.detect.config.DetectionRules
 
-/** 어깨 중심과 엉덩이 중심 */
-data class BodyPosition(val shoulder: Point, val hip: Point)
-
 /** `fall.torso_change_window_sec` 동안의 넘어지는 동작. 값은 서버로 보내는 자릿수로 반올림돼 있습니다. */
 data class FallMotion(
     /** 그 구간에서 가장 빠른 엉덩이 중심 하강 속도(신체 길이/초) */
@@ -27,7 +24,11 @@ data class FallMotion(
 
 /** 사람이 보인 프레임의 움직임 기록. 하강, 각도 변화, 박스 전환, 위치를 시간 기준으로 잽니다. */
 internal class MotionTrack(private val rules: DetectionRules) {
-    private class Sample(val atMs: Long, val body: BodyMeasure, val posture: Posture, val hipDropSpeed: Double)
+    /**
+     * [hipY]와 [torsoDeg]는 앞 표본에 같은 점끼리 잰 변화를 더해 온 값입니다. 절댓값에는 뜻이 없고 표본끼리의 차이만 씁니다.
+     * 한쪽이 가려졌다 보였다 해서 기준점이 바뀌어도 값이 튀지 않습니다.
+     */
+    private class Sample(val atMs: Long, val body: BodyMeasure, val posture: Posture, val hipY: Double, val torsoDeg: Double, val hipDropSpeed: Double)
 
     private val hipWindowMs = secToMs(rules.hipDropWindowSec)
     private val fallWindowMs = secToMs(rules.torsoChangeWindowSec)
@@ -36,14 +37,22 @@ internal class MotionTrack(private val rules: DetectionRules) {
     private val samples = ArrayDeque<Sample>()
 
     fun add(atMs: Long, body: BodyMeasure, posture: Posture, bodyLength: Double) {
-        val dropSpeed = hipYAt(atMs - hipWindowMs, atMs, body.hip.y)
-            ?.let { (body.hip.y - it) / bodyLength / rules.hipDropWindowSec }
+        val hipY = follow(0.0, { it.hipY }) { body.hip.shiftFrom(it.hip)?.y }
+        val torsoDeg = follow(body.torsoDeg, { it.torsoDeg }) { body.torsoDegChangeFrom(it) }
+        val dropSpeed = hipYAt(atMs - hipWindowMs, atMs, hipY)
+            ?.let { (hipY - it) / bodyLength / rules.hipDropWindowSec }
             ?: 0.0
-        samples.addLast(Sample(atMs, body, posture, roundFeature(dropSpeed)))
+        samples.addLast(Sample(atMs, body, posture, hipY, torsoDeg, roundFeature(dropSpeed)))
         // 구간 시작 바로 앞 표본 하나는 남겨 구간 시작의 높이를 잇는 데 씁니다.
         while (samples.size > 1 && samples[1].atMs <= atMs - keepMs) {
             samples.removeFirst()
         }
+    }
+
+    /** 같은 점을 견줄 수 있는 가장 가까운 앞 표본에서 이어 갑니다. 그런 표본이 없으면 움직임을 알 수 없으므로 바로 앞 값을 그대로 둡니다. */
+    private fun follow(first: Double, value: (Sample) -> Double, change: (BodyMeasure) -> Double?): Double {
+        val last = samples.lastOrNull() ?: return first
+        return samples.asReversed().firstNotNullOfOrNull { sample -> change(sample.body)?.let { value(sample) + it } } ?: value(last)
     }
 
     /**
@@ -57,9 +66,9 @@ internal class MotionTrack(private val rules: DetectionRules) {
         }
         val before = samples[index]
         val after = samples.getOrNull(index + 1)
-        val (afterMs, afterY) = if (after != null) after.atMs to after.body.hip.y else nextMs to nextY
+        val (afterMs, afterY) = if (after != null) after.atMs to after.hipY else nextMs to nextY
         val ratio = (atMs - before.atMs).toDouble() / (afterMs - before.atMs)
-        return before.body.hip.y + (afterY - before.body.hip.y) * ratio
+        return before.hipY + (afterY - before.hipY) * ratio
     }
 
     /** 지금 프레임까지 `fall.torso_change_window_sec` 안의 동작. 지금 사람이 보이지 않으면 마지막으로 보인 프레임들로 봅니다. */
@@ -75,14 +84,14 @@ internal class MotionTrack(private val rules: DetectionRules) {
         var isFlipped = false
         for (sample in window) {
             upright?.let {
-                val deg = sample.body.torsoDeg - it.body.torsoDeg
+                val deg = sample.torsoDeg - it.torsoDeg
                 if (deg > changeDeg) {
                     changeDeg = deg
                     changeMs = sample.atMs - it.atMs
                 }
             }
             // 이미 누워 있던 사람의 관절이 한순간 튄 것을 낙상으로 보지 않도록, 누움이 아닌 자세에서 시작한 변화만 셉니다.
-            if (sample.posture != Posture.LYING && (upright == null || sample.body.torsoDeg <= upright.body.torsoDeg)) {
+            if (sample.posture != Posture.LYING && (upright == null || sample.torsoDeg <= upright.torsoDeg)) {
                 upright = sample
             }
             isFlipped = isFlipped || (hasPortrait && sample.body.isLandscape)
@@ -103,10 +112,13 @@ internal class MotionTrack(private val rules: DetectionRules) {
             return null
         }
         return BodyPosition(
-            shoulder = Point(median(recent.map { it.shoulder.x }), median(recent.map { it.shoulder.y })),
-            hip = Point(median(recent.map { it.hip.x }), median(recent.map { it.hip.y })),
+            shoulder = SidePair(median(recent.mapNotNull { it.shoulder.left }), median(recent.mapNotNull { it.shoulder.right })),
+            hip = SidePair(median(recent.mapNotNull { it.hip.left }), median(recent.mapNotNull { it.hip.right })),
         )
     }
 
-    private fun median(values: List<Double>): Double = values.sorted()[values.size / 2] // 숫자 허용: 가운데 자리
+    private fun median(points: List<Point>): Point? =
+        if (points.isEmpty()) null else Point(middle(points.map { it.x }), middle(points.map { it.y }))
+
+    private fun middle(values: List<Double>): Double = values.sorted()[values.size / 2] // 숫자 허용: 가운데 자리
 }

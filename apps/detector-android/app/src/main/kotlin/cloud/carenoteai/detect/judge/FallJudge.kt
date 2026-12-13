@@ -8,7 +8,7 @@ data class JudgedFrame(
     val atMs: Long,
     /** 다수결로 확정한 자세 */
     val posture: Posture,
-    /** 바로 앞 프레임에서 움직인 양(신체 길이 대비). 둘 중 하나라도 사람을 못 봤으면 0 */
+    /** 바로 앞 프레임에서 움직인 양(신체 길이 대비). 둘 중 하나라도 사람을 못 봤거나 견줄 같은 관절이 없으면 0 */
     val movement: Double,
     /** 이 프레임에서 확정한 낙상. 낙상 하나에 한 번만 나옵니다. */
     val fall: FallDetection?,
@@ -58,14 +58,14 @@ class FallJudge(private val rules: DetectionRules) {
         val length = body?.let { bodyLength.update(now, it, rawPosture) }
 
         val before = previousBody
-        val moved = if (before != null && body != null && length != null) movement(before.shoulder, before.hip, body.shoulder, body.hip, length) else 0.0
+        val moved = if (before != null && body != null && length != null) body.position.movementFrom(before.position, length) else null
         previousBody = body
 
         if (body != null && length != null) {
             track.add(now, body, posture, length)
             startCandidateIfFalling(now)
         }
-        return JudgedFrame(now, posture, moved, updateCandidate(now, posture, length))
+        return JudgedFrame(now, posture, moved ?: 0.0, updateCandidate(now, posture, length))
     }
 
     private fun startCandidateIfFalling(now: Long) {
@@ -105,12 +105,12 @@ class FallJudge(private val rules: DetectionRules) {
 
         val position = track.position(now)
         val isStill = current.isStillAt(position, length)
-        if (wasUnseenLong && !isStill) {
+        if (wasUnseenLong && isStill != true) {
             // 오래 보이지 않다가 다른 자리에 누워 있으면 그 낙상이 이어진 것으로 볼 수 없습니다.
             candidate = null
             return null
         }
-        current.lie(now, position, isStill)
+        current.lie(now, position, isStill != false)
         return confirm(current, now)
     }
 
@@ -162,18 +162,22 @@ class FallJudge(private val rules: DetectionRules) {
             best = best?.strongest(motion) ?: motion
         }
 
-        fun isStillAt(position: BodyPosition?, length: Double?): Boolean {
+        /** 무동작을 세기 시작한 자리에 그대로 있는지. 견줄 같은 관절이 없으면(이 프레임만 못 봄, 보이는 쪽이 바뀜) null이고, 움직인 것으로 보지 않습니다. */
+        fun isStillAt(position: BodyPosition?, length: Double?): Boolean? {
             val from = stillPosition ?: return false
             if (position == null || length == null) {
-                return true // 자세는 다수결로 누움이지만 이 프레임만 관절을 못 본 경우. 다음 프레임에서 견줍니다.
+                return null
             }
-            return movement(from.shoulder, from.hip, position.shoulder, position.hip, length) < rules.stillMoveRatio
+            return position.movementFrom(from, length)?.let { it < rules.stillMoveRatio }
         }
 
         fun lie(now: Long, position: BodyPosition?, isStill: Boolean) {
             uprightSinceMs = null
             hasLain = true
-            if (!isStill) {
+            if (isStill) {
+                // 가려졌던 쪽이 처음 보이면 그 자리를 기준에 더합니다. 이미 아는 쪽의 기준은 바꾸지 않아 조금씩 움직인 것도 쌓입니다.
+                stillPosition = position?.let { stillPosition?.fillFrom(it) } ?: stillPosition
+            } else {
                 stillPosition = position
                 stillSinceMs = if (position != null) now else null
             }

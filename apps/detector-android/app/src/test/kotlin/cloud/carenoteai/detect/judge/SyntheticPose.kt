@@ -109,10 +109,10 @@ class SceneBuilder(private val fps: Double, private val width: Int = 1280, priva
     }
 
     /** [sec]초 동안 고르게 바뀜 */
-    fun move(to: Doll, sec: Double) {
+    fun move(to: Doll, sec: Double, confidence: (PoseJoint) -> Float = { 0.95f }) {
         val from = doll
         val n = times(sec)
-        repeat(n) { i -> emit(from.mix(to, (i + 1.0) / n).landmarks(aspect)) }
+        repeat(n) { i -> emit(from.mix(to, (i + 1.0) / n).landmarks(aspect, confidence)) }
         doll = to
     }
 

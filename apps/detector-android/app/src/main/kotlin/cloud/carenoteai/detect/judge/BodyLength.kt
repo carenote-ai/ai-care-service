@@ -19,8 +19,8 @@ class BodyLength {
     private val torso = SlidingMax(BODY_LENGTH_WINDOW_MS)
 
     fun update(atMs: Long, body: BodyMeasure, posture: Posture): Double? {
-        if (posture == Posture.STANDING && body.ankle != null) {
-            standing.add(atMs, body.shoulder.distanceTo(body.ankle))
+        if (posture == Posture.STANDING) {
+            body.shoulderToAnkle?.let { standing.add(atMs, it) }
         }
         torso.add(atMs, body.torsoLength)
         return (standing.max(atMs) ?: torso.max(atMs)?.times(TORSO_TO_BODY_RATIO))?.takeIf { it > 0 }

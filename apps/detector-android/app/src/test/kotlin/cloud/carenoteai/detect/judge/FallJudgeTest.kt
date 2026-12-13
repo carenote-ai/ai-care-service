@@ -145,6 +145,82 @@ class FallJudgeTest {
         assertOneFall("확인 중 튐") { fallDown(); hold(Doll.FLOOR, 15.0); hold(Doll.STANDING, 0.07); hold(Doll.FLOOR, 60.0) }.forEach { assertWaited(30.0..32.0, it) }
     }
 
+    private val leftSide = PoseJoint.entries.filter { it.name.startsWith("LEFT") }.toSet()
+    private val rightSide = PoseJoint.entries.filter { it.name.startsWith("RIGHT") }.toSet()
+
+    /** 여러 가려짐을 차례로 되풀이합니다. 어깨·엉덩이 너비의 절반이 신체 길이의 6%라, 기준점을 섞으면 무동작 기준 5%를 넘는 인형입니다. */
+    private fun SceneBuilder.flicker(doll: Doll, sec: Double, every: Double, vararg hidden: Set<PoseJoint>) {
+        repeat(Math.round(sec / every).toInt()) { i -> hold(doll, every, confidence = hide(hidden[i % hidden.size])) }
+    }
+
+    private fun hide(joints: Set<PoseJoint>): (PoseJoint) -> Float = { if (it in joints) 0.1f else 0.95f }
+
+    private val flickers = listOf(
+        arrayOf(emptySet(), leftSide),
+        arrayOf(emptySet(), leftSide, emptySet(), rightSide),
+        arrayOf(leftSide, rightSide), // 같은 관절이 한 번도 이어서 보이지 않음
+        arrayOf(setOf(PoseJoint.LEFT_SHOULDER), setOf(PoseJoint.RIGHT_HIP), setOf(PoseJoint.LEFT_SHOULDER, PoseJoint.RIGHT_HIP)),
+    )
+
+    @Test
+    fun `누워 있거나 서거나 앉은 사람의 한쪽이 가려졌다 보였다 해도 후보가 생기지 않고 움직인 것으로 보지 않는다`() {
+        listOf(0.2, 1.0, 3.0).forEach { every ->
+            flickers.forEach { hidden ->
+                listOf(Doll.BED, Doll.STANDING, Doll.CHAIR).forEach { doll ->
+                    val result = judge(scene { hold(doll, 2.0, jitter = 0.0); repeat(90) { hold(doll, every, jitter = 0.0, confidence = hide(hidden[it % hidden.size])) } })
+                    assertEquals(0, result.falls.size)
+                    assertEquals(0, result.cancelled)
+                    assertEquals(0.0, result.frames.sumOf { it.movement }, 1e-3)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `무동작 확인 중 한쪽이 가려졌다 보였다 해도 30초가 끊기지 않는다`() {
+        listOf(0.2, 1.0, 3.0).forEach { every ->
+            flickers.forEach { hidden ->
+                assertOneFall("$every 초마다") { fallDown(); flicker(Doll.FLOOR, 60.0, every, *hidden) }.forEach { assertWaited(30.0..32.0, it) }
+            }
+        }
+    }
+
+    @Test
+    fun `가려졌다 보였다 하는 중에도 실제로 움직이면 다시 센다`() {
+        val rolled = Doll.FLOOR.copy(hipX = 0.9)
+        assertOneFall("움직임") { fallDown(); flicker(Doll.FLOOR, 20.0, 1.0, emptySet(), leftSide); flicker(rolled, 60.0, 1.0, emptySet(), leftSide) }
+            .forEach { assertWaited(49.0..53.0, it) }
+    }
+
+    @Test
+    fun `옆으로 넘어지며 한쪽이 가려져도, 처음부터 한쪽만 보여도 낙상을 잡는다`() {
+        listOf(leftSide, rightSide).forEach { hidden ->
+            assertOneFall("누운 뒤 가려짐") { fallDown(); hold(Doll.FLOOR, 60.0, confidence = hide(hidden)) }.forEach { assertEquals(82.0, it.score, 0.0) }
+            assertOneFall("넘어지는 중 가려짐") {
+                hold(Doll.STANDING, 12.0); move(Doll.STANDING.mix(Doll.FLOOR, 0.5), 0.3)
+                move(Doll.FLOOR, 0.3, confidence = hide(hidden)); hold(Doll.FLOOR, 60.0, confidence = hide(hidden))
+            }.forEach { assertEquals(82.0, it.score, 0.0) }
+            assertOneFall("처음부터 한쪽") {
+                hold(Doll.STANDING, 12.0, confidence = hide(hidden)); move(Doll.FLOOR, 0.6, confidence = hide(hidden)); hold(Doll.FLOOR, 60.0, confidence = hide(hidden))
+            }.forEach { assertEquals(82.0, it.score, 0.0) }
+        }
+    }
+
+    @Test
+    fun `한쪽이 가려진 채 앉거나 침대에 누우면 낙상이 아니다`() {
+        listOf(leftSide, rightSide).forEach { hidden ->
+            assertNoFall("앉으며 가려짐", 0) { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 0.8, confidence = hide(hidden)); hold(Doll.CHAIR, 60.0, confidence = hide(hidden)) }
+            assertNoFall("가려진 채 눕기", 0) {
+                hold(Doll.STANDING, 5.0, confidence = hide(hidden)); move(Doll.CHAIR, 1.2, confidence = hide(hidden)); hold(Doll.CHAIR, 2.0)
+                move(Doll.BED, 2.0, confidence = hide(hidden)); hold(Doll.BED, 60.0, confidence = hide(hidden))
+            }
+        }
+    }
+
+    @Test
+    fun `오래 보이지 않다가 다른 쪽만 보이면 같은 자리인지 알 수 없어 앞의 후보를 버린다`() =
+        assertNoFall("반대쪽만 보임") { fallDown(); hold(Doll.FLOOR, 10.0, confidence = hide(leftSide)); nobody(600.0); hold(Doll.BED, 60.0, confidence = hide(rightSide)) }
+
     @Test
     fun `임계값이 비어 있거나 점수가 모자라면 이벤트가 없다`() {
         val frames = scene { fallDown(); hold(Doll.FLOOR, 120.0) }

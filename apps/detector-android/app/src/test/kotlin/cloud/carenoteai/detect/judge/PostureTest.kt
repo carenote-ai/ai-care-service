@@ -43,13 +43,14 @@ class PostureTest {
 
     @Test
     fun `몸통 각도의 경계 - 30도 미만만 서 있음, 60도부터 누움`() {
+        fun both(point: Point) = SidePair(point, point)
         // 각도를 바로 정하려고 좌표 대신 몸의 위치를 만듭니다.
         fun at(deg: Double) = classifier.classify(
             BodyMeasure(
-                shoulder = Point(sin(Math.toRadians(deg)), -cos(Math.toRadians(deg))),
-                hip = Point(0.0, 0.0),
-                knee = Point(0.0, 0.5),
-                ankle = null,
+                shoulder = both(Point(sin(Math.toRadians(deg)), -cos(Math.toRadians(deg)))),
+                hip = both(Point(0.0, 0.0)),
+                knee = both(Point(0.0, 0.5)),
+                ankle = SidePair(null, null),
                 boxWidth = 2.0,
                 boxHeight = 1.0,
             ),
@@ -65,14 +66,37 @@ class PostureTest {
         assertEquals(Posture.UNKNOWN, classify(frame(Doll.BENT)))
     }
 
+    private fun hiding(vararg joints: PoseJoint): (PoseJoint) -> Float = { if (it in joints) 0.49f else 0.95f }
+
     @Test
-    fun `어깨나 엉덩이 하나라도 신뢰도가 기준보다 낮으면 UNKNOWN, 기준과 같으면 씀`() {
-        listOf(PoseJoint.LEFT_SHOULDER, PoseJoint.RIGHT_SHOULDER, PoseJoint.LEFT_HIP, PoseJoint.RIGHT_HIP).forEach { low ->
-            assertEquals(Posture.UNKNOWN, classify(frame(Doll.STANDING) { if (it == low) 0.49f else 0.95f }))
-            assertEquals(Posture.STANDING, classify(frame(Doll.STANDING) { if (it == low) 0.5f else 0.95f }))
+    fun `어깨가 둘 다 또는 엉덩이가 둘 다 안 보일 때만 UNKNOWN, 신뢰도가 기준과 같으면 보이는 것`() {
+        val shoulders = listOf(PoseJoint.LEFT_SHOULDER, PoseJoint.RIGHT_SHOULDER)
+        val hips = listOf(PoseJoint.LEFT_HIP, PoseJoint.RIGHT_HIP)
+        val poses = mapOf(Doll.STANDING to Posture.STANDING, Doll.CHAIR to Posture.SITTING, Doll.FLOOR to Posture.LYING)
+        poses.forEach { (doll, expected) ->
+            // 한쪽씩 가려도, 엇갈려 가려도(왼쪽 어깨와 오른쪽 엉덩이만 보임) 보이는 쪽으로 판정합니다.
+            (shoulders + hips).forEach { assertEquals("$it", expected, classify(frame(doll, confidence = hiding(it)))) }
+            shoulders.forEach { s -> hips.forEach { h -> assertEquals("$s $h", expected, classify(frame(doll, confidence = hiding(s, h)))) } }
+            assertEquals(Posture.UNKNOWN, classify(frame(doll, confidence = hiding(*shoulders.toTypedArray()))))
+            assertEquals(Posture.UNKNOWN, classify(frame(doll, confidence = hiding(*hips.toTypedArray()))))
+            assertEquals(expected, classify(frame(doll) { if (it in shoulders + hips) 0.5f else 0.95f }))
         }
-        // 다른 관절의 신뢰도는 자세를 바꾸지 않습니다.
-        assertEquals(Posture.STANDING, classify(frame(Doll.STANDING) { if (it == PoseJoint.LEFT_KNEE) 0.1f else 0.95f }))
+    }
+
+    @Test
+    fun `한쪽만 보이면 같은 쪽 어깨와 엉덩이를 이어 각도가 틀어지지 않는다`() {
+        val full = BodyMeasure.of(frame(Doll.STANDING), 0.5)!!
+        listOf(
+            hiding(PoseJoint.RIGHT_HIP), // 어깨는 둘 다 보여도 엉덩이가 보이는 왼쪽끼리 잇습니다.
+            hiding(PoseJoint.LEFT_SHOULDER),
+            hiding(PoseJoint.RIGHT_SHOULDER, PoseJoint.RIGHT_HIP),
+        ).forEach { assertEquals(full.torsoDeg, BodyMeasure.of(frame(Doll.STANDING, confidence = it), 0.5)!!.torsoDeg, 0.01) }
+    }
+
+    @Test
+    fun `무릎은 한쪽만 보여도 쓰고, 둘 다 안 보이면 서 있다고 하지 않는다`() {
+        assertEquals(Posture.STANDING, classify(frame(Doll.STANDING, confidence = hiding(PoseJoint.LEFT_KNEE))))
+        assertEquals(Posture.SITTING, classify(frame(Doll.STANDING, confidence = hiding(PoseJoint.LEFT_KNEE, PoseJoint.RIGHT_KNEE))))
     }
 
     @Test
@@ -118,9 +142,12 @@ class PostureTest {
     }
 
     @Test
-    fun `발목의 신뢰도가 낮으면 신체 길이에 쓰지 않는다`() {
-        val body = BodyMeasure.of(frame(Doll.STANDING) { if (it == PoseJoint.LEFT_ANKLE) 0.1f else 0.95f }, 0.5)!!
-        assertEquals(0.2 * 2.6, BodyLength().update(0, body, Posture.STANDING)!!, 1e-6)
+    fun `신체 길이도 발목이 한쪽만 보이면 같은 쪽으로 재고, 둘 다 안 보이면 몸통으로 잰다`() {
+        fun lengthWith(vararg hidden: PoseJoint) =
+            BodyLength().update(0, BodyMeasure.of(frame(Doll.STANDING, confidence = hiding(*hidden)), 0.5)!!, Posture.STANDING)!!
+        assertEquals(0.5, lengthWith(PoseJoint.LEFT_ANKLE), 1e-3)
+        assertEquals(0.5, lengthWith(PoseJoint.LEFT_ANKLE, PoseJoint.LEFT_SHOULDER, PoseJoint.LEFT_HIP), 1e-3)
+        assertEquals(0.2 * 2.6, lengthWith(PoseJoint.LEFT_ANKLE, PoseJoint.RIGHT_ANKLE), 1e-6)
     }
 
     @Test
