@@ -94,11 +94,10 @@ function readSpecRows(): SpecRow[] {
   return rows;
 }
 
-// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록.
-// `alert.call_hold_unreached_wait_sec`는 명세 표에 줄이 생기면 지웁니다(#553, 12/13 사용자 결정).
+// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록. 지금은 없습니다.
 // `audit.*` 두 키는 명세 v0.19(PR #237)로 표에 올라왔습니다. 새 키를 명세보다 먼저 넣을 때만 여기에 적고,
 // 표에 올라오면 지웁니다(아래 "표에 올라오면 뺀다" 테스트가 알려 줍니다).
-const SPEC_PENDING_KEYS = new Set<string>(["alert.call_hold_unreached_wait_sec"]);
+const SPEC_PENDING_KEYS = new Set<string>([]);
 
 describe("설정 파일과 명세 01장 5 표", () => {
   const rows = readSpecRows();
