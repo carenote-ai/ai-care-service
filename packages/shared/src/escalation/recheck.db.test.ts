@@ -9,6 +9,9 @@ import * as schema from "../db/schema/index.js";
 import { createEmergencyCall, emergencyCallPolicyFromConfig } from "../emergency-call/report.js";
 import { FakeMock119Transport } from "../emergency-call/webhook.js";
 import { createLogger } from "../logger.js";
+import { createCombinedDispatcher, createDbFcmTokenStore, createFcmDispatcher, type FcmMessage } from "../notification/fcm-dispatcher.js";
+import { createPushSendHandler, pushRetryVisibilitySec } from "../notification/push-send-handler.js";
+import { createRecordingDispatcher } from "../notification/recording-dispatcher.js";
 import { createPgDedupe } from "../ops-alert/dedupe.js";
 import { createOpsAlerter } from "../ops-alert/send.js";
 import { FakeOpsAlertTransport } from "../ops-alert/transport.js";
@@ -21,6 +24,7 @@ import type { ReceivedMessage } from "../queue/sqs.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createRecipient, createUser } from "../queue/test-fixtures.js";
 import { REALTIME_CHANNEL, type RealtimeBusMessage } from "../realtime/bus.js";
+import { createIncidentUpdatedNotifier } from "../realtime/incident-updated.js";
 import { markDeviceConnected } from "../realtime/presence.js";
 import { createMemoryRedisHub, type RedisLike } from "../realtime/redis.js";
 import { recordFrameForJudgment } from "../realtime/skeleton-store.js";
@@ -656,6 +660,82 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       await app.process(await lastTimer(w.incidentId, "RECHECK"));
       expect(await alertsOf(w.incidentId)).toHaveLength(0);
       expect(await callsOf(w.incidentId)).toHaveLength(1);
+    });
+
+    /**
+     * 긴급 워커의 `PUSH_SEND` 처리(실제 FCM 발송기, 토큰은 DB에서 읽음)로 같은 메시지를 수신 횟수 1·2·3으로 받습니다. 세 번 모두 실패하면 SQS가 DLQ로 옮깁니다.
+     * FCM 클라이언트는 불리면 기록만 합니다(#562).
+     */
+    async function receiveUntilDlq(message: QueueMessage, fcmSent: FcmMessage[]) {
+      const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger: logger() });
+      const dispatcher = createCombinedDispatcher(
+        createRecordingDispatcher({ db: env.db, notifyIncidentUpdated, logger: logger() }),
+        createFcmDispatcher({
+          tokens: createDbFcmTokenStore(env.db),
+          client: { send: async (m) => (fcmSent.push(m), { ok: true }) },
+          config: { fcmTimeoutSec: config.alert.fcm_timeout_sec, pushTtlSec: config.alert.push_ttl_sec },
+          logger: logger(),
+        }),
+      );
+      const deps: ConsumerLoopDeps<unknown> = {
+        db: env.db,
+        sqs: { receive: async () => [], delete: async () => undefined, changeVisibility: async () => undefined },
+        queue: "EMERGENCY",
+        handler: createHandlerRegistry({
+          PUSH_SEND: createPushSendHandler({ db: env.db, dispatcher, logger: logger(), dispatchTimeoutSec: config.alert.fcm_timeout_sec, sendRetryCount: config.alert.send_retry_count }),
+        }),
+        logger: logger(),
+        retryVisibilitySec: pushRetryVisibilitySec(config.alert),
+      };
+      const outcomes: string[] = [];
+      for (let receiveCount = 1; receiveCount <= config.alert.send_retry_count; receiveCount += 1) {
+        outcomes.push(await processQueueMessage(deps, { ...received(message), receiveCount }));
+      }
+      return outcomes;
+    }
+
+    it("대상자가 모두 푸시 토큰이 없으면 두 알림 모두 발송 실패(UNREGISTERED)로 DLQ에 가고, 마지막 실패가 119(모의)로 넘긴다. 운영 알림만 남고 멈추지 않는다 (부록 B 277번, #562)", async () => {
+      const w = await world({ score: config.fall.high_score_threshold - 1 });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await notEligible(w, app);
+      expect(app.opsTransport.sent.filter((s) => s.includes("AUTO_CALL_NOT_ELIGIBLE"))).toHaveLength(1);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+
+      const alerts = await alertsOf(w.incidentId);
+      expect(alerts.map((n) => n.userId).sort()).toEqual([w.first, w.second].sort());
+      const pushes = (await queued(w.incidentId, "PUSH_SEND")).map((p) => p.message).filter((m) => m.type === "PUSH_SEND" && alerts.some((n) => n.id === m.payload.notificationId));
+      expect(pushes).toHaveLength(2);
+
+      const fcmSent: FcmMessage[] = [];
+      const dlqAlerts: string[] = [];
+      const dlqDeps = {
+        db: env.db,
+        outbox: env.outbox,
+        sqs: { delete: async () => undefined, send: async () => undefined },
+        alert: config.alert,
+        logger: logger(),
+        sendOpsAlert: async (input: { reason?: string | null }) => {
+          dlqAlerts.push(input.reason ?? "");
+          return { status: "SENT" as const, attempts: 1 };
+        },
+        report119: (outbox: typeof env.outbox, request: Parameters<typeof app.emergency.report>[1]) => app.emergency.report(outbox, request),
+      };
+      const outcomes = [];
+      for (const push of pushes) {
+        expect(await receiveUntilDlq(push, fcmSent)).toEqual(["FAILED", "FAILED", "FAILED"]);
+        expect((await notesOf(w.incidentId)).find((n) => push.type === "PUSH_SEND" && n.id === push.payload.notificationId)).toMatchObject({ status: "FAILED", failReason: "UNREGISTERED" });
+        outcomes.push(await processDlqMessage(dlqDeps, received(push)));
+      }
+      expect(fcmSent).toHaveLength(0);
+      expect(outcomes).toEqual([
+        { kind: "HANDLED", reason: "WAITING_OTHER_RECIPIENTS" },
+        { kind: "HANDLED", reason: "ESCALATED_119" },
+      ]);
+      const calls = await callsOf(w.incidentId);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.trigger).toBe("PUSH_FAILED");
+      expect((await incidentOf(w.incidentId)).status).toBe("ESCALATED_119");
+      expect(app.mock119.sent).toHaveLength(1);
     });
   });
 

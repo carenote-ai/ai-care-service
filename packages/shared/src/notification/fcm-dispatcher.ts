@@ -26,6 +26,9 @@ export interface FcmMessage {
 export type FcmFailureCode = "UNREGISTERED" | "FCM_TIMEOUT" | "FCM_AUTH_ERROR" | "FCM_REJECTED" | "FCM_UNAVAILABLE" | "FCM_ERROR";
 export type FcmSendOutcome = { ok: true } | { ok: false; code: FcmFailureCode };
 
+/** 유효한 푸시 토큰이 없을 때의 실패 사유(`notifications.fail_reason`). 이미 쓰는 FCM 코드를 그대로 씁니다(#562). */
+export const NO_TOKEN_FAILURE: FcmFailureCode = "UNREGISTERED";
+
 export interface FcmClient {
   /** 던지지 않습니다. 실패는 코드로 돌려줍니다. */
   send(message: FcmMessage, options: { timeoutMs: number }): Promise<FcmSendOutcome>;
@@ -96,9 +99,13 @@ export function createFcmDispatcher(deps: FcmDispatcherDeps): NotificationDispat
         return { ok: false, error: "FCM_ERROR" };
       }
       if (list.length === 0) {
-        // 토큰이 없는 사용자: 시연 체인이 멈추지 않게 성공으로 둡니다. 실시간 알림은 묶음 발송기가 이미 냈습니다.
-        logger.info("푸시 토큰이 없어 FCM으로 보내지 않음", fields);
-        return { ok: true, acceptedAt: now() };
+        // 등록된 푸시 토큰이 없으면 실패입니다(명세 F-ESC-04 2번, 부록 B 308번). 다른 실패와 같은 간격으로 다시 시도한 뒤 DLQ로 가고,
+        // 체인 단계 알림이면 DLQ 처리기가 2차 전이·119 보류 재확인 앞당김·전원 실패 판단을 이어 갑니다.
+        // 사유 코드는 새로 만들지 않고, FCM이 "그 토큰으로는 받을 수 없음"에 쓰는 `UNREGISTERED`를 씁니다(#562).
+        // 보호자·일반 알림은 토큰이 없으면 만들 때 `PUSH_SEND`를 만들지 않으므로(F-NTF-02) 여기 오는 것은 그사이 토큰이 지워진 경우뿐입니다.
+        // 실시간 알림은 묶음 발송기가 이미 냈습니다.
+        logger.info("푸시 토큰이 없어 FCM으로 보내지 못함, 발송 실패로 처리", { ...fields, reason: NO_TOKEN_FAILURE });
+        return { ok: false, error: NO_TOKEN_FAILURE };
       }
       const android: FcmMessage["android"] = request.channel === "EMERGENCY" ? { priority: "HIGH", ttl: `${deps.config.pushTtlSec}s` } : { priority: "NORMAL" };
       // 바깥 처리기가 정한 마감(`deadlineAtMs`)까지 남은 시간만 씁니다. 안쪽이 먼저 끝나야 `fail_reason`이 `FCM_TIMEOUT`으로 남습니다.
@@ -133,12 +140,9 @@ export function createFcmDispatcher(deps: FcmDispatcherDeps): NotificationDispat
       if (accepted > 0) {
         return { ok: true, acceptedAt: now() };
       }
-      // 모두 실패: 일시 오류가 있으면 그 코드를 돌려줍니다. 전부 무효 토큰이면 지운 뒤 "토큰 없음"과 같게 성공으로 둡니다(다시 보내도 받을 토큰이 없고, 시연 체인이 멈추지 않게).
+      // 모두 실패: 일시 오류가 있으면 그 코드를 돌려줍니다. 전부 무효 토큰이면 지운 뒤 "토큰 없음"과 같게 실패입니다(유효한 토큰이 없음, 부록 B 308번).
       const transient = failedCodes.find((code) => code !== "UNREGISTERED");
-      if (transient === undefined) {
-        return { ok: true, acceptedAt: now() };
-      }
-      return { ok: false, error: transient };
+      return { ok: false, error: transient ?? NO_TOKEN_FAILURE };
     },
   };
 }

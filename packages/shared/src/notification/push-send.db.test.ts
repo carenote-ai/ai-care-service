@@ -13,7 +13,7 @@ import { processQueueMessage, type MessageHandler } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
 import type { ReceivedMessage } from "../queue/sqs.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
-import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
+import { createIncident, createPushToken, createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createIncidentUpdatedNotifier } from "../realtime/incident-updated.js";
 import { createMemoryRedisHub } from "../realtime/redis.js";
 import { REALTIME_CHANNEL } from "../realtime/bus.js";
@@ -97,6 +97,8 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     for (let i = 0; i < (options.guardianCount ?? 0); i += 1) {
       const { user } = await createUser(env.db);
       await env.db.insert(guardians).values({ recipientId: recipient.id, userId: user.id, relationship: "자녀", linkedAt: new Date() });
+      // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
+      await createPushToken(env.db, user.id);
       guardianIds.push(user.id);
     }
     return { incidentId: incident.id, recipientId: recipient.id, first: first.id, guardianIds, deviceSentAt };
