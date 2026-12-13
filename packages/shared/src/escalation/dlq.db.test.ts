@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { idempotencyKey, type PushTarget, type QueueMessage, type Step } from "@ai-care/contracts";
+import { idempotencyKey, type EscalationPhase, type PushTarget, type QueueMessage, type Step } from "@ai-care/contracts";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAuditLog } from "../audit/log.js";
@@ -17,7 +17,8 @@ import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../qu
 import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
 import { CALL_HOLD_ALERT_NOTIFICATIONS_KEY, createCallCapGate } from "./call-gate.js";
 import { CALL_HOLD_END_REASON } from "./call-hold-unreached.js";
-import { dlqProcessedKey, processDlqMessage, type DlqProcessorDeps } from "./dlq.js";
+import { createDlqPhaseRegistry, dlqProcessedKey, processDlqMessage, type DlqProcessorDeps } from "./dlq.js";
+import type { EscalationPhaseHandler, EscalationPhaseRegistry } from "./phase-registry.js";
 import { NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY } from "./recheck-handlers.js";
 
 // DLQ 처리기(명세 03 F-ESC-04 DLQ 처리 표, #106). 실제 DB(임시)와 가짜 SQS로 처리 표의 각 줄을 확인합니다.
@@ -67,22 +68,32 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
     return { sqsMessageId: randomUUID(), receiptHandle: `rh-${randomUUID()}`, body: typeof message === "string" ? message : JSON.stringify(message), receiveCount: 1 };
   }
 
+  /** DLQ 처리기가 직접 실행하는 타이머 처리기 묶음(`dlq-handler`의 `main.ts`와 같은 것) */
+  const stepRegistry = () =>
+    createDlqPhaseRegistry({
+      alert: config.alert,
+      logger: createLogger({ service: "test", write: (line) => lines.push(line) }),
+      sendOpsAlert: async () => ({ status: "SENT", attempts: 1 }),
+    });
+
   function makeDeps(overrides: Partial<DlqProcessorDeps> = {}) {
     const alerts: OpsAlertInput[] = [];
     const deleted: string[] = [];
     const sent: { queue: string; body: string }[] = [];
     const reports: EmergencyCallRequest[] = [];
+    // 보내기(`send`)는 DLQ 처리기가 쓰지 않습니다. 긴급 큐에 다시 넣지 않는지(#522) 보려고 받아 둡니다.
+    const sqs = {
+      delete: async (_queue: string, handle: string) => {
+        deleted.push(handle);
+      },
+      send: async (queue: string, body: string) => {
+        sent.push({ queue, body });
+      },
+    };
     const deps: DlqProcessorDeps = {
       db: env.db,
       outbox: env.outbox,
-      sqs: {
-        delete: async (_queue, handle) => {
-          deleted.push(handle);
-        },
-        send: async (queue, body) => {
-          sent.push({ queue, body });
-        },
-      },
+      sqs,
       alert: config.alert,
       logger: createLogger({ service: "test", write: (line) => lines.push(line) }),
       sendOpsAlert: async (input) => {
@@ -93,6 +104,7 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
         reports.push(request);
         return { kind: "ACCEPTED", incidentId: request.incidentId, acceptNo: null, attempts: 1 };
       },
+      registry: stepRegistry(),
       ...overrides,
     };
     return { deps, alerts, deleted, sent, reports };
@@ -231,22 +243,132 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
     expect(alerts[0]).toMatchObject({ reason: "NO_CHAIN_EFFECT", stage: null });
   });
 
-  it("타이머는 긴급 큐에 한 번 다시 넣고, 다시 DLQ로 오면 넣지 않고 따로 한 번 알린다", async () => {
-    const { incident } = await incidentIn("NOTIFYING_1ST");
-    const timer = createEnvelope({
-      type: "ESCALATION_TIMER",
-      idempotencyKey: idempotencyKey.escalationTimer(incident.id, 1, "READ"),
-      traceId: incident.traceId,
-      incidentId: incident.id,
-      payload: { step: 1, phase: "READ", seq: 0, dueAt: new Date().toISOString() },
+  describe("DLQ에 온 타이머 (#522, 명세 03 F-ESC-04 \"DLQ에 들어온 타이머를 다시 처리하는 방법과 횟수\", 부록 B 31·71번)", () => {
+    /** 지금 사건의 타이머(다음 동작·단계·마감이 사건과 같음) */
+    function currentTimer(incident: typeof incidents.$inferSelect) {
+      return createEnvelope({
+        type: "ESCALATION_TIMER",
+        idempotencyKey: idempotencyKey.escalationTimer(incident.id, incident.currentStep as Step, incident.timerPhase!),
+        traceId: incident.traceId,
+        incidentId: incident.id,
+        payload: { step: incident.currentStep as Step, phase: incident.timerPhase!, seq: 0, dueAt: incident.timerDueAt!.toISOString() },
+      });
+    }
+
+    /** 등록표의 처리기를 몇 번 불렀는지 셉니다. */
+    function countingRegistry(registry: EscalationPhaseRegistry) {
+      const calls: EscalationPhase[] = [];
+      const wrapped: Partial<Record<EscalationPhase, EscalationPhaseHandler>> = {};
+      for (const [phase, handler] of Object.entries(registry) as [EscalationPhase, EscalationPhaseHandler][]) {
+        wrapped[phase] = (input) => {
+          calls.push(phase);
+          return handler(input);
+        };
+      }
+      return { registry: wrapped as EscalationPhaseRegistry, calls };
+    }
+
+    it("긴급 큐에 다시 넣지 않고 타이머 처리 함수를 1번 실행해 사건을 다음 단계로 넘긴다(긴급 워커 없이)", async () => {
+      const { incident } = await incidentIn("NOTIFYING_1ST");
+      const timer = currentTimer(incident);
+      const counted = countingRegistry(stepRegistry());
+      const { deps, sent, alerts, deleted, reports } = makeDeps({ registry: counted.registry });
+      expect(await processDlqMessage(deps, received(timer))).toEqual({ kind: "HANDLED", reason: "TIMER_RERUN" });
+      expect(sent).toEqual([]);
+      expect(counted.calls).toEqual(["READ"]);
+      const [after] = await env.db.select().from(incidents).where(eq(incidents.id, incident.id));
+      expect(after).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "READ" });
+      const changes = await env.db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "STEP_CHANGED")));
+      expect(changes).toHaveLength(1);
+      expect(changes[0]!.detail).toMatchObject({ reason: "READ_TIMEOUT", fromStep: 1, toStep: 2 });
+      // 다음 단계 타이머는 아웃박스로 긴급 큐에 갑니다(재투입이 아니라 처리 함수가 만든 새 타이머).
+      const timers = (await env.db.select().from(outboxMessages)).filter((row) => row.messageType === "ESCALATION_TIMER" && (row.envelope as QueueMessage).incidentId === incident.id);
+      expect(timers.map((row) => (row.envelope as Extract<QueueMessage, { type: "ESCALATION_TIMER" }>).payload)).toEqual([expect.objectContaining({ step: 2, phase: "READ" })]);
+      expect(alerts).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", subjectId: incident.id, messageType: "ESCALATION_TIMER", reason: "TIMER_RERUN", discriminator: timer.messageId })]);
+      expect(deleted).toHaveLength(1);
+      expect(reports).toEqual([]);
     });
-    const first = makeDeps();
-    expect(await processDlqMessage(first.deps, received(timer))).toEqual({ kind: "HANDLED", reason: "TIMER_REQUEUED" });
-    expect(first.sent).toEqual([{ queue: "EMERGENCY", body: JSON.stringify(timer) }]);
-    const again = makeDeps();
-    expect(await processDlqMessage(again.deps, received(timer))).toEqual({ kind: "HANDLED", reason: "TIMER_RETRY_FAILED" });
-    expect(again.sent).toEqual([]);
-    expect(again.alerts[0]).toMatchObject({ reason: "TIMER_RETRY_FAILED", discriminator: `${timer.messageId}:RETRY` });
+
+    it("같은 타이머가 두 번째로 DLQ에 오면 다시 실행하지 않고, 운영 알림은 처음 처리 때의 1번뿐이다", async () => {
+      const { incident } = await incidentIn("NOTIFYING_1ST");
+      const timer = currentTimer(incident);
+      const counted = countingRegistry(stepRegistry());
+      const first = makeDeps({ registry: counted.registry });
+      expect(await processDlqMessage(first.deps, received(timer))).toEqual({ kind: "HANDLED", reason: "TIMER_RERUN" });
+      const again = makeDeps({ registry: counted.registry });
+      expect(await processDlqMessage(again.deps, received(timer))).toEqual({ kind: "DUPLICATE" });
+      expect(counted.calls).toEqual(["READ"]);
+      expect(again.sent).toEqual([]);
+      expect([...first.alerts, ...again.alerts]).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", reason: "TIMER_RERUN" })]);
+      expect(again.deleted).toHaveLength(1);
+    });
+
+    it("처리 함수가 실패하면 다시 실행하지 않고 운영에 한 번 알리며, 사건은 그대로 두어 주기 점검에 맡긴다", async () => {
+      const { incident } = await incidentIn("NOTIFYING_1ST");
+      const timer = currentTimer(incident);
+      let runs = 0;
+      const broken: EscalationPhaseRegistry = {
+        READ: async () => {
+          runs += 1;
+          throw new Error("handler broke");
+        },
+      };
+      const first = makeDeps({ registry: broken });
+      expect(await processDlqMessage(first.deps, received(timer))).toEqual({ kind: "HANDLED", reason: "TIMER_RETRY_FAILED" });
+      expect(first.alerts).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", reason: "TIMER_RETRY_FAILED", discriminator: `${timer.messageId}:RETRY` })]);
+      expect(first.deleted).toHaveLength(1);
+      expect(first.sent).toEqual([]);
+      const [after] = await env.db.select().from(incidents).where(eq(incidents.id, incident.id));
+      expect(after).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1, timerPhase: "READ", timerDueAt: incident.timerDueAt });
+
+      // 다시 와도 실행하지 않고 다시 알리지 않습니다. 사건은 마감 시각 그대로라 주기 점검이 이어 갑니다.
+      const again = makeDeps({ registry: broken });
+      expect(await processDlqMessage(again.deps, received(timer))).toEqual({ kind: "DUPLICATE" });
+      expect(runs).toBe(1);
+      expect(again.alerts).toEqual([]);
+    });
+
+    it("DLQ 처리기에 처리기가 없는 다음 동작(재확인 등)의 타이머는 실행하지 않고 운영에 한 번 알린 뒤 주기 점검에 맡긴다", async () => {
+      const { incident } = await incidentIn("NOTIFYING_2ND");
+      const [recheck] = await env.db
+        .update(incidents)
+        .set({ timerPhase: "RECHECK", timerDueAt: new Date(Date.now() + 30_000), recheckRequestId: randomUUID() })
+        .where(eq(incidents.id, incident.id))
+        .returning();
+      const timer = currentTimer(recheck!);
+      const { deps, alerts, sent, reports } = makeDeps({ registry: stepRegistry() });
+      expect(await processDlqMessage(deps, received(timer))).toEqual({ kind: "HANDLED", reason: "TIMER_RETRY_FAILED" });
+      expect(sent).toEqual([]);
+      expect(reports).toEqual([]);
+      expect(alerts).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", reason: "TIMER_RETRY_FAILED" })]);
+      const [after] = await env.db.select().from(incidents).where(eq(incidents.id, incident.id));
+      expect(after).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK", timerDueAt: recheck!.timerDueAt });
+    });
+
+    it("지난 타이머(그 사이 다음 단계로 넘어감)는 실행하지 않고 ALREADY_ADVANCED로 지운다", async () => {
+      const { incident } = await incidentIn("NOTIFYING_1ST");
+      const timer = currentTimer(incident);
+      await env.db.update(incidents).set({ status: "NOTIFYING_2ND", currentStep: 2, timerDueAt: new Date(Date.now() + 120_000) }).where(eq(incidents.id, incident.id));
+      const counted = countingRegistry(stepRegistry());
+      const { deps, alerts } = makeDeps({ registry: counted.registry });
+      expect(await processDlqMessage(deps, received(timer))).toEqual({ kind: "HANDLED", reason: "ALREADY_ADVANCED" });
+      expect(counted.calls).toEqual([]);
+      expect(alerts).toEqual([expect.objectContaining({ reason: "ALREADY_ADVANCED", messageType: "ESCALATION_TIMER" })]);
+    });
+
+    it("DLQ 처리기 2대가 같은 타이머를 함께 받아도 처리 함수는 사건을 한 번만 넘기고 운영 알림도 한 번이다", async () => {
+      const { incident } = await incidentIn("NOTIFYING_1ST");
+      const timer = currentTimer(incident);
+      const a = makeDeps({ registry: stepRegistry() });
+      const b = makeDeps({ registry: stepRegistry() });
+      const outcomes = await Promise.all([processDlqMessage(a.deps, received(timer)), processDlqMessage(b.deps, received(timer))]);
+      expect(outcomes.map((o) => (o.kind === "HANDLED" ? o.reason : o.kind)).sort()).toEqual(["DUPLICATE", "TIMER_RERUN"]);
+      expect(a.alerts.length + b.alerts.length).toBe(1);
+      const changes = await env.db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "STEP_CHANGED")));
+      expect(changes).toHaveLength(1);
+      const pushes = (await env.db.select().from(outboxMessages)).filter((row) => row.messageType === "PUSH_SEND" && (row.envelope as QueueMessage).incidentId === incident.id);
+      expect(pushes.length).toBeLessThanOrEqual(1);
+    });
   });
 
   it("모르는 메시지는 알리고 지운다", async () => {
@@ -364,7 +486,7 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
         gate: createCallCapGate({ alert: config.alert, logger: callLogger, sendOpsAlert }),
         clock: { nowMs: () => 0, sleep: async () => undefined },
       });
-      made.deps.report119 = (outbox, request) => emergency.report(outbox, request);
+      made.deps.report119 = (outbox, request, hooks) => emergency.report(outbox, { ...request, ...hooks });
       return made;
     }
 
@@ -774,6 +896,155 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       expect(outcomes.map((o) => (o.kind === "HANDLED" ? o.reason : o.kind)).sort()).toEqual(["ALREADY_ADVANCED", "CALL_HELD"]);
       expect(await callsOf(incident.id)).toHaveLength(0);
       expect(await incidentOf(incident.id)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CALL_HOLD" });
+    });
+
+    /** 기다렸다가 풀 수 있는 약속 */
+    function latch() {
+      let open: () => void = () => undefined;
+      const promise = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return { promise, open };
+    }
+
+    it.each([
+      { name: "사건을 바꾼 쪽이 먼저 끝남", isChangerLast: false },
+      { name: "사건을 바꾼 쪽이 늦게 끝나 바꾸지 못한 쪽(NO_CHANGE)이 먼저 끝남", isChangerLast: true },
+    ])(
+      "DLQ 처리기 2대가 같은 2차 발송 실패를 받아 둘 다 119 접수 함수를 불러도($name) 접수 1건, dlq_result ADVANCED, 운영 알림은 EMERGENCY_CALL_BY_SEND_FAILURE 1번이다 (#522)",
+      async ({ isChangerLast }) => {
+        const { incident, second } = await chainWorld("NOTIFYING_2ND");
+        const n = await notificationFor(incident.id, second.id, 2);
+        const message = pushMessage({ incidentId: incident.id, notificationId: n.id, step: 2 });
+        const handlers = { a: realDeps(), b: realDeps() };
+        // 둘 다 "119가 필요함"으로 판단해 커밋한 뒤에야 접수 함수를 부르게 하고, 부르는 순서와 끝나는 순서를 정합니다.
+        const callOrder: ("a" | "b")[] = [];
+        const bothCalled = latch();
+        const firstReported = latch();
+        const finished = { a: latch(), b: latch() };
+        for (const name of ["a", "b"] as const) {
+          const real = handlers[name].deps.report119!;
+          handlers[name].deps.report119 = async (outbox, request, hooks) => {
+            callOrder.push(name);
+            if (callOrder.length === 2) {
+              bothCalled.open();
+            }
+            await bothCalled.promise;
+            const isFirst = callOrder[0] === name;
+            if (!isFirst) {
+              await firstReported.promise;
+            }
+            const result = await real(outbox, request, hooks);
+            if (isFirst) {
+              firstReported.open();
+              if (isChangerLast) {
+                // 바꾼 쪽은 바꾸지 못한 쪽이 처리를 다 끝낸 뒤에야 돌아옵니다.
+                await finished[callOrder[1]!].promise;
+              }
+            }
+            return result;
+          };
+        }
+        const outcomes = await Promise.all(
+          (["a", "b"] as const).map((name) => processDlqMessage(handlers[name].deps, received(message)).finally(() => finished[name].open())),
+        );
+        expect(outcomes.map((o) => (o.kind === "HANDLED" ? o.reason : o.kind)).sort()).toEqual(["DUPLICATE", "ESCALATED_119"]);
+        expect(await callsOf(incident.id)).toHaveLength(1);
+        expect((await incidentOf(incident.id)).status).toBe("ESCALATED_119");
+        expect(await notificationRow(n.id)).toMatchObject({ status: "FAILED", dlqResult: "ADVANCED" });
+        expect([...handlers.a.alerts, ...handlers.b.alerts].filter((a) => a.kind === "EMERGENCY_CALL_BY_SEND_FAILURE" || a.kind === "DLQ_MESSAGE_HANDLED")).toEqual([
+          expect.objectContaining({ kind: "EMERGENCY_CALL_BY_SEND_FAILURE", subjectId: incident.id, stage: 2, reason: "ESCALATED_119" }),
+        ]);
+        expect(handlers.a.deleted.length + handlers.b.deleted.length).toBe(2);
+        // 같은 메시지가 DLQ에 다시 보여도 처리 키가 있어 알리지 않고 지웁니다.
+        const late = realDeps();
+        expect(await processDlqMessage(late.deps, received(message))).toEqual({ kind: "DUPLICATE" });
+        expect(late.alerts).toEqual([]);
+      },
+    );
+
+    it("NOTIFYING_2ND 사건에 단계 없는 담당자 발송(회복 통보·119 전환 알림·출동 확인)과 모르는 type 메시지가 DLQ에 와도 119 접수가 없고 사건 상태·다음 동작이 그대로다 (#106 완료 조건 3)", async () => {
+      const { incident, second } = await chainWorld("NOTIFYING_2ND");
+      const notice = await notificationFor(incident.id, second.id, null);
+      const noStep = realDeps();
+      expect(await processDlqMessage(noStep.deps, received(pushMessage({ incidentId: incident.id, notificationId: notice.id, step: null, target: "ASSIGNEE" })))).toEqual({
+        kind: "HANDLED",
+        reason: "NO_CHAIN_EFFECT",
+      });
+      expect(noStep.alerts).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", reason: "NO_CHAIN_EFFECT", stage: null })]);
+      expect((await notificationRow(notice.id)).status).toBe("FAILED");
+
+      // 봉투는 맞지만 type이 모르는 문자열인 메시지
+      const known = pushMessage({ incidentId: incident.id, notificationId: notice.id, step: 2 });
+      const unknown = realDeps();
+      expect(await processDlqMessage(unknown.deps, received(JSON.stringify({ ...known, type: "SOMETHING_NEW" })))).toEqual({ kind: "HANDLED", reason: "UNKNOWN_MESSAGE" });
+      expect(unknown.alerts).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", reason: "UNKNOWN_MESSAGE", subjectId: null })]);
+      expect(unknown.deleted).toHaveLength(1);
+
+      expect(await callsOf(incident.id)).toHaveLength(0);
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, timerPhase: incident.timerPhase, timerDueAt: incident.timerDueAt });
+    });
+
+    describe("DLQ 처리기 2대와 타이머가 시간차로 겹칠 때 (#522)", () => {
+      function timerOf(row: typeof incidents.$inferSelect) {
+        return createEnvelope({
+          type: "ESCALATION_TIMER",
+          idempotencyKey: idempotencyKey.escalationTimer(row.id, row.currentStep as Step, row.timerPhase!),
+          traceId: row.traceId,
+          incidentId: row.id,
+          payload: { step: row.currentStep as Step, phase: row.timerPhase!, seq: 0, dueAt: row.timerDueAt!.toISOString() },
+        });
+      }
+      const orders = [
+        { name: "발송 실패 먼저", order: "PUSH_FIRST" as const },
+        { name: "타이머 먼저", order: "TIMER_FIRST" as const },
+        { name: "동시에", order: "TOGETHER" as const },
+      ];
+
+      it.each(orders)("1차 발송 실패와 1차 확인 타이머가 각각 다른 DLQ 처리기에 와도($name) 2차 전이는 한 번이고 2차 알림·타이머도 한 건씩이다", async ({ order }) => {
+        const { incident, first } = await chainWorld("NOTIFYING_1ST");
+        const n = await notificationFor(incident.id, first.id, 1);
+        const push = () => processDlqMessage(realDeps().deps, received(pushMessage({ incidentId: incident.id, notificationId: n.id, step: 1 })));
+        const timer = () => processDlqMessage(makeDeps({ registry: stepRegistry() }).deps, received(timerOf(incident)));
+        const outcomes =
+          order === "TOGETHER" ? await Promise.all([push(), timer()]) : order === "PUSH_FIRST" ? [await push(), await timer()] : [await timer(), await push()];
+        expect(outcomes.every((o) => o.kind === "HANDLED")).toBe(true);
+        const changes = await env.db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "STEP_CHANGED")));
+        expect(changes).toHaveLength(1);
+        const rows = (await env.db.select().from(outboxMessages)).filter((row) => (row.envelope as QueueMessage).incidentId === incident.id);
+        expect(rows.filter((row) => row.messageType === "PUSH_SEND")).toHaveLength(1);
+        expect(rows.filter((row) => row.messageType === "ESCALATION_TIMER")).toHaveLength(1);
+        expect(await incidentOf(incident.id)).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "READ" });
+        expect(await callsOf(incident.id)).toHaveLength(0);
+      });
+
+      it.each(orders)("2차 발송 실패(DLQ 처리기 2대)와 2차 확인 타이머가 겹쳐도($name) 119 접수는 1건이고 운영 알림 EMERGENCY_CALL_BY_SEND_FAILURE도 1번이다", async ({ order }) => {
+        const { incident, second } = await chainWorld("NOTIFYING_2ND");
+        const n = await notificationFor(incident.id, second.id, 2);
+        const message = pushMessage({ incidentId: incident.id, notificationId: n.id, step: 2 });
+        const pushers = [realDeps(), realDeps()];
+        const timerDeps = makeDeps({ registry: stepRegistry() });
+        const pushes = () => Promise.all(pushers.map((p) => processDlqMessage(p.deps, received(message))));
+        const timer = () => processDlqMessage(timerDeps.deps, received(timerOf(incident)));
+        if (order === "TOGETHER") {
+          await Promise.all([pushes(), timer()]);
+        } else if (order === "PUSH_FIRST") {
+          await pushes();
+          await timer();
+        } else {
+          await timer();
+          await pushes();
+        }
+        expect(await callsOf(incident.id)).toHaveLength(1);
+        expect((await callsOf(incident.id))[0]!.trigger).toBe("PUSH_FAILED");
+        expect((await incidentOf(incident.id)).status).toBe("ESCALATED_119");
+        expect(await notificationRow(n.id)).toMatchObject({ dlqResult: "ADVANCED" });
+        expect(pushers.flatMap((p) => p.alerts).filter((a) => a.kind === "EMERGENCY_CALL_BY_SEND_FAILURE")).toHaveLength(1);
+        expect(pushers.flatMap((p) => p.alerts).filter((a) => a.kind === "DLQ_MESSAGE_HANDLED")).toEqual([]);
+        // 타이머는 재확인을 시작했거나(타이머 먼저) 지난 타이머로 버려졌습니다. 어느 쪽이든 긴급 큐에 다시 넣지 않습니다.
+        expect(timerDeps.sent).toEqual([]);
+        expect(timerDeps.alerts).toHaveLength(1);
+      });
     });
 
     it("1차 발송 실패로 2차로 넘기면 긴급 큐로 갈 2차 PUSH_SEND(step 2, ASSIGNEE)와 READ 타이머가 1건씩 생긴다", async () => {

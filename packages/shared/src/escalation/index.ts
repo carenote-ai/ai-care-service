@@ -89,4 +89,4 @@ export {
   type UnobservedConfig,
   type UnobservedTransition,
 } from "./unobserved.js";
-export { dlqProcessedKey, processDlqMessage, startDlqConsumer, type DlqConsumer, type DlqHandledReason, type DlqOutcome, type DlqProcessorDeps } from "./dlq.js";
+export { createDlqPhaseRegistry, dlqProcessedKey, processDlqMessage, startDlqConsumer, type DlqConsumer, type DlqHandledReason, type DlqOutcome, type DlqProcessorDeps } from "./dlq.js";
