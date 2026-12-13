@@ -12,13 +12,13 @@ import { createHandlerRegistry, pollQueueOnce, type ConsumerLoopDeps } from "../
 import { processQueueMessage, type MessageHandler } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
 import type { ReceivedMessage } from "../queue/sqs.js";
-import { setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
+import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createIncidentUpdatedNotifier } from "../realtime/incident-updated.js";
 import { createMemoryRedisHub } from "../realtime/redis.js";
 import { REALTIME_CHANNEL } from "../realtime/bus.js";
 import { createFakeDispatcher, type FakeDispatcher } from "./fake-dispatcher.js";
-import { createPushSendHandler, type PushSendResult } from "./push-send-handler.js";
+import { createPushSendHandler, pushRetryVisibilitySec, type PushSendResult } from "./push-send-handler.js";
 import { createRecordingDispatcher } from "./recording-dispatcher.js";
 
 // 이슈 #102 완료 조건을 실제 PostgreSQL로 확인합니다(개발 작업 가이드 5-4의 체인·큐 시나리오 가운데 이 이슈의 것).
@@ -291,6 +291,37 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     expect(await pollQueueOnce(deps)).toEqual(["PROCESSED"]);
     expect((await rowOf(firstId)).status).toBe("SENT");
     expect((await rowOf(firstId)).retryCount).toBe(1);
+  });
+
+  it("발송 실패는 1번째 뒤 2초, 2번째 뒤 5초 쉬고 다시 받으며, 3번째도 실패하면 FAILED로 기록하고 지우지 않은 채 바로 다시 보이게 해(0초) DLQ로 넘긴다 (#106)", async () => {
+    const w = await world();
+    const { firstId, firstMessage } = await notify(w);
+    const dispatcher = createFakeDispatcher({ shouldFail: () => true });
+    const handler = createPushSendHandler({ db: env.db, dispatcher, logger: logger(), dispatchTimeoutSec: 5, sendRetryCount: config.alert.send_retry_count });
+    const visibility: number[] = [];
+    const deps = {
+      db: env.db,
+      sqs: {
+        delete: async (_queue: string, handle: string) => void deleted.push(handle),
+        changeVisibility: async (_queue: string, _handle: string, sec: number) => void visibility.push(sec),
+      },
+      queue: "EMERGENCY" as const,
+      handler,
+      logger: logger(),
+      retryVisibilitySec: pushRetryVisibilitySec(config.alert),
+    };
+
+    for (let receiveCount = 1; receiveCount <= config.alert.send_retry_count; receiveCount += 1) {
+      expect(await processQueueMessage(deps, { ...received(firstMessage), receiveCount })).toBe("FAILED");
+      const row = await rowOf(firstId);
+      expect(row.retryCount).toBe(receiveCount);
+      expect(row.status).toBe(receiveCount < config.alert.send_retry_count ? "QUEUED" : "FAILED");
+    }
+    expect(visibility).toEqual([2, 5, 0]);
+    expect(deleted).toHaveLength(0);
+    expect(await keyCount(firstMessage.idempotencyKey)).toBe(0);
+    const events = await env.db.select().from(schema.notificationEvents).where(eq(schema.notificationEvents.notificationId, firstId));
+    expect(events.map((event) => event.status)).toContain("FAILED");
   });
 
   it("발송기가 제한시간 안에 답하지 않으면 실패로 보고 사유 코드만 남긴다", async () => {

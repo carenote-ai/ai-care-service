@@ -182,6 +182,12 @@ export interface EmergencyCallRequest {
    * 처리기가 커밋한 뒤 접수하기 전에 사건이 다른 다음 동작으로 바뀐 경우를 막습니다. 예: "상태를 볼 수 없음" 마감 뒤 좌표가 다시 들어와 풀림(#129).
    */
   expectedPhase?: EscalationPhase;
+  /**
+   * 참이면 사건 행을 잠근 뒤 다음 동작이 119 보류(`CALL_HOLD`)일 때 접수하지 않습니다(`NOT_IN_STEP`). 보류 5분과 재확인을 건너뛰지 않게 합니다.
+   * DLQ 처리기의 2차 담당자 발송 실패가 씁니다(명세 F-ESC-04 표, 부록 B 300번). 처리기가 사건을 확인한 뒤 접수하기 전에
+   * 다른 발송 실패가 먼저 사건을 보류에 넣은 경우도 막습니다.
+   */
+  isRejectedInCallHold?: boolean;
 }
 
 export type EmergencyCallNoChange =
@@ -313,6 +319,10 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     }
     if (request.expectedPhase !== undefined && incident.timerPhase !== request.expectedPhase) {
       logger.info("다음 동작이 바뀌어 119를 접수하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger, timerPhase: incident.timerPhase });
+      return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
+    }
+    if (request.isRejectedInCallHold === true && incident.timerPhase === "CALL_HOLD") {
+      logger.info("119 보류 중이라 119를 접수하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger });
       return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
     }
     const now = await dbNow(tx);

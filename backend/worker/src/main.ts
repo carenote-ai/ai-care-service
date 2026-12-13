@@ -32,6 +32,7 @@ import {
   createFcmDispatcher,
   createVerifiedGoogleFcmClient,
   createPushSendHandler,
+  pushRetryVisibilitySec,
   createRecordingDispatcher,
 } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer, type QueueConsumer } from "@ai-care/shared/queue";
@@ -216,12 +217,21 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     sqs: queue.sqs,
     logger,
     handler: createHandlerRegistry({
-      PUSH_SEND: createPushSendHandler({ db: queue.db, dispatcher, logger, dispatchTimeoutSec: config.alert.fcm_timeout_sec, ackTokenSecret: env.AUTH_JWT_SECRET }),
+      PUSH_SEND: createPushSendHandler({
+        db: queue.db,
+        dispatcher,
+        logger,
+        dispatchTimeoutSec: config.alert.fcm_timeout_sec,
+        ackTokenSecret: env.AUTH_JWT_SECRET,
+        sendRetryCount: config.alert.send_retry_count,
+      }),
       ESCALATION_TIMER: createEscalationTimerHandler({ db: queue.db, outbox: queue.outbox, registry: phaseRegistry, sendOpsAlert, logger, notifyIncidentUpdated }),
     }),
     // 체인 단계 발송은 보내기 전에 사건이 끝났는지·이전 담당자 앞인지 보고(F-NTF-01 11번, #103 할 일 8),
     // 타이머는 지난 타이머(그 사이 조치 타이머 등록·다음 단계)면 키를 남기지 않고 지웁니다(#103).
     shouldProcess: async (message) => (await chainStepGuard(message)) && (await escalationTimerGuard(message)),
+    // 발송 실패는 1번째 뒤 2초, 2번째 뒤 5초 쉬고 다시 받고, 3번째 실패는 DLQ로 갑니다(F-ESC-04 1번, #106).
+    retryVisibilitySec: pushRetryVisibilitySec(config.alert),
   });
 
   // 기기 끊김 감지(#99). heartbeat가 `device.offline_threshold_sec` 동안 없거나 카메라 실패가 이어지는 기기를 끊김으로 적고 단계별로 알립니다.

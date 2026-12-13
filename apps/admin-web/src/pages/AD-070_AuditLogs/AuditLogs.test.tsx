@@ -1,5 +1,5 @@
 // 이슈 #192(`AD-070` 감사 로그) 화면 시험. 가짜 경로는 `testing/fakeServer.ts`를 고치지 않고 `FakeServer.on`으로 등록합니다.
-import type { AuditLogListItem } from "@ai-care/contracts";
+import { AuditAction, type AuditLogListItem } from "@ai-care/contracts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
@@ -173,7 +173,8 @@ describe("AD-070 감사 로그 (이슈 192)", () => {
     await openAuditLogs(server);
     await tableRows();
     const select = screen.getByLabelText("동작") as HTMLSelectElement;
-    expect(select.options).toHaveLength(46); // "전체" + 동작 코드 45개
+    expect(select.options).toHaveLength(AuditAction.options.length + 1); // "전체" + contracts 동작 코드
+    expect(within(select).getByRole("option", { name: "관리자 · LLM 모델 별칭 변경" })).toBeTruthy();
     fireEvent.change(select, { target: { value: "REPORT_VIEWED" } });
     fireEvent.click(screen.getByRole("button", { name: "조회" }));
     await screen.findByText(BOB);
