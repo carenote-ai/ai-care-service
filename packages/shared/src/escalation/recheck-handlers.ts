@@ -1,7 +1,7 @@
 import { idempotencyKey, type EmergencyCallTrigger, type RecheckResult } from "@ai-care/contracts";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DetectionConfig } from "../config/schema.js";
-import { devices, incidentDevices, incidentEvents, incidents, recipients } from "../db/schema/index.js";
+import { devices, incidentDevices, incidentEvents, incidents, notifications, recipients } from "../db/schema/index.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
 import { requestIncidentNotification } from "../incident/incident-notification.js";
 import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../incident/notification-templates.js";
@@ -9,11 +9,19 @@ import type { Logger } from "../logger.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
 import { createEnvelope } from "../queue/envelope.js";
 import type { OutboxContext } from "../queue/outbox.js";
-import { CALL_HOLD_END_REASON, CALL_HOLD_UNREACHED_KEY, failedAlertsSinceHoldOf, NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY } from "./call-hold-unreached.js";
+import {
+  CALL_HOLD_END_REASON,
+  CALL_HOLD_UNREACHED_KEY,
+  DANGER_ALERTS_UNREACHED_KEY,
+  failedAlertsSinceHoldOf,
+  failedNotEligibleAlertsOf,
+  NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY,
+} from "./call-hold-unreached.js";
 import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { mockFallRecheckVerdict } from "./mock-fall.js";
 import { beginRecheck, enqueueRecheckTimer, type RecheckRequester, type RecheckVerdict } from "./recheck.js";
+import { isOverResumeLimit, notifyIncidentNotResumed } from "./resume-rules.js";
 import { readTimerDueAt, secondsAfter } from "./timers.js";
 
 // 재확인·119 보류·전체 상한 미룸의 단계별 처리기 (명세 03 F-ESC-03 판정 표·1~5번, F-DET-03 8번, 01 4-1 "119 보류", 이슈 #105 할 일 1~5).
@@ -31,6 +39,10 @@ import { readTimerDueAt, secondsAfter } from "./timers.js";
 //       예외(부록 B 307번, #556): 119 보류를 거쳤고 보류에 들어간 뒤 보낸 알림이 담당자 전원에게 모두 실패했으면(#546의 판정 `failedAlertsSinceHoldOf`)
 //       조건을 채우지 못해도 커밋한 뒤 119 접수 공통 함수(사유 `PUSH_FAILED`)를 부르고, 위의 동시 알림과 운영 알림은 보내지 않습니다([제안]).
 //       119 보류를 거친 사건의 1·2차 담당자가 지금 0명이어도 같습니다(부록 B 310번, #566).
+//       예외(부록 B 316번, #594): 119 보류를 거치지 않은 사건(`CAP_DEFERRED` 등)에서 이 사건에 앞서 보낸 "[위험 지속]" 알림이 모두 실패했으면
+//       (`failedNotEligibleAlertsOf`, 277·307번과 같은 "모두 실패" 판정) 조건을 채우지 못해도 119 접수 공통 함수(사유 `PUSH_FAILED`)를 부르고, 동시 알림과 운영 알림은 보내지 않습니다.
+//       단, 감지된 지 `alert.resume_limit_hour`를 넘은 사건이면 119 대신 F-ESC-08 4번(1·2차 담당자 `INCIDENT_NOT_RESUMED`, 커밋 뒤 운영 `INCIDENT_STALE_24H`, 사건마다 한 번)입니다.
+//       누가 받았거나 아직 발송 중이면 위의 조건 미달 처리 그대로입니다. 판정은 모두 사건 행을 잠근 뒤의 알림 상태로 합니다.
 //   늦게 도착한 기록의 사건(`NOTIFYING_1ST`, 단계 없음, #100)
 //     - 회복(앉거나 서 있음) → 체인 없이 `DISMISSED`(종료 수단 `SCREEN_ONLY`, 조치한 사람 없음).
 //     - 그 밖(누움, 좌표 없음 포함) → 그 사건에 1차 단계 알림·확인 타이머·보호자 알림을 넣어 1차부터 시작.
@@ -41,7 +53,7 @@ import { readTimerDueAt, secondsAfter } from "./timers.js";
 
 export interface RecheckHandlerDeps {
   config: {
-    alert: Pick<DetectionConfig["alert"], "recheck_sec" | "recovery_renotice_min" | "read_timeout_sec">;
+    alert: Pick<DetectionConfig["alert"], "recheck_sec" | "recovery_renotice_min" | "read_timeout_sec" | "resume_limit_hour">;
     fall: Pick<DetectionConfig["fall"], "high_score_threshold">;
   };
   logger: Logger;
@@ -54,7 +66,8 @@ export interface RecheckHandlerDeps {
   sendOpsAlert: SendOpsAlert;
   /**
    * 위험 지속일 때 커밋한 뒤 부르는 119 접수 공통 함수(#104). 1단계(상한 확인)는 공통 함수의 게이트가 봅니다.
-   * 접수 사유는 자동 신고 조건을 채운 경우 `NO_RESPONSE`, 119 보류 중 담당자 전원에게 알림이 닿지 않은 예외(부록 B 307번, #556)는 `PUSH_FAILED`([제안])입니다.
+   * 접수 사유는 자동 신고 조건을 채운 경우 `NO_RESPONSE`, 119 보류 중 담당자 전원에게 알림이 닿지 않은 예외(부록 B 307번, #556)와
+   * 보류를 거치지 않은 사건에서 앞선 "[위험 지속]" 알림이 모두 실패한 예외(부록 B 316번, #594)는 `PUSH_FAILED`([제안])입니다.
    * 던지지 않게 감싸서 부릅니다. 접수되지 않은 채 멈추면 사건의 다음 동작(`RECHECK`)과 마감을 보고 주기 점검(#107)이 재확인부터 다시 합니다.
    */
   escalateTo119: (incident: { id: string; traceId: string }, trigger: Extract<EmergencyCallTrigger, "NO_RESPONSE" | "PUSH_FAILED">) => Promise<void>;
@@ -86,6 +99,12 @@ export { NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY };
 
 /** 사건 이력 `RECHECK`의 `detail`에 119 보류 중 담당자 전원 미도달로 조건 미달이어도 119로 넘겼음을 적는 키(부록 B 307·310번). 정의는 `call-hold-unreached.ts`에 있습니다. */
 export { CALL_HOLD_UNREACHED_KEY };
+
+/** 사건 이력 `RECHECK`의 `detail`에 보류를 거치지 않은 사건의 앞선 "[위험 지속]" 알림 전원 실패를 적는 키(부록 B 316번). 정의는 `call-hold-unreached.ts`에 있습니다. */
+export { DANGER_ALERTS_UNREACHED_KEY };
+
+/** 부록 B 316번 시간 한계로 F-ESC-08 4번 알림을 보낸 사건의 운영 알림(`INCIDENT_STALE_24H`) 사유·구분 값. DLQ 처리기의 312·313번 값과 가립니다. */
+const RECHECK_DANGER_ALERTS_NOT_RESUMED = "RECHECK_DANGER_ALERTS";
 
 /** 1·2차 담당자를 알림 받을 사람 목록으로 바꿉니다. 빈 자리는 빼고, 같은 사람이 양쪽이면 한 번만 넣습니다(1차가 앞). */
 export function uniqueAlertAssignees(assignees: { first: string | null; second: string | null }): string[] {
@@ -202,15 +221,27 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     }
 
     // 위험 지속
+    // 판정 전에 사건 행을 이 재확인의 조건으로 잠급니다(PR #597 검토, #594 할 일 7). 부르는 쪽(`runEscalationPhase`)도 잠그지만, 이 처리기가 읽는 알림 상태가
+    // 같은 행을 잠그는 DLQ 처리기와 차례로 정해지는 것을 여기서도 보장합니다(이미 잡은 잠금이면 그대로). 잠근 뒤 읽는 알림 상태는 먼저 끝난 DLQ 처리의 결과를 봅니다.
+    const [locked] = await ctx.tx.select({ id: incidents.id }).from(incidents).where(where).for("update");
+    if (!locked) {
+      return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
+    }
     const isEligible = isAutoCallEligible(incident, config.fall);
+    const isHeld = incident.callHoldReason !== null;
     // 자동 신고 조건을 못 채웠어도, 119 보류에 들어간 뒤 보낸 알림이 담당자 전원에게 모두 실패했으면 119로 넘깁니다(부록 B 307번, #556).
     // "모두 실패"는 #546의 판정을 그대로 쓰고, 이 재확인 결과를 처리하는 때의 알림 상태로 봅니다(재시도 중이면 아님). 보류를 거치지 않은 사건은 해당하지 않습니다.
     // 1·2차 담당자가 0명인 사건도 "아무에게도 닿지 않음"으로 보고 같은 예외로 넘깁니다(부록 B 310번, #566). 0명인지는 이 재확인 결과를 처리하는 때로 봅니다([제안]).
     const isUnreached =
       !isEligible &&
-      incident.callHoldReason !== null &&
+      isHeld &&
       ((await failedAlertsSinceHoldOf(ctx.tx, incident.id)) !== null || uniqueAlertAssignees(await findAlertAssignees(ctx.tx, incident.recipientId)).length === 0);
-    const isCalling119 = isEligible || isUnreached;
+    // 보류를 거치지 않은 사건(`CAP_DEFERRED` 등)은 이 사건에 앞서 보낸 "[위험 지속]" 알림이 모두 실패했으면 조건 미달이어도 119로 넘깁니다(부록 B 316번, #594).
+    // 보류를 거친 사건은 307·311번이 정하므로 보지 않습니다. 앞선 알림이 없으면 해당 없고, 다른 알림의 수신은 보지 않습니다.
+    const isDangerAlertsUnreached = !isEligible && !isHeld && (await failedNotEligibleAlertsOf(ctx.tx, incident.id)) !== null;
+    // 감지된 지 `alert.resume_limit_hour`를 넘었으면 119를 부르지 않고 F-ESC-08 4번 알림으로 대신합니다(부록 B 316번 시간 한계, 312·313번과 같은 짜임).
+    const isNotResumed = isDangerAlertsUnreached && isOverResumeLimit(incident, now, alert);
+    const isCalling119 = isEligible || isUnreached || (isDangerAlertsUnreached && !isNotResumed);
     const safetyDueAt = secondsAfter(now, alert.recheck_sec);
     const changed = await ctx.tx
       .update(incidents)
@@ -227,7 +258,8 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     // 1·2차 동시 긴급 알림은 사건 변경과 같은 트랜잭션의 아웃박스로 넣고(#343), 보낸 사람을 이 재확인 결과 이력에 남깁니다. 119는 보내지 않습니다.
     // 앞선 이력을 읽어 중복을 거르므로 이번 결과 이력보다 먼저 부릅니다.
     // 119 보류 중 전원 미도달로 119에 넘기는 사건에는 이 알림을 보내지 않습니다(부록 B 307번 [제안]).
-    const alerted = isCalling119 ? { userIds: [], notificationIds: [] } : await notifyAssigneesNotEligible(ctx, incident);
+    // 앞선 "[위험 지속]" 알림이 모두 실패한 사건(부록 B 316번)에도 이 알림을 새로 보내지 않습니다(119 또는 F-ESC-08 4번 알림으로 대신, [제안]).
+    const alerted = isCalling119 || isNotResumed ? { userIds: [], notificationIds: [] } : await notifyAssigneesNotEligible(ctx, incident);
     await recordResult(
       ctx,
       incident,
@@ -235,6 +267,8 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
       verdict,
       isUnreached
         ? { isAutoCallEligible: false, autoCallBlockedReason: autoCallBlockedReason(incident), [CALL_HOLD_UNREACHED_KEY]: true }
+        : isDangerAlertsUnreached
+        ? { isAutoCallEligible: false, autoCallBlockedReason: autoCallBlockedReason(incident), [DANGER_ALERTS_UNREACHED_KEY]: true, ...(isNotResumed ? { isNotResumed: true } : {}) }
         : isCalling119
         ? { isAutoCallEligible: true }
         : {
@@ -251,6 +285,41 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
       await enqueueRecheckTimer(ctx, alert, incident, safetyDueAt);
     }
     const end = () => requester.end({ incidentId: incident.id, traceId: incident.traceId });
+    if (isNotResumed) {
+      // 감지 24시간이 넘은 사건: 119 없이 1·2차 담당자에게 `INCIDENT_NOT_RESUMED`를 사건마다 한 번 보내고, 보냈을 때만 커밋한 뒤 운영에 알립니다(F-ESC-08 4번).
+      // 사건 행을 잠근 채 이 사건의 알림이 이미 있는지 보므로 DLQ 처리기의 312·313번 한계와 겹쳐도 한 번입니다. 다음 동작은 위에서 비웠습니다.
+      const [already] = await ctx.tx
+        .select({ id: notifications.id })
+        .from(notifications)
+        .where(and(eq(notifications.incidentId, incident.id), eq(notifications.type, "INCIDENT_NOT_RESUMED")))
+        .limit(1);
+      if (!already) {
+        await notifyIncidentNotResumed(ctx, incident);
+      }
+      logger.warn("재확인: 위험 지속, 자동 신고 조건은 못 채웠고 앞선 \"[위험 지속]\" 알림이 모두 실패했지만 감지 24시간이 넘어 119 대신 잇지 않은 사건으로 알림", {
+        ...fields,
+        isAlreadyNotified: already !== undefined,
+      });
+      return {
+        kind: "ADVANCED",
+        change: changeOf(incident, now, "NOTIFYING_2ND", 2),
+        afterCommit: async () => {
+          await end();
+          if (already) {
+            return;
+          }
+          await deps.sendOpsAlert({
+            kind: "INCIDENT_STALE_24H",
+            subjectId: incident.id,
+            messageType: null,
+            stage: 2,
+            reason: `NOT_RESUMED_${RECHECK_DANGER_ALERTS_NOT_RESUMED}`,
+            discriminator: RECHECK_DANGER_ALERTS_NOT_RESUMED,
+            traceId: incident.traceId,
+          });
+        },
+      };
+    }
     if (!isCalling119) {
       // 자동 신고 조건(높은 의심 점수)을 채우지 못함: 119를 보내지 않고 사람의 조치를 기다립니다.
       logger.warn("재확인: 위험 지속이지만 자동 신고 조건을 채우지 못해 119를 보내지 않음", { ...fields, score: incident.score, assigneeAlerts: alerted.userIds.length });
@@ -274,10 +343,12 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     }
     if (isUnreached) {
       logger.warn("재확인: 위험 지속, 자동 신고 조건은 못 채웠지만 119 보류 중 담당자 전원에게 알림이 닿지 않아 119 접수 공통 함수로 넘김", { ...fields, score: incident.score });
+    } else if (isDangerAlertsUnreached) {
+      logger.warn("재확인: 위험 지속, 자동 신고 조건은 못 채웠지만 앞선 \"[위험 지속]\" 알림이 모두 실패해 119 접수 공통 함수로 넘김", { ...fields, score: incident.score });
     } else {
       logger.info("재확인: 위험 지속, 119 접수 공통 함수로 넘김", fields);
     }
-    const trigger = isUnreached ? "PUSH_FAILED" : "NO_RESPONSE";
+    const trigger = isEligible ? "NO_RESPONSE" : "PUSH_FAILED";
     return {
       kind: "ADVANCED",
       change: changeOf(incident, now, "NOTIFYING_2ND", 2),
