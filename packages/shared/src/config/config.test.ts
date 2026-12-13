@@ -187,6 +187,29 @@ describe("감사 로그 비상 기록 키 (#81, 보안 확인 12/9)", () => {
   });
 });
 
+describe("자세 분류의 관절 신뢰도 기준 (#540, F-DET-01)", () => {
+  const key = "common.posture.min_landmark_confidence";
+
+  it("설정 파일의 값이 0.5다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).posture.min_landmark_confidence).toBe(0.5);
+    }
+  });
+
+  it("0과 1은 받는다", () => {
+    for (const value of [0, 1]) {
+      expect(parseWith((raw) => { raw.common.posture.min_landmark_confidence = value; }).posture.min_landmark_confidence).toBe(value);
+    }
+  });
+
+  it("키가 없거나 0보다 작거나 1보다 크거나 숫자가 아니면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.posture.min_landmark_confidence; }))).toContain(key);
+    for (const value of [-0.1, 1.1, "0.5", null, true, Number.NaN]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.posture.min_landmark_confidence = value; })), String(value)).toContain(key);
+    }
+  });
+});
+
 describe("지운 키와 확정값", () => {
   const keys = new Set(flatten(loadConfig()).keys());
 
