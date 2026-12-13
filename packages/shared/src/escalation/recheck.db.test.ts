@@ -711,7 +711,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       const dlqDeps = {
         db: env.db,
         outbox: env.outbox,
-        sqs: { delete: async () => undefined, send: async () => undefined },
+        sqs: { delete: async () => undefined },
         alert: config.alert,
         logger: logger(),
         sendOpsAlert: async (input: { reason?: string | null }) => {
@@ -848,7 +848,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
           {
             db: env.db,
             outbox: env.outbox,
-            sqs: { delete: async () => undefined, send: async () => undefined },
+            sqs: { delete: async () => undefined },
             alert: config.alert,
             logger: logger(),
             sendOpsAlert: async (input) => {
@@ -915,7 +915,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       return {
         db: env.db,
         outbox: env.outbox,
-        sqs: { delete: async () => undefined, send: async () => undefined },
+        sqs: { delete: async () => undefined },
         alert: config.alert,
         logger: logger(),
         sendOpsAlert: async () => ({ status: "SENT" as const, attempts: 1 }),

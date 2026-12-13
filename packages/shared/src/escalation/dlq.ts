@@ -1,5 +1,5 @@
 import type { QueueMessage, Step } from "@ai-care/contracts";
-import { and, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { DetectionConfig } from "../config/schema.js";
 import { incidentEvents, incidents, notifications, processedMessages } from "../db/schema/index.js";
 import type { EmergencyCallRequest, EmergencyCallResult } from "../emergency-call/report.js";
@@ -11,6 +11,8 @@ import { parseQueueMessage } from "../queue/consumer.js";
 import type { DbExecutor, Outbox, OutboxContext } from "../queue/outbox.js";
 import type { ReceivedMessage, SqsGateway } from "../queue/sqs.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
+import { createEscalationPhaseRegistry, runEscalationPhase, type EscalationPhaseRegistry, type EscalationRunResult } from "./phase-registry.js";
+import { withResumeRules, type ResumeRulesDeps } from "./resume-rules.js";
 import { CALL_HOLD_UNREACHED_REASON } from "./call-gate.js";
 import {
   callHoldsOf,
@@ -20,7 +22,7 @@ import {
   NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY,
   type CallHoldRecord,
 } from "./call-hold-unreached.js";
-import { escalateToSecond } from "./step-timeout.js";
+import { createStepTimeoutHandlers, escalateToSecond, type StepTimeoutConfig } from "./step-timeout.js";
 import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 
 // DLQ 처리기 (명세 03 F-ESC-04 DLQ 처리 표, 인프라 3.8·3.17, 이슈 #106).
@@ -35,18 +37,19 @@ import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 // | 보류를 거친 사건에서 보류 끝(보류 끝 재확인 시작) 전에 만든 일반 2차 알림. 보류가 끝난 뒤 처리 | 119로 넘기지 않음. 보류 끝의 재확인이 정함. 알림을 만든 시각과 보류 끝 이력의 시각으로 가림(부록 B 309번, #566) |
 // | 사건이 119 보류(`CALL_HOLD`)일 때 온 그 밖의 `step` 2 담당자 발송 | 119로 넘기지 않음. 보류가 끝나면 `CALL_HOLD` 처리기의 재확인이 이어 감(부록 B 300번) |
 // | 보류 중 보낸 알림(보류 알림 + "[위험 지속]" 알림) 전원 실패 | 119로 넘기지 않고 보류 마감을 `alert.call_hold_unreached_wait_sec` 뒤로 앞당김(부록 B 306번) |
-// | "[위험 지속] 확인 필요" 알림(`step` 2)   | 같은 사건의 이 알림 대상자 전원이 실패했을 때만 119. 누가 받았으면 넘기지 않음. 보류 중이면 위 두 줄을 따름 |
+// | "[위험 지속] 확인 필요" 알림(`step` 2)   | 같은 사건의 이 알림 대상자 전원이 실패했을 때만 119(명세 v0.19 `[제안]`, 부록 B 277번). 누가 받았으면 넘기지 않음. 보류 중이면 위 두 줄을 따름 |
 // | 만든 지 `alert.stale_message_min` 넘은 단계 발송 | 넘기지 않음(`STALE_HELD`). 사건은 주기 점검의 늦어진 사건 규칙(#107)이 이어 감 |
 // | 보호자·일반 알림의 `PUSH_SEND`           | 알림만 `FAILED`. 체인에 영향 없음                                    |
-// | `ESCALATION_TIMER`                       | 긴급 큐에 한 번 다시 넣음. 다시 DLQ로 오면 알리고 주기 점검에 맡김     |
+// | `ESCALATION_TIMER`                       | 긴급 큐에 넣지 않고 같은 타이머 처리 함수(`runEscalationPhase`)를 DLQ 처리기에서 1번 실행. 실패하면 알리고 주기 점검에 맡김. 다시 오면 실행·알림 없이 지움(#522) |
 // | 그 밖(`INCIDENT_CLOSED`, `LIVE_ROOM_CLOSE`, `LINK_EXPIRE` 등) | 119 없음, 알림만                                    |
 //
 // 단계 발송은 `step`이 있고 `target`이 `ASSIGNEE`인 `PUSH_SEND`뿐입니다(F-ESC-04 8번). 그 밖의 발송 실패는 119로 가지 않습니다.
 //
 // DLQ 처리기 2대가 같은 메시지를 받아도 한 번만 처리하고 알리도록, 처리한 메시지는 `processed_messages`에 `DLQ:{messageId}` 키로 남깁니다.
 // 키를 먼저 남긴 쪽만 알립니다. 상태를 바꾸는 일(2차 전이, 119 접수)은 모두 조건부 업데이트라 겹쳐 불러도 한 번만 바뀝니다.
-// 119 접수는 접수 공통 함수가 자기 트랜잭션을 여므로, 접수를 먼저 부르고 끝난 뒤에 키를 남깁니다. 그 사이 멈추면 키가 없어 다시 처리하고,
-// 접수 함수는 이미 접수한 사건이면 아무것도 하지 않습니다.
+// 119 접수는 접수 공통 함수가 자기 트랜잭션을 엽니다. 접수 함수가 사건을 바꾸면(접수 기록, 보류·미룸) 그 트랜잭션 안에서 결과(`ADVANCED`)와 키를 남깁니다(#522).
+// 처리기 2대가 같은 메시지로 둘 다 접수 함수를 불러도 사건을 바꾼 쪽이 키를 먼저 남기므로, 결과 기록과 운영 알림이 실제로 바꾼 쪽의 것이 됩니다.
+// 접수 함수가 아무것도 바꾸지 않았으면 끝난 뒤에 키를 남깁니다. 부르기 전에 멈추면 키가 없어 다시 처리하고, 접수 함수는 이미 접수한 사건이면 아무것도 하지 않습니다.
 //
 // DB를 쓸 수 없으면(연결 실패 등) 아무것도 바꾸지 않고 메시지를 DLQ에 남긴 채 알립니다. DLQ 가시성(5분) 뒤 다시 보이고,
 // 그 사이 DB가 돌아오면 주기 점검(#107)이 마감 시각으로 사건을 이어 갑니다(F-ESC-04 12/1 항목).
@@ -72,9 +75,9 @@ export type DlqHandledReason =
   | "WAITING_OTHER_RECIPIENTS"
   /** 체인에 영향이 없는 메시지(보호자·일반 알림, 영상 방 닫기 등) */
   | "NO_CHAIN_EFFECT"
-  /** 타이머를 긴급 큐에 한 번 다시 넣음 */
-  | "TIMER_REQUEUED"
-  /** 다시 넣은 타이머가 또 DLQ로 옴. 주기 점검에 맡김 */
+  /** DLQ에 온 타이머를 같은 처리 함수로 1번 실행해 사건을 넘김(#522) */
+  | "TIMER_RERUN"
+  /** 타이머를 다시 실행하지 못함(처리 함수 실패, DLQ 처리기에 처리기가 없는 다음 동작, 사건 ID 없음). 주기 점검에 맡김 */
   | "TIMER_RETRY_FAILED"
   /** 모르는 종류·버전·형식 */
   | "UNKNOWN_MESSAGE";
@@ -89,13 +92,30 @@ export type DlqOutcome =
 export interface DlqProcessorDeps {
   db: { transaction<T>(work: (tx: DbExecutor) => Promise<T>): Promise<T> } & Pick<DbExecutor, "select">;
   outbox: Outbox;
-  /** DLQ에서 지우고, 타이머를 긴급 큐에 다시 넣습니다. */
-  sqs: Pick<SqsGateway, "delete" | "send">;
+  /** DLQ에서 지웁니다. 타이머는 긴급 큐에 다시 넣지 않습니다(#522). */
+  sqs: Pick<SqsGateway, "delete">;
   alert: Pick<DetectionConfig["alert"], "read_timeout_sec" | "stale_message_min" | "call_hold_unreached_wait_sec">;
   logger: Logger;
   sendOpsAlert: SendOpsAlert;
-  /** 119(모의) 접수 공통 함수(#104 `EmergencyCall.report`). 꺼져 있으면 단계 2 발송 실패를 처리하지 못해 DLQ에 남깁니다. */
-  report119: ((outbox: Outbox, request: EmergencyCallRequest) => Promise<EmergencyCallResult>) | null;
+  /**
+   * 119(모의) 접수 공통 함수(#104 `EmergencyCall.report`). 꺼져 있으면 단계 2 발송 실패를 처리하지 못해 DLQ에 남깁니다.
+   * `hooks.onChanged`는 요청의 `onChanged`로 넘깁니다(`(outbox, request, hooks) => report(outbox, { ...request, ...hooks })`, #522).
+   */
+  report119: ((outbox: Outbox, request: EmergencyCallRequest, hooks?: Pick<EmergencyCallRequest, "onChanged">) => Promise<EmergencyCallResult>) | null;
+  /** DLQ에 온 타이머를 실행할 처리기 묶음(`createDlqPhaseRegistry`). 없으면 타이머를 실행하지 않고 알린 뒤 주기 점검에 맡깁니다. */
+  registry?: EscalationPhaseRegistry | null;
+}
+
+/**
+ * DLQ 처리기가 DLQ에 온 타이머를 직접 실행할 때 쓰는 처리기 묶음(#522, 명세 03 F-ESC-04 "DLQ에 들어온 타이머를 다시 처리하는 방법과 횟수").
+ * 긴급 워커·주기 점검과 같은 처리 함수(`createStepTimeoutHandlers`)와 같은 늦어진 사건 규칙(`withResumeRules`)입니다.
+ * DLQ 처리기는 재확인 판정 자료(Redis)에 닿지 않아(인프라 SPEC-apps `REDIS_URL`은 api·worker만) 확인·조치(`READ`·`ACTION`) 만료만 실행합니다.
+ * - 2단계 만료는 재확인을 시작하되(상태·재확인 타이머) 감지 기기에 요청은 보내지 않습니다. 긴급 워커의 재확인 처리기가 "판정 불가"로 보고 새 좌표를 요청하므로
+ *   재확인 없이 119로 가지 않습니다(`StepTimeoutDeps.requester` 설명).
+ * - 그 밖의 다음 동작(재확인·119 보류·접수 재시도 등)은 실행하지 않고 운영에 알린 뒤 주기 점검(#107)에 맡깁니다.
+ */
+export function createDlqPhaseRegistry(deps: ResumeRulesDeps & { alert: StepTimeoutConfig & ResumeRulesDeps["alert"] }): EscalationPhaseRegistry {
+  return withResumeRules(createEscalationPhaseRegistry(createStepTimeoutHandlers({ alert: deps.alert, logger: deps.logger })), deps);
 }
 
 /** 이 DLQ 메시지를 처리했다는 중복 방지 키. 원래 메시지의 키와 겹치지 않게 앞에 `DLQ:`를 붙입니다. */
@@ -135,6 +155,20 @@ async function isClaimed(db: Pick<DbExecutor, "select">, message: QueueMessage):
     .where(eq(processedMessages.idempotencyKey, dlqProcessedKey(message.messageId)))
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * 접수 함수가 사건을 바꾼 쪽의 결과(`ADVANCED`)를 남깁니다. 다른 처리기가 `ALREADY_ADVANCED`를 먼저 남겼어도 `ADVANCED`로 덮어씁니다(그 반대는 하지 않음).
+ * 사건을 바꾼 쪽이 키를 먼저 남기므로 보통은 비어 있습니다.
+ */
+async function recordAdvanced(tx: DbExecutor, notificationId: string): Promise<void> {
+  const changed = await markNotificationFailed(tx, { notificationId, reason: null, dlqResult: "ADVANCED" });
+  if (!changed) {
+    await tx
+      .update(notifications)
+      .set({ dlqResult: "ADVANCED" })
+      .where(and(eq(notifications.id, notificationId), or(isNull(notifications.dlqResult), eq(notifications.dlqResult, "ALREADY_ADVANCED"))));
+  }
 }
 
 /** 워커가 이미 `FAILED`로 기록한 알림에 DLQ 처리 결과만 남깁니다(결과가 비어 있을 때만). */
@@ -293,6 +327,7 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
     }
     if (group !== null) {
       // "[위험 지속] 확인 필요" 동시 알림: 대상자 전원이 실패했을 때만 119입니다(F-ESC-04 표, 부록 B 277번).
+      // 이 규칙은 명세 v0.19 `[제안]`(부록 B 277번)이라 확정 전입니다. 확정 때 바뀌면 여기와 위 처리 표의 줄을 함께 고칩니다(#522).
       await markNotificationFailed(tx, { notificationId, reason: null });
       const others = group.filter((id) => id !== notificationId);
       const states = others.length === 0 ? [] : await tx.select({ status: notifications.status }).from(notifications).where(inArray(notifications.id, others));
@@ -321,19 +356,52 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
   if (!deps.report119) {
     throw new Report119UnavailableError();
   }
-  const result = await deps.report119(deps.outbox, {
-    incidentId: decision.incidentId,
-    trigger: "PUSH_FAILED",
-    ...(decision.isRejectedInCallHold ? { isRejectedInCallHold: true } : {}),
-  });
-  // 접수(성공·실패 모두 사건은 `ESCALATED_119`)나 1단계의 보류(점수 불일치·하루 상한)는 이번 호출이 사건을 바꾼 것입니다.
-  const isChanged = result.kind !== "NO_CHANGE" || result.reason === "HELD";
-  const claimed = await deps.db.transaction(async (tx) => {
-    await recordDlqResult(tx, notificationId, isChanged ? "ADVANCED" : "ALREADY_ADVANCED");
-    return claimKey(tx, message);
-  });
-  if (!claimed) {
-    return { kind: "DUPLICATE" };
+  // 접수 함수가 사건을 바꾸면 그 트랜잭션 안에서 결과와 키를 남깁니다(#522). 처리기 2대가 같은 메시지로 둘 다 불러도
+  // 바꾼 쪽이 키를 먼저 남기고, 바꾸지 못한 쪽(`NO_CHANGE`)은 아래에서 키를 남기지 못해 알리지 않습니다. 접수 함수를 부르는 순서·끝나는 순서와 상관없습니다.
+  let changedClaim: boolean | null = null;
+  const onChanged = async (tx: DbExecutor): Promise<void> => {
+    await recordAdvanced(tx, notificationId);
+    changedClaim = await claimKey(tx, message);
+  };
+  let result: EmergencyCallResult | null;
+  try {
+    result = await deps.report119(
+      deps.outbox,
+      { incidentId: decision.incidentId, trigger: "PUSH_FAILED", ...(decision.isRejectedInCallHold ? { isRejectedInCallHold: true } : {}) },
+      { onChanged },
+    );
+  } catch (error) {
+    // `onChanged`는 커밋 전에 불리므로, 그 뒤 커밋이 실패하면 사건 변경·결과·키가 모두 되돌아갑니다. 키가 실제로 남았는지 다시 봅니다(#522 검토).
+    // 남지 않았으면 아무것도 확정되지 않은 것이라 던져 DLQ에 남깁니다(F-ESC-04 "DB를 확인할 수 없으면 DLQ에 남김"). DB를 볼 수 없으면 이 조회도 던집니다.
+    if (changedClaim === null || !(await isClaimed(deps.db, message))) {
+      throw error;
+    }
+    // 사건은 이미 119로 넘어가 커밋됐습니다(접수 기록이 남음). 그 뒤 접수 호출만 실패했으면 주기 점검이 접수를 다시 시도합니다(#292).
+    deps.logger.error("DLQ: 119로 넘긴 뒤 접수 호출이 실패함, 주기 점검이 접수를 다시 시도함", {
+      traceId: message.traceId,
+      incidentId: decision.incidentId,
+      reason: error instanceof Error ? error.name : "UNKNOWN",
+    });
+    result = null;
+  }
+
+  let reason: DlqHandledReason;
+  const hasChanged = (changedClaim as boolean | null) !== null;
+  if (hasChanged) {
+    // 이번 호출이 사건을 바꿨습니다. 키를 다른 처리기가 먼저 남겼어도(드묾) 실제로 바꾼 결과를 알립니다.
+    reason = result?.kind === "NO_CHANGE" ? "CALL_HELD" : "ESCALATED_119";
+  } else {
+    // 접수 함수가 사건을 바꾸지 않았거나, 결과를 알리지 않는 접수 함수(시험의 가짜)입니다.
+    // 접수(성공·실패 모두 사건은 `ESCALATED_119`)나 1단계의 보류(점수 불일치·하루 상한)는 이번 호출이 사건을 바꾼 것입니다.
+    const isChanged = result !== null && (result.kind !== "NO_CHANGE" || result.reason === "HELD");
+    const claimed = await deps.db.transaction(async (tx) => {
+      await recordDlqResult(tx, notificationId, isChanged ? "ADVANCED" : "ALREADY_ADVANCED");
+      return claimKey(tx, message);
+    });
+    if (!claimed) {
+      return { kind: "DUPLICATE" };
+    }
+    reason = !isChanged ? "ALREADY_ADVANCED" : result?.kind === "NO_CHANGE" ? "CALL_HELD" : "ESCALATED_119";
   }
   deps.logger.info(
     decision.path === "LATE_HOLD_ALERTS"
@@ -342,22 +410,72 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
     {
       traceId: message.traceId,
       incidentId: decision.incidentId,
-      result: result.kind === "NO_CHANGE" ? result.reason : result.kind,
+      result: result === null ? "CALL_ERROR" : result.kind === "NO_CHANGE" ? result.reason : result.kind,
     },
   );
-  const reason: DlqHandledReason = !isChanged ? "ALREADY_ADVANCED" : result.kind === "NO_CHANGE" ? "CALL_HELD" : "ESCALATED_119";
   return { kind: "HANDLED", reason };
 }
 
-/** 타이머: 긴급 큐에 한 번 다시 넣습니다. 다시 DLQ로 오면(키가 이미 있음) 알리고 주기 점검에 맡깁니다. */
-async function handleTimer(deps: DlqProcessorDeps, message: QueueMessage, body: string): Promise<DlqOutcome> {
+/** 타이머를 다시 실행하지 못함: 키를 남기고 알린 뒤 주기 점검에 맡깁니다. DB를 쓸 수 없으면 던져 DLQ에 남깁니다. */
+async function giveUpTimer(deps: DlqProcessorDeps, message: QueueMessage): Promise<DlqOutcome> {
+  const claimed = await deps.db.transaction((tx) => claimKey(tx, message));
+  return claimed ? { kind: "HANDLED", reason: "TIMER_RETRY_FAILED" } : { kind: "DUPLICATE" };
+}
+
+/**
+ * 타이머: 긴급 큐에 다시 넣지 않고 같은 타이머 처리 함수(`runEscalationPhase`)를 1번 실행합니다(#522, 명세 03 F-ESC-04 `[팀장 결정 12/1]`, 부록 B 31·71번).
+ * 긴급 워커가 멈춰 DLQ로 온 경우에도 사건이 넘어갑니다. 키와 실행을 한 트랜잭션에 넣어, 처리기 2대가 함께 받아도 한 번만 실행합니다.
+ * 실행이 실패하거나 처리기가 없는 다음 동작이면 다시 실행하지 않고 알린 뒤 주기 점검(#107)에 맡깁니다.
+ * 같은 타이머가 다시 DLQ에 보이면(처리 키가 이미 있음: 처리기 2대가 함께 받음, 지우기 실패, SQS 중복 전달) 다시 실행하지 않고, 먼저 처리한 쪽이 이미 알렸으므로 알리지 않고 지웁니다.
+ * 타이머를 긴급 큐에 다시 넣지 않으므로, 이 메시지가 긴급 워커를 거쳐 DLQ로 다시 오는 길은 없습니다.
+ * 실행이 실패하면 사건 변경은 모두 되돌아가므로 사건은 마감 시각 그대로 주기 점검이 이어 갑니다(119로 바로 넘기지 않음, 부록 B 71번).
+ */
+async function handleTimer(deps: DlqProcessorDeps, message: Extract<QueueMessage, { type: "ESCALATION_TIMER" }>): Promise<DlqOutcome> {
   if (await isClaimed(deps.db, message)) {
+    return { kind: "DUPLICATE" };
+  }
+  const { registry } = deps;
+  if (!registry || message.incidentId === null) {
+    return giveUpTimer(deps, message);
+  }
+  const { step, phase, dueAt } = message.payload;
+  const fields = { traceId: message.traceId, incidentId: message.incidentId, step, phase };
+  let run: { kind: "DUPLICATE" } | { kind: "RAN"; result: EscalationRunResult };
+  try {
+    run = await deps.outbox.transaction(async (ctx) => {
+      if (!(await claimKey(ctx.tx, message))) {
+        return { kind: "DUPLICATE" as const };
+      }
+      return { kind: "RAN" as const, result: await runEscalationPhase(ctx, registry, { incidentId: message.incidentId!, timer: { step, phase, dueAt: new Date(dueAt) } }) };
+    });
+  } catch (error) {
+    deps.logger.error("DLQ: 타이머 처리 함수가 실패해 주기 점검에 맡김", { ...fields, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    return giveUpTimer(deps, message);
+  }
+  if (run.kind === "DUPLICATE") {
+    return { kind: "DUPLICATE" };
+  }
+  const { result } = run;
+  if (result.kind === "UNHANDLED") {
+    // DLQ 처리기에서 실행하지 않는 다음 동작입니다. 사건은 바꾸지 않았고 키만 남았습니다.
+    deps.logger.warn("DLQ: 이 처리기에서 실행하지 않는 다음 동작의 타이머라 주기 점검에 맡김", fields);
     return { kind: "HANDLED", reason: "TIMER_RETRY_FAILED" };
   }
-  // 같은 본문을 그대로 넣습니다. 워커는 처리하지 못한 타이머의 중복 방지 키를 남기지 않았으므로 다시 처리합니다.
-  await deps.sqs.send("EMERGENCY", body);
-  const claimed = await deps.db.transaction((tx) => claimKey(tx, message));
-  return claimed ? { kind: "HANDLED", reason: "TIMER_REQUEUED" } : { kind: "DUPLICATE" };
+  if (result.kind !== "ADVANCED") {
+    // 지난 타이머, 이미 조치·다음 단계로 넘어간 사건 등. 키는 남깁니다.
+    deps.logger.info("DLQ: 타이머를 실행했지만 바꿀 것이 없어 버림", { ...fields, reason: result.reason });
+    return { kind: "HANDLED", reason: "ALREADY_ADVANCED" };
+  }
+  if (result.afterCommit) {
+    // 이미 커밋됐으므로 실패해도 사건은 넘어간 상태입니다. 놓친 일은 사건의 다음 동작과 마감을 보고 주기 점검이 이어 갑니다.
+    try {
+      await result.afterCommit();
+    } catch (error) {
+      deps.logger.error("DLQ: 타이머 처리 뒤의 후속 작업 실패", { ...fields, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    }
+  }
+  deps.logger.info("DLQ: 타이머 처리 함수를 실행해 사건을 넘김", fields);
+  return { kind: "HANDLED", reason: "TIMER_RERUN" };
 }
 
 /** 체인에 영향이 없는 메시지. 보호자·일반 알림이면 알림을 `FAILED`로 남깁니다. */
@@ -406,7 +524,7 @@ export async function processDlqMessage(deps: DlqProcessorDeps, received: Receiv
     if (message.type === "PUSH_SEND" && step !== null) {
       outcome = await handleChainPush(deps, message, step);
     } else if (message.type === "ESCALATION_TIMER") {
-      outcome = await handleTimer(deps, message, received.body);
+      outcome = await handleTimer(deps, message);
     } else {
       outcome = await handleNoChainEffect(deps, message);
     }
@@ -434,7 +552,7 @@ export async function processDlqMessage(deps: DlqProcessorDeps, received: Receiv
       messageType: message.type,
       stage: step,
       reason: outcome.reason,
-      // 같은 메시지는 처리기 2대가 받아도 한 번만 알립니다. 타이머를 다시 넣고 또 온 경우는 따로 한 번 알립니다.
+      // 같은 메시지는 처리기 2대가 받아도 한 번만 알립니다. 타이머를 다시 실행하지 못한 경우는 구분 값을 따로 둡니다.
       discriminator: outcome.reason === "TIMER_RETRY_FAILED" ? `${message.messageId}:RETRY` : message.messageId,
       traceId: message.traceId,
     });
@@ -450,7 +568,7 @@ export interface DlqConsumer {
 }
 
 /** 긴급 DLQ를 롱 폴링으로 읽어 메시지마다 `processDlqMessage`로 처리합니다. 한 메시지의 실패가 같이 받은 다른 메시지를 막지 않습니다. */
-export function startDlqConsumer(deps: DlqProcessorDeps & { sqs: Pick<SqsGateway, "delete" | "send" | "receive">; errorDelayMs?: number }): DlqConsumer {
+export function startDlqConsumer(deps: DlqProcessorDeps & { sqs: Pick<SqsGateway, "delete" | "receive">; errorDelayMs?: number }): DlqConsumer {
   let stopped = false;
   const loop = (async () => {
     while (!stopped) {
