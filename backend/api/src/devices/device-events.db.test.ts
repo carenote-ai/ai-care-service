@@ -33,6 +33,7 @@ const {
   incidents,
   notifications,
   outboxMessages,
+  pushTokens,
   recipientAssignments,
   recipients,
   users,
@@ -181,6 +182,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       { recipientId: recipient!.id, userId: second.id, alertPriority: 2 },
     ]);
     await db.insert(guardians).values({ recipientId: recipient!.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+    // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
+    await db.insert(pushTokens).values({ userId: guardian.id, fcmToken: `test-token-${randomUUID()}`, platform: "android", isNotificationEnabled: true, isEmergencyChannelEnabled: true });
     const device = async (label: string) => {
       const tokenId = randomUUID();
       const [row] = await db
