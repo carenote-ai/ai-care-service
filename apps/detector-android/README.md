@@ -24,7 +24,7 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 
 타이머·임계값은 코드에 두지 않습니다.
 
-- 빌드 때 `config/detection.yaml`의 `common.device` 중 앱이 읽는 키(`DeviceConfig.kt`의 `KEY_` 상수와 `KEYS`)만 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 읽는 키가 yaml에 없으면 빌드가 실패합니다. 뒤 이슈가 키를 더하면 `KEY_` 상수와 `KEYS`에 더합니다. 값을 바꾸려면 yaml만 고칩니다.
+- 빌드 때 `config/detection.yaml`의 `common` 중 앱이 읽는 키(`device.*`는 `DeviceConfig.kt`의 `KEY_` 상수와 `KEYS`, 자세·낙상 판정은 `DetectionRules.kt`의 `KEY_` 상수)만 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 읽는 키가 yaml에 없으면 빌드가 실패합니다. 뒤 이슈가 키를 더하면 `KEY_` 상수와 `KEYS`에 더합니다. 값을 바꾸려면 yaml만 고칩니다.
 - 서버 설정 `GET /devices/{deviceId}/config`(#95)가 들어오면 서버 값을 쓰고, 기본 설정 자원은 서버 설정을 받기 전까지만 씁니다.
 
 ## 설치할 때 지킬 것
@@ -41,7 +41,17 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 | `pages/DT030InstallCheckActivity` | 미리 보기 + 스켈레톤, 대상자 이름·동까지 주소(메모리에만), "이 댁이 맞습니까" 확인 뒤 설치 완료 |
 | `pages/DT040RunningActivity` | 감지 중 화면. 오른쪽 위 구석을 길게 누르면 숨은 메뉴 |
 | `service/DetectionService` | 카메라 포그라운드 서비스, "돌봄 진행 중" 고정 알림, 부분 wake lock, `START_STICKY` |
+| `judge/FallJudge` | 자세 분류, 낙상 후보, 30초 무동작 확인, 점수. 결과는 `FallDetection`(전송은 #112) |
 | `service/BootReceiver` | 재부팅·업데이트 뒤 감지 화면을 띄워 서비스를 다시 켬(`RestartPolicy`) |
+
+## 낙상 판정 (`judge/`)
+
+`FallJudge`가 좌표 묶음만 받아 자세와 낙상을 판정합니다(명세 03 F-DET-01·02). 카메라·Android를 쓰지 않아 JVM 단위 시험으로 돌립니다.
+
+- 길이는 프레임 수가 아니라 프레임 시각으로 잽니다. fps가 바뀌거나 프레임이 빠져도 기준이 같습니다.
+- 서버가 특징값으로 점수를 다시 계산합니다(`backend/api/src/devices/fall-verification.ts`). 점수 식을 고치면 `FallScore.kt`와 서버를 함께 고칩니다.
+  두 쪽 시험이 `backend/api/src/devices/fixtures/`의 같은 파일을 읽습니다. 앱이 만드는 이벤트가 바뀌면 시험이 `app/build/fall-detected-payload.json`에 새 값을 쓰고 실패하므로, 확인한 뒤 그 파일로 바꿉니다.
+- 시험 좌표는 직접 만든 합성 좌표만 씁니다. 실제 사람의 영상·좌표를 저장소에 올리지 않습니다.
 
 ## release 서명
 
