@@ -128,7 +128,7 @@ describe.skipIf(!TEST_DB_URL)("푸시 토큰이 없는 담당자의 체인 단�
     const deps: DlqProcessorDeps = {
       db: env.db,
       outbox: env.outbox,
-      sqs: { delete: async () => undefined, send: async () => undefined },
+      sqs: { delete: async () => undefined },
       alert: config.alert,
       logger: logger(),
       sendOpsAlert,
