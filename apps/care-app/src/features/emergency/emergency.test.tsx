@@ -39,6 +39,16 @@ const incidentScreen = () => screen.findByRole("heading", { name: /^사건( 대�
 const windowEl = () => screen.queryByRole("alertdialog", { name: "긴급 알림" });
 const cards = () => within(screen.getByRole("alertdialog", { name: "긴급 알림" })).getAllByRole("article");
 
+/**
+ * 창이 열리고 Modal의 useEffect까지 돈 뒤 창을 돌려줍니다. 창은 DOM에 먼저 보이고 초점 이동·Esc 리스너는 그 뒤의 효과가 걸어서,
+ * 창이 보이자마자 초점을 확인하거나 키를 누르면 부하가 있을 때 실패합니다(#578).
+ */
+async function findReadyWindow() {
+  const dialog = await screen.findByRole("alertdialog", { name: "긴급 알림" });
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+  return dialog;
+}
+
 describe("앱을 보고 있는 중에 새 사건이 생기면 긴급 창이 뜬다", () => {
   it("소리·진동과 함께 화면 전체 창이 뜨고, 카드에 종류·성명·카메라 위치·감지 시각·남은 시간·확인하기가 있다", async () => {
     const { server, harness } = await openAs("TEST-S01");
@@ -58,7 +68,7 @@ describe("앱을 보고 있는 중에 새 사건이 생기면 긴급 창이 뜬�
   it("창이 열리면 첫 버튼에 초점이 가고, 뒤 화면으로 Tab이 새지 않는다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => void server.incidents.create());
-    const dialog = await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    const dialog = await findReadyWindow();
     const first = within(dialog).getByRole("button", { name: "확인하기" });
     expect(document.activeElement).toBe(first);
     const later = within(dialog).getByRole("button", { name: "나중에" });
@@ -154,7 +164,7 @@ describe("나중에와 배너", () => {
   it("Esc는 '나중에'와 같다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => void server.incidents.create({}));
-    await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    await findReadyWindow();
     act(() => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
