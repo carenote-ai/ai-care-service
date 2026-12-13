@@ -6,7 +6,7 @@ import { createLogger } from "../logger.js";
 import { createHandlerRegistry, pollQueueOnce } from "../queue/consumer-loop.js";
 import type { ReceivedMessage } from "../queue/sqs.js";
 import { setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
-import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
+import { createIncident, createPushToken, createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createFakeDispatcher } from "./fake-dispatcher.js";
 import { requestNoResponseNotifications } from "./no-response.js";
 import { createPushSendHandler } from "./push-send-handler.js";
@@ -43,6 +43,8 @@ describe.skipIf(!TEST_DB_URL)("보호자 담당자 무응답 알림 (#102)", () 
         unlinkedAt: isLinked ? null : new Date(),
       });
       if (isLinked) {
+        // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
+        await createPushToken(env.db, user.id);
         linked.push(user.id);
       }
     };
