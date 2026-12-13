@@ -37,10 +37,12 @@ import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 // | 보류를 거친 사건에서 보류 끝(보류 끝 재확인 시작) 전에 만든 일반 2차 알림. 보류가 끝난 뒤 처리 | 119로 넘기지 않음. 보류 끝의 재확인이 정함. 알림을 만든 시각과 보류 끝 이력의 시각으로 가림(부록 B 309번, #566) |
 // | 사건이 119 보류(`CALL_HOLD`)일 때 온 그 밖의 `step` 2 담당자 발송 | 119로 넘기지 않음. 보류가 끝나면 `CALL_HOLD` 처리기의 재확인이 이어 감(부록 B 300번) |
 // | 보류 중 보낸 알림(보류 알림 + "[위험 지속]" 알림) 전원 실패 | 119로 넘기지 않고 보류 마감을 `alert.call_hold_unreached_wait_sec` 뒤로 앞당김(부록 B 306번) |
-// | "[위험 지속] 확인 필요" 알림(`step` 2)   | 같은 사건의 이 알림 대상자 전원이 실패했을 때만 119(명세 v0.19 `[제안]`, 부록 B 277번). 누가 받았으면 넘기지 않음. 보류 중이면 위 두 줄을 따름 |
+// | "[위험 지속] 확인 필요" 알림(`step` 2)   | 같은 사건의 이 알림 대상자 전원이 실패했을 때만 119(명세 v0.19 `[제안]`, 부록 B 277번). 누가 받았으면 넘기지 않음. 보류 중이면 위 두 줄을 따름. 만든 지 `alert.stale_message_min` 넘었어도 아래 313번 예외로 이 판정을 먼저 봄 |
 // | 만든 지 `alert.stale_message_min` 넘은 단계 발송 | 넘기지 않음(`STALE_HELD`). 사건은 주기 점검의 늦어진 사건 규칙(#107)이 이어 감 |
 // |   예외: 119 보류 알림이면 위 311번 예외를 먼저 봄(부록 B 312번, #579) | 311번 조건을 모두 만족하면 119 접수 공통 함수(사유 `PUSH_FAILED`). 아니면 `STALE_HELD` |
 // |   단, 감지된 지 `alert.resume_limit_hour` 넘은 사건 | 311번 조건을 모두 만족하면 119 대신 F-ESC-08 4번(1·2차 담당자 `INCIDENT_NOT_RESUMED`, 운영 `INCIDENT_STALE_24H`, 사건마다 한 번). 결과는 `STALE_HELD` |
+// |   예외: "[위험 지속]" 알림이고 사건이 보류 중이 아닌 2차 진행 중, 다음 동작 없음(부록 B 313번, #583) | 277번 판정을 먼저 봄. 전원 실패면 119 접수 공통 함수(사유 `PUSH_FAILED`), 발송 중인 대상자가 있으면 `WAITING_OTHER_RECIPIENTS`, 누가 받았으면 `STALE_HELD` |
+// |   단, 감지된 지 `alert.resume_limit_hour` 넘은 사건 | 전원 실패면 119 대신 F-ESC-08 4번(위와 같음, 사건마다 한 번). 결과는 `STALE_HELD`. 누가 받았으면 그 알림 없이 `STALE_HELD` |
 // | 보호자·일반 알림의 `PUSH_SEND`           | 알림만 `FAILED`. 체인에 영향 없음                                    |
 // | `ESCALATION_TIMER`                       | 긴급 큐에 넣지 않고 같은 타이머 처리 함수(`runEscalationPhase`)를 DLQ 처리기에서 1번 실행. 실패하면 알리고 주기 점검에 맡김. 다시 오면 실행·알림 없이 지움(#522) |
 // | 그 밖(`INCIDENT_CLOSED`, `LIVE_ROOM_CLOSE`, `LINK_EXPIRE` 등) | 119 없음, 알림만                                    |
@@ -245,8 +247,17 @@ async function advanceHoldIfUnreached(
 }
 
 type ChainPushDecision =
-  /** `notResumed`: 이 처리가 F-ESC-08 4번 알림을 보낸 사건(부록 B 312번 한계, #579). 커밋한 뒤 운영에 `INCIDENT_STALE_24H`를 보냅니다. */
-  | { kind: "DONE"; reason: DlqHandledReason; claimed: boolean; notResumed?: Pick<IncidentRow, "id" | "traceId"> }
+  /**
+   * `notResumed`: 이 처리가 F-ESC-08 4번 알림을 보낸 사건(부록 B 312번 한계 #579, 313번 한계 #583). 커밋한 뒤 운영에 `INCIDENT_STALE_24H`를 보냅니다.
+   * `notResumedVia`: 운영 알림의 사유·구분 값. 없으면 312번(`LATE_HOLD_ALERTS`)입니다.
+   */
+  | {
+      kind: "DONE";
+      reason: DlqHandledReason;
+      claimed: boolean;
+      notResumed?: Pick<IncidentRow, "id" | "traceId">;
+      notResumedVia?: typeof LATE_HOLD_ALERTS_NOT_RESUMED | typeof LATE_DANGER_ALERTS_NOT_RESUMED;
+    }
   /**
    * 키를 남기지 않고 커밋함. 119 접수를 부른 뒤 키를 남깁니다.
    * `path`: 2차 담당자 발송 실패(`SECOND_STEP`, "[위험 지속]" 알림 전원 실패 포함) 또는 늦게 모두 실패한 보류 알림(`LATE_HOLD_ALERTS`, 부록 B 311번).
@@ -308,15 +319,86 @@ async function decideLateHoldAlert(
   return { kind: "DONE", reason: "STALE_HELD", claimed, notResumed: incident };
 }
 
-/** 부록 B 312번 한계로 잇지 않은 사건을 운영에 알립니다(`INCIDENT_STALE_24H`, F-ESC-08 4번). 커밋한 뒤 부릅니다. */
-async function sendNotResumedAlert(deps: Pick<DlqProcessorDeps, "sendOpsAlert">, incident: Pick<IncidentRow, "id" | "traceId">): Promise<void> {
+/** 부록 B 313번 한계로 F-ESC-08 4번 알림을 보낸 사건의 운영 알림 사유·구분 값(#583). 312번(`LATE_HOLD_ALERTS`)과 가립니다. */
+const LATE_DANGER_ALERTS_NOT_RESUMED = "LATE_DANGER_ALERTS";
+
+/**
+ * 늦은(만든 지 `alert.stale_message_min` 넘은) `step` 2 담당자 발송 실패가 "[위험 지속] 확인 필요" 알림이면, 늦은 메시지 규칙보다 부록 B 277번 판정을 먼저 봅니다(부록 B 313번, #583).
+ * 늦은 메시지 규칙(F-ESC-08 3번)이 막는 것은 재확인 없이 119로 가는 지름길인데, "[위험 지속]" 알림은 재확인을 거친 뒤에 보냅니다.
+ * 이 규칙이 없으면 다음 동작이 비어 있는 사건(주기 점검이 다시 잡지 않음)이 담당자 모르게 멈춥니다.
+ * - "[위험 지속]" 알림이 아니면 `null`: 부르는 쪽이 지금처럼 `STALE_HELD`로 끝냅니다.
+ * - 사건이 2차 진행 중(`NOTIFYING_2ND`)이고 다음 동작이 비어 있을 때만 봅니다. 119 보류 중이면(부록 B 300·306번) 이 사건에 해당하지 않고,
+ *   다음 동작이 있는 사건(새 재확인 등)은 주기 점검이 이어 가며, 닫혔거나 119로 넘어간 사건은 넘길 것이 없습니다. 모두 `null`입니다.
+ * - 판정은 늦지 않은 277번 경로와 같습니다: 이 알림의 실패를 먼저 `FAILED`로 남기고, 다른 대상자가 받았으면 `null`(지금처럼 `STALE_HELD`),
+ *   아직 발송 중(`QUEUED`)인 대상자가 있으면 `WAITING_OTHER_RECIPIENTS`(마지막 실패가 판정), 전원 실패면 277번 경로와 같은 `NEEDS_119`(`SECOND_STEP`)입니다.
+ * - 단, 전원 실패라도 사건이 감지된 지 `alert.resume_limit_hour`를 넘었으면 119 대신 F-ESC-08 4번(1·2차 담당자 `INCIDENT_NOT_RESUMED`, 커밋 뒤 운영 `INCIDENT_STALE_24H`)이고
+ *   결과는 `STALE_HELD`입니다. 사건 상태와 다음 동작은 바꾸지 않고, 이 사건의 `INCIDENT_NOT_RESUMED` 알림이 이미 있으면 보내지 않아 사건마다 한 번입니다(312번과 같은 방법).
+ * 부르는 쪽이 사건 행을 잠근 뒤 부르므로 DLQ 처리기 2대가 같은 사건의 "[위험 지속]" 알림 실패를 함께 처리해도 차례로 판정합니다.
+ */
+async function decideLateNotEligibleAlert(
+  ctx: OutboxContext,
+  deps: Pick<DlqProcessorDeps, "alert" | "logger">,
+  input: { message: Extract<QueueMessage, { type: "PUSH_SEND" }>; incident: typeof incidents.$inferSelect; now: Date },
+): Promise<ChainPushDecision | null> {
+  const { tx } = ctx;
+  const { message, incident, now } = input;
+  const { notificationId } = message.payload;
+  if (incident.status !== "NOTIFYING_2ND" || incident.timerPhase !== null) {
+    return null;
+  }
+  const group = await notEligibleAlertGroupOf(tx, incident.id, notificationId);
+  if (group === null) {
+    return null;
+  }
+  await markNotificationFailed(tx, { notificationId, reason: null });
+  const others = group.filter((id) => id !== notificationId);
+  const states = others.length === 0 ? [] : await tx.select({ status: notifications.status }).from(notifications).where(inArray(notifications.id, others));
+  if (states.some((row) => (RECEIVED_STATUSES as readonly string[]).includes(row.status))) {
+    return null;
+  }
+  if (states.some((row) => row.status === "QUEUED")) {
+    // 다른 대상자는 아직 재시도 중입니다. 마지막으로 DLQ에 오는 메시지가 판단합니다(사건 행을 잠가 차례로 봄).
+    return { kind: "DONE", reason: "WAITING_OTHER_RECIPIENTS", claimed: await claimKey(tx, message) };
+  }
+  if (!isOverResumeLimit(incident, now, deps.alert)) {
+    // 277번 경로와 같이 접수 함수가 보류 중인지 다시 보지 않습니다("[위험 지속]" 알림은 제외. 위에서 보류 중이 아님을 봄).
+    return { kind: "NEEDS_119", incidentId: incident.id, isRejectedInCallHold: false, path: "SECOND_STEP" };
+  }
+  await recordDlqResult(tx, notificationId, "STALE_HELD");
+  // 키를 먼저 남깁니다. 다른 처리기가 같은 메시지를 먼저 처리했으면(키가 이미 있음) 알리지 않습니다.
+  const claimed = await claimKey(tx, message);
+  if (!claimed) {
+    return { kind: "DONE", reason: "STALE_HELD", claimed };
+  }
+  const [already] = await tx
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(and(eq(notifications.incidentId, incident.id), eq(notifications.type, "INCIDENT_NOT_RESUMED")))
+    .limit(1);
+  if (already) {
+    return { kind: "DONE", reason: "STALE_HELD", claimed };
+  }
+  await notifyIncidentNotResumed(ctx, incident);
+  deps.logger.warn("DLQ: 24시간이 넘은 사건이라 늦게 모두 실패한 \"[위험 지속]\" 알림을 119로 넘기지 않고 잇지 않은 사건으로 알림", {
+    traceId: incident.traceId,
+    incidentId: incident.id,
+  });
+  return { kind: "DONE", reason: "STALE_HELD", claimed, notResumed: incident, notResumedVia: LATE_DANGER_ALERTS_NOT_RESUMED };
+}
+
+/** 부록 B 312·313번 한계로 잇지 않은 사건을 운영에 알립니다(`INCIDENT_STALE_24H`, F-ESC-08 4번). 커밋한 뒤 부릅니다. */
+async function sendNotResumedAlert(
+  deps: Pick<DlqProcessorDeps, "sendOpsAlert">,
+  incident: Pick<IncidentRow, "id" | "traceId">,
+  via: typeof LATE_HOLD_ALERTS_NOT_RESUMED | typeof LATE_DANGER_ALERTS_NOT_RESUMED = LATE_HOLD_ALERTS_NOT_RESUMED,
+): Promise<void> {
   await deps.sendOpsAlert({
     kind: "INCIDENT_STALE_24H",
     subjectId: incident.id,
     messageType: null,
     stage: 2,
-    reason: `NOT_RESUMED_${LATE_HOLD_ALERTS_NOT_RESUMED}`,
-    discriminator: LATE_HOLD_ALERTS_NOT_RESUMED,
+    reason: `NOT_RESUMED_${via}`,
+    discriminator: via,
     traceId: incident.traceId,
   });
 }
@@ -348,6 +430,11 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
       const late = step === 2 ? await decideLateHoldAlert(ctx, deps, { message, incident, now }) : null;
       if (late !== null) {
         return late;
+      }
+      // "[위험 지속]" 알림이면 부록 B 277번 판정을 먼저 봅니다(부록 B 313번, #583). 보류 알림이면 위에서 이미 봤고, 두 알림은 겹치지 않습니다.
+      const lateDanger = step === 2 ? await decideLateNotEligibleAlert(ctx, deps, { message, incident, now }) : null;
+      if (lateDanger !== null) {
+        return lateDanger;
       }
       // 오래된 발송 메시지만 보고 2차 전이나 119로 넘기지 않습니다(F-ESC-08 3번). 사건은 주기 점검이 늦어진 사건 규칙으로 이어 갑니다.
       await recordDlqResult(tx, notificationId, "STALE_HELD");
@@ -428,7 +515,7 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
     if (decision.notResumed) {
       // 이미 커밋됐습니다. 운영 알림이 실패해도 담당자 알림은 나갔으므로 다시 처리하지 않습니다(24시간 처리의 커밋 뒤 작업과 같음).
       try {
-        await sendNotResumedAlert(deps, decision.notResumed);
+        await sendNotResumedAlert(deps, decision.notResumed, decision.notResumedVia);
       } catch (error) {
         deps.logger.error("DLQ: 잇지 않은 사건의 운영 알림 실패", { traceId: message.traceId, incidentId: decision.notResumed.id, reason: error instanceof Error ? error.name : "UNKNOWN" });
       }
