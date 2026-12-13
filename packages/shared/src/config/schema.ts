@@ -97,6 +97,7 @@ const commonShape = {
     standing_torso_deg: z.number().int().min(1).max(90),
     standing_thigh_ratio: ratio,
     vote_window_sec: posNum,
+    min_landmark_confidence: z.number().gte(0).lte(1),
   }),
   alert: z.strictObject(alertShape),
   outbox: z.strictObject({
