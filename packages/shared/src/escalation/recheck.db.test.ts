@@ -933,6 +933,222 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         expect(handledReasons([...one.alerts, ...two.alerts])).toEqual(["STALE_HELD", "STALE_HELD"]);
       });
     });
+
+    describe('늦지 않은 "[위험 지속]" 알림 전원 실패의 적용 범위 (#589, 부록 B 314번, F-ESC-04 표)', () => {
+      const HOLD_TITLE = "119 신고 보류";
+      const notificationIdOf = (m: QueueMessage) => (m.type === "PUSH_SEND" ? m.payload.notificationId : "");
+      const outcomeOf = (o: Awaited<ReturnType<typeof processDlqMessage>>) => (o.kind === "HANDLED" ? o.reason : o.kind);
+      /** DLQ 처리기. `dlq-handler`의 `main.ts`처럼 접수 함수에 `onChanged`를 넘깁니다(#522). */
+      const dlqOf = (app: ReturnType<typeof worker>) => ({
+        db: env.db,
+        outbox: env.outbox,
+        sqs: { delete: async () => undefined },
+        alert: config.alert,
+        logger: logger(),
+        sendOpsAlert: async () => ({ status: "SENT" as const, attempts: 1 }),
+        report119: (outbox: typeof env.outbox, request: Parameters<typeof app.emergency.report>[1], hooks?: Pick<Parameters<typeof app.emergency.report>[1], "onChanged">) =>
+          app.emergency.report(outbox, { ...request, ...hooks }),
+      });
+      /** 제목에 `title`이 든 이 사건 알림의 발송 메시지(만든 지 얼마 안 됨: 늦은 메시지가 아님) */
+      const pushesOf = async (incidentId: string, title: string) => {
+        const ids = new Set((await notesOf(incidentId)).filter((n) => n.title.includes(title)).map((n) => n.id));
+        return (await queued(incidentId, "PUSH_SEND")).map((p) => p.message).filter((m) => m.type === "PUSH_SEND" && ids.has(m.payload.notificationId));
+      };
+      const dangerPushes = async (w: World) => {
+        const pushes = await pushesOf(w.incidentId, TITLE);
+        expect(pushes).toHaveLength(2);
+        return pushes;
+      };
+      /** 워커가 재시도를 다 써 알림을 `FAILED`로 남긴 모양(DLQ로 가기 직전). */
+      const markFailed = (messages: QueueMessage[]) =>
+        Promise.all(messages.map((m) => env.db.update(notifications).set({ status: "FAILED" }).where(eq(notifications.id, notificationIdOf(m)))));
+      const notEligibleOps = (app: ReturnType<typeof worker>) => app.opsTransport.sent.filter((s) => s.includes("AUTO_CALL_NOT_ELIGIBLE"));
+
+      /** 재확인이 "위험 지속인데 자동 신고 조건 미달"로 끝나 "[위험 지속]" 알림을 보낸 사건(다음 동작 비어 있음). */
+      async function notEligibleWorld(app: ReturnType<typeof worker>, options: { verification?: "OK" | "MISMATCH" } = {}) {
+        const w = await world({ score: config.fall.high_score_threshold - 1, ...options });
+        await notEligible(w, app);
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: null, timerDueAt: null });
+        return w;
+      }
+
+      /**
+       * "[위험 지속]" 알림을 보낸 뒤 다른 2차 담당자 발송 실패(DLQ 처리기와 같은 호출)가 점수 불일치로 119 보류에 넣고,
+       * 보류 5분이 끝나 재확인이 진행 중(`RECHECK`, 마감이 남음)인 사건입니다. 다음 동작이 있는 사건이 실제로 생기는 길입니다.
+       */
+      async function recheckingAfterHold(app: ReturnType<typeof worker>, options: { holdAlerts: "RECEIVED" | "FAILED" }) {
+        const w = await notEligibleWorld(app, { verification: "MISMATCH" });
+        expect(await app.emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "PUSH_FAILED", isRejectedInCallHold: true })).toMatchObject({ kind: "NO_CHANGE", reason: "HELD" });
+        expect(await incidentOf(w.incidentId)).toMatchObject({ timerPhase: "CALL_HOLD", callHoldReason: "MISMATCH" });
+        const holdPushes = await pushesOf(w.incidentId, HOLD_TITLE);
+        expect(holdPushes).toHaveLength(2);
+        if (options.holdAlerts === "RECEIVED") {
+          await env.db.update(notifications).set({ status: "SENT" }).where(eq(notifications.id, notificationIdOf(holdPushes[0]!)));
+        } else {
+          for (const push of holdPushes) {
+            expect(outcomeOf(await processDlqMessage(dlqOf(app), received(push)))).toBe("CALL_HELD");
+          }
+        }
+        const due = (await incidentOf(w.incidentId)).timerDueAt!.toISOString();
+        const holdTimer = (await timers(w.incidentId, "CALL_HOLD")).find((t) => t.message.type === "ESCALATION_TIMER" && t.message.payload.dueAt === due)!;
+        expect(await app.process(holdTimer.message)).toBe("PROCESSED");
+        await tick();
+        const rechecking = await incidentOf(w.incidentId);
+        expect(rechecking).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK", recheckResult: null });
+        expect(rechecking.timerDueAt!.getTime()).toBeGreaterThan(Date.now());
+        return { w, rechecking };
+      }
+
+      it('다음 동작이 RECHECK(마감이 남음)인 2차 진행 중 사건에서 "[위험 지속]" 알림이 늦지 않게 전원 실패해도 119 접수 기록이 없고(ALREADY_ADVANCED) 재확인이 그대로 이어진다', async () => {
+        const app = worker({ alert: NO_SYSTEM_CAP });
+        const { w, rechecking } = await recheckingAfterHold(app, { holdAlerts: "RECEIVED" });
+        const pushes = await dangerPushes(w);
+
+        // 전에는 마지막 실패가 진행 중인 재확인을 건너뛰고 119(PUSH_FAILED)로 넘겼습니다.
+        const outcomes = [];
+        for (const push of pushes) {
+          outcomes.push(outcomeOf(await processDlqMessage(dlqOf(app), received(push))));
+        }
+        expect(outcomes).toEqual(["WAITING_OTHER_RECIPIENTS", "ALREADY_ADVANCED"]);
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+        expect(app.mock119.sent).toHaveLength(0);
+        for (const push of pushes) {
+          expect((await notesOf(w.incidentId)).find((n) => n.id === notificationIdOf(push))).toMatchObject({ status: "FAILED" });
+        }
+        expect((await notesOf(w.incidentId)).find((n) => n.id === notificationIdOf(pushes[1]!))).toMatchObject({ dlqResult: "ALREADY_ADVANCED" });
+        // 사건은 재확인 중 그대로입니다(요청 번호·마감이 바뀌지 않음).
+        expect(await incidentOf(w.incidentId)).toMatchObject({
+          status: "NOTIFYING_2ND",
+          timerPhase: "RECHECK",
+          timerDueAt: rechecking.timerDueAt,
+          recheckRequestId: rechecking.recheckRequestId,
+          recheckResult: null,
+        });
+
+        // 재확인이 지금 규칙대로 이어집니다: 회복이면 119 없이 회복 확인 대기입니다.
+        await frames(w, 0, "SIT_OR_STAND");
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RECOVERY_PENDING" });
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+      });
+
+      it('할 일 6 순서: 범위 밖이라 119가 없던 사건의 재확인이 다시 조건 미달이면, 보류 알림을 받은 사람이 있을 때 119 없이 다음 동작이 비고 "[위험 지속]" 알림은 다시 가지 않는다', async () => {
+        const app = worker({ alert: NO_SYSTEM_CAP });
+        const { w } = await recheckingAfterHold(app, { holdAlerts: "RECEIVED" });
+        const pushes = await dangerPushes(w);
+        await markFailed(pushes);
+        for (const push of pushes) {
+          await processDlqMessage(dlqOf(app), received(push));
+        }
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+
+        await frames(w, 0, "LYING");
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        await tick();
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS", timerPhase: null, timerDueAt: null });
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+        // 사람마다 한 번이라 "[위험 지속]" 알림은 늘지 않고(앞의 두 건뿐), 운영 알림도 사건당 한 번 그대로입니다.
+        expect(await alertsOf(w.incidentId)).toHaveLength(2);
+        expect(notEligibleOps(app)).toHaveLength(1);
+        // 담당자 가운데 보류 알림을 받은 사람이 있어 사건을 아는 사람이 있습니다(검토 세션이 본 길).
+        expect((await notesOf(w.incidentId)).filter((n) => n.title.includes(HOLD_TITLE) && n.status === "SENT")).toHaveLength(1);
+      });
+
+      it("할 일 6 순서: 보류 알림까지 모두 실패한 사건은 이어 간 재확인이 조건 미달이어도 부록 B 307번으로 119(PUSH_FAILED)가 1건이다", async () => {
+        const app = worker({ alert: NO_SYSTEM_CAP });
+        const { w } = await recheckingAfterHold(app, { holdAlerts: "FAILED" });
+        const pushes = await dangerPushes(w);
+        await markFailed(pushes);
+        for (const push of pushes) {
+          expect(outcomeOf(await processDlqMessage(dlqOf(app), received(push)))).toBe("ALREADY_ADVANCED");
+        }
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+
+        await frames(w, 0, "LYING");
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        await tick();
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+        expect((await callsOf(w.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
+        expect(app.mock119.sent).toHaveLength(1);
+      });
+
+      it("할 일 6 순서: 시스템 전체 상한으로 미룬(CAP_DEFERRED) 사건은 범위 밖이라 119가 없고, 다시 한 재확인이 조건 미달이면 다음 동작 없이 멈춘다(PR 확인 항목)", async () => {
+        // 다른 시험의 접수 기록을 10분 밖으로 옮기고 다른 대상자의 자동 신고를 상한만큼 둡니다(시험 DB에서만).
+        await env.db.execute(sql`UPDATE emergency_calls SET created_at = created_at - interval '11 minutes'`);
+        const others = await world();
+        await seedCalls(others.recipientId, config.alert.system_call_max_count);
+        const app = worker();
+        const w = await notEligibleWorld(app);
+        // 다른 2차 담당자 발송 실패(DLQ 처리기와 같은 호출)가 전체 상한에 걸려 미뤄집니다.
+        await app.emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "PUSH_FAILED", isRejectedInCallHold: true });
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CAP_DEFERRED", callHoldReason: null });
+
+        const pushes = await dangerPushes(w);
+        await markFailed(pushes);
+        for (const push of pushes) {
+          expect(outcomeOf(await processDlqMessage(dlqOf(app), received(push)))).toBe("ALREADY_ADVANCED");
+        }
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+
+        // 상한이 풀린 뒤 주기 점검이 미룬 사건을 재확인부터 다시 하고, 재확인이 다시 조건 미달입니다.
+        await env.db.execute(sql`UPDATE emergency_calls SET created_at = created_at - interval '11 minutes'`);
+        const result = await env.outbox.transaction((ctx) => runEscalationPhase(ctx, app.registry, { incidentId: w.incidentId }));
+        expect(result).toMatchObject({ kind: "ADVANCED", phase: "CAP_DEFERRED" });
+        if (result.kind === "ADVANCED") {
+          await result.afterCommit?.();
+        }
+        await tick();
+        await frames(w, 0, "LYING");
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        await tick();
+        // 지금 동작: 119도 새 "[위험 지속]" 알림도 없이 다음 동작이 빕니다. 담당자는 "[위험 지속]" 알림을 하나도 받지 못했고,
+        // 운영 알림(AUTO_CALL_NOT_ELIGIBLE)은 사건당 한 번이라 다시 가지 않습니다. 고치지 않고 PR 본문 "확인이 필요한 점"에 올립니다.
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS", timerPhase: null, timerDueAt: null });
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+        expect(await alertsOf(w.incidentId)).toHaveLength(2);
+        expect((await alertsOf(w.incidentId)).every((n) => n.status === "FAILED")).toBe(true);
+        expect(notEligibleOps(app)).toHaveLength(1);
+      });
+
+      it('다음 동작이 비어 있는 2차 진행 중 사건은 지금처럼 발송 중인 대상자가 있으면 WAITING_OTHER_RECIPIENTS, 누가 받았으면 0건, 전원 실패면 119 1건이다', async () => {
+        const app = worker({ alert: NO_SYSTEM_CAP });
+
+        const received1 = await notEligibleWorld(app);
+        const [mine1, theirs1] = await dangerPushes(received1);
+        await env.db.update(notifications).set({ status: "SENT" }).where(eq(notifications.id, notificationIdOf(theirs1!)));
+        expect(outcomeOf(await processDlqMessage(dlqOf(app), received(mine1!)))).toBe("OTHER_RECIPIENT_RECEIVED");
+        expect(await callsOf(received1.incidentId)).toHaveLength(0);
+        expect(await incidentOf(received1.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: null });
+
+        const failed = await notEligibleWorld(app);
+        const [first, last] = await dangerPushes(failed);
+        expect(outcomeOf(await processDlqMessage(dlqOf(app), received(first!)))).toBe("WAITING_OTHER_RECIPIENTS");
+        expect(await callsOf(failed.incidentId)).toHaveLength(0);
+        expect(outcomeOf(await processDlqMessage(dlqOf(app), received(last!)))).toBe("ESCALATED_119");
+        expect(await incidentOf(failed.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+        expect((await callsOf(failed.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
+      });
+
+      it('마지막 "[위험 지속]" 알림 실패 두 건을 DLQ 처리기 2대가 동시에 처리하면, 범위 안 사건은 119 접수가 1건이고 범위 밖(재확인 중) 사건은 0건이다', async () => {
+        const app = worker({ alert: NO_SYSTEM_CAP });
+
+        const inScope = await notEligibleWorld(app);
+        const inPushes = await dangerPushes(inScope);
+        await markFailed(inPushes);
+        const inOutcomes = await Promise.all([...inPushes, inPushes[1]!].map((p) => processDlqMessage(dlqOf(app), received(p))));
+        expect(inOutcomes.map(outcomeOf).filter((r) => r === "ESCALATED_119")).toHaveLength(1);
+        expect((await callsOf(inScope.incidentId)).map((c) => c.trigger)).toEqual(["PUSH_FAILED"]);
+
+        const { w: outOfScope } = await recheckingAfterHold(app, { holdAlerts: "RECEIVED" });
+        const outPushes = await dangerPushes(outOfScope);
+        await markFailed(outPushes);
+        const outOutcomes = await Promise.all([...outPushes, outPushes[1]!].map((p) => processDlqMessage(dlqOf(app), received(p))));
+        expect(outOutcomes.map(outcomeOf).filter((r) => r === "ESCALATED_119")).toHaveLength(0);
+        expect(await callsOf(outOfScope.incidentId)).toHaveLength(0);
+        expect(await incidentOf(outOfScope.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK" });
+        expect(app.mock119.sent).toHaveLength(1);
+      });
+    });
   });
 
   describe("119 보류 (할 일 4·5, 완료 조건 4)", () => {
