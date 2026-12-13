@@ -52,6 +52,7 @@ const alertShape = {
   unobserved_check_interval_sec: posInt,
   unobserved_frame_gap_sec: posInt,
   call_hold_wait_min: posInt,
+  call_hold_unreached_wait_sec: posInt,
   emergency_call_max_per_day: posInt,
   system_call_window_min: posInt,
   system_call_max_count: posInt,

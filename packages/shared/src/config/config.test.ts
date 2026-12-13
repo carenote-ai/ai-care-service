@@ -210,6 +210,23 @@ describe("자세 분류의 관절 신뢰도 기준 (#540, F-DET-01)", () => {
   });
 });
 
+describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 (#553, F-ESC-04)", () => {
+  const key = "common.alert.call_hold_unreached_wait_sec";
+
+  it("설정 파일의 값이 60이다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).alert.call_hold_unreached_wait_sec).toBe(60);
+    }
+  });
+
+  it("키가 없거나 0 이하이거나 정수가 아니거나 숫자가 아니면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.alert.call_hold_unreached_wait_sec; }))).toContain(key);
+    for (const value of [0, -1, 1.5, "60", null, true, Number.NaN]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.alert.call_hold_unreached_wait_sec = value; })), String(value)).toContain(key);
+    }
+  });
+});
+
 describe("지운 키와 확정값", () => {
   const keys = new Set(flatten(loadConfig()).keys());
 
