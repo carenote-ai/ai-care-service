@@ -25,6 +25,7 @@ import { markDeviceConnected } from "../realtime/presence.js";
 import { createMemoryRedisHub, type RedisLike } from "../realtime/redis.js";
 import { recordFrameForJudgment } from "../realtime/skeleton-store.js";
 import { createCallCapGate, type CallCapConfig } from "./call-gate.js";
+import { processDlqMessage } from "./dlq.js";
 import { createEscalationPhaseRegistry, runEscalationPhase } from "./phase-registry.js";
 import { beginRecheck, createRecheckRequester } from "./recheck.js";
 import { createRecheckHandlers } from "./recheck-handlers.js";
@@ -746,6 +747,62 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       await frames(w, 0, "LYING");
       await app.process(await lastTimer(w.incidentId, "RECHECK"));
       expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null });
+    });
+
+    it("보류 중 보류 알림이 1·2차 모두 발송 실패하면(DLQ 처리기) 5분이 아니라 call_hold_unreached_wait_sec 뒤에 재확인하고, 위험 지속이면 119가 나간다. 원래 5분 타이머는 버려진다 (부록 B 306번)", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      await startRecheck(w, app);
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      const held = await incidentOf(w.incidentId);
+      expect(held).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CALL_HOLD" });
+      const [originalTimer] = await timers(w.incidentId, "CALL_HOLD");
+
+      const holdIds = new Set((await notesOf(w.incidentId)).filter((n) => n.title.includes("119 신고 보류")).map((n) => n.id));
+      const holdPushes = (await queued(w.incidentId, "PUSH_SEND")).filter((p) => p.message.type === "PUSH_SEND" && holdIds.has(p.message.payload.notificationId));
+      expect(holdPushes).toHaveLength(2);
+      const opsAlerts: string[] = [];
+      for (const push of holdPushes) {
+        const outcome = await processDlqMessage(
+          {
+            db: env.db,
+            outbox: env.outbox,
+            sqs: { delete: async () => undefined, send: async () => undefined },
+            alert: config.alert,
+            logger: logger(),
+            sendOpsAlert: async (input) => {
+              opsAlerts.push(input.reason ?? "");
+              return { status: "SENT", attempts: 1 };
+            },
+            report119: (outbox, request) => app.emergency.report(outbox, request),
+          },
+          received(push.message),
+        );
+        expect(outcome).toEqual({ kind: "HANDLED", reason: "CALL_HELD" });
+      }
+      expect(opsAlerts).toEqual(["CALL_HELD", "CALL_HELD"]);
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      const advanced = await incidentOf(w.incidentId);
+      expect(advanced).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CALL_HOLD" });
+      expect(advanced.timerDueAt!.getTime()).toBeLessThan(held.timerDueAt!.getTime());
+      expect(advanced.timerDueAt!.getTime() - Date.now()).toBeLessThanOrEqual(config.alert.call_hold_unreached_wait_sec * 1000 + 5_000);
+      const advancedTimer = (await timers(w.incidentId, "CALL_HOLD")).at(-1)!;
+      expect(advancedTimer.delaySec).toBe(config.alert.call_hold_unreached_wait_sec);
+
+      // 원래 5분 타이머가 와도 마감이 달라 지난 타이머로 버려집니다.
+      expect(await app.process(originalTimer!.message)).not.toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ timerPhase: "CALL_HOLD", timerDueAt: advanced.timerDueAt });
+
+      // 앞당긴 타이머 → 재확인 → 위험 지속 → 119(다시 보류하지 않음)
+      expect(await app.process(advancedTimer.message)).toBe("PROCESSED");
+      await tick();
+      expect(await incidentOf(w.incidentId)).toMatchObject({ timerPhase: "RECHECK", recheckResult: null });
+      await frames(w, 0, "LYING");
+      expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119" });
+      expect(await callsOf(w.incidentId)).toHaveLength(1);
+      expect(app.mock119.sent).toHaveLength(1);
     });
 
     it("보류 중에 조치하면 보류 타이머는 아무것도 하지 않는다", async () => {

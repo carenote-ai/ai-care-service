@@ -15,7 +15,7 @@ export {
   type PhaseHandlerResult,
   type TimerRef,
 } from "./phase-registry.js";
-export { countRecipientCallsToday, countSystemCallsInWindow, createCallCapGate, type CallCapConfig, type CallCapGateDeps } from "./call-gate.js";
+export { CALL_HOLD_ALERT_NOTIFICATIONS_KEY, countRecipientCallsToday, countSystemCallsInWindow, createCallCapGate, type CallCapConfig, type CallCapGateDeps } from "./call-gate.js";
 export { findAlertAssignees, findLinkedGuardians, requestFirstStep, type FirstStepInput } from "./first-step.js";
 export { notifyReassignedAssignees, type AssignmentChange } from "./reassignment.js";
 export {
