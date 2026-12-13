@@ -11,7 +11,15 @@ import { parseQueueMessage } from "../queue/consumer.js";
 import type { DbExecutor, Outbox, OutboxContext } from "../queue/outbox.js";
 import type { ReceivedMessage, SqsGateway } from "../queue/sqs.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
-import { callHoldsOf, failedAlertsSinceHoldOf, NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY, type CallHoldRecord } from "./call-hold-unreached.js";
+import { CALL_HOLD_UNREACHED_REASON } from "./call-gate.js";
+import {
+  callHoldsOf,
+  failedAlertsSinceHoldOf,
+  holdEndedAtOf,
+  isLateHoldAlertsUnreached,
+  NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY,
+  type CallHoldRecord,
+} from "./call-hold-unreached.js";
 import { escalateToSecond } from "./step-timeout.js";
 import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 
@@ -23,6 +31,8 @@ import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 // | 1차 담당자 `PUSH_SEND`(`step` 1)         | 2차로 넘김(`escalateToSecond`). 2차 알림·타이머는 같은 트랜잭션의 아웃박스로 긴급 큐에 바로 넣음 |
 // | 2차 담당자 `PUSH_SEND`(`step` 2)         | 119(모의) 접수 공통 함수(사유 `PUSH_FAILED`). 점수 불일치·상한은 접수 함수의 게이트가 보류 |
 // | 119 보류 알림(`step` 2). 보류 중이든 끝난 뒤든 | 119로 넘기지 않음. 119로 갈지는 보류 뒤의 재확인이 정함. 사건 이력 `CALL_HOLD`의 알림 행 ID로 가림(부록 B 305번) |
+// |   예외: 보류 끝 재확인이 조건 미달로 끝난 뒤 보류 알림과 "[위험 지속]" 알림(보류 전 포함)이 모두 실패 | 119 접수 공통 함수(사유 `PUSH_FAILED`, 부록 B 311번, #566) |
+// | 보류를 거친 사건에서 보류 끝(보류 끝 재확인 시작) 전에 만든 일반 2차 알림. 보류가 끝난 뒤 처리 | 119로 넘기지 않음. 보류 끝의 재확인이 정함. 알림을 만든 시각과 보류 끝 이력의 시각으로 가림(부록 B 309번, #566) |
 // | 사건이 119 보류(`CALL_HOLD`)일 때 온 그 밖의 `step` 2 담당자 발송 | 119로 넘기지 않음. 보류가 끝나면 `CALL_HOLD` 처리기의 재확인이 이어 감(부록 B 300번) |
 // | 보류 중 보낸 알림(보류 알림 + "[위험 지속]" 알림) 전원 실패 | 119로 넘기지 않고 보류 마감을 `alert.call_hold_unreached_wait_sec` 뒤로 앞당김(부록 B 306번) |
 // | "[위험 지속] 확인 필요" 알림(`step` 2)   | 같은 사건의 이 알림 대상자 전원이 실패했을 때만 119. 누가 받았으면 넘기지 않음. 보류 중이면 위 두 줄을 따름 |
@@ -189,7 +199,7 @@ async function advanceHoldIfUnreached(
   await recordIncidentEvent(tx, {
     incidentId: incident.id,
     kind: "STEP_CHANGED",
-    detail: { reason: "CALL_HOLD_UNREACHED", step: 2, fromPhase: "CALL_HOLD", toPhase: "CALL_HOLD", waitSec, failedNotificationCount: sent.length },
+    detail: { reason: CALL_HOLD_UNREACHED_REASON, step: 2, fromPhase: "CALL_HOLD", toPhase: "CALL_HOLD", waitSec, failedNotificationCount: sent.length },
     occurredAt: now,
   });
   // 처음 등록한 5분 타이머(`seq` 0)와 중복 방지 키가 겹치지 않게 `seq` 1로 넣습니다. 앞당기기는 보류마다 한 번입니다(위 조건부 업데이트).
@@ -200,8 +210,11 @@ async function advanceHoldIfUnreached(
 
 type ChainPushDecision =
   | { kind: "DONE"; reason: DlqHandledReason; claimed: boolean }
-  /** 키를 남기지 않고 커밋함. 119 접수를 부른 뒤 키를 남깁니다. */
-  | { kind: "NEEDS_119"; incidentId: string; isRejectedInCallHold: boolean };
+  /**
+   * 키를 남기지 않고 커밋함. 119 접수를 부른 뒤 키를 남깁니다.
+   * `path`: 2차 담당자 발송 실패(`SECOND_STEP`, "[위험 지속]" 알림 전원 실패 포함) 또는 늦게 모두 실패한 보류 알림(`LATE_HOLD_ALERTS`, 부록 B 311번).
+   */
+  | { kind: "NEEDS_119"; incidentId: string; isRejectedInCallHold: boolean; path: "SECOND_STEP" | "LATE_HOLD_ALERTS" };
 
 /** 단계 발송 실패(1차·2차 담당자). */
 async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMessage, { type: "PUSH_SEND" }>, step: Step): Promise<DlqOutcome> {
@@ -211,7 +224,11 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
     if (await isClaimed(tx, message)) {
       return { kind: "DUPLICATE" };
     }
-    const [notification] = await tx.select({ incidentId: notifications.incidentId }).from(notifications).where(eq(notifications.id, notificationId)).limit(1);
+    const [notification] = await tx
+      .select({ incidentId: notifications.incidentId, createdAt: notifications.createdAt })
+      .from(notifications)
+      .where(eq(notifications.id, notificationId))
+      .limit(1);
     const incidentId = message.incidentId ?? notification?.incidentId ?? null;
     if (!notification || incidentId === null) {
       return { kind: "DONE", reason: "ALREADY_ADVANCED", claimed: await claimKey(tx, message) };
@@ -250,8 +267,29 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
       // 보류가 끝난 뒤 처리된 보류 알림의 발송 실패도 119 전환의 근거가 아닙니다. 119로 갈지는 보류 뒤의 재확인이 정합니다(부록 B 305번).
       // 사건의 다음 동작(`RECHECK`, 비어 있음 등)은 보지 않고 사건 이력의 알림 행 ID로 가립니다.
       // #546 배포 전에 들어간 보류는 이력에 알림 행 ID가 없어, 그런 보류가 있던 사건의 `step` 2 담당자 발송 실패("[위험 지속]" 알림 제외)는 보류 알림으로 봅니다([제안]).
+      if (isHoldAlert) {
+        // 예외(부록 B 311번, #566): 보류 끝 재확인이 "위험 지속인데 자동 신고 조건 미달"로 끝난 뒤, 이 실패로 보류 알림과 이 사건의 "[위험 지속]" 알림
+        // (보류 전에 만든 것 포함)이 모두 실패했으면 아무도 사건을 모르는 채 멈추므로 307번대로 119로 넘깁니다. 판정에 이 알림의 실패를 넣으려고 먼저 `FAILED`로 남깁니다.
+        // 사건 행을 잠근 뒤 보므로, 다른 보류 알림의 실패나 보류 끝 재확인 처리기(같은 행을 잠금)와 차례로 판정합니다.
+        await markNotificationFailed(tx, { notificationId, reason: null });
+        if (await isLateHoldAlertsUnreached(tx, { incident, holds })) {
+          return { kind: "NEEDS_119", incidentId: incident.id, isRejectedInCallHold: true, path: "LATE_HOLD_ALERTS" };
+        }
+      }
       await recordDlqResult(tx, notificationId, "ALREADY_ADVANCED");
       return { kind: "DONE", reason: "CALL_HELD", claimed: await claimKey(tx, message) };
+    }
+    if (group === null && holds.length > 0 && incident.status === "NOTIFYING_2ND") {
+      // 보류를 거친 사건(부록 B 309번, #566): 보류 끝의 재확인을 시작하기 전에 만든 일반 2차 알림의 발송 실패를 보류가 끝난 뒤 처리하면
+      // 바로 119로 넘기지 않습니다. 새 재확인을 따로 시작하지 않고 보류 끝의 재확인이 정합니다(진행 중이면 그 결과, 판정이 났으면 그 처리 그대로. [제안]).
+      // 가르는 방법: 알림 행을 만든 시각(`created_at`)이 보류 끝 이력(`CALL_HOLD` → `RECHECK`)의 시각보다 이르면 보류 끝 전에 만든 알림입니다.
+      // 보류가 끝난 뒤에 만든 2차 알림(재확인이 판정한 뒤 복구하며 다시 보낸 알림 등)은 그 뒤에 만들어져 지금 규칙(바로 119)을 따릅니다.
+      const holdEndedAt = await holdEndedAtOf(tx, incident.id);
+      if (holdEndedAt !== null && notification.createdAt < holdEndedAt) {
+        await markNotificationFailed(tx, { notificationId, reason: null });
+        await recordDlqResult(tx, notificationId, "ALREADY_ADVANCED");
+        return { kind: "DONE", reason: "CALL_HELD", claimed: await claimKey(tx, message) };
+      }
     }
     if (group !== null) {
       // "[위험 지속] 확인 필요" 동시 알림: 대상자 전원이 실패했을 때만 119입니다(F-ESC-04 표, 부록 B 277번).
@@ -270,7 +308,7 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
     // 119는 접수 공통 함수의 트랜잭션에서 바꿉니다. 여기서는 키를 남기지 않고 끝냅니다.
     await markNotificationFailed(tx, { notificationId, reason: null });
     // 부르기 전에 다른 발송 실패가 사건을 먼저 보류에 넣을 수 있어, 접수 함수도 사건을 잠근 뒤 보류 중인지 다시 봅니다("[위험 지속]" 알림은 제외).
-    return { kind: "NEEDS_119", incidentId: incident.id, isRejectedInCallHold: group === null };
+    return { kind: "NEEDS_119", incidentId: incident.id, isRejectedInCallHold: group === null, path: "SECOND_STEP" };
   });
 
   if (decision.kind === "DUPLICATE") {
@@ -297,11 +335,16 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
   if (!claimed) {
     return { kind: "DUPLICATE" };
   }
-  deps.logger.info("DLQ: 2차 담당자 발송 실패로 119 접수 공통 함수를 부름", {
-    traceId: message.traceId,
-    incidentId: decision.incidentId,
-    result: result.kind === "NO_CHANGE" ? result.reason : result.kind,
-  });
+  deps.logger.info(
+    decision.path === "LATE_HOLD_ALERTS"
+      ? "DLQ: 보류 끝 재확인 뒤 보류 알림과 \"[위험 지속]\" 알림이 모두 실패해 119 접수 공통 함수를 부름"
+      : "DLQ: 2차 담당자 발송 실패로 119 접수 공통 함수를 부름",
+    {
+      traceId: message.traceId,
+      incidentId: decision.incidentId,
+      result: result.kind === "NO_CHANGE" ? result.reason : result.kind,
+    },
+  );
   const reason: DlqHandledReason = !isChanged ? "ALREADY_ADVANCED" : result.kind === "NO_CHANGE" ? "CALL_HELD" : "ESCALATED_119";
   return { kind: "HANDLED", reason };
 }
