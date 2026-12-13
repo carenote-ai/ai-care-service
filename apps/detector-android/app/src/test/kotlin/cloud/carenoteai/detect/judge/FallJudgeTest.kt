@@ -207,6 +207,24 @@ class FallJudgeTest {
     }
 
     @Test
+    fun `한쪽만 보이다 넘어지며 바로 반대쪽만 보여도 낙상을 잡는다`() {
+        listOf(15.0, 5.0).forEach { fps ->
+            listOf(leftSide to rightSide, rightSide to leftSide).forEach { (before, after) ->
+                val result = judge(
+                    scene(fps) {
+                        hold(Doll.STANDING, 12.0, confidence = hide(before))
+                        move(Doll.STANDING.mix(Doll.FLOOR, 0.5), 0.3, confidence = hide(before))
+                        move(Doll.FLOOR, 0.3, confidence = hide(after))
+                        hold(Doll.FLOOR, 60.0, confidence = hide(after))
+                    },
+                )
+                assertEquals("fps=$fps", 1, result.falls.size)
+                assertWaited(30.0..32.0, result.falls.single())
+            }
+        }
+    }
+
+    @Test
     fun `한쪽이 가려진 채 앉거나 침대에 누우면 낙상이 아니다`() {
         listOf(leftSide, rightSide).forEach { hidden ->
             assertNoFall("앉으며 가려짐", 0) { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 0.8, confidence = hide(hidden)); hold(Doll.CHAIR, 60.0, confidence = hide(hidden)) }

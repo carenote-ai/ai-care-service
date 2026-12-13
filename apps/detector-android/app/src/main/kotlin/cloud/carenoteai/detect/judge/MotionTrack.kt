@@ -37,8 +37,8 @@ internal class MotionTrack(private val rules: DetectionRules) {
     private val samples = ArrayDeque<Sample>()
 
     fun add(atMs: Long, body: BodyMeasure, posture: Posture, bodyLength: Double) {
-        val hipY = follow(0.0, { it.hipY }) { body.hip.shiftFrom(it.hip)?.y }
-        val torsoDeg = follow(body.torsoDeg, { it.torsoDeg }) { body.torsoDegChangeFrom(it) }
+        val hipY = follow(0.0, { it.hipY }, { body.hip.shiftFrom(it.hip)?.y }, { body.hip.anyPoint().y - it.hip.anyPoint().y })
+        val torsoDeg = follow(body.torsoDeg, { it.torsoDeg }, { body.torsoDegChangeFrom(it) }, { body.torsoDeg - it.torsoDeg })
         val dropSpeed = hipYAt(atMs - hipWindowMs, atMs, hipY)
             ?.let { (hipY - it) / bodyLength / rules.hipDropWindowSec }
             ?: 0.0
@@ -49,10 +49,15 @@ internal class MotionTrack(private val rules: DetectionRules) {
         }
     }
 
-    /** 같은 점을 견줄 수 있는 가장 가까운 앞 표본에서 이어 갑니다. 그런 표본이 없으면 움직임을 알 수 없으므로 바로 앞 값을 그대로 둡니다. */
-    private fun follow(first: Double, value: (Sample) -> Double, change: (BodyMeasure) -> Double?): Double {
+    /**
+     * 같은 점을 견줄 수 있는 가장 가까운 앞 표본에서 이어 갑니다.
+     * 그런 표본이 없으면(왼쪽만 보이다 넘어지며 바로 오른쪽만 보임) 바로 앞 표본과 서로 다른 쪽 점으로 견줍니다([crossChange]).
+     * 좌우 몸통 선은 거의 평행하고 좌우 엉덩이 높이 차이는 엉덩이 너비 안이라, 쪽이 바뀌는 것만으로 낙상 기준(60°, 신체 길이의 0.3)에 닿지는 않습니다.
+     */
+    private fun follow(first: Double, value: (Sample) -> Double, change: (BodyMeasure) -> Double?, crossChange: (BodyMeasure) -> Double): Double {
         val last = samples.lastOrNull() ?: return first
-        return samples.asReversed().firstNotNullOfOrNull { sample -> change(sample.body)?.let { value(sample) + it } } ?: value(last)
+        return samples.asReversed().firstNotNullOfOrNull { sample -> change(sample.body)?.let { value(sample) + it } }
+            ?: (value(last) + crossChange(last.body))
     }
 
     /**

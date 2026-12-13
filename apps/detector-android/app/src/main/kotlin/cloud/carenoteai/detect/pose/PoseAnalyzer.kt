@@ -32,6 +32,7 @@ class PoseAnalyzer(
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setResultListener { result, input ->
                 val person = result.landmarks().firstOrNull().orEmpty()
+                warnIfVisibilityMissing(person.isNotEmpty() && person.any { !it.visibility().isPresent })
                 onPose(
                     PoseFrame(
                         landmarks = person.map { Landmark(it.x(), it.y(), it.visibility().orElse(0f)) },
@@ -44,6 +45,20 @@ class PoseAnalyzer(
             .setErrorListener { e -> Log.w(TAG, "자세 추정 실패: ${e.javaClass.simpleName}") }
             .build(),
     )
+
+    private var isVisibilityMissing = false
+
+    /**
+     * 신뢰도(visibility)가 비어 있으면 0으로 읽혀 자세가 `UNKNOWN`이 되고 낙상을 판정하지 못합니다.
+     * 조용히 꺼지지 않게, 비기 시작할 때와 다시 채워질 때 한 번씩 남깁니다(좌표는 남기지 않음). heartbeat에 싣는 것은 #118입니다.
+     */
+    private fun warnIfVisibilityMissing(isMissing: Boolean) {
+        if (isMissing == isVisibilityMissing) {
+            return
+        }
+        isVisibilityMissing = isMissing
+        if (isMissing) Log.w(TAG, "관절 신뢰도 값이 없습니다. 자세를 판정하지 못합니다.") else Log.i(TAG, "관절 신뢰도 값이 다시 들어옵니다.")
+    }
 
     override fun analyze(image: ImageProxy) {
         image.use {

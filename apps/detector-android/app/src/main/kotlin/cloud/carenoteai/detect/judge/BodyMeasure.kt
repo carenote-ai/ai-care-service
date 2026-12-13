@@ -75,6 +75,9 @@ data class SidePair(val left: Point?, val right: Point?) {
         if (a != null && b != null) Point(b.x - a.x, b.y - a.y) else null
     }
 
+    /** 보이는 점 하나(가운데 → 왼쪽 → 오른쪽). 적어도 한쪽은 보이는 관절에만 씁니다. */
+    fun anyPoint(): Point = requireNotNull(SideRef.entries.firstNotNullOfOrNull { at(it) }) { "보이는 쪽이 없습니다." }
+
     /** 아직 모르는 쪽만 [other]에서 채웁니다. */
     fun fillFrom(other: SidePair): SidePair = SidePair(left ?: other.left, right ?: other.right)
 }
