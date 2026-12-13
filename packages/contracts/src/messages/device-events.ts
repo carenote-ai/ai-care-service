@@ -23,12 +23,26 @@ export const FallFeatures = z.looseObject({
 });
 export type FallFeatures = z.infer<typeof FallFeatures>;
 
+/**
+ * 감지 앱의 섀도 낙상 모델 결과 (명세 F-DET-02, 부록 B 319번).
+ * 기록용입니다. 경보, 의심 점수(`score`), 119, 서버 재계산에 쓰지 않습니다.
+ */
+export const ShadowModelResult = z.looseObject({
+  /** 모델 파일 SHA-256의 앞 12자. 앱에 모델이 없으면 `null`. */
+  version: z.string().min(1).max(64).nullable(),
+  /** 모델이 낸 낙상 점수 0~1. 점수를 못 냈으면 `null`. */
+  score: z.number().min(0).max(1).nullable(),
+});
+export type ShadowModelResult = z.infer<typeof ShadowModelResult>;
+
 export const FallDetectedPayload = z.looseObject({
   /** 감지 폰이 낙상을 확정한 자기 시각. 서버는 `sentAt`과의 차이로 늦음을 셉니다. */
   confirmedAt: DateTime,
   score: z.number().min(0).max(100),
   features: FallFeatures,
   clip: SkeletonClip,
+  /** 형식이 어긋나면 이 필드만 버립니다. 기록용 값 때문에 낙상 이벤트를 거부하지 않습니다. */
+  shadowModel: ShadowModelResult.optional().catch(undefined),
 });
 export type FallDetectedPayload = z.infer<typeof FallDetectedPayload>;
 
