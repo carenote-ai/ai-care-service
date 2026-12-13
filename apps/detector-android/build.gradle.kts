@@ -1,0 +1,14 @@
+// 빌드 때 config/detection.yaml을 읽으려고 YAML 해석기를 빌드 스크립트에 둡니다(app/build.gradle.kts의 기본 설정 자원 생성).
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath("org.yaml:snakeyaml:2.5")
+    }
+}
+
+plugins {
+    // 담당자 앱(apps/care-app/android)과 같은 AGP. AGP 9는 Kotlin 지원이 들어 있어 Kotlin 플러그인을 따로 두지 않습니다.
+    id("com.android.application") version "9.4.1" apply false
+}

@@ -5,6 +5,8 @@ import type {
   DeviceRegistrationCodeCreateRequest,
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
+  DeviceRegistrationRequest,
+  DeviceRegistrationResponse,
   DeviceRevocationResponse,
   DeviceUpdateRequest,
   Role,
@@ -12,11 +14,19 @@ import type {
 import { appErrorOf, createAuditLog, decodeCursor, encodeCursor, notFound, type DetectionConfig, type Logger } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { evaluateDeviceStatus } from "@ai-care/shared/devices";
+import { randomUUID } from "node:crypto";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import * as repo from "./device-management.repository.js";
-import { generateDeviceRegistrationCode, hashDeviceRegistrationCode, registrationCodeStatusOf } from "./registration-code.js";
+import { signDeviceToken } from "./device-token.js";
+import {
+  consumeDeviceRegistrationCode,
+  generateDeviceRegistrationCode,
+  hashDeviceRegistrationCode,
+  registrationCodeStatusOf,
+  verifyDeviceRegistrationCode,
+} from "./registration-code.js";
 
 // 기기 등록 코드(QR) 발급·상태 조회, 기기 목록, 위치 라벨 수정, 토큰 폐기 (명세 02 F-DEV-01·05, 06장 2-3, 이슈 #94).
 // - 역할 확인은 라우터가 하고, 이 서비스가 한 번 더 합니다(관리자 전용 동작, 배정 확인 `assertRecipientAccess`). 화면에서 버튼만 숨기지 않습니다.
@@ -27,6 +37,8 @@ import { generateDeviceRegistrationCode, hashDeviceRegistrationCode, registratio
 
 export interface DeviceManagementDeps {
   db: NodePgDatabase<typeof schema>;
+  /** 등록 교환(`POST /devices`)이 기기 토큰을 서명하는 키(`AUTH_JWT_SECRET`). 기기 인증(`createDeviceTokenVerifier`)과 같은 키입니다. */
+  jwtSecret: string;
   config: DetectionConfig;
   logger: Logger;
   /**
@@ -177,6 +189,55 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       const rows = await repo.listAllDevices(db, { cursor: cursorOf(query), limit: query.limit });
       const now = await repo.dbNow(db);
       return pageOf(rows, query.limit, (row) => ({ ...itemOf(row, now), recipientCode: row.recipientCode, recipientName: row.recipientName }));
+    },
+
+    /**
+     * `POST /devices` (인증 없음, 등록 코드) — 감지 폰이 QR의 등록 코드를 기기 토큰으로 바꿉니다(F-DEV-02, 이슈 #96).
+     * - 한 트랜잭션: 코드 검증(#94) → 기기 행 → 코드 사용 처리(조건부 업데이트) → 감사 로그 `DEVICE_REGISTERED`.
+     *   같은 코드로 동시에 두 번 바꿔도 사용 처리가 한 번만 성공하고, 진 쪽은 기기 행까지 되돌아가 409입니다.
+     * - 쓴 코드는 409 `REGISTRATION_CODE_USED`, 만료·취소된 코드는 409 `REGISTRATION_CODE_EXPIRED`입니다.
+     *   없는 코드(틀린 코드)도 `REGISTRATION_CODE_EXPIRED`로 답해 코드가 있는지를 알려 주지 않습니다(#94 `[제안]`을 이 PR에서 그대로 정함).
+     * - 응답의 기기 토큰과 대상자 이름·읍·면·동 주소는 이 응답에만 한 번 싣습니다. 로그·감사 로그에는 코드, 토큰, FCM 토큰, 이름, 주소를 넣지 않습니다.
+     */
+    async register(body: DeviceRegistrationRequest, traceId: string): Promise<DeviceRegistrationResponse> {
+      const tokenId = randomUUID();
+      const registered = await db.transaction(async (tx) => {
+        const verified = await verifyDeviceRegistrationCode(tx, body.code);
+        const recipient = await repo.findRecipientForRegistration(tx, verified.recipientId);
+        if (!recipient) {
+          // 검증 뒤 대상자가 지워진 드문 경우. 없는 코드와 같게 답합니다.
+          throw appErrorOf("REGISTRATION_CODE_EXPIRED");
+        }
+        const device = await repo.insertRegisteredDevice(tx, {
+          recipientId: verified.recipientId,
+          location: verified.location,
+          label: verified.label,
+          tokenId,
+          appVersion: body.appVersion,
+          fcmToken: body.fcmToken,
+        });
+        await consumeDeviceRegistrationCode(tx, verified.codeId, device.id);
+        await audit(tx).record({
+          action: "DEVICE_REGISTERED",
+          actor: { type: "DEVICE", id: device.id },
+          targetId: device.id,
+          result: "SUCCESS",
+          // 코드·토큰·FCM 토큰·표시 이름·대상자 이름·주소는 넣지 않습니다.
+          detail: { recipientId: verified.recipientId, codeId: verified.codeId, location: device.location },
+          traceId,
+        });
+        return { device, recipient, recipientId: verified.recipientId };
+      });
+      logger.info("기기를 등록함", { traceId, deviceId: registered.device.id, recipientId: registered.recipientId });
+      return {
+        deviceId: registered.device.id,
+        deviceToken: signDeviceToken({ deviceId: registered.device.id, tokenId }, deps.jwtSecret),
+        location: registered.device.location,
+        label: registered.device.label,
+        recipient: { name: registered.recipient.name, addressRegion: registered.recipient.addressRegion },
+        // 기기 행을 넣은 트랜잭션의 DB 시각
+        serverTime: registered.device.createdAt.toISOString(),
+      };
     },
 
     /**

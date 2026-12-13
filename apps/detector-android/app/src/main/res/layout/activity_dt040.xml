@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <TextView
+        android:id="@+id/text_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:padding="@dimen/screen_padding"
+        android:text="@string/dt040_running"
+        android:textColor="@color/running_text"
+        android:textSize="@dimen/running_text" />
+
+    <!-- 수집 안내 (05장 DT-040 2번) -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:gravity="center"
+        android:padding="@dimen/screen_padding"
+        android:text="@string/dt040_collection_notice"
+        android:textColor="@color/running_text"
+        android:textSize="@dimen/body_text" />
+
+    <!-- 숨은 메뉴: 오른쪽 위 구석을 길게 누르면 열림. 보이지 않게 둠 (05장 DT-040) -->
+    <View
+        android:id="@+id/hidden_menu_corner"
+        android:layout_width="@dimen/hidden_menu_corner_size"
+        android:layout_height="@dimen/hidden_menu_corner_size"
+        android:layout_gravity="top|end"
+        android:contentDescription="@string/dt040_hidden_menu_description" />
+</FrameLayout>

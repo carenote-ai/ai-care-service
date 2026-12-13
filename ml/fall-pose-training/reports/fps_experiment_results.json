@@ -1,0 +1,763 @@
+{
+  "config": {
+    "model": "depthwise_mstcn",
+    "epochs": 25,
+    "batch_size": 128,
+    "lr": 0.0015,
+    "seed": 42,
+    "device": "mps",
+    "train_clips": 18128,
+    "val_clips": 2272,
+    "val_fall_clips": 1704,
+    "val_nonfall_clips": 568
+  },
+  "actor_audit": {
+    "train_clips": 18128,
+    "val_clips": 2272,
+    "sample_actor_info": [
+      {
+        "actor_id": "F",
+        "actor_age": "adult1(청소년청년)",
+        "actor_sex": "m"
+      },
+      {
+        "actor_id": "F",
+        "actor_age": "adult1(청소년청년)",
+        "actor_sex": "m"
+      },
+      {
+        "actor_id": "F",
+        "actor_age": "adult1(청소년청년)",
+        "actor_sex": "m"
+      }
+    ],
+    "actor_id": {
+      "train_unique": 24,
+      "val_unique": 24,
+      "overlap_count": 24,
+      "overlap_ratio_of_val_actors": 1.0,
+      "val_clips_with_overlapping_actor_id": 2272,
+      "val_clip_ratio": 1.0,
+      "train_top10": [
+        [
+          "Y",
+          2088
+        ],
+        [
+          "H",
+          1896
+        ],
+        [
+          "P",
+          1480
+        ],
+        [
+          "U",
+          1416
+        ],
+        [
+          "G",
+          1384
+        ],
+        [
+          "V",
+          1312
+        ],
+        [
+          "M",
+          1120
+        ],
+        [
+          "L",
+          944
+        ],
+        [
+          "S",
+          872
+        ],
+        [
+          "F",
+          808
+        ]
+      ],
+      "val_top10": [
+        [
+          "Y",
+          312
+        ],
+        [
+          "H",
+          216
+        ],
+        [
+          "G",
+          176
+        ],
+        [
+          "V",
+          136
+        ],
+        [
+          "P",
+          136
+        ],
+        [
+          "S",
+          128
+        ],
+        [
+          "L",
+          120
+        ],
+        [
+          "U",
+          120
+        ],
+        [
+          "M",
+          112
+        ],
+        [
+          "E",
+          104
+        ]
+      ],
+      "val_only_ids": []
+    },
+    "actor_profile_id_age_sex": {
+      "train_unique": 38,
+      "val_unique": 36,
+      "overlap_count": 35,
+      "overlap_ratio_of_val_profiles": 0.9722,
+      "val_clips_in_overlap": 2264,
+      "val_clip_ratio": 0.9965
+    },
+    "actor_loc_profile": {
+      "train_unique": 46,
+      "val_unique": 41,
+      "overlap_count": 40,
+      "overlap_ratio_of_val": 0.9756,
+      "val_clips_in_overlap": 2264,
+      "val_clip_ratio": 0.9965
+    },
+    "recording_session_8cam_group": {
+      "train_unique_sessions": 2266,
+      "val_unique_sessions": 284,
+      "overlap_sessions": 0,
+      "val_clips_in_overlap_sessions": 0
+    }
+  },
+  "native_fps_results": [
+    {
+      "model": "depthwise_mstcn",
+      "target_fps": 30.0,
+      "window_frames": 90,
+      "params": 92453,
+      "train_min": 7.49,
+      "threshold": 0.41000000000000003,
+      "f1": 0.981275599765945,
+      "precision": 0.9784130688448075,
+      "recall": 0.9841549295774648,
+      "roc_auc": 0.9990309744646741,
+      "pr_auc": 0.9981202887566654,
+      "fpr": 0.011280487804878048,
+      "win_tp": 1677,
+      "win_fp": 37,
+      "win_fn": 27,
+      "win_tn": 3243,
+      "win_missed_by_cat": {
+        "front_fall": 11,
+        "back_fall": 9,
+        "side_fall": 7
+      },
+      "win_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "type_acc": 0.9620786516853933,
+      "clip_f1": 0.987111892208553,
+      "clip_precision": 0.9853801169590644,
+      "clip_recall": 0.988849765258216,
+      "clip_fpr": 0.04401408450704225,
+      "clip_tp": 1685,
+      "clip_fp": 25,
+      "clip_fn": 19,
+      "clip_tn": 543,
+      "clip_missed_by_cat": {
+        "front_fall": 9,
+        "back_fall": 6,
+        "side_fall": 4
+      },
+      "clip_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "median_latency_s": 1.5,
+      "fp32_path": "models_fps/30/depthwise_mstcn_fp32.onnx",
+      "int8_path": "models_fps/30/depthwise_mstcn_int8.onnx",
+      "fp32_kb": 369.328125,
+      "fp32_ms": 0.15211916994303465,
+      "fp32_diff": 3.337860107421875e-06,
+      "int8_kb": 163.7548828125,
+      "int8_ms": 0.08034604499698617,
+      "int8_diff": 0.10291624069213867,
+      "pt_path": "models_fps/30/depthwise_mstcn.pt"
+    },
+    {
+      "model": "depthwise_mstcn",
+      "target_fps": 15.0,
+      "window_frames": 45,
+      "params": 92453,
+      "train_min": 5.62,
+      "threshold": 0.5800000000000001,
+      "f1": 0.9813664596273292,
+      "precision": 0.9892665474060823,
+      "recall": 0.9735915492957746,
+      "roc_auc": 0.9988479402839803,
+      "pr_auc": 0.9977354184105396,
+      "fpr": 0.00548780487804878,
+      "win_tp": 1659,
+      "win_fp": 18,
+      "win_fn": 45,
+      "win_tn": 3262,
+      "win_missed_by_cat": {
+        "front_fall": 16,
+        "back_fall": 16,
+        "side_fall": 13
+      },
+      "win_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "type_acc": 0.9624799357945425,
+      "clip_f1": 0.9852158486102898,
+      "clip_precision": 0.9928486293206198,
+      "clip_recall": 0.9776995305164319,
+      "clip_fpr": 0.02112676056338028,
+      "clip_tp": 1666,
+      "clip_fp": 12,
+      "clip_fn": 38,
+      "clip_tn": 556,
+      "clip_missed_by_cat": {
+        "front_fall": 17,
+        "back_fall": 13,
+        "side_fall": 8
+      },
+      "clip_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "median_latency_s": 1.5,
+      "fp32_path": "models_fps/15/depthwise_mstcn_fp32.onnx",
+      "int8_path": "models_fps/15/depthwise_mstcn_int8.onnx",
+      "fp32_kb": 369.328125,
+      "fp32_ms": 0.10643416506354697,
+      "fp32_diff": 2.384185791015625e-06,
+      "int8_kb": 163.7607421875,
+      "int8_ms": 0.05843687511514872,
+      "int8_diff": 0.10371947288513184,
+      "pt_path": "models_fps/15/depthwise_mstcn.pt"
+    },
+    {
+      "model": "depthwise_mstcn",
+      "target_fps": 10.0,
+      "window_frames": 30,
+      "params": 92453,
+      "train_min": 5.46,
+      "threshold": 0.76,
+      "f1": 0.9797859690844233,
+      "precision": 0.9927710843373494,
+      "recall": 0.9671361502347418,
+      "roc_auc": 0.9988533078552616,
+      "pr_auc": 0.9977646411571226,
+      "fpr": 0.003658536585365854,
+      "win_tp": 1648,
+      "win_fp": 12,
+      "win_fn": 56,
+      "win_tn": 3268,
+      "win_missed_by_cat": {
+        "front_fall": 24,
+        "back_fall": 18,
+        "side_fall": 14
+      },
+      "win_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "type_acc": 0.9622792937399679,
+      "clip_f1": 0.9842496285289747,
+      "clip_precision": 0.9969897652016857,
+      "clip_recall": 0.971830985915493,
+      "clip_fpr": 0.008802816901408451,
+      "clip_tp": 1656,
+      "clip_fp": 5,
+      "clip_fn": 48,
+      "clip_tn": 563,
+      "clip_missed_by_cat": {
+        "front_fall": 22,
+        "back_fall": 13,
+        "side_fall": 13
+      },
+      "clip_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "median_latency_s": 1.5,
+      "fp32_path": "models_fps/10/depthwise_mstcn_fp32.onnx",
+      "int8_path": "models_fps/10/depthwise_mstcn_int8.onnx",
+      "fp32_kb": 369.328125,
+      "fp32_ms": 0.08597583495429717,
+      "fp32_diff": 4.76837158203125e-07,
+      "int8_kb": 163.7568359375,
+      "int8_ms": 0.04944604486809112,
+      "int8_diff": 0.3680999279022217,
+      "pt_path": "models_fps/10/depthwise_mstcn.pt"
+    },
+    {
+      "model": "depthwise_mstcn",
+      "target_fps": 5.0,
+      "window_frames": 15,
+      "params": 92453,
+      "train_min": 4.47,
+      "threshold": 0.5900000000000001,
+      "f1": 0.9795555555555555,
+      "precision": 0.9892280071813285,
+      "recall": 0.9700704225352113,
+      "roc_auc": 0.9985508452135577,
+      "pr_auc": 0.9972700815984651,
+      "fpr": 0.00548780487804878,
+      "win_tp": 1653,
+      "win_fp": 18,
+      "win_fn": 51,
+      "win_tn": 3262,
+      "win_missed_by_cat": {
+        "front_fall": 23,
+        "back_fall": 15,
+        "side_fall": 13
+      },
+      "win_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "type_acc": 0.9626805778491172,
+      "clip_f1": 0.983451536643026,
+      "clip_precision": 0.9904761904761905,
+      "clip_recall": 0.9765258215962441,
+      "clip_fpr": 0.028169014084507043,
+      "clip_tp": 1664,
+      "clip_fp": 16,
+      "clip_fn": 40,
+      "clip_tn": 552,
+      "clip_missed_by_cat": {
+        "front_fall": 16,
+        "back_fall": 13,
+        "side_fall": 11
+      },
+      "clip_total_by_cat": {
+        "front_fall": 776,
+        "back_fall": 576,
+        "side_fall": 352
+      },
+      "median_latency_s": 1.5,
+      "fp32_path": "models_fps/5/depthwise_mstcn_fp32.onnx",
+      "int8_path": "models_fps/5/depthwise_mstcn_int8.onnx",
+      "fp32_kb": 369.328125,
+      "fp32_ms": 0.0816225000016857,
+      "fp32_diff": 9.5367431640625e-07,
+      "int8_kb": 163.7607421875,
+      "int8_ms": 0.0403429199650418,
+      "int8_diff": 0.020164966583251953,
+      "pt_path": "models_fps/5/depthwise_mstcn.pt"
+    }
+  ],
+  "cross_fps_interp_results": {
+    "base_threshold": 0.79,
+    "fixed_threshold": [
+      {
+        "input_fps": 30,
+        "captured_frames": 90,
+        "interp_frames": 90,
+        "mode": "fixed_th_0.79",
+        "threshold": 0.79,
+        "f1": 0.9787108219988173,
+        "precision": 0.9862932061978545,
+        "recall": 0.971244131455399,
+        "roc_auc": 0.9984838400320623,
+        "pr_auc": 0.997177791239867,
+        "fpr": 0.00701219512195122,
+        "win_tp": 1655,
+        "win_fp": 23,
+        "win_fn": 49,
+        "win_tn": 3257,
+        "win_missed_by_cat": {
+          "front_fall": 21,
+          "back_fall": 15,
+          "side_fall": 13
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9568619582664526,
+        "clip_f1": 0.9845880260818021,
+        "clip_precision": 0.9946107784431137,
+        "clip_recall": 0.9747652582159625,
+        "clip_fpr": 0.01584507042253521,
+        "clip_tp": 1661,
+        "clip_fp": 9,
+        "clip_fn": 43,
+        "clip_tn": 559,
+        "clip_missed_by_cat": {
+          "front_fall": 18,
+          "back_fall": 13,
+          "side_fall": 12
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      },
+      {
+        "input_fps": 15,
+        "captured_frames": 45,
+        "interp_frames": 90,
+        "mode": "fixed_th_0.79",
+        "threshold": 0.79,
+        "f1": 0.9783318492134164,
+        "precision": 0.9897897897897898,
+        "recall": 0.9671361502347418,
+        "roc_auc": 0.9979256126188022,
+        "pr_auc": 0.9962266050478377,
+        "fpr": 0.005182926829268293,
+        "win_tp": 1648,
+        "win_fp": 17,
+        "win_fn": 56,
+        "win_tn": 3263,
+        "win_missed_by_cat": {
+          "front_fall": 25,
+          "back_fall": 16,
+          "side_fall": 15
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9576645264847512,
+        "clip_f1": 0.9836746809142178,
+        "clip_precision": 0.9951951951951952,
+        "clip_recall": 0.9724178403755869,
+        "clip_fpr": 0.014084507042253521,
+        "clip_tp": 1657,
+        "clip_fp": 8,
+        "clip_fn": 47,
+        "clip_tn": 560,
+        "clip_missed_by_cat": {
+          "front_fall": 20,
+          "back_fall": 15,
+          "side_fall": 12
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      },
+      {
+        "input_fps": 10,
+        "captured_frames": 30,
+        "interp_frames": 90,
+        "mode": "fixed_th_0.79",
+        "threshold": 0.79,
+        "f1": 0.9768408551068883,
+        "precision": 0.9885817307692307,
+        "recall": 0.9653755868544601,
+        "roc_auc": 0.9975294858582389,
+        "pr_auc": 0.9955551876994686,
+        "fpr": 0.005792682926829268,
+        "win_tp": 1645,
+        "win_fp": 19,
+        "win_fn": 59,
+        "win_tn": 3261,
+        "win_missed_by_cat": {
+          "front_fall": 25,
+          "back_fall": 18,
+          "side_fall": 16
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9572632423756019,
+        "clip_f1": 0.9827995255041518,
+        "clip_precision": 0.9934052757793765,
+        "clip_recall": 0.9724178403755869,
+        "clip_fpr": 0.01936619718309859,
+        "clip_tp": 1657,
+        "clip_fp": 11,
+        "clip_fn": 47,
+        "clip_tn": 557,
+        "clip_missed_by_cat": {
+          "front_fall": 21,
+          "back_fall": 14,
+          "side_fall": 12
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      },
+      {
+        "input_fps": 5,
+        "captured_frames": 15,
+        "interp_frames": 90,
+        "mode": "fixed_th_0.79",
+        "threshold": 0.79,
+        "f1": 0.974709907765546,
+        "precision": 0.9885334942667471,
+        "recall": 0.9612676056338029,
+        "roc_auc": 0.997630127819764,
+        "pr_auc": 0.9954984808586987,
+        "fpr": 0.005792682926829268,
+        "win_tp": 1638,
+        "win_fp": 19,
+        "win_fn": 66,
+        "win_tn": 3261,
+        "win_missed_by_cat": {
+          "front_fall": 33,
+          "back_fall": 16,
+          "side_fall": 17
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9558587479935795,
+        "clip_f1": 0.9794459338695264,
+        "clip_precision": 0.9945553539019963,
+        "clip_recall": 0.9647887323943662,
+        "clip_fpr": 0.01584507042253521,
+        "clip_tp": 1644,
+        "clip_fp": 9,
+        "clip_fn": 60,
+        "clip_tn": 559,
+        "clip_missed_by_cat": {
+          "front_fall": 30,
+          "back_fall": 16,
+          "side_fall": 14
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      }
+    ],
+    "tuned_threshold": [
+      {
+        "input_fps": 30,
+        "captured_frames": 90,
+        "interp_frames": 90,
+        "mode": "tuned_th",
+        "threshold": 0.79,
+        "f1": 0.9787108219988173,
+        "precision": 0.9862932061978545,
+        "recall": 0.971244131455399,
+        "roc_auc": 0.9984838400320623,
+        "pr_auc": 0.997177791239867,
+        "fpr": 0.00701219512195122,
+        "win_tp": 1655,
+        "win_fp": 23,
+        "win_fn": 49,
+        "win_tn": 3257,
+        "win_missed_by_cat": {
+          "front_fall": 21,
+          "back_fall": 15,
+          "side_fall": 13
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9568619582664526,
+        "clip_f1": 0.9845880260818021,
+        "clip_precision": 0.9946107784431137,
+        "clip_recall": 0.9747652582159625,
+        "clip_fpr": 0.01584507042253521,
+        "clip_tp": 1661,
+        "clip_fp": 9,
+        "clip_fn": 43,
+        "clip_tn": 559,
+        "clip_missed_by_cat": {
+          "front_fall": 18,
+          "back_fall": 13,
+          "side_fall": 12
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      },
+      {
+        "input_fps": 15,
+        "captured_frames": 45,
+        "interp_frames": 90,
+        "mode": "tuned_th",
+        "threshold": 0.76,
+        "f1": 0.9789380005932957,
+        "precision": 0.9898020395920816,
+        "recall": 0.9683098591549296,
+        "roc_auc": 0.9979256126188022,
+        "pr_auc": 0.9962266050478377,
+        "fpr": 0.005182926829268293,
+        "win_tp": 1650,
+        "win_fp": 17,
+        "win_fn": 54,
+        "win_tn": 3263,
+        "win_missed_by_cat": {
+          "front_fall": 23,
+          "back_fall": 16,
+          "side_fall": 15
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9576645264847512,
+        "clip_f1": 0.9842776624147137,
+        "clip_precision": 0.9952009598080384,
+        "clip_recall": 0.9735915492957746,
+        "clip_fpr": 0.014084507042253521,
+        "clip_tp": 1659,
+        "clip_fp": 8,
+        "clip_fn": 45,
+        "clip_tn": 560,
+        "clip_missed_by_cat": {
+          "front_fall": 20,
+          "back_fall": 13,
+          "side_fall": 12
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      },
+      {
+        "input_fps": 10,
+        "captured_frames": 30,
+        "interp_frames": 90,
+        "mode": "tuned_th",
+        "threshold": 0.72,
+        "f1": 0.9768683274021353,
+        "precision": 0.987410071942446,
+        "recall": 0.9665492957746479,
+        "roc_auc": 0.9975294858582389,
+        "pr_auc": 0.9955551876994686,
+        "fpr": 0.0064024390243902435,
+        "win_tp": 1647,
+        "win_fp": 21,
+        "win_fn": 57,
+        "win_tn": 3259,
+        "win_missed_by_cat": {
+          "front_fall": 24,
+          "back_fall": 17,
+          "side_fall": 16
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9572632423756019,
+        "clip_f1": 0.9827995255041518,
+        "clip_precision": 0.9934052757793765,
+        "clip_recall": 0.9724178403755869,
+        "clip_fpr": 0.01936619718309859,
+        "clip_tp": 1657,
+        "clip_fp": 11,
+        "clip_fn": 47,
+        "clip_tn": 557,
+        "clip_missed_by_cat": {
+          "front_fall": 21,
+          "back_fall": 14,
+          "side_fall": 12
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      },
+      {
+        "input_fps": 5,
+        "captured_frames": 15,
+        "interp_frames": 90,
+        "mode": "tuned_th",
+        "threshold": 0.5800000000000001,
+        "f1": 0.97601421379923,
+        "precision": 0.9850567842199641,
+        "recall": 0.9671361502347418,
+        "roc_auc": 0.997630127819764,
+        "pr_auc": 0.9954984808586987,
+        "fpr": 0.007621951219512195,
+        "win_tp": 1648,
+        "win_fp": 25,
+        "win_fn": 56,
+        "win_tn": 3255,
+        "win_missed_by_cat": {
+          "front_fall": 28,
+          "back_fall": 15,
+          "side_fall": 13
+        },
+        "win_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "type_acc": 0.9558587479935795,
+        "clip_f1": 0.9813111836250371,
+        "clip_precision": 0.9922015596880623,
+        "clip_recall": 0.9706572769953051,
+        "clip_fpr": 0.022887323943661973,
+        "clip_tp": 1654,
+        "clip_fp": 13,
+        "clip_fn": 50,
+        "clip_tn": 555,
+        "clip_missed_by_cat": {
+          "front_fall": 24,
+          "back_fall": 15,
+          "side_fall": 11
+        },
+        "clip_total_by_cat": {
+          "front_fall": 776,
+          "back_fall": 576,
+          "side_fall": 352
+        },
+        "median_latency_s": 1.5
+      }
+    ]
+  }
+}

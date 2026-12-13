@@ -82,13 +82,23 @@
 | GET | `/device-registration-codes/{codeId}` | AD | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기 |
 | GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
 | GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
-| POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번) |
+| POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번). 요청·응답 이름과 오류는 이 표 아래 "`POST /devices` 요청·응답"을 봄(v0.19 `[제안]`, 부록 B 301~303번) |
 | PATCH | `/devices/{deviceId}` | AD | F-DEV-01, F-DET-08 | 위치 라벨 수정, 데모 모드 허용 |
 | POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
 | GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번) |
 | PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
 | POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~04, F-DET-06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약. 도움 요청은 대상자 폰의 `POST /help-requests`로 옮김 |
+
+**`POST /devices` 요청·응답** (v0.19 `[제안]`, 부록 B 301~303번. `packages/contracts/src/devices/index.ts`의 `DeviceRegistrationRequest`·`DeviceRegistrationResponse`와 같음. 구현 PR #518, 계약 PR #519)
+
+- 인증은 없고 등록 코드가 자격입니다. 요청 본문(모르는 필드는 400):
+  - `code`: 등록 코드 원문(1~128자).
+  - `fcmToken`: `string | null`. FCM 설정이 없는 감지 앱도 등록되도록 `null`을 허용하되 **필드는 빼지 않습니다**. 값이 있으면 1~4096자(빈 문자열은 `null`과 구별되지 않아 거부).
+  - `appVersion`: `devices.app_version`에 저장할 앱 버전, `주.부.수`. 이 값은 본문으로 받습니다(12/12 결정. 모든 요청에 `X-App-Version`을 싣는 공통 헤더 규칙은 그대로).
+- 응답 201 `data`(6개): `deviceId`, `deviceToken`(기기 토큰. **이 응답에만 한 번** 싣고 다른 응답·로그에는 없음), `location`(위치 라벨 enum), `label`(표시 이름), `recipient`(`name`, `addressRegion` = 읍·면·동까지의 주소), `serverTime`. 응답 헤더는 `cache-control: no-store`입니다.
+- `recipient`의 이름·주소는 `DT-030` 설치 확인에서 한 번 보여 주는 용도입니다. 폰에 저장하지 않고 로그에 남기지 않는 방식은 보안 확인 전입니다(부록 B 79번).
+- 오류: 이미 쓴 코드 409 `REGISTRATION_CODE_USED`, 만료된 코드 409 `REGISTRATION_CODE_EXPIRED`, **없는(틀린) 코드와 대상자가 지워진 코드도 409 `REGISTRATION_CODE_EXPIRED`**(코드가 있는지 없는지 알려 주지 않으려는 `[제안]`, 부록 B 302번), 형식이 틀린 본문 400 `VALIDATION_FAILED`.
 
 ### 2-4. 사건·알림·실시간
 
@@ -154,6 +164,8 @@
 | GET | `/admin/overview` | AD | F-ADM-01 | 시스템 현황 숫자 |
 | GET | `/audit-logs` | AD | F-ADM-03 | 감사 로그 |
 | GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값 |
+| GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
+| PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
 | POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
 | GET | `/mock-fall-targets` | AD | F-ADM-05 | 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기 (3-11). v0.19 `[제안]` |
@@ -423,6 +435,27 @@
 - 응답에 대상자 이름·주소를 넣지 않습니다.
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
 
+### 3-10. LLM 모델 별칭 `GET /settings/llm-models` (v0.19)
+
+```json
+{
+  "data": {
+    "allowedModels": ["report", "chat", "ollama"],
+    "tasks": [
+      { "task": "DOCUMENT_EXTRACT", "modelAlias": "report", "defaultModel": "report", "isDefault": true, "updatedAt": null },
+      { "task": "DAILY_REPORT", "modelAlias": "ollama", "defaultModel": "report", "isDefault": false, "updatedAt": "2026-12-12T10:00:00+09:00" },
+      { "task": "CHAT", "modelAlias": "chat", "defaultModel": "chat", "isDefault": true, "updatedAt": null }
+    ]
+  },
+  "meta": { "traceId": "…" }
+}
+```
+
+- `allowedModels`는 `LLM_ALLOWED_MODELS`, 줄마다 `defaultModel`은 그 작업의 처음 값(`CHAT`은 `LLM_CHAT_MODEL`, 나머지는 `LLM_MODEL`)입니다. 위 예시는 로컬 값입니다(운영 허용 목록은 `report`·`chat`). `tasks`는 `LlmTask`의 값마다 한 줄이고, 저장된 값이 없으면 처음 값과 `isDefault: true`입니다.
+- 저장된 별칭이 허용 목록에서 빠졌으면 그 줄은 처음 값과 `isDefault: true`로 보여 줍니다(워커가 실제로 부르는 값).
+- `PUT /settings/llm-models/{task}`는 요청 `{ "modelAlias": "ollama" }`, 응답은 `tasks`의 한 줄입니다. `modelAlias`가 `null`이면 저장된 값을 지워 처음 값으로 돌립니다. `{task}`가 `LlmTask`가 아니면 400 `VALIDATION_FAILED`입니다.
+- 응답에 모델의 주소·키·실제 모델 ID를 넣지 않습니다. v0.19 `[제안]` (부록 B 286번)
+
 ### 3-11. 모의 낙상 `GET /mock-fall-targets`, `POST /mock-falls` (v0.19)
 
 관리자 모의 낙상(2장 F-ADM-05)의 API입니다. v0.19 `[제안]` (부록 B 297번. 권한 범위는 보안 확인 전)
@@ -487,7 +520,7 @@
 - **DLQ 처리기가 넣는 메시지:** 1차 발송이 DLQ에 들어오면 DLQ 처리기가 사건 상태 변경, 2차 알림 기록, 마감 시각, 아웃박스를 한 트랜잭션으로 저장하고 커밋 직후 긴급 큐에 `PUSH_SEND`(`step` 2, `target` `ASSIGNEE`)와 `ESCALATION_TIMER`(`step` 2, `phase` `READ`)를 넣습니다. 중복 방지 키는 긴급 워커가 넘길 때와 같은 형식입니다. 119로 넘길 때의 "119 신고됨" 알림도 같은 경로로 넣습니다. 못 보낸 아웃박스 메시지는 API, 긴급 워커, DLQ 처리기가 각자 다시 보냅니다. `[팀장 결정 12/3]` (19번. contracts 변경은 팀원 승인 필요)
 - DB를 볼 수 없으면 119를 보내지 않고 메시지를 DLQ에 남깁니다. 복구 뒤 이어 가기로 처리합니다. `[팀장 결정 12/3]` (21번. `010` 5절 변경은 팀원 승인 필요)
 - 큐 이름은 `ai-care-emergency`(긴급)와 `ai-care-report`(보고서)이고 각각 DLQ(`-dlq`)가 있습니다. 가시성 타임아웃은 긴급 30초, 보고서 300초이고, 3번째 수신까지 실패하면 DLQ로 갑니다. `[확정]` (인프라 3.8) 긴급 DLQ의 가시성 타임아웃은 5분, 보존 기간은 큐 4일·DLQ 14일, 긴급 DLQ 경보는 120초입니다. 워커와 DLQ 처리기는 `ReceiveMessage`에 `WaitTimeSeconds=20`을 넣고 HTTP 읽기 타임아웃을 20초보다 길게 둡니다. `[팀장 결정 12/3]` (SQS 검토 3·7·8번, 인프라 확인)
-- `PUSH_SEND`의 `step`은 체인의 단계 발송에만 싣습니다: 1차·2차 담당자에게 처음 보내는 알림, 복구 뒤 다시 보내는 단계 알림(36번), 누움 확인 요청의 단계 알림, "상태를 볼 수 없음"과 119 보류, 재확인 위험 지속(자동 신고 조건 아님, 부록 B 277번)의 1·2차 동시 알림(`step` 2). 119 전환 알림, 접수 실패 알림, 종료 알림, 회복·늦게 온 기록·출동 확인·닫은 뒤 확인·본인 확인 알림, 보호자·일반 알림은 `step`이 없습니다(F-ESC-04 8번의 목록과 같게 v0.14에서 고침, 부록 B 170번). DLQ 처리기는 `step`이 있고 `target`이 `ASSIGNEE`인 메시지만 2차 전이·119 전환 대상으로 봅니다(F-ESC-04). `[제안]`
+- `PUSH_SEND`의 `step`은 체인의 단계 발송에만 싣습니다: 1차·2차 담당자에게 처음 보내는 알림, 복구 뒤 다시 보내는 단계 알림(36번), 누움 확인 요청의 단계 알림, "상태를 볼 수 없음"과 119 보류, 재확인 위험 지속(자동 신고 조건 아님, 부록 B 277번)의 1·2차 동시 알림(`step` 2). 119 전환 알림, 접수 실패 알림, 종료 알림, 회복·늦게 온 기록·출동 확인·닫은 뒤 확인·본인 확인 알림, 보호자·일반 알림은 `step`이 없습니다(F-ESC-04 8번의 목록과 같게 v0.14에서 고침, 부록 B 170번). DLQ 처리기는 `step`이 있고 `target`이 `ASSIGNEE`인 메시지만 2차 전이·119 전환 대상으로 보되, 사건이 119 보류(`CALL_HOLD`)일 때 들어온 `step` 2 담당자 발송 실패는 보류 중 예외로 119 전환 근거에서 뺍니다(F-ESC-04, 부록 B 300번). `[제안]`
 - 대상자 폰으로 가는 본인 확인(`SELF_CHECK`)의 `PUSH_SEND`는 `target` `GENERAL`이고 `step`이 없습니다(DLQ에서 단계 전환 없음). 이 아웃박스는 본인 확인(F-INC-12, `P1`)을 만들 때 사건 생성 트랜잭션에 더합니다. v0.15 `[제안]` (부록 B 186번)
 - 긴급 큐의 워커는 LLM을 부르지 않습니다. 보고서 큐가 밀려도 긴급 알림은 영향을 받지 않아야 합니다. `[확정]` (`006` 배경)
 - `LIVE_ROOM_CLOSE`·`LINK_EXPIRE`는 꺼냈을 때 방의 만료 시각이 `expectedExpiresAt`보다 뒤면(연장됨) 버립니다.
@@ -545,7 +578,7 @@
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
-| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 GPU·Bedrock으로 보냄 | `LLM_PROVIDER=mock` 또는 로컬 Ollama | `[확정]` `002` |
+| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)는 GPU(vLLM, 필요할 때만) → Gemini(보안 확인 전, 부록 B 285번) → Bedrock, `chat`(챗봇)은 Gemini → Bedrock(GPU 안 씀). 순서는 인프라 확인 전(`infra/SPEC-llm.md`에 `chat`과 Gemini가 아직 없음). 2·3순위는 바뀔 수 있음. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 290번). Gemini 키는 LiteLLM에만 둠 | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 289번) | `[확정]` `002`. 경로별 별칭과 순서는 `[제안]` (부록 B 290번) |
 | FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |

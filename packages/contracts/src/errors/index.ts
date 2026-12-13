@@ -14,6 +14,8 @@ export const ERRORS = define({
   VALIDATION_FAILED: { httpStatus: 400, message: "입력값을 확인해 주세요." },
   DOCUMENT_TYPE_NOT_ALLOWED: { httpStatus: 400, message: "올릴 수 없는 파일입니다. 암호가 없는 PDF인지, 크기와 쪽수를 확인해 주세요." },
   DOCUMENT_NO_TEXT: { httpStatus: 400, message: "글자를 읽을 수 없는 PDF입니다. 직접 입력해 주세요." },
+  // v0.19 `[제안]` (부록 B 287번). 허용 목록은 환경변수 `LLM_ALLOWED_MODELS`입니다.
+  LLM_MODEL_NOT_ALLOWED: { httpStatus: 400, message: "고를 수 없는 LLM 모델입니다. 허용된 모델 중에서 골라 주세요." },
   // 401
   AUTH_TOKEN_EXPIRED: { httpStatus: 401, message: "로그인이 만료되었습니다. 다시 로그인해 주세요." },
   AUTH_TOKEN_INVALID: { httpStatus: 401, message: "로그인 정보가 올바르지 않습니다. 다시 로그인해 주세요." },
