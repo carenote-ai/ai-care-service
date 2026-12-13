@@ -191,7 +191,8 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     createEscalationPhaseRegistry(
       createStepTimeoutHandlers({ alert: config.alert, logger, requester: recheckRequester }),
       // `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105). 위험 지속이면 커밋한 뒤 119 접수 공통 함수(사유 `NO_RESPONSE`)를 부릅니다.
-      // 119 보류 중 담당자 전원에게 알림이 닿지 않아 조건 미달이어도 넘기는 사건(부록 B 307번, #556)은 사유 `PUSH_FAILED`입니다.
+      // 119 보류 중 담당자 전원에게 알림이 닿지 않아 조건 미달이어도 넘기는 사건(부록 B 307번, #556)과
+      // 보류를 거치지 않은 사건에서 앞선 "[위험 지속]" 알림이 모두 실패한 사건(부록 B 316번, #594)은 사유 `PUSH_FAILED`입니다.
       createRecheckHandlers({
         config,
         logger,
@@ -203,7 +204,7 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
             return;
           }
           if (!emergencyCall) {
-            logger.error("119 보류 중 전원 미도달로 119에 넘길 사건이지만 119 접수 함수가 켜져 있지 않아 마감 시각과 주기 점검에 맡김", { incidentId: incident.id });
+            logger.error("알림이 닿지 않아 조건 미달이어도 119에 넘길 사건이지만 119 접수 함수가 켜져 있지 않아 마감 시각과 주기 점검에 맡김", { incidentId: incident.id });
             return;
           }
           await emergencyCall.report(queue.outbox, { incidentId: incident.id, trigger });

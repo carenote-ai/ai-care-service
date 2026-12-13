@@ -7,6 +7,7 @@ import { CALL_HOLD_ALERT_NOTIFICATIONS_KEY } from "./call-gate.js";
 // DLQ 처리기(`dlq.ts`, 306번: 보류 마감을 앞당김)와 재확인 처리기(`recheck-handlers.ts`, 307번: 조건 미달이어도 119)가 같은 판정을 씁니다.
 // #546이 `dlq.ts`에 둔 판정을 두 곳에서 부를 수 있게 이 파일로 옮겼고, 판정 내용은 바꾸지 않았습니다.
 // 보류를 거친 사건의 늦은 발송 실패(부록 B 309·311번, #566)를 DLQ 처리기가 가를 때 쓰는 이력 읽기도 여기에 둡니다.
+// 보류를 거치지 않은 사건의 재확인 조건 미달에서 앞선 "[위험 지속]" 알림이 모두 실패했는지(부록 B 316번, #594)도 같은 "모두 실패" 판정(`failedOf`)을 씁니다.
 
 /**
  * 사건 이력 `RECHECK`의 `detail`에 "[위험 지속] 확인 필요" 동시 알림(#343)의 알림 행 ID를 적는 키(#106, #343 보강 댓글의 추천값).
@@ -20,6 +21,39 @@ export const NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY = "notEligibleAlertNotificatio
  * `recheck-handlers.ts`가 다시 내보냅니다(311번 판정이 이 키를 읽어, 두 파일이 서로 부르지 않게 여기에 둠).
  */
 export const CALL_HOLD_UNREACHED_KEY = "isCallHoldUnreached";
+
+/**
+ * 사건 이력 `RECHECK`의 `detail`에 119 보류를 거치지 않은 사건에서 앞서 보낸 "[위험 지속]" 알림이 모두 실패해 조건 미달이어도 119로 넘겼음
+ * (또는 감지 24시간이 넘어 119 대신 F-ESC-08 4번 알림을 보냈음)을 적는 키(부록 B 316번, #594). 307번의 `CALL_HOLD_UNREACHED_KEY`와 가립니다.
+ */
+export const DANGER_ALERTS_UNREACHED_KEY = "isDangerAlertsUnreached";
+
+/** 사건 이력 `RECHECK` 줄들의 `detail`에서 "[위험 지속]" 알림 행 ID를 모읍니다(겹치면 한 번). */
+function notEligibleAlertIdsOf(rows: { detail: unknown }[]): string[] {
+  return [
+    ...new Set(
+      rows.flatMap((row) => {
+        const ids = (row.detail as Record<string, unknown> | null)?.[NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY];
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+      }),
+    ),
+  ];
+}
+
+/**
+ * 알림 행 `ids`가 모두 실패(`FAILED`)했으면 그 ID를, 아니면 `null`을 돌려줍니다(#546의 "모두 실패" 판정, 부록 B 306·307·316번).
+ * 보낸 알림이 없거나, 하나라도 받았거나 아직 발송 중(`QUEUED`, 재시도 중)이면 `null`입니다. 판정은 부르는 때의 알림 상태로 합니다.
+ */
+async function failedOf(tx: DbExecutor, ids: string[]): Promise<string[] | null> {
+  if (ids.length === 0) {
+    return null;
+  }
+  const states = await tx.select({ status: notifications.status }).from(notifications).where(inArray(notifications.id, ids));
+  if (states.length === 0 || states.some((row) => row.status !== "FAILED")) {
+    return null;
+  }
+  return ids;
+}
 
 /**
  * 보류 끝의 재확인을 시작한 사건 이력(`STEP_CHANGED`, `CALL_HOLD` → `RECHECK`)의 사유. `CALL_HOLD` 처리기(`recheck-handlers.ts`)가 남깁니다.
@@ -60,11 +94,7 @@ async function alertsSinceHoldOf(tx: DbExecutor, incidentId: string, holds: Call
     .select({ detail: incidentEvents.detail })
     .from(incidentEvents)
     .where(and(eq(incidentEvents.incidentId, incidentId), eq(incidentEvents.kind, "RECHECK"), gt(incidentEvents.occurredAt, current.occurredAt)));
-  const later = rechecks.flatMap((row) => {
-    const ids = (row.detail as Record<string, unknown> | null)?.[NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY];
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  });
-  return [...new Set([...current.alertIds, ...later])];
+  return [...new Set([...current.alertIds, ...notEligibleAlertIdsOf(rechecks)])];
 }
 
 /**
@@ -74,14 +104,20 @@ async function alertsSinceHoldOf(tx: DbExecutor, incidentId: string, holds: Call
  */
 export async function failedAlertsSinceHoldOf(tx: DbExecutor, incidentId: string, holds?: CallHoldRecord[]): Promise<string[] | null> {
   const sent = await alertsSinceHoldOf(tx, incidentId, holds ?? (await callHoldsOf(tx, incidentId)));
-  if (sent === null || sent.length === 0) {
-    return null;
-  }
-  const states = await tx.select({ status: notifications.status }).from(notifications).where(inArray(notifications.id, sent));
-  if (states.length === 0 || states.some((row) => row.status !== "FAILED")) {
-    return null;
-  }
-  return sent;
+  return sent === null ? null : failedOf(tx, sent);
+}
+
+/**
+ * 이 사건에 앞서 보낸 "[위험 지속] 확인 필요" 알림(모든 `RECHECK` 이력의 알림 행 ID, 부록 B 277번)이 모두 실패(`FAILED`)했으면 그 ID를, 아니면 `null`을 돌려줍니다
+ * (부록 B 316번, #594). "모두 실패" 기준은 277·307번과 같은 `failedOf`입니다(재시도 중이면 아님, 부르는 때의 알림 상태). 앞선 알림이 없으면 `null`(해당 없음)이고,
+ * 2차 단계 알림 등 다른 알림의 수신은 보지 않습니다. 보류를 거친 사건인지는 부르는 쪽이 봅니다(316번은 보류를 거치지 않은 사건만).
+ */
+export async function failedNotEligibleAlertsOf(tx: DbExecutor, incidentId: string): Promise<string[] | null> {
+  const rechecks = await tx
+    .select({ detail: incidentEvents.detail })
+    .from(incidentEvents)
+    .where(and(eq(incidentEvents.incidentId, incidentId), eq(incidentEvents.kind, "RECHECK")));
+  return failedOf(tx, notEligibleAlertIdsOf(rechecks));
 }
 
 /**
@@ -141,11 +177,7 @@ export async function isLateHoldAlertsUnreached(
   if (!result || result.result !== "DANGER_PERSISTS" || result.isAutoCallEligible !== false || result[CALL_HOLD_UNREACHED_KEY] === true) {
     return false;
   }
-  const dangerAlertIds = rechecks.flatMap((row) => {
-    const ids = (row.detail as Record<string, unknown> | null)?.[NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY];
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  });
-  const ids = [...new Set([...holdAlertIds, ...dangerAlertIds])];
+  const ids = [...new Set([...holdAlertIds, ...notEligibleAlertIdsOf(rechecks)])];
   const states = await tx.select({ status: notifications.status }).from(notifications).where(inArray(notifications.id, ids));
   return states.length === ids.length && states.every((row) => row.status === "FAILED");
 }
