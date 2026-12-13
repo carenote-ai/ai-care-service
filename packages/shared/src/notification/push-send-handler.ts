@@ -105,12 +105,17 @@ async function dispatchWithTimeout(
 /**
  * 발송 실패 뒤 다시 받기까지 쉬는 시간(F-ESC-04 1번, #106). `ProcessDeps.retryVisibilitySec`에 넘깁니다.
  * `PUSH_SEND`가 n번째 수신에서 실패하면 `alert.send_retry_delays_sec[n-1]`(2초, 5초)초 뒤 다시 보이게 하고,
- * `alert.send_retry_count`(3)번째 실패면 `null`(그대로 두어 SQS가 DLQ로 옮김)입니다. 다른 메시지 종류는 `null`(큐 가시성 그대로)입니다.
+ * `alert.send_retry_count`(3)번째 실패면 0초입니다. SQS는 메시지가 다시 보일 때(다음 수신) 수신 횟수를 보고 DLQ로 옮기므로,
+ * 큐 가시성(30초)을 그대로 두면 DLQ 도달이 그만큼 늦어집니다(F-ESC-04의 약 7~22초를 지키지 못함).
+ * 다른 메시지 종류는 `null`(큐 가시성 그대로)입니다.
  */
 export function pushRetryVisibilitySec(alert: Pick<DetectionConfig["alert"], "send_retry_count" | "send_retry_delays_sec">) {
   return (message: QueueMessage, receiveCount: number): number | null => {
-    if (message.type !== "PUSH_SEND" || receiveCount >= alert.send_retry_count) {
+    if (message.type !== "PUSH_SEND") {
       return null;
+    }
+    if (receiveCount >= alert.send_retry_count) {
+      return 0;
     }
     return alert.send_retry_delays_sec[receiveCount - 1] ?? null;
   };

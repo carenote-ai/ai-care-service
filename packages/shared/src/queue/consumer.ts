@@ -58,7 +58,7 @@ export interface ProcessDeps<R, C = unknown> {
   /**
    * 처리에 실패한 메시지가 다시 보이기까지 쉬는 시간(초). `null`이면 큐의 가시성 타임아웃 그대로 둡니다.
    * 긴급 워커는 발송 실패(`PUSH_SEND`)에 1번째 실패 뒤 2초, 2번째 뒤 5초를 줍니다(F-ESC-04 1번, `alert.send_retry_delays_sec`, #106).
-   * 세 번째 실패는 `null`이라 SQS가 DLQ로 옮깁니다. `sqs.changeVisibility`가 없으면 쓰지 않습니다.
+   * 세 번째 실패는 0초로 바로 다시 보이게 해, SQS가 다음 수신 때 곧바로 DLQ로 옮깁니다. `sqs.changeVisibility`가 없으면 쓰지 않습니다.
    */
   retryVisibilitySec?: (message: QueueMessage, receiveCount: number) => number | null;
 }

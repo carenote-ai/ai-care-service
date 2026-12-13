@@ -21,6 +21,7 @@ import { dbNow } from "./timers.js";
 // |------------------------------------------|----------------------------------------------------------------------|
 // | 1차 담당자 `PUSH_SEND`(`step` 1)         | 2차로 넘김(`escalateToSecond`). 2차 알림·타이머는 같은 트랜잭션의 아웃박스로 긴급 큐에 바로 넣음 |
 // | 2차 담당자 `PUSH_SEND`(`step` 2)         | 119(모의) 접수 공통 함수(사유 `PUSH_FAILED`). 점수 불일치·상한은 접수 함수의 게이트가 보류 |
+// | 사건이 119 보류(`CALL_HOLD`)일 때 온 `step` 2 담당자 발송 | 119로 넘기지 않음. 보류 5분 뒤 `CALL_HOLD` 처리기의 재확인이 이어 감(부록 B 300번) |
 // | "[위험 지속] 확인 필요" 알림(`step` 2)   | 같은 사건의 이 알림 대상자 전원이 실패했을 때만 119. 누가 받았으면 넘기지 않음 |
 // | 만든 지 `alert.stale_message_min` 넘은 단계 발송 | 넘기지 않음(`STALE_HELD`). 사건은 주기 점검의 늦어진 사건 규칙(#107)이 이어 감 |
 // | 보호자·일반 알림의 `PUSH_SEND`           | 알림만 `FAILED`. 체인에 영향 없음                                    |
@@ -43,7 +44,10 @@ export type DlqHandledReason =
   | "ADVANCED_TO_SECOND"
   /** 2차 발송 실패로 119 접수 공통 함수를 불러 사건이 119로 넘어감(접수 실패 뒤 재시도 대기 포함) */
   | "ESCALATED_119"
-  /** 2차 발송 실패였지만 접수 함수의 1단계(점수 불일치·하루 상한)가 119 보류로 돌림. 보류 알림은 게이트가 따로 보냄 */
+  /**
+   * 119 보류라 119로 넘기지 않음. 2차 발송 실패를 접수 함수의 1단계(점수 불일치·하루 상한)가 보류로 돌렸거나(보류 알림은 게이트가 따로 보냄),
+   * 이미 보류 중인 사건의 `step` 2 발송이 실패함(부록 B 300번)
+   */
   | "CALL_HELD"
   /** 사건이 이미 다음 단계로 갔거나 끝나 넘기지 않음 */
   | "ALREADY_ADVANCED"
@@ -155,7 +159,7 @@ async function notEligibleAlertGroupOf(tx: DbExecutor, incidentId: string, notif
 type ChainPushDecision =
   | { kind: "DONE"; reason: DlqHandledReason; claimed: boolean }
   /** 키를 남기지 않고 커밋함. 119 접수를 부른 뒤 키를 남깁니다. */
-  | { kind: "NEEDS_119"; incidentId: string };
+  | { kind: "NEEDS_119"; incidentId: string; isRejectedInCallHold: boolean };
 
 /** 단계 발송 실패(1차·2차 담당자). */
 async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMessage, { type: "PUSH_SEND" }>, step: Step): Promise<DlqOutcome> {
@@ -203,10 +207,16 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
         // 다른 대상자는 아직 재시도 중입니다. 마지막으로 DLQ에 오는 메시지가 판단합니다(사건 행을 잠가 차례로 봄).
         return { kind: "DONE", reason: "WAITING_OTHER_RECIPIENTS", claimed: await claimKey(tx, message) };
       }
+    } else if (incident.timerPhase === "CALL_HOLD") {
+      // 119 보류 중인 사건의 발송 실패(보류 알림 등)는 2차 담당자 발송 실패로 읽지 않습니다(F-ESC-04 표, 부록 B 300번).
+      // 보류 알림과 일반 2차 알림은 메시지 모양이 같아 사건의 다음 동작으로 가릅니다. 보류가 끝나면 `CALL_HOLD` 처리기의 재확인이 이어 갑니다.
+      await recordDlqResult(tx, notificationId, "ALREADY_ADVANCED");
+      return { kind: "DONE", reason: "CALL_HELD", claimed: await claimKey(tx, message) };
     }
     // 119는 접수 공통 함수의 트랜잭션에서 바꿉니다. 여기서는 키를 남기지 않고 끝냅니다.
     await markNotificationFailed(tx, { notificationId, reason: null });
-    return { kind: "NEEDS_119", incidentId: incident.id };
+    // 부르기 전에 다른 발송 실패가 사건을 먼저 보류에 넣을 수 있어, 접수 함수도 사건을 잠근 뒤 보류 중인지 다시 봅니다("[위험 지속]" 알림은 제외).
+    return { kind: "NEEDS_119", incidentId: incident.id, isRejectedInCallHold: group === null };
   });
 
   if (decision.kind === "DUPLICATE") {
@@ -219,7 +229,11 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
   if (!deps.report119) {
     throw new Report119UnavailableError();
   }
-  const result = await deps.report119(deps.outbox, { incidentId: decision.incidentId, trigger: "PUSH_FAILED" });
+  const result = await deps.report119(deps.outbox, {
+    incidentId: decision.incidentId,
+    trigger: "PUSH_FAILED",
+    ...(decision.isRejectedInCallHold ? { isRejectedInCallHold: true } : {}),
+  });
   // 접수(성공·실패 모두 사건은 `ESCALATED_119`)나 1단계의 보류(점수 불일치·하루 상한)는 이번 호출이 사건을 바꾼 것입니다.
   const isChanged = result.kind !== "NO_CHANGE" || result.reason === "HELD";
   const claimed = await deps.db.transaction(async (tx) => {

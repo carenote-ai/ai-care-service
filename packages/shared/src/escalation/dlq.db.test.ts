@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { idempotencyKey, type PushTarget, type QueueMessage, type Step } from "@ai-care/contracts";
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAuditLog } from "../audit/log.js";
 import { createFieldCipher } from "../crypto/field-cipher.js";
 import { createAuditStore } from "../db/audit-store.js";
@@ -176,7 +176,7 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       kind: "HANDLED",
       reason: "ESCALATED_119",
     });
-    expect(reports).toEqual([{ incidentId: incident.id, trigger: "PUSH_FAILED" }]);
+    expect(reports).toEqual([{ incidentId: incident.id, trigger: "PUSH_FAILED", isRejectedInCallHold: true }]);
     expect(await notificationRow(n.id)).toMatchObject({ status: "FAILED", dlqResult: "ADVANCED" });
     expect(alerts).toEqual([expect.objectContaining({ kind: "EMERGENCY_CALL_BY_SEND_FAILURE", stage: 2, reason: "ESCALATED_119" })]);
     expect(deleted).toHaveLength(1);
@@ -308,8 +308,13 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
     // 모의 119 메시지에는 주소가 들어가므로 그 로그는 따로 모읍니다(이 시험의 개인정보 검사 대상이 아님).
     const callLogger = createLogger({ service: "test", write: () => undefined });
 
+    // 시스템 전체 상한(`alert.system_call_max_count`)에 앞 시험의 접수가 섞이지 않게 비웁니다.
+    beforeEach(async () => {
+      await env.db.delete(emergencyCalls);
+    });
+
     /** 1·2차 담당자가 배정된 사건. 주소는 실제 접수 함수가 복호화할 수 있게 암호화해 둡니다. */
-    async function chainWorld(status: "NOTIFYING_1ST" | "NOTIFYING_2ND" | "RESOLVED", options: { mismatch?: boolean } = {}) {
+    async function chainWorld(status: "NOTIFYING_1ST" | "NOTIFYING_2ND" | "RESOLVED", options: { mismatch?: boolean; callsToday?: number } = {}) {
       const { agency, user: first } = await createUser(env.db);
       const { user: second } = await createUser(env.db);
       const recipient = await createRecipient(env.db, agency.id);
@@ -332,6 +337,11 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
         })
         .where(eq(incidents.id, incident.id))
         .returning();
+      // 같은 대상자의 오늘 자동 신고(하루 상한 시험용)
+      for (let i = 0; i < (options.callsToday ?? 0); i += 1) {
+        const past = await createIncident(env.db, recipient.id, "RESOLVED");
+        await env.db.insert(emergencyCalls).values({ incidentId: past.id, trigger: "NO_RESPONSE", payloadEnc: "enc" });
+      }
       return { incident: row!, first, second };
     }
 
@@ -399,6 +409,75 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       expect(alerts).toContainEqual(expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", reason: "CALL_HELD" }));
       const after = await incidentOf(incident.id);
       expect(after).toMatchObject({ status: "NOTIFYING_2ND", callHoldReason: "MISMATCH", timerPhase: "CALL_HOLD" });
+    });
+
+    /** 2차 발송 실패로 119 보류에 들어간 사건과, 그때 1·2차 담당자에게 간 보류 알림의 발송 메시지 */
+    async function heldWorld(options: { mismatch?: boolean; callsToday?: number }) {
+      const { incident, second } = await chainWorld("NOTIFYING_2ND", options);
+      const n = await notificationFor(incident.id, second.id, 2);
+      const entered = realDeps();
+      expect(await processDlqMessage(entered.deps, received(pushMessage({ incidentId: incident.id, notificationId: n.id, step: 2 })))).toEqual({ kind: "HANDLED", reason: "CALL_HELD" });
+      const holdPushes = (await env.db.select().from(outboxMessages))
+        .map((row) => row.envelope as QueueMessage)
+        .filter((m): m is Extract<QueueMessage, { type: "PUSH_SEND" }> => m.type === "PUSH_SEND" && m.incidentId === incident.id);
+      expect(holdPushes).toHaveLength(2);
+      return { held: await incidentOf(incident.id), holdPushes };
+    }
+
+    it.each([
+      { name: "점수 불일치(MISMATCH)", options: { mismatch: true }, holdReason: "MISMATCH" },
+      { name: "하루 상한(DAILY_CAP)", options: { callsToday: config.alert.emergency_call_max_per_day }, holdReason: "DAILY_CAP" },
+    ])("$name: 119 보류 중인 사건의 보류 알림(step 2)이 1·2차 모두 발송 실패해도 119로 넘기지 않고 보류를 그대로 둔다 (부록 B 300번)", async ({ options, holdReason }) => {
+      const { held, holdPushes } = await heldWorld(options);
+      expect(held).toMatchObject({ status: "NOTIFYING_2ND", callHoldReason: holdReason, timerPhase: "CALL_HOLD" });
+
+      for (const push of holdPushes) {
+        const { deps, alerts, deleted } = realDeps();
+        expect(await processDlqMessage(deps, received(push))).toEqual({ kind: "HANDLED", reason: "CALL_HELD" });
+        expect(await notificationRow(push.payload.notificationId)).toMatchObject({ status: "FAILED", dlqResult: "ALREADY_ADVANCED" });
+        expect(alerts).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", subjectId: held.id, stage: 2, reason: "CALL_HELD" })]);
+        expect(deleted).toHaveLength(1);
+      }
+
+      expect(await callsOf(held.id)).toHaveLength(0);
+      // 보류 5분의 마감도 그대로라 `CALL_HOLD` 처리기의 재확인이 이어 갑니다.
+      expect(await incidentOf(held.id)).toMatchObject({ status: "NOTIFYING_2ND", callHoldReason: holdReason, timerPhase: "CALL_HOLD", timerDueAt: held.timerDueAt });
+    });
+
+    it("두 담당자의 step 2 발송 실패를 동시에 판단해 하나가 먼저 보류에 들어가면, 다른 하나도 119로 넘기지 않는다", async () => {
+      const { incident, first, second } = await chainWorld("NOTIFYING_2ND", { mismatch: true });
+      const { deps } = realDeps();
+      const report = deps.report119!;
+      // 둘 다 보류 전에 "119가 필요함"으로 판단한 뒤에야 접수 함수를 부르게 합니다.
+      let waiting = 0;
+      let release: () => void = () => undefined;
+      const bothDecided = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      deps.report119 = async (outbox, request) => {
+        waiting += 1;
+        if (waiting === 2) {
+          release();
+        }
+        await bothDecided;
+        return report(outbox, request);
+      };
+      const rows = [await notificationFor(incident.id, first.id, 2), await notificationFor(incident.id, second.id, 2)];
+      const outcomes = await Promise.all(rows.map((row) => processDlqMessage(deps, received(pushMessage({ incidentId: incident.id, notificationId: row.id, step: 2 })))));
+      expect(outcomes.map((o) => (o.kind === "HANDLED" ? o.reason : o.kind)).sort()).toEqual(["ALREADY_ADVANCED", "CALL_HELD"]);
+      expect(await callsOf(incident.id)).toHaveLength(0);
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CALL_HOLD" });
+    });
+
+    it('119 보류 중이어도 "[위험 지속]" 알림은 대상자 전원이 실패하면 119로 넘긴다(보류 예외가 아니라 그 알림의 규칙을 따름)', async () => {
+      const { held, holdPushes } = await heldWorld({ mismatch: true });
+      const { user } = await createUser(env.db);
+      const n = await notificationFor(held.id, user.id, 2);
+      await env.db.insert(incidentEvents).values({ incidentId: held.id, kind: "RECHECK", occurredAt: new Date(), detail: { isAutoCallEligible: false, [NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY]: [n.id] } });
+      expect(holdPushes.map((push) => push.payload.notificationId)).not.toContain(n.id);
+      const { deps } = realDeps();
+      expect(await processDlqMessage(deps, received(pushMessage({ incidentId: held.id, notificationId: n.id, step: 2 })))).toEqual({ kind: "HANDLED", reason: "ESCALATED_119" });
+      expect(await callsOf(held.id)).toHaveLength(1);
     });
 
     it("1차 발송 실패로 2차로 넘기면 긴급 큐로 갈 2차 PUSH_SEND(step 2, ASSIGNEE)와 READ 타이머가 1건씩 생긴다", async () => {

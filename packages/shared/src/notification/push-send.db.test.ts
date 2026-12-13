@@ -293,7 +293,7 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     expect((await rowOf(firstId)).retryCount).toBe(1);
   });
 
-  it("발송 실패는 1번째 뒤 2초, 2번째 뒤 5초 쉬고 다시 받으며, 3번째도 실패하면 FAILED로 기록하고 지우지 않아 DLQ로 넘긴다 (#106)", async () => {
+  it("발송 실패는 1번째 뒤 2초, 2번째 뒤 5초 쉬고 다시 받으며, 3번째도 실패하면 FAILED로 기록하고 지우지 않은 채 바로 다시 보이게 해(0초) DLQ로 넘긴다 (#106)", async () => {
     const w = await world();
     const { firstId, firstMessage } = await notify(w);
     const dispatcher = createFakeDispatcher({ shouldFail: () => true });
@@ -317,7 +317,7 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
       expect(row.retryCount).toBe(receiveCount);
       expect(row.status).toBe(receiveCount < config.alert.send_retry_count ? "QUEUED" : "FAILED");
     }
-    expect(visibility).toEqual(config.alert.send_retry_delays_sec);
+    expect(visibility).toEqual([2, 5, 0]);
     expect(deleted).toHaveLength(0);
     expect(await keyCount(firstMessage.idempotencyKey)).toBe(0);
     const events = await env.db.select().from(schema.notificationEvents).where(eq(schema.notificationEvents.notificationId, firstId));
