@@ -381,6 +381,8 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
   describe('"[위험 지속] 확인 필요" 동시 알림', () => {
     async function notEligibleGroup(otherStatus: "QUEUED" | "SENT") {
       const { incident, user } = await incidentIn("NOTIFYING_2ND");
+      // 재확인이 "위험 지속인데 자동 신고 조건 미달"로 끝나 이 알림을 보낸 사건은 다음 동작이 비어 있습니다(부록 B 314번의 적용 범위, #589).
+      await env.db.update(incidents).set({ timerPhase: null, timerDueAt: null }).where(eq(incidents.id, incident.id));
       const { user: other } = await createUser(env.db);
       const mine = await notificationFor(incident.id, user.id, 2);
       const theirs = await notificationFor(incident.id, other.id, 2, otherStatus);
