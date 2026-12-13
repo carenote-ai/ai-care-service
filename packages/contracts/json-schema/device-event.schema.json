@@ -155,6 +155,40 @@
                 "frames"
               ],
               "additionalProperties": {}
+            },
+            "shadowModel": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "score": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "version",
+                "score"
+              ],
+              "additionalProperties": {}
             }
           },
           "required": [
