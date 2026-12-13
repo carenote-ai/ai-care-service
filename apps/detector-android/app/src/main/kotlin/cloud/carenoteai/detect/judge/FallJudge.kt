@@ -1,0 +1,195 @@
+package cloud.carenoteai.detect.judge
+
+import cloud.carenoteai.detect.config.DetectionRules
+import cloud.carenoteai.detect.pose.PoseFrame
+
+/** 프레임 하나의 판정 결과. 활동 요약(#113)은 [posture]와 [movement]를, 이벤트 전송(#112)은 [fall]을 씁니다. */
+data class JudgedFrame(
+    val atMs: Long,
+    /** 다수결로 확정한 자세 */
+    val posture: Posture,
+    /** 바로 앞 프레임에서 움직인 양(신체 길이 대비). 둘 중 하나라도 사람을 못 봤으면 0 */
+    val movement: Double,
+    /** 이 프레임에서 확정한 낙상. 낙상 하나에 한 번만 나옵니다. */
+    val fall: FallDetection?,
+)
+
+/**
+ * 자세 추출 결과만으로 낙상을 판정합니다(03 F-DET-01·02). 카메라·Android·기기 시계를 쓰지 않아 같은 좌표를 넣으면 늘 같은 결과가 나옵니다.
+ *
+ * 1. 후보: `fall.torso_change_window_sec` 안에 엉덩이 하강과 몸통 각도 급변이 함께 나타남
+ * 2. 무동작 확인: 누운 채 이동량이 신체 길이의 `lying.still_move_ratio` 미만인 시간이 `alert.still_confirm_sec` 이상
+ *    - 움직이면 그때부터 다시 셉니다.
+ *    - 앉거나 선 자세가 `alert.recovery_hold_sec` 이상 이어지면 후보를 취소합니다.
+ * 3. 확정: 점수가 `fall.score_threshold` 이상
+ *
+ * 모든 길이는 프레임 수가 아니라 프레임 시각으로 잽니다. `UNKNOWN`인 프레임은 빠진 프레임처럼 건너뛰고, 다시 보였을 때 앞뒤를 견줍니다.
+ */
+class FallJudge(private val rules: DetectionRules) {
+    private val classifier = PostureClassifier(rules)
+    private val vote = PostureVote(rules.voteWindowSec)
+    private val bodyLength = BodyLength()
+    private val buffer = SkeletonRingBuffer(rules.clipBeforeSec + rules.stillConfirmSec)
+    private val track = MotionTrack(rules)
+    private val score = FallScore(rules)
+
+    private var lastFrameMs: Long? = null
+    private var previousBody: BodyMeasure? = null
+    private var candidate: Candidate? = null
+
+    /** 일어나서 취소한 낙상 후보 수. 활동 요약의 `cancelledFallCandidates`(#113)가 읽습니다. */
+    @Volatile
+    var cancelledCandidateCount: Int = 0
+        private set
+
+    /** 시각이 앞 프레임보다 늦지 않은 프레임은 버리고 null을 돌려줍니다. */
+    @Synchronized
+    fun onFrame(frame: PoseFrame): JudgedFrame? {
+        val now = frame.timestampMs
+        if (lastFrameMs.let { it != null && now <= it }) {
+            return null
+        }
+        lastFrameMs = now
+
+        val body = BodyMeasure.of(frame, rules.minLandmarkConfidence)
+        val rawPosture = classifier.classify(body)
+        val posture = vote.add(now, rawPosture)
+        buffer.add(SkeletonFrame(now, posture, frame.landmarks))
+        val length = body?.let { bodyLength.update(now, it, rawPosture) }
+
+        val before = previousBody
+        val moved = if (before != null && body != null && length != null) movement(before.shoulder, before.hip, body.shoulder, body.hip, length) else 0.0
+        previousBody = body
+
+        if (body != null && length != null) {
+            track.add(now, body, posture, length)
+            startCandidateIfFalling(now)
+        }
+        return JudgedFrame(now, posture, moved, updateCandidate(now, posture, length))
+    }
+
+    private fun startCandidateIfFalling(now: Long) {
+        val current = candidate
+        // 확인 중인 후보는 그대로 둡니다. 누웠다가 일어난 뒤 다시 넘어진 때만 새 낙상으로 바꿉니다.
+        if (current != null && !(current.hasRisenAfterLying && !current.isWithinFallWindow(now))) {
+            return
+        }
+        val motion = track.motion(now) ?: return
+        if (score.isHipDropped(motion.hipDropSpeed) && score.isTorsoChanged(motion.torsoChangeDeg, motion.torsoChangeSec)) {
+            candidate = Candidate(now)
+        }
+    }
+
+    private fun updateCandidate(now: Long, posture: Posture, length: Double?): FallDetection? {
+        val current = candidate ?: return null
+        if (current.isWithinFallWindow(now)) {
+            track.motion(now)?.let(current::collect)
+        }
+        if (current.clip == null && posture != Posture.STANDING) {
+            // 다수결은 실제 자세보다 조금 늦습니다. 마지막 자세가 `STANDING`이면 서버가 좌표를 어긋난 것으로 보므로 바뀐 때까지 담습니다.
+            current.clip = buffer.last(rules.clipBeforeSec)
+        }
+        if (posture == Posture.UNKNOWN) {
+            return null
+        }
+        val wasUnseenLong = now - current.lastSeenMs >= secToMs(rules.stillConfirmSec)
+        current.lastSeenMs = now
+        if (posture != Posture.LYING) {
+            if (wasUnseenLong) {
+                candidate = null
+            } else {
+                recover(current, now)
+            }
+            return null
+        }
+
+        val position = track.position(now)
+        val isStill = current.isStillAt(position, length)
+        if (wasUnseenLong && !isStill) {
+            // 오래 보이지 않다가 다른 자리에 누워 있으면 그 낙상이 이어진 것으로 볼 수 없습니다.
+            candidate = null
+            return null
+        }
+        current.lie(now, position, isStill)
+        return confirm(current, now)
+    }
+
+    private fun recover(current: Candidate, now: Long) {
+        current.stopLying()
+        val since = current.uprightSinceMs ?: now.also { current.uprightSinceMs = it }
+        if (now - since >= secToMs(rules.recoveryHoldSec)) {
+            candidate = null
+            cancelledCandidateCount += 1
+        }
+    }
+
+    private fun confirm(current: Candidate, now: Long): FallDetection? {
+        val stillSec = current.stillSec(now)
+        if (stillSec < rules.stillConfirmSec) {
+            return null
+        }
+        val features = current.features(stillSec)
+        val total = score.of(features)
+        val threshold = rules.scoreThreshold
+        if (threshold != null && total >= threshold) {
+            candidate = null
+            return FallDetection(current.startedMs, now, total, features, current.clip ?: buffer.last(rules.clipBeforeSec))
+        }
+        // "누운 뒤 움직임 적음"은 기준 시간을 '넘어야' 점수가 붙어서, 무동작 확인이 막 끝난 프레임에는 아직 빠져 있을 수 있습니다.
+        if (score.isStillLongEnough(stillSec)) {
+            candidate = null
+        }
+        return null
+    }
+
+    /** 확인 중인 낙상 후보 하나 */
+    private inner class Candidate(val startedMs: Long) {
+        var clip: List<SkeletonFrame>? = null
+        var lastSeenMs: Long = startedMs
+        var uprightSinceMs: Long? = null
+        var hasRisenAfterLying = false
+            private set
+
+        private var hasLain = false
+        private var stillSinceMs: Long? = null
+        private var stillPosition: BodyPosition? = null
+        private var best: FallMotion? = null
+
+        /** 넘어지는 동작을 모으는 구간. 후보가 된 뒤에도 몸이 다 눕기까지 `fall.torso_change_window_sec`만큼 더 봅니다. */
+        fun isWithinFallWindow(now: Long): Boolean = now - startedMs <= secToMs(rules.torsoChangeWindowSec)
+
+        fun collect(motion: FallMotion) {
+            best = best?.strongest(motion) ?: motion
+        }
+
+        fun isStillAt(position: BodyPosition?, length: Double?): Boolean {
+            val from = stillPosition ?: return false
+            if (position == null || length == null) {
+                return true // 자세는 다수결로 누움이지만 이 프레임만 관절을 못 본 경우. 다음 프레임에서 견줍니다.
+            }
+            return movement(from.shoulder, from.hip, position.shoulder, position.hip, length) < rules.stillMoveRatio
+        }
+
+        fun lie(now: Long, position: BodyPosition?, isStill: Boolean) {
+            uprightSinceMs = null
+            hasLain = true
+            if (!isStill) {
+                stillPosition = position
+                stillSinceMs = if (position != null) now else null
+            }
+        }
+
+        fun stopLying() {
+            hasRisenAfterLying = hasRisenAfterLying || hasLain
+            stillSinceMs = null
+            stillPosition = null
+        }
+
+        fun stillSec(now: Long): Double = stillSinceMs?.let { roundFeature((now - it) / MS_PER_SEC) } ?: 0.0
+
+        fun features(stillSec: Double): FallFeatures {
+            val motion = checkNotNull(best) { "후보는 하강과 각도 변화가 있어야 만들어집니다." }
+            return FallFeatures(motion.hipDropSpeed, motion.torsoChangeDeg, motion.torsoChangeSec, motion.isBoxFlipped, stillSec)
+        }
+    }
+}

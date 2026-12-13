@@ -1,0 +1,112 @@
+package cloud.carenoteai.detect.judge
+
+import cloud.carenoteai.detect.config.DetectionRules
+
+/** 어깨 중심과 엉덩이 중심 */
+data class BodyPosition(val shoulder: Point, val hip: Point)
+
+/** `fall.torso_change_window_sec` 동안의 넘어지는 동작. 값은 서버로 보내는 자릿수로 반올림돼 있습니다. */
+data class FallMotion(
+    /** 그 구간에서 가장 빠른 엉덩이 중심 하강 속도(신체 길이/초) */
+    val hipDropSpeed: Double,
+    /** 그 구간에서 몸통이 수직에서 수평 쪽으로 가장 크게 기운 각도와 걸린 시간 */
+    val torsoChangeDeg: Double,
+    val torsoChangeSec: Double,
+    val isBoxFlipped: Boolean,
+) {
+    fun strongest(other: FallMotion): FallMotion {
+        val torso = if (other.torsoChangeDeg > torsoChangeDeg) other else this
+        return FallMotion(
+            hipDropSpeed = maxOf(hipDropSpeed, other.hipDropSpeed),
+            torsoChangeDeg = torso.torsoChangeDeg,
+            torsoChangeSec = torso.torsoChangeSec,
+            isBoxFlipped = isBoxFlipped || other.isBoxFlipped,
+        )
+    }
+}
+
+/** 사람이 보인 프레임의 움직임 기록. 하강, 각도 변화, 박스 전환, 위치를 시간 기준으로 잽니다. */
+internal class MotionTrack(private val rules: DetectionRules) {
+    private class Sample(val atMs: Long, val body: BodyMeasure, val posture: Posture, val hipDropSpeed: Double)
+
+    private val hipWindowMs = secToMs(rules.hipDropWindowSec)
+    private val fallWindowMs = secToMs(rules.torsoChangeWindowSec)
+    private val voteWindowMs = secToMs(rules.voteWindowSec)
+    private val keepMs = maxOf(hipWindowMs, fallWindowMs, voteWindowMs)
+    private val samples = ArrayDeque<Sample>()
+
+    fun add(atMs: Long, body: BodyMeasure, posture: Posture, bodyLength: Double) {
+        val dropSpeed = hipYAt(atMs - hipWindowMs, atMs, body.hip.y)
+            ?.let { (body.hip.y - it) / bodyLength / rules.hipDropWindowSec }
+            ?: 0.0
+        samples.addLast(Sample(atMs, body, posture, roundFeature(dropSpeed)))
+        // 구간 시작 바로 앞 표본 하나는 남겨 구간 시작의 높이를 잇는 데 씁니다.
+        while (samples.size > 1 && samples[1].atMs <= atMs - keepMs) {
+            samples.removeFirst()
+        }
+    }
+
+    /**
+     * [atMs]의 엉덩이 높이. 앞뒤 표본 사이를 이어 구합니다.
+     * 하강 속도를 늘 `fall.hip_drop_window_sec` 길이로 재므로 fps가 달라져도 값이 같고, 사람을 놓친 사이의 하강은 놓친 시간에 고르게 나눠집니다.
+     */
+    private fun hipYAt(atMs: Long, nextMs: Long, nextY: Double): Double? {
+        val index = samples.indexOfLast { it.atMs <= atMs }
+        if (index < 0) {
+            return null
+        }
+        val before = samples[index]
+        val after = samples.getOrNull(index + 1)
+        val (afterMs, afterY) = if (after != null) after.atMs to after.body.hip.y else nextMs to nextY
+        val ratio = (atMs - before.atMs).toDouble() / (afterMs - before.atMs)
+        return before.body.hip.y + (afterY - before.body.hip.y) * ratio
+    }
+
+    /** 지금 프레임까지 `fall.torso_change_window_sec` 안의 동작. 지금 사람이 보이지 않으면 마지막으로 보인 프레임들로 봅니다. */
+    fun motion(now: Long): FallMotion? {
+        val window = samples.filter { it.atMs >= now - fallWindowMs }
+        if (window.isEmpty()) {
+            return null
+        }
+        var changeDeg = 0.0
+        var changeMs = 0L
+        var upright: Sample? = null
+        var hasPortrait = false
+        var isFlipped = false
+        for (sample in window) {
+            upright?.let {
+                val deg = sample.body.torsoDeg - it.body.torsoDeg
+                if (deg > changeDeg) {
+                    changeDeg = deg
+                    changeMs = sample.atMs - it.atMs
+                }
+            }
+            // 이미 누워 있던 사람의 관절이 한순간 튄 것을 낙상으로 보지 않도록, 누움이 아닌 자세에서 시작한 변화만 셉니다.
+            if (sample.posture != Posture.LYING && (upright == null || sample.body.torsoDeg <= upright.body.torsoDeg)) {
+                upright = sample
+            }
+            isFlipped = isFlipped || (hasPortrait && sample.body.isLandscape)
+            hasPortrait = hasPortrait || sample.body.isPortrait
+        }
+        return FallMotion(
+            hipDropSpeed = window.maxOf { it.hipDropSpeed },
+            torsoChangeDeg = roundFeature(changeDeg),
+            torsoChangeSec = roundFeature(changeMs / MS_PER_SEC),
+            isBoxFlipped = isFlipped,
+        )
+    }
+
+    /** 자세 다수결과 같은 구간(`posture.vote_window_sec`)의 가운데 값 위치. 한 프레임이 튀어도 움직인 것으로 보지 않습니다. */
+    fun position(now: Long): BodyPosition? {
+        val recent = samples.filter { it.atMs >= now - voteWindowMs }.map { it.body }
+        if (recent.isEmpty()) {
+            return null
+        }
+        return BodyPosition(
+            shoulder = Point(median(recent.map { it.shoulder.x }), median(recent.map { it.shoulder.y })),
+            hip = Point(median(recent.map { it.hip.x }), median(recent.map { it.hip.y })),
+        )
+    }
+
+    private fun median(values: List<Double>): Double = values.sorted()[values.size / 2] // 숫자 허용: 가운데 자리
+}

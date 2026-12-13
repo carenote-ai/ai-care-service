@@ -62,7 +62,7 @@ class DT040RunningActivity : ComponentActivity() {
     }
 
     private fun loadConfig(): DeviceConfig? = try {
-        DeviceConfigRepository(this).current()
+        DeviceConfigRepository(this).checked()
     } catch (e: InvalidDeviceConfigException) {
         null
     }

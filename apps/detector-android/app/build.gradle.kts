@@ -39,8 +39,8 @@ if (releaseKeystorePath.isNotEmpty()) {
 
 // ── 기본 설정 자원 ──
 // 감지 앱은 타이머·임계값 숫자를 코드에 두지 않습니다(02 F-DEV-06). 서버 설정 `GET /devices/{deviceId}/config`(#95)를 받기 전까지는
-// 빌드 때 config/detection.yaml의 `common.device` 중 앱이 읽는 키만 assets/default-config.json으로 넣고 그 값을 씁니다(지휘 결정 12/12).
-// 앱이 읽는 키는 DeviceConfig.kt의 `KEY_` 상수가 원본입니다(뒤 이슈가 키를 더하면 그 상수만 더하면 됩니다).
+// 빌드 때 config/detection.yaml의 `common` 중 앱이 읽는 키만 assets/default-config.json으로 넣고 그 값을 씁니다(지휘 결정 12/12, 사용자 결정 12/13).
+// 앱이 읽는 키는 `KEY_` 상수가 원본입니다: `device.*`는 DeviceConfig.kt(`"키"`), 자세·낙상 판정은 DetectionRules.kt(`"절.키"`).
 // 그 키가 config/detection.yaml에 없으면 빌드가 실패합니다. 값을 바꾸려면 config/detection.yaml만 고칩니다.
 abstract class GenerateDefaultDeviceConfig : DefaultTask() {
     @get:InputFile
@@ -50,6 +50,10 @@ abstract class GenerateDefaultDeviceConfig : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val deviceConfigSource: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val detectionRulesSource: RegularFileProperty
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -69,11 +73,34 @@ abstract class GenerateDefaultDeviceConfig : DefaultTask() {
             throw GradleException("앱이 읽는 키가 config/detection.yaml의 common.device에 없습니다: ${missing.joinToString(", ")}")
         }
         val picked = appKeys.associateWith { device[it] }
-        val json = JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("source" to "config/detection.yaml", "device" to picked)))
+        val rules = pickRules(common, root)
+        val json = JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("source" to "config/detection.yaml", "device" to picked) + rules))
         val dir = outputDir.get().asFile
         dir.deleteRecursively()
         dir.mkdirs()
         File(dir, "default-config.json").writeText(json + "\n")
+    }
+
+    /** DetectionRules.kt의 `절.키`를 common에서 고릅니다. 프로필마다 다른 값은 서버 설정(#95)이 정하므로 빌드 때 넣지 않습니다. */
+    private fun pickRules(common: Map<*, *>, root: Map<String, Any?>): Map<String, Map<String, Any?>> {
+        val keys = Regex("""const val KEY_\w+ = "(\w+)\.(\w+)"""").findAll(detectionRulesSource.get().asFile.readText())
+            .map { it.groupValues[1] to it.groupValues[2] }.toList()
+        if (keys.isEmpty()) {
+            throw GradleException("DetectionRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
+        }
+        val missing = keys.filter { (section, key) -> (common[section] as? Map<*, *>)?.containsKey(key) != true }
+        if (missing.isNotEmpty()) {
+            throw GradleException("앱이 읽는 키가 config/detection.yaml의 common에 없습니다: ${missing.joinToString(", ") { "${it.first}.${it.second}" }}")
+        }
+        val profiles = (root["profiles"] as? Map<*, *>).orEmpty()
+        val overridden = keys.filter { (section, key) -> profiles.values.any { ((it as? Map<*, *>)?.get(section) as? Map<*, *>)?.containsKey(key) == true } }
+        if (overridden.isNotEmpty()) {
+            throw GradleException("프로필마다 다른 키는 빌드 때 넣을 수 없습니다: ${overridden.joinToString(", ") { "${it.first}.${it.second}" }}")
+        }
+        return keys.groupBy({ it.first }, { it.second }).mapValues { (section, names) ->
+            val values = common[section] as Map<*, *>
+            names.associateWith { values[it] }
+        }
     }
 }
 
@@ -114,6 +141,7 @@ abstract class DownloadPoseModel : DefaultTask() {
 val generateDefaultDeviceConfig = tasks.register<GenerateDefaultDeviceConfig>("generateDefaultDeviceConfig") {
     detectionYaml.set(rootProject.layout.projectDirectory.file("../../config/detection.yaml"))
     deviceConfigSource.set(layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DeviceConfig.kt"))
+    detectionRulesSource.set(layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DetectionRules.kt"))
     outputDir.set(layout.buildDirectory.dir("generated/detector/config-assets"))
 }
 
@@ -179,9 +207,17 @@ androidComponents {
     }
 }
 
-// 단위 시험이 실제 config/detection.yaml에서 만든 기본 설정 자원을 읽어 보게 합니다(DeviceConfigTest).
+// 서버 시험(backend/api)과 같은 입력·결과를 읽는 낙상 판정 견본입니다(FallScoreParityTest, fall-verification-parity.test.ts).
+val fallFixtures = rootProject.layout.projectDirectory.dir("../../backend/api/src/devices/fixtures")
+val skeletonContract = rootProject.layout.projectDirectory.file("../../packages/contracts/src/messages/skeleton.ts")
+
+// 단위 시험이 실제 config/detection.yaml에서 만든 기본 설정 자원을 읽어 보게 합니다(DeviceConfigTest, DetectionRulesTest).
 tasks.withType<Test>().configureEach {
     dependsOn(generateDefaultDeviceConfig)
+    inputs.dir(fallFixtures).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(skeletonContract).withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("detector.fallFixturesDir", fallFixtures.asFile.absolutePath)
+    systemProperty("detector.skeletonContractPath", skeletonContract.asFile.absolutePath)
     systemProperty(
         "detector.defaultConfigPath",
         generateDefaultDeviceConfig.get().outputDir.get().file("default-config.json").asFile.absolutePath,

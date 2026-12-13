@@ -34,7 +34,7 @@ class PoseAnalyzer(
                 val person = result.landmarks().firstOrNull().orEmpty()
                 onPose(
                     PoseFrame(
-                        landmarks = person.map { Landmark(it.x(), it.y()) },
+                        landmarks = person.map { Landmark(it.x(), it.y(), it.visibility().orElse(0f)) },
                         imageWidth = input.width,
                         imageHeight = input.height,
                         timestampMs = result.timestampMs(),
