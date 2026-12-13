@@ -106,7 +106,7 @@ class DT030InstallCheckActivity : ComponentActivity() {
             return
         }
         val config = try {
-            DeviceConfigRepository(this).current()
+            DeviceConfigRepository(this).checked()
         } catch (e: InvalidDeviceConfigException) {
             findViewById<TextView>(R.id.text_error).setText(R.string.error_config_unavailable)
             render(state.copy(isConfigOk = false))
