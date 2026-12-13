@@ -73,6 +73,13 @@ export async function countSystemCallsInWindow(db: DbExecutor, now: Date, window
   return Number(result.rows[0]?.n ?? 0);
 }
 
+/**
+ * 사건 이력 `CALL_HOLD`의 `detail`에 이 보류의 1·2차 동시 알림(119 보류 알림) 행 ID 목록을 적는 키(#546, 부록 B 305번).
+ * 보류 알림의 종류(`INCIDENT_STEP`·`step` 2·`ASSIGNEE`)는 일반 2차 알림과 같아, DLQ 처리기가 보류 알림의 발송 실패를 가를 때 이 목록을 봅니다
+ * (보류 중이든 끝난 뒤든 119로 넘기지 않음, 담당자 전원 실패면 재확인을 앞당김). "[위험 지속]" 알림의 `notEligibleAlertNotificationIds`와 같은 방법입니다.
+ */
+export const CALL_HOLD_ALERT_NOTIFICATIONS_KEY = "holdAlertNotificationIds";
+
 /** 119 보류에 들어감(할 일 5). 바뀐 행이 없으면 null. */
 async function enterCallHold(
   ctx: OutboxContext,
@@ -90,18 +97,13 @@ async function enterCallHold(
   if (changed.length === 0) {
     return null;
   }
-  await recordIncidentEvent(ctx.tx, {
-    incidentId: incident.id,
-    kind: "CALL_HOLD",
-    detail: { reason, reasons, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min },
-    occurredAt: now,
-  });
   // 1·2차 동시 긴급 알림: `INCIDENT_STEP`, `step` 2, 도착 화면 `ST-020`(G-59, 부록 B 193번). 문구는 #102의 119 보류 템플릿.
   const { first, second } = await findAlertAssignees(ctx.tx, incident.recipientId);
   const [recipient] = await ctx.tx.select({ name: recipients.name }).from(recipients).where(eq(recipients.id, incident.recipientId)).limit(1);
   const text = renderIncidentNotification("HOLD_119", { recipientName: recipient?.name ?? "", holdWaitMin: deps.alert.call_hold_wait_min });
+  const holdAlertIds: string[] = [];
   for (const userId of [...new Set([first, second].filter((u): u is string => u !== null))]) {
-    await requestIncidentNotification(ctx, {
+    const { notificationId } = await requestIncidentNotification(ctx, {
       incidentId: incident.id,
       userId,
       type: INCIDENT_NOTIFICATION_TYPES.HOLD_119,
@@ -110,7 +112,15 @@ async function enterCallHold(
       ...text,
       traceId: incident.traceId,
     });
+    holdAlertIds.push(notificationId);
   }
+  // 보류 알림 행 ID를 이력에 남겨 DLQ 처리기가 이 알림의 발송 실패를 가르게 합니다(#546). 알림을 만든 뒤에 적습니다.
+  await recordIncidentEvent(ctx.tx, {
+    incidentId: incident.id,
+    kind: "CALL_HOLD",
+    detail: { reason, reasons, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min, [CALL_HOLD_ALERT_NOTIFICATIONS_KEY]: holdAlertIds },
+    occurredAt: now,
+  });
   await enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step: 2, phase: "CALL_HOLD", dueAt, delaySec: deps.alert.call_hold_wait_min * 60 });
   deps.logger.info("119 보류에 들어감", { traceId: incident.traceId, incidentId: incident.id, reason, reasons });
   return async () => {
