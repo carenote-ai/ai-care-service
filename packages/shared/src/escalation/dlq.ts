@@ -371,7 +371,9 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
       { onChanged },
     );
   } catch (error) {
-    if (changedClaim === null) {
+    // `onChanged`는 커밋 전에 불리므로, 그 뒤 커밋이 실패하면 사건 변경·결과·키가 모두 되돌아갑니다. 키가 실제로 남았는지 다시 봅니다(#522 검토).
+    // 남지 않았으면 아무것도 확정되지 않은 것이라 던져 DLQ에 남깁니다(F-ESC-04 "DB를 확인할 수 없으면 DLQ에 남김"). DB를 볼 수 없으면 이 조회도 던집니다.
+    if (changedClaim === null || !(await isClaimed(deps.db, message))) {
       throw error;
     }
     // 사건은 이미 119로 넘어가 커밋됐습니다(접수 기록이 남음). 그 뒤 접수 호출만 실패했으면 주기 점검이 접수를 다시 시도합니다(#292).

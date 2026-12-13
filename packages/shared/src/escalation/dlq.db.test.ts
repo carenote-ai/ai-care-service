@@ -963,6 +963,36 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       },
     );
 
+    it("접수 함수가 사건을 바꾸는 트랜잭션이 결과·키를 남긴 뒤 커밋하지 못하면 119 전환으로 처리하지 않고 DLQ에 남긴다(지우지 않음). 다시 받으면 처리한다 (#522 검토)", async () => {
+      const { incident, second } = await chainWorld("NOTIFYING_2ND");
+      const n = await notificationFor(incident.id, second.id, 2);
+      const message = pushMessage({ incidentId: incident.id, notificationId: n.id, step: 2 });
+      const broken = realDeps();
+      const real = broken.deps.report119!;
+      // 결과·키를 남긴 다음 같은 트랜잭션에서 오류가 나 커밋되지 않는 경우(DB 장애로 커밋 실패와 같은 결과)
+      broken.deps.report119 = (outbox, request, hooks) =>
+        real(outbox, request, {
+          onChanged: async (tx) => {
+            await hooks!.onChanged!(tx);
+            throw new Error("commit failed");
+          },
+        });
+      expect(await processDlqMessage(broken.deps, received(message))).toEqual({ kind: "KEPT" });
+      expect(broken.deleted).toEqual([]);
+      expect(broken.alerts).toEqual([expect.objectContaining({ kind: "DLQ_MESSAGE_HANDLED", reason: "PROCESSING_FAILED" })]);
+      expect(await callsOf(incident.id)).toHaveLength(0);
+      expect((await incidentOf(incident.id)).status).toBe("NOTIFYING_2ND");
+      expect((await notificationRow(n.id)).dlqResult).toBeNull();
+      const keys = await env.db.select().from(processedMessages).where(eq(processedMessages.idempotencyKey, dlqProcessedKey(message.messageId)));
+      expect(keys).toEqual([]);
+
+      // DLQ 가시성 뒤 다시 받으면 처리합니다.
+      const ok = realDeps();
+      expect(await processDlqMessage(ok.deps, received(message))).toEqual({ kind: "HANDLED", reason: "ESCALATED_119" });
+      expect(await callsOf(incident.id)).toHaveLength(1);
+      expect(ok.alerts.filter((a) => a.kind === "EMERGENCY_CALL_BY_SEND_FAILURE")).toHaveLength(1);
+    });
+
     it("NOTIFYING_2ND 사건에 단계 없는 담당자 발송(회복 통보·119 전환 알림·출동 확인)과 모르는 type 메시지가 DLQ에 와도 119 접수가 없고 사건 상태·다음 동작이 그대로다 (#106 완료 조건 3)", async () => {
       const { incident, second } = await chainWorld("NOTIFYING_2ND");
       const notice = await notificationFor(incident.id, second.id, null);
