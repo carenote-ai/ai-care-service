@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   AdminDeviceListItem,
+  DeviceConfigResponse,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
   DeviceRegistrationCodeCreateResponse,
@@ -185,5 +186,83 @@ describe("등록 코드 교환 `POST /devices` (이슈 #517)", () => {
       const oneChar = { ...response, recipient: { ...response.recipient, [key]: "가" } };
       expect(DeviceRegistrationResponse.safeParse(oneChar).success, `recipient.${key} 한 글자`).toBe(true);
     }
+  });
+});
+
+describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)", () => {
+  const config = {
+    configVersion: "c1a2b3c4d5e6",
+    profile: "operation",
+    minSupportedAppVersion: null,
+    device: { location: "LIVING_ROOM", label: "거실", floorLineY: 0.82, isDemoModeAllowed: false },
+    recipient: { sleepStart: "22:00", sleepEnd: "06:00", isLiveVideoConsented: true },
+    detection: {
+      lying: {
+        torsoAngleDeg: 60,
+        stillWindowSec: 60,
+        stillMoveRatio: 0.05,
+        baselineRatio: 2,
+        baselineDays: 7,
+        sleepStillMin: 120,
+        afterRecoveryStillMin: 5,
+        floorMarginRatio: 0.1,
+        floorStillMin: 5,
+        nonBedroomStillMin: 10,
+        daytimeStillMin: 30,
+      },
+      fall: {
+        scoreThreshold: 70,
+        highScoreThreshold: 70,
+        clipBeforeSec: 10,
+        timeContextWeight: 10,
+        hipDropWindowSec: 0.5,
+        hipDropRatio: 0.3,
+        torsoChangeDeg: 50,
+        torsoChangeWindowSec: 1,
+        stillAfterLyingSec: 30,
+        weightHipDrop: 30,
+        weightTorsoChange: 25,
+        weightBoxFlip: 12,
+        weightStill: 15,
+      },
+      posture: { standingTorsoDeg: 30, standingThighRatio: 0.7, voteWindowSec: 0.5, minLandmarkConfidence: 0.5 },
+      alert: { stillConfirmSec: 30, recoveryHoldSec: 5 },
+      device: {
+        heartbeatIntervalSec: 60,
+        landmarkBatchIntervalMin: 60,
+        inferenceFps: 15,
+        thermalFpsSteps: [10, 5],
+        clockSkewMaxSec: 30,
+        configPollMin: 60,
+        darkLumaThreshold: 40,
+        darkConfirmSec: 10,
+        statePollSec: 60,
+        statePollIncidentSec: 30,
+        incidentUnreachableStopMin: 30,
+      },
+      incident: { skeletonStreamFps: 5 },
+      shadow: { recordThreshold: 0.58, recordMinIntervalSec: 300, recordMaxPerDay: 20 },
+    },
+  };
+
+  it("예시 응답을 받는다. 바닥 기준선과 최소 지원 버전은 null을 허용한다", () => {
+    expect(DeviceConfigResponse.safeParse(config).success).toBe(true);
+    expect(DeviceConfigResponse.safeParse({ ...config, minSupportedAppVersion: "1.2.0", device: { ...config.device, floorLineY: null } }).success).toBe(true);
+  });
+
+  it("감지 값은 하나라도 빠지거나 null이면 거부한다(감지 앱에 기본값이 없음)", () => {
+    for (const [section, values] of Object.entries(config.detection)) {
+      for (const key of Object.keys(values)) {
+        const missing: Record<string, unknown> = { ...values };
+        delete missing[key];
+        expect(DeviceConfigResponse.safeParse({ ...config, detection: { ...config.detection, [section]: missing } }).success, `${section}.${key}`).toBe(false);
+        expect(DeviceConfigResponse.safeParse({ ...config, detection: { ...config.detection, [section]: { ...values, [key]: null } } }).success, `${section}.${key} null`).toBe(false);
+      }
+    }
+  });
+
+  it("최소 지원 버전은 주.부.수 형식만, 취침 시각은 HH:mm만 받는다", () => {
+    expect(DeviceConfigResponse.safeParse({ ...config, minSupportedAppVersion: "1.2" }).success).toBe(false);
+    expect(DeviceConfigResponse.safeParse({ ...config, recipient: { ...config.recipient, sleepStart: "22:00:00" } }).success).toBe(false);
   });
 });

@@ -12,8 +12,8 @@ export type FallConfig = DetectionConfig["fall"];
 export type FallConfigResolver = (configVersion: string) => FallConfig | null;
 
 /**
- * 중간발표 대체(#150 "데모용으로 대신하는 선행"): 설정 버전 보관(#95)이 들어오기 전에는 어떤 버전이든 지금 설정 파일의 값으로 계산합니다.
- * #95가 지금·직전 버전을 보관하면 그 조회 함수로 바꿉니다(보관에 없는 버전은 null).
+ * 어떤 버전이든 지금 설정 파일의 값으로 계산합니다. 시험 전용입니다.
+ * 서버는 지금·직전 버전만 돌려주는 `activateDetectionConfig`(device-config.ts, #95)의 함수를 씁니다(보관에 없는 버전은 null).
  */
 export function currentFallConfigResolver(config: Pick<DetectionConfig, "fall">): FallConfigResolver {
   return () => config.fall;

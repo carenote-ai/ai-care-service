@@ -20,11 +20,12 @@
 // - 담당자에게 주는 항목(`DeviceListItem`)에는 대상자 이름이 없습니다. 관리자 전체 목록(`AdminDeviceListItem`)만 대상자 번호와 이름을 더합니다.
 //
 // 넣지 않은 것: "데모 모드 허용" 전환(`PATCH /devices/{deviceId}`의 `isDemoModeAllowed`, #162),
-// 감지 설정·상태·바닥 기준선(`/config`·`/state`·`/calibration`).
+// 상태·바닥 기준선(`/state`·`/calibration`). 감지 설정(`/config`)은 이 파일 끝에 있습니다(#95).
 import { z } from "zod";
-import { AppVersion, CursorQuery, DateTime, Uuid } from "../common.js";
+import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { DeviceStatusView } from "../data/device-status.js";
 import { CameraLocation, DeviceStatus } from "../enums/index.js";
+import { DetectionProfile } from "../settings/index.js";
 
 /** 표시 이름(예: "안방"). 07장 `devices.label`. 길이 상한은 명세에 없어 `[제안]`입니다. */
 export const DeviceLabel = z.string().trim().min(1).max(30);
@@ -204,3 +205,156 @@ export const DeviceRevocationResponse = z.looseObject({
   revokedAt: DateTime,
 });
 export type DeviceRevocationResponse = z.infer<typeof DeviceRevocationResponse>;
+
+// ── 감지 설정 `GET /devices/{deviceId}/config` (감지 앱, 기기 토큰) (명세 02 F-DEV-06, 06장 3-9, 01장 5, 이슈 #95) ──
+// 감지 앱은 숫자 기본값이 없어(F-DEV-06 3번) 이 응답의 값만으로 감지합니다. 그래서 `detection`의 칸은 모두 필수이고 `null`이 없습니다.
+// 칸 하나라도 빠지면 감지 앱은 응답 전체를 버리고 감지를 시작하지 않습니다.
+//
+// `detection`의 모양은 `config/detection.yaml`(현재 프로필을 합친 값)의 `구역.키`를 camelCase로 바꾼 것입니다.
+// 감지 앱의 키 상수(`"절.키"`)와 한 가지 규칙으로 대응하게 하려는 것입니다. 명세 06장 3-9 예시와 다른 곳(PR 본문에 적음, `[제안]`):
+// - 예시의 `detection.inferenceFps`는 `detection.device.inferenceFps`, `detection.fall.stillConfirmSec`는 `detection.alert.stillConfirmSec`입니다.
+// - 예시에 없는 `minSupportedAppVersion`과 나머지 감지 값을 더했습니다(F-DEV-06 2번 "최소 지원 앱 버전", 이슈 #95 할 일 3·4).
+// 고른 구역과 키(허용 목록): `lying`·`fall`·`posture` 전부, `alert`의 무동작 확인·회복 유지, `device`의 감지 폰이 쓰는 키,
+// `incident.skeleton_stream_fps`, `shadow`의 감지 앱 키. 서버만 쓰는 키와 비밀값은 싣지 않습니다.
+//
+// - `meta.serverTime`(서버 시각)이 꼭 있습니다. 감지 폰은 그 값과 자기 시계의 차이를 보정해 취침 시간대를 판정합니다(06장 3-9).
+// - 응답에 대상자 이름·주소·번호, 기기 토큰, 토큰 ID, FCM 토큰을 싣지 않습니다(F-DEV-06 완료 조건).
+// - 최소 지원 버전보다 낮은 앱에도 같은 응답을 줍니다. 감지를 멈추지 않습니다(F-DEV-06 4번).
+
+/**
+ * 설정 버전. 서버가 감지 값(`detection`)으로 만듭니다. 감지 이벤트의 `configVersion`에 그대로 실어 보내면
+ * 서버가 그 버전의 값으로 점수를 다시 계산합니다(03 F-DET-03). 글자 형식은 서버가 정하고 받는 쪽은 그대로 돌려보내기만 합니다.
+ */
+export const DeviceConfigVersion = z.string().min(1).max(64);
+export type DeviceConfigVersion = z.infer<typeof DeviceConfigVersion>;
+
+const positiveInt = z.number().int().positive();
+const positiveNumber = z.number().positive();
+const unitRatio = z.number().min(0).max(1);
+
+/** 누움 판정 `lying.*` (프로필 값 포함) */
+export const DeviceConfigLying = z.looseObject({
+  torsoAngleDeg: positiveInt,
+  stillWindowSec: positiveInt,
+  stillMoveRatio: unitRatio,
+  baselineRatio: positiveNumber,
+  baselineDays: positiveInt,
+  sleepStillMin: positiveInt,
+  afterRecoveryStillMin: positiveInt,
+  floorMarginRatio: unitRatio,
+  floorStillMin: positiveInt,
+  nonBedroomStillMin: positiveInt,
+  daytimeStillMin: positiveInt,
+});
+export type DeviceConfigLying = z.infer<typeof DeviceConfigLying>;
+
+/** 낙상 판정 `fall.*` */
+export const DeviceConfigFall = z.looseObject({
+  scoreThreshold: positiveInt,
+  highScoreThreshold: positiveInt,
+  clipBeforeSec: positiveInt,
+  timeContextWeight: z.number().int().min(0),
+  hipDropWindowSec: positiveNumber,
+  hipDropRatio: unitRatio,
+  torsoChangeDeg: positiveInt,
+  torsoChangeWindowSec: positiveNumber,
+  stillAfterLyingSec: positiveInt,
+  weightHipDrop: z.number().int().min(0),
+  weightTorsoChange: z.number().int().min(0),
+  weightBoxFlip: z.number().int().min(0),
+  weightStill: z.number().int().min(0),
+});
+export type DeviceConfigFall = z.infer<typeof DeviceConfigFall>;
+
+/** 자세 판정 `posture.*` */
+export const DeviceConfigPosture = z.looseObject({
+  standingTorsoDeg: positiveInt,
+  standingThighRatio: unitRatio,
+  voteWindowSec: positiveNumber,
+  minLandmarkConfidence: unitRatio,
+});
+export type DeviceConfigPosture = z.infer<typeof DeviceConfigPosture>;
+
+/** 감지 폰이 재는 알림 타이머 `alert.*` 중 둘 */
+export const DeviceConfigAlert = z.looseObject({
+  /** 낙상 후 무동작 확인 */
+  stillConfirmSec: positiveInt,
+  /** 앉음·서 있음이 이 시간 이상이면 회복 */
+  recoveryHoldSec: positiveInt,
+});
+export type DeviceConfigAlert = z.infer<typeof DeviceConfigAlert>;
+
+/** 감지 폰의 주기·추론 값 `device.*` 중 감지 폰이 쓰는 것 */
+export const DeviceConfigDevice = z.looseObject({
+  heartbeatIntervalSec: positiveInt,
+  landmarkBatchIntervalMin: positiveInt,
+  inferenceFps: positiveInt,
+  thermalFpsSteps: z.array(positiveInt).min(1),
+  clockSkewMaxSec: positiveInt,
+  /** 이 응답을 다시 받는 주기(분). `device.config_poll_min`(G-03) */
+  configPollMin: positiveInt,
+  darkLumaThreshold: z.number().int().min(0).max(255),
+  darkConfirmSec: positiveInt,
+  statePollSec: positiveInt,
+  statePollIncidentSec: positiveInt,
+  incidentUnreachableStopMin: positiveInt,
+});
+export type DeviceConfigDevice = z.infer<typeof DeviceConfigDevice>;
+
+/** 사건 모드 `incident.*` 중 감지 폰이 쓰는 것 */
+export const DeviceConfigIncident = z.looseObject({
+  /** 사건 모드의 실시간 좌표 전송 빈도 */
+  skeletonStreamFps: positiveInt,
+});
+export type DeviceConfigIncident = z.infer<typeof DeviceConfigIncident>;
+
+/** 섀도 기록 전용 메시지 `shadow.*` 중 감지 앱이 쓰는 것(보관 날 수는 서버만 씀). `[제안]`, 보안 확인 전 */
+export const DeviceConfigShadow = z.looseObject({
+  recordThreshold: unitRatio,
+  recordMinIntervalSec: positiveInt,
+  recordMaxPerDay: positiveInt,
+});
+export type DeviceConfigShadow = z.infer<typeof DeviceConfigShadow>;
+
+/** 감지 값. 현재 프로필을 합친 `config/detection.yaml`의 값입니다. */
+export const DeviceConfigDetection = z.looseObject({
+  lying: DeviceConfigLying,
+  fall: DeviceConfigFall,
+  posture: DeviceConfigPosture,
+  alert: DeviceConfigAlert,
+  device: DeviceConfigDevice,
+  incident: DeviceConfigIncident,
+  shadow: DeviceConfigShadow,
+});
+export type DeviceConfigDetection = z.infer<typeof DeviceConfigDetection>;
+
+/** 이 기기의 위치와 바닥 기준선(07장 4-3 `devices`) */
+export const DeviceConfigDeviceInfo = z.looseObject({
+  location: CameraLocation,
+  label: z.string(),
+  /** 바닥 기준선(화면 높이 비율 0~1). 아직 맞추지 않았으면 `null` */
+  floorLineY: unitRatio.nullable(),
+  isDemoModeAllowed: z.boolean(),
+});
+export type DeviceConfigDeviceInfo = z.infer<typeof DeviceConfigDeviceInfo>;
+
+/** 대상자 쪽 값. 이름·주소·번호는 없습니다. 시각은 한국 시간 `HH:mm`입니다. */
+export const DeviceConfigRecipient = z.looseObject({
+  sleepStart: TimeOfDay,
+  sleepEnd: TimeOfDay,
+  /** 실시간 영상 송출 동의(`recipients.live_video_consented_at`이 있으면 참) */
+  isLiveVideoConsented: z.boolean(),
+});
+export type DeviceConfigRecipient = z.infer<typeof DeviceConfigRecipient>;
+
+/** `GET /devices/{deviceId}/config`의 `data`. `meta.serverTime`이 함께 옵니다. */
+export const DeviceConfigResponse = z.looseObject({
+  configVersion: DeviceConfigVersion,
+  profile: DetectionProfile,
+  /** 감지 앱 최소 지원 버전(`device.min_supported_app_version`). 비어 있으면 `null`이고 검사하지 않습니다(G-16). */
+  minSupportedAppVersion: AppVersion.nullable(),
+  device: DeviceConfigDeviceInfo,
+  recipient: DeviceConfigRecipient,
+  detection: DeviceConfigDetection,
+});
+export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
