@@ -3,18 +3,19 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DetectionConfig } from "../config/schema.js";
 import type { FieldCipher } from "../crypto/field-cipher.js";
 import type { schema } from "../db/index.js";
-import { deviceHeartbeats, documents, loginChallenges, users, visitLogs } from "../db/schema/index.js";
+import { deviceHeartbeats, documents, loginChallenges, shadowFallRecords, users, visitLogs } from "../db/schema/index.js";
 import type { DocumentStorage } from "../documents/storage.js";
 import type { Logger } from "../logger.js";
 import { JOB_NAMES, runDailyJob, type JobRunOutcome } from "./job-runs.js";
 
 // 보존 기간 삭제 (명세 07장 6, 02 F-OPS-04, 이슈 #153 할 일 7). 하루 한 번(`job_runs`의 `RETENTION_CLEANUP`) 돕니다.
-// 사건·알림·보고서·감사 로그는 지우지 않습니다(공통 규약 9). 기간은 모두 `retention.*` 설정 키로 읽고, 시각은 DB 시각(`now()`)으로 잽니다.
+// 사건·알림·보고서·감사 로그는 지우지 않습니다(공통 규약 9). 기간은 `retention.*`(섀도 기록만 `shadow.record_keep_day`) 설정 키로 읽고, 시각은 DB 시각(`now()`)으로 잽니다.
 //
 // 단계마다 따로 실행합니다. 한 단계가 실패해도(예: 권한 없음) 다른 단계는 계속하고, 실패한 단계는 결과의 `failedSteps`에 오류 종류만 남깁니다.
 // 조건은 날마다 그대로라 실패한 단계는 다음 날 다시 시도됩니다.
 //
 // 1. heartbeat 이력: 받은 지 `retention.heartbeat_day`일이 지난 행
+// 1-2. 섀도 낙상 기록 전용 메시지(`shadow_fall_records`, #612): 받은 지 `shadow.record_keep_day`일이 지난 행. 1단계와 같은 방식입니다(7장 6, `[제안]` 보안 확인 전).
 // 2. 관리자 로그인 인증번호: 만료된 지 `retention.admin_code_after_expire_hour`시간이 지난 행
 // 3. 사건 직전 10초 좌표: 사건 보고서 승인 뒤 `retention.clip_after_report_day`일. 보고서가 없으면 사건이 끝난 뒤(종료 시각, 없으면 마지막 조치 시각) 같은 날 수.
 //    보고서가 있지만 승인 전이면 지우지 않습니다. 기준은 API의 좌표 조회(`GET /incidents/{id}/clips`의 `isExpired`)와 같습니다.
@@ -32,7 +33,7 @@ export const ANONYMIZED_USER_NAME = "탈퇴한 사용자";
 
 type Db = Pick<NodePgDatabase<typeof schema>, "select" | "selectDistinct" | "insert" | "update" | "delete" | "execute">;
 
-export type RetentionStep = "heartbeats" | "loginChallenges" | "incidentClips" | "documents" | "anonymizedUsers";
+export type RetentionStep = "heartbeats" | "shadowFallRecords" | "loginChallenges" | "incidentClips" | "documents" | "anonymizedUsers";
 
 export interface RetentionCleanupResult extends Record<string, unknown> {
   /** 단계별로 지우거나 바꾼 행 수. 실패하거나 건너뛴 단계는 그 전까지 처리한 수 */
@@ -49,7 +50,7 @@ export interface RetentionCleanupDeps {
   storage: DocumentStorage | null;
   /** `_enc` 암호화. 없으면 사용자 익명화 단계를 건너뜁니다. */
   cipher: FieldCipher | null;
-  config: Pick<DetectionConfig, "retention">;
+  config: Pick<DetectionConfig, "retention" | "shadow">;
   logger: Logger;
   /** 실행 기록에 쓰는 오늘 날짜(한국 시간 `YYYY-MM-DD`) */
   runDate: string;
@@ -72,7 +73,7 @@ export async function cleanupExpiredData(deps: Omit<RetentionCleanupDeps, "runDa
   const { db, config, logger } = deps;
   const retention = config.retention;
   const result: RetentionCleanupResult = {
-    counts: { heartbeats: 0, loginChallenges: 0, incidentClips: 0, documents: 0, anonymizedUsers: 0 },
+    counts: { heartbeats: 0, shadowFallRecords: 0, loginChallenges: 0, incidentClips: 0, documents: 0, anonymizedUsers: 0 },
     failedSteps: [],
     skippedSteps: [],
   };
@@ -92,6 +93,13 @@ export async function cleanupExpiredData(deps: Omit<RetentionCleanupDeps, "runDa
       .delete(deviceHeartbeats)
       .where(lt(deviceHeartbeats.receivedAt, sql`now() - make_interval(days => ${retention.heartbeat_day}::int)`));
     result.counts.heartbeats = deleted.rowCount ?? 0;
+  });
+
+  await step("shadowFallRecords", async () => {
+    const deleted = await db
+      .delete(shadowFallRecords)
+      .where(lt(shadowFallRecords.receivedAt, sql`now() - make_interval(days => ${config.shadow.record_keep_day}::int)`));
+    result.counts.shadowFallRecords = deleted.rowCount ?? 0;
   });
 
   await step("loginChallenges", async () => {
