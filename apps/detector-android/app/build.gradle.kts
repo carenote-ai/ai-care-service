@@ -41,7 +41,9 @@ if (releaseKeystorePath.isNotEmpty()) {
 // 감지 앱은 타이머·임계값 숫자를 코드와 앱 자원에 두지 않고 서버 설정 `GET /devices/{deviceId}/config`(#95)만 씁니다(02 F-DEV-06 3번, 이슈 #627).
 // 이 단계는 단위 시험(DetectionRulesTest, DeviceConfigTest, 규칙 측정 RuleMeasureTest)만 씁니다. 앱(APK)에는 들어가지 않습니다.
 // 앱이 읽는 키(`KEY_` 상수, 서버 응답 `detection` 아래의 `절.camelCase키`)를 config/detection.yaml `common.절.snake_case키`에서 찾아
-// 서버 응답의 `detection`과 같은 모양으로 씁니다. 키가 config/detection.yaml에 없으면 빌드가 실패합니다. 프로필 값은 합치지 않습니다(common 값).
+// 서버 응답의 `detection`과 같은 모양으로 씁니다. 키가 config/detection.yaml에 없으면 빌드가 실패합니다.
+// 프로필마다 다른 키(`profiles.<이름>.절.키`)는 파일의 `profile`과 관계없이 운영 프로필(`operation`) 값을 common에 덮어 씁니다.
+// 시연 프로필로 바꿔도 시험과 규칙 측정의 기준이 달라지지 않게 하려는 것입니다(#662).
 abstract class GenerateTestDetectionConfig : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -58,7 +60,12 @@ abstract class GenerateTestDetectionConfig : DefaultTask() {
     fun generate() {
         val root: Map<String, Any?> = detectionYaml.get().asFile.inputStream().use { Yaml().load(it) }
             ?: throw GradleException("config/detection.yaml이 비어 있습니다.")
-        val common = root["common"] as? Map<*, *> ?: throw GradleException("config/detection.yaml에 common이 없습니다.")
+        val fileCommon = root["common"] as? Map<*, *> ?: throw GradleException("config/detection.yaml에 common이 없습니다.")
+        val operation = ((root["profiles"] as? Map<*, *>)?.get("operation") as? Map<*, *>)
+            ?: throw GradleException("config/detection.yaml에 profiles.operation이 없습니다.")
+        val common: Map<*, *> = (fileCommon.keys + operation.keys).associateWith { section ->
+            ((fileCommon[section] as? Map<*, *>).orEmpty()) + ((operation[section] as? Map<*, *>).orEmpty())
+        }
         val keys = keySources.files.flatMap { file ->
             Regex("""const val KEY_\w+ = "(\w+)\.(\w+)"""").findAll(file.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
         }
@@ -68,7 +75,7 @@ abstract class GenerateTestDetectionConfig : DefaultTask() {
         fun snake(key: String) = key.replace(Regex("([A-Z])")) { "_" + it.value.lowercase() }
         val missing = keys.filter { (section, key) -> (common[section] as? Map<*, *>)?.containsKey(snake(key)) != true }
         if (missing.isNotEmpty()) {
-            throw GradleException("앱이 읽는 키가 config/detection.yaml의 common에 없습니다: ${missing.joinToString(", ") { "${it.first}.${snake(it.second)}" }}")
+            throw GradleException("앱이 읽는 키가 config/detection.yaml의 common·profiles.operation에 없습니다: ${missing.joinToString(", ") { "${it.first}.${snake(it.second)}" }}")
         }
         val detection = keys.groupBy({ it.first }, { it.second }).mapValues { (section, names) ->
             val values = common[section] as Map<*, *>

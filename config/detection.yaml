@@ -4,7 +4,7 @@
 # 풀스택이 정한 키 이름으로 넣었습니다(G-번호는 이슈 초안의 "빈틈과 모순" 표).
 # 모든 값은 출발값이며 2주차 측정 후 조정합니다.
 
-profile: operation # operation(운영) | demo(시연)
+profile: demo # operation(운영) | demo(시연). 12/14부터 운영 서버에서 시험·발표 시연을 하므로 demo. 실제 서비스 전에 operation으로 되돌림 (#662)
 
 common:
   lying:
@@ -25,7 +25,6 @@ common:
     hip_drop_ratio: 0.3 # 그 구간에서 엉덩이 중심이 내려간 거리의 기준(신체 길이 대비) (부록 B 180번)
     torso_change_deg: 50 # 몸통 각도 급변의 기준 각도. #539 측정(ml/fall-pose-training/reports/rule_measure.md)으로 60에서 낮춤 (부록 B 180·318번)
     torso_change_window_sec: 1.0 # 몸통 각도 변화를 재는 시간 구간 (부록 B 180번)
-    still_after_lying_sec: 30 # "누운 뒤 움직임 적음"의 기준 시간 (부록 B 180번)
     weight_hip_drop: 30 # 엉덩이 중심 하강 속도의 가중치 (부록 B 180번)
     weight_torso_change: 25 # 몸통 각도 급변의 가중치 (부록 B 180번)
     weight_box_flip: 12 # 사람 영역 박스 비율 전환의 가중치 (부록 B 180번)
@@ -39,7 +38,6 @@ common:
     send_retry_count: 3
     send_retry_delays_sec: [2, 5] # 발송·모의 119 재시도 간격. 길이 = send_retry_count - 1 (G-15)
     escalation_hard_limit_sec: null # 사용 안 함. 감지부터 119까지의 상한을 두지 않음 (명세 부록 B 73번)
-    still_confirm_sec: 30 # 낙상 후 무동작 확인
     recheck_stale_sec: 10 # 재확인에서 "오래된 데이터"로 보는 기준
     recheck_summary_stale_sec: 40 # 자세 요약을 받은 시각이 이 안일 때만 재확인에 씀 (부록 B 208번)
     recovery_hold_sec: 5 # 앉음·서 있음이 이 시간 이상이면 회복
@@ -169,7 +167,10 @@ profiles:
       floor_still_min: 5
       non_bedroom_still_min: 10
       daytime_still_min: 30
+    fall:
+      still_after_lying_sec: 30 # "누운 뒤 움직임 적음"의 기준 시간 (부록 B 180번)
     alert: # 알림 체인 타이머. 시연 프로필만 짧게 둠 (#150)
+      still_confirm_sec: 30 # 낙상 후 무동작 확인
       read_timeout_sec: 60 # 알림 확인 대기
       action_timeout_sec: 60 # 확인 후 조치 대기
       recheck_sec: 30 # 2차 무응답 후 119 신고 전 재확인
@@ -182,10 +183,13 @@ profiles:
       floor_still_min: 1
       non_bedroom_still_min: 1
       daytime_still_min: 2
+    fall:
+      still_after_lying_sec: 10 # 시연용 "누운 뒤 움직임 적음" 기준 시간 (#662)
     ai:
       min_train_samples: 20
       min_samples_per_label: 5
     alert: # 발표 시연용 짧은 값. 감지부터 119(모의)까지 약 1분 (#150)
+      still_confirm_sec: 10 # 시연용 낙상 후 무동작 확인 (#662)
       read_timeout_sec: 15
       action_timeout_sec: 15
       recheck_sec: 10

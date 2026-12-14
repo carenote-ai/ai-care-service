@@ -47,6 +47,23 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(dm.configVersion).not.toBe(op.configVersion);
   });
 
+  it("demo 프로필이면 무동작 시간 두 값이 10초, operation이면 30초로 나간다 (#662)", () => {
+    const op = buildDeviceConfigResponse(versionOf(operation), null, facts);
+    const dm = buildDeviceConfigResponse(versionOf(demo), null, facts);
+    expect(dm.detection.fall.stillAfterLyingSec).toBe(10);
+    expect(dm.detection.alert.stillConfirmSec).toBe(10);
+    expect(op.detection.fall.stillAfterLyingSec).toBe(30);
+    expect(op.detection.alert.stillConfirmSec).toBe(30);
+    expect(DeviceConfigResponse.safeParse(dm).success).toBe(true);
+  });
+
+  it("demo 프로필의 fall 값으로 계산한 이벤트도 서버 재계산이 같은 값을 써서 MISMATCH가 아니다 (#662)", () => {
+    const version = configVersionOf(pickDetectorValues(demo.config));
+    const resolve = fallConfigResolverOf({ configVersion: version, fall: demo.config.fall }, null);
+    expect(resolve(version)?.still_after_lying_sec).toBe(10);
+    expect(verifyFallEvent(buildMockFallEvent({ now: new Date(), configVersion: version }), resolve).verification).toBe("OK");
+  });
+
   it("응답에 대상자 이름·주소·번호, 토큰 칸이 없다(허용 목록으로만 만듦)", () => {
     const text = JSON.stringify(buildDeviceConfigResponse(versionOf(operation), null, facts));
     for (const word of ["name", "address", "recipientCode", "phone", "token", "fcm"]) {

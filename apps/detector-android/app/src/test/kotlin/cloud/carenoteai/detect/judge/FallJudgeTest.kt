@@ -43,6 +43,23 @@ class FallJudgeTest {
     }
 
     @Test
+    fun `시연 프로필의 무동작 시간 10초면 10초 뒤 같은 점수로 확정하고 직전 10초 클립이 온전하다`() {
+        // 운영 서버 시연 값(#662): `alert.still_confirm_sec`·`fall.still_after_lying_sec` 10초. 링버퍼는 clip_before_sec + 10초 = 20초입니다.
+        val demoRules = TEST_RULES.copy(stillConfirmSec = 10.0, stillAfterLyingSec = 10.0)
+        allFps.forEach { fps ->
+            val frames = scene(fps) { fallDown(); hold(Doll.FLOOR, 60.0) }
+            val fall = judge(frames, demoRules).falls.single()
+            assertEquals("fps=$fps", 82.0, fall.score, 0.0)
+            assertWaited(10.0..12.0, fall)
+            assertTrue(fall.features.stillSec > 10.0)
+            val clipSec = (fall.clip.last().atMs - fall.clip.first().atMs) / 1000.0
+            assertTrue("클립 길이 $clipSec 초 fps=$fps", clipSec in 9.5..10.0)
+            assertTrue("클립이 후보 전 낙상 장면을 담음 fps=$fps", fall.clip.first().atMs < fall.candidateAtMs)
+        }
+        assertEquals(emptyList<FallDetection>(), judge(scene(15.0) { fallDown(); hold(Doll.FLOOR, 9.0); move(Doll.STANDING, 1.0); hold(Doll.STANDING, 30.0) }, demoRules).falls)
+    }
+
+    @Test
     fun `29초만 누워 있다가 일어나면 이벤트가 없고 취소로 센다`() =
         assertNoFall("29초", cancelled = 1) { fallDown(); hold(Doll.FLOOR, 29.0); move(Doll.STANDING, 1.0); hold(Doll.STANDING, 60.0) }
 
