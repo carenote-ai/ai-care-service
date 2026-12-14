@@ -240,3 +240,132 @@
     transition: none;
   }
 }
+
+/* ---------- 필터 고르기 줄(FilterBar) ----------
+ * 사건 목록, 보호자 보고서 목록 시안이 같이 씁니다. 안부확인 목록, 사회복지사 보고서 목록 시안도 이 부품을 씁니다. */
+/* 필터: 회색 면 칩. 값을 고른 필터는 "오탐" 버튼과 같은 회색 면 + 옅은 테두리(카메라 칩과 같은 규칙) */
+.mock-filters {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0 var(--krds-padding-6) 1.2rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mock-filters button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 3.2rem;
+  padding: 0 1rem 0 1.4rem;
+  border: 0.15rem solid transparent;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-page-gray);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mock-filters button::after {
+  content: "";
+  width: 1.4rem;
+  height: 1.4rem;
+  background: currentColor;
+  opacity: 0.6;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.mock-filters button[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+.mock-filters button.on {
+  border-color: color-mix(in srgb, var(--cn-fg-subtle) 45%, var(--cn-track));
+  background: var(--cn-track);
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+/* 필터 값 고르기: 누른 칩 바로 아래에 뜨는 목록(셀렉트 박스처럼). 본문을 밀지 않고 위에 겹칩니다 */
+.mock-filterbar {
+  position: relative;
+}
+.mock-menu {
+  position: absolute;
+  top: calc(100% - 0.8rem);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  /* 폭을 고정해 화면 오른쪽 밖으로 나가지 않게 함(부품이 왼쪽 위치를 이 폭 기준으로 당김) */
+  width: 18rem;
+  margin: 0;
+  padding: 0.6rem;
+  border-radius: 1.2rem;
+  background: var(--cn-surface);
+  box-shadow: 0 0 0 0.1rem rgb(17 24 39 / 0.06), 0 0.8rem 2.4rem rgb(17 24 39 / 0.14);
+  animation: mock-menu-in 140ms ease-out;
+}
+@keyframes mock-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.4rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mock-menu {
+    animation: none;
+  }
+}
+/* 값이 많을 때: 목록은 6줄 반 높이까지만 보이고 그 안에서 스크롤(반 줄이 걸쳐 더 있다는 것을 알림) */
+.mock-menu-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 28.6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 이름 검색 칸. 입력 글자는 16px(더 작으면 iOS가 화면을 확대함) */
+.mock-menu-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.4rem;
+  margin-bottom: 0.6rem;
+  padding: 0 1.2rem;
+  border: var(--cn-line) solid var(--cn-border);
+  border-radius: 0.8rem;
+  background: var(--cn-surface);
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+}
+.mock-menu-none {
+  margin: 0;
+  padding: 1.2rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+}
+.mock-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.6rem;
+  flex: none;
+  min-height: 4.4rem;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: transparent;
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mock-menu button[aria-checked="true"] {
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+.mock-menu button[aria-checked="true"]::after {
+  content: "";
+  width: 1.6rem;
+  height: 1.6rem;
+  background: var(--cn-fg-primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.500'/%3E%3C/svg%3E") center / contain no-repeat;
+}
