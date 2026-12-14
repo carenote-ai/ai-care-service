@@ -148,76 +148,76 @@ export function DeviceList() {
           <div className="flex flex-col gap-4">
             {list.items.length > 0 ? (
               <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <caption className="sr-only">등록된 기기</caption>
-                <thead className="border-b border-border text-meta text-fg-subtle">
-                  <tr>
-                    <th scope="col" className="py-2 pr-4">대상자</th>
-                    <th scope="col" className="py-2 pr-4">위치</th>
-                    <th scope="col" className="py-2 pr-4">온라인 여부</th>
-                    <th scope="col" className="py-2 pr-4">마지막 수신</th>
-                    <th scope="col" className="py-2 pr-4">배터리</th>
-                    <th scope="col" className="py-2 pr-4">온도</th>
-                    <th scope="col" className="py-2 pr-4">앱 버전</th>
-                    <th scope="col" className="py-2 pr-4">추론 fps</th>
-                    <th scope="col" className="py-2 pr-4">경고</th>
-                    <th scope="col" className="py-2 pr-4">토큰 상태</th>
-                    <th scope="col" className="py-2 pr-4">등록 시각</th>
-                    <th scope="col" className="py-2">처리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.items.map((d) => (
-                    <tr key={d.id} className="border-b border-divider">
-                      <td className="py-2 pr-4">
-                        <span className="font-bold">{d.recipientName}</span> <span className="text-fg-subtle">{d.recipientCode}</span>
-                      </td>
-                      <th scope="row" className="py-2 pr-4 font-normal">
-                        {LOCATION_LABEL[d.location]} · {d.label}
-                      </th>
-                      <td className="py-2 pr-4">
-                        <ConnectionCell health={d.health} />
-                      </td>
-                      <td className="py-2 pr-4">{d.health.lastHeartbeatAt ? formatKstDateTime(d.health.lastHeartbeatAt) : NO_VALUE}</td>
-                      <td className="py-2 pr-4">
-                        {batteryText(d.health)}
-                        {d.health.connection === "OFFLINE" && d.health.lastBatteryPct !== null ? (
-                          <span className="block text-meta text-fg-subtle">마지막 신호</span>
-                        ) : null}
-                      </td>
-                      <td className="py-2 pr-4">{temperatureText(d.health.lastTemperatureC)}</td>
-                      <td className="py-2 pr-4">{d.health.appVersion}</td>
-                      <td className="py-2 pr-4">{fpsText(d.health.lastActualFps)}</td>
-                      <td className="py-2 pr-4">
-                        {d.health.warnings.length > 0 ? (
-                          <ul className="flex flex-wrap gap-1" aria-label="경고">
-                            {warningLabels(d.health.warnings).map((label) => (
-                              <li key={label}>
-                                <Badge tone="danger">{label}</Badge>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <span className="text-fg-subtle">{NO_VALUE}</span>
-                        )}
-                      </td>
-                      <td className="py-2 pr-4">
-                        <Badge tone={DEVICE_STATUS[d.status].tone}>{DEVICE_STATUS[d.status].label}</Badge>
-                      </td>
-                      <td className="py-2 pr-4">{formatKstDateTime(d.registeredAt)}</td>
-                      <td className="py-2">
-                        {d.status === "ACTIVE" ? (
-                          <Button variant="secondary" size="small" onClick={() => openRevoke(d)} aria-label={`${deviceName(d)} 토큰 폐기`}>
-                            토큰 폐기
-                          </Button>
-                        ) : (
-                          <span className="text-meta text-fg-subtle">{d.revokedAt ? `${formatKstDateTime(d.revokedAt)} 폐기` : "폐기됨"}</span>
-                        )}
-                      </td>
+                <table className="w-full text-left">
+                  <caption className="sr-only">등록된 기기</caption>
+                  <thead className="border-b border-border text-meta text-fg-subtle">
+                    <tr>
+                      <th scope="col" className="py-2 pr-4">대상자</th>
+                      <th scope="col" className="py-2 pr-4">위치</th>
+                      <th scope="col" className="py-2 pr-4">온라인 여부</th>
+                      <th scope="col" className="py-2 pr-4">마지막 수신</th>
+                      <th scope="col" className="py-2 pr-4">배터리</th>
+                      <th scope="col" className="py-2 pr-4">온도</th>
+                      <th scope="col" className="py-2 pr-4">앱 버전</th>
+                      <th scope="col" className="py-2 pr-4">추론 fps</th>
+                      <th scope="col" className="py-2 pr-4">경고</th>
+                      <th scope="col" className="py-2 pr-4">토큰 상태</th>
+                      <th scope="col" className="py-2 pr-4">등록 시각</th>
+                      <th scope="col" className="py-2">처리</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {list.items.map((d) => (
+                      <tr key={d.id} className="border-b border-divider">
+                        <td className="py-2 pr-4">
+                          <span className="font-bold">{d.recipientName}</span> <span className="text-fg-subtle">{d.recipientCode}</span>
+                        </td>
+                        <th scope="row" className="py-2 pr-4 font-normal">
+                          {LOCATION_LABEL[d.location]} · {d.label}
+                        </th>
+                        <td className="py-2 pr-4">
+                          <ConnectionCell health={d.health} />
+                        </td>
+                        <td className="py-2 pr-4">{d.health.lastHeartbeatAt ? formatKstDateTime(d.health.lastHeartbeatAt) : NO_VALUE}</td>
+                        <td className="py-2 pr-4">
+                          {batteryText(d.health)}
+                          {d.health.connection === "OFFLINE" && d.health.lastBatteryPct !== null ? (
+                            <span className="block text-meta text-fg-subtle">마지막 신호</span>
+                          ) : null}
+                        </td>
+                        <td className="py-2 pr-4">{temperatureText(d.health.lastTemperatureC)}</td>
+                        <td className="py-2 pr-4">{d.health.appVersion}</td>
+                        <td className="py-2 pr-4">{fpsText(d.health.lastActualFps)}</td>
+                        <td className="py-2 pr-4">
+                          {d.health.warnings.length > 0 ? (
+                            <ul className="flex flex-wrap gap-1" aria-label="경고">
+                              {warningLabels(d.health.warnings).map((label) => (
+                                <li key={label}>
+                                  <Badge tone="danger">{label}</Badge>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="text-fg-subtle">{NO_VALUE}</span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-4">
+                          <Badge tone={DEVICE_STATUS[d.status].tone}>{DEVICE_STATUS[d.status].label}</Badge>
+                        </td>
+                        <td className="py-2 pr-4">{formatKstDateTime(d.registeredAt)}</td>
+                        <td className="py-2">
+                          {d.status === "ACTIVE" ? (
+                            <Button variant="secondary" size="small" onClick={() => openRevoke(d)} aria-label={`${deviceName(d)} 토큰 폐기`}>
+                              토큰 폐기
+                            </Button>
+                          ) : (
+                            <span className="text-meta text-fg-subtle">{d.revokedAt ? `${formatKstDateTime(d.revokedAt)} 폐기` : "폐기됨"}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             ) : null}
             {list.moreError ? <ListState state="error" errorMessage="다음 목록을 불러오지 못했습니다." onRetry={() => void loadMore()} /> : null}
