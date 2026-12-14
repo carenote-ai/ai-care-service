@@ -83,7 +83,7 @@ abstract class GenerateTestDetectionConfig : DefaultTask() {
 }
 
 // ── 자세 추정 모델 ──
-// MediaPipe Pose Landmarker(lite). 저장소에 올리지 않고 빌드 때 받아 해시를 확인한 뒤 assets에 넣습니다.
+// MediaPipe Pose Landmarker(full, float16). 저장소에 올리지 않고 빌드 때 받아 해시를 확인한 뒤 assets에 넣습니다.
 abstract class DownloadPoseModel : DefaultTask() {
     @get:Input
     abstract val url: Property<String>
@@ -100,6 +100,8 @@ abstract class DownloadPoseModel : DefaultTask() {
     @TaskAction
     fun download() {
         val target = outputDir.get().file(fileName.get()).asFile
+        // 예전 빌드가 받은 다른 모델(예: lite)이 남아 APK에 같이 들어가지 않게, 지금 받을 파일 말고는 지웁니다.
+        outputDir.get().asFile.listFiles()?.filter { it != target }?.forEach { it.deleteRecursively() }
         if (target.isFile && sha256Of(target.readBytes()) == sha256.get()) {
             return
         }
@@ -126,9 +128,9 @@ val generateTestDetectionConfig = tasks.register<GenerateTestDetectionConfig>("g
 }
 
 val downloadPoseModel = tasks.register<DownloadPoseModel>("downloadPoseModel") {
-    url.set("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task")
-    sha256.set("59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a")
-    fileName.set("pose_landmarker_lite.task")
+    url.set("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task")
+    sha256.set("5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1")
+    fileName.set("pose_landmarker_full.task")
     outputDir.set(layout.buildDirectory.dir("generated/detector/model-assets"))
 }
 
