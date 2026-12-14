@@ -20,35 +20,35 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 
-class ActiveDetectionTest {
-    /** [rules]의 값을 실은 서버 응답. 판정 결과가 시험 설정값(TEST_RULES)과 같게 나오게 합니다. */
-    private fun settingsWith(version: String, rules: DetectionRules = TEST_RULES): DeviceSettings {
-        val values = mapOf(
-            DetectionRules.KEY_LYING_TORSO_ANGLE_DEG to rules.lyingTorsoDeg,
-            DetectionRules.KEY_LYING_STILL_MOVE_RATIO to rules.stillMoveRatio,
-            DetectionRules.KEY_POSTURE_STANDING_TORSO_DEG to rules.standingTorsoDeg,
-            DetectionRules.KEY_POSTURE_STANDING_THIGH_RATIO to rules.standingThighRatio,
-            DetectionRules.KEY_POSTURE_VOTE_WINDOW_SEC to rules.voteWindowSec,
-            DetectionRules.KEY_POSTURE_MIN_LANDMARK_CONFIDENCE to rules.minLandmarkConfidence,
-            DetectionRules.KEY_FALL_SCORE_THRESHOLD to rules.scoreThreshold,
-            DetectionRules.KEY_FALL_CLIP_BEFORE_SEC to rules.clipBeforeSec,
-            DetectionRules.KEY_FALL_HIP_DROP_WINDOW_SEC to rules.hipDropWindowSec,
-            DetectionRules.KEY_FALL_HIP_DROP_RATIO to rules.hipDropRatio,
-            DetectionRules.KEY_FALL_TORSO_CHANGE_DEG to rules.torsoChangeDeg,
-            DetectionRules.KEY_FALL_TORSO_CHANGE_WINDOW_SEC to rules.torsoChangeWindowSec,
-            DetectionRules.KEY_FALL_STILL_AFTER_LYING_SEC to rules.stillAfterLyingSec,
-            DetectionRules.KEY_FALL_WEIGHT_HIP_DROP to rules.weightHipDrop,
-            DetectionRules.KEY_FALL_WEIGHT_TORSO_CHANGE to rules.weightTorsoChange,
-            DetectionRules.KEY_FALL_WEIGHT_BOX_FLIP to rules.weightBoxFlip,
-            DetectionRules.KEY_FALL_WEIGHT_STILL to rules.weightStill,
-            DetectionRules.KEY_ALERT_STILL_CONFIRM_SEC to rules.stillConfirmSec,
-            DetectionRules.KEY_ALERT_RECOVERY_HOLD_SEC to rules.recoveryHoldSec,
-        )
-        return DeviceConfigRepository(MemoryConfigStorage()).accept(
-            responseText(version) { data -> values.forEach { (key, value) -> data.setDetection(key, value ?: JSONObject.NULL) } },
-        )
-    }
+/** [rules]의 값을 실은 서버 응답. 판정 결과가 시험 설정값(TEST_RULES)과 같게 나오게 합니다. */
+internal fun settingsWith(version: String, rules: DetectionRules = TEST_RULES): DeviceSettings {
+    val values = mapOf(
+        DetectionRules.KEY_LYING_TORSO_ANGLE_DEG to rules.lyingTorsoDeg,
+        DetectionRules.KEY_LYING_STILL_MOVE_RATIO to rules.stillMoveRatio,
+        DetectionRules.KEY_POSTURE_STANDING_TORSO_DEG to rules.standingTorsoDeg,
+        DetectionRules.KEY_POSTURE_STANDING_THIGH_RATIO to rules.standingThighRatio,
+        DetectionRules.KEY_POSTURE_VOTE_WINDOW_SEC to rules.voteWindowSec,
+        DetectionRules.KEY_POSTURE_MIN_LANDMARK_CONFIDENCE to rules.minLandmarkConfidence,
+        DetectionRules.KEY_FALL_SCORE_THRESHOLD to rules.scoreThreshold,
+        DetectionRules.KEY_FALL_CLIP_BEFORE_SEC to rules.clipBeforeSec,
+        DetectionRules.KEY_FALL_HIP_DROP_WINDOW_SEC to rules.hipDropWindowSec,
+        DetectionRules.KEY_FALL_HIP_DROP_RATIO to rules.hipDropRatio,
+        DetectionRules.KEY_FALL_TORSO_CHANGE_DEG to rules.torsoChangeDeg,
+        DetectionRules.KEY_FALL_TORSO_CHANGE_WINDOW_SEC to rules.torsoChangeWindowSec,
+        DetectionRules.KEY_FALL_STILL_AFTER_LYING_SEC to rules.stillAfterLyingSec,
+        DetectionRules.KEY_FALL_WEIGHT_HIP_DROP to rules.weightHipDrop,
+        DetectionRules.KEY_FALL_WEIGHT_TORSO_CHANGE to rules.weightTorsoChange,
+        DetectionRules.KEY_FALL_WEIGHT_BOX_FLIP to rules.weightBoxFlip,
+        DetectionRules.KEY_FALL_WEIGHT_STILL to rules.weightStill,
+        DetectionRules.KEY_ALERT_STILL_CONFIRM_SEC to rules.stillConfirmSec,
+        DetectionRules.KEY_ALERT_RECOVERY_HOLD_SEC to rules.recoveryHoldSec,
+    )
+    return DeviceConfigRepository(MemoryConfigStorage()).accept(
+        responseText(version) { data -> values.forEach { (key, value) -> data.setDetection(key, value ?: JSONObject.NULL) } },
+    )
+}
 
+class ActiveDetectionTest {
     private fun fallFrames(): List<PoseFrame> = SceneBuilder(15.0).apply {
         hold(Doll.STANDING, 12.0)
         move(Doll.FLOOR, 0.6)

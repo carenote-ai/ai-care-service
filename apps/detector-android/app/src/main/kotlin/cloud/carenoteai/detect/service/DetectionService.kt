@@ -41,7 +41,7 @@ import java.util.concurrent.Executors
  *   (Android 14+의 백그라운드 시작 제한) 눌러서 다시 시작하는 알림을 띄웁니다.
  * - 시작할 때와 `configPollMin`분마다 서버 설정을 받아([DeviceConfigSync], #627) 그 값으로 판정하고, 이벤트에 그 설정의 버전을 싣습니다.
  *   설정을 한 번도 받지 못했으면 카메라를 열지 않고(감지를 시작하지 않음) 받는 대로 시작합니다(02 F-DEV-06 3번).
- * - 프레임마다 자세와 낙상을 판정합니다([ActiveDetection], #111).
+ * - 프레임마다 자세와 낙상을 판정합니다([ActiveDetection], #111). 판정·전송 뒤 스켈레톤 보기가 켜져 있으면 최신 값 하나를 넘깁니다([FrameProcessor], #661).
  * - 확정한 낙상은 바로 서버로 보내고, 실패하면 암호화 보관함에 두었다가 다시 보냅니다([EventSender], #112).
  *   401 `DEVICE_TOKEN_REVOKED`를 받으면 감지를 멈추고 다시 등록 화면(`DT-020`)을 엽니다(02 F-DEV-05).
  * - 영상은 저장하지 않습니다. 활동 요약(#113), heartbeat(#118), WebSocket(#101)은 뒤 이슈가 이 서비스에 붙입니다.
@@ -124,10 +124,10 @@ class DetectionService : LifecycleService() {
 
     private fun startCamera(inferenceFps: Int) {
         closeAnalyzer()
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, ::onFallConfirmed)
         val poseAnalyzer = PoseAnalyzer(this, inferenceFps) { frame ->
             DetectionStatus.onPose(frame)
-            val current = active ?: return@PoseAnalyzer
-            current.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis()).fallEvent?.let(::onFallConfirmed)
+            processor.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis())
         }
         analyzer = poseAnalyzer
         val providerFuture = ProcessCameraProvider.getInstance(this)

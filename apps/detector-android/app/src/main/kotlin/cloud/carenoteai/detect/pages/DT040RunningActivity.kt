@@ -12,9 +12,11 @@ import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.config.DeviceConfigRepository
+import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.service.DetectionService
 import cloud.carenoteai.detect.service.DetectionState
 import cloud.carenoteai.detect.service.DetectionStatus
+import cloud.carenoteai.detect.service.SkeletonSnapshot
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -24,9 +26,19 @@ import java.util.concurrent.Executors
  *
  * 화면 구석을 길게 누르면 숨은 메뉴가 열립니다(돌봄 대상자가 실수로 열지 않게, 05장 `DT-040`). 길게 누르는 시간은 시스템 기본값입니다.
  * 메뉴 항목 `DT-050`은 #118, `DT-090`(허용된 기기만)은 #162가 더합니다.
+ *
+ * 숨은 메뉴의 "스켈레톤 보기"(이슈 #661)를 켜면 검은 배경 위에 관절 선과 사람 감지 여부·추론 fps·자세만 그립니다. 카메라 영상은 그리지 않습니다.
+ * 켜짐 상태는 이 화면 객체에만 두고 저장하지 않아, 앱을 다시 켜면 꺼진 상태로 시작합니다. 화면이 안 보이면(`onPause`) 감지 서비스에서 값을 받지 않습니다.
  */
 class DT040RunningActivity : ComponentActivity() {
     private lateinit var statusText: TextView
+    private lateinit var skeletonPanel: View
+    private lateinit var skeletonOverlay: SkeletonOverlayView
+    private lateinit var skeletonInfo: TextView
+    private val skeletonPreview = DetectionStatus.skeletonPreview
+    private var isSkeletonOn = false
+    private var isScreenShown = false
+    private val drawLatestSkeleton = Runnable { skeletonPreview.take()?.let(::renderSkeleton) }
     private val configReader: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,7 +46,11 @@ class DT040RunningActivity : ComponentActivity() {
         // 재부팅 뒤 잠금 화면 위에서도 보여야 서비스를 시작할 수 있습니다.
         setShowWhenLocked(true)
         setContentView(R.layout.activity_dt040)
+        fitSystemBars(isDarkBackground = true)
         statusText = findViewById(R.id.text_status)
+        skeletonPanel = findViewById(R.id.skeleton_panel)
+        skeletonOverlay = findViewById(R.id.skeleton_overlay)
+        skeletonInfo = findViewById(R.id.text_skeleton_info)
         findViewById<View>(R.id.hidden_menu_corner).setOnLongClickListener {
             showHiddenMenu()
             true
@@ -56,11 +72,53 @@ class DT040RunningActivity : ComponentActivity() {
         DetectionService.start(this)
         DetectionStatus.onConfigAppliedListener = ::renderStatus
         renderStatus()
+        isScreenShown = true
+        updateSkeletonReceiving()
     }
 
     override fun onPause() {
         super.onPause()
         DetectionStatus.onConfigAppliedListener = null
+        isScreenShown = false
+        updateSkeletonReceiving()
+    }
+
+    private fun setSkeletonOn(on: Boolean) {
+        isSkeletonOn = on
+        skeletonPanel.visibility = if (on) View.VISIBLE else View.GONE
+        updateSkeletonReceiving()
+    }
+
+    /** 화면이 보이고 스켈레톤 보기가 켜져 있을 때만 감지 서비스의 값을 받고, 아니면 떼고 그리던 것을 지웁니다. */
+    private fun updateSkeletonReceiving() {
+        if (isScreenShown && isSkeletonOn) {
+            if (!skeletonPreview.isAttached) {
+                // 첫 값이 오기 전(설정을 받기 전, 카메라가 아직 프레임을 주지 않거나 열지 못함)에는 빈 검은 화면 대신 기다리는 중임을 보입니다.
+                skeletonInfo.setText(R.string.skeleton_waiting)
+                skeletonPreview.attach { skeletonPanel.post(drawLatestSkeleton) }
+            }
+            return
+        }
+        skeletonPreview.detach()
+        skeletonPanel.removeCallbacks(drawLatestSkeleton)
+        skeletonOverlay.clear()
+        skeletonInfo.text = ""
+    }
+
+    private fun renderSkeleton(snapshot: SkeletonSnapshot) {
+        if (!isScreenShown || !isSkeletonOn) return
+        skeletonOverlay.setPose(snapshot.frame)
+        val person = getString(if (snapshot.isPersonDetected) R.string.skeleton_person_detected else R.string.skeleton_person_none)
+        val posture = getString(
+            when (snapshot.posture) {
+                Posture.STANDING -> R.string.skeleton_posture_standing
+                Posture.SITTING -> R.string.skeleton_posture_sitting
+                Posture.LYING -> R.string.skeleton_posture_lying
+                Posture.UNKNOWN, null -> R.string.skeleton_posture_unknown
+            },
+        )
+        val fps = snapshot.inferenceFps?.let { getString(R.string.skeleton_fps, it) } ?: getString(R.string.skeleton_fps_measuring)
+        skeletonInfo.text = getString(R.string.skeleton_info, person, fps, posture)
     }
 
     /** 적용된 설정이 있으면 바로, 없으면 저장한 설정이 있는지 화면 스레드 밖에서 읽어 보인 뒤 표시합니다. */
@@ -95,6 +153,7 @@ class DT040RunningActivity : ComponentActivity() {
             .setTitle(R.string.menu_title)
             .setMessage(lines.joinToString("\n"))
             .setPositiveButton(R.string.menu_close, null)
+            .setNeutralButton(if (isSkeletonOn) R.string.menu_skeleton_off else R.string.menu_skeleton_on) { _, _ -> setSkeletonOn(!isSkeletonOn) }
             .show()
     }
 

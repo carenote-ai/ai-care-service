@@ -46,6 +46,9 @@ object DetectionStatus {
         appliedConfigVersion = null
     }
 
+    /** `DT-040` 숨은 메뉴의 스켈레톤 보기로 넘기는 최신 값(이슈 #661). 화면이 붙어 있을 때만 값을 만듭니다. */
+    val skeletonPreview = SkeletonPreview(FPS_WINDOW_MS)
+
     fun onPose(frame: PoseFrame) {
         val now = SystemClock.uptimeMillis()
         lastPoseAtUptimeMs = now
@@ -53,4 +56,6 @@ object DetectionStatus {
             lastPersonSeenAtUptimeMs = now
         }
     }
+
+    private const val FPS_WINDOW_MS = 1_000L // 숫자 허용: 추론 fps는 1초 동안의 프레임 수
 }

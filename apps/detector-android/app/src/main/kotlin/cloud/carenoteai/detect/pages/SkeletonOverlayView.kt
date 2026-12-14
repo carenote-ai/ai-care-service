@@ -10,7 +10,10 @@ import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.pose.PoseFrame
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 
-/** 카메라 미리 보기 위에 관절 좌표(스켈레톤)를 겹쳐 그립니다. 설치 확인 화면(`DT-030`)에서만 씁니다. */
+/**
+ * 관절 좌표(스켈레톤)를 그립니다. 설치 확인 화면(`DT-030`)은 카메라 미리 보기 위에 겹치고,
+ * 감지 화면(`DT-040`)의 스켈레톤 보기(#661)는 검은 배경 위에 관절 선만 그립니다(영상 없음).
+ */
 class SkeletonOverlayView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -32,6 +35,12 @@ class SkeletonOverlayView @JvmOverloads constructor(
 
     fun setPose(pose: PoseFrame) {
         frame = pose
+        invalidate()
+    }
+
+    /** 그리던 관절을 지웁니다. */
+    fun clear() {
+        frame = null
         invalidate()
     }
 

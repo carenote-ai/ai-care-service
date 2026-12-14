@@ -14,6 +14,30 @@
         android:textColor="@color/running_text"
         android:textSize="@dimen/running_text" />
 
+    <!-- 스켈레톤 보기(숨은 메뉴에서 켬, 이슈 #661): 검은 배경 위 관절 선만. 카메라 영상은 그리지 않음.
+         수집 안내보다 앞에 두어, 켠 동안에도 수집 안내가 패널 위에 보이게 함 -->
+    <FrameLayout
+        android:id="@+id/skeleton_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/skeleton_background"
+        android:visibility="gone">
+
+        <cloud.carenoteai.detect.pages.SkeletonOverlayView
+            android:id="@+id/skeleton_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/text_skeleton_info"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:padding="@dimen/item_spacing"
+            android:textColor="@color/running_text"
+            android:textSize="@dimen/small_text" />
+    </FrameLayout>
+
     <!-- 수집 안내 (05장 DT-040 2번) -->
     <TextView
         android:layout_width="wrap_content"
