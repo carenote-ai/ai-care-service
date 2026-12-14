@@ -101,6 +101,14 @@ class EventSender(
     /** 보관함에 남은 기록을 보냅니다. 서비스가 다시 켜졌을 때 부릅니다. */
     fun flush() = scheduler.execute { flushNow() }
 
+    /**
+     * 다른 요청(설정 받기, #627)이 401 `DEVICE_TOKEN_REVOKED`를 받았을 때 부릅니다. 이벤트 전송이 받은 때와 같은 폐기 처리를 탑니다:
+     * 멈추고, 보관함을 비우고, [Listener.onTokenRevoked]를 부릅니다. 이미 멈췄으면 아무것도 하지 않습니다.
+     */
+    fun revokeToken() = scheduler.execute {
+        if (!isStopped) revoke()
+    }
+
     fun shutdown() {
         scheduler.execute { isStopped = true }
         scheduler.shutdown()

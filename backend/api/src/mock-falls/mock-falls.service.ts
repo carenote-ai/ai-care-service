@@ -19,6 +19,11 @@ export interface MockFallDeps {
   enabled: boolean;
   /** 기기 이벤트 처리. 실제 낙상과 같은 함수입니다. */
   deviceEvents: Pick<DeviceEventService, "receive">;
+  /**
+   * 서버의 지금 설정 버전(#95). 모의 이벤트에 실어 서버 최종 확인이 지금 설정으로 계산하게 합니다.
+   * 없으면 `MOCK_FALL_CONFIG_VERSION`을 싣고, 보관에 없는 버전이라 사건이 점수 불일치(MISMATCH)로 표시됩니다(DB만 도는 시험용).
+   */
+  configVersion?: string;
   logger: Logger;
   /** 시험에서 시각을 고정할 때 씁니다. 이벤트의 시각만 정하고, 사건 시각은 `receive()`가 DB 시각으로 정합니다. */
   now?: () => Date;
@@ -95,7 +100,7 @@ export function createMockFallService(deps: MockFallDeps) {
         return reject(admin, request, traceId, "MOCK_FALL_INCIDENT_IN_PROGRESS", { incidentId: openId });
       }
 
-      const event = buildMockFallEvent({ now: now() });
+      const event = buildMockFallEvent({ now: now(), ...(deps.configVersion ? { configVersion: deps.configVersion } : {}) });
       const result = await deps.deviceEvents.receive(
         // 대상 기기 조건에 "데모 모드 허용"이 있어 사건은 기존 규칙대로 테스트(`is_test`)가 됩니다(F-ADM-05 4번).
         { id: target.deviceId, recipientId: target.recipientId, label: target.label, isDemoModeAllowed: true },

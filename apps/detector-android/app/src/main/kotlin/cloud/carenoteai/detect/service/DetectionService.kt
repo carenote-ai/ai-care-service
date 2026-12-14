@@ -16,13 +16,13 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import cloud.carenoteai.detect.BuildConfig
+import cloud.carenoteai.detect.api.DeviceConfigApi
 import cloud.carenoteai.detect.api.DeviceEventApi
 import cloud.carenoteai.detect.api.EventSendResult
 import cloud.carenoteai.detect.api.PendingEvent
 import cloud.carenoteai.detect.config.DeviceConfigRepository
-import cloud.carenoteai.detect.config.InvalidDeviceConfigException
-import cloud.carenoteai.detect.judge.FallDetection
-import cloud.carenoteai.detect.judge.FallJudge
+import cloud.carenoteai.detect.config.DeviceConfigSync
+import cloud.carenoteai.detect.config.DeviceSettings
 import cloud.carenoteai.detect.outbox.EventOutbox
 import cloud.carenoteai.detect.outbox.EventSender
 import cloud.carenoteai.detect.outbox.KeystoreSealer
@@ -39,7 +39,9 @@ import java.util.concurrent.Executors
  * - 화면이 꺼져도 CPU가 멈추지 않게 부분 wake lock을 잡습니다. 카메라는 이 서비스의 생명주기에 묶입니다.
  * - 앱 프로세스가 죽으면 시스템이 다시 시작하게 `START_STICKY`를 돌려줍니다. 다시 시작할 때 포그라운드 서비스를 열 수 없으면
  *   (Android 14+의 백그라운드 시작 제한) 눌러서 다시 시작하는 알림을 띄웁니다.
- * - 프레임마다 자세와 낙상을 판정합니다([FallJudge], #111).
+ * - 시작할 때와 `configPollMin`분마다 서버 설정을 받아([DeviceConfigSync], #627) 그 값으로 판정하고, 이벤트에 그 설정의 버전을 싣습니다.
+ *   설정을 한 번도 받지 못했으면 카메라를 열지 않고(감지를 시작하지 않음) 받는 대로 시작합니다(02 F-DEV-06 3번).
+ * - 프레임마다 자세와 낙상을 판정합니다([ActiveDetection], #111).
  * - 확정한 낙상은 바로 서버로 보내고, 실패하면 암호화 보관함에 두었다가 다시 보냅니다([EventSender], #112).
  *   401 `DEVICE_TOKEN_REVOKED`를 받으면 감지를 멈추고 다시 등록 화면(`DT-020`)을 엽니다(02 F-DEV-05).
  * - 영상은 저장하지 않습니다. 활동 요약(#113), heartbeat(#118), WebSocket(#101)은 뒤 이슈가 이 서비스에 붙입니다.
@@ -49,7 +51,14 @@ class DetectionService : LifecycleService() {
     private var analyzer: PoseAnalyzer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var eventSender: EventSender? = null
-    private var configVersion: String? = null
+    private var configSync: DeviceConfigSync? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isRevoked = false
+
+    /** 지금 판정에 쓰는 설정과 판정기. 화면 스레드에서만 바꾸고, 분석 스레드는 읽기만 합니다. */
+    @Volatile
+    private var active: ActiveDetection? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -64,8 +73,17 @@ class DetectionService : LifecycleService() {
         }
         DetectionNotifications.clearRestartNeeded(this)
         acquireWakeLock()
-        startCamera()
         DetectionStatus.isServiceRunning = true
+        startEventSender()
+        startConfigSync()
+        val stored = DeviceConfigRepository(this).currentOrNull()
+        if (stored != null) {
+            // 다시 켜도 저장한 마지막 설정으로 바로 감지를 시작합니다. 새 설정은 받는 대로 바꿔 끼웁니다.
+            applySettings(stored)
+        } else {
+            // 설정을 한 번도 받지 못했으면 감지(카메라)를 시작하지 않습니다(F-DEV-06 3번). 받는 대로 시작합니다. 연결 오류 표시는 감지 화면이 합니다.
+            Log.w(TAG, "감지 설정이 없어 받은 뒤 감지를 시작합니다.")
+        }
         return START_STICKY
     }
 
@@ -88,28 +106,33 @@ class DetectionService : LifecycleService() {
         false
     }
 
-    private fun startCamera() {
-        if (analyzer != null) {
-            return
+    /**
+     * 새 설정을 적용합니다(화면 스레드). 버전이 같으면 그대로 둡니다. 판정은 [ActiveDetection]을 바꿔 끼워 그 다음 프레임부터 새 값을 쓰고,
+     * 추론 fps가 바뀌었거나 카메라가 아직 없으면 카메라 분석기를 새로 엽니다. 바꿔 끼우는 순간 진행 중이던 낙상 후보는 버려집니다(PR 본문).
+     */
+    private fun applySettings(settings: DeviceSettings) {
+        if (!DetectionStatus.isServiceRunning) return
+        DetectionStatus.isAppUpdateNeeded = settings.isUpdateNeeded(BuildConfig.VERSION_NAME)
+        val previous = active
+        if (previous?.settings?.configVersion == settings.configVersion) return
+        active = ActiveDetection(settings)
+        DetectionStatus.onConfigApplied(settings.configVersion)
+        if (analyzer == null || previous?.settings?.device?.inferenceFps != settings.device.inferenceFps) {
+            startCamera(settings.device.inferenceFps)
         }
-        val (config, rules) = try {
-            DeviceConfigRepository(this).let { it.current() to it.rules() }
-        } catch (e: InvalidDeviceConfigException) {
-            // 설정이 없으면 감지를 시작하지 않습니다(이슈 #96 할 일 8번). 연결 오류 표시는 감지 화면이 합니다.
-            Log.w(TAG, "감지 설정을 읽지 못함")
-            stopSelf()
-            return
-        }
-        configVersion = DeviceConfigRepository(this).configVersion()
-        startEventSender()
-        val fallJudge = FallJudge(rules)
-        val poseAnalyzer = PoseAnalyzer(this, config.inferenceFps) { frame ->
+    }
+
+    private fun startCamera(inferenceFps: Int) {
+        closeAnalyzer()
+        val poseAnalyzer = PoseAnalyzer(this, inferenceFps) { frame ->
             DetectionStatus.onPose(frame)
-            fallJudge.onFrame(frame)?.fall?.let(::onFallConfirmed)
+            val current = active ?: return@PoseAnalyzer
+            current.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis()).fallEvent?.let(::onFallConfirmed)
         }
         analyzer = poseAnalyzer
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
+            if (analyzer !== poseAnalyzer) return@addListener
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -119,11 +142,37 @@ class DetectionService : LifecycleService() {
                 val provider = providerFuture.get()
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
+                cameraProvider = provider
             } catch (e: Exception) {
                 // 카메라 열기 실패는 heartbeat의 isCameraOk(#118)로 서버에 알립니다.
                 Log.w(TAG, "카메라를 열지 못함: ${e.javaClass.simpleName}")
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /** 카메라 분석을 떼고, 남은 분석이 끝난 뒤 모델을 닫습니다. */
+    private fun closeAnalyzer() {
+        val current = analyzer ?: return
+        analyzer = null
+        cameraProvider?.unbindAll()
+        if (!cameraExecutor.isShutdown) cameraExecutor.execute { current.close() }
+    }
+
+    /** 서비스가 켜질 때 한 번 만들고, 바로 한 번 받은 뒤 `configPollMin`분마다 다시 받습니다. */
+    private fun startConfigSync() {
+        if (configSync != null) {
+            return
+        }
+        val credentialStore = DeviceCredentialStore(this)
+        val sync = DeviceConfigSync(
+            repository = DeviceConfigRepository(this),
+            transport = DeviceConfigApi(BuildConfig.VERSION_NAME),
+            credentials = { credentialStore.load() },
+            scheduler = SingleThreadEventScheduler(),
+            listener = ConfigListener(),
+        )
+        configSync = sync
+        sync.start()
     }
 
     /** 서비스가 켜질 때 한 번 만들고, 지난번에 보내지 못한 기록을 보냅니다. */
@@ -133,7 +182,7 @@ class DetectionService : LifecycleService() {
         }
         val credentialStore = DeviceCredentialStore(this)
         val sender = EventSender(
-            outbox = EventOutbox(File(noBackupFilesDir, OUTBOX_DIR), KeystoreSealer()),
+            outbox = outboxOf(this),
             transport = DeviceEventApi(BuildConfig.VERSION_NAME),
             credentials = { credentialStore.load() },
             clock = System::currentTimeMillis,
@@ -144,13 +193,23 @@ class DetectionService : LifecycleService() {
         sender.flush()
     }
 
-    /** 낙상이 확정되면 한 번 불립니다. 프레임 시계(부팅 뒤 밀리초)를 기기 시각으로 바꿔 이벤트를 만듭니다. 좌표는 로그에 남기지 않습니다. */
-    private fun onFallConfirmed(fall: FallDetection) {
-        Log.i(TAG, "낙상 확정: 점수 ${fall.score}")
-        val version = configVersion ?: return
-        val now = System.currentTimeMillis()
-        val epochOffsetMs = now - SystemClock.uptimeMillis()
-        eventSender?.submit(PendingEvent.fallDetected(fall, version, epochOffsetMs, now))
+    /** 낙상이 확정되면 한 번 불립니다. 이벤트에는 판정에 쓴 설정의 `configVersion`이 실려 있습니다([ActiveDetection]). 좌표는 로그에 남기지 않습니다. */
+    private fun onFallConfirmed(event: PendingEvent) {
+        Log.i(TAG, "낙상 확정")
+        eventSender?.submit(event)
+    }
+
+    /** 설정 받기 실행기 스레드에서 불립니다. 응답 본문·위치 라벨은 로그에 남기지 않습니다. */
+    private inner class ConfigListener : DeviceConfigSync.Listener {
+        override fun onSettings(settings: DeviceSettings) {
+            mainHandler.post { applySettings(settings) }
+        }
+
+        override fun onTokenRevoked() {
+            // 이벤트 전송(#623)과 같은 폐기 처리: 보관함을 비운 뒤 SenderListener.onTokenRevoked가 감지를 멈춥니다.
+            val sender = eventSender
+            if (sender != null) sender.revokeToken() else mainHandler.post(::stopForRevokedToken)
+        }
     }
 
     /** 보내기 실행기 스레드에서 불립니다. 사건 ID·오류 코드 외의 값(토큰, 좌표)은 로그에 남기지 않습니다. */
@@ -169,15 +228,18 @@ class DetectionService : LifecycleService() {
         }
 
         override fun onTokenRevoked() {
-            Handler(Looper.getMainLooper()).post(::stopForRevokedToken)
+            mainHandler.post(::stopForRevokedToken)
         }
     }
 
-    /** 폐기된 토큰: 감지를 멈추고 등록 정보를 지운 뒤 다시 등록 화면을 엽니다. 보관함은 [EventSender]가 이미 비웠습니다(G-54). */
+    /** 폐기된 토큰: 감지를 멈추고 등록 정보와 받아 둔 설정을 지운 뒤 다시 등록 화면을 엽니다. 보관함은 [EventSender]가 이미 비웠습니다(G-54). */
     private fun stopForRevokedToken() {
+        if (isRevoked) return
+        isRevoked = true
         Log.w(TAG, "기기 토큰이 폐기됨. 감지를 멈춥니다.")
         DetectionState(this).isDetectionStarted = false
         DeviceCredentialStore(this).clear()
+        DeviceConfigRepository(this).clear()
         // 백그라운드에서 화면을 여는 것은 "다른 앱 위에 표시" 권한이 있을 때만 됩니다. 없으면 앱을 열 때 DT-010이 등록 화면으로 보냅니다.
         startActivity(DT020RegisterActivity.registerAgainIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         stopSelf()
@@ -196,14 +258,15 @@ class DetectionService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        DetectionStatus.isServiceRunning = false
+        DetectionStatus.onServiceStopped()
         super.onDestroy()
         eventSender?.shutdown()
         eventSender = null
-        val current = analyzer
-        analyzer = null
-        // 남은 분석이 끝난 뒤 모델을 닫습니다.
-        cameraExecutor.execute { current?.close() }
+        configSync?.shutdown()
+        configSync = null
+        active = null
+        mainHandler.removeCallbacksAndMessages(null)
+        closeAnalyzer()
         cameraExecutor.shutdown()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
@@ -213,6 +276,11 @@ class DetectionService : LifecycleService() {
         private const val TAG = "DetectionService"
         private const val WAKE_LOCK_TAG = "carenote:detection"
         private const val OUTBOX_DIR = "event_outbox"
+
+        private fun outboxOf(context: Context) = EventOutbox(File(context.noBackupFilesDir, OUTBOX_DIR), KeystoreSealer())
+
+        /** 감지 서비스 밖(설치 확인 `DT-030`)에서 401 `DEVICE_TOKEN_REVOKED`를 받았을 때 보관함을 비웁니다(G-54). */
+        fun clearOutbox(context: Context) = outboxOf(context).clear()
 
         /** 화면이 보이는 동안(설치 완료, 감지 화면) 부릅니다. 카메라 포그라운드 서비스는 앱이 보일 때만 시작할 수 있습니다. */
         fun start(context: Context) {

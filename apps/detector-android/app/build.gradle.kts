@@ -37,23 +37,19 @@ if (releaseKeystorePath.isNotEmpty()) {
     }
 }
 
-// ── 기본 설정 자원 ──
-// 감지 앱은 타이머·임계값 숫자를 코드에 두지 않습니다(02 F-DEV-06). 서버 설정 `GET /devices/{deviceId}/config`(#95)를 받기 전까지는
-// 빌드 때 config/detection.yaml의 `common` 중 앱이 읽는 키만 assets/default-config.json으로 넣고 그 값을 씁니다(지휘 결정 12/12, 사용자 결정 12/13).
-// 앱이 읽는 키는 `KEY_` 상수가 원본입니다: `device.*`는 DeviceConfig.kt(`"키"`), 자세·낙상 판정은 DetectionRules.kt(`"절.키"`).
-// 그 키가 config/detection.yaml에 없으면 빌드가 실패합니다. 값을 바꾸려면 config/detection.yaml만 고칩니다.
-abstract class GenerateDefaultDeviceConfig : DefaultTask() {
+// ── 시험용 감지 값 ──
+// 감지 앱은 타이머·임계값 숫자를 코드와 앱 자원에 두지 않고 서버 설정 `GET /devices/{deviceId}/config`(#95)만 씁니다(02 F-DEV-06 3번, 이슈 #627).
+// 이 단계는 단위 시험(DetectionRulesTest, DeviceConfigTest, 규칙 측정 RuleMeasureTest)만 씁니다. 앱(APK)에는 들어가지 않습니다.
+// 앱이 읽는 키(`KEY_` 상수, 서버 응답 `detection` 아래의 `절.camelCase키`)를 config/detection.yaml `common.절.snake_case키`에서 찾아
+// 서버 응답의 `detection`과 같은 모양으로 씁니다. 키가 config/detection.yaml에 없으면 빌드가 실패합니다. 프로필 값은 합치지 않습니다(common 값).
+abstract class GenerateTestDetectionConfig : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val detectionYaml: RegularFileProperty
 
-    @get:InputFile
+    @get:InputFiles
     @get:PathSensitive(PathSensitivity.NONE)
-    abstract val deviceConfigSource: RegularFileProperty
-
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val detectionRulesSource: RegularFileProperty
+    abstract val keySources: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -63,49 +59,31 @@ abstract class GenerateDefaultDeviceConfig : DefaultTask() {
         val root: Map<String, Any?> = detectionYaml.get().asFile.inputStream().use { Yaml().load(it) }
             ?: throw GradleException("config/detection.yaml이 비어 있습니다.")
         val common = root["common"] as? Map<*, *> ?: throw GradleException("config/detection.yaml에 common이 없습니다.")
-        val device = common["device"] as? Map<*, *> ?: throw GradleException("config/detection.yaml에 common.device가 없습니다.")
-        val appKeys = Regex("""const val KEY_\w+ = "(\w+)"""").findAll(deviceConfigSource.get().asFile.readText()).map { it.groupValues[1] }.toList()
-        if (appKeys.isEmpty()) {
-            throw GradleException("DeviceConfig.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
+        val keys = keySources.files.flatMap { file ->
+            Regex("""const val KEY_\w+ = "(\w+)\.(\w+)"""").findAll(file.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
         }
-        val missing = appKeys.filter { !device.containsKey(it) }
+        if (keys.isEmpty()) {
+            throw GradleException("DeviceConfig.kt·DetectionRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
+        }
+        fun snake(key: String) = key.replace(Regex("([A-Z])")) { "_" + it.value.lowercase() }
+        val missing = keys.filter { (section, key) -> (common[section] as? Map<*, *>)?.containsKey(snake(key)) != true }
         if (missing.isNotEmpty()) {
-            throw GradleException("앱이 읽는 키가 config/detection.yaml의 common.device에 없습니다: ${missing.joinToString(", ")}")
+            throw GradleException("앱이 읽는 키가 config/detection.yaml의 common에 없습니다: ${missing.joinToString(", ") { "${it.first}.${snake(it.second)}" }}")
         }
-        val picked = appKeys.associateWith { device[it] }
-        val rules = pickRules(common, root)
-        val json = JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("source" to "config/detection.yaml", "device" to picked) + rules))
+        val detection = keys.groupBy({ it.first }, { it.second }).mapValues { (section, names) ->
+            val values = common[section] as Map<*, *>
+            names.associateWith { values[snake(it)] }
+        }
+        val json = JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("source" to "config/detection.yaml", "detection" to detection)))
         val dir = outputDir.get().asFile
         dir.deleteRecursively()
         dir.mkdirs()
-        File(dir, "default-config.json").writeText(json + "\n")
-    }
-
-    /** DetectionRules.kt의 `절.키`를 common에서 고릅니다. 프로필마다 다른 값은 서버 설정(#95)이 정하므로 빌드 때 넣지 않습니다. */
-    private fun pickRules(common: Map<*, *>, root: Map<String, Any?>): Map<String, Map<String, Any?>> {
-        val keys = Regex("""const val KEY_\w+ = "(\w+)\.(\w+)"""").findAll(detectionRulesSource.get().asFile.readText())
-            .map { it.groupValues[1] to it.groupValues[2] }.toList()
-        if (keys.isEmpty()) {
-            throw GradleException("DetectionRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
-        }
-        val missing = keys.filter { (section, key) -> (common[section] as? Map<*, *>)?.containsKey(key) != true }
-        if (missing.isNotEmpty()) {
-            throw GradleException("앱이 읽는 키가 config/detection.yaml의 common에 없습니다: ${missing.joinToString(", ") { "${it.first}.${it.second}" }}")
-        }
-        val profiles = (root["profiles"] as? Map<*, *>).orEmpty()
-        val overridden = keys.filter { (section, key) -> profiles.values.any { ((it as? Map<*, *>)?.get(section) as? Map<*, *>)?.containsKey(key) == true } }
-        if (overridden.isNotEmpty()) {
-            throw GradleException("프로필마다 다른 키는 빌드 때 넣을 수 없습니다: ${overridden.joinToString(", ") { "${it.first}.${it.second}" }}")
-        }
-        return keys.groupBy({ it.first }, { it.second }).mapValues { (section, names) ->
-            val values = common[section] as Map<*, *>
-            names.associateWith { values[it] }
-        }
+        File(dir, "test-detection-config.json").writeText(json + "\n")
     }
 }
 
 // ── 자세 추정 모델 ──
-// MediaPipe Pose Landmarker(lite). 저장소에 올리지 않고 빌드 때 받아 해시를 확인한 뒤 assets에 넣습니다.
+// MediaPipe Pose Landmarker(full, float16). 저장소에 올리지 않고 빌드 때 받아 해시를 확인한 뒤 assets에 넣습니다.
 abstract class DownloadPoseModel : DefaultTask() {
     @get:Input
     abstract val url: Property<String>
@@ -122,6 +100,8 @@ abstract class DownloadPoseModel : DefaultTask() {
     @TaskAction
     fun download() {
         val target = outputDir.get().file(fileName.get()).asFile
+        // 예전 빌드가 받은 다른 모델(예: lite)이 남아 APK에 같이 들어가지 않게, 지금 받을 파일 말고는 지웁니다.
+        outputDir.get().asFile.listFiles()?.filter { it != target }?.forEach { it.deleteRecursively() }
         if (target.isFile && sha256Of(target.readBytes()) == sha256.get()) {
             return
         }
@@ -138,17 +118,19 @@ abstract class DownloadPoseModel : DefaultTask() {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }
 
-val generateDefaultDeviceConfig = tasks.register<GenerateDefaultDeviceConfig>("generateDefaultDeviceConfig") {
+val generateTestDetectionConfig = tasks.register<GenerateTestDetectionConfig>("generateTestDetectionConfig") {
     detectionYaml.set(rootProject.layout.projectDirectory.file("../../config/detection.yaml"))
-    deviceConfigSource.set(layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DeviceConfig.kt"))
-    detectionRulesSource.set(layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DetectionRules.kt"))
-    outputDir.set(layout.buildDirectory.dir("generated/detector/config-assets"))
+    keySources.from(
+        layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DeviceConfig.kt"),
+        layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DetectionRules.kt"),
+    )
+    outputDir.set(layout.buildDirectory.dir("generated/detector/test-config"))
 }
 
 val downloadPoseModel = tasks.register<DownloadPoseModel>("downloadPoseModel") {
-    url.set("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task")
-    sha256.set("59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a")
-    fileName.set("pose_landmarker_lite.task")
+    url.set("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task")
+    sha256.set("5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1")
+    fileName.set("pose_landmarker_full.task")
     outputDir.set(layout.buildDirectory.dir("generated/detector/model-assets"))
 }
 
@@ -202,7 +184,6 @@ android {
 
 androidComponents {
     onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(generateDefaultDeviceConfig, GenerateDefaultDeviceConfig::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(downloadPoseModel, DownloadPoseModel::outputDir)
     }
 }
@@ -211,9 +192,9 @@ androidComponents {
 val fallFixtures = rootProject.layout.projectDirectory.dir("../../backend/api/src/devices/fixtures")
 val skeletonContract = rootProject.layout.projectDirectory.file("../../packages/contracts/src/messages/skeleton.ts")
 
-// 단위 시험이 실제 config/detection.yaml에서 만든 기본 설정 자원을 읽어 보게 합니다(DeviceConfigTest, DetectionRulesTest).
+// 단위 시험이 실제 config/detection.yaml에서 만든 감지 값을 읽어 보게 합니다(DeviceConfigTest, DetectionRulesTest, RuleMeasureTest).
 tasks.withType<Test>().configureEach {
-    dependsOn(generateDefaultDeviceConfig)
+    dependsOn(generateTestDetectionConfig)
     // 규칙 판정 측정(#539)의 자료 폴더. 자료는 저장소 밖에 있고, 값이 바뀌면 시험을 다시 돌립니다.
     inputs.property("fallPoseDataDir", providers.environmentVariable("FALL_POSE_DATA_DIR").orElse(""))
     inputs.dir(fallFixtures).withPathSensitivity(PathSensitivity.RELATIVE)
@@ -221,8 +202,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("detector.fallFixturesDir", fallFixtures.asFile.absolutePath)
     systemProperty("detector.skeletonContractPath", skeletonContract.asFile.absolutePath)
     systemProperty(
-        "detector.defaultConfigPath",
-        generateDefaultDeviceConfig.get().outputDir.get().file("default-config.json").asFile.absolutePath,
+        "detector.yamlDetectionPath",
+        generateTestDetectionConfig.get().outputDir.get().file("test-detection-config.json").asFile.absolutePath,
     )
 }
 

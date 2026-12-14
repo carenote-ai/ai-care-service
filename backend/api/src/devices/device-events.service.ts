@@ -48,7 +48,7 @@ export interface DeviceEventsDeps {
   /** 사건·알림·아웃박스를 한 트랜잭션으로 저장하고 커밋 직후 발행합니다(#85). */
   outbox: Outbox;
   config: DetectionConfig;
-  /** 이벤트의 설정 버전 값. 중간발표에는 지금 설정만(`currentFallConfigResolver`), #95 뒤 지금·직전 버전 보관 */
+  /** 이벤트의 설정 버전 값. 서버는 지금·직전 버전만 돌려줍니다(`activateDetectionConfig`, #95). 시험은 `currentFallConfigResolver`를 씁니다. */
   resolveFallConfig: FallConfigResolver;
   verifyDeviceToken: DeviceTokenVerifier;
   /** 운영 알림(#80). 기기 번호만 싣습니다. */

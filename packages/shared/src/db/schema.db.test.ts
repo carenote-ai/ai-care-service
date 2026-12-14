@@ -36,14 +36,14 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
       expect(migrations.map((m) => m.name)).toEqual(ALL);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(33);
+      expect(await publicTables()).toHaveLength(34);
       expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
 
       expect(await migrateDown(tmp.pool, ALL.length)).toEqual([...ALL].reverse());
@@ -52,7 +52,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(fns.rowCount).toBe(0);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(33);
+      expect(await publicTables()).toHaveLength(34);
     });
 
     it("모의 낙상 마이그레이션(#415)은 이미 있는 시드 시뮬레이터 기기 행만 is_simulator를 켜고, 되돌리면 칸만 지운다", async () => {
@@ -340,6 +340,28 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         const trigger = await q("SELECT 1 FROM pg_trigger WHERE tgname = 'shadow_fall_records_set_updated_at'");
         expect(trigger.rowCount).toBe(1);
 
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual(before);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("설정 버전 보관 마이그레이션(#95)은 detection_config_versions 표 하나를 버전 유일 조건·프로필 제약으로 만들고, 되돌리면 표만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612141610_detection_config_versions";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const tablesNow = async () =>
+          (await other.pool.query<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows.map((r) => r.table_name);
+        const before = await tablesNow();
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual([...before, "detection_config_versions"].sort());
+        const insert = (version: string, profile: string) =>
+          other.pool.query("INSERT INTO detection_config_versions (config_version, profile, values, activated_at) VALUES ($1, $2, '{}'::jsonb, now())", [version, profile]);
+        await insert("v1", "operation");
+        expect(await pgErrorCode(insert("v1", "demo"))).toBe("23505");
+        expect(await pgErrorCode(insert("v2", "staging"))).toBe("23514");
         expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
         expect(await tablesNow()).toEqual(before);
       } finally {

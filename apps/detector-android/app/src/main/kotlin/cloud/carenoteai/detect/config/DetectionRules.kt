@@ -3,8 +3,9 @@ package cloud.carenoteai.detect.config
 import org.json.JSONObject
 
 /**
- * 자세 분류와 낙상 판정에 쓰는 설정값(03 F-DET-01·02). 키 이름은 config/detection.yaml의 `common` 아래 `절.키`와 같습니다.
- * [DeviceConfig]와 같이 코드에 기본값을 두지 않습니다. 값이 없거나 형식이 틀리면 [InvalidDeviceConfigException]을 던지고, 부르는 쪽은 감지를 시작하지 않습니다.
+ * 자세 분류와 낙상 판정에 쓰는 설정값(03 F-DET-01·02). 서버 설정 응답(06장 3-9)의 `detection` 아래 `절.키`에서 읽습니다
+ * (config/detection.yaml `common.절.키`의 camelCase, 현재 프로필을 합친 값).
+ * [DeviceConfig]와 같이 코드에 기본값을 두지 않습니다. 값이 없거나 형식이 틀리면 [InvalidDeviceConfigException]을 던지고, 부르는 쪽은 그 응답을 버립니다.
  */
 data class DetectionRules(
     /** `LYING`의 몸통 각도(이상). 수직에서 잰 각도 */
@@ -32,34 +33,29 @@ data class DetectionRules(
     val recoveryHoldSec: Double,
 ) {
     companion object {
-        // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. app/build.gradle.kts가 이 형식을 정규식으로 읽어 기본 설정 자원에 넣습니다.
-        const val KEY_LYING_TORSO_ANGLE_DEG = "lying.torso_angle_deg"
-        const val KEY_LYING_STILL_MOVE_RATIO = "lying.still_move_ratio"
-        const val KEY_POSTURE_STANDING_TORSO_DEG = "posture.standing_torso_deg"
-        const val KEY_POSTURE_STANDING_THIGH_RATIO = "posture.standing_thigh_ratio"
-        const val KEY_POSTURE_VOTE_WINDOW_SEC = "posture.vote_window_sec"
-        const val KEY_POSTURE_MIN_LANDMARK_CONFIDENCE = "posture.min_landmark_confidence"
-        const val KEY_FALL_SCORE_THRESHOLD = "fall.score_threshold"
-        const val KEY_FALL_CLIP_BEFORE_SEC = "fall.clip_before_sec"
-        const val KEY_FALL_HIP_DROP_WINDOW_SEC = "fall.hip_drop_window_sec"
-        const val KEY_FALL_HIP_DROP_RATIO = "fall.hip_drop_ratio"
-        const val KEY_FALL_TORSO_CHANGE_DEG = "fall.torso_change_deg"
-        const val KEY_FALL_TORSO_CHANGE_WINDOW_SEC = "fall.torso_change_window_sec"
-        const val KEY_FALL_STILL_AFTER_LYING_SEC = "fall.still_after_lying_sec"
-        const val KEY_FALL_WEIGHT_HIP_DROP = "fall.weight_hip_drop"
-        const val KEY_FALL_WEIGHT_TORSO_CHANGE = "fall.weight_torso_change"
-        const val KEY_FALL_WEIGHT_BOX_FLIP = "fall.weight_box_flip"
-        const val KEY_FALL_WEIGHT_STILL = "fall.weight_still"
-        const val KEY_ALERT_STILL_CONFIRM_SEC = "alert.still_confirm_sec"
-        const val KEY_ALERT_RECOVERY_HOLD_SEC = "alert.recovery_hold_sec"
+        // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. 시험 자원을 만드는 app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
+        const val KEY_LYING_TORSO_ANGLE_DEG = "lying.torsoAngleDeg"
+        const val KEY_LYING_STILL_MOVE_RATIO = "lying.stillMoveRatio"
+        const val KEY_POSTURE_STANDING_TORSO_DEG = "posture.standingTorsoDeg"
+        const val KEY_POSTURE_STANDING_THIGH_RATIO = "posture.standingThighRatio"
+        const val KEY_POSTURE_VOTE_WINDOW_SEC = "posture.voteWindowSec"
+        const val KEY_POSTURE_MIN_LANDMARK_CONFIDENCE = "posture.minLandmarkConfidence"
+        const val KEY_FALL_SCORE_THRESHOLD = "fall.scoreThreshold"
+        const val KEY_FALL_CLIP_BEFORE_SEC = "fall.clipBeforeSec"
+        const val KEY_FALL_HIP_DROP_WINDOW_SEC = "fall.hipDropWindowSec"
+        const val KEY_FALL_HIP_DROP_RATIO = "fall.hipDropRatio"
+        const val KEY_FALL_TORSO_CHANGE_DEG = "fall.torsoChangeDeg"
+        const val KEY_FALL_TORSO_CHANGE_WINDOW_SEC = "fall.torsoChangeWindowSec"
+        const val KEY_FALL_STILL_AFTER_LYING_SEC = "fall.stillAfterLyingSec"
+        const val KEY_FALL_WEIGHT_HIP_DROP = "fall.weightHipDrop"
+        const val KEY_FALL_WEIGHT_TORSO_CHANGE = "fall.weightTorsoChange"
+        const val KEY_FALL_WEIGHT_BOX_FLIP = "fall.weightBoxFlip"
+        const val KEY_FALL_WEIGHT_STILL = "fall.weightStill"
+        const val KEY_ALERT_STILL_CONFIRM_SEC = "alert.stillConfirmSec"
+        const val KEY_ALERT_RECOVERY_HOLD_SEC = "alert.recoveryHoldSec"
 
-        /** `{ "fall": { ... }, "posture": { ... }, ... }` 형식의 기본 설정 자원을 읽습니다. */
-        fun fromBuildDefault(json: String): DetectionRules {
-            val root = try {
-                JSONObject(json)
-            } catch (e: org.json.JSONException) {
-                throw InvalidDeviceConfigException("기본 설정 자원을 읽지 못했습니다.", e)
-            }
+        /** 서버 응답의 `detection` 객체(`{ "fall": { ... }, "posture": { ... }, ... }`)에서 읽습니다. */
+        fun fromDetection(root: JSONObject): DetectionRules {
             return DetectionRules(
                 lyingTorsoDeg = positive(root, KEY_LYING_TORSO_ANGLE_DEG),
                 stillMoveRatio = positive(root, KEY_LYING_STILL_MOVE_RATIO),

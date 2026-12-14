@@ -197,6 +197,23 @@ class EventSenderTest {
     }
 
     @Test
+    fun `설정 받기가 폐기 응답을 받아 부르면 같은 폐기 처리를 한 번만 탄다`() {
+        val sends = mutableListOf<String>()
+        val sender = sender({ _, body ->
+            sends += body
+            EventSendResult.RetryLater(null)
+        }, creds)
+        repeat(2) { outbox.add(fallEvent(now + it), "d", now + it) }
+        sender.revokeToken()
+        sender.revokeToken()
+        assertEquals(1, listener.revokedCount)
+        assertEquals(0, outbox.count())
+        sender.submit(fallEvent(now + 10L))
+        assertEquals(0, sends.size)
+        assertEquals(0, outbox.count())
+    }
+
+    @Test
     fun `400·409 거부 기록은 지우고 다음 기록을 보낸다`() {
         val responses = ArrayDeque(
             listOf(
