@@ -53,7 +53,9 @@ export async function findReceivedEvent(db: DbExecutor, deviceId: string, eventI
     return null;
   }
   // 다른 기기가 같은 이벤트 ID로 만든 사건에 이 기기의 기록이 병합된 경우도 병합입니다.
-  const isSource = row.sourceDeviceId === deviceId && row.sourceEventId === eventId;
+  // `source_device_id`가 null인 사건(마이그레이션이 먼저 올라간 뒤 옛 버전이 만든 사건 등)은 이벤트 ID만 봅니다.
+  // 이 줄은 이 기기의 카메라 줄이라, 같은 이벤트 ID면 이 기기가 그 사건을 만든 재전송입니다(06장 3-1 "처음 응답 그대로").
+  const isSource = row.sourceEventId === eventId && (row.sourceDeviceId === null || row.sourceDeviceId === deviceId);
   return { incidentId: row.incidentId, merged: !isSource };
 }
 

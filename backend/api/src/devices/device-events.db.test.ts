@@ -555,6 +555,24 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(incident!.sourceDeviceId).toBe(w.deviceA.id);
     });
 
+    it("source_device_id가 비어 있는 사건(마이그레이션 뒤 옛 버전이 만든 사건)을 같은 기기가 다시 보내면 처음 응답(merged: false)이고, 병합된 기기의 다시 보내기는 merged: true다 (#561)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const a = await post(w.deviceA, event);
+      const id = a.json().data.incidentId as string;
+      const eventB = fallEvent();
+      await post(w.deviceB, eventB);
+      await pool.query(`UPDATE incidents SET source_device_id = NULL WHERE id = $1`, [id]);
+
+      const againA = await post(w.deviceA, event);
+      expect(againA.statusCode).toBe(200);
+      expect(againA.json().data).toEqual({ incidentId: id, merged: false, incidentMode: true });
+      const againB = await post(w.deviceB, eventB);
+      expect(againB.statusCode).toBe(200);
+      expect(againB.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+    });
+
     it("진행 중 사건이 끝나는 것과 동시에 온 낙상은 끝난 사건에 붙지 않고 새 사건이 된다", async () => {
       const w = await world();
       const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;

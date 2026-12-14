@@ -241,14 +241,14 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     check: FallVerification,
     traceId: string,
     options: ReceiveOptions,
-  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null; mergeKind?: MergeKind | null }> {
+  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null; mergeKind: MergeKind | null }> {
     return outbox.transaction(async (ctx) => {
       let effect: RealtimeEffect | null = null;
       const { tx } = ctx;
       await lockRecipientIncidents(tx, device.recipientId);
       const replay = await repo.findReceivedEvent(tx, device.id, event.eventId);
       if (replay) {
-        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false, effect: null };
+        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false, effect: null, mergeKind: null };
       }
 
       const now = await repo.dbNow(tx);
@@ -264,6 +264,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           result: { statusCode: 201, data: { incidentId: blocking.id, merged: false, incidentMode: true }, mockFallRefused: true },
           isMismatchRepeated: false,
           effect: null,
+          mergeKind: null,
         };
       }
       const clip = clipOf(device, event);
@@ -539,7 +540,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         incidentId: result.data.incidentId,
         deviceId: device.id,
         merged: result.data.merged,
-        mergeKind: mergeKind ?? null,
+        mergeKind,
         isMockFallRefused: result.mockFallRefused === true,
         isReplay: result.statusCode === 200,
         verification: check.verification,
