@@ -24,6 +24,8 @@ export const GENERAL_NOTIFICATIONS = {
   VISIT_LOG_CHANGED: { reference: ["visitLog"], title: "안부확인 기록이 변경되었습니다", body: "변경된 기록을 확인해 주세요." },
   DOCUMENT_EXTRACTED: { reference: ["visitLog", "recipient"], title: "문서 내용을 읽었습니다", body: "읽어 낸 내용을 확인해 주세요." },
   DEVICE_OFFLINE: { reference: ["recipient"], title: "기기 연결이 끊겼습니다", body: "감지 기기의 연결 상태를 확인해 주세요." },
+  // 도움 요청이 1시간 상한을 넘어 새 사건을 만들지 않았을 때 1차 담당자에게(F-DET-05, 보안 SR-35). 문구는 #170의 [제안]입니다.
+  HELP_REQUEST_LIMITED: { reference: ["recipient"], title: "도움 요청이 너무 많이 들어왔습니다", body: "새 사건을 만들지 않았습니다. 대상자 상태를 확인해 주세요." },
   ASSIGNMENT_CHANGED: { reference: ["recipient"], title: "담당 대상자가 바뀌었습니다", body: "대상자 목록에서 확인해 주세요." },
   ACCOUNT_APPROVED: { reference: [], title: "가입이 승인되었습니다", body: "로그인해서 서비스를 쓸 수 있습니다." },
   SESSION_EXPIRING: { reference: [], title: "로그인이 곧 만료됩니다", body: "계속 쓰려면 다시 로그인해 주세요." },
@@ -35,8 +37,10 @@ export type GeneralNotificationType = keyof typeof GENERAL_NOTIFICATIONS;
 export type ReferenceKind = "incident" | "report" | "visitLog" | "recipient";
 
 export interface GeneralNotificationInput {
-  /** 받는 사람(사용자 ID) */
-  userId: string;
+  /** 받는 사람(사용자 ID). 대상자 폰에 보낼 때는 비우고 `recipientDeviceId`를 넣습니다. 둘 중 하나만 넣습니다. */
+  userId?: string;
+  /** 받는 대상자 폰(F-AUTH-11, #169). 카메라 꺼짐 안내(`DEVICE_OFFLINE`, #170)처럼 대상자 본인에게 보내는 알림에만 씁니다. */
+  recipientDeviceId?: string;
   type: GeneralNotificationType;
   /** 알림이 가리키는 대상. 종류마다 허용하는 대상이 정해져 있습니다. */
   reference: { kind: ReferenceKind; id: string } | null;
@@ -74,11 +78,16 @@ export async function requestGeneralNotification(
     throw new OutboxInputError("이 알림 종류가 가리킬 수 없는 대상입니다");
   }
 
+  if ((input.userId === undefined) === (input.recipientDeviceId === undefined)) {
+    throw new OutboxInputError("받는 사람은 사용자와 대상자 폰 가운데 하나만 넣습니다");
+  }
+
   const { tx } = ctx;
   const [created] = await tx
     .insert(notifications)
     .values({
-      userId: input.userId,
+      userId: input.userId ?? null,
+      recipientDeviceId: input.recipientDeviceId ?? null,
       type: input.type,
       channel: "GENERAL",
       status: "QUEUED",
@@ -97,7 +106,8 @@ export async function requestGeneralNotification(
     source: "API",
   });
 
-  const [token] = await tx.select({ id: pushTokens.id }).from(pushTokens).where(eq(pushTokens.userId, input.userId)).limit(1);
+  const owner = input.userId !== undefined ? eq(pushTokens.userId, input.userId) : eq(pushTokens.recipientDeviceId, input.recipientDeviceId as string);
+  const [token] = await tx.select({ id: pushTokens.id }).from(pushTokens).where(owner).limit(1);
   if (!token) {
     return { notificationId: created.id, isPushQueued: false };
   }

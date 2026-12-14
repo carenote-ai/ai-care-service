@@ -32,6 +32,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   RECIPIENT_PHONE_DISCONNECTED: "대상자 · 대상자 폰 연결 끊기",
   VISIT_LOG_EDITED: "대상자 · 안부확인 기록 수정",
   VISIT_LOG_CANCELLED: "대상자 · 안부확인 기록 취소",
+  HELP_REQUEST_LIMITED: "대상자 · 도움 요청 상한 초과",
   DEVICE_REGISTRATION_CODE_ISSUED: "기기 · 등록 코드 발급",
   DEVICE_REGISTERED: "기기 · 등록",
   DEVICE_TOKEN_REVOKED: "기기 · 토큰 폐기",

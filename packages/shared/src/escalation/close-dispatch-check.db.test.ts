@@ -62,7 +62,7 @@ describe.skipIf(!TEST_DB_URL)("닫은 뒤 확인과 출동 뒤 도착 확인 (#1
       judge: async () => options.verdict ?? { result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" },
       end: async () => undefined,
     };
-    const { retryAcceptance, reportUnobserved } = createEmergencyCallAdapters({ emergencyCall: null, outbox: env.outbox, logger });
+    const { retryAcceptance, reportUnobserved, reportHelp119 } = createEmergencyCallAdapters({ emergencyCall: null, outbox: env.outbox, logger });
     return createEmergencyPhaseRegistry({
       config,
       logger,
@@ -75,6 +75,7 @@ describe.skipIf(!TEST_DB_URL)("닫은 뒤 확인과 출동 뒤 도착 확인 (#1
       reportUnobserved,
       recoveryWatch: { isRecovered: async () => false },
       closeCheckWatch: createCloseCheckWatch(redis),
+      reportHelp119,
       reportDispatch119: async (incident) => {
         reported.push(incident.id);
       },

@@ -1,0 +1,41 @@
+{
+  "$id": "ai-care/contracts/help-request-cancellation-response.schema.json",
+  "title": "help-request-cancellation-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "incidentId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "NOTIFYING_1ST",
+        "NOTIFYING_2ND",
+        "RECOVERY_PENDING",
+        "ESCALATED_119",
+        "RESOLVED",
+        "DISMISSED"
+      ]
+    },
+    "closeMethod": {
+      "type": "string",
+      "enum": [
+        "SCREEN_ONLY",
+        "PHONE",
+        "VISIT",
+        "SELF_CONFIRM",
+        "CALL_119",
+        "NEW_INCIDENT"
+      ]
+    }
+  },
+  "required": [
+    "incidentId",
+    "status",
+    "closeMethod"
+  ],
+  "additionalProperties": {}
+}

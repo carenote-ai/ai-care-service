@@ -1,0 +1,18 @@
+{
+  "$id": "ai-care/contracts/self-check-request.schema.json",
+  "title": "self-check-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "reply": {
+      "type": "string",
+      "enum": [
+        "OK",
+        "HELP"
+      ]
+    }
+  },
+  "required": [
+    "reply"
+  ]
+}

@@ -132,6 +132,8 @@ export const NotificationType = z.enum([
   "SESSION_EXPIRING",
   "ASSIGNMENT_CHANGED",
   "VISIT_LOG_CHANGED",
+  // 도움 요청 1시간 상한을 넘었을 때 1차 담당자에게 가는 일반 알림(F-DET-05, 보안 SR-35, #170). 명세 표에 없던 값이라 `[제안]`입니다.
+  "HELP_REQUEST_LIMITED",
 ]);
 export type NotificationType = z.infer<typeof NotificationType>;
 

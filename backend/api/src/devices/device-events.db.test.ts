@@ -54,6 +54,9 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   let versions = new Map<string, FallConfig>();
   const resolve: FallConfigResolver = (v) => versions.get(v) ?? null;
 
+  /** 대상자 ID → 대상자 폰 ID(본인 확인 시험용, #170) */
+  const phoneOf = new Map<string, string>();
+
   beforeAll(async () => {
     dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
     const admin = new pg.Client({ connectionString: TEST_DB_URL });
@@ -86,6 +89,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
           return { status: "SENT", attempts: 1 };
         },
         logger,
+        // 본인 확인(#170): 시험이 고른 대상자만 대상자 폰이 하나 있는 것으로 봅니다.
+        recipientPhones: { listActivePhones: async (_db, recipientId) => (phoneOf.has(recipientId) ? [phoneOf.get(recipientId)!] : []) },
       },
     });
     detailApp = await buildApp({
@@ -335,6 +340,17 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(out.every((o) => (o.envelope as { traceId: string }).traceId === incident!.traceId)).toBe(true);
       // 보통의 사건 생성만으로는 이력이 생기지 않는다
       expect(await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incident!.id))).toHaveLength(0);
+    });
+
+    it("대상자 폰이 있으면 본인 확인(SELF_CHECK)을 대상자 폰에 긴급 채널로 함께 넣는다 (#170)", async () => {
+      const w = await world();
+      const phoneId = randomUUID();
+      phoneOf.set(w.recipientId, phoneId);
+      const res = await post(w.deviceA, fallEvent());
+      const notes = await notificationsOf(res.json().data.incidentId);
+      const selfChecks = notes.filter((n) => n.type === "SELF_CHECK");
+      expect(selfChecks.map((n) => [n.recipientDeviceId, n.channel, n.userId, n.step])).toEqual([[phoneId, "EMERGENCY", null, null]]);
+      phoneOf.delete(w.recipientId);
     });
 
     it("보호자 공유 알림이 꺼져 있으면 보호자 알림을 만들지 않는다", async () => {

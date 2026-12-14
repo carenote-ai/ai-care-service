@@ -121,6 +121,7 @@ common:
     pdf_max_pages: 10
   help:
     request_max_per_hour: 6 # 대상자 한 명이 1시간에 만들 수 있는 도움 요청 사건 수 (보안 SR-35)
+    cancel_grace_sec: 5 # 도움 요청 뒤 취소를 받는 시간. 지나면 서버가 119(모의)로 보냄 (03 F-DET-05 4번·F-ESC-09 표, #170 [제안] 키)
   auth:
     access_token_ttl_min: 15 # 접근 토큰 유효시간 (G-03)
     refresh_token_ttl_day: 30 # 담당자·보호자 갱신 토큰. 쓰면 다시 30일

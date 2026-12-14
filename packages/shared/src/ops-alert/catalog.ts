@@ -45,6 +45,8 @@ export const OPS_ALERT_CATALOG = {
   AUTH_FAILURE_BURST: noSubject("여러 폰의 인증 실패 몰림"),
   FALL_RECORD_REJECTED: subjectOf("낙상 기록 거부", "DEVICE", "기기 번호"),
   FALSE_AUTO_CALL_REPEATED: subjectOf("잘못된 자동 신고 2건", "RECIPIENT", "대상자 번호"),
+  // [제안] 대상자 한 명의 도움 요청이 1시간 상한(`help.request_max_per_hour`)을 넘음(F-DET-05, 보안 SR-35, #170). 명세 표에 아직 없는 종류입니다.
+  HELP_REQUEST_LIMITED: subjectOf("도움 요청 1시간 상한 초과", "RECIPIENT", "대상자 번호"),
   BACKUP_CODE_LOGIN: subjectOf("백업 코드 로그인", "ACCOUNT", "계정 번호"),
   AUDIT_EMERGENCY_RECORD: incident("감사 로그 비상 기록"),
   CONFIG_INVALID: noSubject("설정값 이상"),

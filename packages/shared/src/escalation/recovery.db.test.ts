@@ -73,7 +73,7 @@ describe.skipIf(!TEST_DB_URL)("회복 판정과 회복 확인 대기 (#109)", ()
       judge: async () => options.verdict ?? { result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" },
       end: async () => undefined,
     };
-    const { retryAcceptance, reportUnobserved, reportDispatch119 } = createEmergencyCallAdapters({ emergencyCall: null, outbox: env.outbox, logger });
+    const { retryAcceptance, reportUnobserved, reportDispatch119, reportHelp119 } = createEmergencyCallAdapters({ emergencyCall: null, outbox: env.outbox, logger });
     return createEmergencyPhaseRegistry({
       config,
       logger,
@@ -87,6 +87,7 @@ describe.skipIf(!TEST_DB_URL)("회복 판정과 회복 확인 대기 (#109)", ()
       recoveryWatch: options.watch ?? createRecoveryWatch(redis),
       closeCheckWatch: { isUprightSince: async () => false },
       reportDispatch119,
+      reportHelp119,
     });
   }
   const sweep = (reg: ReturnType<typeof registry>) =>

@@ -134,3 +134,20 @@ export {
   type DispatchReplyResult,
 } from "./dispatch-check.js";
 export { createIncidentModeStarter, type IncidentModeStarterDeps } from "./mode-start.js";
+export {
+  cancelHelpRequest,
+  createHelpGraceHandlers,
+  createHelpRequest,
+  escalateByHelp,
+  noRecipientPhones,
+  replySelfCheck,
+  requestSelfChecks,
+  type CancelHelpRequestResult,
+  type CreateHelpRequestInput,
+  type CreateHelpRequestResult,
+  type HelpRequestConfig,
+  type HelpRequestDeps,
+  type RecipientPhoneDirectory,
+  type ReportHelp119,
+  type SelfCheckResult,
+} from "./help-request.js";

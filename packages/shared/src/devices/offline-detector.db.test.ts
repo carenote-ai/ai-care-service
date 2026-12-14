@@ -7,6 +7,7 @@ import type { OpsAlertInput } from "../ops-alert/index.js";
 import { createLogger } from "../logger.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
+import type { RecipientPhoneDirectory } from "../recipients/recipient-phones.js";
 import { OFFLINE_NOTICE_STAGES, runOfflineCheck } from "./offline-detector.js";
 
 // 이슈 #99 완료 조건(끊김 감지·단계별 알림·켜진 직후 유예)을 실제 PostgreSQL로 확인합니다. 방법은 packages/shared/db/README.md.
@@ -34,7 +35,7 @@ describe.skipIf(!TEST_DB_URL)("기기 끊김 감지와 단계별 알림 (#99)", 
     opsAlerts.length = 0;
   });
 
-  const check = (extra: { isWithinGrace?: () => boolean } = {}) =>
+  const check = (extra: { isWithinGrace?: () => boolean; recipientPhones?: RecipientPhoneDirectory } = {}) =>
     runOfflineCheck({ db: env.db, outbox: env.outbox, config, sendOpsAlert, logger, ...extra });
 
   interface World {
@@ -200,6 +201,22 @@ describe.skipIf(!TEST_DB_URL)("기기 끊김 감지와 단계별 알림 (#99)", 
       expect(opsAlerts[0]).toMatchObject({ kind: "DEVICE_OFFLINE_30MIN", subjectId: w.deviceId });
       // 기기 번호 말고 사람을 알아볼 값이 없다
       expect(JSON.stringify(opsAlerts)).not.toContain("테스트");
+    });
+
+    it("대상자 폰이 있으면 30분 단계에서 카메라 꺼짐 안내가 대상자 폰에 일반 채널로 한 번 간다 (#170)", async () => {
+      const w = await world();
+      const phoneId = randomUUID();
+      const recipientPhones: RecipientPhoneDirectory = { listActivePhones: async (_db, recipientId) => (recipientId === w.recipientId ? [phoneId] : []) };
+      const phoneNotices = () => env.db.select().from(notifications).where(eq(notifications.recipientDeviceId, phoneId));
+      await heartbeatAgo(w.deviceId, device.offline_threshold_sec + 5);
+      await check({ recipientPhones });
+      expect(await phoneNotices()).toHaveLength(0);
+      await ageOffline(w.deviceId, device.offline_escalate_min * 60 + 10);
+      await check({ recipientPhones });
+      const rows = await phoneNotices();
+      expect(rows.map((n) => [n.type, n.channel, n.userId, n.recipientId])).toEqual([["DEVICE_OFFLINE", "GENERAL", null, w.recipientId]]);
+      await check({ recipientPhones });
+      expect(await phoneNotices()).toHaveLength(1);
     });
 
     it("30분이 되기 전에는 다시 알리지 않는다", async () => {

@@ -25,7 +25,7 @@ import {
   renderIncidentNotification,
   requestIncidentNotification,
 } from "@ai-care/shared/incident";
-import { beginRecheck, readTimerDueAt, requestFirstStep } from "@ai-care/shared/escalation";
+import { beginRecheck, noRecipientPhones, readTimerDueAt, requestFirstStep, requestSelfChecks, type RecipientPhoneDirectory } from "@ai-care/shared/escalation";
 import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { z } from "zod";
@@ -55,6 +55,11 @@ export interface DeviceEventsDeps {
   logger: Logger;
   /** 커밋 뒤 실시간 알림(#101). 없으면 알리지 않습니다(DB만 도는 시험). */
   realtime?: IncidentRealtimeHooks;
+  /**
+   * 대상자의 사용 중인 대상자 폰(본인 확인 `SELF_CHECK`, F-INC-12, #170). #169(`recipient_devices`)가 채웁니다.
+   * 생략하면 대상자 폰이 없는 것으로 보고 본인 확인을 보내지 않습니다(체인은 그대로).
+   */
+  recipientPhones?: RecipientPhoneDirectory;
 }
 
 /** 커밋된 사건 변경. 트랜잭션 안에서 정하고, 커밋한 뒤에 실시간으로 알립니다. */
@@ -391,6 +396,12 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           await notifyLateRecord(ctx, { ...base, detectedAt: new Date(now.getTime() - lateness.lateBySec * 1000) });
         } else {
           await notifyFirstStep(ctx, { ...base, isGuardianAlertEnabled: recipient.isGuardianAlertEnabled, at: now });
+        }
+        // 본인 확인(F-INC-12 1번, #170): 낙상 사건이 생겼고 대상자 폰이 있으면 본인에게도 "넘어지셨나요?"를 같은 트랜잭션에 넣습니다.
+        // 관리자 모의 낙상은 대상자 본인 폰에 보내지 않습니다(명세에 정한 것이 없어 #170의 [제안]. 시연 중 본인 폰이 울리지 않게).
+        if (!options.mockFall) {
+          const phoneIds = await (deps.recipientPhones ?? noRecipientPhones).listActivePhones(tx, device.recipientId);
+          await requestSelfChecks(ctx, { incidentId, traceId, phoneIds, at: now });
         }
       }
 
