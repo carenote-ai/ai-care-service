@@ -1,6 +1,7 @@
 package cloud.carenoteai.detect.config
 
 import android.content.Context
+import java.security.MessageDigest
 
 /**
  * 지금 쓸 감지 설정을 돌려줍니다.
@@ -23,6 +24,12 @@ class DeviceConfigRepository(private val context: Context) {
         return current()
     }
 
+    /**
+     * 감지 이벤트의 `configVersion`(06장 3-1). 서버 설정(#95)을 받으면 그 응답의 `configVersion`으로 바꿉니다.
+     * 그 전에는 빌드 때 넣은 기본 설정 자원의 내용으로 만든 값([buildDefaultVersion])을 씁니다(PR 본문).
+     */
+    fun configVersion(): String = buildDefaultVersion(readBuildDefault())
+
     private fun buildDefault(): DeviceConfig = DeviceConfig.fromBuildDefault(readBuildDefault())
 
     private fun readBuildDefault(): String =
@@ -30,5 +37,13 @@ class DeviceConfigRepository(private val context: Context) {
 
     companion object {
         const val DEFAULT_CONFIG_ASSET = "default-config.json"
+        private const val BUILD_VERSION_PREFIX = "build-"
+        private const val BUILD_VERSION_HEX_LENGTH = 12 // 숫자 허용: 버전 문자열에 싣는 해시 앞자리 수(섀도 모델 버전과 같은 길이)
+
+        /** `build-` + 기본 설정 자원 SHA-256의 앞 12자. 같은 설정으로 빌드하면 같은 값입니다. */
+        fun buildDefaultVersion(assetText: String): String {
+            val hex = MessageDigest.getInstance("SHA-256").digest(assetText.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+            return BUILD_VERSION_PREFIX + hex.take(BUILD_VERSION_HEX_LENGTH)
+        }
     }
 }

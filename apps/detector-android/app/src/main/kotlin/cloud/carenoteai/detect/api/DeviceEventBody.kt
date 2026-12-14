@@ -1,0 +1,64 @@
+package cloud.carenoteai.detect.api
+
+import cloud.carenoteai.detect.judge.FallDetection
+import java.time.Instant
+import java.util.UUID
+import org.json.JSONObject
+
+/**
+ * contracts `DeviceEventType`. [isRetained]는 보내지 못했을 때 보관함에 쌓아 다시 보내는지입니다.
+ * 낙상·누움 기록만 쌓습니다(03 F-DET-03 6번). heartbeat·활동 요약·섀도 기록 전용 메시지는 쌓지 않습니다(이슈 #112 하지 말 것, F-DET-02).
+ */
+enum class DeviceEventType(val isRetained: Boolean) {
+    FALL_DETECTED(true),
+    LYING_DETECTED(true),
+    HEARTBEAT(false),
+    ACTIVITY_BATCH(false),
+    SHADOW_FALL_RECORD(false),
+}
+
+/**
+ * 보낼 이벤트 하나. [body]는 `sentAt`을 뺀 공통 봉투와 `payload`입니다. `sentAt`은 보낼 때마다 그 시각으로 채웁니다([withSentAt]).
+ * [createdAtEpochMs]는 보관함의 24시간 상한과 순서에 씁니다(기기 시각).
+ */
+data class PendingEvent(
+    val eventId: String,
+    val type: DeviceEventType,
+    val createdAtEpochMs: Long,
+    val body: String,
+) {
+    /** 보낼 본문. 같은 `eventId`로 다시 보내도 `sentAt`은 그때의 시각입니다(서버가 `sentAt`과 감지 시각의 차이로 늦음을 셈). */
+    fun withSentAt(nowEpochMs: Long): String = JSONObject(body).put("sentAt", Instant.ofEpochMilli(nowEpochMs).toString()).toString()
+
+    companion object {
+        /**
+         * contracts `FallDetectedEvent` (06장 3-1). 이벤트 ID는 기기에서 UUID로 만들고, `occurredAt`은 낙상 후보 시각입니다.
+         * [epochOffsetMs]는 기기 시각(1970년부터의 밀리초)에서 프레임 시계를 뺀 값입니다([FallDetection]).
+         */
+        fun fallDetected(
+            fall: FallDetection,
+            configVersion: String,
+            epochOffsetMs: Long,
+            nowEpochMs: Long,
+            eventId: String = UUID.randomUUID().toString(),
+        ): PendingEvent = envelope(eventId, DeviceEventType.FALL_DETECTED, fall.occurredAt(epochOffsetMs), configVersion, fall.toPayload(epochOffsetMs), nowEpochMs)
+
+        /** 공통 봉투(`eventId`, `type`, `occurredAt`, `configVersion`, `payload`). 섀도 기록(#596) 등 다른 종류도 여기로 만듭니다. */
+        fun envelope(
+            eventId: String,
+            type: DeviceEventType,
+            occurredAt: String,
+            configVersion: String,
+            payload: JSONObject,
+            nowEpochMs: Long,
+        ): PendingEvent {
+            val body = JSONObject()
+                .put("eventId", eventId)
+                .put("type", type.name)
+                .put("occurredAt", occurredAt)
+                .put("configVersion", configVersion)
+                .put("payload", payload)
+            return PendingEvent(eventId, type, nowEpochMs, body.toString())
+        }
+    }
+}
