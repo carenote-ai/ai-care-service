@@ -273,8 +273,9 @@
   flex: none;
   background-color: currentColor;
 }
+/* 고른 탭은 주 색 그대로(버튼 채움과 같은 초록). 12/14 사용자 결정. 글자용 진한 초록보다 대비가 낮아 굵은 글자로 구분을 돕습니다 */
 .cn-tab[aria-current] {
-  color: var(--cn-fg-primary);
+  color: var(--cn-primary);
   font-weight: var(--krds-font-weight-bold);
 }
 /* 선명한 화면은 그림자가 안 보여 고른 탭에 위 선을 둡니다 (11-13) */

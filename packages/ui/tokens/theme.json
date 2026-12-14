@@ -102,7 +102,7 @@
     "surface-gray": "surface-gray-subtler",
     "border": "border-gray-light",
     "border-strong": "border-gray",
-    "divider": "divider-gray-light",
+    "divider": { "light": "@gray-10", "highContrast": "divider-gray-light" },
     "track": "element-gray-light",
     "primary": "element-primary",
     "primary-line": "border-primary",

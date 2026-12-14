@@ -24,15 +24,15 @@ describe("토큰 원본 → 화면", () => {
     const button = [".krds-btn", ".krds-btn.primary"];
     const tab = [".cn-tab", ".cn-tab[aria-current]"];
 
-    // 지금 값: theme.json primary(50단계 버튼, 60단계 글자)
+    // 지금 값: theme.json primary 50단계(버튼 채움, 고른 탭. 12/14부터 고른 탭도 50단계)
     expect(original.resolve("--krds-button--color-primary-fill", button)).toBe("#47c98d");
     expect(original.resolve("background-color", [".bg-primary"])).toBe("#47c98d");
-    expect(original.resolve("color", tab)).toBe("#237c53");
+    expect(original.resolve("color", tab)).toBe("#47c98d");
 
     // 원본만 바꾼 값
     expect(changed.resolve("--krds-button--color-primary-fill", button)).toBe(changedTheme.primary["50"]);
     expect(changed.resolve("background-color", [".bg-primary"])).toBe(changedTheme.primary["50"]);
-    expect(changed.resolve("color", tab)).toBe(changedTheme.primary["60"]);
+    expect(changed.resolve("color", tab)).toBe(changedTheme.primary["50"]);
     // 위험 버튼은 primary를 따라가지 않는다(상태 색은 바꾸지 않음, 문서 4-3)
     const danger = [".krds-btn", ".krds-btn.primary", ".krds-btn.cn-danger"];
     expect(changed.resolve("--krds-button--color-primary-fill", danger)).toBe(
