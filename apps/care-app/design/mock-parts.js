@@ -70,9 +70,9 @@ export function FilterBar({ filters, picked, onPick, all = "전체", show = (_na
     if (!open) return undefined;
     const away = (e) => (root.current?.contains(e.target) ? null : setOpen(null));
     const esc = (e) => (e.key === "Escape" ? setOpen(null) : null);
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => (document.removeEventListener("pointerdown", away), document.removeEventListener("keydown", esc));
+    globalThis.document.addEventListener("pointerdown", away);
+    globalThis.document.addEventListener("keydown", esc);
+    return () => (globalThis.document.removeEventListener("pointerdown", away), globalThis.document.removeEventListener("keydown", esc));
   }, [open]);
   const values = open ? filters[open.name] : [];
   const shown = values.filter((v) => v.includes(query.trim()));
