@@ -184,7 +184,7 @@
   :root:not([data-krds-mode="high-contrast"]) .krds-modal .krds-input {
     --krds-input--color-surface: var(--cn-surface-gray);
   }
-/* 굵은 글자를 700에서 600으로. Pretendard는 가변 글꼴이라 600을 그릴 수 있습니다 */
+/* 굵은 글자를 700에서 500으로(제목만 600). Pretendard는 가변 글꼴이라 그 사이 굵기를 그릴 수 있습니다 */
   :root {
     --krds-font-weight-bold: 500;
     --font-weight-bold: 500;

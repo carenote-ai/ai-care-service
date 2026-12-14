@@ -40,6 +40,24 @@ describe("토큰 원본 → 화면", () => {
     );
   });
 
+  it("초점 테두리와 입력의 고른 테두리는 흰 바탕·회색 바탕에서 대비 3:1 이상이다(기본 화면)", async () => {
+    const css = new Cascade(await compileWithTheme(readTheme(), CANDIDATES));
+    const hex = (value: string) => /#[0-9a-f]{6}/i.exec(value)?.[0] ?? "";
+    const outline = hex(css.resolve("--krds-box-shadow-outline", []));
+    const inset = hex(css.resolve("--krds-box-shadow-outline-inset", []));
+    const input = css.resolve("--krds-input--color-border-active", [".krds-input"]);
+    const select = css.resolve("--krds-form-select--color-border-active", [".krds-form-select"]);
+    // 주 색 50단계(#47c98d, 2.1:1)가 아니라 글자용 60단계를 씁니다.
+    expect([outline, inset, input, select]).toEqual(Array(4).fill(readTheme().primary["60"]));
+    const page = css.resolve("--cn-page-gray", []);
+    for (const color of [outline, input]) {
+      expect(contrast(color, "#ffffff")).toBeGreaterThanOrEqual(3);
+      expect(contrast(color, page)).toBeGreaterThanOrEqual(3);
+    }
+    // 선명한 화면은 KRDS 고대비 값 그대로(주 색을 따라가지 않음)
+    expect(hex(css.resolve("--krds-box-shadow-outline", [], true))).not.toBe(outline);
+  });
+
   it("p-4는 16px이고 KRDS 초기화보다 뒤 레이어에 있다, 루트 글자 크기는 62.5%", async () => {
     const css = await compileWithTheme(readTheme(), CANDIDATES);
     const cascade = new Cascade(css);
@@ -85,3 +103,16 @@ describe("토큰 원본 → 화면", () => {
     expect(remToPx(h, 1.5)).toBe(84);
   });
 });
+
+/** WCAG 대비 비율. `#rrggbb` 두 색을 받습니다. */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}

@@ -35,6 +35,8 @@ describe("CM-001 시작과 CM-010 로그인", () => {
     renderApp("/");
     await logIn("NOBODY");
     expect(await screen.findByText("로그인 ID 또는 비밀번호가 맞지 않습니다.")).toBeTruthy();
+    // 오류가 붙은 칸(비밀번호)으로 초점이 가서 화면 읽기 도구가 오류를 읽습니다.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("비밀번호")));
   });
 
   it("빈 칸은 그 칸 아래에 안내 문구를 보인다", async () => {
@@ -42,6 +44,17 @@ describe("CM-001 시작과 CM-010 로그인", () => {
     await logIn("TEST-S01", "");
     expect(await screen.findByText("비밀번호를 입력해 주세요.")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    // 첫 오류 칸으로 초점이 가고, 그 칸이 오류 문구와 이어져 있습니다.
+    const field = screen.getByLabelText("비밀번호");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(document.getElementById(field.getAttribute("aria-describedby")!.split(" ")[0]!)?.textContent).toBe("비밀번호를 입력해 주세요.");
+  });
+
+  it("두 칸이 모두 비면 첫 칸(로그인 ID)으로 초점이 간다", async () => {
+    renderApp("/");
+    await logIn("", "");
+    expect(await screen.findByText("로그인 ID를 입력해 주세요.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("로그인 ID")));
   });
 
   it("잠긴 계정은 남은 시간을 보인다", async () => {

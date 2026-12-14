@@ -16,10 +16,14 @@
 /* ---------- 주 버튼 호버·누름 색 ----------
  * KRDS는 호버에 primary 60단계, 누름에 70단계를 씁니다. 주 색을 밝은 초록(50단계)으로 바꾼 뒤로는
  * 60단계가 글자용 진한 초록이라 호버 때 색이 크게 뛰었습니다. 50단계에 60단계를 조금 섞은 색으로 바꿉니다.
- * 선명한 화면은 KRDS 그대로입니다. */
-:root:not([data-krds-mode="high-contrast"]) .krds-btn.primary:not(.cn-danger) {
-  --krds-button--color-primary-fill-hover: color-mix(in srgb, var(--cn-primary) 80%, var(--cn-fg-primary));
-  --krds-button--color-primary-fill-pressed: color-mix(in srgb, var(--cn-primary) 60%, var(--cn-fg-primary));
+ * 선명한 화면은 KRDS 그대로입니다.
+ * `color-mix()`를 모르는 오래된 WebView(Chromium 111 미만)에서는 이 규칙을 건너뛰어 KRDS 값(60·70단계)을 씁니다.
+ * 변수에 넣은 값은 쓰는 자리에서야 틀린 것이 드러나 버튼이 투명해지므로 `@supports`로 막습니다. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  :root:not([data-krds-mode="high-contrast"]) .krds-btn.primary:not(.cn-danger) {
+    --krds-button--color-primary-fill-hover: color-mix(in srgb, var(--cn-primary) 80%, var(--cn-fg-primary));
+    --krds-button--color-primary-fill-pressed: color-mix(in srgb, var(--cn-primary) 60%, var(--cn-fg-primary));
+  }
 }
 
 /* ---------- 경고 상자 ---------- */
@@ -991,7 +995,7 @@ textarea.krds-input.cn-textarea {
 
 /* 참고 앱과 다시 비교해 맞춘 것(12/11): 굵기, 제목 줄, 칩, 입력, 긴급 띠 화살표 */
 @media (max-width: 767px) {
-  /* 굵은 글자를 700에서 600으로. Pretendard는 가변 글꼴이라 600을 그릴 수 있습니다 */
+  /* 굵은 글자를 700에서 500으로(제목만 600). Pretendard는 가변 글꼴이라 그 사이 굵기를 그릴 수 있습니다 */
   :root {
     --krds-font-weight-bold: 500;
     --font-weight-bold: 500;

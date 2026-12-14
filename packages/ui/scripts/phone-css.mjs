@@ -43,7 +43,7 @@ export function generatePhoneCss() {
   const krds = readFileSync(
     join(dirname(require.resolve("krds-uiux/package.json")), "resources", "css", "component", "output.css"),
     "utf8",
-  );
+  ).replace(/\r/g, ""); // KRDS 원본은 줄 끝이 CRLF입니다. 생성물은 LF로 맞춥니다(저장소에는 LF로 들어감).
   const own = ["generated/theme-override.css", "generated/cn-vars.css", "krds-fixes.css", "components.css"]
     .map((name) => readFileSync(join(root, "src", "styles", name), "utf8"))
     .flatMap(extractPhoneBlocks);
