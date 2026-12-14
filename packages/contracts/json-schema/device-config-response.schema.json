@@ -1,0 +1,443 @@
+{
+  "$id": "ai-care/contracts/device-config-response.schema.json",
+  "title": "device-config-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "configVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "profile": {
+      "type": "string",
+      "enum": [
+        "operation",
+        "demo"
+      ]
+    },
+    "minSupportedAppVersion": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "device": {
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "enum": [
+            "BEDROOM",
+            "LIVING_ROOM",
+            "ENTRANCE",
+            "KITCHEN",
+            "OTHER"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "floorLineY": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isDemoModeAllowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "location",
+        "label",
+        "floorLineY",
+        "isDemoModeAllowed"
+      ],
+      "additionalProperties": {}
+    },
+    "recipient": {
+      "type": "object",
+      "properties": {
+        "sleepStart": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "sleepEnd": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "isLiveVideoConsented": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sleepStart",
+        "sleepEnd",
+        "isLiveVideoConsented"
+      ],
+      "additionalProperties": {}
+    },
+    "detection": {
+      "type": "object",
+      "properties": {
+        "lying": {
+          "type": "object",
+          "properties": {
+            "torsoAngleDeg": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "stillWindowSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "stillMoveRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "baselineRatio": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "baselineDays": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "sleepStillMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "afterRecoveryStillMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "floorMarginRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "floorStillMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "nonBedroomStillMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "daytimeStillMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "torsoAngleDeg",
+            "stillWindowSec",
+            "stillMoveRatio",
+            "baselineRatio",
+            "baselineDays",
+            "sleepStillMin",
+            "afterRecoveryStillMin",
+            "floorMarginRatio",
+            "floorStillMin",
+            "nonBedroomStillMin",
+            "daytimeStillMin"
+          ],
+          "additionalProperties": {}
+        },
+        "fall": {
+          "type": "object",
+          "properties": {
+            "scoreThreshold": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "highScoreThreshold": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "clipBeforeSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "timeContextWeight": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "hipDropWindowSec": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "hipDropRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "torsoChangeDeg": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "torsoChangeWindowSec": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "stillAfterLyingSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "weightHipDrop": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "weightTorsoChange": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "weightBoxFlip": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "weightStill": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "scoreThreshold",
+            "highScoreThreshold",
+            "clipBeforeSec",
+            "timeContextWeight",
+            "hipDropWindowSec",
+            "hipDropRatio",
+            "torsoChangeDeg",
+            "torsoChangeWindowSec",
+            "stillAfterLyingSec",
+            "weightHipDrop",
+            "weightTorsoChange",
+            "weightBoxFlip",
+            "weightStill"
+          ],
+          "additionalProperties": {}
+        },
+        "posture": {
+          "type": "object",
+          "properties": {
+            "standingTorsoDeg": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "standingThighRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "voteWindowSec": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "minLandmarkConfidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "standingTorsoDeg",
+            "standingThighRatio",
+            "voteWindowSec",
+            "minLandmarkConfidence"
+          ],
+          "additionalProperties": {}
+        },
+        "alert": {
+          "type": "object",
+          "properties": {
+            "stillConfirmSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "recoveryHoldSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "stillConfirmSec",
+            "recoveryHoldSec"
+          ],
+          "additionalProperties": {}
+        },
+        "device": {
+          "type": "object",
+          "properties": {
+            "heartbeatIntervalSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "landmarkBatchIntervalMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "inferenceFps": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "thermalFpsSteps": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "clockSkewMaxSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "configPollMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "darkLumaThreshold": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "darkConfirmSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "statePollSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "statePollIncidentSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "incidentUnreachableStopMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "heartbeatIntervalSec",
+            "landmarkBatchIntervalMin",
+            "inferenceFps",
+            "thermalFpsSteps",
+            "clockSkewMaxSec",
+            "configPollMin",
+            "darkLumaThreshold",
+            "darkConfirmSec",
+            "statePollSec",
+            "statePollIncidentSec",
+            "incidentUnreachableStopMin"
+          ],
+          "additionalProperties": {}
+        },
+        "incident": {
+          "type": "object",
+          "properties": {
+            "skeletonStreamFps": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "skeletonStreamFps"
+          ],
+          "additionalProperties": {}
+        },
+        "shadow": {
+          "type": "object",
+          "properties": {
+            "recordThreshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "recordMinIntervalSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "recordMaxPerDay": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "recordThreshold",
+            "recordMinIntervalSec",
+            "recordMaxPerDay"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "lying",
+        "fall",
+        "posture",
+        "alert",
+        "device",
+        "incident",
+        "shadow"
+      ],
+      "additionalProperties": {}
+    }
+  },
+  "required": [
+    "configVersion",
+    "profile",
+    "minSupportedAppVersion",
+    "device",
+    "recipient",
+    "detection"
+  ],
+  "additionalProperties": {}
+}
