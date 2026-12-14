@@ -94,10 +94,12 @@ function readSpecRows(): SpecRow[] {
   return rows;
 }
 
-// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록. 지금은 없습니다.
+// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록.
 // `audit.*` 두 키는 명세 v0.19(PR #237)로 표에 올라왔습니다. 새 키를 명세보다 먼저 넣을 때만 여기에 적고,
 // 표에 올라오면 지웁니다(아래 "표에 올라오면 뺀다" 테스트가 알려 줍니다).
-const SPEC_PENDING_KEYS = new Set<string>([]);
+// `shadow.*` 네 키(#612): 명세 v0.19는 이 키를 01장 5 표에 넣지 않고 3장 F-DET-02와 부록 C에 적었습니다
+// ("설정 키는 1장 5 표에 넣지 않고 구현 이슈에서 설정 파일과 함께 넣음", README 갱신 기록). 표에 올라오면 지웁니다.
+const SPEC_PENDING_KEYS = new Set<string>(["shadow.record_threshold", "shadow.record_min_interval_sec", "shadow.record_max_per_day", "shadow.record_keep_day"]);
 
 describe("설정 파일과 명세 01장 5 표", () => {
   const rows = readSpecRows();
@@ -224,6 +226,49 @@ describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 
     for (const value of [0, -1, 1.5, "60", null, true, Number.NaN]) {
       expect(problemKeys(() => parseWith((raw) => { raw.common.alert.call_hold_unreached_wait_sec = value; })), String(value)).toContain(key);
     }
+  });
+});
+
+describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)", () => {
+  const expected = { record_threshold: 0.58, record_min_interval_sec: 300, record_max_per_day: 20, record_keep_day: 30 };
+
+  it("설정 파일에 출발값 네 개가 있다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).shadow).toEqual(expected);
+    }
+  });
+
+  it("주석에 [제안]과 보안 확인 전이라고 적혀 있다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    const line = text.split(/\r?\n/).find((l) => l.includes("shadow: #")) ?? "";
+    expect(line).toContain("[제안]");
+    expect(line).toContain("보안 확인 전");
+  });
+
+  it("키가 빠지거나 정수 키가 0·음수·소수·문자이면 실패한다", () => {
+    for (const name of Object.keys(expected)) {
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.shadow[name]; }))).toContain(`common.shadow.${name}`);
+    }
+    for (const name of ["record_min_interval_sec", "record_max_per_day", "record_keep_day"]) {
+      for (const value of [0, -1, 1.5, "30", null, true]) {
+        expect(problemKeys(() => parseWith((raw) => { raw.common.shadow[name] = value; })), `${name}=${String(value)}`).toContain(`common.shadow.${name}`);
+      }
+    }
+  });
+
+  it("기준값은 0보다 크고 1 이하만 받는다(모델 점수 0~1)", () => {
+    for (const value of [0, -0.1, 1.01, "0.58", null]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.shadow.record_threshold = value; })), String(value)).toContain("common.shadow.record_threshold");
+    }
+    for (const value of [0.01, 1]) {
+      expect(parseWith((raw) => { raw.common.shadow.record_threshold = value; }).shadow.record_threshold).toBe(value);
+    }
+  });
+
+  it("구역이 통째로 빠지거나 모르는 키가 있거나 profiles 아래에 두면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.shadow; }))).toContain("common.shadow");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.shadow.record_extra = 1; })).length).toBeGreaterThan(0);
+    expect(problemKeys(() => parseWith((raw) => { raw.profiles.operation.shadow = { record_keep_day: 7 }; })).length).toBeGreaterThan(0);
   });
 });
 

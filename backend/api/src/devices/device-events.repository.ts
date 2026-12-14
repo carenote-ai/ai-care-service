@@ -38,15 +38,25 @@ export async function setDeviceWarning(db: DbExecutor, deviceId: string, key: "F
     .where(eq(devices.id, deviceId));
 }
 
-/** 이 기기가 같은 이벤트 ID로 이미 보낸 기록. 사건을 만든 이벤트(`source_event_id`)와 병합된 이벤트(`incident_devices`만) 모두 찾습니다. */
+/**
+ * 이 기기가 같은 이벤트 ID로 이미 보낸 기록. 사건을 만든 이벤트(`source_device_id`·`source_event_id`)와 병합된 이벤트(`incident_devices`만) 모두 찾습니다.
+ * 다른 기기가 같은 이벤트 ID를 보낸 기록은 이 기기의 것이 아니므로 찾지 않습니다(7장 5, 부록 B 321번).
+ */
 export async function findReceivedEvent(db: DbExecutor, deviceId: string, eventId: string): Promise<{ incidentId: string; merged: boolean } | null> {
   const [row] = await db
-    .select({ incidentId: incidentDevices.incidentId, sourceEventId: incidents.sourceEventId })
+    .select({ incidentId: incidentDevices.incidentId, sourceDeviceId: incidents.sourceDeviceId, sourceEventId: incidents.sourceEventId })
     .from(incidentDevices)
     .innerJoin(incidents, eq(incidents.id, incidentDevices.incidentId))
     .where(and(eq(incidentDevices.eventId, eventId), eq(incidentDevices.deviceId, deviceId)))
     .limit(1);
-  return row ? { incidentId: row.incidentId, merged: row.sourceEventId !== eventId } : null;
+  if (!row) {
+    return null;
+  }
+  // 다른 기기가 같은 이벤트 ID로 만든 사건에 이 기기의 기록이 병합된 경우도 병합입니다.
+  // `source_device_id`가 null인 사건(마이그레이션이 먼저 올라간 뒤 옛 버전이 만든 사건 등)은 이벤트 ID만 봅니다.
+  // 이 줄은 이 기기의 카메라 줄이라, 같은 이벤트 ID면 이 기기가 그 사건을 만든 재전송입니다(06장 3-1 "처음 응답 그대로").
+  const isSource = row.sourceEventId === eventId && (row.sourceDeviceId === null || row.sourceDeviceId === deviceId);
+  return { incidentId: row.incidentId, merged: !isSource };
 }
 
 /** DB 시각(트랜잭션 시작 시각). 사건 시각·마감은 이 값으로 잽니다. */

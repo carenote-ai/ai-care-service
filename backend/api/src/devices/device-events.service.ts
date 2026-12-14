@@ -34,6 +34,7 @@ import type { DeviceTokenVerifier } from "./device-token.js";
 import * as repo from "./device-events.repository.js";
 import { createActivityBatchService, type ActivityBatchResult } from "./activity-batch.service.js";
 import { createHeartbeatService } from "./heartbeat.service.js";
+import { createShadowFallRecordService, type ShadowFallRecordResult } from "./shadow-fall-record.service.js";
 import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
 
 // 감지 이벤트 서버 검증과 사건 생성·병합 (명세 03 F-DET-03, F-INC-01, 이슈 #100).
@@ -101,6 +102,12 @@ export interface HeartbeatResult {
   data: null;
 }
 
+/**
+ * 진행 중 사건에 붙은 감지의 구분(F-INC-01 4·5번). 저장은 둘 다 `incident_devices` 한 줄이고(07장 4-4), 이 값은 로그에만 남깁니다.
+ * 명세가 둘을 가르는 저장 칸이나 사건 이력 종류를 정하지 않았기 때문입니다(#561 PR "확인이 필요한 점").
+ */
+export type MergeKind = "MERGED" | "ADDITIONAL_DETECTION";
+
 type RejectReason = "RECIPIENT_NOT_ACTIVE" | "VALIDATION_FAILED" | "EVENT_TOO_OLD";
 
 const CHAIN_ACTIVE = new Set<string>(schema.CHAIN_ACTIVE_STATUSES);
@@ -125,8 +132,12 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
   const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
   const activityBatches = createActivityBatchService({ db, config, logger });
+  const shadowRecords = createShadowFallRecordService({ db, config, logger });
   const staleMin = config.alert.stale_message_min;
   const secondsAfter = (at: Date, sec: number) => new Date(at.getTime() + sec * 1000);
+  /** 진행 중 사건에 붙는 감지: 사건을 만든 시각(`detected_at`)에서 `incident.merge_window_sec` 안이면 병합, 지났으면 추가 감지(F-INC-01 4·5번). */
+  const mergeKindOf = (incidentDetectedAt: Date, at: Date): MergeKind =>
+    at.getTime() - incidentDetectedAt.getTime() <= config.incident.merge_window_sec * 1000 ? "MERGED" : "ADDITIONAL_DETECTION";
 
   /** 이 기기의 인증 실패를 적습니다. 실패해도 응답(401)은 바꾸지 않습니다. 기기 번호 형식이 아니면 적지 않습니다. */
   async function markAuthFailure(deviceId: string, traceId: string): Promise<void> {
@@ -232,14 +243,14 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     check: FallVerification,
     traceId: string,
     options: ReceiveOptions,
-  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null }> {
+  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null; mergeKind: MergeKind | null }> {
     return outbox.transaction(async (ctx) => {
       let effect: RealtimeEffect | null = null;
       const { tx } = ctx;
       await lockRecipientIncidents(tx, device.recipientId);
       const replay = await repo.findReceivedEvent(tx, device.id, event.eventId);
       if (replay) {
-        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false, effect: null };
+        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false, effect: null, mergeKind: null };
       }
 
       const now = await repo.dbNow(tx);
@@ -255,17 +266,21 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           result: { statusCode: 201, data: { incidentId: blocking.id, merged: false, incidentMode: true }, mockFallRefused: true },
           isMismatchRepeated: false,
           effect: null,
+          mergeKind: null,
         };
       }
       const clip = clipOf(device, event);
       const camera = { deviceId: device.id, eventId: event.eventId, eventType: "FALL_DETECTED", detectedAt: now, shadowModel: shadowModelOf(event) };
       let incidentId: string;
       let merged: boolean;
+      let mergeKind: MergeKind | null = null;
 
       if (active) {
-        // 체인이 진행 중인 사건이 있으면 30초 안이면 병합, 지났으면 "추가 감지"로 기록만 합니다(새 체인 없음).
+        // 체인이 진행 중인 사건이 있으면 새 체인을 만들지 않습니다. 사건을 만든 시각에서 `incident.merge_window_sec` 안이면 병합
+        // (감지한 카메라 목록에 더함), 지났으면 "추가 감지"입니다(F-INC-01 4·5번). 둘 다 `incident_devices`에 한 줄로 남깁니다(07장 4-4).
         incidentId = active.id;
         merged = true;
+        mergeKind = mergeKindOf(active.detectedAt, now);
         await repo.insertIncidentDevice(tx, { ...camera, incidentId });
         if (active.type === "LYING_LONG" && active.escalationMode !== "CHAIN") {
           if (await repo.switchLyingToChain(tx, active.id, now, readTimerDueAt(now, config.alert))) {
@@ -333,6 +348,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
             escalationMode: "CHAIN",
             isTest: device.isDemoModeAllowed,
             traceId,
+            sourceDeviceId: device.id,
             sourceEventId: event.eventId,
             // 사건 시각은 서버가 받은 시각입니다. 기기 시각(확정 시각)은 그대로 따로 남깁니다.
             detectedAt: now,
@@ -411,7 +427,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       if (check.isConfigStale) {
         await repo.setDeviceWarning(tx, device.id, "CONFIG_STALE");
       }
-      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated, effect };
+      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated, effect, mergeKind };
     });
   }
 
@@ -476,7 +492,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       body: unknown,
       traceId: string,
       options: ReceiveOptions = {},
-    ): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult> {
+    ): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult | ShadowFallRecordResult> {
       const parsed = DeviceEvent.safeParse(body);
       if (!parsed.success) {
         if (isFallBody(body)) {
@@ -492,6 +508,10 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       }
       if (event.type === "ACTIVITY_BATCH") {
         return activityBatches.receive(device, event, traceId);
+      }
+      if (event.type === "SHADOW_FALL_RECORD") {
+        // 기록 전용(03 F-DET-02, 06장 3-1, #612): 저장만 하고 아래 사건 흐름(병합·서버 확인·알림·체인)을 타지 않습니다.
+        return shadowRecords.receive(device, event, traceId);
       }
       if (event.type !== "FALL_DETECTED") {
         // 누움(#174)은 그 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.
@@ -513,7 +533,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       }
 
       const check = verifyFallEvent(event, deps.resolveFallConfig);
-      const { result, isMismatchRepeated, effect } = await saveFallEvent(device, event, lateness, check, traceId, options);
+      const { result, isMismatchRepeated, effect, mergeKind } = await saveFallEvent(device, event, lateness, check, traceId, options);
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
         void announce(effect, device, traceId);
@@ -526,6 +546,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         incidentId: result.data.incidentId,
         deviceId: device.id,
         merged: result.data.merged,
+        mergeKind,
         isMockFallRefused: result.mockFallRefused === true,
         isReplay: result.statusCode === 200,
         verification: check.verification,

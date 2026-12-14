@@ -15,3 +15,6 @@ override.tf
 .terraform.tfstate.lock.info
 
 # 주의: .terraform.lock.hcl은 무시하지 않습니다(provider 버전 고정을 위해 커밋).
+
+# 개인 값(운영 메일 주소 등). Terraform 이 자동으로 읽어 apply 때마다 같은 값이 들어감
+*.auto.tfvars

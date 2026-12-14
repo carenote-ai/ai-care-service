@@ -6,7 +6,7 @@ import { LyingRule } from "../enums/index.js";
 import { DateTime, Uuid } from "../common.js";
 import { SkeletonClip } from "./skeleton.js";
 
-export const DeviceEventType = z.enum(["FALL_DETECTED", "LYING_DETECTED", "HEARTBEAT", "ACTIVITY_BATCH"]);
+export const DeviceEventType = z.enum(["FALL_DETECTED", "LYING_DETECTED", "HEARTBEAT", "ACTIVITY_BATCH", "SHADOW_FALL_RECORD"]);
 export type DeviceEventType = z.infer<typeof DeviceEventType>;
 
 /** 낙상 특징값 `features` (명세 6장 8-3). */
@@ -91,6 +91,24 @@ export const ActivityBatchPayload = z.looseObject({
 });
 export type ActivityBatchPayload = z.infer<typeof ActivityBatchPayload>;
 
+/**
+ * 규칙이 낙상 후보를 내지 않았는데 섀도 모델 점수가 기준을 넘었을 때 보내는 기록 전용 메시지의 `payload`
+ * (명세 F-DET-02, 6장 3-1, 부록 B 320번. 12/13 사용자 결정, `[제안]`, 보안 확인 전).
+ * 사건을 만들지 않고 경보·119·체인·서버 재계산에 쓰지 않습니다.
+ * 점수, 시각, 모델 버전만 싣습니다. 좌표 클립·특징값·의심 점수 같은 정하지 않은 키는 파싱할 때 버립니다(저장하지 않음).
+ */
+export const ShadowFallRecordPayload = z.object({
+  /** 모델 점수가 기준을 넘은 때의 감지 폰 시각. 서버는 `sentAt`과의 차이로 늦음을 셉니다. */
+  exceededAt: DateTime,
+  shadowModel: z.object({
+    /** 모델 파일 SHA-256의 앞 12자. 점수를 낸 모델이 있어야 보내므로 `null`이 없습니다. */
+    version: z.string().min(1).max(64),
+    /** 모델이 낸 낙상 점수 0~1. 기준값 이상일 때만 보냅니다(기준값은 설정에 둠, 명세). */
+    score: z.number().min(0).max(1),
+  }),
+});
+export type ShadowFallRecordPayload = z.infer<typeof ShadowFallRecordPayload>;
+
 /** 모든 감지 이벤트의 공통 봉투 (명세 6장 3-1, 회의1202 34번). */
 const envelope = {
   eventId: Uuid,
@@ -104,8 +122,9 @@ export const FallDetectedEvent = z.looseObject({ ...envelope, type: z.literal("F
 export const LyingDetectedEvent = z.looseObject({ ...envelope, type: z.literal("LYING_DETECTED"), payload: LyingDetectedPayload });
 export const HeartbeatEvent = z.looseObject({ ...envelope, type: z.literal("HEARTBEAT"), payload: HeartbeatPayload });
 export const ActivityBatchEvent = z.looseObject({ ...envelope, type: z.literal("ACTIVITY_BATCH"), payload: ActivityBatchPayload });
+export const ShadowFallRecordEvent = z.looseObject({ ...envelope, type: z.literal("SHADOW_FALL_RECORD"), payload: ShadowFallRecordPayload });
 
-export const DeviceEvent = z.discriminatedUnion("type", [FallDetectedEvent, LyingDetectedEvent, HeartbeatEvent, ActivityBatchEvent]);
+export const DeviceEvent = z.discriminatedUnion("type", [FallDetectedEvent, LyingDetectedEvent, HeartbeatEvent, ActivityBatchEvent, ShadowFallRecordEvent]);
 export type DeviceEvent = z.infer<typeof DeviceEvent>;
 
 /** 기기 토큰·대상자 폰 토큰으로 부른 응답의 `meta` (회의1202 48번). */

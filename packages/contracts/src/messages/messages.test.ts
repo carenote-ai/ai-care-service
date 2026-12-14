@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { without } from "../test-helpers.js";
-import { DeviceEvent, DeviceEventType, FallDetectedPayload } from "./device-events.js";
+import { DeviceEvent, DeviceEventType, FallDetectedPayload, ShadowFallRecordPayload } from "./device-events.js";
 import { FcmNotificationData } from "./fcm.js";
 import { LANDMARK_COUNT, POSE_LANDMARKS, SkeletonClip } from "./skeleton.js";
 import { idempotencyKey, MESSAGE_VERSIONS, MessageType, PushSendMessage, QueueMessage } from "./sqs.js";
@@ -83,6 +83,58 @@ describe("기기 이벤트", () => {
         expect(parsed.shadowModel).toBeUndefined();
         expect(parsed.score).toBe(82);
       }
+    });
+  });
+
+  describe("섀도 낙상 기록 전용 메시지 (SHADOW_FALL_RECORD)", () => {
+    const payload = { exceededAt: at, shadowModel: { version: "3f9c0a1b7d2e", score: 0.71 } };
+    const record = (extra: Record<string, unknown> = {}, p: Record<string, unknown> = payload) => ({ ...envelope, type: "SHADOW_FALL_RECORD", payload: p, ...extra });
+
+    it("기존 네 형식과 새 형식이 모두 이벤트 종류에 있다", () => {
+      expect(DeviceEventType.options).toEqual(["FALL_DETECTED", "LYING_DETECTED", "HEARTBEAT", "ACTIVITY_BATCH", "SHADOW_FALL_RECORD"]);
+    });
+
+    it("점수·시각·모델 버전만 있는 메시지를 읽는다", () => {
+      const parsed = DeviceEvent.parse(record());
+      expect(parsed.type).toBe("SHADOW_FALL_RECORD");
+      expect(parsed.payload).toEqual(payload);
+    });
+
+    it("기존 네 형식은 그대로 통과한다", () => {
+      const lying = { ...envelope, type: "LYING_DETECTED", payload: { rule: "FLOOR", lyingSince: at, stillSec: 600, clip } };
+      const fall = {
+        ...envelope,
+        type: "FALL_DETECTED",
+        payload: { confirmedAt: at, score: 82, features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, torsoAngleChangeSec: 1.2, boxRatioFlipped: true, stillSec: 31 }, clip },
+      };
+      for (const event of [lying, fall]) expect(DeviceEvent.safeParse(event).success).toBe(true);
+    });
+
+    it("좌표 클립·특징값·의심 점수는 싣지 않는다: 보내도 파싱 결과에서 버려진다", () => {
+      const withExtras = { ...payload, clip, features: { hipDropSpeed: 1 }, score: 90, confirmedAt: at };
+      const parsed = ShadowFallRecordPayload.parse(withExtras);
+      expect(parsed).toEqual(payload);
+      for (const key of ["clip", "features", "score", "confirmedAt"]) expect(parsed).not.toHaveProperty(key);
+      expect(DeviceEvent.parse(record({}, withExtras)).payload).toEqual(payload);
+    });
+
+    it("점수가 없거나 0~1 밖이거나 모델 버전이 없거나 시각이 없으면 거부한다", () => {
+      const bad = [
+        { exceededAt: at },
+        { exceededAt: at, shadowModel: { version: "3f9c0a1b7d2e", score: null } },
+        { exceededAt: at, shadowModel: { version: null, score: 0.7 } },
+        { exceededAt: at, shadowModel: { version: "", score: 0.7 } },
+        { exceededAt: at, shadowModel: { version: "3f9c0a1b7d2e", score: 1.2 } },
+        { exceededAt: at, shadowModel: { version: "3f9c0a1b7d2e", score: -0.1 } },
+        { shadowModel: payload.shadowModel },
+        { exceededAt: "어제", shadowModel: payload.shadowModel },
+      ];
+      for (const p of bad) expect(DeviceEvent.safeParse(record({}, p)).success, JSON.stringify(p)).toBe(false);
+    });
+
+    it("공통 봉투(eventId·sentAt)가 없으면 거부한다", () => {
+      expect(DeviceEvent.safeParse(record({ eventId: undefined })).success).toBe(false);
+      expect(DeviceEvent.safeParse(record({ sentAt: undefined })).success).toBe(false);
     });
   });
 
