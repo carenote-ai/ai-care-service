@@ -153,6 +153,12 @@ data "aws_iam_policy_document" "api" {
       values   = local.field_purposes
     }
   }
+  # 감지 기기에 줄 섀도 모델 presigned URL 서명용(#634). 서명한 역할에 읽기 권한이 있어야 URL이 동작합니다.
+  statement {
+    sid       = "ShadowModelRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.apk.arn}/models/fall-shadow/*.onnx"]
+  }
   # 관리자 로그인 인증번호 메일을 API가 직접 보냅니다(명세 F-AUTH-10, 부록 B 72번, 12/7 결정).
   # 조건은 worker_regular의 SesSendFromOurDomain과 같습니다.
   statement {

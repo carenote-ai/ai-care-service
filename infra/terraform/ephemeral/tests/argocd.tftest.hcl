@@ -158,14 +158,15 @@ run "aws_endpoints" {
       kubernetes_config_map_v1.aws_endpoints.metadata[0].namespace == "app" &&
       kubernetes_config_map_v1.aws_endpoints.data.SQS_EMERGENCY_QUEUE_URL == "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency" &&
       kubernetes_config_map_v1.aws_endpoints.data.S3_BUCKET == "ai-care-data-test" &&
-      kubernetes_config_map_v1.aws_endpoints.data.APK_BUCKET_HOST == "ai-care-apk-test.s3.ap-northeast-2.amazonaws.com"
+      kubernetes_config_map_v1.aws_endpoints.data.APK_BUCKET_HOST == "ai-care-apk-test.s3.ap-northeast-2.amazonaws.com" &&
+      kubernetes_config_map_v1.aws_endpoints.data.SHADOW_MODEL_BUCKET == "ai-care-apk-test"
     )
     error_message = "aws-endpoints ConfigMap 값이 persistent output과 다릅니다."
   }
 
   assert {
-    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST"])
-    error_message = "aws-endpoints ConfigMap 키가 정한 5개가 아닙니다."
+    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST", "SHADOW_MODEL_BUCKET"])
+    error_message = "aws-endpoints ConfigMap 키가 정한 6개가 아닙니다."
   }
 
   assert {
