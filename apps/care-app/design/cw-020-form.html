@@ -127,36 +127,7 @@
         padding-top: 1.2rem;
         border-top: var(--cn-line) solid var(--cn-divider);
       }
-      /* 값 칸은 입력 칸이 아니라 버튼(누르면 고르는 목록이 뜸). 입력 칸이 아니어서 글자를 14px로 둘 수 있음 */
-      .mock-pick button {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6rem;
-        min-height: 4rem;
-        padding: 0 1.2rem;
-        border: 0;
-        border-radius: 1rem;
-        background: var(--cn-page-gray);
-        color: var(--cn-fg-strong);
-        font-size: 1.4rem;
-        font-weight: 500;
-        cursor: pointer;
-      }
-      .mock-pick button::after {
-        content: "";
-        width: 0.6rem;
-        height: 0.6rem;
-        margin-top: -0.3rem;
-        border-right: 0.15rem solid var(--cn-fg-subtle);
-        border-bottom: 0.15rem solid var(--cn-fg-subtle);
-        transform: rotate(45deg);
-      }
-      .mock-pick button:disabled {
-        cursor: default;
-      }
-      .mock-pick button:disabled::after {
-        display: none;
-      }
+      /* 값 칸의 모양과 목록은 mock-parts.css의 PickField */
       .mock-num input,
       .mock-time input {
         min-height: 4rem;
@@ -373,11 +344,11 @@
       import "@ai-care/ui/phone.css";
       import { createElement as h, useLayoutEffect, useRef, useState } from "react";
       import { createRoot } from "react-dom/client";
-      import "./mock-parts.js";
+      import { PickField } from "./mock-parts.js";
       import { BackIcon } from "./mock-incident.js";
       import "./mock-incident.css";
 
-      const NAMES = ["홍○○", "박○○", "최○○", "김○○", "이○○", "정○○"];
+      const NAMES = ["홍○○", "박○○", "최○○", "김○○", "이○○", "정○○", "강○○", "조○○", "윤○○", "장○○", "임○○", "한○○"];
       const DAYS = ["12월 14일 (월) 오늘", "12월 13일 (일)", "12월 12일 (토)", "12월 11일 (금)", "12월 10일 (목)", "12월 9일 (수)", "12월 8일 (화)", "12월 7일 (월)"];
 
       // 항목 정의(F-VLOG-01). 실제 화면은 GET /visit-log-schema로 받은 정의로 그립니다.
@@ -566,9 +537,8 @@
               h(
                 "section",
                 { className: "mock-card", "aria-label": "대상자와 일자" },
-                // 시안에서는 누를 때마다 다음 값으로 넘어갑니다. 실제로는 고르는 목록이 뜹니다.
-                h("div", { className: "mock-pick" }, "대상자", h("button", { type: "button", "aria-haspopup": "listbox", onClick: () => set("who", NAMES[(NAMES.indexOf(v.who) + 1) % NAMES.length]) }, `${v.who} 님`)),
-                h("div", { className: "mock-pick" }, "일자", h("button", { type: "button", "aria-haspopup": "listbox", onClick: () => set("day", DAYS[(DAYS.indexOf(v.day) + 1) % DAYS.length]) }, v.day)),
+                h("div", { className: "mock-pick" }, "대상자", h(PickField, { label: "대상자", value: v.who, options: NAMES, onPick: (n) => set("who", n), show: (n) => `${n} 님`, search: true })),
+                h("div", { className: "mock-pick" }, "일자", h(PickField, { label: "일자", value: v.day, options: DAYS, onPick: (d) => set("day", d) })),
               ),
               h(
                 "section",
@@ -651,7 +621,7 @@
                 h("li", null, "명세대로(추출 결과 확인): 위쪽 요약, 누락은 빨간 테두리 + \"원문에 없음\", 애매한 항목은 주황 테두리 + \"확인 필요\"와 근거 문장, 원문 텍스트 접는 영역, 대상자 번호 다름 경고, 필수 항목이 비면 \"확인 완료\"를 누를 수 없음."),
                 h("li", null, "[제안] 시각을 손으로 고치는 것, 지난 날짜 7일 전까지 입력, 메모의 개인정보 안내, 주소 확인 \"아니오\"일 때의 관리자 표시(부록 B 111번), 중복 기록의 \"둘 다 유지\", 추출 결과 버리기."),
                 h("li", null, "시안의 배치: 전화는 수신 여부를 먼저 고르게 전화 항목을 공통 항목 위에 둠(명세 순서는 공통 → 형태별). 미수신이면 공통 네 항목을 접어 둠. 끼니 수·미수신 횟수는 더하기·빼기 버튼."),
-                h("li", null, "크기: 선택 버튼 40px, 제공 형태만 44px(명세는 \"큰 버튼 2개\"). 대상자·일자의 값 칸은 입력 칸이 아니라 버튼이라 글자 14px(누르면 고르는 목록이 뜸, 목록 모양은 정해야 함)."),
+                h("li", null, "크기: 선택 버튼 40px, 제공 형태만 44px(명세는 \"큰 버튼 2개\"). 대상자·일자의 값 칸은 입력 칸이 아니라 버튼이라 글자 14px. 누르면 칸 아래에 목록이 뜨고(필터와 같은 목록, 7개를 넘으면 검색 칸) 고르면 닫힘."),
                 h("li", null, "색: 선택 버튼은 회색 면, 고른 것은 주 색(옅은 초록 바탕 + 초록 테두리, 조치 확인 창의 선택 버튼과 같음). 빨강·주황은 빠진 항목과 추출 표시에만."),
               ),
             ),

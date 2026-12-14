@@ -112,3 +112,42 @@ export function FilterBar({ filters, picked, onPick, all = "전체", show = (_na
       : null,
   );
 }
+
+/**
+ * 값 하나를 고르는 칸(대상자, 일자). 값이 적힌 버튼을 누르면 그 아래에 목록이 뜨고, 고르면 닫힙니다.
+ * 입력 칸(select)이 아니라 버튼이라 글자를 14px로 둘 수 있습니다. 목록 모양은 FilterBar와 같습니다(많으면 검색 칸).
+ * @param {{ label: string, value: string, options: string[], onPick: (value: string) => void, show?: (value: string) => string, search?: boolean, disabled?: boolean }} props
+ *  - search: 이름처럼 찾아서 고르는 값이면 true(값이 7개를 넘을 때 검색 칸). 날짜처럼 순서대로 고르는 값은 false
+ */
+export function PickField({ label, value, options, onPick, show = (v) => v, search = false, disabled = false }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const root = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => (root.current?.contains(e.target) ? null : setOpen(false));
+    const esc = (e) => (e.key === "Escape" ? setOpen(false) : null);
+    globalThis.document.addEventListener("pointerdown", away);
+    globalThis.document.addEventListener("keydown", esc);
+    return () => (globalThis.document.removeEventListener("pointerdown", away), globalThis.document.removeEventListener("keydown", esc));
+  }, [open]);
+  const shown = options.filter((v) => v.includes(query.trim()));
+  return h(
+    "div",
+    { className: "mock-pickfield", ref: root },
+    h("button", { type: "button", className: "mock-pickfield-value", "aria-haspopup": "menu", "aria-expanded": open, "aria-label": `${label} ${show(value)}`, disabled, onClick: () => (setQuery(""), setOpen(!open)) }, show(value)),
+    open
+      ? h(
+          "div",
+          { className: "mock-menu", role: "menu", "aria-label": label },
+          search && options.length > FILTER_SEARCH_FROM ? h("input", { className: "mock-menu-search", type: "search", placeholder: "이름 검색", "aria-label": `${label} 검색`, value: query, onChange: (e) => setQuery(e.target.value) }) : null,
+          h(
+            "div",
+            { className: "mock-menu-list" },
+            shown.map((v) => h("button", { key: v, type: "button", role: "menuitemradio", "aria-checked": v === value, onClick: () => (onPick(v), setOpen(false)) }, show(v))),
+            shown.length ? null : h("p", { className: "mock-menu-none" }, "찾는 이름이 없습니다"),
+          ),
+        )
+      : null,
+  );
+}

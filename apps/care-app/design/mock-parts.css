@@ -392,3 +392,47 @@
   background: var(--cn-fg-primary);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.500'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+
+/* ---------- 값 하나 고르는 칸(PickField) ----------
+ * 값이 적힌 버튼 + 그 아래에 뜨는 목록(.mock-menu). 칸이 줄의 오른쪽에 있어 목록도 오른쪽 끝을 맞춥니다. */
+.mock-pickfield {
+  position: relative;
+}
+.mock-pickfield-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 4rem;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mock-pickfield-value::after {
+  content: "";
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: -0.3rem;
+  border-right: 0.15rem solid var(--cn-fg-subtle);
+  border-bottom: 0.15rem solid var(--cn-fg-subtle);
+  transform: rotate(45deg);
+}
+.mock-pickfield-value[aria-expanded="true"]::after {
+  margin-top: 0.3rem;
+  transform: rotate(225deg);
+}
+.mock-pickfield-value:disabled {
+  cursor: default;
+}
+.mock-pickfield-value:disabled::after {
+  display: none;
+}
+.mock-pickfield .mock-menu {
+  top: calc(100% + 0.6rem);
+  right: 0;
+  left: auto;
+}
