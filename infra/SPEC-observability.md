@@ -15,8 +15,8 @@
 | kube-prometheus-stack 94.4.2 | Prometheus·Alertmanager(v0.35.1)·Grafana 동작. 차트 기본 규칙 134개(PrometheusRule 30개) |
 | Alertmanager 수신자 | ~~`"null"` 하나뿐~~ → **12/14 단계 1 완료:** `discord`·`discord-critical`(멘션)·`"null"`. 메시지는 한글 템플릿 `ko.tmpl`(deploy #40) |
 | 지금 울리는 알림 | `Watchdog`(항상 울림, 점검용), `KubeCPUOvercommit`(warning) 2개 |
-| Grafana 데이터소스 | Prometheus(차트 기본), Loki. **CloudWatch 없음**(Pod Identity에 CloudWatch 읽기 권한은 있음) |
-| 대시보드 | 차트 기본만 |
+| Grafana 데이터소스 | Prometheus(차트 기본), Loki, **CloudWatch(12/14 추가, deploy #41)**. 질의 Region을 `default`로 두면 조회가 안 되어(원인 미확인) 모든 질의에 `ap-northeast-2`를 직접 씀 |
+| 대시보드 | 차트 기본 + **`ai-care 운영`(uid `ai-care-ops`, 12/14, deploy #42)** |
 | ALB 지표 | CloudWatch `AWS/ApplicationELB`. ALB 이름이 `app/k8s-aicare-e74434316d/<매일 바뀌는 ID>`라 이름 앞부분은 그대로 |
 | SNS 운영 메일(클러스터 밖) | 12/14 구독·시험 완료(ALARM·OK 메일) |
 
@@ -38,7 +38,7 @@
 | `charts-values/kube-prometheus-stack/values.yaml` | `alertmanager.config`(라우팅·수신자), `alertmanagerSpec.secrets`, Grafana CloudWatch 데이터소스, Grafana 알림 연락처, 읽기 전용 계정 |
 | `manifests/monitoring-base/discord-webhook.yaml` | ExternalSecret: Secrets Manager `discord/ops-webhook-url` → Secret `discord-ops-webhook` |
 | `charts-values/kube-prometheus-stack/values.yaml` `additionalPrometheusRulesMap.ai-care` | 우리 규칙(아래 표의 "지금"). 차트가 PrometheusRule `kube-prometheus-stack-ai-care`를 만들어 CRD 순서 문제가 없음(deploy #39) |
-| `manifests/monitoring-base/dashboards/*.json` + ConfigMap | 대시보드. 라벨 `grafana_dashboard: "1"`로 sidecar가 읽음 |
+| `manifests/monitoring-base/dashboards/ai-care-ops.json` + `configMapGenerator` | 대시보드. 라벨 `grafana_dashboard: "1"`로 sidecar가 읽음. 화면에서 고친 내용은 저장되지 않으니 JSON을 PR로 고침 |
 
 웹훅 주소는 Git에 쓰지 않습니다. Alertmanager는 `webhook_url_file`(v0.27+)로 Secret 파일을 읽고, Grafana는 환경변수로 받습니다.
 
@@ -78,7 +78,8 @@
 | DB | RDS 연결 수, CPU, 사용 가능 저장 공간 | CloudWatch RDS |
 | 로그 | 최근 오류 로그(app 네임스페이스) | Loki |
 
-- ALB 차원은 매일 ID가 바뀌므로 정확히 일치가 아니라 `k8s-aicare-` 앞부분으로 찾습니다(구현 때 Grafana CloudWatch 질의 방식 확인)
+- ALB·대상 그룹 ID는 매일 바뀌므로 CloudWatch `REMOVE_EMPTY(SEARCH(...))`로 찾습니다. 대상 그룹은 `TargetGroup=k8s-app-api`처럼 앞부분으로 거릅니다(따옴표 없이)
+- CPU·Memory는 Pod별입니다. worker-emergency·worker-regular의 컨테이너 이름이 둘 다 `worker`라 컨테이너별로 묶으면 합쳐집니다
 - 서비스 지표(체인 단계별·119 자동 신고 건수)는 R10(PostgreSQL 데이터소스)에서 줄을 더합니다
 - 심사용 읽기 전용 계정: Grafana Viewer 역할. 비밀번호는 Secrets Manager → ESO. 만드는 방법(provisioning 또는 API)은 구현 때 정합니다
 
@@ -101,7 +102,7 @@
 | 단계 | 내용 | 끝났다는 근거 | 목표일 |
 |---|---|---|---|
 | 1 | Discord 웹훅 Secret, Alertmanager 라우팅·수신자, 규칙 3·8·9 | 일부러 긴급 워커를 0으로 줄여 Discord 멘션 알림이 오고, 되돌리면 해결 알림이 옴 | ✅ 12/14 |
-| 2 | Grafana CloudWatch 데이터소스, 대시보드, SLO 패널 | `grafana.carenote-ai.cloud`에서 대시보드가 다음 날에도 그대로 열림 | 12/16 |
+| 2 | Grafana CloudWatch 데이터소스, 대시보드, SLO 패널 | `grafana.carenote-ai.cloud`에서 대시보드가 다음 날에도 그대로 열림 | 12/14 표시 확인, 12/15 원복 뒤 확인 |
 | 3 | Grafana 알림 11·12·API 5xx, 읽기 전용 계정 | 시험 알림이 Discord에 옴, Viewer 계정으로 로그인해 편집 불가 확인 | 12/16 |
 | 4 | 알림 목록과 대응 방법 통합 문서(`docs/04-infra/`). 알림별 확인 명령·판단 기준, 자주 울리는 기본 규칙 설명, `amtool silence` 사용법, 메시지 읽는 법, 장애 시험 절차 | 문서만 보고 알림 하나를 처리할 수 있음 | 단계 3 뒤 |
 
@@ -131,7 +132,7 @@ kubectl -n monitoring exec alertmanager-kube-prometheus-stack-alertmanager-0 -c 
 - [x] Alertmanager 수신자가 Discord이고, `Watchdog`은 보내지 않음 (12/14, `amtool config routes`)
 - [x] 규칙 3·8·9가 Prometheus에 올라가 있음(`promtool` 통과) (12/14)
 - [x] 일부러 만든 장애 1건이 Discord 멘션 알림으로 오고, 해결 알림도 옴(화면 기록, R6) (12/14: 긴급 워커 0 → 11:36 멘션 알림, 원복 → 11:41 해결 알림)
-- [ ] 대시보드에 필수 5지표(요청량, 응답 시간, 오류율, CPU, Memory)가 보임(R5)
+- [x] 대시보드에 필수 5지표(요청량, 응답 시간, 오류율, CPU, Memory)가 보임(R5) (12/14, `/d/ai-care-ops`)
 - [ ] destroy → apply 뒤에도 대시보드·데이터소스가 그대로 있음(Git에서 복원)
 - [ ] Grafana 알림 11·12번 시험 알림이 Discord에 옴
 - [ ] 심사용 Viewer 계정으로 로그인됨, 편집 불가(O2)
