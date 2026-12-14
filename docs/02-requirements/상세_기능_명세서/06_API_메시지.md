@@ -199,7 +199,7 @@
     "features": {
       "hipDropSpeed": 1.8,
       "torsoAngleChangeDeg": 78,
-      "torsoAngleChangeSec": 1.2,
+      "torsoAngleChangeSec": 0.6,
       "boxRatioFlipped": true,
       "stillSec": 31
     },
