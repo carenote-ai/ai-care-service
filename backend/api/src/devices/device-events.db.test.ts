@@ -50,6 +50,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   let detailApp: FastifyInstance;
   const sent: string[] = [];
   const opsAlerts: OpsAlertInput[] = [];
+  /** 서비스가 남긴 로그 줄(JSON). 병합과 추가 감지의 구분은 로그에만 남습니다(#561). */
+  const logLines: string[] = [];
   /** 시험마다 바꾸는 설정 버전 조회. 기본은 지금 설정만 압니다. */
   let versions = new Map<string, FallConfig>();
   const resolve: FallConfigResolver = (v) => versions.get(v) ?? null;
@@ -65,7 +67,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
     pool = new pg.Pool({ connectionString: url.toString() });
     await migrateUp(pool);
     db = drizzle(pool, { schema });
-    const logger = createLogger({ service: "test", write: () => undefined });
+    const logger = createLogger({ service: "test", write: (line) => void logLines.push(line) });
     const outbox = createOutbox({
       db,
       sqs: { send: async (_queue, body) => void sent.push(body) },
@@ -116,6 +118,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
     versions = new Map([["v-current", fall]]);
     sent.length = 0;
     opsAlerts.length = 0;
+    logLines.length = 0;
   });
 
   // ── 자료 ───────────────────────────────────────────────────────────────
@@ -451,6 +454,123 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(await incidentsOf(w.recipientId)).toHaveLength(1);
       expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, id))).toHaveLength(2);
       expect((await outboxOf(id)).length).toBe(outBefore);
+    });
+
+    /** 마지막 낙상 처리 로그의 병합 구분(`MERGED`·`ADDITIONAL_DETECTION`, 새 사건이면 null) */
+    const lastMergeKind = () => {
+      const records = logLines.map((line) => JSON.parse(line) as { msg?: string; mergeKind?: string | null }).filter((r) => r.msg === "낙상 이벤트 처리");
+      return records.at(-1)?.mergeKind;
+    };
+
+    it("진행 중 사건을 만든 지 incident.merge_window_sec 안의 감지는 병합, 지난 감지는 추가 감지이고, 설정값을 바꾸면 경계가 따라 바뀐다 (#561)", async () => {
+      const w = await world();
+      const window = config.incident.merge_window_sec;
+      const a = await post(w.deviceA, fallEvent());
+      const id = a.json().data.incidentId as string;
+      expect(lastMergeKind()).toBeNull();
+
+      // 사건을 만든 시각에서 설정값보다 조금 덜 지남: 병합
+      const ageBy = (sec: number) => pool.query(`UPDATE incidents SET detected_at = now() - make_interval(secs => $2) WHERE id = $1`, [id, sec]);
+      await ageBy(window - 5);
+      const inside = await post(w.deviceB, fallEvent());
+      expect(inside.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(lastMergeKind()).toBe("MERGED");
+
+      // 설정값보다 조금 더 지남: 추가 감지(새 사건·새 체인 없음)
+      await ageBy(window + 5);
+      const outBefore = (await outboxOf(id)).length;
+      const outside = await post(w.deviceB, fallEvent());
+      expect(outside.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(lastMergeKind()).toBe("ADDITIONAL_DETECTION");
+      expect((await outboxOf(id)).length).toBe(outBefore);
+
+      // 같은 경과 시간이라도 설정값을 늘리면 병합으로 바뀝니다.
+      config.incident.merge_window_sec = window + 60;
+      try {
+        await post(w.deviceA, fallEvent());
+        expect(lastMergeKind()).toBe("MERGED");
+        // 줄이면 다시 추가 감지입니다.
+        config.incident.merge_window_sec = window - 10;
+        await ageBy(window - 5);
+        await post(w.deviceA, fallEvent());
+        expect(lastMergeKind()).toBe("ADDITIONAL_DETECTION");
+      } finally {
+        config.incident.merge_window_sec = window;
+      }
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      // 병합과 추가 감지 모두 감지한 카메라 한 줄로 남습니다(07장 4-4).
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, id))).toHaveLength(5);
+    });
+
+    it("다른 기기가 같은 이벤트 번호를 보내도 500이 아니고 각 기기의 사건이 되며, 다시 보내면 각자의 처음 응답이다 (#561)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const a = await post(w.deviceA, event);
+      expect(a.statusCode).toBe(201);
+      const first = a.json().data.incidentId as string;
+      // 진행 중 사건이 없게 끝냅니다.
+      await pool.query(`UPDATE incidents SET status = 'RESOLVED', closed_at = now() WHERE id = $1`, [first]);
+
+      const b = await post(w.deviceB, { ...event, sentAt: new Date().toISOString() });
+      expect(b.statusCode).toBe(201);
+      expect(b.json().data.merged).toBe(false);
+      const second = b.json().data.incidentId as string;
+      expect(second).not.toBe(first);
+      const rows = await db.select().from(incidents).where(eq(incidents.sourceEventId, event.eventId));
+      expect(rows.map((r) => [r.id, r.sourceDeviceId]).sort()).toEqual(
+        [
+          [first, w.deviceA.id],
+          [second, w.deviceB.id],
+        ].sort(),
+      );
+      const cams = await db.select().from(incidentDevices).where(eq(incidentDevices.eventId, event.eventId));
+      expect(cams.map((c) => [c.incidentId, c.deviceId]).sort()).toEqual(
+        [
+          [first, w.deviceA.id],
+          [second, w.deviceB.id],
+        ].sort(),
+      );
+
+      const againA = await post(w.deviceA, event);
+      expect(againA.statusCode).toBe(200);
+      expect(againA.json().data).toEqual({ incidentId: first, merged: false, incidentMode: true });
+      const againB = await post(w.deviceB, event);
+      expect(againB.statusCode).toBe(200);
+      expect(againB.json().data).toEqual({ incidentId: second, merged: false, incidentMode: true });
+    });
+
+    it("진행 중 사건에 다른 기기가 같은 이벤트 번호를 보내면 병합되고, 다시 보내도 병합 응답이다 (#561)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const a = await post(w.deviceA, event);
+      const id = a.json().data.incidentId as string;
+      const b = await post(w.deviceB, event);
+      expect(b.statusCode).toBe(201);
+      expect(b.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      const again = await post(w.deviceB, event);
+      expect(again.statusCode).toBe(200);
+      expect(again.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident!.sourceDeviceId).toBe(w.deviceA.id);
+    });
+
+    it("source_device_id가 비어 있는 사건(마이그레이션 뒤 옛 버전이 만든 사건)을 같은 기기가 다시 보내면 처음 응답(merged: false)이고, 병합된 기기의 다시 보내기는 merged: true다 (#561)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const a = await post(w.deviceA, event);
+      const id = a.json().data.incidentId as string;
+      const eventB = fallEvent();
+      await post(w.deviceB, eventB);
+      await pool.query(`UPDATE incidents SET source_device_id = NULL WHERE id = $1`, [id]);
+
+      const againA = await post(w.deviceA, event);
+      expect(againA.statusCode).toBe(200);
+      expect(againA.json().data).toEqual({ incidentId: id, merged: false, incidentMode: true });
+      const againB = await post(w.deviceB, eventB);
+      expect(againB.statusCode).toBe(200);
+      expect(againB.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
     });
 
     it("진행 중 사건이 끝나는 것과 동시에 온 낙상은 끝난 사건에 붙지 않고 새 사건이 된다", async () => {
