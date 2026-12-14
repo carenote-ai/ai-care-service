@@ -1,0 +1,138 @@
+/* 목록 화면 시안의 공통 모양(사건 목록 st-030-list.html, 안부확인 목록 cw-040-list.html이 같이 씀).
+   mock-incident.css 뒤에 불러옵니다. 방향이 정해지면 packages/ui로 옮기고 지웁니다. */
+/* 묶음 제목: "진행 중 2" */
+.mock-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.mock-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0 0.4rem;
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 2.2rem;
+}
+.mock-group-title small {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  font-weight: 400;
+}
+
+/* 진행 중·대응 중 카드: 남은 시간 고리 + 이름 + 상태 */
+a.mock-card.now {
+  flex-direction: row;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1.4rem 1.6rem;
+  color: inherit;
+  text-decoration: none;
+}
+.mock-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.mock-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.mock-row-name {
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.mock-row-head .mock-chip {
+  margin-left: 0;
+}
+.mock-row-state {
+  color: var(--tone-lite, var(--cn-fg));
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 2.2rem;
+}
+.mock-row-meta {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.mock-row-meta b {
+  color: var(--cn-fg);
+  font-weight: 500;
+}
+
+/* 지난 사건: 날짜별 카드 한 장에 줄 여러 개 */
+.mock-card.list {
+  gap: 0;
+  padding: 0 1.6rem;
+}
+.mock-card.list > a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1.4rem 0;
+  border-bottom: var(--cn-line) solid var(--cn-divider);
+  color: inherit;
+  text-decoration: none;
+}
+.mock-card.list > a:last-child {
+  border-bottom: 0;
+}
+.mock-row-result {
+  margin-left: auto;
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mock-row-result.todo {
+  color: var(--cn-fg-subtle);
+  font-weight: 400;
+}
+.mock-more {
+  min-height: var(--krds-size-height-7);
+  border: 0;
+  border-radius: 1.2rem;
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mock-empty {
+  margin: 0;
+  padding: 4.8rem 1.6rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+  text-align: center;
+}
+.mock-empty b {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+
+/* 하단 탭: 화면 폭으로 가운데, 아래 고정 */
+.mock-nav {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 30;
+  width: 100%;
+  max-width: var(--cn-frame-width);
+  transform: translateX(-50%);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--cn-surface);
+}
