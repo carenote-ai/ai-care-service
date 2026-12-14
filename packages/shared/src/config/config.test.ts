@@ -333,8 +333,29 @@ describe("프로필", () => {
     }
   });
 
+  it("무동작 시간 두 키는 시연 프로필이 10초, 운영 프로필이 30초다 (#662)", () => {
+    const op = loadConfig({ profile: "operation" });
+    const dm = loadConfig({ profile: "demo" });
+    expect(op.fall.still_after_lying_sec).toBe(30);
+    expect(op.alert.still_confirm_sec).toBe(30);
+    expect(dm.fall.still_after_lying_sec).toBe(10);
+    expect(dm.alert.still_confirm_sec).toBe(10);
+  });
+
+  it("운영 서버 시연을 위해 파일의 프로필이 demo다 (#662, 실제 서비스 전 operation으로 되돌림)", () => {
+    expect(rawFile().profile).toBe("demo");
+    expect(loadAppliedConfig().profile).toBe("demo");
+  });
+
   it("프로필마다 다른 키를 common에 두면 실패한다", () => {
     expect(problemKeys(() => parseWith((raw) => { raw.common.alert.read_timeout_sec = 60; }))).toContain("common.alert.read_timeout_sec");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.still_confirm_sec = 30; }))).toContain("common.alert.still_confirm_sec");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall.still_after_lying_sec = 30; }))).toContain("common.fall.still_after_lying_sec");
+  });
+
+  it("무동작 시간 키가 한 프로필에서 빠지면 실패한다 (#662)", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.profiles.operation.fall.still_after_lying_sec; }))).toContain("profiles.operation.fall.still_after_lying_sec");
+    expect(problemKeys(() => parseWith((raw) => { delete raw.profiles.demo.alert.still_confirm_sec; }))).toContain("profiles.demo.alert.still_confirm_sec");
   });
 
   it("한 프로필에서 키가 빠지면 실패한다", () => {
