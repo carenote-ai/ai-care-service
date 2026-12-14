@@ -26,16 +26,35 @@
         color: var(--cn-fg-subtle);
         font-size: 1.4rem;
       }
-      .mock-pick select {
-        min-height: 4.4rem;
+      /* 값 칸은 입력 칸이 아니라 버튼(누르면 고르는 목록이 뜸). 입력 칸이 아니어서 글자를 14px로 둘 수 있음 */
+      .mock-pick button {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        min-height: 4rem;
         padding: 0 1.2rem;
         border: 0;
         border-radius: 1rem;
         background: var(--cn-page-gray);
         color: var(--cn-fg-strong);
-        font: inherit;
-        font-size: 1.6rem;
+        font-size: 1.4rem;
         font-weight: 500;
+        cursor: pointer;
+      }
+      .mock-pick button::after {
+        content: "";
+        width: 0.6rem;
+        height: 0.6rem;
+        margin-top: -0.3rem;
+        border-right: 0.15rem solid var(--cn-fg-subtle);
+        border-bottom: 0.15rem solid var(--cn-fg-subtle);
+        transform: rotate(45deg);
+      }
+      .mock-pick button:disabled {
+        cursor: default;
+      }
+      .mock-pick button:disabled::after {
+        display: none;
       }
       /* 파일 고르기: 점선 상자를 누르면 파일 선택 */
       .mock-file {
@@ -198,6 +217,8 @@
 
       function Mockup() {
         const [key, setKey] = useState("empty");
+        // 시안에서는 대상자 칸을 누를 때마다 다음 사람으로 넘어갑니다. 실제로는 고르는 목록이 뜹니다.
+        const [who, setWho] = useState(NAMES[0]);
         const bar = useRef(null);
         const state = STATES[key];
         useLayoutEffect(() => {
@@ -229,7 +250,7 @@
               h(
                 "section",
                 { className: "mock-card", "aria-label": "대상자와 파일" },
-                h("label", { className: "mock-pick" }, "대상자", h("select", { disabled: !picking, defaultValue: "홍○○" }, NAMES.map((n) => h("option", { key: n, value: n }, `${n} 님`)))),
+                h("div", { className: "mock-pick" }, "대상자", h("button", { type: "button", "aria-haspopup": "listbox", disabled: !picking, onClick: () => setWho(NAMES[(NAMES.indexOf(who) + 1) % NAMES.length]) }, `${who} 님`)),
                 state.file
                   ? h(
                       "div",
