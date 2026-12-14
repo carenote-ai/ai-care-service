@@ -47,6 +47,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   INCIDENT_LIVE_VIEWED: "사건 · 실시간 열람",
   INCIDENT_LIVE_EXTENDED: "사건 · 실시간 열람 연장",
   CONTACT_VIEW_EXTENDED: "사건 · 조치 뒤 열람 연장",
+  INCIDENT_STATE_CONFIRMED: "사건 · 상태 확인됨",
   REPORT_VIEWED: "보고서 · 열람",
   REPORT_EDITED: "보고서 · 수정",
   REPORT_APPROVED: "보고서 · 승인",
@@ -58,6 +59,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   ADMIN_VISIT_LOG_VIEWED: "관리자 · 안부확인 열람",
   ADMIN_SETTINGS_VIEWED: "관리자 · 설정 조회",
   ADMIN_MOCK_FALL_TRIGGERED: "관리자 · 모의 낙상",
+  ADMIN_LLM_MODEL_CHANGED: "관리자 · LLM 모델 별칭 변경",
 };
 /** 동작 코드의 화면 이름. contracts에 없는 코드(기록 쪽에 먼저 더해졌거나 옛 코드)는 `null`이고, 화면은 코드만 보입니다. */
 function actionLabel(code: string): string | null {

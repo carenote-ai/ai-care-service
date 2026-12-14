@@ -214,6 +214,16 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     };
   }
 
+  /**
+   * 섀도 낙상 모델 결과(03 F-DET-02, 부록 B 319번): 그 감지 이벤트의 `incident_devices.shadow_model`에 둡니다.
+   * 형식이 어긋난 값은 contracts가 이미 버려 `undefined`이고, 보내지 않은 것과 함께 null로 남깁니다. 형식 밖 키는 담지 않습니다.
+   * 기록용입니다. 의심 점수·서버 재계산·사건 생성과 병합·체인은 이 값을 읽지 않습니다.
+   */
+  function shadowModelOf(event: FallEvent): repo.ShadowModelValue | null {
+    const shadow = event.payload.shadowModel;
+    return shadow ? { version: shadow.version, score: shadow.score } : null;
+  }
+
   /** 한 트랜잭션: 잠금 → 중복 확인 → 병합 또는 생성 → 보안 이벤트·기기 경고. 커밋 직후 아웃박스가 발행됩니다. */
   async function saveFallEvent(
     device: AuthenticatedDevice,
@@ -248,7 +258,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         };
       }
       const clip = clipOf(device, event);
-      const camera = { deviceId: device.id, eventId: event.eventId, eventType: "FALL_DETECTED", detectedAt: now };
+      const camera = { deviceId: device.id, eventId: event.eventId, eventType: "FALL_DETECTED", detectedAt: now, shadowModel: shadowModelOf(event) };
       let incidentId: string;
       let merged: boolean;
 

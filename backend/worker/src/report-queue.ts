@@ -1,4 +1,4 @@
-import type { DetectionConfig, Logger } from "@ai-care/shared";
+import { createFieldCipherFromEnv, type DetectionConfig, type FieldCipher, type Logger } from "@ai-care/shared";
 import {
   createDocumentExtractHandler,
   createLlmFromEnv,
@@ -7,7 +7,8 @@ import {
   type DocumentStorage,
   type LlmClient,
 } from "@ai-care/shared/documents";
-import { createDailyReportHandler, mockDailyReportResponder } from "@ai-care/shared/reports";
+import { JOB_NAMES, runRetentionCleanupJob, runSessionExpiringNoticeJob, startDailyJobScheduler, type DailyJobScheduler } from "@ai-care/shared/jobs";
+import { createDailyReportHandler, mockDailyReportResponder, runDailyReportJob } from "@ai-care/shared/reports";
 import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type OutboxRuntime, type QueueConsumer } from "@ai-care/shared/queue";
 
 // 보고서 큐(`REPORT`) 소비자 (이슈 #152 중간발표 범위 4번). 긴급 큐(`EMERGENCY`) 소비자와는 따로 돌고, 같은 `startQueueConsumer`와 처리기 등록표 방식을 씁니다.
@@ -36,6 +37,55 @@ export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConf
     timeoutSec: config.report.llm_timeout_sec,
     mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder },
   });
+}
+
+/**
+ * 하루 한 번 도는 정기 작업(#153). 켜질 때 한 번, 그 뒤 `report.daily_batch_time`마다 차례로 돕니다.
+ * - 일일 리포트 작업 등록과 최근 7일 보충(할 일 2)
+ * - 갱신 토큰 만료 전 로그인 만료 알림(할 일 6)
+ * - 보존 기간 삭제(할 일 7)
+ * 워커가 여러 대여도 작업마다 `job_runs`로 하루 한 번만 돕니다. 정기 워커는 SQS로 보내는 권한이 없어 아웃박스에 행만 쓰고,
+ * API의 재발송이 보고서 큐로 보냅니다(worker-queues.ts).
+ * 보존 기간 삭제의 S3 삭제와 전화번호 암호화는 정기 워커 권한이 들어와야 운영에서 됩니다(#482). 그 전에는 그 단계만 실패로 남습니다.
+ */
+export function startScheduledJobs(deps: {
+  runtime: Pick<OutboxRuntime, "db" | "outbox">;
+  config: DetectionConfig;
+  logger: Logger;
+  env: NodeJS.ProcessEnv;
+}): DailyJobScheduler {
+  const { runtime, config, logger } = deps;
+  const storage = createStorageForRetention(deps.env, logger);
+  const cipher = createCipherForRetention(deps.env, logger);
+  return startDailyJobScheduler({
+    batchTime: config.report.daily_batch_time,
+    logger,
+    tasks: [
+      { name: JOB_NAMES.DAILY_REPORT, run: ({ now }) => runDailyReportJob({ db: runtime.db, outbox: runtime.outbox, config, logger, now: () => now }) },
+      { name: JOB_NAMES.SESSION_EXPIRING_NOTICE, run: ({ runDate }) => runSessionExpiringNoticeJob({ db: runtime.db, outbox: runtime.outbox, config, logger, runDate }) },
+      { name: JOB_NAMES.RETENTION_CLEANUP, run: ({ runDate }) => runRetentionCleanupJob({ db: runtime.db, storage, cipher, config, logger, runDate }) },
+    ],
+  });
+}
+
+/** 보존 기간 삭제의 PDF 단계에 쓰는 S3 저장소. 만들지 못하면 그 단계를 건너뜁니다(이유만 경고, 값은 남기지 않음). */
+function createStorageForRetention(env: NodeJS.ProcessEnv, logger: Logger): DocumentStorage | null {
+  try {
+    return createS3DocumentStorage(env);
+  } catch (error) {
+    logger.warn("S3 설정이 없어 보존 기간 삭제의 PDF 단계를 건너뜀", { key: "S3_BUCKET", reason: error instanceof Error ? error.message : "알 수 없음" });
+    return null;
+  }
+}
+
+/** 보존 기간 삭제의 사용자 익명화 단계에 쓰는 `_enc` 암호화. 만들지 못하면 그 단계를 건너뜁니다. */
+function createCipherForRetention(env: NodeJS.ProcessEnv, logger: Logger): FieldCipher | null {
+  const made = createFieldCipherFromEnv("worker", { env });
+  if (!made.ok) {
+    logger.warn("암호화 설정이 없어 보존 기간 삭제의 사용자 익명화 단계를 건너뜀", { key: made.missingKey });
+    return null;
+  }
+  return made.cipher;
 }
 
 export function startReportConsumer(deps: ReportQueueDeps): QueueConsumer {

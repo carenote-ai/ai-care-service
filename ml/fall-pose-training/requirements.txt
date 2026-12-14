@@ -1,0 +1,11 @@
+# 학습·ONNX 변환·평가
+torch>=2.1.0
+numpy>=1.26.0
+scikit-learn>=1.4.0
+onnx>=1.16.0
+onnxruntime>=1.18.0
+
+# MediaPipe 포즈 추출 및 실시간 추론/데모
+mediapipe>=0.10.14
+opencv-python>=4.9.0
+tqdm>=4.66.0

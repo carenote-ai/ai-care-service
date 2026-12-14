@@ -39,6 +39,7 @@ import {
   ActionRequest,
   ActionResponse,
   ContactViewExtensionResponse,
+  StateConfirmationResponse,
   EmergencyCallDetail,
   EmergencyCallListItem,
   EmergencyCallListQuery,
@@ -57,7 +58,7 @@ import {
 import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
 import { AgencyListItem, AgencyOption } from "./agencies/index.js";
-import { DetectionSettingsResponse } from "./settings/index.js";
+import { DetectionSettingsResponse, LlmModelSettingsResponse, LlmModelTaskSetting, LlmModelUpdateRequest } from "./settings/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
@@ -66,6 +67,8 @@ import {
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
   DeviceRegistrationQrPayload,
+  DeviceRegistrationRequest,
+  DeviceRegistrationResponse,
   DeviceRevocationResponse,
   DeviceUpdateRequest,
 } from "./devices/index.js";
@@ -131,6 +134,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-registration-code-create-response": DeviceRegistrationCodeCreateResponse,
   "device-registration-code-status-response": DeviceRegistrationCodeStatusResponse,
   "device-registration-qr-payload": DeviceRegistrationQrPayload,
+  "device-registration-request": DeviceRegistrationRequest,
+  "device-registration-response": DeviceRegistrationResponse,
   "device-list-item": DeviceListItem,
   "admin-device-list-item": AdminDeviceListItem,
   "device-update-request": DeviceUpdateRequest,
@@ -140,6 +145,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "incident-detail": IncidentDetail,
   "incident-clips-response": IncidentClipsResponse,
   "contact-view-extension-response": ContactViewExtensionResponse,
+  "state-confirmation-response": StateConfirmationResponse,
   "action-request": ActionRequest,
   "action-response": ActionResponse,
   "notification-event-request": NotificationEventRequest,
@@ -171,6 +177,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-fall-response": MockFallResponse,
   "mock-fall-in-progress-details": MockFallInProgressDetails,
   "detection-settings-response": DetectionSettingsResponse,
+  "llm-model-settings-response": LlmModelSettingsResponse,
+  "llm-model-task-setting": LlmModelTaskSetting,
+  "llm-model-update-request": LlmModelUpdateRequest,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

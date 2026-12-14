@@ -33,7 +33,7 @@
 | `litellm` (ns `llm`) | Deployment 2(app 노드 2대에 1개씩, `topologySpreadConstraints`), PodDisruptionBudget `minAvailable: 1`, Service `litellm:4000` | 이미지 `ghcr.io/berriai/litellm`(비루트 변형 여부는 구축 때 확인, 버전 태그 + digest 고정). 모델 목록은 설정 파일, 키·사용량은 RDS DB `litellm`(결정 3). 헬스 `/health/liveliness`·`/health/readiness` |
 | LiteLLM 설정 | ConfigMap(`ai-care-deploy`) | 아래 "모델 목록" |
 | `worker-regular` (ns `app`) | Deployment (`worker` 이미지) + KEDA `ScaledObject` 1~3대 | `WORKER_QUEUES=report`. 보고서 큐 길이로 확장(`aws-sqs-queue`, 대당 메시지 5개 기준에서 시작), `TriggerAuthentication`은 `podIdentity.provider: aws`(keda-operator 역할, `GetQueueAttributes` 권한 이미 있음, 3.18) |
-| `vllm` (ns `llm`, B단계) | Deployment 1, Service `vllm:8000` | `gpu` 노드에만(toleration·nodeSelector `workload=gpu`, `nvidia.com/gpu: 1`). 이미지는 `vllm/vllm-openai` 버전 고정본을 ECR `ai-care/vllm`에 복사. 시작 때 S3 `models`에서 가중치를 받아 로딩(initContainer), startupProbe 넉넉히(최대 20분) |
+| `vllm` (ns `llm`, B단계) | Deployment 1, Service `vllm:8000` | `gpu` 노드에만(toleration·nodeSelector `workload=gpu`, `nvidia.com/gpu: 1`). 이미지는 `vllm/vllm-openai` v0.35.0 amd64 digest를 ECR pull-through 캐시(`docker-hub/vllm/vllm-openai`)로 받음(12/11, 사람이 복사하지 않음). 시작 때 S3 `models`에서 가중치를 받아 로딩(initContainer), startupProbe 넉넉히(최대 20분) |
 | NVIDIA device plugin (B단계) | DaemonSet(`gpu` 노드에만) | 버전 고정 Helm 차트를 ArgoCD 플랫폼 앱으로 |
 | 가중치 받기 (B단계) | `vllm` initContainer | 버킷 `Qwen/Qwen3.5-9B/<판>/_COMPLETE`가 있으면 S3에서 받음. 없으면 Hugging Face에서 받아(NAT 경유 약 19GB, 처음 한 번) S3에 올리고 마지막에 `_COMPLETE`를 올림. 판을 바꾸면 경로가 달라져 다시 받음. 따로 업로드 Job을 두지 않음 → 역할 `vllm`이 ListBucket·GetObject·PutObject·AbortMultipartUpload(지우기 없음). 버킷 버전 관리는 꺼져 있어 덮어쓰면 되돌릴 수 없지만 판을 고정해 다시 받을 수 있음(12/11 사용자 결정) |
 | LiteLLM DB | RDS 안 DB `litellm`, 계정 `litellm` | db-init Job에 Grafana(`grafana/db`)와 같은 방식으로 추가. LiteLLM이 시작할 때 자기 테이블을 만듦(Prisma 마이그레이션) |
@@ -80,7 +80,7 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 4. ✅ (12/9, deploy#29) `ai-care-deploy`: `manifests/worker-regular/base` + 앱, PR
 5. (12/9 범위 조정) `worker-regular` Pod 안에서 운영 환경변수로 `report` 200·`embedding` 403 확인으로 인프라 연동 확인 끝. PDF 업로드부터 추출까지는 풀스택이 업무 흐름(#153)을 정한 뒤 확인. 원래 내용: 병합 뒤 PDF 1건 업로드로 문서 추출이 LLM으로 끝나는지 확인 (A단계 끝)
 6. NVIDIA device plugin 앱, vLLM 이미지 ECR 복사, 가중치는 vLLM 기동 때 S3에 없으면 받아 올림. `gpu` 노드 루트 디스크 100GB(AMI 기본 20GB로는 이미지 10GB·가중치 19GB가 안 들어감, 12/11). 버전: vLLM v0.35.0(`Qwen3_5ForConditionalGeneration` 지원), device plugin v0.20.2
-7. (사용자) GPU 노드 1대로 올림 → vLLM 앱 배포, LiteLLM 1순위에 vLLM 추가. 시험이 끝나면 (사용자) 0대로 내림
+7. (사용자) `infra-gpu-up` 실행 → vLLM 앱 배포, LiteLLM 1순위에 vLLM 추가. 시험이 끝나면 (사용자) `infra-gpu-down`
 8. 보고서 1건을 vLLM으로 생성, GPU를 내렸을 때 Nova Lite로 넘어가는지 확인 (B단계 끝)
 9. 이 스펙 완료 조건 체크, #370 갱신
 
@@ -89,18 +89,24 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 - [x] `litellm`·`worker-regular` 앱 Synced/Healthy, 재시작 0, LiteLLM 2개가 서로 다른 노드에 있음(12/9. 롤아웃 때 한 노드로 모여 `matchLabelKeys: [pod-template-hash]` 추가, deploy#27)
 - [x] 클러스터 안에서 `report` 호출이 Nova Lite 응답을 돌려줌(12/9). 기본을 막으면 Haiku로 넘어감: 운영에서 강제 실패 시험 파라미터는 위험 설정이라 켜지 않음. `report-fallback` 직접 호출 200 + 로컬에서 대체 시도 로그로 갈음
 - [x] `embedding` 호출이 1024차원 벡터를 돌려줌(12/9)
-- [ ] LiteLLM DB에 호출 기록이 남고, 워커용 가상 키로는 `embedding` 등 허용하지 않은 모델을 부를 수 없음(403은 12/9 확인, DB 호출 기록은 미확인)
-- [ ] 클러스터를 지웠다 다시 만들어도 가상 키가 그대로 동작(DB·salt key 유지)
+- [x] LiteLLM DB에 호출 기록이 남고, 워커용 가상 키로는 `embedding` 등 허용하지 않은 모델을 부를 수 없음(403은 12/9 확인. 12/11 `/spend/logs` 44건: 12/9 11건, 12/10 `report` 34건. 클러스터를 두 번 다시 만든 뒤에도 남아 있음)
+- [x] 클러스터를 지웠다 다시 만들어도 가상 키가 그대로 동작(DB·salt key 유지)(12/10 재생성 뒤 워커 호출 200, `/key/info`에 사용량 기록)
 - [x] `worker-regular` 시작 로그에 `LLM_PROVIDER` 경고가 없음(12/9)
-- [ ] 보고서 큐에 메시지를 쌓으면 `worker-regular`가 2대 이상으로 늘고, 비면 1대로 돌아옴(Pending이면 기록)
-- [ ] 운영에서 PDF 1건 업로드 → 추출 결과가 `FAILED`가 아님
-- [ ] 다음 날 아침 원복에 포함돼 정상(앱 wave 순서로 LiteLLM이 워커보다 먼저)
-- [ ] (B) GPU 노드에서 `nvidia.com/gpu: 1`이 잡히고 vLLM이 Ready, `report` 호출이 vLLM 모델 이름으로 응답
-- [ ] (B) GPU 노드를 0대로 내리면 `report` 호출이 Nova Lite로 넘어감
-- [ ] (B) GPU 비용이 `budget=gpu` 태그로 따로 집계됨
+- [x] 보고서 큐에 메시지를 쌓으면 `worker-regular`가 2대 이상으로 늘고, 비면 1대로 돌아옴(Pending이면 기록)(12/10 PDF 20건 동시 업로드: HPA `11/5` → 3대, Pending 없음. 처리가 14초 만에 끝나 늘어난 파드는 일감을 받지 못함. 1대로 줄어든 시각은 기록하지 못함, 12/11 원복 뒤 1대)
+- [x] 운영에서 PDF 1건 업로드 → 추출 결과가 `FAILED`가 아님(12/10 20건 중 10건 `EXTRACTED`, 모두 `model_name` Nova Lite. 나머지 10건 `INVALID_OUTPUT`은 출력 형식 문제로 #481)
+- [x] 다음 날 아침 원복에 포함돼 정상(앱 wave 순서로 LiteLLM이 워커보다 먼저)(12/11 08:30 예약 infra-up 뒤 `litellm`·`worker-regular` Synced/Healthy, LiteLLM 2개가 서로 다른 노드, KEDA ScaledObject READY)
+- [x] (B) GPU 노드에서 `nvidia.com/gpu: 1`이 잡히고 vLLM이 Ready, `report` 호출이 vLLM 모델 이름으로 응답(12/11 15:29, `x-litellm-model-name: openai/qwen3.5-9b`. 실제 PDF 추출도 `documents.model_name`이 같은 값)
+- [x] (B) GPU 노드를 0대로 내리면 `report` 호출이 Nova Lite로 넘어감(12/11 `infra-gpu-down` 뒤 GPU 노드 0대에서 200, `bedrock/apac.amazon.nova-lite-v1:0`, `x-litellm-attempted-fallbacks: 1`)
+- [ ] (B) GPU 비용이 `budget=gpu` 태그로 따로 집계됨 — gpu 노드 그룹의 인스턴스·볼륨·ENI에 `budget=gpu`(12/11 코드). 남은 일: 결제 콘솔에서 비용 할당 태그 `budget` 활성화(12/11 확인 시 `Inactive`, 사람), 다음 GPU 기동 하루 뒤 Cost Explorer에서 `budget=gpu` 확인
 - [x] 실제로 답한 모델 확인(기본·대체 각 1회, 12/9): 본문 `model`이 아니라 헤더 `x-litellm-model-name`
-- [ ] (B, 앱 반영 뒤) 평가 세트를 vLLM·Nova Lite로 한 번씩 돌려 `model_name`으로 구분된 결과와 일치율을 이 스펙에 기록
-- [ ] (B) Qwen3.5 9B 로딩 때 GPU·호스트 메모리 실측값과 쓴 설정(`max-model-len`, 양자화 여부)을 이 스펙에 기록
+- [x] (B) 평가 세트를 vLLM·Nova Lite로 돌려 실제로 답한 모델로 구분된 결과와 점수를 기록(12/11, 9건×3회): Qwen 91.4점·Nova Lite 89.1점, 스키마 통과 둘 다 27/27. 공통 감점(체온·메모 누락)은 프롬프트에 항목 이름 목록이 없어서 생김 → `llm-eval/README.md`
+- [x] (B) Qwen3.5 9B 로딩 때 GPU·호스트 메모리 실측값과 쓴 설정(12/11, g5.xlarge A10G)
+  - 설정: BF16(양자화 없음), `--max-model-len=8192`, `--language-model-only`, `--gpu-memory-utilization=0.9`, `--max-num-seqs=32`, `enableServiceLinks: false`
+  - GPU: 가중치 16.71GiB, KV 캐시 2.20GiB(42,666 토큰, 8192 토큰 요청 동시 5.2개), CUDA graph 0.18GiB, `nvidia-smi` 20,030/23,028MiB
+  - 호스트: vLLM 컨테이너 4,062Mi(`kubectl top`, limit 14Gi)
+  - 시간: S3에서 가중치 받기 약 2.5분, 가중치 로드 131초, 엔진 준비 약 6초. 처음 한 번은 Hugging Face 받기 약 2.7분 + S3 올리기 약 2.8분이 더 걸림
+  - `report` 호출 200, 0.54초, `x-litellm-model-name: openai/qwen3.5-9b`, 폴백 0회, thinking 출력 없음
+  - 기동 실패 2건과 원인: ① `max_num_seqs (256) exceeds available Mamba cache blocks (97)` → `--max-num-seqs=32`(deploy #35) ② Service 이름 `vllm` 때문에 Kubernetes가 넣는 `VLLM_PORT=tcp://…`를 vLLM이 설정으로 읽음 → `enableServiceLinks: false`(deploy #36)
 - [x] LiteLLM은 `llm`·`app` 네임스페이스 밖에서 부를 수 없음(확인 기록, 12/9): VPC CNI 네트워크 정책이 꺼져 있어(`enable-network-policy-controller=false`) NetworkPolicy는 적용되지 않음. 대신 모든 호출에 마스터 키나 가상 키가 필요해 키 없는 호출은 401
 
 ## 경계
@@ -118,11 +124,11 @@ Bedrock과 vLLM의 보고서 품질을 비교할 수 있도록, 결과마다 **�
 5. ~~LiteLLM 대수~~ → **2대(12/9 사용자 결정, 도식 원안)**. 노드마다 1개씩 두어 노드 하나가 빠져도 호출이 이어지게 함
 6. ~~일일 보고서를 운영에서 누가 넣는지~~ → **#153(P0, 김진수, 대기)이 맡음, 새 요청 없음**. 명세 04 F-RPT-01은 매일 10:00(KST) 정기 작업(F-OPS-04)이 `ACTIVE` 대상자마다 `REPORT_GENERATE`를 넣고, 서버가 꺼져 있었으면 켜질 때 보충하도록 정해 둠. 워커 처리(#116)는 있고 큐에 넣는 쪽만 미개발. #153 전까지 운영 LLM 호출은 PDF 추출(`DOCUMENT_EXTRACT`)뿐
 7. ~~vLLM 모델~~ → **Qwen3.5 9B(12/9 사용자 결정, Apache-2.0, 공식 `Qwen/Qwen3.5-9B`)**. BF16 약 18GB라 A10G 24GB·호스트 16GB에서 빠듯함 → B단계에서 `--max-model-len`을 작게(시작 8192), 이미지 입력을 쓰지 않는 설정, 로딩이 실패하면 FP8(Ampere는 가중치만 8비트) 순서로 맞춤. 비교 후보 Kanana 1.5 8B·Qwen3 14B AWQ는 같은 PDF로 B단계 뒤 비교
-8. ~~GPU를 언제 켜고 끄는지~~ → **필요할 때만(12/9 사용자 결정)**. 시험·시연 전에 사용자가 `gpu` 노드 그룹을 1대로 올리고 끝나면 0대로 내림(`aws eks update-nodegroup-config`). 꺼져 있으면 LiteLLM이 Nova Lite로 넘김. 잊어도 밤 삭제로 꺼짐(하루 최대 약 $19). g5.xlarge 서울 약 $1.24/시간(제3자 가격 사이트 기준), 크레딧 약 $137 ≈ 110시간
+8. ~~GPU를 언제 켜고 끄는지~~ → **필요할 때만(12/9 사용자 결정)**. 시험·시연 전에 사용자가 GitHub Actions `infra-gpu-up`(노드 1대 → GPU 등록 → vllm 1대 → Ready)을 실행하고 끝나면 `infra-gpu-down`(vllm 0대 → 노드 0대)을 실행함(12/11). 꺼져 있으면 LiteLLM이 Nova Lite로 넘김. 잊어도 밤 삭제로 꺼짐(하루 최대 약 $19). g5.xlarge 서울 약 $1.24/시간(제3자 가격 사이트 기준), 크레딧 약 $137 ≈ 110시간
 
 ## 위험
 
-- **ECR 이미지 인덱스 수명 주기(12/9):** LiteLLM을 인덱스째 복사해 플랫폼별 매니페스트가 태그 없음 → 1일 뒤 삭제될 수 있음. amd64 매니페스트에 `v1.108.28-amd64` 태그를 붙이고 그 digest를 씀(deploy#30). vLLM 이미지도 같은 방식으로 복사
+- **ECR 이미지 인덱스 수명 주기(12/9):** LiteLLM을 인덱스째 복사해 플랫폼별 매니페스트가 태그 없음 → 1일 뒤 삭제될 수 있어 amd64 매니페스트에 태그를 붙였음(deploy#30). 12/11부터 외부 이미지(LiteLLM, vLLM)는 ECR pull-through 캐시(persistent `ecr.tf`)로 받아 손으로 복사·태그하지 않음. 캐시가 지워져도 다음에 받을 때 원본에서 다시 가져옴
 - **서울 g5 용량 부족(InsufficientInstanceCapacity):** 그동안은 LiteLLM이 Bedrock으로 넘기므로 서비스는 멈추지 않습니다. 오래 이어지면 버지니아 GPU를 검토합니다. 그때는 클러스터 밖 별도 구성이 되고, 보고서(건강 정보)가 국외로 나가므로 보안팀 확인이 먼저입니다
 - **LiteLLM 시작이 DB에 묶임:** 아침 원복 때 db-init(wave)보다 먼저 뜨면 재시작을 반복하다 DB가 준비되면 풀립니다. 앱 wave를 db-init 뒤로 둡니다. `readOnlyRootFilesystem`에서 Prisma가 동작하는지 구축 때 확인합니다
 - **app 노드 CPU 여유:** 남은 CPU 요청 약 1.2 vCPU를 LiteLLM 2대·정기 워커 1~3대가 나눠 씁니다. 워커가 3대로 늘면 Pending이 날 가능성이 높습니다. 구축 때 실제 사용량을 보고 요청값을 줄이거나, app 노드를 늘리는 것(비용, 사용자 결정)을 검토합니다

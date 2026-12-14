@@ -35,7 +35,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
@@ -117,6 +117,8 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       const name = "202612101500_default_agency";
       const all = await loadMigrations();
       const migration = all.find((m) => m.name === name)!;
+      // 뒤에 붙는 마이그레이션은 이 시험에서 보지 않습니다.
+      const upToDefault = all.slice(0, all.indexOf(migration) + 1);
       const agencyRows = async (pool: TempDatabase["pool"]) =>
         (await pool.query("SELECT id, sido, sigungu, name, report_email, phone FROM agencies ORDER BY id")).rows;
       const expected = {
@@ -131,7 +133,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       // 1) 빈 DB: 1건. 같은 SQL을 다시 돌려도 1건.
       const empty = await createTempDatabase(TEST_DB_URL as string);
       try {
-        await migrateUp(empty.pool, all);
+        await migrateUp(empty.pool, upToDefault);
         expect(await agencyRows(empty.pool)).toEqual([expected]);
         await empty.pool.query(migration.up);
         expect(await agencyRows(empty.pool)).toEqual([expected]);
@@ -142,7 +144,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
           "INSERT INTO users (id, login_id, password_hash, name, phone_enc, role, status, agency_id, terms_version, terms_agreed_at) VALUES ($1, $2, 'x', '가명', 'x', 'CARE_WORKER', 'PENDING', $3, 'v1', now())",
           [userId, `u-${userId}`, DEFAULT_AGENCY],
         );
-        expect(await migrateDown(empty.pool, 1, all)).toEqual([name]);
+        expect(await migrateDown(empty.pool, 1, upToDefault)).toEqual([name]);
         expect(await agencyRows(empty.pool)).toEqual([expected]);
         await empty.pool.query("DELETE FROM users WHERE id = $1", [userId]);
         await empty.pool.query(migration.down);
@@ -154,17 +156,62 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       // 2) 시드가 이미 들어간 DB: 같은 ID의 기관(값을 고쳐 둔 행)과 다른 기관이 있으면 둘 다 그대로 둔다.
       const seeded = await createTempDatabase(TEST_DB_URL as string);
       try {
-        await migrateUp(seeded.pool, all.filter((m) => m.name !== name));
+        await migrateUp(seeded.pool, upToDefault.filter((m) => m.name !== name));
         const otherId = randomUUID();
         await seeded.pool.query(
           "INSERT INTO agencies (id, sido, sigungu, name, report_email, phone) VALUES ($1, '서울특별시', '강남구', '고친 기관', 'changed@example.test', '02-000-0009'), ($2, '서울특별시', '종로구', '다른 기관', 'b@example.test', '02-000-0001')",
           [DEFAULT_AGENCY, otherId],
         );
         const before = await agencyRows(seeded.pool);
-        expect(await migrateUp(seeded.pool, all)).toEqual([name]);
+        expect(await migrateUp(seeded.pool, upToDefault)).toEqual([name]);
         expect(await agencyRows(seeded.pool)).toEqual(before);
       } finally {
         await seeded.drop();
+      }
+    }, 30_000);
+
+    it("PDF 원본 삭제 표시 마이그레이션(#153)은 documents에 null 허용 칸 하나만 더하고, 되돌리면 칸만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612101700_documents_original_deleted";
+        // 이 시험은 이 마이그레이션까지만 봅니다. 뒤의 마이그레이션은 각자의 시험에서 봅니다.
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        const col = await other.pool.query<{ is_nullable: string; data_type: string }>(
+          "SELECT is_nullable, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'original_deleted_at'",
+        );
+        expect(col.rows).toEqual([{ is_nullable: "YES", data_type: "timestamp with time zone" }]);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        const gone = await other.pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'original_deleted_at'");
+        expect(gone.rowCount).toBe(0);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("섀도 모델 점수 마이그레이션(#604)은 incident_devices에 null 허용 jsonb 칸 하나만 더하고, 기존 행은 null이며, 되돌리면 칸만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612131900_incident_devices_shadow_model";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const cols = async () =>
+          (
+            await other.pool.query<{ is_nullable: string; data_type: string; column_default: string | null }>(
+              "SELECT is_nullable, data_type, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'incident_devices' AND column_name = 'shadow_model'",
+            )
+          ).rows;
+        expect(await cols()).toEqual([]);
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await cols()).toEqual([{ is_nullable: "YES", data_type: "jsonb", column_default: null }]);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await cols()).toEqual([]);
+        const gone = await other.pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'shadow_model'");
+        expect(gone.rowCount).toBe(0);
+      } finally {
+        await other.drop();
       }
     }, 30_000);
   });

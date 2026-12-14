@@ -3,8 +3,9 @@
 //
 // 값 목록(동작 코드, 주체 종류, 대상 종류, 결과)은 명세 F-OPS-05와 07장 4-8 그대로입니다.
 // 동작 코드의 기록 쪽 기준은 `packages/shared/src/audit/actions.ts`이고, 거기 있는 코드는 모두 여기에도 있어야 합니다.
-// `ADMIN_MOCK_FALL_TRIGGERED`는 명세(코드 44개)에 있고 기록 쪽은 #415가 더합니다.
+// `ADMIN_MOCK_FALL_TRIGGERED`는 명세에 있고 기록 쪽은 #415가 더합니다. `ADMIN_LLM_MODEL_CHANGED`도 명세(코드 46개)에 있고 기록 쪽은 #417이 더합니다.
 // `DEVICE_REGISTRATION_CODE_ISSUED`(등록 코드 발급, 대상 `RECIPIENT`)는 #94가 더했습니다(`[제안]`).
+// `INCIDENT_STATE_CONFIRMED`("상태 확인됨", 대상 `INCIDENT`)는 #129가 더했습니다(`[제안]`, 12/11 팀 확인).
 //
 // 명세 06장이 쿼리 이름과 한 줄의 모양을 정하지 않아 이 파일에서 정한 것(명세 반영 PR 전까지 `[제안]`):
 // - 쿼리 `from`·`to`(기간), `actorId`(사용자), `action`(동작). 기간은 `occurredAt` 기준 `from` 이상 `to` 미만입니다.
@@ -15,6 +16,7 @@
 // 이름·주소·전화번호는 감사 로그에 기록 때부터 없고(#81), 응답도 같습니다. 사용자와 대상은 ID로만 줍니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
+import { LlmTask } from "../enums/index.js";
 
 /** 누가 했는가 `audit_logs.actor_type` (07장 4-8). */
 export const AuditActorType = z.enum(["USER", "DEVICE", "SYSTEM"]);
@@ -28,7 +30,7 @@ export type AuditTargetType = z.infer<typeof AuditTargetType>;
 export const AuditResult = z.enum(["SUCCESS", "FAILURE"]);
 export type AuditResult = z.infer<typeof AuditResult>;
 
-/** 동작 코드 `audit_logs.action`. 명세 F-OPS-05 "동작 코드와 대상 종류" 표의 44개를 표 순서대로 둡니다. */
+/** 동작 코드 `audit_logs.action`. 명세 F-OPS-05 "동작 코드와 대상 종류" 표의 45개를 표 순서대로 둡니다. */
 export const AuditAction = z.enum([
   // 계정
   "ACCOUNT_APPROVED",
@@ -67,6 +69,7 @@ export const AuditAction = z.enum([
   "INCIDENT_LIVE_VIEWED",
   "INCIDENT_LIVE_EXTENDED",
   "CONTACT_VIEW_EXTENDED",
+  "INCIDENT_STATE_CONFIRMED",
   // 보고서
   "REPORT_VIEWED",
   "REPORT_EDITED",
@@ -80,8 +83,22 @@ export const AuditAction = z.enum([
   "ADMIN_VISIT_LOG_VIEWED",
   "ADMIN_SETTINGS_VIEWED",
   "ADMIN_MOCK_FALL_TRIGGERED",
+  // v0.19 `[제안]` (부록 B 288번). 대상 종류 `SETTINGS`, 명세의 대상 ID는 작업 값(`LlmTask`)이지만 `targetId`는 UUID라 맞지 않습니다(형식은 #417이 정함, PR #533 본문). `detail`은 `AdminLlmModelChangedDetail`.
+  "ADMIN_LLM_MODEL_CHANGED",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
+
+/**
+ * `ADMIN_LLM_MODEL_CHANGED`의 `detail` (명세 F-OPS-05, 부록 B 288번. v0.19 `[제안]`). 이 세 필드만 넣습니다.
+ * `previousModel`은 바꾸기 전에 쓰던 별칭이고 저장된 값이 없었으면 그 작업의 처음 값입니다. `newModel`은 `modelAlias: null`(처음 값으로 되돌림)이면 처음 값입니다.
+ * 별칭만 두고 모델의 주소·키·실제 모델 ID는 넣지 않습니다. 조회(`GET /settings/llm-models`)는 `ADMIN_SETTINGS_VIEWED`를 남깁니다.
+ */
+export const AdminLlmModelChangedDetail = z.strictObject({
+  task: LlmTask,
+  previousModel: z.string().min(1),
+  newModel: z.string().min(1),
+});
+export type AdminLlmModelChangedDetail = z.infer<typeof AdminLlmModelChangedDetail>;
 
 // ── 목록 `GET /audit-logs` (F-ADM-03) ──
 

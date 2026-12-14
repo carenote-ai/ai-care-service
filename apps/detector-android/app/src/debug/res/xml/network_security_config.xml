@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- debug 빌드에만 합쳐집니다. 에뮬레이터·로컬 서버 확인용으로 이 주소들만 http를 허용합니다(그 밖의 주소와 release는 https만).
+     QR의 http 서버 주소도 debug 빌드만 받습니다(QrPayload). 10.0.2.2는 에뮬레이터에서 본 PC입니다. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

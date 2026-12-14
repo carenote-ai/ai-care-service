@@ -135,6 +135,20 @@ run "argocd_and_root_app" {
   }
 }
 
+run "argocd_ingress_in_gitops" {
+  command = plan
+
+  # 웹 화면 주소는 유지하고, Ingress는 ai-care-deploy argocd-ingress 앱이 만듭니다.
+  # helm이 같은 Ingress를 또 만들면 밤 삭제가 못 지워 멈춥니다(12/11 infra-down).
+  assert {
+    condition = (
+      yamldecode(helm_release.argocd.values[0]).global.domain == "argocd.carenote-ai.cloud" &&
+      !can(yamldecode(helm_release.argocd.values[0]).server.ingress)
+    )
+    error_message = "ArgoCD Ingress는 helm 값이 아니라 ai-care-deploy argocd-ingress 앱에서 만듭니다."
+  }
+}
+
 # 앱이 읽는 AWS 주소 ConfigMap(SPEC-apps 결정 3): 키가 환경변수 이름 그대로, 값은 persistent output
 run "aws_endpoints" {
   command = plan

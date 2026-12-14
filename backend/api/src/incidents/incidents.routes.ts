@@ -125,5 +125,19 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
       },
       async (request) => ok(request.traceId, await service.extendContactView(requireAuthUser(request), request.params.incidentId, request.traceId)),
     );
+
+    app.post(
+      "/incidents/:incidentId/state-confirmations",
+      {
+        schema: {
+          tags: ["incidents"],
+          summary:
+            "상태 확인됨(1·2차 담당자, F-ESC-10). 상태를 볼 수 없음인 사건을 회복 확인 대기로 바꿔 체인을 멈춤. 이미 풀렸으면 isConfirmed false. 끝난 사건은 409 INCIDENT_ALREADY_CLOSED",
+          params,
+        },
+        preHandler: guard({ roles: STAFF }),
+      },
+      async (request) => ok(request.traceId, await service.confirmState(requireAuthUser(request), request.params.incidentId, request.traceId)),
+    );
   };
 }

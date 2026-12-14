@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { without } from "../test-helpers.js";
-import { DeviceEvent, DeviceEventType } from "./device-events.js";
+import { DeviceEvent, DeviceEventType, FallDetectedPayload } from "./device-events.js";
 import { FcmNotificationData } from "./fcm.js";
 import { LANDMARK_COUNT, POSE_LANDMARKS, SkeletonClip } from "./skeleton.js";
 import { idempotencyKey, MESSAGE_VERSIONS, MessageType, PushSendMessage, QueueMessage } from "./sqs.js";
@@ -52,6 +52,38 @@ describe("기기 이벤트", () => {
     const parsed = DeviceEvent.parse(event);
     expect(parsed.type).toBe("FALL_DETECTED");
     expect(parsed).toHaveProperty("futureField", 1);
+  });
+
+  describe("섀도 낙상 모델 결과 (shadowModel)", () => {
+    const payload = {
+      confirmedAt: at,
+      score: 82,
+      features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, torsoAngleChangeSec: 1.2, boxRatioFlipped: true, stillSec: 31 },
+      clip,
+    };
+    const parse = (extra: Record<string, unknown>) => FallDetectedPayload.parse({ ...payload, ...extra });
+
+    it("필드가 없는 이벤트는 그대로 통과하고 필드가 생기지 않는다", () => {
+      expect(parse({})).not.toHaveProperty("shadowModel");
+    });
+
+    it("점수가 있는 것과 못 낸 것(null)을 읽는다", () => {
+      for (const shadowModel of [
+        { version: "3f9c0a1b7d2e", score: 0.87 },
+        { version: "3f9c0a1b7d2e", score: null },
+        { version: null, score: null },
+      ]) {
+        expect(parse({ shadowModel }).shadowModel).toEqual(shadowModel);
+      }
+    });
+
+    it("형식이 어긋나면 그 필드만 버리고 낙상 이벤트는 통과한다", () => {
+      for (const shadowModel of [{ version: "3f9c0a1b7d2e", score: 1.2 }, { score: 0.5 }, { version: "", score: 0.5 }, "0.87", null]) {
+        const parsed = parse({ shadowModel });
+        expect(parsed.shadowModel).toBeUndefined();
+        expect(parsed.score).toBe(82);
+      }
+    });
   });
 
   it("공통 봉투에 sentAt·configVersion이 없으면 거부한다", () => {

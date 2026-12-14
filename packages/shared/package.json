@@ -54,6 +54,10 @@
     "./reports": {
       "types": "./dist/reports/index.d.ts",
       "default": "./dist/reports/index.js"
+    },
+    "./jobs": {
+      "types": "./dist/jobs/index.d.ts",
+      "default": "./dist/jobs/index.js"
     }
   },
   "scripts": {

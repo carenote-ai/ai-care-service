@@ -15,7 +15,7 @@ export {
   type PhaseHandlerResult,
   type TimerRef,
 } from "./phase-registry.js";
-export { countRecipientCallsToday, countSystemCallsInWindow, createCallCapGate, type CallCapConfig, type CallCapGateDeps } from "./call-gate.js";
+export { CALL_HOLD_ALERT_NOTIFICATIONS_KEY, countRecipientCallsToday, countSystemCallsInWindow, createCallCapGate, type CallCapConfig, type CallCapGateDeps } from "./call-gate.js";
 export { findAlertAssignees, findLinkedGuardians, requestFirstStep, type FirstStepInput } from "./first-step.js";
 export { notifyReassignedAssignees, type AssignmentChange } from "./reassignment.js";
 export {
@@ -30,7 +30,7 @@ export {
   type RecheckRequesterDeps,
   type RecheckVerdict,
 } from "./recheck.js";
-export { createRecheckHandlers, isAutoCallEligible, type RecheckHandlerDeps } from "./recheck-handlers.js";
+export { createRecheckHandlers, isAutoCallEligible, NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY, type RecheckHandlerDeps } from "./recheck-handlers.js";
 export { isMockFallIncident, isUnobservedCandidate, mockFallRecheckVerdict } from "./mock-fall.js";
 export {
   createTimerScheduleFailureHook,
@@ -62,3 +62,31 @@ export {
   type AlertTimerConfig,
   type EscalationTimerInput,
 } from "./timers.js";
+export { createCallRetryHandlers, type CallRetryHandlerDeps } from "./call-retry.js";
+export { lateMsOf, withResumeRules, type ResumeRulesDeps } from "./resume-rules.js";
+export {
+  findDueIncidents,
+  startEscalationSweep,
+  sweepDueIncidents,
+  type EscalationSweepDeps,
+  type EscalationSweeper,
+  type EscalationSweepResult,
+} from "./sweep.js";
+export {
+  confirmIncidentState,
+  createUnobservedHandlers,
+  enterUnobserved,
+  isObservedAgain,
+  isUnobserved,
+  releaseUnobserved,
+  runUnobservedCheck,
+  startUnobservedDetector,
+  UNOBSERVED_FROM_PHASES,
+  type ReportUnobserved,
+  type StateConfirmationResult,
+  type UnobservedCheckDeps,
+  type UnobservedCheckResult,
+  type UnobservedConfig,
+  type UnobservedTransition,
+} from "./unobserved.js";
+export { createDlqPhaseRegistry, dlqProcessedKey, processDlqMessage, startDlqConsumer, type DlqConsumer, type DlqHandledReason, type DlqOutcome, type DlqProcessorDeps } from "./dlq.js";

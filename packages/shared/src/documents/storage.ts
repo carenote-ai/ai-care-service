@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { z } from "zod";
 
 // S3 `data` 버킷 접속 (명세 04 F-VLOG-03 4번, 인프라 3.10). 파일 경로에는 개인정보를 넣지 않습니다. 업로드·다운로드는 항상 API를 거칩니다.
@@ -7,6 +7,8 @@ import { z } from "zod";
 export interface DocumentStorage {
   put(key: string, body: Uint8Array | string, contentType: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
+  /** 파일을 지웁니다. 없는 파일이어도 오류 없이 끝납니다(S3와 같음). 보존 기간 삭제(#153)가 씁니다. */
+  delete(key: string): Promise<void>;
 }
 
 /** 저장 경로. 문서 ID만 들어가고 이름·번호는 넣지 않습니다. */
@@ -52,6 +54,9 @@ export function createS3DocumentStorage(source: NodeJS.ProcessEnv = process.env)
       }
       return response.Body.transformToByteArray();
     },
+    async delete(key) {
+      await client.send(new DeleteObjectCommand({ Bucket: env.S3_BUCKET, Key: key }));
+    },
   };
 }
 
@@ -68,6 +73,9 @@ export function createMemoryDocumentStorage(): DocumentStorage & { keys(): strin
         throw new Error("저장된 파일이 없습니다");
       }
       return found;
+    },
+    async delete(key) {
+      objects.delete(key);
     },
     keys: () => [...objects.keys()],
   };

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { codeValues, readRepoFile, section, tableRows } from "../test-helpers.js";
-import { AuditAction, AuditLogListItem, AuditLogListQuery, AuditTargetType } from "./index.js";
+import { AdminLlmModelChangedDetail, AuditAction, AuditLogListItem, AuditLogListQuery, AuditTargetType } from "./index.js";
 
 const spec = readRepoFile("docs", "02-requirements", "상세_기능_명세서", "02_계정_대상자_기기.md");
 
@@ -14,8 +14,8 @@ describe("명세 F-OPS-05 표와 contracts의 동작 코드가 같다", () => {
   const targetTypes: readonly string[] = AuditTargetType.options;
   const codes = tableRows(table).flatMap((row) => codeValues(row[1] ?? "").filter((value) => !targetTypes.includes(value)));
 
-  it("명세 표의 코드가 순서까지 같다 (44개)", () => {
-    expect(codes).toHaveLength(44);
+  it("명세 표의 코드가 순서까지 같다 (46개)", () => {
+    expect(codes).toHaveLength(46);
     expect([...AuditAction.options]).toEqual(codes);
   });
 });
@@ -73,5 +73,20 @@ describe("감사 로그 목록 `GET /audit-logs` (F-ADM-03)", () => {
 
   it("허용 목록에 `detail`·`eventId`·`traceId`가 없다", () => {
     expect(Object.keys(AuditLogListItem.shape).sort()).toEqual(["action", "actorId", "actorType", "id", "occurredAt", "result", "targetId", "targetType"]);
+  });
+});
+
+describe("`ADMIN_LLM_MODEL_CHANGED` (F-ADM-04, F-OPS-05)", () => {
+  it("대상 종류는 `SETTINGS`이고 동작 코드 목록에 있다", () => {
+    expect(AuditAction.options).toContain("ADMIN_LLM_MODEL_CHANGED");
+    expect(AuditTargetType.options).toContain("SETTINGS");
+  });
+
+  it("`detail`은 작업, 이전 별칭, 새 별칭만 받는다", () => {
+    const detail = { task: "DAILY_REPORT", previousModel: "report", newModel: "ollama" };
+    expect(AdminLlmModelChangedDetail.parse(detail)).toEqual(detail);
+    expect(AdminLlmModelChangedDetail.safeParse({ ...detail, baseUrl: "http://x" }).success).toBe(false);
+    expect(AdminLlmModelChangedDetail.safeParse({ task: "DAILY_REPORT", newModel: "ollama" }).success).toBe(false);
+    expect(AdminLlmModelChangedDetail.safeParse({ ...detail, task: "TRANSLATE" }).success).toBe(false);
   });
 });

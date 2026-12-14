@@ -1,0 +1,23 @@
+{
+  "$id": "ai-care/contracts/llm-model-update-request.schema.json",
+  "title": "llm-model-update-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "modelAlias": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "modelAlias"
+  ],
+  "additionalProperties": false
+}

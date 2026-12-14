@@ -191,29 +191,8 @@ export async function deletePushToken(db: DbWriter, userId: string, pushTokenId:
   return rows.length;
 }
 
-export interface ExpiringRefreshToken {
-  userId: string;
-  role: (typeof users.$inferSelect)["role"];
-  /** 이 사용자의 살아 있는 갱신 토큰 가운데 가장 늦은 만료 시각 */
-  expiresAt: Date;
-}
-
-/**
- * 갱신 토큰이 곧 만료되는 사용자. 사용자의 살아 있는 토큰 가운데 가장 늦은 만료 시각이 지금부터 `noticeDay`일 안인 활성 계정입니다.
- * (다른 기기에서 계속 쓰고 있어 더 늦게 만료되는 토큰이 있으면 알릴 필요가 없습니다.)
- */
-export async function listExpiringRefreshTokens(db: DbExecutor, noticeDay: number): Promise<ExpiringRefreshToken[]> {
-  const latest = sql<Date>`max(${refreshTokens.expiresAt})`;
-  const rows = await db
-    .select({ userId: refreshTokens.userId, role: users.role, expiresAt: latest })
-    .from(refreshTokens)
-    .innerJoin(users, eq(users.id, refreshTokens.userId))
-    .where(and(isNull(refreshTokens.revokedAt), gt(refreshTokens.expiresAt, sql`now()`), eq(users.status, "ACTIVE"), isNull(users.deletedAt)))
-    .groupBy(refreshTokens.userId, users.role)
-    .having(sql`max(${refreshTokens.expiresAt}) <= now() + make_interval(days => ${noticeDay}::int)`)
-    .orderBy(latest);
-  return rows.map((row) => ({ ...row, expiresAt: new Date(row.expiresAt) }));
-}
+// 갱신 토큰 만료 예정 목록은 정기 워커(#153)도 쓰므로 `packages/shared`에 둡니다(공통 함수는 한 곳에).
+export { listExpiringRefreshTokens, type ExpiringRefreshToken } from "@ai-care/shared";
 
 // ── 내 정보 ──
 

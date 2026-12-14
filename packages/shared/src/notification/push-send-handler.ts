@@ -1,6 +1,7 @@
-import type { Step } from "@ai-care/contracts";
+import type { QueueMessage, Step } from "@ai-care/contracts";
+import type { DetectionConfig } from "../config/schema.js";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { incidents, notificationEvents, notifications } from "../db/schema/index.js";
+import { incidents, notificationEvents, notifications, type DlqResult } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import type { OutboxDatabase } from "../queue/outbox.js";
@@ -12,6 +13,8 @@ import { safeFailReason, type DispatchResult, type NotificationDispatcher } from
 // ①과 ②를 잇는 일(키 확인·키 저장·삭제)은 `processQueueMessage`가 하고, 이 처리기는 ①과 ②의 업무 기록을 맡습니다.
 // 1차 담당자와 보호자는 각자 다른 `PUSH_SEND` 메시지라, 보호자 발송이 실패해도 1차 처리는 영향을 받지 않습니다(F-ESC-01 4번).
 // 확인 타이머는 여기서 등록하지 않습니다. 사건을 만드는 트랜잭션(#100)에서 이미 등록돼 있고(#103), 발송 성공 시각부터 재지 않습니다.
+
+type DlqResultValue = (typeof DlqResult.options)[number];
 
 export type PushSendResult =
   /** 발송기가 받았습니다. */
@@ -30,6 +33,11 @@ export interface PushSendHandlerDeps {
    * 없으면 토큰 없이 보내고, 앱은 로그인 상태에서만 도착·열람을 보고할 수 있습니다.
    */
   ackTokenSecret?: string;
+  /**
+   * 발송을 시도하는 횟수(`config.alert.send_retry_count`, 3). 이 번째 수신에서도 실패하면 알림을 `FAILED`로 기록합니다(F-ESC-04 3번, #106).
+   * 메시지는 지우지 않아 SQS가 DLQ로 옮기고, DLQ 처리기가 다음 단계를 정합니다. 없으면 `FAILED`를 기록하지 않습니다(DLQ 처리기가 기록).
+   */
+  sendRetryCount?: number;
 }
 
 /** 발송에 실패했습니다. 던지면 `processQueueMessage`가 키를 기록하지 않고 메시지를 지우지 않습니다(다시 보이고, 3번째 수신 뒤 DLQ). */
@@ -94,11 +102,53 @@ async function dispatchWithTimeout(
   }
 }
 
+/**
+ * 발송 실패 뒤 다시 받기까지 쉬는 시간(F-ESC-04 1번, #106). `ProcessDeps.retryVisibilitySec`에 넘깁니다.
+ * `PUSH_SEND`가 n번째 수신에서 실패하면 `alert.send_retry_delays_sec[n-1]`(2초, 5초)초 뒤 다시 보이게 하고,
+ * `alert.send_retry_count`(3)번째 실패면 0초입니다. SQS는 메시지가 다시 보일 때(다음 수신) 수신 횟수를 보고 DLQ로 옮기므로,
+ * 큐 가시성(30초)을 그대로 두면 DLQ 도달이 그만큼 늦어집니다(F-ESC-04의 약 7~22초를 지키지 못함).
+ * 다른 메시지 종류는 `null`(큐 가시성 그대로)입니다.
+ */
+export function pushRetryVisibilitySec(alert: Pick<DetectionConfig["alert"], "send_retry_count" | "send_retry_delays_sec">) {
+  return (message: QueueMessage, receiveCount: number): number | null => {
+    if (message.type !== "PUSH_SEND") {
+      return null;
+    }
+    if (receiveCount >= alert.send_retry_count) {
+      return 0;
+    }
+    return alert.send_retry_delays_sec[receiveCount - 1] ?? null;
+  };
+}
+
+/**
+ * 알림을 `FAILED`로 기록합니다(F-ESC-04 3번). 아직 `QUEUED`인 알림만 바꾸고(조건부 업데이트), 재시도 횟수를 하나 올리고 실패 사유를 남깁니다.
+ * 긴급 워커의 마지막 시도와, 워커가 기록하지 못한 채 DLQ로 온 메시지의 DLQ 처리기(#106)가 같은 함수를 씁니다. 바꿨으면 `true`.
+ * 상태 이력(`notification_events`)에도 `FAILED`를 남깁니다. 출처 값에 DLQ 처리기가 없어 `WORKER`로 둡니다.
+ */
+export async function markNotificationFailed(db: Pick<OutboxDatabase, "update" | "insert">, input: { notificationId: string; reason: string | null; dlqResult?: DlqResultValue }): Promise<boolean> {
+  const changed = await db
+    .update(notifications)
+    .set({
+      status: "FAILED",
+      retryCount: sql`${notifications.retryCount} + 1`,
+      ...(input.reason !== null ? { failReason: input.reason } : {}),
+      ...(input.dlqResult ? { dlqResult: input.dlqResult } : {}),
+    })
+    .where(and(eq(notifications.id, input.notificationId), eq(notifications.status, "QUEUED")))
+    .returning({ id: notifications.id });
+  if (changed.length === 0) {
+    return false;
+  }
+  await db.insert(notificationEvents).values({ notificationId: input.notificationId, status: "FAILED", occurredAt: sql`now()`, source: "WORKER" }).onConflictDoNothing();
+  return true;
+}
+
 export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler<PushSendResult> {
   const { db, dispatcher, logger } = deps;
 
   return {
-    async execute(message) {
+    async execute(message, context) {
       if (message.type !== "PUSH_SEND") {
         throw new Error("PUSH_SEND가 아닌 메시지");
       }
@@ -152,14 +202,26 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
       );
       if (!result.ok) {
         const reason = safeFailReason(result.error);
-        logger.warn("알림 발송 실패, 다시 시도하게 둠", { ...fields, reason, target, ...(step !== null ? { step } : {}) });
+        // 마지막 시도(`alert.send_retry_count`번째 수신)면 `FAILED`로 기록합니다. 메시지는 지우지 않아 DLQ로 갑니다(F-ESC-04 3번).
+        const isLastAttempt = deps.sendRetryCount !== undefined && context !== undefined && context.receiveCount >= deps.sendRetryCount;
+        logger.warn(isLastAttempt ? "알림 발송이 마지막 시도에서도 실패해 FAILED로 기록, DLQ로 넘어감" : "알림 발송 실패, 다시 시도하게 둠", {
+          ...fields,
+          reason,
+          target,
+          ...(step !== null ? { step } : {}),
+          ...(context ? { receiveCount: context.receiveCount } : {}),
+        });
         try {
-          await db
-            .update(notifications)
-            .set({ retryCount: sql`${notifications.retryCount} + 1`, failReason: reason })
-            .where(and(eq(notifications.id, notificationId), eq(notifications.status, "QUEUED")));
+          if (isLastAttempt) {
+            await markNotificationFailed(db, { notificationId, reason });
+          } else {
+            await db
+              .update(notifications)
+              .set({ retryCount: sql`${notifications.retryCount} + 1`, failReason: reason })
+              .where(and(eq(notifications.id, notificationId), eq(notifications.status, "QUEUED")));
+          }
         } catch {
-          // 실패 기록을 남기지 못해도 메시지는 다시 보입니다.
+          // 실패 기록을 남기지 못해도 메시지는 다시 보입니다(마지막 시도면 DLQ 처리기가 기록합니다).
         }
         throw new PushDispatchError(reason);
       }

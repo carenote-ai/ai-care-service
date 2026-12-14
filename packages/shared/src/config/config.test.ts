@@ -187,6 +187,46 @@ describe("감사 로그 비상 기록 키 (#81, 보안 확인 12/9)", () => {
   });
 });
 
+describe("자세 분류의 관절 신뢰도 기준 (#540, F-DET-01)", () => {
+  const key = "common.posture.min_landmark_confidence";
+
+  it("설정 파일의 값이 0.5다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).posture.min_landmark_confidence).toBe(0.5);
+    }
+  });
+
+  it("0과 1은 받는다", () => {
+    for (const value of [0, 1]) {
+      expect(parseWith((raw) => { raw.common.posture.min_landmark_confidence = value; }).posture.min_landmark_confidence).toBe(value);
+    }
+  });
+
+  it("키가 없거나 0보다 작거나 1보다 크거나 숫자가 아니면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.posture.min_landmark_confidence; }))).toContain(key);
+    for (const value of [-0.1, 1.1, "0.5", null, true, Number.NaN]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.posture.min_landmark_confidence = value; })), String(value)).toContain(key);
+    }
+  });
+});
+
+describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 (#553, F-ESC-04)", () => {
+  const key = "common.alert.call_hold_unreached_wait_sec";
+
+  it("설정 파일의 값이 60이다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).alert.call_hold_unreached_wait_sec).toBe(60);
+    }
+  });
+
+  it("키가 없거나 0 이하이거나 정수가 아니거나 숫자가 아니면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.alert.call_hold_unreached_wait_sec; }))).toContain(key);
+    for (const value of [0, -1, 1.5, "60", null, true, Number.NaN]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.alert.call_hold_unreached_wait_sec = value; })), String(value)).toContain(key);
+    }
+  });
+});
+
 describe("지운 키와 확정값", () => {
   const keys = new Set(flatten(loadConfig()).keys());
 
@@ -200,9 +240,9 @@ describe("지운 키와 확정값", () => {
     expect(loadConfig().fall.score_threshold).toBe(70);
   });
 
-  it("값 변경: push_ttl 10(12/11 시연용 임시, 원래 60), 일일 배치 10:00, 상한 사용 안 함", () => {
+  it("값 변경: push_ttl 60, 일일 배치 10:00, 상한 사용 안 함", () => {
     const config = loadConfig({ profile: "operation" });
-    expect(config.alert.push_ttl_sec).toBe(10);
+    expect(config.alert.push_ttl_sec).toBe(60);
     expect(config.report.daily_batch_time).toBe("10:00");
     expect(config.alert.escalation_hard_limit_sec).toBeNull();
   });

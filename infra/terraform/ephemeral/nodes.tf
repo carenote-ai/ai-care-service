@@ -85,6 +85,9 @@ locals {
       taints = {
         gpu = { key = "nvidia.com/gpu", value = "true", effect = "NO_SCHEDULE" }
       }
+      # GPU 비용을 따로 집계합니다(인프라 6장). 모듈이 시작 템플릿의 tag_specifications로 인스턴스·볼륨·ENI에 붙입니다.
+      # 공급자 default_tags(budget=infra)는 tag_specifications에 들어가지 않아 여기서 직접 줍니다.
+      tags = { budget = "gpu" }
     })
 
     media = merge(local.node_common, {

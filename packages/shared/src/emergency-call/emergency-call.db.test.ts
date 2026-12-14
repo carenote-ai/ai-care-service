@@ -12,7 +12,7 @@ import { createOpsAlerter } from "../ops-alert/send.js";
 import { FakeOpsAlertTransport } from "../ops-alert/transport.js";
 import type { QueueMessage } from "@ai-care/contracts";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
-import { createRecipient, createUser } from "../queue/test-fixtures.js";
+import { createPushToken, createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createDiscordMock119Transport, FakeMock119Transport, type FakeMock119Step, type Mock119SendResult, type Mock119Transport } from "./webhook.js";
 import { createEmergencyCall, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls, worstCaseCallSec, type EmergencyCallGate } from "./report.js";
 import { createTimerScheduleFailureHook } from "../escalation/schedule-failure.js";
@@ -127,6 +127,8 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       { recipientId: recipient.id, userId: second.id, alertPriority: 2 },
     ]);
     await env.db.insert(guardians).values({ recipientId: recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+    // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
+    await createPushToken(env.db, guardian.id);
     const traceId = `trace-${randomUUID()}`;
     const displayNo = `FALL-20261207-${randomUUID().slice(0, 4)}`;
     const detectedAt = new Date(Date.now() - 180_000);
@@ -245,6 +247,16 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(await callsOf(resolved.incidentId)).toHaveLength(0);
       expect(await callsOf(dismissed.incidentId)).toHaveLength(0);
       expect(fake.attemptCount).toBe(0);
+    });
+
+    it("부르는 쪽이 확인한 다음 동작(expectedPhase)이 잠근 뒤와 다르면 접수하지 않는다(#129)", async () => {
+      const w = await world("NOTIFYING_2ND");
+      const { emergency, fake } = build();
+
+      expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "UNOBSERVED", expectedPhase: "UNOBSERVED" })).toEqual({ kind: "NO_CHANGE", reason: "NOT_IN_STEP" });
+      expect(await callsOf(w.incidentId)).toHaveLength(0);
+      expect(fake.attemptCount).toBe(0);
+      expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK" });
     });
 
     it("2차 진행 중이 아닌 사건(1차 진행 중 등)에 자동 전환을 부르면 아무것도 하지 않는다", async () => {
