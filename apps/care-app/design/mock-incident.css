@@ -102,10 +102,14 @@
   background: var(--tone-soft);
   color: var(--tone-lite);
 }
-/* "다른 사건 n건": 이 화면의 사건이 아니라 이동 버튼이라 회색 면으로 둠(빨강은 이 사건의 상태에만) */
+/* "다른 사건" + 건수 원 배지: 이 화면의 사건이 아니라 이동 버튼이라 회색 면으로 둠(빨강은 이 사건의 상태에만).
+   화살표는 왼쪽 뒤로 버튼과 헷갈려서 쓰지 않음 */
 .mock-others {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
   margin-left: auto;
-  padding: 0 0.8rem 0 1.2rem;
+  padding: 0 0.6rem 0 1.2rem;
   border: 0;
   border-radius: var(--krds-radius-max);
   background: var(--cn-track);
@@ -117,8 +121,17 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.mock-others::after {
-  content: " ›";
+.mock-others-count {
+  min-width: 1.8rem;
+  height: 1.8rem;
+  padding: 0 0.5rem;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-fg-subtle);
+  color: var(--cn-fg-on-fill);
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.8rem;
+  text-align: center;
 }
 
 /* 시안 전용 2: 남은 시간 줄. 고리 안에 숫자, 옆에 문구(긴급 알림 창의 고리와 같은 모양) */
