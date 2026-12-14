@@ -1,7 +1,7 @@
 // 시안 공통 부품(긴급 알림 창, 사건 대응, 사건 목록, 보호자 보고서 목록 시안이 같이 씀).
 // 여기를 고치면 두 시안이 함께 바뀝니다. 방향이 정해지면 packages/ui로 옮기고 지웁니다.
 import "./mock-parts.css";
-import { createElement as h, useEffect, useRef, useState } from "react";
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const svg = (children, props = {}) =>
   h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, ...props }, children);
@@ -59,17 +59,19 @@ export function FilterBar({ filters, picked, onPick, all = "전체", show = (_na
   const [open, setOpen] = useState(null);
   const [query, setQuery] = useState("");
   const root = useRef(null);
-  // 목록의 왼쪽을 누른 칩의 왼쪽에 맞춥니다. 오른쪽이 모자라면 폭을 남은 만큼 줄이고(여백 12px),
-  // 그래도 140px이 안 되면 목록의 오른쪽을 칩의 오른쪽에 맞춥니다.
+  const menu = useRef(null);
   const toggle = (name, el) => {
     setQuery("");
-    if (open?.name === name) return setOpen(null);
-    const box = root.current.getBoundingClientRect();
-    const chip = el.getBoundingClientRect();
-    const left = chip.left - box.left;
-    const room = box.width - left - 12;
-    setOpen(room >= 140 ? { name, left, width: Math.min(180, room) } : { name, left: Math.max(12, chip.right - box.left - 180), width: 180 });
+    setOpen(open?.name === name ? null : { name, chip: el });
   };
+  // 목록의 왼쪽을 누른 칩의 왼쪽에 맞춥니다. 목록 폭은 내용에 맞춰 CSS가 정합니다(130~180px).
+  // 그 자리에서 화면 밖으로 나가면 양쪽 여백 12px 안으로 당깁니다(좁은 화면, 칩 줄이 옆으로 밀린 때).
+  useLayoutEffect(() => {
+    if (!open || !menu.current) return;
+    const box = root.current.getBoundingClientRect();
+    const left = open.chip.getBoundingClientRect().left - box.left;
+    menu.current.style.left = `${Math.max(12, Math.min(left, box.width - 12 - menu.current.offsetWidth))}px`;
+  }, [open, query]);
   useEffect(() => {
     if (!open) return undefined;
     const away = (e) => (root.current?.contains(e.target) ? null : setOpen(null));
@@ -95,7 +97,7 @@ export function FilterBar({ filters, picked, onPick, all = "전체", show = (_na
     open
       ? h(
           "div",
-          { className: "mock-menu", role: "menu", "aria-label": open.name, style: { left: `${open.left}px`, width: `${open.width}px` } },
+          { className: "mock-menu", role: "menu", "aria-label": open.name, ref: menu },
           values.length > FILTER_SEARCH_FROM
             ? h("input", { className: "mock-menu-search", type: "search", placeholder: "이름 검색", "aria-label": `${open.name} 검색`, value: query, onChange: (e) => setQuery(e.target.value) })
             : null,

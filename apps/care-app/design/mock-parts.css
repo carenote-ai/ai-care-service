@@ -296,9 +296,12 @@
   z-index: 5;
   display: flex;
   flex-direction: column;
-  /* 왼쪽은 누른 칩의 왼쪽에 맞춤. 폭은 부품이 정함(기본 180px, 오른쪽이 모자라면 남은 폭까지 줄임) */
+  /* 왼쪽 위치는 부품이 정함(누른 칩의 왼쪽, 화면 밖이면 안으로 당김).
+     폭은 내용에 맞춤: 이름 목록은 좁게(130px), 긴 값("누움 확인 요청")은 180px까지 */
   box-sizing: border-box;
-  width: 18rem;
+  width: max-content;
+  min-width: 13rem;
+  max-width: 18rem;
   margin: 0;
   padding: 0.6rem;
   border-radius: 1.2rem;
@@ -329,7 +332,9 @@
    크기 대신 무게를 낮춤: 테두리 없이 옅은 회색 면, 옅은 안내 글자, 왼쪽 돋보기 */
 .mock-menu-search {
   box-sizing: border-box;
-  width: 100%;
+  /* 검색 칸이 목록 폭을 늘리지 않게 함: 자기 폭은 0으로 치고 목록 폭을 따라감 */
+  width: 0;
+  min-width: 100%;
   min-height: 4rem;
   margin-bottom: 0.6rem;
   padding: 0 1.2rem 0 3.6rem;
