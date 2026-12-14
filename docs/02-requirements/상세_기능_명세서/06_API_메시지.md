@@ -478,7 +478,7 @@
 ```
 
 - 인증은 감지 설정 API와 같습니다. 기기 토큰의 서명, 경로의 기기 ID, `devices.token_id`를 확인하고, 폐기된 기기는 거부합니다.
-- 서버는 **지금 설정**의 `shadow.model_sha256`으로 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분)을 만들어 `url`에 싣고, 그 해시를 `sha256`에 싣습니다. 감지 앱은 받은 파일의 SHA-256을 `sha256`과 견주어, 같을 때만 모델을 바꿉니다. 버킷 이름은 인프라가 #634에서 알려 줄 환경변수에서 읽습니다.
+- 서버는 **지금 설정**의 `shadow.model_sha256`으로 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분)을 만들어 `url`에 싣고, 그 해시를 `sha256`에 싣습니다. 감지 앱은 응답의 `sha256`이 받은 설정의 `modelSha256`과 같을 때만 내려받고, 받은 파일의 해시도 그 값과 같을 때만 바꿉니다. 버킷 이름은 인프라가 #634에서 알려 줄 환경변수에서 읽습니다.
 - 응답 헤더는 `cache-control: no-store`입니다. presigned URL, 버킷 이름, 계정 ID는 로그·이슈·PR에 쓰지 않습니다.
 - 오류:
 
