@@ -1,4 +1,4 @@
-import { DeviceListQuery, DeviceRegistrationCodeCreateRequest, DeviceUpdateRequest, Uuid } from "@ai-care/contracts";
+import { DeviceListQuery, DeviceRegistrationCodeCreateRequest, DeviceRegistrationRequest, DeviceUpdateRequest, Uuid } from "@ai-care/contracts";
 import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -7,9 +7,9 @@ import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import { createDeviceManagementService, type DeviceManagementDeps } from "./device-management.service.js";
 
 // 기기 등록 코드(QR)·기기 목록·위치 라벨 수정·토큰 폐기 API (명세 06장 2-3, 이슈 #94).
-// 역할은 라우터가, 배정·관리자 확인은 서비스 계층이 한 번 더 합니다. 등록 코드 교환 `POST /devices`는 #96입니다.
+// 역할은 라우터가, 배정·관리자 확인은 서비스 계층이 한 번 더 합니다. 등록 코드 교환 `POST /devices`(#96)는 인증 없이 등록 코드로 받습니다.
 
-export type DeviceManagementRoutesDeps = DeviceManagementDeps & { jwtSecret: string };
+export type DeviceManagementRoutesDeps = DeviceManagementDeps;
 
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 const ADMIN_ONLY = ["ADMIN"] as const;
@@ -40,6 +40,23 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
         // 코드 원문이 든 응답은 어디에도 저장하지 않게 합니다.
         reply.header("cache-control", "no-store");
         return reply.status(201).send(ok(request.traceId, created));
+      },
+    );
+
+    app.post(
+      "/devices",
+      {
+        schema: {
+          tags: ["devices"],
+          summary: "등록 코드 교환(감지 폰, 인증 없음). 1회용 코드로 기기 토큰을 받음. 쓴 코드 409 REGISTRATION_CODE_USED, 만료·없는 코드 409 REGISTRATION_CODE_EXPIRED",
+          body: DeviceRegistrationRequest,
+        },
+      },
+      async (request, reply) => {
+        const registered = await service.register(request.body, request.traceId);
+        // 기기 토큰과 대상자 이름·주소가 든 응답은 어디에도 저장하지 않게 합니다.
+        reply.header("cache-control", "no-store");
+        return reply.status(201).send(ok(request.traceId, registered));
       },
     );
 

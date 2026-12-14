@@ -182,6 +182,17 @@ export interface EmergencyCallRequest {
    * 처리기가 커밋한 뒤 접수하기 전에 사건이 다른 다음 동작으로 바뀐 경우를 막습니다. 예: "상태를 볼 수 없음" 마감 뒤 좌표가 다시 들어와 풀림(#129).
    */
   expectedPhase?: EscalationPhase;
+  /**
+   * 참이면 사건 행을 잠근 뒤 다음 동작이 119 보류(`CALL_HOLD`)일 때 접수하지 않습니다(`NOT_IN_STEP`). 보류 5분과 재확인을 건너뛰지 않게 합니다.
+   * DLQ 처리기의 2차 담당자 발송 실패가 씁니다(명세 F-ESC-04 표, 부록 B 300번). 처리기가 사건을 확인한 뒤 접수하기 전에
+   * 다른 발송 실패가 먼저 사건을 보류에 넣은 경우도 막습니다.
+   */
+  isRejectedInCallHold?: boolean;
+  /**
+   * 이번 호출이 사건을 바꿀 때(접수 기록을 남김, 또는 1단계가 119 보류·미룸으로 돌림) 그 변경과 같은 트랜잭션 안에서 부릅니다.
+   * DLQ 처리기가 처리 결과(`dlq_result`)와 중복 방지 키를 사건을 실제로 바꾼 쪽에만 남기려고 씁니다(#522). 던지면 사건 변경도 되돌아갑니다.
+   */
+  onChanged?: (tx: DbExecutor) => Promise<void>;
 }
 
 export type EmergencyCallNoChange =
@@ -326,6 +337,10 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       logger.info("다음 동작이 바뀌어 119를 접수하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger, timerPhase: incident.timerPhase });
       return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
     }
+    if (request.isRejectedInCallHold === true && incident.timerPhase === "CALL_HOLD") {
+      logger.info("119 보류 중이라 119를 접수하지 않음", { traceId: incident.traceId, incidentId: incident.id, trigger: request.trigger });
+      return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
+    }
     const now = await dbNow(tx);
     const [existing] = await tx.select({ id: emergencyCalls.id }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incident.id)).limit(1);
     if (existing) {
@@ -334,6 +349,8 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     // 1단계(상한 확인, #105): 하루 상한·점수 불일치면 119 보류, 시스템 전체 상한이면 미룸. 게이트가 같은 트랜잭션에 상태와 알림을 남깁니다.
     const gate = (await deps.gate?.(ctx, { incident, trigger: request.trigger, now })) ?? { proceed: true as const };
     if (!gate.proceed) {
+      // 게이트는 사건을 바꿨을 때만 `proceed: false`를 돌려줍니다(바뀐 행이 없으면 접수로 넘어감).
+      await request.onChanged?.(tx);
       logger.info("119 접수를 보류함", { traceId: incident.traceId, incidentId: incident.id, reason: gate.reason });
       return { kind: "NO_CHANGE", reason: "HELD", ...(gate.afterCommit ? { afterCommit: gate.afterCommit } : {}) };
     }
@@ -357,6 +374,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     // 3단계: 접수 기록(사건당 1건)과 신고 내용(암호화).
     await tx.insert(emergencyCalls).values({ incidentId: incident.id, trigger: request.trigger, payloadEnc: await buildPayload(ctx, incident, request.trigger) });
     await recordIncidentEvent(tx, { incidentId: incident.id, kind: "ESCALATED_119", detail: { trigger: request.trigger }, occurredAt: now });
+    await request.onChanged?.(tx);
     return {
       kind: "PREPARED",
       change: { incidentId: incident.id, recipientId: incident.recipientId, status, step: (incident.currentStep as Step | null) ?? null, updatedAt: now, traceId: incident.traceId },

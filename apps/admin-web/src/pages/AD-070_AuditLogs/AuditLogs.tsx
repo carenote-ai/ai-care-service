@@ -59,6 +59,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   ADMIN_VISIT_LOG_VIEWED: "관리자 · 안부확인 열람",
   ADMIN_SETTINGS_VIEWED: "관리자 · 설정 조회",
   ADMIN_MOCK_FALL_TRIGGERED: "관리자 · 모의 낙상",
+  ADMIN_LLM_MODEL_CHANGED: "관리자 · LLM 모델 별칭 변경",
 };
 /** 동작 코드의 화면 이름. contracts에 없는 코드(기록 쪽에 먼저 더해졌거나 옛 코드)는 `null`이고, 화면은 코드만 보입니다. */
 function actionLabel(code: string): string | null {

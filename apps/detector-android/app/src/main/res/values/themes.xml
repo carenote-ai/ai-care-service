@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Detector" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Detector.Running" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/running_background</item>
+    </style>
+</resources>

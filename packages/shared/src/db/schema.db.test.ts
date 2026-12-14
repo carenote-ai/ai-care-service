@@ -35,7 +35,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
@@ -173,8 +173,9 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     it("PDF 원본 삭제 표시 마이그레이션(#153)은 documents에 null 허용 칸 하나만 더하고, 되돌리면 칸만 지운다", async () => {
       const other = await createTempDatabase(TEST_DB_URL as string);
       try {
-        const all = await loadMigrations();
         const name = "202612101700_documents_original_deleted";
+        // 이 시험은 이 마이그레이션까지만 봅니다. 뒤의 마이그레이션은 각자의 시험에서 봅니다.
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
         await migrateUp(other.pool, all.filter((m) => m.name !== name));
         expect(await migrateUp(other.pool, all)).toEqual([name]);
         const col = await other.pool.query<{ is_nullable: string; data_type: string }>(
@@ -184,6 +185,30 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
 
         expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
         const gone = await other.pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'original_deleted_at'");
+        expect(gone.rowCount).toBe(0);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("섀도 모델 점수 마이그레이션(#604)은 incident_devices에 null 허용 jsonb 칸 하나만 더하고, 기존 행은 null이며, 되돌리면 칸만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612131900_incident_devices_shadow_model";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const cols = async () =>
+          (
+            await other.pool.query<{ is_nullable: string; data_type: string; column_default: string | null }>(
+              "SELECT is_nullable, data_type, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'incident_devices' AND column_name = 'shadow_model'",
+            )
+          ).rows;
+        expect(await cols()).toEqual([]);
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await cols()).toEqual([{ is_nullable: "YES", data_type: "jsonb", column_default: null }]);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await cols()).toEqual([]);
+        const gone = await other.pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'shadow_model'");
         expect(gone.rowCount).toBe(0);
       } finally {
         await other.drop();

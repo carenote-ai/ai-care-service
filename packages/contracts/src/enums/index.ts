@@ -70,6 +70,13 @@ export type RecheckResult = z.infer<typeof RecheckResult>;
 export const MockFallScenario = z.enum(["LYING", "RECOVER"]);
 export type MockFallScenario = z.infer<typeof MockFallScenario>;
 
+/**
+ * 관리자가 LLM 모델 별칭을 고르는 단위 (명세 F-ADM-04, 1장 4-4, 부록 B 283번). 앞의 둘은 `packages/shared/src/documents/llm.ts`의 값 그대로이고
+ * `CHAT`(보고서 챗봇)은 이 enum에서 더합니다. v0.19 `[제안]`. 코드 쪽 `LlmTask`를 이 enum으로 바꾸는 일은 #417이 합니다.
+ */
+export const LlmTask = z.enum(["DOCUMENT_EXTRACT", "DAILY_REPORT", "CHAT"]);
+export type LlmTask = z.infer<typeof LlmTask>;
+
 /** 모의 119 접수 사유. */
 export const EmergencyCallTrigger = z.enum(["NO_RESPONSE", "PUSH_FAILED", "MANUAL", "HELP_REQUEST", "UNOBSERVED"]);
 export type EmergencyCallTrigger = z.infer<typeof EmergencyCallTrigger>;
@@ -211,6 +218,7 @@ export const ENUMS = {
   FalseAlarmReason,
   RecheckResult,
   MockFallScenario,
+  LlmTask,
   EmergencyCallTrigger,
   Posture,
   LyingRule,

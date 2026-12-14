@@ -180,3 +180,22 @@ describe("늦음 판정 (06장 3-1: sentAt − payload.confirmedAt)", () => {
     expect(classifyLateness(plus(-30), confirmedAt, config.alert.stale_message_min)).toEqual({ kind: "ON_TIME", lateBySec: 0 });
   });
 });
+
+describe("섀도 낙상 모델 점수는 서버 재계산에 쓰지 않는다 (#604, 부록 B 319번)", () => {
+  const resolver = currentFallConfigResolver(config);
+  const withShadow = (e: Event, shadowModel: unknown) => ({ ...e, payload: { ...e.payload, shadowModel } }) as Event;
+
+  for (const shadowModel of [{ version: "3f9c0a1b7d2e", score: 1 }, { version: "3f9c0a1b7d2e", score: 0 }, { version: null, score: null }]) {
+    it(`shadowModel=${JSON.stringify(shadowModel)}가 있어도 결과가 같다 (OK·MISMATCH·좌표 어긋남)`, () => {
+      const clip = goodClip();
+      for (const base of [
+        event(),
+        event({ score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } }),
+        event({ clip: { frames: frames(clip.frames.length, clip.fps, "STANDING") } }),
+        event({ configVersion: "v-unknown" }),
+      ]) {
+        expect(verifyFallEvent(withShadow(base, shadowModel), resolver)).toEqual(verifyFallEvent(base, resolver));
+      }
+    });
+  }
+});

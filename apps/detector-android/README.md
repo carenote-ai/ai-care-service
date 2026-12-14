@@ -1,5 +1,59 @@
 # 감지 앱 (Android, Kotlin)
 
-돌봄 대상자 댁 폰에서 카메라로 관절 좌표를 뽑고 감지 이벤트를 서버로 보내는 앱입니다.
+돌봄 대상자 댁 폰에서 카메라로 관절 좌표를 뽑고 감지 이벤트를 서버로 보내는 앱입니다. 기능은 최소로 둡니다(카메라 → MediaPipe → 좌표 전송 → 송출 신호 시 송출).
+이 앱 없이 쓰는 시뮬레이터는 `tools/device-simulator`(#92)에 있습니다.
 
-이 폴더는 아직 비어 있습니다. Gradle 프로젝트는 #96이 만들고, 이 앱 없이 쓰는 시뮬레이터는 `tools/device-simulator`에 #92가 만듭니다.
+## 빌드와 시험
+
+Android Studio의 JDK(`JAVA_HOME`)와 Android SDK(`ANDROID_HOME`, 플랫폼 `android-37.0`)가 필요합니다(`.claude/dev-env/풀스택_개발환경.md`).
+pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
+
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+- 처음 빌드할 때 MediaPipe 자세 모델(`pose_landmarker_lite.task`)을 받아 해시를 확인한 뒤 `assets`에 넣습니다. 모델은 저장소에 올리지 않습니다.
+- `NoHardcodedNumbersTest`는 앱 코드에 숫자 상수가 없는지 봅니다(02 F-DEV-06). 0·1이 아닌 숫자는 설정으로 옮기거나, 설정값이 아닌 계산이면 그 줄에 `// 숫자 허용: 이유`를 적습니다.
+
+## 개발 중 설치 화면 확인
+
+기기 토큰 없이 설치 확인(`DT-030`)·감지를 켜는 경로는 없습니다. 로컬 서버에서 등록 QR을 발급해 에뮬레이터·실기기 카메라에 비춥니다.
+개발 빌드는 `localhost`·`127.0.0.1`·`10.0.2.2`(에뮬레이터에서 PC)의 http 주소를 담은 QR을 받습니다. 에뮬레이터는 서버 주소를 `http://10.0.2.2:<포트>`로 둡니다. 다른 로컬 주소가 필요하면 `app/src/debug/res/xml/network_security_config.xml`에 따로 정해 더합니다.
+
+## 설정값
+
+타이머·임계값은 코드에 두지 않습니다.
+
+- 빌드 때 `config/detection.yaml`의 `common` 중 앱이 읽는 키(`device.*`는 `DeviceConfig.kt`의 `KEY_` 상수와 `KEYS`, 자세·낙상 판정은 `DetectionRules.kt`의 `KEY_` 상수)만 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 읽는 키가 yaml에 없으면 빌드가 실패합니다. 뒤 이슈가 키를 더하면 `KEY_` 상수와 `KEYS`에 더합니다. 값을 바꾸려면 yaml만 고칩니다.
+- 서버 설정 `GET /devices/{deviceId}/config`(#95)가 들어오면 서버 값을 쓰고, 기본 설정 자원은 서버 설정을 받기 전까지만 씁니다.
+
+## 설치할 때 지킬 것
+
+- 감지 폰은 **화면 잠금을 "없음"으로** 둡니다. `BOOT_COMPLETED`는 첫 잠금 해제 뒤에 오므로, 잠금이 있으면 재부팅 뒤 감지가 저절로 켜지지 않습니다.
+- `DT-010`의 권한(카메라, 알림, 절전 모드 제외, 다른 앱 위에 표시)을 모두 허용합니다.
+
+## 화면과 구성
+
+| 위치 | 내용 |
+|---|---|
+| `pages/DT010PermissionActivity` | 권한: 카메라, 알림, 절전 모드 제외, 다른 앱 위에 표시(재부팅 뒤 자동 시작) |
+| `pages/DT020RegisterActivity` | QR(ZXing)을 읽어 `POST /devices`로 기기 토큰을 받음. 토큰은 `storage/DeviceCredentialStore`(Android Keystore AES-GCM)에 둠. 개발 빌드만 `localhost`·`127.0.0.1`·`10.0.2.2`의 http 서버 주소 |
+| `pages/DT030InstallCheckActivity` | 미리 보기 + 스켈레톤, 대상자 이름·동까지 주소(메모리에만), "이 댁이 맞습니까" 확인 뒤 설치 완료 |
+| `pages/DT040RunningActivity` | 감지 중 화면. 오른쪽 위 구석을 길게 누르면 숨은 메뉴 |
+| `service/DetectionService` | 카메라 포그라운드 서비스, "돌봄 진행 중" 고정 알림, 부분 wake lock, `START_STICKY` |
+| `judge/FallJudge` | 자세 분류, 낙상 후보, 30초 무동작 확인, 점수. 결과는 `FallDetection`(전송은 #112) |
+| `service/BootReceiver` | 재부팅·업데이트 뒤 감지 화면을 띄워 서비스를 다시 켬(`RestartPolicy`) |
+
+## 낙상 판정 (`judge/`)
+
+`FallJudge`가 좌표 묶음만 받아 자세와 낙상을 판정합니다(명세 03 F-DET-01·02). 카메라·Android를 쓰지 않아 JVM 단위 시험으로 돌립니다.
+
+- 길이는 프레임 수가 아니라 프레임 시각으로 잽니다. fps가 바뀌거나 프레임이 빠져도 기준이 같습니다.
+- 서버가 특징값으로 점수를 다시 계산합니다(`backend/api/src/devices/fall-verification.ts`). 점수 식을 고치면 `FallScore.kt`와 서버를 함께 고칩니다.
+  두 쪽 시험이 `backend/api/src/devices/fixtures/`의 같은 파일을 읽습니다. 앱이 만드는 이벤트가 바뀌면 시험이 `app/build/fall-detected-payload.json`에 새 값을 쓰고 실패하므로, 확인한 뒤 그 파일로 바꿉니다.
+- 시험 좌표는 직접 만든 합성 좌표만 씁니다. 실제 사람의 영상·좌표를 저장소에 올리지 않습니다.
+- 공개 낙상 좌표로 낙상 후보를 세는 측정(`measure/RuleMeasureTest`)은 환경변수 `FALL_POSE_DATA_DIR`이 있을 때만 돌고 없으면 건너뜁니다. 방법과 결과는 `ml/fall-pose-training/reports/rule_measure.md`.
+
+## release 서명
+
+담당자 앱과 keystore 하나를 같이 쓰고 키만 따로 둡니다(명세 부록 B 256번). 환경변수 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `DETECT_APP_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`로 받고, `ANDROID_KEYSTORE_PATH`가 없으면 서명 없이 빌드합니다.

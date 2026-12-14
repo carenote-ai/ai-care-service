@@ -7,14 +7,22 @@
 // - QR에 넣는 내용 `DeviceRegistrationQrPayload`(`serverUrl`, `code`). 명세는 "서버 주소와 등록 코드만"이라고만 정했습니다.
 // - 기기 목록 항목의 `health`(`DeviceStatusView`, #99가 채우는 온라인 여부·경고). `status`는 `DeviceStatus`(`ACTIVE`·`REVOKED`)입니다.
 //
+// - 등록 코드 교환 `POST /devices`(이슈 #517)의 요청 `DeviceRegistrationRequest`(`code`·`fcmToken`·`appVersion`)와
+//   응답 `DeviceRegistrationResponse`(`deviceId`·`deviceToken`·`location`·`label`·`recipient`·`serverTime`).
+//   명세 06장 2-3은 경로와 `fcmToken`만 정했으므로 이 이름들도 명세 반영 PR 전까지 `[제안]`입니다.
+//   `fcmToken`은 `null`을 허용하고(필드는 빼지 않음), 앱 버전은 헤더가 아니라 본문 `appVersion`으로 받습니다(12/12 결정).
+//
 // - 등록 코드 원문(`code`)은 발급 응답에 한 번만 싣습니다. 서버는 해시만 저장하고 상태 조회에는 싣지 않습니다.
-// - 어느 응답에도 기기 토큰, 토큰 ID(`devices.token_id`), FCM 토큰을 싣지 않습니다.
+// - 기기 토큰은 등록 교환 응답(`DeviceRegistrationResponse`)에만 한 번 싣습니다. 그 밖의 어느 응답에도 기기 토큰,
+//   토큰 ID(`devices.token_id`), FCM 토큰을 싣지 않습니다.
+// - 서버가 지킬 것(교환 응답): 응답 헤더 `cache-control: no-store`. 기기 토큰·대상자 이름·주소는 이 응답에만 한 번 싣고
+//   다른 기기의 응답과 로그에는 싣지 않습니다. 이름·주소를 폰에 저장하지 않는 방식은 보안 확인 전입니다(부록 B 79번).
 // - 담당자에게 주는 항목(`DeviceListItem`)에는 대상자 이름이 없습니다. 관리자 전체 목록(`AdminDeviceListItem`)만 대상자 번호와 이름을 더합니다.
 //
-// 넣지 않은 것: 등록 코드 교환 `POST /devices`(#96), "데모 모드 허용" 전환(`PATCH /devices/{deviceId}`의 `isDemoModeAllowed`, #162),
+// 넣지 않은 것: "데모 모드 허용" 전환(`PATCH /devices/{deviceId}`의 `isDemoModeAllowed`, #162),
 // 감지 설정·상태·바닥 기준선(`/config`·`/state`·`/calibration`).
 import { z } from "zod";
-import { CursorQuery, DateTime, Uuid } from "../common.js";
+import { AppVersion, CursorQuery, DateTime, Uuid } from "../common.js";
 import { DeviceStatusView } from "../data/device-status.js";
 import { CameraLocation, DeviceStatus } from "../enums/index.js";
 
@@ -76,6 +84,42 @@ export const DeviceRegistrationQrPayload = z.strictObject({
   code: DeviceRegistrationCodeText,
 });
 export type DeviceRegistrationQrPayload = z.infer<typeof DeviceRegistrationQrPayload>;
+
+// ── 등록 코드 교환 `POST /devices` (감지 앱, 인증 없음 — 등록 코드가 자격) ──
+
+/**
+ * 요청 본문 `[제안]`. 모르는 필드는 거부합니다. `fcmToken`은 FCM 설정이 없는 감지 앱도 등록되도록 `null`을 허용하되 필드는 빼지 않습니다
+ * (DB `devices.fcm_token`은 null 가능). 값이 있으면 `push-tokens`와 같게 1~4096자이고, 빈 문자열은 `null`과 구별되지 않아 거부합니다. `appVersion`은 `devices.app_version`(NOT NULL)을 채우며 `주.부.수`입니다.
+ * 코드가 이미 쓰였으면 `REGISTRATION_CODE_USED`, 만료됐으면 `REGISTRATION_CODE_EXPIRED`(`errors/index.ts`)입니다.
+ * 없는 코드·틀린 코드의 응답(상태·오류 코드)은 #96 서버 구현에서 정합니다.
+ */
+export const DeviceRegistrationRequest = z.strictObject({
+  code: DeviceRegistrationCodeText,
+  fcmToken: z.string().min(1).max(4096).nullable(),
+  appVersion: AppVersion,
+});
+export type DeviceRegistrationRequest = z.infer<typeof DeviceRegistrationRequest>;
+
+/** 응답에 싣는 대상자 정보. 이름과 읍·면·동까지의 주소(`recipients.address_region`)를 등록 응답으로 한 번만 줍니다(F-DEV-02). */
+export const DeviceRegistrationRecipient = z.looseObject({
+  name: z.string().min(1),
+  addressRegion: z.string().min(1),
+});
+export type DeviceRegistrationRecipient = z.infer<typeof DeviceRegistrationRecipient>;
+
+/**
+ * 교환 응답 `201`의 `data` `[제안]`. `deviceToken`은 이 응답에만 한 번 있습니다. 서버는 `cache-control: no-store`로 답하고
+ * 토큰·이름·주소를 로그에 남기지 않습니다. 이름·주소를 폰에 저장하는 방식은 보안 확인 전입니다(부록 B 79번).
+ */
+export const DeviceRegistrationResponse = z.looseObject({
+  deviceId: Uuid,
+  deviceToken: z.string().min(1),
+  location: CameraLocation,
+  label: z.string(),
+  recipient: DeviceRegistrationRecipient,
+  serverTime: DateTime,
+});
+export type DeviceRegistrationResponse = z.infer<typeof DeviceRegistrationResponse>;
 
 // ── 등록 코드 상태 `GET /device-registration-codes/{codeId}` (관리자) ──
 

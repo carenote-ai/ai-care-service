@@ -110,11 +110,12 @@ describe("FCM 발송기 (#98 중간발표)", () => {
     expect(result).toEqual({ ok: false, error: "FCM_UNAVAILABLE" });
   });
 
-  it("토큰이 없으면 보내지 않고 성공으로 돌려준다(시연 체인이 멈추지 않게)", async () => {
+  // #562: 명세 F-ESC-04 2번·부록 B 308번 "등록된 푸시 토큰이 없으면 실패"를 따릅니다. 전에는 시연 체인이 멈추지 않게 성공으로 두었습니다.
+  it("토큰이 없으면 보내지 않고 실패(UNREGISTERED)로 돌려준다(F-ESC-04 2번)", async () => {
     const client = fakeClient(() => ({ ok: true }));
     const { dispatcher, lines } = setup([], client);
     const result = await dispatcher.dispatch(request());
-    expect(result.ok).toBe(true);
+    expect(result).toEqual({ ok: false, error: "UNREGISTERED" });
     expect(client.sent).toHaveLength(0);
     expect(lines.join("\n")).toContain("토큰이 없어");
   });
@@ -135,12 +136,20 @@ describe("FCM 발송기 (#98 중간발표)", () => {
     expect(store.deleted).toEqual(["tok-dead"]);
   });
 
-  it("모든 토큰이 무효면 지우고 성공으로 돌린다(토큰 없음과 같은 판정, 재시도해도 받을 토큰이 없음)", async () => {
+  it("모든 토큰이 무효면 지우고 실패(UNREGISTERED)로 돌린다(토큰 없음과 같은 판정, #562)", async () => {
     const client = fakeClient(() => ({ ok: false, code: "UNREGISTERED" }));
     const { dispatcher, store } = setup(["tok-a", "tok-b"], client);
     const result = await dispatcher.dispatch(request());
     expect(store.deleted.sort()).toEqual(["tok-a", "tok-b"]);
-    expect(result.ok).toBe(true);
+    expect(result).toEqual({ ok: false, error: "UNREGISTERED" });
+  });
+
+  it("무효 토큰과 일시 오류가 섞여 모두 실패하면 일시 오류 코드를 돌려준다", async () => {
+    const client = fakeClient((m) => (m.token === "tok-dead" ? { ok: false, code: "UNREGISTERED" } : { ok: false, code: "FCM_TIMEOUT" }));
+    const { dispatcher, store } = setup(["tok-dead", "tok-slow"], client);
+    const result = await dispatcher.dispatch(request());
+    expect(store.deleted).toEqual(["tok-dead"]);
+    expect(result).toEqual({ ok: false, error: "FCM_TIMEOUT" });
   });
 
   it("토큰 지우기는 받는 사람(userId)과 함께 부른다", async () => {

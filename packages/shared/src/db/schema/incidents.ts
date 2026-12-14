@@ -130,6 +130,11 @@ export const incidentDevices = pgTable("incident_devices", {
   eventId: uuid("event_id").notNull(),
   eventType: text("event_type").notNull(),
   detectedAt: ts("detected_at").notNull(),
+  /**
+   * 그 감지 이벤트의 섀도 낙상 모델 결과 `shadowModel`의 `version`·`score`(7장 4-4, 03 F-DET-02, 부록 B 319번).
+   * 보내지 않은 이벤트, 형식이 어긋나 버린 값, 누움 이벤트는 null입니다. 기록용이라 경보·의심 점수·119·서버 재계산은 읽지 않습니다.
+   */
+  shadowModel: jsonb("shadow_model").$type<{ version: string | null; score: number | null }>(),
 });
 
 /** 직전 10초 좌표. 영상이 아니라 좌표입니다. */

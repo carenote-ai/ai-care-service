@@ -128,6 +128,11 @@ run "node_groups" {
   }
 
   assert {
+    condition     = local.node_groups.gpu.tags.budget == "gpu"
+    error_message = "gpu 노드 그룹에는 비용 집계 태그 budget=gpu가 있어야 합니다."
+  }
+
+  assert {
     condition = (
       local.node_groups.media.instance_types == ["t3.medium"] &&
       local.node_groups.media.min_size == 0 &&
