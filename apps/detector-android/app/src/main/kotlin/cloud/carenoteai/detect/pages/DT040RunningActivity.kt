@@ -11,12 +11,12 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import cloud.carenoteai.detect.R
-import cloud.carenoteai.detect.config.DeviceConfig
 import cloud.carenoteai.detect.config.DeviceConfigRepository
-import cloud.carenoteai.detect.config.InvalidDeviceConfigException
 import cloud.carenoteai.detect.service.DetectionService
 import cloud.carenoteai.detect.service.DetectionState
 import cloud.carenoteai.detect.service.DetectionStatus
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * `DT-040` 감지 중 화면. 화면이 보일 때마다 감지 서비스를 시작합니다(이미 돌면 그대로).
@@ -27,6 +27,7 @@ import cloud.carenoteai.detect.service.DetectionStatus
  */
 class DT040RunningActivity : ComponentActivity() {
     private lateinit var statusText: TextView
+    private val configReader: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,33 +52,44 @@ class DT040RunningActivity : ComponentActivity() {
             statusText.setText(R.string.error_camera_unavailable)
             return
         }
-        val config = loadConfig()
-        if (config == null) {
-            // 설정이 없으면 감지를 시작하지 않고 연결 오류를 보입니다(이슈 #96 할 일 8번).
-            statusText.setText(R.string.error_config_unavailable)
-            return
-        }
-        statusText.setText(R.string.dt040_running)
+        // 설정은 감지 서비스가 받습니다. 한 번도 받지 못했으면 서비스는 카메라를 열지 않고, 이 화면은 연결 오류를 보입니다(02 F-DEV-06 3번).
         DetectionService.start(this)
+        DetectionStatus.onConfigAppliedListener = ::renderStatus
+        renderStatus()
     }
 
-    private fun loadConfig(): DeviceConfig? = try {
-        DeviceConfigRepository(this).checked()
-    } catch (e: InvalidDeviceConfigException) {
-        null
+    override fun onPause() {
+        super.onPause()
+        DetectionStatus.onConfigAppliedListener = null
+    }
+
+    /** 적용된 설정이 있으면 바로, 없으면 저장한 설정이 있는지 화면 스레드 밖에서 읽어 보인 뒤 표시합니다. */
+    private fun renderStatus() {
+        if (DetectionStatus.appliedConfigVersion != null) {
+            statusText.setText(R.string.dt040_running)
+            return
+        }
+        val repository = DeviceConfigRepository(this)
+        configReader.execute {
+            val hasStored = repository.currentOrNull() != null
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val hasConfig = hasStored || DetectionStatus.appliedConfigVersion != null
+                statusText.setText(if (hasConfig) R.string.dt040_running else R.string.error_config_unavailable)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        configReader.shutdown()
     }
 
     private fun showHiddenMenu() {
-        val config = loadConfig()
+        val version = DetectionStatus.appliedConfigVersion
         val lines = listOf(
             getString(if (DetectionStatus.isServiceRunning) R.string.menu_service_running else R.string.menu_service_stopped),
-            getString(
-                when (config?.source) {
-                    DeviceConfig.Source.SERVER -> R.string.menu_config_server
-                    DeviceConfig.Source.BUILD_DEFAULT -> R.string.menu_config_build_default
-                    null -> R.string.error_config_unavailable
-                },
-            ),
+            if (version != null) getString(R.string.menu_config_server, version) else getString(R.string.error_config_unavailable),
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.menu_title)

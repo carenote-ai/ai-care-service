@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -135,9 +136,9 @@ class RuleMeasureTest {
 
     /**
      * 실제 자료 측정. `FALL_POSE_DATA_DIR`(`Validation/`과 `labels/VL.zip`이 있는 폴더)이 없으면 건너뜁니다.
-     * 기준값과 추론 fps는 config/detection.yaml에서 만든 기본 설정 자원을 앱과 같은 코드로 읽습니다.
+     * 기준값과 추론 fps는 config/detection.yaml `common`에서 만든 시험용 감지 값(서버 응답 `detection`과 같은 모양)을 앱과 같은 코드로 읽습니다.
      * 집계만 `app/build/rule-measure/summary.md`에 씁니다.
-     * `FALL_MEASURE_CONFIG`에 기본 설정 자원과 같은 형식의 JSON 파일을 주면 그 값으로 잽니다(기준값을 바꿔 견줄 때. 저장소의 config/는 그대로).
+     * `FALL_MEASURE_CONFIG`에 같은 형식(`{ "detection": { ... } }`)의 JSON 파일을 주면 그 값으로 잽니다(기준값을 바꿔 견줄 때. 저장소의 config/는 그대로).
      */
     @Test
     fun `검증 클립 전체를 앱의 판정으로 잰다`() {
@@ -147,10 +148,10 @@ class RuleMeasureTest {
         assumeTrue("자료 폴더에 Validation/ 또는 labels/VL.zip이 없어 건너뜁니다.", dataset != null)
         checkNotNull(dataset)
 
-        val configPath = System.getenv("FALL_MEASURE_CONFIG").orEmpty().ifBlank { System.getProperty("detector.defaultConfigPath")!! }
-        val config = File(configPath).readText()
-        val rules = DetectionRules.fromBuildDefault(config)
-        val fps = DeviceConfig.fromBuildDefault(config).inferenceFps
+        val configPath = System.getenv("FALL_MEASURE_CONFIG").orEmpty().ifBlank { System.getProperty("detector.yamlDetectionPath")!! }
+        val detection = JSONObject(File(configPath).readText()).getJSONObject("detection")
+        val rules = DetectionRules.fromDetection(detection)
+        val fps = DeviceConfig.fromDetection(detection).inferenceFps
 
         val first = summarize(rules, measureDataset(rules, fps, dataset))
         val second = summarize(rules, measureDataset(rules, fps, dataset))
