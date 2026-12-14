@@ -35,7 +35,6 @@ const alertShape = {
   send_retry_count: z.number().int().min(1).max(10),
   send_retry_delays_sec: z.array(posInt).min(1),
   escalation_hard_limit_sec: posInt.nullable(),
-  still_confirm_sec: posInt,
   recheck_stale_sec: posInt,
   recheck_summary_stale_sec: posInt,
   recovery_hold_sec: posInt,
@@ -64,6 +63,7 @@ const alertShape = {
   false_call_alert_count: posInt,
 };
 const alertProfileShape = {
+  still_confirm_sec: posInt, // 낙상 후 무동작 확인. 시연 프로필만 짧게 둠 (#662)
   read_timeout_sec: posInt,
   action_timeout_sec: posInt,
   recheck_sec: posInt,
@@ -81,23 +81,27 @@ const aiProfileShape = {
   min_samples_per_label: posInt,
 };
 
+const fallShape = {
+  score_threshold: pct,
+  high_score_threshold: pct,
+  clip_before_sec: posInt,
+  time_context_weight: weight,
+  hip_drop_window_sec: posNum,
+  hip_drop_ratio: ratio,
+  torso_change_deg: z.number().int().min(1).max(180),
+  torso_change_window_sec: posNum,
+  weight_hip_drop: weight,
+  weight_torso_change: weight,
+  weight_box_flip: weight,
+  weight_still: weight,
+};
+const fallProfileShape = {
+  still_after_lying_sec: posInt, // "누운 뒤 움직임 적음"의 기준 시간. 시연 프로필만 짧게 둠 (#662)
+};
+
 const commonShape = {
   lying: z.strictObject(lyingShape),
-  fall: z.strictObject({
-    score_threshold: pct,
-    high_score_threshold: pct,
-    clip_before_sec: posInt,
-    time_context_weight: weight,
-    hip_drop_window_sec: posNum,
-    hip_drop_ratio: ratio,
-    torso_change_deg: z.number().int().min(1).max(180),
-    torso_change_window_sec: posNum,
-    still_after_lying_sec: posInt,
-    weight_hip_drop: weight,
-    weight_torso_change: weight,
-    weight_box_flip: weight,
-    weight_still: weight,
-  }),
+  fall: z.strictObject(fallShape),
   posture: z.strictObject({
     standing_torso_deg: z.number().int().min(1).max(90),
     standing_thigh_ratio: ratio,
@@ -217,12 +221,13 @@ export const opsAlertPolicyConfigSchema = z.object({
   mock119_timeout_sec: alertShape.mock119_timeout_sec,
 });
 
-/** `fall.*`의 모양. 지난 설정 버전의 보관 값을 다시 읽을 때 씁니다(#95). */
-export const fallConfigSchema = commonShape.fall;
+/** 프로필을 합친 뒤 `fall.*`의 모양. 지난 설정 버전의 보관 값을 다시 읽을 때도 씁니다(#95). */
+export const fallConfigSchema = z.strictObject({ ...fallShape, ...fallProfileShape });
 
 /** 프로필마다 달라지는 키. 파일의 `common`에는 두지 않고 `profiles.<이름>` 아래에만 둡니다. */
 const profileSchema = z.strictObject({
   lying: z.strictObject(lyingProfileShape),
+  fall: z.strictObject(fallProfileShape),
   alert: z.strictObject(alertProfileShape),
   ai: z.strictObject(aiProfileShape),
 });
@@ -247,7 +252,7 @@ export const fileSchema = z.strictObject({
 export const configSchema = z
   .strictObject({
     lying: z.strictObject({ ...lyingShape, ...lyingProfileShape }),
-    fall: commonShape.fall,
+    fall: fallConfigSchema,
     posture: commonShape.posture,
     alert: z.strictObject({ ...alertShape, ...alertProfileShape }),
     outbox: commonShape.outbox,

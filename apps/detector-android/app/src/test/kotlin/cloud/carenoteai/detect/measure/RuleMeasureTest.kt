@@ -136,7 +136,7 @@ class RuleMeasureTest {
 
     /**
      * 실제 자료 측정. `FALL_POSE_DATA_DIR`(`Validation/`과 `labels/VL.zip`이 있는 폴더)이 없으면 건너뜁니다.
-     * 기준값과 추론 fps는 config/detection.yaml `common`에서 만든 시험용 감지 값(서버 응답 `detection`과 같은 모양)을 앱과 같은 코드로 읽습니다.
+     * 기준값과 추론 fps는 config/detection.yaml common + `profiles.operation`에서 만든 시험용 감지 값(서버 응답 `detection`과 같은 모양)을 앱과 같은 코드로 읽습니다.
      * 집계만 `app/build/rule-measure/summary.md`에 씁니다.
      * `FALL_MEASURE_CONFIG`에 같은 형식(`{ "detection": { ... } }`)의 JSON 파일을 주면 그 값으로 잽니다(기준값을 바꿔 견줄 때. 저장소의 config/는 그대로).
      */
