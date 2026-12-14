@@ -8,6 +8,7 @@ import { SimulatorError } from "./errors.js";
 import { openDeviceLink, realtimeUrl, type DeviceLink, type SocketFactory, type SocketLike } from "./realtime.js";
 import { isScenarioName, runFallScenario, runHeartbeats, runHeartbeatsForDevices, SCENARIOS, systemClock } from "./scenarios.js";
 import { ACTIVITY_SEED_DEVICES, conflictingOptions, SEED_DEVICES } from "./seed-devices.js";
+import { chooseConfigVersion } from "./config-version.js";
 import { resolveDeviceToken } from "./token.js";
 
 // 감지 앱 없이 이벤트를 보내는 시뮬레이터 명령줄 (이슈 #92, 명세 02 F-OPS-08).
@@ -35,7 +36,7 @@ const USAGE = `사용법:
   --fps <수>             사건 모드 좌표 빈도 (기본 ${DEFAULT_STREAM_FPS})
   --max-seconds <초>     사건 모드가 끝나지 않을 때 멈출 시간 (기본 ${DEFAULT_MAX_SECONDS})
   --no-realtime          WebSocket 없이 낙상 이벤트만 보냄
-  --config-version <값>  이벤트의 설정 버전
+  --config-version <값>  이벤트의 설정 버전. 없으면 서버(GET /devices/{id}/config)에서 받은 값
   --help                 이 도움말`;
 
 /** `infra/local/.env`, `.env.example`에서 필요한 값만 읽습니다. 이미 있는 환경변수가 가장 앞서고, 그다음이 `.env`입니다. */
@@ -168,7 +169,8 @@ async function main(argv: string[]): Promise<number> {
           return { label: device.label, profile: device.profile, api: createApiClient({ baseUrl: apiUrl, deviceId: device.deviceId, token: token.token, fetch: realFetch }) };
         });
     log(`활동 요약 지난 ${hours}시간분을 ${apiUrl}로 보냅니다 (${targets.map((target) => target.label).join("·")}, 토큰은 ${isSingle ? "받은 값 또는 로컬" : "로컬"}에서)`);
-    const result = await runActivityBatches({ clock, log, signal: abort.signal }, targets, { hours, configVersion: values["config-version"] });
+    const { configVersion } = await chooseConfigVersion(targets[0]!.api, values["config-version"], log);
+    const result = await runActivityBatches({ clock, log, signal: abort.signal }, targets, { hours, configVersion });
     log(`끝: 보냄 ${result.sent}개, 실패 ${result.failed}개`);
     return result.failed > 0 ? 1 : 0;
   }
@@ -189,10 +191,11 @@ async function main(argv: string[]): Promise<number> {
       return { label: device.label, api: createApiClient({ baseUrl: apiUrl, deviceId: device.deviceId, token: token.token, fetch: realFetch }) };
     });
     log(`heartbeat를 ${apiUrl}로 보냅니다 (시드 기기 ${SEED_DEVICES.map((device) => device.label).join("·")}, 토큰은 로컬에서 만듦)`);
+    const { configVersion } = await chooseConfigVersion(targets[0]!.api, values["config-version"], log);
     const result = await runHeartbeatsForDevices(
       { clock, log, signal: abort.signal },
       targets,
-      { count: numberOption("count", values.count, 1, 0), intervalSec: numberOption("interval", values.interval, HEARTBEAT_INTERVAL_SEC, 1), configVersion: values["config-version"] },
+      { count: numberOption("count", values.count, 1, 0), intervalSec: numberOption("interval", values.interval, HEARTBEAT_INTERVAL_SEC, 1), configVersion },
     );
     return result.failed > 0 && result.sent === 0 ? 1 : 0;
   }
@@ -207,7 +210,8 @@ async function main(argv: string[]): Promise<number> {
     tokenId: values["token-id"] ?? SIMULATOR_TOKEN_ID,
   });
   const api = createApiClient({ baseUrl: apiUrl, deviceId, token: resolved.token, fetch: realFetch });
-  const configVersion = values["config-version"];
+  // 감지 앱처럼 서버의 지금 설정 버전을 이벤트에 싣습니다(#95). 아니면 낙상이 점수 불일치(119 보류)가 됩니다.
+  const { configVersion } = await chooseConfigVersion(api, values["config-version"], log);
 
   if (command === "heartbeat") {
     log(`heartbeat를 ${apiUrl}로 보냅니다 (기기 ${deviceId}, 토큰 ${resolved.source === "LOCAL_SIGNED" ? "로컬에서 만듦" : "받은 값 사용"})`);

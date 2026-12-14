@@ -7,7 +7,7 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   emergencyAuditPolicyFromConfig,
-  loadAppliedConfigForStartup,
+  loadAppliedConfigForStartupWithAlert,
   opsAlertPolicyFromConfig,
   type PushSender,
 } from "@ai-care/shared";
@@ -21,7 +21,7 @@ import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
 import { createDeviceEventService, type DeviceEventsDeps } from "./devices/device-events.service.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
-import { currentFallConfigResolver } from "./devices/fall-verification.js";
+import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
 import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
 import { createRealtime } from "./realtime/index.js";
@@ -29,11 +29,15 @@ import { createUserTokenVerifier } from "./realtime/user-token.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
-// 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
-// 적용된 프로필 이름은 설정값 조회(#198)가 씁니다.
-const appliedConfig = loadAppliedConfigForStartup(logger);
-const config = appliedConfig.config;
 const database = createDatabase(env.DB_URL);
+// 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
+// 그때 운영 채널(Discord)에도 알립니다. 같은 파일로 다시 켜져도 한 번만 보냅니다(#95 할 일 5).
+// 적용된 프로필 이름은 설정값 조회(#198)가 씁니다.
+const appliedConfig = await loadAppliedConfigForStartupWithAlert({ logger, env: process.env, dedupe: createPgDedupe(database.db.$client) });
+const config = appliedConfig.config;
+// 지금 설정 버전을 보관하고 직전 버전을 읽습니다(#95). 감지 설정 응답과 낙상 점수 재계산이 씁니다.
+const configVersions = await activateDetectionConfig(database.db, appliedConfig);
+logger.info("감지 설정 버전", { configVersion: configVersions.current.configVersion, previousConfigVersion: configVersions.previous?.configVersion ?? null, profile: configVersions.profile });
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
 // 2단계 예약 실패는 119 접수 공통 함수로 넘깁니다(#104). 그 함수는 운영 알림·실시간이 생긴 뒤에 켜므로 자리만 먼저 꽂아 둡니다.
@@ -115,12 +119,12 @@ if (env.AUTH_JWT_SECRET && process.env.S3_BUCKET?.trim()) {
 if (!documentStorage) {
   logger.warn("서명 키나 S3 버킷 설정이 없어 문서 API를 열지 않습니다", { key: "S3_BUCKET" });
 }
-// 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다. 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
+// 감지 이벤트 수신(#100). 점수 재계산은 지금·직전 설정 버전의 값만 씁니다(#95). 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
 const deviceEvents: DeviceEventsDeps = {
   db: database.db,
   outbox: queue.outbox,
   config,
-  resolveFallConfig: currentFallConfigResolver(config),
+  resolveFallConfig: configVersions.resolveFallConfig,
   verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
   sendOpsAlert,
   logger,
@@ -134,6 +138,13 @@ if (mockFallEnabled) {
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
+  // 감지 설정(#95). 기기 토큰 확인에 서명 키가 필요하지만, 키가 없으면 검증 함수가 모든 토큰을 거절하므로 늘 등록합니다(이벤트 수신과 같음).
+  deviceConfig: {
+    db: database.db,
+    verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
+    versions: configVersions,
+    minSupportedAppVersion: config.device.min_supported_app_version,
+  },
   // 로그인·토큰·내 정보(#82). 서명 키가 없으면 열지 않습니다.
   auth: env.AUTH_JWT_SECRET
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
@@ -206,7 +217,7 @@ const app = await buildApp({
   deviceEvents,
   // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
   mockFalls: env.AUTH_JWT_SECRET
-    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), logger }
+    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), configVersion: configVersions.current.configVersion, logger }
     : undefined,
   // 기기 등록 코드(QR)·기기 목록·토큰 폐기(#94). 로그인 서명 키가 있을 때만 엽니다. 폐기하면 그 기기의 열린 실시간 연결을 닫습니다.
   deviceManagement: env.AUTH_JWT_SECRET
