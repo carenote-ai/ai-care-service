@@ -86,6 +86,7 @@
 | PATCH | `/devices/{deviceId}` | AD | F-DEV-01, F-DET-08 | 위치 라벨 수정, 데모 모드 허용 |
 | POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
+| GET | `/devices/{deviceId}/shadow-model` | 기기 | F-DET-02, F-DEV-06 | 섀도 낙상 모델을 받을 presigned URL(유효 5분)과 SHA-256. 3-9 끝의 "섀도 모델 받기"를 봄 (v0.19, 부록 B 323번) |
 | GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번) |
 | PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
 | POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~04, F-DET-06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약. 도움 요청은 대상자 폰의 `POST /help-requests`로 옮김 |
@@ -462,6 +463,32 @@
 
 - 응답에 대상자 이름·주소를 넣지 않습니다.
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
+- **섀도 모델 칸 (v0.19, 부록 B 323번):** `detection.shadow.modelSha256`은 감지 앱이 써야 할 섀도 낙상 모델 파일의 SHA-256(16진수 소문자 64자)입니다. `config/detection.yaml`의 `shadow.model_sha256`을 다른 감지 값과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것이고, 모델이 없으면 `null`입니다. 서버는 이 칸을 늘 싣고(값이 없으면 `null`) 감지 앱은 칸이 없는 응답(이 칸을 주기 전의 서버)을 `null`로 읽습니다. 이 값이 바뀌면 감지 앱이 아래 API로 모델을 받습니다(3장 F-DET-02 "모델 파일").
+
+**섀도 모델 받기 `GET /devices/{deviceId}/shadow-model`** (v0.19, 이슈 #651, 12/14 인프라 결정 #634, 부록 B 323번)
+
+```json
+{
+  "data": {
+    "url": "https://<비공개 버킷 presigned URL, 유효 5분>",
+    "sha256": "<지금 설정의 shadow.model_sha256, 64자>"
+  },
+  "meta": { "serverTime": "2026-12-14T09:00:00+09:00" }
+}
+```
+
+- 인증은 감지 설정 API와 같습니다. 기기 토큰의 서명, 경로의 기기 ID, `devices.token_id`를 확인하고, 폐기된 기기는 거부합니다.
+- 서버는 **지금 설정**의 `shadow.model_sha256`으로 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분)을 만들어 `url`에 싣고, 그 해시를 `sha256`에 싣습니다. 감지 앱은 응답의 `sha256`이 받은 설정의 `modelSha256`과 같을 때만 내려받고, 받은 파일의 해시도 그 값과 같을 때만 바꿉니다. 버킷 이름은 인프라가 #634에서 알려 줄 환경변수에서 읽습니다.
+- 응답 헤더는 `cache-control: no-store`입니다. presigned URL, 버킷 이름, 계정 ID는 로그·이슈·PR에 쓰지 않습니다.
+- 오류:
+
+  | 상태 | 코드 | 언제 |
+  |---|---|---|
+  | 401 | `AUTH_TOKEN_INVALID` | 토큰이 없거나 서명이 틀림, 다른 기기의 토큰, `token_id`가 다름(감지 설정 API와 같음) |
+  | 401 | `DEVICE_TOKEN_REVOKED` | 폐기된 기기 |
+  | 404 | `RESOURCE_NOT_FOUND` `[제안]` | 지금 설정의 `shadow.model_sha256`이 `null`(내려줄 모델이 없음) |
+
+- 서버는 URL을 만들 때 객체가 있는지 보지 않습니다. 객체가 없거나 URL이 만료되면 감지 앱의 내려받기가 실패하고, 감지 앱은 가진 모델을 계속 씁니다(가진 모델이 없으면 점수 `null`). 받기 실패는 규칙 판정과 경보에 영향을 주지 않습니다(3장 F-DET-02).
 
 ### 3-10. LLM 모델 별칭 `GET /settings/llm-models` (v0.19)
 
