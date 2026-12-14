@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     server: { port: 5174, strictPort: true, proxy },
     preview: { port: 4184, strictPort: true, proxy },
-    test: { environment: "jsdom" },
+    // 한 시험 안에서 여러 번 기다리므로 시험 하나의 한도(testTimeout)도 기다림 한도(5초)보다 넉넉히 둡니다(#570).
+    test: { environment: "jsdom", setupFiles: ["./vitest.setup.ts"], testTimeout: 15_000 },
   };
 });

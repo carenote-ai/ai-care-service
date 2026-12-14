@@ -10,13 +10,13 @@ GitHub Actions 워크플로로 **매일 원복·삭제**를 자동으로 돌립�
 
 ## 워크플로
 
-`.github/workflows/`에 둡니다. cron은 UTC입니다. GitHub의 예약 실행은 바쁜 시간에 몇 분~수십 분 늦을 수 있습니다.
+`.github/workflows/`에 둡니다. 예약 시각은 GitHub `schedule`이 아니라 EventBridge Scheduler(Asia/Seoul)가 정하고, Lambda `ai-care-infra-dispatch`가 `workflow_dispatch`로 워크플로를 실행합니다(`infra/terraform/persistent/scheduler.tf`, 12/10). GitHub `schedule`은 12/9 실측에서 8~15시간 늦거나 빠졌습니다.
 
 | 파일 | 트리거 | KST | 하는 일 |
 |---|---|---|---|
-| `infra-up.yml` | `schedule: '30 23 * * 0-4'`, `workflow_dispatch`(수동 원복) | 평일 08:30 | `morning.sh --yes`. 끝나면 결과와 준비 안 된 앱 목록을 Discord로 |
-| `infra-down.yml` | `schedule: '59 14 * * *'`, `workflow_dispatch`(지금 삭제) | 매일 23:59 | 건너뛰기 표시가 없으면 `teardown.sh --yes`. 결과를 Discord로 |
-| `infra-notice.yml` | `schedule: '30 8 * * *'`, `'0 9,11,13 * * *'`, `'30 14 * * *'` | 17:30, 18:00·20:00·22:00, 23:30 | 클러스터가 떠 있을 때만 Discord로 보냄. 17:30 수동 삭제 권유와 18·20·22시 상기는 `infra-down` 실행 링크, 23:30 최종 예고는 `infra-skip` 실행 링크(오늘만 중지)를 붙임(12/9). 23:30은 예약 실행 지연을 감안해 23:59보다 넉넉히 앞에 둠. 예약 `infra-down`은 클러스터가 이미 없으면 아무것도 하지 않음(12/9). 건너뛰기 표시가 있으면 그 사실을 알림 |
+| `infra-up.yml` | 예약 `up-0830-weekd`(`trigger=scheduler`), `workflow_dispatch`(수동 원복) | 평일 08:30 | `morning.sh --yes`. 끝나면 결과와 준비 안 된 앱 목록을 Discord로 |
+| `infra-down.yml` | 예약 `down-2359`(`trigger=scheduler`), `workflow_dispatch`(지금 삭제) | 매일 23:59 | 건너뛰기 표시가 없으면 `teardown.sh --yes`. 결과를 Discord로 |
+| `infra-notice.yml` | 예약 `notice-1730`·`1800`·`2000`·`2200`·`2330`(`kind` 입력) | 17:30, 18:00·20:00·22:00, 23:30 | 클러스터가 떠 있을 때만 Discord로 보냄. 17:30 수동 삭제 권유와 18·20·22시 상기는 `infra-down` 실행 링크, 23:30 최종 예고는 `infra-skip` 실행 링크(오늘만 중지)를 붙임(12/9). 23:30은 예약 실행 지연을 감안해 23:59보다 넉넉히 앞에 둠. 예약 `infra-down`은 클러스터가 이미 없으면 아무것도 하지 않음(12/9). 건너뛰기 표시가 있으면 그 사실을 알림 |
 | `infra-skip.yml` | `workflow_dispatch`(오늘 삭제 건너뛰기, 사유 입력) | 수시 | 클러스터에 태그 `ai-care/skip-teardown=<만료 시각>`(다음 06:00 KST, 예: `2026-12-10T06:00+09:00`)을 붙이고 Discord에 사유와 실행자를 기록 |
 
 - **건너뛰기 표시는 클러스터 태그**에 둡니다. 클러스터와 함께 사라지므로 다음 날 자동으로 풀리고, 따로 지울 저장소가 없습니다. `infra-down`의 **예약 실행**은 지금이 태그의 만료 시각 전일 때만 건너뜁니다. 날짜로 비교하면 23:59 예약이 자정을 넘겨 지연될 때 건너뛰기가 무시되므로 만료 시각으로 비교합니다(12/9). 수동 실행(지금 삭제)은 태그와 상관없이 지웁니다. 낮에 손으로 `terraform plan`을 하면 이 태그가 차이로 보이는데, 무시해도 됩니다.
@@ -104,10 +104,10 @@ infra/terraform/persistent/
 - [x] `iam.tf` 권한 확장 + `terraform test` 통과, 사용자 persistent apply (PR #312, 12/8)
 - [ ] 보안팀 검토
 - [x] 워크플로 4개 + `discord-notify.sh` (PR #317). `discord-notify.sh` 운영 채널 시험 메시지 확인(12/8)
-- [ ] 수동 실행으로 삭제·원복 각 1회 성공, Discord 메시지 확인
+- [x] 수동 실행으로 삭제·원복 각 1회 성공, Discord 메시지 확인 (`infra-down` 12/8 18:38 run 48031523260, `infra-up` 12/9 09:53 run 48200038516. Discord 전송은 `curl -f`라 실패하면 run이 실패함)
 - [ ] `infra-skip` 실행 후 태그·Discord 메시지 확인
-- [ ] 예약 실행 켬, 첫날 17:30·18·20·22시·23:30 알림, 23:59 자동 삭제, 다음 날 08:30 자동 원복 확인
-- [ ] 심사일(12/11) `infra-skip` 후 23:59 예약 삭제가 건너뛰어지는지 확인
+- [x] 예약 실행 켬, 첫날 17:30·18·20·22시·23:30 알림, 23:59 자동 삭제, 다음 날 08:30 자동 원복 확인 (EventBridge 전환 뒤 첫날 12/10: `infra-notice` 17:30·18:00·20:00·22:00·23:30, `infra-down` 23:59 run 48574518770, `infra-up` 12/11 08:30 run 48672960252 모두 성공)
+- [x] ~~심사일(12/11) `infra-skip` 후 23:59 예약 삭제가 건너뛰어지는지 확인~~ 해당 없음: 심사가 12/11 오전에 끝나 밤 삭제를 건너뛸 필요가 없었음. 건너뛰기 동작 자체는 아직 시험하지 않음(위 `infra-skip` 항목)
 
 ## 열린 질문
 
@@ -184,8 +184,8 @@ infra/terraform/persistent/
 ## 완료 조건
 
 - [ ] 이 초안 승인
-- [ ] ECR 푸시 역할 권한 추가 + `terraform test`, 사용자 persistent apply, `ECR_PUSH_ROLE_ARN` 등록
-- [ ] `build.yml` 수동 실행으로 4개 이미지 푸시 확인, 한 서비스만 바꾼 병합에서 그 서비스만 빌드되는지 확인
+- [x] ECR 푸시 역할 권한 추가 + `terraform test`, 사용자 persistent apply, `ECR_PUSH_ROLE_ARN` 등록 (역할 `github_ecr_push`, Actions Variable `ECR_PUSH_ROLE_ARN` 있음, 12/11 확인)
+- [x] `build.yml` 수동 실행으로 4개 이미지 푸시 확인, 한 서비스만 바꾼 병합에서 그 서비스만 빌드되는지 확인 (수동 실행 대신 병합으로 확인: PR #487 병합 run 48723484259에서 4개 모두 빌드, PR #484 병합 run 48504988102에서 `fe`만 빌드, 서비스 변경 없는 PR #467은 빌드 건너뜀)
 - [x] (2-2) 태그 갱신 job 추가(`build.yml`의 `deploy`, 12/9). 서비스별 ArgoCD 앱으로 나눈 뒤라 `hello` 대신 실제 서비스로 시험
 
 ## 열린 질문

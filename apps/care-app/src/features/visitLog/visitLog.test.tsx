@@ -78,6 +78,21 @@ describe("CW-020 안부확인 입력", () => {
     expect(screen.getByRole("radiogroup", { name: "주소가 맞습니까" })).toBeTruthy();
   });
 
+  it("폼 맨 위에 입력 안내가 있고, 카드마다 고정된 단계 표시가 있다(이슈 471)", async () => {
+    await openForm();
+    const guide = screen.getByRole("region", { name: "입력 안내" });
+    expect(within(guide).getByText("(필수)가 붙은 항목은 꼭 입력해 주세요.")).toBeTruthy();
+    expect(within(guide).getByText("확인한 직후, 기억이 생생할 때 기록해 주세요.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "누구를, 언제 확인했나요" })).toBeTruthy();
+    expect(screen.getByText("1 / 기본 정보")).toBeTruthy();
+    // 제공 형태를 고르기 전에는 5단계 카드가 숨지만 메모는 6단계 그대로입니다.
+    expect(screen.queryByText("5 / 추가 확인")).toBeNull();
+    expect(screen.getByText("6 / 선택")).toBeTruthy();
+    pick(/^제공 형태/, "전화");
+    expect(screen.getByRole("heading", { name: "통화 내용을 확인해 주세요" })).toBeTruthy();
+    expect(screen.getByText("5 / 추가 확인")).toBeTruthy();
+  });
+
   it("메모 아래에 개인정보를 적지 않도록 안내하고 300자까지 받는다", async () => {
     await openForm();
     expect(screen.getByText("주민등록번호·전화번호 같은 개인정보를 적지 마세요.")).toBeTruthy();

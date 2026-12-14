@@ -33,6 +33,7 @@ const {
   incidents,
   notifications,
   outboxMessages,
+  pushTokens,
   recipientAssignments,
   recipients,
   users,
@@ -181,6 +182,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       { recipientId: recipient!.id, userId: second.id, alertPriority: 2 },
     ]);
     await db.insert(guardians).values({ recipientId: recipient!.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+    // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
+    await db.insert(pushTokens).values({ userId: guardian.id, fcmToken: `test-token-${randomUUID()}`, platform: "android", isNotificationEnabled: true, isEmergencyChannelEnabled: true });
     const device = async (label: string) => {
       const tokenId = randomUUID();
       const [row] = await db
@@ -940,6 +943,147 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(res.statusCode).toBe(400);
       expect(res.json().error.code).toBe("VALIDATION_FAILED");
       expect(await batchesOf(w.deviceA.id)).toHaveLength(0);
+    });
+  });
+
+  describe("섀도 낙상 모델 점수 저장 (#604, F-DET-02, 부록 B 319번)", () => {
+    const SHADOW = { version: "3f9c0a1b7d2e", score: 0.87 };
+    const withShadow = (event: ReturnType<typeof fallEvent>, shadowModel: unknown) => ({ ...event, payload: { ...event.payload, shadowModel } });
+    const camerasOfEvent = (eventId: string) => db.select().from(incidentDevices).where(eq(incidentDevices.eventId, eventId));
+
+    it("새 사건을 만든 이벤트와 병합된 이벤트 모두 그 감지 이벤트의 incident_devices.shadow_model에 version·score가 그대로 남는다", async () => {
+      const w = await world();
+      const a = withShadow(fallEvent(), SHADOW);
+      const resA = await post(w.deviceA, a);
+      expect(resA.statusCode).toBe(201);
+      expect(resA.json().data.merged).toBe(false);
+      const b = withShadow(fallEvent(), { version: "a1b2c3d4e5f6", score: 0.12 });
+      const resB = await post(w.deviceB, b);
+      expect(resB.json().data).toEqual({ incidentId: resA.json().data.incidentId, merged: true, incidentMode: true });
+
+      expect((await camerasOfEvent(a.eventId)).map((c) => c.shadowModel)).toEqual([SHADOW]);
+      expect((await camerasOfEvent(b.eventId)).map((c) => c.shadowModel)).toEqual([{ version: "a1b2c3d4e5f6", score: 0.12 }]);
+    });
+
+    it("version·score가 null인 값(모델 없음·점수 못 냄)도 그대로 남는다", async () => {
+      const w = await world();
+      const noScore = withShadow(fallEvent(), { version: "3f9c0a1b7d2e", score: null });
+      await post(w.deviceA, noScore);
+      const noModel = withShadow(fallEvent(), { version: null, score: null });
+      await post(w.deviceB, noModel);
+      expect((await camerasOfEvent(noScore.eventId))[0]!.shadowModel).toEqual({ version: "3f9c0a1b7d2e", score: null });
+      expect((await camerasOfEvent(noModel.eventId))[0]!.shadowModel).toEqual({ version: null, score: null });
+    });
+
+    it("형식 밖 키는 저장하지 않고 version·score만 남긴다", async () => {
+      const w = await world();
+      const event = withShadow(fallEvent(), { ...SHADOW, raw: [0.1, 0.2], note: "x" });
+      await post(w.deviceA, event);
+      expect((await camerasOfEvent(event.eventId))[0]!.shadowModel).toEqual(SHADOW);
+    });
+
+    it("보내지 않은 이벤트와 형식이 어긋난 shadowModel은 null로 남고, 이벤트는 400 없이 201로 받는다", async () => {
+      const w = await world();
+      const plain = fallEvent();
+      const resPlain = await post(w.deviceA, plain);
+      expect(resPlain.statusCode).toBe(201);
+      expect((await camerasOfEvent(plain.eventId))[0]!.shadowModel).toBeNull();
+
+      for (const bad of [{ version: "3f9c0a1b7d2e", score: 1.2 }, { score: 0.5 }, { version: "", score: 0.5 }, "0.87", null, 0.87]) {
+        const event = withShadow(fallEvent(), bad);
+        const res = await post(w.deviceB, event);
+        expect(res.statusCode).toBe(201);
+        expect((await camerasOfEvent(event.eventId))[0]!.shadowModel).toBeNull();
+      }
+      expect(opsAlerts.filter((o) => o.kind === "FALL_RECORD_REJECTED")).toEqual([]);
+    });
+
+    it("누움 이벤트는 shadowModel을 실어 보내도 카메라 행이 생기지 않는다(누움 수신은 #174 전까지 503)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const eventId = randomUUID();
+      const res = await post(w.deviceA, {
+        eventId,
+        type: "LYING_DETECTED",
+        occurredAt: event.occurredAt,
+        sentAt: event.sentAt,
+        configVersion: "v-current",
+        payload: { rule: "FLOOR", lyingSince: event.occurredAt, stillSec: 600, clip: event.payload.clip, shadowModel: SHADOW },
+      });
+      expect(res.statusCode).toBe(503);
+      expect(await camerasOfEvent(eventId)).toEqual([]);
+    });
+
+    describe("바뀌지 않음: shadowModel이 있든 없든 판정·사건·체인이 같다", () => {
+      /** 시각·ID처럼 매번 다른 값을 뺀, 비교할 사건 결과 */
+      async function outcome(recipientId: string) {
+        const [incident] = await incidentsOf(recipientId);
+        const notes = await notificationsOf(incident!.id);
+        const out = await outboxOf(incident!.id);
+        const audit = await db.select().from(auditLogs).where(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"));
+        return {
+          incidents: (await incidentsOf(recipientId)).length,
+          incident: {
+            type: incident!.type,
+            status: incident!.status,
+            escalationMode: incident!.escalationMode,
+            currentStep: incident!.currentStep,
+            timerPhase: incident!.timerPhase,
+            timerAfterStepMs: incident!.timerDueAt!.getTime() - incident!.stepEnteredAt!.getTime(),
+            score: incident!.score,
+            features: incident!.features,
+            verification: incident!.verification,
+            lateBySec: incident!.lateBySec,
+          },
+          cameras: (await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, incident!.id))).length,
+          notifications: notes.map((n) => [n.type, n.channel, n.step, n.status, n.title]).sort(),
+          outbox: out.map((o) => [o.queue, o.messageType, o.delaySec]).sort(),
+          mismatch: audit
+            .filter((row) => (row.detail as { incidentId?: string }).incidentId === incident!.id)
+            .map((row) => {
+              const { reasons, recomputedScore, reportedScore } = row.detail as Record<string, unknown>;
+              return { reasons, recomputedScore, reportedScore };
+            }),
+        };
+      }
+
+      /** 같은 이벤트를 두 대상자에게 하나는 shadowModel 없이, 하나는 그 값을 실어 보냅니다. */
+      async function compare(run: (w: World, shadow: (event: ReturnType<typeof fallEvent>) => object) => Promise<void>, shadowModel: unknown) {
+        const plain = await world();
+        await run(plain, (event) => event);
+        const shadowed = await world();
+        await run(shadowed, (event) => withShadow(event, shadowModel));
+        return { plain: await outcome(plain.recipientId), shadowed: await outcome(shadowed.recipientId) };
+      }
+
+      // 규칙 점수와 반대로 가는 섀도 점수(높은 점수 · 낮은 점수)와 형식이 어긋난 값을 모두 넣어 봅니다.
+      for (const shadowModel of [{ version: "3f9c0a1b7d2e", score: 1 }, { version: "3f9c0a1b7d2e", score: 0 }, { version: null, score: null }, "bad"]) {
+        it(`정상 낙상: 사건 생성·의심 점수·서버 확인·1차 알림·타이머가 같다 (shadowModel=${JSON.stringify(shadowModel)})`, async () => {
+          const { plain, shadowed } = await compare(async (w, shadow) => {
+            expect((await post(w.deviceA, shadow(fallEvent()))).statusCode).toBe(201);
+          }, shadowModel);
+          expect(shadowed).toEqual(plain);
+          expect(plain.incident).toMatchObject({ status: "NOTIFYING_1ST", verification: "OK" });
+        });
+
+        it(`서버 재계산이 맞지 않는 낙상: MISMATCH와 재계산 점수가 같다 (shadowModel=${JSON.stringify(shadowModel)})`, async () => {
+          const { plain, shadowed } = await compare(async (w, shadow) => {
+            await post(w.deviceA, shadow(fallEvent({ score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } })));
+          }, shadowModel);
+          expect(shadowed).toEqual(plain);
+          expect(plain.incident.verification).toBe("MISMATCH");
+          expect(plain.mismatch).toHaveLength(1);
+        });
+
+        it(`병합: 두 번째 카메라가 같은 사건에 붙고 알림·아웃박스가 늘지 않는다 (shadowModel=${JSON.stringify(shadowModel)})`, async () => {
+          const { plain, shadowed } = await compare(async (w, shadow) => {
+            await post(w.deviceA, shadow(fallEvent()));
+            expect((await post(w.deviceB, shadow(fallEvent()))).json().data.merged).toBe(true);
+          }, shadowModel);
+          expect(shadowed).toEqual(plain);
+          expect(plain.cameras).toBe(2);
+        });
+      }
     });
   });
 

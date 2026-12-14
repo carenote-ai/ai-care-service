@@ -34,7 +34,7 @@ const CAP_LOCK_KEY = "emergency_call_cap";
 
 export type CallCapConfig = Pick<
   DetectionConfig["alert"],
-  "emergency_call_max_per_day" | "call_hold_wait_min" | "system_call_window_min" | "system_call_max_count"
+  "emergency_call_max_per_day" | "call_hold_wait_min" | "call_hold_unreached_wait_sec" | "system_call_window_min" | "system_call_max_count"
 >;
 
 export interface CallCapGateDeps {
@@ -73,7 +73,25 @@ export async function countSystemCallsInWindow(db: DbExecutor, now: Date, window
   return Number(result.rows[0]?.n ?? 0);
 }
 
-/** 119 보류에 들어감(할 일 5). 바뀐 행이 없으면 null. */
+/**
+ * 사건 이력 `CALL_HOLD`의 `detail`에 이 보류의 1·2차 동시 알림(119 보류 알림) 행 ID 목록을 적는 키(#546, 부록 B 305번).
+ * 보류 알림의 종류(`INCIDENT_STEP`·`step` 2·`ASSIGNEE`)는 일반 2차 알림과 같아, DLQ 처리기가 보류 알림의 발송 실패를 가를 때 이 목록을 봅니다
+ * (보류 중이든 끝난 뒤든 119로 넘기지 않음, 담당자 전원 실패면 재확인을 앞당김). "[위험 지속]" 알림의 `notEligibleAlertNotificationIds`와 같은 방법입니다.
+ */
+export const CALL_HOLD_ALERT_NOTIFICATIONS_KEY = "holdAlertNotificationIds";
+
+/**
+ * 119 보류의 재확인을 `alert.call_hold_unreached_wait_sec` 뒤로 둔 사유(사건 이력 `STEP_CHANGED`의 `reason`, 운영 알림의 사유).
+ * 보류 중 담당자 전원에게 닿지 않아 앞당긴 경우(DLQ 처리기, 부록 B 306번)와 보류 알림을 보낼 담당자가 없는 경우(이 파일, 310번)가 같은 값을 씁니다.
+ */
+export const CALL_HOLD_UNREACHED_REASON = "CALL_HOLD_UNREACHED";
+
+/**
+ * 119 보류에 들어감(할 일 5). 바뀐 행이 없으면 null.
+ * 보류 알림을 보낼 1·2차 담당자가 0명이면 "닿지 않음"으로 보고 마감을 처음부터 `alert.call_hold_unreached_wait_sec` 뒤로 둡니다(부록 B 310번, #566).
+ * 실패할 알림이 없어 DLQ 처리기의 전원 실패 판정(306번)이 일어나지 않으므로, 60초는 보류에 들어간 때부터 셉니다([제안]).
+ * 그 사유는 사건 이력 `STEP_CHANGED`와 운영 알림에 306번과 같은 값(`CALL_HOLD_UNREACHED`)으로 남깁니다.
+ */
 async function enterCallHold(
   ctx: OutboxContext,
   deps: CallCapGateDeps,
@@ -81,7 +99,11 @@ async function enterCallHold(
 ): Promise<(() => Promise<void>) | null> {
   const { incident, reasons, now } = input;
   const reason = reasons[0]!;
-  const dueAt = secondsAfter(now, deps.alert.call_hold_wait_min * 60);
+  const { first, second } = await findAlertAssignees(ctx.tx, incident.recipientId);
+  const alertUserIds = [...new Set([first, second].filter((u): u is string => u !== null))];
+  const isUnreached = alertUserIds.length === 0;
+  const waitSec = isUnreached ? deps.alert.call_hold_unreached_wait_sec : deps.alert.call_hold_wait_min * 60;
+  const dueAt = secondsAfter(now, waitSec);
   const changed = await ctx.tx
     .update(incidents)
     .set({ callHoldReason: reason, timerPhase: "CALL_HOLD", timerDueAt: dueAt })
@@ -90,18 +112,12 @@ async function enterCallHold(
   if (changed.length === 0) {
     return null;
   }
-  await recordIncidentEvent(ctx.tx, {
-    incidentId: incident.id,
-    kind: "CALL_HOLD",
-    detail: { reason, reasons, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min },
-    occurredAt: now,
-  });
   // 1·2차 동시 긴급 알림: `INCIDENT_STEP`, `step` 2, 도착 화면 `ST-020`(G-59, 부록 B 193번). 문구는 #102의 119 보류 템플릿.
-  const { first, second } = await findAlertAssignees(ctx.tx, incident.recipientId);
   const [recipient] = await ctx.tx.select({ name: recipients.name }).from(recipients).where(eq(recipients.id, incident.recipientId)).limit(1);
   const text = renderIncidentNotification("HOLD_119", { recipientName: recipient?.name ?? "", holdWaitMin: deps.alert.call_hold_wait_min });
-  for (const userId of [...new Set([first, second].filter((u): u is string => u !== null))]) {
-    await requestIncidentNotification(ctx, {
+  const holdAlertIds: string[] = [];
+  for (const userId of alertUserIds) {
+    const { notificationId } = await requestIncidentNotification(ctx, {
       incidentId: incident.id,
       userId,
       type: INCIDENT_NOTIFICATION_TYPES.HOLD_119,
@@ -110,11 +126,34 @@ async function enterCallHold(
       ...text,
       traceId: incident.traceId,
     });
+    holdAlertIds.push(notificationId);
   }
-  await enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step: 2, phase: "CALL_HOLD", dueAt, delaySec: deps.alert.call_hold_wait_min * 60 });
-  deps.logger.info("119 보류에 들어감", { traceId: incident.traceId, incidentId: incident.id, reason, reasons });
+  // 보류 알림 행 ID를 이력에 남겨 DLQ 처리기가 이 알림의 발송 실패를 가르게 합니다(#546). 알림을 만든 뒤에 적습니다.
+  await recordIncidentEvent(ctx.tx, {
+    incidentId: incident.id,
+    kind: "CALL_HOLD",
+    detail: { reason, reasons, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min, [CALL_HOLD_ALERT_NOTIFICATIONS_KEY]: holdAlertIds },
+    occurredAt: now,
+  });
+  if (isUnreached) {
+    // DLQ 처리기가 전원 실패로 앞당길 때(306번)와 같은 모양의 이력입니다. 보낸 알림이 없어 실패 수는 0입니다.
+    await recordIncidentEvent(ctx.tx, {
+      incidentId: incident.id,
+      kind: "STEP_CHANGED",
+      detail: { reason: CALL_HOLD_UNREACHED_REASON, step: 2, fromPhase: "CALL_HOLD", toPhase: "CALL_HOLD", waitSec, failedNotificationCount: 0 },
+      occurredAt: now,
+    });
+  }
+  await enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step: 2, phase: "CALL_HOLD", dueAt, delaySec: waitSec });
+  if (isUnreached) {
+    deps.logger.warn("119 보류에 들어감, 보류 알림을 보낼 담당자가 없어 재확인을 앞당김", { traceId: incident.traceId, incidentId: incident.id, reason, reasons, waitSec });
+  } else {
+    deps.logger.info("119 보류에 들어감", { traceId: incident.traceId, incidentId: incident.id, reason, reasons });
+  }
+  // 운영 알림의 사유는 하나라, 담당자 0명이면 앞당긴 사유를 싣습니다. 보류 사유(점수 불일치·하루 상한)는 사건 이력 `CALL_HOLD`에 그대로 있습니다.
+  const opsReason = isUnreached ? CALL_HOLD_UNREACHED_REASON : reason;
   return async () => {
-    await deps.sendOpsAlert({ kind: "CALL_HOLD_ENTERED", subjectId: incident.id, messageType: null, stage: 2, reason, traceId: incident.traceId });
+    await deps.sendOpsAlert({ kind: "CALL_HOLD_ENTERED", subjectId: incident.id, messageType: null, stage: 2, reason: opsReason, traceId: incident.traceId });
     await deps.notifyIncidentUpdated?.({ incidentId: incident.id, recipientId: incident.recipientId, status: "NOTIFYING_2ND", step: 2, isNew: false, updatedAt: now, traceId: incident.traceId });
   };
 }

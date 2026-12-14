@@ -10,6 +10,7 @@ import {
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
 import {
   createCallCapGate,
+  createDlqPhaseRegistry,
   createDlqSweepEscalation,
   createEmergencyCallAdapters,
   createEmergencyPhaseRegistry,
@@ -87,7 +88,7 @@ const sweeper = startEscalationSweep({
   intervalSec: config.alert.sweep_interval_sec,
 });
 
-// 긴급 DLQ 처리(#106, F-ESC-04 DLQ 처리 표). 1차 발송 실패는 2차로, 2차 발송 실패는 119 접수 공통 함수로 넘기고, 처리마다 운영 알림을 한 번 보냅니다.
+// 긴급 DLQ 처리(#106, F-ESC-04 DLQ 처리 표). 1차 발송 실패는 2차로, 2차 발송 실패는 119 접수 공통 함수로 넘기고, 타이머는 처리 함수를 1번 실행하며(#522), 처리마다 운영 알림을 한 번 보냅니다.
 // DLQ 주소(`SQS_EMERGENCY_DLQ_URL`)는 받기·지우기에만 쓰고, 보내는 곳은 긴급 큐뿐입니다(인프라 구성 3.17).
 // 주소가 없으면 상태 확인 서버와 아웃박스 재발송만 켜고 DLQ는 읽지 않습니다(로그로 알림).
 let dlqConsumer: DlqConsumer | null = null;
@@ -104,7 +105,11 @@ if (process.env.SQS_EMERGENCY_DLQ_URL) {
     alert: config.alert,
     logger,
     sendOpsAlert,
-    report119,
+    // 접수 함수가 사건을 바꾼 트랜잭션 안에서 DLQ 처리 결과와 처리 키를 남기도록 콜백을 요청에 넣어 넘깁니다(#522).
+    report119: emergencyCall ? (outbox, request, hooks) => emergencyCall.report(outbox, { ...request, ...hooks }) : null,
+    // DLQ에 온 타이머는 긴급 큐에 다시 넣지 않고 같은 타이머 처리 함수를 여기서 1번 실행합니다(#522, F-ESC-04 `[팀장 결정 12/1]`).
+    // DLQ에 온 타이머는 확인·조치 만료(READ·ACTION)만 실행하고, 그 밖의 다음 동작은 운영에 알린 뒤 위의 주기 점검에 맡깁니다(`createDlqPhaseRegistry`).
+    registry: createDlqPhaseRegistry({ alert: config.alert, logger, sendOpsAlert }),
   });
 } else {
   logger.error("SQS_EMERGENCY_DLQ_URL이 없어 긴급 DLQ를 읽지 않음");

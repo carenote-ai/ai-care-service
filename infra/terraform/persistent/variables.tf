@@ -73,7 +73,7 @@ variable "pdf_original_prefix" {
 }
 
 variable "ops_alert_emails" {
-  description = "운영 알림 메일 수신자(운영팀만). 개인 메일이라 코드에 적지 않고 apply 때 -var로 넘깁니다. 구독 확인 메일을 눌러야 받습니다."
+  description = "운영 알림 메일 수신자(운영팀만). 개인 메일이라 코드에 적지 않고 커밋하지 않는 ops.auto.tfvars에 둡니다(빠지면 apply가 구독을 지움). 구독 확인 메일을 눌러야 받습니다."
   type        = list(string)
   default     = []
 }

@@ -48,6 +48,8 @@ export const OPS_ALERT_CATALOG = {
   BACKUP_CODE_LOGIN: subjectOf("백업 코드 로그인", "ACCOUNT", "계정 번호"),
   AUDIT_EMERGENCY_RECORD: incident("감사 로그 비상 기록"),
   CONFIG_INVALID: noSubject("설정값 이상"),
+  // [제안] 저장된 LLM 모델 별칭이 허용 목록에 없어 처음 값으로 부름(F-ADM-04, 부록 B 287번). 중복 방지 키의 작업·별칭 칸을 채우는 방법은 #417이 정합니다.
+  LLM_MODEL_FALLBACK: noSubject("LLM 모델 별칭을 처음 값으로 대체"),
 } as const satisfies Record<string, OpsAlertCatalogEntry>;
 
 export type OpsAlertKind = keyof typeof OPS_ALERT_CATALOG;

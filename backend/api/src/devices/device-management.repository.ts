@@ -176,3 +176,31 @@ export async function revokeDevice(db: DbExecutor, deviceId: string): Promise<{ 
     .returning({ id: devices.id, recipientId: devices.recipientId, revokedAt: devices.revokedAt });
   return row ? { id: row.id, recipientId: row.recipientId, revokedAt: row.revokedAt as Date } : null;
 }
+
+/**
+ * 등록 코드 교환(#96)으로 기기 행을 만듭니다. 상태는 `ACTIVE`이고, 토큰은 저장하지 않고 식별자(`token_id`)만 둡니다.
+ * FCM 토큰은 `CHECK_STATE`를 보낼 곳이라 저장하지만 어느 응답·로그에도 싣지 않습니다.
+ */
+export async function insertRegisteredDevice(
+  db: DbExecutor,
+  values: { recipientId: string; location: CameraLocation; label: string; tokenId: string; appVersion: string; fcmToken: string | null },
+): Promise<{ id: string; location: CameraLocation; label: string; createdAt: Date }> {
+  const [row] = await db
+    .insert(devices)
+    .values({ ...values, status: "ACTIVE" })
+    .returning({ id: devices.id, location: devices.location, label: devices.label, createdAt: devices.createdAt });
+  if (!row) {
+    throw new Error("기기 행을 만들지 못했습니다.");
+  }
+  return row;
+}
+
+/** 등록 응답에 한 번 싣는 대상자 이름과 읍·면·동까지의 주소. 상세 주소(`address_detail_enc`)는 읽지 않습니다. */
+export async function findRecipientForRegistration(db: DbExecutor, recipientId: string): Promise<{ name: string; addressRegion: string } | null> {
+  const [row] = await db
+    .select({ name: recipients.name, addressRegion: recipients.addressRegion })
+    .from(recipients)
+    .where(and(eq(recipients.id, recipientId), isNull(recipients.deletedAt)))
+    .limit(1);
+  return row ?? null;
+}

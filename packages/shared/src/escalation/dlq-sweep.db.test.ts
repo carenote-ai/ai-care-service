@@ -5,7 +5,7 @@ import { createAuditLog } from "../audit/log.js";
 import { createFieldCipher } from "../crypto/field-cipher.js";
 import { createAuditStore } from "../db/audit-store.js";
 import * as schema from "../db/schema/index.js";
-import { createEmergencyCall, emergencyCallPolicyFromConfig, type EmergencyCallResult } from "../emergency-call/report.js";
+import { createEmergencyCall, emergencyCallPolicyFromConfig, type EmergencyCallRequest, type EmergencyCallResult } from "../emergency-call/report.js";
 import { FakeMock119Transport } from "../emergency-call/webhook.js";
 import { requestIncidentNotification } from "../incident/incident-notification.js";
 import { renderIncidentNotification } from "../incident/notification-templates.js";
@@ -247,7 +247,7 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기의 주기 점검 (#107 할 일 5·6
       const incident = await recheckDueWorld();
       const escalate = createDlqSweepEscalation({ db: env.db, outbox: env.outbox, report119: null, sendOpsAlert: sendOpsAlert(), logger });
 
-      await escalate({ id: incident.id, traceId: incident.traceId });
+      await escalate({ id: incident.id, traceId: incident.traceId }, "NO_RESPONSE");
 
       expect(await callsOf(incident.id)).toHaveLength(0);
       expect(sendFailureAlerts(incident.id)).toHaveLength(0);
@@ -263,8 +263,32 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기의 주기 점검 (#107 할 일 5·6
           sendOpsAlert: sendOpsAlert(),
           logger,
         });
-        await escalate({ id: incident.id, traceId: incident.traceId });
+        await escalate({ id: incident.id, traceId: incident.traceId }, "NO_RESPONSE");
       }
+      expect(sendFailureAlerts(incident.id)).toHaveLength(0);
+    });
+  });
+
+  describe("재확인 처리기가 처음부터 발송 실패로 넘길 때(부록 B 307·316번)", () => {
+    it("알림 발송 여부를 다시 보지 않고 PUSH_FAILED로 접수하며, 긴급 워커와 같이 운영 알림은 보내지 않는다", async () => {
+      const incident = await recheckDueWorld();
+      // 1·2차 알림이 발송된 사건이어도 처리기가 준 사유를 그대로 씁니다.
+      await env.db.update(notifications).set({ status: "SENT" }).where(eq(notifications.incidentId, incident.id));
+      const requests: EmergencyCallRequest[] = [];
+      const escalate = createDlqSweepEscalation({
+        db: env.db,
+        outbox: env.outbox,
+        report119: async (_outbox, request): Promise<EmergencyCallResult> => {
+          requests.push(request);
+          return { kind: "ACCEPTED", incidentId: incident.id, acceptNo: null, attempts: 1 };
+        },
+        sendOpsAlert: sendOpsAlert(),
+        logger,
+      });
+
+      await escalate({ id: incident.id, traceId: incident.traceId }, "PUSH_FAILED");
+
+      expect(requests).toEqual([{ incidentId: incident.id, trigger: "PUSH_FAILED" }]);
       expect(sendFailureAlerts(incident.id)).toHaveLength(0);
     });
   });
