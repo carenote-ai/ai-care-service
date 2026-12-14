@@ -232,10 +232,36 @@
 |---|---|
 | `LYING_DETECTED` | `rule`(`FLOOR`·`NON_BEDROOM`·`DAYTIME`·`SLEEP_BEDROOM`·`AFTER_RECOVERY`), `lyingSince`, `stillSec`, `clip`(판정 직전 10초 좌표, 낙상과 같은 형식) |
 | `HEARTBEAT` | `batteryPct`, `isCharging`, `temperatureC`, `appVersion`, `actualFps`, `isCameraOk`, `isWsConnected`, `lastMotionAt`, `isTooDark`, `deviceTime`, `pendingEventCount`(못 보낸 기록 수), `fcmToken`(FCM 토큰이 바뀐 때만. v0.14 `[제안]`, 부록 B 134번) |
+| `SHADOW_FALL_RECORD` | 기록 전용. `exceededAt`(모델 점수가 기준을 넘은 때의 감지 폰 시각), `shadowModel`(`version` 문자열, `score` 0~1. 둘 다 `null` 없음). 아래 "기록 전용 메시지". v0.19 `[제안]`, 보안 확인 전 (부록 B 320번) |
 | `ACTIVITY_BATCH` | `hourStart`, `buckets`(1분 단위 60개: `standingSec`, `sittingSec`, `lyingSec`, `absentSec`, `activityIndex`), `cancelledFallCandidates` |
 
 - `LYING_DETECTED`의 `clip`, 새 `rule` 값, `HEARTBEAT`의 `pendingEventCount`는 `[팀장 결정 12/3]` (확인 5·9, 13·45번)
 - `HELP_REQUESTED` 이벤트는 없앴습니다. 도움 요청은 대상자 폰이 `POST /help-requests`로 보냅니다(F-DET-05). `[팀장 결정 12/3]` (확인 7)
+
+**기록 전용 메시지 `SHADOW_FALL_RECORD` (v0.19 `[제안]`, 보안 확인 전, 부록 B 320번):** 규칙이 낙상 후보를 내지 않았는데 섀도 모델 점수가 기준(0.58) 이상일 때 감지 앱이 같은 경로로 보냅니다(F-DET-02). 사건을 만들지 않습니다.
+
+```json
+{
+  "eventId": "2c7e8b1a-5d3f-4a90-b6e2-9f41c0d8a377",
+  "type": "SHADOW_FALL_RECORD",
+  "occurredAt": "2026-12-14T03:12:08+09:00",
+  "sentAt": "2026-12-14T03:12:09+09:00",
+  "configVersion": "2026-12-01.1",
+  "payload": {
+    "exceededAt": "2026-12-14T03:12:08+09:00",
+    "shadowModel": { "version": "3f9c0a1b7d2e", "score": 0.71 }
+  }
+}
+```
+
+응답 `201` `{ "data": { "recorded": true }, "meta": { "serverTime": "…" } }`. 같은 `eventId`를 다시 보내면 `200`과 처음 응답을 그대로 줍니다.
+
+- 실리는 것은 점수(`shadowModel.score`), 시각(`exceededAt`. `occurredAt`도 같은 때), 모델 버전(`shadowModel.version`)과 공통 봉투(`eventId`, `sentAt`, `configVersion`)뿐입니다. **좌표 클립(`clip`), 특징값(`features`), 의심 점수(`score`)는 싣지 않습니다**(개인정보·전송량). 실려 와도 서버는 읽지도 저장하지도 않고 버립니다(contracts가 파싱할 때 버림). 점수 없는 메시지, 모델 버전이 없는 메시지, 점수가 0~1 밖인 메시지는 400 `VALIDATION_FAILED`입니다.
+- 시각의 구분은 다른 감지 이벤트와 같습니다. `exceededAt`은 감지 폰의 자기 시각이고, 서버는 `sentAt`과의 차이로 늦음을 세며, 서버가 받은 시각을 따로 기록합니다. 서버 시각으로 앞서도 거부하지 않습니다.
+- 서버 검사 `[제안]`: 기기 토큰 유효·기기 `ACTIVE`(아니면 401), 형식(400), 같은 이벤트 ID(200). 발생한 지 24시간이 넘으면 409 `EVENT_TOO_OLD`로 받지 않습니다(보안 이벤트는 남기지 않음. 사건이 없는 기록용 값이라 받지 않아도 잃는 낙상 기록이 없고, 기기 시계 오류 같은 흔한 경우가 보안 이벤트를 채우지 않게 하기 위해서). 대상자가 `ACTIVE`가 아니면 409 `RECIPIENT_NOT_ACTIVE`로 받지 않습니다(다른 감지 이벤트와 같음). 감지 앱은 400·409를 받은 기록은 다시 보내지 않습니다(F-DET-03).
+- 서버가 하지 않는 것: **사건을 만들지 않고, 기존 사건에 합치지 않고, 알림·체인·119·`incident_devices`에 쓰지 않고, 서버 재계산(`verification`)을 하지 않습니다.** 저장만 합니다(7장 4-3 `shadow_fall_records`, 7장 6 보존 30일).
+- **서버 엔드포인트 `[제안]`:** 지금의 `POST /devices/{deviceId}/events`에 새 `type`으로 받습니다(감지 앱이 기기 토큰, 재시도 규칙을 그대로 씀). 따로 경로를 두지 않습니다. 서버의 같은 경로 코드(`device-events`)가 새 형식을 받아 저장하는 구현은 따로 이슈입니다. 그 전에는 서버가 이 형식을 읽고 `503 SERVICE_NOT_READY`로 돌려보내므로, 감지 앱(#596)은 서버가 받기 전에 이 메시지를 보내지 않습니다.
+- 보내는 간격 제한(같은 기기 300초, 하루 20건, 한국 시간 0시 기준), 기준값과 설정 키는 3장 F-DET-02입니다. `[제안]`
 
 ### 3-2. 조치 기록 `POST /incidents/{incidentId}/actions`
 
