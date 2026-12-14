@@ -93,7 +93,7 @@ class DT040RunningActivity : ComponentActivity() {
     private fun updateSkeletonReceiving() {
         if (isScreenShown && isSkeletonOn) {
             if (!skeletonPreview.isAttached) {
-                // 첫 값이 오기 전(설정을 받기 전이면 계속)에는 빈 검은 화면 대신 기다리는 중임을 보입니다.
+                // 첫 값이 오기 전(설정을 받기 전, 카메라가 아직 프레임을 주지 않거나 열지 못함)에는 빈 검은 화면 대신 기다리는 중임을 보입니다.
                 skeletonInfo.setText(R.string.skeleton_waiting)
                 skeletonPreview.attach { skeletonPanel.post(drawLatestSkeleton) }
             }
