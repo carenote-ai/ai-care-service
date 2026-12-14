@@ -228,9 +228,9 @@
 }
 .mock-person-name {
   color: var(--cn-fg-strong);
-  font-size: 1.8rem;
+  font-size: 1.6rem;
   font-weight: 600;
-  line-height: 2.6rem;
+  line-height: 2.4rem;
 }
 .mock-person-name small {
   margin-left: 0.8rem;
