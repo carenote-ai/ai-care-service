@@ -10,8 +10,8 @@ data class SkeletonSnapshot(
     val frame: PoseFrame,
     /** 판정이 다수결로 확정한 자세. 판정하지 않은 프레임이면 null */
     val posture: Posture?,
-    /** 최근 1초 동안 실제로 추론한 프레임 수 */
-    val inferenceFps: Int,
+    /** 최근 1초 동안 실제로 추론한 프레임 수. 붙인 뒤 첫 1초가 차기 전에는 낮게 세어지므로 null(측정 중) */
+    val inferenceFps: Int?,
 ) {
     val isPersonDetected: Boolean get() = frame.landmarks.isNotEmpty()
 }
@@ -30,12 +30,17 @@ class SkeletonPreview(fpsWindowMs: Long) {
     @Volatile
     private var onAvailable: (() -> Unit)? = null
 
+    /** 붙일 때 켜고, 분석 스레드가 다음 프레임에서 fps 측정을 처음부터 시작합니다([FpsMeter]는 분석 스레드에서만 만짐). */
+    @Volatile
+    private var isFpsResetPending = false
+
     val isAttached: Boolean get() = onAvailable != null
 
     /** 화면 스레드에서 부릅니다. [onAvailable]은 분석 스레드에서 불리므로 화면 스레드로 넘겨서 [take]를 부르게 합니다. */
     fun attach(onAvailable: () -> Unit) {
         latest.set(null)
         isNotifyPending.set(false)
+        isFpsResetPending = true
         this.onAvailable = onAvailable
     }
 
@@ -49,6 +54,10 @@ class SkeletonPreview(fpsWindowMs: Long) {
     /** 분석 스레드에서 판정을 마친 뒤 부릅니다. 화면이 없으면 바로 false를 돌려줍니다. */
     fun offer(frame: PoseFrame, posture: Posture?, uptimeMs: Long): Boolean {
         val notify = onAvailable ?: return false
+        if (isFpsResetPending) {
+            isFpsResetPending = false
+            fps.reset()
+        }
         latest.set(SkeletonSnapshot(frame, posture, fps.add(uptimeMs)))
         if (isNotifyPending.compareAndSet(false, true)) notify()
         return true
@@ -61,13 +70,23 @@ class SkeletonPreview(fpsWindowMs: Long) {
     }
 }
 
-/** 최근 [windowMs] 안에 들어온 프레임 수. 한 스레드(분석 스레드)에서만 씁니다. */
+/**
+ * 최근 [windowMs] 안에 들어온 프레임 수. 한 스레드(분석 스레드)에서만 씁니다.
+ * 처음(또는 [reset] 뒤) 첫 프레임부터 [windowMs]가 지나기 전에는 창이 덜 차 낮게 세어지므로 null을 돌려줍니다.
+ */
 class FpsMeter(private val windowMs: Long) {
     private val times = ArrayDeque<Long>()
+    private var startedAtMs: Long? = null
 
-    fun add(atMs: Long): Int {
+    fun reset() {
+        times.clear()
+        startedAtMs = null
+    }
+
+    fun add(atMs: Long): Int? {
+        val started = startedAtMs ?: atMs.also { startedAtMs = it }
         times.addLast(atMs)
         while (times.first() <= atMs - windowMs) times.removeFirst()
-        return times.size
+        return if (atMs - started >= windowMs) times.size else null
     }
 }

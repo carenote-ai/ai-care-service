@@ -70,7 +70,10 @@
     <string name="menu_skeleton_on">스켈레톤 보기 켜기</string>
     <string name="menu_skeleton_off">스켈레톤 보기 끄기</string>
     <!-- 스켈레톤 보기의 작은 글씨: 사람 감지 여부, 실제 추론 fps, 현재 자세 -->
-    <string name="skeleton_info">%1$s · 추론 %2$d fps · 자세: %3$s</string>
+    <string name="skeleton_info">%1$s · 추론 %2$s · 자세: %3$s</string>
+    <string name="skeleton_fps">%1$d fps</string>
+    <string name="skeleton_fps_measuring">fps 측정 중</string>
+    <string name="skeleton_waiting">감지 설정을 받는 중입니다. 설정을 받으면 관절이 보입니다.</string>
     <string name="skeleton_person_detected">사람 감지됨</string>
     <string name="skeleton_person_none">사람 없음</string>
     <string name="skeleton_posture_standing">서 있음</string>

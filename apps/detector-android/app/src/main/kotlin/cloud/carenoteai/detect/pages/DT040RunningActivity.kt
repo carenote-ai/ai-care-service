@@ -92,7 +92,11 @@ class DT040RunningActivity : ComponentActivity() {
     /** 화면이 보이고 스켈레톤 보기가 켜져 있을 때만 감지 서비스의 값을 받고, 아니면 떼고 그리던 것을 지웁니다. */
     private fun updateSkeletonReceiving() {
         if (isScreenShown && isSkeletonOn) {
-            if (!skeletonPreview.isAttached) skeletonPreview.attach { skeletonPanel.post(drawLatestSkeleton) }
+            if (!skeletonPreview.isAttached) {
+                // 첫 값이 오기 전(설정을 받기 전이면 계속)에는 빈 검은 화면 대신 기다리는 중임을 보입니다.
+                skeletonInfo.setText(R.string.skeleton_waiting)
+                skeletonPreview.attach { skeletonPanel.post(drawLatestSkeleton) }
+            }
             return
         }
         skeletonPreview.detach()
@@ -113,7 +117,8 @@ class DT040RunningActivity : ComponentActivity() {
                 Posture.UNKNOWN, null -> R.string.skeleton_posture_unknown
             },
         )
-        skeletonInfo.text = getString(R.string.skeleton_info, person, snapshot.inferenceFps, posture)
+        val fps = snapshot.inferenceFps?.let { getString(R.string.skeleton_fps, it) } ?: getString(R.string.skeleton_fps_measuring)
+        skeletonInfo.text = getString(R.string.skeleton_info, person, fps, posture)
     }
 
     /** 적용된 설정이 있으면 바로, 없으면 저장한 설정이 있는지 화면 스레드 밖에서 읽어 보인 뒤 표시합니다. */

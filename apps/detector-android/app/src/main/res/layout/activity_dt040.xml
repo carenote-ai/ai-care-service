@@ -14,18 +14,8 @@
         android:textColor="@color/running_text"
         android:textSize="@dimen/running_text" />
 
-    <!-- 수집 안내 (05장 DT-040 2번) -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:gravity="center"
-        android:padding="@dimen/screen_padding"
-        android:text="@string/dt040_collection_notice"
-        android:textColor="@color/running_text"
-        android:textSize="@dimen/body_text" />
-
-    <!-- 스켈레톤 보기(숨은 메뉴에서 켬, 이슈 #661): 검은 배경 위 관절 선만. 카메라 영상은 그리지 않음 -->
+    <!-- 스켈레톤 보기(숨은 메뉴에서 켬, 이슈 #661): 검은 배경 위 관절 선만. 카메라 영상은 그리지 않음.
+         수집 안내보다 앞에 두어, 켠 동안에도 수집 안내가 패널 위에 보이게 함 -->
     <FrameLayout
         android:id="@+id/skeleton_panel"
         android:layout_width="match_parent"
@@ -47,6 +37,17 @@
             android:textColor="@color/running_text"
             android:textSize="@dimen/small_text" />
     </FrameLayout>
+
+    <!-- 수집 안내 (05장 DT-040 2번) -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:gravity="center"
+        android:padding="@dimen/screen_padding"
+        android:text="@string/dt040_collection_notice"
+        android:textColor="@color/running_text"
+        android:textSize="@dimen/body_text" />
 
     <!-- 숨은 메뉴: 오른쪽 위 구석을 길게 누르면 열림. 보이지 않게 둠 (05장 DT-040) -->
     <View
