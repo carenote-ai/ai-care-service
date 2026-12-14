@@ -214,9 +214,9 @@ export function Sheet({ button, onCancel, onConfirm }) {
   // 닫히는 움직임이 끝난 뒤에 창을 없앱니다. 움직임을 줄인 설정이면 바로 닫습니다.
   const close = (after) => {
     if (closing) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return after();
+    if (globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) return after();
     setClosing(true);
-    setTimeout(after, SHEET_OUT_MS);
+    globalThis.setTimeout(after, SHEET_OUT_MS);
   };
   return h(
     "div",
