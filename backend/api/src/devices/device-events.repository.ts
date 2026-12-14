@@ -102,6 +102,10 @@ export async function insertIncident(db: DbExecutor, values: IncidentInsert): Pr
   return row;
 }
 
+/** `incident_devices.shadow_model`에 두는 값: 섀도 낙상 모델의 `version`·`score`만(7장 4-4, 부록 B 319번). 기록용입니다. */
+export type ShadowModelValue = NonNullable<(typeof incidentDevices.$inferInsert)["shadowModel"]>;
+
+/** 감지한 카메라 한 줄. `shadowModel`은 그 감지 이벤트의 섀도 모델 결과이고, 없으면 null입니다. */
 export async function insertIncidentDevice(db: DbExecutor, values: typeof incidentDevices.$inferInsert): Promise<void> {
   await db.insert(incidentDevices).values(values);
 }
