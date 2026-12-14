@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>시안: 보호자 보고서 목록 (GD-030)</title>
+    <!--
+      보호자 보고서 목록(GD-030) 시안입니다. 개발 서버에서 엽니다: http://localhost:5174/design/gd-030-reports.html
+      - 기준: 명세 05장 GD-030, F-RPT-09. 보호자 하단 탭 "보고서"의 첫 화면입니다. 지금 구현에는 이 화면이 없습니다.
+      - 모양은 사건 화면 시안과 같은 파일을 씁니다: mock-incident.css, mock-parts.css. 하단 탭은 @ai-care/ui의 TabBar입니다.
+      - 줄 내용(명세): 날짜, 종류(일일·사건), 한 줄 요약, 새 글 표시. 줄을 누르면 보고서 보기 시안(gd-031-report.html)으로 갑니다.
+      - 맨 위 "시안 상태" 줄로 상태를 바꿉니다(실제 화면에 없음). 보고서 있음 / 어르신 2명 / 보고서 없음
+      - 값은 예시 데이터입니다.
+      - 명세가 정하지 않은 것(화면 아래 "시안 메모"에도 적음):
+        1) 달별로 묶는 것, 연결된 어르신이 여러 명일 때 어르신을 고르는 칩과 줄의 이름 표시
+        2) 보고서가 없을 때의 문구
+        3) 한 번에 몇 건씩 불러오는지(시안은 "더 보기" 버튼만 둠)
+    -->
+    <style>
+      /* 이 화면에만 있는 것. 나머지 모양은 mock-incident.css */
+      .mock-bar.root {
+        padding-left: var(--krds-padding-6);
+      }
+      /* 어르신 고르기: 사건 목록의 필터 칩과 같은 규칙(회색 면, 고른 것은 테두리) */
+      .mock-filters {
+        display: flex;
+        gap: 0.6rem;
+        padding: 0 var(--krds-padding-6) 1.2rem;
+      }
+      .mock-filters button {
+        min-height: 3.2rem;
+        padding: 0 1.4rem;
+        border: 0.15rem solid transparent;
+        border-radius: var(--krds-radius-max);
+        background: var(--cn-page-gray);
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        cursor: pointer;
+      }
+      .mock-filters button[aria-pressed="true"] {
+        border-color: color-mix(in srgb, var(--cn-fg-subtle) 45%, var(--cn-track));
+        background: var(--cn-track);
+        color: var(--cn-fg-strong);
+        font-weight: 600;
+      }
+      .mock-group {
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+      }
+      .mock-group-title {
+        margin: 0;
+        padding: 0 0.4rem;
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 600;
+        line-height: 2.2rem;
+      }
+      .mock-card.list {
+        gap: 0;
+        padding: 0 1.6rem;
+      }
+      .mock-card.list > a {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        padding: 1.4rem 0;
+        border-bottom: var(--cn-line) solid var(--cn-divider);
+        color: inherit;
+        text-decoration: none;
+      }
+      .mock-card.list > a:last-child {
+        border-bottom: 0;
+      }
+      .mock-row-head {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+      .mock-row-head .mock-chip {
+        margin-left: 0;
+      }
+      .mock-row-date {
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 600;
+        line-height: 2.2rem;
+      }
+      .mock-row-who {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+      }
+      /* 새 글 표시: 작은 초록 점 + "새 글"(색만으로 알리지 않음) */
+      .mock-new {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin-left: auto;
+        color: var(--cn-fg-primary);
+        font-size: 1.2rem;
+        font-weight: 600;
+      }
+      .mock-new::before {
+        content: "";
+        width: 0.8rem;
+        height: 0.8rem;
+        border-radius: 50%;
+        background: var(--cn-primary);
+      }
+      .mock-row-sum {
+        display: -webkit-box;
+        overflow: hidden;
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        word-break: keep-all;
+      }
+      a.read .mock-row-date {
+        font-weight: 500;
+      }
+      a.read .mock-row-sum {
+        color: var(--cn-fg-subtle);
+      }
+      .mock-more {
+        min-height: var(--krds-size-height-7);
+        border: 0;
+        border-radius: 1.2rem;
+        background: var(--cn-track);
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .mock-empty {
+        margin: 0;
+        padding: 4.8rem 1.6rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+        text-align: center;
+      }
+      .mock-empty b {
+        display: block;
+        margin-bottom: 0.4rem;
+        color: var(--cn-fg-strong);
+        font-size: 1.6rem;
+        font-weight: 600;
+      }
+      .mock-nav {
+        position: fixed;
+        left: 50%;
+        bottom: 0;
+        z-index: 30;
+        width: 100%;
+        max-width: var(--cn-frame-width);
+        transform: translateX(-50%);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        background: var(--cn-surface);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import "@ai-care/ui/styles.css";
+      import "@ai-care/ui/phone.css";
+      import { TabBar } from "@ai-care/ui";
+      import { createElement as h, useLayoutEffect, useRef, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import "./mock-parts.js";
+      import "./mock-incident.css";
+
+      const TABS = [
+        { key: "home", label: "홈", icon: "bread-home" },
+        { key: "reports", label: "보고서", icon: "file" },
+        { key: "notifications", label: "알림", icon: "tooltip" },
+        { key: "my", label: "내 정보", icon: "my" },
+      ];
+      // 날짜순(최신이 위). kind: 일일·사건 / fresh: 아직 안 읽음
+      const REPORTS = [
+        { month: "12월", items: [
+          { id: 1, date: "12월 14일 (월)", kind: "사건", who: "홍○○", fresh: true, sum: "오후 2시 32분 거실에서 낙상이 의심되어 담당자가 방문했습니다. 다친 곳은 없었습니다." },
+          { id: 2, date: "12월 13일 (일)", kind: "일일", who: "홍○○", fresh: true, sum: "평소와 비슷하게 지내셨습니다. 오전 활동이 조금 줄었습니다." },
+          { id: 3, date: "12월 12일 (토)", kind: "일일", who: "김○○", sum: "식사와 수면이 규칙적이었습니다. 안부확인을 마쳤습니다." },
+          { id: 4, date: "12월 11일 (금)", kind: "일일", who: "홍○○", sum: "낮 동안 거실에서 주로 지내셨습니다. 특이 사항이 없습니다." },
+        ] },
+        { month: "11월", items: [
+          { id: 5, date: "11월 30일 (월)", kind: "일일", who: "홍○○", sum: "저녁 활동이 평소보다 많았습니다. 안부확인을 마쳤습니다." },
+          { id: 6, date: "11월 29일 (일)", kind: "일일", who: "김○○", sum: "평소와 비슷하게 지내셨습니다." },
+        ] },
+      ];
+      const STATES = {
+        one: { label: "보고서 있음", elders: ["홍○○"] },
+        two: { label: "어르신 2명", elders: ["홍○○", "김○○"] },
+        none: { label: "보고서 없음", elders: ["홍○○"], empty: true },
+      };
+
+      function Mockup() {
+        const [key, setKey] = useState("one");
+        const [who, setWho] = useState("전체");
+        const bar = useRef(null);
+        const state = STATES[key];
+        useLayoutEffect(() => {
+          const sync = () => document.documentElement.style.setProperty("--mock-controls-h", `${bar.current?.offsetHeight ?? 0}px`);
+          sync();
+          addEventListener("resize", sync);
+          return () => removeEventListener("resize", sync);
+        }, []);
+        const many = state.elders.length > 1;
+        const groups = state.empty
+          ? []
+          : REPORTS.map((g) => ({ ...g, items: g.items.filter((r) => state.elders.includes(r.who) && (who === "전체" || r.who === who)) })).filter((g) => g.items.length);
+
+        return h(
+          "div",
+          null,
+          h("div", { className: "mock-controls", ref: bar }, "시안 상태", Object.entries(STATES).map(([k, s]) => h("button", { key: k, type: "button", "aria-pressed": key === k, onClick: () => (setKey(k), setWho("전체")) }, s.label))),
+          h(
+            "div",
+            { className: "mock-screen" },
+            h(
+              "header",
+              { className: "mock-top" },
+              h("div", { className: "mock-bar root" }, h("h1", null, "보고서")),
+              many
+                ? h("div", { className: "mock-filters", role: "group", "aria-label": "어르신" }, ["전체", ...state.elders].map((name) => h("button", { key: name, type: "button", "aria-pressed": who === name, onClick: () => setWho(name) }, name === "전체" ? name : `${name} 님`)))
+                : null,
+            ),
+            h(
+              "main",
+              { className: "mock-body" },
+              groups.map((group) =>
+                h(
+                  "section",
+                  { key: group.month, className: "mock-group", "aria-label": group.month },
+                  h("h2", { className: "mock-group-title" }, group.month),
+                  h(
+                    "div",
+                    { className: "mock-card list" },
+                    group.items.map((r) =>
+                      h(
+                        "a",
+                        { key: r.id, className: r.fresh ? undefined : "read", href: `./gd-031-report.html#${r.kind === "사건" ? "incident" : "daily"}`, "aria-label": `${r.date} ${r.kind} 보고서${r.fresh ? " 새 글" : ""}` },
+                        h(
+                          "div",
+                          { className: "mock-row-head" },
+                          h("span", { className: "mock-row-date" }, r.date),
+                          h("span", { className: "mock-chip" }, r.kind),
+                          many ? h("span", { className: "mock-row-who" }, `${r.who} 님`) : null,
+                          r.fresh ? h("span", { className: "mock-new" }, "새 글") : null,
+                        ),
+                        h("span", { className: "mock-row-sum" }, r.sum),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              groups.length ? h("button", { type: "button", className: "mock-more" }, "더 보기") : h("p", { className: "mock-empty" }, h("b", null, "아직 받은 보고서가 없습니다"), "보고서가 전달되면 알림으로 알려 드립니다."),
+              h(
+                "ul",
+                { className: "mock-notes" },
+                h("li", null, "명세대로: 전달받은 보고서를 날짜순으로. 줄에 날짜, 종류(일일·사건), 한 줄 요약, 새 글 표시."),
+                h("li", null, "명세에 없음: 달별로 묶은 것, 어르신이 여러 명일 때 고르는 칩과 줄의 이름, 보고서가 없을 때의 문구, \"더 보기\"로 몇 건씩 불러오는지."),
+                h("li", null, "색: 종류 배지는 회색. 사건 보고서도 빨강을 쓰지 않음(지난 일이라 급하지 않음). 초록은 새 글 표시에만."),
+              ),
+            ),
+            h("div", { className: "mock-nav" }, h(TabBar, { items: TABS, current: "reports", onSelect: () => {} })),
+          ),
+        );
+      }
+
+      createRoot(document.getElementById("root")).render(h(Mockup));
+    </script>
+  </body>
+</html>

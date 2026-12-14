@@ -93,7 +93,7 @@ function limb(key, a, ra, b, rb) {
  * 좌표 떨림 다듬기(앞뒤 프레임 평균, 신뢰도 낮은 점 처리 등)는 화면 표시에만 씁니다(12/14 사용자 결정).
  * 낙상 판정과 서버의 점수 재계산은 원본 좌표를 그대로 씁니다.
  */
-function Figure({ pose = "side" }) {
+export function Figure({ pose = "side" }) {
   const p = POSES[pose];
   const neck = mid(p.shoulderL, p.shoulderR);
   const pelvis = mid(p.hipL, p.hipR);
