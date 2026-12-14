@@ -38,6 +38,9 @@ class SingleThreadEventScheduler : EventScheduler {
  * - 낙상·누움 기록([cloud.carenoteai.detect.api.DeviceEventType.isRetained])은 먼저 암호화 보관함에 쌓고 바로 보냅니다.
  *   받거나(2xx) 다시 보내도 받지 않을 응답(400 `VALIDATION_FAILED`, 409 `RECIPIENT_NOT_ACTIVE`·`EVENT_TOO_OLD`)이면 지웁니다.
  * - 연결 실패·5xx·그 밖의 401은 [RetryBackoff] 간격(1초 → 2초 → 4초 … 60초)으로 다시 보냅니다. 감지는 계속합니다.
+ *   서버에 닿았는데 실패한 기록(5xx 등)은 남겨 두고 다음 기록을 보냅니다. 한 기록 때문에 새 낙상이 막히지 않게 하기 위해서입니다.
+ *   서버에 닿지 못하면(연결 실패) 뒤 기록도 닿지 못하므로 거기서 멈춥니다.
+ * - 보관함에 쓰지 못하면(Keystore·디스크 오류) [Listener.onStoreFailed]를 부르고 그 기록을 한 번 바로 보냅니다.
  * - 401 `DEVICE_TOKEN_REVOKED`면 보관함을 지우고 멈춘 뒤 [Listener.onTokenRevoked]를 부릅니다(G-54). 감지를 멈추는 일은 부른 쪽이 합니다.
  * - 쌓지 않는 종류(섀도 기록 전용 메시지 등)는 한 번만 보내고 결과와 관계없이 버립니다(F-DET-02). 감지를 멈추거나 늦추지 않습니다.
  */
@@ -56,6 +59,9 @@ class EventSender(
         /** 다시 보내지 않고 지운 기록. 오류 코드만 남깁니다. */
         fun onRejected(event: PendingEvent, result: EventSendResult.Rejected)
 
+        /** 보관함에 쓰지 못함. 그 기록은 한 번만 보내고 실패하면 다시 보내지 못합니다. 예외 종류만 남깁니다. */
+        fun onStoreFailed(event: PendingEvent, error: Exception)
+
         /** 401 `DEVICE_TOKEN_REVOKED`. 보관함은 이미 비웠습니다. */
         fun onTokenRevoked()
     }
@@ -67,12 +73,29 @@ class EventSender(
     /** 이벤트를 넘깁니다. 낙상·누움 기록은 보관함에 쌓은 뒤 쌓인 것을 오래된 것부터 보냅니다. */
     fun submit(event: PendingEvent) = scheduler.execute {
         if (isStopped) return@execute
-        if (event.type.isRetained) {
-            outbox.add(event, clock())
-            flushNow()
-        } else {
+        if (!event.type.isRetained) {
             sendOnce(event)
+            return@execute
         }
+        val isStored = try {
+            outbox.add(event, credentials()?.deviceId, clock())
+            true
+        } catch (e: java.io.IOException) {
+            listener.onStoreFailed(event, e)
+            false
+        } catch (e: java.security.GeneralSecurityException) {
+            listener.onStoreFailed(event, e)
+            false
+        } catch (e: RuntimeException) {
+            // Keystore가 ProviderException 등 실행 예외로 실패하는 경우
+            listener.onStoreFailed(event, e)
+            false
+        }
+        if (!isStored) {
+            sendUnstored(event)
+            if (isStopped) return@execute
+        }
+        flushNow()
     }
 
     /** 보관함에 남은 기록을 보냅니다. 서비스가 다시 켜졌을 때 부릅니다. */
@@ -87,11 +110,11 @@ class EventSender(
         if (isStopped) return
         // 등록 정보가 없으면 보낼 수 없습니다. 기록은 보관함에 남기고 다음 확정·재시작 때 다시 봅니다.
         val current = credentials() ?: return
-        for (event in outbox.pending(clock())) {
+        var hasFailure = false
+        for (event in outbox.pending(clock(), current.deviceId)) {
             when (val result = transport.send(current, event.withSentAt(clock()))) {
                 is EventSendResult.Accepted -> {
                     outbox.remove(event.eventId)
-                    failures = 0
                     listener.onAccepted(event, result)
                 }
                 is EventSendResult.Rejected -> {
@@ -103,11 +126,27 @@ class EventSender(
                     return
                 }
                 is EventSendResult.RetryLater -> {
-                    failures++
-                    scheduleRetry()
-                    return
+                    hasFailure = true
+                    if (result.status == null) break
                 }
             }
+        }
+        if (hasFailure) {
+            failures++
+            scheduleRetry()
+        } else {
+            failures = 0
+        }
+    }
+
+    /** 보관함에 쓰지 못한 기록을 한 번 보냅니다. 폐기 응답이면 멈추고, 그 밖의 결과는 알리기만 합니다. */
+    private fun sendUnstored(event: PendingEvent) {
+        val current = credentials() ?: return
+        when (val result = transport.send(current, event.withSentAt(clock()))) {
+            is EventSendResult.Accepted -> listener.onAccepted(event, result)
+            is EventSendResult.Rejected -> listener.onRejected(event, result)
+            EventSendResult.TokenRevoked -> revoke()
+            is EventSendResult.RetryLater -> Unit
         }
     }
 

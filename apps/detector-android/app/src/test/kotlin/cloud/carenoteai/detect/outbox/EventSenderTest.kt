@@ -40,6 +40,11 @@ private class RecordingListener : EventSender.Listener {
     val accepted = mutableListOf<EventSendResult.Accepted>()
     val rejected = mutableListOf<EventSendResult.Rejected>()
     var revokedCount = 0
+    val storeFailures = mutableListOf<Exception>()
+
+    override fun onStoreFailed(event: PendingEvent, error: Exception) {
+        storeFailures += error
+    }
 
     override fun onAccepted(event: PendingEvent, result: EventSendResult.Accepted) {
         accepted += result
@@ -102,8 +107,10 @@ class EventSenderTest {
         server?.stop()
     }
 
-    private fun sender(transport: DeviceEventTransport, credentials: DeviceCredentials?) =
-        EventSender(outbox, transport, { credentials }, { now }, scheduler, listener)
+    private fun sender(transport: DeviceEventTransport, credentials: DeviceCredentials?, box: EventOutbox = outbox) =
+        EventSender(box, transport, { credentials }, { now }, scheduler, listener)
+
+    private val creds = DeviceCredentials("http://x", "d", "t")
 
     @Test
     fun `서버를 끈 채 확정한 낙상은 서버가 켜지면 같은 이벤트 ID로 한 번 들어가 사건이 1건 생긴다`() {
@@ -177,7 +184,7 @@ class EventSenderTest {
             DeviceEventApi.classify(401, """{"error":{"code":"DEVICE_TOKEN_REVOKED"}}""")
         }, DeviceCredentials("http://x", "d", "t"))
         // 앞서 밀린 기록 3건
-        repeat(3) { outbox.add(fallEvent(now + it), now + it) }
+        repeat(3) { outbox.add(fallEvent(now + it), "d", now + it) }
         sender.submit(fallEvent(now + 10L))
         assertEquals(1, listener.revokedCount)
         assertEquals(1, sends.size)
@@ -198,7 +205,7 @@ class EventSenderTest {
             ),
         )
         val old = fallEvent(now)
-        outbox.add(old, now)
+        outbox.add(old, "d", now)
         val sender = sender({ _, _ -> responses.removeFirst() }, DeviceCredentials("http://x", "d", "t"))
         sender.submit(fallEvent(now + 1L))
         assertEquals(listOf(EventSendResult.Rejected(409, "EVENT_TOO_OLD")), listener.rejected)
@@ -229,5 +236,82 @@ class EventSenderTest {
         assertEquals(0, outbox.count())
         assertEquals(0, listener.revokedCount)
         assertTrue(!scheduler.hasScheduled())
+    }
+
+    @Test
+    fun `보관함에 쓰지 못해도 그 낙상을 한 번 바로 보내고 알린다`() {
+        val broken = EventOutbox(dir, object : Sealer {
+            override fun seal(plain: ByteArray): ByteArray = throw java.security.KeyStoreException("키 없음")
+
+            override fun open(sealed: ByteArray): ByteArray = throw java.security.KeyStoreException("키 없음")
+        })
+        val sent = mutableListOf<String>()
+        val sender = sender({ _, body ->
+            sent += JSONObject(body).getString("eventId")
+            EventSendResult.Accepted("i-1", true)
+        }, creds, broken)
+        val event = fallEvent(now)
+        sender.submit(event)
+        assertEquals(listOf(event.eventId), sent)
+        assertEquals(1, listener.storeFailures.size)
+        assertEquals(listOf(EventSendResult.Accepted("i-1", true)), listener.accepted)
+    }
+
+    @Test
+    fun `서버에 닿았는데 실패한 기록이 있어도 새 낙상은 보낸다`() {
+        val stuck = fallEvent(now)
+        outbox.add(stuck, "d", now)
+        val fresh = fallEvent(now + 1L)
+        val sender = sender({ _, body ->
+            if (JSONObject(body).getString("eventId") == stuck.eventId) EventSendResult.RetryLater(503) else EventSendResult.Accepted("i-2", true)
+        }, creds)
+        sender.submit(fresh)
+        assertEquals(listOf(EventSendResult.Accepted("i-2", true)), listener.accepted)
+        assertEquals(listOf(stuck.eventId), outbox.pending(now, "d").map { it.eventId })
+        assertEquals(listOf(1_000L), scheduler.delays)
+    }
+
+    @Test
+    fun `서버에 닿지 못하면 뒤 기록은 보내지 않고 멈춘다`() {
+        var sends = 0
+        repeat(2) { outbox.add(fallEvent(now + it), "d", now + it) }
+        val sender = sender({ _, _ ->
+            sends++
+            EventSendResult.RetryLater(null)
+        }, creds)
+        sender.flush()
+        assertEquals(1, sends)
+        assertEquals(2, outbox.count())
+    }
+
+    @Test
+    fun `실패 없이 끝나면 재전송 간격을 처음으로 되돌린다`() {
+        val responses = ArrayDeque(
+            listOf<EventSendResult>(
+                EventSendResult.RetryLater(503),
+                EventSendResult.RetryLater(503),
+                EventSendResult.Rejected(400, "VALIDATION_FAILED"),
+                EventSendResult.RetryLater(503),
+            ),
+        )
+        val sender = sender({ _, _ -> responses.removeFirst() }, creds)
+        sender.submit(fallEvent(now))
+        scheduler.runNext()
+        scheduler.runNext()
+        sender.submit(fallEvent(now + 1L))
+        assertEquals(listOf(1_000L, 2_000L, 1_000L), scheduler.delays)
+    }
+
+    @Test
+    fun `다른 등록으로 쌓인 기록은 보내지 않는다`() {
+        outbox.add(fallEvent(now), "old-device", now)
+        var sends = 0
+        val sender = sender({ _, _ ->
+            sends++
+            EventSendResult.Accepted("i-3", true)
+        }, creds)
+        sender.flush()
+        assertEquals(0, sends)
+        assertEquals(0, outbox.count())
     }
 }

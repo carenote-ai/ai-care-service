@@ -164,6 +164,10 @@ class DetectionService : LifecycleService() {
             Log.w(TAG, "서버가 받지 않은 기록을 지움: ${result.status} ${result.code}")
         }
 
+        override fun onStoreFailed(event: PendingEvent, error: Exception) {
+            Log.w(TAG, "보관함에 쓰지 못해 한 번만 보냄: ${error.javaClass.simpleName}")
+        }
+
         override fun onTokenRevoked() {
             Handler(Looper.getMainLooper()).post(::stopForRevokedToken)
         }

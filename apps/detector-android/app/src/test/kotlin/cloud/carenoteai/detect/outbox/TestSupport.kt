@@ -30,6 +30,7 @@ fun sampleFall(): FallDetection {
 }
 
 const val EPOCH_OFFSET_MS = 1_781_000_000_000L
+const val DEVICE_ID = "50000000-0000-4000-8000-000000000001"
 const val CONFIG_VERSION = "build-0123456789ab"
 
 fun fallEvent(nowEpochMs: Long): PendingEvent = PendingEvent.fallDetected(sampleFall(), CONFIG_VERSION, EPOCH_OFFSET_MS, nowEpochMs)
