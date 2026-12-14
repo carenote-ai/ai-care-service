@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>시안: PDF 올리기 (CW-030)</title>
+    <title>시안: PDF 업로드 (CW-030)</title>
     <!--
       PDF 업로드(CW-030) 개편 시안입니다. 개발 서버에서 엽니다: http://localhost:5174/design/cw-030-upload.html
       - 기준: 명세 05장 CW-030, 4장 F-VLOG-03. 올린 뒤 읽기가 끝나면 추출 결과 확인(cw-020-form.html#review)으로 갑니다.
@@ -13,6 +13,7 @@
       - 값은 예시 데이터이고 진행 표시는 시안에서만 움직입니다.
       - 명세가 정하지 않은 것(화면 아래 "시안 메모"에도 적음):
         1) 읽는 데 걸리는 시간 안내 문구, 진행 표시의 모양(시안은 끝을 모르는 움직이는 막대)
+        3) 명세는 버튼을 "올리기", 홈의 빠른 버튼을 "PDF 올리기"로 적음. 시안은 화면 제목·상자·버튼을 "업로드"로 맞춤
         2) 오류가 났을 때 "다른 파일 고르기"와 "직접 입력"을 함께 보여 주는 것(명세는 추출 실패에만 직접 입력을 적음)
     -->
     <style>
@@ -217,7 +218,7 @@
           h(
             "div",
             { className: "mock-screen" },
-            h("header", { className: "mock-top" }, h("div", { className: "mock-bar" }, h("a", { className: "mock-back", href: "./cw-040-list.html", "aria-label": "뒤로" }, h(BackIcon)), h("h1", null, "PDF 올리기"))),
+            h("header", { className: "mock-top" }, h("div", { className: "mock-bar" }, h("a", { className: "mock-back", href: "./cw-040-list.html", "aria-label": "뒤로" }, h(BackIcon)), h("h1", null, "PDF 업로드"))),
             h(
               "main",
               { className: "mock-body" },
@@ -255,6 +256,7 @@
                 h("li", null, "명세대로: 대상자 선택, 파일 선택(PDF만, 5MB·10쪽 이하 안내), \"올리기\". 올린 뒤 \"내용을 읽는 중입니다\" 진행 표시, 끝나면 추출 결과 확인으로 가는 버튼, 화면을 떠나도 끝나면 푸시."),
                 h("li", null, "명세대로: 오류 문구 네 가지(형식·크기, 암호가 걸린 PDF, 글자를 읽을 수 없는 PDF, 자동 추출 실패 → 직접 입력)."),
                 h("li", null, "명세가 정하지 않음: 진행 표시의 모양(시안은 끝을 모르는 움직이는 막대), 오류 아래의 해결 안내 한 줄, 스캔본 오류에도 \"직접 입력\"을 보여 주는 것."),
+                h("li", null, "명세와 다르게 쓴 말: 명세는 버튼 \"올리기\", 홈의 빠른 버튼 \"PDF 올리기\". 시안은 화면 제목·상자·버튼을 \"업로드\"로 맞춤(명세의 화면 이름은 \"PDF 업로드\"). 확정하면 명세와 홈 버튼 문구도 맞춰야 함."),
                 h("li", null, "색: 빨강은 오류 문구와 문제가 된 파일의 테두리에만. 초록은 진행 막대와 누르는 버튼에만."),
               ),
             ),
@@ -273,7 +275,7 @@
                           h("button", { key: "a", type: "button", className: "mock-act gray", onClick: () => setKey("empty") }, "다른 파일 고르기"),
                           h("a", { key: "b", className: "mock-act go", href: "./cw-020-form.html", style: { display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" } }, "직접 입력"),
                         ]
-                      : h("button", { type: "button", className: "mock-act go", disabled: !state.file || Boolean(state.error), onClick: () => setKey("reading") }, "올리기"),
+                      : h("button", { type: "button", className: "mock-act go", disabled: !state.file || Boolean(state.error), onClick: () => setKey("reading") }, "업로드"),
               ),
             ),
           ),
