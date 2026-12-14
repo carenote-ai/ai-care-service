@@ -57,6 +57,7 @@ class DT030InstallCheckActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_dt030)
+        fitSystemBars(isDarkBackground = false)
         previewView = findViewById(R.id.preview)
         overlay = findViewById(R.id.skeleton_overlay)
         completeButton = findViewById(R.id.button_complete)
