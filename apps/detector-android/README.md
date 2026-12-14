@@ -12,7 +12,7 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-- 처음 빌드할 때 MediaPipe 자세 모델(`pose_landmarker_lite.task`)을 받아 해시를 확인한 뒤 `assets`에 넣습니다. 모델은 저장소에 올리지 않습니다.
+- 처음 빌드할 때 MediaPipe 자세 모델(`pose_landmarker_full.task`, float16)을 받아 해시를 확인한 뒤 `assets`에 넣습니다. 모델은 저장소에 올리지 않습니다.
 - `NoHardcodedNumbersTest`는 앱 코드에 숫자 상수가 없는지 봅니다(02 F-DEV-06). 0·1이 아닌 숫자는 설정으로 옮기거나, 설정값이 아닌 계산이면 그 줄에 `// 숫자 허용: 이유`를 적습니다.
 
 ## 개발 중 설치 화면 확인

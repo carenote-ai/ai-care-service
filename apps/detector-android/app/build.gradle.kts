@@ -126,9 +126,9 @@ val generateTestDetectionConfig = tasks.register<GenerateTestDetectionConfig>("g
 }
 
 val downloadPoseModel = tasks.register<DownloadPoseModel>("downloadPoseModel") {
-    url.set("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task")
-    sha256.set("59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a")
-    fileName.set("pose_landmarker_lite.task")
+    url.set("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task")
+    sha256.set("5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1")
+    fileName.set("pose_landmarker_full.task")
     outputDir.set(layout.buildDirectory.dir("generated/detector/model-assets"))
 }
 

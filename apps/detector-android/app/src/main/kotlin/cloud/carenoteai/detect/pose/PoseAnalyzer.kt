@@ -85,7 +85,7 @@ class PoseAnalyzer(
 
     companion object {
         /** 빌드 때 받아 assets에 넣는 모델(app/build.gradle.kts의 downloadPoseModel) */
-        const val MODEL_ASSET = "pose_landmarker_lite.task"
+        const val MODEL_ASSET = "pose_landmarker_full.task"
         private const val TAG = "PoseAnalyzer"
     }
 }
