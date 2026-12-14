@@ -1,0 +1,705 @@
+/*
+ * 사건 화면 시안이 같이 쓰는 모양(사건 대응 st-020-response.html, 사건 기록 st-031-record.html).
+ * 여기를 고치면 두 시안이 함께 바뀝니다. 앱 빌드에는 들어가지 않습니다.
+ * 상태 색·남은 시간 고리·펼침 칩·시안 메모는 mock-parts.css에 있습니다.
+ */
+
+/* 시안 전용 0: 상태 바꿔 보기 줄(실제 화면에 없음) */
+.mock-controls {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--krds-gap-2);
+  padding: var(--krds-padding-3);
+  background: var(--cn-track);
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.mock-controls button {
+  padding: var(--krds-padding-1) var(--krds-padding-4);
+  border: var(--cn-line) solid var(--cn-border);
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-surface);
+  color: var(--cn-fg);
+  font-size: var(--cn-fs-meta);
+  cursor: pointer;
+}
+.mock-controls button[aria-pressed="true"] {
+  background: var(--cn-fg-strong);
+  border-color: var(--cn-fg-strong);
+  color: var(--cn-fg-on-fill);
+}
+.mock-screen button:focus:not(:focus-visible),
+.mock-screen a:focus:not(:focus-visible),
+.mock-screen summary:focus:not(:focus-visible),
+.mock-controls button:focus:not(:focus-visible),
+.mock-sheet button:focus:not(:focus-visible) {
+  outline: 0;
+  box-shadow: none;
+}
+
+/* 상태 색(mock-tone-*), 남은 시간 고리(CountRing), 펼침 칩(mock-acc)은 mock-parts.css·mock-parts.js에 있습니다(긴급 알림 창 시안과 같이 씀) */
+
+/* 시안 전용 1: 화면 틀. 화면 폭(--cn-frame-width)으로 가운데, 회색 바탕 + 흰 카드 */
+.mock-screen {
+  max-width: var(--cn-frame-width);
+  min-height: 100vh;
+  margin: 0 auto;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg);
+}
+.mock-top {
+  position: sticky;
+  top: var(--mock-controls-h, 0px);
+  z-index: 20;
+  background: var(--cn-surface);
+}
+.mock-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--krds-size-height-8);
+  padding: 0 var(--krds-padding-6) 0 var(--krds-padding-2);
+}
+.mock-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.4rem;
+  height: 4.4rem;
+  border: 0;
+  background: transparent;
+  color: var(--cn-fg-strong);
+  cursor: pointer;
+}
+.mock-back svg {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+.mock-bar h1 {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.mock-chip {
+  margin-left: 0.4rem;
+  padding: 0 0.8rem;
+  border-radius: 0.6rem;
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.2rem;
+  font-weight: 500;
+  line-height: 2.2rem;
+  white-space: nowrap;
+}
+.mock-chip.tone {
+  background: var(--tone-soft);
+  color: var(--tone-lite);
+}
+.mock-others {
+  margin-left: auto;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: var(--krds-radius-max);
+  background: var(--mock-red);
+  color: var(--cn-fg-on-fill);
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+  cursor: pointer;
+}
+
+/* 시안 전용 2: 남은 시간 줄. 고리 안에 숫자, 옆에 문구(긴급 알림 창의 고리와 같은 모양) */
+.mock-timer {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 0.4rem var(--krds-padding-6) 1.4rem;
+}
+.mock-timer-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mock-timer-label {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.mock-timer-main {
+  color: var(--cn-fg-strong);
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.mock-timer-main b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mock-timer-sub {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.mock-timer .mock-small-btn {
+  margin-left: auto;
+}
+.mock-small-btn {
+  flex: none;
+  min-height: 3.6rem;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--tone, var(--cn-track));
+  color: var(--cn-fg-on-fill);
+  font-size: 1.4rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mock-small-btn.gray {
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-weight: 500;
+}
+
+/* 시안 전용 3: 상태 띠. 옅은 바탕 + 진한 글자(넓은 원색 면을 쓰지 않음) */
+.mock-band {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.2rem var(--krds-padding-6);
+  background: var(--tone-soft);
+  color: var(--tone-lite);
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 2.2rem;
+}
+.mock-band span {
+  flex: 1;
+}
+
+.mock-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6rem;
+  padding: 2rem var(--krds-padding-6) calc(10rem + env(safe-area-inset-bottom, 0px));
+}
+.mock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  padding: 1.6rem;
+  border-radius: var(--cn-card-radius);
+  background: var(--cn-surface);
+  box-shadow: var(--mock-card-shadow);
+}
+/* 카드 제목은 한 가지: 16px / 600 / 진한 글자(의심 점수, 보호자, 타임라인이 같이 씀. 펼침 제목 .mock-acc-title도 같은 값) */
+.mock-card h2 {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+
+/* 시안 전용 4: 대상자 요약 */
+.mock-person {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+}
+.mock-person-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mock-person-name {
+  color: var(--cn-fg-strong);
+  font-size: 1.8rem;
+  font-weight: 600;
+  line-height: 2.6rem;
+}
+.mock-person-name small {
+  margin-left: 0.8rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+  font-weight: 400;
+}
+.mock-person-sub {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.mock-call {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.4rem;
+  height: 4.4rem;
+  border-radius: 50%;
+  background: var(--cn-primary);
+  color: var(--cn-fg-on-fill);
+}
+.mock-call svg {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+.mock-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border-top: var(--cn-line) solid var(--cn-divider);
+}
+.mock-facts > div {
+  display: flex;
+  gap: 1.2rem;
+  padding: 1rem 0;
+  border-bottom: var(--cn-line) solid var(--cn-divider);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+.mock-facts > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.mock-facts dt {
+  flex: none;
+  width: 5.2rem;
+  color: var(--cn-fg-subtle);
+}
+.mock-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--cn-fg-strong);
+}
+.mock-facts dd small {
+  margin-left: 0.6rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+}
+.mock-tracking {
+  margin-left: 0.6rem;
+  padding: 0 0.6rem;
+  border-radius: 0.6rem;
+  background: #e6f7ef;
+  color: var(--cn-fg-primary);
+  font-size: 1.2rem;
+  font-weight: 500;
+  line-height: 2rem;
+  white-space: nowrap;
+}
+
+/* 시안 전용 5: 직전 10초 재생 자리(스켈레톤). 어두운 면은 영상 자리에만 씁니다 */
+.mock-tabs {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.3rem;
+  border-radius: 1rem;
+  background: var(--cn-track);
+}
+.mock-tabs button {
+  flex: 1;
+  min-height: 3.2rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: transparent;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mock-tabs button[aria-selected="true"] {
+  background: var(--cn-surface);
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+.mock-player {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 10;
+  border-radius: 1.2rem;
+  background: #1f2329;
+  color: rgb(255 255 255 / 0.85);
+  overflow: hidden;
+}
+.mock-player svg.figure {
+  width: 78%;
+  height: auto;
+  margin-bottom: 1.6rem;
+}
+/* 직전 10초 그림: 사람 모양 그림자(옅은 흰색 한 덩어리) + 옅은 뼈대 선. 값은 재생기로 그대로 옮깁니다 */
+.mock-figure-body {
+  fill: #fff;
+  opacity: 0.3;
+}
+.mock-figure-floor {
+  fill: #000;
+  opacity: 0.28;
+}
+.mock-figure-bones path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 0.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.45;
+}
+.mock-figure-bones circle {
+  fill: #fff;
+  opacity: 0.6;
+}
+.mock-player-tag {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  padding: 0 0.8rem;
+  border-radius: 0.6rem;
+  background: rgb(255 255 255 / 0.16);
+  font-size: 1.2rem;
+  line-height: 2.2rem;
+}
+.mock-player-ctl {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.2rem;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.5));
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.mock-player-ctl button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.2rem;
+  height: 3.2rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+  cursor: pointer;
+}
+.mock-player-ctl button svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.mock-player-track {
+  flex: 1;
+  height: 0.4rem;
+  border-radius: var(--krds-radius-max);
+  background: rgb(255 255 255 / 0.25);
+  overflow: hidden;
+}
+.mock-player-track span {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 1s linear;
+}
+.mock-player-live {
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 1.3rem;
+  text-align: center;
+}
+.mock-cams {
+  display: flex;
+  gap: 0.6rem;
+}
+.mock-cams button {
+  min-height: 3.2rem;
+  padding: 0 1.2rem;
+  border: var(--cn-line) solid var(--cn-divider);
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-surface);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+.mock-cams button[aria-pressed="true"] {
+  border-color: var(--cn-fg-strong);
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+
+/* 시안 전용 6: 의심 점수. 점수 크게 + 막대, 근거는 한 줄 따로, 측정값은 펼침 칩 */
+.mock-score-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.2rem;
+}
+.mock-score-num {
+  color: var(--tone-lite);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.mock-score-num small {
+  margin-left: 0.4rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+/* 측정값 3칸 */
+.mock-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.8rem;
+  margin-bottom: 0;
+}
+.mock-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1rem 1.2rem;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+}
+.mock-stats dt {
+  color: var(--cn-fg-subtle);
+  font-size: 1.2rem;
+  line-height: 1.8rem;
+}
+.mock-stats dd {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 2.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.mock-times dt {
+  width: 6.8rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mock-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+.mock-line span {
+  color: var(--cn-fg);
+}
+
+/* 시안 전용 7: 고르는 칩(결과 분류, 종료 수단) */
+.mock-picks {
+  display: flex;
+  gap: 0.6rem;
+}
+.mock-picks button {
+  flex: 1;
+  min-height: 4rem;
+  border: var(--cn-line) solid var(--cn-divider);
+  border-radius: 1rem;
+  background: var(--cn-surface);
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+/* 고른 칩: 주 색 옅은 바탕 + 주 색 테두리(검정 채움은 화면에서 혼자 튀어 뺌) */
+.mock-picks button[aria-pressed="true"] {
+  border-color: var(--cn-primary);
+  background: #e6f7ef;
+  color: var(--cn-fg-primary);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 var(--cn-line) var(--cn-primary);
+}
+
+/* 시안 전용 8: 조치 버튼(하단 고정). 세 개를 한 줄에 */
+.mock-actions {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 30;
+  width: 100%;
+  max-width: var(--cn-frame-width);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1.2rem var(--krds-padding-6) calc(1.2rem + env(safe-area-inset-bottom, 0px));
+  border-top: var(--cn-line) solid var(--cn-divider);
+  background: var(--cn-surface);
+}
+.mock-actions-note {
+  margin: 0;
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  line-height: 2rem;
+  text-align: center;
+}
+.mock-actions-note b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+.mock-actions-row {
+  display: flex;
+  gap: 0.8rem;
+}
+.mock-act {
+  flex: 1;
+  min-height: var(--krds-size-height-7);
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 1.2rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* 확인 창의 "확인"만 넓게. 조치 버튼 세 개는 같은 폭입니다(크기로 한 조치를 권하지 않음) */
+.mock-act.wide {
+  flex: 1.6;
+}
+.mock-act.go {
+  background: var(--cn-primary);
+  color: var(--cn-fg-on-fill);
+}
+.mock-act.gray {
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-weight: 500;
+}
+.mock-act.red {
+  background: var(--mock-red);
+  color: var(--cn-fg-on-fill);
+}
+.mock-act:disabled {
+  background: var(--cn-track);
+  color: var(--cn-fg-subtle);
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 시안 전용 9: 조치 확인(ST-021). 아래에서 올라오는 창 */
+.mock-sheet-back {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.4);
+  animation: mock-fade 240ms ease-out both;
+}
+.mock-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6rem;
+  width: 100%;
+  max-width: var(--cn-frame-width);
+  padding: 2.4rem var(--krds-padding-6) calc(1.6rem + env(safe-area-inset-bottom, 0px));
+  border-radius: 2rem 2rem 0 0;
+  background: var(--cn-surface);
+  animation: mock-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* 닫힐 때: 창은 아래로 내려가며 옅어지고, 뒤 어둠도 같이 걷힙니다(SHEET_OUT_MS와 같은 시간) */
+.mock-sheet-back.closing {
+  animation: mock-fade-out 260ms ease-in both;
+  pointer-events: none;
+}
+.mock-sheet-back.closing .mock-sheet {
+  animation: mock-sink 260ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes mock-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes mock-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* 열릴 때: 화면 맨 아래 밖에서 위로 올라옵니다 */
+@keyframes mock-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes mock-sink {
+  to {
+    transform: translateY(60%);
+    opacity: 0;
+  }
+}
+.mock-sheet-name {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 2.8rem;
+  font-weight: 600;
+  line-height: 3.6rem;
+  text-align: center;
+}
+.mock-sheet-act {
+  margin: -0.8rem 0 0;
+  color: var(--tone-lite, var(--cn-fg));
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+  text-align: center;
+}
+.mock-sheet-detail {
+  margin: -0.8rem 0 0;
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+  text-align: center;
+}
+.mock-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.mock-field > span {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.mock-field textarea {
+  min-height: 7.2rem;
+  padding: 1.2rem;
+  border: var(--cn-line) solid var(--cn-divider);
+  border-radius: 1.2rem;
+  background: var(--cn-surface);
+  color: var(--cn-fg-strong);
+  font: inherit;
+  font-size: 1.6rem;
+  line-height: 2.4rem;
+  resize: none;
+}
+
+/* 시안 메모(실제 화면에 없음) */
+/* 시안 메모(.mock-notes)의 모양은 mock-parts.css에 있습니다 */
+
+@media (prefers-reduced-motion: reduce) {
+  .mock-sheet-back,
+  .mock-sheet {
+    animation: none;
+  }
+  .mock-player-track span {
+    transition: none;
+  }
+}
