@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { generatePhoneCss } from "../scripts/phone-css.mjs";
 import { GENERATED_FILES, generate, krdsCssDir, readKrdsVarNames } from "../scripts/tokens.mjs";
 import { TEXT_SCALES } from "../src/display.js";
 import { readTheme, STYLES_DIR } from "./css-cascade.js";
@@ -15,6 +16,13 @@ describe("생성물", () => {
     expect(actual, `${name}이 원본과 다릅니다. 손으로 고치지 말고 루트에서 \`pnpm tokens:build\`를 실행하세요.`).toBe(
       expected[name],
     );
+  });
+
+  // 폰 값을 넓은 창에도 거는 생성물(돌봄 앱 전용). components.css의 폰 구역을 고치고 다시 만들지 않으면 실패합니다.
+  it.each(Object.entries(generatePhoneCss() as Record<string, string>))("%s가 원본의 폰 구역에서 만든 것과 같다", (name, content) => {
+    const actual = readFileSync(join(STYLES_DIR, "generated", name), "utf8");
+    expect(actual, `${name}이 원본과 다릅니다. 루트에서 \`pnpm tokens:build\`를 실행하세요.`).toBe(content);
+    expect(content).not.toContain("\r");
   });
 
   it("생성물 맨 위에 손으로 고치지 않는다는 표시가 있다", () => {

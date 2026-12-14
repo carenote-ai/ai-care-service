@@ -23,8 +23,10 @@ export function FilterPanel({ filters, onChange, recipients }: FilterPanelProps)
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const count = activeFilterCount(filters);
+  // 접혀 있을 때는 버튼만 두고, 펼쳤을 때만 카드로 감쌉니다(버튼 하나가 카드 안에 혼자 있지 않게).
+  const Wrap = open ? Card : "div";
   return (
-    <Card>
+    <Wrap>
       <div className="flex items-center justify-between gap-3">
         <Button
           variant="secondary"
@@ -69,6 +71,6 @@ export function FilterPanel({ filters, onChange, recipients }: FilterPanelProps)
           />
         </div>
       ) : null}
-    </Card>
+    </Wrap>
   );
 }

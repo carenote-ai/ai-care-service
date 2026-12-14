@@ -6,7 +6,21 @@
   ],
   "krdsVersion": "1.1.0",
   "primary": {
-    "$comment": "문서 11-13. #2E9E6B를 40단계에 두고 KRDS primary 같은 단계의 밝기에 맞춰 계산한 11단계. 기본 화면과 선명한 화면에 같은 값을 씁니다.",
+    "$comment": "12/11 사용자 결정으로 주 색을 밝은 초록 #47C98D(50단계, 버튼 채움)로 바꿨습니다. 60단계(글자·고른 탭)는 흰 바탕 5.15:1, 회색 화면 바탕 4.72:1. 50단계 위 흰 글자는 2.1:1로 대비 기준(4.5:1)에 못 미칩니다(알고 정한 것). 선명한 화면은 primaryHighContrast를 씁니다.",
+    "5": "#eefbf5",
+    "10": "#dcf6e9",
+    "20": "#c0eed8",
+    "30": "#9be3c0",
+    "40": "#6fd6a5",
+    "50": "#47c98d",
+    "60": "#237c53",
+    "70": "#1e6645",
+    "80": "#154830",
+    "90": "#0e2f1f",
+    "95": "#081c13"
+  },
+  "primaryHighContrast": {
+    "$comment": "선명한 화면의 primary 11단계. 바꾸기 전 값(#2E9E6B를 40단계에 둔 것, 문서 11-13)을 그대로 둡니다. 선명한 화면은 대비가 목적이라 밝은 주 색을 쓰지 않습니다.",
     "5": "#e2f7ed",
     "10": "#c3edda",
     "20": "#8addb7",
@@ -18,6 +32,20 @@
     "80": "#0e2f1f",
     "90": "#081c13",
     "95": "#05130d"
+  },
+  "danger": {
+    "$comment": "앱 디자인 개편 4단계(docs/03-design/앱_디자인_개편_작업_계획.md). KRDS danger(#de3412, 주황빛)보다 채도를 낮춘 빨강 11단계. 기본 화면만 덮어쓰고 선명한 화면은 KRDS 그대로입니다. 50단계 위 흰 글자 대비 4.57:1, 60단계 글자는 흰 바탕에서 6.12:1, 5단계 바탕에서 5.50:1.",
+    "5": "#fdf0f0",
+    "10": "#fbdddd",
+    "20": "#f4b4b4",
+    "30": "#eb8787",
+    "40": "#df5f5f",
+    "50": "#d14343",
+    "60": "#b23434",
+    "70": "#882828",
+    "80": "#5c1b1b",
+    "90": "#391111",
+    "95": "#260b0b"
   },
   "font": {
     "$comment": "문서 11-17. 글꼴은 npm 패키지 pretendard 1.3.9의 가변 글꼴(OFL 1.1)이고 빌드 묶음에 넣습니다. 굵기 범위와 자간 -0.02em은 KRDS 토큰 밖의 예외입니다.",
@@ -37,17 +65,17 @@
     "body": { "pc": "pc-font-size-body-medium", "mobile": "mobile-font-size-body-small" },
     "meta": { "pc": "pc-font-size-body-small", "mobile": "mobile-font-size-body-xsmall" },
     "label": { "pc": "pc-font-size-label-medium", "mobile": "mobile-font-size-label-small" },
-    "tab": { "pc": "pc-font-size-label-small", "mobile": "mobile-font-size-label-small" },
+    "tab": { "pc": "pc-font-size-label-small", "mobile": "mobile-font-size-label-xsmall" },
     "big": { "pc": "pc-font-size-heading-large", "mobile": "mobile-font-size-heading-medium" },
     "huge": { "pc": "pc-font-size-display-small", "mobile": "mobile-font-size-display-small" }
   },
   "button": {
-    "$comment": "폰 화면의 KRDS 버튼(문서 11-13 둘째 꾸밈, 11-17). 좌우 여백, 아주 작은 버튼 글자, 굵기, 모서리.",
+    "$comment": "폰 화면의 KRDS 버튼(문서 11-13 둘째 꾸밈, 11-17). 좌우 여백, 아주 작은 버튼 글자, 굵기, 모서리. 모서리는 알약 대신 12px입니다(앱 디자인 개편 1단계, docs/03-design/앱_디자인_개편_작업_계획.md).",
     "mobile": {
       "paddingX": { "medium": "padding-8", "small": "padding-6", "xsmall": "padding-5" },
       "fontSizeXsmall": "mobile-font-size-label-xsmall",
       "fontWeight": "font-weight-bold",
-      "radius": "radius-max"
+      "radius": "radius-medium3"
     }
   },
   "badge": {
@@ -74,7 +102,7 @@
     "surface-gray": "surface-gray-subtler",
     "border": "border-gray-light",
     "border-strong": "border-gray",
-    "divider": "divider-gray-light",
+    "divider": { "light": "@gray-10", "highContrast": "divider-gray-light" },
     "track": "element-gray-light",
     "primary": "element-primary",
     "primary-line": "border-primary",
