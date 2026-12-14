@@ -248,15 +248,22 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 4.4rem;
-  height: 4.4rem;
+  position: relative;
+  width: 4rem;
+  height: 4rem;
   border-radius: 50%;
   background: var(--cn-primary);
   color: var(--cn-fg-on-fill);
 }
+/* 보이는 원은 40px, 누르는 영역은 44px */
+.mock-call::after {
+  content: "";
+  position: absolute;
+  inset: -0.2rem;
+}
 .mock-call svg {
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 2rem;
+  height: 2rem;
 }
 .mock-facts {
   display: flex;
@@ -426,11 +433,11 @@
   display: flex;
   gap: 0.6rem;
 }
-/* 카메라 고르기: 선 없이 회색 면. 고른 것은 중간 회색 면 + 진한 글자 */
+/* 카메라 고르기: 고른 것은 "오탐" 버튼과 같은 회색 면 + 테두리. 안 고른 것은 옅은 면, 테두리 없음 */
 .mock-cams button {
   min-height: 3.2rem;
   padding: 0 1.4rem;
-  border: 0;
+  border: 0.15rem solid transparent;
   border-radius: var(--krds-radius-max);
   background: var(--cn-page-gray);
   color: var(--cn-fg-subtle);
@@ -438,7 +445,8 @@
   cursor: pointer;
 }
 .mock-cams button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--cn-fg-subtle) 32%, var(--cn-surface));
+  border-color: color-mix(in srgb, var(--cn-fg-subtle) 45%, var(--cn-track));
+  background: var(--cn-track);
   color: var(--cn-fg-strong);
   font-weight: 600;
 }
