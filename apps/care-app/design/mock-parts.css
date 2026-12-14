@@ -321,18 +321,30 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-/* 이름 검색 칸. 입력 글자는 16px(더 작으면 iOS가 화면을 확대함) */
+/* 이름 검색 칸. 입력 글자는 16px(더 작으면 iOS가 화면을 확대함).
+   크기 대신 무게를 낮춤: 테두리 없이 옅은 회색 면, 옅은 안내 글자, 왼쪽 돋보기 */
 .mock-menu-search {
   box-sizing: border-box;
   width: 100%;
-  min-height: 4.4rem;
+  min-height: 4rem;
   margin-bottom: 0.6rem;
-  padding: 0 1.2rem;
-  border: var(--cn-line) solid var(--cn-border);
+  padding: 0 1.2rem 0 3.6rem;
+  border: 0;
   border-radius: 0.8rem;
-  background: var(--cn-surface);
+  background: var(--cn-page-gray)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a949e' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4.500 4.500'/%3E%3C/svg%3E")
+    1.2rem center / 1.8rem no-repeat;
   color: var(--cn-fg-strong);
   font-size: 1.6rem;
+  font-weight: 400;
+  appearance: none;
+}
+.mock-menu-search::placeholder {
+  color: var(--cn-fg-subtle);
+  opacity: 0.6;
+}
+.mock-menu-search::-webkit-search-cancel-button {
+  appearance: none;
 }
 .mock-menu-none {
   margin: 0;
