@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>시안: 사건 대응 (ST-020)</title>
+    <!--
+      사건 대응(ST-020) 개편 시안입니다. 개발 서버에서 엽니다: http://localhost:5174/design/st-020-response.html
+      - 기준: 명세 05장 ST-020·ST-021. 지금 구현은 apps/care-app/src/pages/ST-020_IncidentResponse/index.tsx 입니다.
+      - 모양은 긴급 알림 창 시안(st-010-alert.html)과 같은 말씨입니다: 흰·회색 바탕, 색은 고리·띠·버튼에만,
+        남은 시간은 고리 + 숫자, 글자 굵기 500~600, 모서리 12px.
+      - `@ai-care/ui`의 CSS(토큰)를 씁니다. 화면 모양은 mock-*로 그렸습니다. 값은 예시 데이터이고 남은 시간은 시안에서만 흐릅니다.
+      - 맨 위 "시안 상태" 줄로 명세의 "상태별 변화"를 바꿔 봅니다(실제 화면에 없음).
+      - 조치 버튼을 누르면 조치 확인 창(ST-021)이 아래에서 올라옵니다. "확인"을 누르면 그 조치에 맞는 상태로 바뀝니다(오탐은 ST-031로 간다는 안내만).
+      - 시안에 넣지 않은 것: 실시간 영역의 실제 영상(P1, 자리만), 도착 확인("도착하셨나요?"), 대응 중의 연장, 실시간 연결 끊김 띠, 119 접수 확인 필요.
+      - 명세 반영(부록 B 322번, 12/14): 버튼 이름 "직접 대응"과 확인 창의 풀어 쓴 문장, 의심 점수의 측정값 칸,
+        남은 시간 아래 한 줄 "지나면 2차 담당자에게 알립니다", 조치 버튼 같은 폭.
+      - 명세가 `[제안]`이거나 정하지 않은 것(화면 아래 "시안 메모"에도 적음):
+        1) 2차로 넘어간 뒤의 한 줄 "지나면 119에 신고합니다" `[제안]`
+        2) 조치 버튼의 색(초록·회색·빨강), 남은 시간의 모양(고리)
+        3) 조치 확인(ST-021)을 가운데 창이 아니라 아래에서 올라오는 창으로 그린 것
+    -->
+    <style>
+      /* 시안 전용 0: 상태 바꿔 보기 줄(실제 화면에 없음) */
+      .mock-controls {
+        position: sticky;
+        top: 0;
+        z-index: 60;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: var(--krds-gap-2);
+        padding: var(--krds-padding-3);
+        background: var(--cn-track);
+        color: var(--cn-fg-subtle);
+        font-size: var(--cn-fs-meta);
+      }
+      .mock-controls button {
+        padding: var(--krds-padding-1) var(--krds-padding-4);
+        border: var(--cn-line) solid var(--cn-border);
+        border-radius: var(--krds-radius-max);
+        background: var(--cn-surface);
+        color: var(--cn-fg);
+        font-size: var(--cn-fs-meta);
+        cursor: pointer;
+      }
+      .mock-controls button[aria-pressed="true"] {
+        background: var(--cn-fg-strong);
+        border-color: var(--cn-fg-strong);
+        color: var(--cn-fg-on-fill);
+      }
+      .mock-screen button:focus:not(:focus-visible),
+      .mock-screen a:focus:not(:focus-visible),
+      .mock-screen summary:focus:not(:focus-visible),
+      .mock-controls button:focus:not(:focus-visible),
+      .mock-sheet button:focus:not(:focus-visible) {
+        outline: 0;
+        box-shadow: none;
+      }
+
+      /* 상태 색(mock-tone-*), 남은 시간 고리(CountRing), 펼침 칩(mock-acc)은 mock-parts.css·mock-parts.js에 있습니다(긴급 알림 창 시안과 같이 씀) */
+
+      /* 시안 전용 1: 화면 틀. 화면 폭(--cn-frame-width)으로 가운데, 회색 바탕 + 흰 카드 */
+      .mock-screen {
+        max-width: var(--cn-frame-width);
+        min-height: 100vh;
+        margin: 0 auto;
+        background: var(--cn-page-gray);
+        color: var(--cn-fg);
+      }
+      .mock-top {
+        position: sticky;
+        top: var(--mock-controls-h, 0px);
+        z-index: 20;
+        background: var(--cn-surface);
+      }
+      .mock-bar {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        min-height: var(--krds-size-height-8);
+        padding: 0 var(--krds-padding-6) 0 var(--krds-padding-2);
+      }
+      .mock-back {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 4.4rem;
+        height: 4.4rem;
+        border: 0;
+        background: transparent;
+        color: var(--cn-fg-strong);
+        cursor: pointer;
+      }
+      .mock-back svg {
+        width: 2.4rem;
+        height: 2.4rem;
+      }
+      .mock-bar h1 {
+        margin: 0;
+        color: var(--cn-fg-strong);
+        font-size: 1.7rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+      }
+      .mock-chip {
+        margin-left: 0.4rem;
+        padding: 0 0.8rem;
+        border-radius: 0.6rem;
+        background: var(--cn-track);
+        color: var(--cn-fg);
+        font-size: 1.2rem;
+        font-weight: 500;
+        line-height: 2.2rem;
+        white-space: nowrap;
+      }
+      .mock-chip.tone {
+        background: var(--tone-soft);
+        color: var(--tone-lite);
+      }
+      .mock-others {
+        margin-left: auto;
+        padding: 0 1rem;
+        border: 0;
+        border-radius: var(--krds-radius-max);
+        background: var(--mock-red);
+        color: var(--cn-fg-on-fill);
+        font-size: 1.2rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+        cursor: pointer;
+      }
+
+      /* 시안 전용 2: 남은 시간 줄. 고리 안에 숫자, 옆에 문구(긴급 알림 창의 고리와 같은 모양) */
+      .mock-timer {
+        display: flex;
+        align-items: center;
+        gap: 1.2rem;
+        padding: 0.4rem var(--krds-padding-6) 1.4rem;
+      }
+      .mock-timer-text {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .mock-timer-label {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-timer-main {
+        color: var(--cn-fg-strong);
+        font-size: 1.7rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+      }
+      .mock-timer-main b {
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .mock-timer-sub {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-timer .mock-small-btn {
+        margin-left: auto;
+      }
+      .mock-small-btn {
+        flex: none;
+        min-height: 3.6rem;
+        padding: 0 1.2rem;
+        border: 0;
+        border-radius: 1rem;
+        background: var(--tone, var(--cn-track));
+        color: var(--cn-fg-on-fill);
+        font-size: 1.4rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .mock-small-btn.gray {
+        background: var(--cn-track);
+        color: var(--cn-fg);
+        font-weight: 500;
+      }
+
+      /* 시안 전용 3: 상태 띠. 옅은 바탕 + 진한 글자(넓은 원색 면을 쓰지 않음) */
+      .mock-band {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 1.2rem var(--krds-padding-6);
+        background: var(--tone-soft);
+        color: var(--tone-lite);
+        font-size: 1.4rem;
+        font-weight: 500;
+        line-height: 2.2rem;
+      }
+      .mock-band span {
+        flex: 1;
+      }
+
+      .mock-body {
+        display: flex;
+        flex-direction: column;
+        gap: 1.6rem;
+        padding: 2rem var(--krds-padding-6) calc(10rem + env(safe-area-inset-bottom, 0px));
+      }
+      .mock-card {
+        display: flex;
+        flex-direction: column;
+        gap: 1.2rem;
+        padding: 1.6rem;
+        border-radius: var(--cn-card-radius);
+        background: var(--cn-surface);
+        box-shadow: var(--mock-card-shadow);
+      }
+      /* 카드 제목은 한 가지: 16px / 600 / 진한 글자(의심 점수, 보호자, 타임라인이 같이 씀. 펼침 제목 .mock-acc-title도 같은 값) */
+      .mock-card h2 {
+        margin: 0;
+        color: var(--cn-fg-strong);
+        font-size: 1.6rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+      }
+
+      /* 시안 전용 4: 대상자 요약 */
+      .mock-person {
+        display: flex;
+        align-items: center;
+        gap: 1.2rem;
+      }
+      .mock-person-text {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .mock-person-name {
+        color: var(--cn-fg-strong);
+        font-size: 1.8rem;
+        font-weight: 600;
+        line-height: 2.6rem;
+      }
+      .mock-person-name small {
+        margin-left: 0.8rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.4rem;
+        font-weight: 400;
+      }
+      .mock-person-sub {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-call {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 4.4rem;
+        height: 4.4rem;
+        border-radius: 50%;
+        background: var(--cn-primary);
+        color: var(--cn-fg-on-fill);
+      }
+      .mock-call svg {
+        width: 2.2rem;
+        height: 2.2rem;
+      }
+      .mock-facts {
+        display: flex;
+        flex-direction: column;
+        margin: 0;
+        border-top: var(--cn-line) solid var(--cn-divider);
+      }
+      .mock-facts > div {
+        display: flex;
+        gap: 1.2rem;
+        padding: 1rem 0;
+        border-bottom: var(--cn-line) solid var(--cn-divider);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+      }
+      .mock-facts > div:last-child {
+        padding-bottom: 0;
+        border-bottom: 0;
+      }
+      .mock-facts dt {
+        flex: none;
+        width: 5.2rem;
+        color: var(--cn-fg-subtle);
+      }
+      .mock-facts dd {
+        margin: 0;
+        min-width: 0;
+        color: var(--cn-fg-strong);
+      }
+      .mock-facts dd small {
+        margin-left: 0.6rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+      }
+      .mock-tracking {
+        margin-left: 0.6rem;
+        padding: 0 0.6rem;
+        border-radius: 0.6rem;
+        background: #e6f7ef;
+        color: var(--cn-fg-primary);
+        font-size: 1.2rem;
+        font-weight: 500;
+        line-height: 2rem;
+        white-space: nowrap;
+      }
+
+      /* 시안 전용 5: 직전 10초 재생 자리(스켈레톤). 어두운 면은 영상 자리에만 씁니다 */
+      .mock-tabs {
+        display: flex;
+        gap: 0.4rem;
+        padding: 0.3rem;
+        border-radius: 1rem;
+        background: var(--cn-track);
+      }
+      .mock-tabs button {
+        flex: 1;
+        min-height: 3.2rem;
+        border: 0;
+        border-radius: 0.8rem;
+        background: transparent;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .mock-tabs button[aria-selected="true"] {
+        background: var(--cn-surface);
+        color: var(--cn-fg-strong);
+        font-weight: 600;
+      }
+      .mock-player {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        aspect-ratio: 16 / 10;
+        border-radius: 1.2rem;
+        background: #1f2329;
+        color: rgb(255 255 255 / 0.85);
+        overflow: hidden;
+      }
+      .mock-player svg.figure {
+        width: 46%;
+        height: auto;
+      }
+      .mock-player-tag {
+        position: absolute;
+        top: 1rem;
+        left: 1rem;
+        padding: 0 0.8rem;
+        border-radius: 0.6rem;
+        background: rgb(255 255 255 / 0.16);
+        font-size: 1.2rem;
+        line-height: 2.2rem;
+      }
+      .mock-player-ctl {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 1rem 1.2rem;
+        background: linear-gradient(transparent, rgb(0 0 0 / 0.5));
+        font-size: 1.2rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .mock-player-ctl button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 3.2rem;
+        height: 3.2rem;
+        border: 0;
+        border-radius: 50%;
+        background: rgb(255 255 255 / 0.18);
+        color: #fff;
+        cursor: pointer;
+      }
+      .mock-player-ctl button svg {
+        width: 1.6rem;
+        height: 1.6rem;
+      }
+      .mock-player-track {
+        flex: 1;
+        height: 0.4rem;
+        border-radius: var(--krds-radius-max);
+        background: rgb(255 255 255 / 0.25);
+        overflow: hidden;
+      }
+      .mock-player-track span {
+        display: block;
+        height: 100%;
+        background: #fff;
+        transition: width 1s linear;
+      }
+      .mock-player-live {
+        flex-direction: column;
+        gap: 0.4rem;
+        font-size: 1.3rem;
+        text-align: center;
+      }
+      .mock-cams {
+        display: flex;
+        gap: 0.6rem;
+      }
+      .mock-cams button {
+        min-height: 3.2rem;
+        padding: 0 1.2rem;
+        border: var(--cn-line) solid var(--cn-divider);
+        border-radius: var(--krds-radius-max);
+        background: var(--cn-surface);
+        color: var(--cn-fg);
+        font-size: 1.3rem;
+        cursor: pointer;
+      }
+      .mock-cams button[aria-pressed="true"] {
+        border-color: var(--cn-fg-strong);
+        color: var(--cn-fg-strong);
+        font-weight: 600;
+      }
+
+      /* 시안 전용 6: 의심 점수. 점수 크게 + 막대, 근거는 한 줄 따로, 측정값은 펼침 칩 */
+      .mock-score-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1.2rem;
+      }
+      .mock-score-num {
+        color: var(--tone-lite);
+        font-size: 2rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+      .mock-score-num small {
+        margin-left: 0.4rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        font-weight: 400;
+        letter-spacing: 0;
+      }
+      /* 측정값 3칸 */
+      .mock-stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.8rem;
+        margin-bottom: 0;
+      }
+      .mock-stats > div {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        padding: 1rem 1.2rem;
+        border-radius: 1rem;
+        background: var(--cn-page-gray);
+      }
+      .mock-stats dt {
+        color: var(--cn-fg-subtle);
+        font-size: 1.2rem;
+        line-height: 1.8rem;
+      }
+      .mock-stats dd {
+        margin: 0;
+        color: var(--cn-fg-strong);
+        font-size: 1.5rem;
+        font-weight: 600;
+        line-height: 2.2rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .mock-times dt {
+        width: 6.8rem;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .mock-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.2rem;
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+      }
+      .mock-line span {
+        color: var(--cn-fg);
+      }
+
+      /* 시안 전용 7: 고르는 칩(결과 분류, 종료 수단) */
+      .mock-picks {
+        display: flex;
+        gap: 0.6rem;
+      }
+      .mock-picks button {
+        flex: 1;
+        min-height: 4rem;
+        border: var(--cn-line) solid var(--cn-divider);
+        border-radius: 1rem;
+        background: var(--cn-surface);
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        cursor: pointer;
+      }
+      /* 고른 칩: 주 색 옅은 바탕 + 주 색 테두리(검정 채움은 화면에서 혼자 튀어 뺌) */
+      .mock-picks button[aria-pressed="true"] {
+        border-color: var(--cn-primary);
+        background: #e6f7ef;
+        color: var(--cn-fg-primary);
+        font-weight: 600;
+        box-shadow: inset 0 0 0 var(--cn-line) var(--cn-primary);
+      }
+
+      /* 시안 전용 8: 조치 버튼(하단 고정). 세 개를 한 줄에 */
+      .mock-actions {
+        position: fixed;
+        left: 50%;
+        bottom: 0;
+        z-index: 30;
+        width: 100%;
+        max-width: var(--cn-frame-width);
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+        padding: 1.2rem var(--krds-padding-6) calc(1.2rem + env(safe-area-inset-bottom, 0px));
+        border-top: var(--cn-line) solid var(--cn-divider);
+        background: var(--cn-surface);
+      }
+      .mock-actions-note {
+        margin: 0;
+        color: var(--cn-fg);
+        font-size: 1.3rem;
+        line-height: 2rem;
+        text-align: center;
+      }
+      .mock-actions-note b {
+        color: var(--cn-fg-strong);
+        font-weight: 600;
+      }
+      .mock-actions-row {
+        display: flex;
+        gap: 0.8rem;
+      }
+      .mock-act {
+        flex: 1;
+        min-height: var(--krds-size-height-7);
+        padding: 0 0.8rem;
+        border: 0;
+        border-radius: 1.2rem;
+        font-size: 1.5rem;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      /* 확인 창의 "확인"만 넓게. 조치 버튼 세 개는 같은 폭입니다(크기로 한 조치를 권하지 않음) */
+      .mock-act.wide {
+        flex: 1.6;
+      }
+      .mock-act.go {
+        background: var(--cn-primary);
+        color: var(--cn-fg-on-fill);
+      }
+      .mock-act.gray {
+        background: var(--cn-track);
+        color: var(--cn-fg);
+        font-weight: 500;
+      }
+      .mock-act.red {
+        background: var(--mock-red);
+        color: var(--cn-fg-on-fill);
+      }
+      .mock-act:disabled {
+        background: var(--cn-track);
+        color: var(--cn-fg-subtle);
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      /* 시안 전용 9: 조치 확인(ST-021). 아래에서 올라오는 창 */
+      .mock-sheet-back {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        background: rgb(0 0 0 / 0.4);
+        animation: mock-fade 240ms ease-out both;
+      }
+      .mock-sheet {
+        display: flex;
+        flex-direction: column;
+        gap: 1.6rem;
+        width: 100%;
+        max-width: var(--cn-frame-width);
+        padding: 2.4rem var(--krds-padding-6) calc(1.6rem + env(safe-area-inset-bottom, 0px));
+        border-radius: 2rem 2rem 0 0;
+        background: var(--cn-surface);
+        animation: mock-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      }
+      /* 닫힐 때: 창은 아래로 내려가며 옅어지고, 뒤 어둠도 같이 걷힙니다(SHEET_OUT_MS와 같은 시간) */
+      .mock-sheet-back.closing {
+        animation: mock-fade-out 260ms ease-in both;
+        pointer-events: none;
+      }
+      .mock-sheet-back.closing .mock-sheet {
+        animation: mock-sink 260ms cubic-bezier(0.4, 0, 1, 1) both;
+      }
+      @keyframes mock-fade {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes mock-fade-out {
+        to {
+          opacity: 0;
+        }
+      }
+      /* 열릴 때: 화면 맨 아래 밖에서 위로 올라옵니다 */
+      @keyframes mock-rise {
+        from {
+          transform: translateY(100%);
+        }
+      }
+      @keyframes mock-sink {
+        to {
+          transform: translateY(60%);
+          opacity: 0;
+        }
+      }
+      .mock-sheet-name {
+        margin: 0;
+        color: var(--cn-fg-strong);
+        font-size: 2.8rem;
+        font-weight: 600;
+        line-height: 3.6rem;
+        text-align: center;
+      }
+      .mock-sheet-act {
+        margin: -0.8rem 0 0;
+        color: var(--tone-lite, var(--cn-fg));
+        font-size: 1.7rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+        text-align: center;
+      }
+      .mock-sheet-detail {
+        margin: -0.8rem 0 0;
+        color: var(--cn-fg-subtle);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+        text-align: center;
+      }
+      .mock-field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+      }
+      .mock-field > span {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-field textarea {
+        min-height: 7.2rem;
+        padding: 1.2rem;
+        border: var(--cn-line) solid var(--cn-divider);
+        border-radius: 1.2rem;
+        background: var(--cn-surface);
+        color: var(--cn-fg-strong);
+        font: inherit;
+        font-size: 1.6rem;
+        line-height: 2.4rem;
+        resize: none;
+      }
+
+      /* 시안 메모(실제 화면에 없음) */
+      /* 시안 메모(.mock-notes)의 모양은 mock-parts.css에 있습니다 */
+
+      @media (prefers-reduced-motion: reduce) {
+        .mock-sheet-back,
+        .mock-sheet {
+          animation: none;
+        }
+        .mock-player-track span {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import "@ai-care/ui/styles.css";
+      import "@ai-care/ui/phone.css";
+      import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { CountRing, shortTime } from "./mock-parts.js";
+
+      // 예시 데이터. 이름은 가린 이름입니다.
+      const PERSON = { name: "홍○○", age: 82, gender: "여", phone: "010-0000-0000", address: "서울시 ○○구 ○○로 12, 101동 1203호" };
+
+      /**
+       * 명세 05장 ST-020 "상태별 변화"를 시안 상태로 옮긴 것.
+       * tone: 고리·띠 색 / step: 단계 배지 / timer: 남은 시간 줄 / band: 상태 띠 / buttons: 조치 버튼 / note: 버튼 위 문구
+       */
+      const STATES = {
+        progress: {
+          label: "진행 중",
+          tone: "danger",
+          step: "1차",
+          timer: { label: "조치까지", sec: 42, total: 60, sub: "지나면 2차 담당자에게 알립니다" },
+          buttons: ["FALSE", "FIELD", "CALL"],
+        },
+        second: {
+          label: "2차로 넘어감",
+          tone: "danger",
+          step: "2차",
+          timer: { label: "조치까지", sec: 51, total: 60, sub: "지나면 119에 신고합니다" },
+          band: { tone: "info", text: "2차 담당자에게도 알렸습니다" },
+          buttons: ["FALSE", "FIELD", "CALL"],
+        },
+        unobserved: {
+          label: "볼 수 없음",
+          tone: "danger",
+          step: "1차",
+          timer: { label: "119까지", sec: 35, total: 60, sub: "전화나 방문으로 확인했으면 눌러 주세요", action: "상태 확인됨" },
+          band: { tone: "danger", text: "카메라에 모습이 잡히지 않습니다. 1분 안에 조치가 없으면 119에 신고합니다" },
+          buttons: ["FALSE", "FIELD", "CALL"],
+        },
+        recovery: {
+          label: "회복 대기",
+          tone: "success",
+          step: "회복 확인 대기",
+          band: { tone: "success", text: "움직임이 다시 확인되었습니다(14:35)" },
+          buttons: ["END", "CALL"],
+        },
+        acted: {
+          label: "다른 담당자 조치",
+          tone: "info",
+          step: "1차",
+          note: ["김○○", "님이 14:34에 조치했습니다(직접 대응)"],
+          buttons: ["FALSE", "FIELD", "CALL"],
+          disabled: ["FALSE", "FIELD"],
+        },
+        called: {
+          label: "119 신고됨",
+          tone: "danger",
+          step: "119 신고됨",
+          band: { tone: "danger", text: "119에 자동 신고했습니다(모의)" },
+          buttons: ["FALSE", "FIELD"],
+        },
+        responding: {
+          label: "대응 중",
+          tone: "info",
+          step: "대응 중",
+          note: ["홍길순", "님이 14:34에 조치했습니다(직접 대응) · 주소 보기 42분 남음"],
+          result: true,
+          buttons: ["CALL"],
+        },
+        failed: {
+          label: "저장 실패",
+          tone: "danger",
+          step: "1차",
+          timer: { label: "조치까지", sec: 42, total: 60, sub: "지나면 2차 담당자에게 알립니다" },
+          band: { tone: "danger", text: "저장하지 못했습니다", action: "재시도" },
+          buttons: ["FALSE", "FIELD", "CALL"],
+        },
+      };
+      const BUTTONS = {
+        FIELD: { label: "직접 대응", cls: "go", confirm: "직접 대응합니다", detail: "현장에 가거나 직접 처리합니다. 30분 뒤 도착 여부를 묻습니다.", tone: "success", means: true, next: "responding" },
+        FALSE: { label: "오탐", cls: "gray", confirm: "오탐으로 끝냅니다", tone: "info", means: true },
+        CALL: { label: "119 신고", cls: "red", confirm: "119에 신고합니다(모의)", tone: "danger", means: false, next: "called" },
+        END: { label: "확인하고 끝내기", cls: "go", confirm: "확인하고 사건을 끝냅니다", tone: "success", means: true },
+      };
+
+      const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+      const svg = (children, props = {}) => h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, ...props }, children);
+      const BackIcon = () => svg(h("path", { d: "M15 5l-7 7 7 7" }));
+      const PhoneIcon = () => svg(h("path", { d: "M6.6 3.5h2.6l1.3 4-2 1.3a11 11 0 0 0 6.7 6.7l1.3-2 4 1.3v2.6a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.700a2 2 0 0 1 2-2.2z", fill: "currentColor", stroke: "none" }));
+      const PauseIcon = () => svg([h("path", { key: 1, d: "M8 5v14" }), h("path", { key: 2, d: "M16 5v14" })], { strokeWidth: 3 });
+      const PlayIcon = () => svg(h("path", { d: "M8 5l11 7-11 7z", fill: "currentColor", stroke: "none" }));
+      const ReplayIcon = () => svg([h("path", { key: 1, d: "M4 12a8 8 0 1 0 2.6-5.900" }), h("path", { key: 2, d: "M4 4v4h4" })]);
+      const WaveIcon = (props) => svg(h("path", { d: "M3 12.5h3.6l2.4-6 4 11.5 2.6-5.500H21" }), { strokeWidth: 2.6, ...props });
+      const InfoIcon = (props) => svg([h("circle", { key: 1, cx: 12, cy: 12, r: 8.500 }), h("path", { key: 2, d: "M12 11v5" }), h("path", { key: 3, d: "M12 7.800v.01" })], props);
+
+      function Player({ tick }) {
+        const [tab, setTab] = useState("clip");
+        const [cam, setCam] = useState("거실");
+        const [playing, setPlaying] = useState(true);
+        const at = playing ? tick % 11 : 4;
+        return h(
+          "section",
+          { className: "mock-card", "aria-label": "영상" },
+          h(
+            "div",
+            { className: "mock-tabs", role: "tablist" },
+            h("button", { type: "button", role: "tab", "aria-selected": tab === "clip", onClick: () => setTab("clip") }, "직전 10초"),
+            h("button", { type: "button", role: "tab", "aria-selected": tab === "live", onClick: () => setTab("live") }, "실시간"),
+          ),
+          tab === "clip"
+            ? h(
+                "div",
+                { className: "mock-player" },
+                h("span", { className: "mock-player-tag" }, `${cam} · 낙상 직전 10초 · 반복`),
+                // 스켈레톤(뼈대) 자리. 실제 재생기는 저장소에 아직 없어 그림만 둡니다.
+                h(
+                  "svg",
+                  { className: "figure", viewBox: "0 0 120 60", fill: "none", stroke: "currentColor", strokeWidth: 3, strokeLinecap: "round", "aria-hidden": true },
+                  h("circle", { cx: 22, cy: 40, r: 6 }),
+                  h("path", { d: "M29 42l34 3M63 45l26-6M63 45l24 8M40 43l-6-14M48 44l8-12" }),
+                  h("path", { d: "M8 54h104", strokeWidth: 1.5, opacity: 0.4 }),
+                ),
+                h(
+                  "div",
+                  { className: "mock-player-ctl" },
+                  h("button", { type: "button", "aria-label": playing ? "일시정지" : "재생", onClick: () => setPlaying((v) => !v) }, playing ? h(PauseIcon) : h(PlayIcon)),
+                  h("span", null, `0:${String(at).padStart(2, "0")}`),
+                  h("div", { className: "mock-player-track", "aria-hidden": true }, h("span", { style: { width: `${at * 10}%` } })),
+                  h("span", null, "0:10"),
+                  h("button", { type: "button", "aria-label": "다시 보기" }, h(ReplayIcon)),
+                ),
+              )
+            : h("div", { className: "mock-player mock-player-live" }, h("strong", null, "실시간 (P1)"), h("span", null, "저장되지 않는 실시간 영상 · 남은 열람 9:12"), h("span", null, "10분 연장은 사건당 3번까지")),
+          h(
+            "div",
+            { className: "mock-cams", role: "group", "aria-label": "카메라" },
+            ["거실", "안방"].map((name) => h("button", { key: name, type: "button", "aria-pressed": cam === name, onClick: () => setCam(name) }, name)),
+          ),
+        );
+      }
+
+      /** 조치 확인(ST-021). 이름을 가장 크게, 고른 조치, 종료 수단, 메모, 취소·확인. */
+      const SHEET_OUT_MS = 260;
+      function Sheet({ button, onCancel, onConfirm }) {
+        const [means, setMeans] = useState(null);
+        const [closing, setClosing] = useState(false);
+        const ready = !button.means || means !== null;
+        // 닫히는 움직임이 끝난 뒤에 창을 없앱니다. 움직임을 줄인 설정이면 바로 닫습니다.
+        const close = (after) => {
+          if (closing) return;
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) return after();
+          setClosing(true);
+          setTimeout(after, SHEET_OUT_MS);
+        };
+        return h(
+          "div",
+          { className: `mock-sheet-back${closing ? " closing" : ""}`, onClick: (e) => e.target === e.currentTarget && close(onCancel) },
+          h(
+            "section",
+            { className: `mock-sheet mock-tone-${button.tone}`, role: "dialog", "aria-modal": true, "aria-label": "조치 확인" },
+            h("p", { className: "mock-sheet-name" }, `${PERSON.name} 님`),
+            h("p", { className: "mock-sheet-act" }, button.confirm),
+            // "직접 대응"은 버튼 이름에서 "출동"이 빠져 여기서 풀어 씁니다(명세 ST-021, 팀장 결정 12/4)
+            button.detail ? h("p", { className: "mock-sheet-detail" }, button.detail) : null,
+            button.means
+              ? h(
+                  "div",
+                  { className: "mock-field" },
+                  h("span", null, "어떻게 확인했나요?"),
+                  h("div", { className: "mock-picks" }, ["화면만 보고", "전화", "방문"].map((m) => h("button", { key: m, type: "button", "aria-pressed": means === m, onClick: () => setMeans(m) }, m))),
+                )
+              : null,
+            h("label", { className: "mock-field" }, h("span", null, "메모(선택, 200자)"), h("textarea", { maxLength: 200, placeholder: "남길 내용이 있으면 적어 주세요" })),
+            h(
+              "div",
+              { className: "mock-actions-row" },
+              h("button", { type: "button", className: "mock-act gray", onClick: () => close(onCancel) }, "취소"),
+              h("button", { type: "button", className: `mock-act wide ${button.cls}`, disabled: !ready, onClick: () => close(onConfirm) }, "확인"),
+            ),
+          ),
+        );
+      }
+
+      function Mockup() {
+        const [key, setKey] = useState("progress");
+        const [tick, setTick] = useState(0);
+        const [sheet, setSheet] = useState(null);
+        const [result, setResult] = useState(null);
+        const [toast, setToast] = useState(null);
+        const bar = useRef(null);
+        const state = STATES[key];
+
+        useEffect(() => {
+          const timer = setInterval(() => setTick((t) => t + 1), 1000);
+          return () => clearInterval(timer);
+        }, []);
+        useLayoutEffect(() => {
+          const sync = () => document.documentElement.style.setProperty("--mock-controls-h", `${bar.current?.offsetHeight ?? 0}px`);
+          sync();
+          addEventListener("resize", sync);
+          return () => removeEventListener("resize", sync);
+        }, []);
+
+        const pick = (k) => (setKey(k), setSheet(null), setToast(null));
+        const remain = state.timer ? state.timer.sec - (tick % (state.timer.sec + 1)) : undefined;
+        const confirm = () => {
+          const button = BUTTONS[sheet];
+          setSheet(null);
+          if (button.next) setKey(button.next);
+          else setToast(`${button.label}: 사건 기록(ST-031)으로 갑니다. 시안에서는 화면을 그대로 둡니다.`);
+        };
+
+        return h(
+          "div",
+          null,
+          h("div", { className: "mock-controls", ref: bar }, "시안 상태", Object.entries(STATES).map(([k, s]) => h("button", { key: k, type: "button", "aria-pressed": key === k, onClick: () => pick(k) }, s.label))),
+          h(
+            "div",
+            { className: `mock-screen mock-tone-${state.tone}` },
+            h(
+              "header",
+              { className: "mock-top" },
+              h(
+                "div",
+                { className: "mock-bar" },
+                h("a", { className: "mock-back", href: "./st-010-alert.html", "aria-label": "뒤로" }, h(BackIcon)),
+                h("h1", null, "낙상 의심"),
+                h("span", { className: "mock-chip tone" }, state.step),
+                h("span", { className: "mock-chip" }, "테스트"),
+                h("a", { className: "mock-others", href: "./st-010-alert.html" }, "다른 사건 2건"),
+              ),
+              state.timer
+                ? h(
+                    "div",
+                    { className: "mock-timer" },
+                    h(CountRing, { size: 56, ratio: remain / state.timer.total, text: shortTime(remain) }),
+                    h(
+                      "div",
+                      { className: "mock-timer-text", role: "timer", "aria-label": `${state.timer.label} ${fmt(remain)}` },
+                      h("span", { className: "mock-timer-main" }, `${state.timer.label} `, h("b", null, fmt(remain))),
+                      h("span", { className: "mock-timer-sub" }, state.timer.sub),
+                    ),
+                    state.timer.action ? h("button", { type: "button", className: "mock-small-btn gray", onClick: () => pick("progress") }, state.timer.action) : null,
+                  )
+                : null,
+              state.band
+                ? h(
+                    "div",
+                    { className: `mock-band mock-tone-${state.band.tone}`, role: "status" },
+                    h("span", null, state.band.text),
+                    state.band.action ? h("button", { type: "button", className: "mock-small-btn", onClick: () => pick("progress") }, state.band.action) : null,
+                  )
+                : null,
+            ),
+            h(
+              "main",
+              { className: "mock-body" },
+              toast ? h("div", { className: "mock-band mock-tone-info", role: "status", style: { borderRadius: "1.2rem" } }, h("span", null, toast)) : null,
+              h(
+                "section",
+                { className: "mock-card", "aria-label": "대상자" },
+                h(
+                  "div",
+                  { className: "mock-person" },
+                  h(
+                    "div",
+                    { className: "mock-person-text" },
+                    h("span", { className: "mock-person-name" }, `${PERSON.name} 님`, h("small", null, `${PERSON.age}세 · ${PERSON.gender}`)),
+                    h("span", { className: "mock-person-sub" }, "감지 14:32 · 3분 전"),
+                  ),
+                  h("a", { className: "mock-call", href: `tel:${PERSON.phone}`, "aria-label": `${PERSON.name} 님에게 전화 걸기` }, h(PhoneIcon)),
+                ),
+                h(
+                  "dl",
+                  { className: "mock-facts" },
+                  h("div", null, h("dt", null, "카메라"), h("dd", null, "거실", h("span", { className: "mock-tracking" }, "지금 잡힘"), h("small", null, "· 안방"))),
+                  h("div", null, h("dt", null, "주소"), h("dd", null, PERSON.address)),
+                ),
+              ),
+              h(Player, { tick }),
+              h(
+                "section",
+                { className: "mock-card", "aria-label": "의심 점수" },
+                h("div", { className: "mock-score-head" }, h("h2", null, "의심 점수"), h("span", { className: "mock-score-num" }, "82", h("small", null, "/ 100점"))),
+                // 측정값은 서버가 준 만큼만 그립니다(없으면 이 줄 없이 점수만). 3칸씩 줄바꿈
+                h(
+                  "dl",
+                  { className: "mock-stats", "aria-label": "특징별 측정값" },
+                  h("div", null, h("dt", null, "내려간 속도"), h("dd", null, "1.8 m/s")),
+                  h("div", null, h("dt", null, "누운 각도"), h("dd", null, "82°")),
+                  h("div", null, h("dt", null, "움직임 없음"), h("dd", null, "34초")),
+                ),
+              ),
+              state.result
+                ? h(
+                    "section",
+                    { className: "mock-card", "aria-label": "결과 분류" },
+                    h("h2", null, "결과 분류"),
+                    h("div", { className: "mock-picks" }, ["실제 낙상", "오탐", "기타"].map((r) => h("button", { key: r, type: "button", "aria-pressed": result === r, onClick: () => setResult(r) }, r))),
+                  )
+                : null,
+              h("section", { className: "mock-card", "aria-label": "보호자" }, h("div", { className: "mock-line" }, h("h2", null, "보호자"), h("span", null, "확인함 14:33"))),
+              h(
+                "section",
+                { className: "mock-card", "aria-label": "타임라인" },
+                h(
+                  "details",
+                  { className: "mock-acc head" },
+                  h("summary", null, h("span", { className: "mock-acc-title" }, "타임라인"), h("span", { className: "mock-acc-chip", "aria-hidden": true })),
+                  h(
+                    "dl",
+                    { className: "mock-facts mock-times" },
+                    h("div", null, h("dt", null, "14:32:05"), h("dd", null, "1차 담당자에게 보냄")),
+                    h("div", null, h("dt", null, "14:32:07"), h("dd", null, "도착")),
+                    h("div", null, h("dt", null, "14:32:40"), h("dd", null, "열람")),
+                  ),
+                ),
+              ),
+              h(
+                "ul",
+                { className: "mock-notes" },
+                h("li", null, "명세 반영(부록 B 322번, 12/14): 버튼 이름 \"직접 대응\"과 확인 창의 풀어 쓴 문장, 의심 점수의 측정값 칸, 남은 시간 아래 한 줄 \"지나면 2차 담당자에게 알립니다\", 조치 버튼 같은 폭."),
+                h("li", null, "[제안] 2차로 넘어간 뒤의 한 줄 \"지나면 119에 신고합니다\"(명세에 [제안]으로 넣음)."),
+                h("li", null, "명세가 정하지 않음: 조치 버튼의 색(초록·회색·빨강), 조치 확인(ST-021)을 아래에서 올라오는 창으로 그린 것, 남은 시간의 모양(고리)."),
+                h("li", null, "타임라인은 명세에서 P1(나중 단계)입니다. 화면 제목에는 적지 않았습니다."),
+                h("li", null, "시안에 없음: 실시간 영상(P1, 자리만), 도착 확인, 대응 중의 연장, 실시간 연결 끊김, 119 접수 확인 필요."),
+              ),
+            ),
+            h(
+              "div",
+              { className: "mock-actions", role: "group", "aria-label": "조치" },
+              state.note ? h("p", { className: "mock-actions-note" }, h("b", null, state.note[0]), state.note[1]) : null,
+              h(
+                "div",
+                { className: "mock-actions-row" },
+                state.buttons.map((b) => h("button", { key: b, type: "button", className: `mock-act ${BUTTONS[b].cls}`, disabled: state.disabled?.includes(b), onClick: () => setSheet(b) }, BUTTONS[b].label)),
+              ),
+            ),
+          ),
+          sheet ? h(Sheet, { button: BUTTONS[sheet], onCancel: () => setSheet(null), onConfirm: confirm }) : null,
+        );
+      }
+
+      createRoot(document.getElementById("root")).render(h(Mockup));
+    </script>
+  </body>
+</html>

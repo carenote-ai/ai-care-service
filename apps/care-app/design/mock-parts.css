@@ -1,0 +1,242 @@
+/*
+ * 시안 공통 부품의 모양(긴급 알림 창 st-010-alert.html, 사건 대응 st-020-response.html이 같이 씀).
+ * 여기를 고치면 두 시안이 함께 바뀝니다. 앱 빌드에는 들어가지 않습니다.
+ * 방향이 정해지면 packages/ui의 부품(남은 시간 고리, 펼침 칩)과 theme.json 토큰으로 옮기고 지웁니다.
+ */
+
+/* 상태 색. 바탕은 흰색·회색이고, 색은 고리·띠·버튼·작은 글자에만 씁니다.
+   --tone: 채움(버튼·고리). 주 색(로그인 버튼 #47c98d)과 밝기·채도를 맞춘 값입니다.
+     빨강·주황은 토큰(--cn-danger #d14343, --cn-warning-fg)보다 밝아 직접 적었습니다. 확정되면 theme.json에 올립니다.
+   --tone-lite: 흰 바탕 위 작은 글자(읽혀야 해서 글자용 토큰), --tone-soft: 옅은 바탕 */
+:root {
+  --mock-red: #f0625f;
+  /* 회색 바탕 위 흰 카드의 그림자. 가까운 옅은 선 + 넓게 퍼지는 그림자로 칸을 나눕니다 */
+  --mock-card-shadow: 0 0 0 0.1rem rgb(17 24 39 / 0.02), 0 0.1rem 0.4rem rgb(17 24 39 / 0.03), 0 0.4rem 1.2rem rgb(17 24 39 / 0.04);
+}
+.mock-tone-danger {
+  --tone: var(--mock-red);
+  --tone-lite: var(--cn-danger-fg);
+  --tone-soft: #fdeceb;
+}
+.mock-tone-warning {
+  --tone: #f5a13a;
+  --tone-lite: var(--cn-warning-fg);
+  --tone-soft: #fef3e2;
+}
+.mock-tone-success {
+  --tone: var(--cn-primary);
+  --tone-lite: var(--cn-fg-primary);
+  --tone-soft: #e6f7ef;
+}
+.mock-tone-info {
+  --tone: var(--cn-fg-subtle);
+  --tone-lite: var(--cn-fg);
+  --tone-soft: var(--cn-track);
+}
+
+/* ---------- 남은 시간 고리(CountRing) ----------
+ * 크기는 부품이 --size(px)로 넘깁니다. 고리 두께는 부품이 정합니다(96px 이상 8px, 그보다 작으면 4px). */
+.mock-cring {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size);
+  height: var(--size);
+}
+.mock-cring > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.mock-cring circle {
+  fill: none;
+}
+.mock-cring .track {
+  stroke: var(--tone-soft);
+}
+.mock-cring .fill {
+  stroke: var(--tone);
+  transition: stroke-dashoffset 1s linear;
+}
+/* 고리 안 숫자("16초", "1:48") */
+.mock-cring-text {
+  color: var(--cn-fg-strong);
+  font-size: calc(var(--size) * 0.27);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+/* 고리 안 색 원 + 흰 아이콘(1건 화면). 고리와 같은 색이라 2px 흰 틈으로 나눕니다 */
+.mock-cring-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 2 * var(--stroke) - 0.4rem);
+  height: calc(100% - 2 * var(--stroke) - 0.4rem);
+  border-radius: 50%;
+  background: var(--tone);
+  color: var(--cn-fg-on-fill);
+}
+.mock-cring-dot svg {
+  width: 54%;
+  height: 54%;
+}
+/* 고리 안 아이콘만(색 채움 없음) */
+.mock-cring-icon {
+  display: flex;
+  width: 48%;
+  height: 48%;
+  color: var(--tone);
+}
+.mock-cring-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- 펼침 칩(Accordion) ----------
+ * <details class="mock-acc">. 브라우저 기본 세모 대신 칩 모양 버튼 + 돌아가는 화살표 */
+.mock-acc > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 3.2rem;
+  padding: 0 0.8rem 0 1.2rem;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  font-weight: 500;
+  line-height: 2rem;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.mock-acc > summary::-webkit-details-marker {
+  display: none;
+}
+.mock-acc > summary::after {
+  content: "";
+  width: 1.6rem;
+  height: 1.6rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 200ms ease;
+}
+.mock-acc[open] > summary::after {
+  transform: rotate(180deg);
+}
+.mock-acc[open] > summary {
+  background: #e6f7ef;
+  color: var(--cn-fg-primary);
+}
+.mock-acc > summary:focus:not(:focus-visible) {
+  outline: 0;
+  box-shadow: none;
+}
+.mock-acc > :not(summary) {
+  margin-top: 1.2rem;
+}
+/* 제목 줄 모양: 왼쪽에 제목, 오른쪽에 "열기 / 접기" 칩. 줄 전체가 눌립니다
+   <details class="mock-acc head"><summary><span class="mock-acc-title">제목</span><span class="mock-acc-chip"></span></summary>…</details> */
+.mock-acc.head > summary,
+.mock-acc.head[open] > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.2rem;
+  min-height: 3.2rem;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+.mock-acc.head > summary::after {
+  content: none;
+}
+.mock-acc-title {
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.mock-acc-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 3.2rem;
+  padding: 0 0.8rem 0 1.2rem;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  font-weight: 500;
+}
+.mock-acc-chip::before {
+  content: "열기";
+}
+.mock-acc[open] .mock-acc-chip::before {
+  content: "접기";
+}
+.mock-acc-chip::after {
+  content: "";
+  width: 1.6rem;
+  height: 1.6rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 200ms ease;
+}
+.mock-acc[open] .mock-acc-chip::after {
+  transform: rotate(180deg);
+}
+
+/* ---------- 시안 메모 ----------
+ * 실제 화면에 없는 검토용 메모. 옅은 회색 바탕 + 작은 제목으로 화면 카드(흰 바탕 + 그림자)와 나눕니다 */
+.mock-notes {
+  margin: 0;
+  padding: 1.6rem;
+  border-radius: var(--cn-card-radius);
+  background: var(--cn-track);
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.mock-notes::before {
+  content: "시안 메모";
+  display: block;
+  margin-bottom: 0.8rem;
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 2.2rem;
+}
+.mock-notes li {
+  position: relative;
+  padding-left: 1.2rem;
+  list-style: none;
+}
+.mock-notes li + li {
+  margin-top: 0.4rem;
+}
+.mock-notes li::before {
+  content: "";
+  position: absolute;
+  left: 0.2rem;
+  top: 0.9rem;
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mock-cring .fill,
+  .mock-acc-chip::after,
+  .mock-acc > summary::after {
+    transition: none;
+  }
+}
