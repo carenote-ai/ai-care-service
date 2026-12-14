@@ -207,6 +207,16 @@ const commonShape = {
   }),
 };
 
+/**
+ * 운영 알림 재시도 값(`common.alert`의 세 키)의 모양. 설정 파일 전체가 틀려도 이 세 키만 따로 읽어
+ * 설정값 이상 알림을 보낼 때 씁니다(#95). 범위는 위 `alertShape` 그대로입니다. 다른 키는 무시합니다.
+ */
+export const opsAlertPolicyConfigSchema = z.object({
+  send_retry_count: alertShape.send_retry_count,
+  send_retry_delays_sec: alertShape.send_retry_delays_sec,
+  mock119_timeout_sec: alertShape.mock119_timeout_sec,
+});
+
 /** `fall.*`의 모양. 지난 설정 버전의 보관 값을 다시 읽을 때 씁니다(#95). */
 export const fallConfigSchema = commonShape.fall;
 

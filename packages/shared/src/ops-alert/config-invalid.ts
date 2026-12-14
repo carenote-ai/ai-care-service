@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
-import { z } from "zod";
 import { ConfigError, defaultConfigPath, loadAppliedConfigForStartup, type AppliedConfig, type LoadConfigOptions } from "../config/load.js";
+import { opsAlertPolicyConfigSchema } from "../config/schema.js";
 import type { Logger } from "../logger.js";
 import type { OpsAlertDedupe } from "./dedupe.js";
 import { createOpsAlertTransportFromEnv, type FetchLike } from "./discord-transport.js";
@@ -19,17 +19,11 @@ import { createOpsAlerter, type OpsAlertPolicy } from "./send.js";
 /** 알림 사유 코드 */
 export const CONFIG_INVALID_REASON = "CONFIG_FILE_INVALID";
 
-const alertPolicyKeys = z.object({
-  send_retry_count: z.number().int().min(1).max(10),
-  send_retry_delays_sec: z.array(z.number().int().positive()),
-  mock119_timeout_sec: z.number().int().positive(),
-});
-
 /** 틀린 설정 파일에서 운영 알림 재시도 값만 읽습니다. 읽지 못하면 null. */
 export function opsAlertPolicyFromRawConfig(raw: unknown): OpsAlertPolicy | null {
   const common = typeof raw === "object" && raw !== null ? (raw as { common?: unknown }).common : undefined;
   const alert = typeof common === "object" && common !== null ? (common as { alert?: unknown }).alert : undefined;
-  const parsed = alertPolicyKeys.safeParse(alert);
+  const parsed = opsAlertPolicyConfigSchema.safeParse(alert);
   if (!parsed.success || parsed.data.send_retry_delays_sec.length !== parsed.data.send_retry_count - 1) {
     return null;
   }

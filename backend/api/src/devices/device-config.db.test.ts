@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { DeviceConfigResponse } from "@ai-care/contracts";
 import { createLogger, loadAppliedConfig } from "@ai-care/shared";
+import { createOutbox } from "@ai-care/shared/queue";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -16,7 +18,16 @@ import { createDeviceTokenVerifier, signDeviceToken } from "./device-token.js";
 
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const SECRET = randomBytes(24).toString("hex");
-const { agencies, detectionConfigVersions, devices, recipients } = schema;
+const { agencies, detectionConfigVersions, devices, incidents, recipients } = schema;
+
+// 시뮬레이터(`tools/device-simulator`)는 api의 의존이 아니라 파일 경로로 불러옵니다(seed/simulator-compat.test.ts와 같은 방식).
+const simulatorFile = (name: string) => fileURLToPath(new URL(`../../../../tools/device-simulator/src/${name}.ts`, import.meta.url));
+type SimFetch = (input: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; text(): Promise<string> }>;
+interface SimulatorModules {
+  api: { createApiClient(options: { baseUrl: string; deviceId: string; token: string; fetch: SimFetch }): { postEvent(event: unknown): Promise<{ status: number; incident: { incidentId: string } | null }>; getDeviceConfig(): Promise<unknown> } };
+  configVersion: { chooseConfigVersion(api: unknown, option: string | undefined, log: (line: string) => void): Promise<{ configVersion: string; source: string }> };
+  events: { buildFallEvent(context: { now: Date; configVersion?: string }): unknown };
+}
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 
 describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
@@ -159,6 +170,47 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
     expect(dm.versions.resolveFallConfig(op.versions.current.configVersion)).toEqual(operation.fall);
     expect(dm.versions.resolveFallConfig(dm.versions.current.configVersion)).toEqual(demo.fall);
     expect(dm.versions.resolveFallConfig("not-kept")).toBeNull();
+  });
+
+  it("시뮬레이터(시연 낙상)는 서버의 지금 설정 버전을 받아 실어, 낙상이 점수 불일치(119 보류)가 되지 않는다 (#95 검토)", async () => {
+    const w = await world();
+    const applied = loadAppliedConfig({ profile: "demo" });
+    const versions = await activateDetectionConfig(db, applied);
+    const verifyDeviceToken = createDeviceTokenVerifier(SECRET);
+    const app = await buildApp({
+      logger,
+      checkDatabase: async () => undefined,
+      deviceConfig: { db, verifyDeviceToken, versions, minSupportedAppVersion: null },
+      deviceEvents: {
+        db,
+        outbox: createOutbox({ db, sqs: { send: async () => undefined }, config: applied.config.outbox, logger }),
+        config: applied.config,
+        resolveFallConfig: versions.resolveFallConfig,
+        verifyDeviceToken,
+        sendOpsAlert: async () => ({ status: "SENT", attempts: 1 }),
+        logger,
+      },
+    });
+    apps.push(app);
+    const sim: SimulatorModules = {
+      api: (await import(/* @vite-ignore */ simulatorFile("api"))) as SimulatorModules["api"],
+      configVersion: (await import(/* @vite-ignore */ simulatorFile("config-version"))) as SimulatorModules["configVersion"],
+      events: (await import(/* @vite-ignore */ simulatorFile("events"))) as SimulatorModules["events"],
+    };
+    const fetch: SimFetch = async (input, init) => {
+      const res = await app.inject({ method: init.method as "GET" | "POST", url: new URL(input).pathname, headers: init.headers, ...(init.body ? { payload: init.body } : {}) });
+      return { status: res.statusCode, text: async () => res.body };
+    };
+    const client = sim.api.createApiClient({ baseUrl: "http://localhost:3000", deviceId: w.deviceId, token: w.token, fetch });
+    const choice = await sim.configVersion.chooseConfigVersion(client, undefined, () => undefined);
+    expect(choice).toEqual({ configVersion: versions.current.configVersion, source: "SERVER" });
+
+    const sent = await client.postEvent(sim.events.buildFallEvent({ now: new Date(), configVersion: choice.configVersion }));
+    expect(sent.status).toBe(201);
+    const [incident] = await db.select({ verification: incidents.verification }).from(incidents).where(eq(incidents.id, sent.incident!.incidentId));
+    expect(incident?.verification).toBe("OK");
+    const [device] = await db.select({ warnings: devices.warnings }).from(devices).where(eq(devices.id, w.deviceId));
+    expect(device?.warnings).not.toHaveProperty("CONFIG_STALE");
   });
 
   it("같은 버전으로 다시 켜면 행을 늘리지 않고 켜진 시각만 고친다. 되돌려 켜면 직전 버전이 바뀐다", async () => {

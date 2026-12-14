@@ -81,5 +81,10 @@ describe("설정값 이상 운영 알림 (CONFIG_INVALID)", () => {
     expect(h.posts).toHaveLength(0);
     expect(h.lines.join("\n")).toContain("CONFIG_INVALID");
     expect(opsAlertPolicyFromRawConfig(null)).toBeNull();
+    // 범위는 설정 스키마의 `alert` 그대로입니다(재시도 횟수 1~10, 간격 1개 이상).
+    const alertOf = (alert: Record<string, unknown>) => ({ common: { alert: { send_retry_count: 3, send_retry_delays_sec: [2, 5], mock119_timeout_sec: 5, ...alert } } });
+    expect(opsAlertPolicyFromRawConfig(alertOf({}))).toEqual({ attempts: 3, delaysSec: [2, 5], timeoutSec: 5 });
+    expect(opsAlertPolicyFromRawConfig(alertOf({ send_retry_count: 11, send_retry_delays_sec: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }))).toBeNull();
+    expect(opsAlertPolicyFromRawConfig(alertOf({ send_retry_count: 1, send_retry_delays_sec: [] }))).toBeNull();
   });
 });
