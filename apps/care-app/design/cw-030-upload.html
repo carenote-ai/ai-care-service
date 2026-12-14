@@ -231,7 +231,7 @@
                       { className: `mock-picked${state.error && picking ? " bad" : ""}` },
                       h("span", { className: "mock-picked-icon", "aria-hidden": true }, "PDF"),
                       h("span", { className: "mock-picked-text" }, h("b", null, state.file.name), state.file.meta),
-                      picking ? h("button", { type: "button", onClick: () => setKey("empty") }, "바꾸기") : null,
+                      picking ? h("button", { type: "button", onClick: () => setKey("empty") }, "변경") : null,
                     )
                   : h("button", { type: "button", className: "mock-file", onClick: () => setKey("picked") }, h("b", null, "PDF 업로드"), "PDF만 · 5MB, 10쪽 이하"),
                 state.error && picking ? h("div", null, h("p", { className: "mock-say bad" }, state.error), h("p", { className: "mock-sub" }, state.fix)) : null,
