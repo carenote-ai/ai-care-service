@@ -102,17 +102,23 @@
   background: var(--tone-soft);
   color: var(--tone-lite);
 }
+/* "다른 사건 n건": 이 화면의 사건이 아니라 이동 버튼이라 회색 면으로 둠(빨강은 이 사건의 상태에만) */
 .mock-others {
   margin-left: auto;
-  padding: 0 1rem;
+  padding: 0 0.8rem 0 1.2rem;
   border: 0;
   border-radius: var(--krds-radius-max);
-  background: var(--mock-red);
-  color: var(--cn-fg-on-fill);
+  background: var(--cn-track);
+  color: var(--cn-fg);
   font-size: 1.2rem;
-  font-weight: 600;
-  line-height: 2.4rem;
+  font-weight: 500;
+  line-height: 2.8rem;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+}
+.mock-others::after {
+  content: " ›";
 }
 
 /* 시안 전용 2: 남은 시간 줄. 고리 안에 숫자, 옆에 문구(긴급 알림 창의 고리와 같은 모양) */
@@ -420,18 +426,19 @@
   display: flex;
   gap: 0.6rem;
 }
+/* 카메라 고르기: 선 없이 회색 면. 고른 것은 한 단계 진한 면 + 진한 글자 */
 .mock-cams button {
   min-height: 3.2rem;
-  padding: 0 1.2rem;
-  border: var(--cn-line) solid var(--cn-divider);
+  padding: 0 1.4rem;
+  border: 0;
   border-radius: var(--krds-radius-max);
-  background: var(--cn-surface);
-  color: var(--cn-fg);
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-subtle);
   font-size: 1.3rem;
   cursor: pointer;
 }
 .mock-cams button[aria-pressed="true"] {
-  border-color: var(--cn-fg-strong);
+  background: var(--cn-track);
   color: var(--cn-fg-strong);
   font-weight: 600;
 }
