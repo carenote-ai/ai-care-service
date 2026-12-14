@@ -62,6 +62,7 @@ import { DetectionSettingsResponse, LlmModelSettingsResponse, LlmModelTaskSettin
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
+  DeviceConfigResponse,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
   DeviceRegistrationCodeCreateResponse,
@@ -140,6 +141,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "admin-device-list-item": AdminDeviceListItem,
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
+  "device-config-response": DeviceConfigResponse,
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,
   "incident-detail": IncidentDetail,
