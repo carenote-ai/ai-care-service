@@ -13,6 +13,15 @@
   --krds-button--color-primary-text: var(--cn-fg-on-fill);
 }
 
+/* ---------- 주 버튼 호버·누름 색 ----------
+ * KRDS는 호버에 primary 60단계, 누름에 70단계를 씁니다. 주 색을 밝은 초록(50단계)으로 바꾼 뒤로는
+ * 60단계가 글자용 진한 초록이라 호버 때 색이 크게 뛰었습니다. 50단계에 60단계를 조금 섞은 색으로 바꿉니다.
+ * 선명한 화면은 KRDS 그대로입니다. */
+:root:not([data-krds-mode="high-contrast"]) .krds-btn.primary:not(.cn-danger) {
+  --krds-button--color-primary-fill-hover: color-mix(in srgb, var(--cn-primary) 80%, var(--cn-fg-primary));
+  --krds-button--color-primary-fill-pressed: color-mix(in srgb, var(--cn-primary) 60%, var(--cn-fg-primary));
+}
+
 /* ---------- 경고 상자 ---------- */
 .cn-alert {
   display: flex;
@@ -97,6 +106,106 @@
   margin-left: auto;
   font-size: var(--cn-fs-meta);
   color: var(--cn-fg-subtle);
+}
+
+/* ---------- 숫자 타일 ---------- (할 일 건수. 카드와 같은 바탕·모서리·그림자) */
+.cn-stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-1);
+  padding: var(--krds-padding-6) var(--krds-padding-7);
+  background: var(--cn-surface);
+  border: var(--cn-line) solid var(--cn-card-border);
+  border-radius: var(--cn-card-radius);
+  box-shadow: var(--cn-elev);
+  color: var(--cn-fg);
+  text-decoration: none;
+}
+.cn-stat-tile-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-stat-tile-count {
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-fs-title);
+  font-weight: var(--krds-font-weight-bold);
+}
+.cn-stat-tile-count small {
+  margin-left: var(--krds-gap-2);
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-regular);
+}
+
+/* ---------- 사람 한 줄 ---------- (이름 옆 상태 배지, 아래 설명, 오른쪽 동작. 줄 사이 옅은 구분선) */
+.cn-person-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--krds-gap-3);
+  padding: var(--krds-padding-5) 0;
+  border-bottom: var(--cn-line) solid var(--cn-divider);
+}
+.cn-person-row:first-child {
+  padding-top: 0;
+}
+.cn-person-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.cn-person-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-1);
+  min-width: 0;
+}
+.cn-person-row-name {
+  display: flex;
+  align-items: center;
+  gap: var(--krds-gap-2);
+  color: var(--cn-fg-strong);
+  font-weight: var(--krds-font-weight-bold);
+}
+/* 이름 옆 배지: 위아래를 낮추고 이름과 사이를 띄웁니다 */
+.cn-person-row-name .krds-badge {
+  min-height: 0;
+  margin-left: var(--krds-gap-2);
+  padding-top: var(--krds-number-1);
+  padding-bottom: var(--krds-number-1);
+  line-height: 1.4;
+}
+.cn-person-row-sub {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-person-row-action {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--krds-gap-2);
+}
+
+/* ---------- 완료 칩 ---------- (작은 버튼과 같은 높이. 옅은 초록 바탕, 누르는 것이 아니라 테두리 없음) */
+.cn-done-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--krds-gap-1);
+  min-height: var(--krds-size-height-5);
+  padding: 0 var(--krds-padding-4);
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-primary-surface);
+  color: var(--cn-fg-primary);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-bold);
+  white-space: nowrap;
+}
+.cn-done-chip svg {
+  width: var(--krds-number-8);
+  height: var(--krds-number-8);
 }
 
 /* ---------- 남은 시간 막대 ---------- */

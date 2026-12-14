@@ -5,105 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>시안: 생활지원사 홈 (CW-010)</title>
     <!--
-      생활지원사 홈 시안입니다. 개발 서버에서 엽니다: http://localhost:5173/design/cw-home.html
-      - 디자인 시스템과 연동: `@ai-care/ui`의 CSS와 부품(AppFrame, TabBar, Card, Alert, Button, StatusBadge, Icon)을 그대로 씁니다.
+      생활지원사 홈 시안입니다. 개발 서버에서 엽니다: http://localhost:5173/design/cw-home.html (포트는 켠 개발 서버에 맞춥니다)
+      - 디자인 시스템과 연동: `@ai-care/ui`의 CSS와 부품(AppFrame, TabBar, Card, Alert, Button, StatusBadge, StatTile, PersonRow, DoneChip, Icon)을 그대로 씁니다.
         토큰(theme.json)이나 components.css를 고치면 이 시안도 같이 바뀝니다.
       - 앱 빌드에는 들어가지 않습니다. 값은 예시 데이터입니다.
       - 아래 <style>은 아직 부품에 없는 모양만 담습니다(mock-*). 값은 전부 토큰입니다. 확정되면 packages/ui로 옮기고 지웁니다.
-      - 챗봇(보고서 질문)은 기능이 없고 자리만 잡았습니다: 오른쪽 아래 고정 버튼 + 누르면 열리는 대화 창.
+      - 챗봇(보고서 질문)은 자리만 잡았습니다: 오른쪽 아래 고정 버튼 + 누르면 열리는 대화 창.
+        보내면 대화에 올라가고 정해 둔 예시 답이 붙습니다(서버·AI 연결 없음).
     -->
     <style>
-      /* 시안 전용 1: 할 일 요약 타일 (숫자를 크게, 두 칸) */
-      .mock-tiles {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--krds-gap-3);
-      }
-      .mock-tile {
-        display: flex;
-        flex-direction: column;
-        gap: var(--krds-gap-1);
-        padding: var(--krds-padding-6) var(--krds-padding-7);
-        background: var(--cn-surface);
-        border-radius: var(--cn-card-radius);
-        box-shadow: var(--cn-elev);
-        color: var(--cn-fg);
-        text-decoration: none;
-      }
-      .mock-tile-label {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        color: var(--cn-fg-subtle);
-        font-size: var(--cn-fs-meta);
-      }
-      .mock-tile-count {
-        color: var(--cn-fg-strong);
-        font-size: var(--cn-fs-title);
-        font-weight: var(--krds-font-weight-bold);
-      }
-      .mock-tile-count small {
-        margin-left: var(--krds-gap-2);
-        color: var(--cn-fg-subtle);
-        font-size: var(--cn-fs-meta);
-        font-weight: var(--krds-font-weight-regular);
-      }
-
-      /* 시안 전용 2: 카드 제목 옆 요약 글자 */
-      .mock-card-meta {
-        color: var(--cn-fg-subtle);
-        font-size: var(--cn-fs-meta);
-      }
-
-      /* 시안 전용 3: 대상자 줄. 구분선을 옅게, 이름 옆에 상태 배지, 오른쪽에 동작 하나 */
-      .mock-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--krds-gap-3);
-        padding: var(--krds-padding-5) 0;
-        border-bottom: var(--cn-line) solid var(--cn-divider);
-      }
-      .mock-row:first-child {
-        padding-top: 0;
-      }
-      .mock-row:last-child {
-        padding-bottom: 0;
-        border-bottom: 0;
-      }
-      .mock-row-name {
-        display: flex;
-        align-items: center;
-        gap: var(--krds-gap-2);
-        color: var(--cn-fg-strong);
-        font-weight: var(--krds-font-weight-bold);
-      }
-      /* 이름 옆 배지: 위아래를 낮추고 이름과 사이를 띄웁니다 */
-      .mock-row-name .krds-badge {
-        min-height: 0;
-        margin-left: var(--krds-gap-2);
-        padding-top: var(--krds-number-1);
-        padding-bottom: var(--krds-number-1);
-        line-height: 1.4;
-      }
-      .mock-row-sub {
-        color: var(--cn-fg-subtle);
-        font-size: var(--cn-fs-meta);
-      }
-      .mock-row-done {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--krds-gap-1);
-        color: var(--cn-fg-primary);
-        font-size: var(--cn-fs-meta);
-      }
-      .mock-row-done .svg-icon {
-        width: var(--krds-number-8);
-        height: var(--krds-number-8);
-        background-color: currentColor;
-      }
-
-      /* 시안 전용 4: 챗봇 버튼. 화면 틀 오른쪽 아래에 고정(아래 탭 위) */
+      /* 시안 전용: 챗봇 버튼. 화면 틀 오른쪽 아래에 고정(아래 탭 위) */
       .mock-chat-anchor {
         position: fixed;
         right: max(var(--krds-padding-6), calc(50vw - var(--cn-frame-width) / 2 + var(--krds-padding-6)));
@@ -113,6 +24,13 @@
         flex-direction: column;
         align-items: flex-end;
         gap: var(--krds-gap-3);
+      }
+      /* 넓은 창: 왼쪽 메뉴만큼 본문이 밀리므로 그만큼 빼고 계산합니다. 아래 탭이 없어 바닥에 붙입니다 */
+      @media (min-width: 768px) {
+        .mock-chat-anchor {
+          right: max(var(--krds-padding-6), calc((100vw - var(--cn-sidenav-width)) / 2 - var(--cn-frame-width) / 2 + var(--krds-padding-6)));
+          bottom: var(--krds-padding-6);
+        }
       }
       .mock-chat-fab {
         display: flex;
@@ -234,7 +152,7 @@
       .mock-chat-input {
         display: flex;
         align-items: center;
-        gap: var(--krds-gap-2);
+        gap: var(--krds-gap-4);
         padding: var(--krds-padding-4) var(--krds-padding-5);
         border-top: var(--cn-line) solid var(--cn-divider);
       }
@@ -258,8 +176,8 @@
     <script type="module">
       import "@ai-care/ui/styles.css";
       import "@ai-care/ui/phone.css";
-      import { Alert, AppFrame, Button, Card, Icon, StatusBadge, TabBar } from "@ai-care/ui";
-      import { createElement as h, useState } from "react";
+      import { Alert, AppFrame, Button, Card, DoneChip, Icon, PersonRow, StatTile, StatusBadge, TabBar } from "@ai-care/ui";
+      import { createElement as h, useEffect, useRef, useState } from "react";
       import { createRoot } from "react-dom/client";
 
       const TABS = [
@@ -284,14 +202,12 @@
         );
 
       function Todo() {
-        const tile = (label, count) =>
-          h(
-            "a",
-            { className: "mock-tile", href: "#" },
-            h("span", { className: "mock-tile-label" }, label, h(Icon, { name: "angle", className: "cn-chevron" })),
-            h("span", { className: "mock-tile-count" }, count, h("small", null, "건")),
-          );
-        return h("section", { className: "mock-tiles", "aria-label": "할 일" }, tile("보완 요청", 1), tile("추출 확인", 2));
+        return h(
+          "section",
+          { className: "grid grid-cols-2 gap-3", "aria-label": "할 일" },
+          h(StatTile, { href: "#", label: "보완 요청", count: 1 }),
+          h(StatTile, { href: "#", label: "추출 확인", count: 2 }),
+        );
       }
 
       function Recipients() {
@@ -303,26 +219,38 @@
             "ul",
             { className: "flex flex-col" },
             RECIPIENTS.map((r) =>
-              h(
-                "li",
-                { key: r.id, className: "mock-row" },
-                h(
-                  "div",
-                  { className: "flex flex-col gap-1" },
-                  h("span", { className: "mock-row-name" }, r.name, h(StatusBadge, { level: r.level })),
-                  h("span", { className: "mock-row-sub" }, r.done ? "오늘 안부확인을 마쳤습니다" : "오늘 안부확인이 아직 없습니다"),
-                ),
-                r.done
-                  ? h("span", { className: "mock-row-done" }, h(Icon, { name: "complete-fill" }), "완료")
-                  : h(Button, { size: "small", variant: "secondary", "aria-label": `${r.name} 안부확인 입력` }, "입력"),
-              ),
+              h(PersonRow, {
+                key: r.id,
+                name: r.name,
+                badge: h(StatusBadge, { level: r.level }),
+                sub: r.done ? "오늘 안부확인을 마쳤습니다" : "오늘 안부확인이 아직 없습니다",
+                // 실제 화면은 명세(CW-010 4번)대로 마친 대상자에도 "입력"을 남깁니다. 시안은 칩만 둔 모양입니다.
+                action: r.done ? h(DoneChip) : h(Button, { size: "small", "aria-label": `${r.name} 안부확인 입력` }, "입력"),
+              }),
             ),
           ),
         );
       }
 
+      // 시안용 대화: 서버·AI 연결 없이, 보낸 글을 올리고 정해 둔 예시 답을 붙입니다.
+      const FIRST_MESSAGES = [{ who: "bot", text: "안녕하세요. 대상자 이름과 궁금한 내용을 적어 주세요." }];
+      const SUGGESTS = ["김○○ 님 지난주 식사는?", "최근 낙상 사건 요약"];
+      const SAMPLE_ANSWER = { who: "bot", text: "지난주 5일 중 4일은 식사를 평소대로 했고, 12/8에는 아침을 걸렀다고 적혀 있습니다.", source: "출처: 12/8 일일 리포트 ›" };
+
       function Chat() {
         const [open, setOpen] = useState(false);
+        const [messages, setMessages] = useState(FIRST_MESSAGES);
+        const [draft, setDraft] = useState("");
+        const bodyRef = useRef(null);
+        useEffect(() => {
+          if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+        }, [messages, open]);
+        const send = (text) => {
+          const question = text.trim();
+          if (!question) return;
+          setMessages((list) => [...list, { who: "me", text: question }, SAMPLE_ANSWER]);
+          setDraft("");
+        };
         return h(
           "div",
           { className: "mock-chat-anchor" },
@@ -333,32 +261,34 @@
                 h(
                   "header",
                   { className: "mock-chat-head" },
-                  h("div", { className: "flex flex-col" }, h("span", { className: "mock-chat-title" }, "보고서 질문"), h("span", { className: "mock-chat-scope" }, "배정된 대상자의 승인된 보고서에서 찾습니다")),
+                  h("div", { className: "flex flex-col" }, h("span", { className: "mock-chat-title" }, "무엇을 찾아 드릴까요?"), h("span", { className: "mock-chat-scope" }, "내 대상자의 보고서에서 찾아봅니다")),
                   h("button", { type: "button", className: "mock-chat-close", "aria-label": "닫기", onClick: () => setOpen(false) }, h(Icon, { name: "popup-close" })),
                 ),
                 h(
                   "div",
-                  { className: "mock-chat-body" },
-                  h("p", { className: "mock-bubble bot" }, "안녕하세요. 보고서 내용 중 궁금한 것을 물어보세요."),
-                  h(
-                    "div",
-                    { className: "mock-suggest" },
-                    h("button", { type: "button" }, "김○○ 님 지난주 식사는?"),
-                    h("button", { type: "button" }, "최근 낙상 사건 요약"),
-                  ),
-                  h("p", { className: "mock-bubble me" }, "김○○ 님 지난주 식사는 어땠나요?"),
-                  h(
-                    "p",
-                    { className: "mock-bubble bot" },
-                    "지난주 5일 중 4일은 식사를 평소대로 했고, 12/8에는 아침을 걸렀다고 적혀 있습니다.",
-                    h("span", { className: "mock-bubble-source" }, "출처: 12/8 일일 리포트 ›"),
-                  ),
+                  { className: "mock-chat-body", ref: bodyRef },
+                  messages.map((m, i) => [
+                    h("p", { key: i, className: `mock-bubble ${m.who}` }, m.text, m.source ? h("span", { className: "mock-bubble-source" }, m.source) : null),
+                    i === 0 && messages.length === 1
+                      ? h(
+                          "div",
+                          { key: "suggest", className: "mock-suggest" },
+                          SUGGESTS.map((q) => h("button", { key: q, type: "button", onClick: () => send(q) }, q)),
+                        )
+                      : null,
+                  ]),
                 ),
                 h(
                   "form",
-                  { className: "mock-chat-input", onSubmit: (e) => e.preventDefault() },
-                  h("input", { className: "krds-input", type: "text", placeholder: "질문을 입력하세요", "aria-label": "질문" }),
-                  h(Button, { type: "submit", size: "medium" }, "보내기"),
+                  {
+                    className: "mock-chat-input",
+                    onSubmit: (e) => {
+                      e.preventDefault();
+                      send(draft);
+                    },
+                  },
+                  h("input", { className: "krds-input", type: "text", placeholder: "질문을 입력하세요", "aria-label": "질문", maxLength: 500, value: draft, onChange: (e) => setDraft(e.target.value) }),
+                  h(Button, { type: "submit", size: "large" }, "보내기"),
                 ),
                 h("p", { className: "mock-chat-note" }, "답변은 보고서를 바탕으로 한 참고용입니다."),
               )

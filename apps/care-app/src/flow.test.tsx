@@ -169,10 +169,14 @@ describe("CW-010 생활지원사 홈", () => {
     expect(await screen.findByText("홍○○")).toBeTruthy();
     expect(screen.getAllByText("정상").length).toBe(2);
     expect(screen.getByText("주의")).toBeTruthy();
-    expect(screen.getByText("안부확인 완료")).toBeTruthy();
-    expect(screen.getAllByText("안부확인 미입력").length).toBe(2);
-    expect(screen.getByText("보완 요청 1건")).toBeTruthy();
-    expect(screen.getByText("추출 확인 2건")).toBeTruthy();
+    expect(screen.getByText("오늘 안부확인을 마쳤습니다")).toBeTruthy();
+    expect(screen.getByText("완료")).toBeTruthy();
+    expect(screen.getAllByText("오늘 안부확인이 아직 없습니다").length).toBe(2);
+    expect(screen.getByText("안부확인 1/3")).toBeTruthy();
+    // 마친 대상자도 "입력" 버튼은 남습니다(명세 CW-010 4번).
+    expect(screen.getAllByRole("button", { name: /안부확인 입력$/ }).length).toBe(4);
+    expect(screen.getByRole("link", { name: /보완 요청/ }).textContent).toBe("보완 요청1건");
+    expect(screen.getByRole("link", { name: /추출 확인/ }).textContent).toBe("추출 확인2건");
   });
 
   it("목록은 불러오는 중 → 불러오지 못함(다시 시도) → 항목 상태를 차례로 보인다", async () => {

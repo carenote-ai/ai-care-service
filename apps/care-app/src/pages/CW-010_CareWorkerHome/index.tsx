@@ -1,4 +1,4 @@
-import { Alert, Button, Card, ForbiddenNotice, Icon, ListState, StatusBadge } from "@ai-care/ui";
+import { Alert, Button, Card, DoneChip, ForbiddenNotice, Icon, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
 import { Link, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
@@ -9,13 +9,14 @@ import { ROUTES } from "../../routes.js";
 /** 카드 안의 목록 줄 링크: 밑줄 대신 줄 전체를 누르는 곳으로 두고 오른쪽에 화살표를 둡니다(앱 디자인 개편 3단계). */
 const ROW_LINK = "flex items-center justify-between gap-3 py-2 font-bold text-fg-strong no-underline";
 
-/** CW-010 생활지원사 홈. 사건 카드, 할 일 요약, 오늘 대상자 목록, 빠른 버튼, 보고서 질문 (명세 05장 6). */
+/** CW-010 생활지원사 홈. 사건 카드, 할 일 요약(숫자 타일), 오늘 대상자 목록, 빠른 버튼, 보고서 질문 (명세 05장 6). */
 export function CareWorkerHome() {
   const navigate = useNavigate();
   const dashboard = useRecipientDashboard();
   const summary = useHomeSummary();
   const items = dashboard.data ?? [];
   const activeIncidents = items.filter((item) => item.activeIncident !== null);
+  const doneCount = items.filter((item) => item.hasVisitLogToday).length;
 
   return (
     <AppShell title="홈">
@@ -31,29 +32,17 @@ export function CareWorkerHome() {
       ))}
 
       {summary.data && (summary.data.supplementRequests > 0 || summary.data.pendingExtractions > 0) ? (
-        <Card title="할 일">
-          <ul className="flex flex-col">
-            {summary.data.supplementRequests > 0 ? (
-              <li>
-                <Link className={ROW_LINK} to={ROUTES.supplements}>
-                  <span>보완 요청 {summary.data.supplementRequests}건</span>
-                  <Icon name="angle" className="cn-chevron" />
-                </Link>
-              </li>
-            ) : null}
-            {summary.data.pendingExtractions > 0 ? (
-              <li>
-                <Link className={ROW_LINK} to={ROUTES.extractions}>
-                  <span>추출 확인 {summary.data.pendingExtractions}건</span>
-                  <Icon name="angle" className="cn-chevron" />
-                </Link>
-              </li>
-            ) : null}
-          </ul>
-        </Card>
+        <section className="grid grid-cols-2 gap-3" aria-label="할 일">
+          {summary.data.supplementRequests > 0 ? (
+            <StatTile as={Link} to={ROUTES.supplements} label="보완 요청" count={summary.data.supplementRequests} />
+          ) : null}
+          {summary.data.pendingExtractions > 0 ? (
+            <StatTile as={Link} to={ROUTES.extractions} label="추출 확인" count={summary.data.pendingExtractions} />
+          ) : null}
+        </section>
       ) : null}
 
-      <Card title="오늘 대상자">
+      <Card title="오늘 대상자" aside={items.length > 0 ? `안부확인 ${doneCount}/${items.length}` : undefined}>
         {dashboard.isPending ? (
           <ListState state="loading" />
         ) : dashboard.isError && isForbidden(dashboard.error) ? (
@@ -64,25 +53,33 @@ export function CareWorkerHome() {
           <ListState state="empty" emptyMessage="배정된 대상자가 없습니다. 관리자에게 문의하세요." />
         ) : (
           <ul className="flex flex-col">
-            {items.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-3 border-b border-divider py-3 last:border-b-0 last:pb-0">
-                <div className="flex flex-col gap-1">
-                  <span className="font-bold text-fg-strong">{item.name}</span>
-                  <span className="text-meta text-fg-subtle">안부확인 {item.hasVisitLogToday ? "완료" : "미입력"}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusBadge level={item.level} />
-                  <Button
-                    size="small"
-                    variant="secondary"
-                    onClick={() => navigate(`${ROUTES.newVisitLog}?recipientId=${item.id}`)}
-                    aria-label={`${item.name} 안부확인 입력`}
-                  >
-                    입력
-                  </Button>
-                </div>
-              </li>
-            ))}
+            {items.map((item) => {
+              const openForm = () => navigate(`${ROUTES.newVisitLog}?recipientId=${item.id}`);
+              const label = `${item.name} 안부확인 입력`;
+              return (
+                <PersonRow
+                  key={item.id}
+                  name={item.name}
+                  badge={<StatusBadge level={item.level} />}
+                  sub={item.hasVisitLogToday ? "오늘 안부확인을 마쳤습니다" : "오늘 안부확인이 아직 없습니다"}
+                  action={
+                    item.hasVisitLogToday ? (
+                      <>
+                        <DoneChip />
+                        {/* 마친 대상자도 "입력"은 남깁니다(명세 CW-010 4번). 눈에 덜 띄게 낮춥니다. */}
+                        <Button size="small" variant="tertiary" onClick={openForm} aria-label={label}>
+                          입력
+                        </Button>
+                      </>
+                    ) : (
+                      <Button size="small" onClick={openForm} aria-label={label}>
+                        입력
+                      </Button>
+                    )
+                  }
+                />
+              );
+            })}
           </ul>
         )}
       </Card>
