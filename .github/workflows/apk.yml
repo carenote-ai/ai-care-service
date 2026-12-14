@@ -6,7 +6,7 @@
 # - 감지 앱(apps/detector-android, 이슈 #606)도 같은 모양의 작업이 있습니다. 버전 원본은 apps/detector-android/version.properties이고,
 #   올리는 파일은 detect-app/<versionCode>.apk, detect-app/latest.apk입니다. 서명 키 별칭만 Secrets DETECT_APP_KEY_ALIAS로 따로 둡니다.
 #   감지 앱은 서버 주소를 빌드에 넣지 않고(등록 QR이 담음) 앱 안에 받는 길도 없어, APP_DOWNLOAD_URL 같은 빌드 값은 쓰지 않습니다.
-#   PR에서는 바뀐 앱만 빌드합니다(changes 작업). 이 파일·업로드 판단 스크립트가 바뀌면 두 앱을 모두 빌드합니다.
+#   push·PR 모두 바뀐 앱의 작업만 돕니다(changes 작업). 이 파일·업로드 판단 스크립트가 바뀐 PR과 수동 실행은 두 앱 모두 돕니다.
 # - 버킷 이름·역할 ARN에는 계정 ID가 들어 있어 로그에 나오지 않게 가립니다(add-mask, --only-show-errors).
 # - 태그로는 돌리지 않습니다. GitHub Release도 만들지 않습니다.
 name: apk
@@ -47,9 +47,12 @@ env:
   CARE_APP_BUILD_PROFILE: production
 
 jobs:
-  # PR에서 어느 앱이 바뀌었는지 가립니다. 이 워크플로·업로드 판단 스크립트가 바뀌면 두 앱 모두 true입니다.
+  # 어느 앱이 바뀌었는지 가립니다. 앱마다 작업을 따로 걸기 위해서입니다.
+  # - PR: base...head 비교. 이 워크플로·업로드 판단 스크립트가 바뀌면 두 앱 모두 true.
+  # - push(main): before..sha 비교. 앱 버전 원본(care-app/package.json, detector-android/version.properties)이 바뀐 앱만 true.
+  #   before가 0으로 채워졌거나 비교하지 못하면(새 브랜치, 이력 덮어쓰기) 두 앱 모두 true.
+  # - 수동 실행: 두 앱 모두 true.
   changes:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -64,18 +67,39 @@ jobs:
       - name: 바뀐 앱 가리기
         id: diff
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
-          files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
-          shared=false
-          if grep -Eq '^(\.github/workflows/apk\.yml|\.github/scripts/apk-exists(\.test)?\.sh)$' <<<"$files"; then
-            shared=true
-          fi
-          care_app=$shared
-          detector=$shared
-          if grep -q '^apps/care-app/' <<<"$files"; then care_app=true; fi
-          if grep -q '^apps/detector-android/' <<<"$files"; then detector=true; fi
+          care_app=false
+          detector=false
+          case "$EVENT" in
+            pull_request)
+              files="$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")"
+              if grep -Eq '^(\.github/workflows/apk\.yml|\.github/scripts/apk-exists(\.test)?\.sh)$' <<<"$files"; then
+                care_app=true
+                detector=true
+              fi
+              if grep -q '^apps/care-app/' <<<"$files"; then care_app=true; fi
+              if grep -q '^apps/detector-android/' <<<"$files"; then detector=true; fi
+              ;;
+            push)
+              if [[ "$PUSH_BEFORE" =~ ^0+$ ]] || ! files="$(git diff --name-only "$PUSH_BEFORE" "$PUSH_SHA" 2>/dev/null)"; then
+                echo "::notice::이전 커밋과 비교하지 못해 두 앱 모두 돌립니다."
+                care_app=true
+                detector=true
+              else
+                if grep -qx 'apps/care-app/package.json' <<<"$files"; then care_app=true; fi
+                if grep -qx 'apps/detector-android/version.properties' <<<"$files"; then detector=true; fi
+              fi
+              ;;
+            *)
+              care_app=true
+              detector=true
+              ;;
+          esac
           echo "care_app=$care_app detector=$detector"
           {
             echo "care_app=$care_app"
@@ -128,7 +152,8 @@ jobs:
         run: ./gradlew :app:assembleDebug
 
   care-app:
-    if: github.event_name != 'pull_request'
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.care_app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -274,7 +299,8 @@ jobs:
   # 감지 앱 release: care-app 작업과 같은 순서입니다(버전 읽기, 중복 확인, 서명 키 풀기, 빌드, 올리기).
   # 감지 앱은 앱 안에 받는 길이 없어 팀이 detect-app/latest.apk를 직접 설치합니다(명세 02 F-OPS-07).
   detector-app:
-    if: github.event_name != 'pull_request'
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.detector == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
