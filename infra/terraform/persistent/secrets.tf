@@ -1,4 +1,4 @@
-# Secrets Manager 보관함 21개 (인프라 3.16). 이름은 ai-care/<용도>.
+# Secrets Manager 보관함 22개 (인프라 3.16). 이름은 ai-care/<용도>.
 # 보관함(껍데기)만 Terraform으로 만듭니다.
 # aws_secretsmanager_secret_version은 만들지 않습니다. 값을 Terraform으로 넣으면
 # 비밀이 state 파일에 남기 때문입니다. 값은 인프라 담당이 AWS CLI로 직접 넣습니다.
@@ -25,6 +25,7 @@ resource "aws_secretsmanager_secret" "this" {
     "ml/db",                 # ML Job 계정 ml_job(12/6 결정 3)
     "github/dispatch-token", # EventBridge Scheduler → Lambda 가 infra-* 워크플로를 실행할 fine-grained 토큰(Actions 쓰기, 이 저장소만). scheduler.tf
     "pseudonym/hmac-key",    # PSEUDONYM_HMAC_KEY. 보고서·질문을 LLM에 보내기 전 이름 가명 처리(명세 8장)
+    "ml/pseudonym-id-key",   # 학습용 뷰의 대상자 가명 ID용 HMAC 키(#642). db-init 이 DB 표 ml_private.pseudonym_key 에 넣음. 바꾸면 가명 ID 가 모두 바뀌어 유출·학습 자료 재구축 때만 바꿈
   ])
 
   name                    = "ai-care/${each.key}"
