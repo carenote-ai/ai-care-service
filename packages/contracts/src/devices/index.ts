@@ -374,13 +374,17 @@ export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
 // 인증은 감지 설정(`/config`)과 같습니다: 토큰이 없거나 다른 기기·`token_id`가 다르면 401 `AUTH_TOKEN_INVALID`, 폐기면 401 `DEVICE_TOKEN_REVOKED`.
 // 지금 설정의 `shadow.model_sha256`이 `null`이면 404 `RESOURCE_NOT_FOUND`(`[제안]`).
 // - 서버가 지킬 것: 응답 헤더 `cache-control: no-store`. presigned URL, 버킷 이름, 계정 ID를 로그에 남기지 않습니다.
-// - 감지 앱은 내려받은 파일의 SHA-256이 `sha256`과 같을 때만 모델을 바꿉니다. 실패하면 가진 모델을 계속 씁니다.
+// - 감지 앱은 응답의 `sha256`이 받은 설정의 `modelSha256`과 같을 때만 내려받고, 받은 파일의 해시도 그 값과 같을 때만 바꿉니다.
+//   실패하면 가진 모델을 계속 씁니다.
 
 /** `GET /devices/{deviceId}/shadow-model`의 `data`. `meta.serverTime`이 함께 옵니다. */
 export const DeviceShadowModelResponse = z.looseObject({
-  /** 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분). https만 받습니다. */
-  url: z.url({ protocol: /^https$/ }),
-  /** 지금 설정의 모델 SHA-256. 받은 파일을 이 값과 견줍니다. */
+  /**
+   * 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분). https만 받습니다.
+   * `regex`는 JSON Schema에도 https 제한(`pattern`)이 실리게 하려는 것입니다.
+   */
+  url: z.url({ protocol: /^https$/ }).regex(/^https:\/\//),
+  /** 지금 설정의 모델 SHA-256. 받은 설정의 `modelSha256`과 같아야 하고, 받은 파일도 이 값과 견줍니다. */
   sha256: ShadowModelSha256,
 });
 export type DeviceShadowModelResponse = z.infer<typeof DeviceShadowModelResponse>;
