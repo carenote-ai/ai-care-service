@@ -11,8 +11,8 @@ import type { z } from "zod";
 type FallEvent = z.infer<typeof FallDetectedEvent>;
 
 /**
- * 이벤트의 설정 버전. 설정 버전 보관(#95)이 들어오기 전에는 서버가 어떤 값이든 지금 설정으로 계산합니다(`currentFallConfigResolver`).
- * #95가 들어오면 이 값을 서버의 지금 설정 버전으로 바꿔야 합니다. 아니면 서버 최종 확인이 `CONFIG_VERSION_UNKNOWN`으로 어긋납니다.
+ * 설정 버전을 넘기지 않았을 때 싣는 값. 서버(`main.ts`)는 지금 설정 버전(#95)을 넘기므로 이 값은 시험에서만 쓰입니다.
+ * 보관에 없는 버전이라 서버 최종 확인이 `CONFIG_VERSION_UNKNOWN`으로 어긋납니다.
  */
 export const MOCK_FALL_CONFIG_VERSION = "server-mock-fall";
 

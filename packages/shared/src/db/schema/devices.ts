@@ -1,5 +1,5 @@
 // 7장 4-3 기기.
-import { CameraLocation, DeviceStatus } from "@ai-care/contracts";
+import { CameraLocation, DetectionProfile, DeviceStatus } from "@ai-care/contracts";
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, numeric, pgTable, real, text, unique, uuid } from "drizzle-orm/pg-core";
 import { users } from "./accounts.js";
@@ -136,5 +136,28 @@ export const shadowFallRecords = pgTable(
     unique("shadow_fall_records_event_id_key").on(t.eventId),
     check("shadow_fall_records_score_range_check", sql`score >= 0 AND score <= 1`),
     index("shadow_fall_records_device_id_received_at_idx").on(t.deviceId, t.receivedAt),
+  ],
+);
+
+/**
+ * 감지 설정 버전 보관 (02 F-DEV-06 2번, 03 F-DET-03 5번, 이슈 #95). 표 이름과 칸은 07장에 없어 `[제안]`입니다.
+ * API가 켜질 때 지금 버전의 감지 값(`GET /devices/{deviceId}/config`의 `detection`과 같은 값, 설정 파일의 키 이름)을 넣고
+ * `activated_at`을 DB 시각으로 고칩니다. 서버 최종 확인은 지금 버전과, 지금 버전이 아닌 것 중 `activated_at`이 가장 늦은 직전 버전만 씁니다.
+ */
+export const detectionConfigVersions = pgTable(
+  "detection_config_versions",
+  {
+    ...baseColumns(),
+    /** 감지 값으로 만든 설정 버전(감지 이벤트의 `configVersion`) */
+    configVersion: text("config_version").notNull(),
+    profile: text("profile", { enum: values(DetectionProfile) }).notNull(),
+    /** 그 버전의 감지 값. `{ 구역: { 키: 값 } }`, 키는 설정 파일 이름 그대로 */
+    values: jsonb("values").notNull(),
+    /** 이 버전으로 서버가 마지막으로 켜진 때(DB 시각) */
+    activatedAt: ts("activated_at").notNull(),
+  },
+  (t) => [
+    unique("detection_config_versions_config_version_key").on(t.configVersion),
+    check("detection_config_versions_profile_check", sql`profile IN ('operation', 'demo')`),
   ],
 );

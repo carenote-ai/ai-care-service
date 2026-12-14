@@ -1,0 +1,174 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { DeviceConfigResponse } from "@ai-care/contracts";
+import { createLogger, loadAppliedConfig } from "@ai-care/shared";
+import { migrateUp, schema } from "@ai-care/shared/db";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import type { FastifyInstance } from "fastify";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../app.js";
+import { activateDetectionConfig, fallConfigOfStored, findConfigVersionValues } from "./device-config.js";
+import { createDeviceTokenVerifier, signDeviceToken } from "./device-token.js";
+
+// 감지 설정 API와 설정 버전 보관을 실제 PostgreSQL로 확인합니다(이슈 #95). `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
+// 토큰 발급(#96)이 뒤라 기기 행과 `devices.token_id`를 직접 넣습니다(이슈 #95 지킬 것).
+
+const TEST_DB_URL = process.env.TEST_DB_URL;
+const SECRET = randomBytes(24).toString("hex");
+const { agencies, detectionConfigVersions, devices, recipients } = schema;
+type Db = ReturnType<typeof drizzle<typeof schema>>;
+
+describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
+  let dbName: string;
+  let pool: pg.Pool;
+  let db: Db;
+  const apps: FastifyInstance[] = [];
+  const logger = createLogger({ service: "test", write: () => undefined });
+
+  beforeAll(async () => {
+    dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    await admin.end();
+    const url = new URL(TEST_DB_URL as string);
+    url.pathname = `/${dbName}`;
+    pool = new pg.Pool({ connectionString: url.toString() });
+    await migrateUp(pool);
+    db = drizzle(pool, { schema });
+  });
+
+  afterAll(async () => {
+    for (const app of apps) await app.close();
+    await pool?.end();
+    const admin = new pg.Client({ connectionString: TEST_DB_URL });
+    await admin.connect();
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+    await admin.end();
+  });
+
+  async function world() {
+    const [agency] = await db
+      .insert(agencies)
+      .values({ sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" })
+      .returning();
+    const [recipient] = await db
+      .insert(recipients)
+      .values({
+        recipientCode: `R-${randomUUID()}`,
+        name: "가명대상자",
+        birthDate: "1940-01-01",
+        gender: "F",
+        addressRegion: "테스트동",
+        addressDetailEnc: "test-only",
+        agencyId: agency!.id,
+        careGroup: "GENERAL",
+        benefitType: "BASIC",
+        isSpecializedSupport: false,
+        serviceStartDate: "2026-12-01",
+        emergencyContactsEnc: "test-only",
+        sleepStart: "22:30",
+        sleepEnd: "06:00",
+        liveVideoConsentedAt: new Date(),
+        isGuardianAlertEnabled: true,
+        status: "ACTIVE",
+      })
+      .returning();
+    const tokenId = randomUUID();
+    const [device] = await db
+      .insert(devices)
+      .values({ recipientId: recipient!.id, location: "BEDROOM", label: "안방", status: "ACTIVE", tokenId, appVersion: "0.9.0", floorLineY: "0.8" })
+      .returning();
+    return { deviceId: device!.id, tokenId, token: signDeviceToken({ deviceId: device!.id, tokenId }, SECRET) };
+  }
+
+  async function appFor(profile: "operation" | "demo", minSupportedAppVersion: string | null = null) {
+    const versions = await activateDetectionConfig(db, loadAppliedConfig({ profile }));
+    const app = await buildApp({
+      logger,
+      checkDatabase: async () => undefined,
+      deviceConfig: { db, verifyDeviceToken: createDeviceTokenVerifier(SECRET), versions, minSupportedAppVersion },
+    });
+    apps.push(app);
+    return { app, versions };
+  }
+
+  const get = (app: FastifyInstance, deviceId: string, token: string | null) =>
+    app.inject({ method: "GET", url: `/api/v1/devices/${deviceId}/config`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+  it("기기 토큰으로 받은 응답이 계약과 맞고, 서버 시각이 있고, 대상자 이름·주소가 없다", async () => {
+    const w = await world();
+    const { app, versions } = await appFor("operation", "1.0.0");
+    const res = await get(app, w.deviceId, w.token);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    const body = res.json() as { data: unknown; meta: { serverTime?: string; traceId?: string } };
+    const data = DeviceConfigResponse.parse(body.data);
+    expect(data.configVersion).toBe(versions.current.configVersion);
+    expect(data.minSupportedAppVersion).toBe("1.0.0");
+    expect(data.device).toEqual({ location: "BEDROOM", label: "안방", floorLineY: 0.8, isDemoModeAllowed: false });
+    expect(data.recipient).toEqual({ sleepStart: "22:30", sleepEnd: "06:00", isLiveVideoConsented: true });
+    expect(typeof body.meta.serverTime).toBe("string");
+    expect(Number.isNaN(Date.parse(body.meta.serverTime ?? ""))).toBe(false);
+    expect(res.body).not.toContain("가명대상자");
+    expect(res.body).not.toContain("테스트동");
+    expect(res.body).not.toContain(w.tokenId);
+  });
+
+  it("최소 지원 버전보다 낮은 앱(0.9.0)에도 같은 응답을 준다(감지를 멈추지 않음)", async () => {
+    const w = await world();
+    const { app } = await appFor("operation", "9.0.0");
+    const res = await get(app, w.deviceId, w.token);
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { data: { minSupportedAppVersion: string } }).data.minSupportedAppVersion).toBe("9.0.0");
+  });
+
+  it("토큰이 없거나 다른 기기 것이거나 token_id가 다르면 401, 폐기된 기기는 401 DEVICE_TOKEN_REVOKED", async () => {
+    const w = await world();
+    const other = await world();
+    const { app } = await appFor("operation");
+    expect((await get(app, w.deviceId, null)).statusCode).toBe(401);
+    const wrong = await get(app, w.deviceId, other.token);
+    expect(wrong.statusCode).toBe(401);
+    expect((wrong.json() as { error: { code: string } }).error.code).toBe("AUTH_TOKEN_INVALID");
+    const stale = signDeviceToken({ deviceId: w.deviceId, tokenId: randomUUID() }, SECRET);
+    expect((await get(app, w.deviceId, stale)).statusCode).toBe(401);
+    await db.update(devices).set({ status: "REVOKED", revokedAt: new Date() }).where(eq(devices.id, w.deviceId));
+    const revoked = await get(app, w.deviceId, w.token);
+    expect(revoked.statusCode).toBe(401);
+    expect((revoked.json() as { error: { code: string } }).error.code).toBe("DEVICE_TOKEN_REVOKED");
+  });
+
+  it("프로필을 demo로 바꿔 켜면 기기가 받는 누움 기준 시간이 시연값이고, 직전(운영) 버전 값을 버전 번호로 꺼낼 수 있다", async () => {
+    const w = await world();
+    const op = await appFor("operation");
+    const dm = await appFor("demo");
+    const res = await get(dm.app, w.deviceId, w.token);
+    const data = DeviceConfigResponse.parse((res.json() as { data: unknown }).data);
+    const demo = loadAppliedConfig({ profile: "demo" }).config;
+    expect(data.profile).toBe("demo");
+    expect(data.detection.lying.floorStillMin).toBe(demo.lying.floor_still_min);
+    expect(data.configVersion).toBe(dm.versions.current.configVersion);
+    expect(data.configVersion).not.toBe(op.versions.current.configVersion);
+
+    // 직전 버전 = 지금 버전이 아닌 것 중 가장 늦게 켜진 운영 버전
+    expect(dm.versions.previous?.configVersion).toBe(op.versions.current.configVersion);
+    const operation = loadAppliedConfig({ profile: "operation" }).config;
+    expect(fallConfigOfStored(await findConfigVersionValues(db, op.versions.current.configVersion))).toEqual(operation.fall);
+    expect(dm.versions.resolveFallConfig(op.versions.current.configVersion)).toEqual(operation.fall);
+    expect(dm.versions.resolveFallConfig(dm.versions.current.configVersion)).toEqual(demo.fall);
+    expect(dm.versions.resolveFallConfig("not-kept")).toBeNull();
+  });
+
+  it("같은 버전으로 다시 켜면 행을 늘리지 않고 켜진 시각만 고친다. 되돌려 켜면 직전 버전이 바뀐다", async () => {
+    const a = await activateDetectionConfig(db, loadAppliedConfig({ profile: "operation" }));
+    const b = await activateDetectionConfig(db, loadAppliedConfig({ profile: "demo" }));
+    const again = await activateDetectionConfig(db, loadAppliedConfig({ profile: "operation" }));
+    expect(again.current.configVersion).toBe(a.current.configVersion);
+    expect(again.previous?.configVersion).toBe(b.current.configVersion);
+    const rows = await db.select({ v: detectionConfigVersions.configVersion }).from(detectionConfigVersions);
+    expect(new Set(rows.map((r) => r.v)).size).toBe(rows.length);
+    expect(rows).toHaveLength(2);
+  });
+});

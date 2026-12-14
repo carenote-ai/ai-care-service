@@ -9,7 +9,11 @@ const posNum = z.number().positive();
 const pct = z.number().int().min(1).max(100);
 const weight = z.number().int().min(0).max(100);
 const ratio = z.number().gt(0).lte(1);
-const nullableVersion = z.string().min(1).nullable();
+/** 앱 버전 설정 값. Android `versionName`의 `주.부.수`이고 비어 있으면 `null`(검사하지 않음). 형식은 명세 1장 5·부록 B 257번 */
+const nullableVersion = z
+  .string()
+  .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, { message: "주.부.수 형식이어야 합니다" })
+  .nullable();
 
 const lyingShape = {
   torso_angle_deg: z.number().int().min(1).max(180),
@@ -202,6 +206,9 @@ const commonShape = {
     max_concurrency: posInt,
   }),
 };
+
+/** `fall.*`의 모양. 지난 설정 버전의 보관 값을 다시 읽을 때 씁니다(#95). */
+export const fallConfigSchema = commonShape.fall;
 
 /** 프로필마다 달라지는 키. 파일의 `common`에는 두지 않고 `profiles.<이름>` 아래에만 둡니다. */
 const profileSchema = z.strictObject({
