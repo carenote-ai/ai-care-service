@@ -12,6 +12,7 @@ import {
   DeviceRegistrationRequest,
   DeviceRegistrationResponse,
   DeviceRevocationResponse,
+  DeviceShadowModelResponse,
   DeviceUpdateRequest,
 } from "./index.js";
 
@@ -189,6 +190,8 @@ describe("등록 코드 교환 `POST /devices` (이슈 #517)", () => {
   });
 });
 
+const sha256 = "3f6c0a9e1b2d4c5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6";
+
 describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)", () => {
   const config = {
     configVersion: "c1a2b3c4d5e6",
@@ -261,8 +264,41 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
     }
   });
 
+  it("섀도 모델 해시는 선택이고 null을 허용한다. 값이 있으면 16진수 소문자 64자만 받는다(#651)", () => {
+    const withHash = (modelSha256: unknown) => ({ ...config, detection: { ...config.detection, shadow: { ...config.detection.shadow, modelSha256 } } });
+    // 칸이 없는 응답(이 칸을 주기 전의 서버)
+    expect(DeviceConfigResponse.safeParse(config).success).toBe(true);
+    expect(DeviceConfigResponse.safeParse(withHash(null)).success).toBe(true);
+    const parsed = DeviceConfigResponse.parse(withHash(sha256));
+    expect(parsed.detection.shadow.modelSha256).toBe(sha256);
+    for (const bad of [sha256.toUpperCase(), sha256.slice(0, 12), `${sha256}0`, "", 1]) {
+      expect(DeviceConfigResponse.safeParse(withHash(bad)).success, String(bad)).toBe(false);
+    }
+  });
+
   it("최소 지원 버전은 주.부.수 형식만, 취침 시각은 HH:mm만 받는다", () => {
     expect(DeviceConfigResponse.safeParse({ ...config, minSupportedAppVersion: "1.2" }).success).toBe(false);
     expect(DeviceConfigResponse.safeParse({ ...config, recipient: { ...config.recipient, sleepStart: "22:00:00" } }).success).toBe(false);
+  });
+});
+
+describe("섀도 모델 받기 응답 DeviceShadowModelResponse (F-DET-02, 06장 3-9, #651)", () => {
+  // 시험용 가상 주소입니다. 실제 버킷 이름이 아닙니다.
+  const response = { url: "https://example.invalid/models/fall-shadow/x.onnx?X-Amz-Signature=test", sha256 };
+
+  it("https URL과 64자 해시를 받는다", () => {
+    expect(DeviceShadowModelResponse.safeParse(response).success).toBe(true);
+  });
+
+  it("http URL, 빠진 칸, null, 형식이 틀린 해시는 거부한다", () => {
+    expect(DeviceShadowModelResponse.safeParse({ ...response, url: "http://example.invalid/x.onnx" }).success).toBe(false);
+    expect(DeviceShadowModelResponse.safeParse({ ...response, url: "not a url" }).success).toBe(false);
+    for (const key of ["url", "sha256"] as const) {
+      const missing: Record<string, unknown> = { ...response };
+      delete missing[key];
+      expect(DeviceShadowModelResponse.safeParse(missing).success, key).toBe(false);
+      expect(DeviceShadowModelResponse.safeParse({ ...response, [key]: null }).success, `${key} null`).toBe(false);
+    }
+    expect(DeviceShadowModelResponse.safeParse({ ...response, sha256: sha256.slice(0, 12) }).success).toBe(false);
   });
 });
