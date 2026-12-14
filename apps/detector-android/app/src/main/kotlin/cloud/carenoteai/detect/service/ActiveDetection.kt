@@ -1,0 +1,25 @@
+package cloud.carenoteai.detect.service
+
+import cloud.carenoteai.detect.api.PendingEvent
+import cloud.carenoteai.detect.config.DeviceSettings
+import cloud.carenoteai.detect.judge.FallJudge
+import cloud.carenoteai.detect.judge.JudgedFrame
+import cloud.carenoteai.detect.pose.PoseFrame
+
+/**
+ * 받은 설정 하나로 도는 판정(이슈 #627 할 일 4번). 판정 값과 이벤트에 싣는 `configVersion`이 같은 [settings]에서 오므로 늘 짝이 맞습니다.
+ * 새 설정을 받으면 감지 서비스가 이 객체를 새로 만들어 바꿔 끼웁니다. 그 다음 프레임부터 새 값으로 판정합니다.
+ * 이미 보관함에 들어간 이벤트의 본문(버전 포함)은 바뀌지 않습니다.
+ */
+class ActiveDetection(val settings: DeviceSettings) {
+    private val judge = FallJudge(settings.rules)
+
+    /** 프레임 하나를 판정합니다. 낙상이 확정되면 보낼 이벤트를 돌려줍니다. 시각 변환은 [DetectionService]와 같습니다. */
+    fun onFrame(frame: PoseFrame, nowEpochMs: Long, uptimeMs: Long): Judged {
+        val judged = judge.onFrame(frame)
+        val event = judged?.fall?.let { PendingEvent.fallDetected(it, settings.configVersion, nowEpochMs - uptimeMs, nowEpochMs) }
+        return Judged(judged, event)
+    }
+
+    data class Judged(val frame: JudgedFrame?, val fallEvent: PendingEvent?)
+}

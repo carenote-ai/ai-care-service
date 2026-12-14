@@ -24,8 +24,10 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 
 타이머·임계값은 코드에 두지 않습니다.
 
-- 빌드 때 `config/detection.yaml`의 `common` 중 앱이 읽는 키(`device.*`는 `DeviceConfig.kt`의 `KEY_` 상수와 `KEYS`, 자세·낙상 판정은 `DetectionRules.kt`의 `KEY_` 상수)만 `assets/default-config.json`으로 넣습니다(`generateDefaultDeviceConfig`). 읽는 키가 yaml에 없으면 빌드가 실패합니다. 뒤 이슈가 키를 더하면 `KEY_` 상수와 `KEYS`에 더합니다. 값을 바꾸려면 yaml만 고칩니다.
-- 서버 설정 `GET /devices/{deviceId}/config`(#95)가 들어오면 서버 값을 쓰고, 기본 설정 자원은 서버 설정을 받기 전까지만 씁니다.
+- 앱은 서버 설정 `GET /devices/{deviceId}/config`(#95, 06장 3-9)만 씁니다. 감지 서비스가 켜질 때와 `detection.device.configPollMin`분마다 받고, 설치 확인(`DT-030`)도 받습니다. 받은 응답은 앱 전용 폴더(`noBackupFilesDir/device-config.json`)에 두고, 다시 켜면 그 설정으로 시작합니다(#627).
+- 앱에 기본값은 없습니다. 설정을 한 번도 받지 못하면 감지(카메라)를 시작하지 않고 `DT-030`·`DT-040`에 연결 오류를 보입니다(F-DEV-06 3번).
+- 감지 이벤트의 `configVersion`은 판정에 쓴 설정 응답의 값을 그대로 싣습니다. 서버는 지금·직전 버전만 받으므로 다른 값을 만들어 싣지 않습니다.
+- 앱이 읽는 키는 `DeviceConfig.kt`·`DetectionRules.kt`의 `KEY_` 상수(응답 `detection` 아래 `절.camelCase키`)입니다. 단위 시험 때만 `generateTestDetectionConfig`가 `config/detection.yaml` `common`에서 그 키를 찾아 시험 자원을 만듭니다. 읽는 키가 yaml에 없으면 시험 빌드가 실패합니다.
 
 ## 설치할 때 지킬 것
 

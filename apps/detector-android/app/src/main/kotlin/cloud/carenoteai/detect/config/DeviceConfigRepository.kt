@@ -1,49 +1,86 @@
 package cloud.carenoteai.detect.config
 
 import android.content.Context
-import java.security.MessageDigest
+import java.io.File
+import java.io.IOException
 
-/**
- * 지금 쓸 감지 설정을 돌려줍니다.
- * - 서버 설정 받기(시작할 때와 `config_poll_min`마다 `GET /devices/{deviceId}/config`)는 #95의 API와 계약이 들어오면 붙입니다.
- *   그때 이슈 #96 할 일 8번대로 "한 번도 받지 못하면 감지를 시작하지 않음"으로 바꿉니다.
- * - 그 전까지는 빌드 때 넣은 기본 설정 자원(config/detection.yaml의 `common` 중 앱이 읽는 키)을 씁니다(지휘 결정 12/12).
- */
-class DeviceConfigRepository(private val context: Context) {
-    @Volatile
-    private var serverConfig: DeviceConfig? = null
+/** 받은 설정 응답을 두는 곳. 기기에서는 앱 전용 파일([FileConfigStorage]), 시험에서는 메모리를 씁니다. */
+interface ConfigStorage {
+    fun read(): String?
 
-    fun current(): DeviceConfig = serverConfig ?: buildDefault()
+    fun write(text: String)
 
-    /** 자세 분류·낙상 판정 설정값. #95 전까지 빌드 때 넣은 값을 씁니다(사용자 결정 12/13). */
-    fun rules(): DetectionRules = DetectionRules.fromBuildDefault(readBuildDefault())
+    fun clear()
+}
 
-    /** 판정 설정까지 읽히는지 확인한 뒤 감지 설정을 돌려줍니다. 화면이 "감지 중"을 보이는데 서비스는 시작하지 못하는 일이 없게 합니다. */
-    fun checked(): DeviceConfig {
-        rules()
-        return current()
+/** 앱 전용 폴더(`noBackupFilesDir`, 백업에서 빠짐)의 파일 하나. 임시 파일에 쓴 뒤 바꿔 넣어 반쯤 쓴 파일이 남지 않게 합니다. */
+class FileConfigStorage(private val file: File) : ConfigStorage {
+    @Synchronized
+    override fun read(): String? = try {
+        if (file.isFile) file.readText(Charsets.UTF_8) else null
+    } catch (e: IOException) {
+        null
     }
 
-    /**
-     * 감지 이벤트의 `configVersion`(06장 3-1). 서버 설정(#95)을 받으면 그 응답의 `configVersion`으로 바꿉니다.
-     * 그 전에는 빌드 때 넣은 기본 설정 자원의 내용으로 만든 값([buildDefaultVersion])을 씁니다(PR 본문).
-     */
-    fun configVersion(): String = buildDefaultVersion(readBuildDefault())
-
-    private fun buildDefault(): DeviceConfig = DeviceConfig.fromBuildDefault(readBuildDefault())
-
-    private fun readBuildDefault(): String =
-        context.assets.open(DEFAULT_CONFIG_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
-
-    companion object {
-        const val DEFAULT_CONFIG_ASSET = "default-config.json"
-        private const val BUILD_VERSION_PREFIX = "build-"
-        private const val BUILD_VERSION_HEX_LENGTH = 12 // 숫자 허용: 버전 문자열에 싣는 해시 앞자리 수(섀도 모델 버전과 같은 길이)
-
-        /** `build-` + 기본 설정 자원 SHA-256의 앞 12자. 같은 설정으로 빌드하면 같은 값입니다. */
-        fun buildDefaultVersion(assetText: String): String {
-            val hex = MessageDigest.getInstance("SHA-256").digest(assetText.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-            return BUILD_VERSION_PREFIX + hex.take(BUILD_VERSION_HEX_LENGTH)
+    @Synchronized
+    override fun write(text: String) {
+        file.parentFile?.mkdirs()
+        val temp = File(file.parentFile, file.name + TEMP_SUFFIX)
+        temp.writeText(text, Charsets.UTF_8)
+        if (!temp.renameTo(file)) {
+            temp.delete()
+            throw IOException("설정 파일을 바꿔 넣지 못했습니다.")
         }
+    }
+
+    @Synchronized
+    override fun clear() {
+        file.delete()
+    }
+
+    private companion object {
+        const val TEMP_SUFFIX = ".tmp"
+    }
+}
+
+/**
+ * 서버에서 받은 감지 설정을 저장하고 돌려줍니다(02 F-DEV-06, 이슈 #627).
+ * - 앱에는 기본값이 없습니다. 설정을 한 번도 받지 못했으면 [current]가 [InvalidDeviceConfigException]을 던지고, 부르는 쪽은 감지를 시작하지 않습니다(F-DEV-06 3번).
+ * - 새 응답은 다 읽힌 뒤에만 저장합니다([accept]). 형식이 틀린 응답은 버리고 마지막 설정을 그대로 둡니다.
+ * - 다시 켜도 저장한 마지막 설정으로 시작합니다.
+ */
+class DeviceConfigRepository(private val storage: ConfigStorage) {
+    constructor(context: Context) : this(FileConfigStorage(File(context.applicationContext.noBackupFilesDir, FILE_NAME)))
+
+    /** 저장한 마지막 설정. 받은 적이 없거나 저장한 글을 읽지 못하면 `null` */
+    fun currentOrNull(): DeviceSettings? {
+        val text = storage.read() ?: return null
+        return try {
+            DeviceSettings.parse(text)
+        } catch (e: InvalidDeviceConfigException) {
+            null
+        }
+    }
+
+    /** 저장한 마지막 설정. 없으면 [InvalidDeviceConfigException] */
+    fun current(): DeviceSettings = currentOrNull() ?: throw InvalidDeviceConfigException("감지 설정을 한 번도 받지 못했습니다.")
+
+    /** 받은 응답 본문을 읽어 저장하고 돌려줍니다. 읽지 못하면 [InvalidDeviceConfigException]이고 저장한 설정은 그대로입니다. */
+    @Synchronized
+    fun accept(responseText: String): DeviceSettings {
+        val settings = DeviceSettings.parse(responseText)
+        try {
+            storage.write(settings.text)
+        } catch (e: IOException) {
+            throw InvalidDeviceConfigException("받은 설정을 저장하지 못했습니다.", e)
+        }
+        return settings
+    }
+
+    /** 기기 토큰이 폐기되면 받아 둔 설정도 지웁니다(이슈 #627 할 일 7번). */
+    fun clear() = storage.clear()
+
+    private companion object {
+        const val FILE_NAME = "device-config.json"
     }
 }

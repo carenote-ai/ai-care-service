@@ -19,6 +19,33 @@ object DetectionStatus {
     var lastPersonSeenAtUptimeMs: Long? = null
         private set
 
+    /** 지금 판정에 쓰는 서버 설정 버전. 설정을 한 번도 받지 못해 감지를 시작하지 않았으면 `null` */
+    @Volatile
+    var appliedConfigVersion: String? = null
+        private set
+
+    /**
+     * 앱 버전이 설정의 최소 지원 버전(`minSupportedAppVersion`)보다 낮은지(02 F-DEV-06 4번). 낮아도 감지는 멈추지 않습니다.
+     * `DT-050` 화면(#118)이 "업데이트 필요"로 보입니다. 화면이 아직 없어 지금은 상태만 둡니다(이슈 #627 할 일 8번).
+     */
+    @Volatile
+    var isAppUpdateNeeded: Boolean = false
+        internal set
+
+    /** 감지 화면이 설정 적용을 기다릴 때 둡니다. 화면 스레드에서 불립니다. */
+    @Volatile
+    var onConfigAppliedListener: (() -> Unit)? = null
+
+    internal fun onConfigApplied(configVersion: String) {
+        appliedConfigVersion = configVersion
+        onConfigAppliedListener?.invoke()
+    }
+
+    internal fun onServiceStopped() {
+        isServiceRunning = false
+        appliedConfigVersion = null
+    }
+
     fun onPose(frame: PoseFrame) {
         val now = SystemClock.uptimeMillis()
         lastPoseAtUptimeMs = now

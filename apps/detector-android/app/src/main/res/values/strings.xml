@@ -65,8 +65,7 @@
     <string name="menu_title">관리 메뉴</string>
     <string name="menu_service_running">감지 서비스: 실행 중</string>
     <string name="menu_service_stopped">감지 서비스: 멈춤</string>
-    <string name="menu_config_server">설정: 서버에서 받음</string>
-    <string name="menu_config_build_default">설정: 앱 기본값(서버 설정 전)</string>
+    <string name="menu_config_server">설정: 서버에서 받음(버전 %1$s)</string>
     <string name="menu_close">닫기</string>
 
     <!-- 오류 -->

@@ -63,8 +63,11 @@ class DeviceEventApi(private val appVersion: String) : DeviceEventTransport {
     }
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 10_000 // 숫자 허용: 연결 제한시간. 설정 키 없음(PR 본문)
-        private const val READ_TIMEOUT_MS = 15_000 // 숫자 허용: 읽기 제한시간. 설정 키 없음(PR 본문)
+        /** 연결 제한시간. 설정 받기([DeviceConfigApi])도 같은 값을 씁니다. */
+        internal const val CONNECT_TIMEOUT_MS = 10_000 // 숫자 허용: 연결 제한시간. 설정 키 없음(PR 본문)
+
+        /** 읽기 제한시간. 설정 받기([DeviceConfigApi])도 같은 값을 씁니다. */
+        internal const val READ_TIMEOUT_MS = 15_000 // 숫자 허용: 읽기 제한시간. 설정 키 없음(PR 본문)
         private const val HTTP_CONFLICT = 409 // 숫자 허용: HTTP 상태 코드
 
         /** 보관함에서 지우는 오류 코드(03 F-DET-03, 부록 B 189번). 상태 코드와 함께 봅니다. */

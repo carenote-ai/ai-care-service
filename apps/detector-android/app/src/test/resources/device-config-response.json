@@ -1,0 +1,31 @@
+{
+  "data": {
+    "configVersion": "3f9c0a1b7d2e",
+    "profile": "operation",
+    "minSupportedAppVersion": null,
+    "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
+    "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
+    "detection": {
+      "lying": {
+        "torsoAngleDeg": 60, "stillWindowSec": 60, "stillMoveRatio": 0.05, "baselineRatio": 2.0, "baselineDays": 7,
+        "sleepStillMin": 120, "afterRecoveryStillMin": 5, "floorMarginRatio": 0.1, "floorStillMin": 5,
+        "nonBedroomStillMin": 10, "daytimeStillMin": 30
+      },
+      "fall": {
+        "scoreThreshold": 70, "highScoreThreshold": 70, "clipBeforeSec": 10, "timeContextWeight": 10,
+        "hipDropWindowSec": 0.5, "hipDropRatio": 0.3, "torsoChangeDeg": 50, "torsoChangeWindowSec": 1.0,
+        "stillAfterLyingSec": 30, "weightHipDrop": 30, "weightTorsoChange": 25, "weightBoxFlip": 12, "weightStill": 15
+      },
+      "posture": { "standingTorsoDeg": 30, "standingThighRatio": 0.7, "voteWindowSec": 0.5, "minLandmarkConfidence": 0.5 },
+      "alert": { "stillConfirmSec": 30, "recoveryHoldSec": 5 },
+      "device": {
+        "heartbeatIntervalSec": 60, "landmarkBatchIntervalMin": 60, "inferenceFps": 15, "thermalFpsSteps": [10, 5],
+        "clockSkewMaxSec": 30, "configPollMin": 60, "darkLumaThreshold": 40, "darkConfirmSec": 10,
+        "statePollSec": 60, "statePollIncidentSec": 30, "incidentUnreachableStopMin": 30
+      },
+      "incident": { "skeletonStreamFps": 5 },
+      "shadow": { "recordThreshold": 0.58, "recordMinIntervalSec": 300, "recordMaxPerDay": 20 }
+    }
+  },
+  "meta": { "serverTime": "2026-12-15T09:00:00+09:00", "traceId": "00000000000000000000000000000001" }
+}

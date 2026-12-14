@@ -11,9 +11,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import cloud.carenoteai.detect.R
-import cloud.carenoteai.detect.config.DeviceConfig
 import cloud.carenoteai.detect.config.DeviceConfigRepository
-import cloud.carenoteai.detect.config.InvalidDeviceConfigException
 import cloud.carenoteai.detect.service.DetectionService
 import cloud.carenoteai.detect.service.DetectionState
 import cloud.carenoteai.detect.service.DetectionStatus
@@ -51,33 +49,27 @@ class DT040RunningActivity : ComponentActivity() {
             statusText.setText(R.string.error_camera_unavailable)
             return
         }
-        val config = loadConfig()
-        if (config == null) {
-            // 설정이 없으면 감지를 시작하지 않고 연결 오류를 보입니다(이슈 #96 할 일 8번).
-            statusText.setText(R.string.error_config_unavailable)
-            return
-        }
-        statusText.setText(R.string.dt040_running)
+        // 설정은 감지 서비스가 받습니다. 한 번도 받지 못했으면 서비스는 카메라를 열지 않고, 이 화면은 연결 오류를 보입니다(02 F-DEV-06 3번).
         DetectionService.start(this)
+        DetectionStatus.onConfigAppliedListener = ::renderStatus
+        renderStatus()
     }
 
-    private fun loadConfig(): DeviceConfig? = try {
-        DeviceConfigRepository(this).checked()
-    } catch (e: InvalidDeviceConfigException) {
-        null
+    override fun onPause() {
+        super.onPause()
+        DetectionStatus.onConfigAppliedListener = null
+    }
+
+    private fun renderStatus() {
+        val hasConfig = DetectionStatus.appliedConfigVersion != null || DeviceConfigRepository(this).currentOrNull() != null
+        statusText.setText(if (hasConfig) R.string.dt040_running else R.string.error_config_unavailable)
     }
 
     private fun showHiddenMenu() {
-        val config = loadConfig()
+        val version = DetectionStatus.appliedConfigVersion
         val lines = listOf(
             getString(if (DetectionStatus.isServiceRunning) R.string.menu_service_running else R.string.menu_service_stopped),
-            getString(
-                when (config?.source) {
-                    DeviceConfig.Source.SERVER -> R.string.menu_config_server
-                    DeviceConfig.Source.BUILD_DEFAULT -> R.string.menu_config_build_default
-                    null -> R.string.error_config_unavailable
-                },
-            ),
+            if (version != null) getString(R.string.menu_config_server, version) else getString(R.string.error_config_unavailable),
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.menu_title)
