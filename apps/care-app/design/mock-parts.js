@@ -59,12 +59,16 @@ export function FilterBar({ filters, picked, onPick, all = "전체", show = (_na
   const [open, setOpen] = useState(null);
   const [query, setQuery] = useState("");
   const root = useRef(null);
-  // 목록을 누른 칩의 왼쪽에 맞춥니다. 화면 오른쪽 밖으로 나가면 안쪽으로 당깁니다(목록 폭 180px + 여백 12px 기준).
+  // 목록의 왼쪽을 누른 칩의 왼쪽에 맞춥니다. 오른쪽이 모자라면 폭을 남은 만큼 줄이고(여백 12px),
+  // 그래도 140px이 안 되면 목록의 오른쪽을 칩의 오른쪽에 맞춥니다.
   const toggle = (name, el) => {
     setQuery("");
     if (open?.name === name) return setOpen(null);
     const box = root.current.getBoundingClientRect();
-    setOpen({ name, left: Math.max(12, Math.min(el.getBoundingClientRect().left - box.left, box.width - 192)) });
+    const chip = el.getBoundingClientRect();
+    const left = chip.left - box.left;
+    const room = box.width - left - 12;
+    setOpen(room >= 140 ? { name, left, width: Math.min(180, room) } : { name, left: Math.max(12, chip.right - box.left - 180), width: 180 });
   };
   useEffect(() => {
     if (!open) return undefined;
@@ -91,7 +95,7 @@ export function FilterBar({ filters, picked, onPick, all = "전체", show = (_na
     open
       ? h(
           "div",
-          { className: "mock-menu", role: "menu", "aria-label": open.name, style: { left: `${open.left}px` } },
+          { className: "mock-menu", role: "menu", "aria-label": open.name, style: { left: `${open.left}px`, width: `${open.width}px` } },
           values.length > FILTER_SEARCH_FROM
             ? h("input", { className: "mock-menu-search", type: "search", placeholder: "이름 검색", "aria-label": `${open.name} 검색`, value: query, onChange: (e) => setQuery(e.target.value) })
             : null,

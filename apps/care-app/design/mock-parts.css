@@ -247,7 +247,9 @@
 .mock-filters {
   display: flex;
   gap: 0.6rem;
-  padding: 0 var(--krds-padding-6) 1.2rem;
+  /* 위 여백: 옆으로 스크롤하는 줄이라 칩의 초점 테두리가 위에서 잘리지 않게 자리를 둠(바깥 여백으로 되돌림) */
+  margin-top: -0.6rem;
+  padding: 0.6rem var(--krds-padding-6) 1.2rem;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -293,7 +295,8 @@
   z-index: 5;
   display: flex;
   flex-direction: column;
-  /* 폭을 고정해 화면 오른쪽 밖으로 나가지 않게 함(부품이 왼쪽 위치를 이 폭 기준으로 당김) */
+  /* 왼쪽은 누른 칩의 왼쪽에 맞춤. 폭은 부품이 정함(기본 180px, 오른쪽이 모자라면 남은 폭까지 줄임) */
+  box-sizing: border-box;
   width: 18rem;
   margin: 0;
   padding: 0.6rem;
@@ -339,8 +342,10 @@
   font-weight: 400;
   appearance: none;
 }
+/* 안내 글자만 14px(목록 글자와 같음). 확대 여부는 입력 칸 글자 크기(16px)로 정해져 영향 없음 */
 .mock-menu-search::placeholder {
   color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
   opacity: 0.6;
 }
 .mock-menu-search::-webkit-search-cancel-button {
