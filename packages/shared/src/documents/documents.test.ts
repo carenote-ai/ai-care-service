@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ExtractedRecord, extractWithRetry, validateExtractionOutput } from "./extraction.js";
+import { EXTRACTION_SYSTEM_PROMPT, ExtractedRecord, extractWithRetry, RECORD_FIELD_LABELS, validateExtractionOutput } from "./extraction.js";
 import { createFailingLlm, createLlmFromEnv, createMockLlm, createOpenAiLlm, LITELLM_MODEL_HEADER, LlmError, type LlmRequest } from "./llm.js";
 import { mockDocumentExtractResponder, mockExtract } from "./mock-extractor.js";
 import { inspectPdf, PdfRejectedError, readPdfText } from "./pdf.js";
@@ -131,6 +131,26 @@ describe("추출 검증과 재요청 (F-VLOG-03 6번)", () => {
     const out = validateExtractionOutput("```json\n" + JSON.stringify(partial) + "\n```");
     expect(out?.record.health).toBeNull();
     expect(ExtractedRecord.safeParse(out?.record).success).toBe(true);
+  });
+
+  // 이슈 #494: 프롬프트에 항목 이름 목록이 없어 모델이 체온을 `temperature`로 답했고, 그 값이 버려져 `temperatureC`가 null로 저장됐습니다.
+  it("정의에 없는 이름(temperature)으로 온 값은 버려지고 temperatureC는 null이 된다 (원인 재현)", () => {
+    const record = { ...JSON.parse(valid).record, temperatureC: undefined, temperature: 36.4 };
+    const out = validateExtractionOutput(JSON.stringify({ record, review: { missing: [], ambiguous: [] } }));
+    expect(out?.record.temperatureC).toBeNull();
+    expect(out?.record).not.toHaveProperty("temperature");
+  });
+
+  it("프롬프트에 record의 항목 이름이 모두 철자 그대로 들어 있다 (#494)", () => {
+    const keys = Object.keys(ExtractedRecord.shape);
+    expect(Object.keys(RECORD_FIELD_LABELS).sort()).toEqual([...keys].sort());
+    for (const key of keys) {
+      expect(EXTRACTION_SYSTEM_PROMPT).toContain(`- ${key}: `);
+    }
+    // 숫자 항목과 메모(인프라 시험에서 함께 빠진 칸)를 따로 확인합니다.
+    for (const key of ["temperatureC", "systolicBp", "diastolicBp", "mealCount", "missedCallCount", "memo"]) {
+      expect(EXTRACTION_SYSTEM_PROMPT).toContain(`- ${key}: `);
+    }
   });
 
   it("선택지에 없는 값이면 검증에 실패한다", () => {
