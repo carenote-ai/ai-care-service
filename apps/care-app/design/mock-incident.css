@@ -426,7 +426,7 @@
   display: flex;
   gap: 0.6rem;
 }
-/* 카메라 고르기: 선 없이 회색 면. 고른 것은 진한 회색 면 + 흰 글자 */
+/* 카메라 고르기: 선 없이 회색 면. 고른 것은 중간 회색 면 + 진한 글자 */
 .mock-cams button {
   min-height: 3.2rem;
   padding: 0 1.4rem;
@@ -438,8 +438,8 @@
   cursor: pointer;
 }
 .mock-cams button[aria-pressed="true"] {
-  background: var(--cn-fg-subtle);
-  color: var(--cn-fg-on-fill);
+  background: color-mix(in srgb, var(--cn-fg-subtle) 32%, var(--cn-surface));
+  color: var(--cn-fg-strong);
   font-weight: 600;
 }
 
