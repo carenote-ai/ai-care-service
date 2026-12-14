@@ -15,7 +15,7 @@
 | kube-prometheus-stack 94.4.2 | Prometheus·Alertmanager(v0.35.1)·Grafana 동작. 차트 기본 규칙 134개(PrometheusRule 30개) |
 | Alertmanager 수신자 | ~~`"null"` 하나뿐~~ → **12/14 단계 1 완료:** `discord`·`discord-critical`(멘션)·`"null"`. 메시지는 한글 템플릿 `ko.tmpl`(deploy #40) |
 | 지금 울리는 알림 | `Watchdog`(항상 울림, 점검용), `KubeCPUOvercommit`(warning) 2개 |
-| Grafana 데이터소스 | Prometheus(차트 기본), Loki, **CloudWatch(12/14 추가, deploy #41)**. 질의 Region을 `default`로 두면 조회가 안 되어(원인 미확인) 모든 질의에 `ap-northeast-2`를 직접 씀 |
+| Grafana 데이터소스 | Prometheus(차트 기본), Loki, **CloudWatch(12/14 추가, deploy #41, uid `cloudwatch`)**. 화면에서 따로 만든 데이터소스 `cloudwatch`(기본 리전 없음)가 하나 더 있어, 12/14 `default` 리전 조회 실패는 그쪽을 고른 탓이었음. 질의에는 `ap-northeast-2`를 직접 씀 |
 | 대시보드 | 차트 기본 + **`ai-care 운영`(uid `ai-care-ops`, 12/14, deploy #42)** |
 | ALB 지표 | CloudWatch `AWS/ApplicationELB`. ALB 이름이 `app/k8s-aicare-e74434316d/<매일 바뀌는 ID>`라 이름 앞부분은 그대로 |
 | SNS 운영 메일(클러스터 밖) | 12/14 구독·시험 완료(ALARM·OK 메일) |
