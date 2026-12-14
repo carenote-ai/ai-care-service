@@ -59,7 +59,7 @@ describe("AD-050 기기 목록", () => {
     fireEvent.click(link);
     expect(await screen.findByRole("heading", { name: "기기 목록", level: 1 })).toBeTruthy();
     const table = await screen.findByRole("table", { name: "등록된 기기" });
-    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["대상자", "위치", "토큰 상태", "등록 시각", "처리"]);
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["대상자", "위치", "온라인 여부", "마지막 수신", "배터리", "온도", "앱 버전", "추론 fps", "경고", "토큰 상태", "등록 시각", "처리"]);
     const active = within(table).getByRole("rowheader", { name: "침실 · 가상기기01" }).closest("tr")!;
     expect(active.textContent).toContain("가상대상자01");
     expect(active.textContent).toContain("TEST-R01");
@@ -70,6 +70,78 @@ describe("AD-050 기기 목록", () => {
     // 폐기한 기기에는 폐기 버튼이 없습니다.
     expect(within(revoked).queryByRole("button")).toBeNull();
     expect(sent(server, "GET", "/devices?limit=20")).toHaveLength(1);
+  });
+
+  it("끊긴 기기는 '주의'와 끊김 시작 시각, 마지막 신호 때의 배터리·충전 여부가 보인다 (이슈 121 완료 조건 1)", async () => {
+    const offline = device(1, {
+      health: {
+        ...device(1).health,
+        connection: "OFFLINE",
+        offlineReason: "NO_HEARTBEAT",
+        offlineSince: "2026-12-10T02:00:00Z",
+        lastHeartbeatAt: "2026-12-10T01:57:00Z",
+        lastBatteryPct: 15,
+        lastIsCharging: false,
+        lastTemperatureC: 31.26,
+        lastActualFps: 14.96,
+        appVersion: "1.2.0",
+      },
+    });
+    open("/devices", { devices: [offline] });
+    const row = (await screen.findByRole("rowheader", { name: "침실 · 가상기기01" })).closest("tr")!;
+    expect(within(row).getByText("주의")).toBeTruthy();
+    expect(within(row).getByText("끊김")).toBeTruthy();
+    expect(within(row).getByText("2026년 12월 10일 11:00부터")).toBeTruthy();
+    expect(within(row).getByText("2026년 12월 10일 10:57")).toBeTruthy();
+    expect(within(row).getByText("15% · 충전 안 함")).toBeTruthy();
+    expect(within(row).getByText("마지막 신호")).toBeTruthy();
+    expect(within(row).getByText("31.3℃")).toBeTruthy();
+    expect(within(row).getByText("15")).toBeTruthy();
+    expect(within(row).getByText("1.2.0")).toBeTruthy();
+  });
+
+  it("인증 실패로 끊긴 기기는 '인증 실패'로 구분된다 (이슈 121 완료 조건 3)", async () => {
+    const authFailed = device(1, { health: { ...device(1).health, offlineReason: "AUTH_FAILED", lastBatteryPct: 80, lastIsCharging: true } });
+    open("/devices", { devices: [authFailed, device(2, { location: "LIVING_ROOM" })] });
+    const row = (await screen.findByRole("rowheader", { name: "침실 · 가상기기01" })).closest("tr")!;
+    expect(within(row).getByText("주의")).toBeTruthy();
+    expect(within(row).getByText("인증 실패")).toBeTruthy();
+    expect(within(row).queryByText("끊김")).toBeNull();
+    expect(within(row).getByText("80% · 충전 중")).toBeTruthy();
+    const other = screen.getByRole("rowheader", { name: "거실 · 가상기기02" }).closest("tr")!;
+    expect(within(other).getByText("끊김")).toBeTruthy();
+    expect(within(other).queryByText("인증 실패")).toBeNull();
+  });
+
+  it("온라인 기기는 '온라인'으로 보이고 경고가 있으면 경고 이름이 보인다 (이슈 121 완료 조건 2)", async () => {
+    const online = device(1, {
+      health: {
+        ...device(1).health,
+        connection: "ONLINE",
+        offlineReason: null,
+        lastHeartbeatAt: "2026-12-10T02:59:00Z",
+        lastBatteryPct: 12,
+        lastIsCharging: false,
+        warnings: ["LOW_BATTERY", "TOO_DARK", "CLOCK_SKEW", "FALL_EVENT_REJECTED", "CONFIG_STALE", "APP_VERSION_BELOW_MIN"],
+      },
+    });
+    open("/devices", { devices: [online, device(2, { location: "LIVING_ROOM" })] });
+    const row = (await screen.findByRole("rowheader", { name: "침실 · 가상기기01" })).closest("tr")!;
+    expect(within(row).getByText("온라인")).toBeTruthy();
+    expect(within(row).queryByText("주의")).toBeNull();
+    expect(within(row).queryByText("마지막 신호")).toBeNull();
+    const warnings = within(row).getByRole("list", { name: "경고" });
+    expect(within(warnings).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "배터리 부족",
+      "감지 불가(어두움)",
+      "시계 틀림",
+      "낙상 기록 거부",
+      "설정 오래됨",
+      "최소 버전 미달",
+    ]);
+    // 경고가 없는 기기에는 경고 목록이 없습니다.
+    const other = screen.getByRole("rowheader", { name: "거실 · 가상기기02" }).closest("tr")!;
+    expect(within(other).queryByRole("list", { name: "경고" })).toBeNull();
   });
 
   it("'토큰 폐기'는 확인 창을 거치고, 취소하면 요청을 보내지 않는다 (완료 조건: 폐기 전 확인 창)", async () => {
