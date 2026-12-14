@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { eq, getTableName, is } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFieldCipher } from "../crypto/field-cipher.js";
 import { loadMigrations, migrateDown, migrateUp } from "./migrate.js";
@@ -35,7 +36,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
@@ -214,6 +215,82 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         await other.drop();
       }
     }, 30_000);
+
+    it("사건 유일 색인 마이그레이션(#561)은 source_device_id를 사건을 만든 이벤트의 기기로 채우고 수정 시각은 그대로 두며, 색인을 기기 + 이벤트 번호로 바꾸고, 되돌리면 칸과 색인이 처음대로다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612141200_incidents_source_device_id";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        // 이 마이그레이션 전의 표에 SQL로 넣습니다(Drizzle 정의에는 이미 새 칸이 있음).
+        const q = <T extends object = Record<string, unknown>>(text: string, params: unknown[] = []) => other.pool.query<T & pg.QueryResultRow>(text, params);
+        const [ag] = (await q<{ id: string }>("INSERT INTO agencies (sido, sigungu, name, report_email, phone) VALUES ('서울특별시', '종로구', '기관', 'a@example.test', '02-000-0000') RETURNING id")).rows;
+        const [rc] = (
+          await q<{ id: string }>(
+            `INSERT INTO recipients (recipient_code, name, birth_date, gender, address_region, address_detail_enc, agency_id, care_group, benefit_type,
+               is_specialized_support, service_start_date, emergency_contacts_enc, sleep_start, sleep_end, is_guardian_alert_enabled, status)
+             VALUES ('TEST-M561', '가명', '1940-01-01', 'F', '테스트동', 'x', $1, 'GENERAL', 'BASIC', false, '2026-12-01', 'x', '22:00', '06:00', false, 'ACTIVE') RETURNING id`,
+            [ag!.id],
+          )
+        ).rows;
+        const deviceA = randomUUID();
+        const deviceB = randomUUID();
+        for (const id of [deviceA, deviceB]) {
+          await q("INSERT INTO devices (id, recipient_id, location, label, status, token_id, app_version) VALUES ($1, $2, 'OTHER', '기기', 'ACTIVE', $3, '0.1.0')", [id, rc!.id, `t-${id}`]);
+        }
+        const insertIncident = async (sourceEventId: string) =>
+          (
+            await q<{ id: string }>(
+              `INSERT INTO incidents (display_no, recipient_id, type, status, escalation_mode, is_test, trace_id, source_event_id, detected_at, received_at, updated_at)
+               VALUES ($1, $2, 'FALL', 'RESOLVED', 'CHAIN', true, $3, $4, now(), now(), '2026-12-01T00:00:00Z') RETURNING id`,
+              [`FALL-20261201-${randomUUID().slice(0, 8)}`, rc!.id, randomUUID(), sourceEventId],
+            )
+          ).rows[0]!.id;
+        const camera = (incidentId: string, deviceId: string, eventId: string, createdAt: string) =>
+          q("INSERT INTO incident_devices (incident_id, device_id, event_id, event_type, detected_at, created_at) VALUES ($1, $2, $3, 'FALL_DETECTED', now(), $4)", [
+            incidentId,
+            deviceId,
+            eventId,
+            createdAt,
+          ]);
+        // 1) 기기 B가 만들고 기기 A가 병합된 사건, 2) 같은 이벤트 ID로 기기 B가 먼저·기기 A가 뒤에 붙은 사건, 3) 카메라 줄이 없는 사건
+        const e1 = randomUUID();
+        const i1 = await insertIncident(e1);
+        await camera(i1, deviceB, e1, "2026-12-01T00:00:01Z");
+        await camera(i1, deviceA, randomUUID(), "2026-12-01T00:00:02Z");
+        const e2 = randomUUID();
+        const i2 = await insertIncident(e2);
+        await camera(i2, deviceA, e2, "2026-12-01T00:00:02Z");
+        await camera(i2, deviceB, e2, "2026-12-01T00:00:01Z");
+        const i3 = await insertIncident(randomUUID());
+
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        const rows = (await q<{ id: string; source_device_id: string | null; updated_at: Date }>("SELECT id, source_device_id, updated_at FROM incidents")).rows;
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        expect(byId.get(i1)!.source_device_id).toBe(deviceB);
+        expect(byId.get(i2)!.source_device_id).toBe(deviceB);
+        expect(byId.get(i3)!.source_device_id).toBeNull();
+        expect(rows.map((r) => r.updated_at.toISOString())).toEqual(rows.map(() => "2026-12-01T00:00:00.000Z"));
+        const col = await q("SELECT is_nullable, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'incidents' AND column_name = 'source_device_id'");
+        expect(col.rows).toEqual([{ is_nullable: "YES", data_type: "uuid" }]);
+        const indexes = async () =>
+          (await q<{ indexname: string; indexdef: string }>("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'incidents' AND indexname LIKE 'incidents_source_%' ORDER BY indexname")).rows.map(
+            (r) => [r.indexname, r.indexdef.replace(/^.* USING btree /, "")],
+          );
+        expect(await indexes()).toEqual([["incidents_source_device_id_source_event_id_key", "(source_device_id, source_event_id)"]]);
+        // 트리거는 다시 켜져 있습니다.
+        await q("UPDATE incidents SET dispatch_check_count = 1 WHERE id = $1", [i3]);
+        expect((await q<{ updated_at: Date }>("SELECT updated_at FROM incidents WHERE id = $1", [i3])).rows[0]!.updated_at.toISOString()).not.toBe("2026-12-01T00:00:00.000Z");
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await indexes()).toEqual([["incidents_source_event_id_key", "(source_event_id)"]]);
+        const gone = await q("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'source_device_id'");
+        expect(gone.rowCount).toBe(0);
+        expect((await q("SELECT 1 FROM incidents")).rowCount).toBe(3);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
   });
 
   describe("Drizzle 스키마와 SQL이 같다", () => {
@@ -353,11 +430,17 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
   }
 
   describe("유일 제약 (7장 5)", () => {
-    it("incidents.source_event_id", async () => {
+    it("incidents (source_device_id, source_event_id): 같은 기기의 같은 이벤트 번호만 막고, 다른 기기나 기기가 없는 사건은 막지 않는다", async () => {
       const { r } = await world();
+      const a = await device(r.id);
+      const b = await device(r.id);
       const sourceEventId = randomUUID();
-      await incident(r.id, "RESOLVED", { sourceEventId });
-      expect(await pgErrorCode(incident(r.id, "RESOLVED", { sourceEventId }))).toBe("23505");
+      await incident(r.id, "RESOLVED", { sourceDeviceId: a.id, sourceEventId });
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { sourceDeviceId: a.id, sourceEventId }))).toBe("23505");
+      await incident(r.id, "RESOLVED", { sourceDeviceId: b.id, sourceEventId });
+      // 도움 요청처럼 기기가 없는 사건(null)은 유일 검사에서 서로 겹치지 않습니다(7장 4-4).
+      await incident(r.id, "RESOLVED", { sourceDeviceId: null, sourceEventId });
+      await incident(r.id, "RESOLVED", { sourceDeviceId: null, sourceEventId });
     });
 
     it("incidents.display_no", async () => {
