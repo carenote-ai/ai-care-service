@@ -83,7 +83,7 @@ abstract class GenerateTestDetectionConfig : DefaultTask() {
 }
 
 // ── 자세 추정 모델 ──
-// MediaPipe Pose Landmarker(lite). 저장소에 올리지 않고 빌드 때 받아 해시를 확인한 뒤 assets에 넣습니다.
+// MediaPipe Pose Landmarker(full, float16). 저장소에 올리지 않고 빌드 때 받아 해시를 확인한 뒤 assets에 넣습니다.
 abstract class DownloadPoseModel : DefaultTask() {
     @get:Input
     abstract val url: Property<String>
@@ -100,6 +100,8 @@ abstract class DownloadPoseModel : DefaultTask() {
     @TaskAction
     fun download() {
         val target = outputDir.get().file(fileName.get()).asFile
+        // 예전 빌드가 받은 다른 모델(예: lite)이 남아 APK에 같이 들어가지 않게, 지금 받을 파일 말고는 지웁니다.
+        outputDir.get().asFile.listFiles()?.filter { it != target }?.forEach { it.deleteRecursively() }
         if (target.isFile && sha256Of(target.readBytes()) == sha256.get()) {
             return
         }
