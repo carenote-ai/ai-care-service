@@ -291,7 +291,8 @@
 }
 .mock-menu {
   position: absolute;
-  top: calc(100% - 0.8rem);
+  /* 칩 아래 8px(필터 줄의 아래 여백 12px 가운데 4px만 겹침) */
+  top: calc(100% - 0.4rem);
   z-index: 5;
   display: flex;
   flex-direction: column;
