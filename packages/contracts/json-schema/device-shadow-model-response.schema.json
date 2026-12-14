@@ -1,0 +1,21 @@
+{
+  "$id": "ai-care/contracts/device-shadow-model-response.schema.json",
+  "title": "device-shadow-model-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "url",
+    "sha256"
+  ],
+  "additionalProperties": {}
+}

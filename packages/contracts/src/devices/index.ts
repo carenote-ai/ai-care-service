@@ -208,6 +208,7 @@ export type DeviceRevocationResponse = z.infer<typeof DeviceRevocationResponse>;
 
 // ── 감지 설정 `GET /devices/{deviceId}/config` (감지 앱, 기기 토큰) (명세 02 F-DEV-06, 06장 3-9, 01장 5, 이슈 #95) ──
 // 감지 앱은 숫자 기본값이 없어(F-DEV-06 3번) 이 응답의 값만으로 감지합니다. 그래서 `detection`의 칸은 모두 필수이고 `null`이 없습니다.
+// 예외는 섀도 모델 해시 `detection.shadow.modelSha256` 하나입니다(감지 판정에 쓰지 않는 값, 선택·`null` 허용, 이슈 #651).
 // 칸 하나라도 빠지면 감지 앱은 응답 전체를 버리고 감지를 시작하지 않습니다.
 //
 // `detection`의 모양은 `config/detection.yaml`(현재 프로필을 합친 값)의 `구역.키`를 camelCase로 바꾼 것입니다.
@@ -308,11 +309,21 @@ export const DeviceConfigIncident = z.looseObject({
 });
 export type DeviceConfigIncident = z.infer<typeof DeviceConfigIncident>;
 
+/** 섀도 낙상 모델 파일의 SHA-256. 16진수 소문자 64자입니다. 이벤트의 모델 버전(`shadowModel.version`)은 이 값의 앞 12자입니다. */
+export const ShadowModelSha256 = z.string().regex(/^[0-9a-f]{64}$/);
+export type ShadowModelSha256 = z.infer<typeof ShadowModelSha256>;
+
 /** 섀도 기록 전용 메시지 `shadow.*` 중 감지 앱이 쓰는 것(보관 날 수는 서버만 씀). `[제안]`, 보안 확인 전 */
 export const DeviceConfigShadow = z.looseObject({
   recordThreshold: unitRatio,
   recordMinIntervalSec: positiveInt,
   recordMaxPerDay: positiveInt,
+  /**
+   * 감지 앱이 써야 할 섀도 낙상 모델 파일의 SHA-256(`shadow.model_sha256`, 명세 03 F-DET-02 "모델 파일", 06장 3-9, 이슈 #651).
+   * 모델이 없으면 `null`입니다. 서버는 이 칸을 늘 싣지만(값이 없으면 `null`), 이 칸을 주기 전의 서버와 호환하려고 선택으로 둡니다.
+   * 감지 앱은 칸이 없으면 `null`로 읽습니다. 이 칸만 `null`을 허용하는 감지 값이고, 감지 판정에는 쓰지 않습니다.
+   */
+  modelSha256: ShadowModelSha256.nullable().optional(),
 });
 export type DeviceConfigShadow = z.infer<typeof DeviceConfigShadow>;
 
@@ -358,3 +369,18 @@ export const DeviceConfigResponse = z.looseObject({
   detection: DeviceConfigDetection,
 });
 export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
+
+// ── 섀도 모델 받기 `GET /devices/{deviceId}/shadow-model` (감지 앱, 기기 토큰) (명세 03 F-DET-02, 06장 3-9, 이슈 #651) ──
+// 인증은 감지 설정(`/config`)과 같습니다: 토큰이 없거나 다른 기기·`token_id`가 다르면 401 `AUTH_TOKEN_INVALID`, 폐기면 401 `DEVICE_TOKEN_REVOKED`.
+// 지금 설정의 `shadow.model_sha256`이 `null`이면 404 `RESOURCE_NOT_FOUND`(`[제안]`).
+// - 서버가 지킬 것: 응답 헤더 `cache-control: no-store`. presigned URL, 버킷 이름, 계정 ID를 로그에 남기지 않습니다.
+// - 감지 앱은 내려받은 파일의 SHA-256이 `sha256`과 같을 때만 모델을 바꿉니다. 실패하면 가진 모델을 계속 씁니다.
+
+/** `GET /devices/{deviceId}/shadow-model`의 `data`. `meta.serverTime`이 함께 옵니다. */
+export const DeviceShadowModelResponse = z.looseObject({
+  /** 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분). https만 받습니다. */
+  url: z.url({ protocol: /^https$/ }),
+  /** 지금 설정의 모델 SHA-256. 받은 파일을 이 값과 견줍니다. */
+  sha256: ShadowModelSha256,
+});
+export type DeviceShadowModelResponse = z.infer<typeof DeviceShadowModelResponse>;

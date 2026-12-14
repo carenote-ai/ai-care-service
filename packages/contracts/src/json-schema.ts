@@ -71,6 +71,7 @@ import {
   DeviceRegistrationRequest,
   DeviceRegistrationResponse,
   DeviceRevocationResponse,
+  DeviceShadowModelResponse,
   DeviceUpdateRequest,
 } from "./devices/index.js";
 import {
@@ -142,6 +143,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
   "device-config-response": DeviceConfigResponse,
+  "device-shadow-model-response": DeviceShadowModelResponse,
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,
   "incident-detail": IncidentDetail,
