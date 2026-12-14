@@ -6,7 +6,8 @@
   "properties": {
     "url": {
       "type": "string",
-      "pattern": "^https:\\/\\/"
+      "pattern": "^https:\\/\\/",
+      "format": "uri"
     },
     "sha256": {
       "type": "string",

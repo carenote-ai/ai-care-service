@@ -381,9 +381,9 @@ export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
 export const DeviceShadowModelResponse = z.looseObject({
   /**
    * 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분). https만 받습니다.
-   * `regex`는 JSON Schema에도 https 제한(`pattern`)이 실리게 하려는 것입니다.
+   * `regex`는 JSON Schema에도 https 제한(`pattern`)이 실리게 하려는 것이고, `regex`를 더하면 빠지는 `format: uri`는 `meta`로 다시 싣습니다.
    */
-  url: z.url({ protocol: /^https$/ }).regex(/^https:\/\//),
+  url: z.url({ protocol: /^https$/ }).regex(/^https:\/\//).meta({ format: "uri" }),
   /** 지금 설정의 모델 SHA-256. 받은 설정의 `modelSha256`과 같아야 하고, 받은 파일도 이 값과 견줍니다. */
   sha256: ShadowModelSha256,
 });
