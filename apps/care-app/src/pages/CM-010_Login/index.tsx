@@ -1,4 +1,4 @@
-import { Alert, AppFrame, Button, Icon, PasswordInput, TextInput } from "@ai-care/ui";
+import { Alert, AppFrame, Button, ChipLink, Icon, PasswordInput, TextInput } from "@ai-care/ui";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { ApiError, NetworkError } from "../../api/index.js";
@@ -129,16 +129,16 @@ export function Login() {
         <nav className="flex flex-col gap-6" aria-label="가입">
           <p className="cn-divider-text">처음이신가요?</p>
           <div className="flex gap-2">
-            <Link className="krds-btn tertiary small cn-chip-link" to={ROUTES.signupCareWorker}>
+            <ChipLink as={Link} to={ROUTES.signupCareWorker}>
               담당자 가입
               <Icon name="angle" className="cn-chevron" />
-            </Link>
-            <Link className="krds-btn tertiary small cn-chip-link" to={ROUTES.signupGuardian}>
+            </ChipLink>
+            <ChipLink as={Link} to={ROUTES.signupGuardian}>
               <span>
                 보호자 가입<span className="sr-only">(초대 코드)</span>
               </span>
               <Icon name="angle" className="cn-chevron" />
-            </Link>
+            </ChipLink>
           </div>
           <p className="-mt-3 text-center text-meta text-fg-subtle">보호자는 기관에서 받은 초대 코드로 가입합니다.</p>
         </nav>

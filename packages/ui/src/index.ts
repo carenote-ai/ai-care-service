@@ -8,6 +8,7 @@ export { AppBar, type AppBarProps } from "./components/AppBar.js";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge.js";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./components/Button.js";
 export { ButtonLink, type ButtonLinkProps } from "./components/ButtonLink.js";
+export { ChipLink, type ChipLinkProps } from "./components/ChipLink.js";
 export { Card, type CardProps } from "./components/Card.js";
 export { Checkbox, type CheckboxProps } from "./components/Checkbox.js";
 export { ChoiceChips, type ChoiceChipsOption, type ChoiceChipsProps } from "./components/ChoiceChips.js";

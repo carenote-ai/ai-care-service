@@ -1,7 +1,8 @@
 // #131: 사건 대응·사건 기록 화면에서 쓰려고 더한 부품(ButtonLink, InfoRows, MediaSlot, SplitPane, AppFrame의 wide).
+import type { ReactNode } from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { AppFrame, ButtonLink, InfoRows, MediaSlot, SplitPane } from "../src/index.js";
+import { AppFrame, ButtonLink, ChipLink, InfoRows, MediaSlot, SplitPane } from "../src/index.js";
 
 afterEach(cleanup);
 
@@ -80,5 +81,24 @@ describe("AppFrame wide", () => {
       </AppFrame>,
     );
     expect(container.querySelector(".cn-shell")!.classList.contains("wide")).toBe(true);
+  });
+});
+
+describe("ChipLink", () => {
+  it("기본은 a이고 칩 링크 클래스를 붙인다", () => {
+    render(<ChipLink href="/signup">담당자 가입</ChipLink>);
+    const link = screen.getByRole("link", { name: "담당자 가입" });
+    expect(link.getAttribute("href")).toBe("/signup");
+    expect(link.className).toContain("cn-chip-link");
+  });
+
+  it("as로 넘긴 부품으로 그린다", () => {
+    const Router = ({ to, ...rest }: { to: string; className?: string; children?: ReactNode }) => <a href={to} {...rest} />;
+    render(
+      <ChipLink as={Router} to="/guardian">
+        보호자 가입
+      </ChipLink>,
+    );
+    expect(screen.getByRole("link", { name: "보호자 가입" }).getAttribute("href")).toBe("/guardian");
   });
 });
