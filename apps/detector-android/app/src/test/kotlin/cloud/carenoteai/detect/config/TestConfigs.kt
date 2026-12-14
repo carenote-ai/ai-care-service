@@ -7,7 +7,7 @@ import org.json.JSONObject
 fun contractResponse(): JSONObject =
     JSONObject(checkNotNull(object {}.javaClass.getResource("/device-config-response.json")) { "시험 자원이 없습니다." }.readText())
 
-/** config/detection.yaml `common`에서 만든 감지 값(`detection` 모양). app/build.gradle.kts `generateTestDetectionConfig`가 만듭니다. */
+/** config/detection.yaml common + `profiles.operation`에서 만든 감지 값(`detection` 모양). app/build.gradle.kts `generateTestDetectionConfig`가 만듭니다. */
 fun yamlDetection(): JSONObject =
     JSONObject(File(checkNotNull(System.getProperty("detector.yamlDetectionPath")) { "app/build.gradle.kts가 경로를 넘겨야 합니다." }).readText())
         .getJSONObject("detection")
