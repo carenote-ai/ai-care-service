@@ -41,6 +41,8 @@ resource "kubernetes_config_map_v1" "aws_endpoints" {
     S3_BUCKET               = local.p.s3_buckets.data
     # fe nginx가 APK를 받아 오는 S3 주소(virtual-hosted 방식)
     APK_BUCKET_HOST = "${local.p.apk_bucket_name}.s3.${var.region}.amazonaws.com"
+    # API가 섀도 모델 presigned URL을 만들 버킷(#634). 객체 키는 models/fall-shadow/<sha256>.onnx
+    SHADOW_MODEL_BUCKET = local.p.apk_bucket_name
   }
 }
 
