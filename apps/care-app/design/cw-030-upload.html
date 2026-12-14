@@ -120,8 +120,16 @@
         font-weight: 600;
         line-height: 2.4rem;
       }
+      /* 오류 문구는 본문 크기(14px)로. 아래 해결 안내는 보조 크기(13px) */
       .mock-say.bad {
         color: var(--cn-danger-fg);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+      }
+      .mock-say.bad + .mock-sub {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
       }
       .mock-sub {
         margin: 0;
@@ -225,7 +233,7 @@
                       h("span", { className: "mock-picked-text" }, h("b", null, state.file.name), state.file.meta),
                       picking ? h("button", { type: "button", onClick: () => setKey("empty") }, "바꾸기") : null,
                     )
-                  : h("button", { type: "button", className: "mock-file", onClick: () => setKey("picked") }, h("b", null, "PDF 파일 고르기"), "PDF만 · 5MB, 10쪽 이하"),
+                  : h("button", { type: "button", className: "mock-file", onClick: () => setKey("picked") }, h("b", null, "PDF 업로드"), "PDF만 · 5MB, 10쪽 이하"),
                 state.error && picking ? h("div", null, h("p", { className: "mock-say bad" }, state.error), h("p", { className: "mock-sub" }, state.fix)) : null,
               ),
               state.step === "reading"
