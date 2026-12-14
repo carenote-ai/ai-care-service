@@ -113,34 +113,31 @@
         text-decoration: underline;
         cursor: pointer;
       }
-      /* 안내·결과 글 */
+      /* 안내·결과 상자: 읽는 중, 읽기 끝, 오류가 모두 같은 모양(파일 카드 아래 따로 둔 카드).
+         제목 14px/600(오류만 빨강), 설명 13px 회색, 둘 사이 4px */
+      .mock-card.mock-msg {
+        gap: 0.4rem;
+      }
       .mock-say {
         margin: 0;
         color: var(--cn-fg-strong);
-        font-size: 1.6rem;
-        font-weight: 600;
-        line-height: 2.4rem;
-      }
-      /* 오류 문구는 본문 크기(14px)로. 아래 해결 안내는 보조 크기(13px) */
-      .mock-say.bad {
-        color: var(--cn-danger-fg);
         font-size: 1.4rem;
+        font-weight: 600;
         line-height: 2.2rem;
       }
-      .mock-say.bad + .mock-sub {
+      .mock-say.bad {
+        color: var(--cn-danger-fg);
+      }
+      .mock-sub {
+        margin: 0;
         color: var(--cn-fg-subtle);
         font-size: 1.3rem;
         line-height: 2rem;
       }
-      .mock-sub {
-        margin: 0;
-        color: var(--cn-fg);
-        font-size: 1.4rem;
-        line-height: 2.2rem;
-      }
       /* 읽는 중: 끝을 모르는 진행 막대 */
       .mock-bar-run {
         position: relative;
+        margin: 0.8rem 0;
         height: 0.6rem;
         overflow: hidden;
         border-radius: var(--krds-radius-max);
@@ -210,6 +207,13 @@
           return () => removeEventListener("resize", sync);
         }, []);
         const picking = state.step === "pick";
+        const msg = state.error
+          ? { bad: true, title: state.error, sub: state.fix }
+          : state.step === "reading"
+            ? { running: true, title: "내용을 읽는 중입니다", sub: "이 화면을 떠나도 됩니다. 끝나면 알림으로 알려 드립니다." }
+            : state.step === "done"
+              ? { title: "다 읽었습니다", sub: "읽은 값을 확인하고 고친 뒤 확인 완료를 눌러 주세요. 확인 전에는 보고서에 들어가지 않습니다." }
+              : null;
 
         return h(
           "div",
@@ -235,21 +239,17 @@
                       picking ? h("button", { type: "button", onClick: () => setKey("empty") }, "변경") : null,
                     )
                   : h("button", { type: "button", className: "mock-file", onClick: () => setKey("picked") }, h("b", null, "PDF 업로드"), "PDF만 · 5MB, 10쪽 이하"),
-                state.error && picking ? h("div", null, h("p", { className: "mock-say bad" }, state.error), h("p", { className: "mock-sub" }, state.fix)) : null,
               ),
-              state.step === "reading"
+              // 안내·결과는 상태가 무엇이든 파일 카드 아래의 같은 상자에 둡니다
+              msg
                 ? h(
                     "section",
-                    { className: "mock-card", "aria-live": "polite" },
-                    h("p", { className: "mock-say" }, "내용을 읽는 중입니다"),
-                    h("div", { className: "mock-bar-run", role: "progressbar", "aria-label": "읽는 중" }),
-                    h("p", { className: "mock-sub" }, "이 화면을 떠나도 됩니다. 끝나면 알림으로 알려 드립니다."),
+                    { className: "mock-card mock-msg", "aria-live": "polite" },
+                    h("p", { className: `mock-say${msg.bad ? " bad" : ""}` }, msg.title),
+                    msg.running ? h("div", { className: "mock-bar-run", role: "progressbar", "aria-label": "읽는 중" }) : null,
+                    h("p", { className: "mock-sub" }, msg.sub),
                   )
                 : null,
-              state.step === "done"
-                ? h("section", { className: "mock-card", "aria-live": "polite" }, h("p", { className: "mock-say" }, "다 읽었습니다"), h("p", { className: "mock-sub" }, "읽은 값을 확인하고 고친 뒤 확인 완료를 눌러 주세요. 확인 전에는 보고서에 들어가지 않습니다."))
-                : null,
-              state.step === "failed" ? h("section", { className: "mock-card", "aria-live": "polite" }, h("p", { className: "mock-say bad" }, state.error), h("p", { className: "mock-sub" }, state.fix)) : null,
               h(
                 "ul",
                 { className: "mock-notes" },
