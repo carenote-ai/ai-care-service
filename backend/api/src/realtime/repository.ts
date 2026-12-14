@@ -55,6 +55,18 @@ export interface IncidentModeRow {
   recheckResult: string | null;
   recoveredAt: Date | null;
   traceId: string;
+  /** 다음 동작. 닫은 뒤 확인·출동 확인(#135)의 사건 모드 유지에 씁니다. */
+  timerPhase: string | null;
+  /** 119 보류 사유. 출동 확인 끝의 보류(`DISPATCH_NO_REPLY`)는 끝난 사건이어도 재확인을 받습니다(#135). */
+  callHoldReason: string | null;
+}
+
+/** 재확인 좌표를 받을 사건인지: 끝나지 않은 사건, 또는 출동 확인 끝의 119 보류·재확인 중인 `RESOLVED` 사건(명세 F-INC-11 3·4번, #135). */
+export function isRecheckOpenIncident(incident: { status: string; callHoldReason: string | null }): boolean {
+  if (incident.status !== "RESOLVED" && incident.status !== "DISMISSED") {
+    return true;
+  }
+  return incident.status === "RESOLVED" && incident.callHoldReason === "DISPATCH_NO_REPLY";
 }
 
 export async function findIncident(db: DbExecutor, incidentId: string): Promise<IncidentModeRow | null> {
@@ -68,6 +80,8 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
       recheckResult: incidents.recheckResult,
       recoveredAt: incidents.recoveredAt,
       traceId: incidents.traceId,
+      timerPhase: incidents.timerPhase,
+      callHoldReason: incidents.callHoldReason,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
@@ -87,6 +101,8 @@ export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<
       recheckResult: incidents.recheckResult,
       recoveredAt: incidents.recoveredAt,
       traceId: incidents.traceId,
+      timerPhase: incidents.timerPhase,
+      callHoldReason: incidents.callHoldReason,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
@@ -98,7 +114,15 @@ export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<
 /** 사건 모드를 유지할 수 있는 사건 후보: 아직 안 끝난 사건과 `closedSince` 뒤에 끝난 사건. 최근 것부터. */
 export async function findModeCandidates(db: DbExecutor, recipientId: string, closedSince: Date) {
   return db
-    .select({ id: incidents.id, recipientId: incidents.recipientId, status: incidents.status, recheckRequestId: incidents.recheckRequestId, recheckResult: incidents.recheckResult })
+    .select({
+      id: incidents.id,
+      recipientId: incidents.recipientId,
+      status: incidents.status,
+      recheckRequestId: incidents.recheckRequestId,
+      recheckResult: incidents.recheckResult,
+      timerPhase: incidents.timerPhase,
+      callHoldReason: incidents.callHoldReason,
+    })
     .from(incidents)
     .where(
       and(
@@ -123,7 +147,8 @@ export async function hasRecoveryPending(db: DbExecutor, recipientId: string): P
  * `expectedCurrent`가 있으면 그 번호일 때만 바꿔서, 같은 번호를 두고 거부가 동시에 여러 번 나도 새 요청은 하나만 나갑니다.
  */
 export async function setRecheckRequest(db: DbExecutor, incidentId: string, requestId: string, expectedCurrent?: string): Promise<{ previous: string | null } | null> {
-  const open = notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES]);
+  // 출동 확인 끝의 119 보류·재확인(#135)은 `RESOLVED` 사건에도 새 요청을 둡니다.
+  const open = or(notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES]), and(eq(incidents.status, "RESOLVED"), eq(incidents.callHoldReason, "DISPATCH_NO_REPLY")));
   const where =
     expectedCurrent === undefined
       ? and(eq(incidents.id, incidentId), open)

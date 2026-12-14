@@ -51,6 +51,7 @@ export const ERRORS = define({
   REPORT_PREVIEW_REQUIRED: { httpStatus: 409, message: "기관용과 보호자용 미리 보기를 모두 확인해 주세요." },
   REPORT_HAS_ANOMALY: { httpStatus: 409, message: "이상 소견이 있는 보고서는 일괄 승인할 수 없습니다." },
   INCIDENT_REOPEN_NOT_ALLOWED: { httpStatus: 409, message: "이 사건은 다시 열 수 없습니다." },
+  INCIDENT_CHECK_NOT_PENDING: { httpStatus: 409, message: "지금은 답할 수 있는 확인 요청이 없습니다." },
   CONTACT_VIEW_EXTEND_NOT_ALLOWED: { httpStatus: 409, message: "연락처 보기 시간을 늘릴 수 없습니다." },
   LIVE_EXTEND_NOT_ALLOWED: { httpStatus: 409, message: "실시간 보기 시간을 더 늘릴 수 없습니다." },
   RECHECK_DATA_REJECTED: { httpStatus: 409, message: "재확인 자료를 받을 수 없습니다." },

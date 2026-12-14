@@ -49,16 +49,22 @@ export interface DeviceModeState {
   reasons: ModeKeepCondition[];
 }
 
-/** 체인 진행(`NOTIFYING_1ST`·`NOTIFYING_2ND`)만 사건 상태로 알 수 있습니다. 나머지 네 조건의 실제 판정은 #134·#135가 만들 때까지 "남아 있지 않음"입니다. */
+/**
+ * 사건 행으로 알 수 있는 유지 조건. 실시간 열람·대응 중 시간(`LIVE_VIEW`·`RESPONSE`)의 판정은 #134·#182가 만들 때까지 "남아 있지 않음"입니다.
+ * - 체인 진행: `NOTIFYING_1ST`·`NOTIFYING_2ND`.
+ * - 닫은 뒤 확인(#135, F-INC-10 2번): 다음 동작이 `CLOSE_CHECK`인 동안(닫은 뒤 30초).
+ * - 출동 확인(#135, F-INC-11): 다음 동작이 `DISPATCH_CHECK`이거나, 그 끝의 119 보류·재확인(`call_hold_reason` `DISPATCH_NO_REPLY`) 중인 동안.
+ */
 export function createDbModeConditions(): ModeKeepConditions {
   return {
     async evaluate(incident) {
+      const isDispatchHold = incident.callHoldReason === "DISPATCH_NO_REPLY" && (incident.timerPhase === "CALL_HOLD" || incident.timerPhase === "RECHECK");
       return {
         CHAIN: incident.status === "NOTIFYING_1ST" || incident.status === "NOTIFYING_2ND",
         LIVE_VIEW: false,
         RESPONSE: false,
-        DISPATCH_CHECK: false,
-        CLOSE_CHECK: false,
+        DISPATCH_CHECK: incident.status === "RESOLVED" && (incident.timerPhase === "DISPATCH_CHECK" || isDispatchHold),
+        CLOSE_CHECK: incident.status === "DISMISSED" && incident.timerPhase === "CLOSE_CHECK",
       };
     },
   };
@@ -162,7 +168,7 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
           break;
         }
       }
-      const inRecheck = candidates.find((i) => i.recheckRequestId !== null && i.recheckResult === null && i.status !== "RESOLVED" && i.status !== "DISMISSED");
+      const inRecheck = candidates.find((i) => i.recheckRequestId !== null && i.recheckResult === null && repo.isRecheckOpenIncident(i));
       return {
         isIncidentMode: keeping !== null,
         incidentId: keeping?.id ?? null,

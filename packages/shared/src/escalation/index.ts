@@ -107,3 +107,30 @@ export {
   type RecoveryResult,
   type RecoveryWatch,
 } from "./recovery.js";
+export {
+  closeCheckTargetOf,
+  createCloseCheckHandlers,
+  createCloseCheckWatch,
+  findCloseCheckAlerted,
+  isCloseCheckTarget,
+  startCloseCheck,
+  type CloseCheckConfig,
+  type CloseCheckHandlerDeps,
+  type CloseCheckStage,
+  type CloseCheckWatch,
+} from "./close-check.js";
+export {
+  DISPATCH_REASK_MAX_COUNT,
+  enterDispatchHold,
+  isDispatchCheckTarget,
+  lastDispatchStage,
+  replyDispatchCheck,
+  startDispatchCheck,
+  withDispatchCheck,
+  type DispatchCheckConfig,
+  type DispatchCheckHandlerDeps,
+  type DispatchCheckStage,
+  type DispatchHoldDeps,
+  type DispatchReplyResult,
+} from "./dispatch-check.js";
+export { createIncidentModeStarter, type IncidentModeStarterDeps } from "./mode-start.js";

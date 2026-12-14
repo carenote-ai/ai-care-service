@@ -1,0 +1,19 @@
+{
+  "$id": "ai-care/contracts/dispatch-check-request.schema.json",
+  "title": "dispatch-check-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "reply": {
+      "type": "string",
+      "enum": [
+        "ARRIVED",
+        "ON_THE_WAY",
+        "CANNOT_GO"
+      ]
+    }
+  },
+  "required": [
+    "reply"
+  ]
+}

@@ -108,6 +108,14 @@ export const INCIDENT_NOTIFICATION_TEMPLATES = {
     title: title("도착 확인"),
     body: () => "도착하셨나요?",
   },
+  /**
+   * 출동 확인 끝 재확인에서 대상자가 화면에 보이지 않음(F-INC-11 4번). 119를 보내지 않고 2차에게 알립니다.
+   * 명세 표에 문구가 없던 줄로, #135의 [제안]입니다.
+   */
+  DISPATCH_UNSEEN: {
+    title: title("출동 확인 필요"),
+    body: () => "출동한 담당자의 도착 답이 없고 화면에서도 보이지 않습니다. 확인해 주세요.",
+  },
   /** 본인 확인 (대상자 폰). 성명을 넣지 않습니다. */
   SELF_CHECK: {
     title: () => "넘어지셨나요?",
@@ -158,6 +166,7 @@ export const INCIDENT_NOTIFICATION_TYPES = {
   CALL_FAILED: "EMERGENCY_CALL_FAILED",
   CLOSE_CHECK: "INCIDENT_CLOSE_CHECK",
   DISPATCH_CHECK: "DISPATCH_CHECK",
+  DISPATCH_UNSEEN: "DISPATCH_CHECK",
   SELF_CHECK: "SELF_CHECK",
   HOLD_119: "INCIDENT_STEP",
   DANGER_NOT_ELIGIBLE: "INCIDENT_STEP",

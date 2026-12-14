@@ -190,6 +190,11 @@ const app = await buildApp({
           emergencyCall,
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
+          // 닫은 뒤 확인·출동 확인(#135): 출동 확인 끝의 119 보류 운영 알림, 닫은 뒤 관찰을 시작할 때 사건 모드 다시 켜기.
+          sendOpsAlert,
+          startIncidentMode: async (input) => {
+            await realtime.modes.startIncidentMode({ ...input, sourceDeviceId: null });
+          },
         }
       : undefined,
   // 도착·열람 보고와 로그인 전 긴급 띠(#126). `ackToken` 서명과 로그인 확인에 같은 서명 키를 쓰므로 키가 있을 때만 엽니다.

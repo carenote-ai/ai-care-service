@@ -10,10 +10,12 @@ import {
 } from "@ai-care/shared";
 import {
   createCallCapGate,
+  createCloseCheckWatch,
   createEmergencyCallAdapters,
   createEmergencyPhaseRegistry,
   createEscalationTimerGuard,
   createEscalationTimerHandler,
+  createIncidentModeStarter,
   createRecheckRequester,
   createRecoveryWatch,
   createRecordingDevicePush,
@@ -160,7 +162,7 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
   const emergencyCall = createEmergencyCallFromEnv({ service: "worker", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated, gate });
   emergencyEscalation.set(emergencyCall);
   // 접수만 다시 시도(#107 `CALL_RETRY`, #292)와 "상태를 볼 수 없음" 마감의 119(#129). DLQ 처리기와 같은 함수입니다.
-  const { retryAcceptance, reportUnobserved } = createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger });
+  const { retryAcceptance, reportUnobserved, reportDispatch119 } = createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger });
 
   // 재확인 요청(#105): 감지 기기에 `RECHECK_REQUEST`(서버 사이 전달 채널 → 기기가 붙은 API 서버), 끊긴 기기에는 FCM `CHECK_STATE`.
   // 감지 폰 FCM 발송(#98)이 없어 `CHECK_STATE`는 기록 발송기에 남기는 데까지 합니다. #98이 생기면 이 자리를 바꿉니다.
@@ -190,6 +192,10 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     reportUnobserved,
     // 단계를 넘기기 전에 회복을 다시 봅니다(#109, F-ESC-05 2번).
     recoveryWatch: createRecoveryWatch(redis),
+    // 닫은 뒤 확인(#135)의 자세 판정과 출동 확인 끝의 119·사건 모드 다시 켜기.
+    closeCheckWatch: createCloseCheckWatch(redis),
+    reportDispatch119,
+    startIncidentMode: createIncidentModeStarter({ db: queue.db, redis, logger }),
   });
   const chainStepGuard = createChainStepGuard(queue.db);
   const escalationTimerGuard = createEscalationTimerGuard(queue.db);

@@ -156,8 +156,7 @@ export function createRecheckService(deps: RecheckDeps) {
 
       // 받은 시각은 Redis 서버 시각입니다. 재확인 판정(워커)이 같은 시계로 "받은 지 10초"를 잽니다(#105 독립 검토 minor 6번).
       const receivedAtMs = await redis.time();
-      const isRecheckActive =
-        incident.recheckRequestId !== null && incident.recheckResult === null && incident.status !== "RESOLVED" && incident.status !== "DISMISSED";
+      const isRecheckActive = incident.recheckRequestId !== null && incident.recheckResult === null && repo.isRecheckOpenIncident(incident);
       const store = async (recheckRequestId: string | null): Promise<void> => {
         const input = {
           incidentId: incident.id,
