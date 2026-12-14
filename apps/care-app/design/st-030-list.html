@@ -15,7 +15,7 @@
       - 값은 예시 데이터이고 남은 시간은 시안에서만 흐릅니다(0이 되면 처음 값으로 돌아감).
       - 명세가 `[제안]`이거나 정하지 않은 것(화면 아래 "시안 메모"에도 적음):
         1) 119 배지와 그 글자("119 신고됨", "119 접수 확인 필요")는 `[제안]`(부록 B 276·278·280번)
-        2) 지난 사건을 날짜별로 묶는 것, 필터를 칩으로 두고 누르면 아래에 고를 값이 펼쳐지는 것은 명세에 없음
+        2) 지난 사건을 날짜별로 묶는 것, 필터를 칩으로 두고 누르면 칩 아래에 고를 값 목록이 뜨는 것은 명세에 없음
         3) 줄에 조치와 결과 분류를 한 줄 글로 합친 것("조치 오탐 · 결과 오탐")은 시안의 배치
         4) 사건이 하나도 없을 때의 문구는 명세에 없음
     -->
@@ -24,58 +24,6 @@
       .mock-bar.root {
         padding-left: var(--krds-padding-6);
       }
-      /* 필터: 회색 면 칩. 값을 고른 필터는 "오탐" 버튼과 같은 회색 면 + 옅은 테두리(카메라 칩과 같은 규칙) */
-      .mock-filters {
-        display: flex;
-        gap: 0.6rem;
-        padding: 0 var(--krds-padding-6) 1.2rem;
-        overflow-x: auto;
-        scrollbar-width: none;
-      }
-      .mock-filters button {
-        flex: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-        min-height: 3.2rem;
-        padding: 0 1rem 0 1.4rem;
-        border: 0.15rem solid transparent;
-        border-radius: var(--krds-radius-max);
-        background: var(--cn-page-gray);
-        color: var(--cn-fg);
-        font-size: 1.3rem;
-        white-space: nowrap;
-        cursor: pointer;
-      }
-      .mock-filters button::after {
-        content: "";
-        width: 1.4rem;
-        height: 1.4rem;
-        background: currentColor;
-        opacity: 0.6;
-        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
-      }
-      .mock-filters button[aria-expanded="true"]::after {
-        transform: rotate(180deg);
-      }
-      .mock-filters button.on {
-        border-color: color-mix(in srgb, var(--cn-fg-subtle) 45%, var(--cn-track));
-        background: var(--cn-track);
-        color: var(--cn-fg-strong);
-        font-weight: 600;
-      }
-      .mock-filter-options {
-        padding: 0 var(--krds-padding-6) 1.2rem;
-      }
-      .mock-filter-options .mock-picks {
-        flex-wrap: wrap;
-      }
-      .mock-filter-options .mock-picks button {
-        flex: 1 1 28%;
-        min-height: 3.6rem;
-        font-size: 1.3rem;
-      }
-
       /* 묶음 제목: "진행 중 2" */
       .mock-group {
         display: flex;
@@ -222,7 +170,7 @@
       import { TabBar } from "@ai-care/ui";
       import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from "react";
       import { createRoot } from "react-dom/client";
-      import { CountRing, WaveIcon, shortTime } from "./mock-parts.js";
+      import { CountRing, FilterBar, WaveIcon, shortTime } from "./mock-parts.js";
       import "./mock-incident.css";
 
       const TABS = [
@@ -259,11 +207,13 @@
         none: { label: "사건 없음", ongoing: [], responding: [], past: [] },
         noMatch: { label: "필터 결과 없음", ongoing: [], responding: [], past: [], picked: { 상태: "119 신고됨", 기간: "최근 7일" } },
       };
+      // 대상자는 생활지원사 한 명이 맡는 인원을 20명으로 잡은 예시입니다(값이 많으면 목록에 검색 칸이 생김)
+      const NAMES = ["홍○○", "박○○", "최○○", "김○○", "이○○", "정○○", "강○○", "조○○", "윤○○", "장○○", "임○○", "한○○", "오○○", "서○○", "신○○", "권○○", "황○○", "안○○", "송○○", "류○○"];
       const FILTERS = {
-        상태: ["전체", "진행 중", "대응 중", "조치 완료", "오탐 종료", "119 신고됨"],
-        종류: ["전체", "낙상 의심", "도움 요청", "누움 확인 요청"],
-        기간: ["전체", "오늘", "최근 7일", "최근 30일"],
-        대상자: ["전체", "홍○○", "박○○", "최○○", "김○○"],
+        상태: ["진행 중", "대응 중", "조치 완료", "오탐 종료", "119 신고됨"],
+        종류: ["낙상 의심", "도움 요청", "누움 확인 요청"],
+        기간: ["오늘", "최근 7일", "최근 30일"],
+        대상자: NAMES,
       };
 
       const Badges = ({ item }) => [
@@ -301,7 +251,6 @@
 
       function Mockup() {
         const [key, setKey] = useState("ongoing");
-        const [open, setOpen] = useState(null);
         const [picked, setPicked] = useState({});
         const [tick, setTick] = useState(0);
         const bar = useRef(null);
@@ -316,7 +265,7 @@
           addEventListener("resize", sync);
           return () => removeEventListener("resize", sync);
         }, []);
-        const pickState = (k) => (setKey(k), setOpen(null), setPicked(STATES[k].picked ?? {}));
+        const pickState = (k) => (setKey(k), setPicked(STATES[k].picked ?? {}));
         const total = state.ongoing.length + state.responding.length + state.past.length;
 
         return h(
@@ -330,26 +279,8 @@
               "header",
               { className: "mock-top" },
               h("div", { className: "mock-bar root" }, h("h1", null, "사건")),
-              h(
-                "div",
-                { className: "mock-filters", role: "group", "aria-label": "필터" },
-                Object.keys(FILTERS).map((f) =>
-                  h("button", { key: f, type: "button", className: picked[f] ? "on" : undefined, "aria-expanded": open === f, onClick: () => setOpen(open === f ? null : f) }, picked[f] ?? f),
-                ),
-              ),
-              open
-                ? h(
-                    "div",
-                    { className: "mock-filter-options" },
-                    h(
-                      "div",
-                      { className: "mock-picks", role: "group", "aria-label": open },
-                      FILTERS[open].map((v) =>
-                        h("button", { key: v, type: "button", "aria-pressed": (picked[open] ?? "전체") === v, onClick: () => (setPicked({ ...picked, [open]: v === "전체" ? undefined : v }), setOpen(null)) }, v),
-                      ),
-                    ),
-                  )
-                : null,
+              // key: 시안 상태를 바꾸면 열린 목록을 닫습니다
+              h(FilterBar, { key, filters: FILTERS, picked, onPick: (name, value) => setPicked({ ...picked, [name]: value }), show: (name, value) => (name === "대상자" ? `${value} 님` : value) }),
             ),
             h(
               "main",
@@ -393,7 +324,7 @@
                 h("li", null, "명세대로: 진행 중(위험 지속, 상태를 볼 수 없음, 회복 확인 대기) → 대응 중 → 지난 사건 최신순. 진행 중·대응 중은 사건 대응, 지난 사건은 사건 기록으로 감."),
                 h("li", null, "명세대로: 줄에 종류, 성명, 감지 시각, 카메라 위치, 상태, 조치, 결과 분류, \"테스트\". 필터는 상태·종류·기간·대상자, 20건씩 더 불러옴."),
                 h("li", null, "[제안] 119 배지와 글자(\"119 신고됨\", \"119 접수 확인 필요\"). 부록 B 276·278·280번."),
-                h("li", null, "명세에 없음: 지난 사건을 날짜별로 묶은 것, 필터를 칩으로 두고 누르면 고를 값이 펼쳐지는 것, 사건이 없을 때의 문구."),
+                h("li", null, "명세에 없음: 지난 사건을 날짜별로 묶은 것, 필터를 칩으로 두고 누르면 칩 아래에 고를 값 목록이 뜨는 것(본문을 밀지 않음), 값이 7개를 넘으면 목록에 이름 검색 칸을 두는 것, 사건이 없을 때의 문구."),
                 h("li", null, "색: 빨강·초록은 진행 중 사건의 고리와 상태 글자, 119 배지에만 씀. 지난 사건의 상태는 회색 글자."),
               ),
             ),

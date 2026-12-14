@@ -1,7 +1,7 @@
-// 시안 공통 부품(긴급 알림 창 st-010-alert.html, 사건 대응 st-020-response.html이 같이 씀).
+// 시안 공통 부품(긴급 알림 창, 사건 대응, 사건 목록, 보호자 보고서 목록 시안이 같이 씀).
 // 여기를 고치면 두 시안이 함께 바뀝니다. 방향이 정해지면 packages/ui로 옮기고 지웁니다.
 import "./mock-parts.css";
-import { createElement as h } from "react";
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const svg = (children, props = {}) =>
   h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, ...props }, children);
@@ -40,5 +40,75 @@ export function CountRing({ size = 48, ratio, text, icon, filled = false }) {
       ratio === undefined ? null : h("circle", { className: "fill", cx: size / 2, cy: size / 2, r, strokeWidth: stroke, strokeDasharray: c, strokeDashoffset: c * (1 - Math.min(1, Math.max(0, ratio))) }),
     ),
     text !== undefined ? h("span", { className: "mock-cring-text" }, text) : filled ? h("span", { className: "mock-cring-dot" }, icon) : h("span", { className: "mock-cring-icon" }, icon),
+  );
+}
+
+/** 목록에 이름 검색 칸을 두는 기준: 고를 값이 이 수를 넘으면 검색 칸을 보입니다. */
+export const FILTER_SEARCH_FROM = 7;
+
+/**
+ * 필터 고르기 줄. 칩을 누르면 그 칩 바로 아래에 목록이 겹쳐 뜹니다(본문을 밀지 않음).
+ * 값이 몇 개든 같은 모양입니다: 목록은 최대 높이 안에서 스크롤하고, 값이 많으면 위에 검색 칸이 생깁니다.
+ * 목록 밖을 누르거나 Esc를 누르면 닫습니다.
+ * @param {{ filters: Record<string, string[]>, picked: Record<string, string | undefined>, onPick: (name: string, value: string | undefined) => void, all?: string, show?: (name: string, value: string) => string }} props
+ *  - filters: 필터 이름 → 고를 값들("전체"는 부품이 맨 위에 넣습니다)
+ *  - picked: 필터 이름 → 고른 값(없으면 전체)
+ *  - show: 칩과 목록에 보일 글자(예: 이름 뒤에 " 님")
+ */
+export function FilterBar({ filters, picked, onPick, all = "전체", show = (_name, value) => value }) {
+  const [open, setOpen] = useState(null);
+  const [query, setQuery] = useState("");
+  const root = useRef(null);
+  const menu = useRef(null);
+  const toggle = (name, el) => {
+    setQuery("");
+    setOpen(open?.name === name ? null : { name, chip: el });
+  };
+  // 목록의 왼쪽을 누른 칩의 왼쪽에 맞춥니다. 목록 폭은 내용에 맞춰 CSS가 정합니다(130~180px).
+  // 그 자리에서 화면 밖으로 나가면 양쪽 여백 12px 안으로 당깁니다(좁은 화면, 칩 줄이 옆으로 밀린 때).
+  useLayoutEffect(() => {
+    if (!open || !menu.current) return;
+    const box = root.current.getBoundingClientRect();
+    const left = open.chip.getBoundingClientRect().left - box.left;
+    menu.current.style.left = `${Math.max(12, Math.min(left, box.width - 12 - menu.current.offsetWidth))}px`;
+  }, [open, query]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => (root.current?.contains(e.target) ? null : setOpen(null));
+    const esc = (e) => (e.key === "Escape" ? setOpen(null) : null);
+    globalThis.document.addEventListener("pointerdown", away);
+    globalThis.document.addEventListener("keydown", esc);
+    return () => (globalThis.document.removeEventListener("pointerdown", away), globalThis.document.removeEventListener("keydown", esc));
+  }, [open]);
+  const values = open ? filters[open.name] : [];
+  const shown = values.filter((v) => v.includes(query.trim()));
+  const choose = (value) => (onPick(open.name, value), setOpen(null));
+  const item = (value, label) => h("button", { key: label, type: "button", role: "menuitemradio", "aria-checked": picked[open.name] === value, onClick: () => choose(value) }, label);
+  return h(
+    "div",
+    { className: "mock-filterbar", ref: root },
+    h(
+      "div",
+      { className: "mock-filters", role: "group", "aria-label": "필터" },
+      Object.keys(filters).map((name) =>
+        h("button", { key: name, type: "button", className: picked[name] ? "on" : undefined, "aria-haspopup": "menu", "aria-expanded": open?.name === name, onClick: (e) => toggle(name, e.currentTarget) }, picked[name] ? show(name, picked[name]) : name),
+      ),
+    ),
+    open
+      ? h(
+          "div",
+          { className: "mock-menu", role: "menu", "aria-label": open.name, ref: menu },
+          values.length > FILTER_SEARCH_FROM
+            ? h("input", { className: "mock-menu-search", type: "search", placeholder: "이름 검색", "aria-label": `${open.name} 검색`, value: query, onChange: (e) => setQuery(e.target.value) })
+            : null,
+          h(
+            "div",
+            { className: "mock-menu-list" },
+            query.trim() ? null : item(undefined, all),
+            shown.map((v) => item(v, show(open.name, v))),
+            shown.length ? null : h("p", { className: "mock-menu-none" }, "찾는 이름이 없습니다"),
+          ),
+        )
+      : null,
   );
 }
