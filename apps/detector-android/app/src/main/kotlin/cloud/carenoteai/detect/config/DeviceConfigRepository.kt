@@ -13,7 +13,10 @@ interface ConfigStorage {
     fun clear()
 }
 
-/** 앱 전용 폴더(`noBackupFilesDir`, 백업에서 빠짐)의 파일 하나. 임시 파일에 쓴 뒤 바꿔 넣어 반쯤 쓴 파일이 남지 않게 합니다. */
+/**
+ * 앱 전용 폴더(`noBackupFilesDir`, 백업에서 빠짐)의 파일 하나. 임시 파일에 쓴 뒤 바꿔 넣어 반쯤 쓴 파일이 남지 않게 합니다.
+ * 설치 확인(`DT-030`)과 감지 서비스가 각자 이 객체를 만들어도 겹치지 않게, 쓸 때마다 고유한 임시 파일을 씁니다.
+ */
 class FileConfigStorage(private val file: File) : ConfigStorage {
     @Synchronized
     override fun read(): String? = try {
@@ -24,9 +27,15 @@ class FileConfigStorage(private val file: File) : ConfigStorage {
 
     @Synchronized
     override fun write(text: String) {
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, file.name + TEMP_SUFFIX)
-        temp.writeText(text, Charsets.UTF_8)
+        val dir = file.absoluteFile.parentFile
+        dir.mkdirs()
+        val temp = File.createTempFile(file.name, TEMP_SUFFIX, dir)
+        try {
+            temp.writeText(text, Charsets.UTF_8)
+        } catch (e: IOException) {
+            temp.delete()
+            throw e
+        }
         if (!temp.renameTo(file)) {
             temp.delete()
             throw IOException("설정 파일을 바꿔 넣지 못했습니다.")

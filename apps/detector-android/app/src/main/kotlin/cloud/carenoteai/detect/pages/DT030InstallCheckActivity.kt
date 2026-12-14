@@ -50,6 +50,7 @@ class DT030InstallCheckActivity : ComponentActivity() {
     private val configExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var configFailures = 0
+    private val configGeneration = RequestGeneration()
     private var analyzer: PoseAnalyzer? = null
     private var cameraProvider: ProcessCameraProvider? = null
 
@@ -104,11 +105,14 @@ class DT030InstallCheckActivity : ComponentActivity() {
             finish()
             return
         }
-        fetchConfig()
+        configFailures = 0
+        fetchConfig(configGeneration.next())
     }
 
     override fun onStop() {
         super.onStop()
+        // 가려진 뒤 도착한 받기 결과는 버리고(재시도 예약·미리 보기 열기 없음), 예약한 재시도도 지웁니다.
+        configGeneration.invalidate()
         mainHandler.removeCallbacksAndMessages(null)
     }
 
@@ -117,18 +121,18 @@ class DT030InstallCheckActivity : ComponentActivity() {
      * 받지 못했으면 연결 오류를 보이고 "설치 완료"를 막은 채, 재전송과 같은 간격([RetryBackoff])으로 다시 받습니다.
      * 저장한 설정이 있으면(다시 연 경우) 받지 못해도 그 설정을 씁니다.
      */
-    private fun fetchConfig() {
+    private fun fetchConfig(generation: Int) {
         val repository = DeviceConfigRepository(this)
         val credentials = DeviceCredentialStore(this).load()
         val transport = DeviceConfigApi(BuildConfig.VERSION_NAME)
         configExecutor.execute {
             val outcome = DeviceConfigSync.syncOnce(repository, transport, credentials)
-            runOnUiThread { onConfigOutcome(outcome) }
+            runOnUiThread { onConfigOutcome(generation, outcome) }
         }
     }
 
-    private fun onConfigOutcome(outcome: ConfigSyncOutcome) {
-        if (isFinishing || isDestroyed) return
+    private fun onConfigOutcome(generation: Int, outcome: ConfigSyncOutcome) {
+        if (isFinishing || isDestroyed || !configGeneration.isCurrent(generation)) return
         val settings = when (outcome) {
             is ConfigSyncOutcome.Updated -> outcome.settings
             is ConfigSyncOutcome.Kept -> outcome.last
@@ -145,7 +149,7 @@ class DT030InstallCheckActivity : ComponentActivity() {
             render(state.copy(isConfigOk = false))
             if (outcome is ConfigSyncOutcome.Kept) {
                 configFailures++
-                mainHandler.postDelayed(::fetchConfig, RetryBackoff.delayMs(configFailures))
+                mainHandler.postDelayed({ fetchConfig(generation) }, RetryBackoff.delayMs(configFailures))
             }
             return
         }
