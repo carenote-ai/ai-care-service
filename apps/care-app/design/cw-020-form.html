@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>시안: 안부확인 입력 (CW-020·021·031)</title>
+    <!--
+      안부확인 입력(CW-020), 중복 기록 선택 창(CW-021), 추출 결과 확인(CW-031) 개편 시안입니다.
+      개발 서버에서 엽니다: http://localhost:5174/design/cw-020-form.html (추출 결과 확인은 주소 끝에 #review)
+      - 기준: 명세 05장 CW-020·CW-021·CW-031, 4장 F-VLOG-01·02·04·05·06.
+        추출 결과 확인은 입력과 같은 폼에 추출값을 채워 보여 주므로(F-VLOG-04) 한 파일에 둡니다.
+      - 모양은 사건 화면 시안과 같은 파일을 씁니다: mock-incident.css(화면 틀, 카드, 하단 버튼, 아래에서 올라오는 창), mock-parts.css.
+      - 맨 위 "시안 상태" 줄로 상태를 바꿉니다(실제 화면에 없음).
+        방문 / 전화 / 전화 미수신 / 빠진 항목 / 이어서 작성 / 중복 기록 / 추출 결과 확인 / 대상자 번호 다름
+      - 선택 버튼은 눌러 볼 수 있고, 저장을 누르면 빠진 필수 항목으로 이동합니다. 값은 예시 데이터입니다.
+      - 명세가 `[제안]`이거나 정하지 않은 것(화면 아래 "시안 메모"에도 적음):
+        1) 시각을 손으로 고치는 것, 지난 날짜 7일 전까지 입력, 메모의 개인정보 안내 문구는 `[제안]`
+        2) 주소 확인 "아니오"일 때의 관리자 표시는 `[제안]`(부록 B 111번)
+        3) 중복 기록의 "둘 다 유지", 추출 결과 버리기는 `[제안]`
+        4) 끼니 수·미수신 횟수를 더하기·빼기 버튼으로 넣는 것, 선택 버튼의 색(고른 것은 주 색)은 시안의 배치
+        5) 미수신일 때 공통 항목을 접어 두는 것은 시안의 배치(명세는 "건너뛸 수 있습니다")
+    -->
+    <style>
+      /* 이 화면에만 있는 것. 나머지 모양은 mock-incident.css */
+      .mock-card h2 small {
+        margin-left: 0.6rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        font-weight: 400;
+      }
+      /* 항목 한 개: 이름 줄 + 선택 버튼 */
+      .mock-q {
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+        scroll-margin-top: 14rem;
+      }
+      .mock-q + .mock-q {
+        padding-top: 1.2rem;
+        border-top: var(--cn-line) solid var(--cn-divider);
+      }
+      .mock-q-name {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.2rem 0.8rem;
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 600;
+        line-height: 2.2rem;
+      }
+      .mock-q-name small {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        font-weight: 400;
+      }
+      /* 빠진 필수 항목, 추출에서 누락·애매한 항목의 표시 글자 */
+      .mock-q-flag {
+        color: var(--cn-danger-fg);
+        font-size: 1.3rem;
+        font-weight: 500;
+      }
+      .mock-q.unsure .mock-q-flag {
+        color: var(--cn-warning-fg);
+      }
+      .mock-q-quote {
+        margin: 0;
+        padding: 0.8rem 1.2rem;
+        border-radius: 0.8rem;
+        background: #fef3e2;
+        color: var(--cn-fg);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      /* 선택 버튼: 회색 면. 고른 것은 주 색(옅은 초록 바탕 + 초록 테두리 + 초록 굵은 글자). 조치 확인 창의 선택 버튼과 같은 규칙 */
+      /* 크기: 보이는 높이 40px(제공 형태만 48px). 버튼 사이 6px이 있어 누르는 영역은 44px 근처 */
+      .mock-opts {
+        display: grid;
+        grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+        gap: 0.6rem;
+        padding: 0.2rem;
+        margin: -0.2rem;
+        border-radius: 1.2rem;
+      }
+      .mock-opts button {
+        min-height: 4rem;
+        padding: 0 0.4rem;
+        border: 0.15rem solid transparent;
+        border-radius: 1rem;
+        background: var(--cn-page-gray);
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        cursor: pointer;
+      }
+      .mock-opts button[aria-pressed="true"] {
+        border-color: var(--cn-primary);
+        background: #e6f7ef;
+        color: var(--cn-fg-primary);
+        font-weight: 600;
+      }
+      /* 빠진 항목·누락은 빨간 테두리, 확인 필요는 주황 테두리(명세 CW-031) */
+      .mock-q.miss .mock-opts,
+      .mock-q.miss .mock-step,
+      .mock-q.miss textarea {
+        outline: 0.15rem solid var(--mock-red);
+        outline-offset: 0.2rem;
+      }
+      .mock-q.unsure .mock-opts {
+        outline: 0.15rem solid #f5a13a;
+        outline-offset: 0.2rem;
+      }
+      /* 제공 형태: 다른 선택 버튼보다 한 단계만 높게(44px). 글자는 같은 14px */
+      .mock-opts.big button {
+        min-height: 4.4rem;
+        font-weight: 500;
+      }
+      /* 대상자·일자: 한 줄에 이름과 값 */
+      .mock-pick {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.2rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.4rem;
+      }
+      .mock-pick + .mock-pick {
+        padding-top: 1.2rem;
+        border-top: var(--cn-line) solid var(--cn-divider);
+      }
+      /* 값 칸은 입력 칸이 아니라 버튼(누르면 고르는 목록이 뜸). 입력 칸이 아니어서 글자를 14px로 둘 수 있음 */
+      .mock-pick button {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        min-height: 4rem;
+        padding: 0 1.2rem;
+        border: 0;
+        border-radius: 1rem;
+        background: var(--cn-page-gray);
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .mock-pick button::after {
+        content: "";
+        width: 0.6rem;
+        height: 0.6rem;
+        margin-top: -0.3rem;
+        border-right: 0.15rem solid var(--cn-fg-subtle);
+        border-bottom: 0.15rem solid var(--cn-fg-subtle);
+        transform: rotate(45deg);
+      }
+      .mock-pick button:disabled {
+        cursor: default;
+      }
+      .mock-pick button:disabled::after {
+        display: none;
+      }
+      .mock-num input,
+      .mock-time input {
+        min-height: 4rem;
+        padding: 0 1.2rem;
+        border: 0;
+        border-radius: 1rem;
+        background: var(--cn-page-gray);
+        color: var(--cn-fg-strong);
+        font: inherit;
+        font-size: 1.6rem;
+        font-weight: 500;
+      }
+      /* 시작·종료 */
+      .mock-time {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+      }
+      .mock-time-state {
+        flex: 1;
+        min-width: 0;
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+      }
+      .mock-time-state b {
+        color: var(--cn-fg-strong);
+        font-weight: 600;
+      }
+      .mock-time button {
+        min-width: 8rem;
+        min-height: 4rem;
+        border: 0;
+        border-radius: 1rem;
+        background: var(--cn-primary);
+        color: var(--cn-fg-on-fill);
+        font-size: 1.5rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .mock-time span {
+        color: var(--cn-fg-subtle);
+        font-size: 1.4rem;
+        white-space: nowrap;
+      }
+      /* 시각 두 개와 소요 시간이 375px 한 줄에 들어가게 칸을 좁힘 */
+      .mock-time input {
+        min-width: 0;
+        padding: 0 0.8rem;
+      }
+      /* 끼니 수·미수신 횟수: 빼기, 숫자, 더하기 */
+      .mock-step {
+        display: inline-flex;
+        align-items: center;
+        align-self: flex-start;
+        gap: 0.4rem;
+        border-radius: 1rem;
+      }
+      .mock-step button {
+        width: 4rem;
+        height: 4rem;
+        border: 0;
+        border-radius: 1rem;
+        background: var(--cn-page-gray);
+        color: var(--cn-fg);
+        font-size: 2rem;
+        cursor: pointer;
+      }
+      .mock-step output {
+        min-width: 6.4rem;
+        color: var(--cn-fg-strong);
+        font-size: 1.6rem;
+        font-weight: 600;
+        text-align: center;
+      }
+      /* 체온·혈압 */
+      .mock-num {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.8rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.4rem;
+      }
+      .mock-num input {
+        width: 7.2rem;
+        text-align: center;
+      }
+      .mock-memo-foot {
+        display: flex;
+        justify-content: space-between;
+        gap: 1.2rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-skip {
+        margin: 0;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-skip button,
+      .mock-drop {
+        border: 0;
+        background: none;
+        color: var(--cn-fg);
+        font-size: 1.3rem;
+        text-decoration: underline;
+        cursor: pointer;
+      }
+      .mock-drop {
+        align-self: center;
+        min-height: 4.4rem;
+        color: var(--cn-fg-subtle);
+      }
+      /* 위쪽 안내 띠: 추출 요약, 대상자 번호 다름, 이어서 작성 */
+      .mock-banner {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        padding: 1.4rem 1.6rem;
+        border-radius: var(--cn-card-radius);
+        background: var(--tone-soft, var(--cn-surface));
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+      }
+      .mock-banner b {
+        color: var(--tone-lite, var(--cn-fg-strong));
+        font-size: 1.6rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+      }
+      .mock-banner-row {
+        display: flex;
+        gap: 0.8rem;
+        margin-top: 0.8rem;
+      }
+      .mock-raw summary {
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+        cursor: pointer;
+      }
+      .mock-raw p {
+        margin: 0.8rem 0 0;
+        color: var(--cn-fg);
+        font-size: 1.3rem;
+        line-height: 2.2rem;
+        white-space: pre-line;
+      }
+      /* 중복 기록 선택 창(CW-021): 두 기록을 나란히 */
+      .mock-dup-title {
+        margin: 0;
+        color: var(--cn-fg-strong);
+        font-size: 1.6rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+      }
+      .mock-dup-sub {
+        margin: -1.2rem 0 0;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-dup {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.8rem;
+      }
+      .mock-dup dl {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        margin: 0;
+        padding: 1.2rem;
+        border-radius: 1.2rem;
+        background: var(--cn-page-gray);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      .mock-dup dt {
+        margin-bottom: 0.4rem;
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 600;
+      }
+      .mock-dup dd {
+        margin: 0;
+        color: var(--cn-fg);
+      }
+      .mock-dup dd span {
+        color: var(--cn-fg-subtle);
+      }
+      .mock-dup-acts {
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+      }
+      .mock-dup-acts small {
+        display: block;
+        color: var(--cn-fg-subtle);
+        font-size: 1.2rem;
+        font-weight: 400;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import "@ai-care/ui/styles.css";
+      import "@ai-care/ui/phone.css";
+      import { createElement as h, useLayoutEffect, useRef, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import "./mock-parts.js";
+      import { BackIcon } from "./mock-incident.js";
+      import "./mock-incident.css";
+
+      const NAMES = ["홍○○", "박○○", "최○○", "김○○", "이○○", "정○○"];
+      const DAYS = ["12월 14일 (월) 오늘", "12월 13일 (일)", "12월 12일 (토)", "12월 11일 (금)", "12월 10일 (목)", "12월 9일 (수)", "12월 8일 (화)", "12월 7일 (월)"];
+
+      // 항목 정의(F-VLOG-01). 실제 화면은 GET /visit-log-schema로 받은 정의로 그립니다.
+      const COMMON = [
+        { k: "health", name: "건강 컨디션", opts: ["양호", "주의", "이상"], req: true },
+        { k: "mealStatus", name: "식사", opts: ["확인", "거름", "확인 못 함"], req: true },
+        { k: "mealCount", name: "끼니 수", step: "끼", req: true, when: (v) => v.mealStatus === "확인" },
+        { k: "medication", name: "복약", opts: ["복용", "누락", "해당 없음", "확인 못 함"], req: true },
+        { k: "emotion", name: "정서", opts: ["안정", "우울·고독", "위기 언급"], req: true },
+      ];
+      // 미수신이어도 남는 공통 항목
+      const ALWAYS = [
+        { k: "specialNote", name: "특이사항", opts: ["없음", "있음"], req: true },
+        { k: "addressConfirmed", name: "주소 확인", hint: "주소가 맞습니까", opts: ["예", "아니오"] },
+      ];
+      const VISIT = [
+        { k: "vitals", name: "체온·혈압", vitals: true },
+        { k: "fallRiskEnv", name: "낙상 위험 환경", opts: ["이상 없음", "개선 필요"] },
+        { k: "fireHeating", name: "화기·난방", opts: ["이상 없음", "이상"] },
+        { k: "cameraStatus", name: "카메라(폰) 상태", opts: ["정상", "위치 틀어짐", "전원 문제"] },
+      ];
+      const CALL = [
+        { k: "callResult", name: "수신 여부", opts: ["수신", "미수신"], req: true },
+        { k: "missedCallCount", name: "미수신 횟수", step: "회", req: true, when: (v) => v.callResult === "미수신" },
+        { k: "voiceAbnormality", name: "음성 이상", opts: ["없음", "발음 어눌", "반응 지연", "기타"], when: (v) => v.callResult !== "미수신" },
+      ];
+
+      const FULL = { who: "홍○○", day: DAYS[0], serviceType: "방문", start: "10:05", end: "10:35", health: "양호", mealStatus: "확인", mealCount: 2, medication: "복용", emotion: "안정", specialNote: "없음", addressConfirmed: "예", fallRiskEnv: "이상 없음", fireHeating: "이상 없음", cameraStatus: "정상", memo: "" };
+      const BASE = { who: "홍○○", day: DAYS[0], memo: "" };
+      // 추출 결과: 원문에 없는 항목(누락)과 근거가 애매한 항목(확인 필요)
+      const EXTRACT = { ...FULL, mealCount: undefined, medication: undefined, emotion: "우울·고독", memo: "요즘 잠을 잘 못 주무신다고 함. 무릎이 시리다고 하심." };
+      const FLAGS = { mealCount: { kind: "miss" }, medication: { kind: "miss" }, emotion: { kind: "unsure", quote: "\"요즘 통 잠을 못 주무시고 말수가 줄었다고 하심\"" } };
+      const RAW = "방문일 2026. 12. 14. 10:05~10:35\n대상자 번호 A-0412\n건강 양호. 점심 드심. 요즘 통 잠을 못 주무시고 말수가 줄었다고 하심.\n무릎이 시리다고 하심. 난방 정상, 바닥에 걸리는 물건 없음.";
+
+      const STATES = {
+        visit: { label: "방문", v: { ...BASE, serviceType: "방문" } },
+        call: { label: "전화", v: { ...BASE, serviceType: "전화", start: "09:20", callResult: "수신" } },
+        missed: { label: "전화 미수신", v: { ...BASE, serviceType: "전화", start: "11:02", end: "11:03", callResult: "미수신", missedCallCount: 2, specialNote: "없음" } },
+        invalid: { label: "빠진 항목", v: { ...BASE, serviceType: "방문", start: "10:05", end: "10:35", health: "이상", mealStatus: "확인", emotion: "안정", specialNote: "없음" }, err: true },
+        resume: { label: "이어서 작성", v: { ...BASE }, resume: true },
+        dup: { label: "중복 기록", v: { ...FULL, serviceType: "전화", start: "16:40", end: "16:48", callResult: "수신", voiceAbnormality: "없음" }, sheet: true },
+        review: { label: "추출 결과 확인", v: EXTRACT, review: true },
+        mismatch: { label: "대상자 번호 다름", v: EXTRACT, review: true, mismatch: true },
+      };
+
+      /** 지금 보이는 항목들 */
+      const fieldsOf = (v) => {
+        const missed = v.serviceType === "전화" && v.callResult === "미수신";
+        const type = v.serviceType === "방문" ? VISIT : v.serviceType === "전화" ? CALL : [];
+        return { missed, common: [...(missed ? [] : COMMON), ...ALWAYS].filter((f) => !f.when || f.when(v)), type: type.filter((f) => !f.when || f.when(v)) };
+      };
+      const memoRequired = (v) => v.health === "이상" || v.specialNote === "있음";
+      /** 빠진 필수 항목의 키(화면 순서대로) */
+      const missingOf = (v) => {
+        const { common, type } = fieldsOf(v);
+        const out = [];
+        if (!v.serviceType) out.push("serviceType");
+        if (!v.start || !v.end) out.push("time");
+        // 전화는 수신 여부를 먼저 고르므로 형태별 항목을 앞에 둡니다
+        const order = v.serviceType === "전화" ? [...type, ...common] : [...common, ...type];
+        order.forEach((f) => f.req && (v[f.k] === undefined || v[f.k] === "") && out.push(f.k));
+        if (memoRequired(v) && !v.memo.trim()) out.push("memo");
+        return out;
+      };
+      const mins = (a, b) => {
+        const [h1, m1] = a.split(":").map(Number);
+        const [h2, m2] = b.split(":").map(Number);
+        return h2 * 60 + m2 - (h1 * 60 + m1);
+      };
+
+      function Mockup() {
+        const first = location.hash === "#review" ? "review" : "visit";
+        const [key, setKey] = useState(first);
+        const [v, setV] = useState(STATES[first].v);
+        const [err, setErr] = useState(false);
+        const [sheet, setSheet] = useState(false);
+        const [resume, setResume] = useState(false);
+        const [touched, setTouched] = useState({});
+        const [skipOpen, setSkipOpen] = useState(false);
+        const bar = useRef(null);
+        const state = STATES[key];
+        useLayoutEffect(() => {
+          const sync = () => document.documentElement.style.setProperty("--mock-controls-h", `${bar.current?.offsetHeight ?? 0}px`);
+          sync();
+          addEventListener("resize", sync);
+          return () => removeEventListener("resize", sync);
+        }, []);
+        const pickState = (k) => (setKey(k), setV(STATES[k].v), setErr(Boolean(STATES[k].err)), setSheet(Boolean(STATES[k].sheet)), setResume(Boolean(STATES[k].resume)), setTouched({}), setSkipOpen(false));
+        const set = (k, value) => (setV({ ...v, [k]: value }), setTouched({ ...touched, [k]: true }));
+        const { missed, common, type } = fieldsOf(v);
+        const missing = missingOf(v);
+        const review = Boolean(state.review);
+        // 추출 표시: 누락은 값을 넣으면, 확인 필요는 한 번 누르면 풀립니다
+        const flagOf = (k) => {
+          const f = review ? FLAGS[k] : null;
+          if (!f) return null;
+          if (f.kind === "miss") return v[k] === undefined ? f : null;
+          return touched[k] ? null : f;
+        };
+        const flagCount = (kind) => Object.keys(FLAGS).filter((k) => flagOf(k)?.kind === kind).length;
+        const save = () => {
+          if (missing.length) {
+            setErr(true);
+            return document.getElementById(`q-${missing[0]}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+          location.href = "./cw-040-list.html";
+        };
+
+        const Field = (f) => {
+          const flag = flagOf(f.k);
+          const miss = (err && missing.includes(f.k)) || flag?.kind === "miss";
+          return h(
+            "div",
+            { key: f.k, id: `q-${f.k}`, className: `mock-q${miss ? " miss" : ""}${flag?.kind === "unsure" ? " unsure" : ""}` },
+            h(
+              "div",
+              { className: "mock-q-name" },
+              f.name,
+              f.hint ? h("small", null, f.hint) : null,
+              !f.req && !f.hint ? h("small", null, "선택") : null,
+              flag ? h("span", { className: "mock-q-flag" }, flag.kind === "miss" ? "원문에 없음" : "확인 필요") : miss ? h("span", { className: "mock-q-flag" }, f.step ? "넣어 주세요" : "골라 주세요") : null,
+            ),
+            flag?.quote ? h("p", { className: "mock-q-quote" }, `근거: ${flag.quote}`) : null,
+            f.opts
+              ? h(
+                  "div",
+                  { className: "mock-opts", role: "group", "aria-label": f.name, style: { "--cols": f.opts.length === 4 ? 2 : f.opts.length } },
+                  f.opts.map((o) => h("button", { key: o, type: "button", "aria-pressed": v[f.k] === o, onClick: () => set(f.k, o) }, o)),
+                )
+              : f.step
+                ? h(
+                    "div",
+                    { className: "mock-step", role: "group", "aria-label": f.name },
+                    h("button", { type: "button", "aria-label": "줄이기", onClick: () => set(f.k, Math.max(f.k === "mealCount" ? 0 : 1, (v[f.k] ?? 1) - 1)) }, "−"),
+                    h("output", null, v[f.k] === undefined ? "–" : `${v[f.k]}${f.step}`),
+                    h("button", { type: "button", "aria-label": "늘리기", onClick: () => set(f.k, Math.min(9, (v[f.k] ?? 0) + 1)) }, "+"),
+                  )
+                : h(
+                    "div",
+                    { className: "mock-num" },
+                    h("input", { inputMode: "decimal", placeholder: "36.5", "aria-label": "체온" }),
+                    "℃",
+                    h("input", { inputMode: "numeric", placeholder: "120", "aria-label": "수축기 혈압" }),
+                    "/",
+                    h("input", { inputMode: "numeric", placeholder: "80", "aria-label": "이완기 혈압" }),
+                    "mmHg",
+                  ),
+          );
+        };
+
+        const timeMiss = err && missing.includes("time");
+        return h(
+          "div",
+          null,
+          h("div", { className: "mock-controls", ref: bar }, "시안 상태", Object.entries(STATES).map(([k, s]) => h("button", { key: k, type: "button", "aria-pressed": key === k, onClick: () => pickState(k) }, s.label))),
+          h(
+            "div",
+            { className: "mock-screen" },
+            h("header", { className: "mock-top" }, h("div", { className: "mock-bar" }, h("a", { className: "mock-back", href: "./cw-040-list.html", "aria-label": "뒤로" }, h(BackIcon)), h("h1", null, review ? "추출 결과 확인" : "안부확인 입력"))),
+            h(
+              "main",
+              { className: "mock-body" },
+              state.mismatch ? h("div", { className: "mock-banner mock-tone-danger" }, h("b", null, "문서의 대상자 번호가 선택한 대상자와 다릅니다"), "문서 A-0412 · 선택한 대상자 홍○○ 님(A-0421). 대상자를 다시 확인해 주세요.") : null,
+              review
+                ? h(
+                    "div",
+                    { className: `mock-banner ${flagCount("miss") + flagCount("unsure") ? "mock-tone-warning" : "mock-tone-success"}` },
+                    h("b", null, flagCount("miss") + flagCount("unsure") ? `누락 ${flagCount("miss")}개, 확인 필요 ${flagCount("unsure")}개` : "모두 확인했습니다"),
+                    "방문기록_1214.pdf에서 읽은 값입니다. 표시된 항목을 확인하고 고쳐 주세요.",
+                  )
+                : null,
+              resume
+                ? h(
+                    "div",
+                    { className: "mock-banner mock-tone-info" },
+                    h("b", null, "작성 중이던 내용이 있습니다"),
+                    "홍○○ 님 · 12월 14일 방문 · 10:05 시작",
+                    h(
+                      "div",
+                      { className: "mock-banner-row" },
+                      h("button", { type: "button", className: "mock-act gray", onClick: () => setResume(false) }, "새로 작성"),
+                      h("button", { type: "button", className: "mock-act go", onClick: () => (setResume(false), setV({ ...BASE, serviceType: "방문", start: "10:05", health: "양호", mealStatus: "확인", mealCount: 2 })) }, "이어서 작성"),
+                    ),
+                  )
+                : null,
+              h(
+                "section",
+                { className: "mock-card", "aria-label": "대상자와 일자" },
+                // 시안에서는 누를 때마다 다음 값으로 넘어갑니다. 실제로는 고르는 목록이 뜹니다.
+                h("div", { className: "mock-pick" }, "대상자", h("button", { type: "button", "aria-haspopup": "listbox", onClick: () => set("who", NAMES[(NAMES.indexOf(v.who) + 1) % NAMES.length]) }, `${v.who} 님`)),
+                h("div", { className: "mock-pick" }, "일자", h("button", { type: "button", "aria-haspopup": "listbox", onClick: () => set("day", DAYS[(DAYS.indexOf(v.day) + 1) % DAYS.length]) }, v.day)),
+              ),
+              h(
+                "section",
+                { className: "mock-card", "aria-label": "제공 형태와 시각" },
+                h(
+                  "div",
+                  { id: "q-serviceType", className: `mock-q${err && missing.includes("serviceType") ? " miss" : ""}` },
+                  h("div", { className: "mock-q-name" }, "제공 형태"),
+                  h("div", { className: "mock-opts big", role: "group", "aria-label": "제공 형태", style: { "--cols": 2 } }, ["방문", "전화"].map((o) => h("button", { key: o, type: "button", "aria-pressed": v.serviceType === o, onClick: () => set("serviceType", o) }, o))),
+                ),
+                h(
+                  "div",
+                  { id: "q-time", className: `mock-q${timeMiss ? " miss" : ""}` },
+                  h("div", { className: "mock-q-name" }, "시작·종료", timeMiss ? h("span", { className: "mock-q-flag" }, v.start ? "종료를 눌러 주세요" : "시작을 눌러 주세요") : null),
+                  !v.start
+                    ? h("div", { className: "mock-time" }, h("span", { className: "mock-time-state" }, "시작을 누르면 지금 시각이 기록됩니다"), h("button", { type: "button", onClick: () => set("start", "10:05") }, "시작"))
+                    : !v.end
+                      ? h(
+                          "div",
+                          { className: "mock-time" },
+                          h("input", { type: "time", "aria-label": "시작 시각", value: v.start, onChange: (e) => set("start", e.target.value) }),
+                          h("span", { className: "mock-time-state" }, h("b", null, "진행 중"), " · 12분"),
+                          h("button", { type: "button", onClick: () => setV({ ...v, end: v.start === "09:20" ? "09:28" : "10:35" }) }, "종료"),
+                        )
+                      : h(
+                          "div",
+                          { className: "mock-time" },
+                          h("input", { type: "time", "aria-label": "시작 시각", value: v.start, onChange: (e) => set("start", e.target.value) }),
+                          h("span", null, "~"),
+                          h("input", { type: "time", "aria-label": "종료 시각", value: v.end, onChange: (e) => set("end", e.target.value) }),
+                          h("span", { className: "mock-time-state" }, `${mins(v.start, v.end)}분`),
+                        ),
+                ),
+              ),
+              v.serviceType === "전화" ? h("section", { className: "mock-card", "aria-label": "전화 항목" }, h("h2", null, "전화"), type.map(Field)) : null,
+              v.serviceType
+                ? h(
+                    "section",
+                    { className: "mock-card", "aria-label": "공통 항목" },
+                    h("h2", null, "공통 항목"),
+                    missed
+                      ? h(
+                          "p",
+                          { className: "mock-skip" },
+                          "미수신이라 건강·식사·복약·정서는 비워 둡니다. ",
+                          h("button", { type: "button", onClick: () => setSkipOpen(!skipOpen) }, skipOpen ? "접기" : "그래도 입력"),
+                        )
+                      : null,
+                    missed && skipOpen ? COMMON.filter((f) => !f.when || f.when(v)).map((f) => Field({ ...f, req: false })) : null,
+                    common.map(Field),
+                  )
+                : null,
+              v.serviceType === "방문" ? h("section", { className: "mock-card", "aria-label": "방문 항목" }, h("h2", null, "방문"), type.map(Field)) : null,
+              v.serviceType
+                ? h(
+                    "section",
+                    { className: "mock-card", "aria-label": "메모" },
+                    h(
+                      "div",
+                      { id: "q-memo", className: `mock-q${err && missing.includes("memo") ? " miss" : ""}` },
+                      h(
+                        "div",
+                        { className: "mock-q-name" },
+                        "메모",
+                        h("small", null, memoRequired(v) ? `필수 (${v.health === "이상" ? "건강 이상" : "특이사항 있음"})` : "선택"),
+                        err && missing.includes("memo") ? h("span", { className: "mock-q-flag" }, "적어 주세요") : null,
+                      ),
+                      h("label", { className: "mock-field" }, h("textarea", { maxLength: 300, "aria-label": "메모", placeholder: "남길 내용을 적어 주세요", value: v.memo, onChange: (e) => set("memo", e.target.value) })),
+                      h("div", { className: "mock-memo-foot" }, h("span", null, "주민등록번호·전화번호 같은 개인정보를 적지 마세요"), h("span", null, `${300 - v.memo.length}자 남음`)),
+                    ),
+                  )
+                : null,
+              review ? h("details", { className: "mock-card mock-raw" }, h("summary", null, "원문 텍스트 보기"), h("p", null, RAW)) : null,
+              review ? h("button", { type: "button", className: "mock-drop" }, "추출 결과 버리기") : null,
+              h(
+                "ul",
+                { className: "mock-notes" },
+                h("li", null, "명세대로: 대상자·일자 → 제공 형태(큰 버튼 2개) → 시작·종료 → 공통 항목 → 형태별 항목 → 메모(300자, 남은 글자 수) → 저장(하단 고정). 빠진 필수 항목이 있으면 그 항목으로 이동하고 표시."),
+                h("li", null, "명세대로: 건강 \"이상\"·특이사항 \"있음\"이면 메모 필수. 식사 \"확인\"이면 끼니 수 필수. 전화 미수신이면 건강·식사·복약·정서 필수를 풂."),
+                h("li", null, "명세대로(추출 결과 확인): 위쪽 요약, 누락은 빨간 테두리 + \"원문에 없음\", 애매한 항목은 주황 테두리 + \"확인 필요\"와 근거 문장, 원문 텍스트 접는 영역, 대상자 번호 다름 경고, 필수 항목이 비면 \"확인 완료\"를 누를 수 없음."),
+                h("li", null, "[제안] 시각을 손으로 고치는 것, 지난 날짜 7일 전까지 입력, 메모의 개인정보 안내, 주소 확인 \"아니오\"일 때의 관리자 표시(부록 B 111번), 중복 기록의 \"둘 다 유지\", 추출 결과 버리기."),
+                h("li", null, "시안의 배치: 전화는 수신 여부를 먼저 고르게 전화 항목을 공통 항목 위에 둠(명세 순서는 공통 → 형태별). 미수신이면 공통 네 항목을 접어 둠. 끼니 수·미수신 횟수는 더하기·빼기 버튼."),
+                h("li", null, "크기: 선택 버튼 40px, 제공 형태만 44px(명세는 \"큰 버튼 2개\"). 대상자·일자의 값 칸은 입력 칸이 아니라 버튼이라 글자 14px(누르면 고르는 목록이 뜸, 목록 모양은 정해야 함)."),
+                h("li", null, "색: 선택 버튼은 회색 면, 고른 것은 주 색(옅은 초록 바탕 + 초록 테두리, 조치 확인 창의 선택 버튼과 같음). 빨강·주황은 빠진 항목과 추출 표시에만."),
+              ),
+            ),
+            h(
+              "div",
+              { className: "mock-actions" },
+              err && missing.length ? h("p", { className: "mock-actions-note" }, h("b", null, `빠진 항목 ${missing.length}개`), "가 있습니다") : null,
+              h("div", { className: "mock-actions-row" }, review ? h("button", { type: "button", className: "mock-act go", disabled: missing.length > 0, onClick: save }, "확인 완료") : h("button", { type: "button", className: "mock-act go", onClick: save }, "저장")),
+            ),
+          ),
+          sheet
+            ? h(
+                "div",
+                { className: "mock-sheet-back", onClick: (e) => e.target === e.currentTarget && setSheet(false) },
+                h(
+                  "section",
+                  { className: "mock-sheet", role: "dialog", "aria-modal": true, "aria-label": "중복 기록 선택" },
+                  h("p", { className: "mock-dup-title" }, "같은 날짜에 기록이 있습니다"),
+                  h("p", { className: "mock-dup-sub" }, "홍○○ 님 · 12월 14일 (월). 어느 기록을 남길지 골라 주세요."),
+                  h(
+                    "div",
+                    { className: "mock-dup" },
+                    h("dl", null, h("dt", null, "기존 기록"), h("dd", null, "방문 · 10:05~10:35"), h("dd", null, h("span", null, "입력 "), "PDF"), h("dd", null, h("span", null, "건강 "), "양호"), h("dd", null, h("span", null, "식사 "), "확인 2끼"), h("dd", null, h("span", null, "복약 "), "복용"), h("dd", null, h("span", null, "정서 "), "안정")),
+                    h("dl", null, h("dt", null, "새 기록"), h("dd", null, "전화 · 16:40~16:48"), h("dd", null, h("span", null, "입력 "), "폼"), h("dd", null, h("span", null, "건강 "), "양호"), h("dd", null, h("span", null, "식사 "), "확인 2끼"), h("dd", null, h("span", null, "복약 "), "복용"), h("dd", null, h("span", null, "정서 "), "안정")),
+                  ),
+                  h(
+                    "div",
+                    { className: "mock-dup-acts" },
+                    h("button", { type: "button", className: "mock-act gray", onClick: () => setSheet(false) }, "기존 기록 유지"),
+                    h("button", { type: "button", className: "mock-act gray", onClick: () => setSheet(false) }, "새 기록으로 교체"),
+                    h("button", { type: "button", className: "mock-act gray", onClick: () => setSheet(false) }, "둘 다 유지", h("small", null, "같은 날 방문과 전화가 따로 있었을 때")),
+                  ),
+                ),
+              )
+            : null,
+        );
+      }
+
+      createRoot(document.getElementById("root")).render(h(Mockup));
+    </script>
+  </body>
+</html>
