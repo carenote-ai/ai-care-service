@@ -34,6 +34,7 @@ import type { DeviceTokenVerifier } from "./device-token.js";
 import * as repo from "./device-events.repository.js";
 import { createActivityBatchService, type ActivityBatchResult } from "./activity-batch.service.js";
 import { createHeartbeatService } from "./heartbeat.service.js";
+import { createShadowFallRecordService, type ShadowFallRecordResult } from "./shadow-fall-record.service.js";
 import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
 
 // 감지 이벤트 서버 검증과 사건 생성·병합 (명세 03 F-DET-03, F-INC-01, 이슈 #100).
@@ -131,6 +132,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
   const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
   const activityBatches = createActivityBatchService({ db, config, logger });
+  const shadowRecords = createShadowFallRecordService({ db, config, logger });
   const staleMin = config.alert.stale_message_min;
   const secondsAfter = (at: Date, sec: number) => new Date(at.getTime() + sec * 1000);
   /** 진행 중 사건에 붙는 감지: 사건을 만든 시각(`detected_at`)에서 `incident.merge_window_sec` 안이면 병합, 지났으면 추가 감지(F-INC-01 4·5번). */
@@ -490,7 +492,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       body: unknown,
       traceId: string,
       options: ReceiveOptions = {},
-    ): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult> {
+    ): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult | ShadowFallRecordResult> {
       const parsed = DeviceEvent.safeParse(body);
       if (!parsed.success) {
         if (isFallBody(body)) {
@@ -506,6 +508,10 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       }
       if (event.type === "ACTIVITY_BATCH") {
         return activityBatches.receive(device, event, traceId);
+      }
+      if (event.type === "SHADOW_FALL_RECORD") {
+        // 기록 전용(03 F-DET-02, 06장 3-1, #612): 저장만 하고 아래 사건 흐름(병합·서버 확인·알림·체인)을 타지 않습니다.
+        return shadowRecords.receive(device, event, traceId);
       }
       if (event.type !== "FALL_DETECTED") {
         // 누움(#174)은 그 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.

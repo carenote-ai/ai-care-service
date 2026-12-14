@@ -1,6 +1,7 @@
 // 7장 4-3 기기.
 import { CameraLocation, DeviceStatus } from "@ai-care/contracts";
-import { boolean, integer, jsonb, numeric, pgTable, real, text, unique, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, check, index, integer, jsonb, numeric, pgTable, real, text, unique, uuid } from "drizzle-orm/pg-core";
 import { users } from "./accounts.js";
 import { baseColumns, ts, values } from "./columns.js";
 import { recipients } from "./recipients.js";
@@ -97,4 +98,43 @@ export const activityBatches = pgTable(
     cancelledFallCandidates: integer("cancelled_fall_candidates").notNull().default(0),
   },
   (t) => [unique("activity_batches_device_id_hour_start_key").on(t.deviceId, t.hourStart)],
+);
+
+/**
+ * 규칙이 놓친 낙상의 섀도 모델 기록 전용 메시지 `SHADOW_FALL_RECORD` 한 건 (07장 4-3, 03 F-DET-02, 06장 3-1, 부록 B 320번, #612).
+ * `[제안]`, 보안 확인 전. 받은 지 `shadow.record_keep_day`일이 지나면 보존 정리가 지웁니다(7장 6).
+ * 기록용입니다. 경보, 의심 점수, 사건 생성·병합, 119, 서버 재계산, 화면·API 응답은 이 표를 읽지 않습니다.
+ * 좌표·특징값·의심 점수 칸은 두지 않습니다.
+ */
+export const shadowFallRecords = pgTable(
+  "shadow_fall_records",
+  {
+    ...baseColumns(),
+    /** 감지 앱이 만든 이벤트 ID. 재전송 때 중복 방지 */
+    eventId: uuid("event_id").notNull(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => devices.id),
+    /** 보낸 때 기기의 대상자 */
+    recipientId: uuid("recipient_id")
+      .notNull()
+      .references(() => recipients.id),
+    /** 모델 점수가 기준을 넘은 때(감지 폰 시각, `payload.exceededAt`) */
+    exceededAt: ts("exceeded_at").notNull(),
+    /** 감지 폰이 보낸 때(감지 폰 시각) */
+    sentAt: ts("sent_at").notNull(),
+    /** 서버가 받은 때(DB 시각). 보존 정리의 기준 */
+    receivedAt: ts("received_at").notNull(),
+    /** `shadowModel.version` */
+    modelVersion: text("model_version").notNull(),
+    /** `shadowModel.score` 0~1 */
+    score: numeric("score", { precision: 4, scale: 3, mode: "number" }).notNull(),
+    /** 보낼 때의 설정 버전 */
+    configVersion: text("config_version").notNull(),
+  },
+  (t) => [
+    unique("shadow_fall_records_event_id_key").on(t.eventId),
+    check("shadow_fall_records_score_range_check", sql`score >= 0 AND score <= 1`),
+    index("shadow_fall_records_device_id_received_at_idx").on(t.deviceId, t.receivedAt),
+  ],
 );

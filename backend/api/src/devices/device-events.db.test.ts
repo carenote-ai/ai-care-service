@@ -1207,6 +1207,211 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
     });
   });
 
+  describe("섀도 낙상 기록 전용 메시지 SHADOW_FALL_RECORD (#612)", () => {
+    // 명세 03 F-DET-02 "규칙이 놓친 낙상의 기록 전용 메시지", 06장 3-1, 07장 4-3 `shadow_fall_records`. `[제안]`, 보안 확인 전.
+    const SHADOW = { version: "3f9c0a1b7d2e", score: 0.71 };
+    const iso = (ms: number) => new Date(ms).toISOString();
+
+    /** `lateSec`: 보낸 때 − 기준을 넘은 때(감지 폰 시각끼리). */
+    function shadowRecord(options: { eventId?: string; lateSec?: number; payload?: object; extra?: object } = {}) {
+      const sentAt = Date.now();
+      const exceededAt = sentAt - (options.lateSec ?? 1) * 1000;
+      return {
+        eventId: options.eventId ?? randomUUID(),
+        type: "SHADOW_FALL_RECORD",
+        occurredAt: iso(exceededAt),
+        sentAt: iso(sentAt),
+        configVersion: "2026-12-01.1",
+        payload: options.payload ?? { exceededAt: iso(exceededAt), shadowModel: SHADOW },
+        ...options.extra,
+      };
+    }
+
+    const recordsOf = (eventId: string) => db.select().from(schema.shadowFallRecords).where(eq(schema.shadowFallRecords.eventId, eventId));
+    const count = async (table: typeof incidents | typeof incidentDevices | typeof notifications | typeof outboxMessages | typeof auditLogs | typeof incidentEvents) =>
+      (await db.select().from(table)).length;
+    /** 기록 전용 메시지가 건드리면 안 되는 표의 행 수 */
+    const untouched = async () => ({
+      incidents: await count(incidents),
+      incidentDevices: await count(incidentDevices),
+      incidentEvents: await count(incidentEvents),
+      notifications: await count(notifications),
+      outbox: await count(outboxMessages),
+      auditLogs: await count(auditLogs),
+    });
+    const warningsOf = async (deviceId: string) => (await db.select().from(devices).where(eq(devices.id, deviceId)))[0]!.warnings;
+
+    it("201 { recorded: true }이고 07장 4-3의 칸이 그대로 한 줄 남는다", async () => {
+      const w = await world();
+      const record = shadowRecord({ lateSec: 3 });
+      const res = await post(w.deviceA, record);
+      expect(res.statusCode).toBe(201);
+      const body = res.json();
+      expect(body.data).toEqual({ recorded: true });
+      expect(Date.parse(body.meta.serverTime)).not.toBeNaN();
+
+      const rows = await recordsOf(record.eventId);
+      expect(rows).toHaveLength(1);
+      const row = rows[0]!;
+      expect(row).toMatchObject({
+        eventId: record.eventId,
+        deviceId: w.deviceA.id,
+        recipientId: w.recipientId,
+        modelVersion: SHADOW.version,
+        score: SHADOW.score,
+        configVersion: "2026-12-01.1",
+      });
+      expect(row.exceededAt.toISOString()).toBe((record.payload as { exceededAt: string }).exceededAt);
+      expect(row.sentAt.toISOString()).toBe(record.sentAt);
+      // 받은 시각은 서버(DB) 시각입니다.
+      const [{ now }] = (await pool.query<{ now: Date }>("SELECT now() AS now")).rows as [{ now: Date }];
+      expect(Math.abs(now.getTime() - row.receivedAt.getTime())).toBeLessThan(60_000);
+    });
+
+    it("같은 eventId를 다시 보내면 200과 처음 응답이고 행은 하나다", async () => {
+      const w = await world();
+      const record = shadowRecord();
+      const first = await post(w.deviceA, record);
+      const again = await post(w.deviceA, record);
+      expect(first.statusCode).toBe(201);
+      expect(again.statusCode).toBe(200);
+      expect(again.json().data).toEqual(first.json().data);
+      expect(await recordsOf(record.eventId)).toHaveLength(1);
+    });
+
+    it("점수·모델 버전·시각이 없거나 점수가 0~1 밖이면 400 VALIDATION_FAILED이고 행이 없으며 낙상 거부 처리를 하지 않는다", async () => {
+      const w = await world();
+      const exceededAt = iso(Date.now() - 1000);
+      const bad = [
+        { exceededAt },
+        { exceededAt, shadowModel: { version: SHADOW.version } },
+        { exceededAt, shadowModel: { version: SHADOW.version, score: null } },
+        { exceededAt, shadowModel: { score: 0.7 } },
+        { exceededAt, shadowModel: { version: null, score: 0.7 } },
+        { exceededAt, shadowModel: { version: "", score: 0.7 } },
+        { exceededAt, shadowModel: { version: SHADOW.version, score: 1.2 } },
+        { exceededAt, shadowModel: { version: SHADOW.version, score: -0.1 } },
+        { shadowModel: SHADOW },
+      ];
+      for (const payload of bad) {
+        const record = shadowRecord({ payload });
+        const res = await post(w.deviceA, record);
+        expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+        expect(res.json().error.code).toBe("VALIDATION_FAILED");
+        expect(await recordsOf(record.eventId)).toEqual([]);
+      }
+      expect(opsAlerts).toEqual([]);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+    });
+
+    it("클립·특징값·의심 점수가 실려 와도 저장하지 않는다: 표에 그 칸이 없고 행은 점수·시각·모델 버전만 담는다", async () => {
+      const w = await world();
+      const plain = fallEvent();
+      const record = shadowRecord();
+      const withExtras = {
+        ...record,
+        payload: { ...record.payload, clip: plain.payload.clip, features: plain.payload.features, score: 90, confirmedAt: plain.payload.confirmedAt },
+      };
+      const res = await post(w.deviceA, withExtras);
+      expect(res.statusCode).toBe(201);
+      const [row] = await recordsOf(record.eventId);
+      expect(Object.keys(row!).sort()).toEqual(
+        ["id", "createdAt", "updatedAt", "eventId", "deviceId", "recipientId", "exceededAt", "sentAt", "receivedAt", "modelVersion", "score", "configVersion"].sort(),
+      );
+      expect(row!.score).toBe(SHADOW.score);
+      const { rows } = await pool.query<{ column_name: string }>(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'shadow_fall_records' ORDER BY column_name",
+      );
+      expect(rows.map((r) => r.column_name)).toEqual(
+        ["config_version", "created_at", "device_id", "event_id", "exceeded_at", "id", "model_version", "received_at", "recipient_id", "score", "sent_at", "updated_at"],
+      );
+    });
+
+    it("발생한 지 24시간이 넘으면 409 EVENT_TOO_OLD이고 보안 이벤트·기기 경고·운영 알림이 없으며 행이 없다", async () => {
+      const w = await world();
+      const before = await untouched();
+      const record = shadowRecord({ lateSec: EVENT_TOO_OLD_SEC + 3600 });
+      const res = await post(w.deviceA, record);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("EVENT_TOO_OLD");
+      expect(await recordsOf(record.eventId)).toEqual([]);
+      expect(await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_TOO_OLD"), eq(auditLogs.targetId, w.deviceA.id)))).toEqual([]);
+      expect(await untouched()).toEqual(before);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+      expect(opsAlerts).toEqual([]);
+    });
+
+    it("24시간 안이면 늦게 왔어도 받는다(사건이 없어 늦은 기록 처리를 하지 않음)", async () => {
+      const w = await world();
+      const before = await untouched();
+      const record = shadowRecord({ lateSec: EVENT_TOO_OLD_SEC - 60 });
+      expect((await post(w.deviceA, record)).statusCode).toBe(201);
+      expect(await recordsOf(record.eventId)).toHaveLength(1);
+      expect(await untouched()).toEqual(before);
+    });
+
+    it("대상자가 ACTIVE가 아니면 409 RECIPIENT_NOT_ACTIVE이고 행·기기 경고·운영 알림이 없다", async () => {
+      const w = await world({ status: "INACTIVE" });
+      const record = shadowRecord();
+      const res = await post(w.deviceA, record);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("RECIPIENT_NOT_ACTIVE");
+      expect(await recordsOf(record.eventId)).toEqual([]);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+      expect(opsAlerts).toEqual([]);
+    });
+
+    it("기기 토큰이 틀리거나 기기가 ACTIVE가 아니면 401이고 행이 없다", async () => {
+      const w = await world();
+      const forged = shadowRecord();
+      const resForged = await post({ id: w.deviceB.id, token: signDeviceToken({ deviceId: w.deviceB.id, tokenId: "x" }, SECRET) }, forged);
+      expect(resForged.statusCode).toBe(401);
+      expect(resForged.json().error.code).toBe("AUTH_TOKEN_INVALID");
+      await pool.query(`UPDATE devices SET status = 'REVOKED', revoked_at = now() WHERE id = $1`, [w.deviceA.id]);
+      const revoked = shadowRecord();
+      const resRevoked = await post(w.deviceA, revoked);
+      expect(resRevoked.statusCode).toBe(401);
+      expect(resRevoked.json().error.code).toBe("DEVICE_TOKEN_REVOKED");
+      expect(await recordsOf(forged.eventId)).toEqual([]);
+      expect(await recordsOf(revoked.eventId)).toEqual([]);
+    });
+
+    it("바뀌지 않음: 사건·카메라 행·사건 이력·알림·아웃박스·감사 로그·기기 경고·운영 알림이 생기지 않는다", async () => {
+      const w = await world();
+      const before = await untouched();
+      const record = shadowRecord({ payload: { exceededAt: iso(Date.now() - 1000), shadowModel: { version: SHADOW.version, score: 1 } } });
+      expect((await post(w.deviceA, record)).statusCode).toBe(201);
+      expect((await post(w.deviceA, record)).statusCode).toBe(200);
+      expect((await post(w.deviceB, shadowRecord())).statusCode).toBe(201);
+      expect(await untouched()).toEqual(before);
+      expect(await incidentsOf(w.recipientId)).toEqual([]);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+      expect(opsAlerts).toEqual([]);
+      expect(sent).toEqual([]);
+      // 로그에는 기기·이벤트 ID와 결과만 남고 점수는 남지 않습니다.
+      const lines = logLines.filter((line) => line.includes(record.eventId));
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(line).not.toContain("score");
+        expect(line).not.toContain(SHADOW.version);
+      }
+    });
+
+    it("기록을 받은 뒤에도 같은 기기의 낙상 이벤트는 그대로 새 사건을 만든다(섀도 기록과 합치지 않음)", async () => {
+      const w = await world();
+      const record = shadowRecord();
+      await post(w.deviceA, record);
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.statusCode).toBe(201);
+      expect(res.json().data.merged).toBe(false);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      // 같은 eventId로 낙상을 보내도 섀도 기록의 재전송으로 보지 않습니다(이미 받은 낙상 확인은 사건 쪽에서 따로).
+      const sameId = await post(w.deviceB, fallEvent({ eventId: record.eventId }));
+      expect(sameId.statusCode).toBe(201);
+      expect(sameId.json().data.merged).toBe(true);
+    });
+  });
+
   describe("테스트 표시 (서버가 붙임)", () => {
     it("데모 모드 허용 기기의 사건에만 테스트 표시가 있고, 기기가 보낸 테스트 값은 무시한다", async () => {
       const demo = await world({ isDemo: true });

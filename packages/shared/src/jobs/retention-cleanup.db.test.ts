@@ -1,8 +1,21 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFieldCipher, type FieldCipher } from "../crypto/field-cipher.js";
-import { deviceHeartbeats, devices, documents, incidentActions, incidentClips, incidents, jobRuns, loginChallenges, reports, users, visitLogs } from "../db/schema/index.js";
+import {
+  deviceHeartbeats,
+  devices,
+  documents,
+  incidentActions,
+  incidentClips,
+  incidents,
+  jobRuns,
+  loginChallenges,
+  reports,
+  shadowFallRecords,
+  users,
+  visitLogs,
+} from "../db/schema/index.js";
 import { createMemoryDocumentStorage, type DocumentStorage } from "../documents/storage.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
@@ -76,6 +89,46 @@ describe.skipIf(!TEST_DB_URL)("보존 기간 삭제 (#153)", () => {
 
     const left = await env.db.select({ id: deviceHeartbeats.id }).from(deviceHeartbeats).where(inArray(deviceHeartbeats.id, rows.map((row) => row.id)));
     expect(left.map((row) => row.id)).toEqual([rows[1]!.id]);
+  });
+
+  it("섀도 낙상 기록 전용 메시지는 받은 지 shadow.record_keep_day일이 지난 것만 지운다 (#612)", async () => {
+    const keepDay = config.shadow.record_keep_day;
+    const record = (receivedAt: Date) => ({
+      eventId: randomUUID(),
+      deviceId,
+      recipientId,
+      exceededAt: receivedAt,
+      sentAt: receivedAt,
+      receivedAt,
+      modelVersion: "3f9c0a1b7d2e",
+      score: 0.71,
+      configVersion: "2026-12-01.1",
+    });
+    const rows = await env.db
+      .insert(shadowFallRecords)
+      .values([record(ago(keepDay * DAY_MS + HOUR_MS)), record(ago(keepDay * DAY_MS - HOUR_MS))])
+      .returning({ id: shadowFallRecords.id });
+
+    const result = await cleanup();
+
+    const left = await env.db.select({ id: shadowFallRecords.id }).from(shadowFallRecords).where(inArray(shadowFallRecords.id, rows.map((row) => row.id)));
+    expect(left.map((row) => row.id)).toEqual([rows[1]!.id]);
+    expect(result.counts.shadowFallRecords).toBeGreaterThanOrEqual(1);
+    expect(result.failedSteps).toEqual([]);
+  });
+
+  it("섀도 기록 단계가 실패해도 다른 단계는 계속하고 그 단계만 실패로 남는다 (#612)", async () => {
+    const beat = { deviceId, receivedAt: ago(r.heartbeat_day * DAY_MS + HOUR_MS), batteryPct: 80, isCharging: true, temperatureC: 30, actualFps: 15, isCameraOk: true, isWsConnected: true, isTooDark: false };
+    const [old] = await env.db.insert(deviceHeartbeats).values(beat).returning({ id: deviceHeartbeats.id });
+    // 이 단계의 DELETE만 실패하게 표 이름을 잠시 바꿉니다.
+    await env.db.execute(sql`ALTER TABLE shadow_fall_records RENAME TO shadow_fall_records_moved`);
+    try {
+      const result = await cleanup();
+      expect(result.failedSteps.map((f) => f.step)).toEqual(["shadowFallRecords"]);
+      expect(await env.db.select().from(deviceHeartbeats).where(eq(deviceHeartbeats.id, old!.id))).toEqual([]);
+    } finally {
+      await env.db.execute(sql`ALTER TABLE shadow_fall_records_moved RENAME TO shadow_fall_records`);
+    }
   });
 
   it("관리자 인증번호는 만료된 지 retention.admin_code_after_expire_hour시간이 지난 것만 지운다", async () => {

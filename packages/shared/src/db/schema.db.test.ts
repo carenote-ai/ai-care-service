@@ -14,7 +14,7 @@ import { createTempDatabase, pgErrorCode, TEST_DB_URL, type TempDatabase } from 
 const tables = (Object.values(schema) as unknown[]).filter((v) => is(v, PgTable)) as PgTable[];
 
 /** Drizzle 타입 이름을 PostgreSQL `format_type` 이름으로 맞춥니다. */
-const pgTypeName = (type: string) => (type === "time" ? "time without time zone" : type);
+const pgTypeName = (type: string) => (type === "time" ? "time without time zone" : type.replace(/, /g, ","));
 
 describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
   let tmp: TempDatabase;
@@ -36,14 +36,14 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
       expect(migrations.map((m) => m.name)).toEqual(ALL);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(32);
+      expect(await publicTables()).toHaveLength(33);
       expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
 
       expect(await migrateDown(tmp.pool, ALL.length)).toEqual([...ALL].reverse());
@@ -52,7 +52,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(fns.rowCount).toBe(0);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(32);
+      expect(await publicTables()).toHaveLength(33);
     });
 
     it("모의 낙상 마이그레이션(#415)은 이미 있는 시드 시뮬레이터 기기 행만 is_simulator를 켜고, 되돌리면 칸만 지운다", async () => {
@@ -287,6 +287,61 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         const gone = await q("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'source_device_id'");
         expect(gone.rowCount).toBe(0);
         expect((await q("SELECT 1 FROM incidents")).rowCount).toBe(3);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("섀도 낙상 기록 마이그레이션(#612)은 shadow_fall_records 표 하나를 07장 4-3의 칸·유일 조건·색인으로 만들고, 되돌리면 표만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612141500_shadow_fall_records";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const q = <T extends pg.QueryResultRow>(text: string) => other.pool.query<T>(text);
+        const tablesNow = async () => (await q<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows.map((r) => r.table_name);
+        const before = await tablesNow();
+        expect(before).not.toContain("shadow_fall_records");
+
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual([...before, "shadow_fall_records"].sort());
+        const cols = await q<{ column_name: string; type: string; is_nullable: string }>(
+          `SELECT c.column_name, format_type(a.atttypid, a.atttypmod) AS type, c.is_nullable
+             FROM information_schema.columns c
+             JOIN pg_attribute a ON a.attrelid = 'public.shadow_fall_records'::regclass AND a.attname = c.column_name
+            WHERE c.table_schema = 'public' AND c.table_name = 'shadow_fall_records' ORDER BY c.column_name`,
+        );
+        // 07장 4-3: id, event_id(유일), device_id·recipient_id, exceeded_at, sent_at·received_at, model_version, score numeric(4,3), config_version + 기본 칸(규약 9)
+        expect(cols.rows.map((r) => `${r.column_name} ${r.type}${r.is_nullable === "NO" ? " not null" : ""}`)).toEqual([
+          "config_version text not null",
+          "created_at timestamp with time zone not null",
+          "device_id uuid not null",
+          "event_id uuid not null",
+          "exceeded_at timestamp with time zone not null",
+          "id uuid not null",
+          "model_version text not null",
+          "received_at timestamp with time zone not null",
+          "recipient_id uuid not null",
+          "score numeric(4,3) not null",
+          "sent_at timestamp with time zone not null",
+          "updated_at timestamp with time zone not null",
+        ]);
+        const constraints = await q<{ conname: string; def: string }>(
+          "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.shadow_fall_records'::regclass ORDER BY conname",
+        );
+        expect(constraints.rows.map((r) => [r.conname, r.def])).toEqual([
+          ["shadow_fall_records_device_id_devices_id_fk", "FOREIGN KEY (device_id) REFERENCES devices(id)"],
+          ["shadow_fall_records_event_id_key", "UNIQUE (event_id)"],
+          ["shadow_fall_records_pkey", "PRIMARY KEY (id)"],
+          ["shadow_fall_records_recipient_id_recipients_id_fk", "FOREIGN KEY (recipient_id) REFERENCES recipients(id)"],
+          ["shadow_fall_records_score_range_check", "CHECK (((score >= (0)::numeric) AND (score <= (1)::numeric)))"],
+        ]);
+        const indexes = await q<{ indexname: string; indexdef: string }>("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'shadow_fall_records' ORDER BY indexname");
+        expect(indexes.rows.find((r) => r.indexname === "shadow_fall_records_device_id_received_at_idx")?.indexdef).toContain("(device_id, received_at)");
+        const trigger = await q("SELECT 1 FROM pg_trigger WHERE tgname = 'shadow_fall_records_set_updated_at'");
+        expect(trigger.rowCount).toBe(1);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual(before);
       } finally {
         await other.drop();
       }
@@ -559,6 +614,17 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(await pgErrorCode(db.insert(schema.activityBatches).values(batch))).toBe("23505");
     });
 
+    it("shadow_fall_records.event_id (#612)", async () => {
+      const { r } = await world();
+      const d = await device(r.id);
+      const at = new Date("2026-12-14T03:12:08Z");
+      const record = { eventId: randomUUID(), deviceId: d.id, recipientId: r.id, exceededAt: at, sentAt: at, receivedAt: at, modelVersion: "3f9c0a1b7d2e", score: 0.71, configVersion: "v1" };
+      await db.insert(schema.shadowFallRecords).values(record);
+      expect(await pgErrorCode(db.insert(schema.shadowFallRecords).values(record))).toBe("23505");
+      // 점수는 0~1만 (06장 3-1). 범위 밖은 DB도 막습니다.
+      expect(await pgErrorCode(db.insert(schema.shadowFallRecords).values({ ...record, eventId: randomUUID(), score: 1.5 }))).toBe("23514");
+    });
+
     it("audit_logs.event_id", async () => {
       const log = { eventId: randomUUID(), actorType: "SYSTEM" as const, action: "TEST", result: "OK", occurredAt: new Date() };
       await db.insert(schema.auditLogs).values(log);
@@ -650,6 +716,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(byName.get("incidents_recipient_id_detected_at_idx")).toContain("(recipient_id, detected_at)");
       expect(byName.get("visit_logs_recipient_id_visit_date_idx")).toContain("(recipient_id, visit_date)");
       expect(byName.get("outbox_messages_unpublished_idx")).toContain("WHERE (published_at IS NULL)");
+      expect(byName.get("shadow_fall_records_device_id_received_at_idx")).toContain("(device_id, received_at)");
     });
   });
 });

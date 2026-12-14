@@ -180,6 +180,17 @@ const commonShape = {
     admin_code_after_expire_hour: posInt,
     deleted_user_anonymize_day: posInt,
   }),
+  /**
+   * 규칙이 놓친 낙상의 섀도 기록 전용 메시지 (03 F-DET-02, 07장 6, 부록 B 320번·부록 C, #612). `[제안]`, 보안 확인 전.
+   * 서버는 `record_keep_day`(보존 정리)만 읽습니다. 나머지 세 키는 감지 앱(#596)이 읽는 값이라 서버는 검사만 합니다.
+   */
+  shadow: z.strictObject({
+    /** 모델 점수(0~1)가 이 값 이상이면 보냄 */
+    record_threshold: ratio,
+    record_min_interval_sec: posInt,
+    record_max_per_day: posInt,
+    record_keep_day: posInt,
+  }),
   ai: z.strictObject(aiShape),
   chat: z.strictObject({
     chunk_max_chars: posInt,
@@ -233,6 +244,7 @@ export const configSchema = z
     help: commonShape.help,
     auth: commonShape.auth,
     retention: commonShape.retention,
+    shadow: commonShape.shadow,
     ai: z.strictObject({ ...aiShape, ...aiProfileShape }),
     chat: commonShape.chat,
   })

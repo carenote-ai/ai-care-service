@@ -144,6 +144,11 @@ common:
     heartbeat_day: 30 # heartbeat 이력 보관 (G-23)
     admin_code_after_expire_hour: 24 # 관리자 인증번호를 만료 뒤 지우는 시간 (G-23)
     deleted_user_anonymize_day: 30 # 탈퇴·삭제 사용자를 알아볼 수 없게 바꾸는 기한 (G-23)
+  shadow: # 규칙이 놓친 낙상의 섀도 기록 전용 메시지 SHADOW_FALL_RECORD (F-DET-02, 부록 B 320번). [제안], 보안 확인 전. 서버는 record_keep_day만 읽고 나머지는 감지 앱(#596)이 읽음
+    record_threshold: 0.58 # 섀도 모델 점수(0~1)가 이 값 이상이고 규칙 낙상 후보가 없으면 보냄
+    record_min_interval_sec: 300 # 같은 기기에서 마지막으로 보낸 뒤 다시 보내지 않는 시간
+    record_max_per_day: 20 # 기기마다 하루(한국 시간 0시 기준)에 보내는 상한
+    record_keep_day: 30 # 서버가 받은 뒤 보관하는 날 수 (7장 6)
   ai: # 판단 보조(8장). 인프라의 Python Job도 이 파일에서 읽음 (부록 B 128번)
     retrain_interval_day: 7 # 판단 보조 모델을 다시 학습하는 주기
     min_eval_per_label: 10 # 교체 게이트의 라벨별 평가 건수
