@@ -5,7 +5,7 @@ import { createLogger } from "../logger.js";
 import { parseBusMessage, REALTIME_CHANNEL } from "./bus.js";
 import { createIncidentUpdatedNotifier } from "./incident-updated.js";
 import { decideIncidentModeKeep, type ModeKeepCondition } from "./incident-mode.js";
-import { createMemoryRedisHub } from "./redis.js";
+import { createMemoryRedisHub, reconnectOnReadonly } from "./redis.js";
 import {
   advanceDeviceRecheckSeq,
   countRecheckRejection,
@@ -269,5 +269,16 @@ describe("사건 모드 유지 판정 함수", () => {
 
   it("모두 끝났으면 유지하지 않는다", async () => {
     expect(await decideIncidentModeKeep(conditions([]), incident, new Date())).toEqual({ keep: false, reasons: [] });
+  });
+});
+
+describe("ElastiCache 장애 조치 뒤 다시 접속 (reconnectOnReadonly)", () => {
+  it("READONLY 오류면 다시 접속하고 실패한 명령을 다시 보낸다", () => {
+    expect(reconnectOnReadonly(new Error("READONLY You can't write against a read only replica."))).toBe(2);
+  });
+
+  it("그 밖의 오류는 다시 접속하지 않는다", () => {
+    expect(reconnectOnReadonly(new Error("NOAUTH Authentication required."))).toBe(false);
+    expect(reconnectOnReadonly(new Error("ERR unknown command"))).toBe(false);
   });
 });

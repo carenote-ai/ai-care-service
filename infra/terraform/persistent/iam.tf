@@ -547,8 +547,34 @@ data "aws_iam_policy_document" "github_terraform_ephemeral" {
   }
   statement {
     sid       = "ReadOnlyLookups"
-    actions   = ["ec2:Describe*", "elasticloadbalancing:Describe*"]
+    actions   = ["ec2:Describe*", "elasticloadbalancing:Describe*", "elasticache:Describe*", "elasticache:ListTagsForResource"]
     resources = ["*"]
+  }
+  # ElastiCache Valkey 복제 그룹·서브넷 그룹(ephemeral/elasticache.tf, 12/15). 이름 ai-care-redis 만
+  statement {
+    sid = "ElastiCacheAiCareRedis"
+    actions = [
+      "elasticache:CreateReplicationGroup", "elasticache:DeleteReplicationGroup", "elasticache:ModifyReplicationGroup",
+      "elasticache:CreateCacheSubnetGroup", "elasticache:DeleteCacheSubnetGroup", "elasticache:ModifyCacheSubnetGroup",
+      "elasticache:AddTagsToResource", "elasticache:RemoveTagsFromResource",
+    ]
+    resources = [
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:replicationgroup:ai-care-redis",
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:cluster:ai-care-redis-*",
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:subnetgroup:ai-care-redis",
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:parametergroup:default.valkey8",
+    ]
+  }
+  # 계정에서 ElastiCache 를 처음 만들 때 서비스 연결 역할이 필요함. ElastiCache 용 하나만
+  statement {
+    sid       = "ElastiCacheServiceLinkedRole"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["elasticache.amazonaws.com"]
+    }
   }
   statement {
     sid = "Ec2EphemeralNetworkAndNodes"
@@ -623,9 +649,10 @@ data "aws_iam_policy_document" "github_terraform_ephemeral" {
     ]
   }
   statement {
-    sid       = "ScriptSecrets"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [for k in ["argocd/repo-key", "discord/ops-webhook-url"] : aws_secretsmanager_secret.this[k].arn]
+    sid     = "ScriptSecrets"
+    actions = ["secretsmanager:GetSecretValue"]
+    # redis/password: ephemeral/elasticache.tf 가 ElastiCache AUTH 토큰으로 읽음(write-only, state 에 남지 않음)
+    resources = [for k in ["argocd/repo-key", "discord/ops-webhook-url", "redis/password"] : aws_secretsmanager_secret.this[k].arn]
   }
   statement {
     sid       = "ScriptSecretsDecrypt"
