@@ -13,6 +13,7 @@ import {
   DeviceRegistrationResponse,
   DeviceRevocationResponse,
   DeviceShadowModelResponse,
+  DeviceStateResponse,
   DeviceUpdateRequest,
 } from "./index.js";
 
@@ -319,5 +320,24 @@ describe("섀도 모델 받기 응답 DeviceShadowModelResponse (F-DET-02, 06장
       expect(DeviceShadowModelResponse.safeParse({ ...response, [key]: null }).success, `${key} null`).toBe(false);
     }
     expect(DeviceShadowModelResponse.safeParse({ ...response, sha256: sha256.slice(0, 12) }).success).toBe(false);
+  });
+});
+
+describe("상태 조회 응답 DeviceStateResponse (F-DET-07 4번, 06장 2-3, #122)", () => {
+  const state = { incidentMode: true, incidentId: randomUUID(), recoveryPending: false, recheckRequestId: randomUUID() };
+
+  it("사건 모드와 재확인 요청 번호를 받고, 사건이 없으면 null을 받는다", () => {
+    expect(DeviceStateResponse.safeParse(state).success).toBe(true);
+    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: false, incidentId: null, recheckRequestId: null }).success).toBe(true);
+  });
+
+  it("빠진 칸, 불리언이 아닌 값, UUID가 아닌 번호는 거부한다", () => {
+    for (const key of Object.keys(state)) {
+      const rest = Object.fromEntries(Object.entries(state).filter(([name]) => name !== key));
+      expect(DeviceStateResponse.safeParse(rest).success, `${key} 빠짐`).toBe(false);
+    }
+    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: "true" }).success).toBe(false);
+    expect(DeviceStateResponse.safeParse({ ...state, incidentId: "incident-1" }).success).toBe(false);
+    expect(DeviceStateResponse.safeParse({ ...state, recheckRequestId: "request-1" }).success).toBe(false);
   });
 });
