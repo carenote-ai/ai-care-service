@@ -232,6 +232,8 @@ dependencies {
     val cameraVersion = "1.7.0"
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-ktx:1.13.0")
+    // #122 firebase-messaging이 끌고 오는 옛 fragment 1.1.0을 올린다(권한 요청 registerForActivityResult는 1.3.0 이상 필요).
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation("androidx.lifecycle:lifecycle-service:2.11.1")
     implementation("androidx.camera:camera-core:$cameraVersion")
     implementation("androidx.camera:camera-camera2:$cameraVersion")
