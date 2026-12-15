@@ -376,7 +376,7 @@
             INCIDENTS.map((item) =>
               h(
                 "a",
-                { key: item.id, href: "./st-031-record.html" },
+                { key: item.id, href: "#" },
                 h("div", { className: "mock-row-head" }, h("span", { className: "mock-row-name" }, `${item.day} ${item.at}`), h("span", { className: "mock-chip" }, item.type), h("span", { className: "mock-row-result" }, item.state)),
                 h("span", { className: "mock-row-meta" }, `${item.place} · 조치 ${item.acted} · 결과 ${item.outcome}`),
               ),
