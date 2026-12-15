@@ -454,7 +454,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     expect((await refreshExpiry(body.data.refreshToken)).getTime()).toBe(past.getTime());
   });
 
-  // ── #640 갱신 토큰 교체·재사용 폐기·최장 세션 (F-AUTH-04 3번, 부록 B 334번) ──────────
+  // ── #640 갱신 토큰 교체·재사용 폐기·최장 세션 (F-AUTH-04 3번, 부록 B 335번) ──────────
 
   /** 이 토큰의 행 */
   async function tokenRow(token: string) {

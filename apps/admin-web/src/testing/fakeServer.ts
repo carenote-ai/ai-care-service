@@ -144,7 +144,7 @@ export class FakeServer {
       if (headers["x-requested-with"] !== "carenote-web") return error(401, "AUTH_TOKEN_INVALID", "다시 로그인해 주세요.");
       const account = this.cookieJar ? this.refreshTokens.get(this.cookieJar) : undefined;
       if (!account) return error(401, "AUTH_TOKEN_INVALID", "다시 로그인해 주세요.");
-      // 갱신할 때마다 쿠키의 갱신 토큰을 새 값으로 바꾸고 직전 값은 지웁니다(부록 B 334번).
+      // 갱신할 때마다 쿠키의 갱신 토큰을 새 값으로 바꾸고 직전 값은 지웁니다(부록 B 335번).
       this.refreshTokens.delete(this.cookieJar!);
       const next = `refresh-${++this.seq}`;
       this.refreshTokens.set(next, account);

@@ -36,14 +36,14 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions", "202612151200_refresh_token_rotation"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions", "202612151600_fall_sensitivity_settings", "202612151700_refresh_token_rotation"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
       expect(migrations.map((m) => m.name)).toEqual(ALL);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(34);
+      expect(await publicTables()).toHaveLength(35);
       expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
 
       expect(await migrateDown(tmp.pool, ALL.length)).toEqual([...ALL].reverse());
@@ -52,7 +52,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(fns.rowCount).toBe(0);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(34);
+      expect(await publicTables()).toHaveLength(35);
     });
 
     it("모의 낙상 마이그레이션(#415)은 이미 있는 시드 시뮬레이터 기기 행만 is_simulator를 켜고, 되돌리면 칸만 지운다", async () => {
@@ -368,11 +368,43 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         await other.drop();
       }
     }, 30_000);
+    it("민감도 묶음 마이그레이션(#673)은 fall_sensitivity_settings 표 하나를 한 줄·묶음 이름 제약으로 만들고, 되돌리면 표만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612151600_fall_sensitivity_settings";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const tablesNow = async () =>
+          (await other.pool.query<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows.map((r) => r.table_name);
+        const before = await tablesNow();
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual([...before, "fall_sensitivity_settings"].sort());
+        // 처음 줄을 넣지 않습니다(줄이 없으면 처음 값 normal).
+        expect((await other.pool.query("SELECT 1 FROM fall_sensitivity_settings")).rowCount).toBe(0);
+        const [admin] = (
+          await other.pool.query<{ id: string }>(
+            "INSERT INTO users (login_id, password_hash, name, phone_enc, role, status, terms_version, terms_agreed_at) VALUES ('fs-admin@example.test', 'argon2id$test', '가상관리자', 'x', 'ADMIN', 'ACTIVE', 'v1', now()) RETURNING id",
+          )
+        ).rows;
+        const insert = (preset: string, singleton = true) =>
+          other.pool.query("INSERT INTO fall_sensitivity_settings (singleton, preset, updated_by) VALUES ($1, $2, $3)", [singleton, preset, admin!.id]);
+        await insert("high");
+        expect(await pgErrorCode(insert("low"))).toBe("23505"); // 두 번째 줄
+        expect(await pgErrorCode(insert("low", false))).toBe("23514"); // singleton 거짓
+        await other.pool.query("DELETE FROM fall_sensitivity_settings");
+        expect(await pgErrorCode(insert("max"))).toBe("23514");
+        expect(await pgErrorCode(other.pool.query("INSERT INTO fall_sensitivity_settings (preset, updated_by) VALUES ('high', gen_random_uuid())"))).toBe("23503");
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual(before);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
 
     it("갱신 토큰 교체 마이그레이션(#640)은 기존 행마다 새 세션 묶음과 만든 시각을 로그인 시각으로 채우고 수정 시각은 그대로 두며, 되돌리면 칸과 색인만 지운다", async () => {
       const other = await createTempDatabase(TEST_DB_URL as string);
       try {
-        const name = "202612151200_refresh_token_rotation";
+        const name = "202612151700_refresh_token_rotation";
         const all = (await loadMigrations()).filter((m) => m.name <= name);
         await migrateUp(other.pool, all.filter((m) => m.name !== name));
         const user = await other.pool.query<{ id: string }>(

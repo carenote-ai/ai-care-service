@@ -160,7 +160,7 @@ describe("mock 서버의 토큰 동작", () => {
     expect((refreshed.data as { refreshToken?: unknown }).refreshToken).toBeNull();
   });
 
-  it("본문 방식은 갱신할 때마다 새 갱신 토큰을 받고, 직전 값은 더 쓸 수 없다 (부록 B 334번)", async () => {
+  it("본문 방식은 갱신할 때마다 새 갱신 토큰을 받고, 직전 값은 더 쓸 수 없다 (부록 B 335번)", async () => {
     const { server } = setup();
     const post = (path: string, body: unknown) => server.fetch(`/api/v1${path}`, { method: "POST", body: JSON.stringify(body) });
     const first = ((await (await post("/auth/sessions", { loginId: "TEST-S01", password: "x", clientType: "CARE_APP", tokenDelivery: "BODY" })).json()) as { data: { refreshToken: string } }).data.refreshToken;

@@ -116,7 +116,7 @@ export async function findAccount(db: DbExecutor, userId: string): Promise<Accou
 }
 
 // ── 갱신 토큰 ──
-// 갱신할 때마다 새 행을 만들고 직전 행에 `rotated_at`을 적습니다(F-AUTH-04 3번, 부록 B 334번).
+// 갱신할 때마다 새 행을 만들고 직전 행에 `rotated_at`을 적습니다(F-AUTH-04 3번, 부록 B 335번).
 // 같은 로그인에서 이어진 행은 `session_id`(세션 묶음)와 `session_started_at`(로그인 시각)을 같이 씁니다.
 
 /** 유효기간: 지금에서 `ttlDay`일 뒤와 로그인 시각에서 `sessionMaxDay`일 뒤 가운데 이른 쪽. 갱신으로 최장 세션을 넘기지 않습니다. */

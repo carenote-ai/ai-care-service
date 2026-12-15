@@ -94,10 +94,48 @@ const fallShape = {
   weight_torso_change: weight,
   weight_box_flip: weight,
   weight_still: weight,
+  /**
+   * 낙상 후보 뒤 누움 조건을 볼지(F-DET-02, 01장 5, 부록 B 327번, #673). `false`이면 누움 조건 없이 무동작 확인으로 갑니다.
+   * 실제로 쓰는 값은 민감도 묶음(`fall_sensitivity.presets`)이 정하고, 이 값은 묶음을 덮기 전의 공통 값입니다.
+   */
+  require_lying: z.boolean(),
 };
 const fallProfileShape = {
   still_after_lying_sec: posInt, // "누운 뒤 움직임 적음"의 기준 시간. 시연 프로필만 짧게 둠 (#662)
 };
+
+/**
+ * 낙상 감지 민감도 묶음 이름(F-ADM-04, 01장 5, 부록 B 327번, #673). contracts `FallSensitivityPreset`과 같은 목록입니다.
+ * `sit`은 시연(앉아도 감지) 전용이라 처음 값(`fall_sensitivity.default_preset`)이 될 수 없습니다.
+ */
+export const FALL_SENSITIVITY_PRESETS = ["sit", "high", "normal", "low"] as const;
+export type FallSensitivityPresetName = (typeof FALL_SENSITIVITY_PRESETS)[number];
+
+/** 묶음 하나가 정하는 일곱 키. 범위는 덮을 키(`fall.*`·`alert.still_confirm_sec`)의 범위 그대로입니다. */
+const fallSensitivityPresetSchema = z.strictObject({
+  fall: z.strictObject({
+    hip_drop_window_sec: fallShape.hip_drop_window_sec,
+    hip_drop_ratio: fallShape.hip_drop_ratio,
+    torso_change_window_sec: fallShape.torso_change_window_sec,
+    torso_change_deg: fallShape.torso_change_deg,
+    still_after_lying_sec: fallProfileShape.still_after_lying_sec,
+    require_lying: fallShape.require_lying,
+  }),
+  alert: z.strictObject({
+    still_confirm_sec: alertProfileShape.still_confirm_sec,
+  }),
+});
+export type FallSensitivityPresetValues = z.infer<typeof fallSensitivityPresetSchema>;
+
+const fallSensitivitySchema = z.strictObject({
+  default_preset: z.enum(FALL_SENSITIVITY_PRESETS),
+  presets: z.strictObject({
+    sit: fallSensitivityPresetSchema,
+    high: fallSensitivityPresetSchema,
+    normal: fallSensitivityPresetSchema,
+    low: fallSensitivityPresetSchema,
+  }),
+});
 
 const commonShape = {
   lying: z.strictObject(lyingShape),
@@ -221,6 +259,8 @@ const commonShape = {
     rate_limit_per_min: posInt,
     max_concurrency: posInt,
   }),
+  /** 관리자가 고르는 낙상 감지 민감도 묶음(F-ADM-04, #673). 묶음을 덮는 일은 `applyFallSensitivityPreset`이 합니다. */
+  fall_sensitivity: fallSensitivitySchema,
 };
 
 /**
@@ -281,6 +321,7 @@ export const configSchema = z
     shadow: commonShape.shadow,
     ai: z.strictObject({ ...aiShape, ...aiProfileShape }),
     chat: commonShape.chat,
+    fall_sensitivity: commonShape.fall_sensitivity,
   })
   .superRefine((cfg, ctx) => {
     // 키 하나만으로 정할 수 없는 조건. 어긋나면 어느 키가 문제인지 경로로 알립니다.
@@ -333,6 +374,14 @@ export const configSchema = z
         code: "custom",
         path: ["device", "state_poll_incident_sec"],
         message: "device.state_poll_sec보다 길 수 없습니다",
+      });
+    }
+    // '시연(앉아도 감지)'는 시연 전용이라 처음 값으로 둘 수 없습니다(01장 5, 부록 B 327번).
+    if (cfg.fall_sensitivity.default_preset === "sit") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fall_sensitivity", "default_preset"],
+        message: "sit(시연 전용)은 처음 값이 될 수 없습니다",
       });
     }
   });
