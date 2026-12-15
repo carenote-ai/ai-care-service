@@ -1425,6 +1425,84 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       expect(holds[0]!.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP", "MISMATCH"] });
     });
 
+    describe("시연 낙상 감지 민감도(`sit`)의 점수 불일치 (부록 B 339번)", () => {
+      /** 관리자가 고른 묶음을 한 줄 표에 두고 `run`을 돌린 뒤 지웁니다(표는 한 줄뿐이라 다른 시험에 남기지 않음). */
+      async function withPreset(preset: "sit" | "normal", run: () => Promise<void>) {
+        const { user: admin } = await createUser(env.db);
+        await env.db.insert(schema.fallSensitivitySettings).values({ preset, updatedBy: admin.id });
+        try {
+          await run();
+        } finally {
+          await env.db.delete(schema.fallSensitivitySettings);
+        }
+      }
+
+      it("시연 묶음이면 MISMATCH 사건은 119 보류 없이 바로 119가 나간다. MISMATCH 표시는 그대로이고 보류 알림·보류 운영 알림은 없다", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null, verification: "MISMATCH" });
+          expect(await callsOf(w.incidentId)).toHaveLength(1);
+          expect(app.mock119.sent).toHaveLength(1);
+          expect((await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD")).toHaveLength(0);
+          expect((await notesOf(w.incidentId)).filter((n) => n.title.includes("119 신고 보류"))).toHaveLength(0);
+          expect(app.opsTransport.sent.filter((t) => t.includes("119 보류"))).toHaveLength(0);
+        });
+      });
+
+      it("보통 묶음이 저장돼 있으면 MISMATCH 사건은 그대로 119 보류를 거친다", async () => {
+        await withPreset("normal", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const done = await holdThen119(w, app);
+          expect(done.callHoldReason).toBe("MISMATCH");
+        });
+      });
+
+      it("시연 묶음이면 점수 60인 MISMATCH 낙상도 자동 신고 조건을 채워 보류 없이 119가 나간다 (#733)", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ score: 60, verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: true });
+          expect(await callsOf(w.incidentId)).toHaveLength(1);
+        });
+      });
+
+      it("보통 묶음이면 점수 60인 낙상은 위험 지속이어도 자동 신고 조건 미달이라 119가 나가지 않는다 (#733)", async () => {
+        await withPreset("normal", async () => {
+          const w = await world({ score: 60 });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS" });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: false });
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+        });
+      });
+
+      it("시연 묶음이어도 하루 상한에 닿으면 보류하고, 사유에 MISMATCH는 넣지 않는다", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day);
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const done = await holdThen119(w, app);
+          expect(done.callHoldReason).toBe("DAILY_CAP");
+          const holds = (await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD");
+          expect(holds).toHaveLength(1);
+          expect(holds[0]!.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP"] });
+          expect(holds[0]!.detail).not.toHaveProperty("mismatchReasons");
+        });
+      });
+    });
+
     it("하루 상한에 닿기 전(4건)이면 보류 없이 바로 119다", async () => {
       const w = await world();
       await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day - 1);

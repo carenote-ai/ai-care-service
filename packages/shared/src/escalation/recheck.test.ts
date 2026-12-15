@@ -68,6 +68,13 @@ describe("isAutoCallEligible (자동 신고 조건의 사건 종류 부분)", ()
     expect(isAutoCallEligible({ type: "FALL", score: 69 }, fall)).toBe(false);
     expect(isAutoCallEligible({ type: "FALL", score: null }, fall)).toBe(false);
   });
+  it("시연 민감도(`sit`)면 낙상의 점수 조건을 보지 않고, 누움·도움 요청은 그대로다 (#733)", () => {
+    const demo = { isDemoSensitivity: true };
+    expect(isAutoCallEligible({ type: "FALL", score: 60 }, fall, demo)).toBe(true);
+    expect(isAutoCallEligible({ type: "FALL", score: null }, fall, demo)).toBe(true);
+    expect(isAutoCallEligible({ type: "FALL", score: 60 }, fall, { isDemoSensitivity: false })).toBe(false);
+    expect(isAutoCallEligible({ type: "HELP_REQUEST", score: null }, fall, demo)).toBe(false);
+  });
   it("누움 사건은 누움 기준을 채운 사실로 대신하고, 도움 요청은 이 경로가 아니다", () => {
     expect(isAutoCallEligible({ type: "LYING_LONG", score: null }, fall)).toBe(true);
     expect(isAutoCallEligible({ type: "HELP_REQUEST", score: null }, fall)).toBe(false);
