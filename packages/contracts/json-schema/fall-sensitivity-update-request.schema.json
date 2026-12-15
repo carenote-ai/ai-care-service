@@ -1,0 +1,21 @@
+{
+  "$id": "ai-care/contracts/fall-sensitivity-update-request.schema.json",
+  "title": "fall-sensitivity-update-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "preset": {
+      "type": "string",
+      "enum": [
+        "sit",
+        "high",
+        "normal",
+        "low"
+      ]
+    }
+  },
+  "required": [
+    "preset"
+  ],
+  "additionalProperties": false
+}

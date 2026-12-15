@@ -260,6 +260,12 @@ export const DeviceConfigFall = z.looseObject({
   torsoChangeDeg: positiveInt,
   torsoChangeWindowSec: positiveNumber,
   stillAfterLyingSec: positiveInt,
+  /**
+   * 낙상 후보 뒤 누움 조건을 볼지(`fall.require_lying`, 관리자 민감도 묶음으로 정함. 06장 3-9, 부록 B 327번, #672).
+   * `false`이면 누움 조건 없이 무동작 확인으로 갑니다('시연(앉아도 감지)' 묶음 `sit`만). 선택 칸이고,
+   * 칸이 없는 응답(이 칸을 주기 전의 서버)은 감지 앱이 `true`로 읽습니다.
+   */
+  requireLying: z.boolean().optional(),
   weightHipDrop: z.number().int().min(0),
   weightTorsoChange: z.number().int().min(0),
   weightBoxFlip: z.number().int().min(0),
