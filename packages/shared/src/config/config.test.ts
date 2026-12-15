@@ -83,7 +83,11 @@ function readSpecRows(): SpecRow[] {
     if (!keyCell || valueCell === undefined || !keyCell.startsWith("`")) continue;
     const keys = [...keyCell.matchAll(/`([a-z0-9_.*]+)`/g)].map((m) => m[1] as string);
     // `fall_sensitivity.presets.<묶음>.<구역>.<키>`처럼 자리 표시(`<…>`)로 쓴 행은 키 하나가 아니라 묶음 표를 가리키므로 건너뜁니다.
-    if (keys.length === 0) continue;
+    // 그 밖에 키 모양이 아닌 행(오타 등)은 조용히 건너뛰지 않고 실패시킵니다.
+    if (keys.length === 0) {
+      if (keyCell.includes("<")) continue;
+      throw new Error(`명세 01장 5 표에서 설정 키를 읽지 못한 행: ${keyCell}`);
+    }
     if (keys.some((key) => key.startsWith("common."))) continue;
     if (keys.length === 2 && valueCell.includes(" / ")) {
       const values = valueCell.split(" / ").map(parseCell);
