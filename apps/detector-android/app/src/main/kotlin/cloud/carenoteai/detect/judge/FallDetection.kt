@@ -31,16 +31,20 @@ data class FallDetection(
     fun toPayload(epochOffsetMs: Long): JSONObject = JSONObject()
         .put("confirmedAt", isoTime(confirmedAtMs, epochOffsetMs))
         .put("score", score)
-        .put(
-            "features",
-            JSONObject()
-                .put("hipDropSpeed", features.hipDropSpeed)
-                .put("torsoAngleChangeDeg", features.torsoAngleChangeDeg)
-                .put("torsoAngleChangeSec", features.torsoAngleChangeSec)
-                .put("boxRatioFlipped", features.boxRatioFlipped)
-                .put("stillSec", features.stillSec),
-        )
+        .put("features", featuresJson())
         .put("clip", clipJson(epochOffsetMs))
+
+    /** `isSleepHours`는 취침 시간대를 알 때만 싣습니다(contracts 선택 칸). */
+    private fun featuresJson(): JSONObject {
+        val json = JSONObject()
+            .put("hipDropSpeed", features.hipDropSpeed)
+            .put("torsoAngleChangeDeg", features.torsoAngleChangeDeg)
+            .put("torsoAngleChangeSec", features.torsoAngleChangeSec)
+            .put("boxRatioFlipped", features.boxRatioFlipped)
+            .put("stillSec", features.stillSec)
+        features.isSleepHours?.let { json.put("isSleepHours", it) }
+        return json
+    }
 
     private fun clipJson(epochOffsetMs: Long): JSONObject {
         val startMs = clip.first().atMs

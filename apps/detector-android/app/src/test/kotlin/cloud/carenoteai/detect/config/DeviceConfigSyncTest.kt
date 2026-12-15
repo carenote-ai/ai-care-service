@@ -182,4 +182,19 @@ class DeviceConfigSyncTest {
         assertEquals(1, revoked)
         assertTrue(!scheduler.hasScheduled())
     }
+
+    @Test
+    fun `응답을 받은 때의 기기 시각을 함께 저장해 서버 시각과의 차이를 센다`() {
+        // 시험 응답의 meta.serverTime은 2026-12-15T09:00:00+09:00(= 00:00:00Z). 기기 시계는 2분 앞섬
+        val receivedAt = java.time.Instant.parse("2026-12-15T00:02:00Z").toEpochMilli()
+        replies += ok("aaaaaaaaaaaa")
+        DeviceConfigSync(repository, { replies.removeFirst() }, { creds }, scheduler, listener, clock = { receivedAt }).start()
+        val stored = DeviceConfigRepository(storage).current()
+        assertEquals(receivedAt, stored.receivedAtEpochMs)
+        assertEquals(-TimeUnit.MINUTES.toMillis(2), stored.timeContext!!.clockOffsetMs)
+
+        replies += ok("bbbbbbbbbbbb")
+        val outcome = DeviceConfigSync.syncOnce(repository, { replies.removeFirst() }, creds) { receivedAt + 1 }
+        assertEquals(receivedAt + 1, (outcome as ConfigSyncOutcome.Updated).settings.receivedAtEpochMs)
+    }
 }

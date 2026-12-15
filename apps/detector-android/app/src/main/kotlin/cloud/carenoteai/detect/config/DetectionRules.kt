@@ -29,6 +29,8 @@ data class DetectionRules(
     val weightTorsoChange: Double,
     val weightBoxFlip: Double,
     val weightStill: Double,
+    /** 평소 취침 시간대가 아닐 때 더하는 점수(`fall.time_context_weight`, 03 F-DET-02 "시간대 맥락", 부록 B 102번) */
+    val timeContextWeight: Double,
     val stillConfirmSec: Double,
     val recoveryHoldSec: Double,
     /**
@@ -56,6 +58,7 @@ data class DetectionRules(
         const val KEY_FALL_WEIGHT_TORSO_CHANGE = "fall.weightTorsoChange"
         const val KEY_FALL_WEIGHT_BOX_FLIP = "fall.weightBoxFlip"
         const val KEY_FALL_WEIGHT_STILL = "fall.weightStill"
+        const val KEY_FALL_TIME_CONTEXT_WEIGHT = "fall.timeContextWeight"
         const val KEY_ALERT_STILL_CONFIRM_SEC = "alert.stillConfirmSec"
         const val KEY_ALERT_RECOVERY_HOLD_SEC = "alert.recoveryHoldSec"
 
@@ -82,6 +85,7 @@ data class DetectionRules(
                 weightTorsoChange = notNegative(root, KEY_FALL_WEIGHT_TORSO_CHANGE),
                 weightBoxFlip = notNegative(root, KEY_FALL_WEIGHT_BOX_FLIP),
                 weightStill = notNegative(root, KEY_FALL_WEIGHT_STILL),
+                timeContextWeight = notNegative(root, KEY_FALL_TIME_CONTEXT_WEIGHT),
                 stillConfirmSec = positive(root, KEY_ALERT_STILL_CONFIRM_SEC),
                 recoveryHoldSec = positive(root, KEY_ALERT_RECOVERY_HOLD_SEC),
                 requireLying = optionalBoolean(root, OPTIONAL_KEY_FALL_REQUIRE_LYING, absent = true),
