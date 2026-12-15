@@ -135,7 +135,7 @@
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
 | GET | `/visit-log-schema` | 담당자 | F-VLOG-01 | 현재 입력 항목 정의 |
-| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록. 항목 종류 `RECORD`·`DOCUMENT` (v0.15 `[제안]`, 부록 B 212번) |
+| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록. 항목 종류 `RECORD`·`DOCUMENT` (v0.15 `[제안]`, 부록 B 212번). 쿼리 `status`·`source`·`recipientId`·`from`·`to`(방문일), 취소됨은 `status`로만 `[제안]`. 확인 전이 위, 그 안에서 방문일 최신순. 관리자 응답은 메모·체온·혈압 칸이 없음(`VisitLogAdminDetail`, 건강 상세 범위는 보안 확인 전) |
 | POST | `/visit-logs` | CW | F-VLOG-02, 05 | 안부확인 저장 |
 | GET | `/visit-logs/{visitLogId}` | 담당자, AD | F-VLOG-04, 08 | 기록 상세 (추출 결과 포함). 응답에 `myPermissions.canEdit`(작성자 본인이고 그 날짜 일일 리포트가 승인되기 전이면 참) (v0.15 `[제안]`, 부록 B 224번) |
 | PATCH | `/visit-logs/{visitLogId}` | CW (작성자) | F-VLOG-02, 04 | 기록 수정 |
