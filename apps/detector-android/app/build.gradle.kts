@@ -141,6 +141,15 @@ val downloadPoseModel = tasks.register<DownloadPoseModel>("downloadPoseModel") {
     outputDir.set(layout.buildDirectory.dir("generated/detector/model-assets"))
 }
 
+// ── Firebase(FCM) ──
+// 감지 앱용 Firebase 설정(google-services.json)은 저장소에 넣지 않습니다(.gitignore). 사람이 팀 Firebase 프로젝트에 감지 앱을 등록해 받은 파일을 app/에 둡니다.
+// 파일이 없으면 플러그인을 쓰지 않고, FCM 없이 빌드됩니다(WebSocket과 상태 조회만으로 사건 모드를 받음, 이슈 #122). 담당자 앱과 같은 방식입니다.
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.info("google-services.json이 없어 FCM 없이 빌드합니다.")
+}
+
 android {
     namespace = "cloud.carenoteai.detect"
     compileSdk = 37
@@ -231,6 +240,10 @@ dependencies {
     implementation("com.google.mediapipe:tasks-vision:1.3.0")
     // QR 읽기(DT-020). Play 서비스 없이 도는 순수 Java 해독기
     implementation("com.google.zxing:core:3.5.4")
+    // 실시간 좌표 WebSocket(이슈 #122, 명세 06장 5)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // FCM 데이터 메시지 `CHECK_STATE` 받기(이슈 #122). google-services.json이 없어도 빌드됩니다. 담당자 앱과 같은 판입니다.
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
 
     testImplementation("junit:junit:4.13.2")
     // 단위 시험(JVM)에서 android.jar의 org.json 빈 구현 대신 실제 구현을 씁니다.

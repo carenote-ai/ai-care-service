@@ -52,6 +52,15 @@
             android:exported="false"
             android:foregroundServiceType="camera" />
 
+        <!-- FCM 데이터 메시지 `CHECK_STATE` 받기(이슈 #122). google-services.json이 없으면 불리지 않음 -->
+        <service
+            android:name=".push.DetectorMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".service.BootReceiver"
             android:exported="true">
