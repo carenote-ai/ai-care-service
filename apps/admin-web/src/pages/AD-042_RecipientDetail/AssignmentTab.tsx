@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, ChoiceChips, ListState, Modal } from "@ai-care/ui";
+import { Alert, Badge, Button, Card, ChoiceChips, ListState, Modal, Tabs, TextInput } from "@ai-care/ui";
 import { ValidationFailedDetails, type RecipientAssignment, type UserListItem } from "@ai-care/contracts";
 import { useState } from "react";
 import { ApiError } from "../../api/index.js";
@@ -21,6 +21,13 @@ const PRIORITY_OPTIONS = [
   { value: "none", label: "없음" },
 ] as const;
 type PriorityValue = (typeof PRIORITY_OPTIONS)[number]["value"];
+
+/** "담당자 추가" 창의 역할 탭(이슈 #479). 처음에는 생활지원사를 고릅니다. */
+type PickRole = RecipientAssignment["role"];
+const PICK_ROLES: ReadonlyArray<{ key: PickRole; label: string }> = [
+  { key: "CARE_WORKER", label: "생활지원사" },
+  { key: "SOCIAL_WORKER", label: "사회복지사" },
+];
 
 const PRIORITY_LABEL = { 1: "1차", 2: "2차" } as const;
 
@@ -74,6 +81,9 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
   const [saved, setSaved] = useState(false);
   const [picking, setPicking] = useState(false);
   const [candidates, setCandidates] = useState<UserListItem[] | "loading" | "error">("loading");
+  // 창 안에서 고른 역할 탭과 이름 검색어. 담당자를 추가해도 그대로 두고, 창을 다시 열 때만 처음으로 돌립니다.
+  const [pickRole, setPickRole] = useState<PickRole>("CARE_WORKER");
+  const [pickQuery, setPickQuery] = useState("");
 
   const dirty = JSON.stringify(draft.map((r) => [r.userId, r.alertPriority])) !== JSON.stringify(assignments.map((r) => [r.userId, r.alertPriority]));
   const unreachableInPriority = draft.filter((r) => r.alertPriority !== null && r.isAlertReachable === false);
@@ -91,8 +101,14 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
     setSaved(false);
   }
 
-  async function openPicker() {
+  function openPicker() {
+    setPickRole("CARE_WORKER");
+    setPickQuery("");
     setPicking(true);
+    void loadCandidates();
+  }
+
+  async function loadCandidates() {
     setCandidates("loading");
     try {
       setCandidates(await api.listAssignableStaff());
@@ -141,6 +157,30 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
 
   const assignedIds = new Set(draft.map((r) => r.userId));
   const pickable = Array.isArray(candidates) ? candidates.filter((u) => !assignedIds.has(u.id) && u.agencyId === recipient.agencyId) : [];
+  // 이미 받은 후보 목록 안에서만 거릅니다(서버를 다시 부르지 않음). 앞뒤 공백은 무시하고 이름 일부가 맞으면 보입니다.
+  const needle = pickQuery.trim().toLowerCase();
+  const pickableIn = (role: PickRole) => pickable.filter((u) => u.role === role);
+  const shownIn = (role: PickRole) => pickableIn(role).filter((u) => needle === "" || u.name.toLowerCase().includes(needle));
+
+  function candidateList(role: PickRole, label: string) {
+    const shown = shownIn(role);
+    if (pickableIn(role).length === 0) return <ListState state="empty" emptyMessage={`추가할 수 있는 ${label}가 없습니다.`} />;
+    if (shown.length === 0) return <ListState state="empty" emptyMessage="검색 결과가 없습니다." />;
+    return (
+      <ul aria-label={`추가할 수 있는 ${label}`} className="flex flex-col gap-2">
+        {shown.map((u) => (
+          <li key={u.id} className="flex items-center justify-between gap-4 border-b border-divider py-2">
+            <span>
+              <span className="font-bold">{u.name}</span> <span className="text-fg-subtle">{roleLabel(u.role)}</span>
+            </span>
+            <Button size="small" aria-label={`${u.name} 추가`} onClick={() => add(u)}>
+              추가
+            </Button>
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   return (
     <Card title="담당자 배정" titleAs="h2">
@@ -217,7 +257,7 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" size="medium" onClick={() => void openPicker()} disabled={saving}>
+        <Button variant="secondary" size="medium" onClick={openPicker} disabled={saving}>
           담당자 추가
         </Button>
         <Button size="medium" onClick={() => void save()} disabled={saving || !dirty}>
@@ -241,21 +281,17 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
       <Modal open={picking} onClose={() => setPicking(false)} title="담당자 추가" size="md">
         <p className="text-meta text-fg-subtle">같은 기관의 활성 생활지원사·사회복지사입니다.</p>
         {candidates === "loading" ? <ListState state="loading" /> : null}
-        {candidates === "error" ? <ListState state="error" errorMessage="담당자 목록을 불러오지 못했습니다." onRetry={() => void openPicker()} /> : null}
-        {Array.isArray(candidates) && pickable.length === 0 ? <ListState state="empty" emptyMessage="더 추가할 수 있는 활성 담당자가 없습니다." /> : null}
-        {pickable.length > 0 ? (
-          <ul aria-label="추가할 수 있는 담당자" className="flex flex-col gap-2">
-            {pickable.map((u) => (
-              <li key={u.id} className="flex items-center justify-between gap-4 border-b border-divider py-2">
-                <span>
-                  <span className="font-bold">{u.name}</span> <span className="text-fg-subtle">{roleLabel(u.role)}</span>
-                </span>
-                <Button size="small" aria-label={`${u.name} 추가`} onClick={() => add(u)}>
-                  추가
-                </Button>
-              </li>
-            ))}
-          </ul>
+        {candidates === "error" ? <ListState state="error" errorMessage="담당자 목록을 불러오지 못했습니다." onRetry={() => void loadCandidates()} /> : null}
+        {Array.isArray(candidates) ? (
+          <>
+            <TextInput label="이름 검색" type="search" value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} placeholder="이름 일부" />
+            <Tabs
+              label="담당자 역할"
+              current={pickRole}
+              onSelect={setPickRole}
+              items={PICK_ROLES.map(({ key, label }) => ({ key, label, content: candidateList(key, label) }))}
+            />
+          </>
         ) : null}
       </Modal>
     </Card>
