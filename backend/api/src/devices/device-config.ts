@@ -196,6 +196,9 @@ export function configVersionEntryFor(config: DetectionConfig, preset: FallSensi
 /**
  * 버전 행이 없을 때만 넣습니다(있으면 그대로, 06장 3-12). 켜진 시각은 넣는 때의 DB 시각입니다.
  * 관리자 저장(같은 트랜잭션)과 감지 설정 응답(다른 파드가 바꾼 묶음, 배포 중 서로 다른 설정 파일)이 부릅니다.
+ * 전에 쓴 묶음으로 돌아가도 이미 있는 행의 `activated_at`은 그대로입니다. 그래서 서버가 다시 켜질 때
+ * `findPreviousConfigVersion`이 고르는 "직전 버전"이 실제 직전과 다를 수 있습니다. 점수 재계산은
+ * `withStoredFallConfigs`가 보관한 모든 버전에서 찾으므로 결과는 같습니다.
  */
 export async function keepConfigVersion(db: Pick<Db, "insert">, profile: DetectionProfile, entry: ConfigVersionEntry): Promise<void> {
   await db

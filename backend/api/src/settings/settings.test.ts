@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DetectionProfile, DetectionSettingsResponse } from "@ai-care/contracts";
-import { PROFILE_NAMES, loadAppliedConfig, loadConfig } from "@ai-care/shared";
+import { FALL_SENSITIVITY_PRESETS, PROFILE_NAMES, loadAppliedConfig, loadConfig } from "@ai-care/shared";
 import { detectionSettingsOf } from "./settings.service.js";
 
 // 설정값 조회의 응답 내용 (이슈 #198 완료 조건 "값이 config/detection.yaml의 현재 프로필 값과 같다"). DB 없이 돕니다.
@@ -59,7 +59,7 @@ describe("설정값 조회 응답 (#198)", () => {
       // 문자열 값은 시각(`10:00`)이나 버전(`1.2.0`)뿐입니다. 주소·키·ARN 같은 문자열 설정이 파일에 생기면 여기서 걸려, 응답에 실어도 되는지 사람이 보게 합니다.
       const strings = data.items.filter((item) => typeof item.value === "string");
       // 섀도 모델 해시(#651, 16진수 64자)와 민감도 처음 값(#673, 묶음 이름)은 비밀값이 아니라 키를 정해 따로 봅니다.
-      const formatOf: Record<string, RegExp> = { "shadow.model_sha256": /^[0-9a-f]{64}$/, "fall_sensitivity.default_preset": /^(high|normal|low)$/ };
+      const formatOf: Record<string, RegExp> = { "shadow.model_sha256": /^[0-9a-f]{64}$/, "fall_sensitivity.default_preset": new RegExp(`^(${FALL_SENSITIVITY_PRESETS.filter((name) => name !== "sit").join("|")})$`) };
       for (const item of strings) expect(item.value, item.key).toMatch(formatOf[item.key] ?? /^(\d{2}:\d{2}|\d+\.\d+\.\d+)$/);
     } finally {
       for (const name of names) {
