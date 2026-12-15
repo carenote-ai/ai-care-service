@@ -102,7 +102,7 @@
 | 단계 | 내용 | 끝났다는 근거 | 목표일 |
 |---|---|---|---|
 | 1 | Discord 웹훅 Secret, Alertmanager 라우팅·수신자, 규칙 3·8·9 | 일부러 긴급 워커를 0으로 줄여 Discord 멘션 알림이 오고, 되돌리면 해결 알림이 옴 | ✅ 12/14 |
-| 2 | Grafana CloudWatch 데이터소스, 대시보드, SLO 패널 | `grafana.carenote-ai.cloud`에서 대시보드가 다음 날에도 그대로 열림 | 12/14 표시 확인, 12/15 원복 뒤 확인 |
+| 2 | Grafana CloudWatch 데이터소스, 대시보드, SLO 패널 | `grafana.carenote-ai.cloud`에서 대시보드가 다음 날에도 그대로 열림 | ✅ 12/15 |
 | 3 | Grafana 알림 11·12·API 5xx, 읽기 전용 계정 | 시험 알림이 Discord에 옴, Viewer 계정으로 로그인해 편집 불가 확인 | 알림 ✅ 12/14, Viewer 12/16 |
 | 4 | 알림 목록과 대응 방법 통합 문서(`docs/04-infra/`). 알림별 확인 명령·판단 기준, 자주 울리는 기본 규칙 설명, `amtool silence` 사용법, 메시지 읽는 법, 장애 시험 절차 | 문서만 보고 알림 하나를 처리할 수 있음 | 단계 3 뒤 |
 
@@ -133,11 +133,11 @@ kubectl -n monitoring exec alertmanager-kube-prometheus-stack-alertmanager-0 -c 
 - [x] 규칙 3·8·9가 Prometheus에 올라가 있음(`promtool` 통과) (12/14)
 - [x] 일부러 만든 장애 1건이 Discord 멘션 알림으로 오고, 해결 알림도 옴(화면 기록, R6) (12/14: 긴급 워커 0 → 11:36 멘션 알림, 원복 → 11:41 해결 알림)
 - [x] 대시보드에 필수 5지표(요청량, 응답 시간, 오류율, CPU, Memory)가 보임(R5) (12/14, `/d/ai-care-ops`)
-- [ ] destroy → apply 뒤에도 대시보드·데이터소스가 그대로 있음(Git에서 복원)
+- [x] destroy → apply 뒤에도 대시보드·데이터소스가 그대로 있음(Git에서 복원) (12/15: 08:54 infra-up 뒤 ConfigMap·데이터소스 복원, 화면 확인, 알림 평가 오류 0건)
 - [x] Grafana 알림 11·12번 시험 알림이 Discord에 옴 (12/14: 규칙 5개 Normal, `discord-ops` Test 수신. 쿼리에 `statistic` 칸이 없어 06:24~08:48 평가 오류 → ai-care-deploy#46으로 수정)
 - [ ] 심사용 Viewer 계정으로 로그인됨, 편집 불가(O2)
 - [x] 열린 질문 1~4 결정 (12/14)
-- [ ] SLI·SLO 패널이 보임, SLA 문서 작성
+- [ ] SLI·SLO 패널이 보임, SLA 문서 작성 (패널 12/15 확인, SLA 문서 남음)
 - [ ] 알림 목록·대응 방법 통합 문서 작성(단계 4)
 
 ## 열린 질문 (12/14 모두 결정)
