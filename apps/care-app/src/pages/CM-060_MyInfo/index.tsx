@@ -18,7 +18,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-divider py-3">
+    <div className="flex items-start justify-between gap-4 border-b border-divider/50 py-3 first:pt-0 last:border-b-0 last:pb-0">
       <dt className="text-fg-subtle">{label}</dt>
       <dd className="text-right font-bold text-fg-strong">{children}</dd>
     </div>
