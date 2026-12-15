@@ -21,6 +21,11 @@ output "private_route_table_ids" {
   value = module.vpc.private_route_table_ids
 }
 
+# ElastiCache 복제 그룹이 replica 를 app AZ 밖에 두려고 읽음(ephemeral/elasticache.tf)
+output "azs" {
+  value = var.azs
+}
+
 output "app_az" {
   value = var.app_az
 }

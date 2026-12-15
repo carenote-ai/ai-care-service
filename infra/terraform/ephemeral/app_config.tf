@@ -43,6 +43,8 @@ resource "kubernetes_config_map_v1" "aws_endpoints" {
     APK_BUCKET_HOST = "${local.p.apk_bucket_name}.s3.${var.region}.amazonaws.com"
     # API가 섀도 모델 presigned URL을 만들 버킷(#634). 객체 키는 models/fall-shadow/<sha256>.onnx
     SHADOW_MODEL_BUCKET = local.p.apk_bucket_name
+    # ElastiCache Valkey primary 주소(elasticache.tf). 앱은 REDIS_URL=rediss://:$(REDIS_PASSWORD)@$(REDIS_HOST):6379 로 조립
+    REDIS_HOST = aws_elasticache_replication_group.redis.primary_endpoint_address
   }
 }
 

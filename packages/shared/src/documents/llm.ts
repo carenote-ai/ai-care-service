@@ -36,11 +36,21 @@ export interface LlmClient {
   complete(request: LlmRequest): Promise<LlmCompletion>;
 }
 
-/** 오류의 종류만 담습니다. 응답 본문과 주소는 적지 않습니다. */
+/**
+ * 오류의 종류만 담습니다. 응답 본문과 주소는 적지 않습니다.
+ * `model`은 응답은 받았는데 내용이 비어 실패(`EMPTY`)했을 때 헤더에 있던 실제로 답한 모델입니다(이슈 #435). 없으면 싣지 않습니다.
+ */
 export class LlmError extends Error {
-  constructor(readonly kind: "TIMEOUT" | "HTTP" | "NETWORK" | "EMPTY") {
+  readonly model?: string;
+  constructor(
+    readonly kind: "TIMEOUT" | "HTTP" | "NETWORK" | "EMPTY",
+    model?: string,
+  ) {
     super(kind);
     this.name = "LlmError";
+    if (model !== undefined && model !== "") {
+      this.model = model;
+    }
   }
 }
 
@@ -92,13 +102,14 @@ export function createOpenAiLlm(options: OpenAiLlmOptions): LlmClient {
       if (!response.ok) {
         throw new LlmError("HTTP");
       }
+      // 본문의 `model`은 LiteLLM 별칭 그대로라 보지 않습니다. 헤더가 없으면(Ollama 등) 설정값입니다.
+      const answered = response.headers.get(LITELLM_MODEL_HEADER)?.trim() ?? "";
       const parsed = completionSchema.safeParse(await response.json().catch(() => null));
       const content = parsed.success ? parsed.data.choices[0]?.message.content : null;
       if (!content || content.trim() === "") {
-        throw new LlmError("EMPTY");
+        // 응답은 받았으므로 헤더의 실제 모델을 오류에 실어 FAILED 기록에 남기게 합니다(이슈 #435).
+        throw new LlmError("EMPTY", answered);
       }
-      // 본문의 `model`은 LiteLLM 별칭 그대로라 보지 않습니다. 헤더가 없으면(Ollama 등) 설정값입니다.
-      const answered = response.headers.get(LITELLM_MODEL_HEADER)?.trim() ?? "";
       return { content, model: answered === "" ? options.model : answered };
     },
   };
