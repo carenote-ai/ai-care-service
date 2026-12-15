@@ -314,6 +314,20 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
       expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "FAILED", modelName: "anthropic/claude-haiku" }]);
     });
 
+    it("FAILED(빈 응답): 두 번 모두 내용이 비어 있어도 응답은 받았으므로 헤더의 모델을 저장한다 (#435)", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed("anthropic/claude-haiku", () => ""));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "FAILED", modelName: "anthropic/claude-haiku" }]);
+    });
+
+    it("FAILED(빈 응답, 헤더 없음): 헤더가 없으면 설정값을 저장한다 (#435)", async () => {
+      const recipientId = await newRecipient();
+      await addLog(recipientId);
+      await run(recipientId, routed(undefined, () => ""));
+      expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "FAILED", modelName: "report" }]);
+    });
+
     it("FAILED(응답 없음): HTTP 오류로 응답을 못 받으면 설정값을 저장한다", async () => {
       const recipientId = await newRecipient();
       await addLog(recipientId);
