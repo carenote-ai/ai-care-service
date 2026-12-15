@@ -771,11 +771,14 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
 
     it("검사를 통과하기 전의 좌표로는 회복으로 판정하지 않는다. 통과한 좌표가 recovery_hold_sec 이어져야 회복이다", async () => {
       const c = await recheckSetup();
-      // 앉은 자세를 오래 보내지만 요청 번호가 틀려 모두 거부됨
+      // 앉은 자세를 오래 보내지만 요청 번호가 틀려 모두 거부됨.
+      // 첫 거부는 새 요청 번호를 냅니다. 아래에서 "마지막으로 낸 요청 번호"를 읽기 전에 세 좌표의 거부가 모두 처리돼야 하므로,
+      // 시간(60ms)에 기대지 않고 거부 횟수가 올라간 것을 기다립니다. 한 연결의 메시지는 차례로 처리되므로 3번째가 세어졌으면 앞의 새 요청은 끝났습니다(#718).
+      const rejectionCount = async () => Number((await redis.hget(judgmentKey(c.incidentId), `reject:${c.w.bedroom.id}`)) ?? 0);
       for (let i = 0; i < 3; i += 1) {
         c.bedroom.send("SKELETON_FRAME", frame(c.incidentId, c.w.bedroom.id, { posture: "SITTING", recheckRequestId: randomUUID(), seq: i }));
+        await eventually(async () => (await rejectionCount()) === i + 1, `거부 ${i + 1}건`);
         scheduler.advance(HOLD_MS);
-        await quiet();
       }
       let judgment = await readIncidentJudgment(redis, c.incidentId, scheduler.now());
       expect(judgment).toMatchObject({ isRecovered: false, isUndeterminable: true, lastFrameAt: null });
