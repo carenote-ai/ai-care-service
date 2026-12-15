@@ -6,7 +6,12 @@
 // - 정렬: 확인 전(`DRAFT`)이 위, 그 안에서 방문일 최신 → 만든 시각 최신입니다. 쪽이 넘어가도 확인 전 줄이 위에 모입니다.
 // - 한 줄의 종류는 `RECORD`(기록)·`DOCUMENT`(문서, G-79). 문서 줄은 추출이 끝나지 않았거나 실패한 문서입니다. 추출이 끝나 기록(`DRAFT`)이 생기면 기록 줄이 대신합니다.
 //   서버가 문서 줄을 목록에 넣는 일은 #152가 합니다. 이 이슈는 형식과 앱의 묶는 규칙만 정합니다.
+// - 담당자 목록의 범위: 지금 배정된 대상자의 기록만입니다. 배정이 풀리면 자신이 쓴 기록도 목록에서 빠집니다(단건 조회가 403이라 눌러도 볼 수 없기 때문).
+//   04 F-VLOG-08의 "자신이 입력한 기록과 배정된 대상자의 기록"과 다릅니다. 명세 반영 전까지 `[제안]`입니다.
 // - 관리자 응답: 허용 목록으로 만듭니다(`VISIT_LOG_ADMIN_FIELD_NAMES`). 메모 원문과 건강 상세(체온·혈압)는 칸 자체가 없습니다. 건강 상세의 범위는 보안 확인 전입니다(부록 B 16번).
+//   관리자에게 남는 건강 관련 칸(`[제안]`, 보안 확인 필요): 건강 분류 `health`, 식사 `mealStatus`·`mealCount`, 복약 `medication`,
+//   정서 `emotion`("위기 언급" 포함), 특이사항 유무 `specialNote`, 음성 이상 `voiceAbnormality`, 수신 여부·미수신 횟수, 낙상 위험 환경·화기·난방·카메라 상태, 주소 확인 여부.
+//   목록의 `summary`에도 건강·식사·복약·정서가 나갑니다. 이 범위를 바꾸는 일은 보안 파트 결정이라 허용 목록 한 곳만 고치면 됩니다.
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, Uuid } from "../common.js";
 import { DocumentStatus, VisitLogSource, VisitLogStatus } from "../enums/index.js";
