@@ -123,3 +123,12 @@ export interface NotificationEventResponse {
   status: "DELIVERED" | "READ";
   incident: { id: string; isActive: boolean };
 }
+
+/**
+ * 결과 분류 `PUT /incidents/{incidentId}/outcome`(명세 03 F-INC-04, 06장). 요청 스키마가 contracts에 아직 없어 이 앱이 임시로 정합니다(PR 본문 "확인이 필요한 점").
+ * `falseAlarmReason`은 결과가 `FALSE_ALARM`일 때만 보냅니다.
+ */
+export interface OutcomeRequest {
+  outcome: import("@ai-care/contracts").IncidentOutcome;
+  falseAlarmReason?: import("@ai-care/contracts").FalseAlarmReason;
+}

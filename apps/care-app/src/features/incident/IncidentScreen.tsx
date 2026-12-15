@@ -9,7 +9,7 @@ import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { useEmergencyControls } from "../emergency/EmergencyContext.js";
-import { useExtendContactView, useIncidentCache, useIncidentDetail, useReadReport } from "./queries.js";
+import { useExtendContactView, useIncidentCache, useIncidentDetail, useReadReport, useSaveOutcome } from "./queries.js";
 import { useActionFlow } from "./useActionFlow.js";
 import { useNowMs } from "./useNowMs.js";
 import { screenFor, stripContact } from "./view.js";
@@ -32,6 +32,7 @@ export function IncidentScreen() {
   const { query, accountId } = useIncidentDetail(incidentId);
   const cache = useIncidentCache(accountId, incidentId);
   const extend = useExtendContactView(accountId, incidentId);
+  const saveOutcome = useSaveOutcome(accountId, incidentId);
   const actionFlow = useActionFlow(accountId, incidentId, me?.name ?? "");
   const detail = query.data;
   const nowMs = useNowMs(true);
@@ -108,6 +109,8 @@ export function IncidentScreen() {
           onSelectAction={actionFlow.select}
           saveFailure={saveFailure}
           actionNotice={actionFlow.notice}
+          onSaveOutcome={(body) => saveOutcome.mutate(body)}
+          outcomeFailed={saveOutcome.isError}
         />
         {confirm}
       </>

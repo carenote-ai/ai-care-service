@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
-import { ApiError, type IncidentDetail } from "../../api/index.js";
+import { ApiError, type IncidentDetail, type OutcomeRequest } from "../../api/index.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
 /**
@@ -63,6 +63,19 @@ export function useExtendContactView(accountId: string, incidentId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => api.extendContactView(incidentId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: incidentQueryKey(accountId, incidentId) }),
+  });
+}
+
+/**
+ * 결과 분류 저장(`ST-031`, F-INC-04). 고르는 즉시 보내고, 성공하면 상세를 다시 받습니다.
+ * 저장하는 동안 화면은 고른 값을 먼저 보여 주고(`variables`), 실패하면 받아 둔 값으로 돌아갑니다.
+ */
+export function useSaveOutcome(accountId: string, incidentId: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: OutcomeRequest) => api.putIncidentOutcome(incidentId, body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: incidentQueryKey(accountId, incidentId) }),
   });
 }

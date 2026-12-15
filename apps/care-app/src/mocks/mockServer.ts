@@ -4,6 +4,8 @@
 import {
   ActionRequest,
   ERRORS,
+  FalseAlarmReason,
+  IncidentOutcome,
   type ActionType,
   type CloseMethod,
   type EmergencyCallTrigger,
@@ -11,7 +13,6 @@ import {
   type EscalationPhase,
   type FcmNotificationData,
   type GuardianRecipientListItem,
-  type IncidentOutcome,
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
@@ -263,6 +264,8 @@ export interface MockServer {
   /** 서버가 기록한 조치(같은 요청 ID로 다시 온 것은 처음 한 번만 남습니다) */
   actions: MockActionRecord[];
   /** 서버가 받은 조치 요청 전부(다시 보낸 것 포함). 재시도가 같은 요청 ID로 갔는지 볼 때 씁니다. */
+  /** 결과 분류로 받은 요청(받은 순서) */
+  outcomes: Array<{ incidentId: string; outcome: IncidentOutcome; falseAlarmReason: FalseAlarmReason | null }>;
   actionAttempts: Array<{ incidentId: string; clientRequestId: string | null; actionType: string | null; closeMethod: string | null }>;
   /** 모의 119 접수가 생긴 사건 ID들(조치로 생긴 것) */
   calls119: string[];
@@ -366,6 +369,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
   let held: Array<() => void> | null = null;
   const actions: MockActionRecord[] = [];
   const actionAttempts: MockServer["actionAttempts"] = [];
+  const outcomes: MockServer["outcomes"] = [];
   const calls119: string[] = [];
   /** 요청 ID → 처음 돌려준 응답(같은 요청 ID가 다시 오면 그대로 돌려줍니다) */
   /** 요청 ID별 처음 결과(멱등). 서버가 요청 ID를 저장 때의 사람·사건과 함께 기억하는 것을 흉내 냅니다. */
@@ -807,6 +811,31 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return later(answerLost ? fail("INTERNAL_ERROR") : ok(responseData));
   }
 
+  /**
+   * `PUT /incidents/{id}/outcome`: 결과 분류 저장(명세 03 F-INC-04). 1·2차 담당자만, 조치가 오탐이면 결과는 오탐으로만 받습니다.
+   * 오탐 사유는 결과가 오탐일 때만 받습니다.
+   */
+  async function putOutcome(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.canAct && !incident.isAssigned) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    const body = (await req.json().catch(() => null)) as { outcome?: unknown; falseAlarmReason?: unknown } | null;
+    const outcome = IncidentOutcome.safeParse(body?.outcome);
+    const reason = body?.falseAlarmReason === undefined ? { success: true as const, data: undefined } : FalseAlarmReason.safeParse(body.falseAlarmReason);
+    if (!outcome.success || !reason.success || (reason.data !== undefined && outcome.data !== "FALSE_ALARM")) {
+      return fail("VALIDATION_FAILED", { fields: [{ field: !outcome.success ? "outcome" : "falseAlarmReason", reason: "invalid" }] });
+    }
+    if (incident.action?.actionType === "FALSE_ALARM" && outcome.data !== "FALSE_ALARM") {
+      return fail("VALIDATION_FAILED", { fields: [{ field: "outcome", reason: "locked_by_false_alarm_action" }] });
+    }
+    incident.outcome = outcome.data;
+    outcomes.push({ incidentId: id, outcome: outcome.data, falseAlarmReason: reason.data ?? null });
+    emitUpdate(incident, false);
+    return ok({ incidentId: id, outcome: outcome.data });
+  }
+
   /** `POST /incidents/{id}/contact-view-extensions`: 조치한 본인만, 끝나기 10분 전부터, 최대 2번(명세 03 F-INC-02). */
   function extendContactView(req: Request, id: string): Response {
     const auth = authenticate(req);
@@ -1026,6 +1055,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
     if (req.method === "POST" && recording) return recordAction(req, decodeURIComponent(recording[1]!));
+    const outcomePath = /^\/incidents\/([^/]+)\/outcome$/.exec(path);
+    if (req.method === "PUT" && outcomePath) return putOutcome(req, decodeURIComponent(outcomePath[1]!));
     const extension = /^\/incidents\/([^/]+)\/contact-view-extensions$/.exec(path);
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
     const reportDetail = /^\/reports\/([^/]+)$/.exec(path);
@@ -1078,6 +1109,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     },
     actions,
     actionAttempts,
+    outcomes,
     calls119,
     failNextActions(count, options = {}) {
       actionFailures = { count, recorded: options.recorded === true };

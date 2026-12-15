@@ -1,4 +1,4 @@
-import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, MediaSlot, SplitPane, TimerBar, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, MediaSlot, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
 import { useState } from "react";
 import type { IncidentDetail } from "../../api/index.js";
 import {
@@ -9,7 +9,6 @@ import {
   featureRows,
   genderLabel,
   relativeAgo,
-  scoreEvidence,
   statusBands,
   stepBadgeTone,
   stepLabel,
@@ -64,7 +63,6 @@ export function IncidentResponse(props: IncidentResponseProps) {
   const step = stepLabel(detail);
   const cameras = cameraLines(detail);
   const features = featureRows(detail.detection.features);
-  const evidence = scoreEvidence(detail.detection.features);
 
   const addressText = recipient.addressError
     ? "주소를 불러오지 못했습니다"
@@ -109,7 +107,20 @@ export function IncidentResponse(props: IncidentResponseProps) {
       ) : null}
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
 
-      {timer ? <TimerBar ratio={ratio} label={timer.label} hint={timer.hint} /> : null}
+      {timer ? (
+        <>
+          <RingTimer
+            tone="danger"
+            ratio={ratio}
+            seconds={Math.max(0, Math.ceil((timer.dueMs - nowMs) / 1000))}
+            label={timer.prefix}
+            time={timer.left}
+            sub={timer.after}
+            ariaLabel={timer.label}
+          />
+          {timer.hint ? <Alert tone="info">{timer.hint}</Alert> : null}
+        </>
+      ) : null}
 
       {bands.map((band) => (
         <Alert key={band.id} tone={band.tone}>
@@ -162,16 +173,9 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 <p>도움 요청 버튼을 눌렀습니다</p>
               ) : detail.detection.score !== null ? (
                 <>
-                  <p className="text-heading font-bold text-fg-strong">의심 점수 {detail.detection.score}점</p>
-                  {evidence ? <p className="text-fg-subtle">{evidence}</p> : null}
-                  {features.length > 0 ? (
-                    <details>
-                      <summary className="cursor-pointer text-fg-primary">측정값 보기</summary>
-                      <div className="pt-3">
-                        <InfoRows label="특징별 측정값" rows={features.map((row) => ({ label: row.label, value: row.value }))} />
-                      </div>
-                    </details>
-                  ) : null}
+                  <p className="text-heading font-bold text-fg-strong">{`${detail.detection.score} / 100점`}</p>
+                  {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}
+                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({ label: row.label, value: row.value }))} /> : null}
                 </>
               ) : (
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>

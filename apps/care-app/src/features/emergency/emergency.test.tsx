@@ -65,6 +65,16 @@ describe("앱을 보고 있는 중에 새 사건이 생기면 긴급 창이 뜬�
     expect(within(card).getByRole("button", { name: "확인하기" })).toBeTruthy();
   });
 
+  it("한 건이면 남은 시간 고리와 알약, 지나면 일어날 일 한 줄이 보이고, 보호자는 시간과 카메라 위치를 보지 않는다", async () => {
+    const { server } = await openAs("TEST-S01");
+    act(() => void server.incidents.create({ type: "FALL", dueInSec: 42, camera: "거실" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "긴급 알림" });
+    const card = within(dialog).getByRole("article", { name: /낙상 의심/ });
+    expect(within(card).getByRole("timer").textContent).toContain("0:42");
+    expect(within(card).getByText("즉시 확인이 필요합니다")).toBeTruthy();
+    expect(within(card).getByText("지나면 2차 담당자에게 알립니다")).toBeTruthy();
+  });
+
   it("창이 열리면 첫 버튼에 초점이 가고, 뒤 화면으로 Tab이 새지 않는다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => void server.incidents.create());
