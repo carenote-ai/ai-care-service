@@ -172,7 +172,11 @@ export function createAuthService(deps: AuthDeps) {
         if (row.rotatedAt !== null) {
           // 유예 시간 안: 묶음의 지금 토큰이 살아 있을 때만 새 접근 토큰을 줍니다.
           const expiresAt = await repo.findSessionHeadExpiry(tx, row.sessionId, limits.sessionMaxDay);
-          return expiresAt ? ({ kind: "grace", account, expiresAt } as const) : ({ kind: "invalid" } as const);
+          if (!expiresAt) {
+            return { kind: "invalid" } as const;
+          }
+          await repo.touchLastSeen(tx, account.id);
+          return { kind: "grace", account, expiresAt } as const;
         }
         if (row.isExpired) {
           return { kind: "invalid" } as const;
