@@ -1,4 +1,4 @@
-# PR 시험(#637): PR마다 `pnpm verify`(lint·typecheck·test·build)를 돌려, 시험이 깨진 채 병합되지 않게 합니다.
+# PR 시험(#637): PR마다 `pnpm verify`와 같은 단계(lint·typecheck·test·build)를 돌려, 시험이 깨진 채 병합되지 않게 합니다.
 # - DB 시험이 쓰는 PostgreSQL(pgvector)과 SQS 대체(ElasticMQ)는 infra/local/compose.yaml의 것을 그대로 띄웁니다.
 #   job의 services(서비스 컨테이너)는 checkout 전에 떠서 init-db.sql(vector 확장, ml_job·grafana_ro 역할)과
 #   elasticmq.conf(큐 목록)를 붙일 수 없기 때문입니다. 로컬 `pnpm local:up`과 같은 이미지·같은 설정입니다.
@@ -44,8 +44,18 @@ jobs:
       - name: DB·큐 대체 띄우기 (PostgreSQL·ElasticMQ)
         run: node tools/local-compose.mjs up -d --wait postgres elasticmq
       - run: pnpm install --frozen-lockfile
-      - name: pnpm verify
-        run: pnpm verify
+      # `pnpm verify`(lint → typecheck → test → build)와 같은 순서·같은 명령입니다. test 단계만 turbo 동시 실행 수를 2로 줄입니다.
+      # 러너는 CPU가 적은데(2~4개) turbo 기본값(10)으로 모든 패키지 시험을 함께 돌리면, 자식 프로세스 기동·CSS 컴파일 같은
+      # CPU를 쓰는 시험이 vitest 기본 5초를 넘깁니다(run 49448809839: @ai-care/ui theme-chain 5초 초과, e2e 파일 60~109초).
+      # turbo는 동시 실행 수를 환경변수로 받지 않아 verify 스크립트 대신 단계를 나눠 부릅니다.
+      - name: lint
+        run: pnpm lint
+      - name: typecheck
+        run: pnpm typecheck
+      - name: test
+        run: pnpm turbo run test --concurrency=2
+      - name: build
+        run: pnpm build
       - name: 실패하면 DB·큐 로그 보기
         if: failure()
         run: node tools/local-compose.mjs logs --tail 200 postgres elasticmq
