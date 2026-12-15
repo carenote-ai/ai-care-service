@@ -55,6 +55,14 @@ describe("설정값 조회 응답 (#198)", () => {
     for (const item of data.items) expect(Object.keys(item).sort()).toEqual(["key", "value"]);
   });
 
+  it("예외 형식은 소문자 16진수 64자만 받는다(설정 파일 주석의 형식)", () => {
+    const sha256 = STRING_FORMAT_EXCEPTIONS["shadow.model_sha256"]!;
+    const lower = "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c";
+    expect(lower).toMatch(sha256);
+    expect(lower.toUpperCase()).not.toMatch(sha256);
+    expect(lower.slice(1)).not.toMatch(sha256);
+  });
+
   it("환경변수와 비밀값이 섞이지 않는다", () => {
     const names = ["AUTH_JWT_SECRET", "DB_URL", "DISCORD_WEBHOOK_URL", "FIELD_ENCRYPTION_KMS_KEY_ID"];
     const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -67,8 +75,6 @@ describe("설정값 조회 응답 (#198)", () => {
       // 예외는 아래 키만 그 형식으로 받습니다. `shadow.model_sha256`은 감지 앱에 내려주는 공개 모델 파일의 SHA-256(소문자 16진수 64자, 비밀값 아님, #651·PR #687)입니다.
       const strings = data.items.filter((item) => typeof item.value === "string");
       for (const item of strings) expect(item.value, item.key).toMatch(STRING_FORMAT_EXCEPTIONS[item.key] ?? /^(\d{2}:\d{2}|\d+\.\d+\.\d+)$/);
-      // 예외 형식은 소문자 64자만 받습니다(설정 파일 주석의 형식).
-      expect("0B4475DFC484ABF53536BB3C87139626EA704660EF447F336ECFAFE84D0B2E9C").not.toMatch(STRING_FORMAT_EXCEPTIONS["shadow.model_sha256"]!);
     } finally {
       for (const name of names) {
         if (saved[name] === undefined) delete process.env[name];
