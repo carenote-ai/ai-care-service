@@ -87,7 +87,8 @@ describe("감지 앱 colors.xml", () => {
   });
 
   it("Kotlin 코드와 레이아웃·drawable·테마에 hex 색을 직접 적지 않는다", () => {
-    const hex = /#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b|0x[0-9A-Fa-f]{8}\b|Color\.parseColor/;
+    // 6·8자리 hex, 따옴표로 감싼 3·4자리 hex(#651 같은 이슈 번호 주석은 제외), 0xAARRGGBB, Color 상수(TRANSPARENT는 색이 아니라 제외)
+    const hex = /#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b|(["'])#[0-9A-Fa-f]{3,4}\1|0x[0-9A-Fa-f]{8}\b|Color\.(?:parseColor|WHITE|BLACK|RED|GREEN|BLUE|GRAY|DKGRAY|LTGRAY|YELLOW|CYAN|MAGENTA)\b/;
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -98,7 +99,9 @@ describe("감지 앱 colors.xml", () => {
     };
     walk(join(detectorRes, "kotlin"));
     for (const d of ["layout", "drawable"]) walk(join(detectorRes, "res", d));
-    files.push(join(detectorRes, "res", "values", "themes.xml"), join(detectorRes, "AndroidManifest.xml"));
+    // res/values는 색을 두는 colors*.xml만 빼고 모두 봅니다(styles·themes 등).
+    for (const f of readdirSync(join(detectorRes, "res", "values"))) if (!/^colors.*\.xml$/.test(f)) files.push(join(detectorRes, "res", "values", f));
+    files.push(join(detectorRes, "AndroidManifest.xml"));
     const offenders = files.filter((f) => /\.(kt|xml)$/.test(f) && hex.test(readFileSync(f, "utf8")));
     expect(offenders).toEqual([]);
   });
