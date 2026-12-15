@@ -58,7 +58,14 @@ import {
 import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
 import { AgencyListItem, AgencyOption } from "./agencies/index.js";
-import { DetectionSettingsResponse, LlmModelSettingsResponse, LlmModelTaskSetting, LlmModelUpdateRequest } from "./settings/index.js";
+import {
+  DetectionSettingsResponse,
+  FallSensitivityResponse,
+  FallSensitivityUpdateRequest,
+  LlmModelSettingsResponse,
+  LlmModelTaskSetting,
+  LlmModelUpdateRequest,
+} from "./settings/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
@@ -184,6 +191,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "llm-model-settings-response": LlmModelSettingsResponse,
   "llm-model-task-setting": LlmModelTaskSetting,
   "llm-model-update-request": LlmModelUpdateRequest,
+  "fall-sensitivity-response": FallSensitivityResponse,
+  "fall-sensitivity-update-request": FallSensitivityUpdateRequest,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

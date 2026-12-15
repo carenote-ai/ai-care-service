@@ -36,6 +36,10 @@ describe("명세 1장 9와 오류 코드 목록이 같다", () => {
     expect(RetryAfterDetails.safeParse({ retryAfterSec: 1.5 }).success).toBe(false);
   });
 
+  it("FALL_SENSITIVITY_NOT_ALLOWED는 400이다 (부록 B 327번)", () => {
+    expect(ERRORS.FALL_SENSITIVITY_NOT_ALLOWED.httpStatus).toBe(400);
+  });
+
   it("LLM_MODEL_NOT_ALLOWED는 400이다 (부록 B 287번)", () => {
     expect(ERRORS.LLM_MODEL_NOT_ALLOWED.httpStatus).toBe(400);
   });
