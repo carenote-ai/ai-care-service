@@ -156,6 +156,13 @@ const commonShape = {
     fallback_save_timeout_sec: posInt,
     fallback_alert_interval_min: posInt,
   }),
+  /** 기기 보안 이벤트 몰림 알림 `DEVICE_SECURITY_EVENT_BURST`(02 F-OPS-05, 03 F-NTF-05, 부록 B 337번). 보안 확인 12/9(#308 S6 나), 키 이름은 `[제안]` */
+  security: z.strictObject({
+    /** 같은 기기의 보안 이벤트를 세는 시간(분) */
+    device_event_burst_window_min: posInt,
+    /** 그 시간 안에 이 횟수 이상이면 알림. 1이면 보안 이벤트마다 알리게 되어 2부터 받습니다. */
+    device_event_burst_count: z.number().int().min(2),
+  }),
   incident: z.strictObject({
     merge_window_sec: posInt,
     live_link_ttl_min: posInt,
@@ -309,6 +316,7 @@ export const configSchema = z
     alert: z.strictObject({ ...alertShape, ...alertProfileShape }),
     outbox: commonShape.outbox,
     audit: commonShape.audit,
+    security: commonShape.security,
     incident: commonShape.incident,
     device: commonShape.device,
     realtime: commonShape.realtime,

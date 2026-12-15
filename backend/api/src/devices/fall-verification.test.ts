@@ -156,6 +156,16 @@ describe("서버 최종 확인 결과", () => {
     });
   });
 
+  it("MISMATCH이고 기록의 설정 버전이 서버 현재 버전과 다르면 사유에 CONFIG_STALE을 더한다. OK이거나 같은 버전이면 더하지 않는다 (#406)", () => {
+    const bad = { score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } };
+    expect(verifyFallEvent(event(bad), resolver, "v-new")).toMatchObject({ verification: "MISMATCH", reasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"] });
+    expect(verifyFallEvent(event(bad), resolver, "v-current").reasons).toEqual(["SCORE_BELOW_THRESHOLD"]);
+    // 옛 버전으로 계산해 OK인 기록은 표시하지 않음(범위 밖), 서버 버전을 모르면(null) 견주지 않음
+    expect(verifyFallEvent(event(), resolver, "v-new")).toMatchObject({ verification: "OK", reasons: [] });
+    expect(verifyFallEvent(event(bad), resolver, null).reasons).toEqual(["SCORE_BELOW_THRESHOLD"]);
+    expect(verifyFallEvent(event({ configVersion: "v-unknown" }), () => null, "v-new").reasons).toEqual(["CONFIG_VERSION_UNKNOWN", "CONFIG_STALE"]);
+  });
+
   it("중간발표 대체: 설정 버전 보관(#95)이 없는 동안은 어떤 버전이든 지금 설정 값으로 계산한다", () => {
     expect(resolver("anything")).toBe(fall);
   });
