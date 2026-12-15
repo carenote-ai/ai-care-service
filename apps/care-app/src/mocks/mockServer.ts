@@ -391,7 +391,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return { token, expiresAt: new Date(expiresAt).toISOString() };
   }
 
-  /** 갱신 토큰은 쓸 때마다 유효기간만 다시 잡고 값은 바꾸지 않습니다(F-AUTH-04). */
+  /** 갱신 토큰의 유효기간을 지금에서 다시 잡습니다(F-AUTH-04). 값은 갱신할 때마다 `refresh`가 바꿉니다. */
   function slideRefresh(token: string, record: RefreshRecord) {
     record.expiresAt = now().getTime() + options.refreshTokenTtlSec * 1000;
     queueMicrotask(persist);
@@ -458,9 +458,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const record = token ? refreshTokens.get(token) : undefined;
     // 새로 고친 뒤 mock 서버가 다시 만들어지면 그 전에 가입한 계정은 없습니다.
     if (!token || !record || record.expiresAt <= now().getTime() || !accounts[record.accountIndex]) return fail("AUTH_TOKEN_INVALID");
-    const refreshTokenExpiresAt = slideRefresh(token, record);
+    // 갱신할 때마다 새 값으로 바꾸고 직전 값은 지웁니다(부록 B 335번). 유예 시간·세션 묶음 폐기는 실제 서버만 합니다.
+    const next = `mock-refresh-${++seq}`;
+    refreshTokens.delete(token);
+    refreshTokens.set(next, record);
+    const refreshTokenExpiresAt = slideRefresh(next, record);
+    if (!body?.refreshToken) cookieJar.set(next);
     const access = issueAccessToken(record.accountIndex);
-    return ok({ accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshTokenExpiresAt });
+    return ok({ accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshToken: body?.refreshToken ? next : null, refreshTokenExpiresAt });
   }
 
   async function logout(req: Request): Promise<Response> {

@@ -36,7 +36,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions", "202612151600_fall_sensitivity_settings"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions", "202612151600_fall_sensitivity_settings", "202612151700_refresh_token_rotation"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
@@ -396,6 +396,53 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         expect(await pgErrorCode(other.pool.query("INSERT INTO fall_sensitivity_settings (preset, updated_by) VALUES ('high', gen_random_uuid())"))).toBe("23503");
         expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
         expect(await tablesNow()).toEqual(before);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+
+    it("갱신 토큰 교체 마이그레이션(#640)은 기존 행마다 새 세션 묶음과 만든 시각을 로그인 시각으로 채우고 수정 시각은 그대로 두며, 되돌리면 칸과 색인만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612151700_refresh_token_rotation";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const user = await other.pool.query<{ id: string }>(
+          "INSERT INTO users (login_id, password_hash, name, phone_enc, role, status, terms_version, terms_agreed_at) VALUES ('rotation-user', 'x', '가상', 'x', 'CARE_WORKER', 'ACTIVE', 'v1', now()) RETURNING id",
+        );
+        const userId = user.rows[0]!.id;
+        for (const [hash, created] of [["h1", "2026-12-01T09:00:00+09:00"], ["h2", "2026-12-10T09:00:00+09:00"]]) {
+          await other.pool.query("INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at, updated_at) VALUES ($1, $2, now() + interval '1 day', $3, $3)", [userId, hash, created]);
+        }
+        const columns = async () =>
+          (await other.pool.query<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'refresh_tokens' ORDER BY column_name")).rows.map((r) => r.column_name);
+        const indexes = async () =>
+          (await other.pool.query<{ indexname: string }>("SELECT indexname FROM pg_indexes WHERE tablename = 'refresh_tokens' AND indexname LIKE '%_idx' ORDER BY indexname")).rows.map((r) => r.indexname);
+        const before = await columns();
+        expect(await indexes()).toEqual([]);
+
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await columns()).toEqual([...before, "rotated_at", "session_id", "session_started_at"].sort());
+        expect(await indexes()).toEqual(["refresh_tokens_session_id_idx", "refresh_tokens_token_hash_idx"]);
+        const rows = (
+          await other.pool.query<{ session_id: string; same_start: boolean; same_updated: boolean; rotated_at: Date | null }>(
+            "SELECT session_id, session_started_at = created_at AS same_start, updated_at = created_at AS same_updated, rotated_at FROM refresh_tokens ORDER BY token_hash",
+          )
+        ).rows;
+        expect(rows).toHaveLength(2);
+        expect(rows[0]!.session_id).not.toBe(rows[1]!.session_id);
+        expect(rows.every((r) => r.same_start && r.same_updated && r.rotated_at === null)).toBe(true);
+        // 새 행은 기본값으로 새 묶음과 지금 시각을 받습니다(로그인).
+        const inserted = await other.pool.query<{ fresh: boolean }>(
+          "INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, 'h3', now() + interval '1 day') RETURNING session_started_at > now() - interval '1 minute' AS fresh",
+          [userId],
+        );
+        expect(inserted.rows[0]!.fresh).toBe(true);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await columns()).toEqual(before);
+        expect(await indexes()).toEqual([]);
+        expect((await other.pool.query("SELECT 1 FROM refresh_tokens")).rowCount).toBe(3);
       } finally {
         await other.drop();
       }

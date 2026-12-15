@@ -340,14 +340,18 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     expect(errorCode(badOrigin)).toBe("AUTH_TOKEN_INVALID");
   });
 
-  it("헤더와 Origin이 맞는 쿠키 요청은 갱신되고, 쿠키 유효기간도 다시 내보낸다", async () => {
+  it("헤더와 Origin이 맞는 쿠키 요청은 갱신되고, 새 갱신 토큰은 쿠키로만 준다", async () => {
     const user = await createUser();
     const { setCookie } = await loginOk(user.loginId, { tokenDelivery: "COOKIE" });
     const res = await app.inject({ method: "POST", url: "/api/v1/auth/tokens", headers: { cookie: cookieOf(setCookie), ...webHeaders } });
     expect(res.statusCode).toBe(200);
     expect(TokenRefreshResponse.safeParse(res.json().data).success).toBe(true);
     expect(Object.keys(res.json().data).sort()).toEqual(["accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt"]);
-    expect(res.headers["set-cookie"]).toContain(cookieOf(setCookie));
+    expect(res.json().data.refreshToken).toBeNull();
+    const next = cookieOf(res.headers["set-cookie"] as string);
+    expect(next).toMatch(/^refresh_token=[A-Za-z0-9_-]{43}$/);
+    expect(next).not.toBe(cookieOf(setCookie));
+    expect(JSON.stringify(res.json())).not.toContain(next.split("=")[1]!);
   });
 
   it("쿠키 방식 로그아웃도 고정 헤더를 검사하고, 맞으면 갱신 토큰을 폐기하고 쿠키를 지운다", async () => {
@@ -406,24 +410,25 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
 
   // ── 완료 조건 5: 갱신 토큰 유효기간 ────────────────────────────────────
 
-  it("담당자의 갱신 토큰을 쓰면 유효기간이 다시 auth.refresh_token_ttl_day일로 잡히고, 갱신 토큰 값은 그대로다", async () => {
+  it("담당자의 갱신 토큰을 쓰면 새 갱신 토큰의 유효기간이 다시 auth.refresh_token_ttl_day일로 잡힌다(로그인 시각에서 auth.session_max_day일 안)", async () => {
     const user = await createUser();
     const { body } = await loginOk(user.loginId);
     const token = body.data.refreshToken as string;
-    expect(within((await refreshExpiry(token)).getTime(), Date.now() + auth.refresh_token_ttl_day * DAY_MS)).toBe(true);
+    expect(within((await refreshExpiry(token)).getTime(), Date.now() + Math.min(auth.refresh_token_ttl_day, auth.session_max_day) * DAY_MS)).toBe(true);
 
     // 만료가 가까워진 상태를 만들고 쓴다
     await db.update(refreshTokens).set({ expiresAt: new Date(Date.now() + DAY_MS) }).where(eq(refreshTokens.tokenHash, hashRefreshToken(token)));
     const res = await refreshWithBody(token);
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
-    expect(data.refreshToken).toBeNull();
-    expect(within(new Date(data.refreshTokenExpiresAt).getTime(), Date.now() + auth.refresh_token_ttl_day * DAY_MS)).toBe(true);
-    expect(within((await refreshExpiry(token)).getTime(), Date.now() + auth.refresh_token_ttl_day * DAY_MS)).toBe(true);
+    expect(typeof data.refreshToken).toBe("string");
+    const expected = Date.now() + Math.min(auth.refresh_token_ttl_day, auth.session_max_day) * DAY_MS;
+    expect(within(new Date(data.refreshTokenExpiresAt).getTime(), expected)).toBe(true);
+    expect(within((await refreshExpiry(data.refreshToken)).getTime(), expected)).toBe(true);
     const rows = await db.select().from(refreshTokens).where(eq(refreshTokens.userId, user.id));
-    expect(rows).toHaveLength(1);
-    // 같은 갱신 토큰을 다시 써도 된다
-    expect((await refreshWithBody(token)).statusCode).toBe(200);
+    expect(rows).toHaveLength(2);
+    // 새 갱신 토큰으로 다시 갱신된다
+    expect((await refreshWithBody(data.refreshToken)).statusCode).toBe(200);
   });
 
   it("관리자의 갱신 토큰은 auth.admin_refresh_token_ttl_day일로 잡힌다", async () => {
@@ -447,6 +452,184 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     expect(res.statusCode).toBe(401);
     expect(errorCode(res)).toBe("AUTH_TOKEN_INVALID");
     expect((await refreshExpiry(body.data.refreshToken)).getTime()).toBe(past.getTime());
+  });
+
+  // ── #640 갱신 토큰 교체·재사용 폐기·최장 세션 (F-AUTH-04 3번, 부록 B 335번) ──────────
+
+  /** 이 토큰의 행 */
+  async function tokenRow(token: string) {
+    const [row] = await db.select().from(refreshTokens).where(eq(refreshTokens.tokenHash, hashRefreshToken(token)));
+    if (!row) throw new Error("갱신 토큰 행이 없습니다");
+    return row;
+  }
+  /** 이 세션 묶음의 행들 */
+  const sessionRows = (sessionId: string) => db.select().from(refreshTokens).where(eq(refreshTokens.sessionId, sessionId));
+  /** 바뀐 시각을 유예 시간보다 `extraSec`초 더 앞으로 옮깁니다(시간이 지난 상태를 만듦). */
+  const ageRotation = (token: string, extraSec: number) =>
+    db
+      .update(refreshTokens)
+      .set({ rotatedAt: new Date(Date.now() - (auth.refresh_reuse_grace_sec + extraSec) * 1000) })
+      .where(eq(refreshTokens.tokenHash, hashRefreshToken(token)));
+  async function rotateOk(token: string): Promise<string> {
+    const res = await refreshWithBody(token);
+    expect(res.statusCode).toBe(200);
+    const next = res.json().data.refreshToken as string;
+    expect(typeof next).toBe("string");
+    return next;
+  }
+
+  it("갱신하면 새 갱신 토큰이 오고, 새 값은 직전 값의 세션 묶음과 로그인 시각을 이어받는다", async () => {
+    const user = await createUser();
+    const { body } = await loginOk(user.loginId);
+    const first = body.data.refreshToken;
+    const second = await rotateOk(first);
+    expect(second).not.toBe(first);
+    const [a, b] = [await tokenRow(first), await tokenRow(second)];
+    expect(b.sessionId).toBe(a.sessionId);
+    expect(b.sessionStartedAt.getTime()).toBe(a.sessionStartedAt.getTime());
+    expect(a.rotatedAt).not.toBeNull();
+    expect(a.revokedAt).toBeNull();
+    expect(b.rotatedAt).toBeNull();
+    expect(await rotateOk(second)).not.toBe(second);
+  });
+
+  it("직전 값은 유예 시간이 지나면 쓸 수 없다: 다시 오면 그 묶음의 토큰이 모두 폐기되고 401 AUTH_TOKEN_INVALID이다", async () => {
+    const user = await createUser();
+    const { body } = await loginOk(user.loginId);
+    const first = body.data.refreshToken;
+    const second = await rotateOk(first);
+    await ageRotation(first, 1);
+
+    const reused = await refreshWithBody(first);
+    expect(reused.statusCode).toBe(401);
+    expect(errorCode(reused)).toBe("AUTH_TOKEN_INVALID");
+    const rows = await sessionRows((await tokenRow(first)).sessionId);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.revokedAt !== null)).toBe(true);
+    // 새 값도 폐기됐다
+    expect((await refreshWithBody(second)).statusCode).toBe(401);
+  });
+
+  it("직전 값보다 오래된 값이 와도 그 묶음 전부가 폐기된다", async () => {
+    const user = await createUser();
+    const { body } = await loginOk(user.loginId);
+    const first = body.data.refreshToken;
+    const second = await rotateOk(first);
+    const third = await rotateOk(second);
+    await ageRotation(first, 60);
+    expect((await refreshWithBody(first)).statusCode).toBe(401);
+    expect((await refreshWithBody(third)).statusCode).toBe(401);
+    expect((await sessionRows((await tokenRow(first)).sessionId)).every((r) => r.revokedAt !== null)).toBe(true);
+  });
+
+  it("유예 시간 안에 직전 값이 다시 오면(응답 유실 뒤 재시도) 묶음을 폐기하지 않고, 새 접근 토큰만 주며 새 갱신 토큰은 만들지 않는다", async () => {
+    const user = await createUser();
+    const { body } = await loginOk(user.loginId);
+    const first = body.data.refreshToken;
+    const second = await rotateOk(first);
+
+    const retry = await refreshWithBody(first);
+    expect(retry.statusCode).toBe(200);
+    const data = retry.json().data;
+    expect(TokenRefreshResponse.safeParse(data).success).toBe(true);
+    expect(data.refreshToken).toBeNull();
+    expect(verifyAccessToken(data.accessToken, { secret: SECRET })).toMatchObject({ ok: true, claims: { userId: user.id } });
+    expect(data.refreshTokenExpiresAt).toBe((await tokenRow(second)).expiresAt.toISOString());
+    const rows = await sessionRows((await tokenRow(first)).sessionId);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.revokedAt === null)).toBe(true);
+    expect(await rotateOk(second)).toBeTruthy();
+  });
+
+  it("쿠키 방식의 유예 시간 안 재시도는 쿠키를 내보내지 않는다(이긴 요청이 내보낸 새 쿠키가 남음)", async () => {
+    const user = await createUser();
+    const { setCookie } = await loginOk(user.loginId, { tokenDelivery: "COOKIE" });
+    const call = () => app.inject({ method: "POST", url: "/api/v1/auth/tokens", headers: { cookie: cookieOf(setCookie), ...webHeaders } });
+    const first = await call();
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["set-cookie"]).toBeDefined();
+    const retry = await call();
+    expect(retry.statusCode).toBe(200);
+    expect(retry.headers["set-cookie"]).toBeUndefined();
+    expect(retry.json().data.refreshToken).toBeNull();
+  });
+
+  it("같은 토큰으로 동시에 두 번 갱신해도 교체는 한 번만 일어나고, 묶음이 폐기되지 않는다", async () => {
+    const user = await createUser();
+    const { body } = await loginOk(user.loginId);
+    const first = body.data.refreshToken;
+    const results = await Promise.all([refreshWithBody(first), refreshWithBody(first)]);
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200]);
+    const issued = results.map((r) => r.json().data.refreshToken as string | null).filter((t): t is string => t !== null);
+    expect(issued).toHaveLength(1);
+    const rows = await sessionRows((await tokenRow(first)).sessionId);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((r) => r.rotatedAt === null)).toHaveLength(1);
+    expect(rows.every((r) => r.revokedAt === null)).toBe(true);
+    expect(await rotateOk(issued[0]!)).toBeTruthy();
+  });
+
+  it("로그인한 지 auth.session_max_day일이 지나면 갱신해도 401이고, 갱신으로 그 시각을 넘겨 연장하지 않는다", async () => {
+    const user = await createUser();
+    const { body } = await loginOk(user.loginId);
+    const token = body.data.refreshToken;
+    // 로그인 시각을 하루만 남게 옮긴다: 새 토큰의 유효기간은 남은 하루를 넘지 않는다
+    const startedAt = new Date(Date.now() - (auth.session_max_day - 1) * DAY_MS);
+    await db.update(refreshTokens).set({ sessionStartedAt: startedAt }).where(eq(refreshTokens.tokenHash, hashRefreshToken(token)));
+    const res = await refreshWithBody(token);
+    expect(res.statusCode).toBe(200);
+    const next = res.json().data.refreshToken as string;
+    const cap = startedAt.getTime() + auth.session_max_day * DAY_MS;
+    expect(within(new Date(res.json().data.refreshTokenExpiresAt).getTime(), cap, 1000)).toBe(true);
+    expect(within((await refreshExpiry(next)).getTime(), cap, 1000)).toBe(true);
+
+    // 최장 세션을 넘긴 상태(유효기간은 아직 남음)
+    await db
+      .update(refreshTokens)
+      .set({ sessionStartedAt: new Date(Date.now() - auth.session_max_day * DAY_MS - 60_000), expiresAt: new Date(Date.now() + DAY_MS) })
+      .where(eq(refreshTokens.tokenHash, hashRefreshToken(next)));
+    const over = await refreshWithBody(next);
+    expect(over.statusCode).toBe(401);
+    expect(errorCode(over)).toBe("AUTH_TOKEN_INVALID");
+  });
+
+  it("로그아웃은 그 묶음만 폐기하고(바뀐 직전 값으로 불러도), 같은 사용자의 다른 기기 묶음은 남는다", async () => {
+    const user = await createUser();
+    const a = await loginOk(user.loginId);
+    const b = await loginOk(user.loginId);
+    const aNext = await rotateOk(a.body.data.refreshToken);
+    const out = await app.inject({ method: "DELETE", url: "/api/v1/auth/sessions/current", headers: bearer(a.body.data.accessToken), payload: { refreshToken: aNext } });
+    expect(out.statusCode).toBe(204);
+    const aRows = await sessionRows((await tokenRow(aNext)).sessionId);
+    expect(aRows).toHaveLength(2);
+    expect(aRows.every((r) => r.revokedAt !== null)).toBe(true);
+    expect((await refreshWithBody(aNext)).statusCode).toBe(401);
+    expect(await rotateOk(b.body.data.refreshToken)).toBeTruthy();
+  });
+
+  it("다른 기기(다른 묶음)는 재사용 폐기의 영향을 받지 않는다", async () => {
+    const user = await createUser();
+    const a = await loginOk(user.loginId);
+    const b = await loginOk(user.loginId);
+    const first = a.body.data.refreshToken;
+    await rotateOk(first);
+    await ageRotation(first, 1);
+    expect((await refreshWithBody(first)).statusCode).toBe(401);
+    expect(await rotateOk(b.body.data.refreshToken)).toBeTruthy();
+  });
+
+  it("비밀번호 변경·정지 때 부르는 revokeUserRefreshTokens는 그 사용자의 모든 묶음을(바뀐 행까지) 폐기하고 다른 사용자는 그대로다", async () => {
+    const user = await createUser();
+    const other = await createUser();
+    const a = await loginOk(user.loginId);
+    const b = await loginOk(user.loginId);
+    const o = await loginOk(other.loginId);
+    const aNext = await rotateOk(a.body.data.refreshToken);
+    await expect(revokeUserRefreshTokens(db, user.id)).resolves.toBe(3);
+    for (const token of [a.body.data.refreshToken, aNext, b.body.data.refreshToken]) {
+      expect((await refreshWithBody(token)).statusCode).toBe(401);
+    }
+    expect(await rotateOk(o.body.data.refreshToken)).toBeTruthy();
   });
 
   // ── 완료 조건 6: 로그인 잠금, 정지 ─────────────────────────────────────
