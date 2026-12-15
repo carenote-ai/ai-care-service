@@ -185,7 +185,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
 
   /**
    * 보안 이벤트 = 감사 로그 한 줄(G-112). `actor_type` `DEVICE`, `detail.securityEvent = true`.
-   * `detail`에 앱 버전·설정 버전을 함께 넣습니다(보안 확인 12/9 #308 S6 나, 부록 B 334번). 설정 버전은 기록에 실린 값입니다.
+   * `detail`에 앱 버전·설정 버전을 함께 넣습니다(보안 확인 12/9 #308 S6 나, 부록 B 337번). 설정 버전은 기록에 실린 값입니다.
    */
   function securityEvent(
     deviceId: string,

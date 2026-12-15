@@ -66,6 +66,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   const resolve: FallConfigResolver = (v) => versions.get(v) ?? null;
   /** 서버 현재 설정 버전(#406 `CONFIG_STALE`). null이면 견주지 않습니다(이 기능 전의 시험과 같음). */
   let currentVersion: string | null = null;
+  /** 서버는 요청 때 DB에서 버전을 읽습니다(#673). 기본은 `currentVersion`을 그대로 돌려줍니다. */
+  let readCurrentVersion: () => string | null | Promise<string | null> = () => currentVersion;
 
   beforeAll(async () => {
     dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
@@ -93,7 +95,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         outbox,
         config,
         resolveFallConfig: resolve,
-        currentConfigVersion: () => currentVersion,
+        currentConfigVersion: () => readCurrentVersion(),
         verifyDeviceToken: (await import("./device-token.js")).createDeviceTokenVerifier(SECRET),
         sendOpsAlert: async (input) => {
           opsAlerts.push(input);
@@ -129,6 +131,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   beforeEach(() => {
     versions = new Map([["v-current", fall]]);
     currentVersion = null;
+    readCurrentVersion = () => currentVersion;
     sent.length = 0;
     opsAlerts.length = 0;
     logLines.length = 0;
@@ -952,6 +955,26 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       await post(unknown.deviceA, fallEvent({ configVersion: "v-unknown" }));
       const [unknownAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, unknown.deviceA.id)));
       expect(unknownAudit!.detail).toMatchObject({ reasons: ["CONFIG_VERSION_UNKNOWN", "CONFIG_STALE"] });
+    });
+
+    it("서버 현재 설정 버전을 요청 때 비동기로 읽어 견주고, 읽지 못하면 CONFIG_STALE만 빼고 낙상 접수는 그대로 한다", async () => {
+      const bad = { score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } };
+      versions.set("v-new", fall);
+      readCurrentVersion = async () => "v-new";
+      const stale = await world();
+      expect((await post(stale.deviceA, fallEvent({ ...bad, configVersion: "v-current" }))).statusCode).toBe(201);
+      const [staleAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, stale.deviceA.id)));
+      expect(staleAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"] });
+
+      readCurrentVersion = async () => {
+        throw new Error("db down");
+      };
+      const failed = await world();
+      expect((await post(failed.deviceA, fallEvent({ ...bad, configVersion: "v-current" }))).statusCode).toBe(201);
+      expect((await incidentsOf(failed.recipientId))[0]).toMatchObject({ verification: "MISMATCH" });
+      const [failedAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, failed.deviceA.id)));
+      expect(failedAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD"] });
+      expect(logLines.some((line) => line.includes("서버 현재 설정 버전을 읽지 못함"))).toBe(true);
     });
 
     it("전화번호 모양의 설정 버전이 와도 감사 로그 저장이 막히지 않고 버전 칸만 null이다", async () => {

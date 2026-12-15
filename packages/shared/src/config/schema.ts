@@ -156,7 +156,7 @@ const commonShape = {
     fallback_save_timeout_sec: posInt,
     fallback_alert_interval_min: posInt,
   }),
-  /** 기기 보안 이벤트 몰림 알림 `DEVICE_SECURITY_EVENT_BURST`(02 F-OPS-05, 03 F-NTF-05, 부록 B 334번). 보안 확인 12/9(#308 S6 나), 키 이름은 `[제안]` */
+  /** 기기 보안 이벤트 몰림 알림 `DEVICE_SECURITY_EVENT_BURST`(02 F-OPS-05, 03 F-NTF-05, 부록 B 337번). 보안 확인 12/9(#308 S6 나), 키 이름은 `[제안]` */
   security: z.strictObject({
     /** 같은 기기의 보안 이벤트를 세는 시간(분) */
     device_event_burst_window_min: posInt,
