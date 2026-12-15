@@ -13,6 +13,7 @@ import { notificationRoutes, type NotificationRoutesDeps } from "./notifications
 import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js";
 import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
+import { guardianRoutes, type GuardianRoutesDeps } from "./guardians/guardians.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
 import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
@@ -35,12 +36,14 @@ export interface BuildAppOptions {
   deviceConfig?: DeviceConfigDeps;
   /** 로그인·토큰·`GET /users/me`(#82)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   auth?: AuthDeps;
-  /** 담당자 가입 신청·승인·반려·재신청(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
+  /** 담당자 가입 신청·승인·반려·재신청(#86)과 보호자 초대 코드 가입(#119). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   signup?: SignupRoutesDeps;
   /** 기관 목록 `GET /agencies`(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   agencies?: AgencyRoutesDeps;
   /** 대상자·담당자 배정(#90)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   recipients?: RecipientRoutesDeps;
+  /** 보호자 초대 코드·연결(#119). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 보호자 가입은 `signup`이 엽니다. */
+  guardians?: GuardianRoutesDeps;
   /** 사건 목록·상세·좌표·열람 연장(#130). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   incidents?: IncidentRoutesDeps;
   /** 조치 기록(#108). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -126,6 +129,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.recipients) {
         await v1.register(recipientRoutes(options.recipients));
+      }
+      if (options.guardians) {
+        await v1.register(guardianRoutes(options.guardians));
       }
       if (options.incidents) {
         await v1.register(incidentRoutes(options.incidents));

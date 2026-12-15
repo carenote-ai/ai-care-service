@@ -8,7 +8,7 @@ import { pickActiveIncident, type OpenIncidentFact } from "./dashboard.rules.js"
 import * as repo from "./recipients.repository.js";
 
 // 보호자 범위 `GET /recipients` (보호자 홈 `GD-010`, F-MON-03, 이슈 #146 중간발표 범위).
-// 연결 확인은 `guardians`(연결 중인 행)를 읽는 조회 하나로 합니다. #119가 연결 확인 함수를 만들면 그 함수로 바꿉니다.
+// 연결 확인은 `guardians`(연결 중인 행)를 읽는 조회 하나로 합니다. 연결을 끊으면(#119) 다음 조회부터 빠집니다.
 // 응답 필드는 허용 목록으로 하나씩 고릅니다(점수·감지 근거·기기 상태·주소·생년월일·비상연락망·담당자 전화번호는 읽지도 않습니다).
 
 export interface GuardianListDeps {
