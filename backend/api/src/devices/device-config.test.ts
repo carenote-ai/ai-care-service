@@ -32,6 +32,9 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(data.detection.device.configPollMin).toBe(operation.config.device.config_poll_min);
     expect(data.detection.fall.scoreThreshold).toBe(operation.config.fall.score_threshold);
     expect(data.detection.alert.stillConfirmSec).toBe(operation.config.alert.still_confirm_sec);
+    // 감지 앱의 발열 대응·카메라 실패 판단 기준(02 F-DEV-04, #118)
+    expect(data.detection.device.highTempC).toBe(operation.config.device.high_temp_c);
+    expect(data.detection.device.cameraFailMin).toBe(operation.config.device.camera_fail_min);
     expect(data.device).toEqual({ location: "LIVING_ROOM", label: "거실", floorLineY: 0.82, isDemoModeAllowed: false });
     expect(data.recipient).toEqual({ sleepStart: "22:00", sleepEnd: "06:00", isLiveVideoConsented: true });
   });
