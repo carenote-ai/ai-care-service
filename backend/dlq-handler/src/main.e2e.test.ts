@@ -19,7 +19,10 @@ import { createEnvelope, startOutboxRuntime, type OutboxRuntime } from "@ai-care
 const DLQ_HANDLER_DIR = fileURLToPath(new URL("..", import.meta.url));
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const START_TIMEOUT_MS = 20_000;
-// 자식 프로세스를 여러 번 띄우는 시험용. Windows는 node·tsx 기동이 느려 vitest 기본(5초)을 넘길 수 있다.
+// 이 파일의 시험은 모두 자식 프로세스(`node --import tsx src/main.ts`)를 띄우므로 파일 전체에 이 제한시간을 씁니다(#637).
+// 기동은 CPU를 쓰는 일(tsx 변환, 모듈 읽기)이라 혼자 돌면 1초 안이지만, `pnpm verify`처럼 turbo가 여러 패키지 시험을 함께 돌려
+// CPU가 모자라면 5초를 넘깁니다(PR CI에서 DB 시험 2건이 5초에 끊김). Windows는 node·tsx 기동이 더 느립니다.
+// vitest 기본(5초)은 위 `START_TIMEOUT_MS`(기다림 상한 20초)보다 짧습니다.
 const SPAWN_TEST_TIMEOUT_MS = 60_000;
 const UNREACHABLE_DB_URL = "postgres://nobody:nothing@127.0.0.1:9/none";
 
@@ -154,7 +157,7 @@ async function healthStatus(port: number): Promise<number | undefined> {
   }
 }
 
-describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", () => {
+describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", { timeout: SPAWN_TEST_TIMEOUT_MS }, () => {
   let sqs: FakeQueueServer;
   let handler: RunningHandler | undefined;
   const emergencyUrl = () => `${sqs.endpoint}/000000000000/ai-care-emergency`;
@@ -190,7 +193,7 @@ describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", () => {
       expectGracefulExit(await running.stop());
       handler = undefined;
     }
-  }, SPAWN_TEST_TIMEOUT_MS);
+  });
 
   describe.skipIf(!TEST_DB_URL)("아웃박스 재발송(임시 DB)", () => {
     const logger = createLogger({ service: "test", write: () => undefined });
