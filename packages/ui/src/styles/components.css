@@ -712,16 +712,12 @@ textarea.krds-input.cn-textarea {
   white-space: normal;
   word-break: keep-all;
 }
-/* 탭 글자와 내용 영역: 마우스로 눌렀을 때 생기는 초점 테두리를 없앱니다. 탭은 아래 줄 색으로 선택이 보이고,
- * 내용 영역은 키보드로 들어올 때(:focus-visible)만 테두리를 남깁니다. */
-.cn-tabs .btn-tab,
-.cn-tabs .btn-tab:focus,
-.cn-tabs .btn-tab:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
+/* 탭 글자와 내용 영역: 마우스로 눌렀을 때 생기는 초점 테두리만 없앱니다. 키보드로 들어올 때(:focus-visible)는
+ * 테두리를 남겨 초점 위치가 보이게 합니다(WCAG 2.4.7). */
+.cn-tabs .btn-tab:focus:not(:focus-visible),
 .cn-tabs .tab-conts:focus:not(:focus-visible) {
   outline: none;
+  box-shadow: none;
 }
 /* 체크 상자(`Checkbox`) 글이 길면 줄을 바꿉니다. */
 .cn-check .krds-form-check label {
