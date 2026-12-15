@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">돌봄 감지</string>
+    <!-- app_name("돌봄 감지 <versionName>")은 app/build.gradle.kts의 resValue가 만듭니다(이슈 #651). -->
 
     <!-- 상태 표시줄 -->
     <string name="channel_running_name">돌봄 진행 중</string>

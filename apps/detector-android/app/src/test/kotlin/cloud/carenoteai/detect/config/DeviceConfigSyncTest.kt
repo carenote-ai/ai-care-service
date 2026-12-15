@@ -2,9 +2,16 @@ package cloud.carenoteai.detect.config
 
 import cloud.carenoteai.detect.api.ConfigFetchResult
 import cloud.carenoteai.detect.api.DeviceConfigApi
+import cloud.carenoteai.detect.api.ShadowModelFetchResult
 import cloud.carenoteai.detect.outbox.EventScheduler
+import cloud.carenoteai.detect.shadow.ShadowModelStore
+import cloud.carenoteai.detect.shadow.ShadowModelSync
+import cloud.carenoteai.detect.shadow.ShadowModelSyncOutcome
+import cloud.carenoteai.detect.shadow.sha256Hex
 import cloud.carenoteai.detect.storage.DeviceCredentials
+import java.nio.file.Files
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +118,68 @@ class DeviceConfigSyncTest {
     fun `등록 정보가 없으면 부르지 않는다`() {
         sync(credentials = null).start()
         assertEquals(0, calls.size)
+        assertTrue(!scheduler.hasScheduled())
+    }
+
+    // ── 섀도 모델 맞추기(이슈 #651) ──
+    private val modelBytes = "model".toByteArray()
+    private val modelSha = sha256Hex(modelBytes)
+    private val shadowOutcomes = mutableListOf<ShadowModelSyncOutcome>()
+    private val shadowListener = object : DeviceConfigSync.Listener {
+        override fun onSettings(settings: DeviceSettings) = listener.onSettings(settings)
+
+        override fun onTokenRevoked() = listener.onTokenRevoked()
+
+        override fun onShadowModel(outcome: ShadowModelSyncOutcome) {
+            shadowOutcomes += outcome
+        }
+    }
+
+    private fun withModel(version: String, sha: String?) =
+        ConfigFetchResult.Received(responseText(version) { it.getJSONObject("detection").getJSONObject("shadow").put("modelSha256", sha ?: JSONObject.NULL) })
+
+    private fun syncWithShadow(store: ShadowModelStore, reply: () -> ShadowModelFetchResult) =
+        DeviceConfigSync(
+            repository, { calls += it; replies.removeFirst() }, { creds }, scheduler, shadowListener,
+            ShadowModelSync(store, { reply() }, { _, target -> target.writeBytes(modelBytes) }),
+        )
+
+    @Test
+    fun `새 설정의 모델 해시가 다르면 설정을 먼저 적용한 뒤 모델을 받는다`() {
+        val store = ShadowModelStore(Files.createTempDirectory("sync-shadow").toFile())
+        replies += withModel("aaaaaaaaaaaa", modelSha)
+        replies += withModel("aaaaaaaaaaaa", modelSha)
+        var fetches = 0
+        val sync = syncWithShadow(store) { fetches++; ShadowModelFetchResult.Received("https://example.invalid/m", modelSha) }
+        sync.start()
+        assertEquals(listOf("aaaaaaaaaaaa"), applied)
+        assertEquals(modelSha.take(12), store.version())
+        scheduler.runNext()
+        // 해시가 같으면 다시 받지 않습니다.
+        assertEquals(1, fetches)
+        assertEquals(
+            listOf(ShadowModelSyncOutcome.INSTALLED, ShadowModelSyncOutcome.UP_TO_DATE),
+            shadowOutcomes,
+        )
+    }
+
+    @Test
+    fun `모델 받기가 실패해도 설정은 적용되고 다음 주기도 그대로다`() {
+        val store = ShadowModelStore(Files.createTempDirectory("sync-shadow").toFile())
+        replies += withModel("aaaaaaaaaaaa", modelSha)
+        syncWithShadow(store) { throw IllegalStateException("예상 밖 오류") }.start()
+        assertEquals(listOf("aaaaaaaaaaaa"), applied)
+        assertEquals(listOf(TimeUnit.MINUTES.toMillis(60)), scheduler.delays)
+        assertEquals(listOf(ShadowModelSyncOutcome.FAILED), shadowOutcomes)
+        assertEquals(null, store.version())
+    }
+
+    @Test
+    fun `모델 받기 API가 폐기된 토큰이라 답하면 멈추고 폐기를 알린다`() {
+        val store = ShadowModelStore(Files.createTempDirectory("sync-shadow").toFile())
+        replies += withModel("aaaaaaaaaaaa", modelSha)
+        syncWithShadow(store) { ShadowModelFetchResult.TokenRevoked }.start()
+        assertEquals(1, revoked)
         assertTrue(!scheduler.hasScheduled())
     }
 }

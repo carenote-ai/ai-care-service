@@ -34,6 +34,7 @@ data class PendingEvent(
         /**
          * contracts `FallDetectedEvent` (06장 3-1). 이벤트 ID는 기기에서 UUID로 만들고, `occurredAt`은 낙상 후보 시각입니다.
          * [epochOffsetMs]는 기기 시각(1970년부터의 밀리초)에서 프레임 시계를 뺀 값입니다([FallDetection]).
+         * [shadowModel]이 있으면 `payload.shadowModel`에 싣습니다(기록용, 03 F-DET-02). 판정·경보에는 쓰지 않습니다.
          */
         fun fallDetected(
             fall: FallDetection,
@@ -41,7 +42,12 @@ data class PendingEvent(
             epochOffsetMs: Long,
             nowEpochMs: Long,
             eventId: String = UUID.randomUUID().toString(),
-        ): PendingEvent = envelope(eventId, DeviceEventType.FALL_DETECTED, fall.occurredAt(epochOffsetMs), configVersion, fall.toPayload(epochOffsetMs), nowEpochMs)
+            shadowModel: ShadowModelResult? = null,
+        ): PendingEvent {
+            val payload = fall.toPayload(epochOffsetMs)
+            shadowModel?.let { payload.put("shadowModel", it.toJson()) }
+            return envelope(eventId, DeviceEventType.FALL_DETECTED, fall.occurredAt(epochOffsetMs), configVersion, payload, nowEpochMs)
+        }
 
         /** 공통 봉투(`eventId`, `type`, `occurredAt`, `configVersion`, `payload`). 섀도 기록(#596) 등 다른 종류도 여기로 만듭니다. */
         fun envelope(
@@ -61,4 +67,14 @@ data class PendingEvent(
             return PendingEvent(eventId, type, nowEpochMs, body.toString())
         }
     }
+}
+
+/**
+ * contracts `ShadowModelResult`(03 F-DET-02, 06장 3-1). 기록용이고 경보·의심 점수·119·서버 재계산에 쓰지 않습니다.
+ * [version]은 모델 파일 SHA-256의 앞 12자이고 앱에 모델이 없으면 `null`, [score]는 모델 점수 0~1이고 못 냈으면 `null`입니다.
+ */
+data class ShadowModelResult(val version: String?, val score: Double?) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("version", version ?: JSONObject.NULL)
+        .put("score", score ?: JSONObject.NULL)
 }
