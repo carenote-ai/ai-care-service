@@ -102,6 +102,9 @@
     <string name="dt050_clock_offset_value">%1$+.1f초</string>
     <string name="dt050_heartbeat_value">%1$s (%2$s)</string>
     <!-- 스켈레톤 보기의 작은 글씨: 사람 감지 여부, 실제 추론 fps, 현재 자세 -->
+    <string name="sensitivity_info">낙상 감지 민감도: %1$s</string>
+    <string name="sensitivity_demo">시연(앉아도 감지)</string>
+    <string name="sensitivity_normal">일반(누움 확인)</string>
     <string name="skeleton_info">%1$s · 추론 %2$s · 자세: %3$s</string>
     <string name="skeleton_fps">%1$d fps</string>
     <string name="skeleton_fps_measuring">fps 측정 중</string>

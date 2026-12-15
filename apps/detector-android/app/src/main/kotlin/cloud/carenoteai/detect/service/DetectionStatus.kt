@@ -77,7 +77,16 @@ object DetectionStatus {
     @Volatile
     var onConfigAppliedListener: (() -> Unit)? = null
 
-    internal fun onConfigApplied(configVersion: String) {
+    /**
+     * 지금 판정에 쓰는 설정의 `fall.requireLying`(#730). `false`면 관리자 민감도 '시연(앉아도 감지)', `true`면 그 밖의 묶음(높음·보통·낮음)입니다.
+     * 설정 응답에 묶음 이름이 없어 높음·보통·낮음은 나누지 않습니다. 설정을 받기 전이면 `null`
+     */
+    @Volatile
+    var appliedRequireLying: Boolean? = null
+        private set
+
+    internal fun onConfigApplied(configVersion: String, requireLying: Boolean) {
+        appliedRequireLying = requireLying
         appliedConfigVersion = configVersion
         onConfigAppliedListener?.invoke()
     }
@@ -100,6 +109,7 @@ object DetectionStatus {
         isServiceRunning = false
         lastFallAtUptimeMs = null
         appliedConfigVersion = null
+        appliedRequireLying = null
         lastHeartbeat = null
         isWsConnected = false
         onIncidentChanged(null)

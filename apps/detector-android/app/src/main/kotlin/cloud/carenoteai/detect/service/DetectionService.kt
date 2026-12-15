@@ -191,7 +191,7 @@ class DetectionService : LifecycleService() {
         val previous = active
         if (previous?.settings?.configVersion == settings.configVersion) return
         active = ActiveDetection(settings, shadowModelStore::version)
-        DetectionStatus.onConfigApplied(settings.configVersion)
+        DetectionStatus.onConfigApplied(settings.configVersion, settings.rules.requireLying)
         val device = settings.device
         val throttle = thermal
         if (throttle == null) {

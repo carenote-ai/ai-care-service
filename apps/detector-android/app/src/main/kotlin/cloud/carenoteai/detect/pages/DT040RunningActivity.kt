@@ -34,6 +34,9 @@ import java.util.concurrent.Executors
  * 낙상을 확정하면 화면 위쪽에 빨간 "낙상 감지" 띠를 [FALL_ALERT_SHOW_MS] 동안 보이고, 스켈레톤 보기에서는 그동안 관절 선·점도 빨강으로 바꿉니다.
  * 시간이 지나면 띠를 숨기고 선 색을 되돌립니다. 그 사이 낙상을 또 확정하면 그때부터 다시 셉니다. 평소 감지 중에는 보이지 않습니다.
  *
+ * 받은 설정의 낙상 감지 민감도는 `fall.requireLying` 값으로 "시연(앉아도 감지)"·"일반(누움 확인)"만 나눠(#730) 숨은 메뉴와 스켈레톤 보기의 작은 글씨에만 보입니다.
+ * 평소 감지 화면에는 보이지 않습니다(대상자에게 필요 없는 정보).
+ *
  * 사건 모드 동안에는 "담당자가 확인하고 있습니다"를, 영상을 보내는 동안에는 "지금 영상을 담당자에게 보내고 있습니다. 저장하지 않습니다"를 함께 보입니다(05장 `DT-040` 4번, 이슈 #122).
  */
 class DT040RunningActivity : ComponentActivity() {
@@ -133,7 +136,14 @@ class DT040RunningActivity : ComponentActivity() {
             },
         )
         val fps = snapshot.inferenceFps?.let { getString(R.string.skeleton_fps, it) } ?: getString(R.string.skeleton_fps_measuring)
-        skeletonInfo.text = getString(R.string.skeleton_info, person, fps, posture)
+        skeletonInfo.text = listOfNotNull(getString(R.string.skeleton_info, person, fps, posture), sensitivityText()).joinToString("\n")
+    }
+
+    /** 받은 설정의 낙상 감지 민감도(#730). `fall.requireLying` 값으로 '시연'만 나눕니다. 설정을 받기 전이면 null */
+    private fun sensitivityText(): String? {
+        val requireLying = DetectionStatus.appliedRequireLying ?: return null
+        val label = getString(if (requireLying) R.string.sensitivity_normal else R.string.sensitivity_demo)
+        return getString(R.string.sensitivity_info, label)
     }
 
     /** 마지막 낙상 확정부터 [FALL_ALERT_SHOW_MS] 안이면 띠를 보이고 스켈레톤 선을 빨강으로, 아니면 숨기고 되돌립니다. 끝나는 때에 다시 불립니다. */
@@ -187,7 +197,8 @@ class DT040RunningActivity : ComponentActivity() {
         val lines = listOf(
             getString(if (DetectionStatus.isServiceRunning) R.string.menu_service_running else R.string.menu_service_stopped),
             if (version != null) getString(R.string.menu_config_server, version) else getString(R.string.error_config_unavailable),
-        )
+            sensitivityText(),
+        ).filterNotNull()
         AlertDialog.Builder(this)
             .setTitle(R.string.menu_title)
             .setMessage(lines.joinToString("\n"))
