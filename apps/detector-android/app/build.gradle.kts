@@ -152,6 +152,9 @@ android {
         targetSdk = 37
         versionCode = detectAppVersionCode
         versionName = detectAppVersion
+        // 홈 화면 앱 이름에 버전을 붙여 어느 빌드가 깔렸는지 바로 보이게 합니다(12/15 사용자 결정, 이슈 #651).
+        // version.properties의 versionName을 올리면 이름도 함께 바뀝니다. res/values/strings.xml에는 app_name을 두지 않습니다.
+        resValue("string", "app_name", "돌봄 감지 $detectAppVersion")
     }
 
     signingConfigs {
@@ -176,6 +179,8 @@ android {
 
     buildFeatures {
         buildConfig = true
+        // 앱 이름("돌봄 감지 <versionName>")을 defaultConfig의 resValue로 만듭니다(이슈 #651).
+        resValues = true
     }
 
     compileOptions {

@@ -19,7 +19,9 @@ import cloud.carenoteai.detect.BuildConfig
 import cloud.carenoteai.detect.api.DeviceConfigApi
 import cloud.carenoteai.detect.api.DeviceEventApi
 import cloud.carenoteai.detect.api.EventSendResult
+import cloud.carenoteai.detect.api.HttpShadowModelDownloader
 import cloud.carenoteai.detect.api.PendingEvent
+import cloud.carenoteai.detect.api.ShadowModelApi
 import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.config.DeviceConfigSync
 import cloud.carenoteai.detect.config.DeviceSettings
@@ -29,6 +31,9 @@ import cloud.carenoteai.detect.outbox.KeystoreSealer
 import cloud.carenoteai.detect.outbox.SingleThreadEventScheduler
 import cloud.carenoteai.detect.pages.DT020RegisterActivity
 import cloud.carenoteai.detect.pose.PoseAnalyzer
+import cloud.carenoteai.detect.shadow.ShadowModelStore
+import cloud.carenoteai.detect.shadow.ShadowModelSync
+import cloud.carenoteai.detect.shadow.ShadowModelSyncOutcome
 import cloud.carenoteai.detect.storage.DeviceCredentialStore
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -44,6 +49,8 @@ import java.util.concurrent.Executors
  * - 프레임마다 자세와 낙상을 판정합니다([ActiveDetection], #111). 판정·전송 뒤 스켈레톤 보기가 켜져 있으면 최신 값 하나를 넘깁니다([FrameProcessor], #661).
  * - 확정한 낙상은 바로 서버로 보내고, 실패하면 암호화 보관함에 두었다가 다시 보냅니다([EventSender], #112).
  *   401 `DEVICE_TOKEN_REVOKED`를 받으면 감지를 멈추고 다시 등록 화면(`DT-020`)을 엽니다(02 F-DEV-05).
+ * - 설정의 섀도 모델 해시가 가진 모델과 다르면 설정 받기 스레드에서 모델을 받아 바꿉니다([ShadowModelSync], #651).
+ *   낙상 이벤트에는 가진 모델의 버전만 기록용으로 싣고(점수는 #596 전까지 `null`), 판정·경보에는 쓰지 않습니다.
  * - 영상은 저장하지 않습니다. 활동 요약(#113), heartbeat(#118), WebSocket(#101)은 뒤 이슈가 이 서비스에 붙입니다.
  */
 class DetectionService : LifecycleService() {
@@ -55,6 +62,7 @@ class DetectionService : LifecycleService() {
     private var cameraProvider: ProcessCameraProvider? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isRevoked = false
+    private val shadowModelStore by lazy { shadowModelStoreOf(this) }
 
     /** 지금 판정에 쓰는 설정과 판정기. 화면 스레드에서만 바꾸고, 분석 스레드는 읽기만 합니다. */
     @Volatile
@@ -115,7 +123,7 @@ class DetectionService : LifecycleService() {
         DetectionStatus.isAppUpdateNeeded = settings.isUpdateNeeded(BuildConfig.VERSION_NAME)
         val previous = active
         if (previous?.settings?.configVersion == settings.configVersion) return
-        active = ActiveDetection(settings)
+        active = ActiveDetection(settings, shadowModelStore::version)
         DetectionStatus.onConfigApplied(settings.configVersion)
         if (analyzer == null || previous?.settings?.device?.inferenceFps != settings.device.inferenceFps) {
             startCamera(settings.device.inferenceFps)
@@ -170,6 +178,7 @@ class DetectionService : LifecycleService() {
             credentials = { credentialStore.load() },
             scheduler = SingleThreadEventScheduler(),
             listener = ConfigListener(),
+            shadowModel = ShadowModelSync(shadowModelStore, ShadowModelApi(BuildConfig.VERSION_NAME), HttpShadowModelDownloader()),
         )
         configSync = sync
         sync.start()
@@ -210,6 +219,11 @@ class DetectionService : LifecycleService() {
             val sender = eventSender
             if (sender != null) sender.revokeToken() else mainHandler.post(::stopForRevokedToken)
         }
+
+        /** 결과 이름만 남깁니다. presigned URL·버킷 이름·모델 경로는 로그에 남기지 않습니다. */
+        override fun onShadowModel(outcome: ShadowModelSyncOutcome) {
+            if (outcome != ShadowModelSyncOutcome.UP_TO_DATE) Log.i(TAG, "섀도 모델 맞추기: ${outcome.name}")
+        }
     }
 
     /** 보내기 실행기 스레드에서 불립니다. 사건 ID·오류 코드 외의 값(토큰, 좌표)은 로그에 남기지 않습니다. */
@@ -240,6 +254,7 @@ class DetectionService : LifecycleService() {
         DetectionState(this).isDetectionStarted = false
         DeviceCredentialStore(this).clear()
         DeviceConfigRepository(this).clear()
+        shadowModelStore.clear()
         // 백그라운드에서 화면을 여는 것은 "다른 앱 위에 표시" 권한이 있을 때만 됩니다. 없으면 앱을 열 때 DT-010이 등록 화면으로 보냅니다.
         startActivity(DT020RegisterActivity.registerAgainIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         stopSelf()
@@ -276,6 +291,9 @@ class DetectionService : LifecycleService() {
         private const val TAG = "DetectionService"
         private const val WAKE_LOCK_TAG = "carenote:detection"
         private const val OUTBOX_DIR = "event_outbox"
+        private const val SHADOW_MODEL_DIR = "shadow-model"
+
+        private fun shadowModelStoreOf(context: Context) = ShadowModelStore(File(context.noBackupFilesDir, SHADOW_MODEL_DIR))
 
         private fun outboxOf(context: Context) = EventOutbox(File(context.noBackupFilesDir, OUTBOX_DIR), KeystoreSealer())
 
