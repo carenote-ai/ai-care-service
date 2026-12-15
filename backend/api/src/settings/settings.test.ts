@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DetectionProfile, DetectionSettingsResponse } from "@ai-care/contracts";
-import { PROFILE_NAMES, loadAppliedConfig, loadConfig } from "@ai-care/shared";
+import { FALL_SENSITIVITY_PRESETS, PROFILE_NAMES, loadAppliedConfig, loadConfig } from "@ai-care/shared";
 import { detectionSettingsOf } from "./settings.service.js";
 
 // 설정값 조회의 응답 내용 (이슈 #198 완료 조건 "값이 config/detection.yaml의 현재 프로필 값과 같다"). DB 없이 돕니다.
@@ -11,7 +11,11 @@ import { detectionSettingsOf } from "./settings.service.js";
 function expectedOf(profile: (typeof PROFILE_NAMES)[number]): Record<string, unknown> {
   const expected: Record<string, unknown> = {};
   for (const [section, values] of Object.entries(loadConfig({ profile }))) {
-    for (const [key, value] of Object.entries(values)) expected[`${section}.${key}`] = value;
+    for (const [key, value] of Object.entries(values)) {
+      // 민감도 묶음별 값은 표에 싣지 않고 `GET /settings/fall-sensitivity`가 보입니다(#673).
+      if (section === "fall_sensitivity" && key === "presets") continue;
+      expected[`${section}.${key}`] = value;
+    }
   }
   return expected;
 }
@@ -19,6 +23,8 @@ function expectedOf(profile: (typeof PROFILE_NAMES)[number]): Record<string, unk
 /** 시각·버전이 아닌 문자열을 받는 키와 그 형식. 키를 더하려면 응답에 실어도 되는 값인지 먼저 확인합니다. */
 const STRING_FORMAT_EXCEPTIONS: Record<string, RegExp> = {
   "shadow.model_sha256": /^[0-9a-f]{64}$/,
+  // 민감도 처음 값(#673)은 묶음 이름입니다. `sit`(시연)은 처음 값이 될 수 없습니다.
+  "fall_sensitivity.default_preset": new RegExp(`^(${FALL_SENSITIVITY_PRESETS.filter((name) => name !== "sit").join("|")})$`),
 };
 
 describe("설정값 조회 응답 (#198)", () => {

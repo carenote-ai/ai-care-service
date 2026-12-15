@@ -17,8 +17,8 @@ import type { DeviceTokenClaims, DeviceTokenVerifier } from "./device-token.js";
 export interface DeviceConfigDeps {
   db: NodePgDatabase<typeof schema>;
   verifyDeviceToken: DeviceTokenVerifier;
-  /** 서버가 켜질 때 정한 지금 버전(`activateDetectionConfig`) */
-  versions: Pick<DetectionConfigVersions, "profile" | "current">;
+  /** 서버가 켜질 때 만든 버전 정보(`activateDetectionConfig`). 감지 설정 응답은 요청마다 `currentVersion()`으로 저장된 민감도 묶음을 반영합니다(#673). */
+  versions: Pick<DetectionConfigVersions, "profile" | "current" | "currentVersion">;
   /** `device.min_supported_app_version`. 비어 있으면 null */
   minSupportedAppVersion: string | null;
   /**
@@ -37,7 +37,7 @@ export function deviceConfigRoutes(deps: DeviceConfigDeps) {
       {
         schema: {
           tags: ["devices"],
-          summary: "감지 설정값(현재 프로필), 대상자 취침 시간대, 기기 위치·바닥 기준선, 설정 버전, 최소 지원 앱 버전. 응답에 서버 시각(meta.serverTime)",
+          summary: "감지 설정값(현재 프로필 + 관리자가 고른 낙상 감지 민감도 묶음), 대상자 취침 시간대, 기기 위치·바닥 기준선, 설정 버전, 최소 지원 앱 버전. 응답에 서버 시각(meta.serverTime)",
           params: z.object({ deviceId: z.string() }),
         },
       },
@@ -62,7 +62,9 @@ export function deviceConfigRoutes(deps: DeviceConfigDeps) {
           .where(eq(devices.id, claims.deviceId))
           .limit(1);
         checkDeviceRow(row, claims);
-        const data = buildDeviceConfigResponse(deps.versions, deps.minSupportedAppVersion, row);
+        // 관리자가 고른 낙상 감지 민감도는 다른 파드에서 바뀔 수 있어 요청마다 읽습니다(06장 3-9, #673).
+        const current = await deps.versions.currentVersion();
+        const data = buildDeviceConfigResponse({ profile: deps.versions.profile, current }, deps.minSupportedAppVersion, row);
         void reply.header("cache-control", "no-store");
         return ok(request.traceId, data, serverTimeMeta());
       },

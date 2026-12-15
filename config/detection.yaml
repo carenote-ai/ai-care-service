@@ -21,14 +21,15 @@ common:
     high_score_threshold: 70 # 119 자동 신고의 "높은 의심 점수". score_threshold와 같게 시작
     clip_before_sec: 10 # 감지 이벤트에 붙이는 직전 좌표 길이
     time_context_weight: 10 # 평소 취침 시간대가 아니면 더하는 점수 (G-07)
-    hip_drop_window_sec: 1.0 # 엉덩이 중심 하강을 재는 시간 구간. 12/15 시연 단계 사용자 결정으로 0.5에서 늘림(#669). 실제 서비스 전 출발값 0.5로 되돌림 검토 (부록 B 180번)
-    hip_drop_ratio: 0.2 # 그 구간에서 엉덩이 중심이 내려간 거리의 기준(신체 길이 대비). 12/15 시연 단계 사용자 결정으로 0.3에서 낮춤(#669). 실제 서비스 전 0.3으로 되돌림 검토 (부록 B 180번)
-    torso_change_deg: 40 # 몸통 각도 급변의 기준 각도. #539 측정(ml/fall-pose-training/reports/rule_measure.md)·결정 014로 60에서 50, 12/15 시연 단계 사용자 결정으로 40(#669). 실제 서비스 전 50으로 되돌림 검토 (부록 B 180·318번)
-    torso_change_window_sec: 1.5 # 몸통 각도 변화를 재는 시간 구간. 12/15 시연 단계 사용자 결정으로 1.0에서 늘림(#669). 실제 서비스 전 1.0으로 되돌림 검토 (부록 B 180번)
+    hip_drop_window_sec: 0.5 # 엉덩이 중심 하강을 재는 시간 구간. #669에서 1.0으로 늘렸다가 민감도 묶음이 생겨 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 180·327번)
+    hip_drop_ratio: 0.3 # 그 구간에서 엉덩이 중심이 내려간 거리의 기준(신체 길이 대비). #669에서 0.2로 낮췄다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 180·327번)
+    torso_change_deg: 50 # 몸통 각도 급변의 기준 각도. #539 측정(ml/fall-pose-training/reports/rule_measure.md)·결정 014로 60에서 50. #669에서 40으로 낮췄다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 180·318·327번)
+    torso_change_window_sec: 1.0 # 몸통 각도 변화를 재는 시간 구간. #669에서 1.5로 늘렸다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 180·327번)
     weight_hip_drop: 30 # 엉덩이 중심 하강 속도의 가중치 (부록 B 180번)
     weight_torso_change: 25 # 몸통 각도 급변의 가중치 (부록 B 180번)
     weight_box_flip: 12 # 사람 영역 박스 비율 전환의 가중치 (부록 B 180번)
     weight_still: 15 # 누운 뒤 움직임 적음의 가중치 (부록 B 180번)
+    require_lying: true # 낙상 후보 뒤 누움 조건을 볼지. false면 누움 조건 없이 무동작 확인으로 감. 실제로 쓰는 값은 fall_sensitivity 묶음 (F-DET-02, 부록 B 327번, #673)
   posture:
     standing_torso_deg: 30 # 몸통 각도가 이보다 작으면 서 있음 후보 (G-16)
     standing_thigh_ratio: 0.7 # 허벅지 세로 비율이 이보다 크면 서 있음 (G-16)
@@ -162,6 +163,23 @@ common:
     llm_timeout_sec: 30 # 챗봇 LLM 제한시간(대체 모델 전환 포함)
     rate_limit_per_min: 10 # 사용자별 분당 질문 수
     max_concurrency: 4 # API 프로세스마다 동시에 LLM을 기다리는 질문 수
+  fall_sensitivity: # 낙상 감지 민감도 묶음 (F-ADM-04, 01장 5 "낙상 감지 민감도 묶음" 표, 부록 B 327번, #673). 키 이름은 [제안]
+    # 관리자가 AD-080에서 묶음 이름만 고르고(DB fall_sensitivity_settings), 값은 이 파일에서만 바꿉니다.
+    # 감지 설정 값 = common + 프로필 값에서 묶음의 일곱 키를 덮은 값. 프로필과 상관없이 묶음이 이깁니다.
+    default_preset: normal # DB에 고른 묶음이 없을 때 쓰는 묶음. sit(시연 전용)은 둘 수 없음(설정 검사가 거부)
+    presets: # 12/15 사용자 확인값
+      sit: # 시연(앉아도 감지). 시연 전용, 실제 대상자 환경에서는 쓰지 않음
+        fall: { hip_drop_window_sec: 1.0, hip_drop_ratio: 0.2, torso_change_window_sec: 1.5, torso_change_deg: 40, still_after_lying_sec: 5, require_lying: false }
+        alert: { still_confirm_sec: 5 }
+      high: # 높음. 오탐이 늘 수 있음
+        fall: { hip_drop_window_sec: 1.0, hip_drop_ratio: 0.2, torso_change_window_sec: 1.5, torso_change_deg: 40, still_after_lying_sec: 5, require_lying: true }
+        alert: { still_confirm_sec: 5 }
+      normal: # 보통. 기본값(측정 근거: 결정 014·#539)
+        fall: { hip_drop_window_sec: 0.5, hip_drop_ratio: 0.3, torso_change_window_sec: 1.0, torso_change_deg: 50, still_after_lying_sec: 30, require_lying: true }
+        alert: { still_confirm_sec: 30 }
+      low: # 낮음. 확실한 낙상만 감지
+        fall: { hip_drop_window_sec: 0.4, hip_drop_ratio: 0.35, torso_change_window_sec: 1.0, torso_change_deg: 60, still_after_lying_sec: 60, require_lying: true }
+        alert: { still_confirm_sec: 60 }
 
 profiles:
   operation:
@@ -170,9 +188,9 @@ profiles:
       non_bedroom_still_min: 10
       daytime_still_min: 30
     fall:
-      still_after_lying_sec: 5 # "누운 뒤 움직임 적음"의 기준 시간. 12/15 시연 단계 사용자 결정으로 30에서 줄임(#669). 실제 서비스 전 30으로 되돌림 검토 (부록 B 180번)
+      still_after_lying_sec: 30 # "누운 뒤 움직임 적음"의 기준 시간. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 180·327번)
     alert: # 알림 체인 타이머. 시연 프로필만 짧게 둠 (#150)
-      still_confirm_sec: 5 # 낙상 후 무동작 확인. 12/15 시연 단계 사용자 결정으로 30에서 줄임(#669). 실제 서비스 전 30으로 되돌림 검토 (부록 B 325번)
+      still_confirm_sec: 30 # 낙상 후 무동작 확인. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 325·327번)
       read_timeout_sec: 60 # 알림 확인 대기
       action_timeout_sec: 60 # 확인 후 조치 대기
       recheck_sec: 30 # 2차 무응답 후 119 신고 전 재확인
@@ -186,12 +204,12 @@ profiles:
       non_bedroom_still_min: 1
       daytime_still_min: 2
     fall:
-      still_after_lying_sec: 5 # 시연용 "누운 뒤 움직임 적음" 기준 시간. #662의 10에서 12/15 시연 단계 사용자 결정으로 5(#669)
+      still_after_lying_sec: 30 # "누운 뒤 움직임 적음" 기준 시간. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 327번)
     ai:
       min_train_samples: 20
       min_samples_per_label: 5
     alert: # 발표 시연용 짧은 값. 감지부터 119(모의)까지 약 1분 (#150)
-      still_confirm_sec: 5 # 시연용 낙상 후 무동작 확인. #662의 10에서 12/15 시연 단계 사용자 결정으로 5(#669)
+      still_confirm_sec: 30 # 낙상 후 무동작 확인. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 327번)
       read_timeout_sec: 15
       action_timeout_sec: 15
       recheck_sec: 10

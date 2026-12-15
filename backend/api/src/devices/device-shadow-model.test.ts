@@ -38,7 +38,8 @@ const operation = loadAppliedConfig({ profile: "operation" });
 function versionsWith(modelSha256: string | null) {
   const config = { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: modelSha256 } };
   const values = pickDetectorValues(config);
-  return { profile: operation.profile, current: { configVersion: configVersionOf(values), values } };
+  const current = { configVersion: configVersionOf(values), values };
+  return { profile: operation.profile, current, currentVersion: async () => current };
 }
 
 describe("섀도 모델 받기 API (#651)", () => {

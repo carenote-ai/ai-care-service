@@ -3,8 +3,8 @@ import { fallConfigSchema, loadAppliedConfig, loadConfig } from "@ai-care/shared
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { buildMockFallEvent } from "../mock-falls/mock-fall-event.js";
-import { buildDeviceConfigResponse, configVersionOf, DETECTOR_KEYS, deviceConfigDetection, fallConfigResolverOf, pickDetectorValues } from "./device-config.js";
-import { verifyFallEvent } from "./fall-verification.js";
+import { buildDeviceConfigResponse, configVersionEntryFor, configVersionOf, DETECTOR_KEYS, deviceConfigDetection, fallConfigOfStored, fallConfigResolverOf, pickDetectorValues, withStoredFallConfigs } from "./device-config.js";
+import { recomputeFallScore, verifyFallEvent } from "./fall-verification.js";
 
 // 감지 설정 응답과 설정 버전 (명세 02 F-DEV-06, 06장 3-9, 03 F-DET-03 5번, 이슈 #95). DB 없이 도는 부분입니다.
 const operation = loadAppliedConfig({ profile: "operation" });
@@ -47,24 +47,48 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(dm.configVersion).not.toBe(op.configVersion);
   });
 
-  it("시연 단계 값(12/15 사용자 결정)이 두 프로필 모두 응답에 나간다 (#669)", () => {
+  it("묶음을 고르지 않으면(처음 값 normal) 두 프로필 모두 '보통' 값과 requireLying true가 나가고, 설정 받는 주기는 5분이다 (#669 되돌림, #673)", () => {
     for (const applied of [operation, demo]) {
-      const data = buildDeviceConfigResponse(versionOf(applied), null, facts);
-      expect(data.detection.fall.hipDropWindowSec).toBe(1.0);
-      expect(data.detection.fall.hipDropRatio).toBe(0.2);
-      expect(data.detection.fall.torsoChangeWindowSec).toBe(1.5);
-      expect(data.detection.fall.torsoChangeDeg).toBe(40);
+      const data = buildDeviceConfigResponse({ profile: applied.profile, current: configVersionEntryFor(applied.config, "normal") }, null, facts);
+      expect(data.detection.fall.hipDropWindowSec).toBe(0.5);
+      expect(data.detection.fall.hipDropRatio).toBe(0.3);
+      expect(data.detection.fall.torsoChangeWindowSec).toBe(1.0);
+      expect(data.detection.fall.torsoChangeDeg).toBe(50);
+      expect(data.detection.fall.stillAfterLyingSec).toBe(30);
+      expect(data.detection.alert.stillConfirmSec).toBe(30);
+      expect(data.detection.fall.requireLying).toBe(true);
       expect(data.detection.device.configPollMin).toBe(5);
-      expect(data.detection.fall.stillAfterLyingSec).toBe(5);
-      expect(data.detection.alert.stillConfirmSec).toBe(5);
       expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
     }
+  });
+
+  it("묶음을 고르면 일곱 키가 그 묶음 값이고 설정 버전이 바뀐다. sit만 requireLying이 false다 (#673)", () => {
+    const versions = new Set<string>();
+    for (const preset of ["sit", "high", "normal", "low"] as const) {
+      const entry = configVersionEntryFor(operation.config, preset);
+      versions.add(entry.configVersion);
+      const data = buildDeviceConfigResponse({ profile: "operation", current: entry }, null, facts);
+      const values = operation.config.fall_sensitivity.presets[preset];
+      expect(data.configVersion).toBe(entry.configVersion);
+      expect(data.detection.fall).toMatchObject({
+        hipDropWindowSec: values.fall.hip_drop_window_sec,
+        hipDropRatio: values.fall.hip_drop_ratio,
+        torsoChangeWindowSec: values.fall.torso_change_window_sec,
+        torsoChangeDeg: values.fall.torso_change_deg,
+        stillAfterLyingSec: values.fall.still_after_lying_sec,
+        requireLying: preset !== "sit",
+        scoreThreshold: operation.config.fall.score_threshold,
+      });
+      expect(data.detection.alert.stillConfirmSec).toBe(values.alert.still_confirm_sec);
+      expect(data.detection.lying.torsoAngleDeg).toBe(60);
+    }
+    expect(versions.size).toBe(4);
   });
 
   it("demo 프로필의 fall 값으로 계산한 이벤트도 서버 재계산이 같은 값을 써서 MISMATCH가 아니다 (#662, #669)", () => {
     const version = configVersionOf(pickDetectorValues(demo.config));
     const resolve = fallConfigResolverOf({ configVersion: version, fall: demo.config.fall }, null);
-    expect(resolve(version)?.still_after_lying_sec).toBe(5);
+    expect(resolve(version)?.still_after_lying_sec).toBe(demo.config.fall.still_after_lying_sec);
     expect(verifyFallEvent(buildMockFallEvent({ now: new Date(), configVersion: version }), resolve).verification).toBe("OK");
   });
 
@@ -162,5 +186,57 @@ describe("설정 버전별 점수 재계산 (03 F-DET-03 5번, #100 완료 조�
   it("직전 버전 행의 모양이 지금 설정과 맞지 않으면(키가 바뀐 뒤의 옛 행) 보관에 없는 것으로 본다", () => {
     const broken = fallConfigResolverOf(current, { configVersion: "old", values: { fall: { score_threshold: 70 } } });
     expect(broken("old")).toBeNull();
+  });
+});
+
+describe("보관한 어느 버전이든 찾는 재계산 (03 F-DET-03 4번, 부록 B 327번, #673)", () => {
+  type FallEvent = z.infer<typeof FallDetectedEvent>;
+  const eventWith = (configVersion: string): FallEvent => buildMockFallEvent({ now: new Date(), configVersion });
+  const entries = Object.fromEntries((["sit", "high", "normal", "low"] as const).map((preset) => [preset, configVersionEntryFor(operation.config, preset)]));
+  // DB 보관을 흉내 냅니다: 버전 → 감지 값(JSON으로 한 번 오간 값).
+  const stored = new Map(Object.values(entries).map((e) => [e.configVersion, JSON.parse(JSON.stringify(e.values)) as unknown]));
+
+  it("지금·직전에 없는 버전은 보관에서 찾아 그 버전의 값으로 다시 계산한다. 보관에도 없으면 null", async () => {
+    const lookups: string[] = [];
+    const base = fallConfigResolverOf({ configVersion: entries.low!.configVersion, fall: operation.config.fall }, null);
+    const resolve = withStoredFallConfigs(base, async (version) => {
+      lookups.push(version);
+      return stored.get(version) ?? null;
+    });
+    const high = await resolve(entries.high!.configVersion);
+    expect(high).toEqual({ ...operation.config.fall, ...operation.config.fall_sensitivity.presets.high.fall });
+    expect((await resolve(entries.sit!.configVersion))?.require_lying).toBe(false);
+    // 지금 버전은 DB를 읽지 않고, 찾은 버전은 다시 읽지 않습니다. 없는 버전은 매번 다시 봅니다(다른 파드가 곧 넣을 수 있음).
+    expect(resolve(entries.low!.configVersion)).toEqual(operation.config.fall);
+    await resolve(entries.high!.configVersion);
+    expect(await resolve("not-kept")).toBeNull();
+    expect(await resolve("not-kept")).toBeNull();
+    expect(lookups).toEqual([entries.high!.configVersion, entries.sit!.configVersion, "not-kept", "not-kept"]);
+  });
+
+  it("여러 번 바꾼 뒤에도 옛 버전 이벤트는 그 버전 값으로 다시 계산한다(설정 오래됨이 아님)", async () => {
+    const resolve = withStoredFallConfigs(fallConfigResolverOf({ configVersion: entries.normal!.configVersion, fall: operation.config.fall }, null), async (v) => stored.get(v) ?? null);
+    for (const [preset, entry] of Object.entries(entries) as [keyof typeof entries, (typeof entries)[string]][]) {
+      const event = eventWith(entry!.configVersion);
+      const fall = await resolve(entry!.configVersion);
+      const versionFall = { ...operation.config.fall, ...operation.config.fall_sensitivity.presets[preset as "sit" | "high" | "normal" | "low"].fall };
+      expect(fall).toEqual(versionFall);
+      const check = verifyFallEvent(event, () => fall);
+      expect(check.isConfigStale).toBe(false);
+      expect(check.reasons).not.toContain("CONFIG_VERSION_UNKNOWN");
+      // 계산식은 그대로이고, 값만 그 버전의 것입니다.
+      expect(check.recomputedScore).toBe(recomputeFallScore(event.payload.features, event.payload.score, versionFall));
+    }
+    // 모의 낙상(기본 특징값)은 처음 값(보통) 버전에서 통과합니다.
+    expect(verifyFallEvent(eventWith(entries.normal!.configVersion), () => operation.config.fall).verification).toBe("OK");
+    const fall = await resolve("unknown-version");
+    expect(verifyFallEvent(eventWith("unknown-version"), () => fall)).toMatchObject({ verification: "MISMATCH", reasons: ["CONFIG_VERSION_UNKNOWN"], isConfigStale: true });
+  });
+
+  it("require_lying을 더하기 전의 보관 행은 그 칸을 true로 읽는다(배포 직후 옛 버전 이벤트가 MISMATCH가 되지 않게)", () => {
+    const oldFall: Record<string, unknown> = { ...operation.config.fall };
+    delete oldFall.require_lying;
+    expect(fallConfigOfStored({ fall: oldFall })).toEqual({ ...oldFall, require_lying: true });
+    expect(fallConfigOfStored({ fall: { ...oldFall, require_lying: "yes" } })).toBeNull();
   });
 });
