@@ -23,6 +23,7 @@
 // 상태·바닥 기준선(`/state`·`/calibration`). 감지 설정(`/config`)은 이 파일 끝에 있습니다(#95).
 import { z } from "zod";
 import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
+import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
 import { DeviceStatusView } from "../data/device-status.js";
 import { CameraLocation, DeviceStatus } from "../enums/index.js";
 import { DetectionProfile } from "../settings/index.js";
@@ -228,10 +229,6 @@ export type DeviceRevocationResponse = z.infer<typeof DeviceRevocationResponse>;
  */
 export const DeviceConfigVersion = z.string().min(1).max(64);
 export type DeviceConfigVersion = z.infer<typeof DeviceConfigVersion>;
-
-const positiveInt = z.number().int().positive();
-const positiveNumber = z.number().positive();
-const unitRatio = z.number().min(0).max(1);
 
 /** 누움 판정 `lying.*` (프로필 값 포함) */
 export const DeviceConfigLying = z.looseObject({

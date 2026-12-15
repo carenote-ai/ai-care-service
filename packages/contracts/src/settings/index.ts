@@ -6,6 +6,7 @@
 // - 키는 설정 파일의 키를 점으로 이은 이름 그대로입니다(예: `alert.read_timeout_sec`). 화면 `AD-080`이 파일과 견줘 볼 수 있게 이름을 바꾸지 않습니다.
 import { z } from "zod";
 import { DateTime, Uuid } from "../common.js";
+import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
 import { LlmTask } from "../enums/index.js";
 
 /**
@@ -90,17 +91,15 @@ export type LlmModelUpdateResponse = LlmModelTaskSetting;
 export const FallSensitivityPreset = z.enum(["sit", "high", "normal", "low"]);
 export type FallSensitivityPreset = z.infer<typeof FallSensitivityPreset>;
 
-const positiveInt = z.number().int().positive();
-
 /**
  * 묶음 하나의 값: 낙상 판정 여섯 키와 `fall.requireLying`, 모두 일곱 키입니다(01장 5 "낙상 감지 민감도 묶음" 표).
  * 설정 파일의 `fall_sensitivity.presets.<묶음>`을 감지 설정(06장 3-9)과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것이고, 값의 범위는 감지 설정 응답(`DeviceConfigFall`·`DeviceConfigAlert`)과 같습니다.
  */
 export const FallSensitivityPresetValues = z.looseObject({
   fall: z.looseObject({
-    hipDropWindowSec: z.number().positive(),
-    hipDropRatio: z.number().min(0).max(1),
-    torsoChangeWindowSec: z.number().positive(),
+    hipDropWindowSec: positiveNumber,
+    hipDropRatio: unitRatio,
+    torsoChangeWindowSec: positiveNumber,
     torsoChangeDeg: positiveInt,
     stillAfterLyingSec: positiveInt,
     requireLying: z.boolean(),
