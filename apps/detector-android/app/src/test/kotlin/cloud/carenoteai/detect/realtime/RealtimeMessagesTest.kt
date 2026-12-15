@@ -4,6 +4,7 @@ import cloud.carenoteai.detect.api.DeviceStateApi
 import cloud.carenoteai.detect.api.StateFetchResult
 import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.pose.Landmark
+import cloud.carenoteai.detect.push.DeviceCommand
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -124,5 +125,21 @@ class DeviceStateApiTest {
     @Test
     fun `경로에 토큰을 싣지 않는다`() {
         assertEquals("/api/v1/devices/$DEVICE_ID/state", DeviceStateApi.statePath(DEVICE_ID))
+    }
+}
+
+class RealtimeAddressTest {
+    @Test
+    fun `서버 주소에서 WebSocket 주소를 만들고 토큰을 싣지 않는다`() {
+        assertEquals("wss://api.example.test/api/v1/realtime", RealtimeClient.realtimeUrl("https://api.example.test/"))
+        assertEquals("ws://10.0.2.2:3000/api/v1/realtime", RealtimeClient.realtimeUrl("http://10.0.2.2:3000"))
+        assertEquals(null, RealtimeClient.realtimeUrl("ftp://example.test"))
+    }
+
+    @Test
+    fun `FCM 데이터의 command가 CHECK_STATE일 때만 상태를 확인한다`() {
+        assertTrue(DeviceCommand.isCheckState(mapOf("command" to "CHECK_STATE")))
+        assertFalse(DeviceCommand.isCheckState(mapOf("command" to "OTHER")))
+        assertFalse(DeviceCommand.isCheckState(emptyMap()))
     }
 }

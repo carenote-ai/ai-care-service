@@ -29,6 +29,8 @@ import java.util.concurrent.Executors
  *
  * 숨은 메뉴의 "스켈레톤 보기"(이슈 #661)를 켜면 검은 배경 위에 관절 선과 사람 감지 여부·추론 fps·자세만 그립니다. 카메라 영상은 그리지 않습니다.
  * 켜짐 상태는 이 화면 객체에만 두고 저장하지 않아, 앱을 다시 켜면 꺼진 상태로 시작합니다. 화면이 안 보이면(`onPause`) 감지 서비스에서 값을 받지 않습니다.
+ *
+ * 사건 모드 동안에는 "담당자가 확인하고 있습니다"를, 영상을 보내는 동안에는 "지금 영상을 담당자에게 보내고 있습니다. 저장하지 않습니다"를 함께 보입니다(05장 `DT-040` 4번, 이슈 #122).
  */
 class DT040RunningActivity : ComponentActivity() {
     private lateinit var statusText: TextView
@@ -71,6 +73,7 @@ class DT040RunningActivity : ComponentActivity() {
         // 설정은 감지 서비스가 받습니다. 한 번도 받지 못했으면 서비스는 카메라를 열지 않고, 이 화면은 연결 오류를 보입니다(02 F-DEV-06 3번).
         DetectionService.start(this)
         DetectionStatus.onConfigAppliedListener = ::renderStatus
+        DetectionStatus.onIncidentChangedListener = { runOnUiThread(::renderStatus) }
         renderStatus()
         isScreenShown = true
         updateSkeletonReceiving()
@@ -79,6 +82,7 @@ class DT040RunningActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         DetectionStatus.onConfigAppliedListener = null
+        DetectionStatus.onIncidentChangedListener = null
         isScreenShown = false
         updateSkeletonReceiving()
     }
@@ -123,6 +127,16 @@ class DT040RunningActivity : ComponentActivity() {
 
     /** 적용된 설정이 있으면 바로, 없으면 저장한 설정이 있는지 화면 스레드 밖에서 읽어 보인 뒤 표시합니다. */
     private fun renderStatus() {
+        if (isFinishing || isDestroyed) return
+        if (DetectionStatus.incidentId != null) {
+            // 사건 모드 문구가 설정 상태보다 먼저입니다. 자기 집 영상이 나가는 동안은 대상자가 알 수 있어야 합니다(F-DET-07 6번).
+            val lines = listOfNotNull(
+                getString(R.string.dt040_incident),
+                if (DetectionStatus.isVideoStreaming) getString(R.string.dt040_video_streaming) else null,
+            )
+            statusText.text = lines.joinToString("\n")
+            return
+        }
         if (DetectionStatus.appliedConfigVersion != null) {
             statusText.setText(R.string.dt040_running)
             return
@@ -132,6 +146,7 @@ class DT040RunningActivity : ComponentActivity() {
             val hasStored = repository.currentOrNull() != null
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (DetectionStatus.incidentId != null) return@runOnUiThread
                 val hasConfig = hasStored || DetectionStatus.appliedConfigVersion != null
                 statusText.setText(if (hasConfig) R.string.dt040_running else R.string.error_config_unavailable)
             }

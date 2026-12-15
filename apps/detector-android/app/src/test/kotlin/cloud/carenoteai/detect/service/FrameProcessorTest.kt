@@ -1,6 +1,7 @@
 package cloud.carenoteai.detect.service
 
 import cloud.carenoteai.detect.judge.Doll
+import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.judge.SceneBuilder
 import cloud.carenoteai.detect.outbox.EPOCH_OFFSET_MS
 import cloud.carenoteai.detect.pose.PoseFrame
@@ -60,5 +61,18 @@ class FrameProcessorTest {
         val preview = SkeletonPreview(1_000).also { it.attach { } }
         FrameProcessor({ null }, preview) { error("낙상이 나오면 안 됨") }.onFrame(frames.first(), EPOCH_OFFSET_MS, 0)
         assertEquals(null, preview.take())
+    }
+
+    @Test
+    fun `사건 모드 좌표 전송은 판정이 끝난 프레임과 자세를 받고 낙상 판정은 그대로다 (#122)`() {
+        val off = run(SkeletonPreview(1_000))
+        val active = ActiveDetection(settingsWith("a1b2c3d4e5f6"))
+        val judged = mutableListOf<Posture?>()
+        var falls = 0
+        val processor = FrameProcessor({ active }, SkeletonPreview(1_000), onJudged = { _, posture -> judged += posture }) { falls++ }
+        frames.forEach { processor.onFrame(it, EPOCH_OFFSET_MS + it.timestampMs, it.timestampMs) }
+        assertEquals(frames.size, judged.size)
+        assertTrue(judged.contains(Posture.LYING))
+        assertEquals(off.count { it != null }, falls)
     }
 }

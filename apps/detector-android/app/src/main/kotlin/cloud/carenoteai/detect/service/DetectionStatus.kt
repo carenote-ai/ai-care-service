@@ -33,10 +33,29 @@ object DetectionStatus {
     var isAppUpdateNeeded: Boolean = false
         internal set
 
-    /** WebSocket 연결 여부(heartbeat `isWsConnected`). 감지 앱의 WebSocket(#101)이 붙기 전이라 늘 거짓입니다. */
+    /** WebSocket 연결 여부(heartbeat `isWsConnected`). `AUTH`가 통과한 동안 참입니다(#122). */
     @Volatile
     var isWsConnected: Boolean = false
         internal set
+
+    /** 사건 모드인 사건 ID(#122). 사건 모드가 아니면 `null`. `DT-040`이 "담당자가 확인하고 있습니다"를 보입니다. */
+    @Volatile
+    var incidentId: String? = null
+        private set
+
+    /** 영상을 보내는 중인지(`DT-040` 문구). 영상 송출(LiveKit)은 #175가 붙이며, 그전까지 늘 거짓입니다. */
+    @Volatile
+    var isVideoStreaming: Boolean = false
+        internal set
+
+    /** 감지 화면이 사건 모드 표시를 바꿀 때 둡니다. 아무 스레드에서나 불리므로 화면이 화면 스레드로 넘깁니다. */
+    @Volatile
+    var onIncidentChangedListener: (() -> Unit)? = null
+
+    internal fun onIncidentChanged(incidentId: String?) {
+        this.incidentId = incidentId
+        onIncidentChangedListener?.invoke()
+    }
 
     /** 마지막으로 보내려 한 heartbeat(#118). 아직 없으면 `null`. `DT-050`이 보여 줍니다. */
     @Volatile
@@ -67,6 +86,8 @@ object DetectionStatus {
         isServiceRunning = false
         appliedConfigVersion = null
         lastHeartbeat = null
+        isWsConnected = false
+        onIncidentChanged(null)
     }
 
     /** `DT-040` 숨은 메뉴의 스켈레톤 보기로 넘기는 최신 값(이슈 #661). 화면이 붙어 있을 때만 값을 만듭니다. */
