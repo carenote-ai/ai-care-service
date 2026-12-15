@@ -154,8 +154,8 @@ export interface GuardianInput {
   date: string;
   /** 단계만. 정서 "위기 언급"은 "확인 필요"로만 넣습니다. */
   status: { health: string; meal: string; medication: string; emotion: string };
-  /** 자세별 시간(분) */
-  activityMinutes: { standing: number; sitting: number; lying: number };
+  /** 자세별 시간(분). 활동 자료가 없는 날은 `null`(0분과 구별) */
+  activityMinutes: { standing: number; sitting: number; lying: number } | null;
   visits: Array<{ method: string; startTime: string | null }>;
   fall: { isSuspected: boolean; results: string[] };
 }
@@ -185,12 +185,14 @@ const GUARDIAN_FALL_RESULT: Record<string, string> = {
 export function buildGuardianInput(content: Pick<DailyReportContent, "header" | "overallStatus" | "activity" | "incidents">, visitLogs: ReadonlyArray<{ serviceType: string | null; startTime: string | null }>): GuardianInput {
   const { overallStatus, activity } = content;
   const label = (field: keyof GuardianInput["status"]): string => GUARDIAN_STATUS_LABEL[field][overallStatus[field]] ?? NONE;
-  const { standing, sitting, lying } = activity.postureMinutes;
+  const { standing, sitting, lying, absent } = activity.postureMinutes;
+  // 자료가 없는 날은 네 값이 모두 0입니다. "움직임이 없었다"로 읽히지 않게 빈 값으로 보냅니다.
+  const hasActivity = standing + sitting + lying + absent > 0;
   const falls = content.incidents.filter((incident) => incident.type === "FALL");
   return {
     date: content.header.when,
     status: { health: label("health"), meal: label("meal"), medication: label("medication"), emotion: label("emotion") },
-    activityMinutes: { standing, sitting, lying },
+    activityMinutes: hasActivity ? { standing, sitting, lying } : null,
     visits: visitLogs.map((log) => ({ method: log.serviceType === "VISIT" ? "방문" : log.serviceType === "PHONE" ? "전화" : NONE, startTime: log.startTime })),
     fall: { isSuspected: falls.length > 0, results: falls.map((incident) => GUARDIAN_FALL_RESULT[incident.handling ?? ""] ?? "확인 중") },
   };

@@ -120,11 +120,21 @@ describe("보호자용 문장", () => {
     expect(sent).toEqual({
       date: "2026-12-09",
       status: { health: "이상", meal: "확인", medication: "복용", emotion: "확인 필요" },
-      activityMinutes: { standing: 0, sitting: 0, lying: 0 },
+      activityMinutes: null,
       visits: [{ method: "방문", startTime: "10:00" }],
       fall: { isSuspected: true, results: ["119에 신고"] },
     });
     expect(guardian.user).not.toMatch(/당뇨|인슐린|152|위기|무응답|FALL|대상자/);
+  });
+
+  it("활동 자료가 있으면 자세별 시간을, 없으면 null을 보낸다(0분과 구별)", async () => {
+    const { llm, seen } = recording();
+    const bucket = { standingSec: 0, sittingSec: 60, lyingSec: 0, absentSec: 0, activityIndex: 0 };
+    await generate(llm, inputOf({ activityBatches: [{ deviceId: "d", cameraLabel: "안방", hourStart: new Date("2026-12-09T10:00:00+09:00"), buckets: [bucket, bucket] }] }));
+    await generate(llm);
+    const [withData, without] = seen.filter(isGuardian).map((request) => request.user);
+    expect(withData).toContain('"activityMinutes":{"standing":0,"sitting":2,"lying":0}');
+    expect(without).toContain('"activityMinutes":null');
   });
 
   it("만든 문장은 content.guardian에 담고, 실패하면 고정 문구를 쓴다(원본용 결과는 그대로)", async () => {
