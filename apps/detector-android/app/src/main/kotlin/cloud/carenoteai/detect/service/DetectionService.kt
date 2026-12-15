@@ -254,7 +254,7 @@ class DetectionService : LifecycleService() {
         DetectionState(this).isDetectionStarted = false
         DeviceCredentialStore(this).clear()
         DeviceConfigRepository(this).clear()
-        shadowModelStore.clear()
+        shadowModelStore.revoke()
         // 백그라운드에서 화면을 여는 것은 "다른 앱 위에 표시" 권한이 있을 때만 됩니다. 없으면 앱을 열 때 DT-010이 등록 화면으로 보냅니다.
         startActivity(DT020RegisterActivity.registerAgainIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         stopSelf()

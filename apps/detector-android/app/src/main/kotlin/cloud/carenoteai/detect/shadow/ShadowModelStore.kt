@@ -16,6 +16,9 @@ class ShadowModelStore(private val dir: File) {
     @Volatile
     private var current: String? = scan()
 
+    /** 기기 토큰이 폐기되어 닫힘. 닫힌 뒤에는 새 모델을 두지 않습니다([revoke]). */
+    private var isRevoked = false
+
     /** 지금 쓰는 모델 파일의 SHA-256. 없으면 `null` */
     fun currentSha256(): String? = current
 
@@ -28,6 +31,7 @@ class ShadowModelStore(private val dir: File) {
     /** 내려받을 임시 파일. 같은 폴더에 만들어야 [install]의 이름 바꾸기가 한 번에 됩니다. */
     @Synchronized
     fun newTempFile(): File {
+        if (isRevoked) throw IOException("기기 토큰이 폐기되어 모델을 받지 않습니다.")
         dir.mkdirs()
         return File.createTempFile(TEMP_PREFIX, TEMP_SUFFIX, dir)
     }
@@ -35,11 +39,12 @@ class ShadowModelStore(private val dir: File) {
     /**
      * [temp]의 SHA-256이 [sha256]과 같을 때만 `<sha256>.onnx`로 이름을 바꿔 지금 모델로 삼고, 다른 모델 파일을 지웁니다.
      * 해시가 다르거나 바꾸기에 실패하면 [temp]를 지우고 거짓을 돌려줍니다. 이때 이전 모델은 그대로입니다.
+     * [revoke] 뒤에는 늘 거짓입니다(폐기 중 내려받기가 끝나도 모델을 다시 두지 않음).
      */
     @Synchronized
     fun install(temp: File, sha256: String): Boolean {
         try {
-            if (!SHA256.matches(sha256) || sha256Of(temp) != sha256) return false
+            if (isRevoked || !SHA256.matches(sha256) || sha256Of(temp) != sha256) return false
             val target = File(dir, sha256 + MODEL_SUFFIX)
             if (!temp.renameTo(target)) return false
             current = sha256
@@ -52,7 +57,17 @@ class ShadowModelStore(private val dir: File) {
         }
     }
 
-    /** 감지 설정의 모델 해시가 `null`이 되었거나 기기 토큰이 폐기되면 모델을 지웁니다. */
+    /**
+     * 기기 토큰이 폐기되면 모델을 지우고 닫습니다. 설정 받기 스레드가 그때 내려받던 파일은 [install]이 버립니다.
+     * 다시 등록하면 감지 서비스가 새로 켜지며 새 저장소를 만듭니다.
+     */
+    @Synchronized
+    fun revoke() {
+        isRevoked = true
+        clear()
+    }
+
+    /** 감지 설정의 모델 해시가 `null`이 되면 모델을 지웁니다. */
     @Synchronized
     fun clear() {
         current = null

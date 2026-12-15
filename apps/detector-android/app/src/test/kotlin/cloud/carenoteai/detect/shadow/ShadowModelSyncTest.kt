@@ -155,4 +155,28 @@ class ShadowModelSyncTest {
         assertNull(store.currentSha256())
         assertTrue(modelFiles().isEmpty())
     }
+
+    @Test
+    fun `설정의 해시가 null이고 가진 모델도 없으면 UP_TO_DATE다`() {
+        val store = ShadowModelStore(dir)
+        assertEquals(ShadowModelSyncOutcome.UP_TO_DATE, sync(store).sync(null, creds))
+        assertEquals(0, fetchCalls)
+    }
+
+    @Test
+    fun `토큰 폐기 뒤에는 내려받던 파일을 설치하지 않고 새로 받지도 않는다`() {
+        val store = storeWithOld()
+        // 내려받는 동안 감지 서비스가 폐기 처리를 함
+        val racing = ShadowModelSync(store, { ShadowModelFetchResult.Received(fakeUrl, newSha) }, { _, target ->
+            target.writeBytes(newBytes)
+            store.revoke()
+        })
+        assertEquals(ShadowModelSyncOutcome.FILE_REJECTED, racing.sync(newSha, creds))
+        assertNull(store.version())
+        assertTrue(modelFiles().isEmpty())
+        // 폐기 뒤 다음 맞추기도 받지 않습니다.
+        assertEquals(ShadowModelSyncOutcome.FAILED, sync(store).sync(newSha, creds))
+        assertEquals(0, downloadCalls)
+        assertTrue(modelFiles().isEmpty())
+    }
 }

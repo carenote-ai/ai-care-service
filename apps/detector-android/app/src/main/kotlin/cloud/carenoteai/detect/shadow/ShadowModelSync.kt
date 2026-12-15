@@ -8,13 +8,13 @@ import java.io.IOException
 
 /** 모델을 한 번 맞춰 본 결과. 로그에는 이 이름만 남깁니다(URL·버킷 이름 없음). */
 enum class ShadowModelSyncOutcome {
-    /** 가진 모델이 설정의 해시와 같음. API를 부르지 않음 */
+    /** 가진 모델이 설정의 해시와 같음(둘 다 없음 포함). API를 부르지 않음 */
     UP_TO_DATE,
 
     /** 새 모델을 받아 해시를 확인하고 바꿈 */
     INSTALLED,
 
-    /** 설정의 해시가 `null`이라 가진 모델을 지움(가진 모델이 없었으면 아무것도 안 함) */
+    /** 설정의 해시가 `null`이라 가진 모델을 지움 */
     CLEARED,
 
     /** 404: 서버에 모델이 없거나 URL을 만들 수 없음. 가진 모델을 계속 씀 */
@@ -48,7 +48,9 @@ class ShadowModelSync(
 ) {
     fun sync(targetSha256: String?, credentials: DeviceCredentials): ShadowModelSyncOutcome {
         if (targetSha256 == null) {
-            if (store.currentSha256() != null) store.clear()
+            // 지울 모델이 없으면 맞춰 볼 것이 없습니다(운영 처음 값이 `null`이라 설정을 받을 때마다 로그가 남지 않게).
+            if (store.currentSha256() == null) return ShadowModelSyncOutcome.UP_TO_DATE
+            store.clear()
             return ShadowModelSyncOutcome.CLEARED
         }
         if (store.currentSha256() == targetSha256) return ShadowModelSyncOutcome.UP_TO_DATE
