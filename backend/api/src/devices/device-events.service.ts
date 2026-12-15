@@ -563,7 +563,9 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
 
       // 버전 값은 DB 보관에서 찾을 수 있어 먼저 기다린 뒤, 판정은 그 값으로 동기 계산합니다(계산식은 그대로, #673).
       const fallConfig = await deps.resolveFallConfig(event.configVersion);
-      const check = verifyFallEvent(event, () => fallConfig, await currentConfigVersionOrNull(traceId));
+      // 서버 현재 버전은 `MISMATCH`일 때만 읽습니다(`CONFIG_STALE`은 그때만 붙음). `OK` 접수에는 DB 읽기를 더하지 않습니다.
+      const firstCheck = verifyFallEvent(event, () => fallConfig);
+      const check = firstCheck.verification === "MISMATCH" ? verifyFallEvent(event, () => fallConfig, await currentConfigVersionOrNull(traceId)) : firstCheck;
       const { result, isMismatchRepeated, effect, mergeKind } = await saveFallEvent(device, event, lateness, check, traceId, options);
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
