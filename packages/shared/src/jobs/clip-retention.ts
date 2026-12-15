@@ -14,6 +14,7 @@ import type { DetectionConfig } from "../config/schema.js";
 
 type ClipRetention = Pick<DetectionConfig["retention"], "clip_after_report_day" | "clip_max_after_close_day">;
 
+// 하루를 24시간으로 셉니다. SQL 쪽 `make_interval(days => …)`은 DB 시간대의 달력 날을 더하므로, 서머타임이 있는 시간대면 한 시간 어긋날 수 있습니다(UTC·한국 시간은 같음).
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** 사건이 끝난 것으로 보는 상태 */
