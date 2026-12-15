@@ -30,7 +30,7 @@ class FileConfigStorage(private val file: File) : ConfigStorage {
     @Synchronized
     override fun write(text: String) {
         val dir = file.absoluteFile.parentFile
-        dir.mkdirs()
+        dir?.mkdirs()
         val temp = File.createTempFile(file.name, TEMP_SUFFIX, dir)
         try {
             temp.writeText(text, Charsets.UTF_8)
