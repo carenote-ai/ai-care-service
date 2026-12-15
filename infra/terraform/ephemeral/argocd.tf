@@ -47,8 +47,13 @@ resource "helm_release" "argocd" {
     # 웹 화면은 공유 ALB의 argocd.carenote-ai.cloud로 엽니다. Ingress는 다른 Ingress처럼 ai-care-deploy의
     # argocd-ingress 앱이 관리합니다(허용 IP도 거기). 그래야 밤 삭제가 앱을 지울 때 함께 지워집니다.
     # TLS는 ALB에서 끝내므로 서버는 HTTP로 받습니다(server.insecure). CLI(gRPC)는 port-forward 그대로.
-    global     = { domain = local.argocd.host }
-    configs    = { params = { "server.insecure" = true } }
+    global = { domain = local.argocd.host }
+    # Git 확인 주기: 차트 기본 120초 + 무작위 지연 최대 60초 → 60초 고정(12/15, 병합 → 반영 측정 1분 30초~2분 38초).
+    # 30초는 노드 CPU 요청량이 이미 꽉 차 있어(KubeCPUOvercommit) 부하 대비 이득이 작아 쓰지 않음. 즉시 반영이 필요하면 webhook.
+    configs = {
+      params = { "server.insecure" = true }
+      cm     = { "timeout.reconciliation" = "60s", "timeout.reconciliation.jitter" = "0s" }
+    }
     controller = { resources = { requests = { cpu = "250m", memory = "384Mi" }, limits = { memory = "1Gi" } } }
     repoServer = { resources = { requests = { cpu = "100m", memory = "192Mi" }, limits = { memory = "512Mi" } } }
     server = {
