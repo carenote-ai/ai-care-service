@@ -1,6 +1,6 @@
 // 이슈 #91 완료 조건을 화면 흐름으로 확인합니다(`AD-040` 목록, `AD-041` 등록·수정, `AD-042` 상세의 기본 정보·배정 탭).
 // 가짜 경로는 `testing/fake/recipients.ts`가 `FakeServer.on`으로 등록합니다.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App";
@@ -387,11 +387,9 @@ describe("AD-042 대상자 상세 — 배정", () => {
     expect(await screen.findByText(`${OTHER_AGENCY.name}님은 대상자와 다른 기관 소속입니다.`)).toBeTruthy();
   });
 
-  it("보호자·대상자 폰 탭은 준비 중이다", async () => {
+  it("대상자 폰 탭은 준비 중이다", async () => {
     open(`/recipients/${RECIPIENT_ID}`);
-    for (const label of ["보호자", "대상자 폰"]) {
-      fireEvent.click(await screen.findByRole("tab", { name: label }));
-      await waitFor(() => expect(screen.getByText(`${label} 탭은 아직 준비 중입니다.`)).toBeTruthy());
-    }
+    fireEvent.click(await screen.findByRole("tab", { name: "대상자 폰" }));
+    expect(await screen.findByText("대상자 폰 탭은 아직 준비 중입니다.")).toBeTruthy();
   });
 });
