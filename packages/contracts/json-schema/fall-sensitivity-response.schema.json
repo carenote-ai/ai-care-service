@@ -1,0 +1,330 @@
+{
+  "$id": "ai-care/contracts/fall-sensitivity-response.schema.json",
+  "title": "fall-sensitivity-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "preset": {
+      "type": "string",
+      "enum": [
+        "sit",
+        "high",
+        "normal",
+        "low"
+      ]
+    },
+    "defaultPreset": {
+      "type": "string",
+      "enum": [
+        "sit",
+        "high",
+        "normal",
+        "low"
+      ]
+    },
+    "isDefault": {
+      "type": "boolean"
+    },
+    "presets": {
+      "type": "object",
+      "properties": {
+        "sit": {
+          "type": "object",
+          "properties": {
+            "fall": {
+              "type": "object",
+              "properties": {
+                "hipDropWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "hipDropRatio": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "torsoChangeWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "torsoChangeDeg": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "stillAfterLyingSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "requireLying": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "hipDropWindowSec",
+                "hipDropRatio",
+                "torsoChangeWindowSec",
+                "torsoChangeDeg",
+                "stillAfterLyingSec",
+                "requireLying"
+              ],
+              "additionalProperties": {}
+            },
+            "alert": {
+              "type": "object",
+              "properties": {
+                "stillConfirmSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "stillConfirmSec"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "fall",
+            "alert"
+          ],
+          "additionalProperties": {}
+        },
+        "high": {
+          "type": "object",
+          "properties": {
+            "fall": {
+              "type": "object",
+              "properties": {
+                "hipDropWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "hipDropRatio": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "torsoChangeWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "torsoChangeDeg": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "stillAfterLyingSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "requireLying": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "hipDropWindowSec",
+                "hipDropRatio",
+                "torsoChangeWindowSec",
+                "torsoChangeDeg",
+                "stillAfterLyingSec",
+                "requireLying"
+              ],
+              "additionalProperties": {}
+            },
+            "alert": {
+              "type": "object",
+              "properties": {
+                "stillConfirmSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "stillConfirmSec"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "fall",
+            "alert"
+          ],
+          "additionalProperties": {}
+        },
+        "normal": {
+          "type": "object",
+          "properties": {
+            "fall": {
+              "type": "object",
+              "properties": {
+                "hipDropWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "hipDropRatio": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "torsoChangeWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "torsoChangeDeg": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "stillAfterLyingSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "requireLying": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "hipDropWindowSec",
+                "hipDropRatio",
+                "torsoChangeWindowSec",
+                "torsoChangeDeg",
+                "stillAfterLyingSec",
+                "requireLying"
+              ],
+              "additionalProperties": {}
+            },
+            "alert": {
+              "type": "object",
+              "properties": {
+                "stillConfirmSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "stillConfirmSec"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "fall",
+            "alert"
+          ],
+          "additionalProperties": {}
+        },
+        "low": {
+          "type": "object",
+          "properties": {
+            "fall": {
+              "type": "object",
+              "properties": {
+                "hipDropWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "hipDropRatio": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "torsoChangeWindowSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "torsoChangeDeg": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "stillAfterLyingSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "requireLying": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "hipDropWindowSec",
+                "hipDropRatio",
+                "torsoChangeWindowSec",
+                "torsoChangeDeg",
+                "stillAfterLyingSec",
+                "requireLying"
+              ],
+              "additionalProperties": {}
+            },
+            "alert": {
+              "type": "object",
+              "properties": {
+                "stillConfirmSec": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "stillConfirmSec"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "fall",
+            "alert"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "sit",
+        "high",
+        "normal",
+        "low"
+      ],
+      "additionalProperties": false
+    },
+    "updatedBy": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "updatedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "preset",
+    "defaultPreset",
+    "isDefault",
+    "presets",
+    "updatedBy",
+    "updatedAt"
+  ],
+  "additionalProperties": {}
+}

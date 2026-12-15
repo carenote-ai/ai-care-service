@@ -143,7 +143,7 @@ class HttpShadowModelDownloader : ShadowModelDownloader {
     private companion object {
         const val BUFFER_BYTES = 8192 // 숫자 허용: 받기 버퍼 크기(설정값 아님)
 
-        /** 받을 파일 크기 상한. 모델은 약 164KB(명세 03 F-DET-02)이고, 잘못된 주소에서 큰 파일을 받아 저장소를 채우지 않게 막는 값입니다. */
+        /** 받을 파일 크기 상한. 모델은 FP32 378,192바이트(명세 03 F-DET-02)이고, 잘못된 주소에서 큰 파일을 받아 저장소를 채우지 않게 막는 값입니다. */
         const val MAX_BYTES = 16L * 1024 * 1024 // 숫자 허용: 받을 파일 크기 상한 16MiB(설정 키 없음, PR 본문)
     }
 }

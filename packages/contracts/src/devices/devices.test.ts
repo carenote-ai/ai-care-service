@@ -276,6 +276,15 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
     }
   });
 
+  it("`fall.requireLying`은 선택이다. 칸이 없는 옛 응답도 받고 불리언만 받는다(#672)", () => {
+    const withRequireLying = (requireLying: unknown) => ({ ...config, detection: { ...config.detection, fall: { ...config.detection.fall, requireLying } } });
+    // 칸이 없는 응답(이 칸을 주기 전의 서버). 감지 앱은 `true`로 읽습니다.
+    expect(DeviceConfigResponse.parse(config).detection.fall.requireLying).toBeUndefined();
+    expect(DeviceConfigResponse.parse(withRequireLying(false)).detection.fall.requireLying).toBe(false);
+    expect(DeviceConfigResponse.parse(withRequireLying(true)).detection.fall.requireLying).toBe(true);
+    for (const bad of [null, "false", 0]) expect(DeviceConfigResponse.safeParse(withRequireLying(bad)).success, String(bad)).toBe(false);
+  });
+
   it("최소 지원 버전은 주.부.수 형식만, 취침 시각은 HH:mm만 받는다", () => {
     expect(DeviceConfigResponse.safeParse({ ...config, minSupportedAppVersion: "1.2" }).success).toBe(false);
     expect(DeviceConfigResponse.safeParse({ ...config, recipient: { ...config.recipient, sleepStart: "22:00:00" } }).success).toBe(false);

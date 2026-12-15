@@ -50,7 +50,7 @@ const actionGroup = () => screen.getByRole("group", { name: "조치" });
 const buttonsIn = (group: HTMLElement) => within(group).getAllByRole("button") as HTMLButtonElement[];
 
 describe("ST-020 사건 대응: 위쪽 정보", () => {
-  it("성명·나이·성별·카메라(좌표가 잡힌 카메라 표시)·감지 시각·주소·전화 걸기·의심 점수와 근거가 있다", async () => {
+  it("성명·나이·성별·카메라(좌표가 잡힌 카메라 표시)·감지 시각·주소·전화 걸기·의심 점수와 특징별 측정값 칸이 있다", async () => {
     await openIncident({ ...INCIDENT_SCENARIOS.multiCamera, dueInSec: 54 });
     await respond();
     expect(screen.getByText("낙상 의심")).toBeTruthy();
@@ -61,9 +61,16 @@ describe("ST-020 사건 대응: 위쪽 정보", () => {
     expect(screen.getByText("14:00 (방금 전)")).toBeTruthy();
     expect(screen.getByText("가상동 가상로 1, 101호")).toBeTruthy();
     expect(screen.getByRole("link", { name: "전화 걸기" }).getAttribute("href")).toBe("tel:010-0000-0000");
-    expect(screen.getByText("의심 점수 82점")).toBeTruthy();
-    expect(screen.getByText("엉덩이 하강 속도 1.8 신체 길이/초 · 몸통 각도 변화 78°")).toBeTruthy();
-    expect(screen.getByText("조치까지 0:54")).toBeTruthy();
+    expect(screen.getByText("82 / 100점")).toBeTruthy();
+    // 측정값은 펼치지 않고 칸으로 바로 보이고, 근거 한 줄은 두지 않는다(명세 05장 ST-020 요소 4, 부록 B 322번)
+    const stats = screen.getByLabelText("특징별 측정값");
+    expect(within(stats).getByText("엉덩이 하강 속도").nextElementSibling?.textContent).toBe("1.8 신체 길이/초");
+    expect(within(stats).getByText("몸통 각도 변화").nextElementSibling?.textContent).toBe("78°");
+    expect(screen.queryByText(/측정값 보기/)).toBeNull();
+    expect(screen.queryByText(/엉덩이 하강 속도 1.8 신체 길이\/초 · /)).toBeNull();
+    // 남은 시간은 고리 옆 글자이고, 아래에 시간이 지나면 일어날 일 한 줄이 있다
+    expect(screen.getByRole("timer", { name: "조치까지 0:54" })).toBeTruthy();
+    expect(screen.getByText("지나면 2차 담당자에게 알립니다")).toBeTruthy();
   });
 
   it("주소를 풀지 못했으면 그 사실을 알리고 전화 걸기는 그대로 보인다", async () => {
@@ -74,11 +81,11 @@ describe("ST-020 사건 대응: 위쪽 정보", () => {
     expect(screen.queryByText(/가상로/)).toBeNull();
   });
 
-  it("조치 버튼 셋(현장 출동·직접 대응, 오탐, 119 신고)이 있고 모두 켜져 있다", async () => {
+  it("조치 버튼 셋(직접 대응, 오탐, 119 신고)이 있고 모두 켜져 있다", async () => {
     await openIncident(INCIDENT_SCENARIOS.active);
     await respond();
     const buttons = buttonsIn(actionGroup());
-    expect(buttons.map((b) => b.textContent)).toEqual(["현장 출동·직접 대응", "오탐", "119 신고"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["직접 대응", "오탐", "119 신고"]);
     expect(buttons.every((b) => !b.disabled)).toBe(true);
   });
 
@@ -123,7 +130,7 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     expect(await screen.findByText("이○○님이 13:59에 조치했습니다(현장 대응)")).toBeTruthy();
     const [onSite, falseAlarm, call119] = buttonsIn(actionGroup());
     expect([onSite!.disabled, falseAlarm!.disabled, call119!.disabled]).toEqual([true, true, false]);
-    expect(screen.queryByText(/^조치까지/)).toBeNull();
+    expect(screen.queryByRole("timer")).toBeNull();
   });
 
   it("회복 확인 대기: 움직임 확인 띠와 '확인하고 끝내기'·119 신고", async () => {
@@ -146,7 +153,7 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     await respond();
     expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "119에 전화하기" })).toBeNull();
-    expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["현장 출동·직접 대응", "오탐"]);
+    expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["직접 대응", "오탐"]);
   });
 
   it("자동 119 접수 뒤 현장 대응으로 끝나도 '119 신고됨'과 자동 신고 띠가 남고 '119 신고' 버튼이 없다(이슈 374)", async () => {
@@ -188,14 +195,15 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     await respond();
     expect(screen.getByText("2차")).toBeTruthy();
     expect(screen.getByText("2차 담당자에게도 알렸습니다")).toBeTruthy();
+    expect(screen.getByText("지나면 119에 신고합니다")).toBeTruthy();
   });
 
   it("남은 시간은 시간이 흐르면 줄어든다", async () => {
     await openIncident({ ...INCIDENT_SCENARIOS.active, dueInSec: 30 });
     await respond();
-    expect(screen.getByText("조치까지 0:30")).toBeTruthy();
+    expect(screen.getByRole("timer", { name: "조치까지 0:30" })).toBeTruthy();
     vi.setSystemTime(T0 + 10_000);
-    await waitFor(() => expect(screen.getByText("조치까지 0:20")).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByRole("timer", { name: "조치까지 0:20" })).toBeTruthy(), { timeout: 3000 });
   });
 });
 
@@ -277,8 +285,36 @@ describe("ST-031 사건 기록", () => {
   it("오탐으로 끝난 사건의 결과는 오탐이다", async () => {
     await openIncident(INCIDENT_SCENARIOS.falseAlarm);
     await record();
-    expect(screen.getByText("오탐")).toBeTruthy();
+    expect(screen.getAllByText("오탐").length).toBeGreaterThan(0);
     expect(screen.getByText("종료 수단: 전화")).toBeTruthy();
+  });
+
+  it("결과 분류는 읽기만 한다: 기록된 값이 골라져 있고 눌러도 서버로 보내지 않는다", async () => {
+    const { server } = await openIncident({ ...INCIDENT_SCENARIOS.record, outcome: "REAL_FALL" });
+    await record();
+    const result = screen.getByRole("radiogroup", { name: "결과" });
+    expect((within(result).getByRole("radio", { name: "실제 낙상" }) as HTMLInputElement).checked).toBe(true);
+    for (const radio of within(result).getAllByRole("radio")) expect((radio as HTMLInputElement).disabled).toBe(true);
+    expect(server.requests.some((r) => r.method === "PUT")).toBe(false);
+  });
+
+  it("결과가 비어 있으면 아직 기록되지 않았다고 알린다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.record);
+    await record();
+    expect(screen.getByText("아직 결과가 기록되지 않았습니다.")).toBeTruthy();
+  });
+
+  it("조치가 오탐인 사건은 결과가 오탐으로 보인다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.falseAlarm);
+    await record();
+    const result = screen.getByRole("radiogroup", { name: "결과" });
+    expect((within(result).getByRole("radio", { name: "오탐" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("오탐 뒤 119 신고를 누를 수 있으면 마지막 시각을 한 줄로 알린다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.falseAlarmByOther);
+    await record();
+    expect(screen.getByText(/^\d\d:\d\d까지 119 신고를 누를 수 있습니다$/)).toBeTruthy();
   });
 
   it("조치할 수 없는 사람이 끝난 사건을 열어도 사건 기록이다", async () => {
@@ -392,15 +428,15 @@ describe("이미 받은 상세와 계정 경계", () => {
   it("다시 받는 동안에도 이미 받은 상세는 지워지지 않고, 응답이 오면 바뀐다", async () => {
     const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, score: 70 });
     await respond();
-    expect(screen.getByText("의심 점수 70점")).toBeTruthy();
+    expect(screen.getByText("70 / 100점")).toBeTruthy();
     server.incidents.holdDetail();
     act(() => server.incidents.update(incident.id, { score: 90 }));
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.getByText("의심 점수 70점")).toBeTruthy();
+    expect(screen.getByText("70 / 100점")).toBeTruthy();
     expect(screen.getByText("홍○○")).toBeTruthy();
     expect(buttonsIn(actionGroup())).toHaveLength(3);
     act(() => server.incidents.releaseDetail());
-    expect(await screen.findByText("의심 점수 90점")).toBeTruthy();
+    expect(await screen.findByText("90 / 100점")).toBeTruthy();
   });
 
   it("다시 받기에 실패해도 마지막으로 받은 내용을 그대로 보이고 알린다", async () => {
