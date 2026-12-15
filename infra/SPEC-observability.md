@@ -104,7 +104,7 @@
 | 1 | Discord 웹훅 Secret, Alertmanager 라우팅·수신자, 규칙 3·8·9 | 일부러 긴급 워커를 0으로 줄여 Discord 멘션 알림이 오고, 되돌리면 해결 알림이 옴 | ✅ 12/14 |
 | 2 | Grafana CloudWatch 데이터소스, 대시보드, SLO 패널 | `grafana.carenote-ai.cloud`에서 대시보드가 다음 날에도 그대로 열림 | ✅ 12/15 |
 | 3 | Grafana 알림 11·12·API 5xx | 시험 알림이 Discord에 옴 | ✅ 12/14 (Viewer 계정은 12/15 결정으로 뺌) |
-| 4 | 알림 목록과 대응 방법 통합 문서(`docs/04-infra/`). 알림별 확인 명령·판단 기준, 자주 울리는 기본 규칙 설명, `amtool silence` 사용법, 메시지 읽는 법, 장애 시험 절차 | 문서만 보고 알림 하나를 처리할 수 있음 | 단계 3 뒤 |
+| 4 | 알림 목록과 대응 방법 통합 문서(`docs/04-infra/`). 알림별 확인 명령·판단 기준, 자주 울리는 기본 규칙 설명, `amtool silence` 사용법, 메시지 읽는 법, 장애 시험 절차 | 문서만 보고 알림 하나를 처리할 수 있음 | ✅ 12/15 `docs/04-infra/알림_대응_안내.md` |
 
 ## 명령
 
@@ -137,8 +137,8 @@ kubectl -n monitoring exec alertmanager-kube-prometheus-stack-alertmanager-0 -c 
 - [x] Grafana 알림 11·12번 시험 알림이 Discord에 옴 (12/14: 규칙 5개 Normal, `discord-ops` Test 수신. 쿼리에 `statistic` 칸이 없어 06:24~08:48 평가 오류 → ai-care-deploy#46으로 수정)
 - [x] ~~심사용 Viewer 계정~~ 만들지 않음(12/15 결정). O2는 시연 때 admin으로 Grafana URL을 보여 주는 것으로 갈음
 - [x] 열린 질문 1~4 결정 (12/14)
-- [ ] SLI·SLO 패널이 보임, SLA 문서 작성 (패널 12/15 확인, SLA 문서 남음)
-- [ ] 알림 목록·대응 방법 통합 문서 작성(단계 4)
+- [x] SLI·SLO 패널이 보임, SLA 문서 작성 (12/15: 패널 확인, `docs/04-infra/SLO_SLA.md`)
+- [x] 알림 목록·대응 방법 통합 문서 작성(단계 4) (12/15: `docs/04-infra/알림_대응_안내.md`, 문서의 명령은 운영 클러스터에서 실행해 확인)
 
 ## 열린 질문 (12/14 모두 결정)
 
