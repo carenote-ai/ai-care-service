@@ -377,6 +377,23 @@ export const DeviceConfigResponse = z.looseObject({
 });
 export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
 
+/**
+ * `GET /devices/{deviceId}/state`의 `data` (명세 06장 2-3, 03 F-DET-07 4번). `meta.serverTime`이 함께 옵니다.
+ * 사건 모드를 유지할지는 서버가 `INCIDENT_MODE_STOP`을 보낼 때와 같은 판정 함수의 답입니다.
+ * 감지 앱(#122)은 `incidentMode`가 거짓이면 좌표 전송을 멈추고, 참이면 `incidentId`로 사건 모드를 시작합니다.
+ */
+export const DeviceStateResponse = z.looseObject({
+  /** 사건 모드를 유지해야 하면 true */
+  incidentMode: z.boolean(),
+  /** 사건 모드를 유지하는 사건. 아니면 null */
+  incidentId: Uuid.nullable(),
+  /** 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 true (G-48) */
+  recoveryPending: z.boolean(),
+  /** 진행 중인 재확인 요청 번호. 없으면 null. 기기가 좌표와 자세 요약에 실어 보냅니다 (G-74) */
+  recheckRequestId: Uuid.nullable(),
+});
+export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
+
 // ── 섀도 모델 받기 `GET /devices/{deviceId}/shadow-model` (감지 앱, 기기 토큰) (명세 03 F-DET-02, 06장 3-9, 이슈 #651) ──
 // 인증은 감지 설정(`/config`)과 같습니다: 토큰이 없거나 다른 기기·`token_id`가 다르면 401 `AUTH_TOKEN_INVALID`, 폐기면 401 `DEVICE_TOKEN_REVOKED`.
 // 지금 설정의 `shadow.model_sha256`이 `null`이면 404 `RESOURCE_NOT_FOUND`(`[제안]`).
