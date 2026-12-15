@@ -14,7 +14,7 @@
         보고서 질문은 홈 시안(cw-home.html)과 같은 챗봇 버튼 + 대화 창입니다(12/14 사용자 요청). 명세는 한 줄 입구 → CM-070이라 이 방식은 명세 변경(팀 승인)이 필요합니다.
       - 맨 위 "시안 상태" 줄은 시안 전용입니다(실제 화면에 없음).
         사건 있음: 연결된 어르신에게 진행 중인 사건이 있을 때(공유 알림이 켜진 어르신만). 어르신 2명: 보호자 한 명이 어르신 여러 명과 연결됐을 때.
-      - 사건 카드의 "119" 전화 버튼은 시안에서 더한 것입니다(명세에는 안내 문구만 있음). 넣을지는 결정이 필요합니다.
+      - 사건 카드에는 119로 거는 버튼을 두지 않습니다(12/15 사용자 결정). 안내 문구 "응급 시 직접 119에 신고하세요"만 둡니다. 명세 GD-010·GD-020과 같습니다(시연 중 오발신 방지).
     -->
     <style>
       /* 참고 화면에서 그대로 가져온 색(사용자 지정). 토큰에 없는 값이라 확정되면 theme.json에 올립니다 */
@@ -83,7 +83,7 @@
         }
       }
 
-      /* 시안 전용 2: 사건 카드. 흰 카드 하나에 제목 + 작은 아이콘, 설명, 119 안내, 그리고 할 수 있는 일 2개를 버튼으로 나란히 */
+      /* 시안 전용 2: 사건 카드. 흰 카드 하나에 제목 + 작은 아이콘, 설명, 119 안내, 그리고 "상황 보기" 버튼 하나 */
       .mock-incident {
         display: flex;
         flex-direction: column;
@@ -156,10 +156,10 @@
       }
       .mock-incident-actions {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: 1fr;
         gap: var(--krds-gap-3);
       }
-      /* 사건 카드 버튼: "상황 보기"는 빨간 채움, "119 전화"는 빨간 테두리 */
+      /* 사건 카드 버튼: "상황 보기" 하나(빨간 채움). 119로 거는 버튼은 두지 않음 */
       .mock-incident-btn {
         display: flex;
         align-items: center;
@@ -173,14 +173,6 @@
         color: var(--cn-surface);
         font-weight: var(--krds-font-weight-bold);
         text-decoration: none;
-      }
-      .mock-incident-btn.line {
-        background: var(--cn-surface);
-        color: var(--cn-danger-fg);
-      }
-      .mock-incident-btn svg {
-        width: var(--krds-number-9);
-        height: var(--krds-number-9);
       }
 
       /* 시안 전용 3: 어르신 카드 한 줄. 이름 옆 상태 배지, 아래 최근 보고서 날짜, 오른쪽 동그란 통화 버튼 */
@@ -677,7 +669,6 @@
             { className: "mock-incident-actions" },
             // "상황 보기"는 GD-020(보호자용 사건 공유 화면)으로 갑니다.
             h("a", { className: "mock-incident-btn", href: "#" }, "상황 보기"),
-            h("a", { className: "mock-incident-btn line", href: "tel:119", "aria-label": "119에 전화하기" }, h(PhoneIcon), "119 전화"),
           ),
         );
       }
