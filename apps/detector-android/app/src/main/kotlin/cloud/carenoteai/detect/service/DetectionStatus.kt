@@ -77,14 +77,39 @@ object DetectionStatus {
     @Volatile
     var onConfigAppliedListener: (() -> Unit)? = null
 
-    internal fun onConfigApplied(configVersion: String) {
+    /**
+     * 지금 판정에 쓰는 설정의 `fall.requireLying`(#730). `false`면 관리자 민감도 '시연(앉아도 감지)', `true`면 그 밖의 묶음(높음·보통·낮음)입니다.
+     * 설정 응답에 묶음 이름이 없어 높음·보통·낮음은 나누지 않습니다. 설정을 받기 전이면 `null`
+     */
+    @Volatile
+    var appliedRequireLying: Boolean? = null
+        private set
+
+    internal fun onConfigApplied(configVersion: String, requireLying: Boolean) {
+        appliedRequireLying = requireLying
         appliedConfigVersion = configVersion
         onConfigAppliedListener?.invoke()
     }
 
+    /** 마지막으로 낙상을 확정한 때(부팅 뒤 지난 밀리초). 없으면 `null`. `DT-040`이 잠시 "낙상 감지"를 보입니다. 메모리에만 둡니다. */
+    @Volatile
+    var lastFallAtUptimeMs: Long? = null
+        private set
+
+    /** 감지 화면이 낙상 감지 표시를 바꿀 때 둡니다. 분석 스레드에서 불리므로 화면이 화면 스레드로 넘깁니다. */
+    @Volatile
+    var onFallDetectedListener: (() -> Unit)? = null
+
+    internal fun onFallDetected(uptimeMs: Long) {
+        lastFallAtUptimeMs = uptimeMs
+        onFallDetectedListener?.invoke()
+    }
+
     internal fun onServiceStopped() {
         isServiceRunning = false
+        lastFallAtUptimeMs = null
         appliedConfigVersion = null
+        appliedRequireLying = null
         lastHeartbeat = null
         isWsConnected = false
         onIncidentChanged(null)

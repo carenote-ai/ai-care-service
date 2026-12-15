@@ -14,7 +14,7 @@ private const val LANDMARK_MODEL = "mediapipe-pose-33"
  * 이벤트 봉투(`eventId`, `sentAt`, `configVersion`)와 전송은 #112가 합니다. `occurredAt`은 [candidateAtMs]입니다.
  */
 data class FallDetection(
-    /** 낙상 후보 시각(하강과 각도 급변이 함께 나타난 때) */
+    /** 낙상 후보 시각(하강과 각도 급변이 함께 나타난 때. `fall.require_lying`이 `false`이면 그런 동작 없이 서 있지 않은 자세가 된 때일 수 있음) */
     val candidateAtMs: Long,
     /** 무동작 확인을 통과해 확정한 때 */
     val confirmedAtMs: Long,

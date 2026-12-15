@@ -191,7 +191,7 @@ class DetectionService : LifecycleService() {
         val previous = active
         if (previous?.settings?.configVersion == settings.configVersion) return
         active = ActiveDetection(settings, shadowModelStore::version)
-        DetectionStatus.onConfigApplied(settings.configVersion)
+        DetectionStatus.onConfigApplied(settings.configVersion, settings.rules.requireLying)
         val device = settings.device
         val throttle = thermal
         if (throttle == null) {
@@ -482,6 +482,7 @@ class DetectionService : LifecycleService() {
     private fun onFallConfirmed(event: PendingEvent) {
         Log.i(TAG, "낙상 확정")
         eventSender?.submit(event)
+        DetectionStatus.onFallDetected(SystemClock.uptimeMillis())
     }
 
     /** 설정 받기 실행기 스레드에서 불립니다. 응답 본문·위치 라벨은 로그에 남기지 않습니다. */

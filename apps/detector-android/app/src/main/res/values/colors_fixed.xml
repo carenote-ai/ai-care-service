@@ -6,6 +6,9 @@
 -->
 <resources>
     <color name="skeleton_line">#FF00E5A0</color>
+    <!-- 낙상을 확정한 뒤 잠시 스켈레톤 선·점을 이 색으로 그림(DT-040) -->
+    <color name="skeleton_line_fall">#FFFF3B30</color>
+    <color name="fall_alert_background">#FFD14343</color>
     <color name="skeleton_point">#FFFFFFFF</color>
     <color name="running_background">#FF101418</color>
     <color name="skeleton_background">#FF000000</color>

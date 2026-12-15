@@ -29,7 +29,11 @@ data class JudgedFrame(
  *      선 자세만 `alert.recovery_hold_sec` 이상 이어질 때 취소합니다(03 F-DET-02 "누움 조건", #675).
  *      무동작 시간(`stillSec`)은 후보 시각이 아니라 후보 뒤 처음 서 있지 않은 자세가 된 때부터 셉니다.
  *      서 있는 프레임이 오면 세던 시간이 처음으로 돌아갑니다(누운 때와 같은 규칙).
- * 3. 확정: 점수가 `fall.score_threshold` 이상
+ *    - `fall.require_lying`이 `false`(관리자 민감도 '시연(앉아도 감지)')이면 1번 후보가 없어도 서 있지 않은 자세가 되면 바로 후보로 봅니다
+ *      (자세만 본 후보). 천천히·작게 앉으면 엉덩이 하강·몸통 급변이 나오지 않아 후보가 되지 않던 문제를 막습니다.
+ *      자세만 본 후보는 일어나 취소해도 [cancelledCandidateCount]에 세지 않습니다(넘어지는 동작이 없었음).
+ * 3. 확정: 점수가 `fall.score_threshold` 이상. `fall.require_lying`이 `false`이면 무동작 확인을 마친 것만으로 확정합니다(점수는 그대로 계산해 싣습니다).
+ *    이때 확정 뒤 선 자세가 `alert.recovery_hold_sec` 이상 이어지기 전에는 자세만 본 후보를 다시 만들지 않아, 같은 자세가 이어져도 이벤트를 되풀이하지 않습니다.
  *
  * 모든 길이는 프레임 수가 아니라 프레임 시각으로 잽니다. `UNKNOWN`인 프레임은 빠진 프레임처럼 건너뛰고, 다시 보였을 때 앞뒤를 견줍니다.
  */
@@ -44,6 +48,10 @@ class FallJudge(private val rules: DetectionRules) {
     private var lastFrameMs: Long? = null
     private var previousBody: BodyMeasure? = null
     private var candidate: Candidate? = null
+
+    /** `fall.require_lying`이 `false`일 때 확정한 뒤 아직 일어서지 않았는지. 참인 동안 자세만 본 후보를 만들지 않습니다. */
+    private var isWaitingUpright = false
+    private var standingSinceMs: Long? = null
 
     /** 일어나서 취소한 낙상 후보 수. 활동 요약의 `cancelledFallCandidates`(#113)가 읽습니다. */
     @Volatile
@@ -84,22 +92,46 @@ class FallJudge(private val rules: DetectionRules) {
         val moved = if (before != null && body != null && length != null) body.position.movementFrom(before.position, length) else null
         previousBody = body
 
+        updateUpright(now, posture)
         if (body != null && length != null) {
             track.add(now, body, posture, length)
             startCandidateIfFalling(now)
+            startCandidateIfDown(now, posture)
         }
         return JudgedFrame(now, posture, moved ?: 0.0, updateCandidate(now, posture, length, isSleepHoursAt), body?.position, length)
     }
 
     private fun startCandidateIfFalling(now: Long) {
         val current = candidate
-        // 확인 중인 후보는 그대로 둡니다. 누웠다가 일어난 뒤 다시 넘어진 때만 새 낙상으로 바꿉니다.
-        if (current != null && !(current.hasRisenAfterLying && !current.isWithinFallWindow(now))) {
+        // 확인 중인 후보는 그대로 둡니다. 누웠다가 일어난 뒤 다시 넘어진 때와, 자세만 본 후보 중에 넘어지는 동작이 나온 때만 새 낙상으로 바꿉니다.
+        if (current != null && !current.isPostureOnly && !(current.hasRisenAfterLying && !current.isWithinFallWindow(now))) {
             return
         }
         val motion = track.motion(now) ?: return
         if (score.isHipDropped(motion.hipDropSpeed) && score.isTorsoChanged(motion.torsoChangeDeg, motion.torsoChangeSec)) {
             candidate = Candidate(now)
+        }
+    }
+
+    /** `fall.require_lying`이 `false`일 때만: 후보가 없고 서 있지 않은 자세면 자세만 본 후보를 만듭니다. */
+    private fun startCandidateIfDown(now: Long, posture: Posture) {
+        if (rules.requireLying || candidate != null || isWaitingUpright || posture == Posture.UNKNOWN || !isDown(posture)) {
+            return
+        }
+        candidate = Candidate(now, isPostureOnly = true)
+    }
+
+    /** 확정 뒤 선 자세가 `alert.recovery_hold_sec` 이상 이어지면 다시 자세만 본 후보를 만들 수 있게 합니다. */
+    private fun updateUpright(now: Long, posture: Posture) {
+        when (posture) {
+            Posture.UNKNOWN -> return
+            Posture.STANDING -> {
+                val since = standingSinceMs ?: now.also { standingSinceMs = it }
+                if (now - since >= secToMs(rules.recoveryHoldSec)) {
+                    isWaitingUpright = false
+                }
+            }
+            else -> standingSinceMs = null
         }
     }
 
@@ -145,7 +177,9 @@ class FallJudge(private val rules: DetectionRules) {
         val since = current.uprightSinceMs ?: now.also { current.uprightSinceMs = it }
         if (now - since >= secToMs(rules.recoveryHoldSec)) {
             candidate = null
-            cancelledCandidateCount += 1
+            if (!current.isPostureOnly) {
+                cancelledCandidateCount += 1
+            }
         }
     }
 
@@ -157,19 +191,23 @@ class FallJudge(private val rules: DetectionRules) {
         val features = current.features(stillSec).copy(isSleepHours = isSleepHoursAt(current.startedMs))
         val total = score.of(features)
         val threshold = rules.scoreThreshold
-        if (threshold != null && total >= threshold) {
+        // 점수 기준이 비어 있으면(null) 어느 묶음이든 이벤트를 내지 않습니다(F-DET-02).
+        // `fall.require_lying`이 `false`이면 점수가 모자라도 무동작 기준 시간을 '넘은' 첫 프레임에 확정합니다. 기준 시간과 같은 프레임에서는 "누운 뒤 움직임 적음"이 아직 빠져 있기 때문입니다.
+        val isPostureEnough = !rules.requireLying && stillSec > rules.stillConfirmSec
+        if (threshold != null && (total >= threshold || isPostureEnough)) {
             candidate = null
+            isWaitingUpright = !rules.requireLying
             return FallDetection(current.startedMs, now, total, features, current.clip ?: buffer.last(rules.clipBeforeSec))
         }
         // "누운 뒤 움직임 적음"은 기준 시간을 '넘어야' 점수가 붙어서, 무동작 확인이 막 끝난 프레임에는 아직 빠져 있을 수 있습니다.
-        if (score.isStillLongEnough(stillSec)) {
+        if (rules.requireLying && score.isStillLongEnough(stillSec)) {
             candidate = null
         }
         return null
     }
 
     /** 확인 중인 낙상 후보 하나 */
-    private inner class Candidate(val startedMs: Long) {
+    private inner class Candidate(val startedMs: Long, val isPostureOnly: Boolean = false) {
         var clip: List<SkeletonFrame>? = null
         var lastSeenMs: Long = startedMs
         var uprightSinceMs: Long? = null
@@ -218,7 +256,8 @@ class FallJudge(private val rules: DetectionRules) {
         fun stillSec(now: Long): Double = stillSinceMs?.let { roundFeature((now - it) / MS_PER_SEC) } ?: 0.0
 
         fun features(stillSec: Double): FallFeatures {
-            val motion = checkNotNull(best) { "후보는 하강과 각도 변화가 있어야 만들어집니다." }
+            // 자세만 본 후보(`fall.require_lying`이 `false`)는 넘어지는 동작이 없으면 동작 특징값이 모두 0입니다.
+            val motion = best ?: FallMotion(0.0, 0.0, 0.0, false)
             return FallFeatures(motion.hipDropSpeed, motion.torsoChangeDeg, motion.torsoChangeSec, motion.isBoxFlipped, stillSec)
         }
     }

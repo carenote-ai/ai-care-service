@@ -38,6 +38,21 @@
             android:textSize="@dimen/small_text" />
     </FrameLayout>
 
+    <!-- 낙상 감지 표시: 낙상을 확정한 뒤 잠시만 보임. 스켈레톤 보기 위에도 보이게 패널보다 뒤에 둠 -->
+    <TextView
+        android:id="@+id/text_fall_alert"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@color/fall_alert_background"
+        android:gravity="center"
+        android:padding="@dimen/screen_padding"
+        android:text="@string/dt040_fall_detected"
+        android:textColor="@color/running_text"
+        android:textSize="@dimen/running_text"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <!-- 수집 안내 (05장 DT-040 2번) -->
     <TextView
         android:layout_width="wrap_content"
