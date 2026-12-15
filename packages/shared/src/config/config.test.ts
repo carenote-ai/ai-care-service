@@ -75,11 +75,19 @@ function readSpecRows(): SpecRow[] {
   const section = text.slice(text.indexOf("## 5. 설정값"), text.indexOf("## 6."));
   const rows: SpecRow[] = [];
   for (const line of section.split(/\r?\n/)) {
+    // 본 표의 행만 읽습니다. 목록 안에 들여 쓴 표(예: "낙상 감지 민감도 묶음" 표의 묶음별 값)는 설정 키의 값이 아닙니다.
+    if (!line.startsWith("|")) continue;
     const cells = line.split("|").map((cell) => cell.trim());
     const keyCell = cells[1];
     const valueCell = cells[2];
     if (!keyCell || valueCell === undefined || !keyCell.startsWith("`")) continue;
     const keys = [...keyCell.matchAll(/`([a-z0-9_.*]+)`/g)].map((m) => m[1] as string);
+    // `fall_sensitivity.presets.<묶음>.<구역>.<키>`처럼 자리 표시(`<…>`)로 쓴 행은 키 하나가 아니라 묶음 표를 가리키므로 건너뜁니다.
+    // 그 밖에 키 모양이 아닌 행(오타 등)은 조용히 건너뛰지 않고 실패시킵니다.
+    if (keys.length === 0) {
+      if (keyCell.includes("<")) continue;
+      throw new Error(`명세 01장 5 표에서 설정 키를 읽지 못한 행: ${keyCell}`);
+    }
     if (keys.some((key) => key.startsWith("common."))) continue;
     if (keys.length === 2 && valueCell.includes(" / ")) {
       const values = valueCell.split(" / ").map(parseCell);
@@ -108,6 +116,10 @@ const SPEC_PENDING_KEYS = new Set<string>([
   "shadow.model_sha256",
 ]);
 
+// 명세 01장 5 표에는 있고 파일에는 아직 없는 키를 잠시 적어 두는 목록(위 목록의 반대 방향).
+// 낙상 감지 민감도 두 키(명세 v0.19, #671·PR #682)는 설정 파일·설정 검사와 함께 #673이 넣습니다. 파일에 들어오면 지웁니다.
+const FILE_PENDING_KEYS = new Set<string>(["fall.require_lying", "fall_sensitivity.default_preset"]);
+
 describe("설정 파일과 명세 01장 5 표", () => {
   const rows = readSpecRows();
   const operation = flatten(loadConfig({ profile: "operation" }));
@@ -120,9 +132,13 @@ describe("설정 파일과 명세 01장 5 표", () => {
   it("표의 모든 키가 파일에 있다", () => {
     const missing = rows
       .filter((row) => !row.key.endsWith(".*"))
-      .filter((row) => !operation.has(row.key))
+      .filter((row) => !operation.has(row.key) && !FILE_PENDING_KEYS.has(row.key))
       .map((row) => row.key);
     expect(missing).toEqual([]);
+  });
+
+  it("파일 반영 대기 키가 파일에 들어오면 이 목록에서 뺀다", () => {
+    expect([...FILE_PENDING_KEYS].filter((key) => operation.has(key))).toEqual([]);
   });
 
   it("파일의 모든 키가 표에 있다 (lying.*는 결정1126 3-2 표를 따름, 명세 반영 대기 키 제외)", () => {
