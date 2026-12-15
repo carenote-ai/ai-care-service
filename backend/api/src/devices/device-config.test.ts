@@ -103,9 +103,13 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
   });
 
   it("섀도 모델 해시: 설정이 null이면 응답 칸도 null로 늘 싣고, 값이 있으면 그 값을 싣는다 (#651, 06장 3-9)", () => {
-    const empty = buildDeviceConfigResponse(versionOf(operation), null, facts);
-    expect(operation.config.shadow.model_sha256).toBeNull();
+    const noModel = { ...operation, config: { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: null } } };
+    const empty = buildDeviceConfigResponse(versionOf(noModel), null, facts);
     expect(empty.detection.shadow).toHaveProperty("modelSha256", null);
+    // 지금 config/detection.yaml 값: 인프라가 #634에 올린 모델 파일의 해시
+    expect(buildDeviceConfigResponse(versionOf(operation), null, facts).detection.shadow.modelSha256).toBe(
+      "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c",
+    );
     const sha = "0123456789abcdef".repeat(4);
     const withModel = { ...operation, config: { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: sha } } };
     const data = buildDeviceConfigResponse(versionOf(withModel), null, facts);
