@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { DeviceConfigResponse } from "@ai-care/contracts";
+import { DeviceConfigResponse, DeviceShadowModelResponse } from "@ai-care/contracts";
 import { createLogger, loadAppliedConfig } from "@ai-care/shared";
 import { createOutbox } from "@ai-care/shared/queue";
 import { migrateUp, schema } from "@ai-care/shared/db";
@@ -125,6 +125,74 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
     expect(res.body).not.toContain("가명대상자");
     expect(res.body).not.toContain("테스트동");
     expect(res.body).not.toContain(w.tokenId);
+  });
+
+  describe("섀도 모델 받기 GET /devices/{deviceId}/shadow-model (#651, 06장 3-9)", () => {
+    const SHA = "0123456789abcdef".repeat(4);
+    // 버킷·URL은 가짜 값입니다. 실제 서명은 packages/shared `shadow-model-url.test.ts`가 확인합니다.
+    const FAKE_URL = "https://example-shadow-bucket.s3.ap-northeast-2.amazonaws.com/models/fall-shadow/x.onnx?X-Amz-Signature=fake";
+    async function shadowApp(modelSha256: string | null) {
+      const applied = loadAppliedConfig({ profile: "operation" });
+      const withModel = { ...applied, config: { ...applied.config, shadow: { ...applied.config.shadow, model_sha256: modelSha256 } } };
+      const versions = await activateDetectionConfig(db, withModel);
+      const app = await buildApp({
+        logger,
+        checkDatabase: async () => undefined,
+        deviceConfig: {
+          db,
+          verifyDeviceToken: createDeviceTokenVerifier(SECRET),
+          versions,
+          minSupportedAppVersion: null,
+          modelUrlSigner: { presign: async () => FAKE_URL },
+        },
+      });
+      apps.push(app);
+      return { app, versions };
+    }
+    const getModel = (app: FastifyInstance, deviceId: string, token: string | null) =>
+      app.inject({ method: "GET", url: `/api/v1/devices/${deviceId}/shadow-model`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+    it("200: URL·sha256, 감지 설정 응답의 modelSha256과 같은 값", async () => {
+      const w = await world();
+      const { app } = await shadowApp(SHA);
+      const res = await getModel(app, w.deviceId, w.token);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["cache-control"]).toBe("no-store");
+      expect(DeviceShadowModelResponse.parse((res.json() as { data: unknown }).data)).toEqual({ url: FAKE_URL, sha256: SHA });
+      const config = DeviceConfigResponse.parse(((await get(app, w.deviceId, w.token)).json() as { data: unknown }).data);
+      expect(config.detection.shadow.modelSha256).toBe(SHA);
+    });
+
+    it("401: 토큰 없음·다른 기기·token_id 다름은 AUTH_TOKEN_INVALID, 폐기된 기기는 DEVICE_TOKEN_REVOKED", async () => {
+      const w = await world();
+      const other = await world();
+      const { app } = await shadowApp(SHA);
+      const code = (res: { json(): unknown }) => (res.json() as { error: { code: string } }).error.code;
+      const none = await getModel(app, w.deviceId, null);
+      expect([none.statusCode, code(none)]).toEqual([401, "AUTH_TOKEN_INVALID"]);
+      const wrong = await getModel(app, w.deviceId, other.token);
+      expect([wrong.statusCode, code(wrong)]).toEqual([401, "AUTH_TOKEN_INVALID"]);
+      const stale = await getModel(app, w.deviceId, signDeviceToken({ deviceId: w.deviceId, tokenId: randomUUID() }, SECRET));
+      expect([stale.statusCode, code(stale)]).toEqual([401, "AUTH_TOKEN_INVALID"]);
+      await db.update(devices).set({ status: "REVOKED", revokedAt: new Date() }).where(eq(devices.id, w.deviceId));
+      const revoked = await getModel(app, w.deviceId, w.token);
+      expect([revoked.statusCode, code(revoked)]).toEqual([401, "DEVICE_TOKEN_REVOKED"]);
+    });
+
+    it("404 RESOURCE_NOT_FOUND: 지금 설정의 해시가 null", async () => {
+      const w = await world();
+      const { app } = await shadowApp(null);
+      const res = await getModel(app, w.deviceId, w.token);
+      expect(res.statusCode).toBe(404);
+      expect((res.json() as { error: { code: string } }).error.code).toBe("RESOURCE_NOT_FOUND");
+    });
+
+    it("모델 해시가 바뀌면 설정 버전도 바뀌고, 바꾸기 전 버전이 직전 버전으로 남는다", async () => {
+      const before = await shadowApp(null);
+      const after = await shadowApp(SHA);
+      expect(after.versions.current.configVersion).not.toBe(before.versions.current.configVersion);
+      expect(after.versions.previous?.configVersion).toBe(before.versions.current.configVersion);
+    });
   });
 
   it("최소 지원 버전보다 낮은 앱(0.9.0)에도 같은 응답을 준다(감지를 멈추지 않음)", async () => {

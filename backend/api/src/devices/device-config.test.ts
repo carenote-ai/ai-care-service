@@ -47,20 +47,24 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(dm.configVersion).not.toBe(op.configVersion);
   });
 
-  it("demo 프로필이면 무동작 시간 두 값이 10초, operation이면 30초로 나간다 (#662)", () => {
-    const op = buildDeviceConfigResponse(versionOf(operation), null, facts);
-    const dm = buildDeviceConfigResponse(versionOf(demo), null, facts);
-    expect(dm.detection.fall.stillAfterLyingSec).toBe(10);
-    expect(dm.detection.alert.stillConfirmSec).toBe(10);
-    expect(op.detection.fall.stillAfterLyingSec).toBe(30);
-    expect(op.detection.alert.stillConfirmSec).toBe(30);
-    expect(DeviceConfigResponse.safeParse(dm).success).toBe(true);
+  it("시연 단계 값(12/15 사용자 결정)이 두 프로필 모두 응답에 나간다 (#669)", () => {
+    for (const applied of [operation, demo]) {
+      const data = buildDeviceConfigResponse(versionOf(applied), null, facts);
+      expect(data.detection.fall.hipDropWindowSec).toBe(1.0);
+      expect(data.detection.fall.hipDropRatio).toBe(0.2);
+      expect(data.detection.fall.torsoChangeWindowSec).toBe(1.5);
+      expect(data.detection.fall.torsoChangeDeg).toBe(40);
+      expect(data.detection.device.configPollMin).toBe(5);
+      expect(data.detection.fall.stillAfterLyingSec).toBe(5);
+      expect(data.detection.alert.stillConfirmSec).toBe(5);
+      expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
+    }
   });
 
-  it("demo 프로필의 fall 값으로 계산한 이벤트도 서버 재계산이 같은 값을 써서 MISMATCH가 아니다 (#662)", () => {
+  it("demo 프로필의 fall 값으로 계산한 이벤트도 서버 재계산이 같은 값을 써서 MISMATCH가 아니다 (#662, #669)", () => {
     const version = configVersionOf(pickDetectorValues(demo.config));
     const resolve = fallConfigResolverOf({ configVersion: version, fall: demo.config.fall }, null);
-    expect(resolve(version)?.still_after_lying_sec).toBe(10);
+    expect(resolve(version)?.still_after_lying_sec).toBe(5);
     expect(verifyFallEvent(buildMockFallEvent({ now: new Date(), configVersion: version }), resolve).verification).toBe("OK");
   });
 
@@ -96,6 +100,27 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     const fallChanged = { ...operation.config, fall: { ...operation.config.fall, score_threshold: operation.config.fall.score_threshold + 1 } };
     expect(configVersionOf(pickDetectorValues(fallChanged))).not.toBe(a);
     expect(a).toMatch(/^[0-9a-f]{12}$/);
+  });
+
+  it("섀도 모델 해시: 설정이 null이면 응답 칸도 null로 늘 싣고, 값이 있으면 그 값을 싣는다 (#651, 06장 3-9)", () => {
+    const empty = buildDeviceConfigResponse(versionOf(operation), null, facts);
+    expect(operation.config.shadow.model_sha256).toBeNull();
+    expect(empty.detection.shadow).toHaveProperty("modelSha256", null);
+    const sha = "0123456789abcdef".repeat(4);
+    const withModel = { ...operation, config: { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: sha } } };
+    const data = buildDeviceConfigResponse(versionOf(withModel), null, facts);
+    expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
+    expect(data.detection.shadow.modelSha256).toBe(sha);
+  });
+
+  it("섀도 모델 해시가 바뀌면 설정 버전도 바뀐다 (감지 값과 같은 규칙, #651 3번)", () => {
+    const a = configVersionOf(pickDetectorValues(operation.config));
+    const sha = "0123456789abcdef".repeat(4);
+    const changed = { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: sha } };
+    const b = configVersionOf(pickDetectorValues(changed));
+    expect(b).not.toBe(a);
+    const changedAgain = { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: "f".repeat(64) } };
+    expect(configVersionOf(pickDetectorValues(changedAgain))).not.toBe(b);
   });
 });
 

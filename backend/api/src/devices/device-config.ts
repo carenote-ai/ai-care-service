@@ -58,7 +58,7 @@ export const DETECTOR_KEYS = {
     "incident_unreachable_stop_min",
   ],
   incident: ["skeleton_stream_fps"],
-  shadow: ["record_threshold", "record_min_interval_sec", "record_max_per_day"],
+  shadow: ["record_threshold", "record_min_interval_sec", "record_max_per_day", "model_sha256"],
 } as const satisfies { [S in keyof DetectionConfig]?: readonly (keyof DetectionConfig[S])[] };
 
 type DetectorSection = keyof typeof DETECTOR_KEYS;
