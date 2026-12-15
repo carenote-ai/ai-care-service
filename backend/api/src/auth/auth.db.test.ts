@@ -346,7 +346,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     const res = await app.inject({ method: "POST", url: "/api/v1/auth/tokens", headers: { cookie: cookieOf(setCookie), ...webHeaders } });
     expect(res.statusCode).toBe(200);
     expect(TokenRefreshResponse.safeParse(res.json().data).success).toBe(true);
-    expect(Object.keys(res.json().data).sort()).toEqual(["accessToken", "accessTokenExpiresAt", "refreshTokenExpiresAt"]);
+    expect(Object.keys(res.json().data).sort()).toEqual(["accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt"]);
     expect(res.headers["set-cookie"]).toContain(cookieOf(setCookie));
   });
 
@@ -417,7 +417,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     const res = await refreshWithBody(token);
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
-    expect(data).not.toHaveProperty("refreshToken");
+    expect(data.refreshToken).toBeNull();
     expect(within(new Date(data.refreshTokenExpiresAt).getTime(), Date.now() + auth.refresh_token_ttl_day * DAY_MS)).toBe(true);
     expect(within((await refreshExpiry(token)).getTime(), Date.now() + auth.refresh_token_ttl_day * DAY_MS)).toBe(true);
     const rows = await db.select().from(refreshTokens).where(eq(refreshTokens.userId, user.id));

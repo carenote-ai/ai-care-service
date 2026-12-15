@@ -300,6 +300,35 @@ describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 
   });
 });
 
+describe("갱신 토큰 재사용 유예와 최장 세션 키 (#640, F-AUTH-04, 부록 B 335번)", () => {
+  it("설정 파일의 값이 30초·30일이다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      const { auth } = loadConfig({ profile });
+      expect(auth.refresh_reuse_grace_sec).toBe(30);
+      expect(auth.session_max_day).toBe(30);
+    }
+  });
+
+  it("주석에 [제안]과 보안 확인 전이라고 적혀 있다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    for (const name of ["refresh_reuse_grace_sec:", "session_max_day:"]) {
+      const line = text.split(/\r?\n/).find((l) => l.includes(name)) ?? "";
+      expect(line, name).toContain("[제안]");
+      expect(line, name).toContain("보안 확인 전");
+    }
+  });
+
+  it("키가 없거나 0 이하이거나 정수가 아니거나 숫자가 아니면 실패한다", () => {
+    for (const name of ["refresh_reuse_grace_sec", "session_max_day"] as const) {
+      const key = `common.auth.${name}`;
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.auth[name]; }))).toContain(key);
+      for (const value of [0, -1, 1.5, "30", null, true, Number.NaN]) {
+        expect(problemKeys(() => parseWith((raw) => { raw.common.auth[name] = value; })), `${name} ${String(value)}`).toContain(key);
+      }
+    }
+  });
+});
+
 describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)", () => {
   const expected = { record_threshold: 0.58, record_min_interval_sec: 300, record_max_per_day: 20, record_keep_day: 30, model_sha256: "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c" };
 

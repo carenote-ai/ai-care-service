@@ -206,6 +206,8 @@ const commonShape = {
     refresh_token_ttl_day: posInt,
     admin_refresh_token_ttl_day: posInt,
     refresh_expiring_notice_day: posInt,
+    refresh_reuse_grace_sec: posInt,
+    session_max_day: posInt,
     login_fail_max_count: posInt,
     login_lock_min: posInt,
     inactive_warn_day: posInt,
