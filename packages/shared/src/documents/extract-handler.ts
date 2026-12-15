@@ -7,7 +7,8 @@ import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
 import { extractWithRetry, type ExtractedRecord } from "./extraction.js";
 import type { LlmClient } from "./llm.js";
 import { readPdfText } from "./pdf.js";
-import { aliasesFor, containsAnyName, maskLabeledNames, replaceNames, restoreNames } from "./pseudonymize.js";
+import { buildAliases, createPersonalInfoMasker } from "./pseudonymize.js";
+import { loadRelatedNames } from "./related-names.js";
 import { documentKeys, type DocumentStorage } from "./storage.js";
 
 // `DOCUMENT_EXTRACT` 처리 (명세 04 F-VLOG-03 5~7번, 이슈 #152 중간발표 범위 4번).
@@ -66,6 +67,8 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
         recipientId: documents.recipientId,
         uploadedBy: documents.uploadedBy,
         recipientName: recipients.name,
+        birthDate: recipients.birthDate,
+        addressRegion: recipients.addressRegion,
         careWorkerName: users.name,
       })
       .from(documents)
@@ -107,9 +110,10 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
     if (!llm) {
       return failed("LLM_OFF");
     }
-    const aliases = aliasesFor({ recipientName: row.recipientName, careWorkerName: row.careWorkerName });
-    const pseudonymized = maskLabeledNames(replaceNames(text, aliases));
-    if (containsAnyName(pseudonymized, aliases)) {
+    const names = await loadRelatedNames(db, row.recipientId);
+    const masker = createPersonalInfoMasker(buildAliases({ recipientName: row.recipientName, careWorkerNames: [row.careWorkerName], ...names }), row);
+    const pseudonymized = masker.mask(text);
+    if (masker.hasNameLeft(pseudonymized)) {
       // 바꾸고도 이름이 남았다면 보내지 않습니다(로그에는 이름을 적지 않음).
       logger.error("이름을 바꾼 뒤에도 이름이 남아 LLM에 보내지 않음", { traceId: message.traceId, documentId });
       return failed("INVALID_OUTPUT");
@@ -119,10 +123,10 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
       logger.warn("추출 실패", { traceId: message.traceId, documentId, reason: result.reason });
       return failed(result.reason, result.model);
     }
-    // LLM이 메모·근거 문장에 그대로 옮긴 가명(`대상자A`·`지원사A`)은 저장하기 전에 등록 이름으로 되돌립니다(메모는 원문 그대로 둔다는 규칙).
+    // LLM이 메모·근거 문장에 그대로 옮긴 가명(`대상자A`·`지원사A`)과 자리표(`[전화번호1]`)는 저장하기 전에 원래 값으로 되돌립니다(메모는 원문 그대로 둔다는 규칙).
     const { record: extracted, review: extractedReview } = result.output;
-    const record = { ...extracted, memo: extracted.memo === null ? null : restoreNames(extracted.memo, aliases) };
-    const review = { ...extractedReview, ambiguous: extractedReview.ambiguous.map((item) => ({ ...item, evidence: restoreNames(item.evidence, aliases) })) };
+    const record = { ...extracted, memo: extracted.memo === null ? null : masker.restore(extracted.memo) };
+    const review = { ...extractedReview, ambiguous: extractedReview.ambiguous.map((item) => ({ ...item, evidence: masker.restore(item.evidence) })) };
     if (record.visitDate === null) {
       return failed("NO_DATE", result.model);
     }

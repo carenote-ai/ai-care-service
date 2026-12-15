@@ -83,7 +83,7 @@ if (plan.report !== "off") {
     logger.warn("LLM이 꺼져 있어 문서 추출은 FAILED와 원문 텍스트로 끝남", { key: "LLM_PROVIDER" });
   }
   // 값이 없을 때(지금 동작)는 켜지 못해도(빈 값·잘못된 값) 긴급 큐 소비자는 위에서 이미 돌고 있고, 여기서는 경고만 남깁니다.
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, logger });
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());

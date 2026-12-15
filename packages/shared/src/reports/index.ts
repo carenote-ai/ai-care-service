@@ -1,5 +1,6 @@
 export { AI_FAILED_TEXT, detectAnomalies, visitLogInstant, type AnomalyIncident, type AnomalyVisitLog, type DetectedAnomaly } from "./anomalies.js";
 export { SERVICE_NAMES, buildDailyReportContent, overallStatus, serviceNameOf, summarizeActivity, type ActivitySummary, type BuildResult, type DailyActivityBatch, type DailyIncident, type DailyReportInput, type DailyVisitLog } from "./daily-content.js";
+export { generateDailyReport, type GeneratedDailyReport, type GenerateDailyReportDeps } from "./generate-daily.js";
 export { createDailyReportHandler, type DailyReportDeps, type DailyReportOutcome } from "./daily-handler.js";
 export {
   INCIDENT_HANDLING_LABEL,
@@ -22,9 +23,16 @@ export { mockDailyReportResponder } from "./mock-daily.js";
 export {
   DAILY_REPORT_PROMPT_VERSION,
   DAILY_REPORT_SYSTEM_PROMPT,
+  GUARDIAN_FALLBACK_TEXT,
+  GUARDIAN_REPORT_SYSTEM_PROMPT,
   buildDailyReportUserPrompt,
+  buildGuardianInput,
   generateDailyReportText,
+  generateGuardianText,
   validateDailyReportOutput,
+  validateGuardianOutput,
   type DailyReportGeneration,
+  type GuardianInput,
+  type LlmGeneration,
 } from "./prompt.js";
 export { onVisitLogChanged, type VisitLogChange, type VisitLogChangeKind, type VisitLogChangedHook } from "./visit-log-changed.js";

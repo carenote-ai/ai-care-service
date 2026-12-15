@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NOOP_GUARDRAIL, withGuardrail, type LlmGuardrail } from "./guardrail.js";
 
 // LLM 호출 (결정 002, 이슈 #152 중간발표 범위 5번). 코드는 두 가지뿐입니다.
 //  - OpenAI 형식 클라이언트 하나: LiteLLM 프록시든 로컬 Ollama(OpenAI 호환 주소)든 같은 코드로 부르고 환경변수만 다릅니다.
@@ -147,14 +148,20 @@ const envSchema = z.object({
 });
 
 /**
- * 환경변수로 클라이언트를 고릅니다. `LLM_PROVIDER`가 `mock`이면 가짜 구현, 비어 있으면 `null`(LLM 꺼짐 → 추출은 `FAILED`와 원문 텍스트로 끝남),
+ * 환경변수로 클라이언트를 고릅니다. 모든 요청과 응답은 가드레일 훅(`guardrail`, 지금은 빈 훅)을 지납니다.
+ * `LLM_PROVIDER`가 `mock`이면 가짜 구현, 비어 있으면 `null`(LLM 꺼짐 → 추출은 `FAILED`와 원문 텍스트로 끝남),
  * 그 밖의 값(`ollama`, `litellm` 등)은 모두 OpenAI 형식 클라이언트이고 `LLM_BASE_URL`·`LLM_MODEL`이 있어야 합니다.
  * 값이 모자라면 `null`로 두어 LLM이 꺼진 것으로 다룹니다(서버가 못 켜지는 것보다 직접 입력으로 이어지는 편이 낫습니다).
  */
 export function createLlmFromEnv(
   source: NodeJS.ProcessEnv,
-  options: { timeoutSec: number; mockResponders: Partial<Record<LlmTask, (request: LlmRequest) => string>> },
+  options: { timeoutSec: number; mockResponders: Partial<Record<LlmTask, (request: LlmRequest) => string>>; guardrail?: LlmGuardrail },
 ): LlmClient | null {
+  const llm = selectLlm(source, options);
+  return llm && withGuardrail(llm, options.guardrail ?? NOOP_GUARDRAIL);
+}
+
+function selectLlm(source: NodeJS.ProcessEnv, options: Parameters<typeof createLlmFromEnv>[1]): LlmClient | null {
   const env = envSchema.parse(source);
   const provider = env.LLM_PROVIDER?.trim() ?? "";
   if (provider === "") {
