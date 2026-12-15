@@ -190,7 +190,7 @@ const commonShape = {
   }),
   /**
    * 규칙이 놓친 낙상의 섀도 기록 전용 메시지 (03 F-DET-02, 07장 6, 부록 B 320번·부록 C, #612). `[제안]`, 보안 확인 전.
-   * 서버는 `record_keep_day`(보존 정리)만 읽습니다. 나머지 세 키는 감지 앱(#596)이 읽는 값이라 서버는 검사만 합니다.
+   * 서버는 `record_keep_day`(보존 정리)와 `model_sha256`(섀도 모델 받기 API, #651)을 읽습니다. 나머지 세 키는 감지 앱(#596)이 읽는 값이라 서버는 검사만 합니다.
    */
   shadow: z.strictObject({
     /** 모델 점수(0~1)가 이 값 이상이면 보냄 */
@@ -198,6 +198,14 @@ const commonShape = {
     record_min_interval_sec: posInt,
     record_max_per_day: posInt,
     record_keep_day: posInt,
+    /**
+     * 감지 앱이 받아 쓸 섀도 모델 파일의 SHA-256(16진수 소문자 64자). `null`이면 내려줄 모델이 없습니다(03 F-DET-02 "모델 파일", 06장 3-9, 부록 B 323번).
+     * 감지 설정 응답의 `detection.shadow.modelSha256`(contracts `ShadowModelSha256`과 같은 형식)이고, 감지 값이라 설정 버전 해시에도 들어갑니다.
+     */
+    model_sha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, { message: "16진수 소문자 64자여야 합니다" })
+      .nullable(),
   }),
   ai: z.strictObject(aiShape),
   chat: z.strictObject({
