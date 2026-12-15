@@ -10,7 +10,9 @@
 // - `myPermissions.call119Until`: 오탐으로 끝난 사건에서 다른 1·2차 담당자가 "119 신고"를 누를 수 있는 마지막 시각(`incident.reopen_window_min`, PR #250).
 // - `GET /incidents/{incidentId}/clips`의 응답과 보존 기간이 지난 표시(`isExpired`). 명세는 "보존 기간이 지났습니다" 문구만 정했고 오류 코드를 정하지 않았습니다.
 // - 열람 연장의 응답(`contactViewUntil`, `extendCount`).
-// - 상세의 `close.closedAt`·`close.closedBy`, `outcome`(결과 분류 `IncidentOutcome`만. 이유 등 나머지는 F-INC-04가 정함).
+// - 상세의 `close.closedAt`·`close.closedBy`, `outcome`(결과 분류 `IncidentOutcome`), `falseAlarmReason`(오탐 사유, F-INC-04, #676).
+// - 결과 분류 `PUT /incidents/{incidentId}/outcome`(F-INC-04, #676)의 요청·응답, 받는 사건 상태, 409 `INCIDENT_NOT_CLOSED`.
+//   오탐인데 사유가 `null`인 요청을 받는 것, 응답을 사건 상세로 주는 것, 오류 코드는 명세 06장에 없어 `[제안]`입니다.
 // - 조치 요청·응답의 모양은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `ActionRequest`·`ActionResponse`)을 그대로 옮겼습니다(PR #250).
 //   `clientRequestId`의 모양(1~64자 문자열), 119 신고에서 `closeMethod`를 보내지 않는 규칙, 409의 `details.status`는 이 파일에서 정한 `[제안]`입니다.
 //
@@ -23,7 +25,7 @@
 //   목록에 싣지 않고 한 건 조회로 나눴습니다. 경로와 모양은 명세 반영 PR 전까지 `[제안]`입니다.
 // - 타임라인(`GET /incidents/{incidentId}/timeline`)의 한 줄은 `data/monitoring.ts`의 `TimelineEntry`(06장 8-6)를 그대로 씁니다.
 //
-// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 결과 분류·다시 열기 API.
+// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 다시 열기 API.
 // 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
@@ -34,6 +36,7 @@ import {
   EmergencyCallTrigger,
   EscalationMode,
   EscalationPhase,
+  FalseAlarmReason,
   IncidentOutcome,
   IncidentStatus,
   IncidentType,
@@ -236,7 +239,13 @@ export const IncidentDetail = z.looseObject({
   guardian: z.looseObject({ isAlertEnabled: z.boolean(), readAt: DateTime.nullable() }),
   live: z.looseObject({ expiresAt: DateTime.nullable(), isVideoAvailable: z.boolean() }).nullable(),
   action: IncidentActionSummary.nullable(),
+  /** 결과 분류. 분류 전이면 `null` */
   outcome: IncidentOutcome.nullable(),
+  /**
+   * 오탐 사유(`incidents.false_alarm_reason`, F-INC-04). `outcome`이 `FALSE_ALARM`이고 사유를 골랐을 때만 값이 있고 그 밖에는 `null`입니다.
+   * 서버는 #160부터 항상 싣습니다. 옛 서버의 응답도 읽도록 선택으로 두고, 키가 없으면 `null`처럼 다룹니다(회의1202 14번).
+   */
+  falseAlarmReason: FalseAlarmReason.nullable().optional(),
   close: IncidentClose.nullable(),
   emergencyCall: IncidentEmergencyCall.nullable(),
   lateBySec: z.number().int().nonnegative().nullable(),
@@ -377,6 +386,41 @@ export type ActionResponse = z.infer<typeof ActionResponse>;
 /** 409 `INCIDENT_ALREADY_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(앱이 화면을 그 상태로 바꿉니다). */
 export const IncidentAlreadyClosedDetails = z.object({ status: IncidentStatus });
 export type IncidentAlreadyClosedDetails = z.infer<typeof IncidentAlreadyClosedDetails>;
+
+// ── 결과 분류 `PUT /incidents/{incidentId}/outcome` (F-INC-04, 06장 2, 이슈 #676) ──
+
+/**
+ * 결과 분류 요청 본문. 사건 ID는 경로에 있습니다. 권한은 그 대상자의 1·2차 담당자와 생활지원사(SW)입니다(06장 2).
+ * - `falseAlarmReason`은 `outcome`이 `FALSE_ALARM`일 때만 값을 넣고, 그 밖에는 `null`입니다(아니면 400 `VALIDATION_FAILED`).
+ * - 오탐인데 사유가 `null`인 요청도 받습니다. 조치가 `FALSE_ALARM`이면 결과가 오탐으로 자동 기록되고 사유만 나중에 고치기 때문입니다(03장 F-INC-04 5번). `[제안]`
+ * - 같은 값으로 다시 보내도 결과는 같습니다(PUT). 저장하면 감사 로그 `INCIDENT_RESULT_CLASSIFIED`를 남깁니다(02장).
+ */
+export const IncidentOutcomeRequest = z
+  .object({
+    outcome: IncidentOutcome,
+    falseAlarmReason: FalseAlarmReason.nullable(),
+  })
+  .superRefine((request, ctx) => {
+    if (request.outcome !== "FALSE_ALARM" && request.falseAlarmReason !== null) {
+      ctx.addIssue({ code: "custom", path: ["falseAlarmReason"], message: "오탐 사유는 결과가 오탐일 때만 보냅니다." });
+    }
+  });
+export type IncidentOutcomeRequest = z.infer<typeof IncidentOutcomeRequest>;
+
+/** 결과 분류 응답 `200`의 `data`. 저장한 뒤의 사건 상세(`IncidentDetail`) 전체라 화면이 상세를 다시 부르지 않습니다. `[제안]` */
+export const IncidentOutcomeResponse = IncidentDetail;
+export type IncidentOutcomeResponse = IncidentDetail;
+
+/**
+ * 결과를 분류할 수 있는 사건 상태: 끝난 사건(`RESOLVED`·`DISMISSED`)입니다(03장 F-INC-04 1번 "사건이 끝난 뒤").
+ * 대응 중(`ST-020`의 대응 중 상태)도 상태는 `RESOLVED`라 받습니다. 그 밖의 상태는 409 `INCIDENT_NOT_CLOSED`입니다. `[제안]`
+ */
+export const OutcomeClassifiableStatus = IncidentStatus.extract(["RESOLVED", "DISMISSED"]);
+export type OutcomeClassifiableStatus = z.infer<typeof OutcomeClassifiableStatus>;
+
+/** 409 `INCIDENT_NOT_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(`IncidentAlreadyClosedDetails`와 같은 모양). */
+export const IncidentNotClosedDetails = z.object({ status: IncidentStatus });
+export type IncidentNotClosedDetails = z.infer<typeof IncidentNotClosedDetails>;
 
 // ── 관리자: 모의 119 접수 내역 `GET /emergency-calls` (F-ESC-07, F-ADM-02, `AD-061`, 이슈 #137) ──
 

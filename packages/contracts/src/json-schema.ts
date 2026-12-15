@@ -47,6 +47,7 @@ import {
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
+  IncidentOutcomeRequest,
 } from "./incidents/index.js";
 import {
   EmergencyBandResponse,
@@ -152,6 +153,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "state-confirmation-response": StateConfirmationResponse,
   "action-request": ActionRequest,
   "action-response": ActionResponse,
+  "incident-outcome-request": IncidentOutcomeRequest,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "emergency-band-response": EmergencyBandResponse,
