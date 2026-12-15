@@ -25,7 +25,7 @@ ECR에 올라간 서비스 이미지(`fe`, `api`, `worker`, `dlq-handler`)를 Ar
 
 | 서비스 | 종류 | 포트·헬스 | 노출 | wave |
 |---|---|---|---|---|
-| `redis` | Deployment 1, PVC 없음, `save ""`·`appendonly no`(3.9) | 6379 | 클러스터 안 | 3 |
+| `redis` | **12/15부터 ElastiCache Valkey 2노드(자동 장애 조치)**, 클러스터 밖(`ephemeral/elasticache.tf`). 그전: Deployment 1, PVC 없음(3.9) | 6379 (TLS) | VPC 안, EKS 노드만 | - |
 | `fe` | Deployment 1 | 8080 `/healthz` | Ingress `carenote-ai.cloud`, `admin.carenote-ai.cloud` | 4 |
 | `api` | Deployment 1 + 마이그레이션 PreSync Job | 3000 `/health` | Ingress 두 호스트의 `/api` | 4 |
 | `worker-emergency` | Deployment 1 (`worker` 이미지) | 3001 `/health` | 없음 | 4 |
@@ -44,7 +44,7 @@ ExternalSecret(`ClusterSecretStore` 기존)으로 Secrets Manager 값을 Secret�
 | 환경변수 | 서비스 | 값 출처 |
 |---|---|---|
 | `DB_URL` | api, worker, dlq-handler, 마이그레이션 Job | `ai-care/api/db`(`app` 계정 비밀번호) → ExternalSecret 템플릿으로 `postgres://app:<비밀번호>@<RDS>:5432/aicare` (결정 1) |
-| `REDIS_URL` | api, worker | `ai-care/redis/password` → `redis://:<비밀번호>@redis:6379` |
+| `REDIS_URL` | api, worker | 12/15부터 `rediss://:$(REDIS_PASSWORD)@$(REDIS_HOST):6379`. `REDIS_PASSWORD`는 `redis-auth`(`ai-care/redis/password`), `REDIS_HOST`는 ConfigMap `aws-endpoints`(ElastiCache primary 주소). 그전: `redis://:<비밀번호>@redis:6379` |
 | `AUTH_JWT_SECRET` | api, worker | `ai-care/api/jwt-key` |
 | `SQS_EMERGENCY_QUEUE_URL`, `SQS_EMERGENCY_DLQ_URL`, `SQS_REPORT_QUEUE_URL` | 각자 | ConfigMap `aws-endpoints`(결정 3) |
 | `S3_BUCKET` | api | ConfigMap `aws-endpoints`. worker에는 넣지 않음(결정 2, 그래서 worker는 `envFrom`이 아니라 키를 골라 `configMapKeyRef`로 읽음) |

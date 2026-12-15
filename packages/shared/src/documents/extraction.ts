@@ -6,7 +6,7 @@ import {
   VisitLogFieldName,
 } from "@ai-care/contracts";
 import { z } from "zod";
-import type { LlmClient } from "./llm.js";
+import { LlmError, type LlmClient } from "./llm.js";
 
 // PDF 글자 → 안부확인 입력 항목 (명세 04 F-VLOG-03 5·6번, 추출 규칙 표). LLM에는 입력 항목 정의를 출력 형식으로 지정하고,
 // 정의로 검증해 실패하면 한 번 더 요청합니다. 그래도 실패하면 호출한 쪽이 `FAILED`로 끝냅니다.
@@ -111,7 +111,10 @@ export async function extractWithRetry(llm: LlmClient, pseudonymizedText: string
       raw = completion.content;
       model = completion.model;
     } catch (error) {
-      void error;
+      // 응답은 받았지만 내용이 비어 실패했으면 헤더의 실제 모델을 남깁니다(이슈 #435). 그 밖의 오류는 이전 값 그대로입니다.
+      if (error instanceof LlmError && error.model !== undefined) {
+        model = error.model;
+      }
       last = "LLM_ERROR";
       continue;
     }
