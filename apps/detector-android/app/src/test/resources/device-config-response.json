@@ -21,6 +21,7 @@
       "device": {
         "heartbeatIntervalSec": 60, "landmarkBatchIntervalMin": 60, "inferenceFps": 15, "thermalFpsSteps": [10, 5],
         "clockSkewMaxSec": 30, "configPollMin": 60, "darkLumaThreshold": 40, "darkConfirmSec": 10,
+        "highTempC": 45, "cameraFailMin": 5,
         "statePollSec": 60, "statePollIncidentSec": 30, "incidentUnreachableStopMin": 30
       },
       "incident": { "skeletonStreamFps": 5 },

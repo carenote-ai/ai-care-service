@@ -10,11 +10,13 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.LiveData
 import cloud.carenoteai.detect.BuildConfig
 import cloud.carenoteai.detect.api.DeviceConfigApi
 import cloud.carenoteai.detect.api.DeviceEventApi
@@ -25,7 +27,17 @@ import cloud.carenoteai.detect.api.ShadowModelApi
 import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.config.DeviceConfigSync
 import cloud.carenoteai.detect.config.DeviceSettings
+import cloud.carenoteai.detect.heartbeat.CameraHealth
+import cloud.carenoteai.detect.heartbeat.DarknessMeter
+import cloud.carenoteai.detect.heartbeat.DeviceVitals
+import cloud.carenoteai.detect.heartbeat.FpsMeter
+import cloud.carenoteai.detect.heartbeat.HeartbeatResult
+import cloud.carenoteai.detect.heartbeat.HeartbeatSender
+import cloud.carenoteai.detect.heartbeat.HeartbeatState
+import cloud.carenoteai.detect.heartbeat.MotionMarker
+import cloud.carenoteai.detect.heartbeat.ThermalThrottle
 import cloud.carenoteai.detect.outbox.EventOutbox
+import cloud.carenoteai.detect.outbox.EventScheduler
 import cloud.carenoteai.detect.outbox.EventSender
 import cloud.carenoteai.detect.outbox.KeystoreSealer
 import cloud.carenoteai.detect.outbox.SingleThreadEventScheduler
@@ -38,6 +50,7 @@ import cloud.carenoteai.detect.storage.DeviceCredentialStore
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * 상시 감지 서비스(F-DEV-07). 포그라운드 서비스(카메라)로 돌고 상태 표시줄에 "돌봄 진행 중"을 고정합니다.
@@ -51,7 +64,11 @@ import java.util.concurrent.Executors
  *   401 `DEVICE_TOKEN_REVOKED`를 받으면 감지를 멈추고 다시 등록 화면(`DT-020`)을 엽니다(02 F-DEV-05).
  * - 설정의 섀도 모델 해시가 가진 모델과 다르면 설정 받기 스레드에서 모델을 받아 바꿉니다([ShadowModelSync], #651).
  *   낙상 이벤트에는 가진 모델의 버전만 기록용으로 싣고(점수는 #596 전까지 `null`), 판정·경보에는 쓰지 않습니다.
- * - 영상은 저장하지 않습니다. 활동 요약(#113), heartbeat(#118), WebSocket(#101)은 뒤 이슈가 이 서비스에 붙입니다.
+ * - 설정을 받아 감지를 시작하면 `heartbeatIntervalSec`마다 heartbeat를 한 번씩 보냅니다([HeartbeatSender], #118). 보관함에 쌓지 않고 실패하면 버립니다.
+ *   응답의 서버 시각으로 기기 시각과의 차이를 남깁니다([DetectionStatus.clockOffsetMs]).
+ * - 카메라를 열지 못하면 간격을 늘려 가며 다시 엽니다. `cameraFailMin`분 넘게 열지 못하면 heartbeat에 카메라 실패를 싣습니다([CameraHealth], #118).
+ * - heartbeat 주기마다 기기 온도를 보고 `highTempC` 이상이면 추론 fps를 `thermalFpsSteps` 순서로 낮추고, 내려가면 되돌립니다([ThermalThrottle], #118).
+ * - 영상은 저장하지 않습니다. 활동 요약(#113), WebSocket(#101)은 뒤 이슈가 이 서비스에 붙입니다.
  */
 class DetectionService : LifecycleService() {
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -63,6 +80,18 @@ class DetectionService : LifecycleService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isRevoked = false
     private val shadowModelStore by lazy { shadowModelStoreOf(this) }
+    private val outbox by lazy { outboxOf(this) }
+
+    // heartbeat(#118). 분석 스레드·heartbeat 스레드·화면 스레드가 함께 쓰는 것은 각 클래스가 잠급니다.
+    private val cameraHealth = CameraHealth()
+    private val darkness = DarknessMeter()
+    private val motion = MotionMarker()
+    private val fpsMeter = FpsMeter(SystemClock.uptimeMillis())
+    @Volatile
+    private var thermal: ThermalThrottle? = null
+    private var heartbeatScheduler: EventScheduler? = null
+    private var cameraState: LiveData<CameraState>? = null
+    private val cameraRetry = Runnable { active?.let { startCamera(currentInferenceFps(it.settings)) } }
 
     /** 지금 판정에 쓰는 설정과 판정기. 화면 스레드에서만 바꾸고, 분석 스레드는 읽기만 합니다. */
     @Volatile
@@ -125,15 +154,35 @@ class DetectionService : LifecycleService() {
         if (previous?.settings?.configVersion == settings.configVersion) return
         active = ActiveDetection(settings, shadowModelStore::version)
         DetectionStatus.onConfigApplied(settings.configVersion)
-        if (analyzer == null || previous?.settings?.device?.inferenceFps != settings.device.inferenceFps) {
-            startCamera(settings.device.inferenceFps)
+        val device = settings.device
+        val throttle = thermal
+        if (throttle == null) {
+            thermal = ThermalThrottle(device.inferenceFps, device.thermalFpsSteps, device.highTempC)
+        } else {
+            throttle.update(device.inferenceFps, device.thermalFpsSteps, device.highTempC)
         }
+        if (analyzer == null || previous?.settings?.device?.inferenceFps != device.inferenceFps) {
+            startCamera(currentInferenceFps(settings))
+        } else {
+            analyzer?.setInferenceFps(currentInferenceFps(settings))
+        }
+        startHeartbeat()
     }
 
+    /** 발열 단계를 넣은 지금의 추론 fps */
+    private fun currentInferenceFps(settings: DeviceSettings): Int = thermal?.fps ?: settings.device.inferenceFps
+
     private fun startCamera(inferenceFps: Int) {
+        mainHandler.removeCallbacks(cameraRetry)
         closeAnalyzer()
-        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, ::onFallConfirmed)
-        val poseAnalyzer = PoseAnalyzer(this, inferenceFps) { frame ->
+        cameraHealth.onAttempt(SystemClock.uptimeMillis())
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, ::onFallConfirmed)
+        val poseAnalyzer = PoseAnalyzer(
+            this,
+            inferenceFps,
+            onLuma = { luma, uptimeMs -> active?.let { darkness.onLuma(luma, uptimeMs, it.settings.device.darkLumaThreshold) } },
+        ) { frame ->
+            fpsMeter.onFrame()
             DetectionStatus.onPose(frame)
             processor.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis())
         }
@@ -149,17 +198,49 @@ class DetectionService : LifecycleService() {
             try {
                 val provider = providerFuture.get()
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
+                val camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
                 cameraProvider = provider
+                watchCameraState(camera.cameraInfo.cameraState)
             } catch (e: Exception) {
-                // 카메라 열기 실패는 heartbeat의 isCameraOk(#118)로 서버에 알립니다.
+                // 카메라 열기 실패는 간격을 늘려 다시 열고, 오래 이어지면 heartbeat의 isCameraOk(#118)로 서버에 알립니다.
                 Log.w(TAG, "카메라를 열지 못함: ${e.javaClass.simpleName}")
+                scheduleCameraRetry()
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
+    /**
+     * 카메라가 열렸는지 봅니다(화면 스레드). 열리면 실패 기록을 지우고, 열려 있지 않으면 그때부터 셉니다(다른 앱이 카메라를 가져간 때 등).
+     * 오류로 닫히면 간격을 늘려 다시 엽니다. 다시 열 수 있는 오류는 CameraX가 스스로 다시 열므로 기다립니다.
+     */
+    private fun watchCameraState(state: LiveData<CameraState>) {
+        cameraState?.removeObservers(this)
+        cameraState = state
+        state.observe(this) { current ->
+            val now = SystemClock.uptimeMillis()
+            when {
+                current.type == CameraState.Type.OPEN -> cameraHealth.onOpened()
+                current.type == CameraState.Type.CLOSED && current.error != null -> {
+                    Log.w(TAG, "카메라가 오류로 닫힘: ${current.error?.code}")
+                    scheduleCameraRetry()
+                }
+                else -> cameraHealth.onAttempt(now)
+            }
+        }
+    }
+
+    /** 실패가 이어질수록 늘린 간격 뒤에 카메라를 다시 엽니다. 이미 잡힌 재시도는 하나로 바꿉니다. */
+    private fun scheduleCameraRetry() {
+        if (!DetectionStatus.isServiceRunning) return
+        val delayMs = cameraHealth.onFailed(SystemClock.uptimeMillis())
+        mainHandler.removeCallbacks(cameraRetry)
+        mainHandler.postDelayed(cameraRetry, delayMs)
+    }
+
     /** 카메라 분석을 떼고, 남은 분석이 끝난 뒤 모델을 닫습니다. */
     private fun closeAnalyzer() {
+        cameraState?.removeObservers(this)
+        cameraState = null
         val current = analyzer ?: return
         analyzer = null
         cameraProvider?.unbindAll()
@@ -184,6 +265,66 @@ class DetectionService : LifecycleService() {
         sync.start()
     }
 
+    /** 감지를 시작하면 한 번 만들고, 바로 한 번 보낸 뒤 `heartbeatIntervalSec`초마다 보냅니다. 주기는 보낼 때마다 지금 설정에서 읽습니다. */
+    private fun startHeartbeat() {
+        if (heartbeatScheduler != null) return
+        val credentialStore = DeviceCredentialStore(this)
+        val sender = HeartbeatSender(DeviceEventApi(BuildConfig.VERSION_NAME), { credentialStore.load() }, System::currentTimeMillis)
+        val scheduler = SingleThreadEventScheduler()
+        heartbeatScheduler = scheduler
+        var intervalSec: Int? = active?.settings?.device?.heartbeatIntervalSec
+        fun tick() {
+            val settings = active?.settings
+            if (settings != null) {
+                intervalSec = settings.device.heartbeatIntervalSec
+                sendHeartbeat(sender, settings)
+            }
+            // 설정이 없으면(감지를 멈춘 사이) 보내지 않고, 마지막 주기 뒤에 다시 봅니다.
+            val next = intervalSec ?: return
+            scheduler.schedule(TimeUnit.SECONDS.toMillis(next.toLong())) { tick() }
+        }
+        scheduler.execute { tick() }
+    }
+
+    /** heartbeat 스레드에서 한 번 보냅니다. 발열 단계를 먼저 바꾸고, 그 결과와 기기 상태를 싣습니다. 토큰·본문은 로그에 남기지 않습니다. */
+    private fun sendHeartbeat(sender: HeartbeatSender, settings: DeviceSettings) {
+        val now = SystemClock.uptimeMillis()
+        val device = settings.device
+        val vitals = DeviceVitals.read(this)
+        val throttle = thermal
+        val fps = throttle?.let { before ->
+            val previousFps = before.fps
+            before.evaluate(vitals.temperatureC).also { next ->
+                if (next != previousFps) {
+                    Log.i(TAG, "발열 단계 추론 fps: $previousFps → $next")
+                    mainHandler.post { analyzer?.setInferenceFps(next) }
+                }
+            }
+        } ?: device.inferenceFps
+        val state = HeartbeatState(
+            batteryPct = vitals.batteryPct,
+            isCharging = vitals.isCharging,
+            temperatureC = vitals.temperatureC,
+            appVersion = BuildConfig.VERSION_NAME,
+            actualFps = fpsMeter.take(now),
+            isCameraOk = cameraHealth.isCameraOk(now, device.cameraFailMin),
+            isWsConnected = DetectionStatus.isWsConnected,
+            lastMotionEpochMs = motion.lastMotionEpochMs,
+            isTooDark = darkness.isTooDark(now, device.darkConfirmSec),
+            pendingEventCount = outbox.count(),
+        )
+        val result = sender.send(state, settings.configVersion)
+        if (result is HeartbeatResult.Sent) {
+            result.clockOffsetMs?.let { DetectionStatus.clockOffsetMs = it }
+        }
+        DetectionStatus.lastHeartbeat = HeartbeatReport(System.currentTimeMillis(), state, result is HeartbeatResult.Sent, fps)
+        if (result == HeartbeatResult.TokenRevoked) {
+            // 이벤트 전송·설정 받기와 같은 폐기 처리: 보관함을 비운 뒤 SenderListener.onTokenRevoked가 감지를 멈춥니다.
+            val events = this.eventSender
+            if (events != null) events.revokeToken() else mainHandler.post(::stopForRevokedToken)
+        }
+    }
+
     /** 서비스가 켜질 때 한 번 만들고, 지난번에 보내지 못한 기록을 보냅니다. */
     private fun startEventSender() {
         if (eventSender != null) {
@@ -191,7 +332,7 @@ class DetectionService : LifecycleService() {
         }
         val credentialStore = DeviceCredentialStore(this)
         val sender = EventSender(
-            outbox = outboxOf(this),
+            outbox = outbox,
             transport = DeviceEventApi(BuildConfig.VERSION_NAME),
             credentials = { credentialStore.load() },
             clock = System::currentTimeMillis,
@@ -279,6 +420,8 @@ class DetectionService : LifecycleService() {
         eventSender = null
         configSync?.shutdown()
         configSync = null
+        heartbeatScheduler?.shutdown()
+        heartbeatScheduler = null
         active = null
         mainHandler.removeCallbacksAndMessages(null)
         closeAnalyzer()

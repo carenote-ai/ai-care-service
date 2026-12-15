@@ -69,6 +69,34 @@
     <string name="menu_close">닫기</string>
     <string name="menu_skeleton_on">스켈레톤 보기 켜기</string>
     <string name="menu_skeleton_off">스켈레톤 보기 끄기</string>
+    <string name="menu_device_status">기기 상태</string>
+
+    <!-- DT-050 기기 상태 (#118) -->
+    <string name="dt050_title">기기 상태</string>
+    <string name="dt050_update_needed">업데이트 필요: 앱 버전이 최소 지원 버전보다 낮습니다. 감지는 계속합니다.</string>
+    <string name="dt050_recheck_install">설치 다시 확인</string>
+    <string name="dt050_location">위치: %1$s</string>
+    <string name="dt050_server">서버 연결: %1$s</string>
+    <string name="dt050_websocket">WebSocket 연결: %1$s</string>
+    <string name="dt050_last_heartbeat">마지막 heartbeat: %1$s</string>
+    <string name="dt050_fps">실제 추론 fps: %1$s (설정 %2$d)</string>
+    <string name="dt050_battery">배터리: %1$d%% · %2$s</string>
+    <string name="dt050_temperature">온도: %1$s</string>
+    <string name="dt050_app_version">앱 버전: %1$s</string>
+    <string name="dt050_config_version">설정 버전: %1$s</string>
+    <string name="dt050_battery_unknown">배터리: %1$s</string>
+    <string name="dt050_pending">못 보낸 기록: %1$s</string>
+    <string name="dt050_pending_value">%1$d건</string>
+    <string name="dt050_clock_offset">서버 시각과의 차이: %1$s</string>
+    <string name="dt050_connected">연결됨</string>
+    <string name="dt050_disconnected">연결 안 됨</string>
+    <string name="dt050_charging">충전 중</string>
+    <string name="dt050_not_charging">충전 안 함</string>
+    <string name="dt050_unknown">아직 모름</string>
+    <string name="dt050_temperature_value">%1$.1f℃</string>
+    <string name="dt050_fps_value">%1$.1f</string>
+    <string name="dt050_clock_offset_value">%1$+.1f초</string>
+    <string name="dt050_heartbeat_value">%1$s (%2$s)</string>
     <!-- 스켈레톤 보기의 작은 글씨: 사람 감지 여부, 실제 추론 fps, 현재 자세 -->
     <string name="skeleton_info">%1$s · 추론 %2$s · 자세: %3$s</string>
     <string name="skeleton_fps">%1$d fps</string>
