@@ -2,6 +2,7 @@
 // `localStorage`·`sessionStorage`에는 아무것도 쓰지 않습니다(이슈 #84 완료 조건 3, 하지 말 것 1).
 // care-app의 `src/session/SessionManager.ts`에서 쿠키 방식만 남긴 것입니다.
 import { ApiError, type AdminApi, type LoginResponse, type SessionPort } from "../api/index.js";
+import { createBrowserCrossTabRefresh, type CrossTabRefresh, type SharedRefresh } from "./crossTabRefresh.js";
 
 /** `setTimeout`이 받는 가장 긴 시간(약 24.8일). */
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -12,6 +13,12 @@ export class SessionManager implements SessionPort {
   private inflight: Promise<boolean> | null = null;
   private readonly lostListeners = new Set<() => void>();
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly crossTab: CrossTabRefresh;
+
+  /** `crossTab`: 탭 사이 갱신 조정. 없으면 브라우저의 Web Locks·BroadcastChannel을 씁니다(없는 환경은 탭 안 규칙만). */
+  constructor(crossTab?: CrossTabRefresh) {
+    this.crossTab = crossTab ?? createBrowserCrossTabRefresh();
+  }
 
   /** `createAdminApi`가 이 객체를 먼저 받아야 하므로 API는 나중에 이어 줍니다. */
   attach(api: AdminApi): void {
@@ -44,6 +51,10 @@ export class SessionManager implements SessionPort {
     return this.refreshAccessToken();
   }
 
+  /**
+   * 갱신 요청은 한 번에 하나만 보냅니다(F-AUTH-04 3번, 부록 B 335번). 서버가 갱신마다 쿠키의 갱신 토큰을 바꾸므로 두 번 보내면
+   * 한쪽이 바뀐 값을 보내게 됩니다. 이 탭 안에서는 진행 중인 갱신을 함께 기다리고, 탭 사이는 `crossTab`이 하나만 보냅니다.
+   */
   refreshAccessToken(): Promise<boolean> {
     this.inflight ??= this.doRefresh().finally(() => {
       this.inflight = null;
@@ -52,15 +63,24 @@ export class SessionManager implements SessionPort {
   }
 
   private async doRefresh(): Promise<boolean> {
+    const result = await this.crossTab.run(() => this.sendRefresh());
+    if (result.kind === "lost") {
+      this.setAccessToken(null);
+      return false;
+    }
+    this.setAccessToken(result.accessToken, result.accessTokenExpiresAt);
+    return true;
+  }
+
+  /** 서버에 갱신을 보냅니다. 새 갱신 토큰은 서버가 쿠키로 바꿔 둡니다. */
+  private async sendRefresh(): Promise<SharedRefresh> {
     try {
       const result = await this.requireApi().refreshTokens();
-      this.setAccessToken(result.accessToken, result.accessTokenExpiresAt);
-      return true;
+      return { kind: "ok", accessToken: result.accessToken, accessTokenExpiresAt: result.accessTokenExpiresAt };
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         // 쿠키가 없거나 폐기·만료됨: 로그인이 풀린 것입니다.
-        this.setAccessToken(null);
-        return false;
+        return { kind: "lost" };
       }
       // 서버 오류(5xx)·연결 실패는 로그인이 풀린 것이 아닙니다.
       throw error;

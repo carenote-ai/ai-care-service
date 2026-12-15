@@ -35,7 +35,7 @@ import * as repo from "./device-events.repository.js";
 import { createActivityBatchService, type ActivityBatchResult } from "./activity-batch.service.js";
 import { createHeartbeatService } from "./heartbeat.service.js";
 import { createShadowFallRecordService, type ShadowFallRecordResult } from "./shadow-fall-record.service.js";
-import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
+import { classifyLateness, verifyFallEvent, type AsyncFallConfigResolver, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
 import { createSecurityEventBurstCheck, findDeviceAppVersion, versionForAudit, type SecurityEventVersions } from "./security-events.js";
 
 // 감지 이벤트 서버 검증과 사건 생성·병합 (명세 03 F-DET-03, F-INC-01, 이슈 #100).
@@ -49,13 +49,17 @@ export interface DeviceEventsDeps {
   /** 사건·알림·아웃박스를 한 트랜잭션으로 저장하고 커밋 직후 발행합니다(#85). */
   outbox: Outbox;
   config: DetectionConfig;
-  /** 이벤트의 설정 버전 값. 서버는 지금·직전 버전만 돌려줍니다(`activateDetectionConfig`, #95). 시험은 `currentFallConfigResolver`를 씁니다. */
-  resolveFallConfig: FallConfigResolver;
   /**
-   * 서버 현재 설정 버전(감지 설정 응답의 `configVersion`). `MISMATCH`이고 기록의 버전이 이와 다르면 사유 `CONFIG_STALE`을 더합니다(#406, 부록 B 334번).
-   * 서버는 `activateDetectionConfig`의 현재 버전을 넘깁니다. 없으면(일부 시험) `CONFIG_STALE`을 더하지 않습니다.
+   * 이벤트의 설정 버전 값. 서버는 지금·직전 버전을 먼저 보고, 없으면 DB 보관의 어느 버전이든 찾습니다(`activateDetectionConfig`, #95·#673).
+   * 시험은 `currentFallConfigResolver`를 씁니다.
    */
-  currentConfigVersion?: () => string | null;
+  resolveFallConfig: FallConfigResolver | AsyncFallConfigResolver;
+  /**
+   * 서버 현재 설정 버전(감지 설정 응답의 `configVersion`). `MISMATCH`이고 기록의 버전이 이와 다르면 사유 `CONFIG_STALE`을 더합니다(#406, 부록 B 337번).
+   * 서버는 요청 때의 지금 버전(`configVersions.currentVersion()`, 저장된 민감도 묶음을 덮은 값, #673)을 넘깁니다.
+   * 없거나 읽지 못하면 `CONFIG_STALE`을 더하지 않습니다(낙상 접수는 막지 않음).
+   */
+  currentConfigVersion?: () => string | null | Promise<string | null>;
   verifyDeviceToken: DeviceTokenVerifier;
   /** 운영 알림(#80). 기기 번호만 싣습니다. */
   sendOpsAlert: SendOpsAlert;
@@ -138,6 +142,16 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
   // 보안 이벤트를 남긴 뒤 같은 기기의 몰림을 셉니다(#406). 커밋한 뒤에 부릅니다.
   const checkSecurityEventBurst = createSecurityEventBurstCheck({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
+  // 서버 현재 설정 버전(#406 `CONFIG_STALE`). 읽지 못해도 낙상 접수(P0)는 계속하고, 사유만 더하지 않습니다.
+  const currentConfigVersionOrNull = async (traceId: string): Promise<string | null> => {
+    if (!deps.currentConfigVersion) return null;
+    try {
+      return (await deps.currentConfigVersion()) ?? null;
+    } catch (error) {
+      logger.error("서버 현재 설정 버전을 읽지 못함", { traceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+      return null;
+    }
+  };
   const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
   const activityBatches = createActivityBatchService({ db, config, logger });
   const shadowRecords = createShadowFallRecordService({ db, config, logger });
@@ -547,7 +561,9 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         return { statusCode: 200, data: { ...replay, incidentMode: true } };
       }
 
-      const check = verifyFallEvent(event, deps.resolveFallConfig, deps.currentConfigVersion?.() ?? null);
+      // 버전 값은 DB 보관에서 찾을 수 있어 먼저 기다린 뒤, 판정은 그 값으로 동기 계산합니다(계산식은 그대로, #673).
+      const fallConfig = await deps.resolveFallConfig(event.configVersion);
+      const check = verifyFallEvent(event, () => fallConfig, await currentConfigVersionOrNull(traceId));
       const { result, isMismatchRepeated, effect, mergeKind } = await saveFallEvent(device, event, lateness, check, traceId, options);
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.

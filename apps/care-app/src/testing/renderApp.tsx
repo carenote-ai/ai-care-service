@@ -7,6 +7,7 @@ import { createMockServer, createMemoryCookieJar, type CookieJar, type MockServe
 import type { AlertFeedback } from "../features/emergency/feedback.js";
 import { createServices } from "../services.js";
 import { SessionProvider, type Services } from "../session/SessionProvider.js";
+import type { CrossTabRefresh } from "../session/crossTabRefresh.js";
 import type { RefreshTokenStore } from "../session/refreshTokenStore.js";
 import type { TokenDelivery } from "../api/index.js";
 
@@ -31,7 +32,14 @@ export interface Harness {
 }
 
 export function createHarness(
-  options: { cookieJar?: CookieJar; delivery?: TokenDelivery; refreshTokenStore?: RefreshTokenStore; server?: MockServer; fetch?: typeof fetch } = {},
+  options: {
+    cookieJar?: CookieJar;
+    delivery?: TokenDelivery;
+    refreshTokenStore?: RefreshTokenStore;
+    server?: MockServer;
+    fetch?: typeof fetch;
+    crossTab?: CrossTabRefresh;
+  } = {},
 ): Harness {
   const cookieJar = options.cookieJar ?? createMemoryCookieJar();
   const server = options.server ?? createMockServer({ ...TEST_MOCK, cookieJar });
@@ -50,6 +58,7 @@ export function createHarness(
     appVersion: "0.0.0",
     delivery: options.delivery ?? "COOKIE",
     refreshTokenStore: options.refreshTokenStore ?? memoryRefreshTokenStore(),
+    crossTab: options.crossTab,
   });
   return { server, services, cookieJar, feedback };
 }

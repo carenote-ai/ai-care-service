@@ -12,8 +12,14 @@ export type FallConfig = DetectionConfig["fall"];
 export type FallConfigResolver = (configVersion: string) => FallConfig | null;
 
 /**
+ * 메모리에 없으면 DB 보관(`detection_config_versions`)에서 찾는 판정 값 찾기(03 F-DET-03 4번, 부록 B 327번, #673).
+ * 지금·직전 버전은 바로 돌려주고, 그 밖의 버전만 DB를 읽습니다.
+ */
+export type AsyncFallConfigResolver = (configVersion: string) => FallConfig | null | Promise<FallConfig | null>;
+
+/**
  * 어떤 버전이든 지금 설정 파일의 값으로 계산합니다. 시험 전용입니다.
- * 서버는 지금·직전 버전만 돌려주는 `activateDetectionConfig`(device-config.ts, #95)의 함수를 씁니다(보관에 없는 버전은 null).
+ * 서버는 `activateDetectionConfig`(device-config.ts, #95·#673)의 함수를 씁니다(지금·직전 버전, 없으면 DB 보관의 어느 버전이든. 보관에 없는 버전은 null).
  */
 export function currentFallConfigResolver(config: Pick<DetectionConfig, "fall">): FallConfigResolver {
   return () => config.fall;
