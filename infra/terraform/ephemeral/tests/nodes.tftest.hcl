@@ -104,12 +104,12 @@ run "node_groups" {
   assert {
     condition = (
       local.node_groups.app.instance_types == ["t3.large"] &&
-      local.node_groups.app.min_size == 2 &&
-      local.node_groups.app.desired_size == 2 &&
-      local.node_groups.app.max_size == 2 &&
+      local.node_groups.app.min_size == 3 &&
+      local.node_groups.app.desired_size == 3 &&
+      local.node_groups.app.max_size == 3 &&
       local.node_groups.app.subnet_ids == ["subnet-priv-a"]
     )
-    error_message = "app 노드 그룹은 t3.large 2/2/2, app private 서브넷이어야 합니다."
+    error_message = "app 노드 그룹은 t3.large 3/3/3, app private 서브넷이어야 합니다."
   }
 
   assert {
