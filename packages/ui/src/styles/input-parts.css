@@ -142,6 +142,15 @@
   outline: 0.15rem solid var(--cn-tone-orange);
   outline-offset: 0.2rem;
 }
+/* 빠진 항목 표시(빨간 outline)가 초점 테두리를 덮지 않게 초점은 box-shadow로 따로 보입니다. */
+.cn-pickfield.invalid .cn-pickfield-value:focus-visible,
+.cn-memo.invalid textarea:focus-visible,
+.cn-timerow.invalid input:focus-visible,
+.cn-vitals input[aria-invalid="true"]:focus-visible,
+.cn-choices.danger > button:focus-visible,
+.cn-stepper.invalid button:focus-visible {
+  box-shadow: var(--krds-box-shadow-outline);
+}
 
 /* ---------- 더하기·빼기 칸(Stepper) ---------- */
 .cn-stepper {
@@ -199,7 +208,7 @@
   border-radius: 1rem;
   background: var(--cn-page-gray);
   color: var(--cn-fg-strong);
-  font-size: 1.4rem;
+  font-size: 1.6rem;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;

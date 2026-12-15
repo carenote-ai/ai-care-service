@@ -75,8 +75,12 @@ export function PdfUpload() {
     );
   } else {
     actions = (
-      <Button block disabled={recipientId === null || file === null || upload.isPending || problem !== null} onClick={submit}>
-        {upload.isPending ? "업로드하는 중입니다" : "업로드"}
+      <Button
+        block
+        disabled={recipientId === null || file === null || upload.isPending || (problem !== null && !problem.retry)}
+        onClick={submit}
+      >
+        {upload.isPending ? "업로드하는 중입니다" : problem?.retry ? "다시 시도" : "업로드"}
       </Button>
     );
   }

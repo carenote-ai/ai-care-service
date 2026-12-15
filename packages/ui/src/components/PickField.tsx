@@ -65,6 +65,7 @@ export function PickField({
   const picked = options.find((o) => o.value === value);
   const shown = options.filter((o) => o.label.includes(query.trim()));
   const text = picked?.label ?? placeholder;
+  const searching = search && options.length > FILTER_SEARCH_FROM;
 
   return (
     <div className={cx("cn-pickfield", invalid ? "invalid" : undefined)} ref={root}>
@@ -87,7 +88,7 @@ export function PickField({
       </button>
       {open ? (
         <div className="cn-menu" id={menuId} role="menu" aria-label={label}>
-          {search && options.length > FILTER_SEARCH_FROM ? (
+          {searching ? (
             <input
               className="cn-menu-search"
               type="search"
@@ -112,7 +113,7 @@ export function PickField({
                 {o.label}
               </button>
             ))}
-            {shown.length ? null : <p className="cn-menu-none">찾는 이름이 없습니다</p>}
+            {shown.length || !searching ? null : <p className="cn-menu-none">찾는 이름이 없습니다</p>}
           </div>
         </div>
       ) : null}

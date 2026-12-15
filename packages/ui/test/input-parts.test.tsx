@@ -48,6 +48,18 @@ describe("PickField: 값 하나 고르는 칸", () => {
     expect(screen.getAllByRole("menuitemradio").map((b) => b.textContent)).toEqual(["이름5 님"]);
   });
 
+  it("'찾는 이름이 없습니다'는 검색 칸이 있을 때만 보인다(빈 일자 목록에는 없음)", () => {
+    const { rerender } = render(<PickField label="일자" value={null} options={[]} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "일자 고르세요" }));
+    expect(screen.queryByText("찾는 이름이 없습니다")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    rerender(<PickField label="대상자" value={null} options={NAMES} onChange={() => {}} search />);
+    fireEvent.click(screen.getByRole("button", { name: "대상자 고르세요" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "대상자 검색" }), { target: { value: "없는 이름" } });
+    expect(screen.getByText("찾는 이름이 없습니다")).toBeTruthy();
+  });
+
   it("막혀 있으면 목록을 열지 않고, invalid면 표시 클래스가 붙는다", () => {
     render(<PickField label="대상자" value="r0" options={NAMES} onChange={() => {}} disabled invalid />);
     const button = screen.getByRole("button", { name: "대상자 이름0 님" }) as HTMLButtonElement;

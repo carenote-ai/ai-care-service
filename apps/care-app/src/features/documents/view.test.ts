@@ -84,7 +84,7 @@ describe("uploadProblemOf: CW-030 오류 네 가지(이슈 655)", () => {
 
   it("그 밖의 서버 오류는 서버 문구를, 네트워크 오류는 다시 시도 안내를 보인다", () => {
     expect(uploadProblemOf(rejected("AUTH_ROLE_FORBIDDEN"))).toEqual({ title: "업로드하지 못했습니다", fix: "서버 문구", manual: false });
-    expect(uploadProblemOf(new TypeError("x")).fix).toBe("네트워크를 확인하고 다시 시도해 주세요.");
+    expect(uploadProblemOf(new TypeError("x"))).toEqual({ title: "업로드하지 못했습니다", fix: "네트워크를 확인하고 다시 시도해 주세요.", manual: false, retry: true });
   });
 
   it("파일 크기 글자", () => {

@@ -8,7 +8,7 @@ import type {
   VisitLogUpdateRequest,
 } from "@ai-care/contracts";
 import { ActionBar, Alert, AppFrame, Button, ChoiceButtons, ForbiddenNotice, ListState, PickField, Stepper, TextInput } from "@ai-care/ui";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
@@ -412,10 +412,7 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
           ) : !endTime ? (
             <div className={timeError ? "cn-timerow invalid" : "cn-timerow"}>
               <input type="time" aria-label="시작 시각" value={startTime} onChange={(e) => set("startTime", e.target.value === "" ? null : e.target.value)} />
-              <span className="cn-timerow-state">
-                <b>진행 중</b>
-                {` · ${durationMinutes(startTime, nowHhmmKst(new Date())) ?? 0}분`}
-              </span>
+              <RunningFor start={startTime} />
               <button type="button" onClick={() => set("endTime", nowHhmmKst(new Date()))}>
                 종료
               </button>
@@ -551,5 +548,20 @@ export function VisitLogEntry() {
         />
       )}
     </AppFrame>
+  );
+}
+
+/** "진행 중 · N분". 화면을 켜 둔 동안 30초마다 다시 계산해 분이 늘어납니다. */
+function RunningFor({ start }: { start: string }) {
+  const [now, setNow] = useState(() => nowHhmmKst(new Date()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(nowHhmmKst(new Date())), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <span className="cn-timerow-state">
+      <b>진행 중</b>
+      {` · ${durationMinutes(start, now) ?? 0}분`}
+    </span>
   );
 }

@@ -130,6 +130,8 @@ export interface UploadProblem {
   fix: string;
   /** 스캔본·추출 실패처럼 다시 올려도 안 되는 경우 "직접 입력"을 함께 보입니다(부록 B 330번). */
   manual: boolean;
+  /** 네트워크 오류처럼 파일 탓이 아니면 같은 파일로 다시 올릴 수 있습니다. */
+  retry?: boolean;
 }
 
 /**
@@ -137,7 +139,7 @@ export interface UploadProblem {
  * 해결 안내 한 줄은 명세가 정하지 않아 시안의 문구입니다(부록 B 330번). "5MB·10쪽"은 화면 안내 문구와 같은 값입니다.
  */
 export function uploadProblemOf(error: unknown): UploadProblem {
-  if (!(error instanceof ApiError)) return { title: "업로드하지 못했습니다", fix: "네트워크를 확인하고 다시 시도해 주세요.", manual: false };
+  if (!(error instanceof ApiError)) return { title: "업로드하지 못했습니다", fix: "네트워크를 확인하고 다시 시도해 주세요.", manual: false, retry: true };
   const reason = (error.details as { reason?: unknown } | null)?.reason;
   if (error.code === "DOCUMENT_NO_TEXT") return { title: "글자를 읽을 수 없는 PDF입니다", fix: "스캔본은 지원하지 않습니다. 직접 입력해 주세요.", manual: true };
   if (error.code === "DOCUMENT_TYPE_NOT_ALLOWED") {
