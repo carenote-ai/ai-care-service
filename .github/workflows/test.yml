@@ -1,0 +1,61 @@
+# PR 시험(#637): PR마다 `pnpm verify`와 같은 단계(lint·typecheck·test·build)를 돌려, 시험이 깨진 채 병합되지 않게 합니다.
+# - DB 시험이 쓰는 PostgreSQL(pgvector)과 SQS 대체(ElasticMQ)는 infra/local/compose.yaml의 것을 그대로 띄웁니다.
+#   job의 services(서비스 컨테이너)는 checkout 전에 떠서 init-db.sql(vector 확장, ml_job·grafana_ro 역할)과
+#   elasticmq.conf(큐 목록)를 붙일 수 없기 때문입니다. 로컬 `pnpm local:up`과 같은 이미지·같은 설정입니다.
+# - Redis(Valkey)·S3 대체는 띄우지 않습니다. 지금 시험 중 이 둘에 실제로 붙는 것은 없습니다(시험은 메모리 Redis·가짜 S3를 씀).
+# - 접속 값은 infra/local/.env.example의 로컬 전용 값입니다. Secrets·Variables·AWS 역할을 쓰지 않습니다.
+# - 배포 흐름(build.yml)과 APK 빌드(apk.yml)는 건드리지 않습니다.
+name: test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # infra/local/.env.example의 로컬 전용 접속 값(POSTGRES_USER·POSTGRES_PASSWORD·POSTGRES_DB)입니다. 비밀값이 아닙니다.
+      TEST_DB_URL: postgres://ai_care:local-only-postgres-password@localhost:5432/ai_care
+      # elasticmq.db.test.ts가 패키지 폴더에서 읽으므로 절대 경로로 줍니다.
+      TEST_SQS_ENV_FILE: ${{ github.workspace }}/infra/local/.env.example
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 이 job은 push하지 않습니다. 토큰을 .git/config에 남기지 않습니다.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: DB·큐 대체 띄우기 (PostgreSQL·ElasticMQ)
+        run: node tools/local-compose.mjs up -d --wait postgres elasticmq
+      - run: pnpm install --frozen-lockfile
+      # `pnpm verify`(lint → typecheck → test → build)와 같은 순서·같은 명령입니다. test 단계만 turbo 동시 실행 수를 2로 줄입니다.
+      # 러너는 CPU가 적은데(2~4개) turbo 기본값(10)으로 모든 패키지 시험을 함께 돌리면, 자식 프로세스 기동·CSS 컴파일 같은
+      # CPU를 쓰는 시험이 vitest 기본 5초를 넘깁니다(run 49448809839: @ai-care/ui theme-chain 5초 초과, e2e 파일 60~109초).
+      # turbo는 동시 실행 수를 환경변수로 받지 않아 verify 스크립트 대신 단계를 나눠 부릅니다.
+      - name: lint
+        run: pnpm lint
+      - name: typecheck
+        run: pnpm typecheck
+      - name: test
+        run: pnpm turbo run test --concurrency=2
+      - name: build
+        run: pnpm build
+      - name: 실패하면 DB·큐 로그 보기
+        if: failure()
+        run: node tools/local-compose.mjs logs --tail 200 postgres elasticmq
