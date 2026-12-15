@@ -127,6 +127,17 @@
     "shadow-soft": "alpha-shadow1",
     "dim": { "light": "alpha-inverse50", "highContrast": "alpha-base50" }
   },
+  "detector": {
+    "$comment": "감지 앱(apps/detector-android)의 색 자원 값입니다. `pnpm tokens:build`가 res/values/colors.xml을 만듭니다(이슈 #213). 값은 colorRoles와 같은 표기(기본 화면 기준)이고, KRDS 변수 연결을 끝까지 풀어 hex로 적습니다. 선명한 화면용 색은 넣지 않습니다. 키가 안드로이드 색 이름입니다.",
+    "primary": "element-primary",
+    "primary_pressed": "@primary-60",
+    "danger": "element-danger",
+    "warning": "text-warning",
+    "information": "text-information",
+    "text": "text-basic",
+    "background": "background-white",
+    "divider": "@gray-10"
+  },
   "line": {
     "$comment": "우리 부품의 선 굵기. 선명한 화면은 KRDS처럼 굵게(문서 11-2).",
     "light": "number-1",
