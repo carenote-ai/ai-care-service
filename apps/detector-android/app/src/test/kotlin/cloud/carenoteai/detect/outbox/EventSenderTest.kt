@@ -141,7 +141,7 @@ class EventSenderTest {
         assertEquals("1.2.0", fake.headers.single()["x-app-version"])
         assertEquals("/api/v1/devices/50000000-0000-4000-8000-000000000001/events", fake.headers.single()["path"])
         assertEquals(0, outbox.count())
-        assertEquals(listOf(EventSendResult.Accepted(fake.incidents.getValue(event.eventId), true)), listener.accepted)
+        assertEquals(listOf(EventSendResult.Accepted(fake.incidents.getValue(event.eventId), true, serverTime = "2026-12-14T00:00:00Z")), listener.accepted)
         assertTrue(!scheduler.hasScheduled())
 
         // 다시 비워도 더 보내지 않는다.
