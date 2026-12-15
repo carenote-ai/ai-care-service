@@ -17,6 +17,7 @@ import {
   failedNotEligibleAlertsOf,
   NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY,
 } from "./call-hold-unreached.js";
+import { isDemoFallSensitivity } from "./call-gate.js";
 import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { mockFallRecheckVerdict } from "./mock-fall.js";
@@ -73,11 +74,19 @@ export interface RecheckHandlerDeps {
   escalateTo119: (incident: { id: string; traceId: string }, trigger: Extract<EmergencyCallTrigger, "NO_RESPONSE" | "PUSH_FAILED">) => Promise<void>;
 }
 
-/** 자동 신고 조건 가운데 사건 종류에 따른 것(할 일 3). 도움 요청은 이 경로로 오지 않습니다(재확인 없이 바로 보냄, #170). */
-export function isAutoCallEligible(incident: Pick<IncidentRow, "type" | "score">, fall: Pick<DetectionConfig["fall"], "high_score_threshold">): boolean {
+/**
+ * 자동 신고 조건 가운데 사건 종류에 따른 것(할 일 3). 도움 요청은 이 경로로 오지 않습니다(재확인 없이 바로 보냄, #170).
+ * `isDemoSensitivity`는 119 직전에 서버에 저장된 낙상 감지 민감도가 시연(`sit`)인지입니다. 그러면 낙상 사건의 점수 조건을 보지 않습니다
+ * (12/15 사용자 결정, 부록 B 339번, #733). 시연 묶음은 넘어지는 동작 없이 앉은 자세만으로 확정해 점수가 기준에 못 미치기 때문입니다.
+ */
+export function isAutoCallEligible(
+  incident: Pick<IncidentRow, "type" | "score">,
+  fall: Pick<DetectionConfig["fall"], "high_score_threshold">,
+  options: { isDemoSensitivity?: boolean } = {},
+): boolean {
   switch (incident.type) {
     case "FALL":
-      return incident.score !== null && incident.score >= fall.high_score_threshold;
+      return options.isDemoSensitivity === true || (incident.score !== null && incident.score >= fall.high_score_threshold);
     case "LYING_LONG":
       // 누움 사건은 누움 기준을 채운 사실로 의심 점수를 대신합니다(회의1202 51번).
       return true;
@@ -227,7 +236,10 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     if (!locked) {
       return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
     }
-    const isEligible = isAutoCallEligible(incident, config.fall);
+    // 점수 조건을 못 채운 낙상만 민감도를 읽습니다. 기기가 보낸 값이 아니라 서버 저장값으로만 정합니다(부록 B 339번).
+    const isEligible =
+      isAutoCallEligible(incident, config.fall) ||
+      (incident.type === "FALL" && isAutoCallEligible(incident, config.fall, { isDemoSensitivity: await isDemoFallSensitivity(ctx.tx) }));
     const isHeld = incident.callHoldReason !== null;
     // 자동 신고 조건을 못 채웠어도, 119 보류에 들어간 뒤 보낸 알림이 담당자 전원에게 모두 실패했으면 119로 넘깁니다(부록 B 307번, #556).
     // "모두 실패"는 #546의 판정을 그대로 쓰고, 이 재확인 결과를 처리하는 때의 알림 상태로 봅니다(재시도 중이면 아님). 보류를 거치지 않은 사건은 해당하지 않습니다.

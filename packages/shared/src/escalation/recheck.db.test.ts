@@ -1462,6 +1462,32 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         });
       });
 
+      it("시연 묶음이면 점수 60인 MISMATCH 낙상도 자동 신고 조건을 채워 보류 없이 119가 나간다 (#733)", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ score: 60, verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: true });
+          expect(await callsOf(w.incidentId)).toHaveLength(1);
+        });
+      });
+
+      it("보통 묶음이면 점수 60인 낙상은 위험 지속이어도 자동 신고 조건 미달이라 119가 나가지 않는다 (#733)", async () => {
+        await withPreset("normal", async () => {
+          const w = await world({ score: 60 });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS" });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: false });
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+        });
+      });
+
       it("시연 묶음이어도 하루 상한에 닿으면 보류하고, 사유에 MISMATCH는 넣지 않는다", async () => {
         await withPreset("sit", async () => {
           const w = await world({ verification: "MISMATCH" });
