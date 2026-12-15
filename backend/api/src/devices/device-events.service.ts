@@ -52,7 +52,7 @@ export interface DeviceEventsDeps {
   /** 이벤트의 설정 버전 값. 서버는 지금·직전 버전만 돌려줍니다(`activateDetectionConfig`, #95). 시험은 `currentFallConfigResolver`를 씁니다. */
   resolveFallConfig: FallConfigResolver;
   /**
-   * 서버 현재 설정 버전(감지 설정 응답의 `configVersion`). `MISMATCH`이고 기록의 버전이 이와 다르면 사유 `CONFIG_STALE`을 더합니다(#406, 부록 B 331번).
+   * 서버 현재 설정 버전(감지 설정 응답의 `configVersion`). `MISMATCH`이고 기록의 버전이 이와 다르면 사유 `CONFIG_STALE`을 더합니다(#406, 부록 B 334번).
    * 서버는 `activateDetectionConfig`의 현재 버전을 넘깁니다. 없으면(일부 시험) `CONFIG_STALE`을 더하지 않습니다.
    */
   currentConfigVersion?: () => string | null;
@@ -171,7 +171,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
 
   /**
    * 보안 이벤트 = 감사 로그 한 줄(G-112). `actor_type` `DEVICE`, `detail.securityEvent = true`.
-   * `detail`에 앱 버전·설정 버전을 함께 넣습니다(보안 확인 12/9 #308 S6 나, 부록 B 331번). 설정 버전은 기록에 실린 값입니다.
+   * `detail`에 앱 버전·설정 버전을 함께 넣습니다(보안 확인 12/9 #308 S6 나, 부록 B 334번). 설정 버전은 기록에 실린 값입니다.
    */
   function securityEvent(
     deviceId: string,

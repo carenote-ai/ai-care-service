@@ -89,7 +89,7 @@ export const CALL_HOLD_UNREACHED_REASON = "CALL_HOLD_UNREACHED";
 /**
  * 사건을 만든 기록의 `MISMATCH` 사유(그 기록의 `DEVICE_EVENT_MISMATCH` 감사 로그 `detail.reasons`). 없으면 null.
  * 사건 이력 `CALL_HOLD`의 `detail.mismatchReasons`에 그대로 싣습니다. 설정 버전이 서버 현재 버전과 달랐으면 `CONFIG_STALE`이 들어 있어
- * 운영팀이 설정 배포 문제와 조작 의심을 구분합니다(보안 확인 12/9 #308 S8 덧붙임, 명세 03 F-DET-03 4번, 부록 B 331번, #406).
+ * 운영팀이 설정 배포 문제와 조작 의심을 구분합니다(보안 확인 12/9 #308 S8 덧붙임, 명세 03 F-DET-03 4번, 부록 B 334번, #406).
  * 보류 사유(`call_hold_reason`, contracts `CallHoldReason`)와 보류 동작은 바꾸지 않습니다.
  */
 export async function findMismatchReasons(db: DbExecutor, incident: Pick<IncidentRow, "id" | "sourceEventId">): Promise<string[] | null> {
