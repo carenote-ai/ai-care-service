@@ -163,6 +163,8 @@ export function createAuthService(deps: AuthDeps) {
         data: {
           accessToken: access.token,
           accessTokenExpiresAt: access.expiresAt.toISOString(),
+          // 갱신 토큰 교체(부록 B 329번)는 #640 기능 PR이 넣습니다. 그 전에는 값이 그대로라 새 값이 없습니다.
+          refreshToken: null,
           refreshTokenExpiresAt: expiresAt.toISOString(),
         },
         refreshTokenExpiresAt: expiresAt,

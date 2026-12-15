@@ -138,7 +138,7 @@ export class FakeServer {
       const account = this.cookieJar ? this.refreshTokens.get(this.cookieJar) : undefined;
       if (!account) return error(401, "AUTH_TOKEN_INVALID", "다시 로그인해 주세요.");
       return json(200, {
-        data: { ...this.issueAccess(account), refreshTokenExpiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString() },
+        data: { ...this.issueAccess(account), refreshToken: null, refreshTokenExpiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString() },
         meta: { traceId: "t" },
       });
     }
