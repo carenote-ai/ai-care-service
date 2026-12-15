@@ -1,4 +1,9 @@
-import { ActionResponse as ActionResponseSchema, type ContactViewExtensionResponse } from "@ai-care/contracts";
+import {
+  ActionResponse as ActionResponseSchema,
+  IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
+  type ContactViewExtensionResponse,
+  type IncidentOutcomeRequest,
+} from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 import type {
   ActionRequest,
@@ -91,4 +96,17 @@ export async function recordAction(http: Http, incidentId: string, body: ActionR
   const parsed = ActionResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
+}
+
+/**
+ * `PUT /incidents/{incidentId}/outcome` (결과 분류, 명세 03 F-INC-04, 06장 2). 요청·응답은 contracts의 `IncidentOutcomeRequest`·`IncidentOutcomeResponse`입니다.
+ * 응답은 저장한 뒤의 사건 상세 전체라 화면이 상세를 다시 부르지 않아도 됩니다.
+ * 오류: 409 `INCIDENT_NOT_CLOSED`(끝나지 않은 사건), 403 `AUTH_ROLE_FORBIDDEN`·`RECIPIENT_NOT_ASSIGNED`, 400 `VALIDATION_FAILED`.
+ * 응답이 contracts 스키마와 다르면 저장 결과를 믿지 않도록 `NetworkError`로 던집니다.
+ */
+export async function saveIncidentOutcome(http: Http, incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail> {
+  const data = await http.request<unknown>("PUT", `/incidents/${encodeURIComponent(incidentId)}/outcome`, { body });
+  const parsed = IncidentOutcomeResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data as IncidentDetail;
 }

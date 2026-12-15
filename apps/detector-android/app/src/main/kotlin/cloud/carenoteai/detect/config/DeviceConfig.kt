@@ -24,6 +24,14 @@ data class DeviceConfig(
     val darkLumaThreshold: Int,
     /** 어두움 후보가 이만큼(초) 이어지면 `isTooDark`(`detection.device.darkConfirmSec`, 부록 B 182번) */
     val darkConfirmSec: Int,
+    /** 상태 조회(`GET /devices/{deviceId}/state`) 주기, 평소(초, `detection.device.statePollSec`, G-03, 03 F-DET-07 4번) */
+    val statePollSec: Int,
+    /** 상태 조회 주기, 사건 모드(초, `detection.device.statePollIncidentSec`, G-03) */
+    val statePollIncidentSec: Int,
+    /** 서버에 이만큼(분) 닿지 않으면 사건 모드를 멈춥니다(`detection.device.incidentUnreachableStopMin`, G-03) */
+    val incidentUnreachableStopMin: Int,
+    /** 사건 모드의 실시간 좌표 전송 빈도(초당, `detection.incident.skeletonStreamFps`, 03 F-DET-07 1번) */
+    val skeletonStreamFps: Int,
 ) {
     companion object {
         // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. 시험 자원을 만드는 app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
@@ -36,6 +44,10 @@ data class DeviceConfig(
         const val KEY_CAMERA_FAIL_MIN = "device.cameraFailMin"
         const val KEY_DARK_LUMA_THRESHOLD = "device.darkLumaThreshold"
         const val KEY_DARK_CONFIRM_SEC = "device.darkConfirmSec"
+        const val KEY_STATE_POLL_SEC = "device.statePollSec"
+        const val KEY_STATE_POLL_INCIDENT_SEC = "device.statePollIncidentSec"
+        const val KEY_INCIDENT_UNREACHABLE_STOP_MIN = "device.incidentUnreachableStopMin"
+        const val KEY_SKELETON_STREAM_FPS = "incident.skeletonStreamFps"
 
         /** 밝기 값의 최댓값(8비트). 설정값이 아니라 값의 범위입니다(contracts `darkLumaThreshold` 0~255). */
         private const val LUMA_MAX = 255 // 숫자 허용: 8비트 밝기의 최댓값(값의 범위)
@@ -50,6 +62,10 @@ data class DeviceConfig(
             KEY_CAMERA_FAIL_MIN,
             KEY_DARK_LUMA_THRESHOLD,
             KEY_DARK_CONFIRM_SEC,
+            KEY_STATE_POLL_SEC,
+            KEY_STATE_POLL_INCIDENT_SEC,
+            KEY_INCIDENT_UNREACHABLE_STOP_MIN,
+            KEY_SKELETON_STREAM_FPS,
         )
 
         /** 서버 응답의 `detection` 객체에서 읽습니다. */
@@ -62,6 +78,10 @@ data class DeviceConfig(
             cameraFailMin = requirePositiveInt(detection, KEY_CAMERA_FAIL_MIN),
             darkLumaThreshold = requireIntIn(detection, KEY_DARK_LUMA_THRESHOLD, 0..LUMA_MAX),
             darkConfirmSec = requirePositiveInt(detection, KEY_DARK_CONFIRM_SEC),
+            statePollSec = requirePositiveInt(detection, KEY_STATE_POLL_SEC),
+            statePollIncidentSec = requirePositiveInt(detection, KEY_STATE_POLL_INCIDENT_SEC),
+            incidentUnreachableStopMin = requirePositiveInt(detection, KEY_INCIDENT_UNREACHABLE_STOP_MIN),
+            skeletonStreamFps = requirePositiveInt(detection, KEY_SKELETON_STREAM_FPS),
         )
 
         private fun valueOf(detection: JSONObject, key: String): Any {

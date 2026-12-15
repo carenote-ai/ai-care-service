@@ -60,6 +60,9 @@
 
     <!-- DT-040 감지 중 -->
     <string name="dt040_running">돌봄 진행 중</string>
+    <!-- 사건 모드 중 표시(05장 DT-040 4번, F-DET-07 6번, 이슈 #122) -->
+    <string name="dt040_incident">담당자가 확인하고 있습니다</string>
+    <string name="dt040_video_streaming">지금 영상을 담당자에게 보내고 있습니다. 저장하지 않습니다</string>
     <string name="dt040_collection_notice">영상은 저장하지 않습니다. 몸의 움직임(관절 위치)만 분석합니다.</string>
     <string name="dt040_hidden_menu_description">관리 메뉴(길게 누르기)</string>
     <string name="menu_title">관리 메뉴</string>

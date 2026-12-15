@@ -20,6 +20,7 @@ import androidx.lifecycle.LiveData
 import cloud.carenoteai.detect.BuildConfig
 import cloud.carenoteai.detect.api.DeviceConfigApi
 import cloud.carenoteai.detect.api.DeviceEventApi
+import cloud.carenoteai.detect.api.DeviceStateApi
 import cloud.carenoteai.detect.api.EventSendResult
 import cloud.carenoteai.detect.api.HttpShadowModelDownloader
 import cloud.carenoteai.detect.api.PendingEvent
@@ -41,8 +42,18 @@ import cloud.carenoteai.detect.outbox.EventScheduler
 import cloud.carenoteai.detect.outbox.EventSender
 import cloud.carenoteai.detect.outbox.KeystoreSealer
 import cloud.carenoteai.detect.outbox.SingleThreadEventScheduler
+import cloud.carenoteai.detect.judge.PoseJoint
+import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.pages.DT020RegisterActivity
+import cloud.carenoteai.detect.pose.FrameThrottle
 import cloud.carenoteai.detect.pose.PoseAnalyzer
+import cloud.carenoteai.detect.pose.PoseFrame
+import cloud.carenoteai.detect.push.DeviceCommand
+import cloud.carenoteai.detect.realtime.IncidentMode
+import cloud.carenoteai.detect.realtime.RealtimeClient
+import cloud.carenoteai.detect.realtime.StatePollTiming
+import cloud.carenoteai.detect.realtime.StatePoller
+import cloud.carenoteai.detect.realtime.WsMessages
 import cloud.carenoteai.detect.shadow.ShadowModelStore
 import cloud.carenoteai.detect.shadow.ShadowModelSync
 import cloud.carenoteai.detect.shadow.ShadowModelSyncOutcome
@@ -68,7 +79,11 @@ import java.util.concurrent.TimeUnit
  *   응답의 서버 시각으로 기기 시각과의 차이를 남깁니다([DetectionStatus.clockOffsetMs]).
  * - 카메라를 열지 못하면 간격을 늘려 가며 다시 엽니다. `cameraFailMin`분 넘게 열지 못하면 heartbeat에 카메라 실패를 싣습니다([CameraHealth], #118).
  * - heartbeat 주기마다 기기 온도를 보고 `highTempC` 이상이면 추론 fps를 `thermalFpsSteps` 순서로 낮추고, 내려가면 되돌립니다([ThermalThrottle], #118).
- * - 영상은 저장하지 않습니다. 활동 요약(#113), WebSocket(#101)은 뒤 이슈가 이 서비스에 붙입니다.
+ * - 사건 모드(#122, 03 F-DET-07): WebSocket(`/api/v1/realtime`)을 늘 열어 두고([RealtimeClient]), 상태 조회를 평소 `statePollSec`초·사건 모드 `statePollIncidentSec`초마다 부릅니다([StatePoller]).
+ *   자기 기기는 낙상 이벤트 응답의 사건 ID로, 다른 기기는 `INCIDENT_MODE_START`·상태 조회로 사건 모드를 시작합니다([IncidentMode]).
+ *   사건 모드인 동안 판정이 끝난 프레임을 초당 `skeletonStreamFps`번 `SKELETON_FRAME`으로 보냅니다. 감지는 그대로 계속합니다.
+ *   FCM `CHECK_STATE`를 받으면 WebSocket을 다시 잇고 상태를 바로 조회합니다([DeviceCommand]).
+ * - 영상은 저장하지 않습니다. 활동 요약(#113), 영상 송출(#175)은 뒤 이슈가 이 서비스에 붙입니다.
  */
 class DetectionService : LifecycleService() {
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -96,6 +111,24 @@ class DetectionService : LifecycleService() {
     private var boundAnalysis: ImageAnalysis? = null
     private val cameraRetry = Runnable { active?.let { startCamera(currentInferenceFps(it.settings)) } }
 
+    // 사건 모드(#122). 상태 바꾸기는 IncidentMode가 잠그고, 연결·조회는 각자의 실행기 스레드에서 돕니다.
+    private val incidentMode = IncidentMode { incidentId ->
+        // 사건 ID만 남깁니다(좌표·토큰은 남기지 않음).
+        Log.i(TAG, if (incidentId != null) "사건 모드 시작: $incidentId" else "사건 모드 멈춤")
+        DetectionStatus.onIncidentChanged(incidentId)
+    }
+    @Volatile
+    private var realtime: RealtimeClient? = null
+    @Volatile
+    private var statePoller: StatePoller? = null
+
+    /** 좌표를 보낼 기기 ID. 프레임마다 Keystore를 열지 않게 서비스가 켜질 때 한 번 읽습니다. */
+    @Volatile
+    private var streamDeviceId: String? = null
+
+    /** 사건 모드 좌표를 `skeletonStreamFps`로만 보냅니다. 분석 스레드에서만 씁니다. */
+    private var streamThrottle: FrameThrottle? = null
+
     /** 지금 판정에 쓰는 설정과 판정기. 화면 스레드에서만 바꾸고, 분석 스레드는 읽기만 합니다. */
     @Volatile
     private var active: ActiveDetection? = null
@@ -116,6 +149,7 @@ class DetectionService : LifecycleService() {
         DetectionStatus.isServiceRunning = true
         startEventSender()
         startConfigSync()
+        startRealtime()
         val stored = DeviceConfigRepository(this).currentOrNull()
         if (stored != null) {
             // 다시 켜도 저장한 마지막 설정으로 바로 감지를 시작합니다. 새 설정은 받는 대로 바꿔 끼웁니다.
@@ -171,6 +205,8 @@ class DetectionService : LifecycleService() {
             analyzer?.setInferenceFps(currentInferenceFps(settings))
         }
         startHeartbeat()
+        // 처음 설정을 받으면 상태 조회 주기를 알게 되므로 바로 한 번 부르고 주기를 시작합니다.
+        if (previous == null) statePoller?.pollNow()
     }
 
     /** 발열 단계를 넣은 지금의 추론 fps */
@@ -180,7 +216,7 @@ class DetectionService : LifecycleService() {
         mainHandler.removeCallbacks(cameraRetry)
         closeAnalyzer()
         cameraHealth.onAttempt(SystemClock.uptimeMillis())
-        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, ::onFallConfirmed)
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::streamFrame, onFall = ::onFallConfirmed)
         val poseAnalyzer = PoseAnalyzer(
             this,
             inferenceFps,
@@ -347,6 +383,83 @@ class DetectionService : LifecycleService() {
         }
     }
 
+    /**
+     * 서비스가 켜질 때 한 번 만듭니다. WebSocket을 열고 상태 조회를 시작합니다(설정을 받기 전에는 주기를 몰라 조회하지 않음).
+     * FCM `CHECK_STATE`는 [DeviceCommand]를 거쳐 여기로 옵니다.
+     */
+    private fun startRealtime() {
+        if (realtime != null) return
+        val credentialStore = DeviceCredentialStore(this)
+        streamDeviceId = credentialStore.load()?.deviceId
+        val poller = StatePoller(
+            transport = DeviceStateApi(BuildConfig.VERSION_NAME),
+            credentials = { credentialStore.load() },
+            timing = {
+                active?.settings?.device?.let { StatePollTiming(it.statePollSec, it.statePollIncidentSec, it.incidentUnreachableStopMin) }
+            },
+            incidentMode = incidentMode,
+            clock = System::currentTimeMillis,
+            scheduler = SingleThreadEventScheduler(),
+            onTokenRevoked = ::onRealtimeTokenRevoked,
+        )
+        val client = RealtimeClient(
+            credentials = { credentialStore.load() },
+            incidentMode = incidentMode,
+            clock = System::currentTimeMillis,
+            scheduler = SingleThreadEventScheduler(),
+            random = Math::random,
+            listener = RealtimeListener(),
+        )
+        statePoller = poller
+        realtime = client
+        DeviceCommand.checkStateHandler = {
+            client.reconnectNow()
+            poller.pollNow()
+        }
+        client.start()
+        poller.start()
+    }
+
+    /** 상태 조회가 401 `DEVICE_TOKEN_REVOKED`를 받음. heartbeat와 같은 폐기 처리를 탑니다. */
+    private fun onRealtimeTokenRevoked() {
+        val events = eventSender
+        if (events != null) events.revokeToken() else mainHandler.post(::stopForRevokedToken)
+    }
+
+    /**
+     * 분석 스레드에서 판정이 끝난 프레임마다 불립니다(자세 분석이 먼저, 할 일 6번). 사건 모드이고 WebSocket이 인증됐을 때만 `skeletonStreamFps`로 보냅니다.
+     * 보낼 줄이 밀리면 [RealtimeClient.send]가 버립니다. 좌표는 로그에 남기지 않습니다.
+     */
+    private fun streamFrame(frame: PoseFrame, posture: Posture?) {
+        if (!incidentMode.isActive) return
+        val client = realtime ?: return
+        val settings = active?.settings ?: return
+        val deviceId = streamDeviceId ?: return
+        if (!client.isConnected) return
+        val fps = settings.device.skeletonStreamFps
+        val throttle = streamThrottle ?: FrameThrottle(fps).also { streamThrottle = it }
+        throttle.setFps(fps)
+        if (!throttle.shouldProcess(SystemClock.uptimeMillis())) return
+        val outgoing = incidentMode.nextFrame(deviceId, posture ?: Posture.UNKNOWN, frame.landmarks, PoseJoint.values().size) ?: return
+        client.send(WsMessages.skeletonFrame(outgoing, System.currentTimeMillis()))
+    }
+
+    /** WebSocket 연결 실행기 스레드에서 불립니다. 오류 코드 이름만 남깁니다. */
+    private inner class RealtimeListener : RealtimeClient.Listener {
+        override fun onConnectionChanged(isConnected: Boolean) {
+            DetectionStatus.isWsConnected = isConnected
+        }
+
+        override fun onAuthenticated() {
+            // 끊긴 동안 놓친 지시를 받아 옵니다. 서버도 AUTH 뒤에 지금 상태를 다시 보냅니다(06장 5).
+            statePoller?.pollNow()
+        }
+
+        override fun onAuthFailed(reason: String?) {
+            Log.w(TAG, "WebSocket 인증 실패: $reason")
+        }
+    }
+
     /** 서비스가 켜질 때 한 번 만들고, 지난번에 보내지 못한 기록을 보냅니다. */
     private fun startEventSender() {
         if (eventSender != null) {
@@ -392,8 +505,12 @@ class DetectionService : LifecycleService() {
     /** 보내기 실행기 스레드에서 불립니다. 사건 ID·오류 코드 외의 값(토큰, 좌표)은 로그에 남기지 않습니다. */
     private inner class SenderListener : EventSender.Listener {
         override fun onAccepted(event: PendingEvent, result: EventSendResult.Accepted) {
-            // 사건 모드 시작(사건 ID로 재확인 좌표·상태 확인)은 #122가 여기에 붙입니다.
-            if (result.isIncidentMode) Log.i(TAG, "사건 모드 시작 지시를 받음")
+            // 자기 기기가 감지한 사건: 응답의 사건 ID로 사건 모드를 시작합니다(이슈 #122 할 일 1번).
+            val incidentId = result.incidentId
+            if (result.isIncidentMode && incidentId != null) {
+                incidentMode.start(incidentId, System.currentTimeMillis())
+                statePoller?.pollNow()
+            }
         }
 
         override fun onRejected(event: PendingEvent, result: EventSendResult.Rejected) {
@@ -444,6 +561,11 @@ class DetectionService : LifecycleService() {
         configSync = null
         heartbeatScheduler?.shutdown()
         heartbeatScheduler = null
+        DeviceCommand.checkStateHandler = null
+        statePoller?.shutdown()
+        statePoller = null
+        realtime?.shutdown()
+        realtime = null
         active = null
         mainHandler.removeCallbacksAndMessages(null)
         closeAnalyzer()

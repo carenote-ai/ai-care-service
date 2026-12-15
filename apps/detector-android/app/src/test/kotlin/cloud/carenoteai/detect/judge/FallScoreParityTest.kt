@@ -26,6 +26,7 @@ class FallScoreParityTest {
                 weightTorsoChange = fall.getDouble("weight_torso_change"),
                 weightBoxFlip = fall.getDouble("weight_box_flip"),
                 weightStill = fall.getDouble("weight_still"),
+                timeContextWeight = fall.getDouble("time_context_weight"),
             ),
         )
         val cases = root.getJSONArray("cases")
@@ -39,6 +40,8 @@ class FallScoreParityTest {
                 f.getDouble("torsoAngleChangeSec"),
                 f.getBoolean("boxRatioFlipped"),
                 f.getDouble("stillSec"),
+                // 취침 시간대를 모르면 칸이 없습니다(이벤트에 싣지 않음).
+                if (f.has("isSleepHours")) f.getBoolean("isSleepHours") else null,
             )
             assertEquals(case.getString("name"), case.getDouble("score"), score.of(features), 0.0)
         }

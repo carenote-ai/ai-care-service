@@ -71,6 +71,7 @@ import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallT
 import {
   AdminDeviceListItem,
   DeviceConfigResponse,
+  DeviceStateResponse,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
   DeviceRegistrationCodeCreateResponse,
@@ -151,6 +152,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
   "device-config-response": DeviceConfigResponse,
+  "device-state-response": DeviceStateResponse,
   "device-shadow-model-response": DeviceShadowModelResponse,
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,

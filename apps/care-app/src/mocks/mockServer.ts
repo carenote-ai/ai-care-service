@@ -4,6 +4,8 @@
 import {
   ActionRequest,
   ERRORS,
+  IncidentOutcomeRequest,
+  type FalseAlarmReason,
   type IncidentOutcome,
   type ActionType,
   type CloseMethod,
@@ -164,6 +166,8 @@ export interface MockIncident {
   reopenUntilMs: number | null;
   /** 결과 분류. 분류 전이면 `null` */
   outcome: IncidentOutcome | null;
+  /** 오탐 사유. 결과가 오탐이고 사유를 골랐을 때만 값 */
+  falseAlarmReason: FalseAlarmReason | null;
   /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세는 403). */
   isAssigned: boolean;
 }
@@ -211,6 +215,8 @@ export interface MockIncidentInit {
   detectedAgoSec?: number;
   /** 결과 분류(기본 없음) */
   outcome?: IncidentOutcome | null;
+  /** 오탐 사유(기본 없음) */
+  falseAlarmReason?: FalseAlarmReason | null;
   /** 거짓이면 배정되지 않은 대상자의 사건(기본 참) */
   isAssigned?: boolean;
 }
@@ -227,6 +233,13 @@ export interface MockIncidents {
   /** 사건 상세 응답을 붙들어 두고(내용은 요청 시점 그대로), `releaseDetail`로 한꺼번에 돌려줍니다(늦게 도착하는 응답 흉내). */
   holdDetail(): void;
   releaseDetail(): void;
+  /** 지금 사건 값(결과 분류 저장 확인 등). 없으면 `undefined` */
+  get(id: string): MockIncident | undefined;
+  /** 다음 결과 분류 저장(`PUT /incidents/{id}/outcome`)을 이 오류 코드로 거절합니다. `null`이면 되돌립니다. */
+  rejectOutcome(code: ErrorCode | null): void;
+  /** 결과 분류 저장 응답을 붙들어 두고(저장 중 화면 확인), `releaseOutcome`으로 돌려줍니다. */
+  holdOutcome(): void;
+  releaseOutcome(): void;
 }
 
 /** 서버가 기록한 조치 한 건 */
@@ -558,6 +571,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
               ? now().getTime() - (init.action.actedAgoSec ?? 60) * 1000 + MOCK_ACTION_RULES.reopenWindowSec * 1000
               : null,
         outcome: init.outcome ?? null,
+        falseAlarmReason: init.falseAlarmReason ?? null,
         isAssigned: init.isAssigned ?? true,
       };
       incidentMap.set(incident.id, incident);
@@ -592,6 +606,20 @@ export function createMockServer(options: MockServerOptions): MockServer {
     releaseDetail() {
       const waiting = held ?? [];
       held = null;
+      for (const release of waiting) release();
+    },
+    get(id) {
+      return incidentMap.get(id);
+    },
+    rejectOutcome(code) {
+      outcomeRejection = code;
+    },
+    holdOutcome() {
+      heldOutcome ??= [];
+    },
+    releaseOutcome() {
+      const waiting = heldOutcome ?? [];
+      heldOutcome = null;
       for (const release of waiting) release();
     },
   };
@@ -677,6 +705,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
             }
           : null,
         outcome: incident.outcome,
+        falseAlarmReason: incident.falseAlarmReason,
         close: incident.close
           ? { ...incident.close, closedAt: incident.action?.actedAt ?? incident.detectedAt, closedBy: incident.action ? (isActor ? viewer.id : "00000000-0000-4000-8000-999999999999") : null }
           : null,
@@ -813,6 +842,49 @@ export function createMockServer(options: MockServerOptions): MockServer {
   }
 
   /** `POST /incidents/{id}/contact-view-extensions`: 조치한 본인만, 끝나기 10분 전부터, 최대 2번(명세 03 F-INC-02). */
+  let outcomeRejection: ErrorCode | null = null;
+  let heldOutcome: Array<() => void> | null = null;
+
+  /**
+   * `PUT /incidents/{id}/outcome`: 결과 분류(명세 03 F-INC-04, 서버 #160). 요청은 contracts의 `IncidentOutcomeRequest`로 확인합니다.
+   * 1·2차 담당자(mock의 `canAct`)와 사회복지사만 저장하고, 끝나지 않은 사건은 409 `INCIDENT_NOT_CLOSED`입니다. 응답은 저장한 뒤의 사건 상세입니다.
+   */
+  async function saveOutcome(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    const later = (response: Response | Promise<Response>): Response | Promise<Response> =>
+      heldOutcome ? new Promise<Response>((resolve) => heldOutcome!.push(() => void Promise.resolve(response).then(resolve))) : response;
+    if (!incident) return later(fail("RESOURCE_NOT_FOUND"));
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return later(fail("AUTH_ROLE_FORBIDDEN"));
+    if (!incident.isAssigned) return later(fail("RECIPIENT_NOT_ASSIGNED"));
+    if (viewer.role === "CARE_WORKER" && !incident.canAct) return later(fail("AUTH_ROLE_FORBIDDEN"));
+    if (incident.status !== "RESOLVED" && incident.status !== "DISMISSED") return later(fail("INCIDENT_NOT_CLOSED", { status: incident.status }));
+    if (outcomeRejection) {
+      const code = outcomeRejection;
+      outcomeRejection = null;
+      return later(fail(code, code === "INCIDENT_NOT_CLOSED" ? { status: incident.status } : null));
+    }
+    const request = IncidentOutcomeRequest.safeParse(await req.json().catch(() => null));
+    if (!request.success) {
+      return later(fail("VALIDATION_FAILED", { fields: request.error.issues.map((issue) => ({ field: issue.path.join(".") || "body", reason: issue.code })) }));
+    }
+    incident.outcome = request.data.outcome;
+    incident.falseAlarmReason = request.data.falseAlarmReason;
+    return later(incidentDetail(req, id));
+  }
+
+  /** `GET /recipients/{id}/assignments`: 지금 로그인한 담당자의 배정 한 줄만 흉내 냅니다(그 대상자의 사건이 `canAct`면 1차, 아니면 알림 순서 없음). */
+  function recipientAssignments(req: Request, recipientId: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = [...incidentMap.values()].find((i) => i.recipientId === recipientId);
+    if (!incident || !incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    return ok([{ userId: viewer.id, name: viewer.name, role: viewer.role, alertPriority: incident.canAct ? 1 : null, isAlertReachable: true }]);
+  }
+
   function extendContactView(req: Request, id: string): Response {
     const auth = authenticate(req);
     if (auth instanceof Response) return auth;
@@ -1037,6 +1109,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
     const reportApproval = /^\/reports\/([^/]+)\/approval$/.exec(path);
     if (req.method === "POST" && reportApproval) return reports.approve(req, decodeURIComponent(reportApproval[1]!));
+    const outcomePath = /^\/incidents\/([^/]+)\/outcome$/.exec(path);
+    if (req.method === "PUT" && outcomePath) return saveOutcome(req, decodeURIComponent(outcomePath[1]!));
+    const assignmentPath = /^\/recipients\/([^/]+)\/assignments$/.exec(path);
+    if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);
     if (req.method === "POST" && event) return notificationEvent(req, decodeURIComponent(event[1]!));
     const handler = handlers[`${req.method} ${path}`];
