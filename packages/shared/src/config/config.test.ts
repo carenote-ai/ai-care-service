@@ -333,13 +333,18 @@ describe("프로필", () => {
     }
   });
 
-  it("무동작 시간 두 키는 시연 프로필이 10초, 운영 프로필이 30초다 (#662)", () => {
-    const op = loadConfig({ profile: "operation" });
-    const dm = loadConfig({ profile: "demo" });
-    expect(op.fall.still_after_lying_sec).toBe(30);
-    expect(op.alert.still_confirm_sec).toBe(30);
-    expect(dm.fall.still_after_lying_sec).toBe(10);
-    expect(dm.alert.still_confirm_sec).toBe(10);
+  it("시연 단계(12/15 사용자 결정)라 두 프로필 모두 낙상 판정 값이 민감한 값으로 합쳐진다 (#669)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      const c = loadConfig({ profile });
+      expect(c.fall.hip_drop_window_sec).toBe(1.0);
+      expect(c.fall.hip_drop_ratio).toBe(0.2);
+      expect(c.fall.torso_change_window_sec).toBe(1.5);
+      expect(c.fall.torso_change_deg).toBe(40);
+      expect(c.device.config_poll_min).toBe(5);
+      expect(c.fall.still_after_lying_sec).toBe(5);
+      expect(c.alert.still_confirm_sec).toBe(5);
+      expect(c.lying.torso_angle_deg).toBe(60);
+    }
   });
 
   it("운영 서버 시연을 위해 파일의 프로필이 demo다 (#662, 실제 서비스 전 operation으로 되돌림)", () => {

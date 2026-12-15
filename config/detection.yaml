@@ -21,10 +21,10 @@ common:
     high_score_threshold: 70 # 119 자동 신고의 "높은 의심 점수". score_threshold와 같게 시작
     clip_before_sec: 10 # 감지 이벤트에 붙이는 직전 좌표 길이
     time_context_weight: 10 # 평소 취침 시간대가 아니면 더하는 점수 (G-07)
-    hip_drop_window_sec: 0.5 # 엉덩이 중심 하강을 재는 시간 구간. 출발값, 영상 검증으로 고침 (부록 B 180번)
-    hip_drop_ratio: 0.3 # 그 구간에서 엉덩이 중심이 내려간 거리의 기준(신체 길이 대비) (부록 B 180번)
-    torso_change_deg: 50 # 몸통 각도 급변의 기준 각도. #539 측정(ml/fall-pose-training/reports/rule_measure.md)으로 60에서 낮춤 (부록 B 180·318번)
-    torso_change_window_sec: 1.0 # 몸통 각도 변화를 재는 시간 구간 (부록 B 180번)
+    hip_drop_window_sec: 1.0 # 엉덩이 중심 하강을 재는 시간 구간. 12/15 시연 단계 사용자 결정으로 0.5에서 늘림(#669). 실제 서비스 전 출발값 0.5로 되돌림 검토 (부록 B 180번)
+    hip_drop_ratio: 0.2 # 그 구간에서 엉덩이 중심이 내려간 거리의 기준(신체 길이 대비). 12/15 시연 단계 사용자 결정으로 0.3에서 낮춤(#669). 실제 서비스 전 0.3으로 되돌림 검토 (부록 B 180번)
+    torso_change_deg: 40 # 몸통 각도 급변의 기준 각도. #539 측정(ml/fall-pose-training/reports/rule_measure.md)·결정 014로 60에서 50, 12/15 시연 단계 사용자 결정으로 40(#669). 실제 서비스 전 50으로 되돌림 검토 (부록 B 180·318번)
+    torso_change_window_sec: 1.5 # 몸통 각도 변화를 재는 시간 구간. 12/15 시연 단계 사용자 결정으로 1.0에서 늘림(#669). 실제 서비스 전 1.0으로 되돌림 검토 (부록 B 180번)
     weight_hip_drop: 30 # 엉덩이 중심 하강 속도의 가중치 (부록 B 180번)
     weight_torso_change: 25 # 몸통 각도 급변의 가중치 (부록 B 180번)
     weight_box_flip: 12 # 사람 영역 박스 비율 전환의 가중치 (부록 B 180번)
@@ -91,7 +91,7 @@ common:
     offline_escalate_min: 30 # 끊김이 이만큼 이어지면 1·2차와 관리자에게 다시 알림 (G-03)
     offline_repeat_hour: 24 # 그 뒤 끊김이 이어질 때 다시 알리는 간격 (G-03)
     clock_skew_max_sec: 30 # 기기 시각과 서버 시각의 허용 차이
-    config_poll_min: 60 # 감지 앱이 설정을 다시 받는 주기 (G-03)
+    config_poll_min: 5 # 감지 앱이 설정을 다시 받는 주기. 12/15 시연 단계 사용자 결정으로 60에서 줄임(#669). 실제 서비스 전 60으로 되돌림 검토 (G-03)
     low_battery_pct: 20 # 배터리 경고 (G-03)
     high_temp_c: 45 # 온도 경고 (G-03)
     dark_warn_min: 5 # 너무 어두움이 이만큼 이어지면 경고 (G-03)
@@ -168,9 +168,9 @@ profiles:
       non_bedroom_still_min: 10
       daytime_still_min: 30
     fall:
-      still_after_lying_sec: 30 # "누운 뒤 움직임 적음"의 기준 시간 (부록 B 180번)
+      still_after_lying_sec: 5 # "누운 뒤 움직임 적음"의 기준 시간. 12/15 시연 단계 사용자 결정으로 30에서 줄임(#669). 실제 서비스 전 30으로 되돌림 검토 (부록 B 180번)
     alert: # 알림 체인 타이머. 시연 프로필만 짧게 둠 (#150)
-      still_confirm_sec: 30 # 낙상 후 무동작 확인
+      still_confirm_sec: 5 # 낙상 후 무동작 확인. 12/15 시연 단계 사용자 결정으로 30에서 줄임(#669). 실제 서비스 전 30으로 되돌림 검토 (부록 B 325번)
       read_timeout_sec: 60 # 알림 확인 대기
       action_timeout_sec: 60 # 확인 후 조치 대기
       recheck_sec: 30 # 2차 무응답 후 119 신고 전 재확인
@@ -184,12 +184,12 @@ profiles:
       non_bedroom_still_min: 1
       daytime_still_min: 2
     fall:
-      still_after_lying_sec: 10 # 시연용 "누운 뒤 움직임 적음" 기준 시간 (#662)
+      still_after_lying_sec: 5 # 시연용 "누운 뒤 움직임 적음" 기준 시간. #662의 10에서 12/15 시연 단계 사용자 결정으로 5(#669)
     ai:
       min_train_samples: 20
       min_samples_per_label: 5
     alert: # 발표 시연용 짧은 값. 감지부터 119(모의)까지 약 1분 (#150)
-      still_confirm_sec: 10 # 시연용 낙상 후 무동작 확인 (#662)
+      still_confirm_sec: 5 # 시연용 낙상 후 무동작 확인. #662의 10에서 12/15 시연 단계 사용자 결정으로 5(#669)
       read_timeout_sec: 15
       action_timeout_sec: 15
       recheck_sec: 10
