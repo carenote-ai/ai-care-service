@@ -11,7 +11,11 @@ import { detectionSettingsOf } from "./settings.service.js";
 function expectedOf(profile: (typeof PROFILE_NAMES)[number]): Record<string, unknown> {
   const expected: Record<string, unknown> = {};
   for (const [section, values] of Object.entries(loadConfig({ profile }))) {
-    for (const [key, value] of Object.entries(values)) expected[`${section}.${key}`] = value;
+    for (const [key, value] of Object.entries(values)) {
+      // 민감도 묶음별 값은 표에 싣지 않고 `GET /settings/fall-sensitivity`가 보입니다(#673).
+      if (section === "fall_sensitivity" && key === "presets") continue;
+      expected[`${section}.${key}`] = value;
+    }
   }
   return expected;
 }
@@ -54,7 +58,9 @@ describe("설정값 조회 응답 (#198)", () => {
       expect(JSON.stringify(data)).not.toContain(marker);
       // 문자열 값은 시각(`10:00`)이나 버전(`1.2.0`)뿐입니다. 주소·키·ARN 같은 문자열 설정이 파일에 생기면 여기서 걸려, 응답에 실어도 되는지 사람이 보게 합니다.
       const strings = data.items.filter((item) => typeof item.value === "string");
-      for (const item of strings) expect(item.value, item.key).toMatch(/^(\d{2}:\d{2}|\d+\.\d+\.\d+)$/);
+      // 섀도 모델 해시(#651, 16진수 64자)와 민감도 처음 값(#673, 묶음 이름)은 비밀값이 아니라 키를 정해 따로 봅니다.
+      const formatOf: Record<string, RegExp> = { "shadow.model_sha256": /^[0-9a-f]{64}$/, "fall_sensitivity.default_preset": /^(high|normal|low)$/ };
+      for (const item of strings) expect(item.value, item.key).toMatch(formatOf[item.key] ?? /^(\d{2}:\d{2}|\d+\.\d+\.\d+)$/);
     } finally {
       for (const name of names) {
         if (saved[name] === undefined) delete process.env[name];

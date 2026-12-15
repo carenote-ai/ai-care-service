@@ -237,7 +237,7 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
     expect(fallConfigOfStored(await findConfigVersionValues(db, op.versions.current.configVersion))).toEqual(operation.fall);
     expect(dm.versions.resolveFallConfig(op.versions.current.configVersion)).toEqual(operation.fall);
     expect(dm.versions.resolveFallConfig(dm.versions.current.configVersion)).toEqual(demo.fall);
-    expect(dm.versions.resolveFallConfig("not-kept")).toBeNull();
+    expect(await dm.versions.resolveFallConfig("not-kept")).toBeNull();
   });
 
   it("시뮬레이터(시연 낙상)는 서버의 지금 설정 버전을 받아 실어, 낙상이 점수 불일치(119 보류)가 되지 않는다 (#95 검토)", async () => {
@@ -289,6 +289,25 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
     expect(again.previous?.configVersion).toBe(b.current.configVersion);
     const rows = await db.select({ v: detectionConfigVersions.configVersion }).from(detectionConfigVersions);
     expect(new Set(rows.map((r) => r.v)).size).toBe(rows.length);
-    expect(rows).toHaveLength(2);
+    // 같은 파일의 앞 시험(섀도 모델 해시를 바꾼 버전 등)이 같은 DB에 넣은 행은 세지 않습니다. 이 두 버전의 행만 하나씩입니다.
+    expect(rows.filter((r) => r.v === a.current.configVersion || r.v === b.current.configVersion)).toHaveLength(2);
+  });
+
+  it("관리자가 고른 민감도 묶음이 있으면 켜질 때의 버전과 재계산 값도 그 묶음을 덮은 값이다 (#673)", async () => {
+    const applied = loadAppliedConfig({ profile: "operation" });
+    const [admin] = await db
+      .insert(schema.users)
+      .values({ loginId: `a-${randomUUID()}@example.test`, passwordHash: "argon2id$test", name: "가상관리자", phoneEnc: "test-only", role: "ADMIN", status: "ACTIVE", agencyId: null, termsVersion: "v1", termsAgreedAt: new Date() })
+      .returning();
+    await db.insert(schema.fallSensitivitySettings).values({ preset: "high", updatedBy: admin!.id });
+    try {
+      const versions = await activateDetectionConfig(db, applied);
+      const high = { ...applied.config.fall, ...applied.config.fall_sensitivity.presets.high.fall };
+      expect(versions.current.values.fall).toMatchObject({ hip_drop_window_sec: 1.0, require_lying: true });
+      expect(versions.resolveFallConfig(versions.current.configVersion)).toEqual(high);
+      expect((await versions.currentVersion()).configVersion).toBe(versions.current.configVersion);
+    } finally {
+      await db.delete(schema.fallSensitivitySettings);
+    }
   });
 });

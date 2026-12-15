@@ -37,6 +37,7 @@ const database = createDatabase(env.DB_URL);
 const appliedConfig = await loadAppliedConfigForStartupWithAlert({ logger, env: process.env, dedupe: createPgDedupe(database.db.$client) });
 const config = appliedConfig.config;
 // 지금 설정 버전을 보관하고 직전 버전을 읽습니다(#95). 감지 설정 응답과 낙상 점수 재계산이 씁니다.
+// 관리자가 고른 낙상 감지 민감도(#673)는 DB에 있어 파드마다 요청 때 읽고, 재계산은 지금·직전에 없는 버전을 DB 보관에서 찾습니다.
 const configVersions = await activateDetectionConfig(database.db, appliedConfig);
 logger.info("감지 설정 버전", { configVersion: configVersions.current.configVersion, previousConfigVersion: configVersions.previous?.configVersion ?? null, profile: configVersions.profile });
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
@@ -125,7 +126,7 @@ const modelUrlSigner = createS3ShadowModelUrlSigner(process.env);
 if (!modelUrlSigner) {
   logger.warn("섀도 모델 버킷이나 리전 설정이 없어 모델 받기 API가 404로 답합니다", { key: "SHADOW_MODEL_BUCKET" });
 }
-// 감지 이벤트 수신(#100). 점수 재계산은 지금·직전 설정 버전의 값만 씁니다(#95). 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
+// 감지 이벤트 수신(#100). 점수 재계산은 이벤트에 실린 설정 버전의 값을 씁니다(지금·직전, 없으면 DB 보관, #95·#673). 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
 const deviceEvents: DeviceEventsDeps = {
   db: database.db,
   outbox: queue.outbox,
@@ -160,7 +161,7 @@ const app = await buildApp({
   signup: env.AUTH_JWT_SECRET && cipher ? { db: database.db, cipher, outbox: queue.outbox, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
   agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
-  // 설정값 조회(#198). 위에서 한 번 읽은 프로필 이름과 값 그대로입니다.
+  // 설정값 조회(#198)와 낙상 감지 민감도 고르기(#673). 위에서 한 번 읽은 프로필 이름과 값에, 고른 민감도 묶음은 요청 때 DB에서 읽어 덮습니다.
   settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
