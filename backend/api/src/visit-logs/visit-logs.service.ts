@@ -1,4 +1,5 @@
 import {
+  VISIT_LOG_ADMIN_FIELD_NAMES,
   VISIT_LOG_SCHEMA_VERSION,
   VisitLogInputFieldName,
   applyVisitLogDefaults,
@@ -7,6 +8,9 @@ import {
   isVisitDateInRange,
   type DuplicateResolution,
   type Role,
+  type VisitLogAdminDetail,
+  type VisitLogListItem,
+  type VisitLogListQuery,
   type VisitLogCancellationResponse,
   type VisitLogCreateRequest,
   type VisitLogDetail,
@@ -15,13 +19,14 @@ import {
   type VisitLogSchemaResponse,
   type VisitLogUpdateRequest,
 } from "@ai-care/contracts";
-import { createAuditLog } from "@ai-care/shared";
+import { createAuditLog, decodeCursor, encodeCursor } from "@ai-care/shared";
 import { appErrorOf, notFound, validationFailed, type Logger } from "@ai-care/shared";
 import { createAuditStore, schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { onVisitLogChanged, type VisitLogChange, type VisitLogChangedHook } from "@ai-care/shared/reports";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { assertRecipientAccess } from "../auth/assignment.js";
+import { z } from "zod";
 import * as repo from "./visit-logs.repository.js";
 
 // 안부확인 입력 (명세 04 F-VLOG-01·02·05, 06장 2-5·3-6, 이슈 #114).
@@ -71,6 +76,14 @@ function columnsOf(fields: Partial<Fields>): repo.VisitLogSet {
     if (name in fields) out[name] = (fields as Record<string, unknown>)[name] ?? null;
   }
   return out as repo.VisitLogSet;
+}
+
+const CursorPayload = z.object({ d: z.boolean(), v: z.string().min(1), c: z.string().min(1), i: z.uuid() });
+
+/** 관리자 응답의 입력 항목. 허용 목록의 칸만 옮깁니다(규약 5-5). 메모·체온·혈압은 칸 자체가 없습니다. */
+function adminFieldsOf(row: Row): VisitLogAdminDetail["fields"] {
+  const all = fieldsOf(row) as Record<string, unknown>;
+  return Object.fromEntries(VISIT_LOG_ADMIN_FIELD_NAMES.map((name) => [name, all[name]])) as VisitLogAdminDetail["fields"];
 }
 
 const throwIfProblems = (problems: VisitLogProblem[]): void => {
@@ -171,7 +184,69 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
     };
   }
 
+  const toListItem = (actor: VisitLogActor, row: repo.VisitLogListRow): VisitLogListItem => ({
+    kind: "RECORD",
+    visitLogId: row.id,
+    recipient: { id: row.recipientId, name: row.recipientName },
+    status: row.status,
+    source: row.source,
+    documentId: row.documentId,
+    visitDate: row.visitDate,
+    startTime: hhmm(row.startTime),
+    endTime: hhmm(row.endTime),
+    serviceType: row.serviceType as Extract<VisitLogListItem, { kind: "RECORD" }>["serviceType"],
+    summary: {
+      health: row.health as Extract<VisitLogListItem, { kind: "RECORD" }>["summary"]["health"],
+      mealStatus: row.mealStatus as Extract<VisitLogListItem, { kind: "RECORD" }>["summary"]["mealStatus"],
+      medication: row.medication as Extract<VisitLogListItem, { kind: "RECORD" }>["summary"]["medication"],
+      emotion: row.emotion as Extract<VisitLogListItem, { kind: "RECORD" }>["summary"]["emotion"],
+    },
+    isMine: row.careWorkerId === actor.userId,
+    confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+  });
+
   return {
+    /**
+     * `GET /visit-logs` — 담당자는 배정된 대상자의 기록, 관리자는 모든 대상자의 기록(읽기 전용). 확인 전이 위, 그 안에서 방문일 최신순.
+     * 취소됨은 `status=CANCELLED`로만 나옵니다. 관리자 조회는 감사 로그(`ADMIN_VISIT_LOG_VIEWED`)에 대상자마다 한 줄 남기고, 남기지 못하면 응답하지 않습니다.
+     * 문서 줄(`DOCUMENT`)은 #152가 더합니다.
+     */
+    async list(actor: VisitLogActor, query: VisitLogListQuery, traceId: string): Promise<{ items: VisitLogListItem[]; nextCursor: string | null }> {
+      const payload = query.cursor ? decodeCursor(query.cursor, CursorPayload) : null;
+      const rows = await repo.listVisitLogs(db, {
+        assignedTo: actor.role === "ADMIN" ? undefined : actor.userId,
+        status: query.status,
+        source: query.source,
+        recipientId: query.recipientId,
+        from: query.from,
+        to: query.to,
+        after: payload ? { isDraft: payload.d, visitDate: payload.v, createdAtText: payload.c, id: payload.i } : undefined,
+        // 한 건을 더 읽어 다음 쪽이 있는지 봅니다.
+        limit: query.limit + 1,
+      });
+      const page = rows.slice(0, query.limit);
+      const last = page[page.length - 1];
+      const nextCursor =
+        rows.length > query.limit && last ? encodeCursor({ d: last.status === "DRAFT", v: last.visitDate, c: last.createdAtText, i: last.id }) : null;
+      if (actor.role === "ADMIN") {
+        const counts = new Map<string, number>();
+        for (const row of page) counts.set(row.recipientId, (counts.get(row.recipientId) ?? 0) + 1);
+        const targets: Array<string | null> = counts.size > 0 ? [...counts.keys()] : [query.recipientId ?? null];
+        await auditOf(db).recordMany(
+          targets.map((recipientId) => ({
+            action: "ADMIN_VISIT_LOG_VIEWED" as const,
+            actor: { type: "USER" as const, id: actor.userId },
+            targetId: recipientId,
+            result: "SUCCESS" as const,
+            detail: { via: "LIST", count: recipientId === null ? 0 : (counts.get(recipientId) ?? 0) },
+            traceId,
+          })),
+        );
+      }
+      return { items: page.map((row) => toListItem(actor, row)), nextCursor };
+    },
+
     /** `GET /visit-log-schema` — contracts 정의에서 만든 값을 그대로 냅니다. */
     schema(): VisitLogSchemaResponse {
       return buildVisitLogSchemaResponse();
@@ -234,9 +309,36 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
       };
     },
 
-    /** `GET /visit-logs/{visitLogId}` — 배정된 담당자. 없으면 404, 배정되지 않았으면 403. */
-    async detail(actor: VisitLogActor, visitLogId: string): Promise<VisitLogDetail> {
-      return toDetail(actor, await loadVisible(actor, visitLogId));
+    /**
+     * `GET /visit-logs/{visitLogId}` — 배정된 담당자. 없으면 404, 배정되지 않았으면 403.
+     * 관리자는 읽기 전용으로 허용 목록의 칸만 받고(메모·체온·혈압 없음) 감사 로그(`ADMIN_VISIT_LOG_VIEWED`)에 남습니다. 남기지 못하면 응답하지 않습니다.
+     */
+    async detail(actor: VisitLogActor, visitLogId: string, traceId: string): Promise<VisitLogDetail | VisitLogAdminDetail> {
+      const row = await loadVisible(actor, visitLogId);
+      if (actor.role !== "ADMIN") return toDetail(actor, row);
+      await auditOf(db).record({
+        action: "ADMIN_VISIT_LOG_VIEWED",
+        actor: { type: "USER", id: actor.userId },
+        targetId: row.recipientId,
+        result: "SUCCESS",
+        detail: { via: "DETAIL", visitLogId: row.id },
+        traceId,
+      });
+      return {
+        visitLogId: row.id,
+        recipientId: row.recipientId,
+        careWorkerId: row.careWorkerId,
+        status: row.status,
+        source: row.source,
+        documentId: row.documentId,
+        schemaVersion: row.schemaVersion,
+        fields: adminFieldsOf(row),
+        confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
+        supersededById: row.supersededById,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+        isMasked: true,
+      };
     },
 
     /**
