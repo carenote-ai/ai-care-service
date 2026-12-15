@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { idempotencyKey, type EscalationPhase, type PushTarget, type QueueMessage, type Step } from "@ai-care/contracts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAuditLog } from "../audit/log.js";
 import { createFieldCipher } from "../crypto/field-cipher.js";
@@ -790,6 +790,45 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       ]);
       const after = await incidentOf(held.id);
       expectAdvancedDue(after.timerDueAt, startedAtMs);
+      expect(await holdTimersOf(held.id)).toHaveLength(2);
+      const unreached = (await env.db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, held.id), eq(incidentEvents.kind, "STEP_CHANGED")))).filter(
+        (e) => (e.detail as Record<string, unknown>).reason === "CALL_HOLD_UNREACHED",
+      );
+      expect(unreached).toHaveLength(1);
+      expect(await callsOf(held.id)).toHaveLength(0);
+    });
+
+    it("트랜잭션을 먼저 시작한 처리기가 잠금을 늦게 얻어도 보류 마감은 한 번만 앞당겨진다 (부록 B 306번, #725)", async () => {
+      const { held, holdPushes } = await heldWorld({ mismatch: true });
+      await env.db.update(notifications).set({ status: "FAILED" }).where(eq(notifications.incidentId, held.id));
+      const startedAtMs = Date.now();
+      const a = realDeps();
+      const b = realDeps();
+      // 처리기 B가 먼저 트랜잭션을 시작(트랜잭션 시각이 정해짐)한 뒤 멈추고, 그동안 A가 사건 행을 잠가 마감을 앞당기고 커밋합니다.
+      // 그 뒤 B가 잠금을 얻습니다. B의 트랜잭션 시각은 A보다 이르므로, 잠근 뒤의 시각으로 재지 않으면 B가 마감을 한 번 더 앞당깁니다.
+      let bStarted!: () => void;
+      const bStartedP = new Promise<void>((resolve) => (bStarted = resolve));
+      let releaseB!: () => void;
+      const releaseBP = new Promise<void>((resolve) => (releaseB = resolve));
+      const outboxB = b.deps.outbox;
+      b.deps.outbox = {
+        ...outboxB,
+        transaction: (work) =>
+          outboxB.transaction(async (ctx) => {
+            await ctx.tx.execute(sql`SELECT now()`);
+            bStarted();
+            await releaseBP;
+            return work(ctx);
+          }),
+      };
+      const bDone = processDlqMessage(b.deps, received(holdPushes[1]!));
+      await bStartedP;
+      expect(await processDlqMessage(a.deps, received(holdPushes[0]!))).toEqual({ kind: "HANDLED", reason: "CALL_HELD" });
+      const advanced = await incidentOf(held.id);
+      expectAdvancedDue(advanced.timerDueAt, startedAtMs);
+      releaseB();
+      expect(await bDone).toEqual({ kind: "HANDLED", reason: "CALL_HELD" });
+      expect((await incidentOf(held.id)).timerDueAt).toEqual(advanced.timerDueAt);
       expect(await holdTimersOf(held.id)).toHaveLength(2);
       const unreached = (await env.db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, held.id), eq(incidentEvents.kind, "STEP_CHANGED")))).filter(
         (e) => (e.detail as Record<string, unknown>).reason === "CALL_HOLD_UNREACHED",
