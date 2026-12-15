@@ -124,8 +124,8 @@ common:
     refresh_token_ttl_day: 30 # 담당자·보호자 갱신 토큰. 쓰면 다시 30일
     admin_refresh_token_ttl_day: 14 # 관리자 갱신 토큰
     refresh_expiring_notice_day: 3 # 갱신 토큰 만료 며칠 전에 로그인 만료 알림을 보낼지 (부록 B 240번)
-    refresh_reuse_grace_sec: 30 # 이미 바뀐 갱신 토큰이 이 시간 안에 다시 오면 세션 묶음을 폐기하지 않음. [제안] 보안 확인 전 (부록 B 330번)
-    session_max_day: 30 # 로그인 시각에서 최장 세션. 갱신으로 넘겨 연장하지 않음. [제안] 보안 확인 전 (부록 B 330번)
+    refresh_reuse_grace_sec: 30 # 이미 바뀐 갱신 토큰이 이 시간 안에 다시 오면 세션 묶음을 폐기하지 않음. [제안] 보안 확인 전 (부록 B 331번)
+    session_max_day: 30 # 로그인 시각에서 최장 세션. 갱신으로 넘겨 연장하지 않음. [제안] 보안 확인 전 (부록 B 331번)
     login_fail_max_count: 5 # 로그인 실패 횟수 (G-03)
     login_lock_min: 5 # 실패 뒤 잠그는 시간 (G-03)
     inactive_warn_day: 7 # 마지막 접속이 이만큼 지나면 "오래 접속하지 않음" (G-03)
@@ -139,7 +139,8 @@ common:
   retention:
     offline_cache_day: 7 # 담당자 폰의 서버 없이 보는 목록 보관 (G-03)
     draft_hour: 24 # 안부확인 입력 임시 저장 보관. care-app 빌드 때 넣음 (G-16)
-    clip_after_report_day: 30 # 사건 직전 10초 좌표를 보고서 승인 뒤 보관하는 날 수
+    clip_after_report_day: 30 # 사건 직전 10초 좌표를 보고서 승인 뒤 보관하는 날 수. 보고서가 없거나 승인 전이면 사건 종료 뒤 같은 날 수 (#639)
+    clip_max_after_close_day: 90 # 사건 직전 10초 좌표를 사건 종료 뒤 최장 보관하는 날 수. [제안], 보안 확인 전 (#639, 부록 B 330번)
     pdf_after_confirm_day: 30 # PDF 원본을 기록 확인 완료 뒤 보관하는 날 수
     heartbeat_day: 30 # heartbeat 이력 보관 (G-23)
     admin_code_after_expire_hour: 24 # 관리자 인증번호를 만료 뒤 지우는 시간 (G-23)

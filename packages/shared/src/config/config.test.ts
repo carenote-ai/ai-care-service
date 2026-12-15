@@ -252,7 +252,7 @@ describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 
   });
 });
 
-describe("갱신 토큰 재사용 유예와 최장 세션 키 (#640, F-AUTH-04, 부록 B 330번)", () => {
+describe("갱신 토큰 재사용 유예와 최장 세션 키 (#640, F-AUTH-04, 부록 B 331번)", () => {
   it("설정 파일의 값이 30초·30일이다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
       const { auth } = loadConfig({ profile });
@@ -331,6 +331,33 @@ describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)",
     expect(problemKeys(() => parseWith((raw) => { delete raw.common.shadow; }))).toContain("common.shadow");
     expect(problemKeys(() => parseWith((raw) => { raw.common.shadow.record_extra = 1; })).length).toBeGreaterThan(0);
     expect(problemKeys(() => parseWith((raw) => { raw.profiles.operation.shadow = { record_keep_day: 7 }; })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("사건 직전 10초 좌표의 최장 보관 키 (#639, 7장 6, 부록 B 330번)", () => {
+  it("설정 파일의 값이 90이다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).retention.clip_max_after_close_day).toBe(90);
+    }
+  });
+
+  it("주석에 [제안]과 보안 확인 전이라고 적혀 있다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    const line = text.split(/\r?\n/).find((l) => l.includes("clip_max_after_close_day:")) ?? "";
+    expect(line).toContain("[제안]");
+    expect(line).toContain("보안 확인 전");
+  });
+
+  it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.retention.clip_max_after_close_day; }))).toContain("common.retention.clip_max_after_close_day");
+    for (const value of [0, -1, 1.5, "90", null, true]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.retention.clip_max_after_close_day = value; })), String(value)).toContain("common.retention.clip_max_after_close_day");
+    }
+  });
+
+  it("retention.clip_after_report_day보다 짧으면 실패하고, 같으면 받는다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.retention.clip_max_after_close_day = raw.common.retention.clip_after_report_day - 1; })).join(",")).toContain("clip_max_after_close_day");
+    expect(parseWith((raw) => { raw.common.retention.clip_max_after_close_day = raw.common.retention.clip_after_report_day; }).retention.clip_max_after_close_day).toBe(30);
   });
 });
 
