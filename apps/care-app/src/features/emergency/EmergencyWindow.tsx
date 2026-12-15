@@ -87,7 +87,6 @@ export function EmergencyWindow({ open, cards, isGuardian, onConfirm, onLater }:
                 : undefined
             : undefined
         }
-        noteHint={single && dueMs === undefined && !isGuardian && group === "RECOVERY" ? "상태를 확인한 뒤 사건을 끝내 주세요." : undefined}
         actionLabel="확인하기"
         onAction={() => onConfirm(card.incidentId)}
       />
