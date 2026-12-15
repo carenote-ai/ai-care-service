@@ -78,8 +78,8 @@
 
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
-| POST | `/recipients/{recipientId}/device-registration-codes` | AD, CW(배정) | F-DEV-01 | 등록 코드(QR) 발급. CW는 자신이 배정된 대상자만, 아니면 403 `RECIPIENT_NOT_ASSIGNED` (바뀜(12/15 사용자 결정, 부록 B 330번): 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 330번).) |
-| GET | `/device-registration-codes/{codeId}` | AD, CW(배정) | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기. CW는 자신이 배정된 대상자의 코드만 (v0.19 `[제안]`, 부록 B 330번. 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 330번).) |
+| POST | `/recipients/{recipientId}/device-registration-codes` | AD, CW(배정) | F-DEV-01 | 등록 코드(QR) 발급. CW는 자신이 배정된 대상자만, 아니면 403 `RECIPIENT_NOT_ASSIGNED` (바뀜(12/15 사용자 결정, 부록 B 334번): 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 334번).) |
+| GET | `/device-registration-codes/{codeId}` | AD, CW(배정) | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기. CW는 자신이 배정된 대상자의 코드만 (v0.19 `[제안]`, 부록 B 334번. 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 334번).) |
 | GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
 | GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
 | POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번). 요청·응답 이름과 오류는 이 표 아래 "`POST /devices` 요청·응답"을 봄(v0.19 `[제안]`, 부록 B 301~303번) |

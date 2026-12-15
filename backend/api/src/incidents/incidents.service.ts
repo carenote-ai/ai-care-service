@@ -26,6 +26,7 @@ import {
 } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { confirmIncidentState } from "@ai-care/shared/escalation";
+import { CLIP_CLOSED_INCIDENT_STATUSES, clipExpiresAt } from "@ai-care/shared/jobs";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
 import { createOutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
@@ -68,7 +69,6 @@ export interface IncidentActor {
 }
 
 const MS_PER_MIN = 60_000;
-const DAY_MS = 24 * 60 * MS_PER_MIN;
 
 const iso = (date: Date | null): string | null => (date ? date.toISOString() : null);
 const stepOf = (value: number | null): 1 | 2 | null => (value === 1 || value === 2 ? value : null);
@@ -453,8 +453,9 @@ export function createIncidentsService(deps: IncidentsDeps) {
     },
 
     /**
-     * `GET /incidents/{incidentId}/clips` — 직전 10초 좌표. 보존 기간(보고서 승인 뒤, 보고서가 없으면 종료 뒤 `retention.clip_after_report_day`일)이 지나면
-     * 좌표 행이 남아 있어도 내주지 않고 `isExpired`를 참으로 줍니다(지우는 일은 정기 작업이 합니다).
+     * `GET /incidents/{incidentId}/clips` — 직전 10초 좌표. 보존 기간(보고서 승인 뒤, 보고서가 없거나 승인 전이면 종료 뒤 `retention.clip_after_report_day`일,
+     * 어떤 경우든 종료 뒤 `retention.clip_max_after_close_day`일까지)이 지나면 좌표 행이 남아 있어도 내주지 않고 `isExpired`를 참으로 줍니다.
+     * 지우는 일은 정기 작업이 하고, 기한은 정기 작업과 같은 `clipExpiresAt`으로 셉니다(#639).
      */
     async clips(actor: IncidentActor, incidentId: string): Promise<IncidentClipsResponse> {
       const row = await repo.findIncidentDetail(db, incidentId);
@@ -464,14 +465,12 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const now = await repo.dbNow(db);
 
       const [report, actions] = await Promise.all([repo.findReport(db, incident.id), repo.listActions(db, [incident.id])]);
-      const retentionMs = config.retention.clip_after_report_day * DAY_MS;
-      let startsAt: Date | null = null;
-      if (report) {
-        startsAt = report.approvedAt; // 보고서가 있으면 승인된 뒤부터 셉니다. 승인 전이면 아직 정해지지 않습니다.
-      } else if (incident.status === "RESOLVED" || incident.status === "DISMISSED") {
-        startsAt = incident.closedAt ?? actions[actions.length - 1]?.actedAt ?? null;
-      }
-      const expiresAt = startsAt ? new Date(startsAt.getTime() + retentionMs) : null;
+      const isClosed = (CLIP_CLOSED_INCIDENT_STATUSES as readonly string[]).includes(incident.status);
+      const lastActedAt = actions.reduce<Date | null>((latest, action) => (latest === null || action.actedAt > latest ? action.actedAt : latest), null);
+      const expiresAt = clipExpiresAt(
+        { closedAt: isClosed ? (incident.closedAt ?? lastActedAt) : null, reportApprovedAt: report?.approvedAt ?? null },
+        config.retention,
+      );
       if (expiresAt && now.getTime() >= expiresAt.getTime()) {
         return { isExpired: true, expiresAt: expiresAt.toISOString(), clips: [] };
       }
