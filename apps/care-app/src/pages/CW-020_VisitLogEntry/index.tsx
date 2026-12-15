@@ -428,7 +428,7 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
         </Question>
       </section>
 
-      {/* 전화는 수신 여부를 먼저 고르게 전화 항목을 공통 항목 위에 둡니다(부록 B 330번). 방문은 공통 → 방문 */}
+      {/* 전화는 수신 여부를 먼저 고르게 전화 항목을 공통 항목 위에 둡니다(부록 B 336번). 방문은 공통 → 방문 */}
       {draft.serviceType === "PHONE" ? (
         <>
           {typedCard}
@@ -504,7 +504,7 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
 /**
  * CW-020 안부확인 입력 (명세 05장 `CW-020`, 04 F-VLOG-02). 새 기록(`/cw/visit-logs/new?recipientId=`)과 수정(`/cw/visit-logs/{id}/edit`)을 함께 합니다.
  * 칸은 `GET /visit-log-schema`로 받은 정의로 그리고, 저장 전 검사는 서버와 같은 contracts 함수로 합니다.
- * 모양은 시안(`cw-020-form.html`, 부록 B 330번)이고, 저장 버튼이 아래에 붙도록 아래 메뉴 탭 없이 그립니다.
+ * 모양은 시안(`cw-020-form.html`, 부록 B 336번)이고, 저장 버튼이 아래에 붙도록 아래 메뉴 탭 없이 그립니다.
  */
 export function VisitLogEntry() {
   const navigate = useNavigate();

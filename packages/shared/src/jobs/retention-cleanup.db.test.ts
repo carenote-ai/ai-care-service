@@ -19,6 +19,7 @@ import {
 import { createMemoryDocumentStorage, type DocumentStorage } from "../documents/storage.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
+import { clipExpiresAt } from "./clip-retention.js";
 import { ANONYMIZED_LOGIN_ID_PREFIX, ANONYMIZED_USER_NAME, cleanupExpiredData, runRetentionCleanupJob } from "./retention-cleanup.js";
 
 // 이슈 #153 할 일 7: 보존 기간이 지난 heartbeat·인증번호·사건 직전 좌표·PDF 원본을 지우고 탈퇴 사용자를 익명화한다.
@@ -148,15 +149,18 @@ describe.skipIf(!TEST_DB_URL)("보존 기간 삭제 (#153)", () => {
     expect(left.map((row) => row.id).sort()).toEqual([rows[1]!.id, rows[2]!.id].sort());
   });
 
-  describe("사건 직전 10초 좌표", () => {
-    const past = (days: number) => ago(days * DAY_MS);
-    const over = r.clip_after_report_day + 1;
-    const under = r.clip_after_report_day - 1;
+  describe("사건 직전 10초 좌표 (#639)", () => {
+    // 경계 앞뒤 한 시간으로 봅니다. 기한은 `clipExpiresAt`(API `isExpired`와 같은 규칙)입니다.
+    const keep = r.clip_after_report_day * DAY_MS;
+    const cap = r.clip_max_after_close_day * DAY_MS;
+    const justOver = (ms: number) => ago(ms + HOUR_MS);
+    const justUnder = (ms: number) => ago(ms - HOUR_MS);
 
-    async function incidentWithClip(status: "RESOLVED" | "DISMISSED" | "NOTIFYING_1ST", fields: { closedAt?: Date | null } = {}) {
-      const incident = await createIncident(env.db, recipientId, status);
+    // 진행 중 사건은 대상자마다 하나뿐이라, 진행 중 사건을 더 만들 때는 다른 대상자(`forRecipient`)를 씁니다.
+    async function incidentWithClip(status: "RESOLVED" | "DISMISSED" | "NOTIFYING_1ST", fields: { closedAt?: Date | null; forRecipient?: string } = {}) {
+      const incident = await createIncident(env.db, fields.forRecipient ?? recipientId, status);
       await env.db.update(incidents).set({ closedAt: fields.closedAt ?? null }).where(eq(incidents.id, incident.id));
-      await env.db.insert(incidentClips).values({ incidentId: incident.id, deviceId, fps: 15, startAt: past(over + 10), frames: [] });
+      await env.db.insert(incidentClips).values({ incidentId: incident.id, deviceId, fps: 15, startAt: ago(cap + 10 * DAY_MS), frames: [] });
       return incident.id;
     }
     async function incidentReport(incidentId: string, approvedAt: Date | null) {
@@ -166,27 +170,47 @@ describe.skipIf(!TEST_DB_URL)("보존 기간 삭제 (#153)", () => {
     }
     const clipCount = async (incidentId: string) => (await env.db.select().from(incidentClips).where(eq(incidentClips.incidentId, incidentId))).length;
 
-    it("보고서가 승인된 지 기간이 지나면 지우고, 지나지 않았거나 승인 전이면 남긴다", async () => {
-      const expired = await incidentWithClip("RESOLVED", { closedAt: past(over + 5) });
-      await incidentReport(expired, past(over));
-      const recent = await incidentWithClip("RESOLVED", { closedAt: past(over + 5) });
-      await incidentReport(recent, past(under));
-      const unapproved = await incidentWithClip("RESOLVED", { closedAt: past(over + 5) });
-      await incidentReport(unapproved, null);
+    it("승인 전 보고서가 있는 사건은 종료 뒤 기간이 지나면 지우고, 지나기 전이면 남긴다", async () => {
+      const expired = await incidentWithClip("RESOLVED", { closedAt: justOver(keep) });
+      await incidentReport(expired, null);
+      const recent = await incidentWithClip("RESOLVED", { closedAt: justUnder(keep) });
+      await incidentReport(recent, null);
 
       await cleanup();
 
       expect(await clipCount(expired)).toBe(0);
       expect(await clipCount(recent)).toBe(1);
-      expect(await clipCount(unapproved)).toBe(1);
+      // 사건과 사건 보고서는 지우지 않는다
+      expect(await env.db.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, expired))).toHaveLength(1);
+      expect(await env.db.select({ id: reports.id }).from(reports).where(eq(reports.incidentId, expired))).toHaveLength(1);
+    });
+
+    it("승인된 사건은 승인 뒤 기간이 지나면 지우되, 승인이 늦어도 종료 뒤 최장 기간을 넘기지 않는다", async () => {
+      const approvedLongAgo = await incidentWithClip("RESOLVED", { closedAt: ago(keep + 5 * DAY_MS) });
+      await incidentReport(approvedLongAgo, justOver(keep));
+      const approvedRecently = await incidentWithClip("RESOLVED", { closedAt: ago(keep + 5 * DAY_MS) });
+      await incidentReport(approvedRecently, justUnder(keep));
+      // 종료 뒤 최장 기간 경계: 승인은 하루 전이라 승인 기준으로는 남지만 최장 기간에서 걸린다
+      const overCap = await incidentWithClip("RESOLVED", { closedAt: justOver(cap) });
+      await incidentReport(overCap, ago(DAY_MS));
+      const underCap = await incidentWithClip("RESOLVED", { closedAt: justUnder(cap) });
+      await incidentReport(underCap, ago(DAY_MS));
+
+      await cleanup();
+
+      expect(await clipCount(approvedLongAgo)).toBe(0);
+      expect(await clipCount(approvedRecently)).toBe(1);
+      expect(await clipCount(overCap)).toBe(0);
+      expect(await clipCount(underCap)).toBe(1);
     });
 
     it("보고서가 없으면 끝난 시각(없으면 마지막 조치 시각) 기준이고, 진행 중 사건은 남긴다", async () => {
-      const closedLongAgo = await incidentWithClip("DISMISSED", { closedAt: past(over) });
-      const closedRecently = await incidentWithClip("RESOLVED", { closedAt: past(under) });
+      const closedLongAgo = await incidentWithClip("DISMISSED", { closedAt: justOver(keep) });
+      const closedRecently = await incidentWithClip("RESOLVED", { closedAt: justUnder(keep) });
       const noCloseTime = await incidentWithClip("RESOLVED", { closedAt: null });
-      await env.db.insert(incidentActions).values({ incidentId: noCloseTime, userId: careWorkerId, actionType: "ON_SITE", clientRequestId: randomUUID(), actedAt: past(over) });
+      await env.db.insert(incidentActions).values({ incidentId: noCloseTime, userId: careWorkerId, actionType: "ON_SITE", clientRequestId: randomUUID(), actedAt: justOver(keep) });
       const open = await incidentWithClip("NOTIFYING_1ST");
+      await env.db.insert(incidentActions).values({ incidentId: open, userId: careWorkerId, actionType: "ON_SITE", clientRequestId: randomUUID(), actedAt: justOver(cap) });
 
       await cleanup();
 
@@ -196,6 +220,39 @@ describe.skipIf(!TEST_DB_URL)("보존 기간 삭제 (#153)", () => {
       expect(await clipCount(open)).toBe(1);
       // 사건 행은 지우지 않는다
       expect(await env.db.select({ id: incidents.id }).from(incidents).where(inArray(incidents.id, [closedLongAgo, noCloseTime]))).toHaveLength(2);
+    });
+
+    it("정기 작업이 지우는 사건과 clipExpiresAt(API isExpired의 기준)으로 만료인 사건이 같다", async () => {
+      type Case = { status: "RESOLVED" | "NOTIFYING_1ST"; closedAt: Date | null; report: "none" | "pending" | Date };
+      const cases: Case[] = [];
+      const closings = [justOver(keep), justUnder(keep), justOver(cap), justUnder(cap), ago(DAY_MS)];
+      for (const closedAt of closings) {
+        cases.push({ status: "RESOLVED", closedAt, report: "none" }, { status: "RESOLVED", closedAt, report: "pending" });
+        for (const approvedAt of [justOver(keep), justUnder(keep), ago(DAY_MS)]) {
+          if (approvedAt >= closedAt) cases.push({ status: "RESOLVED", closedAt, report: approvedAt });
+        }
+      }
+      cases.push({ status: "NOTIFYING_1ST", closedAt: null, report: "none" });
+
+      const ids: string[] = [];
+      for (const c of cases) {
+        const forRecipient = c.status === "NOTIFYING_1ST" ? (await createRecipient(env.db, agencyId)).id : recipientId;
+        const id = await incidentWithClip(c.status, { closedAt: c.closedAt, forRecipient });
+        if (c.report !== "none") await incidentReport(id, c.report === "pending" ? null : c.report);
+        ids.push(id);
+      }
+
+      await cleanup();
+
+      const now = Date.now();
+      for (const [i, c] of cases.entries()) {
+        const expiresAt = clipExpiresAt(
+          { closedAt: c.status === "RESOLVED" ? c.closedAt : null, reportApprovedAt: c.report instanceof Date ? c.report : null },
+          r,
+        );
+        const expired = expiresAt !== null && expiresAt.getTime() <= now;
+        expect(await clipCount(ids[i]!), JSON.stringify(c)).toBe(expired ? 0 : 1);
+      }
     });
   });
 

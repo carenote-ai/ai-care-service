@@ -27,7 +27,7 @@ export type PickFieldProps = {
 /**
  * 값 하나를 고르는 칸(대상자, 일자). 값이 적힌 버튼을 누르면 그 아래에 목록이 뜨고, 고르면 닫힙니다.
  * 입력 칸(select)이 아니라 버튼이라 글자를 14px로 둘 수 있습니다. 목록 모양은 `FilterBar`와 같습니다(`cn-menu`).
- * 목록 밖을 누르거나 Esc를 누르면 닫습니다(명세 05장 `CW-020`·`CW-030`, 부록 B 330번).
+ * 목록 밖을 누르거나 Esc를 누르면 닫습니다(명세 05장 `CW-020`·`CW-030`, 부록 B 336번).
  */
 export function PickField({
   label,

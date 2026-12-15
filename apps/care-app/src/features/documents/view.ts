@@ -128,7 +128,7 @@ export function buildExtractionView(detail: Pick<DocumentDetailResponse, "fields
 export interface UploadProblem {
   title: string;
   fix: string;
-  /** 스캔본·추출 실패처럼 다시 올려도 안 되는 경우 "직접 입력"을 함께 보입니다(부록 B 330번). */
+  /** 스캔본·추출 실패처럼 다시 올려도 안 되는 경우 "직접 입력"을 함께 보입니다(부록 B 336번). */
   manual: boolean;
   /** 네트워크 오류처럼 파일 탓이 아니면 같은 파일로 다시 올릴 수 있습니다. */
   retry?: boolean;
@@ -136,7 +136,7 @@ export interface UploadProblem {
 
 /**
  * 업로드 거절(400)을 명세 05장 `CW-030`의 오류 네 가지로 나눕니다. 서버의 `details.reason`(`PdfRejectReason`)을 봅니다.
- * 해결 안내 한 줄은 명세가 정하지 않아 시안의 문구입니다(부록 B 330번). "5MB·10쪽"은 화면 안내 문구와 같은 값입니다.
+ * 해결 안내 한 줄은 명세가 정하지 않아 시안의 문구입니다(부록 B 336번). "5MB·10쪽"은 화면 안내 문구와 같은 값입니다.
  */
 export function uploadProblemOf(error: unknown): UploadProblem {
   if (!(error instanceof ApiError)) return { title: "업로드하지 못했습니다", fix: "네트워크를 확인하고 다시 시도해 주세요.", manual: false, retry: true };

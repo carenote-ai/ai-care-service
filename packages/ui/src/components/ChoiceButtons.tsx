@@ -25,7 +25,7 @@ export type ChoiceButtonsProps<V extends string> = {
 
 /**
  * 선택 버튼 묶음(안부확인 입력 `CW-020`의 항목). 회색 면 버튼이고, 고른 것은 주 색(옅은 초록 바탕 + 초록 테두리 + 초록 굵은 글자)입니다.
- * 버튼 사이 6px이라 누르는 영역은 44px 근처입니다(명세 05장 `CW-020`, 부록 B 330번).
+ * 버튼 사이 6px이라 누르는 영역은 44px 근처입니다(명세 05장 `CW-020`, 부록 B 336번).
  */
 export function ChoiceButtons<V extends string>({
   label,

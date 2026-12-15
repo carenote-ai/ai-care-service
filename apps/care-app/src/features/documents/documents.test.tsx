@@ -55,7 +55,7 @@ describe("CW-030 PDF 업로드", () => {
     await openUpload();
     await upload("scan.pdf");
     expect(await screen.findByText(/글자를 읽을 수 없는 PDF입니다/)).toBeTruthy();
-    // 스캔본 오류에도 "직접 입력"을 함께 보입니다(부록 B 330번).
+    // 스캔본 오류에도 "직접 입력"을 함께 보입니다(부록 B 336번).
     expect(screen.getByRole("button", { name: "직접 입력" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "다른 파일 고르기" })).toBeTruthy();
   });

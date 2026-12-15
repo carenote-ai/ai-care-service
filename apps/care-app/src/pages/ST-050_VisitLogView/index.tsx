@@ -10,7 +10,7 @@ import { detailRows, type DetailRow } from "../../features/visitLog/view.js";
 import { ROUTES } from "../../routes.js";
 import { useSession } from "../../session/SessionProvider.js";
 
-/** 규칙 알림에 걸린 값은 빨간 굵은 글자로 강조합니다(명세 05장 `ST-050`, 모양은 부록 B 330번). */
+/** 규칙 알림에 걸린 값은 빨간 굵은 글자로 강조합니다(명세 05장 `ST-050`, 모양은 부록 B 336번). */
 function valueOf(row: DetailRow): ReactNode {
   const text = row.value ?? "—";
   if (!row.isAlert) return text;
@@ -27,7 +27,7 @@ const alertName = (row: DetailRow) => (row.field === "voiceAbnormality" ? "음�
 /**
  * ST-050 안부확인 기록 보기 (읽기 전용, 명세 05장 `ST-050`). 생활지원사·사회복지사가 함께 씁니다.
  * 수정·취소 버튼은 응답의 `myPermissions.canEdit`(작성자이고 그 날짜 일일 리포트 승인 전)이 참일 때만 보입니다(v0.15 `[제안]`, 부록 B 224번). 서버도 같은 조건으로 막습니다.
- * 버튼이 없을 때는 그 사유를 아래에 한 줄로 보입니다. 모양은 시안(`st-050-visitlog.html`, 부록 B 330번)입니다.
+ * 버튼이 없을 때는 그 사유를 아래에 한 줄로 보입니다. 모양은 시안(`st-050-visitlog.html`, 부록 B 336번)입니다.
  */
 export function VisitLogView() {
   const navigate = useNavigate();
@@ -66,7 +66,7 @@ export function VisitLogView() {
   const isMine = log.careWorkerId === me?.id;
   const cancelled = cancel.isSuccess || log.status === "CANCELLED";
   const canEdit = log.myPermissions.canEdit && !cancelled;
-  // 버튼이 없을 때의 사유(명세에 없어 시안의 문구, 부록 B 330번)
+  // 버튼이 없을 때의 사유(명세에 없어 시안의 문구, 부록 B 336번)
   const why = cancelled
     ? "취소한 기록입니다. 보고서에 들어가지 않습니다."
     : !isMine

@@ -1,5 +1,5 @@
 // 7장 4-3 기기.
-import { CameraLocation, DetectionProfile, DeviceStatus } from "@ai-care/contracts";
+import { CameraLocation, DetectionProfile, DeviceStatus, FallSensitivityPreset } from "@ai-care/contracts";
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, numeric, pgTable, real, text, unique, uuid } from "drizzle-orm/pg-core";
 import { users } from "./accounts.js";
@@ -141,8 +141,8 @@ export const shadowFallRecords = pgTable(
 
 /**
  * 감지 설정 버전 보관 (02 F-DEV-06 2번, 03 F-DET-03 5번, 이슈 #95). 표 이름과 칸은 07장에 없어 `[제안]`입니다.
- * API가 켜질 때 지금 버전의 감지 값(`GET /devices/{deviceId}/config`의 `detection`과 같은 값, 설정 파일의 키 이름)을 넣고
- * `activated_at`을 DB 시각으로 고칩니다. 서버 최종 확인은 지금 버전과, 지금 버전이 아닌 것 중 `activated_at`이 가장 늦은 직전 버전만 씁니다.
+ * API가 켜질 때와 관리자가 낙상 감지 민감도를 바꿀 때(#673) 그 버전의 감지 값(`GET /devices/{deviceId}/config`의 `detection`과 같은 값,
+ * 설정 파일의 키 이름)을 넣습니다. 서버 최종 확인은 지금·직전 버전을 먼저 보고, 없으면 이 표에 보관한 어느 버전이든 찾습니다(부록 B 327번).
  */
 export const detectionConfigVersions = pgTable(
   "detection_config_versions",
@@ -159,5 +159,30 @@ export const detectionConfigVersions = pgTable(
   (t) => [
     unique("detection_config_versions_config_version_key").on(t.configVersion),
     check("detection_config_versions_profile_check", sql`profile IN ('operation', 'demo')`),
+  ],
+);
+
+/**
+ * 관리자가 고른 낙상 감지 민감도 묶음 (07장 4-8, 02 F-ADM-04, 부록 B 327번, #673). 표 이름과 칸은 명세 `[제안]`입니다.
+ * 한 줄만 둡니다: `singleton`이 늘 참이고 유일하므로 두 번째 줄은 넣을 수 없습니다(한 줄로 막는 방법은 #673에서 정함).
+ * 줄이 없으면 처음 값(`fall_sensitivity.default_preset`)을 씁니다. 묶음 이름만 두고 값은 `config/detection.yaml`에 있습니다.
+ * 바꾼 이력은 감사 로그 `ADMIN_FALL_SENSITIVITY_CHANGED`에 있습니다.
+ */
+export const fallSensitivitySettings = pgTable(
+  "fall_sensitivity_settings",
+  {
+    ...baseColumns(),
+    /** 한 줄 표시. 늘 참 */
+    singleton: boolean("singleton").notNull().default(true),
+    preset: text("preset", { enum: values(FallSensitivityPreset) }).notNull(),
+    /** 마지막으로 바꾼 관리자 */
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    unique("fall_sensitivity_settings_singleton_key").on(t.singleton),
+    check("fall_sensitivity_settings_singleton_check", sql`singleton`),
+    check("fall_sensitivity_settings_preset_check", sql`preset IN ('sit', 'high', 'normal', 'low')`),
   ],
 );

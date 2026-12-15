@@ -6,7 +6,7 @@ import { fileSizeText, uploadProblemOf } from "../../features/documents/view.js"
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
 
-/** 파일 카드 아래 안내·결과 상자 한 개(읽는 중, 다 읽음, 오류가 모두 같은 모양, 부록 B 330번). */
+/** 파일 카드 아래 안내·결과 상자 한 개(읽는 중, 다 읽음, 오류가 모두 같은 모양, 부록 B 336번). */
 function Message({ title, sub, bad = false, running = false }: { title: string; sub: string; bad?: boolean; running?: boolean }) {
   return (
     <section className="cn-formcard cn-msg" aria-live="polite" aria-label="업로드 상태">
@@ -19,7 +19,7 @@ function Message({ title, sub, bad = false, running = false }: { title: string; 
 
 /**
  * CW-030 PDF 업로드. 대상자를 고르고 PDF를 올린 뒤, "다시 확인"으로 추출 상태를 받아 추출 결과 확인(`CW-031`)으로 넘어갑니다(명세 05장 CW-030).
- * 화면을 켜 둔 동안 상태를 저절로 다시 받지 않습니다(#152). 모양은 시안(`cw-030-upload.html`, 부록 B 330번)입니다.
+ * 화면을 켜 둔 동안 상태를 저절로 다시 받지 않습니다(#152). 모양은 시안(`cw-030-upload.html`, 부록 B 336번)입니다.
  */
 export function PdfUpload() {
   const navigate = useNavigate();

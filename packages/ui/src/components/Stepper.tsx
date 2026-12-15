@@ -17,7 +17,7 @@ export type StepperProps = {
 };
 
 /**
- * 더하기·빼기 칸(끼니 수, 미수신 횟수). 빼기, 숫자, 더하기 순서이고 버튼은 40px 정사각형입니다(명세 05장 `CW-020`, 부록 B 330번).
+ * 더하기·빼기 칸(끼니 수, 미수신 횟수). 빼기, 숫자, 더하기 순서이고 버튼은 40px 정사각형입니다(명세 05장 `CW-020`, 부록 B 336번).
  * 비어 있을 때 더하기는 1(최솟값이 더 크면 최솟값), 빼기는 최솟값이 됩니다.
  */
 export function Stepper({ label, value, onChange, min = 0, max = 99, unit = "", invalid = false, disabled = false, id }: StepperProps) {
