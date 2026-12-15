@@ -30,6 +30,7 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 - 앱에 기본값은 없습니다. 설정을 한 번도 받지 못하면 감지(카메라)를 시작하지 않고 `DT-030`·`DT-040`에 연결 오류를 보입니다(F-DEV-06 3번).
 - 감지 이벤트의 `configVersion`은 판정에 쓴 설정 응답의 값을 그대로 싣습니다. 서버는 지금·직전 버전만 받으므로 다른 값을 만들어 싣지 않습니다.
 - 앱이 읽는 키는 `DeviceConfig.kt`·`DetectionRules.kt`의 `KEY_` 상수(응답 `detection` 아래 `절.camelCase키`)입니다. 단위 시험 때만 `generateTestDetectionConfig`가 `config/detection.yaml` `common`에서 그 키를 찾아 시험 자원을 만듭니다. 읽는 키가 yaml에 없으면 시험 빌드가 실패합니다.
+- 낙상 점수의 시간대 맥락(`fall.timeContextWeight`, 03 F-DET-02)은 같은 설정 응답의 취침 시간대(`recipient.sleepStart`·`sleepEnd`, 한국 시간)와 `meta.serverTime`으로 정합니다. 응답을 받은 때의 기기 시각을 응답과 함께 저장하고, 그 차이를 더한 시각을 `Asia/Seoul`로 바꿔 판정합니다. 취침 시간대가 아니면 가점을 더하고 이벤트 `features.isSleepHours`에 `false`를 싣습니다. 취침 시간대나 서버 시각을 모르면 가점도 `isSleepHours`도 없습니다(#629).
 
 ## 내려받아 설치하기
 

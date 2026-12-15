@@ -9,7 +9,8 @@ import org.json.JSONObject
  * 판정 값([device], [rules])과 [configVersion]은 언제나 같은 응답에서 온 짝입니다. 한쪽만 바꾸는 길이 없습니다.
  *
  * - [configVersion]은 서버가 감지 값으로 만든 값(해시 12자)이고 앱은 이벤트에 그대로 싣기만 합니다(06장 3-1, 03 F-DET-03).
- * - 판정에 쓰지 않고 받아만 두는 값(취침 시간대, 바닥 기준선, 데모 모드 허용, 영상 송출 동의, `detection.shadow`의 기록 기준값, `meta.serverTime`)은
+ * - 취침 시간대(`recipient.sleepStart`·`sleepEnd`)와 `meta.serverTime`은 낙상 점수의 시간대 맥락에 씁니다([timeContext], 이슈 #629).
+ * - 판정에 쓰지 않고 받아만 두는 값(바닥 기준선, 데모 모드 허용, 영상 송출 동의, `detection.shadow`의 기록 기준값)은
  *   [text]에 그대로 있습니다(이슈 #627 할 일 9번). 응답에는 대상자 이름·주소가 없습니다.
  * - [text]에는 위치 라벨이 있으므로 로그에 남기지 않습니다.
  */
@@ -24,6 +25,13 @@ class DeviceSettings private constructor(
      * 칸이 없거나(이 칸을 주기 전의 서버) `null`이면 `null`입니다. 형식이 틀려도 설정 전체를 버리지 않고 `null`로 읽습니다(판정 값이 우선).
      */
     val shadowModelSha256: String?,
+    /**
+     * 취침 시간대와 서버 시각과의 차이(02 F-DEV-04 "기기 시각", 06장 3-9). 이 응답의 `recipient`와 `meta.serverTime`, 응답을 받은 때의 기기 시각에서 만듭니다.
+     * 하나라도 없거나 형식이 틀리면 `null`이고, 판정은 시간대 가점을 더하지 않고 `isSleepHours`를 싣지 않습니다. 이 값 때문에 설정 전체를 버리지는 않습니다.
+     */
+    val timeContext: TimeContext?,
+    /** 응답을 받은 때의 기기 시각(1970년부터의 밀리초). 모르면 `null`. 저장소가 응답과 함께 둡니다([DeviceConfigRepository]). */
+    val receivedAtEpochMs: Long?,
     /** 받은 응답 본문 그대로. 저장소에 이 글을 두고, 다시 켤 때 [parse]로 읽습니다. */
     val text: String,
 ) {
@@ -37,8 +45,9 @@ class DeviceSettings private constructor(
         /**
          * 응답 본문(`{ "data": { ... }, "meta": { ... } }`)을 읽습니다. 앱이 쓰는 칸이 하나라도 빠지거나 형식이 틀리면
          * [InvalidDeviceConfigException]입니다. 부르는 쪽은 그 응답 전체를 버리고 마지막 설정을 그대로 씁니다.
+         * [receivedAtEpochMs]는 응답을 받은 때의 기기 시각입니다. 모르면(`null`) 서버 시각과의 차이를 알 수 없어 [timeContext]가 `null`입니다.
          */
-        fun parse(text: String): DeviceSettings {
+        fun parse(text: String, receivedAtEpochMs: Long? = null): DeviceSettings {
             val root = try {
                 JSONObject(text)
             } catch (e: JSONException) {
@@ -64,7 +73,19 @@ class DeviceSettings private constructor(
                 rules = DetectionRules.fromDetection(detection),
                 minSupportedAppVersion = minVersion,
                 shadowModelSha256 = shadowModelSha256Of(detection),
+                timeContext = timeContextOf(root, data, receivedAtEpochMs),
+                receivedAtEpochMs = receivedAtEpochMs,
                 text = text,
+            )
+        }
+
+        private fun timeContextOf(root: JSONObject, data: JSONObject, receivedAtEpochMs: Long?): TimeContext? {
+            val recipient = data.optJSONObject("recipient")
+            return TimeContext.of(
+                recipientStart = recipient?.opt("sleepStart"),
+                recipientEnd = recipient?.opt("sleepEnd"),
+                serverTime = root.optJSONObject("meta")?.opt("serverTime"),
+                receivedAtEpochMs = receivedAtEpochMs,
             )
         }
 

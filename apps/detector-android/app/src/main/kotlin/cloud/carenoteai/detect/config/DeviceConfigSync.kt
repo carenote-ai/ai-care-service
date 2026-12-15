@@ -42,6 +42,8 @@ class DeviceConfigSync(
     private val scheduler: EventScheduler,
     private val listener: Listener,
     private val shadowModel: ShadowModelSync? = null,
+    /** 응답을 받은 때의 기기 시각(1970년부터의 밀리초). 서버 시각과의 차이를 셉니다(이슈 #629). */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     interface Listener {
         /** 새 설정을 받아 저장함. 이전과 같은 버전일 수 있습니다. 실행기 스레드에서 불립니다. */
@@ -65,7 +67,7 @@ class DeviceConfigSync(
 
     private fun pollNow() {
         if (isStopped) return
-        when (val outcome = syncOnce(repository, transport, credentials())) {
+        when (val outcome = syncOnce(repository, transport, credentials(), clock)) {
             is ConfigSyncOutcome.Updated -> {
                 failures = 0
                 listener.onSettings(outcome.settings)
@@ -108,12 +110,20 @@ class DeviceConfigSync(
     }
 
     companion object {
-        /** 한 번 받아 저장합니다. 네트워크를 쓰므로 화면 스레드에서 부르지 않습니다. */
-        fun syncOnce(repository: DeviceConfigRepository, transport: DeviceConfigTransport, credentials: DeviceCredentials?): ConfigSyncOutcome {
+        /**
+         * 한 번 받아 저장합니다. 네트워크를 쓰므로 화면 스레드에서 부르지 않습니다.
+         * 응답이 오면 바로 [clock]으로 기기 시각을 재어 함께 저장합니다. 응답의 `meta.serverTime`과의 차이가 취침 시간대 판정의 시계 보정입니다(02 F-DEV-04).
+         */
+        fun syncOnce(
+            repository: DeviceConfigRepository,
+            transport: DeviceConfigTransport,
+            credentials: DeviceCredentials?,
+            clock: () -> Long = System::currentTimeMillis,
+        ): ConfigSyncOutcome {
             if (credentials == null) return ConfigSyncOutcome.NotRegistered
             return when (val result = transport.fetch(credentials)) {
                 is ConfigFetchResult.Received -> try {
-                    ConfigSyncOutcome.Updated(repository.accept(result.body))
+                    ConfigSyncOutcome.Updated(repository.accept(result.body, clock()))
                 } catch (e: InvalidDeviceConfigException) {
                     ConfigSyncOutcome.Kept(repository.currentOrNull())
                 }

@@ -18,11 +18,15 @@ import cloud.carenoteai.detect.pose.PoseFrame
 class ActiveDetection(val settings: DeviceSettings, private val shadowModelVersion: () -> String? = { null }) {
     private val judge = FallJudge(settings.rules)
 
-    /** 프레임 하나를 판정합니다. 낙상이 확정되면 보낼 이벤트를 돌려줍니다. 시각 변환은 [DetectionService]와 같습니다. */
+    /**
+     * 프레임 하나를 판정합니다. 낙상이 확정되면 보낼 이벤트를 돌려줍니다. 시각 변환은 [DetectionService]와 같습니다.
+     * 취침 시간대는 같은 [settings]의 취침 시간대와 서버 시각 차이로 정합니다(이슈 #629). 모르면 시간대 가점 없이 판정합니다.
+     */
     fun onFrame(frame: PoseFrame, nowEpochMs: Long, uptimeMs: Long): Judged {
-        val judged = judge.onFrame(frame)
+        val epochOffsetMs = nowEpochMs - uptimeMs
+        val judged = judge.onFrame(frame) { frameMs -> settings.timeContext?.isSleepHoursAt(frameMs + epochOffsetMs) }
         val event = judged?.fall?.let {
-            PendingEvent.fallDetected(it, settings.configVersion, nowEpochMs - uptimeMs, nowEpochMs, shadowModel = ShadowModelResult(shadowModelVersion(), null))
+            PendingEvent.fallDetected(it, settings.configVersion, epochOffsetMs, nowEpochMs, shadowModel = ShadowModelResult(shadowModelVersion(), null))
         }
         return Judged(judged, event)
     }

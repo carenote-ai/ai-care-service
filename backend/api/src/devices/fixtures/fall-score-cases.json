@@ -9,7 +9,8 @@
     "weight_hip_drop": 30,
     "weight_torso_change": 25,
     "weight_box_flip": 12,
-    "weight_still": 15
+    "weight_still": 15,
+    "time_context_weight": 10
   },
   "cases": [
     { "name": "모두 기준을 넘음", "features": { "hipDropSpeed": 1.2, "torsoAngleChangeDeg": 85, "torsoAngleChangeSec": 0.6, "boxRatioFlipped": true, "stillSec": 30.07 }, "score": 82 },
@@ -20,6 +21,9 @@
     { "name": "각도가 바뀐 시간이 기준보다 긺", "features": { "hipDropSpeed": 0, "torsoAngleChangeDeg": 90, "torsoAngleChangeSec": 1.01, "boxRatioFlipped": false, "stillSec": 0 }, "score": 0 },
     { "name": "움직임 적음이 기준과 같으면 점수 없음", "features": { "hipDropSpeed": 1.2, "torsoAngleChangeDeg": 85, "torsoAngleChangeSec": 0.6, "boxRatioFlipped": true, "stillSec": 30 }, "score": 67 },
     { "name": "박스 전환만 없음", "features": { "hipDropSpeed": 1.2, "torsoAngleChangeDeg": 85, "torsoAngleChangeSec": 0.6, "boxRatioFlipped": false, "stillSec": 30.01 }, "score": 70 },
-    { "name": "아무것도 넘지 않음", "features": { "hipDropSpeed": 0, "torsoAngleChangeDeg": 0, "torsoAngleChangeSec": 0, "boxRatioFlipped": false, "stillSec": 0 }, "score": 0 }
+    { "name": "아무것도 넘지 않음", "features": { "hipDropSpeed": 0, "torsoAngleChangeDeg": 0, "torsoAngleChangeSec": 0, "boxRatioFlipped": false, "stillSec": 0 }, "score": 0 },
+    { "name": "취침 시간대가 아니면 시간대 가점을 더함", "features": { "hipDropSpeed": 1.2, "torsoAngleChangeDeg": 85, "torsoAngleChangeSec": 0.6, "boxRatioFlipped": true, "stillSec": 30.07, "isSleepHours": false }, "score": 92 },
+    { "name": "취침 시간대면 시간대 가점 없음", "features": { "hipDropSpeed": 1.2, "torsoAngleChangeDeg": 85, "torsoAngleChangeSec": 0.6, "boxRatioFlipped": true, "stillSec": 30.07, "isSleepHours": true }, "score": 82 },
+    { "name": "다른 항목 없이 시간대 가점만 있음", "features": { "hipDropSpeed": 0, "torsoAngleChangeDeg": 0, "torsoAngleChangeSec": 0, "boxRatioFlipped": false, "stillSec": 0, "isSleepHours": false }, "score": 10 }
   ]
 }
