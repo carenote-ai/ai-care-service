@@ -91,6 +91,9 @@ class DetectionService : LifecycleService() {
     private var thermal: ThermalThrottle? = null
     private var heartbeatScheduler: EventScheduler? = null
     private var cameraState: LiveData<CameraState>? = null
+
+    /** 감지 서비스가 묶은 분석 용도. 아직 묶지 않았으면 `null`. 화면 스레드에서만 씁니다. */
+    private var boundAnalysis: ImageAnalysis? = null
     private val cameraRetry = Runnable { active?.let { startCamera(currentInferenceFps(it.settings)) } }
 
     /** 지금 판정에 쓰는 설정과 판정기. 화면 스레드에서만 바꾸고, 분석 스레드는 읽기만 합니다. */
@@ -121,6 +124,7 @@ class DetectionService : LifecycleService() {
             // 설정을 한 번도 받지 못했으면 감지(카메라)를 시작하지 않습니다(F-DEV-06 3번). 받는 대로 시작합니다. 연결 오류 표시는 감지 화면이 합니다.
             Log.w(TAG, "감지 설정이 없어 받은 뒤 감지를 시작합니다.")
         }
+        reopenCameraIfClosed()
         return START_STICKY
     }
 
@@ -200,6 +204,7 @@ class DetectionService : LifecycleService() {
                 provider.unbindAll()
                 val camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
                 cameraProvider = provider
+                boundAnalysis = analysis
                 watchCameraState(camera.cameraInfo.cameraState)
             } catch (e: Exception) {
                 // 카메라 열기 실패는 간격을 늘려 다시 열고, 오래 이어지면 heartbeat의 isCameraOk(#118)로 서버에 알립니다.
@@ -229,6 +234,22 @@ class DetectionService : LifecycleService() {
         }
     }
 
+    /**
+     * 카메라 공급자(`ProcessCameraProvider`)는 프로세스에 하나라, 설치 다시 확인(`DT-030`)의 `unbindAll`이 감지 분석까지 뗍니다.
+     * 그때 감지 카메라는 오류 없이 닫히므로 늘린 간격 재시도로 다시 열지 않습니다(다시 열면 `DT-030` 미리 보기를 떼어 냄).
+     * 대신 서비스를 다시 부를 때(`DT-030` 완료, `DT-050`·`DT-040`이 다시 보일 때) 감지 분석이 떼어져 있으면 엽니다.
+     * 카메라 상태 값은 늦게 오므로 공급자에 지금 묶여 있는지(`isBound`)로 봅니다. 처음 켤 때처럼 아직 묶지 않았으면 그대로 둡니다.
+     */
+    private fun reopenCameraIfClosed() {
+        val current = active ?: return
+        val provider = cameraProvider ?: return
+        val analysis = boundAnalysis ?: return
+        if (analyzer != null && !provider.isBound(analysis)) {
+            Log.i(TAG, "닫힌 감지 카메라를 다시 엽니다.")
+            startCamera(currentInferenceFps(current.settings))
+        }
+    }
+
     /** 실패가 이어질수록 늘린 간격 뒤에 카메라를 다시 엽니다. 이미 잡힌 재시도는 하나로 바꿉니다. */
     private fun scheduleCameraRetry() {
         if (!DetectionStatus.isServiceRunning) return
@@ -241,6 +262,7 @@ class DetectionService : LifecycleService() {
     private fun closeAnalyzer() {
         cameraState?.removeObservers(this)
         cameraState = null
+        boundAnalysis = null
         val current = analyzer ?: return
         analyzer = null
         cameraProvider?.unbindAll()

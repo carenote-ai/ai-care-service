@@ -11,6 +11,8 @@ import cloud.carenoteai.detect.BuildConfig
 import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.config.DeviceSettings
+import cloud.carenoteai.detect.service.DetectionService
+import cloud.carenoteai.detect.service.DetectionState
 import cloud.carenoteai.detect.service.DetectionStatus
 import java.time.Instant
 import java.time.ZoneId
@@ -23,7 +25,8 @@ import org.json.JSONObject
 /**
  * `DT-050` 기기 상태(05장, `P1`, 이슈 #118 할 일 5번). `DT-040`의 숨은 메뉴에서 들어옵니다.
  * 위치 이름, 서버 연결, WebSocket 연결, 마지막 heartbeat, 실제 추론 fps, 배터리·충전, 온도, 앱 버전, 설정 버전, 못 보낸 기록 수,
- * 서버 시각과의 차이를 보여 주고 "설치 다시 확인"(→ `DT-030`)을 둡니다.
+ * 서버 시각과의 차이를 보여 주고 "설치 다시 확인"(→ `DT-030`)을 둡니다. `DT-030`은 감지 카메라를 떼므로, 완료하면 `DT-030`이,
+ * 뒤로 돌아오면 이 화면이 감지 서비스를 다시 불러 카메라를 엽니다([DetectionService]).
  * 앱 버전이 설정의 최소 지원 버전보다 낮으면 "업데이트 필요"를 표시하고 화면은 막지 않습니다(부록 B 56번).
  * 값은 감지 서비스가 마지막 heartbeat 때 모은 것입니다([DetectionStatus.lastHeartbeat]). 화면이 보이는 동안 heartbeat 주기마다 다시 그립니다.
  */
@@ -52,6 +55,8 @@ class DT050DeviceStatusActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // "설치 다시 확인"(DT-030)에서 뒤로 돌아오면 DT-030이 뗀 감지 카메라를 서비스가 다시 엽니다. 감지를 시작한 기기에서만 부릅니다.
+        if (DetectionState(this).isDetectionStarted) DetectionService.start(this)
         loadAndRender()
     }
 
