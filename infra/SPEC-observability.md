@@ -5,7 +5,7 @@
 장애가 나면 **운영 채널에 알림이 오고, 대시보드에서 원인을 볼 수 있게** 합니다. 과정 필수 과제 R5(대시보드), R6(Alertmanager 규칙과 실제 동작), 산출물 O2(Grafana URL)를 채우고, R7(장애 재현)과 R9(절차 문서)의 바탕이 됩니다(`PLAN-remaining.md`).
 
 - 근거: `../docs/04-infra/인프라_구성.md` 3.15(지표·알림 12개, 확정 사항), 과정 안내 4.1, `PLAN-remaining.md` R5·R6·R10~R12·D1·D2
-- 이번 범위: Alertmanager → Discord, 지금 만들 수 있는 알림 규칙, Grafana CloudWatch 데이터소스와 대시보드, Grafana 알림(CloudWatch 지표), 심사용 읽기 전용 계정, SLI·SLO 초안
+- 이번 범위: Alertmanager → Discord, 지금 만들 수 있는 알림 규칙, Grafana CloudWatch 데이터소스와 대시보드, Grafana 알림(CloudWatch 지표), SLI·SLO 초안
 - 범위 밖: 앱 `/metrics`가 필요한 규칙(#168 풀스택), PostgreSQL 데이터소스(R10, DB 계정 변경이라 따로), LiteLLM 지표(R11), 트레이싱(C3)
 
 ### 12/14 상태 (확인한 것)
@@ -35,7 +35,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| `charts-values/kube-prometheus-stack/values.yaml` | `alertmanager.config`(라우팅·수신자), `alertmanagerSpec.secrets`, Grafana CloudWatch 데이터소스, Grafana 알림 연락처, 읽기 전용 계정 |
+| `charts-values/kube-prometheus-stack/values.yaml` | `alertmanager.config`(라우팅·수신자), `alertmanagerSpec.secrets`, Grafana CloudWatch 데이터소스, Grafana 알림 연락처 |
 | `manifests/monitoring-base/discord-webhook.yaml` | ExternalSecret: Secrets Manager `discord/ops-webhook-url` → Secret `discord-ops-webhook` |
 | `charts-values/kube-prometheus-stack/values.yaml` `additionalPrometheusRulesMap.ai-care` | 우리 규칙(아래 표의 "지금"). 차트가 PrometheusRule `kube-prometheus-stack-ai-care`를 만들어 CRD 순서 문제가 없음(deploy #39) |
 | `manifests/monitoring-base/dashboards/ai-care-ops.json` + `configMapGenerator` | 대시보드. 라벨 `grafana_dashboard: "1"`로 sidecar가 읽음. 화면에서 고친 내용은 저장되지 않으니 JSON을 PR로 고침 |
@@ -81,7 +81,7 @@
 - ALB·대상 그룹 ID는 매일 바뀌므로 CloudWatch `REMOVE_EMPTY(SEARCH(...))`로 찾습니다. 대상 그룹은 `TargetGroup=k8s-app-api`처럼 앞부분으로 거릅니다(따옴표 없이)
 - CPU·Memory는 Pod별입니다. worker-emergency·worker-regular의 컨테이너 이름이 둘 다 `worker`라 컨테이너별로 묶으면 합쳐집니다
 - 서비스 지표(체인 단계별·119 자동 신고 건수)는 R10(PostgreSQL 데이터소스)에서 줄을 더합니다
-- 심사용 읽기 전용 계정: Grafana Viewer 역할. 비밀번호는 Secrets Manager → ESO. 만드는 방법(provisioning 또는 API)은 구현 때 정합니다
+- 심사용 읽기 전용 계정: **만들지 않음(12/15 사용자 결정).** 시연 때 심사자가 직접 자세히 볼 시간이 없어 운영자가 admin 계정으로 화면을 보여 줍니다. 시연 중 비밀번호를 화면에 띄우지 않습니다
 
 ## SLI·SLO 초안 (강의 D26)
 
@@ -103,7 +103,7 @@
 |---|---|---|---|
 | 1 | Discord 웹훅 Secret, Alertmanager 라우팅·수신자, 규칙 3·8·9 | 일부러 긴급 워커를 0으로 줄여 Discord 멘션 알림이 오고, 되돌리면 해결 알림이 옴 | ✅ 12/14 |
 | 2 | Grafana CloudWatch 데이터소스, 대시보드, SLO 패널 | `grafana.carenote-ai.cloud`에서 대시보드가 다음 날에도 그대로 열림 | ✅ 12/15 |
-| 3 | Grafana 알림 11·12·API 5xx, 읽기 전용 계정 | 시험 알림이 Discord에 옴, Viewer 계정으로 로그인해 편집 불가 확인 | 알림 ✅ 12/14, Viewer 12/16 |
+| 3 | Grafana 알림 11·12·API 5xx | 시험 알림이 Discord에 옴 | ✅ 12/14 (Viewer 계정은 12/15 결정으로 뺌) |
 | 4 | 알림 목록과 대응 방법 통합 문서(`docs/04-infra/`). 알림별 확인 명령·판단 기준, 자주 울리는 기본 규칙 설명, `amtool silence` 사용법, 메시지 읽는 법, 장애 시험 절차 | 문서만 보고 알림 하나를 처리할 수 있음 | 단계 3 뒤 |
 
 ## 명령
@@ -124,7 +124,7 @@ kubectl -n monitoring exec alertmanager-kube-prometheus-stack-alertmanager-0 -c 
 ## 경계
 
 - 항상: 웹훅 주소·비밀번호는 Secrets Manager → ESO로만, 규칙·대시보드는 Git, 알림에 사건 ID·개인정보를 넣지 않음, 알림은 운영 채널(`#ops-알림`)로만
-- 먼저 묻기: Secrets Manager 값 입력, 장애 시험(Pod 수 줄이기), 읽기 전용 계정 공유, 멘션 대상
+- 먼저 묻기: Secrets Manager 값 입력, 장애 시험(Pod 수 줄이기), 멘션 대상
 - 절대 안 함: 고객·모의 119 채널로 알림 보내기, 웹훅 주소를 Git·이슈·채팅에 쓰기, Grafana를 로그인 없이 공개
 
 ## 완료 조건
@@ -135,7 +135,7 @@ kubectl -n monitoring exec alertmanager-kube-prometheus-stack-alertmanager-0 -c 
 - [x] 대시보드에 필수 5지표(요청량, 응답 시간, 오류율, CPU, Memory)가 보임(R5) (12/14, `/d/ai-care-ops`)
 - [x] destroy → apply 뒤에도 대시보드·데이터소스가 그대로 있음(Git에서 복원) (12/15: 08:54 infra-up 뒤 ConfigMap·데이터소스 복원, 화면 확인, 알림 평가 오류 0건)
 - [x] Grafana 알림 11·12번 시험 알림이 Discord에 옴 (12/14: 규칙 5개 Normal, `discord-ops` Test 수신. 쿼리에 `statistic` 칸이 없어 06:24~08:48 평가 오류 → ai-care-deploy#46으로 수정)
-- [ ] 심사용 Viewer 계정으로 로그인됨, 편집 불가(O2)
+- [x] ~~심사용 Viewer 계정~~ 만들지 않음(12/15 결정). O2는 시연 때 admin으로 Grafana URL을 보여 주는 것으로 갈음
 - [x] 열린 질문 1~4 결정 (12/14)
 - [ ] SLI·SLO 패널이 보임, SLA 문서 작성 (패널 12/15 확인, SLA 문서 남음)
 - [ ] 알림 목록·대응 방법 통합 문서 작성(단계 4)
