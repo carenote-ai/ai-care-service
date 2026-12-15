@@ -14,7 +14,8 @@
   --cn-tone-red-soft: #fdeceb;
   --cn-tone-orange-soft: #fef3e2;
   --cn-tone-green-soft: #e6f7ef;
-  --cn-card-shadow: 0 0 0 0.1rem rgb(17 24 39 / 0.02), 0 0.1rem 0.4rem rgb(17 24 39 / 0.03), 0 0.4rem 1.2rem rgb(17 24 39 / 0.04);
+  /* 테두리처럼 보이던 1px 링을 빼고 옅은 그림자만 둠 */
+  --cn-card-shadow: 0 0.1rem 0.3rem rgb(17 24 39 / 0.05), 0 0.2rem 0.8rem rgb(17 24 39 / 0.03);
 }
 .cn-tone-danger {
   --tone: var(--cn-tone-red);
@@ -283,8 +284,8 @@
   display: flex;
   gap: 0.6rem;
   /* 옆으로 스크롤하는 줄이라 칩의 초점 테두리가 위에서 잘리지 않게 자리를 둠 */
-  padding: 0.6rem 0.6rem 1.2rem;
-  margin: -0.6rem -0.6rem 0;
+  padding: 0.6rem 0.6rem 0.4rem;
+  margin: -0.6rem -0.6rem -0.8rem;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -484,6 +485,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem 0.6rem;
+}
+/* 목록 줄의 종류 배지: 낮게, 이름과 2px 더 띄움 */
+.cn-listrow-head .krds-badge {
+  min-height: 2rem;
+  padding: 0 0.8rem;
+  line-height: 2rem;
+}
+.cn-listrow-head .cn-listrow-name + .krds-badge {
+  margin-left: 0.2rem;
 }
 .cn-listrow-name {
   color: var(--cn-fg-strong);
