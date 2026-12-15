@@ -1,4 +1,4 @@
-// 사건 화면 시안이 같이 쓰는 부품(사건 대응 st-020-response.html, 사건 기록 st-031-record.html).
+// 사건 화면 시안이 같이 쓰는 부품(사건 화면 시안).
 // 여기를 고치면 두 시안이 함께 바뀝니다. 방향이 정해지면 packages/ui와 실제 화면으로 옮기고 지웁니다.
 import "./mock-incident.css";
 import { createElement as h, useState } from "react";

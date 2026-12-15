@@ -4,6 +4,7 @@
 import {
   ActionRequest,
   ERRORS,
+  type IncidentOutcome,
   type ActionType,
   type CloseMethod,
   type EmergencyCallTrigger,
@@ -11,7 +12,6 @@ import {
   type EscalationPhase,
   type FcmNotificationData,
   type GuardianRecipientListItem,
-  type IncidentOutcome,
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
@@ -671,7 +671,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
               actedAt: incident.action.actedAt,
             }
           : null,
-        outcome: null,
+        outcome: incident.outcome,
         close: incident.close
           ? { ...incident.close, closedAt: incident.action?.actedAt ?? incident.detectedAt, closedBy: incident.action ? (isActor ? viewer.id : "00000000-0000-4000-8000-999999999999") : null }
           : null,

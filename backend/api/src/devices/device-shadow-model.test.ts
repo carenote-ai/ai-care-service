@@ -135,8 +135,7 @@ describe("섀도 모델 받기 API (#651)", () => {
     expect(presigned).toEqual([]);
   });
 
-  it("404 RESOURCE_NOT_FOUND: 지금 설정의 해시가 null (지금 config/detection.yaml 값)", async () => {
-    expect(operation.config.shadow.model_sha256).toBeNull();
+  it("404 RESOURCE_NOT_FOUND: 설정의 해시가 null", async () => {
     const { device, get, presigned } = await setup({ modelSha256: null });
     const d = device();
     const res = await get(d.deviceId, d.token);

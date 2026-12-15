@@ -23,6 +23,7 @@
 // 상태·바닥 기준선(`/state`·`/calibration`). 감지 설정(`/config`)은 이 파일 끝에 있습니다(#95).
 import { z } from "zod";
 import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
+import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
 import { DeviceStatusView } from "../data/device-status.js";
 import { CameraLocation, DeviceStatus } from "../enums/index.js";
 import { DetectionProfile } from "../settings/index.js";
@@ -229,10 +230,6 @@ export type DeviceRevocationResponse = z.infer<typeof DeviceRevocationResponse>;
 export const DeviceConfigVersion = z.string().min(1).max(64);
 export type DeviceConfigVersion = z.infer<typeof DeviceConfigVersion>;
 
-const positiveInt = z.number().int().positive();
-const positiveNumber = z.number().positive();
-const unitRatio = z.number().min(0).max(1);
-
 /** 누움 판정 `lying.*` (프로필 값 포함) */
 export const DeviceConfigLying = z.looseObject({
   torsoAngleDeg: positiveInt,
@@ -260,6 +257,12 @@ export const DeviceConfigFall = z.looseObject({
   torsoChangeDeg: positiveInt,
   torsoChangeWindowSec: positiveNumber,
   stillAfterLyingSec: positiveInt,
+  /**
+   * 낙상 후보 뒤 누움 조건을 볼지(`fall.require_lying`, 관리자 민감도 묶음으로 정함. 06장 3-9, 부록 B 327번, #672).
+   * `false`이면 누움 조건 없이 무동작 확인으로 갑니다('시연(앉아도 감지)' 묶음 `sit`만). 선택 칸이고,
+   * 칸이 없는 응답(이 칸을 주기 전의 서버)은 감지 앱이 `true`로 읽습니다.
+   */
+  requireLying: z.boolean().optional(),
   weightHipDrop: z.number().int().min(0),
   weightTorsoChange: z.number().int().min(0),
   weightBoxFlip: z.number().int().min(0),

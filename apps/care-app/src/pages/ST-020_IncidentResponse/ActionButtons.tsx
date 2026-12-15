@@ -17,6 +17,7 @@ export function ActionButtons({ buttons, onSelect }: ActionButtonsProps) {
           key={button.key}
           size="medium"
           variant={button.key === "CALL_119" ? "danger" : button.key === "FALSE_ALARM" ? "secondary" : "primary"}
+          className={button.key === "FALSE_ALARM" ? "cn-act-gray" : undefined}
           disabled={button.disabled}
           onClick={() => onSelect?.(button.key)}
         >
