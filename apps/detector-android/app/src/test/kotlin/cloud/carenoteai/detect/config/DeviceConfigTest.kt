@@ -1,5 +1,6 @@
 package cloud.carenoteai.detect.config
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -20,7 +21,40 @@ class DeviceConfigTest {
     fun `서버 응답의 detection device 값을 그대로 읽는다`() {
         val detection = contractResponse().getJSONObject("data").getJSONObject("detection")
         detection.getJSONObject("device").put("inferenceFps", 7).put("configPollMin", 3)
-        assertEquals(DeviceConfig(inferenceFps = 7, configPollMin = 3), DeviceConfig.fromDetection(detection))
+            .put("heartbeatIntervalSec", 30).put("thermalFpsSteps", JSONArray(listOf(6, 3))).put("highTempC", 40)
+            .put("cameraFailMin", 2).put("darkLumaThreshold", 0).put("darkConfirmSec", 4)
+        assertEquals(
+            DeviceConfig(
+                inferenceFps = 7,
+                configPollMin = 3,
+                heartbeatIntervalSec = 30,
+                thermalFpsSteps = listOf(6, 3),
+                highTempC = 40,
+                cameraFailMin = 2,
+                darkLumaThreshold = 0,
+                darkConfirmSec = 4,
+            ),
+            DeviceConfig.fromDetection(detection),
+        )
+    }
+
+    @Test
+    fun `heartbeat·발열·카메라·어두움 키가 없거나 형식이 틀리면 기본값을 쓰지 않고 실패한다 (#118)`() {
+        val bad = mapOf(
+            "heartbeatIntervalSec" to listOf(null, 0, 1.5),
+            "thermalFpsSteps" to listOf(null, 10, JSONArray(), JSONArray(listOf(10, 0)), JSONArray(listOf(10, "5"))),
+            "highTempC" to listOf(null, 0, 45.5),
+            "cameraFailMin" to listOf(null, -1, "5"),
+            "darkLumaThreshold" to listOf(null, -1, 256, 40.5),
+            "darkConfirmSec" to listOf(null, 0),
+        )
+        for ((key, values) in bad) {
+            for (value in values) {
+                val detection = contractResponse().getJSONObject("data").getJSONObject("detection")
+                if (value == null) detection.getJSONObject("device").remove(key) else detection.getJSONObject("device").put(key, value)
+                assertThrows("$key=$value", InvalidDeviceConfigException::class.java) { DeviceConfig.fromDetection(detection) }
+            }
+        }
     }
 
     @Test
