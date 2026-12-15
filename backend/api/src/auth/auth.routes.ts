@@ -59,7 +59,7 @@ export function authRoutes(deps: AuthDeps) {
       {
         schema: {
           tags: ["auth"],
-          summary: "접근 토큰 갱신. 갱신 토큰 값은 그대로이고 유효기간만 다시 잡음",
+          summary: "접근 토큰 갱신. 갱신할 때마다 갱신 토큰을 새 값으로 바꿈(본문으로 부르면 `refreshToken`, 쿠키로 부르면 쿠키)",
           body: TokenRefreshRequest.nullish(),
         },
       },
@@ -68,10 +68,10 @@ export function authRoutes(deps: AuthDeps) {
         if (token === null) {
           throw appErrorOf("AUTH_TOKEN_INVALID");
         }
-        const result = await service.refresh(token);
+        const result = await service.refresh(token, { fromCookie, traceId: request.traceId });
         reply.header("cache-control", "no-store");
-        if (fromCookie) {
-          reply.header("set-cookie", buildRefreshCookie(token, result.refreshTokenExpiresAt, { secure: deps.secureCookie }));
+        if (result.cookie) {
+          reply.header("set-cookie", buildRefreshCookie(result.cookie.token, result.cookie.expiresAt, { secure: deps.secureCookie }));
         }
         return reply.status(200).send(ok(request.traceId, result.data));
       },

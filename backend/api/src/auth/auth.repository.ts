@@ -1,6 +1,6 @@
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 // 로그인·토큰·계정 확인이 읽고 쓰는 쿼리. 시각은 DB 시각(`now()`)으로 잽니다.
@@ -116,12 +116,18 @@ export async function findAccount(db: DbExecutor, userId: string): Promise<Accou
 }
 
 // ── 갱신 토큰 ──
+// 갱신할 때마다 새 행을 만들고 직전 행에 `rotated_at`을 적습니다(F-AUTH-04 3번, 부록 B 329번).
+// 같은 로그인에서 이어진 행은 `session_id`(세션 묶음)와 `session_started_at`(로그인 시각)을 같이 씁니다.
 
-/** 새 갱신 토큰을 저장합니다. 유효기간은 DB 시각에서 `ttlDay`일 뒤입니다. */
-export async function insertRefreshToken(db: DbExecutor, input: { userId: string; tokenHash: string; ttlDay: number }): Promise<Date> {
+/** 유효기간: 지금에서 `ttlDay`일 뒤와 로그인 시각에서 `sessionMaxDay`일 뒤 가운데 이른 쪽. 갱신으로 최장 세션을 넘기지 않습니다. */
+const cappedExpiry = (ttlDay: number, startedAt: ReturnType<typeof sql>, sessionMaxDay: number) =>
+  sql`least(now() + make_interval(days => ${ttlDay}::int), ${startedAt} + make_interval(days => ${sessionMaxDay}::int))`;
+
+/** 로그인: 새 세션 묶음의 첫 갱신 토큰을 저장합니다(묶음 ID와 로그인 시각은 DB 기본값). 유효기간은 DB 시각 기준입니다. */
+export async function insertRefreshToken(db: DbExecutor, input: { userId: string; tokenHash: string; ttlDay: number; sessionMaxDay: number }): Promise<Date> {
   const [row] = await db
     .insert(refreshTokens)
-    .values({ userId: input.userId, tokenHash: input.tokenHash, expiresAt: sql`now() + make_interval(days => ${input.ttlDay}::int)` })
+    .values({ userId: input.userId, tokenHash: input.tokenHash, expiresAt: cappedExpiry(input.ttlDay, sql`now()`, input.sessionMaxDay) })
     .returning({ expiresAt: refreshTokens.expiresAt });
   if (!row) {
     throw new Error("갱신 토큰을 저장하지 못했습니다");
@@ -129,50 +135,119 @@ export async function insertRefreshToken(db: DbExecutor, input: { userId: string
   return row.expiresAt;
 }
 
-export interface RefreshTokenRow {
+export interface LockedRefreshToken {
   id: string;
   userId: string;
+  sessionId: string;
+  sessionStartedAt: Date;
   revokedAt: Date | null;
+  rotatedAt: Date | null;
+  /** 유효기간이 지났거나 로그인 시각에서 최장 세션이 지났다 */
   isExpired: boolean;
+  /** 바뀐 지 유예 시간이 지났다(바뀌지 않은 행은 false) */
+  isPastGrace: boolean;
 }
 
-export async function findRefreshToken(db: DbExecutor, tokenHash: string): Promise<RefreshTokenRow | null> {
-  const [row] = await db
+/**
+ * 갱신 토큰 행을 트랜잭션 안에서 잠가 읽습니다(`FOR UPDATE`). 같은 토큰으로 동시에 온 갱신은 여기서 줄을 서므로,
+ * 먼저 온 쪽이 교체를 마친 뒤 다음 쪽은 바뀐 행(`rotatedAt`)을 읽습니다. 교체는 한 번만 일어납니다.
+ */
+export async function lockRefreshToken(
+  tx: DbExecutor,
+  tokenHash: string,
+  limits: { graceSec: number; sessionMaxDay: number },
+): Promise<LockedRefreshToken | null> {
+  const [row] = await tx
     .select({
       id: refreshTokens.id,
       userId: refreshTokens.userId,
+      sessionId: refreshTokens.sessionId,
+      sessionStartedAt: refreshTokens.sessionStartedAt,
       revokedAt: refreshTokens.revokedAt,
-      isExpired: sql<boolean>`${refreshTokens.expiresAt} <= now()`,
+      rotatedAt: refreshTokens.rotatedAt,
+      isExpired: sql<boolean>`(${refreshTokens.expiresAt} <= now() OR ${refreshTokens.sessionStartedAt} + make_interval(days => ${limits.sessionMaxDay}::int) <= now())`,
+      isPastGrace: sql<boolean>`coalesce(${refreshTokens.rotatedAt} + make_interval(secs => ${limits.graceSec}::int) < now(), false)`,
     })
     .from(refreshTokens)
     .where(eq(refreshTokens.tokenHash, tokenHash))
-    .limit(1);
+    .limit(1)
+    .for("update");
   return row ?? null;
 }
 
 /**
- * 갱신 토큰을 쓸 때마다 유효기간만 다시 잡습니다(값은 그대로, G-108). 폐기됐거나 이미 만료됐으면 바꾸지 않고 null입니다.
+ * 잠근 행을 바뀐 것으로 적고, 같은 사용자·묶음·로그인 시각을 이어받은 새 행을 넣습니다. 새 행의 유효기간을 돌려줍니다.
+ * 잠근 행이 그사이 바뀌었거나 폐기됐으면(잠금을 거치지 않은 쓰기) 넣지 않고 null입니다.
  */
-export async function extendRefreshToken(db: DbExecutor, id: string, ttlDay: number): Promise<Date | null> {
-  const [row] = await db
+export async function rotateRefreshToken(
+  tx: DbExecutor,
+  from: Pick<LockedRefreshToken, "id">,
+  input: { tokenHash: string; ttlDay: number; sessionMaxDay: number },
+): Promise<Date | null> {
+  const marked = await tx
     .update(refreshTokens)
-    .set({ expiresAt: sql`now() + make_interval(days => ${ttlDay}::int)` })
-    .where(and(eq(refreshTokens.id, id), isNull(refreshTokens.revokedAt), gt(refreshTokens.expiresAt, sql`now()`)))
-    .returning({ expiresAt: refreshTokens.expiresAt });
+    .set({ rotatedAt: sql`now()` })
+    .where(and(eq(refreshTokens.id, from.id), isNull(refreshTokens.rotatedAt), isNull(refreshTokens.revokedAt)))
+    .returning({ id: refreshTokens.id });
+  if (marked.length === 0) {
+    return null;
+  }
+  // 묶음 ID와 로그인 시각은 직전 행에서 그대로 옮깁니다(앱 쪽 시각으로 바꾸면 마이크로초가 잘림).
+  const inserted = await tx.execute<{ expires_at: Date | string }>(sql`
+    INSERT INTO refresh_tokens (user_id, token_hash, session_id, session_started_at, expires_at)
+    SELECT user_id, ${input.tokenHash}, session_id, session_started_at, ${cappedExpiry(input.ttlDay, sql`session_started_at`, input.sessionMaxDay)}
+    FROM refresh_tokens WHERE id = ${from.id}
+    RETURNING expires_at`);
+  const expiresAt = inserted.rows[0]?.expires_at;
+  return expiresAt === undefined ? null : new Date(expiresAt);
+}
+
+/** 묶음의 지금 갱신 토큰(바뀌지도 폐기되지도 않았고, 유효기간과 최장 세션 안)의 유효기간. 없으면 null입니다. */
+export async function findSessionHeadExpiry(db: DbExecutor, sessionId: string, sessionMaxDay: number): Promise<Date | null> {
+  const [row] = await db
+    .select({ expiresAt: refreshTokens.expiresAt })
+    .from(refreshTokens)
+    .where(
+      and(
+        eq(refreshTokens.sessionId, sessionId),
+        isNull(refreshTokens.rotatedAt),
+        isNull(refreshTokens.revokedAt),
+        gt(refreshTokens.expiresAt, sql`now()`),
+        gt(sql`${refreshTokens.sessionStartedAt} + make_interval(days => ${sessionMaxDay}::int)`, sql`now()`),
+      ),
+    )
+    .limit(1);
   return row?.expiresAt ?? null;
 }
 
-/** 이 사용자의 갱신 토큰 하나를 폐기합니다. 이미 폐기됐거나 다른 사용자의 것이면 0입니다. */
-export async function revokeRefreshTokenByHash(db: DbExecutor, userId: string, tokenHash: string): Promise<number> {
+/** 세션 묶음 하나의 갱신 토큰을 모두(바뀐 행까지) 폐기합니다. 재사용 감지에 씁니다. 폐기한 행 수를 돌려줍니다. */
+export async function revokeRefreshSession(db: DbExecutor, sessionId: string): Promise<number> {
   const rows = await db
     .update(refreshTokens)
     .set({ revokedAt: sql`now()` })
-    .where(and(eq(refreshTokens.userId, userId), eq(refreshTokens.tokenHash, tokenHash), isNull(refreshTokens.revokedAt)))
+    .where(and(eq(refreshTokens.sessionId, sessionId), isNull(refreshTokens.revokedAt)))
     .returning({ id: refreshTokens.id });
   return rows.length;
 }
 
-/** 이 사용자의 살아 있는 갱신 토큰을 모두 폐기합니다. */
+/**
+ * 로그아웃: 이 사용자의 갱신 토큰 하나가 속한 세션 묶음을 모두 폐기합니다(그 기기만). 바뀐 직전 값으로 불러도 같은 묶음입니다.
+ * 다른 사용자의 토큰이거나 모르는 값이면 0입니다.
+ */
+export async function revokeRefreshTokenByHash(db: DbExecutor, userId: string, tokenHash: string): Promise<number> {
+  const session = db
+    .select({ sessionId: refreshTokens.sessionId })
+    .from(refreshTokens)
+    .where(and(eq(refreshTokens.userId, userId), eq(refreshTokens.tokenHash, tokenHash)));
+  const rows = await db
+    .update(refreshTokens)
+    .set({ revokedAt: sql`now()` })
+    .where(and(eq(refreshTokens.userId, userId), inArray(refreshTokens.sessionId, session), isNull(refreshTokens.revokedAt)))
+    .returning({ id: refreshTokens.id });
+  return rows.length;
+}
+
+/** 이 사용자의 살아 있는 갱신 토큰을 모두(모든 세션 묶음, 바뀐 행까지) 폐기합니다. 비밀번호 변경·정지·로그아웃(어느 토큰인지 모를 때)에 씁니다. */
 export async function revokeAllRefreshTokens(db: DbExecutor, userId: string): Promise<number> {
   const rows = await db
     .update(refreshTokens)

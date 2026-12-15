@@ -148,7 +148,7 @@ describe("mock 서버의 토큰 동작", () => {
     expect(unknown.error.code).toBe("AUTH_TOKEN_INVALID");
   });
 
-  it("쿠키 방식은 갱신 토큰을 본문에 싣지 않고, 쿠키로 갱신하면 갱신 토큰 값은 그대로 유효기간만 늘어난다", async () => {
+  it("쿠키 방식은 갱신 토큰을 본문에 싣지 않고, 쿠키로 갱신하면 새 갱신 토큰이 쿠키로 오고 유효기간이 늘어난다", async () => {
     let t = new Date("2026-12-08T05:00:00Z").getTime();
     const { login, call } = setup(() => new Date(t));
     const first = (await (await login("TEST-S01")).json()) as { data: { refreshToken: unknown; refreshTokenExpiresAt: string } };
@@ -157,6 +157,18 @@ describe("mock 서버의 토큰 동작", () => {
     const refreshed = (await (await call("POST", "/auth/tokens")).json()) as { data: { accessToken: string; refreshTokenExpiresAt: string } };
     expect(refreshed.data.accessToken).toBeTruthy();
     expect(Date.parse(refreshed.data.refreshTokenExpiresAt)).toBeGreaterThan(Date.parse(first.data.refreshTokenExpiresAt));
+    expect((refreshed.data as { refreshToken?: unknown }).refreshToken).toBeNull();
+  });
+
+  it("본문 방식은 갱신할 때마다 새 갱신 토큰을 받고, 직전 값은 더 쓸 수 없다 (부록 B 329번)", async () => {
+    const { server } = setup();
+    const post = (path: string, body: unknown) => server.fetch(`/api/v1${path}`, { method: "POST", body: JSON.stringify(body) });
+    const first = ((await (await post("/auth/sessions", { loginId: "TEST-S01", password: "x", clientType: "CARE_APP", tokenDelivery: "BODY" })).json()) as { data: { refreshToken: string } }).data.refreshToken;
+    const second = ((await (await post("/auth/tokens", { refreshToken: first })).json()) as { data: { refreshToken: string } }).data.refreshToken;
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    expect((await post("/auth/tokens", { refreshToken: first })).status).toBe(401);
+    expect((await post("/auth/tokens", { refreshToken: second })).status).toBe(200);
   });
 
   it("쿠키로 부르는 갱신은 위조 대책 헤더가 없으면 401 AUTH_TOKEN_INVALID", async () => {

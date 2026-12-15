@@ -30,10 +30,14 @@ export interface LoginResponse {
   mustChangePassword: boolean;
 }
 
-/** `POST /auth/tokens` 응답의 `data`. 갱신 토큰 값은 바뀌지 않고 유효기간만 다시 잡힙니다. */
+/**
+ * `POST /auth/tokens` 응답의 `data` (부록 B 329번). 갱신할 때마다 갱신 토큰이 바뀝니다.
+ * `refreshToken`은 본문 방식에서 새 값이 생겼을 때만 있고, 쿠키 방식과 유예 시간 안의 재시도는 `null`입니다.
+ */
 export interface RefreshResponse {
   accessToken: string;
   accessTokenExpiresAt: string;
+  refreshToken: string | null;
   refreshTokenExpiresAt: string;
 }
 
