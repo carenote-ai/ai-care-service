@@ -97,6 +97,27 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(configVersionOf(pickDetectorValues(fallChanged))).not.toBe(a);
     expect(a).toMatch(/^[0-9a-f]{12}$/);
   });
+
+  it("섀도 모델 해시: 설정이 null이면 응답 칸도 null로 늘 싣고, 값이 있으면 그 값을 싣는다 (#651, 06장 3-9)", () => {
+    const empty = buildDeviceConfigResponse(versionOf(operation), null, facts);
+    expect(operation.config.shadow.model_sha256).toBeNull();
+    expect(empty.detection.shadow).toHaveProperty("modelSha256", null);
+    const sha = "0123456789abcdef".repeat(4);
+    const withModel = { ...operation, config: { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: sha } } };
+    const data = buildDeviceConfigResponse(versionOf(withModel), null, facts);
+    expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
+    expect(data.detection.shadow.modelSha256).toBe(sha);
+  });
+
+  it("섀도 모델 해시가 바뀌면 설정 버전도 바뀐다 (감지 값과 같은 규칙, #651 3번)", () => {
+    const a = configVersionOf(pickDetectorValues(operation.config));
+    const sha = "0123456789abcdef".repeat(4);
+    const changed = { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: sha } };
+    const b = configVersionOf(pickDetectorValues(changed));
+    expect(b).not.toBe(a);
+    const changedAgain = { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: "f".repeat(64) } };
+    expect(configVersionOf(pickDetectorValues(changedAgain))).not.toBe(b);
+  });
 });
 
 describe("설정 버전별 점수 재계산 (03 F-DET-03 5번, #100 완료 조건)", () => {

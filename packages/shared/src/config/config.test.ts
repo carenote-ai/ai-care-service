@@ -99,7 +99,14 @@ function readSpecRows(): SpecRow[] {
 // 표에 올라오면 지웁니다(아래 "표에 올라오면 뺀다" 테스트가 알려 줍니다).
 // `shadow.*` 네 키(#612): 명세 v0.19는 이 키를 01장 5 표에 넣지 않고 3장 F-DET-02와 부록 C에 적었습니다
 // ("설정 키는 1장 5 표에 넣지 않고 구현 이슈에서 설정 파일과 함께 넣음", README 갱신 기록). 표에 올라오면 지웁니다.
-const SPEC_PENDING_KEYS = new Set<string>(["shadow.record_threshold", "shadow.record_min_interval_sec", "shadow.record_max_per_day", "shadow.record_keep_day"]);
+// `shadow.model_sha256`(#651)도 같은 이유로 3장 F-DET-02·6장 3-9·부록 C에만 있습니다.
+const SPEC_PENDING_KEYS = new Set<string>([
+  "shadow.record_threshold",
+  "shadow.record_min_interval_sec",
+  "shadow.record_max_per_day",
+  "shadow.record_keep_day",
+  "shadow.model_sha256",
+]);
 
 describe("설정 파일과 명세 01장 5 표", () => {
   const rows = readSpecRows();
@@ -230,9 +237,9 @@ describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 
 });
 
 describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)", () => {
-  const expected = { record_threshold: 0.58, record_min_interval_sec: 300, record_max_per_day: 20, record_keep_day: 30 };
+  const expected = { record_threshold: 0.58, record_min_interval_sec: 300, record_max_per_day: 20, record_keep_day: 30, model_sha256: null };
 
-  it("설정 파일에 출발값 네 개가 있다 (운영·시연 프로필 모두)", () => {
+  it("설정 파일에 출발값 네 개와 모델 해시 null이 있다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
       expect(loadConfig({ profile }).shadow).toEqual(expected);
     }
@@ -263,6 +270,16 @@ describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)",
     for (const value of [0.01, 1]) {
       expect(parseWith((raw) => { raw.common.shadow.record_threshold = value; }).shadow.record_threshold).toBe(value);
     }
+  });
+
+  it("모델 해시는 null 또는 16진수 소문자 64자만 받는다 (#651)", () => {
+    const sha = "0123456789abcdef".repeat(4);
+    expect(parseWith((raw) => { raw.common.shadow.model_sha256 = sha; }).shadow.model_sha256).toBe(sha);
+    expect(parseWith((raw) => { raw.common.shadow.model_sha256 = null; }).shadow.model_sha256).toBeNull();
+    for (const value of [sha.toUpperCase(), sha.slice(0, 63), `${sha}0`, sha.slice(0, 12), "", `${sha.slice(0, 63)}g`, 1, true]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.shadow.model_sha256 = value; })), String(value)).toContain("common.shadow.model_sha256");
+    }
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.shadow.model_sha256; }))).toContain("common.shadow.model_sha256");
   });
 
   it("구역이 통째로 빠지거나 모르는 키가 있거나 profiles 아래에 두면 실패한다", () => {
