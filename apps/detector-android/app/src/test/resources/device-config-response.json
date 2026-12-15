@@ -24,7 +24,7 @@
         "statePollSec": 60, "statePollIncidentSec": 30, "incidentUnreachableStopMin": 30
       },
       "incident": { "skeletonStreamFps": 5 },
-      "shadow": { "recordThreshold": 0.58, "recordMinIntervalSec": 300, "recordMaxPerDay": 20 }
+      "shadow": { "recordThreshold": 0.58, "recordMinIntervalSec": 300, "recordMaxPerDay": 20, "modelSha256": null }
     }
   },
   "meta": { "serverTime": "2026-12-15T09:00:00+09:00", "traceId": "00000000000000000000000000000001" }

@@ -496,7 +496,9 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       for (const secret of [RECIPIENT_NAME, ADDRESS_DETAIL, HEALTH_NOTE]) {
         expect(text).not.toContain(secret);
       }
-      expect(text).not.toMatch(/\d{2,4}-\d{3,4}-\d{4}/);
+      // 사건 ID(UUID)는 숫자만 있는 조각이 이어지면 전화번호 모양으로 잡힙니다(예: `…0012-3456-4789-…`, 무작위 UUID의 약 3%).
+      // 위에서 사건 ID가 들어 있는 것은 확인했으니, 사건 ID 자리를 지운 글에서 전화번호 모양이 없는지 봅니다(#637).
+      expect(text.replaceAll(w.incidentId, "<사건 ID>")).not.toMatch(/\d{2,4}-\d{3,4}-\d{4}/);
       expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({
         isAutoCallEligible: false,
         autoCallBlockedReason: "SCORE_BELOW_HIGH_THRESHOLD",

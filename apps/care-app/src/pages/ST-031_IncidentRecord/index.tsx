@@ -61,7 +61,7 @@ export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction,
   const panel = recordActionPanel(detail, nowMs);
   const call119Line = panel.buttons.some((b) => !b.disabled) ? call119UntilText(detail, time) : null;
   const locked = isOutcomeLocked(detail);
-  // 결과 분류는 읽기만 합니다. 저장은 contracts·서버 경로가 생긴 뒤 후속에서 붙입니다(부록 B 327번).
+  // 결과 분류는 읽기만 합니다. 저장은 contracts·서버 경로가 생긴 뒤 후속에서 붙입니다(부록 B 328번).
   const outcome = locked ? "FALSE_ALARM" : (detail.outcome ?? null);
   return (
     <AppFrame title="사건 기록" onBack={onBack}>

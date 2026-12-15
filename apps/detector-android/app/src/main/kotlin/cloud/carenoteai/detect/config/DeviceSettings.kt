@@ -1,5 +1,6 @@
 package cloud.carenoteai.detect.config
 
+import cloud.carenoteai.detect.shadow.ShadowModelStore
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -8,7 +9,7 @@ import org.json.JSONObject
  * 판정 값([device], [rules])과 [configVersion]은 언제나 같은 응답에서 온 짝입니다. 한쪽만 바꾸는 길이 없습니다.
  *
  * - [configVersion]은 서버가 감지 값으로 만든 값(해시 12자)이고 앱은 이벤트에 그대로 싣기만 합니다(06장 3-1, 03 F-DET-03).
- * - 판정에 쓰지 않고 받아만 두는 값(취침 시간대, 바닥 기준선, 데모 모드 허용, 영상 송출 동의, `detection.shadow`, `meta.serverTime`)은
+ * - 판정에 쓰지 않고 받아만 두는 값(취침 시간대, 바닥 기준선, 데모 모드 허용, 영상 송출 동의, `detection.shadow`의 기록 기준값, `meta.serverTime`)은
  *   [text]에 그대로 있습니다(이슈 #627 할 일 9번). 응답에는 대상자 이름·주소가 없습니다.
  * - [text]에는 위치 라벨이 있으므로 로그에 남기지 않습니다.
  */
@@ -18,6 +19,11 @@ class DeviceSettings private constructor(
     val rules: DetectionRules,
     /** 감지 앱 최소 지원 버전(`주.부.수`). 비어 있으면 `null`이고 검사하지 않습니다(F-DEV-06 4번). */
     val minSupportedAppVersion: String?,
+    /**
+     * 감지 앱이 써야 할 섀도 낙상 모델의 SHA-256(`detection.shadow.modelSha256`, 06장 3-9, 이슈 #651). 판정에는 쓰지 않습니다.
+     * 칸이 없거나(이 칸을 주기 전의 서버) `null`이면 `null`입니다. 형식이 틀려도 설정 전체를 버리지 않고 `null`로 읽습니다(판정 값이 우선).
+     */
+    val shadowModelSha256: String?,
     /** 받은 응답 본문 그대로. 저장소에 이 글을 두고, 다시 켤 때 [parse]로 읽습니다. */
     val text: String,
 ) {
@@ -57,8 +63,14 @@ class DeviceSettings private constructor(
                 device = DeviceConfig.fromDetection(detection),
                 rules = DetectionRules.fromDetection(detection),
                 minSupportedAppVersion = minVersion,
+                shadowModelSha256 = shadowModelSha256Of(detection),
                 text = text,
             )
+        }
+
+        private fun shadowModelSha256Of(detection: JSONObject): String? {
+            val value = detection.optJSONObject("shadow")?.opt("modelSha256")
+            return if (value is String && ShadowModelStore.SHA256.matches(value)) value else null
         }
     }
 }

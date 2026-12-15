@@ -13,6 +13,8 @@ pnpm 작업과 따로, 이 폴더에서 Gradle로 빌드합니다.
 ```
 
 - 처음 빌드할 때 MediaPipe 자세 모델(`pose_landmarker_full.task`, float16)을 받아 해시를 확인한 뒤 `assets`에 넣습니다. 모델은 저장소에 올리지 않습니다.
+- 섀도 낙상 모델(ONNX)은 APK에 넣지 않습니다. 감지 설정의 `detection.shadow.modelSha256`이 가진 모델과 다르면 `GET /devices/{deviceId}/shadow-model`로 받은 presigned URL에서 내려받아, SHA-256이 같을 때만 앱 전용 폴더(`noBackupFilesDir/shadow-model`)에서 바꿉니다(명세 03 F-DET-02 "모델 파일", 이슈 #651). 실패하면 가진 모델을 계속 씁니다.
+- 홈 화면 앱 이름은 `돌봄 감지 <versionName>`입니다. `app/build.gradle.kts`의 `resValue`가 `version.properties`에서 만듭니다.
 - `NoHardcodedNumbersTest`는 앱 코드에 숫자 상수가 없는지 봅니다(02 F-DEV-06). 0·1이 아닌 숫자는 설정으로 옮기거나, 설정값이 아닌 계산이면 그 줄에 `// 숫자 허용: 이유`를 적습니다.
 
 ## 개발 중 설치 화면 확인

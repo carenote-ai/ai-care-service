@@ -4,6 +4,8 @@ import cloud.carenoteai.detect.api.ConfigFetchResult
 import cloud.carenoteai.detect.api.DeviceConfigTransport
 import cloud.carenoteai.detect.outbox.EventScheduler
 import cloud.carenoteai.detect.outbox.RetryBackoff
+import cloud.carenoteai.detect.shadow.ShadowModelSync
+import cloud.carenoteai.detect.shadow.ShadowModelSyncOutcome
 import cloud.carenoteai.detect.storage.DeviceCredentials
 import java.util.concurrent.TimeUnit
 
@@ -30,6 +32,8 @@ sealed interface ConfigSyncOutcome {
  *   설정을 한 번도 받지 못했으면 감지 이벤트 재전송과 같은 간격([RetryBackoff], 1초 → 2초 → … 60초)으로 다시 받습니다.
  *   이 간격은 명세에 없어(`미정`) 재전송 간격을 임시로 함께 씁니다(PR 본문 "확인이 필요한 점").
  * - 401 `DEVICE_TOKEN_REVOKED`면 멈추고 [Listener.onTokenRevoked]를 부릅니다. 감지 중지·보관함 비우기·설정 지우기는 부른 쪽이 합니다.
+ * - 새 설정을 받아 [Listener.onSettings]를 부른 뒤, 같은 실행기 스레드에서 섀도 모델을 설정의 해시에 맞춥니다([shadowModel], 이슈 #651).
+ *   판정은 이미 새 설정으로 바뀐 뒤이고, 모델 받기가 실패해도 설정·판정·다음 받기 주기는 그대로입니다.
  */
 class DeviceConfigSync(
     private val repository: DeviceConfigRepository,
@@ -37,12 +41,16 @@ class DeviceConfigSync(
     private val credentials: () -> DeviceCredentials?,
     private val scheduler: EventScheduler,
     private val listener: Listener,
+    private val shadowModel: ShadowModelSync? = null,
 ) {
     interface Listener {
         /** 새 설정을 받아 저장함. 이전과 같은 버전일 수 있습니다. 실행기 스레드에서 불립니다. */
         fun onSettings(settings: DeviceSettings)
 
         fun onTokenRevoked()
+
+        /** 섀도 모델을 맞춰 본 결과. 실행기 스레드에서 불립니다. */
+        fun onShadowModel(outcome: ShadowModelSyncOutcome) = Unit
     }
 
     private var failures = 0
@@ -61,6 +69,11 @@ class DeviceConfigSync(
             is ConfigSyncOutcome.Updated -> {
                 failures = 0
                 listener.onSettings(outcome.settings)
+                if (syncShadowModel(outcome.settings) == ShadowModelSyncOutcome.TOKEN_REVOKED) {
+                    isStopped = true
+                    listener.onTokenRevoked()
+                    return
+                }
                 scheduleNext(outcome.settings)
             }
             is ConfigSyncOutcome.Kept -> {
@@ -74,6 +87,19 @@ class DeviceConfigSync(
             // 등록 정보가 없으면 받을 수 없습니다. 다시 등록하면 감지 서비스가 새로 켜지며 다시 시작합니다.
             ConfigSyncOutcome.NotRegistered -> Unit
         }
+    }
+
+    /** 모델 받기는 판정과 상관없는 기록용이므로, 어떤 실패도 설정 받기 주기를 멈추지 않게 합니다. */
+    private fun syncShadowModel(settings: DeviceSettings): ShadowModelSyncOutcome? {
+        val sync = shadowModel ?: return null
+        val creds = credentials() ?: return null
+        val outcome = try {
+            sync.sync(settings.shadowModelSha256, creds)
+        } catch (e: RuntimeException) {
+            ShadowModelSyncOutcome.FAILED
+        }
+        listener.onShadowModel(outcome)
+        return outcome
     }
 
     private fun scheduleNext(last: DeviceSettings?) {
