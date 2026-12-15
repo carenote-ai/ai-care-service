@@ -763,7 +763,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
   describe("응답에 넣지 않는 것", () => {
     const FORBIDDEN = [HEALTH_PLAIN, "healthNotes", "health_notes", LIVING_PLAIN, "emergencyContacts", "가상보호자", "010-7777-6666", "birthDate", "1945-03-02", "phoneEnc", "addressDetailEnc"];
     const DETAIL_KEYS = [
-      "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "guardian", "id",
+      "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "falseAlarmReason", "guardian", "id",
       "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
     ].sort();
     const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();

@@ -1,10 +1,11 @@
 // `listAllIncidents`(긴급 창이 진행 중 사건을 서버 목록과 맞출 때, #240): 커서를 따라 끝까지 받고 상태 거르기를 여러 번 싣습니다.
 // `recordAction`: 응답을 contracts의 `ActionResponse`로 확인합니다.
+// `saveIncidentOutcome`(#160): 응답을 contracts의 `IncidentOutcomeResponse`(사건 상세)로 확인합니다.
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../testing/renderApp.js";
 import { createHttp } from "./client.js";
 import { NetworkError } from "./client.js";
-import { INCIDENT_LIST_MAX_LIMIT, listAllIncidents, recordAction } from "./incidents.js";
+import { INCIDENT_LIST_MAX_LIMIT, listAllIncidents, recordAction, saveIncidentOutcome } from "./incidents.js";
 
 describe("listAllIncidents", () => {
   it("한 쪽(최대 100건)보다 많아도 커서를 따라 끝까지 받고, 진행 중 상태만 거른다", async () => {
@@ -61,5 +62,25 @@ describe("recordAction", () => {
     for (const data of [{ incidentId: "10000000-0000-4000-8000-000000000001", status: "RESOLVED" }, { incidentId: "x", status: "DONE", action: null }, null]) {
       await expect(recordAction(httpReturning(data), "10000000-0000-4000-8000-000000000001", request)).rejects.toBeInstanceOf(NetworkError);
     }
+  });
+});
+
+describe("saveIncidentOutcome", () => {
+  it("PUT /incidents/{id}/outcome으로 보내고, 저장한 뒤의 사건 상세를 돌려준다", async () => {
+    const h = createHarness();
+    await h.services.session.login("TEST-S01", "x");
+    const incident = h.server.incidents.create({ silent: true, status: "RESOLVED", timer: null, dueInSec: null, action: { actionType: "ON_SITE", by: "SELF" } });
+    const detail = await h.services.api.saveIncidentOutcome(incident.id, { outcome: "FALSE_ALARM", falseAlarmReason: "PICK_UP" });
+    expect(detail).toMatchObject({ id: incident.id, outcome: "FALSE_ALARM", falseAlarmReason: "PICK_UP" });
+    expect(h.server.requests.some((r) => r.method === "PUT" && r.path === `/incidents/${incident.id}/outcome`)).toBe(true);
+  });
+
+  it("응답이 사건 상세 모양이 아니면 NetworkError로 던진다", async () => {
+    const http = createHttp({
+      baseUrl: "/api/v1",
+      fetch: (async () => new Response(JSON.stringify({ data: { id: "x" }, meta: { traceId: "t" } }), { status: 200 })) as typeof fetch,
+      appVersion: "0.0.0",
+    });
+    await expect(saveIncidentOutcome(http, "10000000-0000-4000-8000-000000000001", { outcome: "REAL_FALL", falseAlarmReason: null })).rejects.toBeInstanceOf(NetworkError);
   });
 });

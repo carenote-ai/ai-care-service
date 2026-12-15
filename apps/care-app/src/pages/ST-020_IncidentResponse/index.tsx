@@ -15,6 +15,7 @@ import {
   timerInfo,
   type ActionButtonKey,
 } from "../../features/incident/view.js";
+import { OutcomeCard, isClassifiable } from "../../features/incident/OutcomeCard.js";
 import { ActionButtons } from "./ActionButtons.js";
 
 export interface IncidentResponseProps {
@@ -232,6 +233,9 @@ export function IncidentResponse(props: IncidentResponseProps) {
             {panel.blockedText ? <p className="text-fg-subtle">{panel.blockedText}</p> : null}
 
             <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
+
+            {/* 대응 중(조치로 끝난 뒤 열람 시간 안)에는 결과 분류를 여기서도 고릅니다(명세 03 F-INC-04 2번, `ST-031`과 같은 부품). */}
+            {isClassifiable(detail) ? <OutcomeCard detail={detail} /> : null}
           </>
         }
       />

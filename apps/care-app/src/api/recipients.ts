@@ -1,4 +1,4 @@
-import { DashboardItem, GuardianRecipientListItem } from "@ai-care/contracts";
+import { DashboardItem, GuardianRecipientListItem, RecipientAssignment } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 /**
@@ -20,6 +20,17 @@ export async function listDashboardRecipients(http: Http): Promise<DashboardItem
 export async function listGuardianRecipients(http: Http): Promise<GuardianRecipientListItem[]> {
   const data = await http.request<unknown>("GET", "/recipients");
   const parsed = GuardianRecipientListItem.array().safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * 대상자의 배정 목록 `GET /recipients/{recipientId}/assignments` (그 대상자에 배정된 담당자와 관리자). 결과 분류 칩을 누를 수 있는지
+ * (1·2차 배정자인지) 화면이 보는 데 씁니다. 권한은 서버가 다시 확인합니다.
+ */
+export async function listRecipientAssignments(http: Http, recipientId: string): Promise<RecipientAssignment[]> {
+  const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}/assignments`);
+  const parsed = RecipientAssignment.array().safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }
