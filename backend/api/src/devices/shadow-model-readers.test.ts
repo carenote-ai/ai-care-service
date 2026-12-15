@@ -9,6 +9,9 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const SOURCES = ["backend/api/src", "backend/worker/src", "backend/dlq-handler/src", "packages/shared/src"];
+// 모델 파일 받기 API와 서명 도구(#651). 모델 해시·URL만 다루고 점수는 읽지 않습니다.
+const MODEL_DOWNLOAD_FILES = ["backend/api/src/devices/device-config.routes.ts", "packages/shared/src/devices/shadow-model-url.ts"];
+
 const ALLOWED = [
   // 저장: 감지 이벤트의 값을 incident_devices 행에 넣습니다.
   "backend/api/src/devices/device-events.service.ts",
@@ -18,6 +21,8 @@ const ALLOWED = [
   // 칸 정의 (incident_devices.shadow_model, shadow_fall_records의 model_version·score)
   "packages/shared/src/db/schema/incidents.ts",
   "packages/shared/src/db/schema/devices.ts",
+  // 모델 파일 받기(#651, 06장 3-9 "섀도 모델 받기"): 점수가 아니라 모델 해시와 presigned URL만 다룹니다(아래 시험이 점수를 읽지 않는지 확인).
+  ...MODEL_DOWNLOAD_FILES,
 ];
 
 // 기록 전용 메시지의 저장 표 `shadow_fall_records`(07장 4-3, #612)를 다루는 곳: 저장 경로, 보존 정리(07장 6), 칸 정의.
@@ -52,6 +57,12 @@ describe("섀도 모델 점수를 읽는 서버 코드 (#604)", () => {
       .map((file) => relative(ROOT, file).replaceAll("\\", "/"))
       .sort();
     expect(found).toEqual([...RECORD_TABLE_ALLOWED].sort());
+  });
+
+  it("모델 파일 받기(#651)는 섀도 점수를 읽지 않는다", () => {
+    for (const file of MODEL_DOWNLOAD_FILES) {
+      expect(readFileSync(join(ROOT, file), "utf8"), file).not.toMatch(/score/i);
+    }
   });
 
   it("서버 재계산(fall-verification.ts)은 이 값을 읽지 않는다", () => {

@@ -14,6 +14,7 @@ import {
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
+import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
@@ -119,6 +120,11 @@ if (env.AUTH_JWT_SECRET && process.env.S3_BUCKET?.trim()) {
 if (!documentStorage) {
   logger.warn("서명 키나 S3 버킷 설정이 없어 문서 API를 열지 않습니다", { key: "S3_BUCKET" });
 }
+// 섀도 모델 받기(#651). 버킷 이름(`SHADOW_MODEL_BUCKET`, 인프라 #634)과 리전이 없으면(로컬·시연) 모델 받기 API는 404로 답합니다. 버킷 이름은 로그에 남기지 않습니다.
+const modelUrlSigner = createS3ShadowModelUrlSigner(process.env);
+if (!modelUrlSigner) {
+  logger.warn("섀도 모델 버킷이나 리전 설정이 없어 모델 받기 API가 404로 답합니다", { key: "SHADOW_MODEL_BUCKET" });
+}
 // 감지 이벤트 수신(#100). 점수 재계산은 지금·직전 설정 버전의 값만 씁니다(#95). 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
 const deviceEvents: DeviceEventsDeps = {
   db: database.db,
@@ -144,6 +150,7 @@ const app = await buildApp({
     verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
     versions: configVersions,
     minSupportedAppVersion: config.device.min_supported_app_version,
+    modelUrlSigner,
   },
   // 로그인·토큰·내 정보(#82). 서명 키가 없으면 열지 않습니다.
   auth: env.AUTH_JWT_SECRET
