@@ -195,7 +195,7 @@
   "type": "FALL_DETECTED",
   "occurredAt": "2026-12-08T14:32:10+09:00",
   "sentAt": "2026-12-08T14:32:42+09:00",
-  "configVersion": "2026-12-01.1",
+  "configVersion": "3f9a1c0b7e42",
   "payload": {
     "confirmedAt": "2026-12-08T14:32:41+09:00",
     "score": 82,
@@ -249,7 +249,7 @@
   "type": "SHADOW_FALL_RECORD",
   "occurredAt": "2026-12-14T03:12:08+09:00",
   "sentAt": "2026-12-14T03:12:09+09:00",
-  "configVersion": "2026-12-01.1",
+  "configVersion": "3f9a1c0b7e42",
   "payload": {
     "exceededAt": "2026-12-14T03:12:08+09:00",
     "shadowModel": { "version": "3f9c0a1b7d2e", "score": 0.71 }
