@@ -37,6 +37,21 @@ class FallEventBodyTest {
     }
 
     @Test
+    fun `섀도 모델 결과를 주면 payload의 shadowModel에 싣고, 없는 값은 null로 싣는다`() {
+        val fall = sampleFall()
+        val now = EPOCH_OFFSET_MS + 1_050_000L
+        val with = JSONObject(PendingEvent.fallDetected(fall, CONFIG_VERSION, EPOCH_OFFSET_MS, now, shadowModel = ShadowModelResult("3f9c0a1b7d2e", null)).body)
+            .getJSONObject("payload").getJSONObject("shadowModel")
+        assertEquals("3f9c0a1b7d2e", with.getString("version"))
+        assertTrue(with.isNull("score"))
+        val none = JSONObject(PendingEvent.fallDetected(fall, CONFIG_VERSION, EPOCH_OFFSET_MS, now, shadowModel = ShadowModelResult(null, null)).body)
+            .getJSONObject("payload").getJSONObject("shadowModel")
+        assertTrue(none.isNull("version") && none.isNull("score"))
+        // 결과를 주지 않으면(옛 동작) 칸을 싣지 않습니다.
+        assertTrue(!JSONObject(PendingEvent.fallDetected(fall, CONFIG_VERSION, EPOCH_OFFSET_MS, now).body).getJSONObject("payload").has("shadowModel"))
+    }
+
+    @Test
     fun `낙상·누움만 보관함에 쌓는 종류다`() {
         assertEquals(
             setOf(DeviceEventType.FALL_DETECTED, DeviceEventType.LYING_DETECTED),

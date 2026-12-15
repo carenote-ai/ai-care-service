@@ -18,6 +18,7 @@ import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** [rules]의 값을 실은 서버 응답. 판정 결과가 시험 설정값(TEST_RULES)과 같게 나오게 합니다. */
@@ -88,5 +89,47 @@ class ActiveDetectionTest {
         val strict = settingsWith("cccccccccccc", TEST_RULES.copy(scoreThreshold = 1000.0))
         assertEquals(0, run(ActiveDetection(strict), fallFrames()).size)
         assertNotNull(run(ActiveDetection(settingsWith("dddddddddddd")), fallFrames()).singleOrNull())
+    }
+
+    // ── 섀도 모델 결과(이슈 #651, 03 F-DET-02) ──
+
+    /** 판정 결과에서 섀도 모델 칸과 기기가 만드는 값(eventId)을 뺀 본문 */
+    private fun judgedBody(event: PendingEvent): String {
+        val body = JSONObject(event.body)
+        body.remove("eventId")
+        body.getJSONObject("payload").remove("shadowModel")
+        return body.toString()
+    }
+
+    @Test
+    fun `모델이 있든 없든 같은 입력에서 규칙 판정 결과가 같다`() {
+        val settings = settingsWith("a1b2c3d4e5f6")
+        val frames = fallFrames()
+        val without = ActiveDetection(settings) { null }
+        val with = ActiveDetection(settings) { "3f9c0a1b7d2e" }
+        val judgedWithout = frames.map { without.onFrame(it, EPOCH_OFFSET_MS + it.timestampMs, it.timestampMs) }
+        val judgedWith = frames.map { with.onFrame(it, EPOCH_OFFSET_MS + it.timestampMs, it.timestampMs) }
+        assertEquals(judgedWithout.map { it.frame }, judgedWith.map { it.frame })
+        val eventsWithout = judgedWithout.mapNotNull { it.fallEvent }
+        val eventsWith = judgedWith.mapNotNull { it.fallEvent }
+        assertEquals(1, eventsWithout.size)
+        assertEquals(eventsWithout.map(::judgedBody), eventsWith.map(::judgedBody))
+        assertEquals(eventsWithout.map { it.createdAtEpochMs }, eventsWith.map { it.createdAtEpochMs })
+    }
+
+    @Test
+    fun `낙상 이벤트에 가진 모델의 버전을 싣고 점수는 null이다`() {
+        val event = run(ActiveDetection(settingsWith("a1b2c3d4e5f6")) { "3f9c0a1b7d2e" }, fallFrames()).single()
+        val shadow = JSONObject(event.body).getJSONObject("payload").getJSONObject("shadowModel")
+        assertEquals("3f9c0a1b7d2e", shadow.getString("version"))
+        assertTrue(shadow.isNull("score"))
+    }
+
+    @Test
+    fun `모델이 없으면 버전과 점수가 모두 null이다`() {
+        val event = run(ActiveDetection(settingsWith("a1b2c3d4e5f6")) { null }, fallFrames()).single()
+        val shadow = JSONObject(event.body).getJSONObject("payload").getJSONObject("shadowModel")
+        assertTrue(shadow.isNull("version"))
+        assertTrue(shadow.isNull("score"))
     }
 }
