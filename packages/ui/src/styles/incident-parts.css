@@ -2,7 +2,7 @@
  * 사건 화면 부품의 모양: 남은 시간 고리(CountRing), 사건 카드(IncidentCard), 필터 줄(FilterBar), 목록 줄(ListRow),
  * 아래에서 올라오는 창(Modal placement="bottom"), 특징별 측정값 칸(StatGrid).
  * 원본은 apps/care-app/design의 mock-parts.css·mock-incident.css·mock-list.css(12/14 사용자 확인)이고, 여기로 옮겼습니다.
- * 상태 색(빨강·주황·초록)은 아직 theme.json 토큰이 없어 이 파일의 `--cn-tone-*`에 둡니다. 확정되면 theme.json으로 올립니다.
+ * 상태 색(빨강·주황·초록)은 아직 theme.json 토큰이 없어 이 파일의 `--cn-tone-*`에 둡니다. 확정되면 theme.json으로 올립니다(후속: --cn-tone-* 토큰화).
  */
 
 /* ---------- 상태 색 ----------
@@ -255,7 +255,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--tone-lite);
-  font-size: 1.2rem;
+  font-size: var(--cn-fs-meta);
   font-weight: 500;
 }
 .cn-alertcard.compact .cn-alertcard-meta {
@@ -693,7 +693,7 @@
 .cn-later-hint {
   margin: 0;
   color: var(--cn-fg-subtle);
-  font-size: 1.2rem;
+  font-size: var(--cn-fs-meta);
   line-height: 1.8rem;
   text-align: center;
 }

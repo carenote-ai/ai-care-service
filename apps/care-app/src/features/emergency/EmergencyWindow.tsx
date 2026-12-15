@@ -1,4 +1,4 @@
-import { IncidentCard, Modal, formatKstTime, type IncidentCardProps } from "@ai-care/ui";
+import { Button, IncidentCard, Modal, formatKstTime, type IncidentCardProps } from "@ai-care/ui";
 import { useEffect, useMemo, useState } from "react";
 import type { IncidentSummary } from "../../api/index.js";
 import { afterText } from "../incident/view.js";
@@ -88,7 +88,7 @@ export function EmergencyWindow({ open, cards, isGuardian, onConfirm, onLater }:
             : undefined
         }
         noteHint={single && dueMs === undefined && !isGuardian && group === "RECOVERY" ? "상태를 확인한 뒤 사건을 끝내 주세요." : undefined}
-        actionLabel={group === "RECOVERY" && single && !isGuardian ? "확인하고 끝내기" : "확인하기"}
+        actionLabel="확인하기"
         onAction={() => onConfirm(card.incidentId)}
       />
     );
@@ -113,9 +113,9 @@ export function EmergencyWindow({ open, cards, isGuardian, onConfirm, onLater }:
       onClose={onLater}
       actions={
         <>
-          <button type="button" className="cn-later" onClick={onLater}>
+          <Button variant="tertiary" size="medium" className="cn-later" onClick={onLater}>
             나중에
-          </button>
+          </Button>
           {single ? null : <p className="cn-later-hint">닫아도 화면 위에 진행 중 사건이 남습니다.</p>}
         </>
       }

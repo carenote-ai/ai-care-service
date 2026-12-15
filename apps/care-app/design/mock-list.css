@@ -1,4 +1,4 @@
-/* 목록 화면 시안의 공통 모양(사건 목록 st-030-list.html, 안부확인 목록 cw-040-list.html이 같이 씀).
+/* 목록 화면 시안의 공통 모양(안부확인 목록 cw-040-list.html이 같이 씀).
    mock-incident.css 뒤에 불러옵니다. 방향이 정해지면 packages/ui로 옮기고 지웁니다. */
 /* 묶음 제목: "진행 중 2" */
 .mock-group {

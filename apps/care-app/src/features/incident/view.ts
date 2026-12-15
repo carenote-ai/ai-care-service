@@ -163,16 +163,10 @@ export interface ActionPanel {
 
 const CALL119_LAPSED_TEXT = "오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다";
 
-/** 결과 분류 세 값과 오탐 사유 네 값의 화면 글자(명세 03 F-INC-04) */
+/** 결과 분류 세 값의 화면 글자(명세 03 F-INC-04) */
 export const OUTCOME_OPTIONS = [
   { value: "REAL_FALL", label: "실제 낙상" },
   { value: "FALSE_ALARM", label: "오탐" },
-  { value: "OTHER", label: "기타" },
-] as const;
-export const FALSE_ALARM_REASON_OPTIONS = [
-  { value: "SIT_OR_LIE", label: "앉기·눕기 동작" },
-  { value: "PICK_UP", label: "물건 줍기" },
-  { value: "CAMERA_BLOCKED", label: "카메라 가림" },
   { value: "OTHER", label: "기타" },
 ] as const;
 

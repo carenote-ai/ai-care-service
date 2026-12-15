@@ -44,7 +44,6 @@ import type {
   Me,
   NotificationEventRequest,
   NotificationEventResponse,
-  OutcomeRequest,
   RefreshResponse,
 } from "./types.js";
 
@@ -67,7 +66,6 @@ export type {
   Me,
   NotificationEventRequest,
   NotificationEventResponse,
-  OutcomeRequest,
   RecordableActionType,
   RefreshResponse,
   TokenDelivery,
@@ -107,8 +105,6 @@ export interface CareApi {
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
-  /** 결과 분류 저장(`ST-031`). 고르는 즉시 보냅니다. */
-  putIncidentOutcome(incidentId: string, body: OutcomeRequest): Promise<void>;
   /** PDF 올리기(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
@@ -159,7 +155,6 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
-    putIncidentOutcome: (incidentId, body) => incidents.putIncidentOutcome(authed, incidentId, body),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),

@@ -10,7 +10,6 @@ import type {
   IncidentSummary,
   NotificationEventRequest,
   NotificationEventResponse,
-  OutcomeRequest,
 } from "./types.js";
 
 /** 쿼리 문자열. 값이 없는 거르기는 싣지 않고, 상태는 여러 번 싣습니다. */
@@ -92,9 +91,4 @@ export async function recordAction(http: Http, incidentId: string, body: ActionR
   const parsed = ActionResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
-}
-
-/** `PUT /incidents/{incidentId}/outcome` (결과 분류 저장, 명세 03 F-INC-04). 같은 값을 다시 보내도 결과는 같습니다. */
-export async function putIncidentOutcome(http: Http, incidentId: string, body: OutcomeRequest): Promise<void> {
-  await http.request<unknown>("PUT", `/incidents/${encodeURIComponent(incidentId)}/outcome`, { body });
 }

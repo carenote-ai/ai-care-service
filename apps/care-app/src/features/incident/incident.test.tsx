@@ -289,29 +289,26 @@ describe("ST-031 사건 기록", () => {
     expect(screen.getByText("종료 수단: 전화")).toBeTruthy();
   });
 
-  it("결과 분류: 고르는 즉시 저장하고, 오탐이면 사유를 고른다", async () => {
-    const { server } = await openIncident(INCIDENT_SCENARIOS.record);
+  it("결과 분류는 읽기만 한다: 기록된 값이 골라져 있고 눌러도 서버로 보내지 않는다", async () => {
+    const { server } = await openIncident({ ...INCIDENT_SCENARIOS.record, outcome: "REAL_FALL" });
     await record();
-    expect(screen.getByText("아직 결과를 고르지 않았습니다. 사건 보고서를 승인하려면 필요합니다.")).toBeTruthy();
-    expect(screen.queryByRole("radiogroup", { name: "오탐 사유" })).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "오탐" }));
-    await waitFor(() => expect(server.outcomes).toEqual([{ incidentId: expect.any(String), outcome: "FALSE_ALARM", falseAlarmReason: null }]));
-    fireEvent.click(await screen.findByRole("radio", { name: "물건 줍기" }));
-    await waitFor(() => expect(server.outcomes.at(-1)).toMatchObject({ outcome: "FALSE_ALARM", falseAlarmReason: "PICK_UP" }));
-    fireEvent.click(screen.getByRole("radio", { name: "실제 낙상" }));
-    await waitFor(() => expect(server.outcomes.at(-1)).toMatchObject({ outcome: "REAL_FALL", falseAlarmReason: null }));
-    expect(screen.queryByRole("radiogroup", { name: "오탐 사유" })).toBeNull();
+    const result = screen.getByRole("radiogroup", { name: "결과" });
+    expect((within(result).getByRole("radio", { name: "실제 낙상" }) as HTMLInputElement).checked).toBe(true);
+    for (const radio of within(result).getAllByRole("radio")) expect((radio as HTMLInputElement).disabled).toBe(true);
+    expect(server.requests.some((r) => r.method === "PUT")).toBe(false);
   });
 
-  it("조치가 오탐인 사건은 결과가 오탐으로 잠기고 사유만 고른다", async () => {
-    const { server } = await openIncident(INCIDENT_SCENARIOS.falseAlarm);
+  it("결과가 비어 있으면 아직 기록되지 않았다고 알린다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.record);
+    await record();
+    expect(screen.getByText("아직 결과가 기록되지 않았습니다.")).toBeTruthy();
+  });
+
+  it("조치가 오탐인 사건은 결과가 오탐으로 보인다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.falseAlarm);
     await record();
     const result = screen.getByRole("radiogroup", { name: "결과" });
     expect((within(result).getByRole("radio", { name: "오탐" }) as HTMLInputElement).checked).toBe(true);
-    for (const radio of within(result).getAllByRole("radio")) expect((radio as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText("오탐으로 끝낸 사건이라 결과가 오탐으로 기록되었습니다. 사유만 고칠 수 있습니다.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "카메라 가림" }));
-    await waitFor(() => expect(server.outcomes.at(-1)).toMatchObject({ outcome: "FALSE_ALARM", falseAlarmReason: "CAMERA_BLOCKED" }));
   });
 
   it("오탐 뒤 119 신고를 누를 수 있으면 마지막 시각을 한 줄로 알린다", async () => {
