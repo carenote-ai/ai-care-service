@@ -418,7 +418,10 @@ export type IncidentOutcomeResponse = IncidentDetail;
 export const OutcomeClassifiableStatus = IncidentStatus.extract(["RESOLVED", "DISMISSED"]);
 export type OutcomeClassifiableStatus = z.infer<typeof OutcomeClassifiableStatus>;
 
-/** 409 `INCIDENT_NOT_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(`IncidentAlreadyClosedDetails`와 같은 모양). */
+/**
+ * 409 `INCIDENT_NOT_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(`IncidentAlreadyClosedDetails`와 같은 모양).
+ * 모양은 같아도 오류 코드마다 `details` 형식을 따로 두어, 한쪽 409에 칸을 더할 때 다른 쪽이 함께 바뀌지 않게 이름을 나눴습니다.
+ */
 export const IncidentNotClosedDetails = z.object({ status: IncidentStatus });
 export type IncidentNotClosedDetails = z.infer<typeof IncidentNotClosedDetails>;
 
