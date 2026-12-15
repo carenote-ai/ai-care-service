@@ -1,13 +1,16 @@
-import { Alert, AppFrame, Badge, Button, Card, InfoRows, MediaSlot, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, Card, ChoiceChips, InfoRows, MediaSlot, formatKstTime } from "@ai-care/ui";
 import { Link } from "react-router-dom";
 import type { IncidentDetail } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
 import {
   CLOSE_METHOD_LABEL,
+  OUTCOME_OPTIONS,
   TYPE_LABEL,
   actedText,
+  call119UntilText,
   cameraLines,
   genderLabel,
+  isOutcomeLocked,
   recordActionPanel,
   resultLabel,
   type ActionButtonKey,
@@ -56,6 +59,10 @@ export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction,
   const acted = actedText(detail, time);
   const cameras = cameraLines(detail);
   const panel = recordActionPanel(detail, nowMs);
+  const call119Line = panel.buttons.some((b) => !b.disabled) ? call119UntilText(detail, time) : null;
+  const locked = isOutcomeLocked(detail);
+  // 결과 분류는 읽기만 합니다. 저장은 contracts·서버 경로가 생긴 뒤 후속에서 붙입니다(부록 B 328번).
+  const outcome = locked ? "FALSE_ALARM" : (detail.outcome ?? null);
   return (
     <AppFrame title="사건 기록" onBack={onBack}>
       <div className="flex flex-wrap items-center gap-2">
@@ -113,6 +120,18 @@ export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction,
         <span>스켈레톤 재생은 준비 중입니다</span>
       </MediaSlot>
 
+      <Card title="결과 분류" titleAs="h2">
+        <ChoiceChips
+          label="결과"
+          options={OUTCOME_OPTIONS}
+          value={outcome}
+          disabled
+          onChange={() => {}}
+        />
+        {outcome === null ? <p className="text-fg-subtle">아직 결과가 기록되지 않았습니다.</p> : null}
+      </Card>
+
+      {call119Line ? <p className="text-fg-subtle">{call119Line}</p> : null}
       <ActionButtons buttons={panel.buttons} onSelect={onSelectAction} />
 
       {/* 사건 보고서 보기(요소 7)는 자리만 둡니다. `view.report`가 있을 때 `ST-060`·`SW-031`로 가는 버튼은 두 화면을 만드는 #160이 켭니다. */}

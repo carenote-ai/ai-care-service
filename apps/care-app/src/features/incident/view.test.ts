@@ -11,12 +11,12 @@ import {
   recordActionPanel,
   relativeAgo,
   resultLabel,
-  scoreEvidence,
   screenFor,
   statusBands,
   stepBadgeTone,
   stepLabel,
   stripContact,
+  afterText,
   timerInfo,
 } from "./view.js";
 
@@ -255,6 +255,12 @@ describe("timerInfo·contactViewRemaining·stepLabel", () => {
       hint: "2차 담당자에게도 알렸습니다",
     });
   });
+  it("남은 시간 아래 한 줄: 1차는 2차 담당자에게, 2차와 상태를 볼 수 없음은 119 신고, 단계를 모르면 없다(부록 B 322번)", () => {
+    expect(timerInfo(detail(), NOW)).toMatchObject({ prefix: "조치까지", left: "0:54", after: "지나면 2차 담당자에게 알립니다" });
+    expect(timerInfo(detail({ status: "NOTIFYING_2ND", chain: { ...detail().chain, step: 2 } }), NOW)?.after).toBe("지나면 119에 신고합니다");
+    expect(timerInfo(detail({ chain: { ...detail().chain, timer: "UNOBSERVED" } }), NOW)).toMatchObject({ prefix: "119까지", after: "지나면 119에 신고합니다" });
+    expect(afterText({ step: null, timer: null })).toBeUndefined();
+  });
   it("회복 확인 대기·끝난 사건에는 막대가 없다", () => {
     expect(timerInfo(detail({ status: "RECOVERY_PENDING" }), NOW)).toBeNull();
     expect(timerInfo(detail({ status: "RESOLVED" }), NOW)).toBeNull();
@@ -290,13 +296,12 @@ describe("표시용 문구", () => {
     expect(relativeAgo(iso(-5 * 60), NOW)).toBe("5분 전");
     expect(relativeAgo(iso(-75 * 60), NOW)).toBe("1시간 15분 전");
   });
-  it("특징값은 이름과 단위를 붙이고, 점수 근거는 이름을 아는 앞의 둘만 쓴다", () => {
+  it("특징값은 이름과 단위를 붙인다", () => {
     expect(featureRows({ hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, boxRatioFlipped: true })).toEqual([
       { key: "hipDropSpeed", label: "엉덩이 하강 속도", value: "1.8 신체 길이/초" },
       { key: "torsoAngleChangeDeg", label: "몸통 각도 변화", value: "78°" },
       { key: "boxRatioFlipped", label: "사람 영역 가로 전환", value: "예" },
     ]);
-    expect(scoreEvidence({ hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, stillSec: 12 })).toBe("엉덩이 하강 속도 1.8 신체 길이/초 · 몸통 각도 변화 78°");
   });
   it("결과 배지 글자", () => {
     expect(resultLabel({ action: acted() })).toBe("현장 대응");

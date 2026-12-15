@@ -76,6 +76,15 @@ describe("확인 창(ST-021): 버튼을 누르면 창이 뜨고, 확인 전에�
     expect(server.actionAttempts).toHaveLength(0);
   });
 
+  it("확인 창은 화면 아래에서 올라오는 시트이고, 직접 대응은 도착 여부를 묻는다고 알린다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.active);
+    press("직접 대응");
+    const d = await dialog();
+    expect(d.closest(".cn-sheet")).not.toBeNull();
+    expect(within(d).getByText("직접 대응합니다")).toBeTruthy();
+    expect(within(d).getByText("현장에 가거나 직접 처리합니다. 30분 뒤 도착 여부를 묻습니다.")).toBeTruthy();
+  });
+
   it("취소하면 창이 닫히고 저장하지 않으며, 조치 버튼은 그대로 눌린다", async () => {
     const { server } = await openIncident(INCIDENT_SCENARIOS.active);
     press("오탐");
@@ -88,11 +97,14 @@ describe("확인 창(ST-021): 버튼을 누르면 창이 뜨고, 확인 전에�
 });
 
 describe("종료 수단: 오탐·현장 대응은 골라야 확인이 눌리고, 119 신고는 묻지 않는다", () => {
-  it("현장 출동·직접 대응: 수단을 고르기 전에는 확인이 막혀 있고, 고르면 눌려 그 수단과 메모가 저장된다", async () => {
+  it("직접 대응: 수단을 고르기 전에는 확인이 막혀 있고, 고르면 눌려 그 수단과 메모가 저장된다", async () => {
     const { server, incident } = await openIncident(INCIDENT_SCENARIOS.active);
-    press("현장 출동·직접 대응");
+    press("직접 대응");
     const d = await dialog();
     expect(within(d).getByRole("radiogroup", { name: "종료 수단" })).toBeTruthy();
+    // 버튼 이름에서 빠진 "출동"을 풀어 쓴 문장(명세 05장 ST-021, 부록 B 322번)
+    expect(within(d).getByText("직접 대응합니다")).toBeTruthy();
+    expect(within(d).getByText("현장에 가거나 직접 처리합니다. 30분 뒤 도착 여부를 묻습니다.")).toBeTruthy();
     expect(within(d).getAllByRole("radio").map((r) => (r as HTMLInputElement).labels?.[0]?.textContent)).toEqual(["화면만 보고", "전화", "방문"]);
     expect(confirmButton(d).disabled).toBe(true);
     fireEvent.click(confirmButton(d));
@@ -142,13 +154,13 @@ describe("종료 수단: 오탐·현장 대응은 골라야 확인이 눌리고,
 describe("저장에 성공하면 창이 닫히고 화면이 바뀐다", () => {
   it("현장 대응: 창이 닫히고 대응 중 상태(조치 문구, 119 신고만 켜짐)가 된다", async () => {
     await openIncident(INCIDENT_SCENARIOS.active);
-    press("현장 출동·직접 대응");
+    press("직접 대응");
     const d = await dialog();
     fireEvent.click(method(d, "전화"));
     fireEvent.click(confirmButton(d));
     expect(await screen.findByText("김○○님이 14:00에 조치했습니다(현장 대응)")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "조치 확인" })).toBeNull();
-    expect(actionButton("현장 출동·직접 대응").disabled).toBe(true);
+    expect(actionButton("직접 대응").disabled).toBe(true);
     expect(actionButton("오탐").disabled).toBe(true);
     expect(actionButton("119 신고").disabled).toBe(false);
     expect(screen.getByText("주소 보기 60분 남음")).toBeTruthy();
@@ -169,7 +181,7 @@ describe("저장이 실패하면 재시도할 수 있고, 재시도해도 조치
   it("창 안에 '저장하지 못했습니다'와 재시도가 보이고, 같은 요청 ID로 다시 보내 한 건만 기록된다", async () => {
     const { server } = await openIncident(INCIDENT_SCENARIOS.active);
     server.failNextActions(1);
-    press("현장 출동·직접 대응");
+    press("직접 대응");
     const d = await dialog();
     fireEvent.click(method(d, "방문"));
     fireEvent.click(confirmButton(d));
@@ -317,14 +329,14 @@ describe("다른 담당자가 먼저 조치해 409가 오면 화면이 현재 �
     expect(screen.queryByRole("dialog", { name: "조치 확인" })).toBeNull();
     expect(screen.getByText(/이미 끝난 사건이라 저장하지 않았습니다/)).toBeTruthy();
     expect(actionButton("오탐").disabled).toBe(true);
-    expect(actionButton("현장 출동·직접 대응").disabled).toBe(true);
+    expect(actionButton("직접 대응").disabled).toBe(true);
     expect(actionButton("119 신고").disabled).toBe(false);
     expect(server.actions).toHaveLength(0);
   });
 
   it("끝난 사건이 사건 기록(ST-031)이 되는 상태이면 그 화면으로 바뀐다", async () => {
     const { server, incident } = await openIncident(INCIDENT_SCENARIOS.active);
-    press("현장 출동·직접 대응");
+    press("직접 대응");
     const d = await dialog();
     fireEvent.click(method(d, "방문"));
     server.incidents.update(
@@ -398,7 +410,7 @@ describe("상태별 버튼과 확인 창", () => {
       within(actionGroup())
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["현장 출동·직접 대응", "오탐"]);
+    ).toEqual(["직접 대응", "오탐"]);
     press("오탐");
     const d = await dialog();
     expect(confirmButton(d).disabled).toBe(true);
@@ -411,10 +423,10 @@ describe("상태별 버튼과 확인 창", () => {
 describe("다른 담당자가 먼저 조치해 끝난 사건: 119 신고만 남는다", () => {
   it("다른 담당자가 현장 대응으로 끝낸 사건(대응 중)이 열려 있으면 119 신고만 눌리고, 누르면 조치가 119 신고로 바뀐다", async () => {
     const { server } = await openIncident(INCIDENT_SCENARIOS.otherActed);
-    expect(actionButton("현장 출동·직접 대응").disabled).toBe(true);
+    expect(actionButton("직접 대응").disabled).toBe(true);
     expect(actionButton("오탐").disabled).toBe(true);
     expect(actionButton("119 신고").disabled).toBe(false);
-    fireEvent.click(actionButton("현장 출동·직접 대응")); // 막힌 버튼은 창을 열지 않는다
+    fireEvent.click(actionButton("직접 대응")); // 막힌 버튼은 창을 열지 않는다
     expect(screen.queryByRole("dialog", { name: "조치 확인" })).toBeNull();
 
     press("119 신고");
@@ -476,7 +488,7 @@ describe("계정 경계: 로그아웃·계정 전환 뒤에 늦게 도착한 조
     await go(`/incidents/${incident.id}`);
     await respond();
     harness.server.holdActions();
-    press("현장 출동·직접 대응");
+    press("직접 대응");
     const d = await dialog();
     fireEvent.click(method(d, "방문"));
     fireEvent.click(confirmButton(d));
