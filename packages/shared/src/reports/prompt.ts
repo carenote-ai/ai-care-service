@@ -1,6 +1,6 @@
 import { DailyReportLlmOutput } from "@ai-care/contracts";
 import { parseJsonObject } from "../documents/extraction.js";
-import type { LlmClient } from "../documents/llm.js";
+import { LlmError, type LlmClient } from "../documents/llm.js";
 
 // 일일 리포트 LLM 호출 (명세 04 F-RPT-01·02, 06장 8-2, 이슈 #116 중간발표 범위 3번). 원본용 한 번만 부르고(보호자용은 #140),
 // 형식이 맞지 않으면 한 번 더 요청합니다. 그래도 안 되면 호출한 쪽이 `AI_GENERATION_FAILED`로 끝냅니다.
@@ -47,7 +47,11 @@ export async function generateDailyReportText(llm: LlmClient, userPrompt: string
         return { ok: true, output, model };
       }
       reason = "INVALID_OUTPUT";
-    } catch {
+    } catch (error) {
+      // 응답은 받았지만 내용이 비어 실패했으면 헤더의 실제 모델을 남깁니다(이슈 #435). 그 밖의 오류는 이전 값 그대로입니다.
+      if (error instanceof LlmError && error.model !== undefined) {
+        model = error.model;
+      }
       reason = "LLM_ERROR";
     }
   }

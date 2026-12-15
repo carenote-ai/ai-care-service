@@ -1,4 +1,4 @@
--- 202612151200_refresh_token_rotation: 갱신 토큰 교체·재사용 폐기·최장 세션 (명세 07장 4-1 `refresh_tokens`, 02 F-AUTH-04 3번, 부록 B 329번, #640)
+-- 202612151200_refresh_token_rotation: 갱신 토큰 교체·재사용 폐기·최장 세션 (명세 07장 4-1 `refresh_tokens`, 02 F-AUTH-04 3번, 부록 B 330번, #640)
 --
 -- session_id: 로그인 한 번에서 이어진 갱신 토큰들(세션 묶음)이 같이 쓰는 값. 재사용이 감지되거나 로그아웃하면 같은 값의 행을 모두 폐기합니다.
 -- session_started_at: 그 로그인 시각. 여기서 auth.session_max_day(30일)가 지나면 갱신해도 401입니다.

@@ -120,6 +120,19 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
       expect(doc).toMatchObject({ status: "FAILED", modelName: "hosted_vllm/qwen2.5-7b" });
     });
 
+    it("FAILED(빈 응답): 두 번 모두 내용이 비어 있어도 응답은 받았으므로 헤더의 모델을 저장한다 (#435)", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed("hosted_vllm/qwen2.5-7b", () => ""));
+      const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
+      expect(doc).toMatchObject({ status: "FAILED", modelName: "hosted_vllm/qwen2.5-7b" });
+    });
+
+    it("FAILED(빈 응답, 헤더 없음): 헤더가 없으면 설정값을 저장한다 (#435)", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed(undefined, () => ""));
+      expect(await modelOf(documentId)).toBe("report");
+    });
+
     it("FAILED(응답 없음): HTTP 오류로 응답을 못 받으면 설정값을 저장한다", async () => {
       const { storage, documentId } = await upload("N01");
       await run(documentId, storage, routed("bedrock/amazon.nova-lite-v1:0", null));

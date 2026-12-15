@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createFakeBrowser } from "../testing/fakeTabs.js";
 import { CrossTabRefresh, type SharedRefresh } from "./crossTabRefresh.js";
 
-// 탭 사이 갱신 한 번만 (F-AUTH-04 3번, 부록 B 329번, #640)
+// 탭 사이 갱신 한 번만 (F-AUTH-04 3번, 부록 B 330번, #640)
 
 const okResult = (n: number): SharedRefresh => ({ kind: "ok", accessToken: `access-${n}`, accessTokenExpiresAt: "2026-12-15T12:15:00+09:00" });
 

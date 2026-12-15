@@ -124,8 +124,8 @@ common:
     refresh_token_ttl_day: 30 # 담당자·보호자 갱신 토큰. 쓰면 다시 30일
     admin_refresh_token_ttl_day: 14 # 관리자 갱신 토큰
     refresh_expiring_notice_day: 3 # 갱신 토큰 만료 며칠 전에 로그인 만료 알림을 보낼지 (부록 B 240번)
-    refresh_reuse_grace_sec: 30 # 이미 바뀐 갱신 토큰이 이 시간 안에 다시 오면 세션 묶음을 폐기하지 않음. [제안] 보안 확인 전 (부록 B 329번)
-    session_max_day: 30 # 로그인 시각에서 최장 세션. 갱신으로 넘겨 연장하지 않음. [제안] 보안 확인 전 (부록 B 329번)
+    refresh_reuse_grace_sec: 30 # 이미 바뀐 갱신 토큰이 이 시간 안에 다시 오면 세션 묶음을 폐기하지 않음. [제안] 보안 확인 전 (부록 B 330번)
+    session_max_day: 30 # 로그인 시각에서 최장 세션. 갱신으로 넘겨 연장하지 않음. [제안] 보안 확인 전 (부록 B 330번)
     login_fail_max_count: 5 # 로그인 실패 횟수 (G-03)
     login_lock_min: 5 # 실패 뒤 잠그는 시간 (G-03)
     inactive_warn_day: 7 # 마지막 접속이 이만큼 지나면 "오래 접속하지 않음" (G-03)

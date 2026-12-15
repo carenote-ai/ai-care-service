@@ -276,10 +276,11 @@ describe("AD-042 대상자 상세 — 배정", () => {
     const { server } = open(`/recipients/${RECIPIENT_ID}?tab=assignments`, { assignments: [[WORKER1.id, 1]] });
     fireEvent.click(await screen.findByRole("button", { name: "담당자 추가" }));
     const dialog = await screen.findByRole("dialog", { name: "담당자 추가" });
-    const list = await within(dialog).findByRole("list", { name: "추가할 수 있는 담당자" });
+    const list = await within(dialog).findByRole("list", { name: "추가할 수 있는 생활지원사" });
     expect(within(list).queryByText("가상지원사1")).toBeNull();
     expect(within(list).queryByText(OTHER_AGENCY.name)).toBeNull();
-    fireEvent.click(within(list).getByRole("button", { name: "가상복지사1 추가" }));
+    fireEvent.click(within(dialog).getByRole("tab", { name: "사회복지사" }));
+    fireEvent.click(within(within(dialog).getByRole("list", { name: "추가할 수 있는 사회복지사" })).getByRole("button", { name: "가상복지사1 추가" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
 
     expect(screen.getByText("저장 후 확인")).toBeTruthy();
@@ -294,6 +295,45 @@ describe("AD-042 대상자 상세 — 배정", () => {
     });
     expect(screen.queryByText("저장 후 확인")).toBeNull();
     expect(sent(server, "GET", "/users?status=ACTIVE&limit=100")).toHaveLength(1);
+  });
+
+  it("담당자 추가 창은 역할 탭마다 해당 역할 후보만 보이고, 이름 검색은 목록을 다시 받지 않고 거른다 (이슈 479)", async () => {
+    const { server } = open(`/recipients/${RECIPIENT_ID}?tab=assignments`, { assignments: [[WORKER1.id, 1]] });
+    fireEvent.click(await screen.findByRole("button", { name: "담당자 추가" }));
+    const dialog = await screen.findByRole("dialog", { name: "담당자 추가" });
+    // 처음에는 생활지원사 탭이고, 이미 배정된 사람(가상지원사1)·다른 기관·사회복지사는 보이지 않습니다.
+    const workers = await within(dialog).findByRole("list", { name: "추가할 수 있는 생활지원사" });
+    expect(within(dialog).getByRole("tab", { name: "생활지원사" }).getAttribute("aria-selected")).toBe("true");
+    expect(within(workers).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("가상지원사2")]);
+    expect(within(workers).queryByText("가상복지사1")).toBeNull();
+    // 이름 일부(앞뒤 공백 무시)를 넣으면 거르고, 맞는 사람이 없으면 검색 결과 없음 문구가 보입니다.
+    const search = within(dialog).getByLabelText("이름 검색");
+    fireEvent.change(search, { target: { value: "  지원사2 " } });
+    expect(within(dialog).getByRole("button", { name: "가상지원사2 추가" })).toBeTruthy();
+    fireEvent.change(search, { target: { value: "없는사람" } });
+    expect(within(dialog).getByText("검색 결과가 없습니다.")).toBeTruthy();
+    expect(within(dialog).queryByRole("list", { name: "추가할 수 있는 생활지원사" })).toBeNull();
+    // 탭을 바꿔도 검색어는 남고, 사회복지사 탭에는 사회복지사만 보입니다.
+    fireEvent.click(within(dialog).getByRole("tab", { name: "사회복지사" }));
+    expect((within(dialog).getByLabelText("이름 검색") as HTMLInputElement).value).toBe("없는사람");
+    expect(within(dialog).getByText("검색 결과가 없습니다.")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "복지사" } });
+    const socials = within(dialog).getByRole("list", { name: "추가할 수 있는 사회복지사" });
+    expect(within(socials).getByText("가상복지사1")).toBeTruthy();
+    expect(within(socials).queryByText("가상지원사2")).toBeNull();
+    // 담당자를 추가해도 고른 탭과 검색어는 그대로이고, 추가한 사람은 후보에서 빠져 빈 상태가 보입니다.
+    fireEvent.click(within(socials).getByRole("button", { name: "가상복지사1 추가" }));
+    expect(within(dialog).getByRole("tab", { name: "사회복지사" }).getAttribute("aria-selected")).toBe("true");
+    expect((within(dialog).getByLabelText("이름 검색") as HTMLInputElement).value).toBe("복지사");
+    expect(within(dialog).getByText("추가할 수 있는 사회복지사가 없습니다.")).toBeTruthy();
+    // 창을 닫았다 다시 열면 처음 상태(생활지원사 탭, 빈 검색어)로 돌아옵니다.
+    fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+    fireEvent.click(screen.getByRole("button", { name: "담당자 추가" }));
+    const reopened = await screen.findByRole("dialog", { name: "담당자 추가" });
+    expect(within(reopened).getByRole("tab", { name: "생활지원사" }).getAttribute("aria-selected")).toBe("true");
+    expect((within(reopened).getByLabelText("이름 검색") as HTMLInputElement).value).toBe("");
+    // 검색하고 탭을 바꾸는 동안 후보 목록은 창을 열 때 한 번씩만 받았습니다(열기 2번 = 2번).
+    expect(sent(server, "GET", "/users?status=ACTIVE&limit=100")).toHaveLength(2);
   });
 
   it("1·2차나 사회복지사가 빠지면 저장 전에 알려 주고 요청은 가지 않는다", async () => {
@@ -339,6 +379,7 @@ describe("AD-042 대상자 상세 — 배정", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "담당자 추가" }));
     const dialog = await screen.findByRole("dialog", { name: "담당자 추가" });
+    fireEvent.click(await within(dialog).findByRole("tab", { name: "사회복지사" }));
     fireEvent.click(await within(dialog).findByRole("button", { name: `${OTHER_AGENCY.name} 추가` }));
     fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
     fireEvent.click(within(screen.getByRole("radiogroup", { name: `${OTHER_AGENCY.name} 알림 순서` })).getByLabelText("2차"));

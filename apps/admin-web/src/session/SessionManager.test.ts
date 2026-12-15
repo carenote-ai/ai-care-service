@@ -3,7 +3,7 @@ import { createServices } from "../services.js";
 import { createFakeBrowser } from "../testing/fakeTabs.js";
 import { FakeServer } from "../testing/fakeServer.js";
 
-// 갱신 요청은 한 번에 하나만 (F-AUTH-04 3번, 부록 B 329번, #640). 서버가 갱신마다 쿠키의 갱신 토큰을 바꿉니다.
+// 갱신 요청은 한 번에 하나만 (F-AUTH-04 3번, 부록 B 330번, #640). 서버가 갱신마다 쿠키의 갱신 토큰을 바꿉니다.
 
 const refreshCalls = (server: FakeServer) => server.requests.filter((r) => r.method === "POST" && r.path === "/auth/tokens").length;
 
