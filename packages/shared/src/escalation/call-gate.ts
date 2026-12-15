@@ -87,6 +87,23 @@ export const CALL_HOLD_ALERT_NOTIFICATIONS_KEY = "holdAlertNotificationIds";
 export const CALL_HOLD_UNREACHED_REASON = "CALL_HOLD_UNREACHED";
 
 /**
+ * 사건을 만든 기록의 `MISMATCH` 사유(그 기록의 `DEVICE_EVENT_MISMATCH` 감사 로그 `detail.reasons`). 없으면 null.
+ * 사건 이력 `CALL_HOLD`의 `detail.mismatchReasons`에 그대로 싣습니다. 설정 버전이 서버 현재 버전과 달랐으면 `CONFIG_STALE`이 들어 있어
+ * 운영팀이 설정 배포 문제와 조작 의심을 구분합니다(보안 확인 12/9 #308 S8 덧붙임, 명세 03 F-DET-03 4번, 부록 B 337번, #406).
+ * 보류 사유(`call_hold_reason`, contracts `CallHoldReason`)와 보류 동작은 바꾸지 않습니다.
+ */
+export async function findMismatchReasons(db: DbExecutor, incident: Pick<IncidentRow, "id" | "sourceEventId">): Promise<string[] | null> {
+  const result = await db.execute<{ reasons: unknown }>(sql`
+    SELECT detail->'reasons' AS reasons
+    FROM audit_logs
+    WHERE action = 'DEVICE_EVENT_MISMATCH' AND detail->>'incidentId' = ${incident.id}
+    ORDER BY (detail->>'eventId' = ${incident.sourceEventId}) DESC, occurred_at, id
+    LIMIT 1`);
+  const reasons = result.rows[0]?.reasons;
+  return Array.isArray(reasons) && reasons.every((r) => typeof r === "string") ? (reasons as string[]) : null;
+}
+
+/**
  * 119 보류에 들어감(할 일 5). 바뀐 행이 없으면 null.
  * 보류 알림을 보낼 1·2차 담당자가 0명이면 "닿지 않음"으로 보고 마감을 처음부터 `alert.call_hold_unreached_wait_sec` 뒤로 둡니다(부록 B 310번, #566).
  * 실패할 알림이 없어 DLQ 처리기의 전원 실패 판정(306번)이 일어나지 않으므로, 60초는 보류에 들어간 때부터 셉니다([제안]).
@@ -128,11 +145,13 @@ async function enterCallHold(
     });
     holdAlertIds.push(notificationId);
   }
+  // 점수 불일치 보류는 그 사유(`CONFIG_STALE` 포함)를 함께 적습니다(#406). 찾지 못하면 null입니다.
+  const mismatchDetail = reasons.includes("MISMATCH") ? { mismatchReasons: await findMismatchReasons(ctx.tx, incident) } : {};
   // 보류 알림 행 ID를 이력에 남겨 DLQ 처리기가 이 알림의 발송 실패를 가르게 합니다(#546). 알림을 만든 뒤에 적습니다.
   await recordIncidentEvent(ctx.tx, {
     incidentId: incident.id,
     kind: "CALL_HOLD",
-    detail: { reason, reasons, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min, [CALL_HOLD_ALERT_NOTIFICATIONS_KEY]: holdAlertIds },
+    detail: { reason, reasons, ...mismatchDetail, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min, [CALL_HOLD_ALERT_NOTIFICATIONS_KEY]: holdAlertIds },
     occurredAt: now,
   });
   if (isUnreached) {

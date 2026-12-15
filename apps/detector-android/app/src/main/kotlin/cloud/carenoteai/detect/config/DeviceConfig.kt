@@ -1,5 +1,6 @@
 package cloud.carenoteai.detect.config
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -11,31 +12,83 @@ data class DeviceConfig(
     val inferenceFps: Int,
     /** 서버 설정을 다시 받는 주기(분, `detection.device.configPollMin`) */
     val configPollMin: Int,
+    /** heartbeat를 보내는 주기(초, `detection.device.heartbeatIntervalSec`, 02 F-DEV-04 1번) */
+    val heartbeatIntervalSec: Int,
+    /** 기기 온도가 높을 때 차례로 낮추는 추론 fps(`detection.device.thermalFpsSteps`, G-16) */
+    val thermalFpsSteps: List<Int>,
+    /** 이 온도(℃) 이상이면 추론 fps를 한 단계 낮춥니다(`detection.device.highTempC`, G-03) */
+    val highTempC: Int,
+    /** 카메라를 열지 못한 채 이만큼(분) 지나면 heartbeat에 카메라 실패를 싣습니다(`detection.device.cameraFailMin`, G-03) */
+    val cameraFailMin: Int,
+    /** 프레임 평균 밝기(0~255)가 이보다 낮으면 어두움 후보(`detection.device.darkLumaThreshold`, 부록 B 182번) */
+    val darkLumaThreshold: Int,
+    /** 어두움 후보가 이만큼(초) 이어지면 `isTooDark`(`detection.device.darkConfirmSec`, 부록 B 182번) */
+    val darkConfirmSec: Int,
 ) {
     companion object {
         // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. 시험 자원을 만드는 app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
         // `절.키`는 서버 응답 `detection` 아래의 경로입니다(config/detection.yaml `common.절.키`의 camelCase).
         const val KEY_INFERENCE_FPS = "device.inferenceFps"
         const val KEY_CONFIG_POLL_MIN = "device.configPollMin"
+        const val KEY_HEARTBEAT_INTERVAL_SEC = "device.heartbeatIntervalSec"
+        const val KEY_THERMAL_FPS_STEPS = "device.thermalFpsSteps"
+        const val KEY_HIGH_TEMP_C = "device.highTempC"
+        const val KEY_CAMERA_FAIL_MIN = "device.cameraFailMin"
+        const val KEY_DARK_LUMA_THRESHOLD = "device.darkLumaThreshold"
+        const val KEY_DARK_CONFIRM_SEC = "device.darkConfirmSec"
 
-        /** 앱이 읽는 키 전체. 뒤 이슈(#118 heartbeat 등)가 키를 더하면 `KEY_` 상수를 만들고 여기에 더합니다. `DeviceConfigTest`가 둘이 같은지 확인합니다. */
-        val KEYS: List<String> = listOf(KEY_INFERENCE_FPS, KEY_CONFIG_POLL_MIN)
+        /** 밝기 값의 최댓값(8비트). 설정값이 아니라 값의 범위입니다(contracts `darkLumaThreshold` 0~255). */
+        private const val LUMA_MAX = 255 // 숫자 허용: 8비트 밝기의 최댓값(값의 범위)
+
+        /** 앱이 읽는 키 전체. 키를 더하면 `KEY_` 상수를 만들고 여기에 더합니다. `DeviceConfigTest`가 둘이 같은지 확인합니다. */
+        val KEYS: List<String> = listOf(
+            KEY_INFERENCE_FPS,
+            KEY_CONFIG_POLL_MIN,
+            KEY_HEARTBEAT_INTERVAL_SEC,
+            KEY_THERMAL_FPS_STEPS,
+            KEY_HIGH_TEMP_C,
+            KEY_CAMERA_FAIL_MIN,
+            KEY_DARK_LUMA_THRESHOLD,
+            KEY_DARK_CONFIRM_SEC,
+        )
 
         /** 서버 응답의 `detection` 객체에서 읽습니다. */
         fun fromDetection(detection: JSONObject): DeviceConfig = DeviceConfig(
             inferenceFps = requirePositiveInt(detection, KEY_INFERENCE_FPS),
             configPollMin = requirePositiveInt(detection, KEY_CONFIG_POLL_MIN),
+            heartbeatIntervalSec = requirePositiveInt(detection, KEY_HEARTBEAT_INTERVAL_SEC),
+            thermalFpsSteps = requirePositiveIntList(detection, KEY_THERMAL_FPS_STEPS),
+            highTempC = requirePositiveInt(detection, KEY_HIGH_TEMP_C),
+            cameraFailMin = requirePositiveInt(detection, KEY_CAMERA_FAIL_MIN),
+            darkLumaThreshold = requireIntIn(detection, KEY_DARK_LUMA_THRESHOLD, 0..LUMA_MAX),
+            darkConfirmSec = requirePositiveInt(detection, KEY_DARK_CONFIRM_SEC),
         )
 
-        private fun requirePositiveInt(detection: JSONObject, key: String): Int {
+        private fun valueOf(detection: JSONObject, key: String): Any {
             val value = detection.optJSONObject(key.substringBefore('.'))?.opt(key.substringAfter('.'))
             if (value == null || value == JSONObject.NULL) {
                 throw InvalidDeviceConfigException("설정 값이 없습니다: $key")
             }
-            if (value !is Number || value.toDouble() != value.toInt().toDouble() || value.toInt() <= 0) {
-                throw InvalidDeviceConfigException("설정 값이 양의 정수가 아닙니다: $key")
+            return value
+        }
+
+        private fun intOrNull(value: Any): Int? =
+            if (value is Number && value.toDouble() == value.toInt().toDouble()) value.toInt() else null
+
+        private fun requirePositiveInt(detection: JSONObject, key: String): Int =
+            intOrNull(valueOf(detection, key))?.takeIf { it > 0 } ?: throw InvalidDeviceConfigException("설정 값이 양의 정수가 아닙니다: $key")
+
+        private fun requireIntIn(detection: JSONObject, key: String, range: IntRange): Int =
+            intOrNull(valueOf(detection, key))?.takeIf { it in range } ?: throw InvalidDeviceConfigException("설정 값이 범위 밖입니다: $key")
+
+        /** 양의 정수 배열(한 개 이상). contracts `thermalFpsSteps`와 같습니다. */
+        private fun requirePositiveIntList(detection: JSONObject, key: String): List<Int> {
+            val array = valueOf(detection, key) as? JSONArray ?: throw InvalidDeviceConfigException("설정 값이 배열이 아닙니다: $key")
+            val values = (0 until array.length()).map { index ->
+                intOrNull(array.get(index))?.takeIf { it > 0 } ?: throw InvalidDeviceConfigException("설정 값이 양의 정수 배열이 아닙니다: $key")
             }
-            return value.toInt()
+            if (values.isEmpty()) throw InvalidDeviceConfigException("설정 값이 비었습니다: $key")
+            return values
         }
     }
 }

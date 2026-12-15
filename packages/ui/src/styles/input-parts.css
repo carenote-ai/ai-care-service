@@ -1,0 +1,676 @@
+/*
+ * 안부확인 입력 화면 부품의 모양: 값 하나 고르는 칸(PickField), 선택 버튼 묶음(ChoiceButtons), 더하기·빼기 칸(Stepper),
+ * 그리고 안부확인 입력·업로드·기록 보기 화면(CW-020·021·030·031, ST-050)이 같이 쓰는 카드 안 배치.
+ * 원본은 apps/care-app/design의 cw-020-form.html·cw-030-upload.html·st-050-visitlog.html과 mock-parts.css(12/14 사용자 확인)이고, 여기로 옮겼습니다(#655).
+ * 색은 토큰(--cn-*)과 incident-parts.css의 상태 색(--cn-tone-*)만 씁니다.
+ */
+
+/* ---------- 카드: 제목 16px/600, 안의 항목은 12px 간격 ---------- */
+.cn-formcard {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  margin: 0;
+  padding: 1.6rem;
+  border-radius: var(--cn-card-radius);
+  background: var(--cn-surface);
+  box-shadow: var(--cn-card-shadow);
+}
+.cn-formcard > h2 {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+
+/* ---------- 항목 한 개: 이름 줄 + 고르는 칸 ---------- */
+.cn-q {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  /* 빠진 항목으로 옮길 때 위쪽 제목 줄에 가리지 않게 */
+  scroll-margin-top: 8rem;
+}
+.cn-q + .cn-q,
+.cn-pickrow + .cn-pickrow {
+  padding-top: 1.2rem;
+  border-top: var(--cn-line) solid var(--cn-divider);
+}
+.cn-q-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 2.2rem;
+}
+.cn-q-name small {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  font-weight: 400;
+}
+/* 빠진 필수 항목, 추출 누락은 빨강. 추출 "확인 필요"는 주황 */
+.cn-q-flag {
+  color: var(--cn-danger-fg);
+  font-size: 1.3rem;
+  font-weight: 500;
+}
+.cn-q-flag.unsure {
+  color: var(--cn-warning-fg);
+}
+.cn-q-quote {
+  margin: 0;
+  padding: 0.8rem 1.2rem;
+  border-radius: 0.8rem;
+  background: var(--cn-tone-orange-soft);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+/* 추출 결과 확인의 읽은 값(읽기 전용) */
+.cn-q-value {
+  margin: 0;
+  padding: 0.9rem 1.2rem;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 500;
+  line-height: 2.2rem;
+  white-space: pre-wrap;
+}
+.cn-q-value.empty {
+  color: var(--cn-fg-subtle);
+  font-weight: 400;
+}
+.cn-q.miss .cn-q-value {
+  outline: 0.15rem solid var(--cn-tone-red);
+  outline-offset: 0.2rem;
+}
+.cn-q.unsure .cn-q-value {
+  outline: 0.15rem solid var(--cn-tone-orange);
+  outline-offset: 0.2rem;
+}
+
+/* ---------- 선택 버튼 묶음(ChoiceButtons) ----------
+ * 회색 면. 고른 것은 주 색(옅은 초록 바탕 + 초록 테두리 + 초록 굵은 글자). 보이는 높이 40px, 제공 형태(large)만 44px */
+.cn-choices {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: 0.6rem;
+  padding: 0.2rem;
+  margin: -0.2rem;
+  border-radius: 1.2rem;
+}
+.cn-choices > button {
+  min-height: 4rem;
+  padding: 0 0.4rem;
+  border: 0.15rem solid transparent;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+.cn-choices > button[aria-checked="true"] {
+  border-color: var(--cn-primary);
+  background: var(--cn-tone-green-soft);
+  color: var(--cn-fg-primary);
+  font-weight: 600;
+}
+.cn-choices > button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.cn-choices.large > button {
+  min-height: 4.4rem;
+  font-weight: 500;
+}
+.cn-choices.danger,
+.cn-stepper.invalid,
+.cn-pickfield.invalid .cn-pickfield-value,
+.cn-memo.invalid textarea,
+.cn-timerow.invalid {
+  outline: 0.15rem solid var(--cn-tone-red);
+  outline-offset: 0.2rem;
+}
+.cn-choices.warning {
+  outline: 0.15rem solid var(--cn-tone-orange);
+  outline-offset: 0.2rem;
+}
+/* 빠진 항목 표시(빨간 outline)가 초점 테두리를 덮지 않게 초점은 box-shadow로 따로 보입니다. */
+.cn-pickfield.invalid .cn-pickfield-value:focus-visible,
+.cn-memo.invalid textarea:focus-visible,
+.cn-timerow.invalid input:focus-visible,
+.cn-vitals input[aria-invalid="true"]:focus-visible,
+.cn-choices.danger > button:focus-visible,
+.cn-stepper.invalid button:focus-visible {
+  box-shadow: var(--krds-box-shadow-outline);
+}
+
+/* ---------- 더하기·빼기 칸(Stepper) ---------- */
+.cn-stepper {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.4rem;
+  border-radius: 1rem;
+}
+.cn-stepper > button {
+  width: 4rem;
+  height: 4rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg);
+  font-size: 2rem;
+  cursor: pointer;
+}
+.cn-stepper > button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.cn-stepper > output {
+  min-width: 6.4rem;
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 값 하나 고르는 칸(PickField) ----------
+ * 값이 적힌 버튼 + 그 아래에 뜨는 목록(.cn-menu, FilterBar와 같은 모양). 칸이 줄의 오른쪽에 있어 목록도 오른쪽 끝을 맞춥니다. */
+.cn-pickrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+}
+.cn-pickfield {
+  position: relative;
+  min-width: 0;
+}
+.cn-pickfield-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 100%;
+  min-height: 4rem;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cn-pickfield-value.empty {
+  color: var(--cn-fg-subtle);
+}
+.cn-pickfield-value::after {
+  content: "";
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: -0.3rem;
+  border-right: 0.15rem solid var(--cn-fg-subtle);
+  border-bottom: 0.15rem solid var(--cn-fg-subtle);
+  transform: rotate(45deg);
+}
+.cn-pickfield-value[aria-expanded="true"]::after {
+  margin-top: 0.3rem;
+  transform: rotate(225deg);
+}
+.cn-pickfield-value:disabled {
+  cursor: default;
+}
+.cn-pickfield-value:disabled::after {
+  display: none;
+}
+.cn-pickfield .cn-menu {
+  top: calc(100% + 0.6rem);
+  right: 0;
+  left: auto;
+}
+
+/* ---------- 시작·종료: 시각 두 개와 소요 시간이 375px 한 줄에 ---------- */
+.cn-timerow {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  border-radius: 1rem;
+}
+.cn-timerow-state {
+  flex: 1;
+  min-width: 0;
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+.cn-timerow-state b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+.cn-timerow > span:not(.cn-timerow-state) {
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+  white-space: nowrap;
+}
+.cn-timerow > button {
+  flex: none;
+  min-width: 8rem;
+  min-height: 4rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--cn-primary);
+  color: var(--cn-fg-on-fill);
+  font-size: 1.5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cn-timerow input,
+.cn-vitals input {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 4rem;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-strong);
+  font: inherit;
+  /* 입력 글자는 16px: 더 작으면 iOS가 화면을 확대합니다 */
+  font-size: 1.6rem;
+  font-weight: 500;
+}
+
+/* ---------- 체온·혈압 ---------- */
+.cn-vitals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+}
+.cn-vitals input {
+  width: 7.2rem;
+  text-align: center;
+}
+.cn-vitals input[aria-invalid="true"] {
+  outline: 0.15rem solid var(--cn-tone-red);
+  outline-offset: 0.2rem;
+}
+
+/* ---------- 메모 ---------- */
+.cn-memo textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 9.6rem;
+  padding: 1.2rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-strong);
+  font: inherit;
+  font-size: 1.6rem;
+  line-height: 2.4rem;
+  resize: vertical;
+}
+.cn-memo-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.2rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-memo-foot > span:last-child {
+  flex: none;
+}
+
+/* 미수신일 때 공통 항목을 접어 둔 안내 한 줄 */
+.cn-skip {
+  margin: 0;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+/* 밑줄 글자 버튼: "그래도 입력", "변경", "추출 결과 버리기" */
+.cn-textbtn {
+  min-height: 4.4rem;
+  padding: 0 0.4rem;
+  border: 0;
+  background: none;
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.cn-skip .cn-textbtn {
+  min-height: 0;
+  padding: 0;
+}
+.cn-textbtn.subtle {
+  align-self: center;
+  color: var(--cn-fg-subtle);
+}
+.cn-textbtn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* ---------- 위쪽 안내 띠: 추출 요약, 대상자 번호 다름, 규칙 알림 ---------- */
+.cn-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 1.4rem 1.6rem;
+  border-radius: var(--cn-card-radius);
+  background: var(--tone-soft, var(--cn-surface));
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+.cn-banner > b {
+  color: var(--tone-lite, var(--cn-fg-strong));
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.cn-banner.small {
+  gap: 0.2rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-banner.small > b {
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+
+/* 원문 텍스트 접는 영역 */
+.cn-raw > summary {
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+  cursor: pointer;
+}
+.cn-raw > pre,
+.cn-raw > p {
+  margin: 0.8rem 0 0;
+  color: var(--cn-fg);
+  font: inherit;
+  font-size: 1.3rem;
+  line-height: 2.2rem;
+  white-space: pre-wrap;
+}
+
+/* ---------- PDF 업로드(CW-030) ---------- */
+/* 파일 고르기: 점선 상자를 누르면 파일 선택. 실제 입력은 화면 밖에 둡니다 */
+.cn-filebox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 2.8rem 1.6rem;
+  border: 0.15rem dashed var(--cn-border);
+  border-radius: 1.2rem;
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+  text-align: center;
+  cursor: pointer;
+}
+.cn-filebox[hidden] {
+  display: none;
+}
+.cn-filebox:focus-within {
+  outline: 0.2rem solid var(--cn-primary);
+  outline-offset: 0.2rem;
+}
+.cn-filebox b {
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.cn-filebox input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* 고른 파일 한 줄 */
+.cn-filerow {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1.2rem;
+  border-radius: 1.2rem;
+  background: var(--cn-page-gray);
+}
+.cn-filerow.bad {
+  outline: 0.15rem solid var(--cn-tone-red);
+}
+.cn-filerow-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 0.8rem;
+  background: var(--cn-surface);
+  color: var(--cn-fg-subtle);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.cn-filerow-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-filerow-text b {
+  overflow: hidden;
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 2.2rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cn-filerow .cn-textbtn {
+  flex: none;
+}
+/* 안내·결과 상자: 읽는 중, 다 읽음, 오류가 모두 같은 모양. 제목 14px/600(오류만 빨강), 설명 13px 회색 */
+.cn-formcard.cn-msg {
+  gap: 0.4rem;
+}
+.cn-msg-title {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 2.2rem;
+}
+.cn-msg-title.bad {
+  color: var(--cn-danger-fg);
+}
+.cn-msg-sub {
+  margin: 0;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+/* 읽는 중: 끝을 모르는 진행 막대 */
+.cn-runbar {
+  position: relative;
+  height: 0.6rem;
+  margin: 0.8rem 0;
+  overflow: hidden;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+}
+.cn-runbar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--cn-primary);
+  animation: cn-run 1.6s ease-in-out infinite;
+}
+@keyframes cn-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn-runbar::after {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}
+
+/* ---------- 중복 기록 선택 창(CW-021): 두 기록을 나란히 ---------- */
+.cn-dup-sub {
+  margin: 0;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-dup {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+.cn-dup dl {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 1.2rem;
+  border-radius: 1.2rem;
+  background: var(--cn-page-gray);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-dup dt {
+  margin-bottom: 0.4rem;
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+.cn-dup dd {
+  margin: 0;
+  color: var(--cn-fg);
+}
+.cn-dup dd > span {
+  color: var(--cn-fg-subtle);
+}
+.cn-dup-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.cn-dup-acts .krds-btn {
+  height: auto;
+  min-height: var(--krds-size-height-7);
+  flex-direction: column;
+}
+.cn-dup-acts small {
+  display: block;
+  color: var(--cn-fg-subtle);
+  font-size: 1.2rem;
+  font-weight: 400;
+}
+
+/* ---------- 기록 보기(ST-050) ---------- */
+.cn-loghead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.cn-loghead-name {
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.cn-loghead-chip {
+  padding: 0 0.8rem;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  line-height: 2.2rem;
+}
+.cn-loghead-state {
+  margin-left: auto;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+}
+/* 규칙 알림에 걸린 값: 빨간 굵은 글자(F-VLOG-07) */
+.cn-alertvalue {
+  color: var(--cn-danger-fg);
+  font-weight: 600;
+}
+.cn-logmemo {
+  margin: 0;
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+  white-space: pre-wrap;
+}
+
+/* ---------- 하단 고정 버튼 줄 위의 한 줄 안내("빠진 항목 2개가 있습니다") ---------- */
+.cn-actions.has-note {
+  flex-wrap: wrap;
+}
+.cn-actions-note {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  line-height: 2rem;
+  text-align: center;
+}
+.cn-actions-note b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+.cn-actions-note button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cn-danger-fg);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}

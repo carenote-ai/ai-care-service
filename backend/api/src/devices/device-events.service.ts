@@ -36,6 +36,7 @@ import { createActivityBatchService, type ActivityBatchResult } from "./activity
 import { createHeartbeatService } from "./heartbeat.service.js";
 import { createShadowFallRecordService, type ShadowFallRecordResult } from "./shadow-fall-record.service.js";
 import { classifyLateness, verifyFallEvent, type AsyncFallConfigResolver, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
+import { createSecurityEventBurstCheck, findDeviceAppVersion, versionForAudit, type SecurityEventVersions } from "./security-events.js";
 
 // 감지 이벤트 서버 검증과 사건 생성·병합 (명세 03 F-DET-03, F-INC-01, 이슈 #100).
 // 검사 순서: 기기 토큰·기기 ACTIVE(401) → 대상자 ACTIVE(409) → 형식(400) → 24시간(409 EVENT_TOO_OLD)
@@ -53,6 +54,12 @@ export interface DeviceEventsDeps {
    * 시험은 `currentFallConfigResolver`를 씁니다.
    */
   resolveFallConfig: FallConfigResolver | AsyncFallConfigResolver;
+  /**
+   * 서버 현재 설정 버전(감지 설정 응답의 `configVersion`). `MISMATCH`이고 기록의 버전이 이와 다르면 사유 `CONFIG_STALE`을 더합니다(#406, 부록 B 337번).
+   * 서버는 요청 때의 지금 버전(`configVersions.currentVersion()`, 저장된 민감도 묶음을 덮은 값, #673)을 넘깁니다.
+   * 없거나 읽지 못하면 `CONFIG_STALE`을 더하지 않습니다(낙상 접수는 막지 않음).
+   */
+  currentConfigVersion?: () => string | null | Promise<string | null>;
   verifyDeviceToken: DeviceTokenVerifier;
   /** 운영 알림(#80). 기기 번호만 싣습니다. */
   sendOpsAlert: SendOpsAlert;
@@ -133,6 +140,18 @@ const eventIdOf = (body: unknown): string | null => {
 
 export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
+  // 보안 이벤트를 남긴 뒤 같은 기기의 몰림을 셉니다(#406). 커밋한 뒤에 부릅니다.
+  const checkSecurityEventBurst = createSecurityEventBurstCheck({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
+  // 서버 현재 설정 버전(#406 `CONFIG_STALE`). 읽지 못해도 낙상 접수(P0)는 계속하고, 사유만 더하지 않습니다.
+  const currentConfigVersionOrNull = async (traceId: string): Promise<string | null> => {
+    if (!deps.currentConfigVersion) return null;
+    try {
+      return (await deps.currentConfigVersion()) ?? null;
+    } catch (error) {
+      logger.error("서버 현재 설정 버전을 읽지 못함", { traceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+      return null;
+    }
+  };
   const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
   const activityBatches = createActivityBatchService({ db, config, logger });
   const shadowRecords = createShadowFallRecordService({ db, config, logger });
@@ -164,11 +183,15 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     await deps.sendOpsAlert({ kind: "FALL_RECORD_REJECTED", subjectId: deviceId, reason, discriminator: eventIdOf(body) ?? reason, traceId });
   }
 
-  /** 보안 이벤트 = 감사 로그 한 줄(G-112). `actor_type` `DEVICE`, `detail.securityEvent = true`. */
+  /**
+   * 보안 이벤트 = 감사 로그 한 줄(G-112). `actor_type` `DEVICE`, `detail.securityEvent = true`.
+   * `detail`에 앱 버전·설정 버전을 함께 넣습니다(보안 확인 12/9 #308 S6 나, 부록 B 337번). 설정 버전은 기록에 실린 값입니다.
+   */
   function securityEvent(
     deviceId: string,
     action: "DEVICE_EVENT_TOO_OLD" | "DEVICE_EVENT_MISMATCH",
     eventId: string,
+    versions: SecurityEventVersions,
     detail: Record<string, unknown>,
     traceId: string,
   ): AuditEntryInput {
@@ -177,7 +200,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       actor: { type: "DEVICE", id: deviceId },
       targetId: deviceId,
       result: "FAILURE",
-      detail: { securityEvent: true, eventId, ...detail },
+      detail: { securityEvent: true, eventId, appVersion: versions.appVersion, configVersion: versions.configVersion, ...detail },
       eventId: derivedUuid(`${action}:${deviceId}:${eventId}`),
       traceId,
     };
@@ -421,6 +444,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
             device.id,
             "DEVICE_EVENT_MISMATCH",
             event.eventId,
+            { appVersion: await findDeviceAppVersion(tx, device.id), configVersion: versionForAudit(event.configVersion) },
             { incidentId, reasons: check.reasons, clipIssues: check.clipIssues, recomputedScore: check.recomputedScore, reportedScore: event.payload.score },
             traceId,
           ),
@@ -525,8 +549,10 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       const lateness = classifyLateness(event.sentAt, event.payload.confirmedAt, staleMin);
       if (lateness.kind === "TOO_OLD") {
         const audit = createAuditLog({ store: createAuditStore(db) });
-        await audit.record(securityEvent(device.id, "DEVICE_EVENT_TOO_OLD", event.eventId, { lateBySec: lateness.lateBySec }, traceId));
+        const versions = { appVersion: await findDeviceAppVersion(db, device.id), configVersion: versionForAudit(event.configVersion) };
+        await audit.record(securityEvent(device.id, "DEVICE_EVENT_TOO_OLD", event.eventId, versions, { lateBySec: lateness.lateBySec }, traceId));
         await rejectFallRecord(device.id, "EVENT_TOO_OLD", event, traceId);
+        await checkSecurityEventBurst(device.id, traceId);
         throw appErrorOf("EVENT_TOO_OLD");
       }
 
@@ -537,11 +563,17 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
 
       // 버전 값은 DB 보관에서 찾을 수 있어 먼저 기다린 뒤, 판정은 그 값으로 동기 계산합니다(계산식은 그대로, #673).
       const fallConfig = await deps.resolveFallConfig(event.configVersion);
-      const check = verifyFallEvent(event, () => fallConfig);
+      // 서버 현재 버전은 `MISMATCH`일 때만 읽습니다(`CONFIG_STALE`은 그때만 붙음). `OK` 접수에는 DB 읽기를 더하지 않습니다.
+      const firstCheck = verifyFallEvent(event, () => fallConfig);
+      const check = firstCheck.verification === "MISMATCH" ? verifyFallEvent(event, () => fallConfig, await currentConfigVersionOrNull(traceId)) : firstCheck;
       const { result, isMismatchRepeated, effect, mergeKind } = await saveFallEvent(device, event, lateness, check, traceId, options);
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
         void announce(effect, device, traceId);
+      }
+      if (check.verification === "MISMATCH" && result.statusCode === 201 && result.mockFallRefused !== true) {
+        // 보안 이벤트(`DEVICE_EVENT_MISMATCH`)를 남긴 트랜잭션이 커밋된 뒤입니다.
+        await checkSecurityEventBurst(device.id, traceId);
       }
       if (isMismatchRepeated) {
         await deps.sendOpsAlert({ kind: "SCORE_MISMATCH_REPEATED", subjectId: device.id, reason: "SCORE_MISMATCH", discriminator: event.eventId, traceId });

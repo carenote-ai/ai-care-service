@@ -1,4 +1,4 @@
-import type { Logger, PushSender, DetectionConfig } from "@ai-care/shared";
+import type { Logger, PushSender, DetectionConfig, SendOpsAlert } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
 import { createRecheckRequester } from "@ai-care/shared/escalation";
 import { createIncidentUpdatedNotifier, type ModeKeepConditions, type RedisLike } from "@ai-care/shared/realtime";
@@ -20,6 +20,8 @@ export interface RealtimeDeps {
   redis: RedisLike;
   config: DetectionConfig;
   logger: Logger;
+  /** 운영 알림(#80). 재확인 좌표 거부의 보안 이벤트 몰림(`DEVICE_SECURITY_EVENT_BURST`, #406)에 씁니다. */
+  sendOpsAlert: SendOpsAlert;
   /** 끊긴 기기에 보내는 FCM 데이터 메시지(`CHECK_STATE`). 실제 FCM은 #98 뒤에 붙입니다. */
   push: PushSender;
   /** 사용자 접근 토큰 검증. 12/10 통합 때 #82의 함수로 바꿉니다. */
@@ -35,7 +37,7 @@ export function createRealtime(deps: RealtimeDeps) {
   const scheduler = deps.scheduler ?? realScheduler;
 
   const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(), config, logger });
-  const rechecks = createRecheckService({ db, redis, config, modes, logger });
+  const rechecks = createRecheckService({ db, redis, config, modes, sendOpsAlert: deps.sendOpsAlert, logger });
 
   const gateway = createRealtimeGateway({
     config,

@@ -53,6 +53,8 @@ export interface IncidentModeRow {
   recheckRequestId: string | null;
   recheckLastSeq: number | null;
   recheckResult: string | null;
+  /** 사건을 만든 기록의 설정 버전. 재확인 좌표를 거부할 때 보안 이벤트 `detail.configVersion`에 넣습니다(#406). */
+  configVersion: string | null;
 }
 
 export async function findIncident(db: DbExecutor, incidentId: string): Promise<IncidentModeRow | null> {
@@ -64,6 +66,7 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
       recheckRequestId: incidents.recheckRequestId,
       recheckLastSeq: incidents.recheckLastSeq,
       recheckResult: incidents.recheckResult,
+      configVersion: incidents.configVersion,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
@@ -81,6 +84,7 @@ export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<
       recheckRequestId: incidents.recheckRequestId,
       recheckLastSeq: incidents.recheckLastSeq,
       recheckResult: incidents.recheckResult,
+      configVersion: incidents.configVersion,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))

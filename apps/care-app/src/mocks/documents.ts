@@ -29,6 +29,8 @@ export interface MockDocuments {
   uploads: Array<{ recipientId: string; fileName: string }>;
   /** 확인 완료가 처리된 기록 ID들 */
   confirmed: string[];
+  /** "추출 결과 버리기"로 취소된 확인 전 기록 ID들(이슈 655, `[제안]`) */
+  discarded: string[];
 }
 
 const SOURCE_TEXT = [
@@ -71,7 +73,7 @@ function fieldsFor(scenario: MockDocument["scenario"]): ExtractedVisitLogFields 
 /** 파일 이름·대상자로 만든 문서 하나를 다루는 mock. `createMockServer`가 `/documents`·`/visit-logs/{id}/confirmation`을 이쪽으로 넘깁니다. */
 export function createMockDocuments(deps: MockDocumentDeps) {
   const documents = new Map<string, MockDocument>();
-  const state: MockDocuments = { uploads: [], confirmed: [] };
+  const state: MockDocuments = { uploads: [], confirmed: [], discarded: [] };
   let seq = 0;
   const uuid = (kind: number) => `${kind}0000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 
@@ -179,6 +181,16 @@ export function createMockDocuments(deps: MockDocumentDeps) {
     return deps.ok({ visitLogId, status: "CONFIRMED", confirmedAt: doc.confirmedAt, duplicateResolution: null, supersededVisitLogId: null, discardedVisitLogId: null });
   }
 
+  /** 확인 전 추출 초안의 취소(`POST /visit-logs/{visitLogId}/cancellation`). 서버처럼 지우지 않고 `CANCELLED`로 남깁니다. */
+  function discard(req: Request, visitLogId: string): Response {
+    const auth = deps.requireCareWorker(req);
+    if (auth instanceof Response) return auth;
+    const doc = [...documents.values()].find((d) => d.visitLogId === visitLogId);
+    if (!doc || doc.uploaderId !== auth.viewerId) return deps.fail("RESOURCE_NOT_FOUND");
+    if (!state.discarded.includes(visitLogId)) state.discarded.push(visitLogId);
+    return deps.ok({ visitLogId, status: "CANCELLED" });
+  }
+
   /** `/api/v1` 뒤 경로를 받아 문서 API면 응답을, 아니면 `null`을 돌려줍니다. */
   function handle(req: Request, path: string, form: FormData | null): Response | Promise<Response> | null {
     if (req.method === "POST" && path === "/documents") return upload(req, form);
@@ -186,6 +198,12 @@ export function createMockDocuments(deps: MockDocumentDeps) {
     if (req.method === "GET" && doc) return get(req, decodeURIComponent(doc[1]!));
     const confirmation = /^\/visit-logs\/([^/]+)\/confirmation$/.exec(path);
     if (req.method === "POST" && confirmation) return confirm(req, decodeURIComponent(confirmation[1]!));
+    // 추출 초안의 기록 ID일 때만 여기서 받고, 그 밖의 기록 취소는 안부확인 mock이 받습니다.
+    const cancellation = /^\/visit-logs\/([^/]+)\/cancellation$/.exec(path);
+    if (req.method === "POST" && cancellation) {
+      const id = decodeURIComponent(cancellation[1]!);
+      if ([...documents.values()].some((d) => d.visitLogId === id)) return discard(req, id);
+    }
     return null;
   }
 

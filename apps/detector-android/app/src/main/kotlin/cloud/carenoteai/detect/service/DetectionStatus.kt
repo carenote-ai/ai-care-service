@@ -1,6 +1,7 @@
 package cloud.carenoteai.detect.service
 
 import android.os.SystemClock
+import cloud.carenoteai.detect.heartbeat.HeartbeatState
 import cloud.carenoteai.detect.pose.PoseFrame
 
 /**
@@ -32,6 +33,27 @@ object DetectionStatus {
     var isAppUpdateNeeded: Boolean = false
         internal set
 
+    /** WebSocket 연결 여부(heartbeat `isWsConnected`). 감지 앱의 WebSocket(#101)이 붙기 전이라 늘 거짓입니다. */
+    @Volatile
+    var isWsConnected: Boolean = false
+        internal set
+
+    /** 마지막으로 보내려 한 heartbeat(#118). 아직 없으면 `null`. `DT-050`이 보여 줍니다. */
+    @Volatile
+    var lastHeartbeat: HeartbeatReport? = null
+        internal set
+
+    /**
+     * 서버 시각 − 기기 시각(밀리초). heartbeat 응답의 `meta.serverTime`으로 셉니다(02 F-DEV-04 "기기 시각", 이슈 #118 할 일 2번).
+     * 판정 시각 보정(취침 시간대 판정 등)이 이 값을 씁니다. 아직 못 받았으면 `null`. 메모리에만 두고 다시 켜면 첫 heartbeat에서 다시 셉니다.
+     */
+    @Volatile
+    var clockOffsetMs: Long? = null
+        internal set
+
+    /** 기기 시각을 서버 시각으로 보정합니다. 차이를 아직 모르면 기기 시각 그대로입니다. */
+    fun serverEpochMs(deviceEpochMs: Long): Long = deviceEpochMs + (clockOffsetMs ?: 0L)
+
     /** 감지 화면이 설정 적용을 기다릴 때 둡니다. 화면 스레드에서 불립니다. */
     @Volatile
     var onConfigAppliedListener: (() -> Unit)? = null
@@ -44,6 +66,7 @@ object DetectionStatus {
     internal fun onServiceStopped() {
         isServiceRunning = false
         appliedConfigVersion = null
+        lastHeartbeat = null
     }
 
     /** `DT-040` 숨은 메뉴의 스켈레톤 보기로 넘기는 최신 값(이슈 #661). 화면이 붙어 있을 때만 값을 만듭니다. */
@@ -59,3 +82,11 @@ object DetectionStatus {
 
     private const val FPS_WINDOW_MS = 1_000L // 숫자 허용: 추론 fps는 1초 동안의 프레임 수
 }
+
+/** heartbeat 한 번의 기록(`DT-050`, #118). [isSent]는 서버가 받았는지, [inferenceFps]는 그때의 발열 단계 추론 fps입니다. */
+data class HeartbeatReport(
+    val atEpochMs: Long,
+    val state: HeartbeatState,
+    val isSent: Boolean,
+    val inferenceFps: Int,
+)

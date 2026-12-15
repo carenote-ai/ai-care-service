@@ -57,6 +57,8 @@ export const DETECTOR_KEYS = {
     "config_poll_min",
     "dark_luma_threshold",
     "dark_confirm_sec",
+    "high_temp_c",
+    "camera_fail_min",
     "state_poll_sec",
     "state_poll_incident_sec",
     "incident_unreachable_stop_min",

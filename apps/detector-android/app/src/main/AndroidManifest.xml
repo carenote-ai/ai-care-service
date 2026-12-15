@@ -38,6 +38,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".pages.DT050DeviceStatusActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".pages.DT040RunningActivity"
             android:exported="false"
             android:launchMode="singleTask"

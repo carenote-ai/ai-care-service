@@ -1,5 +1,5 @@
 // 이슈 #157 중간발표 범위 완료 조건을 화면에서 확인합니다 (mock 서버).
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "@testing-library/react";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
@@ -13,26 +13,41 @@ async function openUpload() {
   fireEvent.click(screen.getByRole("button", { name: "로그인" }));
   await screen.findByRole("heading", { name: "홈" });
   act(() => router.navigate!("/cw/pdf"));
-  await screen.findByRole("heading", { name: "PDF 올리기" });
+  await screen.findByRole("heading", { name: "PDF 업로드" });
   return view;
 }
 
 async function upload(name: string, type = "application/pdf") {
-  fireEvent.click(await screen.findByRole("radio", { name: "홍○○" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^대상자/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "홍○○ 님" }));
   fireEvent.change(screen.getByLabelText("PDF 파일"), { target: { files: [new File(["%PDF-1.4"], name, { type })] } });
-  fireEvent.click(screen.getByRole("button", { name: "올리기" }));
+  fireEvent.click(screen.getByRole("button", { name: "업로드" }));
 }
 
-describe("CW-030 PDF 올리기", () => {
+describe("CW-030 PDF 업로드", () => {
   it("대상자와 파일을 고르기 전에는 올릴 수 없다", async () => {
     await openUpload();
-    expect((screen.getByRole("button", { name: "올리기" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "업로드" }) as HTMLButtonElement).disabled).toBe(true);
+    // 대상자는 값이 적힌 버튼(PickField)이고, 파일은 점선 상자 안의 입력입니다.
+    expect(screen.getByRole("button", { name: "대상자 고르세요" })).toBeTruthy();
+    expect(screen.getByText("PDF만 · 5MB, 10쪽 이하")).toBeTruthy();
+  });
+
+  it("고른 파일은 이름과 크기, '변경'으로 보이고 '변경'을 누르면 다시 고를 수 있다", async () => {
+    await openUpload();
+    fireEvent.change(screen.getByLabelText("PDF 파일"), { target: { files: [new File(["%PDF-1.4"], "D01.pdf", { type: "application/pdf" })] } });
+    expect(screen.getByText("D01.pdf")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "D01.pdf 변경" }));
+    expect(screen.queryByText("D01.pdf")).toBeNull();
   });
 
   it("PDF가 아닌 파일을 올리면 사유가 보인다", async () => {
     const view = await openUpload();
     await upload("메모.txt", "text/plain");
-    expect(await screen.findByText(/올릴 수 없는 파일입니다/)).toBeTruthy();
+    // 오류는 파일 카드 아래 한 상자에 제목(빨강)과 해결 안내 한 줄로 보입니다.
+    const box = await screen.findByRole("region", { name: "업로드 상태" });
+    expect(within(box).getByText("올릴 수 없는 파일입니다").className).toBe("cn-msg-title bad");
+    expect(within(box).getByText("PDF 파일인지 확인하고 다른 파일을 골라 주세요.")).toBeTruthy();
     expect(view.harness.server.documents.uploads).toHaveLength(0);
   });
 
@@ -40,15 +55,20 @@ describe("CW-030 PDF 올리기", () => {
     await openUpload();
     await upload("scan.pdf");
     expect(await screen.findByText(/글자를 읽을 수 없는 PDF입니다/)).toBeTruthy();
+    // 스캔본 오류에도 "직접 입력"을 함께 보입니다(부록 B 336번).
+    expect(screen.getByRole("button", { name: "직접 입력" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "다른 파일 고르기" })).toBeTruthy();
   });
 
-  it("올린 뒤 '읽는 중' → 다시 확인 → 결과 보기로 CW-031이 열린다", async () => {
+  it("올린 뒤 '읽는 중'(움직이는 막대) → 다시 확인 → 추출 결과 확인으로 CW-031이 열린다", async () => {
     const view = await openUpload();
     await upload("D01.pdf");
     expect(await screen.findByText(/내용을 읽는 중입니다/)).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "읽는 중" })).toBeTruthy();
     expect(view.harness.server.requests.filter((r) => r.method === "GET" && r.path.startsWith("/documents/"))).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "다시 확인" }));
-    fireEvent.click(await screen.findByRole("button", { name: "결과 보기" }));
+    expect(await screen.findByText("다 읽었습니다")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "추출 결과 확인" }));
     expect(await screen.findByRole("heading", { name: "추출 결과 확인" })).toBeTruthy();
   });
 
@@ -56,7 +76,8 @@ describe("CW-030 PDF 올리기", () => {
     await openUpload();
     await upload("fail.pdf");
     fireEvent.click(await screen.findByRole("button", { name: "다시 확인" }));
-    expect(await screen.findByText("자동 추출에 실패했습니다. 직접 입력해 주세요")).toBeTruthy();
+    expect(await screen.findByText("자동 추출에 실패했습니다")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "직접 입력" })).toBeTruthy();
     expect(await screen.findByText(/대상자 번호: TEST-S01/)).toBeTruthy();
   });
 
@@ -72,7 +93,7 @@ describe("CW-030 PDF 올리기", () => {
     // 아직 읽는 중이면 "다시 확인"이 그대로 남고, 다시 눌러야 두 번째를 받습니다.
     fireEvent.click(await screen.findByRole("button", { name: "다시 확인" }));
     await waitFor(() => expect(gets()).toBe(2));
-    expect(await screen.findByRole("button", { name: "결과 보기" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "추출 결과 확인" })).toBeTruthy();
   });
 });
 
@@ -80,7 +101,7 @@ async function openReview(name: string) {
   const view = await openUpload();
   await upload(name);
   fireEvent.click(await screen.findByRole("button", { name: "다시 확인" }));
-  fireEvent.click(await screen.findByRole("button", { name: "결과 보기" }));
+  fireEvent.click(await screen.findByRole("button", { name: "추출 결과 확인" }));
   await screen.findByRole("heading", { name: "추출 결과 확인" });
   return view;
 }
@@ -90,7 +111,9 @@ describe("CW-031 추출 결과 확인", () => {
     const view = await openReview("partial.pdf");
     expect(await screen.findByText("누락 2개, 확인 필요 1개")).toBeTruthy();
     expect(screen.getAllByText("원문에 없음")).toHaveLength(2);
-    expect(screen.getByText("확인 필요: 대충 드신 듯 / 언제 드셨는지는 알 수 없음")).toBeTruthy();
+    expect(screen.getByText("근거: 대충 드신 듯 / 언제 드셨는지는 알 수 없음")).toBeTruthy();
+    // 누락은 빨강, 확인 필요는 주황 표시입니다.
+    expect(screen.getByText("확인 필요").className).toBe("cn-q-flag unsure");
     const button = screen.getByRole("button", { name: "확인 완료" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
@@ -115,5 +138,15 @@ describe("CW-031 추출 결과 확인", () => {
     fireEvent.click(screen.getByRole("button", { name: "확인 완료" }));
     expect(await screen.findByText("확정했습니다.")).toBeTruthy();
     expect(view.harness.server.documents.confirmed).toHaveLength(1);
+  });
+
+  it("'추출 결과 버리기'는 확인 창을 거쳐 확인 전 기록을 취소하고 PDF 업로드로 돌아간다([제안])", async () => {
+    const view = await openReview("D01.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "추출 결과 버리기" }));
+    const dialog = await screen.findByRole("dialog", { name: "추출 결과를 버릴까요?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "버리기" }));
+    expect(await screen.findByRole("heading", { name: "PDF 업로드" })).toBeTruthy();
+    expect(view.harness.server.documents.discarded).toHaveLength(1);
+    expect(view.harness.server.documents.confirmed).toHaveLength(0);
   });
 });
