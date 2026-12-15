@@ -1,0 +1,85 @@
+package cloud.carenoteai.detect.realtime
+
+import cloud.carenoteai.detect.api.DeviceStateTransport
+import cloud.carenoteai.detect.api.StateFetchResult
+import cloud.carenoteai.detect.outbox.EventScheduler
+import cloud.carenoteai.detect.storage.DeviceCredentials
+import java.util.concurrent.TimeUnit
+
+/** 상태 조회 주기와 사건 모드를 멈추는 시간. 서버 설정(`device.statePollSec`·`statePollIncidentSec`·`incidentUnreachableStopMin`)에서 옵니다. */
+data class StatePollTiming(
+    val pollSec: Int,
+    val pollIncidentSec: Int,
+    val unreachableStopMin: Int,
+)
+
+/**
+ * `GET /devices/{deviceId}/state`를 평소 [StatePollTiming.pollSec]초, 사건 모드 [StatePollTiming.pollIncidentSec]초마다 부릅니다(이슈 #122 할 일 3번).
+ * - 답이 유지하지 말라면 사건 모드를 멈추고, 유지하라면 그 사건으로 시작합니다([IncidentMode.onState]).
+ * - 사건 모드인데 서버에 [StatePollTiming.unreachableStopMin]분 동안 닿지 않으면 멈춥니다. 조회할 때마다 확인합니다.
+ * - FCM `CHECK_STATE`(할 일 7번)나 WebSocket 재연결 뒤에는 [pollNow]로 바로 부릅니다. 사건 모드가 아니어도 부릅니다.
+ * - 401 `DEVICE_TOKEN_REVOKED`면 멈추고 [onTokenRevoked]를 부릅니다. 감지를 멈추는 일은 부른 쪽이 합니다.
+ * 모든 일은 [scheduler]의 한 스레드에서 돕니다. 시각은 [clock](epoch 밀리초)으로 읽습니다.
+ */
+class StatePoller(
+    private val transport: DeviceStateTransport,
+    private val credentials: () -> DeviceCredentials?,
+    private val timing: () -> StatePollTiming?,
+    private val incidentMode: IncidentMode,
+    private val clock: () -> Long,
+    private val scheduler: EventScheduler,
+    private val onTokenRevoked: () -> Unit,
+) {
+    private var isStopped = false
+
+    /** 다음 조회 예약을 구분합니다. [pollNow]가 끼어들면 앞 예약은 할 일 없이 끝납니다. */
+    private var generation = 0
+
+    fun start() = scheduler.execute { pollAndReschedule() }
+
+    /** 지금 바로 조회하고 주기를 다시 잽니다. */
+    fun pollNow() = scheduler.execute { pollAndReschedule() }
+
+    fun shutdown() {
+        scheduler.execute { isStopped = true }
+        scheduler.shutdown()
+    }
+
+    private fun pollAndReschedule() {
+        if (isStopped) return
+        generation++
+        val current = timing()
+        if (current != null) {
+            pollOnce(current)
+        }
+        if (isStopped) return
+        val delaySec = when {
+            current == null -> null
+            incidentMode.isActive -> current.pollIncidentSec
+            else -> current.pollSec
+        }
+        // 설정을 아직 받지 못했으면 주기를 모릅니다. 설정이 들어온 뒤 [pollNow]로 다시 시작합니다.
+        if (delaySec == null) return
+        val scheduled = generation
+        scheduler.schedule(TimeUnit.SECONDS.toMillis(delaySec.toLong())) {
+            if (scheduled == generation) pollAndReschedule()
+        }
+    }
+
+    private fun pollOnce(current: StatePollTiming) {
+        val creds = credentials()
+        if (creds != null) {
+            when (val result = transport.fetch(creds)) {
+                is StateFetchResult.Received -> incidentMode.onState(result.state, clock())
+                StateFetchResult.TokenRevoked -> {
+                    isStopped = true
+                    onTokenRevoked()
+                    return
+                }
+                // 5xx·읽지 못한 답도 "닿지 않음"으로 셉니다. 지시를 받을 수 없는 상태가 이어지면 좌표를 계속 보내지 않게 하려는 것입니다.
+                is StateFetchResult.Failed -> Unit
+            }
+        }
+        incidentMode.stopIfUnreachable(clock(), TimeUnit.MINUTES.toMillis(current.unreachableStopMin.toLong()))
+    }
+}
