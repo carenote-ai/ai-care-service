@@ -7,15 +7,13 @@ import type {
   VisitLogSchemaResponse,
   VisitLogUpdateRequest,
 } from "@ai-care/contracts";
-import { Alert, Button, Card, ChoiceChips, ForbiddenNotice, ListState, TextArea, TextInput } from "@ai-care/ui";
-import { useMemo, useState } from "react";
+import { ActionBar, Alert, AppFrame, Button, ChoiceButtons, ForbiddenNotice, ListState, PickField, Stepper, TextInput } from "@ai-care/ui";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
-import { AppShell } from "../../components/AppShell.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import {
   createBodyOf,
-  daysBeforeKst,
   draftFromDetail,
   duplicateOf,
   durationMinutes,
@@ -23,7 +21,6 @@ import {
   formFieldsOf,
   nowHhmmKst,
   parseInput,
-  problemLabels,
   problemsByField,
   problemsFromError,
   todayKst,
@@ -31,61 +28,55 @@ import {
   validateCreate,
   validateUpdate,
   visibleFields,
+  visitDateOptions,
   type FormField,
   type FormProblem,
   type VisitLogDraft,
 } from "../../features/visitLog/form.js";
-import { fieldLabel } from "../../features/visitLog/labels.js";
 import { useCreateVisitLog, useUpdateVisitLog, useVisitLog, useVisitLogSchema } from "../../features/visitLog/queries.js";
 import { ROUTES } from "../../routes.js";
 import { DuplicateChoice } from "../CW-021_DuplicateChoice/index.js";
 
 const fieldId = (name: string) => `vlog-field-${name}`;
 
+/** 체온·혈압은 한 항목("체온·혈압")에 칸 셋을 둡니다(시안). 자리는 체온 칸이 잡습니다. */
+const VITALS = ["temperatureC", "systolicBp", "diastolicBp"] as const;
+const VITAL_LABELS: Record<(typeof VITALS)[number], { label: string; placeholder: string; unit: string }> = {
+  temperatureC: { label: "체온", placeholder: "36.5", unit: "℃" },
+  systolicBp: { label: "수축기 혈압", placeholder: "120", unit: "/" },
+  diastolicBp: { label: "이완기 혈압", placeholder: "80", unit: "mmHg" },
+};
+/** 더하기·빼기 칸으로 넣는 숫자(시안). 범위는 시안의 값입니다. */
+const STEPPERS: Record<string, { min: number; max: number; unit: string }> = {
+  mealCount: { min: 0, max: 9, unit: "끼" },
+  missedCallCount: { min: 1, max: 9, unit: "회" },
+};
+/** 이름 옆에 작게 붙이는 안내(시안: 주소 확인 "주소가 맞습니까"). 화면 읽기 이름은 정의의 이름 그대로입니다. */
+const SHOWN_NAME: Record<string, { name: string; hint: string }> = {
+  addressConfirmed: { name: "주소 확인", hint: "주소가 맞습니까" },
+};
+
+/** 빠진 항목이 걸린 칸 → 화면에서 옮겨 갈 자리(시작·종료는 한 줄, 혈압은 체온 자리). */
+const anchorOf = (name: string) => (name === "endTime" ? "startTime" : name === "systolicBp" || name === "diastolicBp" ? "temperatureC" : name);
+
 /** 빠진 항목으로 화면을 옮깁니다(명세 05장 `CW-020` 7). */
 function scrollToField(name: string | undefined) {
   if (!name) return;
-  const el = document.getElementById(fieldId(name));
-  el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  const el = document.getElementById(fieldId(anchorOf(name)));
+  el?.scrollIntoView?.({ block: "start", behavior: "smooth" });
 }
 
-function FieldInput({
-  field,
-  value,
-  required,
-  error,
-  onChange,
-}: {
-  field: FormField;
-  value: unknown;
-  required: boolean;
-  error: string | undefined;
-  onChange: (value: unknown) => void;
-}) {
-  const label = required ? `${field.label} (필수)` : field.label;
-  if (field.kind === "choice" || field.kind === "boolean") {
-    const current = value === null || value === undefined ? null : String(value);
-    return (
-      <ChoiceChips
-        label={label}
-        options={field.options}
-        value={current}
-        error={error}
-        onChange={(next) => onChange(field.kind === "boolean" ? next === "true" : next)}
-      />
-    );
-  }
-  const numeric = field.kind === "integer" || field.kind === "number";
+/** 항목 한 개: 이름 줄(이름, "선택", 빠진 항목 표시) + 고르는 칸 */
+function Question({ name, title, hint, required, error, children }: { name: string; title: string; hint?: string; required: boolean; error?: string; children: ReactNode }) {
   return (
-    <TextInput
-      label={label}
-      type={numeric ? "number" : "text"}
-      inputMode={field.kind === "integer" ? "numeric" : field.kind === "number" ? "decimal" : undefined}
-      step={field.kind === "number" ? "0.1" : undefined}
-      value={value === null || value === undefined ? "" : String(value)}
-      error={error}
-      onChange={(e) => onChange(parseInput(field.kind, e.target.value))}
-    />
+    <div id={fieldId(name)} data-field={name} className="cn-q">
+      <p className="cn-q-name">
+        {title}
+        {hint ? <small>{hint}</small> : !required ? <small>선택</small> : null}
+        {error ? <span className="cn-q-flag">{error}</span> : null}
+      </p>
+      {children}
+    </div>
   );
 }
 
@@ -107,11 +98,13 @@ function saveMessage(resolution: DuplicateResolution | null, editing: boolean): 
 
 function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormProps) {
   const navigate = useNavigate();
+  const memoHintId = useId();
   const today = todayKst(new Date());
   const fields = useMemo(() => formFieldsOf(schema), [schema]);
   const [draft, setDraft] = useState<VisitLogDraft>(() => (editing ? draftFromDetail(schema, editing) : emptyDraft(schema, today)));
   const [recipientId, setRecipientId] = useState<string | null>(editing?.recipientId ?? initialRecipientId);
   const [problems, setProblems] = useState<FormProblem[]>([]);
+  const [skipOpen, setSkipOpen] = useState(false);
   const [duplicateId, setDuplicateId] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ visitLogId: string; message: string } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -126,18 +119,47 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
   const isMissedCall = draft.serviceType === "PHONE" && draft.callResult === "MISSED";
   const alwaysRequired = new Set<string>(schema.rules.alwaysRequired);
   const unlessMissed = new Set<string>(schema.rules.requiredUnlessMissedCall);
-  const isRequired = (name: string) => alwaysRequired.has(name) || (unlessMissed.has(name) && !isMissedCall);
-  const fieldOf = (name: string) => fields.find((f) => f.name === name);
+  const memoRequired = draft.health === "ABNORMAL" || draft.specialNote === "PRESENT";
+  /** 지금 값에서 필수인 칸(명세 04 F-VLOG-01). 검사는 저장 전 검사(contracts)가 하고, 여기서는 "선택" 표시만 정합니다. */
+  const isRequired = (name: string) =>
+    alwaysRequired.has(name) ||
+    (unlessMissed.has(name) && !isMissedCall) ||
+    (name === "mealCount" && draft.mealStatus === "CONFIRMED") ||
+    (name === "callResult" && draft.serviceType === "PHONE") ||
+    (name === "missedCallCount" && isMissedCall);
+  /** 미수신이면 접어 두는 공통 항목: 필수가 풀리는 넷과 끼니 수(시안) */
+  const foldedWhenMissed = (name: string) => unlessMissed.has(name) || name === "mealCount";
   const duration = durationMinutes(draft.startTime, draft.endTime);
 
   const set = (name: string, value: unknown) => {
-    setDraft((prev) => ({ ...prev, [name]: value }));
-    setProblems((prev) => prev.filter((p) => p.field !== name));
+    setDraft((prev) => {
+      const next = { ...prev, [name]: value };
+      // 끼니 수는 식사 "확인"일 때만 보이므로, 다른 값으로 바꾸면 비웁니다(거름이면 서버와 같은 기본값 0).
+      if (name === "mealStatus" && value !== "CONFIRMED") next.mealCount = null;
+      return next;
+    });
+    setProblems((prev) => prev.filter((p) => p.field !== name && !(name === "health" || name === "specialNote" ? p.field === "memo" : false)));
+  };
+
+  /** 화면 위에서 아래 순서의 칸 이름(빠진 항목 중 가장 위로 옮기려고) */
+  const screenOrder = (): string[] => {
+    const typedNames = typed.map((f) => f.name);
+    const commonNames = common.map((f) => f.name);
+    const body = draft.serviceType === "PHONE" ? [...typedNames, ...commonNames] : [...commonNames, ...typedNames];
+    return ["recipientId", "visitDate", "serviceType", "startTime", "endTime", ...body, "memo"];
   };
 
   const showProblems = (found: FormProblem[]) => {
     setProblems(found);
-    scrollToField(found[0]?.field);
+    const order = screenOrder();
+    const rank = (field: string) => {
+      const i = order.indexOf(field);
+      return i === -1 ? order.length : i;
+    };
+    const first = [...found].sort((a, b) => rank(a.field) - rank(b.field))[0];
+    // 접어 둔 공통 항목에 걸렸으면 펼쳐서 보입니다.
+    if (first && isMissedCall && foldedWhenMissed(first.field)) setSkipOpen(true);
+    scrollToField(first?.field);
   };
 
   const onSaved = (result: VisitLogSaveResponse | VisitLogDetail, resolution: DuplicateResolution | null) => {
@@ -209,132 +231,267 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
     );
   }
 
-  const field = (name: string) => {
-    const def = fieldOf(name);
-    if (!def) return null;
+  const fieldOf = (name: string) => fields.find((f) => f.name === name);
+
+  /** 체온·혈압 한 줄 */
+  const vitals = () => {
+    const error = VITALS.map((n) => errors.get(n)).find(Boolean);
     return (
-      <div key={name} id={fieldId(name)} data-field={name}>
-        <FieldInput field={def} value={draft[name]} required={isRequired(name)} error={errors.get(name)} onChange={(v) => set(name, v)} />
-      </div>
+      <Question key="vitals" name="temperatureC" title="체온·혈압" required={false} error={error}>
+        <div className="cn-vitals">
+          {VITALS.filter((n) => fieldOf(n)).map((n) => {
+            const def = fieldOf(n)!;
+            const value = draft[n];
+            return (
+              <span key={n} className="contents">
+                <input
+                  inputMode={def.kind === "integer" ? "numeric" : "decimal"}
+                  placeholder={VITAL_LABELS[n].placeholder}
+                  aria-label={VITAL_LABELS[n].label}
+                  aria-invalid={errors.has(n) || undefined}
+                  value={value === null || value === undefined ? "" : String(value)}
+                  onChange={(e) => set(n, parseInput(def.kind, e.target.value))}
+                />
+                {VITAL_LABELS[n].unit}
+              </span>
+            );
+          })}
+        </div>
+      </Question>
     );
   };
-  const recipientName = recipients.find((r) => r.id === recipientId)?.name;
+
+  const field = (def: FormField, options: { required?: boolean } = {}) => {
+    const name = def.name;
+    if (VITALS.includes(name as (typeof VITALS)[number])) return name === "temperatureC" ? vitals() : null;
+    if (name === "mealCount" && draft.mealStatus !== "CONFIRMED") return null;
+    if (name === "missedCallCount" && draft.callResult !== "MISSED") return null;
+    // 미수신이면 음성 이상은 알 수 없어 보이지 않습니다(시안). 값은 그대로 둡니다.
+    if (name === "voiceAbnormality" && isMissedCall) return null;
+    const required = options.required ?? isRequired(name);
+    const error = errors.get(name);
+    const shown = SHOWN_NAME[name];
+    const value = draft[name];
+    let input: ReactNode;
+    if (def.kind === "choice" || def.kind === "boolean") {
+      const current = value === null || value === undefined ? null : String(value);
+      input = (
+        <ChoiceButtons
+          label={def.label}
+          options={def.options}
+          value={current}
+          invalid={error ? "danger" : false}
+          onChange={(next) => set(name, def.kind === "boolean" ? next === "true" : next)}
+        />
+      );
+    } else if (STEPPERS[name]) {
+      const step = STEPPERS[name];
+      input = (
+        <Stepper
+          label={def.label}
+          value={typeof value === "number" ? value : null}
+          min={step.min}
+          max={step.max}
+          unit={step.unit}
+          invalid={Boolean(error)}
+          onChange={(n) => set(name, n)}
+        />
+      );
+    } else {
+      // 정의에 새로 생긴 숫자·글자 칸은 입력 칸으로 받습니다(정의만 따라 그림).
+      const numeric = def.kind === "integer" || def.kind === "number";
+      input = (
+        <TextInput
+          label={def.label}
+          type={numeric ? "number" : "text"}
+          inputMode={def.kind === "integer" ? "numeric" : def.kind === "number" ? "decimal" : undefined}
+          step={def.kind === "number" ? "0.1" : undefined}
+          value={value === null || value === undefined ? "" : String(value)}
+          onChange={(e) => set(name, parseInput(def.kind, e.target.value))}
+        />
+      );
+    }
+    return (
+      <Question key={name} name={name} title={shown?.name ?? def.label} hint={shown?.hint} required={required} error={error}>
+        {input}
+      </Question>
+    );
+  };
+
+  const recipientOptions = recipients.map((r) => ({ value: r.id, label: `${r.name} 님` }));
+  if (editing && recipientId && !recipientOptions.some((o) => o.value === recipientId)) recipientOptions.push({ value: recipientId, label: "배정된 대상자" });
+  const visitDate = typeof draft.visitDate === "string" ? draft.visitDate : null;
+  const startTime = typeof draft.startTime === "string" && draft.startTime !== "" ? draft.startTime : null;
+  const endTime = typeof draft.endTime === "string" && draft.endTime !== "" ? draft.endTime : null;
+  const timeError = errors.get("startTime") ?? errors.get("endTime");
+  const memo = typeof draft.memo === "string" ? draft.memo : "";
+  const memoError = errors.get("memo");
+  const missingCount = new Set(problems.map((p) => anchorOf(p.field))).size;
+  const commonCard = draft.serviceType ? (
+    <section className="cn-formcard" aria-label="공통 항목">
+      <h2>공통 항목</h2>
+      {isMissedCall ? (
+        <p className="cn-skip">
+          미수신이라 건강·식사·복약·정서는 비워 둡니다.{" "}
+          <button type="button" className="cn-textbtn" aria-expanded={skipOpen} onClick={() => setSkipOpen(!skipOpen)}>
+            {skipOpen ? "접기" : "그래도 입력"}
+          </button>
+        </p>
+      ) : null}
+      {common.filter((f) => !isMissedCall || skipOpen || !foldedWhenMissed(f.name)).map((f) => field(f))}
+    </section>
+  ) : null;
+  const typedCard =
+    typed.length > 0 ? (
+      <section className="cn-formcard" aria-label={draft.serviceType === "PHONE" ? "전화 항목" : "방문 항목"}>
+        <h2>{draft.serviceType === "PHONE" ? "전화" : "방문"}</h2>
+        {typed.map((f) => field(f))}
+      </section>
+    ) : null;
 
   return (
     <>
-      {/* 카드 제목·단계 표시·입력 안내는 이슈 471. 단계 번호는 형태별 카드가 숨어도 고정(명세 05장 CW-020 표의 순서). */}
-      <section aria-label="입력 안내">
-        <Alert tone="info">
-          <p>(필수)가 붙은 항목은 꼭 입력해 주세요.</p>
-          <p>확인한 직후, 기억이 생생할 때 기록해 주세요.</p>
-        </Alert>
-      </section>
-
-      <Card title="누구를, 언제 확인했나요" aside="1 / 기본 정보">
-        <div id={fieldId("recipientId")} data-field="recipientId">
-          {editing ? (
-            <p className="font-bold text-fg-strong">{recipientName ?? "배정된 대상자"}</p>
-          ) : (
-            <ChoiceChips
-              label="대상자 (필수)"
-              options={recipients.map((r) => ({ value: r.id, label: r.name }))}
+      <section className="cn-formcard" aria-label="대상자와 일자">
+        <div id={fieldId("recipientId")} data-field="recipientId" className="cn-q">
+          <div className="cn-pickrow">
+            대상자
+            <PickField
+              label="대상자"
               value={recipientId}
-              error={errors.get("recipientId")}
+              options={recipientOptions}
+              search
+              disabled={editing !== null}
+              invalid={errors.has("recipientId")}
               onChange={(id) => {
                 setRecipientId(id);
                 setProblems((prev) => prev.filter((p) => p.field !== "recipientId"));
               }}
             />
+          </div>
+          {errors.get("recipientId") ? <p className="cn-q-flag">{errors.get("recipientId")}</p> : null}
+        </div>
+        <div id={fieldId("visitDate")} data-field="visitDate" className="cn-q">
+          <div className="cn-pickrow">
+            일자
+            <PickField
+              label="일자"
+              value={visitDate}
+              options={visitDateOptions(today, schema.rules.backdateDays, visitDate)}
+              disabled={editing !== null}
+              invalid={errors.has("visitDate")}
+              onChange={(d) => set("visitDate", d)}
+            />
+          </div>
+          {errors.get("visitDate") ? <p className="cn-q-flag">{errors.get("visitDate")}</p> : null}
+          {editing ? <p className="cn-skip">확정된 기록은 일자를 바꿀 수 없습니다. 취소한 뒤 새로 입력해 주세요.</p> : null}
+        </div>
+      </section>
+
+      <section className="cn-formcard" aria-label="제공 형태와 시각">
+        {fieldOf("serviceType") ? (
+          <Question name="serviceType" title="제공 형태" required error={errors.get("serviceType")}>
+            <ChoiceButtons
+              label="제공 형태"
+              size="large"
+              columns={2}
+              options={fieldOf("serviceType")!.options}
+              value={typeof draft.serviceType === "string" ? draft.serviceType : null}
+              invalid={errors.has("serviceType") ? "danger" : false}
+              onChange={(v) => set("serviceType", v)}
+            />
+          </Question>
+        ) : null}
+        <Question name="startTime" title="시작·종료" required error={timeError}>
+          {!startTime ? (
+            <div className={timeError ? "cn-timerow invalid" : "cn-timerow"}>
+              <span className="cn-timerow-state">시작을 누르면 지금 시각이 기록됩니다</span>
+              <button type="button" onClick={() => set("startTime", nowHhmmKst(new Date()))}>
+                시작
+              </button>
+            </div>
+          ) : !endTime ? (
+            <div className={timeError ? "cn-timerow invalid" : "cn-timerow"}>
+              <input type="time" aria-label="시작 시각" value={startTime} onChange={(e) => set("startTime", e.target.value === "" ? null : e.target.value)} />
+              <RunningFor start={startTime} />
+              <button type="button" onClick={() => set("endTime", nowHhmmKst(new Date()))}>
+                종료
+              </button>
+            </div>
+          ) : (
+            <div className={timeError ? "cn-timerow invalid" : "cn-timerow"}>
+              <input type="time" aria-label="시작 시각" value={startTime} onChange={(e) => set("startTime", e.target.value === "" ? null : e.target.value)} />
+              <span>~</span>
+              <input type="time" aria-label="종료 시각" value={endTime} onChange={(e) => set("endTime", e.target.value === "" ? null : e.target.value)} />
+              <span className="cn-timerow-state">{duration === null ? "" : `${duration}분`}</span>
+            </div>
           )}
-        </div>
-        <div id={fieldId("visitDate")} data-field="visitDate">
-          <TextInput
-            label={`${fieldLabel("visitDate")} (필수)`}
-            type="date"
-            min={daysBeforeKst(today, schema.rules.backdateDays)}
-            max={today}
-            value={typeof draft.visitDate === "string" ? draft.visitDate : ""}
-            disabled={editing !== null}
-            hint={editing ? "확정된 기록은 일자를 바꿀 수 없습니다. 취소한 뒤 새로 입력해 주세요." : `오늘부터 ${schema.rules.backdateDays}일 전까지 입력할 수 있습니다.`}
-            error={errors.get("visitDate")}
-            onChange={(e) => set("visitDate", e.target.value === "" ? null : e.target.value)}
-          />
-        </div>
-      </Card>
+        </Question>
+      </section>
 
-      <Card title="어떤 방식으로 확인했나요" aside="2 / 확인 방식">{field("serviceType")}</Card>
+      {/* 전화는 수신 여부를 먼저 고르게 전화 항목을 공통 항목 위에 둡니다(부록 B 336번). 방문은 공통 → 방문 */}
+      {draft.serviceType === "PHONE" ? (
+        <>
+          {typedCard}
+          {commonCard}
+        </>
+      ) : (
+        <>
+          {commonCard}
+          {typedCard}
+        </>
+      )}
 
-      <Card title="확인한 시간을 기록해 주세요" aside="3 / 시간">
-        <div className="flex flex-col gap-3">
-          <div id={fieldId("startTime")} data-field="startTime" className="flex items-end gap-2">
-            <Button variant="secondary" size="medium" onClick={() => set("startTime", nowHhmmKst(new Date()))}>
-              시작
-            </Button>
-            <TextInput
-              label={`${fieldLabel("startTime")} (필수)`}
-              type="time"
-              value={typeof draft.startTime === "string" ? draft.startTime : ""}
-              error={errors.get("startTime")}
-              onChange={(e) => set("startTime", e.target.value === "" ? null : e.target.value)}
+      {draft.serviceType ? (
+        <section className="cn-formcard" aria-label="메모 작성">
+          <div id={fieldId("memo")} data-field="memo" className={memoError ? "cn-q cn-memo invalid" : "cn-q cn-memo"}>
+            <p className="cn-q-name">
+              메모
+              <small>{memoRequired ? `필수 (${draft.health === "ABNORMAL" ? "건강 이상" : "특이사항 있음"})` : "선택"}</small>
+              {memoError ? <span className="cn-q-flag">{memoError}</span> : null}
+            </p>
+            <textarea
+              aria-label="메모"
+              aria-describedby={memoHintId}
+              aria-invalid={memoError ? true : undefined}
+              maxLength={schema.rules.memoMaxLength}
+              placeholder="남길 내용을 적어 주세요"
+              value={memo}
+              onChange={(e) => set("memo", e.target.value === "" ? null : e.target.value)}
             />
+            <div className="cn-memo-foot" id={memoHintId}>
+              <span>주민등록번호·전화번호 같은 개인정보를 적지 마세요</span>
+              <span>{`${schema.rules.memoMaxLength - memo.length}자 남음`}</span>
+            </div>
           </div>
-          {draft.startTime && !draft.endTime ? <Alert tone="info">진행 중입니다. 끝나면 "종료"를 눌러 주세요.</Alert> : null}
-          <div id={fieldId("endTime")} data-field="endTime" className="flex items-end gap-2">
-            <Button variant="secondary" size="medium" onClick={() => set("endTime", nowHhmmKst(new Date()))}>
-              종료
-            </Button>
-            <TextInput
-              label={`${fieldLabel("endTime")} (필수)`}
-              type="time"
-              value={typeof draft.endTime === "string" ? draft.endTime : ""}
-              error={errors.get("endTime")}
-              onChange={(e) => set("endTime", e.target.value === "" ? null : e.target.value)}
-            />
-          </div>
-          {duration !== null ? <p className="text-meta text-fg-subtle">{`소요 시간 ${duration}분`}</p> : null}
-        </div>
-      </Card>
-
-      <Card title="오늘의 상태를 확인해 주세요" aside="4 / 건강·생활">
-        {isMissedCall ? <Alert tone="info">전화를 받지 않았으면 건강·식사·복약·정서는 비워 둘 수 있습니다.</Alert> : null}
-        <div className="flex flex-col gap-3">{common.map((f) => field(f.name))}</div>
-      </Card>
-
-      {typed.length > 0 ? (
-        <Card title={draft.serviceType === "PHONE" ? "통화 내용을 확인해 주세요" : "방문 내용을 확인해 주세요"} aside="5 / 추가 확인">
-          <div className="flex flex-col gap-3">{typed.map((f) => field(f.name))}</div>
-        </Card>
+        </section>
       ) : null}
 
-      <Card title="덧붙일 내용이 있나요" aside="6 / 선택">
-        <div id={fieldId("memo")} data-field="memo">
-          <TextArea
-            label={fieldLabel("memo")}
-            value={typeof draft.memo === "string" ? draft.memo : ""}
-            maxLength={schema.rules.memoMaxLength}
-            hint="주민등록번호·전화번호 같은 개인정보를 적지 마세요."
-            error={errors.get("memo")}
-            onChange={(text) => set("memo", text === "" ? null : text)}
-          />
-        </div>
-      </Card>
-
-      {problems.length > 0 ? <Alert tone="danger">{`확인할 항목: ${problemLabels(problems).join(", ")}`}</Alert> : null}
       {failure ? (
         <Alert tone="danger" title="저장하지 못했습니다">
           {failure}
         </Alert>
       ) : null}
 
-      {/* 명세는 하단 고정이지만, 아래 메뉴 탭이 있는 화면에서 `ActionBar`(sticky)가 탭에 가려져 폼 끝에 둡니다(PR 본문 "확인이 필요한 점"). */}
-      <Button block disabled={busy} onClick={save}>
-        {busy ? "저장하는 중입니다" : "저장"}
-      </Button>
+      <ActionBar
+        label="저장"
+        note={
+          missingCount > 0 ? (
+            <>
+              <b>{`빠진 항목 ${missingCount}개`}</b>가 있습니다
+            </>
+          ) : undefined
+        }
+      >
+        <Button block disabled={busy} onClick={save}>
+          {busy ? "저장하는 중입니다" : "저장"}
+        </Button>
+      </ActionBar>
 
       <DuplicateChoice
         open={duplicateId !== null}
         existingVisitLogId={duplicateId}
         incoming={{ fields: { ...draft }, source: "FORM" }}
+        recipientName={recipients.find((r) => r.id === recipientId)?.name ?? null}
         busy={busy}
         error={duplicateFailure}
         onChoose={(resolution) => send(resolution)}
@@ -347,6 +504,7 @@ function VisitLogForm({ schema, recipients, initialRecipientId, editing }: FormP
 /**
  * CW-020 안부확인 입력 (명세 05장 `CW-020`, 04 F-VLOG-02). 새 기록(`/cw/visit-logs/new?recipientId=`)과 수정(`/cw/visit-logs/{id}/edit`)을 함께 합니다.
  * 칸은 `GET /visit-log-schema`로 받은 정의로 그리고, 저장 전 검사는 서버와 같은 contracts 함수로 합니다.
+ * 모양은 시안(`cw-020-form.html`, 부록 B 336번)이고, 저장 버튼이 아래에 붙도록 아래 메뉴 탭 없이 그립니다.
  */
 export function VisitLogEntry() {
   const navigate = useNavigate();
@@ -362,7 +520,7 @@ export function VisitLogEntry() {
   const error = schema.error ?? recipients.error ?? (isEdit ? editing.error : null);
 
   return (
-    <AppShell title={title} onBack={back}>
+    <AppFrame title={title} onBack={back}>
       {pending ? (
         <ListState state="loading" />
       ) : error && isForbidden(error) ? (
@@ -389,6 +547,21 @@ export function VisitLogEntry() {
           editing={isEdit ? (editing.data ?? null) : null}
         />
       )}
-    </AppShell>
+    </AppFrame>
+  );
+}
+
+/** "진행 중 · N분". 화면을 켜 둔 동안 30초마다 다시 계산해 분이 늘어납니다. */
+function RunningFor({ start }: { start: string }) {
+  const [now, setNow] = useState(() => nowHhmmKst(new Date()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(nowHhmmKst(new Date())), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <span className="cn-timerow-state">
+      <b>진행 중</b>
+      {` · ${durationMinutes(start, now) ?? 0}분`}
+    </span>
   );
 }

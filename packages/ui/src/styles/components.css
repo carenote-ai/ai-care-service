@@ -365,7 +365,8 @@ button.cn-band {
   display: grid;
   grid-template-columns: 1fr 1fr;
 }
-:root[data-cn-text="large"] .cn-actions .krds-btn:first-child {
+/* 버튼 위 한 줄(note)이 있어도 첫 버튼이 위 줄 전체를 차지합니다. */
+:root[data-cn-text="large"] .cn-actions .krds-btn:first-of-type {
   grid-column: 1 / 3;
 }
 

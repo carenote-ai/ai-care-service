@@ -35,7 +35,7 @@ import * as repo from "./device-events.repository.js";
 import { createActivityBatchService, type ActivityBatchResult } from "./activity-batch.service.js";
 import { createHeartbeatService } from "./heartbeat.service.js";
 import { createShadowFallRecordService, type ShadowFallRecordResult } from "./shadow-fall-record.service.js";
-import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
+import { classifyLateness, verifyFallEvent, type AsyncFallConfigResolver, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
 
 // 감지 이벤트 서버 검증과 사건 생성·병합 (명세 03 F-DET-03, F-INC-01, 이슈 #100).
 // 검사 순서: 기기 토큰·기기 ACTIVE(401) → 대상자 ACTIVE(409) → 형식(400) → 24시간(409 EVENT_TOO_OLD)
@@ -48,8 +48,11 @@ export interface DeviceEventsDeps {
   /** 사건·알림·아웃박스를 한 트랜잭션으로 저장하고 커밋 직후 발행합니다(#85). */
   outbox: Outbox;
   config: DetectionConfig;
-  /** 이벤트의 설정 버전 값. 서버는 지금·직전 버전만 돌려줍니다(`activateDetectionConfig`, #95). 시험은 `currentFallConfigResolver`를 씁니다. */
-  resolveFallConfig: FallConfigResolver;
+  /**
+   * 이벤트의 설정 버전 값. 서버는 지금·직전 버전을 먼저 보고, 없으면 DB 보관의 어느 버전이든 찾습니다(`activateDetectionConfig`, #95·#673).
+   * 시험은 `currentFallConfigResolver`를 씁니다.
+   */
+  resolveFallConfig: FallConfigResolver | AsyncFallConfigResolver;
   verifyDeviceToken: DeviceTokenVerifier;
   /** 운영 알림(#80). 기기 번호만 싣습니다. */
   sendOpsAlert: SendOpsAlert;
@@ -532,7 +535,9 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         return { statusCode: 200, data: { ...replay, incidentMode: true } };
       }
 
-      const check = verifyFallEvent(event, deps.resolveFallConfig);
+      // 버전 값은 DB 보관에서 찾을 수 있어 먼저 기다린 뒤, 판정은 그 값으로 동기 계산합니다(계산식은 그대로, #673).
+      const fallConfig = await deps.resolveFallConfig(event.configVersion);
+      const check = verifyFallEvent(event, () => fallConfig);
       const { result, isMismatchRepeated, effect, mergeKind } = await saveFallEvent(device, event, lateness, check, traceId, options);
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
