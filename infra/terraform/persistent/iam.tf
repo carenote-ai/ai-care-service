@@ -562,7 +562,16 @@ data "aws_iam_policy_document" "github_terraform_ephemeral" {
       "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:replicationgroup:ai-care-redis",
       "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:cluster:ai-care-redis-*",
       "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:subnetgroup:ai-care-redis",
-      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:parametergroup:default.valkey8",
+    ]
+  }
+  # CreateReplicationGroup 은 요청에 적지 않은 참조 리소스(파라미터 그룹 등)를 <종류>:* 로 권한 검사함(12/15 infra-up 403, parametergroup:*).
+  # 만들기 동작 하나에만, 참조만 하는 리소스 종류에만 엽니다. 복제 그룹 ARN 은 위 문장처럼 ai-care-redis 만 허용되므로 다른 이름은 여전히 못 만듦
+  statement {
+    sid     = "ElastiCacheCreateReferencedResources"
+    actions = ["elasticache:CreateReplicationGroup"]
+    resources = [
+      for t in ["parametergroup", "usergroup", "user", "snapshot", "securitygroup", "globalreplicationgroup"] :
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:${t}:*"
     ]
   }
   # 계정에서 ElastiCache 를 처음 만들 때 서비스 연결 역할이 필요함. ElastiCache 용 하나만
