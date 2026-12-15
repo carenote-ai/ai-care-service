@@ -149,7 +149,7 @@ describe("AD-080 설정값 조회", () => {
   });
 });
 
-describe("AD-080 낙상 감지 민감도 (#673)", () => {
+describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
   const sensitivityCalls = (server: FakeServer) => server.requests.filter((r) => r.path === "/settings/fall-sensitivity");
   const pollMin = (min: number): DetectionSettingsResponse => ({ profile: "demo", items: [{ key: "device.config_poll_min", value: min }, { key: "fall.hip_drop_ratio", value: 0.3 }] });
 
