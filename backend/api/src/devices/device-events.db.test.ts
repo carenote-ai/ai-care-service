@@ -4,7 +4,16 @@ import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type OpsAlertInput } from "@ai-care/shared";
+import {
+  createFieldCipher,
+  createLogger,
+  createMemoryDedupe,
+  createOpsAlerter,
+  FakeOpsAlertTransport,
+  issueAccessToken,
+  loadConfig,
+  type OpsAlertInput,
+} from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
@@ -55,6 +64,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   /** 시험마다 바꾸는 설정 버전 조회. 기본은 지금 설정만 압니다. */
   let versions = new Map<string, FallConfig>();
   const resolve: FallConfigResolver = (v) => versions.get(v) ?? null;
+  /** 서버 현재 설정 버전(#406 `CONFIG_STALE`). null이면 견주지 않습니다(이 기능 전의 시험과 같음). */
+  let currentVersion: string | null = null;
 
   beforeAll(async () => {
     dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
@@ -82,6 +93,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         outbox,
         config,
         resolveFallConfig: resolve,
+        currentConfigVersion: () => currentVersion,
         verifyDeviceToken: (await import("./device-token.js")).createDeviceTokenVerifier(SECRET),
         sendOpsAlert: async (input) => {
           opsAlerts.push(input);
@@ -116,6 +128,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
 
   beforeEach(() => {
     versions = new Map([["v-current", fall]]);
+    currentVersion = null;
     sent.length = 0;
     opsAlerts.length = 0;
     logLines.length = 0;
@@ -810,7 +823,9 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         .select()
         .from(auditLogs)
         .where(and(eq(auditLogs.action, "DEVICE_EVENT_TOO_OLD"), eq(auditLogs.targetId, w.deviceA.id)));
-      expect(audit).toMatchObject([{ actorType: "DEVICE", actorId: w.deviceA.id, targetType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId } }]);
+      expect(audit).toMatchObject([
+        { actorType: "DEVICE", actorId: w.deviceA.id, targetType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId, appVersion: "1.0.0", configVersion: "v-current" } },
+      ]);
       const [device] = await db.select().from(devices).where(eq(devices.id, w.deviceA.id));
       expect(device!.warnings).toHaveProperty("FALL_EVENT_REJECTED");
       expect(opsAlerts).toEqual([expect.objectContaining({ kind: "FALL_RECORD_REJECTED", subjectId: w.deviceA.id, reason: "EVENT_TOO_OLD" })]);
@@ -834,7 +849,12 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       const [incident] = await incidentsOf(w.recipientId);
       expect(incident).toMatchObject({ verification: "MISMATCH", status: "NOTIFYING_1ST" });
       const audit = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, w.deviceA.id)));
-      expect(audit).toMatchObject([{ actorType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId, incidentId: incident!.id, reasons: ["SCORE_BELOW_THRESHOLD"] } }]);
+      expect(audit).toMatchObject([
+        {
+          actorType: "DEVICE",
+          detail: { securityEvent: true, eventId: event.eventId, incidentId: incident!.id, reasons: ["SCORE_BELOW_THRESHOLD"], appVersion: "1.0.0", configVersion: "v-current" },
+        },
+      ]);
       expect(opsAlerts).toEqual([]);
     });
 
@@ -860,8 +880,86 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       await post(w.deviceA, bad());
       expect(opsAlerts).toEqual([]);
       await post(w.deviceA, bad());
-      expect(opsAlerts).toEqual([expect.objectContaining({ kind: "SCORE_MISMATCH_REPEATED", subjectId: w.deviceA.id })]);
+      // 같은 기기의 세 번째 보안 이벤트라 몰림 알림(#406)도 함께 갑니다. 여기서는 연속 불일치 알림만 봅니다.
+      expect(opsAlerts.filter((a) => a.kind !== "DEVICE_SECURITY_EVENT_BURST")).toEqual([expect.objectContaining({ kind: "SCORE_MISMATCH_REPEATED", subjectId: w.deviceA.id })]);
       expect(JSON.stringify(opsAlerts)).not.toContain(RECIPIENT_NAME);
+    });
+  });
+
+  describe("기기 보안 이벤트 보강 (#406, 보안 확인 12/9 #308 S6 나·S8 덧붙임)", () => {
+    const tooOld = () => fallEvent({ lateSec: EVENT_TOO_OLD_SEC + 3600 });
+    const bursts = () => opsAlerts.filter((a) => a.kind === "DEVICE_SECURITY_EVENT_BURST");
+
+    it(`같은 기기에서 ${config.security.device_event_burst_window_min}분 안에 보안 이벤트가 ${config.security.device_event_burst_count}번이면 몰림 알림이 한 번 가고, 그보다 적으면 가지 않는다`, async () => {
+      const threshold = config.security.device_event_burst_count;
+      const w = await world();
+      for (let i = 1; i < threshold; i += 1) {
+        expect((await post(w.deviceA, tooOld())).statusCode).toBe(409);
+      }
+      expect(bursts()).toEqual([]);
+      // 다른 기기의 보안 이벤트는 따로 센다
+      expect((await post(w.deviceB, tooOld())).statusCode).toBe(409);
+      expect(bursts()).toEqual([]);
+
+      expect((await post(w.deviceA, tooOld())).statusCode).toBe(409);
+      expect(bursts()).toEqual([
+        { kind: "DEVICE_SECURITY_EVENT_BURST", subjectId: w.deviceA.id, reason: `SECURITY_EVENTS_${threshold}`, discriminator: expect.stringMatching(/^W\d+$/), traceId: expect.any(String) },
+      ]);
+      // 같은 창 안의 다음 보안 이벤트는 같은 중복 방지 키라 실제로는 한 번만 갑니다(운영 알림 함수의 중복 방지).
+      expect((await post(w.deviceA, tooOld())).statusCode).toBe(409);
+      expect(bursts()).toHaveLength(2);
+      const quietLogger = createLogger({ service: "test", write: () => undefined });
+      const transport = new FakeOpsAlertTransport(quietLogger);
+      const realSend = createOpsAlerter({ transport, dedupe: createMemoryDedupe(), logger: quietLogger, policy: { attempts: 1, delaysSec: [], timeoutSec: 1 } });
+      for (const alert of bursts()) {
+        await realSend(alert);
+      }
+      expect(transport.sent).toHaveLength(1);
+      // 알림 내용에는 기기 번호와 건수(사유)만 있습니다.
+      const body = JSON.stringify(transport.sent);
+      expect(body).toContain(w.deviceA.id);
+      expect(body).toContain(`SECURITY_EVENTS_${threshold}`);
+      expect(body).not.toContain(RECIPIENT_NAME);
+      expect(body).not.toContain(w.recipientId);
+    });
+
+    it("서버 현재 설정 버전과 다른 버전의 MISMATCH는 사유에 CONFIG_STALE이 더해지고 보류 대상(MISMATCH)은 그대로다. 같은 버전이거나 OK면 더하지 않는다", async () => {
+      const bad = { score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } };
+      currentVersion = "v-new";
+      versions.set("v-new", fall);
+
+      const stale = await world();
+      const staleEvent = fallEvent({ ...bad, configVersion: "v-current" });
+      expect((await post(stale.deviceA, staleEvent)).statusCode).toBe(201);
+      const [staleIncident] = await incidentsOf(stale.recipientId);
+      expect(staleIncident).toMatchObject({ verification: "MISMATCH", configVersion: "v-current" });
+      const [staleAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, stale.deviceA.id)));
+      expect(staleAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"], configVersion: "v-current", appVersion: "1.0.0" });
+
+      const same = await world();
+      await post(same.deviceA, fallEvent({ ...bad, configVersion: "v-new" }));
+      const [sameAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, same.deviceA.id)));
+      expect(sameAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD"] });
+
+      // 옛 버전으로 계산해 OK인 기록은 표시하지 않습니다(#406 범위 밖).
+      const okOld = await world();
+      await post(okOld.deviceA, fallEvent({ configVersion: "v-current" }));
+      expect((await incidentsOf(okOld.recipientId))[0]!.verification).toBe("OK");
+      expect(await db.select().from(auditLogs).where(eq(auditLogs.targetId, okOld.deviceA.id))).toEqual([]);
+
+      // 보관에 없는 버전도 서버 현재 버전과 다르므로 함께 남습니다.
+      const unknown = await world();
+      await post(unknown.deviceA, fallEvent({ configVersion: "v-unknown" }));
+      const [unknownAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, unknown.deviceA.id)));
+      expect(unknownAudit!.detail).toMatchObject({ reasons: ["CONFIG_VERSION_UNKNOWN", "CONFIG_STALE"] });
+    });
+
+    it("전화번호 모양의 설정 버전이 와도 감사 로그 저장이 막히지 않고 버전 칸만 null이다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent({ configVersion: "010-1234-5678" }));
+      expect(res.statusCode).toBe(201);
+      const [audit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, w.deviceA.id)));
+      expect(audit!.detail).toMatchObject({ reasons: ["CONFIG_VERSION_UNKNOWN"], configVersion: null, appVersion: "1.0.0" });
     });
   });
 

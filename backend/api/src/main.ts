@@ -91,6 +91,7 @@ const realtime = createRealtime({
   // 사용자 접근 토큰 검증: 12/10 통합 때 #82의 함수로 바꿉니다.
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
+  sendOpsAlert,
 });
 // 119 접수 공통 함수(#104). 담당자의 `CALL_119`(#108)와 도움 요청(#170)이 같은 함수를 씁니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
 const emergencyCall = createEmergencyCallFromEnv({
@@ -131,6 +132,8 @@ const deviceEvents: DeviceEventsDeps = {
   outbox: queue.outbox,
   config,
   resolveFallConfig: configVersions.resolveFallConfig,
+  // 서버 현재 설정 버전. 이와 다른 버전의 `MISMATCH`에 사유 `CONFIG_STALE`을 더합니다(#406).
+  currentConfigVersion: () => configVersions.current.configVersion,
   verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
   sendOpsAlert,
   logger,

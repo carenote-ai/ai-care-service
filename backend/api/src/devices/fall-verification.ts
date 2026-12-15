@@ -65,7 +65,11 @@ export function checkClip(clip: SkeletonClip, fall: FallConfig): ClipIssue[] {
   return issues;
 }
 
-export type MismatchReason = "SCORE_BELOW_THRESHOLD" | "CLIP_INCONSISTENT" | "CONFIG_VERSION_UNKNOWN";
+/**
+ * `MISMATCH`의 사유. `CONFIG_STALE`은 다른 사유로 이미 `MISMATCH`인 기록의 설정 버전이 서버 현재 버전과 다를 때 더합니다
+ * (보안 확인 12/9 #308 S8 덧붙임, 부록 B 329번, #406). 그것만으로 `MISMATCH`가 되지 않고, 보류 동작도 바꾸지 않습니다.
+ */
+export type MismatchReason = "SCORE_BELOW_THRESHOLD" | "CLIP_INCONSISTENT" | "CONFIG_VERSION_UNKNOWN" | "CONFIG_STALE";
 
 export interface FallVerification {
   verification: "OK" | "MISMATCH";
@@ -80,11 +84,15 @@ export interface FallVerification {
 /**
  * 이벤트에 실린 설정 버전의 값으로 점수를 다시 계산하고 좌표를 검사합니다. 어긋나도 거부하지 않고 `MISMATCH`로 표시합니다.
  * "버전이 다르면 검증 생략"은 쓰지 않습니다(F-DET-03 4번).
+ * `currentConfigVersion`(서버 현재 설정 버전)을 주면, `MISMATCH`이고 기록의 버전이 그와 다를 때 사유 `CONFIG_STALE`을 더합니다.
+ * 옛 버전 값으로 계산해 `OK`가 된 기록은 표시하지 않습니다(#406 범위 밖).
  */
-export function verifyFallEvent(event: z.infer<typeof FallDetectedEvent>, resolve: FallConfigResolver): FallVerification {
+export function verifyFallEvent(event: z.infer<typeof FallDetectedEvent>, resolve: FallConfigResolver, currentConfigVersion?: string | null): FallVerification {
+  const isStale = currentConfigVersion !== undefined && currentConfigVersion !== null && event.configVersion !== currentConfigVersion;
   const fall = resolve(event.configVersion);
   if (fall === null) {
-    return { verification: "MISMATCH", reasons: ["CONFIG_VERSION_UNKNOWN"], clipIssues: [], recomputedScore: null, isConfigStale: true };
+    const reasons: MismatchReason[] = isStale ? ["CONFIG_VERSION_UNKNOWN", "CONFIG_STALE"] : ["CONFIG_VERSION_UNKNOWN"];
+    return { verification: "MISMATCH", reasons, clipIssues: [], recomputedScore: null, isConfigStale: true };
   }
   const reasons: MismatchReason[] = [];
   const recomputedScore = recomputeFallScore(event.payload.features, event.payload.score, fall);
@@ -94,6 +102,9 @@ export function verifyFallEvent(event: z.infer<typeof FallDetectedEvent>, resolv
   const clipIssues = checkClip(event.payload.clip, fall);
   if (clipIssues.length > 0) {
     reasons.push("CLIP_INCONSISTENT");
+  }
+  if (reasons.length > 0 && isStale) {
+    reasons.push("CONFIG_STALE");
   }
   return { verification: reasons.length === 0 ? "OK" : "MISMATCH", reasons, clipIssues, recomputedScore, isConfigStale: false };
 }

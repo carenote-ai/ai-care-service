@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { WsMessage } from "@ai-care/contracts";
-import { createAuditLog, type DetectionConfig, type Logger } from "@ai-care/shared";
+import { createAuditLog, type DetectionConfig, type Logger, type SendOpsAlert } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
 import {
@@ -15,6 +15,7 @@ import {
 } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { findDevice } from "../devices/device-events.repository.js";
+import { createSecurityEventBurstCheck, findDeviceAppVersion, versionForAudit } from "../devices/security-events.js";
 import type { IncidentModeService } from "./incident-mode.service.js";
 import * as repo from "./repository.js";
 
@@ -30,6 +31,12 @@ type SkeletonFrameMessage = Extract<WsMessage, { type: "SKELETON_FRAME" }>;
  * 키가 생기면 설정에서 읽습니다(PR 본문 "확인이 필요한 점").
  */
 export const RECHECK_REPEAT_REJECTION_COUNT = 2;
+
+/**
+ * 정상 기기에서 생기지 않는 거부 사유. 첫 거부부터 보안 이벤트로 남깁니다(보안 확인 12/9 #308 S7 덧붙임, 부록 B 329번, #406).
+ * 나머지 사유는 `RECHECK_REPEAT_REJECTION_COUNT`번째부터입니다.
+ */
+export const FIRST_REJECTION_SECURITY_REASONS: ReadonlySet<RecheckRejectReason> = new Set<RecheckRejectReason>(["TOKEN_INVALID", "NOT_LINKED_DEVICE"]);
 
 export type RecheckRejectReason = "TOKEN_INVALID" | "NOT_LINKED_DEVICE" | "REQUEST_ID_MISMATCH" | "REQUEST_ID_MISSING" | "SEQ_NOT_INCREASING" | "STALE_FRAME";
 
@@ -48,8 +55,10 @@ export interface FrameDevice {
 export interface RecheckDeps {
   db: Db;
   redis: RedisLike;
-  config: Pick<DetectionConfig, "alert">;
+  config: Pick<DetectionConfig, "alert" | "security">;
   modes: Pick<IncidentModeService, "publishCommand">;
+  /** 같은 기기의 보안 이벤트 몰림 알림(`DEVICE_SECURITY_EVENT_BURST`, #406). 기기 번호와 건수만 싣습니다. */
+  sendOpsAlert: SendOpsAlert;
   logger: Logger;
 }
 
@@ -62,6 +71,7 @@ function derivedUuid(name: string): string {
 
 export function createRecheckService(deps: RecheckDeps) {
   const { db, redis, config, modes, logger } = deps;
+  const checkSecurityEventBurst = createSecurityEventBurstCheck({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
 
   /**
    * 재확인 요청 번호를 새로 내고 그 대상자의 감지 기기에 `RECHECK_REQUEST`를 보냅니다. 재확인을 시작하는 #105와, 좌표를 거부했을 때의 "새 좌표 요청"이 씁니다.
@@ -93,6 +103,7 @@ export function createRecheckService(deps: RecheckDeps) {
 
   /**
    * 거부한 좌표: 판정에 쓰지 않고, 새 좌표를 요청하며, 같은 폰이 반복하면 보안 이벤트(감사 로그 한 줄)로 남깁니다.
+   * `TOKEN_INVALID`·`NOT_LINKED_DEVICE`는 첫 거부부터 남깁니다(#406). 보안 이벤트를 남기면 같은 기기의 몰림도 셉니다.
    * 새 좌표 요청은 그 폰의 거부가 반복 거부가 되기 전까지만 냅니다. 새 요청은 모든 카메라의 요청 번호를 바꾸고 회복 계산을 처음부터 다시 하게 하므로,
    * 시계가 틀리거나 늦게 닿는 폰 하나가 거부될 때마다 요청을 내면 정상 카메라까지 끝내 "판정 불가"가 되고 이력·감사 로그가 끝없이 쌓입니다.
    */
@@ -105,17 +116,26 @@ export function createRecheckService(deps: RecheckDeps) {
   ): Promise<FrameOutcome> {
     const currentId = incident.recheckRequestId as string;
     const count = await countRecheckRejection(redis, incident.id, device.id);
-    if (count >= RECHECK_REPEAT_REJECTION_COUNT) {
-      // `eventId`가 요청 번호마다 같아 같은 요청의 거부가 여러 번이어도 한 줄입니다. detail에는 코드와 ID만 넣습니다.
+    if (count >= RECHECK_REPEAT_REJECTION_COUNT || FIRST_REJECTION_SECURITY_REASONS.has(reason)) {
+      // `eventId`가 요청 번호마다 같아 같은 요청의 거부가 여러 번이어도 한 줄입니다. detail에는 코드·ID와 버전 값만 넣습니다.
+      // 설정 버전은 그 사건의 `incidents.config_version`입니다(부록 B 329번).
       await createAuditLog({ store: createAuditStore(db) }).record({
         action: "DEVICE_RECHECK_REJECTED",
         actor: { type: "DEVICE", id: device.id },
         targetId: device.id,
         result: "FAILURE",
-        detail: { securityEvent: true, incidentId: incident.id, reason, rejectionCount: count },
+        detail: {
+          securityEvent: true,
+          incidentId: incident.id,
+          reason,
+          rejectionCount: count,
+          appVersion: await findDeviceAppVersion(db, device.id),
+          configVersion: versionForAudit(incident.configVersion),
+        },
         eventId: derivedUuid(`DEVICE_RECHECK_REJECTED:${device.id}:${incident.id}:${currentId}`),
         traceId,
       });
+      await checkSecurityEventBurst(device.id, traceId);
     }
     let reissuedRequestId: string | null = null;
     if (options.mayReissue && count < RECHECK_REPEAT_REJECTION_COUNT) {

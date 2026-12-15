@@ -43,7 +43,7 @@ import { escalationTimerKey } from "./timers.js";
 // 좌표는 #101의 검사(`recheck.service.ts`, 토큰·연결된 폰·요청 번호·순번·받은 시각)를 통과한 것으로 보고 판정 자료에 바로 넣습니다.
 // 받은 시각은 시험의 서버 시계(`clockMs`)이고, 재확인 판정도 같은 시계로 봅니다(기기 시각을 쓰지 않음).
 
-const { devices, emergencyCalls, guardians, incidentDevices, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, recipients } = schema;
+const { auditLogs, devices, emergencyCalls, guardians, incidentDevices, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, recipients } = schema;
 const ADDRESS_DETAIL = "서울특별시 종로구 시험로 12길 301호";
 const HEALTH_NOTE = "혈압약 복용 중";
 const RECIPIENT_NAME = "시험대상 박순자";
@@ -1368,7 +1368,9 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       const app = worker({ alert: NO_SYSTEM_CAP });
       const done = await holdThen119(w, app);
       expect(done.callHoldReason).toBe("DAILY_CAP");
-      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "CALL_HOLD")?.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP"] });
+      const holdDetail = (await eventsOf(w.incidentId)).find((e) => e.kind === "CALL_HOLD")?.detail;
+      expect(holdDetail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP"] });
+      expect(holdDetail).not.toHaveProperty("mismatchReasons"); // 점수 불일치가 아니면 칸이 없음(#406)
     });
 
     it("MISMATCH 사건도 바로 보내지 않고 119 보류를 거쳐 위험 지속이면 119가 나가고, call_hold_reason은 MISMATCH다", async () => {
@@ -1376,6 +1378,40 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       const app = worker({ alert: NO_SYSTEM_CAP });
       const done = await holdThen119(w, app);
       expect(done.callHoldReason).toBe("MISMATCH");
+    });
+
+    it("서버 현재 설정 버전과 다른 기기의 MISMATCH 사건도 똑같이 보류되고, 사건 이력 CALL_HOLD에 그 사유(CONFIG_STALE 포함)가 남는다 (#406)", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      const incident = await incidentOf(w.incidentId);
+      // 감지 이벤트 서버 검증(api)이 사건을 만든 기록에 남긴 보안 이벤트와 같은 모양. 병합된 다른 기록의 줄보다 사건을 만든 기록의 줄을 씁니다.
+      const auditRow = (eventId: string, reasons: string[], occurredAt: Date) => ({
+        eventId: randomUUID(),
+        actorType: "DEVICE" as const,
+        actorId: w.deviceIds[0]!,
+        action: "DEVICE_EVENT_MISMATCH",
+        targetType: "DEVICE",
+        targetId: w.deviceIds[0]!,
+        result: "FAILURE",
+        detail: { securityEvent: true, eventId, incidentId: w.incidentId, reasons, appVersion: "1.0.0", configVersion: "v-old" },
+        occurredAt,
+      });
+      await env.db.insert(auditLogs).values([
+        auditRow(randomUUID(), ["CLIP_INCONSISTENT"], new Date(Date.now() - 300_000)),
+        auditRow(incident.sourceEventId, ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"], new Date()),
+      ]);
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const done = await holdThen119(w, app);
+      expect(done.callHoldReason).toBe("MISMATCH");
+      const holds = (await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD");
+      expect(holds).toHaveLength(1);
+      expect(holds[0]!.detail).toMatchObject({ reason: "MISMATCH", reasons: ["MISMATCH"], mismatchReasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"] });
+    });
+
+    it("MISMATCH 사건의 보안 이벤트를 찾지 못하면 mismatchReasons는 null이고 보류는 그대로다 (#406)", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      const done = await holdThen119(w, worker({ alert: NO_SYSTEM_CAP }));
+      expect(done.callHoldReason).toBe("MISMATCH");
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "CALL_HOLD")?.detail).toMatchObject({ mismatchReasons: null });
     });
 
     it("하루 상한과 MISMATCH가 함께면 보류는 한 번, call_hold_reason은 DAILY_CAP, 이력에는 두 사유가 모두 남는다", async () => {
