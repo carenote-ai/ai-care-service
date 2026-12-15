@@ -59,6 +59,11 @@ describe("섀도 모델 presigned URL", () => {
     expect(url.searchParams.get("X-Amz-Date")).toBe("20261215T010203Z");
     expect(url.searchParams.get("X-Amz-Credential")).toBe(`AKIDEXAMPLE/20261215/${REGION}/s3/aws4_request`);
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
+    expect(url.searchParams.get("x-amz-content-sha256")).toBe("UNSIGNED-PAYLOAD");
+    // 쿼리에는 서명 값만 있고, 그 밖의 키(버킷·계정 정보 등)는 없습니다.
+    expect([...url.searchParams.keys()].sort()).toEqual(
+      ["X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders", "x-amz-content-sha256"].sort(),
+    );
     expect(url.searchParams.get("X-Amz-Signature")).toBe(expectedSignature(url));
   });
 
