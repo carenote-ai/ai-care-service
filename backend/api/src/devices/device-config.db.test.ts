@@ -284,11 +284,14 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
   it("같은 버전으로 다시 켜면 행을 늘리지 않고 켜진 시각만 고친다. 되돌려 켜면 직전 버전이 바뀐다", async () => {
     const a = await activateDetectionConfig(db, loadAppliedConfig({ profile: "operation" }));
     const b = await activateDetectionConfig(db, loadAppliedConfig({ profile: "demo" }));
+    // 같은 파일의 앞 시험(섀도 모델 받기 등)이 다른 버전 행을 남기므로 표 전체 수가 아니라 다시 켜기 전후의 수를 견줍니다.
+    const rowsBefore = await db.select({ v: detectionConfigVersions.configVersion }).from(detectionConfigVersions);
     const again = await activateDetectionConfig(db, loadAppliedConfig({ profile: "operation" }));
     expect(again.current.configVersion).toBe(a.current.configVersion);
     expect(again.previous?.configVersion).toBe(b.current.configVersion);
     const rows = await db.select({ v: detectionConfigVersions.configVersion }).from(detectionConfigVersions);
     expect(new Set(rows.map((r) => r.v)).size).toBe(rows.length);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(rowsBefore.length);
+    expect(rows.filter((r) => r.v === a.current.configVersion || r.v === b.current.configVersion)).toHaveLength(2);
   });
 });

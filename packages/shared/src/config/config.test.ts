@@ -252,7 +252,7 @@ describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 
   });
 });
 
-describe("갱신 토큰 재사용 유예와 최장 세션 키 (#640, F-AUTH-04, 부록 B 329번)", () => {
+describe("갱신 토큰 재사용 유예와 최장 세션 키 (#640, F-AUTH-04, 부록 B 330번)", () => {
   it("설정 파일의 값이 30초·30일이다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
       const { auth } = loadConfig({ profile });
