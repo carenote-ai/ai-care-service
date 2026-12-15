@@ -29,6 +29,20 @@ class SkeletonOverlayView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val pointRadius = resources.getDimension(R.dimen.skeleton_point_radius)
+    private val normalLineColor = ContextCompat.getColor(context, R.color.skeleton_line)
+    private val fallLineColor = ContextCompat.getColor(context, R.color.skeleton_line_fall)
+    private val normalPointColor = ContextCompat.getColor(context, R.color.skeleton_point)
+
+    /** 낙상 감지 표시 중에는 선과 점을 빨강으로 그립니다(`DT-040`). 끄면 원래 색으로 돌아갑니다. */
+    fun setFallAlert(isOn: Boolean) {
+        val lineColor = if (isOn) fallLineColor else normalLineColor
+        val pointColor = if (isOn) fallLineColor else normalPointColor
+        if (linePaint.color != lineColor || pointPaint.color != pointColor) {
+            linePaint.color = lineColor
+            pointPaint.color = pointColor
+            invalidate()
+        }
+    }
 
     @Volatile
     private var frame: PoseFrame? = null

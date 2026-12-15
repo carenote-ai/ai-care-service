@@ -82,8 +82,23 @@ object DetectionStatus {
         onConfigAppliedListener?.invoke()
     }
 
+    /** 마지막으로 낙상을 확정한 때(부팅 뒤 지난 밀리초). 없으면 `null`. `DT-040`이 잠시 "낙상 감지"를 보입니다. 메모리에만 둡니다. */
+    @Volatile
+    var lastFallAtUptimeMs: Long? = null
+        private set
+
+    /** 감지 화면이 낙상 감지 표시를 바꿀 때 둡니다. 분석 스레드에서 불리므로 화면이 화면 스레드로 넘깁니다. */
+    @Volatile
+    var onFallDetectedListener: (() -> Unit)? = null
+
+    internal fun onFallDetected(uptimeMs: Long) {
+        lastFallAtUptimeMs = uptimeMs
+        onFallDetectedListener?.invoke()
+    }
+
     internal fun onServiceStopped() {
         isServiceRunning = false
+        lastFallAtUptimeMs = null
         appliedConfigVersion = null
         lastHeartbeat = null
         isWsConnected = false

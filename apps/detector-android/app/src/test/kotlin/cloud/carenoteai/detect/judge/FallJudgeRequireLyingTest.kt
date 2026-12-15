@@ -92,15 +92,65 @@ class FallJudgeRequireLyingTest {
     }
 
     @Test
-    fun `requireLying이 false여도 의자에 앉거나 천천히 눕거나 물건을 주우면 후보가 생기지 않는다`() = allFps.forEach { fps ->
-        val rules = TEST_RULES.copy(requireLying = false)
+    fun `requireLying이 false면 하강·몸통 변화 없이 천천히 앉아도 무동작 기준 시간 뒤 한 번 확정한다`() = allFps.forEach { fps ->
         listOf<Pair<String, SceneBuilder.() -> Unit>>(
-            "앉기" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 0.8); hold(Doll.CHAIR, 60.0) },
-            "침대에 눕기" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 1.2); hold(Doll.CHAIR, 2.0); move(Doll.BED, 2.0); hold(Doll.BED, 90.0) },
+            "의자에 천천히 앉기" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 3.0); hold(Doll.CHAIR, 60.0) },
+            "바닥에 천천히 앉기" to { hold(Doll.STANDING, 5.0); move(floorSit, 4.0); hold(floorSit, 60.0) },
             "바닥에 천천히 눕기" to { hold(Doll.STANDING, 5.0); move(Doll.FLOOR, 4.0); hold(Doll.FLOOR, 90.0) },
+        ).forEach { (name, build) ->
+            val result = judge(scene(fps, build), sitRules)
+            // 같은 자세가 이어져도 한 번만 나옵니다.
+            val fall = result.falls.singleOrNull() ?: throw AssertionError("$name fps=$fps 확정 ${result.falls.size}번")
+            // 자세가 바뀌는 동안은 움직임이라 무동작은 자세가 멈춘 뒤부터 셉니다. 천천히 앉으면 그만큼 늦습니다.
+            assertTrue("$name fps=$fps 확정까지 ${fall.waitedSec}초", fall.waitedSec in 5.0..8.0)
+            assertTrue("$name fps=$fps 점수 ${fall.score}는 임계값보다 낮아도 확정", fall.score < checkNotNull(sitRules.scoreThreshold))
+            assertTrue("$name 클립 마지막이 서 있음이 아님", fall.clip.last().posture != Posture.STANDING)
+            assertEquals("$name fps=$fps", 0, result.cancelled)
+        }
+    }
+
+    @Test
+    fun `requireLying이 false여도 무동작 기준 시간 전에 움직이거나 일어나면 확정하지 않는다`() = allFps.forEach { fps ->
+        val leaned = Doll.CHAIR.copy(hipX = Doll.CHAIR.hipX + 0.1)
+        listOf<Pair<String, SceneBuilder.() -> Unit>>(
+            "앉은 채 2초마다 움직임" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 3.0); repeat(30) { move(if (it % 2 == 0) leaned else Doll.CHAIR, 2.0) } },
+            "3초 앉았다 일어남" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 1.0); hold(Doll.CHAIR, 2.0); move(Doll.STANDING, 1.0); hold(Doll.STANDING, 40.0) },
             "물건 줍기" to { hold(Doll.STANDING, 5.0); move(Doll.BENT, 0.8); hold(Doll.BENT, 2.0); move(Doll.STANDING, 0.8); hold(Doll.STANDING, 40.0) },
         ).forEach { (name, build) ->
-            val result = judge(scene(fps, build), rules)
+            val result = judge(scene(fps, build), sitRules)
+            assertEquals("$name fps=$fps", 0, result.falls.size)
+            // 자세만 본 후보는 넘어지는 동작이 없었으므로 취소 수에 세지 않습니다.
+            assertEquals("$name fps=$fps", 0, result.cancelled)
+        }
+    }
+
+    @Test
+    fun `requireLying이 false면 확정 뒤 일어섰다가 다시 앉아야 다음 낙상을 확정한다`() = allFps.forEach { fps ->
+        val frames = scene(fps) {
+            hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 3.0); hold(Doll.CHAIR, 30.0)
+            move(Doll.STANDING, 1.0); hold(Doll.STANDING, 10.0)
+            move(Doll.CHAIR, 3.0); hold(Doll.CHAIR, 30.0)
+        }
+        assertEquals("fps=$fps", 2, judge(frames, sitRules).falls.size)
+        // 일어선 시간이 `alert.recovery_hold_sec`보다 짧으면 같은 낙상이 이어진 것으로 보고 다시 내지 않습니다.
+        val brief = scene(fps) {
+            hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 3.0); hold(Doll.CHAIR, 30.0)
+            move(Doll.STANDING, 0.5); move(Doll.CHAIR, 0.5); hold(Doll.CHAIR, 30.0)
+        }
+        assertEquals("fps=$fps", 1, judge(brief, sitRules.copy(recoveryHoldSec = 5.0)).falls.size)
+    }
+
+    @Test
+    fun `requireLying이 true면 하강 없이 앉거나 천천히 누워도 지금처럼 후보가 생기지 않는다`() = allFps.forEach { fps ->
+        listOf<Pair<String, SceneBuilder.() -> Unit>>(
+            "앉기" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 0.8); hold(Doll.CHAIR, 60.0) },
+            // 아래 둘은 시연 묶음에서 확정하는 입력과 같습니다.
+            "의자에 천천히 앉기" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 3.0); hold(Doll.CHAIR, 60.0) },
+            "바닥에 천천히 앉기" to { hold(Doll.STANDING, 5.0); move(floorSit, 4.0); hold(floorSit, 60.0) },
+            "침대에 눕기" to { hold(Doll.STANDING, 5.0); move(Doll.CHAIR, 1.2); hold(Doll.CHAIR, 2.0); move(Doll.BED, 2.0); hold(Doll.BED, 90.0) },
+            "바닥에 천천히 눕기" to { hold(Doll.STANDING, 5.0); move(Doll.FLOOR, 4.0); hold(Doll.FLOOR, 90.0) },
+        ).forEach { (name, build) ->
+            val result = judge(scene(fps, build), sitRules.copy(requireLying = true))
             assertEquals("$name fps=$fps", 0, result.falls.size)
             assertEquals("$name fps=$fps", 0, result.cancelled)
         }
