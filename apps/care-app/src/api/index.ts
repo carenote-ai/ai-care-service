@@ -94,6 +94,8 @@ export interface CareApi {
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
+  listAllDashboardRecipients(): Promise<DashboardItem[]>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
@@ -158,6 +160,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),

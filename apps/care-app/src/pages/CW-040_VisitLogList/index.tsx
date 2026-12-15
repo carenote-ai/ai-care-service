@@ -3,9 +3,8 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
-import { useRecipientDashboard } from "../../features/home/queries.js";
 import { DEFAULT_FILTERS, activeFilterCount, type VisitLogFilters } from "../../features/visitLogList/filters.js";
-import { VISIT_LOG_LIST_PAGE_SIZE, useVisitLogList } from "../../features/visitLogList/queries.js";
+import { VISIT_LOG_LIST_PAGE_SIZE, useRecipientOptions, useVisitLogList } from "../../features/visitLogList/queries.js";
 import { groupVisitLogs, itemKey } from "../../features/visitLogList/view.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
@@ -23,11 +22,11 @@ export function VisitLogList() {
   const { me } = useSession();
   const [filters, setFilters] = useState<VisitLogFilters>(DEFAULT_FILTERS);
   const list = useVisitLogList(filters);
-  const dashboard = useRecipientDashboard();
+  const options = useRecipientOptions();
 
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const groups = useMemo(() => groupVisitLogs(items), [items]);
-  const recipients = (dashboard.data ?? []).map((item) => ({ id: item.id, name: item.name }));
+  const recipients = (options.data ?? []).map((item) => ({ id: item.id, name: item.name }));
   const isFiltered = activeFilterCount(filters) > 0;
   const canWrite = me?.role === "CARE_WORKER";
 

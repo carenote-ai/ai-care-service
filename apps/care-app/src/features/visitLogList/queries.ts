@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 import { filtersKey, toListQuery, type VisitLogFilters } from "./filters.js";
 
@@ -29,4 +29,15 @@ export function useVisitLogList(filters: VisitLogFilters) {
     getNextPageParam: (last) => last.nextCursor,
     enabled: accountId !== "",
   });
+}
+
+/**
+ * 대상자로 거르는 칸에 쓸 배정 대상자 전부. 홈의 `useRecipientDashboard`는 서버의 첫 20명만 받으므로 따로 끝까지 받습니다.
+ * 키는 `["recipients", …]` 묶음이라 저장·수정·취소 뒤 홈과 함께 다시 받습니다.
+ */
+export function useRecipientOptions() {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({ queryKey: ["recipients", "options", accountId], queryFn: () => api.listAllDashboardRecipients(), enabled: accountId !== "" });
 }
