@@ -61,9 +61,13 @@ class FallJudge(private val rules: DetectionRules) {
     /** 후보를 정할 때 보는 [now]까지의 동작. 후보가 아니어도 나옵니다. */
     internal fun motionAt(now: Long): FallMotion? = track.motion(now)
 
-    /** 시각이 앞 프레임보다 늦지 않은 프레임은 버리고 null을 돌려줍니다. */
+    /**
+     * 시각이 앞 프레임보다 늦지 않은 프레임은 버리고 null을 돌려줍니다.
+     * [isSleepHoursAt]은 프레임 시각(이 판정기의 시계)이 평소 취침 시간대인지 돌려줍니다. 무동작 확인을 마친 뒤 점수를 낼 때마다 후보 시각으로 부릅니다.
+     * 모르면 `null`이고 시간대 가점을 더하지 않습니다. 이 판정기는 기기 시계를 직접 읽지 않으므로 시각 변환은 부르는 쪽이 합니다.
+     */
     @Synchronized
-    fun onFrame(frame: PoseFrame): JudgedFrame? {
+    fun onFrame(frame: PoseFrame, isSleepHoursAt: (frameMs: Long) -> Boolean? = { null }): JudgedFrame? {
         val now = frame.timestampMs
         if (lastFrameMs.let { it != null && now <= it }) {
             return null
@@ -84,7 +88,7 @@ class FallJudge(private val rules: DetectionRules) {
             track.add(now, body, posture, length)
             startCandidateIfFalling(now)
         }
-        return JudgedFrame(now, posture, moved ?: 0.0, updateCandidate(now, posture, length), body?.position, length)
+        return JudgedFrame(now, posture, moved ?: 0.0, updateCandidate(now, posture, length, isSleepHoursAt), body?.position, length)
     }
 
     private fun startCandidateIfFalling(now: Long) {
@@ -99,7 +103,7 @@ class FallJudge(private val rules: DetectionRules) {
         }
     }
 
-    private fun updateCandidate(now: Long, posture: Posture, length: Double?): FallDetection? {
+    private fun updateCandidate(now: Long, posture: Posture, length: Double?, isSleepHoursAt: (Long) -> Boolean?): FallDetection? {
         val current = candidate ?: return null
         if (current.isWithinFallWindow(now)) {
             track.motion(now)?.let(current::collect)
@@ -130,7 +134,7 @@ class FallJudge(private val rules: DetectionRules) {
             return null
         }
         current.lie(now, position, isStill != false)
-        return confirm(current, now)
+        return confirm(current, now, isSleepHoursAt)
     }
 
     /** 무동작 확인에 넣는 자세. `requireLying`이 `true`면 지금처럼 `LYING`만, `false`면 `STANDING`이 아닌 자세입니다(`UNKNOWN`은 앞에서 건너뜀). */
@@ -145,12 +149,12 @@ class FallJudge(private val rules: DetectionRules) {
         }
     }
 
-    private fun confirm(current: Candidate, now: Long): FallDetection? {
+    private fun confirm(current: Candidate, now: Long, isSleepHoursAt: (Long) -> Boolean?): FallDetection? {
         val stillSec = current.stillSec(now)
         if (stillSec < rules.stillConfirmSec) {
             return null
         }
-        val features = current.features(stillSec)
+        val features = current.features(stillSec).copy(isSleepHours = isSleepHoursAt(current.startedMs))
         val total = score.of(features)
         val threshold = rules.scoreThreshold
         if (threshold != null && total >= threshold) {

@@ -41,6 +41,7 @@ internal fun settingsWith(version: String, rules: DetectionRules = TEST_RULES): 
         DetectionRules.KEY_FALL_WEIGHT_TORSO_CHANGE to rules.weightTorsoChange,
         DetectionRules.KEY_FALL_WEIGHT_BOX_FLIP to rules.weightBoxFlip,
         DetectionRules.KEY_FALL_WEIGHT_STILL to rules.weightStill,
+        DetectionRules.KEY_FALL_TIME_CONTEXT_WEIGHT to rules.timeContextWeight,
         DetectionRules.KEY_ALERT_STILL_CONFIRM_SEC to rules.stillConfirmSec,
         DetectionRules.KEY_ALERT_RECOVERY_HOLD_SEC to rules.recoveryHoldSec,
     )

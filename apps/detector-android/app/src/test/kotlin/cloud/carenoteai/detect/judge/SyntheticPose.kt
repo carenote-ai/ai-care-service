@@ -25,6 +25,7 @@ val TEST_RULES = DetectionRules(
     weightTorsoChange = 25.0,
     weightBoxFlip = 12.0,
     weightStill = 15.0,
+    timeContextWeight = 10.0,
     stillConfirmSec = 30.0,
     recoveryHoldSec = 5.0,
     requireLying = true,
