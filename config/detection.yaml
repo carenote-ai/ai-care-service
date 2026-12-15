@@ -71,7 +71,7 @@ common:
   audit: # 감사 로그 비상 기록(F-OPS-05). 비상 기록 규칙은 보안 확인 12/9(#308 S12)이고, 키 이름은 [제안] (#81)
     fallback_save_timeout_sec: 2 # 비상 기록에서 감사 로그 저장을 기다리는 시간. 넘으면 AUDIT_FALLBACK을 남기고 보여 줌 (회의1202 30번, 보안 확인 12/9(#308 S12))
     fallback_alert_interval_min: 10 # 같은 장애 동안 비상 기록 운영 알림(Discord, 사건 번호만)을 다시 보내지 않는 시간 (회의1202 30번, 보안 확인 12/9(#308 S12))
-  security: # 기기 보안 이벤트 몰림 알림 DEVICE_SECURITY_EVENT_BURST (F-OPS-05, F-NTF-05). 값은 보안 제안값(#308 S6 나, 보안 확인 12/9), 키 이름은 [제안] (#406, 부록 B 329번)
+  security: # 기기 보안 이벤트 몰림 알림 DEVICE_SECURITY_EVENT_BURST (F-OPS-05, F-NTF-05). 값은 보안 제안값(#308 S6 나, 보안 확인 12/9), 키 이름은 [제안] (#406, 부록 B 331번)
     device_event_burst_window_min: 10 # 같은 기기의 보안 이벤트를 세는 시간(분)
     device_event_burst_count: 3 # 그 시간 안에 이 횟수 이상이면 운영 알림 한 번(창마다 한 번)
   incident:

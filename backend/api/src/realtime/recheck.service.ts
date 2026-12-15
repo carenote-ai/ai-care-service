@@ -33,7 +33,7 @@ type SkeletonFrameMessage = Extract<WsMessage, { type: "SKELETON_FRAME" }>;
 export const RECHECK_REPEAT_REJECTION_COUNT = 2;
 
 /**
- * 정상 기기에서 생기지 않는 거부 사유. 첫 거부부터 보안 이벤트로 남깁니다(보안 확인 12/9 #308 S7 덧붙임, 부록 B 329번, #406).
+ * 정상 기기에서 생기지 않는 거부 사유. 첫 거부부터 보안 이벤트로 남깁니다(보안 확인 12/9 #308 S7 덧붙임, 부록 B 331번, #406).
  * 나머지 사유는 `RECHECK_REPEAT_REJECTION_COUNT`번째부터입니다.
  */
 export const FIRST_REJECTION_SECURITY_REASONS: ReadonlySet<RecheckRejectReason> = new Set<RecheckRejectReason>(["TOKEN_INVALID", "NOT_LINKED_DEVICE"]);
@@ -118,7 +118,7 @@ export function createRecheckService(deps: RecheckDeps) {
     const count = await countRecheckRejection(redis, incident.id, device.id);
     if (count >= RECHECK_REPEAT_REJECTION_COUNT || FIRST_REJECTION_SECURITY_REASONS.has(reason)) {
       // `eventId`가 요청 번호마다 같아 같은 요청의 거부가 여러 번이어도 한 줄입니다. detail에는 코드·ID와 버전 값만 넣습니다.
-      // 설정 버전은 그 사건의 `incidents.config_version`입니다(부록 B 329번).
+      // 설정 버전은 그 사건의 `incidents.config_version`입니다(부록 B 331번).
       await createAuditLog({ store: createAuditStore(db) }).record({
         action: "DEVICE_RECHECK_REJECTED",
         actor: { type: "DEVICE", id: device.id },

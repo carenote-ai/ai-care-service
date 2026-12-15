@@ -67,7 +67,7 @@ export function checkClip(clip: SkeletonClip, fall: FallConfig): ClipIssue[] {
 
 /**
  * `MISMATCH`의 사유. `CONFIG_STALE`은 다른 사유로 이미 `MISMATCH`인 기록의 설정 버전이 서버 현재 버전과 다를 때 더합니다
- * (보안 확인 12/9 #308 S8 덧붙임, 부록 B 329번, #406). 그것만으로 `MISMATCH`가 되지 않고, 보류 동작도 바꾸지 않습니다.
+ * (보안 확인 12/9 #308 S8 덧붙임, 부록 B 331번, #406). 그것만으로 `MISMATCH`가 되지 않고, 보류 동작도 바꾸지 않습니다.
  */
 export type MismatchReason = "SCORE_BELOW_THRESHOLD" | "CLIP_INCONSISTENT" | "CONFIG_VERSION_UNKNOWN" | "CONFIG_STALE";
 

@@ -50,7 +50,7 @@ export const OPS_ALERT_CATALOG = {
   CONFIG_INVALID: noSubject("설정값 이상"),
   // [제안] 저장된 LLM 모델 별칭이 허용 목록에 없어 처음 값으로 부름(F-ADM-04, 부록 B 287번). 중복 방지 키의 작업·별칭 칸을 채우는 방법은 #417이 정합니다.
   LLM_MODEL_FALLBACK: noSubject("LLM 모델 별칭을 처음 값으로 대체"),
-  // [제안] 같은 기기의 보안 이벤트 몰림(#406, 부록 B 329번). 사유는 `SECURITY_EVENTS_{건수}`, 구분 값은 창 번호라 창마다 한 번 갑니다.
+  // [제안] 같은 기기의 보안 이벤트 몰림(#406, 부록 B 331번). 사유는 `SECURITY_EVENTS_{건수}`, 구분 값은 창 번호라 창마다 한 번 갑니다.
   DEVICE_SECURITY_EVENT_BURST: subjectOf("같은 기기의 보안 이벤트 몰림", "DEVICE", "기기 번호"),
 } as const satisfies Record<string, OpsAlertCatalogEntry>;
 
