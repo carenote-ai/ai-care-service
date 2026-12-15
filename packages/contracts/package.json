@@ -59,6 +59,10 @@
       "types": "./dist/users/index.d.ts",
       "default": "./dist/users/index.js"
     },
+    "./guardians": {
+      "types": "./dist/guardians/index.d.ts",
+      "default": "./dist/guardians/index.js"
+    },
     "./agencies": {
       "types": "./dist/agencies/index.d.ts",
       "default": "./dist/agencies/index.js"
