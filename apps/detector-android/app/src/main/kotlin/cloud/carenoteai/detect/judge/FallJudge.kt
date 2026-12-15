@@ -21,6 +21,8 @@ data class JudgedFrame(
  * 2. 무동작 확인: 누운 채 이동량이 신체 길이의 `lying.still_move_ratio` 미만인 시간이 `alert.still_confirm_sec` 이상
  *    - 움직이면 그때부터 다시 셉니다.
  *    - 앉거나 선 자세가 `alert.recovery_hold_sec` 이상 이어지면 후보를 취소합니다.
+ *    - `fall.require_lying`이 `false`이면 누움 조건을 건너뜁니다. 서 있지 않은 자세(앉음 포함)를 누운 자세처럼 무동작 확인에 넣고,
+ *      선 자세만 `alert.recovery_hold_sec` 이상 이어질 때 취소합니다(03 F-DET-02 "누움 조건", #675).
  * 3. 확정: 점수가 `fall.score_threshold` 이상
  *
  * 모든 길이는 프레임 수가 아니라 프레임 시각으로 잽니다. `UNKNOWN`인 프레임은 빠진 프레임처럼 건너뛰고, 다시 보였을 때 앞뒤를 견줍니다.
@@ -105,7 +107,7 @@ class FallJudge(private val rules: DetectionRules) {
         }
         val wasUnseenLong = now - current.lastSeenMs >= secToMs(rules.stillConfirmSec)
         current.lastSeenMs = now
-        if (posture != Posture.LYING) {
+        if (!isDown(posture)) {
             if (wasUnseenLong) {
                 candidate = null
             } else {
@@ -124,6 +126,9 @@ class FallJudge(private val rules: DetectionRules) {
         current.lie(now, position, isStill != false)
         return confirm(current, now)
     }
+
+    /** 무동작 확인에 넣는 자세. `requireLying`이 `true`면 지금처럼 `LYING`만, `false`면 `STANDING`이 아닌 자세입니다(`UNKNOWN`은 앞에서 건너뜀). */
+    private fun isDown(posture: Posture): Boolean = if (rules.requireLying) posture == Posture.LYING else posture != Posture.STANDING
 
     private fun recover(current: Candidate, now: Long) {
         current.stopLying()
