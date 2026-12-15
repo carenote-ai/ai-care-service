@@ -137,7 +137,8 @@ common:
   retention:
     offline_cache_day: 7 # 담당자 폰의 서버 없이 보는 목록 보관 (G-03)
     draft_hour: 24 # 안부확인 입력 임시 저장 보관. care-app 빌드 때 넣음 (G-16)
-    clip_after_report_day: 30 # 사건 직전 10초 좌표를 보고서 승인 뒤 보관하는 날 수
+    clip_after_report_day: 30 # 사건 직전 10초 좌표를 보고서 승인 뒤 보관하는 날 수. 보고서가 없거나 승인 전이면 사건 종료 뒤 같은 날 수 (#639)
+    clip_max_after_close_day: 90 # 사건 직전 10초 좌표를 사건 종료 뒤 최장 보관하는 날 수. [제안], 보안 확인 전 (#639, 부록 B 330번)
     pdf_after_confirm_day: 30 # PDF 원본을 기록 확인 완료 뒤 보관하는 날 수
     heartbeat_day: 30 # heartbeat 이력 보관 (G-23)
     admin_code_after_expire_hour: 24 # 관리자 인증번호를 만료 뒤 지우는 시간 (G-23)
