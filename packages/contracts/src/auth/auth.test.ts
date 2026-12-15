@@ -68,7 +68,7 @@ describe("로그인 응답", () => {
   });
 });
 
-describe("갱신 POST /auth/tokens (부록 B 237·330번)", () => {
+describe("갱신 POST /auth/tokens (부록 B 237·331번)", () => {
   it("BODY 방식은 refreshToken을 싣고, COOKIE 방식은 빈 본문이다", () => {
     expect(TokenRefreshRequest.safeParse({ refreshToken: "test-refresh-token" }).success).toBe(true);
     expect(TokenRefreshRequest.safeParse({}).success).toBe(true);
