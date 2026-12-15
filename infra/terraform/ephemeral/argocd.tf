@@ -54,12 +54,14 @@ resource "helm_release" "argocd" {
       params = { "server.insecure" = true }
       cm     = { "timeout.reconciliation" = "60s", "timeout.reconciliation.jitter" = "0s" }
     }
-    controller = { resources = { requests = { cpu = "250m", memory = "384Mi" }, limits = { memory = "1Gi" } } }
-    repoServer = { resources = { requests = { cpu = "100m", memory = "192Mi" }, limits = { memory = "512Mi" } } }
+    # CPU requests 는 12/15 최근 3일 사용량 기준(p95: controller 104m, repo-server 33m, server 3m, redis 3m).
+    # 노드 1대가 빠져도 남은 노드에 다 들어가게(KubeCPUOvercommit). 메모리는 그대로
+    controller = { resources = { requests = { cpu = "150m", memory = "384Mi" }, limits = { memory = "1Gi" } } }
+    repoServer = { resources = { requests = { cpu = "50m", memory = "192Mi" }, limits = { memory = "512Mi" } } }
     server = {
-      resources = { requests = { cpu = "50m", memory = "128Mi" }, limits = { memory = "256Mi" } }
+      resources = { requests = { cpu = "20m", memory = "128Mi" }, limits = { memory = "256Mi" } }
     }
-    redis = { resources = { requests = { cpu = "50m", memory = "64Mi" }, limits = { memory = "128Mi" } } }
+    redis = { resources = { requests = { cpu = "10m", memory = "64Mi" }, limits = { memory = "128Mi" } } }
   })]
 
   # 노드가 준비된 뒤 설치해야 Pod가 뜹니다(노드 그룹은 모듈 안에 있음).
