@@ -350,6 +350,16 @@
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
             },
+            "highTempC": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 100
+            },
+            "cameraFailMin": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
             "statePollSec": {
               "type": "integer",
               "exclusiveMinimum": 0,
@@ -375,6 +385,8 @@
             "configPollMin",
             "darkLumaThreshold",
             "darkConfirmSec",
+            "highTempC",
+            "cameraFailMin",
             "statePollSec",
             "statePollIncidentSec",
             "incidentUnreachableStopMin"

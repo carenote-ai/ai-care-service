@@ -299,6 +299,10 @@ export const DeviceConfigDevice = z.looseObject({
   configPollMin: positiveInt,
   darkLumaThreshold: z.number().int().min(0).max(255),
   darkConfirmSec: positiveInt,
+  /** 이 온도(℃) 이상이면 감지 앱이 추론 fps를 `thermalFpsSteps` 순서로 낮춥니다. `device.high_temp_c`(G-03, 02 F-DEV-04) */
+  highTempC: z.number().int().min(30).max(100),
+  /** 카메라를 열지 못한 채 이만큼(분) 지나면 heartbeat에 카메라 실패를 싣습니다. `device.camera_fail_min`(G-03, 02 F-DEV-04) */
+  cameraFailMin: positiveInt,
   statePollSec: positiveInt,
   statePollIncidentSec: positiveInt,
   incidentUnreachableStopMin: positiveInt,
