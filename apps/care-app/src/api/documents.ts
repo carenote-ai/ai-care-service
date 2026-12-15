@@ -7,7 +7,7 @@ function parse<T>(schema: { safeParse(value: unknown): { success: true; data: T 
   return parsed.data;
 }
 
-/** PDF 올리기(`POST /documents`, multipart, 202). 검사에 걸리면 400 `DOCUMENT_TYPE_NOT_ALLOWED`·`DOCUMENT_NO_TEXT`가 `ApiError`로 던져집니다. */
+/** PDF 업로드(`POST /documents`, multipart, 202). 검사에 걸리면 400 `DOCUMENT_TYPE_NOT_ALLOWED`·`DOCUMENT_NO_TEXT`가 `ApiError`로 던져집니다. */
 export async function uploadDocument(http: Http, recipientId: string, file: File): Promise<DocumentUploadResponse> {
   const form = new FormData();
   form.append("recipientId", recipientId);

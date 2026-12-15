@@ -105,7 +105,7 @@ export interface CareApi {
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
-  /** PDF 올리기(`CW-030`). 대상자는 배정된 사람만. */
+  /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
   getDocument(documentId: string): Promise<DocumentDetailResponse>;

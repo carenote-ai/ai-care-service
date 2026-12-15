@@ -12,8 +12,9 @@ sealed interface EventSendResult {
     /**
      * 서버가 받음(처음 201, 같은 `eventId`를 다시 받으면 200과 처음 응답). 보관함에서 지웁니다.
      * 낙상이면 [incidentId]와 사건 모드 시작 지시([isIncidentMode])가 옵니다. 사건 모드는 #122가 씁니다.
+     * [serverTime]은 응답의 `meta.serverTime`(서버 시각, 06장 1)입니다. heartbeat가 기기 시각과의 차이를 셉니다(#118). 없으면 `null`
      */
-    data class Accepted(val incidentId: String?, val isIncidentMode: Boolean) : EventSendResult
+    data class Accepted(val incidentId: String?, val isIncidentMode: Boolean, val serverTime: String? = null) : EventSendResult
 
     /** 다시 보내도 받지 않을 기록(400 `VALIDATION_FAILED`, 409 `RECIPIENT_NOT_ACTIVE`·`EVENT_TOO_OLD`). 보관함에서 지웁니다(부록 B 189번). */
     data class Rejected(val status: Int, val code: String) : EventSendResult
@@ -93,6 +94,7 @@ class DeviceEventApi(private val appVersion: String) : DeviceEventTransport {
                 return EventSendResult.Accepted(
                     incidentId = data?.takeUnless { it.isNull("incidentId") }?.optString("incidentId")?.takeIf { it.isNotEmpty() },
                     isIncidentMode = data?.optBoolean("incidentMode", false) ?: false,
+                    serverTime = root?.optJSONObject("meta")?.optString("serverTime")?.takeIf { it.isNotEmpty() },
                 )
             }
             val code = root?.optJSONObject("error")?.optString("code")?.takeIf { it.isNotEmpty() }

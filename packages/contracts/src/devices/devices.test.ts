@@ -239,6 +239,8 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
         configPollMin: 60,
         darkLumaThreshold: 40,
         darkConfirmSec: 10,
+        highTempC: 45,
+        cameraFailMin: 5,
         statePollSec: 60,
         statePollIncidentSec: 30,
         incidentUnreachableStopMin: 30,
@@ -283,6 +285,14 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
     expect(DeviceConfigResponse.parse(withRequireLying(false)).detection.fall.requireLying).toBe(false);
     expect(DeviceConfigResponse.parse(withRequireLying(true)).detection.fall.requireLying).toBe(true);
     for (const bad of [null, "false", 0]) expect(DeviceConfigResponse.safeParse(withRequireLying(bad)).success, String(bad)).toBe(false);
+  });
+
+  it("발열 기준 온도는 30~100의 정수, 카메라 실패 기준은 양의 정수만 받는다(#118)", () => {
+    const withDevice = (patch: Record<string, unknown>) => ({ ...config, detection: { ...config.detection, device: { ...config.detection.device, ...patch } } });
+    expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: 30 })).success).toBe(true);
+    expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: 100 })).success).toBe(true);
+    for (const bad of [29, 101, 45.5, "45"]) expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: bad })).success, `highTempC ${String(bad)}`).toBe(false);
+    for (const bad of [0, -1, 1.5, "5"]) expect(DeviceConfigResponse.safeParse(withDevice({ cameraFailMin: bad })).success, `cameraFailMin ${String(bad)}`).toBe(false);
   });
 
   it("최소 지원 버전은 주.부.수 형식만, 취침 시각은 HH:mm만 받는다", () => {

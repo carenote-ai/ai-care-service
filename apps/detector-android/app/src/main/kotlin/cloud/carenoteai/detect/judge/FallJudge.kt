@@ -12,6 +12,10 @@ data class JudgedFrame(
     val movement: Double,
     /** 이 프레임에서 확정한 낙상. 낙상 하나에 한 번만 나옵니다. */
     val fall: FallDetection?,
+    /** 이 프레임의 어깨·엉덩이 위치. 사람을 못 봤으면 `null`. heartbeat의 마지막 움직임 시각(#118)이 씁니다. 판정에는 다시 쓰지 않습니다. */
+    val position: BodyPosition? = null,
+    /** 이 프레임의 신체 길이. 아직 잴 수 없으면 `null` */
+    val bodyLength: Double? = null,
 )
 
 /**
@@ -84,7 +88,7 @@ class FallJudge(private val rules: DetectionRules) {
             track.add(now, body, posture, length)
             startCandidateIfFalling(now)
         }
-        return JudgedFrame(now, posture, moved ?: 0.0, updateCandidate(now, posture, length, isSleepHoursAt))
+        return JudgedFrame(now, posture, moved ?: 0.0, updateCandidate(now, posture, length, isSleepHoursAt), body?.position, length)
     }
 
     private fun startCandidateIfFalling(now: Long) {

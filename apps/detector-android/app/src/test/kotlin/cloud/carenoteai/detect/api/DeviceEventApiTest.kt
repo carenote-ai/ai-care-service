@@ -9,8 +9,8 @@ class DeviceEventApiTest {
     @Test
     fun `201·200은 사건 ID와 사건 모드 지시를 읽는다`() {
         val text = """{"data":{"incidentId":"b0a7","merged":false,"incidentMode":true},"meta":{"serverTime":"2026-12-08T14:32:43+09:00"}}"""
-        assertEquals(EventSendResult.Accepted("b0a7", true), DeviceEventApi.classify(201, text))
-        assertEquals(EventSendResult.Accepted("b0a7", true), DeviceEventApi.classify(200, text))
+        assertEquals(EventSendResult.Accepted("b0a7", true, "2026-12-08T14:32:43+09:00"), DeviceEventApi.classify(201, text))
+        assertEquals(EventSendResult.Accepted("b0a7", true, "2026-12-08T14:32:43+09:00"), DeviceEventApi.classify(200, text))
         assertEquals(EventSendResult.Accepted(null, false), DeviceEventApi.classify(201, """{"data":{"recorded":true}}"""))
         assertEquals(EventSendResult.Accepted(null, false), DeviceEventApi.classify(201, "<html>"))
     }

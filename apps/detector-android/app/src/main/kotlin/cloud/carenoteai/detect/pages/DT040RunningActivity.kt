@@ -25,7 +25,7 @@ import java.util.concurrent.Executors
  * 재부팅 뒤에는 [cloud.carenoteai.detect.service.BootReceiver]가 이 화면을 띄워 서비스를 다시 켭니다.
  *
  * 화면 구석을 길게 누르면 숨은 메뉴가 열립니다(돌봄 대상자가 실수로 열지 않게, 05장 `DT-040`). 길게 누르는 시간은 시스템 기본값입니다.
- * 메뉴 항목 `DT-050`은 #118, `DT-090`(허용된 기기만)은 #162가 더합니다.
+ * 메뉴 항목 "기기 상태"는 `DT-050`(#118)을 엽니다. `DT-090`(허용된 기기만)은 #162가 더합니다.
  *
  * 숨은 메뉴의 "스켈레톤 보기"(이슈 #661)를 켜면 검은 배경 위에 관절 선과 사람 감지 여부·추론 fps·자세만 그립니다. 카메라 영상은 그리지 않습니다.
  * 켜짐 상태는 이 화면 객체에만 두고 저장하지 않아, 앱을 다시 켜면 꺼진 상태로 시작합니다. 화면이 안 보이면(`onPause`) 감지 서비스에서 값을 받지 않습니다.
@@ -153,6 +153,7 @@ class DT040RunningActivity : ComponentActivity() {
             .setTitle(R.string.menu_title)
             .setMessage(lines.joinToString("\n"))
             .setPositiveButton(R.string.menu_close, null)
+            .setNegativeButton(R.string.menu_device_status) { _, _ -> startActivity(Intent(this, DT050DeviceStatusActivity::class.java)) }
             .setNeutralButton(if (isSkeletonOn) R.string.menu_skeleton_off else R.string.menu_skeleton_on) { _, _ -> setSkeletonOn(!isSkeletonOn) }
             .show()
     }

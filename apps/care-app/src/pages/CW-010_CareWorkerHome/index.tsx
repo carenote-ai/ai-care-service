@@ -89,7 +89,7 @@ export function CareWorkerHome() {
           안부확인 입력
         </Button>
         <Button block variant="secondary" onClick={() => navigate(ROUTES.pdfUpload)}>
-          PDF 올리기
+          PDF 업로드
         </Button>
       </div>
 
