@@ -185,16 +185,24 @@ redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
 return 1
 `;
 
+/**
+ * ElastiCache 자동 장애 조치 직후, 강등된 옛 primary 에 남은 연결로 쓰면 `READONLY` 오류가 납니다(인프라 3.9, 12/15).
+ * 이 오류면 다시 접속하고(2: 실패한 명령을 다시 보냄) primary 주소(DNS)를 새로 찾게 합니다. 그 밖의 오류는 그대로 둡니다.
+ */
+export function reconnectOnReadonly(error: Error): 2 | false {
+  return error.message.startsWith("READONLY") ? 2 : false;
+}
+
 export function createIoRedis(url: string, options: { logger: Logger }): RedisLike {
   const { logger } = options;
-  const command = new Redis(url, { maxRetriesPerRequest: 2 });
+  const command = new Redis(url, { maxRetriesPerRequest: 2, reconnectOnError: reconnectOnReadonly });
   command.on("error", (error: Error) => logger.warn("Redis 연결 오류", { reason: error.name }));
   let subscriber: Redis | null = null;
   const handlers = new Map<string, Set<(message: string) => void>>();
 
   const ensureSubscriber = (): Redis => {
     if (!subscriber) {
-      subscriber = new Redis(url, { maxRetriesPerRequest: null });
+      subscriber = new Redis(url, { maxRetriesPerRequest: null, reconnectOnError: reconnectOnReadonly });
       subscriber.on("error", (error: Error) => logger.warn("Redis 구독 연결 오류", { reason: error.name }));
       subscriber.on("message", (channel: string, message: string) => {
         for (const handler of [...(handlers.get(channel) ?? [])]) {

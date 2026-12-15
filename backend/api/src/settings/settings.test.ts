@@ -20,6 +20,13 @@ function expectedOf(profile: (typeof PROFILE_NAMES)[number]): Record<string, unk
   return expected;
 }
 
+/** 시각·버전이 아닌 문자열을 받는 키와 그 형식. 키를 더하려면 응답에 실어도 되는 값인지 먼저 확인합니다. */
+const STRING_FORMAT_EXCEPTIONS: Record<string, RegExp> = {
+  "shadow.model_sha256": /^[0-9a-f]{64}$/,
+  // 민감도 처음 값(#673)은 묶음 이름입니다. `sit`(시연)은 처음 값이 될 수 없습니다.
+  "fall_sensitivity.default_preset": new RegExp(`^(${FALL_SENSITIVITY_PRESETS.filter((name) => name !== "sit").join("|")})$`),
+};
+
 describe("설정값 조회 응답 (#198)", () => {
   it("contracts의 프로필 목록이 설정 로더의 프로필 목록과 같다", () => {
     expect(DetectionProfile.options).toEqual([...PROFILE_NAMES]);
@@ -57,10 +64,11 @@ describe("설정값 조회 응답 (#198)", () => {
       const data = detectionSettingsOf(loadAppliedConfig());
       expect(JSON.stringify(data)).not.toContain(marker);
       // 문자열 값은 시각(`10:00`)이나 버전(`1.2.0`)뿐입니다. 주소·키·ARN 같은 문자열 설정이 파일에 생기면 여기서 걸려, 응답에 실어도 되는지 사람이 보게 합니다.
+      // 예외는 아래 키만 그 형식으로 받습니다. `shadow.model_sha256`은 감지 앱에 내려주는 공개 모델 파일의 SHA-256(소문자 16진수 64자, 비밀값 아님, #651·PR #687)입니다.
       const strings = data.items.filter((item) => typeof item.value === "string");
-      // 섀도 모델 해시(#651, 16진수 64자)와 민감도 처음 값(#673, 묶음 이름)은 비밀값이 아니라 키를 정해 따로 봅니다.
-      const formatOf: Record<string, RegExp> = { "shadow.model_sha256": /^[0-9a-f]{64}$/, "fall_sensitivity.default_preset": new RegExp(`^(${FALL_SENSITIVITY_PRESETS.filter((name) => name !== "sit").join("|")})$`) };
-      for (const item of strings) expect(item.value, item.key).toMatch(formatOf[item.key] ?? /^(\d{2}:\d{2}|\d+\.\d+\.\d+)$/);
+      for (const item of strings) expect(item.value, item.key).toMatch(STRING_FORMAT_EXCEPTIONS[item.key] ?? /^(\d{2}:\d{2}|\d+\.\d+\.\d+)$/);
+      // 예외 형식은 소문자 64자만 받습니다(설정 파일 주석의 형식).
+      expect("0B4475DFC484ABF53536BB3C87139626EA704660EF447F336ECFAFE84D0B2E9C").not.toMatch(STRING_FORMAT_EXCEPTIONS["shadow.model_sha256"]!);
     } finally {
       for (const name of names) {
         if (saved[name] === undefined) delete process.env[name];
