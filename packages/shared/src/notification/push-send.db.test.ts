@@ -532,15 +532,33 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
       expect(failures).toEqual([]);
     }, 60_000);
 
+    // 두 트랜잭션을 그냥 함께 띄우므로 어느 쪽이 먼저 알림을 읽을지는 정해지지 않습니다(#718).
+    // - 발송 처리기가 먼저 읽으면(`QUEUED`) 발송하고, 커밋에서 `SENT` 이력과 단계 알림 시각을 씁니다. 조치는 알림을 `ACTED`로 올립니다.
+    // - 조치가 먼저 커밋되면 발송 처리기는 알림을 `ACTED`로 읽고 보내지 않습니다(`ALREADY_SENT`, F-NTF-02 6번).
+    //   보내지 않았으므로 `SENT` 이력도 단계 알림 시각(7장 "단계별 알림 발송 시각")도 남기지 않습니다.
+    // 이 시험이 보는 것은 교착 없이 둘 다 성공하는지입니다. 결과 상태는 실제로 일어난 순서에 맞춰 확인합니다.
     it("첫 발송 커밋과 사건 → 알림 순서의 트랜잭션을 동시에 여러 번 실행해도 둘 다 성공한다", async () => {
       for (let round = 1; round <= 20; round += 1) {
         const w = await world();
         const { firstId, firstMessage } = await notify(w);
-        const send = sendFirst(firstMessage, new Date(w.deviceSentAt.getTime() + 2500));
+        const acceptedAt = new Date(w.deviceSentAt.getTime() + 2500);
+        const send = sendFirst(firstMessage, acceptedAt);
         const act = actLike(w);
         if (!(await bothOk("동시", round, send, act))) continue;
         expect((await rowOf(firstId)).status).toBe("ACTED");
-        expect((await incidentOf(w.incidentId)).step1NotifiedAt).not.toBeNull();
+        expect(await keyCount(firstMessage.idempotencyKey)).toBe(1);
+        const skipped = logged().filter((l) => l.msg === "이미 발송된 알림이라 다시 보내지 않음" && l.notificationId === firstId).length;
+        const step1NotifiedAt = (await incidentOf(w.incidentId)).step1NotifiedAt;
+        if (skipped === 0) {
+          // 발송 처리기가 먼저 읽음: 보냈고 단계 알림 시각이 남아야 합니다.
+          expect(await eventCount(firstId, "SENT")).toBe(1);
+          expect(step1NotifiedAt?.getTime()).toBe(acceptedAt.getTime());
+        } else {
+          // 조치가 먼저 커밋됨: 보내지 않았고 아무것도 남기지 않아야 합니다.
+          expect(skipped).toBe(1);
+          expect(await eventCount(firstId, "SENT")).toBe(0);
+          expect(step1NotifiedAt).toBeNull();
+        }
       }
       expect(failures).toEqual([]);
     }, 60_000);
