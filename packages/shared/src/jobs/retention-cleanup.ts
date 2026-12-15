@@ -6,6 +6,7 @@ import type { schema } from "../db/index.js";
 import { deviceHeartbeats, documents, loginChallenges, shadowFallRecords, users, visitLogs } from "../db/schema/index.js";
 import type { DocumentStorage } from "../documents/storage.js";
 import type { Logger } from "../logger.js";
+import { CLIP_CLOSED_INCIDENT_STATUSES, clipExpiresAtSql } from "./clip-retention.js";
 import { JOB_NAMES, runDailyJob, type JobRunOutcome } from "./job-runs.js";
 
 // 보존 기간 삭제 (명세 07장 6, 02 F-OPS-04, 이슈 #153 할 일 7). 하루 한 번(`job_runs`의 `RETENTION_CLEANUP`) 돕니다.
@@ -17,8 +18,9 @@ import { JOB_NAMES, runDailyJob, type JobRunOutcome } from "./job-runs.js";
 // 1. heartbeat 이력: 받은 지 `retention.heartbeat_day`일이 지난 행
 // 1-2. 섀도 낙상 기록 전용 메시지(`shadow_fall_records`, #612): 받은 지 `shadow.record_keep_day`일이 지난 행. 1단계와 같은 방식입니다(7장 6, `[제안]` 보안 확인 전).
 // 2. 관리자 로그인 인증번호: 만료된 지 `retention.admin_code_after_expire_hour`시간이 지난 행
-// 3. 사건 직전 10초 좌표: 사건 보고서 승인 뒤 `retention.clip_after_report_day`일. 보고서가 없으면 사건이 끝난 뒤(종료 시각, 없으면 마지막 조치 시각) 같은 날 수.
-//    보고서가 있지만 승인 전이면 지우지 않습니다. 기준은 API의 좌표 조회(`GET /incidents/{id}/clips`의 `isExpired`)와 같습니다.
+// 3. 사건 직전 10초 좌표: 사건 보고서 승인 뒤 `retention.clip_after_report_day`일. 보고서가 없거나 승인 전이면 사건이 끝난 뒤(종료 시각, 없으면 마지막 조치 시각)
+//    같은 날 수. 어떤 경우든 끝난 뒤 `retention.clip_max_after_close_day`일을 넘기지 않습니다(#639, `[제안]` 보안 확인 전).
+//    규칙은 `clip-retention.ts` 하나이고 API의 좌표 조회(`GET /incidents/{id}/clips`의 `isExpired`)도 같은 규칙을 씁니다.
 // 4. 업로드 PDF: 안부확인 기록이 확정된 지 `retention.pdf_after_confirm_day`일이 지난 문서의 원본과 추출 텍스트를 S3에서 지우고 `original_deleted_at`을 채웁니다.
 //    추출 텍스트도 같은 내용이라 함께 지웁니다(명세 보존 표에는 원본만 있음, #153 PR 본문). 확정된 기록이 없는 문서는 기준이 명세에 없어 지우지 않습니다.
 // 5. 탈퇴·삭제한 사용자: 이름·전화번호·로그인 ID를 알아볼 수 없게 바꿉니다. 명세는 "`retention.deleted_user_anonymize_day`일 안에"이므로
@@ -110,21 +112,17 @@ export async function cleanupExpiredData(deps: Omit<RetentionCleanupDeps, "runDa
   });
 
   await step("incidentClips", async () => {
-    const days = retention.clip_after_report_day;
+    const closedAt = sql`(CASE WHEN i.status IN (${sql.join(
+      CLIP_CLOSED_INCIDENT_STATUSES.map((status) => sql`${status}`),
+      sql`, `,
+    )}) THEN COALESCE(i.closed_at, (SELECT max(a.acted_at) FROM incident_actions a WHERE a.incident_id = i.id)) END)`;
+    const expiresAt = clipExpiresAtSql({ closedAt, approvedAt: sql`r.approved_at` }, retention);
     const deleted = await db.execute(sql`
       DELETE FROM incident_clips c
       USING incidents i
       LEFT JOIN reports r ON r.incident_id = i.id AND r.type = 'INCIDENT'
       WHERE c.incident_id = i.id
-        AND (
-          (r.id IS NOT NULL AND r.approved_at IS NOT NULL AND r.approved_at < now() - make_interval(days => ${days}::int))
-          OR (
-            r.id IS NULL
-            AND i.status IN ('RESOLVED', 'DISMISSED')
-            AND COALESCE(i.closed_at, (SELECT max(a.acted_at) FROM incident_actions a WHERE a.incident_id = i.id))
-              < now() - make_interval(days => ${days}::int)
-          )
-        )
+        AND ${expiresAt} <= now()
     `);
     result.counts.incidentClips = deleted.rowCount ?? 0;
   });

@@ -183,6 +183,8 @@ const commonShape = {
     offline_cache_day: posInt,
     draft_hour: posInt,
     clip_after_report_day: posInt,
+    /** 사건 직전 10초 좌표의 최장 보관(사건 종료 뒤 날 수). `[제안]` 보안 확인 전 (#639) */
+    clip_max_after_close_day: posInt,
     pdf_after_confirm_day: posInt,
     heartbeat_day: posInt,
     admin_code_after_expire_hour: posInt,
@@ -285,6 +287,13 @@ export const configSchema = z
         code: "custom",
         path: ["alert", "send_retry_delays_sec"],
         message: "길이가 alert.send_retry_count - 1과 같아야 합니다",
+      });
+    }
+    if (cfg.retention.clip_max_after_close_day < cfg.retention.clip_after_report_day) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["retention", "clip_max_after_close_day"],
+        message: "retention.clip_after_report_day보다 짧을 수 없습니다",
       });
     }
     if (cfg.outbox.publish_timeout_sec >= cfg.outbox.republish_after_sec) {
