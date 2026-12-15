@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DetectionConfig } from "../config/schema.js";
 
-// 사건 직전 10초 좌표(`incident_clips`)의 보존 기한 (명세 03장 F-INC-02, 07장 6, 부록 B 329번, 이슈 #639).
+// 사건 직전 10초 좌표(`incident_clips`)의 보존 기한 (명세 03장 F-INC-02, 07장 6, 부록 B 330번, 이슈 #639).
 // 보존 정리 작업(`retention-cleanup.ts`의 `incidentClips` 단계)과 API 좌표 조회(`GET /incidents/{id}/clips`의 `isExpired`)가
 // 이 파일 하나의 규칙을 씁니다. 규칙을 바꾸면 두 곳이 함께 바뀝니다.
 //

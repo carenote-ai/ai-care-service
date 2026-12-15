@@ -57,4 +57,20 @@ class DetectionRulesTest {
         json.getJSONObject("fall").put("clipBeforeSec", JSONObject.NULL)
         assertThrows(InvalidDeviceConfigException::class.java) { DetectionRules.fromDetection(json) }
     }
+
+    @Test
+    fun `누움 조건 칸이 없는 옛 응답은 true로 읽고, 있으면 참·거짓만 받는다`() {
+        val json = detection()
+        assertEquals(false, json.getJSONObject("fall").has("requireLying"))
+        assertEquals(true, DetectionRules.fromDetection(json).requireLying)
+        assertEquals(true, DetectionRules.fromDetection(yamlDetection()).requireLying)
+        json.getJSONObject("fall").put("requireLying", false)
+        assertEquals(false, DetectionRules.fromDetection(json).requireLying)
+        json.getJSONObject("fall").put("requireLying", true)
+        assertEquals(true, DetectionRules.fromDetection(json).requireLying)
+        listOf<Any>(JSONObject.NULL, "false", 0).forEach { bad ->
+            json.getJSONObject("fall").put("requireLying", bad)
+            assertThrows("$bad", InvalidDeviceConfigException::class.java) { DetectionRules.fromDetection(json) }
+        }
+    }
 }

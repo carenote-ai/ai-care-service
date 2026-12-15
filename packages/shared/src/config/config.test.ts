@@ -305,7 +305,7 @@ describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)",
   });
 });
 
-describe("사건 직전 10초 좌표의 최장 보관 키 (#639, 7장 6, 부록 B 329번)", () => {
+describe("사건 직전 10초 좌표의 최장 보관 키 (#639, 7장 6, 부록 B 330번)", () => {
   it("설정 파일의 값이 90이다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
       expect(loadConfig({ profile }).retention.clip_max_after_close_day).toBe(90);

@@ -1,6 +1,12 @@
 # ArgoCD·루트 앱 시험. AWS·클러스터를 호출하지 않고 mock provider로 plan만 돌립니다.
 
 mock_provider "aws" {
+  # ElastiCache AUTH 토큰(ephemeral). mock 의 임의 문자열은 길이 검증(16~128자)에 걸리므로 고정합니다.
+  mock_ephemeral "aws_secretsmanager_secret_version" {
+    defaults = {
+      secret_string = "0123456789abcdef0123456789abcdef"
+    }
+  }
   # 모듈이 읽는 데이터 소스는 mock이 만든 임의 문자열이 검증에 걸리므로 값을 고정합니다.
   mock_data "aws_iam_policy_document" {
     defaults = {
@@ -45,6 +51,7 @@ override_data {
       private_subnet_ids    = ["subnet-priv-a", "subnet-priv-c"]
       public_subnet_ids     = ["subnet-pub-a", "subnet-pub-c"]
       app_az                = "ap-northeast-2a"
+      azs                   = ["ap-northeast-2a", "ap-northeast-2c"]
       app_private_subnet_id = "subnet-priv-a"
       sqs_queue_urls = {
         emergency     = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency"
@@ -165,8 +172,8 @@ run "aws_endpoints" {
   }
 
   assert {
-    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST", "SHADOW_MODEL_BUCKET"])
-    error_message = "aws-endpoints ConfigMap 키가 정한 6개가 아닙니다."
+    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST", "SHADOW_MODEL_BUCKET", "REDIS_HOST"])
+    error_message = "aws-endpoints ConfigMap 키가 정한 7개가 아닙니다."
   }
 
   assert {
