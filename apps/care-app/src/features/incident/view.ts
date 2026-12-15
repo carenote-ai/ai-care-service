@@ -170,6 +170,14 @@ export const OUTCOME_OPTIONS = [
   { value: "OTHER", label: "기타" },
 ] as const;
 
+/** 오탐 사유 네 값의 화면 글자(명세 03 F-INC-04 1번) */
+export const FALSE_ALARM_REASON_OPTIONS = [
+  { value: "SIT_OR_LIE", label: "앉기·눕기 동작" },
+  { value: "PICK_UP", label: "물건 줍기" },
+  { value: "CAMERA_BLOCKED", label: "카메라 가림" },
+  { value: "OTHER", label: "기타" },
+] as const;
+
 /** 조치가 오탐이면 결과 분류는 오탐으로 잠기고 사유만 고칠 수 있습니다(F-INC-04 5번). */
 export function isOutcomeLocked(detail: IncidentDetail): boolean {
   return detail.action?.actionType === "FALSE_ALARM";

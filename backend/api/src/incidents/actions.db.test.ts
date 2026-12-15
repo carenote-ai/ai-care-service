@@ -249,7 +249,10 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
   /** 시간이 `minutes`분 더 흐른 것처럼 조치·종료 시각을 앞으로 당깁니다. */
   async function rewind(incidentId: string, minutes: number) {
     await db.execute(sql`UPDATE incident_actions SET acted_at = acted_at - make_interval(secs => ${minutes * 60}) WHERE incident_id = ${incidentId}`);
-    await db.execute(sql`UPDATE incidents SET closed_at = closed_at - make_interval(secs => ${minutes * 60}) WHERE id = ${incidentId}`);
+    // 조치 `FALSE_ALARM`의 자동 결과 분류는 조치 시각과 같은 `outcome_at`으로 구분하므로(#160) 함께 당깁니다.
+    await db.execute(
+      sql`UPDATE incidents SET closed_at = closed_at - make_interval(secs => ${minutes * 60}), outcome_at = outcome_at - make_interval(secs => ${minutes * 60}) WHERE id = ${incidentId}`,
+    );
   }
 
   const registry = () => createEscalationPhaseRegistry(createStepTimeoutHandlers({ alert: config.alert, logger: logger() }));
