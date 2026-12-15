@@ -47,20 +47,24 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(dm.configVersion).not.toBe(op.configVersion);
   });
 
-  it("demo 프로필이면 무동작 시간 두 값이 10초, operation이면 30초로 나간다 (#662)", () => {
-    const op = buildDeviceConfigResponse(versionOf(operation), null, facts);
-    const dm = buildDeviceConfigResponse(versionOf(demo), null, facts);
-    expect(dm.detection.fall.stillAfterLyingSec).toBe(10);
-    expect(dm.detection.alert.stillConfirmSec).toBe(10);
-    expect(op.detection.fall.stillAfterLyingSec).toBe(30);
-    expect(op.detection.alert.stillConfirmSec).toBe(30);
-    expect(DeviceConfigResponse.safeParse(dm).success).toBe(true);
+  it("시연 단계 값(12/15 사용자 결정)이 두 프로필 모두 응답에 나간다 (#669)", () => {
+    for (const applied of [operation, demo]) {
+      const data = buildDeviceConfigResponse(versionOf(applied), null, facts);
+      expect(data.detection.fall.hipDropWindowSec).toBe(1.0);
+      expect(data.detection.fall.hipDropRatio).toBe(0.2);
+      expect(data.detection.fall.torsoChangeWindowSec).toBe(1.5);
+      expect(data.detection.fall.torsoChangeDeg).toBe(40);
+      expect(data.detection.device.configPollMin).toBe(5);
+      expect(data.detection.fall.stillAfterLyingSec).toBe(5);
+      expect(data.detection.alert.stillConfirmSec).toBe(5);
+      expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
+    }
   });
 
-  it("demo 프로필의 fall 값으로 계산한 이벤트도 서버 재계산이 같은 값을 써서 MISMATCH가 아니다 (#662)", () => {
+  it("demo 프로필의 fall 값으로 계산한 이벤트도 서버 재계산이 같은 값을 써서 MISMATCH가 아니다 (#662, #669)", () => {
     const version = configVersionOf(pickDetectorValues(demo.config));
     const resolve = fallConfigResolverOf({ configVersion: version, fall: demo.config.fall }, null);
-    expect(resolve(version)?.still_after_lying_sec).toBe(10);
+    expect(resolve(version)?.still_after_lying_sec).toBe(5);
     expect(verifyFallEvent(buildMockFallEvent({ now: new Date(), configVersion: version }), resolve).verification).toBe("OK");
   });
 
