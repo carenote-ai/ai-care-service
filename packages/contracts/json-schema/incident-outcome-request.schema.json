@@ -1,0 +1,36 @@
+{
+  "$id": "ai-care/contracts/incident-outcome-request.schema.json",
+  "title": "incident-outcome-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "REAL_FALL",
+        "FALSE_ALARM",
+        "OTHER"
+      ]
+    },
+    "falseAlarmReason": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "SIT_OR_LIE",
+            "PICK_UP",
+            "CAMERA_BLOCKED",
+            "OTHER"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "outcome",
+    "falseAlarmReason"
+  ]
+}
