@@ -108,6 +108,14 @@ describe("줄의 상태 글자(이슈 392)", () => {
     expect(emergencyCallBadge(row)).toBeNull();
   });
 
+  it("ESCALATED_119 + 접수 기록 없음 + 다음 동작 HELP_GRACE(도움 요청 취소 유예)면 '119 신고 대기'이고 사건 화면과 같다 (#170)", () => {
+    const row = item("h", { type: "HELP_REQUEST", status: "ESCALATED_119", emergencyCall: null, chain: { step: null, timer: "HELP_GRACE", dueAt: new Date(NOW + 5000).toISOString() } });
+    expect(statusText(row)).toBe("119 신고 대기");
+    expect(emergencyCallBadge(row)).toBeNull();
+    const detail = { status: "ESCALATED_119", chain: row.chain, emergencyCall: null } as unknown as Parameters<typeof stepLabel>[0];
+    expect(statusText(row)).toBe(stepLabel(detail));
+  });
+
   it("ESCALATED_119가 아닌 상태는 접수 여부와 상관없이 지금 글자 그대로", () => {
     const statuses = ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING", "RESOLVED", "DISMISSED"] as const;
     for (const status of statuses) {

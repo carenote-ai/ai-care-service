@@ -235,6 +235,15 @@ describe("statusBands: 체인 상태 띠", () => {
     expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: null }))).toBe("119 신고됨");
     expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE" as const, isAccepted: false, acceptedAt: null } }))).toBe("119 접수 확인 필요");
   });
+  it("도움 요청의 취소 유예(다음 동작 HELP_GRACE)처럼 아직 119로 보내지 않았으면 '119 신고 대기'이고 색은 danger (#170)", () => {
+    const base = detail();
+    const pending = detail({ type: "HELP_REQUEST", status: "ESCALATED_119", emergencyCall: null, chain: { ...base.chain, step: null, timer: "HELP_GRACE" } });
+    expect(stepLabel(pending)).toBe("119 신고 대기");
+    expect(stepBadgeTone(pending, "119 신고 대기")).toBe("danger");
+    // 유예가 끝나 접수 기록이 생기면 기존 규칙(부록 B 278번)을 따른다
+    expect(stepLabel({ ...pending, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: false, acceptedAt: null } })).toBe("119 접수 확인 필요");
+    expect(stepLabel({ ...pending, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: true, acceptedAt: iso(0) } })).toBe("119 신고됨");
+  });
   it("늦게 도착한 기록: 감지 시각과 알림 시각을 함께 보인다", () => {
     const bands = statusBands(detail({ detectedAt: iso(0), lateBySec: 38 * 60 }), time);
     expect(bands[0]!.text).toBe("늦게 도착한 기록입니다. 감지 T05:00 · 알림 T05:38");
