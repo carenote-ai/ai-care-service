@@ -23,7 +23,7 @@ const PRIORITY_OPTIONS = [
 type PriorityValue = (typeof PRIORITY_OPTIONS)[number]["value"];
 
 /** "담당자 추가" 창의 역할 탭(이슈 #479). 처음에는 생활지원사를 고릅니다. */
-type PickRole = RecipientAssignment["role"];
+type PickRole = Extract<RecipientAssignment["role"], "CARE_WORKER" | "SOCIAL_WORKER">;
 const PICK_ROLES: ReadonlyArray<{ key: PickRole; label: string }> = [
   { key: "CARE_WORKER", label: "생활지원사" },
   { key: "SOCIAL_WORKER", label: "사회복지사" },
