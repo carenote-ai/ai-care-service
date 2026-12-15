@@ -55,7 +55,7 @@
   height: 100%;
   transform: rotate(-90deg);
 }
-.cn-cring circle {
+.cn-cring > svg circle {
   fill: none;
 }
 .cn-cring .track {
@@ -321,9 +321,10 @@
   color: var(--cn-fg-strong);
   font-weight: 600;
 }
-/* 아직 고르지 않은 필터는 옅은 면 */
+/* 아직 고르지 않은 필터: 회색 바탕 위에서도 보이게 흰 면과 옅은 테두리(시안은 흰 머리 위라 회색 면이었음) */
 .cn-filters button:not(.on) {
-  background: var(--cn-page-gray);
+  border-color: var(--cn-divider);
+  background: var(--cn-surface);
 }
 .cn-menu {
   position: absolute;
@@ -598,6 +599,10 @@
 }
 
 /* ---------- 긴급 창(ST-010) 겉모양: 제목 옆 깜빡이는 표시, 건수, "나중에" ---------- */
+/* KRDS 제목의 overflow: hidden이 번지는 파장의 왼쪽을 자르므로 풀어 줌 */
+.krds-modal[data-type="full"] .modal-header .modal-title {
+  overflow: visible;
+}
 .cn-pulse {
   position: relative;
   display: inline-block;
