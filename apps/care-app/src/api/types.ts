@@ -31,7 +31,7 @@ export interface LoginResponse {
 }
 
 /**
- * `POST /auth/tokens` 응답의 `data` (부록 B 331번). 갱신할 때마다 갱신 토큰이 바뀝니다.
+ * `POST /auth/tokens` 응답의 `data` (부록 B 334번). 갱신할 때마다 갱신 토큰이 바뀝니다.
  * `refreshToken`은 본문 방식에서 새 값이 생겼을 때만 있고, 쿠키 방식과 유예 시간 안의 재시도는 `null`입니다.
  */
 export interface RefreshResponse {

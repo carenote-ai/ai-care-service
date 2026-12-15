@@ -458,7 +458,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const record = token ? refreshTokens.get(token) : undefined;
     // 새로 고친 뒤 mock 서버가 다시 만들어지면 그 전에 가입한 계정은 없습니다.
     if (!token || !record || record.expiresAt <= now().getTime() || !accounts[record.accountIndex]) return fail("AUTH_TOKEN_INVALID");
-    // 갱신할 때마다 새 값으로 바꾸고 직전 값은 지웁니다(부록 B 331번). 유예 시간·세션 묶음 폐기는 실제 서버만 합니다.
+    // 갱신할 때마다 새 값으로 바꾸고 직전 값은 지웁니다(부록 B 334번). 유예 시간·세션 묶음 폐기는 실제 서버만 합니다.
     const next = `mock-refresh-${++seq}`;
     refreshTokens.delete(token);
     refreshTokens.set(next, record);

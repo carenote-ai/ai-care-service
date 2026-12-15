@@ -52,7 +52,7 @@ export class SessionManager implements SessionPort {
   }
 
   /**
-   * 갱신 요청은 한 번에 하나만 보냅니다(F-AUTH-04 3번, 부록 B 331번). 서버가 갱신마다 쿠키의 갱신 토큰을 바꾸므로 두 번 보내면
+   * 갱신 요청은 한 번에 하나만 보냅니다(F-AUTH-04 3번, 부록 B 334번). 서버가 갱신마다 쿠키의 갱신 토큰을 바꾸므로 두 번 보내면
    * 한쪽이 바뀐 값을 보내게 됩니다. 이 탭 안에서는 진행 중인 갱신을 함께 기다리고, 탭 사이는 `crossTab`이 하나만 보냅니다.
    */
   refreshAccessToken(): Promise<boolean> {

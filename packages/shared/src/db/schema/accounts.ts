@@ -55,7 +55,7 @@ export const loginChallenges = pgTable("login_challenges", {
 });
 
 /**
- * 갱신 토큰 (F-AUTH-04 3번, 부록 B 331번). 갱신할 때마다 새 행을 만들고 직전 행에 `rotated_at`을 적습니다.
+ * 갱신 토큰 (F-AUTH-04 3번, 부록 B 334번). 갱신할 때마다 새 행을 만들고 직전 행에 `rotated_at`을 적습니다.
  * `session_id`는 로그인 한 번에서 이어진 행들(세션 묶음)이 같이 쓰고, `session_started_at`은 그 로그인 시각입니다.
  * 바뀐 행은 `revoked_at`이 비어 있어도 쓸 수 없습니다(유예 시간 안의 재시도만 새 접근 토큰을 받음). 바뀐 행의 `expires_at`은
  * 묶음의 마지막 행보다 늦지 않으므로, 바뀐 행이 살아 있으면 그 묶음의 마지막 행도 살아 있습니다(만료 알림·수신 가능 집계가 그대로 맞음).

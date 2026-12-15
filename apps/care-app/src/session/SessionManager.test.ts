@@ -58,7 +58,7 @@ describe("SessionManager", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("본문 방식은 갱신마다 새 갱신 토큰으로 바꿔 두고, 다음 갱신은 새 값으로 보낸다 (부록 B 331번)", async () => {
+  it("본문 방식은 갱신마다 새 갱신 토큰으로 바꿔 두고, 다음 갱신은 새 값으로 보낸다 (부록 B 334번)", async () => {
     const store = memoryRefreshTokenStore();
     const h = createHarness({ delivery: "BODY", refreshTokenStore: store });
     await h.services.session.login("TEST-S01", "x");
