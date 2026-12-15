@@ -31,6 +31,11 @@ data class DetectionRules(
     val weightStill: Double,
     val stillConfirmSec: Double,
     val recoveryHoldSec: Double,
+    /**
+     * 낙상 후보 뒤 누운 자세를 볼지(`fall.require_lying`, 03 F-DET-02 "누움 조건", 부록 B 327번). `false`면 서 있지 않은 자세(앉음 포함)로 무동작을 확인합니다.
+     * 관리자 민감도 '시연(앉아도 감지)'만 `false`입니다. 이 칸이 없는 옛 서버 응답은 `true`(지금 동작)로 읽습니다(contracts 선택 칸, #672).
+     */
+    val requireLying: Boolean,
 ) {
     companion object {
         // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. 시험 자원을 만드는 app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
@@ -54,6 +59,9 @@ data class DetectionRules(
         const val KEY_ALERT_STILL_CONFIRM_SEC = "alert.stillConfirmSec"
         const val KEY_ALERT_RECOVERY_HOLD_SEC = "alert.recoveryHoldSec"
 
+        // 선택 칸이라 `KEY_`로 시작하지 않게 둡니다. app/build.gradle.kts의 시험 자원 생성과 DetectionRulesTest는 `KEY_` 키를 모두 꼭 있어야 하는 숫자로 봅니다.
+        const val OPTIONAL_KEY_FALL_REQUIRE_LYING = "fall.requireLying"
+
         /** 서버 응답의 `detection` 객체(`{ "fall": { ... }, "posture": { ... }, ... }`)에서 읽습니다. */
         fun fromDetection(root: JSONObject): DetectionRules {
             return DetectionRules(
@@ -76,6 +84,7 @@ data class DetectionRules(
                 weightStill = notNegative(root, KEY_FALL_WEIGHT_STILL),
                 stillConfirmSec = positive(root, KEY_ALERT_STILL_CONFIRM_SEC),
                 recoveryHoldSec = positive(root, KEY_ALERT_RECOVERY_HOLD_SEC),
+                requireLying = optionalBoolean(root, OPTIONAL_KEY_FALL_REQUIRE_LYING, absent = true),
             )
         }
 
@@ -86,6 +95,16 @@ data class DetectionRules(
             val section = section(root, key) ?: return false
             val name = key.substringAfter('.')
             return section.has(name) && section.isNull(name)
+        }
+
+        /** 키가 없으면 [absent]. 있으면 참·거짓만 받고, 비어 있거나(null) 다른 형식이면 실패합니다. */
+        private fun optionalBoolean(root: JSONObject, key: String, absent: Boolean): Boolean {
+            val section = section(root, key) ?: return absent
+            val name = key.substringAfter('.')
+            if (!section.has(name)) {
+                return absent
+            }
+            return section.opt(name) as? Boolean ?: throw InvalidDeviceConfigException("설정 값이 참·거짓이 아닙니다: $key")
         }
 
         private fun number(root: JSONObject, key: String): Double {

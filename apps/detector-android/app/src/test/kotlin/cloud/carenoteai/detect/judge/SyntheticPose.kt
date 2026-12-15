@@ -27,6 +27,7 @@ val TEST_RULES = DetectionRules(
     weightStill = 15.0,
     stillConfirmSec = 30.0,
     recoveryHoldSec = 5.0,
+    requireLying = true,
 )
 
 /**
