@@ -164,7 +164,9 @@
 |---|---|---|---|---|
 | GET | `/admin/overview` | AD | F-ADM-01 | 시스템 현황 숫자 |
 | GET | `/audit-logs` | AD | F-ADM-03 | 감사 로그 |
-| GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값 |
+| GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값. 감지 값은 고른 낙상 감지 민감도 묶음을 반영한 값 (3-9). v0.19 `[제안]` (부록 B 327번) |
+| GET | `/settings/fall-sensitivity` | AD | F-ADM-04 | 낙상 감지 민감도의 지금 묶음과 묶음별 값 (3-12). v0.19 `[제안]` |
+| PUT | `/settings/fall-sensitivity` | AD | F-ADM-04 | 민감도 묶음 바꾸기. 요청 `preset`. 400 `FALL_SENSITIVITY_NOT_ALLOWED` (3-12). v0.19 `[제안]` |
 | GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
 | PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
@@ -451,17 +453,20 @@
 ```json
 {
   "data": {
-    "configVersion": "2026-12-01.1",
+    "configVersion": "3f9a1c0b7e42",
     "profile": "operation",
     "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
     "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
-    "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": 70, "stillConfirmSec": 30 }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5, "sleepStillMin": 120, "afterRecoveryStillMin": 5 } }
+    "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": 70, "stillConfirmSec": 30, "requireLying": true }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5, "sleepStillMin": 120, "afterRecoveryStillMin": 5 } }
   },
   "meta": { "serverTime": "2026-12-08T09:00:00+09:00" }
 }
 ```
 
 - 응답에 대상자 이름·주소를 넣지 않습니다.
+- **낙상 감지 민감도 (v0.19 추가, 부록 B 327번) `[제안]`:** `detection`은 파일 값(`common` + `profile`)에서 낙상 판정 여섯 키(`fall.hip_drop_window_sec`, `fall.hip_drop_ratio`, `fall.torso_change_window_sec`, `fall.torso_change_deg`, `fall.still_after_lying_sec`, `alert.still_confirm_sec`)와 `fall.require_lying`을 관리자가 고른 묶음(2장 F-ADM-04)의 값으로 바꾼 값입니다. 프로필과 상관없이 묶음이 이깁니다. 서버는 응답을 만들 때마다 저장된 묶음을 읽습니다.
+  - `detection.fall.requireLying`(불리언)을 더합니다. `false`이면 누움 조건 없이 무동작 확인으로 갑니다(3장 F-DET-02). 감지 앱은 이 칸이 없는 응답(이 칸을 주기 전의 서버)을 `true`로 읽습니다.
+  - `configVersion`은 이 합친 감지 값으로 만든 해시(SHA-256 앞 12자, 16진수 소문자)입니다(#626 규칙 그대로). 묶음을 바꾸면 버전이 바뀌고, 서버는 그 버전을 `detection_config_versions`에 남깁니다. 낙상 이벤트의 재계산은 보관한 어느 버전이든 찾습니다(3장 F-DET-03 4번).
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
 - **섀도 모델 칸 (v0.19, 부록 B 323번):** `detection.shadow.modelSha256`은 감지 앱이 써야 할 섀도 낙상 모델 파일의 SHA-256(16진수 소문자 64자)입니다. `config/detection.yaml`의 `shadow.model_sha256`을 다른 감지 값과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것이고, 모델이 없으면 `null`입니다. 서버는 이 칸을 늘 싣고(값이 없으면 `null`) 감지 앱은 칸이 없는 응답(이 칸을 주기 전의 서버)을 `null`로 읽습니다. 이 값이 바뀌면 감지 앱이 아래 API로 모델을 받습니다(3장 F-DET-02 "모델 파일").
 
@@ -549,6 +554,35 @@
 - 응답에 기기 토큰, 토큰 ID, 서명 비밀값, 만든 특징값·좌표를 넣지 않습니다.
 - 같은 요청을 두 번 보내면 두 번째는 첫 사건이 끝나지 않았으므로(또는 위의 병합으로) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`입니다. 따로 중복 방지 키를 두지 않습니다.
 - 관리자에게 주는 사건 목록(`GET /incidents`)의 한 줄과 사건 상세에 `mockFall`(`{ "scenario": "LYING", "requestedBy": "<관리자 users.id>" }`, 모의 사건이 아니면 `null`)을 더합니다. `AD-060`의 "모의 낙상" 배지에 씁니다. 담당자·보호자 응답에는 넣지 않고, 기존 `isTest`로 "테스트" 배지만 보입니다.
+
+### 3-12. 낙상 감지 민감도 `GET /settings/fall-sensitivity` (v0.19)
+
+```json
+{
+  "data": {
+    "preset": "high",
+    "defaultPreset": "normal",
+    "isDefault": false,
+    "presets": {
+      "sit": { "fall": { "hipDropWindowSec": 1.0, "hipDropRatio": 0.2, "torsoChangeWindowSec": 1.5, "torsoChangeDeg": 40, "stillAfterLyingSec": 5, "requireLying": false }, "alert": { "stillConfirmSec": 5 } },
+      "high": { "fall": { "hipDropWindowSec": 1.0, "hipDropRatio": 0.2, "torsoChangeWindowSec": 1.5, "torsoChangeDeg": 40, "stillAfterLyingSec": 5, "requireLying": true }, "alert": { "stillConfirmSec": 5 } },
+      "normal": { "fall": { "hipDropWindowSec": 0.5, "hipDropRatio": 0.3, "torsoChangeWindowSec": 1.0, "torsoChangeDeg": 50, "stillAfterLyingSec": 30, "requireLying": true }, "alert": { "stillConfirmSec": 30 } },
+      "low": { "fall": { "hipDropWindowSec": 0.4, "hipDropRatio": 0.35, "torsoChangeWindowSec": 1.0, "torsoChangeDeg": 60, "stillAfterLyingSec": 60, "requireLying": true }, "alert": { "stillConfirmSec": 60 } }
+    },
+    "updatedBy": "<관리자 users.id>",
+    "updatedAt": "2026-12-15T10:00:00+09:00"
+  },
+  "meta": { "traceId": "…" }
+}
+```
+
+- `preset`은 지금 쓰는 묶음(`sit`·`high`·`normal`·`low`), `defaultPreset`은 처음 값(`fall_sensitivity.default_preset`), `isDefault`는 `preset`이 `defaultPreset`과 같은지입니다. 저장된 줄이 없으면 `preset`은 처음 값이고 `updatedBy`·`updatedAt`은 `null`입니다.
+- `presets`는 `config/detection.yaml`의 `fall_sensitivity.presets`를 감지 설정(3-9)과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것입니다. 화면 글자("시연(앉아도 감지)" 등)와 설명은 응답에 싣지 않고 화면이 정합니다(5장 9 `AD-080`).
+- `updatedBy`는 바꾼 관리자의 사용자 ID만 싣고 이름은 싣지 않습니다.
+- `PUT /settings/fall-sensitivity`는 요청 `{ "preset": "sit" }`(`"sit"` | `"high"` | `"normal"` | `"low"`), 응답은 조회와 같습니다. 네 묶음이 아닌 문자열이면 400 `FALL_SENSITIVITY_NOT_ALLOWED`, `preset`이 없거나 문자열이 아니면 400 `VALIDATION_FAILED`, 관리자가 아니면 403 `AUTH_ROLE_FORBIDDEN`입니다.
+- 저장은 한 트랜잭션입니다: `fall_sensitivity_settings`의 줄을 쓰고, 새 묶음을 반영한 감지 값과 설정 버전을 `detection_config_versions`에 넣고(이미 있으면 그대로), 감사 로그 `ADMIN_FALL_SENSITIVITY_CHANGED`(`detail`: `previousPreset`, `newPreset`)를 남깁니다. 감지 기기는 다음 설정 받기(`device.config_poll_min`) 뒤부터 새 값을 씁니다.
+- `GET`은 `ADMIN_SETTINGS_VIEWED`를 남깁니다(2장 F-OPS-05).
+- API 경로, 요청·응답 칸, 오류 코드, 테이블, 감사 로그 이름은 모두 `[제안]`입니다. v0.19 (부록 B 327번)
 
 ## 4. SQS 메시지
 
