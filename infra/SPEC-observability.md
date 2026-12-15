@@ -81,7 +81,7 @@
 - ALB·대상 그룹 ID는 매일 바뀌므로 CloudWatch `REMOVE_EMPTY(SEARCH(...))`로 찾습니다. 대상 그룹은 `TargetGroup=k8s-app-api`처럼 앞부분으로 거릅니다(따옴표 없이)
 - CPU·Memory는 Pod별입니다. worker-emergency·worker-regular의 컨테이너 이름이 둘 다 `worker`라 컨테이너별로 묶으면 합쳐집니다
 - 서비스 지표(체인 단계별·119 자동 신고 건수)는 R10(PostgreSQL 데이터소스)에서 줄을 더합니다
-- 심사용 읽기 전용 계정: **만들지 않음(12/15 사용자 결정).** 시연 때 심사자가 직접 자세히 볼 시간이 없어 운영자가 admin 계정으로 화면을 보여 줍니다. 시연 중 비밀번호를 화면에 띄우지 않습니다
+- 심사용 공개 대시보드(O2 제출 URL): Viewer 계정 대신 **공개 대시보드**(Share externally)로 `ai-care-ops` 하나만 로그인 없이 공개합니다(12/15 사용자 결정). 공개 화면은 그 대시보드의 패널 쿼리만 실행하고, 다른 대시보드·API·데이터소스 직접 조회는 401입니다. 설정은 Grafana DB(RDS)에 있어 원복 뒤에도 남고, admin이 API(`POST /api/dashboards/uid/ai-care-ops/public-dashboards`)로 만들었습니다. 심사가 끝나면 끕니다
 
 ## SLI·SLO 초안 (강의 D26)
 
@@ -103,7 +103,7 @@
 |---|---|---|---|
 | 1 | Discord 웹훅 Secret, Alertmanager 라우팅·수신자, 규칙 3·8·9 | 일부러 긴급 워커를 0으로 줄여 Discord 멘션 알림이 오고, 되돌리면 해결 알림이 옴 | ✅ 12/14 |
 | 2 | Grafana CloudWatch 데이터소스, 대시보드, SLO 패널 | `grafana.carenote-ai.cloud`에서 대시보드가 다음 날에도 그대로 열림 | ✅ 12/15 |
-| 3 | Grafana 알림 11·12·API 5xx | 시험 알림이 Discord에 옴 | ✅ 12/14 (Viewer 계정은 12/15 결정으로 뺌) |
+| 3 | Grafana 알림 11·12·API 5xx, 심사용 공개 대시보드 | 시험 알림이 Discord에 옴, 로그인 없이 공개 URL이 열리고 다른 화면은 막힘 | ✅ 12/14 알림, ✅ 12/15 공개 대시보드 |
 | 4 | 알림 목록과 대응 방법 통합 문서(`docs/04-infra/`). 알림별 확인 명령·판단 기준, 자주 울리는 기본 규칙 설명, `amtool silence` 사용법, 메시지 읽는 법, 장애 시험 절차 | 문서만 보고 알림 하나를 처리할 수 있음 | ✅ 12/15 `docs/04-infra/알림_대응_안내.md` |
 
 ## 명령
@@ -135,7 +135,7 @@ kubectl -n monitoring exec alertmanager-kube-prometheus-stack-alertmanager-0 -c 
 - [x] 대시보드에 필수 5지표(요청량, 응답 시간, 오류율, CPU, Memory)가 보임(R5) (12/14, `/d/ai-care-ops`)
 - [x] destroy → apply 뒤에도 대시보드·데이터소스가 그대로 있음(Git에서 복원) (12/15: 08:54 infra-up 뒤 ConfigMap·데이터소스 복원, 화면 확인, 알림 평가 오류 0건)
 - [x] Grafana 알림 11·12번 시험 알림이 Discord에 옴 (12/14: 규칙 5개 Normal, `discord-ops` Test 수신. 쿼리에 `statistic` 칸이 없어 06:24~08:48 평가 오류 → ai-care-deploy#46으로 수정)
-- [x] ~~심사용 Viewer 계정~~ 만들지 않음(12/15 결정). O2는 시연 때 admin으로 Grafana URL을 보여 주는 것으로 갈음
+- [x] 심사용 공개 대시보드 URL이 로그인 없이 열림, 다른 대시보드·API는 401(O2) (12/15: 패널 16개 표시, `/api/search`·`/api/ds/query` 401)
 - [x] 열린 질문 1~4 결정 (12/14)
 - [x] SLI·SLO 패널이 보임, SLA 문서 작성 (12/15: 패널 확인, `docs/04-infra/SLO_SLA.md`)
 - [x] 알림 목록·대응 방법 통합 문서 작성(단계 4) (12/15: `docs/04-infra/알림_대응_안내.md`, 문서의 명령은 운영 클러스터에서 실행해 확인)
