@@ -72,6 +72,7 @@ override_data {
         "external-secrets"   = "arn:aws:iam::123456789012:role/test-external-secrets"
         "observability-obs"  = "arn:aws:iam::123456789012:role/test-observability-obs"
         "grafana"            = "arn:aws:iam::123456789012:role/test-grafana"
+        "mlflow"             = "arn:aws:iam::123456789012:role/test-mlflow"
         "external-dns"       = "arn:aws:iam::123456789012:role/test-external-dns"
         "lb-controller"      = "arn:aws:iam::123456789012:role/test-lb-controller"
         "ebs-csi-controller" = "arn:aws:iam::123456789012:role/test-ebs-csi-controller"
@@ -103,8 +104,8 @@ run "pod_identity" {
   command = plan
 
   assert {
-    condition     = length(aws_eks_pod_identity_association.this) == 14
-    error_message = "Pod Identity 연결은 14개여야 합니다(ebs-csi는 애드온에서 따로 연결)."
+    condition     = length(aws_eks_pod_identity_association.this) == 15
+    error_message = "Pod Identity 연결은 15개여야 합니다(ebs-csi는 애드온에서 따로 연결)."
   }
 
   assert {

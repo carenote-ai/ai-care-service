@@ -56,7 +56,7 @@ describe("ST-020 사건 대응: 위쪽 정보", () => {
     expect(screen.getByText("낙상 의심")).toBeTruthy();
     expect(screen.getByText("홍○○")).toBeTruthy();
     expect(screen.getByText("84세 여성")).toBeTruthy();
-    expect(screen.getByText("거실")).toBeTruthy();
+    expect(screen.getAllByText("거실").length).toBeGreaterThan(0); // 대상자 칸과 재생 자리의 카메라 탭
     expect(screen.getByText("침실 (지금 좌표가 잡힘)")).toBeTruthy();
     expect(screen.getByText("14:00 (방금 전)")).toBeTruthy();
     expect(screen.getByText("가상동 가상로 1, 101호")).toBeTruthy();
@@ -181,7 +181,7 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
   it("늦게 도착한 기록은 감지 시각과 알림 시각을 함께 보인다", async () => {
     await openIncident(INCIDENT_SCENARIOS.late);
     await respond();
-    expect(screen.getByText("늦게 도착한 기록입니다. 감지 14:00 · 알림 14:38")).toBeTruthy();
+    expect(screen.getByText("늦게 도착한 기록입니다. 감지 13:22 · 알림 14:00")).toBeTruthy();
   });
 
   it("복구 뒤 이어 간 사건 띠", async () => {
@@ -558,5 +558,38 @@ describe("ST-020 대응 중: 결과 분류 (이슈 160)", () => {
     await openIncident({ ...INCIDENT_SCENARIOS.multiCamera, dueInSec: 54 });
     await respond();
     expect(screen.queryByRole("radiogroup", { name: "결과" })).toBeNull();
+  });
+});
+
+describe("직전 10초 스켈레톤 재생 (ST-020·ST-031, 명세 03 F-INC-02 3번)", () => {
+  const clipArea = () => screen.getByRole("region", { name: "낙상 직전 10초" });
+
+  it("사건 대응 화면은 감지한 카메라를 바로 재생하고 카메라를 바꿀 수 있다", async () => {
+    const { server, incident } = await openIncident(INCIDENT_SCENARIOS.multiCamera);
+    await respond();
+    expect(await screen.findByRole("img", { name: "거실 관절 움직임" })).toBeTruthy();
+    expect(within(clipArea()).getByRole("button", { name: "일시정지" })).toBeTruthy();
+    fireEvent.click(within(clipArea()).getByRole("tab", { name: "침실" }));
+    expect(screen.getByRole("img", { name: "침실 관절 움직임" })).toBeTruthy();
+    expect(server.requests.some((r) => r.path === `/incidents/${incident.id}/clips`)).toBe(true);
+  });
+
+  it("사건 기록 화면에도 재생이 있다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.record);
+    await record();
+    expect(await screen.findByRole("img", { name: "거실 관절 움직임" })).toBeTruthy();
+  });
+
+  it("보존 기간이 지났으면 그 사실을 알린다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.record, isClipExpired: true });
+    await record();
+    expect(await screen.findByText("보존 기간이 지났습니다")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /관절 움직임/ })).toBeNull();
+  });
+
+  it("좌표가 없는 사건은 기록이 없다고 알린다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.help);
+    await respond();
+    expect(await screen.findByText("재생할 움직임 기록이 없습니다")).toBeTruthy();
   });
 });

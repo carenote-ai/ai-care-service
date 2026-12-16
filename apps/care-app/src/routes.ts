@@ -7,7 +7,7 @@ export const ROUTES = {
   signupGuardian: "/signup/guardian", // CM-021
   terms: "/terms", // CM-022
   pendingApproval: "/pending", // CM-030
-  permissions: "/permissions", // CM-040 (화면은 #97)
+  permissions: "/permissions", // CM-040
   myInfo: "/me", // CM-060
   careWorkerHome: "/cw", // CW-010
   visitLogs: "/cw/visit-logs", // CW-040

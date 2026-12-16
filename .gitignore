@@ -48,3 +48,5 @@ agentdb.rvf.lock
 
 # Claude 미리보기 서버 설정(.claude/launch.json)은 사람마다 달라 개인 설정으로 둡니다
 **/.claude/launch.json
+# Claude 개인 설정(끈 플러그인·커넥터 등)은 사람마다 달라 커밋하지 않습니다
+**/.claude/settings.local.json

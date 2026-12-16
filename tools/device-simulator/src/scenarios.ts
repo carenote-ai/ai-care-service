@@ -1,8 +1,8 @@
-import type { PostureSummary } from "@ai-care/contracts";
+import type { LyingRule, PostureSummary } from "@ai-care/contracts";
 import type { ApiClient, EventResult } from "./api.js";
 import { DEFAULT_MAX_SECONDS, DEFAULT_STATE_CHECK_SEC, DEFAULT_STREAM_FPS } from "./defaults.js";
 import { SimulatorError } from "./errors.js";
-import { buildFallEvent, buildHeartbeatEvent } from "./events.js";
+import { buildFallEvent, buildHeartbeatEvent, buildLyingEvent, type HeartbeatStatus } from "./events.js";
 import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
 import type { DeviceLink, ServerMessage } from "./realtime.js";
 
@@ -15,18 +15,19 @@ import type { DeviceLink, ServerMessage } from "./realtime.js";
 //   5) `INCIDENT_MODE_STOP`을 받으면 끝납니다. 서버가 아직 이 지시를 보내지 않으므로(보내는 쪽은 #134),
 //      `GET /devices/{deviceId}/state`를 몇 초마다 물어 사건 모드가 끝났으면(119·조치·회복) 스스로 끝냅니다.
 
-export type ScenarioName = "lying" | "recover";
+export type ScenarioName = "lying" | "recover" | "cut";
 
 export interface Scenario {
   name: ScenarioName;
   title: string;
   /** 재확인 요청을 받은 뒤의 모습 */
-  afterRecheck: "STAY_LYING" | "RECOVER";
+  afterRecheck: "STAY_LYING" | "RECOVER" | "CUT";
 }
 
 export const SCENARIOS: Record<ScenarioName, Scenario> = {
   lying: { name: "lying", title: "누움 유지: 낙상 뒤 계속 누워 있고, 재확인 때도 일어나지 않음 (위험 지속 → 119 모의)", afterRecheck: "STAY_LYING" },
   recover: { name: "recover", title: "회복: 낙상 뒤 누워 있다가 재확인 요청이 오면 일어나 앉음 (회복 → 회복 확인 대기)", afterRecheck: "RECOVER" },
+  cut: { name: "cut", title: "끊김: 낙상 뒤 누워 있다가 재확인 요청이 오면 실시간 연결을 끊고 좌표를 더 보내지 않음 (판정 불가)", afterRecheck: "CUT" },
 };
 
 export function isScenarioName(value: string): value is ScenarioName {
@@ -89,6 +90,8 @@ interface RunState {
   seq: number;
   framesSent: number;
   recheckRequestsSeen: number;
+  /** "끊김" 각본이 일부러 연결을 끊은 뒤. 좌표를 보내지 않고 사건이 끝나는지만 묻습니다 */
+  isCut: boolean;
 }
 
 export async function runFallScenario(deps: RunDeps, options: FallRunOptions): Promise<FallRunResult> {
@@ -97,7 +100,7 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
   const frameMs = 1000 / fps;
   const maxSeconds = options.maxSeconds ?? DEFAULT_MAX_SECONDS;
   const stateCheckMs = (options.stateCheckSec ?? DEFAULT_STATE_CHECK_SEC) * 1000;
-  const state: RunState = { stop: null, incidentId: null, recheck: null, seq: 0, framesSent: 0, recheckRequestsSeen: 0 };
+  const state: RunState = { stop: null, incidentId: null, recheck: null, seq: 0, framesSent: 0, recheckRequestsSeen: 0, isCut: false };
 
   const startMode = (id: string, via: string) => {
     if (state.incidentId !== id) {
@@ -120,11 +123,18 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
       state.recheck = { id: message.payload.recheckRequestId, startedAtMs: clock.now().getTime() };
       state.seq = 0; // 순번은 카메라별로, 새 요청 번호마다 처음부터 셉니다.
       state.recheckRequestsSeen += 1;
-      log(`재확인 요청을 받음 (${options.scenario.afterRecheck === "RECOVER" ? "일어나 앉음" : "계속 누워 있음"})`);
+      const reaction = { STAY_LYING: "계속 누워 있음", RECOVER: "일어나 앉음", CUT: "실시간 연결을 끊음" }[options.scenario.afterRecheck];
+      log(`재확인 요청을 받음 (${reaction})`);
+      if (options.scenario.afterRecheck === "CUT") {
+        state.isCut = true;
+        link.close();
+      }
     }
   });
   void link?.closed.then(() => {
-    state.stop ??= "DISCONNECTED";
+    if (!state.isCut) {
+      state.stop ??= "DISCONNECTED";
+    }
   });
   deps.signal?.addEventListener("abort", () => {
     state.stop ??= "ABORTED";
@@ -179,7 +189,7 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
         log(`사건 모드 상태를 묻지 못함 (${checked ? `HTTP ${checked.status}${checked.errorCode ? `, ${checked.errorCode}` : ""}` : "연결 실패"}). 좌표를 계속 보냅니다`);
       }
     }
-    if (state.incidentId) {
+    if (state.incidentId && !state.isCut) {
       const rise = options.scenario.afterRecheck === "RECOVER" && state.recheck ? Math.min(1, (nowMs - state.recheck.startedAtMs) / RISE_MS) : 0;
       const posture: PostureSummary = rise >= 1 ? "SIT_OR_STAND" : "LYING";
       state.seq += 1;
@@ -225,7 +235,7 @@ export async function runFallScenario(deps: RunDeps, options: FallRunOptions): P
 export async function runHeartbeatsForDevices(
   deps: Pick<RunDeps, "clock" | "log" | "signal">,
   devices: ReadonlyArray<{ label: string; api: RunDeps["api"] }>,
-  options: { count: number; intervalSec: number; configVersion?: string | undefined },
+  options: { count: number; intervalSec: number; status?: HeartbeatStatus | undefined; configVersion?: string | undefined },
 ): Promise<{ sent: number; failed: number }> {
   const results = await Promise.all(
     devices.map((device) => runHeartbeats({ ...deps, api: device.api, log: (line) => deps.log(`[${device.label}] ${line}`) }, options)),
@@ -236,12 +246,12 @@ export async function runHeartbeatsForDevices(
 /** heartbeat만 보냅니다(기기가 켜져 있다는 신호). `count`가 0이면 멈춤 신호까지 계속 보냅니다. */
 export async function runHeartbeats(
   deps: Pick<RunDeps, "api" | "clock" | "log" | "signal">,
-  options: { count: number; intervalSec: number; configVersion?: string | undefined },
+  options: { count: number; intervalSec: number; status?: HeartbeatStatus | undefined; configVersion?: string | undefined },
 ): Promise<{ sent: number; failed: number }> {
   let sent = 0;
   let failed = 0;
   while ((options.count === 0 || sent + failed < options.count) && !deps.signal?.aborted) {
-    const result = await deps.api.postEvent(buildHeartbeatEvent({ now: deps.clock.now(), isWsConnected: false, configVersion: options.configVersion }));
+    const result = await deps.api.postEvent(buildHeartbeatEvent({ now: deps.clock.now(), isWsConnected: false, status: options.status, configVersion: options.configVersion }));
     if (result.isOk) {
       sent += 1;
       deps.log(`heartbeat를 보냄 (HTTP ${result.status})`);
@@ -254,4 +264,19 @@ export async function runHeartbeats(
     }
   }
   return { sent, failed };
+}
+
+/** 장시간 누움 감지 이벤트를 한 번 보냅니다. 서버가 처리(#174) 전이라 503이면 그 사실을 알립니다. */
+export async function runLongLying(
+  deps: Pick<RunDeps, "api" | "clock" | "log">,
+  options: { rule: LyingRule; configVersion?: string | undefined },
+): Promise<EventResult> {
+  const result = await deps.api.postEvent(buildLyingEvent({ now: deps.clock.now(), rule: options.rule, configVersion: options.configVersion }));
+  if (result.isOk) {
+    deps.log(`장시간 누움 이벤트를 보냄 (HTTP ${result.status}, 기준 ${options.rule})${result.incident ? ` 사건 ${result.incident.incidentId}` : ""}`);
+  } else {
+    const hint = result.errorCode === "SERVICE_NOT_READY" ? ". 서버가 아직 누움 이벤트를 처리하지 않습니다(#174)" : "";
+    deps.log(`장시간 누움 이벤트를 서버가 받지 않음 (${failureText(result)})${hint}`);
+  }
+  return result;
 }

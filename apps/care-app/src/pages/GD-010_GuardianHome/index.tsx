@@ -2,6 +2,7 @@ import type { GuardianRecipientListItem } from "@ai-care/contracts";
 import { Alert, Badge, ButtonLink, Card, ForbiddenNotice, formatKstDate, Icon, ListState } from "@ai-care/ui";
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
+import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useGuardianRecipients } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
@@ -26,6 +27,7 @@ export function GuardianHome() {
 
   return (
     <AppShell title="보호자 홈">
+      <AlertSettingsBanner />
       {recipients.isPending ? (
         <ListState state="loading" />
       ) : recipients.isError && isForbidden(recipients.error) ? (

@@ -581,7 +581,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(mock.detectedAt);
       sent.length = 0;
       await enqueueDailyReport(outbox, { recipientId: w.recipientId, date, traceId: randomUUID() });
-      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), logger: logger() });
+      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), generateRetryCount: config.report.generate_retry_count, logger: logger() });
       for (const body of sent.filter((b) => (JSON.parse(b) as QueueMessage).type === "REPORT_GENERATE")) {
         await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger: logger() }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
       }
@@ -598,7 +598,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(mock.detectedAt);
       sent.length = 0;
       await enqueueDailyReport(outbox, { recipientId: w.recipientId, date, traceId: randomUUID() });
-      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), logger: logger() });
+      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), generateRetryCount: config.report.generate_retry_count, logger: logger() });
       for (const body of sent.filter((b) => (JSON.parse(b) as QueueMessage).type === "REPORT_GENERATE")) {
         await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger: logger() }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
       }

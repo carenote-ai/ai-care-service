@@ -9,7 +9,12 @@
 ```bash
 pnpm --filter @ai-care/device-simulator simulate fall                       # 누움 유지 각본
 pnpm --filter @ai-care/device-simulator simulate fall --scenario recover    # 회복 각본
+pnpm --filter @ai-care/device-simulator simulate fall --scenario cut         # 끊김 각본
+pnpm --filter @ai-care/device-simulator simulate long-lying --rule FLOOR     # 장시간 누움 (서버는 #174 전까지 503)
 pnpm --filter @ai-care/device-simulator simulate heartbeat --count 3 --interval 5
+pnpm --filter @ai-care/device-simulator simulate heartbeat --status low-battery   # 배터리 경고 (high-temp는 온도 경고)
+pnpm --filter @ai-care/device-simulator simulate heartbeat --status cut           # 한 번 보내고 멈춤: 180초 뒤 끊김
+pnpm --filter @ai-care/device-simulator simulate activity --hours 24              # 활동 요약 하루치
 pnpm --filter @ai-care/device-simulator simulate scenarios
 ```
 
@@ -19,6 +24,7 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 |---|---|---|
 | `lying` (기본) | 낙상 이벤트 → 사건 모드 좌표(누운 자세) → 재확인 요청 때도 누운 채로 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄, 또는 사건이 끝남(모의 119·조치·회복, 이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
 | `recover` | 낙상 이벤트 → 누운 좌표 → 재확인 요청이 오면 2초에 걸쳐 일어나 선 자세 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄, 또는 사건이 끝남(회복·조치, 이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
+| `cut` | 낙상 이벤트 → 누운 좌표 → 재확인 요청이 오면 실시간 연결을 끊고 좌표를 더 보내지 않음(판정 불가) | 사건이 끝남(이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
 
 공통 동작:
 
@@ -53,6 +59,8 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 | `--no-realtime` | WebSocket 없이 이벤트만 보냄 |
 | `--config-version <값>` | 이벤트의 설정 버전 |
 | `--count`, `--interval` | `heartbeat` 전용. 횟수(0은 Ctrl+C까지), 간격(초) |
+| `--status <값>` | `heartbeat` 전용. `normal`(기본), `low-battery`, `high-temp`, `cut`(`--count`번 보내고 멈춤) |
+| `--rule <값>` | `long-lying` 전용. 누움 기준. 기본 `FLOOR` |
 | `--all-seed-devices` | `heartbeat` 전용. 시드 기기 3대(안방·거실·시뮬레이터)에 각자의 로컬 토큰으로 보냄. `--token`·`--device-id`·`--token-id`와 같이 쓸 수 없고, 접속 주소가 이 컴퓨터일 때만 씀(#297) |
 
 Ctrl+C를 누르면 진행 중인 각본을 멈추고 연결을 닫습니다.
@@ -83,4 +91,5 @@ pnpm --filter @ai-care/device-simulator simulate heartbeat --all-seed-devices --
 
 ## 아직 없는 것
 
-긴 누움(`LYING_DETECTED`), 연결 끊김 각본, heartbeat 경고 값, 활동 요약은 중간발표 뒤에 추가합니다. 서버가 `HEARTBEAT`·`LYING_DETECTED`·`ACTIVITY_BATCH`를 아직 받지 않으므로(503 `SERVICE_NOT_READY`) 이 이벤트들은 서버 쪽이 준비된 뒤에 맞춥니다.
+- `long-lying`은 서버가 `LYING_DETECTED`를 처리하기 전(#174)까지 503 `SERVICE_NOT_READY`를 받습니다.
+- 활동 요약 7일치는 보낼 수 없습니다. 서버는 24시간이 지난 묶음을 받지 않습니다(명세 03 F-DET-06 4번).

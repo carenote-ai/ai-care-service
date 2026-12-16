@@ -23,17 +23,17 @@ data class FallMotion(
 }
 
 /** 사람이 보인 프레임의 움직임 기록. 하강, 각도 변화, 박스 전환, 위치를 시간 기준으로 잽니다. */
-internal class MotionTrack(private val rules: DetectionRules) {
+internal class MotionTrack(var rules: DetectionRules) {
     /**
      * [hipY]와 [torsoDeg]는 앞 표본에 같은 점끼리 잰 변화를 더해 온 값입니다. 절댓값에는 뜻이 없고 표본끼리의 차이만 씁니다.
      * 한쪽이 가려졌다 보였다 해서 기준점이 바뀌어도 값이 튀지 않습니다.
      */
     private class Sample(val atMs: Long, val body: BodyMeasure, val posture: Posture, val hipY: Double, val torsoDeg: Double, val hipDropSpeed: Double)
 
-    private val hipWindowMs = secToMs(rules.hipDropWindowSec)
-    private val fallWindowMs = secToMs(rules.torsoChangeWindowSec)
-    private val voteWindowMs = secToMs(rules.voteWindowSec)
-    private val keepMs = maxOf(hipWindowMs, fallWindowMs, voteWindowMs)
+    private val hipWindowMs get() = secToMs(rules.hipDropWindowSec)
+    private val fallWindowMs get() = secToMs(rules.torsoChangeWindowSec)
+    private val voteWindowMs get() = secToMs(rules.voteWindowSec)
+    private val keepMs get() = maxOf(hipWindowMs, fallWindowMs, voteWindowMs)
     private val samples = ArrayDeque<Sample>()
 
     fun add(atMs: Long, body: BodyMeasure, posture: Posture, bodyLength: Double) {

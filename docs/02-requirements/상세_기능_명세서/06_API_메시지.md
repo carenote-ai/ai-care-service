@@ -30,7 +30,7 @@
 
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
-| POST | `/users` | 없음 | F-AUTH-01, 03 | 담당자 가입 신청, 보호자 가입(초대 코드). 본문의 `role`로 나눔. `GUARDIAN`은 `inviteCode`와 `relationship`이 필수이고 응답 `status`는 `ACTIVE` (v0.19 `[제안]`, 부록 B 340번) |
+| POST | `/users` | 없음 | F-AUTH-01, 03 | 담당자 가입 신청, 보호자 가입(초대 코드). 본문의 `role`로 나눔. `GUARDIAN`은 `inviteCode`와 `relationship`이 필수이고 응답 `status`는 `ACTIVE` (v0.19 `[제안]`, 부록 B 342번) |
 | GET | `/users` | AD | F-AUTH-02 | 사용자 목록 (`status`, `role` 필터) |
 | POST | `/users/{userId}/approval` | AD | F-AUTH-02 | 승인(역할 확정)·반려 |
 | PATCH | `/users/{userId}` | AD | F-AUTH-09 | 정지·해제, 임시 비밀번호 초기화 |
@@ -67,10 +67,10 @@
 | PATCH | `/recipients/{recipientId}` | AD | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
 | GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약. 쿼리 `date`(`YYYY-MM-DD`, 한국 시간. 없으면 오늘) (v0.15 `[제안]`, 부록 B 229번) |
 | GET, PUT | `/recipients/{recipientId}/assignments` | AD (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체 |
-| GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자(커서). `id`(연결), `userId`, `name`, `relationship`, `linkedAt` (v0.19 `[제안]`, 부록 B 340번) |
-| POST | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 보호자 초대 코드 발급. 응답 `inviteId`, `code`(이 응답에만), `expiresAt` (v0.19 `[제안]`, 부록 B 340번) |
-| GET | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 초대 코드 목록(커서). `id`, `status`(`PENDING`·`USED`·`CANCELLED`·`EXPIRED`), `createdAt`, `expiresAt`, `usedAt`, `cancelledAt`. 코드 원문은 없음 (v0.19 `[제안]`, 부록 B 340번) |
-| DELETE | `/guardian-invites/{inviteId}` | AD | F-RCP-04 | 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED` (v0.19 `[제안]`, 부록 B 340번) |
+| GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자(커서). `id`(연결), `userId`, `name`, `relationship`, `linkedAt` (v0.19 `[제안]`, 부록 B 342번) |
+| POST | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 보호자 초대 코드 발급. 응답 `inviteId`, `code`(이 응답에만), `expiresAt` (v0.19 `[제안]`, 부록 B 342번) |
+| GET | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 초대 코드 목록(커서). `id`, `status`(`PENDING`·`USED`·`CANCELLED`·`EXPIRED`), `createdAt`, `expiresAt`, `usedAt`, `cancelledAt`. 코드 원문은 없음 (v0.19 `[제안]`, 부록 B 342번) |
+| DELETE | `/guardian-invites/{inviteId}` | AD | F-RCP-04 | 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED` (v0.19 `[제안]`, 부록 B 342번) |
 | POST | `/guardians` | GD | F-AUTH-03 | 이미 가입한 보호자가 초대 코드로 대상자 추가 연결 |
 | DELETE | `/guardians/{guardianId}` | AD | F-RCP-04 | 보호자 연결 해제. 204 |
 
@@ -135,7 +135,7 @@
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
 | GET | `/visit-log-schema` | 담당자 | F-VLOG-01 | 현재 입력 항목 정의 |
-| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록. 항목 종류 `RECORD`·`DOCUMENT` (v0.15 `[제안]`, 부록 B 212번) |
+| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록. 항목 종류 `RECORD`·`DOCUMENT` (v0.15 `[제안]`, 부록 B 212번). 쿼리 `status`·`source`·`recipientId`·`from`·`to`(방문일), 취소됨은 `status`로만 `[제안]`. 확인 전이 위, 그 안에서 방문일 최신순. 담당자는 지금 배정된 대상자의 기록만(배정이 풀리면 자신이 쓴 기록도 빠짐) `[제안]`, 04 F-VLOG-08의 "자신이 입력한 기록과 배정된 대상자의 기록"과 다름. 관리자 응답은 메모·체온·혈압 칸이 없음(`VisitLogAdminDetail`). 복약·정서(위기 언급 포함)·식사·음성 이상 등은 남음. 건강 상세 범위는 보안 확인 전 |
 | POST | `/visit-logs` | CW | F-VLOG-02, 05 | 안부확인 저장 |
 | GET | `/visit-logs/{visitLogId}` | 담당자, AD | F-VLOG-04, 08 | 기록 상세 (추출 결과 포함). 응답에 `myPermissions.canEdit`(작성자 본인이고 그 날짜 일일 리포트가 승인되기 전이면 참) (v0.15 `[제안]`, 부록 B 224번) |
 | PATCH | `/visit-logs/{visitLogId}` | CW (작성자) | F-VLOG-02, 04 | 기록 수정 |

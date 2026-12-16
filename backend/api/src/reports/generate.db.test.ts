@@ -102,7 +102,7 @@ describe.skipIf(!TEST_DB_URL)("report:generate → REPORT_GENERATE → 일일 �
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     expect(sent.map((entry) => entry.queue)).toEqual(["REPORT", "REPORT"]);
 
-    const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), logger });
+    const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), generateRetryCount: config.report.generate_retry_count, logger });
     for (const { body } of sent) {
       await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
     }

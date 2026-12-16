@@ -9,6 +9,7 @@ import type {
   IncidentOutcomeRequest,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
+  PushTokenUpdateRequest,
   ReapplicationRequest,
   RecipientAssignment,
   ReportListQueryInput,
@@ -18,6 +19,7 @@ import type {
   VisitLogConfirmationResponse,
   VisitLogCreateRequest,
   VisitLogDetail,
+  VisitLogListQueryInput,
   VisitLogSaveResponse,
   VisitLogSchemaResponse,
   VisitLogUpdateRequest,
@@ -33,9 +35,11 @@ import * as signup from "./signup.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
 import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
+import type { VisitLogListPage } from "./visitLogs.js";
 import type {
   ActionRequest,
   ActionResponse,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -53,10 +57,12 @@ export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
 export type { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListPage } from "./reports.js";
+export type { VisitLogListPage } from "./visitLogs.js";
 export type {
   ActionRequest,
   ActionResponse,
   ChosenCloseMethod,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -91,6 +97,8 @@ export interface CareApi {
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
+  listAllDashboardRecipients(): Promise<DashboardItem[]>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
@@ -101,6 +109,8 @@ export interface CareApi {
   getIncident(incidentId: string): Promise<IncidentSummary>;
   /** 사건 상세 전체(`ST-020`·`ST-031`) */
   getIncidentDetail(incidentId: string): Promise<IncidentDetail>;
+  /** 직전 10초 좌표(`ST-020`·`ST-031` 재생) */
+  getIncidentClips(incidentId: string): Promise<IncidentClipsResponse>;
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
@@ -123,6 +133,8 @@ export interface CareApi {
   createVisitLog(body: VisitLogCreateRequest): Promise<VisitLogSaveResponse>;
   /** 안부확인 기록 1건(`ST-050`, `CW-021`의 기존 기록) */
   getVisitLog(visitLogId: string): Promise<VisitLogDetail>;
+  /** 안부확인 목록 한 쪽(`CW-040`, 커서 방식). 확인 전이 위, 그 안에서 방문일 최신순 */
+  listVisitLogs(query?: VisitLogListQueryInput): Promise<VisitLogListPage>;
   /** 안부확인 수정(`CW-020` 수정 모드, 작성자) */
   updateVisitLog(visitLogId: string, body: VisitLogUpdateRequest): Promise<VisitLogDetail>;
   /** 안부확인 취소(`ST-050`, 작성자) */
@@ -135,6 +147,8 @@ export interface CareApi {
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
   /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
   registerPushToken(body: PushTokenRegisterRequest): Promise<PushTokenRegisterResponse>;
+  /** 알림 권한·"긴급" 채널 상태 보고(`PATCH /push-tokens/{pushTokenId}`). */
+  updatePushToken(pushTokenId: string, body: PushTokenUpdateRequest): Promise<void>;
 }
 
 /** `session`은 접근 토큰을 쥔 쪽입니다. 로그인·갱신은 토큰 없이, 나머지는 토큰을 싣고 부릅니다. */
@@ -153,11 +167,13 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
+    getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
@@ -169,11 +185,13 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getVisitLogSchema: () => visitLogs.getVisitLogSchema(authed),
     createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
     getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),
+    listVisitLogs: (query) => visitLogs.listVisitLogs(authed, query),
     updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),
     getReport: (reportId) => reports.getReport(authed, reportId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
+    updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
   };
 }

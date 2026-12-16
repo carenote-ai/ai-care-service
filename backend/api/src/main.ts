@@ -16,6 +16,7 @@ import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shar
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
+import { createVisitLogChangedHook } from "@ai-care/shared/reports";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
@@ -223,7 +224,9 @@ const app = await buildApp({
     env.AUTH_JWT_SECRET && documentStorage
       ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }
       : undefined,
-  visitLogs: env.AUTH_JWT_SECRET ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  visitLogs: env.AUTH_JWT_SECRET
+    ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET, onChanged: createVisitLogChangedHook({ db: database.db, outbox: queue.outbox }) }
+    : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   deviceEvents,
   // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
