@@ -58,6 +58,8 @@ jobs:
             --output trivy.json
           "$RUNNER_TEMP/trivy" convert --format table --output trivy-report.txt trivy.json
           cat trivy-report.txt
+          echo "대상별 본 패키지 수:"
+          jq -r '.Results[]? | "\(.Target) [\(.Type)] packages=\((.Packages // []) | length)"' trivy.json
       - name: 요약에 남기기
         if: always()
         run: |
