@@ -21,6 +21,11 @@ export function useRecipientActivity(recipientId: string, date?: string) {
   return useAccountQuery(["activity", recipientId, date ?? "today"], () => api.getRecipientActivity(recipientId, date));
 }
 
+export function useRecipientDevices(recipientId: string) {
+  const { api } = useServices();
+  return useAccountQuery(["devices", recipientId], () => api.listRecipientDevices(recipientId));
+}
+
 export function useRecipientVisitLogs(recipientId: string) {
   const { api } = useServices();
   return useAccountQuery(["visit-logs", recipientId], () => api.listVisitLogs({ recipientId, limit: RECIPIENT_TAB_LIMIT }));

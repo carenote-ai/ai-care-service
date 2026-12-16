@@ -9,6 +9,7 @@ import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { ActivitySummaryView } from "./ActivitySummaryView.js";
 import { ActivityTab } from "./ActivityTab.js";
+import { DeviceTab } from "./DeviceTab.js";
 import { IncidentTab, ReportTab, VisitLogTab } from "./ListTabs.js";
 
 const TAB_KEYS = ["overview", "activity", "visit-logs", "incidents", "reports", "devices"] as const;
@@ -50,7 +51,7 @@ function Overview({ recipientId }: { recipientId: string }) {
 
 /**
  * ST-040 대상자 상세 (명세 05장, 02 F-RCP-05). 생활지원사·사회복지사가 함께 씁니다. 상세 주소는 보여 주지 않습니다.
- * 기기 탭의 내용은 #121, "기기 추가"는 #658, "보고서에 질문" 버튼은 #199가 더합니다.
+ * 기기 탭의 "기기 추가"는 #658, "보고서에 질문" 버튼은 #199가 더합니다.
  */
 export function RecipientDetail() {
   const navigate = useNavigate();
@@ -83,7 +84,7 @@ export function RecipientDetail() {
             { key: "visit-logs", label: "안부확인", content: <VisitLogTab recipientId={recipientId} canEnter={me?.role === "CARE_WORKER"} /> },
             { key: "incidents", label: "사건", content: <IncidentTab recipientId={recipientId} /> },
             { key: "reports", label: "보고서", content: <ReportTab recipientId={recipientId} canList={me?.role === "SOCIAL_WORKER"} /> },
-            { key: "devices", label: "기기", content: <ListState state="empty" emptyMessage="표시할 기기 정보가 없습니다." /> },
+            { key: "devices", label: "기기", content: <DeviceTab recipientId={recipientId} /> },
           ]}
         />
       )}

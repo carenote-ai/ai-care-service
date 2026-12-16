@@ -3,6 +3,7 @@ import type {
   AgencyOption,
   ContactViewExtensionResponse,
   DashboardItem,
+  DeviceListItem,
   DocumentDetailResponse,
   DocumentUploadResponse,
   GuardianRecipientListItem,
@@ -135,6 +136,7 @@ export interface CareApi {
   getRecipientDetail(recipientId: string): Promise<RecipientStaffDetail>;
   /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
   getRecipientActivity(recipientId: string, date?: string): Promise<RecipientActivity>;
+  listRecipientDevices(recipientId: string): Promise<DeviceListItem[]>;
   /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
@@ -197,6 +199,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
+    listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId, duplicateResolution) => documents.confirmVisitLog(authed, visitLogId, duplicateResolution),
