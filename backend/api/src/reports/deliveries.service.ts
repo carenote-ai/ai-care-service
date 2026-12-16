@@ -83,10 +83,12 @@ export function createReportDeliveriesService(deps: ReportsDeps & ReportDelivery
         const conflict = () => appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
         if (report.status !== "DELIVERY_FAILED") throw conflict();
 
+        // 처음 발송과 같은 조건입니다(연결 중이고 계정이 살아 있음).
         const linked = tx
           .select({ userId: guardians.userId })
           .from(guardians)
-          .where(and(eq(guardians.recipientId, report.recipientId), isNull(guardians.unlinkedAt)));
+          .innerJoin(users, eq(users.id, guardians.userId))
+          .where(and(eq(guardians.recipientId, report.recipientId), isNull(guardians.unlinkedAt), eq(users.status, "ACTIVE"), isNull(users.deletedAt)));
         const targets = await tx
           .update(reportDeliveries)
           .set({ status: "PENDING", resendCount: sql`${reportDeliveries.resendCount} + 1`, updatedAt: new Date() })

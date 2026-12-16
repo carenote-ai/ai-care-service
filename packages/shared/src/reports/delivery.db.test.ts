@@ -14,7 +14,7 @@ import { createOutbox } from "../queue/outbox.js";
 import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-fixtures.js";
 import { createReportDeliverHandler, type ReportMail } from "./delivery-handler.js";
 import { renderAgencyReportHtml } from "./delivery-render.js";
-import { requeueUndeliveredReports } from "./delivery-requeue.js";
+import { runReportDeliveryJob } from "./delivery-requeue.js";
 
 // 이슈 #143 완료 조건: 승인한 보고서만, 등록된 받는 사람에게만, 메일에 개인정보 없이, 실패하면 `DELIVERY_FAILED`와 운영 알림, 겹쳐 받아도 한 번. 메일·PDF는 가짜입니다.
 
@@ -190,14 +190,36 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
     expect(await rowsOf(report.id)).toHaveLength(0);
   });
 
-  it("전달 기록이 없는 승인 보고서를 다시 등록하고, 처리한 뒤에는 다시 등록하지 않는다", async () => {
+  const runJob = (t: ReturnType<typeof setup>, runDate: string) =>
+    runReportDeliveryJob({ db, outbox: t.outbox, logger, sendOpsAlert: async (input) => (t.alerts.push(input), { status: "SENT", attempts: 1 }), runDate });
+
+  it("전달 기록이 없는 승인 보고서를 하루 한 번만 다시 등록하고, 처리한 뒤에는 다시 등록하지 않는다", async () => {
     await db.update(reports).set({ status: "DELIVERED" }).where(eq(reports.status, "APPROVED"));
     const { report } = await newReport();
     const t = setup();
-    expect(await requeueUndeliveredReports({ db, outbox: t.outbox, logger })).toEqual({ count: 1 });
+    expect(await runJob(t, "2026-12-16")).toEqual({ status: "done", result: { expired: 0, requeued: 1 } });
+    // 같은 날 다른 워커가 켜져도 처리 전에 한 번 더 등록하지 않습니다.
+    expect(await runJob(t, "2026-12-16")).toEqual({ status: "skipped" });
     await t.deliver(report.id);
-    expect(await requeueUndeliveredReports({ db, outbox: t.outbox, logger })).toEqual({ count: 0 });
+    expect(await runJob(t, "2026-12-17")).toEqual({ status: "done", result: { expired: 0, requeued: 0 } });
     expect(t.mails).toHaveLength(1);
+  });
+
+  it("전날부터 PENDING인 줄은 DELIVERY_FAILED로 닫고 운영에 알리며, 오늘 것은 둔다", async () => {
+    await db.update(reports).set({ status: "DELIVERED" }).where(eq(reports.status, "APPROVED"));
+    const stuck = await newReport();
+    const fresh = await newReport();
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    await db.insert(reportDeliveries).values([
+      { reportId: stuck.report.id, audience: "AGENCY", channel: "EMAIL", agencyId, status: "PENDING", updatedAt: old },
+      { reportId: fresh.report.id, audience: "AGENCY", channel: "EMAIL", agencyId, status: "PENDING" },
+    ]);
+    const t = setup();
+    expect(await runJob(t, "2026-12-18")).toEqual({ status: "done", result: { expired: 1, requeued: 0 } });
+    expect(await statusOf(stuck.report.id)).toBe("DELIVERY_FAILED");
+    expect((await rowsOf(stuck.report.id))[0]).toMatchObject({ status: "DELIVERY_FAILED", lastError: "MAIL_SEND_FAILED" });
+    expect(await statusOf(fresh.report.id)).toBe("APPROVED");
+    expect(t.alerts).toEqual([expect.objectContaining({ kind: "REPORT_DELIVERY_FAILED", subjectId: stuck.report.id })]);
   });
 
   it("PDF HTML의 선택지와 시각은 한국어·한국 시간이다", () => {

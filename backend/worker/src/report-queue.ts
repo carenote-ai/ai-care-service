@@ -12,8 +12,8 @@ import {
   createDailyReportHandler,
   createReportDeliverHandler,
   mockDailyReportResponder,
-  requeueUndeliveredReports,
   runDailyReportJob,
+  runReportDeliveryJob,
   type ReportMailSender,
   type ReportPdfRenderer,
 } from "@ai-care/shared/reports";
@@ -63,7 +63,7 @@ export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConf
  * - 일일 리포트 작업 등록과 최근 7일 보충(할 일 2)
  * - 갱신 토큰 만료 전 로그인 만료 알림(할 일 6)
  * - 보존 기간 삭제(할 일 7)
- * - 전달 기록이 없는 승인 보고서의 전달 작업 재등록(#143 할 일 9)
+ * - 보고서 전달 정리: 갇힌 `PENDING` 줄 닫기와 전달 기록이 없는 승인 보고서 재등록(#143 할 일 9)
  * 워커가 여러 대여도 작업마다 `job_runs`로 하루 한 번만 돕니다. 정기 워커는 SQS로 보내는 권한이 없어 아웃박스에 행만 쓰고,
  * API의 재발송이 보고서 큐로 보냅니다(worker-queues.ts).
  * 보존 기간 삭제의 S3 삭제와 전화번호 암호화는 정기 워커 권한이 들어와야 운영에서 됩니다(#482). 그 전에는 그 단계만 실패로 남습니다.
@@ -73,6 +73,7 @@ export function startScheduledJobs(deps: {
   config: DetectionConfig;
   logger: Logger;
   env: NodeJS.ProcessEnv;
+  sendOpsAlert: SendOpsAlert;
 }): DailyJobScheduler {
   const { runtime, config, logger } = deps;
   const storage = createStorageForRetention(deps.env, logger);
@@ -81,7 +82,7 @@ export function startScheduledJobs(deps: {
     batchTime: config.report.daily_batch_time,
     logger,
     tasks: [
-      { name: JOB_NAMES.REPORT_DELIVERY_REQUEUE, run: () => requeueUndeliveredReports({ db: runtime.db, outbox: runtime.outbox, logger }) },
+      { name: JOB_NAMES.REPORT_DELIVERY_REQUEUE, run: ({ runDate }) => runReportDeliveryJob({ db: runtime.db, outbox: runtime.outbox, logger, sendOpsAlert: deps.sendOpsAlert, runDate }) },
       { name: JOB_NAMES.DAILY_REPORT, run: ({ now }) => runDailyReportJob({ db: runtime.db, outbox: runtime.outbox, config, logger, now: () => now }) },
       { name: JOB_NAMES.SESSION_EXPIRING_NOTICE, run: ({ runDate }) => runSessionExpiringNoticeJob({ db: runtime.db, outbox: runtime.outbox, config, logger, runDate }) },
       { name: JOB_NAMES.RETENTION_CLEANUP, run: ({ runDate }) => runRetentionCleanupJob({ db: runtime.db, storage, cipher, config, logger, runDate }) },

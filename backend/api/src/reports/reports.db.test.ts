@@ -815,6 +815,17 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       expect(logs).toHaveLength(config.report.resend_max_count);
     });
 
+    it("연결이 끊기거나 계정이 정지·삭제된 보호자에게는 다시 보내지 않는다", async () => {
+      for (const change of [{ status: "SUSPENDED" as const }, { deletedAt: new Date() }, null]) {
+        const t = await failedReport();
+        await db.update(reportDeliveries).set({ status: "DELIVERY_FAILED" }).where(eq(reportDeliveries.id, t.guardianRow.id));
+        const userId = t.guardianRow.guardianUserId!;
+        if (change) await db.update(users).set(change).where(eq(users.id, userId));
+        else await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, userId));
+        expect((await resend(t.report.id, t.social)).body.data).toEqual({ status: "DELIVERY_FAILED", resendCount: 1 });
+      }
+    });
+
     it("DELIVERY_FAILED가 아니면 재전송은 409다", async () => {
       const w = await setup();
       for (const status of ["PENDING_REVIEW", "APPROVED", "DELIVERED"] as const) {

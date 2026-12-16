@@ -61,4 +61,4 @@ export {
   type ReportPdfStorage,
 } from "./delivery-handler.js";
 export { renderAgencyReportHtml, type AgencyHtmlInput } from "./delivery-render.js";
-export { requeueUndeliveredReports } from "./delivery-requeue.js";
+export { runReportDeliveryJob, type ReportDeliveryJobDeps } from "./delivery-requeue.js";

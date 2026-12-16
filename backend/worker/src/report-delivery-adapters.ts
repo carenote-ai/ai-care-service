@@ -47,24 +47,32 @@ export function createReportMailSender(env: NodeJS.ProcessEnv, logger: Logger): 
 
 /**
  * HTML을 Chromium으로 PDF로 바꿉니다. 한 번 만들 때마다 브라우저를 켜고 닫아, 쉬는 동안 메모리를 쓰지 않습니다.
+ * 한 번에 하나씩만 만듭니다. 보고서 큐는 한 번에 여러 건을 받는데, 브라우저를 동시에 여러 개 켜면 정기 워커의 메모리 한도를 넘깁니다.
  * 컨테이너에서는 Chromium의 샌드박스를 쓸 수 없어 끄고, 대신 스크립트 실행과 바깥 요청을 모두 막습니다.
  */
 export function createPdfRenderer(env: NodeJS.ProcessEnv): ReportPdfRenderer {
+  const renderOnce = async (html: string): Promise<Uint8Array> => {
+    const executablePath = env.CHROMIUM_PATH?.trim();
+    if (!executablePath) throw new Error("CHROMIUM_PATH가 없어 PDF를 만들 수 없습니다");
+    const browser = await puppeteer.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+    try {
+      const page = await browser.newPage();
+      await page.setJavaScriptEnabled(false);
+      await page.setRequestInterception(true);
+      page.on("request", (request) => void (request.url().startsWith("data:") ? request.continue() : request.abort()));
+      await page.setContent(html);
+      return await page.pdf({ format: "A4", margin: { top: "15mm", bottom: "15mm", left: "12mm", right: "12mm" } });
+    } finally {
+      await browser.close();
+    }
+  };
+  let previous: Promise<unknown> = Promise.resolve();
   return {
-    async render(html) {
-      const executablePath = env.CHROMIUM_PATH?.trim();
-      if (!executablePath) throw new Error("CHROMIUM_PATH가 없어 PDF를 만들 수 없습니다");
-      const browser = await puppeteer.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
-      try {
-        const page = await browser.newPage();
-        await page.setJavaScriptEnabled(false);
-        await page.setRequestInterception(true);
-        page.on("request", (request) => void (request.url().startsWith("data:") ? request.continue() : request.abort()));
-        await page.setContent(html);
-        return await page.pdf({ format: "A4", margin: { top: "15mm", bottom: "15mm", left: "12mm", right: "12mm" } });
-      } finally {
-        await browser.close();
-      }
+    render(html) {
+      const current = previous.then(() => renderOnce(html));
+      // 앞 작업이 실패해도 다음 작업은 이어서 합니다.
+      previous = current.catch(() => undefined);
+      return current;
     },
   };
 }
