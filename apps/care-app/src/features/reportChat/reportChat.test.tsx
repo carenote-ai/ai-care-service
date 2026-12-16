@@ -1,8 +1,13 @@
 // 이슈 #689: 공통 챗봇 시트(CM-070). 떠 있는 "질문" 버튼, 화면별 범위, 상태 문구, 긴급 창.
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatAnswer } from "@ai-care/contracts";
 import { ApiError } from "../../api/index.js";
+import { INCIDENT_SCENARIOS } from "../../mocks/incidentScenarios.js";
+import { MemoryRouter } from "react-router-dom";
+import { SessionProvider } from "../../session/SessionProvider.js";
+import { ReportChatSheet } from "./ReportChatSheet.js";
 import { ROUTES } from "../../routes.js";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
 
@@ -106,6 +111,52 @@ describe("CM-070 공통 챗봇 시트", () => {
     fireEvent.change(within(dialog).getByLabelText("범위"), { target: { value: "" } });
     ask("전체에서 찾아 주세요");
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ question: "전체에서 찾아 주세요" }));
+  });
+
+  it("상세를 받기 전에 열어도 화면의 대상자가 범위가 된다(ST-050)", async () => {
+    const harness = await login("TEST-S01");
+    const spy = vi.spyOn(harness.services.api, "askReport");
+    const original = harness.services.api.getVisitLog.bind(harness.services.api);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(harness.services.api, "getVisitLog").mockImplementation(async (id: string) => {
+      await gate;
+      return original(id);
+    });
+    await act(() => router.navigate!(ROUTES.visitLog("40000000-0000-4000-8000-000000000001")));
+    await openSheet();
+    await act(async () => release());
+    await screen.findByRole("heading", { name: "공통 항목" });
+    ask();
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ recipientId: "10000000-0000-4000-8000-000000000001" })));
+  });
+
+  it("사건 기록(ST-031)에서는 그 대상자가 범위다", async () => {
+    const harness = await login();
+    const spy = vi.spyOn(harness.services.api, "askReport");
+    const incident = harness.server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true });
+    await act(() => router.navigate!(ROUTES.incident(incident.id)));
+    await openSheet();
+    ask();
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ recipientId: expect.any(String) })));
+  });
+
+  it("보고서를 범위로 알린 화면에서는 reportId만 싣는다", async () => {
+    const harness = createHarness();
+    const spy = vi.spyOn(harness.services.api, "askReport").mockResolvedValue(answer({}));
+    const reportId = "60000000-0000-4000-8000-000000000001";
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SessionProvider services={harness.services}>
+          <MemoryRouter>
+            <ReportChatSheet role="SOCIAL_WORKER" scope={{ reportId, reportDate: "2026-12-07" }} onClose={() => {}} />
+          </MemoryRouter>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("범위: 보고서 (12월 7일)")).toBeTruthy();
+    ask();
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ question: "어제 식사는 하셨나요?", reportId }));
   });
 
   it.each([

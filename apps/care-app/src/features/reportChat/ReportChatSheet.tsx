@@ -38,7 +38,9 @@ function errorText(error: unknown): string {
 export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: ChatScope; onClose: () => void }) {
   const { api } = useServices();
   const navigate = useNavigate();
-  const [choice, setChoice] = useState(() => initialChoice(scope));
+  // 사용자가 고르기 전까지는 지금 화면의 범위를 따릅니다. 화면이 상세를 받기 전에 시트를 열어도 범위가 뒤따라 정해집니다.
+  const [picked, setChoice] = useState<string | null>(null);
+  const choice = picked ?? initialChoice(scope);
   const [changing, setChanging] = useState(false);
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
