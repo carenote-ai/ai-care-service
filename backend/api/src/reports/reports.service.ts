@@ -67,7 +67,8 @@ export function createReportsService(deps: ReportsDeps) {
   const { db, outbox, logger } = deps;
   const audit = createAuditLog({ store: createAuditStore(db) });
 
-  const toListItem = (row: repo.ReportListRow): ReportListItem => ({
+  // 반환 타입을 적지 않습니다. `ReportListItem`으로 적으면 목록용 `rejection` 모양이 상세 응답의 `rejection`과 겹쳐 타입이 맞지 않습니다.
+  const toListItem = (row: repo.ReportListRow) => ({
     id: row.id,
     type: row.type,
     status: row.status,
