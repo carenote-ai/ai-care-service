@@ -36,7 +36,7 @@ function failReasonOf(result: string | null): string | null {
   return /^[A-Z0-9_]{1,40}$/.test(reason) ? reason : "UNKNOWN";
 }
 
-function resultOf(row: { result: string | null; acceptedAt: Date | null }): EmergencyCallResult {
+export function resultOf(row: { result: string | null; acceptedAt: Date | null }): EmergencyCallResult {
   if (row.acceptedAt !== null) return "ACCEPTED";
   return row.result !== null && row.result.startsWith("FAILED") ? "FAILED" : "PENDING";
 }

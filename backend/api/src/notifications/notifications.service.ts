@@ -8,7 +8,7 @@ import { assertRecipientAccess } from "../auth/assignment.js";
 
 // 알림 1건의 문구와 대상 조회 (명세 06장 2-4 `GET /notifications/{notificationId}`, F-NTF-02, 이슈 #102 할 일 5번).
 // 푸시에는 이름이 없으므로(보안 SR-17) 앱이 로그인 상태에서 이 조회로 문구를 받습니다. 받는 사람 본인의 알림만 내줍니다.
-// 이 파일은 서비스 계층입니다. 응답 형식(contracts)이 정해지면 라우트가 이 결과를 그 형식으로 골라 담습니다(허용 목록).
+// 이 파일은 서비스 계층입니다. 라우트가 이 결과에서 `NotificationContentResponse`의 칸만 골라 담습니다(허용 목록).
 
 const { incidents, notifications } = schema;
 

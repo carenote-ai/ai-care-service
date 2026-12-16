@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { IncidentClipsResponse, IncidentDetail, IncidentListItem } from "@ai-care/contracts";
+import { GuardianIncidentDetail, IncidentClipsResponse, IncidentDetail, IncidentListItem } from "@ai-care/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
@@ -28,7 +28,7 @@ const STALE_SEC = config.alert.stale_message_min * 60;
 const EXTEND_MAX = config.incident.contact_view_extend_max_count;
 const REOPEN = config.incident.reopen_window_min;
 
-const { agencies, auditLogs, devices, emergencyCalls, incidentActions, incidentClips, incidentDevices, incidentEvents, incidents, notificationEvents, notifications, recipientAssignments, recipients, reports, users } = schema;
+const { agencies, auditLogs, devices, emergencyCalls, guardians, incidentActions, incidentClips, incidentDevices, incidentEvents, incidents, notificationEvents, notifications, recipientAssignments, recipients, reports, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type IncidentInsert = typeof incidents.$inferInsert;
@@ -274,7 +274,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(await auditRows(incident.id, "INCIDENT_ADDRESS_VIEWED")).toHaveLength(0);
     });
 
-    it("없는 사건은 404, 토큰이 없으면 401, 보호자·관리자·대상자 역할은 403 AUTH_ROLE_FORBIDDEN (목록만 관리자에게 열림, #137)", async () => {
+    it("없는 사건은 404, 토큰이 없으면 401. 보호자는 목록·연장, 관리자는 상세·연장이 403 AUTH_ROLE_FORBIDDEN (목록은 관리자 #137, 상세는 보호자 #102에게 열림)", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id, s.camera.id);
       expect((await detail(randomUUID(), s.primary)).status).toBe(404);
@@ -284,10 +284,93 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         const user = await makeUser(role);
         // 관리자의 목록(`AD-060`)은 #137이 열었습니다(`admin-history.db.test.ts`). 상세와 열람 연장은 그대로 담당자만입니다.
         const list = role === "ADMIN" ? [] : [await req("GET", "/incidents", asToken(user))];
-        for (const res of [await detail(incident.id, user), ...list, await extend(incident.id, user)]) {
+        const details = role === "ADMIN" ? [await detail(incident.id, user)] : [];
+        for (const res of [...details, ...list, await extend(incident.id, user)]) {
           expect(res.status, `${role} ${res.raw}`).toBe(403);
           expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
         }
+      }
+    });
+  });
+
+  // ── 보호자용 사건 공유 (GD-020, #102) ─────────────────────────────────
+  describe("보호자용 사건 상세", () => {
+    async function withGuardian(options: { alert?: boolean; overrides?: Partial<IncidentInsert> } = {}) {
+      const s = await setup();
+      if (options.alert === false) {
+        await db.update(recipients).set({ isGuardianAlertEnabled: false }).where(eq(recipients.id, s.recipient.id));
+      }
+      const guardian = await makeUser("GUARDIAN");
+      await db.insert(guardians).values({ recipientId: s.recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST", ...options.overrides });
+      return { ...s, guardian, incident };
+    }
+
+    const emergencyCallOf = (incidentId: string, trigger: "NO_RESPONSE" | "MANUAL", values: { acceptedAt?: Date; result?: string } = {}) =>
+      db.insert(emergencyCalls).values({ incidentId, trigger, payloadEnc: "test-only", ...values });
+
+    it("점수·감지 근거·주소·전화번호·카메라·좌표·담당자 이름이 응답에 없다", async () => {
+      const w = await withGuardian();
+      await makeNotification(w.incident.id, w.primary.id);
+      const res = await detail(w.incident.id, w.guardian);
+      expect(res.status, res.raw).toBe(200);
+      expect(Object.keys(res.body.data).sort()).toEqual(
+        ["detectedAt", "emergencyCall", "id", "isClosed", "isFalseAlarm", "isNoResponse", "isTest", "recipient", "staff", "status", "type"].sort(),
+      );
+      expect(Object.keys(res.body.data.recipient).sort()).toEqual(["id", "name"]);
+      expect(GuardianIncidentDetail.safeParse(res.body.data).success).toBe(true);
+      for (const secret of [ADDRESS_PLAIN, PHONE_PLAIN, HEALTH_PLAIN, LIVING_PLAIN, "hipDropSpeed", w.primary.name]) {
+        expect(res.raw).not.toContain(secret);
+      }
+      expect(res.body.data.staff).toEqual({ isNotified: true, isAcknowledged: false, action: null });
+      expect(res.body.data).toMatchObject({ isNoResponse: false, emergencyCall: null, isClosed: false, isFalseAlarm: false });
+    });
+
+    it("담당자가 알림을 열면 확인한 것으로, 조치하면 조치 결과와 종료로 보인다", async () => {
+      const w = await withGuardian();
+      const notification = await makeNotification(w.incident.id, w.primary.id);
+      await db.update(notifications).set({ status: "READ" }).where(eq(notifications.id, notification.id));
+      expect((await detail(w.incident.id, w.guardian)).body.data.staff).toMatchObject({ isAcknowledged: true, action: null });
+
+      await closeBy(w.incident.id, w.primary.id, "FALSE_ALARM", 1);
+      const closed = (await detail(w.incident.id, w.guardian)).body.data;
+      expect(closed.staff.action.actionType).toBe("FALSE_ALARM");
+      expect(closed).toMatchObject({ isClosed: true, isFalseAlarm: true });
+    });
+
+    it("1·2차 무응답으로 119에 넘어간 사건은 접수 결과가 들어 있다", async () => {
+      const w = await withGuardian({ overrides: { status: "ESCALATED_119", currentStep: 2 } });
+      await emergencyCallOf(w.incident.id, "NO_RESPONSE");
+      expect((await detail(w.incident.id, w.guardian)).body.data).toMatchObject({ isNoResponse: true, emergencyCall: { result: "PENDING" } });
+
+      await db.update(emergencyCalls).set({ result: "FAILED:TIMEOUT" }).where(eq(emergencyCalls.incidentId, w.incident.id));
+      expect((await detail(w.incident.id, w.guardian)).body.data.emergencyCall).toEqual({ result: "FAILED" });
+
+      await db.update(emergencyCalls).set({ result: null, acceptedAt: new Date() }).where(eq(emergencyCalls.incidentId, w.incident.id));
+      expect((await detail(w.incident.id, w.guardian)).body.data.emergencyCall).toEqual({ result: "ACCEPTED" });
+    });
+
+    it("담당자가 119를 직접 신고하면 무응답으로 보이지 않는다", async () => {
+      const w = await withGuardian();
+      await closeBy(w.incident.id, w.primary.id, "CALL_119", 1);
+      await emergencyCallOf(w.incident.id, "MANUAL", { acceptedAt: new Date() });
+      expect((await detail(w.incident.id, w.guardian)).body.data).toMatchObject({ isNoResponse: false, emergencyCall: { result: "ACCEPTED" }, isFalseAlarm: false });
+    });
+
+    it("공유 알림이 꺼진 대상자, 연결되지 않은 보호자, 해제된 보호자는 403이다", async () => {
+      const off = await withGuardian({ alert: false });
+      const on = await withGuardian();
+      const unlinked = await withGuardian();
+      await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, unlinked.guardian.id));
+      for (const [incidentId, user] of [
+        [off.incident.id, off.guardian],
+        [on.incident.id, off.guardian],
+        [unlinked.incident.id, unlinked.guardian],
+      ] as const) {
+        const res = await detail(incidentId, user);
+        expect(res.status, res.raw).toBe(403);
+        expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+        expect(res.raw).not.toContain("가상대상자");
       }
     });
   });
