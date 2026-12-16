@@ -737,7 +737,8 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
         expect(res.raw).not.toContain(field);
       }
       expect(await auditsOf(report.id, "ADMIN_REPORT_VIEWED")).toHaveLength(1);
-      expect((await request("GET", "/reports", w.admin)).status).toBe(200);
+      expect((await request("GET", `/reports?recipientId=${w.recipient.id}`, w.admin)).status).toBe(200);
+      expect(await auditsOf(report.id, "ADMIN_REPORT_VIEWED")).toHaveLength(2);
     });
 
     it("생성 중인 보고서는 줄에서 빠지고 건수로만 오며 상태는 여러 개를 고를 수 있다", async () => {

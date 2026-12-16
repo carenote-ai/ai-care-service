@@ -35,7 +35,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
         preHandler: guard({ roles: LIST_ROLES }),
       },
       async (request) => {
-        const { items, nextCursor, generatingCount } = await service.list(requireAuthUser(request), request.query);
+        const { items, nextCursor, generatingCount } = await service.list(requireAuthUser(request), request.query, request.traceId);
         return { data: items, meta: { nextCursor, generatingCount, traceId: request.traceId } };
       },
     );

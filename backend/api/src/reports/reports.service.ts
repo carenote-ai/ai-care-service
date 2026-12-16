@@ -176,7 +176,7 @@ export function createReportsService(deps: ReportsDeps) {
 
   return {
     /** `GET /reports` — 담당자는 배정된 대상자, 관리자는 (기관이 있으면 그 기관의) 보고서. 이상 소견 → 만든 시각 최신 순. */
-    async list(actor: ReportActor, query: ReportListQuery): Promise<{ items: ReportListItem[]; nextCursor: string | null; generatingCount: number }> {
+    async list(actor: ReportActor, query: ReportListQuery, traceId: string): Promise<{ items: ReportListItem[]; nextCursor: string | null; generatingCount: number }> {
       const payload = query.cursor ? decodeCursor(query.cursor, CursorPayload) : null;
       const scope = {
         assignedUserId: actor.role === "ADMIN" ? null : actor.userId,
@@ -196,6 +196,19 @@ export function createReportsService(deps: ReportsDeps) {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const nextCursor = rows.length > query.limit && last ? encodeCursor({ a: last.hasAnomaly, c: last.createdAtText, i: last.id }) : null;
+      // 관리자의 목록 열람도 남깁니다(F-OPS-05 "보고서"). 남기지 못하면 응답하지 않습니다.
+      if (actor.role === "ADMIN") {
+        await audit.recordMany(
+          (page.length > 0 ? page.map((row) => row.id) : [null]).map((targetId) => ({
+            action: "ADMIN_REPORT_VIEWED" as const,
+            actor: { type: "USER" as const, id: actor.userId },
+            targetId,
+            result: "SUCCESS" as const,
+            detail: { via: "LIST" },
+            traceId,
+          })),
+        );
+      }
       return { items: page.map(toListItem), nextCursor, generatingCount: await repo.countGenerating(db, scope) };
     },
 
