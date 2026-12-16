@@ -69,9 +69,11 @@ function scrollToField(name: string | undefined) {
   el?.scrollIntoView?.({ block: "start", behavior: "smooth" });
 }
 
-/** 추출 결과의 표시 한 칸: 필수인데 원문에 없음, 또는 확정할 수 없어 "확인 필요"(근거 문장) */
+/** 추출 결과의 표시 한 칸: 필수인데 비었음(원문에 없었는지 구분), 또는 확정할 수 없어 "확인 필요"(근거 문장) */
 export interface FieldFlag {
   isMissing: boolean;
+  /** 비어 있는 까닭이 원문에 없어서인지(`review.missing`). 아니면 사용자가 지웠거나 새로 필수가 된 칸입니다. */
+  isFromSource: boolean;
   evidence: string | null;
 }
 
@@ -91,7 +93,7 @@ const flagClass = (flag: FieldFlag | undefined) => (flag?.isMissing ? "cn-q revi
 
 /** 이름 줄의 "원문에 없음"·"확인 필요" 표시 */
 function FlagMark({ flag }: { flag: FieldFlag | undefined }) {
-  if (flag?.isMissing) return <span className="cn-q-flag">원문에 없음</span>;
+  if (flag?.isMissing) return <span className="cn-q-flag">{flag.isFromSource ? "원문에 없음" : "비어 있음"}</span>;
   return flag?.evidence != null ? <span className="cn-q-flag unsure">확인 필요</span> : null;
 }
 
@@ -153,15 +155,16 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
   const blocking = new Set<string>();
   if (review) {
     const values = requestFieldsOf(schema, draft);
+    // 서버 확인 완료와 같은 필수 규칙만 씁니다. `review.missing`은 표시에만 씁니다.
     for (const name of requiredMissing(values as ExtractedVisitLogFields)) blocking.add(name);
-    for (const name of review.missing) if (name in values && (values[name] === null || values[name] === "")) blocking.add(name);
   }
-  const flagOf = (name: string): FieldFlag | undefined => (review ? { isMissing: blocking.has(name), evidence: review.evidence.get(name) ?? null } : undefined);
+  const flagOf = (name: string): FieldFlag | undefined => (review ? { isMissing: blocking.has(name), isFromSource: review.missing.has(name), evidence: review.evidence.get(name) ?? null } : undefined);
   /** 여러 칸이 한 줄인 자리(시작·종료, 체온·혈압)는 그중 하나라도 걸리면 표시합니다. */
   const flagOfAll = (names: readonly string[]): FieldFlag | undefined => {
     if (!review) return undefined;
     const evidence = names.flatMap((n) => review.evidence.get(n) ?? []);
-    return { isMissing: names.some((n) => blocking.has(n)), evidence: evidence.length > 0 ? evidence.join(" / ") : null };
+    const missing = names.filter((n) => blocking.has(n));
+    return { isMissing: missing.length > 0, isFromSource: missing.some((n) => review.missing.has(n)), evidence: evidence.length > 0 ? evidence.join(" / ") : null };
   };
 
   const errors = problemsByField(problems);
@@ -267,7 +270,10 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
     setConfirming(true);
     try {
       // 확인 전 기록은 일자도 고칠 수 있어, 수정 본문에서 빠지는 `visitDate`를 더해 보냅니다.
-      await update.mutateAsync({ ...updateBodyOf(schema, draft), visitDate: draft.visitDate } as VisitLogUpdateRequest);
+      // 고친 값이 없으면 저장을 건너뜁니다. 수정 API는 그 날짜 리포트가 승인되면 409라, 확정만 할 기록까지 막히지 않게 합니다.
+      const bodyOf = (values: VisitLogDraft) => ({ ...updateBodyOf(schema, values), visitDate: values.visitDate });
+      const body = bodyOf(draft);
+      if (JSON.stringify(body) !== JSON.stringify(bodyOf(draftFromDetail(schema, editing!)))) await update.mutateAsync(body as VisitLogUpdateRequest);
       const result = await review!.confirm(resolution);
       onSaved(result, result.duplicateResolution);
     } catch (error) {

@@ -1,6 +1,6 @@
 // 문서 API mock(#157, 이슈 #152 중간발표 범위). 응답 형식은 `packages/contracts`의 문서 응답 그대로입니다.
 // 올린 파일 이름으로 장면을 고릅니다: `scan`=글자 없음(400), `fail`=추출 실패, `slow`=첫 확인은 아직 읽는 중,
-// `partial`=누락·확인 필요 항목이 있고 필수 항목이 비어 있음, `mismatch`=문서 속 대상자 번호가 다름. 그 밖에는 정상 기록(`eval/source/N01.txt` 모양).
+// `partial`=누락·확인 필요 항목이 있고 필수 항목이 비어 있음, `missed`=전화 미수신(건강 등이 원문에 없지만 필수 아님), `mismatch`=문서 속 대상자 번호가 다름. 그 밖에는 정상 기록(`eval/source/N01.txt` 모양).
 import type { DocumentDetailResponse, DuplicateResolution, ErrorCode, ExtractedVisitLogFields } from "@ai-care/contracts";
 import { requiredMissing } from "../features/documents/view.js";
 import type { MockVisitLog, MockVisitLogs } from "./visitLogs.js";
@@ -22,7 +22,7 @@ interface MockDocument {
   /** 추출이 끝나기 전에는 `null` */
   visitLogId: string | null;
   uploaderId: string;
-  scenario: "normal" | "fail" | "slow" | "partial" | "mismatch";
+  scenario: "normal" | "fail" | "slow" | "partial" | "missed" | "mismatch";
   status: DocumentDetailResponse["status"];
   recipientId: string;
 }
@@ -70,6 +70,25 @@ function fieldsFor(scenario: MockDocument["scenario"]): ExtractedVisitLogFields 
     voiceAbnormality: null,
   };
   if (scenario === "partial") return { ...normal, endTime: null, health: null };
+  if (scenario === "missed") {
+    return {
+      ...normal,
+      serviceType: "PHONE",
+      health: null,
+      mealStatus: null,
+      mealCount: null,
+      medication: null,
+      emotion: null,
+      temperatureC: null,
+      systolicBp: null,
+      diastolicBp: null,
+      fallRiskEnv: null,
+      fireHeating: null,
+      cameraStatus: null,
+      callResult: "MISSED",
+      missedCallCount: 2,
+    };
+  }
   return normal;
 }
 
@@ -103,7 +122,7 @@ export function createMockDocuments(deps: MockDocumentDeps) {
       visitLogId: doc.visitLogId,
       fields,
       review: {
-        missing: partial ? ["endTime", "health"] : [],
+        missing: partial ? ["endTime", "health"] : doc.scenario === "missed" ? ["health", "mealStatus", "medication", "emotion"] : [],
         ambiguous: partial ? [{ field: "mealStatus", evidence: "대충 드신 듯 / 언제 드셨는지는 알 수 없음" }] : [],
         isRecipientCodeMismatch: doc.scenario === "mismatch",
       },
@@ -138,7 +157,9 @@ export function createMockDocuments(deps: MockDocumentDeps) {
         ? "slow"
         : lower.includes("partial")
           ? "partial"
-          : lower.includes("mismatch")
+          : lower.includes("missed")
+            ? "missed"
+            : lower.includes("mismatch")
             ? "mismatch"
             : "normal";
     const doc: MockDocument = {

@@ -213,4 +213,23 @@ describe("CW-031 추출 결과 확인", () => {
     expect(await screen.findByRole("heading", { name: "추출 결과 확인" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "확인 완료" })).toBeTruthy();
   });
+
+  it("전화 미수신 기록은 원문에 없던 건강·식사·복약·정서가 비어 있어도 확인 완료할 수 있다", async () => {
+    const view = await openReview("missed.pdf");
+    const button = (await screen.findByRole("button", { name: "확인 완료" })) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(screen.queryByText("원문에 없음")).toBeNull();
+    expect(screen.getByText("누락 0개, 확인 필요 0개")).toBeTruthy();
+    fireEvent.click(button);
+    expect(await screen.findByText("확정했습니다.")).toBeTruthy();
+    // 고친 값이 없으면 저장(PATCH) 없이 확정만 합니다.
+    expect(view.harness.server.requests.filter((r) => r.method === "PATCH")).toHaveLength(0);
+  });
+
+  it("원문에 있던 값을 지운 칸은 '원문에 없음'이 아니라 '비어 있음'으로 표시한다", async () => {
+    await openReview("D01.pdf");
+    fireEvent.change(await screen.findByLabelText("종료 시각"), { target: { value: "" } });
+    expect(within(document.querySelector('[data-field="startTime"]') as HTMLElement).getByText("비어 있음")).toBeTruthy();
+    expect(screen.queryByText("원문에 없음")).toBeNull();
+  });
 });

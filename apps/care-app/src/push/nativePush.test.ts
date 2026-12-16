@@ -60,3 +60,22 @@ describe("createNativePushSource.onNotificationTap (알림을 눌러 들어옴)"
     expect(taps).toEqual([]);
   });
 });
+
+describe("createNativePushSource.onNotificationTap (문서 추출 알림, 이슈 157)", () => {
+  const VISIT_LOG = "40000000-0000-4000-8000-000000000001";
+
+  it("`visitLogId`가 있으면 넘기고, 없으면 `null`로 넘기고, UUID가 아니면 버린다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    const tap = (extra: object) => f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", ...extra } } });
+    tap({ visitLogId: VISIT_LOG });
+    tap({});
+    tap({ visitLogId: "x" });
+    expect(taps).toEqual([
+      { notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: VISIT_LOG },
+      { notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: null },
+    ]);
+  });
+});
