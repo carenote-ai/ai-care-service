@@ -12,6 +12,14 @@ export {
   type ModeKeepIncident,
 } from "./incident-mode.js";
 export {
+  createDbModeConditions,
+  findActiveRecipientDevices,
+  publishDeviceCommand,
+  stopIncidentModeIfDone,
+  type IncidentModeStopDeps,
+  type IncidentModeStopResult,
+} from "./incident-mode-stop.js";
+export {
   advanceDeviceRecheckSeq,
   countRecheckRejection,
   endRecheckJudgment,

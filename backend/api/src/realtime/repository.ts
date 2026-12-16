@@ -74,25 +74,6 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
   return row ?? null;
 }
 
-/** 사건 행을 잠그고 읽습니다(잠금 순서: 대상자 → 사건 행 → 날짜. 이 함수는 사건 행만 잡습니다). */
-export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<IncidentModeRow | null> {
-  const [row] = await tx
-    .select({
-      id: incidents.id,
-      recipientId: incidents.recipientId,
-      status: incidents.status,
-      recheckRequestId: incidents.recheckRequestId,
-      recheckLastSeq: incidents.recheckLastSeq,
-      recheckResult: incidents.recheckResult,
-      configVersion: incidents.configVersion,
-    })
-    .from(incidents)
-    .where(eq(incidents.id, incidentId))
-    .limit(1)
-    .for("update");
-  return row ?? null;
-}
-
 /** 사건 모드를 유지할 수 있는 사건 후보: 아직 안 끝난 사건과 `closedSince` 뒤에 끝난 사건. 최근 것부터. */
 export async function findModeCandidates(db: DbExecutor, recipientId: string, closedSince: Date) {
   return db
@@ -143,16 +124,6 @@ export async function recordRecheckSeq(db: DbExecutor, incidentId: string, reque
     .where(and(eq(incidents.id, incidentId), eq(incidents.recheckRequestId, requestId)))
     .returning({ id: incidents.id });
   return rows.length > 0;
-}
-
-/** 이 사건의 사건 모드 이력 중 가장 나중 것 */
-export async function lastModeEventKind(tx: DbExecutor, incidentId: string): Promise<"MODE_STARTED" | "MODE_STOPPED" | null> {
-  const result = await tx.execute<{ kind: "MODE_STARTED" | "MODE_STOPPED" }>(sql`
-    SELECT kind FROM incident_events
-    WHERE incident_id = ${incidentId} AND kind IN ('MODE_STARTED', 'MODE_STOPPED')
-    ORDER BY occurred_at DESC, created_at DESC, id DESC
-    LIMIT 1`);
-  return result.rows[0]?.kind ?? null;
 }
 
 export async function dbNow(db: DbExecutor): Promise<Date> {

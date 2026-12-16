@@ -6,8 +6,8 @@ import { z } from "zod";
 
 export const REALTIME_CHANNEL = "realtime:bus";
 
-/** 서버 → 감지 기기 지시 중 이 이슈가 보내는 것 */
-export const DeviceCommandType = z.enum(["INCIDENT_MODE_START", "INCIDENT_MODE_STOP", "RECHECK_REQUEST"]);
+/** 서버 → 감지 기기 지시 중 서버 사이 전달 채널로 보내는 것. `STREAM_STOP`은 사건 종료 후처리(#134)가 보냅니다. */
+export const DeviceCommandType = z.enum(["INCIDENT_MODE_START", "INCIDENT_MODE_STOP", "RECHECK_REQUEST", "STREAM_STOP"]);
 export type DeviceCommandType = z.infer<typeof DeviceCommandType>;
 
 export const RealtimeBusMessage = z.discriminatedUnion("kind", [
