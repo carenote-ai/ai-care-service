@@ -248,7 +248,7 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
     const recipientId = await newRecipient([writer.id]);
     const draft = await newLog(recipientId, writer.id, { status: "DRAFT", source: "PDF", visitDate: "2026-03-01", confirmedAt: null });
     const failed = await newDocument(recipientId, writer.id, { status: "FAILED", failReason: "글자를 읽지 못했습니다.", createdAt: new Date("2026-03-01T01:00:00Z") });
-    const uploaded = await newDocument(recipientId, otherWriter.id, { createdAt: new Date("2026-03-02T01:00:00Z") });
+    const uploaded = await newDocument(recipientId, writer.id, { createdAt: new Date("2026-03-02T01:00:00Z") });
     const extracting = await newDocument(recipientId, writer.id, { status: "EXTRACTING", createdAt: new Date("2026-03-03T01:00:00Z") });
     await newDocument(recipientId, writer.id, { status: "EXTRACTED" });
     await newDocument(recipientId, writer.id, { status: "FAILED", originalDeletedAt: new Date() });
@@ -272,6 +272,23 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
     expect(keysOf((await get(`${base}&status=DRAFT`, writer.token)).body)).toEqual([]);
     expect(keysOf((await get(`${base}&from=2026-03-11&to=2026-03-11`, writer.token)).body)).toEqual([document]);
     expect(keysOf((await get(`${base}&to=2026-03-10`, writer.token)).body)).toEqual([]);
+  });
+
+  it("문서 줄은 생활지원사에게 자신이 올린 것만, 사회복지사에게 배정 대상자의 것이 모두 보인다(#152)", async () => {
+    const recipientId = await newRecipient([writer.id, otherWriter.id, social.id]);
+    const mine = await newDocument(recipientId, writer.id, { createdAt: new Date("2026-03-20T01:00:00Z") });
+    const theirs = await newDocument(recipientId, otherWriter.id, { createdAt: new Date("2026-03-21T01:00:00Z") });
+    const url = `/visit-logs?recipientId=${recipientId}`;
+    expect(keysOf((await get(url, writer.token)).body)).toEqual([mine]);
+    expect(keysOf((await get(url, social.token)).body)).toEqual([theirs, mine]);
+  });
+
+  it("관리자 목록에는 문서 줄이 없다(#152)", async () => {
+    const recipientId = await newRecipient([writer.id]);
+    await newDocument(recipientId, writer.id);
+    const list = await get(`/visit-logs?recipientId=${recipientId}`, admin.token);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toEqual([]);
   });
 
   it.each([1, 2, 3, 4])("문서와 기록이 섞여도 limit=%i 커서가 겹치거나 빠뜨리지 않는다(#152)", async (limit) => {

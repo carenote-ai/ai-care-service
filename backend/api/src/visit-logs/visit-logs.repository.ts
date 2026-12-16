@@ -178,6 +178,8 @@ export async function listVisitLogs(db: DbExecutor, filter: VisitLogListFilter):
 export interface DocumentListFilter {
   /** `VisitLogListFilter.assignedTo`와 같습니다. */
   assignedTo?: string | undefined;
+  /** 이 사용자가 올린 문서만 읽습니다(생활지원사). */
+  uploadedBy?: string | undefined;
   recipientId?: string | undefined;
   /** 올린 날(한국 날짜) 기준. 문서에는 방문일이 없습니다. */
   from?: string | undefined;
@@ -197,6 +199,7 @@ export async function listPendingDocuments(db: DbExecutor, filter: DocumentListF
       sql`EXISTS (SELECT 1 FROM ${recipientAssignments} WHERE ${recipientAssignments.recipientId} = ${documents.recipientId} AND ${recipientAssignments.userId} = ${filter.assignedTo})`,
     );
   }
+  if (filter.uploadedBy !== undefined) conditions.push(eq(documents.uploadedBy, filter.uploadedBy));
   if (filter.recipientId) conditions.push(eq(documents.recipientId, filter.recipientId));
   const uploadedOn = sql`(${documents.createdAt} AT TIME ZONE 'Asia/Seoul')::date`;
   if (filter.from) conditions.push(sql`${uploadedOn} >= ${filter.from}::date`);

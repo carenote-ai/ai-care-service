@@ -224,6 +224,7 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
      * 취소됨은 `status=CANCELLED`로만 나옵니다. 관리자 조회는 감사 로그(`ADMIN_VISIT_LOG_VIEWED`)에 대상자마다 한 줄 남기고, 남기지 못하면 응답하지 않습니다.
      * 읽는 중·추출 실패 문서(`DOCUMENT`)는 맨 위에 올린 시각 최신순으로 옵니다. 문서는 기록 상태가 없어 `status`로 거르면 빠지고,
      * `source=FORM`이면 빠지며, 기간은 올린 날로 잽니다.
+     * 문서 줄은 문서 조회(`GET /documents/{documentId}`) 권한을 따라 생활지원사는 자신이 올린 것만, 사회복지사는 배정 대상자의 것을 보고, 관리자에게는 주지 않습니다.
      */
     async list(actor: VisitLogActor, query: VisitLogListQuery, traceId: string): Promise<{ items: VisitLogListItem[]; nextCursor: string | null }> {
       const payload = query.cursor ? decodeCursor(query.cursor, ListCursorPayload) : null;
@@ -231,11 +232,12 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
       const documentCursor = payload && "k" in payload ? payload : null;
       const recordCursor = payload && !("k" in payload) ? payload : null;
 
-      const hasDocumentRows = !recordCursor && !query.status && query.source !== "FORM";
+      const hasDocumentRows = actor.role !== "ADMIN" && !recordCursor && !query.status && query.source !== "FORM";
       // 한 건을 더 읽어 다음 쪽이 있는지 봅니다(아래 기록도 같습니다).
       const documentRows = hasDocumentRows
         ? await repo.listPendingDocuments(db, {
             assignedTo,
+            uploadedBy: actor.role === "CARE_WORKER" ? actor.userId : undefined,
             recipientId: query.recipientId,
             from: query.from,
             to: query.to,
@@ -272,7 +274,7 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
       }
       if (actor.role === "ADMIN") {
         const counts = new Map<string, number>();
-        for (const row of [...documentPage, ...page]) counts.set(row.recipientId, (counts.get(row.recipientId) ?? 0) + 1);
+        for (const row of page) counts.set(row.recipientId, (counts.get(row.recipientId) ?? 0) + 1);
         const targets: Array<string | null> = counts.size > 0 ? [...counts.keys()] : [query.recipientId ?? null];
         await auditOf(db).recordMany(
           targets.map((recipientId) => ({
