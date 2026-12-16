@@ -48,7 +48,7 @@ class WsMessagesTest {
 
     @Test
     fun `SKELETON_FRAME은 계약의 필드를 싣는다`() {
-        val frame = OutgoingFrame(INCIDENT_ID, DEVICE_ID, Posture.LYING, List(33) { Landmark(0.2f, 1.5f, 0.9f) }, REQUEST_ID, 3)
+        val frame = OutgoingFrame(INCIDENT_ID, DEVICE_ID, Posture.LYING, List(33) { Landmark(0.2f, 1.5f, -0.4f, 0.9f) }, REQUEST_ID, 3)
         val root = JSONObject(WsMessages.skeletonFrame(frame, NOW))
         assertEquals("SKELETON_FRAME", root.getString("type"))
         val payload = root.getJSONObject("payload")
@@ -61,6 +61,9 @@ class WsMessagesTest {
         assertEquals(33, lm.length())
         // 좌표는 0~1로 자릅니다.
         assertEquals(1.0, lm.getJSONArray(0).getDouble(1), 0.0)
+        // 실시간 좌표는 `[x, y, 신뢰도]` 그대로이고 z를 싣지 않습니다(명세 6장 3-1).
+        assertEquals(3, lm.getJSONArray(0).length())
+        assertEquals(0.9, lm.getJSONArray(0).getDouble(2), 1e-6)
     }
 
     @Test

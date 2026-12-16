@@ -111,7 +111,7 @@ class PostureTest {
 
     @Test
     fun `관절 수가 맞지 않거나 영상 크기를 모르면 재지 않는다`() {
-        assertNull(BodyMeasure.of(PoseFrame(listOf(Landmark(0.5f, 0.5f, 1f)), 1280, 720, 0), 0.5))
+        assertNull(BodyMeasure.of(PoseFrame(listOf(Landmark(0.5f, 0.5f, 0f, 1f)), 1280, 720, 0), 0.5))
         assertNull(BodyMeasure.of(frame(Doll.STANDING).copy(imageHeight = 0), 0.5))
     }
 

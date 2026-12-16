@@ -321,7 +321,7 @@ class FallJudgeTest {
         val first = clip.getJSONArray("frames").getJSONObject(0)
         assertEquals("UNKNOWN", first.getString("posture"))
         assertEquals(PoseJoint.entries.size, first.getJSONArray("lm").length())
-        assertEquals(0.0, first.getJSONArray("lm").getJSONArray(0).getDouble(2), 0.0)
+        assertEquals("[0,0,0,0]", first.getJSONArray("lm").getJSONArray(0).toString())
         assertTrue(clip.getJSONArray("frames").length() >= clip.getDouble("fps") * 10 / 2)
     }
 
