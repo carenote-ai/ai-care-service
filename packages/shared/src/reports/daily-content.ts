@@ -7,7 +7,7 @@ import { detectAnomalies, type AnomalyIncident, type AnomalyVisitLog, type Detec
 // 일일 리포트 본문 `reports.content` 만들기 (명세 06장 8-1, 04 F-RPT-01 보고서 구성). 코드가 채우는 부분과 AI가 채우는 부분을 나눕니다.
 // 활동 요약(구성 3)은 자세별 시간만, 머리말(구성 0) "어디서"는 사람이 보인 카메라의 위치 목록만 `activity_batches`로 채웁니다(#380).
 // 카메라별 활동 시간·가동률(`byCamera`), 시간대별 활동량(`hourly`), 평소 대비(`baseline`)는 비워 둡니다.
-// 종합 상태의 `activity`는 값 목록이 명세에 없어 `NO_RECORD`로 둡니다. 보호자용(`guardian`)은 #140이 채웁니다.
+// 종합 상태의 `activity`는 값 목록이 명세에 없어 `NO_RECORD`로 둡니다. 보호자용(`guardian`)은 따로 생성한 문장으로 `generateDailyReport`가 채웁니다(#115).
 
 export interface DailyVisitLog extends AnomalyVisitLog {
   serviceType: string | null;
@@ -180,9 +180,9 @@ export function serviceNameOf(serviceType: string | null): string {
   return (serviceType && SERVICE_NAMES[serviceType]) || DEFAULT_SERVICE_NAME;
 }
 
-/** AI가 쓴 문장의 근거(basis)가 입력에 있는 ID인지 봅니다. 없는 ID가 하나라도 있으면 그 문장만 버립니다(부록 B 248번). */
+/** AI가 쓴 문장의 근거(basis)가 입력에 있는 ID인지 봅니다. 근거가 비었거나 없는 ID가 하나라도 있으면 그 문장만 버립니다(부록 B 248번, 생성 규칙 2). */
 function hasValidBasis(basis: readonly string[], allowed: ReadonlySet<string>): boolean {
-  return basis.every((id) => allowed.has(id));
+  return basis.length > 0 && basis.every((id) => allowed.has(id));
 }
 
 export interface BuildResult {

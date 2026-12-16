@@ -19,7 +19,7 @@ import { createLlmForWorker, createReportHandlers, startReportConsumer, startRep
 const logger = createLogger({ service: "test", write: () => undefined });
 const config = loadConfig();
 const runtime = { db: {} as OutboxRuntime["db"], sqs: {} as OutboxRuntime["sqs"] };
-const deps = { runtime, storage: createMemoryDocumentStorage(), llm: null, logger };
+const deps = { runtime, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, logger };
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
 describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
@@ -103,7 +103,7 @@ describe("보고서 소비자를 켜지 못해도 긴급 큐 소비자는 돈다
     polled.clear();
     // main.ts와 같은 순서: 긴급 큐 소비자를 먼저 켜고, 보고서 소비자를 켭니다.
     const emergency = startQueueConsumer({ queue: "EMERGENCY", db: runtime.db, sqs, logger, handler: createHandlerRegistry({}) });
-    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, llm: null, logger: warnLogger });
+    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, llm: null, generateRetryCount: config.report.generate_retry_count, logger: warnLogger });
     await new Promise((resolve) => setTimeout(resolve, 40));
     await emergency.stop({ timeoutMs: 500 });
     await report?.stop({ timeoutMs: 500 });

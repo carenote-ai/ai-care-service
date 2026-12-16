@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
-import { activityBatches, devices, emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
+import { activityBatches, devices, emergencyCalls, guardians, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createFailingLlm, createMockLlm, createOpenAiLlm, LITELLM_MODEL_HEADER, type LlmClient, type LlmRequest } from "../documents/llm.js";
 import { createLogger } from "../logger.js";
@@ -15,6 +15,7 @@ import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-
 import { createDailyReportHandler } from "./daily-handler.js";
 import { enqueueDailyReport } from "./enqueue.js";
 import { mockDailyReportResponder } from "./mock-daily.js";
+import { DAILY_REPORT_PROMPT_VERSION, GUARDIAN_FALLBACK_TEXT, GUARDIAN_REPORT_SYSTEM_PROMPT } from "./prompt.js";
 
 // 이슈 #116 중간발표 완료 조건: 같은 날짜 두 번 → 보고서 1건, `DRAFT` 제외, `NO_RECORD`, LLM 실패 경로, LLM 요청에 등록 이름 없음. 시험마다 임시 DB를 만듭니다.
 
@@ -75,7 +76,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
   }
 
   async function run(recipientId: string, llm: LlmClient | null, date = DATE) {
-    const handler = createDailyReportHandler({ db, llm, logger });
+    const handler = createDailyReportHandler({ db, llm, generateRetryCount: loadConfig().report.generate_retry_count, logger });
     const message = createEnvelope({
       type: "REPORT_GENERATE",
       idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, date, 1),
@@ -94,7 +95,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(await run(recipientId, mock())).toBe("PROCESSED");
     expect(await run(recipientId, mock())).toBe("DUPLICATE");
     // 다른 판 번호·다른 키로 다시 들어와도 같은 날짜는 만들지 않는다.
-    const handler = createDailyReportHandler({ db, llm: mock(), logger });
+    const handler = createDailyReportHandler({ db, llm: mock(), generateRetryCount: loadConfig().report.generate_retry_count, logger });
     const again = createEnvelope({
       type: "REPORT_GENERATE",
       idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, DATE, 2),
@@ -107,7 +108,9 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(rows).toHaveLength(1);
     const report = rows[0]!;
     expect(report).toMatchObject({ type: "DAILY", reportDate: DATE, status: "PENDING_REVIEW", revision: 1, aiStatus: "OK", modelName: "mock", hasAnomaly: false, isTest: true });
-    expect(report.promptVersion).toBeTruthy();
+    expect(report.promptVersion).toBe(DAILY_REPORT_PROMPT_VERSION);
+    expect(report.generationMs).toBeGreaterThanOrEqual(0);
+    expect((report.content as { guardian: { summaryLine: string } }).guardian.summaryLine).toContain("안부확인 1회");
     const content = report.content as { summaryLine: { source: string }; visitLogs: Array<{ visitLogId: string; serviceName: string; durationMin: number; workSummary: { source: string } }>; overallStatus: Record<string, unknown> };
     expect(content.summaryLine.source).toBe("AI");
     expect(content.visitLogs).toMatchObject([{ visitLogId: log.id, serviceName: "안전지원-안부확인-방문 안부확인", durationMin: 30, workSummary: { source: "AI" } }]);
@@ -127,7 +130,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     expect(sent.map((entry) => entry.queue)).toEqual(["REPORT", "REPORT"]);
     for (const { body } of sent) {
-      const handler = createDailyReportHandler({ db, llm: mock(), logger });
+      const handler = createDailyReportHandler({ db, llm: mock(), generateRetryCount: loadConfig().report.generate_retry_count, logger });
       await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
     }
     expect(await reportsOf(recipientId)).toHaveLength(1);
@@ -250,6 +253,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
       expect(report!.anomalyReasons).toMatchObject([{ code: "AI_GENERATION_FAILED" }]);
       const content = report!.content as { summaryLine: { source: string }; visitLogs: Array<{ workSummary: { text: string; source: string } }>; overallStatus: Record<string, unknown> };
       expect(content.summaryLine.source).toBe("AUTO");
+      expect(report!.content).toMatchObject({ guardian: { summaryLine: GUARDIAN_FALLBACK_TEXT, recommendations: [] } });
       expect(content.visitLogs[0]!.workSummary).toEqual({ text: "혼자 식사하심", source: "INPUT" });
       expect(content.overallStatus).toMatchObject({ health: "GOOD", meal: "CONFIRMED" });
     }
@@ -342,14 +346,14 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     let calls = 0;
     const flaky = createMockLlm({ DAILY_REPORT: (request) => (++calls === 1 ? "형식이 아닌 글" : mockDailyReportResponder(request)) });
     await run(recipientId, flaky);
-    expect(calls).toBe(2);
+    expect(calls).toBe(3); // 원본용 2번, 보호자용 1번
     expect(await reportsOf(recipientId)).toMatchObject([{ aiStatus: "OK" }]);
 
     const other = await newRecipient();
     await addLog(other);
     let badCalls = 0;
     await run(other, createMockLlm({ DAILY_REPORT: () => (++badCalls, JSON.stringify({ summaryLine: "" })) }));
-    expect(badCalls).toBe(2);
+    expect(badCalls).toBe(4); // 원본용 2번, 보호자용 2번
     expect(await reportsOf(other)).toMatchObject([{ aiStatus: "FAILED" }]);
   });
 
@@ -370,7 +374,11 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
 
   it("LLM 요청 본문에 대상자·생활지원사의 등록 이름이 없고, 돌아온 가명은 실명으로 되돌린다", async () => {
     const recipientId = await newRecipient();
-    const log = await addLog(recipientId);
+    // 메모에 보호자 이름·전화번호·주소가 있어도 보내지 않습니다.
+    const { user: family } = await createUser(db);
+    await db.update(users).set({ name: "가상보호자01" }).where(eq(users.id, family.id));
+    await db.insert(guardians).values({ recipientId, userId: family.id, relationship: "자녀", linkedAt: new Date() });
+    const log = await addLog(recipientId, { memo: "가상대상자01 님과 가상지원사A가 산책함. 가상보호자01(010-0000-1234)이 테스트동에서 방문 예정" });
     const seen: LlmRequest[] = [];
     const echo = createMockLlm({
       DAILY_REPORT: (request) => {
@@ -381,11 +389,10 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     await run(recipientId, echo);
     expect(seen.length).toBeGreaterThan(0);
     for (const request of seen) {
-      const body = `${request.system}\n${request.user}`;
-      expect(body).not.toContain("가상대상자01");
-      expect(body).not.toContain("가상지원사A");
-      expect(body).toContain("대상자A");
+      expect(`${request.system}\n${request.user}`).not.toMatch(/가상대상자01|가상지원사A|가상보호자01|010-0000-1234|테스트동/);
     }
+    expect(seen[0]!.user).toContain("대상자A 님과 지원사A가 산책함. 보호자A([전화번호");
+    expect(seen.some((request) => request.system === GUARDIAN_REPORT_SYSTEM_PROMPT)).toBe(true);
     const [report] = await reportsOf(recipientId);
     const content = report!.content as { summaryLine: { text: string }; visitLogs: Array<{ workSummary: { text: string } }>; recommendations: Array<{ text: string }> };
     expect(content.summaryLine.text).toBe("가상대상자01는 가상지원사A와 안정적으로 지냈습니다.");

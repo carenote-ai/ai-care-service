@@ -546,7 +546,7 @@ describe.skipIf(!TEST_DB_URL)("안부확인 정의·저장·중복·수정·취�
   /** 일일 리포트 처리기(#116, 바꾸지 않음)를 돌려 그 날짜 보고서 본문의 안부확인 목록을 돌려줍니다. */
   async function runDailyReport(recipientId: string, date: string) {
     const llm = createMockLlm({ DAILY_REPORT: mockDailyReportResponder });
-    const handler = createDailyReportHandler({ db, llm, logger });
+    const handler = createDailyReportHandler({ db, llm, generateRetryCount: config.report.generate_retry_count, logger });
     const message = createEnvelope({
       type: "REPORT_GENERATE",
       idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, date, 1),

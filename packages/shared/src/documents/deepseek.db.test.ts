@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrateUp } from "../db/migrate.js";
 import { documents, recipients, reports, users, visitLogs } from "../db/schema/index.js";
+import { loadConfig } from "../config/load.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createLogger } from "../logger.js";
 import { processQueueMessage } from "../queue/consumer.js";
@@ -12,6 +13,7 @@ import { createEnvelope } from "../queue/envelope.js";
 import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-fixtures.js";
 import { createDailyReportHandler } from "../reports/daily-handler.js";
 import { mockDailyReportResponder } from "../reports/mock-daily.js";
+import { GUARDIAN_REPORT_SYSTEM_PROMPT } from "../reports/prompt.js";
 import { createFakeDeepseekFetch, DEEPSEEK_TEST_ENV } from "./deepseek-fake.js";
 import { createDocumentExtractHandler } from "./extract-handler.js";
 import { createLlmFromEnv, type LlmClient } from "./llm.js";
@@ -123,7 +125,7 @@ describe.skipIf(!TEST_DB_URL)("DeepSeek 경로의 가명 처리 (문서 추출·
       confirmedAt: new Date(),
     });
     const { llm, rawBodies } = deepseek();
-    const handler = createDailyReportHandler({ db, llm, logger });
+    const handler = createDailyReportHandler({ db, llm, generateRetryCount: loadConfig().report.generate_retry_count, logger });
     const message = createEnvelope({
       type: "REPORT_GENERATE",
       idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, date, 1),
@@ -136,11 +138,11 @@ describe.skipIf(!TEST_DB_URL)("DeepSeek 경로의 가명 처리 (문서 추출·
     );
 
     expect(outcome).toBe("PROCESSED");
-    expect(rawBodies().length).toBeGreaterThan(0);
-    for (const raw of rawBodies()) {
-      expectNoNames(raw);
-      expect(raw).toContain("대상자A");
-    }
+    // 원본용 한 번, 보호자용 한 번. 보호자용 자료에는 가명도 넣지 않습니다.
+    expect(rawBodies()).toHaveLength(2);
+    rawBodies().forEach((raw) => expectNoNames(raw));
+    expect(rawBodies()[0]).toContain("대상자A");
+    expect((JSON.parse(rawBodies()[1]!) as { messages: { content: string }[] }).messages[0]!.content).toBe(GUARDIAN_REPORT_SYSTEM_PROMPT);
     const [report] = await db.select().from(reports).where(eq(reports.recipientId, recipientId));
     expect(report).toMatchObject({ status: "PENDING_REVIEW", modelName: "deepseek-flash" });
     expect(report?.aiStatus).not.toBe("FAILED");
