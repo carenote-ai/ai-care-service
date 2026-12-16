@@ -128,3 +128,28 @@ export function useApproveReport(reportId: string) {
     },
   });
 }
+
+export function useReportDeliveries(reportId: string) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({ queryKey: ["reportDeliveries", accountId, reportId], queryFn: () => api.listReportDeliveries(reportId), enabled: accountId !== "" });
+}
+
+/** 재전송. 어떤 결과든 전달 현황과 보고서 상태를 다시 받습니다. */
+export function useResendReport(reportId: string) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = me?.id ?? "";
+  return useMutation({
+    mutationFn: () => api.resendReport(reportId),
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["reportDeliveries", accountId, reportId] }),
+        queryClient.invalidateQueries({ queryKey: reportKey(accountId, reportId) }),
+        queryClient.invalidateQueries({ queryKey: reportListKey(accountId) }),
+      ]);
+    },
+  });
+}
