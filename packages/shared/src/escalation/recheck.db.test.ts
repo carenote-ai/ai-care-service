@@ -1338,7 +1338,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         expect(await guard(push.message)).toBe(true);
       }
       // 운영 알림(#80) 한 번
-      expect(app.opsTransport.sent.filter((t) => t.includes("119 보류"))).toHaveLength(1);
+      expect(app.opsTransport.sent.filter((t) => t.includes("CALL_HOLD_ENTERED"))).toHaveLength(1);
       // 5분 타이머
       const [holdTimer] = await timers(w.incidentId, "CALL_HOLD");
       expect(holdTimer).toMatchObject({ delaySec: config.alert.call_hold_wait_min * 60 });
@@ -1449,7 +1449,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
           expect(app.mock119.sent).toHaveLength(1);
           expect((await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD")).toHaveLength(0);
           expect((await notesOf(w.incidentId)).filter((n) => n.title.includes("119 신고 보류"))).toHaveLength(0);
-          expect(app.opsTransport.sent.filter((t) => t.includes("119 보류"))).toHaveLength(0);
+          expect(app.opsTransport.sent.filter((t) => t.includes("CALL_HOLD_ENTERED"))).toHaveLength(0);
         });
       });
 
@@ -2262,7 +2262,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       expect(deferred).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CAP_DEFERRED", callHoldReason: null });
       expect(await callsOf(w.incidentId)).toHaveLength(0);
       expect(app.mock119.sent).toHaveLength(0);
-      expect(app.opsTransport.sent.filter((t) => t.includes("시스템 전체 상한"))).toHaveLength(1);
+      expect(app.opsTransport.sent.filter((t) => t.includes("SYSTEM_CAP_DEFERRED"))).toHaveLength(1);
       // 사람에게 가는 알림을 멈추거나 재알림을 반복하지 않습니다(새 알림 없음).
       expect(await notesOf(w.incidentId)).toHaveLength(0);
 

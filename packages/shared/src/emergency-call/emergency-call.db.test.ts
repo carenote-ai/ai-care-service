@@ -350,7 +350,7 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(await eventsOf(w.incidentId)).toEqual(["ESCALATED_119", "CALL_FAILED"]);
       // 운영 알림 1번(운영 채널은 접수 채널과 다른 전달 수단)
       expect(opsTransport.sent).toHaveLength(1);
-      expect(opsTransport.sent[0]).toContain("모의 119 호출 실패");
+      expect(opsTransport.sent[0]).toContain("MOCK_119_CALL_FAILED");
       expect(opsTransport.sent[0]).toContain(w.incidentId);
       // 담당자와 보호자에게 접수 실패, "119 신고됨"은 없음
       for (const userId of [w.first, w.second, w.guardian]) {
