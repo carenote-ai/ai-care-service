@@ -144,9 +144,17 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
 
   const isSecondStep = (incident: IncidentRow) => incident.status === "NOTIFYING_2ND" && incident.currentStep === 2;
 
-  /** 재확인 판정의 입력. 모의 낙상 사건은 각본 값, 그 밖은 판정 자료(좌표)입니다(F-ESC-03 "모의 낙상 사건", #415). */
-  const judge = async (incident: IncidentRow): Promise<RecheckVerdict> =>
-    mockFallRecheckVerdict(incident) ?? requester.judge({ incidentId: incident.id, recheckRequestId: incident.recheckRequestId });
+  /**
+   * 재확인 판정의 입력. 모의 낙상 사건은 각본 값, 그 밖은 판정 자료(좌표)입니다(F-ESC-03 "모의 낙상 사건", #415).
+   * 낙상 사건이고 서버에 저장된 민감도가 시연(`sit`)이면 앉음도 위험 지속으로 봅니다(부록 B 340번). 묶음은 판정하는 때의 서버 저장값입니다(339번과 같음).
+   */
+  const judge = async (incident: IncidentRow, tx: PhaseHandlerInput["ctx"]["tx"]): Promise<RecheckVerdict> =>
+    mockFallRecheckVerdict(incident) ??
+    requester.judge({
+      incidentId: incident.id,
+      recheckRequestId: incident.recheckRequestId,
+      isSitDemo: incident.type === "FALL" && (await isDemoFallSensitivity(tx)),
+    });
   const isLateRecord = (incident: IncidentRow) => incident.status === "NOTIFYING_1ST" && incident.currentStep === null;
 
   /**
@@ -471,10 +479,10 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
           // 요청 없이 `RECHECK`에 있는 사건(위험 지속 판정 뒤 119 접수 전에 멈춤 등): 재확인을 처음부터 다시 합니다.
           return restart(input, "RECHECK_RESTART", "RECHECK");
         }
-        return recheckSecondStep(input, await judge(incident));
+        return recheckSecondStep(input, await judge(incident, input.ctx.tx));
       }
       if (isLateRecord(incident)) {
-        const verdict: RecheckVerdict = isActive ? await judge(incident) : { result: "UNKNOWN", reason: "NO_REQUEST" };
+        const verdict: RecheckVerdict = isActive ? await judge(incident, input.ctx.tx) : { result: "UNKNOWN", reason: "NO_REQUEST" };
         return recheckLateRecord(input, verdict);
       }
       return { kind: "NO_CHANGE", reason: "NOT_IN_STEP" };
