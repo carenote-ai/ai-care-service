@@ -85,6 +85,8 @@ const fallShape = {
   score_threshold: pct,
   high_score_threshold: pct,
   clip_before_sec: posInt,
+  /** 좌표 클립에서 넘어진 때 뒤의 길이(초). 클립은 앞 `clip_before_sec` + 뒤 이 값 (#785) */
+  clip_after_sec: z.number().int().min(0),
   time_context_weight: weight,
   hip_drop_window_sec: posNum,
   hip_drop_ratio: ratio,

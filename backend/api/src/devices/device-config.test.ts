@@ -242,4 +242,11 @@ describe("보관한 어느 버전이든 찾는 재계산 (03 F-DET-03 4번, 부�
     expect(fallConfigOfStored({ fall: oldFall })).toEqual({ ...oldFall, require_lying: true });
     expect(fallConfigOfStored({ fall: { ...oldFall, require_lying: "yes" } })).toBeNull();
   });
+
+  it("clip_after_sec을 더하기 전의 보관 행은 그 칸을 0으로 읽는다(옛 감지 앱의 직전 10초 클립이 MISMATCH가 되지 않게, #785)", () => {
+    const oldFall: Record<string, unknown> = { ...operation.config.fall, clip_before_sec: 10 };
+    delete oldFall.clip_after_sec;
+    expect(fallConfigOfStored({ fall: oldFall })).toEqual({ ...oldFall, clip_after_sec: 0 });
+    expect(fallConfigOfStored({ fall: { ...oldFall, clip_after_sec: -1 } })).toBeNull();
+  });
 });

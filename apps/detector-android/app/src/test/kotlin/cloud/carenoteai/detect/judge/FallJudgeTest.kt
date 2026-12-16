@@ -60,6 +60,33 @@ class FallJudgeTest {
     }
 
     @Test
+    fun `클립 뒤 길이를 주면 넘어진 때 앞 5초부터 뒤 5초까지 담는다(#785)`() {
+        val rules = TEST_RULES.copy(clipBeforeSec = 5.0, stillConfirmSec = 10.0, stillAfterLyingSec = 10.0)
+        allFps.forEach { fps ->
+            val frames = scene(fps) { fallDown(); hold(Doll.FLOOR, 60.0) }
+            // 뒤 길이가 0이면(옛 동작) 클립은 넘어진 때(서 있지 않은 자세가 된 때)에 끝납니다. 그때를 기준으로 견줍니다.
+            val downAtMs = judge(frames, rules).falls.single().clip.last().atMs
+            val fall = judge(frames, rules.copy(clipAfterSec = 5.0)).falls.single()
+            val beforeSec = (downAtMs - fall.clip.first().atMs) / 1000.0
+            val afterSec = (fall.clip.last().atMs - downAtMs) / 1000.0
+            assertTrue("앞 $beforeSec 초 fps=$fps", beforeSec in 4.5..5.0)
+            assertTrue("뒤 $afterSec 초 fps=$fps", afterSec in 4.5..5.0)
+            assertTrue("넘어지는 장면을 담음 fps=$fps", fall.clip.first().atMs < fall.candidateAtMs)
+            assertTrue("마지막 자세가 선 자세가 아님 fps=$fps", fall.clip.last().posture != Posture.STANDING)
+            // 확정은 클립 뒤 길이를 기다리지 않습니다.
+            assertWaited(10.0..12.0, fall)
+        }
+    }
+
+    @Test
+    fun `클립 뒤 길이보다 먼저 확정되면 확정 때까지만 담는다(#785)`() {
+        val rules = TEST_RULES.copy(clipBeforeSec = 5.0, clipAfterSec = 30.0, stillConfirmSec = 10.0, stillAfterLyingSec = 10.0)
+        val fall = judge(scene(15.0) { fallDown(); hold(Doll.FLOOR, 60.0) }, rules).falls.single()
+        assertEquals(fall.confirmedAtMs, fall.clip.last().atMs)
+        assertWaited(10.0..12.0, fall)
+    }
+
+    @Test
     fun `29초만 누워 있다가 일어나면 이벤트가 없고 취소로 센다`() =
         assertNoFall("29초", cancelled = 1) { fallDown(); hold(Doll.FLOOR, 29.0); move(Doll.STANDING, 1.0); hold(Doll.STANDING, 60.0) }
 

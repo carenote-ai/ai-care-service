@@ -561,8 +561,8 @@ describe("ST-020 대응 중: 결과 분류 (이슈 160)", () => {
   });
 });
 
-describe("직전 10초 스켈레톤 재생 (ST-020·ST-031, 명세 03 F-INC-02 3번)", () => {
-  const clipArea = () => screen.getByRole("region", { name: "낙상 직전 10초" });
+describe("낙상 전후 10초 스켈레톤 재생 (ST-020·ST-031, 명세 03 F-INC-02 3번)", () => {
+  const clipArea = () => screen.getByRole("region", { name: "낙상 전후 10초" });
 
   it("사건 대응 화면은 감지한 카메라를 바로 재생하고 카메라를 바꿀 수 있다", async () => {
     const { server, incident } = await openIncident(INCIDENT_SCENARIOS.multiCamera);

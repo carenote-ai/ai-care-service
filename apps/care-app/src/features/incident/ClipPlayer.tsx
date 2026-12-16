@@ -1,9 +1,10 @@
 import { Button, ListState, MediaSlot, SkeletonPlayer } from "@ai-care/ui";
 import type { IncidentClipsQuery } from "./queries.js";
 
-const LABEL = "낙상 직전 10초";
+// 클립은 넘어진 때 앞 5초 + 뒤 5초입니다(명세 03 F-DET-03 2번, #785).
+const LABEL = "낙상 전후 10초";
 
-/** `ST-020`·`ST-031`의 직전 10초 재생 자리(명세 03 F-INC-02 3번). 감지한 카메라를 먼저 보입니다. */
+/** `ST-020`·`ST-031`의 낙상 전후 10초 재생 자리(명세 03 F-INC-02 3번). 감지한 카메라를 먼저 보입니다. */
 export function ClipPlayer({ query }: { query: IncidentClipsQuery }) {
   const data = query.data;
   if (data && !data.isExpired && data.clips.length > 0) {
