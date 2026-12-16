@@ -221,7 +221,8 @@ export type RecipientActivityQuery = z.output<typeof RecipientActivityQuery>;
  * 같은 1분을 여러 카메라가 봤으면 한 대만 셉니다(F-DET-06 3번).
  * - `cameras`: 그날 사람이 보인 카메라. 활동 시간이 긴 순서입니다.
  * - `hourly`: 0~23시 24칸. `activityIndex`는 그 시간 1분 값의 평균(0~1)이고 자료가 없으면 `null`입니다.
- *   `isDisconnected`는 이미 지난 시간인데 어느 기기의 자료도 없는 칸입니다(화면은 회색).
+ *   `isDisconnected`는 이미 지난 시간 가운데 어느 기기의 heartbeat도 `device.offline_threshold_sec` 넘게 없던 구간이 걸친 칸입니다
+ *   (F-DEV-04, 화면은 회색). 그 시간에 활동 값이 함께 있을 수 있습니다.
  */
 export const RecipientActivity = z.strictObject({
   date: DateOnly,
