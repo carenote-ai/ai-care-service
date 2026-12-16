@@ -35,4 +35,4 @@ export {
   type GuardianInput,
   type LlmGeneration,
 } from "./prompt.js";
-export { onVisitLogChanged, type VisitLogChange, type VisitLogChangeKind, type VisitLogChangedHook } from "./visit-log-changed.js";
+export { createVisitLogChangedHook, onVisitLogChanged, type VisitLogChange, type VisitLogChangeKind, type VisitLogChangedHook } from "./visit-log-changed.js";

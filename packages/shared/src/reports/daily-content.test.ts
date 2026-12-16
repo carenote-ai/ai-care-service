@@ -9,7 +9,7 @@ const batch = (deviceId: string, cameraLabel: string, hourStart: string, buckets
 
 describe("summarizeActivity", () => {
   it("묶음이 없으면 0분·빈 목록이다", () => {
-    expect(summarizeActivity(DATE, [])).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [] });
+    expect(summarizeActivity(DATE, [])).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [], activeMinutes: new Map() });
   });
 
   it("한국 시간 그날 안의 1분만 센다(전날 23:30에 시작한 묶음은 뒤 30분만)", () => {
@@ -34,7 +34,7 @@ describe("summarizeActivity", () => {
       batch("a", "안방", at, Array.from({ length: 60 }, () => bucket(0, 0, 0, 60))),
       batch("b", "거실", at, Array.from({ length: 60 }, () => bucket(0, 0, 0, 60))),
     ]);
-    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 60 }, where: [] });
+    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 60 }, where: [], activeMinutes: new Map() });
   });
 
   it("1분 칸이 60초를 넘으면 60초로 잘라 센다(서 있음 → 앉음 → 누움 → 화면에 없음 순서)", () => {
@@ -46,6 +46,6 @@ describe("summarizeActivity", () => {
 
   it("형식이 맞지 않는 묶음은 집계에서 뺀다", () => {
     const result = summarizeActivity(DATE, [batch("a", "안방", `${DATE}T12:00:00+09:00`, [{ standingSec: "많이" }])]);
-    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [] });
+    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [], activeMinutes: new Map() });
   });
 });

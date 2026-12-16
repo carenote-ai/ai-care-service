@@ -2,17 +2,19 @@ import { ReportGeneratePayload } from "@ai-care/contracts";
 import { and, asc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
 import * as schema from "../db/schema/index.js";
 import { buildAliases, createPersonalInfoMasker } from "../documents/pseudonymize.js";
+import { computeRecipientDayStats } from "../devices/device-uptime.js";
 import { loadRelatedNames } from "../documents/related-names.js";
 import type { MessageHandler } from "../queue/consumer.js";
-import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
+import { createOutboxContext, type DbExecutor, type OutboxDatabase } from "../queue/outbox.js";
 import type { DailyActivityBatch, DailyIncident, DailyVisitLog } from "./daily-content.js";
 import { generateDailyReport, type GeneratedDailyReport, type GenerateDailyReportDeps } from "./generate-daily.js";
 import { decideIncidentHandling } from "./incident-handling.js";
+import { requestReportPendingNotifications } from "./notify.js";
 
 // `REPORT_GENERATE`(일일) 처리 (명세 04 F-RPT-01, 이슈 #116 중간발표 범위 2~5번).
 // 순서: 그날의 `CONFIRMED` 안부확인, 당일 사건, 활동 요약 묶음(#380)을 읽음(셋 다 없으면 만들지 않음, F-RPT-01 3번) → `GENERATING` 행(같은 날짜가 이미 있으면 건너뜀) →
 // 이름을 가명으로 바꿔 LLM으로 원본용·보호자용 문장을 만들고(`generateDailyReport`, #115) → 코드가 채운 부분과 합쳐 `PENDING_REVIEW`. LLM이 끝내 실패하면 `ai_status='FAILED'`와 `AI_GENERATION_FAILED`로 코드가 채운 부분만 둡니다.
-// 정해진 시각 실행(#153)·`REPORT_PENDING` 알림(#85)·입력 변경 처리·보호자용 전달본(#140)은 이 범위가 아닙니다.
+// `PENDING_REVIEW`로 바꾼 트랜잭션에서 배정 사회복지사의 `REPORT_PENDING` 알림도 만듭니다(발송은 API의 아웃박스 재발송). 정해진 시각 실행(#153)·보호자용 전달본(#140)은 여기 없습니다.
 
 const { activityBatches, devices, emergencyCalls, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } = schema;
 
@@ -21,7 +23,7 @@ const DAY_MS = 24 * HOUR_MS;
 
 export type DailyReportOutcome =
   | { kind: "SKIP"; reason: "NOT_DAILY" | "NO_RECIPIENT" | "EXISTS" | "NO_INPUT" }
-  | ({ kind: "GENERATED"; reportId: string; revision: number } & GeneratedDailyReport);
+  | ({ kind: "GENERATED"; reportId: string; recipientId: string; date: string; revision: number } & GeneratedDailyReport);
 
 export interface DailyReportDeps extends GenerateDailyReportDeps {
   db: OutboxDatabase;
@@ -165,12 +167,14 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
         reportId: incidentReports.find((entry) => entry.incidentId === row.id)?.id ?? null,
       })) satisfies DailyIncident[],
       activityBatches: batchRows,
+      // 개발 환경에서 서버가 꺼져 있던 시간은 기록한 곳이 없어 아직 분모에서 빼지 못합니다(명세 02 F-DEV-04).
+      cameras: await computeRecipientDayStats(db, { recipientId, dayStart }),
     };
     // 이름은 가명으로(대상자·쓴 생활지원사·배정 담당자·보호자), 메모 속 전화번호·주소 등은 자리표로 바꿔 보냅니다.
     const names = await loadRelatedNames(db, recipientId);
     const aliases = buildAliases({ recipientName: recipient.name, careWorkerNames: logRows.map((row) => row.careWorkerName), ...names });
     const generated = await generateDailyReport(deps, input, createPersonalInfoMasker(aliases, recipient), message.traceId);
-    return { kind: "GENERATED", reportId, revision, ...generated };
+    return { kind: "GENERATED", reportId, recipientId, date, revision, ...generated };
   }
 
   async function commit(tx: DbExecutor, message: { traceId: string }, outcome: DailyReportOutcome): Promise<void> {
@@ -196,6 +200,7 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       return;
     }
     await tx.insert(reportRevisions).values({ reportId: outcome.reportId, revision: outcome.revision, content: outcome.content, aiDraft: outcome.aiStatus === "OK" ? outcome.content : null, reason: "GENERATED", createdBy: null });
+    await requestReportPendingNotifications(createOutboxContext(tx), { recipientId: outcome.recipientId, reportId: outcome.reportId, date: outcome.date, traceId: message.traceId });
     logger.info("일일 리포트 생성", { traceId: message.traceId, reportId: outcome.reportId, aiStatus: outcome.aiStatus, anomalyCount: outcome.anomalies.length });
   }
 

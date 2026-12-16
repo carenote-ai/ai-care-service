@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
-import { activityBatches, devices, emergencyCalls, guardians, incidentActions, incidents, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
+import { activityBatches, deviceHeartbeats, devices, emergencyCalls, guardians, incidentActions, incidents, notifications, recipientAssignments, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createFailingLlm, createMockLlm, createOpenAiLlm, LITELLM_MODEL_HEADER, type LlmClient, type LlmRequest } from "../documents/llm.js";
 import { createLogger } from "../logger.js";
@@ -15,6 +15,7 @@ import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-
 import { createDailyReportHandler } from "./daily-handler.js";
 import { enqueueDailyReport } from "./enqueue.js";
 import { mockDailyReportResponder } from "./mock-daily.js";
+import { createVisitLogChangedHook } from "./visit-log-changed.js";
 import { DAILY_REPORT_PROMPT_VERSION, GUARDIAN_FALLBACK_TEXT, GUARDIAN_REPORT_SYSTEM_PROMPT } from "./prompt.js";
 
 // 이슈 #116 중간발표 완료 조건: 같은 날짜 두 번 → 보고서 1건, `DRAFT` 제외, `NO_RECORD`, LLM 실패 경로, LLM 요청에 등록 이름 없음. 시험마다 임시 DB를 만듭니다.
@@ -454,7 +455,15 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     // 09시대: 앞 35분 거실 누움 35분, 뒤 25분 안방 서 있음·앉음·화면에 없음 500초씩(초 합계를 마지막에 반올림해 8분). 10시대: 부엌 화면에 없음 60분.
     expect(content.activity.postureMinutes).toEqual({ standing: 8, sitting: 8, lying: 35, absent: 68 });
     expect(content.header.where).toEqual(["거실", "안방"]);
-    expect(content.activity).toMatchObject({ byCamera: [], hourly: [], baseline: null });
+    expect(content.activity).toMatchObject({ hourly: [], baseline: null });
+    // heartbeat가 없어 가동률은 0이고, 활동 시간은 1분마다 고른 카메라에만 더합니다.
+    expect(content.activity.byCamera).toEqual(
+      expect.arrayContaining([
+        { deviceId: living, label: "거실", activeMinutes: 35, uptimePct: 0, detectableMinutes: 0 },
+        { deviceId: bedroom, label: "안방", activeMinutes: 25, uptimePct: 0, detectableMinutes: 0 },
+        { deviceId: kitchen, label: "부엌", activeMinutes: 0, uptimePct: 0, detectableMinutes: 0 },
+      ]),
+    );
     expect(content.overallStatus.activity).toBe("NO_RECORD");
   });
 
@@ -471,5 +480,69 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(await run(noActivity, mock())).toBe("PROCESSED");
     const [withoutActivity] = await reportsOf(noActivity);
     expect(withoutActivity!.content).toMatchObject({ header: { where: [] }, activity: { postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, byCamera: [] } });
+  });
+
+  /** 대상자에게 배정한 사회복지사 */
+  async function assignSocialWorker(recipientId: string) {
+    const { user } = await createUser(db);
+    await db.update(users).set({ role: "SOCIAL_WORKER", status: "ACTIVE" }).where(eq(users.id, user.id));
+    await db.insert(recipientAssignments).values({ recipientId, userId: user.id });
+    return user.id;
+  }
+  const notificationsOf = (userId: string) => db.select().from(notifications).where(eq(notifications.userId, userId));
+  const outbox = () => createOutbox({ db, sqs: { send: async () => undefined }, config: loadConfig().outbox, logger });
+  const change = (recipientId: string, visitLogId: string, kind: "CREATED" | "UPDATED" | "SUPERSEDED" = "UPDATED") => ({ kind, visitLogId, recipientId, visitDate: DATE, actorUserId: careWorkerId, traceId: "trace-change" });
+
+  it("검토 대기가 되면 배정 사회복지사에게 REPORT_PENDING을 날짜마다 한 번만 보낸다", async () => {
+    const first = await newRecipient();
+    const second = await newRecipient();
+    const socialWorkerId = await assignSocialWorker(first);
+    await db.insert(recipientAssignments).values({ recipientId: second, userId: socialWorkerId });
+    await addLog(first);
+    await addLog(second);
+    await run(first, mock());
+    await run(second, mock());
+    const [report] = await reportsOf(first);
+    expect(await notificationsOf(socialWorkerId)).toMatchObject([{ type: "REPORT_PENDING", reportId: report!.id }]);
+  });
+
+  it("검토 대기 보고서가 있는 날의 기록이 바뀌면 입력이 바뀜만 표시하고 다시 만들지 않는다", async () => {
+    const recipientId = await newRecipient();
+    const socialWorkerId = await assignSocialWorker(recipientId);
+    const log = await addLog(recipientId);
+    await run(recipientId, mock());
+    const [before] = await reportsOf(recipientId);
+    await createVisitLogChangedHook({ db, outbox: outbox() })(change(recipientId, log.id));
+    const [after] = await reportsOf(recipientId);
+    expect(after).toMatchObject({ isInputChanged: true, status: "PENDING_REVIEW", revision: before!.revision, content: before!.content });
+    expect((await notificationsOf(socialWorkerId)).filter((row) => row.type === "VISIT_LOG_CHANGED")).toEqual([]);
+  });
+
+  it("승인된 날의 기록이 바뀌면 보고서는 그대로 두고 VISIT_LOG_CHANGED를 한 번 만든다", async () => {
+    const recipientId = await newRecipient();
+    const socialWorkerId = await assignSocialWorker(recipientId);
+    const log = await addLog(recipientId);
+    await run(recipientId, mock());
+    await db.update(reports).set({ status: "APPROVED" }).where(eq(reports.recipientId, recipientId));
+    const hook = createVisitLogChangedHook({ db, outbox: outbox() });
+    // 중복을 바꾸면 새 기록과 대체된 기록 두 건이 오지만 알림은 한 번이다.
+    await hook(change(recipientId, log.id, "CREATED"));
+    await hook(change(recipientId, log.id, "SUPERSEDED"));
+    const [after] = await reportsOf(recipientId);
+    expect(after!.isInputChanged).toBe(false);
+    expect((await notificationsOf(socialWorkerId)).filter((row) => row.type === "VISIT_LOG_CHANGED")).toMatchObject([{ visitLogId: log.id }]);
+  });
+
+  it("카메라별 활동 시간·가동률·감지 가능 시간을 적는다", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId);
+    const [device] = await db.insert(devices).values({ recipientId, location: "BEDROOM", label: "거실", status: "ACTIVE", tokenId: randomUUID(), appVersion: "1.0.0" }).returning();
+    const dayStart = new Date(`${DATE}T00:00:00+09:00`).getTime();
+    await db.insert(deviceHeartbeats).values(
+      Array.from({ length: 144 }, (_, minute) => ({ deviceId: device!.id, receivedAt: new Date(dayStart + minute * 60_000), batteryPct: 80, isCharging: true, actualFps: 15, isWsConnected: true, isCameraOk: true, isTooDark: minute < 44 })),
+    );
+    await run(recipientId, mock());
+    const [report] = await reportsOf(recipientId);
+    expect((report!.content as { activity: { byCamera: unknown[] } }).activity.byCamera).toEqual([{ deviceId: device!.id, label: "거실", activeMinutes: 0, uptimePct: 10, detectableMinutes: 100 }]);
   });
 });
