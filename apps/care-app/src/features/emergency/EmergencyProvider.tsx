@@ -379,8 +379,12 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   }, [viewing, location.pathname, incidentPath]);
 
   const controls = useMemo<EmergencyControls>(
-    () => ({ activeIncidentIds: state.cards.map((c) => c.incidentId), showWindow: () => dispatch({ type: "reopen" }) }),
-    [state.cards],
+    () => ({
+      activeIncidentIds: state.cards.map((c) => c.incidentId),
+      windowOpen: state.open && state.cards.length > 0,
+      showWindow: () => dispatch({ type: "reopen" }),
+    }),
+    [state.cards, state.open],
   );
 
   return (

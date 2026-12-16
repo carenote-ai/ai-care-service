@@ -23,7 +23,9 @@ export const ROUTES = {
   guardianIncident: (incidentId: string) => `/gd/incidents/${incidentId}`, // GD-020
   incidents: "/incidents", // ST-030
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
-  reportChat: "/chat", // CM-070
+  report: (reportId: string, section: number) => `/reports/${reportId}?section=${section}`, // ST-060 (담당자 공통)
+  guardianReport: (reportId: string, section: number) => `/gd/reports/${reportId}?section=${section}`, // GD-031
+  statistics: "/sw/statistics", // SW-040 (P1, 화면은 #190)
   notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
   supplements: "/supplements", // ST-070
   extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리)

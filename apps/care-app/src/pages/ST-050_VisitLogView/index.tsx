@@ -5,6 +5,7 @@ import { isForbidden } from "../../api/index.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import { durationMinutes } from "../../features/visitLog/form.js";
 import { SOURCE_LABELS, STATUS_LABELS, formatFieldValue } from "../../features/visitLog/labels.js";
+import { useChatScope } from "../../features/reportChat/context.js";
 import { useCancelVisitLog, useVisitLog } from "../../features/visitLog/queries.js";
 import { detailRows, type DetailRow } from "../../features/visitLog/view.js";
 import { ROUTES } from "../../routes.js";
@@ -40,6 +41,7 @@ export function VisitLogView() {
   const [confirming, setConfirming] = useState(false);
   const home = () => navigate(me?.role === "SOCIAL_WORKER" ? ROUTES.socialWorkerHome : ROUTES.careWorkerHome);
   const log = detail.data;
+  useChatScope({ recipientId: log?.recipientId });
 
   if (detail.isPending || detail.isError || !log) {
     return (

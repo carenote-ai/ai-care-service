@@ -1027,3 +1027,124 @@ html,
 body {
   background: var(--cn-page);
 }
+
+/* ---------- 떠 있는 "질문" 버튼과 챗봇 시트(`CM-070`, F-CHAT-04) ---------- */
+.cn-fab {
+  position: fixed;
+  right: max(var(--krds-padding-6), calc(50vw - var(--cn-frame-width) / 2 + var(--krds-padding-6)));
+  bottom: calc(var(--cn-fab-lift, 0px) + var(--krds-padding-6) + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  width: var(--krds-size-height-8);
+  height: var(--krds-size-height-8);
+  padding: 0;
+  background: var(--cn-primary);
+  color: var(--cn-fg-on-fill);
+  border: 0;
+  border-radius: var(--krds-radius-max);
+  box-shadow: 0 0.4rem 1.4rem rgb(0 0 0 / 0.18);
+  font-family: inherit;
+  font-size: var(--cn-fs-label);
+  font-weight: var(--krds-font-weight-bold);
+  cursor: pointer;
+}
+@media (min-width: 768px) {
+  :root:has(.cn-shell.has-nav) .cn-fab {
+    right: max(var(--krds-padding-6), calc((100vw - var(--cn-sidenav-width)) / 2 - var(--cn-frame-width) / 2 + var(--krds-padding-6)));
+  }
+}
+/* 끝까지 내렸을 때 마지막 카드의 버튼이 떠 있는 버튼 아래에 남지 않게 합니다. 하단 고정 버튼 줄이 있으면 그 줄 위에 자리를 둡니다. */
+:root:has(.cn-fab) .cn-shell-body:not(:has(.cn-actions)) {
+  padding-bottom: calc(var(--krds-size-height-8) + var(--krds-padding-6) * 2);
+}
+:root:has(.cn-fab) .cn-shell-body .cn-actions {
+  margin-top: calc(var(--krds-size-height-8) + var(--krds-padding-6));
+}
+.cn-askentry {
+  width: 100%;
+  min-height: var(--krds-size-height-7);
+  padding: var(--krds-padding-3) var(--krds-padding-5);
+  background: var(--cn-surface);
+  color: var(--cn-fg);
+  border: var(--cn-line) solid var(--cn-divider);
+  border-radius: var(--krds-radius-max);
+  font-family: inherit;
+  font-size: var(--cn-fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .modal-dialog {
+  align-items: flex-end;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .modal-content {
+  display: flex;
+  flex-direction: column;
+  height: 85dvh;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .modal-conts {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* 진행 중 사건의 빨간 띠는 시트보다 위에 있어야 합니다(명세 05장 `CM-070`). */
+:root:has(.cn-chat) .cn-band.sticky {
+  z-index: 10000;
+}
+.cn-chat,
+.cn-chat-turns,
+.cn-chat-turns > li,
+.cn-chat-answer,
+.cn-chat-sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cn-chat-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--krds-gap-3);
+}
+.cn-chat-notice {
+  font-size: var(--cn-fs-label);
+}
+.cn-chat-question {
+  align-self: flex-end;
+  padding: var(--krds-padding-3) var(--krds-padding-5);
+  background: var(--cn-info-surface);
+  color: var(--cn-info-fg);
+  border-radius: var(--krds-number-8);
+}
+.cn-chat-source {
+  width: 100%;
+  min-height: var(--krds-size-height-6);
+  padding: var(--krds-padding-2) var(--krds-padding-4);
+  background: var(--cn-surface);
+  color: var(--cn-fg);
+  border: var(--cn-line) solid var(--cn-divider);
+  border-radius: var(--krds-number-5);
+  font-family: inherit;
+  font-size: var(--cn-fs-label);
+  text-align: left;
+  cursor: pointer;
+}
+.cn-chat-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--krds-gap-3);
+  width: 100%;
+}
+.cn-chat-form .form-group {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+/* 레이블은 화면 읽기용으로만 두고, 보내기 버튼은 글자 폭만 차지합니다. */
+.cn-chat-form .form-tit {
+  margin: 0;
+}
+.cn-chat-form > .krds-btn {
+  flex: none !important;
+}

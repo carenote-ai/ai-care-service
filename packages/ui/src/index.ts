@@ -3,6 +3,8 @@
 
 export { ActionBar, type ActionBarProps } from "./components/ActionBar.js";
 export { Alert, type AlertProps, type AlertTone } from "./components/Alert.js";
+export { AskEntry, type AskEntryProps } from "./components/AskEntry.js";
+export { FloatingButton, type FloatingButtonProps } from "./components/FloatingButton.js";
 export { AppFrame, type AppFrameProps } from "./components/AppFrame.js";
 export { AppBar, type AppBarProps } from "./components/AppBar.js";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge.js";

@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { IncidentScreen } from "./features/incident/IncidentScreen.js";
+import { ReportChatLayout } from "./features/reportChat/ReportChatLayout.js";
 import { ComingSoon } from "./components/ComingSoon.js";
 import { EmergencyLayout } from "./components/EmergencyLayout.js";
 import { RequireAuth } from "./components/RequireAuth.js";
@@ -31,7 +32,9 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
   { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
-  { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
+  { path: "/reports/:reportId", screenId: "ST-060", title: "보고서 보기", frame: "menu" },
+  { path: "/gd/reports/:reportId", screenId: "GD-031", title: "보고서 보기", frame: "menu" },
+  { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
   { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
@@ -56,27 +59,30 @@ export function App() {
           <Route path={ROUTES.pendingApproval} element={<PendingApproval />} />
           {/* CM-040 권한 설정(#97) */}
           <Route path={ROUTES.permissions} element={<Permissions />} />
-          <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
-          <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
-          <Route path={ROUTES.myInfo} element={<MyInfo />} />
-          <Route path={ROUTES.pdfUpload} element={<PdfUpload />} />
-          <Route path={ROUTES.extractions} element={<ExtractionReview />} />
-          <Route path="/cw/extractions/:documentId" element={<ExtractionReview />} />
-          {/* CW-020 안부확인 입력·수정, ST-050 기록 보기(#138) */}
-          {/* CW-040 안부확인 목록(#139) */}
-          <Route path={ROUTES.visitLogs} element={<VisitLogList />} />
-          <Route path={ROUTES.newVisitLog} element={<VisitLogEntry />} />
-          <Route path="/cw/visit-logs/:visitLogId/edit" element={<VisitLogEntry />} />
-          <Route path="/visit-logs/:visitLogId" element={<VisitLogView />} />
-          <Route path={ROUTES.incidents} element={<IncidentList />} />
-          {/* ST-020 사건 대응·ST-031 사건 기록: 서버가 준 view로 정합니다(#131). */}
-          <Route path="/incidents/:incidentId" element={<IncidentScreen />} />
-          {/* SW-020 보고서 목록·SW-030 일일 리포트 검토(#142) */}
-          <Route path={ROUTES.socialWorkerReports} element={<ReportList />} />
-          <Route path="/sw/reports/:reportId" element={<ReportReview />} />
-          {PLACEHOLDERS.map((p) => (
-            <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
-          ))}
+          {/* 떠 있는 "질문" 버튼과 챗봇 시트(#689). 온보딩 화면(CM-030·040)은 밖에 둡니다. */}
+          <Route element={<ReportChatLayout />}>
+            <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
+            <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
+            <Route path={ROUTES.myInfo} element={<MyInfo />} />
+            <Route path={ROUTES.pdfUpload} element={<PdfUpload />} />
+            <Route path={ROUTES.extractions} element={<ExtractionReview />} />
+            <Route path="/cw/extractions/:documentId" element={<ExtractionReview />} />
+            {/* CW-020 안부확인 입력·수정, ST-050 기록 보기(#138) */}
+            {/* CW-040 안부확인 목록(#139) */}
+            <Route path={ROUTES.visitLogs} element={<VisitLogList />} />
+            <Route path={ROUTES.newVisitLog} element={<VisitLogEntry />} />
+            <Route path="/cw/visit-logs/:visitLogId/edit" element={<VisitLogEntry />} />
+            <Route path="/visit-logs/:visitLogId" element={<VisitLogView />} />
+            <Route path={ROUTES.incidents} element={<IncidentList />} />
+            {/* ST-020 사건 대응·ST-031 사건 기록: 서버가 준 view로 정합니다(#131). */}
+            <Route path="/incidents/:incidentId" element={<IncidentScreen />} />
+            {/* SW-020 보고서 목록·SW-030 일일 리포트 검토(#142) */}
+            <Route path={ROUTES.socialWorkerReports} element={<ReportList />} />
+            <Route path="/sw/reports/:reportId" element={<ReportReview />} />
+            {PLACEHOLDERS.map((p) => (
+              <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
+            ))}
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to={ROUTES.start} replace />} />

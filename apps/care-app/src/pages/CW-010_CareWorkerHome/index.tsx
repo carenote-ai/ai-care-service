@@ -1,13 +1,13 @@
-import { Alert, Button, Card, DoneChip, ForbiddenNotice, Icon, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
+import { Alert, Button, Card, DoneChip, ForbiddenNotice, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
 import { Link, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
+import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useHomeSummary, useRecipientDashboard } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
 
 /** 카드 안의 목록 줄 링크: 밑줄 대신 줄 전체를 누르는 곳으로 두고 오른쪽에 화살표를 둡니다(앱 디자인 개편 3단계). */
-const ROW_LINK = "flex items-center justify-between gap-3 py-2 font-bold text-fg-strong no-underline";
 
 /** CW-010 생활지원사 홈. 사건 카드, 할 일 요약(숫자 타일), 오늘 대상자 목록, 빠른 버튼, 보고서 질문 (명세 05장 6). */
 export function CareWorkerHome() {
@@ -92,12 +92,7 @@ export function CareWorkerHome() {
         </Button>
       </div>
 
-      <Card title="보고서에 질문">
-        <Link className={ROW_LINK} to={ROUTES.reportChat}>
-          <span>질문하기</span>
-          <Icon name="angle" className="cn-chevron" />
-        </Link>
-      </Card>
+      <ReportChatEntry />
     </AppShell>
   );
 }
