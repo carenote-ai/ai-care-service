@@ -64,8 +64,8 @@
 | `incident_id` | uuid, FK → `incidents` | 판정한 사건 |
 | `model_name` | text | 예: `fall-filter` |
 | `model_version` | text | MLflow 모델 버전 |
-| `false_alarm_prob` | real | 오탐일 확률(0~1) |
-| `predicted_false_alarm` | bool | 기준값을 넘었는지 |
+| `fall_prob` | real | 낙상 확률(0~1). 12/16 오탐 확률에서 바꿈(v1 모델 출력) |
+| `predicted_fall` | bool | `shadow.record_threshold` 이상인지 |
 | `predicted_at` | timestamptz | 판정 시각 |
 | `created_at`, `updated_at` | timestamptz | 공통 |
 
