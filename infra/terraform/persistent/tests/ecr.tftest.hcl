@@ -22,8 +22,8 @@ run "ecr_repositories" {
   command = plan
 
   assert {
-    condition     = toset(keys(aws_ecr_repository.this)) == toset(["fe", "api", "worker", "dlq-handler"])
-    error_message = "빌드 이미지 ECR 저장소는 fe·api·worker·dlq-handler 4개여야 합니다."
+    condition     = toset(keys(aws_ecr_repository.this)) == toset(["fe", "api", "worker", "dlq-handler", "ml"])
+    error_message = "빌드 이미지 ECR 저장소는 fe·api·worker·dlq-handler·ml 5개여야 합니다."
   }
 
   assert {
