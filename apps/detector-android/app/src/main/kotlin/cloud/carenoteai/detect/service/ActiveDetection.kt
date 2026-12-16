@@ -18,6 +18,9 @@ import cloud.carenoteai.detect.pose.PoseFrame
 class ActiveDetection(val settings: DeviceSettings, private val shadowModelVersion: () -> String? = { null }) {
     private val judge = FallJudge(settings.rules)
 
+    /** 이 설정으로 판정한 뒤 일어나서 취소한 낙상 후보 수(활동 요약 #113). */
+    val cancelledCandidateCount: Int get() = judge.cancelledCandidateCount
+
     /**
      * 프레임 하나를 판정합니다. 낙상이 확정되면 보낼 이벤트를 돌려줍니다. 시각 변환은 [DetectionService]와 같습니다.
      * 취침 시간대는 같은 [settings]의 취침 시간대와 서버 시각 차이로 정합니다(이슈 #629). 모르면 시간대 가점 없이 판정합니다.

@@ -18,6 +18,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.LiveData
 import cloud.carenoteai.detect.BuildConfig
+import cloud.carenoteai.detect.activity.ActivityRecorder
+import cloud.carenoteai.detect.activity.ActivityStore
 import cloud.carenoteai.detect.api.DeviceConfigApi
 import cloud.carenoteai.detect.api.DeviceEventApi
 import cloud.carenoteai.detect.api.DeviceStateApi
@@ -41,6 +43,7 @@ import cloud.carenoteai.detect.outbox.EventOutbox
 import cloud.carenoteai.detect.outbox.EventScheduler
 import cloud.carenoteai.detect.outbox.EventSender
 import cloud.carenoteai.detect.outbox.KeystoreSealer
+import cloud.carenoteai.detect.outbox.OutboxPolicy
 import cloud.carenoteai.detect.outbox.SingleThreadEventScheduler
 import cloud.carenoteai.detect.judge.PoseJoint
 import cloud.carenoteai.detect.judge.Posture
@@ -83,7 +86,8 @@ import java.util.concurrent.TimeUnit
  *   자기 기기는 낙상 이벤트 응답의 사건 ID로, 다른 기기는 `INCIDENT_MODE_START`·상태 조회로 사건 모드를 시작합니다([IncidentMode]).
  *   사건 모드인 동안 판정이 끝난 프레임을 초당 `skeletonStreamFps`번 `SKELETON_FRAME`으로 보냅니다. 감지는 그대로 계속합니다.
  *   FCM `CHECK_STATE`를 받으면 WebSocket을 다시 잇고 상태를 바로 조회합니다([DeviceCommand]).
- * - 영상은 저장하지 않습니다. 활동 요약(#113), 영상 송출(#175)은 뒤 이슈가 이 서비스에 붙입니다.
+ * - 판정한 프레임을 1분 칸에 모아 시각이 끝나면 `ACTIVITY_BATCH`를 보내고, 실패하면 24시간까지 보관합니다([ActivityRecorder], #113).
+ * - 영상은 저장하지 않습니다. 영상 송출(#175)은 뒤 이슈가 이 서비스에 붙입니다.
  */
 class DetectionService : LifecycleService() {
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -96,6 +100,11 @@ class DetectionService : LifecycleService() {
     private var isRevoked = false
     private val shadowModelStore by lazy { shadowModelStoreOf(this) }
     private val outbox by lazy { outboxOf(this) }
+
+    // 활동 요약(#113). 낙상 기록과 보관함·전송 줄이 달라 서로 막거나 밀어내지 않습니다.
+    private var activitySender: EventSender? = null
+    @Volatile
+    private var activity: ActivityRecorder? = null
 
     // heartbeat(#118). 분석 스레드·heartbeat 스레드·화면 스레드가 함께 쓰는 것은 각 클래스가 잠급니다.
     private val cameraHealth = CameraHealth()
@@ -150,6 +159,7 @@ class DetectionService : LifecycleService() {
         startEventSender()
         startConfigSync()
         startRealtime()
+        startActivityRecorder()
         val stored = DeviceConfigRepository(this).currentOrNull()
         if (stored != null) {
             // 다시 켜도 저장한 마지막 설정으로 바로 감지를 시작합니다. 새 설정은 받는 대로 바꿔 끼웁니다.
@@ -216,7 +226,7 @@ class DetectionService : LifecycleService() {
         mainHandler.removeCallbacks(cameraRetry)
         closeAnalyzer()
         cameraHealth.onAttempt(SystemClock.uptimeMillis())
-        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::streamFrame, onFall = ::onFallConfirmed)
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::streamFrame, activity = activity, onFall = ::onFallConfirmed)
         val poseAnalyzer = PoseAnalyzer(
             this,
             inferenceFps,
@@ -336,6 +346,8 @@ class DetectionService : LifecycleService() {
             if (settings != null) {
                 intervalSec = settings.device.heartbeatIntervalSec
                 sendHeartbeat(sender, settings)
+                // 카메라 프레임이 끊겨도 끝난 시각의 활동 요약은 보냅니다.
+                activity?.tick(System.currentTimeMillis())
             }
             // 설정이 없으면(감지를 멈춘 사이) 보내지 않고, 마지막 주기 뒤에 다시 봅니다.
             val next = intervalSec ?: return
@@ -478,6 +490,53 @@ class DetectionService : LifecycleService() {
         sender.flush()
     }
 
+    /** 서비스가 켜질 때 한 번 만들고, 지난번에 보내지 못한 활동 요약을 보낸 뒤 모으던 묶음을 이어 갑니다(03 F-DET-06). */
+    private fun startActivityRecorder() {
+        if (activity != null) return
+        val deviceId = streamDeviceId ?: return
+        val credentialStore = DeviceCredentialStore(this)
+        val sender = EventSender(
+            outbox = activityOutboxOf(this),
+            transport = DeviceEventApi(BuildConfig.VERSION_NAME),
+            credentials = { credentialStore.load() },
+            clock = System::currentTimeMillis,
+            scheduler = SingleThreadEventScheduler(),
+            listener = ActivityListener(),
+        )
+        val recorder = ActivityRecorder(
+            store = activityStoreOf(this),
+            scheduler = SingleThreadEventScheduler(),
+            deviceId = deviceId,
+            configVersion = { active?.settings?.configVersion },
+            submit = sender::submit,
+            toServerMs = DetectionStatus::serverEpochMs,
+            onStoreFailed = { error -> Log.w(TAG, "활동 요약을 저장하지 못함: ${error.javaClass.simpleName}") },
+        )
+        activitySender = sender
+        activity = recorder
+        sender.flush()
+        recorder.start()
+    }
+
+    /** 활동 요약 보내기 실행기 스레드에서 불립니다. 본문은 로그에 남기지 않습니다. */
+    private inner class ActivityListener : EventSender.Listener {
+        override fun onAccepted(event: PendingEvent, result: EventSendResult.Accepted) = Unit
+
+        override fun onRejected(event: PendingEvent, result: EventSendResult.Rejected) {
+            Log.w(TAG, "서버가 받지 않은 활동 요약을 지움: ${result.status} ${result.code}")
+        }
+
+        override fun onStoreFailed(event: PendingEvent, error: Exception) {
+            Log.w(TAG, "활동 요약을 보관하지 못해 한 번만 보냄: ${error.javaClass.simpleName}")
+        }
+
+        override fun onTokenRevoked() {
+            // 낙상 기록 보관함도 비우는 같은 폐기 처리를 탑니다(G-54).
+            val events = eventSender
+            if (events != null) events.revokeToken() else mainHandler.post(::stopForRevokedToken)
+        }
+    }
+
     /** 낙상이 확정되면 한 번 불립니다. 이벤트에는 판정에 쓴 설정의 `configVersion`이 실려 있습니다([ActiveDetection]). 좌표는 로그에 남기지 않습니다. */
     private fun onFallConfirmed(event: PendingEvent) {
         Log.i(TAG, "낙상 확정")
@@ -536,6 +595,13 @@ class DetectionService : LifecycleService() {
         DeviceCredentialStore(this).clear()
         DeviceConfigRepository(this).clear()
         shadowModelStore.revoke()
+        activity?.discard()
+        activity = null
+        clearActivity(this)
+        // 줄에 남은 쌓기가 지운 뒤에 쓰지 않게, 보내기 스레드에서도 한 번 더 비웁니다.
+        activitySender?.revokeToken()
+        activitySender?.shutdown()
+        activitySender = null
         // 백그라운드에서 화면을 여는 것은 "다른 앱 위에 표시" 권한이 있을 때만 됩니다. 없으면 앱을 열 때 DT-010이 등록 화면으로 보냅니다.
         startActivity(DT020RegisterActivity.registerAgainIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         stopSelf()
@@ -558,6 +624,10 @@ class DetectionService : LifecycleService() {
         super.onDestroy()
         eventSender?.shutdown()
         eventSender = null
+        activity?.shutdown()
+        activity = null
+        activitySender?.shutdown()
+        activitySender = null
         configSync?.shutdown()
         configSync = null
         heartbeatScheduler?.shutdown()
@@ -579,6 +649,8 @@ class DetectionService : LifecycleService() {
         private const val TAG = "DetectionService"
         private const val WAKE_LOCK_TAG = "carenote:detection"
         private const val OUTBOX_DIR = "event_outbox"
+        private const val ACTIVITY_OUTBOX_DIR = "activity_outbox"
+        private const val ACTIVITY_CURRENT_FILE = "activity_current"
         private const val SHADOW_MODEL_DIR = "shadow-model"
 
         private fun shadowModelStoreOf(context: Context) = ShadowModelStore(File(context.noBackupFilesDir, SHADOW_MODEL_DIR))
@@ -586,7 +658,24 @@ class DetectionService : LifecycleService() {
         private fun outboxOf(context: Context) = EventOutbox(File(context.noBackupFilesDir, OUTBOX_DIR), KeystoreSealer())
 
         /** 감지 서비스 밖(설치 확인 `DT-030`)에서 401 `DEVICE_TOKEN_REVOKED`를 받았을 때 보관함을 비웁니다(G-54). */
-        fun clearOutbox(context: Context) = outboxOf(context).clear()
+        fun clearOutbox(context: Context) {
+            outboxOf(context).clear()
+            clearActivity(context)
+        }
+
+        /** 활동 요약 보관함은 24시간치(시간마다 하나)를 둡니다(03 F-DET-06 4번). */
+        private fun activityOutboxOf(context: Context) = EventOutbox(
+            File(context.noBackupFilesDir, ACTIVITY_OUTBOX_DIR),
+            KeystoreSealer(),
+            TimeUnit.MILLISECONDS.toHours(OutboxPolicy.MAX_AGE_MS).toInt(),
+        )
+
+        private fun activityStoreOf(context: Context) = ActivityStore(File(context.noBackupFilesDir, ACTIVITY_CURRENT_FILE), KeystoreSealer())
+
+        private fun clearActivity(context: Context) {
+            activityOutboxOf(context).clear()
+            activityStoreOf(context).clear()
+        }
 
         /** 화면이 보이는 동안(설치 완료, 감지 화면) 부릅니다. 카메라 포그라운드 서비스는 앱이 보일 때만 시작할 수 있습니다. */
         fun start(context: Context) {
