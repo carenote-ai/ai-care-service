@@ -5,12 +5,11 @@
 ## 실행 순서
 
 ```bash
-pnpm local:up            # PostgreSQL 등 의존 서비스
-cp infra/local/.env.example infra/local/.env   # 그리고 .env의 SEED_* 값을 채웁니다
-pnpm db:migrate          # 표 만들기
-pnpm db:seed             # 시드 넣기. 두 번 실행해도 중복되지 않습니다
-pnpm --filter @ai-care/api dev   # API 서버
+cp infra/local/.env.example infra/local/.env   # 처음 한 번. 그리고 .env의 SEED_* 값을 채웁니다
+pnpm local:up              # 서버·의존 서비스를 띄우고 마이그레이션과 시드까지 합니다
 ```
+
+DB만 다시 채울 때는 `pnpm db:migrate`(표 만들기), `pnpm db:seed`(시드 넣기)를 따로 실행합니다. 두 번 실행해도 중복되지 않습니다.
 
 - `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_CARE_WORKER_PASSWORD`, `SEED_SOCIAL_WORKER_PASSWORD`, `SEED_GUARDIAN_PASSWORD`, `FIELD_ENCRYPTION_LOCAL_KEY` 가운데 하나라도 비어 있으면 아무것도 넣지 않고 빠진 키 이름만 알립니다(종료 코드 0). 값은 로그에 쓰지 않습니다.
 - `.env`는 Git에 올라가지 않습니다. `infra/local/.env`가 `.env.example`보다 앞섭니다(이미 설정된 환경변수가 가장 앞).

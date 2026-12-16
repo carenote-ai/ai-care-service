@@ -47,14 +47,20 @@ pnpm install
 ### 실행 순서
 
 1. Docker Desktop을 켭니다. 고래 아이콘이 멈추면 준비된 것입니다.
-2. 로컬 구성을 띄웁니다. 처음에는 이미지를 받고 빌드하느라 몇 분 걸립니다.
+2. 처음 한 번, 시드 계정 값을 채웁니다. 예시 파일을 복사한 뒤 `infra/local/.env`의 `SEED_*` 값을 적습니다(이 파일은 커밋되지 않습니다. 항목 설명은 [시드 안내](backend/api/src/seed/README.md)).
+
+   ```bash
+   cp infra/local/.env.example infra/local/.env
+   ```
+
+3. 한 번에 띄웁니다. 처음에는 이미지를 받고 빌드하느라 몇 분 걸립니다.
 
    ```bash
    pnpm local:up
    ```
 
-   `infra/local/compose.yaml`의 의존 서비스(인프라 소유)와 이 저장소의 API·워커·DLQ 처리기가 함께 뜨고, 모두 정상(healthy)이 될 때까지 기다립니다. LiveKit까지 필요하면 `COMPOSE_PROFILES=live pnpm local:up`으로 띄웁니다.
-3. 확인합니다.
+   의존 서비스(`infra/local/compose.yaml`, 인프라 소유)를 먼저 띄워 DB 마이그레이션을 한 뒤, 이 저장소의 API·워커·DLQ 처리기를 띄우고 모두 정상(healthy)이 되면 시드를 넣습니다. `SEED_*`가 비어 있으면 서버는 뜨지만 시드는 건너뛰고 빠진 키 이름을 알려 줍니다. LiveKit까지 필요하면 `COMPOSE_PROFILES=live pnpm local:up`으로 띄웁니다. DB만 다시 채울 때는 `pnpm db:migrate`, `pnpm db:seed`를 따로 실행합니다. 여러 번 실행해도 중복되지 않습니다.
+4. 확인합니다.
 
    | 주소 | 내용 |
    |---|---|
@@ -63,13 +69,6 @@ pnpm install
    | http://localhost:3000/api/docs | API 문서(Swagger) |
    | http://localhost:3001/health, http://localhost:3002/health | 워커, DLQ 처리기 |
    | http://localhost:8025 | 메일함(Mailpit) |
-
-4. DB 표와 시드 데이터는 뒤 이슈가 채웁니다. 명령 자리는 이미 있습니다.
-
-   ```bash
-   pnpm db:migrate   # #79가 채움
-   pnpm db:seed      # #89가 채움
-   ```
 
 5. 끝나면 내립니다. DB 볼륨까지 지우려면 `pnpm local:down -- -v`를 씁니다.
 
