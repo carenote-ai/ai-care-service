@@ -10,13 +10,14 @@ const NEW_FIELD = "새필드값";
 const DETAIL_ADDRESS = "가상아파트 101동 202호";
 const ID = "11111111-1111-4111-8111-111111111111";
 
+const subject = { date: "2026-12-06", recipientName: "가상대상자" };
 const agency = { name: "가상기관", phone: "02-000-0000" };
 const review = { approvedByName: "가상승인자", approvedAt: "2026-12-07T09:00:00+09:00" };
 
 const posture = { standing: 10, sitting: 20, lying: 30, absent: 40, extra: NEW_FIELD };
 
 const daily = DailyReportContent.parse({
-  header: { who: "가상대상자", when: "2026-12-06", where: ["거실"], what: SECRET_WORD, how: "방문", why: SECRET_WORD, extra: NEW_FIELD },
+  header: { who: "가상대상자, 담당 가상지원사", when: "2026-12-06, 가동률 96%", where: ["거실"], what: SECRET_WORD, how: "방문", why: SECRET_WORD, extra: NEW_FIELD },
   summaryLine: { text: `${SECRET_WORD} 관찰`, source: "AI" },
   overallStatus: { activity: "NO_RECORD", health: "CAUTION", meal: "CONFIRMED", mealCount: 2, medication: "TAKEN", emotion: "CRISIS_MENTION", extra: NEW_FIELD },
   activity: {
@@ -64,7 +65,7 @@ const incident = IncidentReportContent.parse({
 });
 
 describe("일일 리포트 보호자용 전달본", () => {
-  const { copy, omitted } = toGuardianDailyCopy(daily, agency);
+  const { copy, omitted } = toGuardianDailyCopy(daily, subject, agency);
   const json = JSON.stringify(copy);
 
   it("허용 목록의 값만 담는다", () => {
@@ -82,7 +83,7 @@ describe("일일 리포트 보호자용 전달본", () => {
   });
 
   it("기저질환 메모의 단어, 새 필드, 사건 번호, 가동률이 나오지 않는다", () => {
-    for (const forbidden of [SECRET_WORD, NEW_FIELD, "FALL-20261206-0001", "uptimePct", "CRISIS_MENTION"]) {
+    for (const forbidden of [SECRET_WORD, NEW_FIELD, "FALL-20261206-0001", "uptimePct", "CRISIS_MENTION", "가동률", "가상지원사"]) {
       expect(json).not.toContain(forbidden);
     }
   });
@@ -93,7 +94,7 @@ describe("일일 리포트 보호자용 전달본", () => {
 
   it("보호자용 문장이 없으면 고정 문구를 쓴다", () => {
     const empty = { ...daily, guardian: { summaryLine: "", recommendations: [] } };
-    expect(toGuardianDailyCopy(empty, agency).copy.summaryLine).toBe(GUARDIAN_FALLBACK_TEXT);
+    expect(toGuardianDailyCopy(empty, subject, agency).copy.summaryLine).toBe(GUARDIAN_FALLBACK_TEXT);
   });
 });
 

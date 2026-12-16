@@ -15,6 +15,13 @@ export interface DeliveryAgency {
   phone: string | null;
 }
 
+/** 보호자용의 날짜와 성명. 본문 머리말(`header`)은 자유 문장이라 가동률·담당자 이름이 섞일 수 있어 보고서 행과 대상자에서 받습니다. */
+export interface DeliverySubject {
+  /** `reports.report_date` */
+  date: string;
+  recipientName: string;
+}
+
 /** 검토 기록(구성 8)에서 기관용에 넣는 것. */
 export interface DeliveryReview {
   approvedByName: string;
@@ -96,11 +103,11 @@ const DAILY_OMISSIONS: readonly Rule<DailyReportContent>[] = [
   ["담당자용 권고 문장과 근거", (c) => c.recommendations.length > 0],
 ];
 
-export function toGuardianDailyCopy(content: DailyReportContent, agency: DeliveryAgency): GuardianCopyResult<GuardianDailyCopy> {
+export function toGuardianDailyCopy(content: DailyReportContent, subject: DeliverySubject, agency: DeliveryAgency): GuardianCopyResult<GuardianDailyCopy> {
   const status = content.overallStatus;
   const copy: GuardianDailyCopy = {
-    date: content.header.when,
-    recipientName: content.header.who,
+    date: subject.date,
+    recipientName: subject.recipientName,
     summaryLine: content.guardian.summaryLine.trim() || GUARDIAN_FALLBACK_TEXT,
     overallStatus: {
       activity: status.activity || NO_RECORD,

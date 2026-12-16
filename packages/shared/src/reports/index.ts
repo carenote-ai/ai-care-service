@@ -45,6 +45,7 @@ export {
   type AgencyIncidentCopy,
   type DeliveryAgency,
   type DeliveryReview,
+  type DeliverySubject,
   type GuardianCopyResult,
   type GuardianDailyCopy,
   type GuardianIncidentCopy,
