@@ -1,10 +1,11 @@
 import { ReportGeneratePayload } from "@ai-care/contracts";
-import { and, asc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import * as schema from "../db/schema/index.js";
 import { buildAliases, createPersonalInfoMasker } from "../documents/pseudonymize.js";
 import { computeRecipientDayStats } from "../devices/device-uptime.js";
 import { loadRelatedNames } from "../documents/related-names.js";
 import type { MessageHandler } from "../queue/consumer.js";
+import { requestGeneralNotification } from "../queue/general-notification.js";
 import { createOutboxContext, type DbExecutor, type OutboxDatabase } from "../queue/outbox.js";
 import type { DailyActivityBatch, DailyIncident, DailyVisitLog } from "./daily-content.js";
 import { generateDailyReport, type GeneratedDailyReport, type GenerateDailyReportDeps } from "./generate-daily.js";
@@ -107,7 +108,8 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
         ),
       )
       .orderBy(asc(activityBatches.hourStart), asc(activityBatches.deviceId));
-    if (logRows.length === 0 && incidentRows.length === 0 && batchRows.length === 0) {
+    // 반려 뒤 다시 만드는 판(2 이상)은 행이 이미 `GENERATING`이라, 자료가 없어도 만들어야 멈춘 채 남지 않습니다.
+    if (revision === 1 && logRows.length === 0 && incidentRows.length === 0 && batchRows.length === 0) {
       logger.info("안부확인·사건·활동 요약이 없는 날이라 보고서를 만들지 않음", { traceId: message.traceId, date });
       return { kind: "SKIP", reason: "NO_INPUT" };
     }
@@ -200,7 +202,14 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       return;
     }
     await tx.insert(reportRevisions).values({ reportId: outcome.reportId, revision: outcome.revision, content: outcome.content, aiDraft: outcome.aiStatus === "OK" ? outcome.content : null, reason: "GENERATED", createdBy: null });
-    await requestReportPendingNotifications(createOutboxContext(tx), { recipientId: outcome.recipientId, reportId: outcome.reportId, date: outcome.date, traceId: message.traceId });
+    const ctx = createOutboxContext(tx);
+    // 반려 뒤 다시 만든 판은 반려한 사회복지사에게 알립니다(F-RPT-06 5번). 날짜마다 한 번만 알리는 처음 판의 규칙을 쓰면 빠집니다.
+    const [rejector] = outcome.revision > 1 ? await tx.select({ userId: reports.reviewedBy }).from(reports).where(and(eq(reports.id, outcome.reportId), isNotNull(reports.rejectedAt))) : [];
+    if (rejector?.userId) {
+      await requestGeneralNotification(ctx, { userId: rejector.userId, type: "REPORT_PENDING", reference: { kind: "report", id: outcome.reportId }, traceId: message.traceId });
+    } else {
+      await requestReportPendingNotifications(ctx, { recipientId: outcome.recipientId, reportId: outcome.reportId, date: outcome.date, traceId: message.traceId });
+    }
     logger.info("일일 리포트 생성", { traceId: message.traceId, reportId: outcome.reportId, aiStatus: outcome.aiStatus, anomalyCount: outcome.anomalies.length });
   }
 

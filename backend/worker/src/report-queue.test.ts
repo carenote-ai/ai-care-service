@@ -24,8 +24,8 @@ const deps = { runtime, storage: createMemoryDocumentStorage(), llm: null, gener
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
 describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
-  it("보고서 큐 처리기는 문서 추출·일일 리포트 생성만 갖고, 체인 메시지(PUSH_SEND·ESCALATION_TIMER)는 처리하지 않는다", () => {
-    expect(Object.keys(createReportHandlers(deps))).toEqual(["DOCUMENT_EXTRACT", "REPORT_GENERATE", "REPORT_DELIVER"]);
+  it("보고서 큐 처리기는 문서 추출·보고서 생성·반려 분석·전달만 갖고, 체인 메시지(PUSH_SEND·ESCALATION_TIMER)는 처리하지 않는다", () => {
+    expect(Object.keys(createReportHandlers(deps))).toEqual(["DOCUMENT_EXTRACT", "REPORT_GENERATE", "REPORT_REJECTION_ANALYZE", "REPORT_DELIVER"]);
     const registry = createHandlerRegistry(createReportHandlers(deps));
     for (const type of ["PUSH_SEND", "ESCALATION_TIMER"] as const) {
       const message = createEnvelope({
@@ -40,7 +40,7 @@ describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
   });
 
   it("긴급 큐에는 문서 추출·보고서 메시지를 넣을 수 없고 보고서 큐는 받는다", () => {
-    for (const type of ["DOCUMENT_EXTRACT", "REPORT_GENERATE", "REPORT_DELIVER"] as const) {
+    for (const type of ["DOCUMENT_EXTRACT", "REPORT_GENERATE", "REPORT_REJECTION_ANALYZE", "REPORT_DELIVER"] as const) {
       expect(() => assertQueueAccepts("EMERGENCY", type, 0)).toThrow(OutboxInputError);
       expect(() => assertQueueAccepts("REPORT", type, 0)).not.toThrow();
     }
