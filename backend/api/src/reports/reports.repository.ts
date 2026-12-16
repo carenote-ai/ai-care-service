@@ -1,5 +1,6 @@
 import type { ReportStatus, ReportType } from "@ai-care/contracts";
 import { schema } from "@ai-care/shared/db";
+import { supplementVisibleTo } from "@ai-care/shared/reports";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 
@@ -26,6 +27,8 @@ export interface ReportListRow {
   /** 커서용. 마이크로초까지 그대로 담은 DB의 문자열(JS 시각은 밀리초라 줄을 건너뛸 수 있음) */
   createdAtText: string;
   approvedAt: Date | null;
+  rejectedAt: Date | null;
+  rejectionMissingItems: unknown;
 }
 
 export interface ReportListFilter {
@@ -37,6 +40,9 @@ export interface ReportListFilter {
   type?: ReportType | undefined;
   recipientId?: string | undefined;
   excludeTest: boolean;
+  /** 보완 요청 목록(`ST-070`): 반려됨과 반려 뒤 다시 만드는 중인 일일 리포트. 생활지원사면 `supplementFor`에 자기 ID */
+  supplement?: boolean | undefined;
+  supplementFor?: string | undefined;
   /** 앞 쪽의 마지막 줄. 이 줄보다 뒤의 줄만 읽습니다. */
   after?: { hasAnomaly: boolean; createdAtText: string; id: string } | undefined;
   limit: number;
@@ -74,7 +80,12 @@ export async function countGenerating(db: DbExecutor, filter: Omit<ReportListFil
  */
 export async function listReports(db: DbExecutor, filter: ReportListFilter): Promise<ReportListRow[]> {
   const conditions = scopeConditions(filter);
-  conditions.push(filter.status ? inArray(reports.status, filter.status) : ne(reports.status, "GENERATING"));
+  if (filter.supplement) {
+    conditions.push(eq(reports.type, "DAILY"), sql`(${reports.status} = 'REJECTED' or (${reports.status} = 'GENERATING' and ${reports.rejectedAt} is not null))`);
+    if (filter.supplementFor) conditions.push(supplementVisibleTo(filter.supplementFor));
+  }
+  if (filter.status) conditions.push(inArray(reports.status, filter.status));
+  else if (!filter.supplement) conditions.push(ne(reports.status, "GENERATING"));
   if (filter.after) {
     // 정렬이 모두 내림차순이라 행 비교 하나로 "이 줄보다 뒤"를 고릅니다.
     conditions.push(
@@ -97,6 +108,8 @@ export async function listReports(db: DbExecutor, filter: ReportListFilter): Pro
       createdAt: reports.createdAt,
       createdAtText: sql<string>`${reports.createdAt}::text`,
       approvedAt: reports.approvedAt,
+      rejectedAt: reports.rejectedAt,
+      rejectionMissingItems: reports.rejectionMissingItems,
     })
     .from(reports)
     .innerJoin(recipients, eq(recipients.id, reports.recipientId))
@@ -257,4 +270,61 @@ export async function markPreviewChecked(tx: DbExecutor, reportId: string, audie
 export async function findRecipientAgencyId(db: DbExecutor, recipientId: string): Promise<string | null> {
   const [row] = await db.select({ agencyId: recipients.agencyId }).from(recipients).where(eq(recipients.id, recipientId)).limit(1);
   return row?.agencyId ?? null;
+}
+
+/**
+ * `PENDING_REVIEW` → `REJECTED` 조건부 업데이트(F-RPT-06 1번). 반려 사유와 검토자를 남기고 앞선 누락 항목은 비웁니다. 바뀐 행이 없으면 null.
+ */
+export async function rejectReport(tx: DbExecutor, input: { reportId: string; reviewerId: string; reason: string }): Promise<{ rejectedAt: Date } | null> {
+  const [row] = await tx
+    .update(reports)
+    .set({
+      status: "REJECTED",
+      reviewedBy: input.reviewerId,
+      rejectedAt: sql`now()`,
+      rejectionReason: input.reason,
+      rejectionMissingItems: null,
+      version: sql`${reports.version} + 1`,
+    })
+    .where(and(eq(reports.id, input.reportId), eq(reports.status, "PENDING_REVIEW")))
+    .returning({ rejectedAt: reports.rejectedAt });
+  return row?.rejectedAt ? { rejectedAt: row.rejectedAt } : null;
+}
+
+/** 반려한 판을 이력으로 남깁니다. 사유는 `edits`의 한 줄로 담아 다음 반려가 `reports`를 덮어도 남게 합니다. */
+export async function insertRejectionRevision(
+  tx: DbExecutor,
+  input: { reportId: string; revision: number; content: unknown; reason: string; createdBy: string },
+): Promise<void> {
+  await tx.insert(reportRevisions).values({
+    reportId: input.reportId,
+    revision: input.revision,
+    content: input.content,
+    aiDraft: null,
+    edits: [{ path: "rejection.reason", before: null, after: input.reason }],
+    reason: "REJECTED",
+    createdBy: input.createdBy,
+  });
+}
+
+/**
+ * `REJECTED` → `GENERATING` 조건부 업데이트(F-RPT-06 5번). 판 번호를 올리고 본문을 비워 생성 처리기가 새 판을 채우게 합니다.
+ * 이전 본문은 `report_revisions`에 남아 있습니다. 바뀐 행이 없으면 null.
+ */
+export async function restartGeneration(tx: DbExecutor, reportId: string): Promise<{ revision: number } | null> {
+  const [row] = await tx
+    .update(reports)
+    .set({
+      status: "GENERATING",
+      revision: sql`${reports.revision} + 1`,
+      version: sql`${reports.version} + 1`,
+      content: null,
+      aiStatus: null,
+      isInputChanged: false,
+      isAgencyPreviewChecked: false,
+      isGuardianPreviewChecked: false,
+    })
+    .where(and(eq(reports.id, reportId), eq(reports.status, "REJECTED")))
+    .returning({ revision: reports.revision });
+  return row ?? null;
 }

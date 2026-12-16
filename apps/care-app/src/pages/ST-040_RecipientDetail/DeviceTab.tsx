@@ -1,8 +1,10 @@
-import { Badge, Card, InfoRows, ListState, formatKstDateTime } from "@ai-care/ui";
+import { Badge, Button, Card, InfoRows, ListState, formatKstDateTime } from "@ai-care/ui";
 import type { DeviceListItem } from "@ai-care/contracts";
+import { useState } from "react";
 import { OFFLINE_REASON_LABEL, WARNING_LABEL, batteryText } from "../../features/recipient/device.js";
 import { useRecipientDevices } from "../../features/recipient/queries.js";
 import { LOCATION_LABEL } from "../../features/recipient/view.js";
+import { DeviceAddDialog } from "./DeviceAddDialog.js";
 
 function connectionBadge({ status, health }: DeviceListItem) {
   if (status === "REVOKED") return <Badge tone="gray">폐기됨</Badge>;
@@ -18,14 +20,6 @@ function DeviceCard({ device }: { device: DeviceListItem }) {
     <Card title={`${LOCATION_LABEL[device.location]} · ${device.label}`} aside={connectionBadge(device)}>
       {isActive ? (
         <>
-          <InfoRows
-            label="기기 상태"
-            rows={[
-              ...(health.offlineReason ? [{ label: "상태", value: OFFLINE_REASON_LABEL[health.offlineReason] }] : []),
-              { label: "마지막 수신", value: health.lastHeartbeatAt ? formatKstDateTime(health.lastHeartbeatAt) : "없음" },
-              { label: isOffline ? "마지막 신호 때 배터리" : "배터리", value: batteryText(health) },
-            ]}
-          />
           {health.warnings.length > 0 ? (
             <ul className="flex flex-wrap gap-1" aria-label="경고">
               {health.warnings.map((kind) => (
@@ -35,23 +29,39 @@ function DeviceCard({ device }: { device: DeviceListItem }) {
               ))}
             </ul>
           ) : null}
+          <InfoRows
+            label="기기 상태"
+            rows={[
+              ...(health.offlineReason ? [{ label: "상태", value: OFFLINE_REASON_LABEL[health.offlineReason] }] : []),
+              { label: "마지막 수신", value: health.lastHeartbeatAt ? formatKstDateTime(health.lastHeartbeatAt) : "없음" },
+              { label: isOffline ? "마지막 신호 때 배터리" : "배터리", value: batteryText(health) },
+              { label: "기기 온도", value: health.lastTemperatureC === null ? "없음" : `${health.lastTemperatureC}℃` },
+            ]}
+          />
         </>
       ) : null}
     </Card>
   );
 }
 
-/** `ST-040` 기기 탭(명세 05장). "기기 추가"는 #658이 더합니다. */
-export function DeviceTab({ recipientId }: { recipientId: string }) {
+/** `ST-040` 기기 탭(명세 05장). "기기 추가"는 생활지원사에게만 보입니다(배정 확인은 서버가 합니다). */
+export function DeviceTab({ recipientId, canAdd }: { recipientId: string; canAdd: boolean }) {
   const devices = useRecipientDevices(recipientId);
+  const [adding, setAdding] = useState(false);
   if (devices.isPending) return <ListState state="loading" />;
   if (!devices.data) return <ListState state="error" onRetry={() => void devices.refetch()} />;
-  if (devices.data.length === 0) return <ListState state="empty" emptyMessage="등록된 기기가 없습니다." />;
   return (
     <>
+      {devices.data.length === 0 ? <ListState state="empty" emptyMessage="등록된 기기가 없습니다." /> : null}
       {devices.data.map((device) => (
         <DeviceCard key={device.id} device={device} />
       ))}
+      {canAdd ? (
+        <Button block onClick={() => setAdding(true)}>
+          기기 추가
+        </Button>
+      ) : null}
+      {adding ? <DeviceAddDialog recipientId={recipientId} onClose={() => setAdding(false)} /> : null}
     </>
   );
 }

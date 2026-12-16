@@ -19,12 +19,29 @@ export function durationText(minutes: number): string {
   return minutes % 60 === 0 ? `${hours}시간` : `${hours}시간 ${minutes % 60}분`;
 }
 
+/** 자세별 시간. `strength`는 한 줄 막대에서 같은 초록의 진하기입니다(`[제안]`, 부록 B). */
 export function postureItems(activity: RecipientActivity) {
   const { standing, sitting, lying, absent } = activity.postureMinutes;
   return [
-    { label: "서 있음", value: durationText(standing) },
-    { label: "앉음", value: durationText(sitting) },
-    { label: "누움", value: durationText(lying) },
-    { label: "화면에 없음", value: durationText(absent) },
+    { label: "서 있음", minutes: standing, strength: 1 },
+    { label: "앉음", minutes: sitting, strength: 0.6 },
+    { label: "누움", minutes: lying, strength: 0.3 },
+    { label: "화면에 없음", minutes: absent, strength: 0 },
   ];
+}
+
+export const HOUR_SPAN = 2;
+
+/** 시간대별 활동량 24칸을 2시간 단위 12칸으로. 자료가 있는 시간의 평균이고, 한 시간이라도 끊겼으면 회색입니다. */
+export function hourBuckets(hourly: RecipientActivity["hourly"]) {
+  return Array.from({ length: 24 / HOUR_SPAN }, (_, index) => {
+    const hour = index * HOUR_SPAN;
+    const hours = hourly.filter((h) => h.hour >= hour && h.hour < hour + HOUR_SPAN);
+    const values = hours.flatMap((h) => (h.activityIndex === null ? [] : [h.activityIndex]));
+    return {
+      hour,
+      value: values.length === 0 ? null : values.reduce((sum, v) => sum + v, 0) / values.length,
+      muted: hours.some((h) => h.isDisconnected),
+    };
+  });
 }

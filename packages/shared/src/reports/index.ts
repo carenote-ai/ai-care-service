@@ -62,3 +62,12 @@ export {
 } from "./delivery-handler.js";
 export { renderAgencyReportHtml, type AgencyHtmlInput } from "./delivery-render.js";
 export { runReportDeliveryJob, type ReportDeliveryJobDeps } from "./delivery-requeue.js";
+export { findSupplementWorkers, supplementVisibleTo } from "./supplement.js";
+export {
+  createReportRejectionHandler,
+  mockRejectionResponder,
+  validateRejectionOutput,
+  REJECTION_SYSTEM_PROMPT,
+  type ReportRejectionDeps,
+  type ReportRejectionOutcome,
+} from "./rejection-handler.js";

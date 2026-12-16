@@ -4,6 +4,9 @@ import type {
   ContactViewExtensionResponse,
   DashboardItem,
   DeviceListItem,
+  DeviceRegistrationCodeCreateRequest,
+  DeviceRegistrationCodeCreateResponse,
+  DeviceRegistrationCodeStatusResponse,
   DocumentDetailResponse,
   DocumentUploadResponse,
   GuardianRecipientListItem,
@@ -150,6 +153,10 @@ export interface CareApi {
   /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
   getRecipientActivity(recipientId: string, date?: string): Promise<RecipientActivity>;
   listRecipientDevices(recipientId: string): Promise<DeviceListItem[]>;
+  /** `ST-040` "기기 추가": 등록 코드 발급(배정된 생활지원사). 코드 원문은 이 응답에만 있습니다. */
+  issueDeviceRegistrationCode(recipientId: string, body: DeviceRegistrationCodeCreateRequest): Promise<DeviceRegistrationCodeCreateResponse>;
+  /** 등록 코드 상태(대기·사용됨·만료) */
+  getDeviceRegistrationCodeStatus(codeId: string): Promise<DeviceRegistrationCodeStatusResponse>;
   /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
@@ -181,6 +188,10 @@ export interface CareApi {
   /** 일괄 승인(`SW-020`) */
   approveReports(reportIds: string[]): Promise<ReportBulkApprovalResponse>;
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
+  /** 보고서 반려(`SW-032`) */
+  rejectReport(reportId: string, reason: string): Promise<reports.ReportRejectionResponse>;
+  /** 보완 완료(`ST-071`). 보고서를 다시 만듭니다. */
+  regenerateReport(reportId: string): Promise<reports.ReportRegenerationResponse>;
   /** 전달 현황(`SW-033`) */
   listReportDeliveries(reportId: string): Promise<ReportDeliveriesResponse>;
   /** 실패한 전달 다시 보내기(`SW-033`) */
@@ -227,6 +238,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
     listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),
+    issueDeviceRegistrationCode: (recipientId, body) => recipients.issueDeviceRegistrationCode(authed, recipientId, body),
+    getDeviceRegistrationCodeStatus: (codeId) => recipients.getDeviceRegistrationCodeStatus(authed, codeId),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId, duplicateResolution) => documents.confirmVisitLog(authed, visitLogId, duplicateResolution),
@@ -247,6 +260,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     resendReport: (reportId) => reports.resendReport(authed, reportId),
     getDeliveryAttachment: (deliveryId) => reports.getDeliveryAttachment(authed, deliveryId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
+    rejectReport: (reportId, reason) => reports.rejectReport(authed, reportId, reason),
+    regenerateReport: (reportId) => reports.regenerateReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
   };

@@ -14,6 +14,9 @@ import {
   type ReportDetail,
   type ReportListItem,
   type ReportListQuery,
+  type ReportRegenerationResponse,
+  type ReportRejectionResponse,
+  ReportMissingItem,
   type Role,
 } from "@ai-care/contracts";
 import { AppError, appErrorOf, createAuditLog, decodeCursor, encodeCursor, includeTestRecords, notFound, type Logger } from "@ai-care/shared";
@@ -67,7 +70,8 @@ export function createReportsService(deps: ReportsDeps) {
   const { db, outbox, logger } = deps;
   const audit = createAuditLog({ store: createAuditStore(db) });
 
-  const toListItem = (row: repo.ReportListRow): ReportListItem => ({
+  // 반환 타입을 적지 않습니다. `ReportListItem`으로 적으면 목록용 `rejection` 모양이 상세 응답의 `rejection`과 겹쳐 타입이 맞지 않습니다.
+  const toListItem = (row: repo.ReportListRow) => ({
     id: row.id,
     type: row.type,
     status: row.status,
@@ -83,6 +87,25 @@ export function createReportsService(deps: ReportsDeps) {
   });
 
   const timeline = createTimelineService({ db });
+
+  /** 저장한 누락 항목. 정리 전이거나 AI 정리에 실패했으면 `null` */
+  const missingItemsOf = (value: unknown): ReportMissingItem[] | null => {
+    const parsed = z.array(ReportMissingItem).safeParse(value);
+    return parsed.success ? parsed.data : null;
+  };
+
+  /** 반려 정보. 반려 상태이거나 반려 뒤 다시 만드는 중일 때만 싣습니다. */
+  const rejectionOf = async (row: repo.ReportDetailRow): Promise<ReportDetail["rejection"]> => {
+    if ((row.status !== "REJECTED" && row.status !== "GENERATING") || !row.rejectedAt || !row.rejectionReason) return undefined;
+    const missingItems = missingItemsOf(row.rejectionMissingItems);
+    return {
+      reason: row.rejectionReason,
+      rejectedAt: row.rejectedAt.toISOString(),
+      rejectedByName: (row.reviewedBy ? await repo.findUserName(db, row.reviewedBy) : null) ?? "",
+      missingItemCount: missingItems?.length ?? null,
+      missingItems,
+    };
+  };
 
   /** 관리자에게 기관이 있으면 다른 기관의 보고서는 없는 것과 같이 404입니다. */
   const loadForRead = async (actor: ReportActor, reportId: string): Promise<repo.ReportDetailRow> => {
@@ -108,6 +131,7 @@ export function createReportsService(deps: ReportsDeps) {
 
   const detailOf = async (actor: ReportActor, row: repo.ReportDetailRow): Promise<ReportDetail> => ({
     ...toListItem({ ...row, createdAtText: "" }),
+    rejection: await rejectionOf(row),
     revision: row.revision,
     version: row.version,
     content: (row.content ?? null) as ReportDetail["content"],
@@ -186,10 +210,14 @@ export function createReportsService(deps: ReportsDeps) {
         recipientId: query.recipientId,
         excludeTest: !includeTestRecords(query.isTest, "list"),
       };
+      // 생활지원사는 보완 요청 목록만 읽습니다.
+      if (actor.role === "CARE_WORKER" && !query.supplement) throw appErrorOf("AUTH_ROLE_FORBIDDEN");
       // 한 건을 더 읽어 다음 쪽이 있는지 봅니다.
       const rows = await repo.listReports(db, {
         ...scope,
         status: query.status,
+        supplement: query.supplement,
+        supplementFor: actor.role === "CARE_WORKER" ? actor.userId : undefined,
         after: payload ? { hasAnomaly: payload.a, createdAtText: payload.c, id: payload.i } : undefined,
         limit: query.limit + 1,
       });
@@ -209,7 +237,13 @@ export function createReportsService(deps: ReportsDeps) {
           })),
         );
       }
-      return { items: page.map(toListItem), nextCursor, generatingCount: await repo.countGenerating(db, scope) };
+      const items = query.supplement
+        ? page.map((row) => ({
+            ...toListItem(row),
+            ...(row.rejectedAt ? { rejection: { rejectedAt: row.rejectedAt.toISOString(), missingItemCount: missingItemsOf(row.rejectionMissingItems)?.length ?? null } } : {}),
+          }))
+        : page.map(toListItem);
+      return { items, nextCursor, generatingCount: await repo.countGenerating(db, scope) };
     },
 
     /**
@@ -268,6 +302,75 @@ export function createReportsService(deps: ReportsDeps) {
       const row = await repo.findReport(db, reportId);
       if (!row) throw notFound();
       return detailOf(actor, row);
+    },
+
+    /**
+     * `POST /reports/{reportId}/rejection` — 배정된 사회복지사, 검토 대기인 일일 리포트만. 상태 변경·반려 이력·누락 항목 정리 작업·감사 로그가 한 트랜잭션입니다.
+     * 사유가 없으면 422 `REJECTION_REASON_REQUIRED`. 사건 보고서의 반려는 `P1`이라 409로 거절합니다(G-96).
+     */
+    async reject(actor: ReportActor, reportId: string, rawReason: string | undefined, traceId: string): Promise<ReportRejectionResponse> {
+      return outbox.transaction(async (ctx) => {
+        const { tx } = ctx;
+        const report = await repo.lockReport(tx, reportId);
+        if (!report) throw notFound();
+        await assertRecipientAccess(tx, actor, report.recipientId);
+        const reason = rawReason?.trim() ?? "";
+        if (reason === "") throw appErrorOf("REJECTION_REASON_REQUIRED");
+        if (report.type !== "DAILY" || report.status !== "PENDING_REVIEW") throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        const rejected = await repo.rejectReport(tx, { reportId, reviewerId: actor.userId, reason });
+        if (!rejected) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        await repo.insertRejectionRevision(tx, { reportId, revision: report.revision, content: report.content, reason, createdBy: actor.userId });
+        await ctx.enqueue({
+          queue: "REPORT",
+          message: createEnvelope({
+            type: "REPORT_REJECTION_ANALYZE",
+            idempotencyKey: idempotencyKey.reportRejectionAnalyze(reportId, report.revision),
+            traceId,
+            incidentId: null,
+            payload: { reportId, revision: report.revision },
+          }),
+        });
+        // 사유 원문은 감사 로그에 넣지 않습니다.
+        await createAuditLog({ store: createAuditStore(tx) }).record({
+          action: "REPORT_REJECTED",
+          actor: { type: "USER", id: actor.userId },
+          targetId: reportId,
+          result: "SUCCESS",
+          detail: { reportType: report.type, revision: report.revision },
+          traceId,
+        });
+        return { id: reportId, status: "REJECTED" as const, rejectedAt: rejected.rejectedAt.toISOString() };
+      });
+    },
+
+    /**
+     * `POST /reports/{reportId}/regeneration` — 배정된 생활지원사·사회복지사의 "보완 완료". `REJECTED`인 일일 리포트를 `GENERATING`으로 돌리고
+     * 새 판의 `REPORT_GENERATE`를 같은 트랜잭션에 넣습니다. 두 번 눌러도 두 번째는 409입니다. `PENDING_REVIEW` 재생성(F-RPT-10)은 #188입니다.
+     */
+    async regenerate(actor: ReportActor, reportId: string, traceId: string): Promise<ReportRegenerationResponse> {
+      return outbox.transaction(async (ctx) => {
+        const { tx } = ctx;
+        const report = await repo.lockReport(tx, reportId);
+        if (!report) throw notFound();
+        await assertRecipientAccess(tx, actor, report.recipientId);
+        const date = report.reportDate;
+        if (report.type !== "DAILY" || report.status !== "REJECTED" || !date) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        const restarted = await repo.restartGeneration(tx, reportId);
+        if (!restarted) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        const { revision } = restarted;
+        await ctx.enqueue({
+          queue: "REPORT",
+          message: createEnvelope({
+            type: "REPORT_GENERATE",
+            idempotencyKey: idempotencyKey.reportGenerateDaily(report.recipientId, date, revision),
+            traceId,
+            incidentId: null,
+            payload: { reportType: "DAILY", recipientId: report.recipientId, date, revision },
+          }),
+        });
+        logger.info("보고서 보완 완료, 다시 생성 요청", { traceId, reportId, revision });
+        return { id: reportId, status: "GENERATING" as const, revision };
+      });
     },
 
     /** `GET /reports/{reportId}/revisions` — 판과 수정 내역(최신 먼저). */

@@ -756,6 +756,20 @@ textarea.krds-input.cn-textarea {
   outline: none;
   box-shadow: none;
 }
+/* 탭이 많으면 줄을 바꾸지 않고 옆으로 밉니다(`Tabs`의 `scrollable`, `ST-040`). */
+.cn-tabs.scrollable .tab.full > ul {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cn-tabs.scrollable .tab.full > ul > li {
+  flex: 1 0 auto;
+}
+.cn-tabs.scrollable .tab.full .btn-tab {
+  padding-inline: var(--krds-padding-4);
+  white-space: nowrap;
+}
+
 /* 체크 상자(`Checkbox`) 글이 길면 줄을 바꿉니다. */
 .cn-check .krds-form-check label {
   word-break: keep-all;
@@ -1199,4 +1213,26 @@ body {
   justify-content: space-between;
   color: var(--cn-fg-subtle);
   font-size: var(--cn-fs-label);
+}
+
+/* ── 자세별 시간 한 줄 막대, 카메라(방)별 막대 (ST-040 활동 탭) ── */
+.cn-stackbar {
+  display: flex;
+  height: var(--krds-gap-4);
+  overflow: hidden;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-divider);
+}
+.cn-stackbar > span,
+.cn-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--cn-primary);
+}
+.cn-meter {
+  flex: 1;
+  height: var(--krds-gap-3);
+  overflow: hidden;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-divider);
 }

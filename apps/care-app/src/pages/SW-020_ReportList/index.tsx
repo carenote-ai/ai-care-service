@@ -13,6 +13,7 @@ import { useSession } from "../../session/SessionProvider.js";
 /** 승인한 뒤 목록으로 돌아올 때 `SW-030`이 실어 보내는 안내 */
 export interface ReportListLocationState {
   approved?: boolean;
+  rejected?: boolean;
 }
 
 /** 일괄 승인에서 고를 수 있는 줄: 검토 대기 일일 리포트이고 이상 소견이 없어야 합니다(명세 05장 `SW-020`). */
@@ -188,6 +189,7 @@ export function ReportList() {
   return (
     <AppShell title="보고서">
       {approved ? <Alert tone="success">승인했습니다.</Alert> : null}
+      {(location.state as ReportListLocationState | null)?.rejected ? <Alert tone="success">반려했습니다.</Alert> : null}
       {bulk.isError ? <Alert tone="danger">일괄 승인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.</Alert> : null}
       <FilterBar filters={[typeFilter, recipientFilter]} onChange={(name, value) => setParam(name === "종류" ? "type" : "recipientId", value)} />
       <TextInput label="날짜" type="date" value={filters.date ?? ""} onChange={(e) => setParam("date", e.target.value || null)} />

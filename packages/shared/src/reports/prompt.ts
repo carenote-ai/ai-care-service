@@ -1,6 +1,6 @@
 import { DailyReportLlmOutput, GuardianLlmOutput, type DailyReportContent } from "@ai-care/contracts";
 import { parseJsonObject } from "../documents/extraction.js";
-import { LlmError, type LlmClient } from "../documents/llm.js";
+import { LlmError, type LlmClient, type LlmTask } from "../documents/llm.js";
 import { GUARDIAN_FALLBACK_TEXT } from "./fallback-text.js";
 
 // 일일 리포트 LLM 호출 (명세 04 F-RPT-02, 06장 8-2, 이슈 #115). 원본용과 보호자용을 따로 부릅니다.
@@ -113,14 +113,14 @@ const REASK_COUNT = 1;
  * - 응답은 왔지만 비었거나 검증을 통과하지 못함: 한 번만 더 요청합니다(F-RPT-02 5번).
  * 둘은 따로 셉니다.
  */
-async function requestWithRetry<T>(llm: LlmClient, system: string, user: string, validate: (raw: string) => T | null, retryCount: number): Promise<LlmGeneration<T>> {
+export async function requestWithRetry<T>(llm: LlmClient, system: string, user: string, validate: (raw: string) => T | null, retryCount: number, task: LlmTask = "DAILY_REPORT"): Promise<LlmGeneration<T>> {
   let retriesLeft = retryCount;
   let reasksLeft = REASK_COUNT;
   let model: string | null = null;
   for (;;) {
     let reason: "LLM_ERROR" | "INVALID_OUTPUT";
     try {
-      const completion = await llm.complete({ task: "DAILY_REPORT", system, user });
+      const completion = await llm.complete({ task, system, user });
       model = completion.model;
       const output = validate(completion.content);
       if (output) {

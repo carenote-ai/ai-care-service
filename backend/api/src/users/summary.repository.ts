@@ -1,3 +1,4 @@
+import { supplementVisibleTo } from "@ai-care/shared/reports";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
@@ -37,8 +38,6 @@ export async function countActiveIncidents(db: DbExecutor, userId: string): Prom
  * 사건 보고서의 반려(`P1`, 조치한 담당자에게 감)는 세지 않습니다.
  */
 export async function countSupplementRequests(db: DbExecutor, userId: string): Promise<number> {
-  const entered = (extra: ReturnType<typeof sql>) =>
-    sql`exists (select 1 from ${visitLogs} v where v.recipient_id = ${reports.recipientId} and v.visit_date = ${reports.reportDate} and v.status in ('CONFIRMED', 'SUPERSEDED') ${extra})`;
   const [row] = await db
     .select({ count: countOf })
     .from(reports)
@@ -47,7 +46,7 @@ export async function countSupplementRequests(db: DbExecutor, userId: string): P
         eq(reports.type, "DAILY"),
         eq(reports.status, "REJECTED"),
         sql`${reports.recipientId} in ${assignedRecipientIds(userId)}`,
-        sql`(${entered(sql`and v.care_worker_id = ${userId}`)} or not ${entered(sql``)})`,
+        supplementVisibleTo(userId),
       ),
     );
   return row?.count ?? 0;

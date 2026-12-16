@@ -1,5 +1,5 @@
 // `GET /recipients/{id}`와 `/activity`·`/devices`의 가짜 응답(ST-040, #120). 값은 모두 가상입니다.
-import type { DashboardItem, DeviceListItem, RecipientActivity, RecipientStaffDetail } from "@ai-care/contracts";
+import type { DashboardItem, DeviceListItem, DeviceRegistrationCodeCreateResponse, DeviceRegistrationCodeStatusResponse, RecipientActivity, RecipientStaffDetail } from "@ai-care/contracts";
 
 export function mockRecipientDetail(item: DashboardItem): RecipientStaffDetail {
   return {
@@ -66,4 +66,30 @@ export function mockRecipientDevices(recipientId: string): DeviceListItem[] {
     device(3, "ENTRANCE", "입구", { connection: "OFFLINE", offlineReason: "AUTH_FAILED", offlineSince: "2026-12-16T08:00:00+09:00" }),
     { ...device(4, "KITCHEN", "예전 폰", { connection: "OFFLINE", offlineReason: "NO_HEARTBEAT" }), status: "REVOKED", revokedAt: "2026-12-10T09:00:00+09:00" },
   ];
+}
+
+const MOCK_CODE_TTL_MS = 10 * 60_000;
+
+/** 등록 코드 발급의 가짜 응답. 코드는 가상 값입니다. */
+export function mockRegistrationCode(codeId: string, now: Date): DeviceRegistrationCodeCreateResponse {
+  return {
+    codeId,
+    code: "TEST-CODE-ONLY-0000000000000000000000000000",
+    location: "KITCHEN",
+    label: "주방 입구",
+    expiresAt: new Date(now.getTime() + MOCK_CODE_TTL_MS).toISOString(),
+    serverTime: now.toISOString(),
+  };
+}
+
+export function mockRegistrationStatus(codeId: string, now: Date): DeviceRegistrationCodeStatusResponse {
+  return {
+    codeId,
+    recipientId: "10000000-0000-4000-8000-000000000001",
+    status: "PENDING",
+    expiresAt: new Date(now.getTime() + MOCK_CODE_TTL_MS).toISOString(),
+    usedAt: null,
+    device: null,
+    serverTime: now.toISOString(),
+  };
 }
