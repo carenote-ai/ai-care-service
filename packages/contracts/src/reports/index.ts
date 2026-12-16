@@ -14,7 +14,7 @@
 // 목록 줄과 상세에는 대상자 이름이 들어 있습니다(담당자 화면이라 배정된 대상자의 보고서만 나옵니다).
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, Uuid } from "../common.js";
-import { ReportStatus, ReportType } from "../enums/index.js";
+import { DeliveryChannel, DeliveryStatus, ReportStatus, ReportType } from "../enums/index.js";
 import { AnomalyCode, DailyReportContent, IncidentReportContent } from "../data/report.js";
 import { TimelineEntry } from "../data/monitoring.js";
 import { ErrorCode } from "../errors/index.js";
@@ -205,6 +205,44 @@ export type ReportBulkApprovalResult = z.infer<typeof ReportBulkApprovalResult>;
 
 export const ReportBulkApprovalResponse = z.looseObject({ results: z.array(ReportBulkApprovalResult) });
 export type ReportBulkApprovalResponse = z.infer<typeof ReportBulkApprovalResponse>;
+
+// ── 전달 현황·재전송 (명세 04 F-RPT-08, 06장 2, 이슈 #143). 배정된 사회복지사만 ──
+
+/** 전달 실패 사유. 주소·본문 같은 값은 싣지 않고 코드만 남깁니다. */
+export const ReportDeliveryFailureReason = z.enum(["PDF_FAILED", "ATTACHMENT_TOO_LARGE", "MAIL_SEND_FAILED", "PUSH_REQUEST_FAILED"]);
+export type ReportDeliveryFailureReason = z.infer<typeof ReportDeliveryFailureReason>;
+
+/** 받는 사람 하나, 채널 하나의 전달 기록. 기관은 `EMAIL`, 보호자는 `APP_PUSH`입니다. */
+export const ReportDeliveryItem = z.looseObject({
+  id: Uuid,
+  audience: z.enum(["AGENCY", "GUARDIAN"]),
+  channel: DeliveryChannel,
+  /** 기관 이름 또는 보호자 이름. 메일 주소는 싣지 않습니다. */
+  recipientName: z.string(),
+  status: DeliveryStatus,
+  attemptCount: z.number().int().nonnegative(),
+  /** 실패가 아니면 `null` */
+  failureReason: ReportDeliveryFailureReason.nullable(),
+  deliveredAt: DateTime.nullable(),
+  /** 보호자가 처음 열람한 시각 */
+  readAt: DateTime.nullable(),
+  /** `GET /report-deliveries/{deliveryId}/attachment`로 받을 PDF가 있음 */
+  hasAttachment: z.boolean(),
+  /** 남은 수동 재전송 횟수 (`report.resend_max_count`) */
+  resendRemaining: z.number().int().nonnegative(),
+});
+export type ReportDeliveryItem = z.infer<typeof ReportDeliveryItem>;
+
+/** `GET /reports/{reportId}/deliveries` 응답 `200`의 `data` */
+export const ReportDeliveriesResponse = z.looseObject({ status: ReportStatus, items: z.array(ReportDeliveryItem) });
+export type ReportDeliveriesResponse = z.infer<typeof ReportDeliveriesResponse>;
+
+/**
+ * `POST /reports/{reportId}/deliveries` 응답 `200`의 `data`. 요청 본문은 없습니다(받는 사람을 고르거나 바꿀 수 없음).
+ * 실패한 건 가운데 재전송 횟수가 남은 건을 다시 보내도록 작업을 등록합니다. 결과는 전달 현황으로 확인합니다.
+ */
+export const ReportResendResponse = z.looseObject({ status: ReportStatus, resendCount: z.number().int().positive() });
+export type ReportResendResponse = z.infer<typeof ReportResendResponse>;
 
 // ── 관리자 토큰의 상세 (허용 목록. 건강 상세·감지 근거·메모 원문 없음) ────────
 
