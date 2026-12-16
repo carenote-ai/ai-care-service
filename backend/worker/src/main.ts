@@ -43,7 +43,7 @@ import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQ
 import { createDbModeConditions, createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
 import { createPdfRenderer, createReportMailSender } from "./report-delivery-adapters.js";
-import { createLlmForWorker, startReportConsumerFromEnv, startScheduledJobs } from "./report-queue.js";
+import { createIndexDepsForWorker, createLlmForWorker, startReportConsumerFromEnv, startScheduledJobs } from "./report-queue.js";
 import { resolveWorkerPlan } from "./worker-queues.js";
 
 const env = readEnv();
@@ -105,7 +105,7 @@ if (plan.report !== "off") {
       policy: reportAlertPolicy,
     })),
   };
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, delivery, push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());

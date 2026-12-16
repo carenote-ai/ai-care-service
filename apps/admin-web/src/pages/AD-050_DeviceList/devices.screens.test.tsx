@@ -48,6 +48,7 @@ async function makeQr(location = "침실", label = "안방") {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("AD-050 기기 목록", () => {
@@ -259,6 +260,16 @@ describe("AD-043 기기 등록 QR", () => {
 
   it("남은 시간은 화면 시계가 아니라 서버 시각으로 센다 (10분)", async () => {
     // 가짜 서버의 시각(`SERVER_NOW`)은 이 시험이 도는 시각과 다릅니다. 화면 시계로 세면 0초이거나 터무니없는 값이 됩니다.
+    open(REGISTRATION_PATH);
+    const dialog = await makeQr();
+    expect(within(dialog).getByText(/^(10분 0초|9분 5\d초) 남음$/)).toBeTruthy();
+  });
+
+  it("발급 응답을 처리하는 사이 시계가 1ms 흘러도 남은 시간이 유효 시간(10분)을 넘지 않는다", async () => {
+    // 시계를 읽을 때마다 1ms씩 흐르게 합니다. 시계를 두 번 읽어 남은 시간을 세면 600,001ms가 되어 "10분 1초"로 올림됩니다(느린 CI에서 가끔 실패한 원인).
+    const realNow = Date.now.bind(Date);
+    let reads = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + reads++);
     open(REGISTRATION_PATH);
     const dialog = await makeQr();
     expect(within(dialog).getByText(/^(10분 0초|9분 5\d초) 남음$/)).toBeTruthy();

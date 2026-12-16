@@ -152,6 +152,8 @@ describe.skipIf(!TEST_DB_URL)("보고서 반려와 보완 (#156)", () => {
     const ok = await request("POST", `/reports/${w.report.id}/rejection`, w.social, { reason: "종료 시각이 비어 있습니다." });
     expect(ok.status).toBe(200);
     ReportRejectionResponse.parse(ok.body.data);
+    // 반려한 판은 색인 작업을 등록하지 않는다(#165).
+    expect(await queued("REPORT_INDEX", w.report.id)).toHaveLength(0);
     expect((await request("POST", `/reports/${w.report.id}/rejection`, w.social, { reason: "다시" })).status).toBe(409);
     const revisions = await db.select().from(reportRevisions).where(eq(reportRevisions.reportId, w.report.id));
     expect(revisions).toHaveLength(1);

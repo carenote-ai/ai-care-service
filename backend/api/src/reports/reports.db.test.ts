@@ -210,6 +210,10 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
   }
 
   const statusOf = async (reportId: string) => (await db.select({ status: reports.status }).from(reports).where(eq(reports.id, reportId)))[0]?.status;
+  const indexRows = async (reportId: string) =>
+    (await db.select().from(outboxMessages).where(eq(outboxMessages.messageType, "REPORT_INDEX"))).filter(
+      (row) => (row.envelope as { payload: { reportId: string } }).payload.reportId === reportId,
+    );
   const deliverRows = async (reportId: string) =>
     (await db.select().from(outboxMessages).where(eq(outboxMessages.messageType, "REPORT_DELIVER"))).filter(
       (row) => (row.envelope as { payload?: { reportId?: string } }).payload?.reportId === reportId,
@@ -294,6 +298,14 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       });
       // 개인정보(대상자 이름)는 메시지에 없다.
       expect(JSON.stringify(delivers[0]?.envelope)).not.toContain(RECIPIENT_NAME);
+
+      // 원본 색인 작업도 같은 트랜잭션에 등록된다(#165).
+      const indexes = await indexRows(report.id);
+      expect(indexes).toHaveLength(1);
+      expect(indexes[0]?.envelope).toMatchObject({
+        idempotencyKey: `REPORT_INDEX:${report.id}:1:INTERNAL:-`,
+        payload: { reportId: report.id, revision: 1, audience: "INTERNAL", guardianUserId: null },
+      });
 
       const audits = await approvalAudits(report.id);
       expect(audits).toHaveLength(1);

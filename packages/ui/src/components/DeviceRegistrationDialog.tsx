@@ -97,14 +97,16 @@ export function DeviceRegistrationDialog<L extends string>({
       }
       const serverNow = Date.parse(issued.serverTime);
       const expiresAtMs = Date.parse(issued.expiresAt);
-      setNow(Date.now());
+      // 시계는 한 번만 읽습니다. 두 번 읽으면 그 사이 흐른 1ms 때문에 남은 시간이 유효 시간을 넘어 "10분 1초"로 올림됩니다.
+      const clientNow = Date.now();
+      setNow(clientNow);
       setStep({
         kind: "issued",
         codeId: issued.codeId,
         qrText,
         expiresAtMs,
         totalMs: Math.max(1, expiresAtMs - serverNow),
-        clockOffsetMs: serverNow - Date.now(),
+        clockOffsetMs: serverNow - clientNow,
       });
     } catch (error) {
       if (seq !== issueSeq.current) return;
