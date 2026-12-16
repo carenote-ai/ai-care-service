@@ -107,6 +107,8 @@ common:
     state_poll_incident_sec: 30 # 사건 모드에서의 확인 주기 (G-03)
     incident_unreachable_stop_min: 30 # 서버에 이만큼 닿지 않으면 사건 모드를 멈춤 (G-03)
     min_supported_app_version: null # 감지 앱 최소 지원 버전. 비어 있으면 검사하지 않음 (G-16)
+  http:
+    trust_proxy_hops: 1 # API 앞 프록시 단계 수. X-Forwarded-For를 오른쪽에서 이만큼, 사설망 주소일 때만 믿고 그 앞 값을 요청 IP로 씀. 운영은 ALB 한 단계(12/16 인프라 확인, 이슈 #641)
   realtime:
     ws_ping_interval_sec: 25
   live:

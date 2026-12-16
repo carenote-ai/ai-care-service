@@ -198,6 +198,8 @@ const commonShape = {
     incident_unreachable_stop_min: posInt,
     min_supported_app_version: nullableVersion,
   }),
+  /** API 앞 프록시 단계 수(Fastify `trustProxy`). 운영은 ALB 한 단계(12/16 인프라 확인, #641) */
+  http: z.strictObject({ trust_proxy_hops: posInt }),
   realtime: z.strictObject({ ws_ping_interval_sec: posInt }),
   live: z.strictObject({ video_fallback_sec: posInt, ws_ticket_ttl_sec: posInt }),
   report: z.strictObject({
@@ -323,6 +325,7 @@ export const configSchema = z
     security: commonShape.security,
     incident: commonShape.incident,
     device: commonShape.device,
+    http: commonShape.http,
     realtime: commonShape.realtime,
     live: commonShape.live,
     report: commonShape.report,

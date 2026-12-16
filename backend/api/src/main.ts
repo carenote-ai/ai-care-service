@@ -149,6 +149,8 @@ if (mockFallEnabled) {
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
+  // 요청 IP를 ALB 뒤 실제 주소로 읽습니다(가입 요청 횟수 제한 #641). 단계 수는 인프라 구성에 맞춘 설정값입니다.
+  trustProxyHops: config.http.trust_proxy_hops,
   // 감지 설정(#95). 기기 토큰 확인에 서명 키가 필요하지만, 키가 없으면 검증 함수가 모든 토큰을 거절하므로 늘 등록합니다(이벤트 수신과 같음).
   deviceConfig: {
     db: database.db,
