@@ -185,9 +185,9 @@ export interface GuardianRecipientRow {
  */
 export async function listGuardianRecipients(
   db: DbExecutor,
-  options: { guardianUserId: string; afterCode?: string; limit: number },
+  options: { guardianUserId: string; afterCode?: string; recipientId?: string; limit: number },
 ): Promise<GuardianRecipientRow[]> {
-  const { guardianUserId, afterCode, limit } = options;
+  const { guardianUserId, afterCode, recipientId, limit } = options;
   return db
     .select({
       id: recipients.id,
@@ -207,6 +207,7 @@ export async function listGuardianRecipients(
         isNull(guardians.unlinkedAt),
         isNull(recipients.deletedAt),
         eq(recipients.status, "ACTIVE"),
+        recipientId ? eq(recipients.id, recipientId) : undefined,
         afterCode ? gt(recipients.recipientCode, afterCode) : undefined,
       ),
     )

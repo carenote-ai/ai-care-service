@@ -18,6 +18,7 @@ import { ExtractionReview } from "./pages/CW-031_ExtractionReview/index.js";
 import { VisitLogEntry } from "./pages/CW-020_VisitLogEntry/index.js";
 import { VisitLogList } from "./pages/CW-040_VisitLogList/index.js";
 import { VisitLogView } from "./pages/ST-050_VisitLogView/index.js";
+import { RecipientDetail } from "./pages/ST-040_RecipientDetail/index.js";
 import { ReportList } from "./pages/SW-020_ReportList/index.js";
 import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
 import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
@@ -70,6 +71,8 @@ export function App() {
             <Route path={ROUTES.newVisitLog} element={<VisitLogEntry />} />
             <Route path="/cw/visit-logs/:visitLogId/edit" element={<VisitLogEntry />} />
             <Route path="/visit-logs/:visitLogId" element={<VisitLogView />} />
+            {/* ST-040 대상자 상세(#120) */}
+            <Route path="/recipients/:recipientId" element={<RecipientDetail />} />
             <Route path={ROUTES.incidents} element={<IncidentList />} />
             {/* ST-020 사건 대응·ST-031 사건 기록: 서버가 준 view로 정합니다(#131). */}
             <Route path="/incidents/:incidentId" element={<IncidentScreen />} />

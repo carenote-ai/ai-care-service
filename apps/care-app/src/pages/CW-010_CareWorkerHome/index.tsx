@@ -58,7 +58,11 @@ export function CareWorkerHome() {
               return (
                 <PersonRow
                   key={item.id}
-                  name={item.name}
+                  name={
+                    <Link className="underline" to={ROUTES.recipient(item.id)}>
+                      {item.name}
+                    </Link>
+                  }
                   badge={<StatusBadge level={item.level} />}
                   sub={item.hasVisitLogToday ? "오늘 안부확인을 마쳤습니다" : "오늘 안부확인이 아직 없습니다"}
                   action={

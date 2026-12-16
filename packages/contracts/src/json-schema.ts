@@ -29,6 +29,7 @@ import {
   VisitLogUpdateRequest,
 } from "./visit-log/index.js";
 import {
+  RecipientActivity,
   RecipientAdminDetail,
   RecipientAssignment,
   RecipientAssignmentsReplaceRequest,
@@ -36,6 +37,7 @@ import {
   GuardianRecipientListItem,
   RecipientDetail,
   RecipientListItem,
+  RecipientStaffDetail,
   RecipientUpdateRequest,
 } from "./recipients/index.js";
 import {
@@ -160,6 +162,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "guardian-recipient-list-item": GuardianRecipientListItem,
   "recipient-detail": RecipientDetail,
   "recipient-admin-detail": RecipientAdminDetail,
+  "recipient-staff-detail": RecipientStaffDetail,
+  "recipient-activity": RecipientActivity,
   "recipient-create-request": RecipientCreateRequest,
   "recipient-update-request": RecipientUpdateRequest,
   "recipient-assignment": RecipientAssignment,
