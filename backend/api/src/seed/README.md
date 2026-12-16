@@ -5,12 +5,11 @@
 ## 실행 순서
 
 ```bash
-pnpm local:up            # PostgreSQL 등 의존 서비스
-cp infra/local/.env.example infra/local/.env   # 그리고 .env의 SEED_* 값을 채웁니다
-pnpm db:migrate          # 표 만들기
-pnpm db:seed             # 시드 넣기. 두 번 실행해도 중복되지 않습니다
-pnpm --filter @ai-care/api dev   # API 서버
+cp infra/local/.env.example infra/local/.env   # 처음 한 번. 그리고 .env의 SEED_* 값을 채웁니다
+pnpm local:up              # 서버·의존 서비스를 띄우고 마이그레이션과 시드까지 합니다
 ```
+
+DB만 다시 채울 때는 `pnpm db:migrate`(표 만들기), `pnpm db:seed`(시드 넣기)를 따로 실행합니다. 두 번 실행해도 중복되지 않습니다.
 
 - `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_CARE_WORKER_PASSWORD`, `SEED_SOCIAL_WORKER_PASSWORD`, `SEED_GUARDIAN_PASSWORD`, `FIELD_ENCRYPTION_LOCAL_KEY` 가운데 하나라도 비어 있으면 아무것도 넣지 않고 빠진 키 이름만 알립니다(종료 코드 0). 값은 로그에 쓰지 않습니다.
 - `.env`는 Git에 올라가지 않습니다. `infra/local/.env`가 `.env.example`보다 앞섭니다(이미 설정된 환경변수가 가장 앞).
@@ -68,7 +67,7 @@ pnpm --filter @ai-care/api dev   # API 서버
 
 ## 같은 로컬 DB를 여러 사람·세션이 함께 쓸 때 (#280)
 
-`pnpm db:seed`는 이미 있는 행을 건너뛰지만, **계정 비밀번호만은 예외**입니다. 환경변수의 `SEED_*` 값이 DB에 있는 비밀번호와 다르면 그 계정의 비밀번호를 바꾸고 잠금과 갱신 토큰도 풀어 로그인 중인 세션을 끊습니다(F-AUTH-09). 같은 DB(`ai_care`)를 쓰는 사람·세션이 서로 다른 값으로 시드를 돌리면 서로의 로그인이 깨집니다. 두 가지 중 하나를 씁니다.
+`pnpm db:seed`는 이미 있는 행을 건너뛰지만, **계정 비밀번호만은 예외**입니다. 환경변수의 `SEED_*` 값이 DB에 있는 비밀번호와 다르면 그 계정의 비밀번호를 바꾸고 잠금과 갱신 토큰도 풀어 로그인 중인 세션을 끊습니다(F-AUTH-09). 같은 DB(`ai_care`)를 쓰는 사람·세션이 서로 다른 값으로 시드를 돌리면 서로의 로그인이 깨집니다. `pnpm local:up`도 마지막에 시드를 돌리므로 같은 규칙을 따릅니다. 두 가지 중 하나를 씁니다.
 
 1. **`SEED_*` 값을 모두 같게 둡니다.** 같은 DB를 쓰는 사람끼리 값을 정해(저장소·이슈·PR·채팅에는 쓰지 않고 따로 전달) 각자의 `infra/local/.env`에 같은 값을 넣습니다. 한 사람이라도 다른 값으로 돌리면 그 뒤로 다른 사람은 로그인이 안 됩니다.
 2. **DB를 따로 씁니다(권장: 점검·시연 연습처럼 값을 마음대로 바꿔야 할 때).** 별도 DB 이름과 `DB_URL`로 마이그레이션·시드·api를 돌립니다. 공용 `ai_care` DB와 컨테이너는 건드리지 않습니다(PR #277에서 쓴 방법).

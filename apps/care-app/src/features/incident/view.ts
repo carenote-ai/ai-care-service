@@ -327,12 +327,14 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
     bands.push({ id: "CALL_NOT_ACCEPTED", tone: "danger", text: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요", call: true });
   }
   if (detail.lateBySec !== null) {
-    const detectedMs = Date.parse(detail.detectedAt);
-    const notifiedAt = Number.isNaN(detectedMs) ? null : new Date(detectedMs + detail.lateBySec * 1000).toISOString();
+    // 서버는 사건 시각(`detectedAt`)에 기록을 받은 시각을 넣으므로 그 시각이 알림 시각이고, 감지 시각은 늦은 만큼 뺀 값입니다
+    // (서버의 늦은 기록 알림 문구와 같은 계산, `device-events.service.ts`).
+    const receivedMs = Date.parse(detail.detectedAt);
+    const sensedAt = Number.isNaN(receivedMs) ? null : new Date(receivedMs - detail.lateBySec * 1000).toISOString();
     bands.push({
       id: "LATE_RECORD",
       tone: "warning",
-      text: `늦게 도착한 기록입니다.${notifiedAt ? ` 감지 ${formatTime(detail.detectedAt)} · 알림 ${formatTime(notifiedAt)}` : ""}`,
+      text: `늦게 도착한 기록입니다.${sensedAt ? ` 감지 ${formatTime(sensedAt)} · 알림 ${formatTime(detail.detectedAt)}` : ""}`,
     });
   }
   if (detail.resumedAt !== null) {

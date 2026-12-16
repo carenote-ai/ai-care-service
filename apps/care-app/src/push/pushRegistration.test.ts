@@ -90,3 +90,19 @@ describe("startPushRegistration", () => {
     expect(unhandled).not.toHaveBeenCalled();
   });
 });
+
+describe("등록 본문의 알림 설정", () => {
+  it("플러그인은 granted여도 폰 알림이 꺼져 있으면 꺼짐으로 등록한다 (Android 12 이하)", async () => {
+    const f = fakePlugin({ check: "granted" });
+    const sent: PushTokenRegisterRequest[] = [];
+    await startPushRegistration({
+      plugin: f.plugin,
+      platform: "ANDROID",
+      registerToken: async (b) => void sent.push(b),
+      readAlertSettings: async () => ({ notifications: false, emergencyChannel: true }),
+    });
+    f.emit("fcm-test-1");
+    await flush();
+    expect(sent).toEqual([{ fcmToken: "fcm-test-1", platform: "ANDROID", isNotificationEnabled: false, isEmergencyChannelEnabled: true }]);
+  });
+});

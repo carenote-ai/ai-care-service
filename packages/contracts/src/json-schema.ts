@@ -15,12 +15,15 @@ import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationRes
 import { DocumentExtractPayload } from "./messages/sqs.js";
 import {
   VISIT_LOG_SCHEMA_VERSION,
+  VisitLogAdminDetail,
   VisitLogCancellationResponse,
   VisitLogConfirmationRequest,
   VisitLogCreateRequest,
   VisitLogDetail,
   VisitLogDuplicateDetails,
   VisitLogFields,
+  VisitLogListItem,
+  VisitLogListQuery,
   VisitLogSaveResponse,
   VisitLogSchemaResponse,
   VisitLogUpdateRequest,
@@ -56,9 +59,9 @@ import {
   NotificationEventRequest,
   NotificationEventResponse,
 } from "./notifications/index.js";
-import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
+import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
-import { AgencyListItem, AgencyOption } from "./agencies/index.js";
+import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
 import {
   DetectionSettingsResponse,
   FallSensitivityResponse,
@@ -129,6 +132,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "visit-log-cancellation-response": VisitLogCancellationResponse,
   "visit-log-duplicate-details": VisitLogDuplicateDetails,
   "visit-log-schema-response": VisitLogSchemaResponse,
+  "visit-log-list-query": VisitLogListQuery,
+  "visit-log-list-item": VisitLogListItem,
+  "visit-log-admin-detail": VisitLogAdminDetail,
   "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,
@@ -176,6 +182,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "failed-notification-list-item": FailedNotificationListItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
+  "push-token-update-request": PushTokenUpdateRequest,
+  "push-token-update-response": PushTokenUpdateResponse,
   "report-list-query": ReportListQuery,
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
@@ -195,6 +203,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "user-approval-response": UserApprovalResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
+  "agency-create-request": AgencyCreateRequest,
+  "agency-update-request": AgencyUpdateRequest,
   "mock-fall-targets-response": MockFallTargetsResponse,
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,

@@ -213,9 +213,9 @@ profiles:
     ai:
       min_train_samples: 20
       min_samples_per_label: 5
-    alert: # 발표 시연용 짧은 값. 감지부터 119(모의)까지 약 1분 (#150)
+    alert: # 발표 시연용 짧은 값. 아무도 누르지 않으면 확정부터 119(모의)까지 약 20초(5 + 5 + 10) (#150, 부록 B 340번)
       still_confirm_sec: 30 # 낙상 후 무동작 확인. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 327번)
-      read_timeout_sec: 15
-      action_timeout_sec: 15
-      recheck_sec: 10
-      push_ttl_sec: 15
+      read_timeout_sec: 5 # 12/16 사용자 결정으로 15에서 줄임(부록 B 340번)
+      action_timeout_sec: 15 # 확인 → 조치 흐름을 보여 줄 시간이라 그대로
+      recheck_sec: 10 # 회복 시간(recovery_hold_sec 5초)과 좌표 지연을 담을 시간이라 그대로
+      push_ttl_sec: 15 # 시연 프로필만 read_timeout_sec보다 길게 둠. 5초면 폰이 잠깐 늦게 받을 때 푸시가 버려짐(부록 B 340번 [제안], #747)

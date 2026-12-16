@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION, type ActivityBucket, type ClipFrame, type SkeletonClip } from "@ai-care/contracts";
+import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION, type ActivityBucket, type ClipFrame, type LyingRule, type SkeletonClip } from "@ai-care/contracts";
 import { DEFAULT_CONFIG_VERSION, SIMULATOR_APP_VERSION } from "./defaults.js";
 import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
 
@@ -8,6 +8,7 @@ import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
 
 export type FallDetectedEvent = Extract<DeviceEvent, { type: "FALL_DETECTED" }>;
 export type HeartbeatEvent = Extract<DeviceEvent, { type: "HEARTBEAT" }>;
+export type LyingDetectedEvent = Extract<DeviceEvent, { type: "LYING_DETECTED" }>;
 export type ActivityBatchEvent = Extract<DeviceEvent, { type: "ACTIVITY_BATCH" }>;
 
 export interface EventContext {
@@ -72,8 +73,56 @@ export function buildFallEvent(context: EventContext): FallDetectedEvent {
   return DeviceEvent.parse(event) as FallDetectedEvent;
 }
 
-/** 정상 heartbeat: 배터리 충분, 충전 중, 카메라 정상, WebSocket 연결됨, 어둡지 않음. */
-export function buildHeartbeatEvent(context: EventContext & { isWsConnected: boolean }): HeartbeatEvent {
+/**
+ * 누움 기준마다 싣는 "움직임 없이 누워 있던 시간"(초). `config/detection.yaml`의 `lying.*` 운영 기준과 같게 두었고,
+ * 어긋나면 `backend/api/src/seed/simulator-compat.test.ts`가 실패합니다.
+ */
+export const LYING_STILL_SEC: Record<LyingRule, number> = {
+  FLOOR: 5 * 60,
+  NON_BEDROOM: 10 * 60,
+  DAYTIME: 30 * 60,
+  SLEEP_BEDROOM: 120 * 60,
+  AFTER_RECOVERY: 5 * 60,
+};
+
+/** 직전 10초 좌표: 처음부터 끝까지 누워 있습니다. */
+function buildLyingClip(startAt: Date): SkeletonClip {
+  const lm = toLandmarks(skeletonOf("LYING"));
+  const frames: ClipFrame[] = Array.from({ length: CLIP_SECONDS * CLIP_FPS }, (_, i) => ({ t: i * (1000 / CLIP_FPS), posture: "LYING", lm }));
+  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION, landmarkModel: LANDMARK_MODEL };
+}
+
+/** 장시간 누움 감지 이벤트. 서버는 이 이벤트의 처리(#174)가 들어오기 전까지 503으로 답합니다. */
+export function buildLyingEvent(context: EventContext & { rule: LyingRule }): LyingDetectedEvent {
+  const { now, rule } = context;
+  const stillSec = LYING_STILL_SEC[rule];
+  const event = {
+    eventId: context.eventId ?? randomUUID(),
+    type: "LYING_DETECTED",
+    occurredAt: now.toISOString(),
+    sentAt: now.toISOString(),
+    configVersion: context.configVersion ?? DEFAULT_CONFIG_VERSION,
+    payload: {
+      rule,
+      lyingSince: new Date(now.getTime() - stillSec * 1000).toISOString(),
+      stillSec,
+      clip: buildLyingClip(new Date(now.getTime() - CLIP_SECONDS * 1000)),
+    },
+  };
+  return DeviceEvent.parse(event) as LyingDetectedEvent;
+}
+
+export type HeartbeatStatus = "normal" | "low-battery" | "high-temp";
+
+/** 상태마다 바꾸는 값. 서버 경고 기준(`device.low_battery_pct`·`high_temp_c`)을 넘는 값이며 호환 시험이 확인합니다. */
+const HEARTBEAT_VALUES: Record<HeartbeatStatus, { batteryPct: number; isCharging: boolean; temperatureC: number }> = {
+  normal: { batteryPct: 80, isCharging: true, temperatureC: 31 },
+  "low-battery": { batteryPct: 10, isCharging: false, temperatureC: 31 },
+  "high-temp": { batteryPct: 80, isCharging: true, temperatureC: 50 },
+};
+
+/** heartbeat. 기본은 정상(배터리 충분, 충전 중)이고 `status`로 배터리·온도 경고 값을 싣습니다. 카메라 정상, 어둡지 않음. */
+export function buildHeartbeatEvent(context: EventContext & { isWsConnected: boolean; status?: HeartbeatStatus | undefined }): HeartbeatEvent {
   const { now } = context;
   const event = {
     eventId: context.eventId ?? randomUUID(),
@@ -82,9 +131,7 @@ export function buildHeartbeatEvent(context: EventContext & { isWsConnected: boo
     sentAt: now.toISOString(),
     configVersion: context.configVersion ?? DEFAULT_CONFIG_VERSION,
     payload: {
-      batteryPct: 80,
-      isCharging: true,
-      temperatureC: 31,
+      ...HEARTBEAT_VALUES[context.status ?? "normal"],
       appVersion: SIMULATOR_APP_VERSION,
       actualFps: 14.8,
       isCameraOk: true,

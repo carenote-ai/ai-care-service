@@ -5,10 +5,13 @@ export {
   OPS_ALERT_KINDS,
   opsAlertDedupeKey,
   opsAlertInputSchema,
+  opsAlertLevel,
+  opsAlertReasonText,
   renderOpsAlert,
   type OpsAlertCatalogEntry,
   type OpsAlertInput,
   type OpsAlertKind,
+  type OpsAlertLevel,
   type OpsAlertSubject,
 } from "./catalog.js";
 export { createMemoryDedupe, createPgDedupe, OPS_ALERT_MESSAGE_TYPE, type OpsAlertDedupe, type Queryable } from "./dedupe.js";

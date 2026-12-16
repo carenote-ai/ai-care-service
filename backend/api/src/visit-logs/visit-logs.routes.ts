@@ -1,5 +1,5 @@
-import { Uuid, VisitLogCreateRequest, VisitLogUpdateRequest } from "@ai-care/contracts";
-import { ok } from "@ai-care/shared";
+import { Uuid, VisitLogCreateRequest, VisitLogListQuery, VisitLogUpdateRequest } from "@ai-care/contracts";
+import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
@@ -8,13 +8,14 @@ import { confirmationRoutes } from "./confirmation.routes.js";
 import { createVisitLogsService, type VisitLogsDeps } from "./visit-logs.service.js";
 
 // 안부확인 입력 API (명세 04 F-VLOG-01·02·05, 06장 2-5·3-6, 이슈 #114). 역할은 라우터가, 배정·작성자 확인은 서비스 계층이 합니다.
-// 정의 조회·기록 상세는 담당자(생활지원사·사회복지사), 저장·수정·취소는 생활지원사입니다. 관리자 조회와 민감 항목 가림은 #139 몫입니다.
+// 정의 조회·기록 상세는 담당자(생활지원사·사회복지사), 저장·수정·취소는 생활지원사입니다. 관리자는 목록·기록 1건을 읽기 전용으로 보고 민감 항목은 가립니다(#139).
 
 export type VisitLogRoutesDeps = VisitLogsDeps & { jwtSecret: string };
 
 const params = z.object({ visitLogId: Uuid });
 const STAFF = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 const CARE_WORKER = ["CARE_WORKER"] as const;
+const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 
 export function visitLogRoutes(deps: VisitLogRoutesDeps) {
   const service = createVisitLogsService(deps);
@@ -30,6 +31,24 @@ export function visitLogRoutes(deps: VisitLogRoutesDeps) {
         preHandler: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, service.schema()),
+    );
+
+    app.get(
+      "/visit-logs",
+      {
+        schema: {
+          tags: ["visit-logs"],
+          summary:
+            "안부확인 목록(커서, F-VLOG-08). 담당자는 배정된 대상자의 기록, 관리자는 모든 대상자의 기록(읽기 전용, 감사 로그에 남음). 확인 전이 위, 그 안에서 방문일 최신순. 취소됨은 status=CANCELLED로만 나옴",
+          querystring: VisitLogListQuery,
+        },
+        preHandler: guard({ roles: STAFF_AND_ADMIN }),
+      },
+      async (request, reply) => {
+        const { items, nextCursor } = await service.list(requireAuthUser(request), request.query, request.traceId);
+        reply.header("cache-control", "no-store");
+        return okList(request.traceId, items, nextCursor);
+      },
     );
 
     app.post(
@@ -53,12 +72,12 @@ export function visitLogRoutes(deps: VisitLogRoutesDeps) {
     app.get(
       "/visit-logs/:visitLogId",
       {
-        schema: { tags: ["visit-logs"], summary: "기록 1건(배정된 담당자). 배정 아님 403, 없음 404. myPermissions.canEdit: 작성자이고 그 날짜 일일 리포트 승인 전", params },
-        preHandler: guard({ roles: STAFF }),
+        schema: { tags: ["visit-logs"], summary: "기록 1건(배정된 담당자, 관리자). 배정 아님 403, 없음 404. myPermissions.canEdit: 작성자이고 그 날짜 일일 리포트 승인 전. 관리자는 메모·체온·혈압 없이 읽고 감사 로그에 남음", params },
+        preHandler: guard({ roles: STAFF_AND_ADMIN }),
       },
       async (request, reply) => {
         reply.header("cache-control", "no-store");
-        return ok(request.traceId, await service.detail(requireAuthUser(request), request.params.visitLogId));
+        return ok(request.traceId, await service.detail(requireAuthUser(request), request.params.visitLogId, request.traceId));
       },
     );
 

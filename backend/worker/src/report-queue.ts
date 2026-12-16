@@ -20,6 +20,8 @@ export interface ReportQueueDeps {
   storage: DocumentStorage;
   /** `null`이면 LLM이 꺼진 것으로 보고 문서 추출은 `FAILED`와 원문 텍스트로 끝납니다. */
   llm: LlmClient | null;
+  /** `report.generate_retry_count` */
+  generateRetryCount: number;
   logger: Logger;
 }
 
@@ -27,7 +29,7 @@ export interface ReportQueueDeps {
 export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
   return {
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger }),
-    REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, logger: deps.logger }),
+    REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
   };
 }
 

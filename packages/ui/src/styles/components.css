@@ -681,6 +681,24 @@ button.cn-band {
   text-align: center;
 }
 
+/* ---------- 직전 10초 스켈레톤 재생 (명세 05장 ST-020·ST-031) ---------- */
+.cn-media.cn-skeleton {
+  align-items: stretch;
+  text-align: center;
+}
+.cn-skeleton .tab-conts {
+  width: 100%;
+}
+/* 세로 3:4 그림 */
+.cn-skeleton-stage {
+  width: 100%;
+  height: calc(var(--krds-size-height-11) * 2);
+  stroke: var(--cn-fg-strong);
+  stroke-width: 1;
+  stroke-linecap: round;
+  fill: var(--cn-fg-strong);
+}
+
 /* ---------- 선택 칩과 여러 줄 입력 (조치 확인 창, 명세 05장 ST-021) ---------- */
 .cn-chips {
   display: flex;

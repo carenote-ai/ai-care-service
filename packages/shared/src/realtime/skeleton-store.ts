@@ -53,6 +53,10 @@ interface DeviceRecord {
   streakSinceMs?: number;
   uprightSinceMs: number | null;
   isRecovered: boolean;
+  /** 선 자세(`STANDING`)가 이어지기 시작한 시각. 시연 묶음의 재확인(앉음은 회복이 아님)에 씁니다. 이 칸 전에 쌓인 기록에는 없습니다. */
+  standingSinceMs?: number | null;
+  /** 선 자세가 `alert.recovery_hold_sec` 이상 이어짐. 시연 묶음(`sit`)의 재확인은 이것만 회복으로 봅니다(부록 B 340번). */
+  isStandingRecovered?: boolean;
   /** 이 기록을 만든 프레임들이 따른 재확인 요청 번호. 번호가 바뀌면 회복 계산을 처음부터 합니다. */
   requestId: string | null;
   /** 마지막 프레임의 자세. 재확인 판정(#105)이 가림(`UNKNOWN`·`NOT_VISIBLE`)을 가려내는 데 씁니다. #105 전에 쌓인 기록에는 없습니다. */
@@ -141,6 +145,15 @@ export async function recordFrameForJudgment(
     record.requestId = frame.recheckRequestId;
     record.uprightSinceMs = null;
     record.isRecovered = false;
+    record.standingSinceMs = null;
+    record.isStandingRecovered = false;
+  }
+  if (frame.posture === "STANDING") {
+    record.standingSinceMs ??= frame.receivedAtMs;
+    record.isStandingRecovered = frame.receivedAtMs - record.standingSinceMs >= options.recoveryHoldSec * 1000;
+  } else {
+    record.standingSinceMs = null;
+    record.isStandingRecovered = false;
   }
   if (UPRIGHT.has(frame.posture)) {
     record.uprightSinceMs ??= frame.receivedAtMs;
@@ -218,6 +231,8 @@ export interface RecheckCamera {
   lastPosture: Posture | PostureSummary | null;
   /** 앉음·섬이 `alert.recovery_hold_sec` 이상 이어짐 */
   isRecovered: boolean;
+  /** 선 자세만 `alert.recovery_hold_sec` 이상 이어짐. 시연 묶음(`sit`)의 재확인이 씁니다(부록 B 340번). */
+  isStandingRecovered: boolean;
 }
 
 /** 사건의 카메라별 판정 자료와 진행 중인 재확인 요청 번호. 판정 규칙은 `@ai-care/shared/escalation`의 `decideRecheck`에 있습니다. */
@@ -239,6 +254,7 @@ export async function readRecheckCameras(redis: RedisLike, incidentId: string): 
       requestId: record.requestId,
       lastPosture: record.lastPosture ?? null,
       isRecovered: record.isRecovered,
+      isStandingRecovered: record.isStandingRecovered ?? false,
     });
   }
   return { recheckRequestId: recheck?.requestId ?? null, cameras };

@@ -2,6 +2,7 @@ import { Alert, AppFrame, Button } from "@ai-care/ui";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../routes.js";
 import { useSession } from "../session/SessionProvider.js";
+import { AlertSettingsBanner } from "./AlertSettingsBanner.js";
 import { AppShell } from "./AppShell.js";
 
 export type ComingSoonProps = {
@@ -22,6 +23,8 @@ export function ComingSoon({ screenId, title, frame = "menu" }: ComingSoonProps)
   const { logout } = useSession();
   const body = (
     <>
+      {/* 사회복지사 홈(`SW-010`)은 아직 자리 화면이지만 담당자 홈의 알림 설정 경고는 남깁니다(#97). */}
+      {screenId === "SW-010" ? <AlertSettingsBanner /> : null}
       <Alert tone="info" title="준비 중인 화면입니다">
         {screenId} {title}
       </Alert>

@@ -1,10 +1,39 @@
-// 기관(`AD-030`) 호출을 둘 자리입니다(아직 호출 없음). 이 화면을 연결하는 PR이 이 파일의 인터페이스와 구현만 고칩니다.
-// 인터페이스에 메서드를 더하고, `createOrganizationsApi`가 돌려주는 객체에 구현을 더하세요. `api/index.ts`는 고치지 않습니다.
-import type { ApiHttp } from "./shared.js";
+// 기관(`AD-030`, 이슈 #173) 호출. 경로·본문은 명세 02 F-RCP-01과 `@ai-care/contracts`(agencies)를 따릅니다.
+// `api/index.ts`는 고치지 않습니다.
+import { AgencyListItem, type AgencyCreateRequest, type AgencyUpdateRequest } from "@ai-care/contracts";
+import { parsed, type ApiHttp } from "./shared.js";
 
-/** 메서드가 생기면 `Record<never, never>`를 `interface OrganizationsApi { … }`로 바꿉니다. */
-export type OrganizationsApi = Record<never, never>;
+/** 한 번에 받는 개수. 규약 5-1의 최대값(100)입니다. */
+const PAGE_SIZE = 100;
 
-export function createOrganizationsApi(_http: ApiHttp): OrganizationsApi {
-  return {};
+export interface OrganizationsApi {
+  /** `GET /agencies` (관리자 토큰이면 전체 항목). 커서를 끝까지 따라갑니다. */
+  listAgencies(): Promise<AgencyListItem[]>;
+  /** `POST /agencies` (관리자) */
+  createAgency(body: AgencyCreateRequest): Promise<AgencyListItem>;
+  /** `PATCH /agencies/{agencyId}` (관리자) */
+  updateAgency(agencyId: string, body: AgencyUpdateRequest): Promise<AgencyListItem>;
+}
+
+export function createOrganizationsApi({ authed }: ApiHttp): OrganizationsApi {
+  return {
+    async listAgencies() {
+      const items: AgencyListItem[] = [];
+      let cursor: string | null = null;
+      do {
+        const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
+        if (cursor) query.set("cursor", cursor);
+        const page = await authed.requestPage<unknown>("GET", `/agencies?${query.toString()}`);
+        items.push(...parsed(AgencyListItem.array(), page.data));
+        cursor = page.meta.nextCursor ?? null;
+      } while (cursor);
+      return items;
+    },
+    async createAgency(body) {
+      return parsed(AgencyListItem, await authed.request<unknown>("POST", "/agencies", { body }));
+    },
+    async updateAgency(agencyId, body) {
+      return parsed(AgencyListItem, await authed.request<unknown>("PATCH", `/agencies/${encodeURIComponent(agencyId)}`, { body }));
+    },
+  };
 }

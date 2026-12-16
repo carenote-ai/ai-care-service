@@ -41,6 +41,17 @@ export function useIncidentDetail(incidentId: string) {
   return { query, queryKey, accountId };
 }
 
+/** 직전 10초 좌표. 상세와 같이 받기 시작해 화면이 뜨면 바로 재생합니다. `INCIDENT_UPDATED`가 오면 상세와 함께 다시 받습니다. */
+export function useIncidentClips(accountId: string, incidentId: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: [...incidentQueryKey(accountId, incidentId), "clips"],
+    queryFn: () => api.getIncidentClips(incidentId),
+    enabled: accountId !== "" && incidentId !== "",
+  });
+}
+export type IncidentClipsQuery = ReturnType<typeof useIncidentClips>;
+
 /** 받아 둔 상세를 바꿉니다(열람 시간이 지났을 때 주소를 지우는 데 씁니다). */
 export function useIncidentCache(accountId: string, incidentId: string) {
   const queryClient = useQueryClient();

@@ -1,8 +1,8 @@
 import { Alert, Button, Card, DoneChip, ForbiddenNotice, Icon, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
 import { Link, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
+import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
 import { AppShell } from "../../components/AppShell.js";
-import { isNativeShell } from "../../config/platform.js";
 import { useHomeSummary, useRecipientDashboard } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
 
@@ -20,8 +20,7 @@ export function CareWorkerHome() {
 
   return (
     <AppShell title="홈">
-      {/* PC 브라우저에서는 권한 설정(CM-040)을 건너뛰므로 홈 위쪽에 안내를 둡니다(명세 CM-040). */}
-      {isNativeShell() ? null : <Alert tone="info">긴급 알림은 앱에서만 받습니다.</Alert>}
+      <AlertSettingsBanner />
 
       {activeIncidents.map((item) => (
         <Alert key={item.activeIncident!.id} tone="danger" title="진행 중 사건">

@@ -52,9 +52,9 @@ class FallEventBodyTest {
     }
 
     @Test
-    fun `낙상·누움만 보관함에 쌓는 종류다`() {
+    fun `낙상·누움·활동 요약만 보관함에 쌓는 종류다`() {
         assertEquals(
-            setOf(DeviceEventType.FALL_DETECTED, DeviceEventType.LYING_DETECTED),
+            setOf(DeviceEventType.FALL_DETECTED, DeviceEventType.LYING_DETECTED, DeviceEventType.ACTIVITY_BATCH),
             DeviceEventType.entries.filter { it.isRetained }.toSet(),
         )
     }

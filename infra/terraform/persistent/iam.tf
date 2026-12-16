@@ -25,6 +25,7 @@ locals {
     grafana           = data.aws_iam_policy_document.grafana.json
     external-dns      = data.aws_iam_policy_document.external_dns.json
     lb-controller     = file("${path.module}/policies/aws-load-balancer-controller.json")
+    mlflow            = data.aws_iam_policy_document.mlflow.json # SPEC-ml-filter 4.1
   }
 }
 
@@ -364,6 +365,26 @@ data "aws_iam_policy_document" "obs_rw" {
     sid       = "ObsObjectsRW"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = ["${aws_s3_bucket.obs.arn}/*"]
+  }
+}
+
+# MLflow 서버(아티팩트 프록시 모드)만 models 버킷 mlflow/ 를 씁니다. 학습·섀도 Job은 S3 권한 없이 MLflow HTTP로만 올리고 받습니다(SPEC-ml-filter 2장 B).
+# models 버킷은 SSE-S3라 KMS 권한이 필요 없습니다.
+data "aws_iam_policy_document" "mlflow" {
+  statement {
+    sid       = "ModelsListMlflow"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.models.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["mlflow/*"]
+    }
+  }
+  statement {
+    sid       = "ModelsMlflowRW"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.models.arn}/mlflow/*"]
   }
 }
 
