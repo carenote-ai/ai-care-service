@@ -79,6 +79,9 @@ function columnsOf(fields: Partial<Fields>): repo.VisitLogSet {
 }
 
 const CursorPayload = z.object({ d: z.boolean(), v: z.string().min(1), c: z.string().min(1), i: z.uuid() });
+/** 문서 줄은 기록보다 앞에 옵니다. 문서를 읽는 동안의 커서이고, 문서가 끝나면 기록 커서(`CursorPayload`)로 바뀝니다. */
+const DocumentCursorPayload = z.object({ k: z.literal("DOCUMENT"), c: z.string().min(1), i: z.uuid() });
+const ListCursorPayload = z.union([DocumentCursorPayload, CursorPayload]);
 
 /** 관리자 응답의 입력 항목. 허용 목록의 칸만 옮깁니다(규약 5-5). 메모·체온·혈압은 칸 자체가 없습니다. */
 function adminFieldsOf(row: Row): VisitLogAdminDetail["fields"] {
@@ -206,32 +209,70 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
     createdAt: row.createdAt.toISOString(),
   });
 
+  const toDocumentItem = (row: Awaited<ReturnType<typeof repo.listPendingDocuments>>[number]): VisitLogListItem => ({
+    kind: "DOCUMENT",
+    documentId: row.id,
+    recipient: { id: row.recipientId, name: row.recipientName },
+    status: row.status,
+    failReason: row.status === "FAILED" ? row.failReason : null,
+    createdAt: row.createdAt.toISOString(),
+  });
+
   return {
     /**
      * `GET /visit-logs` — 담당자는 배정된 대상자의 기록, 관리자는 모든 대상자의 기록(읽기 전용). 확인 전이 위, 그 안에서 방문일 최신순.
      * 취소됨은 `status=CANCELLED`로만 나옵니다. 관리자 조회는 감사 로그(`ADMIN_VISIT_LOG_VIEWED`)에 대상자마다 한 줄 남기고, 남기지 못하면 응답하지 않습니다.
-     * 문서 줄(`DOCUMENT`)은 #152가 더합니다.
+     * 읽는 중·추출 실패 문서(`DOCUMENT`)는 맨 위에 올린 시각 최신순으로 옵니다. 문서는 기록 상태가 없어 `status`로 거르면 빠지고,
+     * `source=FORM`이면 빠지며, 기간은 올린 날로 잽니다.
      */
     async list(actor: VisitLogActor, query: VisitLogListQuery, traceId: string): Promise<{ items: VisitLogListItem[]; nextCursor: string | null }> {
-      const payload = query.cursor ? decodeCursor(query.cursor, CursorPayload) : null;
-      const rows = await repo.listVisitLogs(db, {
-        assignedTo: actor.role === "ADMIN" ? undefined : actor.userId,
-        status: query.status,
-        source: query.source,
-        recipientId: query.recipientId,
-        from: query.from,
-        to: query.to,
-        after: payload ? { isDraft: payload.d, visitDate: payload.v, createdAtText: payload.c, id: payload.i } : undefined,
-        // 한 건을 더 읽어 다음 쪽이 있는지 봅니다.
-        limit: query.limit + 1,
-      });
-      const page = rows.slice(0, query.limit);
+      const payload = query.cursor ? decodeCursor(query.cursor, ListCursorPayload) : null;
+      const assignedTo = actor.role === "ADMIN" ? undefined : actor.userId;
+      const documentCursor = payload && "k" in payload ? payload : null;
+      const recordCursor = payload && !("k" in payload) ? payload : null;
+
+      const hasDocumentRows = !recordCursor && !query.status && query.source !== "FORM";
+      // 한 건을 더 읽어 다음 쪽이 있는지 봅니다(아래 기록도 같습니다).
+      const documentRows = hasDocumentRows
+        ? await repo.listPendingDocuments(db, {
+            assignedTo,
+            recipientId: query.recipientId,
+            from: query.from,
+            to: query.to,
+            after: documentCursor ? { createdAtText: documentCursor.c, id: documentCursor.i } : undefined,
+            limit: query.limit + 1,
+          })
+        : [];
+      const documentPage = documentRows.slice(0, query.limit);
+      const lastDocument = documentPage[documentPage.length - 1];
+
+      // 문서가 이 쪽을 넘치면 기록은 다음에 읽습니다. 딱 채우면 남은 기록이 있는지만 봅니다.
+      const room = query.limit - documentPage.length;
+      const rows =
+        documentRows.length > query.limit
+          ? []
+          : await repo.listVisitLogs(db, {
+              assignedTo,
+              status: query.status,
+              source: query.source,
+              recipientId: query.recipientId,
+              from: query.from,
+              to: query.to,
+              after: recordCursor
+                ? { isDraft: recordCursor.d, visitDate: recordCursor.v, createdAtText: recordCursor.c, id: recordCursor.i }
+                : undefined,
+              limit: room + 1,
+            });
+      const page = rows.slice(0, room);
       const last = page[page.length - 1];
-      const nextCursor =
-        rows.length > query.limit && last ? encodeCursor({ d: last.status === "DRAFT", v: last.visitDate, c: last.createdAtText, i: last.id }) : null;
+      let nextCursor: string | null = null;
+      if (documentRows.length > query.limit || rows.length > room) {
+        if (last) nextCursor = encodeCursor({ d: last.status === "DRAFT", v: last.visitDate, c: last.createdAtText, i: last.id });
+        else if (lastDocument) nextCursor = encodeCursor({ k: "DOCUMENT", c: lastDocument.createdAtText, i: lastDocument.id });
+      }
       if (actor.role === "ADMIN") {
         const counts = new Map<string, number>();
-        for (const row of page) counts.set(row.recipientId, (counts.get(row.recipientId) ?? 0) + 1);
+        for (const row of [...documentPage, ...page]) counts.set(row.recipientId, (counts.get(row.recipientId) ?? 0) + 1);
         const targets: Array<string | null> = counts.size > 0 ? [...counts.keys()] : [query.recipientId ?? null];
         await auditOf(db).recordMany(
           targets.map((recipientId) => ({
@@ -244,7 +285,7 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
           })),
         );
       }
-      return { items: page.map((row) => toListItem(actor, row)), nextCursor };
+      return { items: [...documentPage.map(toDocumentItem), ...page.map((row) => toListItem(actor, row))], nextCursor };
     },
 
     /** `GET /visit-log-schema` — contracts 정의에서 만든 값을 그대로 냅니다. */

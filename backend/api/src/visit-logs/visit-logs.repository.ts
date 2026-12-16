@@ -5,7 +5,7 @@ import { and, desc, eq, gte, inArray, isNull, lte, ne, sql, type SQL } from "dri
 
 // 안부확인 기록 DB 접근 (이슈 #114). 로직 없이 SQL만 둡니다.
 
-const { recipientAssignments, recipients, reports, visitLogs } = schema;
+const { documents, recipientAssignments, recipients, reports, visitLogs } = schema;
 
 export type VisitLogRow = typeof visitLogs.$inferSelect;
 export type VisitLogInsert = typeof visitLogs.$inferInsert;
@@ -172,5 +172,51 @@ export async function listVisitLogs(db: DbExecutor, filter: VisitLogListFilter):
     .innerJoin(recipients, eq(recipients.id, visitLogs.recipientId))
     .where(and(...conditions))
     .orderBy(desc(isDraft), desc(visitLogs.visitDate), desc(visitLogs.createdAt), desc(visitLogs.id))
+    .limit(filter.limit);
+}
+
+export interface DocumentListFilter {
+  /** `VisitLogListFilter.assignedTo`와 같습니다. */
+  assignedTo?: string | undefined;
+  recipientId?: string | undefined;
+  /** 올린 날(한국 날짜) 기준. 문서에는 방문일이 없습니다. */
+  from?: string | undefined;
+  to?: string | undefined;
+  after?: { createdAtText: string; id: string } | undefined;
+  limit: number;
+}
+
+/**
+ * 읽는 중(`UPLOADED`·`EXTRACTING`)이거나 추출 실패(`FAILED`)인 문서를 올린 시각 최신순으로 읽습니다.
+ * 추출이 끝난 문서는 `DRAFT` 기록 줄이 대신하고, 보존 기간이 지나 파일을 지운 문서는 뺍니다.
+ */
+export async function listPendingDocuments(db: DbExecutor, filter: DocumentListFilter) {
+  const conditions: SQL[] = [inArray(documents.status, ["UPLOADED", "EXTRACTING", "FAILED"]), isNull(documents.originalDeletedAt)];
+  if (filter.assignedTo !== undefined) {
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM ${recipientAssignments} WHERE ${recipientAssignments.recipientId} = ${documents.recipientId} AND ${recipientAssignments.userId} = ${filter.assignedTo})`,
+    );
+  }
+  if (filter.recipientId) conditions.push(eq(documents.recipientId, filter.recipientId));
+  const uploadedOn = sql`(${documents.createdAt} AT TIME ZONE 'Asia/Seoul')::date`;
+  if (filter.from) conditions.push(sql`${uploadedOn} >= ${filter.from}::date`);
+  if (filter.to) conditions.push(sql`${uploadedOn} <= ${filter.to}::date`);
+  if (filter.after) {
+    conditions.push(sql`(${documents.createdAt}, ${documents.id}) < (${filter.after.createdAtText}::timestamptz, ${filter.after.id}::uuid)`);
+  }
+  return db
+    .select({
+      id: documents.id,
+      recipientId: documents.recipientId,
+      recipientName: recipients.name,
+      status: documents.status,
+      failReason: documents.failReason,
+      createdAt: documents.createdAt,
+      createdAtText: sql<string>`${documents.createdAt}::text`,
+    })
+    .from(documents)
+    .innerJoin(recipients, eq(recipients.id, documents.recipientId))
+    .where(and(...conditions))
+    .orderBy(desc(documents.createdAt), desc(documents.id))
     .limit(filter.limit);
 }

@@ -16,7 +16,7 @@ const TEST_DB_URL = process.env.TEST_DB_URL;
 const config = loadConfig();
 const SECRET = randomBytes(24).toString("hex");
 
-const { agencies, auditLogs, recipientAssignments, recipients, users, visitLogs } = schema;
+const { agencies, auditLogs, documents, recipientAssignments, recipients, users, visitLogs } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type Status = (typeof visitLogs.$inferInsert)["status"];
@@ -107,6 +107,14 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
         confirmedAt: new Date(),
         ...over,
       })
+      .returning();
+    return row!.id;
+  }
+
+  async function newDocument(recipientId: string, uploadedBy: string, over: Partial<typeof documents.$inferInsert> = {}) {
+    const [row] = await db
+      .insert(documents)
+      .values({ recipientId, uploadedBy, storageKey: `documents/${randomUUID()}.pdf`, fileSize: 1000, pageCount: 1, status: "UPLOADED", ...over })
       .returning();
     return row!.id;
   }
@@ -229,6 +237,60 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
     expect(new Set(seen).size).toBe(7);
     expect(seen[0]).toBe(draft);
     expect([...seen].sort()).toEqual([...ids, draft].sort());
+  });
+
+  const keysOf = (body: Body): string[] => (body.data as unknown[]).map((item) => {
+    const row = VisitLogListItem.parse(item);
+    return row.kind === "RECORD" ? row.visitLogId : row.documentId;
+  });
+
+  it("읽는 중·추출 실패 문서는 맨 위에 올린 시각 최신순으로 나오고, 추출이 끝난 문서·파일을 지운 문서·배정 밖 문서는 없다(#152)", async () => {
+    const recipientId = await newRecipient([writer.id]);
+    const draft = await newLog(recipientId, writer.id, { status: "DRAFT", source: "PDF", visitDate: "2026-03-01", confirmedAt: null });
+    const failed = await newDocument(recipientId, writer.id, { status: "FAILED", failReason: "글자를 읽지 못했습니다.", createdAt: new Date("2026-03-01T01:00:00Z") });
+    const uploaded = await newDocument(recipientId, otherWriter.id, { createdAt: new Date("2026-03-02T01:00:00Z") });
+    const extracting = await newDocument(recipientId, writer.id, { status: "EXTRACTING", createdAt: new Date("2026-03-03T01:00:00Z") });
+    await newDocument(recipientId, writer.id, { status: "EXTRACTED" });
+    await newDocument(recipientId, writer.id, { status: "FAILED", originalDeletedAt: new Date() });
+    const outside = await newRecipient([outsider.id]);
+    const hidden = await newDocument(outside, outsider.id);
+
+    const list = await get(`/visit-logs?recipientId=${recipientId}`, writer.token);
+    expect(keysOf(list.body)).toEqual([extracting, uploaded, failed, draft]);
+    expect(list.body.data[2]).toMatchObject({ kind: "DOCUMENT", status: "FAILED", failReason: "글자를 읽지 못했습니다." });
+    expect(list.body.data[0]).toMatchObject({ kind: "DOCUMENT", failReason: null });
+    expect(keysOf((await get("/visit-logs?limit=100", writer.token)).body)).not.toContain(hidden);
+  });
+
+  it("문서 줄은 상태·폼 입력으로 거르면 빠지고, PDF·기간(올린 날, 한국 날짜)으로는 거른다(#152)", async () => {
+    const recipientId = await newRecipient([writer.id]);
+    // 한국 시각으로는 3월 11일 새벽입니다.
+    const document = await newDocument(recipientId, writer.id, { createdAt: new Date("2026-03-10T16:00:00Z") });
+    const base = `/visit-logs?recipientId=${recipientId}`;
+    expect(keysOf((await get(`${base}&source=PDF`, writer.token)).body)).toEqual([document]);
+    expect(keysOf((await get(`${base}&source=FORM`, writer.token)).body)).toEqual([]);
+    expect(keysOf((await get(`${base}&status=DRAFT`, writer.token)).body)).toEqual([]);
+    expect(keysOf((await get(`${base}&from=2026-03-11&to=2026-03-11`, writer.token)).body)).toEqual([document]);
+    expect(keysOf((await get(`${base}&to=2026-03-10`, writer.token)).body)).toEqual([]);
+  });
+
+  it.each([1, 2, 3, 4])("문서와 기록이 섞여도 limit=%i 커서가 겹치거나 빠뜨리지 않는다(#152)", async (limit) => {
+    const recipientId = await newRecipient([writer.id]);
+    const expected: string[] = [];
+    for (const day of [3, 2, 1]) expected.push(await newDocument(recipientId, writer.id, { createdAt: new Date(`2026-02-0${day}T01:00:00Z`) }));
+    for (const day of [2, 1]) expected.push(await newLog(recipientId, writer.id, { visitDate: `2026-02-0${day}` }));
+    const seen: string[] = [];
+    let cursor: string | null | undefined;
+    let pages = 0;
+    do {
+      const page = await get(`/visit-logs?recipientId=${recipientId}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, writer.token);
+      expect(page.status).toBe(200);
+      seen.push(...keysOf(page.body));
+      cursor = page.body.meta?.nextCursor;
+      pages += 1;
+    } while (cursor && pages < 10);
+    expect(seen).toEqual(expected);
+    expect(pages).toBe(Math.ceil(expected.length / limit));
   });
 
   it("배정되지 않은 대상자의 기록 ID로 조회하면 403이고, 없는 ID는 404다", async () => {
