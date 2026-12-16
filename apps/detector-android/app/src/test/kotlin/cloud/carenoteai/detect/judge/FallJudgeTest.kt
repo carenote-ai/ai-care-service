@@ -87,6 +87,15 @@ class FallJudgeTest {
     }
 
     @Test
+    fun `사람이 안 보이다가 넘어져도 뒤 길이는 넘어진 때부터 센다(#785)`() {
+        val rules = TEST_RULES.copy(clipBeforeSec = 5.0, clipAfterSec = 5.0, stillConfirmSec = 10.0, stillAfterLyingSec = 10.0)
+        val fall = judge(scene(15.0) { nobody(3.0); fallDown(); hold(Doll.FLOOR, 60.0) }, rules).falls.single()
+        val downAtMs = fall.clip.first { it.posture != Posture.STANDING && it.posture != Posture.UNKNOWN }.atMs
+        assertTrue("뒤 ${(fall.clip.last().atMs - downAtMs) / 1000.0} 초", fall.clip.last().atMs - downAtMs >= 4_500)
+        assertTrue(fall.clip.last().posture != Posture.STANDING && fall.clip.last().posture != Posture.UNKNOWN)
+    }
+
+    @Test
     fun `29초만 누워 있다가 일어나면 이벤트가 없고 취소로 센다`() =
         assertNoFall("29초", cancelled = 1) { fallDown(); hold(Doll.FLOOR, 29.0); move(Doll.STANDING, 1.0); hold(Doll.STANDING, 60.0) }
 

@@ -95,9 +95,15 @@ describe("좌표 정합성 (할 일 3번)", () => {
     expect(checkClip(old, { ...fall, clip_before_sec: 5, clip_after_sec: 5 })).toEqual([]);
   });
 
-  it("프레임 수가 fps × (clip_before_sec + clip_after_sec)의 절반보다 적으면 FRAME_COUNT", () => {
+  it("옛 감지 앱이 새 설정(앞 5)을 받아 보낸 직전 5초 클립은 프레임이 몇 개 빠져도 문제가 없다(#785)", () => {
     const fps = 15;
-    const need = Math.ceil((fps * clipSec) / 2);
+    const old = { fps, startAt: "2026-12-08T05:32:00Z", frames: frames(fps * 5 - 10, fps) };
+    expect(checkClip(old, { ...fall, clip_before_sec: 5, clip_after_sec: 5 })).toEqual([]);
+  });
+
+  it("프레임 수가 fps × clip_before_sec의 절반보다 적으면 FRAME_COUNT", () => {
+    const fps = 15;
+    const need = Math.ceil((fps * fall.clip_before_sec) / 2);
     expect(checkClip({ fps, startAt: "2026-12-08T05:32:00Z", frames: frames(need, fps) }, fall)).toEqual([]);
     expect(checkClip({ fps, startAt: "2026-12-08T05:32:00Z", frames: frames(need - 1, fps) }, fall)).toContain("FRAME_COUNT");
   });

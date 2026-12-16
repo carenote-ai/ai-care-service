@@ -55,9 +55,10 @@ export type ClipIssue = "FRAME_COUNT" | "TIME_ORDER" | "CLIP_TOO_LONG" | "LAST_P
 export function checkClip(clip: SkeletonClip, fall: FallConfig): ClipIssue[] {
   const issues: ClipIssue[] = [];
   const { frames } = clip;
-  // 클립은 넘어진 때 앞 `clip_before_sec` + 뒤 `clip_after_sec`(#785). 확정이 그보다 빠르면 뒤가 짧을 수 있어 프레임 수는 전체의 절반만 요구합니다.
+  // 클립은 넘어진 때 앞 `clip_before_sec` + 뒤 `clip_after_sec`(#785). 뒤는 확정이 빠르면 짧고, 옛 감지 앱은 뒤를 담지 않으므로
+  // 프레임 수는 앞 길이의 절반만 요구하고, 길이 상한은 앞 + 뒤로 봅니다.
   const clipSec = fall.clip_before_sec + fall.clip_after_sec;
-  if (frames.length < (clip.fps * clipSec) / 2) {
+  if (frames.length < (clip.fps * fall.clip_before_sec) / 2) {
     issues.push("FRAME_COUNT");
   }
   if (frames.some((frame, i) => i > 0 && frame.t <= (frames[i - 1] as { t: number }).t)) {
