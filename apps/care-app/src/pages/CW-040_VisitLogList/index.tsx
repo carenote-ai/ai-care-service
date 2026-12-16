@@ -5,12 +5,12 @@ import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { DEFAULT_FILTERS, activeFilterCount, type VisitLogFilters } from "../../features/visitLogList/filters.js";
 import { VISIT_LOG_LIST_PAGE_SIZE, useRecipientOptions, useVisitLogList } from "../../features/visitLogList/queries.js";
-import { groupVisitLogs, itemKey } from "../../features/visitLogList/view.js";
+import { groupByDay, groupVisitLogs, itemKey } from "../../features/visitLogList/view.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { FilterPanel } from "./FilterPanel.js";
-import { VisitLogRow } from "./VisitLogRow.js";
+import { VisitLogRow, VisitLogTodoRow } from "./VisitLogRow.js";
 
 /**
  * CW-040 안부확인 목록(명세 05장, 04 F-VLOG-08). 위쪽 "확인 필요"(확인 전 기록, 읽는 중·추출 실패 문서) 아래에 날짜순 기록을 둡니다.
@@ -26,17 +26,12 @@ export function VisitLogList() {
 
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const groups = useMemo(() => groupVisitLogs(items), [items]);
+  const days = useMemo(() => groupByDay(groups.rest, new Date()), [groups.rest]);
   const recipients = (options.data ?? []).map((item) => ({ id: item.id, name: item.name }));
   const isFiltered = activeFilterCount(filters) > 0;
-  const canWrite = me?.role === "CARE_WORKER";
 
   return (
     <AppShell title="안부확인">
-      {canWrite ? (
-        <Button block onClick={() => navigate(ROUTES.newVisitLog)}>
-          새 기록 입력
-        </Button>
-      ) : null}
       <FilterPanel filters={filters} onChange={setFilters} recipients={recipients} />
 
       {list.isPending ? (
@@ -60,7 +55,13 @@ export function VisitLogList() {
           {items.length === 0 ? (
             <ListState
               state="empty"
-              emptyMessage={isFiltered ? "조건에 맞는 기록이 없습니다." : "안부확인 기록이 없습니다."}
+              emptyMessage={
+                <>
+                  <strong>{isFiltered ? "조건에 맞는 기록이 없습니다" : "안부확인 기록이 없습니다"}</strong>
+                  <br />
+                  {isFiltered ? "필터를 바꿔 보세요." : "입력하거나 PDF를 올리면 여기에 모입니다."}
+                </>
+              }
               emptyAction={
                 isFiltered ? (
                   <Button variant="secondary" size="medium" onClick={() => setFilters(DEFAULT_FILTERS)}>
@@ -76,23 +77,23 @@ export function VisitLogList() {
                   <ListCard label="확인 필요">
                     {groups.attention.map((item) => (
                       <li key={itemKey(item)}>
-                        <VisitLogRow item={item} />
+                        <VisitLogTodoRow item={item} />
                       </li>
                     ))}
                   </ListCard>
                 </ListGroup>
               ) : null}
-              {groups.rest.length > 0 ? (
-                <ListGroup title="기록">
-                  <ListCard label="안부확인 기록">
-                    {groups.rest.map((item) => (
+              {days.map((day) => (
+                <ListGroup key={day.day} title={day.label}>
+                  <ListCard label={`안부확인 기록 ${day.label}`}>
+                    {day.items.map((item) => (
                       <li key={itemKey(item)}>
                         <VisitLogRow item={item} />
                       </li>
                     ))}
                   </ListCard>
                 </ListGroup>
-              ) : null}
+              ))}
             </>
           )}
           {list.hasNextPage ? (

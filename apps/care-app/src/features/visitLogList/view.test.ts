@@ -1,7 +1,7 @@
 import type { VisitLogListItem } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { activeFilterCount, DEFAULT_FILTERS, periodFrom, toListQuery } from "./filters.js";
-import { dayText, groupVisitLogs, needsAttention, summaryText } from "./view.js";
+import { dayText, groupByDay, groupVisitLogs, needsAttention, summaryParts, timeText } from "./view.js";
 
 const RID = "00000000-0000-4000-8000-000000000002";
 const at = "2026-12-01T10:40:00+09:00";
@@ -66,9 +66,28 @@ describe("확인 필요 묶기", () => {
 });
 
 describe("줄 글자", () => {
-  it("요약은 비어 있는 칸을 빼고 이름을 붙인다", () => {
-    const item = record("1", { summary: { health: "CAUTION", mealStatus: null, medication: "MISSED", emotion: null } }) as Extract<VisitLogListItem, { kind: "RECORD" }>;
-    expect(summaryText(item)).toBe("건강 주의 · 복약 누락");
+  type Rec = Extract<VisitLogListItem, { kind: "RECORD" }>;
+  it("요약은 비어 있는 칸을 빼고, 평소와 다른 값과 알림 대상 값을 가른다", () => {
+    const item = record("1", { summary: { health: "ABNORMAL", mealStatus: null, medication: "MISSED", emotion: "STABLE" } }) as Rec;
+    expect(summaryParts(item)).toEqual([
+      { name: "건강", value: "이상", tone: "alert" },
+      { name: "복약", value: "누락", tone: "unusual" },
+      { name: "정서", value: "안정", tone: "usual" },
+    ]);
+  });
+  it("시간은 시작~끝과 걸린 분", () => {
+    expect(timeText(record("1") as Rec)).toBe("10:05~10:40 · 35분");
+    expect(timeText(record("1", { endTime: null }) as Rec)).toBe("10:05");
+    expect(timeText(record("1", { startTime: null }) as Rec)).toBe("");
+  });
+  it("날짜별로 묶고 오늘과 지난 해를 구별한다", () => {
+    const items = [record("1"), record("2"), record("3", { visitDate: "2026-11-30" }), record("4", { visitDate: "2025-12-31" })];
+    const days = groupByDay(items, new Date("2026-12-01T03:00:00Z"));
+    expect(days.map((d) => [d.label, d.items.length])).toEqual([
+      ["오늘", 2],
+      ["11월 30일", 1],
+      ["2025년 12월 31일", 1],
+    ]);
   });
   it("날짜는 월 일", () => {
     expect(dayText("2026-12-01")).toBe("12월 1일");
