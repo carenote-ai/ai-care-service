@@ -3,6 +3,7 @@ import { Alert, Badge, ButtonLink, Card, ForbiddenNotice, formatKstDate, Icon, L
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
+import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useGuardianRecipients } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
@@ -86,6 +87,8 @@ export function GuardianHome() {
               ))}
             </ul>
           </Card>
+
+          <ReportChatEntry />
         </>
       )}
     </AppShell>

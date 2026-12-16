@@ -19,6 +19,7 @@ import {
   mealText,
   medicationText,
 } from "../../features/reports/labels.js";
+import { useChatScope } from "../../features/reportChat/context.js";
 import { useApproveReport, useReport } from "../../features/reports/queries.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
@@ -224,6 +225,7 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
   const { me } = useSession();
   const report = useReport(reportId);
   const approve = useApproveReport(reportId);
+  useChatScope({ recipientId: report.data?.recipient.id });
   const [confirming, setConfirming] = useState(false);
   const [conflict, setConflict] = useState<string | null>(null);
   const toList = () => navigate(ROUTES.socialWorkerReports);

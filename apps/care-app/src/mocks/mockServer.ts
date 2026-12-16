@@ -23,6 +23,7 @@ import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
 import { mockClips } from "./incidentClips.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
+import type { ChatAnswer } from "@ai-care/contracts";
 import { createReportMock, type ReportMock } from "./reportsMock.js";
 import { createSignupMock, type SignupDecision } from "./signupMock.js";
 import { createMockVisitLogs, type MockVisitLogs } from "./visitLogs.js";
@@ -1108,6 +1109,20 @@ export function createMockServer(options: MockServerOptions): MockServer {
     authenticateIndex,
   });
 
+  /** `POST /chat/questions`(#167 전의 가짜 응답). 어떤 질문이든 같은 답과 출처 하나를 돌려줍니다. */
+  function chatAnswer(req: Request): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    return ok({
+      answerType: "ANSWERED",
+      sentences: [{ text: "지난 일일 리포트에는 식사와 복약을 확인한 기록이 있습니다.", sourceNos: [1] }],
+      sources: [
+        { no: 1, reportId: "60000000-0000-4000-8000-000000000001", reportType: "DAILY", reportDate: "2026-12-07", section: 4, sectionName: "안부확인 기록" },
+      ],
+      statisticsLink: false,
+    } satisfies ChatAnswer);
+  }
+
   const mockFetch: typeof fetch = async (input, init) => {
     // 파일을 담은 `FormData`는 Request에 싣지 않고 따로 넘깁니다(시험 환경에서 Request가 `FormData`를 다르게 읽기 때문).
     const form = init?.body instanceof FormData ? init.body : null;
@@ -1139,6 +1154,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);
     if (req.method === "POST" && event) return notificationEvent(req, decodeURIComponent(event[1]!));
+    if (req.method === "POST" && path === "/chat/questions") return chatAnswer(req);
     const handler = handlers[`${req.method} ${path}`];
     return handler ? handler(req, url) : fail("RESOURCE_NOT_FOUND");
   };

@@ -26,6 +26,8 @@ import type {
 } from "@ai-care/contracts";
 import { createHttp, type Http, type HttpConfig, type SessionPort } from "./client.js";
 import * as auth from "./auth.js";
+import * as chat from "./chat.js";
+import type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
 import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
 import * as pushTokens from "./pushTokens.js";
@@ -53,6 +55,7 @@ import type {
   RefreshResponse,
 } from "./types.js";
 
+export type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
 export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
@@ -143,6 +146,7 @@ export interface CareApi {
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
   /** 보고서 상세(`SW-030`) */
   getReport(reportId: string): Promise<ReportDetail>;
+  askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
   /** 보고서 승인(`SW-030`). 본문 없음. 409는 서버 문구가 담긴 `ApiError` */
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
   /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
@@ -190,6 +194,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),
     getReport: (reportId) => reports.getReport(authed, reportId),
+    askReport: (body) => chat.askReport(authed, body),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
