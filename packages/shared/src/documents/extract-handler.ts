@@ -3,7 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as schema from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import type { MessageHandler } from "../queue/consumer.js";
-import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
+import { requestGeneralNotification } from "../queue/general-notification.js";
+import { createOutboxContext, type DbExecutor, type Outbox, type OutboxDatabase } from "../queue/outbox.js";
 import { extractWithRetry, type ExtractedRecord } from "./extraction.js";
 import type { LlmClient } from "./llm.js";
 import { readPdfText } from "./pdf.js";
@@ -14,7 +15,7 @@ import { documentKeys, type DocumentStorage } from "./storage.js";
 // `DOCUMENT_EXTRACT` 처리 (명세 04 F-VLOG-03 5~7번, 이슈 #152 중간발표 범위 4번).
 // 순서: `EXTRACTING` → `unpdf`로 글자 추출 → 등록된 이름을 가명으로 바꿈 → LLM → `VisitLogFields`로 검증, 실패하면 한 번 더 →
 // 성공이면 `visit_logs` `DRAFT`(AI 추출값과 최종값을 함께 저장)와 `EXTRACTED`, 실패면 `FAILED`와 원문 텍스트.
-// LLM이 꺼져 있어도 업로드는 `FAILED`와 원문 텍스트로 끝나 직접 입력으로 이어집니다. `DOCUMENT_EXTRACTED` 푸시는 #85가 생길 때까지 보내지 않습니다(앱이 문서 상태를 다시 받아 압니다).
+// LLM이 꺼져 있어도 업로드는 `FAILED`와 원문 텍스트로 끝나 직접 입력으로 이어집니다. 끝나면(`EXTRACTED`·`FAILED`) 올린 사람에게 `DOCUMENT_EXTRACTED` 일반 알림을 같은 트랜잭션에서 만듭니다(F-VLOG-03 7번, #98).
 
 const { documents, recipients, users, visitLogs } = schema;
 
@@ -29,7 +30,7 @@ export type FailReasonCode = keyof typeof FAIL_REASONS;
 
 export type ExtractOutcome =
   | { kind: "SKIP" }
-  | { kind: "FAILED"; documentId: string; reason: FailReasonCode; pageCount: number | null; hasText: boolean; modelName: string | null }
+  | { kind: "FAILED"; documentId: string; reason: FailReasonCode; uploadedBy: string; recipientId: string; pageCount: number | null; hasText: boolean; modelName: string | null }
   | {
       kind: "EXTRACTED";
       documentId: string;
@@ -48,11 +49,13 @@ export interface DocumentExtractDeps {
   /** `null`이면 LLM이 꺼진 것으로 보고 `FAILED`와 원문 텍스트로 끝냅니다. */
   llm: LlmClient | null;
   logger: Logger;
+  /** 알림의 `PUSH_SEND`를 커밋 뒤 바로 보냅니다. 못 보낸 것은 재발송이 보냅니다. */
+  outbox: Pick<Outbox, "publishNow">;
 }
 
 /** LLM 요청에 들어가는 글에서 이름을 바꾼 뒤에도 이름이 남았는지 보는 마지막 확인과, 요청 본문을 시험이 볼 수 있게 하는 자리는 `llm`입니다. */
-export function createDocumentExtractHandler(deps: DocumentExtractDeps): MessageHandler<ExtractOutcome, void> {
-  const { db, storage, llm, logger } = deps;
+export function createDocumentExtractHandler(deps: DocumentExtractDeps): MessageHandler<ExtractOutcome, readonly string[]> {
+  const { db, storage, llm, logger, outbox } = deps;
 
   async function execute(message: Parameters<MessageHandler<ExtractOutcome>["execute"]>[0]): Promise<ExtractOutcome> {
     const payload = DocumentExtractPayload.safeParse(message.payload);
@@ -94,13 +97,15 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
       ({ text, pageCount } = await readPdfText(bytes));
     } catch {
       // LLM을 부르기 전이라 응답이 없습니다. 설정값(없으면 null)을 남깁니다(이슈 #412).
-      return { kind: "FAILED", documentId, reason: "UNREADABLE", pageCount: null, hasText: false, modelName: llm?.modelName ?? null };
+      return { kind: "FAILED", documentId, uploadedBy: row.uploadedBy, recipientId: row.recipientId, reason: "UNREADABLE", pageCount: null, hasText: false, modelName: llm?.modelName ?? null };
     }
     await storage.put(documentKeys.text(documentId), text, "text/plain; charset=utf-8");
     // `answeredModel`은 LLM 응답의 실제 모델 이름입니다. 응답을 받지 못했으면 설정값(LLM이 꺼졌으면 null)을 남깁니다(이슈 #412).
     const failed = (reason: FailReasonCode, answeredModel: string | null = null): ExtractOutcome => ({
       kind: "FAILED",
       documentId,
+      uploadedBy: row.uploadedBy,
+      recipientId: row.recipientId,
       reason,
       pageCount,
       hasText: true,
@@ -145,13 +150,18 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
     };
   }
 
-  async function commit(tx: DbExecutor, _message: unknown, outcome: ExtractOutcome): Promise<void> {
+  async function commit(tx: DbExecutor, message: Parameters<MessageHandler<ExtractOutcome>["commit"]>[1], outcome: ExtractOutcome): Promise<readonly string[]> {
     if (outcome.kind === "SKIP") {
-      return;
+      return [];
     }
+    const ctx = createOutboxContext(tx);
+    const notify = async (userId: string, reference: { kind: "visitLog" | "recipient"; id: string }) => {
+      await requestGeneralNotification(ctx, { userId, type: "DOCUMENT_EXTRACTED", reference, traceId: message.traceId });
+      return ctx.pendingIds;
+    };
     // 같은 문서를 다른 처리가 먼저 끝냈으면(바뀐 행 0) 기록을 만들지 않습니다.
     if (outcome.kind === "FAILED") {
-      await tx
+      const failedRows = await tx
         .update(documents)
         .set({
           status: "FAILED",
@@ -160,8 +170,9 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
           modelName: outcome.modelName,
           ...(outcome.hasText ? { textStorageKey: documentKeys.text(outcome.documentId) } : {}),
         })
-        .where(and(eq(documents.id, outcome.documentId), eq(documents.status, "EXTRACTING")));
-      return;
+        .where(and(eq(documents.id, outcome.documentId), eq(documents.status, "EXTRACTING")))
+        .returning({ id: documents.id });
+      return failedRows.length === 0 ? [] : notify(outcome.uploadedBy, { kind: "recipient", id: outcome.recipientId });
     }
     const { record } = outcome;
     const updated = await tx
@@ -170,9 +181,9 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
       .where(and(eq(documents.id, outcome.documentId), eq(documents.status, "EXTRACTING")))
       .returning({ id: documents.id });
     if (updated.length === 0) {
-      return;
+      return [];
     }
-    await tx.insert(visitLogs).values({
+    const [visitLog] = await tx.insert(visitLogs).values({
       recipientId: outcome.recipientId,
       careWorkerId: outcome.careWorkerId,
       schemaVersion: VISIT_LOG_SCHEMA_VERSION,
@@ -203,8 +214,9 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
       // AI가 추출한 원래 값(사람이 고치기 전)과 누락·확인 필요 목록을 함께 저장합니다.
       extractedValues: record,
       review: outcome.review,
-    });
+    }).returning({ id: visitLogs.id });
+    return notify(outcome.careWorkerId, { kind: "visitLog", id: visitLog!.id });
   }
 
-  return { execute, commit };
+  return { execute, commit, afterCommit: async (_message, ids) => outbox.publishNow(ids) };
 }

@@ -185,7 +185,7 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
     const last = [...sent].reverse().find((item) => item.body.includes('"DOCUMENT_EXTRACT"'));
     expect(last?.queue).toBe("REPORT");
     return processQueueMessage(
-      { db, sqs: { delete: async () => undefined }, queue: "REPORT", handler: createDocumentExtractHandler({ db, storage, llm, logger }), logger },
+      { db, sqs: { delete: async () => undefined }, queue: "REPORT", handler: createDocumentExtractHandler({ db, storage, llm, logger, outbox: { publishNow: async () => undefined } }), logger },
       { sqsMessageId: randomUUID(), receiptHandle: "h", body: last!.body, receiveCount: 1 },
     );
   }

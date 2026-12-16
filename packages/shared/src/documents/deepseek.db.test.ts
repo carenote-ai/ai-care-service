@@ -84,7 +84,7 @@ describe.skipIf(!TEST_DB_URL)("DeepSeek 경로의 가명 처리 (문서 추출·
     await storage.put(documentKeys.original(documentId), bytes, "application/pdf");
     await db.insert(documents).values({ id: documentId, recipientId, uploadedBy: careWorkerId, storageKey: documentKeys.original(documentId), fileSize: bytes.byteLength, status: "UPLOADED" });
 
-    const handler = createDocumentExtractHandler({ db, storage, llm, logger });
+    const handler = createDocumentExtractHandler({ db, storage, llm, logger, outbox: { publishNow: async () => undefined } });
     const message = createEnvelope({ type: "DOCUMENT_EXTRACT", idempotencyKey: idempotencyKey.documentExtract(documentId), traceId: "trace-ds", payload: { documentId } });
     const outcome = await processQueueMessage(
       { db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger },

@@ -113,8 +113,8 @@ describe("운영 알림 내용 형식", () => {
   it("알릴 종류가 명세의 목록과 같다 (F-NTF-05의 18개 + 감지 앱 최소 버전 미달 1개 + 자동 신고 조건 미충족 1개 + 보안 이벤트 몰림 1개)", () => {
     // 최소 버전 미달(DEVICE_APP_VERSION_BELOW_MIN)은 02 F-DEV-06 4번이 Discord로 알리라고 한 것이라 #99가 더했습니다.
     // 같은 기기의 보안 이벤트 몰림(DEVICE_SECURITY_EVENT_BURST)은 #406(부록 B 337번)이 더했습니다.
-    expect(OPS_ALERT_KINDS).toHaveLength(21);
-    expect(new Set(OPS_ALERT_KINDS).size).toBe(21);
+    expect(OPS_ALERT_KINDS).toHaveLength(22);
+    expect(new Set(OPS_ALERT_KINDS).size).toBe(22);
   });
 
   it.each(OPS_ALERT_KINDS)("%s: 제목·설명·사유·대상·확인할 것·코드 줄이 정해진 모양으로 간다", async (kind) => {
