@@ -43,7 +43,7 @@ async function setup(loginId: string | null, tapAtStart: boolean) {
       </SessionProvider>
     </QueryClientProvider>,
   );
-  return { tap: () => emit?.({ notificationId: NOTIF, incidentId: INCIDENT }) };
+  return { tap: () => emit?.({ notificationId: NOTIF, incidentId: INCIDENT }), send: (tap: NotificationTap) => emit?.(tap) };
 }
 
 describe("PushTapNavigator", () => {
@@ -63,5 +63,14 @@ describe("PushTapNavigator", () => {
   it("보호자는 GD-020 주소로 간다", async () => {
     await setup("TEST-G01", true);
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/gd/incidents/${INCIDENT} {"notificationId":"${NOTIF}"}`));
+  });
+
+  it("문서 추출 알림은 기록 주소로, 추출 실패(기록 없음)면 `CW-030`으로 간다", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: INCIDENT });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/visit-logs/${INCIDENT} null`));
+    s.send({ notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: null });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/cw/pdf null"));
   });
 });

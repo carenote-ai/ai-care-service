@@ -1099,6 +1099,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       return auth.account.me.role === "CARE_WORKER" ? { viewerId: auth.account.me.id } : fail("AUTH_ROLE_FORBIDDEN");
     },
     assignedRecipientIds: () => mockDashboard(now()).map((r) => r.id),
+    visitLogs: () => visitLogApi.state,
   });
 
   const visitLogApi = createMockVisitLogs({
