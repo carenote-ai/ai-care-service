@@ -95,10 +95,15 @@ jobs:
           set +e
           pnpm audit --prod --audit-level high > audit.txt 2>&1
           echo "exit=$?"
+          # 본 의존성 수(잠금 파일 전체를 읽었는지 확인용)
+          pnpm audit --prod --json 2>/dev/null | jq -c '.metadata // {}' > audit-meta.json
           set -e
+          echo "본 의존성: $(cat audit-meta.json)"
           cat audit.txt
           {
             echo "## pnpm audit (운영 의존성, 높음 이상) — 보고만 함"
+            echo
+            echo "본 의존성: $(cat audit-meta.json)"
             echo
             echo '```'
             head -c 60000 audit.txt
