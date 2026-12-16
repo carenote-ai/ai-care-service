@@ -59,7 +59,7 @@ import {
   NotificationEventRequest,
   NotificationEventResponse,
 } from "./notifications/index.js";
-import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
+import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
 import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
 import {
@@ -179,6 +179,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "failed-notification-list-item": FailedNotificationListItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
+  "push-token-update-request": PushTokenUpdateRequest,
+  "push-token-update-response": PushTokenUpdateResponse,
   "report-list-query": ReportListQuery,
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
