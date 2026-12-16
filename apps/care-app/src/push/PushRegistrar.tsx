@@ -61,7 +61,7 @@ export function PushRegistrar({ loadPlugin = loadNativePlugin, platform }: PushR
           plugin,
           platform: resolved,
           registerToken: (body) => api.registerPushToken(body),
-          isEmergencyChannelEnabled: () => permissions?.snapshot()?.emergencyChannel ?? true,
+          readAlertSettings: async () => (await permissions?.refresh()) ?? null,
         });
         // 방금 권한 창에 답했을 수 있습니다. 창은 앱을 뒤로 보내지 않아 다시 읽어야 화면에 반영됩니다.
         void permissions?.refresh();

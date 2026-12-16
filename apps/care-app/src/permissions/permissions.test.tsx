@@ -66,6 +66,15 @@ describe("CM-040 권한 설정", () => {
   });
 });
 
+describe("사회복지사 홈", () => {
+  it("'나중에'를 누르면 자리 화면에도 경고 배너가 남습니다", async () => {
+    renderApp("/", createHarness({ devicePermissions: fakeDevicePermissions() }));
+    await logIn("TEST-W01");
+    fireEvent.click(await screen.findByRole("button", { name: "나중에" }));
+    expect(await screen.findByText("긴급 알림을 받을 수 없습니다")).toBeTruthy();
+  });
+});
+
 describe("설정 보고와 로그아웃", () => {
   async function reporter(update: () => Promise<void>) {
     const device = fakeDevicePermissions({ notifications: false });
