@@ -158,9 +158,15 @@ class FallJudge(private var rules: DetectionRules) {
         if (current.isWithinFallWindow(now)) {
             track.motion(now)?.let(current::collect)
         }
-        if (current.clip == null && posture != Posture.STANDING) {
-            // 다수결은 실제 자세보다 조금 늦습니다. 마지막 자세가 `STANDING`이면 서버가 좌표를 어긋난 것으로 보므로 바뀐 때까지 담습니다.
-            current.clip = buffer.last(rules.clipBeforeSec)
+        val clip = current.clip
+        if (clip == null && posture != Posture.STANDING && posture != Posture.UNKNOWN) {
+            // 넘어진 때: 다수결은 실제 자세보다 조금 늦습니다. 마지막 자세가 `STANDING`이면 서버가 좌표를 어긋난 것으로 보므로 바뀐 때까지 담습니다.
+            // 사람이 안 보이는(`UNKNOWN`) 프레임은 넘어진 때로 보지 않습니다. 뒤 길이가 실제로 넘어지기 전에 끝나지 않게 합니다(#785).
+            current.clip = buffer.last(rules.clipBeforeSec).toMutableList()
+            current.clipDownAtMs = now
+        } else if (clip != null && now - (current.clipDownAtMs ?: now) <= secToMs(rules.clipAfterSec)) {
+            // 넘어진 때 뒤 `fall.clip_after_sec`까지 이어 담습니다(#785). 확정을 기다리게 하지 않고, 그 전에 확정되면 확정 때까지만 담습니다.
+            buffer.latest()?.let(clip::add)
         }
         if (posture == Posture.UNKNOWN) {
             return null
@@ -215,7 +221,7 @@ class FallJudge(private var rules: DetectionRules) {
         if (threshold != null && (total >= threshold || isPostureEnough)) {
             candidate = null
             isWaitingUpright = !rules.requireLying
-            return FallDetection(current.startedMs, now, total, features, current.clip ?: buffer.last(rules.clipBeforeSec))
+            return FallDetection(current.startedMs, now, total, features, current.finishedClip() ?: withoutTrailingStanding(buffer.last(rules.clipBeforeSec)))
         }
         // "누운 뒤 움직임 적음"은 기준 시간을 '넘어야' 점수가 붙어서, 무동작 확인이 막 끝난 프레임에는 아직 빠져 있을 수 있습니다.
         if (rules.requireLying && score.isStillLongEnough(stillSec)) {
@@ -224,9 +230,19 @@ class FallJudge(private var rules: DetectionRules) {
         return null
     }
 
+    /** 끝의 선 자세 프레임을 뺍니다. 마지막 자세가 `STANDING`이면 서버가 좌표를 어긋난 것으로 봅니다. 모두 선 자세면 그대로 둡니다. */
+    private fun withoutTrailingStanding(frames: List<SkeletonFrame>): List<SkeletonFrame> =
+        frames.dropLastWhile { it.posture == Posture.STANDING }.ifEmpty { frames }
+
     /** 확인 중인 낙상 후보 하나 */
     private inner class Candidate(val startedMs: Long, val isPostureOnly: Boolean = false) {
-        var clip: List<SkeletonFrame>? = null
+        var clip: MutableList<SkeletonFrame>? = null
+
+        /** 클립의 기준인 넘어진 때(서 있지 않은 자세가 된 때) */
+        var clipDownAtMs: Long? = null
+
+        /** 보낼 클립. 넘어진 뒤 잠깐 일어선 끝 프레임은 빼서 마지막 자세가 `STANDING`이 되지 않게 합니다. */
+        fun finishedClip(): List<SkeletonFrame>? = clip?.let(::withoutTrailingStanding)?.ifEmpty { null }
         var lastSeenMs: Long = startedMs
         var uprightSinceMs: Long? = null
         var hasRisenAfterLying = false

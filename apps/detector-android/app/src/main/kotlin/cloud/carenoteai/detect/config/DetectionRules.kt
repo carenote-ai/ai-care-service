@@ -38,6 +38,11 @@ data class DetectionRules(
      * 관리자 민감도 '시연(앉아도 감지)'만 `false`입니다. 이 칸이 없는 옛 서버 응답은 `true`(지금 동작)로 읽습니다(contracts 선택 칸, #672).
      */
     val requireLying: Boolean,
+    /**
+     * 낙상 클립에 넘어진 때(서 있지 않은 자세가 된 때) 뒤로 더 담는 초(`fall.clip_after_sec`, 03 F-DET-03 2번, 부록 B 344번, #785).
+     * 이 칸이 없는 옛 서버 응답은 0(직전만 담던 동작)으로 읽습니다(contracts 선택 칸).
+     */
+    val clipAfterSec: Double = 0.0,
 ) {
     companion object {
         // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. 시험 자원을 만드는 app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
@@ -64,6 +69,7 @@ data class DetectionRules(
 
         // 선택 칸이라 `KEY_`로 시작하지 않게 둡니다. app/build.gradle.kts의 시험 자원 생성과 DetectionRulesTest는 `KEY_` 키를 모두 꼭 있어야 하는 숫자로 봅니다.
         const val OPTIONAL_KEY_FALL_REQUIRE_LYING = "fall.requireLying"
+        const val OPTIONAL_KEY_FALL_CLIP_AFTER_SEC = "fall.clipAfterSec"
 
         /** 서버 응답의 `detection` 객체(`{ "fall": { ... }, "posture": { ... }, ... }`)에서 읽습니다. */
         fun fromDetection(root: JSONObject): DetectionRules {
@@ -89,6 +95,7 @@ data class DetectionRules(
                 stillConfirmSec = positive(root, KEY_ALERT_STILL_CONFIRM_SEC),
                 recoveryHoldSec = positive(root, KEY_ALERT_RECOVERY_HOLD_SEC),
                 requireLying = optionalBoolean(root, OPTIONAL_KEY_FALL_REQUIRE_LYING, absent = true),
+                clipAfterSec = if (section(root, OPTIONAL_KEY_FALL_CLIP_AFTER_SEC)?.has(OPTIONAL_KEY_FALL_CLIP_AFTER_SEC.substringAfter('.')) == true) notNegative(root, OPTIONAL_KEY_FALL_CLIP_AFTER_SEC) else 0.0,
             )
         }
 

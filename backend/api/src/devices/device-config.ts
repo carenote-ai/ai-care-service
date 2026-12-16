@@ -34,6 +34,7 @@ export const DETECTOR_KEYS = {
     "score_threshold",
     "high_score_threshold",
     "clip_before_sec",
+    "clip_after_sec",
     "time_context_weight",
     "hip_drop_window_sec",
     "hip_drop_ratio",
@@ -135,11 +136,15 @@ export interface DetectionConfigVersions {
 /**
  * 보관 값에서 `fall.*`을 다시 읽습니다. 모양이 맞지 않으면(설정 키가 바뀐 뒤의 옛 행) null.
  * `require_lying`(#673)을 더하기 전의 행은 그 칸이 없으므로 `true`(지금 동작)로 읽습니다. 감지 앱도 칸이 없으면 `true`로 읽습니다(06장 3-9).
+ * `clip_after_sec`(#785)을 더하기 전의 행은 0(직전만 담던 동작)으로 읽습니다. 감지 앱도 칸이 없으면 0으로 읽습니다.
  */
 export function fallConfigOfStored(values: unknown): FallConfig | null {
   const fall = typeof values === "object" && values !== null ? (values as { fall?: unknown }).fall : undefined;
-  const withRequireLying = typeof fall === "object" && fall !== null && !("require_lying" in fall) ? { ...fall, require_lying: true } : fall;
-  const parsed = fallConfigSchema.safeParse(withRequireLying);
+  const withDefaults =
+    typeof fall === "object" && fall !== null
+      ? { ...("require_lying" in fall ? {} : { require_lying: true }), ...("clip_after_sec" in fall ? {} : { clip_after_sec: 0 }), ...fall }
+      : fall;
+  const parsed = fallConfigSchema.safeParse(withDefaults);
   return parsed.success ? parsed.data : null;
 }
 

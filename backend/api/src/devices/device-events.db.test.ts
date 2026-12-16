@@ -247,7 +247,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
     const occurredAt = confirmedAt - fall.still_after_lying_sec * 1000;
     const fps = 15;
     const lm = Array.from({ length: 33 }, () => [0.5, 0.5, 0.9]);
-    const count = fps * fall.clip_before_sec;
+    const count = fps * (fall.clip_before_sec + fall.clip_after_sec);
     return {
       eventId: options.eventId ?? randomUUID(),
       type: "FALL_DETECTED",
@@ -260,7 +260,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         features: { ...strongFeatures(), ...options.features },
         clip: {
           fps,
-          startAt: new Date(occurredAt - fall.clip_before_sec * 1000).toISOString(),
+          startAt: new Date(occurredAt - (fall.clip_before_sec + fall.clip_after_sec) * 1000).toISOString(),
           frames: Array.from({ length: count }, (_, i) => ({ t: Math.round((i * 1000) / fps), posture: i === count - 1 ? "LYING" : "STANDING", lm })),
         },
       },

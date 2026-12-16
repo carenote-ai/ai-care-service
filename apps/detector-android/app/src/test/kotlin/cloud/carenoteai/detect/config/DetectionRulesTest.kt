@@ -73,4 +73,17 @@ class DetectionRulesTest {
             assertThrows("$bad", InvalidDeviceConfigException::class.java) { DetectionRules.fromDetection(json) }
         }
     }
+
+    @Test
+    fun `클립 뒤 길이 칸이 없는 옛 응답은 0으로 읽고, 있으면 0 이상 숫자만 받는다(#785)`() {
+        val json = detection()
+        assertEquals(false, json.getJSONObject("fall").has("clipAfterSec"))
+        assertEquals(0.0, DetectionRules.fromDetection(json).clipAfterSec, 0.0)
+        json.getJSONObject("fall").put("clipAfterSec", 5)
+        assertEquals(5.0, DetectionRules.fromDetection(json).clipAfterSec, 0.0)
+        listOf<Any>(JSONObject.NULL, "5", -1).forEach { bad ->
+            json.getJSONObject("fall").put("clipAfterSec", bad)
+            assertThrows("$bad", InvalidDeviceConfigException::class.java) { DetectionRules.fromDetection(json) }
+        }
+    }
 }
