@@ -181,4 +181,9 @@ run "aws_endpoints" {
     condition     = kubernetes_config_map_v1.monitoring_aws_endpoints.metadata[0].namespace == "monitoring" && kubernetes_config_map_v1.monitoring_aws_endpoints.data.S3_OBS_BUCKET == "ai-care-obs-test"
     error_message = "monitoring aws-endpoints ConfigMap 값이 persistent output과 다릅니다."
   }
+
+  assert {
+    condition     = kubernetes_config_map_v1.ml_aws_endpoints.metadata[0].namespace == "ml" && toset(keys(kubernetes_config_map_v1.ml_aws_endpoints.data)) == toset(["MLFLOW_ARTIFACTS_DESTINATION"]) && kubernetes_config_map_v1.ml_aws_endpoints.data.MLFLOW_ARTIFACTS_DESTINATION == "s3://ai-care-models-test/mlflow"
+    error_message = "ml aws-endpoints ConfigMap은 MLflow 아티팩트 위치(models 버킷 mlflow/) 하나만 담습니다."
+  }
 }

@@ -107,5 +107,6 @@ resource "helm_release" "argocd_apps" {
     helm_release.argocd,
     kubernetes_config_map_v1.aws_endpoints,
     kubernetes_config_map_v1.monitoring_aws_endpoints,
+    kubernetes_config_map_v1.ml_aws_endpoints,
   ]
 }

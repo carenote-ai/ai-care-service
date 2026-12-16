@@ -14,7 +14,7 @@ provider "kubernetes" {
 # ConfigMap을 ArgoCD보다 먼저 만들려고 네임스페이스도 여기서 만듭니다.
 # ai-care-deploy의 namespaces 앱이 같은 이름을 그대로 이어받고(라벨·annotation 추가), 밤에는 루트 앱 삭제로 먼저 지워집니다.
 resource "kubernetes_namespace_v1" "this" {
-  for_each = toset(["app", "monitoring"])
+  for_each = toset(["app", "monitoring", "ml"])
 
   metadata {
     name = each.key
@@ -57,5 +57,17 @@ resource "kubernetes_config_map_v1" "monitoring_aws_endpoints" {
 
   data = {
     S3_OBS_BUCKET = local.p.s3_buckets.obs
+  }
+}
+
+# MLflow 서버의 아티팩트 저장 위치(SPEC-ml-filter, #774). models 버킷의 mlflow/ 아래만 씁니다(IAM mlflow 역할과 같은 범위).
+resource "kubernetes_config_map_v1" "ml_aws_endpoints" {
+  metadata {
+    name      = "aws-endpoints"
+    namespace = kubernetes_namespace_v1.this["ml"].metadata[0].name
+  }
+
+  data = {
+    MLFLOW_ARTIFACTS_DESTINATION = "s3://${local.p.s3_buckets.models}/mlflow"
   }
 }
