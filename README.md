@@ -11,10 +11,10 @@
 
 | 이름 | 과정 | 주 담당 폴더 |
 |---|---|---|
-| 김진수 (팀장) | 풀스택 | `apps/`, `backend/`, `packages/`, `docs/02-requirements/`, `docs/03-design/` |
-| 전민형 | 인프라 | `infra/`, `.github/workflows/`, `docs/04-infra/` |
-| 민선영 | 보안 | `security/`, `docs/05-security/` |
-| 용선유 | 보안 | `security/`, `docs/05-security/` |
+| 풀스택 담당자 (팀장) | 풀스택 | `apps/`, `backend/`, `packages/`, `docs/02-requirements/`, `docs/03-design/` |
+| 인프라 담당자 | 인프라 | `infra/`, `.github/workflows/`, `docs/04-infra/` |
+| 보안 담당자1 | 보안 | `security/`, `docs/05-security/` |
+| 보안 담당자2 | 보안 | `security/`, `docs/05-security/` |
 
 ## 폴더 구조
 

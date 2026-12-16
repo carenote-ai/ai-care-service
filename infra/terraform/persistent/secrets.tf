@@ -23,6 +23,7 @@ resource "aws_secretsmanager_secret" "this" {
     "seed/accounts",         # 시드 계정 비밀번호(JSON). 손으로 실행하는 시드 Job만 씀(풀스택 답변 5)
     "grafana/ro-db",         # Grafana 대시보드가 앱 DB를 읽는 계정 grafana_ro(SELECT만, #216 ③)
     "ml/db",                 # ML Job 계정 ml_job(12/6 결정 3)
+    "mlflow/db",             # MLflow 서버 계정 mlflow(DB 이름 mlflow). db-init 이 만듦(SPEC-ml-filter 4.2)
     "github/dispatch-token", # EventBridge Scheduler → Lambda 가 infra-* 워크플로를 실행할 fine-grained 토큰(Actions 쓰기, 이 저장소만). scheduler.tf
     "pseudonym/hmac-key",    # PSEUDONYM_HMAC_KEY. 보고서·질문을 LLM에 보내기 전 이름 가명 처리(명세 8장)
     "ml/pseudonym-id-key",   # 학습용 뷰의 대상자 가명 ID용 HMAC 키(#642). db-init 이 DB 표 ml_private.pseudonym_key 에 넣음. 바꾸면 가명 ID 가 모두 바뀌어 유출·학습 자료 재구축 때만 바꿈
