@@ -3,6 +3,7 @@ import { CURRENT_TERMS_VERSION, GuardianInviteCreateResponse, GuardianInviteList
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
+import { createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
@@ -16,6 +17,8 @@ import { assertRecipientAccess, canAccessRecipient } from "../auth/assignment.js
 
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const config = loadConfig();
+// 가입을 여러 번 하는 시험이라 요청 횟수 제한(#641)은 사실상 끕니다. 제한 자체는 `signup-rate-limit.test.ts`와 아래 "가입 요청 횟수 제한"에서 봅니다.
+const NO_SIGNUP_RATE_LIMIT = { redis: createMemoryRedisHub().client(), perMin: Number.MAX_SAFE_INTEGER };
 const SECRET = randomBytes(24).toString("hex");
 const { agencies, auditLogs, guardianInvites, guardians, recipients, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
@@ -58,7 +61,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       logger,
       checkDatabase: async () => undefined,
       auth: { db, config, jwtSecret: SECRET, webOrigins: [], secureCookie: true, logger },
-      signup: { db, cipher, outbox, logger, jwtSecret: SECRET },
+      signup: { db, cipher, outbox, logger, jwtSecret: SECRET, rateLimit: NO_SIGNUP_RATE_LIMIT },
       recipients: { db, config, cipher, outbox, jwtSecret: SECRET },
       guardians: { db, config, logger, jwtSecret: SECRET },
     });

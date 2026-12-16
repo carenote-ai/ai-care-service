@@ -225,6 +225,8 @@ const commonShape = {
     admin_code_ttl_min: posInt,
     admin_code_max_attempts: posInt,
     admin_code_resend_sec: posInt,
+    /** 가입 API를 같은 IP에서 1분에 받는 최대 횟수. `[제안]` 보안 확인 전 (#641, 부록 B 27번) */
+    signup_rate_per_min: posInt,
     min_supported_version: nullableVersion,
     security_blocked_version: nullableVersion,
   }),

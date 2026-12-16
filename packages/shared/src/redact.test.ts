@@ -16,6 +16,14 @@ describe("redact", () => {
     },
   );
 
+  // 보안 파트 답(#308 B 235, 이슈 #641): 생년월일·이메일. 끝 낱말 비교는 대소문자를 가리지 않아 `reportEmail`·`adminEmail`도 잡힙니다.
+  it.each(["birthDate", "birth_date", "email", "reportEmail", "adminEmail", "ADMINEMAIL", "BIRTHDATE"])(
+    "생년월일·이메일 키 %s의 값을 가린다 (#641)",
+    (key) => {
+      expect(redact({ [key]: "값" })).toEqual({ [key]: REDACTED });
+    },
+  );
+
   it("관계없는 키는 가리지 않는다", () => {
     expect(redact({ incidentId: "a", userId: "b", statusCode: 200 })).toEqual({
       incidentId: "a",

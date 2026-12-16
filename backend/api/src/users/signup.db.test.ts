@@ -8,6 +8,7 @@ import { CURRENT_TERMS_VERSION } from "@ai-care/contracts";
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
+import { createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "../app.js";
 
 // 이슈 #86(담당자 가입 신청과 승인·반려 — 서버)의 완료 조건을 실제 PostgreSQL로 확인합니다(`TEST_DB_URL`이 있을 때만 돕니다).
@@ -15,6 +16,8 @@ import { buildApp } from "../app.js";
 
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const config = loadConfig();
+// 가입을 여러 번 하는 시험이라 요청 횟수 제한(#641)은 사실상 끕니다. 제한 자체는 `signup-rate-limit.test.ts`와 아래 "가입 요청 횟수 제한"에서 봅니다.
+const NO_SIGNUP_RATE_LIMIT = { redis: createMemoryRedisHub().client(), perMin: Number.MAX_SAFE_INTEGER };
 const SECRET = randomBytes(24).toString("hex");
 const { agencies, auditLogs, notifications, outboxMessages, pushTokens, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
@@ -64,7 +67,7 @@ describe.skipIf(!TEST_DB_URL)("담당자 가입 신청과 승인·반려 (#86)",
       logger,
       checkDatabase: async () => undefined,
       auth: { db, config, jwtSecret: SECRET, webOrigins: [], secureCookie: true, logger },
-      signup: { db, cipher, outbox, logger, jwtSecret: SECRET },
+      signup: { db, cipher, outbox, logger, jwtSecret: SECRET, rateLimit: NO_SIGNUP_RATE_LIMIT },
       agencies: { db, jwtSecret: SECRET },
       pushTokens: { db, jwtSecret: SECRET },
     });
