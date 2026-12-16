@@ -17,13 +17,12 @@ class PostureClassifier(private val rules: DetectionRules) {
 }
 
 /** 최근 `posture.vote_window_sec` 동안 가장 많이 나온 자세. 같은 수이면 더 최근에 나온 자세입니다. 구간은 프레임 수가 아니라 시각으로 자릅니다. */
-class PostureVote(windowSec: Double) {
-    private val windowMs = secToMs(windowSec)
+class PostureVote(var windowSec: Double) {
     private val recent = ArrayDeque<Pair<Long, Posture>>()
 
     fun add(atMs: Long, posture: Posture): Posture {
         recent.addLast(atMs to posture)
-        while (recent.first().first < atMs - windowMs) {
+        while (recent.first().first < atMs - secToMs(windowSec)) {
             recent.removeFirst()
         }
         val counts = recent.groupingBy { it.second }.eachCount()

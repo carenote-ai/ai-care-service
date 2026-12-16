@@ -142,6 +142,9 @@ class DetectionService : LifecycleService() {
     @Volatile
     private var active: ActiveDetection? = null
 
+    /** 카메라 분석기에 마지막으로 반영한 설정의 추론 fps(발열 단계를 넣기 전). 화면 스레드에서만 씁니다. */
+    private var cameraInferenceFps: Int? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (!DetectionState(this).isDetectionStarted) {
@@ -192,15 +195,27 @@ class DetectionService : LifecycleService() {
     }
 
     /**
-     * 새 설정을 적용합니다(화면 스레드). 버전이 같으면 그대로 둡니다. 판정은 [ActiveDetection]을 바꿔 끼워 그 다음 프레임부터 새 값을 쓰고,
-     * 추론 fps가 바뀌었거나 카메라가 아직 없으면 카메라 분석기를 새로 엽니다. 바꿔 끼우는 순간 진행 중이던 낙상 후보는 버려집니다(PR 본문).
+     * 새 설정을 적용합니다(화면 스레드). 버전이 같으면 그대로 둡니다. 낙상 후보가 있으면 [ActiveDetection]이 미뤄 두었다가
+     * 후보가 끝난 다음 프레임에 바꾸고, 그때 [onSettingsChanged]를 부릅니다(이슈 #632). 카메라 fps, heartbeat 주기도 그때 함께 바뀝니다.
      */
     private fun applySettings(settings: DeviceSettings) {
         if (!DetectionStatus.isServiceRunning) return
         DetectionStatus.isAppUpdateNeeded = settings.isUpdateNeeded(BuildConfig.VERSION_NAME)
-        val previous = active
-        if (previous?.settings?.configVersion == settings.configVersion) return
-        active = ActiveDetection(settings, shadowModelStore::version)
+        val current = active
+        if (current == null) {
+            active = ActiveDetection(settings, shadowModelStore::version)
+            onSettingsChanged()
+            // 처음 설정을 받으면 상태 조회 주기를 알게 되므로 바로 한 번 부르고 주기를 시작합니다.
+            statePoller?.pollNow()
+        } else if (current.offer(settings)) {
+            onSettingsChanged()
+        }
+    }
+
+    /** 판정 설정이 바뀐 뒤 카메라, 발열 단계, heartbeat를 맞춥니다(화면 스레드). */
+    private fun onSettingsChanged() {
+        if (!DetectionStatus.isServiceRunning) return
+        val settings = active?.settings ?: return
         DetectionStatus.onConfigApplied(settings.configVersion, settings.rules.requireLying)
         val device = settings.device
         val throttle = thermal
@@ -209,14 +224,13 @@ class DetectionService : LifecycleService() {
         } else {
             throttle.update(device.inferenceFps, device.thermalFpsSteps, device.highTempC)
         }
-        if (analyzer == null || previous?.settings?.device?.inferenceFps != device.inferenceFps) {
+        if (analyzer == null || cameraInferenceFps != device.inferenceFps) {
             startCamera(currentInferenceFps(settings))
         } else {
             analyzer?.setInferenceFps(currentInferenceFps(settings))
         }
+        cameraInferenceFps = device.inferenceFps
         startHeartbeat()
-        // 처음 설정을 받으면 상태 조회 주기를 알게 되므로 바로 한 번 부르고 주기를 시작합니다.
-        if (previous == null) statePoller?.pollNow()
     }
 
     /** 발열 단계를 넣은 지금의 추론 fps */
@@ -226,7 +240,7 @@ class DetectionService : LifecycleService() {
         mainHandler.removeCallbacks(cameraRetry)
         closeAnalyzer()
         cameraHealth.onAttempt(SystemClock.uptimeMillis())
-        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::streamFrame, activity = activity, onFall = ::onFallConfirmed)
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::streamFrame, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onFall = ::onFallConfirmed)
         val poseAnalyzer = PoseAnalyzer(
             this,
             inferenceFps,
