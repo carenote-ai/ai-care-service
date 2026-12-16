@@ -1,5 +1,6 @@
 import type {
   ContactViewExtensionResponse,
+  GuardianIncidentDetail,
   IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
@@ -8,7 +9,7 @@ import type {
   Role,
   StateConfirmationResponse,
 } from "@ai-care/contracts";
-import { DateTime, LyingRule, OutcomeClassifiableStatus } from "@ai-care/contracts";
+import { DateTime, LyingRule, OutcomeClassifiableStatus, RecordableActionType } from "@ai-care/contracts";
 import {
   appErrorOf,
   createAuditLog,
@@ -34,6 +35,7 @@ import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
+import { resultOf } from "./emergency-calls.service.js";
 import {
   computeAccess,
   extendedUntil,
@@ -207,6 +209,9 @@ function lyingOf(raw: unknown): IncidentDetail["lying"] {
   return { rule: rule.data, since: new Date(since.data).toISOString() };
 }
 
+/** 담당자 조치 없이 이 사유로 119에 넘어갔으면 보호자에게 "담당자가 응답하지 않습니다"를 보입니다(05장 `GD-020`). */
+const NO_RESPONSE_TRIGGERS: ReadonlySet<string> = new Set(["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"]);
+
 export function createIncidentsService(deps: IncidentsDeps) {
   const { db, config, cipher, logger } = deps;
   const accessConfig = accessConfigOf(config);
@@ -246,6 +251,49 @@ export function createIncidentsService(deps: IncidentsDeps) {
   }
 
   const service = {
+    /**
+     * 보호자의 `GET /incidents/{incidentId}`(`GD-020`). 연결 중이고 공유 알림이 켜진 대상자의 사건만 줍니다(03 F-LIVE-01, 04 F-MON-03, 부록 B 63번).
+     * 담당자용 상세에서 값을 빼지 않고 필요한 값만 골라 담습니다(허용 목록). 주소·전화번호를 읽어 풀지 않습니다.
+     */
+    async guardianDetail(actor: IncidentActor, incidentId: string): Promise<GuardianIncidentDetail> {
+      if (actor.role !== "GUARDIAN") throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      const row = await repo.findIncidentDetail(db, incidentId);
+      if (!row) throw notFound();
+      const { incident, recipient } = row;
+      await assertRecipientAccess(db, actor, incident.recipientId);
+      // 공유 알림이 꺼진 대상자는 연결되지 않은 것과 같은 응답을 씁니다(사건이 있다는 것을 알려 주지 않음).
+      if (!recipient.isGuardianAlertEnabled) throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+
+      const [actions, statuses, call] = await Promise.all([
+        repo.listActions(db, [incident.id]),
+        repo.listChainNotificationStatuses(db, incident.id),
+        repo.findEmergencyCall(db, incident.id),
+      ]);
+      // "상위 담당자에게 넘기기"는 조치 결과가 아니라 보호자에게 보이지 않습니다.
+      const latest = actions.flatMap((a) => {
+        const actionType = RecordableActionType.safeParse(a.actionType);
+        return actionType.success ? [{ actionType: actionType.data, actedAt: a.actedAt.toISOString() }] : [];
+      }).at(-1) ?? null;
+      const isClosed = incident.status === "RESOLVED" || incident.status === "DISMISSED";
+      return {
+        id: incident.id,
+        type: incident.type,
+        status: incident.status,
+        isTest: incident.isTest,
+        detectedAt: incident.detectedAt.toISOString(),
+        recipient: { id: recipient.id, name: recipient.name },
+        staff: {
+          isNotified: latest !== null || statuses.some((s) => s !== "QUEUED" && s !== "FAILED"),
+          isAcknowledged: latest !== null || statuses.some((s) => s === "READ" || s === "ACTED"),
+          action: latest,
+        },
+        isNoResponse: latest === null && call !== null && NO_RESPONSE_TRIGGERS.has(call.trigger),
+        emergencyCall: call ? { result: resultOf(call) } : null,
+        isClosed,
+        isFalseAlarm: isClosed && (incident.outcome !== null ? incident.outcome === "FALSE_ALARM" : latest?.actionType === "FALSE_ALARM"),
+      };
+    },
+
     /**
      * `GET /incidents` — 담당자는 배정된 대상자의 사건만(진행 중 → 대응 중 → 지난 사건), 관리자는 자기 기관의 모든 사건(진행 중 → 지난 사건, F-ADM-02 `AD-060`).
      * 상세 주소·전화번호는 읽지 않습니다. 관리자 줄의 `myPermissions`는 늘 `RECORD`이고 주소 시각이 없습니다.
