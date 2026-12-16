@@ -2,7 +2,7 @@
 // 응답은 `{ data, meta: { traceId } }`, 목록은 `{ data: […], meta: { nextCursor, traceId } }`입니다(규약 5-3).
 //
 // - `GET /users` (관리자): 담당자 배정 화면(`status=ACTIVE`, #90)과 가입 승인 화면(`AD-020`, `status=PENDING`, #86)이 씁니다.
-// - `POST /users` (인증 없음): 담당자 가입 신청(F-AUTH-01). 보호자 초대 코드 가입(F-AUTH-03)은 #119가 같은 경로에 더합니다.
+// - `POST /users` (인증 없음): 담당자 가입 신청(F-AUTH-01). 보호자 초대 코드 가입(F-AUTH-03, #119)도 같은 경로이고, 본문은 `SignupRequest`(역할로 나눔)입니다.
 // - `POST /users/{userId}/approval` (관리자): 승인(역할 확정)·반려(F-AUTH-02).
 // - `POST /users/me/reapplication` (반려된 본인): 고친 값으로 다시 신청(F-AUTH-02 4번, 부록 B 62번).
 //
@@ -12,6 +12,7 @@
 // 목록 항목에는 전화번호·로그인 ID·이메일을 싣지 않습니다(허용 목록). 관리자 사용자 목록(`AD-021`)의 전화번호 열은 그 이슈가 따로 정합니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
+import { GuardianInviteCode, GuardianRelationship } from "../guardians/index.js";
 import { Role, UserStatus } from "../enums/index.js";
 
 /** `GET /users` 쿼리. 관리자만 부릅니다. 같은 기관의 계정만 돌려줍니다. */
@@ -61,15 +62,11 @@ export const Password = z
  */
 export const CURRENT_TERMS_VERSION = "v1";
 
-/** 가입·재신청이 함께 쓰는 신청 항목. */
-const applicationFields = {
+/** 담당자와 보호자의 가입이 함께 쓰는 항목. */
+const personFields = {
   name: z.string().trim().min(1).max(50),
   /** 전화번호. 암호화해 저장합니다(`phone_enc`). */
   phone: z.string().trim().min(1).max(30),
-  /** 신청 역할. 승인할 때 관리자가 확정합니다(바꿀 수 있음). */
-  role: StaffRole,
-  /** 소속 기관(`GET /agencies`의 ID). */
-  agencyId: Uuid,
   /** 동의한 약관 버전(`CURRENT_TERMS_VERSION`). */
   termsVersion: z.string().min(1).max(32),
   /** 서비스 이용 약관 동의(필수). */
@@ -78,24 +75,69 @@ const applicationFields = {
   isPrivacyAgreed: z.literal(true),
 };
 
+/** 로그인 ID와 비밀번호. 로그인 ID는 이메일 형식이고 메일 인증은 하지 않습니다. */
+const credentialFields = {
+  loginId: z.email().max(254),
+  password: Password,
+};
+
+/** 담당자 가입·재신청이 함께 쓰는 신청 항목. */
+const applicationFields = {
+  ...personFields,
+  /** 신청 역할. 승인할 때 관리자가 확정합니다(바꿀 수 있음). */
+  role: StaffRole,
+  /** 소속 기관(`GET /agencies`의 ID). */
+  agencyId: Uuid,
+};
+
 /**
  * `POST /users` 담당자 가입 신청 본문. 계정은 `PENDING`으로 생깁니다.
- * - `role`이 `ADMIN`·`GUARDIAN`이면 400 `VALIDATION_FAILED`입니다. 초대 코드가 있는 보호자 가입은 #119가 이 경로에 따로 더합니다.
+ * - `role`이 `ADMIN`·`GUARDIAN`이면 400 `VALIDATION_FAILED`입니다. 초대 코드가 있는 보호자 가입은 아래 `GuardianSignupRequest`입니다.
  * - 로그인 ID(이메일 형식)가 이미 있으면 409 `USER_LOGIN_ID_TAKEN`입니다.
  */
 export const StaffSignupRequest = z.object({
-  /** 로그인 ID. 이메일 형식입니다. 메일 인증은 하지 않습니다. */
-  loginId: z.email().max(254),
-  password: Password,
+  ...credentialFields,
   ...applicationFields,
 });
 export type StaffSignupRequest = z.infer<typeof StaffSignupRequest>;
+
+/**
+ * `POST /users` 보호자 초대 코드 가입 본문 (F-AUTH-03). 코드가 유효하면 계정은 `ACTIVE`이고 코드의 대상자와 바로 연결됩니다.
+ * - `inviteCode`가 없거나 모양이 다르면 400 `VALIDATION_FAILED`입니다(코드 없이 보호자로 가입하는 길은 없음).
+ * - 이미 쓴 코드는 409 `REGISTRATION_CODE_USED`, 만료·취소된 코드와 없는 코드는 409 `REGISTRATION_CODE_EXPIRED`입니다.
+ * - 로그인 ID가 이미 있으면 409 `USER_LOGIN_ID_TAKEN`이고 코드는 쓰이지 않습니다.
+ */
+export const GuardianSignupRequest = z.object({
+  role: z.literal("GUARDIAN"),
+  inviteCode: GuardianInviteCode,
+  ...credentialFields,
+  ...personFields,
+  relationship: GuardianRelationship,
+});
+export type GuardianSignupRequest = z.infer<typeof GuardianSignupRequest>;
+
+/**
+ * `POST /users` 본문. `role`로 담당자 신청과 보호자 가입을 나눕니다. `ADMIN`·`RECIPIENT`는 400입니다.
+ * 담당자 역할에 초대 코드를 함께 보내면 조용히 버리지 않고 400입니다.
+ */
+export const SignupRequest = z.discriminatedUnion("role", [
+  StaffSignupRequest.extend({ inviteCode: z.undefined().optional() }),
+  GuardianSignupRequest,
+]);
+export type SignupRequest = z.infer<typeof SignupRequest>;
 
 /** `POST /users/me/reapplication` 본문. 로그인 ID·비밀번호는 그대로 두고 신청 항목만 고쳐 다시 냅니다. 반려된 계정만 부릅니다. */
 export const ReapplicationRequest = z.object(applicationFields);
 export type ReapplicationRequest = z.infer<typeof ReapplicationRequest>;
 
-/** `POST /users`(201)·`POST /users/me/reapplication`(200) 응답의 `data`. 앱은 `CM-030`으로 갑니다. */
+/** 보호자 가입 `POST /users`(201) 응답의 `data`. 연결된 대상자의 정보는 싣지 않습니다(로그인한 뒤 `GET /recipients`로 봄). */
+export const GuardianSignupResponse = z.looseObject({
+  id: Uuid,
+  status: z.literal("ACTIVE"),
+});
+export type GuardianSignupResponse = z.infer<typeof GuardianSignupResponse>;
+
+/** 담당자 가입 `POST /users`(201)·`POST /users/me/reapplication`(200) 응답의 `data`. 앱은 `CM-030`으로 갑니다. */
 export const SignupResponse = z.looseObject({
   id: Uuid,
   status: z.literal("PENDING"),

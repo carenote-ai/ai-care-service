@@ -9,7 +9,7 @@
 //
 // 보호자 범위 목록 항목 `GuardianRecipientListItem`은 #146(보호자 홈 `GD-010`)이 더했습니다. 보호자의 상세 응답은 #120에 남깁니다.
 // 넣지 않은 것: 보호자 상세 응답(`GET /recipients/{recipientId}`, F-RCP-05), `view=dashboard`(8-4, `DashboardItem`),
-// `view=offline-cache`(#123), 활동 요약(`/activity`), 대상자 폰 등록 코드(F-AUTH-11), 보호자 초대(F-RCP-04).
+// `view=offline-cache`(#123), 활동 요약(`/activity`), 대상자 폰 등록 코드(F-AUTH-11), 보호자 초대·연결(F-RCP-04, `guardians/index.ts`).
 // 대리 동의와 서비스를 끝낸 대상자의 자료 보관은 정하지 않았습니다(부록 B 69번). 동의일 입력만 받습니다.
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, TimeOfDay, Uuid } from "../common.js";

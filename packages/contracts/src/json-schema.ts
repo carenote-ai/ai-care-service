@@ -90,11 +90,14 @@ import {
   ReapplicationRequest,
   SignupResponse,
   StaffSignupRequest,
+  GuardianSignupRequest,
+  GuardianSignupResponse,
   UserApprovalRequest,
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
 import { AuditLogListItem, AuditLogListQuery } from "./audit-logs/index.js";
+import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -189,6 +192,11 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,
   "staff-signup-request": StaffSignupRequest,
+  "guardian-signup-request": GuardianSignupRequest,
+  "guardian-signup-response": GuardianSignupResponse,
+  "guardian-invite-create-response": GuardianInviteCreateResponse,
+  "guardian-invite-list-item": GuardianInviteListItem,
+  "recipient-guardian": RecipientGuardian,
   "reapplication-request": ReapplicationRequest,
   "signup-response": SignupResponse,
   "user-approval-request": UserApprovalRequest,
