@@ -1,0 +1,69 @@
+# PR 보안 점검(PLAN-remaining C7, 인프라_구성 3.12 "PR 단계 Trivy"). 의존성 취약점과 잘못된 설정(Dockerfile·k8s·Terraform)을 봅니다.
+# - 지금은 보고만 합니다(실패시키지 않음). 이미 있는 지적을 정리한 뒤 막을지 정합니다. 결과는 job 요약에 표로 남습니다.
+# - 비밀값 검사(secret)는 넣지 않습니다. 저장소 비밀값 스캔·push 보호가 이미 켜져 있고(#370), 공개 저장소라 찾은 값이 로그에 남으면 안 됩니다.
+# - 이미지 검사는 ECR 푸시 때 기본 스캔이 합니다(인프라_구성 3.12). 여기서 이미지를 빌드하지 않습니다.
+# - Trivy는 GitHub Action 대신 릴리스 파일을 버전·SHA-256 고정으로 받습니다. 2026-03 trivy-action·setup-trivy 태그와
+#   v0.69.4 바이너리가 오염됐습니다(GHSA-69fq-xp46-6x23). v0.69.3은 관리자가 안전하다고 확인한 마지막 버전입니다.
+#   올릴 때는 새 버전의 tar.gz 해시를 릴리스 checksums 와 대조해 TRIVY_SHA256 을 함께 바꿉니다.
+# - 이 job에는 Secrets·AWS 역할이 없고 토큰은 읽기 전용입니다. 배포 흐름(build.yml)과 시험(test.yml)은 건드리지 않습니다.
+name: security-scan
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  trivy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TRIVY_VERSION: 0.69.3
+      TRIVY_SHA256: 1816b632dfe529869c740c0913e36bd1629cb7688bd5634f4a858c1d57c88b75 # trivy_0.69.3_Linux-64bit.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy 받기 (버전·해시 고정)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" --version
+      # 높음·치명만, 고친 버전이 있는 취약점만. node_modules 는 설치하지 않아 잠금 파일(pnpm-lock.yaml 등)로 봅니다.
+      - name: 취약점·설정 검사
+        run: |
+          "$RUNNER_TEMP/trivy" fs . \
+            --scanners vuln,misconfig \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 0 \
+            --no-progress \
+            --format table \
+            --output trivy-report.txt
+          cat trivy-report.txt
+      - name: 요약에 남기기
+        if: always()
+        run: |
+          {
+            echo "## Trivy (높음·치명, 고친 버전 있는 것만) — 보고만 함"
+            echo
+            if [ -s trivy-report.txt ]; then
+              echo '```'
+              head -c 60000 trivy-report.txt
+              echo '```'
+            else
+              echo "지적 없음"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
