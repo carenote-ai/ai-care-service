@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createApiClient, type FetchLike } from "./api.js";
 import { SIMULATOR_APP_VERSION } from "./defaults.js";
 import { AuthRejectedError, openDeviceLink, realtimeUrl, type DeviceLink, type SocketLike } from "./realtime.js";
-import { runFallScenario, runHeartbeats, runHeartbeatsForDevices, ScenarioError, SCENARIOS, type Clock } from "./scenarios.js";
+import { runFallScenario, runHeartbeats, runHeartbeatsForDevices, runLongLying, ScenarioError, SCENARIOS, type Clock } from "./scenarios.js";
 
 // 가짜 HTTP 서버와 가짜 WebSocket 서버로 각본을 돌립니다. 가짜 서버는 서버의 재확인 좌표 검사(명세 03 F-DET-07)를 흉내 냅니다:
 // 요청 번호가 지금 번호와 같고, 순번이 카메라별 요청 번호마다 늘어나고, 메시지 시각이 서버 시각과 10초 안이어야 합니다.
@@ -402,6 +402,29 @@ describe("낙상 각본", () => {
     expect(result.framesSent).toBeLessThanOrEqual(3 + 50 + 10);
   });
 
+  it("끊김: 재확인 요청이 오면 연결을 끊어 좌표를 더 보내지 않고, 사건이 끝날 때까지 상태를 묻는다", async () => {
+    const { clock, server, api, connect, log } = setup();
+    server.onFrame = (_frame, index, s) => {
+      if (index === 3) {
+        s.recheck();
+      }
+    };
+    // 8초가 지나면 서버가 사건 모드를 끝냅니다(119).
+    const getDeviceState = async () => {
+      if (clock.elapsedMs() >= 8000) {
+        server.state = { status: 200, body: { data: { incidentMode: false, incidentId: null, recoveryPending: false, recheckRequestId: null }, meta: {} } };
+      }
+      return api.getDeviceState();
+    };
+    const link = await connect();
+    const result = await runFallScenario({ api: { ...api, getDeviceState }, link, clock, log }, { deviceId: DEVICE_ID, scenario: SCENARIOS.cut, fps: 5, maxSeconds: 60 });
+
+    expect(result.stopReason).toBe("INCIDENT_ENDED");
+    expect(result.framesSent).toBe(3);
+    expect(result.recheckRequestsSeen).toBe(1);
+    expect(server.frames).toHaveLength(3);
+  });
+
   it("실시간 연결이 끊기면 멈춘다", async () => {
     const { clock, server, api, connect, log } = setup();
     server.onFrame = (_frame, index, s) => index === 2 && s.closeFromServer();
@@ -480,6 +503,26 @@ describe("heartbeat 명령", () => {
     const { clock, api, log } = setup();
     const result = await runHeartbeats({ api, clock, log }, { count: 2, intervalSec: 1 });
     expect(result).toEqual({ sent: 0, failed: 2 });
+  });
+});
+
+describe("장시간 누움과 heartbeat 경고 값 (#92)", () => {
+  it("장시간 누움 이벤트를 contracts 형식으로 보내고, 서버가 503이면 #174를 알린다", async () => {
+    const { clock, server, api, log, logs } = setup();
+    const result = await runLongLying({ api, clock, log }, { rule: "DAYTIME" });
+    expect(result.isOk).toBe(false);
+    const sent = DeviceEvent.parse(server.requests[0]?.body);
+    expect(sent).toMatchObject({ type: "LYING_DETECTED", payload: { rule: "DAYTIME", stillSec: 1800 } });
+    expect(logs.join("\n")).toContain("#174");
+  });
+
+  it.each([
+    ["low-battery", { batteryPct: 10, isCharging: false }],
+    ["high-temp", { temperatureC: 50 }],
+  ] as const)("heartbeat %s 값을 싣는다", async (status, payload) => {
+    const { clock, server, api, log } = setup();
+    await runHeartbeats({ api, clock, log }, { count: 1, intervalSec: 1, status });
+    expect(DeviceEvent.parse(server.requests[0]?.body)).toMatchObject({ type: "HEARTBEAT", payload });
   });
 });
 
