@@ -1,18 +1,21 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
+import { LyingRule } from "@ai-care/contracts";
 import { runActivityBatches, type ActivityProfileName } from "./activity.js";
 import { createApiClient, type FetchLike } from "./api.js";
 import { DEFAULT_ACTIVITY_HOURS, DEFAULT_API_PORT, DEFAULT_MAX_SECONDS, MAX_ACTIVITY_HOURS, DEFAULT_STREAM_FPS, HEARTBEAT_INTERVAL_SEC, SIMULATOR_DEVICE_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
 import { SimulatorError } from "./errors.js";
+import type { HeartbeatStatus } from "./events.js";
 import { openDeviceLink, realtimeUrl, type DeviceLink, type SocketFactory, type SocketLike } from "./realtime.js";
-import { isScenarioName, runFallScenario, runHeartbeats, runHeartbeatsForDevices, SCENARIOS, systemClock } from "./scenarios.js";
+import { isScenarioName, runFallScenario, runHeartbeats, runHeartbeatsForDevices, runLongLying, SCENARIOS, systemClock } from "./scenarios.js";
 import { ACTIVITY_SEED_DEVICES, conflictingOptions, SEED_DEVICES } from "./seed-devices.js";
 import { chooseConfigVersion } from "./config-version.js";
 import { resolveDeviceToken } from "./token.js";
 
 // 감지 앱 없이 이벤트를 보내는 시뮬레이터 명령줄 (이슈 #92, 명세 02 F-OPS-08).
 //   fall       낙상 각본: 낙상 감지 이벤트 → 사건 모드 좌표 → 재확인 좌표
+//   long-lying 장시간 누움 감지 이벤트 (서버는 #174 전까지 503)
 //   heartbeat  heartbeat만 보냄 (`--all-seed-devices`면 시드 기기 3대 모두)
 //   activity   활동 요약(지난 몇 시간분)을 보냄. 기본은 시드의 안방·거실 기기 (#380)
 //   scenarios  각본 목록
@@ -20,8 +23,11 @@ import { resolveDeviceToken } from "./token.js";
 // `AUTH_JWT_SECRET`으로 시드의 시뮬레이터 기기 토큰을 직접 만듭니다. 토큰 값은 출력하지 않습니다.
 
 const USAGE = `사용법:
-  simulate fall [--scenario lying|recover] [옵션]   낙상 감지 → 사건 모드 좌표 → 재확인 좌표
+  simulate fall [--scenario lying|recover|cut] [옵션]  낙상 감지 → 사건 모드 좌표 → 재확인 좌표
+  simulate long-lying [--rule 기준]                  장시간 누움 감지 이벤트 (${LyingRule.options.join("|")}, 기본 FLOOR)
   simulate heartbeat [--count N] [--interval 초]    heartbeat만 보냄 (--count 0은 Ctrl+C까지)
+  simulate heartbeat --status low-battery|high-temp  배터리·온도 경고 값으로 보냄
+  simulate heartbeat --status cut [--count N]        N번 보내고 멈춰 "끊김"을 만듦
   simulate heartbeat --all-seed-devices [옵션]      시드 기기 3대(안방·거실·시뮬레이터) 모두에 heartbeat. 시연 중 홈이 "정상"으로 보이게 함
   simulate activity [--hours N]                      지난 N시간분(기본 ${DEFAULT_ACTIVITY_HOURS}) 활동 요약. 기본은 시드 기기 안방·거실 두 대.
                                                      --device-id·--token을 주면 그 기기 하나만 보냄. 다시 보내도 서버에 한 번만 남음
@@ -70,6 +76,8 @@ function parseCommandLine(args: string[]) {
     args,
     options: {
       scenario: { type: "string", default: "lying" },
+      rule: { type: "string", default: "FLOOR" },
+      status: { type: "string", default: "normal" },
       "api-url": { type: "string" },
       "device-id": { type: "string" },
       "token-id": { type: "string" },
@@ -126,7 +134,7 @@ async function main(argv: string[]): Promise<number> {
     }
     return 0;
   }
-  if (command !== "fall" && command !== "heartbeat" && command !== "activity") {
+  if (command !== "fall" && command !== "long-lying" && command !== "heartbeat" && command !== "activity") {
     console.error(`알 수 없는 명령입니다: ${command}\n\n${USAGE}`);
     return 2;
   }
@@ -175,6 +183,24 @@ async function main(argv: string[]): Promise<number> {
     return result.failed > 0 ? 1 : 0;
   }
 
+  // `cut`은 정상 값으로 정해진 횟수만 보내고 멈추는 것이라, 보내는 값은 정상과 같습니다.
+  const statusName = values.status as string;
+  if (!["normal", "low-battery", "high-temp", "cut"].includes(statusName)) {
+    console.error(`알 수 없는 상태입니다: ${statusName}. 목록: normal, low-battery, high-temp, cut`);
+    return 2;
+  }
+  const status: HeartbeatStatus = statusName === "cut" ? "normal" : (statusName as HeartbeatStatus);
+  const count = numberOption("count", values.count, 1, 0);
+  if (command === "heartbeat" && statusName === "cut" && count === 0) {
+    console.error("--status cut은 보낸 뒤 멈춰야 하므로 --count를 1 이상으로 주세요");
+    return 2;
+  }
+  const logCut = () => {
+    if (statusName === "cut") {
+      log("heartbeat를 여기서 멈춥니다. 서버 설정의 `device.offline_threshold_sec`가 지나면 기기가 끊김으로 보입니다");
+    }
+  };
+
   if (values["all-seed-devices"]) {
     if (command !== "heartbeat") {
       console.error(`--all-seed-devices는 heartbeat 명령에서만 쓸 수 있습니다\n\n${USAGE}`);
@@ -195,8 +221,9 @@ async function main(argv: string[]): Promise<number> {
     const result = await runHeartbeatsForDevices(
       { clock, log, signal: abort.signal },
       targets,
-      { count: numberOption("count", values.count, 1, 0), intervalSec: numberOption("interval", values.interval, HEARTBEAT_INTERVAL_SEC, 1), configVersion },
+      { count, intervalSec: numberOption("interval", values.interval, HEARTBEAT_INTERVAL_SEC, 1), status, configVersion },
     );
+    logCut();
     return result.failed > 0 && result.sent === 0 ? 1 : 0;
   }
 
@@ -217,9 +244,20 @@ async function main(argv: string[]): Promise<number> {
     log(`heartbeat를 ${apiUrl}로 보냅니다 (기기 ${deviceId}, 토큰 ${resolved.source === "LOCAL_SIGNED" ? "로컬에서 만듦" : "받은 값 사용"})`);
     const result = await runHeartbeats(
       { api, clock, log, signal: abort.signal },
-      { count: numberOption("count", values.count, 1, 0), intervalSec: numberOption("interval", values.interval, HEARTBEAT_INTERVAL_SEC, 1), configVersion },
+      { count, intervalSec: numberOption("interval", values.interval, HEARTBEAT_INTERVAL_SEC, 1), status, configVersion },
     );
+    logCut();
     return result.failed > 0 && result.sent === 0 ? 1 : 0;
+  }
+
+  if (command === "long-lying") {
+    const rule = LyingRule.safeParse(values.rule);
+    if (!rule.success) {
+      console.error(`알 수 없는 누움 기준입니다: ${values.rule}. 목록: ${LyingRule.options.join(", ")}`);
+      return 2;
+    }
+    const result = await runLongLying({ api, clock, log }, { rule: rule.data, configVersion });
+    return result.isOk ? 0 : 1;
   }
 
   const scenarioName = values.scenario as string;
