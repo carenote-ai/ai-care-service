@@ -44,7 +44,7 @@ import * as reports from "./reports.js";
 import * as signup from "./signup.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
-import type { ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListPage, ReportPreviewResponse, ReportRevisionsResponse } from "./reports.js";
+import type { ReportDeliveriesResponse, ReportResendResponse, ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListPage, ReportPreviewResponse, ReportRevisionsResponse } from "./reports.js";
 import type { VisitLogListPage } from "./visitLogs.js";
 import type {
   ActionRequest,
@@ -68,6 +68,9 @@ export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
 export type {
+  ReportDeliveriesResponse,
+  ReportDeliveryItem,
+  ReportResendResponse,
   ReportApprovalResponse,
   ReportBulkApprovalResponse,
   ReportDetail,
@@ -178,6 +181,12 @@ export interface CareApi {
   /** 일괄 승인(`SW-020`) */
   approveReports(reportIds: string[]): Promise<ReportBulkApprovalResponse>;
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
+  /** 전달 현황(`SW-033`) */
+  listReportDeliveries(reportId: string): Promise<ReportDeliveriesResponse>;
+  /** 실패한 전달 다시 보내기(`SW-033`) */
+  resendReport(reportId: string): Promise<ReportResendResponse>;
+  /** 기관에 보낸 PDF(`SW-033`) */
+  getDeliveryAttachment(deliveryId: string): Promise<Blob>;
   /** 보고서 승인(`SW-030`). 본문 없음. 409는 서버 문구가 담긴 `ApiError` */
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
   /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
@@ -234,6 +243,9 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     previewReport: (reportId, audience) => reports.previewReport(authed, reportId, audience),
     approveReports: (reportIds) => reports.approveReports(authed, reportIds),
     askReport: (body) => chat.askReport(authed, body),
+    listReportDeliveries: (reportId) => reports.listReportDeliveries(authed, reportId),
+    resendReport: (reportId) => reports.resendReport(authed, reportId),
+    getDeliveryAttachment: (deliveryId) => reports.getDeliveryAttachment(authed, deliveryId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),

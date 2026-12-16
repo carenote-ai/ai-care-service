@@ -1165,6 +1165,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const reportApproval = /^\/reports\/([^/]+)\/approval$/.exec(path);
     if (req.method === "POST" && reportApproval) return reports.approve(req, decodeURIComponent(reportApproval[1]!));
     if (req.method === "PATCH" && reportDetail) return reports.edit(req, decodeURIComponent(reportDetail[1]!));
+    const reportDeliveries = /^\/reports\/([^/]+)\/deliveries$/.exec(path);
+    if (req.method === "GET" && reportDeliveries) return reports.listDeliveries(req, decodeURIComponent(reportDeliveries[1]!));
+    if (req.method === "POST" && reportDeliveries) return reports.resend(req, decodeURIComponent(reportDeliveries[1]!));
     const reportSub = /^\/reports\/([^/]+)\/(revisions|previews)$/.exec(path);
     if (req.method === "GET" && reportSub?.[2] === "revisions") return reports.listRevisions(req, decodeURIComponent(reportSub[1]!));
     if (req.method === "GET" && reportSub) return reports.preview(req, decodeURIComponent(reportSub[1]!), url);
