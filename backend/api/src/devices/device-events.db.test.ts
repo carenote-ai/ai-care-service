@@ -647,7 +647,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       const [lying] = await db
         .insert(incidents)
         .values({
-          displayNo: `LYING-20990101-${randomUUID().slice(0, 4)}`,
+          displayNo: `LYING-20990101-${randomUUID().slice(0, 8)}`,
           recipientId: w.recipientId,
           type: "LYING_LONG",
           status: "NOTIFYING_2ND",
