@@ -8,31 +8,60 @@ import cloud.carenoteai.detect.judge.JudgedFrame
 import cloud.carenoteai.detect.pose.PoseFrame
 
 /**
- * 받은 설정 하나로 도는 판정(이슈 #627 할 일 4번). 판정 값과 이벤트에 싣는 `configVersion`이 같은 [settings]에서 오므로 늘 짝이 맞습니다.
- * 새 설정을 받으면 감지 서비스가 이 객체를 새로 만들어 바꿔 끼웁니다. 그 다음 프레임부터 새 값으로 판정합니다.
- * 이미 보관함에 들어간 이벤트의 본문(버전 포함)은 바뀌지 않습니다.
+ * 받은 설정으로 도는 판정(이슈 #627 할 일 4번). 판정 값과 이벤트에 싣는 `configVersion`이 같은 [settings]에서 오므로 늘 짝이 맞습니다.
+ * 감지 중에 새 설정을 받으면 [offer]합니다. 낙상 후보가 있으면 확정·취소될 때까지 옛 설정으로 판정하고, 끝난 다음 프레임부터 새 설정을 씁니다(이슈 #632).
+ * 직전 좌표, 자세 다수결, 취소 수는 설정이 바뀌어도 이어집니다. 이미 보관함에 들어간 이벤트의 본문(버전 포함)은 바뀌지 않습니다.
  *
  * 낙상 이벤트에는 섀도 모델 결과(`shadowModel`)를 기록용으로 싣습니다(03 F-DET-02, 이슈 #651). [shadowModelVersion]은 지금 가진 모델의 버전
  * (SHA-256 앞 12자, 없으면 `null`)을 돌려줍니다. 섀도 추론(#596)이 아직 없어 점수는 늘 `null`입니다. 이 값은 판정에 들어가지 않습니다.
  */
-class ActiveDetection(val settings: DeviceSettings, private val shadowModelVersion: () -> String? = { null }) {
-    private val judge = FallJudge(settings.rules)
+class ActiveDetection(initial: DeviceSettings, private val shadowModelVersion: () -> String? = { null }) {
+    private val judge = FallJudge(initial.rules)
+    private var pending: DeviceSettings? = null
 
-    /** 이 설정으로 판정한 뒤 일어나서 취소한 낙상 후보 수(활동 요약 #113). */
+    /** 지금 판정에 쓰는 설정 */
+    @Volatile
+    var settings: DeviceSettings = initial
+        private set
+
+    /**
+     * 새 설정을 받습니다. 바로 바꿨으면 true입니다. 버전이 같거나 낙상 후보가 있어 미뤘으면 false입니다.
+     * 미룬 설정은 하나만 두고, 더 새 것이 오면 바꿉니다. 지금 버전이 다시 오면 미룬 것을 버립니다.
+     */
+    @Synchronized
+    fun offer(next: DeviceSettings): Boolean {
+        pending = next.takeIf { it.configVersion != settings.configVersion }
+        return applyPending()
+    }
+
+    private fun applyPending(): Boolean {
+        val next = pending ?: return false
+        if (!judge.tryUpdateRules(next.rules)) {
+            return false
+        }
+        settings = next
+        pending = null
+        return true
+    }
+
+    /** 일어나서 취소한 낙상 후보 수(활동 요약 #113). */
     val cancelledCandidateCount: Int get() = judge.cancelledCandidateCount
 
     /**
-     * 프레임 하나를 판정합니다. 낙상이 확정되면 보낼 이벤트를 돌려줍니다. 시각 변환은 [DetectionService]와 같습니다.
+     * 프레임 하나를 판정합니다. 미뤄 둔 설정이 있고 후보가 끝났으면 이 프레임부터 새 설정을 씁니다. 낙상이 확정되면 보낼 이벤트를 돌려줍니다. 시각 변환은 [DetectionService]와 같습니다.
      * 취침 시간대는 같은 [settings]의 취침 시간대와 서버 시각 차이로 정합니다(이슈 #629). 모르면 시간대 가점 없이 판정합니다.
      */
+    @Synchronized
     fun onFrame(frame: PoseFrame, nowEpochMs: Long, uptimeMs: Long): Judged {
+        val isSettingsApplied = applyPending()
         val epochOffsetMs = nowEpochMs - uptimeMs
         val judged = judge.onFrame(frame) { frameMs -> settings.timeContext?.isSleepHoursAt(frameMs + epochOffsetMs) }
         val event = judged?.fall?.let {
             PendingEvent.fallDetected(it, settings.configVersion, epochOffsetMs, nowEpochMs, shadowModel = ShadowModelResult(shadowModelVersion(), null))
         }
-        return Judged(judged, event)
+        return Judged(judged, event, isSettingsApplied)
     }
 
-    data class Judged(val frame: JudgedFrame?, val fallEvent: PendingEvent?)
+    /** [isSettingsApplied]는 미뤄 둔 설정을 이 프레임에서 적용했는지입니다. */
+    data class Judged(val frame: JudgedFrame?, val fallEvent: PendingEvent?, val isSettingsApplied: Boolean)
 }

@@ -37,13 +37,13 @@ data class JudgedFrame(
  *
  * 모든 길이는 프레임 수가 아니라 프레임 시각으로 잽니다. `UNKNOWN`인 프레임은 빠진 프레임처럼 건너뛰고, 다시 보였을 때 앞뒤를 견줍니다.
  */
-class FallJudge(private val rules: DetectionRules) {
-    private val classifier = PostureClassifier(rules)
+class FallJudge(private var rules: DetectionRules) {
+    private var classifier = PostureClassifier(rules)
     private val vote = PostureVote(rules.voteWindowSec)
     private val bodyLength = BodyLength()
     private val buffer = SkeletonRingBuffer(rules.clipBeforeSec + rules.stillConfirmSec)
     private val track = MotionTrack(rules)
-    private val score = FallScore(rules)
+    private var score = FallScore(rules)
 
     private var lastFrameMs: Long? = null
     private var previousBody: BodyMeasure? = null
@@ -68,6 +68,24 @@ class FallJudge(private val rules: DetectionRules) {
 
     /** 후보를 정할 때 보는 [now]까지의 동작. 후보가 아니어도 나옵니다. */
     internal fun motionAt(now: Long): FallMotion? = track.motion(now)
+
+    /**
+     * 낙상 후보가 없을 때만 판정 값을 [next]로 바꾸고 true를 돌려줍니다(이슈 #632). 후보가 있으면 아무것도 바꾸지 않습니다.
+     * 직전 좌표, 자세 다수결, 움직임 기록, 취소 수는 그대로 이어 갑니다. 구간 길이가 달라지면 다음 프레임에서 새 길이로 잘립니다.
+     */
+    @Synchronized
+    fun tryUpdateRules(next: DetectionRules): Boolean {
+        if (candidate != null) {
+            return false
+        }
+        rules = next
+        classifier = PostureClassifier(next)
+        score = FallScore(next)
+        vote.windowSec = next.voteWindowSec
+        buffer.lengthSec = next.clipBeforeSec + next.stillConfirmSec
+        track.rules = next
+        return true
+    }
 
     /**
      * 시각이 앞 프레임보다 늦지 않은 프레임은 버리고 null을 돌려줍니다.

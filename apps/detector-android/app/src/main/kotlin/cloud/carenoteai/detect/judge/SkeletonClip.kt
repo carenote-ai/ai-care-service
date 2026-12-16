@@ -6,13 +6,12 @@ import cloud.carenoteai.detect.pose.Landmark
 data class SkeletonFrame(val atMs: Long, val posture: Posture, val landmarks: List<Landmark>)
 
 /** 최근 좌표를 메모리에만 보관합니다. 길이는 `fall.clip_before_sec` + `alert.still_confirm_sec`입니다(03 F-DET-01 5번). */
-class SkeletonRingBuffer(lengthSec: Double) {
-    private val lengthMs = secToMs(lengthSec)
+class SkeletonRingBuffer(var lengthSec: Double) {
     private val frames = ArrayDeque<SkeletonFrame>()
 
     fun add(frame: SkeletonFrame) {
         frames.addLast(frame)
-        while (frames.first().atMs < frame.atMs - lengthMs) {
+        while (frames.first().atMs < frame.atMs - secToMs(lengthSec)) {
             frames.removeFirst()
         }
     }
