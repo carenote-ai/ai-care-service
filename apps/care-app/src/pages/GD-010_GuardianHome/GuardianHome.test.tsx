@@ -51,11 +51,11 @@ describe("GD-010 보호자 홈", () => {
     expect(within(card).getByText("정상")).toBeTruthy();
     expect(within(card).getByText("아직 받은 보고서가 없습니다")).toBeTruthy();
     expect(within(card).getByRole("link", { name: "홍○○ 님께 전화 걸기" }).getAttribute("href")).toBe("tel:010-0000-0000");
-    expect((await screen.findByRole("link", { name: /건강하게 지내셨습니다/ })).getAttribute("href")).toBe(
+    expect((await screen.findByRole("link", { name: /일일 리포트/ })).getAttribute("href")).toBe(
       "/gd/reports/00000000-0000-4000-8000-0000000009a1",
     );
     expect(screen.getByText("시범 기관")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "02-000-0000" }).getAttribute("href")).toBe("tel:02-000-0000");
+    expect(screen.getByRole("link", { name: "시범 기관 02-000-0000 전화 걸기" }).getAttribute("href")).toBe("tel:02-000-0000");
     expect(screen.queryByText("응급 시 직접 119에 신고하세요")).toBeNull();
     expect(screen.queryByText("확인이 필요합니다")).toBeNull();
   });
@@ -86,7 +86,7 @@ describe("GD-010 보호자 홈", () => {
     const [item] = mockGuardianRecipients();
     await openHome(harnessWithList([{ ...item, phone: null, lastReportDeliveredAt: "2026-12-05T01:00:00Z" }]));
     expect(await screen.findByText("최근 보고서 2026년 12월 5일")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /전화 걸기/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /님께 전화 걸기/ })).toBeNull();
   });
 
   it("어르신마다 기관이 같으면 기관 연락처는 한 번만 보인다", async () => {
@@ -101,9 +101,9 @@ describe("GD-010 보호자 홈", () => {
   it("최근 보고서는 받은 순서의 앞 3건만 보이고 새 글을 표시한다", async () => {
     await openHome(harnessWithList([4, 3, 2, 1].map(reportItem), "/reports"));
     const card = (await screen.findByRole("heading", { name: "최근 보고서" })).closest("section")!;
-    await within(card).findByText("4일 요약");
+    await within(card).findByText(/12월 4일/);
     expect(within(card).getAllByRole("link")).toHaveLength(3);
-    expect(within(card).queryByText("1일 요약")).toBeNull();
+    expect(within(card).queryByText(/12월 1일/)).toBeNull();
     expect(within(card).getAllByText("새 글")).toHaveLength(1);
   });
 

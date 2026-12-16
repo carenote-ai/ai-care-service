@@ -48,7 +48,11 @@ export function GuardianReportList() {
       ) : loaded.length === 0 ? (
         <ListState state="empty" emptyMessage="아직 전달받은 보고서가 없습니다." />
       ) : items.length === 0 ? (
-        <ListState state="empty" emptyMessage="선택한 어르신의 보고서가 없습니다." />
+        <ListState
+          state="empty"
+          // 화면에서만 거르므로 안 받은 쪽이 남아 있으면 없다고 단정하지 않습니다.
+          emptyMessage={list.hasNextPage ? "불러온 보고서 중에는 없습니다. 더 보기를 눌러 주세요." : "선택한 어르신의 보고서가 없습니다."}
+        />
       ) : (
         byMonth(items).map(([month, rows]) => (
           <Card key={month} title={monthLabel(month)} titleAs="h2">

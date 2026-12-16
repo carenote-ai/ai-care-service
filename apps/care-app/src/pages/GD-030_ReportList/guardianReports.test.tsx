@@ -10,13 +10,13 @@ afterEach(() => {
 });
 
 /** 어르신 목록과 보고서 목록 응답을 바꿔 끼웁니다. */
-function harnessWith(elders: unknown, reports: unknown) {
+function harnessWith(elders: unknown, reports: unknown, reportCursor: string | null = null) {
   const base = createHarness();
   const fetchImpl: typeof fetch = async (input, init) => {
     const req = new Request(input instanceof Request ? input : new URL(String(input), "http://mock.local"), init);
     const path = new URL(req.url).pathname;
     const data = path.endsWith("/recipients") ? elders : path.endsWith("/reports") ? reports : null;
-    if (req.method === "GET" && data) return new Response(JSON.stringify({ data, meta: { nextCursor: null, traceId: "t" } }), { status: 200 });
+    if (req.method === "GET" && data) return new Response(JSON.stringify({ data, meta: { nextCursor: path.endsWith("/reports") ? reportCursor : null, traceId: "t" } }), { status: 200 });
     return base.server.fetch(input, init);
   };
   return createHarness({ server: base.server, cookieJar: base.cookieJar, fetch: fetchImpl });
@@ -78,5 +78,24 @@ describe("GD-030·GD-031 보호자 보고서", () => {
     expect(screen.queryByRole("button", { name: "질문" })).toBeNull();
     fireEvent.click(ask);
     expect(await screen.findByText(/범위: 보고서 \(/)).toBeTruthy();
+  });
+
+  it("거른 결과가 없고 안 받은 쪽이 있으면 없다고 단정하지 않는다", async () => {
+    const [first] = mockGuardianRecipients();
+    const second = { ...first!, id: "10000000-0000-4000-8000-000000000002", name: "김○○" };
+    const report = {
+      id: "20000000-0000-4000-8000-000000000001",
+      type: "DAILY",
+      date: "2026-12-02",
+      summaryLine: "1번 요약",
+      recipient: { id: first!.id, name: first!.name },
+      isTest: false,
+      isNew: false,
+    };
+    await openReports(harnessWith([first, second], [report], "next"));
+    await screen.findByText("1번 요약");
+    fireEvent.click(screen.getByRole("button", { name: "어르신" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "김○○ 님" }));
+    expect(screen.getByText("불러온 보고서 중에는 없습니다. 더 보기를 눌러 주세요.")).toBeTruthy();
   });
 });

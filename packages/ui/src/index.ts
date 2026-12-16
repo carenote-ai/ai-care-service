@@ -26,6 +26,7 @@ export { FILTER_SEARCH_FROM, FilterBar, type FilterBarFilter, type FilterBarOpti
 export { ForbiddenNotice, type ForbiddenNoticeProps } from "./components/ForbiddenNotice.js";
 export { IncidentCard, type IncidentCardProps } from "./components/IncidentCard.js";
 export { Icon, type IconName, type IconProps } from "./components/Icon.js";
+export { IconRow, type IconRowProps } from "./components/IconRow.js";
 export { HourBars, type HourBar, type HourBarsProps } from "./components/HourBars.js";
 export { InfoRows, type InfoRow, type InfoRowsProps } from "./components/InfoRows.js";
 export { ListState, type ListStateProps } from "./components/ListState.js";
