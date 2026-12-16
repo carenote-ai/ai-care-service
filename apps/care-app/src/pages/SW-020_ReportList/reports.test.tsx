@@ -173,6 +173,8 @@ describe("SW-030 보고서 검토", () => {
       fireEvent.click(screen.getByRole("button", { name }));
       const dialog = await screen.findByRole("dialog");
       await within(dialog).findByText(/^받는 곳:/);
+      // 전달본에는 결과 분류가 없다
+      expect(within(dialog).queryByRole("heading", { name: "결과 분류" })).toBeNull();
       if (name === "보호자용 미리 보기") expect(within(dialog).getByText("보호자용에서 뺀 항목")).toBeTruthy();
       fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
     }

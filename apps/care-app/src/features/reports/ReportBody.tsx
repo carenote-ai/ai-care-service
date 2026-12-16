@@ -30,7 +30,7 @@ function kstTime(at: string | undefined): string {
 /**
  * 구성 6 낙상 의심 이벤트: 시각 · 사건 번호 · 상태 · 처리 · 결과 분류(값이 있을 때만). 옛 보고서에 없는 칸은 "-".
  * 사건 보고서(`reportId`)가 있으면 줄 끝에 "사건 보고서 보기" 링크를 둡니다. `null`이면(사건 보고서를 아직 만들기 전) 링크 없이 글자만 보입니다.
- * 링크는 보고서 검토 화면(`/sw/reports/{reportId}`)으로 갑니다. 사건 보고서 본문 화면(`SW-031`)이 생기면 그 화면이 이 주소를 이어받습니다.
+ * 링크는 보고서 검토 화면(`/sw/reports/{reportId}`)으로 갑니다. 사건 보고서면 같은 화면이 사건 보고서 본문(`SW-031`)을 그립니다.
  */
 function IncidentEvents({ incidents }: { incidents: DailyReportContent["incidents"] }) {
   if (incidents.length === 0) return <p className="text-fg-subtle">없음</p>;
@@ -58,7 +58,7 @@ function IncidentEvents({ incidents }: { incidents: DailyReportContent["incident
   );
 }
 
-/** 일일 리포트 본문(구성 0~7)을 읽기만 합니다. 수치·표는 코드가 계산한 값이라 고칠 수 없고, 문장 고치기는 중간발표 뒤입니다. */
+/** 일일 리포트 본문(구성 0~7)과 보호자 문장. 수치·표는 코드가 계산한 값이라 고칠 수 없고, 문장은 편집 중인 화면에서만 고칩니다. */
 export function DailyBody({ content, date }: { content: DailyReportContent; date: string }) {
   const { header, overallStatus: s, activity, visitLogs, anomalies, incidents, recommendations } = content;
   const p = activity.postureMinutes;
@@ -193,9 +193,9 @@ function plainLines(value: unknown): string[] {
 
 /**
  * 사건 보고서 본문(F-RPT-03 구성 0~7). 담당자 입력 칸은 원인·이송 병원·보호자 연락 결과·향후 계획 넷입니다.
- * 결과 분류는 읽기만 하고, 입력 칸과 저장은 #160이 채웁니다.
+ * 결과 분류는 읽기만 하고, 입력 칸과 저장은 #160이 채웁니다. 전달본에는 결과 분류가 없어 `outcomeText`를 `null`로 주면 카드를 두지 않습니다.
  */
-export function IncidentBody({ content, outcomeText }: { content: IncidentReportContent; outcomeText: string }) {
+export function IncidentBody({ content, outcomeText }: { content: IncidentReportContent; outcomeText: string | null }) {
   const a = content.accident;
   return (
     <>
@@ -223,9 +223,11 @@ export function IncidentBody({ content, outcomeText }: { content: IncidentReport
       </Card>
       <PlainSection title="담당자 판단" value={content.judgement} />
       <PlainSection title="결과 확인" value={content.result} />
-      <Card title="결과 분류" titleAs="h2">
-        <p>{outcomeText}</p>
-      </Card>
+      {outcomeText === null ? null : (
+        <Card title="결과 분류" titleAs="h2">
+          <p>{outcomeText}</p>
+        </Card>
+      )}
     </>
   );
 }

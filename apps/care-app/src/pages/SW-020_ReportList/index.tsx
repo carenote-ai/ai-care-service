@@ -204,7 +204,7 @@ export function ReportList() {
         onConfirm={approveChosen}
         onCancel={() => setConfirming(false)}
       >
-        승인하면 바로 전달합니다. 기관과 연결된 보호자가 받습니다.
+        승인하면 건마다 바로 전달합니다. 받는 곳이 없는 건은 승인만 됩니다.
       </ConfirmDialog>
       <BulkResult results={result?.results ?? null} names={result?.names ?? new Map()} onClose={() => setResult(null)} />
     </AppShell>

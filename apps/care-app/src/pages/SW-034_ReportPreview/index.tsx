@@ -33,7 +33,8 @@ interface GuardianDaily {
 interface GuardianIncident {
   summaryLine: string;
   agency: { name: string; phone: string | null };
-  recipientName: string;
+  /** 서버는 이름이 없으면 `null`을 줍니다. */
+  recipientName: string | null;
   detectedAt: string;
   place: string | null;
   handling: IncidentHandling | null;
@@ -97,7 +98,7 @@ function GuardianDailyView({ copy }: { copy: GuardianDaily }) {
 function GuardianIncidentView({ copy }: { copy: GuardianIncident }) {
   return (
     <>
-      <Card title={`${copy.recipientName} 어르신`} titleAs="h3">
+      <Card title={copy.recipientName ? `${copy.recipientName} 어르신` : "어르신"} titleAs="h3">
         <p>{copy.summaryLine}</p>
         <InfoRows
           rows={[
@@ -127,7 +128,7 @@ function Copy({ preview }: { preview: ReportPreviewResponse }) {
       {preview.type === "DAILY" ? (
         <DailyBody content={{ ...(preview.copy as unknown as DailyReportContent), guardian: undefined as never }} date={(preview.copy as unknown as DailyReportContent).header.when} />
       ) : (
-        <IncidentBody content={preview.copy as unknown as IncidentReportContent} outcomeText="전달본에 담긴 결과 확인을 따릅니다" />
+        <IncidentBody content={preview.copy as unknown as IncidentReportContent} outcomeText={null} />
       )}
     </EditorContext.Provider>
   );
