@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DeviceEvent, FallDetectedEvent, LANDMARK_MODEL, POSE_LANDMARKS, SKELETON_SCHEMA_VERSION, type ClipFrame, type Landmarks, type SkeletonClip } from "@ai-care/contracts";
+import { DeviceEvent, FallDetectedEvent, LANDMARK_MODEL, POSE_LANDMARKS, SKELETON_SCHEMA_VERSION_WITHOUT_Z, type ClipFrame, type Landmarks, type SkeletonClip } from "@ai-care/contracts";
 import type { z } from "zod";
 
 // 관리자 모의 낙상(명세 02 F-ADM-05 2번, 부록 B 292번)이 서버 안에서 만드는 낙상 감지 이벤트.
@@ -157,7 +157,7 @@ function buildClip(startAt: Date): SkeletonClip {
     const posture = fallen < 0 ? "STANDING" : fallen < FALL_FRAMES ? "UNKNOWN" : "LYING";
     frames.push({ t: i * (1000 / CLIP_FPS), posture, lm: toLandmarks(blend(STANDING, LYING, progress)) });
   }
-  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION, landmarkModel: LANDMARK_MODEL };
+  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION_WITHOUT_Z, landmarkModel: LANDMARK_MODEL };
 }
 
 /**

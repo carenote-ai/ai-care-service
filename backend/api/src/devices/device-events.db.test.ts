@@ -243,12 +243,12 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   const fullScore = fall.weight_hip_drop + fall.weight_torso_change + fall.weight_box_flip + fall.weight_still;
 
   /** `lateSec`: 보낸 때 − 확정한 때. 기기 시각은 서버와 일부러 어긋나게(`skewSec`) 둘 수 있습니다. */
-  function fallEvent(options: { lateSec?: number; skewSec?: number; eventId?: string; score?: number; features?: object; configVersion?: string; extra?: object } = {}) {
+  function fallEvent(options: { lateSec?: number; skewSec?: number; eventId?: string; score?: number; features?: object; configVersion?: string; extra?: object; clipVersion?: 1 | 2 } = {}) {
     const sentAt = Date.now() + (options.skewSec ?? 0) * 1000;
     const confirmedAt = sentAt - (options.lateSec ?? 2) * 1000;
     const occurredAt = confirmedAt - fall.still_after_lying_sec * 1000;
     const fps = 15;
-    const lm = Array.from({ length: 33 }, () => [0.5, 0.5, 0.9]);
+    const lm = Array.from({ length: 33 }, () => (options.clipVersion === 2 ? [0.5, 0.5, -0.42, 0.9] : [0.5, 0.5, 0.9]));
     const count = fps * (fall.clip_before_sec + fall.clip_after_sec);
     return {
       eventId: options.eventId ?? randomUUID(),
@@ -264,6 +264,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
           fps,
           startAt: new Date(occurredAt - (fall.clip_before_sec + fall.clip_after_sec) * 1000).toISOString(),
           frames: Array.from({ length: count }, (_, i) => ({ t: Math.round((i * 1000) / fps), posture: i === count - 1 ? "LYING" : "STANDING", lm })),
+          ...(options.clipVersion ? { schemaVersion: options.clipVersion } : {}),
         },
       },
       ...options.extra,
@@ -287,6 +288,19 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   // ── 시험 ───────────────────────────────────────────────────────────────
 
   describe("정상 이벤트", () => {
+    it.each([
+      { name: "버전 2는 z까지 그대로, 2로", clipVersion: 2 as const, stored: 2, joint: [0.5, 0.5, -0.42, 0.9] },
+      { name: "버전 1은 1로", clipVersion: 1 as const, stored: 1, joint: [0.5, 0.5, 0.9] },
+      { name: "버전을 보내지 않은 옛 클립은 1로", clipVersion: undefined, stored: 1, joint: [0.5, 0.5, 0.9] },
+    ])("클립 형식 버전: $name 저장한다 (#817)", async ({ clipVersion, stored, joint }) => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent(clipVersion ? { clipVersion } : {}));
+      expect(res.statusCode).toBe(201);
+      const [clip] = await db.select().from(incidentClips).where(eq(incidentClips.incidentId, res.json().data.incidentId));
+      expect(clip!.schemaVersion).toBe(stored);
+      expect((clip!.frames as { lm: number[][] }[])[0]!.lm[0]).toEqual(joint);
+    });
+
     it("201과 사건 ID가 오고, 사건·카메라·좌표·다음 동작·1차와 보호자 알림·아웃박스가 함께 저장된다", async () => {
       const w = await world();
       const res = await post(w.deviceA, fallEvent());

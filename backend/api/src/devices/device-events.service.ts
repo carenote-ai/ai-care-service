@@ -3,7 +3,7 @@ import {
   DeviceEvent,
   idempotencyKey,
   LANDMARK_MODEL,
-  SKELETON_SCHEMA_VERSION,
+  SKELETON_SCHEMA_VERSION_WITHOUT_Z,
   type FallDetectedEvent,
   type IncidentStatus,
   type MockFallScenario,
@@ -246,7 +246,8 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       fps: Math.round(clip.fps),
       startAt: new Date(clip.startAt),
       frames: clip.frames,
-      schemaVersion: clip.schemaVersion ?? SKELETON_SCHEMA_VERSION,
+      // 버전을 보내지 않은 옛 클립은 1입니다(07장 `incident_clips`). 지금 버전으로 채우면 z가 있는 것으로 읽힙니다.
+      schemaVersion: clip.schemaVersion ?? SKELETON_SCHEMA_VERSION_WITHOUT_Z,
       landmarkModel: clip.landmarkModel ?? LANDMARK_MODEL,
     };
   }

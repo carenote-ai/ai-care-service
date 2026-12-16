@@ -45,7 +45,7 @@ import {
   RecheckResult,
   ReportStatus,
 } from "../enums/index.js";
-import { SkeletonClip } from "../messages/skeleton.js";
+import { checkClipLandmarkSize, SkeletonClip } from "../messages/skeleton.js";
 import { IncidentMockFall } from "../mock-falls/index.js";
 import { Step } from "../messages/sqs.js";
 
@@ -271,11 +271,14 @@ export type IncidentDetail = z.infer<typeof IncidentDetail>;
  * 카메라 한 대의 직전 10초 좌표. `SkeletonClip`(감지 앱이 올린 형식)에 어느 카메라인지와 그 카메라가 사건을 감지했는지를 더했습니다.
  * 영상이 아니라 좌표입니다. `isDetected`는 이 사건을 감지한 카메라이면 참입니다(명세 7장 `incident_devices`).
  */
-export const IncidentClip = SkeletonClip.extend({
-  deviceId: Uuid,
-  label: z.string(),
-  isDetected: z.boolean(),
-});
+export const IncidentClip = z
+  .looseObject({
+    ...SkeletonClip.shape,
+    deviceId: Uuid,
+    label: z.string(),
+    isDetected: z.boolean(),
+  })
+  .superRefine(checkClipLandmarkSize);
 export type IncidentClip = z.infer<typeof IncidentClip>;
 
 /**

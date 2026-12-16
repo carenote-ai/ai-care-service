@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION, type ActivityBucket, type ClipFrame, type LyingRule, type SkeletonClip } from "@ai-care/contracts";
+import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION_WITHOUT_Z, type ActivityBucket, type ClipFrame, type LyingRule, type SkeletonClip } from "@ai-care/contracts";
 import { DEFAULT_CONFIG_VERSION, SIMULATOR_APP_VERSION } from "./defaults.js";
 import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
 
@@ -38,7 +38,7 @@ export function buildFallClip(startAt: Date): SkeletonClip {
     fps: CLIP_FPS,
     startAt: startAt.toISOString(),
     frames,
-    schemaVersion: SKELETON_SCHEMA_VERSION,
+    schemaVersion: SKELETON_SCHEMA_VERSION_WITHOUT_Z,
     landmarkModel: LANDMARK_MODEL,
   };
 }
@@ -89,7 +89,7 @@ export const LYING_STILL_SEC: Record<LyingRule, number> = {
 function buildLyingClip(startAt: Date): SkeletonClip {
   const lm = toLandmarks(skeletonOf("LYING"));
   const frames: ClipFrame[] = Array.from({ length: CLIP_SECONDS * CLIP_FPS }, (_, i) => ({ t: i * (1000 / CLIP_FPS), posture: "LYING", lm }));
-  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION, landmarkModel: LANDMARK_MODEL };
+  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION_WITHOUT_Z, landmarkModel: LANDMARK_MODEL };
 }
 
 /** 장시간 누움 감지 이벤트. 서버는 이 이벤트의 처리(#174)가 들어오기 전까지 503으로 답합니다. */
