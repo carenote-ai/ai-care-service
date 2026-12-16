@@ -125,7 +125,7 @@ description: 지휘(마스터) 세션으로 일한다. 직접 고치지 않고 �
 
 **검토와 팀원 승인은 따로 본다.** PR의 바뀐 파일(`files`)을 설정 "병합과 승인"의 승인 대상 경로와 대조한다. 하나라도 걸리면 반드시 검토하고(주석·문구만 고친 것도), 병합 조건은 `CONTRIBUTING.md`의 "병합 규칙"으로 본다.
 
-- 규칙이 팀원 승인 대신 Opus 독립 검토 통과와 본인 확인으로 병합하게 한 PR(김진수의 풀스택 영역 PR)은 검토를 통과하면 `병합 대기(바로)`다.
+- 규칙이 팀원 승인 대신 Opus 독립 검토 통과와 본인 확인으로 병합하게 한 PR(풀스택 담당자의 풀스택 영역 PR)은 검토를 통과하면 `병합 대기(바로)`다.
 - 규칙이 팀원 승인을 요구하는 PR(`infra/`·`.github/workflows/`를 건드린 PR, 다른 담당자의 PR)은 검토를 통과했어도 `병합 대기(팀원 승인)`이다. 이런 PR을 "바로 병합"에 올리면 규칙을 어기게 만든다.
 
 ## 6. 검토 결과
@@ -162,7 +162,7 @@ description: 지휘(마스터) 세션으로 일한다. 직접 고치지 않고 �
 - 사용자의 말에 답할 때는 늘 붙인다. 질문에 짧게 답할 때도 붙인다.
 - 하위 세션의 중간 보고나 예약한 깨우기로 깨어난 턴에서 병합 대기와 결정 대기가 바뀌지 않았으면 꼬리 없이 한 줄로 끝낸다. 이때는 아래 `gh pr list` 재확인도 하지 않는다. 바뀌었으면 짧은 꼬리를 붙인다.
 
-꼬리를 붙이기 직전에 `gh pr list --state open --author @me --json number,title,isDraft,baseRefName,mergeable,mergeStateStatus,headRefOid,latestReviews,statusCheckRollup,files`로 다시 확인한다. 팀원 승인 수는 `latestReviews`에서 작성자가 아닌 사람의 `APPROVED`를 센다(`infra/`·`.github/workflows/`를 건드린 PR은 전민형 `asecdycom`의 `APPROVED`만 센다). 브랜치 보호가 없는 저장소에서는 `reviewDecision`이 비어 있어 쓸 수 없다. 기억으로 쓰지 않는다. 사용자가 이미 병합한 것이 남아 있거나, 그 사이 충돌이 생긴 것을 병합하라고 내밀면 목록을 믿을 수 없게 된다.
+꼬리를 붙이기 직전에 `gh pr list --state open --author @me --json number,title,isDraft,baseRefName,mergeable,mergeStateStatus,headRefOid,latestReviews,statusCheckRollup,files`로 다시 확인한다. 팀원 승인 수는 `latestReviews`에서 작성자가 아닌 사람의 `APPROVED`를 센다(`infra/`·`.github/workflows/`를 건드린 PR은 인프라 담당자(`asecdycom`)의 `APPROVED`만 센다). 브랜치 보호가 없는 저장소에서는 `reviewDecision`이 비어 있어 쓸 수 없다. 기억으로 쓰지 않는다. 사용자가 이미 병합한 것이 남아 있거나, 그 사이 충돌이 생긴 것을 병합하라고 내밀면 목록을 믿을 수 없게 된다.
 
 **짧은 꼬리.**
 
