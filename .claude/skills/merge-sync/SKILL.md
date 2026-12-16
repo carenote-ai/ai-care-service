@@ -11,7 +11,7 @@ description: 사용자가 PR을 병합한 뒤 로컬을 최신 기본 브랜치�
 
 ## 순서
 
-1. 말한 PR이 정말 병합됐는지 `gh pr view N --json state,mergedAt`으로 확인한다.
+1. 말한 PR이 정말 병합됐는지 `gh pr view N --json state,mergedAt,baseRefName`으로 확인한다. base가 기본 브랜치가 아니면(쌓인 PR) 코드가 기본 브랜치에 없으므로 아무것도 정리하지 않고 알린다.
 2. `git fetch origin` 후 `git worktree list`, 폴더마다 `git status -sb`를 본다.
 3. 폴더별로 판단한다.
 
@@ -36,7 +36,7 @@ description: 사용자가 PR을 병합한 뒤 로컬을 최신 기본 브랜치�
 
 ## 정리
 
-병합이 확인된 브랜치와 깨끗한 worktree만 정리 대상이다(오래된 로컬 브랜치, PR 없이 남은 폴더 포함). 지우기 전에 목록을 보여 주고 승인받는다. 어느 경우에도 `git branch -d`만 쓰고 `-D`, `reset --hard`, `git clean`, force push는 쓰지 않는다.
+병합이 확인된 브랜치와 깨끗한 worktree만 정리 대상이다(오래된 로컬 브랜치, PR 없이 남은 폴더 포함). 지우기 전에 목록을 보여 주고 승인받는다. 작업 폴더 밖을 가리키는 링크(junction·심볼릭 링크, 예: 같이 쓰는 `node_modules`)가 있으면 링크만 먼저 지운다(Windows는 `cmd /c rmdir <링크>`). 링크를 따라 들어가 지우는 명령은 쓰지 않는다. `git worktree remove`는 강제 옵션 없이 쓴다. 어느 경우에도 `git branch -d`만 쓰고 `-D`, `reset --hard`, `git clean`, force push는 쓰지 않는다.
 
 ## 보고
 
