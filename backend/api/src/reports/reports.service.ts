@@ -22,7 +22,7 @@ import {
 import { AppError, appErrorOf, createAuditLog, decodeCursor, encodeCursor, includeTestRecords, notFound, type Logger } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { createEnvelope, type Outbox } from "@ai-care/shared/queue";
-import { decideIncidentHandling, toAgencyDailyCopy, toAgencyIncidentCopy, toGuardianDailyCopy, toGuardianIncidentCopy } from "@ai-care/shared/reports";
+import { decideIncidentHandling, enqueueReportIndex, toAgencyDailyCopy, toAgencyIncidentCopy, toGuardianDailyCopy, toGuardianIncidentCopy } from "@ai-care/shared/reports";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
@@ -186,6 +186,7 @@ export function createReportsService(deps: ReportsDeps) {
           payload: { reportId: report.id },
         }),
       });
+      await enqueueReportIndex(ctx, { reportId: report.id, revision: report.revision, audience: "INTERNAL", guardianUserId: null, traceId });
       await createAuditLog({ store: createAuditStore(tx) }).record({
         action: "REPORT_APPROVED",
         actor: { type: "USER", id: actor.userId },
