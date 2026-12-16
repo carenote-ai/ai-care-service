@@ -23,6 +23,8 @@ import { ReportList } from "./pages/SW-020_ReportList/index.js";
 import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
 import { DeliveryStatus } from "./pages/SW-033_DeliveryStatus/index.js";
 import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
+import { GuardianReportList } from "./pages/GD-030_ReportList/index.js";
+import { GuardianReportView } from "./pages/GD-031_ReportView/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
@@ -36,8 +38,6 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
-  { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
-  { path: "/gd/reports/:reportId", screenId: "GD-031", title: "보고서 보기", frame: "menu" },
   { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
@@ -62,6 +62,9 @@ export function App() {
           <Route element={<ReportChatLayout />}>
             <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
             <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
+            {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}
+            <Route path={ROUTES.guardianReports} element={<GuardianReportList />} />
+            <Route path="/gd/reports/:reportId" element={<GuardianReportView />} />
             <Route path={ROUTES.myInfo} element={<MyInfo />} />
             <Route path={ROUTES.pdfUpload} element={<PdfUpload />} />
             <Route path={ROUTES.extractions} element={<ExtractionReview />} />

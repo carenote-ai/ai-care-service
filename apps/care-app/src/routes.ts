@@ -22,6 +22,7 @@ export const ROUTES = {
   reportDeliveries: (reportId: string) => `/sw/reports/${reportId}/deliveries`, // SW-033
   guardianHome: "/gd", // GD-010
   guardianReports: "/gd/reports", // GD-030
+  guardianReportView: (reportId: string) => `/gd/reports/${reportId}`, // GD-031
   guardianIncident: (incidentId: string) => `/gd/incidents/${incidentId}`, // GD-020
   incidents: "/incidents", // ST-030
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020

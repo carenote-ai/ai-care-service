@@ -167,6 +167,31 @@ const toItem = (r: MockReport): ReportListItem => ({
   approvedAt: r.approvedAt,
 });
 
+function guardianReports() {
+  const recipient = { id: "00000000-0000-4000-8000-000000000101", name: "홍○○" };
+  return [
+    {
+      id: "00000000-0000-4000-8000-0000000009a1",
+      type: "DAILY" as const,
+      date: "2026-12-15",
+      recipient,
+      isTest: true,
+      isNew: true,
+      copy: {
+        date: "2026-12-15",
+        recipientName: recipient.name,
+        summaryLine: "건강하게 지내셨습니다.",
+        overallStatus: { activity: "NORMAL", health: "GOOD", meal: "CONFIRMED", medication: "TAKEN", emotion: "STABLE" },
+        activity: { postureMinutes: { standing: 120, sitting: 300, lying: 480, absent: 60 }, hourly: [{ hour: 9, activityIndex: 0.6 }] },
+        visitLogs: [{ serviceName: "안전 확인", startTime: "10:00", endTime: "11:00" }],
+        incidents: [],
+        recommendations: ["물을 자주 드시게 해 주세요."],
+        agency: { name: "시범 기관", phone: "02-000-0000" },
+      },
+    },
+  ];
+}
+
 export function createReportMock(deps: ReportMockDeps) {
   const reports = new Map(initialReports().map((r) => [r.id, r] as const));
   /** 서버가 받은 승인 요청 */
@@ -180,9 +205,22 @@ export function createReportMock(deps: ReportMockDeps) {
   /** 이상 소견이 위, 그다음 만든 시각 최신순. 키가 곧 커서입니다. */
   const keyOf = (r: MockReport) => `${r.hasAnomaly ? 0 : 1}:${String(9_999_999_999_999 - Date.parse(r.createdAt)).padStart(13, "0")}:${r.id}`;
 
+  /** 보호자(`TEST-G01`)에게 전달된 전달본. 열람하면 "새 글"이 사라집니다. */
+  const guardianCopies = guardianReports();
+  const guardianItem = ({ copy, ...rest }: (typeof guardianCopies)[number]) => ({
+    id: rest.id,
+    type: rest.type,
+    date: rest.date,
+    summaryLine: copy.summaryLine,
+    recipient: rest.recipient,
+    isTest: rest.isTest,
+    isNew: rest.isNew,
+  });
+
   function list(req: Request, url: URL): Response {
     const auth = deps.authenticate(req);
     if (auth instanceof Response) return auth;
+    if (auth.account.me.role === "GUARDIAN") return ok(guardianCopies.map(guardianItem), { nextCursor: null });
     const params = url.searchParams;
     const supplement = params.get("supplement") === "true";
     if (auth.account.me.role !== "SOCIAL_WORKER" && !(supplement && auth.account.me.role === "CARE_WORKER")) return deps.fail("AUTH_ROLE_FORBIDDEN");
@@ -216,6 +254,12 @@ export function createReportMock(deps: ReportMockDeps) {
   function detail(req: Request, id: string): Response {
     const auth = deps.authenticate(req);
     if (auth instanceof Response) return auth;
+    if (auth.account.me.role === "GUARDIAN") {
+      const mine = guardianCopies.find((r) => r.id === id);
+      if (!mine) return deps.fail("RESOURCE_NOT_FOUND");
+      mine.isNew = false;
+      return ok({ id: mine.id, type: mine.type, date: mine.date, isTest: mine.isTest, recipient: mine.recipient, copy: mine.copy });
+    }
     if (auth.account.me.role !== "SOCIAL_WORKER" && auth.account.me.role !== "CARE_WORKER") return deps.fail("AUTH_ROLE_FORBIDDEN");
     const found = reports.get(id);
     return found ? ok(found) : deps.fail("RESOURCE_NOT_FOUND");
