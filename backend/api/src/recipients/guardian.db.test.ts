@@ -304,12 +304,14 @@ describe.skipIf(!TEST_DB_URL)("보호자 범위 GET /recipients (#146)", () => {
     expect(res.body.data).toEqual([]);
   });
 
-  it("보호자의 view=dashboard와 GET /recipients/{recipientId}는 403이다", async () => {
+  it("보호자의 view=dashboard는 403이고, 상세는 목록 항목과 같은 허용 목록이다(#120)", async () => {
     const { recipients: [recipient], token } = await guardianWith({});
     const dashboard = await get("/recipients?view=dashboard", token);
     expect(dashboard.status).toBe(403);
     expect(dashboard.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
-    expect((await get(`/recipients/${recipient!.id}`, token)).status).toBe(403);
+    const detail = await get(`/recipients/${recipient!.id}`, token);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data).toEqual(((await get("/recipients", token)).body.data as unknown[])[0]);
     expect((await get("/recipients", null)).status).toBe(401);
   });
 });

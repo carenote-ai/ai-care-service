@@ -57,6 +57,8 @@ export interface ActivitySummary {
   where: string[];
   /** 카메라(기기 ID)별 활동 시간(분). 같은 1분은 한 카메라에만 셉니다. */
   activeMinutes: ReadonlyMap<string, number>;
+  /** 한국 시간 시(0~23)별 활동량. 자료가 있는 1분들의 `activityIndex` 평균이고, 자료가 없는 시는 없습니다. */
+  hourlyActivity: ReadonlyMap<number, number>;
 }
 
 const MINUTE_MS = 60 * 1000;
@@ -118,7 +120,8 @@ export function summarizeActivity(date: string, batches: readonly DailyActivityB
 
   const sec = { standing: 0, sitting: 0, lying: 0, absent: 0 };
   const activeMinutes = new Map<string, number>();
-  for (const byCamera of minutes.values()) {
+  const hours = new Map<number, { sum: number; count: number }>();
+  for (const [at, byCamera] of minutes.entries()) {
     let chosen: [string, ActivityBucket] | null = null;
     for (const entry of [...byCamera.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       if (chosen === null || visibleSec(entry[1]) > visibleSec(chosen[1])) {
@@ -129,6 +132,9 @@ export function summarizeActivity(date: string, batches: readonly DailyActivityB
       continue;
     }
     const [deviceId, bucket] = chosen;
+    const hour = Math.floor((at - dayStart) / (60 * MINUTE_MS));
+    const total = hours.get(hour) ?? { sum: 0, count: 0 };
+    hours.set(hour, { sum: total.sum + bucket.activityIndex, count: total.count + 1 });
     sec.standing += bucket.standingSec;
     sec.sitting += bucket.sittingSec;
     sec.lying += bucket.lyingSec;
@@ -147,6 +153,7 @@ export function summarizeActivity(date: string, batches: readonly DailyActivityB
     postureMinutes: { standing: toMinutes(sec.standing), sitting: toMinutes(sec.sitting), lying: toMinutes(sec.lying), absent: toMinutes(sec.absent) },
     where,
     activeMinutes,
+    hourlyActivity: new Map([...hours].map(([hour, { sum, count }]) => [hour, Math.min(1, sum / count)])),
   };
 }
 
