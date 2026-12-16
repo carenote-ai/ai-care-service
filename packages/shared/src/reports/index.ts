@@ -50,3 +50,15 @@ export {
   type GuardianDailyCopy,
   type GuardianIncidentCopy,
 } from "./delivery-copy.js";
+export {
+  ATTACHMENT_MAX_BASE64_BYTES,
+  createReportDeliverHandler,
+  reportPdfKey,
+  type ReportDeliverDeps,
+  type ReportMail,
+  type ReportMailSender,
+  type ReportPdfRenderer,
+  type ReportPdfStorage,
+} from "./delivery-handler.js";
+export { renderAgencyReportHtml, type AgencyHtmlInput } from "./delivery-render.js";
+export { requeueUndeliveredReports } from "./delivery-requeue.js";

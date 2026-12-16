@@ -1,4 +1,4 @@
-import { createFieldCipherFromEnv, type DetectionConfig, type FieldCipher, type Logger } from "@ai-care/shared";
+import { createFieldCipherFromEnv, type DetectionConfig, type FieldCipher, type Logger, type SendOpsAlert } from "@ai-care/shared";
 import {
   createDocumentExtractHandler,
   createLlmFromEnv,
@@ -8,7 +8,15 @@ import {
   type LlmClient,
 } from "@ai-care/shared/documents";
 import { JOB_NAMES, runRetentionCleanupJob, runSessionExpiringNoticeJob, startDailyJobScheduler, type DailyJobScheduler } from "@ai-care/shared/jobs";
-import { createDailyReportHandler, mockDailyReportResponder, runDailyReportJob } from "@ai-care/shared/reports";
+import {
+  createDailyReportHandler,
+  createReportDeliverHandler,
+  mockDailyReportResponder,
+  requeueUndeliveredReports,
+  runDailyReportJob,
+  type ReportMailSender,
+  type ReportPdfRenderer,
+} from "@ai-care/shared/reports";
 import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type OutboxRuntime, type QueueConsumer } from "@ai-care/shared/queue";
 
 // 보고서 큐(`REPORT`) 소비자 (이슈 #152 중간발표 범위 4번). 긴급 큐(`EMERGENCY`) 소비자와는 따로 돌고, 같은 `startQueueConsumer`와 처리기 등록표 방식을 씁니다.
@@ -16,8 +24,10 @@ import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type O
 // `REPORT_GENERATE`(일일, #116)는 이 소비자에서만 처리합니다. 사건 보고서·보호자용 등 다른 종류의 처리기는 그 이슈가 `createReportHandlers`에 더합니다.
 
 export interface ReportQueueDeps {
-  runtime: Pick<OutboxRuntime, "db" | "sqs">;
+  runtime: Pick<OutboxRuntime, "db" | "sqs" | "outbox">;
   storage: DocumentStorage;
+  /** 보고서 전달(#143). `mailer`가 `null`이면 메일 설정이 없는 것으로 보고 기관 전달을 실패로 남깁니다. */
+  delivery: { mailer: ReportMailSender | null; pdf: ReportPdfRenderer; maxAttempts: number; sendOpsAlert: SendOpsAlert };
   /** `null`이면 LLM이 꺼진 것으로 보고 문서 추출은 `FAILED`와 원문 텍스트로 끝납니다. */
   llm: LlmClient | null;
   /** `report.generate_retry_count` */
@@ -30,6 +40,13 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
   return {
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger }),
     REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
+    REPORT_DELIVER: createReportDeliverHandler({
+      db: deps.runtime.db,
+      outbox: deps.runtime.outbox,
+      storage: deps.storage,
+      logger: deps.logger,
+      ...deps.delivery,
+    }),
   };
 }
 
@@ -46,6 +63,7 @@ export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConf
  * - 일일 리포트 작업 등록과 최근 7일 보충(할 일 2)
  * - 갱신 토큰 만료 전 로그인 만료 알림(할 일 6)
  * - 보존 기간 삭제(할 일 7)
+ * - 전달 기록이 없는 승인 보고서의 전달 작업 재등록(#143 할 일 9)
  * 워커가 여러 대여도 작업마다 `job_runs`로 하루 한 번만 돕니다. 정기 워커는 SQS로 보내는 권한이 없어 아웃박스에 행만 쓰고,
  * API의 재발송이 보고서 큐로 보냅니다(worker-queues.ts).
  * 보존 기간 삭제의 S3 삭제와 전화번호 암호화는 정기 워커 권한이 들어와야 운영에서 됩니다(#482). 그 전에는 그 단계만 실패로 남습니다.
@@ -63,6 +81,7 @@ export function startScheduledJobs(deps: {
     batchTime: config.report.daily_batch_time,
     logger,
     tasks: [
+      { name: JOB_NAMES.REPORT_DELIVERY_REQUEUE, run: () => requeueUndeliveredReports({ db: runtime.db, outbox: runtime.outbox, logger }) },
       { name: JOB_NAMES.DAILY_REPORT, run: ({ now }) => runDailyReportJob({ db: runtime.db, outbox: runtime.outbox, config, logger, now: () => now }) },
       { name: JOB_NAMES.SESSION_EXPIRING_NOTICE, run: ({ runDate }) => runSessionExpiringNoticeJob({ db: runtime.db, outbox: runtime.outbox, config, logger, runDate }) },
       { name: JOB_NAMES.RETENTION_CLEANUP, run: ({ runDate }) => runRetentionCleanupJob({ db: runtime.db, storage, cipher, config, logger, runDate }) },

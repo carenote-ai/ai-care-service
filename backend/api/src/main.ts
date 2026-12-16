@@ -218,8 +218,17 @@ const app = await buildApp({
         incidentUpdated: realtime.hooks.incidentUpdated,
       }
     : undefined,
-  // 보고서 목록·상세·승인(#141). 승인은 `REPORT_DELIVER`를 아웃박스에 넣습니다(처리기는 #143). 로그인 서명 키가 있을 때만 엽니다.
-  reports: env.AUTH_JWT_SECRET ? { db: database.db, outbox: queue.outbox, jwtSecret: env.AUTH_JWT_SECRET, logger } : undefined,
+  // 보고서 목록·상세·승인(#141). 승인은 `REPORT_DELIVER`를 아웃박스에 넣습니다(처리기는 워커 #143). 로그인 서명 키가 있을 때만 엽니다.
+  reports: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        outbox: queue.outbox,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        logger,
+        // 전달 현황·재전송·기관 PDF(#143). S3 설정이 없으면 PDF 내려받기만 404입니다.
+        delivery: { resendMaxCount: config.report.resend_max_count, attachments: documentStorage },
+      }
+    : undefined,
   // 푸시 토큰 등록(#97). 로그인 확인에 서명 키가 필요합니다.
   pushTokens: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   documents:

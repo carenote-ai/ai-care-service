@@ -16,9 +16,13 @@
   "dependencies": {
     "@ai-care/contracts": "workspace:*",
     "@ai-care/shared": "workspace:*",
+    "@aws-sdk/client-sesv2": "^3.1190.0",
+    "nodemailer": "^10.6.7",
+    "puppeteer-core": "^26.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
     "tsx": "^4.23.15"
   }
 }
