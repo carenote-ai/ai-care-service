@@ -26,7 +26,7 @@ const item = (n: number, over: Partial<ReportDeliveryItem>): ReportDeliveryItem 
   ...over,
 });
 
-async function open(status: ReportStatus, items: ReportDeliveryItem[]) {
+async function open(status: ReportStatus, items: ReportDeliveryItem[], audienceLabel = "보호자") {
   const harness = createHarness();
   renderApp("/", harness);
   fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
@@ -37,8 +37,8 @@ async function open(status: ReportStatus, items: ReportDeliveryItem[]) {
   const resend = vi.spyOn(harness.services.api, "resendReport");
   await act(() => router.navigate!(`/sw/reports/${REPORT_ID}`));
   fireEvent.click(await screen.findByRole("button", { name: "전달 현황" }));
-  await screen.findByRole("heading", { name: `보호자 ${items[0]!.recipientName}` });
-  return { resend };
+  await screen.findByRole("heading", { name: `${audienceLabel} ${items[0]!.recipientName}` });
+  return { resend, harness };
 }
 
 const card = (name: string) => screen.getByRole("heading", { name }).closest("section")!;
@@ -50,6 +50,19 @@ describe("SW-033 전달 현황", () => {
     expect(text).toContain("앱 알림을 보내지 못했습니다");
     expect(text).toContain("3번");
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("기관 PDF를 내려받을 때 주소를 누르자마자 해제하지 않는다", async () => {
+    const revoke = vi.fn();
+    URL.createObjectURL = vi.fn(() => "blob:pdf");
+    URL.revokeObjectURL = revoke;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const { harness } = await open("DELIVERED", [item(1, { audience: "AGENCY", channel: "EMAIL", status: "DELIVERED", failureReason: null, hasAttachment: true })], "기관");
+    vi.spyOn(harness.services.api, "getDeliveryAttachment").mockResolvedValue(new Blob(["%PDF"]));
+    fireEvent.click(screen.getByRole("button", { name: "보낸 PDF 내려받기" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(revoke).not.toHaveBeenCalled();
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:pdf"), { timeout: 2000 });
   });
 
   it("DELIVERED 보고서에는 다시 보내기 버튼이 없다", async () => {

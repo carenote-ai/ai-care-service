@@ -35,7 +35,8 @@ function AttachmentButton({ reportId, deliveryId, onError }: { reportId: string;
       link.href = url;
       link.download = `report-${reportId}.pdf`;
       link.click();
-      URL.revokeObjectURL(url);
+      // 내려받기는 비동기로 시작하므로 주소를 바로 해제하면 취소될 수 있습니다(Safari).
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       onError(errorText(error));
     } finally {
