@@ -16,6 +16,7 @@ import {
   MOVEMENT_WINDOW_SEC,
   readIncidentJudgment,
   readLatestFrame,
+  readRecheckCameras,
   recordFrameForJudgment,
   SKELETON_TTL_SEC,
   startRecheckJudgment,
@@ -118,6 +119,28 @@ describe("사건별 판정 자료", () => {
     now += 1000;
     await send("LYING");
     expect((await readIncidentJudgment(redis, INCIDENT, now)).isRecovered).toBe(false);
+  });
+
+  it("선 자세만 recovery_hold_sec 이상 이어지면 isStandingRecovered다. 앉음은 세지 않는다(시연 묶음 재확인, 부록 B 340번)", async () => {
+    let now = 0;
+    const redis = createMemoryRedisHub({ now: () => now }).client();
+    const send = (posture: FrameInput["posture"]) => recordFrameForJudgment(redis, frame({ posture, receivedAtMs: now }), { recoveryHoldSec: hold, frameGapSec: config.alert.unobserved_frame_gap_sec });
+    const standing = async () => (await readRecheckCameras(redis, INCIDENT)).cameras[0]!.isStandingRecovered;
+
+    await send("SITTING");
+    now += hold * 1000;
+    await send("SITTING");
+    expect(await standing()).toBe(false);
+    await send("STANDING");
+    now += hold * 1000 - 1;
+    await send("STANDING");
+    expect(await standing()).toBe(false);
+    now += 1;
+    await send("STANDING");
+    expect(await standing()).toBe(true);
+    now += 1000;
+    await send("SITTING");
+    expect(await standing()).toBe(false);
   });
 
   it("카메라 둘이 동시에 써도 서로의 기록을 덮어쓰지 않는다", async () => {

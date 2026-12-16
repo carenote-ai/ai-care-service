@@ -231,7 +231,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
   }
 
   /** 검사를 통과한 재확인 좌표를 `fromSecAgo`초 전부터 지금까지 0.2초마다 넣습니다. */
-  async function frames(w: World, deviceIndex: number, posture: "LYING" | "SITTING" | "SIT_OR_STAND" | "UNKNOWN", options: { fromSecAgo?: number; toSecAgo?: number; isMoving?: boolean } = {}) {
+  async function frames(w: World, deviceIndex: number, posture: "LYING" | "SITTING" | "STANDING" | "SIT_OR_STAND" | "UNKNOWN", options: { fromSecAgo?: number; toSecAgo?: number; isMoving?: boolean } = {}) {
     const incident = await incidentOf(w.incidentId);
     const from = clockMs - (options.fromSecAgo ?? 6) * 1000;
     const to = clockMs - (options.toSecAgo ?? 0) * 1000;
@@ -1485,6 +1485,42 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
           expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS" });
           expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: false });
           expect(await callsOf(w.incidentId)).toHaveLength(0);
+        });
+      });
+
+      it("시연 묶음이면 재확인 때 앉아 있어도 위험 지속으로 보고 119가 나간다 (부록 B 340번)", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "SITTING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", recheckResult: "DANGER_PERSISTS" });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ result: "DANGER_PERSISTS", reason: "NOT_UPRIGHT" });
+          expect(app.mock119.sent).toHaveLength(1);
+        });
+      });
+
+      it("시연 묶음이어도 선 자세가 회복 시간을 채우면 회복으로 119가 나가지 않는다 (부록 B 340번)", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "STANDING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RECOVERY_PENDING", recheckResult: "RECOVERED" });
+          expect(app.mock119.sent).toHaveLength(0);
+        });
+      });
+
+      it("보통 묶음이면 재확인 때 앉음이 회복 시간을 채우면 그대로 회복이다", async () => {
+        await withPreset("normal", async () => {
+          const w = await world();
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "SITTING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RECOVERY_PENDING", recheckResult: "RECOVERED" });
         });
       });
 
