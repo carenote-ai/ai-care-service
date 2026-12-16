@@ -42,16 +42,21 @@ jobs:
           tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
           "$RUNNER_TEMP/trivy" --version
       # 높음·치명만, 고친 버전이 있는 취약점만. node_modules 는 설치하지 않아 잠금 파일(pnpm-lock.yaml 등)로 봅니다.
+      # JSON 한 번으로 검사하고 표는 convert 로 만듭니다. --list-all-pkgs 로 대상마다 본 패키지 수를 요약에 남겨,
+      # 잠금 파일을 실제로 읽었는지 확인할 수 있게 합니다(표에는 지적이 0인 잠금 파일이 빠질 수 있음).
       - name: 취약점·설정 검사
         run: |
           "$RUNNER_TEMP/trivy" fs . \
             --scanners vuln,misconfig \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
+            --list-all-pkgs \
             --exit-code 0 \
             --no-progress \
-            --format table \
-            --output trivy-report.txt
+            --skip-version-check \
+            --format json \
+            --output trivy.json
+          "$RUNNER_TEMP/trivy" convert --format table --output trivy-report.txt trivy.json
           cat trivy-report.txt
       - name: 요약에 남기기
         if: always()
@@ -59,11 +64,15 @@ jobs:
           {
             echo "## Trivy (높음·치명, 고친 버전 있는 것만) — 보고만 함"
             echo
+            if [ -s trivy.json ]; then
+              echo "| 대상 | 종류 | 본 패키지 | 취약점 | 설정 지적 |"
+              echo "|---|---|---|---|---|"
+              jq -r '.Results[]? | "| \(.Target) | \(.Type) | \((.Packages // []) | length) | \((.Vulnerabilities // []) | length) | \([(.Misconfigurations // [])[] | select(.Status == "FAIL")] | length) |"' trivy.json
+              echo
+            fi
             if [ -s trivy-report.txt ]; then
               echo '```'
               head -c 60000 trivy-report.txt
               echo '```'
-            else
-              echo "지적 없음"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
