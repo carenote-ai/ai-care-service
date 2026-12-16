@@ -2,7 +2,10 @@ import { createCareApi, type TokenDelivery } from "./api/index.js";
 import { API_BASE_URL, APP_VERSION } from "./config/env.js";
 import { tokenDelivery } from "./config/platform.js";
 import { silentFeedback, type AlertFeedback } from "./features/emergency/feedback.js";
+import type { DevicePermissions } from "./permissions/devicePermissions.js";
+import { createPermissionStore } from "./permissions/permissionStore.js";
 import { noPush, type PushSource } from "./push/index.js";
+import { createMemoryPushTokenStore, type PushTokenStore } from "./push/pushTokenStore.js";
 import { noRealtime, type RealtimeSource } from "./realtime/index.js";
 import { SessionManager } from "./session/SessionManager.js";
 import type { CrossTabRefresh } from "./session/crossTabRefresh.js";
@@ -23,6 +26,10 @@ export interface ServicesOptions {
   push?: PushSource;
   /** 긴급 창이 뜰 때의 소리·진동. 없으면 내지 않습니다. */
   feedback?: AlertFeedback;
+  /** 폰의 알림·절전·방해 금지 설정. 없으면(PC 브라우저) 권한 설정 화면을 건너뜁니다. */
+  devicePermissions?: DevicePermissions;
+  /** 이 기기의 `pushTokenId`를 두는 곳. 없으면 메모리에만 둡니다. */
+  pushTokenStore?: PushTokenStore;
 }
 
 /** API 호출 함수와 세션을 이어 붙입니다. 서버냐 mock이냐는 `fetch` 하나로만 갈립니다. */
@@ -32,11 +39,22 @@ export function createServices(options: ServicesOptions): Services {
     refreshTokenStore: options.refreshTokenStore ?? createDevRefreshTokenStore(),
     crossTab: options.crossTab,
   });
-  const api = createCareApi(
+  const baseApi = createCareApi(
     { baseUrl: options.baseUrl ?? API_BASE_URL, fetch: options.fetch, appVersion: options.appVersion ?? APP_VERSION },
     session,
   );
+  const pushTokenStore = options.pushTokenStore ?? createMemoryPushTokenStore();
+  // 등록한 토큰의 ID를 이 기기에 남깁니다. 승인 대기 화면과 로그인 뒤 등록이 같은 길을 지납니다.
+  const api: typeof baseApi = {
+    ...baseApi,
+    registerPushToken: async (body) => {
+      const result = await baseApi.registerPushToken(body);
+      pushTokenStore.set(result.pushTokenId);
+      return result;
+    },
+  };
   session.attach(api);
   const realtime = typeof options.realtime === "function" ? options.realtime(session) : (options.realtime ?? noRealtime);
-  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback };
+  const permissions = options.devicePermissions ? createPermissionStore(options.devicePermissions) : null;
+  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore };
 }
