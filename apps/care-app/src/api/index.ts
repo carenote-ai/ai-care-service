@@ -1,3 +1,4 @@
+import type { DuplicateResolution } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
@@ -139,7 +140,7 @@ export interface CareApi {
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
   getDocument(documentId: string): Promise<DocumentDetailResponse>;
   /** 추출 결과 확인 완료(`CW-031`) */
-  confirmVisitLog(visitLogId: string): Promise<VisitLogConfirmationResponse>;
+  confirmVisitLog(visitLogId: string, duplicateResolution?: DuplicateResolution | null): Promise<VisitLogConfirmationResponse>;
   /** 안부확인 입력 항목 정의(`CW-020`이 폼을 그림) */
   getVisitLogSchema(): Promise<VisitLogSchemaResponse>;
   /** 안부확인 저장(`CW-020`). 중복이면 409 `VISIT_LOG_DUPLICATE`가 `ApiError`로 던져지고, `CW-021`에서 고른 값으로 다시 부릅니다. */
@@ -198,7 +199,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
-    confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),
+    confirmVisitLog: (visitLogId, duplicateResolution) => documents.confirmVisitLog(authed, visitLogId, duplicateResolution),
     getVisitLogSchema: () => visitLogs.getVisitLogSchema(authed),
     createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
     getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),

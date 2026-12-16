@@ -1,6 +1,6 @@
 import { ActionBar, Alert, AppFrame, Button, ConfirmDialog, ForbiddenNotice, InfoRows, ListState } from "@ai-care/ui";
 import { useState, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import { durationMinutes } from "../../features/visitLog/form.js";
@@ -55,6 +55,11 @@ export function VisitLogView() {
         )}
       </AppFrame>
     );
+  }
+
+  // 확인 전 PDF 기록은 확정할 수 있는 사람(작성자)에게 이 화면 대신 `CW-031`로 갑니다(명세 05장 `ST-050`).
+  if (log.status === "DRAFT" && log.documentId && me?.role === "CARE_WORKER" && log.myPermissions.canEdit && !cancel.isSuccess) {
+    return <Navigate to={ROUTES.extraction(log.documentId)} replace />;
   }
 
   const { common, typed } = detailRows(log);

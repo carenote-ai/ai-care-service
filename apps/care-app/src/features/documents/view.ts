@@ -93,8 +93,8 @@ export interface ExtractionView {
 export function buildExtractionView(detail: Pick<DocumentDetailResponse, "fields" | "review">): ExtractionView | null {
   const { fields, review } = detail;
   if (!fields) return null;
-  const reviewMissing = new Set<VisitLogFieldName>(review?.missing ?? []);
-  const blocking = new Set<VisitLogFieldName>([...requiredMissing(fields), ...[...reviewMissing].filter((f) => isBlank(fields[f]))]);
+  // 막는 조건은 서버와 같은 필수 규칙뿐입니다. `review.missing`에 있어도 지금 필수가 아닌 칸(미수신의 건강 등)은 누락으로 세지 않습니다.
+  const blocking = new Set<VisitLogFieldName>(requiredMissing(fields));
   const evidenceOf = new Map((review?.ambiguous ?? []).map((a) => [a.field, a.evidence] as const));
   const rows: ReviewRow[] = [
     { field: "recipient", label: "대상자", value: `${fields.recipientName} (${fields.recipientCode})`, isMissing: false, evidence: null },
