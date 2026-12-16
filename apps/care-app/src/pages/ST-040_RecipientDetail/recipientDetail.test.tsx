@@ -1,5 +1,5 @@
-// 이슈 #120 완료 조건을 화면에서 확인합니다 (mock 서버 연결).
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+// 이슈 #120·#121(기기 탭) 완료 조건을 화면에서 확인합니다 (mock 서버 연결).
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderApp, router } from "../../testing/renderApp.js";
 
@@ -33,6 +33,43 @@ describe("ST-040 대상자 상세", () => {
     expect(await screen.findByText("10분")).toBeTruthy();
     expect(screen.getByText("3시 기기 끊김")).toBeTruthy();
     expect(screen.getByText("9시 활동량 50%")).toBeTruthy();
+  });
+
+  async function deviceCard(name: string) {
+    await open();
+    fireEvent.click(await screen.findByRole("tab", { name: "기기" }));
+    return within((await screen.findByRole("heading", { name })).closest("section")!);
+  }
+
+  it("기기 탭에서 끊긴 기기는 '주의'와 마지막 신호 때의 배터리·충전 여부가 보인다", async () => {
+    const card = await deviceCard("거실 · 창가");
+    expect(card.getByText("주의")).toBeTruthy();
+    expect(card.getByText("끊김")).toBeTruthy();
+    expect(card.getByText("12% · 충전 안 함")).toBeTruthy();
+    expect(card.getByText("마지막 신호 때 배터리")).toBeTruthy();
+  });
+
+  it("기기 탭에서 경고가 있는 기기에 경고 이름이 보인다", async () => {
+    const card = await deviceCard("거실 · 창가");
+    const warnings = within(card.getByRole("list", { name: "경고" }));
+    expect(warnings.getByText("배터리 부족")).toBeTruthy();
+    expect(warnings.getByText("오래 끊김")).toBeTruthy();
+  });
+
+  it("기기 탭에서 인증 실패로 끊긴 기기는 '인증 실패'로 구분된다", async () => {
+    const card = await deviceCard("현관 · 입구");
+    expect(card.getByText("주의")).toBeTruthy();
+    expect(card.getByText("인증 실패")).toBeTruthy();
+  });
+
+  it("기기 탭에서 온라인 기기는 '온라인'이고, 폐기한 기기는 '주의' 없이 '폐기됨'으로 보인다", async () => {
+    const online = await deviceCard("침실 · 안방");
+    expect(online.getByText("온라인")).toBeTruthy();
+    expect(online.queryByText("주의")).toBeNull();
+    expect(online.queryByRole("list", { name: "경고" })).toBeNull();
+    const revoked = within(screen.getByRole("heading", { name: "주방 · 예전 폰" }).closest("section")!);
+    expect(revoked.getByText("폐기됨")).toBeTruthy();
+    expect(revoked.queryByText("주의")).toBeNull();
   });
 
   it("배정되지 않은 대상자는 볼 수 없다는 안내가 보인다", async () => {

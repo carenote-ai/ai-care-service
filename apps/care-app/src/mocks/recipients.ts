@@ -1,5 +1,5 @@
-// `GET /recipients/{id}`와 `/activity`의 가짜 응답(ST-040, #120). 값은 모두 가상입니다.
-import type { DashboardItem, RecipientActivity, RecipientStaffDetail } from "@ai-care/contracts";
+// `GET /recipients/{id}`와 `/activity`·`/devices`의 가짜 응답(ST-040, #120). 값은 모두 가상입니다.
+import type { DashboardItem, DeviceListItem, RecipientActivity, RecipientStaffDetail } from "@ai-care/contracts";
 
 export function mockRecipientDetail(item: DashboardItem): RecipientStaffDetail {
   return {
@@ -25,4 +25,45 @@ export function mockRecipientActivity(today: string, date: string): RecipientAct
     cameras: [{ deviceId: "30000000-0000-4000-8000-000000000001", location: "BEDROOM", label: "안방", activeMinutes: 90 }],
     hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, activityIndex: hour === 9 ? 0.5 : null, isDisconnected: hour === 3 })),
   };
+}
+
+/** 온라인, 끊김(배터리 부족·오래 끊김), 인증 실패, 폐기 기기 하나씩 */
+export function mockRecipientDevices(recipientId: string): DeviceListItem[] {
+  const healthy: DeviceListItem["health"] = {
+    connection: "ONLINE",
+    offlineReason: null,
+    offlineSince: null,
+    lastHeartbeatAt: "2026-12-16T09:00:00+09:00",
+    lastBatteryPct: 88,
+    lastIsCharging: true,
+    lastTemperatureC: 31,
+    lastActualFps: 10,
+    lastMotionAt: null,
+    appVersion: "1.0.0",
+    warnings: [],
+  };
+  const device = (n: number, location: DeviceListItem["location"], label: string, health: Partial<DeviceListItem["health"]> = {}): DeviceListItem => ({
+    id: `30000000-0000-4000-8000-00000000000${n}`,
+    recipientId,
+    location,
+    label,
+    status: "ACTIVE",
+    registeredAt: "2026-12-01T09:00:00+09:00",
+    revokedAt: null,
+    health: { ...healthy, ...health },
+  });
+  return [
+    device(1, "BEDROOM", "안방"),
+    device(2, "LIVING_ROOM", "창가", {
+      connection: "OFFLINE",
+      offlineReason: "NO_HEARTBEAT",
+      offlineSince: "2026-12-16T07:00:00+09:00",
+      lastHeartbeatAt: "2026-12-16T07:00:00+09:00",
+      lastBatteryPct: 12,
+      lastIsCharging: false,
+      warnings: ["LOW_BATTERY", "OFFLINE_ESCALATED"],
+    }),
+    device(3, "ENTRANCE", "입구", { connection: "OFFLINE", offlineReason: "AUTH_FAILED", offlineSince: "2026-12-16T08:00:00+09:00" }),
+    { ...device(4, "KITCHEN", "예전 폰", { connection: "OFFLINE", offlineReason: "NO_HEARTBEAT" }), status: "REVOKED", revokedAt: "2026-12-10T09:00:00+09:00" },
+  ];
 }
