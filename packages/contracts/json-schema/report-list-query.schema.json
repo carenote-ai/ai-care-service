@@ -40,6 +40,13 @@
         "true",
         "false"
       ]
+    },
+    "supplement": {
+      "type": "string",
+      "enum": [
+        "true",
+        "false"
+      ]
     }
   }
 }

@@ -66,6 +66,17 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
   const ttlMin = config.auth.device_code_ttl_min;
   const audit = (store: Parameters<typeof createAuditStore>[0]) => createAuditLog({ store: createAuditStore(store) });
 
+  /**
+   * 등록 코드 발급·상태 조회: 관리자 또는 그 대상자에게 배정된 생활지원사(F-DEV-01, 부록 B 334번, 이슈 #658).
+   * 배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`입니다.
+   */
+  async function assertCodeIssuer(actor: DeviceActor, recipientId: string): Promise<void> {
+    if (actor.role !== "ADMIN" && actor.role !== "CARE_WORKER") {
+      throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+    }
+    await assertRecipientAccess(db, actor, recipientId);
+  }
+
   /** 관리자 전용 동작. 라우터의 역할 확인과 별도로 서비스에서도 막습니다. */
   function assertAdmin(actor: DeviceActor): void {
     if (actor.role !== "ADMIN") {
@@ -99,9 +110,9 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
 
   return {
     /**
-     * `POST /recipients/{recipientId}/device-registration-codes` (관리자) — 1회용 등록 코드를 만듭니다.
+     * `POST /recipients/{recipientId}/device-registration-codes` (관리자, 배정된 생활지원사) — 1회용 등록 코드를 만듭니다.
      * 코드는 이 대상자와 위치 라벨에 묶이고 `auth.device_code_ttl_min` 뒤(DB 시각)에 만료됩니다. 발급은 감사 로그에 남깁니다(같은 트랜잭션).
-     * 같은 관리자가 같은 대상자에게 낸 대기 중 코드는 같은 트랜잭션에서 만료시킵니다("새로 만들기"를 누르면 앞의 QR은 못 씀. `[제안]`).
+     * 같은 사람이 같은 대상자에게 낸 대기 중 코드는 같은 트랜잭션에서 만료시킵니다("새로 만들기"를 누르면 앞의 QR은 못 씀. `[제안]`).
      */
     async issueRegistrationCode(
       actor: DeviceActor,
@@ -109,7 +120,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       body: DeviceRegistrationCodeCreateRequest,
       traceId: string,
     ): Promise<DeviceRegistrationCodeCreateResponse> {
-      assertAdmin(actor);
+      await assertCodeIssuer(actor, recipientId);
       if (!(await repo.recipientExists(db, recipientId))) {
         throw notFound();
       }
@@ -129,8 +140,8 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
           actor: { type: "USER", id: actor.userId },
           targetId: recipientId,
           result: "SUCCESS",
-          // 코드와 해시, 표시 이름은 넣지 않습니다.
-          detail: { codeId: inserted.id, location: inserted.location },
+          // 코드와 해시, 표시 이름은 넣지 않습니다. 감사 로그에 역할 칸이 없어 발급한 사람의 역할을 여기에 남깁니다(`[제안]`, 부록 B 334번).
+          detail: { codeId: inserted.id, location: inserted.location, actorRole: actor.role },
           traceId,
         });
         return inserted;
@@ -147,13 +158,17 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       };
     },
 
-    /** `GET /device-registration-codes/{codeId}` (관리자) — 대기·사용됨·만료와 등록된 기기. 코드 원문은 없습니다. */
+    /** `GET /device-registration-codes/{codeId}` (관리자, 배정된 생활지원사) — 대기·사용됨·만료와 등록된 기기. 코드 원문은 없습니다. */
     async getRegistrationCodeStatus(actor: DeviceActor, codeId: string): Promise<DeviceRegistrationCodeStatusResponse> {
-      assertAdmin(actor);
+      if (actor.role !== "ADMIN" && actor.role !== "CARE_WORKER") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
       const row = await repo.findRegistrationCode(db, codeId);
       if (!row) {
-        throw notFound();
+        // 생활지원사에게는 없는 코드와 담당이 아닌 코드를 같게 답합니다.
+        throw actor.role === "ADMIN" ? notFound() : appErrorOf("RECIPIENT_NOT_ASSIGNED");
       }
+      await assertRecipientAccess(db, actor, row.recipientId);
       const now = new Date(row.now);
       return {
         codeId: row.id,

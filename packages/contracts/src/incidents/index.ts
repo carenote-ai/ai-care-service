@@ -487,3 +487,33 @@ export const EmergencyCallDetail = EmergencyCallListItem.extend({
   isReportUnavailable: z.boolean(),
 });
 export type EmergencyCallDetail = z.infer<typeof EmergencyCallDetail>;
+
+// ── 상세 `GET /incidents/{incidentId}` (보호자, `GD-020`, F-ESC-01, 이슈 #102) ──
+
+/**
+ * 보호자가 부른 사건 상세 `data`. 담당자용 `IncidentDetail`에서 값을 빼지 않고 따로 고른 허용 목록입니다(06장 3-4, 05장 `GD-020`).
+ * 의심 점수, 감지 근거, 주소, 전화번호, 카메라, 직전 10초 좌표, 담당자 이름은 없습니다. 필드 이름은 `[제안]`입니다.
+ * - `staff.isNotified`: 1·2차 담당자에게 알림이 나갔는지. `isAcknowledged`: 담당자가 알림을 열었거나 조치했는지.
+ * - `staff.action`: 가장 나중 조치. 조치 전이면 `null`.
+ * - `isNoResponse`: 담당자 조치 없이 무응답·발송 실패·관찰 불가로 119에 넘어갔는지.
+ * - `emergencyCall.result`: 119(모의) 접수 결과. 신고가 없으면 `emergencyCall`이 `null`입니다. `ACCEPTED`일 때만 "신고했습니다"를 보입니다.
+ * - `isFalseAlarm`: 확인 결과 이상이 없었던 사건(결과 분류가 있으면 그 값, 없으면 마지막 조치).
+ */
+export const GuardianIncidentDetail = z.looseObject({
+  id: Uuid,
+  type: IncidentType,
+  status: IncidentStatus,
+  isTest: z.boolean(),
+  detectedAt: DateTime,
+  recipient: z.looseObject({ id: Uuid, name: z.string() }),
+  staff: z.looseObject({
+    isNotified: z.boolean(),
+    isAcknowledged: z.boolean(),
+    action: z.looseObject({ actionType: RecordableActionType, actedAt: DateTime }).nullable(),
+  }),
+  isNoResponse: z.boolean(),
+  emergencyCall: z.looseObject({ result: EmergencyCallResult }).nullable(),
+  isClosed: z.boolean(),
+  isFalseAlarm: z.boolean(),
+});
+export type GuardianIncidentDetail = z.infer<typeof GuardianIncidentDetail>;

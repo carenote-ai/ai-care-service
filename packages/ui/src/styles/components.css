@@ -693,10 +693,23 @@ button.cn-band {
 .cn-skeleton-stage {
   width: 100%;
   height: calc(var(--krds-size-height-11) * 2);
-  stroke: var(--cn-fg-strong);
-  stroke-width: 1;
-  stroke-linecap: round;
+}
+/* 사람 모양 그림자(옅은 한 덩어리) + 옅은 뼈대 선. 시안(apps/care-app/design/mock-incident.css)의 값을 밝은 바탕에 맞춤 */
+.cn-skeleton-body {
   fill: var(--cn-fg-strong);
+  opacity: 0.28;
+}
+.cn-skeleton-bones path {
+  fill: none;
+  stroke: var(--cn-fg-strong);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.cn-skeleton-bones circle {
+  fill: var(--cn-fg-strong);
+  opacity: 0.7;
 }
 
 /* ---------- 선택 칩과 여러 줄 입력 (조치 확인 창, 명세 05장 ST-021) ---------- */
@@ -743,6 +756,20 @@ textarea.krds-input.cn-textarea {
   outline: none;
   box-shadow: none;
 }
+/* 탭이 많으면 줄을 바꾸지 않고 옆으로 밉니다(`Tabs`의 `scrollable`, `ST-040`). */
+.cn-tabs.scrollable .tab.full > ul {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cn-tabs.scrollable .tab.full > ul > li {
+  flex: 1 0 auto;
+}
+.cn-tabs.scrollable .tab.full .btn-tab {
+  padding-inline: var(--krds-padding-4);
+  white-space: nowrap;
+}
+
 /* 체크 상자(`Checkbox`) 글이 길면 줄을 바꿉니다. */
 .cn-check .krds-form-check label {
   word-break: keep-all;
@@ -1186,4 +1213,26 @@ body {
   justify-content: space-between;
   color: var(--cn-fg-subtle);
   font-size: var(--cn-fs-label);
+}
+
+/* ── 자세별 시간 한 줄 막대, 카메라(방)별 막대 (ST-040 활동 탭) ── */
+.cn-stackbar {
+  display: flex;
+  height: var(--krds-gap-4);
+  overflow: hidden;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-divider);
+}
+.cn-stackbar > span,
+.cn-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--cn-primary);
+}
+.cn-meter {
+  flex: 1;
+  height: var(--krds-gap-3);
+  overflow: hidden;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-divider);
 }

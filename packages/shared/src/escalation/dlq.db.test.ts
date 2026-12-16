@@ -566,13 +566,22 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       expect(due!.getTime()).toBeGreaterThanOrEqual(startedAtMs + unreachedWaitMs - 5_000);
       expect(due!.getTime()).toBeLessThanOrEqual(Date.now() + unreachedWaitMs + 5_000);
     };
-    /** DB 시각(알림 행의 `created_at`과 같은 시계) */
-    const dbClock = async () => new Date((await env.tmp.pool.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0]!.now);
+    /**
+     * DB 시각(알림 행의 `created_at`과 같은 시계). 앞서 만든 행보다 밀리초 단위로 뒤가 되게 잠깐 기다린 뒤 잽니다.
+     * 판정은 두 시각을 JS `Date`(밀리초)로 견주므로, 같은 밀리초면 "보류 끝 전에 만든 알림"이 아닙니다. 실제 보류는 분 단위라 겹치지 않습니다.
+     */
+    const dbClock = async () => {
+      await env.tmp.pool.query("SELECT pg_sleep(0.002)");
+      return new Date((await env.tmp.pool.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0]!.now);
+    };
     /**
      * 보류가 끝나 재확인이 시작된 모양으로 사건을 바꿉니다(`CALL_HOLD` 처리기가 한 것과 같은 다음 동작).
      * 처리기처럼 보류 끝의 재확인을 시작한 이력(`STEP_CHANGED`, `CALL_HOLD` → `RECHECK`)도 남깁니다(#566, 부록 B 309번이 이 시각으로 가림).
      */
     async function endHold(incidentId: string, after: { timerPhase: "RECHECK" | null }) {
+      // 처리기는 알림 생성 시각과 보류 끝 시각을 ms 단위(JS Date)로 비교합니다. 직전에 만든 알림과 같은 ms가 되면
+      // "보류 끝 뒤에 만든 알림"으로 읽히므로, DB 시계가 넘어간 뒤에 보류를 끝냅니다(#796).
+      await env.tmp.pool.query("SELECT pg_sleep(0.005)");
       await env.db.insert(incidentEvents).values({
         incidentId,
         kind: "STEP_CHANGED",

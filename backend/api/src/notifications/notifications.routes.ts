@@ -1,4 +1,4 @@
-import { FailedNotificationListQuery, HEADERS, NotificationEventRequest, Uuid } from "@ai-care/contracts";
+import { FailedNotificationListQuery, HEADERS, NotificationEventRequest, Uuid, type NotificationContentResponse } from "@ai-care/contracts";
 import { appErrorOf, ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -6,12 +6,14 @@ import { z } from "zod";
 import { createAccessGuard, requireAuthUser, type AccessGuardDeps } from "../auth/access.js";
 import { createEmergencyBandService, type EmergencyBandDeps } from "./emergency-band.service.js";
 import { listFailedNotifications } from "./failed-notifications.service.js";
+import { getNotificationContent } from "./notifications.service.js";
 import { createNotificationEventsService, type EventCaller, type NotificationEventsDeps } from "./notification-events.service.js";
 
 // 도착·열람 보고와 로그인 전 긴급 띠 (명세 06장 3-3, 이슈 #126).
 // `POST /notifications/{notificationId}/events`는 로그인 토큰(`Authorization`)이 있으면 그것으로, 없으면 본문의 `ackToken`으로 인증합니다.
 // 로그인 토큰이 있는데 틀리면 `ackToken`으로 넘어가지 않고 그대로 거절합니다.
 // `GET /incidents/{incidentId}/emergency-band`는 요청 헤더 `X-Ack-Token`으로만 인증합니다(주소·쿼리의 토큰은 읽지 않음, G-56).
+// `GET /notifications/{notificationId}`는 받은 알림의 문구와 대상입니다(#102).
 // `GET /notifications?status=FAILED`는 관리자의 발송 실패 이력입니다(F-ADM-02, `AD-062`, 이슈 #137). `status`가 없는 호출(내 알림함, F-NTF-04)은 #180이 이 경로에 엽니다.
 //   그때까지 관리자가 아닌 역할은 403 `AUTH_ROLE_FORBIDDEN`입니다.
 
@@ -20,6 +22,9 @@ export type NotificationRoutesDeps = NotificationEventsDeps & AccessGuardDeps & 
 const ACK_HEADER = HEADERS.ACK_TOKEN.toLowerCase();
 /** 알림을 받는 역할(생활지원사·사회복지사·보호자). 대상자 폰·관리자는 이 경로로 보고하지 않습니다. */
 const REPORTERS = ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN"] as const;
+
+/** 알림 문구는 받는 사람 본인만 읽으므로 사용자 역할이면 됩니다. */
+const CONTENT_READERS = [...REPORTERS, "ADMIN"] as const;
 
 export function notificationRoutes(deps: NotificationRoutesDeps) {
   const events = createNotificationEventsService(deps);
@@ -43,6 +48,38 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
       async (request) => {
         const { items, nextCursor } = await listFailedNotifications(deps.db, requireAuthUser(request), request.query);
         return okList(request.traceId, items, nextCursor);
+      },
+    );
+
+    app.get(
+      "/notifications/:notificationId",
+      {
+        schema: {
+          tags: ["notifications"],
+          summary: "알림 1건의 문구와 대상. 받는 사람 본인만(아니면 404). 사건 알림은 지금도 대상자에 접근할 수 있어야 함",
+          params: z.object({ notificationId: Uuid }),
+        },
+        preHandler: guard({ roles: CONTENT_READERS }),
+      },
+      async (request, reply) => {
+        const user = requireAuthUser(request);
+        const content = await getNotificationContent(deps.db, { userId: user.userId, role: user.role }, request.params.notificationId);
+        // 이름이 든 문구라 중간에서 저장하지 않게 합니다.
+        void reply.header("Cache-Control", "no-store");
+        const data: NotificationContentResponse = {
+          notificationId: content.notificationId,
+          type: content.type,
+          channel: content.channel,
+          step: content.step,
+          incidentId: content.incidentId,
+          reportId: content.reportId,
+          visitLogId: content.visitLogId,
+          recipientId: content.recipientId,
+          title: content.title,
+          body: content.body,
+          createdAt: content.createdAt.toISOString(),
+        };
+        return ok(request.traceId, data);
       },
     );
 

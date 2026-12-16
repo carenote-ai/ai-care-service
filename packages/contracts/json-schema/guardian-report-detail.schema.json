@@ -1,0 +1,462 @@
+{
+  "$id": "ai-care/contracts/guardian-report-detail.schema.json",
+  "title": "guardian-report-detail",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "isTest": {
+          "type": "boolean"
+        },
+        "recipient": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "additionalProperties": {}
+        },
+        "type": {
+          "type": "string",
+          "const": "DAILY"
+        },
+        "copy": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "recipientName": {
+              "type": "string"
+            },
+            "summaryLine": {
+              "type": "string"
+            },
+            "overallStatus": {
+              "type": "object",
+              "properties": {
+                "activity": {
+                  "type": "string"
+                },
+                "health": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "GOOD",
+                        "CAUTION",
+                        "ABNORMAL"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "NO_RECORD"
+                    }
+                  ]
+                },
+                "meal": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "CONFIRMED",
+                        "SKIPPED",
+                        "UNKNOWN"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "NO_RECORD"
+                    }
+                  ]
+                },
+                "medication": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "TAKEN",
+                        "MISSED",
+                        "NOT_APPLICABLE",
+                        "UNKNOWN"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "NO_RECORD"
+                    }
+                  ]
+                },
+                "emotion": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "STABLE",
+                            "DEPRESSED_LONELY",
+                            "CRISIS_MENTION"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "const": "NO_RECORD"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "NEEDS_CHECK"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "activity",
+                "health",
+                "meal",
+                "medication",
+                "emotion"
+              ],
+              "additionalProperties": {}
+            },
+            "activity": {
+              "type": "object",
+              "properties": {
+                "postureMinutes": {
+                  "type": "object",
+                  "properties": {
+                    "standing": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "sitting": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "lying": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "absent": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "standing",
+                    "sitting",
+                    "lying",
+                    "absent"
+                  ],
+                  "additionalProperties": {}
+                },
+                "hourly": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "hour": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 23
+                      },
+                      "activityIndex": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "hour",
+                      "activityIndex"
+                    ],
+                    "additionalProperties": {}
+                  }
+                }
+              },
+              "required": [
+                "postureMinutes",
+                "hourly"
+              ],
+              "additionalProperties": {}
+            },
+            "visitLogs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "serviceName": {
+                    "type": "string"
+                  },
+                  "startTime": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "endTime": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "serviceName",
+                  "startTime",
+                  "endTime"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "incidents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "FALL",
+                      "HELP_REQUEST",
+                      "LYING_LONG"
+                    ]
+                  },
+                  "detectedAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "handling": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "ON_SITE",
+                          "FALSE_ALARM",
+                          "CALL_119_MANUAL",
+                          "CALL_119_NO_RESPONSE",
+                          "CALL_119_UNOBSERVED",
+                          "CALL_119_HELP_REQUEST",
+                          "RECOVERED",
+                          "PENDING"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "detectedAt",
+                  "handling"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "recommendations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "agency": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "phone"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "date",
+            "recipientName",
+            "summaryLine",
+            "overallStatus",
+            "activity",
+            "visitLogs",
+            "incidents",
+            "recommendations",
+            "agency"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "id",
+        "date",
+        "isTest",
+        "recipient",
+        "type",
+        "copy"
+      ],
+      "additionalProperties": {}
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "isTest": {
+          "type": "boolean"
+        },
+        "recipient": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "additionalProperties": {}
+        },
+        "type": {
+          "type": "string",
+          "const": "INCIDENT"
+        },
+        "copy": {
+          "type": "object",
+          "properties": {
+            "summaryLine": {
+              "type": "string"
+            },
+            "agency": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "phone"
+              ],
+              "additionalProperties": {}
+            },
+            "recipientName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "detectedAt": {
+              "type": "string"
+            },
+            "place": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "handling": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "ON_SITE",
+                    "FALSE_ALARM",
+                    "CALL_119_MANUAL",
+                    "CALL_119_NO_RESPONSE",
+                    "CALL_119_UNOBSERVED",
+                    "CALL_119_HELP_REQUEST",
+                    "RECOVERED",
+                    "PENDING"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "planSummary": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "summaryLine",
+            "agency",
+            "recipientName",
+            "detectedAt",
+            "place",
+            "handling",
+            "planSummary"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "id",
+        "date",
+        "isTest",
+        "recipient",
+        "type",
+        "copy"
+      ],
+      "additionalProperties": {}
+    }
+  ]
+}

@@ -130,7 +130,7 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
     // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
     await createPushToken(env.db, guardian.id);
     const traceId = `trace-${randomUUID()}`;
-    const displayNo = `FALL-20261207-${randomUUID().slice(0, 4)}`;
+    const displayNo = `FALL-20261207-${randomUUID().slice(0, 8)}`;
     const detectedAt = new Date(Date.now() - 180_000);
     const [incident] = await env.db
       .insert(incidents)
@@ -545,7 +545,8 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "NO_RESPONSE" });
       const message = fake.sent[0]!;
       for (const secret of [RECIPIENT_NAME, "김순자", ADDRESS_DETAIL, "종로구", "시험로", "301호", "테스트동", "010", "혈압약", "1940"]) {
-        expect(message).not.toContain(secret);
+        // 사건 번호와 사건 ID는 무작위 값이라 "010"·"1940"이 우연히 들어갈 수 있어 빼고 봅니다(#796).
+        expect(message.replaceAll(w.displayNo, "").replaceAll(w.incidentId, "")).not.toContain(secret);
       }
       expect(message.length).toBeLessThanOrEqual(2000);
       expect(message).toContain(w.displayNo);

@@ -177,8 +177,15 @@ export async function listEmergencyCalls(
     .where(inArray(emergencyCalls.incidentId, [...incidentIds]));
 }
 
-export async function findEmergencyCall(db: DbReader, incidentId: string): Promise<{ trigger: (typeof emergencyCalls.$inferSelect)["trigger"]; acceptedAt: Date | null } | null> {
-  const [row] = await db.select({ trigger: emergencyCalls.trigger, acceptedAt: emergencyCalls.acceptedAt }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).limit(1);
+export async function findEmergencyCall(
+  db: DbReader,
+  incidentId: string,
+): Promise<{ trigger: (typeof emergencyCalls.$inferSelect)["trigger"]; acceptedAt: Date | null; result: string | null } | null> {
+  const [row] = await db
+    .select({ trigger: emergencyCalls.trigger, acceptedAt: emergencyCalls.acceptedAt, result: emergencyCalls.result })
+    .from(emergencyCalls)
+    .where(eq(emergencyCalls.incidentId, incidentId))
+    .limit(1);
   return row ?? null;
 }
 
@@ -189,6 +196,15 @@ export async function findReport(db: DbReader, incidentId: string): Promise<{ id
     .where(eq(reports.incidentId, incidentId))
     .limit(1);
   return row ?? null;
+}
+
+/** 이 사건에서 1·2차 담당자에게 간 체인 알림(`step`이 1이나 2)의 상태. 보호자 화면의 대응 현황(`GD-020`)에 씁니다. */
+export async function listChainNotificationStatuses(db: DbReader, incidentId: string): Promise<(typeof notifications.$inferSelect)["status"][]> {
+  const rows = await db
+    .select({ status: notifications.status })
+    .from(notifications)
+    .where(and(eq(notifications.incidentId, incidentId), inArray(notifications.step, [1, 2])));
+  return rows.map((row) => row.status);
 }
 
 /** 보호자 알림을 처음 읽은 시각. 읽은 기록이 없으면 `null`. */

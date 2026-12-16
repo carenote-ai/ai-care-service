@@ -59,6 +59,8 @@ export interface Http {
   request<T>(method: string, path: string, options?: RequestOptions): Promise<T>;
   /** `request`와 같지만 `meta`까지 돌려줍니다(커서 목록). */
   requestPage<T>(method: string, path: string, options?: RequestOptions): Promise<Page<T>>;
+  /** 응답 봉투 없이 파일 그대로 받습니다(PDF 내려받기). 오류는 `request`와 같습니다. */
+  requestBlob(path: string): Promise<Blob>;
 }
 
 /**
@@ -102,7 +104,8 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
       : new ApiError("INTERNAL_ERROR", "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.", res.status, null, null);
   }
 
-  async function envelope<T>(method: string, path: string, options: RequestOptions): Promise<Page<T>> {
+  /** 토큰이 만료됐으면 한 번 갱신해 다시 보내고, 실패 응답은 `ApiError`로 던집니다. */
+  async function authorized(method: string, path: string, options: RequestOptions): Promise<Response> {
     let res = await send(method, path, options, session?.getAccessToken() ?? null);
     if (session && res.status === 401) {
       const error = await toError(res.clone());
@@ -114,6 +117,11 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
       }
     }
     if (!res.ok) throw await toError(res);
+    return res;
+  }
+
+  async function envelope<T>(method: string, path: string, options: RequestOptions): Promise<Page<T>> {
+    const res = await authorized(method, path, options);
     try {
       const body = (await res.json()) as { data: T; meta?: Page<T>["meta"] };
       return { data: body.data, meta: body.meta ?? {} };
@@ -128,6 +136,14 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
     },
     requestPage<T>(method: string, path: string, options: RequestOptions = {}): Promise<Page<T>> {
       return envelope<T>(method, path, options);
+    },
+    async requestBlob(path: string): Promise<Blob> {
+      const res = await authorized("GET", path, {});
+      try {
+        return await res.blob();
+      } catch {
+        throw new NetworkError("서버 응답을 읽을 수 없습니다.");
+      }
     },
   };
 }

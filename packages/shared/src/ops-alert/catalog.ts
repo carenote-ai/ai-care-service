@@ -61,6 +61,12 @@ export const OPS_ALERT_CATALOG = {
     },
     false,
   ),
+  PUSH_FAIL_RATE_HIGH: noSubject({
+    label: "푸시 발송 실패율 높음",
+    level: "URGENT",
+    summary: "직전 확인 시간 동안 푸시 발송 실패 비율이 기준을 넘었습니다. 알림이 여러 사람에게 가지 않고 있을 수 있습니다.",
+    check: "FCM 상태, worker 로그의 `FCM 발송 결과`와 알림의 실패 사유",
+  }),
   EMERGENCY_CALL_BY_SEND_FAILURE: incident({
     label: "2차 담당자 발송 실패로 119(모의) 전환",
     level: "URGENT",

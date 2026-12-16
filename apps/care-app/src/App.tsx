@@ -21,8 +21,13 @@ import { VisitLogView } from "./pages/ST-050_VisitLogView/index.js";
 import { RecipientDetail } from "./pages/ST-040_RecipientDetail/index.js";
 import { ReportList } from "./pages/SW-020_ReportList/index.js";
 import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
+import { DeliveryStatus } from "./pages/SW-033_DeliveryStatus/index.js";
 import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
+import { GuardianReportList } from "./pages/GD-030_ReportList/index.js";
+import { GuardianReportView } from "./pages/GD-031_ReportView/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
+import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
+import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
 import { ROUTES } from "./routes.js";
 
 /**
@@ -33,11 +38,7 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
-  { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
-  { path: "/reports/:reportId", screenId: "ST-060", title: "보고서 보기", frame: "menu" },
-  { path: "/gd/reports/:reportId", screenId: "GD-031", title: "보고서 보기", frame: "menu" },
   { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
-  { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
 
@@ -61,6 +62,9 @@ export function App() {
           <Route element={<ReportChatLayout />}>
             <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
             <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
+            {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}
+            <Route path={ROUTES.guardianReports} element={<GuardianReportList />} />
+            <Route path="/gd/reports/:reportId" element={<GuardianReportView />} />
             <Route path={ROUTES.myInfo} element={<MyInfo />} />
             <Route path={ROUTES.pdfUpload} element={<PdfUpload />} />
             <Route path={ROUTES.extractions} element={<ExtractionReview />} />
@@ -79,6 +83,13 @@ export function App() {
             {/* SW-020 보고서 목록·SW-030 일일 리포트 검토(#142) */}
             <Route path={ROUTES.socialWorkerReports} element={<ReportList />} />
             <Route path="/sw/reports/:reportId" element={<ReportReview />} />
+            {/* SW-033 전달 현황(#144) */}
+            <Route path="/sw/reports/:reportId/deliveries" element={<DeliveryStatus />} />
+            {/* ST-060 보고서 보기(읽기 전용). 같은 화면이 역할과 상태를 보고 읽기 전용으로 그립니다. */}
+            <Route path="/reports/:reportId" element={<ReportReview />} />
+            {/* ST-070 보완 요청 목록·ST-071 상세(#156) */}
+            <Route path={ROUTES.supplements} element={<SupplementList />} />
+            <Route path="/supplements/:reportId" element={<SupplementDetail />} />
             {PLACEHOLDERS.map((p) => (
               <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
             ))}
