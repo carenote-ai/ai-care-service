@@ -8,6 +8,8 @@ export type ChatScope = {
   reportDate?: string;
   /** 떠 있는 "질문" 버튼과 시트를 숨기는 화면(`ST-020`, `ST-021`) */
   hidden?: boolean;
+  /** 화면이 질문 버튼을 직접 두어 떠 있는 버튼만 숨깁니다(`GD-031`). 시트는 열 수 있습니다. */
+  hideButton?: boolean;
 };
 
 export interface ReportChat {
@@ -23,11 +25,11 @@ export function useReportChat(): ReportChat | null {
 }
 
 /** 화면이 자기 범위를 알립니다. 화면을 떠나면 "전체"로 돌아갑니다. */
-export function useChatScope({ recipientId, reportId, reportDate, hidden }: ChatScope): void {
+export function useChatScope({ recipientId, reportId, reportDate, hidden, hideButton }: ChatScope): void {
   const setScope = useContext(ReportChatContext)?.setScope;
   useLayoutEffect(() => {
     if (!setScope) return;
-    setScope({ recipientId, reportId, reportDate, hidden });
+    setScope({ recipientId, reportId, reportDate, hidden, hideButton });
     return () => setScope({});
-  }, [setScope, recipientId, reportId, reportDate, hidden]);
+  }, [setScope, recipientId, reportId, reportDate, hidden, hideButton]);
 }

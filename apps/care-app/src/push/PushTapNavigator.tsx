@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ROUTES } from "../routes.js";
 import { useServices, useSession } from "../session/SessionProvider.js";
 import type { NotificationTap } from "./types.js";
@@ -14,13 +14,15 @@ export function PushTapNavigator() {
   const { push } = useServices();
   const { status, me } = useSession();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const pending = useRef<NotificationTap | null>(null);
-  const latest = useRef({ status, role: me?.role ?? null });
-  latest.current = { status, role: me?.role ?? null };
+  const latest = useRef({ status, role: me?.role ?? null, pathname });
+  latest.current = { status, role: me?.role ?? null, pathname };
 
   const flush = useCallback(() => {
     const tap = pending.current;
-    if (!tap || latest.current.status === "checking") return;
+    // 시작 화면(`/`)은 세션 확인 뒤 홈이나 로그인으로 스스로 옮겨 갑니다. 그 전에 가면 덮어쓰이므로 옮겨 간 뒤에 갑니다(#124).
+    if (!tap || latest.current.status === "checking" || latest.current.pathname === ROUTES.start) return;
     pending.current = null;
     if ("type" in tap) {
       // `ST-050`이 확인 전 PDF 기록을 `CW-031`로 넘깁니다. 추출에 실패했으면 `CW-030`입니다.
@@ -42,7 +44,7 @@ export function PushTapNavigator() {
 
   useEffect(() => {
     flush();
-  }, [status, me, flush]);
+  }, [status, me, pathname, flush]);
 
   return null;
 }

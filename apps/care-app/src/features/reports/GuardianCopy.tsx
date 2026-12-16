@@ -6,6 +6,17 @@ import { INCIDENT_HANDLING_LABEL, activityText, guardianEmotionText, healthText,
 
 const INCIDENT_TYPE: Record<IncidentType, string> = { FALL: "낙상 의심", HELP_REQUEST: "도움 요청", LYING_LONG: "장시간 누움" };
 
+/** 보호자 그래프의 여섯 칸(4시간씩). 값은 그 칸에 자료가 있는 시각의 평균입니다. */
+const DAY_PARTS = ["새벽", "아침", "오전", "오후", "저녁", "밤"];
+const PART_HOURS = 24 / DAY_PARTS.length;
+
+function dayPartBars(hourly: GuardianDailyReportCopy["activity"]["hourly"]) {
+  return DAY_PARTS.map((_, part) => {
+    const values = hourly.filter((h) => Math.floor(h.hour / PART_HOURS) === part).map((h) => h.activityIndex);
+    return { hour: part * PART_HOURS, value: values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : null, muted: false };
+  });
+}
+
 /** 기관명과 기관 대표 연락처(담당자 개인 번호가 아님) */
 function Contact({ agency }: { agency: GuardianReportAgency }) {
   return (
@@ -45,10 +56,7 @@ export function GuardianDailyView({ copy }: { copy: GuardianDailyReportCopy }) {
       </Card>
       {copy.activity.hourly.length > 0 ? (
         <Card title="시간대별 활동" titleAs="h3">
-          <HourBars
-            label="시간대별 활동"
-            bars={Array.from({ length: 24 }, (_, hour) => ({ hour, value: copy.activity.hourly.find((h) => h.hour === hour)?.activityIndex ?? null, muted: false }))}
-          />
+          <HourBars label="시간대별 활동" span={PART_HOURS} captions={DAY_PARTS} bars={dayPartBars(copy.activity.hourly)} />
         </Card>
       ) : null}
       {copy.visitLogs.length > 0 ? (

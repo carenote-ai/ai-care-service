@@ -1,5 +1,7 @@
 import {
   ActionResponse as ActionResponseSchema,
+  GuardianIncidentDetail as GuardianIncidentDetailSchema,
+  type GuardianIncidentDetail,
   IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
   type ContactViewExtensionResponse,
   type IncidentOutcomeRequest,
@@ -61,6 +63,14 @@ export async function listAllIncidents(http: Http, query: Omit<IncidentListQuery
 /** `GET /incidents/{incidentId}` (사건 상세). 사건 ID는 경로에 들어가므로 인코딩해서 붙입니다. */
 export function getIncident(http: Http, incidentId: string): Promise<IncidentSummary> {
   return http.request<IncidentSummary>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+}
+
+/** 같은 경로의 보호자용 대응 현황 요약(`GD-020`). 모양이 contracts와 다르면 잘못된 진행 상황을 보이지 않도록 `NetworkError`로 던집니다. */
+export async function getGuardianIncident(http: Http, incidentId: string): Promise<GuardianIncidentDetail> {
+  const data = await http.request<unknown>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+  const parsed = GuardianIncidentDetailSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
 }
 
 /** 같은 응답의 담당자용 전체 모양(`ST-020`·`ST-031`). 보호자가 부르면 일부 필드가 빠집니다(명세 06장 3-4). */

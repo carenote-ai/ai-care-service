@@ -2,7 +2,7 @@
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
 import { mockRecipientActivity, mockRecipientDetail, mockRecipientDevices, mockRegistrationCode, mockRegistrationStatus } from "./recipients.js";
-import {
+import { RecordableActionType,
   ActionRequest,
   ERRORS,
   IncidentOutcomeRequest,
@@ -18,6 +18,7 @@ import {
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
+import type { GuardianIncidentDetail } from "@ai-care/contracts";
 import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
@@ -143,6 +144,8 @@ export interface MockIncident {
   cameras: Array<{ label: string; isTracking: boolean }> | null;
   score: number | null;
   guardian: { isAlertEnabled: boolean; readAt: string | null };
+  /** 담당자가 알림을 열람했는지(보호자 `GD-020` 대응 현황) */
+  staffRead: boolean;
   /** `by`가 `SELF`이면 지금 로그인한 계정이 조치한 것입니다. */
   action: {
     actionType: ActionType;
@@ -202,6 +205,7 @@ export interface MockIncidentInit {
   cameras?: Array<{ label: string; isTracking?: boolean }>;
   score?: number | null;
   guardian?: { isAlertEnabled: boolean; readAt?: string | null };
+  staffRead?: boolean;
   /** 조치. `actedAgoSec`는 지금부터 몇 초 전에 조치했는지(기본 60) */
   action?: { actionType: ActionType; by: "SELF" | "OTHER"; actedAgoSec?: number } | null;
   close?: { closeMethod: CloseMethod; linkedIncidentId?: string | null } | null;
@@ -552,6 +556,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         isTest: init.isTest ?? false,
         cameras: init.cameras ? init.cameras.map((c) => ({ label: c.label, isTracking: c.isTracking === true })) : null,
         score: init.score === undefined ? 82 : init.score,
+        staffRead: init.staffRead ?? false,
         guardian: { isAlertEnabled: init.guardian?.isAlertEnabled ?? false, readAt: init.guardian?.readAt ?? null },
         action: init.action
           ? { actionType: init.action.actionType, by: init.action.by, actedAt: new Date(now().getTime() - (init.action.actedAgoSec ?? 60) * 1000).toISOString() }
@@ -666,8 +671,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
       : incident.camera
         ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM" as const, isTracking: true }]
         : [];
-    let body: IncidentSummary | IncidentDetail;
+    let body: IncidentSummary | IncidentDetail | GuardianIncidentDetail;
     if (guardian) {
+      const action = RecordableActionType.safeParse(incident.action?.actionType);
+      const latest = action.success ? { actionType: action.data, actedAt: incident.action!.actedAt } : null;
+      const isClosed = incident.status === "RESOLVED" || incident.status === "DISMISSED";
       body = {
         id: incident.id,
         type: incident.type,
@@ -675,6 +683,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
         isTest: incident.isTest,
         detectedAt: incident.detectedAt,
         recipient: { id: incident.recipientId, name: incident.recipientName },
+        staff: { isNotified: true, isAcknowledged: latest !== null || incident.staffRead, action: latest },
+        isNoResponse: latest === null && incident.emergencyCall !== null && (incident.emergencyCall.trigger ?? "NO_RESPONSE") === "NO_RESPONSE",
+        emergencyCall: incident.emergencyCall ? { result: incident.emergencyCall.isAccepted ? "ACCEPTED" : "FAILED" } : null,
+        isClosed,
+        isFalseAlarm: isClosed && (incident.outcome !== null ? incident.outcome === "FALSE_ALARM" : latest?.actionType === "FALSE_ALARM"),
       };
     } else {
       const nowMs = now().getTime();
