@@ -84,7 +84,9 @@ if (command === "apk") {
 run("의존 패키지 빌드", "pnpm", ["exec", "turbo", "run", "build", "--filter=@ai-care/care-app^..."], repoRoot);
 run("웹 묶음 만들기", "pnpm", ["exec", "vite", "build"]);
 // 내장 연결 실패 화면(CM-090). 웹 묶음 뒤에 써야 vite가 지우지 않습니다.
-writeFileSync(join(appDir, "dist", "offline.html"), renderOfflinePage(readFileSync(join(appDir, "offline", "offline.html"), "utf8"), config.server.url));
+const theme = JSON.parse(readFileSync(join(repoRoot, "packages", "ui", "tokens", "theme.json"), "utf8"));
+const offlinePage = renderOfflinePage(readFileSync(join(appDir, "offline", "offline.html"), "utf8"), config.server.url, theme.primary["50"]);
+writeFileSync(join(appDir, "dist", "offline.html"), offlinePage);
 run("Android 프로젝트에 복사", "pnpm", ["exec", "cap", "sync", "android"]);
 
 if (command === "apk") {
