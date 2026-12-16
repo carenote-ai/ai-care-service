@@ -1163,6 +1163,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
     const reportApproval = /^\/reports\/([^/]+)\/approval$/.exec(path);
     if (req.method === "POST" && reportApproval) return reports.approve(req, decodeURIComponent(reportApproval[1]!));
+    if (req.method === "PATCH" && reportDetail) return reports.edit(req, decodeURIComponent(reportDetail[1]!));
+    const reportSub = /^\/reports\/([^/]+)\/(revisions|previews)$/.exec(path);
+    if (req.method === "GET" && reportSub?.[2] === "revisions") return reports.listRevisions(req, decodeURIComponent(reportSub[1]!));
+    if (req.method === "GET" && reportSub) return reports.preview(req, decodeURIComponent(reportSub[1]!), url);
+    if (req.method === "POST" && path === "/report-approvals") return reports.approveBulk(req);
     const outcomePath = /^\/incidents\/([^/]+)\/outcome$/.exec(path);
     if (req.method === "PUT" && outcomePath) return saveOutcome(req, decodeURIComponent(outcomePath[1]!));
     const recipientPath = /^\/recipients\/([^/]+)(\/activity)?$/.exec(path);
