@@ -160,7 +160,6 @@ common:
     retrain_interval_day: 7 # 판단 보조 모델을 다시 학습하는 주기
     min_eval_per_label: 10 # 교체 게이트의 라벨별 평가 건수
     max_dangerous_miss_rate: 0.05 # 실제 낙상을 오탐으로 판정한 비율의 상한
-    false_alarm_threshold: 0.5 # 섀도 판정에서 "오탐"으로 기록하는 기준
   chat: # 보고서 챗봇(8장) (부록 B 128번)
     chunk_max_chars: 800 # 보고서 조각의 최대 글자 수
     chunk_overlap_chars: 100 # 긴 항목을 나눌 때 겹치는 글자 수

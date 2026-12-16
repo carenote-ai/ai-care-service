@@ -74,7 +74,6 @@ const aiShape = {
   retrain_interval_day: posInt,
   min_eval_per_label: posInt,
   max_dangerous_miss_rate: z.number().gte(0).lte(1),
-  false_alarm_threshold: ratio,
 };
 const aiProfileShape = {
   min_train_samples: posInt,
