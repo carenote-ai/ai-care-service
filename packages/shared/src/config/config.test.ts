@@ -330,9 +330,9 @@ describe("갱신 토큰 재사용 유예와 최장 세션 키 (#640, F-AUTH-04, 
 });
 
 describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)", () => {
-  const expected = { record_threshold: 0.58, record_min_interval_sec: 300, record_max_per_day: 20, record_keep_day: 30, model_sha256: "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c" };
+  const expected = { record_threshold: 0.58, record_min_interval_sec: 300, record_max_per_day: 20, record_keep_day: 30, model_sha256: "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116" };
 
-  it("설정 파일에 출발값 네 개와 인프라가 올린 모델 해시(#634)가 있다 (운영·시연 프로필 모두)", () => {
+  it("설정 파일에 출발값 네 개와 인프라가 올린 모델 해시(#634·#805)가 있다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
       expect(loadConfig({ profile }).shadow).toEqual(expected);
     }

@@ -133,9 +133,9 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     const noModel = { ...operation, config: { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: null } } };
     const empty = buildDeviceConfigResponse(versionOf(noModel), null, facts);
     expect(empty.detection.shadow).toHaveProperty("modelSha256", null);
-    // 지금 config/detection.yaml 값: 인프라가 #634에 올린 모델 파일의 해시
+    // 지금 config/detection.yaml 값: MLflow fall-filter @champion(15fps, #805) 모델 파일의 해시
     expect(buildDeviceConfigResponse(versionOf(operation), null, facts).detection.shadow.modelSha256).toBe(
-      "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c",
+      "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116",
     );
     const sha = "0123456789abcdef".repeat(4);
     const withModel = { ...operation, config: { ...operation.config, shadow: { ...operation.config.shadow, model_sha256: sha } } };
