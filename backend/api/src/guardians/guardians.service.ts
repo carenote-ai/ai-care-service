@@ -68,7 +68,7 @@ export function createGuardiansService(deps: GuardiansDeps) {
   return {
     /**
      * `POST /recipients/{recipientId}/guardian-invites` — 1회용 초대 코드. `auth.guardian_invite_ttl_hour` 뒤(DB 시각)에 만료됩니다.
-     * 보호자마다 따로 발급하므로 앞의 대기 중 코드는 그대로 둡니다(부록 B 340번 ⑤).
+     * 보호자마다 따로 발급하므로 앞의 대기 중 코드는 그대로 둡니다(부록 B 342번 ⑤).
      */
     async issueInvite(actor: GuardiansActor, recipientId: string, traceId: string): Promise<GuardianInviteCreateResponse> {
       assertAdmin(actor);
