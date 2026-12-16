@@ -1,5 +1,7 @@
 package cloud.carenoteai.detect.api
 
+import cloud.carenoteai.detect.activity.ActivityHour
+import cloud.carenoteai.detect.activity.toPayload
 import cloud.carenoteai.detect.judge.FallDetection
 import java.time.Instant
 import java.util.UUID
@@ -7,13 +9,14 @@ import org.json.JSONObject
 
 /**
  * contracts `DeviceEventType`. [isRetained]는 보내지 못했을 때 보관함에 쌓아 다시 보내는지입니다.
- * 낙상·누움 기록만 쌓습니다(03 F-DET-03 6번). heartbeat·활동 요약·섀도 기록 전용 메시지는 쌓지 않습니다(이슈 #112 하지 말 것, F-DET-02).
+ * 낙상·누움 기록(03 F-DET-03 6번)과 활동 요약(03 F-DET-06 4번)을 쌓습니다. 둘은 보관함이 달라 활동 요약이 낙상 기록을 밀어내지 않습니다.
+ * heartbeat·섀도 기록 전용 메시지는 쌓지 않습니다(이슈 #112 하지 말 것, F-DET-02).
  */
 enum class DeviceEventType(val isRetained: Boolean) {
     FALL_DETECTED(true),
     LYING_DETECTED(true),
     HEARTBEAT(false),
-    ACTIVITY_BATCH(false),
+    ACTIVITY_BATCH(true),
     SHADOW_FALL_RECORD(false),
 }
 
@@ -48,6 +51,17 @@ data class PendingEvent(
             shadowModel?.let { payload.put("shadowModel", it.toJson()) }
             return envelope(eventId, DeviceEventType.FALL_DETECTED, fall.occurredAt(epochOffsetMs), configVersion, payload, nowEpochMs)
         }
+
+        /** contracts `ActivityBatchEvent` (03 F-DET-06, 06장 3-1). 보관함의 24시간은 묶음이 끝난 때부터 셉니다(서버와 같음). */
+        fun activityBatch(hour: ActivityHour, configVersion: String, eventId: String = UUID.randomUUID().toString()): PendingEvent =
+            envelope(
+                eventId,
+                DeviceEventType.ACTIVITY_BATCH,
+                Instant.ofEpochMilli(hour.hourStartEpochMs).toString(),
+                configVersion,
+                hour.toPayload(),
+                hour.hourEndEpochMs,
+            )
 
         /** 공통 봉투(`eventId`, `type`, `occurredAt`, `configVersion`, `payload`). 섀도 기록(#596) 등 다른 종류도 여기로 만듭니다. */
         fun envelope(
