@@ -1,18 +1,18 @@
 // 이슈 #120·#121(기기 탭) 완료 조건을 화면에서 확인합니다 (mock 서버 연결).
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp, router } from "../../testing/renderApp.js";
+import { createHarness, renderApp, router } from "../../testing/renderApp.js";
 
 afterEach(cleanup);
 
 const ASSIGNED = "10000000-0000-4000-8000-000000000001";
 
-async function open(recipientId = ASSIGNED) {
-  renderApp("/");
-  fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-S01" } });
+async function open(recipientId = ASSIGNED, loginId = "TEST-S01", harness = createHarness()) {
+  renderApp("/", harness);
+  fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: loginId } });
   fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
   fireEvent.click(screen.getByRole("button", { name: "로그인" }));
-  await screen.findByRole("heading", { name: "홈" });
+  await screen.findByRole("heading", { name: loginId === "TEST-W01" ? "대시보드" : "홈" });
   act(() => router.navigate!(`/recipients/${recipientId}`));
 }
 
@@ -56,6 +56,30 @@ describe("ST-040 대상자 상세", () => {
     fireEvent.click(screen.getByRole("button", { name: "앞날" }));
     expect(await screen.findByText("10분")).toBeTruthy();
     expect((screen.getByRole("button", { name: "뒷날" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    ["TEST-S01", 1],
+    ["TEST-W01", 0],
+  ])("안부확인 탭의 '입력'은 생활지원사에게만 보인다 (%s)", async (loginId, count) => {
+    await open(ASSIGNED, loginId);
+    fireEvent.click(await screen.findByRole("tab", { name: "안부확인" }));
+    await screen.findByRole("list", { name: "안부확인 기록" }).catch(() => screen.findByText("안부확인 기록이 없습니다."));
+    expect(screen.queryAllByRole("button", { name: "입력" })).toHaveLength(count);
+  });
+
+  it("전화번호를 받지 못하면 번호 글자와 '전화 걸기'가 없다", async () => {
+    const { server, cookieJar } = createHarness();
+    const withoutPhone: typeof fetch = async (input, init) => {
+      const res = await server.fetch(input, init);
+      if (!String(input instanceof Request ? input.url : input).endsWith(`/recipients/${ASSIGNED}`)) return res;
+      const body = (await res.json()) as { data: object };
+      return new Response(JSON.stringify({ ...body, data: { ...body.data, phone: null } }), { status: res.status, headers: res.headers });
+    };
+    await open(ASSIGNED, "TEST-S01", createHarness({ server, cookieJar, fetch: withoutPhone }));
+    expect(await screen.findByText("81세 · 여")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "전화 걸기" })).toBeNull();
+    expect(document.body.textContent).not.toContain("010-0000-0001");
   });
 
   async function deviceCard(name: string) {
