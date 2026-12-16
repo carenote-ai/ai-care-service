@@ -21,6 +21,7 @@ import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary,
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
 import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
+import { mockClips } from "./incidentClips.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
 import { createReportMock, type ReportMock } from "./reportsMock.js";
 import { createSignupMock, type SignupDecision } from "./signupMock.js";
@@ -157,6 +158,8 @@ export interface MockIncident {
   canAct: boolean;
   assignees: Array<{ order: 1 | 2; name: string }>;
   addressError: boolean;
+  /** 참이면 직전 10초 좌표의 보존 기간이 지난 사건입니다. */
+  isClipExpired: boolean;
   /** 대응 중(현장 대응·119 신고로 끝난 뒤) 주소를 볼 수 있는 마지막 시각(밀리초). 1·2차 담당자 가운데 조치한 본인에게는 연장한 시각까지 */
   contactViewUntilMs: number | null;
   /** 연장하지 않았을 때의 마지막 시각. 조치한 본인이 아닌 담당자는 여기서 닫힙니다. */
@@ -173,6 +176,8 @@ export interface MockIncident {
 }
 
 export interface MockIncidentInit {
+  /** 참이면 직전 10초 좌표의 보존 기간이 지난 사건 */
+  isClipExpired?: boolean;
   type?: IncidentType;
   status?: IncidentStatus;
   timer?: EscalationPhase | null;
@@ -553,6 +558,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         emergencyCall: init.emergencyCall ?? null,
         lateBySec: init.lateBySec ?? null,
         resumedAt: init.resumed ? now().toISOString() : null,
+        isClipExpired: init.isClipExpired ?? false,
         canAct: init.canAct ?? true,
         assignees: init.assignees ?? [
           { order: 1, name: "김○○" },
@@ -630,6 +636,20 @@ export function createMockServer(options: MockServerOptions): MockServer {
    * 대응 화면(주소·전화번호 포함)이고, 그 밖에는 사건 기록(주소·전화번호를 응답에 넣지 않음)입니다.
    * 열람 시간 10분·연장 30분·최대 2번은 서버의 `incident.contact_view_*` 값을 흉내 낸 mock 전용 값입니다.
    */
+  /** `GET /incidents/{id}/clips`: 직전 10초 좌표. 도움 요청은 좌표가 없습니다. */
+  function incidentClips(req: Request, id: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    const labels = incident.cameras?.map((c) => c.label) ?? (incident.camera ? [incident.camera] : []);
+    const cameras = labels.map((label, i) => ({ deviceId: `40000000-0000-4000-8000-00000000000${i + 1}`, label }));
+    const isExpired = incident.isClipExpired;
+    const clips = isExpired || incident.type === "HELP_REQUEST" ? [] : mockClips(cameras, incident.detectedAt);
+    return ok({ isExpired, expiresAt: null, clips });
+  }
+
   function incidentDetail(req: Request, id: string): Response | Promise<Response> {
     const auth = authenticate(req);
     if (auth instanceof Response) return auth;
@@ -1101,6 +1121,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (signupResponse) return signupResponse;
     const incident = /^\/incidents\/([^/]+)$/.exec(path);
     if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
+    const clipPath = /^\/incidents\/([^/]+)\/clips$/.exec(path);
+    if (req.method === "GET" && clipPath) return incidentClips(req, decodeURIComponent(clipPath[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
     if (req.method === "POST" && recording) return recordAction(req, decodeURIComponent(recording[1]!));
     const extension = /^\/incidents\/([^/]+)\/contact-view-extensions$/.exec(path);

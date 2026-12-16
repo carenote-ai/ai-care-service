@@ -36,6 +36,7 @@ import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./rep
 import type {
   ActionRequest,
   ActionResponse,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -57,6 +58,7 @@ export type {
   ActionRequest,
   ActionResponse,
   ChosenCloseMethod,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -101,6 +103,8 @@ export interface CareApi {
   getIncident(incidentId: string): Promise<IncidentSummary>;
   /** 사건 상세 전체(`ST-020`·`ST-031`) */
   getIncidentDetail(incidentId: string): Promise<IncidentDetail>;
+  /** 직전 10초 좌표(`ST-020`·`ST-031` 재생) */
+  getIncidentClips(incidentId: string): Promise<IncidentClipsResponse>;
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
@@ -158,6 +162,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
+    getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),

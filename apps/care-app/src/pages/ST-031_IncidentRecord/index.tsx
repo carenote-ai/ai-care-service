@@ -1,4 +1,5 @@
-import { Alert, AppFrame, Badge, Button, Card, InfoRows, MediaSlot, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, Card, InfoRows, formatKstTime } from "@ai-care/ui";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { IncidentDetail } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
@@ -36,6 +37,8 @@ export function toRecordView(detail: IncidentDetail) {
 
 export interface IncidentRecordProps {
   detail: IncidentDetail;
+  /** 직전 10초 스켈레톤 재생 자리 */
+  player: ReactNode;
   onBack: () => void;
   isStale: boolean;
   /** 지금 시각(ms). 오탐 뒤 "119 신고"를 누를 수 있는 시간이 지났는지 보는 데만 씁니다. */
@@ -53,7 +56,7 @@ export interface IncidentRecordProps {
  * 결과 분류 칩은 1·2차 배정자와 배정된 사회복지사가 눌러 저장합니다(`OutcomeCard`, #160).
  * 조치 버튼도 없지만, 다른 담당자가 오탐으로 끝낸 사건은 서버가 정한 시간(`call119Until`) 동안 "119 신고" 하나를 둡니다(`recordActionPanel`).
  */
-export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice }: IncidentRecordProps) {
+export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice }: IncidentRecordProps) {
   const view = toRecordView(detail);
   const time = (iso: string) => formatKstTime(iso);
   const acted = actedText(detail, time);
@@ -112,10 +115,7 @@ export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction,
         ) : null}
       </Card>
 
-      <MediaSlot label="낙상 직전 10초">
-        <strong className="text-heading text-fg-strong">낙상 직전 10초</strong>
-        <span>스켈레톤 재생은 준비 중입니다</span>
-      </MediaSlot>
+      {player}
 
       <OutcomeCard detail={detail} />
 
