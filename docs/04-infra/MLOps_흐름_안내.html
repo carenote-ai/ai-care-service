@@ -230,12 +230,11 @@ footer{color:var(--soft);font-size:13px}
 <section class="band alt" id="ask">
 <div class="wrap">
 <h2>팀에 확인할 것</h2>
+<p>질문과 결정은 이슈로 주고받습니다. 답은 각 이슈에 댓글로 남겨 주세요.</p>
 <table>
-<tr><th>질문</th><th>누구에게</th><th>왜</th></tr>
-<tr><td>학습용 뷰에 사건 좌표(<code>incident_clips</code>의 <code>fps</code>·<code>frames</code>)를 넣어 줄 수 있나요?</td><td>풀스택(#201)</td><td>평가 Job이 서버에서 모델을 돌리려면 좌표와 라벨이 함께 필요합니다</td></tr>
-<tr><td>직전 10초 좌표 안에 넘어지는 동작이 들어 있나요? (확정은 무동작 확인 뒤에 됩니다)</td><td>감지 앱</td><td>모델의 45프레임(3초) 창이 낙상 순간을 봐야 점수가 의미 있습니다</td></tr>
-<tr><td>#596(기기 섀도 실행)의 우선순위를 낮춰도 되나요?</td><td>감지 앱</td><td>평가는 서버에서 하므로, #596은 기기 결과가 서버 결과와 같은지 확인하는 용도가 됩니다</td></tr>
-<tr><td>재학습에 <code>ml/fall-pose-training</code>의 특징 추출·모델 코드를 함께 쓸 수 있나요? 위치와 버전 규칙은?</td><td>학습 코드 담당</td><td>기기 모델과 같은 전처리를 써야 결과가 같습니다. 코드를 복사하지 않고 함께 쓰는 방법이 필요합니다</td></tr>
+<tr><th>이슈</th><th>내용</th><th>대상</th></tr>
+<tr><td>#772</td><td>학습용 뷰에 사건 좌표 포함, 직전 10초 좌표에 넘어지는 동작이 들어가는지, #596(기기 섀도 실행) 우선순위</td><td>풀스택</td></tr>
+<tr><td>#774</td><td>결정 공유: <code>ml/</code>과 MLOps는 인프라 담당, 학습 코드는 복사하지 않고 <code>ml/fall-pose-training/mlops/</code>에서 import, 이미지 태그는 git SHA</td><td>풀스택</td></tr>
 </table>
 </div>
 </section>
