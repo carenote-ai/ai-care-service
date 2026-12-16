@@ -288,6 +288,15 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
     for (const bad of [null, "false", 0]) expect(DeviceConfigResponse.safeParse(withRequireLying(bad)).success, String(bad)).toBe(false);
   });
 
+  it("`fall.clipAfterSec`은 선택이다. 칸이 없는 옛 응답도 받고 0 이상 정수만 받는다(#785)", () => {
+    const withClipAfter = (clipAfterSec: unknown) => ({ ...config, detection: { ...config.detection, fall: { ...config.detection.fall, clipAfterSec } } });
+    // 칸이 없는 응답(이 칸을 주기 전의 서버). 감지 앱은 0으로 읽습니다.
+    expect(DeviceConfigResponse.parse(config).detection.fall.clipAfterSec).toBeUndefined();
+    expect(DeviceConfigResponse.parse(withClipAfter(5)).detection.fall.clipAfterSec).toBe(5);
+    expect(DeviceConfigResponse.parse(withClipAfter(0)).detection.fall.clipAfterSec).toBe(0);
+    for (const bad of [null, "5", -1, 1.5]) expect(DeviceConfigResponse.safeParse(withClipAfter(bad)).success, String(bad)).toBe(false);
+  });
+
   it("발열 기준 온도는 30~100의 정수, 카메라 실패 기준은 양의 정수만 받는다(#118)", () => {
     const withDevice = (patch: Record<string, unknown>) => ({ ...config, detection: { ...config.detection, device: { ...config.detection.device, ...patch } } });
     expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: 30 })).success).toBe(true);

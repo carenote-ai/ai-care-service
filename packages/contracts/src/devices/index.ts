@@ -251,6 +251,11 @@ export const DeviceConfigFall = z.looseObject({
   scoreThreshold: positiveInt,
   highScoreThreshold: positiveInt,
   clipBeforeSec: positiveInt,
+  /**
+   * 낙상 클립에 넘어진 때(서 있지 않은 자세가 된 때) 뒤로 더 담는 초(`fall.clip_after_sec`, 03 F-DET-03 2번, 부록 B 344번, #785).
+   * 클립은 넘어진 때 앞 `clipBeforeSec`부터 뒤 `clipAfterSec`까지입니다. 선택 칸이고, 칸이 없는 응답(이 칸을 주기 전의 서버)은 감지 앱이 0으로 읽습니다.
+   */
+  clipAfterSec: z.number().int().min(0).optional(),
   timeContextWeight: z.number().int().min(0),
   hipDropWindowSec: positiveNumber,
   hipDropRatio: unitRatio,
