@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ReportApprovalResponse, ReportBulkApprovalRequest, ReportDetail, ReportEditRequest, ReportListItem, ReportListQuery } from "./index.js";
+import { ReportApprovalResponse, ReportBulkApprovalRequest, ReportDetail, ReportEditRequest, ReportRejectionRequest, ReportListItem, ReportListQuery } from "./index.js";
 
 const at = "2026-12-08T14:32:44+09:00";
 
@@ -76,5 +76,11 @@ describe("보고서 수정·일괄 승인 요청", () => {
     expect(ReportBulkApprovalRequest.safeParse({ reportIds: [id] }).success).toBe(true);
     expect(ReportBulkApprovalRequest.safeParse({ reportIds: [id, id] }).success).toBe(false);
     expect(ReportBulkApprovalRequest.safeParse({ reportIds: [] }).success).toBe(false);
+  });
+
+  it("반려 사유는 500자까지이고 빈 값은 서버가 422로 거절하므로 형식은 통과한다", () => {
+    expect(ReportRejectionRequest.safeParse({}).success).toBe(true);
+    expect(ReportRejectionRequest.safeParse({ reason: "가".repeat(500) }).success).toBe(true);
+    expect(ReportRejectionRequest.safeParse({ reason: "가".repeat(501) }).success).toBe(false);
   });
 });

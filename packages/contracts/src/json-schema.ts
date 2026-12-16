@@ -75,6 +75,9 @@ import {
   ReportPreviewQuery,
   ReportPreviewResponse,
   ReportResendResponse,
+  ReportRejectionRequest,
+  ReportRejectionResponse,
+  ReportRegenerationResponse,
   ReportRevisionsResponse,
 } from "./reports/index.js";
 import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
@@ -214,6 +217,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-bulk-approval-response": ReportBulkApprovalResponse,
   "report-deliveries-response": ReportDeliveriesResponse,
   "report-resend-response": ReportResendResponse,
+  "report-rejection-request": ReportRejectionRequest,
+  "report-rejection-response": ReportRejectionResponse,
+  "report-regeneration-response": ReportRegenerationResponse,
   "admin-report-detail": AdminReportDetail,
   "audit-log-list-query": AuditLogListQuery,
   "audit-log-list-item": AuditLogListItem,
