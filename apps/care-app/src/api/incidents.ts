@@ -8,6 +8,7 @@ import { NetworkError, type Http } from "./client.js";
 import type {
   ActionRequest,
   ActionResponse,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -65,6 +66,11 @@ export function getIncident(http: Http, incidentId: string): Promise<IncidentSum
 /** 같은 응답의 담당자용 전체 모양(`ST-020`·`ST-031`). 보호자가 부르면 일부 필드가 빠집니다(명세 06장 3-4). */
 export function getIncidentDetail(http: Http, incidentId: string): Promise<IncidentDetail> {
   return http.request<IncidentDetail>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+}
+
+/** `GET /incidents/{incidentId}/clips` (직전 10초 좌표, 명세 03 F-INC-02 3번). 보존 기간이 지났으면 `isExpired`입니다. */
+export function getIncidentClips(http: Http, incidentId: string): Promise<IncidentClipsResponse> {
+  return http.request<IncidentClipsResponse>("GET", `/incidents/${encodeURIComponent(incidentId)}/clips`);
 }
 
 /** `POST /notifications/{notificationId}/events` (열람 보고, 명세 06장 3-3). */

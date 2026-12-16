@@ -9,7 +9,8 @@ import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { useEmergencyControls } from "../emergency/EmergencyContext.js";
-import { useExtendContactView, useIncidentCache, useIncidentDetail, useReadReport } from "./queries.js";
+import { ClipPlayer } from "./ClipPlayer.js";
+import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
 import { useActionFlow } from "./useActionFlow.js";
 import { useNowMs } from "./useNowMs.js";
 import { screenFor, stripContact } from "./view.js";
@@ -30,6 +31,7 @@ export function IncidentScreen() {
   const { me } = useSession();
   const controls = useEmergencyControls();
   const { query, accountId } = useIncidentDetail(incidentId);
+  const clips = useIncidentClips(accountId, incidentId);
   const cache = useIncidentCache(accountId, incidentId);
   const extend = useExtendContactView(accountId, incidentId);
   const actionFlow = useActionFlow(accountId, incidentId, me?.name ?? "");
@@ -102,6 +104,7 @@ export function IncidentScreen() {
       <>
         <IncidentRecord
           detail={detail}
+          player={<ClipPlayer query={clips} />}
           onBack={onBack}
           isStale={isStale}
           nowMs={nowMs}
@@ -119,6 +122,7 @@ export function IncidentScreen() {
     <>
       <IncidentResponse
         detail={detail}
+        player={<ClipPlayer query={clips} />}
         nowMs={nowMs}
         onBack={onBack}
         otherIncidentCount={otherIncidentCount}

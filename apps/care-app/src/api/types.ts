@@ -67,6 +67,7 @@ export type {
   IncidentActionSummary,
   IncidentAssignee,
   IncidentCamera,
+  IncidentClipsResponse,
   IncidentClose,
   IncidentDetail,
   IncidentDetailRecipient,
