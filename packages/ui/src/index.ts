@@ -12,6 +12,9 @@ export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from ".
 export { ButtonLink, type ButtonLinkProps } from "./components/ButtonLink.js";
 export { ChipLink, type ChipLinkProps } from "./components/ChipLink.js";
 export { Card, type CardProps } from "./components/Card.js";
+export { DeviceRegistrationDialog, REGISTRATION_POLL_MS, type DeviceRegistrationDialogProps } from "./components/DeviceRegistrationDialog.js";
+export { QrCode, type QrCodeProps } from "./components/QrCode.js";
+export { qrMatrix } from "./components/qr.js";
 export { DoneChip, type DoneChipProps } from "./components/DoneChip.js";
 export { Checkbox, type CheckboxProps } from "./components/Checkbox.js";
 export { ChoiceChips, type ChoiceChipsOption, type ChoiceChipsProps } from "./components/ChoiceChips.js";
