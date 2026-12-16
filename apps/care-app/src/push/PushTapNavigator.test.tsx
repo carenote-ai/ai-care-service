@@ -105,8 +105,8 @@ describe("PushTapNavigator", () => {
 
   it("로그인한 채 앱이 꺼져 있다가 알림으로 켜지면 시작 화면의 홈 이동 뒤 사건 화면으로 간다(이슈 124)", async () => {
     const where = await coldStart("TEST-S01");
-    await new Promise((r) => setTimeout(r, 100));
-    expect(where()).toMatch(new RegExp(`^/incidents/${INCIDENT} `));
+    // 고정 대기(100ms)는 느린 CI에서 홈(`/cw`)에 머문 채 확인해 실패했습니다. 이동이 끝날 때까지 기다립니다.
+    await waitFor(() => expect(where()).toMatch(new RegExp(`^/incidents/${INCIDENT} `)));
   });
 
   it("로그인이 풀려 있으면 로그인 화면을 거쳐 그 사건 화면으로 간다(이슈 124)", async () => {
