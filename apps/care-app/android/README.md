@@ -3,7 +3,8 @@
 담당자·보호자 앱의 Android 껍데기입니다(이슈 #124, 명세 F-OPS-07). 앱을 열면 **원격 주소의 care-app 웹 화면**을 불러옵니다(결정 `006` D6).
 이 폴더는 Capacitor가 만든 Android 프로젝트이고, 웹 코드는 `apps/care-app/src/`에 있습니다.
 
-중간발표 범위(#150)는 "APK를 만들고 원격 화면을 불러오는 것"까지입니다. 내장 긴급 화면, 서버 없이 보는 목록, 푸시, 토큰 암호화 저장, 버전 확인은 아직 없습니다.
+원격 화면을 불러오지 못하면(서버 꺼짐, 5xx) APK에 넣은 연결 실패 화면(`CM-090` 최소 형태, `../offline/offline.html`)이 뜨고 "다시 시도"가 원격 주소를 다시 엽니다. 이 화면에서 뒤로 버튼을 누르면 앱을 나갑니다.
+내장 긴급 화면(`ST-010`·`ST-020`), 서버 없이 보는 목록, 토큰 암호화 저장, 버전 확인(`CM-091`)은 아직 없습니다.
 
 ## 빌드 값(환경변수)
 
@@ -104,7 +105,8 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 | 파일 | 설명 |
 |---|---|
 | `../capacitor.config.ts` | 빌드 값을 받아 Capacitor 설정을 만듭니다 |
-| `../scripts/android.mjs` | 도구 점검 → 웹 묶음 → `cap sync` → `gradlew assembleDebug` |
+| `../scripts/android.mjs` | 도구 점검 → 웹 묶음 → 연결 실패 화면 만들기 → `cap sync` → `gradlew assembleDebug` |
+| `../offline/offline.html` | 연결 실패 화면 틀. 빌드 때 원격 주소를 채워 `dist/offline.html`로 씁니다 |
 | `app/build.gradle` | `versionName`을 `apps/care-app/package.json`의 `version`에서 읽습니다(웹의 `X-App-Version`과 같은 값) |
 | `app/src/main/AndroidManifest.xml` | 자동 백업을 끕니다(갱신 토큰이 웹뷰 저장소에 들어가므로) |
 | `app/src/debug/AndroidManifest.xml` | 시연(debug) 빌드에만 로컬 네트워크 권한(`ACCESS_LOCAL_NETWORK`)을 더합니다(Android 17) |
