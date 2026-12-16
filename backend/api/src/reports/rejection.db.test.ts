@@ -218,4 +218,24 @@ describe.skipIf(!TEST_DB_URL)("보고서 반려와 보완 (#156)", () => {
     expect(await noticesOf(w.social.id)).toEqual(["REPORT_PENDING"]);
     expect((await request("GET", `/reports/${w.report.id}`, w.social)).body.data.rejection).toBeUndefined();
   });
+
+  it("생활지원사가 쓰는 응답(보완 요청 목록, 상세의 반려 정보, 보완 완료)과 반려 응답에는 허용한 칸만 있다", async () => {
+    const w = await setup();
+    const rejected = await request("POST", `/reports/${w.report.id}/rejection`, w.social, { reason: "메모를 보완해 주세요." });
+    expect(Object.keys(rejected.body.data).sort()).toEqual(["id", "rejectedAt", "status"]);
+    await analyze(w.report.id, createMockLlm({ REPORT_REJECTION: mockRejectionResponder }));
+
+    const [line] = (await request("GET", "/reports?supplement=true", w.writer)).body.data as Array<Record<string, object>>;
+    expect(Object.keys(line!).sort()).toEqual(
+      ["approvedAt", "createdAt", "hasAnomaly", "id", "incidentId", "isAiGenerationFailed", "isInputChanged", "isTest", "recipient", "rejection", "reportDate", "status", "type"],
+    );
+    expect(Object.keys(line!.recipient!).sort()).toEqual(["id", "name"]);
+    expect(Object.keys(line!.rejection!).sort()).toEqual(["missingItemCount", "rejectedAt"]);
+
+    const detail = (await request("GET", `/reports/${w.report.id}`, w.writer)).body.data;
+    expect(Object.keys(detail.rejection).sort()).toEqual(["missingItemCount", "missingItems", "reason", "rejectedAt", "rejectedByName"]);
+
+    const regenerated = await request("POST", `/reports/${w.report.id}/regeneration`, w.writer);
+    expect(Object.keys(regenerated.body.data).sort()).toEqual(["id", "revision", "status"]);
+  });
 });

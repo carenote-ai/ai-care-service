@@ -5,7 +5,7 @@
 // - `POST /reports/{id}/approval`: 사회복지사만. `PENDING_REVIEW`가 아니면 409 `REPORT_STATUS_CONFLICT`,
 //   결과 분류가 없는 사건 보고서는 409 `REPORT_OUTCOME_REQUIRED`(이번 범위에는 결과 분류를 채우는 길이 없어 사건 보고서는 승인되지 않습니다).
 import { INCIDENT_HANDLING_LABEL, REPORT_INCIDENT_STATUS_LABEL } from "../features/reports/labels.js";
-import type { DailyReportContent, ErrorCode, IncidentHandling, IncidentOutcome, IncidentStatus, IncidentType, ReportDetail, ReportListItem, Role, IncidentReportContent } from "@ai-care/contracts";
+import type { ReportDeliveryItem, DailyReportContent, ErrorCode, IncidentHandling, IncidentOutcome, IncidentStatus, IncidentType, ReportDetail, ReportListItem, Role, IncidentReportContent } from "@ai-care/contracts";
 
 const REPORT_ID = (n: number) => `60000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const RECIPIENT = {
@@ -362,7 +362,31 @@ export function createReportMock(deps: ReportMockDeps) {
     reports.set(reportId, { ...found, version: found.version + 1 });
   }
 
-  return { reject, regenerate, bumpVersion, rejectNextApproval, list, detail, approve, approveBulk, edit, listRevisions, preview, approvals, linkIncident };
+  /** 전달 현황. 정해 두지 않은 보고서는 빈 목록입니다. */
+  const deliveries = new Map<string, ReportDeliveryItem[]>();
+  function setDeliveries(reportId: string, status: MockReport["status"], items: ReportDeliveryItem[]) {
+    reports.set(reportId, { ...reports.get(reportId)!, status });
+    deliveries.set(reportId, items);
+  }
+
+  function listDeliveries(req: Request, id: string): Response {
+    const target = forSocialWorker(req, id);
+    return target instanceof Response ? target : ok({ status: target.found.status, items: deliveries.get(id) ?? [] });
+  }
+
+  /** 횟수가 남은 실패 건을 `PENDING`으로 되돌립니다. */
+  function resend(req: Request, id: string): Response {
+    const target = forSocialWorker(req, id);
+    if (target instanceof Response) return target;
+    const items = deliveries.get(id) ?? [];
+    const can = (i: ReportDeliveryItem) => i.status === "DELIVERY_FAILED" && i.resendRemaining > 0;
+    const resendCount = items.filter(can).length;
+    if (target.found.status !== "DELIVERY_FAILED" || resendCount === 0) return deps.fail("REPORT_STATUS_CONFLICT");
+    deliveries.set(id, items.map((i) => (can(i) ? { ...i, status: "PENDING", failureReason: null, resendRemaining: i.resendRemaining - 1 } : i)));
+    return ok({ status: target.found.status, resendCount });
+  }
+
+  return { reject, regenerate, setDeliveries, listDeliveries, resend, bumpVersion, rejectNextApproval, list, detail, approve, approveBulk, edit, listRevisions, preview, approvals, linkIncident };
 }
 
 export type ReportMock = ReturnType<typeof createReportMock>;

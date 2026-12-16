@@ -258,6 +258,11 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
             )}
           </>
         ) : null}
+        {isSocialWorker && ["APPROVED", "DELIVERED", "DELIVERY_FAILED"].includes(report.status) ? (
+          <Button block variant="secondary" onClick={() => navigate(ROUTES.reportDeliveries(report.id))}>
+            전달 현황
+          </Button>
+        ) : null}
         {isSocialWorker ? (
           <Button block variant="secondary" onClick={onBack}>
             목록으로

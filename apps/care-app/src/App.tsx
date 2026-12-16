@@ -21,6 +21,7 @@ import { VisitLogView } from "./pages/ST-050_VisitLogView/index.js";
 import { RecipientDetail } from "./pages/ST-040_RecipientDetail/index.js";
 import { ReportList } from "./pages/SW-020_ReportList/index.js";
 import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
+import { DeliveryStatus } from "./pages/SW-033_DeliveryStatus/index.js";
 import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
@@ -79,6 +80,8 @@ export function App() {
             {/* SW-020 보고서 목록·SW-030 일일 리포트 검토(#142) */}
             <Route path={ROUTES.socialWorkerReports} element={<ReportList />} />
             <Route path="/sw/reports/:reportId" element={<ReportReview />} />
+            {/* SW-033 전달 현황(#144) */}
+            <Route path="/sw/reports/:reportId/deliveries" element={<DeliveryStatus />} />
             {/* ST-060 보고서 보기(읽기 전용). 같은 화면이 역할과 상태를 보고 읽기 전용으로 그립니다. */}
             <Route path="/reports/:reportId" element={<ReportReview />} />
             {/* ST-070 보완 요청 목록·ST-071 상세(#156) */}

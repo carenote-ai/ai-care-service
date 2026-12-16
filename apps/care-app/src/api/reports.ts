@@ -1,4 +1,9 @@
 import {
+  ReportDeliveriesResponse as ReportDeliveriesResponseSchema,
+  ReportResendResponse as ReportResendResponseSchema,
+  type ReportDeliveriesResponse,
+  type ReportDeliveryItem,
+  type ReportResendResponse,
   ReportApprovalResponse as ReportApprovalResponseSchema,
   ReportBulkApprovalResponse as ReportBulkApprovalResponseSchema,
   ReportPreviewResponse as ReportPreviewResponseSchema,
@@ -21,7 +26,7 @@ import {
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
-export type { ReportRejectionResponse, ReportRegenerationResponse, ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListItem, ReportPreviewResponse, ReportRevisionsResponse };
+export type { ReportRejectionResponse, ReportRegenerationResponse, ReportDeliveriesResponse, ReportDeliveryItem, ReportResendResponse, ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListItem, ReportPreviewResponse, ReportRevisionsResponse };
 
 export interface ReportListPage {
   items: ReportListItem[];
@@ -106,4 +111,19 @@ export async function rejectReport(http: Http, reportId: string, reason: string)
 /** `POST /reports/{reportId}/regeneration` (본문 없음). 보완 완료입니다. */
 export async function regenerateReport(http: Http, reportId: string): Promise<ReportRegenerationResponse> {
   return parse(ReportRegenerationResponseSchema, await http.request<unknown>("POST", `${path(reportId)}/regeneration`, { body: {} }));
+}
+
+/** `GET /reports/{reportId}/deliveries` */
+export async function listReportDeliveries(http: Http, reportId: string): Promise<ReportDeliveriesResponse> {
+  return parse(ReportDeliveriesResponseSchema, await http.request<unknown>("GET", `${path(reportId)}/deliveries`));
+}
+
+/** `POST /reports/{reportId}/deliveries`. 받는 사람은 고를 수 없어 본문이 비어 있습니다. */
+export async function resendReport(http: Http, reportId: string): Promise<ReportResendResponse> {
+  return parse(ReportResendResponseSchema, await http.request<unknown>("POST", `${path(reportId)}/deliveries`, { body: {} }));
+}
+
+/** `GET /report-deliveries/{deliveryId}/attachment`. 기관에 보낸 PDF */
+export function getDeliveryAttachment(http: Http, deliveryId: string): Promise<Blob> {
+  return http.requestBlob(`/report-deliveries/${encodeURIComponent(deliveryId)}/attachment`);
 }
