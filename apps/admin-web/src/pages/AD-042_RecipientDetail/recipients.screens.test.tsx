@@ -64,7 +64,7 @@ describe("AD-040 대상자 목록", () => {
 });
 
 describe("AD-041 대상자 등록·수정", () => {
-  it("기관 목록에 새로 등록된 기관이 소속 기관 선택에 보인다 (#173 완료 조건 3)", async () => {
+  it("기관 목록에 새로 등록된 기관이 소속 기관 선택에 보인다 (이슈 173 완료 조건 3)", async () => {
     const { server } = open("/recipients/new");
     const agency = (id: string, name: string) => ({ id, sido: "서울특별시", sigungu: "가상구", name, reportEmail: "a@example.test", phone: "02-000-0000" });
     server.on("GET", "/agencies", () =>
