@@ -51,6 +51,7 @@ jobs:
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
             --list-all-pkgs \
+            --include-dev-deps \
             --exit-code 0 \
             --no-progress \
             --skip-version-check \
