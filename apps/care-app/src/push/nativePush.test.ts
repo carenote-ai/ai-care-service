@@ -61,6 +61,22 @@ describe("createNativePushSource.onNotificationTap (알림을 눌러 들어옴)"
   });
 });
 
+describe("createNativePushSource.onNotificationTap (앱이 꺼진 동안 쌓인 누름, 이슈 124)", () => {
+  it("화면이 듣기를 풀었다 다시 걸어도 플러그인 듣기는 하나이고 누름을 잃지 않는다", async () => {
+    const f = fakePlugin();
+    const source = createNativePushSource(async () => f.plugin);
+    const taps: unknown[] = [];
+    source.onNotificationTap!(() => {})();
+    await flush();
+    const data = { notificationId: NOTIF, incidentId: INCIDENT, type: "INCIDENT_STEP", channel: "EMERGENCY" };
+    f.emit("pushNotificationActionPerformed", { notification: { data } });
+    source.onNotificationTap!((t) => taps.push(t));
+    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT }]);
+    expect(f.plugin.addListener).toHaveBeenCalledTimes(1);
+    expect(f.remove).not.toHaveBeenCalled();
+  });
+});
+
 describe("createNativePushSource.onNotificationTap (문서 추출 알림, 이슈 157)", () => {
   const VISIT_LOG = "40000000-0000-4000-8000-000000000001";
 

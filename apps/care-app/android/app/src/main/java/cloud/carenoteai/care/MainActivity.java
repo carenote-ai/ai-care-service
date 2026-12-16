@@ -21,7 +21,10 @@ public class MainActivity extends BridgeActivity {
                 new OnBackPressedCallback(true) {
                     @Override
                     public void handleOnBackPressed() {
-                        if (getBridge().getWebView().canGoBack()) {
+                        // 연결 실패 화면(CM-090)에서 되돌아가면 실패한 주소를 다시 불러 같은 화면이 되풀이되므로 앱을 나갑니다(#124).
+                        String current = getBridge().getWebView().getUrl();
+                        boolean onErrorPage = current != null && current.equals(getBridge().getErrorUrl());
+                        if (!onErrorPage && getBridge().getWebView().canGoBack()) {
                             getBridge().getWebView().goBack();
                             return;
                         }

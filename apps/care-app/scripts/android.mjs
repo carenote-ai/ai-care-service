@@ -5,10 +5,11 @@
 // 웹 묶음 전에 care-app이 쓰는 저장소 안 패키지(@ai-care/ui 등)를 먼저 빌드합니다.
 // 원격 화면 주소와 허용 도메인은 환경변수로 받습니다(capacitor.config.ts). 이 파일은 도구가 있는지 보고 순서대로 부르기만 합니다.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandSpec } from "./command.ts";
+import { renderOfflinePage } from "./offline-page.ts";
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const androidDir = join(appDir, "android");
@@ -82,6 +83,8 @@ if (command === "apk") {
 // 웹 묶음은 저장소 안 패키지의 빌드 결과(dist)를 읽으므로 먼저 빌드합니다(이미 빌드돼 있으면 turbo가 캐시를 씁니다).
 run("의존 패키지 빌드", "pnpm", ["exec", "turbo", "run", "build", "--filter=@ai-care/care-app^..."], repoRoot);
 run("웹 묶음 만들기", "pnpm", ["exec", "vite", "build"]);
+// 내장 연결 실패 화면(CM-090). 웹 묶음 뒤에 써야 vite가 지우지 않습니다.
+writeFileSync(join(appDir, "dist", "offline.html"), renderOfflinePage(readFileSync(join(appDir, "offline", "offline.html"), "utf8"), config.server.url));
 run("Android 프로젝트에 복사", "pnpm", ["exec", "cap", "sync", "android"]);
 
 if (command === "apk") {

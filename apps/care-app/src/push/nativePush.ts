@@ -46,6 +46,27 @@ function listen(register: () => Promise<{ remove(): Promise<void> }>): () => voi
 }
 
 export function createNativePushSource(loadPlugin: () => Promise<NativePushEvents>): PushSource {
+  // 앱이 꺼진 동안 쌓인 누름은 플러그인이 처음 걸린 듣기에 한 번만 줍니다. 화면이 듣기를 풀었다 다시 걸면 그 누름을 잃으므로
+  // 플러그인 듣기는 한 번만 걸어 두고, 받을 곳이 없는 동안의 누름은 마지막 하나를 들고 있습니다(#124).
+  let tapListener: ((tap: NotificationTap) => void) | null = null;
+  let heldTap: NotificationTap | null = null;
+  let tapRegistered = false;
+  const registerTap = () => {
+    if (tapRegistered) return;
+    tapRegistered = true;
+    void loadPlugin()
+      .then((plugin) =>
+        plugin.addListener("pushNotificationActionPerformed", (action) => {
+          const tap = readTap(action.notification?.data);
+          if (!tap) return;
+          if (tapListener) tapListener(tap);
+          else heldTap = tap;
+        }),
+      )
+      .catch(() => {
+        tapRegistered = false;
+      });
+  };
   return {
     subscribe(listener) {
       return listen(async () => {
@@ -57,13 +78,16 @@ export function createNativePushSource(loadPlugin: () => Promise<NativePushEvent
       });
     },
     onNotificationTap(listener: (tap: NotificationTap) => void) {
-      return listen(async () => {
-        const plugin = await loadPlugin();
-        return plugin.addListener("pushNotificationActionPerformed", (action) => {
-          const tap = readTap(action.notification?.data);
-          if (tap) listener(tap);
-        });
-      });
+      tapListener = listener;
+      registerTap();
+      if (heldTap) {
+        const tap = heldTap;
+        heldTap = null;
+        listener(tap);
+      }
+      return () => {
+        if (tapListener === listener) tapListener = null;
+      };
     },
   };
 }
