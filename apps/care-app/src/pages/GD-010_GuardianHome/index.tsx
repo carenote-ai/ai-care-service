@@ -6,6 +6,8 @@ import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
 import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useGuardianRecipients } from "../../features/home/queries.js";
+import { useRecentGuardianReports } from "../../features/reports/guardianQueries.js";
+import { GuardianReportRows } from "../../features/reports/GuardianReportRows.js";
 import { ROUTES } from "../../routes.js";
 
 /** 어르신마다 기관이 같으면 한 번만 보이도록 이름·번호가 같은 기관을 합칩니다. */
@@ -15,10 +17,22 @@ function distinctAgencies(items: readonly GuardianRecipientListItem[]): Guardian
   return [...seen.values()];
 }
 
+/** 홈에 보이는 최근 보고서 수(명세 05장 `GD-010` 요소 3). */
+const RECENT_REPORT_COUNT = 3;
+
+/** 보고서를 못 받아도 어르신 카드와 119 안내는 그대로 보이도록 이 칸만 따로 상태를 그립니다. */
+function RecentReports() {
+  const recent = useRecentGuardianReports(RECENT_REPORT_COUNT);
+  if (recent.isPending) return <ListState state="loading" />;
+  if (recent.isError && !recent.data) return <ListState state="error" onRetry={() => void recent.refetch()} />;
+  if (recent.data.length === 0) return <p className="text-fg-subtle">아직 전달받은 보고서가 없습니다.</p>;
+  return <GuardianReportRows items={recent.data} />;
+}
+
 /**
  * GD-010 보호자 홈. 연결된 어르신 카드, 진행 중 사건 안내와 119 안내, 최근 보고서 칸, 기관 연락처 (명세 05장 `GD-010`, F-MON-03).
- * 중간발표 범위(#146): 보고서 목록(#145)·사건 공유 화면 `GD-020`(#128)·초대 코드 입력 `GD-040`이 없어
- * 사건 카드는 누를 수 없고, 보고서 칸은 빈 상태 문구만 보이며, "초대 코드 입력" 버튼은 숨깁니다.
+ * 사건 공유 화면 `GD-020`(#128)과 초대 코드 입력 `GD-040`(`P1`)이 아직 없어 사건 카드는 누를 수 없고,
+ * "초대 코드 입력" 버튼은 숨깁니다.
  */
 export function GuardianHome() {
   const navigate = useNavigate();
@@ -71,7 +85,7 @@ export function GuardianHome() {
           ))}
 
           <Card title="최근 보고서" titleAs="h2">
-            <p className="text-fg-subtle">아직 전달받은 보고서가 없습니다.</p>
+            <RecentReports />
           </Card>
 
           <Card title="기관 연락처" titleAs="h2">

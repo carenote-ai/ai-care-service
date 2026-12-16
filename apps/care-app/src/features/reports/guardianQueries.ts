@@ -17,6 +17,21 @@ export function useGuardianReportList() {
   });
 }
 
+/** `GD-010` "최근 보고서". 서버가 날짜 최신순으로 주는 전달본의 앞 `limit`건입니다. */
+export function useRecentGuardianReports(limit: number) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({
+    queryKey: ["guardianReportRecent", accountId, limit],
+    queryFn: async () => (await api.listGuardianReports({ limit })).items.slice(0, limit),
+    enabled: accountId !== "",
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  });
+}
+
 /** `GD-031`. 연결이 끊긴 뒤에 남은 내용이 보이지 않게 화면을 닫으면 버립니다. */
 export function useGuardianReport(reportId: string) {
   const { api } = useServices();
