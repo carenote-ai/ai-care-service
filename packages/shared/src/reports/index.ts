@@ -19,11 +19,11 @@ export {
   type DailyReportJobResult,
   type MissingDailyReport,
 } from "./daily-schedule.js";
+export { GUARDIAN_FALLBACK_TEXT } from "./fallback-text.js";
 export { mockDailyReportResponder } from "./mock-daily.js";
 export {
   DAILY_REPORT_PROMPT_VERSION,
   DAILY_REPORT_SYSTEM_PROMPT,
-  GUARDIAN_FALLBACK_TEXT,
   GUARDIAN_REPORT_SYSTEM_PROMPT,
   buildDailyReportUserPrompt,
   buildGuardianInput,

@@ -1,7 +1,7 @@
 import type { DailyReportContent, IncidentHandling, IncidentReportContent, IncidentType, SourcedText } from "@ai-care/contracts";
 import { NO_RECORD } from "@ai-care/contracts";
 import { SERVICE_NAMES, serviceNameOf } from "./daily-content.js";
-import { GUARDIAN_FALLBACK_TEXT } from "./prompt.js";
+import { GUARDIAN_FALLBACK_TEXT } from "./fallback-text.js";
 
 // 원본 보고서에서 기관용·보호자용 전달본을 만드는 고정 규칙 (명세 04 F-RPT-07, F-RPT-03 표, 이슈 #140). LLM을 부르지 않습니다.
 // 모두 허용 목록 방식입니다. 넣을 필드를 하나씩 옮겨 적으므로 원본에 필드가 늘어도 전달본에는 나타나지 않습니다.

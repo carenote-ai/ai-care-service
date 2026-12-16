@@ -1,6 +1,7 @@
 import { DailyReportLlmOutput, GuardianLlmOutput, type DailyReportContent } from "@ai-care/contracts";
 import { parseJsonObject } from "../documents/extraction.js";
 import { LlmError, type LlmClient } from "../documents/llm.js";
+import { GUARDIAN_FALLBACK_TEXT } from "./fallback-text.js";
 
 // 일일 리포트 LLM 호출 (명세 04 F-RPT-02, 06장 8-2, 이슈 #115). 원본용과 보호자용을 따로 부릅니다.
 // 입력에는 실명·주소·전화번호가 들어가지 않습니다(호출한 쪽이 가명 처리한 글만 넘깁니다). 프롬프트·응답 본문은 로그에 남기지 않습니다.
@@ -46,7 +47,7 @@ ${COMMON_RULES}
 출력은 JSON 객체 하나뿐입니다: {"summaryLine": "...", "recommendations": ["..."]}. 다른 글은 쓰지 않습니다.`;
 
 /** 보호자용 문장을 만들지 못했을 때 쓰는 고정 문구(명세 04 F-RPT-02). */
-export const GUARDIAN_FALLBACK_TEXT = "자세한 내용은 담당 기관에 문의해 주세요";
+export { GUARDIAN_FALLBACK_TEXT };
 
 /** 입력 글에 `</input>`이 들어 있어도 자료 구역이 일찍 닫히지 않게 `<`를 JSON 표기(\u003c)로 바꿉니다. JSON으로 읽으면 같은 값입니다. */
 export function buildDailyReportUserPrompt(input: unknown): string {
