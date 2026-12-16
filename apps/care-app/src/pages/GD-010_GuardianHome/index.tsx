@@ -1,5 +1,5 @@
 import type { GuardianRecipientListItem } from "@ai-care/contracts";
-import { Alert, Badge, ButtonLink, Card, ForbiddenNotice, formatKstDate, Icon, ListState } from "@ai-care/ui";
+import { Alert, Badge, Button, ButtonLink, Card, ForbiddenNotice, formatKstDate, Icon, ListState } from "@ai-care/ui";
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
@@ -31,8 +31,7 @@ function RecentReports() {
 
 /**
  * GD-010 보호자 홈. 연결된 어르신 카드, 진행 중 사건 안내와 119 안내, 최근 보고서 칸, 기관 연락처 (명세 05장 `GD-010`, F-MON-03).
- * 사건 공유 화면 `GD-020`(#128)과 초대 코드 입력 `GD-040`(`P1`)이 아직 없어 사건 카드는 누를 수 없고,
- * "초대 코드 입력" 버튼은 숨깁니다.
+ * 사건 안내의 "상황 보기"는 `GD-020`으로 갑니다. 초대 코드 입력 `GD-040`(`P1`)이 아직 없어 그 버튼은 숨깁니다.
  */
 export function GuardianHome() {
   const navigate = useNavigate();
@@ -57,6 +56,11 @@ export function GuardianHome() {
             <Alert tone="danger" title="확인이 필요합니다">
               <p>{needsCheck.map((item) => item.name).join(", ")} 님의 상태를 확인하고 있습니다.</p>
               <p className="text-big font-bold">응급 시 직접 119에 신고하세요</p>
+              {needsCheck.map((item) => (
+                <Button key={item.id} block variant="danger" onClick={() => navigate(ROUTES.guardianIncident(item.activeIncident!.id))}>
+                  {needsCheck.length > 1 ? `${item.name} 님 상황 보기` : "상황 보기"}
+                </Button>
+              ))}
             </Alert>
           ) : null}
 

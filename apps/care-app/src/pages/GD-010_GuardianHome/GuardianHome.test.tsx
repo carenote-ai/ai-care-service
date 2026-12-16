@@ -60,7 +60,7 @@ describe("GD-010 보호자 홈", () => {
     expect(screen.queryByText("확인이 필요합니다")).toBeNull();
   });
 
-  it("진행 중 사건이 있는 어르신이 있으면 빨간 카드와 119 안내가 보이고, 누를 수 없다", async () => {
+  it("진행 중 사건이 있는 어르신이 있으면 빨간 카드와 119 안내가 보이고, 상황 보기로 GD-020에 간다", async () => {
     const harness = createHarness();
     harness.server.incidents.create({ recipientName: "홍○○", camera: "거실", dueInSec: 30, guardian: { isAlertEnabled: true } });
     await openHome(harness);
@@ -68,7 +68,9 @@ describe("GD-010 보호자 홈", () => {
     await waitFor(() => expect(within(card).getByText("확인 필요")).toBeTruthy());
     const alert = screen.getAllByRole("alert").find((el) => el.textContent?.includes("응급 시 직접 119에 신고하세요"))!;
     expect(within(alert).getByText("확인이 필요합니다")).toBeTruthy();
-    expect(alert.querySelector("a, button")).toBeNull();
+    expect(alert.querySelector('a[href^="tel:"]')).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "상황 보기" }));
+    expect(await screen.findByRole("heading", { name: "담당자 대응 현황" })).toBeTruthy();
   });
 
   it("공유 알림이 꺼진 어르신의 사건은 홈 상태를 바꾸지 않는다", async () => {

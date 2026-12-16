@@ -20,7 +20,7 @@ export function GuardianReportRows({ items }: { items: readonly GuardianReportLi
             </span>
             <span className="flex flex-wrap items-center gap-2">
               <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
-              {item.isNew ? <Badge tone="information">새 글</Badge> : null}
+              {item.isNew ? <Badge tone="success">새 글</Badge> : null}
               <span className="text-meta text-fg-subtle">{item.recipient.name}</span>
             </span>
             <span>{item.summaryLine}</span>
