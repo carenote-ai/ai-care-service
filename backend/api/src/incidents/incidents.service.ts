@@ -69,7 +69,6 @@ export interface IncidentActor {
   role: Role;
 }
 
-const MS_PER_MIN = 60_000;
 
 const iso = (date: Date | null): string | null => (date ? date.toISOString() : null);
 const stepOf = (value: number | null): 1 | 2 | null => (value === 1 || value === 2 ? value : null);
