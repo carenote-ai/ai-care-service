@@ -23,7 +23,7 @@
 
 | 용도 | 출처 | 비고 |
 |---|---|---|
-| 입력(좌표) | `incident_clips.frames` | MediaPipe Pose 33관절, `[x, y, 신뢰도]`, 15fps, 10초 |
+| 입력(좌표) | `incident_clips.frames` | MediaPipe Pose 33관절, 15fps, 10초. `schema_version` 2부터 `[x, y, z, 신뢰도]`, 1은 `[x, y, 신뢰도]`(z 없음). 판정은 2만 씁니다(#817) |
 | 보조 입력 | `incidents.score`, `incidents.features` | 기존 규칙 기반 판정 값. 비교 기준(baseline)으로도 씁니다 |
 | 라벨 | `incidents.outcome` | `REAL_FALL` → 실제 낙상, `FALSE_ALARM` → 오탐, `OTHER`·빈 값 → 학습에서 뺍니다 |
 | 오탐 사유 | `incidents.false_alarm_reason` | 사유별 정확도를 따로 봅니다(`SIT_OR_LIE`, `PICK_UP` 등) |
