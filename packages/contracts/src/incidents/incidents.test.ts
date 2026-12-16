@@ -13,6 +13,7 @@ import {
   EmergencyCallListItem,
   EmergencyCallListQuery,
   EmergencyCallResult,
+  GuardianIncidentDetail,
   IncidentAlreadyClosedDetails,
   IncidentClipsResponse,
   IncidentDetail,
@@ -400,5 +401,30 @@ describe("모의 119 접수 내역 (F-ESC-07, `AD-061`)", () => {
   it("신고 내용을 풀지 못했으면 `report`가 `null`이다. 주소를 못 풀고 신고한 기록은 `address.detail`이 `null`이다", () => {
     expect(EmergencyCallDetail.parse({ ...call, report: null, isReportUnavailable: true }).report).toBeNull();
     expect(EmergencyCallDetail.parse({ ...call, report: { ...report, address: { region: "가상동", detail: null } }, isReportUnavailable: false }).report?.address.detail).toBeNull();
+  });
+});
+
+describe("보호자용 사건 상세 (GD-020)", () => {
+  const detail = {
+    id: randomUUID(),
+    type: "FALL",
+    status: "ESCALATED_119",
+    isTest: false,
+    detectedAt: "2026-12-16T14:32:00+09:00",
+    recipient: { id: randomUUID(), name: "김말순" },
+    staff: { isNotified: true, isAcknowledged: false, action: null },
+    isNoResponse: true,
+    emergencyCall: { result: "ACCEPTED" },
+    isClosed: false,
+    isFalseAlarm: false,
+  };
+
+  it("대응 현황, 무응답, 119 접수 결과를 담는다", () => {
+    expect(GuardianIncidentDetail.parse(detail)).toEqual(detail);
+  });
+
+  it("담당자 조치에 상위 담당자 전환 같은 값은 받지 않는다", () => {
+    const action = { actionType: "ESCALATE_CHAIN", actedAt: detail.detectedAt };
+    expect(GuardianIncidentDetail.safeParse({ ...detail, staff: { ...detail.staff, action } }).success).toBe(false);
   });
 });

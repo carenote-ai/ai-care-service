@@ -49,6 +49,7 @@ import {
   EmergencyCallListItem,
   EmergencyCallListQuery,
   IncidentClipsResponse,
+  GuardianIncidentDetail,
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
@@ -60,6 +61,7 @@ import {
   FailedNotificationListQuery,
   NotificationEventRequest,
   NotificationEventResponse,
+  NotificationContentResponse,
 } from "./notifications/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
 import {
@@ -187,6 +189,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,
   "incident-detail": IncidentDetail,
+  "guardian-incident-detail": GuardianIncidentDetail,
   "incident-clips-response": IncidentClipsResponse,
   "contact-view-extension-response": ContactViewExtensionResponse,
   "state-confirmation-response": StateConfirmationResponse,
@@ -195,6 +198,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "incident-outcome-request": IncidentOutcomeRequest,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
+  "notification-content-response": NotificationContentResponse,
   "emergency-band-response": EmergencyBandResponse,
   "emergency-call-list-query": EmergencyCallListQuery,
   "emergency-call-list-item": EmergencyCallListItem,
