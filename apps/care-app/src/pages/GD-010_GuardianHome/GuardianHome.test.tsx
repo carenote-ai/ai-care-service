@@ -51,16 +51,16 @@ describe("GD-010 보호자 홈", () => {
     expect(within(card).getByText("정상")).toBeTruthy();
     expect(within(card).getByText("아직 받은 보고서가 없습니다")).toBeTruthy();
     expect(within(card).getByRole("link", { name: "홍○○ 님께 전화 걸기" }).getAttribute("href")).toBe("tel:010-0000-0000");
-    expect((await screen.findByRole("link", { name: /건강하게 지내셨습니다/ })).getAttribute("href")).toBe(
+    expect((await screen.findByRole("link", { name: /일일 리포트/ })).getAttribute("href")).toBe(
       "/gd/reports/00000000-0000-4000-8000-0000000009a1",
     );
     expect(screen.getByText("시범 기관")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "02-000-0000" }).getAttribute("href")).toBe("tel:02-000-0000");
+    expect(screen.getByRole("link", { name: "시범 기관 02-000-0000 전화 걸기" }).getAttribute("href")).toBe("tel:02-000-0000");
     expect(screen.queryByText("응급 시 직접 119에 신고하세요")).toBeNull();
     expect(screen.queryByText("확인이 필요합니다")).toBeNull();
   });
 
-  it("진행 중 사건이 있는 어르신이 있으면 빨간 카드와 119 안내가 보이고, 누를 수 없다", async () => {
+  it("진행 중 사건이 있는 어르신이 있으면 빨간 카드와 119 안내가 보이고, 상황 보기로 GD-020에 간다", async () => {
     const harness = createHarness();
     harness.server.incidents.create({ recipientName: "홍○○", camera: "거실", dueInSec: 30, guardian: { isAlertEnabled: true } });
     await openHome(harness);
@@ -68,7 +68,9 @@ describe("GD-010 보호자 홈", () => {
     await waitFor(() => expect(within(card).getByText("확인 필요")).toBeTruthy());
     const alert = screen.getAllByRole("alert").find((el) => el.textContent?.includes("응급 시 직접 119에 신고하세요"))!;
     expect(within(alert).getByText("확인이 필요합니다")).toBeTruthy();
-    expect(alert.querySelector("a, button")).toBeNull();
+    expect(alert.querySelector('a[href^="tel:"]')).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "상황 보기" }));
+    expect(await screen.findByRole("heading", { name: "담당자 대응 현황" })).toBeTruthy();
   });
 
   it("공유 알림이 꺼진 어르신의 사건은 홈 상태를 바꾸지 않는다", async () => {
@@ -84,7 +86,7 @@ describe("GD-010 보호자 홈", () => {
     const [item] = mockGuardianRecipients();
     await openHome(harnessWithList([{ ...item, phone: null, lastReportDeliveredAt: "2026-12-05T01:00:00Z" }]));
     expect(await screen.findByText("최근 보고서 2026년 12월 5일")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /전화 걸기/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /님께 전화 걸기/ })).toBeNull();
   });
 
   it("어르신마다 기관이 같으면 기관 연락처는 한 번만 보인다", async () => {
@@ -99,9 +101,9 @@ describe("GD-010 보호자 홈", () => {
   it("최근 보고서는 받은 순서의 앞 3건만 보이고 새 글을 표시한다", async () => {
     await openHome(harnessWithList([4, 3, 2, 1].map(reportItem), "/reports"));
     const card = (await screen.findByRole("heading", { name: "최근 보고서" })).closest("section")!;
-    await within(card).findByText("4일 요약");
+    await within(card).findByText(/12월 4일/);
     expect(within(card).getAllByRole("link")).toHaveLength(3);
-    expect(within(card).queryByText("1일 요약")).toBeNull();
+    expect(within(card).queryByText(/12월 1일/)).toBeNull();
     expect(within(card).getAllByText("새 글")).toHaveLength(1);
   });
 

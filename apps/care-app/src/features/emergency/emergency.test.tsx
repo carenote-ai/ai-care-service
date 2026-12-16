@@ -408,7 +408,7 @@ describe("보호자", () => {
     expect(within(card).queryByText("거실")).toBeNull();
     expect(within(card).queryByText("남은 시간")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "확인하기" }));
-    expect(await screen.findByText("GD-020 사건 공유")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "담당자 대응 현황" })).toBeTruthy();
   });
 });
 

@@ -21,6 +21,7 @@ import type {
   RecipientActivity,
   RecipientAssignment,
   RecipientStaffDetail,
+  GuardianIncidentDetail,
   GuardianReportDetail,
   ReportEditRequest,
   ReportPreviewAudience,
@@ -135,6 +136,7 @@ export interface CareApi {
   listAllIncidents(query?: Omit<IncidentListQuery, "cursor" | "limit">): Promise<IncidentListItem[]>;
   /** 사건 상세(긴급 창 카드에 쓰는 필드만) */
   getIncident(incidentId: string): Promise<IncidentSummary>;
+  getGuardianIncident(incidentId: string): Promise<GuardianIncidentDetail>;
   /** 사건 상세 전체(`ST-020`·`ST-031`) */
   getIncidentDetail(incidentId: string): Promise<IncidentDetail>;
   /** 직전 10초 좌표(`ST-020`·`ST-031` 재생) */
@@ -232,6 +234,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
+    getGuardianIncident: (incidentId) => incidents.getGuardianIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
     getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),

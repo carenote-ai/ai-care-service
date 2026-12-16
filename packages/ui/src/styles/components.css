@@ -1208,6 +1208,10 @@ body {
   width: 100%;
   background: var(--cn-primary);
 }
+.cn-hourbars figcaption.each > span {
+  flex: 1;
+  text-align: center;
+}
 .cn-hourbars figcaption {
   display: flex;
   justify-content: space-between;
@@ -1235,4 +1239,100 @@ body {
   overflow: hidden;
   border-radius: var(--krds-radius-max);
   background: var(--cn-divider);
+}
+
+/* ---------- 세로 단계(StepList, `GD-020`) ---------- */
+.cn-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cn-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 var(--krds-padding-5) var(--krds-padding-8);
+  color: var(--cn-fg-strong);
+  word-break: keep-all;
+}
+.cn-step:last-child {
+  padding-bottom: 0;
+}
+.cn-step::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: var(--krds-number-2);
+  width: var(--krds-number-7);
+  height: var(--krds-number-7);
+  box-sizing: border-box;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-primary);
+}
+.cn-step.current::before {
+  border: var(--krds-number-2) solid var(--cn-primary);
+  background: var(--cn-surface);
+}
+.cn-step.todo {
+  color: var(--cn-fg-subtle);
+}
+.cn-step.todo::before {
+  border: var(--cn-line) solid var(--cn-border);
+  background: var(--cn-surface);
+}
+.cn-step.warning {
+  color: var(--cn-danger-fg);
+}
+.cn-step.warning::before {
+  background: var(--cn-danger);
+}
+.cn-step > span {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+
+/* ---------- 아이콘 줄(IconRow)과 동그란 아이콘(`GD-010`) ---------- */
+.cn-iconrow {
+  display: flex;
+  align-items: center;
+  gap: var(--krds-gap-4);
+  color: var(--cn-fg);
+}
+.cn-iconrow-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.cn-iconrow-text > strong {
+  color: var(--cn-fg-strong);
+}
+.cn-iconrow-sub {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-circle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--krds-size-height-6);
+  height: var(--krds-size-height-6);
+  border-radius: var(--krds-radius-max);
+}
+.cn-circle .svg-icon {
+  background-color: currentColor;
+}
+.cn-circle.info {
+  background: var(--cn-primary-surface);
+  color: var(--cn-fg-primary);
+}
+.cn-circle.call {
+  background: var(--cn-primary);
+  color: var(--cn-fg-on-fill);
+}
+a.cn-circle {
+  text-decoration: none;
 }

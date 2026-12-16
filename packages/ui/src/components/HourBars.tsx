@@ -12,10 +12,12 @@ export type HourBarsProps = {
   bars: readonly HourBar[];
   /** 한 칸이 몇 시간인지. 1보다 크면 `hour`는 칸의 시작 시각입니다. */
   span?: number;
+  /** 칸마다 아래에 붙이는 이름. 주면 "0시·12시·24시" 눈금 대신 보입니다. */
+  captions?: readonly string[];
 };
 
 /** 시간대별 값 막대(명세 05장 `ST-040` 활동 탭). 끊겨 있던 시간대는 회색 칸입니다. */
-export function HourBars({ label, bars, span = 1 }: HourBarsProps) {
+export function HourBars({ label, bars, span = 1, captions }: HourBarsProps) {
   const when = (hour: number) => (span === 1 ? `${hour}시` : `${hour}~${hour + span}시`);
   return (
     <figure className="cn-hourbars" aria-label={label}>
@@ -27,10 +29,10 @@ export function HourBars({ label, bars, span = 1 }: HourBarsProps) {
           </li>
         ))}
       </ol>
-      <figcaption>
-        <span>0시</span>
-        <span>12시</span>
-        <span>24시</span>
+      <figcaption className={captions ? "each" : undefined}>
+        {(captions ?? ["0시", "12시", "24시"]).map((text) => (
+          <span key={text}>{text}</span>
+        ))}
       </figcaption>
     </figure>
   );
