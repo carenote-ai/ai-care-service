@@ -32,7 +32,7 @@ export interface DailyActivityBatch {
   buckets: unknown;
 }
 
-/** 대상자의 활성 카메라 한 대의 그날 가동률(`computeRecipientDayStats`). */
+/** 대상자의 카메라 한 대의 그날 가동률(`computeRecipientDayStats`). */
 export interface DailyCamera {
   deviceId: string;
   label: string;

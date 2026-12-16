@@ -168,7 +168,7 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
       })) satisfies DailyIncident[],
       activityBatches: batchRows,
       // 개발 환경에서 서버가 꺼져 있던 시간은 기록한 곳이 없어 아직 분모에서 빼지 못합니다(명세 02 F-DEV-04).
-      cameras: await computeRecipientDayStats(db, { recipientId, dayStart }),
+      cameras: await computeRecipientDayStats(db, { recipientId, dayStart, includeDeviceIds: [...new Set(batchRows.map((row) => row.deviceId))] }),
     };
     // 이름은 가명으로(대상자·쓴 생활지원사·배정 담당자·보호자), 메모 속 전화번호·주소 등은 자리표로 바꿔 보냅니다.
     const names = await loadRelatedNames(db, recipientId);

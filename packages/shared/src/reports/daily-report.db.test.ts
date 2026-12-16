@@ -545,4 +545,22 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     const [report] = await reportsOf(recipientId);
     expect((report!.content as { activity: { byCamera: unknown[] } }).activity.byCamera).toEqual([{ deviceId: device!.id, label: "거실", activeMinutes: 0, uptimePct: 10, detectableMinutes: 100 }]);
   });
+
+  it("그날 뒤에 폐기한 카메라도 그날 heartbeat나 활동 묶음이 있으면 카메라별 행에 넣는다", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId);
+    const add = async (label: string) => {
+      const [row] = await db.insert(devices).values({ recipientId, location: "BEDROOM", label, status: "REVOKED", tokenId: randomUUID(), appVersion: "1.0.0" }).returning();
+      return row!.id;
+    };
+    const withHeartbeat = await add("거실");
+    const withBatch = await add("안방");
+    await add("예전 카메라");
+    await db.insert(deviceHeartbeats).values({ deviceId: withHeartbeat, receivedAt: new Date(`${DATE}T10:00:00+09:00`), batteryPct: 80, isCharging: true, actualFps: 15, isWsConnected: true, isCameraOk: true, isTooDark: false });
+    await db.insert(activityBatches).values({ deviceId: withBatch, recipientId, hourStart: new Date(`${DATE}T09:00:00+09:00`), buckets: [] });
+    await run(recipientId, mock());
+    const [report] = await reportsOf(recipientId);
+    const byCamera = (report!.content as { activity: { byCamera: Array<{ deviceId: string }> } }).activity.byCamera;
+    expect(byCamera.map((camera) => camera.deviceId).sort()).toEqual([withHeartbeat, withBatch].sort());
+  });
 });
