@@ -1,4 +1,8 @@
 import {
+  GuardianReportDetail as GuardianReportDetailSchema,
+  GuardianReportListItem as GuardianReportListItemSchema,
+  type GuardianReportDetail,
+  type GuardianReportListItem,
   ReportDeliveriesResponse as ReportDeliveriesResponseSchema,
   ReportResendResponse as ReportResendResponseSchema,
   type ReportDeliveriesResponse,
@@ -66,6 +70,23 @@ export async function listReports(http: Http, query: ReportListQueryInput = {}):
     nextCursor: page.meta.nextCursor ?? null,
     generatingCount: typeof page.meta.generatingCount === "number" ? page.meta.generatingCount : 0,
   };
+}
+
+export interface GuardianReportListPage {
+  items: GuardianReportListItem[];
+  nextCursor: string | null;
+}
+
+/** 보호자 토큰의 `GET /reports`(`GD-030`). 전달받은 보호자용 전달본만 옵니다. */
+export async function listGuardianReports(http: Http, query: ReportListQueryInput = {}): Promise<GuardianReportListPage> {
+  const page = await http.requestPage<unknown>("GET", `/reports${reportListSearch(query)}`);
+  if (!Array.isArray(page.data)) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return { items: page.data.map((row) => parse(GuardianReportListItemSchema, row)), nextCursor: page.meta.nextCursor ?? null };
+}
+
+/** 보호자 토큰의 `GET /reports/{reportId}`(`GD-031`). 부르면 처음 열람 시각이 남습니다. */
+export async function getGuardianReport(http: Http, reportId: string): Promise<GuardianReportDetail> {
+  return parse(GuardianReportDetailSchema, await http.request<unknown>("GET", `/reports/${encodeURIComponent(reportId)}`));
 }
 
 /** `GET /reports/{reportId}` */

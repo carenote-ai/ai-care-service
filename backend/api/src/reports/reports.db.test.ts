@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { DailyReportContent, ReportApprovalResponse, ReportDetail, ReportListItem } from "@ai-care/contracts";
+import { DailyReportContent, GuardianReportDetail, GuardianReportListItem, ReportApprovalResponse, ReportDetail, ReportListItem } from "@ai-care/contracts";
 import { and, count, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
@@ -18,7 +18,7 @@ const config = loadConfig();
 const SECRET = randomBytes(24).toString("hex");
 const RECIPIENT_NAME = "가상대상자이영희";
 
-const { agencies, auditLogs, guardians, incidents, outboxMessages, recipientAssignments, recipients, reports, users } = schema;
+const { agencies, auditLogs, guardians, incidents, outboxMessages, recipientAssignments, recipients, reportDeliveries, reports, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type ReportInsert = typeof reports.$inferInsert;
@@ -215,18 +215,27 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
   const approvalAudits = async (reportId: string) => db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_APPROVED"), eq(auditLogs.targetId, reportId)));
   const approve = (reportId: string, user: User | null, instance?: FastifyInstance) => request("POST", `/reports/${reportId}/approval`, user, instance);
 
+  async function makeGuardian(recipientId: string) {
+    const guardian = await makeUser("GUARDIAN");
+    await db.insert(guardians).values({ recipientId, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+    return guardian;
+  }
+  const deliverTo = async (reportId: string, userId: string, status: "PENDING" | "DELIVERED" | "DELIVERY_FAILED" = "DELIVERED") => {
+    await db.insert(reportDeliveries).values({ reportId, audience: "GUARDIAN", channel: "APP_PUSH", guardianUserId: userId, status, attemptCount: 1 });
+  };
+  const readAtOf = async (reportId: string) => (await db.select({ readAt: reportDeliveries.readAt }).from(reportDeliveries).where(eq(reportDeliveries.reportId, reportId)))[0]?.readAt;
+  const viewAudits = async (reportId: string) => db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_VIEWED"), eq(auditLogs.targetId, reportId)));
+
   // ── 보호자 토큰 (#140, 명세 04 F-RPT-07 6번) ──────────────────────────────
-  it("연결된 보호자도 원본을 받는 목록·상세·승인은 403이다", async () => {
+  it("연결된 보호자도 승인은 403이고, 전달받지 않은 보고서는 목록·상세에 없다", async () => {
     const w = await setup();
     const report = await makeReport(w.recipient.id, { status: "APPROVED" });
-    const guardian = await makeUser("GUARDIAN");
-    await db.insert(guardians).values({ recipientId: w.recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
-    for (const [method, url] of [["GET", "/reports"], ["GET", `/reports/${report.id}`], ["POST", `/reports/${report.id}/approval`]] as const) {
-      const res = await request(method, url, guardian);
-      expect(res.status).toBe(403);
-      expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
-      expect(res.raw).not.toContain(RECIPIENT_NAME);
-    }
+    const guardian = await makeGuardian(w.recipient.id);
+    const approval = await request("POST", `/reports/${report.id}/approval`, guardian);
+    expect(approval.status).toBe(403);
+    expect(approval.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+    expect((await request("GET", "/reports", guardian)).body.data).toEqual([]);
+    expect((await request("GET", `/reports/${report.id}`, guardian)).status).toBe(404);
   });
 
   // ── 승인 권한 (완료 조건 1) ────────────────────────────────────────────
@@ -842,6 +851,137 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       expect((await request("GET", `/report-deliveries/${t.guardianRow.id}/attachment`, t.social)).status).toBe(404);
       const logs = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_VIEWED"), eq(auditLogs.targetId, t.report.id)));
       expect(logs.some((log) => (log.detail as { view?: string }).view === "ATTACHMENT")).toBe(true);
+    });
+  });
+
+  // ── 보호자 열람 (#145, 명세 04 F-RPT-09) ─────────────────────────────────
+  describe("보호자 열람", () => {
+    const FORBIDDEN = ["byCamera", "header", "modelName", "anomalyReasons", "evidence", "version", "judgement", "environment", "내부 원인"];
+
+    async function world() {
+      const w = await setup();
+      const guardian = await makeGuardian(w.recipient.id);
+      const report = await makeReport(w.recipient.id, { status: "DELIVERED" });
+      await deliverTo(report.id, guardian.id);
+      return { ...w, guardian, report };
+    }
+
+    it("전달된 보호자용 전달본만 새 글로 보이고, 전달 전·발송 중·실패·남의 전달 건은 없다", async () => {
+      const w = await world();
+      const another = await makeGuardian(w.recipient.id);
+      const hidden = [
+        await makeReport(w.recipient.id, { status: "PENDING_REVIEW" }),
+        await makeReport(w.recipient.id, { status: "APPROVED" }),
+        await makeReport(w.recipient.id, { status: "APPROVED" }),
+        await makeReport(w.recipient.id, { status: "DELIVERY_FAILED" }),
+        await makeReport(w.recipient.id, { status: "DELIVERED" }),
+      ];
+      await deliverTo(hidden[2]!.id, w.guardian.id, "PENDING");
+      await deliverTo(hidden[3]!.id, w.guardian.id, "DELIVERY_FAILED");
+      await deliverTo(hidden[4]!.id, another.id);
+
+      const res = await request("GET", "/reports", w.guardian);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual([
+        {
+          id: w.report.id,
+          type: "DAILY",
+          date: w.report.reportDate,
+          summaryLine: "건강하게 지내셨습니다.",
+          recipient: { id: w.recipient.id, name: RECIPIENT_NAME },
+          isTest: true,
+          isNew: true,
+        },
+      ]);
+      GuardianReportListItem.parse(res.body.data[0]);
+      for (const report of hidden) expect((await request("GET", `/reports/${report.id}`, w.guardian)).status).toBe(404);
+    });
+
+    it("상세는 허용 항목만 주고, 처음 열람 시각과 열람 감사 로그가 남아 새 글 표시가 사라진다", async () => {
+      const w = await world();
+      const first = await request("GET", `/reports/${w.report.id}`, w.guardian);
+      expect(first.status).toBe(200);
+      const detail = GuardianReportDetail.parse(first.body.data);
+      expect(detail.copy.agency).toEqual({ name: "테스트 기관", phone: "02-000-0000" });
+      for (const word of FORBIDDEN) expect(first.raw).not.toContain(word);
+      const readAt = await readAtOf(w.report.id);
+      expect(readAt).not.toBeNull();
+      expect((await viewAudits(w.report.id)).length).toBe(1);
+
+      expect((await request("GET", `/reports/${w.report.id}`, w.guardian)).status).toBe(200);
+      expect(await readAtOf(w.report.id)).toEqual(readAt);
+      expect((await viewAudits(w.report.id)).length).toBe(2);
+      expect((await request("GET", "/reports", w.guardian)).body.data[0].isNew).toBe(false);
+
+      const deliveries = await request("GET", `/reports/${w.report.id}/deliveries`, w.social);
+      expect(deliveries.body.data.items[0].readAt).toBe(readAt!.toISOString());
+    });
+
+    it("다른 대상자의 보고서와 연결이 끊긴 대상자의 보고서는 403이고 목록에서 빠진다", async () => {
+      const w = await world();
+      const other = await world();
+      const stranger = await request("GET", `/reports/${other.report.id}`, w.guardian);
+      expect(stranger.status).toBe(403);
+      expect(stranger.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect((await request("GET", `/reports?recipientId=${other.recipient.id}`, w.guardian)).status).toBe(403);
+
+      await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, w.guardian.id));
+      expect((await request("GET", "/reports", w.guardian)).body.data).toEqual([]);
+      expect((await request("GET", `/reports/${w.report.id}`, w.guardian)).status).toBe(403);
+      expect(await readAtOf(w.report.id)).toBeNull();
+    });
+
+    it("사건 보고서는 쉬운 말 전달본이고 날짜는 감지한 날(KST)이다. 쪽을 넘겨도 빠지지 않는다", async () => {
+      const w = await world();
+      const incident = await makeIncidentReport(w.recipient.id, { outcome: true });
+      await db
+        .update(reports)
+        .set({
+          status: "DELIVERED",
+          content: {
+            summary: { text: "가상 요약", source: "AI" },
+            agency: {},
+            recipient: { name: "가상대상자" },
+            environment: {},
+            accident: {
+              accidentTypes: ["FALL"],
+              place: "거실",
+              occurredAt: "2026-12-10T16:00:00.000Z",
+              cause: "내부 원인",
+              foundAt: "2026-12-10T16:00:00.000Z",
+              foundBy: "감지기",
+              timeline: [],
+              actions: [],
+              plan: null,
+              hospital: null,
+              guardianContactResult: null,
+            },
+            evidence: {},
+            judgement: {},
+            result: {},
+            guardian: { summaryLine: "넘어지신 것을 확인했습니다." },
+          },
+        })
+        .where(eq(reports.id, incident.id));
+      await db.update(incidents).set({ detectedAt: new Date("2026-12-10T16:00:00.000Z") }).where(eq(incidents.id, incident.incidentId!));
+      await deliverTo(incident.id, w.guardian.id);
+
+      const res = await request("GET", `/reports/${incident.id}`, w.guardian);
+      expect(res.status).toBe(200);
+      const detail = GuardianReportDetail.parse(res.body.data);
+      expect(detail.date).toBe("2026-12-11");
+      expect(detail.copy).toMatchObject({ summaryLine: "넘어지신 것을 확인했습니다.", place: "거실" });
+      for (const word of FORBIDDEN) expect(res.raw).not.toContain(word);
+
+      const page1 = await request("GET", "/reports?limit=1", w.guardian);
+      const page2 = await request("GET", `/reports?limit=1&cursor=${encodeURIComponent(page1.body.meta!.nextCursor!)}`, w.guardian);
+      expect([...page1.body.data, ...page2.body.data].map((row: { id: string }) => row.id).sort()).toEqual([w.report.id, incident.id].sort());
+      expect(page2.body.meta!.nextCursor).toBeNull();
+    });
+
+    it("보완 요청 목록은 보호자에게 403이다", async () => {
+      const w = await world();
+      expect((await request("GET", "/reports?supplement=true", w.guardian)).status).toBe(403);
     });
   });
 });

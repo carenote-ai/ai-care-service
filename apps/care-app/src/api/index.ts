@@ -18,6 +18,7 @@ import type {
   RecipientActivity,
   RecipientAssignment,
   RecipientStaffDetail,
+  GuardianReportDetail,
   ReportEditRequest,
   ReportPreviewAudience,
   ReportListQueryInput,
@@ -170,6 +171,9 @@ export interface CareApi {
   cancelVisitLog(visitLogId: string): Promise<VisitLogCancellationResponse>;
   /** 보고서 목록 한 쪽(`SW-020`, 커서 방식) */
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
+  /** 보호자의 보고서 목록(`GD-030`)과 보기(`GD-031`) */
+  listGuardianReports(query?: ReportListQueryInput): Promise<reports.GuardianReportListPage>;
+  getGuardianReport(reportId: string): Promise<GuardianReportDetail>;
   /** 보고서 상세(`SW-030`) */
   getReport(reportId: string): Promise<ReportDetail>;
   /** 보고서 문장 고치기(`SW-030`·`SW-031`) */
@@ -241,6 +245,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),
+    listGuardianReports: (query) => reports.listGuardianReports(authed, query),
+    getGuardianReport: (reportId) => reports.getGuardianReport(authed, reportId),
     getReport: (reportId) => reports.getReport(authed, reportId),
     editReport: (reportId, body) => reports.editReport(authed, reportId, body),
     listReportRevisions: (reportId) => reports.listReportRevisions(authed, reportId),

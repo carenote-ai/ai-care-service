@@ -5,11 +5,12 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import { createReportDeliveriesService, type ReportDeliveryDeps } from "./deliveries.service.js";
+import { createGuardianReportsService } from "./guardian-reports.service.js";
 import { createReportsService, type ReportsDeps } from "./reports.service.js";
 
 // 보고서 검토·승인 API (명세 04 F-RPT-04·05, 06장 2, 이슈 #141). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
 // 수정·수정 내역·미리 보기·승인은 사회복지사만, 상세는 사회복지사·생활지원사·관리자, 목록은 사회복지사·관리자입니다. 관리자는 허용 목록 응답입니다.
-// 보호자 전달본 열람은 #145입니다.
+// 목록·상세의 보호자 토큰은 전달받은 보호자용 전달본만 받습니다(#145, `guardian-reports.service.ts`).
 
 export type ReportRoutesDeps = ReportsDeps & {
   jwtSecret: string;
@@ -19,12 +20,13 @@ export type ReportRoutesDeps = ReportsDeps & {
 
 const params = z.object({ reportId: Uuid });
 const SOCIAL_WORKER = ["SOCIAL_WORKER"] as const;
-const LIST_ROLES = ["SOCIAL_WORKER", "ADMIN", "CARE_WORKER"] as const;
+const LIST_ROLES = ["SOCIAL_WORKER", "ADMIN", "CARE_WORKER", "GUARDIAN"] as const;
 const SUPPLEMENT_ROLES = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
-const DETAIL_ROLES = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
+const DETAIL_ROLES = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN", "GUARDIAN"] as const;
 
 export function reportRoutes(deps: ReportRoutesDeps) {
   const service = createReportsService(deps);
+  const guardianService = createGuardianReportsService(deps);
   const guard = createAccessGuard(deps);
   const deliveries = deps.delivery ? createReportDeliveriesService({ ...deps, ...deps.delivery }) : null;
 
@@ -36,13 +38,18 @@ export function reportRoutes(deps: ReportRoutesDeps) {
       {
         schema: {
           tags: ["reports"],
-          summary: "보고서 목록(커서). 배정된 대상자(관리자는 기관)의 보고서. 이상 소견 건이 위, 그 안에서 최신순. 생성 중은 meta.generatingCount",
+          summary: "보고서 목록(커서). 배정된 대상자(관리자는 기관, 보호자는 전달받은 전달본)의 보고서. 이상 소견 건이 위, 그 안에서 최신순. 생성 중은 meta.generatingCount",
           querystring: ReportListQuery,
         },
         preHandler: guard({ roles: LIST_ROLES }),
       },
       async (request) => {
-        const { items, nextCursor, generatingCount } = await service.list(requireAuthUser(request), request.query, request.traceId);
+        const actor = requireAuthUser(request);
+        if (actor.role === "GUARDIAN") {
+          const page = await guardianService.list(actor, request.query, request.traceId);
+          return { data: page.items, meta: { nextCursor: page.nextCursor, traceId: request.traceId } };
+        }
+        const { items, nextCursor, generatingCount } = await service.list(actor, request.query, request.traceId);
         return { data: items, meta: { nextCursor, generatingCount, traceId: request.traceId } };
       },
     );
@@ -50,10 +57,14 @@ export function reportRoutes(deps: ReportRoutesDeps) {
     app.get(
       "/reports/:reportId",
       {
-        schema: { tags: ["reports"], summary: "보고서 상세(본문·근거). 배정된 담당자. 관리자는 민감 항목을 뺀 응답. 열람은 감사 로그에 남음", params },
+        schema: { tags: ["reports"], summary: "보고서 상세(본문·근거, 보호자는 전달본). 배정된 담당자. 관리자는 민감 항목을 뺀 응답. 열람은 감사 로그에 남음", params },
         preHandler: guard({ roles: DETAIL_ROLES }),
       },
-      async (request) => ok(request.traceId, await service.detail(requireAuthUser(request), request.params.reportId, request.traceId)),
+      async (request) => {
+        const actor = requireAuthUser(request);
+        const target = actor.role === "GUARDIAN" ? guardianService : service;
+        return ok(request.traceId, await target.detail(actor, request.params.reportId, request.traceId));
+      },
     );
 
     app.post(
