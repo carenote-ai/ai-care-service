@@ -18,6 +18,8 @@ export interface PushRegistrationOptions {
   platform: PushPlatform;
   /** 서버에 등록합니다. 실패하면 던져도 됩니다(이 함수가 삼킵니다). */
   registerToken: (body: PushTokenRegisterRequest) => Promise<unknown>;
+  /** "긴급" 채널이 켜져 있는지. 읽을 수 없으면 켜진 것으로 봅니다. */
+  isEmergencyChannelEnabled?: () => boolean;
 }
 
 /**
@@ -38,12 +40,11 @@ export async function startPushRegistration(options: PushRegistrationOptions): P
   if (permission.receive.startsWith("prompt")) permission = await plugin.requestPermissions();
   if (permission.receive !== "granted" || stopped) return stop;
 
-  // 중간발표 범위: "긴급" 채널이 꺼졌는지 따로 읽지 않고 알림 권한과 같은 값으로 보고합니다(채널 꺼짐 보고는 `PATCH`, 중간발표 뒤).
   const body = (fcmToken: string): PushTokenRegisterRequest => ({
     fcmToken,
     platform,
     isNotificationEnabled: true,
-    isEmergencyChannelEnabled: true,
+    isEmergencyChannelEnabled: options.isEmergencyChannelEnabled?.() ?? true,
   });
   handle = await plugin.addListener("registration", (token) => {
     if (stopped) return;

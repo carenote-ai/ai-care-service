@@ -80,6 +80,7 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 
 ## 푸시(FCM) 준비 (이슈 #97, #125)
 
+- **권한 설정(`CM-040`, #97)**: `CarePermissionsPlugin`이 알림·"긴급" 채널·절전 제외·방해 금지 예외 상태를 읽고 설정 화면을 엽니다. 방해 금지 예외와 절전 제외는 실기기에서 확인해야 합니다(제조사마다 화면이 다릅니다).
 - `@capacitor/push-notifications`를 더했습니다. 로그인한 담당자·보호자 폰이 알림 권한을 묻고 FCM 토큰을 `POST /push-tokens`로 등록합니다(PC 브라우저는 아무것도 하지 않음).
 - `app/build.gradle`은 `app/google-services.json`이 있을 때만 google-services 플러그인을 적용합니다. **파일이 없어도 빌드는 통과**하고, 이때는 FCM 토큰이 만들어지지 않아 등록되지 않습니다.
 - `google-services.json`은 인프라가 발급하고 사람이 `apps/care-app/android/app/`에 넣습니다. 저장소에 올리지 않고 값을 문서·PR·로그에 쓰지 않습니다. 서버(워커)의 서비스 계정 키와 같은 Firebase 프로젝트의 것이어야 합니다.

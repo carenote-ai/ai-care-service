@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { nativePlatform } from "../config/platform.js";
+import { createNativeDevicePermissions } from "../permissions/devicePermissions.js";
+import { usePermissions } from "../permissions/usePermissions.js";
 import { useServices, useSession } from "../session/SessionProvider.js";
 import { startPushRegistration, type PushPlugin, type PushPlatform } from "./pushRegistration.js";
 
@@ -16,7 +18,14 @@ export async function loadNativePlugin(): Promise<PushPlugin> {
   return {
     checkPermissions: () => plugin.checkPermissions(),
     requestPermissions: () => plugin.requestPermissions(),
-    register: () => plugin.register(),
+    // Firebase 설정 없이 만든 APK에서 `register()`를 부르면 네이티브에서 앱이 종료되어(JS에서 잡히지 않음) 먼저 확인합니다.
+    register: async () => {
+      const status = await createNativeDevicePermissions()
+        .status()
+        .catch(() => null);
+      if (status?.pushAvailable === false) return;
+      await plugin.register();
+    },
     addListener: (event, listener) => plugin.addListener(event, listener),
   };
 }
@@ -33,7 +42,9 @@ export interface PushRegistrarProps {
  * PC 브라우저에서는 아무것도 하지 않습니다. 승인 대기 계정도 등록합니다(승인 푸시용).
  */
 export function PushRegistrar({ loadPlugin = loadNativePlugin, platform }: PushRegistrarProps) {
-  const { api } = useServices();
+  const { api, permissions } = useServices();
+  // `CM-040`이나 휴대폰 설정에서 알림을 켜고 돌아오면 다시 등록합니다.
+  const notificationsEnabled = usePermissions().status?.notifications;
   const { status, me } = useSession();
   const resolved = platform === undefined ? nativePlatform() : platform;
   const role = me?.role ?? null;
@@ -46,7 +57,14 @@ export function PushRegistrar({ loadPlugin = loadNativePlugin, platform }: PushR
     (async () => {
       try {
         const plugin = await loadPlugin();
-        const stopper = await startPushRegistration({ plugin, platform: resolved, registerToken: (body) => api.registerPushToken(body) });
+        const stopper = await startPushRegistration({
+          plugin,
+          platform: resolved,
+          registerToken: (body) => api.registerPushToken(body),
+          isEmergencyChannelEnabled: () => permissions?.snapshot()?.emergencyChannel ?? true,
+        });
+        // 방금 권한 창에 답했을 수 있습니다. 창은 앱을 뒤로 보내지 않아 다시 읽어야 화면에 반영됩니다.
+        void permissions?.refresh();
         if (cancelled) stopper();
         else stop = stopper;
       } catch {
@@ -57,7 +75,7 @@ export function PushRegistrar({ loadPlugin = loadNativePlugin, platform }: PushR
       cancelled = true;
       stop?.();
     };
-  }, [eligible, resolved, api, loadPlugin]);
+  }, [eligible, resolved, api, permissions, notificationsEnabled, loadPlugin]);
 
   return null;
 }

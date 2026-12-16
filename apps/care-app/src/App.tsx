@@ -8,6 +8,7 @@ import { Login } from "./pages/CM-010_Login/index.js";
 import { StaffSignup } from "./pages/CM-020_StaffSignup/index.js";
 import { TermsPage } from "./pages/CM-022_Terms/index.js";
 import { PendingApproval } from "./pages/CM-030_PendingApproval/index.js";
+import { Permissions } from "./pages/CM-040_Permissions/index.js";
 import { MyInfo } from "./pages/CM-060_MyInfo/index.js";
 import { CareWorkerHome } from "./pages/CW-010_CareWorkerHome/index.js";
 import { PdfUpload } from "./pages/CW-030_PdfUpload/index.js";
@@ -26,7 +27,6 @@ import { ROUTES } from "./routes.js";
  */
 const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
-  { path: ROUTES.permissions, screenId: "CM-040", title: "권한 설정", frame: "standalone" }, // #97
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
   { path: ROUTES.visitLogs, screenId: "CW-040", title: "안부확인", frame: "menu" },
@@ -54,6 +54,8 @@ export function App() {
         <Route element={<EmergencyLayout />}>
           {/* CM-030 승인 대기·반려(#87). 승인 전 계정은 긴급 창이 연결하지 않습니다. */}
           <Route path={ROUTES.pendingApproval} element={<PendingApproval />} />
+          {/* CM-040 권한 설정(#97) */}
+          <Route path={ROUTES.permissions} element={<Permissions />} />
           <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
           <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
           <Route path={ROUTES.myInfo} element={<MyInfo />} />

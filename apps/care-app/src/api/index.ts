@@ -9,6 +9,7 @@ import type {
   IncidentOutcomeRequest,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
+  PushTokenUpdateRequest,
   ReapplicationRequest,
   RecipientAssignment,
   ReportListQueryInput,
@@ -139,6 +140,8 @@ export interface CareApi {
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
   /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
   registerPushToken(body: PushTokenRegisterRequest): Promise<PushTokenRegisterResponse>;
+  /** 알림 권한·"긴급" 채널 상태 보고(`PATCH /push-tokens/{pushTokenId}`). */
+  updatePushToken(pushTokenId: string, body: PushTokenUpdateRequest): Promise<void>;
 }
 
 /** `session`은 접근 토큰을 쥔 쪽입니다. 로그인·갱신은 토큰 없이, 나머지는 토큰을 싣고 부릅니다. */
@@ -180,5 +183,6 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getReport: (reportId) => reports.getReport(authed, reportId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
+    updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
   };
 }
