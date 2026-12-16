@@ -286,6 +286,9 @@ const REASON_TEXT: Record<string, string> = {
   // 119(모의) 접수
   TRANSPORT_ERROR: "신고 채널 호출 오류",
   RATE_LIMIT_EXCEEDS_WINDOW: "신고 채널 호출 한도에 걸려 기다릴 시간이 너무 김",
+  TIMEOUT: "신고 채널이 제한시간 안에 답하지 않음",
+  NETWORK: "신고 채널에 연결하지 못함(네트워크 오류)",
+  CALL_FAILED: "신고 채널 호출 실패(알 수 없는 사유)",
   // 감사 로그·설정
   AUDIT_SAVE_TIMEOUT: "감사 로그 저장 시간 초과",
   AUDIT_SAVE_FAILED: "감사 로그 저장 실패",
@@ -297,6 +300,9 @@ const REASON_TEXT: Record<string, string> = {
 function dynamicReasonText(reason: string): string | null {
   const events = /^SECURITY_EVENTS_(\d+)$/.exec(reason);
   if (events) return `최근 보안 이벤트 ${events[1]}건`;
+  // 모의 119 웹훅의 HTTP 응답 상태(`emergency-call/webhook.ts`)
+  const http = /^HTTP_(\d{3})$/.exec(reason);
+  if (http) return http[1] === "429" ? "신고 채널 호출 한도 초과(HTTP 429)" : `신고 채널이 오류로 답함(HTTP ${http[1]})`;
   const noHandler = /^NO_HANDLER_([A-Z_]+)$/.exec(reason);
   if (noHandler) return `'${PHASE_TEXT[noHandler[1]!] ?? noHandler[1]}' 처리기가 없음`;
   const notResumed = /^NOT_RESUMED_([A-Z_]+)$/.exec(reason);

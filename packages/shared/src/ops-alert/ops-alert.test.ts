@@ -152,6 +152,8 @@ describe("운영 알림 내용 형식", () => {
     expect(opsAlertReasonText("NO_HANDLER_RECHECK")).toBe("'재확인' 처리기가 없음");
     expect(opsAlertReasonText("NOT_RESUMED_CALL_HOLD")).toBe("'119 보류'에서 멈춘 사건을 이어 가지 않음");
     expect(opsAlertReasonText("NOT_RESUMED_LATE_DANGER_ALERTS")).toBe("'늦게 처리된 위험 지속 알림'에서 멈춘 사건을 이어 가지 않음");
+    expect(opsAlertReasonText("HTTP_404")).toBe("신고 채널이 오류로 답함(HTTP 404)");
+    expect(opsAlertReasonText("HTTP_429")).toBe("신고 채널 호출 한도 초과(HTTP 429)");
     expect(opsAlertReasonText("SOMETHING_NEW")).toBeNull();
   });
 
@@ -168,6 +170,8 @@ describe("운영 알림 내용 형식", () => {
       ...["NO_CHAIN_EFFECT", "TIMER_RERUN", "TIMER_RETRY_FAILED", "UNKNOWN_MESSAGE", "CALL_FUNCTION_OFF", "PROCESSING_FAILED"],
       ...["DAILY_CAP", "MISMATCH", "DISPATCH_NO_REPLY", "CALL_HOLD_UNREACHED", "SYSTEM_CALL_CAP", "SCORE_BELOW_HIGH_THRESHOLD", "TYPE_NOT_AUTO_CALL"],
       ...["SCORE_MISMATCH", "APP_VERSION_BELOW_MIN", "RECIPIENT_NOT_ACTIVE", "VALIDATION_FAILED", "EVENT_TOO_OLD", "OFFLINE_ESCALATED", "OFFLINE_REPEAT"],
+      // 모의 119 접수 실패(`emergency-call/webhook.ts`·`report.ts`의 `safeReason`)
+      ...["TIMEOUT", "NETWORK", "CALL_FAILED", "HTTP_404", "HTTP_429", "HTTP_500"],
       ...["TRANSPORT_ERROR", "RATE_LIMIT_EXCEEDS_WINDOW", "AUDIT_SAVE_TIMEOUT", "AUDIT_SAVE_FAILED", CONFIG_INVALID_REASON, "FIELD_KMS_PROBE_FAILED"],
     ];
     expect(used.filter((code) => opsAlertReasonText(code) === null)).toEqual([]);
