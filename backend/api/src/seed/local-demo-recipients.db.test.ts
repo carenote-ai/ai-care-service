@@ -66,6 +66,8 @@ describe.skipIf(!TEST_DB_URL)("로컬 시연용 가상 대상자 (#469)", () => 
     url.pathname = `/${dbName}`;
     dbUrl = url.toString();
     pool = new pg.Pool({ connectionString: dbUrl });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     seed();

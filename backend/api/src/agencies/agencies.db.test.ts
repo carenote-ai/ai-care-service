@@ -33,6 +33,8 @@ describe.skipIf(!TEST_DB_URL)("기관 등록·수정 (#173)", () => {
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     const logger = createLogger({ service: "test", level: "error", write: () => undefined });
