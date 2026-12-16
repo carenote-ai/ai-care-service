@@ -73,6 +73,7 @@ override_data {
         "external-secrets"   = "arn:aws:iam::123456789012:role/test-external-secrets"
         "observability-obs"  = "arn:aws:iam::123456789012:role/test-observability-obs"
         "grafana"            = "arn:aws:iam::123456789012:role/test-grafana"
+        "mlflow"             = "arn:aws:iam::123456789012:role/test-mlflow"
         "external-dns"       = "arn:aws:iam::123456789012:role/test-external-dns"
         "lb-controller"      = "arn:aws:iam::123456789012:role/test-lb-controller"
         "ebs-csi-controller" = "arn:aws:iam::123456789012:role/test-ebs-csi-controller"

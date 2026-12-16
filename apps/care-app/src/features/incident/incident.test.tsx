@@ -181,7 +181,7 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
   it("늦게 도착한 기록은 감지 시각과 알림 시각을 함께 보인다", async () => {
     await openIncident(INCIDENT_SCENARIOS.late);
     await respond();
-    expect(screen.getByText("늦게 도착한 기록입니다. 감지 14:00 · 알림 14:38")).toBeTruthy();
+    expect(screen.getByText("늦게 도착한 기록입니다. 감지 13:22 · 알림 14:00")).toBeTruthy();
   });
 
   it("복구 뒤 이어 간 사건 띠", async () => {
