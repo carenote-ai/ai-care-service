@@ -7,13 +7,15 @@
 // - `onlineDeviceCount`(켜져 있는 감지 폰 수. F-RCP-02 3번 경고용), `isAlertReachable`("수신 가능", F-RCP-03 5번).
 // - 응답을 역할별로 나눈 `RecipientListItem`(목록)·`RecipientDetail`(담당자·관리자)·`RecipientAdminDetail`(관리자). 필드는 허용 목록으로 고릅니다.
 //
-// 보호자 범위 목록 항목 `GuardianRecipientListItem`은 #146(보호자 홈 `GD-010`)이 더했습니다. 보호자의 상세 응답은 #120에 남깁니다.
-// 넣지 않은 것: 보호자 상세 응답(`GET /recipients/{recipientId}`, F-RCP-05), `view=dashboard`(8-4, `DashboardItem`),
-// `view=offline-cache`(#123), 활동 요약(`/activity`), 대상자 폰 등록 코드(F-AUTH-11), 보호자 초대·연결(F-RCP-04, `guardians/index.ts`).
+// 상세 `GET /recipients/{recipientId}`는 역할마다 형식이 다릅니다(F-RCP-05, 이슈 #120):
+// 담당자 `RecipientStaffDetail`, 관리자 `RecipientAdminDetail`, 보호자 `GuardianRecipientListItem`(목록 한 항목과 같음).
+// 넣지 않은 것: `view=dashboard`(8-4, `DashboardItem`), `view=offline-cache`(#123),
+// 대상자 폰 등록 코드(F-AUTH-11), 보호자 초대·연결(F-RCP-04, `guardians/index.ts`).
 // 대리 동의와 서비스를 끝낸 대상자의 자료 보관은 정하지 않았습니다(부록 B 69번). 동의일 입력만 받습니다.
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, TimeOfDay, Uuid } from "../common.js";
-import { BenefitType, CareGroup, IncidentType, RecipientStatus, Role } from "../enums/index.js";
+import { DashboardLevel } from "../data/monitoring.js";
+import { BenefitType, CareGroup, CameraLocation, IncidentType, RecipientStatus, Role } from "../enums/index.js";
 
 // ── 입력 항목 (F-RCP-02 표) ──
 
@@ -158,8 +160,7 @@ export const GuardianRecipientListItem = z.strictObject({
 export type GuardianRecipientListItem = z.infer<typeof GuardianRecipientListItem>;
 
 /**
- * 상세 `GET /recipients/{recipientId}` (배정된 담당자·관리자). 전화번호는 배정된 담당자에게도 평소에 보여 줍니다(01장 3).
- * 상세 주소·비상연락망·생활환경·기저질환은 싣지 않습니다. 담당자 화면의 상세 주소는 사건 대응 화면(#130)에서만 줍니다.
+ * 관리자 상세의 바탕(`RecipientAdminDetail`이 더해 씁니다). 담당자에게는 주지 않습니다(`RecipientStaffDetail`).
  * `onlineDeviceCount`는 켜져 있는(온라인) 감지 폰 수입니다. 화면이 `ACTIVE`가 아닌 상태로 바꿀 때 경고하는 데 씁니다(F-RCP-02 3번).
  */
 export const RecipientDetail = RecipientListItem.extend({
@@ -189,6 +190,66 @@ export const RecipientAdminDetail = RecipientDetail.extend({
   healthNotes: z.string().nullable(),
 });
 export type RecipientAdminDetail = z.infer<typeof RecipientAdminDetail>;
+
+/**
+ * 담당자(생활지원사·사회복지사) 상세 `GET /recipients/{recipientId}` (`ST-040` 개요, F-RCP-05 3번, 이슈 #120). 배정된 대상자만입니다.
+ * 필드는 아래 허용 목록뿐입니다. 생년월일·주소·수급여부·기저질환·비상연락망·생활환경은 싣지 않습니다.
+ * - `age`: 만 나이(한국 날짜 기준).
+ * - `level`: `ST-040`의 "현재 상태 색". 대시보드(8-4)와 같은 규칙입니다. `[제안]`
+ * - `assignees`: 담당자(1차·2차, 생활지원사, 사회복지사). 담당자의 전화번호는 싣지 않습니다(01장 3).
+ */
+export const RecipientStaffDetail = z.strictObject({
+  id: Uuid,
+  recipientCode: z.string(),
+  name: z.string(),
+  age: z.number().int().nonnegative(),
+  gender: z.string(),
+  careGroup: CareGroup,
+  status: RecipientStatus,
+  level: DashboardLevel,
+  phone: z.string().nullable(),
+  assignees: z.array(z.strictObject({ userId: Uuid, name: z.string(), role: Role, alertPriority: z.union([z.literal(1), z.literal(2)]).nullable() })),
+});
+export type RecipientStaffDetail = z.infer<typeof RecipientStaffDetail>;
+
+/** `GET /recipients/{recipientId}/activity` 쿼리. `date`는 한국 날짜이고 없으면 오늘입니다(G-99, 부록 B 229번). */
+export const RecipientActivityQuery = z.object({ date: DateOnly.optional() });
+export type RecipientActivityQuery = z.output<typeof RecipientActivityQuery>;
+
+/**
+ * 날짜별 활동 요약 (배정된 담당자, `ST-040` 개요·활동 탭, 이슈 #120). 필드 이름은 명세에 없어 `[제안]`입니다.
+ * 같은 1분을 여러 카메라가 봤으면 한 대만 셉니다(F-DET-06 3번).
+ * - `cameras`: 그날 사람이 보인 카메라. 활동 시간이 긴 순서입니다.
+ * - `hourly`: 0~23시 24칸. `activityIndex`는 그 시간 1분 값의 평균(0~1)이고 자료가 없으면 `null`입니다.
+ *   `isDisconnected`는 이미 지난 시간인데 어느 기기의 자료도 없는 칸입니다(화면은 회색).
+ */
+export const RecipientActivity = z.strictObject({
+  date: DateOnly,
+  postureMinutes: z.strictObject({
+    standing: z.number().int().nonnegative(),
+    sitting: z.number().int().nonnegative(),
+    lying: z.number().int().nonnegative(),
+    absent: z.number().int().nonnegative(),
+  }),
+  cameras: z.array(
+    z.strictObject({
+      deviceId: Uuid,
+      location: CameraLocation,
+      label: z.string(),
+      activeMinutes: z.number().int().nonnegative(),
+    }),
+  ),
+  hourly: z
+    .array(
+      z.strictObject({
+        hour: z.number().int().min(0).max(23),
+        activityIndex: z.number().min(0).max(1).nullable(),
+        isDisconnected: z.boolean(),
+      }),
+    )
+    .length(24),
+});
+export type RecipientActivity = z.infer<typeof RecipientActivity>;
 
 /** 409 `RECIPIENT_HAS_ACTIVE_INCIDENT`의 `details`. 화면이 "감지 폰이 켜져 있습니다" 경고를 띄우는 데 씁니다(F-RCP-02 3번). */
 export const RecipientHasActiveIncidentDetails = z.object({
