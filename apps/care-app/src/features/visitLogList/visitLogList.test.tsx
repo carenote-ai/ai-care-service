@@ -19,7 +19,7 @@ const go = (path: string) => act(() => router.navigate!(path));
 /** 줄(기록 하나로 가는 링크)들 */
 const rows = () => screen.queryAllByRole("link").filter((link) => /^\/visit-logs\/[^/]+$/.test(link.getAttribute("href") ?? ""));
 const chipButton = (index: number) => within(screen.getByRole("group", { name: "거르기" })).getAllByRole("button")[index]!;
-const FILTER = { 상태: 0, "입력 경로": 1, 기간: 2, 대상자: 3 } as const;
+const FILTER = { 대상자: 0, 기간: 1, "입력 경로": 2, 상태: 3 } as const;
 const choose = (group: keyof typeof FILTER, name: string) => {
   fireEvent.click(chipButton(FILTER[group]));
   fireEvent.click(within(screen.getByRole("menu", { name: group })).getByRole("menuitemradio", { name }));
@@ -46,7 +46,8 @@ describe("CW-040 안부확인 목록", () => {
     await openList();
     await waitFor(() => expect(rows()).toHaveLength(3));
     expect(screen.queryByRole("heading", { name: /^확인 필요/ })).toBeNull();
-    expect(screen.getByRole("heading", { name: "기록" })).toBeTruthy();
+    // 날짜별 묶음
+    expect(screen.getAllByRole("list", { name: /^안부확인 기록 / }).length).toBeGreaterThan(0);
   });
 
   it("확인 전 기록과 읽는 중·추출 실패 문서가 위쪽 '확인 필요'에 모인다", async () => {
@@ -60,14 +61,30 @@ describe("CW-040 안부확인 목록", () => {
     const heading = await screen.findByRole("heading", { name: /^확인 필요/ });
     const attention = within(screen.getByRole("list", { name: "확인 필요" }));
     expect(attention.getAllByRole("listitem")).toHaveLength(3);
-    expect(attention.getByText("추출 실패")).toBeTruthy();
-    expect(attention.getByText("읽는 중")).toBeTruthy();
+    expect(attention.getByText("자동 추출에 실패했습니다")).toBeTruthy();
+    expect(attention.getByText("직접 입력")).toBeTruthy();
+    expect(attention.getByText("내용을 읽는 중입니다")).toBeTruthy();
+    expect(attention.getByText("추출 결과 확인")).toBeTruthy();
     expect(attention.getByText("글자를 읽지 못했습니다.")).toBeTruthy();
     // "확인 필요"가 "기록"보다 위에 있다
-    const records = screen.getByRole("heading", { name: "기록" });
+    const records = screen.getAllByRole("list", { name: /^안부확인 기록 / })[0]!;
     expect(heading.compareDocumentPosition(records) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // 문서 줄은 누를 곳이 없고, 기록 줄만 링크다
-    expect(within(screen.getByRole("list", { name: "확인 필요" })).getAllByRole("link")).toHaveLength(1);
+    // 문서 줄은 CW-031로, 문서 번호가 없는 확인 전 기록은 ST-050으로 간다
+    const hrefs = attention.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs).toContain("/cw/extractions/50000000-0000-4000-8000-000000000001");
+    expect(hrefs).toContain("/cw/extractions/50000000-0000-4000-8000-000000000002");
+    expect(hrefs).toHaveLength(3);
+  });
+
+  it("남이 쓴 확인 전 PDF 기록은 CW-031이 아니라 ST-050으로 간다", async () => {
+    await openList((harness) => {
+      const other = harness.server.visitLogs.records.find((r) => r.id === harness.server.visitLogs.seeded.crisisPhone)!.careWorkerId;
+      const id = harness.server.visitLogs.add({ recipientId: R1, careWorkerId: other, status: "DRAFT", source: "PDF", fields: { visitDate: "2026-11-01", serviceType: "VISIT" } });
+      harness.server.visitLogs.records.find((r) => r.id === id)!.documentId = "50000000-0000-4000-8000-000000000009";
+    });
+    const attention = within(await screen.findByRole("list", { name: "확인 필요" }));
+    expect(attention.getByRole("link").getAttribute("href")).toMatch(/^\/visit-logs\//);
+    expect(attention.getByText("보기")).toBeTruthy();
   });
 
   it("취소한 기록은 기본 목록에 없고 상태에서 '취소됨'을 고르면 나온다", async () => {
@@ -102,7 +119,7 @@ describe("CW-040 안부확인 목록", () => {
     await openList();
     await waitFor(() => expect(rows()).toHaveLength(3));
     choose("상태", "확인 전");
-    expect(await screen.findByText("조건에 맞는 기록이 없습니다.")).toBeTruthy();
+    expect(await screen.findByText("조건에 맞는 기록이 없습니다")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "거르기 지우기" }));
     await waitFor(() => expect(rows()).toHaveLength(3));
   });
@@ -136,10 +153,25 @@ describe("CW-040 안부확인 목록", () => {
     expect(screen.queryByRole("button", { name: "취소" })).toBeNull();
   });
 
-  it("사회복지사도 목록을 보지만 새 기록 입력 버튼은 없다", async () => {
-    const harness = await openList(() => {}, "TEST-W01");
-    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  it("목록에는 입력을 시작하는 버튼이 없다", async () => {
+    await openList();
+    await waitFor(() => expect(rows()).toHaveLength(3));
     expect(screen.queryByRole("button", { name: "새 기록 입력" })).toBeNull();
-    expect(harness.server.requests.some((r) => r.path.startsWith("/visit-logs"))).toBe(true);
+  });
+
+  it("평소와 다른 요약 값만 진하게, 알림 대상 값은 빨강으로 보인다", async () => {
+    await openList((harness) => {
+      harness.server.visitLogs.add({
+        recipientId: R1,
+        careWorkerId: owner(harness, "TEST-S01"),
+        fields: { visitDate: "2026-11-04", serviceType: "VISIT", startTime: "10:05", endTime: "10:35", health: "ABNORMAL", mealStatus: "SKIPPED", medication: "TAKEN" },
+      });
+    });
+    const day = within(await screen.findByRole("list", { name: "안부확인 기록 11월 4일" }));
+    expect(day.getByText(/10:05~10:35 · 30분/)).toBeTruthy();
+    expect(day.getByText("이상").className).toBe("alert");
+    expect(day.getByText("거름").tagName).toBe("B");
+    expect(day.getByText("거름").className).toBe("");
+    expect(day.queryByText("복용", { selector: "b" })).toBeNull();
   });
 });

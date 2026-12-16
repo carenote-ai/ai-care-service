@@ -40,6 +40,8 @@ type Fields = VisitLogDetail["fields"];
 
 export interface MockVisitLog {
   id: string;
+  /** PDF에서 읽은 기록이면 그 문서. 없으면 `null`로 내줍니다. */
+  documentId?: string;
   recipientId: string;
   careWorkerId: string;
   status: VisitLogStatus;
@@ -382,7 +384,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
           recipient: { id: l.recipientId, name: deps.recipientNameOf(l.recipientId) },
           status: l.status,
           source: l.source,
-          documentId: null,
+          documentId: l.documentId ?? null,
           visitDate: l.fields.visitDate ?? "1970-01-01",
           startTime: l.fields.startTime,
           endTime: l.fields.endTime,
