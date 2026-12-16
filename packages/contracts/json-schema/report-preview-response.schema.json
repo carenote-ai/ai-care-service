@@ -1,0 +1,64 @@
+{
+  "$id": "ai-care/contracts/report-preview-response.schema.json",
+  "title": "report-preview-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "audience": {
+      "type": "string",
+      "enum": [
+        "AGENCY",
+        "GUARDIAN"
+      ]
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "DAILY",
+        "INCIDENT"
+      ]
+    },
+    "copy": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "omitted": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "recipients": {
+      "type": "object",
+      "properties": {
+        "agencyEmail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "guardianCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "agencyEmail",
+        "guardianCount"
+      ],
+      "additionalProperties": {}
+    }
+  },
+  "required": [
+    "audience",
+    "type",
+    "copy",
+    "omitted",
+    "recipients"
+  ],
+  "additionalProperties": {}
+}

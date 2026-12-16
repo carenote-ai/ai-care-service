@@ -60,7 +60,19 @@ import {
   NotificationEventResponse,
 } from "./notifications/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
-import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
+import {
+  AdminReportDetail,
+  ReportApprovalResponse,
+  ReportBulkApprovalRequest,
+  ReportBulkApprovalResponse,
+  ReportDetail,
+  ReportEditRequest,
+  ReportListItem,
+  ReportListQuery,
+  ReportPreviewQuery,
+  ReportPreviewResponse,
+  ReportRevisionsResponse,
+} from "./reports/index.js";
 import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
 import {
   DetectionSettingsResponse,
@@ -188,6 +200,13 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
   "report-approval-response": ReportApprovalResponse,
+  "report-edit-request": ReportEditRequest,
+  "report-revisions-response": ReportRevisionsResponse,
+  "report-preview-query": ReportPreviewQuery,
+  "report-preview-response": ReportPreviewResponse,
+  "report-bulk-approval-request": ReportBulkApprovalRequest,
+  "report-bulk-approval-response": ReportBulkApprovalResponse,
+  "admin-report-detail": AdminReportDetail,
   "audit-log-list-query": AuditLogListQuery,
   "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,
