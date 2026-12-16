@@ -1,3 +1,4 @@
+import type { DuplicateResolution } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
@@ -13,7 +14,9 @@ import type {
   PushTokenRegisterResponse,
   PushTokenUpdateRequest,
   ReapplicationRequest,
+  RecipientActivity,
   RecipientAssignment,
+  RecipientStaffDetail,
   ReportListQueryInput,
   SignupResponse,
   StaffSignupRequest,
@@ -128,12 +131,16 @@ export interface CareApi {
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
   /** 대상자의 배정 목록(결과 분류 칩을 누를 수 있는 1·2차인지 보는 데 씀) */
   listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
+  /** 담당자용 대상자 상세(`ST-040`) */
+  getRecipientDetail(recipientId: string): Promise<RecipientStaffDetail>;
+  /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
+  getRecipientActivity(recipientId: string, date?: string): Promise<RecipientActivity>;
   /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
   getDocument(documentId: string): Promise<DocumentDetailResponse>;
   /** 추출 결과 확인 완료(`CW-031`) */
-  confirmVisitLog(visitLogId: string): Promise<VisitLogConfirmationResponse>;
+  confirmVisitLog(visitLogId: string, duplicateResolution?: DuplicateResolution | null): Promise<VisitLogConfirmationResponse>;
   /** 안부확인 입력 항목 정의(`CW-020`이 폼을 그림) */
   getVisitLogSchema(): Promise<VisitLogSchemaResponse>;
   /** 안부확인 저장(`CW-020`). 중복이면 409 `VISIT_LOG_DUPLICATE`가 `ApiError`로 던져지고, `CW-021`에서 고른 값으로 다시 부릅니다. */
@@ -188,9 +195,11 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
+    getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
+    getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
-    confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),
+    confirmVisitLog: (visitLogId, duplicateResolution) => documents.confirmVisitLog(authed, visitLogId, duplicateResolution),
     getVisitLogSchema: () => visitLogs.getVisitLogSchema(authed),
     createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
     getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),

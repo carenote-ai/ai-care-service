@@ -23,11 +23,12 @@ describe("감지 앱과 서버의 점수가 같다 (견본 공유)", () => {
 });
 
 describe("감지 앱이 합성 좌표로 만든 낙상 이벤트", () => {
-  const { clip_before_sec, payload: raw } = read("fall-detected-payload.json") as { clip_before_sec: number; payload: unknown };
+  // 견본은 감지 앱 시험이 클립 뒤 길이 0(`clipAfterSec` 기본값)으로 만듭니다(#785).
+  const { clip_before_sec, clip_after_sec = 0, payload: raw } = read("fall-detected-payload.json") as { clip_before_sec: number; clip_after_sec?: number; payload: unknown };
 
   it("계약 형식과 맞고, 다시 계산한 점수가 앱의 점수와 같고, 좌표 정합성에 문제가 없다", () => {
     const payload = FallDetectedPayload.parse(raw);
     expect(recomputeFallScore(payload.features, payload.score, fall)).toBe(payload.score);
-    expect(checkClip(payload.clip, { ...fall, clip_before_sec })).toEqual([]);
+    expect(checkClip(payload.clip, { ...fall, clip_before_sec, clip_after_sec })).toEqual([]);
   });
 });

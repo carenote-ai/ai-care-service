@@ -1,4 +1,4 @@
-import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationResponse } from "@ai-care/contracts";
+import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationResponse, type DuplicateResolution } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 function parse<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, data: unknown): T {
@@ -20,7 +20,11 @@ export async function getDocument(http: Http, documentId: string): Promise<Docum
   return parse(DocumentDetailResponse, await http.request<unknown>("GET", `/documents/${encodeURIComponent(documentId)}`));
 }
 
-/** 추출 결과 확인 완료(`POST /visit-logs/{visitLogId}/confirmation`). 필수 항목이 비면 400이 `ApiError`로 던져집니다. */
-export async function confirmVisitLog(http: Http, visitLogId: string): Promise<VisitLogConfirmationResponse> {
-  return parse(VisitLogConfirmationResponse, await http.request<unknown>("POST", `/visit-logs/${encodeURIComponent(visitLogId)}/confirmation`));
+/**
+ * 추출 결과 확인 완료(`POST /visit-logs/{visitLogId}/confirmation`). 필수 항목이 비면 400, 같은 날짜 확정 기록이 있으면 409 `VISIT_LOG_DUPLICATE`가
+ * `ApiError`로 던져집니다. 409를 받은 뒤에는 고른 `duplicateResolution`을 담아 다시 부릅니다.
+ */
+export async function confirmVisitLog(http: Http, visitLogId: string, duplicateResolution: DuplicateResolution | null = null): Promise<VisitLogConfirmationResponse> {
+  const options = duplicateResolution === null ? undefined : { body: { duplicateResolution } };
+  return parse(VisitLogConfirmationResponse, await http.request<unknown>("POST", `/visit-logs/${encodeURIComponent(visitLogId)}/confirmation`, options));
 }

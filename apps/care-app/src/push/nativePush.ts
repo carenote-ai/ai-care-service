@@ -14,12 +14,18 @@ export interface NativePushEvents {
   ): Promise<{ remove(): Promise<void> }>;
 }
 
-/** 알림 데이터에서 알림 ID·사건 ID를 읽습니다. UUID가 아니면 null입니다. */
+/** 알림 데이터에서 갈 곳을 정하는 ID를 읽습니다. UUID가 아니면 null입니다. */
 function readTap(data: unknown): NotificationTap | null {
-  const value = data as { notificationId?: unknown; incidentId?: unknown } | null | undefined;
+  const value = data as { notificationId?: unknown; incidentId?: unknown; type?: unknown; visitLogId?: unknown } | null | undefined;
   const notificationId = Uuid.safeParse(value?.notificationId);
+  if (!notificationId.success) return null;
+  if (value?.type === "DOCUMENT_EXTRACTED") {
+    const visitLogId = Uuid.safeParse(value.visitLogId);
+    if (!visitLogId.success && value.visitLogId !== undefined) return null;
+    return { notificationId: notificationId.data, type: "DOCUMENT_EXTRACTED", visitLogId: visitLogId.success ? visitLogId.data : null };
+  }
   const incidentId = Uuid.safeParse(value?.incidentId);
-  return notificationId.success && incidentId.success ? { notificationId: notificationId.data, incidentId: incidentId.data } : null;
+  return incidentId.success ? { notificationId: notificationId.data, incidentId: incidentId.data } : null;
 }
 
 /** 비동기로 등록되는 듣기를, 등록이 끝나기 전에 풀어도 새지 않게 감쌉니다. */

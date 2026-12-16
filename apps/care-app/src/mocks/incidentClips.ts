@@ -1,4 +1,4 @@
-// mock 사건의 직전 10초 좌표(가상 값). 서 있다가 넘어져 눕는 움직임을 만듭니다. 서버(#130)가 붙으면 `src/mocks/`와 함께 지웁니다.
+// mock 사건의 낙상 전후 10초 좌표(가상 값). 서 있다가 5초쯤 넘어져 눕는 움직임을 만듭니다(넘어진 때 앞 5초 + 뒤 5초, #785). 서버(#130)가 붙으면 `src/mocks/`와 함께 지웁니다.
 import type { IncidentClipsResponse } from "@ai-care/contracts";
 
 const FPS = 10;
@@ -25,7 +25,7 @@ function pose(progress: number): Array<[number, number, number]> {
 
 export function mockClips(cameras: ReadonlyArray<{ deviceId: string; label: string }>, startAt: string): IncidentClipsResponse["clips"] {
   const frames = Array.from({ length: 10 * FPS }, (_, i) => {
-    const progress = Math.min(1, Math.max(0, (i / FPS - 6) / 1.5));
+    const progress = Math.min(1, Math.max(0, (i / FPS - 4) / 1.5));
     return { t: (i * 1000) / FPS, posture: progress < 0.5 ? ("STANDING" as const) : ("LYING" as const), lm: pose(progress) };
   });
   return cameras.map((camera, index) => ({ deviceId: camera.deviceId, label: camera.label, isDetected: index === 0, fps: FPS, startAt, frames }));

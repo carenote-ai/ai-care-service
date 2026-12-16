@@ -14,6 +14,8 @@ async function openUpload() {
   await screen.findByRole("heading", { name: "홈" });
   act(() => router.navigate!("/cw/pdf"));
   await screen.findByRole("heading", { name: "PDF 업로드" });
+  // 대상자 목록을 받은 뒤에야 파일 칸이 그려집니다.
+  await screen.findByLabelText("PDF 파일");
   return view;
 }
 
@@ -114,7 +116,7 @@ describe("CW-031 추출 결과 확인", () => {
     expect(screen.getByText("근거: 대충 드신 듯 / 언제 드셨는지는 알 수 없음")).toBeTruthy();
     // 누락은 빨강, 확인 필요는 주황 표시입니다.
     expect(screen.getByText("확인 필요").className).toBe("cn-q-flag unsure");
-    const button = screen.getByRole("button", { name: "확인 완료" }) as HTMLButtonElement;
+    const button = (await screen.findByRole("button", { name: "확인 완료" })) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
     expect(view.harness.server.documents.confirmed).toHaveLength(0);
@@ -135,18 +137,99 @@ describe("CW-031 추출 결과 확인", () => {
     const view = await openReview("D01.pdf");
     expect(screen.queryByText("문서의 대상자 번호가 선택한 대상자와 다릅니다.")).toBeNull();
     expect(await screen.findByText("누락 0개, 확인 필요 0개")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "확인 완료" }));
+    fireEvent.click(await screen.findByRole("button", { name: "확인 완료" }));
     expect(await screen.findByText("확정했습니다.")).toBeTruthy();
     expect(view.harness.server.documents.confirmed).toHaveLength(1);
   });
 
   it("'추출 결과 버리기'는 확인 창을 거쳐 확인 전 기록을 취소하고 PDF 업로드로 돌아간다([제안])", async () => {
     const view = await openReview("D01.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "추출 결과 버리기" }));
+    fireEvent.click(await screen.findByRole("button", { name: "추출 결과 버리기" }));
     const dialog = await screen.findByRole("dialog", { name: "추출 결과를 버릴까요?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "버리기" }));
     expect(await screen.findByRole("heading", { name: "PDF 업로드" })).toBeTruthy();
     expect(view.harness.server.documents.discarded).toHaveLength(1);
     expect(view.harness.server.documents.confirmed).toHaveLength(0);
+  });
+
+  it("`CW-020`과 같은 폼에 추출값이 채워져 있고, 누락은 빨강·확인 필요는 주황 칸이다", async () => {
+    await openReview("partial.pdf");
+    expect((await screen.findByLabelText("시작 시각")) as HTMLInputElement).toHaveProperty("value", "10:05");
+    expect((screen.getByLabelText("메모") as HTMLTextAreaElement).value).toContain("약통");
+    expect(document.querySelector('[data-field="startTime"]')!.className).toBe("cn-q review miss");
+    expect(document.querySelector('[data-field="health"]')!.className).toBe("cn-q review miss");
+    expect(document.querySelector('[data-field="mealStatus"]')!.className).toBe("cn-q review unsure");
+  });
+
+  it("누락 항목을 채우면 확인 완료를 누를 수 있고, 고친 값을 저장한 뒤 확정한다", async () => {
+    const view = await openReview("partial.pdf");
+    fireEvent.change(await screen.findByLabelText("종료 시각"), { target: { value: "10:45" } });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "건강 컨디션" })).getByRole("radio", { name: "양호" }));
+    const button = screen.getByRole("button", { name: "확인 완료" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(await screen.findByText("확정했습니다.")).toBeTruthy();
+    const paths = view.harness.server.requests.map((r) => `${r.method} ${r.path}`);
+    const patch = paths.findIndex((p) => p.startsWith("PATCH /visit-logs/"));
+    const confirm = paths.findIndex((p) => p.startsWith("POST /visit-logs/") && p.endsWith("/confirmation"));
+    expect(patch).toBeGreaterThanOrEqual(0);
+    expect(confirm).toBeGreaterThan(patch);
+    const saved = view.harness.server.visitLogs.records.find((r) => r.id === view.harness.server.documents.confirmed[0])!;
+    expect(saved.fields).toMatchObject({ endTime: "10:45", health: "GOOD" });
+  });
+
+  it("같은 날짜의 확정 기록이 있으면 `CW-021`이 열리고 고른 값으로 확정한다", async () => {
+    const view = await openReview("D01.pdf");
+    const draft = view.harness.server.visitLogs.records.find((r) => r.status === "DRAFT")!;
+    const existingId = view.harness.server.visitLogs.add({ recipientId: draft.recipientId, careWorkerId: draft.careWorkerId, fields: { ...draft.fields } });
+    fireEvent.click(await screen.findByRole("button", { name: "확인 완료" }));
+    const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
+    expect(view.harness.server.documents.confirmed).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "새 기록으로 교체" }));
+    expect(await screen.findByText(/새 기록으로 교체했습니다/)).toBeTruthy();
+    expect(view.harness.server.visitLogs.records.find((r) => r.id === existingId)!.status).toBe("SUPERSEDED");
+  });
+
+  it("추출 실패면 원문 텍스트와 빈 폼이 보인다", async () => {
+    const view = await openUpload();
+    await upload("fail.pdf");
+    fireEvent.click(await screen.findByRole("button", { name: "다시 확인" }));
+    await screen.findByText("자동 추출에 실패했습니다");
+    const documentId = view.harness.server.requests.map((r) => /^\/documents\/([^/]+)$/.exec(r.path)?.[1]).find(Boolean)!;
+    act(() => router.navigate!(`/cw/extractions/${documentId}`));
+    expect(await screen.findByText("자동 추출에 실패했습니다. 직접 입력해 주세요")).toBeTruthy();
+    expect(screen.getByText(/대상자 번호: TEST-S01/)).toBeTruthy();
+    expect(await screen.findByRole("radiogroup", { name: "제공 형태" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "저장" })).toBeTruthy();
+  });
+
+  it("확인 전 기록의 기록 보기 주소(목록·알림에서 옴)는 `CW-031`로 넘어간다", async () => {
+    const view = await openReview("D01.pdf");
+    await screen.findByRole("button", { name: "확인 완료" });
+    const draft = view.harness.server.visitLogs.records.find((r) => r.status === "DRAFT")!;
+    act(() => router.navigate!("/cw"));
+    await screen.findByRole("heading", { name: "홈" });
+    act(() => router.navigate!(`/visit-logs/${draft.id}`));
+    expect(await screen.findByRole("heading", { name: "추출 결과 확인" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "확인 완료" })).toBeTruthy();
+  });
+
+  it("전화 미수신 기록은 원문에 없던 건강·식사·복약·정서가 비어 있어도 확인 완료할 수 있다", async () => {
+    const view = await openReview("missed.pdf");
+    const button = (await screen.findByRole("button", { name: "확인 완료" })) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(screen.queryByText("원문에 없음")).toBeNull();
+    expect(screen.getByText("누락 0개, 확인 필요 0개")).toBeTruthy();
+    fireEvent.click(button);
+    expect(await screen.findByText("확정했습니다.")).toBeTruthy();
+    // 고친 값이 없으면 저장(PATCH) 없이 확정만 합니다.
+    expect(view.harness.server.requests.filter((r) => r.method === "PATCH")).toHaveLength(0);
+  });
+
+  it("원문에 있던 값을 지운 칸은 '원문에 없음'이 아니라 '비어 있음'으로 표시한다", async () => {
+    await openReview("D01.pdf");
+    fireEvent.change(await screen.findByLabelText("종료 시각"), { target: { value: "" } });
+    expect(within(document.querySelector('[data-field="startTime"]') as HTMLElement).getByText("비어 있음")).toBeTruthy();
+    expect(screen.queryByText("원문에 없음")).toBeNull();
   });
 });

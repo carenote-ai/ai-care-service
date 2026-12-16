@@ -96,6 +96,17 @@
   outline-offset: 0.2rem;
 }
 
+/* 추출 결과 확인(CW-031): 입력 폼의 누락 항목은 빨간 테두리, "확인 필요"는 주황 테두리 */
+.cn-q.review.miss,
+.cn-q.review.unsure {
+  padding: 0.8rem;
+  border-radius: 1rem;
+  outline: 0.15rem solid var(--cn-tone-red);
+}
+.cn-q.review.unsure {
+  outline-color: var(--cn-tone-orange);
+}
+
 /* ---------- 선택 버튼 묶음(ChoiceButtons) ----------
  * 회색 면. 고른 것은 주 색(옅은 초록 바탕 + 초록 테두리 + 초록 굵은 글자). 보이는 높이 40px, 제공 형태(large)만 44px */
 .cn-choices {

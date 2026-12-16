@@ -1,3 +1,4 @@
+import type { DuplicateResolution } from "@ai-care/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServices } from "../../session/SessionProvider.js";
 
@@ -26,9 +27,11 @@ export function useConfirmVisitLog() {
   const { api } = useServices();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (visitLogId: string) => api.confirmVisitLog(visitLogId),
+    mutationFn: (input: { visitLogId: string; duplicateResolution: DuplicateResolution | null }) => api.confirmVisitLog(input.visitLogId, input.duplicateResolution),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["users", "me", "summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["visit-logs"] });
+      void queryClient.invalidateQueries({ queryKey: ["recipients"] });
     },
   });
 }

@@ -62,7 +62,7 @@ export interface MockVisitLogs {
   /** 목록에 더 얹을 문서 줄(읽는 중·추출 실패). 서버가 문서 줄을 주는 일은 #152이라 시험이 고정 자료를 넣습니다. */
   documentItems: VisitLogListDocument[];
   /** 기록을 하나 더합니다(확인 전·취소됨 같은 상태를 만들 때). */
-  add(init: { recipientId: string; careWorkerId: string; status?: VisitLogStatus; source?: "FORM" | "PDF"; fields: Partial<Fields> }): string;
+  add(init: { recipientId: string; careWorkerId: string; status?: VisitLogStatus; source?: "FORM" | "PDF"; documentId?: string; fields: Partial<Fields> }): string;
   /** `GET /visit-log-schema` 응답을 바꿉니다(정의에 칸을 더한 경우 흉내). */
   setSchema(change: ((base: VisitLogSchemaResponse) => VisitLogSchemaResponse) | null): void;
 }
@@ -195,6 +195,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
       const log = record({ recipientId: init.recipientId, careWorkerId: init.careWorkerId, fields: init.fields });
       log.status = init.status ?? "CONFIRMED";
       log.source = init.source ?? "FORM";
+      log.documentId = init.documentId;
       if (log.status === "DRAFT") log.confirmedAt = null;
       insert(log);
       return log.id;
@@ -217,7 +218,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
     careWorkerId: log.careWorkerId,
     status: log.status,
     source: log.source,
-    documentId: null,
+    documentId: log.documentId ?? null,
     schemaVersion: log.schemaVersion,
     fields: log.fields,
     confirmedAt: log.confirmedAt,

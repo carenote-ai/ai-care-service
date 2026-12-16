@@ -738,6 +738,11 @@ textarea.krds-input.cn-textarea {
 .cn-tabs {
   gap: var(--krds-gap-5);
 }
+/* 탭 내용은 글 길이에 맞춰 줄지 않고 폭을 채우고, 카드 사이를 띄웁니다. */
+.cn-tabs > .tab-conts {
+  align-self: stretch;
+  gap: var(--krds-gap-5);
+}
 .cn-tabs .tab.full .btn-tab {
   height: auto;
   min-height: var(--krds-tab--full-button-size-height);
@@ -1160,4 +1165,38 @@ body {
 }
 .cn-chat-form > .krds-btn {
   flex: none !important;
+}
+
+/* ── 시간대별 막대 (ST-040 활동 탭) ── */
+.cn-hourbars {
+  margin: 0;
+}
+.cn-hourbars ol {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--krds-gap-1);
+  height: var(--krds-size-height-9);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: var(--cn-line) solid var(--cn-border-strong);
+}
+.cn-hourbars li {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  height: 100%;
+}
+.cn-hourbars li.muted {
+  background: var(--cn-divider);
+}
+.cn-hourbars-bar {
+  width: 100%;
+  background: var(--cn-primary);
+}
+.cn-hourbars figcaption {
+  display: flex;
+  justify-content: space-between;
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-label);
 }

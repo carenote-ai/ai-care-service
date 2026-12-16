@@ -1,4 +1,4 @@
-import { DashboardItem, GuardianRecipientListItem, RecipientAssignment } from "@ai-care/contracts";
+import { DashboardItem, GuardianRecipientListItem, RecipientActivity, RecipientAssignment, RecipientStaffDetail } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 /**
@@ -57,4 +57,21 @@ export async function listAllDashboardRecipients(http: Http): Promise<DashboardI
     if (cursor) usedCursors.add(cursor);
   } while (cursor);
   return [...items.values()];
+}
+
+/** 담당자용 대상자 상세(`ST-040` 개요). 허용 목록 형식이 아닌 응답은 오류 상태로 던집니다. */
+export async function getRecipientDetail(http: Http, recipientId: string): Promise<RecipientStaffDetail> {
+  const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}`);
+  const parsed = RecipientStaffDetail.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/** 날짜별 활동 요약(`ST-040` 개요·활동). `date`가 없으면 서버가 오늘(한국 시간)로 답합니다. */
+export async function getRecipientActivity(http: Http, recipientId: string, date?: string): Promise<RecipientActivity> {
+  const search = date ? `?date=${encodeURIComponent(date)}` : "";
+  const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}/activity${search}`);
+  const parsed = RecipientActivity.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
 }

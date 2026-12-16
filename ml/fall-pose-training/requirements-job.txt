@@ -1,0 +1,8 @@
+# ml 이미지(ECR ai-care/ml) 의존성: MLflow 서버, v1 등록, 서버 판정·평가 k8s Job 공용(#774, SPEC-ml-filter).
+# 좌표는 이미 추출돼 DB에 있으므로 mediapipe·opencv는 넣지 않습니다. 영상에서 좌표 추출·데모용은 requirements.txt.
+# ponytail: torch 는 재학습 Job 을 만들 때 CPU 휠로 추가.
+mlflow==3.18.1
+psycopg2-binary==2.9.13
+boto3==1.45.1
+onnxruntime==1.32.0
+numpy==2.5.5
