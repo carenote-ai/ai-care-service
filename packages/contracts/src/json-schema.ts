@@ -58,7 +58,7 @@ import {
 } from "./notifications/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
-import { AgencyListItem, AgencyOption } from "./agencies/index.js";
+import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
 import {
   DetectionSettingsResponse,
   FallSensitivityResponse,
@@ -187,6 +187,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "user-approval-response": UserApprovalResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
+  "agency-create-request": AgencyCreateRequest,
+  "agency-update-request": AgencyUpdateRequest,
   "mock-fall-targets-response": MockFallTargetsResponse,
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,
