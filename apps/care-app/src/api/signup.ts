@@ -1,9 +1,12 @@
-// 담당자 가입 신청·재신청과 가입 화면의 기관 목록 (명세 02 F-AUTH-01·02, 06장 2-1·2-2, 이슈 #86·#87).
+// 담당자 가입 신청·재신청, 보호자 가입, 가입 화면의 기관 목록 (명세 02 F-AUTH-01~03, 06장 2-1·2-2, 이슈 #86·#87·#119).
 // 요청·응답 형식은 `@ai-care/contracts`의 것을 그대로 씁니다. 입력값(이름·전화번호·비밀번호)은 오류 메시지나 로그에 싣지 않습니다.
 import {
   AgencyOption as AgencyOptionSchema,
+  GuardianSignupResponse as GuardianSignupResponseSchema,
   SignupResponse as SignupResponseSchema,
   type AgencyOption,
+  type GuardianSignupRequest,
+  type GuardianSignupResponse,
   type ReapplicationRequest,
   type SignupResponse,
   type StaffSignupRequest,
@@ -22,6 +25,16 @@ function parseSignupResponse(data: unknown): SignupResponse {
 /** `POST /users` 담당자 가입 신청(인증 없음). 201 `{ id, status: "PENDING" }`. 있는 로그인 ID는 409 `USER_LOGIN_ID_TAKEN`. */
 export async function signup(http: Http, body: StaffSignupRequest): Promise<SignupResponse> {
   return parseSignupResponse(await http.request<unknown>("POST", "/users", { body }));
+}
+
+/**
+ * `POST /users` 보호자 가입(인증 없음, 초대 코드). 201 `{ id, status: "ACTIVE" }`.
+ * 쓴 코드는 409 `REGISTRATION_CODE_USED`, 만료·취소·없는 코드는 409 `REGISTRATION_CODE_EXPIRED`.
+ */
+export async function signupGuardian(http: Http, body: GuardianSignupRequest): Promise<GuardianSignupResponse> {
+  const parsed = GuardianSignupResponseSchema.safeParse(await http.request<unknown>("POST", "/users", { body }));
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
 }
 
 /** `POST /users/me/reapplication` 반려된 본인이 고친 값으로 다시 신청. 반려된 계정이 아니면 409 `USER_STATUS_CONFLICT`. */

@@ -5,6 +5,8 @@ import type {
   DocumentDetailResponse,
   DocumentUploadResponse,
   GuardianRecipientListItem,
+  GuardianSignupRequest,
+  GuardianSignupResponse,
   HomeSummary,
   IncidentOutcomeRequest,
   PushTokenRegisterRequest,
@@ -90,6 +92,8 @@ export interface CareApi {
     refreshTokens(refreshToken: string | null): Promise<RefreshResponse>;
     /** 담당자 가입 신청(`CM-020`, `POST /users`). 성공하면 계정은 `PENDING`입니다. */
     signup(body: StaffSignupRequest): Promise<SignupResponse>;
+    /** 보호자 가입(`CM-021`, `POST /users` + 초대 코드). 성공하면 계정은 바로 `ACTIVE`이고 대상자와 연결됩니다. */
+    signupGuardian(body: GuardianSignupRequest): Promise<GuardianSignupResponse>;
     /** 가입 화면의 소속 기관 목록(`GET /agencies`, 인증 없이 ID와 이름만) */
     listAgencyOptions(): Promise<AgencyOption[]>;
   };
@@ -164,6 +168,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
       login: (body) => auth.login(open, body),
       refreshTokens: (refreshToken) => auth.refreshTokens(open, refreshToken),
       signup: (body) => signup.signup(open, body),
+      signupGuardian: (body) => signup.signupGuardian(open, body),
       listAgencyOptions: () => signup.listAgencyOptions(open),
     },
     logout: (pushTokenId) => auth.logout(authed, pushTokenId),
