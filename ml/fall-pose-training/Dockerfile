@@ -7,5 +7,7 @@ COPY ml/fall-pose-training/requirements-job.txt .
 RUN pip install -r requirements-job.txt
 # 기기 모델과 같은 전처리·모델 정의를 그대로 씁니다(복사본을 만들지 않음, #774)
 COPY ml/fall-pose-training/scripts ./scripts
+COPY ml/fall-pose-training/mlops ./mlops
+COPY ml/fall-pose-training/reports ./reports
 RUN useradd --uid 10001 --no-create-home app
 USER 10001
