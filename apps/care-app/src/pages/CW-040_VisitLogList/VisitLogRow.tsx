@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { attentionText, statusText, summaryParts, timeText, typeText } from "../../features/visitLogList/view.js";
 import { ROUTES } from "../../routes.js";
+import { useSession } from "../../session/SessionProvider.js";
 
 export interface VisitLogRowProps {
   item: VisitLogListItem;
@@ -17,14 +18,26 @@ const nameOf = (item: VisitLogListItem) => (
 
 /**
  * "확인 필요"의 한 줄(명세 05장 CW-040): 왼쪽에 무슨 일인지, 오른쪽에 할 일.
- * 문서 줄과 PDF에서 읽은 확인 전 기록은 `CW-031`로, 그 밖의 확인 전 기록은 `ST-050`으로 갑니다.
+ * 생활지원사의 문서 줄과 자신이 PDF에서 읽은 확인 전 기록은 `CW-031`로, 그 밖의 확인 전 기록은 `ST-050`으로 갑니다.
+ * `CW-031`은 올린 생활지원사가 확정하는 화면이라, 사회복지사에게 문서 줄은 누를 곳이 없습니다.
+ * 문서 줄은 응답에 올린 사람이 없어 다른 생활지원사의 것은 가리지 못합니다.
  */
 export function VisitLogTodoRow({ item }: VisitLogRowProps) {
-  const { title, note, action, waiting } = attentionText(item);
-  const to = item.documentId ? ROUTES.extraction(item.documentId) : item.kind === "RECORD" ? ROUTES.visitLog(item.visitLogId) : ROUTES.extractions;
+  const { me } = useSession();
+  const isCareWorker = me?.role === "CARE_WORKER";
+  const canReview = isCareWorker && (item.kind === "DOCUMENT" || item.isMine);
+  const { title, note, action, waiting } = attentionText(item, canReview);
+  const to =
+    item.kind === "DOCUMENT"
+      ? canReview
+        ? ROUTES.extraction(item.documentId)
+        : null
+      : canReview && item.documentId
+        ? ROUTES.extraction(item.documentId)
+        : ROUTES.visitLog(item.visitLogId);
   const isPdf = item.kind === "DOCUMENT" || item.source === "PDF";
-  return (
-    <Link className="cn-listrow past cn-todorow" to={to}>
+  const content = (
+    <>
       <span className="cn-listrow-text">
         <span className="cn-listrow-head">
           <strong className="cn-listrow-name">{nameOf(item)}</strong>
@@ -33,8 +46,15 @@ export function VisitLogTodoRow({ item }: VisitLogRowProps) {
         <span className="cn-listrow-state">{title}</span>
         <span className="cn-listrow-meta">{note}</span>
       </span>
-      <span className={waiting ? "cn-todorow-go wait" : "cn-todorow-go"}>{action}</span>
+      {action ? <span className={waiting ? "cn-todorow-go wait" : "cn-todorow-go"}>{action}</span> : null}
+    </>
+  );
+  return to ? (
+    <Link className="cn-listrow past cn-todorow" to={to}>
+      {content}
     </Link>
+  ) : (
+    <div className="cn-listrow past cn-todorow">{content}</div>
   );
 }
 

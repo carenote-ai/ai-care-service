@@ -76,6 +76,17 @@ describe("CW-040 안부확인 목록", () => {
     expect(hrefs).toHaveLength(3);
   });
 
+  it("남이 쓴 확인 전 PDF 기록은 CW-031이 아니라 ST-050으로 간다", async () => {
+    await openList((harness) => {
+      const other = harness.server.visitLogs.records.find((r) => r.id === harness.server.visitLogs.seeded.crisisPhone)!.careWorkerId;
+      const id = harness.server.visitLogs.add({ recipientId: R1, careWorkerId: other, status: "DRAFT", source: "PDF", fields: { visitDate: "2026-11-01", serviceType: "VISIT" } });
+      harness.server.visitLogs.records.find((r) => r.id === id)!.documentId = "50000000-0000-4000-8000-000000000009";
+    });
+    const attention = within(await screen.findByRole("list", { name: "확인 필요" }));
+    expect(attention.getByRole("link").getAttribute("href")).toMatch(/^\/visit-logs\//);
+    expect(attention.getByText("보기")).toBeTruthy();
+  });
+
   it("취소한 기록은 기본 목록에 없고 상태에서 '취소됨'을 고르면 나온다", async () => {
     await openList((harness) => {
       harness.server.visitLogs.add({ recipientId: R1, careWorkerId: owner(harness, "TEST-S01"), status: "CANCELLED", fields: { visitDate: "2026-11-02", serviceType: "VISIT" } });

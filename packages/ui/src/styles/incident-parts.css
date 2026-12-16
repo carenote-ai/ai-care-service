@@ -517,7 +517,7 @@
   color: var(--cn-danger-fg);
 }
 /* 확인 필요 줄: 왼쪽에 무슨 일인지, 오른쪽에 할 일 (CW-040) */
-a.cn-listrow.cn-todorow {
+.cn-listrow.cn-todorow {
   flex-direction: row;
   align-items: center;
   gap: 1.2rem;

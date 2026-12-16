@@ -103,10 +103,14 @@ export function groupByDay(items: readonly VisitLogListItem[], now: Date): Visit
 export const statusText = (item: Record_): string => STATUS_LABELS[item.status] ?? item.status;
 export const typeText = (item: Record_): string | null => label("serviceType", item.serviceType);
 
-/** "확인 필요" 줄의 제목, 둘째 줄, 오른쪽에 둘 할 일 */
-export function attentionText(item: VisitLogListItem): { title: string; note: string; action: string; waiting: boolean } {
-  if (item.kind === "RECORD") return { title: "추출 결과 확인", note: `${dayText(item.visitDate)} 기록`, action: "확인하기", waiting: false };
+/**
+ * "확인 필요" 줄의 제목, 둘째 줄, 오른쪽에 둘 할 일.
+ * `canReview`는 확정할 수 있는 사람(생활지원사, 기록이면 작성자)인지입니다. 아니면 할 일을 시키지 않습니다.
+ */
+export function attentionText(item: VisitLogListItem, canReview: boolean): { title: string; note: string; action: string | null; waiting: boolean } {
+  if (item.kind === "RECORD")
+    return { title: canReview ? "추출 결과 확인" : "확인 전 기록", note: `${dayText(item.visitDate)} 기록`, action: canReview ? "확인하기" : "보기", waiting: false };
   if (item.status === "FAILED")
-    return { title: "자동 추출에 실패했습니다", note: item.failReason ?? "글자를 읽지 못했습니다.", action: "직접 입력", waiting: false };
+    return { title: "자동 추출에 실패했습니다", note: item.failReason ?? "글자를 읽지 못했습니다.", action: canReview ? "직접 입력" : null, waiting: false };
   return { title: "내용을 읽는 중입니다", note: "끝나면 알려 드립니다", action: "읽는 중", waiting: true };
 }
