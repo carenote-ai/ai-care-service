@@ -4,7 +4,7 @@
 
 - 저장소: carenote-ai/ai-care-service
 - 기본 브랜치: main
-- 먼저 따를 규칙 문서: `CONTRIBUTING.md`, `docs/00-common/개발_작업_가이드.md`, `docs/00-common/공통_규약.md`
+- 먼저 따를 규칙 문서: `CONTRIBUTING.md`, `docs/00-common/개발_작업_가이드.md`, `docs/00-common/공통_규약.md`(전체를 읽지 않고 가이드 2-1의 표에서 작업에 맞는 절만 읽는다)
 - 브랜치 이름: `종류/#이슈번호-짧은설명` (종류: feat, fix, refactor, docs, test, chore, contract, infra, sec)
 - 커밋·PR 제목: `종류: 내용 (#이슈)`
 - 이슈 지시 절 이름: `할 일` (루프의 "실행 프롬프트"는 이 절이다)
