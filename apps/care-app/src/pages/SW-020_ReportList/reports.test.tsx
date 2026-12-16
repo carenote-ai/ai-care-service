@@ -1,6 +1,7 @@
 // 이슈 #142 중간발표 범위 완료 조건을 화면에서 확인합니다 (mock 서버 연결).
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { INCIDENT_SCENARIOS } from "../../mocks/incidentScenarios.js";
 import { renderApp, router } from "../../testing/renderApp.js";
 
 afterEach(cleanup);
@@ -29,9 +30,36 @@ describe("SW-020 보고서 목록 (검토 대기)", () => {
     expect(within(rows[0]!).getByText("AI 생성 실패")).toBeTruthy();
     expect(screen.getByText("입력이 바뀜")).toBeTruthy();
     expect(screen.getByText("테스트")).toBeTruthy();
-    // 이번 범위에는 탭·필터·체크 상자(일괄 승인)가 없다
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["검토 대기", "반려됨", "승인·전달 완료", "전달 실패"]);
+    expect(screen.getByText("생성 중 1건")).toBeTruthy();
+    // 이상 소견 건(김○○·이○○)과 사건 보고서에는 체크 상자가 없다
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    for (const row of rows) {
+      const li = row.closest("li")!;
+      const excluded = row.textContent!.includes("이상 소견") || row.textContent!.includes("사건 보고서");
+      expect(within(li).queryByRole("checkbox") === null).toBe(excluded);
+    }
+  });
+
+  it("일괄 승인 뒤 건별 성공·실패가 보인다", async () => {
+    const view = await openReports();
+    await screen.findByText("검토 대기 5건");
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    view.harness.server.reports.rejectNextApproval("REPORT_STATUS_CONFLICT");
+    fireEvent.click(screen.getByRole("button", { name: "2건 일괄 승인" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 전달" }));
+    const results = await within(await screen.findByRole("dialog", { name: "일괄 승인 결과" })).findAllByRole("listitem");
+    expect(results.map((r) => r.textContent)).toEqual([expect.stringContaining("승인하지 못함"), expect.stringMatching(/승인$/)]);
+  });
+
+  it("탭과 종류 거르기를 바꾸면 그 상태의 보고서를 받는다", async () => {
+    await openReports();
+    await screen.findByText("검토 대기 5건");
+    fireEvent.click(screen.getByRole("tab", { name: "승인·전달 완료" }));
+    await screen.findByText("승인·전달 완료 1건");
+    fireEvent.click(screen.getByRole("button", { name: "종류" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "사건 보고서" }));
+    await screen.findByText("보고서가 없습니다.");
   });
 
   it("생활지원사는 목록을 볼 수 없다(서버 403)", async () => {
@@ -49,7 +77,7 @@ describe("SW-030 보고서 검토", () => {
     return view;
   }
 
-  it("본문은 읽기 전용이라 고칠 수 있는 칸이 없다. 출처 표시와 모델 이름이 보인다", async () => {
+  it("누르기 전에는 입력 칸이 없다. 출처 표시와 모델 이름이 보인다", async () => {
     await openDetail("김○○");
     await screen.findByText("복약 누락 1건");
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
@@ -85,7 +113,8 @@ describe("SW-030 보고서 검토", () => {
     fireEvent.click(await screen.findByRole("button", { name: "승인" }));
     expect(await screen.findByText("이 보고서를 승인할까요?")).toBeTruthy();
     expect(server.reports.approvals).toHaveLength(0); // 확인 전에는 서버에 가지 않는다
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인" }));
+    expect(await screen.findByText("받는 곳: 기관 agency@example.test, 보호자 2명")).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 전달" }));
     await screen.findByText("승인했습니다.");
     expect(server.reports.approvals).toHaveLength(1);
     await screen.findByText("검토 대기 4건");
@@ -102,13 +131,56 @@ describe("SW-030 보고서 검토", () => {
     expect(view.harness.server.reports.approvals).toHaveLength(0);
   });
 
-  it("사건 보고서는 서버가 거부하고 그 문구가 보인다", async () => {
-    await openReports();
+  it("LLM 문장은 눌러서 고쳐 저장하고, 코드 수치에는 고치기가 없다", async () => {
+    await openDetail("홍○○");
+    fireEvent.click(await screen.findByRole("button", { name: "한 줄 요약 고치기" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "한 줄 요약" }), { target: { value: "고친 문장입니다." } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await screen.findByText("고친 문장입니다.", { selector: "p" });
+    for (const title of ["종합 상태", "활동 요약", "대상자와 날짜"]) {
+      expect(within(screen.getByRole("heading", { name: title }).closest("section")!).queryByRole("button")).toBeNull();
+    }
+  });
+
+  it("다른 사람이 먼저 고쳤으면 안내와 새로 불러오기가 보인다", async () => {
+    const view = await openDetail("홍○○");
+    fireEvent.click(await screen.findByRole("button", { name: "한 줄 요약 고치기" }));
+    // 화면이 읽은 뒤 다른 사람이 고친 상태
+    view.harness.server.reports.bumpVersion("60000000-0000-4000-8000-000000000001");
+    fireEvent.change(screen.getByRole("textbox", { name: "한 줄 요약" }), { target: { value: "늦은 수정" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("다른 사람이 먼저 수정했습니다")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "새로 불러오기" })).toBeTruthy();
+  });
+
+  it("사건 보고서는 결과 분류가 없으면 승인이 꺼지고 안내가 보인다", async () => {
+    await openDetail("사건 보고서");
+    expect(await screen.findByText("결과 분류가 필요합니다")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "승인" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("사건 보고서는 두 전달본을 모두 열어야 승인이 켜지고, 고치면 다시 꺼진다", async () => {
+    const view = await openReports();
     await screen.findByText("검토 대기 5건");
-    // 사건 보고서는 목록(검토 대기)에 있다
+    const { server } = view.harness;
+    const incident = server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true, outcome: "REAL_FALL" });
+    server.reports.linkIncident("60000000-0000-4000-8000-000000000005", incident.id);
     fireEvent.click(rowNames().find((a) => a.textContent?.includes("사건 보고서"))!);
-    fireEvent.click(await screen.findByRole("button", { name: "승인" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "승인" }));
-    expect(await screen.findByText("결과 분류를 먼저 입력해 주세요.")).toBeTruthy();
+    const approve = () => screen.getByRole("button", { name: "승인" }) as HTMLButtonElement;
+    expect(await screen.findByText("실제 낙상")).toBeTruthy();
+    expect(approve().disabled).toBe(true);
+    for (const name of ["기관용 미리 보기", "보호자용 미리 보기"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(/^받는 곳:/);
+      if (name === "보호자용 미리 보기") expect(within(dialog).getByText("보호자용에서 뺀 항목")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+    }
+    await waitFor(() => expect(approve().disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "원인 고치기" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "원인" }), { target: { value: "문턱에 걸림" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await screen.findByText("문턱에 걸림", { selector: "p" });
+    expect(approve().disabled).toBe(true);
   });
 });

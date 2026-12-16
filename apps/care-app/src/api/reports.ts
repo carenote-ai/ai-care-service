@@ -1,25 +1,36 @@
 import {
   ReportApprovalResponse as ReportApprovalResponseSchema,
+  ReportBulkApprovalResponse as ReportBulkApprovalResponseSchema,
+  ReportPreviewResponse as ReportPreviewResponseSchema,
+  ReportRevisionsResponse as ReportRevisionsResponseSchema,
   ReportDetail as ReportDetailSchema,
   ReportListItem as ReportListItemSchema,
   type ReportApprovalResponse,
+  type ReportBulkApprovalResponse,
+  type ReportEditRequest,
+  type ReportPreviewAudience,
+  type ReportPreviewResponse,
+  type ReportRevisionsResponse,
   type ReportDetail,
   type ReportListItem,
   type ReportListQueryInput,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
-export type { ReportApprovalResponse, ReportDetail, ReportListItem };
+export type { ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListItem, ReportPreviewResponse, ReportRevisionsResponse };
 
 export interface ReportListPage {
   items: ReportListItem[];
   nextCursor: string | null;
+  /** 만들고 있는 보고서 수(`meta.generatingCount`) */
+  generatingCount: number;
 }
 
 /** 쿼리 문자열. 값이 없는 거르기는 싣지 않습니다. */
 export function reportListSearch(query: ReportListQueryInput): string {
   const params = new URLSearchParams();
   if (query.status) params.set("status", query.status);
+  if (query.date) params.set("date", query.date);
   if (query.type) params.set("type", query.type);
   if (query.recipientId) params.set("recipientId", query.recipientId);
   if (query.isTest) params.set("isTest", query.isTest);
@@ -40,7 +51,11 @@ function parse<T>(schema: { safeParse(data: unknown): { success: true; data: T }
 export async function listReports(http: Http, query: ReportListQueryInput = {}): Promise<ReportListPage> {
   const page = await http.requestPage<unknown>("GET", `/reports${reportListSearch(query)}`);
   if (!Array.isArray(page.data)) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
-  return { items: page.data.map((row) => parse(ReportListItemSchema, row)), nextCursor: page.meta.nextCursor ?? null };
+  return {
+    items: page.data.map((row) => parse(ReportListItemSchema, row)),
+    nextCursor: page.meta.nextCursor ?? null,
+    generatingCount: typeof page.meta.generatingCount === "number" ? page.meta.generatingCount : 0,
+  };
 }
 
 /** `GET /reports/{reportId}` */
@@ -54,4 +69,26 @@ export async function approveReport(http: Http, reportId: string): Promise<Repor
     ReportApprovalResponseSchema,
     await http.request<unknown>("POST", `/reports/${encodeURIComponent(reportId)}/approval`, { body: {} }),
   );
+}
+
+const path = (reportId: string) => `/reports/${encodeURIComponent(reportId)}`;
+
+/** `PATCH /reports/{reportId}`. 버전이 다르면 409 `REPORT_VERSION_CONFLICT` */
+export async function editReport(http: Http, reportId: string, body: ReportEditRequest): Promise<ReportDetail> {
+  return parse(ReportDetailSchema, await http.request<unknown>("PATCH", path(reportId), { body }));
+}
+
+/** `GET /reports/{reportId}/revisions` */
+export async function listReportRevisions(http: Http, reportId: string): Promise<ReportRevisionsResponse> {
+  return parse(ReportRevisionsResponseSchema, await http.request<unknown>("GET", `${path(reportId)}/revisions`));
+}
+
+/** `GET /reports/{reportId}/previews`. 사건 보고서는 서버가 그 대상의 "확인함"을 남깁니다. */
+export async function previewReport(http: Http, reportId: string, audience: ReportPreviewAudience): Promise<ReportPreviewResponse> {
+  return parse(ReportPreviewResponseSchema, await http.request<unknown>("GET", `${path(reportId)}/previews?audience=${audience}`));
+}
+
+/** `POST /report-approvals`. 건별 결과가 옵니다. */
+export async function approveReports(http: Http, reportIds: string[]): Promise<ReportBulkApprovalResponse> {
+  return parse(ReportBulkApprovalResponseSchema, await http.request<unknown>("POST", "/report-approvals", { body: { reportIds } }));
 }

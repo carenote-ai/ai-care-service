@@ -1,170 +1,22 @@
-import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, InfoRows, ListState, formatKstDate } from "@ai-care/ui";
-import type { DailyReportContent, SourcedText } from "@ai-care/contracts";
+import { Alert, Badge, Button, ConfirmDialog, ForbiddenNotice, ListState, Tabs, formatKstDate, formatKstDateTime } from "@ai-care/ui";
+import type { DailyReportContent, IncidentReportContent, ReportPreviewAudience } from "@ai-care/contracts";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
-import {
-  INCIDENT_HANDLING_LABEL,
-  REPORT_INCIDENT_STATUS_LABEL,
-  REPORT_OUTCOME_LABEL,
-  REPORT_STATUS_LABEL,
-  REPORT_TYPE_LABEL,
-  SOURCE_LABEL,
-  activityText,
-  anomalyCardLines,
-  anomalyReasonLines,
-  emotionText,
-  healthText,
-  mealText,
-  medicationText,
-} from "../../features/reports/labels.js";
+import { useIncidentDetail } from "../../features/incident/queries.js";
+import { EditorContext, type Editor } from "../../features/reports/Editing.js";
+import { Evidence } from "../../features/reports/Evidence.js";
+import { DailyBody, IncidentBody } from "../../features/reports/ReportBody.js";
+import { REPORT_OUTCOME_LABEL, REPORT_STATUS_LABEL, REPORT_TYPE_LABEL, anomalyReasonLines } from "../../features/reports/labels.js";
+import { useApproveReport, useEditReport, useReport, useReportPreview } from "../../features/reports/queries.js";
+import { useIsWide } from "../../features/reports/useIsWide.js";
 import { useChatScope } from "../../features/reportChat/context.js";
-import { useApproveReport, useReport } from "../../features/reports/queries.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import type { ReportListLocationState } from "../SW-020_ReportList/index.js";
-
-/** 문장 하나와 작은 출처 표시(`[자동]`·`[입력]`·`[AI]`). 글자가 비어 있으면 "내용 없음". */
-function Sourced({ value }: { value: SourcedText }) {
-  return (
-    <p>
-      {value.text === "" ? <span className="text-fg-subtle">내용 없음</span> : value.text}{" "}
-      <small className="text-meta text-fg-subtle">[{SOURCE_LABEL[value.source]}]</small>
-    </p>
-  );
-}
-
-const EMPTY = "-";
-const timeFormat = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
-/** 감지 시각(ISO)을 한국 시각 `HH:mm`으로. 옛 보고서처럼 값이 없으면 "-". */
-function kstTime(at: string | undefined): string {
-  if (!at) return EMPTY;
-  const time = new Date(at);
-  return Number.isNaN(time.getTime()) ? EMPTY : timeFormat.format(time);
-}
-
-/**
- * 구성 6 낙상 의심 이벤트: 시각 · 사건 번호 · 상태 · 처리 · 결과 분류(값이 있을 때만). 옛 보고서에 없는 칸은 "-".
- * 사건 보고서(`reportId`)가 있으면 줄 끝에 "사건 보고서 보기" 링크를 둡니다. `null`이면(사건 보고서를 아직 만들기 전) 링크 없이 글자만 보입니다.
- * 링크는 보고서 검토 화면(`/sw/reports/{reportId}`)으로 갑니다. 사건 보고서 본문 화면(`SW-031`)이 생기면 그 화면이 이 주소를 이어받습니다.
- */
-function IncidentEvents({ incidents }: { incidents: DailyReportContent["incidents"] }) {
-  if (incidents.length === 0) return <p className="text-fg-subtle">없음</p>;
-  return (
-    <ul className="flex flex-col gap-2">
-      {incidents.map((incident) => (
-        <li key={incident.incidentId} className="flex flex-wrap items-baseline gap-x-2">
-          <span>
-            {[
-              kstTime(incident.detectedAt),
-              incident.displayNo,
-              incident.status ? REPORT_INCIDENT_STATUS_LABEL[incident.status] : EMPTY,
-              incident.handling ? INCIDENT_HANDLING_LABEL[incident.handling] : EMPTY,
-              ...(incident.outcome ? [REPORT_OUTCOME_LABEL[incident.outcome]] : []),
-            ].join(" · ")}
-          </span>
-          {incident.reportId ? (
-            <Link className="text-fg-primary underline" to={ROUTES.socialWorkerReport(incident.reportId)}>
-              사건 보고서 보기
-            </Link>
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** 일일 리포트 본문(구성 0~7)을 읽기만 합니다. 수치·표는 코드가 계산한 값이라 고칠 수 없고, 문장 고치기는 중간발표 뒤입니다. */
-function DailyBody({ content, date }: { content: DailyReportContent; date: string }) {
-  const { header, overallStatus: s, activity, visitLogs, anomalies, incidents, recommendations } = content;
-  const p = activity.postureMinutes;
-  return (
-    <>
-      <Card title="대상자와 날짜" titleAs="h2">
-        <InfoRows
-          rows={[
-            { label: "누가", value: header.who },
-            { label: "언제", value: header.when },
-            { label: "어디서", value: header.where.join(", ") || "기록 없음" },
-            { label: "무엇을", value: header.what },
-          ]}
-        />
-      </Card>
-      <Card title="오늘의 한 줄 요약" titleAs="h2" aside={date}>
-        <Sourced value={content.summaryLine} />
-      </Card>
-      <Card title="종합 상태" titleAs="h2">
-        <InfoRows
-          rows={[
-            { label: "활동", value: activityText(s.activity) },
-            { label: "건강", value: healthText(s.health) },
-            { label: "식사", value: `${mealText(s.meal)}${s.mealCount !== null ? ` (${s.mealCount}끼)` : ""}` },
-            { label: "복약", value: medicationText(s.medication) },
-            { label: "정서", value: emotionText(s.emotion) },
-          ]}
-        />
-      </Card>
-      <Card title="활동 요약" titleAs="h2">
-        <InfoRows
-          rows={[
-            { label: "서 있음", value: `${p.standing}분` },
-            { label: "앉아 있음", value: `${p.sitting}분` },
-            { label: "누워 있음", value: `${p.lying}분` },
-            { label: "자리 비움", value: `${p.absent}분` },
-          ]}
-        />
-      </Card>
-      <Card title="안부확인 기록" titleAs="h2">
-        {visitLogs.length === 0 ? (
-          <p className="text-fg-subtle">기록 없음</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {visitLogs.map((log) => (
-              <li key={log.visitLogId}>
-                <strong>{log.serviceName}</strong>
-                <span className="text-meta text-fg-subtle">
-                  {" "}
-                  {log.startTime ?? "?"}~{log.endTime ?? "?"}
-                </span>
-                <Sourced value={log.workSummary} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-      <Card title="이상 징후" titleAs="h2">
-        {anomalies.length === 0 ? (
-          <p className="text-fg-subtle">없음</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {anomalyCardLines(anomalies).map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
-        )}
-      </Card>
-      <Card title="낙상 의심 이벤트" titleAs="h2">
-        <IncidentEvents incidents={incidents} />
-      </Card>
-      <Card title="권고 사항" titleAs="h2">
-        {recommendations.length === 0 ? (
-          <p className="text-fg-subtle">없음</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {recommendations.map((r, i) => (
-              <li key={i}>
-                {r.text} <small className="text-meta text-fg-subtle">[{SOURCE_LABEL.AI}]</small>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-    </>
-  );
-}
+import { AUDIENCE_LABEL, ReportPreview, recipientsText } from "../SW-034_ReportPreview/index.js";
 
 /** 보고서 날짜. 일일 리포트는 보고 날짜, 없으면 만든 날짜. */
 const reportDateText = (report: ReportDetail) => formatKstDate(report.reportDate ?? report.createdAt);
@@ -179,9 +31,7 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
       <div className="flex flex-wrap items-center gap-2">
         <strong>{report.recipient.name}</strong>
         {showDate ? <span className="text-meta text-fg-subtle">{reportDateText(report)}</span> : null}
-        <Badge tone="gray">
-          {REPORT_TYPE_LABEL[report.type]}
-        </Badge>
+        <Badge tone="gray">{REPORT_TYPE_LABEL[report.type]}</Badge>
         <Badge tone="information">{REPORT_STATUS_LABEL[report.status]}</Badge>
         {report.isTest ? <Badge tone="gray">테스트</Badge> : null}
       </div>
@@ -205,15 +55,43 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
   );
 }
 
+/** 모바일은 본문·근거 탭, PC는 좌우 두 칸(명세 05장 `SW-030`). */
+function BodyAndEvidence({ body, evidence }: { body: React.ReactNode; evidence: React.ReactNode }) {
+  const isWide = useIsWide();
+  const [tab, setTab] = useState<"body" | "evidence">("body");
+  if (isWide) {
+    return (
+      <div className="grid grid-cols-2 items-start gap-4">
+        <section className="flex min-w-0 flex-col gap-3" aria-label="본문">
+          {body}
+        </section>
+        <section className="flex min-w-0 flex-col gap-3" aria-label="근거">
+          {evidence}
+        </section>
+      </div>
+    );
+  }
+  return (
+    <div className="[&_[role=tabpanel]]:w-full">
+      <Tabs
+        label="본문과 근거"
+        current={tab}
+        onSelect={setTab}
+        items={[
+          { key: "body", label: "본문", content: <div className="flex w-full flex-col gap-3">{body}</div> },
+          { key: "evidence", label: "근거", content: <div className="flex w-full flex-col gap-3">{evidence}</div> },
+        ]}
+      />
+    </div>
+  );
+}
+
 /**
- * SW-030 일일 리포트 검토(명세 05장, 04 F-RPT-04·05). 중간발표 범위는 읽기 전용 본문과 승인입니다(모바일 배치 하나).
- * 승인 버튼 → 확인 창 → 승인 → 목록으로. 서버가 409로 거부하면 서버 문구를 보이고 보고서를 다시 받습니다.
- * 받는 곳(기관 이메일·보호자 수)은 서버가 아직 주지 않아 지어내지 않고 보이지 않습니다.
- * 사건 보고서는 서버가 승인을 거부하므로(결과 분류·미리 보기 확인 없음) 그 문구가 그대로 보입니다. 본문 화면(`SW-031`)은 뒤에 만듭니다.
+ * SW-030 일일 리포트 검토·SW-031 사건 보고서 검토·ST-060 보고서 보기(명세 05장, 04 F-RPT-04·05).
+ * 검토 대기인 보고서를 사회복지사가 열면 문장을 고치고 승인할 수 있고, 그 밖(생활지원사, 승인·전달·반려된 보고서)은 읽기 전용입니다.
  *
  * 일일 리포트의 사건 링크(#399)로 `/sw/reports/A`에서 `/sw/reports/B`로 가면 같은 라우트라 React가 화면을 다시 만들지 않습니다.
- * 그래서 보고서마다 `key`를 줘서 본문 화면 전체를 새로 만듭니다(#444). 확인 창·승인 오류(`confirming`·`conflict`)뿐 아니라
- * 승인 요청 상태(`approve`)도 앞 보고서 것이 남지 않습니다. 보고서 본문은 TanStack Query 캐시에 있으면 바로 보이고 뒤에서 한 번 다시 받습니다(`key`가 없던 때와 같은 방식).
+ * 그래서 보고서마다 `key`를 줘서 본문 화면 전체를 새로 만듭니다(#444). 확인 창·오류·승인 요청 상태가 앞 보고서 것이 남지 않습니다.
  */
 export function ReportReview() {
   const { reportId = "" } = useParams();
@@ -224,30 +102,16 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
   const navigate = useNavigate();
   const { me } = useSession();
   const report = useReport(reportId);
-  const approve = useApproveReport(reportId);
-  useChatScope({ recipientId: report.data?.recipient.id });
-  const [confirming, setConfirming] = useState(false);
-  const [conflict, setConflict] = useState<string | null>(null);
-  const toList = () => navigate(ROUTES.socialWorkerReports);
-  const back = () => navigate(ROUTES.socialWorkerReports);
-
-  const submit = () => {
-    approve.mutate(undefined, {
-      onSuccess: () => navigate(ROUTES.socialWorkerReports, { state: { approved: true } satisfies ReportListLocationState }),
-      onError: (error) => {
-        setConfirming(false);
-        setConflict(error instanceof ApiError ? error.message : "승인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
-      },
-    });
-  };
-
   const data = report.data;
+  useChatScope({ recipientId: data?.recipient.id });
+
   const isSocialWorker = me?.role === "SOCIAL_WORKER";
-  const canApprove = isSocialWorker && data?.status === "PENDING_REVIEW";
-  const hasDailyBody = data?.type === "DAILY" && data.content !== null;
+  const canReview = isSocialWorker && data?.status === "PENDING_REVIEW" && data.content !== null;
+  const title = !data || canReview ? "보고서 검토" : "보고서 보기";
+  const back = () => (isSocialWorker ? navigate(ROUTES.socialWorkerReports) : navigate(-1));
 
   return (
-    <AppShell title="보고서 검토" onBack={back}>
+    <AppShell title={title} onBack={back}>
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
@@ -257,43 +121,160 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
           <ListState state="error" onRetry={() => void report.refetch()} />
         )
       ) : data ? (
-        <>
-          <TopBand report={data} showDate={!hasDailyBody} />
-          {conflict ? (
-            <Alert tone="danger" title="승인하지 못했습니다">
-              {conflict}
-            </Alert>
-          ) : null}
-          {data.status === "APPROVED" || data.status === "DELIVERED" ? <Alert tone="success">이미 승인된 보고서입니다.</Alert> : null}
-          {data.content === null ? (
-            <Alert tone="info">보고서 본문을 아직 만들고 있습니다.</Alert>
-          ) : data.type === "DAILY" ? (
-            <DailyBody content={data.content as DailyReportContent} date={reportDateText(data)} />
-          ) : (
-            <Alert tone="info">사건 보고서 본문 화면은 준비 중입니다.</Alert>
-          )}
-          <div className="flex flex-col gap-2">
-            {canApprove ? (
-              <Button block variant="primary" onClick={() => setConfirming(true)}>
-                승인
-              </Button>
-            ) : null}
-            <Button block variant="secondary" onClick={toList}>
-              목록으로
-            </Button>
-          </div>
-          <ConfirmDialog
-            open={confirming}
-            title="이 보고서를 승인할까요?"
-            confirmLabel="승인"
-            onConfirm={submit}
-            onCancel={() => setConfirming(false)}
-            busy={approve.isPending}
-          >
-            승인하면 검토 대기 목록에서 빠집니다.
-          </ConfirmDialog>
-        </>
+        <ReportContent report={data} canReview={canReview} isSocialWorker={isSocialWorker} onReload={() => void report.refetch()} onBack={back} />
       ) : null}
     </AppShell>
+  );
+}
+
+interface ReportContentProps {
+  report: ReportDetail;
+  canReview: boolean;
+  isSocialWorker: boolean;
+  onReload: () => void;
+  onBack: () => void;
+}
+
+function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: ReportContentProps) {
+  const navigate = useNavigate();
+  const approve = useApproveReport(report.id);
+  const edit = useEditReport(report.id);
+  const [confirming, setConfirming] = useState(false);
+  const [failure, setFailure] = useState<{ title: string; message: string; isStale: boolean } | null>(null);
+  const [previewing, setPreviewing] = useState<ReportPreviewAudience | null>(null);
+  /** 이 화면에서 열어 본 전달본. 보고서를 고쳐 버전이 바뀌면 다시 열어야 합니다. */
+  const [seen, setSeen] = useState<{ version: number; audiences: ReportPreviewAudience[] }>({ version: report.version, audiences: [] });
+
+  const isIncident = report.type === "INCIDENT";
+  // 승인 확인 창의 받는 곳도 미리 보기 응답에서 옵니다.
+  const preview = useReportPreview(report.id, report.version, previewing ?? (confirming ? "AGENCY" : null));
+  if (previewing && preview.data?.audience === previewing && !preview.isFetching) {
+    const audiences = seen.version === report.version ? seen.audiences : [];
+    if (!audiences.includes(previewing)) setSeen({ version: report.version, audiences: [...audiences, previewing] });
+  }
+  const seenBoth = seen.version === report.version && seen.audiences.length === 2;
+
+  // 결과 분류는 사건 상세에서 읽습니다(보고서 응답에는 없음).
+  const incident = useIncidentDetail(isIncident ? (report.incidentId ?? "") : "").query;
+  const outcome = incident.data?.outcome ?? null;
+  const outcomeText = outcome ? REPORT_OUTCOME_LABEL[outcome] : incident.isError ? "불러오지 못했습니다" : "아직 없습니다";
+
+  const approveNote = !isIncident
+    ? null
+    : !outcome
+      ? "결과 분류가 필요합니다"
+      : !seenBoth
+        ? "기관용·보호자용 미리 보기를 모두 열어야 승인할 수 있습니다"
+        : null;
+
+  const editor: Editor = {
+    busy: edit.isPending,
+    save: async (path, text) => {
+      setFailure(null);
+      try {
+        await edit.mutateAsync({ version: report.version, changes: [{ path, text }] });
+        return true;
+      } catch (error) {
+        const isStale = error instanceof ApiError && error.code === "REPORT_VERSION_CONFLICT";
+        setFailure({
+          title: "저장하지 못했습니다",
+          message: isStale ? "다른 사람이 먼저 수정했습니다" : error instanceof ApiError ? error.message : "잠시 뒤 다시 시도해 주세요.",
+          isStale,
+        });
+        return false;
+      }
+    },
+  };
+
+  const submit = () => {
+    setFailure(null);
+    approve.mutate(undefined, {
+      onSuccess: () => navigate(ROUTES.socialWorkerReports, { state: { approved: true } satisfies ReportListLocationState }),
+      onError: (error) => {
+        setConfirming(false);
+        setFailure({ title: "승인하지 못했습니다", message: error instanceof ApiError ? error.message : "잠시 뒤 다시 시도해 주세요.", isStale: false });
+      },
+    });
+  };
+
+  const hasDailyBody = report.type === "DAILY" && report.content !== null;
+  const body =
+    report.content === null ? (
+      <Alert tone="info">보고서 본문을 아직 만들고 있습니다.</Alert>
+    ) : report.type === "DAILY" ? (
+      <DailyBody content={report.content as DailyReportContent} date={reportDateText(report)} />
+    ) : (
+      <IncidentBody content={report.content as IncidentReportContent} outcomeText={outcomeText} />
+    );
+
+  return (
+    <>
+      <TopBand report={report} showDate={!hasDailyBody} />
+      {failure ? (
+        <Alert tone="danger" title={failure.title}>
+          {failure.message}
+          {failure.isStale ? (
+            <Button
+              size="small"
+              variant="secondary"
+              onClick={() => {
+                setFailure(null);
+                onReload();
+              }}
+            >
+              새로 불러오기
+            </Button>
+          ) : null}
+        </Alert>
+      ) : null}
+      {report.status === "APPROVED" || report.status === "DELIVERED" ? (
+        <Alert tone="success">
+          <p>이미 승인된 보고서입니다.</p>
+          {report.approvedAt ? <p>승인 {formatKstDateTime(report.approvedAt)}</p> : null}
+        </Alert>
+      ) : null}
+      <EditorContext.Provider value={canReview ? editor : null}>
+        <BodyAndEvidence body={body} evidence={<Evidence report={report} />} />
+      </EditorContext.Provider>
+      <div className="flex flex-col gap-2">
+        {canReview ? (
+          <>
+            {(["AGENCY", "GUARDIAN"] as const).map((audience) => (
+              <Button key={audience} block variant="secondary" onClick={() => setPreviewing(audience)}>
+                {AUDIENCE_LABEL[audience]} 미리 보기
+              </Button>
+            ))}
+            {approveNote ? <p className="text-meta text-fg-subtle">{approveNote}</p> : null}
+            <Button block variant="primary" disabled={approveNote !== null || edit.isPending} onClick={() => setConfirming(true)}>
+              승인
+            </Button>
+          </>
+        ) : null}
+        {isSocialWorker ? (
+          <Button block variant="secondary" onClick={onBack}>
+            목록으로
+          </Button>
+        ) : null}
+      </div>
+      <ReportPreview audience={previewing} onAudience={setPreviewing} onClose={() => setPreviewing(null)} isTest={report.isTest} preview={preview} />
+      <ConfirmDialog
+        open={confirming}
+        title="이 보고서를 승인할까요?"
+        confirmLabel="승인하고 전달"
+        onConfirm={submit}
+        onCancel={() => setConfirming(false)}
+        busy={approve.isPending}
+        confirmDisabled={!preview.data}
+      >
+        <p>승인하면 바로 전달합니다.</p>
+        <p>
+          {preview.data
+            ? `받는 곳: ${recipientsText(preview.data.recipients)}`
+            : preview.isError
+              ? "받는 곳을 확인하지 못했습니다. 창을 닫고 다시 시도해 주세요."
+              : "받는 곳을 확인하고 있습니다."}
+        </p>
+      </ConfirmDialog>
+    </>
   );
 }

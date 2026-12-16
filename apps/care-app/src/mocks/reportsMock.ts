@@ -5,7 +5,7 @@
 // - `POST /reports/{id}/approval`: 사회복지사만. `PENDING_REVIEW`가 아니면 409 `REPORT_STATUS_CONFLICT`,
 //   결과 분류가 없는 사건 보고서는 409 `REPORT_OUTCOME_REQUIRED`(이번 범위에는 결과 분류를 채우는 길이 없어 사건 보고서는 승인되지 않습니다).
 import { INCIDENT_HANDLING_LABEL, REPORT_INCIDENT_STATUS_LABEL } from "../features/reports/labels.js";
-import type { DailyReportContent, ErrorCode, IncidentHandling, IncidentOutcome, IncidentStatus, IncidentType, ReportDetail, ReportListItem, Role } from "@ai-care/contracts";
+import type { DailyReportContent, ErrorCode, IncidentHandling, IncidentOutcome, IncidentStatus, IncidentType, ReportDetail, ReportListItem, Role, IncidentReportContent } from "@ai-care/contracts";
 
 const REPORT_ID = (n: number) => `60000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const RECIPIENT = {
@@ -136,8 +136,10 @@ export function initialReports(): MockReport[] {
       incidentId: "80000000-0000-4000-8000-000000000001",
       recipient: RECIPIENT.kim,
       createdAt: "2026-12-09T15:30:00+09:00",
-      content: null,
+      content: incidentContent(),
     }),
+    report(6, { recipient: RECIPIENT.lee, status: "DELIVERED", reportDate: "2026-12-07", createdAt: "2026-12-08T00:10:00+09:00", approvedAt: "2026-12-08T09:00:00+09:00", content: dailyContent("이○○", "2026-12-07") }),
+    report(7, { recipient: RECIPIENT.hong, status: "GENERATING", reportDate: "2026-12-10", createdAt: "2026-12-10T00:12:00+09:00" }),
   ];
 }
 
@@ -169,6 +171,10 @@ export function createReportMock(deps: ReportMockDeps) {
   const reports = new Map(initialReports().map((r) => [r.id, r] as const));
   /** 서버가 받은 승인 요청 */
   const approvals: string[] = [];
+  const revisions = new Map<string, unknown[]>();
+  /** 사건 보고서를 열어 본 전달본. 수정하면 지웁니다. */
+  const previewed = new Map<string, Set<string>>();
+  let nextRejection: ErrorCode | null = null;
   const ok = (data: unknown, meta: Record<string, unknown> = {}) => deps.json(200, { data, meta: { ...meta, traceId: deps.traceId() } });
 
   /** 이상 소견이 위, 그다음 만든 시각 최신순. 키가 곧 커서입니다. */
@@ -190,18 +196,20 @@ export function createReportMock(deps: ReportMockDeps) {
         return deps.fail("VALIDATION_FAILED", { fields: [{ field: "cursor", reason: "INVALID" }] });
       }
     }
-    const status = params.get("status");
+    const status = params.get("status")?.split(",");
+    const date = params.get("date");
     const type = params.get("type");
     const recipientId = params.get("recipientId");
     const isTest = params.get("isTest");
     const ordered = [...reports.values()]
-      .filter((r) => (!status || r.status === status) && (!type || r.type === type) && (!recipientId || r.recipient.id === recipientId) && (isTest === null || String(r.isTest) === isTest))
+      .filter((r) => (status ? status.includes(r.status) : r.status !== "GENERATING") && (!date || r.reportDate === date) && (!type || r.type === type) && (!recipientId || r.recipient.id === recipientId) && (isTest === null || String(r.isTest) === isTest))
       .map((r) => ({ r, key: keyOf(r) }))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const rest = after === null ? ordered : ordered.filter((e) => e.key > after);
     const page = rest.slice(0, limit);
     const nextCursor = rest.length > limit ? btoa(page[page.length - 1]!.key) : null;
-    return ok(page.map((e) => toItem(e.r)), { nextCursor });
+    const generatingCount = [...reports.values()].filter((r) => r.status === "GENERATING").length;
+    return ok(page.map((e) => toItem(e.r)), { nextCursor, generatingCount });
   }
 
   function detail(req: Request, id: string): Response {
@@ -212,22 +220,183 @@ export function createReportMock(deps: ReportMockDeps) {
     return found ? ok(found) : deps.fail("RESOURCE_NOT_FOUND");
   }
 
-  function approve(req: Request, id: string): Response {
+  /** 사회복지사 확인까지 한 번에 */
+  function forSocialWorker(req: Request, id: string): { userId: string; found: MockReport } | Response {
     const auth = deps.authenticate(req);
     if (auth instanceof Response) return auth;
     if (auth.account.me.role !== "SOCIAL_WORKER") return deps.fail("AUTH_ROLE_FORBIDDEN");
     const found = reports.get(id);
-    if (!found) return deps.fail("RESOURCE_NOT_FOUND");
-    approvals.push(id);
-    if (found.status !== "PENDING_REVIEW") return deps.fail("REPORT_STATUS_CONFLICT");
-    // 사건 보고서는 결과 분류가 없으면 승인되지 않습니다(명세 F-RPT-05). 이번 범위에는 채우는 길이 없습니다.
-    if (found.type === "INCIDENT") return deps.fail("REPORT_OUTCOME_REQUIRED");
-    const approvedAt = deps.now().toISOString();
-    reports.set(id, { ...found, status: "APPROVED", approvedAt, version: found.version + 1 });
-    return ok({ id, status: "APPROVED", approvedAt, approvedBy: auth.account.me.id });
+    return found ? { userId: auth.account.me.id, found } : deps.fail("RESOURCE_NOT_FOUND");
   }
 
-  return { list, detail, approve, approvals };
+  function approveOne(found: MockReport, isBulk: boolean): ErrorCode | string {
+    approvals.push(found.id);
+    if (nextRejection) {
+      const code = nextRejection;
+      nextRejection = null;
+      return code;
+    }
+    if (found.status !== "PENDING_REVIEW" || (isBulk && found.type !== "DAILY")) return "REPORT_STATUS_CONFLICT";
+    if (isBulk && found.hasAnomaly) return "REPORT_HAS_ANOMALY";
+    if (found.type === "INCIDENT" && (previewed.get(found.id)?.size ?? 0) < 2) return "REPORT_PREVIEW_REQUIRED";
+    const approvedAt = deps.now().toISOString();
+    reports.set(found.id, { ...found, status: "APPROVED", approvedAt, version: found.version + 1 });
+    return approvedAt;
+  }
+
+  function approve(req: Request, id: string): Response {
+    const target = forSocialWorker(req, id);
+    if (target instanceof Response) return target;
+    const result = approveOne(target.found, false);
+    if (result.startsWith("REPORT_")) return deps.fail(result as ErrorCode);
+    return ok({ id, status: "APPROVED", approvedAt: result, approvedBy: target.userId });
+  }
+
+  async function approveBulk(req: Request): Promise<Response> {
+    const auth = deps.authenticate(req);
+    if (auth instanceof Response) return auth;
+    if (auth.account.me.role !== "SOCIAL_WORKER") return deps.fail("AUTH_ROLE_FORBIDDEN");
+    const { reportIds } = (await req.json()) as { reportIds: string[] };
+    const results = reportIds.map((reportId) => {
+      const found = reports.get(reportId);
+      const result = found ? approveOne(found, true) : "RESOURCE_NOT_FOUND";
+      if (result.startsWith("RE") === false) return { reportId, status: "APPROVED" };
+      const message = result === "REPORT_HAS_ANOMALY" ? "이상 소견이 있는 보고서는 한 건씩 확인해 주세요." : "지금 상태에서는 승인할 수 없습니다.";
+      return { reportId, error: { code: result, message } };
+    });
+    return ok({ results });
+  }
+
+  async function edit(req: Request, id: string): Promise<Response> {
+    const target = forSocialWorker(req, id);
+    if (target instanceof Response) return target;
+    const { found, userId } = target;
+    const body = (await req.json()) as { version: number; changes: Array<{ path: string; text: string }> };
+    if (found.status !== "PENDING_REVIEW") return deps.fail("REPORT_STATUS_CONFLICT");
+    if (found.version !== body.version) return deps.fail("REPORT_VERSION_CONFLICT");
+    const content = structuredClone(found.content) as unknown as Record<string, unknown>;
+    const edits = body.changes.map(({ path, text }) => {
+      const keys = path.split(".");
+      const last = keys.pop()!;
+      let node = content;
+      for (const key of keys) {
+        if (node[key] === null) node[key] = { text: "", source: "INPUT" };
+        node = node[key] as Record<string, unknown>;
+      }
+      const before = typeof node[last] === "string" ? (node[last] as string) : null;
+      node[last] = text;
+      return { path, before, after: text };
+    });
+    const next = { ...found, content: content as unknown as MockReport["content"], version: found.version + 1 };
+    reports.set(id, next);
+    previewed.delete(id);
+    revisions.set(id, [
+      { id: REPORT_ID(900 + next.version), revision: next.revision, reason: "EDITED", edits, createdBy: { id: userId, name: "박○○" }, createdAt: deps.now().toISOString() },
+      ...(revisions.get(id) ?? []),
+    ]);
+    return ok(next);
+  }
+
+  function listRevisions(req: Request, id: string): Response {
+    const target = forSocialWorker(req, id);
+    return target instanceof Response ? target : ok({ items: revisions.get(id) ?? [] });
+  }
+
+  function preview(req: Request, id: string, url: URL): Response {
+    const target = forSocialWorker(req, id);
+    if (target instanceof Response) return target;
+    const { found } = target;
+    const audience = url.searchParams.get("audience") === "GUARDIAN" ? "GUARDIAN" : "AGENCY";
+    if (found.content === null) return deps.fail("REPORT_STATUS_CONFLICT");
+    previewed.set(id, (previewed.get(id) ?? new Set()).add(audience));
+    return ok({
+      audience,
+      type: found.type,
+      copy: previewCopy(found, audience),
+      omitted: audience === "GUARDIAN" ? ["이상 징후", "안부확인 업무내용(생활지원사 메모)"] : [],
+      recipients: { agencyEmail: "agency@example.test", guardianCount: found.recipient.id === RECIPIENT.lee.id ? 0 : 2 },
+    });
+  }
+
+  /** 사건 보고서가 가리키는 사건을 바꿉니다(mock 사건과 잇는 데 씀). */
+  function linkIncident(reportId: string, incidentId: string) {
+    reports.set(reportId, { ...reports.get(reportId)!, incidentId });
+  }
+
+  /** 다음 승인 한 번을 이 오류 코드(`REPORT_…`)로 거절합니다. */
+  function rejectNextApproval(code: ErrorCode) {
+    nextRejection = code;
+  }
+
+  /** 다른 사람이 먼저 고친 것처럼 버전만 올립니다. */
+  function bumpVersion(reportId: string) {
+    const found = reports.get(reportId)!;
+    reports.set(reportId, { ...found, version: found.version + 1 });
+  }
+
+  return { bumpVersion, rejectNextApproval, list, detail, approve, approveBulk, edit, listRevisions, preview, approvals, linkIncident };
 }
 
 export type ReportMock = ReturnType<typeof createReportMock>;
+
+const AGENCY = { name: "가상복지센터", phone: "02-000-0000" };
+
+/** 서버의 전달본 규칙(`toAgency…`·`toGuardian…`)을 줄여 흉내 냅니다. */
+function previewCopy(r: MockReport, audience: "AGENCY" | "GUARDIAN"): Record<string, unknown> {
+  if (r.type === "INCIDENT") {
+    const content = r.content as IncidentReportContent;
+    const { guardian, ...rest } = content;
+    if (audience === "AGENCY") return rest;
+    return {
+      summaryLine: (guardian as { summaryLine?: string }).summaryLine ?? "",
+      agency: AGENCY,
+      recipientName: r.recipient.name,
+      detectedAt: content.accident.occurredAt,
+      place: content.accident.place,
+      handling: "ON_SITE",
+      planSummary: (guardian as { planSummary?: string }).planSummary ?? null,
+    };
+  }
+  const content = r.content as DailyReportContent;
+  if (audience === "AGENCY") {
+    return { ...content, guardian: undefined, review: null };
+  }
+  return {
+    date: r.reportDate,
+    recipientName: r.recipient.name,
+    summaryLine: content.guardian.summaryLine || "오늘도 잘 지내셨습니다.",
+    overallStatus: content.overallStatus,
+    activity: content.activity,
+    visitLogs: content.visitLogs.map((v) => ({ serviceName: v.serviceName, startTime: v.startTime, endTime: v.endTime })),
+    incidents: content.incidents.map((i) => ({ type: i.type, detectedAt: i.detectedAt ?? null, handling: i.handling ?? null })),
+    recommendations: content.guardian.recommendations,
+    agency: AGENCY,
+  };
+}
+
+/** 사건 보고서 본문(F-RPT-03 구성 0~7). 안쪽 키는 명세에 없는 것이 많아 문장 하나씩만 둡니다. */
+function incidentContent(): IncidentReportContent {
+  return {
+    summary: { text: "12월 9일 거실에서 낙상이 의심되어 담당자가 확인했습니다." },
+    agency: { name: AGENCY.name },
+    recipient: { name: "김○○" },
+    environment: { text: "독거, 거실과 침실에 카메라" },
+    accident: {
+      accidentTypes: ["낙상 의심"],
+      place: "거실",
+      occurredAt: "2026-12-09T15:20:00+09:00",
+      cause: null,
+      foundAt: "2026-12-09T15:20:00+09:00",
+      foundBy: "시스템 자동 감지",
+      timeline: [],
+      actions: [],
+      plan: { text: "며칠 동안 걸음을 살핍니다.", source: "AI" },
+      hospital: null,
+      guardianContactResult: null,
+    },
+    evidence: { text: "감지 점수 87" },
+    judgement: {},
+    result: {},
+    guardian: { summaryLine: "거실에서 낙상이 의심되어 확인했습니다.", planSummary: "며칠 더 살펴봅니다." },
+  };
+}

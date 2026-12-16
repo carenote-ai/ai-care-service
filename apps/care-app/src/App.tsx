@@ -33,7 +33,6 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
   { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
-  { path: "/reports/:reportId", screenId: "ST-060", title: "보고서 보기", frame: "menu" },
   { path: "/gd/reports/:reportId", screenId: "GD-031", title: "보고서 보기", frame: "menu" },
   { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
   { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
@@ -76,6 +75,8 @@ export function App() {
             {/* SW-020 보고서 목록·SW-030 일일 리포트 검토(#142) */}
             <Route path={ROUTES.socialWorkerReports} element={<ReportList />} />
             <Route path="/sw/reports/:reportId" element={<ReportReview />} />
+            {/* ST-060 보고서 보기(읽기 전용). 같은 화면이 역할과 상태를 보고 읽기 전용으로 그립니다. */}
+            <Route path="/reports/:reportId" element={<ReportReview />} />
             {PLACEHOLDERS.map((p) => (
               <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
             ))}

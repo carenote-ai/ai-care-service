@@ -14,6 +14,8 @@ import type {
   PushTokenUpdateRequest,
   ReapplicationRequest,
   RecipientAssignment,
+  ReportEditRequest,
+  ReportPreviewAudience,
   ReportListQueryInput,
   SignupResponse,
   StaffSignupRequest,
@@ -38,7 +40,7 @@ import * as reports from "./reports.js";
 import * as signup from "./signup.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
-import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
+import type { ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListPage, ReportPreviewResponse, ReportRevisionsResponse } from "./reports.js";
 import type { VisitLogListPage } from "./visitLogs.js";
 import type {
   ActionRequest,
@@ -61,7 +63,15 @@ export type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
 export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
-export type { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListPage } from "./reports.js";
+export type {
+  ReportApprovalResponse,
+  ReportBulkApprovalResponse,
+  ReportDetail,
+  ReportListItem,
+  ReportListPage,
+  ReportPreviewResponse,
+  ReportRevisionsResponse,
+} from "./reports.js";
 export type { VisitLogListPage } from "./visitLogs.js";
 export type {
   ActionRequest,
@@ -150,6 +160,14 @@ export interface CareApi {
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
   /** 보고서 상세(`SW-030`) */
   getReport(reportId: string): Promise<ReportDetail>;
+  /** 보고서 문장 고치기(`SW-030`·`SW-031`) */
+  editReport(reportId: string, body: ReportEditRequest): Promise<ReportDetail>;
+  /** 이전 판·수정 내역 */
+  listReportRevisions(reportId: string): Promise<ReportRevisionsResponse>;
+  /** 전달본 미리 보기(`SW-034`)와 받는 곳 */
+  previewReport(reportId: string, audience: ReportPreviewAudience): Promise<ReportPreviewResponse>;
+  /** 일괄 승인(`SW-020`) */
+  approveReports(reportIds: string[]): Promise<ReportBulkApprovalResponse>;
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
   /** 보고서 승인(`SW-030`). 본문 없음. 409는 서버 문구가 담긴 `ApiError` */
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
@@ -199,6 +217,10 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),
     getReport: (reportId) => reports.getReport(authed, reportId),
+    editReport: (reportId, body) => reports.editReport(authed, reportId, body),
+    listReportRevisions: (reportId) => reports.listReportRevisions(authed, reportId),
+    previewReport: (reportId, audience) => reports.previewReport(authed, reportId, audience),
+    approveReports: (reportIds) => reports.approveReports(authed, reportIds),
     askReport: (body) => chat.askReport(authed, body),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
