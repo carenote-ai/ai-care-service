@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, lt, or } from "drizzle-orm";
 import { schema } from "../db/index.js";
 import type { DbExecutor } from "../queue/index.js";
 
@@ -80,15 +80,30 @@ export async function computeDeviceDayStats(
   };
 }
 
-/** 대상자의 활성 기기(카메라)마다 하루 통계를 냅니다. 일일 리포트(#116)가 부릅니다. */
+/**
+ * 대상자의 기기(카메라)마다 하루 통계를 냅니다. 일일 리포트(#116)가 부릅니다.
+ * 지금 활성인 기기에 더해, 그날 heartbeat가 있던 기기와 `includeDeviceIds`(그날 활동 묶음을 보낸 기기)도 넣습니다.
+ * 그날 뒤에 폐기하거나 바꾼 카메라의 그날 기록이 빠지지 않게 하기 위해서입니다.
+ */
 export async function computeRecipientDayStats(
   db: DbExecutor,
-  input: { recipientId: string; dayStart: Date; dayEnd?: Date; excludedRanges?: readonly TimeRange[] },
+  input: { recipientId: string; dayStart: Date; dayEnd?: Date; excludedRanges?: readonly TimeRange[]; includeDeviceIds?: readonly string[] },
 ): Promise<Array<DeviceDayStats & { label: string }>> {
+  const dayStart = alignToMinute(input.dayStart);
+  const dayEnd = input.dayEnd ?? new Date(dayStart.getTime() + 24 * 60 * MINUTE_MS);
+  const hasHeartbeat = db
+    .select({ id: deviceHeartbeats.id })
+    .from(deviceHeartbeats)
+    .where(and(eq(deviceHeartbeats.deviceId, devices.id), gte(deviceHeartbeats.receivedAt, dayStart), lt(deviceHeartbeats.receivedAt, dayEnd)));
   const cameras = await db
     .select({ id: devices.id, label: devices.label })
     .from(devices)
-    .where(and(eq(devices.recipientId, input.recipientId), eq(devices.status, "ACTIVE")))
+    .where(
+      and(
+        eq(devices.recipientId, input.recipientId),
+        or(eq(devices.status, "ACTIVE"), exists(hasHeartbeat), inArray(devices.id, [...(input.includeDeviceIds ?? [])])),
+      ),
+    )
     .orderBy(asc(devices.createdAt), asc(devices.id));
   const result: Array<DeviceDayStats & { label: string }> = [];
   for (const camera of cameras) {
