@@ -177,6 +177,8 @@ const app = await buildApp({
           outbox: queue.outbox,
         }
       : undefined,
+  // 보호자 초대 코드·연결(#119). 관리자 확인에 서명 키가 필요합니다. 보호자 가입은 위 `signup`이 함께 엽니다.
+  guardians: env.AUTH_JWT_SECRET ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, logger } : undefined,
   // 사건 조회·열람 연장(#130). 대상자 API와 같은 조건(서명 키, `_enc` 암호화 키)에서만 엽니다.
   incidents:
     env.AUTH_JWT_SECRET && cipher

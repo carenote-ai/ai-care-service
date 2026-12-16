@@ -6,6 +6,7 @@ import { RequireAuth } from "./components/RequireAuth.js";
 import { Start } from "./pages/CM-001_Start/index.js";
 import { Login } from "./pages/CM-010_Login/index.js";
 import { StaffSignup } from "./pages/CM-020_StaffSignup/index.js";
+import { GuardianSignup } from "./pages/CM-021_GuardianSignup/index.js";
 import { TermsPage } from "./pages/CM-022_Terms/index.js";
 import { PendingApproval } from "./pages/CM-030_PendingApproval/index.js";
 import { Permissions } from "./pages/CM-040_Permissions/index.js";
@@ -36,19 +37,15 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
 
-const PUBLIC_PLACEHOLDERS = [{ path: ROUTES.signupGuardian, screenId: "CM-021", title: "보호자 가입" }] as const; // #119
-
 export function App() {
   return (
     <Routes>
       <Route path={ROUTES.start} element={<Start />} />
       <Route path={ROUTES.login} element={<Login />} />
-      {/* CM-020 담당자 가입, CM-022 약관 내용(내 정보의 "약관 보기"도 이 화면. 로그인 전에도 봄) (#87) */}
+      {/* CM-020 담당자 가입(#87), CM-021 보호자 가입(#119), CM-022 약관 내용(내 정보의 "약관 보기"도 이 화면. 로그인 전에도 봄) (#87) */}
       <Route path={ROUTES.signupCareWorker} element={<StaffSignup />} />
+      <Route path={ROUTES.signupGuardian} element={<GuardianSignup />} />
       <Route path={ROUTES.terms} element={<TermsPage />} />
-      {PUBLIC_PLACEHOLDERS.map((p) => (
-        <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame="public" />} />
-      ))}
       <Route element={<RequireAuth />}>
         {/* 로그인한 모든 화면 위에 긴급 창(ST-010)을 띄웁니다(#125). */}
         <Route element={<EmergencyLayout />}>
