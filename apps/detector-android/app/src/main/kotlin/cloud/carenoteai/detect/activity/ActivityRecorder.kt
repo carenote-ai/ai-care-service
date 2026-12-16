@@ -19,6 +19,11 @@ class ActivityRecorder(
     private val submit: (PendingEvent) -> Unit,
     private val onStoreFailed: (Exception) -> Unit = {},
     private val accumulator: ActivityAccumulator = ActivityAccumulator(),
+    /**
+     * 기기 시각을 서버 시각으로 보정합니다(03 F-DET-07 4번). 기기 시계가 서버보다 `device.clock_skew_max_sec` 넘게 빠르면
+     * 정각에 보낸 묶음을 서버가 "아직 오지 않은 시각"으로 거절하므로, 칸 나누기와 닫기에 보정한 시각을 씁니다.
+     */
+    private val toServerMs: (Long) -> Long = { it },
 ) {
     @Volatile
     private var savedMinute: Long? = null
@@ -30,22 +35,23 @@ class ActivityRecorder(
     fun start() = scheduler.execute { guarded { store.load(deviceId)?.let(accumulator::restore) } }
 
     /** 분석 스레드에서 판정이 끝난 프레임마다 부릅니다. */
-    fun onFrame(nowEpochMs: Long, posture: Posture, isPersonSeen: Boolean, isMoved: Boolean, cancelledTotal: Int) {
+    fun onFrame(deviceEpochMs: Long, posture: Posture, isPersonSeen: Boolean, isMoved: Boolean, cancelledTotal: Int) {
         if (isDiscarded) return
+        val nowEpochMs = toServerMs(deviceEpochMs)
         accumulator.onFrame(nowEpochMs, posture, isPersonSeen, isMoved, cancelledTotal)?.let { send(it) }
         val minute = TimeUnit.MILLISECONDS.toMinutes(nowEpochMs)
         if (savedMinute == minute) return
         savedMinute = minute
-        scheduler.execute { guarded { accumulator.snapshot()?.let { store.save(it, deviceId) } } }
+        scheduler.execute { guarded { saveCurrent() } }
     }
 
     /** 주기적으로 부릅니다. 프레임이 끊겨도 끝난 시각의 묶음을 보냅니다. */
-    fun tick(nowEpochMs: Long) {
-        accumulator.closeIfEnded(nowEpochMs)?.let { send(it) }
+    fun tick(deviceEpochMs: Long) {
+        accumulator.closeIfEnded(toServerMs(deviceEpochMs))?.let { send(it) }
     }
 
     fun shutdown() {
-        scheduler.execute { guarded { accumulator.snapshot()?.let { store.save(it, deviceId) } } }
+        scheduler.execute { guarded { saveCurrent() } }
         scheduler.shutdown()
     }
 
@@ -61,7 +67,18 @@ class ActivityRecorder(
         val version = configVersion() ?: return
         submit(PendingEvent.activityBatch(hour, version))
         // 다음 시각의 것을 이미 저장했을 수 있으므로, 지금 모으는 것이 있으면 그것으로 덮고 없으면 지웁니다.
-        scheduler.execute { guarded { accumulator.snapshot()?.let { store.save(it, deviceId) } ?: store.clear() } }
+        scheduler.execute { guarded { if (!saveCurrent()) store.clear() } }
+    }
+
+    /**
+     * 모으는 것이 있으면 저장합니다. 저장 스레드에서만 부릅니다. 버린 뒤에 줄에 들어온 일은 아무것도 쓰지 않습니다(G-54).
+     * 저장했으면 `true`
+     */
+    private fun saveCurrent(): Boolean {
+        if (isDiscarded) return false
+        val current = accumulator.snapshot() ?: return false
+        store.save(current, deviceId)
+        return true
     }
 
     private fun guarded(block: () -> Unit) {

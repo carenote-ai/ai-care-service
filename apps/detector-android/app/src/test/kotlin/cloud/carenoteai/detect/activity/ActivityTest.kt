@@ -174,11 +174,60 @@ class ActivityTest {
         assertFalse(File(folder.root, "current").exists())
     }
 
+    @Test
+    fun `기기 시계가 빨라도 서버 시각으로 시각이 끝나야 보낸다`() {
+        val sent = mutableListOf<PendingEvent>()
+        val recorder = recorder(sent, toServerMs = { it - 60_000 })
+        recorder.onFrame(HOUR + 60_000, Posture.STANDING, true, false, 0)
+
+        recorder.tick(HOUR + 3_600_000)
+        assertTrue(sent.isEmpty())
+
+        recorder.tick(HOUR + 3_660_000)
+        assertEquals("2026-12-16T03:00:00Z", JSONObject(sent.single().body).getJSONObject("payload").getString("hourStart"))
+    }
+
+    @Test
+    fun `시계가 같은 분 안에서 뒤로 가도 한 분의 합이 60초를 넘지 않는다`() {
+        val accumulator = ActivityAccumulator()
+        accumulator.feed(HOUR, 59, Posture.LYING)
+        accumulator.feed(HOUR + 10_000, 30, Posture.SITTING)
+
+        val first = bucket(accumulator.snapshot()!!.toPayload(), 0)
+
+        assertEquals(60, listOf("standingSec", "sittingSec", "lyingSec", "absentSec").sumOf { first.getInt(it) })
+    }
+
+    @Test
+    fun `버리기 전에 줄에 든 저장 일이 버린 뒤에 돌아도 쓰지 않는다`() {
+        val queued = mutableListOf<() -> Unit>()
+        val recorder = recorder(mutableListOf(), scheduler = object : EventScheduler {
+            override fun execute(task: () -> Unit) {
+                queued += task
+            }
+
+            override fun schedule(delayMs: Long, task: () -> Unit) = Unit
+
+            override fun shutdown() = Unit
+        })
+        recorder.onFrame(HOUR, Posture.LYING, true, false, 0)
+
+        recorder.discard()
+        queued.forEach { it() }
+
+        assertFalse(File(folder.root, "current").exists())
+    }
+
     private val sealer = memorySealer()
 
-    private fun recorder(sent: MutableList<PendingEvent>) = ActivityRecorder(
+    private fun recorder(
+        sent: MutableList<PendingEvent>,
+        scheduler: EventScheduler = Direct,
+        toServerMs: (Long) -> Long = { it },
+    ) = ActivityRecorder(
         store = ActivityStore(File(folder.root, "current"), sealer),
-        scheduler = Direct,
+        scheduler = scheduler,
+        toServerMs = toServerMs,
         deviceId = DEVICE_ID,
         configVersion = { CONFIG_VERSION },
         submit = { sent += it },

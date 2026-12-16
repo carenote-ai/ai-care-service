@@ -81,11 +81,14 @@ class ActivityAccumulator {
         lastFrameMs = nowEpochMs
 
         var minute = minutes[index]
+        // 시계가 같은 분 안에서 뒤로 가면 센 구간을 다시 지납니다. 합이 60초를 넘으면 서버가 묶음 전체를 받지 않으므로 남은 만큼만 더합니다.
+        val room = MINUTE_MS - (minute.standingMs + minute.sittingMs + minute.lyingMs + minute.absentMs)
+        val counted = minOf(elapsed, room)
         minute = when {
-            !isPersonSeen -> minute.copy(absentMs = minute.absentMs + elapsed)
-            posture == Posture.STANDING -> minute.copy(standingMs = minute.standingMs + elapsed)
-            posture == Posture.SITTING -> minute.copy(sittingMs = minute.sittingMs + elapsed)
-            posture == Posture.LYING -> minute.copy(lyingMs = minute.lyingMs + elapsed)
+            !isPersonSeen -> minute.copy(absentMs = minute.absentMs + counted)
+            posture == Posture.STANDING -> minute.copy(standingMs = minute.standingMs + counted)
+            posture == Posture.SITTING -> minute.copy(sittingMs = minute.sittingMs + counted)
+            posture == Posture.LYING -> minute.copy(lyingMs = minute.lyingMs + counted)
             else -> minute
         }
         if (isMoved) {

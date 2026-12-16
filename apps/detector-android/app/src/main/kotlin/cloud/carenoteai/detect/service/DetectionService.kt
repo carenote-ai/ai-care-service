@@ -509,6 +509,7 @@ class DetectionService : LifecycleService() {
             deviceId = deviceId,
             configVersion = { active?.settings?.configVersion },
             submit = sender::submit,
+            toServerMs = DetectionStatus::serverEpochMs,
             onStoreFailed = { error -> Log.w(TAG, "활동 요약을 저장하지 못함: ${error.javaClass.simpleName}") },
         )
         activitySender = sender
