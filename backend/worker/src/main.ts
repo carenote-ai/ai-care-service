@@ -15,6 +15,7 @@ import {
   createEscalationPhaseRegistry,
   createEscalationTimerGuard,
   createEscalationTimerHandler,
+  createIncidentClosedHandler,
   createRecheckHandlers,
   createRecheckRequester,
   createRecordingDevicePush,
@@ -39,7 +40,7 @@ import {
   createRecordingDispatcher,
 } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer, type QueueConsumer } from "@ai-care/shared/queue";
-import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
+import { createDbModeConditions, createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
 import { createPdfRenderer, createReportMailSender } from "./report-delivery-adapters.js";
 import { createLlmForWorker, startReportConsumerFromEnv, startScheduledJobs } from "./report-queue.js";
@@ -249,7 +250,7 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
   const chainStepGuard = createChainStepGuard(queue.db);
   const escalationTimerGuard = createEscalationTimerGuard(queue.db);
 
-  // 긴급 큐 처리: `PUSH_SEND`(1차·2차·보호자 알림), `ESCALATION_TIMER`(확인·조치 타이머, #103). 다른 종류는 그 이슈가 처리기를 이 등록표에 더합니다.
+  // 긴급 큐 처리: `PUSH_SEND`(1차·2차·보호자 알림), `ESCALATION_TIMER`(확인·조치 타이머, #103), `INCIDENT_CLOSED`(종료 후처리, #134). 다른 종류는 그 이슈가 처리기를 이 등록표에 더합니다.
   const consumer = startQueueConsumer({
     queue: "EMERGENCY",
     db: queue.db,
@@ -265,6 +266,9 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
         sendRetryCount: config.alert.send_retry_count,
       }),
       ESCALATION_TIMER: createEscalationTimerHandler({ db: queue.db, outbox: queue.outbox, registry: phaseRegistry, sendOpsAlert, logger, notifyIncidentUpdated }),
+      // 사건 종료 후처리(#134): 영상 중지, 유지 조건이 끝났으면 사건 모드 중지, 종료 알림, 사건 보고서 작업. 유지 판정은 API의 상태 확인과 같은 조건입니다.
+      // 실시간 방 닫기·열람 권한 만료는 #182가 `closeLiveView`로 붙입니다.
+      INCIDENT_CLOSED: createIncidentClosedHandler({ db: queue.db, redis, conditions: createDbModeConditions(), notifyIncidentUpdated, logger }),
     }),
     // 체인 단계 발송은 보내기 전에 사건이 끝났는지·이전 담당자 앞인지 보고(F-NTF-01 11번, #103 할 일 8),
     // 타이머는 지난 타이머(그 사이 조치 타이머 등록·다음 단계)면 키를 남기지 않고 지웁니다(#103).
