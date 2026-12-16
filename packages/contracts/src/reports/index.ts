@@ -1,7 +1,7 @@
 // 보고서 목록·상세·승인의 요청·응답 형식 (명세 04 F-RPT-04·05, 06장 2, 이슈 #141 중간발표 범위).
 // `GET /reports`, `GET /reports/{reportId}`, `POST /reports/{reportId}/approval`. 응답 스키마는 `{ data, meta }`의 `data` 부분입니다(규약 5-3).
 //
-// 담당자 화면(#142)과 관리자 조회(F-RPT-04 8번)가 쓰는 목록·상세·승인·수정·수정 내역·미리 보기·일괄 승인 형식과 반려·보완(F-RPT-06, #156) 형식입니다. 보호자 전달본 열람(#145)은 해당 이슈가 더합니다.
+// 담당자 화면(#142)과 관리자 조회(F-RPT-04 8번)가 쓰는 목록·상세·승인·수정·수정 내역·미리 보기·일괄 승인 형식과 반려·보완(F-RPT-06, #156) 형식입니다. 보호자 전달본 열람(#145) 형식은 파일 끝에 있습니다.
 //
 // 명세 06장이 모양을 정하지 않아 이 파일에서 정한 것(명세 반영 PR 전까지 `[제안]`):
 // - 목록의 쿼리 이름(`status`·`type`·`recipientId`·`isTest`)과 한 줄의 모양. 줄의 "AI 생성 실패"는 `isAiGenerationFailed`, "입력이 바뀜"은 `isInputChanged`입니다.
@@ -17,8 +17,8 @@
 // 목록 줄과 상세에는 대상자 이름이 들어 있습니다(담당자 화면이라 배정된 대상자의 보고서만 나옵니다).
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, Uuid } from "../common.js";
-import { DeliveryChannel, DeliveryStatus, ReportStatus, ReportType } from "../enums/index.js";
-import { AnomalyCode, DailyReportContent, IncidentReportContent } from "../data/report.js";
+import { DeliveryChannel, DeliveryStatus, IncidentType, ReportStatus, ReportType } from "../enums/index.js";
+import { AnomalyCode, DailyReportContent, IncidentHandling, IncidentReportContent, PostureMinutes } from "../data/report.js";
 import { VisitLogFieldName } from "../documents/index.js";
 import { TimelineEntry } from "../data/monitoring.js";
 import { ErrorCode } from "../errors/index.js";
@@ -296,3 +296,71 @@ export const AdminReportDetail = ReportListItem.extend({
   content: z.record(z.string(), z.unknown()).nullable(),
 });
 export type AdminReportDetail = z.infer<typeof AdminReportDetail>;
+
+// ── 보호자 전달본 열람 `GD-030`·`GD-031` (명세 04 F-RPT-09, 이슈 #145) ──
+//
+// 보호자 토큰의 `GET /reports`, `GET /reports/{reportId}`는 아래 형식입니다. 자기에게 전달(`DELIVERED`)된 보호자용 전달본만 나오고,
+// 항목은 F-RPT-07 허용 목록입니다. 명세 06장이 모양을 정하지 않아 여기서 정했습니다(`[제안]`).
+
+/** 보호자 목록 `data[]`의 한 줄. 정렬은 `date` 최신 순입니다. */
+export const GuardianReportListItem = z.looseObject({
+  id: Uuid,
+  type: ReportType,
+  /** 일일 리포트는 대상 날짜, 사건 보고서는 감지한 날짜(KST) */
+  date: DateOnly,
+  summaryLine: z.string(),
+  recipient: z.looseObject({ id: Uuid, name: z.string() }),
+  isTest: z.boolean(),
+  /** 아직 열람하지 않음("새 글") */
+  isNew: z.boolean(),
+});
+export type GuardianReportListItem = z.infer<typeof GuardianReportListItem>;
+
+/** 전달본의 기관 정보. 기관명과 기관 대표 연락처만 싣습니다(담당자 개인 번호 아님). */
+export const GuardianReportAgency = z.looseObject({ name: z.string(), phone: z.string().nullable() });
+export type GuardianReportAgency = z.infer<typeof GuardianReportAgency>;
+
+const dailyStatus = DailyReportContent.shape.overallStatus.shape;
+
+export const GuardianDailyReportCopy = z.looseObject({
+  date: DateOnly,
+  recipientName: z.string(),
+  summaryLine: z.string(),
+  overallStatus: z.looseObject({
+    activity: z.string(),
+    health: dailyStatus.health,
+    meal: dailyStatus.meal,
+    medication: dailyStatus.medication,
+    /** 위기 언급은 `NEEDS_CHECK`("확인 필요")로만 나갑니다. */
+    emotion: z.union([dailyStatus.emotion, z.literal("NEEDS_CHECK")]),
+  }),
+  activity: z.looseObject({
+    postureMinutes: PostureMinutes,
+    hourly: z.array(z.looseObject({ hour: z.number().int().min(0).max(23), activityIndex: z.number().nonnegative() })),
+  }),
+  visitLogs: z.array(z.looseObject({ serviceName: z.string(), startTime: z.string().nullable(), endTime: z.string().nullable() })),
+  incidents: z.array(z.looseObject({ type: IncidentType, detectedAt: z.string().nullable(), handling: IncidentHandling.nullable() })),
+  recommendations: z.array(z.string()),
+  agency: GuardianReportAgency,
+});
+export type GuardianDailyReportCopy = z.infer<typeof GuardianDailyReportCopy>;
+
+export const GuardianIncidentReportCopy = z.looseObject({
+  summaryLine: z.string(),
+  agency: GuardianReportAgency,
+  recipientName: z.string().nullable(),
+  detectedAt: z.string(),
+  place: z.string().nullable(),
+  handling: IncidentHandling.nullable(),
+  planSummary: z.string().nullable(),
+});
+export type GuardianIncidentReportCopy = z.infer<typeof GuardianIncidentReportCopy>;
+
+const guardianDetailBase = { id: Uuid, date: DateOnly, isTest: z.boolean(), recipient: z.looseObject({ id: Uuid, name: z.string() }) };
+
+/** 보호자 상세 `GET /reports/{reportId}`. 부르면 첫 열람 시각이 전달 기록에 남습니다. */
+export const GuardianReportDetail = z.discriminatedUnion("type", [
+  z.looseObject({ ...guardianDetailBase, type: z.literal(ReportType.enum.DAILY), copy: GuardianDailyReportCopy }),
+  z.looseObject({ ...guardianDetailBase, type: z.literal(ReportType.enum.INCIDENT), copy: GuardianIncidentReportCopy }),
+]);
+export type GuardianReportDetail = z.infer<typeof GuardianReportDetail>;
