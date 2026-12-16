@@ -64,6 +64,19 @@ describe("AD-040 대상자 목록", () => {
 });
 
 describe("AD-041 대상자 등록·수정", () => {
+  it("기관 목록에 새로 등록된 기관이 소속 기관 선택에 보인다 (#173 완료 조건 3)", async () => {
+    const { server } = open("/recipients/new");
+    const agency = (id: string, name: string) => ({ id, sido: "서울특별시", sigungu: "가상구", name, reportEmail: "a@example.test", phone: "02-000-0000" });
+    server.on("GET", "/agencies", () =>
+      new Response(
+        JSON.stringify({ data: [agency("00000000-0000-4000-8000-0000000000e1", "가상 기존 기관"), agency("00000000-0000-4000-8000-0000000000e2", "가상 새 기관")], meta: { traceId: "t", nextCursor: null } }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const group = await screen.findByRole("radiogroup", { name: "소속 기관 (필수)" });
+    expect(within(group).getByLabelText("가상 새 기관 (가상구)")).toBeTruthy();
+  });
+
   it("필수 항목을 비우고 저장하면 필드별 사유가 보이고 요청은 가지 않는다 (완료 조건 1)", async () => {
     const { server } = open("/recipients/new");
     const form = await screen.findByRole("form", { name: "대상자 등록" });
