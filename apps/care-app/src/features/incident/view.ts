@@ -142,15 +142,6 @@ export function featureRows(features: Record<string, number | boolean>): Array<{
   });
 }
 
-/** 점수의 근거 한 줄: 이름을 아는 특징값 가운데 앞의 둘 */
-export function scoreEvidence(features: Record<string, number | boolean>): string {
-  return featureRows(features)
-    .filter((row) => FEATURE_LABELS[row.key])
-    .slice(0, 2)
-    .map((row) => `${row.label} ${row.value}`)
-    .join(" · ");
-}
-
 export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY";
 
 export interface ActionButton {
@@ -172,8 +163,34 @@ export interface ActionPanel {
 
 const CALL119_LAPSED_TEXT = "오탐으로 끝난 뒤 시간이 지나 119 신고를 누를 수 없습니다";
 
+/** 결과 분류 세 값의 화면 글자(명세 03 F-INC-04) */
+export const OUTCOME_OPTIONS = [
+  { value: "REAL_FALL", label: "실제 낙상" },
+  { value: "FALSE_ALARM", label: "오탐" },
+  { value: "OTHER", label: "기타" },
+] as const;
+
+/** 오탐 사유 네 값의 화면 글자(명세 03 F-INC-04 1번) */
+export const FALSE_ALARM_REASON_OPTIONS = [
+  { value: "SIT_OR_LIE", label: "앉기·눕기 동작" },
+  { value: "PICK_UP", label: "물건 줍기" },
+  { value: "CAMERA_BLOCKED", label: "카메라 가림" },
+  { value: "OTHER", label: "기타" },
+] as const;
+
+/** 조치가 오탐이면 결과 분류는 오탐으로 잠기고 사유만 고칠 수 있습니다(F-INC-04 5번). */
+export function isOutcomeLocked(detail: IncidentDetail): boolean {
+  return detail.action?.actionType === "FALSE_ALARM";
+}
+
+/** 오탐 뒤 "119 신고"를 누를 수 있는 마지막 시각을 알리는 한 줄("14:44까지 119 신고를 누를 수 있습니다"). 누를 수 없으면 `null` */
+export function call119UntilText(detail: IncidentDetail, formatTime: (iso: string) => string): string | null {
+  if (detail.action?.actionType !== "FALSE_ALARM" || !detail.myPermissions.call119Until) return null;
+  return `${formatTime(detail.myPermissions.call119Until)}까지 119 신고를 누를 수 있습니다`;
+}
+
 const LABEL = {
-  onSite: "현장 출동·직접 대응",
+  onSite: "직접 대응",
   falseAlarm: "오탐",
   call119: "119 신고",
   closeRecovery: "확인하고 끝내기",
@@ -226,7 +243,7 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
  * - `canAct`가 거짓: 버튼 없음
  * - 조치가 있음(다른 담당자가 조치함, 대응 중): 셋 가운데 "119 신고"만 켜짐
  * - 회복 확인 대기: "확인하고 끝내기"와 "119 신고"
- * - 119로 넘어감: "현장 출동·직접 대응"과 "오탐" 둘
+ * - 119로 넘어감: "직접 대응"과 "오탐" 둘
  * - 그 밖의 진행 중: 셋
  * - 119 신고가 끝났으면(접수 확인 또는 수동 신고, `isCall119Settled`) 어느 경우든 "119 신고"를 두지 않습니다(#374). 조치가 있으면 버튼이 남지 않습니다.
  *   접수되지 않은 자동 신고는 "119 신고"를 그대로 둡니다(다시 접수할 길).
@@ -310,12 +327,14 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
     bands.push({ id: "CALL_NOT_ACCEPTED", tone: "danger", text: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요", call: true });
   }
   if (detail.lateBySec !== null) {
-    const detectedMs = Date.parse(detail.detectedAt);
-    const notifiedAt = Number.isNaN(detectedMs) ? null : new Date(detectedMs + detail.lateBySec * 1000).toISOString();
+    // 서버는 사건 시각(`detectedAt`)에 기록을 받은 시각을 넣으므로 그 시각이 알림 시각이고, 감지 시각은 늦은 만큼 뺀 값입니다
+    // (서버의 늦은 기록 알림 문구와 같은 계산, `device-events.service.ts`).
+    const receivedMs = Date.parse(detail.detectedAt);
+    const sensedAt = Number.isNaN(receivedMs) ? null : new Date(receivedMs - detail.lateBySec * 1000).toISOString();
     bands.push({
       id: "LATE_RECORD",
       tone: "warning",
-      text: `늦게 도착한 기록입니다.${notifiedAt ? ` 감지 ${formatTime(detail.detectedAt)} · 알림 ${formatTime(notifiedAt)}` : ""}`,
+      text: `늦게 도착한 기록입니다.${sensedAt ? ` 감지 ${formatTime(sensedAt)} · 알림 ${formatTime(detail.detectedAt)}` : ""}`,
     });
   }
   if (detail.resumedAt !== null) {
@@ -326,20 +345,42 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
 
 export interface TimerInfo {
   dueMs: number;
+  /** "조치까지 0:42"처럼 앞부분과 남은 시간을 이은 글자 */
   label: string;
+  /** 남은 시간 앞부분: "조치까지"(상태를 볼 수 없음이면 "119까지") */
+  prefix: string;
+  /** 남은 시간 `m:ss` */
+  left: string;
+  /** 시간이 지나면 일어날 일 한 줄. 알 수 없으면(체인 단계가 아직 없음) 없습니다. */
+  after?: string;
   hint?: string;
 }
 
-/** 남은 시간 막대(요소 2). 회복 확인 대기와 끝난 사건에는 막대가 없습니다. */
+/**
+ * 시간이 지나면 일어날 일 한 줄(명세 05장 ST-010·ST-020, 부록 B 322번).
+ * 1차 단계는 "지나면 2차 담당자에게 알립니다", 2차 단계와 상태를 볼 수 없음("119까지")은 "지나면 119에 신고합니다"(`[제안]`).
+ * 체인 단계를 모르면(단계가 아직 없는 새 사건) 쓰지 않습니다.
+ */
+export function afterText(chain: Pick<IncidentDetail["chain"], "step" | "timer">): string | undefined {
+  if (chain.timer === "UNOBSERVED" || chain.step === 2) return "지나면 119에 신고합니다";
+  if (chain.step === 1) return "지나면 2차 담당자에게 알립니다";
+  return undefined;
+}
+
+/** 남은 시간(요소 2). 회복 확인 대기와 끝난 사건에는 없습니다. */
 export function timerInfo(detail: IncidentDetail, nowMs: number): TimerInfo | null {
   if (detail.status !== "NOTIFYING_1ST" && detail.status !== "NOTIFYING_2ND") return null;
   const { dueAt, timer, step } = detail.chain;
   const dueMs = dueAt ? Date.parse(dueAt) : NaN;
   if (Number.isNaN(dueMs)) return null;
   const left = formatRemaining(dueMs, nowMs);
+  const prefix = timer === "UNOBSERVED" ? "119까지" : "조치까지";
   return {
     dueMs,
-    label: timer === "UNOBSERVED" ? `119까지 ${left}` : `조치까지 ${left}`,
+    label: `${prefix} ${left}`,
+    prefix,
+    left,
+    after: afterText(detail.chain),
     hint: step === 2 ? "2차 담당자에게도 알렸습니다" : undefined,
   };
 }

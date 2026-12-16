@@ -7,16 +7,26 @@
 // - QR에 넣는 내용 `DeviceRegistrationQrPayload`(`serverUrl`, `code`). 명세는 "서버 주소와 등록 코드만"이라고만 정했습니다.
 // - 기기 목록 항목의 `health`(`DeviceStatusView`, #99가 채우는 온라인 여부·경고). `status`는 `DeviceStatus`(`ACTIVE`·`REVOKED`)입니다.
 //
+// - 등록 코드 교환 `POST /devices`(이슈 #517)의 요청 `DeviceRegistrationRequest`(`code`·`fcmToken`·`appVersion`)와
+//   응답 `DeviceRegistrationResponse`(`deviceId`·`deviceToken`·`location`·`label`·`recipient`·`serverTime`).
+//   명세 06장 2-3은 경로와 `fcmToken`만 정했으므로 이 이름들도 명세 반영 PR 전까지 `[제안]`입니다.
+//   `fcmToken`은 `null`을 허용하고(필드는 빼지 않음), 앱 버전은 헤더가 아니라 본문 `appVersion`으로 받습니다(12/12 결정).
+//
 // - 등록 코드 원문(`code`)은 발급 응답에 한 번만 싣습니다. 서버는 해시만 저장하고 상태 조회에는 싣지 않습니다.
-// - 어느 응답에도 기기 토큰, 토큰 ID(`devices.token_id`), FCM 토큰을 싣지 않습니다.
+// - 기기 토큰은 등록 교환 응답(`DeviceRegistrationResponse`)에만 한 번 싣습니다. 그 밖의 어느 응답에도 기기 토큰,
+//   토큰 ID(`devices.token_id`), FCM 토큰을 싣지 않습니다.
+// - 서버가 지킬 것(교환 응답): 응답 헤더 `cache-control: no-store`. 기기 토큰·대상자 이름·주소는 이 응답에만 한 번 싣고
+//   다른 기기의 응답과 로그에는 싣지 않습니다. 이름·주소를 폰에 저장하지 않는 방식은 보안 확인 전입니다(부록 B 79번).
 // - 담당자에게 주는 항목(`DeviceListItem`)에는 대상자 이름이 없습니다. 관리자 전체 목록(`AdminDeviceListItem`)만 대상자 번호와 이름을 더합니다.
 //
-// 넣지 않은 것: 등록 코드 교환 `POST /devices`(#96), "데모 모드 허용" 전환(`PATCH /devices/{deviceId}`의 `isDemoModeAllowed`, #162),
-// 감지 설정·상태·바닥 기준선(`/config`·`/state`·`/calibration`).
+// 넣지 않은 것: "데모 모드 허용" 전환(`PATCH /devices/{deviceId}`의 `isDemoModeAllowed`, #162),
+// 상태·바닥 기준선(`/state`·`/calibration`). 감지 설정(`/config`)은 이 파일 끝에 있습니다(#95).
 import { z } from "zod";
-import { CursorQuery, DateTime, Uuid } from "../common.js";
+import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
+import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
 import { DeviceStatusView } from "../data/device-status.js";
 import { CameraLocation, DeviceStatus } from "../enums/index.js";
+import { DetectionProfile } from "../settings/index.js";
 
 /** 표시 이름(예: "안방"). 07장 `devices.label`. 길이 상한은 명세에 없어 `[제안]`입니다. */
 export const DeviceLabel = z.string().trim().min(1).max(30);
@@ -76,6 +86,42 @@ export const DeviceRegistrationQrPayload = z.strictObject({
   code: DeviceRegistrationCodeText,
 });
 export type DeviceRegistrationQrPayload = z.infer<typeof DeviceRegistrationQrPayload>;
+
+// ── 등록 코드 교환 `POST /devices` (감지 앱, 인증 없음 — 등록 코드가 자격) ──
+
+/**
+ * 요청 본문 `[제안]`. 모르는 필드는 거부합니다. `fcmToken`은 FCM 설정이 없는 감지 앱도 등록되도록 `null`을 허용하되 필드는 빼지 않습니다
+ * (DB `devices.fcm_token`은 null 가능). 값이 있으면 `push-tokens`와 같게 1~4096자이고, 빈 문자열은 `null`과 구별되지 않아 거부합니다. `appVersion`은 `devices.app_version`(NOT NULL)을 채우며 `주.부.수`입니다.
+ * 코드가 이미 쓰였으면 `REGISTRATION_CODE_USED`, 만료됐으면 `REGISTRATION_CODE_EXPIRED`(`errors/index.ts`)입니다.
+ * 없는 코드·틀린 코드의 응답(상태·오류 코드)은 #96 서버 구현에서 정합니다.
+ */
+export const DeviceRegistrationRequest = z.strictObject({
+  code: DeviceRegistrationCodeText,
+  fcmToken: z.string().min(1).max(4096).nullable(),
+  appVersion: AppVersion,
+});
+export type DeviceRegistrationRequest = z.infer<typeof DeviceRegistrationRequest>;
+
+/** 응답에 싣는 대상자 정보. 이름과 읍·면·동까지의 주소(`recipients.address_region`)를 등록 응답으로 한 번만 줍니다(F-DEV-02). */
+export const DeviceRegistrationRecipient = z.looseObject({
+  name: z.string().min(1),
+  addressRegion: z.string().min(1),
+});
+export type DeviceRegistrationRecipient = z.infer<typeof DeviceRegistrationRecipient>;
+
+/**
+ * 교환 응답 `201`의 `data` `[제안]`. `deviceToken`은 이 응답에만 한 번 있습니다. 서버는 `cache-control: no-store`로 답하고
+ * 토큰·이름·주소를 로그에 남기지 않습니다. 이름·주소를 폰에 저장하는 방식은 보안 확인 전입니다(부록 B 79번).
+ */
+export const DeviceRegistrationResponse = z.looseObject({
+  deviceId: Uuid,
+  deviceToken: z.string().min(1),
+  location: CameraLocation,
+  label: z.string(),
+  recipient: DeviceRegistrationRecipient,
+  serverTime: DateTime,
+});
+export type DeviceRegistrationResponse = z.infer<typeof DeviceRegistrationResponse>;
 
 // ── 등록 코드 상태 `GET /device-registration-codes/{codeId}` (관리자) ──
 
@@ -160,3 +206,209 @@ export const DeviceRevocationResponse = z.looseObject({
   revokedAt: DateTime,
 });
 export type DeviceRevocationResponse = z.infer<typeof DeviceRevocationResponse>;
+
+// ── 감지 설정 `GET /devices/{deviceId}/config` (감지 앱, 기기 토큰) (명세 02 F-DEV-06, 06장 3-9, 01장 5, 이슈 #95) ──
+// 감지 앱은 숫자 기본값이 없어(F-DEV-06 3번) 이 응답의 값만으로 감지합니다. 그래서 `detection`의 칸은 모두 필수이고 `null`이 없습니다.
+// 예외는 섀도 모델 해시 `detection.shadow.modelSha256` 하나입니다(감지 판정에 쓰지 않는 값, 선택·`null` 허용, 이슈 #651).
+// 칸 하나라도 빠지면 감지 앱은 응답 전체를 버리고 감지를 시작하지 않습니다.
+//
+// `detection`의 모양은 `config/detection.yaml`(현재 프로필을 합친 값)의 `구역.키`를 camelCase로 바꾼 것입니다.
+// 감지 앱의 키 상수(`"절.키"`)와 한 가지 규칙으로 대응하게 하려는 것입니다. 명세 06장 3-9 예시와 다른 곳(PR 본문에 적음, `[제안]`):
+// - 예시의 `detection.inferenceFps`는 `detection.device.inferenceFps`, `detection.fall.stillConfirmSec`는 `detection.alert.stillConfirmSec`입니다.
+// - 예시에 없는 `minSupportedAppVersion`과 나머지 감지 값을 더했습니다(F-DEV-06 2번 "최소 지원 앱 버전", 이슈 #95 할 일 3·4).
+// 고른 구역과 키(허용 목록): `lying`·`fall`·`posture` 전부, `alert`의 무동작 확인·회복 유지, `device`의 감지 폰이 쓰는 키,
+// `incident.skeleton_stream_fps`, `shadow`의 감지 앱 키. 서버만 쓰는 키와 비밀값은 싣지 않습니다.
+//
+// - `meta.serverTime`(서버 시각)이 꼭 있습니다. 감지 폰은 그 값과 자기 시계의 차이를 보정해 취침 시간대를 판정합니다(06장 3-9).
+// - 응답에 대상자 이름·주소·번호, 기기 토큰, 토큰 ID, FCM 토큰을 싣지 않습니다(F-DEV-06 완료 조건).
+// - 최소 지원 버전보다 낮은 앱에도 같은 응답을 줍니다. 감지를 멈추지 않습니다(F-DEV-06 4번).
+
+/**
+ * 설정 버전. 서버가 감지 값(`detection`)으로 만듭니다. 감지 이벤트의 `configVersion`에 그대로 실어 보내면
+ * 서버가 그 버전의 값으로 점수를 다시 계산합니다(03 F-DET-03). 글자 형식은 서버가 정하고 받는 쪽은 그대로 돌려보내기만 합니다.
+ */
+export const DeviceConfigVersion = z.string().min(1).max(64);
+export type DeviceConfigVersion = z.infer<typeof DeviceConfigVersion>;
+
+/** 누움 판정 `lying.*` (프로필 값 포함) */
+export const DeviceConfigLying = z.looseObject({
+  torsoAngleDeg: positiveInt,
+  stillWindowSec: positiveInt,
+  stillMoveRatio: unitRatio,
+  baselineRatio: positiveNumber,
+  baselineDays: positiveInt,
+  sleepStillMin: positiveInt,
+  afterRecoveryStillMin: positiveInt,
+  floorMarginRatio: unitRatio,
+  floorStillMin: positiveInt,
+  nonBedroomStillMin: positiveInt,
+  daytimeStillMin: positiveInt,
+});
+export type DeviceConfigLying = z.infer<typeof DeviceConfigLying>;
+
+/** 낙상 판정 `fall.*` */
+export const DeviceConfigFall = z.looseObject({
+  scoreThreshold: positiveInt,
+  highScoreThreshold: positiveInt,
+  clipBeforeSec: positiveInt,
+  timeContextWeight: z.number().int().min(0),
+  hipDropWindowSec: positiveNumber,
+  hipDropRatio: unitRatio,
+  torsoChangeDeg: positiveInt,
+  torsoChangeWindowSec: positiveNumber,
+  stillAfterLyingSec: positiveInt,
+  /**
+   * 낙상 후보 뒤 누움 조건을 볼지(`fall.require_lying`, 관리자 민감도 묶음으로 정함. 06장 3-9, 부록 B 327번, #672).
+   * `false`이면 누움 조건 없이 무동작 확인으로 갑니다('시연(앉아도 감지)' 묶음 `sit`만). 선택 칸이고,
+   * 칸이 없는 응답(이 칸을 주기 전의 서버)은 감지 앱이 `true`로 읽습니다.
+   */
+  requireLying: z.boolean().optional(),
+  weightHipDrop: z.number().int().min(0),
+  weightTorsoChange: z.number().int().min(0),
+  weightBoxFlip: z.number().int().min(0),
+  weightStill: z.number().int().min(0),
+});
+export type DeviceConfigFall = z.infer<typeof DeviceConfigFall>;
+
+/** 자세 판정 `posture.*` */
+export const DeviceConfigPosture = z.looseObject({
+  standingTorsoDeg: positiveInt,
+  standingThighRatio: unitRatio,
+  voteWindowSec: positiveNumber,
+  minLandmarkConfidence: unitRatio,
+});
+export type DeviceConfigPosture = z.infer<typeof DeviceConfigPosture>;
+
+/** 감지 폰이 재는 알림 타이머 `alert.*` 중 둘 */
+export const DeviceConfigAlert = z.looseObject({
+  /** 낙상 후 무동작 확인 */
+  stillConfirmSec: positiveInt,
+  /** 앉음·서 있음이 이 시간 이상이면 회복 */
+  recoveryHoldSec: positiveInt,
+});
+export type DeviceConfigAlert = z.infer<typeof DeviceConfigAlert>;
+
+/** 감지 폰의 주기·추론 값 `device.*` 중 감지 폰이 쓰는 것 */
+export const DeviceConfigDevice = z.looseObject({
+  heartbeatIntervalSec: positiveInt,
+  landmarkBatchIntervalMin: positiveInt,
+  inferenceFps: positiveInt,
+  thermalFpsSteps: z.array(positiveInt).min(1),
+  clockSkewMaxSec: positiveInt,
+  /** 이 응답을 다시 받는 주기(분). `device.config_poll_min`(G-03) */
+  configPollMin: positiveInt,
+  darkLumaThreshold: z.number().int().min(0).max(255),
+  darkConfirmSec: positiveInt,
+  /** 이 온도(℃) 이상이면 감지 앱이 추론 fps를 `thermalFpsSteps` 순서로 낮춥니다. `device.high_temp_c`(G-03, 02 F-DEV-04) */
+  highTempC: z.number().int().min(30).max(100),
+  /** 카메라를 열지 못한 채 이만큼(분) 지나면 heartbeat에 카메라 실패를 싣습니다. `device.camera_fail_min`(G-03, 02 F-DEV-04) */
+  cameraFailMin: positiveInt,
+  statePollSec: positiveInt,
+  statePollIncidentSec: positiveInt,
+  incidentUnreachableStopMin: positiveInt,
+});
+export type DeviceConfigDevice = z.infer<typeof DeviceConfigDevice>;
+
+/** 사건 모드 `incident.*` 중 감지 폰이 쓰는 것 */
+export const DeviceConfigIncident = z.looseObject({
+  /** 사건 모드의 실시간 좌표 전송 빈도 */
+  skeletonStreamFps: positiveInt,
+});
+export type DeviceConfigIncident = z.infer<typeof DeviceConfigIncident>;
+
+/** 섀도 낙상 모델 파일의 SHA-256. 16진수 소문자 64자입니다. 이벤트의 모델 버전(`shadowModel.version`)은 이 값의 앞 12자입니다. */
+export const ShadowModelSha256 = z.string().regex(/^[0-9a-f]{64}$/);
+export type ShadowModelSha256 = z.infer<typeof ShadowModelSha256>;
+
+/** 섀도 기록 전용 메시지 `shadow.*` 중 감지 앱이 쓰는 것(보관 날 수는 서버만 씀). `[제안]`, 보안 확인 전 */
+export const DeviceConfigShadow = z.looseObject({
+  recordThreshold: unitRatio,
+  recordMinIntervalSec: positiveInt,
+  recordMaxPerDay: positiveInt,
+  /**
+   * 감지 앱이 써야 할 섀도 낙상 모델 파일의 SHA-256(`shadow.model_sha256`, 명세 03 F-DET-02 "모델 파일", 06장 3-9, 이슈 #651).
+   * 모델이 없으면 `null`입니다. 서버는 이 칸을 늘 싣지만(값이 없으면 `null`), 이 칸을 주기 전의 서버와 호환하려고 선택으로 둡니다.
+   * 감지 앱은 칸이 없으면 `null`로 읽습니다. 이 칸만 `null`을 허용하는 감지 값이고, 감지 판정에는 쓰지 않습니다.
+   */
+  modelSha256: ShadowModelSha256.nullable().optional(),
+});
+export type DeviceConfigShadow = z.infer<typeof DeviceConfigShadow>;
+
+/** 감지 값. 현재 프로필을 합친 `config/detection.yaml`의 값입니다. */
+export const DeviceConfigDetection = z.looseObject({
+  lying: DeviceConfigLying,
+  fall: DeviceConfigFall,
+  posture: DeviceConfigPosture,
+  alert: DeviceConfigAlert,
+  device: DeviceConfigDevice,
+  incident: DeviceConfigIncident,
+  shadow: DeviceConfigShadow,
+});
+export type DeviceConfigDetection = z.infer<typeof DeviceConfigDetection>;
+
+/** 이 기기의 위치와 바닥 기준선(07장 4-3 `devices`) */
+export const DeviceConfigDeviceInfo = z.looseObject({
+  location: CameraLocation,
+  label: z.string(),
+  /** 바닥 기준선(화면 높이 비율 0~1). 아직 맞추지 않았으면 `null` */
+  floorLineY: unitRatio.nullable(),
+  isDemoModeAllowed: z.boolean(),
+});
+export type DeviceConfigDeviceInfo = z.infer<typeof DeviceConfigDeviceInfo>;
+
+/** 대상자 쪽 값. 이름·주소·번호는 없습니다. 시각은 한국 시간 `HH:mm`입니다. */
+export const DeviceConfigRecipient = z.looseObject({
+  sleepStart: TimeOfDay,
+  sleepEnd: TimeOfDay,
+  /** 실시간 영상 송출 동의(`recipients.live_video_consented_at`이 있으면 참) */
+  isLiveVideoConsented: z.boolean(),
+});
+export type DeviceConfigRecipient = z.infer<typeof DeviceConfigRecipient>;
+
+/** `GET /devices/{deviceId}/config`의 `data`. `meta.serverTime`이 함께 옵니다. */
+export const DeviceConfigResponse = z.looseObject({
+  configVersion: DeviceConfigVersion,
+  profile: DetectionProfile,
+  /** 감지 앱 최소 지원 버전(`device.min_supported_app_version`). 비어 있으면 `null`이고 검사하지 않습니다(G-16). */
+  minSupportedAppVersion: AppVersion.nullable(),
+  device: DeviceConfigDeviceInfo,
+  recipient: DeviceConfigRecipient,
+  detection: DeviceConfigDetection,
+});
+export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
+
+/**
+ * `GET /devices/{deviceId}/state`의 `data` (명세 06장 2-3, 03 F-DET-07 4번). `meta.serverTime`이 함께 옵니다.
+ * 사건 모드를 유지할지는 서버가 `INCIDENT_MODE_STOP`을 보낼 때와 같은 판정 함수의 답입니다.
+ * 감지 앱(#122)은 `incidentMode`가 거짓이면 좌표 전송을 멈추고, 참이면 `incidentId`로 사건 모드를 시작합니다.
+ */
+export const DeviceStateResponse = z.looseObject({
+  /** 사건 모드를 유지해야 하면 true */
+  incidentMode: z.boolean(),
+  /** 사건 모드를 유지하는 사건. 아니면 null */
+  incidentId: Uuid.nullable(),
+  /** 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 true (G-48) */
+  recoveryPending: z.boolean(),
+  /** 진행 중인 재확인 요청 번호. 없으면 null. 기기가 좌표와 자세 요약에 실어 보냅니다 (G-74) */
+  recheckRequestId: Uuid.nullable(),
+});
+export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
+
+// ── 섀도 모델 받기 `GET /devices/{deviceId}/shadow-model` (감지 앱, 기기 토큰) (명세 03 F-DET-02, 06장 3-9, 이슈 #651) ──
+// 인증은 감지 설정(`/config`)과 같습니다: 토큰이 없거나 다른 기기·`token_id`가 다르면 401 `AUTH_TOKEN_INVALID`, 폐기면 401 `DEVICE_TOKEN_REVOKED`.
+// 지금 설정의 `shadow.model_sha256`이 `null`이면 404 `RESOURCE_NOT_FOUND`(`[제안]`).
+// - 서버가 지킬 것: 응답 헤더 `cache-control: no-store`. presigned URL, 버킷 이름, 계정 ID를 로그에 남기지 않습니다.
+// - 감지 앱은 응답의 `sha256`이 받은 설정의 `modelSha256`과 같을 때만 내려받고, 받은 파일의 해시도 그 값과 같을 때만 바꿉니다.
+//   실패하면 가진 모델을 계속 씁니다.
+
+/** `GET /devices/{deviceId}/shadow-model`의 `data`. `meta.serverTime`이 함께 옵니다. */
+export const DeviceShadowModelResponse = z.looseObject({
+  /**
+   * 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분). https만 받습니다.
+   * `regex`는 JSON Schema에도 https 제한(`pattern`)이 실리게 하려는 것이고, `regex`를 더하면 빠지는 `format: uri`는 `meta`로 다시 싣습니다.
+   */
+  url: z.url({ protocol: /^https$/ }).regex(/^https:\/\//).meta({ format: "uri" }),
+  /** 지금 설정의 모델 SHA-256. 받은 설정의 `modelSha256`과 같아야 하고, 받은 파일도 이 값과 견줍니다. */
+  sha256: ShadowModelSha256,
+});
+export type DeviceShadowModelResponse = z.infer<typeof DeviceShadowModelResponse>;

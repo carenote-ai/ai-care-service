@@ -13,6 +13,7 @@ import { CareWorkerHome } from "./pages/CW-010_CareWorkerHome/index.js";
 import { PdfUpload } from "./pages/CW-030_PdfUpload/index.js";
 import { ExtractionReview } from "./pages/CW-031_ExtractionReview/index.js";
 import { VisitLogEntry } from "./pages/CW-020_VisitLogEntry/index.js";
+import { VisitLogList } from "./pages/CW-040_VisitLogList/index.js";
 import { VisitLogView } from "./pages/ST-050_VisitLogView/index.js";
 import { ReportList } from "./pages/SW-020_ReportList/index.js";
 import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
@@ -29,7 +30,6 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.permissions, screenId: "CM-040", title: "권한 설정", frame: "standalone" }, // #97
   { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: "/gd/incidents/:incidentId", screenId: "GD-020", title: "사건 공유", frame: "menu" },
-  { path: ROUTES.visitLogs, screenId: "CW-040", title: "안부확인", frame: "menu" },
   { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
   { path: ROUTES.reportChat, screenId: "CM-070", title: "보고서 질문", frame: "menu" },
   { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
@@ -61,6 +61,8 @@ export function App() {
           <Route path={ROUTES.extractions} element={<ExtractionReview />} />
           <Route path="/cw/extractions/:documentId" element={<ExtractionReview />} />
           {/* CW-020 안부확인 입력·수정, ST-050 기록 보기(#138) */}
+          {/* CW-040 안부확인 목록(#139) */}
+          <Route path={ROUTES.visitLogs} element={<VisitLogList />} />
           <Route path={ROUTES.newVisitLog} element={<VisitLogEntry />} />
           <Route path="/cw/visit-logs/:visitLogId/edit" element={<VisitLogEntry />} />
           <Route path="/visit-logs/:visitLogId" element={<VisitLogView />} />

@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>시안: 보호자 보고서 보기 (GD-031)</title>
+    <!--
+      보호자 보고서 보기(GD-031) 시안입니다. 개발 서버에서 엽니다: http://localhost:5174/design/gd-031-report.html
+      - 기준: 명세 05장 GD-031, F-RPT-07(보호자용 전달본), F-RPT-09. 지금 구현에는 이 화면이 없습니다.
+      - 모양은 사건 화면 시안과 같은 파일을 씁니다: mock-incident.css·mock-incident.js, mock-parts.css.
+      - 맨 위 "시안 상태" 줄로 종류를 바꿉니다(실제 화면에 없음). 일일 / 사건. 주소 끝에 #incident를 붙여 열면 사건 보고서가 먼저 보입니다.
+      - 일일: 한 줄 요약, 종합 상태, 활동 요약 그래프, 안부확인 여부, 권고 사항.
+        사건: 쉬운 말 요약, 감지 일시·장소, 조치 현황, 향후 계획 요약.
+        아래에 기관명과 기관 대표 연락처(담당자 개인 번호가 아님), "이 보고서에 질문" 버튼(CM-070, 범위는 이 보고서).
+      - 값은 예시 데이터입니다. 보고서 글은 시안에서 지어낸 예시이고 실제로는 승인된 전달본이 들어갑니다.
+      - 명세가 정하지 않은 것(화면 아래 "시안 메모"에도 적음):
+        1) 종합 상태의 값 종류와 글자(시안은 "평소와 비슷함")
+        2) 활동 요약 그래프의 모양(시안은 시간대 6칸 막대 + 평소 선)
+        3) 기관 연락처를 누르면 전화가 걸리는지(시안은 전화 걸기 버튼을 둠. 보호자 홈 시안과 같음)
+        4) "이 보고서에 질문"을 아래에 고정하는지
+    -->
+    <style>
+      /* 이 화면에만 있는 것. 나머지 모양은 mock-incident.css. 글자 기준은 사건 시안과 같음: 제목 16/600, 본문 14, 보조 13 */
+      .mock-lede {
+        margin: 0;
+        color: var(--cn-fg-strong);
+        font-size: 1.6rem;
+        font-weight: 600;
+        line-height: 2.4rem;
+        word-break: keep-all;
+      }
+      .mock-text {
+        margin: 0;
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+        word-break: keep-all;
+      }
+      .mock-sub {
+        margin: 0;
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+      /* 종합 상태·안부확인: 제목 왼쪽, 값 오른쪽 한 줄 */
+      .mock-kv {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.2rem;
+      }
+      .mock-kv strong {
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 600;
+      }
+      .mock-kv strong.ok {
+        color: var(--cn-fg-primary);
+      }
+
+      /* 활동 요약 그래프: 시간대 6칸 막대. 가는 선은 평소(최근 2주 평균) */
+      .mock-bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 0.8rem;
+        height: 10rem;
+        margin: 0.4rem 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .mock-bars li {
+        position: relative;
+        flex: 1;
+        height: 100%;
+        border-radius: 0.6rem;
+        background: var(--cn-page-gray);
+      }
+      .mock-bars i {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: var(--v);
+        border-radius: 0.6rem;
+        background: var(--cn-primary);
+        opacity: 0.75;
+      }
+      .mock-bars b {
+        position: absolute;
+        left: -0.2rem;
+        right: -0.2rem;
+        bottom: var(--usual);
+        height: 0.2rem;
+        border-radius: 0.1rem;
+        background: var(--cn-fg-subtle);
+      }
+      .mock-bars-x {
+        display: flex;
+        gap: 0.8rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        color: var(--cn-fg-subtle);
+        font-size: 1.2rem;
+        text-align: center;
+      }
+      .mock-bars-x li {
+        flex: 1;
+      }
+      .mock-legend {
+        display: flex;
+        gap: 1.6rem;
+        color: var(--cn-fg-subtle);
+        font-size: 1.2rem;
+      }
+      .mock-legend span::before {
+        content: "";
+        display: inline-block;
+        width: 1.2rem;
+        height: 0.8rem;
+        margin-right: 0.6rem;
+        border-radius: 0.2rem;
+        background: var(--cn-primary);
+        opacity: 0.75;
+      }
+      .mock-legend span.usual::before {
+        height: 0.2rem;
+        background: var(--cn-fg-subtle);
+        opacity: 1;
+        vertical-align: 0.3rem;
+      }
+      .mock-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .mock-list li {
+        position: relative;
+        padding-left: 1.4rem;
+        color: var(--cn-fg);
+        font-size: 1.4rem;
+        line-height: 2.2rem;
+        word-break: keep-all;
+      }
+      .mock-list li::before {
+        content: "";
+        position: absolute;
+        left: 0.2rem;
+        top: 0.9rem;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 50%;
+        background: var(--cn-fg-subtle);
+      }
+      /* 기관 연락처: 흰 카드가 아니라 본문 끝의 조용한 줄 */
+      .mock-agency {
+        display: flex;
+        align-items: center;
+        gap: 1.2rem;
+        padding: 0.4rem;
+      }
+      .mock-agency-text {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .mock-agency-text strong {
+        color: var(--cn-fg-strong);
+        font-size: 1.4rem;
+        font-weight: 600;
+        line-height: 2.2rem;
+      }
+      .mock-agency-text span {
+        color: var(--cn-fg-subtle);
+        font-size: 1.3rem;
+        line-height: 2rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import "@ai-care/ui/styles.css";
+      import "@ai-care/ui/phone.css";
+      import { createElement as h, useLayoutEffect, useRef, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import "./mock-parts.js";
+      import { BackIcon, PERSON, PhoneIcon } from "./mock-incident.js";
+
+      // 활동 요약: 시간대별 움직임(0~100)과 평소 값(최근 2주 평균). 예시 값입니다.
+      const ACTIVITY = [
+        { label: "새벽", v: 8, usual: 6 },
+        { label: "아침", v: 46, usual: 62 },
+        { label: "오전", v: 58, usual: 70 },
+        { label: "오후", v: 74, usual: 68 },
+        { label: "저녁", v: 52, usual: 50 },
+        { label: "밤", v: 14, usual: 16 },
+      ];
+      const KINDS = { daily: "일일", incident: "사건" };
+
+      function Daily() {
+        return [
+          h(
+            "section",
+            { key: "sum", className: "mock-card", "aria-label": "한 줄 요약" },
+            h("p", { className: "mock-lede" }, "평소와 비슷하게 지내셨습니다. 오전 활동이 조금 줄었습니다."),
+            h("div", { className: "mock-kv" }, h("span", { className: "mock-sub" }, "종합 상태"), h("strong", { className: "ok" }, "평소와 비슷함")),
+          ),
+          h(
+            "section",
+            { key: "act", className: "mock-card", "aria-label": "활동 요약" },
+            h("h2", null, "활동 요약"),
+            h("ul", { className: "mock-bars", role: "img", "aria-label": "시간대별 움직임. 아침과 오전은 평소보다 적고 오후는 평소보다 많습니다." }, ACTIVITY.map((a) => h("li", { key: a.label, style: { "--v": `${a.v}%`, "--usual": `${a.usual}%` } }, h("i"), h("b")))),
+            h("ul", { className: "mock-bars-x", "aria-hidden": true }, ACTIVITY.map((a) => h("li", { key: a.label }, a.label))),
+            h("div", { className: "mock-legend", "aria-hidden": true }, h("span", null, "이날"), h("span", { className: "usual" }, "평소")),
+            h("p", { className: "mock-text" }, "아침과 오전 움직임이 평소보다 적었고, 오후에는 평소보다 많이 움직이셨습니다."),
+          ),
+          h(
+            "section",
+            { key: "visit", className: "mock-card", "aria-label": "안부확인" },
+            h("div", { className: "mock-kv" }, h("h2", null, "안부확인"), h("strong", { className: "ok" }, "확인함")),
+            h("p", { className: "mock-sub" }, "오후 3시 10분 생활지원사가 방문해 확인했습니다."),
+          ),
+          h(
+            "section",
+            { key: "rec", className: "mock-card", "aria-label": "권고 사항" },
+            h("h2", null, "권고 사항"),
+            h("ul", { className: "mock-list" }, h("li", null, "오전에 가벼운 스트레칭을 권해 드리면 좋습니다."), h("li", null, "물을 자주 드시는지 안부 전화 때 확인해 주세요.")),
+          ),
+        ];
+      }
+
+      function Incident() {
+        return [
+          h(
+            "section",
+            { key: "sum", className: "mock-card", "aria-label": "요약" },
+            h("p", { className: "mock-lede" }, "거실에서 넘어지신 것으로 보여 담당자가 방문했습니다. 다친 곳은 없었습니다."),
+            h("p", { className: "mock-text" }, "의자에서 일어나시다 균형을 잃고 바닥에 앉으신 것으로 확인했습니다. 통증은 없다고 하셨고 혼자 일어나 걸으셨습니다."),
+          ),
+          h(
+            "section",
+            { key: "when", className: "mock-card", "aria-label": "감지 일시와 장소" },
+            h("h2", null, "감지 일시·장소"),
+            h("dl", { className: "mock-facts" }, h("div", null, h("dt", null, "일시"), h("dd", null, "12월 14일 (월) 오후 2시 32분")), h("div", null, h("dt", null, "장소"), h("dd", null, "거실"))),
+          ),
+          h(
+            "section",
+            { key: "act", className: "mock-card", "aria-label": "조치 현황" },
+            h("h2", null, "조치 현황"),
+            h(
+              "dl",
+              { className: "mock-facts mock-times" },
+              h("div", null, h("dt", null, "14:32"), h("dd", null, "담당자에게 알렸습니다")),
+              h("div", null, h("dt", null, "14:33"), h("dd", null, "담당자가 확인했습니다")),
+              h("div", null, h("dt", null, "14:35"), h("dd", null, "담당자가 댁으로 출발했습니다")),
+              h("div", null, h("dt", null, "14:58"), h("dd", null, "방문해 상태를 확인하고 마쳤습니다")),
+            ),
+          ),
+          h(
+            "section",
+            { key: "plan", className: "mock-card", "aria-label": "향후 계획" },
+            h("h2", null, "향후 계획"),
+            h("ul", { className: "mock-list" }, h("li", null, "이번 주 안부확인 때 걸음과 통증을 다시 살핍니다."), h("li", null, "거실 의자 주변에 미끄럼 방지 매트를 놓는 것을 권해 드립니다.")),
+          ),
+        ];
+      }
+
+      function Mockup() {
+        const [kind, setKind] = useState(location.hash === "#incident" ? "incident" : "daily");
+        const bar = useRef(null);
+        useLayoutEffect(() => {
+          const sync = () => document.documentElement.style.setProperty("--mock-controls-h", `${bar.current?.offsetHeight ?? 0}px`);
+          sync();
+          addEventListener("resize", sync);
+          return () => removeEventListener("resize", sync);
+        }, []);
+
+        return h(
+          "div",
+          null,
+          h("div", { className: "mock-controls", ref: bar }, "시안 상태", Object.entries(KINDS).map(([k, label]) => h("button", { key: k, type: "button", "aria-pressed": kind === k, onClick: () => setKind(k) }, label))),
+          h(
+            "div",
+            { className: "mock-screen" },
+            h(
+              "header",
+              { className: "mock-top" },
+              h("div", { className: "mock-bar" }, h("a", { className: "mock-back", href: "./gd-030-reports.html", "aria-label": "뒤로" }, h(BackIcon)), h("h1", null, `${KINDS[kind]} 보고서`)),
+            ),
+            h(
+              "main",
+              { className: "mock-body" },
+              h("p", { className: "mock-sub", style: { padding: "0 0.4rem" } }, `${PERSON.name} 님 · ${kind === "daily" ? "12월 13일 (일)" : "12월 14일 (월)"}`),
+              kind === "daily" ? h(Daily) : h(Incident),
+              h(
+                "div",
+                { className: "mock-agency" },
+                h("div", { className: "mock-agency-text" }, h("strong", null, "○○노인복지센터"), h("span", null, "기관 대표 연락처 02-000-0000")),
+                h("a", { className: "mock-call", href: "#", "aria-label": "기관에 전화 걸기" }, h(PhoneIcon)),
+              ),
+              h(
+                "ul",
+                { className: "mock-notes" },
+                h("li", null, "명세대로: 일일은 한 줄 요약, 종합 상태, 활동 요약 그래프, 안부확인 여부, 권고 사항. 사건은 쉬운 말 요약, 감지 일시·장소, 조치 현황, 향후 계획 요약."),
+                h("li", null, "명세대로: 아래에 기관명과 기관 대표 연락처(담당자 개인 번호가 아님), \"이 보고서에 질문\" 버튼."),
+                h("li", null, "명세대로: 사건 보고서에 의심 점수, 감지 근거, 주소, 직전 10초 재생 없음(보호자용 전달본)."),
+                h("li", null, "명세가 정하지 않음: 종합 상태의 값 종류와 글자, 그래프 모양(시안은 시간대 6칸 막대 + 평소 선), 기관 연락처의 전화 걸기 버튼, 질문 버튼을 아래에 고정하는 것."),
+                h("li", null, "보고서 글은 시안에서 지어낸 예시. 실제로는 승인된 전달본이 들어감."),
+              ),
+            ),
+            h("div", { className: "mock-actions" }, h("div", { className: "mock-actions-row" }, h("button", { type: "button", className: "mock-act go" }, "이 보고서에 질문"))),
+          ),
+        );
+      }
+
+      createRoot(document.getElementById("root")).render(h(Mockup));
+    </script>
+  </body>
+</html>

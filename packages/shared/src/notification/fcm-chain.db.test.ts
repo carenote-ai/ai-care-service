@@ -178,15 +178,17 @@ describe.skipIf(!TEST_DB_URL)("FCM 발송과 체인 (#98 중간발표)", () => {
   const keyCount = async (key: string) => (await env.db.select({ n: count() }).from(processedMessages).where(eq(processedMessages.idempotencyKey, key)))[0]!.n;
   const bus = () => published.map((p) => JSON.parse(p) as { kind: string; payload: Record<string, unknown> });
 
-  it("토큰이 없는 담당자: FCM을 부르지 않고도 WebSocket INCIDENT_UPDATED가 나가고 SENT가 남는다", async () => {
+  // #562: 토큰이 없으면 발송 실패입니다(F-ESC-04 2번, 부록 B 308번). 전에는 시연 체인이 멈추지 않게 SENT로 두었습니다.
+  it("토큰이 없는 담당자: FCM을 부르지 않고도 WebSocket INCIDENT_UPDATED가 나가고, 발송은 실패(UNREGISTERED)로 남아 메시지를 지우지 않는다", async () => {
     const w = await world();
     const note = await noteFor(w, w.first, 1);
     const { process } = await worker(clientOf(() => ({ ok: true })));
 
-    expect(await process(await pushOf(note.id))).toBe("PROCESSED");
+    expect(await process(await pushOf(note.id))).toBe("FAILED");
 
     expect(sent).toHaveLength(0);
-    expect((await env.db.select().from(notifications).where(eq(notifications.id, note.id)))[0]!.status).toBe("SENT");
+    expect((await env.db.select().from(notifications).where(eq(notifications.id, note.id)))[0]!).toMatchObject({ status: "QUEUED", failReason: "UNREGISTERED", retryCount: 1 });
+    expect(deleted).toHaveLength(0);
     expect(bus().map((m) => m.kind)).toEqual(["INCIDENT_UPDATED"]);
     expect(bus()[0]!.payload).toMatchObject({ incidentId: w.incidentId, status: "NOTIFYING_1ST", step: 1, isNew: false });
   });

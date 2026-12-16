@@ -1,4 +1,4 @@
-import { Button, Card, ConfirmDialog } from "@ai-care/ui";
+import { Button, Card, ConfirmDialog, Icon } from "@ai-care/ui";
 import type { Role } from "@ai-care/contracts";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -18,7 +18,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-divider py-3">
+    <div className="flex items-start justify-between gap-4 border-b border-divider/50 py-3 first:pt-0 last:border-b-0 last:pb-0">
       <dt className="text-fg-subtle">{label}</dt>
       <dd className="text-right font-bold text-fg-strong">{children}</dd>
     </div>
@@ -57,9 +57,12 @@ export function MyInfo() {
           <Row label="앱 버전">{APP_VERSION}</Row>
         </dl>
       </Card>
-      <Link className="text-fg-primary underline" to={ROUTES.terms}>
-        약관 보기
-      </Link>
+      <Card>
+        <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.terms}>
+          <span>약관 보기</span>
+          <Icon name="angle" className="cn-chevron" />
+        </Link>
+      </Card>
       <Button
         variant="secondary"
         block

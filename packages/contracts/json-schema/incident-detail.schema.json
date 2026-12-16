@@ -403,6 +403,22 @@
         }
       ]
     },
+    "falseAlarmReason": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "SIT_OR_LIE",
+            "PICK_UP",
+            "CAMERA_BLOCKED",
+            "OTHER"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "close": {
       "anyOf": [
         {

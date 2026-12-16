@@ -207,6 +207,30 @@ describe("LLM 클라이언트", () => {
     expect((await make({ model: "bedrock/amazon.nova-lite-v1:0", choices }, { [LITELLM_MODEL_HEADER]: "  " }).complete(request)).model).toBe("report");
   });
 
+  it("200 응답의 내용이 비었거나 JSON이 아니면 EMPTY 오류에 헤더의 실제 모델을 싣고, 헤더가 없거나 비었으면 싣지 않는다 (#435)", async () => {
+    const make = (body: string, headers: Record<string, string> = {}) =>
+      createOpenAiLlm({ baseUrl: "http://x/v1", model: "report", timeoutSec: 1, fetchImpl: (async () => new Response(body, { headers })) as unknown as typeof fetch });
+    const request = { task: "DAILY_REPORT", system: "", user: "" } as const;
+    const fail = async (client: ReturnType<typeof make>) => {
+      const error = await client.complete(request).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(LlmError);
+      return error as LlmError;
+    };
+    const empty = JSON.stringify({ choices: [{ message: { content: "" } }] });
+    const header = { [LITELLM_MODEL_HEADER]: " bedrock/apac.amazon.nova-lite-v1:0 " };
+    const withHeader = await fail(make(empty, header));
+    expect(withHeader).toMatchObject({ kind: "EMPTY", message: "EMPTY", model: "bedrock/apac.amazon.nova-lite-v1:0" });
+    expect(withHeader.message).not.toContain("bedrock");
+    expect(await fail(make("JSON이 아닌 글", header))).toMatchObject({ kind: "EMPTY", model: "bedrock/apac.amazon.nova-lite-v1:0" });
+    expect(await fail(make(JSON.stringify({ choices: [{ message: { content: null } }] }), header))).toMatchObject({ kind: "EMPTY", model: "bedrock/apac.amazon.nova-lite-v1:0" });
+    expect((await fail(make(empty))).model).toBeUndefined();
+    expect((await fail(make(empty, { [LITELLM_MODEL_HEADER]: "  " }))).model).toBeUndefined();
+    expect(new LlmError("NETWORK").model).toBeUndefined();
+  });
+
   it("가짜 구현은 정한 모델 이름을 돌려준다", async () => {
     const answer = await createMockLlm({ DAILY_REPORT: () => "{}" }, "mock-x").complete({ task: "DAILY_REPORT", system: "", user: "" });
     expect(answer).toEqual({ content: "{}", model: "mock-x" });

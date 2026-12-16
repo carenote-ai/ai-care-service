@@ -4,12 +4,15 @@ import { loadConfig } from "../config/index.js";
 import { createLogger } from "../logger.js";
 import { fakePush } from "../push/fake-push.js";
 import {
+  CONFIG_INVALID_REASON,
   createMemoryDedupe,
   createOpsAlerter,
   FakeOpsAlertTransport,
   OPS_ALERT_CATALOG,
   OPS_ALERT_KINDS,
+  opsAlertLevel,
   opsAlertPolicyFromConfig,
+  opsAlertReasonText,
   type OpsAlertDedupe,
   type OpsAlertInput,
   type OpsAlertKind,
@@ -107,27 +110,71 @@ describe("운영 알림 함수: 중복 방지", () => {
 });
 
 describe("운영 알림 내용 형식", () => {
-  it("알릴 종류가 명세의 목록과 같다 (F-NTF-05의 17개 + 감지 앱 최소 버전 미달 1개 + 자동 신고 조건 미충족 1개)", () => {
+  it("알릴 종류가 명세의 목록과 같다 (F-NTF-05의 18개 + 감지 앱 최소 버전 미달 1개 + 자동 신고 조건 미충족 1개 + 보안 이벤트 몰림 1개)", () => {
     // 최소 버전 미달(DEVICE_APP_VERSION_BELOW_MIN)은 02 F-DEV-06 4번이 Discord로 알리라고 한 것이라 #99가 더했습니다.
-    expect(OPS_ALERT_KINDS).toHaveLength(19);
-    expect(new Set(OPS_ALERT_KINDS).size).toBe(19);
+    // 같은 기기의 보안 이벤트 몰림(DEVICE_SECURITY_EVENT_BURST)은 #406(부록 B 337번)이 더했습니다.
+    expect(OPS_ALERT_KINDS).toHaveLength(21);
+    expect(new Set(OPS_ALERT_KINDS).size).toBe(21);
   });
 
-  it.each(OPS_ALERT_KINDS)("%s: 종류·대상·메시지 종류·단계·사유가 정해진 모양으로 간다", async (kind) => {
+  it.each(OPS_ALERT_KINDS)("%s: 제목·설명·사유·대상·확인할 것·코드 줄이 정해진 모양으로 간다", async (kind) => {
     const { fake, sendOpsAlert } = setup();
     const input = sampleOf(kind);
     expect(await sendOpsAlert(input)).toEqual({ status: "SENT", attempts: 1 });
     const entry = OPS_ALERT_CATALOG[kind];
     const lines = (fake.sent[0] ?? "").split("\n");
-    expect(lines[0]).toBe(`[운영 알림] ${entry.label}`);
-    expect(lines[1]).toBe(`- 종류: ${kind}`);
-    const expected = [`- 메시지 종류: ${input.messageType ?? "-"}`, `- 단계: ${input.stage ?? "-"}`, "- 사유: SAMPLE_REASON"];
-    if (entry.subject === "NONE") {
-      expect(lines.slice(2)).toEqual(expected);
-    } else {
-      expect(lines[2]).toBe(`- ${entry.subjectLabel}: ${input.subjectId}`);
-      expect(lines.slice(3)).toEqual(expected);
-    }
+    expect(lines[0]).toMatch(new RegExp(`^\\*\\*(🔴 바로 확인|🟠 확인 필요|🔵 참고) · \\[앱 운영\\] ${entry.label.replace(/[()]/g, "\\$&")}\\*\\*$`));
+    expect(lines[1]).toBe(entry.summary);
+    // 모르는 사유 코드는 뜻 대신 코드를 그대로 보입니다.
+    expect(lines[2]).toBe("- 사유: SAMPLE_REASON");
+    const rest = lines.slice(3);
+    const expected = [
+      ...(entry.subject === "NONE" ? [] : [`- ${entry.subjectLabel}: \`${input.subjectId}\``]),
+      ...(input.messageType ? [`- 메시지 종류: 체인 타이머`] : []),
+      ...(input.stage ? [`- 단계: ${input.stage}차`] : []),
+      `- 확인할 것: ${entry.check}`,
+      `코드: \`${[kind, input.messageType, "SAMPLE_REASON"].filter(Boolean).join(" · ")}\``,
+    ];
+    expect(rest).toEqual(expected);
+  });
+
+  it("메시지 종류·단계가 없으면 그 줄을 싣지 않는다(빈 '-' 줄 없음)", async () => {
+    const { fake, sendOpsAlert } = setup();
+    await sendOpsAlert({ kind: "DEVICE_SECURITY_EVENT_BURST", subjectId: randomUUID(), reason: "SECURITY_EVENTS_34" });
+    expect(fake.sent[0]).not.toContain("메시지 종류");
+    expect(fake.sent[0]).not.toContain("단계");
+    expect(fake.sent[0]).toContain("- 사유: 최근 보안 이벤트 34건");
+  });
+
+  it("사유 코드를 뜻으로 바꾼다: 고정 코드, 건수, 다음 동작이 붙은 코드", () => {
+    expect(opsAlertReasonText("NO_CHAIN_EFFECT")).toBe("119 체인과 상관없는 메시지라 지우기만 함");
+    expect(opsAlertReasonText("SECURITY_EVENTS_3")).toBe("최근 보안 이벤트 3건");
+    expect(opsAlertReasonText("NO_HANDLER_RECHECK")).toBe("'재확인' 처리기가 없음");
+    expect(opsAlertReasonText("NOT_RESUMED_CALL_HOLD")).toBe("'119 보류'에서 멈춘 사건을 이어 가지 않음");
+    expect(opsAlertReasonText("NOT_RESUMED_LATE_DANGER_ALERTS")).toBe("'늦게 처리된 위험 지속 알림'에서 멈춘 사건을 이어 가지 않음");
+    expect(opsAlertReasonText("HTTP_404")).toBe("신고 채널이 오류로 답함(HTTP 404)");
+    expect(opsAlertReasonText("HTTP_429")).toBe("신고 채널 호출 한도 초과(HTTP 429)");
+    expect(opsAlertReasonText("SOMETHING_NEW")).toBeNull();
+  });
+
+  it("DLQ 정리 알림은 사유로 급한 정도가 갈린다", () => {
+    expect(opsAlertLevel({ kind: "DLQ_MESSAGE_HANDLED", reason: "PROCESSING_FAILED" })).toBe("URGENT");
+    expect(opsAlertLevel({ kind: "DLQ_MESSAGE_HANDLED", reason: "NO_CHAIN_EFFECT" })).toBe("INFO");
+    expect(opsAlertLevel({ kind: "DLQ_MESSAGE_HANDLED", reason: "STALE_HELD" })).toBe("CHECK");
+    expect(opsAlertLevel({ kind: "CALL_HOLD_ENTERED", reason: "NO_CHAIN_EFFECT" })).toBe("URGENT");
+  });
+
+  it("코드에서 넘기는 사유 코드는 모두 뜻이 있다", () => {
+    const used = [
+      ...["ADVANCED_TO_SECOND", "ESCALATED_119", "CALL_HELD", "ALREADY_ADVANCED", "STALE_HELD", "OTHER_RECIPIENT_RECEIVED", "WAITING_OTHER_RECIPIENTS"],
+      ...["NO_CHAIN_EFFECT", "TIMER_RERUN", "TIMER_RETRY_FAILED", "UNKNOWN_MESSAGE", "CALL_FUNCTION_OFF", "PROCESSING_FAILED"],
+      ...["DAILY_CAP", "MISMATCH", "DISPATCH_NO_REPLY", "CALL_HOLD_UNREACHED", "SYSTEM_CALL_CAP", "SCORE_BELOW_HIGH_THRESHOLD", "TYPE_NOT_AUTO_CALL"],
+      ...["SCORE_MISMATCH", "APP_VERSION_BELOW_MIN", "RECIPIENT_NOT_ACTIVE", "VALIDATION_FAILED", "EVENT_TOO_OLD", "OFFLINE_ESCALATED", "OFFLINE_REPEAT"],
+      // 모의 119 접수 실패(`emergency-call/webhook.ts`·`report.ts`의 `safeReason`)
+      ...["TIMEOUT", "NETWORK", "CALL_FAILED", "HTTP_404", "HTTP_429", "HTTP_500"],
+      ...["TRANSPORT_ERROR", "RATE_LIMIT_EXCEEDS_WINDOW", "AUDIT_SAVE_TIMEOUT", "AUDIT_SAVE_FAILED", CONFIG_INVALID_REASON, "FIELD_KMS_PROBE_FAILED"],
+    ];
+    expect(used.filter((code) => opsAlertReasonText(code) === null)).toEqual([]);
   });
 
   it("기기·대상자·계정 알림은 사건 ID 대신 그 번호만 싣는다", () => {
@@ -143,9 +190,12 @@ describe("운영 알림 내용 형식", () => {
     for (const kind of OPS_ALERT_KINDS) {
       await sendOpsAlert(sampleOf(kind));
     }
-    const allowed = /^(\[운영 알림\] [A-Za-z가-힣 ·()0-9]+|- (종류|사건 ID|기기 번호|대상자 번호|계정 번호|보고서 번호|메시지 종류|단계|사유): [A-Za-z0-9_\-.]+)$/;
+    // 줄은 고정 문구(제목·설명·확인할 것)이거나, 정해진 이름 뒤에 코드·번호·고정 뜻만 옵니다.
+    const fixed = new Set(OPS_ALERT_KINDS.flatMap((k) => [OPS_ALERT_CATALOG[k].summary, `- 확인할 것: ${OPS_ALERT_CATALOG[k].check}`]));
+    const allowed = /^(\*\*(🔴 바로 확인|🟠 확인 필요|🔵 참고) · \[앱 운영\] [A-Za-z가-힣 ·()0-9]+\*\*|- (사건 ID|기기 번호|대상자 번호|계정 번호|보고서 번호): `[0-9a-f-]+`|- (메시지 종류|사유): [A-Za-z0-9_가-힣 ]+|- 단계: [12]차|코드: `[A-Z0-9_ ·]+`)$/;
     for (const content of fake.sent) {
       for (const line of content.split("\n")) {
+        if (fixed.has(line)) continue;
         expect(line).toMatch(allowed);
       }
     }
@@ -188,7 +238,7 @@ describe("운영 알림 내용 형식", () => {
     const { fake, sendOpsAlert } = setup();
     const result = await sendOpsAlert({ kind: "DLQ_MESSAGE_HANDLED", subjectId: null, messageType: "REPORT_GENERATE", stage: null, reason: "DLQ_RECEIVED" });
     expect(result.status).toBe("SENT");
-    expect(fake.sent[0]).toContain("- 메시지 종류: REPORT_GENERATE");
+    expect(fake.sent[0]).toContain("- 메시지 종류: 보고서 만들기");
     expect(fake.sent[0]).not.toContain("사건 ID");
   });
 });

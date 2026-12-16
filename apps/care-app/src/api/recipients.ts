@@ -1,4 +1,4 @@
-import { DashboardItem, GuardianRecipientListItem } from "@ai-care/contracts";
+import { DashboardItem, GuardianRecipientListItem, RecipientAssignment } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 /**
@@ -22,4 +22,39 @@ export async function listGuardianRecipients(http: Http): Promise<GuardianRecipi
   const parsed = GuardianRecipientListItem.array().safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
+}
+
+/**
+ * 대상자의 배정 목록 `GET /recipients/{recipientId}/assignments` (그 대상자에 배정된 담당자와 관리자). 결과 분류 칩을 누를 수 있는지
+ * (1·2차 배정자인지) 화면이 보는 데 씁니다. 권한은 서버가 다시 확인합니다.
+ */
+export async function listRecipientAssignments(http: Http, recipientId: string): Promise<RecipientAssignment[]> {
+  const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}/assignments`);
+  const parsed = RecipientAssignment.array().safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/** 목록 한 쪽의 최대 건수(공통 규약 "목록은 커서 방식, `limit` 최대 100"). */
+const RECIPIENT_PAGE_LIMIT = 100;
+
+/**
+ * 담당 대상자 전부(대시보드 모양)를 커서를 따라 끝까지 받습니다. 서버는 기본 20명씩 끊어 주므로(`nextCursor`), 대상자로 거르는 칸처럼
+ * 배정된 모두가 필요한 곳에 씁니다. 같은 대상자가 쪽 사이에 겹쳐 와도 한 번만 담고, 서버가 같은 커서를 되풀이하면 거기서 멈춥니다.
+ */
+export async function listAllDashboardRecipients(http: Http): Promise<DashboardItem[]> {
+  const items = new Map<string, DashboardItem>();
+  const usedCursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const path: string = `/recipients?view=dashboard&limit=${RECIPIENT_PAGE_LIMIT}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await http.requestPage<unknown>("GET", path);
+    const parsed = DashboardItem.array().safeParse(page.data);
+    if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+    for (const item of parsed.data) items.set(item.id, item);
+    const next: string | null = page.meta.nextCursor ?? null;
+    cursor = next && !usedCursors.has(next) ? next : null;
+    if (cursor) usedCursors.add(cursor);
+  } while (cursor);
+  return [...items.values()];
 }

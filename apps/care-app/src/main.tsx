@@ -1,5 +1,6 @@
 import { initTextScale } from "@ai-care/ui";
 import "@ai-care/ui/styles.css";
+import "@ai-care/ui/phone.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

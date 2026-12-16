@@ -7,6 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type AuditLog, type Logger } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
+import { clipExpiresAt } from "@ai-care/shared/jobs";
 import { buildApp } from "../app.js";
 
 // 이슈 #130 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
@@ -762,7 +763,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
   describe("응답에 넣지 않는 것", () => {
     const FORBIDDEN = [HEALTH_PLAIN, "healthNotes", "health_notes", LIVING_PLAIN, "emergencyContacts", "가상보호자", "010-7777-6666", "birthDate", "1945-03-02", "phoneEnc", "addressDetailEnc"];
     const DETAIL_KEYS = [
-      "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "guardian", "id",
+      "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "falseAlarmReason", "guardian", "id",
       "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
     ].sort();
     const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
@@ -867,23 +868,63 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(still.body.data.clips).toHaveLength(1);
     });
 
-    it("보고서가 없으면 종료 뒤 보존 기간이 지났을 때 만료이고, 보고서 승인 전이거나 진행 중이면 만료가 아니다", async () => {
+    it("보고서가 없거나 승인 전이면 종료 뒤 보존 기간이 지났을 때 만료이고, 진행 중이면 만료가 아니다 (#639)", async () => {
       const days = config.retention.clip_after_report_day;
       const s = await setup();
       const noReport = await makeIncident(s.recipient.id, s.camera.id);
       await closeBy(noReport.id, s.primary.id, "ON_SITE", 60);
-      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days + 1}) WHERE id = ${noReport.id}`);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days}, hours => 1) WHERE id = ${noReport.id}`);
       await addClip(noReport.id, s.camera.id);
       expect((await req("GET", `/incidents/${noReport.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: true, clips: [] });
 
+      // 승인 전 보고서가 있어도 종료 뒤 같은 날 수에 만료입니다(경계 앞뒤 한 시간).
       const pending = await makeIncident(s.recipient.id, s.camera.id);
       await closeBy(pending.id, s.primary.id, "ON_SITE", 60);
-      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days + 1}) WHERE id = ${pending.id}`);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days}, hours => 1) WHERE id = ${pending.id}`);
       await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: pending.id, status: "PENDING_REVIEW", isTest: false });
-      expect((await req("GET", `/incidents/${pending.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: false, expiresAt: null });
+      await addClip(pending.id, s.camera.id);
+      expect((await req("GET", `/incidents/${pending.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: true, clips: [] });
+
+      const pendingRecent = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(pendingRecent.id, s.primary.id, "ON_SITE", 60);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days}, hours => -1) WHERE id = ${pendingRecent.id}`);
+      await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: pendingRecent.id, status: "PENDING_REVIEW", isTest: false });
+      await addClip(pendingRecent.id, s.camera.id);
+      const recentBody = (await req("GET", `/incidents/${pendingRecent.id}/clips`, asToken(s.primary))).body.data;
+      expect(recentBody).toMatchObject({ isExpired: false });
+      expect(recentBody.expiresAt).toEqual(expect.any(String));
+      expect(recentBody.clips).toHaveLength(1);
 
       const open = await makeIncident(s.recipient.id, s.camera.id);
       expect((await req("GET", `/incidents/${open.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: false, expiresAt: null, clips: [] });
+    });
+
+    it("승인이 늦어도 종료 뒤 최장 기간이 지나면 만료이고, 기한은 정기 작업의 clipExpiresAt과 같다 (#639)", async () => {
+      const cap = config.retention.clip_max_after_close_day;
+      const s = await setup();
+      const late = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(late.id, s.primary.id, "ON_SITE", 60);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${cap}, hours => 1) WHERE id = ${late.id}`);
+      await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: late.id, status: "APPROVED", isTest: false, approvedAt: sql`now() - make_interval(days => 1)` as unknown as Date });
+      await addClip(late.id, s.camera.id);
+      expect((await req("GET", `/incidents/${late.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: true, clips: [] });
+
+      const underCap = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(underCap.id, s.primary.id, "ON_SITE", 60);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${cap}, hours => -1) WHERE id = ${underCap.id}`);
+      await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: underCap.id, status: "APPROVED", isTest: false, approvedAt: sql`now() - make_interval(days => 1)` as unknown as Date });
+      await addClip(underCap.id, s.camera.id);
+      const body = (await req("GET", `/incidents/${underCap.id}/clips`, asToken(s.primary))).body.data;
+      expect(body).toMatchObject({ isExpired: false });
+      expect(body.clips).toHaveLength(1);
+
+      // 응답의 expiresAt은 정기 작업이 쓰는 규칙(clipExpiresAt)으로 센 값과 같다.
+      const [row] = await db
+        .select({ closedAt: incidents.closedAt, approvedAt: reports.approvedAt })
+        .from(incidents)
+        .innerJoin(reports, eq(reports.incidentId, incidents.id))
+        .where(eq(incidents.id, underCap.id));
+      expect(body.expiresAt).toBe(clipExpiresAt({ closedAt: row!.closedAt, reportApprovedAt: row!.approvedAt }, config.retention)!.toISOString());
     });
   });
 

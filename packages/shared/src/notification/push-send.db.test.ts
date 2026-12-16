@@ -12,13 +12,13 @@ import { createHandlerRegistry, pollQueueOnce, type ConsumerLoopDeps } from "../
 import { processQueueMessage, type MessageHandler } from "../queue/consumer.js";
 import { createEnvelope } from "../queue/envelope.js";
 import type { ReceivedMessage } from "../queue/sqs.js";
-import { setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
-import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
+import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
+import { createIncident, createPushToken, createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createIncidentUpdatedNotifier } from "../realtime/incident-updated.js";
 import { createMemoryRedisHub } from "../realtime/redis.js";
 import { REALTIME_CHANNEL } from "../realtime/bus.js";
 import { createFakeDispatcher, type FakeDispatcher } from "./fake-dispatcher.js";
-import { createPushSendHandler, type PushSendResult } from "./push-send-handler.js";
+import { createPushSendHandler, pushRetryVisibilitySec, type PushSendResult } from "./push-send-handler.js";
 import { createRecordingDispatcher } from "./recording-dispatcher.js";
 
 // 이슈 #102 완료 조건을 실제 PostgreSQL로 확인합니다(개발 작업 가이드 5-4의 체인·큐 시나리오 가운데 이 이슈의 것).
@@ -97,6 +97,8 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     for (let i = 0; i < (options.guardianCount ?? 0); i += 1) {
       const { user } = await createUser(env.db);
       await env.db.insert(guardians).values({ recipientId: recipient.id, userId: user.id, relationship: "자녀", linkedAt: new Date() });
+      // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
+      await createPushToken(env.db, user.id);
       guardianIds.push(user.id);
     }
     return { incidentId: incident.id, recipientId: recipient.id, first: first.id, guardianIds, deviceSentAt };
@@ -291,6 +293,37 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
     expect(await pollQueueOnce(deps)).toEqual(["PROCESSED"]);
     expect((await rowOf(firstId)).status).toBe("SENT");
     expect((await rowOf(firstId)).retryCount).toBe(1);
+  });
+
+  it("발송 실패는 1번째 뒤 2초, 2번째 뒤 5초 쉬고 다시 받으며, 3번째도 실패하면 FAILED로 기록하고 지우지 않은 채 바로 다시 보이게 해(0초) DLQ로 넘긴다 (#106)", async () => {
+    const w = await world();
+    const { firstId, firstMessage } = await notify(w);
+    const dispatcher = createFakeDispatcher({ shouldFail: () => true });
+    const handler = createPushSendHandler({ db: env.db, dispatcher, logger: logger(), dispatchTimeoutSec: 5, sendRetryCount: config.alert.send_retry_count });
+    const visibility: number[] = [];
+    const deps = {
+      db: env.db,
+      sqs: {
+        delete: async (_queue: string, handle: string) => void deleted.push(handle),
+        changeVisibility: async (_queue: string, _handle: string, sec: number) => void visibility.push(sec),
+      },
+      queue: "EMERGENCY" as const,
+      handler,
+      logger: logger(),
+      retryVisibilitySec: pushRetryVisibilitySec(config.alert),
+    };
+
+    for (let receiveCount = 1; receiveCount <= config.alert.send_retry_count; receiveCount += 1) {
+      expect(await processQueueMessage(deps, { ...received(firstMessage), receiveCount })).toBe("FAILED");
+      const row = await rowOf(firstId);
+      expect(row.retryCount).toBe(receiveCount);
+      expect(row.status).toBe(receiveCount < config.alert.send_retry_count ? "QUEUED" : "FAILED");
+    }
+    expect(visibility).toEqual([2, 5, 0]);
+    expect(deleted).toHaveLength(0);
+    expect(await keyCount(firstMessage.idempotencyKey)).toBe(0);
+    const events = await env.db.select().from(schema.notificationEvents).where(eq(schema.notificationEvents.notificationId, firstId));
+    expect(events.map((event) => event.status)).toContain("FAILED");
   });
 
   it("발송기가 제한시간 안에 답하지 않으면 실패로 보고 사유 코드만 남긴다", async () => {
@@ -499,15 +532,33 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
       expect(failures).toEqual([]);
     }, 60_000);
 
+    // 두 트랜잭션을 그냥 함께 띄우므로 어느 쪽이 먼저 알림을 읽을지는 정해지지 않습니다(#718).
+    // - 발송 처리기가 먼저 읽으면(`QUEUED`) 발송하고, 커밋에서 `SENT` 이력과 단계 알림 시각을 씁니다. 조치는 알림을 `ACTED`로 올립니다.
+    // - 조치가 먼저 커밋되면 발송 처리기는 알림을 `ACTED`로 읽고 보내지 않습니다(`ALREADY_SENT`, F-NTF-02 6번).
+    //   보내지 않았으므로 `SENT` 이력도 단계 알림 시각(7장 "단계별 알림 발송 시각")도 남기지 않습니다.
+    // 이 시험이 보는 것은 교착 없이 둘 다 성공하는지입니다. 결과 상태는 실제로 일어난 순서에 맞춰 확인합니다.
     it("첫 발송 커밋과 사건 → 알림 순서의 트랜잭션을 동시에 여러 번 실행해도 둘 다 성공한다", async () => {
       for (let round = 1; round <= 20; round += 1) {
         const w = await world();
         const { firstId, firstMessage } = await notify(w);
-        const send = sendFirst(firstMessage, new Date(w.deviceSentAt.getTime() + 2500));
+        const acceptedAt = new Date(w.deviceSentAt.getTime() + 2500);
+        const send = sendFirst(firstMessage, acceptedAt);
         const act = actLike(w);
         if (!(await bothOk("동시", round, send, act))) continue;
         expect((await rowOf(firstId)).status).toBe("ACTED");
-        expect((await incidentOf(w.incidentId)).step1NotifiedAt).not.toBeNull();
+        expect(await keyCount(firstMessage.idempotencyKey)).toBe(1);
+        const skipped = logged().filter((l) => l.msg === "이미 발송된 알림이라 다시 보내지 않음" && l.notificationId === firstId).length;
+        const step1NotifiedAt = (await incidentOf(w.incidentId)).step1NotifiedAt;
+        if (skipped === 0) {
+          // 발송 처리기가 먼저 읽음: 보냈고 단계 알림 시각이 남아야 합니다.
+          expect(await eventCount(firstId, "SENT")).toBe(1);
+          expect(step1NotifiedAt?.getTime()).toBe(acceptedAt.getTime());
+        } else {
+          // 조치가 먼저 커밋됨: 보내지 않았고 아무것도 남기지 않아야 합니다.
+          expect(skipped).toBe(1);
+          expect(await eventCount(firstId, "SENT")).toBe(0);
+          expect(step1NotifiedAt).toBeNull();
+        }
       }
       expect(failures).toEqual([]);
     }, 60_000);

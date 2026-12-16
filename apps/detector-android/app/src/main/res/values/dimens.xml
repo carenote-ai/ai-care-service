@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="screen_padding">24dp</dimen>
+    <dimen name="item_spacing">12dp</dimen>
+    <dimen name="title_text">24sp</dimen>
+    <dimen name="body_text">18sp</dimen>
+    <dimen name="small_text">14sp</dimen>
+    <dimen name="running_text">32sp</dimen>
+    <dimen name="preview_height">320dp</dimen>
+    <dimen name="skeleton_line_width">4dp</dimen>
+    <dimen name="skeleton_point_radius">5dp</dimen>
+    <!-- 숨은 메뉴를 여는 구석 칸. 눈에 띄지 않게 투명하게 둡니다. -->
+    <dimen name="hidden_menu_corner_size">72dp</dimen>
+</resources>

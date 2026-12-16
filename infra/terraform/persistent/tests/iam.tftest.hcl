@@ -39,8 +39,8 @@ run "trust_policies" {
   }
 
   assert {
-    condition     = length(aws_iam_role.pod) == 13
-    error_message = "3.17 표의 Pod 역할 13개(EBS CSI 별도)가 있어야 합니다."
+    condition     = length(aws_iam_role.pod) == 14
+    error_message = "3.17 표의 Pod 역할 13개 + mlflow(EBS CSI 별도)가 있어야 합니다."
   }
 
   # GitHub OIDC 역할은 우리 저장소 main 브랜치만

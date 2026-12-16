@@ -3,6 +3,18 @@
  */
 
 /*
+ * 기본 화면의 초점 테두리와 입력·고르는 칸의 고른 테두리.
+ * KRDS는 둘 다 primary 50단계를 씁니다. 주 색 50단계를 밝은 초록(#47c98d)으로 바꾼 뒤로는
+ * 흰 바탕 대비가 2.1:1이라 비텍스트 기준(3:1)에 못 미칩니다. 글자용 60단계(#237c53, 5.15:1)로 다시 적습니다.
+ * 선명한 화면은 아래 규칙과 KRDS 고대비 값이 이깁니다.
+ */
+:root {
+  --krds-box-shadow-outline: 0 0 0 0.4rem var(--krds-color-light-primary-60);
+  --krds-box-shadow-outline-inset: inset 0 0 0 0.2rem var(--krds-color-light-primary-60);
+  --krds-light-color-input-border-active: var(--krds-color-light-primary-60);
+}
+
+/*
  * 선명한 화면의 초점 테두리 (문서 6장 4번).
  * KRDS common.css의 "[data-krds-mode=high-contrast] :root"는 맞는 요소가 없어 다시 적습니다.
  */

@@ -2,13 +2,18 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   AdminDeviceListItem,
+  DeviceConfigResponse,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatus,
   DeviceRegistrationCodeStatusResponse,
   DeviceRegistrationQrPayload,
+  DeviceRegistrationRequest,
+  DeviceRegistrationResponse,
   DeviceRevocationResponse,
+  DeviceShadowModelResponse,
+  DeviceStateResponse,
   DeviceUpdateRequest,
 } from "./index.js";
 
@@ -118,5 +123,221 @@ describe("토큰 폐기 `POST /devices/{deviceId}/revocation`", () => {
   it("폐기 응답의 상태는 `REVOKED`뿐이다", () => {
     expect(DeviceRevocationResponse.parse({ id: device.id, status: "REVOKED", revokedAt: at }).status).toBe("REVOKED");
     expect(DeviceRevocationResponse.safeParse({ id: device.id, status: "ACTIVE", revokedAt: at }).success).toBe(false);
+  });
+});
+
+describe("등록 코드 교환 `POST /devices` (이슈 #517)", () => {
+  const request = { code: "c".repeat(43), fcmToken: "fcm-token-sample", appVersion: "1.0.0" };
+  const response = {
+    deviceId: randomUUID(),
+    deviceToken: "device-token-sample",
+    location: "BEDROOM",
+    label: "안방",
+    recipient: { name: "홍길동", addressRegion: "서울특별시 종로구 사직동" },
+    serverTime: at,
+  };
+
+  it("요청이 정상 값이면 통과하고, 모르는 필드는 거부한다", () => {
+    expect(DeviceRegistrationRequest.safeParse(request).success).toBe(true);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, extra: 1 }).success).toBe(false);
+  });
+
+  it("code가 빈 문자열이거나 129자이면 거부하고 128자는 받는다", () => {
+    expect(DeviceRegistrationRequest.safeParse({ ...request, code: "" }).success).toBe(false);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, code: "c".repeat(129) }).success).toBe(false);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, code: "c".repeat(128) }).success).toBe(true);
+  });
+
+  it("fcmToken은 null이면 통과하고, 빠지거나 빈 문자열·4097자이면 거부한다", () => {
+    expect(DeviceRegistrationRequest.safeParse({ ...request, fcmToken: null }).success).toBe(true);
+    for (const fcmToken of ["", "f".repeat(4097)]) expect(DeviceRegistrationRequest.safeParse({ ...request, fcmToken }).success, String(fcmToken.length)).toBe(false);
+    expect(DeviceRegistrationRequest.safeParse({ ...request, fcmToken: "f".repeat(4096) }).success).toBe(true);
+    const withoutFcm: Record<string, unknown> = { ...request };
+    delete withoutFcm.fcmToken;
+    expect(DeviceRegistrationRequest.safeParse(withoutFcm).success).toBe(false);
+  });
+
+  it("appVersion이 주.부.수가 아니거나 빠지면 거부한다", () => {
+    for (const appVersion of ["1.2", "1.2.0-beta", "v1.2.0", ""]) expect(DeviceRegistrationRequest.safeParse({ ...request, appVersion }).success, appVersion).toBe(false);
+    const withoutVersion: Record<string, unknown> = { ...request };
+    delete withoutVersion.appVersion;
+    expect(DeviceRegistrationRequest.safeParse(withoutVersion).success).toBe(false);
+  });
+
+  it("응답이 정상 값이면 통과한다", () => {
+    expect(DeviceRegistrationResponse.safeParse(response).success).toBe(true);
+  });
+
+  it("응답에서 필수 필드가 하나라도 빠지면 거부한다", () => {
+    for (const key of ["deviceId", "deviceToken", "location", "label", "recipient", "serverTime"]) {
+      const rest: Record<string, unknown> = { ...response };
+      delete rest[key];
+      expect(DeviceRegistrationResponse.safeParse(rest).success, key).toBe(false);
+    }
+    for (const key of ["name", "addressRegion"]) {
+      const recipient: Record<string, unknown> = { ...response.recipient };
+      delete recipient[key];
+      expect(DeviceRegistrationResponse.safeParse({ ...response, recipient }).success, `recipient.${key}`).toBe(false);
+    }
+  });
+
+  it("recipient.name·addressRegion이 빈 문자열이면 거부하고 한 글자 이상이면 통과한다", () => {
+    for (const key of ["name", "addressRegion"]) {
+      const empty = { ...response, recipient: { ...response.recipient, [key]: "" } };
+      expect(DeviceRegistrationResponse.safeParse(empty).success, `recipient.${key} 빈 값`).toBe(false);
+      const oneChar = { ...response, recipient: { ...response.recipient, [key]: "가" } };
+      expect(DeviceRegistrationResponse.safeParse(oneChar).success, `recipient.${key} 한 글자`).toBe(true);
+    }
+  });
+});
+
+const sha256 = "3f6c0a9e1b2d4c5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6";
+
+describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)", () => {
+  const config = {
+    configVersion: "c1a2b3c4d5e6",
+    profile: "operation",
+    minSupportedAppVersion: null,
+    device: { location: "LIVING_ROOM", label: "거실", floorLineY: 0.82, isDemoModeAllowed: false },
+    recipient: { sleepStart: "22:00", sleepEnd: "06:00", isLiveVideoConsented: true },
+    detection: {
+      lying: {
+        torsoAngleDeg: 60,
+        stillWindowSec: 60,
+        stillMoveRatio: 0.05,
+        baselineRatio: 2,
+        baselineDays: 7,
+        sleepStillMin: 120,
+        afterRecoveryStillMin: 5,
+        floorMarginRatio: 0.1,
+        floorStillMin: 5,
+        nonBedroomStillMin: 10,
+        daytimeStillMin: 30,
+      },
+      fall: {
+        scoreThreshold: 70,
+        highScoreThreshold: 70,
+        clipBeforeSec: 10,
+        timeContextWeight: 10,
+        hipDropWindowSec: 0.5,
+        hipDropRatio: 0.3,
+        torsoChangeDeg: 50,
+        torsoChangeWindowSec: 1,
+        stillAfterLyingSec: 30,
+        weightHipDrop: 30,
+        weightTorsoChange: 25,
+        weightBoxFlip: 12,
+        weightStill: 15,
+      },
+      posture: { standingTorsoDeg: 30, standingThighRatio: 0.7, voteWindowSec: 0.5, minLandmarkConfidence: 0.5 },
+      alert: { stillConfirmSec: 30, recoveryHoldSec: 5 },
+      device: {
+        heartbeatIntervalSec: 60,
+        landmarkBatchIntervalMin: 60,
+        inferenceFps: 15,
+        thermalFpsSteps: [10, 5],
+        clockSkewMaxSec: 30,
+        configPollMin: 60,
+        darkLumaThreshold: 40,
+        darkConfirmSec: 10,
+        highTempC: 45,
+        cameraFailMin: 5,
+        statePollSec: 60,
+        statePollIncidentSec: 30,
+        incidentUnreachableStopMin: 30,
+      },
+      incident: { skeletonStreamFps: 5 },
+      shadow: { recordThreshold: 0.58, recordMinIntervalSec: 300, recordMaxPerDay: 20 },
+    },
+  };
+
+  it("예시 응답을 받는다. 바닥 기준선과 최소 지원 버전은 null을 허용한다", () => {
+    expect(DeviceConfigResponse.safeParse(config).success).toBe(true);
+    expect(DeviceConfigResponse.safeParse({ ...config, minSupportedAppVersion: "1.2.0", device: { ...config.device, floorLineY: null } }).success).toBe(true);
+  });
+
+  it("감지 값은 하나라도 빠지거나 null이면 거부한다(감지 앱에 기본값이 없음)", () => {
+    for (const [section, values] of Object.entries(config.detection)) {
+      for (const key of Object.keys(values)) {
+        const missing: Record<string, unknown> = { ...values };
+        delete missing[key];
+        expect(DeviceConfigResponse.safeParse({ ...config, detection: { ...config.detection, [section]: missing } }).success, `${section}.${key}`).toBe(false);
+        expect(DeviceConfigResponse.safeParse({ ...config, detection: { ...config.detection, [section]: { ...values, [key]: null } } }).success, `${section}.${key} null`).toBe(false);
+      }
+    }
+  });
+
+  it("섀도 모델 해시는 선택이고 null을 허용한다. 값이 있으면 16진수 소문자 64자만 받는다(#651)", () => {
+    const withHash = (modelSha256: unknown) => ({ ...config, detection: { ...config.detection, shadow: { ...config.detection.shadow, modelSha256 } } });
+    // 칸이 없는 응답(이 칸을 주기 전의 서버)
+    expect(DeviceConfigResponse.safeParse(config).success).toBe(true);
+    expect(DeviceConfigResponse.safeParse(withHash(null)).success).toBe(true);
+    const parsed = DeviceConfigResponse.parse(withHash(sha256));
+    expect(parsed.detection.shadow.modelSha256).toBe(sha256);
+    for (const bad of [sha256.toUpperCase(), sha256.slice(0, 12), `${sha256}0`, "", 1]) {
+      expect(DeviceConfigResponse.safeParse(withHash(bad)).success, String(bad)).toBe(false);
+    }
+  });
+
+  it("`fall.requireLying`은 선택이다. 칸이 없는 옛 응답도 받고 불리언만 받는다(#672)", () => {
+    const withRequireLying = (requireLying: unknown) => ({ ...config, detection: { ...config.detection, fall: { ...config.detection.fall, requireLying } } });
+    // 칸이 없는 응답(이 칸을 주기 전의 서버). 감지 앱은 `true`로 읽습니다.
+    expect(DeviceConfigResponse.parse(config).detection.fall.requireLying).toBeUndefined();
+    expect(DeviceConfigResponse.parse(withRequireLying(false)).detection.fall.requireLying).toBe(false);
+    expect(DeviceConfigResponse.parse(withRequireLying(true)).detection.fall.requireLying).toBe(true);
+    for (const bad of [null, "false", 0]) expect(DeviceConfigResponse.safeParse(withRequireLying(bad)).success, String(bad)).toBe(false);
+  });
+
+  it("발열 기준 온도는 30~100의 정수, 카메라 실패 기준은 양의 정수만 받는다(#118)", () => {
+    const withDevice = (patch: Record<string, unknown>) => ({ ...config, detection: { ...config.detection, device: { ...config.detection.device, ...patch } } });
+    expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: 30 })).success).toBe(true);
+    expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: 100 })).success).toBe(true);
+    for (const bad of [29, 101, 45.5, "45"]) expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: bad })).success, `highTempC ${String(bad)}`).toBe(false);
+    for (const bad of [0, -1, 1.5, "5"]) expect(DeviceConfigResponse.safeParse(withDevice({ cameraFailMin: bad })).success, `cameraFailMin ${String(bad)}`).toBe(false);
+  });
+
+  it("최소 지원 버전은 주.부.수 형식만, 취침 시각은 HH:mm만 받는다", () => {
+    expect(DeviceConfigResponse.safeParse({ ...config, minSupportedAppVersion: "1.2" }).success).toBe(false);
+    expect(DeviceConfigResponse.safeParse({ ...config, recipient: { ...config.recipient, sleepStart: "22:00:00" } }).success).toBe(false);
+  });
+});
+
+describe("섀도 모델 받기 응답 DeviceShadowModelResponse (F-DET-02, 06장 3-9, #651)", () => {
+  // 시험용 가상 주소입니다. 실제 버킷 이름이 아닙니다.
+  const response = { url: "https://example.invalid/models/fall-shadow/x.onnx?X-Amz-Signature=test", sha256 };
+
+  it("https URL과 64자 해시를 받는다", () => {
+    expect(DeviceShadowModelResponse.safeParse(response).success).toBe(true);
+  });
+
+  it("http URL, 빠진 칸, null, 형식이 틀린 해시는 거부한다", () => {
+    expect(DeviceShadowModelResponse.safeParse({ ...response, url: "http://example.invalid/x.onnx" }).success).toBe(false);
+    expect(DeviceShadowModelResponse.safeParse({ ...response, url: "not a url" }).success).toBe(false);
+    for (const key of ["url", "sha256"] as const) {
+      const missing: Record<string, unknown> = { ...response };
+      delete missing[key];
+      expect(DeviceShadowModelResponse.safeParse(missing).success, key).toBe(false);
+      expect(DeviceShadowModelResponse.safeParse({ ...response, [key]: null }).success, `${key} null`).toBe(false);
+    }
+    expect(DeviceShadowModelResponse.safeParse({ ...response, sha256: sha256.slice(0, 12) }).success).toBe(false);
+  });
+});
+
+describe("상태 조회 응답 DeviceStateResponse (F-DET-07 4번, 06장 2-3, #122)", () => {
+  const state = { incidentMode: true, incidentId: randomUUID(), recoveryPending: false, recheckRequestId: randomUUID() };
+
+  it("사건 모드와 재확인 요청 번호를 받고, 사건이 없으면 null을 받는다", () => {
+    expect(DeviceStateResponse.safeParse(state).success).toBe(true);
+    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: false, incidentId: null, recheckRequestId: null }).success).toBe(true);
+  });
+
+  it("빠진 칸, 불리언이 아닌 값, UUID가 아닌 번호는 거부한다", () => {
+    for (const key of Object.keys(state)) {
+      const rest = Object.fromEntries(Object.entries(state).filter(([name]) => name !== key));
+      expect(DeviceStateResponse.safeParse(rest).success, `${key} 빠짐`).toBe(false);
+    }
+    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: "true" }).success).toBe(false);
+    expect(DeviceStateResponse.safeParse({ ...state, incidentId: "incident-1" }).success).toBe(false);
+    expect(DeviceStateResponse.safeParse({ ...state, recheckRequestId: "request-1" }).success).toBe(false);
   });
 });

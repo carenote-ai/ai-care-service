@@ -3,6 +3,7 @@ import type { DetectionProfile, DetectionSettingItem, DetectionSettingsResponse 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isForbidden } from "../../api/index.js";
 import { useServices } from "../../session/SessionProvider.js";
+import { FallSensitivitySection } from "./FallSensitivitySection.js";
 
 // 화면 문구는 명세 01장 5의 이름입니다(운영·시연).
 const PROFILE_LABEL: Record<DetectionProfile, string> = { operation: "운영", demo: "시연" };
@@ -36,9 +37,10 @@ function valueText(value: DetectionSettingItem["value"]): string {
 }
 
 /**
- * `AD-080` 설정값 조회(명세 05장 9, 02 F-ADM-04, 이슈 #198).
+ * `AD-080` 설정값 조회(명세 05장 9, 02 F-ADM-04, 이슈 #198·#673).
  * - 현재 프로필(운영·시연)과 그 프로필을 적용한 설정값 표를 읽기 전용으로 보입니다. 값은 Git의 `config/detection.yaml`에서만 바꿉니다.
- * - 입력칸·저장 버튼을 두지 않습니다(이슈 "하지 말 것"). 버튼은 "새로 고침" 하나입니다.
+ *   표의 값은 관리자가 고른 낙상 감지 민감도 묶음이 반영된 값입니다(#673).
+ * - 설정값 표에는 입력칸·저장 버튼을 두지 않습니다. 관리자가 바꿀 수 있는 것은 위 "낙상 감지 민감도" 구역의 묶음 이름뿐입니다(#673).
  * - 키 이름은 설정 파일의 이름 그대로(`구역.키`) 보여 파일과 견줄 수 있게 합니다.
  * - 서버는 조회할 때마다 감사 로그를 남깁니다.
  */
@@ -66,11 +68,19 @@ export function Settings() {
   }, [fetchSettings]);
 
   const sections = useMemo(() => (load.kind === "ready" ? sectionsOf(load.data.items) : []), [load]);
+  // 저장 뒤 안내의 N(`device.config_poll_min`, 분). 설정값 표에서 읽습니다.
+  const configPollMin = useMemo(() => {
+    if (load.kind !== "ready") return null;
+    const value = load.data.items.find((item) => item.key === "device.config_poll_min")?.value;
+    return typeof value === "number" ? value : null;
+  }, [load]);
 
   return (
     <>
       <h1 className="text-big font-bold text-fg-strong">설정값 조회</h1>
-      <Alert tone="info">읽기 전용입니다. 값은 이 화면에서 바꿀 수 없고, Git의 설정 파일(config/detection.yaml)을 고쳐 배포해야 바뀝니다.</Alert>
+      <Alert tone="info">
+        설정값 표는 읽기 전용입니다. 값은 이 화면에서 바꿀 수 없고, Git의 설정 파일(config/detection.yaml)을 고쳐 배포해야 바뀝니다. 이 화면에서는 낙상 감지 민감도 묶음만 고를 수 있습니다.
+      </Alert>
       <Card
         title="현재 프로필"
         titleAs="h2"
@@ -92,6 +102,8 @@ export function Settings() {
           </p>
         ) : null}
       </Card>
+
+      <FallSensitivitySection configPollMin={configPollMin} onSaved={() => void fetchSettings()} />
 
       {load.kind === "ready" && sections.length === 0 ? (
         <Card title="설정값" titleAs="h2">

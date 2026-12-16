@@ -2,7 +2,8 @@ import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, formatKstDa
 import type { AdminDeviceListItem } from "@ai-care/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
-import { DEVICE_STATUS, LOCATION_LABEL } from "../../features/devices/labels.js";
+import { batteryText, fpsText, NO_VALUE, temperatureText, warningLabels } from "../../features/devices/health.js";
+import { DEVICE_CONNECTION, DEVICE_OFFLINE_REASON, DEVICE_STATUS, LOCATION_LABEL } from "../../features/devices/labels.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 type ListLoad =
@@ -15,10 +16,26 @@ type Notice = { tone: "success" | "warning"; text: string };
 
 const deviceName = (d: AdminDeviceListItem) => `${d.recipientName} ${LOCATION_LABEL[d.location]} · ${d.label}`;
 
+/** 온라인 여부 칸. 끊긴 기기는 "주의"와 끊김 이유(끊김·카메라 오류·인증 실패), 끊김 시작 시각을 함께 보여 줍니다. */
+function ConnectionCell({ health }: { health: AdminDeviceListItem["health"] }) {
+  const connection = DEVICE_CONNECTION[health.connection];
+  return (
+    <div className="flex flex-col gap-1">
+      <span>
+        <Badge tone={connection.tone}>{connection.label}</Badge>
+        {health.offlineReason ? <span className="ml-2 font-bold">{DEVICE_OFFLINE_REASON[health.offlineReason]}</span> : null}
+      </span>
+      {health.offlineSince ? <span className="text-meta text-fg-subtle">{formatKstDateTime(health.offlineSince)}부터</span> : null}
+    </div>
+  );
+}
+
 /**
- * `AD-050` 기기 목록(명세 05장 9, 02 F-DEV-05, 이슈 #94).
- * 이 이슈는 표의 틀(대상자, 위치, 토큰 상태, 등록 시각)과 "토큰 폐기"만 만듭니다.
- * 온라인 여부·마지막 수신·배터리·온도·앱 버전·추론 fps 칸과 경고 표시는 #121이, "데모 모드 허용" 전환은 #162가 더합니다.
+ * `AD-050` 기기 목록(명세 05장 9, 02 F-DEV-04·05, 이슈 #94·#121).
+ * #94가 표의 틀(대상자, 위치, 토큰 상태, 등록 시각)과 "토큰 폐기"를, #121이 온라인 여부·마지막 수신·배터리·온도·앱 버전·추론 fps 칸과
+ * 경고 표시를 만들었습니다. "데모 모드 허용" 전환은 #162가 더합니다.
+ * 온라인 여부와 경고는 서버 판정(`health`)을 그대로 보여 주고 화면에서 다시 계산하지 않습니다. 끊긴 기기의 배터리는
+ * 마지막 신호 때의 값이라 "마지막 신호"를 붙입니다(F-DEV-04 끊김 시각).
  * 폐기는 되돌릴 수 없어 확인 창("이 기기는 다시 등록해야 합니다", 명세 05장 11)을 거칩니다.
  */
 export function DeviceList() {
@@ -130,43 +147,78 @@ export function DeviceList() {
         {list.kind === "ready" && (list.items.length > 0 || list.nextCursor) ? (
           <div className="flex flex-col gap-4">
             {list.items.length > 0 ? (
-              <table className="w-full text-left">
-                <caption className="sr-only">등록된 기기</caption>
-                <thead className="border-b border-border text-meta text-fg-subtle">
-                  <tr>
-                    <th scope="col" className="py-2 pr-4">대상자</th>
-                    <th scope="col" className="py-2 pr-4">위치</th>
-                    <th scope="col" className="py-2 pr-4">토큰 상태</th>
-                    <th scope="col" className="py-2 pr-4">등록 시각</th>
-                    <th scope="col" className="py-2">처리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.items.map((d) => (
-                    <tr key={d.id} className="border-b border-divider">
-                      <td className="py-2 pr-4">
-                        <span className="font-bold">{d.recipientName}</span> <span className="text-fg-subtle">{d.recipientCode}</span>
-                      </td>
-                      <th scope="row" className="py-2 pr-4 font-normal">
-                        {LOCATION_LABEL[d.location]} · {d.label}
-                      </th>
-                      <td className="py-2 pr-4">
-                        <Badge tone={DEVICE_STATUS[d.status].tone}>{DEVICE_STATUS[d.status].label}</Badge>
-                      </td>
-                      <td className="py-2 pr-4">{formatKstDateTime(d.registeredAt)}</td>
-                      <td className="py-2">
-                        {d.status === "ACTIVE" ? (
-                          <Button variant="secondary" size="small" onClick={() => openRevoke(d)} aria-label={`${deviceName(d)} 토큰 폐기`}>
-                            토큰 폐기
-                          </Button>
-                        ) : (
-                          <span className="text-meta text-fg-subtle">{d.revokedAt ? `${formatKstDateTime(d.revokedAt)} 폐기` : "폐기됨"}</span>
-                        )}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <caption className="sr-only">등록된 기기</caption>
+                  <thead className="border-b border-border text-meta text-fg-subtle">
+                    <tr>
+                      <th scope="col" className="py-2 pr-4">대상자</th>
+                      <th scope="col" className="py-2 pr-4">위치</th>
+                      <th scope="col" className="py-2 pr-4">온라인 여부</th>
+                      <th scope="col" className="py-2 pr-4">마지막 수신</th>
+                      <th scope="col" className="py-2 pr-4">배터리</th>
+                      <th scope="col" className="py-2 pr-4">온도</th>
+                      <th scope="col" className="py-2 pr-4">앱 버전</th>
+                      <th scope="col" className="py-2 pr-4">추론 fps</th>
+                      <th scope="col" className="py-2 pr-4">경고</th>
+                      <th scope="col" className="py-2 pr-4">토큰 상태</th>
+                      <th scope="col" className="py-2 pr-4">등록 시각</th>
+                      <th scope="col" className="py-2">처리</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {list.items.map((d) => (
+                      <tr key={d.id} className="border-b border-divider">
+                        <td className="py-2 pr-4">
+                          <span className="font-bold">{d.recipientName}</span> <span className="text-fg-subtle">{d.recipientCode}</span>
+                        </td>
+                        <th scope="row" className="py-2 pr-4 font-normal">
+                          {LOCATION_LABEL[d.location]} · {d.label}
+                        </th>
+                        <td className="py-2 pr-4">
+                          <ConnectionCell health={d.health} />
+                        </td>
+                        <td className="py-2 pr-4">{d.health.lastHeartbeatAt ? formatKstDateTime(d.health.lastHeartbeatAt) : NO_VALUE}</td>
+                        <td className="py-2 pr-4">
+                          {batteryText(d.health)}
+                          {d.health.connection === "OFFLINE" && d.health.lastBatteryPct !== null ? (
+                            <span className="block text-meta text-fg-subtle">마지막 신호</span>
+                          ) : null}
+                        </td>
+                        <td className="py-2 pr-4">{temperatureText(d.health.lastTemperatureC)}</td>
+                        <td className="py-2 pr-4">{d.health.appVersion}</td>
+                        <td className="py-2 pr-4">{fpsText(d.health.lastActualFps)}</td>
+                        <td className="py-2 pr-4">
+                          {d.health.warnings.length > 0 ? (
+                            <ul className="flex flex-wrap gap-1" aria-label="경고">
+                              {warningLabels(d.health.warnings).map((label) => (
+                                <li key={label}>
+                                  <Badge tone="danger">{label}</Badge>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="text-fg-subtle">{NO_VALUE}</span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-4">
+                          <Badge tone={DEVICE_STATUS[d.status].tone}>{DEVICE_STATUS[d.status].label}</Badge>
+                        </td>
+                        <td className="py-2 pr-4">{formatKstDateTime(d.registeredAt)}</td>
+                        <td className="py-2">
+                          {d.status === "ACTIVE" ? (
+                            <Button variant="secondary" size="small" onClick={() => openRevoke(d)} aria-label={`${deviceName(d)} 토큰 폐기`}>
+                              토큰 폐기
+                            </Button>
+                          ) : (
+                            <span className="text-meta text-fg-subtle">{d.revokedAt ? `${formatKstDateTime(d.revokedAt)} 폐기` : "폐기됨"}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : null}
             {list.moreError ? <ListState state="error" errorMessage="다음 목록을 불러오지 못했습니다." onRetry={() => void loadMore()} /> : null}
             {list.nextCursor && !list.moreError ? (

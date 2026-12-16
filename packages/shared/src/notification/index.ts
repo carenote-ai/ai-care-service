@@ -3,6 +3,8 @@ export { safeFailReason, type DispatchRequest, type DispatchResult, type Notific
 export { createFakeDispatcher, type FakeDispatcher, type FakeDispatcherOptions } from "./fake-dispatcher.js";
 export { createRecordingDispatcher, type RecordingDispatcherDeps } from "./recording-dispatcher.js";
 export {
+  markNotificationFailed,
+  pushRetryVisibilitySec,
   createPushSendHandler,
   firstNotifyLatencyMs,
   NotificationNotFoundError,

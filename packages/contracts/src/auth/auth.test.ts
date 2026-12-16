@@ -68,16 +68,21 @@ describe("로그인 응답", () => {
   });
 });
 
-describe("갱신 POST /auth/tokens (부록 B 237번)", () => {
+describe("갱신 POST /auth/tokens (부록 B 237·335번)", () => {
   it("BODY 방식은 refreshToken을 싣고, COOKIE 방식은 빈 본문이다", () => {
     expect(TokenRefreshRequest.safeParse({ refreshToken: "test-refresh-token" }).success).toBe(true);
     expect(TokenRefreshRequest.safeParse({}).success).toBe(true);
     expect(TokenRefreshRequest.safeParse({ refreshToken: "" }).success).toBe(false);
   });
 
-  it("응답은 accessToken·accessTokenExpiresAt·refreshTokenExpiresAt이고 새 갱신 토큰은 없다", () => {
-    expect(Object.keys(TokenRefreshResponse.shape)).toEqual(["accessToken", "accessTokenExpiresAt", "refreshTokenExpiresAt"]);
-    expect(TokenRefreshResponse.safeParse(without(loginResponse, "refreshToken")).success).toBe(true);
+  it("응답은 accessToken·accessTokenExpiresAt·refreshToken·refreshTokenExpiresAt이다", () => {
+    expect(Object.keys(TokenRefreshResponse.shape)).toEqual(["accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt"]);
+    expect(TokenRefreshResponse.safeParse(loginResponse).success).toBe(true);
+  });
+
+  it("새 갱신 토큰은 본문 방식에서만 값이 있고, 쿠키 방식·유예 시간 안 재시도는 null이다", () => {
+    expect(TokenRefreshResponse.safeParse({ ...loginResponse, refreshToken: null }).success).toBe(true);
+    expect(TokenRefreshResponse.safeParse(without(loginResponse, "refreshToken")).success).toBe(false);
   });
 });
 

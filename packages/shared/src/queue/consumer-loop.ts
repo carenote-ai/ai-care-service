@@ -18,7 +18,7 @@ export function createHandlerRegistry(registry: HandlerRegistry): MessageHandler
     return handler;
   };
   return {
-    execute: (message) => find(message.type).execute(message),
+    execute: (message, context) => find(message.type).execute(message, context),
     commit: (tx, message, result) => find(message.type).commit(tx, message, result),
     afterCommit: async (message, committed) => {
       await find(message.type).afterCommit?.(message, committed);
@@ -34,7 +34,7 @@ export class UnhandledMessageTypeError extends Error {
 }
 
 export interface ConsumerLoopDeps<R, C = unknown> extends ProcessDeps<R, C> {
-  sqs: Pick<SqsGateway, "receive" | "delete">;
+  sqs: Pick<SqsGateway, "receive" | "delete"> & Partial<Pick<SqsGateway, "changeVisibility">>;
   /** 한 번에 받는 수(최대 10, SQS 한도). 기본 10 */
   batchSize?: number;
   /** 받기 자체가 실패했을 때 쉬는 시간(ms). 기본 1000 */

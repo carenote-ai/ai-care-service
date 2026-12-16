@@ -25,6 +25,7 @@ locals {
     grafana           = data.aws_iam_policy_document.grafana.json
     external-dns      = data.aws_iam_policy_document.external_dns.json
     lb-controller     = file("${path.module}/policies/aws-load-balancer-controller.json")
+    mlflow            = data.aws_iam_policy_document.mlflow.json # SPEC-ml-filter 4.1
   }
 }
 
@@ -152,6 +153,12 @@ data "aws_iam_policy_document" "api" {
       variable = "kms:EncryptionContext:purpose"
       values   = local.field_purposes
     }
+  }
+  # 감지 기기에 줄 섀도 모델 presigned URL 서명용(#634). 서명한 역할에 읽기 권한이 있어야 URL이 동작합니다.
+  statement {
+    sid       = "ShadowModelRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.apk.arn}/models/fall-shadow/*.onnx"]
   }
   # 관리자 로그인 인증번호 메일을 API가 직접 보냅니다(명세 F-AUTH-10, 부록 B 72번, 12/7 결정).
   # 조건은 worker_regular의 SesSendFromOurDomain과 같습니다.
@@ -361,6 +368,26 @@ data "aws_iam_policy_document" "obs_rw" {
   }
 }
 
+# MLflow 서버(아티팩트 프록시 모드)만 models 버킷 mlflow/ 를 씁니다. 학습·섀도 Job은 S3 권한 없이 MLflow HTTP로만 올리고 받습니다(SPEC-ml-filter 2장 B).
+# models 버킷은 SSE-S3라 KMS 권한이 필요 없습니다.
+data "aws_iam_policy_document" "mlflow" {
+  statement {
+    sid       = "ModelsListMlflow"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.models.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["mlflow/*"]
+    }
+  }
+  statement {
+    sid       = "ModelsMlflowRW"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.models.arn}/mlflow/*"]
+  }
+}
+
 # CloudWatch 지표 조회는 리소스 단위 권한을 지원하지 않아 * 입니다.
 data "aws_iam_policy_document" "grafana" {
   statement {
@@ -541,8 +568,43 @@ data "aws_iam_policy_document" "github_terraform_ephemeral" {
   }
   statement {
     sid       = "ReadOnlyLookups"
-    actions   = ["ec2:Describe*", "elasticloadbalancing:Describe*"]
+    actions   = ["ec2:Describe*", "elasticloadbalancing:Describe*", "elasticache:Describe*", "elasticache:ListTagsForResource"]
     resources = ["*"]
+  }
+  # ElastiCache Valkey 복제 그룹·서브넷 그룹(ephemeral/elasticache.tf, 12/15). 이름 ai-care-redis 만
+  statement {
+    sid = "ElastiCacheAiCareRedis"
+    actions = [
+      "elasticache:CreateReplicationGroup", "elasticache:DeleteReplicationGroup", "elasticache:ModifyReplicationGroup",
+      "elasticache:CreateCacheSubnetGroup", "elasticache:DeleteCacheSubnetGroup", "elasticache:ModifyCacheSubnetGroup",
+      "elasticache:AddTagsToResource", "elasticache:RemoveTagsFromResource",
+    ]
+    resources = [
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:replicationgroup:ai-care-redis",
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:cluster:ai-care-redis-*",
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:subnetgroup:ai-care-redis",
+    ]
+  }
+  # CreateReplicationGroup 은 요청에 적지 않은 참조 리소스(파라미터 그룹 등)를 <종류>:* 로 권한 검사함(12/15 infra-up 403, parametergroup:*).
+  # 만들기 동작 하나에만, 참조만 하는 리소스 종류에만 엽니다. 복제 그룹 ARN 은 위 문장처럼 ai-care-redis 만 허용되므로 다른 이름은 여전히 못 만듦
+  statement {
+    sid     = "ElastiCacheCreateReferencedResources"
+    actions = ["elasticache:CreateReplicationGroup"]
+    resources = [
+      for t in ["parametergroup", "usergroup", "user", "snapshot", "securitygroup", "globalreplicationgroup"] :
+      "arn:${local.partition}:elasticache:${var.region}:${local.account_id}:${t}:*"
+    ]
+  }
+  # 계정에서 ElastiCache 를 처음 만들 때 서비스 연결 역할이 필요함. ElastiCache 용 하나만
+  statement {
+    sid       = "ElastiCacheServiceLinkedRole"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["elasticache.amazonaws.com"]
+    }
   }
   statement {
     sid = "Ec2EphemeralNetworkAndNodes"
@@ -617,9 +679,10 @@ data "aws_iam_policy_document" "github_terraform_ephemeral" {
     ]
   }
   statement {
-    sid       = "ScriptSecrets"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [for k in ["argocd/repo-key", "discord/ops-webhook-url"] : aws_secretsmanager_secret.this[k].arn]
+    sid     = "ScriptSecrets"
+    actions = ["secretsmanager:GetSecretValue"]
+    # redis/password: ephemeral/elasticache.tf 가 ElastiCache AUTH 토큰으로 읽음(write-only, state 에 남지 않음)
+    resources = [for k in ["argocd/repo-key", "discord/ops-webhook-url", "redis/password"] : aws_secretsmanager_secret.this[k].arn]
   }
   statement {
     sid       = "ScriptSecretsDecrypt"

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 색은 colors.xml(토큰 원본에서 생성)의 이름만 씁니다. 글자 크기·여백·부품 모양은 바꾸지 않습니다. -->
+    <style name="Theme.Detector" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:colorControlHighlight">@color/primary_pressed</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
+    <style name="Theme.Detector.Running" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/running_background</item>
+    </style>
+</resources>

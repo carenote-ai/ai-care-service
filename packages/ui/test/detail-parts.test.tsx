@@ -1,7 +1,8 @@
 // #131: 사건 대응·사건 기록 화면에서 쓰려고 더한 부품(ButtonLink, InfoRows, MediaSlot, SplitPane, AppFrame의 wide).
+import type { ReactNode } from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { AppFrame, ButtonLink, InfoRows, MediaSlot, SplitPane } from "../src/index.js";
+import { AppFrame, ButtonLink, ChipLink, DoneChip, InfoRows, MediaSlot, PersonRow, SplitPane, StatTile } from "../src/index.js";
 
 afterEach(cleanup);
 
@@ -80,5 +81,73 @@ describe("AppFrame wide", () => {
       </AppFrame>,
     );
     expect(container.querySelector(".cn-shell")!.classList.contains("wide")).toBe(true);
+  });
+});
+
+describe("ChipLink", () => {
+  it("기본은 a이고 칩 링크 클래스를 붙인다", () => {
+    render(<ChipLink href="/signup">담당자 가입</ChipLink>);
+    const link = screen.getByRole("link", { name: "담당자 가입" });
+    expect(link.getAttribute("href")).toBe("/signup");
+    expect(link.className).toContain("cn-chip-link");
+  });
+
+  it("as로 넘긴 부품으로 그린다", () => {
+    const Router = ({ to, ...rest }: { to: string; className?: string; children?: ReactNode }) => <a href={to} {...rest} />;
+    render(
+      <ChipLink as={Router} to="/guardian">
+        보호자 가입
+      </ChipLink>,
+    );
+    expect(screen.getByRole("link", { name: "보호자 가입" }).getAttribute("href")).toBe("/guardian");
+  });
+});
+
+describe("StatTile", () => {
+  it("이름·숫자·단위가 보이는 링크다", () => {
+    render(<StatTile href="/supplements" label="보완 요청" count={1} />);
+    const link = screen.getByRole("link", { name: /보완 요청/ });
+    expect(link.getAttribute("href")).toBe("/supplements");
+    expect(link.className).toContain("cn-stat-tile");
+    expect(link.textContent).toBe("보완 요청1건");
+  });
+
+  it("as로 넘긴 부품으로 그린다", () => {
+    const Router = ({ to, ...rest }: { to: string; className?: string; children?: ReactNode }) => <a href={to} {...rest} />;
+    render(<StatTile as={Router} to="/extractions" label="추출 확인" count={2} />);
+    expect(screen.getByRole("link", { name: /추출 확인/ }).getAttribute("href")).toBe("/extractions");
+  });
+});
+
+describe("DoneChip", () => {
+  it("기본 글자는 완료이고, 체크 그림은 읽어 주지 않는다", () => {
+    const { container } = render(<DoneChip />);
+    expect(screen.getByText("완료").className).toContain("cn-done-chip");
+    expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("PersonRow", () => {
+  it("이름 옆 배지, 아래 설명, 오른쪽 동작을 한 줄(li)에 담는다", () => {
+    render(
+      <ul>
+        <PersonRow name="홍○○" badge={<span>정상</span>} sub="오늘 안부확인을 마쳤습니다" action={<button type="button">입력</button>} />
+      </ul>,
+    );
+    const row = screen.getByRole("listitem");
+    expect(row.className).toContain("cn-person-row");
+    expect(within(row).getByText("정상")).toBeTruthy();
+    expect(within(row).getByText("오늘 안부확인을 마쳤습니다")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "입력" })).toBeTruthy();
+  });
+
+  it("설명과 동작이 없으면 그 칸을 그리지 않는다", () => {
+    const { container } = render(
+      <ul>
+        <PersonRow name="김○○" />
+      </ul>,
+    );
+    expect(container.querySelector(".cn-person-row-sub")).toBeNull();
+    expect(container.querySelector(".cn-person-row-action")).toBeNull();
   });
 });

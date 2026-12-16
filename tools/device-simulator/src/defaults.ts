@@ -34,7 +34,10 @@ export const STATE_CHECK_TIMEOUT_MS = 1500;
 /** 감지 앱의 heartbeat 주기(초). `config/detection.yaml`의 `device.heartbeat_interval_sec`와 같습니다. */
 export const HEARTBEAT_INTERVAL_SEC = 60;
 
-/** 이벤트의 `configVersion`. 설정 버전 보관(#95)이 들어오기 전에는 서버가 어떤 값이든 지금 설정으로 계산합니다. */
+/**
+ * 서버에서 설정 버전을 받지 못했을 때 싣는 `configVersion`. 서버는 지금·직전 설정 버전만 받으므로(#95)
+ * 이 값을 실은 낙상은 점수 불일치(`CONFIG_VERSION_UNKNOWN`)가 됩니다. 평소에는 `GET /devices/{deviceId}/config`의 값을 씁니다.
+ */
 export const DEFAULT_CONFIG_VERSION = "simulator-local";
 
 /** `simulate activity`가 기본으로 보내는 시간 수. 지금 시각 바로 앞의 끝난 1시간부터 거슬러 셉니다(#380). */

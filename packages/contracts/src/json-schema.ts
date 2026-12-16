@@ -15,12 +15,15 @@ import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationRes
 import { DocumentExtractPayload } from "./messages/sqs.js";
 import {
   VISIT_LOG_SCHEMA_VERSION,
+  VisitLogAdminDetail,
   VisitLogCancellationResponse,
   VisitLogConfirmationRequest,
   VisitLogCreateRequest,
   VisitLogDetail,
   VisitLogDuplicateDetails,
   VisitLogFields,
+  VisitLogListItem,
+  VisitLogListQuery,
   VisitLogSaveResponse,
   VisitLogSchemaResponse,
   VisitLogUpdateRequest,
@@ -47,6 +50,7 @@ import {
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
+  IncidentOutcomeRequest,
 } from "./incidents/index.js";
 import {
   EmergencyBandResponse,
@@ -57,17 +61,29 @@ import {
 } from "./notifications/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
 import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
-import { AgencyListItem, AgencyOption } from "./agencies/index.js";
-import { DetectionSettingsResponse } from "./settings/index.js";
+import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
+import {
+  DetectionSettingsResponse,
+  FallSensitivityResponse,
+  FallSensitivityUpdateRequest,
+  LlmModelSettingsResponse,
+  LlmModelTaskSetting,
+  LlmModelUpdateRequest,
+} from "./settings/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
+  DeviceConfigResponse,
+  DeviceStateResponse,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
   DeviceRegistrationQrPayload,
+  DeviceRegistrationRequest,
+  DeviceRegistrationResponse,
   DeviceRevocationResponse,
+  DeviceShadowModelResponse,
   DeviceUpdateRequest,
 } from "./devices/index.js";
 import {
@@ -113,6 +129,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "visit-log-cancellation-response": VisitLogCancellationResponse,
   "visit-log-duplicate-details": VisitLogDuplicateDetails,
   "visit-log-schema-response": VisitLogSchemaResponse,
+  "visit-log-list-query": VisitLogListQuery,
+  "visit-log-list-item": VisitLogListItem,
+  "visit-log-admin-detail": VisitLogAdminDetail,
   "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,
@@ -132,10 +151,15 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-registration-code-create-response": DeviceRegistrationCodeCreateResponse,
   "device-registration-code-status-response": DeviceRegistrationCodeStatusResponse,
   "device-registration-qr-payload": DeviceRegistrationQrPayload,
+  "device-registration-request": DeviceRegistrationRequest,
+  "device-registration-response": DeviceRegistrationResponse,
   "device-list-item": DeviceListItem,
   "admin-device-list-item": AdminDeviceListItem,
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
+  "device-config-response": DeviceConfigResponse,
+  "device-state-response": DeviceStateResponse,
+  "device-shadow-model-response": DeviceShadowModelResponse,
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,
   "incident-detail": IncidentDetail,
@@ -144,6 +168,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "state-confirmation-response": StateConfirmationResponse,
   "action-request": ActionRequest,
   "action-response": ActionResponse,
+  "incident-outcome-request": IncidentOutcomeRequest,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "emergency-band-response": EmergencyBandResponse,
@@ -168,11 +193,18 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "user-approval-response": UserApprovalResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
+  "agency-create-request": AgencyCreateRequest,
+  "agency-update-request": AgencyUpdateRequest,
   "mock-fall-targets-response": MockFallTargetsResponse,
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,
   "mock-fall-in-progress-details": MockFallInProgressDetails,
   "detection-settings-response": DetectionSettingsResponse,
+  "llm-model-settings-response": LlmModelSettingsResponse,
+  "llm-model-task-setting": LlmModelTaskSetting,
+  "llm-model-update-request": LlmModelUpdateRequest,
+  "fall-sensitivity-response": FallSensitivityResponse,
+  "fall-sensitivity-update-request": FallSensitivityUpdateRequest,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

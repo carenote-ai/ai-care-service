@@ -56,4 +56,5 @@ export {
   type SqsEnv,
   type SqsGateway,
   type SqsGatewayOptions,
+  type SqsQueueName,
 } from "./sqs.js";

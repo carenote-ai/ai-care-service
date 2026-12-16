@@ -14,6 +14,10 @@ export const ERRORS = define({
   VALIDATION_FAILED: { httpStatus: 400, message: "입력값을 확인해 주세요." },
   DOCUMENT_TYPE_NOT_ALLOWED: { httpStatus: 400, message: "올릴 수 없는 파일입니다. 암호가 없는 PDF인지, 크기와 쪽수를 확인해 주세요." },
   DOCUMENT_NO_TEXT: { httpStatus: 400, message: "글자를 읽을 수 없는 PDF입니다. 직접 입력해 주세요." },
+  // v0.19 `[제안]` (부록 B 287번). 허용 목록은 환경변수 `LLM_ALLOWED_MODELS`입니다.
+  LLM_MODEL_NOT_ALLOWED: { httpStatus: 400, message: "고를 수 없는 LLM 모델입니다. 허용된 모델 중에서 골라 주세요." },
+  // v0.19 `[제안]` (부록 B 327번). 묶음은 `FallSensitivityPreset`(`sit`·`high`·`normal`·`low`)입니다.
+  FALL_SENSITIVITY_NOT_ALLOWED: { httpStatus: 400, message: "고를 수 없는 낙상 감지 민감도입니다. 목록에서 골라 주세요." },
   // 401
   AUTH_TOKEN_EXPIRED: { httpStatus: 401, message: "로그인이 만료되었습니다. 다시 로그인해 주세요." },
   AUTH_TOKEN_INVALID: { httpStatus: 401, message: "로그인 정보가 올바르지 않습니다. 다시 로그인해 주세요." },
@@ -33,6 +37,8 @@ export const ERRORS = define({
   RESOURCE_NOT_FOUND: { httpStatus: 404, message: "요청한 대상을 찾을 수 없습니다." },
   // 409
   INCIDENT_ALREADY_CLOSED: { httpStatus: 409, message: "이미 종료된 사건입니다." },
+  // 결과 분류(F-INC-04, #676)를 끝나지 않은 사건에 보냄. 명세 1장 9의 표에 없는 코드라 PR 본문에 `[제안]`으로 남깁니다.
+  INCIDENT_NOT_CLOSED: { httpStatus: 409, message: "아직 끝나지 않은 사건입니다. 사건이 끝난 뒤 결과를 분류해 주세요." },
   REPORT_STATUS_CONFLICT: { httpStatus: 409, message: "지금 상태에서는 할 수 없는 작업입니다. 보고서 상태를 확인해 주세요." },
   VISIT_LOG_DUPLICATE: { httpStatus: 409, message: "같은 날짜의 안부확인 기록이 이미 있습니다." },
   REGISTRATION_CODE_USED: { httpStatus: 409, message: "이미 사용한 코드입니다." },

@@ -1,6 +1,12 @@
 # ArgoCD·루트 앱 시험. AWS·클러스터를 호출하지 않고 mock provider로 plan만 돌립니다.
 
 mock_provider "aws" {
+  # ElastiCache AUTH 토큰(ephemeral). mock 의 임의 문자열은 길이 검증(16~128자)에 걸리므로 고정합니다.
+  mock_ephemeral "aws_secretsmanager_secret_version" {
+    defaults = {
+      secret_string = "0123456789abcdef0123456789abcdef"
+    }
+  }
   # 모듈이 읽는 데이터 소스는 mock이 만든 임의 문자열이 검증에 걸리므로 값을 고정합니다.
   mock_data "aws_iam_policy_document" {
     defaults = {
@@ -45,6 +51,7 @@ override_data {
       private_subnet_ids    = ["subnet-priv-a", "subnet-priv-c"]
       public_subnet_ids     = ["subnet-pub-a", "subnet-pub-c"]
       app_az                = "ap-northeast-2a"
+      azs                   = ["ap-northeast-2a", "ap-northeast-2c"]
       app_private_subnet_id = "subnet-priv-a"
       sqs_queue_urls = {
         emergency     = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency"
@@ -66,6 +73,7 @@ override_data {
         "external-secrets"   = "arn:aws:iam::123456789012:role/test-external-secrets"
         "observability-obs"  = "arn:aws:iam::123456789012:role/test-observability-obs"
         "grafana"            = "arn:aws:iam::123456789012:role/test-grafana"
+        "mlflow"             = "arn:aws:iam::123456789012:role/test-mlflow"
         "external-dns"       = "arn:aws:iam::123456789012:role/test-external-dns"
         "lb-controller"      = "arn:aws:iam::123456789012:role/test-lb-controller"
         "ebs-csi-controller" = "arn:aws:iam::123456789012:role/test-ebs-csi-controller"
@@ -135,22 +143,21 @@ run "argocd_and_root_app" {
   }
 }
 
-# 앱이 읽는 AWS 주소 ConfigMap(SPEC-apps 결정 3): 키가 환경변수 이름 그대로, 값은 persistent output
-run "argocd_ingress_ip_only" {
+run "argocd_ingress_in_gitops" {
   command = plan
 
-  # 웹 화면은 허용 IP만. 조건이 빠지면 admin 로그인 화면이 인터넷 전체에 열립니다.
+  # 웹 화면 주소는 유지하고, Ingress는 ai-care-deploy argocd-ingress 앱이 만듭니다.
+  # helm이 같은 Ingress를 또 만들면 밤 삭제가 못 지워 멈춥니다(12/11 infra-down).
   assert {
     condition = (
-      yamldecode(helm_release.argocd.values[0]).server.ingress.enabled == true &&
       yamldecode(helm_release.argocd.values[0]).global.domain == "argocd.carenote-ai.cloud" &&
-      length(jsondecode(yamldecode(helm_release.argocd.values[0]).server.ingress.annotations["alb.ingress.kubernetes.io/conditions.argocd-server"])[0].sourceIpConfig.values) > 0 &&
-      !contains(jsondecode(yamldecode(helm_release.argocd.values[0]).server.ingress.annotations["alb.ingress.kubernetes.io/conditions.argocd-server"])[0].sourceIpConfig.values, "0.0.0.0/0")
+      !can(yamldecode(helm_release.argocd.values[0]).server.ingress)
     )
-    error_message = "ArgoCD Ingress에 허용 IP 조건이 없거나 전체 공개입니다."
+    error_message = "ArgoCD Ingress는 helm 값이 아니라 ai-care-deploy argocd-ingress 앱에서 만듭니다."
   }
 }
 
+# 앱이 읽는 AWS 주소 ConfigMap(SPEC-apps 결정 3): 키가 환경변수 이름 그대로, 값은 persistent output
 run "aws_endpoints" {
   command = plan
 
@@ -159,14 +166,15 @@ run "aws_endpoints" {
       kubernetes_config_map_v1.aws_endpoints.metadata[0].namespace == "app" &&
       kubernetes_config_map_v1.aws_endpoints.data.SQS_EMERGENCY_QUEUE_URL == "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency" &&
       kubernetes_config_map_v1.aws_endpoints.data.S3_BUCKET == "ai-care-data-test" &&
-      kubernetes_config_map_v1.aws_endpoints.data.APK_BUCKET_HOST == "ai-care-apk-test.s3.ap-northeast-2.amazonaws.com"
+      kubernetes_config_map_v1.aws_endpoints.data.APK_BUCKET_HOST == "ai-care-apk-test.s3.ap-northeast-2.amazonaws.com" &&
+      kubernetes_config_map_v1.aws_endpoints.data.SHADOW_MODEL_BUCKET == "ai-care-apk-test"
     )
     error_message = "aws-endpoints ConfigMap 값이 persistent output과 다릅니다."
   }
 
   assert {
-    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST"])
-    error_message = "aws-endpoints ConfigMap 키가 정한 5개가 아닙니다."
+    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST", "SHADOW_MODEL_BUCKET", "REDIS_HOST"])
+    error_message = "aws-endpoints ConfigMap 키가 정한 7개가 아닙니다."
   }
 
   assert {

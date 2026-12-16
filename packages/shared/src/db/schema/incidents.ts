@@ -48,7 +48,12 @@ export const incidents = pgTable(
     isTest: boolean("is_test").notNull(),
     /** 처음 한 번만 만듦 */
     traceId: text("trace_id").notNull(),
-    /** 사건을 만든 기기 이벤트 ID (중복 방지) */
+    /**
+     * 사건을 만든 기기(`devices.id`). 사건을 만든 이벤트(`incident_devices`에서 `event_id` = `source_event_id`인 행)의 기기와 같습니다.
+     * 기기가 없는 사건(도움 요청, F-DET-05)은 null입니다(7장 4-4, 부록 B 321번).
+     */
+    sourceDeviceId: uuid("source_device_id").references(() => devices.id),
+    /** 사건을 만든 기기 이벤트 ID. 기기가 만든 무작위 UUID라 기기와 함께 묶어 중복을 막습니다. */
     sourceEventId: uuid("source_event_id").notNull(),
     detectedAt: ts("detected_at").notNull(),
     /** 도움 요청처럼 확정 단계가 없는 사건은 null */
@@ -107,7 +112,7 @@ export const incidents = pgTable(
   },
   (t) => [
     uniqueIndex("incidents_display_no_key").on(t.displayNo),
-    uniqueIndex("incidents_source_event_id_key").on(t.sourceEventId),
+    uniqueIndex("incidents_source_device_id_source_event_id_key").on(t.sourceDeviceId, t.sourceEventId),
     uniqueIndex("incidents_chain_active_per_recipient_key")
       .on(t.recipientId)
       .where(sql`status IN ('NOTIFYING_1ST', 'NOTIFYING_2ND')`),
@@ -130,6 +135,11 @@ export const incidentDevices = pgTable("incident_devices", {
   eventId: uuid("event_id").notNull(),
   eventType: text("event_type").notNull(),
   detectedAt: ts("detected_at").notNull(),
+  /**
+   * 그 감지 이벤트의 섀도 낙상 모델 결과 `shadowModel`의 `version`·`score`(7장 4-4, 03 F-DET-02, 부록 B 319번).
+   * 보내지 않은 이벤트, 형식이 어긋나 버린 값, 누움 이벤트는 null입니다. 기록용이라 경보·의심 점수·119·서버 재계산은 읽지 않습니다.
+   */
+  shadowModel: jsonb("shadow_model").$type<{ version: string | null; score: number | null }>(),
 });
 
 /** 직전 10초 좌표. 영상이 아니라 좌표입니다. */

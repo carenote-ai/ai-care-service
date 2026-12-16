@@ -6,9 +6,11 @@ import type {
   DocumentUploadResponse,
   GuardianRecipientListItem,
   HomeSummary,
+  IncidentOutcomeRequest,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   ReapplicationRequest,
+  RecipientAssignment,
   ReportListQueryInput,
   SignupResponse,
   StaffSignupRequest,
@@ -16,6 +18,7 @@ import type {
   VisitLogConfirmationResponse,
   VisitLogCreateRequest,
   VisitLogDetail,
+  VisitLogListQueryInput,
   VisitLogSaveResponse,
   VisitLogSchemaResponse,
   VisitLogUpdateRequest,
@@ -31,9 +34,11 @@ import * as signup from "./signup.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
 import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
+import type { VisitLogListPage } from "./visitLogs.js";
 import type {
   ActionRequest,
   ActionResponse,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -51,10 +56,12 @@ export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
 export type { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListPage } from "./reports.js";
+export type { VisitLogListPage } from "./visitLogs.js";
 export type {
   ActionRequest,
   ActionResponse,
   ChosenCloseMethod,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -89,6 +96,8 @@ export interface CareApi {
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
+  listAllDashboardRecipients(): Promise<DashboardItem[]>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
@@ -99,13 +108,19 @@ export interface CareApi {
   getIncident(incidentId: string): Promise<IncidentSummary>;
   /** 사건 상세 전체(`ST-020`·`ST-031`) */
   getIncidentDetail(incidentId: string): Promise<IncidentDetail>;
+  /** 직전 10초 좌표(`ST-020`·`ST-031` 재생) */
+  getIncidentClips(incidentId: string): Promise<IncidentClipsResponse>;
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
-  /** PDF 올리기(`CW-030`). 대상자는 배정된 사람만. */
+  /** 결과 분류 저장(`ST-031`·`ST-020` 대응 중). 응답은 저장한 뒤의 사건 상세입니다. */
+  saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
+  /** 대상자의 배정 목록(결과 분류 칩을 누를 수 있는 1·2차인지 보는 데 씀) */
+  listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
+  /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
   getDocument(documentId: string): Promise<DocumentDetailResponse>;
@@ -117,6 +132,8 @@ export interface CareApi {
   createVisitLog(body: VisitLogCreateRequest): Promise<VisitLogSaveResponse>;
   /** 안부확인 기록 1건(`ST-050`, `CW-021`의 기존 기록) */
   getVisitLog(visitLogId: string): Promise<VisitLogDetail>;
+  /** 안부확인 목록 한 쪽(`CW-040`, 커서 방식). 확인 전이 위, 그 안에서 방문일 최신순 */
+  listVisitLogs(query?: VisitLogListQueryInput): Promise<VisitLogListPage>;
   /** 안부확인 수정(`CW-020` 수정 모드, 작성자) */
   updateVisitLog(visitLogId: string, body: VisitLogUpdateRequest): Promise<VisitLogDetail>;
   /** 안부확인 취소(`ST-050`, 작성자) */
@@ -147,20 +164,25 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
+    getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
+    saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
+    listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId) => documents.confirmVisitLog(authed, visitLogId),
     getVisitLogSchema: () => visitLogs.getVisitLogSchema(authed),
     createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
     getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),
+    listVisitLogs: (query) => visitLogs.listVisitLogs(authed, query),
     updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),

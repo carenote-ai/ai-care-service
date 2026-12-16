@@ -7,13 +7,14 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   emergencyAuditPolicyFromConfig,
-  loadAppliedConfigForStartup,
+  loadAppliedConfigForStartupWithAlert,
   opsAlertPolicyFromConfig,
   type PushSender,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
+import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
@@ -21,7 +22,7 @@ import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
 import { createDeviceEventService, type DeviceEventsDeps } from "./devices/device-events.service.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
-import { currentFallConfigResolver } from "./devices/fall-verification.js";
+import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
 import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
 import { createRealtime } from "./realtime/index.js";
@@ -29,11 +30,16 @@ import { createUserTokenVerifier } from "./realtime/user-token.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
-// 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
-// 적용된 프로필 이름은 설정값 조회(#198)가 씁니다.
-const appliedConfig = loadAppliedConfigForStartup(logger);
-const config = appliedConfig.config;
 const database = createDatabase(env.DB_URL);
+// 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
+// 그때 운영 채널(Discord)에도 알립니다. 같은 파일로 다시 켜져도 한 번만 보냅니다(#95 할 일 5).
+// 적용된 프로필 이름은 설정값 조회(#198)가 씁니다.
+const appliedConfig = await loadAppliedConfigForStartupWithAlert({ logger, env: process.env, dedupe: createPgDedupe(database.db.$client) });
+const config = appliedConfig.config;
+// 지금 설정 버전을 보관하고 직전 버전을 읽습니다(#95). 감지 설정 응답과 낙상 점수 재계산이 씁니다.
+// 관리자가 고른 낙상 감지 민감도(#673)는 DB에 있어 파드마다 요청 때 읽고, 재계산은 지금·직전에 없는 버전을 DB 보관에서 찾습니다.
+const configVersions = await activateDetectionConfig(database.db, appliedConfig);
+logger.info("감지 설정 버전", { configVersion: configVersions.current.configVersion, previousConfigVersion: configVersions.previous?.configVersion ?? null, profile: configVersions.profile });
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
 // 2단계 예약 실패는 119 접수 공통 함수로 넘깁니다(#104). 그 함수는 운영 알림·실시간이 생긴 뒤에 켜므로 자리만 먼저 꽂아 둡니다.
@@ -86,6 +92,7 @@ const realtime = createRealtime({
   // 사용자 접근 토큰 검증: 12/10 통합 때 #82의 함수로 바꿉니다.
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
+  sendOpsAlert,
 });
 // 119 접수 공통 함수(#104). 담당자의 `CALL_119`(#108)와 도움 요청(#170)이 같은 함수를 씁니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
 const emergencyCall = createEmergencyCallFromEnv({
@@ -115,12 +122,19 @@ if (env.AUTH_JWT_SECRET && process.env.S3_BUCKET?.trim()) {
 if (!documentStorage) {
   logger.warn("서명 키나 S3 버킷 설정이 없어 문서 API를 열지 않습니다", { key: "S3_BUCKET" });
 }
-// 감지 이벤트 수신(#100). 설정 버전은 #95 전까지 지금 설정만 씁니다. 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
+// 섀도 모델 받기(#651). 버킷 이름(`SHADOW_MODEL_BUCKET`, 인프라 #634)과 리전이 없으면(로컬·시연) 모델 받기 API는 404로 답합니다. 버킷 이름은 로그에 남기지 않습니다.
+const modelUrlSigner = createS3ShadowModelUrlSigner(process.env);
+if (!modelUrlSigner) {
+  logger.warn("섀도 모델 버킷이나 리전 설정이 없어 모델 받기 API가 404로 답합니다", { key: "SHADOW_MODEL_BUCKET" });
+}
+// 감지 이벤트 수신(#100). 점수 재계산은 이벤트에 실린 설정 버전의 값을 씁니다(지금·직전, 없으면 DB 보관, #95·#673). 관리자 모의 낙상(#415)도 같은 처리 함수를 씁니다.
 const deviceEvents: DeviceEventsDeps = {
   db: database.db,
   outbox: queue.outbox,
   config,
-  resolveFallConfig: currentFallConfigResolver(config),
+  resolveFallConfig: configVersions.resolveFallConfig,
+  // 서버 현재 설정 버전. 이와 다른 버전의 `MISMATCH`에 사유 `CONFIG_STALE`을 더합니다(#406).
+  currentConfigVersion: async () => (await configVersions.currentVersion()).configVersion,
   verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
   sendOpsAlert,
   logger,
@@ -134,6 +148,14 @@ if (mockFallEnabled) {
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
+  // 감지 설정(#95). 기기 토큰 확인에 서명 키가 필요하지만, 키가 없으면 검증 함수가 모든 토큰을 거절하므로 늘 등록합니다(이벤트 수신과 같음).
+  deviceConfig: {
+    db: database.db,
+    verifyDeviceToken: createDeviceTokenVerifier(env.AUTH_JWT_SECRET),
+    versions: configVersions,
+    minSupportedAppVersion: config.device.min_supported_app_version,
+    modelUrlSigner,
+  },
   // 로그인·토큰·내 정보(#82). 서명 키가 없으면 열지 않습니다.
   auth: env.AUTH_JWT_SECRET
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
@@ -142,7 +164,7 @@ const app = await buildApp({
   signup: env.AUTH_JWT_SECRET && cipher ? { db: database.db, cipher, outbox: queue.outbox, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
   agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
-  // 설정값 조회(#198). 위에서 한 번 읽은 프로필 이름과 값 그대로입니다.
+  // 설정값 조회(#198)와 낙상 감지 민감도 고르기(#673). 위에서 한 번 읽은 프로필 이름과 값에, 고른 민감도 묶음은 요청 때 DB에서 읽어 덮습니다.
   settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
@@ -206,7 +228,7 @@ const app = await buildApp({
   deviceEvents,
   // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
   mockFalls: env.AUTH_JWT_SECRET
-    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), logger }
+    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), configVersion: configVersions.current.configVersion, logger }
     : undefined,
   // 기기 등록 코드(QR)·기기 목록·토큰 폐기(#94). 로그인 서명 키가 있을 때만 엽니다. 폐기하면 그 기기의 열린 실시간 연결을 닫습니다.
   deviceManagement: env.AUTH_JWT_SECRET

@@ -12,8 +12,14 @@ export type FallConfig = DetectionConfig["fall"];
 export type FallConfigResolver = (configVersion: string) => FallConfig | null;
 
 /**
- * 중간발표 대체(#150 "데모용으로 대신하는 선행"): 설정 버전 보관(#95)이 들어오기 전에는 어떤 버전이든 지금 설정 파일의 값으로 계산합니다.
- * #95가 지금·직전 버전을 보관하면 그 조회 함수로 바꿉니다(보관에 없는 버전은 null).
+ * 메모리에 없으면 DB 보관(`detection_config_versions`)에서 찾는 판정 값 찾기(03 F-DET-03 4번, 부록 B 327번, #673).
+ * 지금·직전 버전은 바로 돌려주고, 그 밖의 버전만 DB를 읽습니다.
+ */
+export type AsyncFallConfigResolver = (configVersion: string) => FallConfig | null | Promise<FallConfig | null>;
+
+/**
+ * 어떤 버전이든 지금 설정 파일의 값으로 계산합니다. 시험 전용입니다.
+ * 서버는 `activateDetectionConfig`(device-config.ts, #95·#673)의 함수를 씁니다(지금·직전 버전, 없으면 DB 보관의 어느 버전이든. 보관에 없는 버전은 null).
  */
 export function currentFallConfigResolver(config: Pick<DetectionConfig, "fall">): FallConfigResolver {
   return () => config.fall;
@@ -65,7 +71,11 @@ export function checkClip(clip: SkeletonClip, fall: FallConfig): ClipIssue[] {
   return issues;
 }
 
-export type MismatchReason = "SCORE_BELOW_THRESHOLD" | "CLIP_INCONSISTENT" | "CONFIG_VERSION_UNKNOWN";
+/**
+ * `MISMATCH`의 사유. `CONFIG_STALE`은 다른 사유로 이미 `MISMATCH`인 기록의 설정 버전이 서버 현재 버전과 다를 때 더합니다
+ * (보안 확인 12/9 #308 S8 덧붙임, 부록 B 337번, #406). 그것만으로 `MISMATCH`가 되지 않고, 보류 동작도 바꾸지 않습니다.
+ */
+export type MismatchReason = "SCORE_BELOW_THRESHOLD" | "CLIP_INCONSISTENT" | "CONFIG_VERSION_UNKNOWN" | "CONFIG_STALE";
 
 export interface FallVerification {
   verification: "OK" | "MISMATCH";
@@ -80,11 +90,15 @@ export interface FallVerification {
 /**
  * 이벤트에 실린 설정 버전의 값으로 점수를 다시 계산하고 좌표를 검사합니다. 어긋나도 거부하지 않고 `MISMATCH`로 표시합니다.
  * "버전이 다르면 검증 생략"은 쓰지 않습니다(F-DET-03 4번).
+ * `currentConfigVersion`(서버 현재 설정 버전)을 주면, `MISMATCH`이고 기록의 버전이 그와 다를 때 사유 `CONFIG_STALE`을 더합니다.
+ * 옛 버전 값으로 계산해 `OK`가 된 기록은 표시하지 않습니다(#406 범위 밖).
  */
-export function verifyFallEvent(event: z.infer<typeof FallDetectedEvent>, resolve: FallConfigResolver): FallVerification {
+export function verifyFallEvent(event: z.infer<typeof FallDetectedEvent>, resolve: FallConfigResolver, currentConfigVersion?: string | null): FallVerification {
+  const isStale = currentConfigVersion !== undefined && currentConfigVersion !== null && event.configVersion !== currentConfigVersion;
   const fall = resolve(event.configVersion);
   if (fall === null) {
-    return { verification: "MISMATCH", reasons: ["CONFIG_VERSION_UNKNOWN"], clipIssues: [], recomputedScore: null, isConfigStale: true };
+    const reasons: MismatchReason[] = isStale ? ["CONFIG_VERSION_UNKNOWN", "CONFIG_STALE"] : ["CONFIG_VERSION_UNKNOWN"];
+    return { verification: "MISMATCH", reasons, clipIssues: [], recomputedScore: null, isConfigStale: true };
   }
   const reasons: MismatchReason[] = [];
   const recomputedScore = recomputeFallScore(event.payload.features, event.payload.score, fall);
@@ -94,6 +108,9 @@ export function verifyFallEvent(event: z.infer<typeof FallDetectedEvent>, resolv
   const clipIssues = checkClip(event.payload.clip, fall);
   if (clipIssues.length > 0) {
     reasons.push("CLIP_INCONSISTENT");
+  }
+  if (reasons.length > 0 && isStale) {
+    reasons.push("CONFIG_STALE");
   }
   return { verification: reasons.length === 0 ? "OK" : "MISMATCH", reasons, clipIssues, recomputedScore, isConfigStale: false };
 }

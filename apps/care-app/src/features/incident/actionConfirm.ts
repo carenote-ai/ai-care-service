@@ -13,10 +13,18 @@ export const CLOSE_METHOD_CHOICES: ReadonlyArray<{ value: ChosenCloseMethod; lab
 
 /** 고른 조치를 큰 글씨로 다시 보여 주는 문장 */
 export const CONFIRM_HEADLINE: Record<ActionButtonKey, string> = {
-  ON_SITE: "현장 출동·직접 대응합니다",
+  ON_SITE: "직접 대응합니다",
   FALSE_ALARM: "오탐으로 끝냅니다",
   CALL_119: "119에 신고합니다(모의)",
   CLOSE_RECOVERY: "확인하고 끝냅니다",
+};
+
+/**
+ * 고른 조치 아래에 풀어 쓰는 문장. "직접 대응"은 버튼 이름에서 "출동"이 빠져 여기서 설명합니다(명세 05장 ST-021, 부록 B 322번).
+ * 값이 없는 조치는 문장을 두지 않습니다.
+ */
+export const CONFIRM_DETAIL: Partial<Record<ActionButtonKey, string>> = {
+  ON_SITE: "현장에 가거나 직접 처리합니다. 30분 뒤 도착 여부를 묻습니다.",
 };
 
 /** 오탐·현장 대응·확인하고 끝내기는 종료 수단을 골라야 하고, 119 신고는 수단을 묻지 않습니다(서버가 `CALL_119`로 정함). */

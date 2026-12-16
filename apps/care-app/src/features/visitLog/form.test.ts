@@ -1,6 +1,6 @@
 import { buildVisitLogSchemaResponse, type VisitLogSchemaResponse } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
-import { durationMinutes, formFieldsOf, requestFieldsOf, visibleFields } from "./form.js";
+import { durationMinutes, formFieldsOf, requestFieldsOf, visibleFields, visitDateLabel, visitDateOptions } from "./form.js";
 import { isRuleAlertValue } from "./view.js";
 
 describe("formFieldsOf: 정의 응답만으로 칸을 만든다", () => {
@@ -60,5 +60,22 @@ describe("isRuleAlertValue (규칙 알림 강조)", () => {
     expect(isRuleAlertValue("voiceAbnormality", "DELAYED")).toBe(true);
     expect(isRuleAlertValue("voiceAbnormality", "NONE")).toBe(false);
     expect(isRuleAlertValue("voiceAbnormality", null)).toBe(false);
+  });
+});
+
+describe("visitDateOptions: 일자 고르기 목록(이슈 655)", () => {
+  it("오늘부터 정해진 날 수 전까지, 최근 날짜가 위이고 오늘에는 '오늘'이 붙는다", () => {
+    const options = visitDateOptions("2026-12-14", 2, "2026-12-14");
+    expect(options).toEqual([
+      { value: "2026-12-14", label: "12월 14일 (월) 오늘" },
+      { value: "2026-12-13", label: "12월 13일 (일)" },
+      { value: "2026-12-12", label: "12월 12일 (토)" },
+    ]);
+  });
+
+  it("지금 값이 목록 밖이면(오래된 기록 수정) 맨 아래에 함께 둔다", () => {
+    const options = visitDateOptions("2026-12-14", 1, "2026-12-01");
+    expect(options.at(-1)).toEqual({ value: "2026-12-01", label: visitDateLabel("2026-12-01", "2026-12-14") });
+    expect(options.at(-1)!.label).toBe("12월 1일 (화)");
   });
 });

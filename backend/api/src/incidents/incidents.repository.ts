@@ -1,4 +1,4 @@
-import type { EscalationPhase, IncidentStatus, IncidentType } from "@ai-care/contracts";
+import type { EscalationPhase, FalseAlarmReason, IncidentOutcome, IncidentStatus, IncidentType, OutcomeClassifiableStatus } from "@ai-care/contracts";
 import { appErrorOf } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
@@ -458,4 +458,30 @@ export async function listPageRows(db: DbReader, incidentIds: readonly string[])
     .from(incidents)
     .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
     .where(inArray(incidents.id, [...incidentIds]));
+}
+
+// ── 결과 분류 (F-INC-04, 이슈 #160) ──
+
+/**
+ * 결과 분류를 조건부로 저장합니다. 사건이 `statuses`(끝난 상태) 가운데 하나일 때만 바꾸고, 바뀐 행이 없으면 `false`입니다.
+ * 다시 저장(덮어쓰기)도 받습니다. `outcome_by`·`outcome_at`은 저장한 사람과 DB 시각입니다: 조치 `FALSE_ALARM`의 자동 기록
+ * (`outcome_by` = 조치한 사람, `outcome_at` = 조치 시각)과 이 값으로 구분합니다(`clearAutoFalseAlarmOutcome`).
+ */
+export async function saveOutcome(
+  db: DbReader,
+  input: {
+    incidentId: string;
+    statuses: readonly OutcomeClassifiableStatus[];
+    outcome: IncidentOutcome;
+    falseAlarmReason: FalseAlarmReason | null;
+    userId: string;
+    at: Date;
+  },
+): Promise<boolean> {
+  const rows = await db
+    .update(incidents)
+    .set({ outcome: input.outcome, falseAlarmReason: input.falseAlarmReason, outcomeBy: input.userId, outcomeAt: input.at })
+    .where(and(eq(incidents.id, input.incidentId), inArray(incidents.status, [...input.statuses])))
+    .returning({ id: incidents.id });
+  return rows.length === 1;
 }

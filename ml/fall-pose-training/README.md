@@ -26,6 +26,7 @@ ml/fall-pose-training/
 └─ reports/
    ├─ eval_report.md           # 3종 모델(30fps) 정량 비교 리포트
    ├─ eval_results.json        # 3종 모델 평가 수치 원본 JSON
+   ├─ rule_measure.md          # 감지 앱 규칙 판정의 낙상 후보 측정 (#539)
    ├─ fps_experiment.md        # 30/15/10/5 fps 실험 및 연기자 겹침 검증 리포트
    └─ fps_experiment_results.json
 ```

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NetworkError } from "../api/index.js";
 import { createMemoryCookieJar } from "../mocks/mockServer.js";
 import { createWebSocketRealtime } from "../realtime/index.js";
+import { createFakeBrowser } from "../testing/fakeTabs.js";
 import { createHarness, memoryRefreshTokenStore } from "../testing/renderApp.js";
 
 describe("SessionManager", () => {
@@ -55,6 +56,56 @@ describe("SessionManager", () => {
     const spy = vi.spyOn(h.services.api.auth, "refreshTokens");
     await Promise.all([h.services.api.getMe(), h.services.api.getHomeSummary(), h.services.api.listDashboardRecipients()]);
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("본문 방식은 갱신마다 새 갱신 토큰으로 바꿔 두고, 다음 갱신은 새 값으로 보낸다 (부록 B 335번)", async () => {
+    const store = memoryRefreshTokenStore();
+    const h = createHarness({ delivery: "BODY", refreshTokenStore: store });
+    await h.services.session.login("TEST-S01", "x");
+    const first = store.get();
+    await expect(h.services.session.refreshAccessToken()).resolves.toBe(true);
+    const second = store.get();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    await expect(h.services.session.refreshAccessToken()).resolves.toBe(true);
+    expect(store.get()).not.toBe(second);
+  });
+
+  it("본문 방식에서 응답의 refreshToken이 null이면(유예 시간 안 재시도) 가진 값을 그대로 둔다", async () => {
+    const store = memoryRefreshTokenStore();
+    const h = createHarness({ delivery: "BODY", refreshTokenStore: store });
+    await h.services.session.login("TEST-S01", "x");
+    const kept = store.get();
+    vi.spyOn(h.services.api.auth, "refreshTokens").mockResolvedValueOnce({
+      accessToken: "access-grace",
+      accessTokenExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+      refreshToken: null,
+      refreshTokenExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    await expect(h.services.session.refreshAccessToken()).resolves.toBe(true);
+    expect(h.services.session.getAccessToken()).toBe("access-grace");
+    expect(store.get()).toBe(kept);
+  });
+
+  it("탭 사이: 같은 쿠키를 쓰는 두 탭에서 여러 요청이 동시에 만료를 만나도 갱신 요청은 한 번만 나간다", async () => {
+    const browser = createFakeBrowser();
+    const cookieJar = createMemoryCookieJar();
+    const a = createHarness({ cookieJar, crossTab: browser.tab() });
+    await a.services.session.login("TEST-S01", "x");
+    const b = createHarness({ cookieJar, server: a.server, crossTab: browser.tab() });
+    await expect(b.services.session.restore()).resolves.toBe(true);
+    a.server.expireAccessTokens();
+    const before = a.server.requests.filter((r) => r.path === "/auth/tokens").length;
+    await Promise.all([
+      a.services.api.getMe(),
+      a.services.api.getHomeSummary(),
+      b.services.api.getMe(),
+      b.services.api.listDashboardRecipients(),
+    ]);
+    expect(a.server.requests.filter((r) => r.path === "/auth/tokens").length - before).toBe(1);
+    // 두 탭이 같은 새 접근 토큰을 쓰고, 쿠키에는 새 갱신 토큰이 남는다
+    expect(a.services.session.getAccessToken()).toBe(b.services.session.getAccessToken());
+    await expect(a.services.session.refreshAccessToken()).resolves.toBe(true);
   });
 
   it("갱신 토큰이 폐기되면 로그인이 풀린 것으로 알린다", async () => {

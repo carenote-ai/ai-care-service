@@ -7,7 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { POSE_LANDMARKS, type Role } from "@ai-care/contracts";
-import { createLogger, FakePushSender, loadConfig } from "@ai-care/shared";
+import { createLogger, FakePushSender, loadConfig, type OpsAlertInput } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
 import {
@@ -40,6 +40,12 @@ const STALE_MS = config.alert.recheck_stale_sec * 1000;
 const HOLD_MS = config.alert.recovery_hold_sec * 1000;
 const SECRET = randomBytes(24).toString("hex");
 const logger = createLogger({ service: "test", write: () => undefined });
+/** 실시간 쪽(재확인 좌표 거부)이 보낸 운영 알림. 보안 이벤트 몰림(#406)을 봅니다. */
+const realtimeOpsAlerts: OpsAlertInput[] = [];
+const sendRealtimeOpsAlert = async (input: OpsAlertInput) => {
+  realtimeOpsAlerts.push(input);
+  return { status: "SENT" as const, attempts: 1 };
+};
 const { agencies, auditLogs, devices, guardians, incidentEvents, incidents, recipientAssignments, recipients, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 
@@ -143,6 +149,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       scheduler,
       verifyUserToken: createUserTokenVerifier(SECRET),
       verifyDeviceToken: createDeviceTokenVerifier(SECRET),
+      sendOpsAlert: sendRealtimeOpsAlert,
       conditions: {
         evaluate: (incident, now) => {
           if (useDefaultConditions) {
@@ -429,6 +436,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
         scheduler,
         verifyUserToken: createUserTokenVerifier(SECRET),
         verifyDeviceToken: createDeviceTokenVerifier(SECRET),
+        sendOpsAlert: sendRealtimeOpsAlert,
       });
       const verifyDeviceToken = createDeviceTokenVerifier(SECRET);
       const outbox = createOutbox({ db, sqs: { send: async () => undefined }, config: config.outbox, logger });
@@ -763,11 +771,14 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
 
     it("검사를 통과하기 전의 좌표로는 회복으로 판정하지 않는다. 통과한 좌표가 recovery_hold_sec 이어져야 회복이다", async () => {
       const c = await recheckSetup();
-      // 앉은 자세를 오래 보내지만 요청 번호가 틀려 모두 거부됨
+      // 앉은 자세를 오래 보내지만 요청 번호가 틀려 모두 거부됨.
+      // 첫 거부는 새 요청 번호를 냅니다. 아래에서 "마지막으로 낸 요청 번호"를 읽기 전에 세 좌표의 거부가 모두 처리돼야 하므로,
+      // 시간(60ms)에 기대지 않고 거부 횟수가 올라간 것을 기다립니다. 한 연결의 메시지는 차례로 처리되므로 3번째가 세어졌으면 앞의 새 요청은 끝났습니다(#718).
+      const rejectionCount = async () => Number((await redis.hget(judgmentKey(c.incidentId), `reject:${c.w.bedroom.id}`)) ?? 0);
       for (let i = 0; i < 3; i += 1) {
         c.bedroom.send("SKELETON_FRAME", frame(c.incidentId, c.w.bedroom.id, { posture: "SITTING", recheckRequestId: randomUUID(), seq: i }));
+        await eventually(async () => (await rejectionCount()) === i + 1, `거부 ${i + 1}건`);
         scheduler.advance(HOLD_MS);
-        await quiet();
       }
       let judgment = await readIncidentJudgment(redis, c.incidentId, scheduler.now());
       expect(judgment).toMatchObject({ isRecovered: false, isUndeterminable: true, lastFrameAt: null });
@@ -853,6 +864,90 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       expect(await readIncidentJudgment(redis, c.incidentId, scheduler.now())).toMatchObject({ recheckRequestId: newId, isUndeterminable: false });
       expect(await eventsOf(c.incidentId, "RECHECK_DATA_REJECTED")).toHaveLength(1);
       expect(await securityLines(c.w.bedroom.id)).toHaveLength(1);
+    });
+
+    describe("첫 거부부터 남기는 사유와 버전 칸 (#406, 보안 확인 12/9 #308 S7 덧붙임·S6 나)", () => {
+      const rejectedFrame = (c: Awaited<ReturnType<typeof recheckSetup>>, seq: number, tsOffsetMs = 0) => ({
+        type: "SKELETON_FRAME" as const,
+        ts: new Date(scheduler.now() + tsOffsetMs).toISOString(),
+        traceId: "trace-406",
+        payload: frame(c.incidentId, c.w.bedroom.id, { recheckRequestId: c.requestId, seq }) as never,
+      });
+
+      it("토큰 오류(TOKEN_INVALID)는 첫 거부부터 보안 이벤트가 남고 detail에 앱 버전·설정 버전이 있다", async () => {
+        const c = await recheckSetup();
+        // 연결 때의 토큰과 지금 기기 행의 토큰이 다름(재등록 등)
+        const device = { id: c.w.bedroom.id, recipientId: c.w.recipientId, tokenId: randomUUID() };
+        const outcome = await serverA().rt.rechecks.handleFrame(device, rejectedFrame(c, 1));
+        expect(outcome).toMatchObject({ kind: "REJECTED", reason: "TOKEN_INVALID", reissuedRequestId: null });
+        const lines = await securityLines(c.w.bedroom.id);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({ actorType: "DEVICE", actorId: c.w.bedroom.id, result: "FAILURE" });
+        expect(lines[0]!.detail).toEqual({
+          securityEvent: true,
+          incidentId: c.incidentId,
+          reason: "TOKEN_INVALID",
+          rejectionCount: 1,
+          appVersion: "1.0.0",
+          configVersion: "v-current",
+        });
+      });
+
+      it("연결되지 않은 기기(NOT_LINKED_DEVICE)는 첫 거부부터 보안 이벤트가 남는다", async () => {
+        const c = await recheckSetup();
+        const other = await world();
+        // 다른 대상자로 옮긴 기기(연결은 아직 옛 대상자로 남아 있음)
+        await db.update(devices).set({ recipientId: other.recipientId }).where(eq(devices.id, c.w.bedroom.id));
+        const device = { id: c.w.bedroom.id, recipientId: c.w.recipientId, tokenId: c.w.bedroom.tokenId };
+        const outcome = await serverA().rt.rechecks.handleFrame(device, rejectedFrame(c, 1));
+        expect(outcome).toMatchObject({ kind: "REJECTED", reason: "NOT_LINKED_DEVICE", reissuedRequestId: null });
+        const lines = await securityLines(c.w.bedroom.id);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]!.detail).toMatchObject({ securityEvent: true, reason: "NOT_LINKED_DEVICE", rejectionCount: 1, appVersion: "1.0.0", configVersion: "v-current" });
+      });
+
+      it("받은 시각이 늦은 좌표(STALE_FRAME)는 지금처럼 첫 거부는 남기지 않고 두 번째부터 남긴다", async () => {
+        const c = await recheckSetup();
+        const device = { id: c.w.bedroom.id, recipientId: c.w.recipientId, tokenId: c.w.bedroom.tokenId };
+        const first = await serverA().rt.rechecks.handleFrame(device, rejectedFrame(c, 1, -(STALE_MS + 1000)));
+        expect(first).toMatchObject({ kind: "REJECTED", reason: "STALE_FRAME" });
+        expect(await securityLines(c.w.bedroom.id)).toHaveLength(0);
+        // 첫 거부로 새 요청이 나가 요청 번호가 바뀌었으므로 새 번호로 다시 늦은 좌표를 보냄
+        const current = (await incidentOf(c.incidentId)).recheckRequestId!;
+        const second = await serverA().rt.rechecks.handleFrame(device, {
+          ...rejectedFrame(c, 2, -(STALE_MS + 1000)),
+          payload: frame(c.incidentId, c.w.bedroom.id, { recheckRequestId: current, seq: 2 }) as never,
+        });
+        expect(second).toMatchObject({ kind: "REJECTED", reason: "STALE_FRAME" });
+        const lines = await securityLines(c.w.bedroom.id);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]!.detail).toMatchObject({ reason: "STALE_FRAME", rejectionCount: RECHECK_REPEAT_REJECTION_COUNT, appVersion: "1.0.0", configVersion: "v-current" });
+      });
+
+      it("재확인 거부의 보안 이벤트도 같은 기기의 몰림 건수에 들어가, 낙상 기록의 보안 이벤트와 합쳐 3건이면 운영 알림이 간다", async () => {
+        const c = await recheckSetup();
+        realtimeOpsAlerts.length = 0;
+        // 같은 기기의 다른 보안 이벤트 2건(점수 불일치 낙상의 감사 로그와 같은 모양)을 먼저 둠
+        for (let i = 0; i < 2; i += 1) {
+          await db.insert(auditLogs).values({
+            eventId: randomUUID(),
+            actorType: "DEVICE",
+            actorId: c.w.bedroom.id,
+            action: "DEVICE_EVENT_MISMATCH",
+            targetType: "DEVICE",
+            targetId: c.w.bedroom.id,
+            result: "FAILURE",
+            detail: { securityEvent: true, eventId: randomUUID() },
+            occurredAt: new Date(),
+          });
+        }
+        expect(realtimeOpsAlerts).toEqual([]);
+        const device = { id: c.w.bedroom.id, recipientId: c.w.recipientId, tokenId: randomUUID() };
+        await serverA().rt.rechecks.handleFrame(device, rejectedFrame(c, 1));
+        expect(realtimeOpsAlerts).toEqual([
+          expect.objectContaining({ kind: "DEVICE_SECURITY_EVENT_BURST", subjectId: c.w.bedroom.id, reason: "SECURITY_EVENTS_3" }),
+        ]);
+      });
     });
 
     it("재확인 중 기기 토큰이 폐기되면 그 폰의 좌표는 쓰지 않는다", async () => {

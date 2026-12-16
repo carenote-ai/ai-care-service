@@ -1,0 +1,731 @@
+/*
+ * 사건 화면 부품의 모양: 남은 시간 고리(CountRing), 사건 카드(IncidentCard), 필터 줄(FilterBar), 목록 줄(ListRow),
+ * 아래에서 올라오는 창(Modal placement="bottom"), 특징별 측정값 칸(StatGrid).
+ * 원본은 apps/care-app/design의 mock-parts.css·mock-incident.css·mock-list.css(12/14 사용자 확인)이고, 여기로 옮겼습니다.
+ * 상태 색(빨강·주황·초록)은 아직 theme.json 토큰이 없어 이 파일의 `--cn-tone-*`에 둡니다. 확정되면 theme.json으로 올립니다(후속: --cn-tone-* 토큰화).
+ */
+
+/* ---------- 상태 색 ----------
+ * --tone: 채움(버튼·고리), --tone-lite: 흰 바탕 위 작은 글자, --tone-soft: 옅은 바탕.
+ * 빨강·주황은 토큰(--cn-danger, --cn-warning-fg)보다 밝아 직접 적었습니다. 주 색(--cn-primary)과 밝기·채도를 맞춘 값입니다. */
+:root {
+  --cn-tone-red: #f0625f;
+  --cn-tone-orange: #f5a13a;
+  --cn-tone-red-soft: #fdeceb;
+  --cn-tone-orange-soft: #fef3e2;
+  --cn-tone-green-soft: #e6f7ef;
+  /* 테두리처럼 보이던 1px 링을 빼고 옅은 그림자만 둠 */
+  --cn-card-shadow: 0 0.1rem 0.3rem rgb(17 24 39 / 0.05), 0 0.2rem 0.8rem rgb(17 24 39 / 0.03);
+}
+.cn-tone-danger {
+  --tone: var(--cn-tone-red);
+  --tone-lite: var(--cn-danger-fg);
+  --tone-soft: var(--cn-tone-red-soft);
+}
+.cn-tone-warning {
+  --tone: var(--cn-tone-orange);
+  --tone-lite: var(--cn-warning-fg);
+  --tone-soft: var(--cn-tone-orange-soft);
+}
+.cn-tone-success {
+  --tone: var(--cn-primary);
+  --tone-lite: var(--cn-fg-primary);
+  --tone-soft: var(--cn-tone-green-soft);
+}
+.cn-tone-info {
+  --tone: var(--cn-fg-subtle);
+  --tone-lite: var(--cn-fg);
+  --tone-soft: var(--cn-track);
+}
+
+/* ---------- 남은 시간 고리(CountRing) ----------
+ * 지름은 부품이 --size로 넘기고, 두께는 부품이 정합니다(96px 이상 8px, 그보다 작으면 4px). */
+.cn-cring {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size);
+  height: var(--size);
+}
+.cn-cring > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.cn-cring > svg circle {
+  fill: none;
+}
+.cn-cring .track {
+  stroke: var(--tone-soft);
+}
+.cn-cring .fill {
+  stroke: var(--tone);
+  transition: stroke-dashoffset 1s linear;
+}
+.cn-cring-text {
+  color: var(--cn-fg-strong);
+  font-size: calc(var(--size) * 0.27);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.cn-cring-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 2 * var(--stroke) - 0.4rem);
+  height: calc(100% - 2 * var(--stroke) - 0.4rem);
+  border-radius: 50%;
+  background: var(--tone);
+  color: var(--cn-fg-on-fill);
+}
+.cn-cring-dot svg {
+  width: 54%;
+  height: 54%;
+}
+.cn-cring-icon {
+  display: flex;
+  width: 48%;
+  height: 48%;
+  color: var(--tone);
+}
+.cn-cring-icon svg,
+.cn-cring-dot svg,
+.cn-cring-icon > * {
+  flex: none;
+}
+.cn-cring-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- 남은 시간 줄(RingTimer): 고리 + 글자 ---------- */
+.cn-ringtimer {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+}
+.cn-ringtimer-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cn-ringtimer-main {
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+.cn-ringtimer-main b {
+  color: var(--cn-fg-strong);
+  font-size: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cn-ringtimer-sub {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+
+/* ---------- 사건 카드(IncidentCard) ----------
+ * 한 건이면 화면을 채우는 큰 카드(large), 여러 건이면 작은 카드(compact)를 쌓습니다. */
+.cn-alertcard {
+  color: var(--cn-fg-strong);
+}
+.cn-alertcard.large {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.cn-alertcard-pill {
+  margin-top: 2rem;
+  color: var(--tone-lite);
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 2rem;
+}
+.cn-alertcard-title {
+  margin: 0.6rem 0 0;
+  color: var(--cn-fg-strong);
+  font-size: 3.2rem;
+  font-weight: 600;
+  line-height: 4.2rem;
+  letter-spacing: -0.01em;
+}
+.cn-alertcard-name {
+  margin: 0.4rem 0 0;
+  color: var(--cn-fg);
+  font-size: 1.8rem;
+  line-height: 2.6rem;
+}
+.cn-alertcard-meta {
+  margin: 0.2rem 0 0;
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+.cn-alertcard-mark {
+  display: flex;
+  margin: auto 0 0;
+}
+.cn-alertcard-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 2rem 0 auto;
+  padding-bottom: 2rem;
+}
+.cn-alertcard-label,
+.cn-alertcard-after {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-alertcard-after {
+  margin-top: 0.2rem;
+}
+.cn-alertcard-time {
+  color: var(--cn-fg-strong);
+  font-size: 3.2rem;
+  font-weight: 500;
+  line-height: 4rem;
+  font-variant-numeric: tabular-nums;
+}
+.cn-alertcard-note {
+  margin: 0;
+  color: var(--tone-lite);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 2.4rem;
+}
+.cn-alertcard-note small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  font-weight: 400;
+  line-height: 2rem;
+}
+.cn-alertcard-go {
+  width: 100%;
+  min-height: var(--krds-size-height-7);
+  border: 0;
+  border-radius: 1.2rem;
+  background: var(--tone);
+  color: var(--cn-fg-on-fill);
+  font-size: 1.6rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* 작은 카드: 왼쪽 고리(안에 남은 시간), 가운데 종류(옆에 상태)·이름, 오른쪽 버튼 */
+.cn-alertcard.compact {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1.4rem 1.6rem;
+  border-radius: var(--cn-card-radius);
+  background: var(--cn-surface);
+}
+.cn-alertcard-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cn-alertcard.compact .cn-alertcard-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0;
+  font-size: 1.6rem;
+  line-height: 2.4rem;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.cn-alertcard-state {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--tone-lite);
+  font-size: var(--cn-fs-meta);
+  font-weight: 500;
+}
+.cn-alertcard.compact .cn-alertcard-meta {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 2rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cn-alertcard.compact .cn-alertcard-go {
+  flex: none;
+  width: auto;
+  min-height: 3.6rem;
+  padding: 0 1.2rem;
+  border-radius: 1rem;
+  font-size: 1.4rem;
+}
+
+/* ---------- 필터 고르기 줄(FilterBar) ---------- */
+.cn-filterbar {
+  position: relative;
+}
+.cn-filters {
+  display: flex;
+  gap: 0.6rem;
+  /* 옆으로 스크롤하는 줄이라 칩의 초점 테두리가 위에서 잘리지 않게 자리를 둠 */
+  padding: 0.6rem 0.6rem 0.4rem;
+  margin: -0.6rem -0.6rem -0.8rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cn-filters button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 3.2rem;
+  padding: 0 1rem 0 1.4rem;
+  border: 0.15rem solid transparent;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cn-filters button::after {
+  content: "";
+  width: 1.4rem;
+  height: 1.4rem;
+  background: currentColor;
+  opacity: 0.6;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.cn-filters button[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+/* 값을 고른 필터: 회색 면에 옅은 테두리 */
+.cn-filters button.on {
+  border-color: color-mix(in srgb, var(--cn-fg-subtle) 45%, var(--cn-track));
+  background: var(--cn-track);
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+/* 아직 고르지 않은 필터: 회색 바탕 위에서도 보이게 흰 면과 옅은 테두리(시안은 흰 머리 위라 회색 면이었음) */
+.cn-filters button:not(.on) {
+  border-color: var(--cn-divider);
+  background: var(--cn-surface);
+}
+.cn-menu {
+  position: absolute;
+  top: calc(100% - 0.4rem);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 13rem;
+  max-width: 18rem;
+  margin: 0;
+  padding: 0.6rem;
+  border-radius: 1.2rem;
+  background: var(--cn-surface);
+  box-shadow: 0 0 0 0.1rem rgb(17 24 39 / 0.06), 0 0.8rem 2.4rem rgb(17 24 39 / 0.14);
+  animation: cn-menu-in 140ms ease-out;
+}
+@keyframes cn-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.4rem);
+  }
+}
+.cn-menu-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 28.6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cn-menu-search {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  min-height: 4rem;
+  margin-bottom: 0.6rem;
+  padding: 0 1.2rem 0 3.6rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: var(--cn-page-gray)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a949e' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4.500 4.500'/%3E%3C/svg%3E")
+    1.2rem center / 1.8rem no-repeat;
+  color: var(--cn-fg-strong);
+  /* 입력 글자는 16px: 더 작으면 iOS가 화면을 확대합니다 */
+  font-size: 1.6rem;
+  appearance: none;
+}
+.cn-menu-search::placeholder {
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
+  opacity: 0.6;
+}
+.cn-menu-search::-webkit-search-cancel-button {
+  appearance: none;
+}
+.cn-menu-none {
+  margin: 0;
+  padding: 1.2rem;
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+}
+.cn-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.6rem;
+  flex: none;
+  min-height: 4.4rem;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: transparent;
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cn-menu button[aria-checked="true"] {
+  background: var(--cn-page-gray);
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+.cn-menu button[aria-checked="true"]::after {
+  content: "";
+  width: 1.6rem;
+  height: 1.6rem;
+  background: var(--cn-fg-primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.500'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ---------- 목록 줄(ListGroup·ListRow·ListCard) ---------- */
+.cn-listgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.cn-listgroup-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0 0.4rem;
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.cn-listgroup-title small {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  font-weight: 400;
+}
+.cn-listcard {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 1.6rem;
+  list-style: none;
+  border-radius: var(--cn-card-radius);
+  background: var(--cn-surface);
+  box-shadow: var(--cn-card-shadow);
+}
+.cn-listrow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1.4rem 0;
+  border-bottom: var(--cn-line) solid var(--cn-divider);
+  color: inherit;
+  text-decoration: none;
+}
+.cn-listcard > li:last-child .cn-listrow {
+  border-bottom: 0;
+}
+/* 진행 중·대응 중: 한 줄이 카드 한 장. 왼쪽에 남은 시간 고리 */
+.cn-listrow.now {
+  flex-direction: row;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1.4rem 1.6rem;
+  border: 0;
+  border-radius: var(--cn-card-radius);
+  background: var(--cn-surface);
+  box-shadow: var(--cn-card-shadow);
+}
+.cn-listrow-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.cn-listrow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+/* 목록 줄의 종류 배지: 낮게, 이름과 2px 더 띄움 */
+.cn-listrow-head .krds-badge {
+  min-height: 2rem;
+  padding: 0 0.8rem;
+  line-height: 2rem;
+}
+.cn-listrow-head .cn-listrow-name + .krds-badge {
+  margin-left: 0.2rem;
+}
+.cn-listrow-name {
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.cn-listrow-state {
+  color: var(--tone-lite, var(--cn-fg));
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 2.2rem;
+}
+.cn-listrow-meta {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-listrow-result {
+  margin-left: auto;
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cn-listrow-result.todo {
+  color: var(--cn-fg-subtle);
+  font-weight: 400;
+}
+.cn-more {
+  min-height: var(--krds-size-height-7);
+  border: 0;
+  border-radius: 1.2rem;
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.cn-more:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ---------- 특징별 측정값 칸(StatGrid): 3칸씩 줄바꿈 ---------- */
+.cn-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin: 0;
+}
+.cn-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1rem 1.2rem;
+  border-radius: 1rem;
+  background: var(--cn-page-gray);
+}
+.cn-stats dt {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-stats dd {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 아래에서 올라오는 창(Modal placement="bottom") ---------- */
+.krds-modal.cn-sheet {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.krds-modal.cn-sheet .modal-dialog {
+  width: 100%;
+  max-width: var(--cn-frame-width);
+  margin: 0;
+  animation: cn-sheet-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.krds-modal.cn-sheet .modal-content {
+  border-radius: 2rem 2rem 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.krds-modal.cn-sheet .modal-back {
+  animation: cn-sheet-fade 240ms ease-out both;
+}
+@keyframes cn-sheet-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes cn-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cn-cring .fill {
+    transition: none;
+  }
+  .cn-menu,
+  .krds-modal.cn-sheet .modal-dialog,
+  .krds-modal.cn-sheet .modal-back {
+    animation: none;
+  }
+}
+
+/* ---------- 긴급 창(ST-010) 겉모양: 제목 옆 깜빡이는 표시, 건수, "나중에" ---------- */
+/* KRDS 제목의 overflow: hidden이 번지는 파장의 왼쪽을 자르므로 풀어 줌 */
+.krds-modal[data-type="full"] .modal-header .modal-title {
+  overflow: visible;
+}
+.cn-pulse {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-right: 0.8rem;
+  border-radius: 50%;
+  background: var(--cn-tone-red);
+}
+.cn-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: inherit;
+  animation: cn-ping 1.4s ease-out infinite;
+}
+@keyframes cn-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+.cn-wincount {
+  display: inline-block;
+  margin-left: 0.8rem;
+  padding: 0.2rem 1rem;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-fg-strong);
+  color: var(--cn-fg-on-fill);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+/* 여러 건은 홈과 같은 회색 바탕 + 흰 카드 */
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertlist) {
+  background: var(--cn-page-gray);
+}
+.cn-alertlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krds-gap-3);
+}
+.cn-alertone {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 100%;
+}
+/* 한 건: 창 전체 높이를 쓰고 "확인하기"는 아래에 붙임. "나중에" 줄은 바탕 없이 아래에 둠 */
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertone),
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertlist) {
+  min-height: 100%;
+}
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertone) {
+  background: var(--cn-surface);
+}
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertone) .modal-conts,
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertlist) .modal-conts {
+  flex: 1 1 auto;
+}
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertone) .conts-area,
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertone) .modal-btn {
+  background: transparent;
+}
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertone) .conts-area {
+  flex: 1 1 auto;
+}
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertone) .modal-btn,
+.krds-modal[data-type="full"] .modal-content:has(.cn-alertlist) .modal-btn {
+  border-top: 0;
+  background: transparent;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 0;
+}
+
+.cn-later {
+  min-width: 12rem;
+  min-height: var(--krds-size-height-6);
+  border: 0;
+  background: transparent;
+  color: var(--cn-fg-subtle);
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+.cn-later-hint {
+  margin: 0;
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  line-height: 1.8rem;
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn-pulse::after {
+    animation: none;
+  }
+}
+
+/* 조치 버튼의 "오탐": 초록은 누르는 동작에만 쓰고 오탐은 회색(--cn-track)으로 둡니다. */
+.krds-btn.secondary.cn-act-gray {
+  border-color: transparent;
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-weight: 500;
+}
+.krds-btn.secondary.cn-act-gray:disabled {
+  color: var(--cn-fg-subtle);
+  opacity: 0.55;
+}

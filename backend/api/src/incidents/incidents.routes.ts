@@ -1,4 +1,4 @@
-import { EmergencyCallListQuery, IncidentListQuery, Uuid } from "@ai-care/contracts";
+import { EmergencyCallListQuery, IncidentListQuery, IncidentOutcomeRequest, Uuid } from "@ai-care/contracts";
 import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -55,6 +55,21 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
         preHandler: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.detail(requireAuthUser(request), request.params.incidentId, request.traceId)),
+    );
+
+    app.put(
+      "/incidents/:incidentId/outcome",
+      {
+        schema: {
+          tags: ["incidents"],
+          summary:
+            "결과 분류(F-INC-04). 1·2차 배정자와 배정된 사회복지사만. 끝난 사건(RESOLVED·DISMISSED)만, 아니면 409 INCIDENT_NOT_CLOSED. 다시 저장 가능. 감사 로그 INCIDENT_RESULT_CLASSIFIED. 응답은 사건 상세",
+          params,
+          body: IncidentOutcomeRequest,
+        },
+        preHandler: guard({ roles: STAFF }),
+      },
+      async (request) => ok(request.traceId, await service.classifyOutcome(requireAuthUser(request), request.params.incidentId, request.body, request.traceId)),
     );
 
     app.get(

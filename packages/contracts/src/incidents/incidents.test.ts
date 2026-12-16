@@ -18,6 +18,10 @@ import {
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
+  IncidentNotClosedDetails,
+  IncidentOutcomeRequest,
+  IncidentOutcomeResponse,
+  OutcomeClassifiableStatus,
 } from "./index.js";
 
 const at = "2026-12-08T14:32:10+09:00";
@@ -272,6 +276,66 @@ describe("조치 기록 응답과 409 (F-INC-03)", () => {
     expect(IncidentAlreadyClosedDetails.safeParse({ status: "CLOSED" }).success).toBe(false);
     expect(ERRORS.INCIDENT_ACTION_NOT_ALLOWED.httpStatus).toBe(403);
     expect(ERRORS.VALIDATION_FAILED.httpStatus).toBe(400);
+  });
+});
+
+describe("결과 분류 요청 `PUT /incidents/{incidentId}/outcome` (F-INC-04, #676)", () => {
+  it("실제 낙상·기타는 사유 없이(null) 받는다", () => {
+    for (const outcome of ["REAL_FALL", "OTHER"]) {
+      expect(IncidentOutcomeRequest.parse({ outcome, falseAlarmReason: null })).toEqual({ outcome, falseAlarmReason: null });
+    }
+  });
+
+  it("오탐은 사유를 받고, 사유가 null이어도 받는다(사유만 나중에 고치는 흐름)", () => {
+    for (const falseAlarmReason of ["SIT_OR_LIE", "PICK_UP", "CAMERA_BLOCKED", "OTHER"]) {
+      expect(IncidentOutcomeRequest.safeParse({ outcome: "FALSE_ALARM", falseAlarmReason }).success, falseAlarmReason).toBe(true);
+    }
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "FALSE_ALARM", falseAlarmReason: null }).success).toBe(true);
+  });
+
+  it("오탐이 아닌데 사유가 있으면 falseAlarmReason 경로로 거부한다(400)", () => {
+    for (const outcome of ["REAL_FALL", "OTHER"]) {
+      const result = IncidentOutcomeRequest.safeParse({ outcome, falseAlarmReason: "PICK_UP" });
+      expect(result.success, outcome).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["falseAlarmReason"]);
+    }
+  });
+
+  it("두 키는 모두 있어야 하고 없는 값은 받지 않는다", () => {
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "REAL_FALL" }).success).toBe(false);
+    expect(IncidentOutcomeRequest.safeParse({ falseAlarmReason: null }).success).toBe(false);
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "UNKNOWN", falseAlarmReason: null }).success).toBe(false);
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "FALSE_ALARM", falseAlarmReason: "SLEEPING" }).success).toBe(false);
+  });
+
+  it("응답은 사건 상세와 같은 형식이다", () => {
+    expect(IncidentOutcomeResponse).toBe(IncidentDetail);
+  });
+
+  it("끝난 사건(RESOLVED·DISMISSED)만 분류하고, 그 밖은 409 INCIDENT_NOT_CLOSED와 지금 상태다", () => {
+    expect(OutcomeClassifiableStatus.options).toEqual(["RESOLVED", "DISMISSED"]);
+    expect(ERRORS.INCIDENT_NOT_CLOSED.httpStatus).toBe(409);
+    expect(IncidentNotClosedDetails.parse({ status: "ESCALATED_119" })).toEqual({ status: "ESCALATED_119" });
+    expect(IncidentNotClosedDetails.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("사건 상세의 오탐 사유 `falseAlarmReason` (F-INC-04, #676)", () => {
+  it("오탐 사유를 받고, 분류 전이거나 사유가 없으면 null이다", () => {
+    const dismissed = { ...detail, status: "DISMISSED", outcome: "FALSE_ALARM" };
+    expect(IncidentDetail.parse({ ...dismissed, falseAlarmReason: "CAMERA_BLOCKED" }).falseAlarmReason).toBe("CAMERA_BLOCKED");
+    expect(IncidentDetail.parse({ ...dismissed, falseAlarmReason: null }).falseAlarmReason).toBeNull();
+    expect(IncidentDetail.safeParse({ ...dismissed, falseAlarmReason: "SLEEPING" }).success).toBe(false);
+  });
+
+  it("칸이 없는 옛 서버 응답도 읽고, 값은 없음(undefined)이라 null처럼 다룬다", () => {
+    const parsed = IncidentDetail.parse(detail);
+    expect(parsed).not.toHaveProperty("falseAlarmReason");
+    expect(parsed.falseAlarmReason ?? null).toBeNull();
+  });
+
+  it("목록 한 줄의 모양은 바꾸지 않았다(사유 칸 없음)", () => {
+    expect(Object.keys(IncidentListItem.shape)).not.toContain("falseAlarmReason");
   });
 });
 

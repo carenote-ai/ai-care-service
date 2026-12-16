@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { eq, getTableName, is } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFieldCipher } from "../crypto/field-cipher.js";
 import { loadMigrations, migrateDown, migrateUp } from "./migrate.js";
@@ -13,7 +14,7 @@ import { createTempDatabase, pgErrorCode, TEST_DB_URL, type TempDatabase } from 
 const tables = (Object.values(schema) as unknown[]).filter((v) => is(v, PgTable)) as PgTable[];
 
 /** Drizzle 타입 이름을 PostgreSQL `format_type` 이름으로 맞춥니다. */
-const pgTypeName = (type: string) => (type === "time" ? "time without time zone" : type);
+const pgTypeName = (type: string) => (type === "time" ? "time without time zone" : type.replace(/, /g, ","));
 
 describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
   let tmp: TempDatabase;
@@ -35,14 +36,14 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions", "202612151600_fall_sensitivity_settings", "202612151700_refresh_token_rotation"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
       expect(migrations.map((m) => m.name)).toEqual(ALL);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(32);
+      expect(await publicTables()).toHaveLength(35);
       expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
 
       expect(await migrateDown(tmp.pool, ALL.length)).toEqual([...ALL].reverse());
@@ -51,7 +52,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(fns.rowCount).toBe(0);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(32);
+      expect(await publicTables()).toHaveLength(35);
     });
 
     it("모의 낙상 마이그레이션(#415)은 이미 있는 시드 시뮬레이터 기기 행만 is_simulator를 켜고, 되돌리면 칸만 지운다", async () => {
@@ -173,8 +174,9 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
     it("PDF 원본 삭제 표시 마이그레이션(#153)은 documents에 null 허용 칸 하나만 더하고, 되돌리면 칸만 지운다", async () => {
       const other = await createTempDatabase(TEST_DB_URL as string);
       try {
-        const all = await loadMigrations();
         const name = "202612101700_documents_original_deleted";
+        // 이 시험은 이 마이그레이션까지만 봅니다. 뒤의 마이그레이션은 각자의 시험에서 봅니다.
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
         await migrateUp(other.pool, all.filter((m) => m.name !== name));
         expect(await migrateUp(other.pool, all)).toEqual([name]);
         const col = await other.pool.query<{ is_nullable: string; data_type: string }>(
@@ -185,6 +187,262 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
         const gone = await other.pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'original_deleted_at'");
         expect(gone.rowCount).toBe(0);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("섀도 모델 점수 마이그레이션(#604)은 incident_devices에 null 허용 jsonb 칸 하나만 더하고, 기존 행은 null이며, 되돌리면 칸만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612131900_incident_devices_shadow_model";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const cols = async () =>
+          (
+            await other.pool.query<{ is_nullable: string; data_type: string; column_default: string | null }>(
+              "SELECT is_nullable, data_type, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'incident_devices' AND column_name = 'shadow_model'",
+            )
+          ).rows;
+        expect(await cols()).toEqual([]);
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await cols()).toEqual([{ is_nullable: "YES", data_type: "jsonb", column_default: null }]);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await cols()).toEqual([]);
+        const gone = await other.pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'shadow_model'");
+        expect(gone.rowCount).toBe(0);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+
+    it("사건 유일 색인 마이그레이션(#561)은 source_device_id를 사건을 만든 이벤트의 기기로 채우고 수정 시각은 그대로 두며, 색인을 기기 + 이벤트 번호로 바꾸고, 되돌리면 칸과 색인이 처음대로다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612141200_incidents_source_device_id";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        // 이 마이그레이션 전의 표에 SQL로 넣습니다(Drizzle 정의에는 이미 새 칸이 있음).
+        const q = <T extends object = Record<string, unknown>>(text: string, params: unknown[] = []) => other.pool.query<T & pg.QueryResultRow>(text, params);
+        const [ag] = (await q<{ id: string }>("INSERT INTO agencies (sido, sigungu, name, report_email, phone) VALUES ('서울특별시', '종로구', '기관', 'a@example.test', '02-000-0000') RETURNING id")).rows;
+        const [rc] = (
+          await q<{ id: string }>(
+            `INSERT INTO recipients (recipient_code, name, birth_date, gender, address_region, address_detail_enc, agency_id, care_group, benefit_type,
+               is_specialized_support, service_start_date, emergency_contacts_enc, sleep_start, sleep_end, is_guardian_alert_enabled, status)
+             VALUES ('TEST-M561', '가명', '1940-01-01', 'F', '테스트동', 'x', $1, 'GENERAL', 'BASIC', false, '2026-12-01', 'x', '22:00', '06:00', false, 'ACTIVE') RETURNING id`,
+            [ag!.id],
+          )
+        ).rows;
+        const deviceA = randomUUID();
+        const deviceB = randomUUID();
+        for (const id of [deviceA, deviceB]) {
+          await q("INSERT INTO devices (id, recipient_id, location, label, status, token_id, app_version) VALUES ($1, $2, 'OTHER', '기기', 'ACTIVE', $3, '0.1.0')", [id, rc!.id, `t-${id}`]);
+        }
+        const insertIncident = async (sourceEventId: string) =>
+          (
+            await q<{ id: string }>(
+              `INSERT INTO incidents (display_no, recipient_id, type, status, escalation_mode, is_test, trace_id, source_event_id, detected_at, received_at, updated_at)
+               VALUES ($1, $2, 'FALL', 'RESOLVED', 'CHAIN', true, $3, $4, now(), now(), '2026-12-01T00:00:00Z') RETURNING id`,
+              [`FALL-20261201-${randomUUID().slice(0, 8)}`, rc!.id, randomUUID(), sourceEventId],
+            )
+          ).rows[0]!.id;
+        const camera = (incidentId: string, deviceId: string, eventId: string, createdAt: string) =>
+          q("INSERT INTO incident_devices (incident_id, device_id, event_id, event_type, detected_at, created_at) VALUES ($1, $2, $3, 'FALL_DETECTED', now(), $4)", [
+            incidentId,
+            deviceId,
+            eventId,
+            createdAt,
+          ]);
+        // 1) 기기 B가 만들고 기기 A가 병합된 사건, 2) 같은 이벤트 ID로 기기 B가 먼저·기기 A가 뒤에 붙은 사건, 3) 카메라 줄이 없는 사건
+        const e1 = randomUUID();
+        const i1 = await insertIncident(e1);
+        await camera(i1, deviceB, e1, "2026-12-01T00:00:01Z");
+        await camera(i1, deviceA, randomUUID(), "2026-12-01T00:00:02Z");
+        const e2 = randomUUID();
+        const i2 = await insertIncident(e2);
+        await camera(i2, deviceA, e2, "2026-12-01T00:00:02Z");
+        await camera(i2, deviceB, e2, "2026-12-01T00:00:01Z");
+        const i3 = await insertIncident(randomUUID());
+
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        const rows = (await q<{ id: string; source_device_id: string | null; updated_at: Date }>("SELECT id, source_device_id, updated_at FROM incidents")).rows;
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        expect(byId.get(i1)!.source_device_id).toBe(deviceB);
+        expect(byId.get(i2)!.source_device_id).toBe(deviceB);
+        expect(byId.get(i3)!.source_device_id).toBeNull();
+        expect(rows.map((r) => r.updated_at.toISOString())).toEqual(rows.map(() => "2026-12-01T00:00:00.000Z"));
+        const col = await q("SELECT is_nullable, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'incidents' AND column_name = 'source_device_id'");
+        expect(col.rows).toEqual([{ is_nullable: "YES", data_type: "uuid" }]);
+        const indexes = async () =>
+          (await q<{ indexname: string; indexdef: string }>("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'incidents' AND indexname LIKE 'incidents_source_%' ORDER BY indexname")).rows.map(
+            (r) => [r.indexname, r.indexdef.replace(/^.* USING btree /, "")],
+          );
+        expect(await indexes()).toEqual([["incidents_source_device_id_source_event_id_key", "(source_device_id, source_event_id)"]]);
+        // 트리거는 다시 켜져 있습니다.
+        await q("UPDATE incidents SET dispatch_check_count = 1 WHERE id = $1", [i3]);
+        expect((await q<{ updated_at: Date }>("SELECT updated_at FROM incidents WHERE id = $1", [i3])).rows[0]!.updated_at.toISOString()).not.toBe("2026-12-01T00:00:00.000Z");
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await indexes()).toEqual([["incidents_source_event_id_key", "(source_event_id)"]]);
+        const gone = await q("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'source_device_id'");
+        expect(gone.rowCount).toBe(0);
+        expect((await q("SELECT 1 FROM incidents")).rowCount).toBe(3);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("섀도 낙상 기록 마이그레이션(#612)은 shadow_fall_records 표 하나를 07장 4-3의 칸·유일 조건·색인으로 만들고, 되돌리면 표만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612141500_shadow_fall_records";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const q = <T extends pg.QueryResultRow>(text: string) => other.pool.query<T>(text);
+        const tablesNow = async () => (await q<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows.map((r) => r.table_name);
+        const before = await tablesNow();
+        expect(before).not.toContain("shadow_fall_records");
+
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual([...before, "shadow_fall_records"].sort());
+        const cols = await q<{ column_name: string; type: string; is_nullable: string }>(
+          `SELECT c.column_name, format_type(a.atttypid, a.atttypmod) AS type, c.is_nullable
+             FROM information_schema.columns c
+             JOIN pg_attribute a ON a.attrelid = 'public.shadow_fall_records'::regclass AND a.attname = c.column_name
+            WHERE c.table_schema = 'public' AND c.table_name = 'shadow_fall_records' ORDER BY c.column_name`,
+        );
+        // 07장 4-3: id, event_id(유일), device_id·recipient_id, exceeded_at, sent_at·received_at, model_version, score numeric(4,3), config_version + 기본 칸(규약 9)
+        expect(cols.rows.map((r) => `${r.column_name} ${r.type}${r.is_nullable === "NO" ? " not null" : ""}`)).toEqual([
+          "config_version text not null",
+          "created_at timestamp with time zone not null",
+          "device_id uuid not null",
+          "event_id uuid not null",
+          "exceeded_at timestamp with time zone not null",
+          "id uuid not null",
+          "model_version text not null",
+          "received_at timestamp with time zone not null",
+          "recipient_id uuid not null",
+          "score numeric(4,3) not null",
+          "sent_at timestamp with time zone not null",
+          "updated_at timestamp with time zone not null",
+        ]);
+        const constraints = await q<{ conname: string; def: string }>(
+          "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.shadow_fall_records'::regclass ORDER BY conname",
+        );
+        expect(constraints.rows.map((r) => [r.conname, r.def])).toEqual([
+          ["shadow_fall_records_device_id_devices_id_fk", "FOREIGN KEY (device_id) REFERENCES devices(id)"],
+          ["shadow_fall_records_event_id_key", "UNIQUE (event_id)"],
+          ["shadow_fall_records_pkey", "PRIMARY KEY (id)"],
+          ["shadow_fall_records_recipient_id_recipients_id_fk", "FOREIGN KEY (recipient_id) REFERENCES recipients(id)"],
+          ["shadow_fall_records_score_range_check", "CHECK (((score >= (0)::numeric) AND (score <= (1)::numeric)))"],
+        ]);
+        const indexes = await q<{ indexname: string; indexdef: string }>("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'shadow_fall_records' ORDER BY indexname");
+        expect(indexes.rows.find((r) => r.indexname === "shadow_fall_records_device_id_received_at_idx")?.indexdef).toContain("(device_id, received_at)");
+        const trigger = await q("SELECT 1 FROM pg_trigger WHERE tgname = 'shadow_fall_records_set_updated_at'");
+        expect(trigger.rowCount).toBe(1);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual(before);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("설정 버전 보관 마이그레이션(#95)은 detection_config_versions 표 하나를 버전 유일 조건·프로필 제약으로 만들고, 되돌리면 표만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612141610_detection_config_versions";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const tablesNow = async () =>
+          (await other.pool.query<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows.map((r) => r.table_name);
+        const before = await tablesNow();
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual([...before, "detection_config_versions"].sort());
+        const insert = (version: string, profile: string) =>
+          other.pool.query("INSERT INTO detection_config_versions (config_version, profile, values, activated_at) VALUES ($1, $2, '{}'::jsonb, now())", [version, profile]);
+        await insert("v1", "operation");
+        expect(await pgErrorCode(insert("v1", "demo"))).toBe("23505");
+        expect(await pgErrorCode(insert("v2", "staging"))).toBe("23514");
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual(before);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+    it("민감도 묶음 마이그레이션(#673)은 fall_sensitivity_settings 표 하나를 한 줄·묶음 이름 제약으로 만들고, 되돌리면 표만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612151600_fall_sensitivity_settings";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const tablesNow = async () =>
+          (await other.pool.query<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows.map((r) => r.table_name);
+        const before = await tablesNow();
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual([...before, "fall_sensitivity_settings"].sort());
+        // 처음 줄을 넣지 않습니다(줄이 없으면 처음 값 normal).
+        expect((await other.pool.query("SELECT 1 FROM fall_sensitivity_settings")).rowCount).toBe(0);
+        const [admin] = (
+          await other.pool.query<{ id: string }>(
+            "INSERT INTO users (login_id, password_hash, name, phone_enc, role, status, terms_version, terms_agreed_at) VALUES ('fs-admin@example.test', 'argon2id$test', '가상관리자', 'x', 'ADMIN', 'ACTIVE', 'v1', now()) RETURNING id",
+          )
+        ).rows;
+        const insert = (preset: string, singleton = true) =>
+          other.pool.query("INSERT INTO fall_sensitivity_settings (singleton, preset, updated_by) VALUES ($1, $2, $3)", [singleton, preset, admin!.id]);
+        await insert("high");
+        expect(await pgErrorCode(insert("low"))).toBe("23505"); // 두 번째 줄
+        expect(await pgErrorCode(insert("low", false))).toBe("23514"); // singleton 거짓
+        await other.pool.query("DELETE FROM fall_sensitivity_settings");
+        expect(await pgErrorCode(insert("max"))).toBe("23514");
+        expect(await pgErrorCode(other.pool.query("INSERT INTO fall_sensitivity_settings (preset, updated_by) VALUES ('high', gen_random_uuid())"))).toBe("23503");
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await tablesNow()).toEqual(before);
+      } finally {
+        await other.drop();
+      }
+    }, 30_000);
+
+    it("갱신 토큰 교체 마이그레이션(#640)은 기존 행마다 새 세션 묶음과 만든 시각을 로그인 시각으로 채우고 수정 시각은 그대로 두며, 되돌리면 칸과 색인만 지운다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const name = "202612151700_refresh_token_rotation";
+        const all = (await loadMigrations()).filter((m) => m.name <= name);
+        await migrateUp(other.pool, all.filter((m) => m.name !== name));
+        const user = await other.pool.query<{ id: string }>(
+          "INSERT INTO users (login_id, password_hash, name, phone_enc, role, status, terms_version, terms_agreed_at) VALUES ('rotation-user', 'x', '가상', 'x', 'CARE_WORKER', 'ACTIVE', 'v1', now()) RETURNING id",
+        );
+        const userId = user.rows[0]!.id;
+        for (const [hash, created] of [["h1", "2026-12-01T09:00:00+09:00"], ["h2", "2026-12-10T09:00:00+09:00"]]) {
+          await other.pool.query("INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at, updated_at) VALUES ($1, $2, now() + interval '1 day', $3, $3)", [userId, hash, created]);
+        }
+        const columns = async () =>
+          (await other.pool.query<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'refresh_tokens' ORDER BY column_name")).rows.map((r) => r.column_name);
+        const indexes = async () =>
+          (await other.pool.query<{ indexname: string }>("SELECT indexname FROM pg_indexes WHERE tablename = 'refresh_tokens' AND indexname LIKE '%_idx' ORDER BY indexname")).rows.map((r) => r.indexname);
+        const before = await columns();
+        expect(await indexes()).toEqual([]);
+
+        expect(await migrateUp(other.pool, all)).toEqual([name]);
+        expect(await columns()).toEqual([...before, "rotated_at", "session_id", "session_started_at"].sort());
+        expect(await indexes()).toEqual(["refresh_tokens_session_id_idx", "refresh_tokens_token_hash_idx"]);
+        const rows = (
+          await other.pool.query<{ session_id: string; same_start: boolean; same_updated: boolean; rotated_at: Date | null }>(
+            "SELECT session_id, session_started_at = created_at AS same_start, updated_at = created_at AS same_updated, rotated_at FROM refresh_tokens ORDER BY token_hash",
+          )
+        ).rows;
+        expect(rows).toHaveLength(2);
+        expect(rows[0]!.session_id).not.toBe(rows[1]!.session_id);
+        expect(rows.every((r) => r.same_start && r.same_updated && r.rotated_at === null)).toBe(true);
+        // 새 행은 기본값으로 새 묶음과 지금 시각을 받습니다(로그인).
+        const inserted = await other.pool.query<{ fresh: boolean }>(
+          "INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, 'h3', now() + interval '1 day') RETURNING session_started_at > now() - interval '1 minute' AS fresh",
+          [userId],
+        );
+        expect(inserted.rows[0]!.fresh).toBe(true);
+
+        expect(await migrateDown(other.pool, 1, all)).toEqual([name]);
+        expect(await columns()).toEqual(before);
+        expect(await indexes()).toEqual([]);
+        expect((await other.pool.query("SELECT 1 FROM refresh_tokens")).rowCount).toBe(3);
       } finally {
         await other.drop();
       }
@@ -328,11 +586,17 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
   }
 
   describe("유일 제약 (7장 5)", () => {
-    it("incidents.source_event_id", async () => {
+    it("incidents (source_device_id, source_event_id): 같은 기기의 같은 이벤트 번호만 막고, 다른 기기나 기기가 없는 사건은 막지 않는다", async () => {
       const { r } = await world();
+      const a = await device(r.id);
+      const b = await device(r.id);
       const sourceEventId = randomUUID();
-      await incident(r.id, "RESOLVED", { sourceEventId });
-      expect(await pgErrorCode(incident(r.id, "RESOLVED", { sourceEventId }))).toBe("23505");
+      await incident(r.id, "RESOLVED", { sourceDeviceId: a.id, sourceEventId });
+      expect(await pgErrorCode(incident(r.id, "RESOLVED", { sourceDeviceId: a.id, sourceEventId }))).toBe("23505");
+      await incident(r.id, "RESOLVED", { sourceDeviceId: b.id, sourceEventId });
+      // 도움 요청처럼 기기가 없는 사건(null)은 유일 검사에서 서로 겹치지 않습니다(7장 4-4).
+      await incident(r.id, "RESOLVED", { sourceDeviceId: null, sourceEventId });
+      await incident(r.id, "RESOLVED", { sourceDeviceId: null, sourceEventId });
     });
 
     it("incidents.display_no", async () => {
@@ -451,6 +715,17 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(await pgErrorCode(db.insert(schema.activityBatches).values(batch))).toBe("23505");
     });
 
+    it("shadow_fall_records.event_id (#612)", async () => {
+      const { r } = await world();
+      const d = await device(r.id);
+      const at = new Date("2026-12-14T03:12:08Z");
+      const record = { eventId: randomUUID(), deviceId: d.id, recipientId: r.id, exceededAt: at, sentAt: at, receivedAt: at, modelVersion: "3f9c0a1b7d2e", score: 0.71, configVersion: "v1" };
+      await db.insert(schema.shadowFallRecords).values(record);
+      expect(await pgErrorCode(db.insert(schema.shadowFallRecords).values(record))).toBe("23505");
+      // 점수는 0~1만 (06장 3-1). 범위 밖은 DB도 막습니다.
+      expect(await pgErrorCode(db.insert(schema.shadowFallRecords).values({ ...record, eventId: randomUUID(), score: 1.5 }))).toBe("23514");
+    });
+
     it("audit_logs.event_id", async () => {
       const log = { eventId: randomUUID(), actorType: "SYSTEM" as const, action: "TEST", result: "OK", occurredAt: new Date() };
       await db.insert(schema.auditLogs).values(log);
@@ -542,6 +817,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(byName.get("incidents_recipient_id_detected_at_idx")).toContain("(recipient_id, detected_at)");
       expect(byName.get("visit_logs_recipient_id_visit_date_idx")).toContain("(recipient_id, visit_date)");
       expect(byName.get("outbox_messages_unpublished_idx")).toContain("WHERE (published_at IS NULL)");
+      expect(byName.get("shadow_fall_records_device_id_received_at_idx")).toContain("(device_id, received_at)");
     });
   });
 });

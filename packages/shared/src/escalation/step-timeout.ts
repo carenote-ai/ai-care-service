@@ -25,7 +25,7 @@ export interface StepTimeoutDeps {
 }
 
 /** 사건 이력(`STEP_CHANGED`)에 남기는 넘긴 이유. */
-export type StepChangeReason = "READ_TIMEOUT" | "ACTION_TIMEOUT" | "TIMER_SCHEDULE_FAILED";
+export type StepChangeReason = "READ_TIMEOUT" | "ACTION_TIMEOUT" | "TIMER_SCHEDULE_FAILED" | "PUSH_FAILED";
 
 const REASON_OF_PHASE = { READ: "READ_TIMEOUT", ACTION: "ACTION_TIMEOUT" } as const satisfies Partial<Record<EscalationPhase, StepChangeReason>>;
 
