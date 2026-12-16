@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 export type TabsItem<K extends string> = {
   key: K;
@@ -13,17 +13,24 @@ export type TabsProps<K extends string> = {
   onSelect: (key: K) => void;
   /** 탭 묶음의 화면 읽기 이름 */
   label: string;
+  /** 참이면 탭이 많을 때 줄을 바꾸지 않고 옆으로 밉니다. */
+  scrollable?: boolean;
 };
 
 /**
  * 한 화면 안의 내용 탭(KRDS `krds-tab-area`). 화면을 옮기는 아래 메뉴(`TabBar`)와 다릅니다.
  * 동작(고르기, 왼쪽·오른쪽 화살표로 옮기기)은 직접 구현하고 KRDS JavaScript는 쓰지 않습니다.
  */
-export function Tabs<K extends string>({ items, current, onSelect, label }: TabsProps<K>) {
+export function Tabs<K extends string>({ items, current, onSelect, label, scrollable = false }: TabsProps<K>) {
   const baseId = useId();
   const buttons = useRef(new Map<K, HTMLButtonElement>());
   const tabId = (key: K) => `${baseId}-tab-${key}`;
   const panelId = (key: K) => `${baseId}-panel-${key}`;
+
+  // 옆으로 미는 줄에서 고른 탭이 화면 밖이면 보이게 옮깁니다(주소의 `?tab=`으로 바로 들어온 경우).
+  useEffect(() => {
+    if (scrollable) buttons.current.get(current)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [scrollable, current]);
 
   function onKeyDown(event: KeyboardEvent, index: number) {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
@@ -35,7 +42,7 @@ export function Tabs<K extends string>({ items, current, onSelect, label }: Tabs
   }
 
   return (
-    <div className="krds-tab-area cn-tabs">
+    <div className={scrollable ? "krds-tab-area cn-tabs scrollable" : "krds-tab-area cn-tabs"}>
       <div className="tab line full">
         <ul role="tablist" aria-label={label}>
           {items.map((item, index) => {

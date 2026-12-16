@@ -1,4 +1,13 @@
-import { DashboardItem, DeviceListItem, GuardianRecipientListItem, RecipientActivity, RecipientAssignment, RecipientStaffDetail } from "@ai-care/contracts";
+import {
+  DashboardItem,
+  DeviceListItem,
+  DeviceRegistrationCodeCreateResponse,
+  DeviceRegistrationCodeStatusResponse,
+  type DeviceRegistrationCodeCreateRequest,
+  GuardianRecipientListItem, RecipientActivity,
+  RecipientAssignment,
+  RecipientStaffDetail,
+} from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 /**
@@ -80,6 +89,26 @@ export async function getRecipientActivity(http: Http, recipientId: string, date
 export async function listRecipientDevices(http: Http, recipientId: string): Promise<DeviceListItem[]> {
   const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}/devices`);
   const parsed = DeviceListItem.array().safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/** 감지 폰 등록 코드 발급 `POST /recipients/{recipientId}/device-registration-codes` (`ST-040` "기기 추가", F-DEV-01) */
+export async function issueDeviceRegistrationCode(
+  http: Http,
+  recipientId: string,
+  body: DeviceRegistrationCodeCreateRequest,
+): Promise<DeviceRegistrationCodeCreateResponse> {
+  const data = await http.request<unknown>("POST", `/recipients/${encodeURIComponent(recipientId)}/device-registration-codes`, { body });
+  const parsed = DeviceRegistrationCodeCreateResponse.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/** 등록 코드 상태 `GET /device-registration-codes/{codeId}` */
+export async function getDeviceRegistrationCodeStatus(http: Http, codeId: string): Promise<DeviceRegistrationCodeStatusResponse> {
+  const data = await http.request<unknown>("GET", `/device-registration-codes/${encodeURIComponent(codeId)}`);
+  const parsed = DeviceRegistrationCodeStatusResponse.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }

@@ -17,22 +17,45 @@ async function open(recipientId = ASSIGNED) {
 }
 
 describe("ST-040 대상자 상세", () => {
-  it("개요에 기본 정보, 전화 걸기, 오늘 활동 요약(자세별·방별)이 보이고 주소는 없다", async () => {
+  it("탭 위에 이름·나이·상태·전화가 늘 보이고 주소는 없다", async () => {
     await open();
     expect(await screen.findByText("81세 · 여")).toBeTruthy();
     expect(screen.getByRole("link", { name: "전화 걸기" }).getAttribute("href")).toBe("tel:010-0000-0001");
-    expect(await screen.findByText("1시간 5분")).toBeTruthy();
-    expect(screen.getByText("침실 · 안방")).toBeTruthy();
+    expect(screen.getByText("010-0000-0001")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "기기" }));
+    expect(screen.getByText("81세 · 여")).toBeTruthy();
     expect(document.body.textContent).not.toContain("주소");
   });
 
-  it("활동 탭에서 날짜를 바꾸면 그 날짜의 요약과 그래프가 보이고 끊긴 시간대가 표시된다", async () => {
+  it("개요에 끊긴 카메라 안내, 오늘 활동(최근 활동·자세·많이 있던 곳), 담당자가 보인다", async () => {
+    await open();
+    expect(await screen.findByText("거실 카메라가 끊겨 있습니다")).toBeTruthy();
+    expect(await screen.findByText("서 있음 1시간 5분 · 앉음 2시간 · 누움 30분")).toBeTruthy();
+    expect(screen.getByText("안방 1시간 30분")).toBeTruthy();
+    expect(screen.getByText("최근 활동")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "담당자" })).toBeTruthy();
+  });
+
+  it("활동 탭에서 날짜를 바꾸면 그 날짜의 요약과 2시간 단위 그래프가 보이고 끊긴 시간대가 표시된다", async () => {
     await open();
     fireEvent.click(await screen.findByRole("tab", { name: "활동" }));
     fireEvent.change(screen.getByLabelText("날짜"), { target: { value: "2026-12-01" } });
     expect(await screen.findByText("10분")).toBeTruthy();
-    expect(screen.getByText("3시 기기 끊김")).toBeTruthy();
-    expect(screen.getByText("9시 활동량 50%")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "카메라(방)별 활동 시간" })).toBeTruthy();
+    expect(screen.getByText("2~4시 기기 끊김")).toBeTruthy();
+    expect(screen.getByText("8~10시 활동량 50%")).toBeTruthy();
+    expect(screen.getByText("기기가 끊겨 있던 시간")).toBeTruthy();
+  });
+
+  it("활동 탭의 앞날·뒷날 버튼으로 날짜를 옮기고, 오늘에서는 뒷날을 누를 수 없다", async () => {
+    await open();
+    fireEvent.click(await screen.findByRole("tab", { name: "활동" }));
+    await screen.findByRole("heading", { name: "자세별 시간" });
+    const next = screen.getByRole("button", { name: "뒷날" }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "앞날" }));
+    expect(await screen.findByText("10분")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "뒷날" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   async function deviceCard(name: string) {
