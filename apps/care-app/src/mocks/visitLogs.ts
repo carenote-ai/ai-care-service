@@ -372,7 +372,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
       .filter((l) => (from ? (l.fields.visitDate ?? "") >= from : true))
       .filter((l) => (to ? (l.fields.visitDate ?? "") <= to : true))
       .sort((a, b) => Number(b.status === "DRAFT") - Number(a.status === "DRAFT") || (b.fields.visitDate ?? "").localeCompare(a.fields.visitDate ?? "") || b.createdAt.localeCompare(a.createdAt));
-    const docs = !status && source !== "FORM" ? state.documentItems.filter((d) => (recipientId ? d.recipient.id === recipientId : true)) : [];
+    const docs = !status && source !== "FORM" ? state.documentItems.filter((d) => assigned.includes(d.recipient.id) && (recipientId ? d.recipient.id === recipientId : true)) : [];
     const rows: VisitLogListItem[] = [
       ...docs,
       ...records.map(
