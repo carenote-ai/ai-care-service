@@ -8,6 +8,7 @@ import { useIncidentDetail } from "../../features/incident/queries.js";
 import { EditorContext, type Editor } from "../../features/reports/Editing.js";
 import { Evidence } from "../../features/reports/Evidence.js";
 import { DailyBody, IncidentBody } from "../../features/reports/ReportBody.js";
+import { RejectionNotice } from "../../features/reports/RejectionNotice.js";
 import { REPORT_OUTCOME_LABEL, REPORT_STATUS_LABEL, REPORT_TYPE_LABEL, anomalyReasonLines } from "../../features/reports/labels.js";
 import { useApproveReport, useEditReport, useReport, useReportPreview } from "../../features/reports/queries.js";
 import { useIsWide } from "../../features/reports/useIsWide.js";
@@ -16,6 +17,7 @@ import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import type { ReportListLocationState } from "../SW-020_ReportList/index.js";
+import { ReportRejection } from "../SW-032_ReportRejection/index.js";
 import { AUDIENCE_LABEL, ReportPreview, recipientsText } from "../SW-034_ReportPreview/index.js";
 
 /** 보고서 날짜. 일일 리포트는 보고 날짜, 없으면 만든 날짜. */
@@ -138,6 +140,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const approve = useApproveReport(report.id);
   const edit = useEditReport(report.id);
   const [confirming, setConfirming] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const [failure, setFailure] = useState<{ title: string; message: string; isStale: boolean } | null>(null);
   const [previewing, setPreviewing] = useState<ReportPreviewAudience | null>(null);
   /** 이 화면에서 열어 본 전달본. 보고서를 고쳐 버전이 바뀌면 다시 열어야 합니다. */
@@ -231,6 +234,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
           {report.approvedAt ? <p>승인 {formatKstDateTime(report.approvedAt)}</p> : null}
         </Alert>
       ) : null}
+      {report.rejection ? <RejectionNotice rejection={report.rejection} /> : null}
       <EditorContext.Provider value={canReview ? editor : null}>
         <BodyAndEvidence body={body} evidence={<Evidence report={report} />} />
       </EditorContext.Provider>
@@ -246,6 +250,12 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
             <Button block variant="primary" disabled={approveNote !== null || edit.isPending} onClick={() => setConfirming(true)}>
               승인
             </Button>
+            {/* 사건 보고서의 반려는 `P1`입니다(F-RPT-06, G-96). */}
+            {isIncident ? null : (
+              <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRejecting(true)}>
+                반려
+              </Button>
+            )}
           </>
         ) : null}
         {isSocialWorker ? (
@@ -254,6 +264,13 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
           </Button>
         ) : null}
       </div>
+      {rejecting ? (
+        <ReportRejection
+          reportId={report.id}
+          onClose={() => setRejecting(false)}
+          onRejected={() => navigate(ROUTES.socialWorkerReports, { state: { rejected: true } satisfies ReportListLocationState })}
+        />
+      ) : null}
       <ReportPreview audience={previewing} onAudience={setPreviewing} onClose={() => setPreviewing(null)} isTest={report.isTest} preview={preview} />
       <ConfirmDialog
         open={confirming}

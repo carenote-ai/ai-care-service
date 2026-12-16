@@ -178,6 +178,10 @@ export interface CareApi {
   /** 일괄 승인(`SW-020`) */
   approveReports(reportIds: string[]): Promise<ReportBulkApprovalResponse>;
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
+  /** 보고서 반려(`SW-032`) */
+  rejectReport(reportId: string, reason: string): Promise<reports.ReportRejectionResponse>;
+  /** 보완 완료(`ST-071`). 보고서를 다시 만듭니다. */
+  regenerateReport(reportId: string): Promise<reports.ReportRegenerationResponse>;
   /** 보고서 승인(`SW-030`). 본문 없음. 409는 서버 문구가 담긴 `ApiError` */
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
   /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
@@ -235,6 +239,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     approveReports: (reportIds) => reports.approveReports(authed, reportIds),
     askReport: (body) => chat.askReport(authed, body),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
+    rejectReport: (reportId, reason) => reports.rejectReport(authed, reportId, reason),
+    regenerateReport: (reportId) => reports.regenerateReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
   };

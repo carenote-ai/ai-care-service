@@ -183,8 +183,9 @@ export function createReportMock(deps: ReportMockDeps) {
   function list(req: Request, url: URL): Response {
     const auth = deps.authenticate(req);
     if (auth instanceof Response) return auth;
-    if (auth.account.me.role !== "SOCIAL_WORKER") return deps.fail("AUTH_ROLE_FORBIDDEN");
     const params = url.searchParams;
+    const supplement = params.get("supplement") === "true";
+    if (auth.account.me.role !== "SOCIAL_WORKER" && !(supplement && auth.account.me.role === "CARE_WORKER")) return deps.fail("AUTH_ROLE_FORBIDDEN");
     const limitText = params.get("limit");
     const limit = limitText === null ? 20 : Number(limitText);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return deps.fail("VALIDATION_FAILED", { fields: [{ field: "limit", reason: "INVALID" }] });
@@ -202,14 +203,14 @@ export function createReportMock(deps: ReportMockDeps) {
     const recipientId = params.get("recipientId");
     const isTest = params.get("isTest");
     const ordered = [...reports.values()]
-      .filter((r) => (status ? status.includes(r.status) : r.status !== "GENERATING") && (!date || r.reportDate === date) && (!type || r.type === type) && (!recipientId || r.recipient.id === recipientId) && (isTest === null || String(r.isTest) === isTest))
+      .filter((r) => (supplement ? !!r.rejection : status ? status.includes(r.status) : r.status !== "GENERATING") && (!date || r.reportDate === date) && (!type || r.type === type) && (!recipientId || r.recipient.id === recipientId) && (isTest === null || String(r.isTest) === isTest))
       .map((r) => ({ r, key: keyOf(r) }))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const rest = after === null ? ordered : ordered.filter((e) => e.key > after);
     const page = rest.slice(0, limit);
     const nextCursor = rest.length > limit ? btoa(page[page.length - 1]!.key) : null;
     const generatingCount = [...reports.values()].filter((r) => r.status === "GENERATING").length;
-    return ok(page.map((e) => toItem(e.r)), { nextCursor, generatingCount });
+    return ok(page.map((e) => ({ ...toItem(e.r), ...(supplement && e.r.rejection ? { rejection: { rejectedAt: e.r.rejection.rejectedAt, missingItemCount: e.r.rejection.missingItemCount } } : {}) })), { nextCursor, generatingCount });
   }
 
   function detail(req: Request, id: string): Response {
@@ -265,6 +266,33 @@ export function createReportMock(deps: ReportMockDeps) {
       return { reportId, error: { code: result, message } };
     });
     return ok({ results });
+  }
+
+  /** 반려. 워커의 누락 항목 정리는 고정 값으로 바로 흉내 냅니다. */
+  async function reject(req: Request, id: string): Promise<Response> {
+    const target = forSocialWorker(req, id);
+    if (target instanceof Response) return target;
+    const { reason } = (await req.json()) as { reason?: string };
+    if (!reason?.trim()) return deps.fail("REJECTION_REASON_REQUIRED");
+    if (target.found.status !== "PENDING_REVIEW" || target.found.type !== "DAILY") return deps.fail("REPORT_STATUS_CONFLICT");
+    const rejectedAt = deps.now().toISOString();
+    reports.set(id, {
+      ...target.found,
+      status: "REJECTED",
+      version: target.found.version + 1,
+      rejection: { reason, rejectedAt, rejectedByName: "박○○", missingItemCount: 1, missingItems: [{ field: "endTime", description: "종료 시각을 적어 주세요." }] },
+    });
+    return ok({ id, status: "REJECTED", rejectedAt });
+  }
+
+  function regenerate(req: Request, id: string): Response {
+    const auth = deps.authenticate(req);
+    if (auth instanceof Response) return auth;
+    const found = reports.get(id);
+    if (!found) return deps.fail("RESOURCE_NOT_FOUND");
+    if (found.status !== "REJECTED") return deps.fail("REPORT_STATUS_CONFLICT");
+    reports.set(id, { ...found, status: "GENERATING", revision: found.revision + 1, version: found.version + 1, content: null });
+    return ok({ id, status: "GENERATING", revision: found.revision + 1 });
   }
 
   async function edit(req: Request, id: string): Promise<Response> {
@@ -334,7 +362,7 @@ export function createReportMock(deps: ReportMockDeps) {
     reports.set(reportId, { ...found, version: found.version + 1 });
   }
 
-  return { bumpVersion, rejectNextApproval, list, detail, approve, approveBulk, edit, listRevisions, preview, approvals, linkIncident };
+  return { reject, regenerate, bumpVersion, rejectNextApproval, list, detail, approve, approveBulk, edit, listRevisions, preview, approvals, linkIncident };
 }
 
 export type ReportMock = ReturnType<typeof createReportMock>;

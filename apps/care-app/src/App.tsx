@@ -23,6 +23,8 @@ import { ReportList } from "./pages/SW-020_ReportList/index.js";
 import { ReportReview } from "./pages/SW-030_ReportReview/index.js";
 import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
+import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
+import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
 import { ROUTES } from "./routes.js";
 
 /**
@@ -36,7 +38,6 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.guardianReports, screenId: "GD-030", title: "보고서", frame: "menu" },
   { path: "/gd/reports/:reportId", screenId: "GD-031", title: "보고서 보기", frame: "menu" },
   { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
-  { path: ROUTES.supplements, screenId: "ST-070", title: "보완 요청", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
 
@@ -80,6 +81,9 @@ export function App() {
             <Route path="/sw/reports/:reportId" element={<ReportReview />} />
             {/* ST-060 보고서 보기(읽기 전용). 같은 화면이 역할과 상태를 보고 읽기 전용으로 그립니다. */}
             <Route path="/reports/:reportId" element={<ReportReview />} />
+            {/* ST-070 보완 요청 목록·ST-071 상세(#156) */}
+            <Route path={ROUTES.supplements} element={<SupplementList />} />
+            <Route path="/supplements/:reportId" element={<SupplementDetail />} />
             {PLACEHOLDERS.map((p) => (
               <Route key={p.path} path={p.path} element={<ComingSoon screenId={p.screenId} title={p.title} frame={p.frame} />} />
             ))}

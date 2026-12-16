@@ -3,6 +3,10 @@ import {
   ReportBulkApprovalResponse as ReportBulkApprovalResponseSchema,
   ReportPreviewResponse as ReportPreviewResponseSchema,
   ReportRevisionsResponse as ReportRevisionsResponseSchema,
+  ReportRejectionResponse as ReportRejectionResponseSchema,
+  ReportRegenerationResponse as ReportRegenerationResponseSchema,
+  type ReportRejectionResponse,
+  type ReportRegenerationResponse,
   ReportDetail as ReportDetailSchema,
   ReportListItem as ReportListItemSchema,
   type ReportApprovalResponse,
@@ -17,7 +21,7 @@ import {
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
-export type { ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListItem, ReportPreviewResponse, ReportRevisionsResponse };
+export type { ReportRejectionResponse, ReportRegenerationResponse, ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListItem, ReportPreviewResponse, ReportRevisionsResponse };
 
 export interface ReportListPage {
   items: ReportListItem[];
@@ -34,6 +38,7 @@ export function reportListSearch(query: ReportListQueryInput): string {
   if (query.type) params.set("type", query.type);
   if (query.recipientId) params.set("recipientId", query.recipientId);
   if (query.isTest) params.set("isTest", query.isTest);
+  if (query.supplement) params.set("supplement", query.supplement);
   if (query.cursor) params.set("cursor", query.cursor);
   if (query.limit !== undefined) params.set("limit", String(query.limit));
   const text = params.toString();
@@ -91,4 +96,14 @@ export async function previewReport(http: Http, reportId: string, audience: Repo
 /** `POST /report-approvals`. 건별 결과가 옵니다. */
 export async function approveReports(http: Http, reportIds: string[]): Promise<ReportBulkApprovalResponse> {
   return parse(ReportBulkApprovalResponseSchema, await http.request<unknown>("POST", "/report-approvals", { body: { reportIds } }));
+}
+
+/** `POST /reports/{reportId}/rejection` */
+export async function rejectReport(http: Http, reportId: string, reason: string): Promise<ReportRejectionResponse> {
+  return parse(ReportRejectionResponseSchema, await http.request<unknown>("POST", `${path(reportId)}/rejection`, { body: { reason } }));
+}
+
+/** `POST /reports/{reportId}/regeneration` (본문 없음). 보완 완료입니다. */
+export async function regenerateReport(http: Http, reportId: string): Promise<ReportRegenerationResponse> {
+  return parse(ReportRegenerationResponseSchema, await http.request<unknown>("POST", `${path(reportId)}/regeneration`, { body: {} }));
 }

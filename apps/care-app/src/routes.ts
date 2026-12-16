@@ -29,6 +29,7 @@ export const ROUTES = {
   statistics: "/sw/statistics", // SW-040 (P1, 화면은 #190)
   notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
   supplements: "/supplements", // ST-070
+  supplement: (reportId: string) => `/supplements/${reportId}`, // ST-071
   extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리)
   extraction: (documentId: string) => `/cw/extractions/${documentId}`, // CW-031
 } as const;

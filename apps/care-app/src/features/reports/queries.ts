@@ -128,3 +128,45 @@ export function useApproveReport(reportId: string) {
     },
   });
 }
+
+/** 반려·보완 완료 뒤에는 보고서, 목록, 보완 요청, 홈 건수가 모두 바뀝니다. */
+function useInvalidateReport(reportId: string) {
+  const { me } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = me?.id ?? "";
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: reportListKey(accountId) }),
+      queryClient.invalidateQueries({ queryKey: reportKey(accountId, reportId) }),
+      queryClient.invalidateQueries({ queryKey: supplementKey(accountId) }),
+      queryClient.invalidateQueries({ queryKey: ["homeSummary"] }),
+    ]);
+}
+
+export const supplementKey = (accountId: string) => ["supplementList", accountId] as const;
+
+export function useRejectReport(reportId: string) {
+  const { api } = useServices();
+  const invalidate = useInvalidateReport(reportId);
+  return useMutation({ mutationFn: (reason: string) => api.rejectReport(reportId, reason), onSettled: invalidate });
+}
+
+export function useRegenerateReport(reportId: string) {
+  const { api } = useServices();
+  const invalidate = useInvalidateReport(reportId);
+  return useMutation({ mutationFn: () => api.regenerateReport(reportId), onSettled: invalidate });
+}
+
+/** `ST-070` 보완 요청 목록 */
+export function useSupplementList() {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useInfiniteQuery({
+    queryKey: supplementKey(accountId),
+    queryFn: ({ pageParam }) => api.listReports({ supplement: "true", limit: REPORT_LIST_PAGE_SIZE, ...(pageParam ? { cursor: pageParam } : {}) }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: accountId !== "",
+  });
+}
