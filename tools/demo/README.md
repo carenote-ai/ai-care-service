@@ -78,14 +78,10 @@ git pull
 pnpm install --frozen-lockfile
 ```
 
-Docker Desktop을 켜고 컨테이너를 띄운 뒤 DB를 만듭니다.
+Docker Desktop을 켠 뒤 컨테이너를 띄웁니다. DB 마이그레이션과 시드까지 이 명령이 이어서 합니다(`infra/local/.env`의 `SEED_*` 값이 먼저 채워져 있어야 합니다).
 
 ```bash
 pnpm local:up
-```
-
-```bash
-pnpm db:migrate && pnpm db:seed
 ```
 
 시드는 `TEST-A01`(관리자), `TEST-S01`(1차 담당자), `TEST-W01`(2차 담당자), `TEST-G01`(보호자) 계정과 가상 대상자·기기 3대를 넣습니다. 로컬 시드에만 가상대상자02~06과 시뮬레이터 기기 5대가 더 들어가고, 운영 시연 시드에는 없습니다. 비밀번호는 `.env`의 `SEED_*` 값입니다([시드 README](../../backend/api/src/seed/README.md)).
