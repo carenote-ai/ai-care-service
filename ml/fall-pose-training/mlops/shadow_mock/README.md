@@ -1,0 +1,35 @@
+# 섀도 판정 Job 연출 데이터 (로컬 전용)
+
+뷰 `ml_shadow_incidents`와 표 `shadow_predictions`(#203)가 생기기 전에 섀도 판정 Job(`mlops/shadow_predict.py`)을 시험하는 대역입니다.
+진짜와 칸이 같은 표를 `shadow_mock` 스키마에 만들고, 손으로 만든 자세로 사건 7건을 넣습니다. 실제 사건 좌표는 쓰지 않습니다.
+
+## 돌리기 (`ml/fall-pose-training`에서)
+
+```bash
+pip install -r requirements-job.txt pytest
+# 로컬 PostgreSQL (infra/local/compose.yaml 의 postgres 등). 운영 DB에 넣지 않습니다.
+export DB_URL=postgres://<사용자>@localhost:5432/<DB>
+
+python -m mlops.shadow_mock.make_mock     # shadow_mock 스키마를 새로 만들고 사건 7건을 넣음
+python -m mlops.shadow_predict --config ../../config/detection.yaml \
+  --schema shadow_mock --onnx <모델 파일> --model-version local
+SHADOW_TEST_DB_URL=$DB_URL python -m pytest tests -q
+```
+
+## 기대 결과
+
+- 고른 사건 6건(LYING_TO_FALL은 고르지 않음), 씀 4건, 건너뜀 2건(형식 버전 1, 사람 없음)
+- 두 번째 실행: 씀 0건. 건너뛴 2건은 행이 없어 다시 고릅니다
+- 진짜 모델 파일(`fall-filter` v1)로 돌리면 `fall_15fps`의 `fall_prob`가 `sit_15fps`보다 높아야 합니다. 합성 자세라 점수 크기 자체는 의미가 없습니다
+
+```sql
+SELECT i.incident_id, p.fall_prob, p.predicted_fall
+FROM shadow_mock.shadow_predictions p JOIN shadow_mock.ml_shadow_incidents i USING (incident_id)
+ORDER BY i.detected_at;
+```
+
+## 뷰가 생기면
+
+- `shadow_mock` 스키마와 이 폴더를 지우고, Job은 `--schema` 없이(기본 `public`) `ml_job` 계정으로 돌립니다
+- `shadow_predict.py`의 `CLIP_DETECTED_KEY`를 뷰의 "감지한 카메라" 칸 이름에 맞춥니다(#201·#203이 정함)
+- 감지 앱 버전 2 APK가 나간 뒤 실제 연출 사건(`is_test`)으로 다시 확인합니다
