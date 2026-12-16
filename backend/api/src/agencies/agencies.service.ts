@@ -1,5 +1,5 @@
-import type { AgencyListItem, AgencyOption, CursorQuery } from "@ai-care/contracts";
-import { decodeCursor, encodeCursor } from "@ai-care/shared";
+import type { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest, CursorQuery } from "@ai-care/contracts";
+import { appErrorOf, decodeCursor, encodeCursor } from "@ai-care/shared";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { z } from "zod";
 import * as repo from "./agencies.repository.js";
@@ -11,6 +11,8 @@ import * as repo from "./agencies.repository.js";
 const AgencyCursor = z.object({ name: z.string(), id: z.string() });
 
 export type AgencyView = "PUBLIC" | "ADMIN";
+
+const listItemOf = (row: repo.AgencyRow): AgencyListItem => ({ id: row.id, sido: row.sido, sigungu: row.sigungu, name: row.name, reportEmail: row.reportEmail, phone: row.phone });
 
 export async function listAgencies(
   db: DbExecutor,
@@ -24,7 +26,21 @@ export async function listAgencies(
   const nextCursor = rows.length > query.limit && last ? encodeCursor({ name: last.name, id: last.id }) : null;
   const items =
     view === "ADMIN"
-      ? page.map((row): AgencyListItem => ({ id: row.id, sido: row.sido, sigungu: row.sigungu, name: row.name, reportEmail: row.reportEmail, phone: row.phone }))
+      ? page.map(listItemOf)
       : page.map((row): AgencyOption => ({ id: row.id, name: row.name }));
   return { items, nextCursor };
+}
+
+/** `POST /agencies` (관리자, 이슈 #173). */
+export async function createAgency(db: DbExecutor, body: AgencyCreateRequest): Promise<AgencyListItem> {
+  return listItemOf(await repo.insertAgency(db, body));
+}
+
+/** `PATCH /agencies/{agencyId}` (관리자, 이슈 #173). 보낸 항목만 바꿉니다. */
+export async function updateAgency(db: DbExecutor, agencyId: string, body: AgencyUpdateRequest): Promise<AgencyListItem> {
+  const row = await repo.updateAgency(db, agencyId, body);
+  if (!row) {
+    throw appErrorOf("RESOURCE_NOT_FOUND");
+  }
+  return listItemOf(row);
 }
