@@ -21,7 +21,7 @@ const ADDRESS_PLAIN = "가상아파트 비밀동 999호";
 const PHONE_PLAIN = "010-9999-8888";
 const HEALTH_PLAIN = "가상 기저질환 메모";
 
-const { activityBatches, agencies, auditLogs, devices, guardians, incidents, notifications, outboxMessages, pushTokens, recipientAssignments, recipients, refreshTokens, users } = schema;
+const { activityBatches, agencies, auditLogs, deviceHeartbeats, devices, guardians, incidents, notifications, outboxMessages, pushTokens, recipientAssignments, recipients, refreshTokens, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 
@@ -396,6 +396,21 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
         buckets: Array.from({ length: 60 }, () => minute),
         cancelledFallCandidates: 0,
       });
+      // 9시대에만 30초마다 heartbeat가 있고, 그 앞뒤는 끊겼습니다.
+      await db.update(devices).set({ createdAt: new Date("2026-12-01T00:00:00+09:00") }).where(eq(devices.id, device!.id));
+      const nine = new Date("2026-12-10T09:00:00+09:00").getTime();
+      await db.insert(deviceHeartbeats).values(
+        Array.from({ length: 121 }, (_, i) => ({
+          deviceId: device!.id,
+          receivedAt: new Date(nine + i * 30_000),
+          batteryPct: 80,
+          isCharging: true,
+          actualFps: 10,
+          isCameraOk: true,
+          isWsConnected: true,
+          isTooDark: false,
+        })),
+      );
       const token = tokenOf(primary.id, "CARE_WORKER");
       const res = await req("GET", `/recipients/${id}/activity?date=2026-12-10`, token);
       expect(res.status, res.raw).toBe(200);

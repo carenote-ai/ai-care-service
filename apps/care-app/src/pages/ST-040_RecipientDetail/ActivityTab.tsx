@@ -21,7 +21,7 @@ export function ActivityTab({ recipientId }: { recipientId: string }) {
             label="시간대별 활동량"
             bars={activity.data.hourly.map((h) => ({ hour: h.hour, value: h.activityIndex, muted: h.isDisconnected }))}
           />
-          <p>회색 시간대는 기기가 끊겨 자료가 없는 시간입니다.</p>
+          <p>회색 시간대는 기기가 끊겨 있던 때가 있는 시간입니다.</p>
         </>
       )}
     </Card>

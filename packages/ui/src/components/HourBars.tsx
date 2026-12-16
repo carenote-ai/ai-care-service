@@ -20,7 +20,7 @@ export function HourBars({ label, bars }: HourBarsProps) {
         {bars.map(({ hour, value, muted }) => (
           <li key={hour} className={muted ? "muted" : undefined} data-muted={muted || undefined}>
             <span className="cn-hourbars-bar" style={{ height: `${Math.round((value ?? 0) * 100)}%` }} />
-            <span className="sr-only">{`${hour}시 ${muted ? "기기 끊김" : value === null ? "자료 없음" : `활동량 ${Math.round(value * 100)}%`}`}</span>
+            <span className="sr-only">{`${hour}시 ${value === null ? (muted ? "기기 끊김" : "자료 없음") : `활동량 ${Math.round(value * 100)}%${muted ? ", 기기 끊김 있음" : ""}`}`}</span>
           </li>
         ))}
       </ol>
