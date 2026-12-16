@@ -130,7 +130,7 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
     // 토큰이 없는 보호자에게는 `PUSH_SEND`를 만들지 않으므로(F-NTF-02, #562) 보호자 발송을 보는 이 시험에서는 토큰을 등록해 둡니다.
     await createPushToken(env.db, guardian.id);
     const traceId = `trace-${randomUUID()}`;
-    const displayNo = `FALL-20261207-${randomUUID().slice(0, 4)}`;
+    const displayNo = `FALL-20261207-${randomUUID().slice(0, 8)}`;
     const detectedAt = new Date(Date.now() - 180_000);
     const [incident] = await env.db
       .insert(incidents)
