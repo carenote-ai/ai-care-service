@@ -36,7 +36,7 @@ private class ManualScheduler : EventScheduler {
     override fun shutdown() = Unit
 }
 
-private fun body() = List(JOINTS) { Landmark(0.5f, 0.5f, 0.9f) }
+private fun body() = List(JOINTS) { Landmark(0.5f, 0.5f, 0f, 0.9f) }
 
 class IncidentModeTest {
     private val changes = mutableListOf<String?>()

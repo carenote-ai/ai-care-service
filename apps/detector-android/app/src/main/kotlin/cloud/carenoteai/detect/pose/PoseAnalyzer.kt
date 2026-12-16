@@ -38,7 +38,7 @@ class PoseAnalyzer(
                 warnIfVisibilityMissing(person.isNotEmpty() && person.any { !it.visibility().isPresent })
                 onPose(
                     PoseFrame(
-                        landmarks = person.map { Landmark(it.x(), it.y(), it.visibility().orElse(0f)) },
+                        landmarks = person.map { it.toLandmark() },
                         imageWidth = input.width,
                         imageHeight = input.height,
                         timestampMs = result.timestampMs(),

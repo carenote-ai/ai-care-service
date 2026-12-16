@@ -18,7 +18,7 @@ fun memorySealer(): AesGcmSealer {
 fun sampleFall(): FallDetection {
     val frames = (0 until 151).map { i ->
         val posture = if (i < 120) Posture.STANDING else Posture.LYING
-        SkeletonFrame(atMs = 1_000_000L + i * 66L, posture = posture, landmarks = List(33) { Landmark(0.5f, 0.5f, 0.9f) })
+        SkeletonFrame(atMs = 1_000_000L + i * 66L, posture = posture, landmarks = List(33) { Landmark(0.5f, 0.5f, -1.25f, 0.9f) })
     }
     return FallDetection(
         candidateAtMs = 1_008_000L,
