@@ -21,7 +21,7 @@ const ADDRESS_PLAIN = "가상아파트 비밀동 999호";
 const PHONE_PLAIN = "010-9999-8888";
 const HEALTH_PLAIN = "가상 기저질환 메모";
 
-const { agencies, auditLogs, devices, incidents, notifications, outboxMessages, pushTokens, recipientAssignments, recipients, refreshTokens, users } = schema;
+const { activityBatches, agencies, auditLogs, devices, guardians, incidents, notifications, outboxMessages, pushTokens, recipientAssignments, recipients, refreshTokens, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 
@@ -360,6 +360,59 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       for (const plain of [ADDRESS_PLAIN, HEALTH_PLAIN, "가상보호자"]) expect(res.raw).not.toContain(plain);
     });
 
+    it("담당자 상세는 허용 목록 필드만 준다(생년월일·수급여부 없음, #120)", async () => {
+      const { id, primary } = await assignedRecipient();
+      const res = await req("GET", `/recipients/${id}`, tokenOf(primary.id, "CARE_WORKER"));
+      expect(res.status, res.raw).toBe(200);
+      expect(Object.keys(res.body.data).sort()).toEqual(
+        ["age", "assignees", "careGroup", "gender", "id", "level", "name", "phone", "recipientCode", "status"].sort(),
+      );
+      expect(res.body.data.assignees).toHaveLength(3);
+    });
+
+    it("연결된 보호자 상세는 담당자와 다른 허용 목록만 주고, 연결이 없으면 403이다(#120)", async () => {
+      const { id } = await assignedRecipient();
+      await db.update(recipients).set({ status: "ACTIVE" }).where(eq(recipients.id, id));
+      const guardian = await makeUser("GUARDIAN", { agencyId: null });
+      const token = tokenOf(guardian.id, "GUARDIAN");
+      expect((await req("GET", `/recipients/${id}`, token)).status).toBe(403);
+      await db.insert(guardians).values({ recipientId: id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+      const res = await req("GET", `/recipients/${id}`, token);
+      expect(res.status, res.raw).toBe(200);
+      expect(Object.keys(res.body.data).sort()).toEqual(
+        ["activeIncident", "agency", "condition", "id", "lastReportDeliveredAt", "name", "phone"].sort(),
+      );
+      expect((await req("GET", `/recipients/${id}/activity`, token)).status).toBe(403);
+    });
+
+    it("활동 요약은 배정된 담당자에게 날짜별 자세 시간·카메라별 시간·시간대 값을 준다(#120)", async () => {
+      const { id, primary } = await assignedRecipient();
+      const [device] = await onlineDevice(id);
+      const minute = { standingSec: 60, sittingSec: 0, lyingSec: 0, absentSec: 0, activityIndex: 0.5 };
+      await db.insert(activityBatches).values({
+        deviceId: device!.id,
+        recipientId: id,
+        hourStart: new Date("2026-12-10T09:00:00+09:00"),
+        buckets: Array.from({ length: 60 }, () => minute),
+        cancelledFallCandidates: 0,
+      });
+      const token = tokenOf(primary.id, "CARE_WORKER");
+      const res = await req("GET", `/recipients/${id}/activity?date=2026-12-10`, token);
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data.postureMinutes).toEqual({ standing: 60, sitting: 0, lying: 0, absent: 0 });
+      expect(res.body.data.cameras).toEqual([{ deviceId: device!.id, location: "BEDROOM", label: "안방", activeMinutes: 60 }]);
+      expect(res.body.data.hourly[9]).toEqual({ hour: 9, activityIndex: 0.5, isDisconnected: false });
+      expect(res.body.data.hourly[10]).toEqual({ hour: 10, activityIndex: null, isDisconnected: true });
+
+      const other = await req("GET", `/recipients/${id}/activity?date=2026-12-09`, token);
+      expect(other.body.data.postureMinutes.standing).toBe(0);
+      expect((await req("GET", `/recipients/${id}/activity?date=2026-13-01`, token)).status).toBe(400);
+      const outsider = await makeUser("CARE_WORKER");
+      const denied = await req("GET", `/recipients/${id}/activity`, tokenOf(outsider.id, "CARE_WORKER"));
+      expect(denied.status).toBe(403);
+      expect(denied.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    });
+
     it("배정되지 않은 담당자의 상세·배정 조회는 403 RECIPIENT_NOT_ASSIGNED다", async () => {
       const { id } = await assignedRecipient();
       const outsider = await makeUser("SOCIAL_WORKER");
@@ -391,7 +444,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect((await req("GET", `/recipients/not-a-uuid`, adminToken)).status).toBe(400);
     });
 
-    it("로그인하지 않으면 401이고 보호자는 열 수 없다(403)", async () => {
+    it("로그인하지 않으면 401이고 연결 없는 보호자는 열 수 없다(403)", async () => {
       const id = await createRecipient();
       expect((await req("GET", "/recipients", null)).status).toBe(401);
       const guardian = await makeUser("GUARDIAN", { agencyId: null });

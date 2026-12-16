@@ -28,7 +28,7 @@ import {
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { confirmIncidentState } from "@ai-care/shared/escalation";
 import { CLIP_CLOSED_INCIDENT_STATUSES, clipExpiresAt } from "@ai-care/shared/jobs";
-import { recordIncidentEvent } from "@ai-care/shared/incident";
+import { kstAge, recordIncidentEvent } from "@ai-care/shared/incident";
 import { createOutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -208,15 +208,6 @@ function lyingOf(raw: unknown): IncidentDetail["lying"] {
   return { rule: rule.data, since: new Date(since.data).toISOString() };
 }
 
-/** 한국 시간 기준 만 나이. 생년월일은 날짜만 있어 시각대를 맞춰 셉니다. */
-function ageOf(birthDate: string, now: Date): number {
-  const kstNow = new Date(now.getTime() + 9 * 60 * MS_PER_MIN);
-  const [year = 0, month = 1, day = 1] = birthDate.split("-").map(Number);
-  let age = kstNow.getUTCFullYear() - year;
-  if (kstNow.getUTCMonth() + 1 < month || (kstNow.getUTCMonth() + 1 === month && kstNow.getUTCDate() < day)) age -= 1;
-  return Math.max(0, age);
-}
-
 export function createIncidentsService(deps: IncidentsDeps) {
   const { db, config, cipher, logger } = deps;
   const accessConfig = accessConfigOf(config);
@@ -374,7 +365,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const baseRecipient = {
         id: recipient.id,
         name: recipient.name,
-        age: ageOf(recipient.birthDate, now),
+        age: kstAge(recipient.birthDate, now),
         gender: recipient.gender,
         addressRegion: recipient.addressRegion,
       };
