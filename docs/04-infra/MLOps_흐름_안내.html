@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>낙상 모델 MLOps 흐름 안내</title>
+<style>
+/* 팀원 공유용 설명서. 인프라·ML 비담당 동료가 읽고 흐름을 이해하는 것이 목적 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1416);--ink:light-dark(#14202a,#e5ecef);--soft:light-dark(#53636e,#a6b4bc);--rule:light-dark(#d9e2e7,#27343b);--tint:light-dark(#f2f7fa,#162127);--navy:#123a55;--sky:light-dark(#e3f0f8,#1a3343);--teal:light-dark(#0f7a6c,#4fd1bd);--amber:light-dark(#9a5b00,#f2b45a);--amberBg:light-dark(#fff4e0,#33260f);--red:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif}
+h1,h2,h3{line-height:1.25;letter-spacing:-.01em}
+h1{font-size:clamp(28px,4.5vw,42px);margin:0 0 12px}
+h2{font-size:clamp(22px,3vw,28px);margin:0 0 14px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.band{padding:clamp(28px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+.hero{background:var(--navy);color:#eef5fa}
+.hero p{color:#cfe0ec}
+.hero .lead{color:#fff;font-size:18px;font-weight:600}
+.alt{background:var(--tint)}
+nav{display:flex;gap:8px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--bg);z-index:2}
+nav a{flex:none;color:var(--soft);text-decoration:none;font-size:14px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px}
+nav a:hover{color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:15px}
+th,td{border-bottom:1px solid var(--rule);padding:9px 10px;text-align:left;vertical-align:top}
+th{background:var(--tint);font-weight:600}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--tint);padding:1px 5px;border-radius:4px}
+.loop{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:22px;counter-reset:s}
+.loop div{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:12px;font-size:14px;color:#eef5fa}
+.loop b{display:block;font-size:15px;margin-bottom:4px}
+.loop div::before{counter-increment:s;content:counter(s);display:inline-block;width:22px;height:22px;border-radius:50%;background:#fff;color:var(--navy);font-weight:700;text-align:center;line-height:22px;font-size:13px;margin-bottom:6px}
+.hero code{background:rgba(255,255,255,.18);color:#fff}
+.back{margin-top:10px;font-size:14px;color:#cfe0ec}
+.steps{display:grid;gap:14px}
+.step{border:1px solid var(--rule);border-left:5px solid var(--teal);border-radius:10px;padding:16px 18px;background:var(--bg)}
+.step .who{display:inline-block;font-size:13px;color:var(--teal);font-weight:600;margin-bottom:4px}
+.step ul{margin:6px 0 0;padding-left:20px}
+.step.later{border-left-color:var(--amber)}
+.step.later .who{color:var(--amber)}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;margin-left:6px;vertical-align:2px}
+.done{background:light-dark(#dff3e8,#173a2a);color:light-dark(#17623a,#7fe0a8)}
+.doing{background:var(--sky);color:light-dark(#0f4c75,#8cc8ee)}
+.todo{background:var(--tint);color:var(--soft);border:1px solid var(--rule)}
+.wait{background:var(--amberBg);color:var(--amber)}
+.note{background:var(--amberBg);border-radius:10px;padding:14px 16px;margin:14px 0}
+.note b{color:var(--amber)}
+.rule{color:var(--red);font-weight:600}
+.story{border-left:3px solid var(--rule);padding-left:14px;color:var(--soft)}
+footer{color:var(--soft);font-size:13px}
+</style>
+</head>
+<body>
+
+<section class="band hero">
+<div class="wrap">
+<p style="margin-bottom:6px;font-size:14px">ai-care 인프라 · 12/16 · 팀 공유용</p>
+<h1>낙상 모델 MLOps 흐름 안내</h1>
+<p class="lead">감지 앱에 내려가 있는 낙상 모델을 MLflow에 등록하고, 서버의 k8s Job이 사건 좌표로 모델을 돌려 담당자가 입력한 조치 결과와 비교합니다. 라벨이 충분히 쌓이면 다시 학습하고, 기준을 통과한 모델만 감지 앱에 내려보냅니다.</p>
+<p>모델은 <b>경보를 바꾸지 않습니다.</b> 경보와 119는 지금처럼 규칙 판정으로 움직이고, 모델 점수는 평가와 학습에만 씁니다.</p>
+<p>감지 앱은 지금 모델 파일을 <b>받아 보관만</b> 하고 실행하지 않습니다. 기기에서 모델을 돌려 점수를 보내는 일(#596)은 열려 있는 별도 작업이고, 아래 흐름은 그것을 기다리지 않습니다.</p>
+
+<div class="loop" aria-label="전체 흐름">
+  <div><b>등록</b>지금 모델을 MLflow v1로 등록, <code>@champion</code> 지정</div>
+  <div><b>라벨</b>담당자가 경보를 처리하며 실제 낙상·오탐을 입력</div>
+  <div><b>서버 판정</b>k8s Job이 사건의 직전 10초 좌표로 모델 점수 계산</div>
+  <div><b>평가</b>점수와 라벨을 비교해 실제 성능을 MLflow에 기록</div>
+  <div><b>재학습</b>라벨이 기준만큼 쌓이면 새 모델 학습</div>
+  <div><b>게이트</b>낙상을 더 놓치지 않을 때만 통과</div>
+  <div><b>배포</b>새 모델을 비공개 S3에 올리고 감지 설정의 해시 변경</div>
+</div>
+<p class="back">↺ 새 사건과 라벨이 쌓이면 2번부터 반복합니다.</p>
+</div>
+</section>
+
+<nav>
+<a href="#now">지금 있는 것</a>
+<a href="#scenario">단계별 시나리오</a>
+<a href="#gate">게이트 기준</a>
+<a href="#rules">지키는 것</a>
+<a href="#plan">진행 순서</a>
+<a href="#ask">확인할 것</a>
+<a href="#terms">용어</a>
+</nav>
+
+<section class="band" id="now">
+<div class="wrap">
+<h2>지금 있는 것</h2>
+<table>
+<tr><th>항목</th><th>상태</th></tr>
+<tr><td>낙상 모델</td><td><code>ml/fall-pose-training</code>에서 AI Hub 71641 영상의 MediaPipe 33관절 좌표로 학습한 <code>depthwise_mstcn</code>(15fps, 45프레임 창). FP32 ONNX 약 370KB</td></tr>
+<tr><td>감지 앱 적용</td><td>감지 앱은 감지 설정의 해시가 바뀌면 비공개 S3에서 모델을 받아 해시를 확인한 뒤 보관합니다(#634). <b>아직 실행하지 않습니다.</b> 낙상 판정은 규칙(<code>FallJudge</code>)만 씁니다. 기기에서 섀도로 실행해 점수를 보내는 일은 #596(진행 전)입니다. 모델 버전은 파일 SHA-256 앞 12자(지금 <code>0b4475dfc484</code>)입니다</td></tr>
+<tr><td>모델 교체 방법</td><td>새 파일을 <code>models/fall-shadow/&lt;sha256&gt;.onnx</code>에 올리고, <code>config/</code> 감지 설정의 해시를 바꾸는 PR을 병합합니다. 앱을 다시 빌드할 필요가 없습니다</td></tr>
+<tr><td>사건 좌표</td><td>경보마다 직전 10초 좌표가 <code>incident_clips</code>에 저장됩니다(<code>fps</code>, <code>frames</code>, <code>landmark_model</code>=<code>mediapipe-pose-33</code>). 서버 판정은 이 좌표를 씁니다</td></tr>
+<tr><td>라벨</td><td>담당자가 경보를 닫을 때 입력하는 결과(<code>REAL_FALL</code>·<code>FALSE_ALARM</code>)와 오탐 사유. 학습용 뷰 <code>ml_training_incidents</code>로만 읽습니다(#201)</td></tr>
+<tr><td>MLflow</td><td>서버를 올리는 중입니다. DB(<code>mlflow</code>)와 권한은 12/16에 준비됐습니다</td></tr>
+</table>
+<p>학습용 데이터는 영상이 아니라 <b>좌표</b>입니다. 사건 1건에 약 100KB이고, DB에만 있으며 노트북으로 내려받지 않습니다.</p>
+</div>
+</section>
+
+<section class="band alt" id="scenario">
+<div class="wrap">
+<h2>단계별 시나리오</h2>
+<p class="story">예시: 대상자가 침대에서 바닥에 앉는 동작을 하자 규칙 판정이 낙상 경보를 냈습니다. 이 사건의 직전 10초 좌표가 서버에 저장됐습니다. 담당자는 현장을 확인하고 "오탐(앉은 동작)"으로 경보를 닫았습니다. 그날 밤 평가 Job이 같은 좌표로 모델을 돌렸더니 낙상 확률이 0.31이었습니다. 아래는 이런 사건이 쌓이면서 일어나는 일입니다.</p>
+
+<div class="steps">
+<div class="step">
+<span class="who">1. 등록 · 인프라(1회)</span>
+<h3>지금 모델을 MLflow v1으로 등록 <span class="tag doing">준비 중</span></h3>
+<ul>
+<li>ONNX 파일, 학습 데이터 설명(AI Hub 71641, 15fps), 기존 평가 지표(검증셋 F1 약 0.98)를 함께 남깁니다.</li>
+<li><code>fall-filter</code> 모델의 <code>@champion</code>(현재 쓰는 버전 표시)을 v1에 붙입니다.</li>
+<li>결과: "지금 기기에 있는 모델이 무엇이고, 어떤 근거로 쓰고 있는가"가 한 곳에 남습니다.</li>
+</ul>
+</div>
+
+<div class="step">
+<span class="who">2. 라벨 · 담당자(평소 업무)</span>
+<h3>경보를 처리하며 결과 입력</h3>
+<ul>
+<li>담당자는 평소처럼 경보를 확인하고 결과를 입력합니다. 이 입력이 정답(라벨)이 됩니다.</li>
+<li>담당자 화면에는 모델 점수를 보여 주지 않습니다. 보이면 판단이 모델 쪽으로 기울어 라벨이 오염되기 때문입니다.</li>
+</ul>
+</div>
+
+<div class="step">
+<span class="who">3. 서버 판정 · 인프라 k8s Job(정기)</span>
+<h3>사건 좌표로 모델 점수 계산</h3>
+<ul>
+<li>k8s Job이 새로 닫힌 사건의 직전 10초 좌표를 15fps로 맞추고, <code>ml/fall-pose-training</code>과 같은 전처리를 거쳐 <code>@champion</code> 모델(ONNX)로 점수를 냅니다.</li>
+<li>기기 점수를 기다리지 않아도 되고, 기존 모델과 새 후보 모델을 <b>같은 사건 묶음</b>으로 판정할 수 있습니다. 게이트(6번)가 이 비교를 씁니다.</li>
+<li>점수는 경보 여부나 119 신고에 영향을 주지 않습니다.</li>
+</ul>
+</div>
+
+<div class="step">
+<span class="who">4. 평가 · 같은 k8s Job</span>
+<h3>점수와 라벨을 비교해 실제 성능 기록</h3>
+<ul>
+<li>기준값 0.5 이상을 낙상으로 보고 라벨과 비교합니다.</li>
+<li>실제 낙상을 맞힌 비율(재현율), 낙상이라고 한 것 중 실제 낙상 비율(정밀도), <b>실제 낙상을 오탐으로 본 비율(위험한 놓침)</b>을 MLflow의 <code>@champion</code> 버전에 기록합니다.</li>
+<li>첫 실행은 "AI Hub 연출 영상 기준 성능이 현장에서도 나오는가"를 처음 확인하는 자리입니다. 이후에는 성능이 떨어지는지(카메라 위치, 대상자 변화 등) 계속 지켜봅니다.</li>
+<li>한계: 규칙이 경보를 낸 사건만 좌표가 남습니다. 그래서 "오탐을 얼마나 걸러 내는가"는 잴 수 있지만, 규칙이 놓친 낙상은 데이터에 없습니다.</li>
+<li>결과는 운영용 Grafana 대시보드에서 봅니다.</li>
+</ul>
+</div>
+
+<div class="step later">
+<span class="who">5. 재학습 · 인프라 k8s Job(조건부)</span>
+<h3>라벨이 충분하면 새 모델 학습 <span class="tag todo">라벨이 쌓인 뒤</span></h3>
+<ul>
+<li>매시 점검합니다. 마지막 학습 뒤 7일이 지났고, 라벨이 200건 이상이며, 실제 낙상·오탐이 각각 20건 이상일 때만 학습합니다. 조건이 안 되면 이유만 기록하고 끝냅니다.</li>
+<li>v1을 출발점으로 실제 라벨을 더해 이어서 학습합니다.</li>
+<li>모든 학습 기록(데이터 범위, 설정, 지표, 모델 파일)이 MLflow에 남습니다.</li>
+</ul>
+</div>
+
+<div class="step later">
+<span class="who">6. 게이트 · 자동 검사</span>
+<h3>더 나쁘지 않을 때만 통과 <span class="tag todo">라벨이 쌓인 뒤</span></h3>
+<ul>
+<li>새 모델과 <code>@champion</code>을 같은 시험 데이터로 비교합니다.</li>
+<li>통과하면 <code>@champion</code>을 새 버전으로 옮깁니다. 떨어지면 기록만 남기고 기기 모델은 그대로 둡니다.</li>
+</ul>
+</div>
+
+<div class="step later">
+<span class="who">7. 배포 · 인프라 스크립트 + 사람 병합</span>
+<h3>감지 앱에 새 모델 내려보내기</h3>
+<ul>
+<li><code>@champion</code>이 바뀌면 그 ONNX를 비공개 S3 <code>models/fall-shadow/&lt;sha256&gt;.onnx</code>에 올리고, <code>config/</code> 감지 설정의 해시를 바꾸는 PR을 만듭니다.</li>
+<li>사람이 PR을 병합하면 감지 앱이 바뀐 해시를 보고 API에서 5분짜리 링크를 받아 새 모델을 내려받습니다. 해시가 맞을 때만 교체합니다. 기기에서 실행하는 것은 #596이 끝난 뒤입니다.</li>
+<li>되돌릴 때는 해시를 이전 값으로 돌리는 PR 하나면 됩니다.</li>
+<li>이후 평가 Job은 새 <code>@champion</code>으로 3번부터 다시 돕니다.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="gate">
+<div class="wrap">
+<h2>게이트 기준</h2>
+<p>낙상은 놓치면 안 되므로, 오탐을 줄이는 것보다 <b>놓침이 늘지 않는 것</b>을 먼저 봅니다. 값은 <code>config/detection.yaml</code>의 <code>ai.*</code> 설정이고 #202에서 정했습니다.</p>
+<table>
+<tr><th>설정</th><th>기본값</th><th>시연 프로필</th><th>뜻</th></tr>
+<tr><td><code>ai.retrain_interval_day</code></td><td>7</td><td>-</td><td>마지막 학습 뒤 며칠이 지나야 다시 학습하는가</td></tr>
+<tr><td><code>ai.min_train_samples</code></td><td>200</td><td>20</td><td>학습에 필요한 라벨 수</td></tr>
+<tr><td><code>ai.min_samples_per_label</code></td><td>20</td><td>5</td><td>실제 낙상·오탐 각각 필요한 수</td></tr>
+<tr><td><code>ai.min_eval_per_label</code></td><td>10</td><td>-</td><td>시험 데이터에 필요한 라벨별 수</td></tr>
+<tr><td><code>ai.max_dangerous_miss_rate</code></td><td>0.05</td><td>-</td><td>실제 낙상을 오탐으로 본 비율의 상한</td></tr>
+<tr><td><code>ai.false_alarm_threshold</code></td><td>0.5</td><td>-</td><td>점수를 낙상·오탐으로 나누는 기준값</td></tr>
+</table>
+<div class="note"><b>현실적인 한계:</b> 12/28 발표까지 실제 낙상 라벨은 거의 쌓이지 않습니다. 시연에서는 연출 사건(<code>is_test</code>)으로 시연 프로필 기준을 채워 루프를 한 바퀴 돌려 보입니다. 연출 데이터는 실제 운영 데이터와 섞지 않습니다.</div>
+</div>
+</section>
+
+<section class="band alt" id="rules">
+<div class="wrap">
+<h2>지키는 것</h2>
+<ul>
+<li class="rule">모델은 경보를 지우거나 늦추지 않습니다. 경보와 119는 규칙 판정만 따릅니다.</li>
+<li class="rule">모델 점수를 담당자 화면에 보여 주지 않습니다.</li>
+<li>학습·평가 Job은 학습용 뷰만 읽습니다. 뷰에는 사건 좌표와 라벨만 담고, 원본 표(<code>incidents</code>, <code>incident_clips</code>)와 담당자 ID는 직접 읽지 못합니다.</li>
+<li>좌표 데이터를 노트북이나 외부로 내려받지 않습니다. 학습은 클러스터 안에서만 합니다.</li>
+<li>모델 파일은 공개 주소에 두지 않습니다. AI Hub 이용 조건 확인 전이기 때문입니다. 등록된 감지 기기만 토큰 인증으로 받습니다.</li>
+<li>MLflow는 외부에 열지 않습니다. 화면은 <code>kubectl port-forward</code>로만 봅니다.</li>
+</ul>
+</div>
+</section>
+
+<section class="band" id="plan">
+<div class="wrap">
+<h2>진행 순서</h2>
+<table>
+<tr><th>순서</th><th>할 일</th><th>담당</th><th>상태</th></tr>
+<tr><td>1</td><td>MLflow 권한·DB 비밀·이미지 저장소(persistent), Pod 권한 연결, DB <code>mlflow</code> 생성</td><td>인프라</td><td><span class="tag done">완료 12/16</span></td></tr>
+<tr><td>2</td><td>MLflow 서버 이미지와 클러스터 배포(<code>ml</code> 네임스페이스)</td><td>인프라</td><td><span class="tag doing">다음</span></td></tr>
+<tr><td>3</td><td>지금 모델을 v1으로 등록</td><td>인프라</td><td><span class="tag todo">예정</span></td></tr>
+<tr><td>4</td><td>서버 판정·평가 Job + Grafana 패널</td><td>인프라</td><td><span class="tag todo">예정</span></td></tr>
+<tr><td>5</td><td>배포 연결(S3 업로드 + 해시 PR)</td><td>인프라</td><td><span class="tag todo">예정</span></td></tr>
+<tr><td>6</td><td>학습용 뷰(좌표+라벨)·권한 마이그레이션</td><td>풀스택(#201·#203)</td><td><span class="tag wait">대기</span></td></tr>
+<tr><td>7</td><td>재학습 + 게이트 Job</td><td>인프라(풀스택 #202 요구 반영)</td><td><span class="tag todo">라벨이 쌓인 뒤</span></td></tr>
+</table>
+</div>
+</section>
+
+<section class="band alt" id="ask">
+<div class="wrap">
+<h2>팀에 확인할 것</h2>
+<table>
+<tr><th>질문</th><th>누구에게</th><th>왜</th></tr>
+<tr><td>학습용 뷰에 사건 좌표(<code>incident_clips</code>의 <code>fps</code>·<code>frames</code>)를 넣어 줄 수 있나요?</td><td>풀스택(#201)</td><td>평가 Job이 서버에서 모델을 돌리려면 좌표와 라벨이 함께 필요합니다</td></tr>
+<tr><td>직전 10초 좌표 안에 넘어지는 동작이 들어 있나요? (확정은 무동작 확인 뒤에 됩니다)</td><td>감지 앱</td><td>모델의 45프레임(3초) 창이 낙상 순간을 봐야 점수가 의미 있습니다</td></tr>
+<tr><td>#596(기기 섀도 실행)의 우선순위를 낮춰도 되나요?</td><td>감지 앱</td><td>평가는 서버에서 하므로, #596은 기기 결과가 서버 결과와 같은지 확인하는 용도가 됩니다</td></tr>
+<tr><td>재학습에 <code>ml/fall-pose-training</code>의 특징 추출·모델 코드를 함께 쓸 수 있나요? 위치와 버전 규칙은?</td><td>학습 코드 담당</td><td>기기 모델과 같은 전처리를 써야 결과가 같습니다. 코드를 복사하지 않고 함께 쓰는 방법이 필요합니다</td></tr>
+</table>
+</div>
+</section>
+
+<section class="band" id="terms">
+<div class="wrap">
+<h2>용어</h2>
+<table>
+<tr><th>용어</th><th>뜻</th></tr>
+<tr><td>MLOps</td><td>모델을 한 번 만들고 끝내지 않고, 데이터 수집 → 학습 → 평가 → 배포 → 감시를 반복할 수 있게 자동화하는 운영 방식</td></tr>
+<tr><td>MLflow</td><td>학습 기록(설정·지표·파일)과 모델 버전을 저장하는 오픈소스 서버. 우리는 클러스터에 1개 띄우고, 기록은 RDS, 파일은 S3에 둡니다</td></tr>
+<tr><td>모델 레지스트리</td><td>MLflow 안의 모델 버전 목록. v1, v2…처럼 번호가 붙습니다</td></tr>
+<tr><td><code>@champion</code></td><td>레지스트리에서 "지금 쓰는 버전"에 붙이는 이름표. 배포는 항상 이 이름표가 붙은 버전을 씁니다</td></tr>
+<tr><td>섀도 판정</td><td>실제 결정에는 쓰지 않고 결과만 기록하는 판정. 이 흐름에서는 서버 k8s Job이 저장된 좌표로 합니다. 기기에서 하는 것은 #596입니다</td></tr>
+<tr><td>라벨</td><td>정답. 여기서는 담당자가 입력한 실제 낙상·오탐 결과</td></tr>
+<tr><td>게이트</td><td>새 모델을 배포해도 되는지 자동으로 검사하는 기준</td></tr>
+<tr><td>재현율 / 정밀도</td><td>재현율: 실제 낙상 중 모델이 낙상이라고 한 비율. 정밀도: 모델이 낙상이라고 한 것 중 실제 낙상 비율</td></tr>
+<tr><td>드리프트</td><td>현장 데이터가 학습 때와 달라져 모델 성능이 떨어지는 현상</td></tr>
+</table>
+<footer>
+<p>근거 문서: <code>infra/SPEC-ml-filter.md</code>, 이슈 #201·#202·#203·#634·#651, <code>ml/fall-pose-training/README.md</code>. 숫자와 기준은 12/16 기준이며 바뀌면 이 문서를 함께 고칩니다.</p>
+</footer>
+</div>
+</section>
+
+</body>
+</html>
