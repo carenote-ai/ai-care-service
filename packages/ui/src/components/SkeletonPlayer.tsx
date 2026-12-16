@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "./Button.js";
 import { Tabs } from "./Tabs.js";
+import { figureOf, limbPath, pathOf, smoothFrames, type Point, type SmoothedFrame } from "./skeleton-pose.js";
 
 /** 관절 하나 `[x, y, 신뢰도]`. 좌표는 카메라 화면 기준 0~1. */
 export type SkeletonJoint = readonly [number, number, number];
@@ -26,41 +27,54 @@ export type SkeletonPlayerProps = {
   clips: ReadonlyArray<SkeletonPlayerClip>;
 };
 
-/** MediaPipe Pose의 관절 연결. 감지 폰 화면(`SkeletonOverlayView`)이 쓰는 `POSE_LANDMARKS`와 같은 선입니다. */
-const CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
-  [0, 1], [1, 2], [2, 3], [3, 7], [0, 4], [4, 5], [5, 6], [6, 8], [9, 10],
-  [11, 12], [11, 13], [13, 15], [15, 17], [15, 19], [15, 21], [17, 19],
-  [12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20],
-  [11, 23], [12, 24], [23, 24],
-  [23, 25], [24, 26], [25, 27], [26, 28], [27, 29], [28, 30], [29, 31], [30, 32], [27, 31], [28, 32],
-];
-
 // 좌표에 화면 비율이 없어 세로로 세운 4:3 카메라(3:4)로 그립니다.
 const VIEW_WIDTH = 75;
 const VIEW_HEIGHT = 100;
+const SCALE: Point = [VIEW_WIDTH, VIEW_HEIGHT];
 
 const frameMs = (clip: SkeletonPlayerClip) => 1000 / clip.fps;
 
-function Stage({ clip, positionMs }: { clip: SkeletonPlayerClip; positionMs: number }) {
-  let frame = clip.frames[0];
-  for (const next of clip.frames) {
+/**
+ * 한 프레임의 사람 모양: 옅은 사람 모양 그림자 + 옅은 뼈대 선과 관절 점(시안 `apps/care-app/design/mock-incident.js`의 `Figure`).
+ * 그림자는 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙이고 흐림 + 경계 세우기 필터로 이음매를 녹여 한 덩어리로 보이게 합니다.
+ */
+function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<SmoothedFrame>; positionMs: number }) {
+  const filterId = `cn-skeleton-melt-${useId().replace(/:/g, "")}`;
+  let frame = frames[0];
+  for (const next of frames) {
     if (next.t > positionMs) break;
     frame = next;
   }
-  const x = (joint: SkeletonJoint) => joint[0] * VIEW_WIDTH;
-  const y = (joint: SkeletonJoint) => joint[1] * VIEW_HEIGHT;
+  const figure = frame ? figureOf(frame.points, SCALE) : null;
   return (
     <svg className="cn-skeleton-stage" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} role="img" aria-label={`${clip.label} 관절 움직임`} data-t={frame?.t}>
-      {frame ? (
+      <defs>
+        <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation={1.2} />
+          <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 16 -6" />
+        </filter>
+      </defs>
+      {figure ? (
         <>
-          {CONNECTIONS.map(([from, to]) => {
-            const a = frame.lm[from];
-            const b = frame.lm[to];
-            return a && b ? <line key={`${from}-${to}`} x1={x(a)} y1={y(a)} x2={x(b)} y2={y(b)} /> : null;
-          })}
-          {frame.lm.map((joint, index) => (
-            <circle key={index} cx={x(joint)} cy={y(joint)} r={1} />
-          ))}
+          <g className="cn-skeleton-body" filter={`url(#${filterId})`}>
+            {figure.head ? <ellipse cx={figure.head.center[0]} cy={figure.head.center[1]} rx={figure.head.r} ry={figure.head.r * 0.9} /> : null}
+            {figure.torso ? <path d={pathOf(figure.torso)} /> : null}
+            {figure.limbs.map((limb, i) => (
+              <g key={i}>
+                <path d={limbPath(limb)} />
+                <circle cx={limb.a[0]} cy={limb.a[1]} r={limb.ra} />
+                <circle cx={limb.b[0]} cy={limb.b[1]} r={limb.rb} />
+              </g>
+            ))}
+          </g>
+          <g className="cn-skeleton-bones">
+            {figure.bones.map((line, i) => (
+              <path key={i} d={pathOf(line, false)} />
+            ))}
+            {figure.joints.map(([cx, cy], i) => (
+              <circle key={`j${i}`} cx={cx} cy={cy} r={0.9} />
+            ))}
+          </g>
         </>
       ) : null}
     </svg>
@@ -68,7 +82,8 @@ function Stage({ clip, positionMs }: { clip: SkeletonPlayerClip; positionMs: num
 }
 
 /**
- * 직전 10초 관절 좌표를 영상처럼 되풀이 재생합니다(명세 03 F-INC-02 3번). 영상이 아니라 선과 점만 그립니다.
+ * 직전 10초 관절 좌표를 영상처럼 되풀이 재생합니다(명세 03 F-INC-02 3번). 영상이 아니라 좌표로 그린 사람 모양입니다.
+ * 좌표는 화면에서만 앞뒤 프레임으로 다듬고 신뢰도 낮은 점을 빼서 그립니다(`skeleton-pose.ts`). 받은 좌표 자체는 바꾸지 않습니다.
  * 재생·일시정지, 다시 보기, 카메라 탭(두 대 이상)이 있습니다. 카메라를 바꿔도 재생 위치는 이어집니다.
  */
 export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
@@ -85,8 +100,10 @@ export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
     return () => clearInterval(id);
   }, [isPlaying, step, duration]);
 
+  const smoothed = useMemo(() => (clip ? smoothFrames(clip.frames) : []), [clip]);
+
   if (!clip) return null;
-  const stage = <Stage clip={clip} positionMs={positionMs} />;
+  const stage = <Stage clip={clip} frames={smoothed} positionMs={positionMs} />;
   return (
     <section className="cn-media cn-skeleton" aria-label={label}>
       <strong className="text-heading text-fg-strong">{label}</strong>

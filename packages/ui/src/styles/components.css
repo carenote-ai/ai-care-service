@@ -693,10 +693,23 @@ button.cn-band {
 .cn-skeleton-stage {
   width: 100%;
   height: calc(var(--krds-size-height-11) * 2);
-  stroke: var(--cn-fg-strong);
-  stroke-width: 1;
-  stroke-linecap: round;
+}
+/* 사람 모양 그림자(옅은 한 덩어리) + 옅은 뼈대 선. 시안(apps/care-app/design/mock-incident.css)의 값을 밝은 바탕에 맞춤 */
+.cn-skeleton-body {
   fill: var(--cn-fg-strong);
+  opacity: 0.28;
+}
+.cn-skeleton-bones path {
+  fill: none;
+  stroke: var(--cn-fg-strong);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.cn-skeleton-bones circle {
+  fill: var(--cn-fg-strong);
+  opacity: 0.7;
 }
 
 /* ---------- 선택 칩과 여러 줄 입력 (조치 확인 창, 명세 05장 ST-021) ---------- */
