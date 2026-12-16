@@ -13,6 +13,8 @@ export type DeviceManagementRoutesDeps = DeviceManagementDeps;
 
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 const ADMIN_ONLY = ["ADMIN"] as const;
+/** 등록 코드 발급·상태 조회. 생활지원사의 배정 확인은 서비스 계층이 합니다(부록 B 334번). */
+const CODE_ISSUERS = ["ADMIN", "CARE_WORKER"] as const;
 const recipientParams = z.object({ recipientId: Uuid });
 const deviceParams = z.object({ deviceId: Uuid });
 const codeParams = z.object({ codeId: Uuid });
@@ -29,11 +31,11 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
       {
         schema: {
           tags: ["devices"],
-          summary: "기기 등록 코드(QR) 발급(관리자). 1회용, auth.device_code_ttl_min 뒤 만료. 코드 원문은 이 응답에만 있음",
+          summary: "기기 등록 코드(QR) 발급(관리자, 배정된 생활지원사). 1회용, auth.device_code_ttl_min 뒤 만료. 코드 원문은 이 응답에만 있음",
           params: recipientParams,
           body: DeviceRegistrationCodeCreateRequest,
         },
-        preHandler: guard({ roles: ADMIN_ONLY }),
+        preHandler: guard({ roles: CODE_ISSUERS }),
       },
       async (request, reply) => {
         const created = await service.issueRegistrationCode(requireAuthUser(request), request.params.recipientId, request.body, request.traceId);
@@ -63,8 +65,8 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
     app.get(
       "/device-registration-codes/:codeId",
       {
-        schema: { tags: ["devices"], summary: "등록 코드 상태(대기·사용됨·만료)와 등록된 기기(관리자)", params: codeParams },
-        preHandler: guard({ roles: ADMIN_ONLY }),
+        schema: { tags: ["devices"], summary: "등록 코드 상태(대기·사용됨·만료)와 등록된 기기(관리자, 배정된 생활지원사)", params: codeParams },
+        preHandler: guard({ roles: CODE_ISSUERS }),
       },
       async (request, reply) => {
         reply.header("cache-control", "no-store");
