@@ -235,8 +235,8 @@ describe("statusBands: 체인 상태 띠", () => {
     expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: null }))).toBe("119 신고됨");
     expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE" as const, isAccepted: false, acceptedAt: null } }))).toBe("119 접수 확인 필요");
   });
-  it("늦게 도착한 기록: 감지 시각과 알림 시각을 함께 보인다", () => {
-    const bands = statusBands(detail({ detectedAt: iso(0), lateBySec: 38 * 60 }), time);
+  it("늦게 도착한 기록: 감지 시각(받은 시각 − 늦은 시간)과 알림 시각(받은 시각)을 함께 보인다", () => {
+    const bands = statusBands(detail({ detectedAt: iso(38 * 60), lateBySec: 38 * 60 }), time);
     expect(bands[0]!.text).toBe("늦게 도착한 기록입니다. 감지 T05:00 · 알림 T05:38");
   });
   it("복구 뒤 이어 간 사건 띠", () => {
