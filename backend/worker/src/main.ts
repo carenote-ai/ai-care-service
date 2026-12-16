@@ -29,6 +29,8 @@ import { startOfflineDetector } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
 import {
   createCombinedDispatcher,
+  createFcmDevicePush,
+  startPushFailureMonitor,
   createDbFcmTokenStore,
   createFcmDispatcher,
   createVerifiedGoogleFcmClient,
@@ -73,6 +75,9 @@ const queue = startOutboxRuntime({
     : {}),
 });
 
+// 알림 발송기. 긴급 큐(체인·보호자)와 보고서 큐(일반 채널)가 같이 씁니다(#98).
+const push = plan.emergency || plan.report !== "off" ? await createPushParts() : null;
+
 // 긴급 쪽 일(체인 타이머·재확인, FCM 발송, 119 접수, 기기 끊김 점검)은 긴급 큐를 다루는 워커에서만 켭니다. 동작은 바꾸지 않고 켤지만 나눕니다.
 const emergencyPart = plan.emergency ? await startEmergencyPart() : null;
 
@@ -99,7 +104,7 @@ if (plan.report !== "off") {
       policy: reportAlertPolicy,
     })),
   };
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, delivery, logger });
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, delivery, push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());
@@ -119,10 +124,10 @@ const health = await startHealthServer({ service: "worker", port: env.WORKER_POR
 
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
-  await emergencyPart?.stopBeforeReport();
+  await emergencyPart?.stop();
   await scheduledJobs?.stop();
   await reportConsumer?.stop();
-  await emergencyPart?.stopAfterReport();
+  await push?.redis.close();
   await queue.close();
   await health.close();
   process.exit(0);
@@ -136,17 +141,8 @@ logger.info(plan.emergency ? "긴급 워커 시작" : "정기 워커 시작", {
   report: reportConsumer !== null,
 });
 
-/** 긴급 쪽 일을 켭니다. 안의 내용은 `WORKER_QUEUES` 전과 같고, 함수로 묶기만 했습니다. */
-async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>; stopAfterReport(): Promise<void> }> {
-  // 운영 알림(#80). 처리기가 없는 다음 동작을 알립니다(#103 할 일 7).
-  const opsAlertPolicy = opsAlertPolicyFromConfig(config);
-  const sendOpsAlert = createOpsAlerter({
-    transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: opsAlertPolicy }),
-    dedupe: createPgDedupe(queue.pool),
-    logger,
-    policy: opsAlertPolicy,
-  });
-
+/** 긴급·보고서 큐가 함께 쓰는 발송기와 실시간 알림. */
+async function createPushParts() {
   // 사건 갱신 알림(#101). REDIS_URL이 없으면 이 프로세스 안에서만 돕니다(API 서버에 닿지 않음).
   if (!env.REDIS_URL) {
     logger.warn("REDIS_URL이 없어 실시간 알림이 이 프로세스 안에서만 돎", { key: "REDIS_URL" });
@@ -173,6 +169,22 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
       )
     : recordingDispatcher;
 
+  return { redis, notifyIncidentUpdated, dispatcher, fcmClient };
+}
+
+/** 긴급 쪽 일을 켭니다. 안의 내용은 `WORKER_QUEUES` 전과 같고, 함수로 묶기만 했습니다. */
+async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
+  // 운영 알림(#80). 처리기가 없는 다음 동작을 알립니다(#103 할 일 7).
+  const opsAlertPolicy = opsAlertPolicyFromConfig(config);
+  const sendOpsAlert = createOpsAlerter({
+    transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: opsAlertPolicy }),
+    dedupe: createPgDedupe(queue.pool),
+    logger,
+    policy: opsAlertPolicy,
+  });
+
+  const { redis, notifyIncidentUpdated, dispatcher, fcmClient } = push!;
+
   // 119 접수 공통 함수(#104). 웹훅(`MOCK_119_PROVIDER`, `DISCORD_119_WEBHOOK_URL`)이 없으면 가짜 구현(콘솔 로그)입니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
   // 1단계(상한 확인)는 #105의 게이트(하루 상한·점수 불일치 → 119 보류, 시스템 전체 상한 → 미룸)입니다. `CALL_RETRY` 처리기(#107)와 DLQ의 119 전환(#106)이 같은 함수를 씁니다.
   const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated });
@@ -197,8 +209,9 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
   };
 
   // 재확인 요청(#105): 감지 기기에 `RECHECK_REQUEST`(서버 사이 전달 채널 → 기기가 붙은 API 서버), 끊긴 기기에는 FCM `CHECK_STATE`.
-  // 감지 폰 FCM 발송(#98)이 없어 `CHECK_STATE`는 기록 발송기에 남기는 데까지 합니다. #98이 생기면 이 자리를 바꿉니다.
-  const recheckRequester = createRecheckRequester({ db: queue.db, redis, push: createRecordingDevicePush(logger), config, logger });
+  // 감지 폰 `CHECK_STATE`(#98). FCM이 꺼져 있으면 기록만 남깁니다.
+  const devicePush = fcmClient ? createFcmDevicePush({ client: fcmClient, fcmTimeoutSec: config.alert.fcm_timeout_sec }) : createRecordingDevicePush(logger);
+  const recheckRequester = createRecheckRequester({ db: queue.db, redis, push: devicePush, config, logger });
 
   // 단계별 처리기 등록표(#103). 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다:
   // `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
@@ -299,15 +312,16 @@ async function startEmergencyPart(): Promise<{ stopBeforeReport(): Promise<void>
     notifyIncidentUpdated,
   });
 
+  // 푸시 전달 실패율 감시(01장 8).
+  const pushFailureMonitor = startPushFailureMonitor({ db: queue.db, alert: config.alert, sendOpsAlert, logger });
+
   return {
-    async stopBeforeReport() {
+    async stop() {
+      await pushFailureMonitor.stop();
       await unobservedDetector.stop();
       await sweeper.stop();
       await offlineDetector.stop();
       await consumer.stop();
-    },
-    async stopAfterReport() {
-      await redis.close();
     },
   };
 }

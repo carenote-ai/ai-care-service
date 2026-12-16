@@ -14,6 +14,8 @@ import { createEnvelope } from "../queue/envelope.js";
 import type { ReceivedMessage } from "../queue/sqs.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createIncident, createPushToken, createRecipient, createUser } from "../queue/test-fixtures.js";
+import { requestGeneralNotification } from "../queue/general-notification.js";
+import { createOutboxContext } from "../queue/outbox.js";
 import { createIncidentUpdatedNotifier } from "../realtime/incident-updated.js";
 import { createMemoryRedisHub } from "../realtime/redis.js";
 import { REALTIME_CHANNEL } from "../realtime/bus.js";
@@ -591,5 +593,35 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
       expect(bus.payload).toMatchObject({ incidentId: w.incidentId, status: "NOTIFYING_1ST", step: 1, isNew: false });
       expect(published[0]).not.toContain(RECIPIENT_NAME);
     });
+  });
+});
+
+describe.skipIf(!TEST_DB_URL)("보고서 큐의 일반 채널 PUSH_SEND (#98)", () => {
+  let env: QueueTestEnv;
+  beforeAll(async () => {
+    env = await setupQueueTestEnv();
+  });
+  afterAll(async () => {
+    await env?.close();
+  });
+
+  it("일반 알림 요청 함수가 만든 메시지를 보고서 큐에서 일반 채널로 보내고 SENT를 남긴다", async () => {
+    const { user } = await createUser(env.db);
+    await createPushToken(env.db, user.id);
+    const { notificationId } = await env.db.transaction((tx) =>
+      requestGeneralNotification(createOutboxContext(tx), { userId: user.id, type: "ACCOUNT_APPROVED", reference: null, traceId: "trace-general" }),
+    );
+    const [row] = await env.db.select().from(schema.outboxMessages).where(eq(schema.outboxMessages.queue, "REPORT"));
+    const dispatcher = createFakeDispatcher();
+    const logger = createLogger({ service: "test", write: () => undefined });
+    const handler = createPushSendHandler({ db: env.db, dispatcher, logger, dispatchTimeoutSec: config.alert.fcm_timeout_sec });
+    const outcome = await processQueueMessage(
+      { db: env.db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger },
+      { sqsMessageId: randomUUID(), receiptHandle: "h", body: JSON.stringify(row!.envelope), receiveCount: 1 },
+    );
+    expect(outcome).toBe("PROCESSED");
+    expect(dispatcher.requests).toEqual([expect.objectContaining({ notificationId, channel: "GENERAL", step: null })]);
+    const [saved] = await env.db.select().from(notifications).where(eq(notifications.id, notificationId));
+    expect(saved?.status).toBe("SENT");
   });
 });

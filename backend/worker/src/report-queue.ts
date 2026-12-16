@@ -17,10 +17,11 @@ import {
   type ReportMailSender,
   type ReportPdfRenderer,
 } from "@ai-care/shared/reports";
+import { createPushSendHandler, pushRetryVisibilitySec, type NotificationDispatcher } from "@ai-care/shared/notification";
 import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type OutboxRuntime, type QueueConsumer } from "@ai-care/shared/queue";
 
 // 보고서 큐(`REPORT`) 소비자 (이슈 #152 중간발표 범위 4번). 긴급 큐(`EMERGENCY`) 소비자와는 따로 돌고, 같은 `startQueueConsumer`와 처리기 등록표 방식을 씁니다.
-// 긴급 큐 처리 경로(`main.ts`의 `PUSH_SEND`·`ESCALATION_TIMER` 등록표와 `shouldProcess`)는 바꾸지 않습니다. LLM을 쓰는 일은 이 큐에서만 합니다(규약 6-2).
+// 긴급 큐 처리 경로(`main.ts`의 `PUSH_SEND`·`ESCALATION_TIMER` 등록표와 `shouldProcess`)와 섞지 않습니다. 이 큐의 `PUSH_SEND`는 일반 채널입니다. LLM을 쓰는 일은 이 큐에서만 합니다(규약 6-2).
 // `REPORT_GENERATE`(일일, #116)는 이 소비자에서만 처리합니다. 사건 보고서·보호자용 등 다른 종류의 처리기는 그 이슈가 `createReportHandlers`에 더합니다.
 
 export interface ReportQueueDeps {
@@ -32,13 +33,27 @@ export interface ReportQueueDeps {
   llm: LlmClient | null;
   /** `report.generate_retry_count` */
   generateRetryCount: number;
+  /** 일반 채널 `PUSH_SEND`(#85의 일반 알림 요청 함수가 만든 것) 발송. 긴급 큐와 같은 발송기를 씁니다(#98). */
+  push: {
+    dispatcher: NotificationDispatcher;
+    alert: DetectionConfig["alert"];
+    ackTokenSecret?: string;
+  };
   logger: Logger;
 }
 
 /** 보고서 큐가 처리하는 메시지 종류별 처리기 */
 export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
   return {
-    DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger }),
+    PUSH_SEND: createPushSendHandler({
+      db: deps.runtime.db,
+      dispatcher: deps.push.dispatcher,
+      logger: deps.logger,
+      dispatchTimeoutSec: deps.push.alert.fcm_timeout_sec,
+      ackTokenSecret: deps.push.ackTokenSecret,
+      sendRetryCount: deps.push.alert.send_retry_count,
+    }),
+    DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox }),
     REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
     REPORT_DELIVER: createReportDeliverHandler({
       db: deps.runtime.db,
@@ -117,6 +132,7 @@ export function startReportConsumer(deps: ReportQueueDeps): QueueConsumer {
     sqs: deps.runtime.sqs,
     logger: deps.logger,
     handler: createHandlerRegistry(createReportHandlers(deps)),
+    retryVisibilitySec: pushRetryVisibilitySec(deps.push.alert),
   });
 }
 

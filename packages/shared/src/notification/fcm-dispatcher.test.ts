@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { FcmNotificationData } from "@ai-care/contracts";
 import type { DispatchRequest } from "./dispatcher.js";
-import { createFcmDispatcher, type FcmClient, type FcmMessage, type FcmSendOutcome, type FcmTokenStore } from "./fcm-dispatcher.js";
+import { createFcmDevicePush, createFcmDispatcher, type FcmClient, type FcmMessage, type FcmSendOutcome, type FcmTokenStore } from "./fcm-dispatcher.js";
 import { createLogger } from "../logger.js";
 
 // FCM 발송기 시험 (#98 중간발표 범위). 실제 FCM은 부르지 않고 가짜 클라이언트·메모리 토큰 저장소를 씁니다.
@@ -201,5 +201,33 @@ describe("FCM 발송기 (#98 중간발표)", () => {
     expect(all).not.toContain("tok-dead-value");
     expect(all).not.toContain("tok-live-value");
     expect(all).not.toContain("ack-token-value");
+  });
+});
+
+describe("일반 채널과 감지 폰 발송 (#98)", () => {
+  const target = { reportId: randomUUID(), visitLogId: randomUUID(), recipientId: randomUUID() };
+
+  it("일반 채널은 눌렀을 때 열 대상 ID를 싣고, normal이며 ttl이 없다", async () => {
+    const client = fakeClient(() => ({ ok: true }));
+    const { dispatcher } = setup(["t1"], client);
+    await dispatcher.dispatch(request({ type: "REPORT_PENDING", channel: "GENERAL", step: null, incidentId: null, ackToken: null, ...target }));
+    expect(client.sent[0]!.data).toMatchObject({ type: "REPORT_PENDING", channel: "GENERAL", ...target });
+    expect(client.sent[0]!.android).toEqual({ priority: "NORMAL" });
+  });
+
+  it("긴급 채널에는 recipientId를 싣지 않는다(보안 확인 전)", async () => {
+    const client = fakeClient(() => ({ ok: true }));
+    const { dispatcher } = setup(["t1"], client);
+    await dispatcher.dispatch(request(target));
+    expect(Object.keys(client.sent[0]!.data)).not.toContain("recipientId");
+  });
+
+  it("감지 폰에는 command만 high로 보내고, FCM이 거절하면 실패로 돌려준다", async () => {
+    const client = fakeClient((_message, attempt) => (attempt === 1 ? { ok: true } : { ok: false, code: "UNREGISTERED" }));
+    const push = createFcmDevicePush({ client, fcmTimeoutSec: config.fcmTimeoutSec });
+    const message = { token: "device-token", data: { command: "CHECK_STATE" } };
+    expect(await push.send(message)).toMatchObject({ ok: true });
+    expect(client.sent[0]).toEqual({ ...message, android: { priority: "HIGH" } });
+    expect(await push.send(message)).toEqual({ ok: false, error: "UNREGISTERED" });
   });
 });

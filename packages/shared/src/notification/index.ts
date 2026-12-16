@@ -13,11 +13,13 @@ export {
   type PushSendResult,
 } from "./push-send-handler.js";
 export { requestNoResponseNotifications } from "./no-response.js";
+export { checkPushFailureRate, startPushFailureMonitor, type PushFailureMonitorDeps } from "./push-failure-monitor.js";
 export { deriveAckToken, hashAckToken, issueAckToken, matchesStoredAckTokenHash, openAckToken, type AckTokenCheck } from "./ack-token.js";
 export {
   buildFcmData,
   createCombinedDispatcher,
   createDbFcmTokenStore,
+  createFcmDevicePush,
   createFcmDispatcher,
   createFcmHttpClient,
   createGoogleFcmClient,
