@@ -151,7 +151,7 @@ export function ReportList() {
       <ListState state="error" onRetry={() => void list.refetch()} />
     )
   ) : (
-    <div className="flex w-full flex-col gap-3">
+    <div className="flex flex-col gap-3">
       {list.isError ? (
         <Alert tone="warning">
           최신 상태를 불러오지 못했습니다. 마지막으로 받은 목록을 보여 줍니다.
@@ -191,14 +191,12 @@ export function ReportList() {
       {bulk.isError ? <Alert tone="danger">일괄 승인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.</Alert> : null}
       <FilterBar filters={[typeFilter, recipientFilter]} onChange={(name, value) => setParam(name === "종류" ? "type" : "recipientId", value)} />
       <TextInput label="날짜" type="date" value={filters.date ?? ""} onChange={(e) => setParam("date", e.target.value || null)} />
-      <div className="[&_[role=tabpanel]]:w-full">
-        <Tabs
-          label="보고서 상태"
-          current={tab}
-          onSelect={(key) => setParam("tab", key === "pending" ? null : key)}
-          items={REPORT_TABS.map((t) => ({ key: t.key, label: t.label, content }))}
-        />
-      </div>
+      <Tabs
+        label="보고서 상태"
+        current={tab}
+        onSelect={(key) => setParam("tab", key === "pending" ? null : key)}
+        items={REPORT_TABS.map((t) => ({ key: t.key, label: t.label, content }))}
+      />
       <ConfirmDialog
         open={confirming}
         title={`${chosen.length}건을 승인할까요?`}

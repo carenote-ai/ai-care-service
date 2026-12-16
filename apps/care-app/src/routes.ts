@@ -9,6 +9,7 @@ export const ROUTES = {
   pendingApproval: "/pending", // CM-030
   permissions: "/permissions", // CM-040
   myInfo: "/me", // CM-060
+  recipient: (recipientId: string) => `/recipients/${recipientId}`, // ST-040 (담당자 공통)
   careWorkerHome: "/cw", // CW-010
   visitLogs: "/cw/visit-logs", // CW-040
   newVisitLog: "/cw/visit-logs/new", // CW-020 (새 기록, `?recipientId=`로 대상자를 고른 채 열 수 있음)

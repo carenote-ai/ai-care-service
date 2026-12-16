@@ -1,4 +1,4 @@
-import { Card, InfoRows, ListState, formatKstDate, formatKstDateTime, formatKstTime } from "@ai-care/ui";
+import { Card, HourBars, InfoRows, ListState, formatKstDate, formatKstDateTime, formatKstTime } from "@ai-care/ui";
 import type { DailyReportContent, IncidentReportContent } from "@ai-care/contracts";
 import type { ReportDetail } from "../../api/index.js";
 import { useSession } from "../../session/SessionProvider.js";
@@ -117,7 +117,14 @@ export function Evidence({ report }: { report: ReportDetail }) {
       </Card>
       <Card title="시간대별 활동" titleAs="h2">
         {content && content.activity.hourly.length > 0 ? (
-          <InfoRows rows={content.activity.hourly.map((h) => ({ label: `${h.hour}시`, value: String(h.activityIndex) }))} />
+          <HourBars
+            label="시간대별 활동"
+            bars={Array.from({ length: 24 }, (_, hour) => ({
+              hour,
+              value: content.activity.hourly.find((h) => h.hour === hour)?.activityIndex ?? null,
+              muted: false,
+            }))}
+          />
         ) : (
           <p className="text-fg-subtle">기록 없음</p>
         )}

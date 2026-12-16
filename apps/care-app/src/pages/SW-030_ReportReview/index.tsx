@@ -72,17 +72,15 @@ function BodyAndEvidence({ body, evidence }: { body: React.ReactNode; evidence: 
     );
   }
   return (
-    <div className="[&_[role=tabpanel]]:w-full">
-      <Tabs
-        label="본문과 근거"
-        current={tab}
-        onSelect={setTab}
-        items={[
-          { key: "body", label: "본문", content: <div className="flex w-full flex-col gap-3">{body}</div> },
-          { key: "evidence", label: "근거", content: <div className="flex w-full flex-col gap-3">{evidence}</div> },
-        ]}
-      />
-    </div>
+    <Tabs
+      label="본문과 근거"
+      current={tab}
+      onSelect={setTab}
+      items={[
+        { key: "body", label: "본문", content: <div className="flex flex-col gap-3">{body}</div> },
+        { key: "evidence", label: "근거", content: <div className="flex flex-col gap-3">{evidence}</div> },
+      ]}
+    />
   );
 }
 
