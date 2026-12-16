@@ -15,6 +15,7 @@ resource "aws_secretsmanager_secret" "this" {
     "litellm/worker-key", # 정기 워커용 LiteLLM 가상 키(report 모델만). LiteLLM이 발급(SPEC-llm)
     "redis/password",
     "discord/ops-webhook-url",
+    "discord/app-ops-webhook-url", # 앱 운영 알림 채널(PR #750). 인프라 알림은 위 ops-webhook-url 그대로
     "discord/mock119-webhook-url", # 모의 119 신고 채널(시연용 예외). 값은 보안 확인 뒤 넣음(풀스택 답변 3)
     "argocd/admin-password",
     "argocd/repo-key", # ai-care-deploy 읽기용 GitHub App 자격 증명(JSON). apply 후 스크립트가 ArgoCD에 넣음(SPEC-gitops 열린 질문 1)
