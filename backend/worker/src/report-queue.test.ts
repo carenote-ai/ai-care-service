@@ -18,13 +18,14 @@ import { createLlmForWorker, createReportHandlers, startReportConsumer, startRep
 
 const logger = createLogger({ service: "test", write: () => undefined });
 const config = loadConfig();
-const runtime = { db: {} as OutboxRuntime["db"], sqs: {} as OutboxRuntime["sqs"] };
-const deps = { runtime, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, logger };
+const runtime = { db: {} as OutboxRuntime["db"], sqs: {} as OutboxRuntime["sqs"], outbox: {} as OutboxRuntime["outbox"] };
+const delivery = { mailer: null, pdf: { render: async () => new Uint8Array() }, maxAttempts: config.alert.send_retry_count, sendOpsAlert: async () => ({ status: "DUPLICATE" as const }) };
+const deps = { runtime, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, delivery, logger };
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
 describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
   it("보고서 큐 처리기는 문서 추출·일일 리포트 생성만 갖고, 체인 메시지(PUSH_SEND·ESCALATION_TIMER)는 처리하지 않는다", () => {
-    expect(Object.keys(createReportHandlers(deps))).toEqual(["DOCUMENT_EXTRACT", "REPORT_GENERATE"]);
+    expect(Object.keys(createReportHandlers(deps))).toEqual(["DOCUMENT_EXTRACT", "REPORT_GENERATE", "REPORT_DELIVER"]);
     const registry = createHandlerRegistry(createReportHandlers(deps));
     for (const type of ["PUSH_SEND", "ESCALATION_TIMER"] as const) {
       const message = createEnvelope({
@@ -52,6 +53,7 @@ describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
       ...deps,
       runtime: {
         db: runtime.db,
+        outbox: runtime.outbox,
         sqs: {
           receive: async (queue: string) => {
             polled.push(queue);
@@ -94,7 +96,7 @@ describe("보고서 소비자를 켜지 못해도 긴급 큐 소비자는 돈다
     },
     delete: async () => undefined,
   } as unknown as OutboxRuntime["sqs"];
-  const pollRuntime = { db: runtime.db, sqs };
+  const pollRuntime = { db: runtime.db, sqs, outbox: runtime.outbox };
 
   // 루트 `.env.example`처럼 이름만 있고 값이 빈 설정. 예전에는 S3 클라이언트를 만들다 던져 워커가 죽고 긴급 소비자도 멈췄습니다.
   const blankEnv = { S3_BUCKET: "data", S3_ENDPOINT: "", S3_FORCE_PATH_STYLE: "", AWS_REGION: "" };
@@ -103,7 +105,7 @@ describe("보고서 소비자를 켜지 못해도 긴급 큐 소비자는 돈다
     polled.clear();
     // main.ts와 같은 순서: 긴급 큐 소비자를 먼저 켜고, 보고서 소비자를 켭니다.
     const emergency = startQueueConsumer({ queue: "EMERGENCY", db: runtime.db, sqs, logger, handler: createHandlerRegistry({}) });
-    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, llm: null, generateRetryCount: config.report.generate_retry_count, logger: warnLogger });
+    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, llm: null, generateRetryCount: config.report.generate_retry_count, delivery, logger: warnLogger });
     await new Promise((resolve) => setTimeout(resolve, 40));
     await emergency.stop({ timeoutMs: 500 });
     await report?.stop({ timeoutMs: 500 });

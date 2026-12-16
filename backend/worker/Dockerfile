@@ -10,6 +10,9 @@ RUN pnpm --filter @ai-care/worker deploy --prod /out
 FROM node:24-alpine
 ENV NODE_ENV=production
 ENV DETECTION_CONFIG_PATH=/app/config/detection.yaml
+# 보고서 PDF(#143)를 만드는 Chromium과 한글 글꼴
+RUN apk add --no-cache chromium font-noto-cjk
+ENV CHROMIUM_PATH=/usr/bin/chromium-browser
 WORKDIR /app
 COPY --from=build /out .
 COPY --from=build /repo/config ./config

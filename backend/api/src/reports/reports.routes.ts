@@ -4,13 +4,18 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { createReportDeliveriesService, type ReportDeliveryDeps } from "./deliveries.service.js";
 import { createReportsService, type ReportsDeps } from "./reports.service.js";
 
 // 보고서 검토·승인 API (명세 04 F-RPT-04·05, 06장 2, 이슈 #141). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
 // 수정·수정 내역·미리 보기·승인은 사회복지사만, 상세는 사회복지사·생활지원사·관리자, 목록은 사회복지사·관리자입니다. 관리자는 허용 목록 응답입니다.
 // 보호자 전달본 열람은 #145입니다.
 
-export type ReportRoutesDeps = ReportsDeps & { jwtSecret: string };
+export type ReportRoutesDeps = ReportsDeps & {
+  jwtSecret: string;
+  /** 있으면 전달 현황·재전송·첨부 API를 엽니다(#143). */
+  delivery?: ReportDeliveryDeps;
+};
 
 const params = z.object({ reportId: Uuid });
 const SOCIAL_WORKER = ["SOCIAL_WORKER"] as const;
@@ -20,6 +25,7 @@ const DETAIL_ROLES = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 export function reportRoutes(deps: ReportRoutesDeps) {
   const service = createReportsService(deps);
   const guard = createAccessGuard(deps);
+  const deliveries = deps.delivery ? createReportDeliveriesService({ ...deps, ...deps.delivery }) : null;
 
   return async function register(instance: FastifyInstance): Promise<void> {
     const app = instance.withTypeProvider<ZodTypeProvider>();
@@ -87,6 +93,37 @@ export function reportRoutes(deps: ReportRoutesDeps) {
       async (request) =>
         ok(request.traceId, await service.preview(requireAuthUser(request), request.params.reportId, request.query.audience, request.traceId)),
     );
+
+    if (deliveries) {
+      app.get(
+        "/reports/:reportId/deliveries",
+        { schema: { tags: ["reports"], summary: "전달 현황(받는 사람·채널별)", params }, preHandler: guard({ roles: SOCIAL_WORKER }) },
+        async (request) => ok(request.traceId, await deliveries.list(requireAuthUser(request), request.params.reportId, request.traceId)),
+      );
+
+      app.post(
+        "/reports/:reportId/deliveries",
+        {
+          schema: { tags: ["reports"], summary: "실패한 전달 다시 보내기(DELIVERY_FAILED에서만, 받는 사람마다 정한 횟수까지)", params },
+          preHandler: guard({ roles: SOCIAL_WORKER }),
+        },
+        async (request) => ok(request.traceId, await deliveries.resend(requireAuthUser(request), request.params.reportId, request.traceId)),
+      );
+
+      app.get(
+        "/report-deliveries/:deliveryId/attachment",
+        {
+          schema: { tags: ["reports"], summary: "기관에 보낸 PDF 내려받기", params: z.object({ deliveryId: Uuid }) },
+          preHandler: guard({ roles: SOCIAL_WORKER }),
+        },
+        async (request, reply) => {
+          const file = await deliveries.attachment(requireAuthUser(request), request.params.deliveryId, request.traceId);
+          reply.header("content-type", "application/pdf");
+          reply.header("content-disposition", `attachment; filename="${file.filename}"`);
+          return reply.send(Buffer.from(file.content));
+        },
+      );
+    }
 
     app.post(
       "/report-approvals",

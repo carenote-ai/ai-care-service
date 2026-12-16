@@ -24,6 +24,8 @@ export const JOB_NAMES = {
   SESSION_EXPIRING_NOTICE: "SESSION_EXPIRING_NOTICE",
   /** 보존 기간 삭제 (할 일 7번) */
   RETENTION_CLEANUP: "RETENTION_CLEANUP",
+  /** 전달 기록이 없는 승인 보고서의 전달 작업 재등록 (#143 할 일 9번) */
+  REPORT_DELIVERY_REQUEUE: "REPORT_DELIVERY_REQUEUE",
 } as const;
 
 /** `job_runs.result`에 넣는 처리 결과. 개수와 ID 같은 값만 넣고 개인정보는 넣지 않습니다. */

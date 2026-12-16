@@ -3,6 +3,7 @@ import {
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
   createPgDedupe,
+  type SendOpsAlert,
   isWithinStartupGrace,
   loadConfigForStartup,
   opsAlertPolicyFromConfig,
@@ -38,6 +39,7 @@ import {
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer, type QueueConsumer } from "@ai-care/shared/queue";
 import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
+import { createPdfRenderer, createReportMailSender } from "./report-delivery-adapters.js";
 import { createLlmForWorker, startReportConsumerFromEnv, startScheduledJobs } from "./report-queue.js";
 import { resolveWorkerPlan } from "./worker-queues.js";
 
@@ -77,13 +79,27 @@ const emergencyPart = plan.emergency ? await startEmergencyPart() : null;
 // 보고서 큐 처리(#152): 문서 추출·일일 보고서 생성(처리기는 report-queue.ts). 긴급 큐 소비자와 따로 돌며 긴급 큐 처리 경로는 바꾸지 않습니다.
 // S3 버킷(`S3_BUCKET`)이 없으면 켜지 않습니다. LLM(`LLM_PROVIDER`)이 꺼져 있으면 문서 추출은 `FAILED`와 원문 텍스트로 끝납니다.
 let reportConsumer: QueueConsumer | null = null;
+let reportOpsAlert: SendOpsAlert | null = null;
 if (plan.report !== "off") {
   const reportLlm = createLlmForWorker(process.env, config);
   if (!reportLlm) {
     logger.warn("LLM이 꺼져 있어 문서 추출은 FAILED와 원문 텍스트로 끝남", { key: "LLM_PROVIDER" });
   }
   // 값이 없을 때(지금 동작)는 켜지 못해도(빈 값·잘못된 값) 긴급 큐 소비자는 위에서 이미 돌고 있고, 여기서는 경고만 남깁니다.
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, logger });
+  // 보고서 전달(#143). 횟수는 발송 재시도 키를 같이 씁니다(전용 키 없음).
+  const reportAlertPolicy = opsAlertPolicyFromConfig(config);
+  const delivery = {
+    mailer: createReportMailSender(process.env, logger),
+    pdf: createPdfRenderer(process.env),
+    maxAttempts: config.alert.send_retry_count,
+    sendOpsAlert: (reportOpsAlert = createOpsAlerter({
+      transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: reportAlertPolicy }),
+      dedupe: createPgDedupe(queue.pool),
+      logger,
+      policy: reportAlertPolicy,
+    })),
+  };
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, delivery, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());
@@ -97,7 +113,7 @@ if (plan.report !== "off") {
 }
 
 // 하루 한 번 도는 정기 작업(#153: 일일 리포트 등록·로그인 만료 알림·보존 기간 삭제, 내용은 report-queue.ts). 보고서 큐 소비자가 켜진 워커에서만 돌립니다.
-const scheduledJobs = reportConsumer ? startScheduledJobs({ runtime: queue, config, logger, env: process.env }) : null;
+const scheduledJobs = reportConsumer && reportOpsAlert ? startScheduledJobs({ runtime: queue, config, logger, env: process.env, sendOpsAlert: reportOpsAlert }) : null;
 
 const health = await startHealthServer({ service: "worker", port: env.WORKER_PORT, logger });
 

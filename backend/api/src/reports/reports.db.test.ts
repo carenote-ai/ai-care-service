@@ -55,7 +55,8 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
     const used: Outbox = options.enqueueFails
       ? { ...outbox, transaction: (work) => outbox.transaction((ctx) => work({ tx: ctx.tx, pendingIds: ctx.pendingIds, enqueue: async () => Promise.reject(new Error("등록 실패")) })) }
       : outbox;
-    return buildApp({ logger, checkDatabase: async () => undefined, reports: { db, outbox: used, jwtSecret: SECRET, logger } });
+    const delivery = { resendMaxCount: config.report.resend_max_count, attachments: { get: async () => new TextEncoder().encode("%PDF-fake") } };
+    return buildApp({ logger, checkDatabase: async () => undefined, reports: { db, outbox: used, jwtSecret: SECRET, logger, delivery } });
   }
 
   beforeAll(async () => {
@@ -111,7 +112,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
 
   async function request(method: "GET" | "POST" | "PATCH", url: string, user: User | null, instance: FastifyInstance = app, payload?: object) {
     const res = await instance.inject({ method, url: `/api/v1${url}`, headers: user ? { authorization: `Bearer ${tokenOf(user.id, user.role)}` } : {}, ...(payload ? { payload } : {}) });
-    return { status: res.statusCode, body: (res.body ? JSON.parse(res.body) : {}) as Body, raw: res.body };
+    return { status: res.statusCode, body: (res.body.startsWith("{") ? JSON.parse(res.body) : {}) as Body, raw: res.body };
   }
 
   /** 대상자 한 명에 사회복지사(1차)와 생활지원사가 배정되고, 배정되지 않은 사회복지사·생활지원사·관리자가 있는 세계 */
@@ -752,6 +753,95 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       expect(all.body.meta).toMatchObject({ generatingCount: 1 });
       const tab = await request("GET", "/reports?status=APPROVED,DELIVERED", w.social);
       expect(tab.body.data.map((r: { id: string }) => r.id).sort()).toEqual([approved.id, delivered.id].sort());
+    });
+  });
+
+  // ── 전달 현황·재전송 (#143) ────────────────────────────────────────────
+  describe("전달 현황과 재전송", () => {
+    const { reportDeliveries } = schema;
+
+    async function failedReport() {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id, { status: "DELIVERY_FAILED" });
+      const guardian = await makeUser("GUARDIAN");
+      await db.insert(guardians).values({ recipientId: w.recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+      const [agencyRow, guardianRow] = await db
+        .insert(reportDeliveries)
+        .values([
+          { reportId: report.id, audience: "AGENCY", channel: "EMAIL", agencyId, status: "DELIVERY_FAILED", lastError: "MAIL_SEND_FAILED", attemptCount: 3, attachmentStorageKey: "reports/x/agency-1.pdf" },
+          { reportId: report.id, audience: "GUARDIAN", channel: "APP_PUSH", guardianUserId: guardian.id, status: "DELIVERED", attemptCount: 1, deliveredAt: new Date() },
+        ])
+        .returning();
+      return { ...w, report, agencyRow: agencyRow!, guardianRow: guardianRow! };
+    }
+    const resend = (reportId: string, user: User, payload?: object) => request("POST", `/reports/${reportId}/deliveries`, user, app, payload);
+
+    it("배정된 사회복지사만 보고, 응답에 메일 주소가 없다", async () => {
+      const t = await failedReport();
+      const res = await request("GET", `/reports/${t.report.id}/deliveries`, t.social);
+      expect(res.status).toBe(200);
+      expect(res.body.data.items.map((item: { audience: string; failureReason: string | null; hasAttachment: boolean; resendRemaining: number }) => [item.audience, item.failureReason, item.hasAttachment, item.resendRemaining])).toEqual([
+        ["AGENCY", "MAIL_SEND_FAILED", true, config.report.resend_max_count],
+        ["GUARDIAN", null, false, config.report.resend_max_count],
+      ]);
+      expect(res.raw).not.toContain("agency@example.test");
+      for (const user of [t.otherSocial, t.careWorker, t.admin]) {
+        expect((await request("GET", `/reports/${t.report.id}/deliveries`, user)).status).toBe(403);
+        expect((await resend(t.report.id, user)).status).toBe(403);
+      }
+    });
+
+    it("실패한 줄만 다시 보내고, 본문의 수신 주소는 쓰지 않으며, 받는 사람마다 4번째는 409다", async () => {
+      const t = await failedReport();
+      for (let round = 1; round <= config.report.resend_max_count; round += 1) {
+        const res = await resend(t.report.id, t.social, { email: "other@example.test" });
+        expect(res.body.data).toEqual({ status: "DELIVERY_FAILED", resendCount: 1 });
+        // 보내는 중에는 다시 보낼 것이 없습니다.
+        expect((await resend(t.report.id, t.social)).status).toBe(409);
+        await db.update(reportDeliveries).set({ status: "DELIVERY_FAILED" }).where(eq(reportDeliveries.id, t.agencyRow.id));
+      }
+      const last = await resend(t.report.id, t.social);
+      expect(last.status).toBe(409);
+      expect(last.body.error?.code).toBe("REPORT_STATUS_CONFLICT");
+
+      const rows = await db.select().from(reportDeliveries).where(eq(reportDeliveries.reportId, t.report.id));
+      expect(rows.find((row) => row.id === t.guardianRow.id)).toMatchObject({ status: "DELIVERED", resendCount: 0 });
+      const queued = await deliverRows(t.report.id);
+      expect(queued.map((row) => (row.envelope as { idempotencyKey: string }).idempotencyKey).sort()).toEqual(
+        Array.from({ length: config.report.resend_max_count }, (_, i) => `REPORT_DELIVER:${t.report.id}:${i + 2}`),
+      );
+      expect(JSON.stringify(queued)).not.toContain("other@example.test");
+      const logs = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_RESENT"), eq(auditLogs.targetId, t.report.id)));
+      expect(logs).toHaveLength(config.report.resend_max_count);
+    });
+
+    it("연결이 끊기거나 계정이 정지·삭제된 보호자에게는 다시 보내지 않는다", async () => {
+      for (const change of [{ status: "SUSPENDED" as const }, { deletedAt: new Date() }, null]) {
+        const t = await failedReport();
+        await db.update(reportDeliveries).set({ status: "DELIVERY_FAILED" }).where(eq(reportDeliveries.id, t.guardianRow.id));
+        const userId = t.guardianRow.guardianUserId!;
+        if (change) await db.update(users).set(change).where(eq(users.id, userId));
+        else await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, userId));
+        expect((await resend(t.report.id, t.social)).body.data).toEqual({ status: "DELIVERY_FAILED", resendCount: 1 });
+      }
+    });
+
+    it("DELIVERY_FAILED가 아니면 재전송은 409다", async () => {
+      const w = await setup();
+      for (const status of ["PENDING_REVIEW", "APPROVED", "DELIVERED"] as const) {
+        const report = await makeReport(w.recipient.id, { status });
+        expect((await resend(report.id, w.social)).status).toBe(409);
+      }
+    });
+
+    it("기관 PDF는 배정된 사회복지사만 받고 열람이 남는다", async () => {
+      const t = await failedReport();
+      const res = await request("GET", `/report-deliveries/${t.agencyRow.id}/attachment`, t.social);
+      expect(res.status === 200 ? res.raw : res.status).toBe("%PDF-fake");
+      expect((await request("GET", `/report-deliveries/${t.agencyRow.id}/attachment`, t.otherSocial)).status).toBe(403);
+      expect((await request("GET", `/report-deliveries/${t.guardianRow.id}/attachment`, t.social)).status).toBe(404);
+      const logs = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_VIEWED"), eq(auditLogs.targetId, t.report.id)));
+      expect(logs.some((log) => (log.detail as { view?: string }).view === "ATTACHMENT")).toBe(true);
     });
   });
 });
