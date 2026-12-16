@@ -18,7 +18,7 @@ const config = loadConfig();
 const SECRET = randomBytes(24).toString("hex");
 const RECIPIENT_NAME = "가상대상자이영희";
 
-const { agencies, auditLogs, incidents, outboxMessages, recipientAssignments, recipients, reports, users } = schema;
+const { agencies, auditLogs, guardians, incidents, outboxMessages, recipientAssignments, recipients, reports, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type ReportInsert = typeof reports.$inferInsert;
@@ -213,6 +213,20 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
     );
   const approvalAudits = async (reportId: string) => db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_APPROVED"), eq(auditLogs.targetId, reportId)));
   const approve = (reportId: string, user: User | null, instance?: FastifyInstance) => request("POST", `/reports/${reportId}/approval`, user, instance);
+
+  // ── 보호자 토큰 (#140, 명세 04 F-RPT-07 6번) ──────────────────────────────
+  it("연결된 보호자도 원본을 받는 목록·상세·승인은 403이다", async () => {
+    const w = await setup();
+    const report = await makeReport(w.recipient.id, { status: "APPROVED" });
+    const guardian = await makeUser("GUARDIAN");
+    await db.insert(guardians).values({ recipientId: w.recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+    for (const [method, url] of [["GET", "/reports"], ["GET", `/reports/${report.id}`], ["POST", `/reports/${report.id}/approval`]] as const) {
+      const res = await request(method, url, guardian);
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      expect(res.raw).not.toContain(RECIPIENT_NAME);
+    }
+  });
 
   // ── 승인 권한 (완료 조건 1) ────────────────────────────────────────────
   describe("승인 권한", () => {
