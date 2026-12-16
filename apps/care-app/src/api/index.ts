@@ -3,6 +3,7 @@ import type {
   AgencyOption,
   ContactViewExtensionResponse,
   DashboardItem,
+  DeviceListItem,
   DocumentDetailResponse,
   DocumentUploadResponse,
   GuardianRecipientListItem,
@@ -17,6 +18,8 @@ import type {
   RecipientActivity,
   RecipientAssignment,
   RecipientStaffDetail,
+  ReportEditRequest,
+  ReportPreviewAudience,
   ReportListQueryInput,
   SignupResponse,
   StaffSignupRequest,
@@ -41,7 +44,7 @@ import * as reports from "./reports.js";
 import * as signup from "./signup.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
-import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
+import type { ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListPage, ReportPreviewResponse, ReportRevisionsResponse } from "./reports.js";
 import type { VisitLogListPage } from "./visitLogs.js";
 import type {
   ActionRequest,
@@ -64,7 +67,15 @@ export type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
 export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
-export type { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListPage } from "./reports.js";
+export type {
+  ReportApprovalResponse,
+  ReportBulkApprovalResponse,
+  ReportDetail,
+  ReportListItem,
+  ReportListPage,
+  ReportPreviewResponse,
+  ReportRevisionsResponse,
+} from "./reports.js";
 export type { VisitLogListPage } from "./visitLogs.js";
 export type {
   ActionRequest,
@@ -135,6 +146,7 @@ export interface CareApi {
   getRecipientDetail(recipientId: string): Promise<RecipientStaffDetail>;
   /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
   getRecipientActivity(recipientId: string, date?: string): Promise<RecipientActivity>;
+  listRecipientDevices(recipientId: string): Promise<DeviceListItem[]>;
   /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
@@ -157,6 +169,14 @@ export interface CareApi {
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
   /** 보고서 상세(`SW-030`) */
   getReport(reportId: string): Promise<ReportDetail>;
+  /** 보고서 문장 고치기(`SW-030`·`SW-031`) */
+  editReport(reportId: string, body: ReportEditRequest): Promise<ReportDetail>;
+  /** 이전 판·수정 내역 */
+  listReportRevisions(reportId: string): Promise<ReportRevisionsResponse>;
+  /** 전달본 미리 보기(`SW-034`)와 받는 곳 */
+  previewReport(reportId: string, audience: ReportPreviewAudience): Promise<ReportPreviewResponse>;
+  /** 일괄 승인(`SW-020`) */
+  approveReports(reportIds: string[]): Promise<ReportBulkApprovalResponse>;
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
   /** 보고서 승인(`SW-030`). 본문 없음. 409는 서버 문구가 담긴 `ApiError` */
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
@@ -197,6 +217,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
+    listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId, duplicateResolution) => documents.confirmVisitLog(authed, visitLogId, duplicateResolution),
@@ -208,6 +229,10 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),
     getReport: (reportId) => reports.getReport(authed, reportId),
+    editReport: (reportId, body) => reports.editReport(authed, reportId, body),
+    listReportRevisions: (reportId) => reports.listReportRevisions(authed, reportId),
+    previewReport: (reportId, audience) => reports.previewReport(authed, reportId, audience),
+    approveReports: (reportIds) => reports.approveReports(authed, reportIds),
     askReport: (body) => chat.askReport(authed, body),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),

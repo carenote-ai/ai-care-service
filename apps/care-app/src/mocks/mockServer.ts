@@ -1,7 +1,7 @@
 // #82 로그인 서버가 붙기 전까지 `fetch`를 대신하는 mock 서버.
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
-import { mockRecipientActivity, mockRecipientDetail } from "./recipients.js";
+import { mockRecipientActivity, mockRecipientDetail, mockRecipientDevices } from "./recipients.js";
 import {
   ActionRequest,
   ERRORS,
@@ -907,15 +907,16 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return ok([{ userId: viewer.id, name: viewer.name, role: viewer.role, alertPriority: incident.canAct ? 1 : null, isAlertReachable: true }]);
   }
 
-  /** `GET /recipients/{id}`와 `/activity`(담당자). 대시보드에 있는 대상자만 배정된 것으로 봅니다. */
-  function recipientInfo(req: Request, url: URL, recipientId: string, isActivity: boolean): Response {
+  /** `GET /recipients/{id}`와 `/activity`·`/devices`(담당자). 대시보드에 있는 대상자만 배정된 것으로 봅니다. */
+  function recipientInfo(req: Request, url: URL, recipientId: string, sub: string | undefined): Response {
     const auth = authenticate(req);
     if (auth instanceof Response) return auth;
     const { role } = auth.account.me;
     if (role !== "CARE_WORKER" && role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
     const item = mockDashboard(now()).find((r) => r.id === recipientId);
     if (!item) return fail("RECIPIENT_NOT_ASSIGNED");
-    if (!isActivity) return ok(mockRecipientDetail(item));
+    if (sub === "/devices") return ok(mockRecipientDevices(recipientId));
+    if (sub === undefined) return ok(mockRecipientDetail(item));
     const today = new Date(now().getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
     return ok(mockRecipientActivity(today, url.searchParams.get("date") ?? today));
   }
@@ -1163,10 +1164,15 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
     const reportApproval = /^\/reports\/([^/]+)\/approval$/.exec(path);
     if (req.method === "POST" && reportApproval) return reports.approve(req, decodeURIComponent(reportApproval[1]!));
+    if (req.method === "PATCH" && reportDetail) return reports.edit(req, decodeURIComponent(reportDetail[1]!));
+    const reportSub = /^\/reports\/([^/]+)\/(revisions|previews)$/.exec(path);
+    if (req.method === "GET" && reportSub?.[2] === "revisions") return reports.listRevisions(req, decodeURIComponent(reportSub[1]!));
+    if (req.method === "GET" && reportSub) return reports.preview(req, decodeURIComponent(reportSub[1]!), url);
+    if (req.method === "POST" && path === "/report-approvals") return reports.approveBulk(req);
     const outcomePath = /^\/incidents\/([^/]+)\/outcome$/.exec(path);
     if (req.method === "PUT" && outcomePath) return saveOutcome(req, decodeURIComponent(outcomePath[1]!));
-    const recipientPath = /^\/recipients\/([^/]+)(\/activity)?$/.exec(path);
-    if (req.method === "GET" && recipientPath) return recipientInfo(req, url, decodeURIComponent(recipientPath[1]!), recipientPath[2] !== undefined);
+    const recipientPath = /^\/recipients\/([^/]+)(\/activity|\/devices)?$/.exec(path);
+    if (req.method === "GET" && recipientPath) return recipientInfo(req, url, decodeURIComponent(recipientPath[1]!), recipientPath[2]);
     const assignmentPath = /^\/recipients\/([^/]+)\/assignments$/.exec(path);
     if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);

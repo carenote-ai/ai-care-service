@@ -1,4 +1,4 @@
-import { DashboardItem, GuardianRecipientListItem, RecipientActivity, RecipientAssignment, RecipientStaffDetail } from "@ai-care/contracts";
+import { DashboardItem, DeviceListItem, GuardianRecipientListItem, RecipientActivity, RecipientAssignment, RecipientStaffDetail } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 /**
@@ -72,6 +72,14 @@ export async function getRecipientActivity(http: Http, recipientId: string, date
   const search = date ? `?date=${encodeURIComponent(date)}` : "";
   const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}/activity${search}`);
   const parsed = RecipientActivity.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/** 대상자의 기기 목록(`ST-040` 기기 탭, 명세 02 F-DEV-04). 상태 판정은 서버가 `health`에 담아 줍니다. */
+export async function listRecipientDevices(http: Http, recipientId: string): Promise<DeviceListItem[]> {
+  const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}/devices`);
+  const parsed = DeviceListItem.array().safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }

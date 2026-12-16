@@ -1,10 +1,11 @@
-import { Alert, Badge, Button, Card, ForbiddenNotice, Icon, ListState, formatKstDate } from "@ai-care/ui";
-import { useMemo } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { isForbidden, type ReportListItem } from "../../api/index.js";
+import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, FilterBar, ForbiddenNotice, Icon, ListState, Modal, Tabs, TextInput, formatKstDate } from "@ai-care/ui";
+import { useMemo, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import type { ReportType } from "@ai-care/contracts";
+import { isForbidden, type ReportBulkApprovalResponse, type ReportListItem } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { REPORT_TYPE_LABEL } from "../../features/reports/labels.js";
-import { useReportList } from "../../features/reports/queries.js";
+import { REPORT_TABS, useBulkApprove, useReportList, useReportRecipients, type ReportTabKey } from "../../features/reports/queries.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
@@ -14,80 +15,198 @@ export interface ReportListLocationState {
   approved?: boolean;
 }
 
-function ReportRow({ item }: { item: ReportListItem }) {
+/** 일괄 승인에서 고를 수 있는 줄: 검토 대기 일일 리포트이고 이상 소견이 없어야 합니다(명세 05장 `SW-020`). */
+const isSelectable = (item: ReportListItem) => item.status === "PENDING_REVIEW" && item.type === "DAILY" && !item.hasAnomaly;
+/** 서버 일괄 승인 상한(contracts `ReportBulkApprovalRequest`) */
+const BULK_MAX = 100;
+
+const itemDate = (item: ReportListItem) => formatKstDate(item.reportDate ?? item.createdAt);
+
+function ReportRow({ item, checked, onCheck }: { item: ReportListItem; checked: boolean; onCheck: ((checked: boolean) => void) | null }) {
   return (
-    <li className="border-b border-divider last:border-b-0">
-      <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.socialWorkerReport(item.id)}>
+    <li className="flex items-center gap-2 border-b border-divider last:border-b-0">
+      {/* 고를 수 없는 줄도 같은 폭을 비워 글 시작 위치를 맞춥니다. */}
+      <div className="w-8 shrink-0">
+        {onCheck ? (
+          <Checkbox
+            label={<span className="sr-only">{`${item.recipient.name} ${itemDate(item)} 고르기`}</span>}
+            checked={checked}
+            onChange={(e) => onCheck(e.target.checked)}
+          />
+        ) : null}
+      </div>
+      <Link
+        className="flex min-w-0 flex-1 flex-col gap-1 py-3 text-fg-strong no-underline"
+        to={item.status === "PENDING_REVIEW" ? ROUTES.socialWorkerReport(item.id) : `/reports/${item.id}`}
+      >
         <span className="flex items-center justify-between gap-3">
           <strong>{item.recipient.name}</strong>
           <Icon name="angle" className="cn-chevron" />
         </span>
         <span className="flex flex-wrap items-center gap-2">
-          <Badge tone="gray">
-            {REPORT_TYPE_LABEL[item.type]}
-          </Badge>
+          <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
           {item.hasAnomaly ? <Badge tone="danger">이상 소견</Badge> : null}
           {item.isAiGenerationFailed ? <Badge tone="danger">AI 생성 실패</Badge> : null}
           {item.isInputChanged ? <Badge tone="warning">입력이 바뀜</Badge> : null}
           {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
         </span>
-        <span className="text-meta text-fg-subtle">{item.reportDate ? formatKstDate(item.reportDate) : formatKstDate(item.createdAt)}</span>
+        <span className="text-meta text-fg-subtle">{itemDate(item)}</span>
       </Link>
     </li>
   );
 }
 
+/** 일괄 승인 결과를 건별로 보입니다. */
+function BulkResult({ results, names, onClose }: { results: ReportBulkApprovalResponse["results"] | null; names: Map<string, string>; onClose: () => void }) {
+  return (
+    <Modal open={results !== null} onClose={onClose} title="일괄 승인 결과" size="sm">
+      <ul className="flex flex-col gap-2">
+        {results?.map((result) => (
+          <li key={result.reportId}>
+            <strong>{names.get(result.reportId)}</strong> · {"error" in result ? `승인하지 못함: ${(result.error as { message: string }).message}` : "승인"}
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}
+
 /**
- * SW-020 보고서 목록(명세 05장, 04 F-RPT-04). 중간발표 범위는 "검토 대기" 목록 하나입니다(탭·필터·일괄 승인은 뒤에).
+ * SW-020 보고서 목록(명세 05장, 04 F-RPT-04·05): 탭 4개, 거르기(종류·날짜·대상자), 일괄 승인.
  * 이상 소견 건이 위로 오는 순서는 서버가 정해 주고, 화면은 받은 순서를 그대로 보입니다.
+ * 탭과 거르기는 주소에 둬서 상세에서 돌아와도 남습니다.
  */
 export function ReportList() {
   const navigate = useNavigate();
   const { me } = useSession();
   const location = useLocation();
   const approved = (location.state as ReportListLocationState | null)?.approved === true;
-  const list = useReportList();
+  const [params, setParams] = useSearchParams();
+  const tab: ReportTabKey = REPORT_TABS.find((t) => t.key === params.get("tab"))?.key ?? "pending";
+  const filters = {
+    tab,
+    type: params.get("type") as ReportType | null,
+    date: params.get("date"),
+    recipientId: params.get("recipientId"),
+  };
+  const list = useReportList(filters);
+  const recipients = useReportRecipients();
+  const bulk = useBulkApprove();
+  const [selected, setSelected] = useState<ReadonlyMap<string, string>>(new Map());
+  const [result, setResult] = useState<{ results: ReportBulkApprovalResponse["results"]; names: Map<string, string> } | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
+  const generatingCount = list.data?.pages[0]?.generatingCount ?? 0;
+  // 목록에서 빠졌거나 고를 수 없게 된 줄은 고른 것에서도 뺍니다.
+  const chosen = items.filter((item) => isSelectable(item) && selected.has(item.id)).slice(0, BULK_MAX);
+
+  const setParam = (name: string, value: string | null) => {
+    setSelected(new Map());
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const check = (item: ReportListItem, checked: boolean) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (checked) next.set(item.id, item.recipient.name);
+      else next.delete(item.id);
+      return next;
+    });
+
+  const approveChosen = () => {
+    const names = new Map(chosen.map((item) => [item.id, `${item.recipient.name} ${itemDate(item)}`]));
+    setConfirming(false);
+    bulk.mutate(
+      chosen.map((item) => item.id),
+      {
+        onSuccess: (data) => {
+          setSelected(new Map());
+          setResult({ results: data.results, names });
+        },
+      },
+    );
+  };
+
+  const typeFilter = { name: "종류", value: filters.type, options: (Object.entries(REPORT_TYPE_LABEL) as Array<[ReportType, string]>).map(([value, label]) => ({ value, label })) };
+  const recipientFilter = {
+    name: "대상자",
+    value: filters.recipientId,
+    options: (recipients.data ?? []).map((r) => ({ value: r.id, label: r.name })),
+  };
+
+  const content = list.isPending ? (
+    <ListState state="loading" />
+  ) : list.isError && !list.data ? (
+    isForbidden(list.error) ? (
+      <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
+    ) : (
+      <ListState state="error" onRetry={() => void list.refetch()} />
+    )
+  ) : (
+    <div className="flex flex-col gap-3">
+      {list.isError ? (
+        <Alert tone="warning">
+          최신 상태를 불러오지 못했습니다. 마지막으로 받은 목록을 보여 줍니다.
+          <Button variant="secondary" size="small" onClick={() => void list.refetch()}>
+            다시 시도
+          </Button>
+        </Alert>
+      ) : null}
+      {tab === "pending" && generatingCount > 0 ? <p className="text-meta text-fg-subtle">생성 중 {generatingCount}건</p> : null}
+      {items.length === 0 ? (
+        <ListState state="empty" emptyMessage={tab === "pending" ? "검토할 보고서가 없습니다." : "보고서가 없습니다."} />
+      ) : (
+        <Card title={`${REPORT_TABS.find((t) => t.key === tab)!.label} ${items.length}건`} titleAs="h2">
+          <ul className="flex flex-col">
+            {items.map((item) => (
+              <ReportRow key={item.id} item={item} checked={selected.has(item.id)} onCheck={isSelectable(item) ? (checked) => check(item, checked) : null} />
+            ))}
+          </ul>
+        </Card>
+      )}
+      {list.hasNextPage ? (
+        <Button block variant="secondary" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+          {list.isFetchingNextPage ? "불러오는 중입니다" : "더 보기"}
+        </Button>
+      ) : null}
+      {chosen.length > 0 ? (
+        <Button block variant="primary" disabled={bulk.isPending} onClick={() => setConfirming(true)}>
+          {chosen.length}건 일괄 승인
+        </Button>
+      ) : null}
+    </div>
+  );
 
   return (
     <AppShell title="보고서">
       {approved ? <Alert tone="success">승인했습니다.</Alert> : null}
-      {list.isPending ? (
-        <ListState state="loading" />
-      ) : list.isError && !list.data ? (
-        isForbidden(list.error) ? (
-          <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
-        ) : (
-          <ListState state="error" onRetry={() => void list.refetch()} />
-        )
-      ) : (
-        <>
-          {list.isError ? (
-            <Alert tone="warning">
-              최신 상태를 불러오지 못했습니다. 마지막으로 받은 목록을 보여 줍니다.
-              <Button variant="secondary" size="small" onClick={() => void list.refetch()}>
-                다시 시도
-              </Button>
-            </Alert>
-          ) : null}
-          {items.length === 0 ? (
-            <ListState state="empty" emptyMessage="검토할 보고서가 없습니다." />
-          ) : (
-            <Card title={`검토 대기 ${items.length}건`} titleAs="h2">
-              <ul className="flex flex-col">
-                {items.map((item) => (
-                  <ReportRow key={item.id} item={item} />
-                ))}
-              </ul>
-            </Card>
-          )}
-          {list.hasNextPage ? (
-            <Button block variant="secondary" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-              {list.isFetchingNextPage ? "불러오는 중입니다" : "더 보기"}
-            </Button>
-          ) : null}
-        </>
-      )}
+      {bulk.isError ? <Alert tone="danger">일괄 승인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.</Alert> : null}
+      <FilterBar filters={[typeFilter, recipientFilter]} onChange={(name, value) => setParam(name === "종류" ? "type" : "recipientId", value)} />
+      <TextInput label="날짜" type="date" value={filters.date ?? ""} onChange={(e) => setParam("date", e.target.value || null)} />
+      <Tabs
+        label="보고서 상태"
+        current={tab}
+        onSelect={(key) => setParam("tab", key === "pending" ? null : key)}
+        items={REPORT_TABS.map((t) => ({ key: t.key, label: t.label, content }))}
+      />
+      <ConfirmDialog
+        open={confirming}
+        title={`${chosen.length}건을 승인할까요?`}
+        confirmLabel="승인하고 전달"
+        onConfirm={approveChosen}
+        onCancel={() => setConfirming(false)}
+      >
+        승인하면 건마다 바로 전달합니다. 받는 곳이 없는 건은 승인만 됩니다.
+      </ConfirmDialog>
+      <BulkResult results={result?.results ?? null} names={result?.names ?? new Map()} onClose={() => setResult(null)} />
     </AppShell>
   );
 }
