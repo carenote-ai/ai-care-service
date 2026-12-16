@@ -3,7 +3,7 @@
 
 import { INCIDENT_HANDLING_LABEL, REPORT_INCIDENT_STATUS_LABEL, REPORT_INCIDENT_TYPE_LABEL } from "./incident-handling.js";
 
-const LABELS: Record<string, string> = {
+export const LABELS: Record<string, string> = {
   header: "개요", who: "누가", when: "언제", where: "어디서", what: "무엇을", how: "어떻게", why: "왜",
   summaryLine: "오늘의 한 줄 요약", summary: "요약", overallStatus: "종합 상태", health: "건강", meal: "식사", mealCount: "식사 횟수",
   medication: "복약", emotion: "정서", activity: "활동", postureMinutes: "자세별 시간(분)", standing: "서 있음", sitting: "앉음", lying: "누움",
@@ -21,7 +21,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** 식별자는 기관에 필요한 값이 아니라 옮기지 않습니다. */
-const SKIPPED_KEYS = new Set(["incidentId", "reportId", "visitLogId", "deviceId", "refId", "refType", "code"]);
+export const SKIPPED_KEYS = new Set(["incidentId", "reportId", "visitLogId", "deviceId", "refId", "refType", "code"]);
 
 /** 칸 이름별 선택지 이름. 표에 없는 값은 그대로 적습니다. */
 const VALUE_LABELS: Record<string, Readonly<Record<string, string>>> = {
@@ -39,7 +39,7 @@ const VALUE_LABELS: Record<string, Readonly<Record<string, string>>> = {
 
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
-function textOf(key: string, value: string): string {
+export function textOf(key: string, value: string): string {
   if (value === "NO_RECORD") return "기록 없음";
   if (DATE_TIME.test(value)) return new Date(Date.parse(value) + 9 * 60 * 60 * 1000).toISOString().slice(0, 16).replace("T", " ");
   return VALUE_LABELS[key]?.[value] ?? value;

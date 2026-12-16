@@ -21,12 +21,12 @@ const config = loadConfig();
 const runtime = { db: {} as OutboxRuntime["db"], sqs: {} as OutboxRuntime["sqs"], outbox: {} as OutboxRuntime["outbox"] };
 const delivery = { mailer: null, pdf: { render: async () => new Uint8Array() }, maxAttempts: config.alert.send_retry_count, sendOpsAlert: async () => ({ status: "DUPLICATE" as const }) };
 const push = { dispatcher: { dispatch: async () => ({ ok: true as const, acceptedAt: new Date() }) }, alert: config.alert };
-const deps = { runtime, push, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, delivery, logger };
+const deps = { runtime, push, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, delivery, index: { embedder: null, pseudonymKey: null, chunk: config.chat }, logger };
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
 describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
   it("보고서 큐 처리기는 문서 추출·보고서 생성·반려 분석·전달과 일반 채널 `PUSH_SEND`를 갖고, 체인 타이머는 처리하지 않는다", () => {
-    expect(Object.keys(createReportHandlers(deps))).toEqual(["PUSH_SEND", "DOCUMENT_EXTRACT", "REPORT_GENERATE", "REPORT_REJECTION_ANALYZE", "REPORT_DELIVER"]);
+    expect(Object.keys(createReportHandlers(deps))).toEqual(["PUSH_SEND", "DOCUMENT_EXTRACT", "REPORT_GENERATE", "REPORT_REJECTION_ANALYZE", "REPORT_INDEX", "REPORT_DELIVER"]);
     const registry = createHandlerRegistry(createReportHandlers(deps));
     for (const type of ["ESCALATION_TIMER"] as const) {
       const message = createEnvelope({
@@ -106,7 +106,7 @@ describe("보고서 소비자를 켜지 못해도 긴급 큐 소비자는 돈다
     polled.clear();
     // main.ts와 같은 순서: 긴급 큐 소비자를 먼저 켜고, 보고서 소비자를 켭니다.
     const emergency = startQueueConsumer({ queue: "EMERGENCY", db: runtime.db, sqs, logger, handler: createHandlerRegistry({}) });
-    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, push, llm: null, generateRetryCount: config.report.generate_retry_count, delivery, logger: warnLogger });
+    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, push, llm: null, generateRetryCount: config.report.generate_retry_count, delivery, index: deps.index, logger: warnLogger });
     await new Promise((resolve) => setTimeout(resolve, 40));
     await emergency.stop({ timeoutMs: 500 });
     await report?.stop({ timeoutMs: 500 });

@@ -10,12 +10,15 @@ import {
 import { JOB_NAMES, runRetentionCleanupJob, runSessionExpiringNoticeJob, startDailyJobScheduler, type DailyJobScheduler } from "@ai-care/shared/jobs";
 import {
   createDailyReportHandler,
+  createEmbedderFromEnv,
   createReportDeliverHandler,
+  createReportIndexHandler,
   createReportRejectionHandler,
   mockRejectionResponder,
   mockDailyReportResponder,
   runDailyReportJob,
   runReportDeliveryJob,
+  type ReportIndexDeps,
   type ReportMailSender,
   type ReportPdfRenderer,
 } from "@ai-care/shared/reports";
@@ -41,6 +44,8 @@ export interface ReportQueueDeps {
     alert: DetectionConfig["alert"];
     ackTokenSecret?: string;
   };
+  /** 보고서 색인(#165). 임베딩 설정이나 가명 키가 없으면 색인하지 않습니다. */
+  index: Pick<ReportIndexDeps, "embedder" | "pseudonymKey" | "chunk">;
   logger: Logger;
 }
 
@@ -58,6 +63,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox }),
     REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
     REPORT_REJECTION_ANALYZE: createReportRejectionHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
+    REPORT_INDEX: createReportIndexHandler({ db: deps.runtime.db, ...deps.index, logger: deps.logger }),
     REPORT_DELIVER: createReportDeliverHandler({
       db: deps.runtime.db,
       outbox: deps.runtime.outbox,
@@ -74,6 +80,15 @@ export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConf
     timeoutSec: config.report.llm_timeout_sec,
     mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, REPORT_REJECTION: mockRejectionResponder },
   });
+}
+
+/** 보고서 색인(#165)의 임베딩(`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL`)과 가명 키(`PSEUDONYM_HMAC_KEY`). 제한시간은 `report.llm_timeout_sec`입니다. */
+export function createIndexDepsForWorker(env: NodeJS.ProcessEnv, config: DetectionConfig): ReportQueueDeps["index"] {
+  return {
+    embedder: createEmbedderFromEnv(env, { timeoutSec: config.report.llm_timeout_sec }),
+    pseudonymKey: env.PSEUDONYM_HMAC_KEY?.trim() || null,
+    chunk: config.chat,
+  };
 }
 
 /**
