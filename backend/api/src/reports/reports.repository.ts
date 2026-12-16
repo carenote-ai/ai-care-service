@@ -1,7 +1,7 @@
 import type { ReportStatus, ReportType } from "@ai-care/contracts";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 // 보고서 조회·승인이 읽고 쓰는 쿼리 (이슈 #141 중간발표 범위). 시각은 DB 시각(`now()`)으로 정합니다.
 
@@ -30,7 +30,7 @@ export interface ReportListRow {
 
 export interface ReportListFilter {
   userId: string;
-  status?: ReportStatus | undefined;
+  status?: ReportStatus[] | undefined;
   type?: ReportType | undefined;
   recipientId?: string | undefined;
   excludeTest: boolean;
@@ -47,7 +47,7 @@ export async function listReports(db: DbExecutor, filter: ReportListFilter): Pro
   const conditions: SQL[] = [
     sql`EXISTS (SELECT 1 FROM ${recipientAssignments} WHERE ${recipientAssignments.recipientId} = ${reports.recipientId} AND ${recipientAssignments.userId} = ${filter.userId})`,
   ];
-  if (filter.status) conditions.push(eq(reports.status, filter.status));
+  if (filter.status) conditions.push(inArray(reports.status, filter.status));
   if (filter.type) conditions.push(eq(reports.type, filter.type));
   if (filter.recipientId) conditions.push(eq(reports.recipientId, filter.recipientId));
   if (filter.excludeTest) conditions.push(eq(reports.isTest, false));
