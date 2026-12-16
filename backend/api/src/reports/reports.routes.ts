@@ -1,4 +1,4 @@
-import { ReportBulkApprovalRequest, ReportEditRequest, ReportListQuery, ReportPreviewQuery, Uuid } from "@ai-care/contracts";
+import { ReportBulkApprovalRequest, ReportEditRequest, ReportListQuery, ReportRejectionRequest, ReportPreviewQuery, Uuid } from "@ai-care/contracts";
 import { ok } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -19,7 +19,8 @@ export type ReportRoutesDeps = ReportsDeps & {
 
 const params = z.object({ reportId: Uuid });
 const SOCIAL_WORKER = ["SOCIAL_WORKER"] as const;
-const LIST_ROLES = ["SOCIAL_WORKER", "ADMIN"] as const;
+const LIST_ROLES = ["SOCIAL_WORKER", "ADMIN", "CARE_WORKER"] as const;
+const SUPPLEMENT_ROLES = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 const DETAIL_ROLES = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 
 export function reportRoutes(deps: ReportRoutesDeps) {
@@ -76,6 +77,24 @@ export function reportRoutes(deps: ReportRoutesDeps) {
         preHandler: guard({ roles: SOCIAL_WORKER }),
       },
       async (request) => ok(request.traceId, await service.edit(requireAuthUser(request), request.params.reportId, request.body, request.traceId)),
+    );
+
+    app.post(
+      "/reports/:reportId/rejection",
+      {
+        schema: { tags: ["reports"], summary: "반려(배정된 사회복지사, 검토 대기인 일일 리포트, 사유 필수)", params, body: ReportRejectionRequest },
+        preHandler: guard({ roles: SOCIAL_WORKER }),
+      },
+      async (request) => ok(request.traceId, await service.reject(requireAuthUser(request), request.params.reportId, request.body.reason, request.traceId)),
+    );
+
+    app.post(
+      "/reports/:reportId/regeneration",
+      {
+        schema: { tags: ["reports"], summary: "보완 완료(배정된 생활지원사·사회복지사). 반려된 일일 리포트를 새 판으로 다시 만듦", params },
+        preHandler: guard({ roles: SUPPLEMENT_ROLES }),
+      },
+      async (request) => ok(request.traceId, await service.regenerate(requireAuthUser(request), request.params.reportId, request.traceId)),
     );
 
     app.get(

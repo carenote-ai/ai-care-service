@@ -181,6 +181,10 @@ export interface CareApi {
   /** 일괄 승인(`SW-020`) */
   approveReports(reportIds: string[]): Promise<ReportBulkApprovalResponse>;
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
+  /** 보고서 반려(`SW-032`) */
+  rejectReport(reportId: string, reason: string): Promise<reports.ReportRejectionResponse>;
+  /** 보완 완료(`ST-071`). 보고서를 다시 만듭니다. */
+  regenerateReport(reportId: string): Promise<reports.ReportRegenerationResponse>;
   /** 전달 현황(`SW-033`) */
   listReportDeliveries(reportId: string): Promise<ReportDeliveriesResponse>;
   /** 실패한 전달 다시 보내기(`SW-033`) */
@@ -247,6 +251,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     resendReport: (reportId) => reports.resendReport(authed, reportId),
     getDeliveryAttachment: (deliveryId) => reports.getDeliveryAttachment(authed, deliveryId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
+    rejectReport: (reportId, reason) => reports.rejectReport(authed, reportId, reason),
+    regenerateReport: (reportId) => reports.regenerateReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
   };

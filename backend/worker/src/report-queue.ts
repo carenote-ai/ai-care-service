@@ -11,6 +11,8 @@ import { JOB_NAMES, runRetentionCleanupJob, runSessionExpiringNoticeJob, startDa
 import {
   createDailyReportHandler,
   createReportDeliverHandler,
+  createReportRejectionHandler,
+  mockRejectionResponder,
   mockDailyReportResponder,
   runDailyReportJob,
   runReportDeliveryJob,
@@ -55,6 +57,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
     }),
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox }),
     REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
+    REPORT_REJECTION_ANALYZE: createReportRejectionHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
     REPORT_DELIVER: createReportDeliverHandler({
       db: deps.runtime.db,
       outbox: deps.runtime.outbox,
@@ -69,7 +72,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
 export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConfig): LlmClient | null {
   return createLlmFromEnv(env, {
     timeoutSec: config.report.llm_timeout_sec,
-    mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder },
+    mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, REPORT_REJECTION: mockRejectionResponder },
   });
 }
 

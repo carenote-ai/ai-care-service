@@ -1162,6 +1162,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
     const reportDetail = /^\/reports\/([^/]+)$/.exec(path);
     if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
+    const reportRejection = /^\/reports\/([^/]+)\/rejection$/.exec(path);
+    if (req.method === "POST" && reportRejection) return reports.reject(req, decodeURIComponent(reportRejection[1]!));
+    const reportRegeneration = /^\/reports\/([^/]+)\/regeneration$/.exec(path);
+    if (req.method === "POST" && reportRegeneration) return reports.regenerate(req, decodeURIComponent(reportRegeneration[1]!));
     const reportApproval = /^\/reports\/([^/]+)\/approval$/.exec(path);
     if (req.method === "POST" && reportApproval) return reports.approve(req, decodeURIComponent(reportApproval[1]!));
     if (req.method === "PATCH" && reportDetail) return reports.edit(req, decodeURIComponent(reportDetail[1]!));

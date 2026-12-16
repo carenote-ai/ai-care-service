@@ -59,7 +59,13 @@ function Revisions({ reportId }: { reportId: string }) {
               </span>
               {entry.edits.map((edit, i) => (
                 <p key={i}>
-                  <del className="text-fg-subtle">{edit.before ?? "내용 없음"}</del> {edit.after}
+                  {entry.reason === "REJECTED" ? (
+                    `사유: ${edit.after}`
+                  ) : (
+                    <>
+                      <del className="text-fg-subtle">{edit.before ?? "내용 없음"}</del> {edit.after}
+                    </>
+                  )}
                 </p>
               ))}
             </li>
