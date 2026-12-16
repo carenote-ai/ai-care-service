@@ -579,6 +579,9 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
      * 처리기처럼 보류 끝의 재확인을 시작한 이력(`STEP_CHANGED`, `CALL_HOLD` → `RECHECK`)도 남깁니다(#566, 부록 B 309번이 이 시각으로 가림).
      */
     async function endHold(incidentId: string, after: { timerPhase: "RECHECK" | null }) {
+      // 처리기는 알림 생성 시각과 보류 끝 시각을 ms 단위(JS Date)로 비교합니다. 직전에 만든 알림과 같은 ms가 되면
+      // "보류 끝 뒤에 만든 알림"으로 읽히므로, DB 시계가 넘어간 뒤에 보류를 끝냅니다(#796).
+      await env.tmp.pool.query("SELECT pg_sleep(0.005)");
       await env.db.insert(incidentEvents).values({
         incidentId,
         kind: "STEP_CHANGED",
