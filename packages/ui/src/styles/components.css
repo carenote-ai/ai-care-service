@@ -725,6 +725,11 @@ textarea.krds-input.cn-textarea {
 .cn-tabs {
   gap: var(--krds-gap-5);
 }
+/* 탭 내용은 글 길이에 맞춰 줄지 않고 폭을 채우고, 카드 사이를 띄웁니다. */
+.cn-tabs > .tab-conts {
+  align-self: stretch;
+  gap: var(--krds-gap-5);
+}
 .cn-tabs .tab.full .btn-tab {
   height: auto;
   min-height: var(--krds-tab--full-button-size-height);
