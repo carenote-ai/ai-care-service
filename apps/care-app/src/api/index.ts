@@ -18,6 +18,7 @@ import type {
   VisitLogConfirmationResponse,
   VisitLogCreateRequest,
   VisitLogDetail,
+  VisitLogListQueryInput,
   VisitLogSaveResponse,
   VisitLogSchemaResponse,
   VisitLogUpdateRequest,
@@ -33,6 +34,7 @@ import * as signup from "./signup.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
 import type { ReportApprovalResponse, ReportDetail, ReportListPage } from "./reports.js";
+import type { VisitLogListPage } from "./visitLogs.js";
 import type {
   ActionRequest,
   ActionResponse,
@@ -54,6 +56,7 @@ export { ApiError, isForbidden, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
 export type { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListPage } from "./reports.js";
+export type { VisitLogListPage } from "./visitLogs.js";
 export type {
   ActionRequest,
   ActionResponse,
@@ -93,6 +96,8 @@ export interface CareApi {
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
+  listAllDashboardRecipients(): Promise<DashboardItem[]>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
@@ -127,6 +132,8 @@ export interface CareApi {
   createVisitLog(body: VisitLogCreateRequest): Promise<VisitLogSaveResponse>;
   /** 안부확인 기록 1건(`ST-050`, `CW-021`의 기존 기록) */
   getVisitLog(visitLogId: string): Promise<VisitLogDetail>;
+  /** 안부확인 목록 한 쪽(`CW-040`, 커서 방식). 확인 전이 위, 그 안에서 방문일 최신순 */
+  listVisitLogs(query?: VisitLogListQueryInput): Promise<VisitLogListPage>;
   /** 안부확인 수정(`CW-020` 수정 모드, 작성자) */
   updateVisitLog(visitLogId: string, body: VisitLogUpdateRequest): Promise<VisitLogDetail>;
   /** 안부확인 취소(`ST-050`, 작성자) */
@@ -157,6 +164,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
@@ -174,6 +182,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getVisitLogSchema: () => visitLogs.getVisitLogSchema(authed),
     createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
     getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),
+    listVisitLogs: (query) => visitLogs.listVisitLogs(authed, query),
     updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     listReports: (query) => reports.listReports(authed, query),

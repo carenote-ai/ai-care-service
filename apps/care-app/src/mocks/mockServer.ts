@@ -1088,6 +1088,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
   const visitLogApi = createMockVisitLogs({
     ok,
+    okList: (data, nextCursor) => json(200, { data, meta: { nextCursor, traceId: traceId() } }),
+    recipientNameOf: (recipientId) => mockDashboard(now()).find((r) => r.id === recipientId)?.name ?? "대상자",
     fail,
     now,
     viewer(req) {
