@@ -2,6 +2,7 @@ import type { DuplicateResolution } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
+  NotificationContentResponse,
   DashboardItem,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
@@ -141,6 +142,8 @@ export interface CareApi {
   getIncidentDetail(incidentId: string): Promise<IncidentDetail>;
   /** 직전 10초 좌표(`ST-020`·`ST-031` 재생) */
   getIncidentClips(incidentId: string): Promise<IncidentClipsResponse>;
+  /** 알림 1건의 문구(제목·본문). 긴급 창이 서버 템플릿 문구를 그대로 보일 때 씁니다. */
+  getNotificationContent(notificationId: string): Promise<NotificationContentResponse>;
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
@@ -237,6 +240,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getGuardianIncident: (incidentId) => incidents.getGuardianIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
     getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
+    getNotificationContent: (notificationId) => incidents.getNotificationContent(authed, notificationId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),

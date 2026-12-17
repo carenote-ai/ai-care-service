@@ -284,6 +284,10 @@ export interface MockServer {
   notificationEvents: Array<{ notificationId: string; status: string }>;
   /** 다음 `count`번의 열람·도착 보고를 서버 오류(500)로 돌려줍니다(다시 보내는지 확인). */
   failNextNotificationEvents(count: number): void;
+  /** 알림 문구 조회(`GET /notifications/{id}`)로 서버가 받은 알림 ID 순서 */
+  notificationContentRequests: string[];
+  /** 다음 `count`번의 알림 문구 조회를 서버 오류(500)로 돌려줍니다. */
+  failNextNotificationContent(count: number): void;
   /** 서버가 기록한 조치(같은 요청 ID로 다시 온 것은 처음 한 번만 남습니다) */
   actions: MockActionRecord[];
   /** 서버가 받은 조치 요청 전부(다시 보낸 것 포함). 재시도가 같은 요청 ID로 갔는지 볼 때 씁니다. */
@@ -381,6 +385,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const notificationIncident = new Map<string, string>();
   const notificationEvents: MockServer["notificationEvents"] = [];
   let notificationEventFailures = 0;
+  const notificationContentRequests: string[] = [];
+  let notificationContentFailures = 0;
   const realtimeListeners = new Set<(update: IncidentUpdate) => void>();
   const authListeners = new Set<() => void>();
   let realtimeConnected = true;
@@ -1079,6 +1085,41 @@ export function createMockServer(options: MockServerOptions): MockServer {
     });
   }
 
+  /**
+   * `GET /notifications/{id}`: 알림 1건의 문구(명세 03 F-ESC-01, 서버 고정 템플릿). 받는 사람 본인만 부를 수 있어
+   * 모르는 알림은 404입니다. 문구는 서버 템플릿 `STEP_FALL`(담당자)·`GUARDIAN_FALL`(보호자)과 같은 모양입니다.
+   */
+  function notificationContent(req: Request, notificationId: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    notificationContentRequests.push(notificationId);
+    if (notificationContentFailures > 0) {
+      notificationContentFailures -= 1;
+      return fail("INTERNAL_ERROR");
+    }
+    const incident = incidentMap.get(notificationIncident.get(notificationId) ?? "");
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    const isGuardian = auth.account.me.role === "GUARDIAN";
+    const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(incident.detectedAt));
+    const title = `[${isGuardian ? "확인 필요" : "낙상 의심"}] ${incident.recipientName} 님`;
+    const body = isGuardian
+      ? `${clock}에 낙상이 의심됩니다. 담당자에게 알렸습니다. 응급 시 직접 119에 신고하세요.`
+      : `${incident.camera ?? "카메라"} · ${clock} 감지. 지금 확인해 주세요.`;
+    return ok({
+      notificationId,
+      type: isGuardian ? "INCIDENT_GUARDIAN" : "INCIDENT_STEP",
+      channel: "EMERGENCY",
+      step: isGuardian ? null : incident.step,
+      incidentId: incident.id,
+      reportId: null,
+      visitLogId: null,
+      recipientId: incident.recipientId,
+      title,
+      body,
+      createdAt: incident.detectedAt,
+    });
+  }
+
   /** 보호자 홈 목록. 공유 알림이 켜진 진행 중 사건이 있으면 그 어르신이 "확인 필요"가 됩니다(없는 필드는 서버처럼 싣지 않음). */
   function guardianRecipients(): GuardianRecipientListItem[] {
     const open = [...incidentMap.values()].find((i) => i.isAssigned && i.guardian.isAlertEnabled && OPEN_STATUSES.has(i.status));
@@ -1209,6 +1250,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && codePath) return registrationCode(req, null, decodeURIComponent(codePath[1]!));
     const assignmentPath = /^\/recipients\/([^/]+)\/assignments$/.exec(path);
     if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
+    const content = /^\/notifications\/([^/]+)$/.exec(path);
+    if (req.method === "GET" && content) return notificationContent(req, decodeURIComponent(content[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);
     if (req.method === "POST" && event) return notificationEvent(req, decodeURIComponent(event[1]!));
     if (req.method === "POST" && path === "/chat/questions") return chatAnswer(req);
@@ -1280,6 +1323,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
       for (const release of waiting) release();
     },
     notificationEvents,
+    notificationContentRequests,
+    failNextNotificationContent: (count) => {
+      notificationContentFailures = count;
+    },
     failNextNotificationEvents(count) {
       notificationEventFailures = count;
     },
