@@ -1,6 +1,10 @@
 import { API_BASE_URL, USE_MOCK_API } from "./config/env.js";
 import { isNativeShell } from "./config/platform.js";
 import { createWebAlertFeedback } from "./features/emergency/feedback.js";
+import { OFFLINE_CACHE_DAY } from "./config/env.js";
+import { createOfflineListStore } from "./offline/offlineList.js";
+import { createNativeSecureStorage } from "./offline/secureStorage.js";
+import { loadSecureRefreshTokenStore } from "./session/secureRefreshTokenStore.js";
 import { createNativeDevicePermissions } from "./permissions/devicePermissions.js";
 import { createStoragePushTokenStore } from "./push/pushTokenStore.js";
 import { createNativePushSource, loadNativePushPlugin } from "./push/index.js";
@@ -56,8 +60,12 @@ export async function createRuntimeServices(): Promise<Services> {
       devicePermissions: isNativeShell() ? createNativeDevicePermissions() : undefined,
     });
   }
+  // 껍데기(Android)에서는 갱신 토큰과 서버 없이 보는 목록을 기기 암호화 저장소에 둡니다(F-OPS-07). PC 브라우저는 쓰지 않습니다.
+  const secure = isNativeShell() ? createNativeSecureStorage() : null;
   return createServices({
     fetch: window.fetch.bind(window),
+    refreshTokenStore: secure ? await loadSecureRefreshTokenStore(secure) : undefined,
+    offlineList: secure ? createOfflineListStore({ storage: secure, retentionDay: OFFLINE_CACHE_DAY }) : undefined,
     realtime: (session) =>
       createWebSocketRealtime({
         url: realtimeUrl(API_BASE_URL),

@@ -1,7 +1,7 @@
 // 서버가 `view=dashboard`를 아직 몰라 기본 대상자 목록을 줘도 홈이 깨지지 않게, 형식이 맞지 않으면 오류로 던집니다(실제 서버 점검, #274).
 import { describe, expect, it } from "vitest";
-import { createHttp, NetworkError } from "./client.js";
-import { getDashboard, listAllDashboardRecipients, listDashboardRecipients, listGuardianRecipients } from "./recipients.js";
+import { createHttp, NetworkError, type Http } from "./client.js";
+import { getDashboard, listAllDashboardRecipients, listDashboardRecipients, listGuardianRecipients, listOfflineCache } from "./recipients.js";
 
 function httpReturning(data: unknown) {
   const fetchImpl = (async () => new Response(JSON.stringify({ data, meta: { nextCursor: null, traceId: "t" } }), { status: 200 })) as typeof fetch;
@@ -108,5 +108,28 @@ describe("getDashboard (SW-010, 이슈 161)", () => {
 
   it("meta.summary가 없거나 형식이 다르면 NetworkError로 던진다", async () => {
     await expect(getDashboard(httpReturning([dashboardItem]))).rejects.toBeInstanceOf(NetworkError);
+  });
+});
+
+describe("listOfflineCache", () => {
+  const item = { id: "11111111-1111-4111-8111-111111111111", recipientCode: "RC-0001", name: "김순자", phone: null };
+  const page = (data: unknown, nextCursor: string | null) => ({ data, meta: { nextCursor } });
+
+  it("커서를 끝까지 읽어 한 목록으로 돌려준다", async () => {
+    const paths: string[] = [];
+    const item2 = { ...item, id: "22222222-2222-4222-8222-222222222222", recipientCode: "RC-0002" };
+    const http = {
+      requestPage: async (_method: string, path: string) => {
+        paths.push(path);
+        return path.includes("cursor=c1") ? page([item2], null) : page([item], "c1");
+      },
+    } as unknown as Http;
+    expect(await listOfflineCache(http)).toEqual([item, item2]);
+    expect(paths[0]).toContain("view=offline-cache");
+  });
+
+  it("허용 목록 밖의 칸(주소)이 있는 응답은 저장하지 않고 던진다", async () => {
+    const http = { requestPage: async () => page([{ ...item, address: "서울" }], null) } as unknown as Http;
+    await expect(listOfflineCache(http)).rejects.toThrow("서버 응답 형식");
   });
 });

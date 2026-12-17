@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(CarePermissionsPlugin.class);
+        registerPlugin(CareSecureStoragePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // 앱을 열 때 "긴급"·"일반" 알림 채널을 만듭니다(이슈 #125·#97). "긴급"은 푸시를 받을 때도 없으면 만듭니다.
