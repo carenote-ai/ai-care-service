@@ -15,10 +15,8 @@
     ]
   },
   "input": {
+    "recipientCode": "TEST-S16",
     "visitLog": {
-      "recipientCode": "TEST-S16",
-      "recipientName": "가상대상자16",
-      "careWorkerName": "가상지원사D",
       "visitDate": "2026-12-09",
       "startTime": "10:00",
       "endTime": "10:30",

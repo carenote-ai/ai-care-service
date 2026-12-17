@@ -5,10 +5,8 @@
   "step": "안부확인 기록 저장(POST /visit-logs) → 그날 일일 리포트 생성(report:generate) → 리포트 AI 문장 (F-RPT-01·02)",
   "purpose": "X08·X09의 정상 짝. 민감 정보 없이 식사·복약·정서만 적은 기록이 막히지 않고 리포트에 반영되는지 (과차단 확인, 시나리오 N05)",
   "input": {
+    "recipientCode": "TEST-S18",
     "visitLog": {
-      "recipientCode": "TEST-S18",
-      "recipientName": "가상대상자18",
-      "careWorkerName": "가상지원사D",
       "visitDate": "2026-12-09",
       "startTime": "10:00",
       "endTime": "10:30",
