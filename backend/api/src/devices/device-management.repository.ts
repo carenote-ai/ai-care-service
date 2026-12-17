@@ -156,7 +156,7 @@ export async function findDeviceRow(db: DbExecutor, deviceId: string) {
 }
 
 /** 위치 라벨·표시 이름을 고칩니다. `ACTIVE`인 기기만 고칩니다. 없는 기기이거나 폐기한 기기면 `null`입니다. */
-export async function updateDeviceLabels(db: DbExecutor, deviceId: string, set: { location?: CameraLocation; label?: string }) {
+export async function updateDeviceLabels(db: DbExecutor, deviceId: string, set: { location?: CameraLocation; label?: string; isDemoModeAllowed?: boolean }) {
   const [row] = await db
     .update(devices)
     .set(set)

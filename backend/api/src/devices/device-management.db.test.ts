@@ -639,6 +639,34 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       const [row] = await db.select().from(devices).where(eq(devices.id, device.deviceId));
       expect(row).toMatchObject({ location: "BEDROOM", label: "안방", status: "REVOKED" });
     });
+
+    it("관리자가 데모 모드 허용을 켜고 끈다. 다른 칸은 그대로다 (#162)", async () => {
+      const recipient = await makeRecipient();
+      const device = await makeDevice(recipient.id);
+      const on = await req("PATCH", `/devices/${device.deviceId}`, adminToken, { isDemoModeAllowed: true });
+      expect(on.status, on.raw).toBe(200);
+      expect(DeviceListItem.parse(on.body.data)).toMatchObject({ id: device.deviceId, isDemoModeAllowed: true, location: "BEDROOM", label: "안방" });
+      const [onRow] = await db.select().from(devices).where(eq(devices.id, device.deviceId));
+      expect(onRow).toMatchObject({ isDemoModeAllowed: true, location: "BEDROOM", label: "안방", status: "ACTIVE" });
+
+      const off = await req("PATCH", `/devices/${device.deviceId}`, adminToken, { isDemoModeAllowed: false });
+      expect(off.status, off.raw).toBe(200);
+      expect(DeviceListItem.parse(off.body.data).isDemoModeAllowed).toBe(false);
+      const [offRow] = await db.select().from(devices).where(eq(devices.id, device.deviceId));
+      expect(offRow!.isDemoModeAllowed).toBe(false);
+    });
+
+    it("담당자는 데모 모드 허용을 켤 수 없고, 폐기한 기기는 켤 수 없다 (#162)", async () => {
+      const recipient = await makeRecipient();
+      const device = await makeDevice(recipient.id);
+      const { token } = await assignedStaff(recipient.id);
+      expect((await req("PATCH", `/devices/${device.deviceId}`, token, { isDemoModeAllowed: true })).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      expect((await req("PATCH", `/devices/${device.deviceId}`, adminToken, { isDemoModeAllowed: "yes" })).body.error?.code).toBe("VALIDATION_FAILED");
+      expect((await req("POST", `/devices/${device.deviceId}/revocation`, adminToken)).status).toBe(200);
+      expect((await req("PATCH", `/devices/${device.deviceId}`, adminToken, { isDemoModeAllowed: true })).status).toBe(404);
+      const [row] = await db.select().from(devices).where(eq(devices.id, device.deviceId));
+      expect(row!.isDemoModeAllowed).toBe(false);
+    });
   });
 
   // ── 토큰 폐기 ────────────────────────────────────────────────────────────

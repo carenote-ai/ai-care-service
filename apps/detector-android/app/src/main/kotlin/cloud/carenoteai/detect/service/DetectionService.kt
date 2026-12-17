@@ -3,6 +3,7 @@ package cloud.carenoteai.detect.service
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.Looper
@@ -65,6 +66,8 @@ import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
 
 /**
  * 상시 감지 서비스(F-DEV-07). 포그라운드 서비스(카메라)로 돌고 상태 표시줄에 "돌봄 진행 중"을 고정합니다.
@@ -88,9 +91,14 @@ import java.util.concurrent.TimeUnit
  *   FCM `CHECK_STATE`를 받으면 WebSocket을 다시 잇고 상태를 바로 조회합니다([DeviceCommand]).
  * - 판정한 프레임을 1분 칸에 모아 시각이 끝나면 `ACTIVITY_BATCH`를 보내고, 실패하면 24시간까지 보관합니다([ActivityRecorder], #113).
  * - 영상은 저장하지 않습니다. 영상 송출(#175)은 뒤 이슈가 이 서비스에 붙입니다.
+ * - 시연용 영상 입력(#162): 카메라 분석기에 [DemoInput]의 입력구를 붙입니다. 영상 프레임은 카메라 프레임과 같은 분석 스레드·분석기·판정을 탑니다.
+ *   받은 설정마다 "데모 모드 허용"을 [DemoInput]에 알리고, 꺼지면 데모를 멈춥니다.
  */
 class DetectionService : LifecycleService() {
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    /** 시연용 영상 프레임이 분석 줄에 들어가 있는지. 하나씩만 넣어 프레임이 줄에 쌓이지 않게 합니다(#162). */
+    private val isDemoFrameQueued = AtomicBoolean(false)
     private var analyzer: PoseAnalyzer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var eventSender: EventSender? = null
@@ -201,6 +209,8 @@ class DetectionService : LifecycleService() {
     private fun applySettings(settings: DeviceSettings) {
         if (!DetectionStatus.isServiceRunning) return
         DetectionStatus.isAppUpdateNeeded = settings.isUpdateNeeded(BuildConfig.VERSION_NAME)
+        // "데모 모드 허용"은 감지 값이 아니라 설정 버전이 바뀌지 않으므로, 같은 버전이어도 받을 때마다 반영합니다(#162).
+        DemoInput.onAllowedChanged(settings.isDemoModeAllowed)
         val current = active
         if (current == null) {
             active = ActiveDetection(settings, shadowModelStore::version)
@@ -228,6 +238,7 @@ class DetectionService : LifecycleService() {
             startCamera(currentInferenceFps(settings))
         } else {
             analyzer?.setInferenceFps(currentInferenceFps(settings))
+            DemoInput.inferenceFps = currentInferenceFps(settings)
         }
         cameraInferenceFps = device.inferenceFps
         startHeartbeat()
@@ -240,10 +251,11 @@ class DetectionService : LifecycleService() {
         mainHandler.removeCallbacks(cameraRetry)
         closeAnalyzer()
         cameraHealth.onAttempt(SystemClock.uptimeMillis())
-        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::streamFrame, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onFall = ::onFallConfirmed)
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::onJudged, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onFall = ::onFallConfirmed)
         val poseAnalyzer = PoseAnalyzer(
             this,
             inferenceFps,
+            isCameraPaused = { DemoInput.isActive },
             onLuma = { luma, uptimeMs -> active?.let { darkness.onLuma(luma, uptimeMs, it.settings.device.darkLumaThreshold) } },
         ) { frame ->
             fpsMeter.onFrame()
@@ -251,6 +263,8 @@ class DetectionService : LifecycleService() {
             processor.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis())
         }
         analyzer = poseAnalyzer
+        DemoInput.inferenceFps = inferenceFps
+        DemoInput.frameSink = { bitmap -> queueDemoFrame(poseAnalyzer, bitmap) }
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             if (analyzer !== poseAnalyzer) return@addListener
@@ -272,6 +286,28 @@ class DetectionService : LifecycleService() {
                 scheduleCameraRetry()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /**
+     * 시연용 영상 프레임 하나를 카메라 분석 스레드에 넣습니다(#162). 앞 프레임이 아직 줄에 있으면 버리고 거짓입니다.
+     * 분석기가 바뀌었으면(카메라 다시 열기) 버립니다. 넣는 쪽은 영상 읽기 스레드입니다.
+     */
+    private fun queueDemoFrame(target: PoseAnalyzer, bitmap: Bitmap): Boolean {
+        if (cameraExecutor.isShutdown || !isDemoFrameQueued.compareAndSet(false, true)) return false
+        cameraExecutor.execute {
+            try {
+                if (analyzer === target && DemoInput.isActive) target.analyzeBitmap(bitmap)
+            } finally {
+                isDemoFrameQueued.set(false)
+            }
+        }
+        return true
+    }
+
+    /** 판정이 끝난 프레임마다 분석 스레드에서 불립니다. 데모 화면의 판정 상태를 남기고 사건 모드 좌표를 보냅니다. */
+    private fun onJudged(frame: PoseFrame, posture: Posture?) {
+        DemoInput.onJudged(posture)
+        streamFrame(frame, posture)
     }
 
     /**
@@ -323,6 +359,7 @@ class DetectionService : LifecycleService() {
         cameraState?.removeObservers(this)
         cameraState = null
         boundAnalysis = null
+        DemoInput.frameSink = null
         val current = analyzer ?: return
         analyzer = null
         cameraProvider?.unbindAll()
@@ -381,7 +418,10 @@ class DetectionService : LifecycleService() {
             before.evaluate(vitals.temperatureC).also { next ->
                 if (next != previousFps) {
                     Log.i(TAG, "발열 단계 추론 fps: $previousFps → $next")
-                    mainHandler.post { analyzer?.setInferenceFps(next) }
+                    mainHandler.post {
+                        analyzer?.setInferenceFps(next)
+                        if (analyzer != null) DemoInput.inferenceFps = next
+                    }
                 }
             }
         } ?: device.inferenceFps
@@ -554,6 +594,7 @@ class DetectionService : LifecycleService() {
     /** 낙상이 확정되면 한 번 불립니다. 이벤트에는 판정에 쓴 설정의 `configVersion`이 실려 있습니다([ActiveDetection]). 좌표는 로그에 남기지 않습니다. */
     private fun onFallConfirmed(event: PendingEvent) {
         Log.i(TAG, "낙상 확정")
+        if (DemoInput.isActive) DemoInput.onFall(fallScoreOf(event))
         eventSender?.submit(event)
         DetectionStatus.onFallDetected(SystemClock.uptimeMillis())
     }
@@ -633,7 +674,12 @@ class DetectionService : LifecycleService() {
         wakeLock = lock
     }
 
+    /** 데모 화면에 보일 의심 점수(이벤트 본문의 `payload.score`). 읽지 못하면 `null` */
+    private fun fallScoreOf(event: PendingEvent): Double? =
+        runCatching { JSONObject(event.body).optJSONObject("payload")?.optDouble("score")?.takeIf { !it.isNaN() } }.getOrNull()
+
     override fun onDestroy() {
+        DemoInput.onServiceStopped()
         DetectionStatus.onServiceStopped()
         super.onDestroy()
         eventSender?.shutdown()

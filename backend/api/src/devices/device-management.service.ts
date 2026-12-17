@@ -257,7 +257,8 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
     },
 
     /**
-     * `PATCH /devices/{deviceId}` (관리자) — 위치 라벨·표시 이름 수정. "데모 모드 허용"은 #162입니다.
+     * `PATCH /devices/{deviceId}` (관리자) — 위치 라벨·표시 이름, "데모 모드 허용"(03 F-DET-08, #162) 수정.
+     * 데모 모드 허용이 켜진 기기의 사건은 서버가 테스트로 표시합니다(보안 SR-20). 감지 앱은 다음 설정 받기 때 바뀐 값을 읽습니다.
      * 폐기한 기기는 고치지 않습니다(사건 이력에 남은 위치 표시가 달라지지 않게). 그때의 답은 없는 기기와 같은 404입니다(전용 오류 코드가 명세에 없음, `[제안]`).
      */
     async update(actor: DeviceActor, deviceId: string, body: DeviceUpdateRequest): Promise<DeviceListItem> {
@@ -265,6 +266,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       const row = await repo.updateDeviceLabels(db, deviceId, {
         ...(body.location !== undefined ? { location: body.location } : {}),
         ...(body.label !== undefined ? { label: body.label } : {}),
+        ...(body.isDemoModeAllowed !== undefined ? { isDemoModeAllowed: body.isDemoModeAllowed } : {}),
       });
       if (!row) {
         throw notFound();

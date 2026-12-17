@@ -32,6 +32,15 @@ class DeviceSettingsTest {
     }
 
     @Test
+    fun `데모 모드 허용은 참일 때만 참이고, 없거나 형식이 틀려도 설정은 버리지 않는다 (#162)`() {
+        assertFalse(DeviceSettings.parse(responseText("v1") {}).isDemoModeAllowed)
+        assertTrue(DeviceSettings.parse(responseText("v1") { it.getJSONObject("device").put("isDemoModeAllowed", true) }).isDemoModeAllowed)
+        assertFalse(DeviceSettings.parse(responseText("v1") { it.getJSONObject("device").put("isDemoModeAllowed", "true") }).isDemoModeAllowed)
+        assertFalse(DeviceSettings.parse(responseText("v1") { it.getJSONObject("device").remove("isDemoModeAllowed") }).isDemoModeAllowed)
+        assertFalse(DeviceSettings.parse(responseText("v1") { it.remove("device") }).isDemoModeAllowed)
+    }
+
+    @Test
     fun `설정 버전·detection·최소 버전 칸이 빠지거나 형식이 틀리면 응답 전체를 버린다`() {
         val broken = listOf<(JSONObject) -> Unit>(
             { it.remove("configVersion") },
