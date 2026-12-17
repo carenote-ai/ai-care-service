@@ -54,6 +54,11 @@ const dispatchAsked: MockIncidentInit = {
 };
 
 const band = () => screen.queryByText("오탐으로 닫힌 뒤에도 일어나지 않았습니다");
+/** 띠의 "119 신고"를 누르고 `ST-021`과 같은 확인 창에서 확인합니다. */
+async function confirmCall119() {
+  fireEvent.click(within(band()!.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "119 신고" }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "조치 확인" })).getByRole("button", { name: "확인" }));
+}
 const button = (name: string) => screen.queryByRole("button", { name });
 
 describe("닫은 뒤 확인 (완료 조건 1·3·4)", () => {
@@ -70,10 +75,20 @@ describe("닫은 뒤 확인 (완료 조건 1·3·4)", () => {
     expect(button("오탐 맞음")).toBeNull();
   });
 
-  it("'119 신고'를 누르면 모의 119 접수가 1건 생기고 띠가 사라진다", async () => {
+  it("'119 신고'는 ST-021과 같은 확인 창을 거치고, 취소하면 보내지 않는다", async () => {
+    const { server } = await openFromNotification(closeChecked, "INCIDENT_CLOSE_CHECK", "사건 기록");
+    fireEvent.click(within(band()!.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "119 신고" }));
+    const dialog = await screen.findByRole("dialog", { name: "조치 확인" });
+    expect(within(dialog).getByText("119에 신고합니다(모의)")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "조치 확인" })).toBeNull());
+    expect(server.calls119).toEqual([]);
+    expect(server.requests.some((r) => r.path.endsWith("/close-check-replies"))).toBe(false);
+  });
+
+  it("'119 신고'를 확인하면 모의 119 접수가 1건 생기고 띠가 사라진다", async () => {
     const { server, incident } = await openFromNotification(closeChecked, "INCIDENT_CLOSE_CHECK", "사건 기록");
-    const top = band()!.closest("[role=alert]") as HTMLElement;
-    fireEvent.click(within(top).getByRole("button", { name: "119 신고" }));
+    await confirmCall119();
     await screen.findByText("119 신고를 보냈습니다.");
     expect(server.calls119).toEqual([incident.id]);
     expect(server.checkReplies).toEqual([{ incidentId: incident.id, kind: "CLOSE_CHECK", reply: "CALL_119" }]);
@@ -120,7 +135,7 @@ describe("닫은 뒤 확인 (완료 조건 1·3·4)", () => {
   it("저장하지 못하면 재시도 버튼이 보이고, 재시도는 같은 요청 ID로 보내 119가 한 번만 접수된다", async () => {
     const { server, incident } = await openFromNotification(closeChecked, "INCIDENT_CLOSE_CHECK", "사건 기록");
     server.failNextCheckReplies(1);
-    fireEvent.click(within(band()!.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "119 신고" }));
+    await confirmCall119();
     await screen.findByText("저장하지 못했습니다.");
     expect(server.calls119).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "재시도" }));
@@ -142,7 +157,7 @@ describe("닫은 뒤 확인 (완료 조건 1·3·4)", () => {
 
   it("확인 요청을 받지 않은 담당자에게는 서버가 거절하고 까닭을 보인다", async () => {
     const { server } = await openFromNotification({ ...closeChecked, closeCheckRequested: false }, "INCIDENT_CLOSE_CHECK", "사건 기록");
-    fireEvent.click(within(band()!.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "119 신고" }));
+    await confirmCall119();
     await screen.findByText("이 확인 요청을 받은 담당자가 아니어서 보내지 않았습니다.");
     expect(server.calls119).toEqual([]);
     expect(band()).toBeNull();

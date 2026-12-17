@@ -14,6 +14,7 @@ import { useEmergencyControls } from "../emergency/EmergencyContext.js";
 import { useChatScope } from "../reportChat/context.js";
 import { ClipPlayer } from "./ClipPlayer.js";
 import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
+import { CONFIRM_HEADLINE } from "./actionConfirm.js";
 import { useActionFlow } from "./useActionFlow.js";
 import { REOPEN_CONFIRM_TEXT, useReopenFlow } from "./useReopenFlow.js";
 import { CONFIRM_FALSE_TEXT, OUTCOME_ANCHOR_ID, notificationTypeFrom, useCloseCheckFlow, useDispatchCheckFlow, type CheckNotice } from "./useCheckReply.js";
@@ -184,11 +185,30 @@ export function IncidentScreen() {
         {showDispatchCheck ? <DispatchCheckPrompt busy={dispatchCheck.busy} onReply={dispatchCheck.reply} /> : null}
       </>
     ) : null;
-  // "오탐 맞음"의 확인 창(명세 05장 11 `ST-031` 오탐 맞음). 창을 닫는 것은 답이 아닙니다.
+  // 닫은 뒤 확인의 확인 창. "119 신고"는 `ST-021`과 같은 머리말(대상자 이름, 119 신고 문구)이고, 닫은 뒤 확인 API에 메모가 없어 메모 칸은 두지 않습니다.
+  // "오탐 맞음"은 명세 05장 11의 문구입니다. 창을 닫는 것은 답이 아닙니다.
   const closeCheckDialog = closeCheck.dialog ? (
-    <ConfirmDialog open title="오탐 맞음" confirmLabel="오탐 맞음" onConfirm={closeCheck.dialog.confirm} onCancel={closeCheck.dialog.cancel} busy={closeCheck.dialog.busy}>
-      <p>{CONFIRM_FALSE_TEXT}</p>
-    </ConfirmDialog>
+    closeCheck.dialog.reply === "CALL_119" ? (
+      <ConfirmDialog
+        open
+        sheet
+        title="조치 확인"
+        tone="danger"
+        confirmLabel={closeCheck.dialog.busy ? "저장 중…" : "확인"}
+        onConfirm={closeCheck.dialog.confirm}
+        onCancel={closeCheck.dialog.cancel}
+        busy={closeCheck.dialog.busy}
+      >
+        <div className="flex flex-col items-center gap-2 text-center">
+          <p className="text-huge font-bold text-fg-strong">{detail.recipient.name} 님</p>
+          <p className="text-big font-bold text-fg-primary">{CONFIRM_HEADLINE.CALL_119}</p>
+        </div>
+      </ConfirmDialog>
+    ) : (
+      <ConfirmDialog open title="오탐 맞음" confirmLabel="오탐 맞음" onConfirm={closeCheck.dialog.confirm} onCancel={closeCheck.dialog.cancel} busy={closeCheck.dialog.busy}>
+        <p>{CONFIRM_FALSE_TEXT}</p>
+      </ConfirmDialog>
+    )
   ) : null;
 
   // 사건 기록에도 다른 담당자가 오탐으로 끝낸 사건이면 "119 신고"가 있어, 같은 확인 창을 씁니다.

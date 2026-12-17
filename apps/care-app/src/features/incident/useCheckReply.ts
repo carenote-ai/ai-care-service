@@ -23,7 +23,7 @@ const FORBIDDEN_TEXT = "이 확인 요청을 받은 담당자가 아니어서 �
 
 export type CheckNotice = { tone: "info" | "warning"; text: string };
 
-const CLOSE_CHECK_INITIAL = { busy: false, isClosed: false, dialogOpen: false, notice: null, failed: null } as const;
+const CLOSE_CHECK_INITIAL = { busy: false, isClosed: false, dialog: null, notice: null, failed: null } as const;
 const DISPATCH_CHECK_INITIAL = { busy: false, isClosed: false, notice: null, failed: null } as const;
 
 /** 라우터 상태에서 알림 종류를 읽습니다. 형식이 맞지 않으면 `null`입니다. */
@@ -67,10 +67,12 @@ export interface CloseCheckFlow {
   isClosed: boolean;
   notice: CheckNotice | null;
   failure: { text: string; onRetry: () => void } | null;
+  /** "119 신고": `ST-021`과 같은 확인 창을 엽니다(F-INC-10 4번 "F-INC-03의 닫힌 사건 119", 05장 `ST-031`). */
   call119(): void;
-  /** "오탐 맞음": 확인 창을 엽니다. */
+  /** "오탐 맞음": 확인 창(05장 11)을 엽니다. */
   confirmFalse(): void;
-  dialog: { busy: boolean; confirm(): void; cancel(): void } | null;
+  /** 열린 확인 창. `reply`가 확인하면 보낼 답입니다. */
+  dialog: { reply: CloseCheckReply; busy: boolean; confirm(): void; cancel(): void } | null;
 }
 
 export function useCloseCheckFlow(accountId: string, incidentId: string): CloseCheckFlow {
@@ -78,7 +80,7 @@ export function useCloseCheckFlow(accountId: string, incidentId: string): CloseC
   const cache = useIncidentCache(accountId, incidentId);
   const stillHere = useAlive(accountId);
   const sameIncident = useCurrentIncident(incidentId);
-  const [state, setState] = useState<{ busy: boolean; isClosed: boolean; dialogOpen: boolean; notice: CheckNotice | null; failed: CloseCheckReply | null }>(CLOSE_CHECK_INITIAL);
+  const [state, setState] = useState<{ busy: boolean; isClosed: boolean; dialog: CloseCheckReply | null; notice: CheckNotice | null; failed: CloseCheckReply | null }>(CLOSE_CHECK_INITIAL);
   const busyRef = useRef(false);
   /** 답마다 처음 만든 요청 ID. 재시도는 같은 ID로 보냅니다(서버가 처음 결과를 돌려줌). */
   const requestIds = useRef<Partial<Record<CloseCheckReply, string>>>({});
@@ -102,18 +104,18 @@ export function useCloseCheckFlow(accountId: string, incidentId: string): CloseC
           busyRef.current = false;
           if (!stillHere(startedFor) || !sameIncident(incidentId)) return;
           const notice: CheckNotice = reply === "CALL_119" ? { tone: "info", text: "119 신고를 보냈습니다." } : { tone: "info", text: "오탐으로 확정했습니다. 119에 신고하지 않습니다." };
-          setState({ busy: false, isClosed: true, dialogOpen: false, notice, failed: null });
+          setState({ busy: false, isClosed: true, dialog: null, notice, failed: null });
           void cache.refetch();
         } catch (error) {
           busyRef.current = false;
           if (!stillHere(startedFor) || !sameIncident(incidentId)) return;
           const refused = refusalText(error);
           if (refused) {
-            setState({ busy: false, isClosed: true, dialogOpen: false, notice: { tone: "warning", text: refused }, failed: null });
+            setState({ busy: false, isClosed: true, dialog: null, notice: { tone: "warning", text: refused }, failed: null });
             void cache.refetch();
             return;
           }
-          setState((s) => ({ ...s, busy: false, dialogOpen: false, failed: reply }));
+          setState((s) => ({ ...s, busy: false, dialog: null, failed: reply }));
         }
       })();
     },
@@ -126,18 +128,22 @@ export function useCloseCheckFlow(accountId: string, incidentId: string): CloseC
     isClosed: state.isClosed,
     notice: state.notice,
     failure: failed ? { text: SAVE_FAILED_TEXT, onRetry: () => send(failed) } : null,
-    call119: () => send("CALL_119"),
+    call119: () => {
+      if (busyRef.current) return;
+      setState((s) => ({ ...s, dialog: "CALL_119" }));
+    },
     confirmFalse: () => {
       if (busyRef.current) return;
-      setState((s) => ({ ...s, dialogOpen: true }));
+      setState((s) => ({ ...s, dialog: "CONFIRM_FALSE" }));
     },
-    dialog: state.dialogOpen
+    dialog: state.dialog
       ? {
+          reply: state.dialog,
           busy: state.busy,
-          confirm: () => send("CONFIRM_FALSE"),
+          confirm: () => send(state.dialog!),
           cancel: () => {
             if (busyRef.current) return;
-            setState((s) => ({ ...s, dialogOpen: false }));
+            setState((s) => ({ ...s, dialog: null }));
           },
         }
       : null,
