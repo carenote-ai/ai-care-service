@@ -10,6 +10,8 @@ import type { ActionType, IncidentStatus, IncidentView } from "@ai-care/contract
 //   조치한 본인이 연장하면 연장한 시각까지는 본인에게만 엽니다(다른 담당자는 처음 시각에서 닫힘).
 // - 오탐으로 끝난 사건, 1·2차가 아닌 담당자, 끝난 뒤: `RECORD`와 주소 없음. 오탐으로 끝난 지 `incident.reopen_window_min` 안이면 다른 1·2차에게
 //   119 신고만 받으므로 `canAct`가 참이고 `call119Until`에 마지막 시각을 줍니다(`view`는 그대로 `RECORD`, PR 본문 "확인이 필요한 점").
+// - 같은 시간 안이면 1·2차(오탐을 누른 본인 포함)에게 "오탐 취소"(F-INC-09, #179)의 마지막 시각 `reopenUntil`을 줍니다.
+//   이미 오탐 취소로 새 사건을 만든 사건(`isReopened`)은 새 사건이 체인을 이어 가므로 `reopenUntil`·`call119Until`이 모두 없습니다(#179 PR "확인이 필요한 점").
 
 /** 진행 중인 사건의 상태(긴급 창이 카드를 두는 상태와 같습니다). 끝난 사건은 `RESOLVED`·`DISMISSED`입니다. */
 export const OPEN_INCIDENT_STATUSES: readonly IncidentStatus[] = ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING", "ESCALATED_119"];
@@ -55,6 +57,8 @@ export interface AccessInput {
   contactViewUntil: Date | null;
   extendCount: number | null;
   extendedBy: string | null;
+  /** 오탐 취소(F-INC-09)로 이 사건에서 새 사건을 만들었는지(`reopened_from_id`가 이 사건인 사건이 있음). 생략하면 거짓입니다. */
+  isReopened?: boolean;
 }
 
 export interface IncidentAccess {
@@ -66,6 +70,8 @@ export interface IncidentAccess {
   contactViewUntil: Date | null;
   canExtendContactView: boolean;
   call119Until: Date | null;
+  /** "오탐 취소"(F-INC-09)를 누를 수 있는 마지막 시각. 그 대상자에게 진행 중인 사건이 있는지는 보지 않습니다(누르면 서버가 409). */
+  reopenUntil: Date | null;
 }
 
 const RECORD_ONLY: IncidentAccess = {
@@ -75,6 +81,7 @@ const RECORD_ONLY: IncidentAccess = {
   contactViewUntil: null,
   canExtendContactView: false,
   call119Until: null,
+  reopenUntil: null,
 };
 
 export function computeAccess(input: AccessInput, config: AccessConfig): IncidentAccess {
@@ -102,15 +109,18 @@ export function computeAccess(input: AccessInput, config: AccessConfig): Inciden
         contactViewUntil: new Date(endMs),
         canExtendContactView: isActor && hasExtensionLeft && isNearEnd,
         call119Until: null,
+        reopenUntil: null,
       };
     }
     return RECORD_ONLY;
   }
 
-  if (input.status === "DISMISSED" && latestAction?.actionType === "FALSE_ALARM") {
+  if (input.status === "DISMISSED" && latestAction?.actionType === "FALSE_ALARM" && input.isReopened !== true) {
     const untilMs = latestAction.actedAt.getTime() + config.reopenWindowMin * MIN_MS;
-    if (isAlertAssignee && latestAction.userId !== input.viewerId && nowMs < untilMs) {
-      return { ...RECORD_ONLY, canAct: true, call119Until: new Date(untilMs) };
+    if (isAlertAssignee && nowMs < untilMs) {
+      const until = new Date(untilMs);
+      // 119 신고는 오탐을 누른 본인을 뺀 1·2차, 오탐 취소는 본인을 포함한 1·2차입니다(F-INC-09 1번 "조치한 사람이나 1·2차 배정자").
+      return latestAction.userId !== input.viewerId ? { ...RECORD_ONLY, canAct: true, call119Until: until, reopenUntil: until } : { ...RECORD_ONLY, reopenUntil: until };
     }
   }
   return RECORD_ONLY;
