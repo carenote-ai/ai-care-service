@@ -6,6 +6,7 @@ import type { DevicePermissions } from "./permissions/devicePermissions.js";
 import { createPermissionStore } from "./permissions/permissionStore.js";
 import type { OfflineListStore } from "./offline/offlineList.js";
 import type { OfflineViewLogQueue } from "./offline/offlineViewLogs.js";
+import { createVersionGate } from "./version/versionGate.js";
 import { noPush, type PushSource } from "./push/index.js";
 import { createMemoryPushTokenStore, type PushTokenStore } from "./push/pushTokenStore.js";
 import { noRealtime, type RealtimeSource } from "./realtime/index.js";
@@ -45,8 +46,15 @@ export function createServices(options: ServicesOptions): Services {
     refreshTokenStore: options.refreshTokenStore ?? createDevRefreshTokenStore(),
     crossTab: options.crossTab,
   });
+  // 서버가 앱 버전을 거절하면(403 `CLIENT_VERSION_UNSUPPORTED`) 업데이트 안내(`CM-091`)로 바꿉니다.
+  const versionGate = createVersionGate();
   const baseApi = createCareApi(
-    { baseUrl: options.baseUrl ?? API_BASE_URL, fetch: options.fetch, appVersion: options.appVersion ?? APP_VERSION },
+    {
+      baseUrl: options.baseUrl ?? API_BASE_URL,
+      fetch: options.fetch,
+      appVersion: options.appVersion ?? APP_VERSION,
+      onVersionUnsupported: (details) => versionGate.report(details),
+    },
     session,
   );
   const pushTokenStore = options.pushTokenStore ?? createMemoryPushTokenStore();
@@ -62,5 +70,5 @@ export function createServices(options: ServicesOptions): Services {
   session.attach(api);
   const realtime = typeof options.realtime === "function" ? options.realtime(session) : (options.realtime ?? noRealtime);
   const permissions = options.devicePermissions ? createPermissionStore(options.devicePermissions) : null;
-  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null, offlineViewLogs: options.offlineViewLogs ?? null };
+  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null, offlineViewLogs: options.offlineViewLogs ?? null, versionGate };
 }

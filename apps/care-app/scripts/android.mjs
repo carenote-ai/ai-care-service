@@ -5,7 +5,7 @@
 // 웹 묶음 전에 care-app이 쓰는 저장소 안 패키지(@ai-care/ui 등)를 먼저 빌드합니다.
 // 원격 화면 주소와 허용 도메인은 환경변수로 받습니다(capacitor.config.ts). 이 파일은 도구가 있는지 보고 순서대로 부르기만 합니다.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandSpec } from "./command.ts";
@@ -92,8 +92,10 @@ const offlinePage = renderOfflinePage(readFileSync(join(appDir, "offline", "offl
 writeFileSync(join(appDir, "dist", "offline.html"), offlinePage);
 run("Android 프로젝트에 복사", "pnpm", ["exec", "cap", "sync", "android"]);
 // 긴급 알림을 누르면 원격 주소 없이 APK 안의 웹 묶음으로 여는 설정(`MainActivity`가 읽음, #124). `cap sync`가 assets를 만든 뒤에 씁니다.
+const embeddedDir = join(androidDir, "app", "src", "main", "assets", "embedded");
+mkdirSync(embeddedDir, { recursive: true });
 writeFileSync(
-  join(androidDir, "app", "src", "main", "assets", "capacitor.config.embedded.json"),
+  join(embeddedDir, "capacitor.config.json"),
   `${JSON.stringify(shellModule.createEmbeddedConfig(config), null, 2)}\n`,
 );
 

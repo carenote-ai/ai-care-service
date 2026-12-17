@@ -12,6 +12,7 @@ import { PushRegistrar } from "./push/PushRegistrar";
 import { PushSettingsReporter } from "./push/PushSettingsReporter";
 import { PushTapNavigator } from "./push/PushTapNavigator";
 import { SessionProvider } from "./session/SessionProvider";
+import { UpdateRequiredGate } from "./version/UpdateRequiredGate";
 
 // 기기에 저장된 글자 크기를 적용합니다(없으면 1배). 보호자 앱의 기본값과 "내 정보"의 글자 크기 항목은 화면 이슈가 정합니다.
 initTextScale();
@@ -23,13 +24,15 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <SessionProvider services={services}>
-        <PushRegistrar />
-        <PushSettingsReporter />
-        <OfflineListSync store={services.offlineList ?? null} logs={services.offlineViewLogs ?? null} />
-        <BrowserRouter>
-          <PushTapNavigator />
-          <App />
-        </BrowserRouter>
+        <UpdateRequiredGate gate={services.versionGate ?? null}>
+          <PushRegistrar />
+          <PushSettingsReporter />
+          <OfflineListSync store={services.offlineList ?? null} logs={services.offlineViewLogs ?? null} />
+          <BrowserRouter>
+            <PushTapNavigator />
+            <App />
+          </BrowserRouter>
+        </UpdateRequiredGate>
       </SessionProvider>
     </QueryClientProvider>
   </StrictMode>,
