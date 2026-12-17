@@ -1,4 +1,4 @@
-import { Alert, AppFrame, Button, ForbiddenNotice, ListState } from "@ai-care/ui";
+import { Alert, AppFrame, Button, ConfirmDialog, ForbiddenNotice, ListState } from "@ai-care/ui";
 import { useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
@@ -13,6 +13,7 @@ import { useChatScope } from "../reportChat/context.js";
 import { ClipPlayer } from "./ClipPlayer.js";
 import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
 import { useActionFlow } from "./useActionFlow.js";
+import { REOPEN_CONFIRM_TEXT, useReopenFlow } from "./useReopenFlow.js";
 import { useNowMs } from "./useNowMs.js";
 import { screenFor, stripContact } from "./view.js";
 
@@ -36,6 +37,7 @@ export function IncidentScreen() {
   const cache = useIncidentCache(accountId, incidentId);
   const extend = useExtendContactView(accountId, incidentId);
   const actionFlow = useActionFlow(accountId, incidentId, me?.name ?? "");
+  const reopenFlow = useReopenFlow(accountId, incidentId);
   const detail = query.data;
   const nowMs = useNowMs(true);
   const screen = detail ? screenFor(detail, nowMs) : null;
@@ -101,6 +103,22 @@ export function IncidentScreen() {
     />
   ) : null;
 
+  // "오탐 취소"(F-INC-09)의 확인 창(명세 05장 11 `ST-031` 오탐 취소).
+  const reopenDialog = reopenFlow.dialog;
+  const reopenConfirm = reopenDialog ? (
+    <ConfirmDialog
+      open
+      title="오탐 취소"
+      confirmLabel="다시 열기"
+      onConfirm={reopenDialog.confirm}
+      onCancel={reopenDialog.cancel}
+      busy={reopenDialog.busy}
+    >
+      <p>{REOPEN_CONFIRM_TEXT}</p>
+      {reopenDialog.message ? <Alert tone="danger">{reopenDialog.message}</Alert> : null}
+    </ConfirmDialog>
+  ) : null;
+
   // 사건 기록에도 다른 담당자가 오탐으로 끝낸 사건이면 "119 신고"가 있어, 같은 확인 창을 씁니다.
   if (screen === "RECORD") {
     return (
@@ -113,9 +131,11 @@ export function IncidentScreen() {
           nowMs={nowMs}
           onSelectAction={actionFlow.select}
           saveFailure={saveFailure}
-          actionNotice={actionFlow.notice}
+          actionNotice={actionFlow.notice ?? reopenFlow.notice}
+          onReopen={reopenFlow.start}
         />
         {confirm}
+        {reopenConfirm}
       </>
     );
   }

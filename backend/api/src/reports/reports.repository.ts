@@ -1,12 +1,12 @@
 import type { ReportStatus, ReportType } from "@ai-care/contracts";
 import { schema } from "@ai-care/shared/db";
-import { supplementVisibleTo } from "@ai-care/shared/reports";
+import { findHandlingSource, supplementVisibleTo } from "@ai-care/shared/reports";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 
 // 보고서 조회·승인이 읽고 쓰는 쿼리 (이슈 #141 중간발표 범위). 시각은 DB 시각(`now()`)으로 정합니다.
 
-const { agencies, emergencyCalls, guardians, incidentActions, incidents, recipientAssignments, recipients, reportRevisions, reports, users, visitLogs } = schema;
+const { agencies, guardians, incidents, recipientAssignments, recipients, reportRevisions, reports, users, visitLogs } = schema;
 
 export type ReportRow = typeof reports.$inferSelect;
 
@@ -241,19 +241,7 @@ export async function findDeliveryTargets(db: DbExecutor, recipientId: string) {
   return { agency, guardianCount: linked?.value ?? 0 };
 }
 
-/** 사건의 조치 현황을 정하는 값(`decideIncidentHandling`의 입력) */
-export async function findHandlingSource(db: DbExecutor, incidentId: string) {
-  const [incident] = await db
-    .select({ status: incidents.status, recheckResult: incidents.recheckResult })
-    .from(incidents)
-    .where(eq(incidents.id, incidentId))
-    .limit(1);
-  const [call] = await db.select({ trigger: emergencyCalls.trigger }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).limit(1);
-  const actions = await db.select({ actionType: incidentActions.actionType }).from(incidentActions).where(eq(incidentActions.incidentId, incidentId));
-  return incident
-    ? { ...incident, emergencyTrigger: call?.trigger ?? null, actionTypes: actions.map((row) => row.actionType) }
-    : null;
-}
+export { findHandlingSource };
 
 export async function findUserName(db: DbExecutor, userId: string): Promise<string | null> {
   const [row] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1);

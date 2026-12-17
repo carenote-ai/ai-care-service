@@ -222,7 +222,7 @@
 { "data": { "incidentId": "b0a7…", "merged": false, "incidentMode": true }, "meta": { "serverTime": "2026-12-08T14:32:43+09:00" } }
 ```
 
-- `lm`은 MediaPipe Pose의 33개 관절을 정해진 순서로 담습니다. 각 관절은 `[x, y, 신뢰도]`이고 좌표 범위는 0~1입니다. 순서와 형식은 `packages/contracts/messages/skeleton.ts`에 한 번만 정의합니다. `[확정]` (규약 8)
+- `lm`은 MediaPipe Pose의 33개 관절을 정해진 순서로 담습니다. 각 관절은 `[x, y, 신뢰도]`이고 좌표 범위는 0~1입니다. 클립(`clip`)은 형식 버전 2부터 관절이 `[x, y, z, 신뢰도]`입니다. z는 MediaPipe 값 그대로이고 0~1 범위가 아니며 음수일 수 있습니다(x·y·신뢰도는 0~1). 클립의 `schemaVersion`이 없거나 1이면 `[x, y, 신뢰도]`로 읽고 서버는 계속 받습니다. 실시간 좌표(5장 `SKELETON_FRAME`)는 `[x, y, 신뢰도]` 그대로이고 z를 싣지 않습니다. v0.19 (부록 B 348번) 순서와 형식은 `packages/contracts/messages/skeleton.ts`에 한 번만 정의합니다. `[확정]` (규약 8)
 - `t`는 `startAt`에서 지난 시간(밀리초)입니다.
 - `shadowModel`은 감지 앱의 섀도 낙상 모델 결과이고 선택 필드입니다. `version`(문자열 또는 `null`)과 `score`(0~1 또는 `null`)를 담습니다. 모델을 못 돌렸으면 `{ "version": "3f9c0a1b7d2e", "score": null }`, 앱에 모델이 없으면 둘 다 `null`입니다. 기록용이고 경보·의심 점수(`score`)·119·서버 재계산에 쓰지 않습니다(F-DET-02). 형식이 어긋나면 서버는 이 필드만 버립니다. `[제안]` (부록 B 319번)
 - 같은 `eventId`를 다시 보내면 `200`과 처음 응답을 그대로 줍니다.

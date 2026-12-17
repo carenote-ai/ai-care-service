@@ -11,7 +11,7 @@ import org.junit.Test
 
 /** 이슈 #661 할 일 3번: 감지 서비스 → `DT-040` 스켈레톤 보기 전달. 가장 최근 값 하나만 두고, 화면이 없으면 아무것도 하지 않습니다. */
 class SkeletonPreviewTest {
-    private val person = listOf(Landmark(0.5f, 0.5f, 0.9f))
+    private val person = listOf(Landmark(0.5f, 0.5f, 0f, 0.9f))
 
     private fun frame(atMs: Long, landmarks: List<Landmark> = person) = PoseFrame(landmarks, 640, 480, atMs)
 

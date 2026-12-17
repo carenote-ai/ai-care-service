@@ -48,6 +48,7 @@ async function makeQr(location = "침실", label = "안방") {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("AD-050 기기 목록", () => {
@@ -59,7 +60,7 @@ describe("AD-050 기기 목록", () => {
     fireEvent.click(link);
     expect(await screen.findByRole("heading", { name: "기기 목록", level: 1 })).toBeTruthy();
     const table = await screen.findByRole("table", { name: "등록된 기기" });
-    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["대상자", "위치", "온라인 여부", "마지막 수신", "배터리", "온도", "앱 버전", "추론 fps", "경고", "토큰 상태", "등록 시각", "처리"]);
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["대상자", "위치", "온라인 여부", "마지막 수신", "배터리", "온도", "앱 버전", "추론 fps", "경고", "토큰 상태", "데모 모드", "등록 시각", "처리"]);
     const active = within(table).getByRole("rowheader", { name: "침실 · 가상기기01" }).closest("tr")!;
     expect(active.textContent).toContain("가상대상자01");
     expect(active.textContent).toContain("TEST-R01");
@@ -183,6 +184,50 @@ describe("AD-050 기기 목록", () => {
     await waitFor(() => expect(sent(server, "GET", "/devices?limit=20")).toHaveLength(2));
   });
 
+  it("데모 모드 허용은 확인 창을 거치고, 취소하면 요청을 보내지 않는다 (이슈 162)", async () => {
+    const { server, state } = open("/devices");
+    const id = state.devices[0]!.id;
+    const row = (await screen.findByRole("rowheader", { name: "침실 · 가상기기01" })).closest("tr")!;
+    expect(within(row).getByText("꺼짐")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 허용" }));
+    const dialog = await screen.findByRole("dialog", { name: "데모 모드 허용" });
+    expect(within(dialog).getByText(/실제 감지도 테스트로 표시됩니다/)).toBeTruthy();
+    expect(within(dialog).getByText(/먼저 감지 앱 데모 모드에서 "중지"를 누른 뒤 꺼 주세요/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "데모 모드 허용" })).toBeNull());
+    expect(sent(server, "PATCH", `/devices/${id}`)).toHaveLength(0);
+    expect(state.devices[0]!.isDemoModeAllowed).toBe(false);
+  });
+
+  it("데모 모드를 허용하면 그 칸만 보내고 줄이 '허용'으로 바뀐다. 끄기는 확인 창 없이 보낸다 (이슈 162)", async () => {
+    const { server, state } = open("/devices");
+    const id = state.devices[0]!.id;
+    fireEvent.click(await screen.findByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 허용" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "데모 모드 허용" })).getByRole("button", { name: "허용" }));
+    expect(await screen.findByText(/데모 모드를 허용했습니다/)).toBeTruthy();
+    expect(sent(server, "PATCH", `/devices/${id}`).map((r) => r.body)).toEqual([{ isDemoModeAllowed: true }]);
+    const row = screen.getByRole("rowheader", { name: "침실 · 가상기기01" }).closest("tr")!;
+    expect(within(row).getByText("허용")).toBeTruthy();
+    // 다른 기기는 그대로입니다.
+    const other = screen.getByRole("rowheader", { name: "거실 · 가상기기02" }).closest("tr")!;
+    expect(within(other).getByText("꺼짐")).toBeTruthy();
+
+    fireEvent.click(within(row).getByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 끄기" }));
+    expect(await screen.findByText(/데모 모드 허용을 껐습니다/)).toBeTruthy();
+    expect(screen.getByText(/다음 설정 받기 때까지 데모 영상을 이어 넣을 수 있으니/)).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "데모 모드 허용" })).toBeNull();
+    expect(sent(server, "PATCH", `/devices/${id}`).map((r) => r.body)).toEqual([{ isDemoModeAllowed: true }, { isDemoModeAllowed: false }]);
+    expect(state.devices[0]!.isDemoModeAllowed).toBe(false);
+    expect(within(row).getByText("꺼짐")).toBeTruthy();
+  });
+
+  it("폐기한 기기에는 데모 모드 버튼이 없다 (이슈 162)", async () => {
+    open("/devices", { devices: [device(1, { status: "REVOKED", revokedAt: "2026-12-09T02:00:00Z", isDemoModeAllowed: true })] });
+    const row = (await screen.findByRole("rowheader", { name: "침실 · 가상기기01" })).closest("tr")!;
+    expect(within(row).getByText("허용")).toBeTruthy();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
   it("목록이 길면 '더 보기'로 다음 쪽을 커서로 받는다", async () => {
     const { server } = open("/devices", { pageSize: 1 });
     await screen.findByRole("rowheader", { name: "침실 · 가상기기01" });
@@ -259,6 +304,16 @@ describe("AD-043 기기 등록 QR", () => {
 
   it("남은 시간은 화면 시계가 아니라 서버 시각으로 센다 (10분)", async () => {
     // 가짜 서버의 시각(`SERVER_NOW`)은 이 시험이 도는 시각과 다릅니다. 화면 시계로 세면 0초이거나 터무니없는 값이 됩니다.
+    open(REGISTRATION_PATH);
+    const dialog = await makeQr();
+    expect(within(dialog).getByText(/^(10분 0초|9분 5\d초) 남음$/)).toBeTruthy();
+  });
+
+  it("발급 응답을 처리하는 사이 시계가 1ms 흘러도 남은 시간이 유효 시간(10분)을 넘지 않는다", async () => {
+    // 시계를 읽을 때마다 1ms씩 흐르게 합니다. 시계를 두 번 읽어 남은 시간을 세면 600,001ms가 되어 "10분 1초"로 올림됩니다(느린 CI에서 가끔 실패한 원인).
+    const realNow = Date.now.bind(Date);
+    let reads = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + reads++);
     open(REGISTRATION_PATH);
     const dialog = await makeQr();
     expect(within(dialog).getByText(/^(10분 0초|9분 5\d초) 남음$/)).toBeTruthy();

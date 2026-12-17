@@ -126,6 +126,7 @@ common:
     pdf_max_pages: 10
   help:
     request_max_per_hour: 6 # 대상자 한 명이 1시간에 만들 수 있는 도움 요청 사건 수 (보안 SR-35)
+    cancel_grace_sec: 5 # 도움 요청 뒤 취소를 받는 시간. 지나면 서버가 119(모의)로 보냄 (03 F-DET-05 4번·F-ESC-09 표, #170 [제안] 키)
   auth:
     access_token_ttl_min: 15 # 접근 토큰 유효시간 (G-03)
     refresh_token_ttl_day: 30 # 담당자·보호자 갱신 토큰. 쓰면 다시 30일
@@ -164,7 +165,6 @@ common:
     retrain_interval_day: 7 # 판단 보조 모델을 다시 학습하는 주기
     min_eval_per_label: 10 # 교체 게이트의 라벨별 평가 건수
     max_dangerous_miss_rate: 0.05 # 실제 낙상을 오탐으로 판정한 비율의 상한
-    false_alarm_threshold: 0.5 # 섀도 판정에서 "오탐"으로 기록하는 기준
   chat: # 보고서 챗봇(8장) (부록 B 128번)
     chunk_max_chars: 800 # 보고서 조각의 최대 글자 수
     chunk_overlap_chars: 100 # 긴 항목을 나눌 때 겹치는 글자 수

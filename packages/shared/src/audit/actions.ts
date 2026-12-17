@@ -37,6 +37,9 @@ const SPECS = {
   // 대상 종류에 안부확인이 없어 대상은 대상자이고, 기록 ID와 바꾼 칸 이름은 `detail`에 넣습니다(값은 넣지 않음).
   VISIT_LOG_EDITED: { group: "대상자", targetType: "RECIPIENT" },
   VISIT_LOG_CANCELLED: { group: "대상자", targetType: "RECIPIENT" },
+  // 도움 요청 1시간 상한 초과(F-DET-05, 보안 SR-35, 보안 이벤트 `detail.securityEvent`, #170). 이름은 [제안]입니다.
+  // 주체는 대상자 폰(`DEVICE`, 대상자 폰 ID)이고, `detail`에는 상한·센 건수만 넣습니다.
+  HELP_REQUEST_LIMITED: { group: "대상자", targetType: "RECIPIENT" },
   // 기기
   // 등록 코드(QR) 발급(F-DEV-01, 이슈 #94). 명세 F-OPS-05 표에 이름이 없는 `[제안]`입니다. 아직 기기가 없으므로 대상은 대상자이고,
   // 코드 ID와 위치 라벨만 `detail`에 넣습니다(코드·해시·표시 이름은 넣지 않음).

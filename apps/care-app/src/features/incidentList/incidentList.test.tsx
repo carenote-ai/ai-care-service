@@ -411,9 +411,11 @@ describe("ST-030 끝난 사건을 누르면 사건 기록(ST-031)", () => {
 
 describe("ST-030 실패와 계정 경계", () => {
   it("처음 받기에 실패하면 안내와 '다시 시도'가 보이고, 다시 시도하면 목록이 뜬다", async () => {
-    const harness = await openApp();
+    // 앱을 열 때 받는 목록 요청(긴급 창 맞추기, 홈의 사건 카드 #158)이 먼저 실패하고, 목록 화면의 처음 받기도 실패합니다. 앞의 요청이 셋이라 넷을 실패시킵니다.
+    const failing = createHarness();
+    failing.server.failNextLists(4);
+    const harness = await openApp("TEST-S01", failing);
     harness.server.incidents.create(make(INCIDENT_SCENARIOS.active));
-    harness.server.failNextLists(1);
     await go("/incidents");
     expect(await screen.findByText("불러오지 못했습니다.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));

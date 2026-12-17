@@ -19,7 +19,7 @@ export interface PushSource {
  * 사건 알림은 `incidentId`, 문서 추출 알림(`DOCUMENT_EXTRACTED`)은 `visitLogId`입니다. 추출에 실패한 문서는 `visitLogId`가 `null`입니다(명세 05장 12).
  */
 export type NotificationTap =
-  | { notificationId: string; incidentId: string }
+  | { notificationId: string; incidentId: string; /** 긴급 알림이 싣는 대상자 번호. API 서버가 꺼졌을 때 저장 목록에서 찾는 키(F-OPS-07). */ recipientId?: string }
   | { notificationId: string; type: "DOCUMENT_EXTRACTED"; visitLogId: string | null };
 
 export const noPush: PushSource = { subscribe: () => () => {} };

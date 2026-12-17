@@ -15,6 +15,7 @@ import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.service.DetectionService
+import cloud.carenoteai.detect.service.DemoInput
 import cloud.carenoteai.detect.service.DetectionState
 import cloud.carenoteai.detect.service.DetectionStatus
 import cloud.carenoteai.detect.service.SkeletonSnapshot
@@ -26,7 +27,9 @@ import java.util.concurrent.Executors
  * 재부팅 뒤에는 [cloud.carenoteai.detect.service.BootReceiver]가 이 화면을 띄워 서비스를 다시 켭니다.
  *
  * 화면 구석을 길게 누르면 숨은 메뉴가 열립니다(돌봄 대상자가 실수로 열지 않게, 05장 `DT-040`). 길게 누르는 시간은 시스템 기본값입니다.
- * 메뉴 항목 "기기 상태"는 `DT-050`(#118)을 엽니다. `DT-090`(허용된 기기만)은 #162가 더합니다.
+ * 메뉴 항목 "기기 상태"는 `DT-050`(#118)을 엽니다. "데모 모드"는 `DT-090`(#162)을 엽니다. 이 항목은 서버 설정의 "데모 모드 허용"이 켜져 있고
+ * `DT-090`이 들어 있는 빌드(debug)에서만 보입니다. 운영(release) 빌드에는 `DT-090`이 없습니다(보안 SR-21).
+ * 시연용 영상을 넣는 동안([DemoInput.isActive])에는 "시연 모드"를 크게 보입니다(03 F-DET-08 5번).
  *
  * 숨은 메뉴의 "스켈레톤 보기"(이슈 #661)를 켜면 검은 배경 위에 관절 선과 사람 감지 여부·추론 fps·자세만 그립니다. 카메라 영상은 그리지 않습니다.
  * 켜짐 상태는 이 화면 객체에만 두고 저장하지 않아, 앱을 다시 켜면 꺼진 상태로 시작합니다. 화면이 안 보이면(`onPause`) 감지 서비스에서 값을 받지 않습니다.
@@ -41,6 +44,7 @@ import java.util.concurrent.Executors
  */
 class DT040RunningActivity : ComponentActivity() {
     private lateinit var statusText: TextView
+    private lateinit var demoModeText: TextView
     private lateinit var skeletonPanel: View
     private lateinit var skeletonOverlay: SkeletonOverlayView
     private lateinit var skeletonInfo: TextView
@@ -59,6 +63,7 @@ class DT040RunningActivity : ComponentActivity() {
         setContentView(R.layout.activity_dt040)
         fitSystemBars(isDarkBackground = true)
         statusText = findViewById(R.id.text_status)
+        demoModeText = findViewById(R.id.text_demo_mode)
         skeletonPanel = findViewById(R.id.skeleton_panel)
         skeletonOverlay = findViewById(R.id.skeleton_overlay)
         skeletonInfo = findViewById(R.id.text_skeleton_info)
@@ -85,7 +90,9 @@ class DT040RunningActivity : ComponentActivity() {
         DetectionStatus.onConfigAppliedListener = ::renderStatus
         DetectionStatus.onIncidentChangedListener = { runOnUiThread(::renderStatus) }
         DetectionStatus.onFallDetectedListener = { runOnUiThread(::renderFallAlert) }
+        DemoInput.onChangedListener = { runOnUiThread(::renderDemoMode) }
         renderStatus()
+        renderDemoMode()
         renderFallAlert()
         isScreenShown = true
         updateSkeletonReceiving()
@@ -96,6 +103,7 @@ class DT040RunningActivity : ComponentActivity() {
         DetectionStatus.onConfigAppliedListener = null
         DetectionStatus.onIncidentChangedListener = null
         DetectionStatus.onFallDetectedListener = null
+        DemoInput.onChangedListener = null
         fallAlert.removeCallbacks(renderFallAlertTask)
         isScreenShown = false
         updateSkeletonReceiving()
@@ -159,6 +167,18 @@ class DT040RunningActivity : ComponentActivity() {
         }
     }
 
+    private fun renderDemoMode() {
+        if (isFinishing || isDestroyed) return
+        demoModeText.visibility = if (DemoInput.isActive) View.VISIBLE else View.GONE
+    }
+
+    /** `DT-090`을 여는 화면 이동. 데모 모드 허용이 꺼졌거나 이 빌드에 `DT-090`이 없으면(release) `null` */
+    private fun demoScreenIntent(): Intent? {
+        if (!DemoInput.isAllowed) return null
+        val intent = Intent().setClassName(this, DEMO_ACTIVITY)
+        return intent.takeIf { packageManager.resolveActivity(it, 0) != null }
+    }
+
     /** 적용된 설정이 있으면 바로, 없으면 저장한 설정이 있는지 화면 스레드 밖에서 읽어 보인 뒤 표시합니다. */
     private fun renderStatus() {
         if (isFinishing || isDestroyed) return
@@ -199,10 +219,17 @@ class DT040RunningActivity : ComponentActivity() {
             if (version != null) getString(R.string.menu_config_server, version) else getString(R.string.error_config_unavailable),
             sensitivityText(),
         ).filterNotNull()
-        AlertDialog.Builder(this)
+        val demo = demoScreenIntent()
+        val builder = AlertDialog.Builder(this)
             .setTitle(R.string.menu_title)
             .setMessage(lines.joinToString("\n"))
-            .setPositiveButton(R.string.menu_close, null)
+        // 대화 상자 단추는 세 개까지라, 데모 모드를 열 수 있으면 "닫기" 자리에 둡니다. 바깥을 누르거나 뒤로 가기로 닫힙니다.
+        if (demo != null) {
+            builder.setPositiveButton(R.string.menu_demo_mode) { _, _ -> startActivity(demo) }
+        } else {
+            builder.setPositiveButton(R.string.menu_close, null)
+        }
+        builder
             .setNegativeButton(R.string.menu_device_status) { _, _ -> startActivity(Intent(this, DT050DeviceStatusActivity::class.java)) }
             .setNeutralButton(if (isSkeletonOn) R.string.menu_skeleton_off else R.string.menu_skeleton_on) { _, _ -> setSkeletonOn(!isSkeletonOn) }
             .show()
@@ -210,6 +237,8 @@ class DT040RunningActivity : ComponentActivity() {
 
     companion object {
         /** "낙상 감지" 표시를 보이는 시간. 화면 표시용이며 판정·알림에는 쓰지 않습니다. */
+        /** debug 빌드에만 있는 `DT-090`(src/debug). release에는 없어 [demoScreenIntent]가 `null`입니다. */
+        private const val DEMO_ACTIVITY = "cloud.carenoteai.detect.pages.DT090DemoActivity"
         private const val FALL_ALERT_SHOW_MS = 10_000L // 숫자 허용: 낙상 감지 표시 시간(10초), 화면 전용이라 서버 설정이 아님
         /** 재부팅 뒤 수신기가 화면을 띄울 때 씁니다. */
         fun restartIntent(context: Context): Intent =

@@ -4,8 +4,9 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// LLM은 보고서 큐 워커만 부릅니다 (명세 04 F-RPT-02 1번, 이슈 #115). 긴급 워커·DLQ 처리기·API가 LLM 호출 코드를 가져다 쓰면 이 시험이 실패합니다.
-// 보고서 챗봇(F-CHAT-03)의 예외는 #167이 `ALLOWED_BACKEND`에 챗봇 모듈을 더해 넓힙니다.
+// LLM은 정기 워커의 보고서 큐 처리와 API의 챗봇 모듈만 부릅니다 (명세 04 F-RPT-02 1번, 이슈 #115).
+// 챗봇 모듈(`backend/api/src/chat/`)은 F-CHAT-03의 예외입니다(`[팀장 결정 12/4]`, 부록 B 124번, 이슈 #167).
+// 긴급 워커·DLQ 처리기·API의 다른 모듈이 LLM 호출 코드를 가져다 쓰면 이 시험이 실패합니다.
 //
 // 막는 대상은 이름 목록으로 적지 않고 찾습니다: `packages/shared/src`에서 `documents/llm.ts`를 (건너서라도) 가져다 쓰는 파일이 "LLM 코드"이고,
 // 패키지 입구(`@ai-care/shared/documents` 등)가 그 파일에서 내보내는 이름을 쓰면 위반입니다. 같은 입구의 다른 이름(PDF 검사, 저장소 등)은 써도 됩니다.
@@ -17,6 +18,11 @@ const LLM_MODULE = `${SHARED}/documents/llm.ts`;
 const ALLOWED_SHARED = [`${SHARED}/documents/`, `${SHARED}/reports/`];
 /** LLM 코드를 쓸 수 있는 서버 파일: 정기 워커의 보고서 큐 처리 */
 const ALLOWED_BACKEND = ["backend/worker/src/report-queue.ts"];
+/** LLM 코드를 쓸 수 있는 서버 폴더: API의 챗봇 모듈(#167). 이 폴더 밖의 API 파일은 챗봇 모듈을 거쳐서도 LLM 코드를 쓸 수 없습니다. */
+const ALLOWED_BACKEND_DIRS = ["backend/api/src/chat/"];
+/** 챗봇 모듈을 조립하는 API 입구 파일. 챗봇 모듈을 가져다 쓸 수는 있고, LLM 공통 함수를 직접 가져다 쓰면 위반입니다. */
+const API_WIRING = ["backend/api/src/main.ts", "backend/api/src/app.ts"];
+const isAllowedBackend = (path: string): boolean => ALLOWED_BACKEND.includes(path) || ALLOWED_BACKEND_DIRS.some((dir) => path.startsWith(dir));
 
 function readSources(): Map<string, string> {
   const files = new Map<string, string>();
@@ -85,7 +91,7 @@ function findViolations(files: ReadonlyMap<string, string>): string[] {
   for (let isChanged = true; isChanged; ) {
     isChanged = false;
     for (const [path, list] of links) {
-      if (!path.startsWith(SHARED)) continue;
+      if (!path.startsWith(SHARED) && !ALLOWED_BACKEND_DIRS.some((dir) => path.startsWith(dir))) continue;
       const names = llmNames.get(path) ?? new Set<string>();
       const before = names.size;
       for (const link of list) {
@@ -106,8 +112,9 @@ function findViolations(files: ReadonlyMap<string, string>): string[] {
 
   const found: string[] = [];
   for (const [path, list] of links) {
-    if (ALLOWED_BACKEND.includes(path) || ALLOWED_SHARED.some((dir) => path.startsWith(dir))) continue;
-    found.push(...list.flatMap(badNames).map((name) => `${path}: ${name}`));
+    if (isAllowedBackend(path) || ALLOWED_SHARED.some((dir) => path.startsWith(dir))) continue;
+    const checked = API_WIRING.includes(path) ? list.filter((link) => !ALLOWED_BACKEND_DIRS.some((dir) => link.target.startsWith(dir))) : list;
+    found.push(...checked.flatMap(badNames).map((name) => `${path}: ${name}`));
     // 공통 함수를 거치지 않고 LLM 주소로 직접 부르는 코드
     if (/LLM_BASE_URL|\/chat\/completions/.test(files.get(path) as string)) {
       found.push(`${path}: LLM 주소 직접 사용`);
@@ -116,12 +123,12 @@ function findViolations(files: ReadonlyMap<string, string>): string[] {
   return found.sort();
 }
 
-describe("LLM 호출 코드는 보고서 큐 워커만 가져다 쓴다 (#115)", () => {
+describe("LLM 호출 코드는 보고서 큐 워커와 API 챗봇 모듈만 가져다 쓴다 (#115, #167)", () => {
   const sources = readSources();
   const withCode = (path: string, code: string) => findViolations(new Map([...sources, [path, `${sources.get(path) ?? ""}\n${code}`]]));
 
   it("지금 코드에 위반이 없다", () => {
-    for (const path of [LLM_MODULE, ...ALLOWED_BACKEND]) {
+    for (const path of [LLM_MODULE, ...ALLOWED_BACKEND, "backend/api/src/chat/llm.ts", "backend/api/src/chat/chat.service.ts"]) {
       expect(sources.has(path), path).toBe(true);
     }
     expect(findViolations(sources)).toEqual([]);
@@ -137,11 +144,27 @@ describe("LLM 호출 코드는 보고서 큐 워커만 가져다 쓴다 (#115)",
     ["backend/api/src/reports/new.ts", "const url = process.env.LLM_BASE_URL;", "LLM 주소 직접 사용"],
     ["backend/worker/src/main.ts", 'import { createOpenAiLlm } from "@ai-care/shared/documents";', "createOpenAiLlm"],
     ["backend/dlq-handler/src/main.ts", 'import { createOpenAiLlm } from "@ai-care/shared/documents";', "createOpenAiLlm"],
+    // API의 다른 모듈이 챗봇 모듈을 거쳐 LLM 코드를 가져다 쓰는 경우(#167)
+    ["backend/api/src/incidents/new.ts", 'import { createChatLlmFromEnv } from "../chat/llm.js";', "createChatLlmFromEnv"],
+    ["backend/api/src/incidents/new.ts", 'import { createChatService } from "../chat/chat.service.js";', "createChatService"],
+    ["backend/api/src/incidents/new.ts", 'import { createLlmFromEnv } from "@ai-care/shared/documents";', "createLlmFromEnv"],
+    ["backend/worker/src/emergency.ts", 'import { createChatLlmFromEnv } from "../../api/src/chat/llm.js";', "createChatLlmFromEnv"],
+    ["backend/dlq-handler/src/main.ts", 'import { createLlmFromEnv } from "@ai-care/shared/documents";', "createLlmFromEnv"],
     // 긴급 경로의 공통 폴더가 직접, 또는 다른 폴더를 거쳐 가져다 쓰는 경우
     [`${SHARED}/escalation/new.ts`, 'import { createOpenAiLlm } from "../documents/llm.js";', "createOpenAiLlm"],
     [`${SHARED}/escalation/new.ts`, 'import { generateDailyReport } from "../reports/index.js";', "generateDailyReport"],
   ])("%s에 들어오면 찾아낸다: %s", (path, code, name) => {
     expect(withCode(path, code)).toContain(`${path}: ${name}`);
+  });
+
+  it("챗봇 모듈 안에서는 LLM 코드를 써도 된다 (#167)", () => {
+    expect(withCode("backend/api/src/chat/new.ts", 'import { createLlmFromEnv, withGuardrail } from "@ai-care/shared/documents";')).toEqual([]);
+  });
+
+  it("API 입구(main.ts·app.ts)는 챗봇 모듈을 조립할 수 있지만 LLM 공통 함수를 직접 쓰면 찾아낸다", () => {
+    expect(withCode("backend/api/src/main.ts", 'import { createChatLlmFromEnv as again } from "./chat/llm.js";')).toEqual([]);
+    expect(withCode("backend/api/src/main.ts", 'import { createLlmFromEnv } from "@ai-care/shared/documents";')).toContain("backend/api/src/main.ts: createLlmFromEnv");
+    expect(withCode("backend/api/src/new.ts", 'import { chatRoutes } from "./chat/chat.routes.js";')).toContain("backend/api/src/new.ts: chatRoutes");
   });
 
   it("같은 입구의 다른 함수(PDF 검사·저장소·보고서 등록)는 써도 된다", () => {

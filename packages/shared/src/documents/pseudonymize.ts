@@ -3,6 +3,8 @@
 //  - 등록된 이름(대상자, 생활지원사, 배정 담당자, 보호자) → `대상자A`·`지원사A` 같은 가명
 //  - 글 속 전화번호·주민등록번호·생년월일·주소 → `[전화번호1]` 같은 자리표
 
+import { createHmac } from "node:crypto";
+
 export interface NameAlias {
   name: string;
   alias: string;
@@ -84,6 +86,21 @@ export function buildAliases(names: RelatedNames): NameAlias[] {
     ...numbered(names.staffNames ?? [], "담당자"),
     ...numbered(names.guardianNames ?? [], "보호자"),
   ];
+}
+
+export type PseudonymKind = "대상자" | "담당자" | "보호자";
+
+/** 사람 ID를 비밀 키로 HMAC-SHA256 처리한 앞 8자리의 고정 표기(F-CHAT-01 2번). 색인(#165)과 챗봇 질문(#167)이 같은 사람을 같은 표기로 씁니다. */
+export function pseudonymToken(kind: PseudonymKind, personId: string, key: string): string {
+  return `[${kind}:${createHmac("sha256", key).update(personId).digest("hex").slice(0, 8)}]`;
+}
+
+/** 사람마다 고정 가명 하나. 같은 이름이 여럿이면 목록에서 앞선 사람의 표기를 씁니다. */
+export function buildPseudonymAliases(people: readonly { kind: PseudonymKind; id: string; name: string }[], key: string): NameAlias[] {
+  const seen = new Set<string>();
+  return people
+    .filter((person) => !seen.has(compact(person.name)) && seen.add(compact(person.name)))
+    .map((person) => ({ name: person.name, alias: pseudonymToken(person.kind, person.id, key) }));
 }
 
 /** 선택한 대상자와 올린 생활지원사의 이름을 가명으로 바꿉니다. */

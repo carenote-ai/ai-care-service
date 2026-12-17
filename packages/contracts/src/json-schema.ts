@@ -7,7 +7,7 @@ import { DeviceEvent, SkeletonClip } from "./messages/index.js";
 import { FcmDeviceCommandData, FcmNotificationData } from "./messages/fcm.js";
 import { QueueMessage } from "./messages/sqs.js";
 import { WsMessage } from "./messages/websocket.js";
-import { ChatAnswer, ChatLlmOutput } from "./data/chat.js";
+import { ChatAnswer, ChatLlmOutput, ChatQuestionRequest } from "./data/chat.js";
 import { Mock119Message } from "./data/mock-119.js";
 import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
@@ -16,6 +16,7 @@ import { DocumentExtractPayload } from "./messages/sqs.js";
 import {
   VISIT_LOG_SCHEMA_VERSION,
   VisitLogAdminDetail,
+  VisitLogSensitiveView,
   VisitLogCancellationResponse,
   VisitLogConfirmationRequest,
   VisitLogCreateRequest,
@@ -37,14 +38,27 @@ import {
   GuardianRecipientListItem,
   RecipientDetail,
   RecipientListItem,
+  RecipientOfflineCacheItem,
   RecipientStaffDetail,
   RecipientUpdateRequest,
 } from "./recipients/index.js";
 import {
   ActionRequest,
   ActionResponse,
+  CloseCheckReplyRequest,
+  HelpRequestCancellationResponse,
+  HelpRequestRequest,
+  HelpRequestResponse,
+  SelfCheckRequest,
+  SelfCheckResponse,
+  CloseCheckReplyResponse,
+  DispatchCheckRequest,
+  DispatchCheckResponse,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   StateConfirmationResponse,
+  IncidentReopeningResponse,
   EmergencyCallDetail,
   EmergencyCallListItem,
   EmergencyCallListQuery,
@@ -63,9 +77,11 @@ import {
   NotificationEventResponse,
   NotificationContentResponse,
 } from "./notifications/index.js";
+import { OfflineViewLogRequest, OfflineViewLogResponse } from "./offline-view-logs/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
 import {
   AdminReportDetail,
+  ReportSensitiveView,
   ReportApprovalResponse,
   ReportBulkApprovalRequest,
   ReportBulkApprovalResponse,
@@ -96,6 +112,8 @@ import {
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
+  DeviceCalibrationRequest,
+  DeviceCalibrationResponse,
   DeviceConfigResponse,
   DeviceStateResponse,
   DeviceListItem,
@@ -119,7 +137,7 @@ import {
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
-import { AuditLogListItem, AuditLogListQuery } from "./audit-logs/index.js";
+import { AuditLogListItem, AuditLogListQuery, SensitiveViewRequest } from "./audit-logs/index.js";
 import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
@@ -143,6 +161,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-119-message": Mock119Message,
   "chat-llm-output": ChatLlmOutput,
   "chat-answer": ChatAnswer,
+  "chat-question-request": ChatQuestionRequest,
   "visit-log": VisitLogFields,
   "document-upload-response": DocumentUploadResponse,
   "document-detail-response": DocumentDetailResponse,
@@ -158,6 +177,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "visit-log-list-query": VisitLogListQuery,
   "visit-log-list-item": VisitLogListItem,
   "visit-log-admin-detail": VisitLogAdminDetail,
+  "visit-log-sensitive-view": VisitLogSensitiveView,
   "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,
@@ -166,6 +186,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "logout-request": LogoutRequest,
   me: Me,
   "recipient-list-item": RecipientListItem,
+  "recipient-offline-cache-item": RecipientOfflineCacheItem,
+  "offline-view-log-request": OfflineViewLogRequest,
+  "offline-view-log-response": OfflineViewLogResponse,
   "guardian-recipient-list-item": GuardianRecipientListItem,
   "recipient-detail": RecipientDetail,
   "recipient-admin-detail": RecipientAdminDetail,
@@ -186,6 +209,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
   "device-config-response": DeviceConfigResponse,
+  "device-calibration-request": DeviceCalibrationRequest,
+  "device-calibration-response": DeviceCalibrationResponse,
   "device-state-response": DeviceStateResponse,
   "device-shadow-model-response": DeviceShadowModelResponse,
   "incident-list-query": IncidentListQuery,
@@ -194,9 +219,21 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "guardian-incident-detail": GuardianIncidentDetail,
   "incident-clips-response": IncidentClipsResponse,
   "contact-view-extension-response": ContactViewExtensionResponse,
+  "live-token-response": LiveTokenResponse,
+  "live-extension-response": LiveExtensionResponse,
   "state-confirmation-response": StateConfirmationResponse,
+  "incident-reopening-response": IncidentReopeningResponse,
   "action-request": ActionRequest,
   "action-response": ActionResponse,
+  "close-check-reply-request": CloseCheckReplyRequest,
+  "help-request-request": HelpRequestRequest,
+  "help-request-response": HelpRequestResponse,
+  "help-request-cancellation-response": HelpRequestCancellationResponse,
+  "self-check-request": SelfCheckRequest,
+  "self-check-response": SelfCheckResponse,
+  "close-check-reply-response": CloseCheckReplyResponse,
+  "dispatch-check-request": DispatchCheckRequest,
+  "dispatch-check-response": DispatchCheckResponse,
   "incident-outcome-request": IncidentOutcomeRequest,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
@@ -229,6 +266,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-rejection-response": ReportRejectionResponse,
   "report-regeneration-response": ReportRegenerationResponse,
   "admin-report-detail": AdminReportDetail,
+  "report-sensitive-view": ReportSensitiveView,
+  "sensitive-view-request": SensitiveViewRequest,
   "audit-log-list-query": AuditLogListQuery,
   "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,

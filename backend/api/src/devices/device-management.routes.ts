@@ -106,7 +106,7 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
     app.patch(
       "/devices/:deviceId",
       {
-        schema: { tags: ["devices"], summary: "기기 위치 라벨·표시 이름 수정(관리자)", params: deviceParams, body: DeviceUpdateRequest },
+        schema: { tags: ["devices"], summary: "기기 위치 라벨·표시 이름·데모 모드 허용 수정(관리자)", params: deviceParams, body: DeviceUpdateRequest },
         preHandler: guard({ roles: ADMIN_ONLY }),
       },
       async (request) => ok(request.traceId, await service.update(requireAuthUser(request), request.params.deviceId, request.body)),

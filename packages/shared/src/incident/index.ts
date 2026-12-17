@@ -5,9 +5,11 @@ export { requestIncidentNotification, type IncidentNotificationInput, type Incid
 export { kstAge, kstDateKey, kstTimeLabel } from "./kst.js";
 export { lockRecipientIncidents } from "./locks.js";
 export {
+  CLOSE_METHOD_LABEL,
   INCIDENT_NOTIFICATION_TEMPLATES,
   INCIDENT_NOTIFICATION_TYPES,
   renderIncidentNotification,
   type IncidentNotificationContext,
   type IncidentNotificationTemplate,
 } from "./notification-templates.js";
+export { loadIncidentTimeline, type TimelineSourceIncident } from "./timeline.js";

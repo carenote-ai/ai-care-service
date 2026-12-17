@@ -17,6 +17,14 @@ export {
 } from "./phase-registry.js";
 export { CALL_HOLD_ALERT_NOTIFICATIONS_KEY, countRecipientCallsToday, countSystemCallsInWindow, createCallCapGate, type CallCapConfig, type CallCapGateDeps } from "./call-gate.js";
 export { findAlertAssignees, findLinkedGuardians, requestFirstStep, type FirstStepInput } from "./first-step.js";
+export {
+  createIncidentClosedHandler,
+  enqueueIncidentReportOnce,
+  needsIncidentReport,
+  type IncidentClosedCommitted,
+  type IncidentClosedDeps,
+  type IncidentClosedResult,
+} from "./incident-closed.js";
 export { notifyReassignedAssignees, type AssignmentChange } from "./reassignment.js";
 export {
   beginRecheck,
@@ -90,3 +98,64 @@ export {
   type UnobservedTransition,
 } from "./unobserved.js";
 export { createDlqPhaseRegistry, dlqProcessedKey, processDlqMessage, startDlqConsumer, type DlqConsumer, type DlqHandledReason, type DlqOutcome, type DlqProcessorDeps } from "./dlq.js";
+export { createEmergencyCallAdapters, createEmergencyPhaseRegistry, type EmergencyPhaseRegistryDeps } from "./emergency-registry.js";
+export { chooseSweepTrigger, createDlqSweepEscalation, type DlqSweepEscalationDeps } from "./dlq-sweep.js";
+export {
+  applyRecovery,
+  closeRecoveryPending,
+  createRecoveryApplier,
+  createRecoveryRenoticeHandlers,
+  createRecoveryWatch,
+  RECOVERABLE_STATUSES,
+  requestRecoveryNotices,
+  withRecoveryCheck,
+  type CloseRecoveryResult,
+  type NotifyRecovered119,
+  type RecoveryApplierDeps,
+  type RecoveryResult,
+  type RecoveryWatch,
+} from "./recovery.js";
+export {
+  closeCheckTargetOf,
+  createCloseCheckHandlers,
+  createCloseCheckWatch,
+  findCloseCheckAlerted,
+  isCloseCheckTarget,
+  startCloseCheck,
+  type CloseCheckConfig,
+  type CloseCheckHandlerDeps,
+  type CloseCheckStage,
+  type CloseCheckWatch,
+} from "./close-check.js";
+export {
+  DISPATCH_REASK_MAX_COUNT,
+  enterDispatchHold,
+  isDispatchCheckTarget,
+  lastDispatchStage,
+  replyDispatchCheck,
+  startDispatchCheck,
+  withDispatchCheck,
+  type DispatchCheckConfig,
+  type DispatchCheckHandlerDeps,
+  type DispatchCheckStage,
+  type DispatchHoldDeps,
+  type DispatchReplyResult,
+} from "./dispatch-check.js";
+export { createIncidentModeStarter, type IncidentModeStarterDeps } from "./mode-start.js";
+export {
+  cancelHelpRequest,
+  createHelpGraceHandlers,
+  createHelpRequest,
+  escalateByHelp,
+  noRecipientPhones,
+  replySelfCheck,
+  requestSelfChecks,
+  type CancelHelpRequestResult,
+  type CreateHelpRequestInput,
+  type CreateHelpRequestResult,
+  type HelpRequestConfig,
+  type HelpRequestDeps,
+  type RecipientPhoneDirectory,
+  type ReportHelp119,
+  type SelfCheckResult,
+} from "./help-request.js";

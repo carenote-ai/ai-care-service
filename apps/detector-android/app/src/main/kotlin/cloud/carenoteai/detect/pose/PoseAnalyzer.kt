@@ -18,10 +18,13 @@ import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
  * 프레임은 [FrameThrottle]로 설정의 추론 fps만 넘기고, 영상은 어디에도 저장하지 않습니다(이슈 #96 하지 말 것).
  * 신뢰도 기준값은 따로 정하지 않고 MediaPipe 기본값을 씁니다(설정 키가 없음, PR 본문).
  * 넘긴 프레임마다 평균 밝기(0~255)를 재어 [onLuma]로 알립니다. heartbeat의 `isTooDark`에 씁니다(#118). 밝기 값만 넘기고 영상은 남기지 않습니다.
+ * 시연용 영상 입력(`DT-090`, #162)은 [analyzeBitmap]으로 같은 모델·같은 결과 경로에 프레임을 넣습니다. 그동안 [isCameraPaused]가 참이라 카메라 프레임은 버립니다.
+ * MediaPipe LIVE_STREAM은 시각이 늘어나야 하므로, 카메라와 영상 프레임 모두 같은 실행기(카메라 분석 스레드)에서 부르고 [lastTimestampMs]보다 큰 시각만 넣습니다.
  */
 class PoseAnalyzer(
     context: Context,
     inferenceFps: Int,
+    private val isCameraPaused: () -> Boolean = { false },
     private val onLuma: (luma: Double, uptimeMs: Long) -> Unit = { _, _ -> },
     private val onPose: (PoseFrame) -> Unit,
 ) : ImageAnalysis.Analyzer, AutoCloseable {
@@ -38,7 +41,7 @@ class PoseAnalyzer(
                 warnIfVisibilityMissing(person.isNotEmpty() && person.any { !it.visibility().isPresent })
                 onPose(
                     PoseFrame(
-                        landmarks = person.map { Landmark(it.x(), it.y(), it.visibility().orElse(0f)) },
+                        landmarks = person.map { it.toLandmark() },
                         imageWidth = input.width,
                         imageHeight = input.height,
                         timestampMs = result.timestampMs(),
@@ -63,17 +66,39 @@ class PoseAnalyzer(
         if (isMissing) Log.w(TAG, "관절 신뢰도 값이 없습니다. 자세를 판정하지 못합니다.") else Log.i(TAG, "관절 신뢰도 값이 다시 들어옵니다.")
     }
 
+    private var lastTimestampMs = Long.MIN_VALUE
+
     override fun analyze(image: ImageProxy) {
         image.use {
+            if (isCameraPaused()) {
+                return
+            }
             val now = SystemClock.uptimeMillis()
-            if (!throttle.shouldProcess(now)) {
+            if (now <= lastTimestampMs || !throttle.shouldProcess(now)) {
                 return
             }
             val bitmap = it.toBitmap()
-            onLuma(meanLuma(bitmap), now)
-            val upright = rotate(bitmap, it.imageInfo.rotationDegrees)
-            landmarker.detectAsync(BitmapImageBuilder(upright).build(), now)
+            detect(rotate(bitmap, it.imageInfo.rotationDegrees), bitmap, now)
         }
+    }
+
+    /**
+     * 똑바로 세운 프레임 하나를 넣습니다(시연용 영상 입력, #162). 카메라 분석과 같은 스레드에서 불러야 합니다.
+     * 추론 fps를 넘기거나 시각이 앞 프레임보다 크지 않으면 버리고 거짓입니다.
+     */
+    fun analyzeBitmap(upright: Bitmap): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now <= lastTimestampMs || !throttle.shouldProcess(now)) {
+            return false
+        }
+        detect(upright, upright, now)
+        return true
+    }
+
+    private fun detect(upright: Bitmap, lumaSource: Bitmap, now: Long) {
+        lastTimestampMs = now
+        onLuma(meanLuma(lumaSource), now)
+        landmarker.detectAsync(BitmapImageBuilder(upright).build(), now)
     }
 
     /** 다음 프레임부터 [fps]로 추론합니다(발열 단계, #118). */

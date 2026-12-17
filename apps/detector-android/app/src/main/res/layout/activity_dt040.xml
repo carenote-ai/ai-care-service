@@ -3,16 +3,37 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <TextView
-        android:id="@+id/text_status"
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:gravity="center"
-        android:padding="@dimen/screen_padding"
-        android:text="@string/dt040_running"
-        android:textColor="@color/running_text"
-        android:textSize="@dimen/running_text" />
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <!-- 시연 모드 표시(03 F-DET-08 5번, 이슈 #162): 데모 중에만 크게 보임 -->
+        <TextView
+            android:id="@+id/text_demo_mode"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@color/information"
+            android:gravity="center"
+            android:padding="@dimen/screen_padding"
+            android:text="@string/dt040_demo_mode"
+            android:textColor="@color/running_text"
+            android:textSize="@dimen/running_text"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/text_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="@dimen/screen_padding"
+            android:text="@string/dt040_running"
+            android:textColor="@color/running_text"
+            android:textSize="@dimen/running_text" />
+    </LinearLayout>
 
     <!-- 스켈레톤 보기(숨은 메뉴에서 켬, 이슈 #661): 검은 배경 위 관절 선만. 카메라 영상은 그리지 않음.
          수집 안내보다 앞에 두어, 켠 동안에도 수집 안내가 패널 위에 보이게 함 -->

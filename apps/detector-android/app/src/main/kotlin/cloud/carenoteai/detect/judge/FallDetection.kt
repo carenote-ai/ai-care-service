@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** contracts `skeleton.ts`의 `SKELETON_SCHEMA_VERSION`·`LANDMARK_MODEL` */
-private const val SKELETON_SCHEMA_VERSION = 1
+private const val SKELETON_SCHEMA_VERSION = 2 // 숫자 허용: 클립 형식 버전(contracts 값, 설정값 아님)
 private const val LANDMARK_MODEL = "mediapipe-pose-33"
 
 /**
@@ -26,7 +26,7 @@ data class FallDetection(
 
     /**
      * contracts의 `FallDetectedPayload` 형식. [epochOffsetMs]는 기기 시각(1970년부터의 밀리초)에서 프레임 시계를 뺀 값입니다.
-     * 좌표는 원래 형식(0~1 `[x, y, 신뢰도]`)으로 싣고 화면 밖 관절은 0~1로 자릅니다.
+     * 좌표는 클립 형식 버전 2(`[x, y, z, 신뢰도]`, contracts `ClipLandmark`)로 싣습니다. x·y·신뢰도는 0~1로 자르고, z는 자르지 않습니다.
      */
     fun toPayload(epochOffsetMs: Long): JSONObject = JSONObject()
         .put("confirmedAt", isoTime(confirmedAtMs, epochOffsetMs))
@@ -75,8 +75,8 @@ data class FallDetection(
     private fun landmarksJson(landmarks: List<Landmark>): JSONArray {
         val lm = JSONArray()
         PoseJoint.entries.forEach { joint ->
-            val point = landmarks.getOrNull(joint.ordinal) ?: Landmark(0f, 0f, 0f)
-            lm.put(JSONArray().put(unit(point.x)).put(unit(point.y)).put(unit(point.confidence)))
+            val point = landmarks.getOrNull(joint.ordinal) ?: Landmark(0f, 0f, 0f, 0f)
+            lm.put(JSONArray().put(unit(point.x)).put(unit(point.y)).put(roundCoordinate(point.z.toDouble())).put(unit(point.confidence)))
         }
         return lm
     }

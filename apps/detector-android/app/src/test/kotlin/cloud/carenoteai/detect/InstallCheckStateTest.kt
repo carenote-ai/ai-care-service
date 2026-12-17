@@ -48,8 +48,8 @@ class InstallCheckStateTest {
     @Test
     fun `인식 상태 - 사람 없음, 일부 가림, 잘 보임`() {
         assertEquals(RecognitionState.NO_PERSON, RecognitionState.of(emptyList()))
-        assertEquals(RecognitionState.VISIBLE, RecognitionState.of(listOf(Landmark(0.2f, 0.1f, 1f), Landmark(0.5f, 0.9f, 1f))))
-        assertEquals(RecognitionState.PARTLY_HIDDEN, RecognitionState.of(listOf(Landmark(0.2f, 0.1f, 1f), Landmark(0.5f, 1.2f, 1f))))
-        assertEquals(RecognitionState.PARTLY_HIDDEN, RecognitionState.of(listOf(Landmark(-0.1f, 0.5f, 1f))))
+        assertEquals(RecognitionState.VISIBLE, RecognitionState.of(listOf(Landmark(0.2f, 0.1f, 0f, 1f), Landmark(0.5f, 0.9f, 0f, 1f))))
+        assertEquals(RecognitionState.PARTLY_HIDDEN, RecognitionState.of(listOf(Landmark(0.2f, 0.1f, 0f, 1f), Landmark(0.5f, 1.2f, 0f, 1f))))
+        assertEquals(RecognitionState.PARTLY_HIDDEN, RecognitionState.of(listOf(Landmark(-0.1f, 0.5f, 0f, 1f))))
     }
 }

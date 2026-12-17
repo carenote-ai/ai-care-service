@@ -1,10 +1,10 @@
-import type { NotificationType } from "@ai-care/contracts";
+import type { CloseMethod, NotificationType } from "@ai-care/contracts";
 import { kstTimeLabel } from "./kst.js";
 
 // 사건 알림의 고정 문구 (명세 03 F-ESC-01 표). LLM을 쓰지 않습니다.
 // 이 문구는 `notifications.title`·`body`(07장 4-5 "템플릿으로 만든 문구")에만 저장하고, 푸시·로그·SQS 메시지에는 싣지 않습니다.
 // 푸시에는 대상 ID만 싣고, 앱이 로그인 상태에서 서버에 물어 보여 줍니다(부록 B 162번, 보안 SR-17).
-// 표의 13종과 표에 문구가 없던 둘(119 보류, 누움 확인), 재확인 위험 지속(#343)을 모두 둡니다(#102). 알림을 만드는 쪽(#100·#103·#104·#105·#108·#109·#176)이
+// 표의 13종과 표에 문구가 없던 둘(119 보류, 누움 확인), 재확인 위험 지속(#343), 사건 종료(#134)를 모두 둡니다(#102). 알림을 만드는 쪽(#100·#103·#104·#105·#108·#109·#176)이
 // 이 파일의 `renderIncidentNotification`으로 문구를 만들어 `requestIncidentNotification`에 넘깁니다. 건강정보는 어떤 문구에도 넣지 않습니다.
 
 export interface IncidentNotificationContext {
@@ -22,7 +22,21 @@ export interface IncidentNotificationContext {
   unobservedActionSec?: number;
   /** `HOLD_119`의 "N분 안에". 설정 `alert.call_hold_wait_min`의 값 */
   holdWaitMin?: number;
+  /** `INCIDENT_CLOSED`의 끝낸 사람(사용자 성명) */
+  closerName?: string;
+  /** `INCIDENT_CLOSED`의 수단 */
+  closeMethod?: CloseMethod;
 }
+
+/** 종료 수단의 표시 이름. 앱의 사건 화면(`care-app` `CLOSE_METHOD_LABEL`)과 같은 말을 씁니다. */
+export const CLOSE_METHOD_LABEL: Record<CloseMethod, string> = {
+  SCREEN_ONLY: "화면만 보고",
+  PHONE: "전화",
+  VISIT: "방문",
+  SELF_CONFIRM: "본인 확인",
+  CALL_119: "119 신고",
+  NEW_INCIDENT: "새 사건으로 이어짐",
+};
 
 /** 문구에 꼭 필요한 값이 빠졌으면 던집니다. 빈 칸이 그대로 나간 알림은 사람이 알아볼 수 없기 때문입니다. */
 function need<T>(value: T | undefined, name: string): T {
@@ -108,6 +122,14 @@ export const INCIDENT_NOTIFICATION_TEMPLATES = {
     title: title("도착 확인"),
     body: () => "도착하셨나요?",
   },
+  /**
+   * 출동 확인 끝 재확인에서 대상자가 화면에 보이지 않음(F-INC-11 4번). 119를 보내지 않고 2차에게 알립니다.
+   * 명세 표에 문구가 없던 줄로, #135의 [제안]입니다.
+   */
+  DISPATCH_UNSEEN: {
+    title: title("출동 확인 필요"),
+    body: () => "출동한 담당자의 도착 답이 없고 화면에서도 보이지 않습니다. 확인해 주세요.",
+  },
   /** 본인 확인 (대상자 폰). 성명을 넣지 않습니다. */
   SELF_CHECK: {
     title: () => "넘어지셨나요?",
@@ -136,6 +158,15 @@ export const INCIDENT_NOTIFICATION_TEMPLATES = {
     title: title("누움 확인"),
     body: (c: IncidentNotificationContext) => `${need(c.placeLabel, "placeLabel")}에서 ${need(c.lyingMinutes, "lyingMinutes")}분째 누워 계십니다. 확인해 주세요`,
   },
+  /**
+   * 사건 종료(F-INC-07 4번). 일반 채널 알림의 앱 안 문구로, 푸시에는 싣지 않습니다(푸시는 일반 채널 고정 문구).
+   * 본문은 명세의 `[제안]` 문구이고, 끝낸 사람과 수단은 `[확정]`입니다(회의1202 3번). 제목은 다른 문구와 같은 모양으로 둔 `[제안]`입니다.
+   */
+  INCIDENT_CLOSED: {
+    title: title("사건 종료"),
+    body: (c: IncidentNotificationContext) =>
+      `${c.recipientName} 님 사건이 종료되었습니다. 끝낸 사람: ${need(c.closerName, "closerName")}, 수단: ${CLOSE_METHOD_LABEL[need(c.closeMethod, "closeMethod")]}`,
+  },
 } as const;
 
 export type IncidentNotificationTemplate = keyof typeof INCIDENT_NOTIFICATION_TEMPLATES;
@@ -158,10 +189,12 @@ export const INCIDENT_NOTIFICATION_TYPES = {
   CALL_FAILED: "EMERGENCY_CALL_FAILED",
   CLOSE_CHECK: "INCIDENT_CLOSE_CHECK",
   DISPATCH_CHECK: "DISPATCH_CHECK",
+  DISPATCH_UNSEEN: "DISPATCH_CHECK",
   SELF_CHECK: "SELF_CHECK",
   HOLD_119: "INCIDENT_STEP",
   DANGER_NOT_ELIGIBLE: "INCIDENT_STEP",
   LYING_CHECK: "LYING_CHECK",
+  INCIDENT_CLOSED: "INCIDENT_CLOSED",
 } as const satisfies Record<IncidentNotificationTemplate, NotificationType>;
 
 export function renderIncidentNotification(

@@ -16,6 +16,7 @@ import {
   type ActionButtonKey,
 } from "../../features/incident/view.js";
 import { OutcomeCard, isClassifiable } from "../../features/incident/OutcomeCard.js";
+import { ReopenedFromNotice } from "../../features/incident/ReopenedFromNotice.js";
 import { ActionButtons } from "./ActionButtons.js";
 
 export interface IncidentResponseProps {
@@ -109,6 +110,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
         </Alert>
       ) : null}
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
+      <ReopenedFromNotice detail={detail} />
 
       {timer ? (
         <>

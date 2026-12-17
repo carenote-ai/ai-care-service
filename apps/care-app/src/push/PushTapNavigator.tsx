@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ROUTES } from "../routes.js";
 import { useServices, useSession } from "../session/SessionProvider.js";
 import type { NotificationTap } from "./types.js";
@@ -14,13 +14,17 @@ export function PushTapNavigator() {
   const { push } = useServices();
   const { status, me } = useSession();
   const navigate = useNavigate();
+  const { pathname, state: locationState } = useLocation();
   const pending = useRef<NotificationTap | null>(null);
-  const latest = useRef({ status, role: me?.role ?? null });
-  latest.current = { status, role: me?.role ?? null };
+  const latest = useRef({ status, role: me?.role ?? null, pathname });
+  latest.current = { status, role: me?.role ?? null, pathname };
 
   const flush = useCallback(() => {
     const tap = pending.current;
-    if (!tap || latest.current.status === "checking") return;
+    // 시작 화면(`/`)은 세션 확인 뒤 홈이나 로그인으로 스스로 옮겨 갑니다. 그 전에 가면 덮어쓰이므로 옮겨 간 뒤에 갑니다(#124).
+    // 서버에 닿지 못하면(`unreachable`) 시작 화면이 그대로 남으므로 기다리지 않고 갑니다. 갈 곳의 문이 시작 화면에서 `CM-090`을 보여 줍니다.
+    const { status: current, pathname: here } = latest.current;
+    if (!tap || current === "checking" || (here === ROUTES.start && current !== "unreachable")) return;
     pending.current = null;
     if ("type" in tap) {
       // `ST-050`이 확인 전 PDF 기록을 `CW-031`로 넘깁니다. 추출에 실패했으면 `CW-030`입니다.
@@ -28,7 +32,8 @@ export function PushTapNavigator() {
       return;
     }
     const path = latest.current.role === "GUARDIAN" ? ROUTES.guardianIncident(tap.incidentId) : ROUTES.incident(tap.incidentId);
-    navigate(path, { state: { notificationId: tap.notificationId } });
+    // `recipientId`는 서버에 닿지 못할 때 시작 화면이 저장 목록에서 대상자를 찾는 데 씁니다(`CM-090`, F-OPS-07).
+    navigate(path, { state: { notificationId: tap.notificationId, ...(tap.recipientId ? { recipientId: tap.recipientId } : {}) } });
   }, [navigate]);
 
   useEffect(
@@ -42,7 +47,15 @@ export function PushTapNavigator() {
 
   useEffect(() => {
     flush();
-  }, [status, me, flush]);
+  }, [status, me, pathname, flush]);
+
+  // 서버에 닿지 못할 때는 역할을 몰라 담당자 사건 주소로 갑니다. 서버가 돌아와 보호자로 확인되면 보호자 사건 화면(GD-020)으로 옮깁니다.
+  // 담당자 사건 화면에는 역할 문이 없어 보호자가 거기 남으면 담당자 화면이 보입니다(#124).
+  useEffect(() => {
+    if (status !== "authenticated" || me?.role !== "GUARDIAN") return;
+    const match = /^\/incidents\/([^/]+)$/.exec(pathname);
+    if (match?.[1]) navigate(ROUTES.guardianIncident(match[1]), { replace: true, state: locationState });
+  }, [status, me, pathname, locationState, navigate]);
 
   return null;
 }

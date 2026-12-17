@@ -2,13 +2,14 @@ import type { DetectionConfig, Logger, PushSender } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
 import {
+  createDbModeConditions,
   decideIncidentModeKeep,
   isDeviceConnected,
-  REALTIME_CHANNEL,
+  publishDeviceCommand,
+  stopIncidentModeIfDone,
   type ModeKeepCondition,
   type ModeKeepConditions,
   type ModeKeepDecision,
-  type RealtimeBusMessage,
   type RedisLike,
 } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -49,20 +50,8 @@ export interface DeviceModeState {
   reasons: ModeKeepCondition[];
 }
 
-/** 체인 진행(`NOTIFYING_1ST`·`NOTIFYING_2ND`)만 사건 상태로 알 수 있습니다. 나머지 네 조건의 실제 판정은 #134·#135가 만들 때까지 "남아 있지 않음"입니다. */
-export function createDbModeConditions(): ModeKeepConditions {
-  return {
-    async evaluate(incident) {
-      return {
-        CHAIN: incident.status === "NOTIFYING_1ST" || incident.status === "NOTIFYING_2ND",
-        LIVE_VIEW: false,
-        RESPONSE: false,
-        DISPATCH_CHECK: false,
-        CLOSE_CHECK: false,
-      };
-    },
-  };
-}
+/** 유지 조건의 실제 판정. 긴급 워커의 종료 후처리(#134)와 같은 것을 쓰려고 `@ai-care/shared/realtime`으로 옮겼습니다. */
+export { createDbModeConditions };
 
 export function createIncidentModeService(deps: IncidentModeDeps) {
   const { db, redis, push, conditions, config, logger } = deps;
@@ -71,11 +60,7 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
     config.incident.contact_view_after_close_min + config.incident.contact_view_extend_min * config.incident.contact_view_extend_max_count;
 
   async function publishCommand(deviceIds: string[], command: DeviceCommand, traceId: string): Promise<void> {
-    if (deviceIds.length === 0) {
-      return;
-    }
-    const message: RealtimeBusMessage = { kind: "DEVICE_COMMAND", deviceIds, type: command.type, payload: command.payload, traceId };
-    await redis.publish(REALTIME_CHANNEL, JSON.stringify(message));
+    await publishDeviceCommand(redis, deviceIds, command, traceId);
   }
 
   return {
@@ -123,31 +108,11 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
 
     /**
      * 유지 조건이 모두 끝났으면 `INCIDENT_MODE_STOP`을 한 번 보냅니다(`incident_events`에 `MODE_STOPPED`).
-     * 사건 행을 잠가 같은 사건을 동시에 부르는 처리(종료 후처리 #134, 주기 점검)가 있어도 한 번만 나갑니다. 부르는 쪽은 #134입니다.
+     * 사건 행을 잠가 같은 사건을 동시에 부르는 처리(종료 후처리 #134, 유지 조건이 끝나는 쪽)가 있어도 한 번만 나갑니다.
      */
     async stopIncidentModeIfDone(input: { incidentId: string; traceId: string }): Promise<{ stopped: boolean; decision: ModeKeepDecision | null }> {
-      const { incidentId, traceId } = input;
-      const outcome = await db.transaction(async (tx) => {
-        const incident = await repo.lockIncident(tx, incidentId);
-        if (!incident) {
-          return null;
-        }
-        const decision = await decideIncidentModeKeep(conditions, incident, await repo.dbNow(tx));
-        if (decision.keep || (await repo.lastModeEventKind(tx, incidentId)) === "MODE_STOPPED") {
-          return { incident, decision, shouldSend: false };
-        }
-        const deviceCount = (await repo.findRecipientDevices(tx, incident.recipientId)).length;
-        await recordIncidentEvent(tx, { incidentId, kind: "MODE_STOPPED", detail: { deviceCount } });
-        return { incident, decision, shouldSend: true };
-      });
-      if (!outcome) {
-        return { stopped: false, decision: null };
-      }
-      if (outcome.shouldSend) {
-        const devices = await repo.findRecipientDevices(db, outcome.incident.recipientId);
-        await publishCommand(devices.map((d) => d.id), { type: "INCIDENT_MODE_STOP", payload: { incidentId } }, traceId);
-      }
-      return { stopped: outcome.shouldSend, decision: outcome.decision };
+      // 판정과 한 번만 보내기는 긴급 워커의 종료 후처리(#134)와 같은 공통 함수입니다.
+      return stopIncidentModeIfDone({ db, redis, conditions }, input);
     },
 
     /** 대상자의 기기가 지금 사건 모드를 유지해야 하는지와 `GET /devices/{deviceId}/state`의 나머지 값 */
@@ -162,7 +127,7 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
           break;
         }
       }
-      const inRecheck = candidates.find((i) => i.recheckRequestId !== null && i.recheckResult === null && i.status !== "RESOLVED" && i.status !== "DISMISSED");
+      const inRecheck = candidates.find((i) => i.recheckRequestId !== null && i.recheckResult === null && repo.isRecheckOpenIncident(i));
       return {
         isIncidentMode: keeping !== null,
         incidentId: keeping?.id ?? null,

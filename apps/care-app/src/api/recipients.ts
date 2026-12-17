@@ -1,10 +1,12 @@
 import {
   DashboardItem,
+  DashboardSummary,
   DeviceListItem,
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
   type DeviceRegistrationCodeCreateRequest,
   GuardianRecipientListItem, RecipientActivity,
+  RecipientOfflineCacheItem,
   RecipientAssignment,
   RecipientStaffDetail,
 } from "@ai-care/contracts";
@@ -68,6 +70,39 @@ export async function listAllDashboardRecipients(http: Http): Promise<DashboardI
   return [...items.values()];
 }
 
+/** 대시보드(`SW-010`)가 쓰는 대상자 전부와 상단 요약 */
+export interface DashboardView {
+  items: DashboardItem[];
+  summary: DashboardSummary;
+}
+
+/**
+ * 사회복지사 대시보드(`SW-010`, 명세 06장 8-4). 배정된 대상자를 커서를 따라 끝까지 받고, 상단 요약은 첫 쪽의 `meta.summary`를 씁니다
+ * (서버가 쪽과 관계없이 같은 범위 전체를 셉니다). 요약이 없거나 형식이 다르면 오류 상태(다시 시도)를 보이게 던집니다.
+ */
+export async function getDashboard(http: Http): Promise<DashboardView> {
+  const items = new Map<string, DashboardItem>();
+  const usedCursors = new Set<string>();
+  let summary: DashboardSummary | null = null;
+  let cursor: string | null = null;
+  do {
+    const path: string = `/recipients?view=dashboard&limit=${RECIPIENT_PAGE_LIMIT}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await http.requestPage<unknown>("GET", path);
+    const parsed = DashboardItem.array().safeParse(page.data);
+    if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+    if (summary === null) {
+      const parsedSummary = DashboardSummary.safeParse(page.meta.summary);
+      if (!parsedSummary.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+      summary = parsedSummary.data;
+    }
+    for (const item of parsed.data) items.set(item.id, item);
+    const next: string | null = page.meta.nextCursor ?? null;
+    cursor = next && !usedCursors.has(next) ? next : null;
+    if (cursor) usedCursors.add(cursor);
+  } while (cursor);
+  return { items: [...items.values()], summary };
+}
+
 /** 담당자용 대상자 상세(`ST-040` 개요). 허용 목록 형식이 아닌 응답은 오류 상태로 던집니다. */
 export async function getRecipientDetail(http: Http, recipientId: string): Promise<RecipientStaffDetail> {
   const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}`);
@@ -111,4 +146,25 @@ export async function getDeviceRegistrationCodeStatus(http: Http, codeId: string
   const parsed = DeviceRegistrationCodeStatusResponse.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
+}
+
+/**
+ * 서버 없이 보는 목록용 저장 응답(`GET /recipients?view=offline-cache`, 1·2차로 배정된 대상자의 번호·이름·전화번호). 명세 F-OPS-07.
+ * 허용 목록 형식이 아닌 응답은 저장하지 않고 오류로 던집니다(주소·건강정보가 폰에 남지 않게). 커서를 끝까지 읽고, 같은 커서가 되풀이되면 멈춥니다.
+ */
+export async function listOfflineCache(http: Http): Promise<RecipientOfflineCacheItem[]> {
+  const items = new Map<string, RecipientOfflineCacheItem>();
+  const usedCursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const path: string = `/recipients?view=offline-cache&limit=${RECIPIENT_PAGE_LIMIT}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await http.requestPage<unknown>("GET", path);
+    const parsed = RecipientOfflineCacheItem.array().safeParse(page.data);
+    if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+    for (const item of parsed.data) items.set(item.id, item);
+    const next: string | null = page.meta.nextCursor ?? null;
+    cursor = next && !usedCursors.has(next) ? next : null;
+    if (cursor) usedCursors.add(cursor);
+  } while (cursor);
+  return [...items.values()];
 }

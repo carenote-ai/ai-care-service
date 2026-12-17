@@ -2,6 +2,9 @@ import type { DuplicateResolution } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
+  NotificationContentResponse,
+  OfflineViewLogRequest,
+  OfflineViewLogResponse,
   DashboardItem,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
@@ -14,13 +17,16 @@ import type {
   GuardianSignupResponse,
   HomeSummary,
   IncidentOutcomeRequest,
+  IncidentReopeningResponse,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   PushTokenUpdateRequest,
   ReapplicationRequest,
   RecipientActivity,
   RecipientAssignment,
+  RecipientOfflineCacheItem,
   RecipientStaffDetail,
+  GuardianIncidentDetail,
   GuardianReportDetail,
   ReportEditRequest,
   ReportPreviewAudience,
@@ -42,6 +48,7 @@ import * as chat from "./chat.js";
 import type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
 import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
+import * as offlineViewLogs from "./offlineViewLogs.js";
 import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
@@ -125,8 +132,12 @@ export interface CareApi {
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 서버 없이 보는 목록용 저장 응답(1·2차 배정 대상자의 번호·이름·전화번호, F-OPS-07) */
+  listOfflineCache(): Promise<RecipientOfflineCacheItem[]>;
   /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
   listAllDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 사회복지사 대시보드(`SW-010`): 배정된 대상자 전부와 상단 요약 */
+  getDashboard(): Promise<recipients.DashboardView>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
@@ -135,10 +146,13 @@ export interface CareApi {
   listAllIncidents(query?: Omit<IncidentListQuery, "cursor" | "limit">): Promise<IncidentListItem[]>;
   /** 사건 상세(긴급 창 카드에 쓰는 필드만) */
   getIncident(incidentId: string): Promise<IncidentSummary>;
+  getGuardianIncident(incidentId: string): Promise<GuardianIncidentDetail>;
   /** 사건 상세 전체(`ST-020`·`ST-031`) */
   getIncidentDetail(incidentId: string): Promise<IncidentDetail>;
   /** 직전 10초 좌표(`ST-020`·`ST-031` 재생) */
   getIncidentClips(incidentId: string): Promise<IncidentClipsResponse>;
+  /** 알림 1건의 문구(제목·본문). 긴급 창이 서버 템플릿 문구를 그대로 보일 때 씁니다. */
+  getNotificationContent(notificationId: string): Promise<NotificationContentResponse>;
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
@@ -147,6 +161,8 @@ export interface CareApi {
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
   /** 결과 분류 저장(`ST-031`·`ST-020` 대응 중). 응답은 저장한 뒤의 사건 상세입니다. */
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
+  /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
+  reopenIncident(incidentId: string): Promise<IncidentReopeningResponse>;
   /** 대상자의 배정 목록(결과 분류 칩을 누를 수 있는 1·2차인지 보는 데 씀) */
   listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
   /** 담당자용 대상자 상세(`ST-040`) */
@@ -206,6 +222,8 @@ export interface CareApi {
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
   /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
   registerPushToken(body: PushTokenRegisterRequest): Promise<PushTokenRegisterResponse>;
+  /** 서버 없이 본 기록 올리기(`POST /offline-view-logs`, F-OPS-07) */
+  recordOfflineViewLog(body: OfflineViewLogRequest): Promise<OfflineViewLogResponse>;
   /** 알림 권한·"긴급" 채널 상태 보고(`PATCH /push-tokens/{pushTokenId}`). */
   updatePushToken(pushTokenId: string, body: PushTokenUpdateRequest): Promise<void>;
 }
@@ -227,17 +245,22 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listOfflineCache: () => recipients.listOfflineCache(authed),
     listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
+    getDashboard: () => recipients.getDashboard(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
+    getGuardianIncident: (incidentId) => incidents.getGuardianIncident(authed, incidentId),
     getIncidentDetail: (incidentId) => incidents.getIncidentDetail(authed, incidentId),
     getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
+    getNotificationContent: (notificationId) => incidents.getNotificationContent(authed, notificationId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
+    reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
@@ -269,6 +292,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     rejectReport: (reportId, reason) => reports.rejectReport(authed, reportId, reason),
     regenerateReport: (reportId) => reports.regenerateReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
+    recordOfflineViewLog: (body) => offlineViewLogs.recordOfflineViewLog(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
   };
 }

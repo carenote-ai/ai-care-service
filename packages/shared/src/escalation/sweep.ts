@@ -1,5 +1,5 @@
 import type { EscalationPhase, Step } from "@ai-care/contracts";
-import { and, asc, inArray, isNotNull, lte, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { DetectionConfig } from "../config/schema.js";
 import { CLOSED_INCIDENT_STATUSES, incidents } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
@@ -7,6 +7,9 @@ import type { SendOpsAlert } from "../ops-alert/send.js";
 import type { Outbox, OutboxDatabase } from "../queue/outbox.js";
 import type { NotifyIncidentUpdated } from "../realtime/incident-updated.js";
 import { alertUnhandledPhase, runEscalationPhase, type EscalationPhaseRegistry, type EscalationRunResult } from "./phase-registry.js";
+
+/** 끝난 사건에서 도는 다음 동작(#135). */
+const CLOSED_INCIDENT_PHASES = ["CLOSE_CHECK", "DISPATCH_CHECK"] as const satisfies readonly EscalationPhase[];
 
 // 주기 점검 (명세 03 F-ESC-09, 이슈 #107 할 일 1~5).
 // `alert.sweep_interval_sec`마다, 그리고 켜질 때 바로 한 번, 다음 동작의 마감 시각(`timer_due_at`)이 DB 시각으로 지난 사건을 찾아
@@ -55,7 +58,14 @@ export async function findDueIncidents(
   db: Pick<OutboxDatabase, "select">,
   options: { limit: number; phases?: { only?: readonly EscalationPhase[]; except?: readonly EscalationPhase[] }; excludeIds?: readonly string[] },
 ): Promise<string[]> {
-  const conditions: SQL[] = [isNotNull(incidents.timerPhase), lte(incidents.timerDueAt, sql`now()`), notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES])];
+  // 끝난 사건은 보지 않습니다. 다만 닫은 뒤 확인·출동 확인(#135)은 끝난 사건의 다음 동작이라 함께 봅니다:
+  // 다음 동작이 `CLOSE_CHECK`·`DISPATCH_CHECK`이거나, 출동 확인 끝의 119 보류(`call_hold_reason` `DISPATCH_NO_REPLY`)의 보류·재확인입니다.
+  const openOrClosedCheck = or(
+    notInArray(incidents.status, [...CLOSED_INCIDENT_STATUSES]),
+    inArray(incidents.timerPhase, [...CLOSED_INCIDENT_PHASES]),
+    eq(incidents.callHoldReason, "DISPATCH_NO_REPLY"),
+  ) as SQL;
+  const conditions: SQL[] = [isNotNull(incidents.timerPhase), lte(incidents.timerDueAt, sql`now()`), openOrClosedCheck];
   if (options.phases?.only) {
     conditions.push(options.phases.only.length > 0 ? inArray(incidents.timerPhase, [...options.phases.only]) : sql`false`);
   }

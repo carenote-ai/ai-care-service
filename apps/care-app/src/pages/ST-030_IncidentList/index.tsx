@@ -1,12 +1,12 @@
 import { Alert, Button, ForbiddenNotice, ListCard, ListGroup, ListState, MoreButton } from "@ai-care/ui";
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useCountdownRatios } from "../../features/emergency/countdown.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import { useNowMs } from "../../features/incident/useNowMs.js";
-import { DEFAULT_FILTERS, activeFilterCount, type IncidentFilters } from "../../features/incidentList/filters.js";
+import { DEFAULT_FILTERS, activeFilterCount, filtersFromSearch, type IncidentFilters } from "../../features/incidentList/filters.js";
 import { INCIDENT_LIST_PAGE_SIZE, useIncidentList } from "../../features/incidentList/queries.js";
 import { groupByDay, groupIncidents } from "../../features/incidentList/view.js";
 import { ROUTES } from "../../routes.js";
@@ -22,7 +22,9 @@ import { IncidentRow, type RowKind } from "./IncidentRow.js";
 export function IncidentList() {
   const navigate = useNavigate();
   const { me } = useSession();
-  const [filters, setFilters] = useState<IncidentFilters>(DEFAULT_FILTERS);
+  const [searchParams] = useSearchParams();
+  // 처음 거르기는 주소에서 읽습니다(대시보드 요약 줄에서 열 때, #161). 그 뒤 바꾼 거르기는 주소에 다시 쓰지 않습니다.
+  const [filters, setFilters] = useState<IncidentFilters>(() => filtersFromSearch(searchParams));
   const list = useIncidentList(filters);
   const dashboard = useRecipientDashboard();
   const nowMs = useNowMs(true);

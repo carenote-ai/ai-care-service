@@ -6,4 +6,5 @@ export {
 } from "./alert-reachability.js";
 export { countOnlineDevices, evaluateActivation, loadAssignmentFacts, type ActivationFacts } from "./activation.js";
 export { findAlertAssignees } from "./alert-assignees.js";
+export { noRecipientPhones, type RecipientPhoneDirectory } from "./recipient-phones.js";
 export { loadLongInactiveUserIds } from "./long-inactive.js";

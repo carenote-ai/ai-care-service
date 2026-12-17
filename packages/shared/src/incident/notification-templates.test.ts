@@ -22,22 +22,26 @@ const full: IncidentNotificationContext = {
   lyingMinutes: 12,
   unobservedActionSec: config.alert.unobserved_action_sec,
   holdWaitMin: config.alert.call_hold_wait_min,
+  closerName: "박가명",
+  closeMethod: "VISIT",
 };
 const keys = Object.keys(INCIDENT_NOTIFICATION_TEMPLATES) as IncidentNotificationTemplate[];
 
 describe("알림 고정 템플릿", () => {
-  it("명세 표의 13종과 119 보류·누움 확인·보호자 도움 요청·재확인 위험 지속까지 17가지가 있다", () => {
+  it("명세 표의 13종과 119 보류·누움 확인·보호자 도움 요청·재확인 위험 지속·출동 확인 끝 사람 안 보임·사건 종료까지 19가지가 있다", () => {
     expect(keys.sort()).toEqual(
       [
         "CALL_FAILED",
         "CLOSE_CHECK",
         "DANGER_NOT_ELIGIBLE",
         "DISPATCH_CHECK",
+        "DISPATCH_UNSEEN",
         "ESCALATED_119",
         "GUARDIAN_FALL",
         "GUARDIAN_HELP_REQUEST",
         "GUARDIAN_NO_RESPONSE",
         "HOLD_119",
+        "INCIDENT_CLOSED",
         "LATE_RECORD",
         "LYING_CHECK",
         "RECOVERED",
@@ -111,6 +115,18 @@ describe("알림 고정 템플릿", () => {
     expect(() => renderIncidentNotification("HOLD_119", { recipientName: NAME })).toThrow("holdWaitMin");
     expect(() => renderIncidentNotification("LYING_CHECK", { recipientName: NAME, placeLabel: "거실" })).toThrow("lyingMinutes");
     expect(() => renderIncidentNotification("GUARDIAN_FALL", { recipientName: NAME })).toThrow("at");
+    expect(() => renderIncidentNotification("INCIDENT_CLOSED", { recipientName: NAME, closeMethod: "VISIT" })).toThrow("closerName");
+    expect(() => renderIncidentNotification("INCIDENT_CLOSED", { recipientName: NAME, closerName: "박가명" })).toThrow("closeMethod");
+  });
+
+  it("사건 종료(#134)는 일반 채널 알림의 앱 안 문구로, 명세 F-INC-07 4번의 문장에 끝낸 사람과 수단을 넣는다", () => {
+    expect(renderIncidentNotification("INCIDENT_CLOSED", full)).toEqual({
+      title: `[사건 종료] ${NAME} 님`,
+      body: `${NAME} 님 사건이 종료되었습니다. 끝낸 사람: 박가명, 수단: 방문`,
+    });
+    expect(renderIncidentNotification("INCIDENT_CLOSED", { ...full, closeMethod: "PHONE" }).body).toContain("수단: 전화");
+    expect(renderIncidentNotification("INCIDENT_CLOSED", { ...full, closeMethod: "CALL_119" }).body).toContain("수단: 119 신고");
+    expect(INCIDENT_NOTIFICATION_TYPES.INCIDENT_CLOSED).toBe("INCIDENT_CLOSED");
   });
 
   it("어떤 문구에도 채우지 않은 자리표시({…})나 건강정보가 없고, 이름은 제목과 본문 어디에도 성명 밖의 형태로 새지 않는다", () => {
@@ -118,7 +134,10 @@ describe("알림 고정 템플릿", () => {
       const { title, body } = renderIncidentNotification(key, full);
       expect(`${title} ${body}`).not.toMatch(/[{}]|undefined|null/);
       expect(`${title} ${body}`).not.toMatch(/혈압|당뇨|질환|투약|약 |병원|진단|주소/);
-      expect(body).not.toContain(NAME); // 성명은 제목에만 있다
+      if (key !== "INCIDENT_CLOSED") {
+        // 성명은 제목에만 있다. 사건 종료는 명세 문장("○○ 님 사건이 종료되었습니다")에 성명이 있고, 푸시에는 싣지 않는 앱 안 문구입니다.
+        expect(body).not.toContain(NAME);
+      }
     }
   });
 

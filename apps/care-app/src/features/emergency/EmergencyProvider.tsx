@@ -1,6 +1,6 @@
 import { FcmNotificationData, type IncidentStatus } from "@ai-care/contracts";
 import { EmergencyBand, NoticeStrip } from "@ai-care/ui";
-import { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { createSeenNotifications, type SeenNotifications } from "../../push/index.js";
 import type { IncidentUpdate } from "../../realtime/index.js";
@@ -126,6 +126,10 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
   const arrived = useRef(false);
   /** 푸시로 받은 알림 ID. "확인하기"로 사건 화면에 들어갈 때 넘겨, 화면이 열람(READ)을 그 알림으로 보고하게 합니다(명세 03 F-NTF-03). */
   const notificationIds = useRef(new Map<string, string>());
+  /** 서버가 준 알림 문구(`GET /notifications/{id}`): 알림 ID별 본문. 화면에 떠 있는 동안만 들고 있고 저장하지 않습니다(이름이 든 문구, 명세 06장 6). */
+  const [texts, setTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** 문구를 이미 부른(또는 부르는 중인) 알림 ID: 같은 알림을 두 번 부르지 않으려고 */
+  const requestedTexts = useRef(new Set<string>());
   /** 담당자: 자기 체인 알림을 이미 소리·창으로 알렸거나, 앱을 열 때 이미 받아 있던 사건. 같은 사건에 소리를 두 번 내지 않으려고(#125, #405) */
   const notified = useRef(new Set<string>());
   /** 담당자: 알림 대상(새 사건 등)이지만 아직 자기 체인 알림이 없어 소리·창을 미룬 사건. 자기 알림이 생기면 그때 한 번 알립니다(#405). */
@@ -378,6 +382,49 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
     }
   }, [viewing, location.pathname, incidentPath]);
 
+  /** 카드의 현재 알림 ID: 담당자는 사건 상세의 자기 체인 알림, 없으면 푸시로 받은 알림. 단계가 넘어가면 새 알림 ID가 되어 문구도 새로 받습니다. */
+  const cardNotificationId = useCallback(
+    (card: EmergencyCard) => card.detail?.myNotification?.id ?? notificationIds.current.get(card.incidentId) ?? null,
+    [],
+  );
+
+  // 카드에 보일 알림 문구를 서버에서 받습니다. 받지 못하면 카드는 앱의 기본 글자만 보이고, 알림 처리는 막지 않습니다.
+  useEffect(() => {
+    if (!enabled) return;
+    for (const card of state.cards) {
+      const id = cardNotificationId(card);
+      if (!id || requestedTexts.current.has(id)) continue;
+      requestedTexts.current.add(id);
+      api.getNotificationContent(id).then(
+        (content) => {
+          if (!mounted.current) return;
+          setTexts((prev) => new Map(prev).set(id, content.body));
+        },
+        () => requestedTexts.current.delete(id),
+      );
+    }
+  }, [enabled, state.cards, api, cardNotificationId]);
+
+  /** 끝나서 카드에서 빠진 사건의 문구는 버립니다. */
+  useEffect(() => {
+    const live = new Set(state.cards.map(cardNotificationId).filter((id): id is string => id !== null));
+    setTexts((prev) => {
+      const next = new Map([...prev].filter(([id]) => live.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+    for (const id of requestedTexts.current) if (!live.has(id)) requestedTexts.current.delete(id);
+  }, [state.cards, cardNotificationId]);
+
+  const messages = useMemo(() => {
+    const byIncident = new Map<string, string>();
+    for (const card of state.cards) {
+      const id = cardNotificationId(card);
+      const text = id ? texts.get(id) : undefined;
+      if (text) byIncident.set(card.incidentId, text);
+    }
+    return byIncident;
+  }, [state.cards, texts, cardNotificationId]);
+
   const controls = useMemo<EmergencyControls>(
     () => ({
       activeIncidentIds: state.cards.map((c) => c.incidentId),
@@ -404,6 +451,7 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
         open={state.open}
         cards={state.cards}
         isGuardian={isGuardian}
+        messages={messages}
         onConfirm={confirm}
         onLater={() => dispatch({ type: "later" })}
       />

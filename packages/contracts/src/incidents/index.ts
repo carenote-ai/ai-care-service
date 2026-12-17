@@ -1,7 +1,8 @@
 // 사건 조회 API의 요청·응답 형식 (명세 03 F-INC-02·F-INC-05, 06장 3-4, 이슈 #130).
 // `GET /incidents`(목록), `GET /incidents/{incidentId}`(상세), `GET /incidents/{incidentId}/clips`(직전 10초 좌표),
 // `POST /incidents/{incidentId}/contact-view-extensions`(조치 뒤 열람 연장), `POST /incidents/{incidentId}/actions`(조치 기록, F-INC-03, 이슈 #108),
-// `POST /incidents/{incidentId}/state-confirmations`("상태 확인됨", F-ESC-10, 이슈 #129).
+// `POST /incidents/{incidentId}/state-confirmations`("상태 확인됨", F-ESC-10, 이슈 #129),
+// `POST /incidents/{incidentId}/reopenings`(오탐으로 끝낸 사건 다시 열기, F-INC-09, 이슈 #179).
 // 응답 스키마는 `{ data, meta }`의 `data` 부분입니다(규약 5-3).
 //
 // 필드 이름은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `IncidentDetail`·`IncidentListItem`·`IncidentListQuery`)을 그대로 옮겼습니다.
@@ -25,7 +26,11 @@
 //   목록에 싣지 않고 한 건 조회로 나눴습니다. 경로와 모양은 명세 반영 PR 전까지 `[제안]`입니다.
 // - 타임라인(`GET /incidents/{incidentId}/timeline`)의 한 줄은 `data/monitoring.ts`의 `TimelineEntry`(06장 8-6)를 그대로 씁니다.
 //
-// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 다시 열기 API.
+// - 다시 열기(F-INC-09, #179): 응답(`incidentId`, `reopenedFromId`), 상세의 `myPermissions.reopenUntil`("오탐 취소"를 누를 수 있는 마지막 시각)과
+//   `reopenedFromId`(새 사건에서 원래 사건으로 가는 연결), 원래 사건의 `close.linkedIncidentId`에 새 사건을 싣는 것. 명세 06장은 경로와
+//   "새 사건 ID"만 정했고 응답·상세의 모양을 정하지 않아 `[제안]`입니다. 요청은 본문이 없습니다.
+//
+// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …").
 // 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
@@ -45,7 +50,7 @@ import {
   RecheckResult,
   ReportStatus,
 } from "../enums/index.js";
-import { SkeletonClip } from "../messages/skeleton.js";
+import { checkClipLandmarkSize, SkeletonClip } from "../messages/skeleton.js";
 import { IncidentMockFall } from "../mock-falls/index.js";
 import { Step } from "../messages/sqs.js";
 
@@ -139,6 +144,9 @@ export type IncidentListItem = z.infer<typeof IncidentListItem>;
  * - `view`·`contactViewUntil`: 위 `IncidentListPermissions`와 같습니다.
  * - `canExtendContactView`: 끝나기 10분 전부터 조치한 본인에게만 참입니다.
  * - `call119Until`: 오탐으로 끝난 사건에서 다른 1·2차 담당자가 119 신고를 누를 수 있는 마지막 시각. 아니면 `null`.
+ * - `reopenUntil`: 오탐으로 끝난 사건에서 1·2차 담당자(오탐을 누른 본인 포함)가 "오탐 취소"(F-INC-09)를 누를 수 있는 마지막 시각
+ *   (오탐 조치 시각 + `incident.reopen_window_min`). 이미 다시 열었거나 시간이 지났거나 오탐으로 끝난 사건이 아니면 `null`입니다.
+ *   그 대상자에게 진행 중인 사건이 있는지는 보지 않습니다(누르면 서버가 409로 답함). 옛 서버의 응답도 읽도록 선택으로 두고, 키가 없으면 `null`처럼 다룹니다.
  */
 export const IncidentMyPermissions = z.looseObject({
   canAct: z.boolean(),
@@ -147,6 +155,7 @@ export const IncidentMyPermissions = z.looseObject({
   contactViewUntil: DateTime.nullable(),
   canExtendContactView: z.boolean(),
   call119Until: DateTime.nullable(),
+  reopenUntil: DateTime.nullable().optional(),
 });
 export type IncidentMyPermissions = z.infer<typeof IncidentMyPermissions>;
 
@@ -194,7 +203,10 @@ export const IncidentClose = z.looseObject({
   closeMethod: CloseMethod.nullable(),
   closedAt: DateTime,
   closedBy: Uuid.nullable(),
-  /** 새 사건으로 이어지며 끝났으면 그 사건 ID(`incidents.next_incident_id`) */
+  /**
+   * 이어진 새 사건 ID. 회복 확인 대기 중 새 사건으로 이어지며 끝났으면 `incidents.next_incident_id`,
+   * 오탐 취소(F-INC-09)로 다시 열었으면 그 새 사건(`reopened_from_id`가 이 사건인 사건)입니다. 없으면 `null`.
+   */
   linkedIncidentId: Uuid.nullable(),
 });
 export type IncidentClose = z.infer<typeof IncidentClose>;
@@ -260,6 +272,11 @@ export const IncidentDetail = z.looseObject({
    */
   myNotification: z.looseObject({ id: Uuid, step: Step }).nullable(),
   myPermissions: IncidentMyPermissions,
+  /**
+   * 오탐 취소(F-INC-09)로 만든 사건이면 원래 사건 ID(`incidents.reopened_from_id`), 아니면 `null`입니다.
+   * 옛 서버의 응답도 읽도록 선택으로 두고, 키가 없으면 `null`처럼 다룹니다.
+   */
+  reopenedFromId: Uuid.nullable().optional(),
   /** 관리자 모의 낙상(F-ADM-05)의 각본과 누른 관리자. 관리자에게 주는 상세에만 키가 있고(모의 사건이 아니면 `null`), 담당자·보호자 응답에는 키가 없습니다(06장 3-11). */
   mockFall: IncidentMockFall.nullable().optional(),
 });
@@ -271,11 +288,14 @@ export type IncidentDetail = z.infer<typeof IncidentDetail>;
  * 카메라 한 대의 직전 10초 좌표. `SkeletonClip`(감지 앱이 올린 형식)에 어느 카메라인지와 그 카메라가 사건을 감지했는지를 더했습니다.
  * 영상이 아니라 좌표입니다. `isDetected`는 이 사건을 감지한 카메라이면 참입니다(명세 7장 `incident_devices`).
  */
-export const IncidentClip = SkeletonClip.extend({
-  deviceId: Uuid,
-  label: z.string(),
-  isDetected: z.boolean(),
-});
+export const IncidentClip = z
+  .looseObject({
+    ...SkeletonClip.shape,
+    deviceId: Uuid,
+    label: z.string(),
+    isDetected: z.boolean(),
+  })
+  .superRefine(checkClipLandmarkSize);
 export type IncidentClip = z.infer<typeof IncidentClip>;
 
 /**
@@ -303,6 +323,43 @@ export const ContactViewExtensionResponse = z.looseObject({
 });
 export type ContactViewExtensionResponse = z.infer<typeof ContactViewExtensionResponse>;
 
+// ── 실시간 열람 `POST /incidents/{incidentId}/live-tokens`·`live-extensions` (F-LIVE-01, 06장 3-5, 이슈 #182) ──
+
+/** 실시간 스켈레톤 WebSocket 접속용 1회용 티켓. 발급 뒤 `live.ws_ticket_ttl_sec`초 안에 한 번만 쓸 수 있습니다. */
+export const LiveSkeletonToken = z.looseObject({ wsTicket: z.string().min(1) });
+export type LiveSkeletonToken = z.infer<typeof LiveSkeletonToken>;
+
+/** LiveKit 시청 접속 정보. 영상에 동의하지 않은 대상자이거나 영상 기능이 꺼져 있으면 응답의 `video`가 `null`입니다. */
+export const LiveVideoToken = z.looseObject({
+  url: z.string().min(1),
+  roomName: z.string().min(1),
+  token: z.string().min(1),
+});
+export type LiveVideoToken = z.infer<typeof LiveVideoToken>;
+
+/**
+ * `POST /incidents/{incidentId}/live-tokens`는 본문이 없습니다. 로그인한 수신자별로 발급합니다.
+ * `expiresAt`은 열람이 끝나는 시각이고, 토큰 유효시간은 그 시각 이하입니다. 영상 미동의는 오류가 아니라 200과 `video: null`입니다(G-76).
+ * 열람 시간이 끝났거나 조치 뒤면 403 `LIVE_ACCESS_EXPIRED`입니다. 관리자 토큰은 403입니다.
+ */
+export const LiveTokenResponse = z.looseObject({
+  expiresAt: DateTime,
+  skeleton: LiveSkeletonToken,
+  video: LiveVideoToken.nullable(),
+});
+export type LiveTokenResponse = z.infer<typeof LiveTokenResponse>;
+
+/**
+ * `POST /incidents/{incidentId}/live-extensions`는 본문이 없습니다. 1·2차 담당자만, 사건이 진행 중일 때, 사건당 `incident.live_extend_max_count`번까지 받습니다.
+ * 응답은 누른 시점부터 `incident.live_link_ttl_min`분 뒤의 새 `expiresAt`과 지금까지 연장한 횟수입니다(G-75). 넘으면 409 `LIVE_EXTEND_NOT_ALLOWED`입니다.
+ * `extendCount`는 명세 06장에 없어 `[제안]`입니다.
+ */
+export const LiveExtensionResponse = z.looseObject({
+  expiresAt: DateTime,
+  extendCount: z.number().int().positive(),
+});
+export type LiveExtensionResponse = z.infer<typeof LiveExtensionResponse>;
+
 // ── "상태 확인됨" `POST /incidents/{incidentId}/state-confirmations` (F-ESC-10 4번, 이슈 #129) ──
 
 /**
@@ -320,6 +377,21 @@ export const StateConfirmationResponse = z.looseObject({
   status: IncidentStatus,
 });
 export type StateConfirmationResponse = z.infer<typeof StateConfirmationResponse>;
+
+// ── 오탐으로 끝낸 사건 다시 열기 `POST /incidents/{incidentId}/reopenings` (F-INC-09, 이슈 #179) ──
+
+/**
+ * 요청은 본문이 없습니다. 1·2차 담당자가 오탐으로 끝난 지 `incident.reopen_window_min` 안에 부르면, 끝난 사건은 `DISMISSED` 그대로 두고
+ * 같은 감지 정보로 새 사건을 만들어 체인을 1차부터 다시 시작합니다(F-INC-09 2번). 만들기라 201입니다.
+ * 시간이 지났거나, 오탐으로 끝난 사건이 아니거나, 이미 다시 열었거나, 그 대상자에게 진행 중인 사건이 있으면 409 `INCIDENT_REOPEN_NOT_ALLOWED`이고,
+ * 이 대상자의 1·2차가 아니면 403 `INCIDENT_ACTION_NOT_ALLOWED`입니다.
+ * 응답은 새 사건 ID(`incidentId`)와 원래 사건 ID(`reopenedFromId`)입니다(06장 "새 사건 ID". 모양은 `[제안]`).
+ */
+export const IncidentReopeningResponse = z.looseObject({
+  incidentId: Uuid,
+  reopenedFromId: Uuid,
+});
+export type IncidentReopeningResponse = z.infer<typeof IncidentReopeningResponse>;
 
 // ── 조치 기록 `POST /incidents/{incidentId}/actions` (F-INC-03, 06장 3-2) ──
 
@@ -386,6 +458,57 @@ export type ActionResponse = z.infer<typeof ActionResponse>;
 /** 409 `INCIDENT_ALREADY_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(앱이 화면을 그 상태로 바꿉니다). */
 export const IncidentAlreadyClosedDetails = z.object({ status: IncidentStatus });
 export type IncidentAlreadyClosedDetails = z.infer<typeof IncidentAlreadyClosedDetails>;
+
+// ── 닫은 뒤 확인의 답 `POST /incidents/{incidentId}/close-check-replies` (명세 03 F-INC-10 4번, 06장 3-2, 부록 B 84번, 이슈 #135) ──
+// 요청·응답의 필드 이름(`reply`·`repliedAt`)은 이 파일에서 정한 `[제안]`입니다. 값(`CALL_119`·`CONFIRM_FALSE`)은 부록 B 84번입니다.
+
+/** 닫은 뒤 확인의 답: "119 신고"(F-INC-03의 닫힌 사건 119) 또는 "오탐 맞음". */
+export const CloseCheckReply = z.enum(["CALL_119", "CONFIRM_FALSE"]);
+export type CloseCheckReply = z.infer<typeof CloseCheckReply>;
+
+/**
+ * 닫은 뒤 확인의 답 요청 본문. 닫은 뒤 확인 알림(`INCIDENT_CLOSE_CHECK`)을 받은 담당자만 보냅니다.
+ * - `clientRequestId`: 조치 요청과 같은 규칙입니다. "119 신고"는 조치 기록(`CALL_119`)으로 저장되므로 같은 값을 다시 보내면 처음 결과를 돌려줍니다.
+ * - 오탐으로 닫은 지 `incident.reopen_window_min` 안에만 받습니다. 지나면 409 `INCIDENT_CHECK_NOT_PENDING`입니다.
+ */
+export const CloseCheckReplyRequest = z.object({
+  clientRequestId: z.string().min(1).max(CLIENT_REQUEST_ID_MAX_LENGTH),
+  reply: CloseCheckReply,
+});
+export type CloseCheckReplyRequest = z.infer<typeof CloseCheckReplyRequest>;
+
+/** 닫은 뒤 확인의 답 응답 `200`의 `data`. `status`는 답을 저장한 뒤의 사건 상태입니다("119 신고"면 `RESOLVED`, "오탐 맞음"이면 `DISMISSED`). */
+export const CloseCheckReplyResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  reply: CloseCheckReply,
+  repliedAt: DateTime,
+});
+export type CloseCheckReplyResponse = z.infer<typeof CloseCheckReplyResponse>;
+
+// ── 출동 뒤 도착 확인의 답 `POST /incidents/{incidentId}/dispatch-checks` (명세 03 F-INC-11 2번, 06장 3-2, 부록 B 84번, 이슈 #135) ──
+// 요청·응답의 필드 이름(`reply`·`nextCheckAt`)은 이 파일에서 정한 `[제안]`입니다. 값(`ARRIVED`·`ON_THE_WAY`·`CANNOT_GO`)은 부록 B 84번입니다.
+
+/** 도착 확인의 답: 도착함, 가는 중, 못 감. */
+export const DispatchCheckReply = z.enum(["ARRIVED", "ON_THE_WAY", "CANNOT_GO"]);
+export type DispatchCheckReply = z.infer<typeof DispatchCheckReply>;
+
+/**
+ * 도착 확인의 답 요청 본문. "현장 출동"으로 사건을 끝낸 본인만, "도착하셨나요?"(`DISPATCH_CHECK`)를 받고 답을 기다리는 동안 보냅니다.
+ * 기다리는 질문이 없으면(이미 답함, 답 시간이 지나 119 보류로 넘어감) 409 `INCIDENT_CHECK_NOT_PENDING`입니다.
+ */
+export const DispatchCheckRequest = z.object({
+  reply: DispatchCheckReply,
+});
+export type DispatchCheckRequest = z.infer<typeof DispatchCheckRequest>;
+
+/** 도착 확인의 답 응답 `200`의 `data`. `nextCheckAt`은 "가는 중"이라 다시 물을 시각이고, 그 밖에는 `null`입니다. */
+export const DispatchCheckResponse = z.looseObject({
+  incidentId: Uuid,
+  reply: DispatchCheckReply,
+  nextCheckAt: DateTime.nullable(),
+});
+export type DispatchCheckResponse = z.infer<typeof DispatchCheckResponse>;
 
 // ── 결과 분류 `PUT /incidents/{incidentId}/outcome` (F-INC-04, 06장 2, 이슈 #676) ──
 
@@ -487,6 +610,61 @@ export const EmergencyCallDetail = EmergencyCallListItem.extend({
   isReportUnavailable: z.boolean(),
 });
 export type EmergencyCallDetail = z.infer<typeof EmergencyCallDetail>;
+
+// ── 도움 요청 `POST /help-requests`, 취소 `POST /help-requests/{incidentId}/cancellation` (명세 03 F-DET-05, 06장 3-2, 이슈 #170) ──
+// 대상자 폰(F-AUTH-11, #169)만 부릅니다. 요청·응답의 필드 이름은 이 파일에서 정한 `[제안]`입니다.
+
+/**
+ * 도움 요청 요청 본문.
+ * - `clientRequestId`: 폰이 요청마다 새로 만드는 UUID입니다. 서버에 닿지 않아 다시 보낼 때(F-DET-05 6번) 같은 값을 보내면 처음 결과를 돌려줍니다.
+ */
+export const HelpRequestRequest = z.object({
+  clientRequestId: Uuid,
+});
+export type HelpRequestRequest = z.infer<typeof HelpRequestRequest>;
+
+/**
+ * 도움 요청 응답의 `data`. 새 사건이면 `201`, 진행 중인 사건에 기록했으면 `200`입니다.
+ * - `isMerged`: 진행 중인 사건에 "도움 요청"을 기록하고 그 사건을 바로 119로 넘겼으면 true. 취소할 수 없습니다.
+ * - `cancelDeadlineAt`: 이 시각 전까지만 취소할 수 있습니다(DB 시각). 합친 요청은 null입니다.
+ * - "119 신고됨"은 이 응답이 아니라 접수 결과로 알립니다(F-ESC-07, 접수 전에는 "신고됨"을 보이지 않음).
+ */
+export const HelpRequestResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  isMerged: z.boolean(),
+  cancelDeadlineAt: DateTime.nullable(),
+});
+export type HelpRequestResponse = z.infer<typeof HelpRequestResponse>;
+
+/** 도움 요청 취소 응답 `200`의 `data`. 취소하면 사건은 `DISMISSED`, 종료 수단 `SELF_CONFIRM`입니다(01장 4-1). */
+export const HelpRequestCancellationResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  closeMethod: CloseMethod,
+});
+export type HelpRequestCancellationResponse = z.infer<typeof HelpRequestCancellationResponse>;
+
+// ── 본인 확인의 답 `POST /incidents/{incidentId}/self-check` (명세 03 F-INC-12 2번, 06장 3-2, 이슈 #170) ──
+
+/** 본인 확인의 답: "괜찮아요(아니오)" 또는 "도와주세요(예)". */
+export const SelfCheckReply = z.enum(["OK", "HELP"]);
+export type SelfCheckReply = z.infer<typeof SelfCheckReply>;
+
+/** 본인 확인의 답 요청 본문. 대상자 폰만 보냅니다. 사건이 끝났거나 본인 확인 대상이 아니면 409 `INCIDENT_CHECK_NOT_PENDING`입니다. */
+export const SelfCheckRequest = z.object({
+  reply: SelfCheckReply,
+});
+export type SelfCheckRequest = z.infer<typeof SelfCheckRequest>;
+
+/** 본인 확인의 답 응답 `200`의 `data`. `status`는 답을 저장한 뒤의 사건 상태입니다(`OK`면 `DISMISSED`, `HELP`면 `ESCALATED_119`). */
+export const SelfCheckResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  reply: SelfCheckReply,
+  repliedAt: DateTime,
+});
+export type SelfCheckResponse = z.infer<typeof SelfCheckResponse>;
 
 // ── 상세 `GET /incidents/{incidentId}` (보호자, `GD-020`, F-ESC-01, 이슈 #102) ──
 

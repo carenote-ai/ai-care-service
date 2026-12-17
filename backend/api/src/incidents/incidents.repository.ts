@@ -49,6 +49,8 @@ export interface DetailRow {
     addressDetailEnc: string;
     phoneEnc: string | null;
     isGuardianAlertEnabled: boolean;
+    /** 실시간 영상 동의 시각(없으면 미동의). 사건 상세의 `live.isVideoAvailable`에 씁니다(#182). */
+    liveVideoConsentedAt: Date | null;
   };
 }
 
@@ -63,6 +65,7 @@ const detailColumns = {
     addressDetailEnc: recipients.addressDetailEnc,
     phoneEnc: recipients.phoneEnc,
     isGuardianAlertEnabled: recipients.isGuardianAlertEnabled,
+    liveVideoConsentedAt: recipients.liveVideoConsentedAt,
   },
 } as const;
 
@@ -123,6 +126,28 @@ export async function listActions(db: DbReader, incidentIds: readonly string[]):
     .innerJoin(users, eq(users.id, incidentActions.userId))
     .where(inArray(incidentActions.incidentId, [...incidentIds]))
     .orderBy(asc(incidentActions.actedAt), asc(incidentActions.createdAt));
+}
+
+/**
+ * 오탐 취소(F-INC-09, #179)로 이 사건들에서 만든 새 사건. 원래 사건 ID → 새 사건 ID입니다. 다시 열기는 원래 사건 잠금 아래에서 한 번만 만들므로
+ * 원래 사건마다 많아야 한 건이지만, 있으면 가장 먼저 만든 것을 줍니다.
+ */
+export async function findReopenedIncidentIds(db: DbReader, incidentIds: readonly string[]): Promise<Map<string, string>> {
+  if (incidentIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({ id: incidents.id, reopenedFromId: incidents.reopenedFromId })
+    .from(incidents)
+    .where(inArray(incidents.reopenedFromId, [...incidentIds]))
+    .orderBy(asc(incidents.receivedAt));
+  const found = new Map<string, string>();
+  for (const row of rows) {
+    if (row.reopenedFromId !== null && !found.has(row.reopenedFromId)) {
+      found.set(row.reopenedFromId, row.id);
+    }
+  }
+  return found;
 }
 
 export interface CameraRow {
@@ -217,9 +242,12 @@ export async function findGuardianReadAt(db: DbReader, incidentId: string): Prom
   return row?.readAt ?? null;
 }
 
-export async function findLiveRoom(db: DbReader, incidentId: string): Promise<{ expiresAt: Date; closedAt: Date | null; isVideoEnabled: boolean } | null> {
+export async function findLiveRoom(
+  db: DbReader,
+  incidentId: string,
+): Promise<{ expiresAt: Date; closedAt: Date | null; isVideoEnabled: boolean; extendCount: number } | null> {
   const [row] = await db
-    .select({ expiresAt: liveRooms.expiresAt, closedAt: liveRooms.closedAt, isVideoEnabled: liveRooms.isVideoEnabled })
+    .select({ expiresAt: liveRooms.expiresAt, closedAt: liveRooms.closedAt, isVideoEnabled: liveRooms.isVideoEnabled, extendCount: liveRooms.extendCount })
     .from(liveRooms)
     .where(eq(liveRooms.incidentId, incidentId))
     .limit(1);

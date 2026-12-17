@@ -1,6 +1,7 @@
 // 오류 코드 목록의 단일 기준. 코드와 HTTP 상태는 상세 기능 명세서 1장 9가 원본입니다.
 // `message`는 화면에 그대로 보여 줄 수 있는 한국어 기본 문장이고, 개인정보를 넣지 않습니다.
 import { z } from "zod";
+import { AppVersion } from "../common.js";
 
 interface ErrorDefinition {
   readonly httpStatus: number;
@@ -55,6 +56,8 @@ export const ERRORS = define({
   REPORT_PREVIEW_REQUIRED: { httpStatus: 409, message: "기관용과 보호자용 미리 보기를 모두 확인해 주세요." },
   REPORT_HAS_ANOMALY: { httpStatus: 409, message: "이상 소견이 있는 보고서는 일괄 승인할 수 없습니다." },
   INCIDENT_REOPEN_NOT_ALLOWED: { httpStatus: 409, message: "이 사건은 다시 열 수 없습니다." },
+  INCIDENT_CHECK_NOT_PENDING: { httpStatus: 409, message: "지금은 답할 수 있는 확인 요청이 없습니다." },
+  HELP_REQUEST_NOT_CANCELLABLE: { httpStatus: 409, message: "취소할 수 있는 시간이 지났습니다." },
   CONTACT_VIEW_EXTEND_NOT_ALLOWED: { httpStatus: 409, message: "연락처 보기 시간을 늘릴 수 없습니다." },
   LIVE_EXTEND_NOT_ALLOWED: { httpStatus: 409, message: "실시간 보기 시간을 더 늘릴 수 없습니다." },
   RECHECK_DATA_REJECTED: { httpStatus: 409, message: "재확인 자료를 받을 수 없습니다." },
@@ -67,6 +70,7 @@ export const ERRORS = define({
   AUTH_LOGIN_LOCKED: { httpStatus: 429, message: "로그인 시도가 많아 잠시 잠겼습니다. 잠시 뒤 다시 시도해 주세요." },
   AUTH_CODE_RESEND_LIMITED: { httpStatus: 429, message: "인증번호를 너무 자주 요청했습니다. 잠시 뒤 다시 시도해 주세요." },
   CHAT_RATE_LIMITED: { httpStatus: 429, message: "질문을 너무 자주 보냈습니다. 잠시 뒤 다시 시도해 주세요." },
+  HELP_REQUEST_LIMITED: { httpStatus: 429, message: "도움 요청이 너무 많습니다. 급하면 119에 직접 전화해 주세요." },
   // 500, 503
   INTERNAL_ERROR: { httpStatus: 500, message: "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요." },
   CHAT_BUSY: { httpStatus: 503, message: "질문이 많아 지금은 답할 수 없습니다. 잠시 뒤 다시 시도해 주세요." },
@@ -82,6 +86,19 @@ export const ErrorCode = z.enum(errorCodes);
 /** `CLIENT_VERSION_UNSUPPORTED`의 `details.reason`. 보안 차단 버전보다 낮을 때만 싣습니다(회의1202 28번). */
 export const ClientVersionUnsupportedReason = z.enum(["SECURITY_BLOCKED"]);
 export type ClientVersionUnsupportedReason = z.infer<typeof ClientVersionUnsupportedReason>;
+
+/**
+ * 403 `CLIENT_VERSION_UNSUPPORTED`의 `details` (명세 05장 `CM-091`, 이슈 #123). 앱이 업데이트 안내에 씁니다.
+ * - `currentVersion`: 요청 헤더 `X-App-Version`의 값. `requiredVersion`: 지금 필요한 버전(최소 지원 버전, 보안 차단이면 보안 차단 버전).
+ * - `reason`: 보안 차단 버전보다 낮을 때만 `SECURITY_BLOCKED`, 그 밖에는 `null`.
+ * 필드 이름은 명세에 없어 이 파일에서 정한 `[제안]`입니다.
+ */
+export const ClientVersionUnsupportedDetails = z.strictObject({
+  currentVersion: AppVersion,
+  requiredVersion: AppVersion,
+  reason: ClientVersionUnsupportedReason.nullable(),
+});
+export type ClientVersionUnsupportedDetails = z.infer<typeof ClientVersionUnsupportedDetails>;
 
 /** 잠금·횟수 제한 오류의 `details` (부록 B 239번). 다시 시도할 수 있을 때까지 남은 초. */
 export const RetryAfterDetails = z.object({ retryAfterSec: z.number().int().nonnegative() });
