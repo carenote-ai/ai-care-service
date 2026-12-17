@@ -1,10 +1,11 @@
-# 긴급 체인 통합 시험 (`@ai-care/chain-it`)
+# 긴급 체인·활동 요약 통합 시험 (`@ai-care/chain-it`)
 
-시뮬레이터(`tools/device-simulator`) 각본을 로컬에 띄운 실제 api·worker에 보내, 긴급 체인이 처음부터 끝까지 이어지는지 명령 하나로 확인합니다. (이슈 #110, 명세 02 F-OPS-06·08)
+시뮬레이터(`tools/device-simulator`) 각본을 로컬에 띄운 실제 api·worker에 보내, 긴급 체인과 활동 요약 → 하루 집계 → 일일 리포트가 처음부터 끝까지 이어지는지 명령 하나로 확인합니다. (이슈 #110·#117, 명세 02 F-OPS-06·08)
 
 ```bash
 pnpm test:chain                      # 전체 각본 (약 2분, 처음에는 빌드 때문에 더 걸림)
 pnpm test:chain --only lying,recover # 고른 각본만
+pnpm test:chain --only activity-hour,activity-day # 활동 요약만 (몇 초)
 pnpm test:chain --skip-build         # 방금 빌드했으면 공통 패키지 빌드를 건너뜀
 ```
 
@@ -14,12 +15,14 @@ pnpm test:chain --skip-build         # 방금 빌드했으면 공통 패키지 �
 
 | 이름 | 보내는 것 | 통과 조건 |
 |---|---|---|
-| `docs` | `GET /api/docs/json` | 묶음 1·2 `P0` API(`src/expected-paths.ts`)가 Swagger에 모두 있음. 빠진 경로를 출력하고, 아직 병합되지 않은 이슈의 경로는 "병합 대기"로 따로 출력 |
+| `docs` | `GET /api/docs/json` | 묶음 1~3 `P0` API(`src/expected-paths.ts`)가 Swagger에 모두 있음. 빠진 경로를 출력하고, 아직 병합되지 않은 이슈의 경로는 "병합 대기"로 따로 출력 |
 | `offline` | heartbeat 한 번 뒤 멈춤(`simulate heartbeat --status cut --count 1`) | 기기가 끊김이 되고(`offline_since`, 단계 `OFFLINE`), 1차 담당자에게 `DEVICE_OFFLINE` 알림이 한 번만 가고 다른 사람에게는 가지 않음 |
 | `lying` | 낙상 → 계속 누움(`simulate fall --scenario lying`) | 1차 → 2차 → 재확인(위험 지속) → 사건 `ESCALATED_119`, 119(모의) 접수 행(`NO_RESPONSE`), 시험 표시(`is_test`) |
 | `recover` | 낙상 → 재확인 때 일어남(`simulate fall --scenario recover`) | 사건 `RECOVERY_PENDING`, 119(모의) 접수 행 없음, 시험 표시 |
+| `activity-hour` | 활동 요약 1시간분(`simulate activity --hours 1`, 시드 안방·거실) | 1차 담당자로 로그인해 `GET /recipients/{recipientId}/activity`로 본 그날 자세별 시간이 1시간 모양(서 있음 5분, 앉음 25분, 누움 20분, 화면에 없음 10분)만큼 늘어남 |
+| `activity-day` | 활동 요약 24시간분(`simulate activity --hours 24`) 뒤 보고서 큐에 오늘(한국 시간) `REPORT_GENERATE`를 바로 넣음 | 오늘 집계와 일일 리포트(`reports.content.activity.postureMinutes`)가 각본(오늘에 든 시간 × 1시간 모양)과 같고 리포트가 `PENDING_REVIEW`. 어긋나면 집계와 리포트 중 어디서 어긋났는지 출력 |
 
-각본은 위 순서로 돕니다. 끊김 알림은 진행 중인 체인 사건(회복 확인 대기 포함)이 있는 대상자에게 미뤄지고, 새 낙상은 1·2차 알림 중인 사건에 병합되기 때문입니다.
+각본은 위 순서로 돕니다. 활동 요약 각본은 체인 각본과 서로 영향을 주지 않아 맨 뒤에 둡니다. 끊김 알림은 진행 중인 체인 사건(회복 확인 대기 포함)이 있는 대상자에게 미뤄지고, 새 낙상은 1·2차 알림 중인 사건에 병합되기 때문입니다.
 
 실패하면 그 사건의 현재 상태와 사건 이력(`incident_events`)을 감지 시각 기준 경과 초로 보여 줍니다. 어느 단계에서 멈췄는지 여기서 봅니다.
 
@@ -47,12 +50,14 @@ pnpm test:chain --skip-build         # 방금 빌드했으면 공통 패키지 �
 
 로그는 운영체제 임시 폴더의 `carenote-chain-it/`(`setup.log`, `api.log`, `worker.log`, `simulator-*.log`)에 남습니다. 시험 DB도 다음 실행 전까지 남아 있어 직접 들여다볼 수 있습니다.
 
-## 각본 더하기 (#117)
+`activity-day`는 어제가 아니라 오늘 리포트를 만듭니다. 워커가 켜질 때 정해진 시각 작업(#153)이 어제까지의 판 1 작업을 자료 없이 이미 처리해, 같은 중복 방지 키로는 다시 만들지 않기 때문입니다. 그래서 한국 시간 0시대(오늘 끝난 1시간이 없음)에는 실패로 알리니 1시가 지난 뒤 돌립니다. 1시간 모양은 시뮬레이터의 `ACTIVITY_PROFILES`(`tools/device-simulator/src/activity.ts`)를 합친 값이라, 모양을 바꾸면 `src/activity.ts`의 `SEED_HOUR_MINUTES`도 고칩니다.
 
-`src/scenarios.ts`의 `SCENARIOS`에 항목 하나(`name`, `title`, `run(ctx)`)를 더합니다. `ctx`에는 시험 DB 연결, api 주소, 시뮬레이터를 돌리는 `runSimulator`, 시드의 시뮬레이터 기기·대상자·1·2차 담당자가 있습니다. 준비, 시계 당기기, 실패 출력은 그대로 씁니다.
+## 각본 더하기
+
+체인 각본은 `src/scenarios.ts`의 `SCENARIOS`, 활동 요약 각본은 `src/activity.ts`의 `ACTIVITY_SCENARIOS`에 항목 하나(`name`, `title`, `run(ctx)`)를 더합니다. `ctx`에는 시험 DB 연결, api 주소, 시뮬레이터를 돌리는 `runSimulator`, 시드의 시뮬레이터 기기·대상자·1·2차 담당자가 있습니다. 준비, 시계 당기기, 실패 출력은 그대로 씁니다.
 
 뒤 묶음의 API 이슈가 경로를 더하면 `src/expected-paths.ts`에 한 줄을 더하고 `pnpm test:chain --only docs`로 확인합니다.
 
 ## CI
 
-`pnpm test`(CI)는 이 패키지의 단위 시험(설정 사본, Swagger 비교, 이력 출력)만 돌립니다. 통합 시험은 Docker가 필요해 CI에서 돌리지 않습니다.
+`pnpm test`(CI)는 이 패키지의 단위 시험(설정 사본, Swagger 비교, 이력 출력, 활동 요약 기대값)만 돌립니다. 통합 시험은 Docker가 필요해 CI에서 돌리지 않습니다.

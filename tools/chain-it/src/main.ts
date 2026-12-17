@@ -7,13 +7,17 @@ import pg from "pg";
 import { buildChainTestConfig, CHAIN_TIMINGS, OFFLINE_TIMINGS } from "./config.js";
 import { buildChildEnv, readLocalEnv, TEST_API_PORT, TEST_DB_NAME, TEST_WORKER_PORT } from "./env.js";
 import { prepareQueues, recreateTestDatabase, runStep, startService, stopService, waitHealthy, type Service } from "./infra.js";
-import { describeIncident, loadSeedTarget, SCENARIOS, type ScenarioContext } from "./scenarios.js";
+import { ACTIVITY_SCENARIOS } from "./activity.js";
+import { describeIncident, loadSeedTarget, SCENARIOS as CHAIN_SCENARIOS, type ScenarioContext } from "./scenarios.js";
 
 // 긴급 체인 통합 시험 (이슈 #110, 명세 02 F-OPS-06·08). 저장소 루트에서 `pnpm test:chain`.
 // 1) 의존 컨테이너(PostgreSQL·Valkey·ElasticMQ)를 띄우고 공통 패키지를 빌드합니다.
 // 2) 시험 DB(`ai_care_chain_it`)를 새로 만들어 마이그레이션·시드를 넣고, 시험 큐(`ai-care-chain-it-*`)를 만듭니다.
 // 3) 시계를 당긴 설정 사본으로 api(3100)·worker(3101)를 띄웁니다.
-// 4) 각본(Swagger, 끊김, 무응답, 회복)을 차례로 돌리고, 실패하면 사건 이력으로 멈춘 단계를 보여 줍니다.
+// 4) 각본(Swagger, 끊김, 무응답, 회복, 활동 요약 1시간·하루치 #117)을 차례로 돌리고, 실패하면 사건 이력이나 어긋난 곳을 보여 줍니다.
+
+/** 활동 요약 각본은 체인 각본과 서로 영향을 주지 않아 맨 뒤에 둡니다. */
+const SCENARIOS = [...CHAIN_SCENARIOS, ...ACTIVITY_SCENARIOS];
 
 const USAGE = `사용법: pnpm test:chain [--only 이름,이름] [--skip-build]
   --only        돌릴 각본만 (${SCENARIOS.map((s) => s.name).join(", ")})

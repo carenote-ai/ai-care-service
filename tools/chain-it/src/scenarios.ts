@@ -9,7 +9,7 @@ import { formatTimeline, type IncidentEventRow, type IncidentSnapshot } from "./
 
 // 각본별 통합 시험 (이슈 #110 할 일 1). 각본은 시뮬레이터 명령(`@ai-care/device-simulator`)을 그대로 돌리고,
 // 결과는 시험 DB를 읽어 판정합니다. 기능 코드는 부르지 않습니다(이 시험은 기능을 새로 만들지 않음).
-// 활동 요약 각본(#117)은 `SCENARIOS`에 한 항목을 더하면 같은 틀(준비, 실행, 실패 출력)을 씁니다.
+// 활동 요약 각본(#117)은 `activity.ts`에 있고, `main.ts`가 이 목록 뒤에 붙여 같은 틀(준비, 실행, 실패 출력)로 돌립니다.
 
 export interface ScenarioContext {
   db: pg.Pool;
@@ -146,7 +146,7 @@ async function emergencyCallOf(db: pg.Pool, incidentId: string): Promise<{ trigg
   return result.rows[0] ?? null;
 }
 
-function mark(isOk: boolean, text: string): string {
+export function mark(isOk: boolean, text: string): string {
   return `${isOk ? "✅" : "❌"} ${text}`;
 }
 
@@ -251,10 +251,10 @@ const offlineScenario: Scenario = {
   },
 };
 
-/** 묶음 1·2의 `P0` API가 Swagger에 모두 있는지. 완료 조건 5 */
+/** 묶음 1~3의 `P0` API가 Swagger에 모두 있는지. #110 완료 조건 5, #117 완료 조건 3 */
 const docsScenario: Scenario = {
   name: "docs",
-  title: "묶음 1·2 P0 API가 Swagger(/api/docs)에 보임",
+  title: "묶음 1~3 P0 API가 Swagger(/api/docs)에 보임",
   async run(ctx) {
     const response = await fetch(`${ctx.apiUrl}/api/docs/json`);
     if (!response.ok) {

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "시뮬레이터 각본을 로컬 서버에 보내 긴급 체인을 처음부터 끝까지 확인하는 통합 시험 (이슈 #110). 활동 요약 각본은 #117이 더합니다.",
+  "description": "시뮬레이터 각본을 로컬 서버에 보내 긴급 체인을 처음부터 끝까지 확인하는 통합 시험 (이슈 #110). 활동 요약 각본(1시간·하루치와 일일 리포트)은 #117.",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -12,6 +12,8 @@
     "chain": "tsx src/main.ts"
   },
   "dependencies": {
+    "@ai-care/contracts": "workspace:*",
+    "@ai-care/shared": "workspace:*",
     "pg": "^8.23.1",
     "yaml": "^2.9.1"
   },

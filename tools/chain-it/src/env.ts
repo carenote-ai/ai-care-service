@@ -64,7 +64,7 @@ export function buildChildEnv(local: Record<string, string>, options: { configPa
       delete env[key];
     }
   }
-  // 시험 DB의 시드 계정은 로그인하지 않으므로, 사람의 .env에 값이 없으면 실행마다 임의 값을 씁니다(출력하지 않음).
+  // 시험 DB의 시드 계정 비밀번호. 사람의 .env에 값이 없으면 실행마다 임의 값을 씁니다(출력하지 않음). 활동 요약 각본(#117)은 이 값으로 1차 담당자 로그인을 합니다.
   for (const key of SEED_SECRET_KEYS) {
     env[key] ||= `chain-it-${randomBytes(12).toString("base64url")}`;
   }
