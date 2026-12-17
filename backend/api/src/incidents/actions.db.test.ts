@@ -32,11 +32,11 @@ const MEMO_PLAIN = "가상 메모: 전화 통화 후 방문 중";
 const REOPEN = config.incident.reopen_window_min;
 const AFTER_CLOSE = config.incident.contact_view_after_close_min;
 
-const { agencies, auditLogs, emergencyCalls, incidentActions, incidentEvents, incidents, notificationEvents, notifications, outboxMessages, recipientAssignments, recipients, users } = schema;
+const { agencies, auditLogs, emergencyCalls, guardians, incidentActions, incidentEvents, incidents, notificationEvents, notifications, outboxMessages, recipientAssignments, recipients, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type IncidentInsert = typeof incidents.$inferInsert;
-type ActionType = "ON_SITE" | "FALSE_ALARM" | "CALL_119";
+type ActionType = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "ESCALATE_CHAIN";
 
 interface Body {
   data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- 시험에서 응답의 여러 모양을 읽습니다.
@@ -241,7 +241,7 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
   const action = (actionType: ActionType, extra: Record<string, unknown> = {}) => ({
     clientRequestId: randomUUID(),
     actionType,
-    ...(actionType === "CALL_119" ? {} : { closeMethod: "VISIT" }),
+    ...(actionType === "CALL_119" || actionType === "ESCALATE_CHAIN" ? {} : { closeMethod: "VISIT" }),
     ...extra,
   });
   const incidentOf = async (id: string) => (await db.select().from(incidents).where(eq(incidents.id, id)))[0]!;
@@ -576,7 +576,7 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect((await request("POST", `/incidents/${randomUUID()}/actions`, null, action("ON_SITE"))).status).toBe(401);
     });
 
-    it("종료 수단 없이 보낸 오탐·현장 대응은 400이고, 119 신고에 종료 수단을 보내거나 메모가 200자를 넘어도 400이다", async () => {
+    it("종료 수단 없이 보낸 오탐·현장 대응은 400이고, 119 신고·낙상 체인 전환에 종료 수단을 보내거나 메모가 200자를 넘어도 400이다", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id);
       const noMethod = (actionType: ActionType) => ({ clientRequestId: randomUUID(), actionType });
@@ -586,7 +586,8 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
         { clientRequestId: randomUUID(), actionType: "CALL_119", closeMethod: "PHONE" },
         action("ON_SITE", { memo: "가".repeat(201) }),
         { actionType: "ON_SITE", closeMethod: "VISIT" },
-        action("ESCALATE_CHAIN" as never),
+        { clientRequestId: randomUUID(), actionType: "ESCALATE_CHAIN", closeMethod: "PHONE" },
+        { clientRequestId: randomUUID(), actionType: "ESCALATE_UP", closeMethod: "PHONE" },
       ]) {
         const res = await post(incident.id, s.primary, body);
         expect(res.status, JSON.stringify(body)).toBe(400);
@@ -1000,6 +1001,111 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       }
       const box = await db.select().from(outboxMessages);
       expect(JSON.stringify(box)).not.toContain(MEMO_PLAIN);
+    });
+  });
+
+  describe("누움 확인 사건의 응답 (#176, F-INC-08)", () => {
+    /** 누움 확인 방식의 사건(1차 단계, 확인 마감이 아직 안 지남)과 연결된 보호자 한 명 */
+    async function lyingWorld() {
+      const s = await setup();
+      const guardian = await makeUser("GUARDIAN");
+      await db.insert(guardians).values({ recipientId: s.recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+      const incident = await makeIncident(s.recipient.id, {
+        type: "LYING_LONG",
+        displayNo: `LYING-20261217-${randomBytes(4).toString("hex")}`,
+        escalationMode: "CONFIRM_ONLY",
+        score: null,
+        verification: null,
+        features: { lyingRule: "FLOOR", lyingSince: new Date(Date.now() - 600_000).toISOString(), stillSec: 300 },
+      });
+      return { ...s, guardian, incident };
+    }
+    const guardianNotes = (incidentId: string, userId: string) => db.select().from(notifications).where(and(eq(notifications.incidentId, incidentId), eq(notifications.userId, userId)));
+
+    it("낙상 체인으로 전환: 사건은 끝나지 않고 CHAIN이 되며 조치 제한시간이 새로 시작되고 보호자에게 알린다", async () => {
+      const w = await lyingWorld();
+      const before = closed.length;
+      const res = await post(w.incident.id, w.primary, action("ESCALATE_CHAIN"));
+      expect(res.status).toBe(200);
+      expect(ActionResponse.parse(res.body.data)).toMatchObject({ incidentId: w.incident.id, status: "NOTIFYING_1ST", action: { actionType: "ESCALATE_CHAIN", actedBy: w.primary.id } });
+
+      const after = await incidentOf(w.incident.id);
+      expect(after).toMatchObject({ status: "NOTIFYING_1ST", escalationMode: "CHAIN", currentStep: 1, timerPhase: "ACTION", closedAt: null, chainStoppedAt: null });
+      const dueIn = after.timerDueAt!.getTime() - Date.now();
+      expect(dueIn).toBeGreaterThan((config.alert.action_timeout_sec - 5) * 1000);
+      expect(dueIn).toBeLessThanOrEqual(config.alert.action_timeout_sec * 1000 + 1000);
+      expect(await actionsOf(w.incident.id)).toMatchObject([{ actionType: "ESCALATE_CHAIN", closeMethod: null }]);
+      expect(closed).toHaveLength(before);
+      expect((await outboxOf(w.incident.id, "ESCALATION_TIMER")).length).toBeGreaterThanOrEqual(1);
+      expect((await outboxOf(w.incident.id, "INCIDENT_CLOSED"))).toHaveLength(0);
+      expect((await guardianNotes(w.incident.id, w.guardian.id)).map((n) => n.type)).toEqual(["INCIDENT_GUARDIAN"]);
+      expect(updated).toHaveBeenCalled();
+    });
+
+    it("전환은 상세 응답의 조치로 보이지 않고, 전환 뒤에도 같은 담당자가 방문 필요로 끝낼 수 있다", async () => {
+      const w = await lyingWorld();
+      expect((await post(w.incident.id, w.primary, action("ESCALATE_CHAIN"))).status).toBe(200);
+      const shown = await detail(w.incident.id, w.primary);
+      expect(shown.status).toBe(200);
+      expect(shown.body.data).toMatchObject({ action: null, escalationMode: "CHAIN", status: "NOTIFYING_1ST" });
+      expect((await post(w.incident.id, w.primary, action("ON_SITE", { closeMethod: "VISIT" }))).status).toBe(200);
+      expect(await incidentOf(w.incident.id)).toMatchObject({ status: "RESOLVED", closeMethod: "VISIT" });
+    });
+
+    it("같은 요청 ID로 다시 보내면 처음 결과를 돌려주고 타이머·보호자 알림을 더 만들지 않는다", async () => {
+      const w = await lyingWorld();
+      const body = action("ESCALATE_CHAIN");
+      expect((await post(w.incident.id, w.primary, body)).status).toBe(200);
+      const timers = (await outboxOf(w.incident.id, "ESCALATION_TIMER")).length;
+      const again = await post(w.incident.id, w.primary, body);
+      expect(again.status).toBe(200);
+      expect(await actionsOf(w.incident.id)).toHaveLength(1);
+      expect((await outboxOf(w.incident.id, "ESCALATION_TIMER")).length).toBe(timers);
+      expect(await guardianNotes(w.incident.id, w.guardian.id)).toHaveLength(1);
+    });
+
+    it("전환 뒤 조치 제한시간이 지나면 낙상과 같은 2차 알림이 가고, 두 번째 전환은 받지 않는다", async () => {
+      const w = await lyingWorld();
+      expect((await post(w.incident.id, w.primary, action("ESCALATE_CHAIN"))).status).toBe(200);
+      await db.update(incidents).set({ timerDueAt: sql`now() - interval '1 second'` as unknown as Date }).where(eq(incidents.id, w.incident.id));
+      const registry = createEscalationPhaseRegistry(createStepTimeoutHandlers({ alert: config.alert, logger: logger() }));
+      const result = await outbox.transaction((ctx) => runEscalationPhase(ctx, registry, { incidentId: w.incident.id }));
+      expect(result).toMatchObject({ kind: "ADVANCED" });
+      expect(await incidentOf(w.incident.id)).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, escalationMode: "CHAIN" });
+      const second = await step2Notifications(w.incident.id);
+      expect(second.map((n) => [n.userId, n.type])).toEqual([[w.secondary.id, "INCIDENT_STEP"]]);
+
+      const again = await post(w.incident.id, w.secondary, action("ESCALATE_CHAIN"));
+      expect(again.status).toBe(403);
+      expect(again.body.error?.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
+    });
+
+    it("정상(낮잠 등)은 화면만 보고 DISMISSED, 방문 필요는 방문으로 RESOLVED로 끝나고 보호자에게 알리지 않는다", async () => {
+      const a = await lyingWorld();
+      expect((await post(a.incident.id, a.primary, action("FALSE_ALARM", { closeMethod: "SCREEN_ONLY" }))).status).toBe(200);
+      expect(await incidentOf(a.incident.id)).toMatchObject({ status: "DISMISSED", closeMethod: "SCREEN_ONLY", timerPhase: null });
+      expect(await guardianNotes(a.incident.id, a.guardian.id)).toHaveLength(0);
+
+      const b = await lyingWorld();
+      expect((await post(b.incident.id, b.secondary, action("ON_SITE", { closeMethod: "VISIT" }))).status).toBe(200);
+      expect(await incidentOf(b.incident.id)).toMatchObject({ status: "RESOLVED", closeMethod: "VISIT" });
+      expect(await guardianNotes(b.incident.id, b.guardian.id)).toHaveLength(0);
+    });
+
+    it("낙상 체인 사건에는 전환을 받지 않고(403), 끝난 사건은 409, 배정되지 않은 담당자는 403이다", async () => {
+      const s = await setup();
+      const chain = await makeIncident(s.recipient.id);
+      const refused = await post(chain.id, s.primary, action("ESCALATE_CHAIN"));
+      expect(refused.status).toBe(403);
+      expect(refused.body.error?.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
+
+      const w = await lyingWorld();
+      expect((await post(w.incident.id, w.primary, action("FALSE_ALARM", { closeMethod: "SCREEN_ONLY" }))).status).toBe(200);
+      expect((await post(w.incident.id, w.secondary, action("ESCALATE_CHAIN"))).status).toBe(409);
+
+      const w2 = await lyingWorld();
+      expect((await post(w2.incident.id, s.outsider, action("ESCALATE_CHAIN"))).status).toBe(403);
+      expect(await incidentOf(w2.incident.id)).toMatchObject({ escalationMode: "CONFIRM_ONLY" });
     });
   });
 });

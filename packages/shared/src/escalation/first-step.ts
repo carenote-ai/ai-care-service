@@ -69,16 +69,27 @@ export async function requestFirstStep(
     deps.logger.warn("1차 담당자가 없어 1차 알림을 만들지 않음", { traceId: input.traceId, incidentId: input.incidentId });
   }
   if (input.isGuardianAlertEnabled) {
-    for (const guardian of await findLinkedGuardians(ctx.tx, input.recipientId)) {
-      await requestIncidentNotification(ctx, {
-        incidentId: input.incidentId,
-        userId: guardian,
-        type: "INCIDENT_GUARDIAN",
-        step: null,
-        target: "GUARDIAN",
-        ...renderIncidentNotification("GUARDIAN_FALL", text),
-        traceId: input.traceId,
-      });
-    }
+    await requestGuardianFallAlerts(ctx, { incidentId: input.incidentId, traceId: input.traceId, recipientId: input.recipientId, text });
+  }
+}
+
+/**
+ * 연결 중인 보호자 전원에게 보호자 공유 알림(`INCIDENT_GUARDIAN`)을 만듭니다. 켜져 있는지(`isGuardianAlertEnabled`)는 부르는 쪽이 봅니다.
+ * 1단계 시작과 누움 확인 사건이 낙상 체인으로 넘어갈 때(F-INC-08 5번) 같은 함수를 씁니다.
+ */
+export async function requestGuardianFallAlerts(
+  ctx: OutboxContext,
+  input: { incidentId: string; traceId: string; recipientId: string; text: { recipientName: string; cameraLabel: string; at: Date } },
+): Promise<void> {
+  for (const guardian of await findLinkedGuardians(ctx.tx, input.recipientId)) {
+    await requestIncidentNotification(ctx, {
+      incidentId: input.incidentId,
+      userId: guardian,
+      type: "INCIDENT_GUARDIAN",
+      step: null,
+      target: "GUARDIAN",
+      ...renderIncidentNotification("GUARDIAN_FALL", input.text),
+      traceId: input.traceId,
+    });
   }
 }

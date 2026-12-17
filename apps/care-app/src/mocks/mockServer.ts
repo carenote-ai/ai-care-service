@@ -12,6 +12,7 @@ import { RecordableActionType,
   type CloseMethod,
   type EmergencyCallTrigger,
   type ErrorCode,
+  type EscalationMode,
   type EscalationPhase,
   type FcmNotificationData,
   type GuardianRecipientListItem,
@@ -120,7 +121,7 @@ export const MOCK_TOKEN_TTL = { accessTokenTtlSec: 900, refreshTokenTtlSec: 2_59
  * mock 전용 조치 규칙 값. 서버의 `incident.reopen_window_min`(오탐으로 끝낸 뒤 119 신고를 누를 수 있는 시간)과
  * `incident.contact_view_after_close_min`(대응 중 열람 시간)을 읽은 것이 아니라 비슷한 길이로 흉내만 냅니다(#132).
  */
-export const MOCK_ACTION_RULES = { reopenWindowSec: 10 * 60, contactViewAfterCloseSec: 60 * 60 } as const;
+export const MOCK_ACTION_RULES = { reopenWindowSec: 10 * 60, contactViewAfterCloseSec: 60 * 60, actionTimeoutSec: 60 } as const;
 
 /**
  * mock 전용 실시간 열람 값. 서버의 `incident.live_link_ttl_min`(열람·연장 길이)과 `incident.live_extend_max_count`(사건당 연장 횟수)를
@@ -165,6 +166,10 @@ export interface MockIncident {
   emergencyCall: { isAccepted: boolean; trigger?: EmergencyCallTrigger } | null;
   lateBySec: number | null;
   resumedAt: string | null;
+  /** 알림 방식. 누움 확인 사건은 `CONFIRM_ONLY`로 시작하고 "낙상 체인으로 전환"을 받으면 `CHAIN`이 됩니다(F-INC-08). */
+  escalationMode: EscalationMode;
+  /** 누움 확인 사건이 누운 지 몇 분째인지(상세 `lying.since`를 이 분만큼 전으로 만듭니다) */
+  lyingMinutes: number;
   /** 거짓이면 1·2차가 아닌 배정 담당자입니다(조회만). */
   canAct: boolean;
   assignees: Array<{ order: 1 | 2; name: string }>;
@@ -227,6 +232,10 @@ export interface MockIncidentInit {
   close?: { closeMethod: CloseMethod; linkedIncidentId?: string | null } | null;
   emergencyCall?: { isAccepted: boolean; trigger?: EmergencyCallTrigger } | null;
   lateBySec?: number | null;
+  /** 알림 방식. 기본은 누움 확인(`LYING_LONG`)이 `CONFIRM_ONLY`, 그 밖은 `CHAIN` */
+  escalationMode?: EscalationMode;
+  /** 누움 확인 사건이 누운 지 몇 분째인지(기본 12) */
+  lyingMinutes?: number;
   /** 참이면 복구 뒤 이어 간 사건 */
   resumed?: boolean;
   canAct?: boolean;
@@ -282,7 +291,8 @@ export interface MockActionRecord {
   clientRequestId: string;
   incidentId: string;
   actionType: ActionType;
-  closeMethod: CloseMethod;
+  /** 사건을 끝내지 않는 조치(낙상 체인 전환)는 null */
+  closeMethod: CloseMethod | null;
   memo: string | null;
 }
 
@@ -666,6 +676,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         emergencyCall: init.emergencyCall ?? null,
         lateBySec: init.lateBySec ?? null,
         resumedAt: init.resumed ? now().toISOString() : null,
+        escalationMode: init.escalationMode ?? (init.type === "LYING_LONG" ? "CONFIRM_ONLY" : "CHAIN"),
+        lyingMinutes: init.lyingMinutes ?? 12,
         isClipExpired: init.isClipExpired ?? false,
         canAct: init.canAct ?? true,
         assignees: init.assignees ?? [
@@ -809,7 +821,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         displayNo: `FALL-20261208-${incident.id.slice(-4)}`,
         type: incident.type,
         status: incident.status,
-        escalationMode: "CHAIN",
+        escalationMode: incident.escalationMode,
         isTest: incident.isTest,
         detectedAt: incident.detectedAt,
         recipient: {
@@ -857,7 +869,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         lateBySec: incident.lateBySec,
         resumedAt: incident.resumedAt,
         assignees: incident.assignees,
-        lying: null,
+        lying: incident.type === "LYING_LONG" ? { rule: "FLOOR" as const, since: new Date(nowMs - incident.lyingMinutes * 60_000).toISOString() } : null,
         report: null,
         myNotification: incident.myNotificationId && incident.step !== null ? { id: incident.myNotificationId, step: incident.step } : null,
         myPermissions: {
@@ -932,6 +944,21 @@ export function createMockServer(options: MockServerOptions): MockServer {
     }
     const nowMs = now().getTime();
     const open = OPEN_STATUSES.has(incident.status);
+    if (type === "ESCALATE_CHAIN") {
+      // 누움 확인(`CONFIRM_ONLY`)의 1·2차 단계에서만 받습니다. 끝난 사건은 409, 그 밖은 403(서버 `actions.policy.ts`).
+      if (!open) return later(fail("INCIDENT_ALREADY_CLOSED", { status: incident.status }));
+      if (incident.escalationMode !== "CONFIRM_ONLY" || (incident.status !== "NOTIFYING_1ST" && incident.status !== "NOTIFYING_2ND")) {
+        return later(fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status }));
+      }
+      actions.push({ clientRequestId, incidentId: id, actionType: type, closeMethod: null, memo: null });
+      incident.escalationMode = "CHAIN";
+      incident.timer = "ACTION";
+      incident.dueAt = new Date(nowMs + MOCK_ACTION_RULES.actionTimeoutSec * 1000).toISOString();
+      const escalated = { incidentId: id, status: incident.status, action: { id: `50000000-0000-4000-8000-${String(actions.length).padStart(12, "0")}`, actionType: type, actedBy: viewer.id, actedAt: new Date(nowMs).toISOString() } };
+      actionResults.set(clientRequestId, { viewerId: viewer.id, data: escalated });
+      emitUpdate(incident, false);
+      return later(ok(escalated));
+    }
     const answerLost = actionFailures.count > 0;
     const dropBeforeRecording = answerLost && !actionFailures.recorded;
     if (answerLost) actionFailures = { ...actionFailures, count: actionFailures.count - 1 };

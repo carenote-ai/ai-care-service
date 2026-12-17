@@ -2,7 +2,7 @@ import type { EscalationPhase, FalseAlarmReason, IncidentOutcome, IncidentStatus
 import { appErrorOf } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, asc, desc, eq, gte, inArray, isNotNull, lt, max, min, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, max, min, ne, sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { OPEN_INCIDENT_STATUSES } from "./incident-access.js";
 
@@ -108,7 +108,11 @@ export interface ActionRow {
   actedAt: Date;
 }
 
-/** 사건들의 조치. 오래된 것부터(같은 시각이면 기록한 순서). */
+/**
+ * 사건들의 조치. 오래된 것부터(같은 시각이면 기록한 순서).
+ * 누움 확인을 낙상 체인으로 바꾼 요청(`ESCALATE_CHAIN`)은 사건을 끝내거나 담당자가 "조치했다"는 뜻이 아니라서 뺍니다(F-INC-08).
+ * 넣으면 상세 응답의 조치로 보여 앱이 조치 버튼을 잠그고 열람·조치 판단이 "이미 조치함"으로 어긋납니다.
+ */
 export async function listActions(db: DbReader, incidentIds: readonly string[]): Promise<ActionRow[]> {
   if (incidentIds.length === 0) {
     return [];
@@ -124,7 +128,7 @@ export async function listActions(db: DbReader, incidentIds: readonly string[]):
     })
     .from(incidentActions)
     .innerJoin(users, eq(users.id, incidentActions.userId))
-    .where(inArray(incidentActions.incidentId, [...incidentIds]))
+    .where(and(inArray(incidentActions.incidentId, [...incidentIds]), ne(incidentActions.actionType, "ESCALATE_CHAIN")))
     .orderBy(asc(incidentActions.actedAt), asc(incidentActions.createdAt));
 }
 

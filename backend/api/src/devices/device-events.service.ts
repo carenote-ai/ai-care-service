@@ -26,7 +26,7 @@ import {
   renderIncidentNotification,
   requestIncidentNotification,
 } from "@ai-care/shared/incident";
-import { beginRecheck, noRecipientPhones, readTimerDueAt, requestFirstStep, requestSelfChecks, type RecipientPhoneDirectory } from "@ai-care/shared/escalation";
+import { beginRecheck, noRecipientPhones, readTimerDueAt, requestFirstStep, requestSelfChecks, scheduleReadTimer, type RecipientPhoneDirectory } from "@ai-care/shared/escalation";
 import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { z } from "zod";
@@ -291,7 +291,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
    * - 진행 중인 사건(1·2차 단계, 낙상 체인이든 누움 확인이든)이나 대응 중인 사건이 있으면 새 사건 없이 그 사건에 카메라 기록만 남깁니다.
    * - 회복 확인 대기 사건은 새 사건으로 이어 끝냅니다(`NEW_INCIDENT`).
    * - 새 `LYING_LONG` 사건은 `CONFIRM_ONLY`로 만들고 1차 담당자에게만 `LYING_CHECK`를 보냅니다. 보호자·대상자 본인에게는 보내지 않습니다.
-   *   확인 타이머와 2차·낙상 절차로 넘기는 일은 #176이 합니다(그래서 `timer_phase`·`timer_due_at`을 두지 않음).
+   *   확인 타이머(`READ`, 마감은 낙상과 같음)도 함께 등록합니다. 무응답이면 2차, 2차도 무응답이면 낙상 절차로 넘기는 일은 단계별 처리기가 합니다(#176).
    * 서버는 누움을 다시 판정하지 않습니다. 좌표는 낙상과 같은 직전 10초 클립 한 벌만 저장합니다.
    */
   async function saveLyingEvent(
@@ -337,12 +337,16 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           features: { lyingRule: event.payload.rule, lyingSince: event.payload.lyingSince, stillSec: event.payload.stillSec },
           currentStep: 1,
           stepEnteredAt: now,
+          timerPhase: "READ",
+          timerDueAt: readTimerDueAt(now, config.alert),
           previousIncidentId: pending[0]?.id ?? null,
         }),
       );
       await repo.insertIncidentDevice(tx, { ...camera, incidentId: incident.id });
       await repo.insertClip(tx, incident.id, clipOf(device, event));
       await closePendingAsNewIncident(ctx, pending, incident.id, now);
+      // 1차 배정이 없어도 마감에 2차로 넘어가도록 확인 타이머는 늘 등록합니다(낙상의 `requestFirstStep`과 같음).
+      await scheduleReadTimer(ctx, config.alert, { incidentId: incident.id, traceId, step: 1, enteredAt: now });
 
       const { first } = await repo.findAlertAssignees(tx, device.recipientId);
       if (first) {
