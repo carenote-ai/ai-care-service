@@ -26,6 +26,7 @@ export { FILTER_SEARCH_FROM, FilterBar, type FilterBarFilter, type FilterBarOpti
 export { ForbiddenNotice, type ForbiddenNoticeProps } from "./components/ForbiddenNotice.js";
 export { IncidentCard, type IncidentCardProps } from "./components/IncidentCard.js";
 export { Icon, type IconName, type IconProps } from "./components/Icon.js";
+export { IconRow, type IconRowProps } from "./components/IconRow.js";
 export { HourBars, type HourBar, type HourBarsProps } from "./components/HourBars.js";
 export { InfoRows, type InfoRow, type InfoRowsProps } from "./components/InfoRows.js";
 export { ListState, type ListStateProps } from "./components/ListState.js";
@@ -39,6 +40,7 @@ export {
   type ListRowProps,
   type MoreButtonProps,
 } from "./components/ListParts.js";
+export { StepList, type StepListItem, type StepListProps } from "./components/StepList.js";
 export { SkeletonPlayer, type SkeletonJoint, type SkeletonPlayerClip, type SkeletonPlayerFrame, type SkeletonPlayerProps } from "./components/SkeletonPlayer.js";
 export { MediaSlot, type MediaSlotProps } from "./components/MediaSlot.js";
 export { Modal, type ModalProps } from "./components/Modal.js";
@@ -53,6 +55,7 @@ export { StatGrid, type StatGridItem, type StatGridProps } from "./components/St
 export { StatTile, type StatTileProps } from "./components/StatTile.js";
 export { Stepper, type StepperProps } from "./components/Stepper.js";
 export { StatusBadge, type StatusBadgeProps, type StatusLevel } from "./components/StatusBadge.js";
+export { CardGrid, StatusCard, type CardGridProps, type StatusCardProps } from "./components/StatusCard.js";
 export { TabBar, type TabBarProps, type TabItem } from "./components/TabBar.js";
 export { Tabs, type TabsItem, type TabsProps } from "./components/Tabs.js";
 export { TextArea, type TextAreaProps } from "./components/TextArea.js";

@@ -2,7 +2,7 @@
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
 import { mockRecipientActivity, mockRecipientDetail, mockRecipientDevices, mockRegistrationCode, mockRegistrationStatus } from "./recipients.js";
-import {
+import { RecordableActionType,
   ActionRequest,
   ERRORS,
   IncidentOutcomeRequest,
@@ -18,10 +18,11 @@ import {
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
+import type { DashboardBadge, DashboardItem, DashboardSummary, GuardianIncidentDetail, LiveClosedReason } from "@ai-care/contracts";
 import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
-import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
+import type { IncidentUpdate, LiveClosed, RealtimeSource } from "../realtime/index.js";
 import { mockClips } from "./incidentClips.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
 import type { ChatAnswer } from "@ai-care/contracts";
@@ -121,6 +122,12 @@ export const MOCK_TOKEN_TTL = { accessTokenTtlSec: 900, refreshTokenTtlSec: 2_59
  */
 export const MOCK_ACTION_RULES = { reopenWindowSec: 10 * 60, contactViewAfterCloseSec: 60 * 60 } as const;
 
+/**
+ * mock 전용 실시간 열람 값. 서버의 `incident.live_link_ttl_min`(열람·연장 길이)과 `incident.live_extend_max_count`(사건당 연장 횟수)를
+ * 읽은 것이 아니라 명세 03 F-LIVE-01의 값(10분, 3번)을 흉내만 냅니다(#183).
+ */
+export const MOCK_LIVE_RULES = { extendSec: 10 * 60, extendMaxCount: 3 } as const;
+
 /** mock 서버가 가진 사건 하나. 사건 상세(`GET /incidents/{id}`)와 `INCIDENT_UPDATED`가 이 값에서 나옵니다. */
 export interface MockIncident {
   id: string;
@@ -143,6 +150,8 @@ export interface MockIncident {
   cameras: Array<{ label: string; isTracking: boolean }> | null;
   score: number | null;
   guardian: { isAlertEnabled: boolean; readAt: string | null };
+  /** 담당자가 알림을 열람했는지(보호자 `GD-020` 대응 현황) */
+  staffRead: boolean;
   /** `by`가 `SELF`이면 지금 로그인한 계정이 조치한 것입니다. */
   action: {
     actionType: ActionType;
@@ -167,14 +176,24 @@ export interface MockIncident {
   /** 연장하지 않았을 때의 마지막 시각. 조치한 본인이 아닌 담당자는 여기서 닫힙니다. */
   contactViewBaseUntilMs: number | null;
   extendCount: number;
-  /** 오탐으로 끝난 사건에서 "119 신고"를 누를 수 있는 마지막 시각(밀리초). 오탐이 아니면 `null` */
+  /** 오탐으로 끝난 사건에서 "119 신고"·"오탐 취소"를 누를 수 있는 마지막 시각(밀리초). 오탐이 아니면 `null` */
   reopenUntilMs: number | null;
+  /** 오탐 취소(F-INC-09, #179)로 만든 사건이면 원래 사건 ID. 원래 사건에서 새 사건으로 가는 연결은 `close.linkedIncidentId`입니다. */
+  reopenedFromId: string | null;
   /** 결과 분류. 분류 전이면 `null` */
   outcome: IncidentOutcome | null;
   /** 오탐 사유. 결과가 오탐이고 사유를 골랐을 때만 값 */
   falseAlarmReason: FalseAlarmReason | null;
   /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세는 403). */
   isAssigned: boolean;
+  /** 실시간 열람이 끝나는 시각(밀리초). 열람 시간이 없는 사건이면 `null`. 사건이 진행 중이고 이 시각 전일 때만 열람할 수 있습니다. */
+  liveExpiresAtMs: number | null;
+  /** 실시간 열람을 연장한 횟수 */
+  liveExtendCount: number;
+  /** 참이면 지금 로그인한 담당자가 닫은 뒤 확인 알림(`INCIDENT_CLOSE_CHECK`)을 받았습니다(F-INC-10, #135). 답할 수 있는 시간은 `reopenUntilMs`입니다. */
+  closeCheckRequested: boolean;
+  /** 참이면 지금 로그인한 담당자에게 "도착하셨나요?"를 묻고 답을 기다리는 중입니다(F-INC-11, #135). */
+  dispatchCheckPending: boolean;
 }
 
 export interface MockIncidentInit {
@@ -202,6 +221,7 @@ export interface MockIncidentInit {
   cameras?: Array<{ label: string; isTracking?: boolean }>;
   score?: number | null;
   guardian?: { isAlertEnabled: boolean; readAt?: string | null };
+  staffRead?: boolean;
   /** 조치. `actedAgoSec`는 지금부터 몇 초 전에 조치했는지(기본 60) */
   action?: { actionType: ActionType; by: "SELF" | "OTHER"; actedAgoSec?: number } | null;
   close?: { closeMethod: CloseMethod; linkedIncidentId?: string | null } | null;
@@ -226,6 +246,12 @@ export interface MockIncidentInit {
   falseAlarmReason?: FalseAlarmReason | null;
   /** 거짓이면 배정되지 않은 대상자의 사건(기본 참) */
   isAssigned?: boolean;
+  /** 지금부터 실시간 열람이 끝나기까지(초). 기본은 열람 시간 없음(`null`) */
+  liveInSec?: number | null;
+  /** 참이면 로그인한 담당자가 닫은 뒤 확인 알림을 받은 사건(기본 거짓) */
+  closeCheckRequested?: boolean;
+  /** 참이면 로그인한 담당자에게 "도착하셨나요?"를 묻고 답을 기다리는 사건(기본 거짓) */
+  dispatchCheckPending?: boolean;
 }
 
 export interface MockIncidents {
@@ -244,6 +270,8 @@ export interface MockIncidents {
   get(id: string): MockIncident | undefined;
   /** 다음 결과 분류 저장(`PUT /incidents/{id}/outcome`)을 이 오류 코드로 거절합니다. `null`이면 되돌립니다. */
   rejectOutcome(code: ErrorCode | null): void;
+  /** 다음 오탐 취소(`POST /incidents/{id}/reopenings`) 한 번을 이 오류로 거절합니다(`null`이면 거절하지 않음). */
+  rejectReopen(code: ErrorCode | null): void;
   /** 결과 분류 저장 응답을 붙들어 두고(저장 중 화면 확인), `releaseOutcome`으로 돌려줍니다. */
   holdOutcome(): void;
   releaseOutcome(): void;
@@ -272,6 +300,11 @@ export interface MockServer {
   realtimeSubscribers(): number;
   /** 연결이 끊긴 것으로 칩니다. 끊긴 동안의 `INCIDENT_UPDATED`는 구독자에게 가지 않고 다시 오지도 않습니다(푸시는 따로). */
   dropRealtime(): void;
+  /** 서버가 실시간 열람을 닫은 것(`LIVE_CLOSED`)으로 칩니다. 연결이 끊긴 동안에는 보내지 않습니다. */
+  emitLiveClosed(incidentId: string, reason: LiveClosedReason): void;
+  /** 다음 실시간 열람 토큰 요청(`POST /incidents/{id}/live-tokens`)을 붙들어 두고(누른 뒤 기다리는 화면 확인), `releaseLiveTokens`로 돌려줍니다. */
+  holdLiveTokens(): void;
+  releaseLiveTokens(): void;
   /** 끊긴 연결이 다시 이어지고 인증됩니다(`AUTH_RESULT` 흉내): 인증됨 알림을 냅니다. */
   restoreRealtime(): void;
   /** 연결된 채로 다시 인증된 것으로 칩니다(토큰을 바꿔 `AUTH`를 다시 보낸 경우). */
@@ -280,12 +313,20 @@ export interface MockServer {
   notificationEvents: Array<{ notificationId: string; status: string }>;
   /** 다음 `count`번의 열람·도착 보고를 서버 오류(500)로 돌려줍니다(다시 보내는지 확인). */
   failNextNotificationEvents(count: number): void;
+  /** 알림 문구 조회(`GET /notifications/{id}`)로 서버가 받은 알림 ID 순서 */
+  notificationContentRequests: string[];
+  /** 다음 `count`번의 알림 문구 조회를 서버 오류(500)로 돌려줍니다. */
+  failNextNotificationContent(count: number): void;
   /** 서버가 기록한 조치(같은 요청 ID로 다시 온 것은 처음 한 번만 남습니다) */
   actions: MockActionRecord[];
   /** 서버가 받은 조치 요청 전부(다시 보낸 것 포함). 재시도가 같은 요청 ID로 갔는지 볼 때 씁니다. */
   actionAttempts: Array<{ incidentId: string; clientRequestId: string | null; actionType: string | null; closeMethod: string | null }>;
   /** 모의 119 접수가 생긴 사건 ID들(조치로 생긴 것) */
   calls119: string[];
+  /** 서버가 저장한 닫은 뒤 확인·도착 확인의 답(#135). 같은 요청 ID로 다시 온 닫은 뒤 확인은 처음 한 번만 남습니다. */
+  checkReplies: Array<{ incidentId: string; kind: "CLOSE_CHECK" | "DISPATCH_CHECK"; reply: string }>;
+  /** 다음 `count`번의 닫은 뒤 확인·도착 확인 답을 서버 오류(500)로 돌려줍니다(재시도 확인). */
+  failNextCheckReplies(count: number): void;
   /**
    * 다음 `count`번의 조치 요청을 서버 오류(500)로 돌려줍니다.
    * `recorded`가 참이면 조치를 기록한 뒤 응답만 오류로 돌려줍니다(응답을 잃은 경우). 다시 보내도 1건이어야 합니다.
@@ -346,11 +387,20 @@ function accessOf(incident: MockIncident, viewerId: string, nowMs: number) {
   const isActor = actedBy(incident, viewerId);
   const until = isActor ? incident.contactViewUntilMs : incident.contactViewBaseUntilMs;
   const respondingAfterClose = !open && incident.canAct && until !== null && until > nowMs;
-  const reopenOpen =
-    incident.status === "DISMISSED" && incident.action !== null && !isActor && incident.canAct && incident.reopenUntilMs !== null && incident.reopenUntilMs > nowMs;
+  // 오탐 취소(#179)로 이미 새 사건을 만든 사건은 119 신고·오탐 취소를 모두 받지 않습니다(서버와 같음).
+  const withinReopen =
+    incident.status === "DISMISSED" &&
+    incident.action?.actionType === "FALSE_ALARM" &&
+    incident.canAct &&
+    incident.close?.linkedIncidentId == null &&
+    incident.reopenUntilMs !== null &&
+    incident.reopenUntilMs > nowMs;
+  const reopenOpen = withinReopen && !isActor;
+  /** "오탐 취소"는 오탐을 누른 본인을 포함한 1·2차입니다(F-INC-09 1번). */
+  const canReopen = withinReopen;
   const view: "RESPONSE" | "RECORD" = open || respondingAfterClose ? "RESPONSE" : "RECORD";
   const contactViewUntil = respondingAfterClose ? new Date(until!).toISOString() : null;
-  return { open, isActor, until, respondingAfterClose, reopenOpen, view, contactViewUntil };
+  return { open, isActor, until, respondingAfterClose, reopenOpen, canReopen, view, contactViewUntil };
 }
 
 /** 목록 정렬 키 안의 숫자 칸 폭. 문자열로 견줘도 숫자 순서가 되게 0으로 채웁니다. */
@@ -377,8 +427,12 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const notificationIncident = new Map<string, string>();
   const notificationEvents: MockServer["notificationEvents"] = [];
   let notificationEventFailures = 0;
+  const notificationContentRequests: string[] = [];
+  let notificationContentFailures = 0;
   const realtimeListeners = new Set<(update: IncidentUpdate) => void>();
   const authListeners = new Set<() => void>();
+  const liveClosedListeners = new Set<(closed: LiveClosed) => void>();
+  let heldLiveTokens: Array<() => void> | null = null;
   let realtimeConnected = true;
   const pushListeners = new Set<(data: FcmNotificationData) => void>();
   let incidentSeq = 0;
@@ -387,6 +441,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const actions: MockActionRecord[] = [];
   const actionAttempts: MockServer["actionAttempts"] = [];
   const calls119: string[] = [];
+  const checkReplies: MockServer["checkReplies"] = [];
+  const closeCheckResults = new Map<string, { incidentId: string; status: IncidentStatus; reply: string; repliedAt: string }>();
+  let checkReplyFailures = 0;
   /** 요청 ID → 처음 돌려준 응답(같은 요청 ID가 다시 오면 그대로 돌려줍니다) */
   /** 요청 ID별 처음 결과(멱등). 서버가 요청 ID를 저장 때의 사람·사건과 함께 기억하는 것을 흉내 냅니다. */
   const actionResults = new Map<string, { viewerId: string; data: ActionResponse }>();
@@ -403,6 +460,54 @@ export function createMockServer(options: MockServerOptions): MockServer {
     json(ERRORS[code].httpStatus, { error: { code, message: ERRORS[code].message, details, traceId: traceId() } });
 
   const reports = createReportMock({ authenticate, json, traceId, fail, now });
+
+  /**
+   * 대시보드(`GET /recipients?view=dashboard`, 명세 06장 8-4): 고정 대상자 목록에 끝나지 않은 mock 사건을 얹습니다(서버 #161과 같은 규칙).
+   * 낙상·도움 요청은 위험, 누움 확인 요청은 주의입니다. 목록에 없는 대상자의 사건은 그 사건의 대상자 줄을 더합니다.
+   * 상단 요약의 검토 대기 보고서 수는 홈 요약과 같은 값을 씁니다.
+   */
+  function dashboardView(): { items: DashboardItem[]; summary: DashboardSummary } {
+    const items = new Map(mockDashboard(now()).map((item) => [item.id, { ...item, badges: [...item.badges] }]));
+    const open = [...incidentMap.values()].filter((incident) => OPEN_STATUSES.has(incident.status));
+    // 최근에 감지한 것부터 보고, 낙상·도움 요청이 누움 확인 요청보다 진행 중 사건으로 앞섭니다.
+    open.sort((a, b) => Number(a.type === "LYING_LONG") - Number(b.type === "LYING_LONG") || Date.parse(b.detectedAt) - Date.parse(a.detectedAt));
+    for (const incident of open) {
+      const item: DashboardItem = items.get(incident.recipientId) ?? {
+        id: incident.recipientId,
+        name: incident.recipientName,
+        level: "NORMAL",
+        badges: [],
+        lastMotionAt: null,
+        hasVisitLogToday: false,
+        devices: { total: 1, offline: 0, tooDark: 0 },
+        activeIncident: null,
+      };
+      const isLying = incident.type === "LYING_LONG";
+      const badge: DashboardBadge = isLying
+        ? "LYING_CHECK"
+        : incident.status === "RECOVERY_PENDING"
+          ? "RECOVERY_PENDING"
+          : incident.status === "ESCALATED_119"
+            ? "ESCALATED_119"
+            : incident.timer === "UNOBSERVED"
+              ? "INCIDENT_UNOBSERVED"
+              : "INCIDENT_ACTIVE";
+      if (!item.badges.includes(badge)) item.badges.unshift(badge);
+      item.level = isLying ? (item.level === "DANGER" ? "DANGER" : "CAUTION") : "DANGER";
+      item.activeIncident ??= { id: incident.id, type: incident.type, status: incident.status, nextPhase: incident.timer };
+      items.set(item.id, item);
+    }
+    const list = [...items.values()];
+    return {
+      items: list,
+      summary: {
+        activeIncidents: open.filter((incident) => incident.type !== "LYING_LONG").length,
+        lyingChecks: open.filter((incident) => incident.type === "LYING_LONG").length,
+        pendingReports: MOCK_HOME_SUMMARY.pendingReports,
+        offlineDevices: list.reduce((sum, item) => sum + item.devices.offline, 0),
+      },
+    };
+  }
 
   function issueAccessToken(accountIndex: number) {
     const expiresAt = now().getTime() + options.accessTokenTtlSec * 1000;
@@ -552,6 +657,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         isTest: init.isTest ?? false,
         cameras: init.cameras ? init.cameras.map((c) => ({ label: c.label, isTracking: c.isTracking === true })) : null,
         score: init.score === undefined ? 82 : init.score,
+        staffRead: init.staffRead ?? false,
         guardian: { isAlertEnabled: init.guardian?.isAlertEnabled ?? false, readAt: init.guardian?.readAt ?? null },
         action: init.action
           ? { actionType: init.action.actionType, by: init.action.by, actedAt: new Date(now().getTime() - (init.action.actedAgoSec ?? 60) * 1000).toISOString() }
@@ -570,6 +676,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         contactViewUntilMs: init.contactViewInSec == null ? null : now().getTime() + init.contactViewInSec * 1000,
         contactViewBaseUntilMs: init.contactViewInSec == null ? null : now().getTime() + init.contactViewInSec * 1000,
         extendCount: 0,
+        reopenedFromId: null,
         reopenUntilMs:
           init.reopenInSec !== undefined
             ? init.reopenInSec === null
@@ -581,6 +688,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
         outcome: init.outcome ?? null,
         falseAlarmReason: init.falseAlarmReason ?? null,
         isAssigned: init.isAssigned ?? true,
+        liveExpiresAtMs: init.liveInSec == null ? null : now().getTime() + init.liveInSec * 1000,
+        liveExtendCount: 0,
+        closeCheckRequested: init.closeCheckRequested ?? false,
+        dispatchCheckPending: init.dispatchCheckPending ?? false,
       };
       incidentMap.set(incident.id, incident);
       if (incident.myNotificationId) notificationIncident.set(incident.myNotificationId, incident.id);
@@ -621,6 +732,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
     },
     rejectOutcome(code) {
       outcomeRejection = code;
+    },
+    rejectReopen(code) {
+      reopenRejection = code;
     },
     holdOutcome() {
       heldOutcome ??= [];
@@ -666,8 +780,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
       : incident.camera
         ? [{ deviceId: "40000000-0000-4000-8000-000000000001", label: incident.camera, location: "LIVING_ROOM" as const, isTracking: true }]
         : [];
-    let body: IncidentSummary | IncidentDetail;
+    let body: IncidentSummary | IncidentDetail | GuardianIncidentDetail;
     if (guardian) {
+      const action = RecordableActionType.safeParse(incident.action?.actionType);
+      const latest = action.success ? { actionType: action.data, actedAt: incident.action!.actedAt } : null;
+      const isClosed = incident.status === "RESOLVED" || incident.status === "DISMISSED";
       body = {
         id: incident.id,
         type: incident.type,
@@ -675,10 +792,15 @@ export function createMockServer(options: MockServerOptions): MockServer {
         isTest: incident.isTest,
         detectedAt: incident.detectedAt,
         recipient: { id: incident.recipientId, name: incident.recipientName },
+        staff: { isNotified: true, isAcknowledged: latest !== null || incident.staffRead, action: latest },
+        isNoResponse: latest === null && incident.emergencyCall !== null && (incident.emergencyCall.trigger ?? "NO_RESPONSE") === "NO_RESPONSE",
+        emergencyCall: incident.emergencyCall ? { result: incident.emergencyCall.isAccepted ? "ACCEPTED" : "FAILED" } : null,
+        isClosed,
+        isFalseAlarm: isClosed && (incident.outcome !== null ? incident.outcome === "FALSE_ALARM" : latest?.actionType === "FALSE_ALARM"),
       };
     } else {
       const nowMs = now().getTime();
-      const { open, isActor, until, respondingAfterClose, reopenOpen, view, contactViewUntil } = accessOf(incident, viewer.id, nowMs);
+      const { open, isActor, until, respondingAfterClose, reopenOpen, canReopen, view, contactViewUntil } = accessOf(incident, viewer.id, nowMs);
       const showAddress = open || respondingAfterClose;
       const canExtend = respondingAfterClose && isActor && incident.extendCount < 2 && until! - nowMs <= 10 * 60_000;
       const otherName = viewer.name === "이○○" ? "김○○" : "이○○";
@@ -716,7 +838,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
           observation: { isRealtimeOk: true, postureSummary: null },
         },
         guardian: incident.guardian,
-        live: null,
+        live: liveOpen(incident, nowMs) ? { expiresAt: new Date(incident.liveExpiresAtMs!).toISOString(), isVideoAvailable: false } : null,
         action: incident.action
           ? {
               id: "50000000-0000-4000-8000-000000000001",
@@ -740,12 +862,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
         myNotification: incident.myNotificationId && incident.step !== null ? { id: incident.myNotificationId, step: incident.step } : null,
         myPermissions: {
           canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
-          canExtendLive: false,
+          canExtendLive: liveOpen(incident, nowMs) && incident.canAct && incident.liveExtendCount < MOCK_LIVE_RULES.extendMaxCount,
           view,
           contactViewUntil,
           canExtendContactView: canExtend,
           call119Until: reopenOpen ? new Date(incident.reopenUntilMs!).toISOString() : null,
+          reopenUntil: canReopen ? new Date(incident.reopenUntilMs!).toISOString() : null,
         },
+        reopenedFromId: incident.reopenedFromId,
       };
     }
     const response = ok(body);
@@ -821,7 +945,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
     if (!open) {
       const callOverOnSite = type === "CALL_119" && incident.status === "RESOLVED" && incident.action?.actionType === "ON_SITE" && (incident.contactViewBaseUntilMs ?? 0) > nowMs;
-      const callOverFalseAlarm = type === "CALL_119" && incident.status === "DISMISSED" && (incident.reopenUntilMs ?? 0) > nowMs;
+      const callOverFalseAlarm = type === "CALL_119" && incident.status === "DISMISSED" && incident.close?.linkedIncidentId == null && (incident.reopenUntilMs ?? 0) > nowMs;
       if (!callOverOnSite && !callOverFalseAlarm) return later(fail("INCIDENT_ALREADY_CLOSED", { status: incident.status }));
     }
 
@@ -931,6 +1055,42 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return ok(mockRegistrationCode(codeId, now()));
   }
 
+  /** 실시간 열람 중인지: 사건이 진행 중이고 열람이 끝나는 시각 전(명세 03 F-LIVE-01 1·5번) */
+  function liveOpen(incident: MockIncident, nowMs: number): boolean {
+    return OPEN_STATUSES.has(incident.status) && incident.liveExpiresAtMs !== null && incident.liveExpiresAtMs > nowMs;
+  }
+
+  /** `POST /incidents/{id}/live-tokens`: 1·2차 담당자와 보호자. 열람 시간 밖이면 403 `LIVE_ACCESS_EXPIRED`(명세 06장 3-5). 토큰 값은 가짜입니다. */
+  function liveTokens(req: Request, id: string): Response | Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    const isGuardian = auth.account.me.role === "GUARDIAN";
+    if (!isGuardian && !incident.canAct) return fail("AUTH_ROLE_FORBIDDEN");
+    const response = liveOpen(incident, now().getTime())
+      ? ok({ expiresAt: new Date(incident.liveExpiresAtMs!).toISOString(), skeleton: { wsTicket: `mock-ticket-${incident.id}` }, video: null })
+      : fail("LIVE_ACCESS_EXPIRED");
+    if (heldLiveTokens) return new Promise<Response>((resolve) => heldLiveTokens!.push(() => resolve(response)));
+    return response;
+  }
+
+  /** `POST /incidents/{id}/live-extensions`: 진행 중인 사건의 1·2차 담당자만, 누른 때부터 다시 10분, 사건당 3번까지(명세 03 F-LIVE-01 3번). */
+  function extendLive(req: Request, id: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (auth.account.me.role === "GUARDIAN") return fail("AUTH_ROLE_FORBIDDEN");
+    const nowMs = now().getTime();
+    if (!incident.canAct || !liveOpen(incident, nowMs) || incident.liveExtendCount >= MOCK_LIVE_RULES.extendMaxCount) return fail("LIVE_EXTEND_NOT_ALLOWED");
+    incident.liveExpiresAtMs = nowMs + MOCK_LIVE_RULES.extendSec * 1000;
+    incident.liveExtendCount += 1;
+    emitUpdate(incident, false);
+    return ok({ expiresAt: new Date(incident.liveExpiresAtMs).toISOString(), extendCount: incident.liveExtendCount });
+  }
+
   function extendContactView(req: Request, id: string): Response {
     const auth = authenticate(req);
     if (auth instanceof Response) return auth;
@@ -950,6 +1110,124 @@ export function createMockServer(options: MockServerOptions): MockServer {
     incident.extendCount += 1;
     emitUpdate(incident, false);
     return ok({ contactViewUntil: new Date(incident.contactViewUntilMs).toISOString(), extendCount: incident.extendCount });
+  }
+
+  /** "가는 중"이면 다시 묻기까지(mock 전용, 서버의 `incident.dispatch_check_min`) */
+  const MOCK_DISPATCH_CHECK_SEC = 30 * 60;
+
+  /**
+   * `POST /incidents/{id}/close-check-replies`: 닫은 뒤 확인의 답(명세 03 F-INC-10, 서버 #135).
+   * 닫은 뒤 확인 알림을 받은 담당자만(그 밖은 403 `INCIDENT_ACTION_NOT_ALLOWED`), 오탐으로 끝난 뒤 `reopenUntilMs` 안에만(지나면 409 `INCIDENT_CHECK_NOT_PENDING`) 받습니다.
+   * "119 신고"는 조치를 119 신고로 바꾸고 모의 119를 한 번 접수합니다(같은 요청 ID는 처음 결과). "오탐 맞음"은 사건을 그대로 두고 답만 남기며, 그 뒤의 답은 409입니다.
+   */
+  async function replyCloseCheck(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    const body = (await req.json().catch(() => null)) as { clientRequestId?: unknown; reply?: unknown } | null;
+    const clientRequestId = typeof body?.clientRequestId === "string" && body.clientRequestId !== "" ? body.clientRequestId : null;
+    if (!clientRequestId || (body?.reply !== "CALL_119" && body?.reply !== "CONFIRM_FALSE")) return fail("VALIDATION_FAILED", { fields: [{ field: "body", reason: "invalid" }] });
+    const reply = body.reply;
+    const earlier = closeCheckResults.get(clientRequestId);
+    if (earlier) return ok({ ...earlier, status: incident.status });
+    if (checkReplyFailures > 0) {
+      checkReplyFailures -= 1;
+      return fail("INTERNAL_ERROR");
+    }
+    if (!incident.isAssigned || !incident.closeCheckRequested) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    const nowMs = now().getTime();
+    if (incident.status !== "DISMISSED" || (incident.reopenUntilMs ?? 0) <= nowMs) return fail("INCIDENT_CHECK_NOT_PENDING");
+    const repliedAt = new Date(nowMs).toISOString();
+    checkReplies.push({ incidentId: id, kind: "CLOSE_CHECK", reply });
+    if (reply === "CALL_119") {
+      calls119.push(id);
+      incident.emergencyCall = { isAccepted: true, trigger: "MANUAL" };
+      incident.status = "RESOLVED";
+      incident.action = { actionType: "CALL_119", by: "SELF", actedAt: repliedAt, actedById: viewer.id };
+      incident.close = { closeMethod: "CALL_119", linkedIncidentId: null };
+      incident.reopenUntilMs = null;
+      incident.contactViewBaseUntilMs = nowMs + MOCK_ACTION_RULES.contactViewAfterCloseSec * 1000;
+      incident.contactViewUntilMs = incident.contactViewBaseUntilMs;
+    }
+    incident.closeCheckRequested = false;
+    const data = { incidentId: id, status: incident.status, reply, repliedAt };
+    closeCheckResults.set(clientRequestId, data);
+    emitUpdate(incident, false);
+    return ok(data);
+  }
+
+  /**
+   * `POST /incidents/{id}/dispatch-checks`: 출동 뒤 도착 확인의 답(명세 03 F-INC-11, 서버 #135).
+   * 묻고 답을 기다리는 동안에만 받습니다(아니면 409 `INCIDENT_CHECK_NOT_PENDING`). "가는 중"이면 다시 물을 시각을 돌려주고, "못 감"이면 119 보류로 둡니다.
+   */
+  async function replyDispatchCheck(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    const body = (await req.json().catch(() => null)) as { reply?: unknown } | null;
+    const reply = body?.reply;
+    if (reply !== "ARRIVED" && reply !== "ON_THE_WAY" && reply !== "CANNOT_GO") return fail("VALIDATION_FAILED", { fields: [{ field: "reply", reason: "invalid" }] });
+    if (checkReplyFailures > 0) {
+      checkReplyFailures -= 1;
+      return fail("INTERNAL_ERROR");
+    }
+    if (!incident.isAssigned || !actedBy(incident, viewer.id)) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (!incident.dispatchCheckPending) return fail("INCIDENT_CHECK_NOT_PENDING");
+    const nowMs = now().getTime();
+    checkReplies.push({ incidentId: id, kind: "DISPATCH_CHECK", reply });
+    incident.dispatchCheckPending = false;
+    const nextCheckAt = reply === "ON_THE_WAY" ? new Date(nowMs + MOCK_DISPATCH_CHECK_SEC * 1000).toISOString() : null;
+    incident.timer = reply === "ON_THE_WAY" ? "DISPATCH_CHECK" : reply === "CANNOT_GO" ? "CALL_HOLD" : null;
+    incident.dueAt = nextCheckAt;
+    emitUpdate(incident, false);
+    return ok({ incidentId: id, reply, nextCheckAt });
+  }
+
+  /** 다음 오탐 취소 요청을 이 오류로 거절합니다(시험용). */
+  let reopenRejection: ErrorCode | null = null;
+
+  /**
+   * `POST /incidents/{id}/reopenings`: 오탐으로 끝낸 사건 다시 열기(명세 03 F-INC-09, 서버 #179).
+   * 1·2차(mock의 `canAct`)만, 오탐 조치 뒤 `reopenUntilMs` 안에만 받습니다. 원래 사건은 `DISMISSED` 그대로 결과 분류만 기타가 되고,
+   * 같은 대상자·카메라로 1차부터 시작하는 새 사건을 만들어 `close.linkedIncidentId`로 잇습니다. 진행 중인 사건이 있거나 이미 다시 열었으면 409입니다.
+   */
+  function reopenIncident(req: Request, id: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    if (!incident.isAssigned || !incident.canAct) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (reopenRejection) {
+      const code = reopenRejection;
+      reopenRejection = null;
+      return fail(code);
+    }
+    const hasOpen = [...incidentMap.values()].some((i) => i.recipientId === incident.recipientId && OPEN_STATUSES.has(i.status));
+    if (!accessOf(incident, viewer.id, now().getTime()).canReopen || hasOpen) return fail("INCIDENT_REOPEN_NOT_ALLOWED");
+    const next = incidents.create({
+      type: incident.type,
+      recipientId: incident.recipientId,
+      recipientName: incident.recipientName,
+      camera: incident.camera,
+      isTest: incident.isTest,
+      score: incident.score,
+      assignees: incident.assignees,
+    });
+    next.detectedAt = incident.detectedAt;
+    next.reopenedFromId = incident.id;
+    incident.outcome = "OTHER";
+    incident.falseAlarmReason = null;
+    incident.close = { closeMethod: incident.close?.closeMethod ?? "SCREEN_ONLY", linkedIncidentId: next.id };
+    emitUpdate(incident, false);
+    return ok({ incidentId: next.id, reopenedFromId: incident.id }, 201);
   }
 
   /** 목록 한 줄(`GET /incidents`, 이 앱이 가정한 모양). 상세 주소와 전화번호는 어떤 경우에도 넣지 않습니다. */
@@ -1066,6 +1344,41 @@ export function createMockServer(options: MockServerOptions): MockServer {
     });
   }
 
+  /**
+   * `GET /notifications/{id}`: 알림 1건의 문구(명세 03 F-ESC-01, 서버 고정 템플릿). 받는 사람 본인만 부를 수 있어
+   * 모르는 알림은 404입니다. 문구는 서버 템플릿 `STEP_FALL`(담당자)·`GUARDIAN_FALL`(보호자)과 같은 모양입니다.
+   */
+  function notificationContent(req: Request, notificationId: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    notificationContentRequests.push(notificationId);
+    if (notificationContentFailures > 0) {
+      notificationContentFailures -= 1;
+      return fail("INTERNAL_ERROR");
+    }
+    const incident = incidentMap.get(notificationIncident.get(notificationId) ?? "");
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    const isGuardian = auth.account.me.role === "GUARDIAN";
+    const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(incident.detectedAt));
+    const title = `[${isGuardian ? "확인 필요" : "낙상 의심"}] ${incident.recipientName} 님`;
+    const body = isGuardian
+      ? `${clock}에 낙상이 의심됩니다. 담당자에게 알렸습니다. 응급 시 직접 119에 신고하세요.`
+      : `${incident.camera ?? "카메라"} · ${clock} 감지. 지금 확인해 주세요.`;
+    return ok({
+      notificationId,
+      type: isGuardian ? "INCIDENT_GUARDIAN" : "INCIDENT_STEP",
+      channel: "EMERGENCY",
+      step: isGuardian ? null : incident.step,
+      incidentId: incident.id,
+      reportId: null,
+      visitLogId: null,
+      recipientId: incident.recipientId,
+      title,
+      body,
+      createdAt: incident.detectedAt,
+    });
+  }
+
   /** 보호자 홈 목록. 공유 알림이 켜진 진행 중 사건이 있으면 그 어르신이 "확인 필요"가 됩니다(없는 필드는 서버처럼 싣지 않음). */
   function guardianRecipients(): GuardianRecipientListItem[] {
     const open = [...incidentMap.values()].find((i) => i.isAssigned && i.guardian.isAlertEnabled && OPEN_STATUSES.has(i.status));
@@ -1096,7 +1409,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         return ok(guardianRecipients());
       }
       if (url.searchParams.get("view") !== "dashboard") return fail("AUTH_ROLE_FORBIDDEN");
-      return ok(mockDashboard(now()));
+      const view = dashboardView();
+      return json(200, { data: view.items, meta: { nextCursor: null, summary: view.summary, traceId: traceId() } });
     },
   };
 
@@ -1168,8 +1482,18 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && clipPath) return incidentClips(req, decodeURIComponent(clipPath[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
     if (req.method === "POST" && recording) return recordAction(req, decodeURIComponent(recording[1]!));
+    const liveTokenPath = /^\/incidents\/([^/]+)\/live-tokens$/.exec(path);
+    if (req.method === "POST" && liveTokenPath) return liveTokens(req, decodeURIComponent(liveTokenPath[1]!));
+    const liveExtensionPath = /^\/incidents\/([^/]+)\/live-extensions$/.exec(path);
+    if (req.method === "POST" && liveExtensionPath) return extendLive(req, decodeURIComponent(liveExtensionPath[1]!));
     const extension = /^\/incidents\/([^/]+)\/contact-view-extensions$/.exec(path);
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
+    const reopening = /^\/incidents\/([^/]+)\/reopenings$/.exec(path);
+    if (req.method === "POST" && reopening) return reopenIncident(req, decodeURIComponent(reopening[1]!));
+    const closeCheck = /^\/incidents\/([^/]+)\/close-check-replies$/.exec(path);
+    if (req.method === "POST" && closeCheck) return replyCloseCheck(req, decodeURIComponent(closeCheck[1]!));
+    const dispatchCheck = /^\/incidents\/([^/]+)\/dispatch-checks$/.exec(path);
+    if (req.method === "POST" && dispatchCheck) return replyDispatchCheck(req, decodeURIComponent(dispatchCheck[1]!));
     const reportDetail = /^\/reports\/([^/]+)$/.exec(path);
     if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
     const reportRejection = /^\/reports\/([^/]+)\/rejection$/.exec(path);
@@ -1196,6 +1520,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && codePath) return registrationCode(req, null, decodeURIComponent(codePath[1]!));
     const assignmentPath = /^\/recipients\/([^/]+)\/assignments$/.exec(path);
     if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
+    const content = /^\/notifications\/([^/]+)$/.exec(path);
+    if (req.method === "GET" && content) return notificationContent(req, decodeURIComponent(content[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);
     if (req.method === "POST" && event) return notificationEvent(req, decodeURIComponent(event[1]!));
     if (req.method === "POST" && path === "/chat/questions") return chatAnswer(req);
@@ -1220,6 +1546,22 @@ export function createMockServer(options: MockServerOptions): MockServer {
         authListeners.add(listener);
         return () => authListeners.delete(listener);
       },
+      onLiveClosed(listener) {
+        liveClosedListeners.add(listener);
+        return () => liveClosedListeners.delete(listener);
+      },
+    },
+    emitLiveClosed(incidentId, reason) {
+      if (!realtimeConnected) return;
+      for (const listener of [...liveClosedListeners]) listener({ incidentId, reason });
+    },
+    holdLiveTokens() {
+      heldLiveTokens ??= [];
+    },
+    releaseLiveTokens() {
+      const waiting = heldLiveTokens ?? [];
+      heldLiveTokens = null;
+      for (const release of waiting) release();
     },
     documents: documentApi.state,
     visitLogs: visitLogApi.state,
@@ -1244,6 +1586,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     actions,
     actionAttempts,
     calls119,
+    checkReplies,
+    failNextCheckReplies(count) {
+      checkReplyFailures = count;
+    },
     failNextActions(count, options = {}) {
       actionFailures = { count, recorded: options.recorded === true };
     },
@@ -1267,6 +1613,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
       for (const release of waiting) release();
     },
     notificationEvents,
+    notificationContentRequests,
+    failNextNotificationContent: (count) => {
+      notificationContentFailures = count;
+    },
     failNextNotificationEvents(count) {
       notificationEventFailures = count;
     },

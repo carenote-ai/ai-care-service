@@ -328,6 +328,42 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.body.data).toMatchObject({ isNoResponse: false, emergencyCall: null, isClosed: false, isFalseAlarm: false });
     });
 
+    it("섀도 판정 행이 있어도 담당자·보호자·관리자의 어떤 응답에도 판정 값이 없고, 있는 사건과 없는 사건의 응답이 같다 (#203)", async () => {
+      const withRow = await withGuardian();
+      const without = await withGuardian();
+      await db.insert(schema.shadowPredictions).values({
+        incidentId: withRow.incident.id,
+        modelName: "fall-filter-xyz",
+        modelVersion: "v-xyz",
+        fallProb: 0.8731,
+        predictedFall: true,
+        predictedAt: new Date(),
+      });
+      await db.insert(incidentClips).values({ incidentId: withRow.incident.id, deviceId: withRow.camera.id, fps: 15, startAt: new Date(), frames: [], schemaVersion: 2 });
+      const admin = await makeUser("ADMIN");
+      const leaks = ["fall_prob", "fallProb", "predicted_fall", "predictedFall", "shadow", "fall-filter-xyz", "v-xyz", "0.8731"];
+      const calls: [string, User][] = [
+        [`/incidents/${withRow.incident.id}`, withRow.guardian],
+        [`/incidents/${withRow.incident.id}`, withRow.primary],
+        [`/incidents/${withRow.incident.id}`, withRow.social],
+        [`/incidents/${withRow.incident.id}/clips`, withRow.primary],
+        [`/incidents?recipientId=${withRow.recipient.id}&limit=100`, withRow.primary],
+        [`/incidents?limit=100`, withRow.guardian],
+        [`/incidents?limit=100`, admin],
+      ];
+      for (const [url, user] of calls) {
+        const res = await req("GET", url, asToken(user));
+        for (const leak of leaks) expect(res.raw, `${url} ${user.role} ${leak}`).not.toContain(leak);
+      }
+      // 판정 행이 있는 사건과 없는 사건의 상세 모양과 알림·체인 값이 같습니다(식별자·시각·이름 같은 사건마다 다른 값만 뺌).
+      const shape = (v: unknown): unknown => (Array.isArray(v) ? v.map(shape) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)])) : typeof v);
+      const a = await detail(withRow.incident.id, withRow.primary);
+      const b = await detail(without.incident.id, without.primary);
+      expect(a.status).toBe(200);
+      expect(shape(a.body.data)).toEqual(shape(b.body.data));
+      expect(a.body.data).toMatchObject({ status: b.body.data.status });
+    });
+
     it("담당자가 알림을 열면 확인한 것으로, 조치하면 조치 결과와 종료로 보인다", async () => {
       const w = await withGuardian();
       const notification = await makeNotification(w.incident.id, w.primary.id);
@@ -386,7 +422,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.status, res.raw).toBe(200);
       expect(IncidentDetail.safeParse(res.body.data).success).toBe(true);
       expect(res.body.data.recipient).toMatchObject({ id: s.recipient.id, name: "가상대상자", age: expect.any(Number), addressDetail: ADDRESS_PLAIN, phone: PHONE_PLAIN, addressError: false });
-      expect(res.body.data.myPermissions).toEqual({ canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+      expect(res.body.data.myPermissions).toEqual({ canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null });
       expect(res.body.data.cameras).toEqual([{ deviceId: s.camera.id, label: "거실", location: "LIVING_ROOM", isTracking: true }]);
       expect(res.body.data.assignees.map((a: { order: number }) => a.order)).toEqual([1, 2]);
       expect(res.body.data.detection).toMatchObject({ score: 82, verification: "OK", features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78 } });
@@ -534,7 +570,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       for (const user of [s.primary, s.secondary, s.social]) {
         const res = await detail(incident.id, user);
         expect(res.status).toBe(200);
-        expect(res.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+        expect(res.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null });
         expect(hasAddress(res.body)).toBeFalsy();
         expect(res.raw).not.toContain(ADDRESS_PLAIN);
         expect(res.raw).not.toContain(PHONE_PLAIN);
@@ -571,7 +607,9 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       await closeBy(incident.id, s.primary.id, "FALSE_ALARM", 1);
       const acted = await actedAtOf(incident.id);
       const mine = await detail(incident.id, s.primary);
-      expect(mine.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+      // 오탐을 누른 본인은 119 신고 대신 "오탐 취소"(F-INC-09, #179)의 마지막 시각만 받습니다.
+      const reopenUntil = new Date(acted.getTime() + REOPEN * 60_000).toISOString();
+      expect(mine.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil });
       expect(hasAddress(mine.body)).toBeFalsy();
       const other = await detail(incident.id, s.secondary);
       expect(other.body.data.myPermissions).toMatchObject({ view: "RECORD", canAct: true, contactViewUntil: null });
@@ -585,7 +623,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       const incident = await makeIncident(s.recipient.id, s.camera.id);
       await closeBy(incident.id, s.primary.id, "FALSE_ALARM", REOPEN + 1);
       const other = await detail(incident.id, s.secondary);
-      expect(other.body.data.myPermissions).toMatchObject({ canAct: false, call119Until: null });
+      expect(other.body.data.myPermissions).toMatchObject({ canAct: false, call119Until: null, reopenUntil: null });
     });
   });
 
@@ -849,7 +887,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
     const FORBIDDEN = [HEALTH_PLAIN, "healthNotes", "health_notes", LIVING_PLAIN, "emergencyContacts", "가상보호자", "010-7777-6666", "birthDate", "1945-03-02", "phoneEnc", "addressDetailEnc"];
     const DETAIL_KEYS = [
       "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "falseAlarmReason", "guardian", "id",
-      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
+      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "reopenedFromId", "report", "resumedAt", "status", "type",
     ].sort();
     const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
 

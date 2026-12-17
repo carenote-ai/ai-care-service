@@ -1,7 +1,7 @@
 // 서버가 `view=dashboard`를 아직 몰라 기본 대상자 목록을 줘도 홈이 깨지지 않게, 형식이 맞지 않으면 오류로 던집니다(실제 서버 점검, #274).
 import { describe, expect, it } from "vitest";
-import { createHttp, NetworkError } from "./client.js";
-import { listAllDashboardRecipients, listDashboardRecipients, listGuardianRecipients } from "./recipients.js";
+import { createHttp, NetworkError, type Http } from "./client.js";
+import { getDashboard, listAllDashboardRecipients, listDashboardRecipients, listGuardianRecipients, listOfflineCache } from "./recipients.js";
 
 function httpReturning(data: unknown) {
   const fetchImpl = (async () => new Response(JSON.stringify({ data, meta: { nextCursor: null, traceId: "t" } }), { status: 200 })) as typeof fetch;
@@ -84,5 +84,52 @@ describe("listAllDashboardRecipients", () => {
 
   it("대시보드 모양이 아니면 NetworkError로 던진다", async () => {
     await expect(listAllDashboardRecipients(httpReturning([{ id: dashboardItem.id }]))).rejects.toBeInstanceOf(NetworkError);
+  });
+});
+
+describe("getDashboard (SW-010, 이슈 161)", () => {
+  const summary = { activeIncidents: 1, lyingChecks: 0, pendingReports: 4, offlineDevices: 2 };
+  const make = (n: number) => ({ ...dashboardItem, id: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name: `가상대상자${n}` });
+
+  it("대상자를 커서 끝까지 받고, 상단 요약은 첫 쪽의 meta.summary를 쓴다", async () => {
+    const all = Array.from({ length: 130 }, (_, i) => make(i + 1));
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://x");
+      const from = Number(url.searchParams.get("cursor") ?? 0);
+      const nextCursor = from + 100 < all.length ? String(from + 100) : null;
+      // 둘째 쪽의 요약은 다르게 줘서 첫 쪽 값을 쓰는지 봅니다.
+      const pageSummary = from === 0 ? summary : { ...summary, pendingReports: 99 };
+      return new Response(JSON.stringify({ data: all.slice(from, from + 100), meta: { nextCursor, summary: pageSummary, traceId: "t" } }), { status: 200 });
+    }) as typeof fetch;
+    const view = await getDashboard(createHttp({ baseUrl: "/api/v1", fetch: fetchImpl, appVersion: "0.0.0" }));
+    expect(view.items).toHaveLength(130);
+    expect(view.summary).toEqual(summary);
+  });
+
+  it("meta.summary가 없거나 형식이 다르면 NetworkError로 던진다", async () => {
+    await expect(getDashboard(httpReturning([dashboardItem]))).rejects.toBeInstanceOf(NetworkError);
+  });
+});
+
+describe("listOfflineCache", () => {
+  const item = { id: "11111111-1111-4111-8111-111111111111", recipientCode: "RC-0001", name: "김순자", phone: null };
+  const page = (data: unknown, nextCursor: string | null) => ({ data, meta: { nextCursor } });
+
+  it("커서를 끝까지 읽어 한 목록으로 돌려준다", async () => {
+    const paths: string[] = [];
+    const item2 = { ...item, id: "22222222-2222-4222-8222-222222222222", recipientCode: "RC-0002" };
+    const http = {
+      requestPage: async (_method: string, path: string) => {
+        paths.push(path);
+        return path.includes("cursor=c1") ? page([item2], null) : page([item], "c1");
+      },
+    } as unknown as Http;
+    expect(await listOfflineCache(http)).toEqual([item, item2]);
+    expect(paths[0]).toContain("view=offline-cache");
+  });
+
+  it("허용 목록 밖의 칸(주소)이 있는 응답은 저장하지 않고 던진다", async () => {
+    const http = { requestPage: async () => page([{ ...item, address: "서울" }], null) } as unknown as Http;
+    await expect(listOfflineCache(http)).rejects.toThrow("서버 응답 형식");
   });
 });

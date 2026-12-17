@@ -1,4 +1,4 @@
-import { ReportBulkApprovalRequest, ReportEditRequest, ReportListQuery, ReportRejectionRequest, ReportPreviewQuery, Uuid } from "@ai-care/contracts";
+import { ReportBulkApprovalRequest, ReportEditRequest, ReportListQuery, ReportRejectionRequest, ReportPreviewQuery, SensitiveViewRequest, Uuid } from "@ai-care/contracts";
 import { ok } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -20,6 +20,7 @@ export type ReportRoutesDeps = ReportsDeps & {
 
 const params = z.object({ reportId: Uuid });
 const SOCIAL_WORKER = ["SOCIAL_WORKER"] as const;
+const ADMIN = ["ADMIN"] as const;
 const LIST_ROLES = ["SOCIAL_WORKER", "ADMIN", "CARE_WORKER", "GUARDIAN"] as const;
 const SUPPLEMENT_ROLES = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 const DETAIL_ROLES = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN", "GUARDIAN"] as const;
@@ -64,6 +65,24 @@ export function reportRoutes(deps: ReportRoutesDeps) {
         const actor = requireAuthUser(request);
         const target = actor.role === "GUARDIAN" ? guardianService : service;
         return ok(request.traceId, await target.detail(actor, request.params.reportId, request.traceId));
+      },
+    );
+
+    app.post(
+      "/reports/:reportId/sensitive-views",
+      {
+        schema: {
+          tags: ["reports"],
+          summary:
+            "민감 항목 펼치기(관리자만, #154). 본문 reason 필수(빈 값·공백뿐 400). 감사 로그(사유 포함)와 같은 트랜잭션이고 남기지 못하면 가리지 않은 값을 주지 않음. 열람 범위는 보안 확인 전",
+          params,
+          body: SensitiveViewRequest,
+        },
+        preHandler: guard({ roles: ADMIN }),
+      },
+      async (request, reply) => {
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, await service.sensitiveView(requireAuthUser(request), request.params.reportId, request.body.reason, request.traceId));
       },
     );
 

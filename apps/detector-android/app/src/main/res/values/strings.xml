@@ -74,6 +74,8 @@
     <string name="menu_skeleton_on">스켈레톤 보기 켜기</string>
     <string name="menu_skeleton_off">스켈레톤 보기 끄기</string>
     <string name="menu_device_status">기기 상태</string>
+    <string name="menu_demo_mode">데모 모드</string>
+    <string name="dt040_demo_mode">시연 모드</string>
 
     <!-- DT-050 기기 상태 (#118) -->
     <string name="dt050_title">기기 상태</string>

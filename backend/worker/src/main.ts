@@ -11,20 +11,19 @@ import {
 } from "@ai-care/shared";
 import {
   createCallCapGate,
-  createCallRetryHandlers,
-  createEscalationPhaseRegistry,
+  createCloseCheckWatch,
+  createEmergencyCallAdapters,
+  createEmergencyPhaseRegistry,
   createEscalationTimerGuard,
   createEscalationTimerHandler,
+  createIncidentModeStarter,
   createIncidentClosedHandler,
-  createRecheckHandlers,
   createRecheckRequester,
+  createRecoveryWatch,
   createRecordingDevicePush,
-  createStepTimeoutHandlers,
   createTimerScheduleFailureHook,
-  createUnobservedHandlers,
   startEscalationSweep,
   startUnobservedDetector,
-  withResumeRules,
 } from "@ai-care/shared/escalation";
 import { startOfflineDetector } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
@@ -40,10 +39,21 @@ import {
   createRecordingDispatcher,
 } from "@ai-care/shared/notification";
 import { createChainStepGuard, createHandlerRegistry, startOutboxRuntime, startQueueConsumer, type QueueConsumer } from "@ai-care/shared/queue";
-import { createDbModeConditions, createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
+import {
+  createCloseLiveView,
+  createDbModeConditions,
+  createIncidentUpdatedNotifier,
+  createIoRedis,
+  createLinkExpireHandler,
+  createLiveKitRoomService,
+  createLiveRoomCloseHandler,
+  createMemoryRedisHub,
+  liveKitConfigFromEnv,
+  stopIncidentModeIfDone,
+} from "@ai-care/shared/realtime";
 import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
 import { createPdfRenderer, createReportMailSender } from "./report-delivery-adapters.js";
-import { createLlmForWorker, startReportConsumerFromEnv, startScheduledJobs } from "./report-queue.js";
+import { createIndexDepsForWorker, createLlmForWorker, startReportConsumerFromEnv, startScheduledJobs } from "./report-queue.js";
 import { resolveWorkerPlan } from "./worker-queues.js";
 
 const env = readEnv();
@@ -105,7 +115,7 @@ if (plan.report !== "off") {
       policy: reportAlertPolicy,
     })),
   };
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, delivery, push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());
@@ -191,66 +201,58 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
   const gate = createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated });
   const emergencyCall = createEmergencyCallFromEnv({ service: "worker", config, logger, db: queue.db, sendOpsAlert, notifyIncidentUpdated, gate });
   emergencyEscalation.set(emergencyCall);
-  // 접수만 다시 시도(#107 `CALL_RETRY`, #292). 119 접수 함수가 켜져 있지 않으면 마감 시각을 남겨 두고 아무것도 하지 않습니다.
-  const retryAcceptance = async (incidentId: string): Promise<void> => {
-    if (!emergencyCall) {
-      logger.error("119 접수 재시도 대상이 있지만 119 접수 함수가 켜져 있지 않음", { incidentId });
-      return;
-    }
-    await emergencyCall.retryAcceptance(queue.outbox, { incidentId });
-  };
-  // "상태를 볼 수 없음" 마감의 119(#129, 사유 `UNOBSERVED`). 재확인 없이 접수 공통 함수로 넘깁니다(하루·시스템 상한은 게이트가 셈).
-  const reportUnobserved = async (incident: { id: string }): Promise<void> => {
-    if (!emergencyCall) {
-      logger.error("상태를 볼 수 없음 마감이지만 119 접수 함수가 켜져 있지 않아 마감 시각과 주기 점검에 맡김", { incidentId: incident.id });
-      return;
-    }
-    // 커밋한 뒤 좌표가 다시 들어와 풀렸으면 접수하지 않습니다(다음 동작이 아직 `UNOBSERVED`일 때만).
-    await emergencyCall.report(queue.outbox, { incidentId: incident.id, trigger: "UNOBSERVED", expectedPhase: "UNOBSERVED" });
-  };
+  // 접수만 다시 시도(#107 `CALL_RETRY`, #292)와 "상태를 볼 수 없음" 마감의 119(#129). DLQ 처리기와 같은 함수입니다.
+  const { retryAcceptance, reportUnobserved, reportDispatch119, reportHelp119 } = createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger });
 
   // 재확인 요청(#105): 감지 기기에 `RECHECK_REQUEST`(서버 사이 전달 채널 → 기기가 붙은 API 서버), 끊긴 기기에는 FCM `CHECK_STATE`.
   // 감지 폰 `CHECK_STATE`(#98). FCM이 꺼져 있으면 기록만 남깁니다.
   const devicePush = fcmClient ? createFcmDevicePush({ client: fcmClient, fcmTimeoutSec: config.alert.fcm_timeout_sec }) : createRecordingDevicePush(logger);
   const recheckRequester = createRecheckRequester({ db: queue.db, redis, push: devicePush, config, logger });
 
-  // 단계별 처리기 등록표(#103). 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다:
-  // `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
-  // 늦어진 사건 규칙(#107 `withResumeRules`: 10분 넘게 늦으면 멈춘 단계를 다시, 24시간 넘은 사건은 잇지 않음)을 모든 처리기에 씌웁니다.
-  const phaseRegistry = withResumeRules(
-    createEscalationPhaseRegistry(
-      createStepTimeoutHandlers({ alert: config.alert, logger, requester: recheckRequester }),
-      // `RECHECK`·`CALL_HOLD`·`CAP_DEFERRED`(#105). 위험 지속이면 커밋한 뒤 119 접수 공통 함수(사유 `NO_RESPONSE`)를 부릅니다.
-      // 119 보류 중 담당자 전원에게 알림이 닿지 않아 조건 미달이어도 넘기는 사건(부록 B 307번, #556)과
-      // 보류를 거치지 않은 사건에서 앞선 "[위험 지속]" 알림이 모두 실패한 사건(부록 B 316번, #594)은 사유 `PUSH_FAILED`입니다.
-      createRecheckHandlers({
-        config,
-        logger,
-        requester: recheckRequester,
-        sendOpsAlert,
-        escalateTo119: async (incident, trigger) => {
-          if (trigger === "NO_RESPONSE") {
-            await emergencyEscalation.escalateTo119(queue.outbox, incident);
-            return;
-          }
-          if (!emergencyCall) {
-            logger.error("알림이 닿지 않아 조건 미달이어도 119에 넘길 사건이지만 119 접수 함수가 켜져 있지 않아 마감 시각과 주기 점검에 맡김", { incidentId: incident.id });
-            return;
-          }
-          await emergencyCall.report(queue.outbox, { incidentId: incident.id, trigger });
-        },
-      }),
-      // `CALL_RETRY`(#107): 119로 넘어갔지만 접수 결과가 없는 사건은 접수만 다시 시도합니다.
-      createCallRetryHandlers({ alert: config.alert, retryAcceptance }),
-      // `UNOBSERVED`(#129): 마감까지 조치·풀림이 없으면 재확인 없이 119(사유 `UNOBSERVED`).
-      createUnobservedHandlers({ alert: config.alert, logger, reportUnobserved }),
-    ),
-    { alert: config.alert, logger, sendOpsAlert },
-  );
+  // 사건 모드 유지 조건: 체인 진행과 실시간 열람 시간(#182). API의 상태 확인과 같은 판정입니다.
+  const modeConditions = createDbModeConditions(queue.db);
+
+  // 단계별 처리기 등록표(#103). DLQ 처리기의 주기 점검(#107 할 일 5)과 같은 함수로 만듭니다(늦어진 사건 규칙 `withResumeRules` 포함).
+  // 재확인에서 위험 지속이면 커밋한 뒤 119 접수 공통 함수(사유 `NO_RESPONSE`)를 부릅니다.
+  // 119 보류 중 담당자 전원에게 알림이 닿지 않아 조건 미달이어도 넘기는 사건(부록 B 307번, #556)과
+  // 보류를 거치지 않은 사건에서 앞선 "[위험 지속]" 알림이 모두 실패한 사건(부록 B 316번, #594)은 사유 `PUSH_FAILED`입니다.
+  const phaseRegistry = createEmergencyPhaseRegistry({
+    config,
+    logger,
+    sendOpsAlert,
+    requester: recheckRequester,
+    escalateTo119: async (incident, trigger) => {
+      if (trigger === "NO_RESPONSE") {
+        await emergencyEscalation.escalateTo119(queue.outbox, incident);
+        return;
+      }
+      if (!emergencyCall) {
+        logger.error("알림이 닿지 않아 조건 미달이어도 119에 넘길 사건이지만 119 접수 함수가 켜져 있지 않아 마감 시각과 주기 점검에 맡김", { incidentId: incident.id });
+        return;
+      }
+      await emergencyCall.report(queue.outbox, { incidentId: incident.id, trigger });
+    },
+    retryAcceptance,
+    reportUnobserved,
+    // 단계를 넘기기 전에 회복을 다시 봅니다(#109, F-ESC-05 2번).
+    recoveryWatch: createRecoveryWatch(redis),
+    // 닫은 뒤 확인(#135)의 자세 판정과 출동 확인 끝의 119·사건 모드 다시 켜기.
+    closeCheckWatch: createCloseCheckWatch(redis),
+    reportDispatch119,
+    reportHelp119,
+    startIncidentMode: createIncidentModeStarter({ db: queue.db, redis, logger }),
+    // 확인이 끝나 유지 조건이 사라지면 커밋 뒤 사건 모드를 끕니다(F-INC-07 1번).
+    stopIncidentModeIfDone: (input) => stopIncidentModeIfDone({ db: queue.db, redis, conditions: modeConditions }, input),
+  });
   const chainStepGuard = createChainStepGuard(queue.db);
   const escalationTimerGuard = createEscalationTimerGuard(queue.db);
 
-  // 긴급 큐 처리: `PUSH_SEND`(1차·2차·보호자 알림), `ESCALATION_TIMER`(확인·조치 타이머, #103), `INCIDENT_CLOSED`(종료 후처리, #134). 다른 종류는 그 이슈가 처리기를 이 등록표에 더합니다.
+  // 실시간 열람 닫기(#182). 영상 방 지우기는 LiveKit 설정(`LIVEKIT_URL`·`LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET`)이 있을 때만 합니다.
+  const liveKit = liveKitConfigFromEnv();
+  const liveRooms = liveKit ? createLiveKitRoomService(liveKit) : null;
+
+  // 긴급 큐 처리: `PUSH_SEND`(1차·2차·보호자 알림), `ESCALATION_TIMER`(확인·조치 타이머, #103), `INCIDENT_CLOSED`(종료 후처리, #134),
+  // `LINK_EXPIRE`·`LIVE_ROOM_CLOSE`(열람 만료·영상 방 닫기, #182). 다른 종류는 그 이슈가 처리기를 이 등록표에 더합니다.
   const consumer = startQueueConsumer({
     queue: "EMERGENCY",
     db: queue.db,
@@ -267,8 +269,18 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
       }),
       ESCALATION_TIMER: createEscalationTimerHandler({ db: queue.db, outbox: queue.outbox, registry: phaseRegistry, sendOpsAlert, logger, notifyIncidentUpdated }),
       // 사건 종료 후처리(#134): 영상 중지, 유지 조건이 끝났으면 사건 모드 중지, 종료 알림, 사건 보고서 작업. 유지 판정은 API의 상태 확인과 같은 조건입니다.
-      // 실시간 방 닫기·열람 권한 만료는 #182가 `closeLiveView`로 붙입니다.
-      INCIDENT_CLOSED: createIncidentClosedHandler({ db: queue.db, redis, conditions: createDbModeConditions(), notifyIncidentUpdated, logger }),
+      // 실시간 방 닫기·열람 권한 만료(#182): 남은 열람 시간과 관계없이 즉시 닫고 구독한 화면에 `LIVE_CLOSED`(`INCIDENT_CLOSED`).
+      INCIDENT_CLOSED: createIncidentClosedHandler({
+        db: queue.db,
+        redis,
+        conditions: modeConditions,
+        notifyIncidentUpdated,
+        closeLiveView: createCloseLiveView({ db: queue.db, redis, rooms: liveRooms, logger }),
+        logger,
+      }),
+      // 열람 시간이 끝남(#182). 연장된 방의 지난 메시지는 버립니다. 119로 넘기지 않습니다.
+      LINK_EXPIRE: createLinkExpireHandler({ db: queue.db, redis, conditions: modeConditions, logger }),
+      LIVE_ROOM_CLOSE: createLiveRoomCloseHandler({ db: queue.db, redis, rooms: liveRooms, logger }),
     }),
     // 체인 단계 발송은 보내기 전에 사건이 끝났는지·이전 담당자 앞인지 보고(F-NTF-01 11번, #103 할 일 8),
     // 타이머는 지난 타이머(그 사이 조치 타이머 등록·다음 단계)면 키를 남기지 않고 지웁니다(#103).
@@ -289,7 +301,7 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
   });
 
   // 주기 점검(#107). 켜질 때 바로 한 번, 그 뒤 `alert.sweep_interval_sec`마다 마감 시각이 지난 사건을 같은 등록표로 이어 갑니다.
-  // 접수되지 않은 119 접수 기록(#292)도 사건 상태와 상관없이 접수만 다시 시도합니다. DLQ 처리기의 점검은 #106과 함께 더합니다.
+  // 접수되지 않은 119 접수 기록(#292)도 사건 상태와 상관없이 접수만 다시 시도합니다. DLQ 처리기도 같은 점검을 돌립니다(#107 할 일 5).
   const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
   const sweeper = startEscalationSweep({
     db: queue.db,

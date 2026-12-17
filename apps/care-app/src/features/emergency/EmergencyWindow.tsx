@@ -35,6 +35,8 @@ export interface EmergencyWindowProps {
   cards: readonly EmergencyCard[];
   /** 보호자는 같은 창을 "확인이 필요합니다" 문구로 보고, 카메라 위치와 남은 시간은 보지 않습니다(명세 05장 ST-010). */
   isGuardian: boolean;
+  /** 서버가 준 알림 본문(사건 ID별). 받은 카드에만 있고, 없으면 앱의 기본 글자만 보입니다(`GET /notifications/{id}`, 명세 03 F-ESC-01). */
+  messages?: ReadonlyMap<string, string>;
   onConfirm: (incidentId: string) => void;
   onLater: () => void;
 }
@@ -44,7 +46,7 @@ export interface EmergencyWindowProps {
  * 한 건이면 카드가 화면을 채우고, 여러 건이면 같은 카드를 작게 쌓습니다. 남은 시간은 고리와 글자로 보입니다(`CountRing`).
  * 초점 가두기·Esc·화면 읽기 이름은 `Modal`(#83 `ConfirmDialog`와 같은 부품)이 맡고, Esc는 "나중에"와 같습니다.
  */
-export function EmergencyWindow({ open, cards, isGuardian, onConfirm, onLater }: EmergencyWindowProps) {
+export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, onLater }: EmergencyWindowProps) {
   const now = useNowMs(open);
   const sorted = useMemo(() => sortCards(cards), [cards]);
   const single = sorted.length === 1;
@@ -87,6 +89,7 @@ export function EmergencyWindow({ open, cards, isGuardian, onConfirm, onLater }:
                 : undefined
             : undefined
         }
+        message={messages?.get(card.incidentId)}
         actionLabel="확인하기"
         onAction={() => onConfirm(card.incidentId)}
       />

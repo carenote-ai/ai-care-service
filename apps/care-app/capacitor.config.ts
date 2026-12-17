@@ -108,11 +108,13 @@ export function createCapacitorConfig(env: ShellEnv): CapacitorConfig {
   return {
     appId: APP_ID,
     appName: APP_NAME,
-    // 원격 화면을 쓰는 동안은 쓰이지 않지만 `cap sync`가 이 폴더의 index.html을 요구합니다. 내장 화면(#124 뒤 조건)이 이 묶음을 씁니다.
+    // 화면은 원격 주소에서 받습니다. APK에 넣은 이 묶음에서는 연결 실패 화면(`offline.html`)만 씁니다. `cap sync`가 index.html도 요구합니다.
     webDir: "dist",
     loggingBehavior: isDemo ? "debug" : "none",
     server: {
       url,
+      // 원격 화면을 불러오지 못하면(서버 꺼짐, 5xx) 내장 `CM-090`을 띄웁니다. 이 파일은 `scripts/android.mjs`가 만듭니다(#124).
+      errorPath: "offline.html",
       // `cleartext`는 주지 않습니다. 켜면 CLI가 추적되는 `network_security_config.xml`을 고쳐 평문 허용이 커밋에 섞입니다.
       // 시연용 http는 `android/app/src/debug/`의 설정(debug 빌드에만 합쳐짐)이 열어 주고, release 빌드는 항상 평문을 막습니다.
       // 원격 주소의 도메인 말고 앱 안에서 더 열 도메인. 여기 적힌 도메인도 앱의 네이티브 기능에 닿으므로 비워 두는 것이 기본입니다.
@@ -124,6 +126,17 @@ export function createCapacitorConfig(env: ShellEnv): CapacitorConfig {
       webContentsDebuggingEnabled: isDemo,
     },
   };
+}
+
+/**
+ * 긴급 알림을 눌러 열 내장 화면의 설정(#124). 원격 주소(`server`)를 빼면 APK 안의 웹 묶음이 `https://localhost`에서 열립니다.
+ * 이 화면은 API를 다른 출처(서버 주소)로 부르는데 서버에는 CORS를 열지 않으므로, `fetch`를 네이티브 HTTP로 보내는 `CapacitorHttp`를 켭니다.
+ * 원격 화면에는 켜지 않습니다(같은 출처라 필요 없고, 브라우저의 쿠키·CORS 동작을 바꾸지 않기 위해).
+ */
+export function createEmbeddedConfig(config: CapacitorConfig): CapacitorConfig {
+  const embedded: CapacitorConfig = { ...config, plugins: { ...config.plugins, CapacitorHttp: { enabled: true } } };
+  delete embedded.server;
+  return embedded;
 }
 
 export default createCapacitorConfig(process.env);

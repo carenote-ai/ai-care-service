@@ -1,7 +1,22 @@
 import {
   ActionResponse as ActionResponseSchema,
+  GuardianIncidentDetail as GuardianIncidentDetailSchema,
+  type GuardianIncidentDetail,
   IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
+  IncidentReopeningResponse as IncidentReopeningResponseSchema,
+  LiveExtensionResponse as LiveExtensionResponseSchema,
+  type LiveExtensionResponse,
+  LiveTokenResponse as LiveTokenResponseSchema,
+  type LiveTokenResponse,
+  type IncidentReopeningResponse,
+  CloseCheckReplyResponse as CloseCheckReplyResponseSchema,
+  type CloseCheckReplyRequest,
+  type CloseCheckReplyResponse,
+  DispatchCheckResponse as DispatchCheckResponseSchema,
+  type DispatchCheckRequest,
+  type DispatchCheckResponse,
   type ContactViewExtensionResponse,
+  type NotificationContentResponse,
   type IncidentOutcomeRequest,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
@@ -63,6 +78,14 @@ export function getIncident(http: Http, incidentId: string): Promise<IncidentSum
   return http.request<IncidentSummary>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
 }
 
+/** 같은 경로의 보호자용 대응 현황 요약(`GD-020`). 모양이 contracts와 다르면 잘못된 진행 상황을 보이지 않도록 `NetworkError`로 던집니다. */
+export async function getGuardianIncident(http: Http, incidentId: string): Promise<GuardianIncidentDetail> {
+  const data = await http.request<unknown>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+  const parsed = GuardianIncidentDetailSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
 /** 같은 응답의 담당자용 전체 모양(`ST-020`·`ST-031`). 보호자가 부르면 일부 필드가 빠집니다(명세 06장 3-4). */
 export function getIncidentDetail(http: Http, incidentId: string): Promise<IncidentDetail> {
   return http.request<IncidentDetail>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
@@ -71,6 +94,14 @@ export function getIncidentDetail(http: Http, incidentId: string): Promise<Incid
 /** `GET /incidents/{incidentId}/clips` (직전 10초 좌표, 명세 03 F-INC-02 3번). 보존 기간이 지났으면 `isExpired`입니다. */
 export function getIncidentClips(http: Http, incidentId: string): Promise<IncidentClipsResponse> {
   return http.request<IncidentClipsResponse>("GET", `/incidents/${encodeURIComponent(incidentId)}/clips`);
+}
+
+/**
+ * `GET /notifications/{notificationId}` (알림 1건의 문구, 명세 03 F-ESC-01·F-NTF-02). 받는 사람 본인만 부릅니다.
+ * 이름이 든 문구라 앱은 화면에 보이는 동안만 들고 있고 저장하지 않습니다.
+ */
+export function getNotificationContent(http: Http, notificationId: string): Promise<NotificationContentResponse> {
+  return http.request<NotificationContentResponse>("GET", `/notifications/${encodeURIComponent(notificationId)}`);
 }
 
 /** `POST /notifications/{notificationId}/events` (열람 보고, 명세 06장 3-3). */
@@ -91,6 +122,29 @@ export function extendContactView(http: Http, incidentId: string): Promise<Conta
 }
 
 /**
+ * `POST /incidents/{incidentId}/live-tokens` (실시간 열람 토큰, 명세 03 F-LIVE-01 2번, 06장 3-5). 1·2차 담당자와 공유 알림이 켜진 보호자가 부릅니다.
+ * `expiresAt`은 열람이 끝나는 시각입니다. 끝났거나 조치 뒤면 403 `LIVE_ACCESS_EXPIRED`입니다.
+ * 응답에 토큰이 들어 있어 화면이 떠 있는 동안만 들고 있고 저장하지 않습니다. 모양이 contracts와 다르면 남은 시간을 잘못 보이지 않도록 `NetworkError`로 던집니다.
+ */
+export async function issueLiveTokens(http: Http, incidentId: string): Promise<LiveTokenResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/live-tokens`, { body: {} });
+  const parsed = LiveTokenResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/live-extensions` (실시간 열람 연장, 명세 03 F-LIVE-01 3번). 사건이 진행 중일 때 1·2차 담당자만, 사건당 정해진 횟수까지입니다.
+ * 응답은 누른 시점부터 다시 잡은 `expiresAt`과 연장한 횟수입니다. 더 늘릴 수 없으면 409 `LIVE_EXTEND_NOT_ALLOWED`입니다.
+ */
+export async function extendLive(http: Http, incidentId: string): Promise<LiveExtensionResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/live-extensions`, { body: {} });
+  const parsed = LiveExtensionResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
  * `POST /incidents/{incidentId}/actions` (조치 기록, 명세 06장 3-2). 요청·응답은 contracts의 `ActionRequest`·`ActionResponse`입니다.
  * 같은 `clientRequestId`로 다시 보내면 `action`은 처음 것 그대로이고 `status`는 지금 사건 상태입니다(그 사이 119 신고로 바뀌었을 수 있음).
  * 오류: 409 `INCIDENT_ALREADY_CLOSED`(`details.status`가 현재 상태), 403 `INCIDENT_ACTION_NOT_ALLOWED`·`AUTH_ROLE_FORBIDDEN`, 400 `VALIDATION_FAILED`.
@@ -100,6 +154,44 @@ export function extendContactView(http: Http, incidentId: string): Promise<Conta
 export async function recordAction(http: Http, incidentId: string, body: ActionRequest): Promise<ActionResponse> {
   const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/actions`, { body });
   const parsed = ActionResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/reopenings` (오탐으로 끝낸 사건 다시 열기, 명세 03 F-INC-09). 요청은 본문이 없습니다.
+ * 응답은 새 사건 ID와 원래 사건 ID(contracts `IncidentReopeningResponse`)입니다. 화면은 새 사건으로 옮겨 갑니다.
+ * 오류: 409 `INCIDENT_REOPEN_NOT_ALLOWED`(시간이 지남, 이미 다시 엶, 진행 중인 사건이 있음), 403 `INCIDENT_ACTION_NOT_ALLOWED`·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 새 사건을 믿고 옮겨 가지 않도록 `NetworkError`로 던집니다.
+ */
+export async function reopenIncident(http: Http, incidentId: string): Promise<IncidentReopeningResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/reopenings`, { body: {} });
+  const parsed = IncidentReopeningResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/close-check-replies` (닫은 뒤 확인의 답, 명세 03 F-INC-10, 서버 #135). 요청·응답은 contracts의 `CloseCheckReplyRequest`·`CloseCheckReplyResponse`입니다.
+ * "119 신고"(`CALL_119`)는 조치 기록으로 저장되므로 같은 `clientRequestId`로 다시 보내면 서버가 처음 결과를 돌려줍니다.
+ * 오류: 409 `INCIDENT_CHECK_NOT_PENDING`(닫은 지 `incident.reopen_window_min`이 지남), 403 `INCIDENT_ACTION_NOT_ALLOWED`(확인 요청을 받지 않음)·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 저장 결과를 믿지 않도록 `NetworkError`로 던집니다.
+ */
+export async function replyCloseCheck(http: Http, incidentId: string, body: CloseCheckReplyRequest): Promise<CloseCheckReplyResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/close-check-replies`, { body });
+  const parsed = CloseCheckReplyResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/dispatch-checks` (출동 뒤 도착 확인의 답, 명세 03 F-INC-11, 서버 #135). 요청·응답은 contracts의 `DispatchCheckRequest`·`DispatchCheckResponse`입니다.
+ * 오류: 409 `INCIDENT_CHECK_NOT_PENDING`(기다리는 질문이 없음: 이미 답함, 답 시간이 지나 119 보류로 넘어감), 403 `INCIDENT_ACTION_NOT_ALLOWED`(조치한 본인이 아님)·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 저장 결과를 믿지 않도록 `NetworkError`로 던집니다.
+ */
+export async function replyDispatchCheck(http: Http, incidentId: string, body: DispatchCheckRequest): Promise<DispatchCheckResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/dispatch-checks`, { body });
+  const parsed = DispatchCheckResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }

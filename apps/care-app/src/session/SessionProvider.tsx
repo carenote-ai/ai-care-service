@@ -9,6 +9,9 @@ import type { PushTokenStore } from "../push/pushTokenStore.js";
 import type { RealtimeSource } from "../realtime/index.js";
 import { ROUTES } from "../routes.js";
 import { decideDestination, type BlockReason, type Destination } from "./destination.js";
+import type { OfflineListStore } from "../offline/offlineList.js";
+import type { OfflineViewLogQueue } from "../offline/offlineViewLogs.js";
+import type { VersionGate } from "../version/versionGate.js";
 import type { SessionManager } from "./SessionManager.js";
 
 export interface Services {
@@ -24,6 +27,12 @@ export interface Services {
   permissions: PermissionStore | null;
   /** 이 기기에 등록한 `pushTokenId` */
   pushTokenStore: PushTokenStore;
+  /** 서버 없이 보는 목록(F-OPS-07). 담당자 앱 셸(Android)에만 있고 PC 브라우저는 `null`·없음입니다. */
+  offlineList?: OfflineListStore | null;
+  /** 서버 없이 본 기록(F-OPS-07). 담당자 앱 셸(Android)에만 있습니다. */
+  offlineViewLogs?: OfflineViewLogQueue | null;
+  /** 서버가 앱 버전을 거절했는지(`CM-091`) */
+  versionGate?: VersionGate | null;
 }
 
 const ServicesContext = createContext<Services | null>(null);

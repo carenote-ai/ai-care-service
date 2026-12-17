@@ -7,7 +7,7 @@ import { NOOP_GUARDRAIL, withGuardrail, type LlmGuardrail } from "./guardrail.js
 // 제공자별 분기는 만들지 않습니다. 프롬프트·응답 본문은 로그에 남기지 않습니다(가이드 4).
 
 /** 어떤 일을 시키는지. 가짜 구현이 일에 맞는 답을 고르는 데만 쓰고 서버로는 보내지 않습니다. */
-export type LlmTask = "DOCUMENT_EXTRACT" | "DAILY_REPORT" | "REPORT_REJECTION";
+export type LlmTask = "DOCUMENT_EXTRACT" | "DAILY_REPORT" | "INCIDENT_REPORT" | "REPORT_REJECTION" | "CHAT";
 
 export interface LlmRequest {
   task: LlmTask;

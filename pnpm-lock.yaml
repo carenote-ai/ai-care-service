@@ -280,6 +280,9 @@ importers:
         specifier: ^7.18.7
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
+      '@ai-care/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@capacitor/cli':
         specifier: 9.1.0
         version: 9.1.0
@@ -489,6 +492,28 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+
+  tools/chain-it:
+    dependencies:
+      '@ai-care/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@ai-care/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
   tools/device-simulator:
     dependencies:

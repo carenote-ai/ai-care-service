@@ -13,6 +13,18 @@ beforeAll(async () => {
   shell = await import("./capacitor.config");
 });
 
+describe("내장 화면 설정", () => {
+  it("원격 주소를 빼고 네이티브 HTTP만 켠다(원격 화면에는 켜지 않는다)", () => {
+    const remote = shell.createCapacitorConfig({ CARE_APP_REMOTE_URL: "https://carenote-ai.cloud" });
+    const embedded = shell.createEmbeddedConfig(remote);
+    expect(embedded.server).toBeUndefined();
+    expect(embedded.plugins).toEqual({ CapacitorHttp: { enabled: true } });
+    expect(embedded.appId).toBe(remote.appId);
+    expect(embedded.android).toEqual(remote.android);
+    expect(remote.plugins).toBeUndefined();
+  });
+});
+
 describe("원격 화면 주소", () => {
   it("운영용은 https 도메인을 받고 끝의 슬래시와 대소문자를 정리합니다", () => {
     expect(shell.parseRemoteUrl("https://CareNote-AI.cloud/", "production")).toBe("https://carenote-ai.cloud");
@@ -81,7 +93,7 @@ describe("허용 도메인", () => {
 describe("Capacitor 설정", () => {
   it("운영용: https만 쓰고 웹뷰 디버깅·혼합 콘텐츠를 끕니다", () => {
     const config = shell.createCapacitorConfig({ CARE_APP_BUILD_PROFILE: "production", CARE_APP_REMOTE_URL: "https://carenote-ai.cloud" });
-    expect(config.server).toEqual({ url: "https://carenote-ai.cloud" });
+    expect(config.server).toEqual({ url: "https://carenote-ai.cloud", errorPath: "offline.html" });
     expect(config.server?.allowNavigation).toBeUndefined();
     expect(config.android).toEqual({ allowMixedContent: false, webContentsDebuggingEnabled: false });
     expect(config.loggingBehavior).toBe("none");

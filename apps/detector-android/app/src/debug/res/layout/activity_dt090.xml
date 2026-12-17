@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DT-090 데모 모드(05장, 03 F-DET-08, 이슈 #162). debug 빌드에만 있음(운영 빌드에서 뺌, 보안 SR-21) -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/screen_padding">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt090_title"
+            android:textSize="@dimen/title_text"
+            android:textStyle="bold" />
+
+        <!-- 테스트 표시 안내 (05장 DT-090) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing"
+            android:text="@string/dt090_test_notice"
+            android:textSize="@dimen/body_text"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_demo_file"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing"
+            android:textSize="@dimen/body_text" />
+
+        <Button
+            android:id="@+id/button_demo_pick"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/dt090_pick" />
+
+        <Button
+            android:id="@+id/button_demo_start"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing"
+            android:text="@string/dt090_start" />
+
+        <Button
+            android:id="@+id/button_demo_stop"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/dt090_stop" />
+
+        <ProgressBar
+            android:id="@+id/progress_demo"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing" />
+
+        <TextView
+            android:id="@+id/text_demo_progress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="@dimen/body_text" />
+
+        <TextView
+            android:id="@+id/text_demo_state"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing"
+            android:textSize="@dimen/body_text" />
+
+        <TextView
+            android:id="@+id/text_demo_message"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing"
+            android:textSize="@dimen/body_text"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/button_demo_close"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing"
+            android:text="@string/menu_close" />
+    </LinearLayout>
+</ScrollView>

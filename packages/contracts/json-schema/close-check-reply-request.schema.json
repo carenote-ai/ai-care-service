@@ -1,0 +1,24 @@
+{
+  "$id": "ai-care/contracts/close-check-reply-request.schema.json",
+  "title": "close-check-reply-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "clientRequestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "reply": {
+      "type": "string",
+      "enum": [
+        "CALL_119",
+        "CONFIRM_FALSE"
+      ]
+    }
+  },
+  "required": [
+    "clientRequestId",
+    "reply"
+  ]
+}

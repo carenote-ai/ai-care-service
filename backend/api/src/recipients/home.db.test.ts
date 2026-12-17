@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { DashboardItem, HomeSummary } from "@ai-care/contracts";
+import { DashboardItem, DashboardSummary, HomeSummary } from "@ai-care/contracts";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
@@ -29,7 +29,7 @@ type Role = (typeof users.$inferInsert)["role"];
 interface Body {
   data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- 시험에서 응답의 여러 모양을 읽습니다.
   error?: { code: string; message: string; details: any; traceId: string }; // eslint-disable-line @typescript-eslint/no-explicit-any
-  meta?: { nextCursor?: string | null; traceId: string };
+  meta?: { nextCursor?: string | null; traceId: string; summary?: unknown };
 }
 
 describe.skipIf(!TEST_DB_URL)("시연용 홈: 대상자 대시보드와 홈 요약 (#289)", () => {
@@ -317,6 +317,69 @@ describe.skipIf(!TEST_DB_URL)("시연용 홈: 대상자 대시보드와 홈 요�
       expect(await flag(draft)).toBe(false);
       expect(await flag(yesterday)).toBe(false);
       expect(await flag(cancelled)).toBe(false);
+    });
+
+    it("오늘 확정한 안부확인이 규칙 알림(위기 언급·미수신 2회 이상·음성 이상)이면 주의이고 VISIT_FLAG가 붙는다 (#161)", async () => {
+      const crisis = await careWorkerWith();
+      await addVisitLog(crisis.recipient.id, crisis.worker.id, { emotion: "CRISIS_MENTION" });
+      const missed = await careWorkerWith();
+      await addVisitLog(missed.recipient.id, missed.worker.id, { callResult: "MISSED", missedCallCount: 2 });
+      const voice = await careWorkerWith();
+      await addVisitLog(voice.recipient.id, voice.worker.id, { voiceAbnormality: "SLURRED" });
+      const once = await careWorkerWith();
+      await addVisitLog(once.recipient.id, once.worker.id, { callResult: "MISSED", missedCallCount: 1, emotion: "DEPRESSED_LONELY", voiceAbnormality: "NONE" });
+      const yesterday = await careWorkerWith();
+      await addVisitLog(yesterday.recipient.id, yesterday.worker.id, { emotion: "CRISIS_MENTION", visitDate: await kstDate(1) });
+      const draft = await careWorkerWith();
+      await addVisitLog(draft.recipient.id, draft.worker.id, { emotion: "CRISIS_MENTION", status: "DRAFT" });
+      const itemOf = async (who: { token: string }) => DashboardItem.array().parse((await get("/recipients?view=dashboard", who.token)).body.data)[0]!;
+      for (const who of [crisis, missed, voice]) {
+        expect(await itemOf(who)).toMatchObject({ level: "CAUTION", badges: ["VISIT_FLAG"] });
+      }
+      for (const who of [once, yesterday, draft]) {
+        expect(await itemOf(who)).toMatchObject({ level: "NORMAL", badges: [] });
+      }
+      // 대상자 상세(ST-040)의 색도 카드와 같습니다.
+      expect((await get(`/recipients/${crisis.recipient.id}`, crisis.token)).body.data.level).toBe("CAUTION");
+    });
+
+    it("meta.summary는 쪽과 관계없이 배정된 대상자 전체의 진행 중 사건·누움 확인·검토 대기 보고서·끊긴 기기 수다 (#161)", async () => {
+      const worker = await makeUser("SOCIAL_WORKER");
+      const token = tokenOf(worker.id, "SOCIAL_WORKER");
+      const a = await makeRecipient();
+      const b = await makeRecipient();
+      const c = await makeRecipient();
+      for (const r of [a, b, c]) await assign(r.id, worker.id);
+      await addIncident(a.id);
+      await addIncident(b.id, { type: "HELP_REQUEST", status: "RECOVERY_PENDING", timerPhase: null });
+      await addIncident(c.id, { type: "LYING_LONG" });
+      await addIncident(c.id, { status: "RESOLVED", timerPhase: null });
+      await addDevice(a.id, { lastHeartbeatAt: sql`now() - make_interval(secs => ${offlineSec + 60}::int)` as unknown as Date });
+      await addDevice(b.id, { lastHeartbeatAt: null });
+      await addDevice(c.id);
+      await addDevice(c.id, { status: "REVOKED", lastHeartbeatAt: null });
+      const report = { type: "DAILY" as const, reportDate: await kstDate(), isTest: false };
+      await db.insert(reports).values([
+        { ...report, recipientId: a.id, status: "PENDING_REVIEW" },
+        { ...report, recipientId: b.id, status: "PENDING_REVIEW" },
+        { ...report, recipientId: c.id, status: "REJECTED" },
+      ]);
+      // 남의 대상자와 운영 중이 아닌 대상자는 세지 않습니다.
+      const other = await makeRecipient();
+      await addIncident(other.id);
+      await addDevice(other.id, { lastHeartbeatAt: null });
+      const preparing = await makeRecipient({ status: "PREPARING" });
+      await assign(preparing.id, worker.id);
+      await addIncident(preparing.id);
+
+      const expected = { activeIncidents: 2, lyingChecks: 1, pendingReports: 2, offlineDevices: 2 };
+      const first = await get("/recipients?view=dashboard&limit=1", token);
+      expect(first.status).toBe(200);
+      expect(first.body.data).toHaveLength(1);
+      expect(DashboardSummary.parse(first.body.meta?.summary)).toEqual(expected);
+      expect(first.body.meta?.nextCursor).toEqual(expect.any(String));
+      const second = await get(`/recipients?view=dashboard&limit=1&cursor=${encodeURIComponent(first.body.meta!.nextCursor!)}`, token);
+      expect(DashboardSummary.parse(second.body.meta?.summary)).toEqual(expected);
     });
 
     it("운영 중(ACTIVE)이 아닌 대상자는 기본으로 빠지고 status로 고르면 나온다", async () => {

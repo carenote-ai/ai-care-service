@@ -35,6 +35,12 @@ describe("IncidentCard: 사건 카드", () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
+  it("대응 중 카드는 회색(info) 색 클래스를 쓴다", () => {
+    render(<IncidentCard tone="info" size="compact" title="낙상 의심" badge="대응 중" name="김○○" detectedAt="09:10" actionLabel="확인하기" onAction={() => {}} />);
+    expect(screen.getByRole("article").className).toBe("cn-alertcard compact cn-tone-info");
+    expect(screen.getByText("대응 중")).toBeTruthy();
+  });
+
   it("배지는 글자로 보이고, 색(tone)과 크기(size)는 클래스로만 정해진다", () => {
     render(<IncidentCard tone="success" size="compact" title="낙상 의심" badge="움직임 확인" name="김○○" detectedAt="09:10" actionLabel="확인하기" onAction={() => {}} />);
     expect(screen.getByText("움직임 확인")).toBeTruthy();

@@ -1,0 +1,491 @@
+{
+  "$id": "ai-care/contracts/report-sensitive-view.schema.json",
+  "title": "report-sensitive-view",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "type": {
+          "type": "string",
+          "const": "DAILY"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sections": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "summaryLine": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "AUTO",
+                        "INPUT",
+                        "AI"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "source"
+                  ],
+                  "additionalProperties": {}
+                },
+                "overallStatus": {
+                  "type": "object",
+                  "properties": {
+                    "activity": {
+                      "type": "string"
+                    },
+                    "health": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "GOOD",
+                            "CAUTION",
+                            "ABNORMAL"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "const": "NO_RECORD"
+                        }
+                      ]
+                    },
+                    "meal": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "SKIPPED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "const": "NO_RECORD"
+                        }
+                      ]
+                    },
+                    "mealCount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "medication": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "TAKEN",
+                            "MISSED",
+                            "NOT_APPLICABLE",
+                            "UNKNOWN"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "const": "NO_RECORD"
+                        }
+                      ]
+                    },
+                    "emotion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "STABLE",
+                            "DEPRESSED_LONELY",
+                            "CRISIS_MENTION"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "const": "NO_RECORD"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "activity",
+                    "health",
+                    "meal",
+                    "mealCount",
+                    "medication",
+                    "emotion"
+                  ],
+                  "additionalProperties": {}
+                },
+                "visitLogs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "visitLogId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "serviceName": {
+                        "type": "string"
+                      },
+                      "startTime": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "endTime": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "durationMin": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "workSummary": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "AUTO",
+                              "INPUT",
+                              "AI"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "source"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "visitLogId",
+                      "serviceName",
+                      "startTime",
+                      "endTime",
+                      "durationMin",
+                      "workSummary"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "anomalies": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "INCIDENT_TODAY",
+                          "HEALTH_ABNORMAL",
+                          "MEDICATION_MISSED",
+                          "MEAL_SKIPPED",
+                          "EMOTION_CONCERN",
+                          "CALL_UNANSWERED",
+                          "VOICE_ABNORMAL",
+                          "SPECIAL_NOTE",
+                          "LOW_UPTIME",
+                          "AI_GENERATION_FAILED",
+                          "LYING_DOUBLED"
+                        ]
+                      },
+                      "at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "refType": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "refId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "at",
+                      "refType",
+                      "refId",
+                      "text"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "recommendations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "basis"
+                    ],
+                    "additionalProperties": {}
+                  }
+                }
+              },
+              "required": [
+                "summaryLine",
+                "overallStatus",
+                "visitLogs",
+                "anomalies",
+                "recommendations"
+              ],
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isMasked": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "reportId",
+        "type",
+        "revision",
+        "sections",
+        "isMasked"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "type": {
+          "type": "string",
+          "const": "INCIDENT"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sections": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "summary": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": {}
+                },
+                "accident": {
+                  "type": "object",
+                  "properties": {
+                    "accidentTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "place": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "occurredAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "cause": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "foundAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "foundBy": {
+                      "type": "string"
+                    },
+                    "timeline": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "actions": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "plan": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "AUTO",
+                                "INPUT",
+                                "AI"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "text",
+                            "source"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "hospital": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "guardianContactResult": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "accidentTypes",
+                    "place",
+                    "occurredAt",
+                    "cause",
+                    "foundAt",
+                    "foundBy",
+                    "timeline",
+                    "actions",
+                    "plan",
+                    "hospital",
+                    "guardianContactResult"
+                  ],
+                  "additionalProperties": {}
+                },
+                "evidence": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": {}
+                },
+                "judgement": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": {}
+                },
+                "result": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "summary",
+                "accident",
+                "evidence",
+                "judgement",
+                "result"
+              ],
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isMasked": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "reportId",
+        "type",
+        "revision",
+        "sections",
+        "isMasked"
+      ]
+    }
+  ]
+}

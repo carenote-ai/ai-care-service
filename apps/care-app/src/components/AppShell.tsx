@@ -9,11 +9,13 @@ export type AppShellProps = {
   onBack?: () => void;
   /** 제목 줄 아래 띠(경고 배너 등) */
   banner?: ReactNode;
+  /** 폭 768px 이상에서 틀을 넓게 씁니다. PC 전용 배치 화면(`SW-010` 등, 명세 05장 1)만 켭니다. */
+  wide?: boolean;
   children: ReactNode;
 };
 
 /** 로그인한 사람의 역할에 맞는 메뉴(모바일은 아래 탭, PC는 왼쪽 메뉴)를 붙인 화면 틀. */
-export function AppShell({ title, onBack, banner, children }: AppShellProps) {
+export function AppShell({ title, onBack, banner, wide = false, children }: AppShellProps) {
   const { me } = useSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -29,6 +31,7 @@ export function AppShell({ title, onBack, banner, children }: AppShellProps) {
       title={title}
       onBack={onBack}
       banner={banner}
+      wide={wide}
       nav={items.length > 0 ? <TabBar items={items} current={current} onSelect={(path) => navigate(path)} /> : undefined}
     >
       {children}

@@ -104,4 +104,22 @@ describe("createHttp", () => {
     await expect(createHttp(config((async () => err(403, "AUTH_ROLE_FORBIDDEN")) as unknown as typeof fetch), s).request("GET", "/x")).rejects.toMatchObject({ status: 403 });
     expect(s.lost).not.toHaveBeenCalled();
   });
+
+  it("앱 버전을 거절한 403(CLIENT_VERSION_UNSUPPORTED)은 상세를 알리고 그래도 ApiError로 던진다", async () => {
+    const onVersionUnsupported = vi.fn();
+    const details = { currentVersion: "0.1.0", requiredVersion: "0.2.0", reason: null };
+    const http = createHttp({ ...config((async () => err(403, "CLIENT_VERSION_UNSUPPORTED", details)) as typeof fetch), onVersionUnsupported });
+    await expect(http.request("GET", "/users/me")).rejects.toMatchObject({ code: "CLIENT_VERSION_UNSUPPORTED", status: 403 });
+    expect(onVersionUnsupported).toHaveBeenCalledWith(details);
+  });
+
+  it("상세 모양이 틀리거나 다른 403이면 알리지 않는다", async () => {
+    const onVersionUnsupported = vi.fn();
+    const broken = createHttp({ ...config((async () => err(403, "CLIENT_VERSION_UNSUPPORTED", { x: 1 })) as typeof fetch), onVersionUnsupported });
+    await broken.request("GET", "/x").catch(() => undefined);
+    const other = createHttp({ ...config((async () => err(403, "AUTH_ROLE_FORBIDDEN")) as typeof fetch), onVersionUnsupported });
+    await other.request("GET", "/x").catch(() => undefined);
+    expect(onVersionUnsupported).not.toHaveBeenCalled();
+  });
 });
+

@@ -16,6 +16,8 @@ import {
   type ActionButtonKey,
 } from "../../features/incident/view.js";
 import { OutcomeCard, isClassifiable } from "../../features/incident/OutcomeCard.js";
+import { ReopenedFromNotice } from "../../features/incident/ReopenedFromNotice.js";
+import { OUTCOME_ANCHOR_ID } from "../../features/incident/useCheckReply.js";
 import { ActionButtons } from "./ActionButtons.js";
 
 export interface IncidentResponseProps {
@@ -40,6 +42,10 @@ export interface IncidentResponseProps {
   saveFailure?: { text: string; onRetry: () => void } | null;
   /** 서버의 409·403에 따라 화면을 바꾼 까닭 */
   actionNotice?: { tone: "warning" | "danger"; text: string } | null;
+  /** 실시간 영역(남은 열람 시간·연장, #183). 1·2차가 아닌 배정 담당자(조회만)에게는 보이지 않습니다(명세 05장 ST-020 "조회만"). */
+  live?: ReactNode;
+  /** 도착 확인(F-INC-11, #136)의 버튼과 그 결과 띠. 위쪽에 둡니다. */
+  checkPanel?: ReactNode;
 }
 
 /** 남은 시간 막대의 비율. 서버가 한 단계의 전체 시간을 주지 않아, 이 마감을 처음 본 때의 남은 시간을 100%로 둡니다(막대는 꾸밈). */
@@ -52,7 +58,7 @@ function useCountdownRatio(dueMs: number | null, nowMs: number): number {
 
 /**
  * ST-020 사건 대응 (명세 05장). 위쪽 정보, 남은 시간, 체인 상태 띠, 대상자 요약, 의심 점수, 보호자 상태, 조치 버튼 자리입니다.
- * 버튼 동작(#132), 실시간 영역(#184·#185), "상태를 볼 수 없음"(#129)은 이 화면에 없습니다.
+ * 실시간 영역은 남은 열람 시간과 연장(#183)만 있고, 스켈레톤·영상 보기(#184·#185)는 아직 없습니다.
  */
 export function IncidentResponse(props: IncidentResponseProps) {
   const { detail, nowMs, onBack, otherIncidentCount, onShowOtherIncidents, isStale } = props;
@@ -109,6 +115,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
         </Alert>
       ) : null}
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
+      {props.checkPanel}
+      <ReopenedFromNotice detail={detail} />
 
       {timer ? (
         <>
@@ -189,6 +197,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
         side={props.player}
         secondary={
           <>
+            {panel.viewOnly ? null : props.live}
+
             {detail.guardian.isAlertEnabled ? (
               <Card title="보호자" titleAs="h2">
                 <p>{detail.guardian.readAt ? `보호자 확인함 ${time(detail.guardian.readAt)}` : "보호자 미확인"}</p>
@@ -231,7 +241,12 @@ export function IncidentResponse(props: IncidentResponseProps) {
             <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
 
             {/* 대응 중(조치로 끝난 뒤 열람 시간 안)에는 결과 분류를 여기서도 고릅니다(명세 03 F-INC-04 2번, `ST-031`과 같은 부품). */}
-            {isClassifiable(detail) ? <OutcomeCard detail={detail} /> : null}
+            {/* "도착함"(F-INC-11) 뒤에 이 영역으로 옮겨 갑니다(#136). */}
+            {isClassifiable(detail) ? (
+              <div id={OUTCOME_ANCHOR_ID} tabIndex={-1}>
+                <OutcomeCard detail={detail} />
+              </div>
+            ) : null}
           </>
         }
       />

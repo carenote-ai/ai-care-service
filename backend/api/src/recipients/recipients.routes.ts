@@ -40,12 +40,12 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
       {
         schema: {
           tags: ["recipients"],
-          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체, 보호자는 연결된 운영 중 대상자의 허용 목록(이름·전화·상태·진행 중 사건·최근 보고서 전달 시각·기관). 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자)",
+          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체, 보호자는 연결된 운영 중 대상자의 허용 목록(이름·전화·상태·진행 중 사건·최근 보고서 전달 시각·기관). 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자), view=offline-cache면 1·2차로 배정된 대상자의 번호·이름·전화번호만(담당자 폰 저장용)",
           querystring: RecipientListQuery,
         },
         preHandler: guard({ roles: LIST_ROLES }),
       },
-      async (request) => {
+      async (request, reply) => {
         const { view, ...query } = request.query;
         const actor = requireAuthUser(request);
         if (actor.role === "GUARDIAN") {
@@ -56,9 +56,15 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           const { items, nextCursor } = await guardianList.list(actor, query);
           return okList(request.traceId, items, nextCursor);
         }
-        if (view === "dashboard") {
-          const { items, nextCursor } = await dashboard.list(requireAuthUser(request), query);
+        if (view === "offline-cache") {
+          const { items, nextCursor } = await service.listOfflineCache(actor, query);
+          reply.header("cache-control", "no-store");
           return okList(request.traceId, items, nextCursor);
+        }
+        if (view === "dashboard") {
+          const { items, nextCursor, summary } = await dashboard.list(requireAuthUser(request), query);
+          // 상단 요약은 `meta.summary`로 줍니다(명세 06장 8-4).
+          return ok(request.traceId, items, { nextCursor, summary });
         }
         const { items, nextCursor } = await service.list(requireAuthUser(request), query);
         return okList(request.traceId, items, nextCursor);

@@ -19,8 +19,10 @@
 //   다른 기기의 응답과 로그에는 싣지 않습니다. 이름·주소를 폰에 저장하지 않는 방식은 보안 확인 전입니다(부록 B 79번).
 // - 담당자에게 주는 항목(`DeviceListItem`)에는 대상자 이름이 없습니다. 관리자 전체 목록(`AdminDeviceListItem`)만 대상자 번호와 이름을 더합니다.
 //
-// 넣지 않은 것: "데모 모드 허용" 전환(`PATCH /devices/{deviceId}`의 `isDemoModeAllowed`, #162),
-// 상태·바닥 기준선(`/state`·`/calibration`). 감지 설정(`/config`)은 이 파일 끝에 있습니다(#95).
+// - "데모 모드 허용"(`devices.is_demo_mode_allowed`, 03 F-DET-08, #162): 기기 목록 항목의 `isDemoModeAllowed`와
+//   `PATCH /devices/{deviceId}` 본문의 `isDemoModeAllowed`. 칸 이름은 설정 응답 `device.isDemoModeAllowed`(06장 3-9)와 같습니다.
+//
+// 넣지 않은 것: 상태·바닥 기준선(`/state`·`/calibration`). 감지 설정(`/config`)은 이 파일 끝에 있습니다(#95).
 import { z } from "zod";
 import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
@@ -170,6 +172,11 @@ export const DeviceListItem = z.looseObject({
   /** 폐기 시각. 폐기 전이면 `null` */
   revokedAt: DateTime.nullable(),
   health: DeviceStatusView,
+  /**
+   * "데모 모드 허용"(03 F-DET-08, `AD-050` 전환). 켜진 기기의 사건은 서버가 테스트로 표시합니다(보안 SR-20).
+   * 감지 앱은 켜진 기기에서만 `DT-090`(데모 모드)을 엽니다.
+   */
+  isDemoModeAllowed: z.boolean(),
 });
 export type DeviceListItem = z.infer<typeof DeviceListItem>;
 
@@ -183,15 +190,19 @@ export type AdminDeviceListItem = z.infer<typeof AdminDeviceListItem>;
 // ── 위치 라벨 수정 `PATCH /devices/{deviceId}` (관리자) ──
 
 /**
- * 보낸 필드만 바꿉니다. 한 필드 이상은 있어야 합니다. "데모 모드 허용" 칸은 #162가 더합니다. 응답은 `DeviceListItem`입니다.
+ * 보낸 필드만 바꿉니다. 한 필드 이상은 있어야 합니다. 응답은 `DeviceListItem`입니다.
+ * `isDemoModeAllowed`는 "데모 모드 허용" 켜기·끄기입니다(03 F-DET-08, `AD-050`, #162).
  * "한 필드 이상" 조건은 zod `refine`이라 JSON Schema 파일에는 나오지 않습니다. 서버는 zod로 검사해 빈 본문을 400으로 답합니다.
  */
 export const DeviceUpdateRequest = z
   .object({
     location: CameraLocation.optional(),
     label: DeviceLabel.optional(),
+    isDemoModeAllowed: z.boolean().optional(),
   })
-  .refine((value) => value.location !== undefined || value.label !== undefined, { message: "바꿀 항목이 없습니다." });
+  .refine((value) => value.location !== undefined || value.label !== undefined || value.isDemoModeAllowed !== undefined, {
+    message: "바꿀 항목이 없습니다.",
+  });
 export type DeviceUpdateRequest = z.infer<typeof DeviceUpdateRequest>;
 
 // ── 토큰 폐기 `POST /devices/{deviceId}/revocation` (관리자) ──
@@ -398,6 +409,22 @@ export const DeviceStateResponse = z.looseObject({
   recheckRequestId: Uuid.nullable(),
 });
 export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
+
+// ── 바닥 기준선 저장 `PUT /devices/{deviceId}/calibration` (감지 앱, 기기 토큰) (명세 02 F-DEV-03, 06장 2-3, 이슈 #174) ──
+// 인증은 감지 설정(`/config`)과 같습니다. 값은 화면 높이에 대한 비율(0~1)이고, 범위 밖이면 400 `VALIDATION_FAILED`입니다.
+// 저장한 값은 감지 설정 응답의 `device.floorLineY`로 내려갑니다. 요청 칸 이름은 그 칸과 맞춘 `[제안]`입니다(명세에 칸 이름 없음).
+
+/** `PUT /devices/{deviceId}/calibration` 요청 본문. 지우는 요청(`null`)은 없습니다. */
+export const DeviceCalibrationRequest = z.object({
+  floorLineY: unitRatio,
+});
+export type DeviceCalibrationRequest = z.infer<typeof DeviceCalibrationRequest>;
+
+/** `PUT /devices/{deviceId}/calibration` 응답 `200`의 `data`. 저장한 값을 그대로 돌려줍니다. `meta.serverTime`이 함께 옵니다. */
+export const DeviceCalibrationResponse = z.looseObject({
+  floorLineY: unitRatio,
+});
+export type DeviceCalibrationResponse = z.infer<typeof DeviceCalibrationResponse>;
 
 // ── 섀도 모델 받기 `GET /devices/{deviceId}/shadow-model` (감지 앱, 기기 토큰) (명세 03 F-DET-02, 06장 3-9, 이슈 #651) ──
 // 인증은 감지 설정(`/config`)과 같습니다: 토큰이 없거나 다른 기기·`token_id`가 다르면 401 `AUTH_TOKEN_INVALID`, 폐기면 401 `DEVICE_TOKEN_REVOKED`.

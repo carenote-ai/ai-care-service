@@ -13,6 +13,10 @@ export interface ModeKeepIncident {
   id: string;
   recipientId: string;
   status: string;
+  /** 다음 동작. 닫은 뒤 확인·출동 확인(#135)의 판정에 씁니다. 모르면 생략합니다. */
+  timerPhase?: string | null;
+  /** 119 보류 사유. 출동 확인 끝의 보류(`DISPATCH_NO_REPLY`, #135) 판정에 씁니다. */
+  callHoldReason?: string | null;
 }
 
 export interface ModeKeepConditions {

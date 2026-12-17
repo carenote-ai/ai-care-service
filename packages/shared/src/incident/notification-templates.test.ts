@@ -28,13 +28,14 @@ const full: IncidentNotificationContext = {
 const keys = Object.keys(INCIDENT_NOTIFICATION_TEMPLATES) as IncidentNotificationTemplate[];
 
 describe("알림 고정 템플릿", () => {
-  it("명세 표의 13종과 119 보류·누움 확인·보호자 도움 요청·재확인 위험 지속·사건 종료까지 18가지가 있다", () => {
+  it("명세 표의 13종과 119 보류·누움 확인·보호자 도움 요청·재확인 위험 지속·출동 확인 끝 사람 안 보임·사건 종료까지 19가지가 있다", () => {
     expect(keys.sort()).toEqual(
       [
         "CALL_FAILED",
         "CLOSE_CHECK",
         "DANGER_NOT_ELIGIBLE",
         "DISPATCH_CHECK",
+        "DISPATCH_UNSEEN",
         "ESCALATED_119",
         "GUARDIAN_FALL",
         "GUARDIAN_HELP_REQUEST",

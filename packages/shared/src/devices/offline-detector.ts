@@ -6,6 +6,7 @@ import type { SendOpsAlert } from "../ops-alert/index.js";
 import type { Outbox, OutboxDatabase } from "../queue/index.js";
 import { requestGeneralNotification } from "../queue/general-notification.js";
 import { findAlertAssignees } from "../recipients/alert-assignees.js";
+import { noRecipientPhones, type RecipientPhoneDirectory } from "../recipients/recipient-phones.js";
 
 // 끊김 감지와 단계별 알림 (명세 02 F-DEV-04 3·4번, 이슈 #99 할 일 2·3·7·9·10).
 // 끊김: 마지막 heartbeat가 `device.offline_threshold_sec` 이상 지났거나, 카메라 실패가 실린 heartbeat가 이어지는 기기.
@@ -32,6 +33,11 @@ export interface OfflineCheckDeps {
   config: Pick<DetectionConfig, "device">;
   sendOpsAlert: SendOpsAlert;
   logger: Logger;
+  /**
+   * 대상자 폰(#169). 끊김이 `device.offline_escalate_min`을 넘는 단계에서 그 대상자의 대상자 폰에 카메라 꺼짐 안내(`DEVICE_OFFLINE`, 일반)를 한 번 보냅니다
+   * (02 F-DEV-04, 05장 12, 화면 `RC-010`, G-101, #170). 생략하면 대상자 폰이 없는 것으로 봅니다.
+   */
+  recipientPhones?: RecipientPhoneDirectory;
   /** 켜진 직후 유예(F-OPS-04 3번). 유예 안이면 이번 점검을 건너뜁니다. 보통 `() => isWithinStartupGrace(device.offline_threshold_sec)` */
   isWithinGrace?: () => boolean;
   traceId?: string;
@@ -189,6 +195,12 @@ async function advanceStage(row: DueRow, deps: OfflineCheckDeps, traceId: string
     }
     if (count === 0) {
       deps.logger.warn("끊김 알림을 받을 담당자가 없음", { traceId, deviceId: row.id, stage });
+    }
+    // 대상자 본인에게는 30분 단계에서 한 번만(그 뒤 반복 단계에는 보내지 않음, G-101).
+    if (stage === OFFLINE_NOTICE_STAGES.ESCALATED) {
+      for (const phoneId of await (deps.recipientPhones ?? noRecipientPhones).listActivePhones(ctx.tx, row.recipientId)) {
+        await requestGeneralNotification(ctx, { recipientDeviceId: phoneId, type: "DEVICE_OFFLINE", reference: { kind: "recipient", id: row.recipientId }, traceId });
+      }
     }
     return count;
   });

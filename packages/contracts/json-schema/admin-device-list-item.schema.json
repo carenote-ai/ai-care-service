@@ -171,6 +171,9 @@
       ],
       "additionalProperties": {}
     },
+    "isDemoModeAllowed": {
+      "type": "boolean"
+    },
     "recipientCode": {
       "type": "string"
     },
@@ -187,6 +190,7 @@
     "registeredAt",
     "revokedAt",
     "health",
+    "isDemoModeAllowed",
     "recipientCode",
     "recipientName"
   ],

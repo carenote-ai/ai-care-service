@@ -54,6 +54,7 @@ export const AuditAction = z.enum([
   "RECIPIENT_PHONE_DISCONNECTED",
   "VISIT_LOG_EDITED",
   "VISIT_LOG_CANCELLED",
+  "HELP_REQUEST_LIMITED",
   // 기기
   "DEVICE_REGISTERED",
   "DEVICE_TOKEN_REVOKED",
@@ -114,6 +115,32 @@ export const AdminFallSensitivityChangedDetail = z.strictObject({
   newPreset: FallSensitivityPreset,
 });
 export type AdminFallSensitivityChangedDetail = z.infer<typeof AdminFallSensitivityChangedDetail>;
+
+// ── 관리자 민감 항목 펼치기 (명세 06장 2-5, 부록 B 112번, 이슈 #154. v0.12 `[제안]`) ──
+// `POST /reports/{reportId}/sensitive-views`, `POST /visit-logs/{visitLogId}/sensitive-views`. 관리자 토큰만 부릅니다.
+// 새 동작 코드를 만들지 않고 보고서는 `ADMIN_REPORT_VIEWED`, 안부확인은 `ADMIN_VISIT_LOG_VIEWED`에 `detail.via = "SENSITIVE_VIEW"`로 남깁니다.
+// 관리자의 열람 범위 자체는 보안 확인 전입니다(부록 B 16번).
+
+/** 펼치기 사유의 최대 글자 수. 명세에 값이 없어 반려 사유(`REPORT_REJECTION_REASON_MAX`)와 같게 둡니다. `[제안]` */
+export const SENSITIVE_VIEW_REASON_MAX = 500;
+
+/** 펼치기 요청 본문. 앞뒤 공백을 지운 사유가 비었으면 400 `VALIDATION_FAILED`입니다. */
+export const SensitiveViewRequest = z.strictObject({
+  reason: z.string().trim().min(1).max(SENSITIVE_VIEW_REASON_MAX),
+});
+export type SensitiveViewRequest = z.infer<typeof SensitiveViewRequest>;
+
+/**
+ * 펼치기 감사 로그의 `detail`. 사유 원문과 펼친 항목 이름을 넣고, 펼친 값은 넣지 않습니다.
+ * 안부확인은 대상 종류가 `RECIPIENT`라서 기록 ID를 `visitLogId`에 둡니다.
+ */
+export const AdminSensitiveViewDetail = z.strictObject({
+  via: z.literal("SENSITIVE_VIEW"),
+  reason: z.string().min(1),
+  items: z.array(z.string().min(1)).min(1),
+  visitLogId: Uuid.optional(),
+});
+export type AdminSensitiveViewDetail = z.infer<typeof AdminSensitiveViewDetail>;
 
 // ── 목록 `GET /audit-logs` (F-ADM-03) ──
 

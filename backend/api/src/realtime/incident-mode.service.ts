@@ -127,7 +127,7 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
           break;
         }
       }
-      const inRecheck = candidates.find((i) => i.recheckRequestId !== null && i.recheckResult === null && i.status !== "RESOLVED" && i.status !== "DISMISSED");
+      const inRecheck = candidates.find((i) => i.recheckRequestId !== null && i.recheckResult === null && repo.isRecheckOpenIncident(i));
       return {
         isIncidentMode: keeping !== null,
         incidentId: keeping?.id ?? null,

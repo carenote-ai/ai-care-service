@@ -11,6 +11,7 @@ import { requestGeneralNotification } from "../queue/general-notification.js";
 import type { Outbox, OutboxDatabase } from "../queue/outbox.js";
 import { toAgencyDailyCopy, toAgencyIncidentCopy } from "./delivery-copy.js";
 import { renderAgencyReportHtml } from "./delivery-render.js";
+import { enqueueReportIndex } from "./enqueue.js";
 
 // `REPORT_DELIVER` 처리 (명세 04 F-RPT-08, 이슈 #143). 받는 사람은 DB에 등록된 보호자와 기관 주소에서만 가져오고, 메시지에는 보고서 ID만 있습니다.
 // 첫 처리 때 받는 사람마다 전달 기록(`PENDING`)을 만들어 승인 당시의 받는 사람을 고정하고, `DELIVERED`가 아닌 줄만 보냅니다.
@@ -126,7 +127,7 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
   }
 
   /** 보호자: 앱 일반 푸시로 도착만 알립니다. 알림과 전달 기록이 한 트랜잭션입니다. */
-  async function deliverGuardian(row: DeliveryRow, userId: string, traceId: string): Promise<void> {
+  async function deliverGuardian(row: DeliveryRow, revision: number, userId: string, traceId: string): Promise<void> {
     await deps.outbox.transaction(async (ctx) => {
       const [updated] = await ctx.tx
         .update(reportDeliveries)
@@ -135,6 +136,8 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
         .returning({ id: reportDeliveries.id });
       if (!updated) return;
       await requestGeneralNotification(ctx, { userId, type: "REPORT_DELIVERED", reference: { kind: "report", id: row.reportId }, traceId });
+      // 전달에 성공한 보호자용 전달본만 색인합니다(F-CHAT-01 1번).
+      await enqueueReportIndex(ctx, { reportId: row.reportId, revision, audience: "GUARDIAN", guardianUserId: userId, traceId });
       await audit(ctx.tx, row, "SUCCESS", traceId);
     });
   }
@@ -219,7 +222,7 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
       const failures: { row: DeliveryRow; reason: ReportDeliveryFailureReason }[] = [];
       for (const row of pending) {
         try {
-          if (row.guardianUserId) await deliverGuardian(row, row.guardianUserId, message.traceId);
+          if (row.guardianUserId) await deliverGuardian(row, report.revision, row.guardianUserId, message.traceId);
           else await deliverAgency(report, row, message.traceId);
         } catch (error) {
           const reason = error instanceof DeliveryFailure ? error.reason : "PUSH_REQUEST_FAILED";

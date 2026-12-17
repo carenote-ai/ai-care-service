@@ -1,7 +1,7 @@
 import { schema } from "@ai-care/shared/db";
 import { findAlertAssignees as sharedFindAlertAssignees } from "@ai-care/shared/recipients";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 
 // 감지 이벤트·사건 생성이 읽고 쓰는 쿼리. 상태 변경은 모두 현재 상태를 조건으로 거는 조건부 업데이트입니다.
 
@@ -148,6 +148,35 @@ export async function closeRecoveryPendingAsNewIncident(db: DbExecutor, incident
     .where(and(inArray(incidents.id, incidentIds), eq(incidents.status, "RECOVERY_PENDING")))
     .returning({ id: incidents.id });
   return rows.map((r) => r.id);
+}
+
+/**
+ * 대응 중인 사건(F-DET-04 "대응 중(60분과 연장 시간)"): 119로 넘어가 아직 끝나지 않은 사건, 또는 현장 대응(`VISIT`)·119 신고(`CALL_119`)로 끝난 사건 가운데
+ * 열람 시간(`contact_view_until`, 연장 포함)이 남았거나, 끝난 시각에서 `afterCloseMin`분이 지나지 않은 것. 가장 최근 것 하나.
+ * 사건 접근 판단(`computeAccess`)의 "대응 중"과 같은 기준입니다. 누움 이벤트를 이 사건에 기록만 하게 하려고 씁니다.
+ */
+export async function findRespondingIncident(db: DbExecutor, recipientId: string, now: Date, afterCloseMin: number): Promise<IncidentRow | null> {
+  const since = new Date(now.getTime() - afterCloseMin * 60_000);
+  const [row] = await db
+    .select()
+    .from(incidents)
+    .where(
+      and(
+        eq(incidents.recipientId, recipientId),
+        or(
+          // 119로 넘어가 아직 끝나지 않은 사건도 사람이 가는 중이라 대응 중입니다.
+          eq(incidents.status, "ESCALATED_119"),
+          and(
+            eq(incidents.status, "RESOLVED"),
+            inArray(incidents.closeMethod, ["VISIT", "CALL_119"]),
+            or(gt(incidents.contactViewUntil, now), gte(incidents.closedAt, since)),
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(incidents.closedAt))
+    .limit(1);
+  return row ?? null;
 }
 
 /** 진행 중인 장시간 누움 사건을 낙상 체인(1차부터)으로 바꿉니다(F-INC-01 6번). 바뀐 행이 없으면 false. */

@@ -15,4 +15,6 @@ ext {
     cordovaAndroidVersion = '15.1.0'
     // 푸시 플러그인(@capacitor/push-notifications)과 앱의 CareMessagingService가 같은 버전을 씁니다(이슈 #125).
     firebaseMessagingVersion = '25.0.1'
+    // 기기 암호화 저장소(CareSecureStoragePlugin, 이슈 #124)
+    securityCryptoVersion = '1.1.0'
 }

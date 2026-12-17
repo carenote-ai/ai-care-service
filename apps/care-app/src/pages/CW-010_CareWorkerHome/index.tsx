@@ -1,9 +1,10 @@
-import { Alert, Button, Card, DoneChip, ForbiddenNotice, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
+import { Button, Card, DoneChip, ForbiddenNotice, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
 import { Link, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
 import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
+import { HomeIncidentCards } from "../../features/home/HomeIncidentCards.js";
 import { useHomeSummary, useRecipientDashboard } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
 
@@ -15,20 +16,13 @@ export function CareWorkerHome() {
   const dashboard = useRecipientDashboard();
   const summary = useHomeSummary();
   const items = dashboard.data ?? [];
-  const activeIncidents = items.filter((item) => item.activeIncident !== null);
   const doneCount = items.filter((item) => item.hasVisitLogToday).length;
 
   return (
     <AppShell title="홈">
       <AlertSettingsBanner />
 
-      {activeIncidents.map((item) => (
-        <Alert key={item.activeIncident!.id} tone="danger" title="진행 중 사건">
-          <Link className="underline" to={ROUTES.incident(item.activeIncident!.id)}>
-            {item.name} 님 낙상 의심, 지금 확인
-          </Link>
-        </Alert>
-      ))}
+      <HomeIncidentCards />
 
       {summary.data && (summary.data.supplementRequests > 0 || summary.data.pendingExtractions > 0) ? (
         <section className="grid grid-cols-2 gap-3" aria-label="할 일">

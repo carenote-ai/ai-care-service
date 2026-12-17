@@ -55,7 +55,7 @@ fun readNpy(bytes: ByteArray): PoseArray {
 }
 
 /**
- * 60fps를 [fps]로 줄여 앱의 좌표 묶음으로 바꿉니다. z는 버리고 신뢰도는 visibility입니다.
+ * 60fps를 [fps]로 줄여 앱의 좌표 묶음으로 바꿉니다. 신뢰도는 visibility입니다.
  * 사람 없음 프레임은 앱처럼 빈 관절 목록이고, 0~1을 벗어난 x·y는 앱처럼 판정에 그대로 넣습니다(자르는 것은 서버로 보낼 때뿐).
  */
 fun toPoseFrames(array: PoseArray, fps: Int, width: Int, height: Int): List<PoseFrame> {
@@ -64,7 +64,7 @@ fun toPoseFrames(array: PoseArray, fps: Int, width: Int, height: Int): List<Pose
         val landmarks = if (array.isNobody(i)) {
             emptyList()
         } else {
-            PoseJoint.entries.indices.map { j -> Landmark(array.value(i, j, 0), array.value(i, j, 1), array.value(i, j, 3)) }
+            PoseJoint.entries.indices.map { j -> Landmark(array.value(i, j, 0), array.value(i, j, 1), array.value(i, j, 2), array.value(i, j, 3)) }
         }
         PoseFrame(landmarks, width, height, frameMs(i))
     }

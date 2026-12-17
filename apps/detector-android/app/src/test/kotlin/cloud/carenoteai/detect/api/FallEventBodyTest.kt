@@ -3,6 +3,7 @@ package cloud.carenoteai.detect.api
 import cloud.carenoteai.detect.outbox.CONFIG_VERSION
 import cloud.carenoteai.detect.outbox.EPOCH_OFFSET_MS
 import cloud.carenoteai.detect.outbox.sampleFall
+import cloud.carenoteai.detect.pose.Landmark
 import java.time.Instant
 import java.util.UUID
 import org.json.JSONObject
@@ -29,11 +30,30 @@ class FallEventBodyTest {
         assertEquals(Instant.ofEpochMilli(EPOCH_OFFSET_MS + fall.confirmedAtMs).toString(), payload.getString("confirmedAt"))
         assertEquals(82.0, payload.getDouble("score"), 0.0)
         val clip = payload.getJSONObject("clip")
-        assertEquals(1, clip.getInt("schemaVersion"))
+        assertEquals(2, clip.getInt("schemaVersion"))
         assertEquals("mediapipe-pose-33", clip.getString("landmarkModel"))
         assertEquals(fall.clip.size, clip.getJSONArray("frames").length())
         assertEquals(33, clip.getJSONArray("frames").getJSONObject(0).getJSONArray("lm").length())
         assertTrue(!body.has("isTest"))
+    }
+
+    @Test
+    fun `클립은 형식 버전 2이고 모든 관절이 x·y·z·신뢰도 4개 값이다`() {
+        val joint = Landmark(x = 1.2f, y = -0.1f, z = -1.25f, confidence = 0.9f)
+        val fall = sampleFall().let { it.copy(clip = it.clip.map { frame -> frame.copy(landmarks = List(33) { joint }) }) }
+        val clip = fall.toPayload(EPOCH_OFFSET_MS).getJSONObject("clip")
+
+        assertEquals(2, clip.getInt("schemaVersion"))
+        val frames = clip.getJSONArray("frames")
+        for (i in 0 until frames.length()) {
+            val lm = frames.getJSONObject(i).getJSONArray("lm")
+            assertEquals(33, lm.length())
+            for (j in 0 until lm.length()) {
+                val values = lm.getJSONArray(j)
+                // x·y는 0~1로 자르고, z는 음수도 자르지 않습니다.
+                assertEquals(listOf(1.0, 0.0, -1.25, 0.9), (0 until values.length()).map(values::getDouble))
+            }
+        }
     }
 
     @Test

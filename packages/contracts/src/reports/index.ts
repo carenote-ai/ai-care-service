@@ -297,6 +297,38 @@ export const AdminReportDetail = ReportListItem.extend({
 });
 export type AdminReportDetail = z.infer<typeof AdminReportDetail>;
 
+// ── 관리자 민감 항목 펼치기 `POST /reports/{reportId}/sensitive-views` (F-RPT-04, `AD-063`, 부록 B 112번, 이슈 #154. v0.12 `[제안]`) ──
+// 요청은 `SensitiveViewRequest`(audit-logs)입니다. 관리자 상세(`AdminReportDetail`)가 뺀 항목 가운데 아래 목록의 구성만 그대로 돌려줍니다.
+// 목록 밖(일일 리포트의 머리말·보호자용 문장, 사건 보고서의 기관·인적사항·생활환경·보호자용 문장)은 펼쳐도 나가지 않습니다.
+// 어느 구성이 "건강 상세·감지 근거·메모 원문"인지는 명세가 정하지 않아 이 목록이 `[제안]`이고, 열람 범위는 보안 확인 전입니다(부록 B 16번).
+
+/** 보고서 종류별로 펼치는 본문 구성. 허용 목록입니다. 새 구성은 여기에 적어야 나갑니다. */
+export const REPORT_SENSITIVE_SECTIONS = {
+  DAILY: ["summaryLine", "overallStatus", "visitLogs", "anomalies", "recommendations"],
+  INCIDENT: ["summary", "accident", "evidence", "judgement", "result"],
+} as const satisfies { DAILY: readonly (keyof DailyReportContent)[]; INCIDENT: readonly (keyof IncidentReportContent)[] };
+
+const pickOf = <T extends string>(names: readonly T[]) => Object.fromEntries(names.map((name) => [name, true])) as { [K in T]: true };
+
+/** `POST /reports/{reportId}/sensitive-views` 응답 `200`의 `data`. 본문이 아직 없으면(생성 중) `sections`는 `null`입니다. */
+export const ReportSensitiveView = z.discriminatedUnion("type", [
+  z.object({
+    reportId: Uuid,
+    type: z.literal(ReportType.enum.DAILY),
+    revision: z.number().int().positive(),
+    sections: DailyReportContent.pick(pickOf(REPORT_SENSITIVE_SECTIONS.DAILY)).nullable(),
+    isMasked: z.literal(false),
+  }),
+  z.object({
+    reportId: Uuid,
+    type: z.literal(ReportType.enum.INCIDENT),
+    revision: z.number().int().positive(),
+    sections: IncidentReportContent.pick(pickOf(REPORT_SENSITIVE_SECTIONS.INCIDENT)).nullable(),
+    isMasked: z.literal(false),
+  }),
+]);
+export type ReportSensitiveView = z.infer<typeof ReportSensitiveView>;
+
 // ── 보호자 전달본 열람 `GD-030`·`GD-031` (명세 04 F-RPT-09, 이슈 #145) ──
 //
 // 보호자 토큰의 `GET /reports`, `GET /reports/{reportId}`는 아래 형식입니다. 자기에게 전달(`DELIVERED`)된 보호자용 전달본만 나오고,

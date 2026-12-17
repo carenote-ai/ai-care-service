@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentListItem } from "../../api/index.js";
-import { DEFAULT_FILTERS, activeFilterCount, periodFrom, toKstIso, toListQuery } from "./filters.js";
+import { DEFAULT_FILTERS, activeFilterCount, filtersFromSearch, incidentListPath, periodFrom, toKstIso, toListQuery } from "./filters.js";
 import { stepLabel } from "../incident/view.js";
 import { STATUS_LABEL, actionText, dedupeById, emergencyCallBadge, groupByDay, groupIncidents, isResponding, outcomeText, statusText } from "./view.js";
 
@@ -108,6 +108,14 @@ describe("줄의 상태 글자(이슈 392)", () => {
     expect(emergencyCallBadge(row)).toBeNull();
   });
 
+  it("ESCALATED_119 + 접수 기록 없음 + 다음 동작 HELP_GRACE(도움 요청 취소 유예)면 '119 신고 대기'이고 사건 화면과 같다 (이슈 170)", () => {
+    const row = item("h", { type: "HELP_REQUEST", status: "ESCALATED_119", emergencyCall: null, chain: { step: null, timer: "HELP_GRACE", dueAt: new Date(NOW + 5000).toISOString() } });
+    expect(statusText(row)).toBe("119 신고 대기");
+    expect(emergencyCallBadge(row)).toBeNull();
+    const detail = { status: "ESCALATED_119", chain: row.chain, emergencyCall: null } as unknown as Parameters<typeof stepLabel>[0];
+    expect(statusText(row)).toBe(stepLabel(detail));
+  });
+
   it("ESCALATED_119가 아닌 상태는 접수 여부와 상관없이 지금 글자 그대로", () => {
     const statuses = ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING", "RESOLVED", "DISMISSED"] as const;
     for (const status of statuses) {
@@ -164,5 +172,20 @@ describe("groupByDay: 지난 사건을 한국 시간 날짜별로 묶는다", ()
   });
   it("날짜를 읽을 수 없으면 '날짜 없음'에 둔다", () => {
     expect(groupByDay([item("a", "잘못된 값")], NOW).map((g) => g.label)).toEqual(["날짜 없음"]);
+  });
+});
+
+describe("주소의 거르기 (SW-010 요약 줄에서 열 때, 이슈 161)", () => {
+  it("status·type을 읽고 모르는 값은 전체로 둔다", () => {
+    expect(filtersFromSearch(new URLSearchParams("status=ACTIVE&type=LYING_LONG"))).toEqual({ ...DEFAULT_FILTERS, status: "ACTIVE", type: "LYING_LONG" });
+    expect(filtersFromSearch(new URLSearchParams("status=WHATEVER&type=x"))).toEqual(DEFAULT_FILTERS);
+    expect(filtersFromSearch(new URLSearchParams(""))).toEqual(DEFAULT_FILTERS);
+  });
+
+  it("incidentListPath는 filtersFromSearch가 읽는 주소를 만든다", () => {
+    const path = incidentListPath("/incidents", { status: "ACTIVE", type: "LYING_LONG" });
+    expect(path).toBe("/incidents?status=ACTIVE&type=LYING_LONG");
+    expect(filtersFromSearch(new URL(path, "http://x").searchParams)).toMatchObject({ status: "ACTIVE", type: "LYING_LONG" });
+    expect(incidentListPath("/incidents", {})).toBe("/incidents");
   });
 });

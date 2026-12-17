@@ -7,6 +7,7 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   emergencyAuditPolicyFromConfig,
+  isStatisticsScreenEnabled,
   loadAppliedConfigForStartupWithAlert,
   opsAlertPolicyFromConfig,
   type PushSender,
@@ -16,8 +17,9 @@ import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shar
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
-import { createVisitLogChangedHook } from "@ai-care/shared/reports";
-import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
+import { syncMlViewSettings } from "@ai-care/shared/db";
+import { createEmbedderFromEnv, createVisitLogChangedHook } from "@ai-care/shared/reports";
+import { createIoRedis, createMemoryRedisHub, liveKitConfigFromEnv } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
@@ -25,8 +27,13 @@ import { createDeviceEventService, type DeviceEventsDeps } from "./devices/devic
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
+import { createChatLlmFromEnv } from "./chat/llm.js";
+import { createReportSearchWithContext } from "./chat/search.service.js";
+import { createChatConcurrencyGate, createChatRateLimiter } from "./chat/usage-limit.js";
 import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
 import { createRealtime } from "./realtime/index.js";
+import { createLiveService, type LiveService } from "./live/live.service.js";
+import { createLiveTicketStore } from "./live/ws-ticket.js";
 import { createUserTokenVerifier } from "./realtime/user-token.js";
 
 const env = readEnv();
@@ -41,6 +48,8 @@ const config = appliedConfig.config;
 // 관리자가 고른 낙상 감지 민감도(#673)는 DB에 있어 파드마다 요청 때 읽고, 재계산은 지금·직전에 없는 버전을 DB 보관에서 찾습니다.
 const configVersions = await activateDetectionConfig(database.db, appliedConfig);
 logger.info("감지 설정 버전", { configVersion: configVersions.current.configVersion, previousConfigVersion: configVersions.previous?.configVersion ?? null, profile: configVersions.profile });
+// 학습용 뷰(ml_training_incidents)가 쓰는 다시 열기 시간을 설정 파일 값으로 맞춥니다(#201). 뷰는 설정 파일을 읽지 못합니다.
+await syncMlViewSettings(database.db, { reopenWindowMin: config.incident.reopen_window_min });
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
 // 2단계 예약 실패는 119 접수 공통 함수로 넘깁니다(#104). 그 함수는 운영 알림·실시간이 생긴 뒤에 켜므로 자리만 먼저 꽂아 둡니다.
@@ -83,6 +92,14 @@ void probeFieldCipher({ service: "api", fieldCipher, logger, sendOpsAlert });
 const notSentDevicePush: PushSender = { send: async () => ({ ok: false, error: "DEVICE_FCM_NOT_CONNECTED" }) };
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 const verifyDeviceToken = createDeviceTokenVerifier(env.AUTH_JWT_SECRET);
+// 실시간 열람(#182). LiveKit 설정(`LIVEKIT_URL`·`LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET`)이 없으면 영상 없이 스켈레톤 열람만 엽니다.
+const liveKit = liveKitConfigFromEnv();
+if (!liveKit) {
+  logger.warn("LiveKit 설정이 없어 실시간 영상을 끄고 스켈레톤 열람만 엽니다", { key: "LIVEKIT_API_KEY" });
+}
+const liveTickets = createLiveTicketStore(redis);
+// 열람 서비스는 아래(`realtime` 뒤)에서 만듭니다. 실시간 연결은 서비스가 생긴 뒤의 구독부터 받습니다.
+let liveService: LiveService | null = null;
 const realtime = createRealtime({
   db: database.db,
   redis,
@@ -93,7 +110,33 @@ const realtime = createRealtime({
   // 사용자 접근 토큰 검증: 12/10 통합 때 #82의 함수로 바꿉니다.
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
+  // 좌표로 회복을 적용합니다(#109). 119 뒤 회복의 정상 회복 알림은 아래 119 접수 함수를 씁니다(부를 때 만들어져 있음).
+  recovery: {
+    outbox: queue.outbox,
+    notifyRecovered119: async (incidentId) => {
+      if (!emergencyCall) {
+        logger.error("119 뒤 회복이지만 119 접수 함수가 켜져 있지 않아 정상 회복을 알리지 못함", { incidentId });
+        return;
+      }
+      await emergencyCall.notifyRecovered(queue.outbox, { incidentId });
+    },
+  },
   sendOpsAlert,
+  live: {
+    consumeTicket: (ticket) => liveTickets.consume(ticket),
+    isLiveOpen: async (incidentId) => (liveService ? liveService.isLiveOpen(incidentId) : false),
+    onViewEnded: async (input) => liveService?.recordSkeletonViewEnded(input),
+  },
+});
+liveService = createLiveService({
+  db: database.db,
+  outbox: queue.outbox,
+  config,
+  logger,
+  tickets: liveTickets,
+  liveKit,
+  onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
+  incidentUpdated: realtime.hooks.incidentUpdated,
 });
 // 119 접수 공통 함수(#104). 담당자의 `CALL_119`(#108)와 도움 요청(#170)이 같은 함수를 씁니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
 const emergencyCall = createEmergencyCallFromEnv({
@@ -146,6 +189,17 @@ const mockFallEnabled = isMockFallEnabled(env.MOCK_FALL_ENABLED);
 if (mockFallEnabled) {
   logger.warn("관리자 모의 낙상이 켜져 있습니다. 실제 담당자에게 긴급 알림과 모의 119가 나갈 수 있습니다", { key: "MOCK_FALL_ENABLED" });
 }
+// 보고서 질문(#167). API가 LLM을 직접 부르는 예외는 이 챗봇 모듈뿐입니다(F-RPT-02 1번, 부록 B 124번).
+// 검색에는 색인(#165)과 같은 임베딩·가명 키가 필요합니다. 없으면 경로는 열고 `LLM_UNAVAILABLE`로 답합니다.
+const chatEmbedder = createEmbedderFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
+const chatPseudonymKey = process.env.PSEUDONYM_HMAC_KEY?.trim() ?? "";
+const chatLlm = createChatLlmFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
+if (!chatEmbedder || chatPseudonymKey === "") {
+  logger.warn("임베딩이나 가명 키 설정이 없어 보고서 질문이 답하지 못합니다", { key: chatEmbedder ? "PSEUDONYM_HMAC_KEY" : "EMBEDDING_PROVIDER" });
+}
+if (!chatLlm) {
+  logger.warn("LLM 설정이 없어 보고서 질문이 출처 목록만 돌려줍니다", { key: "LLM_PROVIDER" });
+}
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -177,6 +231,10 @@ const app = await buildApp({
           outbox: queue.outbox,
         }
       : undefined,
+  // 서버 없이 본 기록 올리기(#123). 서명 키가 있을 때만 엽니다.
+  offlineViewLogs: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 앱 버전 확인(#123). 접근 토큰이 있는 요청의 `X-App-Version`만 봅니다.
+  clientVersion: env.AUTH_JWT_SECRET ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 보호자 초대 코드·연결(#119). 관리자 확인에 서명 키가 필요합니다. 보호자 가입은 위 `signup`이 함께 엽니다.
   guardians: env.AUTH_JWT_SECRET ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, logger } : undefined,
   // 사건 조회·열람 연장(#130). 대상자 API와 같은 조건(서명 키, `_enc` 암호화 키)에서만 엽니다.
@@ -190,8 +248,11 @@ const app = await buildApp({
           logger,
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
+          isLiveVideoEnabled: liveKit !== null,
         }
       : undefined,
+  // 실시간 열람 토큰·연장과 LiveKit webhook(#182). 사건 조회와 같이 로그인 서명 키가 있을 때 엽니다(webhook은 LiveKit 서명으로만 확인).
+  live: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, service: liveService } : undefined,
   // 조치 기록(#108). 사건 조회와 같은 조건에서 엽니다. `CALL_119`의 모의 119 접수는 위의 119 접수 함수(`emergencyCall`)를 씁니다.
   actions:
     env.AUTH_JWT_SECRET && cipher
@@ -204,7 +265,18 @@ const app = await buildApp({
           emergencyCall,
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
+          // 닫은 뒤 확인·출동 확인(#135): 출동 확인 끝의 119 보류 운영 알림, 닫은 뒤 관찰을 시작할 때 사건 모드 다시 켜기.
+          sendOpsAlert,
+          startIncidentMode: async (input) => {
+            await realtime.modes.startIncidentMode({ ...input, sourceDeviceId: null });
+          },
+          stopIncidentModeIfDone: (input) => realtime.modes.stopIncidentModeIfDone(input),
         }
+      : undefined,
+  // 오탐으로 끝낸 사건 다시 열기(#179). 조치 기록과 같은 조건에서 엽니다. 새 사건의 1차 알림·사건 모드 시작은 감지 이벤트와 같은 실시간 연결점을 씁니다.
+  reopenings:
+    env.AUTH_JWT_SECRET && cipher
+      ? { db: database.db, outbox: queue.outbox, config, jwtSecret: env.AUTH_JWT_SECRET, logger, realtime: realtime.hooks }
       : undefined,
   // 도착·열람 보고와 로그인 전 긴급 띠(#126). `ackToken` 서명과 로그인 확인에 같은 서명 키를 쓰므로 키가 있을 때만 엽니다.
   notifications: env.AUTH_JWT_SECRET
@@ -238,7 +310,24 @@ const app = await buildApp({
   visitLogs: env.AUTH_JWT_SECRET
     ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET, onChanged: createVisitLogChangedHook({ db: database.db, outbox: queue.outbox }) }
     : undefined,
-  realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
+  chat: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        logger,
+        config: config.chat,
+        search:
+          chatEmbedder && chatPseudonymKey !== ""
+            ? createReportSearchWithContext({ db: database.db, embedder: chatEmbedder, pseudonymKey: chatPseudonymKey, config: config.chat })
+            : null,
+        llm: chatLlm,
+        rateLimiter: createChatRateLimiter({ redis, limitPerMin: config.chat.rate_limit_per_min, logger }),
+        gate: createChatConcurrencyGate(config.chat.max_concurrency),
+        isStatisticsScreenEnabled,
+      }
+    : undefined,
+  // 브라우저 화면의 `Origin`은 `WEB_ORIGINS`만 받습니다(F-LIVE-01, 보안 SR-14·15). `Origin`이 없는 네이티브 연결(감지 앱)은 토큰으로만 봅니다.
+  realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes }, allowedOrigins: webOrigins },
   deviceEvents,
   // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
   mockFalls: env.AUTH_JWT_SECRET

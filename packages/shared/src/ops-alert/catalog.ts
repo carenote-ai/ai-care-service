@@ -151,6 +151,17 @@ export const OPS_ALERT_CATALOG = {
     "RECIPIENT",
     "대상자 번호",
   ),
+  // [제안] 대상자 한 명의 도움 요청이 1시간 상한(`help.request_max_per_hour`)을 넘음(F-DET-05, 보안 SR-35, #170). 명세 표에 아직 없는 종류입니다.
+  HELP_REQUEST_LIMITED: subjectOf(
+    {
+      label: "도움 요청 1시간 상한 초과",
+      level: "CHECK",
+      summary: "대상자 한 명의 도움 요청이 1시간 상한을 넘어 새 사건을 만들지 않았습니다. 1차 담당자에게 일반 알림을 보냈습니다.",
+      check: "관리자 웹 대상자 상세의 사건 기록, 대상자 상태를 담당자가 직접 확인했는지",
+    },
+    "RECIPIENT",
+    "대상자 번호",
+  ),
   BACKUP_CODE_LOGIN: subjectOf(
     { label: "백업 코드로 로그인", level: "CHECK", summary: "계정이 2단계 인증 대신 백업 코드로 로그인했습니다.", check: "감사 로그(계정 번호로 검색), 본인이 쓴 것인지" },
     "ACCOUNT",

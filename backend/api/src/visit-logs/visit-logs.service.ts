@@ -1,5 +1,6 @@
 import {
   VISIT_LOG_ADMIN_FIELD_NAMES,
+  VISIT_LOG_SENSITIVE_FIELD_NAMES,
   VISIT_LOG_SCHEMA_VERSION,
   VisitLogInputFieldName,
   applyVisitLogDefaults,
@@ -17,6 +18,7 @@ import {
   type VisitLogProblem,
   type VisitLogSaveResponse,
   type VisitLogSchemaResponse,
+  type VisitLogSensitiveView,
   type VisitLogUpdateRequest,
 } from "@ai-care/contracts";
 import { createAuditLog, decodeCursor, encodeCursor } from "@ai-care/shared";
@@ -25,6 +27,7 @@ import { createAuditStore, schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { onVisitLogChanged, type VisitLogChange, type VisitLogChangedHook } from "@ai-care/shared/reports";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { recordSensitiveView } from "../audit-logs/sensitive-view.js";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import { z } from "zod";
 import * as repo from "./visit-logs.repository.js";
@@ -87,6 +90,12 @@ const ListCursorPayload = z.union([DocumentCursorPayload, CursorPayload]);
 function adminFieldsOf(row: Row): VisitLogAdminDetail["fields"] {
   const all = fieldsOf(row) as Record<string, unknown>;
   return Object.fromEntries(VISIT_LOG_ADMIN_FIELD_NAMES.map((name) => [name, all[name]])) as VisitLogAdminDetail["fields"];
+}
+
+/** 펼치기(#154)로 주는 칸. 허용 목록(`VISIT_LOG_SENSITIVE_FIELD_NAMES`)의 칸만 옮깁니다. */
+function sensitiveFieldsOf(row: Row): VisitLogSensitiveView["fields"] {
+  const all = fieldsOf(row) as Record<string, unknown>;
+  return Object.fromEntries(VISIT_LOG_SENSITIVE_FIELD_NAMES.map((name) => [name, all[name]])) as VisitLogSensitiveView["fields"];
 }
 
 const throwIfProblems = (problems: VisitLogProblem[]): void => {
@@ -350,6 +359,30 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
           discardedVisitLogId: null,
         },
       };
+    },
+
+    /**
+     * `POST /visit-logs/{visitLogId}/sensitive-views` — 관리자만(F-VLOG-08, `AD-063`, 부록 B 112번, 이슈 #154). 사유는 라우터가 검사합니다(빈 값 400).
+     * 읽기·감사 로그(`ADMIN_VISIT_LOG_VIEWED`, `detail.via = "SENSITIVE_VIEW"`, 사유 포함)가 한 트랜잭션이고, 커밋한 뒤에만 메모·체온·혈압을 돌려줍니다.
+     * 열람 범위는 보안 확인 전입니다(부록 B 16번).
+     */
+    async sensitiveView(actor: VisitLogActor, visitLogId: string, reason: string, traceId: string): Promise<VisitLogSensitiveView> {
+      if (actor.role !== "ADMIN") throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      return db.transaction(async (tx) => {
+        const row = await repo.findVisitLog(tx, visitLogId);
+        if (!row) throw notFound();
+        await assertRecipientAccess(tx, actor, row.recipientId);
+        await recordSensitiveView(auditOf(tx), {
+          action: "ADMIN_VISIT_LOG_VIEWED",
+          actorId: actor.userId,
+          targetId: row.recipientId,
+          reason,
+          items: VISIT_LOG_SENSITIVE_FIELD_NAMES,
+          visitLogId: row.id,
+          traceId,
+        });
+        return { visitLogId: row.id, recipientId: row.recipientId, fields: sensitiveFieldsOf(row), isMasked: false as const };
+      });
     },
 
     /**

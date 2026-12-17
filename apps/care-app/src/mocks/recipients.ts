@@ -51,6 +51,7 @@ export function mockRecipientDevices(recipientId: string): DeviceListItem[] {
     registeredAt: "2026-12-01T09:00:00+09:00",
     revokedAt: null,
     health: { ...healthy, ...health },
+    isDemoModeAllowed: false,
   });
   return [
     device(1, "BEDROOM", "안방"),

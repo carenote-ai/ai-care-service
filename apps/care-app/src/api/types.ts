@@ -75,6 +75,7 @@ export type {
   IncidentListItem,
   IncidentListPermissions,
   IncidentMyPermissions,
+  IncidentReopeningResponse,
   IncidentView,
 } from "@ai-care/contracts";
 
