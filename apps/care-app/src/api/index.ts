@@ -22,6 +22,7 @@ import type {
   ReapplicationRequest,
   RecipientActivity,
   RecipientAssignment,
+  RecipientOfflineCacheItem,
   RecipientStaffDetail,
   GuardianIncidentDetail,
   GuardianReportDetail,
@@ -128,6 +129,8 @@ export interface CareApi {
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 서버 없이 보는 목록용 저장 응답(1·2차 배정 대상자의 번호·이름·전화번호, F-OPS-07) */
+  listOfflineCache(): Promise<RecipientOfflineCacheItem[]>;
   /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
   listAllDashboardRecipients(): Promise<DashboardItem[]>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
@@ -235,6 +238,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listOfflineCache: () => recipients.listOfflineCache(authed),
     listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
