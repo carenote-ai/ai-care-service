@@ -18,6 +18,7 @@
     "db:seed-demo": "tsx --env-file=../../infra/local/.env.example src/db/seed-demo.ts",
     "admin:create": "tsx --env-file=../../infra/local/.env.example src/db/create-admin.ts",
     "report:generate": "tsx src/reports/generate-cli.ts",
+    "eval:chat": "tsx --env-file=../../infra/local/.env.example --env-file-if-exists=../../infra/local/.env src/chat/eval/main.ts",
     "audit:import-fallback": "tsx --env-file=../../infra/local/.env.example src/db/import-audit-fallback.ts"
   },
   "dependencies": {
