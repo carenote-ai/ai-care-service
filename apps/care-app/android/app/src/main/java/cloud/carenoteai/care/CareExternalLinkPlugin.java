@@ -3,6 +3,7 @@ package cloud.carenoteai.care;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -15,6 +16,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  */
 @CapacitorPlugin(name = "CareExternalLink")
 public class CareExternalLinkPlugin extends Plugin {
+
+    /** APK를 만들 때 넣은 배포 주소(`build.gradle`의 `app_download_url`, GitHub Variables `APP_DOWNLOAD_URL`). 비어 있으면 `url`은 빈 문자열입니다. */
+    @PluginMethod
+    public void downloadUrl(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("url", getContext().getString(R.string.app_download_url));
+        call.resolve(result);
+    }
 
     @PluginMethod
     public void open(PluginCall call) {

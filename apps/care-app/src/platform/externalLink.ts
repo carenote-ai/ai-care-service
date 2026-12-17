@@ -2,6 +2,7 @@ import { isNativeShell } from "../config/platform.js";
 
 interface CareExternalLinkPlugin {
   open(options: { url: string }): Promise<void>;
+  downloadUrl(): Promise<{ url: string }>;
 }
 
 let loaded: Promise<CareExternalLinkPlugin> | null = null;
@@ -20,5 +21,16 @@ export async function openExternal(url: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** APK에 빌드 때 넣은 배포 주소(`APP_DOWNLOAD_URL`). 껍데기가 아니거나 값이 비었으면 `null`. 원격 화면(서버 FE 묶음)은 이 값을 빌드에 받지 못하므로 껍데기에서 읽습니다. */
+export async function nativeDownloadUrl(): Promise<string | null> {
+  if (!isNativeShell()) return null;
+  try {
+    const { url } = await (await plugin()).downloadUrl();
+    return url ? url : null;
+  } catch {
+    return null;
   }
 }

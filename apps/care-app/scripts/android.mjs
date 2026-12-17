@@ -85,8 +85,6 @@ run("의존 패키지 빌드", "pnpm", ["exec", "turbo", "run", "build", "--filt
 // APK에 넣는 내장 화면(긴급 알림을 누르면 여는 앱, 주소 `https://localhost`)은 API를 원격 도메인의 절대 주소로 불러야 합니다(#124).
 // 원격 화면(같은 도메인)은 상대 주소 `/api/v1`을 쓰므로, 따로 주지 않았을 때만 원격 주소에서 만듭니다.
 process.env.VITE_API_BASE_URL ||= `${config.server.url}/api/v1`;
-// 업데이트 안내(`CM-091`)의 APK 받는 주소. 팀이 정한 배포 경로(`/download/care-app/latest.apk`)를 원격 주소에 붙이고, CI 변수로 따로 주면 그대로 씁니다.
-process.env.VITE_APP_DOWNLOAD_URL ||= `${config.server.url}/download/care-app/latest.apk`;
 run("웹 묶음 만들기", "pnpm", ["exec", "vite", "build"]);
 // 내장 연결 실패 화면(CM-090). 웹 묶음 뒤에 써야 vite가 지우지 않습니다.
 const theme = JSON.parse(readFileSync(join(repoRoot, "packages", "ui", "tokens", "theme.json"), "utf8"));

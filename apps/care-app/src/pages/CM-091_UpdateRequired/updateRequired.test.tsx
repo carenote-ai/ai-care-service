@@ -5,7 +5,8 @@ import { createVersionGate } from "../../version/versionGate.js";
 import { UpdateRequired } from "./index.js";
 
 const open = vi.hoisted(() => ({ fn: vi.fn() }));
-vi.mock("../../platform/externalLink.js", () => ({ openExternal: (url: string) => open.fn(url) }));
+const shell = vi.hoisted(() => ({ url: vi.fn() }));
+vi.mock("../../platform/externalLink.js", () => ({ openExternal: (url: string) => open.fn(url), nativeDownloadUrl: () => shell.url() }));
 
 const block = { currentVersion: "0.1.0", requiredVersion: "0.2.0", securityBlocked: false };
 
@@ -36,8 +37,18 @@ describe("CM-091 업데이트 안내", () => {
     expect(await screen.findByText("브라우저를 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.")).toBeTruthy();
   });
 
-  it("배포 주소가 없으면 버튼 없이 안내만 보인다", () => {
+  it("빌드 값이 없으면 APK에 넣은 배포 주소를 껍데기에서 읽어 버튼을 보인다", async () => {
+    shell.url.mockResolvedValue("https://example.test/shell.apk");
+    open.fn.mockResolvedValue(true);
     render(<UpdateRequired block={block} downloadUrl={null} />);
+    fireEvent.click(await screen.findByRole("button", { name: "업데이트" }));
+    expect(open.fn).toHaveBeenCalledWith("https://example.test/shell.apk");
+  });
+
+  it("배포 주소가 어디에도 없으면 버튼 없이 안내만 보인다", async () => {
+    shell.url.mockResolvedValue(null);
+    render(<UpdateRequired block={block} downloadUrl={null} />);
+    await waitFor(() => expect(shell.url).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "업데이트" })).toBeNull();
     expect(screen.getByText(/업데이트 주소를 찾지 못했습니다/)).toBeTruthy();
   });
