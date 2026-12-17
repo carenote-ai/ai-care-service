@@ -3,7 +3,7 @@
 // - `PING`에는 `PONG`
 // - 끊기면 백오프 + 지터로 다시 연결(서버가 다시 켜질 때 모든 기기가 동시에 붙지 않게 함)
 import { WsMessage } from "@ai-care/contracts";
-import type { IncidentUpdate, RealtimeSource } from "./types.js";
+import type { IncidentUpdate, LiveClosed, RealtimeSource } from "./types.js";
 
 /**
  * 재연결 간격은 명세 01장 "재연결" 줄(1초 → 2초 → 4초 … 최대 60초, ±30%, `[확정]` 규약 7-2)의 값입니다.
@@ -55,6 +55,7 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
   const random = options.random ?? Math.random;
   const listeners = new Set<(update: IncidentUpdate) => void>();
   const authListeners = new Set<() => void>();
+  const liveClosedListeners = new Set<(closed: LiveClosed) => void>();
   let socket: SocketLike | null = null;
   let attempt = 0;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -106,6 +107,8 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
         }
       } else if (message.type === "INCIDENT_UPDATED") {
         for (const listener of [...listeners]) listener(message.payload);
+      } else if (message.type === "LIVE_CLOSED") {
+        for (const listener of [...liveClosedListeners]) listener(message.payload);
       }
     };
     ws.onclose = () => {
@@ -135,6 +138,10 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
     onAuthenticated(listener) {
       authListeners.add(listener);
       return () => authListeners.delete(listener);
+    },
+    onLiveClosed(listener) {
+      liveClosedListeners.add(listener);
+      return () => liveClosedListeners.delete(listener);
     },
     subscribe(listener) {
       listeners.add(listener);

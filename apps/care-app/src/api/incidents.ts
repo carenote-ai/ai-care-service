@@ -4,6 +4,10 @@ import {
   type GuardianIncidentDetail,
   IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
   IncidentReopeningResponse as IncidentReopeningResponseSchema,
+  LiveExtensionResponse as LiveExtensionResponseSchema,
+  type LiveExtensionResponse,
+  LiveTokenResponse as LiveTokenResponseSchema,
+  type LiveTokenResponse,
   type IncidentReopeningResponse,
   type ContactViewExtensionResponse,
   type NotificationContentResponse,
@@ -109,6 +113,29 @@ export function reportNotificationEvent(
  */
 export function extendContactView(http: Http, incidentId: string): Promise<ContactViewExtensionResponse> {
   return http.request<ContactViewExtensionResponse>("POST", `/incidents/${encodeURIComponent(incidentId)}/contact-view-extensions`, { body: {} });
+}
+
+/**
+ * `POST /incidents/{incidentId}/live-tokens` (실시간 열람 토큰, 명세 03 F-LIVE-01 2번, 06장 3-5). 1·2차 담당자와 공유 알림이 켜진 보호자가 부릅니다.
+ * `expiresAt`은 열람이 끝나는 시각입니다. 끝났거나 조치 뒤면 403 `LIVE_ACCESS_EXPIRED`입니다.
+ * 응답에 토큰이 들어 있어 화면이 떠 있는 동안만 들고 있고 저장하지 않습니다. 모양이 contracts와 다르면 남은 시간을 잘못 보이지 않도록 `NetworkError`로 던집니다.
+ */
+export async function issueLiveTokens(http: Http, incidentId: string): Promise<LiveTokenResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/live-tokens`, { body: {} });
+  const parsed = LiveTokenResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/live-extensions` (실시간 열람 연장, 명세 03 F-LIVE-01 3번). 사건이 진행 중일 때 1·2차 담당자만, 사건당 정해진 횟수까지입니다.
+ * 응답은 누른 시점부터 다시 잡은 `expiresAt`과 연장한 횟수입니다. 더 늘릴 수 없으면 409 `LIVE_EXTEND_NOT_ALLOWED`입니다.
+ */
+export async function extendLive(http: Http, incidentId: string): Promise<LiveExtensionResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/live-extensions`, { body: {} });
+  const parsed = LiveExtensionResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
 }
 
 /**

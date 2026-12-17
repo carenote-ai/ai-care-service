@@ -104,6 +104,31 @@ describe("연결과 인증", () => {
   });
 });
 
+describe("LIVE_CLOSED 전달 (이슈 183)", () => {
+  it("형식에 맞는 LIVE_CLOSED만 열람 종료 구독자에게 전하고, 사건 변경 구독자에게는 보내지 않는다", () => {
+    const { source } = setup();
+    const updates = vi.fn();
+    const closed: unknown[] = [];
+    source.subscribe(updates);
+    const off = source.onLiveClosed((p) => closed.push(p));
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "INCIDENT_CLOSED" } });
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "UNKNOWN" } });
+    expect(closed).toEqual([{ incidentId: ID, reason: "INCIDENT_CLOSED" }]);
+    expect(updates).not.toHaveBeenCalled();
+    off();
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "TIME_OVER" } });
+    expect(closed).toHaveLength(1);
+  });
+
+  it("열람 종료 구독만으로는 연결을 열지 않는다", () => {
+    const { source } = setup();
+    source.onLiveClosed(() => {});
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+});
+
 describe("INCIDENT_UPDATED 전달", () => {
   it("형식에 맞는 메시지만 구독자에게 payload로 전한다", () => {
     const { source } = setup();
