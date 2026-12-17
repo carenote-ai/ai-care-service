@@ -2,7 +2,8 @@ import type { DeviceEvent } from "@ai-care/contracts";
 import { API_PREFIX, SIMULATOR_APP_VERSION, STATE_CHECK_TIMEOUT_MS } from "./defaults.js";
 
 // 감지 이벤트를 보내는 HTTP 클라이언트 (`POST /api/v1/devices/{deviceId}/events`, 명세 6장 3-1)와
-// 사건 모드를 유지할지 묻는 조회 (`GET /api/v1/devices/{deviceId}/state`, 명세 6장 2-3).
+// 사건 모드를 유지할지 묻는 조회 (`GET /api/v1/devices/{deviceId}/state`, 명세 6장 2-3),
+// 감지 설정의 설정 버전 조회 (`GET /api/v1/devices/{deviceId}/config`, 명세 6장 3-9, #95).
 // 토큰은 `Authorization` 헤더에만 싣고, 오류 문장·반환값에 넣지 않습니다.
 
 export type FetchLike = (input: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
@@ -28,6 +29,15 @@ export interface DeviceStateResult {
   incidentMode: boolean | null;
   /** 사건 모드를 유지하는 사건. 없거나 실패하면 null */
   incidentId: string | null;
+  errorCode: string | null;
+}
+
+/** `GET /devices/{deviceId}/config`에서 쓰는 값. 시뮬레이터는 설정 버전만 씁니다. */
+export interface DeviceConfigResult {
+  status: number;
+  isOk: boolean;
+  /** 서버의 지금 설정 버전. 실패하면 null */
+  configVersion: string | null;
   errorCode: string | null;
 }
 
@@ -77,6 +87,20 @@ export function parseStateResponse(status: number, text: string): DeviceStateRes
   };
 }
 
+export function parseConfigResponse(status: number, text: string): DeviceConfigResult {
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // JSON이 아닌 응답은 실패로 봅니다.
+  }
+  const data = isRecord(body) ? body.data : null;
+  const error = isRecord(body) ? body.error : null;
+  const configVersion = isRecord(data) && typeof data.configVersion === "string" && data.configVersion.length > 0 ? data.configVersion : null;
+  const isOk = status >= 200 && status < 300 && configVersion !== null;
+  return { status, isOk, configVersion: isOk ? configVersion : null, errorCode: isRecord(error) && typeof error.code === "string" ? error.code : null };
+}
+
 export function createApiClient(options: ApiClientOptions) {
   const base = options.baseUrl.replace(/\/+$/, "");
   return {
@@ -101,6 +125,15 @@ export function createApiClient(options: ApiClientOptions) {
         signal: AbortSignal.timeout(STATE_CHECK_TIMEOUT_MS),
       });
       return parseStateResponse(response.status, await response.text());
+    },
+    /** 감지 설정을 받아 설정 버전을 꺼냅니다. 시간 제한은 상태 조회와 같습니다. */
+    async getDeviceConfig(): Promise<DeviceConfigResult> {
+      const response = await options.fetch(`${base}${API_PREFIX}/devices/${options.deviceId}/config`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${options.token}`, "X-App-Version": options.appVersion ?? SIMULATOR_APP_VERSION },
+        signal: AbortSignal.timeout(STATE_CHECK_TIMEOUT_MS),
+      });
+      return parseConfigResponse(response.status, await response.text());
     },
   };
 }

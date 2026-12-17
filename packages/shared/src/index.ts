@@ -46,3 +46,4 @@ export {
 export { probeFieldCipher, type FieldCipherProbeResult, type ProbeFieldCipherOptions } from "./crypto/field-cipher-probe.js";
 export * from "./audit/index.js";
 export * from "./auth/index.js";
+export { isStatisticsScreenEnabled } from "./features.js";

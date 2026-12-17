@@ -7,6 +7,8 @@
 # 올리기: main 브랜치의 APK 워크플로가 역할 ai-care-github-apk-upload로 아래 두 파일을 올립니다.
 #   care-app/<버전>.apk, care-app/latest.apk  (detect-app/도 같은 방식)
 #   --content-type application/vnd.android.package-archive
+# 섀도 낙상 모델(#634): models/fall-shadow/<sha256>.onnx 에 둡니다. 공개 경로가 아니고, 감지 기기가 API에서 받은
+#   5분짜리 presigned URL로 내려받습니다. 지금은 인프라가 손으로 올립니다.
 
 # 액세스 로그 버킷은 만들지 않습니다(s3.tf와 같은 이유). APK는 공개 파일이라 버전 관리 대신 파일 이름에 버전을 넣습니다.
 # trivy:ignore:AWS-0089
@@ -65,10 +67,11 @@ data "aws_iam_policy_document" "apk_bucket" {
 
   # 읽기는 VPC 안(FE nginx)에서 S3 게이트웨이 엔드포인트를 거친 요청만 허용합니다(기존 버킷과 같은 방식).
   # aws:SourceVpce 조건이 있으면 AWS는 이 정책을 공개 정책으로 보지 않아 퍼블릭 차단과 충돌하지 않습니다.
+  # APK 두 경로만 엽니다. models/ 는 비공개라 API 역할이 서명한 presigned URL로만 받습니다(#634).
   statement {
     sid       = "AllowReadViaVpce"
     actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.apk.arn}/*"]
+    resources = ["${aws_s3_bucket.apk.arn}/care-app/*", "${aws_s3_bucket.apk.arn}/detect-app/*"]
 
     principals {
       type        = "*"

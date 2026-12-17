@@ -1,4 +1,9 @@
-import { PushTokenRegisterResponse as PushTokenRegisterResponseSchema, type PushTokenRegisterRequest, type PushTokenRegisterResponse } from "@ai-care/contracts";
+import {
+  PushTokenRegisterResponse as PushTokenRegisterResponseSchema,
+  type PushTokenRegisterRequest,
+  type PushTokenRegisterResponse,
+  type PushTokenUpdateRequest,
+} from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
 /**
@@ -10,4 +15,9 @@ export async function registerPushToken(http: Http, body: PushTokenRegisterReque
   const parsed = PushTokenRegisterResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
+}
+
+/** `PATCH /push-tokens/{pushTokenId}`: 알림 권한과 "긴급" 채널 상태 보고(F-AUTH-06 5번). */
+export async function updatePushToken(http: Http, pushTokenId: string, body: PushTokenUpdateRequest): Promise<void> {
+  await http.request<unknown>("PATCH", `/push-tokens/${encodeURIComponent(pushTokenId)}`, { body });
 }

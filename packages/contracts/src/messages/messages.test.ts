@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { without } from "../test-helpers.js";
 import { DeviceEvent, DeviceEventType, FallDetectedPayload, ShadowFallRecordPayload } from "./device-events.js";
 import { FcmNotificationData } from "./fcm.js";
-import { LANDMARK_COUNT, POSE_LANDMARKS, SkeletonClip } from "./skeleton.js";
+import { LANDMARK_COUNT, POSE_LANDMARKS, SKELETON_SCHEMA_VERSION, SkeletonClip } from "./skeleton.js";
 import { idempotencyKey, MESSAGE_VERSIONS, MessageType, PushSendMessage, QueueMessage } from "./sqs.js";
 import { WsMessage, WsMessageType } from "./websocket.js";
 
@@ -26,6 +26,44 @@ describe("좌표 형식 (skeleton.ts)", () => {
 
   it("옛 형식(schemaVersion·landmarkModel 없음)도 읽는다", () => {
     expect(SkeletonClip.parse(clip).schemaVersion).toBeUndefined();
+  });
+
+  describe("클립 형식 버전 2 (#817)", () => {
+    const lmWithZ = Array.from({ length: LANDMARK_COUNT }, (_, i) => [0.5, 0.5, i % 2 === 0 ? -1.37 : 1.2, 0.9]);
+    const withLm = (schemaVersion: number | undefined, joints: number[][]) => ({ ...clip, schemaVersion, frames: [{ t: 0, posture: "STANDING", lm: joints }] });
+
+    it("지금 버전은 2이고, 관절 [x, y, z, 신뢰도]를 z가 음수이거나 1보다 커도 값 그대로 읽는다", () => {
+      expect(SKELETON_SCHEMA_VERSION).toBe(2);
+      expect(SkeletonClip.parse(withLm(2, lmWithZ)).frames[0]!.lm).toEqual(lmWithZ);
+    });
+
+    it("버전 1 클립([x, y, 신뢰도])도 계속 읽는다", () => {
+      expect(SkeletonClip.safeParse(withLm(1, lm)).success).toBe(true);
+    });
+
+    it("x·y·신뢰도는 버전 2에서도 0~1 밖이면 거부한다", () => {
+      for (const bad of [[1.2, 0.5, 0, 0.9], [0.5, -0.1, 0, 0.9], [0.5, 0.5, 0, 1.1]]) {
+        expect(SkeletonClip.safeParse(withLm(2, [bad, ...lmWithZ.slice(1)])).success, String(bad)).toBe(false);
+      }
+    });
+
+    it("관절 값의 개수가 버전과 다르거나 한 프레임에 섞이면 거부한다", () => {
+      expect(SkeletonClip.safeParse(withLm(2, lm)).success).toBe(false);
+      expect(SkeletonClip.safeParse(withLm(1, lmWithZ)).success).toBe(false);
+      expect(SkeletonClip.safeParse(withLm(undefined, lmWithZ)).success).toBe(false);
+      expect(SkeletonClip.safeParse(withLm(2, [...lm.slice(0, 1), ...lmWithZ.slice(1)])).success).toBe(false);
+    });
+
+    it("실시간 좌표(SKELETON_FRAME)에는 z를 받지 않는다", () => {
+      const message = (joints: number[][]) => ({
+        type: "SKELETON_FRAME",
+        ts: at,
+        traceId: id(),
+        payload: { incidentId: id(), deviceId: id(), posture: "LYING", lm: joints, recheckRequestId: null, seq: 0 },
+      });
+      expect(WsMessage.safeParse(message(lm)).success).toBe(true);
+      expect(WsMessage.safeParse(message(lmWithZ)).success).toBe(false);
+    });
   });
 });
 

@@ -7,6 +7,8 @@ import {
   ActivationMissing,
   GuardianRecipientListItem,
   RecipientActivationNotReadyDetails,
+  RecipientActivity,
+  RecipientActivityQuery,
   RecipientAdminDetail,
   RecipientAssignment,
   RecipientAssignmentsReplaceRequest,
@@ -15,8 +17,10 @@ import {
   RecipientHasActiveIncidentDetails,
   RecipientListItem,
   RecipientListQuery,
+  RecipientStaffDetail,
   RecipientUpdateRequest,
 } from "./index.js";
+import { CareGroup } from "../enums/index.js";
 
 const at = "2026-12-08T14:32:41+09:00";
 // 시험용 가짜 값. 실제 사람·주소·전화번호가 아닙니다.
@@ -196,12 +200,11 @@ describe("목록 쿼리 (규약 5-3)", () => {
     expect(RecipientListQuery.safeParse({ status: "DELETED" }).success).toBe(false);
   });
 
-  it("view는 없어도 되고 dashboard만 받는다(명세 06장 8-4, #289)", () => {
+  it("view는 없어도 되고 dashboard·offline-cache만 받는다(명세 06장 8-4, #289, #123)", () => {
     expect(RecipientListQuery.parse({})).not.toHaveProperty("view");
     expect(RecipientListQuery.parse({ view: "dashboard", limit: "10" })).toMatchObject({ view: "dashboard", limit: 10 });
     expect(RecipientListQuery.safeParse({ view: "unknown" }).success).toBe(false);
-    // `offline-cache`는 서버가 아직 없어 받지 않습니다(#124가 더함).
-    expect(RecipientListQuery.safeParse({ view: "offline-cache" }).success).toBe(false);
+    expect(RecipientListQuery.parse({ view: "offline-cache" }).view).toBe("offline-cache");
   });
 });
 
@@ -306,5 +309,37 @@ describe("GuardianRecipientListItem (보호자 범위 목록 항목)", () => {
 
   it("condition은 NORMAL·CHECK_NEEDED만 받는다", () => {
     expect(GuardianRecipientListItem.safeParse({ ...guardianBase, condition: "ACTIVE" }).success).toBe(false);
+  });
+});
+
+describe("대상자 담당자 상세·활동 요약 (#120)", () => {
+  const staff = {
+    id: randomUUID(),
+    recipientCode: "RC-000001",
+    name: "가상대상자01",
+    age: 81,
+    gender: "여",
+    careGroup: "GENERAL",
+    status: "ACTIVE",
+    level: "NORMAL",
+    phone: null,
+    assignees: [{ userId: randomUUID(), name: "가상담당자", role: "CARE_WORKER", alertPriority: 1 }],
+  };
+
+  it("담당자 상세는 허용 목록 밖의 필드를 받지 않는다", () => {
+    const extra = ["birthDate", "addressDetail", "addressRegion", "benefitType", "healthNotes", "emergencyContacts"];
+    expect(RecipientStaffDetail.safeParse({ ...staff, careGroup: CareGroup.options[0] }).success).toBe(true);
+    for (const key of extra) {
+      expect(RecipientStaffDetail.safeParse({ ...staff, careGroup: CareGroup.options[0], [key]: "x" }).success).toBe(false);
+    }
+  });
+
+  it("활동 요약은 24시간 칸이어야 하고 날짜는 없어도 된다", () => {
+    const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, activityIndex: null, isDisconnected: false }));
+    const activity = { date: "2026-12-16", postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, cameras: [], hourly };
+    expect(RecipientActivity.safeParse(activity).success).toBe(true);
+    expect(RecipientActivity.safeParse({ ...activity, hourly: hourly.slice(1) }).success).toBe(false);
+    expect(RecipientActivityQuery.safeParse({}).success).toBe(true);
+    expect(RecipientActivityQuery.safeParse({ date: "2026-13-01" }).success).toBe(false);
   });
 });

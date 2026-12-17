@@ -98,6 +98,94 @@
         }
       ]
     },
+    "rejection": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "rejectedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "rejectedByName": {
+          "type": "string"
+        },
+        "missingItemCount": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missingItems": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "enum": [
+                      "recipientCode",
+                      "recipientName",
+                      "careWorkerName",
+                      "visitDate",
+                      "startTime",
+                      "endTime",
+                      "serviceType",
+                      "health",
+                      "mealStatus",
+                      "mealCount",
+                      "medication",
+                      "emotion",
+                      "specialNote",
+                      "memo",
+                      "temperatureC",
+                      "systolicBp",
+                      "diastolicBp",
+                      "fallRiskEnv",
+                      "fireHeating",
+                      "cameraStatus",
+                      "callResult",
+                      "missedCallCount",
+                      "voiceAbnormality",
+                      "addressConfirmed"
+                    ]
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "description"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "rejectedAt",
+        "rejectedByName",
+        "missingItemCount",
+        "missingItems"
+      ],
+      "additionalProperties": {}
+    },
     "revision": {
       "type": "integer",
       "exclusiveMinimum": 0,
@@ -893,6 +981,183 @@
         "string",
         "null"
       ]
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "visitLogs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "visitLogId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "startTime": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "endTime": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "serviceType": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "health": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mealStatus": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mealCount": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "medication": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "emotion": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "specialNote": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "memo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "callResult": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "careWorkerName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "visitLogId",
+              "startTime",
+              "endTime",
+              "serviceType",
+              "health",
+              "mealStatus",
+              "mealCount",
+              "medication",
+              "emotion",
+              "specialNote",
+              "memo",
+              "callResult",
+              "careWorkerName"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "timeline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "DETECTED",
+                  "LATE_RECORD",
+                  "PUSH_SENT",
+                  "PUSH_DELIVERED",
+                  "PUSH_READ",
+                  "PUSH_FAILED",
+                  "STEP_CHANGED",
+                  "RECHECK",
+                  "UNOBSERVED",
+                  "CALL_HOLD",
+                  "RECOVERED",
+                  "RESUMED",
+                  "HELP_REQUESTED",
+                  "SELF_CHECK",
+                  "ESCALATED_119",
+                  "CALL_ACCEPTED",
+                  "CALL_FAILED",
+                  "ACTION",
+                  "CONTACT_VIEW_EXTENDED",
+                  "DISPATCH_CHECK",
+                  "CLOSE_CHECK",
+                  "OUTCOME",
+                  "NOTE",
+                  "CLOSED"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "AUTO",
+                  "INPUT"
+                ]
+              },
+              "detail": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "at",
+              "kind",
+              "source",
+              "detail"
+            ],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": [
+        "visitLogs",
+        "timeline"
+      ],
+      "additionalProperties": {}
     }
   },
   "required": [

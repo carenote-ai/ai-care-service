@@ -1,5 +1,6 @@
 import { initTextScale } from "@ai-care/ui";
 import "@ai-care/ui/styles.css";
+import "@ai-care/ui/phone.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +8,7 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { createRuntimeServices } from "./bootstrap";
 import { PushRegistrar } from "./push/PushRegistrar";
+import { PushSettingsReporter } from "./push/PushSettingsReporter";
 import { PushTapNavigator } from "./push/PushTapNavigator";
 import { SessionProvider } from "./session/SessionProvider";
 
@@ -21,6 +23,7 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <SessionProvider services={services}>
         <PushRegistrar />
+        <PushSettingsReporter />
         <BrowserRouter>
           <PushTapNavigator />
           <App />

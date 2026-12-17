@@ -338,6 +338,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
             escalationMode: "CHAIN",
             isTest: true,
             traceId: "5eed0000000000000000000000000001",
+            sourceDeviceId: SEED_IDS.devices.bedroom,
             sourceEventId: "71000000-0000-4000-8000-000000000001",
             detectedAt: at("2026-12-03T14:20:00"),
             confirmedAt: at("2026-12-03T14:20:05"),
@@ -363,6 +364,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
             escalationMode: "CHAIN",
             isTest: true,
             traceId: "5eed0000000000000000000000000002",
+            sourceDeviceId: SEED_IDS.devices.livingRoom,
             sourceEventId: "71000000-0000-4000-8000-000000000002",
             detectedAt: at("2026-12-05T09:10:00"),
             confirmedAt: at("2026-12-05T09:10:05"),
@@ -480,7 +482,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
     const incidentContent = IncidentReportContent.parse({
       summary: { text: "2026-12-03 14:20 거실에서 낙상이 감지되어 1차 담당자가 현장을 확인했습니다. (시드 예시)", source: "AI" },
       agency: { name: "시범 기관" },
-      recipient: { code: SEED_RECIPIENT_CODE, name: "가상대상자01", region: "○○시 ○○동" },
+      recipient: { code: SEED_RECIPIENT_CODE, name: "가상대상자01", addressRegion: "○○시 ○○동" },
       environment: { note: "가상 생활환경 메모" },
       accident: {
         accidentTypes: ["FALL"],
@@ -498,7 +500,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
       evidence: { score: 82 },
       judgement: { outcome: "REAL_FALL" },
       result: { status: "RESOLVED" },
-      guardian: { summary: "낙상이 있었으나 담당자가 확인했습니다." },
+      guardian: { summaryLine: "낙상이 있었으나 담당자가 확인했습니다." },
     });
     const reportRows: (typeof t.reports.$inferInsert)[] = [
       {

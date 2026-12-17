@@ -1,4 +1,4 @@
-import { AppFrame, Button, Modal, Tabs } from "@ai-care/ui";
+import { AppFrame, Button, Card, Modal, Tabs } from "@ai-care/ui";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { TERMS_DOCUMENTS, TERMS_EFFECTIVE_LABEL, TERMS_VERSION, type TermsDocument } from "../../features/signup/terms.js";
@@ -10,8 +10,8 @@ function DocumentBody({ doc }: { doc: TermsDocument }) {
   return (
     <div className="flex flex-col gap-4">
       {doc.sections.map((section) => (
-        <section key={section.heading} className="flex flex-col gap-1">
-          <h3 className="font-bold text-fg-strong">{section.heading}</h3>
+        <section key={section.heading} className="flex flex-col gap-1.5">
+          <h3 className="text-meta font-bold text-fg-strong">{section.heading}</h3>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-body">
             {section.items.map((item) => (
               <li key={item}>{item}</li>
@@ -85,7 +85,9 @@ export function TermsPage() {
   const back = () => (window.history.length > 1 ? navigate(-1) : navigate(ROUTES.start));
   return (
     <AppFrame title="약관·개인정보 동의 내용" onBack={back}>
-      <TermsContent />
+      <Card>
+        <TermsContent />
+      </Card>
     </AppFrame>
   );
 }

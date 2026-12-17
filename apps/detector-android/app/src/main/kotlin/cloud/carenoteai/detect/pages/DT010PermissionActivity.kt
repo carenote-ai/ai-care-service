@@ -34,6 +34,7 @@ class DT010PermissionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_dt010)
+        fitSystemBars(isDarkBackground = false)
         buttons = mapOf(
             RequiredPermission.CAMERA to findViewById(R.id.button_camera),
             RequiredPermission.NOTIFICATION to findViewById(R.id.button_notification),

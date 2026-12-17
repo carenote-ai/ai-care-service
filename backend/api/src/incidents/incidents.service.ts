@@ -1,13 +1,15 @@
 import type {
   ContactViewExtensionResponse,
+  GuardianIncidentDetail,
   IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
+  IncidentOutcomeRequest,
   Role,
   StateConfirmationResponse,
 } from "@ai-care/contracts";
-import { DateTime, LyingRule } from "@ai-care/contracts";
+import { DateTime, LyingRule, OutcomeClassifiableStatus, RecordableActionType } from "@ai-care/contracts";
 import {
   appErrorOf,
   createAuditLog,
@@ -26,12 +28,15 @@ import {
 } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { confirmIncidentState } from "@ai-care/shared/escalation";
-import { recordIncidentEvent } from "@ai-care/shared/incident";
+import { CLIP_CLOSED_INCIDENT_STATUSES, clipExpiresAt } from "@ai-care/shared/jobs";
+import { kstAge, recordIncidentEvent } from "@ai-care/shared/incident";
 import { createOutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
+import { refreshIncidentReportResult } from "@ai-care/shared/reports";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
+import { resultOf } from "./emergency-calls.service.js";
 import {
   computeAccess,
   extendedUntil,
@@ -67,8 +72,6 @@ export interface IncidentActor {
   role: Role;
 }
 
-const MS_PER_MIN = 60_000;
-const DAY_MS = 24 * 60 * MS_PER_MIN;
 
 const iso = (date: Date | null): string | null => (date ? date.toISOString() : null);
 const stepOf = (value: number | null): 1 | 2 | null => (value === 1 || value === 2 ? value : null);
@@ -98,6 +101,7 @@ function accessInputOf(
   viewer: { userId: string; alertPriority: number | null },
   actions: readonly repo.ActionRow[],
   now: Date,
+  reopenedIncidentId: string | null = null,
 ): AccessInput {
   return {
     now,
@@ -108,6 +112,7 @@ function accessInputOf(
     contactViewUntil: incident.contactViewUntil,
     extendCount: incident.contactViewExtendCount,
     extendedBy: incident.contactViewExtendedBy,
+    isReopened: reopenedIncidentId !== null,
   };
 }
 
@@ -178,7 +183,7 @@ function adminCursorOf(key: string): repo.AdminPageCursor {
 }
 
 /** 관리자는 조회만 합니다(01장 7 S17). 사건 대응 화면·주소·조치·연장이 모두 닫힌 범위입니다. */
-const ADMIN_ACCESS: IncidentAccess = { view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null };
+const ADMIN_ACCESS: IncidentAccess = { view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null };
 
 // ── 상세의 값 고르기 ──
 
@@ -207,14 +212,8 @@ function lyingOf(raw: unknown): IncidentDetail["lying"] {
   return { rule: rule.data, since: new Date(since.data).toISOString() };
 }
 
-/** 한국 시간 기준 만 나이. 생년월일은 날짜만 있어 시각대를 맞춰 셉니다. */
-function ageOf(birthDate: string, now: Date): number {
-  const kstNow = new Date(now.getTime() + 9 * 60 * MS_PER_MIN);
-  const [year = 0, month = 1, day = 1] = birthDate.split("-").map(Number);
-  let age = kstNow.getUTCFullYear() - year;
-  if (kstNow.getUTCMonth() + 1 < month || (kstNow.getUTCMonth() + 1 === month && kstNow.getUTCDate() < day)) age -= 1;
-  return Math.max(0, age);
-}
+/** 담당자 조치 없이 이 사유로 119에 넘어갔으면 보호자에게 "담당자가 응답하지 않습니다"를 보입니다(05장 `GD-020`). */
+const NO_RESPONSE_TRIGGERS: ReadonlySet<string> = new Set(["NO_RESPONSE", "PUSH_FAILED", "UNOBSERVED"]);
 
 export function createIncidentsService(deps: IncidentsDeps) {
   const { db, config, cipher, logger } = deps;
@@ -254,7 +253,50 @@ export function createIncidentsService(deps: IncidentsDeps) {
     return { addressDetail, addressError, phone };
   }
 
-  return {
+  const service = {
+    /**
+     * 보호자의 `GET /incidents/{incidentId}`(`GD-020`). 연결 중이고 공유 알림이 켜진 대상자의 사건만 줍니다(03 F-LIVE-01, 04 F-MON-03, 부록 B 63번).
+     * 담당자용 상세에서 값을 빼지 않고 필요한 값만 골라 담습니다(허용 목록). 주소·전화번호를 읽어 풀지 않습니다.
+     */
+    async guardianDetail(actor: IncidentActor, incidentId: string): Promise<GuardianIncidentDetail> {
+      if (actor.role !== "GUARDIAN") throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      const row = await repo.findIncidentDetail(db, incidentId);
+      if (!row) throw notFound();
+      const { incident, recipient } = row;
+      await assertRecipientAccess(db, actor, incident.recipientId);
+      // 공유 알림이 꺼진 대상자는 연결되지 않은 것과 같은 응답을 씁니다(사건이 있다는 것을 알려 주지 않음).
+      if (!recipient.isGuardianAlertEnabled) throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+
+      const [actions, statuses, call] = await Promise.all([
+        repo.listActions(db, [incident.id]),
+        repo.listChainNotificationStatuses(db, incident.id),
+        repo.findEmergencyCall(db, incident.id),
+      ]);
+      // "상위 담당자에게 넘기기"는 조치 결과가 아니라 보호자에게 보이지 않습니다.
+      const latest = actions.flatMap((a) => {
+        const actionType = RecordableActionType.safeParse(a.actionType);
+        return actionType.success ? [{ actionType: actionType.data, actedAt: a.actedAt.toISOString() }] : [];
+      }).at(-1) ?? null;
+      const isClosed = incident.status === "RESOLVED" || incident.status === "DISMISSED";
+      return {
+        id: incident.id,
+        type: incident.type,
+        status: incident.status,
+        isTest: incident.isTest,
+        detectedAt: incident.detectedAt.toISOString(),
+        recipient: { id: recipient.id, name: recipient.name },
+        staff: {
+          isNotified: latest !== null || statuses.some((s) => s !== "QUEUED" && s !== "FAILED"),
+          isAcknowledged: latest !== null || statuses.some((s) => s === "READ" || s === "ACTED"),
+          action: latest,
+        },
+        isNoResponse: latest === null && call !== null && NO_RESPONSE_TRIGGERS.has(call.trigger),
+        emergencyCall: call ? { result: resultOf(call) } : null,
+        isClosed,
+        isFalseAlarm: isClosed && (incident.outcome !== null ? incident.outcome === "FALSE_ALARM" : latest?.actionType === "FALSE_ALARM"),
+      };
+    },
+
     /**
      * `GET /incidents` — 담당자는 배정된 대상자의 사건만(진행 중 → 대응 중 → 지난 사건), 관리자는 자기 기관의 모든 사건(진행 중 → 지난 사건, F-ADM-02 `AD-060`).
      * 상세 주소·전화번호는 읽지 않습니다. 관리자 줄의 `myPermissions`는 늘 `RECORD`이고 주소 시각이 없습니다.
@@ -355,7 +397,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const viewer = await requireViewer(db, actor, incident.recipientId);
       const now = await repo.dbNow(db);
 
-      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt, myNotification] = await Promise.all([
+      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt, myNotification, reopened] = await Promise.all([
         repo.listActions(db, [incident.id]),
         repo.listCameras(db, [incident.id]),
         repo.listAssignees(db, incident.recipientId),
@@ -365,15 +407,17 @@ export function createIncidentsService(deps: IncidentsDeps) {
         repo.findLiveRoom(db, incident.id),
         repo.findResumedAt(db, incident.id),
         repo.findMyChainNotification(db, incident.id, viewer.userId),
+        repo.findReopenedIncidentIds(db, [incident.id]),
       ]);
-      const access = computeAccess(accessInputOf(incident, viewer, actions, now), accessConfig);
+      const reopenedIncidentId = reopened.get(incident.id) ?? null;
+      const access = computeAccess(accessInputOf(incident, viewer, actions, now, reopenedIncidentId), accessConfig);
       const isOpen = isOpenStatus(incident.status);
       const latest = actions[actions.length - 1];
 
       const baseRecipient = {
         id: recipient.id,
         name: recipient.name,
-        age: ageOf(recipient.birthDate, now),
+        age: kstAge(recipient.birthDate, now),
         gender: recipient.gender,
         addressRegion: recipient.addressRegion,
       };
@@ -423,12 +467,14 @@ export function createIncidentsService(deps: IncidentsDeps) {
           ? { id: latest.id, actionType: latest.actionType, actedBy: latest.userId, actedByName: latest.userName, actedAt: latest.actedAt.toISOString() }
           : null,
         outcome: incident.outcome,
+        falseAlarmReason: incident.falseAlarmReason,
         close: isClosed
           ? {
               closeMethod: incident.closeMethod,
               closedAt: (incident.closedAt ?? latest?.actedAt ?? incident.detectedAt).toISOString(),
               closedBy: incident.closedBy,
-              linkedIncidentId: incident.nextIncidentId,
+              // 회복 확인 대기 중 이어진 새 사건(`RESOLVED`) 또는 오탐 취소로 만든 새 사건(`DISMISSED`, F-INC-09). 한 사건에 둘이 함께 생기지 않습니다.
+              linkedIncidentId: incident.nextIncidentId ?? reopenedIncidentId,
             }
           : null,
         emergencyCall: emergencyCall ? { trigger: emergencyCall.trigger, isAccepted: emergencyCall.acceptedAt !== null, acceptedAt: iso(emergencyCall.acceptedAt) } : null,
@@ -448,13 +494,16 @@ export function createIncidentsService(deps: IncidentsDeps) {
           contactViewUntil: iso(access.contactViewUntil),
           canExtendContactView: access.canExtendContactView,
           call119Until: iso(access.call119Until),
+          reopenUntil: iso(access.reopenUntil),
         },
+        reopenedFromId: incident.reopenedFromId,
       };
     },
 
     /**
-     * `GET /incidents/{incidentId}/clips` — 직전 10초 좌표. 보존 기간(보고서 승인 뒤, 보고서가 없으면 종료 뒤 `retention.clip_after_report_day`일)이 지나면
-     * 좌표 행이 남아 있어도 내주지 않고 `isExpired`를 참으로 줍니다(지우는 일은 정기 작업이 합니다).
+     * `GET /incidents/{incidentId}/clips` — 직전 10초 좌표. 보존 기간(보고서 승인 뒤, 보고서가 없거나 승인 전이면 종료 뒤 `retention.clip_after_report_day`일,
+     * 어떤 경우든 종료 뒤 `retention.clip_max_after_close_day`일까지)이 지나면 좌표 행이 남아 있어도 내주지 않고 `isExpired`를 참으로 줍니다.
+     * 지우는 일은 정기 작업이 하고, 기한은 정기 작업과 같은 `clipExpiresAt`으로 셉니다(#639).
      */
     async clips(actor: IncidentActor, incidentId: string): Promise<IncidentClipsResponse> {
       const row = await repo.findIncidentDetail(db, incidentId);
@@ -464,14 +513,12 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const now = await repo.dbNow(db);
 
       const [report, actions] = await Promise.all([repo.findReport(db, incident.id), repo.listActions(db, [incident.id])]);
-      const retentionMs = config.retention.clip_after_report_day * DAY_MS;
-      let startsAt: Date | null = null;
-      if (report) {
-        startsAt = report.approvedAt; // 보고서가 있으면 승인된 뒤부터 셉니다. 승인 전이면 아직 정해지지 않습니다.
-      } else if (incident.status === "RESOLVED" || incident.status === "DISMISSED") {
-        startsAt = incident.closedAt ?? actions[actions.length - 1]?.actedAt ?? null;
-      }
-      const expiresAt = startsAt ? new Date(startsAt.getTime() + retentionMs) : null;
+      const isClosed = (CLIP_CLOSED_INCIDENT_STATUSES as readonly string[]).includes(incident.status);
+      const lastActedAt = actions.reduce<Date | null>((latest, action) => (latest === null || action.actedAt > latest ? action.actedAt : latest), null);
+      const expiresAt = clipExpiresAt(
+        { closedAt: isClosed ? (incident.closedAt ?? lastActedAt) : null, reportApprovedAt: report?.approvedAt ?? null },
+        config.retention,
+      );
       if (expiresAt && now.getTime() >= expiresAt.getTime()) {
         return { isExpired: true, expiresAt: expiresAt.toISOString(), clips: [] };
       }
@@ -589,7 +636,75 @@ export function createIncidentsService(deps: IncidentsDeps) {
       await deps.incidentUpdated?.({ ...result.confirmed.change, isNew: false });
       return { incidentId: result.incident.id, isConfirmed: true, status: toStatus };
     },
+
+    /**
+     * `PUT /incidents/{incidentId}/outcome` — 결과 분류(F-INC-04, 06장 2, #160). 그 대상자의 1·2차 배정자와 배정된 사회복지사(SW)만 저장합니다.
+     * 배정되지 않았으면 403 `RECIPIENT_NOT_ASSIGNED`, 배정됐지만 1·2차도 사회복지사도 아니면 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 끝난 사건(`RESOLVED`·`DISMISSED`, 계약 `OutcomeClassifiableStatus`)만 받고 그 밖은 409 `INCIDENT_NOT_CLOSED`(`details.status`)입니다.
+     * 사건 잠금 → 조건부 업데이트 → 감사 로그 `INCIDENT_RESULT_CLASSIFIED`가 한 트랜잭션이라, 감사 로그를 남기지 못하면 결과도 저장되지 않습니다.
+     * 다시 저장(덮어쓰기)도 받습니다. 모델 출력이나 점수로 채우지 않고 사람이 보낸 값만 씁니다(F-INC-04 7번).
+     * 응답은 저장한 뒤의 사건 상세입니다(계약 `IncidentOutcomeResponse`).
+     */
+    async classifyOutcome(actor: IncidentActor, incidentId: string, body: IncidentOutcomeRequest, traceId: string): Promise<IncidentDetail> {
+      const saved = await db.transaction(async (tx) => {
+        const row = await repo.lockIncident(tx, incidentId);
+        if (!row) throw notFound();
+        const { incident } = row;
+        const viewer = await requireViewer(tx, actor, incident.recipientId);
+        const isAlertAssignee = viewer.alertPriority === 1 || viewer.alertPriority === 2;
+        if (!isAlertAssignee && actor.role !== "SOCIAL_WORKER") {
+          throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        }
+        const classifiable = OutcomeClassifiableStatus.safeParse(incident.status);
+        if (!classifiable.success) {
+          throw appErrorOf("INCIDENT_NOT_CLOSED", { status: incident.status });
+        }
+        const now = await repo.dbNow(tx);
+        const isSaved = await repo.saveOutcome(tx, {
+          incidentId: incident.id,
+          statuses: OutcomeClassifiableStatus.options,
+          outcome: body.outcome,
+          falseAlarmReason: body.falseAlarmReason,
+          userId: actor.userId,
+          at: now,
+        });
+        if (!isSaved) {
+          // 행을 잠근 뒤라 보통 일어나지 않습니다. 일어나면 감사 로그도 남기지 않고 지금 상태를 알립니다.
+          throw appErrorOf("INCIDENT_NOT_CLOSED", { status: incident.status });
+        }
+        await createAuditLog({ store: createAuditStore(tx) }).record({
+          action: "INCIDENT_RESULT_CLASSIFIED",
+          actor: { type: "USER", id: actor.userId },
+          targetId: incident.id,
+          result: "SUCCESS",
+          detail: {
+            outcome: body.outcome,
+            falseAlarmReason: body.falseAlarmReason,
+            previousOutcome: incident.outcome,
+            previousFalseAlarmReason: incident.falseAlarmReason,
+          },
+          traceId,
+        });
+        // 검토 대기 중인 사건 보고서의 결과 확인도 같은 트랜잭션에서 맞춥니다(#159).
+        await refreshIncidentReportResult(tx, incident.id);
+        return { incident, now };
+      });
+
+      logger.info("결과 분류를 저장", { traceId, incidentId: saved.incident.id, outcome: body.outcome });
+      // 커밋된 뒤에만 보냅니다. 열린 화면(목록·상세)이 결과를 다시 읽게 합니다. 보내지 못해도 저장은 끝난 일이라 던지지 않습니다.
+      await deps.incidentUpdated?.({
+        incidentId: saved.incident.id,
+        recipientId: saved.incident.recipientId,
+        status: saved.incident.status,
+        step: stepOf(saved.incident.currentStep),
+        isNew: false,
+        updatedAt: saved.now,
+        traceId,
+      });
+      return service.detail(actor, incidentId, traceId);
+    },
   };
+  return service;
 }
 
 export type IncidentsService = ReturnType<typeof createIncidentsService>;

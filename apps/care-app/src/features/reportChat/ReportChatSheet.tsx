@@ -1,0 +1,169 @@
+import { Button, Modal, Select, TextInput } from "@ai-care/ui";
+import type { ChatSource, Role } from "@ai-care/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ApiError, NetworkError, type ChatAnswer } from "../../api/index.js";
+import { ROUTES } from "../../routes.js";
+import { useServices } from "../../session/SessionProvider.js";
+import type { ChatScope } from "./context.js";
+
+export const QUESTION_MAX_LENGTH = 500;
+const NOTICE = "AI가 보고서를 바탕으로 쓴 답이며 틀릴 수 있습니다. 수치는 보고서에서 확인하세요";
+const RETRY_LATER = "잠시 뒤 다시 질문해 주세요";
+const REPORT_TYPE_LABEL: Record<ChatSource["reportType"], string> = { DAILY: "일일 리포트", INCIDENT: "사건 보고서" };
+
+interface Turn {
+  id: number;
+  question: string;
+  answer?: ChatAnswer;
+  error?: string;
+}
+
+/** 범위 선택 상자의 값: "" 전체, "report" 지금 화면의 보고서, 그 밖은 대상자 ID */
+const initialChoice = (scope: ChatScope) => (scope.reportId ? "report" : (scope.recipientId ?? ""));
+
+const dateLabel = (date: string) => {
+  const [, month, day] = date.split("-").map(Number);
+  return `${month}월 ${day}일`;
+};
+
+function errorText(error: unknown): string {
+  if (error instanceof ApiError && (error.status === 429 || error.status === 503)) return RETRY_LATER;
+  if (error instanceof ApiError || error instanceof NetworkError) return error.message;
+  return "지금 답할 수 없습니다";
+}
+
+/** `CM-070` 공통 챗봇 시트. 질문과 답은 이 시트 안에만 있고 닫으면 지워집니다(서버·기기에 저장하지 않음). */
+export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: ChatScope; onClose: () => void }) {
+  const { api } = useServices();
+  const navigate = useNavigate();
+  // 사용자가 고르기 전까지는 지금 화면의 범위를 따릅니다. 화면이 상세를 받기 전에 시트를 열어도 범위가 뒤따라 정해집니다.
+  const [picked, setChoice] = useState<string | null>(null);
+  const choice = picked ?? initialChoice(scope);
+  const [changing, setChanging] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [sending, setSending] = useState(false);
+
+  const isGuardian = role === "GUARDIAN";
+  const recipients = useQuery({
+    queryKey: ["recipients", "chatScope", role],
+    queryFn: async (): Promise<Array<{ id: string; name: string }>> =>
+      isGuardian ? api.listGuardianRecipients() : api.listAllDashboardRecipients(),
+  });
+
+  const reportLabel = scope.reportDate ? `보고서 (${dateLabel(scope.reportDate)})` : "이 보고서";
+  const options = [
+    { value: "", label: "전체" },
+    ...(scope.reportId ? [{ value: "report", label: reportLabel }] : []),
+    ...(recipients.data ?? []).map((r) => ({ value: r.id, label: r.name })),
+  ];
+  const scopeLabel = options.find((o) => o.value === choice)?.label ?? "이 대상자";
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    const question = draft.trim();
+    if (!question || sending) return;
+    const id = turns.length;
+    setTurns((list) => [...list, { id, question }]);
+    setDraft("");
+    setSending(true);
+    const patch = (value: Partial<Turn>) => setTurns((list) => list.map((t) => (t.id === id ? { ...t, ...value } : t)));
+    try {
+      const target = choice === "report" ? { reportId: scope.reportId } : choice ? { recipientId: choice } : {};
+      patch({ answer: await api.askReport({ question, ...target }) });
+    } catch (error) {
+      patch({ error: errorText(error) });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  // 시트의 방문 기록을 갈아 끼우며 이동합니다. 뒤로가기는 시트를 연 화면으로 갑니다.
+  const openSource = (source: ChatSource) =>
+    navigate((isGuardian ? ROUTES.guardianReport : ROUTES.report)(source.reportId, source.section), { replace: true });
+
+  return (
+    <Modal
+      open
+      placement="bottom"
+      title="보고서 질문"
+      onClose={onClose}
+      actions={
+        <form className="cn-chat-form" onSubmit={send}>
+          <TextInput
+            label={<span className="sr-only">질문</span>}
+            placeholder="질문을 입력하세요"
+            value={draft}
+            maxLength={QUESTION_MAX_LENGTH}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <Button type="submit" size="medium" disabled={sending || !draft.trim()}>
+            보내기
+          </Button>
+        </form>
+      }
+    >
+      <div className="cn-chat">
+        {changing ? (
+          <Select label="범위" options={options} value={choice} onChange={(e) => setChoice(e.target.value)} />
+        ) : (
+          <p className="cn-chat-scope">
+            <span>범위: {scopeLabel}</span>
+            <Button variant="tertiary" size="small" onClick={() => setChanging(true)}>
+              바꾸기
+            </Button>
+          </p>
+        )}
+        <p className="cn-chat-notice">{NOTICE}</p>
+        <ol className="cn-chat-turns" aria-live="polite">
+          {turns.map((turn) => (
+            <li key={turn.id}>
+              <p className="cn-chat-question">{turn.question}</p>
+              {turn.error ? (
+                <p className="cn-chat-answer" role="alert">
+                  {turn.error}
+                </p>
+              ) : turn.answer ? (
+                <Answer answer={turn.answer} showStatistics={role === "SOCIAL_WORKER"} onSource={openSource} />
+              ) : (
+                <p className="cn-chat-answer" role="status">
+                  답을 찾고 있습니다
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </Modal>
+  );
+}
+
+function Answer({ answer, showStatistics, onSource }: { answer: ChatAnswer; showStatistics: boolean; onSource: (source: ChatSource) => void }) {
+  return (
+    <div className="cn-chat-answer">
+      {answer.sentences.length === 0 ? <p>보고서에서 찾을 수 없습니다</p> : null}
+      {answer.sentences.map((sentence, i) => (
+        <p key={i}>
+          {sentence.text}
+          {sentence.sourceNos.map((no) => (
+            <sup key={no}>[{no}]</sup>
+          ))}
+        </p>
+      ))}
+      {showStatistics && answer.statisticsLink ? <Link to={ROUTES.statistics}>통계 화면 열기</Link> : null}
+      {answer.sources.length > 0 ? (
+        <ul className="cn-chat-sources" aria-label="출처">
+          {answer.sources.map((source) => (
+            <li key={source.no}>
+              <button type="button" className="cn-chat-source" onClick={() => onSource(source)}>
+                [{source.no}] {dateLabel(source.reportDate)} {REPORT_TYPE_LABEL[source.reportType]} · {source.sectionName}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

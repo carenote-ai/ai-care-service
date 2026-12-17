@@ -1,4 +1,4 @@
-import type { EscalationPhase, IncidentStatus, IncidentType } from "@ai-care/contracts";
+import type { EscalationPhase, FalseAlarmReason, IncidentOutcome, IncidentStatus, IncidentType, OutcomeClassifiableStatus } from "@ai-care/contracts";
 import { appErrorOf } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
@@ -125,6 +125,28 @@ export async function listActions(db: DbReader, incidentIds: readonly string[]):
     .orderBy(asc(incidentActions.actedAt), asc(incidentActions.createdAt));
 }
 
+/**
+ * 오탐 취소(F-INC-09, #179)로 이 사건들에서 만든 새 사건. 원래 사건 ID → 새 사건 ID입니다. 다시 열기는 원래 사건 잠금 아래에서 한 번만 만들므로
+ * 원래 사건마다 많아야 한 건이지만, 있으면 가장 먼저 만든 것을 줍니다.
+ */
+export async function findReopenedIncidentIds(db: DbReader, incidentIds: readonly string[]): Promise<Map<string, string>> {
+  if (incidentIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({ id: incidents.id, reopenedFromId: incidents.reopenedFromId })
+    .from(incidents)
+    .where(inArray(incidents.reopenedFromId, [...incidentIds]))
+    .orderBy(asc(incidents.receivedAt));
+  const found = new Map<string, string>();
+  for (const row of rows) {
+    if (row.reopenedFromId !== null && !found.has(row.reopenedFromId)) {
+      found.set(row.reopenedFromId, row.id);
+    }
+  }
+  return found;
+}
+
 export interface CameraRow {
   incidentId: string;
   deviceId: string;
@@ -177,8 +199,15 @@ export async function listEmergencyCalls(
     .where(inArray(emergencyCalls.incidentId, [...incidentIds]));
 }
 
-export async function findEmergencyCall(db: DbReader, incidentId: string): Promise<{ trigger: (typeof emergencyCalls.$inferSelect)["trigger"]; acceptedAt: Date | null } | null> {
-  const [row] = await db.select({ trigger: emergencyCalls.trigger, acceptedAt: emergencyCalls.acceptedAt }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId)).limit(1);
+export async function findEmergencyCall(
+  db: DbReader,
+  incidentId: string,
+): Promise<{ trigger: (typeof emergencyCalls.$inferSelect)["trigger"]; acceptedAt: Date | null; result: string | null } | null> {
+  const [row] = await db
+    .select({ trigger: emergencyCalls.trigger, acceptedAt: emergencyCalls.acceptedAt, result: emergencyCalls.result })
+    .from(emergencyCalls)
+    .where(eq(emergencyCalls.incidentId, incidentId))
+    .limit(1);
   return row ?? null;
 }
 
@@ -189,6 +218,15 @@ export async function findReport(db: DbReader, incidentId: string): Promise<{ id
     .where(eq(reports.incidentId, incidentId))
     .limit(1);
   return row ?? null;
+}
+
+/** 이 사건에서 1·2차 담당자에게 간 체인 알림(`step`이 1이나 2)의 상태. 보호자 화면의 대응 현황(`GD-020`)에 씁니다. */
+export async function listChainNotificationStatuses(db: DbReader, incidentId: string): Promise<(typeof notifications.$inferSelect)["status"][]> {
+  const rows = await db
+    .select({ status: notifications.status })
+    .from(notifications)
+    .where(and(eq(notifications.incidentId, incidentId), inArray(notifications.step, [1, 2])));
+  return rows.map((row) => row.status);
 }
 
 /** 보호자 알림을 처음 읽은 시각. 읽은 기록이 없으면 `null`. */
@@ -458,4 +496,30 @@ export async function listPageRows(db: DbReader, incidentIds: readonly string[])
     .from(incidents)
     .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
     .where(inArray(incidents.id, [...incidentIds]));
+}
+
+// ── 결과 분류 (F-INC-04, 이슈 #160) ──
+
+/**
+ * 결과 분류를 조건부로 저장합니다. 사건이 `statuses`(끝난 상태) 가운데 하나일 때만 바꾸고, 바뀐 행이 없으면 `false`입니다.
+ * 다시 저장(덮어쓰기)도 받습니다. `outcome_by`·`outcome_at`은 저장한 사람과 DB 시각입니다: 조치 `FALSE_ALARM`의 자동 기록
+ * (`outcome_by` = 조치한 사람, `outcome_at` = 조치 시각)과 이 값으로 구분합니다(`clearAutoFalseAlarmOutcome`).
+ */
+export async function saveOutcome(
+  db: DbReader,
+  input: {
+    incidentId: string;
+    statuses: readonly OutcomeClassifiableStatus[];
+    outcome: IncidentOutcome;
+    falseAlarmReason: FalseAlarmReason | null;
+    userId: string;
+    at: Date;
+  },
+): Promise<boolean> {
+  const rows = await db
+    .update(incidents)
+    .set({ outcome: input.outcome, falseAlarmReason: input.falseAlarmReason, outcomeBy: input.userId, outcomeAt: input.at })
+    .where(and(eq(incidents.id, input.incidentId), inArray(incidents.status, [...input.statuses])))
+    .returning({ id: incidents.id });
+  return rows.length === 1;
 }

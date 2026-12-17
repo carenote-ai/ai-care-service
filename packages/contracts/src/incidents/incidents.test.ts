@@ -8,16 +8,24 @@ import {
   ActionResponse,
   CLIENT_REQUEST_ID_MAX_LENGTH,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   StateConfirmationResponse,
   EmergencyCallDetail,
   EmergencyCallListItem,
   EmergencyCallListQuery,
   EmergencyCallResult,
+  GuardianIncidentDetail,
   IncidentAlreadyClosedDetails,
   IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
+  IncidentNotClosedDetails,
+  IncidentOutcomeRequest,
+  IncidentOutcomeResponse,
+  IncidentReopeningResponse,
+  OutcomeClassifiableStatus,
 } from "./index.js";
 
 const at = "2026-12-08T14:32:10+09:00";
@@ -173,6 +181,28 @@ describe("IncidentDetail", () => {
   it("도움 요청 사건은 점수가 null이다", () => {
     expect(IncidentDetail.safeParse({ ...detail, type: "HELP_REQUEST", detection: { score: null, verification: null, features: {} } }).success).toBe(true);
   });
+
+  it("오탐 취소(#179): reopenUntil과 reopenedFromId는 시각·사건 ID이거나 null이고, 옛 서버처럼 키가 없어도 받는다", () => {
+    const original = randomUUID();
+    const reopened = { ...detail, reopenedFromId: original, myPermissions: { ...detail.myPermissions, reopenUntil: at } };
+    expect(IncidentDetail.parse(reopened).reopenedFromId).toBe(original);
+    expect(IncidentDetail.safeParse({ ...detail, reopenedFromId: null, myPermissions: { ...detail.myPermissions, reopenUntil: null } }).success).toBe(true);
+    expect(IncidentDetail.safeParse({ ...detail, reopenedFromId: "i-1" }).success).toBe(false);
+    expect(IncidentDetail.safeParse({ ...detail, myPermissions: { ...detail.myPermissions, reopenUntil: "10분 뒤" } }).success).toBe(false);
+  });
+});
+
+describe("IncidentReopeningResponse (#179)", () => {
+  it("새 사건 ID와 원래 사건 ID가 모두 있어야 한다", () => {
+    expect(IncidentReopeningResponse.safeParse({ incidentId: randomUUID(), reopenedFromId: randomUUID() }).success).toBe(true);
+    expect(IncidentReopeningResponse.safeParse({ incidentId: randomUUID() }).success).toBe(false);
+    expect(IncidentReopeningResponse.safeParse({ reopenedFromId: randomUUID() }).success).toBe(false);
+    expect(IncidentReopeningResponse.safeParse({ incidentId: "new", reopenedFromId: randomUUID() }).success).toBe(false);
+  });
+
+  it("다시 열 수 없으면 409 INCIDENT_REOPEN_NOT_ALLOWED다", () => {
+    expect(ERRORS.INCIDENT_REOPEN_NOT_ALLOWED.httpStatus).toBe(409);
+  });
 });
 
 describe("IncidentClipsResponse", () => {
@@ -202,6 +232,32 @@ describe("ContactViewExtensionResponse", () => {
     expect(ContactViewExtensionResponse.safeParse({ contactViewUntil: at, extendCount: 1 }).success).toBe(true);
     expect(ContactViewExtensionResponse.safeParse({ contactViewUntil: at, extendCount: 0 }).success).toBe(false);
     expect(ContactViewExtensionResponse.safeParse({ extendCount: 1 }).success).toBe(false);
+  });
+});
+
+describe("실시간 열람 (F-LIVE-01, 06장 3-5)", () => {
+  const skeleton = { wsTicket: "t-8f" };
+  const video = { url: "wss://media.example.test", roomName: "incident-b0a7", token: "jwt" };
+
+  it("토큰 응답은 영상이 있어도 없어도(video: null) 받는다", () => {
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, skeleton, video }).success).toBe(true);
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, skeleton, video: null }).success).toBe(true);
+  });
+
+  it("스켈레톤 티켓이나 만료 시각이 없으면 거부한다", () => {
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, video: null }).success).toBe(false);
+    expect(LiveTokenResponse.safeParse({ skeleton, video: null }).success).toBe(false);
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, skeleton: { wsTicket: "" }, video: null }).success).toBe(false);
+  });
+
+  it("연장 응답은 새 만료 시각과 연장 횟수를 준다", () => {
+    expect(LiveExtensionResponse.safeParse({ expiresAt: at, extendCount: 1 }).success).toBe(true);
+    expect(LiveExtensionResponse.safeParse({ expiresAt: at, extendCount: 0 }).success).toBe(false);
+  });
+
+  it("오류 코드는 403 LIVE_ACCESS_EXPIRED, 409 LIVE_EXTEND_NOT_ALLOWED다", () => {
+    expect(ERRORS.LIVE_ACCESS_EXPIRED.httpStatus).toBe(403);
+    expect(ERRORS.LIVE_EXTEND_NOT_ALLOWED.httpStatus).toBe(409);
   });
 });
 
@@ -275,6 +331,66 @@ describe("조치 기록 응답과 409 (F-INC-03)", () => {
   });
 });
 
+describe("결과 분류 요청 `PUT /incidents/{incidentId}/outcome` (F-INC-04, #676)", () => {
+  it("실제 낙상·기타는 사유 없이(null) 받는다", () => {
+    for (const outcome of ["REAL_FALL", "OTHER"]) {
+      expect(IncidentOutcomeRequest.parse({ outcome, falseAlarmReason: null })).toEqual({ outcome, falseAlarmReason: null });
+    }
+  });
+
+  it("오탐은 사유를 받고, 사유가 null이어도 받는다(사유만 나중에 고치는 흐름)", () => {
+    for (const falseAlarmReason of ["SIT_OR_LIE", "PICK_UP", "CAMERA_BLOCKED", "OTHER"]) {
+      expect(IncidentOutcomeRequest.safeParse({ outcome: "FALSE_ALARM", falseAlarmReason }).success, falseAlarmReason).toBe(true);
+    }
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "FALSE_ALARM", falseAlarmReason: null }).success).toBe(true);
+  });
+
+  it("오탐이 아닌데 사유가 있으면 falseAlarmReason 경로로 거부한다(400)", () => {
+    for (const outcome of ["REAL_FALL", "OTHER"]) {
+      const result = IncidentOutcomeRequest.safeParse({ outcome, falseAlarmReason: "PICK_UP" });
+      expect(result.success, outcome).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["falseAlarmReason"]);
+    }
+  });
+
+  it("두 키는 모두 있어야 하고 없는 값은 받지 않는다", () => {
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "REAL_FALL" }).success).toBe(false);
+    expect(IncidentOutcomeRequest.safeParse({ falseAlarmReason: null }).success).toBe(false);
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "UNKNOWN", falseAlarmReason: null }).success).toBe(false);
+    expect(IncidentOutcomeRequest.safeParse({ outcome: "FALSE_ALARM", falseAlarmReason: "SLEEPING" }).success).toBe(false);
+  });
+
+  it("응답은 사건 상세와 같은 형식이다", () => {
+    expect(IncidentOutcomeResponse).toBe(IncidentDetail);
+  });
+
+  it("끝난 사건(RESOLVED·DISMISSED)만 분류하고, 그 밖은 409 INCIDENT_NOT_CLOSED와 지금 상태다", () => {
+    expect(OutcomeClassifiableStatus.options).toEqual(["RESOLVED", "DISMISSED"]);
+    expect(ERRORS.INCIDENT_NOT_CLOSED.httpStatus).toBe(409);
+    expect(IncidentNotClosedDetails.parse({ status: "ESCALATED_119" })).toEqual({ status: "ESCALATED_119" });
+    expect(IncidentNotClosedDetails.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("사건 상세의 오탐 사유 `falseAlarmReason` (F-INC-04, #676)", () => {
+  it("오탐 사유를 받고, 분류 전이거나 사유가 없으면 null이다", () => {
+    const dismissed = { ...detail, status: "DISMISSED", outcome: "FALSE_ALARM" };
+    expect(IncidentDetail.parse({ ...dismissed, falseAlarmReason: "CAMERA_BLOCKED" }).falseAlarmReason).toBe("CAMERA_BLOCKED");
+    expect(IncidentDetail.parse({ ...dismissed, falseAlarmReason: null }).falseAlarmReason).toBeNull();
+    expect(IncidentDetail.safeParse({ ...dismissed, falseAlarmReason: "SLEEPING" }).success).toBe(false);
+  });
+
+  it("칸이 없는 옛 서버 응답도 읽고, 값은 없음(undefined)이라 null처럼 다룬다", () => {
+    const parsed = IncidentDetail.parse(detail);
+    expect(parsed).not.toHaveProperty("falseAlarmReason");
+    expect(parsed.falseAlarmReason ?? null).toBeNull();
+  });
+
+  it("목록 한 줄의 모양은 바꾸지 않았다(사유 칸 없음)", () => {
+    expect(Object.keys(IncidentListItem.shape)).not.toContain("falseAlarmReason");
+  });
+});
+
 describe("관리자 사건 모니터의 목록 쿼리 (F-ADM-02, `AD-060`)", () => {
   it("`nextPhase`로 다음 동작을 거른다", () => {
     expect(IncidentListQuery.parse({ nextPhase: "RECHECK" }).nextPhase).toBe("RECHECK");
@@ -336,5 +452,30 @@ describe("모의 119 접수 내역 (F-ESC-07, `AD-061`)", () => {
   it("신고 내용을 풀지 못했으면 `report`가 `null`이다. 주소를 못 풀고 신고한 기록은 `address.detail`이 `null`이다", () => {
     expect(EmergencyCallDetail.parse({ ...call, report: null, isReportUnavailable: true }).report).toBeNull();
     expect(EmergencyCallDetail.parse({ ...call, report: { ...report, address: { region: "가상동", detail: null } }, isReportUnavailable: false }).report?.address.detail).toBeNull();
+  });
+});
+
+describe("보호자용 사건 상세 (GD-020)", () => {
+  const detail = {
+    id: randomUUID(),
+    type: "FALL",
+    status: "ESCALATED_119",
+    isTest: false,
+    detectedAt: "2026-12-16T14:32:00+09:00",
+    recipient: { id: randomUUID(), name: "김말순" },
+    staff: { isNotified: true, isAcknowledged: false, action: null },
+    isNoResponse: true,
+    emergencyCall: { result: "ACCEPTED" },
+    isClosed: false,
+    isFalseAlarm: false,
+  };
+
+  it("대응 현황, 무응답, 119 접수 결과를 담는다", () => {
+    expect(GuardianIncidentDetail.parse(detail)).toEqual(detail);
+  });
+
+  it("담당자 조치에 상위 담당자 전환 같은 값은 받지 않는다", () => {
+    const action = { actionType: "ESCALATE_CHAIN", actedAt: detail.detectedAt };
+    expect(GuardianIncidentDetail.safeParse({ ...detail, staff: { ...detail.staff, action } }).success).toBe(false);
   });
 });

@@ -6,8 +6,10 @@ set -euo pipefail
 hit=" "
 while IFS= read -r f; do
   case "$f" in
-    pnpm-lock.yaml|package.json|pnpm-workspace.yaml|turbo.json|tsconfig.base.json|.dockerignore|.github/workflows/build.yml|packages/contracts/*)
+    pnpm-lock.yaml|package.json|pnpm-workspace.yaml|turbo.json|tsconfig.base.json|packages/contracts/*)
       hit+="fe api worker dlq-handler " ;;
+    .github/workflows/build.yml|.dockerignore)
+      hit+="fe api worker dlq-handler ml " ;;
     apps/care-app/*|apps/admin-web/*|apps/nginx/*|apps/Dockerfile|packages/ui/*)
       hit+="fe " ;;
     packages/shared/*|config/*)
@@ -15,10 +17,11 @@ while IFS= read -r f; do
     backend/api/*) hit+="api " ;;
     backend/worker/*) hit+="worker " ;;
     backend/dlq-handler/*) hit+="dlq-handler " ;;
+    ml/fall-pose-training/*) hit+="ml " ;;
   esac
 done
 out=""
-for s in fe api worker dlq-handler; do
+for s in fe api worker dlq-handler ml; do
   [[ "$hit" == *" $s "* ]] && out+="${out:+,}\"$s\""
 done
 echo "[$out]"

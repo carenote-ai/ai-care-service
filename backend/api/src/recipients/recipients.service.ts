@@ -7,6 +7,8 @@ import type {
   RecipientDetail,
   RecipientListItem,
   RecipientListQuery,
+  RecipientOfflineCacheItem,
+  RecipientStaffDetail,
   RecipientUpdateRequest,
   Role,
 } from "@ai-care/contracts";
@@ -23,11 +25,14 @@ import {
 } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { notifyReassignedAssignees } from "@ai-care/shared/escalation";
+import { kstAge } from "@ai-care/shared/incident";
 import { createOutboxContext, type Outbox } from "@ai-care/shared/queue";
 import { countOnlineDevices, evaluateActivation, loadAlertReachability, loadAssignmentFacts } from "@ai-care/shared/recipients";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
+import { loadDeviceSummaries, loadOpenIncidents } from "./dashboard.repository.js";
+import { dashboardStateOf } from "./dashboard.rules.js";
 import * as repo from "./recipients.repository.js";
 
 // 대상자 등록·수정·조회와 담당자 배정 (명세 02 F-RCP-02·03, 이슈 #90).
@@ -92,11 +97,9 @@ export function createRecipientsService(deps: RecipientsDeps) {
   const offlineThresholdSec = config.device.offline_threshold_sec;
   const audit = (store: Parameters<typeof createAuditStore>[0]) => createAuditLog({ store: createAuditStore(store) });
 
-  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow, isAdmin: false): Promise<RecipientDetail>;
-  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow, isAdmin: true): Promise<RecipientAdminDetail>;
-  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow, isAdmin: boolean): Promise<RecipientDetail | RecipientAdminDetail> {
+  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow): Promise<RecipientAdminDetail> {
     const base: RecipientDetail = {
-      ...listItemOf(row, isAdmin),
+      ...listItemOf(row, true),
       birthDate: row.birthDate,
       gender: row.gender,
       benefitType: row.benefitType,
@@ -110,15 +113,40 @@ export function createRecipientsService(deps: RecipientsDeps) {
       isGuardianAlertEnabled: row.isGuardianAlertEnabled,
       onlineDeviceCount: await countOnlineDevices(executor, row.id, offlineThresholdSec),
     };
-    if (!isAdmin) {
-      return base;
-    }
     return {
       ...base,
       addressDetail: await cipher.decrypt("address", row.addressDetailEnc),
       emergencyContacts: JSON.parse(await cipher.decrypt("contact", row.emergencyContactsEnc)) as RecipientAdminDetail["emergencyContacts"],
       livingNotes: row.livingNotes,
       healthNotes: row.healthNotesEnc ? await cipher.decrypt("health", row.healthNotesEnc) : null,
+    };
+  }
+
+  /** 담당자 상세는 허용 목록으로 하나씩 고릅니다(F-RCP-05 3번). 생년월일·수급여부·주소·건강정보는 싣지 않습니다. */
+  async function staffDetailOf(row: repo.RecipientRow): Promise<RecipientStaffDetail> {
+    const [assignees, deviceRows, openIncidents] = await Promise.all([
+      repo.listAssignmentRows(db, row.id),
+      loadDeviceSummaries(db, [row.id], offlineThresholdSec),
+      loadOpenIncidents(db, [row.id]),
+    ]);
+    const device = deviceRows[0];
+    const devices = { total: device?.total ?? 0, offline: device?.offline ?? 0, tooDark: device?.tooDark ?? 0 };
+    return {
+      id: row.id,
+      recipientCode: row.recipientCode,
+      name: row.name,
+      age: kstAge(row.birthDate, new Date()),
+      gender: row.gender,
+      careGroup: row.careGroup,
+      status: row.status,
+      level: dashboardStateOf({ openIncidents, devices }).level,
+      phone: row.phoneEnc ? await cipher.decrypt("phone", row.phoneEnc) : null,
+      assignees: assignees.map((assignee) => ({
+        userId: assignee.userId,
+        name: assignee.name,
+        role: assignee.role,
+        alertPriority: assignee.alertPriority === 1 || assignee.alertPriority === 2 ? assignee.alertPriority : null,
+      })),
     };
   }
 
@@ -151,19 +179,42 @@ export function createRecipientsService(deps: RecipientsDeps) {
     },
 
     /**
+     * `GET /recipients?view=offline-cache` — 담당자 폰이 서버 없이 보려고 저장할 번호·이름·전화번호(F-OPS-07).
+     * 1·2차로 배정된 대상자만 주고, 1·2차가 아니거나 담당자가 아니면(관리자 포함) 빈 목록입니다. 주소·건강정보는 읽지 않습니다.
+     */
+    async listOfflineCache(actor: RecipientActor, query: RecipientListQuery): Promise<{ items: RecipientOfflineCacheItem[]; nextCursor: string | null }> {
+      if (actor.role !== "CARE_WORKER" && actor.role !== "SOCIAL_WORKER") {
+        return { items: [], nextCursor: null };
+      }
+      const after = query.cursor ? decodeCursor(query.cursor, CursorPayload).code : undefined;
+      const rows = await repo.listOfflineCacheRecipients(db, { userId: actor.userId, afterCode: after, limit: query.limit });
+      const page = rows.slice(0, query.limit);
+      const last = page.at(-1);
+      const items = await Promise.all(
+        page.map(async (row) => ({
+          id: row.id,
+          recipientCode: row.recipientCode,
+          name: row.name,
+          phone: row.phoneEnc ? await cipher.decrypt("phone", row.phoneEnc) : null,
+        })),
+      );
+      return { items, nextCursor: rows.length > query.limit && last ? encodeCursor({ code: last.recipientCode }) : null };
+    },
+
+    /**
      * `GET /recipients/{recipientId}` — 배정된 담당자는 상세(전화번호 포함), 관리자는 상세 주소·비상연락망 등을 더한 응답.
      * 관리자가 상세 주소를 볼 때마다 감사 로그를 남깁니다(S13). 감사 로그를 못 남기면 응답하지 않습니다.
      */
-    async get(actor: RecipientActor, recipientId: string, traceId: string): Promise<RecipientDetail | RecipientAdminDetail> {
+    async get(actor: RecipientActor, recipientId: string, traceId: string): Promise<RecipientStaffDetail | RecipientAdminDetail> {
       await assertRecipientAccess(db, actor, recipientId);
       const row = await repo.findRecipient(db, recipientId);
       if (!row) {
         throw notFound();
       }
       if (actor.role !== "ADMIN") {
-        return detailOf(db, row, false);
+        return staffDetailOf(row);
       }
-      const detail = await detailOf(db, row, true);
+      const detail = await detailOf(db, row);
       await audit(db).record({
         action: "RECIPIENT_ADDRESS_VIEWED",
         actor: { type: "USER", id: actor.userId },
@@ -217,7 +268,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
               detail: { status: "PREPARING" },
               traceId,
             });
-            return detailOf(tx, row, true);
+            return detailOf(tx, row);
           });
         } catch (err) {
           const { code, constraint } = pgErrorOf(err);
@@ -332,7 +383,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
             traceId,
           });
         }
-        return detailOf(tx, row, true);
+        return detailOf(tx, row);
       });
     },
 

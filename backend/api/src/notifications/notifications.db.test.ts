@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { renderIncidentNotification, requestIncidentNotification } from "@ai-care/shared/incident";
 import { createOutbox } from "@ai-care/shared/queue";
-import { createLogger, loadConfig, AppError } from "@ai-care/shared";
+import { createLogger, issueAccessToken, loadConfig, AppError } from "@ai-care/shared";
+import { NotificationContentResponse } from "@ai-care/contracts";
+import { buildApp } from "../app.js";
 import { getNotificationContent } from "./notifications.service.js";
 
 // 알림 1건의 문구 조회 서비스 (#102 완료 조건 4번: 푸시에는 이름이 없고, 다른 사람의 알림 ID로 문구를 조회하면 거부된다).
@@ -33,6 +35,8 @@ describe.skipIf(!TEST_DB_URL)("알림 문구 조회 (#102)", () => {
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     outbox = createOutbox({
@@ -155,6 +159,41 @@ describe.skipIf(!TEST_DB_URL)("알림 문구 조회 (#102)", () => {
     }
     throw new Error("거부되어야 합니다");
   }
+
+  const SECRET = randomBytes(24).toString("hex");
+
+  async function get(notificationId: string, user: { id: string; role: "CARE_WORKER" | "GUARDIAN" | "SOCIAL_WORKER" | "ADMIN" | "RECIPIENT" } | null) {
+    const config = loadConfig();
+    const logger = createLogger({ service: "test", write: () => undefined });
+    const app = await buildApp({
+      logger,
+      checkDatabase: async () => undefined,
+      notifications: { db, outbox, config, jwtSecret: SECRET, ackTokenSecret: SECRET, logger },
+    });
+    const token = user ? issueAccessToken({ userId: user.id, role: user.role }, { secret: SECRET, ttlMin: config.auth.access_token_ttl_min }).token : null;
+    const res = await app.inject({ method: "GET", url: `/api/v1/notifications/${notificationId}`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+    await app.close();
+    return { status: res.statusCode, body: JSON.parse(res.body), cache: res.headers["cache-control"] };
+  }
+
+  it("GET /notifications/{notificationId}는 본인 알림의 문구를 계약 형식으로 주고 저장하지 않게 한다", async () => {
+    const w = await world();
+    const res = await get(w.guardianNotificationId, w.guardian);
+    expect(res.status).toBe(200);
+    expect(res.cache).toBe("no-store");
+    expect(NotificationContentResponse.safeParse(res.body.data).success).toBe(true);
+    expect(Object.keys(res.body.data).sort()).toEqual(
+      ["body", "channel", "createdAt", "incidentId", "notificationId", "recipientId", "reportId", "step", "title", "type", "visitLogId"].sort(),
+    );
+  });
+
+  it("GET /notifications/{notificationId}는 다른 사람의 알림이면 404, 토큰이 없으면 401이다", async () => {
+    const w = await world();
+    const other = await get(w.stepId, w.guardian);
+    expect(other.status).toBe(404);
+    expect(JSON.stringify(other.body)).not.toContain(RECIPIENT_NAME);
+    expect((await get(w.stepId, null)).status).toBe(401);
+  });
 
   it("받는 사람 본인에게는 템플릿 문구와 대상을 내준다", async () => {
     const w = await world();

@@ -1,10 +1,13 @@
 // 로그인 세션: 접근 토큰은 메모리에만, 갱신 토큰은 쿠키(PC 브라우저) 또는 `RefreshTokenStore`(껍데기)에 둡니다.
 import { ApiError, type CareApi, type LoginResponse, type SessionPort, type TokenDelivery } from "../api/index.js";
+import { createBrowserCrossTabRefresh, type CrossTabRefresh, type SharedRefresh } from "./crossTabRefresh.js";
 import type { RefreshTokenStore } from "./refreshTokenStore.js";
 
 export interface SessionManagerOptions {
   delivery: TokenDelivery;
   refreshTokenStore: RefreshTokenStore;
+  /** 탭 사이 갱신 조정. 없으면 브라우저의 Web Locks·BroadcastChannel을 씁니다(없는 환경은 탭 안 규칙만). */
+  crossTab?: CrossTabRefresh;
 }
 
 /** `setTimeout`이 받는 가장 긴 시간(약 24.8일). 접근 토큰은 이보다 훨씬 짧지만 넘치면 바로 돌아 버리므로 막아 둡니다. */
@@ -20,7 +23,11 @@ export class SessionManager implements SessionPort {
   private expiresAtMs: number | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private readonly options: SessionManagerOptions) {}
+  private readonly crossTab: CrossTabRefresh;
+
+  constructor(private readonly options: SessionManagerOptions) {
+    this.crossTab = options.crossTab ?? createBrowserCrossTabRefresh();
+  }
 
   /** `createCareApi`가 이 객체를 먼저 받아야 하므로 API는 나중에 이어 줍니다. */
   attach(api: CareApi): void {
@@ -123,6 +130,10 @@ export class SessionManager implements SessionPort {
     return this.refreshAccessToken();
   }
 
+  /**
+   * 갱신 요청은 한 번에 하나만 보냅니다(F-AUTH-04 3번, 부록 B 335번). 서버가 갱신마다 갱신 토큰을 바꾸므로 두 번 보내면
+   * 한쪽이 바뀐 값을 보내게 됩니다. 이 탭 안에서는 진행 중인 갱신을 함께 기다리고, 탭 사이는 `crossTab`이 하나만 보냅니다.
+   */
   refreshAccessToken(): Promise<boolean> {
     this.inflight ??= this.doRefresh().finally(() => {
       this.inflight = null;
@@ -131,17 +142,29 @@ export class SessionManager implements SessionPort {
   }
 
   private async doRefresh(): Promise<boolean> {
+    if (this.options.delivery === "BODY" && !this.options.refreshTokenStore.get()) return false;
+    const result = await this.crossTab.run(() => this.sendRefresh());
+    if (result.kind === "lost") {
+      this.forget();
+      return false;
+    }
+    this.setAccessToken(result.accessToken, result.accessTokenExpiresAt);
+    return true;
+  }
+
+  /** 서버에 갱신을 보냅니다. 본문 방식은 새 갱신 토큰을 받으면 바꿔 두고, `null`(유예 시간 안의 재시도)이면 가진 값을 그대로 둡니다. */
+  private async sendRefresh(): Promise<SharedRefresh> {
+    // 잠금을 기다리는 동안 다른 탭이 바꿔 둔 값을 쓰도록 여기서 다시 읽습니다.
     const stored = this.options.delivery === "BODY" ? this.options.refreshTokenStore.get() : null;
-    if (this.options.delivery === "BODY" && !stored) return false;
+    if (this.options.delivery === "BODY" && !stored) return { kind: "lost" };
     try {
       const result = await this.requireApi().auth.refreshTokens(stored);
-      this.setAccessToken(result.accessToken, result.accessTokenExpiresAt);
-      return true;
+      if (this.options.delivery === "BODY" && result.refreshToken) this.options.refreshTokenStore.set(result.refreshToken);
+      return { kind: "ok", accessToken: result.accessToken, accessTokenExpiresAt: result.accessTokenExpiresAt };
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         // 갱신 토큰이 없거나 폐기됐거나 만료됨: 로그인이 풀린 것입니다.
-        this.forget();
-        return false;
+        return { kind: "lost" };
       }
       // 서버 오류(5xx)와 연결 실패는 로그인이 풀린 것이 아닙니다. 갱신 토큰을 지키고 오류를 올립니다.
       throw error;

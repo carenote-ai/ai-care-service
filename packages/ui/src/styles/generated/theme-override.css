@@ -14,17 +14,17 @@
 
 /* primary 11단계, 기본 화면과 선명한 화면 (문서 11-13) */
 :root {
-  --krds-color-light-primary-5: #e2f7ed;
-  --krds-color-light-primary-10: #c3edda;
-  --krds-color-light-primary-20: #8addb7;
-  --krds-color-light-primary-30: #3ac686;
-  --krds-color-light-primary-40: #2e9e6b;
-  --krds-color-light-primary-50: #27855a;
-  --krds-color-light-primary-60: #1e6645;
-  --krds-color-light-primary-70: #154830;
-  --krds-color-light-primary-80: #0e2f1f;
-  --krds-color-light-primary-90: #081c13;
-  --krds-color-light-primary-95: #05130d;
+  --krds-color-light-primary-5: #eefbf5;
+  --krds-color-light-primary-10: #dcf6e9;
+  --krds-color-light-primary-20: #c0eed8;
+  --krds-color-light-primary-30: #9be3c0;
+  --krds-color-light-primary-40: #6fd6a5;
+  --krds-color-light-primary-50: #47c98d;
+  --krds-color-light-primary-60: #237c53;
+  --krds-color-light-primary-70: #1e6645;
+  --krds-color-light-primary-80: #154830;
+  --krds-color-light-primary-90: #0e2f1f;
+  --krds-color-light-primary-95: #081c13;
   --krds-color-high-contrast-primary-5: #e2f7ed;
   --krds-color-high-contrast-primary-10: #c3edda;
   --krds-color-high-contrast-primary-20: #8addb7;
@@ -36,6 +36,18 @@
   --krds-color-high-contrast-primary-80: #0e2f1f;
   --krds-color-high-contrast-primary-90: #081c13;
   --krds-color-high-contrast-primary-95: #05130d;
+  /* danger 11단계, 기본 화면만 (앱 디자인 개편 4단계) */
+  --krds-color-light-danger-5: #fdf0f0;
+  --krds-color-light-danger-10: #fbdddd;
+  --krds-color-light-danger-20: #f4b4b4;
+  --krds-color-light-danger-30: #eb8787;
+  --krds-color-light-danger-40: #df5f5f;
+  --krds-color-light-danger-50: #d14343;
+  --krds-color-light-danger-60: #b23434;
+  --krds-color-light-danger-70: #882828;
+  --krds-color-light-danger-80: #5c1b1b;
+  --krds-color-light-danger-90: #391111;
+  --krds-color-light-danger-95: #260b0b;
   /* 글꼴과 자간 (문서 11-17) */
   --krds-typo-font-type: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --krds-letter-spacing-none: -0.02em;
@@ -72,6 +84,6 @@ body {
     font-weight: var(--krds-font-weight-regular);
   }
   .krds-btn:not(.icon):not(.text) {
-    border-radius: var(--krds-radius-max);
+    border-radius: var(--krds-radius-medium3);
   }
 }

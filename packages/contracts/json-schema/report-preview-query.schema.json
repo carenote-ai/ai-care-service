@@ -1,0 +1,18 @@
+{
+  "$id": "ai-care/contracts/report-preview-query.schema.json",
+  "title": "report-preview-query",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "audience": {
+      "type": "string",
+      "enum": [
+        "AGENCY",
+        "GUARDIAN"
+      ]
+    }
+  },
+  "required": [
+    "audience"
+  ]
+}

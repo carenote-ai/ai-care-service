@@ -58,6 +58,8 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     const [agency] = await db
@@ -319,7 +321,7 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       const rows = await auditOf("DEVICE_REGISTRATION_CODE_ISSUED", recipient.id);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ actorType: "USER", actorId: adminId, targetType: "RECIPIENT", result: "SUCCESS" });
-      expect(rows[0]!.detail).toEqual({ codeId: data.codeId, location: "BEDROOM" });
+      expect(rows[0]!.detail).toEqual({ codeId: data.codeId, location: "BEDROOM", actorRole: "ADMIN" });
       const hash = hashDeviceRegistrationCode(data.code);
       const audits = JSON.stringify(await db.select().from(auditLogs));
       const logs = logLines.join("\n");
@@ -330,14 +332,34 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(logs).toContain(data.codeId);
     });
 
-    it("관리자가 아닌 계정은 발급할 수 없다(배정된 담당자도 403, 토큰이 없으면 401)", async () => {
+    it("배정된 생활지원사는 발급할 수 있고, 감사 로그에 발급한 사람의 역할이 남는다(#658)", async () => {
+      const recipient = await makeRecipient();
+      const { user, token } = await assignedStaff(recipient.id);
+      const res = await req("POST", `/recipients/${recipient.id}/device-registration-codes`, token, { location: "BEDROOM", label: "안방" });
+      expect(res.status, res.raw).toBe(201);
+      DeviceRegistrationCodeCreateResponse.parse(res.body.data);
+      const byAdmin = await issue(recipient.id);
+      const rows = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, "DEVICE_REGISTRATION_CODE_ISSUED"), eq(auditLogs.targetId, recipient.id)));
+      const roleOf = (codeId: string) => (rows.find((row) => (row.detail as { codeId: string }).codeId === codeId)!.detail as { actorRole: string }).actorRole;
+      expect(roleOf(res.body.data.codeId)).toBe("CARE_WORKER");
+      expect(roleOf(byAdmin.codeId)).toBe("ADMIN");
+      expect(rows.find((row) => row.actorId === user.id)).toBeDefined();
+    });
+
+    it("배정되지 않은 생활지원사·사회복지사·보호자는 발급할 수 없다(403, 토큰이 없으면 401)", async () => {
       const recipient = await makeRecipient();
       const body = { location: "BEDROOM", label: "안방" };
       const url = `/recipients/${recipient.id}/device-registration-codes`;
-      const { token: staffToken } = await assignedStaff(recipient.id);
+      const unassigned = await assignedStaff((await makeRecipient()).id);
       const social = await assignedStaff(recipient.id, "SOCIAL_WORKER");
       const guardian = await makeUser("GUARDIAN", { agencyId: null });
-      for (const token of [staffToken, social.token, tokenOf(guardian.id, "GUARDIAN")]) {
+      const other = await req("POST", url, unassigned.token, body);
+      expect(other.status).toBe(403);
+      expect(other.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      for (const token of [social.token, tokenOf(guardian.id, "GUARDIAN")]) {
         const res = await req("POST", url, token, body);
         expect(res.status).toBe(403);
         expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
@@ -441,11 +463,18 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(Object.keys(res.body.data).sort()).toEqual(["codeId", "device", "expiresAt", "recipientId", "serverTime", "status", "usedAt"]);
     });
 
-    it("관리자만 볼 수 있고, 없는 코드는 404다", async () => {
+    it("배정된 생활지원사도 코드 상태를 보고, 배정되지 않은 생활지원사와 사회복지사는 403이다(#658)", async () => {
       const recipient = await makeRecipient();
       const data = await issue(recipient.id);
-      const { token } = await assignedStaff(recipient.id);
-      expect((await req("GET", `/device-registration-codes/${data.codeId}`, token)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      const url = `/device-registration-codes/${data.codeId}`;
+      const assigned = await assignedStaff(recipient.id);
+      expect((await req("GET", url, assigned.token)).status).toBe(200);
+      const unassigned = await assignedStaff((await makeRecipient()).id);
+      expect((await req("GET", url, unassigned.token)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      // 없는 코드도 배정되지 않은 코드와 같게 답해, 코드가 있는지 알려 주지 않습니다.
+      expect((await req("GET", `/device-registration-codes/${randomUUID()}`, unassigned.token)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      const social = await assignedStaff(recipient.id, "SOCIAL_WORKER");
+      expect((await req("GET", url, social.token)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       expect((await req("GET", `/device-registration-codes/${randomUUID()}`, adminToken)).status).toBe(404);
     });
   });

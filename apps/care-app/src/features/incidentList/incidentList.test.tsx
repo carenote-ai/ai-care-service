@@ -49,12 +49,15 @@ const make = (init: MockIncidentInit) => ({ silent: true, ...init });
 /** 줄(사건 하나로 가는 링크)들. 메뉴의 `/incidents` 링크는 빼고 `/incidents/:id`만 셉니다. */
 const rows = () => screen.queryAllByRole("link").filter((link) => /^\/incidents\/[^/]+$/.test(link.getAttribute("href") ?? ""));
 const rowIds = () => rows().map((row) => row.getAttribute("href")!.split("/").pop()!);
-/** 그 제목의 묶음(제목과 줄 목록을 함께 담은 가장 가까운 칸) */
+/** 그 제목의 묶음(제목과 줄을 함께 담은 칸). 제목 뒤에 "1건"처럼 건수가 붙을 수 있습니다. */
+const headingOf = (title: string) => screen.getByRole("heading", { name: new RegExp(`^${title}( \\d+건)?$`), level: 2 });
+const findHeading = (title: string) => screen.findByRole("heading", { name: new RegExp(`^${title}( \\d+건)?$`), level: 2 });
+const queryHeading = (title: string) => screen.queryByRole("heading", { name: new RegExp(`^${title}( \\d+건)?$`), level: 2 });
 function sectionOf(title: string): HTMLElement {
-  let node: HTMLElement | null = screen.getByRole("heading", { name: title, level: 2 });
-  while (node && !node.querySelector("ul")) node = node.parentElement;
-  return node!;
+  return headingOf(title).closest("section")!;
 }
+/** 묶음 제목 글자(건수는 뺌) */
+const titles = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/ ?\d+건$/, ""));
 
 describe("ST-030 진행 중 사건은 위에 같은 순서로 고정", () => {
   it("긴급 창과 같은 순서(위험 지속, 상태를 볼 수 없음, 누움 확인, 회복 확인 대기)로 맨 위에 놓고, 회복 확인 대기에는 '확인 필요' 배지가 붙는다", async () => {
@@ -69,14 +72,13 @@ describe("ST-030 진행 중 사건은 위에 같은 순서로 고정", () => {
         soon: server.incidents.create(make({ ...INCIDENT_SCENARIOS.active, dueInSec: 20, detectedAgoSec: 8 * MIN })).id,
       };
     });
-    await screen.findByRole("heading", { name: "진행 중", level: 2 });
+    await findHeading("진행 중");
     const ordered = rowIds();
     expect(ordered.slice(0, 5)).toEqual([ids.soon, ids.later, ids.unobserved, ids.lying, ids.recovery]); // 위험 지속은 남은 시간이 짧은 순
     expect(ordered).toHaveLength(6);
     const recoveryRow = rows()[4]!;
     expect(within(recoveryRow).getByText("확인 필요")).toBeTruthy();
     expect(screen.getAllByText("확인 필요")).toHaveLength(1);
-    expect(within(recoveryRow).getByText("진행 중")).toBeTruthy();
   });
 
   it("진행 중 줄은 목록을 아무리 내려도 지난 사건보다 위에 있다(지난 사건이 더 최근이어도)", async () => {
@@ -84,9 +86,9 @@ describe("ST-030 진행 중 사건은 위에 같은 순서로 고정", () => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, detectedAgoSec: 30 })); // 방금 끝난 사건
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.active, detectedAgoSec: 6 * 3600 })); // 오래된 진행 중
     });
-    await screen.findByRole("heading", { name: "진행 중", level: 2 });
-    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["진행 중", "지난 사건"]);
+    await findHeading("진행 중");
+    // 지난 사건은 날짜별로 묶는다(방금 끝난 사건은 "오늘")
+    expect(titles()).toEqual(["진행 중", "오늘"]);
   });
 });
 
@@ -96,13 +98,13 @@ describe("ST-030 대응 중 고정", () => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.otherActed, contactViewInSec: 10 * MIN, detectedAgoSec: 50 * MIN }));
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, detectedAgoSec: 10 * MIN })); // 더 최근이지만 끝난 사건
     });
-    await screen.findByRole("heading", { name: "대응 중", level: 2 });
+    await findHeading("대응 중");
     expect(within(sectionOf("대응 중")).getAllByText("대응 중").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["대응 중", "지난 사건"]);
+    expect(titles()).toEqual(["대응 중", "오늘"]);
 
     act(() => vi.setSystemTime(T0 + 11 * MIN * 1000)); // 열람 시각을 넘김
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "대응 중", level: 2 })).toBeNull(), { timeout: 3000 });
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["지난 사건"]);
+    await waitFor(() => expect(queryHeading("대응 중")).toBeNull(), { timeout: 3000 });
+    expect(titles()).toEqual(["오늘"]);
     expect(rows()).toHaveLength(2);
   });
 
@@ -115,19 +117,19 @@ describe("ST-030 대응 중 고정", () => {
       server.incidents.update(mine.id, { contactViewUntilMs: T0 + 40 * MIN * 1000 }, { silent: true }); // 내가 40분까지 연장함
       notExtended = server.incidents.create(make({ ...INCIDENT_SCENARIOS.otherActed, contactViewInSec: 8 * MIN, detectedAgoSec: 55 * MIN })).id; // 다른 담당자 조치(연장 없음)
     });
-    await screen.findByRole("heading", { name: "대응 중", level: 2 });
+    await findHeading("대응 중");
     expect(rowIds()).toEqual([extended, notExtended].sort((a, b) => rowIds().indexOf(a) - rowIds().indexOf(b)));
     expect(rowIds()).toHaveLength(2);
 
     act(() => vi.setSystemTime(T0 + 10 * MIN * 1000)); // 원래 열람 시각(8분)은 지나고 연장한 시각(40분)은 전
-    await waitFor(() => expect(sectionOf("지난 사건")).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(titles()).toEqual(["대응 중", "오늘"]), { timeout: 3000 });
     const responding = within(sectionOf("대응 중")).getAllByRole("link");
     expect(responding.map((row) => row.getAttribute("href"))).toEqual([`/incidents/${extended}`]);
-    const past = within(sectionOf("지난 사건")).getAllByRole("link");
+    const past = within(sectionOf("오늘")).getAllByRole("link");
     expect(past.map((row) => row.getAttribute("href"))).toEqual([`/incidents/${notExtended}`]);
 
     act(() => vi.setSystemTime(T0 + 41 * MIN * 1000)); // 연장한 시각까지 지남
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "대응 중", level: 2 })).toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(queryHeading("대응 중")).toBeNull(), { timeout: 3000 });
   });
 });
 
@@ -156,10 +158,17 @@ describe("ST-030 배정되지 않은 대상자의 사건", () => {
 });
 
 describe("ST-030 거르기", () => {
+  /** 필터 줄의 칩(상태·종류·기간·대상자 순서). 값을 고르면 칩 글자가 그 값으로 바뀌므로 자리로 찾습니다. */
+  const FILTER_INDEX = { 상태: 0, 종류: 1, 기간: 2, 대상자: 3 } as const;
+  const chipButton = (group: keyof typeof FILTER_INDEX) => within(screen.getByRole("group", { name: "거르기" })).getAllByRole("button")[FILTER_INDEX[group]]!;
   async function openFilters() {
-    fireEvent.click(await screen.findByRole("button", { name: /^거르기/ }));
+    expect(await screen.findByRole("group", { name: "거르기" })).toBeTruthy();
   }
-  const chip = (group: string, name: string) => within(screen.getByRole("radiogroup", { name: group })).getByLabelText(name);
+  /** 칩을 눌러 그 아래에 뜨는 목록에서 값을 고릅니다. */
+  const pick = (group: keyof typeof FILTER_INDEX, name: string) => {
+    fireEvent.click(chipButton(group));
+    fireEvent.click(within(screen.getByRole("menu", { name: group })).getByRole("menuitemradio", { name }));
+  };
 
   async function seedMixed() {
     const kinds: Record<string, string> = {};
@@ -179,54 +188,72 @@ describe("ST-030 거르기", () => {
   it("상태: 진행 중·조치 완료·오탐 종료 가운데 고른 것만 보인다", async () => {
     const { kinds } = await seedMixed();
     await openFilters();
-    fireEvent.click(chip("상태", "진행 중"));
+    pick("상태", "진행 중");
     await waitFor(() => expect(rowIds()).toEqual([kinds.activeFall]));
-    fireEvent.click(chip("상태", "오탐 종료"));
+    pick("상태", "오탐 종료");
     await waitFor(() => expect(rowIds()).toEqual([kinds.dismissedFall]));
-    fireEvent.click(chip("상태", "조치 완료"));
+    pick("상태", "조치 완료");
     await waitFor(() => expect(rowIds().sort()).toEqual([kinds.resolvedFall, kinds.resolvedHelp, kinds.oldResolved, kinds.veryOld].sort()));
   });
 
   it("종류: 고른 종류만 보인다", async () => {
     const { kinds } = await seedMixed();
     await openFilters();
-    fireEvent.click(chip("종류", "도움 요청"));
+    pick("종류", "도움 요청");
     await waitFor(() => expect(rowIds()).toEqual([kinds.resolvedHelp]));
   });
 
   it("기간: 오늘·최근 7일·최근 30일 안의 사건만 보인다(한국 시간 기준)", async () => {
     const { kinds } = await seedMixed();
     await openFilters();
-    fireEvent.click(chip("기간", "최근 30일"));
+    pick("기간", "최근 30일");
     await waitFor(() => expect(rowIds()).toHaveLength(5));
     expect(rowIds()).not.toContain(kinds.veryOld);
-    fireEvent.click(chip("기간", "최근 7일"));
+    pick("기간", "최근 7일");
     await waitFor(() => expect(rowIds()).toHaveLength(4));
     expect(rowIds()).not.toContain(kinds.oldResolved);
-    fireEvent.click(chip("기간", "오늘")); // KST 14:00 기준 오늘 0시 이후: 3시간 전(11:00)까지 보임
+    pick("기간", "오늘"); // KST 14:00 기준 오늘 0시 이후: 3시간 전(11:00)까지 보임
     await waitFor(() => expect(rowIds()).toHaveLength(4));
   });
 
   it("대상자: 고른 대상자의 사건만 보이고, 고르면 거르기 개수가 표시된다", async () => {
     const { kinds } = await seedMixed();
     await openFilters();
-    fireEvent.click(chip("대상자", "김○○"));
+    pick("대상자", "김○○ 님");
     await waitFor(() => expect(rowIds().sort()).toEqual([kinds.resolvedHelp, kinds.dismissedFall, kinds.oldResolved].sort()));
-    expect(screen.getByRole("button", { name: "거르기 (1)" })).toBeTruthy();
-    fireEvent.click(chip("종류", "도움 요청"));
+    // 고른 값은 칩 글자로 보인다
+    expect(chipButton("대상자").textContent).toBe("김○○ 님");
+    expect(chipButton("대상자").className).toBe("on");
+    pick("종류", "도움 요청");
     await waitFor(() => expect(rowIds()).toEqual([kinds.resolvedHelp]));
-    expect(screen.getByRole("button", { name: "거르기 (2)" })).toBeTruthy();
+    expect(chipButton("종류").textContent).toBe("도움 요청");
   });
 
   it("맞는 사건이 없으면 안내와 '거르기 지우기'가 보이고, 지우면 처음 목록으로 돌아온다", async () => {
     await seedMixed();
     await openFilters();
-    fireEvent.click(chip("대상자", "이○○"));
+    pick("대상자", "이○○ 님");
     expect(await screen.findByText("조건에 맞는 사건이 없습니다.")).toBeTruthy();
-    const clear = screen.getAllByRole("button", { name: "거르기 지우기" });
-    fireEvent.click(clear[clear.length - 1]!);
+    fireEvent.click(screen.getByRole("button", { name: "거르기 지우기" }));
     await waitFor(() => expect(rows()).toHaveLength(6));
-    expect(screen.getByRole("button", { name: "거르기" })).toBeTruthy();
+    expect(chipButton("대상자").textContent).toBe("대상자");
+  });
+});
+
+describe("ST-030 지난 사건을 날짜별로 묶기", () => {
+  it("오늘 끝난 사건은 '오늘', 그 전 날짜는 '12월 7일'처럼 묶고, 날짜별 카드 안에 최신순으로 둔다", async () => {
+    await openList(({ server }) => {
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, recipientName: "오늘일찍", detectedAgoSec: 3 * 3600 })); // KST 11:00
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, recipientName: "오늘늦게", detectedAgoSec: 600 })); // KST 13:50
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, recipientName: "하루전", detectedAgoSec: 24 * 3600 })); // 12월 7일 14:00
+    });
+    await findHeading("오늘");
+    expect(titles()).toEqual(["오늘", "12월 7일"]);
+    const today = within(sectionOf("오늘")).getAllByRole("link");
+    expect(today.map((row) => within(row).getByText(/오늘/).textContent)).toEqual(["오늘늦게", "오늘일찍"]);
+    expect(within(sectionOf("12월 7일")).getAllByRole("link")).toHaveLength(1);
+    // 지난 사건의 줄은 날짜별 카드(목록) 안에 있다
+    expect(within(screen.getByRole("list", { name: "지난 사건 오늘" })).getAllByRole("link")).toHaveLength(2);
   });
 });
 
@@ -242,9 +269,9 @@ describe("ST-030 20건씩 이어서 받기", () => {
     const ids = rowIds();
     expect(new Set(ids).size).toBe(ids.length);
     expect(harness.server.requests.filter((r) => r.path.startsWith("/incidents?") || r.path === "/incidents").length).toBeGreaterThanOrEqual(3);
-    // 지난 사건은 감지 시각 최신순
-    const pastLinks = within(sectionOf("지난 사건")).getAllByRole("link");
-    expect(pastLinks).toHaveLength(45);
+    // 진행 중·대응 중을 뺀 나머지가 지난 사건 45건이고, 날짜별 묶음 안에서 감지 시각 최신순이다.
+    const pinned = ["진행 중", "대응 중"].flatMap((title) => (queryHeading(title) ? within(sectionOf(title)).getAllByRole("link") : []));
+    expect(rows().length - pinned.length).toBe(45);
   });
 
   it("쪽 사이에 새 사건이 생기거나 진행 중 사건이 끝나도 같은 줄이 두 번 나오거나 빠지지 않는다", async () => {
@@ -384,9 +411,11 @@ describe("ST-030 끝난 사건을 누르면 사건 기록(ST-031)", () => {
 
 describe("ST-030 실패와 계정 경계", () => {
   it("처음 받기에 실패하면 안내와 '다시 시도'가 보이고, 다시 시도하면 목록이 뜬다", async () => {
-    const harness = await openApp();
+    // 앱을 열 때 받는 목록 요청(긴급 창 맞추기, 홈의 사건 카드 #158)이 먼저 실패하고, 목록 화면의 처음 받기도 실패합니다. 앞의 요청이 셋이라 넷을 실패시킵니다.
+    const failing = createHarness();
+    failing.server.failNextLists(4);
+    const harness = await openApp("TEST-S01", failing);
     harness.server.incidents.create(make(INCIDENT_SCENARIOS.active));
-    harness.server.failNextLists(1);
     await go("/incidents");
     expect(await screen.findByText("불러오지 못했습니다.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
@@ -440,8 +469,8 @@ describe("ST-030 실패와 계정 경계", () => {
     act(() => harness.server.releaseLists()); // 앞 계정의 늦은 응답과 이 계정의 응답이 함께 돌아온다
     expect(await screen.findByText("경계")).toBeTruthy();
     // 이 계정 기준으로는 지난 사건이다. 앞 계정 기준의 '대응 중'이 남아 있으면 안 된다.
-    expect(screen.queryByRole("heading", { name: "대응 중", level: 2 })).toBeNull();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["지난 사건"]);
+    expect(queryHeading("대응 중")).toBeNull();
+    expect(titles()).toHaveLength(1);
     expect(rows()).toHaveLength(1);
   });
 });

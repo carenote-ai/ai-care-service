@@ -1,7 +1,7 @@
 // 7장 4-7 보고서.
 import { DeliveryChannel, DeliveryStatus, ReportAudience, ReportStatus, ReportType } from "@ai-care/contracts";
 import { sql } from "drizzle-orm";
-import { boolean, check, date, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, integer, jsonb, pgTable, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agencies, users } from "./accounts.js";
 import { baseColumns, ts, values } from "./columns.js";
 import { incidents } from "./incidents.js";
@@ -81,9 +81,15 @@ export const reportDeliveries = pgTable(
     /** 기관에 보낸 PDF의 S3 경로 (개인정보 없음) */
     attachmentStorageKey: text("attachment_storage_key"),
     attemptCount: integer("attempt_count").notNull().default(0),
+    /** 수동 재전송 횟수. 받는 사람마다 `report.resend_max_count`까지 (보안 SR-09) */
+    resendCount: integer("resend_count").notNull().default(0),
     lastError: text("last_error"),
     deliveredAt: ts("delivered_at"),
     readAt: ts("read_at"),
   },
-  () => [check("report_deliveries_target_check", sql`num_nonnulls(guardian_user_id, agency_id) = 1`)],
+  (t) => [
+    check("report_deliveries_target_check", sql`num_nonnulls(guardian_user_id, agency_id) = 1`),
+    // 보고서마다 받는 사람·채널 하나에 한 줄. 같은 작업이 동시에 처리돼도 두 줄이 되지 않게 합니다.
+    uniqueIndex("report_deliveries_recipient_key").on(t.reportId, t.channel, sql`coalesce(${t.guardianUserId}, ${t.agencyId})`),
+  ],
 );

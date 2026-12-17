@@ -9,7 +9,11 @@ const posNum = z.number().positive();
 const pct = z.number().int().min(1).max(100);
 const weight = z.number().int().min(0).max(100);
 const ratio = z.number().gt(0).lte(1);
-const nullableVersion = z.string().min(1).nullable();
+/** 앱 버전 설정 값. Android `versionName`의 `주.부.수`이고 비어 있으면 `null`(검사하지 않음). 형식은 명세 1장 5·부록 B 257번 */
+const nullableVersion = z
+  .string()
+  .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, { message: "주.부.수 형식이어야 합니다" })
+  .nullable();
 
 const lyingShape = {
   torso_angle_deg: z.number().int().min(1).max(180),
@@ -31,7 +35,6 @@ const alertShape = {
   send_retry_count: z.number().int().min(1).max(10),
   send_retry_delays_sec: z.array(posInt).min(1),
   escalation_hard_limit_sec: posInt.nullable(),
-  still_confirm_sec: posInt,
   recheck_stale_sec: posInt,
   recheck_summary_stale_sec: posInt,
   recovery_hold_sec: posInt,
@@ -60,6 +63,7 @@ const alertShape = {
   false_call_alert_count: posInt,
 };
 const alertProfileShape = {
+  still_confirm_sec: posInt, // 낙상 후 무동작 확인. 시연 프로필만 짧게 둠 (#662)
   read_timeout_sec: posInt,
   action_timeout_sec: posInt,
   recheck_sec: posInt,
@@ -70,30 +74,73 @@ const aiShape = {
   retrain_interval_day: posInt,
   min_eval_per_label: posInt,
   max_dangerous_miss_rate: z.number().gte(0).lte(1),
-  false_alarm_threshold: ratio,
 };
 const aiProfileShape = {
   min_train_samples: posInt,
   min_samples_per_label: posInt,
 };
 
+const fallShape = {
+  score_threshold: pct,
+  high_score_threshold: pct,
+  clip_before_sec: posInt,
+  /** 좌표 클립에서 넘어진 때 뒤의 길이(초). 클립은 앞 `clip_before_sec` + 뒤 이 값 (#785) */
+  clip_after_sec: z.number().int().min(0),
+  time_context_weight: weight,
+  hip_drop_window_sec: posNum,
+  hip_drop_ratio: ratio,
+  torso_change_deg: z.number().int().min(1).max(180),
+  torso_change_window_sec: posNum,
+  weight_hip_drop: weight,
+  weight_torso_change: weight,
+  weight_box_flip: weight,
+  weight_still: weight,
+  /**
+   * 낙상 후보 뒤 누움 조건을 볼지(F-DET-02, 01장 5, 부록 B 327번, #673). `false`이면 누움 조건 없이 무동작 확인으로 갑니다.
+   * 실제로 쓰는 값은 민감도 묶음(`fall_sensitivity.presets`)이 정하고, 이 값은 묶음을 덮기 전의 공통 값입니다.
+   */
+  require_lying: z.boolean(),
+};
+const fallProfileShape = {
+  still_after_lying_sec: posInt, // "누운 뒤 움직임 적음"의 기준 시간. 시연 프로필만 짧게 둠 (#662)
+};
+
+/**
+ * 낙상 감지 민감도 묶음 이름(F-ADM-04, 01장 5, 부록 B 327번, #673). contracts `FallSensitivityPreset`과 같은 목록입니다.
+ * `sit`은 시연(앉아도 감지) 전용이라 처음 값(`fall_sensitivity.default_preset`)이 될 수 없습니다.
+ */
+export const FALL_SENSITIVITY_PRESETS = ["sit", "high", "normal", "low"] as const;
+export type FallSensitivityPresetName = (typeof FALL_SENSITIVITY_PRESETS)[number];
+
+/** 묶음 하나가 정하는 일곱 키. 범위는 덮을 키(`fall.*`·`alert.still_confirm_sec`)의 범위 그대로입니다. */
+const fallSensitivityPresetSchema = z.strictObject({
+  fall: z.strictObject({
+    hip_drop_window_sec: fallShape.hip_drop_window_sec,
+    hip_drop_ratio: fallShape.hip_drop_ratio,
+    torso_change_window_sec: fallShape.torso_change_window_sec,
+    torso_change_deg: fallShape.torso_change_deg,
+    still_after_lying_sec: fallProfileShape.still_after_lying_sec,
+    require_lying: fallShape.require_lying,
+  }),
+  alert: z.strictObject({
+    still_confirm_sec: alertProfileShape.still_confirm_sec,
+  }),
+});
+export type FallSensitivityPresetValues = z.infer<typeof fallSensitivityPresetSchema>;
+
+const fallSensitivitySchema = z.strictObject({
+  default_preset: z.enum(FALL_SENSITIVITY_PRESETS),
+  presets: z.strictObject({
+    sit: fallSensitivityPresetSchema,
+    high: fallSensitivityPresetSchema,
+    normal: fallSensitivityPresetSchema,
+    low: fallSensitivityPresetSchema,
+  }),
+});
+
 const commonShape = {
   lying: z.strictObject(lyingShape),
-  fall: z.strictObject({
-    score_threshold: pct,
-    high_score_threshold: pct,
-    clip_before_sec: posInt,
-    time_context_weight: weight,
-    hip_drop_window_sec: posNum,
-    hip_drop_ratio: ratio,
-    torso_change_deg: z.number().int().min(1).max(180),
-    torso_change_window_sec: posNum,
-    still_after_lying_sec: posInt,
-    weight_hip_drop: weight,
-    weight_torso_change: weight,
-    weight_box_flip: weight,
-    weight_still: weight,
-  }),
+  fall: z.strictObject(fallShape),
   posture: z.strictObject({
     standing_torso_deg: z.number().int().min(1).max(90),
     standing_thigh_ratio: ratio,
@@ -109,6 +156,13 @@ const commonShape = {
   audit: z.strictObject({
     fallback_save_timeout_sec: posInt,
     fallback_alert_interval_min: posInt,
+  }),
+  /** 기기 보안 이벤트 몰림 알림 `DEVICE_SECURITY_EVENT_BURST`(02 F-OPS-05, 03 F-NTF-05, 부록 B 337번). 보안 확인 12/9(#308 S6 나), 키 이름은 `[제안]` */
+  security: z.strictObject({
+    /** 같은 기기의 보안 이벤트를 세는 시간(분) */
+    device_event_burst_window_min: posInt,
+    /** 그 시간 안에 이 횟수 이상이면 알림. 1이면 보안 이벤트마다 알리게 되어 2부터 받습니다. */
+    device_event_burst_count: z.number().int().min(2),
   }),
   incident: z.strictObject({
     merge_window_sec: posInt,
@@ -160,6 +214,8 @@ const commonShape = {
     refresh_token_ttl_day: posInt,
     admin_refresh_token_ttl_day: posInt,
     refresh_expiring_notice_day: posInt,
+    refresh_reuse_grace_sec: posInt,
+    session_max_day: posInt,
     login_fail_max_count: posInt,
     login_lock_min: posInt,
     inactive_warn_day: posInt,
@@ -175,10 +231,31 @@ const commonShape = {
     offline_cache_day: posInt,
     draft_hour: posInt,
     clip_after_report_day: posInt,
+    /** 사건 직전 10초 좌표의 최장 보관(사건 종료 뒤 날 수). `[제안]` 보안 확인 전 (#639) */
+    clip_max_after_close_day: posInt,
     pdf_after_confirm_day: posInt,
     heartbeat_day: posInt,
     admin_code_after_expire_hour: posInt,
     deleted_user_anonymize_day: posInt,
+  }),
+  /**
+   * 규칙이 놓친 낙상의 섀도 기록 전용 메시지 (03 F-DET-02, 07장 6, 부록 B 320번·부록 C, #612). `[제안]`, 보안 확인 전.
+   * 서버는 `record_keep_day`(보존 정리)와 `model_sha256`(섀도 모델 받기 API, #651)을 읽습니다. 나머지 세 키는 감지 앱(#596)이 읽는 값이라 서버는 검사만 합니다.
+   */
+  shadow: z.strictObject({
+    /** 모델 점수(0~1)가 이 값 이상이면 보냄 */
+    record_threshold: ratio,
+    record_min_interval_sec: posInt,
+    record_max_per_day: posInt,
+    record_keep_day: posInt,
+    /**
+     * 감지 앱이 받아 쓸 섀도 모델 파일의 SHA-256(16진수 소문자 64자). `null`이면 내려줄 모델이 없습니다(03 F-DET-02 "모델 파일", 06장 3-9, 부록 B 323번).
+     * 감지 설정 응답의 `detection.shadow.modelSha256`(contracts `ShadowModelSha256`과 같은 형식)이고, 감지 값이라 설정 버전 해시에도 들어갑니다.
+     */
+    model_sha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, { message: "16진수 소문자 64자여야 합니다" })
+      .nullable(),
   }),
   ai: z.strictObject(aiShape),
   chat: z.strictObject({
@@ -190,11 +267,27 @@ const commonShape = {
     rate_limit_per_min: posInt,
     max_concurrency: posInt,
   }),
+  /** 관리자가 고르는 낙상 감지 민감도 묶음(F-ADM-04, #673). 묶음을 덮는 일은 `applyFallSensitivityPreset`이 합니다. */
+  fall_sensitivity: fallSensitivitySchema,
 };
+
+/**
+ * 운영 알림 재시도 값(`common.alert`의 세 키)의 모양. 설정 파일 전체가 틀려도 이 세 키만 따로 읽어
+ * 설정값 이상 알림을 보낼 때 씁니다(#95). 범위는 위 `alertShape` 그대로입니다. 다른 키는 무시합니다.
+ */
+export const opsAlertPolicyConfigSchema = z.object({
+  send_retry_count: alertShape.send_retry_count,
+  send_retry_delays_sec: alertShape.send_retry_delays_sec,
+  mock119_timeout_sec: alertShape.mock119_timeout_sec,
+});
+
+/** 프로필을 합친 뒤 `fall.*`의 모양. 지난 설정 버전의 보관 값을 다시 읽을 때도 씁니다(#95). */
+export const fallConfigSchema = z.strictObject({ ...fallShape, ...fallProfileShape });
 
 /** 프로필마다 달라지는 키. 파일의 `common`에는 두지 않고 `profiles.<이름>` 아래에만 둡니다. */
 const profileSchema = z.strictObject({
   lying: z.strictObject(lyingProfileShape),
+  fall: z.strictObject(fallProfileShape),
   alert: z.strictObject(alertProfileShape),
   ai: z.strictObject(aiProfileShape),
 });
@@ -219,11 +312,12 @@ export const fileSchema = z.strictObject({
 export const configSchema = z
   .strictObject({
     lying: z.strictObject({ ...lyingShape, ...lyingProfileShape }),
-    fall: commonShape.fall,
+    fall: fallConfigSchema,
     posture: commonShape.posture,
     alert: z.strictObject({ ...alertShape, ...alertProfileShape }),
     outbox: commonShape.outbox,
     audit: commonShape.audit,
+    security: commonShape.security,
     incident: commonShape.incident,
     device: commonShape.device,
     realtime: commonShape.realtime,
@@ -233,8 +327,10 @@ export const configSchema = z
     help: commonShape.help,
     auth: commonShape.auth,
     retention: commonShape.retention,
+    shadow: commonShape.shadow,
     ai: z.strictObject({ ...aiShape, ...aiProfileShape }),
     chat: commonShape.chat,
+    fall_sensitivity: commonShape.fall_sensitivity,
   })
   .superRefine((cfg, ctx) => {
     // 키 하나만으로 정할 수 없는 조건. 어긋나면 어느 키가 문제인지 경로로 알립니다.
@@ -243,6 +339,13 @@ export const configSchema = z
         code: "custom",
         path: ["alert", "send_retry_delays_sec"],
         message: "길이가 alert.send_retry_count - 1과 같아야 합니다",
+      });
+    }
+    if (cfg.retention.clip_max_after_close_day < cfg.retention.clip_after_report_day) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["retention", "clip_max_after_close_day"],
+        message: "retention.clip_after_report_day보다 짧을 수 없습니다",
       });
     }
     if (cfg.outbox.publish_timeout_sec >= cfg.outbox.republish_after_sec) {
@@ -280,6 +383,14 @@ export const configSchema = z
         code: "custom",
         path: ["device", "state_poll_incident_sec"],
         message: "device.state_poll_sec보다 길 수 없습니다",
+      });
+    }
+    // '시연(앉아도 감지)'는 시연 전용이라 처음 값으로 둘 수 없습니다(01장 5, 부록 B 327번).
+    if (cfg.fall_sensitivity.default_preset === "sit") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fall_sensitivity", "default_preset"],
+        message: "sit(시연 전용)은 처음 값이 될 수 없습니다",
       });
     }
   });

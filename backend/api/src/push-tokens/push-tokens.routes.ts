@@ -1,17 +1,19 @@
-import { PushTokenRegisterRequest } from "@ai-care/contracts";
+import { PushTokenRegisterRequest, PushTokenUpdateRequest, Uuid } from "@ai-care/contracts";
 import { ok } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
 import { createAccessGuard, requireAuthUser, type AccessGuardDeps } from "../auth/access.js";
-import { registerPushToken } from "./push-tokens.service.js";
+import { registerPushToken, removePushToken, updatePushToken } from "./push-tokens.service.js";
 
-// `POST /api/v1/push-tokens` (명세 06장 2, F-AUTH-06, 이슈 #97 중간발표 범위).
-// 승인 대기(`PENDING`) 계정도 등록할 수 있습니다(승인 푸시용, `allowInactive`). 담당자·보호자만 부릅니다.
-// `PATCH`·`DELETE`는 중간발표 뒤입니다.
+// `POST /api/v1/push-tokens`, `PATCH`·`DELETE /api/v1/push-tokens/{pushTokenId}` (명세 06장 2, F-AUTH-06, 이슈 #97).
+// 승인 대기(`PENDING`) 계정도 등록·보고·삭제할 수 있습니다(승인 푸시용, `allowInactive`). 담당자·보호자만 부릅니다.
+// `PATCH`·`DELETE`는 본인 토큰만 다룹니다.
 
 export type PushTokenRoutesDeps = AccessGuardDeps;
 
 const REGISTRANTS = ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN"] as const;
+const TokenParams = z.object({ pushTokenId: Uuid });
 
 export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
   const guard = createAccessGuard(deps);
@@ -32,6 +34,30 @@ export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
       async (request, reply) => {
         const data = await registerPushToken(deps.db, requireAuthUser(request).userId, request.body);
         return reply.status(201).send(ok(request.traceId, data));
+      },
+    );
+
+    app.patch(
+      "/push-tokens/:pushTokenId",
+      {
+        schema: { tags: ["push-tokens"], summary: "앱의 알림 권한과 \"긴급\" 채널 상태 보고", params: TokenParams, body: PushTokenUpdateRequest },
+        preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
+      },
+      async (request) => {
+        const { userId } = requireAuthUser(request);
+        return ok(request.traceId, await updatePushToken(deps.db, userId, request.params.pushTokenId, request.body));
+      },
+    );
+
+    app.delete(
+      "/push-tokens/:pushTokenId",
+      {
+        schema: { tags: ["push-tokens"], summary: "푸시 토큰 삭제", params: TokenParams },
+        preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
+      },
+      async (request) => {
+        await removePushToken(deps.db, requireAuthUser(request).userId, request.params.pushTokenId);
+        return ok(request.traceId, null);
       },
     );
   };

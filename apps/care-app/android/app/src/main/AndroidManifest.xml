@@ -54,4 +54,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 13(API 33) 이상에서 알림을 띄우려면 앱이 직접 허용을 받아야 합니다(이슈 #97). 로그인한 뒤 푸시 플러그인이 묻습니다. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- CM-040(이슈 #97): 방해 금지 중 긴급 알림 허용과 절전 모드 제외를 사용자에게 요청합니다. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 </manifest>

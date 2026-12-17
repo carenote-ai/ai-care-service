@@ -1,0 +1,17 @@
+{
+  "$id": "ai-care/contracts/device-calibration-response.schema.json",
+  "title": "device-calibration-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "floorLineY": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "required": [
+    "floorLineY"
+  ],
+  "additionalProperties": {}
+}

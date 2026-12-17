@@ -1,7 +1,7 @@
 // 서버가 `view=dashboard`를 아직 몰라 기본 대상자 목록을 줘도 홈이 깨지지 않게, 형식이 맞지 않으면 오류로 던집니다(실제 서버 점검, #274).
 import { describe, expect, it } from "vitest";
 import { createHttp, NetworkError } from "./client.js";
-import { listDashboardRecipients, listGuardianRecipients } from "./recipients.js";
+import { listAllDashboardRecipients, listDashboardRecipients, listGuardianRecipients } from "./recipients.js";
 
 function httpReturning(data: unknown) {
   const fetchImpl = (async () => new Response(JSON.stringify({ data, meta: { nextCursor: null, traceId: "t" } }), { status: 200 })) as typeof fetch;
@@ -49,5 +49,40 @@ describe("listGuardianRecipients", () => {
 
   it("점수·기기 상태 같은 허용 목록 밖 필드가 끼면 NetworkError로 던진다", async () => {
     await expect(listGuardianRecipients(httpReturning([{ ...item, devices: { total: 1 } }]))).rejects.toBeInstanceOf(NetworkError);
+  });
+});
+
+describe("listAllDashboardRecipients", () => {
+  const make = (n: number) => ({ ...dashboardItem, id: `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name: `가상대상자${n}` });
+
+  it("21명 이상이어도 커서를 끝까지 따라가 모두 받고, 겹친 줄은 한 번만 담는다", async () => {
+    const all = Array.from({ length: 45 }, (_, i) => make(i + 1));
+    const calls: string[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://x");
+      calls.push(`${url.pathname}${url.search}`);
+      const cursor = url.searchParams.get("cursor");
+      const from = cursor ? Number(cursor) : 0;
+      // 쪽 사이에 한 줄이 겹쳐 오는 서버를 흉내 냅니다.
+      const page = all.slice(Math.max(0, from - 1), from + 20);
+      const nextCursor = from + 20 < all.length ? String(from + 20) : null;
+      return new Response(JSON.stringify({ data: page, meta: { nextCursor, traceId: "t" } }), { status: 200 });
+    }) as typeof fetch;
+    const http = createHttp({ baseUrl: "/api/v1", fetch: fetchImpl, appVersion: "0.0.0" });
+    const items = await listAllDashboardRecipients(http);
+    expect(items).toHaveLength(45);
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).toContain("limit=100");
+    expect(calls[1]).toContain("cursor=20");
+  });
+
+  it("서버가 같은 커서를 되풀이해도 멈춘다", async () => {
+    const fetchImpl = (async () => new Response(JSON.stringify({ data: [make(1)], meta: { nextCursor: "same", traceId: "t" } }), { status: 200 })) as typeof fetch;
+    const http = createHttp({ baseUrl: "/api/v1", fetch: fetchImpl, appVersion: "0.0.0" });
+    expect(await listAllDashboardRecipients(http)).toHaveLength(1);
+  });
+
+  it("대시보드 모양이 아니면 NetworkError로 던진다", async () => {
+    await expect(listAllDashboardRecipients(httpReturning([{ id: dashboardItem.id }]))).rejects.toBeInstanceOf(NetworkError);
   });
 });

@@ -7,8 +7,7 @@ import type {
   ReportDetail,
   ReportStatus,
   ReportType,
-  TextSource,
-} from "@ai-care/contracts";
+  TextSource, TimelineKind } from "@ai-care/contracts";
 
 export const REPORT_TYPE_LABEL: Record<ReportType, string> = { DAILY: "일일 리포트", INCIDENT: "사건 보고서" };
 
@@ -120,3 +119,34 @@ const ACTIVITY_LABEL: Record<string, string> = { NORMAL: "평소와 같음" };
 export const UNKNOWN_ACTIVITY_TEXT = "확인 필요";
 export const activityText = (v: Status["activity"] | null): string =>
   v === null || v === "NO_RECORD" ? NO_RECORD_TEXT : (ACTIVITY_LABEL[v] ?? UNKNOWN_ACTIVITY_TEXT);
+
+/** 타임라인 줄 이름(`SW-031` 근거). */
+export const TIMELINE_LABEL: Record<TimelineKind, string> = {
+  DETECTED: "감지",
+  LATE_RECORD: "늦게 도착한 기록",
+  PUSH_SENT: "알림 발송",
+  PUSH_DELIVERED: "알림 도착",
+  PUSH_READ: "알림 열람",
+  PUSH_FAILED: "알림 실패",
+  STEP_CHANGED: "단계 변경",
+  RECHECK: "재확인",
+  UNOBSERVED: "상태 확인 불가",
+  CALL_HOLD: "신고 보류",
+  RECOVERED: "회복 확인",
+  RESUMED: "다시 알림",
+  HELP_REQUESTED: "도움 요청",
+  SELF_CHECK: "본인 확인",
+  ESCALATED_119: "119 신고",
+  CALL_ACCEPTED: "119 접수",
+  CALL_FAILED: "119 접수 실패",
+  ACTION: "담당자 조치",
+  CONTACT_VIEW_EXTENDED: "열람 연장",
+  DISPATCH_CHECK: "도착 확인",
+  CLOSE_CHECK: "종료 뒤 확인",
+  OUTCOME: "결과 분류",
+  NOTE: "메모",
+  CLOSED: "종료",
+};
+
+/** 미리 보기의 "확인 필요"(위기 언급을 보호자에게는 이렇게만 보냄) */
+export const guardianEmotionText = (v: string | null): string => (v === "NEEDS_CHECK" ? UNKNOWN_ACTIVITY_TEXT : emotionText(v as Parameters<typeof emotionText>[0]));

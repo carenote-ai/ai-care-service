@@ -2,7 +2,7 @@ import type { AnomalyCode, IncidentHandling, IncidentStatus, IncidentType } from
 import { incidentLineText, kstIsoString } from "./incident-handling.js";
 
 // 이상 소견 판정 (명세 04 F-RPT-01 이상 소견 목록, 이슈 #116 할 일 5). 확정된 안부확인의 값과 당일 사건만 보고 판정합니다.
-// 알림 발송(#187)과는 관계없습니다. `LOW_UPTIME`(카메라 가동률)은 가동률 자료(#118·#121)가 없어 이 범위에서 판정하지 않고, `LYING_DOUBLED`는 `P1`(#189)입니다.
+// 알림 발송(#187)과는 관계없습니다. `LOW_UPTIME`(카메라 가동률 80% 미만)은 기준값의 설정 키가 없어 아직 판정하지 않고, `LYING_DOUBLED`는 `P1`(#189)입니다.
 
 /** 판정에 쓰는 확정 안부확인의 값 */
 export interface AnomalyVisitLog {

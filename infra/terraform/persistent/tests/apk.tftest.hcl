@@ -20,6 +20,14 @@ override_data {
   }
 }
 
+override_resource {
+  target          = aws_s3_bucket.apk
+  override_during = plan
+  values = {
+    arn = "arn:aws:s3:::ai-care-apk-123456789012"
+  }
+}
+
 variables {
   domain_name = "example.com"
 }
@@ -41,6 +49,16 @@ run "apk_download" {
       aws_s3_bucket_public_access_block.apk.restrict_public_buckets,
     ])
     error_message = "APK 버킷의 퍼블릭 액세스 차단 4개는 모두 true여야 합니다."
+  }
+
+  # VPC 엔드포인트 익명 읽기는 APK 두 경로만. 버킷 전체(/*)면 클러스터 안 Pod가 models/ 도 읽습니다(#634).
+  assert {
+    condition = alltrue(flatten([
+      for st in data.aws_iam_policy_document.apk_bucket.statement : [
+        for r in st.resources : can(regex("/(care-app|detect-app)/\\*$", r))
+      ] if st.sid == "AllowReadViaVpce"
+    ]))
+    error_message = "AllowReadViaVpce는 care-app/*, detect-app/* 만 허용해야 합니다."
   }
 
   assert {

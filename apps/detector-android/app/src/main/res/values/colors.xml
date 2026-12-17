@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  자동 생성 파일입니다. 손으로 고치지 않습니다.
+  원본: packages/ui/tokens/theme.json (detector)  ·  다시 만들기: 루트에서 `pnpm tokens:build`
+-->
 <resources>
-    <color name="skeleton_line">#FF00E5A0</color>
-    <color name="skeleton_point">#FFFFFFFF</color>
-    <color name="running_background">#FF101418</color>
-    <color name="running_text">#FFE6EDF3</color>
+    <color name="primary">#47C98D</color>
+    <color name="primary_pressed">#237C53</color>
+    <color name="danger">#D14343</color>
+    <color name="warning">#8A5C00</color>
+    <color name="information">#096AB3</color>
+    <color name="text">#1E2124</color>
+    <color name="background">#FFFFFF</color>
+    <color name="divider">#E6E8EA</color>
 </resources>

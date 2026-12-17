@@ -14,6 +14,8 @@ import {
   type ErrorCode,
   type Role,
   type VisitLogDetail,
+  type VisitLogListDocument,
+  type VisitLogListItem,
   type VisitLogSchemaResponse,
   type VisitLogStatus,
 } from "@ai-care/contracts";
@@ -21,6 +23,7 @@ import { todayKst } from "../features/visitLog/form.js";
 
 export interface MockVisitLogDeps {
   ok(data: unknown, status?: number): Response;
+  okList(data: unknown[], nextCursor: string | null): Response;
   fail(code: ErrorCode, details?: unknown): Response;
   now(): Date;
   /** 로그인한 사람. 아니면 돌려줄 응답 */
@@ -29,12 +32,16 @@ export interface MockVisitLogDeps {
   assignedRecipientIds(): string[];
   /** 계정 로그인 ID → 사용자 ID */
   userIdOf(loginId: string): string;
+  /** 대상자 ID → 이름 */
+  recipientNameOf(recipientId: string): string;
 }
 
 type Fields = VisitLogDetail["fields"];
 
 export interface MockVisitLog {
   id: string;
+  /** PDF에서 읽은 기록이면 그 문서. 없으면 `null`로 내줍니다. */
+  documentId?: string;
   recipientId: string;
   careWorkerId: string;
   status: VisitLogStatus;
@@ -52,6 +59,10 @@ export interface MockVisitLogs {
   records: MockVisitLog[];
   /** 시연용 기록 ID */
   seeded: { todayVisit: string; crisisPhone: string; missedApproved: string };
+  /** 목록에 더 얹을 문서 줄(읽는 중·추출 실패). 서버가 문서 줄을 주는 일은 #152이라 시험이 고정 자료를 넣습니다. */
+  documentItems: VisitLogListDocument[];
+  /** 기록을 하나 더합니다(확인 전·취소됨 같은 상태를 만들 때). */
+  add(init: { recipientId: string; careWorkerId: string; status?: VisitLogStatus; source?: "FORM" | "PDF"; documentId?: string; fields: Partial<Fields> }): string;
   /** `GET /visit-log-schema` 응답을 바꿉니다(정의에 칸을 더한 경우 흉내). */
   setSchema(change: ((base: VisitLogSchemaResponse) => VisitLogSchemaResponse) | null): void;
 }
@@ -179,6 +190,16 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
   const state: MockVisitLogs = {
     records: [...logs.values()],
     seeded: { todayVisit: todayVisit.id, crisisPhone: crisisPhone.id, missedApproved: missedApproved.id },
+    documentItems: [],
+    add(init) {
+      const log = record({ recipientId: init.recipientId, careWorkerId: init.careWorkerId, fields: init.fields });
+      log.status = init.status ?? "CONFIRMED";
+      log.source = init.source ?? "FORM";
+      log.documentId = init.documentId;
+      if (log.status === "DRAFT") log.confirmedAt = null;
+      insert(log);
+      return log.id;
+    },
     setSchema(change) {
       schemaChange = change;
     },
@@ -197,7 +218,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
     careWorkerId: log.careWorkerId,
     status: log.status,
     source: log.source,
-    documentId: null,
+    documentId: log.documentId ?? null,
     schemaVersion: log.schemaVersion,
     fields: log.fields,
     confirmedAt: log.confirmedAt,
@@ -333,6 +354,57 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
     return deps.ok({ visitLogId: log.id, status: "CANCELLED" });
   }
 
+  /** 서버의 `GET /visit-logs`: 배정된 대상자의 기록, 확인 전이 위, 방문일 최신순. 취소됨은 상태를 고를 때만. 쪽 나누기는 위치를 커서로 씁니다. */
+  function list(req: Request, url: URL): Response {
+    const who = staff(req);
+    if (who instanceof Response) return who;
+    const q = url.searchParams;
+    const status = q.get("status");
+    const source = q.get("source");
+    const recipientId = q.get("recipientId");
+    const from = q.get("from");
+    const to = q.get("to");
+    const limit = Number(q.get("limit") ?? 20);
+    const offset = Number(q.get("cursor") ?? 0);
+    const assigned = deps.assignedRecipientIds();
+    const records = state.records
+      .filter((l) => assigned.includes(l.recipientId))
+      .filter((l) => (status ? l.status === status : l.status !== "CANCELLED"))
+      .filter((l) => (source ? l.source === source : true))
+      .filter((l) => (recipientId ? l.recipientId === recipientId : true))
+      .filter((l) => (from ? (l.fields.visitDate ?? "") >= from : true))
+      .filter((l) => (to ? (l.fields.visitDate ?? "") <= to : true))
+      .sort((a, b) => Number(b.status === "DRAFT") - Number(a.status === "DRAFT") || (b.fields.visitDate ?? "").localeCompare(a.fields.visitDate ?? "") || b.createdAt.localeCompare(a.createdAt));
+    const docs = !status && source !== "FORM" ? state.documentItems.filter((d) => assigned.includes(d.recipient.id) && (recipientId ? d.recipient.id === recipientId : true)) : [];
+    const rows: VisitLogListItem[] = [
+      ...docs,
+      ...records.map(
+        (l): VisitLogListItem => ({
+          kind: "RECORD",
+          visitLogId: l.id,
+          recipient: { id: l.recipientId, name: deps.recipientNameOf(l.recipientId) },
+          status: l.status,
+          source: l.source,
+          documentId: l.documentId ?? null,
+          visitDate: l.fields.visitDate ?? "1970-01-01",
+          startTime: l.fields.startTime,
+          endTime: l.fields.endTime,
+          serviceType: l.fields.serviceType,
+          summary: { health: l.fields.health, mealStatus: l.fields.mealStatus, medication: l.fields.medication, emotion: l.fields.emotion },
+          isMine: l.careWorkerId === who.viewerId,
+          confirmedAt: l.confirmedAt,
+          createdAt: l.createdAt,
+        }),
+      ),
+    ];
+    // 문서 줄과 확인 전 기록이 위에 오도록 확인 필요를 앞으로 보냅니다(안정 정렬).
+    const attention = (r: VisitLogListItem) => (r.kind === "DOCUMENT" ? r.status !== "EXTRACTED" : r.status === "DRAFT");
+    const ordered = [...rows.filter(attention), ...rows.filter((r) => !attention(r))];
+    const page = ordered.slice(offset, offset + limit);
+    const next = offset + limit < ordered.length ? String(offset + limit) : null;
+    return deps.okList(page, next);
+  }
+
   function schema(req: Request): Response {
     const who = staff(req);
     if (who instanceof Response) return who;
@@ -344,6 +416,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
   function handle(req: Request, path: string): Response | Promise<Response> | null {
     if (req.method === "GET" && path === "/visit-log-schema") return schema(req);
     if (req.method === "POST" && path === "/visit-logs") return create(req);
+    if (req.method === "GET" && path === "/visit-logs") return list(req, new URL(req.url));
     const one = /^\/visit-logs\/([^/]+)$/.exec(path);
     if (one && req.method === "GET") return get(req, decodeURIComponent(one[1]!));
     if (one && req.method === "PATCH") return update(req, decodeURIComponent(one[1]!));

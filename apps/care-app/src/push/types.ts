@@ -14,10 +14,12 @@ export interface PushSource {
   onNotificationTap?(listener: (tap: NotificationTap) => void): () => void;
 }
 
-/** 알림을 눌러 들어올 때 앱이 받는 값. 사건 ID와 알림 ID뿐이고 이름·주소·토큰은 없습니다. */
-export interface NotificationTap {
-  notificationId: string;
-  incidentId: string;
-}
+/**
+ * 알림을 눌러 들어올 때 앱이 받는 값. ID만 있고 이름·주소·토큰은 없습니다.
+ * 사건 알림은 `incidentId`, 문서 추출 알림(`DOCUMENT_EXTRACTED`)은 `visitLogId`입니다. 추출에 실패한 문서는 `visitLogId`가 `null`입니다(명세 05장 12).
+ */
+export type NotificationTap =
+  | { notificationId: string; incidentId: string }
+  | { notificationId: string; type: "DOCUMENT_EXTRACTED"; visitLogId: string | null };
 
 export const noPush: PushSource = { subscribe: () => () => {} };

@@ -94,9 +94,9 @@ describe("SW-030 낙상 의심 이벤트 카드의 사건 보고서 링크", () 
   it("누르면 그 보고서 화면으로 이동한다(사건 보고서 5번)", async () => {
     const card = await openReportWithIncidents([withIncident(INCIDENT_REPORT_ID)]);
     fireEvent.click(await within(card).findByRole("link", { name: "사건 보고서 보기" }));
-    // mock의 5번 보고서는 사건 보고서(본문 없음)라서 보고서 검토 화면이 "본문을 만들고 있습니다"를 보인다.
+    // mock의 5번 보고서는 사건 보고서라 사건 보고서 본문(`SW-031`)이 보인다.
     await waitFor(() => expect(screen.queryByRole("heading", { name: "낙상 의심 이벤트" })).toBeNull());
-    expect(await screen.findByText("보고서 본문을 아직 만들고 있습니다.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "사고 경위와 조치" })).toBeTruthy();
   });
 });
 
@@ -104,7 +104,7 @@ describe("SW-030 낙상 의심 이벤트 카드의 사건 보고서 링크", () 
 const reportPath = (n: number) => `/sw/reports/60000000-0000-4000-8000-00000000000${n}`;
 const DAILY_KIM = 2; // 김○○ 일일 리포트(복약 누락 1건, 승인 가능)
 const DAILY_LEE = 3; // 이○○ 일일 리포트(AI 생성 실패, 승인 가능)
-const INCIDENT_KIM = 5; // 김○○ 사건 보고서(서버가 "결과 분류"로 승인을 거부)
+const HONG = 1; // 홍○○ 일일 리포트(승인 오류를 내는 데 씀)
 const OUTCOME_REQUIRED = "결과 분류를 먼저 입력해 주세요.";
 
 async function loginAsSocialWorker() {
@@ -119,35 +119,42 @@ async function loginAsSocialWorker() {
 
 const goTo = (path: string | number) => act(() => router.navigate!(path as string));
 
-async function approveAndSeeConflict() {
+/** 확인 창에서 받는 곳이 보인 뒤에 누를 수 있습니다. */
+async function confirmApproval() {
+  const button = within(await screen.findByRole("dialog")).getByRole("button", { name: "승인하고 전달" });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+}
+
+async function approveAndSeeConflict(harness: Awaited<ReturnType<typeof loginAsSocialWorker>>) {
+  harness.server.reports.rejectNextApproval("REPORT_OUTCOME_REQUIRED");
   fireEvent.click(await screen.findByRole("button", { name: "승인" }));
-  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "승인" }));
+  await confirmApproval();
   expect(await screen.findByText(OUTCOME_REQUIRED)).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }
 
 describe("SW-030 보고서끼리 이동할 때 화면 상태", () => {
   it("보고서 A에서 승인 오류가 보인 채 보고서 B로 이동하면 오류가 보이지 않고 B의 본문과 승인 버튼이 보인다", async () => {
-    await loginAsSocialWorker();
-    await goTo(reportPath(INCIDENT_KIM));
-    await approveAndSeeConflict();
+    const harness = await loginAsSocialWorker();
+    await goTo(reportPath(HONG));
+    await approveAndSeeConflict(harness);
 
     await goTo(reportPath(DAILY_KIM));
     expect(await screen.findByText("복약 누락 1건")).toBeTruthy();
     expect(screen.queryByText(OUTCOME_REQUIRED)).toBeNull();
     expect(screen.queryByText("승인하지 못했습니다")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-    // 정상 상태는 그대로: B는 승인 대기라 승인 버튼이 있고, A의 "본문을 만들고 있습니다" 안내는 남지 않는다.
+    // 정상 상태는 그대로: B는 승인 대기라 승인 버튼이 있다.
     expect(screen.getByRole("button", { name: "승인" })).toBeTruthy();
-    expect(screen.queryByText("보고서 본문을 아직 만들고 있습니다.")).toBeNull();
   });
 
   it("승인 오류가 보인 보고서에서 뒤로 가기로 앞 보고서로 돌아가도 그 오류가 따라오지 않는다", async () => {
-    await loginAsSocialWorker();
+    const harness = await loginAsSocialWorker();
     await goTo(reportPath(DAILY_KIM)); // 일일 리포트에서
     await screen.findByText("복약 누락 1건");
-    await goTo(reportPath(INCIDENT_KIM)); // 사건 보고서 링크로 이동
-    await approveAndSeeConflict();
+    await goTo(reportPath(HONG));
+    await approveAndSeeConflict(harness);
 
     await goTo(-1); // 브라우저 뒤로 가기
     expect(await screen.findByText("복약 누락 1건")).toBeTruthy();
@@ -156,9 +163,9 @@ describe("SW-030 보고서끼리 이동할 때 화면 상태", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "승인" })).toBeTruthy();
 
-    // 다시 앞으로 가면 사건 보고서도 새 화면이라 앞서 본 오류 없이 "승인"부터 다시 시작한다.
+    // 다시 앞으로 가면 그 보고서도 새 화면이라 앞서 본 오류 없이 "승인"부터 다시 시작한다.
     await goTo(1);
-    expect(await screen.findByText("보고서 본문을 아직 만들고 있습니다.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "승인" })).toBeTruthy();
     expect(screen.queryByText(OUTCOME_REQUIRED)).toBeNull();
   });
 
@@ -181,7 +188,7 @@ describe("SW-030 보고서끼리 이동할 때 화면 상태", () => {
     await loginAsSocialWorker();
     await goTo(reportPath(DAILY_KIM));
     fireEvent.click(await screen.findByRole("button", { name: "승인" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "승인" }));
+    await confirmApproval();
     await waitFor(() => expect(screen.queryByRole("heading", { name: "보고서 검토" })).toBeNull()); // 승인하면 목록으로
 
     await goTo(reportPath(DAILY_KIM));

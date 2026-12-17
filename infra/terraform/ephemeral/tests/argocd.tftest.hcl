@@ -1,6 +1,12 @@
 # ArgoCD·루트 앱 시험. AWS·클러스터를 호출하지 않고 mock provider로 plan만 돌립니다.
 
 mock_provider "aws" {
+  # ElastiCache AUTH 토큰(ephemeral). mock 의 임의 문자열은 길이 검증(16~128자)에 걸리므로 고정합니다.
+  mock_ephemeral "aws_secretsmanager_secret_version" {
+    defaults = {
+      secret_string = "0123456789abcdef0123456789abcdef"
+    }
+  }
   # 모듈이 읽는 데이터 소스는 mock이 만든 임의 문자열이 검증에 걸리므로 값을 고정합니다.
   mock_data "aws_iam_policy_document" {
     defaults = {
@@ -45,6 +51,7 @@ override_data {
       private_subnet_ids    = ["subnet-priv-a", "subnet-priv-c"]
       public_subnet_ids     = ["subnet-pub-a", "subnet-pub-c"]
       app_az                = "ap-northeast-2a"
+      azs                   = ["ap-northeast-2a", "ap-northeast-2c"]
       app_private_subnet_id = "subnet-priv-a"
       sqs_queue_urls = {
         emergency     = "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency"
@@ -66,6 +73,7 @@ override_data {
         "external-secrets"   = "arn:aws:iam::123456789012:role/test-external-secrets"
         "observability-obs"  = "arn:aws:iam::123456789012:role/test-observability-obs"
         "grafana"            = "arn:aws:iam::123456789012:role/test-grafana"
+        "mlflow"             = "arn:aws:iam::123456789012:role/test-mlflow"
         "external-dns"       = "arn:aws:iam::123456789012:role/test-external-dns"
         "lb-controller"      = "arn:aws:iam::123456789012:role/test-lb-controller"
         "ebs-csi-controller" = "arn:aws:iam::123456789012:role/test-ebs-csi-controller"
@@ -158,18 +166,24 @@ run "aws_endpoints" {
       kubernetes_config_map_v1.aws_endpoints.metadata[0].namespace == "app" &&
       kubernetes_config_map_v1.aws_endpoints.data.SQS_EMERGENCY_QUEUE_URL == "https://sqs.ap-northeast-2.amazonaws.com/123456789012/ai-care-emergency" &&
       kubernetes_config_map_v1.aws_endpoints.data.S3_BUCKET == "ai-care-data-test" &&
-      kubernetes_config_map_v1.aws_endpoints.data.APK_BUCKET_HOST == "ai-care-apk-test.s3.ap-northeast-2.amazonaws.com"
+      kubernetes_config_map_v1.aws_endpoints.data.APK_BUCKET_HOST == "ai-care-apk-test.s3.ap-northeast-2.amazonaws.com" &&
+      kubernetes_config_map_v1.aws_endpoints.data.SHADOW_MODEL_BUCKET == "ai-care-apk-test"
     )
     error_message = "aws-endpoints ConfigMap 값이 persistent output과 다릅니다."
   }
 
   assert {
-    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST"])
-    error_message = "aws-endpoints ConfigMap 키가 정한 5개가 아닙니다."
+    condition     = toset(keys(kubernetes_config_map_v1.aws_endpoints.data)) == toset(["SQS_EMERGENCY_QUEUE_URL", "SQS_EMERGENCY_DLQ_URL", "SQS_REPORT_QUEUE_URL", "S3_BUCKET", "APK_BUCKET_HOST", "SHADOW_MODEL_BUCKET", "REDIS_HOST"])
+    error_message = "aws-endpoints ConfigMap 키가 정한 7개가 아닙니다."
   }
 
   assert {
     condition     = kubernetes_config_map_v1.monitoring_aws_endpoints.metadata[0].namespace == "monitoring" && kubernetes_config_map_v1.monitoring_aws_endpoints.data.S3_OBS_BUCKET == "ai-care-obs-test"
     error_message = "monitoring aws-endpoints ConfigMap 값이 persistent output과 다릅니다."
+  }
+
+  assert {
+    condition     = kubernetes_config_map_v1.ml_aws_endpoints.metadata[0].namespace == "ml" && toset(keys(kubernetes_config_map_v1.ml_aws_endpoints.data)) == toset(["MLFLOW_ARTIFACTS_DESTINATION"]) && kubernetes_config_map_v1.ml_aws_endpoints.data.MLFLOW_ARTIFACTS_DESTINATION == "s3://ai-care-models-test/mlflow"
+    error_message = "ml aws-endpoints ConfigMap은 MLflow 아티팩트 위치(models 버킷 mlflow/) 하나만 담습니다."
   }
 }
