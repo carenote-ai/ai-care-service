@@ -5,6 +5,8 @@ import cloud.carenoteai.detect.api.ShadowModelResult
 import cloud.carenoteai.detect.config.DeviceSettings
 import cloud.carenoteai.detect.judge.FallJudge
 import cloud.carenoteai.detect.judge.JudgedFrame
+import cloud.carenoteai.detect.judge.LyingContext
+import cloud.carenoteai.detect.judge.LyingJudge
 import cloud.carenoteai.detect.pose.PoseFrame
 
 /**
@@ -15,8 +17,14 @@ import cloud.carenoteai.detect.pose.PoseFrame
  * 낙상 이벤트에는 섀도 모델 결과(`shadowModel`)를 기록용으로 싣습니다(03 F-DET-02, 이슈 #651). [shadowModelVersion]은 지금 가진 모델의 버전
  * (SHA-256 앞 12자, 없으면 `null`)을 돌려줍니다. 섀도 추론(#596)이 아직 없어 점수는 늘 `null`입니다. 이 값은 판정에 들어가지 않습니다.
  */
-class ActiveDetection(initial: DeviceSettings, private val shadowModelVersion: () -> String? = { null }) {
+class ActiveDetection(
+    initial: DeviceSettings,
+    /** 회복 확인 대기 중인지(상태 조회의 `recoveryPending`). 누움 판정이 프레임마다 읽습니다. */
+    private val isRecoveryPending: () -> Boolean = { false },
+    private val shadowModelVersion: () -> String? = { null },
+) {
     private val judge = FallJudge(initial.rules)
+    private val lyingJudge = LyingJudge(initial.lying, initial.rules.stillMoveRatio, initial.rules.clipBeforeSec + initial.rules.clipAfterSec)
     private var pending: DeviceSettings? = null
 
     /** 지금 판정에 쓰는 설정 */
@@ -40,9 +48,26 @@ class ActiveDetection(initial: DeviceSettings, private val shadowModelVersion: (
             return false
         }
         settings = next
+        lyingJudge.update(next.lying, next.rules.stillMoveRatio, next.rules.clipBeforeSec + next.rules.clipAfterSec)
         pending = null
         return true
     }
+
+    /**
+     * 설정 버전이 같아도 바뀔 수 있는 기기 값(바닥 기준선, 카메라 위치)을 반영합니다. 받은 설정마다 부릅니다.
+     * 이 값들은 설정 버전에 들어가지 않아, 버전이 같다고 건너뛰면 `DT-030`에서 저장한 기준선이 판정에 닿지 않습니다.
+     */
+    fun updateDevice(latest: DeviceSettings) {
+        device = DeviceFacts(latest.isBedroom, latest.floorLineY)
+    }
+
+    /** 사건이 끝났을 때 부릅니다. 누움 구간을 새로 셉니다(03 F-DET-04 4번). */
+    fun restartLying() = lyingJudge.restart()
+
+    private data class DeviceFacts(val isBedroom: Boolean?, val floorLineY: Double?)
+
+    @Volatile
+    private var device = DeviceFacts(initial.isBedroom, initial.floorLineY)
 
     /** 일어나서 취소한 낙상 후보 수(활동 요약 #113). */
     val cancelledCandidateCount: Int get() = judge.cancelledCandidateCount
@@ -59,9 +84,23 @@ class ActiveDetection(initial: DeviceSettings, private val shadowModelVersion: (
         val event = judged?.fall?.let {
             PendingEvent.fallDetected(it, settings.configVersion, epochOffsetMs, nowEpochMs, shadowModel = ShadowModelResult(shadowModelVersion(), null))
         }
-        return Judged(judged, event, isSettingsApplied)
+        val lyingEvent = judged?.let { lyingEventOf(frame, it, epochOffsetMs, nowEpochMs) }
+        return Judged(judged, event, isSettingsApplied, lyingEvent)
     }
 
-    /** [isSettingsApplied]는 미뤄 둔 설정을 이 프레임에서 적용했는지입니다. */
-    data class Judged(val frame: JudgedFrame?, val fallEvent: PendingEvent?, val isSettingsApplied: Boolean)
+    /** 장시간 누움(03 F-DET-04). 취침 시간대는 낙상과 같이 서버 시각 차이로 보정한 시각으로 봅니다. */
+    private fun lyingEventOf(frame: PoseFrame, judged: JudgedFrame, epochOffsetMs: Long, nowEpochMs: Long): PendingEvent? {
+        val facts = device
+        val context = LyingContext(
+            isBedroom = facts.isBedroom,
+            floorLineY = facts.floorLineY,
+            isSleepHours = settings.timeContext?.isSleepHoursAt(judged.atMs + epochOffsetMs),
+            isRecoveryPending = isRecoveryPending(),
+        )
+        val lying = lyingJudge.onFrame(frame, judged, context) ?: return null
+        return PendingEvent.lyingDetected(lying, settings.configVersion, epochOffsetMs, nowEpochMs)
+    }
+
+    /** [isSettingsApplied]는 미뤄 둔 설정을 이 프레임에서 적용했는지입니다. [lyingEvent]는 이 프레임에서 장시간 누움 기준을 채웠을 때만 있습니다. */
+    data class Judged(val frame: JudgedFrame?, val fallEvent: PendingEvent?, val isSettingsApplied: Boolean, val lyingEvent: PendingEvent? = null)
 }

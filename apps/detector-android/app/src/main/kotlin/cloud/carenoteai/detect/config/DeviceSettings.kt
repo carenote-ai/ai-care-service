@@ -18,6 +18,18 @@ class DeviceSettings private constructor(
     val configVersion: String,
     val device: DeviceConfig,
     val rules: DetectionRules,
+    /** 장시간 누움 판정 값(`detection.lying`, 03 F-DET-04, 이슈 #175) */
+    val lying: LyingRules,
+    /**
+     * 이 카메라가 침실인지(`device.location == BEDROOM`, 06장 3-9). 칸이 없거나 문자열이 아니면 `null`(모름)이고,
+     * 누움 판정은 침실 여부가 필요한 기준만 건너뜁니다. 이 값 때문에 설정 전체를 버리지는 않습니다.
+     */
+    val isBedroom: Boolean?,
+    /**
+     * 바닥 기준선(`device.floorLineY`, 화면 높이 비율 0~1, 02 F-DEV-03). 아직 맞추지 않았거나 범위 밖이면 `null`이고 누움 판정의 바닥 기준만 건너뜁니다(G-09).
+     * 설정 버전이 바뀌지 않아도 이 값은 바뀝니다(`DT-030`에서 저장하면 다음 설정 받기부터 내려옵니다).
+     */
+    val floorLineY: Double?,
     /** 감지 앱 최소 지원 버전(`주.부.수`). 비어 있으면 `null`이고 검사하지 않습니다(F-DEV-06 4번). */
     val minSupportedAppVersion: String?,
     /**
@@ -45,6 +57,9 @@ class DeviceSettings private constructor(
 
     companion object {
         /** 설정 버전 글자 수 상한(contracts `DeviceConfigVersion`) */
+        /** contracts `CameraLocation`의 침실 값 */
+        private const val BEDROOM = "BEDROOM"
+
         private const val VERSION_MAX_LENGTH = 64 // 숫자 허용: contracts DeviceConfigVersion의 최대 길이(설정값 아님)
 
         /**
@@ -76,6 +91,9 @@ class DeviceSettings private constructor(
                 configVersion = version,
                 device = DeviceConfig.fromDetection(detection),
                 rules = DetectionRules.fromDetection(detection),
+                lying = LyingRules.fromDetection(detection),
+                isBedroom = isBedroomOf(data),
+                floorLineY = floorLineYOf(data),
                 minSupportedAppVersion = minVersion,
                 shadowModelSha256 = shadowModelSha256Of(detection),
                 timeContext = timeContextOf(root, data, receivedAtEpochMs),
@@ -93,6 +111,14 @@ class DeviceSettings private constructor(
                 serverTime = root.optJSONObject("meta")?.opt("serverTime"),
                 receivedAtEpochMs = receivedAtEpochMs,
             )
+        }
+
+        private fun isBedroomOf(data: JSONObject): Boolean? =
+            (data.optJSONObject("device")?.opt("location") as? String)?.let { it == BEDROOM }
+
+        private fun floorLineYOf(data: JSONObject): Double? {
+            val value = data.optJSONObject("device")?.opt("floorLineY")
+            return if (value is Number && value.toDouble() in 0.0..1.0) value.toDouble() else null
         }
 
         private fun shadowModelSha256Of(detection: JSONObject): String? {

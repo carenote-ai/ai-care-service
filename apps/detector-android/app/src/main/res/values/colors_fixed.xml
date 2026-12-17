@@ -9,6 +9,8 @@
     <!-- 낙상을 확정한 뒤 잠시 스켈레톤 선·점을 이 색으로 그림(DT-040) -->
     <color name="skeleton_line_fall">#FFFF3B30</color>
     <color name="fall_alert_background">#FFD14343</color>
+    <!-- 바닥 기준선(DT-030) -->
+    <color name="floor_line">#FFFFC400</color>
     <color name="skeleton_point">#FFFFFFFF</color>
     <color name="running_background">#FF101418</color>
     <color name="skeleton_background">#FF000000</color>

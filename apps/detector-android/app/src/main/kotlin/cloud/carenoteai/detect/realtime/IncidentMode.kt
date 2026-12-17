@@ -25,6 +25,11 @@ class IncidentMode(private val listener: Listener) {
     private var seq = 0
     private var lastContactMs: Long? = null
 
+    /** 마지막 상태 조회가 알려 준 "회복 확인 대기 중". 상태를 한 번도 못 받았거나 못 받는 중이면 거짓으로 남지 않게 [onState]가 매번 덮어씁니다. */
+    @Volatile
+    var isRecoveryPending: Boolean = false
+        private set
+
     @get:Synchronized
     val currentIncidentId: String?
         get() = incidentId
@@ -72,6 +77,7 @@ class IncidentMode(private val listener: Listener) {
     /** 상태 조회(`GET /devices/{deviceId}/state`)의 답. 유지하지 말라면 멈추고, 유지하라면 그 사건으로 시작합니다. */
     @Synchronized
     fun onState(state: DeviceState, nowMs: Long) {
+        isRecoveryPending = state.isRecoveryPending
         val stateIncidentId = state.incidentId
         if (!state.isIncidentMode) {
             stop(null)
@@ -126,4 +132,6 @@ data class DeviceState(
     val isIncidentMode: Boolean,
     val incidentId: String?,
     val recheckRequestId: String?,
+    /** 회복 확인 대기 중인 사건이 있는지(`recoveryPending`, G-48). 누움 판정이 `lying.after_recovery_still_min` 기준을 켜는 데 씁니다(03 F-DET-04). */
+    val isRecoveryPending: Boolean = false,
 )
