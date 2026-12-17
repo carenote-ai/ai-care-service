@@ -87,8 +87,10 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 - `google-services.json`은 인프라가 발급하고 사람이 `apps/care-app/android/app/`에 넣습니다. 저장소에 올리지 않고 값을 문서·PR·로그에 쓰지 않습니다. 서버(워커)의 서비스 계정 키와 같은 Firebase 프로젝트의 것이어야 합니다.
 - 알림 권한(`POST_NOTIFICATIONS`)은 main 매니페스트에 선언했습니다(Android 13 이상).
 - **긴급 알림 수신(#125)**: 긴급 푸시는 FCM 데이터 메시지라 앱이 백그라운드이거나 꺼져 있으면 플러그인이 알림을 띄우지 않습니다. 그래서 `CareMessagingService`(`app/src/main/java/cloud/carenoteai/care/`)가 플러그인의 `MessagingService`를 이어받아 받습니다(매니페스트에서 플러그인 서비스는 `tools:node="remove"`로 지우고 이 서비스만 등록: 둘이 함께 있으면 한쪽만 메시지를 받습니다).
-  - 앱이 앞에 있으면 플러그인에 넘겨 앱 안의 긴급 창이 뜹니다(시스템 알림 없음). 앞에 없으면 "긴급" 채널(`emergency`, 높은 중요도·소리·진동)로 고정 문구 "긴급 알림 · 확인이 필요합니다"를 띄웁니다. 알림 태그는 사건 ID, 같은 알림 ID는 한 번만 띄웁니다(`EmergencyPushPolicy`, `ShownNotificationIds`).
-  - 알림을 누르면 알림 ID·사건 ID가 인텐트로 앱에 넘어가 `ST-020`(보호자는 `GD-020`)이 열립니다(`src/push/PushTapNavigator.tsx`).
+  - 앱이 앞에 있으면 플러그인에 넘겨 앱 안의 긴급 창이나 일반 푸시 띠가 뜹니다(시스템 알림 없음). 앞에 없으면 채널별 고정 문구로 띄웁니다. 긴급은 "긴급" 채널(`emergency`, 높은 중요도·소리·진동)에 "긴급 알림 · 확인이 필요합니다", 일반은 "일반" 채널(`general`)에 "새 알림이 있습니다"입니다. 알림 태그는 사건 ID(일반 알림에 사건 ID가 없으면 알림 ID)이고 번호는 채널과 관계없이 하나라, 같은 사건의 새 알림이 채널이 달라도 이전 알림을 바꿉니다. 같은 알림 ID는 한 번만 띄웁니다(`PushDisplayPolicy`, `ShownNotificationIds`).
+  - 긴급 알림은 띄우기 전에 사건이 진행 중인지 확인하는 자리(`IncidentActiveCheck`)를 거칩니다. 도착 보고 연결은 #127이고, 그 전에는 늘 "모름"이라 띄웁니다. 끝났다고 확인된 사건만 띄우지 않습니다.
+  - 알림을 누르면 알림 ID·종류와 사건 ID 또는 기록 ID(`visitLogId`)가 인텐트로 앱에 넘어갑니다. 사건 알림은 `ST-020`(보호자는 `GD-020`), 문서 추출 알림(`DOCUMENT_EXTRACTED`)은 `CW-031`(기록 ID가 없으면 `CW-030`)이 열립니다(`src/push/PushTapNavigator.tsx`).
+  - 잠금 화면 전체 화면 알림(`setFullScreenIntent`)은 사용자 결정 전까지 쓰지 않습니다(PR #833 "확인이 필요한 점" 1). 잠금 화면에는 고정 문구 알림이 보이고(`VISIBILITY_PUBLIC`), 방해 금지 예외는 #97의 채널 설정입니다.
   - 채널은 앱을 열 때(`MainActivity`)와 푸시를 받을 때 만듭니다. Android는 채널을 만든 뒤 소리·중요도를 앱이 바꾸지 못하므로, 설정을 고쳤으면 앱을 지우고 다시 설치하거나 설정에서 채널을 직접 바꿉니다.
   - 네이티브 단위 시험: `cd apps/care-app/android && ./gradlew testDebugUnitTest`
 
