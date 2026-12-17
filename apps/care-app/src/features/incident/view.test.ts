@@ -235,7 +235,7 @@ describe("statusBands: 체인 상태 띠", () => {
     expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: null }))).toBe("119 신고됨");
     expect(stepLabel(detail({ status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE" as const, isAccepted: false, acceptedAt: null } }))).toBe("119 접수 확인 필요");
   });
-  it("도움 요청의 취소 유예(다음 동작 HELP_GRACE)처럼 아직 119로 보내지 않았으면 '119 신고 대기'이고 색은 danger (#170)", () => {
+  it("도움 요청의 취소 유예(다음 동작 HELP_GRACE)처럼 아직 119로 보내지 않았으면 '119 신고 대기'이고 색은 danger (이슈 170)", () => {
     const base = detail();
     const pending = detail({ type: "HELP_REQUEST", status: "ESCALATED_119", emergencyCall: null, chain: { ...base.chain, step: null, timer: "HELP_GRACE" } });
     expect(stepLabel(pending)).toBe("119 신고 대기");

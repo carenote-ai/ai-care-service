@@ -108,6 +108,8 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
   const cancel = (w: World, incidentId: string) => env.outbox.transaction((ctx) => cancelHelpRequest(ctx, { logger }, { incidentId, recipientId: w.recipientId }));
   const incidentOf = async (id: string) => (await env.db.select().from(incidents).where(eq(incidents.id, id)))[0]!;
   const notificationsOf = (incidentId: string) => env.db.select().from(notifications).where(eq(notifications.incidentId, incidentId));
+  const closedMessagesOf = async (incidentId: string) =>
+    (await env.db.select().from(outboxMessages)).filter((m) => m.messageType === "INCIDENT_CLOSED" && (m.envelope as QueueMessage).incidentId === incidentId);
   const makeDue = (incidentId: string) => env.db.update(incidents).set({ timerDueAt: new Date(Date.now() - 1000) }).where(eq(incidents.id, incidentId));
   const idOf = (result: CreateHelpRequestResult): string => {
     if (result.kind === "LIMITED") {
@@ -164,6 +166,8 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       await sweep(registryWith119());
       expect(await env.db.select().from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId))).toHaveLength(0);
       expect((await cancel(w, incidentId)).kind).toBe("ALREADY_CANCELLED");
+      // 종료 후처리(#134)는 처음 취소할 때 한 번만 긴급 큐에 넣습니다.
+      expect((await closedMessagesOf(incidentId)).map((m) => m.queue)).toEqual(["EMERGENCY"]);
     });
 
     it("유예가 지난 뒤에는 취소를 받지 않는다. 다른 대상자의 사건도 받지 않는다", async () => {
@@ -174,6 +178,7 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       await makeDue(incidentId);
       expect((await cancel(w, incidentId)).kind).toBe("NOT_CANCELLABLE");
       expect((await incidentOf(incidentId)).status).toBe("ESCALATED_119");
+      expect(await closedMessagesOf(incidentId)).toHaveLength(0);
     });
 
     it("같은 요청 ID로 다시 보내면 처음 사건을 돌려준다", async () => {
@@ -262,6 +267,8 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       expect(reported).toEqual([]);
       expect((await reply(w, fall.id, "OK")).kind).toBe("REPLAY");
       expect((await reply(w, fall.id, "HELP")).kind).toBe("NOT_PENDING");
+      // 종료 후처리(#134)는 답을 다시 보내도 한 번만 긴급 큐에 넣습니다.
+      expect((await closedMessagesOf(fall.id)).map((m) => m.queue)).toEqual(["EMERGENCY"]);
     });
 
     it("'도와주세요'는 재확인 없이 바로 119로 넘긴다", async () => {
@@ -274,6 +281,7 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       }
       expect(reported).toEqual([{ id: fall.id, expectedPhase: "HELP_GRACE" }]);
       expect((await incidentOf(fall.id)).status).toBe("ESCALATED_119");
+      expect(await closedMessagesOf(fall.id)).toHaveLength(0);
     });
 
     it("회복 판정·조치가 먼저 사건을 끝냈으면 답을 받지 않는다(조건부 업데이트)", async () => {

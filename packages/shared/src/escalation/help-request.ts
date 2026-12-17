@@ -58,6 +58,20 @@ async function recipientOf(db: DbExecutor, recipientId: string): Promise<{ name:
   return row;
 }
 
+/** 종료 후처리(`INCIDENT_CLOSED`, F-INC-07, #134)를 사건을 끝낸 트랜잭션에 넣습니다. 영상·열람·사건 모드는 긴급 워커가 정리합니다. 같은 사건은 키가 같아 한 번만 처리됩니다. */
+async function enqueueClosed(ctx: OutboxContext, incident: { id: string; traceId: string }): Promise<void> {
+  await ctx.enqueue({
+    queue: "EMERGENCY",
+    message: createEnvelope({
+      type: "INCIDENT_CLOSED",
+      idempotencyKey: idempotencyKey.incidentClosed(incident.id),
+      traceId: incident.traceId,
+      incidentId: incident.id,
+      payload: { incidentId: incident.id },
+    }),
+  });
+}
+
 /**
  * 진행 중인 사건을 재확인 없이 바로 119로 넘깁니다("도와주세요", 진행 중 사건에 합친 도움 요청). 부르는 쪽이 사건 행을 잠근 트랜잭션에서 부릅니다.
  * - 체인 중·회복 확인 대기: 조건부 업데이트로 `ESCALATED_119`. 체인 단계 알림은 멈춥니다.
@@ -321,6 +335,7 @@ export async function cancelHelpRequest(ctx: OutboxContext, deps: { logger: Logg
     return { kind: "NOT_CANCELLABLE", status: incident.status };
   }
   await recordIncidentEvent(tx, { incidentId: incident.id, kind: "HELP_REQUESTED", detail: { stage: "CANCELLED" }, occurredAt: now });
+  await enqueueClosed(ctx, incident);
   deps.logger.info("도움 요청을 취소 유예 안에 취소함", { traceId: incident.traceId, incidentId: incident.id });
   return { kind: "CANCELLED", incident: changed, now };
 }
@@ -445,6 +460,7 @@ export async function replySelfCheck(
       return { kind: "NOT_PENDING", status: incident.status };
     }
     await replied();
+    await enqueueClosed(ctx, incident);
     await startCloseCheck(ctx, deps.alert, { id: incident.id, traceId: incident.traceId, currentStep: incident.currentStep }, now);
     deps.logger.info("본인 확인 '괜찮아요'로 사건을 오탐으로 끝내고 닫은 뒤 확인을 시작함", { traceId: incident.traceId, incidentId: incident.id });
     return { kind: "ACCEPTED", status: "DISMISSED", repliedAt: now, afterCommit: null, incident: changed };
