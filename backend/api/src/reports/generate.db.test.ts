@@ -48,6 +48,8 @@ describe.skipIf(!TEST_DB_URL)("report:generate → REPORT_GENERATE → 일일 �
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     const [agency] = await db.insert(agencies).values({ sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" }).returning();
@@ -102,7 +104,7 @@ describe.skipIf(!TEST_DB_URL)("report:generate → REPORT_GENERATE → 일일 �
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     expect(sent.map((entry) => entry.queue)).toEqual(["REPORT", "REPORT"]);
 
-    const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), logger });
+    const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), generateRetryCount: config.report.generate_retry_count, logger });
     for (const { body } of sent) {
       await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
     }

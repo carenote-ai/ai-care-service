@@ -87,13 +87,22 @@ export async function changeIncident(db: DbReader, change: IncidentChange): Prom
 
 /**
  * 오탐 조치로 자동 기록했던 결과 분류를 비웁니다. 사유(`false_alarm_reason`)를 사람이 고른 뒤라면 그대로 둡니다.
+ * 사람이 결과 분류 API(`PUT /incidents/{id}/outcome`, #160)로 저장한 값도 그대로 둡니다: 자동 기록은 `outcome_by`·`outcome_at`이
+ * 그 사건의 `FALSE_ALARM` 조치(조치한 사람·조치 시각)와 같고, 사람이 저장한 값은 저장한 때의 DB 시각이라 어떤 조치 시각과도 같지 않습니다.
  * 같은 트랜잭션에서 `changeIncident` 다음에 부릅니다.
  */
 export async function clearAutoFalseAlarmOutcome(db: DbReader, incidentId: string): Promise<void> {
   await db
     .update(incidents)
     .set({ outcome: null, outcomeBy: null, outcomeAt: null })
-    .where(and(eq(incidents.id, incidentId), eq(incidents.outcome, "FALSE_ALARM"), sql`${incidents.falseAlarmReason} IS NULL`));
+    .where(
+      and(
+        eq(incidents.id, incidentId),
+        eq(incidents.outcome, "FALSE_ALARM"),
+        sql`${incidents.falseAlarmReason} IS NULL`,
+        sql`exists (select 1 from ${incidentActions} where ${incidentActions.incidentId} = ${incidents.id} and ${incidentActions.actionType} = 'FALSE_ALARM' and ${incidentActions.userId} = ${incidents.outcomeBy} and ${incidentActions.actedAt} = ${incidents.outcomeAt})`,
+      ),
+    );
 }
 
 /** 조치한 사람이 이 사건에서 받은 체인 알림(`INCIDENT_STEP`)을 `ACTED`로 올립니다. 이미 `ACTED`이거나 발송 실패(`FAILED`)인 알림은 그대로 둡니다. */

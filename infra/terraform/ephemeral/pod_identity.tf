@@ -18,6 +18,7 @@ locals {
     "monitoring/loki"                       = "observability-obs"
     "monitoring/tempo"                      = "observability-obs"
     "monitoring/grafana"                    = "grafana"
+    "ml/mlflow"                             = "mlflow" # SPEC-ml-filter 4.1. 학습·섀도 Job은 역할 없음
   }
 }
 

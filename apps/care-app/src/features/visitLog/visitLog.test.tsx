@@ -24,6 +24,18 @@ async function go(path: string) {
 const group = (name: string | RegExp) => screen.getByRole("radiogroup", { name });
 const pick = (groupName: string | RegExp, option: string) => fireEvent.click(within(group(groupName)).getByRole("radio", { name: option }));
 const typeIn = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** 대상자는 값이 적힌 버튼(PickField)을 눌러 목록에서 고릅니다(이슈 655). */
+const pickRecipient = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name: /^대상자/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: `${name} 님` }));
+};
+/** "시작"·"종료"를 누른 뒤 시각을 손으로 고칩니다. */
+const setTimes = (start: string, end: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "시작" }));
+  typeIn(/^시작 시각/, start);
+  fireEvent.click(screen.getByRole("button", { name: "종료" }));
+  typeIn(/^종료 시각/, end);
+};
 
 async function openForm(loginId = "TEST-S01", harness?: Harness) {
   const view = await login(loginId, harness);
@@ -35,10 +47,9 @@ async function openForm(loginId = "TEST-S01", harness?: Harness) {
 
 /** 방문 기록의 필수 항목을 채웁니다. */
 function fillVisit(recipient: string) {
-  pick(/^대상자/, recipient);
+  pickRecipient(recipient);
   pick(/^제공 형태/, "방문");
-  typeIn(/^시작 시각/, "10:00");
-  typeIn(/^종료 시각/, "10:40");
+  setTimes("10:00", "10:40");
   pick(/^건강 컨디션/, "양호");
   pick(/^식사/, "거름");
   pick(/^복약/, "복용");
@@ -56,11 +67,14 @@ describe("CW-020 안부확인 입력", () => {
     await login("TEST-S01", harness);
     await go("/cw/visit-logs/new");
     await screen.findByRole("radiogroup", { name: /^제공 형태/ });
+    pick(/^제공 형태/, "방문");
     expect(screen.queryByRole("radiogroup", { name: "주소가 맞습니까" })).toBeNull();
 
     harness.server.visitLogs.setSchema(null);
     await go("/cw");
     await go("/cw/visit-logs/new");
+    await screen.findByRole("radiogroup", { name: /^제공 형태/ });
+    pick(/^제공 형태/, "방문");
     const added = await screen.findByRole("radiogroup", { name: "주소가 맞습니까" });
     expect(within(added).getByRole("radio", { name: "예" })).toBeTruthy();
   });
@@ -78,46 +92,76 @@ describe("CW-020 안부확인 입력", () => {
     expect(screen.getByRole("radiogroup", { name: "주소가 맞습니까" })).toBeTruthy();
   });
 
-  it("폼 맨 위에 입력 안내가 있고, 카드마다 고정된 단계 표시가 있다(이슈 471)", async () => {
+  it("시안 순서: 대상자·일자 → 제공 형태(큰 버튼)·시작·종료 → 방문은 공통 → 방문, 전화는 전화 → 공통(이슈 655)", async () => {
     await openForm();
-    const guide = screen.getByRole("region", { name: "입력 안내" });
-    expect(within(guide).getByText("(필수)가 붙은 항목은 꼭 입력해 주세요.")).toBeTruthy();
-    expect(within(guide).getByText("확인한 직후, 기억이 생생할 때 기록해 주세요.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "누구를, 언제 확인했나요" })).toBeTruthy();
-    expect(screen.getByText("1 / 기본 정보")).toBeTruthy();
-    // 제공 형태를 고르기 전에는 5단계 카드가 숨지만 메모는 6단계 그대로입니다.
-    expect(screen.queryByText("5 / 추가 확인")).toBeNull();
-    expect(screen.getByText("6 / 선택")).toBeTruthy();
+    // 제공 형태를 고르기 전에는 항목 카드가 없습니다.
+    expect(screen.queryByRole("region", { name: "공통 항목" })).toBeNull();
+    expect(group(/^제공 형태/).className).toBe("cn-choices large");
+    expect(group(/^제공 형태/).style.getPropertyValue("--cols")).toBe("2");
+    const order = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+    pick(/^제공 형태/, "방문");
+    expect(order()).toEqual(["대상자와 일자", "제공 형태와 시각", "공통 항목", "방문 항목", "메모 작성"]);
     pick(/^제공 형태/, "전화");
-    expect(screen.getByRole("heading", { name: "통화 내용을 확인해 주세요" })).toBeTruthy();
-    expect(screen.getByText("5 / 추가 확인")).toBeTruthy();
+    expect(order()).toEqual(["대상자와 일자", "제공 형태와 시각", "전화 항목", "공통 항목", "메모 작성"]);
+    // 다른 선택 버튼은 보통 크기(40px)입니다.
+    expect(group("수신 여부").className).toBe("cn-choices");
+  });
+
+  it("전화 미수신이면 공통 네 항목(건강·식사·복약·정서)을 접고 '그래도 입력'으로 펼친다", async () => {
+    await openForm();
+    pick(/^제공 형태/, "전화");
+    pick("수신 여부", "미수신");
+    expect(screen.queryByRole("radiogroup", { name: /^건강 컨디션/ })).toBeNull();
+    expect(screen.getByRole("radiogroup", { name: /^특이사항/ })).toBeTruthy();
+    expect(screen.queryByRole("radiogroup", { name: "음성 이상" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "그래도 입력" }));
+    expect(screen.getByRole("radiogroup", { name: /^건강 컨디션/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "접기" }));
+    expect(screen.queryByRole("radiogroup", { name: /^건강 컨디션/ })).toBeNull();
+  });
+
+  it("끼니 수는 식사 '확인'일 때만 더하기·빼기 칸으로 보이고, 대상자·일자는 값이 적힌 버튼이다", async () => {
+    await openForm();
+    expect(screen.getByRole("button", { name: /^일자 \d+월 \d+일 \(.\) 오늘$/ })).toBeTruthy();
+    pick(/^제공 형태/, "방문");
+    expect(screen.queryByRole("group", { name: "끼니 수" })).toBeNull();
+    pick(/^식사/, "확인");
+    fireEvent.click(screen.getByRole("button", { name: "끼니 수 늘리기" }));
+    fireEvent.click(screen.getByRole("button", { name: "끼니 수 늘리기" }));
+    expect(within(screen.getByRole("group", { name: "끼니 수" })).getByRole("status").textContent).toBe("2끼");
+    pickRecipient("김○○");
+    expect(screen.getByRole("button", { name: "대상자 김○○ 님" })).toBeTruthy();
   });
 
   it("메모 아래에 개인정보를 적지 않도록 안내하고 300자까지 받는다", async () => {
     await openForm();
-    expect(screen.getByText("주민등록번호·전화번호 같은 개인정보를 적지 마세요.")).toBeTruthy();
+    pick(/^제공 형태/, "방문");
+    expect(screen.getByText("주민등록번호·전화번호 같은 개인정보를 적지 마세요")).toBeTruthy();
+    expect(screen.getByText("300자 남음")).toBeTruthy();
     expect((screen.getByLabelText("메모") as HTMLTextAreaElement).maxLength).toBe(300);
   });
 
   it("'시작'·'종료' 버튼이 시각을 채우고 손으로 고칠 수 있다", async () => {
     await openForm();
+    expect(screen.getByText("시작을 누르면 지금 시각이 기록됩니다")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
     expect((screen.getByLabelText(/^시작 시각/) as HTMLInputElement).value).toMatch(/^\d{2}:\d{2}$/);
-    expect(screen.getByText(/진행 중입니다/)).toBeTruthy();
+    expect(screen.getByText("진행 중")).toBeTruthy();
     typeIn(/^시작 시각/, "09:00");
+    fireEvent.click(screen.getByRole("button", { name: "종료" }));
     typeIn(/^종료 시각/, "09:45");
-    expect(screen.getByText("소요 시간 45분")).toBeTruthy();
+    expect(screen.getByText("45분")).toBeTruthy();
   });
 
   it("필수 항목이 빠지면 저장하지 않고 어느 항목인지 표시한다", async () => {
     const view = await openForm();
-    pick(/^대상자/, "김○○");
+    pickRecipient("김○○");
     pick(/^제공 형태/, "방문");
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
-    const summary = await screen.findByText(/^확인할 항목:/);
-    expect(summary.textContent).toContain("시작 시각");
-    expect(summary.textContent).toContain("건강 컨디션");
+    // 하단 고정 줄에 "빠진 항목 N개" 안내(시작·종료, 건강, 식사, 복약, 정서, 특이사항)
+    expect((await screen.findByText("빠진 항목 6개")).closest(".cn-actions")).not.toBeNull();
     expect(within(group(/^건강 컨디션/).parentElement!).getByText("필수 항목입니다.")).toBeTruthy();
+    expect(group(/^건강 컨디션/).getAttribute("aria-invalid")).toBe("true");
     expect(posts(view.harness)).toHaveLength(0);
   });
 
@@ -132,13 +176,12 @@ describe("CW-020 안부확인 입력", () => {
 
   it("전화 미수신이면 건강·식사·복약·정서를 비워도 저장된다", async () => {
     const view = await openForm();
-    pick(/^대상자/, "김○○");
+    pickRecipient("김○○");
     pick(/^제공 형태/, "전화");
-    typeIn(/^시작 시각/, "13:00");
-    typeIn(/^종료 시각/, "13:03");
-    pick(/^특이사항/, "없음");
+    setTimes("13:00", "13:03");
     pick("수신 여부", "미수신");
-    typeIn("미수신 횟수", "1");
+    pick(/^특이사항/, "없음");
+    fireEvent.click(screen.getByRole("button", { name: "미수신 횟수 늘리기" }));
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(await screen.findByText("저장했습니다.")).toBeTruthy();
     const saved = view.harness.server.visitLogs.records.at(-1)!;
@@ -204,12 +247,18 @@ describe("CW-021 중복 기록 선택", () => {
     fillVisit("홍○○");
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
-    // 기존 기록과 새 기록을 나란히 보입니다(일자, 방문·전화, 시각, 입력 경로, 주요 항목).
-    const table = await within(dialog).findByRole("table", { name: "기존 기록과 새 기록" });
-    const timeRow = within(table).getByRole("row", { name: /^시각/ });
-    const cells = within(timeRow).getAllByRole("cell").map((c) => c.textContent);
-    expect(cells).toEqual(["09:30~10:10", "10:00~10:40"]);
-    expect(within(within(table).getByRole("row", { name: /^입력 경로/ })).getAllByRole("cell").map((c) => c.textContent)).toEqual(["폼", "폼"]);
+    // 기존 기록과 새 기록을 나란히 보입니다(일자, 방문·전화, 시각, 입력 경로, 주요 항목). 아래에서 올라오는 창입니다.
+    expect(dialog.closest(".cn-sheet")).not.toBeNull();
+    expect(within(dialog).getByText(/^홍○○ 님 · .+\. 어느 기록을 남길지 골라 주세요\.$/)).toBeTruthy();
+    const both = await within(dialog).findByRole("group", { name: "기존 기록과 새 기록" });
+    const existing = within(both).getByLabelText("기존 기록");
+    const incoming = within(both).getByLabelText("새 기록");
+    expect(within(existing).getByText("방문 · 09:30~10:10")).toBeTruthy();
+    expect(within(incoming).getByText("방문 · 10:00~10:40")).toBeTruthy();
+    expect(existing.textContent).toContain("입력 경로 폼");
+    expect(incoming.textContent).toContain("입력 경로 폼");
+    // "둘 다 유지"에는 언제 고르는지 한 줄이 붙습니다([제안]).
+    expect(within(dialog).getByRole("button", { name: "둘 다 유지" }).getAttribute("aria-describedby")).toBeTruthy();
     return { view, dialog };
   }
 
@@ -258,7 +307,7 @@ describe("CW-021 재전송 실패(이슈 400)", () => {
       fillVisit("홍○○");
       fireEvent.click(screen.getByRole("button", { name: "저장" }));
       const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
-      await within(dialog).findByRole("table", { name: "기존 기록과 새 기록" });
+      await within(dialog).findByRole("group", { name: "기존 기록과 새 기록" });
 
       fault.mode = c.mode;
       fireEvent.click(within(dialog).getByRole("button", { name: "둘 다 유지" }));
@@ -283,7 +332,7 @@ describe("CW-021 재전송 실패(이슈 400)", () => {
     fillVisit("홍○○");
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
-    await within(dialog).findByRole("table", { name: "기존 기록과 새 기록" });
+    await within(dialog).findByRole("group", { name: "기존 기록과 새 기록" });
     fault.mode = "NETWORK";
     fireEvent.click(within(dialog).getByRole("button", { name: "둘 다 유지" }));
     await within(dialog).findByRole("alert");
@@ -356,13 +405,15 @@ describe("ST-050 안부확인 기록 보기", () => {
     await go(`/visit-logs/${harness.server.visitLogs.seeded.todayVisit}`);
     expect(await screen.findByRole("button", { name: "수정" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "취소" }));
-    const dialog = await screen.findByRole("dialog", { name: "안부확인 취소" });
-    expect(within(dialog).getByText("이 기록을 취소합니다. 보고서에 쓰이지 않습니다")).toBeTruthy();
+    expect(screen.getByText(/일일 리포트가 승인되기 전까지 고칠 수 있습니다$/)).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "이 기록을 취소할까요?" });
+    expect(within(dialog).getByText(/취소한 기록은 보고서에 들어가지 않습니다\. 지워지지는 않고 취소됨으로 남습니다\.$/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "기록 취소" }));
     expect(await screen.findByText("기록을 취소했습니다. 보고서에 쓰이지 않습니다.")).toBeTruthy();
     const log = harness.server.visitLogs.records.find((r) => r.id === harness.server.visitLogs.seeded.todayVisit)!;
     expect(log.status).toBe("CANCELLED");
     await waitFor(() => expect(screen.queryByRole("button", { name: "수정" })).toBeNull());
+    expect(screen.getByText("취소한 기록입니다. 보고서에 들어가지 않습니다.")).toBeTruthy();
   });
 
   it("작성자가 아닌 사람에게는 수정·취소 버튼이 없다(생활지원사·사회복지사)", async () => {
@@ -372,6 +423,8 @@ describe("ST-050 안부확인 기록 보기", () => {
     await screen.findByText("다른 담당자");
     expect(screen.queryByRole("button", { name: "수정" })).toBeNull();
     expect(screen.queryByRole("button", { name: "취소" })).toBeNull();
+    // 버튼이 없을 때는 사유를 아래에 한 줄로 보입니다.
+    expect(screen.getByText("작성자만 고치거나 취소할 수 있습니다.")).toBeTruthy();
     cleanup();
 
     const sw = createHarness();
@@ -387,9 +440,10 @@ describe("ST-050 안부확인 기록 보기", () => {
     await go(`/visit-logs/${harness.server.visitLogs.seeded.missedApproved}`);
     await screen.findByText("본인");
     expect(screen.queryByRole("button", { name: "수정" })).toBeNull();
+    expect(screen.getByText(/일일 리포트가 승인되어 고칠 수 없습니다\.$/)).toBeTruthy();
   });
 
-  it("정서 '위기 언급', 미수신 2회 이상, 음성 이상 값을 강조한다", async () => {
+  it("정서 '위기 언급', 미수신 2회 이상, 음성 이상 값을 빨간 글자로 강조하고 위쪽에 안내 한 줄을 둔다", async () => {
     const harness = createHarness();
     await login("TEST-S01", harness);
     await go(`/visit-logs/${harness.server.visitLogs.seeded.crisisPhone}`);
@@ -398,7 +452,8 @@ describe("ST-050 안부확인 기록 보기", () => {
     expect(screen.getByText("발음 어눌").closest("[data-alert]")).not.toBeNull();
     // 강조하지 않는 값
     expect(screen.getByText("수신").closest("[data-alert]")).toBeNull();
-    expect(screen.getAllByText("규칙 알림")).toHaveLength(2);
+    expect(crisis.className).toBe("cn-alertvalue");
+    expect(screen.getByText("사회복지사에게 알림이 간 기록입니다").parentElement!.textContent).toContain("정서 위기 언급 · 음성 이상");
     cleanup();
 
     const next = createHarness();
@@ -430,7 +485,6 @@ describe("들어가는 길", () => {
     await login("TEST-S01");
     fireEvent.click(await screen.findByRole("button", { name: "김○○ 안부확인 입력" }));
     await screen.findByRole("heading", { name: "안부확인 입력" });
-    const chosen = within(await screen.findByRole("radiogroup", { name: /^대상자/ })).getByRole("radio", { name: "김○○" }) as HTMLInputElement;
-    expect(chosen.checked).toBe(true);
+    expect(await screen.findByRole("button", { name: "대상자 김○○ 님" })).toBeTruthy();
   });
 });

@@ -55,9 +55,17 @@
       "types": "./dist/notifications/index.d.ts",
       "default": "./dist/notifications/index.js"
     },
+    "./offline-view-logs": {
+      "types": "./dist/offline-view-logs/index.d.ts",
+      "default": "./dist/offline-view-logs/index.js"
+    },
     "./users": {
       "types": "./dist/users/index.d.ts",
       "default": "./dist/users/index.js"
+    },
+    "./guardians": {
+      "types": "./dist/guardians/index.d.ts",
+      "default": "./dist/guardians/index.js"
     },
     "./agencies": {
       "types": "./dist/agencies/index.d.ts",

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
-import { documents, processedMessages, recipients, users, visitLogs } from "../db/schema/index.js";
+import { documents, notifications, processedMessages, recipients, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createLogger } from "../logger.js";
 import { processQueueMessage } from "../queue/consumer.js";
@@ -54,7 +54,7 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
   }
 
   async function run(documentId: string, storage: ReturnType<typeof createMemoryDocumentStorage>, llm: LlmClient | null) {
-    const handler = createDocumentExtractHandler({ db, storage, llm, logger });
+    const handler = createDocumentExtractHandler({ db, storage, llm, logger, outbox: { publishNow: async () => undefined } });
     const message = createEnvelope({ type: "DOCUMENT_EXTRACT", idempotencyKey: idempotencyKey.documentExtract(documentId), traceId: "trace-doc", payload: { documentId } });
     const outcome = await processQueueMessage(
       { db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger },
@@ -120,6 +120,19 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
       expect(doc).toMatchObject({ status: "FAILED", modelName: "hosted_vllm/qwen2.5-7b" });
     });
 
+    it("FAILED(빈 응답): 두 번 모두 내용이 비어 있어도 응답은 받았으므로 헤더의 모델을 저장한다 (#435)", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed("hosted_vllm/qwen2.5-7b", () => ""));
+      const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
+      expect(doc).toMatchObject({ status: "FAILED", modelName: "hosted_vllm/qwen2.5-7b" });
+    });
+
+    it("FAILED(빈 응답, 헤더 없음): 헤더가 없으면 설정값을 저장한다 (#435)", async () => {
+      const { storage, documentId } = await upload("N01");
+      await run(documentId, storage, routed(undefined, () => ""));
+      expect(await modelOf(documentId)).toBe("report");
+    });
+
     it("FAILED(응답 없음): HTTP 오류로 응답을 못 받으면 설정값을 저장한다", async () => {
       const { storage, documentId } = await upload("N01");
       await run(documentId, storage, routed("bedrock/amazon.nova-lite-v1:0", null));
@@ -137,6 +150,26 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
       await run(second.documentId, second.storage, null);
       expect(await modelOf(second.documentId)).toBeNull();
     });
+  });
+
+  it("추출이 끝나면 올린 사람에게 DOCUMENT_EXTRACTED 일반 알림이 한 번 만들어진다: 성공은 기록, 실패는 대상자를 가리킨다 (#98)", async () => {
+    const list = () => db.select().from(notifications).where(eq(notifications.type, "DOCUMENT_EXTRACTED"));
+    const before = new Set((await list()).map((row) => row.id));
+    const added = async () => (await list()).filter((row) => !before.has(row.id));
+
+    const ok = await upload("N01");
+    await run(ok.documentId, ok.storage, mock());
+    const [log] = await db.select({ id: visitLogs.id }).from(visitLogs).where(eq(visitLogs.documentId, ok.documentId));
+    const success = await added();
+    expect(success).toEqual([expect.objectContaining({ userId: careWorkerId, channel: "GENERAL", visitLogId: log!.id })]);
+    // 같은 문서를 다시 처리해도 늘지 않습니다.
+    await run(ok.documentId, ok.storage, mock());
+    expect(await added()).toHaveLength(1);
+
+    before.add(success[0]!.id);
+    const failed = await upload("N01");
+    await run(failed.documentId, failed.storage, null);
+    expect(await added()).toEqual([expect.objectContaining({ userId: careWorkerId, recipientId, visitLogId: null })]);
   });
 
   it("N01을 올리면 EXTRACTED와 DRAFT 기록이 생기고 AI 추출값이 함께 저장된다", async () => {
@@ -253,7 +286,7 @@ describe.skipIf(!TEST_DB_URL)("DOCUMENT_EXTRACT 처리 (#152)", () => {
   it("같은 메시지가 두 번 와도 기록은 한 건이다(중복 방지 키)", async () => {
     const { storage, documentId } = await upload("N01");
     const first = await run(documentId, storage, mock());
-    const handler = createDocumentExtractHandler({ db, storage, llm: mock(), logger });
+    const handler = createDocumentExtractHandler({ db, storage, llm: mock(), logger, outbox: { publishNow: async () => undefined } });
     const again = await processQueueMessage(
       { db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger },
       { sqsMessageId: randomUUID(), receiptHandle: "h", body: JSON.stringify(first.message), receiveCount: 2 },

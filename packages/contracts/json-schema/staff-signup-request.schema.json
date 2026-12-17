@@ -33,18 +33,6 @@
       "minLength": 1,
       "maxLength": 30
     },
-    "role": {
-      "type": "string",
-      "enum": [
-        "CARE_WORKER",
-        "SOCIAL_WORKER"
-      ]
-    },
-    "agencyId": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    },
     "termsVersion": {
       "type": "string",
       "minLength": 1,
@@ -57,6 +45,18 @@
     "isPrivacyAgreed": {
       "type": "boolean",
       "const": true
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "CARE_WORKER",
+        "SOCIAL_WORKER"
+      ]
+    },
+    "agencyId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     }
   },
   "required": [
@@ -64,10 +64,10 @@
     "password",
     "name",
     "phone",
-    "role",
-    "agencyId",
     "termsVersion",
     "isTermsAgreed",
-    "isPrivacyAgreed"
+    "isPrivacyAgreed",
+    "role",
+    "agencyId"
   ]
 }

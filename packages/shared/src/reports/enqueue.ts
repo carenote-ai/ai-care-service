@@ -1,6 +1,6 @@
-import { idempotencyKey } from "@ai-care/contracts";
+import { idempotencyKey, type ReportIndexPayload } from "@ai-care/contracts";
 import { createEnvelope } from "../queue/envelope.js";
-import type { Outbox } from "../queue/outbox.js";
+import type { Outbox, OutboxContext } from "../queue/outbox.js";
 
 // 대상자와 날짜로 `REPORT_GENERATE`(일일)를 보고서 큐에 넣습니다 (이슈 #116 할 일 1). 정해진 시각 실행·보충은 #153이 이 함수를 부릅니다.
 // 같은 대상자·날짜·판을 두 번 넣어도 중복 방지 키가 같아 한 번만 처리하고, 처리기도 같은 날짜의 보고서가 있으면 만들지 않습니다.
@@ -34,4 +34,18 @@ export async function enqueueDailyReport(outbox: Outbox, input: EnqueueDailyRepo
     });
   });
   return { idempotencyKey: key };
+}
+
+/** 색인 작업(`REPORT_INDEX`, F-CHAT-01 1번)을 지금 트랜잭션의 아웃박스에 넣습니다. 승인(원본)과 보호자 전달 성공(보호자용)에서 부릅니다. */
+export async function enqueueReportIndex(ctx: Pick<OutboxContext, "enqueue">, input: ReportIndexPayload & { traceId: string }): Promise<void> {
+  const { traceId, ...payload } = input;
+  await ctx.enqueue({
+    queue: "REPORT",
+    message: createEnvelope({
+      type: "REPORT_INDEX",
+      idempotencyKey: idempotencyKey.reportIndex(payload.reportId, payload.revision, payload.audience, payload.guardianUserId),
+      traceId,
+      payload,
+    }),
+  });
 }

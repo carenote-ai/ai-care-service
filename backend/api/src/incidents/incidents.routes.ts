@@ -1,4 +1,4 @@
-import { EmergencyCallListQuery, IncidentListQuery, Uuid } from "@ai-care/contracts";
+import { EmergencyCallListQuery, IncidentListQuery, IncidentOutcomeRequest, Uuid } from "@ai-care/contracts";
 import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -9,7 +9,7 @@ import { createIncidentsService, type IncidentsDeps } from "./incidents.service.
 import { createTimelineService } from "./timeline.service.js";
 
 // 사건 조회 API (명세 03 F-INC-02·F-INC-05, 06장 3-4, 이슈 #130). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
-// 상세·좌표·열람 연장은 담당자(생활지원사·사회복지사)만 부릅니다. 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …")는 열지 않습니다(403 `AUTH_ROLE_FORBIDDEN`).
+// 좌표·열람 연장은 담당자(생활지원사·사회복지사)만 부릅니다. 상세는 보호자도 부르고 보호자용 요약을 받습니다(06장 3-4, #102). 관리자의 상세는 열지 않습니다(403 `AUTH_ROLE_FORBIDDEN`).
 // 관리자 화면(F-ADM-02, 이슈 #137)이 쓰는 것: 목록(관리자는 기관 전체), 타임라인, 모의 119 접수 내역. 관리자는 조회만 합니다(01장 7 S17).
 
 export type IncidentRoutesDeps = IncidentsDeps & { jwtSecret: string };
@@ -18,6 +18,7 @@ const params = z.object({ incidentId: Uuid });
 const STAFF = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 const STAFF_OR_ADMIN = [...STAFF, "ADMIN"] as const;
 const ADMIN_ONLY = ["ADMIN"] as const;
+const STAFF_OR_GUARDIAN = [...STAFF, "GUARDIAN"] as const;
 
 export function incidentRoutes(deps: IncidentRoutesDeps) {
   const service = createIncidentsService(deps);
@@ -49,12 +50,35 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
       {
         schema: {
           tags: ["incidents"],
-          summary: "사건 상세. 주소·전화번호는 진행 중이거나 대응 중(조치 뒤 설정한 시간, 연장은 본인만)일 때만 응답에 있음. 건강정보 없음",
+          summary:
+            "사건 상세. 주소·전화번호는 진행 중이거나 대응 중(조치 뒤 설정한 시간, 연장은 본인만)일 때만 응답에 있음. 건강정보 없음. 보호자는 공유 알림이 켜진 대상자만, 이름과 대응 현황 요약(GD-020)",
           params,
+        },
+        preHandler: guard({ roles: STAFF_OR_GUARDIAN }),
+      },
+      async (request, reply) => {
+        const user = requireAuthUser(request);
+        // 두 응답 모두 이름이 들어 있어 중간에서 저장하지 않게 합니다.
+        void reply.header("Cache-Control", "no-store");
+        const data =
+          user.role === "GUARDIAN" ? await service.guardianDetail(user, request.params.incidentId) : await service.detail(user, request.params.incidentId, request.traceId);
+        return ok(request.traceId, data);
+      },
+    );
+
+    app.put(
+      "/incidents/:incidentId/outcome",
+      {
+        schema: {
+          tags: ["incidents"],
+          summary:
+            "결과 분류(F-INC-04). 1·2차 배정자와 배정된 사회복지사만. 끝난 사건(RESOLVED·DISMISSED)만, 아니면 409 INCIDENT_NOT_CLOSED. 다시 저장 가능. 감사 로그 INCIDENT_RESULT_CLASSIFIED. 응답은 사건 상세",
+          params,
+          body: IncidentOutcomeRequest,
         },
         preHandler: guard({ roles: STAFF }),
       },
-      async (request) => ok(request.traceId, await service.detail(requireAuthUser(request), request.params.incidentId, request.traceId)),
+      async (request) => ok(request.traceId, await service.classifyOutcome(requireAuthUser(request), request.params.incidentId, request.body, request.traceId)),
     );
 
     app.get(

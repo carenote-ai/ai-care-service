@@ -26,7 +26,7 @@ export interface ApprovalAlertButtonProps {
  * 승인 대기 계정도 `POST /push-tokens`를 부를 수 있습니다(F-AUTH-01 2번). 토큰 값은 화면·로그에 남기지 않습니다.
  */
 export function ApprovalAlertButton({ loadPlugin = loadNativePlugin, platform }: ApprovalAlertButtonProps) {
-  const { api } = useServices();
+  const { api, permissions } = useServices();
   const resolved = platform === undefined ? nativePlatform() : platform;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,12 @@ export function ApprovalAlertButton({ loadPlugin = loadNativePlugin, platform }:
     try {
       const plugin = await loadPlugin();
       stopRef.current?.();
-      const stop = await startPushRegistration({ plugin, platform: resolved, registerToken: (body) => api.registerPushToken(body) });
+      const stop = await startPushRegistration({
+        plugin,
+        platform: resolved,
+        registerToken: (body) => api.registerPushToken(body),
+        readAlertSettings: async () => (await permissions?.refresh()) ?? null,
+      });
       if (!mounted.current) {
         stop();
         return;

@@ -18,7 +18,9 @@ import { createEnvelope, startOutboxRuntime, type OutboxRuntime } from "@ai-care
 const WORKER_DIR = fileURLToPath(new URL("..", import.meta.url));
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const START_TIMEOUT_MS = 20_000;
-// 자식 프로세스를 여러 번 띄우는 시험용. Windows는 node·tsx 기동이 느려 vitest 기본(5초)을 넘길 수 있다.
+// 이 파일의 시험은 모두 자식 프로세스(`node --import tsx src/main.ts`)를 띄우므로 파일 전체에 이 제한시간을 씁니다(#637).
+// 기동은 CPU를 쓰는 일(tsx 변환, 모듈 읽기)이라 혼자 돌면 1초 안이지만, `pnpm verify`처럼 turbo가 여러 패키지 시험을 함께 돌려
+// CPU가 모자라면 한 번 띄우는 데 5초를 넘깁니다. Windows는 node·tsx 기동이 더 느립니다. vitest 기본(5초)은 위 `START_TIMEOUT_MS`보다 짧습니다.
 const SPAWN_TEST_TIMEOUT_MS = 60_000;
 
 interface SqsCall {
@@ -183,7 +185,7 @@ async function healthStatus(port: number): Promise<number | undefined> {
   }
 }
 
-describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
+describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", { timeout: SPAWN_TEST_TIMEOUT_MS }, () => {
   let sqs: FakeQueueServer;
   let worker: RunningWorker | undefined;
   const reportUrl = () => `${sqs.endpoint}/000000000000/ai-care-report`;
@@ -238,7 +240,7 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
       expectGracefulExit(await running.stop());
       worker = undefined;
     }
-  }, SPAWN_TEST_TIMEOUT_MS);
+  });
 
   it("보고서 소비자를 켜지 못하면 켜지지 않고, 이유(버킷 없음·S3 설정 틀림)를 나눠 남긴다", async () => {
     const cases = [
@@ -252,7 +254,7 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", () => {
       expect(errorLine).toContain(key);
       worker = undefined;
     }
-  }, SPAWN_TEST_TIMEOUT_MS);
+  });
 
   it("알 수 없는 값이면 키 이름과 허용값을 남기고 켜지지 않는다", async () => {
     worker = await startWorker({ ...baseEnv(), WORKER_QUEUES: "foo", DB_URL: "postgres://nobody:nothing@127.0.0.1:9/none" });

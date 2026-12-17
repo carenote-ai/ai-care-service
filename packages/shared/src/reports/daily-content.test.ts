@@ -8,8 +8,16 @@ const bucket = (standingSec: number, sittingSec: number, lyingSec: number, absen
 const batch = (deviceId: string, cameraLabel: string, hourStart: string, buckets: unknown): DailyActivityBatch => ({ deviceId, cameraLabel, hourStart: new Date(hourStart), buckets });
 
 describe("summarizeActivity", () => {
+  it("시간대별 활동량은 고른 카메라의 1분 값 평균이다(#120)", () => {
+    const at = new Date(`${DATE}T09:00:00+09:00`);
+    const buckets = Array.from({ length: 60 }, (_, i) => ({ standingSec: 60, sittingSec: 0, lyingSec: 0, absentSec: 0, activityIndex: i < 30 ? 0.2 : 0.6 }));
+    const result = summarizeActivity(DATE, [{ deviceId: "d1", cameraLabel: "안방", hourStart: at, buckets }]);
+    expect([...result.hourlyActivity.keys()]).toEqual([9]);
+    expect(result.hourlyActivity.get(9)).toBeCloseTo(0.4);
+  });
+
   it("묶음이 없으면 0분·빈 목록이다", () => {
-    expect(summarizeActivity(DATE, [])).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [] });
+    expect(summarizeActivity(DATE, [])).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [], activeMinutes: new Map(), hourlyActivity: new Map() });
   });
 
   it("한국 시간 그날 안의 1분만 센다(전날 23:30에 시작한 묶음은 뒤 30분만)", () => {
@@ -34,7 +42,7 @@ describe("summarizeActivity", () => {
       batch("a", "안방", at, Array.from({ length: 60 }, () => bucket(0, 0, 0, 60))),
       batch("b", "거실", at, Array.from({ length: 60 }, () => bucket(0, 0, 0, 60))),
     ]);
-    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 60 }, where: [] });
+    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 60 }, where: [], activeMinutes: new Map(), hourlyActivity: expect.any(Map) });
   });
 
   it("1분 칸이 60초를 넘으면 60초로 잘라 센다(서 있음 → 앉음 → 누움 → 화면에 없음 순서)", () => {
@@ -46,6 +54,6 @@ describe("summarizeActivity", () => {
 
   it("형식이 맞지 않는 묶음은 집계에서 뺀다", () => {
     const result = summarizeActivity(DATE, [batch("a", "안방", `${DATE}T12:00:00+09:00`, [{ standingSec: "많이" }])]);
-    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [] });
+    expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [], activeMinutes: new Map(), hourlyActivity: new Map() });
   });
 });

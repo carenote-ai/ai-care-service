@@ -59,6 +59,8 @@ export interface IncidentModeRow {
   timerPhase: string | null;
   /** 119 보류 사유. 출동 확인 끝의 보류(`DISPATCH_NO_REPLY`)는 끝난 사건이어도 재확인을 받습니다(#135). */
   callHoldReason: string | null;
+  /** 사건을 만든 기록의 설정 버전. 재확인 좌표를 거부할 때 보안 이벤트 `detail.configVersion`에 넣습니다(#406). */
+  configVersion: string | null;
 }
 
 /** 재확인 좌표를 받을 사건인지: 끝나지 않은 사건, 또는 출동 확인 끝의 119 보류·재확인 중인 `RESOLVED` 사건(명세 F-INC-11 3·4번, #135). */
@@ -82,6 +84,7 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
       traceId: incidents.traceId,
       timerPhase: incidents.timerPhase,
       callHoldReason: incidents.callHoldReason,
+      configVersion: incidents.configVersion,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
@@ -103,6 +106,7 @@ export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<
       traceId: incidents.traceId,
       timerPhase: incidents.timerPhase,
       callHoldReason: incidents.callHoldReason,
+      configVersion: incidents.configVersion,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
@@ -170,16 +174,6 @@ export async function recordRecheckSeq(db: DbExecutor, incidentId: string, reque
     .where(and(eq(incidents.id, incidentId), eq(incidents.recheckRequestId, requestId)))
     .returning({ id: incidents.id });
   return rows.length > 0;
-}
-
-/** 이 사건의 사건 모드 이력 중 가장 나중 것 */
-export async function lastModeEventKind(tx: DbExecutor, incidentId: string): Promise<"MODE_STARTED" | "MODE_STOPPED" | null> {
-  const result = await tx.execute<{ kind: "MODE_STARTED" | "MODE_STOPPED" }>(sql`
-    SELECT kind FROM incident_events
-    WHERE incident_id = ${incidentId} AND kind IN ('MODE_STARTED', 'MODE_STOPPED')
-    ORDER BY occurred_at DESC, created_at DESC, id DESC
-    LIMIT 1`);
-  return result.rows[0]?.kind ?? null;
 }
 
 export async function dbNow(db: DbExecutor): Promise<Date> {

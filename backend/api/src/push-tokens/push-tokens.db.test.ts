@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
+import { loadLongInactiveUserIds } from "@ai-care/shared/recipients";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { buildApp } from "../app.js";
 
@@ -37,6 +38,8 @@ describe.skipIf(!TEST_DB_URL)("푸시 토큰 등록 (#97)", () => {
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     const [agency] = await db
@@ -168,5 +171,47 @@ describe.skipIf(!TEST_DB_URL)("푸시 토큰 등록 (#97)", () => {
     for (const text of [...lines, ok.body, bad.body, unauth.body]) {
       expect(text).not.toContain(fcm);
     }
+  });
+
+  const report = (user: User, id: string, payload: unknown) =>
+    app.inject({ method: "PATCH", url: `/api/v1/push-tokens/${id}`, headers: { authorization: `Bearer ${loginOf(user)}` }, payload: payload as object });
+  const remove = (user: User, id: string) =>
+    app.inject({ method: "DELETE", url: `/api/v1/push-tokens/${id}`, headers: { authorization: `Bearer ${loginOf(user)}` } });
+  const off = { isNotificationEnabled: false, isEmergencyChannelEnabled: false };
+
+  it("알림을 끈 상태를 보고하면 그 행의 설정 값이 꺼짐으로 바뀐다", async () => {
+    const user = await makeUser("CARE_WORKER");
+    const id = (await post(user, body(tokenValue()))).json().data.pushTokenId as string;
+    const res = await report(user, id, off);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toEqual({ pushTokenId: id });
+    const [row] = await db.select().from(pushTokens).where(eq(pushTokens.id, id));
+    expect(row).toMatchObject(off);
+  });
+
+  it("남의 토큰은 보고도 삭제도 404이고 바뀌지 않는다", async () => {
+    const owner = await makeUser("CARE_WORKER");
+    const other = await makeUser("SOCIAL_WORKER");
+    const id = (await post(owner, body(tokenValue()))).json().data.pushTokenId as string;
+    expect((await report(other, id, off)).statusCode).toBe(404);
+    expect((await remove(other, id)).statusCode).toBe(404);
+    const [row] = await db.select().from(pushTokens).where(eq(pushTokens.id, id));
+    expect(row).toMatchObject({ userId: owner.id, isNotificationEnabled: true });
+  });
+
+  it("본인 토큰을 지우면 행이 없어지고, 다시 지우면 404다", async () => {
+    const user = await makeUser("GUARDIAN");
+    const id = (await post(user, body(tokenValue()))).json().data.pushTokenId as string;
+    expect((await remove(user, id)).statusCode).toBe(200);
+    expect(await db.select().from(pushTokens).where(eq(pushTokens.id, id))).toHaveLength(0);
+    expect((await remove(user, id)).statusCode).toBe(404);
+  });
+
+  it("마지막 접속이 7일을 넘었거나 없는 사람만 오래 접속하지 않음이다", async () => {
+    const [recent, old, never] = [await makeUser("CARE_WORKER"), await makeUser("CARE_WORKER"), await makeUser("CARE_WORKER")];
+    await db.update(users).set({ lastSeenAt: sql`now() - interval '6 days'` }).where(eq(users.id, recent.id));
+    await db.update(users).set({ lastSeenAt: sql`now() - interval '8 days'` }).where(eq(users.id, old.id));
+    const result = await loadLongInactiveUserIds(db, [recent.id, old.id, never.id], config.auth.inactive_warn_day);
+    expect(result).toEqual(new Set([old.id, never.id]));
   });
 });

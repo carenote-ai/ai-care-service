@@ -1,0 +1,122 @@
+{
+  "$id": "ai-care/contracts/report-bulk-approval-response.schema.json",
+  "title": "report-bulk-approval-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "reportId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "status": {
+                "type": "string",
+                "const": "APPROVED"
+              }
+            },
+            "required": [
+              "reportId",
+              "status"
+            ],
+            "additionalProperties": {}
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reportId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "VALIDATION_FAILED",
+                      "DOCUMENT_TYPE_NOT_ALLOWED",
+                      "DOCUMENT_NO_TEXT",
+                      "LLM_MODEL_NOT_ALLOWED",
+                      "FALL_SENSITIVITY_NOT_ALLOWED",
+                      "AUTH_TOKEN_EXPIRED",
+                      "AUTH_TOKEN_INVALID",
+                      "AUTH_INVALID_CREDENTIALS",
+                      "DEVICE_TOKEN_REVOKED",
+                      "AUTH_CODE_INVALID",
+                      "AUTH_CODE_EXPIRED",
+                      "AUTH_ROLE_FORBIDDEN",
+                      "AUTH_ACCOUNT_NOT_ACTIVE",
+                      "RECIPIENT_NOT_ASSIGNED",
+                      "INCIDENT_ACTION_NOT_ALLOWED",
+                      "LIVE_ACCESS_EXPIRED",
+                      "CLIENT_VERSION_UNSUPPORTED",
+                      "MOCK_FALL_DISABLED",
+                      "RESOURCE_NOT_FOUND",
+                      "INCIDENT_ALREADY_CLOSED",
+                      "INCIDENT_NOT_CLOSED",
+                      "REPORT_STATUS_CONFLICT",
+                      "VISIT_LOG_DUPLICATE",
+                      "REGISTRATION_CODE_USED",
+                      "REGISTRATION_CODE_EXPIRED",
+                      "ASSIGNMENT_CONFLICT",
+                      "USER_LOGIN_ID_TAKEN",
+                      "USER_HAS_ALERT_ASSIGNMENT",
+                      "USER_STATUS_CONFLICT",
+                      "RECIPIENT_NOT_ACTIVE",
+                      "RECIPIENT_HAS_ACTIVE_INCIDENT",
+                      "RECIPIENT_ACTIVATION_NOT_READY",
+                      "REPORT_VERSION_CONFLICT",
+                      "REPORT_OUTCOME_REQUIRED",
+                      "REPORT_PREVIEW_REQUIRED",
+                      "REPORT_HAS_ANOMALY",
+                      "INCIDENT_REOPEN_NOT_ALLOWED",
+                      "INCIDENT_CHECK_NOT_PENDING",
+                      "CONTACT_VIEW_EXTEND_NOT_ALLOWED",
+                      "LIVE_EXTEND_NOT_ALLOWED",
+                      "RECHECK_DATA_REJECTED",
+                      "EVENT_TOO_OLD",
+                      "MOCK_FALL_DEVICE_NOT_ALLOWED",
+                      "MOCK_FALL_INCIDENT_IN_PROGRESS",
+                      "REJECTION_REASON_REQUIRED",
+                      "AUTH_LOGIN_LOCKED",
+                      "AUTH_CODE_RESEND_LIMITED",
+                      "CHAT_RATE_LIMITED",
+                      "INTERNAL_ERROR",
+                      "CHAT_BUSY",
+                      "SERVICE_NOT_READY"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "reportId",
+              "error"
+            ],
+            "additionalProperties": {}
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "results"
+  ],
+  "additionalProperties": {}
+}

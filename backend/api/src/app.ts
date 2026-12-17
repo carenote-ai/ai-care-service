@@ -6,6 +6,7 @@ import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
 import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
 import { authRoutes, type AuthDeps } from "./auth/index.js";
 import { actionRoutes, type ActionRoutesDeps } from "./incidents/actions.routes.js";
+import { reopeningRoutes, type ReopeningRoutesDeps } from "./incidents/reopenings.routes.js";
 import { incidentRoutes, type IncidentRoutesDeps } from "./incidents/incidents.routes.js";
 import { documentRoutes, type DocumentRoutesDeps } from "./documents/documents.routes.js";
 import { visitLogRoutes, type VisitLogRoutesDeps } from "./visit-logs/visit-logs.routes.js";
@@ -13,16 +14,22 @@ import { notificationRoutes, type NotificationRoutesDeps } from "./notifications
 import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js";
 import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
+import { guardianRoutes, type GuardianRoutesDeps } from "./guardians/guardians.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
 import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
 import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
+import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
 import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
+import { liveKitWebhookRoutes, liveRoutes, type LiveRoutesDeps } from "./live/live.routes.js";
+import { offlineViewLogRoutes, type OfflineViewLogRoutesDeps } from "./offline-view-logs/offline-view-logs.routes.js";
+import { createClientVersionCheck, type ClientVersionDeps } from "./auth/client-version.js";
+import { chatRoutes, type ChatRoutesDeps } from "./chat/chat.routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
@@ -30,18 +37,24 @@ export interface BuildAppOptions {
   checkDatabase: () => Promise<void>;
   /** 감지 이벤트 경로(#100)의 의존성. 없으면 그 경로를 등록하지 않습니다(DB 없이 도는 시험). */
   deviceEvents?: DeviceEventsDeps;
+  /** 감지 설정 `GET /devices/{deviceId}/config`(#95). 없으면 등록하지 않습니다. */
+  deviceConfig?: DeviceConfigDeps;
   /** 로그인·토큰·`GET /users/me`(#82)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   auth?: AuthDeps;
-  /** 담당자 가입 신청·승인·반려·재신청(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
+  /** 담당자 가입 신청·승인·반려·재신청(#86)과 보호자 초대 코드 가입(#119). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   signup?: SignupRoutesDeps;
   /** 기관 목록 `GET /agencies`(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   agencies?: AgencyRoutesDeps;
   /** 대상자·담당자 배정(#90)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   recipients?: RecipientRoutesDeps;
+  /** 보호자 초대 코드·연결(#119). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 보호자 가입은 `signup`이 엽니다. */
+  guardians?: GuardianRoutesDeps;
   /** 사건 목록·상세·좌표·열람 연장(#130). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   incidents?: IncidentRoutesDeps;
   /** 조치 기록(#108). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   actions?: ActionRoutesDeps;
+  /** 오탐으로 끝낸 사건 다시 열기(#179). 없으면 등록하지 않습니다. */
+  reopenings?: ReopeningRoutesDeps;
   /** 도착·열람 보고와 로그인 전 긴급 띠(#126). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   notifications?: NotificationRoutesDeps;
   /** 보고서 목록·상세·승인(#141). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -58,8 +71,16 @@ export interface BuildAppOptions {
   deviceManagement?: DeviceManagementRoutesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 서버 없이 본 기록 올리기 `POST /offline-view-logs`(#123). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  offlineViewLogs?: OfflineViewLogRoutesDeps;
+  /** 앱 버전 확인(#123). 없으면 `X-App-Version`을 검사하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 접두사는 `API_PREFIX`로 채웁니다. */
+  clientVersion?: Omit<ClientVersionDeps, "prefix">;
+  /** 보고서 질문 `POST /chat/questions`(#167). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  chat?: ChatRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
-  realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
+  realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps; allowedOrigins?: readonly string[] };
+  /** 실시간 열람 토큰·연장과 LiveKit webhook(#182). 없으면 그 경로를 등록하지 않습니다. */
+  live?: LiveRoutesDeps;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -104,8 +125,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(
     async (v1) => {
       // #82(인증), #90(대상자) 등이 여기에 모듈을 더합니다.
+      // 앱 버전 확인(#123)은 모든 모듈보다 앞에서 돕니다(본문 검증보다 먼저 403).
+      if (options.clientVersion) {
+        v1.addHook("onRequest", createClientVersionCheck({ ...options.clientVersion, prefix: API_PREFIX }));
+      }
       if (deviceEvents) {
         await v1.register(deviceEventRoutes(deviceEvents));
+      }
+      if (options.deviceConfig) {
+        await v1.register(deviceConfigRoutes(options.deviceConfig));
       }
       if (options.auth) {
         await v1.register(authRoutes(options.auth));
@@ -121,17 +149,29 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.recipients) {
         await v1.register(recipientRoutes(options.recipients));
       }
+      if (options.offlineViewLogs) {
+        await v1.register(offlineViewLogRoutes(options.offlineViewLogs));
+      }
+      if (options.guardians) {
+        await v1.register(guardianRoutes(options.guardians));
+      }
       if (options.incidents) {
         await v1.register(incidentRoutes(options.incidents));
       }
       if (options.actions) {
         await v1.register(actionRoutes(options.actions));
       }
+      if (options.reopenings) {
+        await v1.register(reopeningRoutes(options.reopenings));
+      }
       if (options.notifications) {
         await v1.register(notificationRoutes(options.notifications));
       }
       if (options.reports) {
         await v1.register(reportRoutes(options.reports));
+      }
+      if (options.chat) {
+        await v1.register(chatRoutes(options.chat));
       }
       if (options.pushTokens) {
         await v1.register(pushTokenRoutes(options.pushTokens));
@@ -151,8 +191,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.settings) {
         await v1.register(settingsRoutes(options.settings));
       }
+      if (options.live) {
+        await v1.register(liveRoutes(options.live));
+        await v1.register(liveKitWebhookRoutes(options.live));
+      }
       if (realtime) {
-        await v1.register(realtimeRoutes(realtime.gateway));
+        await v1.register(realtimeRoutes(realtime.gateway, { allowedOrigins: realtime.allowedOrigins }));
         await v1.register(deviceStateRoutes(realtime.deviceState));
       }
     },

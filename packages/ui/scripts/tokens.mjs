@@ -59,10 +59,15 @@ export function generate(theme, krdsNames) {
 
   // ---------- theme-override.css : KRDS 값을 덮어씀 ----------
   const steps = entries(theme.primary);
+  // 선명한 화면의 primary. 따로 적지 않으면 기본 화면과 같은 값을 씁니다.
+  const hcSteps = theme.primaryHighContrast ? entries(theme.primaryHighContrast) : steps;
   for (const [step] of steps) {
     k(`color-light-primary-${step}`);
     k(`color-high-contrast-primary-${step}`);
   }
+  // danger는 기본 화면만 덮어씁니다. 선명한 화면은 KRDS 값 그대로입니다.
+  const dangerSteps = theme.danger ? entries(theme.danger) : [];
+  for (const [step] of dangerSteps) k(`color-light-danger-${step}`);
   k("typo-font-type");
   k("letter-spacing-none");
   const fontFamily = theme.font.family
@@ -86,7 +91,9 @@ export function generate(theme, krdsNames) {
     "/* primary 11단계, 기본 화면과 선명한 화면 (문서 11-13) */",
     ":root {",
     ...steps.map(([s, hex]) => `  --krds-color-light-primary-${s}: ${hex};`),
-    ...steps.map(([s, hex]) => `  --krds-color-high-contrast-primary-${s}: ${hex};`),
+    ...hcSteps.map(([s, hex]) => `  --krds-color-high-contrast-primary-${s}: ${hex};`),
+    ...(dangerSteps.length > 0 ? ["  /* danger 11단계, 기본 화면만 (앱 디자인 개편 4단계) */"] : []),
+    ...dangerSteps.map(([s, hex]) => `  --krds-color-light-danger-${s}: ${hex};`),
     "  /* 글꼴과 자간 (문서 11-17) */",
     `  --krds-typo-font-type: ${fontFamily};`,
     `  --krds-letter-spacing-none: ${theme.font.letterSpacing};`,
@@ -201,4 +208,54 @@ export function generate(theme, krdsNames) {
 function varDecl(k, name, value) {
   k(name);
   return `--krds-${name}: ${value};`;
+}
+
+/** 감지 앱의 색 자원 파일(저장소 루트 기준 경로) */
+export const DETECTOR_COLORS_PATH = "apps/detector-android/app/src/main/res/values/colors.xml";
+
+/**
+ * tokens/theme.json의 `detector` 절에서 감지 앱의 colors.xml을 만듭니다.
+ * KRDS 변수 연결(var(--krds-…))을 끝까지 풀어 hex로 적고, theme.json이 덮어쓰는 primary·danger 단계를 먼저 반영합니다.
+ * @param {any} theme tokens/theme.json의 내용
+ * @param {string} [cssDir] KRDS CSS 폴더
+ * @returns {string}
+ */
+export function generateDetectorColors(theme, cssDir = krdsCssDir()) {
+  const css = readFileSync(join(cssDir, "token", "krds_tokens.css"), "utf8");
+  /** @type {Map<string, string>} */
+  const vars = new Map();
+  for (const m of css.matchAll(/--krds-([A-Za-z0-9-]+)\s*:\s*([^;]+);/g)) vars.set(String(m[1]), String(m[2]).trim());
+  // theme-override.css가 :root에서 덮어쓰는 값과 같게 맞춥니다.
+  for (const group of ["primary", "danger"]) {
+    for (const [step, hex] of Object.entries(theme[group] ?? {})) {
+      if (!step.startsWith("$")) vars.set(`color-light-${group}-${step}`, String(hex));
+    }
+  }
+  /** @param {string} name @param {string[]} [seen] */
+  const resolve = (name, seen = []) => {
+    const value = vars.get(name);
+    if (value === undefined) throw new Error(`KRDS ${theme.krdsVersion}에 없는 토큰 이름: ${name}. tokens/theme.json의 detector를 확인하세요.`);
+    if (seen.includes(name)) throw new Error(`KRDS 토큰 연결이 돌고 있습니다: ${[...seen, name].join(" → ")}`);
+    const ref = /^var\(--krds-([A-Za-z0-9-]+)\)$/.exec(value);
+    if (ref) return resolve(String(ref[1]), [...seen, name]);
+    if (!/^#[0-9a-fA-F]{6}$/.test(value)) throw new Error(`hex 값이 아닙니다: ${name} = ${value}`);
+    return value.toUpperCase();
+  };
+  const lines = Object.entries(theme.detector)
+    .filter(([key]) => !key.startsWith("$"))
+    .map(([name, role]) => {
+      const token = String(role).startsWith("@") ? `color-light-${String(role).slice(1)}` : `light-color-${role}`;
+      return `    <color name="${name}">${resolve(token)}</color>`;
+    });
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    "<!--",
+    "  자동 생성 파일입니다. 손으로 고치지 않습니다.",
+    "  원본: packages/ui/tokens/theme.json (detector)  ·  다시 만들기: 루트에서 `pnpm tokens:build`",
+    "-->",
+    "<resources>",
+    ...lines,
+    "</resources>",
+    "",
+  ].join("\n");
 }

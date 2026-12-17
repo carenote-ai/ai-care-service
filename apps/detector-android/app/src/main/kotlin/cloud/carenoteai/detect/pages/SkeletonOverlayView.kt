@@ -10,7 +10,10 @@ import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.pose.PoseFrame
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 
-/** 카메라 미리 보기 위에 관절 좌표(스켈레톤)를 겹쳐 그립니다. 설치 확인 화면(`DT-030`)에서만 씁니다. */
+/**
+ * 관절 좌표(스켈레톤)를 그립니다. 설치 확인 화면(`DT-030`)은 카메라 미리 보기 위에 겹치고,
+ * 감지 화면(`DT-040`)의 스켈레톤 보기(#661)는 검은 배경 위에 관절 선만 그립니다(영상 없음).
+ */
 class SkeletonOverlayView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -26,12 +29,32 @@ class SkeletonOverlayView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val pointRadius = resources.getDimension(R.dimen.skeleton_point_radius)
+    private val normalLineColor = ContextCompat.getColor(context, R.color.skeleton_line)
+    private val fallLineColor = ContextCompat.getColor(context, R.color.skeleton_line_fall)
+    private val normalPointColor = ContextCompat.getColor(context, R.color.skeleton_point)
+
+    /** 낙상 감지 표시 중에는 선과 점을 빨강으로 그립니다(`DT-040`). 끄면 원래 색으로 돌아갑니다. */
+    fun setFallAlert(isOn: Boolean) {
+        val lineColor = if (isOn) fallLineColor else normalLineColor
+        val pointColor = if (isOn) fallLineColor else normalPointColor
+        if (linePaint.color != lineColor || pointPaint.color != pointColor) {
+            linePaint.color = lineColor
+            pointPaint.color = pointColor
+            invalidate()
+        }
+    }
 
     @Volatile
     private var frame: PoseFrame? = null
 
     fun setPose(pose: PoseFrame) {
         frame = pose
+        invalidate()
+    }
+
+    /** 그리던 관절을 지웁니다. */
+    fun clear() {
+        frame = null
         invalidate()
     }
 

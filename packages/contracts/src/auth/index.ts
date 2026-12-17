@@ -73,10 +73,15 @@ export const TokenRefreshRequest = z.object({
 });
 export type TokenRefreshRequest = z.infer<typeof TokenRefreshRequest>;
 
-/** 갱신 응답의 `data` (부록 B 237번). 갱신 토큰 값은 그대로이고 유효기간만 다시 잡으므로 새 갱신 토큰은 싣지 않습니다. */
+/**
+ * 갱신 응답의 `data` (부록 B 237·335번). 갱신할 때마다 갱신 토큰을 새 값으로 바꿉니다.
+ * `refreshToken`은 본문(`BODY`)으로 부른 갱신에서 새 값이 생겼을 때만 값이 있습니다. 쿠키로 부르면 `null`이고 새 값은 쿠키로만 갑니다.
+ * 직전 값이 유예 시간 안에 다시 온 경우(응답 유실 뒤 재시도, 동시 요청)에도 새 값을 만들지 않으므로 `null`입니다. 앱은 `null`이면 가진 값을 그대로 둡니다.
+ */
 export const TokenRefreshResponse = z.looseObject({
   accessToken: z.string(),
   accessTokenExpiresAt: DateTime,
+  refreshToken: z.string().nullable(),
   refreshTokenExpiresAt: DateTime,
 });
 export type TokenRefreshResponse = z.infer<typeof TokenRefreshResponse>;

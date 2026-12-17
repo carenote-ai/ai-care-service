@@ -7,8 +7,9 @@ export const ROUTES = {
   signupGuardian: "/signup/guardian", // CM-021
   terms: "/terms", // CM-022
   pendingApproval: "/pending", // CM-030
-  permissions: "/permissions", // CM-040 (화면은 #97)
+  permissions: "/permissions", // CM-040
   myInfo: "/me", // CM-060
+  recipient: (recipientId: string) => `/recipients/${recipientId}`, // ST-040 (담당자 공통)
   careWorkerHome: "/cw", // CW-010
   visitLogs: "/cw/visit-logs", // CW-040
   newVisitLog: "/cw/visit-logs/new", // CW-020 (새 기록, `?recipientId=`로 대상자를 고른 채 열 수 있음)
@@ -18,14 +19,19 @@ export const ROUTES = {
   socialWorkerHome: "/sw", // SW-010
   socialWorkerReports: "/sw/reports", // SW-020
   socialWorkerReport: (reportId: string) => `/sw/reports/${reportId}`, // SW-030
+  reportDeliveries: (reportId: string) => `/sw/reports/${reportId}/deliveries`, // SW-033
   guardianHome: "/gd", // GD-010
   guardianReports: "/gd/reports", // GD-030
+  guardianReportView: (reportId: string) => `/gd/reports/${reportId}`, // GD-031
   guardianIncident: (incidentId: string) => `/gd/incidents/${incidentId}`, // GD-020
   incidents: "/incidents", // ST-030
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
-  reportChat: "/chat", // CM-070
+  report: (reportId: string, section: number) => `/reports/${reportId}?section=${section}`, // ST-060 (담당자 공통)
+  guardianReport: (reportId: string, section: number) => `/gd/reports/${reportId}?section=${section}`, // GD-031
+  statistics: "/sw/statistics", // SW-040 (P1, 화면은 #190)
   notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
   supplements: "/supplements", // ST-070
+  supplement: (reportId: string) => `/supplements/${reportId}`, // ST-071
   extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리)
   extraction: (documentId: string) => `/cw/extractions/${documentId}`, // CW-031
 } as const;

@@ -38,7 +38,8 @@ export interface LoginResult {
 
 export interface RefreshResult {
   data: TokenRefreshResponse;
-  refreshTokenExpiresAt: Date;
+  /** 쿠키로 부른 갱신에서 새 갱신 토큰이 생겼을 때만 쿠키로 내보낼 값. 유예 시간 안의 재시도는 새 값이 없어 null입니다. */
+  cookie: { token: string; expiresAt: Date } | null;
 }
 
 export interface LogoutInput {
@@ -119,7 +120,12 @@ export function createAuthService(deps: AuthDeps) {
       const refreshToken = generateRefreshToken();
       const refreshTokenExpiresAt = await db.transaction(async (tx) => {
         await repo.recordLoginSuccess(tx, user.id);
-        return repo.insertRefreshToken(tx, { userId: user.id, tokenHash: hashRefreshToken(refreshToken), ttlDay: refreshTtlDay(user.role) });
+        return repo.insertRefreshToken(tx, {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          ttlDay: refreshTtlDay(user.role),
+          sessionMaxDay: authConfig.session_max_day,
+        });
       });
       const access = accessTokenFor(user.id, user.role);
       const inCookie = body.tokenDelivery === "COOKIE";
@@ -137,40 +143,83 @@ export function createAuthService(deps: AuthDeps) {
     },
 
     /**
-     * 접근 토큰 갱신 (F-AUTH-04 3번). 갱신 토큰 값은 그대로 두고 유효기간만 다시 잡습니다(G-108).
-     * 폐기됐거나 만료됐거나 모르는 토큰은 모두 401 `AUTH_TOKEN_INVALID`(앱은 로그인 화면으로 보냄)입니다.
+     * 접근 토큰 갱신 (F-AUTH-04 3번, 부록 B 335번). 갱신할 때마다 갱신 토큰을 새 값으로 바꿉니다.
+     * - 한 트랜잭션 안에서 그 행을 잠그므로 같은 토큰의 동시 갱신도 교체는 한 번입니다.
+     * - 이미 바뀐 값이 `auth.refresh_reuse_grace_sec`이 지나 오면 재사용으로 보고 그 세션 묶음을 모두 폐기한 뒤 401입니다.
+     * - 유예 시간 안에 오면(응답 유실 뒤 재시도, 동시 요청) 묶음을 폐기하지 않고 새 접근 토큰만 줍니다. 새 갱신 토큰은 만들지 않습니다(`refreshToken: null`, 쿠키 없음).
+     * - 로그인 시각에서 `auth.session_max_day`가 지났거나 폐기·만료됐거나 모르는 토큰은 401 `AUTH_TOKEN_INVALID`입니다.
      * 삭제·정지된 계정은 403 `AUTH_ACCOUNT_NOT_ACTIVE`이고, 승인 대기·반려 계정은 갱신됩니다(`ACTIVE`가 아니어도 되는 경로).
+     * 새 갱신 토큰은 받은 길로 돌려줍니다: 쿠키로 받았으면 쿠키(`cookie`), 본문으로 받았으면 `data.refreshToken`.
      */
-    async refresh(refreshToken: string): Promise<RefreshResult> {
-      const row = await repo.findRefreshToken(db, hashRefreshToken(refreshToken));
-      if (!row || row.revokedAt !== null || row.isExpired) {
+    async refresh(refreshToken: string, options: { fromCookie: boolean; traceId: string }): Promise<RefreshResult> {
+      const limits = { graceSec: authConfig.refresh_reuse_grace_sec, sessionMaxDay: authConfig.session_max_day };
+      const outcome = await db.transaction(async (tx) => {
+        const row = await repo.lockRefreshToken(tx, hashRefreshToken(refreshToken), limits);
+        if (!row || row.revokedAt !== null) {
+          return { kind: "invalid" } as const;
+        }
+        if (row.rotatedAt !== null && row.isPastGrace) {
+          await repo.revokeRefreshSession(tx, row.sessionId);
+          return { kind: "reused", userId: row.userId } as const;
+        }
+        const account = await repo.findAccount(tx, row.userId);
+        if (!account) {
+          return { kind: "invalid" } as const;
+        }
+        if (account.deletedAt !== null || account.status === "SUSPENDED") {
+          return { kind: "inactive" } as const;
+        }
+        if (row.rotatedAt !== null) {
+          // 유예 시간 안: 묶음의 지금 토큰이 살아 있을 때만 새 접근 토큰을 줍니다.
+          const expiresAt = await repo.findSessionHeadExpiry(tx, row.sessionId, limits.sessionMaxDay);
+          if (!expiresAt) {
+            return { kind: "invalid" } as const;
+          }
+          await repo.touchLastSeen(tx, account.id);
+          return { kind: "grace", account, expiresAt } as const;
+        }
+        if (row.isExpired) {
+          return { kind: "invalid" } as const;
+        }
+        const next = generateRefreshToken();
+        const expiresAt = await repo.rotateRefreshToken(tx, row, {
+          tokenHash: hashRefreshToken(next),
+          ttlDay: refreshTtlDay(account.role),
+          sessionMaxDay: limits.sessionMaxDay,
+        });
+        if (!expiresAt) {
+          return { kind: "invalid" } as const;
+        }
+        await repo.touchLastSeen(tx, account.id);
+        return { kind: "rotated", account, expiresAt, next } as const;
+      });
+
+      if (outcome.kind === "reused") {
+        // 토큰 값은 남기지 않습니다(사용자 ID만).
+        logger.warn("이미 바뀐 갱신 토큰이 다시 와 세션 묶음을 폐기함", { traceId: options.traceId, userId: outcome.userId });
         throw appErrorOf("AUTH_TOKEN_INVALID");
       }
-      const account = await repo.findAccount(db, row.userId);
-      if (!account) {
+      if (outcome.kind === "invalid") {
         throw appErrorOf("AUTH_TOKEN_INVALID");
       }
-      if (account.deletedAt !== null || account.status === "SUSPENDED") {
+      if (outcome.kind === "inactive") {
         throw appErrorOf("AUTH_ACCOUNT_NOT_ACTIVE");
       }
-      const expiresAt = await repo.extendRefreshToken(db, row.id, refreshTtlDay(account.role));
-      if (!expiresAt) {
-        throw appErrorOf("AUTH_TOKEN_INVALID");
-      }
-      await repo.touchLastSeen(db, account.id);
-      const access = accessTokenFor(account.id, account.role);
+      const access = accessTokenFor(outcome.account.id, outcome.account.role);
+      const next = outcome.kind === "rotated" ? outcome.next : null;
       return {
         data: {
           accessToken: access.token,
           accessTokenExpiresAt: access.expiresAt.toISOString(),
-          refreshTokenExpiresAt: expiresAt.toISOString(),
+          refreshToken: options.fromCookie ? null : next,
+          refreshTokenExpiresAt: outcome.expiresAt.toISOString(),
         },
-        refreshTokenExpiresAt: expiresAt,
+        cookie: options.fromCookie && next !== null ? { token: next, expiresAt: outcome.expiresAt } : null,
       };
     },
 
     /**
-     * 로그아웃 (F-AUTH-04 4번). 갱신 토큰과 그 기기의 푸시 토큰(`pushTokenId`, 선택)을 폐기합니다.
+     * 로그아웃 (F-AUTH-04 4번). 그 갱신 토큰의 세션 묶음(그 기기)과 그 기기의 푸시 토큰(`pushTokenId`, 선택)을 폐기합니다.
      * 어느 갱신 토큰인지 알 수 없으면(`refreshToken` 없음) 이 사용자의 갱신 토큰을 모두 폐기합니다.
      */
     async logout(input: LogoutInput): Promise<void> {

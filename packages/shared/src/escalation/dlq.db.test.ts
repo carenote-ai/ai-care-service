@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { idempotencyKey, type EscalationPhase, type PushTarget, type QueueMessage, type Step } from "@ai-care/contracts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAuditLog } from "../audit/log.js";
 import { createFieldCipher } from "../crypto/field-cipher.js";
@@ -566,13 +566,22 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       expect(due!.getTime()).toBeGreaterThanOrEqual(startedAtMs + unreachedWaitMs - 5_000);
       expect(due!.getTime()).toBeLessThanOrEqual(Date.now() + unreachedWaitMs + 5_000);
     };
-    /** DB 시각(알림 행의 `created_at`과 같은 시계) */
-    const dbClock = async () => new Date((await env.tmp.pool.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0]!.now);
+    /**
+     * DB 시각(알림 행의 `created_at`과 같은 시계). 앞서 만든 행보다 밀리초 단위로 뒤가 되게 잠깐 기다린 뒤 잽니다.
+     * 판정은 두 시각을 JS `Date`(밀리초)로 견주므로, 같은 밀리초면 "보류 끝 전에 만든 알림"이 아닙니다. 실제 보류는 분 단위라 겹치지 않습니다.
+     */
+    const dbClock = async () => {
+      await env.tmp.pool.query("SELECT pg_sleep(0.002)");
+      return new Date((await env.tmp.pool.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0]!.now);
+    };
     /**
      * 보류가 끝나 재확인이 시작된 모양으로 사건을 바꿉니다(`CALL_HOLD` 처리기가 한 것과 같은 다음 동작).
      * 처리기처럼 보류 끝의 재확인을 시작한 이력(`STEP_CHANGED`, `CALL_HOLD` → `RECHECK`)도 남깁니다(#566, 부록 B 309번이 이 시각으로 가림).
      */
     async function endHold(incidentId: string, after: { timerPhase: "RECHECK" | null }) {
+      // 처리기는 알림 생성 시각과 보류 끝 시각을 ms 단위(JS Date)로 비교합니다. 직전에 만든 알림과 같은 ms가 되면
+      // "보류 끝 뒤에 만든 알림"으로 읽히므로, DB 시계가 넘어간 뒤에 보류를 끝냅니다(#796).
+      await env.tmp.pool.query("SELECT pg_sleep(0.005)");
       await env.db.insert(incidentEvents).values({
         incidentId,
         kind: "STEP_CHANGED",
@@ -790,6 +799,45 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기 (#106)", () => {
       ]);
       const after = await incidentOf(held.id);
       expectAdvancedDue(after.timerDueAt, startedAtMs);
+      expect(await holdTimersOf(held.id)).toHaveLength(2);
+      const unreached = (await env.db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, held.id), eq(incidentEvents.kind, "STEP_CHANGED")))).filter(
+        (e) => (e.detail as Record<string, unknown>).reason === "CALL_HOLD_UNREACHED",
+      );
+      expect(unreached).toHaveLength(1);
+      expect(await callsOf(held.id)).toHaveLength(0);
+    });
+
+    it("트랜잭션을 먼저 시작한 처리기가 잠금을 늦게 얻어도 보류 마감은 한 번만 앞당겨진다 (부록 B 306번, #725)", async () => {
+      const { held, holdPushes } = await heldWorld({ mismatch: true });
+      await env.db.update(notifications).set({ status: "FAILED" }).where(eq(notifications.incidentId, held.id));
+      const startedAtMs = Date.now();
+      const a = realDeps();
+      const b = realDeps();
+      // 처리기 B가 먼저 트랜잭션을 시작(트랜잭션 시각이 정해짐)한 뒤 멈추고, 그동안 A가 사건 행을 잠가 마감을 앞당기고 커밋합니다.
+      // 그 뒤 B가 잠금을 얻습니다. B의 트랜잭션 시각은 A보다 이르므로, 잠근 뒤의 시각으로 재지 않으면 B가 마감을 한 번 더 앞당깁니다.
+      let bStarted!: () => void;
+      const bStartedP = new Promise<void>((resolve) => (bStarted = resolve));
+      let releaseB!: () => void;
+      const releaseBP = new Promise<void>((resolve) => (releaseB = resolve));
+      const outboxB = b.deps.outbox;
+      b.deps.outbox = {
+        ...outboxB,
+        transaction: (work) =>
+          outboxB.transaction(async (ctx) => {
+            await ctx.tx.execute(sql`SELECT now()`);
+            bStarted();
+            await releaseBP;
+            return work(ctx);
+          }),
+      };
+      const bDone = processDlqMessage(b.deps, received(holdPushes[1]!));
+      await bStartedP;
+      expect(await processDlqMessage(a.deps, received(holdPushes[0]!))).toEqual({ kind: "HANDLED", reason: "CALL_HELD" });
+      const advanced = await incidentOf(held.id);
+      expectAdvancedDue(advanced.timerDueAt, startedAtMs);
+      releaseB();
+      expect(await bDone).toEqual({ kind: "HANDLED", reason: "CALL_HELD" });
+      expect((await incidentOf(held.id)).timerDueAt).toEqual(advanced.timerDueAt);
       expect(await holdTimersOf(held.id)).toHaveLength(2);
       const unreached = (await env.db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, held.id), eq(incidentEvents.kind, "STEP_CHANGED")))).filter(
         (e) => (e.detail as Record<string, unknown>).reason === "CALL_HOLD_UNREACHED",

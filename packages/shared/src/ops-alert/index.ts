@@ -5,10 +5,13 @@ export {
   OPS_ALERT_KINDS,
   opsAlertDedupeKey,
   opsAlertInputSchema,
+  opsAlertLevel,
+  opsAlertReasonText,
   renderOpsAlert,
   type OpsAlertCatalogEntry,
   type OpsAlertInput,
   type OpsAlertKind,
+  type OpsAlertLevel,
   type OpsAlertSubject,
 } from "./catalog.js";
 export { createMemoryDedupe, createPgDedupe, OPS_ALERT_MESSAGE_TYPE, type OpsAlertDedupe, type Queryable } from "./dedupe.js";
@@ -23,3 +26,10 @@ export {
   type TransportFromEnvOptions,
 } from "./discord-transport.js";
 export { createOpsAlerter, opsAlertPolicyFromConfig, type OpsAlertPolicy, type OpsAlertResult, type OpsAlerterOptions, type SendOpsAlert } from "./send.js";
+export {
+  alertConfigInvalid,
+  CONFIG_INVALID_REASON,
+  loadAppliedConfigForStartupWithAlert,
+  opsAlertPolicyFromRawConfig,
+  type ConfigInvalidAlertOptions,
+} from "./config-invalid.js";

@@ -7,7 +7,7 @@ import { DeviceEvent, SkeletonClip } from "./messages/index.js";
 import { FcmDeviceCommandData, FcmNotificationData } from "./messages/fcm.js";
 import { QueueMessage } from "./messages/sqs.js";
 import { WsMessage } from "./messages/websocket.js";
-import { ChatAnswer, ChatLlmOutput } from "./data/chat.js";
+import { ChatAnswer, ChatLlmOutput, ChatQuestionRequest } from "./data/chat.js";
 import { Mock119Message } from "./data/mock-119.js";
 import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
@@ -15,17 +15,21 @@ import { DocumentDetailResponse, DocumentUploadResponse, VisitLogConfirmationRes
 import { DocumentExtractPayload } from "./messages/sqs.js";
 import {
   VISIT_LOG_SCHEMA_VERSION,
+  VisitLogAdminDetail,
   VisitLogCancellationResponse,
   VisitLogConfirmationRequest,
   VisitLogCreateRequest,
   VisitLogDetail,
   VisitLogDuplicateDetails,
   VisitLogFields,
+  VisitLogListItem,
+  VisitLogListQuery,
   VisitLogSaveResponse,
   VisitLogSchemaResponse,
   VisitLogUpdateRequest,
 } from "./visit-log/index.js";
 import {
+  RecipientActivity,
   RecipientAdminDetail,
   RecipientAssignment,
   RecipientAssignmentsReplaceRequest,
@@ -33,6 +37,8 @@ import {
   GuardianRecipientListItem,
   RecipientDetail,
   RecipientListItem,
+  RecipientOfflineCacheItem,
+  RecipientStaffDetail,
   RecipientUpdateRequest,
 } from "./recipients/index.js";
 import {
@@ -43,14 +49,19 @@ import {
   DispatchCheckRequest,
   DispatchCheckResponse,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   StateConfirmationResponse,
+  IncidentReopeningResponse,
   EmergencyCallDetail,
   EmergencyCallListItem,
   EmergencyCallListQuery,
   IncidentClipsResponse,
+  GuardianIncidentDetail,
   IncidentDetail,
   IncidentListItem,
   IncidentListQuery,
+  IncidentOutcomeRequest,
 } from "./incidents/index.js";
 import {
   EmergencyBandResponse,
@@ -58,14 +69,46 @@ import {
   FailedNotificationListQuery,
   NotificationEventRequest,
   NotificationEventResponse,
+  NotificationContentResponse,
 } from "./notifications/index.js";
-import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./push-tokens/index.js";
-import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./reports/index.js";
-import { AgencyListItem, AgencyOption } from "./agencies/index.js";
-import { DetectionSettingsResponse, LlmModelSettingsResponse, LlmModelTaskSetting, LlmModelUpdateRequest } from "./settings/index.js";
+import { OfflineViewLogRequest, OfflineViewLogResponse } from "./offline-view-logs/index.js";
+import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
+import {
+  AdminReportDetail,
+  ReportApprovalResponse,
+  ReportBulkApprovalRequest,
+  ReportBulkApprovalResponse,
+  ReportDeliveriesResponse,
+  ReportDetail,
+  ReportEditRequest,
+  ReportListItem,
+  GuardianReportDetail,
+  GuardianReportListItem,
+  ReportListQuery,
+  ReportPreviewQuery,
+  ReportPreviewResponse,
+  ReportResendResponse,
+  ReportRejectionRequest,
+  ReportRejectionResponse,
+  ReportRegenerationResponse,
+  ReportRevisionsResponse,
+} from "./reports/index.js";
+import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
+import {
+  DetectionSettingsResponse,
+  FallSensitivityResponse,
+  FallSensitivityUpdateRequest,
+  LlmModelSettingsResponse,
+  LlmModelTaskSetting,
+  LlmModelUpdateRequest,
+} from "./settings/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
+  DeviceCalibrationRequest,
+  DeviceCalibrationResponse,
+  DeviceConfigResponse,
+  DeviceStateResponse,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
   DeviceRegistrationCodeCreateResponse,
@@ -74,17 +117,21 @@ import {
   DeviceRegistrationRequest,
   DeviceRegistrationResponse,
   DeviceRevocationResponse,
+  DeviceShadowModelResponse,
   DeviceUpdateRequest,
 } from "./devices/index.js";
 import {
   ReapplicationRequest,
   SignupResponse,
   StaffSignupRequest,
+  GuardianSignupRequest,
+  GuardianSignupResponse,
   UserApprovalRequest,
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
 import { AuditLogListItem, AuditLogListQuery } from "./audit-logs/index.js";
+import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -107,6 +154,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-119-message": Mock119Message,
   "chat-llm-output": ChatLlmOutput,
   "chat-answer": ChatAnswer,
+  "chat-question-request": ChatQuestionRequest,
   "visit-log": VisitLogFields,
   "document-upload-response": DocumentUploadResponse,
   "document-detail-response": DocumentDetailResponse,
@@ -119,6 +167,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "visit-log-cancellation-response": VisitLogCancellationResponse,
   "visit-log-duplicate-details": VisitLogDuplicateDetails,
   "visit-log-schema-response": VisitLogSchemaResponse,
+  "visit-log-list-query": VisitLogListQuery,
+  "visit-log-list-item": VisitLogListItem,
+  "visit-log-admin-detail": VisitLogAdminDetail,
   "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,
@@ -127,9 +178,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "logout-request": LogoutRequest,
   me: Me,
   "recipient-list-item": RecipientListItem,
+  "recipient-offline-cache-item": RecipientOfflineCacheItem,
+  "offline-view-log-request": OfflineViewLogRequest,
+  "offline-view-log-response": OfflineViewLogResponse,
   "guardian-recipient-list-item": GuardianRecipientListItem,
   "recipient-detail": RecipientDetail,
   "recipient-admin-detail": RecipientAdminDetail,
+  "recipient-staff-detail": RecipientStaffDetail,
+  "recipient-activity": RecipientActivity,
   "recipient-create-request": RecipientCreateRequest,
   "recipient-update-request": RecipientUpdateRequest,
   "recipient-assignment": RecipientAssignment,
@@ -144,20 +200,31 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "admin-device-list-item": AdminDeviceListItem,
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
+  "device-config-response": DeviceConfigResponse,
+  "device-calibration-request": DeviceCalibrationRequest,
+  "device-calibration-response": DeviceCalibrationResponse,
+  "device-state-response": DeviceStateResponse,
+  "device-shadow-model-response": DeviceShadowModelResponse,
   "incident-list-query": IncidentListQuery,
   "incident-list-item": IncidentListItem,
   "incident-detail": IncidentDetail,
+  "guardian-incident-detail": GuardianIncidentDetail,
   "incident-clips-response": IncidentClipsResponse,
   "contact-view-extension-response": ContactViewExtensionResponse,
+  "live-token-response": LiveTokenResponse,
+  "live-extension-response": LiveExtensionResponse,
   "state-confirmation-response": StateConfirmationResponse,
+  "incident-reopening-response": IncidentReopeningResponse,
   "action-request": ActionRequest,
   "action-response": ActionResponse,
   "close-check-reply-request": CloseCheckReplyRequest,
   "close-check-reply-response": CloseCheckReplyResponse,
   "dispatch-check-request": DispatchCheckRequest,
   "dispatch-check-response": DispatchCheckResponse,
+  "incident-outcome-request": IncidentOutcomeRequest,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
+  "notification-content-response": NotificationContentResponse,
   "emergency-band-response": EmergencyBandResponse,
   "emergency-call-list-query": EmergencyCallListQuery,
   "emergency-call-list-item": EmergencyCallListItem,
@@ -166,20 +233,43 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "failed-notification-list-item": FailedNotificationListItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
+  "push-token-update-request": PushTokenUpdateRequest,
+  "push-token-update-response": PushTokenUpdateResponse,
+  "guardian-report-list-item": GuardianReportListItem,
+  "guardian-report-detail": GuardianReportDetail,
   "report-list-query": ReportListQuery,
   "report-list-item": ReportListItem,
   "report-detail": ReportDetail,
   "report-approval-response": ReportApprovalResponse,
+  "report-edit-request": ReportEditRequest,
+  "report-revisions-response": ReportRevisionsResponse,
+  "report-preview-query": ReportPreviewQuery,
+  "report-preview-response": ReportPreviewResponse,
+  "report-bulk-approval-request": ReportBulkApprovalRequest,
+  "report-bulk-approval-response": ReportBulkApprovalResponse,
+  "report-deliveries-response": ReportDeliveriesResponse,
+  "report-resend-response": ReportResendResponse,
+  "report-rejection-request": ReportRejectionRequest,
+  "report-rejection-response": ReportRejectionResponse,
+  "report-regeneration-response": ReportRegenerationResponse,
+  "admin-report-detail": AdminReportDetail,
   "audit-log-list-query": AuditLogListQuery,
   "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,
   "staff-signup-request": StaffSignupRequest,
+  "guardian-signup-request": GuardianSignupRequest,
+  "guardian-signup-response": GuardianSignupResponse,
+  "guardian-invite-create-response": GuardianInviteCreateResponse,
+  "guardian-invite-list-item": GuardianInviteListItem,
+  "recipient-guardian": RecipientGuardian,
   "reapplication-request": ReapplicationRequest,
   "signup-response": SignupResponse,
   "user-approval-request": UserApprovalRequest,
   "user-approval-response": UserApprovalResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
+  "agency-create-request": AgencyCreateRequest,
+  "agency-update-request": AgencyUpdateRequest,
   "mock-fall-targets-response": MockFallTargetsResponse,
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,
@@ -188,6 +278,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "llm-model-settings-response": LlmModelSettingsResponse,
   "llm-model-task-setting": LlmModelTaskSetting,
   "llm-model-update-request": LlmModelUpdateRequest,
+  "fall-sensitivity-response": FallSensitivityResponse,
+  "fall-sensitivity-update-request": FallSensitivityUpdateRequest,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

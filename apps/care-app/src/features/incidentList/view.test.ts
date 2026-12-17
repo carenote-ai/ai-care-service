@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentListItem } from "../../api/index.js";
-import { DEFAULT_FILTERS, activeFilterCount, periodFrom, toKstIso, toListQuery } from "./filters.js";
+import { DEFAULT_FILTERS, activeFilterCount, filtersFromSearch, incidentListPath, periodFrom, toKstIso, toListQuery } from "./filters.js";
 import { stepLabel } from "../incident/view.js";
-import { STATUS_LABEL, actionText, dedupeById, emergencyCallBadge, groupIncidents, isResponding, outcomeText, statusText } from "./view.js";
+import { STATUS_LABEL, actionText, dedupeById, emergencyCallBadge, groupByDay, groupIncidents, isResponding, outcomeText, statusText } from "./view.js";
 
 const NOW = Date.parse("2026-12-08T05:00:00Z"); // KST 14:00
 
@@ -141,5 +141,43 @@ describe("줄의 119 배지(부록 B 278번)", () => {
       const detail = { status: "RESOLVED", chain: { step: 1 }, emergencyCall } as unknown as Parameters<typeof stepLabel>[0];
       expect(emergencyCallBadge(item("e", { emergencyCall }))).toBe(stepLabel(detail));
     }
+  });
+});
+
+describe("groupByDay: 지난 사건을 한국 시간 날짜별로 묶는다", () => {
+  const NOW = Date.parse("2026-12-08T05:00:00Z"); // KST 12월 8일 14:00
+  const item = (id: string, detectedAt: string) => ({ id, detectedAt }) as unknown as Parameters<typeof groupByDay>[0][number];
+  it("오늘은 '오늘', 그 전은 '12월 7일', 해가 다르면 연도를 붙이고, 받은 순서와 날짜 순서를 지킨다", () => {
+    const groups = groupByDay(
+      [item("a", "2026-12-08T13:50:00+09:00"), item("b", "2026-12-08T00:10:00+09:00"), item("c", "2026-12-07T23:59:00+09:00"), item("d", "2025-12-30T10:00:00+09:00")],
+      NOW,
+    );
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([
+      ["오늘", ["a", "b"]],
+      ["12월 7일", ["c"]],
+      ["2025년 12월 30일", ["d"]],
+    ]);
+  });
+  it("한국 시간 자정을 기준으로 가른다(UTC 날짜가 달라도 같은 날)", () => {
+    const groups = groupByDay([item("a", "2026-12-07T15:30:00Z"), item("b", "2026-12-08T14:59:00Z")], NOW); // KST 12/8 00:30, 12/8 23:59
+    expect(groups.map((g) => g.label)).toEqual(["오늘"]);
+  });
+  it("날짜를 읽을 수 없으면 '날짜 없음'에 둔다", () => {
+    expect(groupByDay([item("a", "잘못된 값")], NOW).map((g) => g.label)).toEqual(["날짜 없음"]);
+  });
+});
+
+describe("주소의 거르기 (SW-010 요약 줄에서 열 때, 이슈 161)", () => {
+  it("status·type을 읽고 모르는 값은 전체로 둔다", () => {
+    expect(filtersFromSearch(new URLSearchParams("status=ACTIVE&type=LYING_LONG"))).toEqual({ ...DEFAULT_FILTERS, status: "ACTIVE", type: "LYING_LONG" });
+    expect(filtersFromSearch(new URLSearchParams("status=WHATEVER&type=x"))).toEqual(DEFAULT_FILTERS);
+    expect(filtersFromSearch(new URLSearchParams(""))).toEqual(DEFAULT_FILTERS);
+  });
+
+  it("incidentListPath는 filtersFromSearch가 읽는 주소를 만든다", () => {
+    const path = incidentListPath("/incidents", { status: "ACTIVE", type: "LYING_LONG" });
+    expect(path).toBe("/incidents?status=ACTIVE&type=LYING_LONG");
+    expect(filtersFromSearch(new URL(path, "http://x").searchParams)).toMatchObject({ status: "ACTIVE", type: "LYING_LONG" });
+    expect(incidentListPath("/incidents", {})).toBe("/incidents");
   });
 });

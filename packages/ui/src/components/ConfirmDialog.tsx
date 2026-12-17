@@ -17,6 +17,8 @@ export type ConfirmDialogProps = {
   busy?: boolean;
   /** 확인 버튼만 막습니다(필요한 입력을 아직 안 했을 때). 취소는 그대로 눌립니다. */
   confirmDisabled?: boolean;
+  /** 화면 아래에서 올라오는 창으로 그립니다(조치 확인 `ST-021`). */
+  sheet?: boolean;
 };
 
 /** 되돌리기 어려운 동작의 확인 창 (명세 05장 11). 닫기(X) 없이 "취소"와 확인 버튼만 둡니다. */
@@ -31,6 +33,7 @@ export function ConfirmDialog({
   tone = "default",
   busy = false,
   confirmDisabled = false,
+  sheet = false,
 }: ConfirmDialogProps) {
   return (
     <Modal
@@ -40,9 +43,10 @@ export function ConfirmDialog({
       title={title}
       showClose={false}
       size="sm"
+      placement={sheet ? "bottom" : "center"}
       actions={
         <>
-          <Button variant="secondary" size="medium" onClick={onCancel} disabled={busy}>
+          <Button variant="secondary" size="medium" className={sheet ? "cn-act-gray" : undefined} onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
           <Button variant={tone === "danger" ? "danger" : "primary"} size="medium" onClick={onConfirm} disabled={busy || confirmDisabled}>

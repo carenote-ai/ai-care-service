@@ -1,7 +1,7 @@
 import { schema } from "@ai-care/shared/db";
 import { findAlertAssignees as sharedFindAlertAssignees } from "@ai-care/shared/recipients";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 
 // 감지 이벤트·사건 생성이 읽고 쓰는 쿼리. 상태 변경은 모두 현재 상태를 조건으로 거는 조건부 업데이트입니다.
 
@@ -38,15 +38,25 @@ export async function setDeviceWarning(db: DbExecutor, deviceId: string, key: "F
     .where(eq(devices.id, deviceId));
 }
 
-/** 이 기기가 같은 이벤트 ID로 이미 보낸 기록. 사건을 만든 이벤트(`source_event_id`)와 병합된 이벤트(`incident_devices`만) 모두 찾습니다. */
+/**
+ * 이 기기가 같은 이벤트 ID로 이미 보낸 기록. 사건을 만든 이벤트(`source_device_id`·`source_event_id`)와 병합된 이벤트(`incident_devices`만) 모두 찾습니다.
+ * 다른 기기가 같은 이벤트 ID를 보낸 기록은 이 기기의 것이 아니므로 찾지 않습니다(7장 5, 부록 B 321번).
+ */
 export async function findReceivedEvent(db: DbExecutor, deviceId: string, eventId: string): Promise<{ incidentId: string; merged: boolean } | null> {
   const [row] = await db
-    .select({ incidentId: incidentDevices.incidentId, sourceEventId: incidents.sourceEventId })
+    .select({ incidentId: incidentDevices.incidentId, sourceDeviceId: incidents.sourceDeviceId, sourceEventId: incidents.sourceEventId })
     .from(incidentDevices)
     .innerJoin(incidents, eq(incidents.id, incidentDevices.incidentId))
     .where(and(eq(incidentDevices.eventId, eventId), eq(incidentDevices.deviceId, deviceId)))
     .limit(1);
-  return row ? { incidentId: row.incidentId, merged: row.sourceEventId !== eventId } : null;
+  if (!row) {
+    return null;
+  }
+  // 다른 기기가 같은 이벤트 ID로 만든 사건에 이 기기의 기록이 병합된 경우도 병합입니다.
+  // `source_device_id`가 null인 사건(마이그레이션이 먼저 올라간 뒤 옛 버전이 만든 사건 등)은 이벤트 ID만 봅니다.
+  // 이 줄은 이 기기의 카메라 줄이라, 같은 이벤트 ID면 이 기기가 그 사건을 만든 재전송입니다(06장 3-1 "처음 응답 그대로").
+  const isSource = row.sourceEventId === eventId && (row.sourceDeviceId === null || row.sourceDeviceId === deviceId);
+  return { incidentId: row.incidentId, merged: !isSource };
 }
 
 /** DB 시각(트랜잭션 시작 시각). 사건 시각·마감은 이 값으로 잽니다. */
@@ -138,6 +148,35 @@ export async function closeRecoveryPendingAsNewIncident(db: DbExecutor, incident
     .where(and(inArray(incidents.id, incidentIds), eq(incidents.status, "RECOVERY_PENDING")))
     .returning({ id: incidents.id });
   return rows.map((r) => r.id);
+}
+
+/**
+ * 대응 중인 사건(F-DET-04 "대응 중(60분과 연장 시간)"): 119로 넘어가 아직 끝나지 않은 사건, 또는 현장 대응(`VISIT`)·119 신고(`CALL_119`)로 끝난 사건 가운데
+ * 열람 시간(`contact_view_until`, 연장 포함)이 남았거나, 끝난 시각에서 `afterCloseMin`분이 지나지 않은 것. 가장 최근 것 하나.
+ * 사건 접근 판단(`computeAccess`)의 "대응 중"과 같은 기준입니다. 누움 이벤트를 이 사건에 기록만 하게 하려고 씁니다.
+ */
+export async function findRespondingIncident(db: DbExecutor, recipientId: string, now: Date, afterCloseMin: number): Promise<IncidentRow | null> {
+  const since = new Date(now.getTime() - afterCloseMin * 60_000);
+  const [row] = await db
+    .select()
+    .from(incidents)
+    .where(
+      and(
+        eq(incidents.recipientId, recipientId),
+        or(
+          // 119로 넘어가 아직 끝나지 않은 사건도 사람이 가는 중이라 대응 중입니다.
+          eq(incidents.status, "ESCALATED_119"),
+          and(
+            eq(incidents.status, "RESOLVED"),
+            inArray(incidents.closeMethod, ["VISIT", "CALL_119"]),
+            or(gt(incidents.contactViewUntil, now), gte(incidents.closedAt, since)),
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(incidents.closedAt))
+    .limit(1);
+  return row ?? null;
 }
 
 /** 진행 중인 장시간 누움 사건을 낙상 체인(1차부터)으로 바꿉니다(F-INC-01 6번). 바뀐 행이 없으면 false. */

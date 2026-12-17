@@ -19,6 +19,8 @@ export type ModalProps = {
   fullScreen?: boolean;
   /** 긴급하게 알려야 하면 `alertdialog`. 기본은 `dialog` */
   role?: "dialog" | "alertdialog";
+  /** `bottom`: 화면 아래에서 올라오는 창. 조치 확인(`ST-021`)이 씁니다. 기본은 가운데 */
+  placement?: "center" | "bottom";
 };
 
 const FOCUSABLE =
@@ -42,6 +44,7 @@ export function Modal({
   closeLabel = "닫기",
   fullScreen = false,
   role = "dialog",
+  placement = "center",
 }: ModalProps) {
   const titleId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
@@ -102,7 +105,7 @@ export function Modal({
   if (!open) return null;
   return (
     <section
-      className="krds-modal shown in"
+      className={cx("krds-modal shown in", placement === "bottom" && "cn-sheet")}
       role={role}
       aria-modal="true"
       aria-labelledby={titleId}
