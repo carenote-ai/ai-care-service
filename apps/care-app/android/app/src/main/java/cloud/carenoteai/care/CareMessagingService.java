@@ -27,9 +27,11 @@ public class CareMessagingService extends MessagingService {
     private static final String PREFS = "care_push";
     private static final String KEY_SHOWN = "shown_notification_ids";
     private static final int SHOWN_LIMIT = 200;
-    /** 알림은 (태그, 번호)로 구분합니다. 같은 사건의 긴급 알림과 일반 알림이 서로를 지우지 않게 채널마다 번호를 다르게 둡니다. */
-    private static final int NOTIFICATION_ID_EMERGENCY = 1;
-    private static final int NOTIFICATION_ID_GENERAL = 2;
+    /**
+     * 알림은 (태그, 번호)로 구분합니다. 번호를 채널과 관계없이 하나로 두어, 같은 사건의 새 알림이 채널이 달라도 이전 알림을 바꿉니다
+     * (명세 F-NTF-02 8번. 예: 사건이 닫히면 일반 채널의 `INCIDENT_CLOSED`가 긴급 알림을 바꿈).
+     */
+    private static final int NOTIFICATION_ID = 1;
     /** 알림을 눌렀을 때 켜지는 화면에 넘기는 값의 키. 플러그인이 `google.message_id`가 있는 인텐트를 "알림 누름"으로 알려 줍니다. */
     static final String EXTRA_MESSAGE_ID = "google.message_id";
 
@@ -68,8 +70,7 @@ public class CareMessagingService extends MessagingService {
             NotificationChannels.ensureAll(this);
             NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager == null) return;
-            int id = decision.isEmergency() ? NOTIFICATION_ID_EMERGENCY : NOTIFICATION_ID_GENERAL;
-            manager.notify(decision.tag(), id, build(decision));
+            manager.notify(decision.tag(), NOTIFICATION_ID, build(decision));
 
             shown.markIfNew(decision.notificationId);
             prefs().edit().putString(KEY_SHOWN, shown.serialize()).apply();
@@ -99,8 +100,8 @@ public class CareMessagingService extends MessagingService {
         if (decision.visitLogId != null) open.putExtra("visitLogId", decision.visitLogId);
         PendingIntent tap = PendingIntent.getActivity(
             this,
-            // 같은 사건의 긴급·일반 알림이 서로의 누름 값을 덮어쓰지 않게 채널을 섞습니다.
-            (decision.channel + ":" + decision.tag()).hashCode(),
+            // 같은 태그는 알림 창에 하나뿐이라 누름 값도 마지막 알림의 것 하나면 됩니다.
+            decision.tag().hashCode(),
             open,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
