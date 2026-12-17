@@ -8,6 +8,7 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { createRuntimeRecipientPhone, createRuntimeServices } from "./bootstrap";
 import { OfflineListSync } from "./offline/OfflineListSync";
+import { VisitLogDraftSync } from "./offline/VisitLogDraftSync";
 import { PushRegistrar } from "./push/PushRegistrar";
 import { PushSettingsReporter } from "./push/PushSettingsReporter";
 import { PushTapNavigator } from "./push/PushTapNavigator";
@@ -33,6 +34,7 @@ createRoot(document.getElementById("root")!).render(
           <PushRegistrar />
           <PushSettingsReporter />
           <OfflineListSync store={services.offlineList ?? null} logs={services.offlineViewLogs ?? null} />
+          <VisitLogDraftSync store={services.visitLogDraft ?? null} />
           <BrowserRouter>
             <PushTapNavigator />
             <App />

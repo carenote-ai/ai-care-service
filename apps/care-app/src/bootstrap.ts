@@ -1,10 +1,11 @@
 import { API_BASE_URL, APP_VERSION, USE_MOCK_API } from "./config/env.js";
 import { isNativeShell } from "./config/platform.js";
 import { createWebAlertFeedback } from "./features/emergency/feedback.js";
-import { OFFLINE_CACHE_DAY } from "./config/env.js";
+import { DRAFT_HOUR, OFFLINE_CACHE_DAY } from "./config/env.js";
 import { createOfflineListStore } from "./offline/offlineList.js";
 import { createOfflineViewLogQueue } from "./offline/offlineViewLogs.js";
 import { createNativeSecureStorage } from "./offline/secureStorage.js";
+import { createVisitLogDraftStore } from "./offline/visitLogDraft.js";
 import { RecipientPhoneSession } from "./recipientPhone/phoneSession.js";
 import { createDevRefreshTokenStore } from "./session/refreshTokenStore.js";
 import { loadSecureRefreshTokenStore } from "./session/secureRefreshTokenStore.js";
@@ -73,6 +74,8 @@ export async function createRuntimeServices(): Promise<Services> {
     refreshTokenStore: secure ? await loadSecureRefreshTokenStore(secure) : undefined,
     offlineList: secure ? createOfflineListStore({ storage: secure, retentionDay: OFFLINE_CACHE_DAY }) : undefined,
     offlineViewLogs: secure ? createOfflineViewLogQueue({ storage: secure }) : undefined,
+    // 안부확인 입력 임시 저장도 같은 암호화 저장소에 둡니다(F-VLOG-06, #186). PC 브라우저는 Keystore 같은 보호가 없어 임시 저장을 하지 않습니다.
+    visitLogDraft: secure ? createVisitLogDraftStore({ storage: secure, retentionHour: DRAFT_HOUR }) : undefined,
     realtime: (session) =>
       createWebSocketRealtime({
         url: realtimeUrl(API_BASE_URL),

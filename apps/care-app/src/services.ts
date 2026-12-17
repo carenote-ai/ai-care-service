@@ -6,6 +6,7 @@ import type { DevicePermissions } from "./permissions/devicePermissions.js";
 import { createPermissionStore } from "./permissions/permissionStore.js";
 import type { OfflineListStore } from "./offline/offlineList.js";
 import type { OfflineViewLogQueue } from "./offline/offlineViewLogs.js";
+import type { VisitLogDraftStore } from "./offline/visitLogDraft.js";
 import { createVersionGate } from "./version/versionGate.js";
 import type { EmergencyBandTarget } from "./push/emergencyBand.js";
 import { noPush, type PushSource } from "./push/index.js";
@@ -38,6 +39,8 @@ export interface ServicesOptions {
   offlineList?: OfflineListStore;
   /** 서버 없이 본 기록. 없으면(PC 브라우저) 남기지 않습니다. */
   offlineViewLogs?: OfflineViewLogQueue;
+  /** 안부확인 입력 임시 저장. 없으면(PC 브라우저) 임시 저장을 하지 않습니다. */
+  visitLogDraft?: VisitLogDraftStore;
   /** 로그인 전 긴급 띠가 보일 사건(#127). 없으면 띠를 보이지 않습니다. */
   emergencyBand?: EmergencyBandTarget | null;
 }
@@ -73,5 +76,5 @@ export function createServices(options: ServicesOptions): Services {
   session.attach(api);
   const realtime = typeof options.realtime === "function" ? options.realtime(session) : (options.realtime ?? noRealtime);
   const permissions = options.devicePermissions ? createPermissionStore(options.devicePermissions) : null;
-  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null, offlineViewLogs: options.offlineViewLogs ?? null, versionGate, emergencyBand: options.emergencyBand ?? null };
+  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null, offlineViewLogs: options.offlineViewLogs ?? null, visitLogDraft: options.visitLogDraft ?? null, versionGate, emergencyBand: options.emergencyBand ?? null };
 }
