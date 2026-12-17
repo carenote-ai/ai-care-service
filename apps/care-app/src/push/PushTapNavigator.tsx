@@ -5,7 +5,7 @@ import { useServices, useSession } from "../session/SessionProvider.js";
 import type { NotificationTap } from "./types.js";
 
 /**
- * 시스템 알림을 눌러 앱에 들어오면 그 알림의 화면으로 보냅니다(이슈 #125 할 일 3번, 화면은 없음). 문서 추출 알림은 `CW-031`·`CW-030`입니다(#157).
+ * 시스템 알림을 눌러 앱에 들어오면 그 알림의 화면으로 보냅니다(이슈 #125 할 일 3번, 화면은 없음). 문서 추출 알림은 `CW-031`·`CW-030`(#157), 규칙 알림(`VISIT_FLAG`)은 `ST-050`입니다(#187).
  * 담당자는 `ST-020`, 보호자는 `GD-020`입니다. 알림 ID를 라우터 상태(`state.notificationId`)로 넘겨 화면이 그 알림으로 열람(`READ`)을 보고하게 합니다.
  * 앱이 꺼져 있다가 알림으로 켜지면 세션을 확인하는 동안(`checking`) 기다렸다가 갑니다. 로그인이 풀려 있으면 로그인 화면을 거쳐 같은 화면으로 돌아옵니다.
  * (로그인 화면은 원래 주소만 기억해, 이때 알림 ID는 사라지고 화면이 사건 상세의 `myNotification`을 씁니다.)
@@ -28,6 +28,7 @@ export function PushTapNavigator() {
     pending.current = null;
     if ("type" in tap) {
       // `ST-050`이 확인 전 PDF 기록을 `CW-031`로 넘깁니다. 추출에 실패했으면 `CW-030`입니다.
+      // 규칙 알림(`VISIT_FLAG`, #187)은 늘 `visitLogId`가 있어 그 기록의 `ST-050`입니다.
       navigate(tap.visitLogId ? ROUTES.visitLog(tap.visitLogId) : ROUTES.pdfUpload);
       return;
     }

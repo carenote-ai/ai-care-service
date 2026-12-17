@@ -17,6 +17,7 @@ export interface PushSource {
 /**
  * 알림을 눌러 들어올 때 앱이 받는 값. ID만 있고 이름·주소·토큰은 없습니다.
  * 사건 알림은 `incidentId`, 문서 추출 알림(`DOCUMENT_EXTRACTED`)은 `visitLogId`입니다. 추출에 실패한 문서는 `visitLogId`가 `null`입니다(명세 05장 12).
+ * 입력 기반 규칙 알림(`VISIT_FLAG`, #187)은 그 기록의 `visitLogId`이고 `ST-050`을 엽니다.
  */
 export type NotificationTap =
   | {
@@ -27,6 +28,7 @@ export type NotificationTap =
       /** 알림 종류(FCM 데이터의 `type`). 닫은 뒤 확인(`INCIDENT_CLOSE_CHECK`)·도착 확인(`DISPATCH_CHECK`) 알림이면 사건 화면이 답하는 버튼을 엽니다(#136). */
       notificationType?: NotificationType;
     }
-  | { notificationId: string; type: "DOCUMENT_EXTRACTED"; visitLogId: string | null };
+  | { notificationId: string; type: "DOCUMENT_EXTRACTED"; visitLogId: string | null }
+  | { notificationId: string; type: "VISIT_FLAG"; visitLogId: string };
 
 export const noPush: PushSource = { subscribe: () => () => {} };

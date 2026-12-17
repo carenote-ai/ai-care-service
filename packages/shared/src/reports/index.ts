@@ -46,6 +46,7 @@ export {
   type LlmGeneration,
 } from "./prompt.js";
 export { createVisitLogChangedHook, onVisitLogChanged, type VisitLogChange, type VisitLogChangeKind, type VisitLogChangedHook } from "./visit-log-changed.js";
+export { combineVisitLogChangedHooks, createVisitFlagHook, VISIT_FLAG_MISSED_CALL_COUNT, VISIT_FLAG_TEXT, visitFlagReasonsOf, type VisitFlagFact, type VisitFlagReason } from "./visit-flag.js";
 export {
   toAgencyDailyCopy,
   toAgencyIncidentCopy,

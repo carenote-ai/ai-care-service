@@ -94,6 +94,13 @@ describe("PushTapNavigator", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/cw/pdf null"));
   });
 
+  it("입력 기반 규칙 알림(VISIT_FLAG)은 그 기록의 `ST-050` 주소로 간다 (이슈 187)", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, type: "VISIT_FLAG", visitLogId: INCIDENT });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/visit-logs/${INCIDENT} null`));
+  });
+
   // 앱이 꺼져 있다가 알림으로 켜지면 시작 화면(`/`)에서 출발합니다. `main.tsx`처럼 `App`과 함께 그립니다(#124).
   async function coldStart(loginId: string | null) {
     const h = createHarness();

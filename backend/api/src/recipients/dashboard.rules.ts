@@ -1,3 +1,4 @@
+import { visitFlagReasonsOf, type VisitFlagFact } from "@ai-care/shared/reports";
 import type { DashboardBadge, DashboardItem, DashboardLevel, EscalationPhase, IncidentStatus, IncidentType } from "@ai-care/contracts";
 
 // 대시보드 한 줄의 상태 색·배지·진행 중 사건을 정하는 규칙 (명세 04 F-MON-01 "상태 규칙" 표, 06장 8-4, 이슈 #289). 표를 읽지 않는 순수 함수입니다.
@@ -67,26 +68,9 @@ export function pickActiveIncident(openIncidents: readonly OpenIncidentFact[]): 
   return [...openIncidents].sort((a, b) => Number(!isDangerIncident(a)) - Number(!isDangerIncident(b)) || b.detectedAt.getTime() - a.detectedAt.getTime())[0];
 }
 
-/**
- * 안부확인의 "전화 미수신 2회 이상" 기준(명세 04 F-VLOG-07, F-MON-01 상태 규칙 표).
- * 명세 표에 적힌 값인데 `config/detection.yaml`에 이 값의 키가 없어 키를 지어내지 않고 상수로 둡니다(PR 본문 "확인이 필요한 점").
- */
-export const VISIT_FLAG_MISSED_CALL_COUNT = 2;
-
-/** 오늘 확정한 안부확인 기록 한 건의 규칙 알림 값(정서 "위기 언급", 미수신 2회 이상, 음성 이상). */
-export interface VisitFlagFact {
-  emotion: string | null;
-  missedCallCount: number | null;
-  voiceAbnormality: string | null;
-}
-
-/** 명세 F-VLOG-07 표의 세 조건 가운데 하나라도 맞으면 참입니다. 음성 이상은 "없음"(`NONE`)이 아닌 값(발음 어눌·반응 지연·기타)입니다. */
+/** 명세 F-VLOG-07 표의 세 조건 가운데 하나라도 맞으면 참입니다. 규칙은 #187의 알림과 같은 `visitFlagReasonsOf`(packages/shared) 하나입니다. */
 export function isVisitFlagged(log: VisitFlagFact): boolean {
-  return (
-    log.emotion === "CRISIS_MENTION" ||
-    (log.missedCallCount !== null && log.missedCallCount >= VISIT_FLAG_MISSED_CALL_COUNT) ||
-    (log.voiceAbnormality !== null && log.voiceAbnormality !== "NONE")
-  );
+  return visitFlagReasonsOf(log).length > 0;
 }
 
 export function dashboardStateOf(input: { openIncidents: readonly OpenIncidentFact[]; devices: DeviceCounts; hasVisitFlag?: boolean }): DashboardState {
