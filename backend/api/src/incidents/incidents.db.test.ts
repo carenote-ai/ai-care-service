@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { IncidentClipsResponse, IncidentDetail, IncidentListItem } from "@ai-care/contracts";
+import { GuardianIncidentDetail, IncidentClipsResponse, IncidentDetail, IncidentListItem } from "@ai-care/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
@@ -7,6 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type AuditLog, type Logger } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
+import { clipExpiresAt } from "@ai-care/shared/jobs";
 import { buildApp } from "../app.js";
 
 // 이슈 #130 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
@@ -27,7 +28,7 @@ const STALE_SEC = config.alert.stale_message_min * 60;
 const EXTEND_MAX = config.incident.contact_view_extend_max_count;
 const REOPEN = config.incident.reopen_window_min;
 
-const { agencies, auditLogs, devices, emergencyCalls, incidentActions, incidentClips, incidentDevices, incidentEvents, incidents, notificationEvents, notifications, recipientAssignments, recipients, reports, users } = schema;
+const { agencies, auditLogs, devices, emergencyCalls, guardians, incidentActions, incidentClips, incidentDevices, incidentEvents, incidents, notificationEvents, notifications, recipientAssignments, recipients, reports, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type IncidentInsert = typeof incidents.$inferInsert;
@@ -71,6 +72,8 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     const [agency] = await db
@@ -273,7 +276,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(await auditRows(incident.id, "INCIDENT_ADDRESS_VIEWED")).toHaveLength(0);
     });
 
-    it("없는 사건은 404, 토큰이 없으면 401, 보호자·관리자·대상자 역할은 403 AUTH_ROLE_FORBIDDEN (목록만 관리자에게 열림, #137)", async () => {
+    it("없는 사건은 404, 토큰이 없으면 401. 보호자는 목록·연장, 관리자는 상세·연장이 403 AUTH_ROLE_FORBIDDEN (목록은 관리자 #137, 상세는 보호자 #102에게 열림)", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id, s.camera.id);
       expect((await detail(randomUUID(), s.primary)).status).toBe(404);
@@ -283,10 +286,93 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         const user = await makeUser(role);
         // 관리자의 목록(`AD-060`)은 #137이 열었습니다(`admin-history.db.test.ts`). 상세와 열람 연장은 그대로 담당자만입니다.
         const list = role === "ADMIN" ? [] : [await req("GET", "/incidents", asToken(user))];
-        for (const res of [await detail(incident.id, user), ...list, await extend(incident.id, user)]) {
+        const details = role === "ADMIN" ? [await detail(incident.id, user)] : [];
+        for (const res of [...details, ...list, await extend(incident.id, user)]) {
           expect(res.status, `${role} ${res.raw}`).toBe(403);
           expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
         }
+      }
+    });
+  });
+
+  // ── 보호자용 사건 공유 (GD-020, #102) ─────────────────────────────────
+  describe("보호자용 사건 상세", () => {
+    async function withGuardian(options: { alert?: boolean; overrides?: Partial<IncidentInsert> } = {}) {
+      const s = await setup();
+      if (options.alert === false) {
+        await db.update(recipients).set({ isGuardianAlertEnabled: false }).where(eq(recipients.id, s.recipient.id));
+      }
+      const guardian = await makeUser("GUARDIAN");
+      await db.insert(guardians).values({ recipientId: s.recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST", ...options.overrides });
+      return { ...s, guardian, incident };
+    }
+
+    const emergencyCallOf = (incidentId: string, trigger: "NO_RESPONSE" | "MANUAL", values: { acceptedAt?: Date; result?: string } = {}) =>
+      db.insert(emergencyCalls).values({ incidentId, trigger, payloadEnc: "test-only", ...values });
+
+    it("점수·감지 근거·주소·전화번호·카메라·좌표·담당자 이름이 응답에 없다", async () => {
+      const w = await withGuardian();
+      await makeNotification(w.incident.id, w.primary.id);
+      const res = await detail(w.incident.id, w.guardian);
+      expect(res.status, res.raw).toBe(200);
+      expect(Object.keys(res.body.data).sort()).toEqual(
+        ["detectedAt", "emergencyCall", "id", "isClosed", "isFalseAlarm", "isNoResponse", "isTest", "recipient", "staff", "status", "type"].sort(),
+      );
+      expect(Object.keys(res.body.data.recipient).sort()).toEqual(["id", "name"]);
+      expect(GuardianIncidentDetail.safeParse(res.body.data).success).toBe(true);
+      for (const secret of [ADDRESS_PLAIN, PHONE_PLAIN, HEALTH_PLAIN, LIVING_PLAIN, "hipDropSpeed", w.primary.name]) {
+        expect(res.raw).not.toContain(secret);
+      }
+      expect(res.body.data.staff).toEqual({ isNotified: true, isAcknowledged: false, action: null });
+      expect(res.body.data).toMatchObject({ isNoResponse: false, emergencyCall: null, isClosed: false, isFalseAlarm: false });
+    });
+
+    it("담당자가 알림을 열면 확인한 것으로, 조치하면 조치 결과와 종료로 보인다", async () => {
+      const w = await withGuardian();
+      const notification = await makeNotification(w.incident.id, w.primary.id);
+      await db.update(notifications).set({ status: "READ" }).where(eq(notifications.id, notification.id));
+      expect((await detail(w.incident.id, w.guardian)).body.data.staff).toMatchObject({ isAcknowledged: true, action: null });
+
+      await closeBy(w.incident.id, w.primary.id, "FALSE_ALARM", 1);
+      const closed = (await detail(w.incident.id, w.guardian)).body.data;
+      expect(closed.staff.action.actionType).toBe("FALSE_ALARM");
+      expect(closed).toMatchObject({ isClosed: true, isFalseAlarm: true });
+    });
+
+    it("1·2차 무응답으로 119에 넘어간 사건은 접수 결과가 들어 있다", async () => {
+      const w = await withGuardian({ overrides: { status: "ESCALATED_119", currentStep: 2 } });
+      await emergencyCallOf(w.incident.id, "NO_RESPONSE");
+      expect((await detail(w.incident.id, w.guardian)).body.data).toMatchObject({ isNoResponse: true, emergencyCall: { result: "PENDING" } });
+
+      await db.update(emergencyCalls).set({ result: "FAILED:TIMEOUT" }).where(eq(emergencyCalls.incidentId, w.incident.id));
+      expect((await detail(w.incident.id, w.guardian)).body.data.emergencyCall).toEqual({ result: "FAILED" });
+
+      await db.update(emergencyCalls).set({ result: null, acceptedAt: new Date() }).where(eq(emergencyCalls.incidentId, w.incident.id));
+      expect((await detail(w.incident.id, w.guardian)).body.data.emergencyCall).toEqual({ result: "ACCEPTED" });
+    });
+
+    it("담당자가 119를 직접 신고하면 무응답으로 보이지 않는다", async () => {
+      const w = await withGuardian();
+      await closeBy(w.incident.id, w.primary.id, "CALL_119", 1);
+      await emergencyCallOf(w.incident.id, "MANUAL", { acceptedAt: new Date() });
+      expect((await detail(w.incident.id, w.guardian)).body.data).toMatchObject({ isNoResponse: false, emergencyCall: { result: "ACCEPTED" }, isFalseAlarm: false });
+    });
+
+    it("공유 알림이 꺼진 대상자, 연결되지 않은 보호자, 해제된 보호자는 403이다", async () => {
+      const off = await withGuardian({ alert: false });
+      const on = await withGuardian();
+      const unlinked = await withGuardian();
+      await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, unlinked.guardian.id));
+      for (const [incidentId, user] of [
+        [off.incident.id, off.guardian],
+        [on.incident.id, off.guardian],
+        [unlinked.incident.id, unlinked.guardian],
+      ] as const) {
+        const res = await detail(incidentId, user);
+        expect(res.status, res.raw).toBe(403);
+        expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+        expect(res.raw).not.toContain("가상대상자");
       }
     });
   });
@@ -300,7 +386,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.status, res.raw).toBe(200);
       expect(IncidentDetail.safeParse(res.body.data).success).toBe(true);
       expect(res.body.data.recipient).toMatchObject({ id: s.recipient.id, name: "가상대상자", age: expect.any(Number), addressDetail: ADDRESS_PLAIN, phone: PHONE_PLAIN, addressError: false });
-      expect(res.body.data.myPermissions).toEqual({ canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+      expect(res.body.data.myPermissions).toEqual({ canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null });
       expect(res.body.data.cameras).toEqual([{ deviceId: s.camera.id, label: "거실", location: "LIVING_ROOM", isTracking: true }]);
       expect(res.body.data.assignees.map((a: { order: number }) => a.order)).toEqual([1, 2]);
       expect(res.body.data.detection).toMatchObject({ score: 82, verification: "OK", features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78 } });
@@ -448,7 +534,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       for (const user of [s.primary, s.secondary, s.social]) {
         const res = await detail(incident.id, user);
         expect(res.status).toBe(200);
-        expect(res.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+        expect(res.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null });
         expect(hasAddress(res.body)).toBeFalsy();
         expect(res.raw).not.toContain(ADDRESS_PLAIN);
         expect(res.raw).not.toContain(PHONE_PLAIN);
@@ -485,7 +571,9 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       await closeBy(incident.id, s.primary.id, "FALSE_ALARM", 1);
       const acted = await actedAtOf(incident.id);
       const mine = await detail(incident.id, s.primary);
-      expect(mine.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+      // 오탐을 누른 본인은 119 신고 대신 "오탐 취소"(F-INC-09, #179)의 마지막 시각만 받습니다.
+      const reopenUntil = new Date(acted.getTime() + REOPEN * 60_000).toISOString();
+      expect(mine.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil });
       expect(hasAddress(mine.body)).toBeFalsy();
       const other = await detail(incident.id, s.secondary);
       expect(other.body.data.myPermissions).toMatchObject({ view: "RECORD", canAct: true, contactViewUntil: null });
@@ -499,7 +587,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       const incident = await makeIncident(s.recipient.id, s.camera.id);
       await closeBy(incident.id, s.primary.id, "FALSE_ALARM", REOPEN + 1);
       const other = await detail(incident.id, s.secondary);
-      expect(other.body.data.myPermissions).toMatchObject({ canAct: false, call119Until: null });
+      expect(other.body.data.myPermissions).toMatchObject({ canAct: false, call119Until: null, reopenUntil: null });
     });
   });
 
@@ -762,8 +850,8 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
   describe("응답에 넣지 않는 것", () => {
     const FORBIDDEN = [HEALTH_PLAIN, "healthNotes", "health_notes", LIVING_PLAIN, "emergencyContacts", "가상보호자", "010-7777-6666", "birthDate", "1945-03-02", "phoneEnc", "addressDetailEnc"];
     const DETAIL_KEYS = [
-      "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "guardian", "id",
-      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
+      "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "falseAlarmReason", "guardian", "id",
+      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "reopenedFromId", "report", "resumedAt", "status", "type",
     ].sort();
     const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
 
@@ -867,23 +955,63 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(still.body.data.clips).toHaveLength(1);
     });
 
-    it("보고서가 없으면 종료 뒤 보존 기간이 지났을 때 만료이고, 보고서 승인 전이거나 진행 중이면 만료가 아니다", async () => {
+    it("보고서가 없거나 승인 전이면 종료 뒤 보존 기간이 지났을 때 만료이고, 진행 중이면 만료가 아니다 (#639)", async () => {
       const days = config.retention.clip_after_report_day;
       const s = await setup();
       const noReport = await makeIncident(s.recipient.id, s.camera.id);
       await closeBy(noReport.id, s.primary.id, "ON_SITE", 60);
-      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days + 1}) WHERE id = ${noReport.id}`);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days}, hours => 1) WHERE id = ${noReport.id}`);
       await addClip(noReport.id, s.camera.id);
       expect((await req("GET", `/incidents/${noReport.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: true, clips: [] });
 
+      // 승인 전 보고서가 있어도 종료 뒤 같은 날 수에 만료입니다(경계 앞뒤 한 시간).
       const pending = await makeIncident(s.recipient.id, s.camera.id);
       await closeBy(pending.id, s.primary.id, "ON_SITE", 60);
-      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days + 1}) WHERE id = ${pending.id}`);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days}, hours => 1) WHERE id = ${pending.id}`);
       await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: pending.id, status: "PENDING_REVIEW", isTest: false });
-      expect((await req("GET", `/incidents/${pending.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: false, expiresAt: null });
+      await addClip(pending.id, s.camera.id);
+      expect((await req("GET", `/incidents/${pending.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: true, clips: [] });
+
+      const pendingRecent = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(pendingRecent.id, s.primary.id, "ON_SITE", 60);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${days}, hours => -1) WHERE id = ${pendingRecent.id}`);
+      await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: pendingRecent.id, status: "PENDING_REVIEW", isTest: false });
+      await addClip(pendingRecent.id, s.camera.id);
+      const recentBody = (await req("GET", `/incidents/${pendingRecent.id}/clips`, asToken(s.primary))).body.data;
+      expect(recentBody).toMatchObject({ isExpired: false });
+      expect(recentBody.expiresAt).toEqual(expect.any(String));
+      expect(recentBody.clips).toHaveLength(1);
 
       const open = await makeIncident(s.recipient.id, s.camera.id);
       expect((await req("GET", `/incidents/${open.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: false, expiresAt: null, clips: [] });
+    });
+
+    it("승인이 늦어도 종료 뒤 최장 기간이 지나면 만료이고, 기한은 정기 작업의 clipExpiresAt과 같다 (#639)", async () => {
+      const cap = config.retention.clip_max_after_close_day;
+      const s = await setup();
+      const late = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(late.id, s.primary.id, "ON_SITE", 60);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${cap}, hours => 1) WHERE id = ${late.id}`);
+      await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: late.id, status: "APPROVED", isTest: false, approvedAt: sql`now() - make_interval(days => 1)` as unknown as Date });
+      await addClip(late.id, s.camera.id);
+      expect((await req("GET", `/incidents/${late.id}/clips`, asToken(s.primary))).body.data).toMatchObject({ isExpired: true, clips: [] });
+
+      const underCap = await makeIncident(s.recipient.id, s.camera.id);
+      await closeBy(underCap.id, s.primary.id, "ON_SITE", 60);
+      await db.execute(sql`UPDATE incidents SET closed_at = now() - make_interval(days => ${cap}, hours => -1) WHERE id = ${underCap.id}`);
+      await db.insert(reports).values({ type: "INCIDENT", recipientId: s.recipient.id, incidentId: underCap.id, status: "APPROVED", isTest: false, approvedAt: sql`now() - make_interval(days => 1)` as unknown as Date });
+      await addClip(underCap.id, s.camera.id);
+      const body = (await req("GET", `/incidents/${underCap.id}/clips`, asToken(s.primary))).body.data;
+      expect(body).toMatchObject({ isExpired: false });
+      expect(body.clips).toHaveLength(1);
+
+      // 응답의 expiresAt은 정기 작업이 쓰는 규칙(clipExpiresAt)으로 센 값과 같다.
+      const [row] = await db
+        .select({ closedAt: incidents.closedAt, approvedAt: reports.approvedAt })
+        .from(incidents)
+        .innerJoin(reports, eq(reports.incidentId, incidents.id))
+        .where(eq(incidents.id, underCap.id));
+      expect(body.expiresAt).toBe(clipExpiresAt({ closedAt: row!.closedAt, reportApprovedAt: row!.approvedAt }, config.retention)!.toISOString());
     });
   });
 

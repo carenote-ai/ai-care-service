@@ -5,8 +5,10 @@ import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-d
 import { App } from "../App.js";
 import { createMockServer, createMemoryCookieJar, type CookieJar, type MockServer } from "../mocks/mockServer.js";
 import type { AlertFeedback } from "../features/emergency/feedback.js";
+import type { DevicePermissions, PermissionStatus } from "../permissions/devicePermissions.js";
 import { createServices } from "../services.js";
 import { SessionProvider, type Services } from "../session/SessionProvider.js";
+import type { CrossTabRefresh } from "../session/crossTabRefresh.js";
 import type { RefreshTokenStore } from "../session/refreshTokenStore.js";
 import type { TokenDelivery } from "../api/index.js";
 
@@ -31,7 +33,15 @@ export interface Harness {
 }
 
 export function createHarness(
-  options: { cookieJar?: CookieJar; delivery?: TokenDelivery; refreshTokenStore?: RefreshTokenStore; server?: MockServer; fetch?: typeof fetch } = {},
+  options: {
+    cookieJar?: CookieJar;
+    delivery?: TokenDelivery;
+    refreshTokenStore?: RefreshTokenStore;
+    server?: MockServer;
+    devicePermissions?: DevicePermissions;
+    fetch?: typeof fetch;
+    crossTab?: CrossTabRefresh;
+  } = {},
 ): Harness {
   const cookieJar = options.cookieJar ?? createMemoryCookieJar();
   const server = options.server ?? createMockServer({ ...TEST_MOCK, cookieJar });
@@ -45,11 +55,13 @@ export function createHarness(
     realtime: server.realtime,
     push: server.push,
     feedback,
+    devicePermissions: options.devicePermissions,
     fetch: options.fetch ?? server.fetch,
     baseUrl: "/api/v1",
     appVersion: "0.0.0",
     delivery: options.delivery ?? "COOKIE",
     refreshTokenStore: options.refreshTokenStore ?? memoryRefreshTokenStore(),
+    crossTab: options.crossTab,
   });
   return { server, services, cookieJar, feedback };
 }
@@ -74,4 +86,26 @@ export function renderApp(path = "/", harness: Harness = createHarness()): Rende
     </QueryClientProvider>,
   );
   return { ...view, harness };
+}
+
+/** 폰 설정 흉내. `status`를 바꾸면 다음에 읽을 때 그 값이 나옵니다. `requests`는 누른 설정 요청입니다. */
+export function fakeDevicePermissions(initial: Partial<PermissionStatus> = {}): DevicePermissions & { value: PermissionStatus; requests: string[] } {
+  const fake = {
+    value: { notifications: false, emergencyChannel: true, batteryExempt: false, dndAllowed: false, ...initial },
+    requests: [] as string[],
+    status: async () => ({ ...fake.value }),
+    requestNotifications: async () => {
+      fake.requests.push("notifications");
+      fake.value.notifications = true;
+    },
+    requestBatteryExemption: async () => {
+      fake.requests.push("battery");
+      fake.value.batteryExempt = true;
+    },
+    requestDndAccess: async () => {
+      fake.requests.push("dnd");
+      fake.value.dndAllowed = true;
+    },
+  };
+  return fake;
 }

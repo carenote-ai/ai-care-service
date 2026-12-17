@@ -3,6 +3,7 @@
 import { createAuthApi, type AuthApi } from "./auth.js";
 import { createAuditApi, type AuditApi } from "./audit.js";
 import { createDevicesApi, type DevicesApi } from "./devices.js";
+import { createGuardiansApi, type GuardiansApi } from "./guardians.js";
 import { createHttp, type HttpConfig, type SessionPort } from "./client.js";
 import { createIncidentsApi, type IncidentsApi } from "./incidents.js";
 import { createOrganizationsApi, type OrganizationsApi } from "./organizations.js";
@@ -17,7 +18,7 @@ export type { LoginResponse, Me, RecipientListItem, TokenRefreshResponse } from 
 export { RECIPIENT_PAGE_SIZE, type RecipientPage } from "./recipients.js";
 
 /** 기능별 인터페이스의 합입니다. */
-export type AdminApi = AuthApi & RecipientsApi & SignupApprovalsApi & UsersApi & OrganizationsApi & DevicesApi & IncidentsApi & ReportsApi & AuditApi & SettingsApi;
+export type AdminApi = AuthApi & RecipientsApi & GuardiansApi & SignupApprovalsApi & UsersApi & OrganizationsApi & DevicesApi & IncidentsApi & ReportsApi & AuditApi & SettingsApi;
 
 /**
  * `session`은 인증이 필요한 호출에만 이어 줍니다(`authed`). 로그인·갱신은 `anon`으로 부릅니다.
@@ -27,6 +28,7 @@ export function createAdminApi(config: HttpConfig, session: SessionPort): AdminA
   return {
     ...createAuthApi(http),
     ...createRecipientsApi(http),
+    ...createGuardiansApi(http),
     ...createSignupApprovalsApi(http),
     ...createUsersApi(http),
     ...createOrganizationsApi(http),

@@ -25,8 +25,8 @@ import {
   type DlqConsumer,
 } from "@ai-care/shared/escalation";
 import { createSqsClient, createSqsGateway, readSqsEnv } from "@ai-care/shared/queue";
-import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
-import { readEnv } from "./env.js";
+import { createDbModeConditions, createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub, stopIncidentModeIfDone } from "@ai-care/shared/realtime";
+import { canRunSweep, readEnv } from "./env.js";
 import { startDlqHandlerOutbox } from "./outbox-runtime.js";
 
 const env = readEnv();
@@ -53,7 +53,7 @@ const sendOpsAlert = createOpsAlerter({
 // 사건 갱신 알림(#101)과 재확인 요청(#105)이 쓰는 Redis. 주기 점검(#107)이 사건을 넘기면 화면에 알리고, 재확인 요청을 감지 기기가 붙은 API 서버로 보냅니다.
 // REDIS_URL이 없으면 이 프로세스 안에서만 돌아 화면 갱신과 재확인 요청이 API 서버에 닿지 않습니다(재확인은 응답이 없는 것으로 판정).
 if (!env.REDIS_URL) {
-  logger.warn("REDIS_URL이 없어 실시간 알림·재확인 요청이 이 프로세스 안에서만 돎", { key: "REDIS_URL" });
+  logger.warn("REDIS_URL이 없어 실시간 알림이 이 프로세스 안에서만 돎(주기 점검은 켜지 않음)", { key: "REDIS_URL" });
 }
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 const notifyIncidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
@@ -85,9 +85,15 @@ const phaseRegistry = createEmergencyPhaseRegistry({
   reportDispatch119,
   reportHelp119,
   startIncidentMode: createIncidentModeStarter({ db: queue.db, redis, logger }),
+  // 확인이 끝나 유지 조건이 사라지면 커밋 뒤 사건 모드를 끕니다(F-INC-07 1번).
+  stopIncidentModeIfDone: (input) => stopIncidentModeIfDone({ db: queue.db, redis, conditions: createDbModeConditions(queue.db) }, input),
 });
 const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
-const sweeper = startEscalationSweep({
+// REDIS_URL이 없으면 점검을 켜지 않습니다: 재확인 좌표를 읽지 못해 "판정 불가"가 되고, 긴급 워커와 같은 사건을 먼저 잡으면 정상일 때도 119가 늦어집니다. 인프라가 REDIS_URL을 넣은 뒤 켜집니다.
+if (!canRunSweep(env)) {
+  logger.error("REDIS_URL이 없어 DLQ 처리기의 주기 점검을 켜지 않음", { key: "REDIS_URL" });
+}
+const sweeper = !canRunSweep(env) ? null : startEscalationSweep({
   db: queue.db,
   alert: config.alert,
   outbox: queue.outbox,
@@ -133,7 +139,7 @@ const health = await startHealthServer({ service: "dlq-handler", port: env.DLQ_H
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await dlqConsumer?.stop();
-  await sweeper.stop();
+  await sweeper?.stop();
   dlqClient?.destroy();
   await queue.close();
   await redis.close();

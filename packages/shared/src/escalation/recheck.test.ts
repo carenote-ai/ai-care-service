@@ -18,6 +18,7 @@ const cam = (over: Partial<RecheckCamera> = {}): RecheckCamera => ({
   requestId: REQ,
   lastPosture: "LYING",
   isRecovered: false,
+  isStandingRecovered: false,
   ...over,
 });
 
@@ -61,12 +62,53 @@ describe("decideRecheck (재확인 판정)", () => {
   });
 });
 
+describe("decideRecheck 시연 묶음(`sit`, 부록 B 340번)", () => {
+  const decideSit = (cameras: RecheckCamera[]) => decideRecheck({ recheckRequestId: REQ, cameras }, NOW, STALE_SEC, { isSitDemo: true });
+
+  it("앉아 있으면 회복 시간을 채웠어도 위험 지속이다(앉음은 회복이 아님)", () => {
+    expect(decideSit([cam({ lastPosture: "SITTING", isRecovered: true })])).toEqual({ result: "DANGER_PERSISTS", reason: "NOT_UPRIGHT" });
+  });
+
+  it("자세 요약의 앉음·섬(SIT_OR_STAND)도 위험 지속이다(감지 앱의 시연 묶음 확정 조건과 같음)", () => {
+    expect(decideSit([cam({ lastPosture: "SIT_OR_STAND", isRecovered: true })]).result).toBe("DANGER_PERSISTS");
+  });
+
+  it("누워 있어도 위험 지속이다", () => {
+    expect(decideSit([cam()]).result).toBe("DANGER_PERSISTS");
+  });
+
+  it("선 자세가 회복 시간을 채우면 회복이다", () => {
+    expect(decideSit([cam({ lastPosture: "STANDING", isRecovered: true, isStandingRecovered: true })])).toEqual({ result: "RECOVERED", reason: "RECOVERED" });
+  });
+
+  it("아직 회복 시간을 채우지 못한 선 자세는 판정 불가(회복 중), 가림뿐이면 판정 불가다", () => {
+    expect(decideSit([cam({ lastPosture: "STANDING" })])).toEqual({ result: "UNKNOWN", reason: "RECOVERING" });
+    expect(decideSit([cam({ lastPosture: "UNKNOWN" })])).toEqual({ result: "UNKNOWN", reason: "OCCLUDED" });
+  });
+
+  it("오래된 좌표·지금 요청 번호가 아닌 좌표는 시연 묶음에서도 판정 불가다", () => {
+    expect(decideSit([cam({ lastPosture: "SITTING", lastFrameAtMs: NOW - 11_000 })]).reason).toBe("STALE");
+    expect(decideSit([cam({ lastPosture: "SITTING", requestId: OLD })]).reason).toBe("NO_VERIFIED_FRAME");
+  });
+
+  it("시연 묶음이 아니면 앉음이 회복 시간을 채웠을 때 회복이다(높음·보통·낮음은 그대로)", () => {
+    expect(decide([cam({ lastPosture: "SITTING", isRecovered: true })]).result).toBe("RECOVERED");
+  });
+});
+
 describe("isAutoCallEligible (자동 신고 조건의 사건 종류 부분)", () => {
   const fall = { high_score_threshold: 70 };
   it("낙상은 의심 점수가 높은 점수 기준 이상일 때만", () => {
     expect(isAutoCallEligible({ type: "FALL", score: 70 }, fall)).toBe(true);
     expect(isAutoCallEligible({ type: "FALL", score: 69 }, fall)).toBe(false);
     expect(isAutoCallEligible({ type: "FALL", score: null }, fall)).toBe(false);
+  });
+  it("시연 민감도(`sit`)면 낙상의 점수 조건을 보지 않고, 누움·도움 요청은 그대로다 (#733)", () => {
+    const demo = { isDemoSensitivity: true };
+    expect(isAutoCallEligible({ type: "FALL", score: 60 }, fall, demo)).toBe(true);
+    expect(isAutoCallEligible({ type: "FALL", score: null }, fall, demo)).toBe(true);
+    expect(isAutoCallEligible({ type: "FALL", score: 60 }, fall, { isDemoSensitivity: false })).toBe(false);
+    expect(isAutoCallEligible({ type: "HELP_REQUEST", score: null }, fall, demo)).toBe(false);
   });
   it("누움 사건은 누움 기준을 채운 사실로 대신하고, 도움 요청은 이 경로가 아니다", () => {
     expect(isAutoCallEligible({ type: "LYING_LONG", score: null }, fall)).toBe(true);

@@ -15,6 +15,8 @@ import {
 // 숫자는 설정 파일의 값을 읽어 기대값을 계산합니다(#150 결정: 테스트에 60·30 같은 숫자를 직접 쓰지 않음).
 const config = loadConfig();
 const fall = config.fall;
+/** 클립 전체 길이: 넘어진 때 앞 + 뒤 (#785) */
+const clipSec = fall.clip_before_sec + fall.clip_after_sec;
 const fullScore = fall.weight_hip_drop + fall.weight_torso_change + fall.weight_box_flip + fall.weight_still;
 
 type Event = z.infer<typeof FallDetectedEvent>;
@@ -41,7 +43,7 @@ function frames(count: number, fps: number, lastPosture: "LYING" | "STANDING" = 
 
 function goodClip() {
   const fps = 15;
-  return { fps, startAt: "2026-12-08T05:32:00Z", frames: frames(fps * fall.clip_before_sec, fps) };
+  return { fps, startAt: "2026-12-08T05:32:00Z", frames: frames(fps * clipSec, fps) };
 }
 
 function event(overrides: { score?: number; features?: object; clip?: object; configVersion?: string } = {}): Event {
@@ -87,6 +89,18 @@ describe("좌표 정합성 (할 일 3번)", () => {
     expect(checkClip(goodClip(), fall)).toEqual([]);
   });
 
+  it("옛 감지 앱의 직전 10초 클립(앞만)도 새 설정(앞 5 + 뒤 5)에서 문제가 없다(#785)", () => {
+    const fps = 15;
+    const old = { fps, startAt: "2026-12-08T05:32:00Z", frames: frames(fps * 10, fps) };
+    expect(checkClip(old, { ...fall, clip_before_sec: 5, clip_after_sec: 5 })).toEqual([]);
+  });
+
+  it("옛 감지 앱이 새 설정(앞 5)을 받아 보낸 직전 5초 클립은 프레임이 몇 개 빠져도 문제가 없다(#785)", () => {
+    const fps = 15;
+    const old = { fps, startAt: "2026-12-08T05:32:00Z", frames: frames(fps * 5 - 10, fps) };
+    expect(checkClip(old, { ...fall, clip_before_sec: 5, clip_after_sec: 5 })).toEqual([]);
+  });
+
   it("프레임 수가 fps × clip_before_sec의 절반보다 적으면 FRAME_COUNT", () => {
     const fps = 15;
     const need = Math.ceil((fps * fall.clip_before_sec) / 2);
@@ -94,18 +108,18 @@ describe("좌표 정합성 (할 일 3번)", () => {
     expect(checkClip({ fps, startAt: "2026-12-08T05:32:00Z", frames: frames(need - 1, fps) }, fall)).toContain("FRAME_COUNT");
   });
 
-  it("t가 오름차순이 아니면 TIME_ORDER, 마지막 t가 clip_before_sec + 1초를 넘으면 CLIP_TOO_LONG", () => {
+  it("t가 오름차순이 아니면 TIME_ORDER, 마지막 t가 클립 전체(앞 + 뒤) + 1초를 넘으면 CLIP_TOO_LONG", () => {
     const clip = goodClip();
     const swapped = [...clip.frames];
     [swapped[1], swapped[2]] = [swapped[2]!, swapped[1]!];
     expect(checkClip({ ...clip, frames: swapped }, fall)).toContain("TIME_ORDER");
-    const long = clip.frames.map((f, i, all) => (i === all.length - 1 ? { ...f, t: (fall.clip_before_sec + 1) * 1000 + 1 } : f));
+    const long = clip.frames.map((f, i, all) => (i === all.length - 1 ? { ...f, t: (clipSec + 1) * 1000 + 1 } : f));
     expect(checkClip({ ...clip, frames: long }, fall)).toContain("CLIP_TOO_LONG");
   });
 
   it("마지막 자세가 STANDING이면 LAST_POSTURE_STANDING, 프레임이 없으면 FRAME_COUNT", () => {
     const fps = 15;
-    expect(checkClip({ fps, startAt: "2026-12-08T05:32:00Z", frames: frames(fps * fall.clip_before_sec, fps, "STANDING") }, fall)).toContain(
+    expect(checkClip({ fps, startAt: "2026-12-08T05:32:00Z", frames: frames(fps * clipSec, fps, "STANDING") }, fall)).toContain(
       "LAST_POSTURE_STANDING",
     );
     expect(checkClip({ fps, startAt: "2026-12-08T05:32:00Z", frames: [] }, fall)).toContain("FRAME_COUNT");
@@ -154,6 +168,16 @@ describe("서버 최종 확인 결과", () => {
       isConfigStale: true,
       recomputedScore: null,
     });
+  });
+
+  it("MISMATCH이고 기록의 설정 버전이 서버 현재 버전과 다르면 사유에 CONFIG_STALE을 더한다. OK이거나 같은 버전이면 더하지 않는다 (#406)", () => {
+    const bad = { score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } };
+    expect(verifyFallEvent(event(bad), resolver, "v-new")).toMatchObject({ verification: "MISMATCH", reasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"] });
+    expect(verifyFallEvent(event(bad), resolver, "v-current").reasons).toEqual(["SCORE_BELOW_THRESHOLD"]);
+    // 옛 버전으로 계산해 OK인 기록은 표시하지 않음(범위 밖), 서버 버전을 모르면(null) 견주지 않음
+    expect(verifyFallEvent(event(), resolver, "v-new")).toMatchObject({ verification: "OK", reasons: [] });
+    expect(verifyFallEvent(event(bad), resolver, null).reasons).toEqual(["SCORE_BELOW_THRESHOLD"]);
+    expect(verifyFallEvent(event({ configVersion: "v-unknown" }), () => null, "v-new").reasons).toEqual(["CONFIG_VERSION_UNKNOWN", "CONFIG_STALE"]);
   });
 
   it("중간발표 대체: 설정 버전 보관(#95)이 없는 동안은 어떤 버전이든 지금 설정 값으로 계산한다", () => {

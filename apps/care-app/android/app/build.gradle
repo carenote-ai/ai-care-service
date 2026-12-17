@@ -80,6 +80,8 @@ dependencies {
     implementation project(':capacitor-android')
     // CareMessagingService가 FirebaseMessagingService를 이어받으므로 앱도 직접 의존합니다(이슈 #125). 이 라이브러리는 google-services.json이 없어도 빌드됩니다.
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
+    // 갱신 토큰·서버 없이 보는 목록을 Android Keystore 키로 암호화해 두는 저장소(이슈 #124)
+    implementation "androidx.security:security-crypto:$securityCryptoVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

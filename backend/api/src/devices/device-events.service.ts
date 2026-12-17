@@ -3,8 +3,9 @@ import {
   DeviceEvent,
   idempotencyKey,
   LANDMARK_MODEL,
-  SKELETON_SCHEMA_VERSION,
+  SKELETON_SCHEMA_VERSION_WITHOUT_Z,
   type FallDetectedEvent,
+  type LyingDetectedEvent,
   type IncidentStatus,
   type MockFallScenario,
 } from "@ai-care/contracts";
@@ -34,21 +35,33 @@ import type { DeviceTokenVerifier } from "./device-token.js";
 import * as repo from "./device-events.repository.js";
 import { createActivityBatchService, type ActivityBatchResult } from "./activity-batch.service.js";
 import { createHeartbeatService } from "./heartbeat.service.js";
-import { classifyLateness, verifyFallEvent, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
+import { createShadowFallRecordService, type ShadowFallRecordResult } from "./shadow-fall-record.service.js";
+import { classifyLateness, verifyFallEvent, type AsyncFallConfigResolver, type FallConfigResolver, type FallVerification, type Lateness } from "./fall-verification.js";
+import { createSecurityEventBurstCheck, findDeviceAppVersion, versionForAudit, type SecurityEventVersions } from "./security-events.js";
 
 // 감지 이벤트 서버 검증과 사건 생성·병합 (명세 03 F-DET-03, F-INC-01, 이슈 #100).
 // 검사 순서: 기기 토큰·기기 ACTIVE(401) → 대상자 ACTIVE(409) → 형식(400) → 24시간(409 EVENT_TOO_OLD)
 // → 10분(늦게 도착한 기록) → 같은 이벤트 ID(처음 응답) → 서버 최종 확인(MISMATCH 표시) → 사건 생성·병합(한 트랜잭션).
 
 type FallEvent = z.infer<typeof FallDetectedEvent>;
+type LyingEvent = z.infer<typeof LyingDetectedEvent>;
 
 export interface DeviceEventsDeps {
   db: NodePgDatabase<typeof schema>;
   /** 사건·알림·아웃박스를 한 트랜잭션으로 저장하고 커밋 직후 발행합니다(#85). */
   outbox: Outbox;
   config: DetectionConfig;
-  /** 이벤트의 설정 버전 값. 중간발표에는 지금 설정만(`currentFallConfigResolver`), #95 뒤 지금·직전 버전 보관 */
-  resolveFallConfig: FallConfigResolver;
+  /**
+   * 이벤트의 설정 버전 값. 서버는 지금·직전 버전을 먼저 보고, 없으면 DB 보관의 어느 버전이든 찾습니다(`activateDetectionConfig`, #95·#673).
+   * 시험은 `currentFallConfigResolver`를 씁니다.
+   */
+  resolveFallConfig: FallConfigResolver | AsyncFallConfigResolver;
+  /**
+   * 서버 현재 설정 버전(감지 설정 응답의 `configVersion`). `MISMATCH`이고 기록의 버전이 이와 다르면 사유 `CONFIG_STALE`을 더합니다(#406, 부록 B 337번).
+   * 서버는 요청 때의 지금 버전(`configVersions.currentVersion()`, 저장된 민감도 묶음을 덮은 값, #673)을 넘깁니다.
+   * 없거나 읽지 못하면 `CONFIG_STALE`을 더하지 않습니다(낙상 접수는 막지 않음).
+   */
+  currentConfigVersion?: () => string | null | Promise<string | null>;
   verifyDeviceToken: DeviceTokenVerifier;
   /** 운영 알림(#80). 기기 번호만 싣습니다. */
   sendOpsAlert: SendOpsAlert;
@@ -106,6 +119,12 @@ export interface HeartbeatResult {
   data: null;
 }
 
+/**
+ * 진행 중 사건에 붙은 감지의 구분(F-INC-01 4·5번). 저장은 둘 다 `incident_devices` 한 줄이고(07장 4-4), 이 값은 로그에만 남깁니다.
+ * 명세가 둘을 가르는 저장 칸이나 사건 이력 종류를 정하지 않았기 때문입니다(#561 PR "확인이 필요한 점").
+ */
+export type MergeKind = "MERGED" | "ADDITIONAL_DETECTION";
+
 type RejectReason = "RECIPIENT_NOT_ACTIVE" | "VALIDATION_FAILED" | "EVENT_TOO_OLD";
 
 const CHAIN_ACTIVE = new Set<string>(schema.CHAIN_ACTIVE_STATUSES);
@@ -128,10 +147,26 @@ const eventIdOf = (body: unknown): string | null => {
 
 export function createDeviceEventService(deps: DeviceEventsDeps) {
   const { db, outbox, config, logger } = deps;
+  // 보안 이벤트를 남긴 뒤 같은 기기의 몰림을 셉니다(#406). 커밋한 뒤에 부릅니다.
+  const checkSecurityEventBurst = createSecurityEventBurstCheck({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
+  // 서버 현재 설정 버전(#406 `CONFIG_STALE`). 읽지 못해도 낙상 접수(P0)는 계속하고, 사유만 더하지 않습니다.
+  const currentConfigVersionOrNull = async (traceId: string): Promise<string | null> => {
+    if (!deps.currentConfigVersion) return null;
+    try {
+      return (await deps.currentConfigVersion()) ?? null;
+    } catch (error) {
+      logger.error("서버 현재 설정 버전을 읽지 못함", { traceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+      return null;
+    }
+  };
   const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
   const activityBatches = createActivityBatchService({ db, config, logger });
+  const shadowRecords = createShadowFallRecordService({ db, config, logger });
   const staleMin = config.alert.stale_message_min;
   const secondsAfter = (at: Date, sec: number) => new Date(at.getTime() + sec * 1000);
+  /** 진행 중 사건에 붙는 감지: 사건을 만든 시각(`detected_at`)에서 `incident.merge_window_sec` 안이면 병합, 지났으면 추가 감지(F-INC-01 4·5번). */
+  const mergeKindOf = (incidentDetectedAt: Date, at: Date): MergeKind =>
+    at.getTime() - incidentDetectedAt.getTime() <= config.incident.merge_window_sec * 1000 ? "MERGED" : "ADDITIONAL_DETECTION";
 
   /** 이 기기의 인증 실패를 적습니다. 실패해도 응답(401)은 바꾸지 않습니다. 기기 번호 형식이 아니면 적지 않습니다. */
   async function markAuthFailure(deviceId: string, traceId: string): Promise<void> {
@@ -155,11 +190,15 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     await deps.sendOpsAlert({ kind: "FALL_RECORD_REJECTED", subjectId: deviceId, reason, discriminator: eventIdOf(body) ?? reason, traceId });
   }
 
-  /** 보안 이벤트 = 감사 로그 한 줄(G-112). `actor_type` `DEVICE`, `detail.securityEvent = true`. */
+  /**
+   * 보안 이벤트 = 감사 로그 한 줄(G-112). `actor_type` `DEVICE`, `detail.securityEvent = true`.
+   * `detail`에 앱 버전·설정 버전을 함께 넣습니다(보안 확인 12/9 #308 S6 나, 부록 B 337번). 설정 버전은 기록에 실린 값입니다.
+   */
   function securityEvent(
     deviceId: string,
     action: "DEVICE_EVENT_TOO_OLD" | "DEVICE_EVENT_MISMATCH",
     eventId: string,
+    versions: SecurityEventVersions,
     detail: Record<string, unknown>,
     traceId: string,
   ): AuditEntryInput {
@@ -168,7 +207,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       actor: { type: "DEVICE", id: deviceId },
       targetId: deviceId,
       result: "FAILURE",
-      detail: { securityEvent: true, eventId, ...detail },
+      detail: { securityEvent: true, eventId, appVersion: versions.appVersion, configVersion: versions.configVersion, ...detail },
       eventId: derivedUuid(`${action}:${deviceId}:${eventId}`),
       traceId,
     };
@@ -207,14 +246,15 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     }
   }
 
-  function clipOf(device: AuthenticatedDevice, event: FallEvent): repo.ClipInsert {
+  function clipOf(device: AuthenticatedDevice, event: FallEvent | LyingEvent): repo.ClipInsert {
     const { clip } = event.payload;
     return {
       deviceId: device.id,
       fps: Math.round(clip.fps),
       startAt: new Date(clip.startAt),
       frames: clip.frames,
-      schemaVersion: clip.schemaVersion ?? SKELETON_SCHEMA_VERSION,
+      // 버전을 보내지 않은 옛 클립은 1입니다(07장 `incident_clips`). 지금 버전으로 채우면 z가 있는 것으로 읽힙니다.
+      schemaVersion: clip.schemaVersion ?? SKELETON_SCHEMA_VERSION_WITHOUT_Z,
       landmarkModel: clip.landmarkModel ?? LANDMARK_MODEL,
     };
   }
@@ -229,6 +269,102 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     return shadow ? { version: shadow.version, score: shadow.score } : null;
   }
 
+  /** 회복 확인 대기 사건은 "새 사건으로 이어짐"으로 끝내고 종료 후처리 메시지를 넣습니다(F-ESC-05, F-INC-07). 낙상·누움 새 사건이 같이 씁니다. */
+  async function closePendingAsNewIncident(ctx: OutboxContext, pending: repo.IncidentRow[], nextIncidentId: string, at: Date): Promise<void> {
+    for (const closedId of await repo.closeRecoveryPendingAsNewIncident(ctx.tx, pending.map((i) => i.id), nextIncidentId, at)) {
+      const closed = pending.find((i) => i.id === closedId)!;
+      await ctx.enqueue({
+        queue: "EMERGENCY",
+        message: createEnvelope({
+          type: "INCIDENT_CLOSED",
+          idempotencyKey: idempotencyKey.incidentClosed(closedId),
+          traceId: closed.traceId,
+          incidentId: closedId,
+          payload: { incidentId: closedId },
+        }),
+      });
+    }
+  }
+
+  /**
+   * 누움 이벤트(F-DET-04 5번, F-INC-01 3번, 이슈 #174). 한 트랜잭션: 잠금 → 중복 확인 → 기록만 또는 새 사건.
+   * - 진행 중인 사건(1·2차 단계, 낙상 체인이든 누움 확인이든)이나 대응 중인 사건이 있으면 새 사건 없이 그 사건에 카메라 기록만 남깁니다.
+   * - 회복 확인 대기 사건은 새 사건으로 이어 끝냅니다(`NEW_INCIDENT`).
+   * - 새 `LYING_LONG` 사건은 `CONFIRM_ONLY`로 만들고 1차 담당자에게만 `LYING_CHECK`를 보냅니다. 보호자·대상자 본인에게는 보내지 않습니다.
+   *   확인 타이머와 2차·낙상 절차로 넘기는 일은 #176이 합니다(그래서 `timer_phase`·`timer_due_at`을 두지 않음).
+   * 서버는 누움을 다시 판정하지 않습니다. 좌표는 낙상과 같은 직전 10초 클립 한 벌만 저장합니다.
+   */
+  async function saveLyingEvent(
+    device: AuthenticatedDevice,
+    event: LyingEvent,
+    traceId: string,
+  ): Promise<{ result: FallEventResult; effect: RealtimeEffect | null }> {
+    return outbox.transaction(async (ctx) => {
+      const { tx } = ctx;
+      await lockRecipientIncidents(tx, device.recipientId);
+      const replay = await repo.findReceivedEvent(tx, device.id, event.eventId);
+      if (replay) {
+        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, effect: null };
+      }
+      const now = await repo.dbNow(tx);
+      const open = await repo.findOpenIncidents(tx, device.recipientId);
+      const attachTo = open.find((i) => CHAIN_ACTIVE.has(i.status)) ?? (await repo.findRespondingIncident(tx, device.recipientId, now, config.incident.contact_view_after_close_min));
+      const camera = { deviceId: device.id, eventId: event.eventId, eventType: "LYING_DETECTED", detectedAt: now, shadowModel: null };
+      if (attachTo) {
+        await repo.insertIncidentDevice(tx, { ...camera, incidentId: attachTo.id });
+        return { result: { statusCode: 201, data: { incidentId: attachTo.id, merged: true, incidentMode: true } }, effect: null };
+      }
+
+      const recipient = await repo.findRecipient(tx, device.recipientId);
+      const pending = open.filter((i) => i.status === "RECOVERY_PENDING");
+      const incident = await insertWithDisplayNo(tx, "LYING_LONG", now, (displayNo) =>
+        repo.insertIncident(tx, {
+          id: randomUUID(),
+          displayNo,
+          recipientId: device.recipientId,
+          type: "LYING_LONG",
+          status: "NOTIFYING_1ST",
+          escalationMode: "CONFIRM_ONLY",
+          isTest: device.isDemoModeAllowed,
+          traceId,
+          sourceDeviceId: device.id,
+          sourceEventId: event.eventId,
+          detectedAt: now,
+          receivedAt: now,
+          deviceSentAt: new Date(event.sentAt),
+          configVersion: event.configVersion,
+          // 만족한 기준·누움 시작 시각·무동작 시간(G-72, 풀스택 결정 2026-12-05)
+          features: { lyingRule: event.payload.rule, lyingSince: event.payload.lyingSince, stillSec: event.payload.stillSec },
+          currentStep: 1,
+          stepEnteredAt: now,
+          previousIncidentId: pending[0]?.id ?? null,
+        }),
+      );
+      await repo.insertIncidentDevice(tx, { ...camera, incidentId: incident.id });
+      await repo.insertClip(tx, incident.id, clipOf(device, event));
+      await closePendingAsNewIncident(ctx, pending, incident.id, now);
+
+      const { first } = await repo.findAlertAssignees(tx, device.recipientId);
+      if (first) {
+        // 기기 안의 두 시각 차이로 셉니다(낙상 늦음과 같음). 서버 시각과 기기 시각을 섞지 않습니다.
+        const lyingMinutes = Math.max(1, Math.round((new Date(event.sentAt).getTime() - new Date(event.payload.lyingSince).getTime()) / 60_000));
+        await requestIncidentNotification(ctx, {
+          incidentId: incident.id,
+          userId: first,
+          type: "LYING_CHECK",
+          step: 1,
+          target: "ASSIGNEE",
+          ...renderIncidentNotification("LYING_CHECK", { recipientName: recipient.name, placeLabel: device.label, lyingMinutes }),
+          traceId,
+        });
+      } else {
+        logger.warn("1차 담당자가 없어 누움 확인 알림을 만들지 않음", { traceId, incidentId: incident.id });
+      }
+      const effect: RealtimeEffect = { incidentId: incident.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: true, updatedAt: now, recheckRequestId: null };
+      return { result: { statusCode: 201, data: { incidentId: incident.id, merged: false, incidentMode: true } }, effect };
+    });
+  }
+
   /** 한 트랜잭션: 잠금 → 중복 확인 → 병합 또는 생성 → 보안 이벤트·기기 경고. 커밋 직후 아웃박스가 발행됩니다. */
   async function saveFallEvent(
     device: AuthenticatedDevice,
@@ -237,14 +373,14 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     check: FallVerification,
     traceId: string,
     options: ReceiveOptions,
-  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null }> {
+  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null; mergeKind: MergeKind | null }> {
     return outbox.transaction(async (ctx) => {
       let effect: RealtimeEffect | null = null;
       const { tx } = ctx;
       await lockRecipientIncidents(tx, device.recipientId);
       const replay = await repo.findReceivedEvent(tx, device.id, event.eventId);
       if (replay) {
-        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false, effect: null };
+        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, isMismatchRepeated: false, effect: null, mergeKind: null };
       }
 
       const now = await repo.dbNow(tx);
@@ -260,17 +396,21 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           result: { statusCode: 201, data: { incidentId: blocking.id, merged: false, incidentMode: true }, mockFallRefused: true },
           isMismatchRepeated: false,
           effect: null,
+          mergeKind: null,
         };
       }
       const clip = clipOf(device, event);
       const camera = { deviceId: device.id, eventId: event.eventId, eventType: "FALL_DETECTED", detectedAt: now, shadowModel: shadowModelOf(event) };
       let incidentId: string;
       let merged: boolean;
+      let mergeKind: MergeKind | null = null;
 
       if (active) {
-        // 체인이 진행 중인 사건이 있으면 30초 안이면 병합, 지났으면 "추가 감지"로 기록만 합니다(새 체인 없음).
+        // 체인이 진행 중인 사건이 있으면 새 체인을 만들지 않습니다. 사건을 만든 시각에서 `incident.merge_window_sec` 안이면 병합
+        // (감지한 카메라 목록에 더함), 지났으면 "추가 감지"입니다(F-INC-01 4·5번). 둘 다 `incident_devices`에 한 줄로 남깁니다(07장 4-4).
         incidentId = active.id;
         merged = true;
+        mergeKind = mergeKindOf(active.detectedAt, now);
         await repo.insertIncidentDevice(tx, { ...camera, incidentId });
         if (active.type === "LYING_LONG" && active.escalationMode !== "CHAIN") {
           if (await repo.switchLyingToChain(tx, active.id, now, readTimerDueAt(now, config.alert))) {
@@ -338,6 +478,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
             escalationMode: "CHAIN",
             isTest: device.isDemoModeAllowed,
             traceId,
+            sourceDeviceId: device.id,
             sourceEventId: event.eventId,
             // 사건 시각은 서버가 받은 시각입니다. 기기 시각(확정 시각)은 그대로 따로 남깁니다.
             detectedAt: now,
@@ -371,20 +512,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         await repo.insertIncidentDevice(tx, { ...camera, incidentId });
         await repo.insertClip(tx, incidentId, clip);
 
-        // 회복 확인 대기 사건은 "새 사건으로 이어짐"으로 끝내고 종료 후처리 메시지를 넣습니다(F-ESC-05, F-INC-07).
-        for (const closedId of await repo.closeRecoveryPendingAsNewIncident(tx, pending.map((i) => i.id), incidentId, now)) {
-          const closed = pending.find((i) => i.id === closedId)!;
-          await ctx.enqueue({
-            queue: "EMERGENCY",
-            message: createEnvelope({
-              type: "INCIDENT_CLOSED",
-              idempotencyKey: idempotencyKey.incidentClosed(closedId),
-              traceId: closed.traceId,
-              incidentId: closedId,
-              payload: { incidentId: closedId },
-            }),
-          });
-        }
+        await closePendingAsNewIncident(ctx, pending, incidentId, now);
 
         const base = { incidentId, traceId, recipientId: device.recipientId, recipientName: recipient.name, cameraLabel: device.label };
         if (isLate) {
@@ -413,6 +541,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
             device.id,
             "DEVICE_EVENT_MISMATCH",
             event.eventId,
+            { appVersion: await findDeviceAppVersion(tx, device.id), configVersion: versionForAudit(event.configVersion) },
             { incidentId, reasons: check.reasons, clipIssues: check.clipIssues, recomputedScore: check.recomputedScore, reportedScore: event.payload.score },
             traceId,
           ),
@@ -422,7 +551,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       if (check.isConfigStale) {
         await repo.setDeviceWarning(tx, device.id, "CONFIG_STALE");
       }
-      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated, effect };
+      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated, effect, mergeKind };
     });
   }
 
@@ -487,7 +616,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       body: unknown,
       traceId: string,
       options: ReceiveOptions = {},
-    ): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult> {
+    ): Promise<FallEventResult | HeartbeatResult | ActivityBatchResult | ShadowFallRecordResult> {
       const parsed = DeviceEvent.safeParse(body);
       if (!parsed.success) {
         if (isFallBody(body)) {
@@ -504,17 +633,27 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       if (event.type === "ACTIVITY_BATCH") {
         return activityBatches.receive(device, event, traceId);
       }
-      if (event.type !== "FALL_DETECTED") {
-        // 누움(#174)은 그 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.
-        throw appErrorOf("SERVICE_NOT_READY", { eventType: event.type });
+      if (event.type === "SHADOW_FALL_RECORD") {
+        // 기록 전용(03 F-DET-02, 06장 3-1, #612): 저장만 하고 아래 사건 흐름(병합·서버 확인·알림·체인)을 타지 않습니다.
+        return shadowRecords.receive(device, event, traceId);
+      }
+      if (event.type === "LYING_DETECTED") {
+        const { result, effect } = await saveLyingEvent(device, event, traceId);
+        if (effect) {
+          void announce(effect, device, traceId);
+        }
+        logger.info("누움 이벤트 처리", { traceId, incidentId: result.data.incidentId, deviceId: device.id, merged: result.data.merged, isReplay: result.statusCode === 200 });
+        return result;
       }
 
       // 늦음은 기기의 두 시각 차이(sentAt − confirmedAt)로 셉니다. 서버 시각보다 앞선 확정 시각도 거부하지 않습니다.
       const lateness = classifyLateness(event.sentAt, event.payload.confirmedAt, staleMin);
       if (lateness.kind === "TOO_OLD") {
         const audit = createAuditLog({ store: createAuditStore(db) });
-        await audit.record(securityEvent(device.id, "DEVICE_EVENT_TOO_OLD", event.eventId, { lateBySec: lateness.lateBySec }, traceId));
+        const versions = { appVersion: await findDeviceAppVersion(db, device.id), configVersion: versionForAudit(event.configVersion) };
+        await audit.record(securityEvent(device.id, "DEVICE_EVENT_TOO_OLD", event.eventId, versions, { lateBySec: lateness.lateBySec }, traceId));
         await rejectFallRecord(device.id, "EVENT_TOO_OLD", event, traceId);
+        await checkSecurityEventBurst(device.id, traceId);
         throw appErrorOf("EVENT_TOO_OLD");
       }
 
@@ -523,11 +662,19 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         return { statusCode: 200, data: { ...replay, incidentMode: true } };
       }
 
-      const check = verifyFallEvent(event, deps.resolveFallConfig);
-      const { result, isMismatchRepeated, effect } = await saveFallEvent(device, event, lateness, check, traceId, options);
+      // 버전 값은 DB 보관에서 찾을 수 있어 먼저 기다린 뒤, 판정은 그 값으로 동기 계산합니다(계산식은 그대로, #673).
+      const fallConfig = await deps.resolveFallConfig(event.configVersion);
+      // 서버 현재 버전은 `MISMATCH`일 때만 읽습니다(`CONFIG_STALE`은 그때만 붙음). `OK` 접수에는 DB 읽기를 더하지 않습니다.
+      const firstCheck = verifyFallEvent(event, () => fallConfig);
+      const check = firstCheck.verification === "MISMATCH" ? verifyFallEvent(event, () => fallConfig, await currentConfigVersionOrNull(traceId)) : firstCheck;
+      const { result, isMismatchRepeated, effect, mergeKind } = await saveFallEvent(device, event, lateness, check, traceId, options);
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
         void announce(effect, device, traceId);
+      }
+      if (check.verification === "MISMATCH" && result.statusCode === 201 && result.mockFallRefused !== true) {
+        // 보안 이벤트(`DEVICE_EVENT_MISMATCH`)를 남긴 트랜잭션이 커밋된 뒤입니다.
+        await checkSecurityEventBurst(device.id, traceId);
       }
       if (isMismatchRepeated) {
         await deps.sendOpsAlert({ kind: "SCORE_MISMATCH_REPEATED", subjectId: device.id, reason: "SCORE_MISMATCH", discriminator: event.eventId, traceId });
@@ -537,6 +684,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         incidentId: result.data.incidentId,
         deviceId: device.id,
         merged: result.data.merged,
+        mergeKind,
         isMockFallRefused: result.mockFallRefused === true,
         isReplay: result.statusCode === 200,
         verification: check.verification,

@@ -18,3 +18,11 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   return parsed.data;
 }
+
+/**
+ * 주기 점검(#107)을 켤 수 있는가. `REDIS_URL`이 없으면 재확인 좌표를 읽지 못해 재확인이 "판정 불가"가 되고, 긴급 워커와 같은 사건을 먼저 잡으면 정상일 때도 119가 늦어집니다.
+ * 그래서 없으면 점검을 켜지 않습니다(아웃박스 재발송과 DLQ 읽기는 그대로 켭니다). 개발·시험에서 점검을 보려면 Redis를 띄우고 `REDIS_URL`을 넣습니다.
+ */
+export function canRunSweep(env: Pick<Env, "REDIS_URL">): boolean {
+  return env.REDIS_URL !== undefined;
+}

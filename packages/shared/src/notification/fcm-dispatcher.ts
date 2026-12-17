@@ -1,7 +1,9 @@
 import { FcmNotificationData } from "@ai-care/contracts";
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { pushTokens } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
+import type { PushResult, PushSender } from "../push/fake-push.js";
 import type { OutboxDatabase } from "../queue/outbox.js";
 import type { DispatchRequest, DispatchResult, NotificationDispatcher } from "./dispatcher.js";
 
@@ -11,7 +13,9 @@ import type { DispatchRequest, DispatchResult, NotificationDispatcher } from "./
 //   firebase-admin 공식 문서에는 호출별 제한시간 설정이 없습니다(PR 본문 참고).
 // - 긴급 채널: 데이터 메시지 하나, 우선순위 high, `android.ttl` = `alert.push_ttl_sec`. `collapse_key`와 `notification` 블록은 쓰지 않습니다.
 //   알림 태그(사건 ID)는 데이터 메시지에는 FCM이 붙일 자리가 없어 `incidentId` 데이터로 싣고 앱이 알림을 띄울 때 태그로 씁니다(#125).
-// - 데이터: `notificationId`·`type`·`channel`·`incidentId`·`ackToken`만. `recipientId`는 보안 확인 전이라 싣지 않습니다(06장 6). 이름·주소·`title`·`body`도 싣지 않습니다.
+// - 일반 채널: 우선순위 normal, `android.ttl`은 두지 않습니다(G-89).
+// - 데이터: `notificationId`·`type`·`channel`·`incidentId`·`ackToken`, 일반 채널은 눌렀을 때 열 대상(`reportId`·`visitLogId`·`recipientId`)도 싣습니다.
+//   긴급 푸시의 `recipientId`는 보안 확인 전이라 싣지 않습니다(06장 6). 이름·주소·`title`·`body`도 싣지 않습니다.
 // - 토큰 값·`ackToken` 값은 로그·오류 코드에 넣지 않습니다.
 
 export interface FcmMessage {
@@ -69,6 +73,14 @@ export function buildFcmData(request: DispatchRequest): Record<string, string> {
     ...(request.incidentId !== null ? { incidentId: request.incidentId } : {}),
     ...(request.ackToken !== null ? { ackToken: request.ackToken } : {}),
   };
+  if (request.channel === "GENERAL") {
+    for (const key of ["reportId", "visitLogId", "recipientId"] as const) {
+      const value = request[key];
+      if (value) {
+        data[key] = value;
+      }
+    }
+  }
   // 계약(`FcmNotificationData`)에 맞는지 확인합니다. 어긋나면 던져서 발송 실패로 보게 합니다.
   FcmNotificationData.parse(data);
   return data;
@@ -160,6 +172,23 @@ export function createCombinedDispatcher(first: NotificationDispatcher, second: 
         return realtime;
       }
       return second.dispatch(request);
+    },
+  };
+}
+
+/**
+ * 감지 폰에 지시 확인 신호(`command`)를 보내는 발송기(F-NTF-02, 06장 6). 내용·토큰은 싣지 않고, 감지 앱이 API로 받아 옵니다.
+ * 토큰이 없는 기기는 부르는 쪽이 보내지 않고 로그만 남깁니다.
+ */
+export function createFcmDevicePush(deps: { client: FcmClient; fcmTimeoutSec: number }): PushSender {
+  return {
+    async send(message): Promise<PushResult> {
+      try {
+        const outcome = await deps.client.send({ token: message.token, data: message.data, android: { priority: "HIGH" } }, { timeoutMs: deps.fcmTimeoutSec * 1000 });
+        return outcome.ok ? { ok: true, messageId: `fcm-${randomUUID()}` } : { ok: false, error: outcome.code };
+      } catch {
+        return { ok: false, error: "FCM_ERROR" };
+      }
     },
   };
 }

@@ -77,6 +77,8 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     outbox = createOutbox({ db, sqs: { send: async (_queue, body) => void sent.push(body) }, config: config.outbox, logger: logger() });
@@ -581,7 +583,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(mock.detectedAt);
       sent.length = 0;
       await enqueueDailyReport(outbox, { recipientId: w.recipientId, date, traceId: randomUUID() });
-      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), logger: logger() });
+      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), generateRetryCount: config.report.generate_retry_count, logger: logger() });
       for (const body of sent.filter((b) => (JSON.parse(b) as QueueMessage).type === "REPORT_GENERATE")) {
         await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger: logger() }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
       }
@@ -598,7 +600,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 모의 낙상 (#415, F-ADM-05)", () => 
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(mock.detectedAt);
       sent.length = 0;
       await enqueueDailyReport(outbox, { recipientId: w.recipientId, date, traceId: randomUUID() });
-      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), logger: logger() });
+      const handler = createDailyReportHandler({ db, llm: createMockLlm({ DAILY_REPORT: mockDailyReportResponder }), generateRetryCount: config.report.generate_retry_count, logger: logger() });
       for (const body of sent.filter((b) => (JSON.parse(b) as QueueMessage).type === "REPORT_GENERATE")) {
         await processQueueMessage({ db, sqs: { delete: async () => undefined }, queue: "REPORT", handler, logger: logger() }, { sqsMessageId: randomUUID(), receiptHandle: "h", body, receiveCount: 1 });
       }

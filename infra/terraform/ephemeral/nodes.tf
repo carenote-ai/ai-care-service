@@ -55,11 +55,12 @@ locals {
     app = merge(local.node_common, {
       instance_types = ["t3.large"]
       ami_type       = "AL2023_x86_64_STANDARD"
-      min_size       = 2
-      desired_size   = 2
-      max_size       = 2
-      subnet_ids     = [local.p.app_private_subnet_id]
-      labels         = { workload = "app" }
+      # 12/15 2→3: MLflow·학습 Job 자리. 노드 1대가 빠져도 남은 2대에 requests 합이 들어가야 합니다(KubeMemoryOvercommit).
+      min_size     = 3
+      desired_size = 3
+      max_size     = 3
+      subnet_ids   = [local.p.app_private_subnet_id]
+      labels       = { workload = "app" }
     })
 
     gpu = merge(local.node_common, {

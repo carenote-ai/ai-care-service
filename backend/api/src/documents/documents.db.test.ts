@@ -116,6 +116,8 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     const [agency] = await db
@@ -185,7 +187,7 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
     const last = [...sent].reverse().find((item) => item.body.includes('"DOCUMENT_EXTRACT"'));
     expect(last?.queue).toBe("REPORT");
     return processQueueMessage(
-      { db, sqs: { delete: async () => undefined }, queue: "REPORT", handler: createDocumentExtractHandler({ db, storage, llm, logger }), logger },
+      { db, sqs: { delete: async () => undefined }, queue: "REPORT", handler: createDocumentExtractHandler({ db, storage, llm, logger, outbox: { publishNow: async () => undefined } }), logger },
       { sqsMessageId: randomUUID(), receiptHandle: "h", body: last!.body, receiveCount: 1 },
     );
   }

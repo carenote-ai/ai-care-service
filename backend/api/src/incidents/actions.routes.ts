@@ -17,6 +17,8 @@ export type ActionRoutesDeps = ActionsDeps & {
   sendOpsAlert?: SendOpsAlert;
   /** 닫은 뒤 확인의 관찰을 시작할 때 사건 모드를 다시 켭니다(#135). 생략하면 보내지 않습니다. */
   startIncidentMode?: IncidentChecksAfterCloseDeps["startIncidentMode"];
+  /** 도착 확인이 "도착함"으로 끝나면 커밋 뒤 사건 모드를 끌 수 있는지 봅니다(#135). 생략하면 부르지 않습니다. */
+  stopIncidentModeIfDone?: (input: { incidentId: string; traceId: string }) => Promise<unknown>;
 };
 
 const skipOpsAlert: SendOpsAlert = async () => ({ status: "DUPLICATE" });
@@ -38,6 +40,7 @@ export function actionRoutes(deps: ActionRoutesDeps) {
     sendOpsAlert: deps.sendOpsAlert ?? skipOpsAlert,
     actions: service,
     ...(deps.incidentUpdated ? { incidentUpdated: deps.incidentUpdated } : {}),
+    ...(deps.stopIncidentModeIfDone ? { stopIncidentModeIfDone: deps.stopIncidentModeIfDone } : {}),
   });
   const guard = createAccessGuard(deps);
 

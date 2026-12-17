@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { PushTokenRegisterRequest, PushTokenRegisterResponse } from "./index.js";
+import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./index.js";
 
 const valid = { fcmToken: "k3-test-fcm-token", platform: "ANDROID", isNotificationEnabled: true, isEmergencyChannelEnabled: true };
 
@@ -22,5 +22,22 @@ describe("푸시 토큰 등록 응답", () => {
     const data = { pushTokenId: randomUUID() };
     expect(PushTokenRegisterResponse.parse(data)).toEqual(data);
     expect(PushTokenRegisterResponse.safeParse({ pushTokenId: "x" }).success).toBe(false);
+  });
+});
+
+describe("push-tokens 상태 보고 형식", () => {
+  const body = { isNotificationEnabled: false, isEmergencyChannelEnabled: true };
+
+  it("알림 권한과 긴급 채널 상태를 둘 다 받습니다", () => {
+    expect(PushTokenUpdateRequest.parse(body)).toEqual(body);
+    expect(PushTokenUpdateRequest.safeParse({ isNotificationEnabled: false }).success).toBe(false);
+    expect(PushTokenUpdateRequest.safeParse({ isEmergencyChannelEnabled: true }).success).toBe(false);
+    expect(PushTokenUpdateRequest.safeParse({ ...body, isNotificationEnabled: "false" }).success).toBe(false);
+  });
+
+  it("응답은 pushTokenId입니다", () => {
+    const data = { pushTokenId: "7f1c2a9e-3b4d-4c5e-8f90-123456789abc" };
+    expect(PushTokenUpdateResponse.parse(data)).toEqual(data);
+    expect(PushTokenUpdateResponse.safeParse({ pushTokenId: "x" }).success).toBe(false);
   });
 });

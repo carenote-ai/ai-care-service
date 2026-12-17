@@ -42,6 +42,7 @@ class DT020RegisterActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_dt020)
+        fitSystemBars(isDarkBackground = false)
         previewView = findViewById(R.id.preview)
         statusText = findViewById(R.id.text_status)
         if (intent.getBooleanExtra(EXTRA_REGISTER_AGAIN, false)) {

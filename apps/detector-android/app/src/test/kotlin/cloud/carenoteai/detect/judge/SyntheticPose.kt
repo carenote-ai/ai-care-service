@@ -6,6 +6,9 @@ import cloud.carenoteai.detect.pose.PoseFrame
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** 합성 관절의 z. 규칙 판정은 쓰지 않고, 클립에 음수 z가 그대로 실리는지 견본(`fall-detected-payload.json`)으로 봅니다(#817). */
+const val SYNTHETIC_Z = -0.25f
+
 /** 시험에서만 쓰는 설정값. 설정 파일이 바뀌어도 시험의 뜻이 바뀌지 않게 따로 둡니다. */
 val TEST_RULES = DetectionRules(
     lyingTorsoDeg = 60.0,
@@ -25,8 +28,10 @@ val TEST_RULES = DetectionRules(
     weightTorsoChange = 25.0,
     weightBoxFlip = 12.0,
     weightStill = 15.0,
+    timeContextWeight = 10.0,
     stillConfirmSec = 30.0,
     recoveryHoldSec = 5.0,
+    requireLying = true,
 )
 
 /**
@@ -70,7 +75,7 @@ data class Doll(
             }
             // 왼쪽·오른쪽 관절은 가운데에서 조금씩 벌립니다.
             val side = if (joint == PoseJoint.NOSE) 0.0 else if (joint.name.contains("LEFT")) 0.03 else -0.03
-            Landmark(((center.x + side) / aspect).toFloat(), center.y.toFloat(), confidence(joint))
+            Landmark(((center.x + side) / aspect).toFloat(), center.y.toFloat(), SYNTHETIC_Z, confidence(joint))
         }
     }
 

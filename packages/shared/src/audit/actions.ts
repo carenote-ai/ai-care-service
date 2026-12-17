@@ -77,6 +77,9 @@ const SPECS = {
   ADMIN_SETTINGS_VIEWED: { group: "관리자", targetType: "SETTINGS" },
   // 관리자 모의 낙상(F-ADM-05, 부록 B 298번, #415). 대상은 고른 기기이고 `detail`은 `scenario`, `incidentId`(만들었을 때만), `traceId`, `reason`(거부 때 오류 코드)만.
   ADMIN_MOCK_FALL_TRIGGERED: { group: "관리자", targetType: "DEVICE" },
+  // 낙상 감지 민감도 묶음 저장(F-ADM-04, 06장 3-12, 부록 B 327번, #673). 대상 ID는 null이고 `detail`은 `previousPreset`, `newPreset`만(contracts `AdminFallSensitivityChangedDetail`).
+  // 묶음 저장과 같은 트랜잭션에 남깁니다(비상 기록 대상 아님). `[제안]`, 보안 확인 전
+  ADMIN_FALL_SENSITIVITY_CHANGED: { group: "관리자", targetType: "SETTINGS" },
 } as const satisfies Record<string, ActionSpec>;
 
 export const AUDIT_ACTIONS = Object.keys(SPECS) as AuditAction[];

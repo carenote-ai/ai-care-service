@@ -1,5 +1,5 @@
 import type { QueueMessage, Step } from "@ai-care/contracts";
-import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DetectionConfig } from "../config/schema.js";
 import { incidentEvents, incidents, notifications, processedMessages } from "../db/schema/index.js";
 import type { EmergencyCallRequest, EmergencyCallResult } from "../emergency-call/report.js";
@@ -209,22 +209,34 @@ async function notEligibleAlertGroupOf(tx: DbExecutor, incidentId: string, notif
 }
 
 /**
+ * 사건 행을 잠근 뒤의 DB 시각(`clock_timestamp()`). `dbNow`(트랜잭션 시작 시각)와 달리 잠금을 기다린 시간이 들어갑니다.
+ * 먼저 트랜잭션을 시작하고 잠금을 늦게 얻은 처리기가 앞선 처리기보다 이른 마감을 계산하지 않게 합니다(부록 B 306번 "보류마다 한 번", #725).
+ */
+async function lockedDbNow(tx: Pick<DbExecutor, "execute">): Promise<Date> {
+  const result = await tx.execute<{ now: Date | string }>(sql`SELECT clock_timestamp() AS now`);
+  return new Date(result.rows[0]!.now);
+}
+
+/**
  * 119 보류 중 담당자 전원에게 닿지 않았으면 보류 마감을 `alert.call_hold_unreached_wait_sec` 뒤로 앞당깁니다(F-ESC-03, 부록 B 306번).
  * 판정: 보류에 들어간 뒤 보낸 알림이 모두 `FAILED`(`failedAlertsSinceHoldOf`, 재확인 처리기의 부록 B 307번과 같은 판정). 아직 발송 중인 알림이 있으면 그 알림의 마지막 실패가 판정합니다(사건 행을 잠가 차례로 봄).
  * 마감은 조건부 업데이트로 앞당깁니다. 원래 마감이 더 이르거나, 이미 앞당겼으면(뒤늦게 온 실패) 바꾸지 않습니다.
+ * 판정한 때는 사건 행을 잠근 뒤의 시각(`lockedDbNow`)입니다. 트랜잭션 시작 시각으로 재면 잠금을 늦게 얻은 처리기의 마감이 앞선 처리기보다 일러
+ * 조건부 업데이트를 다시 통과합니다(#725).
  * 앞당긴 마감의 `CALL_HOLD` 타이머를 같은 트랜잭션에 넣습니다. 원래 5분 타이머는 마감이 달라 지난 타이머로 버려집니다.
  */
 async function advanceHoldIfUnreached(
   ctx: OutboxContext,
   deps: Pick<DlqProcessorDeps, "alert" | "logger">,
-  input: { incident: typeof incidents.$inferSelect; notificationId: string; holds: CallHoldRecord[]; now: Date },
+  input: { incident: typeof incidents.$inferSelect; notificationId: string; holds: CallHoldRecord[] },
 ): Promise<boolean> {
   const { tx } = ctx;
-  const { incident, now } = input;
+  const { incident } = input;
   const sent = await failedAlertsSinceHoldOf(tx, incident.id, input.holds);
   if (sent === null || !sent.includes(input.notificationId)) {
     return false;
   }
+  const now = await lockedDbNow(tx);
   const waitSec = deps.alert.call_hold_unreached_wait_sec;
   const dueAt = secondsAfter(now, waitSec);
   const changed = await tx
@@ -468,7 +480,7 @@ async function handleChainPush(deps: DlqProcessorDeps, message: Extract<QueueMes
       // 119 보류 중인 사건의 `step` 2 담당자 발송 실패(보류 알림, "[위험 지속]" 알림, 그 밖)는 2차 담당자 발송 실패로 읽지 않습니다(F-ESC-04 표, 부록 B 300·306번).
       // 보류에 들어간 뒤 보낸 알림이 담당자 전원에게 닿지 않았으면 보류 마감을 앞당기고, 아니면 보류가 끝난 뒤 `CALL_HOLD` 처리기의 재확인이 이어 갑니다.
       await markNotificationFailed(tx, { notificationId, reason: null });
-      await advanceHoldIfUnreached(ctx, deps, { incident, notificationId, holds, now });
+      await advanceHoldIfUnreached(ctx, deps, { incident, notificationId, holds });
       await recordDlqResult(tx, notificationId, "ALREADY_ADVANCED");
       return { kind: "DONE", reason: "CALL_HELD", claimed: await claimKey(tx, message) };
     }

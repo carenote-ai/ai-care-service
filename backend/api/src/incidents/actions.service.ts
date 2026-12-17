@@ -1,4 +1,4 @@
-import type { ActionRequest, ActionResponse, IncidentStatus, Role, Step } from "@ai-care/contracts";
+import { idempotencyKey, type ActionRequest, type ActionResponse, type IncidentStatus, type Role, type Step } from "@ai-care/contracts";
 import {
   appErrorOf,
   createAuditLog,
@@ -13,7 +13,8 @@ import {
 } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import type { EmergencyCall } from "@ai-care/shared/emergency-call";
-import type { Outbox, OutboxContext } from "@ai-care/shared/queue";
+import { enqueueIncidentReportOnce } from "@ai-care/shared/escalation";
+import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as actionRepo from "./actions.repository.js";
@@ -23,7 +24,7 @@ import * as repo from "./incidents.repository.js";
 
 // 조치 기록 `POST /incidents/{incidentId}/actions` (명세 03 F-INC-03, 06장 3-2, 이슈 #108). 역할은 라우터가, 1·2차 배정 확인은 이 서비스가 합니다.
 //
-// 한 트랜잭션에 사건 잠금(`FOR UPDATE`) → 같은 요청 ID 확인(멱등) → 판단 → 조치 행 저장 → 사건 상태 조건부 업데이트(체인 정지) → 조치한 사람의 알림 `ACTED` 기록을 합니다.
+// 한 트랜잭션에 사건 잠금(`FOR UPDATE`) → 같은 요청 ID 확인(멱등) → 판단 → 조치 행 저장 → 사건 상태 조건부 업데이트(체인 정지) → 조치한 사람의 알림 `ACTED` 기록 → 종료 후처리 메시지(`INCIDENT_CLOSED`, #134)를 합니다.
 // 타이머 처리·주기 점검도 같은 사건 행을 잠그고 읽으므로 조치와 동시에 와도 한쪽만 이깁니다. 조치가 먼저면 다음 동작이 비어 지난 타이머는 버려지고(`STALE`/`NO_PHASE`),
 // 타이머가 먼저 2차로 넘겼으면 그 상태에서 조치가 저장됩니다(2차 단계에서도 1차는 조치할 수 있음).
 // 커밋 뒤에 `INCIDENT_UPDATED`, 감사 로그(비상 기록 대상), 모의 119 접수(`CALL_119`)를 합니다. 감사 로그가 실패해도 조치와 체인 정지는 그대로입니다(#81).
@@ -43,9 +44,9 @@ export interface ActionsDeps {
   /** 커밋된 뒤 열린 화면에 `INCIDENT_UPDATED`를 보냅니다(#101). 생략하면 보내지 않습니다. */
   incidentUpdated?: NotifyIncidentUpdated;
   /**
-   * 조치가 사건을 끝낸 같은 트랜잭션 안에서 부릅니다: 종료 후처리(F-INC-07, #134)와 출동 확인(F-INC-11, #135)·닫은 뒤 확인(F-INC-10)이 자리를 잡는 곳입니다.
-   * 같은 요청 ID로 다시 온 요청(멱등 재시도)에서는 부르지 않습니다. 함수를 돌려주면 커밋한 뒤에 부릅니다(던져도 조치는 그대로, 오류 로그만).
-   * 생략하면 아무것도 하지 않습니다. 라우터는 닫은 뒤 확인·출동 확인(#135, `createIncidentChecksAfterClose`)을 넘깁니다.
+   * 조치가 사건을 끝낸 같은 트랜잭션 안에서 부릅니다: 출동 확인(F-INC-11, #135)·닫은 뒤 확인(F-INC-10)이 자리를 잡는 곳입니다.
+   * 종료 후처리 메시지(`INCIDENT_CLOSED`, #134)는 이 자리와 상관없이 서비스가 넣습니다. 같은 요청 ID로 다시 온 요청(멱등 재시도)에서는 부르지 않습니다.
+   * 함수를 돌려주면 커밋한 뒤에 부릅니다(던져도 조치는 그대로, 오류 로그만). 생략하면 아무것도 하지 않습니다. 라우터는 닫은 뒤 확인·출동 확인(#135, `createIncidentChecksAfterClose`)을 넘깁니다.
    */
   afterClose?: (ctx: OutboxContext, event: ActionClosedEvent) => Promise<(() => Promise<void>) | undefined | void>;
 }
@@ -212,6 +213,8 @@ export function createActionsService(deps: ActionsDeps) {
         const now = await actionRepo.dbClock(tx);
         const actions = await repo.listActions(tx, [incident.id]);
         const facts = factsOf(actions);
+        // 오탐 취소(F-INC-09)로 새 사건을 만든 사건은 오탐 뒤 119 신고를 받지 않습니다(새 사건이 체인을 이어 감, #179).
+        const reopened = incident.status === "DISMISSED" ? await repo.findReopenedIncidentIds(tx, [incident.id]) : new Map<string, string>();
         const access = computeAccess(
           {
             now,
@@ -222,6 +225,7 @@ export function createActionsService(deps: ActionsDeps) {
             contactViewUntil: incident.contactViewUntil,
             extendCount: incident.contactViewExtendCount,
             extendedBy: incident.contactViewExtendedBy,
+            isReopened: reopened.has(incident.id),
           },
           accessConfig,
         );
@@ -262,6 +266,29 @@ export function createActionsService(deps: ActionsDeps) {
         await actionRepo.markStepNotificationsActed(tx, { incidentId: incident.id, userId: actor.userId, at: now });
         let afterCloseCommit: (() => Promise<void>) | null = null;
         if (decision.recordsClose) {
+          // 종료 후처리(F-INC-07, #134)는 긴급 워커가 합니다. 같은 사건의 메시지는 키가 같아 한 번만 처리됩니다.
+          await ctx.enqueue({
+            queue: "EMERGENCY",
+            message: createEnvelope({
+              type: "INCIDENT_CLOSED",
+              idempotencyKey: idempotencyKey.incidentClosed(incident.id),
+              traceId: incident.traceId,
+              incidentId: incident.id,
+              payload: { incidentId: incident.id },
+            }),
+          });
+          if (incident.status === "DISMISSED") {
+            // 오탐으로 끝낸 지 10분 안의 119 신고로 `RESOLVED`가 됨: 앞의 종료 후처리는 `DISMISSED`라 보고서를 넣지 않았을 수 있어 여기서 넣습니다(한 번만).
+            await enqueueIncidentReportOnce(ctx, {
+              incidentId: incident.id,
+              traceId: incident.traceId,
+              type: incident.type,
+              status: decision.nextStatus,
+              closeMethod: decision.closeMethod,
+              recheckStartedAt: incident.recheckStartedAt,
+              escalatedAt: incident.escalatedAt,
+            });
+          }
           afterCloseCommit = (await deps.afterClose?.(ctx, {
             incidentId: incident.id,
             recipientId: incident.recipientId,

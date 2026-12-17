@@ -1,0 +1,129 @@
+package cloud.carenoteai.detect.realtime
+
+import cloud.carenoteai.detect.judge.Posture
+import cloud.carenoteai.detect.pose.Landmark
+
+/**
+ * 감지 폰의 사건 모드 상태(03 F-DET-07, 이슈 #122 할 일 1~3번). 시각은 기기의 epoch 밀리초이고 부르는 쪽이 넘깁니다(시험에서 시계를 당김).
+ *
+ * - 시작: 자기 기기는 이벤트 응답의 사건 ID([start]), 다른 기기는 `INCIDENT_MODE_START`나 상태 조회의 답([onState]).
+ * - 멈춤: `INCIDENT_MODE_STOP`([stop]), 상태 조회가 유지하지 말라고 함([onState]), 서버에 [stopIfUnreachable]의 시간 동안 닿지 않음.
+ * - 재확인: `RECHECK_REQUEST`를 받으면 그 요청 번호를 싣고 순번을 1부터 다시 셉니다. 순번은 이 폰 안에서만 늘어납니다(부록 B 270번).
+ *   재확인 중이 아니면 요청 번호는 `null`, 순번은 0입니다(contracts `SkeletonFramePayload.seq`는 0 이상).
+ * - 사건 모드를 멈추거나 다른 사건으로 바뀌면 요청 번호와 순번을 버립니다.
+ *
+ * 여러 스레드(WebSocket 수신, 상태 조회, 분석 스레드)가 부르므로 모든 함수는 잠금 안에서 돕니다. [Listener]도 잠금 안에서 불립니다.
+ */
+class IncidentMode(private val listener: Listener) {
+    fun interface Listener {
+        /** 사건 모드가 켜지거나(사건 ID) 꺼짐(`null`). 같은 사건으로 다시 시작하면 부르지 않습니다. */
+        fun onChanged(incidentId: String?)
+    }
+
+    private var incidentId: String? = null
+    private var recheckRequestId: String? = null
+    private var seq = 0
+    private var lastContactMs: Long? = null
+
+    @get:Synchronized
+    val currentIncidentId: String?
+        get() = incidentId
+
+    @get:Synchronized
+    val isActive: Boolean
+        get() = incidentId != null
+
+    /** 사건 모드를 시작합니다. 이미 같은 사건이면 그대로 둡니다. 다른 사건이면 그 사건으로 바꿉니다. */
+    @Synchronized
+    fun start(incidentId: String, nowMs: Long) {
+        lastContactMs = nowMs
+        if (this.incidentId == incidentId) return
+        this.incidentId = incidentId
+        recheckRequestId = null
+        seq = 0
+        listener.onChanged(incidentId)
+    }
+
+    /** `INCIDENT_MODE_STOP`. 다른 사건의 멈춤 지시면 무시합니다. [incidentId]가 `null`이면 어떤 사건이든 멈춥니다. */
+    @Synchronized
+    fun stop(incidentId: String?) {
+        val current = this.incidentId ?: return
+        if (incidentId != null && incidentId != current) return
+        this.incidentId = null
+        recheckRequestId = null
+        seq = 0
+        lastContactMs = null
+        listener.onChanged(null)
+    }
+
+    /** `RECHECK_REQUEST`. 사건 모드가 아니었거나 다른 사건이면 그 사건으로 시작합니다. 새 요청 번호면 순번을 처음부터 셉니다. */
+    @Synchronized
+    fun onRecheckRequest(incidentId: String, recheckRequestId: String, nowMs: Long) {
+        start(incidentId, nowMs)
+        adoptRecheck(recheckRequestId)
+    }
+
+    /** 서버에서 무엇이든 받았을 때(WebSocket 메시지, 상태 조회 응답) 부릅니다. 닿지 않은 시간을 다시 잽니다. */
+    @Synchronized
+    fun onServerContact(nowMs: Long) {
+        if (incidentId != null) lastContactMs = nowMs
+    }
+
+    /** 상태 조회(`GET /devices/{deviceId}/state`)의 답. 유지하지 말라면 멈추고, 유지하라면 그 사건으로 시작합니다. */
+    @Synchronized
+    fun onState(state: DeviceState, nowMs: Long) {
+        val stateIncidentId = state.incidentId
+        if (!state.isIncidentMode) {
+            stop(null)
+            return
+        }
+        if (stateIncidentId != null) {
+            start(stateIncidentId, nowMs)
+            state.recheckRequestId?.let(::adoptRecheck)
+        } else {
+            // 유지하라는데 사건 ID가 없으면 지금 사건을 그대로 둡니다.
+            onServerContact(nowMs)
+        }
+    }
+
+    /** 사건 모드인데 서버에 [unreachableStopMs] 넘게 닿지 않았으면 멈추고 참을 돌려줍니다. */
+    @Synchronized
+    fun stopIfUnreachable(nowMs: Long, unreachableStopMs: Long): Boolean {
+        val last = lastContactMs ?: return false
+        if (incidentId == null || nowMs - last < unreachableStopMs) return false
+        stop(null)
+        return true
+    }
+
+    /**
+     * 사건 모드면 보낼 프레임을 만들고, 아니면 `null`. 재확인 중이면 순번을 하나 올립니다.
+     * [landmarks]가 관절 33개가 아니면(사람 없음) 좌표 없이 보냅니다.
+     */
+    @Synchronized
+    fun nextFrame(deviceId: String, posture: Posture, landmarks: List<Landmark>, landmarkCount: Int): OutgoingFrame? {
+        val current = incidentId ?: return null
+        val requestId = recheckRequestId
+        val frameSeq = if (requestId != null) ++seq else 0
+        return OutgoingFrame(
+            incidentId = current,
+            deviceId = deviceId,
+            posture = posture,
+            landmarks = landmarks.takeIf { it.size == landmarkCount },
+            recheckRequestId = requestId,
+            seq = frameSeq,
+        )
+    }
+
+    private fun adoptRecheck(requestId: String) {
+        if (recheckRequestId == requestId) return
+        recheckRequestId = requestId
+        seq = 0
+    }
+}
+
+/** 상태 조회 응답의 `data`(서버 `DeviceStateResponse`). 감지 앱이 쓰는 값만 담습니다. */
+data class DeviceState(
+    val isIncidentMode: Boolean,
+    val incidentId: String?,
+    val recheckRequestId: String?,
+)

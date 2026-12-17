@@ -3,7 +3,8 @@
 //
 // 값 목록(동작 코드, 주체 종류, 대상 종류, 결과)은 명세 F-OPS-05와 07장 4-8 그대로입니다.
 // 동작 코드의 기록 쪽 기준은 `packages/shared/src/audit/actions.ts`이고, 거기 있는 코드는 모두 여기에도 있어야 합니다.
-// `ADMIN_MOCK_FALL_TRIGGERED`는 명세에 있고 기록 쪽은 #415가 더합니다. `ADMIN_LLM_MODEL_CHANGED`도 명세(코드 46개)에 있고 기록 쪽은 #417이 더합니다.
+// `ADMIN_MOCK_FALL_TRIGGERED`는 명세에 있고 기록 쪽은 #415가 더합니다. `ADMIN_LLM_MODEL_CHANGED`도 명세에 있고 기록 쪽은 #417이 더합니다.
+// `ADMIN_FALL_SENSITIVITY_CHANGED`도 명세(코드 47개)에 있고 기록 쪽은 #673이 더합니다.
 // `DEVICE_REGISTRATION_CODE_ISSUED`(등록 코드 발급, 대상 `RECIPIENT`)는 #94가 더했습니다(`[제안]`).
 // `INCIDENT_STATE_CONFIRMED`("상태 확인됨", 대상 `INCIDENT`)는 #129가 더했습니다(`[제안]`, 12/11 팀 확인).
 //
@@ -17,6 +18,7 @@
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
 import { LlmTask } from "../enums/index.js";
+import { FallSensitivityPreset } from "../settings/index.js";
 
 /** 누가 했는가 `audit_logs.actor_type` (07장 4-8). */
 export const AuditActorType = z.enum(["USER", "DEVICE", "SYSTEM"]);
@@ -86,6 +88,8 @@ export const AuditAction = z.enum([
   "ADMIN_MOCK_FALL_TRIGGERED",
   // v0.19 `[제안]` (부록 B 288번). 대상 종류 `SETTINGS`, 명세의 대상 ID는 작업 값(`LlmTask`)이지만 `targetId`는 UUID라 맞지 않습니다(형식은 #417이 정함, PR #533 본문). `detail`은 `AdminLlmModelChangedDetail`.
   "ADMIN_LLM_MODEL_CHANGED",
+  // v0.19 `[제안]` (부록 B 327번, #672). 대상 종류 `SETTINGS`, 대상 ID `null`. `detail`은 `AdminFallSensitivityChangedDetail`.
+  "ADMIN_FALL_SENSITIVITY_CHANGED",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 
@@ -100,6 +104,17 @@ export const AdminLlmModelChangedDetail = z.strictObject({
   newModel: z.string().min(1),
 });
 export type AdminLlmModelChangedDetail = z.infer<typeof AdminLlmModelChangedDetail>;
+
+/**
+ * `ADMIN_FALL_SENSITIVITY_CHANGED`의 `detail` (명세 F-OPS-05, 06장 3-12, 부록 B 327번. v0.19 `[제안]`). 이 두 필드만 넣습니다.
+ * `previousPreset`은 바꾸기 전에 쓰던 묶음이고 저장된 값이 없었으면 처음 값(`fall_sensitivity.default_preset`)입니다.
+ * 같은 묶음으로 다시 저장해도 한 줄 남깁니다. 묶음의 값(키별 숫자)은 넣지 않습니다.
+ */
+export const AdminFallSensitivityChangedDetail = z.strictObject({
+  previousPreset: FallSensitivityPreset,
+  newPreset: FallSensitivityPreset,
+});
+export type AdminFallSensitivityChangedDetail = z.infer<typeof AdminFallSensitivityChangedDetail>;
 
 // ── 목록 `GET /audit-logs` (F-ADM-03) ──
 

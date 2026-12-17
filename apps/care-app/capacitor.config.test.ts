@@ -81,7 +81,7 @@ describe("허용 도메인", () => {
 describe("Capacitor 설정", () => {
   it("운영용: https만 쓰고 웹뷰 디버깅·혼합 콘텐츠를 끕니다", () => {
     const config = shell.createCapacitorConfig({ CARE_APP_BUILD_PROFILE: "production", CARE_APP_REMOTE_URL: "https://carenote-ai.cloud" });
-    expect(config.server).toEqual({ url: "https://carenote-ai.cloud" });
+    expect(config.server).toEqual({ url: "https://carenote-ai.cloud", errorPath: "offline.html" });
     expect(config.server?.allowNavigation).toBeUndefined();
     expect(config.android).toEqual({ allowMixedContent: false, webContentsDebuggingEnabled: false });
     expect(config.loggingBehavior).toBe("none");

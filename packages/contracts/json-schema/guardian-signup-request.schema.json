@@ -1,0 +1,77 @@
+{
+  "$id": "ai-care/contracts/guardian-signup-request.schema.json",
+  "title": "guardian-signup-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "role": {
+      "type": "string",
+      "const": "GUARDIAN"
+    },
+    "inviteCode": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{12}$",
+      "description": "빈칸과 `-`를 지우고 대문자로 바꾼 뒤 pattern과 견줍니다."
+    },
+    "loginId": {
+      "type": "string",
+      "maxLength": 254,
+      "format": "email",
+      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "allOf": [
+        {
+          "pattern": "[A-Za-z]"
+        },
+        {
+          "pattern": "\\d"
+        }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "phone": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 30
+    },
+    "termsVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "isTermsAgreed": {
+      "type": "boolean",
+      "const": true
+    },
+    "isPrivacyAgreed": {
+      "type": "boolean",
+      "const": true
+    },
+    "relationship": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50
+    }
+  },
+  "required": [
+    "role",
+    "inviteCode",
+    "loginId",
+    "password",
+    "name",
+    "phone",
+    "termsVersion",
+    "isTermsAgreed",
+    "isPrivacyAgreed",
+    "relationship"
+  ]
+}

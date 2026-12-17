@@ -57,6 +57,21 @@ export async function listRecipients(
     .limit(limit + 1);
 }
 
+/**
+ * 서버 없이 보는 목록(`view=offline-cache`, 이슈 #123). 이 담당자가 1·2차(`alert_priority`가 있는)로 배정된 대상자만, 대상자 번호 순입니다.
+ * 번호·이름·전화번호 칸만 읽고 주소·건강정보는 읽지 않습니다.
+ */
+export async function listOfflineCacheRecipients(db: DbExecutor, options: { userId: string; afterCode?: string; limit: number }) {
+  const { userId, afterCode, limit } = options;
+  return db
+    .select({ id: recipients.id, recipientCode: recipients.recipientCode, name: recipients.name, phoneEnc: recipients.phoneEnc })
+    .from(recipients)
+    .innerJoin(recipientAssignments, and(eq(recipientAssignments.recipientId, recipients.id), eq(recipientAssignments.userId, userId), sql`${recipientAssignments.alertPriority} is not null`))
+    .where(and(isNull(recipients.deletedAt), afterCode ? gt(recipients.recipientCode, afterCode) : undefined))
+    .orderBy(asc(recipients.recipientCode))
+    .limit(limit + 1);
+}
+
 /** 삭제되지 않은 대상자 한 명. `forUpdate`면 행을 잠가 배정·상태 변경이 한 줄로 이어지게 합니다. */
 export async function findRecipient(db: DbExecutor, recipientId: string, options: { forUpdate?: boolean } = {}): Promise<RecipientRow | null> {
   const query = db
@@ -185,9 +200,9 @@ export interface GuardianRecipientRow {
  */
 export async function listGuardianRecipients(
   db: DbExecutor,
-  options: { guardianUserId: string; afterCode?: string; limit: number },
+  options: { guardianUserId: string; afterCode?: string; recipientId?: string; limit: number },
 ): Promise<GuardianRecipientRow[]> {
-  const { guardianUserId, afterCode, limit } = options;
+  const { guardianUserId, afterCode, recipientId, limit } = options;
   return db
     .select({
       id: recipients.id,
@@ -207,6 +222,7 @@ export async function listGuardianRecipients(
         isNull(guardians.unlinkedAt),
         isNull(recipients.deletedAt),
         eq(recipients.status, "ACTIVE"),
+        recipientId ? eq(recipients.id, recipientId) : undefined,
         afterCode ? gt(recipients.recipientCode, afterCode) : undefined,
       ),
     )

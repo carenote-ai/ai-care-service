@@ -22,7 +22,8 @@ export function deviceEventRoutes(deps: DeviceEventsDeps) {
       {
         schema: {
           tags: ["devices"],
-          summary: "감지 이벤트 전송 (낙상·heartbeat·활동 요약). 낙상은 처음 201, 같은 eventId를 다시 받으면 200과 처음 응답. 활동 요약은 처음 201, 같은 기기·hourStart면 200",
+          summary:
+            "감지 이벤트 전송 (낙상·heartbeat·활동 요약·섀도 기록 전용). 낙상·섀도 기록은 처음 201, 같은 eventId를 다시 받으면 200과 처음 응답. 활동 요약은 처음 201, 같은 기기·hourStart면 200",
           params: z.object({ deviceId: z.string() }),
           body: DeviceEvent,
         },

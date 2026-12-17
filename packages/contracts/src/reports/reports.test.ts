@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ReportApprovalResponse, ReportDetail, ReportListItem, ReportListQuery } from "./index.js";
+import { ReportApprovalResponse, ReportBulkApprovalRequest, ReportDetail, ReportEditRequest, ReportRejectionRequest, ReportListItem, ReportListQuery } from "./index.js";
 
 const at = "2026-12-08T14:32:44+09:00";
 
@@ -23,7 +23,7 @@ describe("보고서 목록 쿼리 (F-RPT-04)", () => {
   it("커서·limit 기본값과 상태·종류 필터를 읽는다", () => {
     expect(ReportListQuery.parse({})).toEqual({ limit: 20 });
     expect(ReportListQuery.parse({ status: "PENDING_REVIEW", type: "DAILY", limit: "50", isTest: "false" })).toEqual({
-      status: "PENDING_REVIEW",
+      status: ["PENDING_REVIEW"],
       type: "DAILY",
       limit: 50,
       isTest: false,
@@ -54,5 +54,33 @@ describe("보고서 목록 줄·상세·승인 응답", () => {
     const data = { id: randomUUID(), status: "APPROVED", approvedAt: at, approvedBy: randomUUID() };
     expect(ReportApprovalResponse.parse(data)).toEqual(data);
     expect(ReportApprovalResponse.safeParse({ ...data, status: "PENDING_REVIEW" }).success).toBe(false);
+  });
+});
+
+describe("보고서 수정·일괄 승인 요청", () => {
+  it("상태는 쉼표로 여러 값을 받는다", () => {
+    expect(ReportListQuery.parse({ status: "APPROVED,DELIVERED" }).status).toEqual(["APPROVED", "DELIVERED"]);
+    expect(ReportListQuery.safeParse({ status: "APPROVED,DONE" }).success).toBe(false);
+  });
+
+  it("수정은 버전과 바꿀 자리가 있어야 하고 그 밖의 칸은 받지 않는다", () => {
+    const change = { path: "summaryLine.text", text: "고친 문장" };
+    expect(ReportEditRequest.safeParse({ version: 1, changes: [change] }).success).toBe(true);
+    expect(ReportEditRequest.safeParse({ version: 1, changes: [] }).success).toBe(false);
+    expect(ReportEditRequest.safeParse({ version: 1, changes: [change], content: {} }).success).toBe(false);
+    expect(ReportEditRequest.safeParse({ version: 1, changes: [{ path: "summaryLine.text", text: "  " }] }).success).toBe(false);
+  });
+
+  it("일괄 승인은 중복 없는 ID 1~100개", () => {
+    const id = randomUUID();
+    expect(ReportBulkApprovalRequest.safeParse({ reportIds: [id] }).success).toBe(true);
+    expect(ReportBulkApprovalRequest.safeParse({ reportIds: [id, id] }).success).toBe(false);
+    expect(ReportBulkApprovalRequest.safeParse({ reportIds: [] }).success).toBe(false);
+  });
+
+  it("반려 사유는 500자까지이고 빈 값은 서버가 422로 거절하므로 형식은 통과한다", () => {
+    expect(ReportRejectionRequest.safeParse({}).success).toBe(true);
+    expect(ReportRejectionRequest.safeParse({ reason: "가".repeat(500) }).success).toBe(true);
+    expect(ReportRejectionRequest.safeParse({ reason: "가".repeat(501) }).success).toBe(false);
   });
 });

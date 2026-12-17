@@ -248,3 +248,27 @@ export function problemsByField(problems: readonly FormProblem[]): Map<string, s
 export function problemLabels(problems: readonly FormProblem[]): string[] {
   return [...new Set(problems.map((p) => fieldLabel(p.field)))];
 }
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+/** `YYYY-MM-DD` → "12월 14일 (월)". 오늘이면 뒤에 " 오늘"을 붙입니다. */
+export function visitDateLabel(date: string, today: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  if (!y || !m || !d) return date;
+  const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${m}월 ${d}일 (${weekday})${date === today ? " 오늘" : ""}`;
+}
+
+/**
+ * 일자 고르기 목록: 오늘부터 `days`일 전까지(F-VLOG-02 `[제안]`, 정의의 `rules.backdateDays`). 최근 날짜가 위입니다.
+ * 지금 값이 목록 밖이면(수정 모드의 오래된 기록) 맨 아래에 그 값도 둡니다.
+ */
+export function visitDateOptions(today: string, days: number, current: unknown): Array<{ value: string; label: string }> {
+  const out: Array<{ value: string; label: string }> = [];
+  for (let i = 0; i <= days; i += 1) {
+    const value = daysBeforeKst(today, i);
+    out.push({ value, label: visitDateLabel(value, today) });
+  }
+  if (typeof current === "string" && !out.some((o) => o.value === current)) out.push({ value: current, label: visitDateLabel(current, today) });
+  return out;
+}

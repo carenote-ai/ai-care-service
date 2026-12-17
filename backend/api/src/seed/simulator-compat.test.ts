@@ -13,7 +13,11 @@ interface SimulatorModules {
   defaults: { SIMULATOR_DEVICE_ID: string; SIMULATOR_TOKEN_ID: string };
   seedDevices: { SEED_DEVICES: ReadonlyArray<{ label: string; deviceId: string; tokenId: string }> };
   token: { signDeviceToken(claims: { deviceId: string; tokenId: string }, secret: string): string };
-  events: { buildFallEvent(context: { now: Date }): unknown };
+  events: {
+    buildFallEvent(context: { now: Date }): unknown;
+    buildHeartbeatEvent(context: { now: Date; isWsConnected: boolean; status: "low-battery" | "high-temp" }): { payload: { batteryPct: number; isCharging: boolean; temperatureC: number } };
+    LYING_STILL_SEC: Record<string, number>;
+  };
 }
 
 const simulatorFile = (name: string) => fileURLToPath(new URL(`../../../../tools/device-simulator/src/${name}.ts`, import.meta.url));
@@ -49,6 +53,23 @@ describe("이벤트 시뮬레이터와 서버가 맞는다 (#92)", () => {
     expect(verify(token.signDeviceToken(claims, SECRET))).toEqual(claims);
     // 다른 키로 만든 토큰은 거부합니다.
     expect(verify(token.signDeviceToken(claims, `${SECRET}-other`))).toBeNull();
+  });
+
+  it("배터리·온도 경고 heartbeat는 서버 경고 기준을 넘고, 누움 시간은 운영 누움 기준과 같다 (#92)", async () => {
+    const { events } = await load();
+    const config = loadConfig({ profile: "operation" });
+    const beat = (status: "low-battery" | "high-temp") => events.buildHeartbeatEvent({ now: new Date(), isWsConnected: false, status }).payload;
+
+    expect(beat("low-battery").batteryPct).toBeLessThan(config.device.low_battery_pct);
+    expect(beat("low-battery").isCharging).toBe(false);
+    expect(beat("high-temp").temperatureC).toBeGreaterThanOrEqual(config.device.high_temp_c);
+    expect(events.LYING_STILL_SEC).toEqual({
+      FLOOR: config.lying.floor_still_min * 60,
+      NON_BEDROOM: config.lying.non_bedroom_still_min * 60,
+      DAYTIME: config.lying.daytime_still_min * 60,
+      SLEEP_BEDROOM: config.lying.sleep_still_min * 60,
+      AFTER_RECOVERY: config.lying.after_recovery_still_min * 60,
+    });
   });
 
   it.each(["operation", "demo"] as const)("낙상 이벤트가 서버 최종 확인(%s 프로필의 설정 파일 값)을 통과한다: 점수·특징값·좌표 정합성·제때 도착", async (profile) => {

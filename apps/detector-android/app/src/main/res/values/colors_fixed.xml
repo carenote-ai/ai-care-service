@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  토큰 원본(packages/ui/tokens/theme.json)에서 만들지 않는 고정 색입니다. 손으로 관리합니다.
+  카메라 위에 겹쳐 그리는 뼈대와 어두운 실행 화면, 알림 아이콘 색이라 디자인 시스템의 색을 따르지 않습니다.
+  디자인 토큰에서 오는 색은 colors.xml(자동 생성)에 있습니다.
+-->
+<resources>
+    <color name="skeleton_line">#FF00E5A0</color>
+    <!-- 낙상을 확정한 뒤 잠시 스켈레톤 선·점을 이 색으로 그림(DT-040) -->
+    <color name="skeleton_line_fall">#FFFF3B30</color>
+    <color name="fall_alert_background">#FFD14343</color>
+    <color name="skeleton_point">#FFFFFFFF</color>
+    <color name="running_background">#FF101418</color>
+    <color name="skeleton_background">#FF000000</color>
+    <color name="running_text">#FFE6EDF3</color>
+    <color name="notification_icon">#FFFFFFFF</color>
+</resources>

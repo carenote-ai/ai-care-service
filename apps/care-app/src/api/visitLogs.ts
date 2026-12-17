@@ -2,9 +2,12 @@
 import {
   VisitLogCancellationResponse,
   VisitLogDetail,
+  VisitLogListItem as VisitLogListItemSchema,
   VisitLogSaveResponse,
   VisitLogSchemaResponse,
   type VisitLogCreateRequest,
+  type VisitLogListItem,
+  type VisitLogListQueryInput,
   type VisitLogUpdateRequest,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
@@ -43,4 +46,30 @@ export async function updateVisitLog(http: Http, visitLogId: string, body: Visit
 /** 취소(`POST /visit-logs/{visitLogId}/cancellation`). 지우지 않고 `CANCELLED`로 남습니다. */
 export async function cancelVisitLog(http: Http, visitLogId: string): Promise<VisitLogCancellationResponse> {
   return parse(VisitLogCancellationResponse, await http.request<unknown>("POST", `${path(visitLogId)}/cancellation`));
+}
+
+export interface VisitLogListPage {
+  items: VisitLogListItem[];
+  nextCursor: string | null;
+}
+
+/** 쿼리 문자열. 값이 없는 거르기는 싣지 않습니다. */
+export function visitLogListSearch(query: VisitLogListQueryInput): string {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.source) params.set("source", query.source);
+  if (query.recipientId) params.set("recipientId", query.recipientId);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.cursor) params.set("cursor", query.cursor);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+/** 목록 한 쪽(`GET /visit-logs`, 커서 방식). 다음 쪽은 응답 `meta.nextCursor`를 `cursor`로 보냅니다. */
+export async function listVisitLogs(http: Http, query: VisitLogListQueryInput = {}): Promise<VisitLogListPage> {
+  const page = await http.requestPage<unknown>("GET", `/visit-logs${visitLogListSearch(query)}`);
+  if (!Array.isArray(page.data)) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return { items: page.data.map((row) => parse(VisitLogListItemSchema, row)), nextCursor: page.meta.nextCursor ?? null };
 }

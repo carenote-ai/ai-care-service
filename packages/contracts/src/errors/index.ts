@@ -1,6 +1,7 @@
 // 오류 코드 목록의 단일 기준. 코드와 HTTP 상태는 상세 기능 명세서 1장 9가 원본입니다.
 // `message`는 화면에 그대로 보여 줄 수 있는 한국어 기본 문장이고, 개인정보를 넣지 않습니다.
 import { z } from "zod";
+import { AppVersion } from "../common.js";
 
 interface ErrorDefinition {
   readonly httpStatus: number;
@@ -16,6 +17,8 @@ export const ERRORS = define({
   DOCUMENT_NO_TEXT: { httpStatus: 400, message: "글자를 읽을 수 없는 PDF입니다. 직접 입력해 주세요." },
   // v0.19 `[제안]` (부록 B 287번). 허용 목록은 환경변수 `LLM_ALLOWED_MODELS`입니다.
   LLM_MODEL_NOT_ALLOWED: { httpStatus: 400, message: "고를 수 없는 LLM 모델입니다. 허용된 모델 중에서 골라 주세요." },
+  // v0.19 `[제안]` (부록 B 327번). 묶음은 `FallSensitivityPreset`(`sit`·`high`·`normal`·`low`)입니다.
+  FALL_SENSITIVITY_NOT_ALLOWED: { httpStatus: 400, message: "고를 수 없는 낙상 감지 민감도입니다. 목록에서 골라 주세요." },
   // 401
   AUTH_TOKEN_EXPIRED: { httpStatus: 401, message: "로그인이 만료되었습니다. 다시 로그인해 주세요." },
   AUTH_TOKEN_INVALID: { httpStatus: 401, message: "로그인 정보가 올바르지 않습니다. 다시 로그인해 주세요." },
@@ -35,6 +38,8 @@ export const ERRORS = define({
   RESOURCE_NOT_FOUND: { httpStatus: 404, message: "요청한 대상을 찾을 수 없습니다." },
   // 409
   INCIDENT_ALREADY_CLOSED: { httpStatus: 409, message: "이미 종료된 사건입니다." },
+  // 결과 분류(F-INC-04, #676)를 끝나지 않은 사건에 보냄. 명세 1장 9의 표에 없는 코드라 PR 본문에 `[제안]`으로 남깁니다.
+  INCIDENT_NOT_CLOSED: { httpStatus: 409, message: "아직 끝나지 않은 사건입니다. 사건이 끝난 뒤 결과를 분류해 주세요." },
   REPORT_STATUS_CONFLICT: { httpStatus: 409, message: "지금 상태에서는 할 수 없는 작업입니다. 보고서 상태를 확인해 주세요." },
   VISIT_LOG_DUPLICATE: { httpStatus: 409, message: "같은 날짜의 안부확인 기록이 이미 있습니다." },
   REGISTRATION_CODE_USED: { httpStatus: 409, message: "이미 사용한 코드입니다." },
@@ -81,6 +86,19 @@ export const ErrorCode = z.enum(errorCodes);
 /** `CLIENT_VERSION_UNSUPPORTED`의 `details.reason`. 보안 차단 버전보다 낮을 때만 싣습니다(회의1202 28번). */
 export const ClientVersionUnsupportedReason = z.enum(["SECURITY_BLOCKED"]);
 export type ClientVersionUnsupportedReason = z.infer<typeof ClientVersionUnsupportedReason>;
+
+/**
+ * 403 `CLIENT_VERSION_UNSUPPORTED`의 `details` (명세 05장 `CM-091`, 이슈 #123). 앱이 업데이트 안내에 씁니다.
+ * - `currentVersion`: 요청 헤더 `X-App-Version`의 값. `requiredVersion`: 지금 필요한 버전(최소 지원 버전, 보안 차단이면 보안 차단 버전).
+ * - `reason`: 보안 차단 버전보다 낮을 때만 `SECURITY_BLOCKED`, 그 밖에는 `null`.
+ * 필드 이름은 명세에 없어 이 파일에서 정한 `[제안]`입니다.
+ */
+export const ClientVersionUnsupportedDetails = z.strictObject({
+  currentVersion: AppVersion,
+  requiredVersion: AppVersion,
+  reason: ClientVersionUnsupportedReason.nullable(),
+});
+export type ClientVersionUnsupportedDetails = z.infer<typeof ClientVersionUnsupportedDetails>;
 
 /** 잠금·횟수 제한 오류의 `details` (부록 B 239번). 다시 시도할 수 있을 때까지 남은 초. */
 export const RetryAfterDetails = z.object({ retryAfterSec: z.number().int().nonnegative() });

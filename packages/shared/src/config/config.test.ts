@@ -5,6 +5,7 @@ import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { applyFallSensitivityPreset, FALL_SENSITIVITY_KEYS } from "./fall-sensitivity.js";
 import { ConfigError, defaultConfigPath, loadAppliedConfig, loadAppliedConfigForStartup, loadConfig, loadConfigForStartup, parseAppliedConfig, parseConfig } from "./load.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -75,11 +76,19 @@ function readSpecRows(): SpecRow[] {
   const section = text.slice(text.indexOf("## 5. 설정값"), text.indexOf("## 6."));
   const rows: SpecRow[] = [];
   for (const line of section.split(/\r?\n/)) {
+    // 본 표의 행만 읽습니다. 목록 안에 들여 쓴 표(예: "낙상 감지 민감도 묶음" 표의 묶음별 값)는 설정 키의 값이 아닙니다.
+    if (!line.startsWith("|")) continue;
     const cells = line.split("|").map((cell) => cell.trim());
     const keyCell = cells[1];
     const valueCell = cells[2];
     if (!keyCell || valueCell === undefined || !keyCell.startsWith("`")) continue;
     const keys = [...keyCell.matchAll(/`([a-z0-9_.*]+)`/g)].map((m) => m[1] as string);
+    // `fall_sensitivity.presets.<묶음>.<구역>.<키>`처럼 자리 표시(`<…>`)로 쓴 행은 키 하나가 아니라 묶음 표를 가리키므로 건너뜁니다.
+    // 그 밖에 키 모양이 아닌 행(오타 등)은 조용히 건너뛰지 않고 실패시킵니다.
+    if (keys.length === 0) {
+      if (keyCell.includes("<")) continue;
+      throw new Error(`명세 01장 5 표에서 설정 키를 읽지 못한 행: ${keyCell}`);
+    }
     if (keys.some((key) => key.startsWith("common."))) continue;
     if (keys.length === 2 && valueCell.includes(" / ")) {
       const values = valueCell.split(" / ").map(parseCell);
@@ -94,11 +103,58 @@ function readSpecRows(): SpecRow[] {
   return rows;
 }
 
-// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록. 지금은 없습니다.
+// ---- 명세 01장 5 "낙상 감지 민감도 묶음" 표 읽기 (#673) ----
+// 본 표의 `fall_sensitivity.presets.<묶음>.<구역>.<키>` 행은 자리 표시라 위 `readSpecRows`가 건너뜁니다.
+// 그 대신 이 표(들여 쓴 표, 머리 칸에 묶음 이름)를 읽어 `fall_sensitivity.presets.<묶음>.<키>` → 값으로 폅니다.
+// 파일의 `fall_sensitivity.presets.*` 키는 이 표와 키·값을 양쪽으로 대조하므로, 본 표 대조에서 빼도 검사가 약해지지 않습니다.
+const PRESET_PREFIX = "fall_sensitivity.presets.";
+
+function presetCell(cell: string): unknown {
+  const text = cell.trim();
+  if (text === "`true`") return true;
+  if (text === "`false`") return false;
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+  throw new Error(`민감도 묶음 표의 값을 읽지 못함: ${text}`);
+}
+
+function readSpecPresetTable(): Map<string, unknown> {
+  const text = readFileSync(specPath, "utf8");
+  const section = text.slice(text.indexOf("**낙상 감지 민감도 묶음"), text.indexOf("## 6."));
+  const lines = section.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith("|"));
+  const header = lines[0]?.split("|").map((cell) => cell.trim()) ?? [];
+  // 머리 칸에서 묶음 이름(`sit` 등)을 읽어 칸 순서를 정합니다.
+  const presetOfColumn = header.map((cell) => /`(sit|high|normal|low)`/.exec(cell)?.[1]);
+  const out = new Map<string, unknown>();
+  for (const line of lines.slice(2)) {
+    const cells = line.split("|").map((cell) => cell.trim());
+    const key = /^`([a-z0-9_.]+)`$/.exec(cells[1] ?? "")?.[1];
+    if (!key) break; // 표가 끝남
+    presetOfColumn.forEach((preset, i) => {
+      if (preset) out.set(`${PRESET_PREFIX}${preset}.${key}`, presetCell(cells[i] ?? ""));
+    });
+  }
+  return out;
+}
+
+// 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록.
 // `audit.*` 두 키는 명세 v0.19(PR #237)로 표에 올라왔습니다. 새 키를 명세보다 먼저 넣을 때만 여기에 적고,
 // 표에 올라오면 지웁니다(아래 "표에 올라오면 뺀다" 테스트가 알려 줍니다).
 // `help.cancel_grace_sec`: 도움 요청 취소 유예 5초(03 F-DET-05 4번, F-ESC-09 표). 명세 01장 5 표에 키가 없어 #170이 더했습니다.
-const SPEC_PENDING_KEYS = new Set<string>(["help.cancel_grace_sec"]);
+// `shadow.*` 네 키(#612): 명세 v0.19는 이 키를 01장 5 표에 넣지 않고 3장 F-DET-02와 부록 C에 적었습니다
+// ("설정 키는 1장 5 표에 넣지 않고 구현 이슈에서 설정 파일과 함께 넣음", README 갱신 기록). 표에 올라오면 지웁니다.
+// `shadow.model_sha256`(#651)도 같은 이유로 3장 F-DET-02·6장 3-9·부록 C에만 있습니다.
+const SPEC_PENDING_KEYS = new Set<string>([
+  "shadow.record_threshold",
+  "shadow.record_min_interval_sec",
+  "shadow.record_max_per_day",
+  "shadow.record_keep_day",
+  "shadow.model_sha256",
+  "help.cancel_grace_sec",
+]);
+
+// 명세 01장 5 표에는 있고 파일에는 아직 없는 키를 잠시 적어 두는 목록(위 목록의 반대 방향).
+// 낙상 감지 민감도 두 키(`fall.require_lying`, `fall_sensitivity.default_preset`)는 #673이 파일에 넣어 지웠습니다.
+const FILE_PENDING_KEYS = new Set<string>([]);
 
 describe("설정 파일과 명세 01장 5 표", () => {
   const rows = readSpecRows();
@@ -112,15 +168,33 @@ describe("설정 파일과 명세 01장 5 표", () => {
   it("표의 모든 키가 파일에 있다", () => {
     const missing = rows
       .filter((row) => !row.key.endsWith(".*"))
-      .filter((row) => !operation.has(row.key))
+      .filter((row) => !operation.has(row.key) && !FILE_PENDING_KEYS.has(row.key))
       .map((row) => row.key);
     expect(missing).toEqual([]);
   });
 
-  it("파일의 모든 키가 표에 있다 (lying.*는 결정1126 3-2 표를 따름, 명세 반영 대기 키 제외)", () => {
+  it("파일 반영 대기 키가 파일에 들어오면 이 목록에서 뺀다", () => {
+    expect([...FILE_PENDING_KEYS].filter((key) => operation.has(key))).toEqual([]);
+  });
+
+  it("파일의 모든 키가 표에 있다 (lying.*는 결정1126 3-2 표를 따름, 민감도 묶음 값은 아래 묶음 표와 대조, 명세 반영 대기 키 제외)", () => {
     const listed = new Set(rows.map((row) => row.key));
-    const extra = [...operation.keys()].filter((key) => !key.startsWith("lying.") && !listed.has(key) && !SPEC_PENDING_KEYS.has(key));
+    const extra = [...operation.keys()].filter((key) => !key.startsWith("lying.") && !key.startsWith(PRESET_PREFIX) && !listed.has(key) && !SPEC_PENDING_KEYS.has(key));
     expect(extra).toEqual([]);
+  });
+
+  it("본 표에 민감도 묶음 자리 표시 행(`fall_sensitivity.presets.<묶음>.<구역>.<키>`)이 있다 (#673)", () => {
+    const text = readFileSync(specPath, "utf8");
+    expect(text).toContain("| `fall_sensitivity.presets.<묶음>.<구역>.<키>` |");
+  });
+
+  it("파일의 민감도 묶음 값이 묶음 표와 키·값 모두 같다 (네 묶음 × 일곱 키, #673)", () => {
+    const table = readSpecPresetTable();
+    expect(table.size).toBe(28);
+    for (const profile of [operation, demo]) {
+      const fromFile = new Map([...profile].filter(([key]) => key.startsWith(PRESET_PREFIX)));
+      expect(Object.fromEntries(fromFile)).toEqual(Object.fromEntries(table));
+    }
   });
 
   it("명세 반영 대기 키가 표에 올라오면 이 목록에서 뺀다", () => {
@@ -228,6 +302,115 @@ describe("119 보류 중 전원에게 닿지 않았을 때의 대기 시간 키 
   });
 });
 
+describe("갱신 토큰 재사용 유예와 최장 세션 키 (#640, F-AUTH-04, 부록 B 335번)", () => {
+  it("설정 파일의 값이 30초·30일이다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      const { auth } = loadConfig({ profile });
+      expect(auth.refresh_reuse_grace_sec).toBe(30);
+      expect(auth.session_max_day).toBe(30);
+    }
+  });
+
+  it("주석에 [제안]과 보안 확인 전이라고 적혀 있다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    for (const name of ["refresh_reuse_grace_sec:", "session_max_day:"]) {
+      const line = text.split(/\r?\n/).find((l) => l.includes(name)) ?? "";
+      expect(line, name).toContain("[제안]");
+      expect(line, name).toContain("보안 확인 전");
+    }
+  });
+
+  it("키가 없거나 0 이하이거나 정수가 아니거나 숫자가 아니면 실패한다", () => {
+    for (const name of ["refresh_reuse_grace_sec", "session_max_day"] as const) {
+      const key = `common.auth.${name}`;
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.auth[name]; }))).toContain(key);
+      for (const value of [0, -1, 1.5, "30", null, true, Number.NaN]) {
+        expect(problemKeys(() => parseWith((raw) => { raw.common.auth[name] = value; })), `${name} ${String(value)}`).toContain(key);
+      }
+    }
+  });
+});
+
+describe("섀도 낙상 기록 전용 메시지 키 (#612, F-DET-02, 부록 C)", () => {
+  const expected = { record_threshold: 0.58, record_min_interval_sec: 300, record_max_per_day: 20, record_keep_day: 30, model_sha256: "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116" };
+
+  it("설정 파일에 출발값 네 개와 인프라가 올린 모델 해시(#634·#805)가 있다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).shadow).toEqual(expected);
+    }
+  });
+
+  it("주석에 [제안]과 보안 확인 전이라고 적혀 있다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    const line = text.split(/\r?\n/).find((l) => l.includes("shadow: #")) ?? "";
+    expect(line).toContain("[제안]");
+    expect(line).toContain("보안 확인 전");
+  });
+
+  it("키가 빠지거나 정수 키가 0·음수·소수·문자이면 실패한다", () => {
+    for (const name of Object.keys(expected)) {
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.shadow[name]; }))).toContain(`common.shadow.${name}`);
+    }
+    for (const name of ["record_min_interval_sec", "record_max_per_day", "record_keep_day"]) {
+      for (const value of [0, -1, 1.5, "30", null, true]) {
+        expect(problemKeys(() => parseWith((raw) => { raw.common.shadow[name] = value; })), `${name}=${String(value)}`).toContain(`common.shadow.${name}`);
+      }
+    }
+  });
+
+  it("기준값은 0보다 크고 1 이하만 받는다(모델 점수 0~1)", () => {
+    for (const value of [0, -0.1, 1.01, "0.58", null]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.shadow.record_threshold = value; })), String(value)).toContain("common.shadow.record_threshold");
+    }
+    for (const value of [0.01, 1]) {
+      expect(parseWith((raw) => { raw.common.shadow.record_threshold = value; }).shadow.record_threshold).toBe(value);
+    }
+  });
+
+  it("모델 해시는 null 또는 16진수 소문자 64자만 받는다 (#651)", () => {
+    const sha = "0123456789abcdef".repeat(4);
+    expect(parseWith((raw) => { raw.common.shadow.model_sha256 = sha; }).shadow.model_sha256).toBe(sha);
+    expect(parseWith((raw) => { raw.common.shadow.model_sha256 = null; }).shadow.model_sha256).toBeNull();
+    for (const value of [sha.toUpperCase(), sha.slice(0, 63), `${sha}0`, sha.slice(0, 12), "", `${sha.slice(0, 63)}g`, 1, true]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.shadow.model_sha256 = value; })), String(value)).toContain("common.shadow.model_sha256");
+    }
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.shadow.model_sha256; }))).toContain("common.shadow.model_sha256");
+  });
+
+  it("구역이 통째로 빠지거나 모르는 키가 있거나 profiles 아래에 두면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.shadow; }))).toContain("common.shadow");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.shadow.record_extra = 1; })).length).toBeGreaterThan(0);
+    expect(problemKeys(() => parseWith((raw) => { raw.profiles.operation.shadow = { record_keep_day: 7 }; })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("사건 직전 10초 좌표의 최장 보관 키 (#639, 7장 6, 부록 B 330번)", () => {
+  it("설정 파일의 값이 90이다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).retention.clip_max_after_close_day).toBe(90);
+    }
+  });
+
+  it("주석에 [제안]과 보안 확인 전이라고 적혀 있다", () => {
+    const text = readFileSync(defaultConfigPath(), "utf8");
+    const line = text.split(/\r?\n/).find((l) => l.includes("clip_max_after_close_day:")) ?? "";
+    expect(line).toContain("[제안]");
+    expect(line).toContain("보안 확인 전");
+  });
+
+  it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.retention.clip_max_after_close_day; }))).toContain("common.retention.clip_max_after_close_day");
+    for (const value of [0, -1, 1.5, "90", null, true]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.retention.clip_max_after_close_day = value; })), String(value)).toContain("common.retention.clip_max_after_close_day");
+    }
+  });
+
+  it("retention.clip_after_report_day보다 짧으면 실패하고, 같으면 받는다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.retention.clip_max_after_close_day = raw.common.retention.clip_after_report_day - 1; })).join(",")).toContain("clip_max_after_close_day");
+    expect(parseWith((raw) => { raw.common.retention.clip_max_after_close_day = raw.common.retention.clip_after_report_day; }).retention.clip_max_after_close_day).toBe(30);
+  });
+});
+
 describe("지운 키와 확정값", () => {
   const keys = new Set(flatten(loadConfig()).keys());
 
@@ -289,8 +472,37 @@ describe("프로필", () => {
     }
   });
 
+  it("묶음이 생겨 공통값은 두 프로필 모두 '보통' 값이고, 설정 받는 주기는 5분 그대로다 (#669 되돌림, #673)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      const c = loadConfig({ profile });
+      expect(c.fall.hip_drop_window_sec).toBe(0.5);
+      expect(c.fall.hip_drop_ratio).toBe(0.3);
+      expect(c.fall.torso_change_window_sec).toBe(1.0);
+      expect(c.fall.torso_change_deg).toBe(50);
+      expect(c.fall.still_after_lying_sec).toBe(30);
+      expect(c.alert.still_confirm_sec).toBe(30);
+      expect(c.fall.require_lying).toBe(true);
+      expect(c.device.config_poll_min).toBe(5);
+      expect(c.lying.torso_angle_deg).toBe(60);
+      // 공통값은 '보통' 묶음과 같아서, 묶음을 덮기 전·후의 감지 값이 같습니다.
+      expect(applyFallSensitivityPreset(c, "normal")).toEqual(c);
+    }
+  });
+
+  it("운영 서버 시연을 위해 파일의 프로필이 demo다 (#662, 실제 서비스 전 operation으로 되돌림)", () => {
+    expect(rawFile().profile).toBe("demo");
+    expect(loadAppliedConfig().profile).toBe("demo");
+  });
+
   it("프로필마다 다른 키를 common에 두면 실패한다", () => {
     expect(problemKeys(() => parseWith((raw) => { raw.common.alert.read_timeout_sec = 60; }))).toContain("common.alert.read_timeout_sec");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.still_confirm_sec = 30; }))).toContain("common.alert.still_confirm_sec");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall.still_after_lying_sec = 30; }))).toContain("common.fall.still_after_lying_sec");
+  });
+
+  it("무동작 시간 키가 한 프로필에서 빠지면 실패한다 (#662)", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.profiles.operation.fall.still_after_lying_sec; }))).toContain("profiles.operation.fall.still_after_lying_sec");
+    expect(problemKeys(() => parseWith((raw) => { delete raw.profiles.demo.alert.still_confirm_sec; }))).toContain("profiles.demo.alert.still_confirm_sec");
   });
 
   it("한 프로필에서 키가 빠지면 실패한다", () => {
@@ -430,5 +642,66 @@ describe("기동 때 검사", () => {
     expect(applied.profile).toBe(rawFile().profile);
     expect(applied.config).toEqual(loadConfigForStartup(logger));
     expect(logs).toHaveLength(1);
+  });
+});
+
+describe("낙상 감지 민감도 묶음 (F-ADM-04, 부록 B 327번, #673)", () => {
+  it("처음 값은 normal이고 sit만 require_lying이 false다", () => {
+    const { fall_sensitivity: fs } = loadConfig();
+    expect(fs.default_preset).toBe("normal");
+    expect(fs.presets.sit.fall.require_lying).toBe(false);
+    for (const preset of ["high", "normal", "low"] as const) expect(fs.presets[preset].fall.require_lying).toBe(true);
+  });
+
+  it("처음 값을 sit(시연 전용)으로 두거나 네 묶음 밖의 이름이면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall_sensitivity.default_preset = "sit"; }))).toEqual(["fall_sensitivity.default_preset"]);
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall_sensitivity.default_preset = "max"; }))).toContain("common.fall_sensitivity.default_preset");
+  });
+
+  it("묶음이 빠지거나 모르는 묶음이 있으면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.fall_sensitivity.presets.low; }))).toContain("common.fall_sensitivity.presets.low");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall_sensitivity.presets.max = raw.common.fall_sensitivity.presets.high; }))).toContain("common.fall_sensitivity.presets.max");
+  });
+
+  it("묶음마다 일곱 키가 모두 있어야 하고, 묶음 밖의 키는 둘 수 없다", () => {
+    for (const [section, keys] of Object.entries(FALL_SENSITIVITY_KEYS)) {
+      for (const key of keys) {
+        expect(problemKeys(() => parseWith((raw) => { delete raw.common.fall_sensitivity.presets.high[section][key]; }))).toContain(`common.fall_sensitivity.presets.high.${section}.${key}`);
+      }
+    }
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall_sensitivity.presets.high.lying = { torso_angle_deg: 50 }; }))).toContain("common.fall_sensitivity.presets.high.lying");
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall_sensitivity.presets.high.fall.score_threshold = 50; }))).toContain("common.fall_sensitivity.presets.high.fall.score_threshold");
+  });
+
+  it("묶음 값의 범위는 덮을 키의 범위와 같다", () => {
+    for (const [section, key, value] of [
+      ["fall", "hip_drop_ratio", 1.5],
+      ["fall", "hip_drop_window_sec", 0],
+      ["fall", "torso_change_deg", 40.5],
+      ["fall", "still_after_lying_sec", -1],
+      ["fall", "require_lying", "false"],
+      ["alert", "still_confirm_sec", 0],
+    ] as const) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.fall_sensitivity.presets.normal[section][key] = value; })), `${section}.${key}`).toContain(`common.fall_sensitivity.presets.normal.${section}.${key}`);
+    }
+    expect(problemKeys(() => parseWith((raw) => { raw.common.fall.require_lying = "true"; }))).toContain("common.fall.require_lying");
+  });
+
+  it("묶음을 덮으면 일곱 키만 바뀌고 나머지(lying.torso_angle_deg 등)는 그대로다", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      const base = loadConfig({ profile });
+      for (const preset of ["sit", "high", "normal", "low"] as const) {
+        const merged = applyFallSensitivityPreset(base, preset);
+        const values = base.fall_sensitivity.presets[preset];
+        expect(merged.fall).toEqual({ ...base.fall, ...values.fall });
+        expect(merged.alert).toEqual({ ...base.alert, still_confirm_sec: values.alert.still_confirm_sec });
+        expect(merged.lying).toBe(base.lying);
+        for (const section of Object.keys(base) as (keyof typeof base)[]) {
+          if (section !== "fall" && section !== "alert") expect(merged[section], section).toBe(base[section]);
+        }
+      }
+      // 입력은 바꾸지 않습니다.
+      expect(base).toEqual(loadConfig({ profile }));
+    }
   });
 });

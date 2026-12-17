@@ -1,0 +1,31 @@
+{
+  "$id": "ai-care/contracts/agency-update-request.schema.json",
+  "title": "agency-update-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sido": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 30
+    },
+    "sigungu": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 30
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "reportEmail": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 30
+    }
+  }
+}

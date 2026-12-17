@@ -30,6 +30,8 @@ describe.skipIf(!TEST_DB_URL)("정기 작업 실행 기록 job_runs (#153)", () 
   /** 같은 임시 DB에 별도 연결로 붙는 다른 워커 */
   function anotherWorkerDb(): TestDb {
     const pool = new pg.Pool({ connectionString: tmp.pool.options.connectionString });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     extraPools.push(pool);
     return testDb(pool);
   }

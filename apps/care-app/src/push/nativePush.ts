@@ -14,12 +14,21 @@ export interface NativePushEvents {
   ): Promise<{ remove(): Promise<void> }>;
 }
 
-/** 알림 데이터에서 알림 ID·사건 ID를 읽습니다. UUID가 아니면 null입니다. */
+/** 알림 데이터에서 갈 곳을 정하는 ID를 읽습니다. UUID가 아니면 null입니다. */
 function readTap(data: unknown): NotificationTap | null {
-  const value = data as { notificationId?: unknown; incidentId?: unknown } | null | undefined;
+  const value = data as { notificationId?: unknown; incidentId?: unknown; type?: unknown; visitLogId?: unknown } | null | undefined;
   const notificationId = Uuid.safeParse(value?.notificationId);
+  if (!notificationId.success) return null;
+  if (value?.type === "DOCUMENT_EXTRACTED") {
+    const visitLogId = Uuid.safeParse(value.visitLogId);
+    if (!visitLogId.success && value.visitLogId !== undefined) return null;
+    return { notificationId: notificationId.data, type: "DOCUMENT_EXTRACTED", visitLogId: visitLogId.success ? visitLogId.data : null };
+  }
   const incidentId = Uuid.safeParse(value?.incidentId);
-  return notificationId.success && incidentId.success ? { notificationId: notificationId.data, incidentId: incidentId.data } : null;
+  if (!incidentId.success) return null;
+  // 형식이 맞지 않는 대상자 번호는 버리고 사건 화면으로는 보냅니다.
+  const recipientId = Uuid.safeParse((value as { recipientId?: unknown }).recipientId);
+  return { notificationId: notificationId.data, incidentId: incidentId.data, ...(recipientId.success ? { recipientId: recipientId.data } : {}) };
 }
 
 /** 비동기로 등록되는 듣기를, 등록이 끝나기 전에 풀어도 새지 않게 감쌉니다. */
@@ -40,6 +49,27 @@ function listen(register: () => Promise<{ remove(): Promise<void> }>): () => voi
 }
 
 export function createNativePushSource(loadPlugin: () => Promise<NativePushEvents>): PushSource {
+  // 앱이 꺼진 동안 쌓인 누름은 플러그인이 처음 걸린 듣기에 한 번만 줍니다. 화면이 듣기를 풀었다 다시 걸면 그 누름을 잃으므로
+  // 플러그인 듣기는 한 번만 걸어 두고, 받을 곳이 없는 동안의 누름은 마지막 하나를 들고 있습니다(#124).
+  let tapListener: ((tap: NotificationTap) => void) | null = null;
+  let heldTap: NotificationTap | null = null;
+  let tapRegistered = false;
+  const registerTap = () => {
+    if (tapRegistered) return;
+    tapRegistered = true;
+    void loadPlugin()
+      .then((plugin) =>
+        plugin.addListener("pushNotificationActionPerformed", (action) => {
+          const tap = readTap(action.notification?.data);
+          if (!tap) return;
+          if (tapListener) tapListener(tap);
+          else heldTap = tap;
+        }),
+      )
+      .catch(() => {
+        tapRegistered = false;
+      });
+  };
   return {
     subscribe(listener) {
       return listen(async () => {
@@ -51,13 +81,16 @@ export function createNativePushSource(loadPlugin: () => Promise<NativePushEvent
       });
     },
     onNotificationTap(listener: (tap: NotificationTap) => void) {
-      return listen(async () => {
-        const plugin = await loadPlugin();
-        return plugin.addListener("pushNotificationActionPerformed", (action) => {
-          const tap = readTap(action.notification?.data);
-          if (tap) listener(tap);
-        });
-      });
+      tapListener = listener;
+      registerTap();
+      if (heldTap) {
+        const tap = heldTap;
+        heldTap = null;
+        listener(tap);
+      }
+      return () => {
+        if (tapListener === listener) tapListener = null;
+      };
     },
   };
 }

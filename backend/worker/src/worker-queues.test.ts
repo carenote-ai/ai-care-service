@@ -84,13 +84,18 @@ describe("main.ts가 종류에 따라 켠다", () => {
     expect(mainSource).toMatch(/\.\.\.\(plan\.emergency\s*\?\s*\{ onPublishExhausted: createTimerScheduleFailureHook/);
   });
 
-  it("긴급 큐 소비자·기기 끊김 점검·FCM·119는 plan.emergency일 때만 켜는 함수 안에 있다", () => {
+  it("긴급 큐 소비자·기기 끊김 점검·119는 plan.emergency일 때만 켜는 함수 안에 있다", () => {
     expect(mainSource).toContain("const emergencyPart = plan.emergency ? await startEmergencyPart() : null;");
     const body = mainSource.slice(mainSource.indexOf("async function startEmergencyPart("));
-    for (const part of ["startQueueConsumer(", "startOfflineDetector(", "createVerifiedGoogleFcmClient(", "createEmergencyCallFromEnv(", "createRecheckRequester("]) {
+    for (const part of ["startQueueConsumer(", "startOfflineDetector(", "createEmergencyCallFromEnv(", "createRecheckRequester("]) {
       expect(body).toContain(part);
       expect(mainSource.indexOf(part)).toBeGreaterThan(mainSource.indexOf("async function startEmergencyPart("));
     }
+  });
+
+  it("발송기(FCM)는 긴급 큐나 보고서 큐를 다루면 만든다(일반 채널 `PUSH_SEND`, #98)", () => {
+    expect(mainSource).toContain('const push = plan.emergency || plan.report !== "off" ? await createPushParts() : null;');
+    expect(mainSource).toContain("createVerifiedGoogleFcmClient(");
   });
 
   it("보고서 소비자는 plan.report가 off가 아닐 때만 켜고, report(required)에서 켜지 못하면 워커를 켜지 않는다", () => {

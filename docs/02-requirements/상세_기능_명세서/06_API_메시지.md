@@ -30,7 +30,7 @@
 
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
-| POST | `/users` | 없음 | F-AUTH-01, 03 | 담당자 가입 신청, 보호자 가입(초대 코드) |
+| POST | `/users` | 없음 | F-AUTH-01, 03 | 담당자 가입 신청, 보호자 가입(초대 코드). 본문의 `role`로 나눔. `GUARDIAN`은 `inviteCode`와 `relationship`이 필수이고 응답 `status`는 `ACTIVE` (v0.19 `[제안]`, 부록 B 342번) |
 | GET | `/users` | AD | F-AUTH-02 | 사용자 목록 (`status`, `role` 필터) |
 | POST | `/users/{userId}/approval` | AD | F-AUTH-02 | 승인(역할 확정)·반려 |
 | PATCH | `/users/{userId}` | AD | F-AUTH-09 | 정지·해제, 임시 비밀번호 초기화 |
@@ -42,7 +42,7 @@
 | PUT | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 기간 설정 (`startsAt`, `endsAt`, 한국 시간). 진행 중이거나 예정인 부재는 1건 (`P2`) |
 | DELETE | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 해제 (`P2`) |
 | POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감. 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받아 어느 쪽 로그인인지 가림 (v0.15 `[제안]`, 부록 B 172번). 관리자 응답에 `challengeId`와 함께 `expiresAt` (v0.15 `[제안]`, 부록 B 222번). 본문 `tokenDelivery`(`BODY`·`COOKIE`, 기본 `BODY`. `ADMIN_WEB`은 `COOKIE`만)로 갱신 토큰을 본문 또는 `HttpOnly` 쿠키로 줌 (v0.16 `[제안]`, 부록 B 236번, 보안 파트 검토). 토큰을 주는 응답은 `accessToken`, `accessTokenExpiresAt`, `refreshToken`(`COOKIE`면 `null`), `refreshTokenExpiresAt`, `accountStatus`, `mustChangePassword` (v0.19 `[제안]`, 부록 B 268번) |
-| POST | `/auth/tokens` | 없음 (갱신 토큰) | F-AUTH-04 | 접근 토큰 갱신. 갱신 토큰 값은 그대로 두고 유효기간만 다시 잡음. 응답 `accessToken`, `accessTokenExpiresAt`, `refreshTokenExpiresAt`. 쿠키로 부르면 `X-Requested-With: carenote-web`과 `Origin` 허용 목록을 검사 (v0.16 `[제안]`, 부록 B 236·237번, 보안 파트 검토) |
+| POST | `/auth/tokens` | 없음 (갱신 토큰) | F-AUTH-04 | 접근 토큰 갱신. 갱신할 때마다 갱신 토큰을 새 값으로 바꿈(12/15 `[제안]`, 부록 B 335번, 보안 확인 전). 응답 `accessToken`, `accessTokenExpiresAt`, `refreshToken`, `refreshTokenExpiresAt`. `refreshToken`은 본문으로 부른 갱신에서 새 값이 생겼을 때만 있고, 쿠키로 부르면 `null`이며 새 값은 쿠키로 감. 쿠키로 부르면 `X-Requested-With: carenote-web`과 `Origin` 허용 목록을 검사 (v0.16 `[제안]`, 부록 B 236·237번, 보안 파트 검토) |
 | DELETE | `/auth/sessions/current` | 로그인 | F-AUTH-04 | 로그아웃. 본문에 `pushTokenId`(선택)를 받고, 있으면 그 푸시 토큰도 폐기 (v0.15 `[제안]`, 부록 B 173번) |
 | POST | `/auth/sessions/challenges/{challengeId}` | 없음 | F-AUTH-10, 12 | 관리자 로그인 인증번호 확인. 메일이 오지 않으면 인증번호 대신 백업 코드(`backupCode`)를 받음(`P1`). 맞으면 토큰 발급. 확인 실패 응답에 `remainingAttempts`·`expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
 | POST | `/auth/sessions/challenges/{challengeId}/resend` | 없음 | F-AUTH-10 | 인증번호 다시 받기 (60초에 한 번). 응답에 `remainingAttempts`·`expiresAt` (v0.15 `[제안]`, 부록 B 222번) |
@@ -67,25 +67,26 @@
 | PATCH | `/recipients/{recipientId}` | AD | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
 | GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약. 쿼리 `date`(`YYYY-MM-DD`, 한국 시간. 없으면 오늘) (v0.15 `[제안]`, 부록 B 229번) |
 | GET, PUT | `/recipients/{recipientId}/assignments` | AD (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체 |
-| GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자 |
-| POST | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 보호자 초대 코드 발급 |
-| GET | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 초대 코드 목록 |
-| DELETE | `/guardian-invites/{inviteId}` | AD | F-RCP-04 | 초대 코드 취소 |
+| GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자(커서). `id`(연결), `userId`, `name`, `relationship`, `linkedAt` (v0.19 `[제안]`, 부록 B 342번) |
+| POST | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 보호자 초대 코드 발급. 응답 `inviteId`, `code`(이 응답에만), `expiresAt` (v0.19 `[제안]`, 부록 B 342번) |
+| GET | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 초대 코드 목록(커서). `id`, `status`(`PENDING`·`USED`·`CANCELLED`·`EXPIRED`), `createdAt`, `expiresAt`, `usedAt`, `cancelledAt`. 코드 원문은 없음 (v0.19 `[제안]`, 부록 B 342번) |
+| DELETE | `/guardian-invites/{inviteId}` | AD | F-RCP-04 | 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED` (v0.19 `[제안]`, 부록 B 342번) |
 | POST | `/guardians` | GD | F-AUTH-03 | 이미 가입한 보호자가 초대 코드로 대상자 추가 연결 |
-| DELETE | `/guardians/{guardianId}` | AD | F-RCP-04 | 보호자 연결 해제 |
+| DELETE | `/guardians/{guardianId}` | AD | F-RCP-04 | 보호자 연결 해제. 204 |
 
 ### 2-3. 기기
 
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
-| POST | `/recipients/{recipientId}/device-registration-codes` | AD | F-DEV-01 | 등록 코드(QR) 발급 |
-| GET | `/device-registration-codes/{codeId}` | AD | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기 |
+| POST | `/recipients/{recipientId}/device-registration-codes` | AD, CW(배정) | F-DEV-01 | 등록 코드(QR) 발급. CW는 자신이 배정된 대상자만, 아니면 403 `RECIPIENT_NOT_ASSIGNED` (바뀜(12/15 사용자 결정, 부록 B 334번): 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 334번).) |
+| GET | `/device-registration-codes/{codeId}` | AD, CW(배정) | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기. CW는 자신이 배정된 대상자의 코드만 (v0.19 `[제안]`, 부록 B 334번. 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 334번).) |
 | GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
 | GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
 | POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번). 요청·응답 이름과 오류는 이 표 아래 "`POST /devices` 요청·응답"을 봄(v0.19 `[제안]`, 부록 B 301~303번) |
 | PATCH | `/devices/{deviceId}` | AD | F-DEV-01, F-DET-08 | 위치 라벨 수정, 데모 모드 허용 |
 | POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
+| GET | `/devices/{deviceId}/shadow-model` | 기기 | F-DET-02, F-DEV-06 | 섀도 낙상 모델을 받을 presigned URL(유효 5분)과 SHA-256. 3-9 끝의 "섀도 모델 받기"를 봄 (v0.19, 부록 B 323번) |
 | GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번) |
 | PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
 | POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~04, F-DET-06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약. 도움 요청은 대상자 폰의 `POST /help-requests`로 옮김 |
@@ -134,7 +135,7 @@
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
 | GET | `/visit-log-schema` | 담당자 | F-VLOG-01 | 현재 입력 항목 정의 |
-| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록. 항목 종류 `RECORD`·`DOCUMENT` (v0.15 `[제안]`, 부록 B 212번) |
+| GET | `/visit-logs` | 담당자, AD | F-VLOG-08 | 안부확인 목록. 항목 종류 `RECORD`·`DOCUMENT` (v0.15 `[제안]`, 부록 B 212번). 쿼리 `status`·`source`·`recipientId`·`from`·`to`(방문일), 취소됨은 `status`로만 `[제안]`. 확인 전이 위, 그 안에서 방문일 최신순. 담당자는 지금 배정된 대상자의 기록만(배정이 풀리면 자신이 쓴 기록도 빠짐) `[제안]`, 04 F-VLOG-08의 "자신이 입력한 기록과 배정된 대상자의 기록"과 다름. 관리자 응답은 메모·체온·혈압 칸이 없음(`VisitLogAdminDetail`). 복약·정서(위기 언급 포함)·식사·음성 이상 등은 남음. 건강 상세 범위는 보안 확인 전 |
 | POST | `/visit-logs` | CW | F-VLOG-02, 05 | 안부확인 저장 |
 | GET | `/visit-logs/{visitLogId}` | 담당자, AD | F-VLOG-04, 08 | 기록 상세 (추출 결과 포함). 응답에 `myPermissions.canEdit`(작성자 본인이고 그 날짜 일일 리포트가 승인되기 전이면 참) (v0.15 `[제안]`, 부록 B 224번) |
 | PATCH | `/visit-logs/{visitLogId}` | CW (작성자) | F-VLOG-02, 04 | 기록 수정 |
@@ -163,7 +164,9 @@
 |---|---|---|---|---|
 | GET | `/admin/overview` | AD | F-ADM-01 | 시스템 현황 숫자 |
 | GET | `/audit-logs` | AD | F-ADM-03 | 감사 로그 |
-| GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값 |
+| GET | `/settings/detection` | AD | F-ADM-04 | 현재 설정값. 감지 값은 고른 낙상 감지 민감도 묶음을 반영한 값 (3-9). v0.19 `[제안]` (부록 B 327번) |
+| GET | `/settings/fall-sensitivity` | AD | F-ADM-04 | 낙상 감지 민감도의 지금 묶음과 묶음별 값 (3-12). v0.19 `[제안]` |
+| PUT | `/settings/fall-sensitivity` | AD | F-ADM-04 | 민감도 묶음 바꾸기. 요청 `preset`. 400 `FALL_SENSITIVITY_NOT_ALLOWED` (3-12). v0.19 `[제안]` |
 | GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
 | PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
@@ -192,7 +195,7 @@
   "type": "FALL_DETECTED",
   "occurredAt": "2026-12-08T14:32:10+09:00",
   "sentAt": "2026-12-08T14:32:42+09:00",
-  "configVersion": "2026-12-01.1",
+  "configVersion": "3f9a1c0b7e42",
   "payload": {
     "confirmedAt": "2026-12-08T14:32:41+09:00",
     "score": 82,
@@ -219,7 +222,7 @@
 { "data": { "incidentId": "b0a7…", "merged": false, "incidentMode": true }, "meta": { "serverTime": "2026-12-08T14:32:43+09:00" } }
 ```
 
-- `lm`은 MediaPipe Pose의 33개 관절을 정해진 순서로 담습니다. 각 관절은 `[x, y, 신뢰도]`이고 좌표 범위는 0~1입니다. 순서와 형식은 `packages/contracts/messages/skeleton.ts`에 한 번만 정의합니다. `[확정]` (규약 8)
+- `lm`은 MediaPipe Pose의 33개 관절을 정해진 순서로 담습니다. 각 관절은 `[x, y, 신뢰도]`이고 좌표 범위는 0~1입니다. 클립(`clip`)은 형식 버전 2부터 관절이 `[x, y, z, 신뢰도]`입니다. z는 MediaPipe 값 그대로이고 0~1 범위가 아니며 음수일 수 있습니다(x·y·신뢰도는 0~1). 클립의 `schemaVersion`이 없거나 1이면 `[x, y, 신뢰도]`로 읽고 서버는 계속 받습니다. 실시간 좌표(5장 `SKELETON_FRAME`)는 `[x, y, 신뢰도]` 그대로이고 z를 싣지 않습니다. v0.19 (부록 B 348번) 순서와 형식은 `packages/contracts/messages/skeleton.ts`에 한 번만 정의합니다. `[확정]` (규약 8)
 - `t`는 `startAt`에서 지난 시간(밀리초)입니다.
 - `shadowModel`은 감지 앱의 섀도 낙상 모델 결과이고 선택 필드입니다. `version`(문자열 또는 `null`)과 `score`(0~1 또는 `null`)를 담습니다. 모델을 못 돌렸으면 `{ "version": "3f9c0a1b7d2e", "score": null }`, 앱에 모델이 없으면 둘 다 `null`입니다. 기록용이고 경보·의심 점수(`score`)·119·서버 재계산에 쓰지 않습니다(F-DET-02). 형식이 어긋나면 서버는 이 필드만 버립니다. `[제안]` (부록 B 319번)
 - 같은 `eventId`를 다시 보내면 `200`과 처음 응답을 그대로 줍니다.
@@ -246,7 +249,7 @@
   "type": "SHADOW_FALL_RECORD",
   "occurredAt": "2026-12-14T03:12:08+09:00",
   "sentAt": "2026-12-14T03:12:09+09:00",
-  "configVersion": "2026-12-01.1",
+  "configVersion": "3f9a1c0b7e42",
   "payload": {
     "exceededAt": "2026-12-14T03:12:08+09:00",
     "shadowModel": { "version": "3f9c0a1b7d2e", "score": 0.71 }
@@ -450,18 +453,48 @@
 ```json
 {
   "data": {
-    "configVersion": "2026-12-01.1",
+    "configVersion": "3f9a1c0b7e42",
     "profile": "operation",
     "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
     "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
-    "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": 70, "stillConfirmSec": 30 }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5, "sleepStillMin": 120, "afterRecoveryStillMin": 5 } }
+    "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": 70, "stillConfirmSec": 30, "requireLying": true }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5, "sleepStillMin": 120, "afterRecoveryStillMin": 5 } }
   },
   "meta": { "serverTime": "2026-12-08T09:00:00+09:00" }
 }
 ```
 
 - 응답에 대상자 이름·주소를 넣지 않습니다.
+- **낙상 감지 민감도 (v0.19 추가, 부록 B 327번) `[제안]`:** `detection`은 파일 값(`common` + `profile`)에서 낙상 판정 여섯 키(`fall.hip_drop_window_sec`, `fall.hip_drop_ratio`, `fall.torso_change_window_sec`, `fall.torso_change_deg`, `fall.still_after_lying_sec`, `alert.still_confirm_sec`)와 `fall.require_lying`을 관리자가 고른 묶음(2장 F-ADM-04)의 값으로 바꾼 값입니다. 프로필과 상관없이 묶음이 이깁니다. 서버는 응답을 만들 때마다 저장된 묶음을 읽습니다.
+  - `detection.fall.requireLying`(불리언)을 더합니다. `false`이면 누움 조건 없이 무동작 확인으로 갑니다(3장 F-DET-02). 감지 앱은 이 칸이 없는 응답(이 칸을 주기 전의 서버)을 `true`로 읽습니다.
+- **낙상 클립 뒤 길이 (v0.19 추가, 부록 B 344번) `[제안]`:** `detection.fall.clipAfterSec`(0 이상 정수, `fall.clip_after_sec`)을 더합니다. 감지 앱은 이 칸이 없는 응답을 0(직전만 담던 동작)으로 읽습니다. 서버는 보관된 옛 설정 버전에 이 키가 없으면 0으로 읽어 옛 감지 앱의 직전 10초 클립을 검사합니다.
+  - `configVersion`은 이 합친 감지 값으로 만든 해시(SHA-256 앞 12자, 16진수 소문자)입니다(#626 규칙 그대로). 묶음을 바꾸면 버전이 바뀌고, 서버는 그 버전을 `detection_config_versions`에 남깁니다. 낙상 이벤트의 재계산은 보관한 어느 버전이든 찾습니다(3장 F-DET-03 4번).
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
+- **섀도 모델 칸 (v0.19, 부록 B 323번):** `detection.shadow.modelSha256`은 감지 앱이 써야 할 섀도 낙상 모델 파일의 SHA-256(16진수 소문자 64자)입니다. `config/detection.yaml`의 `shadow.model_sha256`을 다른 감지 값과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것이고, 모델이 없으면 `null`입니다. 서버는 이 칸을 늘 싣고(값이 없으면 `null`) 감지 앱은 칸이 없는 응답(이 칸을 주기 전의 서버)을 `null`로 읽습니다. 이 값이 바뀌면 감지 앱이 아래 API로 모델을 받습니다(3장 F-DET-02 "모델 파일").
+
+**섀도 모델 받기 `GET /devices/{deviceId}/shadow-model`** (v0.19, 이슈 #651, 12/14 인프라 결정 #634, 부록 B 323번)
+
+```json
+{
+  "data": {
+    "url": "https://<비공개 버킷 presigned URL, 유효 5분>",
+    "sha256": "<지금 설정의 shadow.model_sha256, 64자>"
+  },
+  "meta": { "serverTime": "2026-12-14T09:00:00+09:00" }
+}
+```
+
+- 인증은 감지 설정 API와 같습니다. 기기 토큰의 서명, 경로의 기기 ID, `devices.token_id`를 확인하고, 폐기된 기기는 거부합니다.
+- 서버는 **지금 설정**의 `shadow.model_sha256`으로 비공개 객체 `models/fall-shadow/<sha256>.onnx`의 presigned GET URL(유효 5분)을 만들어 `url`에 싣고, 그 해시를 `sha256`에 싣습니다. 감지 앱은 응답의 `sha256`이 받은 설정의 `modelSha256`과 같을 때만 내려받고, 받은 파일의 해시도 그 값과 같을 때만 바꿉니다. 버킷 이름은 인프라가 #634에서 알려 줄 환경변수에서 읽습니다.
+- 응답 헤더는 `cache-control: no-store`입니다. presigned URL, 버킷 이름, 계정 ID는 로그·이슈·PR에 쓰지 않습니다.
+- 오류:
+
+  | 상태 | 코드 | 언제 |
+  |---|---|---|
+  | 401 | `AUTH_TOKEN_INVALID` | 토큰이 없거나 서명이 틀림, 다른 기기의 토큰, `token_id`가 다름(감지 설정 API와 같음) |
+  | 401 | `DEVICE_TOKEN_REVOKED` | 폐기된 기기 |
+  | 404 | `RESOURCE_NOT_FOUND` `[제안]` | 지금 설정의 `shadow.model_sha256`이 `null`(내려줄 모델이 없음) |
+
+- 서버는 URL을 만들 때 객체가 있는지 보지 않습니다. 객체가 없거나 URL이 만료되면 감지 앱의 내려받기가 실패하고, 감지 앱은 가진 모델을 계속 씁니다(가진 모델이 없으면 점수 `null`). 받기 실패는 규칙 판정과 경보에 영향을 주지 않습니다(3장 F-DET-02).
 
 ### 3-10. LLM 모델 별칭 `GET /settings/llm-models` (v0.19)
 
@@ -522,6 +555,35 @@
 - 응답에 기기 토큰, 토큰 ID, 서명 비밀값, 만든 특징값·좌표를 넣지 않습니다.
 - 같은 요청을 두 번 보내면 두 번째는 첫 사건이 끝나지 않았으므로(또는 위의 병합으로) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`입니다. 따로 중복 방지 키를 두지 않습니다.
 - 관리자에게 주는 사건 목록(`GET /incidents`)의 한 줄과 사건 상세에 `mockFall`(`{ "scenario": "LYING", "requestedBy": "<관리자 users.id>" }`, 모의 사건이 아니면 `null`)을 더합니다. `AD-060`의 "모의 낙상" 배지에 씁니다. 담당자·보호자 응답에는 넣지 않고, 기존 `isTest`로 "테스트" 배지만 보입니다.
+
+### 3-12. 낙상 감지 민감도 `GET /settings/fall-sensitivity` (v0.19)
+
+```json
+{
+  "data": {
+    "preset": "high",
+    "defaultPreset": "normal",
+    "isDefault": false,
+    "presets": {
+      "sit": { "fall": { "hipDropWindowSec": 1.0, "hipDropRatio": 0.2, "torsoChangeWindowSec": 1.5, "torsoChangeDeg": 40, "stillAfterLyingSec": 5, "requireLying": false }, "alert": { "stillConfirmSec": 5 } },
+      "high": { "fall": { "hipDropWindowSec": 1.0, "hipDropRatio": 0.2, "torsoChangeWindowSec": 1.5, "torsoChangeDeg": 40, "stillAfterLyingSec": 5, "requireLying": true }, "alert": { "stillConfirmSec": 5 } },
+      "normal": { "fall": { "hipDropWindowSec": 0.5, "hipDropRatio": 0.3, "torsoChangeWindowSec": 1.0, "torsoChangeDeg": 50, "stillAfterLyingSec": 30, "requireLying": true }, "alert": { "stillConfirmSec": 30 } },
+      "low": { "fall": { "hipDropWindowSec": 0.4, "hipDropRatio": 0.35, "torsoChangeWindowSec": 1.0, "torsoChangeDeg": 60, "stillAfterLyingSec": 60, "requireLying": true }, "alert": { "stillConfirmSec": 60 } }
+    },
+    "updatedBy": "<관리자 users.id>",
+    "updatedAt": "2026-12-15T10:00:00+09:00"
+  },
+  "meta": { "traceId": "…" }
+}
+```
+
+- `preset`은 지금 쓰는 묶음(`sit`·`high`·`normal`·`low`), `defaultPreset`은 처음 값(`fall_sensitivity.default_preset`), `isDefault`는 `preset`이 `defaultPreset`과 같은지입니다. 저장된 줄이 없으면 `preset`은 처음 값이고 `updatedBy`·`updatedAt`은 `null`입니다.
+- `presets`는 `config/detection.yaml`의 `fall_sensitivity.presets`를 감지 설정(3-9)과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것입니다. 화면 글자("시연(앉아도 감지)" 등)와 설명은 응답에 싣지 않고 화면이 정합니다(5장 9 `AD-080`).
+- `updatedBy`는 바꾼 관리자의 사용자 ID만 싣고 이름은 싣지 않습니다.
+- `PUT /settings/fall-sensitivity`는 요청 `{ "preset": "sit" }`(`"sit"` | `"high"` | `"normal"` | `"low"`), 응답은 조회와 같습니다. 네 묶음이 아닌 문자열이면 400 `FALL_SENSITIVITY_NOT_ALLOWED`, `preset`이 없거나 문자열이 아니면 400 `VALIDATION_FAILED`, 관리자가 아니면 403 `AUTH_ROLE_FORBIDDEN`입니다.
+- 저장은 한 트랜잭션입니다: `fall_sensitivity_settings`의 줄을 쓰고, 새 묶음을 반영한 감지 값과 설정 버전을 `detection_config_versions`에 넣고(이미 있으면 그대로), 감사 로그 `ADMIN_FALL_SENSITIVITY_CHANGED`(`detail`: `previousPreset`, `newPreset`)를 남깁니다. 감지 기기는 다음 설정 받기(`device.config_poll_min`) 뒤부터 새 값을 씁니다.
+- `GET`은 `ADMIN_SETTINGS_VIEWED`를 남깁니다(2장 F-OPS-05).
+- API 경로, 요청·응답 칸, 오류 코드, 테이블, 감사 로그 이름은 모두 `[제안]`입니다. v0.19 (부록 B 327번)
 
 ## 4. SQS 메시지
 

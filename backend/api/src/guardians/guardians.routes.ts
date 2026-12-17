@@ -1,0 +1,108 @@
+import { CursorQuery, Uuid } from "@ai-care/contracts";
+import { ok, okList } from "@ai-care/shared";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { createGuardiansService, type GuardiansDeps } from "./guardians.service.js";
+
+// 보호자 초대 코드와 연결 API (명세 06장 2-2, 이슈 #119). 모두 관리자 전용입니다.
+// 보호자 가입은 `POST /users`(`users/signup.routes.ts`)입니다. 로그인한 보호자의 추가 연결 `POST /guardians`(`GD-040`, `P1`)는 아직 없습니다.
+
+export type GuardianRoutesDeps = GuardiansDeps & { jwtSecret: string };
+
+const ADMIN_ONLY = ["ADMIN"] as const;
+const recipientParams = z.object({ recipientId: Uuid });
+
+export function guardianRoutes(deps: GuardianRoutesDeps) {
+  const service = createGuardiansService(deps);
+  const preHandler = createAccessGuard(deps)({ roles: ADMIN_ONLY });
+
+  return async function register(instance: FastifyInstance): Promise<void> {
+    const app = instance.withTypeProvider<ZodTypeProvider>();
+
+    app.post(
+      "/recipients/:recipientId/guardian-invites",
+      {
+        schema: {
+          tags: ["guardians"],
+          summary: "보호자 초대 코드 발급(관리자). 1회용, auth.guardian_invite_ttl_hour 뒤 만료. 코드 원문은 이 응답에만 있음",
+          params: recipientParams,
+        },
+        preHandler,
+      },
+      async (request, reply) => {
+        const created = await service.issueInvite(requireAuthUser(request), request.params.recipientId, request.traceId);
+        // 코드 원문이 든 응답은 어디에도 저장하지 않게 합니다.
+        reply.header("cache-control", "no-store");
+        return reply.status(201).send(ok(request.traceId, created));
+      },
+    );
+
+    app.get(
+      "/recipients/:recipientId/guardian-invites",
+      {
+        schema: {
+          tags: ["guardians"],
+          summary: "보호자 초대 코드 목록(커서, 관리자). 대기·사용됨·취소됨·만료. 코드 원문은 없음",
+          params: recipientParams,
+          querystring: CursorQuery,
+        },
+        preHandler,
+      },
+      async (request) => {
+        const { items, nextCursor } = await service.listInvites(requireAuthUser(request), request.params.recipientId, request.query);
+        return okList(request.traceId, items, nextCursor);
+      },
+    );
+
+    app.delete(
+      "/guardian-invites/:inviteId",
+      {
+        schema: {
+          tags: ["guardians"],
+          summary: "보호자 초대 코드 취소(관리자). 이미 쓴 코드는 409 REGISTRATION_CODE_USED, 이미 취소한 코드는 204",
+          params: z.object({ inviteId: Uuid }),
+        },
+        preHandler,
+      },
+      async (request, reply) => {
+        await service.cancelInvite(requireAuthUser(request), request.params.inviteId, request.traceId);
+        return reply.status(204).send();
+      },
+    );
+
+    app.get(
+      "/recipients/:recipientId/guardians",
+      {
+        schema: {
+          tags: ["guardians"],
+          summary: "연결 중인 보호자 목록(커서, 관리자). 전화번호는 없음",
+          params: recipientParams,
+          querystring: CursorQuery,
+        },
+        preHandler,
+      },
+      async (request) => {
+        const { items, nextCursor } = await service.listGuardians(requireAuthUser(request), request.params.recipientId, request.query);
+        return okList(request.traceId, items, nextCursor);
+      },
+    );
+
+    app.delete(
+      "/guardians/:guardianId",
+      {
+        schema: {
+          tags: ["guardians"],
+          summary: "보호자 연결 해제(관리자). 감사 로그 GUARDIAN_UNLINKED. 이미 끊은 연결은 204",
+          params: z.object({ guardianId: Uuid }),
+        },
+        preHandler,
+      },
+      async (request, reply) => {
+        await service.unlink(requireAuthUser(request), request.params.guardianId, request.traceId);
+        return reply.status(204).send();
+      },
+    );
+  };
+}

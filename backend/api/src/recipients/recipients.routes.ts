@@ -1,4 +1,5 @@
 import {
+  RecipientActivityQuery,
   RecipientAssignmentsReplaceRequest,
   RecipientCreateRequest,
   RecipientListQuery,
@@ -10,12 +11,13 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { createActivityService } from "./activity.service.js";
 import { createDashboardService } from "./dashboard.service.js";
 import { createGuardianRecipientsService } from "./guardian.service.js";
 import { createRecipientsService, type RecipientsDeps } from "./recipients.service.js";
 
 // 대상자·담당자 배정 API (명세 06장 2-2, 이슈 #90). 역할은 라우터가, 배정 확인은 서비스 계층이 합니다.
-// 보호자(`GUARDIAN`)는 `GET /recipients` 목록만 엽니다(연결된 대상자의 제한 필드, #146). 상세·`view`는 열지 않습니다(#120).
+// 보호자(`GUARDIAN`)는 `GET /recipients` 목록과 상세만 열고, 둘 다 연결된 대상자의 허용 목록입니다(#146, #120). `view`는 열지 않습니다.
 
 export type RecipientRoutesDeps = RecipientsDeps & { jwtSecret: string };
 
@@ -27,6 +29,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
   const service = createRecipientsService(deps);
   const dashboard = createDashboardService(deps);
   const guardianList = createGuardianRecipientsService(deps);
+  const activity = createActivityService(deps);
   const guard = createAccessGuard(deps);
 
   return async function register(instance: FastifyInstance): Promise<void> {
@@ -37,12 +40,12 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
       {
         schema: {
           tags: ["recipients"],
-          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체, 보호자는 연결된 운영 중 대상자의 허용 목록(이름·전화·상태·진행 중 사건·최근 보고서 전달 시각·기관). 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자)",
+          summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체, 보호자는 연결된 운영 중 대상자의 허용 목록(이름·전화·상태·진행 중 사건·최근 보고서 전달 시각·기관). 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자), view=offline-cache면 1·2차로 배정된 대상자의 번호·이름·전화번호만(담당자 폰 저장용)",
           querystring: RecipientListQuery,
         },
         preHandler: guard({ roles: LIST_ROLES }),
       },
-      async (request) => {
+      async (request, reply) => {
         const { view, ...query } = request.query;
         const actor = requireAuthUser(request);
         if (actor.role === "GUARDIAN") {
@@ -53,9 +56,15 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           const { items, nextCursor } = await guardianList.list(actor, query);
           return okList(request.traceId, items, nextCursor);
         }
-        if (view === "dashboard") {
-          const { items, nextCursor } = await dashboard.list(requireAuthUser(request), query);
+        if (view === "offline-cache") {
+          const { items, nextCursor } = await service.listOfflineCache(actor, query);
+          reply.header("cache-control", "no-store");
           return okList(request.traceId, items, nextCursor);
+        }
+        if (view === "dashboard") {
+          const { items, nextCursor, summary } = await dashboard.list(requireAuthUser(request), query);
+          // 상단 요약은 `meta.summary`로 줍니다(명세 06장 8-4).
+          return ok(request.traceId, items, { nextCursor, summary });
         }
         const { items, nextCursor } = await service.list(requireAuthUser(request), query);
         return okList(request.traceId, items, nextCursor);
@@ -78,13 +87,29 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
     app.get(
       "/recipients/:recipientId",
       {
-        schema: { tags: ["recipients"], summary: "대상자 상세. 담당자는 배정된 대상자만, 관리자는 상세 주소 등을 더해 줌(조회 감사 로그)", params },
-        preHandler: guard({ roles: STAFF_AND_ADMIN }),
+        schema: { tags: ["recipients"], summary: "대상자 상세(역할별 허용 목록). 담당자는 배정된 대상자만, 보호자는 연결된 대상자만, 관리자는 상세 주소 등을 더해 줌(조회 감사 로그)", params },
+        preHandler: guard({ roles: LIST_ROLES }),
       },
       async (request, reply) => {
-        const detail = await service.get(requireAuthUser(request), request.params.recipientId, request.traceId);
+        const actor = requireAuthUser(request);
+        const detail =
+          actor.role === "GUARDIAN"
+            ? await guardianList.get(actor, request.params.recipientId)
+            : await service.get(actor, request.params.recipientId, request.traceId);
         reply.header("cache-control", "no-store");
         return ok(request.traceId, detail);
+      },
+    );
+
+    app.get(
+      "/recipients/:recipientId/activity",
+      {
+        schema: { tags: ["recipients"], summary: "날짜별 활동 요약(배정된 담당자). date는 한국 날짜이고 없으면 오늘", params, querystring: RecipientActivityQuery },
+        preHandler: guard({ roles: ["CARE_WORKER", "SOCIAL_WORKER"] }),
+      },
+      async (request, reply) => {
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, await activity.get(requireAuthUser(request), request.params.recipientId, request.query.date));
       },
     );
 

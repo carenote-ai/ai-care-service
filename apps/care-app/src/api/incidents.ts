@@ -1,8 +1,19 @@
-import { ActionResponse as ActionResponseSchema, type ContactViewExtensionResponse } from "@ai-care/contracts";
+import {
+  ActionResponse as ActionResponseSchema,
+  GuardianIncidentDetail as GuardianIncidentDetailSchema,
+  type GuardianIncidentDetail,
+  IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
+  IncidentReopeningResponse as IncidentReopeningResponseSchema,
+  type IncidentReopeningResponse,
+  type ContactViewExtensionResponse,
+  type NotificationContentResponse,
+  type IncidentOutcomeRequest,
+} from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 import type {
   ActionRequest,
   ActionResponse,
+  IncidentClipsResponse,
   IncidentDetail,
   IncidentListItem,
   IncidentListPage,
@@ -57,9 +68,30 @@ export function getIncident(http: Http, incidentId: string): Promise<IncidentSum
   return http.request<IncidentSummary>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
 }
 
+/** 같은 경로의 보호자용 대응 현황 요약(`GD-020`). 모양이 contracts와 다르면 잘못된 진행 상황을 보이지 않도록 `NetworkError`로 던집니다. */
+export async function getGuardianIncident(http: Http, incidentId: string): Promise<GuardianIncidentDetail> {
+  const data = await http.request<unknown>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+  const parsed = GuardianIncidentDetailSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
 /** 같은 응답의 담당자용 전체 모양(`ST-020`·`ST-031`). 보호자가 부르면 일부 필드가 빠집니다(명세 06장 3-4). */
 export function getIncidentDetail(http: Http, incidentId: string): Promise<IncidentDetail> {
   return http.request<IncidentDetail>("GET", `/incidents/${encodeURIComponent(incidentId)}`);
+}
+
+/** `GET /incidents/{incidentId}/clips` (직전 10초 좌표, 명세 03 F-INC-02 3번). 보존 기간이 지났으면 `isExpired`입니다. */
+export function getIncidentClips(http: Http, incidentId: string): Promise<IncidentClipsResponse> {
+  return http.request<IncidentClipsResponse>("GET", `/incidents/${encodeURIComponent(incidentId)}/clips`);
+}
+
+/**
+ * `GET /notifications/{notificationId}` (알림 1건의 문구, 명세 03 F-ESC-01·F-NTF-02). 받는 사람 본인만 부릅니다.
+ * 이름이 든 문구라 앱은 화면에 보이는 동안만 들고 있고 저장하지 않습니다.
+ */
+export function getNotificationContent(http: Http, notificationId: string): Promise<NotificationContentResponse> {
+  return http.request<NotificationContentResponse>("GET", `/notifications/${encodeURIComponent(notificationId)}`);
 }
 
 /** `POST /notifications/{notificationId}/events` (열람 보고, 명세 06장 3-3). */
@@ -91,4 +123,30 @@ export async function recordAction(http: Http, incidentId: string, body: ActionR
   const parsed = ActionResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/reopenings` (오탐으로 끝낸 사건 다시 열기, 명세 03 F-INC-09). 요청은 본문이 없습니다.
+ * 응답은 새 사건 ID와 원래 사건 ID(contracts `IncidentReopeningResponse`)입니다. 화면은 새 사건으로 옮겨 갑니다.
+ * 오류: 409 `INCIDENT_REOPEN_NOT_ALLOWED`(시간이 지남, 이미 다시 엶, 진행 중인 사건이 있음), 403 `INCIDENT_ACTION_NOT_ALLOWED`·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 새 사건을 믿고 옮겨 가지 않도록 `NetworkError`로 던집니다.
+ */
+export async function reopenIncident(http: Http, incidentId: string): Promise<IncidentReopeningResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/reopenings`, { body: {} });
+  const parsed = IncidentReopeningResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `PUT /incidents/{incidentId}/outcome` (결과 분류, 명세 03 F-INC-04, 06장 2). 요청·응답은 contracts의 `IncidentOutcomeRequest`·`IncidentOutcomeResponse`입니다.
+ * 응답은 저장한 뒤의 사건 상세 전체라 화면이 상세를 다시 부르지 않아도 됩니다.
+ * 오류: 409 `INCIDENT_NOT_CLOSED`(끝나지 않은 사건), 403 `AUTH_ROLE_FORBIDDEN`·`RECIPIENT_NOT_ASSIGNED`, 400 `VALIDATION_FAILED`.
+ * 응답이 contracts 스키마와 다르면 저장 결과를 믿지 않도록 `NetworkError`로 던집니다.
+ */
+export async function saveIncidentOutcome(http: Http, incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail> {
+  const data = await http.request<unknown>("PUT", `/incidents/${encodeURIComponent(incidentId)}/outcome`, { body });
+  const parsed = IncidentOutcomeResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data as IncidentDetail;
 }

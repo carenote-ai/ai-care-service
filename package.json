@@ -8,12 +8,14 @@
     "node": ">=24"
   },
   "scripts": {
-    "local:up": "node tools/local-compose.mjs up -d --build --wait",
+    "local:up": "turbo run build --filter=@ai-care/api^... && node tools/local-compose.mjs up -d --wait postgres valkey elasticmq s3mock mailpit && pnpm db:migrate && node tools/local-compose.mjs up -d --build --wait && pnpm db:seed",
     "local:down": "node tools/local-compose.mjs down",
     "db:migrate": "pnpm --filter @ai-care/api db:migrate",
     "db:migrate:down": "pnpm --filter @ai-care/api db:migrate:down",
     "db:seed": "pnpm --filter @ai-care/api db:seed",
     "eval:documents": "node eval/run_eval.mjs",
+    "eval:chat": "pnpm --filter @ai-care/api eval:chat",
+    "test:chain": "pnpm --filter @ai-care/chain-it chain",
     "tokens:build": "pnpm --filter @ai-care/ui tokens:build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

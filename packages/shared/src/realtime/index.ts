@@ -12,6 +12,14 @@ export {
   type ModeKeepIncident,
 } from "./incident-mode.js";
 export {
+  createDbModeConditions,
+  findActiveRecipientDevices,
+  publishDeviceCommand,
+  stopIncidentModeIfDone,
+  type IncidentModeStopDeps,
+  type IncidentModeStopResult,
+} from "./incident-mode-stop.js";
+export {
   advanceDeviceRecheckSeq,
   countRecheckRejection,
   endRecheckJudgment,
@@ -35,3 +43,27 @@ export {
   type LatestFrame,
   type RecheckCamera,
 } from "./skeleton-store.js";
+export {
+  createLiveKitRoomService,
+  liveKitConfigFromEnv,
+  LIVEKIT_REQUEST_TIMEOUT_MS,
+  LiveKitRequestError,
+  liveRoomNameOf,
+  signLiveKitToken,
+  verifyLiveKitJwt,
+  verifyLiveKitWebhook,
+  type LiveKitConfig,
+  type LiveKitRoomService,
+  type LiveKitVideoGrant,
+} from "./livekit.js";
+export {
+  closeLiveRoomRow,
+  createCloseLiveView,
+  createLinkExpireHandler,
+  createLiveRoomCloseHandler,
+  publishLiveClosed,
+  type LinkExpireDeps,
+  type LiveExpireResult,
+  type LiveRoomCloseDeps,
+  type LiveRoomRow,
+} from "./live-room.js";

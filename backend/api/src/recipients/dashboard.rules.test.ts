@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dashboardStateOf, type OpenIncidentFact } from "./dashboard.rules.js";
+import { dashboardStateOf, isVisitFlagged, type OpenIncidentFact } from "./dashboard.rules.js";
 
 // 대시보드 한 줄의 상태 색·배지·진행 중 사건을 정하는 규칙 (명세 04 F-MON-01 "상태 규칙", 06장 8-4, 이슈 #289).
 
@@ -101,9 +101,47 @@ describe("dashboardStateOf — 상태 색·배지·진행 중 사건", () => {
     expect(state.badges).toEqual(["INCIDENT_ACTIVE", "DEVICE_OFFLINE", "TOO_DARK"]);
   });
 
-  it("이 함수는 계산할 수 없는 배지(VISIT_FLAG·FALSE_CALL_WARNING)를 만들지 않는다", () => {
+  it("오늘 안부확인 규칙 알림이 없으면 VISIT_FLAG를 만들지 않고, FALSE_CALL_WARNING은 만들지 않는다", () => {
     const state = dashboardStateOf({ openIncidents: [incident()], devices: { total: 3, offline: 1, tooDark: 1 } });
     expect(state.badges).not.toContain("VISIT_FLAG");
     expect(state.badges).not.toContain("FALSE_CALL_WARNING");
+  });
+
+  it("오늘 안부확인 규칙 알림이 있으면 주의이고 VISIT_FLAG 배지가 붙는다 (#161)", () => {
+    expect(dashboardStateOf({ openIncidents: [], devices: healthy, hasVisitFlag: true })).toEqual({ level: "CAUTION", badges: ["VISIT_FLAG"], activeIncident: null });
+  });
+
+  it("규칙 알림과 낙상 사건이 함께 있으면 위험이 앞선다", () => {
+    expect(dashboardStateOf({ openIncidents: [incident()], devices: healthy, hasVisitFlag: true })).toMatchObject({
+      level: "DANGER",
+      badges: ["INCIDENT_ACTIVE", "VISIT_FLAG"],
+    });
+  });
+});
+
+describe("isVisitFlagged — 오늘 안부확인의 규칙 알림 (F-VLOG-07, #161)", () => {
+  const calm = { emotion: "STABLE", missedCallCount: null, voiceAbnormality: null };
+
+  it("정서 '위기 언급'은 규칙 알림이다. '우울·고독'은 아니다", () => {
+    expect(isVisitFlagged({ ...calm, emotion: "CRISIS_MENTION" })).toBe(true);
+    expect(isVisitFlagged({ ...calm, emotion: "DEPRESSED_LONELY" })).toBe(false);
+  });
+
+  it("전화 미수신은 2회부터 규칙 알림이다", () => {
+    expect(isVisitFlagged({ ...calm, missedCallCount: 1 })).toBe(false);
+    expect(isVisitFlagged({ ...calm, missedCallCount: 2 })).toBe(true);
+    expect(isVisitFlagged({ ...calm, missedCallCount: 3 })).toBe(true);
+  });
+
+  it("음성 이상은 '없음'이 아닌 값(발음 어눌·반응 지연·기타)이면 규칙 알림이다", () => {
+    for (const value of ["SLURRED", "DELAYED", "OTHER"]) {
+      expect(isVisitFlagged({ ...calm, voiceAbnormality: value })).toBe(true);
+    }
+    expect(isVisitFlagged({ ...calm, voiceAbnormality: "NONE" })).toBe(false);
+  });
+
+  it("아무 조건도 맞지 않으면 규칙 알림이 아니다", () => {
+    expect(isVisitFlagged(calm)).toBe(false);
+    expect(isVisitFlagged({ emotion: null, missedCallCount: null, voiceAbnormality: null })).toBe(false);
   });
 });

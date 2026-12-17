@@ -1,8 +1,8 @@
-# 우리가 빌드해 올리는 이미지 저장소 4개 (인프라 3.12). mock-119는 명세에서 빠져 12/4 삭제(풀스택 답변 3).
+# 우리가 빌드해 올리는 이미지 저장소 5개 (인프라 3.12). ml 은 MLflow 서버·학습·섀도 Job 공용 Python 이미지(12/16, SPEC-ml-filter). mock-119는 명세에서 빠져 12/4 삭제(풀스택 답변 3).
 # litellm 저장소는 deploy 가 아래 pull-through 캐시로 옮겨 12/11 뺐습니다.
 # 태그는 덮어쓸 수 없고(IMMUTABLE), 푸시할 때 취약점 스캔을 돌립니다.
 resource "aws_ecr_repository" "this" {
-  for_each = toset(["fe", "api", "worker", "dlq-handler"])
+  for_each = toset(["fe", "api", "worker", "dlq-handler", "ml"])
 
   name                 = "ai-care/${each.key}"
   image_tag_mutability = "IMMUTABLE"

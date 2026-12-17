@@ -53,6 +53,8 @@ export class FakeServer {
   readonly requests: Recorded[] = [];
   /** 다음 `/users/me`를 만료(401 `AUTH_TOKEN_EXPIRED`)로 답합니다. */
   expireNextAccess = false;
+  /** `expireAllAccess` 뒤로 만료(401 `AUTH_TOKEN_EXPIRED`)로 답할 접근 토큰 */
+  private readonly expiredAccess = new Set<string>();
   recipients = [
     {
       id: "00000000-0000-4000-8000-0000000000c1",
@@ -86,6 +88,11 @@ export class FakeServer {
     const refresh = `refresh-${++this.seq}`;
     this.refreshTokens.set(refresh, account);
     this.cookieJar = refresh;
+  }
+
+  /** 지금까지 준 접근 토큰을 모두 만료시킵니다(여러 요청·여러 탭이 동시에 만료를 만나는 경우). */
+  expireAllAccess(): void {
+    for (const token of this.accessTokens.keys()) this.expiredAccess.add(token);
   }
 
   get hasCookie(): boolean {
@@ -137,11 +144,17 @@ export class FakeServer {
       if (headers["x-requested-with"] !== "carenote-web") return error(401, "AUTH_TOKEN_INVALID", "다시 로그인해 주세요.");
       const account = this.cookieJar ? this.refreshTokens.get(this.cookieJar) : undefined;
       if (!account) return error(401, "AUTH_TOKEN_INVALID", "다시 로그인해 주세요.");
+      // 갱신할 때마다 쿠키의 갱신 토큰을 새 값으로 바꾸고 직전 값은 지웁니다(부록 B 335번).
+      this.refreshTokens.delete(this.cookieJar!);
+      const next = `refresh-${++this.seq}`;
+      this.refreshTokens.set(next, account);
+      this.cookieJar = next;
       return json(200, {
-        data: { ...this.issueAccess(account), refreshTokenExpiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString() },
+        data: { ...this.issueAccess(account), refreshToken: null, refreshTokenExpiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString() },
         meta: { traceId: "t" },
       });
     }
+    if (this.expiredAccess.has(headers.authorization?.slice(7) ?? "")) return error(401, "AUTH_TOKEN_EXPIRED", "로그인이 만료됐습니다.");
     const account = this.bearer(headers);
     if (!account) return error(401, "AUTH_TOKEN_MISSING", "로그인이 필요합니다.");
     if (method === "DELETE" && path === "/auth/sessions/current") {

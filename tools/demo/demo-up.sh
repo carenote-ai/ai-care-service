@@ -118,6 +118,7 @@ DAY_CAP="$(timing EMERGENCY_CALL_MAX_PER_DAY)"; SYS_CAP="$(timing SYSTEM_CALL_MA
 for v in "$READ_T" "$ACTION_T" "$RECHECK_T" "$TTL_T" "$DAY_CAP" "$SYS_CAP"; do
   [[ -z "$v" || "$v" =~ ^[1-9][0-9]*$ ]] || { echo "[시연] demo-timings.env 값은 1 이상의 정수여야 합니다: '$v'"; exit 1; }
 done
+# 저장소 파일이 이미 profile: demo(#662)면 sed는 바꿀 줄이 없어 그대로 지나갑니다. operation으로 되돌린 뒤에도 사본은 demo가 되게 남겨 둡니다.
 sed 's/^profile: operation/profile: demo/' config/detection.yaml | awk -v r="$READ_T" -v a="$ACTION_T" -v c="$RECHECK_T" -v t="$TTL_T" -v dc="$DAY_CAP" -v sc="$SYS_CAP" '
   /^  demo:/ { demo=1 } /^  operation:/ { demo=0 }
   demo && /^      read_timeout_sec:/   && r!="" { sub(/: [0-9]+/, ": " r) }

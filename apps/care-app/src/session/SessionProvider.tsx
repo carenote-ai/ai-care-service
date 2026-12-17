@@ -1,12 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, NetworkError, type CareApi, type Me } from "../api/index.js";
-import { needsPermissionSetup } from "../config/platform.js";
 import type { AlertFeedback } from "../features/emergency/feedback.js";
+import type { PermissionStore } from "../permissions/permissionStore.js";
+import { needsPermissionSetup } from "../permissions/steps.js";
 import type { PushSource } from "../push/index.js";
+import type { PushTokenStore } from "../push/pushTokenStore.js";
 import type { RealtimeSource } from "../realtime/index.js";
 import { ROUTES } from "../routes.js";
 import { decideDestination, type BlockReason, type Destination } from "./destination.js";
+import type { OfflineListStore } from "../offline/offlineList.js";
 import type { SessionManager } from "./SessionManager.js";
 
 export interface Services {
@@ -18,6 +21,12 @@ export interface Services {
   push: PushSource;
   /** 긴급 창의 소리·진동 */
   feedback: AlertFeedback;
+  /** 폰의 알림·절전·방해 금지 설정. PC 브라우저는 `null`입니다. */
+  permissions: PermissionStore | null;
+  /** 이 기기에 등록한 `pushTokenId` */
+  pushTokenStore: PushTokenStore;
+  /** 서버 없이 보는 목록(F-OPS-07). 담당자 앱 셸(Android)에만 있고 PC 브라우저는 `null`·없음입니다. */
+  offlineList?: OfflineListStore | null;
 }
 
 const ServicesContext = createContext<Services | null>(null);
@@ -79,7 +88,7 @@ const CHECKING: State = { status: "checking", me: null, destination: null, mustC
 const ANONYMOUS: State = { status: "anonymous", me: null, destination: null, mustChangePassword: false, blocked: null, loggedOut: false };
 
 export function SessionProvider({ services, children }: { services: Services; children: ReactNode }) {
-  const { api, session } = services;
+  const { api, session, permissions, pushTokenStore } = services;
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>(CHECKING);
   const [attempt, setAttempt] = useState(0);
@@ -104,13 +113,14 @@ export function SessionProvider({ services, children }: { services: Services; ch
   const enter = useCallback(
     async (mustChangePassword: boolean, startedAt = generation.current): Promise<Destination> => {
       const me = await api.getMe();
+      const permissionStatus = permissions ? await permissions.refresh() : null;
       // 응답을 기다리는 동안 로그아웃했으면 결과를 버립니다.
       if (startedAt !== generation.current) return { kind: "route", to: ROUTES.login };
       const destination = decideDestination({
         role: me.role,
         status: me.status,
         mustChangePassword,
-        needsPermissionSetup: needsPermissionSetup(),
+        needsPermissionSetup: needsPermissionSetup(me.role, permissionStatus),
       });
       if (destination.kind === "blocked") {
         await session.logout().catch(() => {});
@@ -120,7 +130,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
       setState({ status: "authenticated", me, destination: destination.to, mustChangePassword, blocked: null, loggedOut: false });
       return destination;
     },
-    [api, session, signOut],
+    [api, session, permissions, signOut],
   );
 
   // 앱을 열 때 이어 갈 세션이 있는지 확인합니다(CM-001). PC 브라우저는 쿠키로 갱신을 불러 봅니다.
@@ -163,7 +173,8 @@ export function SessionProvider({ services, children }: { services: Services; ch
       },
       async logout() {
         try {
-          await session.logout();
+          await session.logout(pushTokenStore.get() ?? undefined);
+          pushTokenStore.clear();
         } catch {
           // 서버의 로그아웃이 실패해도 이 기기에서는 로그인이 풀립니다.
         }
@@ -181,7 +192,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
       },
       retry: () => setAttempt((n) => n + 1),
     }),
-    [state, session, enter, signOut],
+    [state, session, enter, signOut, pushTokenStore],
   );
 
   return (

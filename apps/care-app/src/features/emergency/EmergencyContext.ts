@@ -4,6 +4,8 @@ import { createContext, useContext } from "react";
 export interface EmergencyControls {
   /** 이 기기가 알고 있는 진행 중 사건 ID(카드가 있는 사건) */
   activeIncidentIds: readonly string[];
+  /** 긴급 창이 떠 있는지 */
+  windowOpen: boolean;
   /** 긴급 창을 다시 엽니다("다른 사건 n건"을 눌렀을 때). */
   showWindow(): void;
 }

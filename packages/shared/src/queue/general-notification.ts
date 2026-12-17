@@ -45,6 +45,11 @@ export interface GeneralNotificationInput {
   /** 알림이 가리키는 대상. 종류마다 허용하는 대상이 정해져 있습니다. */
   reference: { kind: ReferenceKind; id: string } | null;
   traceId: string;
+  /**
+   * 앱 안 문구(`notifications.title`·`body`, `GET /notifications/{notificationId}`). 생략하면 종류의 고정 문구입니다.
+   * 이름이 들어간 문구(사건 종료 #134)를 둘 때 씁니다. 푸시에는 문구를 싣지 않으므로 이름이 푸시로 나가지 않습니다.
+   */
+  content?: { title: string; body: string };
 }
 
 export interface GeneralNotificationResult {
@@ -91,8 +96,8 @@ export async function requestGeneralNotification(
       type: input.type,
       channel: "GENERAL",
       status: "QUEUED",
-      title: template.title,
-      body: template.body,
+      title: input.content?.title ?? template.title,
+      body: input.content?.body ?? template.body,
       ...(input.reference ? { [REFERENCE_COLUMN[input.reference.kind]]: input.reference.id } : {}),
     })
     .returning({ id: notifications.id });

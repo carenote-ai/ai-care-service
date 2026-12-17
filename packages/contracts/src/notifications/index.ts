@@ -59,6 +59,29 @@ export const EmergencyBandResponse = z.object({
 });
 export type EmergencyBandResponse = z.infer<typeof EmergencyBandResponse>;
 
+// ── 알림 문구 조회 `GET /notifications/{notificationId}` (F-NTF-02, 이슈 #102) ──
+
+/**
+ * 알림 1건의 문구와 눌렀을 때 열 대상. 받는 사람 본인만 부릅니다. 필드 이름은 명세 06장이 모양을 정하지 않아 이 파일에서 정한 `[제안]`입니다.
+ * - `title`·`body`: 서버의 고정 템플릿 문구입니다. 대상자 성명이 들어 있을 수 있어 앱은 저장하지 않습니다.
+ * - `step`: 체인 단계 알림만 1·2, 그 밖은 `null`.
+ * - `incidentId`·`reportId`·`visitLogId`·`recipientId`: 그 알림에 없는 대상은 `null`.
+ */
+export const NotificationContentResponse = z.looseObject({
+  notificationId: Uuid,
+  type: NotificationType,
+  channel: NotificationChannel,
+  step: Step.nullable(),
+  incidentId: Uuid.nullable(),
+  reportId: Uuid.nullable(),
+  visitLogId: Uuid.nullable(),
+  recipientId: Uuid.nullable(),
+  title: z.string(),
+  body: z.string(),
+  createdAt: DateTime,
+});
+export type NotificationContentResponse = z.infer<typeof NotificationContentResponse>;
+
 // ── 관리자: 발송 실패 이력 `GET /notifications?status=FAILED` (F-ADM-02, `AD-062`) ──
 
 /**

@@ -100,3 +100,39 @@ export function outcomeText(item: Pick<IncidentListItem, "status" | "outcome">):
 export function cameraText(item: Pick<IncidentListItem, "cameras">): string {
   return item.cameras.map((camera) => camera.label).join(", ") || "-";
 }
+
+/** 지난 사건 한 날의 묶음. `label`은 오늘이면 "오늘", 아니면 "12월 13일"(해가 다르면 "2025년 12월 13일") */
+export interface DayGroup {
+  /** 한국 시간 날짜 `YYYY-MM-DD` */
+  day: string;
+  label: string;
+  items: IncidentListItem[];
+}
+
+const KST_OFFSET_MS = 9 * 3600 * 1000;
+
+function kstDay(ms: number): string {
+  return new Date(ms + KST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * 지난 사건을 한국 시간 날짜별로 묶습니다(명세 05장 ST-030, 부록 B 322번). 받은 순서(감지 최신순)를 지키고, 날짜는 처음 나온 순서입니다.
+ * 날짜를 읽을 수 없는 줄은 맨 끝 "날짜 없음" 묶음에 둡니다.
+ */
+export function groupByDay(items: readonly IncidentListItem[], nowMs: number): DayGroup[] {
+  const today = kstDay(nowMs);
+  const groups = new Map<string, DayGroup>();
+  for (const item of items) {
+    const ms = Date.parse(item.detectedAt);
+    const day = Number.isNaN(ms) ? "" : kstDay(ms);
+    let group = groups.get(day);
+    if (!group) {
+      const [y, m, d] = day.split("-");
+      const label = day === "" ? "날짜 없음" : day === today ? "오늘" : `${y === today.slice(0, 4) ? "" : `${y}년 `}${Number(m)}월 ${Number(d)}일`;
+      group = { day, label, items: [] };
+      groups.set(day, group);
+    }
+    group.items.push(item);
+  }
+  return [...groups.values()];
+}

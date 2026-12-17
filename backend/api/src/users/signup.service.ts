@@ -14,7 +14,7 @@ import * as repo from "./signup.repository.js";
 // 담당자 가입 신청과 승인·반려·재신청 (명세 02 F-AUTH-01·02, 이슈 #86).
 //
 // - 가입(`POST /users`): 계정은 `PENDING`이고 신청 역할은 신청 값일 뿐입니다. 비밀번호는 argon2id 해시(`hashPassword`), 전화번호는 `_enc` 암호화입니다.
-//   `ADMIN`·`GUARDIAN` 역할은 contracts 스키마(`StaffRole`)가 400으로 막습니다. 가입 요청으로 역할을 올리는 길은 없습니다.
+//   `ADMIN` 역할은 contracts 스키마(`SignupRequest`)가 400으로 막고, 보호자는 초대 코드가 있어야 하는 다른 길(`guardians/guardian-signup.service.ts`)로 갑니다. 가입 요청으로 역할을 올리는 길은 없습니다.
 // - 승인·반려(`POST /users/{userId}/approval`, 관리자): 한 트랜잭션에서 행 잠금 → 상태 확인 → 조건부 업데이트(`PENDING`에서만)
 //   → 감사 로그(`ACCOUNT_APPROVED`·`ACCOUNT_REJECTED`) → (승인이면) 일반 알림 `ACCOUNT_APPROVED`(#85 `requestGeneralNotification`)를 합니다.
 //   알림 함수는 푸시 토큰이 있을 때만 아웃박스 `PUSH_SEND`를 만들고, 없으면 `notifications` 행만 만듭니다(G-50). 하나라도 실패하면 모두 되돌아갑니다.

@@ -1,5 +1,5 @@
-import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, MediaSlot, SplitPane, TimerBar, formatKstTime } from "@ai-care/ui";
-import { useState } from "react";
+import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
+import { useState, type ReactNode } from "react";
 import type { IncidentDetail } from "../../api/index.js";
 import {
   TYPE_LABEL,
@@ -9,17 +9,20 @@ import {
   featureRows,
   genderLabel,
   relativeAgo,
-  scoreEvidence,
   statusBands,
   stepBadgeTone,
   stepLabel,
   timerInfo,
   type ActionButtonKey,
 } from "../../features/incident/view.js";
+import { OutcomeCard, isClassifiable } from "../../features/incident/OutcomeCard.js";
+import { ReopenedFromNotice } from "../../features/incident/ReopenedFromNotice.js";
 import { ActionButtons } from "./ActionButtons.js";
 
 export interface IncidentResponseProps {
   detail: IncidentDetail;
+  /** 직전 10초 스켈레톤 재생 자리 */
+  player: ReactNode;
   /** 앱의 지금 시각(밀리초). 남은 시간과 "3분 전" 표시에만 씁니다. */
   nowMs: number;
   onBack: () => void;
@@ -50,7 +53,7 @@ function useCountdownRatio(dueMs: number | null, nowMs: number): number {
 
 /**
  * ST-020 사건 대응 (명세 05장). 위쪽 정보, 남은 시간, 체인 상태 띠, 대상자 요약, 의심 점수, 보호자 상태, 조치 버튼 자리입니다.
- * 버튼 동작(#132), 스켈레톤 재생(플레이어가 저장소에 없음), 실시간 영역(#184·#185), "상태를 볼 수 없음"(#129)은 이 화면에 없습니다.
+ * 버튼 동작(#132), 실시간 영역(#184·#185), "상태를 볼 수 없음"(#129)은 이 화면에 없습니다.
  */
 export function IncidentResponse(props: IncidentResponseProps) {
   const { detail, nowMs, onBack, otherIncidentCount, onShowOtherIncidents, isStale } = props;
@@ -64,7 +67,6 @@ export function IncidentResponse(props: IncidentResponseProps) {
   const step = stepLabel(detail);
   const cameras = cameraLines(detail);
   const features = featureRows(detail.detection.features);
-  const evidence = scoreEvidence(detail.detection.features);
 
   const addressText = recipient.addressError
     ? "주소를 불러오지 못했습니다"
@@ -80,7 +82,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="danger" appearance="solid" size="large">
+        <Badge tone="danger" size="large">
           {TYPE_LABEL[detail.type]}
         </Badge>
         {step ? (
@@ -108,8 +110,22 @@ export function IncidentResponse(props: IncidentResponseProps) {
         </Alert>
       ) : null}
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
+      <ReopenedFromNotice detail={detail} />
 
-      {timer ? <TimerBar ratio={ratio} label={timer.label} hint={timer.hint} /> : null}
+      {timer ? (
+        <>
+          <RingTimer
+            tone="danger"
+            ratio={ratio}
+            seconds={Math.max(0, Math.ceil((timer.dueMs - nowMs) / 1000))}
+            label={timer.prefix}
+            time={timer.left}
+            sub={timer.after}
+            ariaLabel={timer.label}
+          />
+          {timer.hint ? <Alert tone="info">{timer.hint}</Alert> : null}
+        </>
+      ) : null}
 
       {bands.map((band) => (
         <Alert key={band.id} tone={band.tone}>
@@ -162,16 +178,9 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 <p>도움 요청 버튼을 눌렀습니다</p>
               ) : detail.detection.score !== null ? (
                 <>
-                  <p className="text-heading font-bold text-fg-strong">의심 점수 {detail.detection.score}점</p>
-                  {evidence ? <p className="text-fg-subtle">{evidence}</p> : null}
-                  {features.length > 0 ? (
-                    <details>
-                      <summary className="cursor-pointer text-fg-primary">측정값 보기</summary>
-                      <div className="pt-3">
-                        <InfoRows label="특징별 측정값" rows={features.map((row) => ({ label: row.label, value: row.value }))} />
-                      </div>
-                    </details>
-                  ) : null}
+                  <p className="text-heading font-bold text-fg-strong">{`${detail.detection.score} / 100점`}</p>
+                  {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}
+                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({ label: row.label, value: row.value }))} /> : null}
                 </>
               ) : (
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>
@@ -179,13 +188,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
             </Card>
           </>
         }
-        side={
-          // 직전 10초 스켈레톤 플레이어 자리. 저장소에 플레이어가 아직 없어 자리만 둡니다(PR 본문 "중간발표 뒤 남은 조건").
-          <MediaSlot label="낙상 직전 10초">
-            <strong className="text-heading text-fg-strong">낙상 직전 10초</strong>
-            <span>스켈레톤 재생은 준비 중입니다</span>
-          </MediaSlot>
-        }
+        side={props.player}
         secondary={
           <>
             {detail.guardian.isAlertEnabled ? (
@@ -228,6 +231,9 @@ export function IncidentResponse(props: IncidentResponseProps) {
             {panel.blockedText ? <p className="text-fg-subtle">{panel.blockedText}</p> : null}
 
             <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
+
+            {/* 대응 중(조치로 끝난 뒤 열람 시간 안)에는 결과 분류를 여기서도 고릅니다(명세 03 F-INC-04 2번, `ST-031`과 같은 부품). */}
+            {isClassifiable(detail) ? <OutcomeCard detail={detail} /> : null}
           </>
         }
       />

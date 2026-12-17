@@ -1,6 +1,7 @@
 // CW-031 추출 결과를 항목 이름·값 목록으로 바꿉니다(중간발표 범위: 읽기만, 고치기는 #138 폼 뒤).
 // 항목 이름·선택지 이름·필수 조건은 명세 04장 F-VLOG-01 표를 따릅니다.
 import type { DocumentDetailResponse, ExtractedVisitLogFields, VisitLogFieldName } from "@ai-care/contracts";
+import { ApiError } from "../../api/index.js";
 import { CHOICE_LABELS } from "../visitLog/labels.js";
 
 /** 화면에 보이는 항목 순서와 이름. 대상자·작성자 이름은 서버가 채운 값이라 대상자 줄 하나로만 보입니다. */
@@ -92,8 +93,8 @@ export interface ExtractionView {
 export function buildExtractionView(detail: Pick<DocumentDetailResponse, "fields" | "review">): ExtractionView | null {
   const { fields, review } = detail;
   if (!fields) return null;
-  const reviewMissing = new Set<VisitLogFieldName>(review?.missing ?? []);
-  const blocking = new Set<VisitLogFieldName>([...requiredMissing(fields), ...[...reviewMissing].filter((f) => isBlank(fields[f]))]);
+  // 막는 조건은 서버와 같은 필수 규칙뿐입니다. `review.missing`에 있어도 지금 필수가 아닌 칸(미수신의 건강 등)은 누락으로 세지 않습니다.
+  const blocking = new Set<VisitLogFieldName>(requiredMissing(fields));
   const evidenceOf = new Map((review?.ambiguous ?? []).map((a) => [a.field, a.evidence] as const));
   const rows: ReviewRow[] = [
     { field: "recipient", label: "대상자", value: `${fields.recipientName} (${fields.recipientCode})`, isMissing: false, evidence: null },
@@ -121,4 +122,36 @@ export function buildExtractionView(detail: Pick<DocumentDetailResponse, "fields
     canConfirm: blocking.size === 0,
     isRecipientCodeMismatch: review?.isRecipientCodeMismatch ?? false,
   };
+}
+
+/** `CW-030` 안내 상자에 보일 오류 한 건: 제목(빨강), 해결 안내 한 줄, "직접 입력"을 함께 보일지. */
+export interface UploadProblem {
+  title: string;
+  fix: string;
+  /** 스캔본·추출 실패처럼 다시 올려도 안 되는 경우 "직접 입력"을 함께 보입니다(부록 B 336번). */
+  manual: boolean;
+  /** 네트워크 오류처럼 파일 탓이 아니면 같은 파일로 다시 올릴 수 있습니다. */
+  retry?: boolean;
+}
+
+/**
+ * 업로드 거절(400)을 명세 05장 `CW-030`의 오류 네 가지로 나눕니다. 서버의 `details.reason`(`PdfRejectReason`)을 봅니다.
+ * 해결 안내 한 줄은 명세가 정하지 않아 시안의 문구입니다(부록 B 336번). "5MB·10쪽"은 화면 안내 문구와 같은 값입니다.
+ */
+export function uploadProblemOf(error: unknown): UploadProblem {
+  if (!(error instanceof ApiError)) return { title: "업로드하지 못했습니다", fix: "네트워크를 확인하고 다시 시도해 주세요.", manual: false, retry: true };
+  const reason = (error.details as { reason?: unknown } | null)?.reason;
+  if (error.code === "DOCUMENT_NO_TEXT") return { title: "글자를 읽을 수 없는 PDF입니다", fix: "스캔본은 지원하지 않습니다. 직접 입력해 주세요.", manual: true };
+  if (error.code === "DOCUMENT_TYPE_NOT_ALLOWED") {
+    if (reason === "ENCRYPTED") return { title: "암호가 걸린 PDF입니다", fix: "암호를 푼 파일로 다시 올려 주세요.", manual: false };
+    if (reason === "TOO_LARGE" || reason === "TOO_MANY_PAGES") return { title: "5MB·10쪽 이하의 PDF만 올릴 수 있습니다", fix: "날짜별로 나눠 올려 주세요.", manual: false };
+    return { title: "올릴 수 없는 파일입니다", fix: "PDF 파일인지 확인하고 다른 파일을 골라 주세요.", manual: false };
+  }
+  return { title: "업로드하지 못했습니다", fix: error.message, manual: false };
+}
+
+/** 파일 크기 글자("1.2MB", 1MB보다 작으면 "320KB") */
+export function fileSizeText(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }

@@ -1,0 +1,9 @@
+/*
+ * 폰 값을 창 너비와 상관없이 쓰는 앱(돌봄 앱)만 `styles.css` 뒤에 불러옵니다.
+ *   import "@ai-care/ui/styles.css";
+ *   import "@ai-care/ui/phone.css";
+ * 폰 너비(767px 이하)에만 걸린 규칙을 768px 이상에도 겁니다. 화면 배치(옆 메뉴, 두 칸 배치)는 그대로입니다.
+ * 내용은 생성물입니다. components.css의 폰 구역을 고친 뒤에는 `pnpm tokens:build`를 다시 돌립니다.
+ */
+@import "./generated/phone-always-krds.css" layer(krds);
+@import "./generated/phone-always.css" layer(components);

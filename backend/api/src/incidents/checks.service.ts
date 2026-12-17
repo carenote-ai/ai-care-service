@@ -67,6 +67,8 @@ export interface IncidentChecksDeps {
   /** "119 신고" 답은 조치 기록(`CALL_119`, F-INC-03의 오탐 뒤 119)으로 저장합니다. */
   actions: ActionsService;
   incidentUpdated?: NotifyIncidentUpdated;
+  /** 도착 확인이 "도착함"으로 끝나 사건 모드 유지 조건이 사라졌을 수 있을 때 커밋 뒤 부릅니다(F-INC-07 1번). 던지지 않게 감쌉니다. 생략하면 부르지 않습니다. */
+  stopIncidentModeIfDone?: (input: { incidentId: string; traceId: string }) => Promise<unknown>;
 }
 
 const stepOf = (value: number | null): Step | null => (value === 1 || value === 2 ? value : null);
@@ -188,6 +190,13 @@ export function createIncidentChecksService(deps: IncidentChecksDeps) {
           await result.afterCommit();
         } catch (error) {
           logger.error("도착 확인의 답 뒤처리 실패", { traceId, incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+        }
+      }
+      if (body.reply === "ARRIVED") {
+        try {
+          await deps.stopIncidentModeIfDone?.({ incidentId, traceId });
+        } catch (error) {
+          logger.error("도착 확인 뒤 사건 모드 중지 확인 실패", { traceId, incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
         }
       }
       await deps.incidentUpdated?.({ incidentId, recipientId: incident.recipientId, status: incident.status, step: stepOf(incident.currentStep), isNew: false, updatedAt: now, traceId });

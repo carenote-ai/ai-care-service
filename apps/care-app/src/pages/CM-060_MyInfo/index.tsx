@@ -1,10 +1,11 @@
-import { Button, Card, ConfirmDialog } from "@ai-care/ui";
+import { Button, Card, ConfirmDialog, Icon } from "@ai-care/ui";
 import type { Role } from "@ai-care/contracts";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell } from "../../components/AppShell.js";
 import { APP_VERSION } from "../../config/env.js";
-import { isNativeShell } from "../../config/platform.js";
+import { isStepDone, stepsFor } from "../../permissions/steps.js";
+import { usePermissions } from "../../permissions/usePermissions.js";
 import { ROUTES } from "../../routes.js";
 import { useSession } from "../../session/SessionProvider.js";
 
@@ -18,10 +19,25 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-divider py-3">
+    <div className="flex items-start justify-between gap-4 border-b border-divider/50 py-3 first:pt-0 last:border-b-0 last:pb-0">
       <dt className="text-fg-subtle">{label}</dt>
       <dd className="text-right font-bold text-fg-strong">{children}</dd>
     </div>
+  );
+}
+
+const PERMISSION_LABELS = { notifications: "알림", battery: "절전 제외", dnd: "방해 금지 예외" } as const;
+
+/** 알림·절전 제외·방해 금지 예외의 지금 상태. 누르면 `CM-040`. PC 브라우저에서는 확인하지 않습니다. */
+function PermissionSummary({ role }: { role: Role }) {
+  const { status } = usePermissions();
+  if (status === null) return <>앱에서 확인합니다</>;
+  return (
+    <Link to={ROUTES.permissions} className="underline">
+      {stepsFor(role)
+        .map((step) => `${PERMISSION_LABELS[step]} ${isStepDone(step, status) ? "완료" : "미완료"}`)
+        .join(", ")}
+    </Link>
   );
 }
 
@@ -51,15 +67,17 @@ export function MyInfo() {
           <Row label="역할">{ROLE_LABELS[me.role]}</Row>
           <Row label="소속 기관">{me.agencyName ?? "-"}</Row>
           <Row label="권한 상태">
-            {/* 알림·절전 제외·방해 금지 예외는 #124의 네이티브 기능으로 읽습니다. PC 브라우저에서는 확인하지 않습니다. */}
-            {isNativeShell() ? "확인 중" : "앱에서 확인합니다"}
+            <PermissionSummary role={me.role} />
           </Row>
           <Row label="앱 버전">{APP_VERSION}</Row>
         </dl>
       </Card>
-      <Link className="text-fg-primary underline" to={ROUTES.terms}>
-        약관 보기
-      </Link>
+      <Card>
+        <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.terms}>
+          <span>약관 보기</span>
+          <Icon name="angle" className="cn-chevron" />
+        </Link>
+      </Card>
       <Button
         variant="secondary"
         block

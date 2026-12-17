@@ -10,7 +10,7 @@ const specRows = tableRows(section(spec, "9. 오류 코드")).flatMap((row) => c
  * `INCIDENT_CHECK_NOT_PENDING`: 닫은 뒤 확인·도착 확인·본인 확인의 답을 받을 때가 아님(#135·#170).
  * `HELP_REQUEST_NOT_CANCELLABLE`·`HELP_REQUEST_LIMITED`: 도움 요청 취소 시간이 지남, 1시간 상한을 넘음(#170).
  */
-const NOT_IN_SPEC = ["INCIDENT_CHECK_NOT_PENDING", "HELP_REQUEST_NOT_CANCELLABLE", "HELP_REQUEST_LIMITED", "SERVICE_NOT_READY"];
+const NOT_IN_SPEC = ["INCIDENT_NOT_CLOSED", "INCIDENT_CHECK_NOT_PENDING", "HELP_REQUEST_NOT_CANCELLABLE", "HELP_REQUEST_LIMITED", "SERVICE_NOT_READY"];
 
 describe("명세 1장 9와 오류 코드 목록이 같다", () => {
   it("표의 코드가 모두 같은 HTTP 상태로 있다", () => {
@@ -38,6 +38,10 @@ describe("명세 1장 9와 오류 코드 목록이 같다", () => {
     for (const code of RETRY_AFTER_ERRORS) expect(ERRORS[code].httpStatus).toBe(429);
     expect(RetryAfterDetails.safeParse({ retryAfterSec: 30 }).success).toBe(true);
     expect(RetryAfterDetails.safeParse({ retryAfterSec: 1.5 }).success).toBe(false);
+  });
+
+  it("FALL_SENSITIVITY_NOT_ALLOWED는 400이다 (부록 B 327번)", () => {
+    expect(ERRORS.FALL_SENSITIVITY_NOT_ALLOWED.httpStatus).toBe(400);
   });
 
   it("LLM_MODEL_NOT_ALLOWED는 400이다 (부록 B 287번)", () => {
