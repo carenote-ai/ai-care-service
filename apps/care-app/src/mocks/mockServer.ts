@@ -180,6 +180,10 @@ export interface MockIncident {
   falseAlarmReason: FalseAlarmReason | null;
   /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세는 403). */
   isAssigned: boolean;
+  /** 참이면 지금 로그인한 담당자가 닫은 뒤 확인 알림(`INCIDENT_CLOSE_CHECK`)을 받았습니다(F-INC-10, #135). 답할 수 있는 시간은 `reopenUntilMs`입니다. */
+  closeCheckRequested: boolean;
+  /** 참이면 지금 로그인한 담당자에게 "도착하셨나요?"를 묻고 답을 기다리는 중입니다(F-INC-11, #135). */
+  dispatchCheckPending: boolean;
 }
 
 export interface MockIncidentInit {
@@ -232,6 +236,10 @@ export interface MockIncidentInit {
   falseAlarmReason?: FalseAlarmReason | null;
   /** 거짓이면 배정되지 않은 대상자의 사건(기본 참) */
   isAssigned?: boolean;
+  /** 참이면 로그인한 담당자가 닫은 뒤 확인 알림을 받은 사건(기본 거짓) */
+  closeCheckRequested?: boolean;
+  /** 참이면 로그인한 담당자에게 "도착하셨나요?"를 묻고 답을 기다리는 사건(기본 거짓) */
+  dispatchCheckPending?: boolean;
 }
 
 export interface MockIncidents {
@@ -298,6 +306,10 @@ export interface MockServer {
   actionAttempts: Array<{ incidentId: string; clientRequestId: string | null; actionType: string | null; closeMethod: string | null }>;
   /** 모의 119 접수가 생긴 사건 ID들(조치로 생긴 것) */
   calls119: string[];
+  /** 서버가 저장한 닫은 뒤 확인·도착 확인의 답(#135). 같은 요청 ID로 다시 온 닫은 뒤 확인은 처음 한 번만 남습니다. */
+  checkReplies: Array<{ incidentId: string; kind: "CLOSE_CHECK" | "DISPATCH_CHECK"; reply: string }>;
+  /** 다음 `count`번의 닫은 뒤 확인·도착 확인 답을 서버 오류(500)로 돌려줍니다(재시도 확인). */
+  failNextCheckReplies(count: number): void;
   /**
    * 다음 `count`번의 조치 요청을 서버 오류(500)로 돌려줍니다.
    * `recorded`가 참이면 조치를 기록한 뒤 응답만 오류로 돌려줍니다(응답을 잃은 경우). 다시 보내도 1건이어야 합니다.
@@ -410,6 +422,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const actions: MockActionRecord[] = [];
   const actionAttempts: MockServer["actionAttempts"] = [];
   const calls119: string[] = [];
+  const checkReplies: MockServer["checkReplies"] = [];
+  const closeCheckResults = new Map<string, { incidentId: string; status: IncidentStatus; reply: string; repliedAt: string }>();
+  let checkReplyFailures = 0;
   /** 요청 ID → 처음 돌려준 응답(같은 요청 ID가 다시 오면 그대로 돌려줍니다) */
   /** 요청 ID별 처음 결과(멱등). 서버가 요청 ID를 저장 때의 사람·사건과 함께 기억하는 것을 흉내 냅니다. */
   const actionResults = new Map<string, { viewerId: string; data: ActionResponse }>();
@@ -654,6 +669,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         outcome: init.outcome ?? null,
         falseAlarmReason: init.falseAlarmReason ?? null,
         isAssigned: init.isAssigned ?? true,
+        closeCheckRequested: init.closeCheckRequested ?? false,
+        dispatchCheckPending: init.dispatchCheckPending ?? false,
       };
       incidentMap.set(incident.id, incident);
       if (incident.myNotificationId) notificationIncident.set(incident.myNotificationId, incident.id);
@@ -1038,6 +1055,83 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return ok({ contactViewUntil: new Date(incident.contactViewUntilMs).toISOString(), extendCount: incident.extendCount });
   }
 
+  /** "가는 중"이면 다시 묻기까지(mock 전용, 서버의 `incident.dispatch_check_min`) */
+  const MOCK_DISPATCH_CHECK_SEC = 30 * 60;
+
+  /**
+   * `POST /incidents/{id}/close-check-replies`: 닫은 뒤 확인의 답(명세 03 F-INC-10, 서버 #135).
+   * 닫은 뒤 확인 알림을 받은 담당자만(그 밖은 403 `INCIDENT_ACTION_NOT_ALLOWED`), 오탐으로 끝난 뒤 `reopenUntilMs` 안에만(지나면 409 `INCIDENT_CHECK_NOT_PENDING`) 받습니다.
+   * "119 신고"는 조치를 119 신고로 바꾸고 모의 119를 한 번 접수합니다(같은 요청 ID는 처음 결과). "오탐 맞음"은 사건을 그대로 두고 답만 남기며, 그 뒤의 답은 409입니다.
+   */
+  async function replyCloseCheck(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    const body = (await req.json().catch(() => null)) as { clientRequestId?: unknown; reply?: unknown } | null;
+    const clientRequestId = typeof body?.clientRequestId === "string" && body.clientRequestId !== "" ? body.clientRequestId : null;
+    if (!clientRequestId || (body?.reply !== "CALL_119" && body?.reply !== "CONFIRM_FALSE")) return fail("VALIDATION_FAILED", { fields: [{ field: "body", reason: "invalid" }] });
+    const reply = body.reply;
+    const earlier = closeCheckResults.get(clientRequestId);
+    if (earlier) return ok({ ...earlier, status: incident.status });
+    if (checkReplyFailures > 0) {
+      checkReplyFailures -= 1;
+      return fail("INTERNAL_ERROR");
+    }
+    if (!incident.isAssigned || !incident.closeCheckRequested) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    const nowMs = now().getTime();
+    if (incident.status !== "DISMISSED" || (incident.reopenUntilMs ?? 0) <= nowMs) return fail("INCIDENT_CHECK_NOT_PENDING");
+    const repliedAt = new Date(nowMs).toISOString();
+    checkReplies.push({ incidentId: id, kind: "CLOSE_CHECK", reply });
+    if (reply === "CALL_119") {
+      calls119.push(id);
+      incident.emergencyCall = { isAccepted: true, trigger: "MANUAL" };
+      incident.status = "RESOLVED";
+      incident.action = { actionType: "CALL_119", by: "SELF", actedAt: repliedAt, actedById: viewer.id };
+      incident.close = { closeMethod: "CALL_119", linkedIncidentId: null };
+      incident.reopenUntilMs = null;
+      incident.contactViewBaseUntilMs = nowMs + MOCK_ACTION_RULES.contactViewAfterCloseSec * 1000;
+      incident.contactViewUntilMs = incident.contactViewBaseUntilMs;
+    }
+    incident.closeCheckRequested = false;
+    const data = { incidentId: id, status: incident.status, reply, repliedAt };
+    closeCheckResults.set(clientRequestId, data);
+    emitUpdate(incident, false);
+    return ok(data);
+  }
+
+  /**
+   * `POST /incidents/{id}/dispatch-checks`: 출동 뒤 도착 확인의 답(명세 03 F-INC-11, 서버 #135).
+   * 묻고 답을 기다리는 동안에만 받습니다(아니면 409 `INCIDENT_CHECK_NOT_PENDING`). "가는 중"이면 다시 물을 시각을 돌려주고, "못 감"이면 119 보류로 둡니다.
+   */
+  async function replyDispatchCheck(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    const body = (await req.json().catch(() => null)) as { reply?: unknown } | null;
+    const reply = body?.reply;
+    if (reply !== "ARRIVED" && reply !== "ON_THE_WAY" && reply !== "CANNOT_GO") return fail("VALIDATION_FAILED", { fields: [{ field: "reply", reason: "invalid" }] });
+    if (checkReplyFailures > 0) {
+      checkReplyFailures -= 1;
+      return fail("INTERNAL_ERROR");
+    }
+    if (!incident.isAssigned || !actedBy(incident, viewer.id)) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (!incident.dispatchCheckPending) return fail("INCIDENT_CHECK_NOT_PENDING");
+    const nowMs = now().getTime();
+    checkReplies.push({ incidentId: id, kind: "DISPATCH_CHECK", reply });
+    incident.dispatchCheckPending = false;
+    const nextCheckAt = reply === "ON_THE_WAY" ? new Date(nowMs + MOCK_DISPATCH_CHECK_SEC * 1000).toISOString() : null;
+    incident.timer = reply === "ON_THE_WAY" ? "DISPATCH_CHECK" : reply === "CANNOT_GO" ? "CALL_HOLD" : null;
+    incident.dueAt = nextCheckAt;
+    emitUpdate(incident, false);
+    return ok({ incidentId: id, reply, nextCheckAt });
+  }
+
   /** 다음 오탐 취소 요청을 이 오류로 거절합니다(시험용). */
   let reopenRejection: ErrorCode | null = null;
 
@@ -1335,6 +1429,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
     const reopening = /^\/incidents\/([^/]+)\/reopenings$/.exec(path);
     if (req.method === "POST" && reopening) return reopenIncident(req, decodeURIComponent(reopening[1]!));
+    const closeCheck = /^\/incidents\/([^/]+)\/close-check-replies$/.exec(path);
+    if (req.method === "POST" && closeCheck) return replyCloseCheck(req, decodeURIComponent(closeCheck[1]!));
+    const dispatchCheck = /^\/incidents\/([^/]+)\/dispatch-checks$/.exec(path);
+    if (req.method === "POST" && dispatchCheck) return replyDispatchCheck(req, decodeURIComponent(dispatchCheck[1]!));
     const reportDetail = /^\/reports\/([^/]+)$/.exec(path);
     if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
     const reportRejection = /^\/reports\/([^/]+)\/rejection$/.exec(path);
@@ -1411,6 +1509,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     actions,
     actionAttempts,
     calls119,
+    checkReplies,
+    failNextCheckReplies(count) {
+      checkReplyFailures = count;
+    },
     failNextActions(count, options = {}) {
       actionFailures = { count, recorded: options.recorded === true };
     },
