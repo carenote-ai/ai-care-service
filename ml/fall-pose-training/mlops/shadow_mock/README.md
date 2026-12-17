@@ -18,12 +18,13 @@ SHADOW_TEST_DB_URL=$DB_URL python -m pytest tests -q
 
 ## 기대 결과
 
-- 고른 사건 6건(LYING_TO_FALL은 고르지 않음), 씀 2건, 건너뜀 4건(형식 버전 1, 사람 없음, 15fps 아님 2건)
-- 두 번째 실행: 씀 0건. 건너뛴 4건은 행이 없어 다시 고릅니다(#875 skip_reason 이 생기면 건너뛴 사건도 행으로 남김)
+- 고른 사건 6건(LYING_TO_FALL은 고르지 않음), 씀 2건, 건너뜀 4건(NO_Z 1건, NO_PERSON 1건, LOW_FPS 2건)
+- 건너뛴 4건도 `skip_reason`과 함께 행으로 남고 `fall_prob`·`predicted_fall`은 비어 있습니다(#875)
+- 두 번째 실행: 고른 사건 0건. 같은 모델 버전으로는 판정한 사건도 건너뛴 사건도 다시 고르지 않습니다
 - 진짜 모델 파일(`fall-filter` v1)로 돌리면 `fall_15fps`의 `fall_prob`가 `sit_15fps`보다 높아야 합니다. 합성 자세라 점수 크기 자체는 의미가 없습니다
 
 ```sql
-SELECT i.incident_id, p.fall_prob, p.predicted_fall
+SELECT i.incident_id, p.fall_prob, p.predicted_fall, p.skip_reason
 FROM shadow_mock.shadow_predictions p JOIN shadow_mock.ml_shadow_incidents i USING (incident_id)
 ORDER BY i.detected_at;
 ```

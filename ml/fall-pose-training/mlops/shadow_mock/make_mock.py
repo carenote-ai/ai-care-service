@@ -7,9 +7,9 @@
 |---|---|---|
 | fall_15fps (클립 2개: 넘어짐·앉기) | v2 | 둘 다 판정, 높은 값을 씀 |
 | sit_15fps | v2 | 판정, 진짜 모델이면 fall_15fps보다 낮음 |
-| fall_10fps, fall_5fps | v2 | 건너뜀(15fps 아님) |
-| fall_v1 | v1(z 없음) | 건너뜀 |
-| empty | v2, 사람 없음 | 건너뜀 |
+| fall_10fps, fall_5fps | v2 | 건너뜀(LOW_FPS, 행으로 남김) |
+| fall_v1 | v1(z 없음) | 건너뜀(NO_Z, 행으로 남김) |
+| empty | v2, 사람 없음 | 건너뜀(NO_PERSON, 행으로 남김) |
 | lying_to_fall | v2, start_type LYING_TO_FALL | 고르지 않음 |
 
 사용: DB_URL=postgres://... python -m mlops.shadow_mock.make_mock   (ml/fall-pose-training 에서)

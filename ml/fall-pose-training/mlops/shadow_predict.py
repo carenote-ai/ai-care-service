@@ -14,7 +14,9 @@
    클립 점수는 이어진 두 창이 함께 넘는 값 max_i min(p_i, p_i+1)(학습 평가·기기 상태 기계의 "2연속"과 같음).
    사건 점수는 판정한 클립 중 가장 높은 값(클립이 넘어진 때 앞 5초 + 뒤 5초라 넘어진 순간 위치는 모름, #785)
 6. INSERT ... ON CONFLICT DO NOTHING 으로 씀(유일 조건: 사건·모델·버전). 다시 돌려도 결과가 같음
-7. 건너뛴 사건 수와 이유를 로그로 남김(사건 ID·좌표는 찍지 않음)
+   판정하지 못한 사건도 skip_reason 과 함께 한 행 남김(fall_prob·predicted_fall 은 NULL, #875).
+   그래서 같은 모델 버전으로는 다시 고르지 않음
+7. 건너뛴 사건 수와 사유를 로그로 남김(사건 ID·좌표는 찍지 않음)
 
 사용(ml 이미지 안, /app 에서):
   DB_URL=postgres://... python -m mlops.shadow_predict --config config/detection.yaml
@@ -49,24 +51,34 @@ MIN_FPS = 12.5  # 15fps 단계만 판정. 기기 fps 단계는 15·10·5라 그 
 BATCH_LIMIT = 500
 
 
+# 건너뛴 사유(shadow_predictions.skip_reason, 명세 07장 4-9 사유 값 표, #875)
+NO_CLIP = "NO_CLIP"  # 사건에 클립이 없음
+NO_Z = "NO_Z"  # 형식 버전 1(관절에 z 없음)
+LOW_FPS = "LOW_FPS"  # 15fps보다 낮은 클립(10·5fps). 늘려서 판정하지 않음
+NO_FRAMES = "NO_FRAMES"  # 프레임이 비어 있음
+BAD_SHAPE = "BAD_SHAPE"  # 관절 수·값 개수가 계약과 다름
+TOO_SHORT = "TOO_SHORT"  # 3초(45프레임) 이하라 2연속 판정에 창이 모자람
+NO_PERSON = "NO_PERSON"  # 모든 프레임에 사람이 없음
+
+
 @dataclass(frozen=True)
 class Skip:
-    reason: str
+    reason: str  # 위 사유 값 중 하나
 
 
 def clip_to_array(clip: dict) -> np.ndarray | Skip:
     """클립 프레임 → 15fps 격자의 (T, 33, 4) [x, y, z, 신뢰도]."""
     if int(clip.get("schema_version") or 1) < 2:
-        return Skip("형식 버전 1(z 없음)")
+        return Skip(NO_Z)
     if float(clip.get("fps") or 0) < MIN_FPS:
-        return Skip("15fps 아님")
+        return Skip(LOW_FPS)
     frames = sorted(clip.get("frames") or [], key=lambda f: f["t"])
     if not frames:
-        return Skip("프레임 없음")
+        return Skip(NO_FRAMES)
     ts = np.array([f["t"] for f in frames], dtype=np.float64)
     lm = np.array([f["lm"] for f in frames], dtype=np.float32)
     if lm.ndim != 3 or lm.shape[1:] != (LANDMARKS, 4):
-        return Skip("관절 모양 다름")
+        return Skip(BAD_SHAPE)
     grid = np.arange(0.0, ts[-1] + 1e-6, 1000.0 / TARGET_FPS)
     idx = np.clip(np.searchsorted(ts, grid), 1, len(ts) - 1) if len(ts) > 1 else np.zeros(len(grid), dtype=np.int64)
     if len(ts) > 1:
@@ -74,9 +86,9 @@ def clip_to_array(clip: dict) -> np.ndarray | Skip:
         idx = np.where(nearer_left, idx - 1, idx)
     arr = lm[idx]
     if len(arr) <= WINDOW_FRAMES:  # 2연속 판정에 창이 2개 이상 필요
-        return Skip("3초 이하")
+        return Skip(TOO_SHORT)
     if not (arr[:, :, 3] > 0.05).any():
-        return Skip("사람 없음")
+        return Skip(NO_PERSON)
     return arr
 
 
@@ -116,7 +128,7 @@ class Scorer:
 def predict_incident(scorer: Scorer, clips: list[dict]) -> float | Skip:
     """판정한 클립 중 가장 높은 점수. 판정한 클립이 없으면 첫 클립의 건너뛴 이유."""
     if not clips:
-        return Skip("클립 없음")
+        return Skip(NO_CLIP)
     arrays = [clip_to_array(c) for c in clips]
     probs = [scorer.clip_prob(a) for a in arrays if not isinstance(a, Skip)]
     return max(probs) if probs else arrays[0]
@@ -157,8 +169,9 @@ def run(conn, scorer: Scorer, model_version: str, threshold: float, schema: str 
         "ORDER BY i.detected_at LIMIT %s"
     ).format(s=s)
     insert = sql.SQL(
-        "INSERT INTO {s}.shadow_predictions (incident_id, model_name, model_version, fall_prob, predicted_fall, predicted_at) "
-        "VALUES (%s, %s, %s, %s, %s, now()) ON CONFLICT (incident_id, model_name, model_version) DO NOTHING"
+        "INSERT INTO {s}.shadow_predictions"
+        " (incident_id, model_name, model_version, fall_prob, predicted_fall, skip_reason, predicted_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, now()) ON CONFLICT (incident_id, model_name, model_version) DO NOTHING"
     ).format(s=s)
     counts: Counter = Counter()
     with conn, conn.cursor() as cur:
@@ -168,9 +181,10 @@ def run(conn, scorer: Scorer, model_version: str, threshold: float, schema: str 
         for incident_id, clips in rows:
             result = predict_incident(scorer, clips or [])
             if isinstance(result, Skip):
-                counts[f"건너뜀: {result.reason}"] += 1
+                cur.execute(insert, (incident_id, MODEL_NAME, model_version, None, None, result.reason))
+                counts[f"건너뜀: {result.reason}"] += cur.rowcount
                 continue
-            cur.execute(insert, (incident_id, MODEL_NAME, model_version, result, result >= threshold))
+            cur.execute(insert, (incident_id, MODEL_NAME, model_version, result, result >= threshold, None))
             counts["씀"] += cur.rowcount
     return counts
 

@@ -65,13 +65,13 @@ def test_resample_to_15fps(fps):
 
 
 def test_skip_v1_low_fps_empty_short():
-    assert sp.clip_to_array(make_clip("fall", 15, version=1)) == sp.Skip("형식 버전 1(z 없음)")
-    assert sp.clip_to_array(make_clip("fall", 10)) == sp.Skip("15fps 아님")
-    assert sp.clip_to_array(make_clip("fall", 5)) == sp.Skip("15fps 아님")
-    assert sp.clip_to_array(make_clip("empty", 15)) == sp.Skip("사람 없음")
+    assert sp.clip_to_array(make_clip("fall", 15, version=1)) == sp.Skip(sp.NO_Z)
+    assert sp.clip_to_array(make_clip("fall", 10)) == sp.Skip(sp.LOW_FPS)
+    assert sp.clip_to_array(make_clip("fall", 5)) == sp.Skip(sp.LOW_FPS)
+    assert sp.clip_to_array(make_clip("empty", 15)) == sp.Skip(sp.NO_PERSON)
     short = make_clip("fall", 15)
     short["frames"] = short["frames"][:45]  # 0~2.93초 → 15fps 격자 45프레임, 창 1개
-    assert sp.clip_to_array(short) == sp.Skip("3초 이하")
+    assert sp.clip_to_array(short) == sp.Skip(sp.TOO_SHORT)
 
 
 def test_incident_uses_best_clip_and_skips_when_none(scorer):
@@ -79,8 +79,8 @@ def test_incident_uses_best_clip_and_skips_when_none(scorer):
     p_fall, p_sit = (scorer.clip_prob(sp.clip_to_array(c)) for c in (fall, sit))
     assert sp.predict_incident(scorer, [sit, fall]) == max(p_fall, p_sit)
     assert sp.predict_incident(scorer, [v1, sit]) == p_sit  # 건너뛴 클립은 빼고 판정
-    assert sp.predict_incident(scorer, [v1]) == sp.Skip("형식 버전 1(z 없음)")
-    assert sp.predict_incident(scorer, []) == sp.Skip("클립 없음")
+    assert sp.predict_incident(scorer, [v1]) == sp.Skip(sp.NO_Z)
+    assert sp.predict_incident(scorer, []) == sp.Skip(sp.NO_CLIP)
 
 
 def test_two_consecutive_windows():
@@ -124,24 +124,35 @@ def test_run_on_mock_db(scorer):
         first = sp.run(conn, scorer, "test", 0.58, schema="shadow_mock")
         assert first["고른 사건"] == 6  # LYING_TO_FALL 은 고르지 않음
         assert first["씀"] == 2
-        assert first["건너뜀: 형식 버전 1(z 없음)"] == 1
-        assert first["건너뜀: 사람 없음"] == 1
-        assert first["건너뜀: 15fps 아님"] == 2
+        assert first["건너뜀: NO_Z"] == 1
+        assert first["건너뜀: NO_PERSON"] == 1
+        assert first["건너뜀: LOW_FPS"] == 2
 
         second = sp.run(conn, scorer, "test", 0.58, schema="shadow_mock")
-        assert second["씀"] == 0  # 다시 돌려도 새 행 없음(건너뛴 4건만 다시 고름)
-        assert second["고른 사건"] == 4
+        assert second["고른 사건"] == 0  # 건너뛴 사건도 사유와 함께 남아 다시 고르지 않음(#875)
 
         other = sp.run(conn, scorer, "test2", 0.58, schema="shadow_mock")
-        assert other["씀"] == 2  # 다른 모델 버전은 따로 기록
+        assert other["고른 사건"] == 6 and other["씀"] == 2  # 다른 모델 버전은 따로 기록
 
+        names = {r["incident_id"]: r["name"] for r in mock_incidents()}
         with conn.cursor() as cur:
-            cur.execute("SELECT count(*), min(fall_prob), max(fall_prob), bool_and(predicted_fall = (fall_prob >= 0.58)) FROM shadow_mock.shadow_predictions")
+            cur.execute(
+                "SELECT count(*), min(fall_prob), max(fall_prob), bool_and(predicted_fall = (fall_prob >= 0.58)) "
+                "FROM shadow_mock.shadow_predictions WHERE skip_reason IS NULL"
+            )
             n, lo, hi, consistent = cur.fetchone()
-            names = {r["incident_id"]: r["name"] for r in mock_incidents()}
-            cur.execute("SELECT DISTINCT incident_id::text FROM shadow_mock.shadow_predictions")
+            cur.execute("SELECT DISTINCT incident_id::text FROM shadow_mock.shadow_predictions WHERE skip_reason IS NULL")
             written = {names[r[0]] for r in cur.fetchall()}
+            cur.execute(
+                "SELECT incident_id::text, skip_reason, fall_prob, predicted_fall FROM shadow_mock.shadow_predictions "
+                "WHERE skip_reason IS NOT NULL AND model_version = 'test'"
+            )
+            skipped = {names[r[0]]: r[1:] for r in cur.fetchall()}
         assert n == 4 and 0.0 <= lo <= hi <= 1.0 and consistent
         assert written == {"fall_15fps", "sit_15fps"}
+        assert {k: v[0] for k, v in skipped.items()} == {
+            "fall_10fps": "LOW_FPS", "fall_5fps": "LOW_FPS", "fall_v1": "NO_Z", "empty": "NO_PERSON",
+        }
+        assert all(v[1:] == (None, None) for v in skipped.values())  # 건너뛴 행은 점수 없음
     finally:
         conn.close()
