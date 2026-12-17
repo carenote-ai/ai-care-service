@@ -31,7 +31,7 @@ import { countOnlineDevices, evaluateActivation, loadAlertReachability, loadAssi
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
-import { loadDeviceSummaries, loadOpenIncidents } from "./dashboard.repository.js";
+import { loadDeviceSummaries, loadOpenIncidents, loadVisitLogsToday } from "./dashboard.repository.js";
 import { dashboardStateOf } from "./dashboard.rules.js";
 import * as repo from "./recipients.repository.js";
 
@@ -124,10 +124,11 @@ export function createRecipientsService(deps: RecipientsDeps) {
 
   /** 담당자 상세는 허용 목록으로 하나씩 고릅니다(F-RCP-05 3번). 생년월일·수급여부·주소·건강정보는 싣지 않습니다. */
   async function staffDetailOf(row: repo.RecipientRow): Promise<RecipientStaffDetail> {
-    const [assignees, deviceRows, openIncidents] = await Promise.all([
+    const [assignees, deviceRows, openIncidents, visits] = await Promise.all([
       repo.listAssignmentRows(db, row.id),
       loadDeviceSummaries(db, [row.id], offlineThresholdSec),
       loadOpenIncidents(db, [row.id]),
+      loadVisitLogsToday(db, [row.id]),
     ]);
     const device = deviceRows[0];
     const devices = { total: device?.total ?? 0, offline: device?.offline ?? 0, tooDark: device?.tooDark ?? 0 };
@@ -139,7 +140,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       gender: row.gender,
       careGroup: row.careGroup,
       status: row.status,
-      level: dashboardStateOf({ openIncidents, devices }).level,
+      // 대시보드 카드와 같은 색이 되도록 오늘 안부확인 규칙 알림도 넣습니다(#161).
+      level: dashboardStateOf({ openIncidents, devices, hasVisitFlag: visits.flagged.has(row.id) }).level,
       phone: row.phoneEnc ? await cipher.decrypt("phone", row.phoneEnc) : null,
       assignees: assignees.map((assignee) => ({
         userId: assignee.userId,

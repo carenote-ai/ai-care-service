@@ -29,6 +29,7 @@ import { GuardianReportView } from "./pages/GD-031_ReportView/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
+import { MonitoringDashboard } from "./pages/SW-010_MonitoringDashboard/index.js";
 import { ROUTES } from "./routes.js";
 
 /**
@@ -37,7 +38,6 @@ import { ROUTES } from "./routes.js";
  */
 const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
-  { path: ROUTES.socialWorkerHome, screenId: "SW-010", title: "대시보드", frame: "menu" },
   { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
@@ -61,6 +61,8 @@ export function App() {
           {/* 떠 있는 "질문" 버튼과 챗봇 시트(#689). 온보딩 화면(CM-030·040)은 밖에 둡니다. */}
           <Route element={<ReportChatLayout />}>
             <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
+            {/* SW-010 사회복지사 모니터링 대시보드(#161) */}
+            <Route path={ROUTES.socialWorkerHome} element={<MonitoringDashboard />} />
             <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
             <Route path="/gd/incidents/:incidentId" element={<GuardianIncident />} />
             {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}

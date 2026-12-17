@@ -133,6 +133,8 @@ export interface CareApi {
   listOfflineCache(): Promise<RecipientOfflineCacheItem[]>;
   /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
   listAllDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 사회복지사 대시보드(`SW-010`): 배정된 대상자 전부와 상단 요약 */
+  getDashboard(): Promise<recipients.DashboardView>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
@@ -240,6 +242,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
     listOfflineCache: () => recipients.listOfflineCache(authed),
     listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
+    getDashboard: () => recipients.getDashboard(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),

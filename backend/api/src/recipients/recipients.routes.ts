@@ -62,8 +62,9 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           return okList(request.traceId, items, nextCursor);
         }
         if (view === "dashboard") {
-          const { items, nextCursor } = await dashboard.list(requireAuthUser(request), query);
-          return okList(request.traceId, items, nextCursor);
+          const { items, nextCursor, summary } = await dashboard.list(requireAuthUser(request), query);
+          // 상단 요약은 `meta.summary`로 줍니다(명세 06장 8-4).
+          return ok(request.traceId, items, { nextCursor, summary });
         }
         const { items, nextCursor } = await service.list(requireAuthUser(request), query);
         return okList(request.traceId, items, nextCursor);

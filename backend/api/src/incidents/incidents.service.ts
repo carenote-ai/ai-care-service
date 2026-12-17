@@ -65,6 +65,8 @@ export interface IncidentsDeps {
   onAuditFallback?: (info: AuditFallbackInfo) => void | Promise<void>;
   /** 연장이 커밋된 뒤 열린 화면에 `INCIDENT_UPDATED`를 보냅니다(#101). 생략하면 보내지 않습니다. */
   incidentUpdated?: NotifyIncidentUpdated;
+  /** 영상 기능(LiveKit 설정)이 켜져 있는지(#182). 생략하면 꺼짐입니다. 열람 방이 아직 없을 때 `live.isVideoAvailable`에 씁니다. */
+  isLiveVideoEnabled?: boolean;
 }
 
 export interface IncidentActor {
@@ -222,6 +224,24 @@ export function createIncidentsService(deps: IncidentsDeps) {
   const viewAudit = deps.auditLog ?? createAuditLog({ store: createAuditStore(db) });
 
   /** 이 사건을 볼 수 있는 배정이 있는지 확인하고(403) 호출한 사람의 배정을 돌려줍니다. */
+  /**
+   * 진행 중인 사건의 실시간 열람 시간(#182). 열람 방이 있으면 방의 만료 시각, 아직 없으면(아무도 열람하지 않음) 1차 알림 시각 + `live_link_ttl_min`입니다.
+   * 닫혔거나 지났거나 1차 알림 전이면 `null`. 시각은 DB 시각입니다.
+   */
+  function liveWindowOf(
+    step1NotifiedAt: Date | null,
+    room: { expiresAt: Date; closedAt: Date | null; isVideoEnabled: boolean } | null,
+    isVideoConsented: boolean,
+    now: Date,
+  ): { expiresAt: Date; isVideoAvailable: boolean } | null {
+    if (room) {
+      return room.closedAt === null && room.expiresAt.getTime() > now.getTime() ? { expiresAt: room.expiresAt, isVideoAvailable: room.isVideoEnabled } : null;
+    }
+    if (step1NotifiedAt === null) return null;
+    const expiresAt = new Date(step1NotifiedAt.getTime() + config.incident.live_link_ttl_min * 60_000);
+    return expiresAt.getTime() > now.getTime() ? { expiresAt, isVideoAvailable: deps.isLiveVideoEnabled === true && isVideoConsented } : null;
+  }
+
   async function requireViewer(executor: repo.DbReader, actor: IncidentActor, recipientId: string): Promise<{ userId: string; alertPriority: number | null }> {
     await assertRecipientAccess(executor, actor, recipientId);
     const assignment = await repo.findViewerAssignment(executor, recipientId, actor.userId);
@@ -413,6 +433,8 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const access = computeAccess(accessInputOf(incident, viewer, actions, now, reopenedIncidentId), accessConfig);
       const isOpen = isOpenStatus(incident.status);
       const latest = actions[actions.length - 1];
+      const live = isOpen ? liveWindowOf(incident.step1NotifiedAt, liveRoom, recipient.liveVideoConsentedAt !== null, now) : null;
+      const isAlertAssignee = viewer.alertPriority === 1 || viewer.alertPriority === 2;
 
       const baseRecipient = {
         id: recipient.id,
@@ -462,7 +484,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
           observation: { isRealtimeOk: incident.postureSummary === null, postureSummary: incident.postureSummary },
         },
         guardian: { isAlertEnabled: recipient.isGuardianAlertEnabled, readAt: iso(guardianReadAt) },
-        live: liveRoom && liveRoom.closedAt === null && liveRoom.expiresAt.getTime() > now.getTime() ? { expiresAt: liveRoom.expiresAt.toISOString(), isVideoAvailable: liveRoom.isVideoEnabled } : null,
+        live: live ? { expiresAt: live.expiresAt.toISOString(), isVideoAvailable: live.isVideoAvailable } : null,
         action: latest
           ? { id: latest.id, actionType: latest.actionType, actedBy: latest.userId, actedByName: latest.userName, actedAt: latest.actedAt.toISOString() }
           : null,
@@ -488,8 +510,8 @@ export function createIncidentsService(deps: IncidentsDeps) {
         myNotification,
         myPermissions: {
           canAct: access.canAct,
-          // 실시간 열람 연장은 #182가 채웁니다. 이 이슈에서는 자리만 두고 거짓으로 돌려줍니다.
-          canExtendLive: false,
+          // 실시간 열람 연장(#182): 사건이 진행 중이고 열람 시간이 남아 있으며 연장 횟수가 남은 1·2차 담당자만.
+          canExtendLive: live !== null && isAlertAssignee && (liveRoom?.extendCount ?? 0) < config.incident.live_extend_max_count,
           view: access.view,
           contactViewUntil: iso(access.contactViewUntil),
           canExtendContactView: access.canExtendContactView,
