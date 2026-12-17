@@ -13,7 +13,8 @@ import {
 } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import type { EmergencyCall } from "@ai-care/shared/emergency-call";
-import { enqueueIncidentReportOnce } from "@ai-care/shared/escalation";
+import { enqueueEscalationTimer, enqueueIncidentReportOnce, notifyGuardiansOfLyingChain, secondsAfter } from "@ai-care/shared/escalation";
+import { recordIncidentEvent } from "@ai-care/shared/incident";
 import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -91,7 +92,7 @@ function factsOf(actions: readonly repo.ActionRow[]): { closeAction: ActionFact 
 }
 
 /** 결정이 `ACCEPT`이 아닐 때 부르는 쪽에 돌려줄 오류. */
-function errorOf(decision: Exclude<ActionDecision, { kind: "ACCEPT" }>, status: IncidentStatus): Error {
+function errorOf(decision: Exclude<ActionDecision, { kind: "ACCEPT" | "ESCALATE_CHAIN" }>, status: IncidentStatus): Error {
   switch (decision.kind) {
     case "ALREADY_CLOSED":
       return appErrorOf("INCIDENT_ALREADY_CLOSED", { status });
@@ -169,6 +170,7 @@ export function createActionsService(deps: ActionsDeps) {
         hasMemo: boolean;
         afterCloseCommit: (() => Promise<void>) | null;
       }
+    | { kind: "ESCALATED"; response: ActionResponse; recipientId: string; step: Step | null; at: Date; fromStatus: IncidentStatus }
     | { kind: "REPLAY"; response: ActionResponse; actionType: string; incidentId: string };
 
   return {
@@ -229,7 +231,56 @@ export function createActionsService(deps: ActionsDeps) {
           },
           accessConfig,
         );
-        const decision = decideAction({ status: incident.status, actionType: body.actionType, closeMethod: body.closeMethod, access, latestAction: facts.latestAction });
+        const decision = decideAction({
+          status: incident.status,
+          escalationMode: incident.escalationMode,
+          actionType: body.actionType,
+          closeMethod: body.closeMethod,
+          access,
+          latestAction: facts.latestAction,
+        });
+        if (decision.kind === "ESCALATE_CHAIN") {
+          // 누움 확인 → 낙상 체인(F-INC-08). 사건은 끝나지 않고 단계·상태도 그대로입니다. 방식과 다음 동작·마감만 바꿉니다.
+          const dueAt = secondsAfter(now, config.alert.action_timeout_sec);
+          const switched = await actionRepo.switchLyingToChainByAction(tx, { incidentId: incident.id, expectedStatus: incident.status, dueAt });
+          if (!switched) {
+            // 잠금을 잡고 읽은 직후라 보통 일어나지 않습니다. 일어나면 조치 행을 만들기 전에 던져 아무것도 남기지 않습니다.
+            throw appErrorOf("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+          }
+          const action = await actionRepo.insertAction(tx, {
+            incidentId: incident.id,
+            userId: actor.userId,
+            actionType: "ESCALATE_CHAIN",
+            closeMethod: null,
+            memo: body.memo === undefined || body.memo === "" ? null : body.memo,
+            clientRequestId: body.clientRequestId,
+            actedAt: now,
+          });
+          const step = stepOf(incident.currentStep);
+          if (step !== null) {
+            // 조치 제한시간(`alert.action_timeout_sec`)을 새로 시작합니다. 같은 단계의 조치 타이머가 앞서 등록됐을 수 있어 `seq` 1로 키를 구분합니다(방식은 한 번만 바뀜).
+            await enqueueEscalationTimer(ctx, { incidentId: incident.id, traceId: incident.traceId, step, phase: "ACTION", dueAt, delaySec: config.alert.action_timeout_sec, seq: 1 });
+          }
+          await recordIncidentEvent(tx, {
+            incidentId: incident.id,
+            kind: "STEP_CHANGED",
+            detail: { reason: "ESCALATE_CHAIN", fromMode: "CONFIRM_ONLY", toMode: "CHAIN", step },
+            occurredAt: now,
+          });
+          await notifyGuardiansOfLyingChain(ctx, incident, now);
+          return {
+            kind: "ESCALATED",
+            recipientId: incident.recipientId,
+            step,
+            at: now,
+            fromStatus: incident.status,
+            response: {
+              incidentId: incident.id,
+              status: incident.status,
+              action: { id: action.id, actionType: action.actionType, actedBy: action.userId, actedAt: action.actedAt.toISOString() },
+            },
+          };
+        }
         if (decision.kind !== "ACCEPT") {
           throw errorOf(decision, incident.status);
         }
@@ -327,6 +378,18 @@ export function createActionsService(deps: ActionsDeps) {
           await reportEmergency(committed.incidentId, traceId);
         }
         logger.info("같은 요청 ID의 조치를 다시 받아 처음 결과를 돌려줌", { traceId, incidentId: committed.incidentId });
+        return committed.response;
+      }
+
+      if (committed.kind === "ESCALATED") {
+        logger.info("누움 확인 사건을 낙상 체인으로 전환", { traceId, incidentId: committed.response.incidentId, fromStatus: committed.fromStatus });
+        await publishUpdated({ incidentId: committed.response.incidentId, recipientId: committed.recipientId, status: committed.response.status, step: committed.step, at: committed.at, traceId });
+        await auditAction({
+          actorId: actor.userId,
+          incidentId: committed.response.incidentId,
+          traceId,
+          detail: { actionType: body.actionType, closeMethod: "NONE", fromStatus: committed.fromStatus, toStatus: committed.response.status, isOverride: false, hasMemo: body.memo !== undefined && body.memo !== "" },
+        });
         return committed.response;
       }
 

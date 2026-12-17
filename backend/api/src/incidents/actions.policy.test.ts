@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChosenCloseMethod, IncidentStatus } from "@ai-care/contracts";
+import type { ChosenCloseMethod, EscalationMode, IncidentStatus } from "@ai-care/contracts";
 import { loadConfig } from "@ai-care/shared";
 import { describe, expect, it } from "vitest";
 import { decideAction, type ActionDecision, type RecordableAction } from "./actions.policy.js";
@@ -25,6 +25,8 @@ interface Case {
   status: IncidentStatus;
   actionType: RecordableAction;
   closeMethod?: ChosenCloseMethod;
+  /** 사건의 알림 방식. 생략하면 낙상 체인 */
+  escalationMode?: EscalationMode;
   /** 이전 조치(끝난 사건) */
   prior?: ActionFact;
   /** 조치 시각에서 몇 분 뒤에 누르는지 */
@@ -38,7 +40,7 @@ function decide(c: Case): ActionDecision {
     { now: at(c.nowMin ?? 0), status: c.status, viewerId: me, alertPriority: 1, closeAction: closing, latestAction: prior, contactViewUntil: null, extendCount: null, extendedBy: null },
     accessConfig,
   );
-  return decideAction({ status: c.status, actionType: c.actionType, closeMethod: c.closeMethod, access, latestAction: prior });
+  return decideAction({ status: c.status, escalationMode: c.escalationMode ?? "CHAIN", actionType: c.actionType, closeMethod: c.closeMethod, access, latestAction: prior });
 }
 
 const accepted = (decision: ActionDecision) => {
@@ -136,5 +138,24 @@ describe("끝난 사건: 조치의 우선순위 119 신고 > 현장 출동 > 오
   it("119 신고 없이 RESOLVED가 된 사건(ESCALATED_119 뒤의 오탐 등)은 대응 중이 아니라 409다", () => {
     expect(decide({ status: "RESOLVED", actionType: "CALL_119", prior: fact(other, "FALSE_ALARM"), nowMin: 1 })).toEqual({ kind: "ALREADY_CLOSED" });
     expect(decide({ status: "RESOLVED", actionType: "ON_SITE", closeMethod: "VISIT", nowMin: 1 })).toEqual({ kind: "ALREADY_CLOSED" });
+  });
+});
+
+describe("누움 확인 방식 사건의 조치 (F-INC-08)", () => {
+  it.each(["NOTIFYING_1ST", "NOTIFYING_2ND"] as const)("%s: 낙상 체인으로 전환은 종료 수단 없이 받고 사건을 끝내지 않는다", (status) => {
+    expect(decide({ status, escalationMode: "CONFIRM_ONLY", actionType: "ESCALATE_CHAIN" })).toEqual({ kind: "ESCALATE_CHAIN" });
+  });
+
+  it.each(["NOTIFYING_1ST", "NOTIFYING_2ND"] as const)("%s: 정상은 DISMISSED(화면만), 방문 필요는 RESOLVED(방문)", (status) => {
+    expect(accepted(decide({ status, escalationMode: "CONFIRM_ONLY", actionType: "FALSE_ALARM", closeMethod: "SCREEN_ONLY" }))).toMatchObject({ nextStatus: "DISMISSED", closeMethod: "SCREEN_ONLY", recordsClose: true });
+    expect(accepted(decide({ status, escalationMode: "CONFIRM_ONLY", actionType: "ON_SITE", closeMethod: "VISIT" }))).toMatchObject({ nextStatus: "RESOLVED", closeMethod: "VISIT", recordsClose: true });
+  });
+
+  it("이미 낙상 체인이거나 누움 확인 단계가 아니면 전환을 받지 않는다(403), 끝난 사건은 409", () => {
+    expect(decide({ status: "NOTIFYING_1ST", escalationMode: "CHAIN", actionType: "ESCALATE_CHAIN" })).toEqual({ kind: "NOT_ALLOWED" });
+    expect(decide({ status: "RECOVERY_PENDING", escalationMode: "CONFIRM_ONLY", actionType: "ESCALATE_CHAIN" })).toEqual({ kind: "NOT_ALLOWED" });
+    expect(decide({ status: "ESCALATED_119", escalationMode: "CONFIRM_ONLY", actionType: "ESCALATE_CHAIN" })).toEqual({ kind: "NOT_ALLOWED" });
+    expect(decide({ status: "RESOLVED", escalationMode: "CONFIRM_ONLY", actionType: "ESCALATE_CHAIN" })).toEqual({ kind: "ALREADY_CLOSED" });
+    expect(decide({ status: "DISMISSED", escalationMode: "CONFIRM_ONLY", actionType: "ESCALATE_CHAIN" })).toEqual({ kind: "ALREADY_CLOSED" });
   });
 });
