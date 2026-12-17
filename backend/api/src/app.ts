@@ -25,6 +25,7 @@ import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
+import { chatRoutes, type ChatRoutesDeps } from "./chat/chat.routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
@@ -64,6 +65,8 @@ export interface BuildAppOptions {
   deviceManagement?: DeviceManagementRoutesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 보고서 질문 `POST /chat/questions`(#167). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  chat?: ChatRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -144,6 +147,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.reports) {
         await v1.register(reportRoutes(options.reports));
+      }
+      if (options.chat) {
+        await v1.register(chatRoutes(options.chat));
       }
       if (options.pushTokens) {
         await v1.register(pushTokenRoutes(options.pushTokens));
