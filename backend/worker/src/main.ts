@@ -49,6 +49,7 @@ import {
   createLiveRoomCloseHandler,
   createMemoryRedisHub,
   liveKitConfigFromEnv,
+  stopIncidentModeIfDone,
 } from "@ai-care/shared/realtime";
 import { readEnv, resolvePushProvider, warnIfAckTokenSecretMissing } from "./env.js";
 import { createPdfRenderer, createReportMailSender } from "./report-delivery-adapters.js";
@@ -208,6 +209,9 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
   const devicePush = fcmClient ? createFcmDevicePush({ client: fcmClient, fcmTimeoutSec: config.alert.fcm_timeout_sec }) : createRecordingDevicePush(logger);
   const recheckRequester = createRecheckRequester({ db: queue.db, redis, push: devicePush, config, logger });
 
+  // 사건 모드 유지 조건: 체인 진행과 실시간 열람 시간(#182). API의 상태 확인과 같은 판정입니다.
+  const modeConditions = createDbModeConditions(queue.db);
+
   // 단계별 처리기 등록표(#103). DLQ 처리기의 주기 점검(#107 할 일 5)과 같은 함수로 만듭니다(늦어진 사건 규칙 `withResumeRules` 포함).
   // 재확인에서 위험 지속이면 커밋한 뒤 119 접수 공통 함수(사유 `NO_RESPONSE`)를 부릅니다.
   // 119 보류 중 담당자 전원에게 알림이 닿지 않아 조건 미달이어도 넘기는 사건(부록 B 307번, #556)과
@@ -236,6 +240,8 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
     closeCheckWatch: createCloseCheckWatch(redis),
     reportDispatch119,
     startIncidentMode: createIncidentModeStarter({ db: queue.db, redis, logger }),
+    // 확인이 끝나 유지 조건이 사라지면 커밋 뒤 사건 모드를 끕니다(F-INC-07 1번).
+    stopIncidentModeIfDone: (input) => stopIncidentModeIfDone({ db: queue.db, redis, conditions: modeConditions }, input),
   });
   const chainStepGuard = createChainStepGuard(queue.db);
   const escalationTimerGuard = createEscalationTimerGuard(queue.db);
@@ -243,8 +249,6 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
   // 실시간 열람 닫기(#182). 영상 방 지우기는 LiveKit 설정(`LIVEKIT_URL`·`LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET`)이 있을 때만 합니다.
   const liveKit = liveKitConfigFromEnv();
   const liveRooms = liveKit ? createLiveKitRoomService(liveKit) : null;
-  // 사건 모드 유지 조건: 체인 진행과 실시간 열람 시간(#182). API의 상태 확인과 같은 판정입니다.
-  const modeConditions = createDbModeConditions(queue.db);
 
   // 긴급 큐 처리: `PUSH_SEND`(1차·2차·보호자 알림), `ESCALATION_TIMER`(확인·조치 타이머, #103), `INCIDENT_CLOSED`(종료 후처리, #134),
   // `LINK_EXPIRE`·`LIVE_ROOM_CLOSE`(열람 만료·영상 방 닫기, #182). 다른 종류는 그 이슈가 처리기를 이 등록표에 더합니다.

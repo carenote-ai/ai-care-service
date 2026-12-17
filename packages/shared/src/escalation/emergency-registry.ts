@@ -4,7 +4,7 @@ import type { Logger } from "../logger.js";
 import type { SendOpsAlert } from "../ops-alert/send.js";
 import type { Outbox } from "../queue/outbox.js";
 import { createCallRetryHandlers } from "./call-retry.js";
-import { createEscalationPhaseRegistry, type EscalationPhaseRegistry } from "./phase-registry.js";
+import { createEscalationPhaseRegistry, type EscalationPhaseHandler, type EscalationPhaseRegistry } from "./phase-registry.js";
 import type { RecheckRequester } from "./recheck.js";
 import { createRecheckHandlers, type RecheckHandlerDeps } from "./recheck-handlers.js";
 import { withResumeRules } from "./resume-rules.js";
@@ -41,11 +41,66 @@ export interface EmergencyPhaseRegistryDeps {
   reportDispatch119: DispatchCheckHandlerDeps["reportDispatch119"];
   /** 출동 확인 끝 재확인을 시작할 때 사건 모드를 다시 켭니다(`INCIDENT_MODE_START`, 명세 F-INC-07 1번). */
   startIncidentMode?: DispatchCheckHandlerDeps["startIncidentMode"];
+  /**
+   * 닫은 뒤 확인·출동 확인이 끝나 사건 모드 유지 조건이 모두 사라졌을 수 있을 때, 커밋한 뒤 부릅니다(`stopIncidentModeIfDone`).
+   * 유지 판정은 그 함수가 하고(`decideIncidentModeKeep`), 이미 멈췄으면 아무것도 보내지 않습니다. 생략하면 부르지 않습니다.
+   */
+  stopIncidentModeIfDone?: (input: { incidentId: string; traceId: string }) => Promise<unknown>;
+}
+
+/**
+ * 닫은 뒤 확인(`CLOSE_CHECK`)·출동 확인(`DISPATCH_CHECK`)과 그 끝의 재확인(`RECHECK`, 출동 확인 끝 갈래만)이 끝난 뒤
+ * 사건 모드를 끌 수 있는지 봅니다(명세 F-INC-07 1번 "남은 조건이 끝나는 쪽이 같은 함수를 부름", #134·#135).
+ * 처리기가 사건을 바꿨을 때(`ADVANCED`)만 커밋 뒤 일에 붙이고, 던져도 처리 결과는 그대로(오류 로그만) 둡니다.
+ */
+export function withModeStopAfterChecks(
+  registry: EscalationPhaseRegistry,
+  deps: { stopIncidentModeIfDone: NonNullable<EmergencyPhaseRegistryDeps["stopIncidentModeIfDone"]>; logger: Logger },
+): EscalationPhaseRegistry {
+  const wrap = (handler: EscalationPhaseHandler | undefined, applies: (input: Parameters<EscalationPhaseHandler>[0]) => boolean): EscalationPhaseHandler | undefined => {
+    if (!handler) {
+      return undefined;
+    }
+    return async (input) => {
+      const isTarget = applies(input);
+      const result = await handler(input);
+      if (!isTarget || result.kind !== "ADVANCED") {
+        return result;
+      }
+      const { incident } = input;
+      const previous = result.afterCommit;
+      return {
+        ...result,
+        afterCommit: async () => {
+          await previous?.();
+          try {
+            await deps.stopIncidentModeIfDone({ incidentId: incident.id, traceId: incident.traceId });
+          } catch (error) {
+            deps.logger.error("확인이 끝난 뒤 사건 모드 중지 확인 실패", { traceId: incident.traceId, incidentId: incident.id, reason: error instanceof Error ? error.name : "UNKNOWN" });
+          }
+        },
+      };
+    };
+  };
+  const always = () => true;
+  const isDispatchRecheck = ({ incident }: Parameters<EscalationPhaseHandler>[0]) => incident.status === "RESOLVED" && incident.callHoldReason === "DISPATCH_NO_REPLY";
+  const wrapped: Partial<Record<keyof EscalationPhaseRegistry, EscalationPhaseHandler | undefined>> = {
+    CLOSE_CHECK: wrap(registry.CLOSE_CHECK, always),
+    DISPATCH_CHECK: wrap(registry.DISPATCH_CHECK, always),
+    RECHECK: wrap(registry.RECHECK, isDispatchRecheck),
+  };
+  const merged: Partial<Record<string, EscalationPhaseHandler>> = { ...registry };
+  for (const [phase, handler] of Object.entries(wrapped)) {
+    if (handler) {
+      merged[phase] = handler;
+    }
+  }
+  return Object.freeze(merged) as EscalationPhaseRegistry;
 }
 
 export function createEmergencyPhaseRegistry(deps: EmergencyPhaseRegistryDeps): EscalationPhaseRegistry {
   const { config, logger, sendOpsAlert, requester } = deps;
-  return withRecoveryCheck(
+  const registry = withRecoveryCheck(
     withResumeRules(
       // `DISPATCH_CHECK`와 출동 확인 끝의 `CALL_HOLD`·`RECHECK` 갈래(#135). 그 밖의 사건은 #105의 처리기로 넘깁니다.
       withDispatchCheck(
@@ -72,6 +127,7 @@ export function createEmergencyPhaseRegistry(deps: EmergencyPhaseRegistryDeps): 
     ),
     { watch: deps.recoveryWatch, alert: config.alert, logger },
   );
+  return deps.stopIncidentModeIfDone ? withModeStopAfterChecks(registry, { stopIncidentModeIfDone: deps.stopIncidentModeIfDone, logger }) : registry;
 }
 
 /**

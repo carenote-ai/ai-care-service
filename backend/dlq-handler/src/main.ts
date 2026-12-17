@@ -25,7 +25,7 @@ import {
   type DlqConsumer,
 } from "@ai-care/shared/escalation";
 import { createSqsClient, createSqsGateway, readSqsEnv } from "@ai-care/shared/queue";
-import { createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
+import { createDbModeConditions, createIncidentUpdatedNotifier, createIoRedis, createMemoryRedisHub, stopIncidentModeIfDone } from "@ai-care/shared/realtime";
 import { canRunSweep, readEnv } from "./env.js";
 import { startDlqHandlerOutbox } from "./outbox-runtime.js";
 
@@ -84,6 +84,8 @@ const phaseRegistry = createEmergencyPhaseRegistry({
   closeCheckWatch: createCloseCheckWatch(redis),
   reportDispatch119,
   startIncidentMode: createIncidentModeStarter({ db: queue.db, redis, logger }),
+  // 확인이 끝나 유지 조건이 사라지면 커밋 뒤 사건 모드를 끕니다(F-INC-07 1번).
+  stopIncidentModeIfDone: (input) => stopIncidentModeIfDone({ db: queue.db, redis, conditions: createDbModeConditions(queue.db) }, input),
 });
 const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
 // REDIS_URL이 없으면 점검을 켜지 않습니다: 재확인 좌표를 읽지 못해 "판정 불가"가 되고, 긴급 워커와 같은 사건을 먼저 잡으면 정상일 때도 119가 늦어집니다. 인프라가 REDIS_URL을 넣은 뒤 켜집니다.

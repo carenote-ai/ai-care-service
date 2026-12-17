@@ -267,6 +267,7 @@ const app = await buildApp({
           startIncidentMode: async (input) => {
             await realtime.modes.startIncidentMode({ ...input, sourceDeviceId: null });
           },
+          stopIncidentModeIfDone: (input) => realtime.modes.stopIncidentModeIfDone(input),
         }
       : undefined,
   // 오탐으로 끝낸 사건 다시 열기(#179). 조치 기록과 같은 조건에서 엽니다. 새 사건의 1차 알림·사건 모드 시작은 감지 이벤트와 같은 실시간 연결점을 씁니다.

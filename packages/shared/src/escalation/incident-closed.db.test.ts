@@ -278,4 +278,38 @@ describe.skipIf(!TEST_DB_URL)("사건 종료 후처리 (#134)", () => {
     expect(published).toHaveLength(0);
     expect(await reportJobs(incident.id)).toHaveLength(0);
   });
+  it("닫은 뒤 확인 중인 오탐 사건(다음 동작 CLOSE_CHECK)은 종료 후처리가 와도 사건 모드를 끄지 않고, 확인이 끝난 뒤에야 끈다(#135)", async () => {
+    const w = await world({ status: "DISMISSED", closeMethod: "SCREEN_ONLY", hasLiveRoom: false });
+    await env.db.update(incidents).set({ timerPhase: "CLOSE_CHECK", timerDueAt: new Date(Date.now() + 30_000) }).where(eq(incidents.id, w.incident.id));
+    const { published, redis } = fakeRedis();
+
+    await deliver(closedMessage(w.incident), { redis });
+    expect(commands(published, "INCIDENT_MODE_STOP")).toHaveLength(0);
+    expect(await modeEvents(w.incident.id)).toHaveLength(0);
+
+    // 확인이 끝나 다음 동작이 비워지면 같은 판정(`createDbModeConditions`)이 한 번 끕니다.
+    await env.db.update(incidents).set({ timerPhase: null, timerDueAt: null }).where(eq(incidents.id, w.incident.id));
+    const stopped = await stopIncidentModeIfDone({ db: env.db, redis, conditions: createDbModeConditions(env.db) }, { incidentId: w.incident.id, traceId: w.incident.traceId });
+    expect(stopped.stopped).toBe(true);
+    expect(commands(published, "INCIDENT_MODE_STOP")).toHaveLength(1);
+    expect(await modeEvents(w.incident.id)).toHaveLength(1);
+  });
+
+  it("출동 확인 중(DISPATCH_CHECK)과 출동 확인 끝의 119 보류·재확인(DISPATCH_NO_REPLY) 중인 끝난 사건은 사건 모드를 유지한다(#135)", async () => {
+    const asked = await world({ status: "RESOLVED", closeMethod: "VISIT", hasLiveRoom: false });
+    await env.db.update(incidents).set({ timerPhase: "DISPATCH_CHECK", timerDueAt: new Date(Date.now() + 60_000) }).where(eq(incidents.id, asked.incident.id));
+    const held = await world({ status: "RESOLVED", closeMethod: "VISIT", hasLiveRoom: false });
+    await env.db.update(incidents).set({ timerPhase: "RECHECK", callHoldReason: "DISPATCH_NO_REPLY", timerDueAt: new Date(Date.now() + 60_000) }).where(eq(incidents.id, held.incident.id));
+    const { published, redis } = fakeRedis();
+
+    await deliver(closedMessage(asked.incident), { redis });
+    await deliver(closedMessage(held.incident), { redis });
+    expect(commands(published, "INCIDENT_MODE_STOP")).toHaveLength(0);
+
+    // 일반 119 보류(`DAILY_CAP` 등 `DISPATCH_NO_REPLY`가 아님)는 유지하지 않습니다.
+    const other = await world({ status: "RESOLVED", closeMethod: "VISIT", hasLiveRoom: false });
+    await env.db.update(incidents).set({ timerPhase: "RECHECK", callHoldReason: "DAILY_CAP", timerDueAt: new Date(Date.now() + 60_000) }).where(eq(incidents.id, other.incident.id));
+    await deliver(closedMessage(other.incident), { redis });
+    expect(commands(published, "INCIDENT_MODE_STOP")).toHaveLength(1);
+  });
 });
