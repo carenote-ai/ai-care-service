@@ -209,6 +209,8 @@ profiles:
       floor_still_min: 1
       non_bedroom_still_min: 1
       daytime_still_min: 2
+      sleep_still_min: 3 # [제안] 취침 시간대 침실의 누움 시연값 (03 F-DET-04 표)
+      after_recovery_still_min: 1 # [제안] 회복 확인 대기 중 다시 누웠을 때 시연값 (03 F-DET-04 표)
     fall:
       still_after_lying_sec: 30 # "누운 뒤 움직임 적음" 기준 시간. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 327번)
     ai:
