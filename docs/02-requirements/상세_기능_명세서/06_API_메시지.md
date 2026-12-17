@@ -668,7 +668,7 @@
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
-| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)는 GPU(vLLM, 필요할 때만) → Gemini(보안 확인 전, 부록 B 285번) → Bedrock, `chat`(챗봇)은 Gemini → Bedrock(GPU 안 씀). 순서는 인프라 확인 전(`infra/SPEC-llm.md`에 `chat`과 Gemini가 아직 없음). 2·3순위는 바뀔 수 있음. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 290번). Gemini 키는 LiteLLM에만 둠 | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 289번) | `[확정]` `002`. 경로별 별칭과 순서는 `[제안]` (부록 B 290번) |
+| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)와 `chat`(챗봇) 모두 GPU(vLLM, 필요할 때만) → Bedrock. 개인 키로 부르는 외부 모델(Gemini 등)은 쓰지 않음. `chat` 별칭은 인프라 확인 전(`infra/SPEC-llm.md`에 아직 없음). 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 290·349번) | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 289번) | `[확정]` `002`. 경로별 별칭과 순서는 `[제안]` (부록 B 290번) |
 | FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |
