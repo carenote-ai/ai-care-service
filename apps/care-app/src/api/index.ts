@@ -78,6 +78,7 @@ import type {
   NotificationEventRequest,
   NotificationEventResponse,
   RefreshResponse,
+  EmergencyBandResponse,
 } from "./types.js";
 
 export type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
@@ -116,6 +117,7 @@ export type {
   RecordableActionType,
   RefreshResponse,
   TokenDelivery,
+  EmergencyBandResponse,
 } from "./types.js";
 
 /** 앱이 부르는 API 전부. 화면은 이 객체의 함수만 부르고, 주소·헤더·갱신은 모릅니다. */
@@ -161,6 +163,8 @@ export interface CareApi {
   getNotificationContent(notificationId: string): Promise<NotificationContentResponse>;
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
+  /** 로그인 전 긴급 띠(`GET /incidents/{id}/emergency-band`). 로그인 토큰 없이 그 알림의 `ackToken`으로 부릅니다(#127). */
+  getEmergencyBand(incidentId: string, ackToken: string): Promise<EmergencyBandResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
   /** 실시간 열람 토큰(1·2차 담당자·보호자). 남은 열람 시간은 응답의 `expiresAt`으로 잽니다. */
@@ -271,6 +275,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
     getNotificationContent: (notificationId) => incidents.getNotificationContent(authed, notificationId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
+    getEmergencyBand: (incidentId, ackToken) => incidents.getEmergencyBand(open, incidentId, ackToken),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     issueLiveTokens: (incidentId) => incidents.issueLiveTokens(authed, incidentId),
     extendLive: (incidentId) => incidents.extendLive(authed, incidentId),
