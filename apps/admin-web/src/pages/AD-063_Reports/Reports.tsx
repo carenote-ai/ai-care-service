@@ -135,8 +135,9 @@ export function Reports() {
         />
       </Card>
 
-      <ReportDetailModal report={openedReport} onClose={() => setOpenedReport(null)} />
-      <VisitLogDetailModal record={openedRecord} onClose={() => setOpenedRecord(null)} />
+      {/* 창은 열려 있을 때만 그리고 줄 ID를 key로 줍니다. 닫으면 받은 상세와 펼친 값이 함께 사라지고, 다른 줄을 열 때 지난 내용이 그려지지 않습니다. */}
+      {openedReport ? <ReportDetailModal key={openedReport.id} report={openedReport} onClose={() => setOpenedReport(null)} /> : null}
+      {openedRecord ? <VisitLogDetailModal key={openedRecord.visitLogId} record={openedRecord} onClose={() => setOpenedRecord(null)} /> : null}
     </>
   );
 }

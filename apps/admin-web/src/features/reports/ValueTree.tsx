@@ -1,5 +1,13 @@
+import { formatKstDateTime } from "@ai-care/ui";
 import type { ReactNode } from "react";
+import { OUTCOME_LABEL, STATUS_LABEL, TYPE_LABEL } from "../incidents/labels.js";
 import { ANOMALY_LABEL, REPORT_SECTION_LABEL, VISIT_LOG_CHOICE_LABEL, visitLogFieldLabel } from "./labels.js";
+
+/** 오프셋을 붙인 ISO 8601 시각이면 한국 시간으로 보입니다. */
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** 코드 값을 이름으로 바꾸는 칸. 본문 안의 사건 줄(종류·처리 결과·상태)은 사건 화면의 이름표를 씁니다. */
+const CODE_LABEL: Record<string, Record<string, string>> = { type: TYPE_LABEL, outcome: OUTCOME_LABEL, status: STATUS_LABEL };
 
 /** 입력이 없던 칸(`NO_RECORD`) */
 const NO_RECORD_TEXT = "기록 없음";
@@ -21,7 +29,8 @@ function render(value: unknown, key?: string): ReactNode {
   if (typeof value === "string") {
     if (value === "NO_RECORD") return NO_RECORD_TEXT;
     if (key === "code" && value in ANOMALY_LABEL) return ANOMALY_LABEL[value as keyof typeof ANOMALY_LABEL];
-    const choices = key === "meal" ? VISIT_LOG_CHOICE_LABEL.mealStatus : key ? VISIT_LOG_CHOICE_LABEL[key] : undefined;
+    if (ISO_DATETIME.test(value)) return formatKstDateTime(value);
+    const choices = key === "meal" ? VISIT_LOG_CHOICE_LABEL.mealStatus : key ? (CODE_LABEL[key] ?? VISIT_LOG_CHOICE_LABEL[key]) : undefined;
     return choices?.[value] ?? value;
   }
   if (typeof value === "number") return String(value);

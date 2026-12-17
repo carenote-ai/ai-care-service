@@ -38,8 +38,47 @@ const reportDetail: AdminReportDetail = {
   version: 1,
   modelName: null,
   anomalyCodes: ["HEALTH_ABNORMAL"],
-  content: { overallStatus: { activity: "보통", meal: "확인", mealCount: 2 } },
+  content: {
+    overallStatus: { activity: "보통", meal: "CONFIRMED", mealCount: 2 },
+    activity: {
+      postureMinutes: { standing: 120, sitting: 300, lying: 480, absent: 60 },
+      byCamera: [{ label: "거실", activeMinutes: 200, uptimePct: 95, detectableMinutes: 1300 }],
+      hourly: [{ hour: 9, activityIndex: 3 }],
+    },
+    visitLogs: [{ serviceName: "방문", startTime: "10:00", endTime: "10:30", durationMin: 30 }],
+    anomalies: [{ code: "HEALTH_ABNORMAL", at: "2026-12-08T05:02:00Z" }],
+    incidents: [{ incidentId: "00000000-0000-4000-8000-000000063501", displayNo: "INC-20261208-0001", type: "FALL", outcome: "FALSE_ALARM", reportId: null }],
+  },
 };
+
+export const INCIDENT_REPORT_ID = "00000000-0000-4000-8000-000000063002";
+
+export const incidentReportItem: ReportListItem = {
+  ...reportItem,
+  id: INCIDENT_REPORT_ID,
+  type: "INCIDENT",
+  status: "PENDING_REVIEW",
+  reportDate: null,
+  incidentId: "00000000-0000-4000-8000-000000063501",
+  hasAnomaly: false,
+  approvedAt: null,
+};
+
+const incidentReportDetail: AdminReportDetail = {
+  ...incidentReportItem,
+  revision: 1,
+  version: 1,
+  modelName: null,
+  anomalyCodes: [],
+  content: { accident: { accidentTypes: ["낙상"], place: "거실", occurredAt: "2026-12-08T05:02:00Z", foundAt: "2026-12-08T05:03:00Z" } },
+};
+
+/** 화면에 그대로 나오면 안 되는 본문 칸 이름(영문)과 코드 값 */
+export const RAW_CONTENT_KEYS = [
+  "overallStatus", "postureMinutes", "byCamera", "activeMinutes", "uptimePct", "detectableMinutes", "hourly", "activityIndex",
+  "serviceName", "durationMin", "displayNo", "outcome", "accidentTypes", "place", "occurredAt", "foundAt", "incidentId",
+  "FALL", "FALSE_ALARM", "CONFIRMED", "2026-12-08T05:02:00Z",
+];
 
 const reportSensitive: ReportSensitiveView = {
   reportId: REPORT_ID,
@@ -131,7 +170,8 @@ export function openReports(path = "/reports") {
   const state = { audits: [] as ReportAudit[] };
   const page = (data: unknown[]) => json(200, { data, meta: { traceId: "t", nextCursor: null } });
   server
-    .on("GET", "/reports", () => page([reportItem]))
+    .on("GET", "/reports", () => page([reportItem, incidentReportItem]))
+    .on("GET", `/reports/${INCIDENT_REPORT_ID}`, () => json(200, { data: incidentReportDetail, meta: { traceId: "t" } }))
     .on("GET", `/reports/${REPORT_ID}`, () => json(200, { data: reportDetail, meta: { traceId: "t" } }))
     .on("POST", `/reports/${REPORT_ID}/sensitive-views`, (request) => {
       const reason = reasonOf(request);
