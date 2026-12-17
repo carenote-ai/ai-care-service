@@ -520,3 +520,45 @@ describe("계정 경계: 로그아웃·계정 전환 뒤에 늦게 도착한 조
     expect(harness.server.actionAttempts).toHaveLength(1); // 다음 계정이 대신 보내지 않았다
   });
 });
+
+describe("누움 확인 형태(ST-020, F-INC-08)", () => {
+  it("남은 시간 막대 없이 '거실에서 12분째 누워 계십니다'와 버튼 3개만 보이고 119 신고와 의심 점수는 없다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.lyingCheck);
+    expect(screen.getByText("거실에서 12분째 누워 계십니다")).toBeTruthy();
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(within(actionGroup()).getAllByRole("button").map((b) => b.textContent)).toEqual(["정상(낮잠 등)", "방문 필요", "낙상 체인으로 전환"]);
+    expect(screen.queryByText("의심 점수")).toBeNull();
+    // 판정 직전 10초의 좌표를 재생합니다.
+    expect(screen.getByRole("region", { name: "판정 직전 10초" })).toBeTruthy();
+  });
+
+  it("정상(낮잠 등)은 확인 창 없이 화면만 보고(SCREEN_ONLY) 오탐으로 바로 저장된다", async () => {
+    const { server, incident } = await openIncident(INCIDENT_SCENARIOS.lyingCheck);
+    press("정상(낮잠 등)");
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    expect(screen.queryByRole("dialog", { name: "조치 확인" })).toBeNull();
+    expect(server.actions[0]).toMatchObject({ incidentId: incident.id, actionType: "FALSE_ALARM", closeMethod: "SCREEN_ONLY" });
+  });
+
+  it("방문 필요는 확인 창 없이 방문(VISIT)·현장 대응으로 바로 저장된다", async () => {
+    const { server } = await openIncident(INCIDENT_SCENARIOS.lyingCheck);
+    press("방문 필요");
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    expect(server.actions[0]).toMatchObject({ actionType: "ON_SITE", closeMethod: "VISIT" });
+  });
+
+  it("낙상 체인으로 전환은 확인 창을 거치고 종료 수단을 묻지 않으며, 저장하면 낙상 체인 화면(남은 시간·119 신고 버튼)으로 바뀐다", async () => {
+    const { server, incident } = await openIncident(INCIDENT_SCENARIOS.lyingCheck);
+    press("낙상 체인으로 전환");
+    const d = await dialog();
+    expect(within(d).queryByRole("radio")).toBeNull();
+    expect(confirmButton(d).disabled).toBe(false);
+    fireEvent.click(confirmButton(d));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    expect(server.actions[0]).toMatchObject({ incidentId: incident.id, actionType: "ESCALATE_CHAIN", closeMethod: null });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "조치 확인" })).toBeNull());
+    // 사건은 끝나지 않았고 조치 결과로 보이지 않으며, 낙상과 같은 조치 버튼(직접 대응·오탐·119 신고)이 나옵니다.
+    await waitFor(() => expect(within(actionGroup()).getAllByRole("button").map((b) => b.textContent)).toEqual(["직접 대응", "오탐", "119 신고"]));
+    expect(screen.queryByText("거실에서 12분째 누워 계십니다")).toBeNull();
+  });
+});

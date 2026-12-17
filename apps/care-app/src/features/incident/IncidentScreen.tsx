@@ -12,14 +12,17 @@ import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { useEmergencyControls } from "../emergency/EmergencyContext.js";
 import { useChatScope } from "../reportChat/context.js";
-import { ClipPlayer } from "./ClipPlayer.js";
+import { LiveSkeletonView } from "../live/LiveSkeletonView.js";
+import { LiveTimePanel } from "../live/LiveTimePanel.js";
+import { useStaffLive } from "../live/queries.js";
+import { ClipPlayer, LYING_CLIP_LABEL } from "./ClipPlayer.js";
 import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
-import { CONFIRM_HEADLINE } from "./actionConfirm.js";
+import { CONFIRM_HEADLINE, LYING_DIRECT_CLOSE } from "./actionConfirm.js";
 import { useActionFlow } from "./useActionFlow.js";
 import { REOPEN_CONFIRM_TEXT, useReopenFlow } from "./useReopenFlow.js";
 import { CONFIRM_FALSE_TEXT, OUTCOME_ANCHOR_ID, notificationTypeFrom, useCloseCheckFlow, useDispatchCheckFlow, type CheckNotice } from "./useCheckReply.js";
 import { useNowMs } from "./useNowMs.js";
-import { screenFor, stripContact } from "./view.js";
+import { isLyingCheck, screenFor, stripContact, type ActionButtonKey } from "./view.js";
 
 /** 닫은 뒤 확인·도착 확인의 결과 띠와 저장 실패 띠(재시도) */
 function CheckResult({ notice, failure }: { notice: CheckNotice | null; failure: { text: string; onRetry: () => void } | null }) {
@@ -80,6 +83,7 @@ export function IncidentScreen() {
   const notificationType = notificationTypeFrom(location.state);
   const detail = query.data;
   const nowMs = useNowMs(true);
+  const live = useStaffLive(accountId, incidentId, detail, nowMs);
   const screen = detail ? screenFor(detail, nowMs) : null;
   // 챗봇: 사건 대응(ST-020·021)과 아직 어느 화면인지 모를 때는 숨기고, 사건 기록(ST-031)은 그 대상자로 묻습니다(#689).
   useChatScope(screen === "RECORD" ? { recipientId: detail?.recipient.id } : { hidden: true });
@@ -217,7 +221,7 @@ export function IncidentScreen() {
       <>
         <IncidentRecord
           detail={detail}
-          player={<ClipPlayer query={clips} />}
+          player={<ClipPlayer query={clips} label={detail.type === "LYING_LONG" ? LYING_CLIP_LABEL : undefined} />}
           onBack={onBack}
           isStale={isStale}
           nowMs={nowMs}
@@ -235,12 +239,19 @@ export function IncidentScreen() {
     );
   }
 
+  // 누움 확인 형태의 "정상"·"방문 필요"는 확인 창 없이 종료 수단을 채워 바로 저장합니다(F-INC-08).
+  const selectResponseAction = (key: ActionButtonKey) => {
+    const direct = LYING_DIRECT_CLOSE[key];
+    if (isLyingCheck(detail) && direct) actionFlow.sendNow(key, direct);
+    else actionFlow.select(key);
+  };
+
   const otherIncidentCount = (controls?.activeIncidentIds ?? []).filter((id) => id !== incidentId).length;
   return (
     <>
       <IncidentResponse
         detail={detail}
-        player={<ClipPlayer query={clips} />}
+        player={<ClipPlayer query={clips} label={detail.type === "LYING_LONG" ? LYING_CLIP_LABEL : undefined} />}
         nowMs={nowMs}
         onBack={onBack}
         otherIncidentCount={otherIncidentCount}
@@ -249,9 +260,29 @@ export function IncidentScreen() {
         onExtendContactView={() => extend.mutate()}
         isExtending={extend.isPending}
         extendFailed={extend.isError}
-        onSelectAction={actionFlow.select}
+        onSelectAction={selectResponseAction}
         saveFailure={saveFailure}
         actionNotice={actionFlow.notice}
+        live={
+          live.state ? (
+            <LiveTimePanel title="실시간" state={live.state} extend={live.extend} notice={live.notice ?? live.skeleton.notice}>
+              {live.skeleton.canStart ? (
+                <Button variant="secondary" size="medium" onClick={live.skeleton.start}>
+                  실시간
+                </Button>
+              ) : null}
+              {live.skeleton.isViewing ? (
+                <LiveSkeletonView
+                  incidentId={incidentId}
+                  wsTicket={live.skeleton.wsTicket}
+                  renewTicket={live.skeleton.renewTicket}
+                  nowMs={nowMs}
+                  cameraNames={new Map(detail?.cameras.map((c) => [c.deviceId, c.label]))}
+                />
+              ) : null}
+            </LiveTimePanel>
+          ) : null
+        }
         checkPanel={closeCheckPanel ?? dispatchCheckPanel}
       />
       {confirm}

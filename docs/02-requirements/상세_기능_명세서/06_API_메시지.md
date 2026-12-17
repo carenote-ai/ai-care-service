@@ -291,6 +291,7 @@
 ```
 
 - `closeMethod`(`CloseMethod`)는 오탐과 현장 대응에서 반드시 넣습니다. 없으면 400 `VALIDATION_FAILED`입니다. 119 신고는 서버가 `CALL_119`로 정합니다. `[팀장 결정 12/3]` (회의1202 37번)
+- `actionType`이 `ESCALATE_CHAIN`(F-INC-08 "낙상 체인으로 전환")이면 `closeMethod`를 보내지 않고(보내면 400), 사건을 끝내지 않습니다. 응답의 `status`는 지금 상태 그대로이고, 누움 확인(`CONFIRM_ONLY`)의 1·2차 단계 사건에서만 받습니다. 낙상 체인 사건에는 403 `INCIDENT_ACTION_NOT_ALLOWED`, 끝난 사건에는 409입니다. 사건 상세의 `action`(조치 결과)에는 나타나지 않습니다. (이슈 #176)
 
 ### 3-3. 도착·열람 보고 `POST /notifications/{notificationId}/events`
 

@@ -8,6 +8,8 @@ import {
   contactViewRemaining,
   featureRows,
   genderLabel,
+  isLyingCheck,
+  lyingLine,
   relativeAgo,
   statusBands,
   stepBadgeTone,
@@ -42,6 +44,8 @@ export interface IncidentResponseProps {
   saveFailure?: { text: string; onRetry: () => void } | null;
   /** 서버의 409·403에 따라 화면을 바꾼 까닭 */
   actionNotice?: { tone: "warning" | "danger"; text: string } | null;
+  /** 실시간 영역(남은 열람 시간·연장, #183). 1·2차가 아닌 배정 담당자(조회만)에게는 보이지 않습니다(명세 05장 ST-020 "조회만"). */
+  live?: ReactNode;
   /** 도착 확인(F-INC-11, #136)의 버튼과 그 결과 띠. 위쪽에 둡니다. */
   checkPanel?: ReactNode;
 }
@@ -56,7 +60,7 @@ function useCountdownRatio(dueMs: number | null, nowMs: number): number {
 
 /**
  * ST-020 사건 대응 (명세 05장). 위쪽 정보, 남은 시간, 체인 상태 띠, 대상자 요약, 의심 점수, 보호자 상태, 조치 버튼 자리입니다.
- * 버튼 동작(#132), 실시간 영역(#184·#185), "상태를 볼 수 없음"(#129)은 이 화면에 없습니다.
+ * 실시간 영역은 남은 열람 시간과 연장(#183), 스켈레톤 보기(#184)가 있고, 영상(#185)은 아직 없습니다.
  */
 export function IncidentResponse(props: IncidentResponseProps) {
   const { detail, nowMs, onBack, otherIncidentCount, onShowOtherIncidents, isStale } = props;
@@ -70,6 +74,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
   const step = stepLabel(detail);
   const cameras = cameraLines(detail);
   const features = featureRows(detail.detection.features);
+  // 누움 확인 형태(F-INC-08)는 남은 시간 막대 대신 "거실에서 12분째 누워 계십니다"를 크게 보입니다.
+  const lyingText = isLyingCheck(detail) ? lyingLine(detail, nowMs) : null;
 
   const addressText = recipient.addressError
     ? "주소를 불러오지 못했습니다"
@@ -115,6 +121,12 @@ export function IncidentResponse(props: IncidentResponseProps) {
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
       {props.checkPanel}
       <ReopenedFromNotice detail={detail} />
+
+      {lyingText ? (
+        <p role="status" className="text-heading font-bold text-fg-strong">
+          {lyingText}
+        </p>
+      ) : null}
 
       {timer ? (
         <>
@@ -177,6 +189,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
               ) : null}
             </Card>
 
+            {/* 누움 사건은 의심 점수가 없고 누움 기준을 채운 사실로 대신합니다(명세 03 F-INC-08). 위쪽 문장이 그 내용입니다. */}
+            {detail.type === "LYING_LONG" ? null : (
             <Card title="의심 점수" titleAs="h2">
               {detail.type === "HELP_REQUEST" ? (
                 <p>도움 요청 버튼을 눌렀습니다</p>
@@ -190,11 +204,14 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>
               )}
             </Card>
+            )}
           </>
         }
         side={props.player}
         secondary={
           <>
+            {panel.viewOnly ? null : props.live}
+
             {detail.guardian.isAlertEnabled ? (
               <Card title="보호자" titleAs="h2">
                 <p>{detail.guardian.readAt ? `보호자 확인함 ${time(detail.guardian.readAt)}` : "보호자 미확인"}</p>

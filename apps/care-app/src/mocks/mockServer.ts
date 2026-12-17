@@ -12,17 +12,18 @@ import { RecordableActionType,
   type CloseMethod,
   type EmergencyCallTrigger,
   type ErrorCode,
+  type EscalationMode,
   type EscalationPhase,
   type FcmNotificationData,
   type GuardianRecipientListItem,
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
-import type { DashboardBadge, DashboardItem, DashboardSummary, GuardianIncidentDetail } from "@ai-care/contracts";
+import type { DashboardBadge, DashboardItem, DashboardSummary, GuardianIncidentDetail, LiveClosedReason } from "@ai-care/contracts";
 import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
-import type { IncidentUpdate, RealtimeSource } from "../realtime/index.js";
+import type { IncidentUpdate, LiveClosed, LiveFrame, RealtimeSource } from "../realtime/index.js";
 import { mockClips } from "./incidentClips.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
 import type { ChatAnswer } from "@ai-care/contracts";
@@ -120,7 +121,13 @@ export const MOCK_TOKEN_TTL = { accessTokenTtlSec: 900, refreshTokenTtlSec: 2_59
  * mock 전용 조치 규칙 값. 서버의 `incident.reopen_window_min`(오탐으로 끝낸 뒤 119 신고를 누를 수 있는 시간)과
  * `incident.contact_view_after_close_min`(대응 중 열람 시간)을 읽은 것이 아니라 비슷한 길이로 흉내만 냅니다(#132).
  */
-export const MOCK_ACTION_RULES = { reopenWindowSec: 10 * 60, contactViewAfterCloseSec: 60 * 60 } as const;
+export const MOCK_ACTION_RULES = { reopenWindowSec: 10 * 60, contactViewAfterCloseSec: 60 * 60, actionTimeoutSec: 60 } as const;
+
+/**
+ * mock 전용 실시간 열람 값. 서버의 `incident.live_link_ttl_min`(열람·연장 길이)과 `incident.live_extend_max_count`(사건당 연장 횟수)를
+ * 읽은 것이 아니라 명세 03 F-LIVE-01의 값(10분, 3번)을 흉내만 냅니다(#183).
+ */
+export const MOCK_LIVE_RULES = { extendSec: 10 * 60, extendMaxCount: 3 } as const;
 
 /** mock 서버가 가진 사건 하나. 사건 상세(`GET /incidents/{id}`)와 `INCIDENT_UPDATED`가 이 값에서 나옵니다. */
 export interface MockIncident {
@@ -159,6 +166,10 @@ export interface MockIncident {
   emergencyCall: { isAccepted: boolean; trigger?: EmergencyCallTrigger } | null;
   lateBySec: number | null;
   resumedAt: string | null;
+  /** 알림 방식. 누움 확인 사건은 `CONFIRM_ONLY`로 시작하고 "낙상 체인으로 전환"을 받으면 `CHAIN`이 됩니다(F-INC-08). */
+  escalationMode: EscalationMode;
+  /** 누움 확인 사건이 누운 지 몇 분째인지(상세 `lying.since`를 이 분만큼 전으로 만듭니다) */
+  lyingMinutes: number;
   /** 거짓이면 1·2차가 아닌 배정 담당자입니다(조회만). */
   canAct: boolean;
   assignees: Array<{ order: 1 | 2; name: string }>;
@@ -180,6 +191,10 @@ export interface MockIncident {
   falseAlarmReason: FalseAlarmReason | null;
   /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세는 403). */
   isAssigned: boolean;
+  /** 실시간 열람이 끝나는 시각(밀리초). 열람 시간이 없는 사건이면 `null`. 사건이 진행 중이고 이 시각 전일 때만 열람할 수 있습니다. */
+  liveExpiresAtMs: number | null;
+  /** 실시간 열람을 연장한 횟수 */
+  liveExtendCount: number;
   /** 참이면 지금 로그인한 담당자가 닫은 뒤 확인 알림(`INCIDENT_CLOSE_CHECK`)을 받았습니다(F-INC-10, #135). 답할 수 있는 시간은 `reopenUntilMs`입니다. */
   closeCheckRequested: boolean;
   /** 참이면 지금 로그인한 담당자에게 "도착하셨나요?"를 묻고 답을 기다리는 중입니다(F-INC-11, #135). */
@@ -217,6 +232,10 @@ export interface MockIncidentInit {
   close?: { closeMethod: CloseMethod; linkedIncidentId?: string | null } | null;
   emergencyCall?: { isAccepted: boolean; trigger?: EmergencyCallTrigger } | null;
   lateBySec?: number | null;
+  /** 알림 방식. 기본은 누움 확인(`LYING_LONG`)이 `CONFIRM_ONLY`, 그 밖은 `CHAIN` */
+  escalationMode?: EscalationMode;
+  /** 누움 확인 사건이 누운 지 몇 분째인지(기본 12) */
+  lyingMinutes?: number;
   /** 참이면 복구 뒤 이어 간 사건 */
   resumed?: boolean;
   canAct?: boolean;
@@ -236,6 +255,8 @@ export interface MockIncidentInit {
   falseAlarmReason?: FalseAlarmReason | null;
   /** 거짓이면 배정되지 않은 대상자의 사건(기본 참) */
   isAssigned?: boolean;
+  /** 지금부터 실시간 열람이 끝나기까지(초). 기본은 열람 시간 없음(`null`) */
+  liveInSec?: number | null;
   /** 참이면 로그인한 담당자가 닫은 뒤 확인 알림을 받은 사건(기본 거짓) */
   closeCheckRequested?: boolean;
   /** 참이면 로그인한 담당자에게 "도착하셨나요?"를 묻고 답을 기다리는 사건(기본 거짓) */
@@ -270,7 +291,8 @@ export interface MockActionRecord {
   clientRequestId: string;
   incidentId: string;
   actionType: ActionType;
-  closeMethod: CloseMethod;
+  /** 사건을 끝내지 않는 조치(낙상 체인 전환)는 null */
+  closeMethod: CloseMethod | null;
   memo: string | null;
 }
 
@@ -288,6 +310,15 @@ export interface MockServer {
   realtimeSubscribers(): number;
   /** 연결이 끊긴 것으로 칩니다. 끊긴 동안의 `INCIDENT_UPDATED`는 구독자에게 가지 않고 다시 오지도 않습니다(푸시는 따로). */
   dropRealtime(): void;
+  /** 서버가 실시간 열람을 닫은 것(`LIVE_CLOSED`)으로 칩니다. 연결이 끊긴 동안에는 보내지 않습니다. */
+  emitLiveClosed(incidentId: string, reason: LiveClosedReason): void;
+  /** 구독 중인 사건에 실시간 좌표를 보냅니다(`SKELETON_FRAME`). 구독하지 않은 사건이면 받지 않습니다. */
+  emitFrame(frame: LiveFrame): void;
+  /** 지금 사건 채널을 구독 중인 사건과 쓴 티켓(시험용) */
+  liveSubscriptions(): Map<string, string>;
+  /** 다음 실시간 열람 토큰 요청(`POST /incidents/{id}/live-tokens`)을 붙들어 두고(누른 뒤 기다리는 화면 확인), `releaseLiveTokens`로 돌려줍니다. */
+  holdLiveTokens(): void;
+  releaseLiveTokens(): void;
   /** 끊긴 연결이 다시 이어지고 인증됩니다(`AUTH_RESULT` 흉내): 인증됨 알림을 냅니다. */
   restoreRealtime(): void;
   /** 연결된 채로 다시 인증된 것으로 칩니다(토큰을 바꿔 `AUTH`를 다시 보낸 경우). */
@@ -414,7 +445,12 @@ export function createMockServer(options: MockServerOptions): MockServer {
   let notificationContentFailures = 0;
   const realtimeListeners = new Set<(update: IncidentUpdate) => void>();
   const authListeners = new Set<() => void>();
+  const liveClosedListeners = new Set<(closed: LiveClosed) => void>();
+  let heldLiveTokens: Array<() => void> | null = null;
   let realtimeConnected = true;
+  let liveTicketSeq = 0; // 열람 토큰마다 다른 1회용 티켓
+  const frameListeners = new Set<(frame: LiveFrame) => void>();
+  const liveSubs = new Map<string, string>();
   const pushListeners = new Set<(data: FcmNotificationData) => void>();
   let incidentSeq = 0;
   let detailFails = false;
@@ -647,6 +683,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         emergencyCall: init.emergencyCall ?? null,
         lateBySec: init.lateBySec ?? null,
         resumedAt: init.resumed ? now().toISOString() : null,
+        escalationMode: init.escalationMode ?? (init.type === "LYING_LONG" ? "CONFIRM_ONLY" : "CHAIN"),
+        lyingMinutes: init.lyingMinutes ?? 12,
         isClipExpired: init.isClipExpired ?? false,
         canAct: init.canAct ?? true,
         assignees: init.assignees ?? [
@@ -669,6 +707,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         outcome: init.outcome ?? null,
         falseAlarmReason: init.falseAlarmReason ?? null,
         isAssigned: init.isAssigned ?? true,
+        liveExpiresAtMs: init.liveInSec == null ? null : now().getTime() + init.liveInSec * 1000,
+        liveExtendCount: 0,
         closeCheckRequested: init.closeCheckRequested ?? false,
         dispatchCheckPending: init.dispatchCheckPending ?? false,
       };
@@ -788,7 +828,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         displayNo: `FALL-20261208-${incident.id.slice(-4)}`,
         type: incident.type,
         status: incident.status,
-        escalationMode: "CHAIN",
+        escalationMode: incident.escalationMode,
         isTest: incident.isTest,
         detectedAt: incident.detectedAt,
         recipient: {
@@ -817,7 +857,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
           observation: { isRealtimeOk: true, postureSummary: null },
         },
         guardian: incident.guardian,
-        live: null,
+        live: liveOpen(incident, nowMs) ? { expiresAt: new Date(incident.liveExpiresAtMs!).toISOString(), isVideoAvailable: false } : null,
         action: incident.action
           ? {
               id: "50000000-0000-4000-8000-000000000001",
@@ -836,12 +876,12 @@ export function createMockServer(options: MockServerOptions): MockServer {
         lateBySec: incident.lateBySec,
         resumedAt: incident.resumedAt,
         assignees: incident.assignees,
-        lying: null,
+        lying: incident.type === "LYING_LONG" ? { rule: "FLOOR" as const, since: new Date(nowMs - incident.lyingMinutes * 60_000).toISOString() } : null,
         report: null,
         myNotification: incident.myNotificationId && incident.step !== null ? { id: incident.myNotificationId, step: incident.step } : null,
         myPermissions: {
           canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
-          canExtendLive: false,
+          canExtendLive: liveOpen(incident, nowMs) && incident.canAct && incident.liveExtendCount < MOCK_LIVE_RULES.extendMaxCount,
           view,
           contactViewUntil,
           canExtendContactView: canExtend,
@@ -911,6 +951,21 @@ export function createMockServer(options: MockServerOptions): MockServer {
     }
     const nowMs = now().getTime();
     const open = OPEN_STATUSES.has(incident.status);
+    if (type === "ESCALATE_CHAIN") {
+      // 누움 확인(`CONFIRM_ONLY`)의 1·2차 단계에서만 받습니다. 끝난 사건은 409, 그 밖은 403(서버 `actions.policy.ts`).
+      if (!open) return later(fail("INCIDENT_ALREADY_CLOSED", { status: incident.status }));
+      if (incident.escalationMode !== "CONFIRM_ONLY" || (incident.status !== "NOTIFYING_1ST" && incident.status !== "NOTIFYING_2ND")) {
+        return later(fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status }));
+      }
+      actions.push({ clientRequestId, incidentId: id, actionType: type, closeMethod: null, memo: null });
+      incident.escalationMode = "CHAIN";
+      incident.timer = "ACTION";
+      incident.dueAt = new Date(nowMs + MOCK_ACTION_RULES.actionTimeoutSec * 1000).toISOString();
+      const escalated = { incidentId: id, status: incident.status, action: { id: `50000000-0000-4000-8000-${String(actions.length).padStart(12, "0")}`, actionType: type, actedBy: viewer.id, actedAt: new Date(nowMs).toISOString() } };
+      actionResults.set(clientRequestId, { viewerId: viewer.id, data: escalated });
+      emitUpdate(incident, false);
+      return later(ok(escalated));
+    }
     const answerLost = actionFailures.count > 0;
     const dropBeforeRecording = answerLost && !actionFailures.recorded;
     if (answerLost) actionFailures = { ...actionFailures, count: actionFailures.count - 1 };
@@ -1032,6 +1087,42 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (recipientId === null) return ok(mockRegistrationStatus(codeId, now()));
     if (!mockDashboard(now()).some((r) => r.id === recipientId)) return fail("RECIPIENT_NOT_ASSIGNED");
     return ok(mockRegistrationCode(codeId, now()));
+  }
+
+  /** 실시간 열람 중인지: 사건이 진행 중이고 열람이 끝나는 시각 전(명세 03 F-LIVE-01 1·5번) */
+  function liveOpen(incident: MockIncident, nowMs: number): boolean {
+    return OPEN_STATUSES.has(incident.status) && incident.liveExpiresAtMs !== null && incident.liveExpiresAtMs > nowMs;
+  }
+
+  /** `POST /incidents/{id}/live-tokens`: 1·2차 담당자와 보호자. 열람 시간 밖이면 403 `LIVE_ACCESS_EXPIRED`(명세 06장 3-5). 토큰 값은 가짜입니다. */
+  function liveTokens(req: Request, id: string): Response | Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    const isGuardian = auth.account.me.role === "GUARDIAN";
+    if (!isGuardian && !incident.canAct) return fail("AUTH_ROLE_FORBIDDEN");
+    const response = liveOpen(incident, now().getTime())
+      ? ok({ expiresAt: new Date(incident.liveExpiresAtMs!).toISOString(), skeleton: { wsTicket: `mock-ticket-${incident.id}-${++liveTicketSeq}` }, video: null })
+      : fail("LIVE_ACCESS_EXPIRED");
+    if (heldLiveTokens) return new Promise<Response>((resolve) => heldLiveTokens!.push(() => resolve(response)));
+    return response;
+  }
+
+  /** `POST /incidents/{id}/live-extensions`: 진행 중인 사건의 1·2차 담당자만, 누른 때부터 다시 10분, 사건당 3번까지(명세 03 F-LIVE-01 3번). */
+  function extendLive(req: Request, id: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (auth.account.me.role === "GUARDIAN") return fail("AUTH_ROLE_FORBIDDEN");
+    const nowMs = now().getTime();
+    if (!incident.canAct || !liveOpen(incident, nowMs) || incident.liveExtendCount >= MOCK_LIVE_RULES.extendMaxCount) return fail("LIVE_EXTEND_NOT_ALLOWED");
+    incident.liveExpiresAtMs = nowMs + MOCK_LIVE_RULES.extendSec * 1000;
+    incident.liveExtendCount += 1;
+    emitUpdate(incident, false);
+    return ok({ expiresAt: new Date(incident.liveExpiresAtMs).toISOString(), extendCount: incident.liveExtendCount });
   }
 
   function extendContactView(req: Request, id: string): Response {
@@ -1425,6 +1516,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && clipPath) return incidentClips(req, decodeURIComponent(clipPath[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);
     if (req.method === "POST" && recording) return recordAction(req, decodeURIComponent(recording[1]!));
+    const liveTokenPath = /^\/incidents\/([^/]+)\/live-tokens$/.exec(path);
+    if (req.method === "POST" && liveTokenPath) return liveTokens(req, decodeURIComponent(liveTokenPath[1]!));
+    const liveExtensionPath = /^\/incidents\/([^/]+)\/live-extensions$/.exec(path);
+    if (req.method === "POST" && liveExtensionPath) return extendLive(req, decodeURIComponent(liveExtensionPath[1]!));
     const extension = /^\/incidents\/([^/]+)\/contact-view-extensions$/.exec(path);
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
     const reopening = /^\/incidents\/([^/]+)\/reopenings$/.exec(path);
@@ -1485,12 +1580,45 @@ export function createMockServer(options: MockServerOptions): MockServer {
         authListeners.add(listener);
         return () => authListeners.delete(listener);
       },
+      onLiveClosed(listener) {
+        liveClosedListeners.add(listener);
+        return () => liveClosedListeners.delete(listener);
+      },
+      onFrame(listener) {
+        frameListeners.add(listener);
+        return () => frameListeners.delete(listener);
+      },
+      isLiveSubscribed: (incidentId) => liveSubs.has(incidentId),
+      subscribeLive(incidentId, wsTicket) {
+        liveSubs.set(incidentId, wsTicket);
+        return () => {
+          if (liveSubs.get(incidentId) === wsTicket) liveSubs.delete(incidentId);
+        };
+      },
+    },
+    emitFrame(frame) {
+      if (!realtimeConnected || !liveSubs.has(frame.incidentId)) return;
+      for (const listener of [...frameListeners]) listener(frame);
+    },
+    liveSubscriptions: () => new Map(liveSubs),
+    emitLiveClosed(incidentId, reason) {
+      if (!realtimeConnected) return;
+      for (const listener of [...liveClosedListeners]) listener({ incidentId, reason });
+    },
+    holdLiveTokens() {
+      heldLiveTokens ??= [];
+    },
+    releaseLiveTokens() {
+      const waiting = heldLiveTokens ?? [];
+      heldLiveTokens = null;
+      for (const release of waiting) release();
     },
     documents: documentApi.state,
     visitLogs: visitLogApi.state,
     realtimeSubscribers: () => realtimeListeners.size,
     dropRealtime() {
       realtimeConnected = false;
+      liveSubs.clear(); // 끊기면 1회용 티켓도 쓸모없습니다.
     },
     restoreRealtime() {
       realtimeConnected = true;

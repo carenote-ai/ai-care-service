@@ -345,7 +345,10 @@ export function createRealtimeGateway(deps: GatewayDeps) {
         return;
       case "SKELETON_FRAME":
         if (conn.session?.kind === "DEVICE") {
-          await deps.handleFrame(conn.session.device, message);
+          const outcome = await deps.handleFrame(conn.session.device, message);
+          if (outcome.kind === "ACCEPTED") {
+            await relayFrame(message.payload, message.traceId);
+          }
         }
         return;
       case "SUBSCRIBE":
@@ -361,7 +364,29 @@ export function createRealtimeGateway(deps: GatewayDeps) {
     }
   }
 
+  /** 화면에 나가는 좌표는 허용 목록의 필드만 싣습니다. 기기가 덧붙인 필드는 넘기지 않습니다(재확인 요청 번호·순번은 판정용이라 뺍니다). */
+  function allowedFramePayload(p: Extract<WsMessage, { type: "SKELETON_FRAME" }>["payload"]) {
+    return { incidentId: p.incidentId, deviceId: p.deviceId, posture: p.posture, lm: p.lm, recheckRequestId: null, seq: p.seq };
+  }
+
+  /** 받아들인 좌표를 서버 사이 채널로 보내, 이 사건을 구독한 화면이 어느 서버에 붙어 있어도 받게 합니다(F-LIVE-02 4번). 못 보내도 감지는 계속합니다. */
+  async function relayFrame(payload: Extract<WsMessage, { type: "SKELETON_FRAME" }>["payload"], traceId: string): Promise<void> {
+    try {
+      await redis.publish(REALTIME_CHANNEL, JSON.stringify({ kind: "SKELETON_FRAME", incidentId: payload.incidentId, payload: allowedFramePayload(payload), traceId }));
+    } catch (error) {
+      logger.warn("실시간 좌표를 서버 사이 채널로 보내지 못함", { traceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    }
+  }
+
   async function deliver(message: RealtimeBusMessage): Promise<void> {
+    if (message.kind === "SKELETON_FRAME") {
+      for (const conn of connections) {
+        if (conn.session?.kind === "USER" && conn.session.liveSubscriptions.has(message.incidentId)) {
+          send(conn, "SKELETON_FRAME", message.payload, message.traceId);
+        }
+      }
+      return;
+    }
     if (message.kind === "DEVICE_COMMAND") {
       for (const deviceId of message.deviceIds) {
         const conn = deviceConnections.get(deviceId);

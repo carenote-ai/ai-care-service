@@ -292,8 +292,12 @@ describe("조치 기록 요청 (F-INC-03, 06장 3-2)", () => {
     expect(ActionRequest.safeParse({ ...base, actionType: "CALL_119", closeMethod: "CALL_119" }).success).toBe(false);
   });
 
-  it("담당자가 고르지 않는 조치 종류와 종료 수단은 받지 않는다", () => {
+  it("낙상 체인 전환은 종료 수단 없이 받고, 보내면 거부한다 (F-INC-08)", () => {
+    expect(ActionRequest.safeParse({ ...base, actionType: "ESCALATE_CHAIN" }).success).toBe(true);
     expect(ActionRequest.safeParse({ ...base, actionType: "ESCALATE_CHAIN", closeMethod: "PHONE" }).success).toBe(false);
+  });
+
+  it("담당자가 고르지 않는 종료 수단은 받지 않는다", () => {
     for (const closeMethod of ["SELF_CONFIRM", "CALL_119", "NEW_INCIDENT"]) {
       expect(ActionRequest.safeParse({ ...base, actionType: "ON_SITE", closeMethod }).success).toBe(false);
     }

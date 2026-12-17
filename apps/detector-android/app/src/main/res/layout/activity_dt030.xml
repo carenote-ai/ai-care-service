@@ -30,7 +30,39 @@
                 android:id="@+id/skeleton_overlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
+
+            <cloud.carenoteai.detect.pages.FloorLineView
+                android:id="@+id/floor_line"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
         </FrameLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/item_spacing"
+            android:text="@string/dt030_floor_title"
+            android:textSize="@dimen/body_text"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dt030_floor_guide"
+            android:textSize="@dimen/body_text" />
+
+        <Button
+            android:id="@+id/button_save_floor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:enabled="false"
+            android:text="@string/dt030_floor_save" />
+
+        <TextView
+            android:id="@+id/text_floor_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="@dimen/body_text" />
 
         <TextView
             android:id="@+id/text_recognition"

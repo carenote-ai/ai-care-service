@@ -3,7 +3,7 @@
 // - `PING`에는 `PONG`
 // - 끊기면 백오프 + 지터로 다시 연결(서버가 다시 켜질 때 모든 기기가 동시에 붙지 않게 함)
 import { WsMessage } from "@ai-care/contracts";
-import type { IncidentUpdate, RealtimeSource } from "./types.js";
+import type { IncidentUpdate, LiveClosed, LiveFrame, RealtimeSource } from "./types.js";
 
 /**
  * 재연결 간격은 명세 01장 "재연결" 줄(1초 → 2초 → 4초 … 최대 60초, ±30%, `[확정]` 규약 7-2)의 값입니다.
@@ -55,12 +55,20 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
   const random = options.random ?? Math.random;
   const listeners = new Set<(update: IncidentUpdate) => void>();
   const authListeners = new Set<() => void>();
+  const liveClosedListeners = new Set<(closed: LiveClosed) => void>();
+  const frameListeners = new Set<(frame: LiveFrame) => void>();
+  // 구독하려는 사건과 그 1회용 티켓. 연결이 끊기면 쓴 티켓은 쓸모없어(`staleLive`) 다시 보내지 않고, 받는 쪽이 새 티켓으로 다시 구독합니다.
+  // 그 사이에도 연결은 계속 다시 맺습니다(받는 쪽이 `onAuthenticated`로 알아야 하므로).
+  const liveSubs = new Map<string, string>();
+  const sentLive = new Set<string>();
+  const staleLive = new Set<string>();
+  let isAuthed = false;
   let socket: SocketLike | null = null;
   let attempt = 0;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let unsubscribeToken: (() => void) | null = null;
 
-  function send(type: "AUTH" | "PONG", payload: Record<string, unknown>) {
+  function send(type: "AUTH" | "PONG" | "SUBSCRIBE" | "UNSUBSCRIBE", payload: Record<string, unknown>) {
     if (!socket || socket.readyState !== OPEN) return;
     socket.send(JSON.stringify({ type, ts: new Date().toISOString(), traceId: traceId(), payload }));
   }
@@ -70,8 +78,19 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
     if (token) send("AUTH", { token });
   }
 
+  const needsConnection = () => listeners.size > 0 || liveSubs.size > 0;
+
+  function flushLive() {
+    if (!isAuthed) return;
+    for (const [incidentId, wsTicket] of liveSubs) {
+      if (sentLive.has(incidentId) || staleLive.has(incidentId)) continue;
+      sentLive.add(incidentId);
+      send("SUBSCRIBE", { incidentId, wsTicket });
+    }
+  }
+
   function scheduleReconnect() {
-    if (listeners.size === 0 || retryTimer) return;
+    if (!needsConnection() || retryTimer) return;
     retryTimer = setTimeout(() => {
       retryTimer = null;
       connect();
@@ -79,7 +98,7 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
   }
 
   function connect() {
-    if (listeners.size === 0 || socket) return;
+    if (!needsConnection() || socket) return;
     // 로그인 전에는 연결하지 않습니다. 토큰이 생기면 `onTokenChange`가 다시 부릅니다.
     if (!options.getToken()) return;
     const ws = new Impl(options.url);
@@ -99,6 +118,8 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
       else if (message.type === "AUTH_RESULT") {
         if (message.payload.isOk) {
           attempt = 0;
+          isAuthed = true;
+          flushLive();
           for (const listener of [...authListeners]) listener();
         } else {
           // 거절: 토큰이 만료됐을 수 있으니 갱신하고 이 연결을 닫아 백오프로 다시 시도합니다.
@@ -106,10 +127,22 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
         }
       } else if (message.type === "INCIDENT_UPDATED") {
         for (const listener of [...listeners]) listener(message.payload);
+      } else if (message.type === "LIVE_CLOSED") {
+        liveSubs.delete(message.payload.incidentId);
+        sentLive.delete(message.payload.incidentId);
+        staleLive.delete(message.payload.incidentId);
+        for (const listener of [...liveClosedListeners]) listener(message.payload);
+      } else if (message.type === "SKELETON_FRAME") {
+        if (liveSubs.has(message.payload.incidentId)) for (const listener of [...frameListeners]) listener(message.payload);
       }
     };
     ws.onclose = () => {
-      if (socket === ws) socket = null;
+      if (socket === ws) {
+        socket = null;
+        isAuthed = false;
+        sentLive.clear();
+        for (const incidentId of liveSubs.keys()) staleLive.add(incidentId);
+      }
       scheduleReconnect();
     };
     ws.onerror = () => {
@@ -118,6 +151,10 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
   }
 
   function disconnect() {
+    isAuthed = false;
+    liveSubs.clear();
+    sentLive.clear();
+    staleLive.clear();
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = null;
     attempt = 0;
@@ -136,20 +173,48 @@ export function createWebSocketRealtime(options: WebSocketRealtimeOptions): Real
       authListeners.add(listener);
       return () => authListeners.delete(listener);
     },
+    onLiveClosed(listener) {
+      liveClosedListeners.add(listener);
+      return () => liveClosedListeners.delete(listener);
+    },
+    onFrame(listener) {
+      frameListeners.add(listener);
+      return () => frameListeners.delete(listener);
+    },
+    isLiveSubscribed: (incidentId) => liveSubs.has(incidentId) && !staleLive.has(incidentId),
+    subscribeLive(incidentId, wsTicket) {
+      liveSubs.set(incidentId, wsTicket);
+      sentLive.delete(incidentId);
+      staleLive.delete(incidentId);
+      watchToken();
+      connect();
+      flushLive();
+      return () => {
+        if (liveSubs.get(incidentId) !== wsTicket) return;
+        liveSubs.delete(incidentId);
+        staleLive.delete(incidentId);
+        if (sentLive.delete(incidentId)) send("UNSUBSCRIBE", { incidentId, wsTicket });
+        if (!needsConnection()) disconnect();
+      };
+    },
     subscribe(listener) {
       listeners.add(listener);
       if (listeners.size === 1) {
-        unsubscribeToken =
-          options.onTokenChange?.(() => {
-            if (socket?.readyState === OPEN) authenticate();
-            else if (!socket && !retryTimer) connect();
-          }) ?? null;
+        watchToken();
         connect();
       }
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) disconnect();
+        if (!needsConnection()) disconnect();
       };
     },
   };
+  function watchToken() {
+    if (unsubscribeToken) return;
+    unsubscribeToken =
+      options.onTokenChange?.(() => {
+        if (socket?.readyState === OPEN) authenticate();
+        else if (!socket && !retryTimer) connect();
+      }) ?? null;
+  }
 }

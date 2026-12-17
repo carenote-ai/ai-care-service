@@ -19,6 +19,8 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.BuildConfig
+import cloud.carenoteai.detect.api.CalibrationResult
+import cloud.carenoteai.detect.api.DeviceCalibrationApi
 import cloud.carenoteai.detect.api.DeviceConfigApi
 import cloud.carenoteai.detect.config.ConfigSyncOutcome
 import cloud.carenoteai.detect.config.DeviceConfigRepository
@@ -45,6 +47,9 @@ class DT030InstallCheckActivity : ComponentActivity() {
     private lateinit var confirmButton: Button
     private lateinit var reRegisterButton: Button
     private lateinit var recognitionText: TextView
+    private lateinit var floorLine: FloorLineView
+    private lateinit var saveFloorButton: Button
+    private lateinit var floorStatusText: TextView
     private var state = InstallCheckState(hasTarget = false, isConfigOk = false, isHomeConfirmed = false)
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val configExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -64,6 +69,14 @@ class DT030InstallCheckActivity : ComponentActivity() {
         confirmButton = findViewById(R.id.button_confirm_home)
         reRegisterButton = findViewById(R.id.button_register_again)
         recognitionText = findViewById(R.id.text_recognition)
+        floorLine = findViewById(R.id.floor_line)
+        saveFloorButton = findViewById(R.id.button_save_floor)
+        floorStatusText = findViewById(R.id.text_floor_status)
+        floorLine.onChanged = {
+            saveFloorButton.isEnabled = true
+            floorStatusText.text = ""
+        }
+        saveFloorButton.setOnClickListener { saveFloorLine() }
 
         val target = InstallTargetHolder.current
         findViewById<TextView>(R.id.text_recipient_name).text = target?.recipientName ?: getString(R.string.dt030_target_unknown)
@@ -157,7 +170,41 @@ class DT030InstallCheckActivity : ComponentActivity() {
         configFailures = 0
         findViewById<TextView>(R.id.text_error).text = ""
         render(state.copy(isConfigOk = true))
+        // 저장해 둔 기준선이 있으면 그 자리에 보여 줍니다. 사용자가 이미 끌었으면 건드리지 않습니다.
+        settings.floorLineY?.let { floorLine.showSaved(it.toFloat()) }
         startPreview(settings.device.inferenceFps)
+    }
+
+    /**
+     * 바닥 기준선을 저장합니다(02 F-DEV-03, `PUT /devices/{deviceId}/calibration`). 저장하면 설정을 한 번 더 받아 저장소의 값도 맞춥니다.
+     * 감지 서비스는 다음 설정 받기에서 이 값을 읽습니다. 맞추지 않고 설치를 마쳐도 됩니다(기준선이 없으면 바닥 기준만 건너뜀, G-09).
+     */
+    private fun saveFloorLine() {
+        val value = floorLine.ratio ?: return
+        val credentials = DeviceCredentialStore(this).load() ?: return
+        saveFloorButton.isEnabled = false
+        configExecutor.execute {
+            val result = DeviceCalibrationApi(BuildConfig.VERSION_NAME).save(credentials, value.toDouble())
+            if (result is CalibrationResult.Saved) {
+                DeviceConfigSync.syncOnce(DeviceConfigRepository(this), DeviceConfigApi(BuildConfig.VERSION_NAME), credentials)
+            }
+            runOnUiThread { onFloorLineSaved(result) }
+        }
+    }
+
+    private fun onFloorLineSaved(result: CalibrationResult) {
+        if (isFinishing || isDestroyed) return
+        when (result) {
+            is CalibrationResult.Saved -> floorStatusText.setText(R.string.dt030_floor_saved)
+            CalibrationResult.TokenRevoked -> {
+                DetectionService.clearOutbox(this)
+                registerAgain()
+            }
+            is CalibrationResult.Failed -> {
+                floorStatusText.setText(R.string.dt030_floor_failed)
+                saveFloorButton.isEnabled = true
+            }
+        }
     }
 
     /** 폐기된 토큰이거나 대상자 정보가 없음: 저장한 토큰과 설정을 지우고 다시 등록합니다. */
@@ -175,6 +222,7 @@ class DT030InstallCheckActivity : ComponentActivity() {
         val poseAnalyzer = PoseAnalyzer(this, inferenceFps) { frame ->
             overlay.post {
                 overlay.setPose(frame)
+                floorLine.setImageSize(frame.imageWidth, frame.imageHeight)
                 showRecognition(RecognitionState.of(frame.landmarks))
             }
         }
