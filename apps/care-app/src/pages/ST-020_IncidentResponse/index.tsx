@@ -8,6 +8,8 @@ import {
   contactViewRemaining,
   featureRows,
   genderLabel,
+  isLyingCheck,
+  lyingLine,
   relativeAgo,
   statusBands,
   stepBadgeTone,
@@ -72,6 +74,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
   const step = stepLabel(detail);
   const cameras = cameraLines(detail);
   const features = featureRows(detail.detection.features);
+  // 누움 확인 형태(F-INC-08)는 남은 시간 막대 대신 "거실에서 12분째 누워 계십니다"를 크게 보입니다.
+  const lyingText = isLyingCheck(detail) ? lyingLine(detail, nowMs) : null;
 
   const addressText = recipient.addressError
     ? "주소를 불러오지 못했습니다"
@@ -117,6 +121,12 @@ export function IncidentResponse(props: IncidentResponseProps) {
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
       {props.checkPanel}
       <ReopenedFromNotice detail={detail} />
+
+      {lyingText ? (
+        <p role="status" className="text-heading font-bold text-fg-strong">
+          {lyingText}
+        </p>
+      ) : null}
 
       {timer ? (
         <>
@@ -179,6 +189,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
               ) : null}
             </Card>
 
+            {/* 누움 사건은 의심 점수가 없고 누움 기준을 채운 사실로 대신합니다(명세 03 F-INC-08). 위쪽 문장이 그 내용입니다. */}
+            {detail.type === "LYING_LONG" ? null : (
             <Card title="의심 점수" titleAs="h2">
               {detail.type === "HELP_REQUEST" ? (
                 <p>도움 요청 버튼을 눌렀습니다</p>
@@ -192,6 +204,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>
               )}
             </Card>
+            )}
           </>
         }
         side={props.player}

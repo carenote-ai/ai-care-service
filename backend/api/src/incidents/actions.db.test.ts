@@ -1042,6 +1042,16 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect(updated).toHaveBeenCalled();
     });
 
+    it("전환은 상세 응답의 조치로 보이지 않고, 전환 뒤에도 같은 담당자가 방문 필요로 끝낼 수 있다", async () => {
+      const w = await lyingWorld();
+      expect((await post(w.incident.id, w.primary, action("ESCALATE_CHAIN"))).status).toBe(200);
+      const shown = await detail(w.incident.id, w.primary);
+      expect(shown.status).toBe(200);
+      expect(shown.body.data).toMatchObject({ action: null, escalationMode: "CHAIN", status: "NOTIFYING_1ST" });
+      expect((await post(w.incident.id, w.primary, action("ON_SITE", { closeMethod: "VISIT" }))).status).toBe(200);
+      expect(await incidentOf(w.incident.id)).toMatchObject({ status: "RESOLVED", closeMethod: "VISIT" });
+    });
+
     it("같은 요청 ID로 다시 보내면 처음 결과를 돌려주고 타이머·보호자 알림을 더 만들지 않는다", async () => {
       const w = await lyingWorld();
       const body = action("ESCALATE_CHAIN");
