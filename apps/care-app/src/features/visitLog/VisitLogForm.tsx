@@ -10,7 +10,7 @@ import type {
   VisitLogUpdateRequest,
 } from "@ai-care/contracts";
 import { ActionBar, Alert, Button, ChoiceButtons, PickField, Stepper, TextInput } from "@ai-care/ui";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   createBodyOf,
@@ -37,6 +37,8 @@ import {
 import { requiredMissing } from "../documents/view.js";
 import { fieldLabel } from "./labels.js";
 import { useCreateVisitLog, useUpdateVisitLog } from "./queries.js";
+import { useDraftAutosave } from "./useDraftAutosave.js";
+import { useServices, useSession } from "../../session/SessionProvider.js";
 import { ROUTES } from "../../routes.js";
 import { DuplicateChoice } from "../../pages/CW-021_DuplicateChoice/index.js";
 
@@ -151,6 +153,29 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
   const [confirming, setConfirming] = useState(false);
   const busy = create.isPending || update.isPending || confirming;
 
+  // 입력 중인 내용을 기기에 임시 저장합니다(F-VLOG-06). 추출 결과 확인(`CW-031`)은 서버에 확인 전 기록이 있어 하지 않습니다.
+  const { visitLogDraft } = useServices();
+  const { me } = useSession();
+  const autosave = useDraftAutosave({ store: visitLogDraft ?? null, userId: me?.id ?? null, visitLogId: editing?.visitLogId ?? null, enabled: !review });
+  /** 사용자가 칸을 바꿨는지. 폼을 연 것만으로는 저장하지 않습니다. */
+  const touched = useRef(false);
+  useEffect(() => {
+    if (touched.current) autosave.record(draft, recipientId);
+    // `autosave`는 그릴 때마다 새로 만들어지므로 의존 목록에 넣지 않고, 칸 값이 바뀔 때만 저장합니다.
+  }, [draft, recipientId]);
+  const resumeDraft = () => {
+    const offer = autosave.accept();
+    if (!offer) return;
+    // 지금 정의에 있는 칸만 되돌립니다. 그 사이 정의에서 빠진 칸은 버립니다.
+    setDraft((prev) => {
+      const next = { ...prev };
+      for (const name of Object.keys(prev)) if (name in offer.fields) next[name] = offer.fields[name];
+      return next;
+    });
+    if (!editing) setRecipientId(offer.recipientId);
+    setProblems([]);
+  };
+
   /** 검토 모드에서 비어 있어 확인 완료를 막는 칸(명세 04 F-VLOG-01의 필수 조건 + 추출의 "누락") */
   const blocking = new Set<string>();
   if (review) {
@@ -185,6 +210,7 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
   const duration = durationMinutes(draft.startTime, draft.endTime);
 
   const set = (name: string, value: unknown) => {
+    touched.current = true;
     setDraft((prev) => {
       const next = { ...prev, [name]: value };
       // 끼니 수는 식사 "확인"일 때만 보이므로, 다른 값으로 바꾸면 비웁니다(거름이면 서버와 같은 기본값 0).
@@ -216,6 +242,8 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
   };
 
   const onSaved = (result: VisitLogSaveResponse | VisitLogDetail, resolution: DuplicateResolution | null) => {
+    // 서버에 저장했으므로 임시 저장을 지웁니다(F-VLOG-06).
+    autosave.finish();
     setDuplicateId(null);
     setDuplicateFailure(null);
     setSaved({ visitLogId: result.visitLogId, message: review && resolution === null ? "확정했습니다." : saveMessage(resolution, !review && editing !== null) });
@@ -426,6 +454,19 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
 
   return (
     <>
+      {autosave.offer ? (
+        <Alert tone="info" title="작성 중이던 내용이 있습니다">
+          <p>이 기기에 임시 저장한 내용으로 이어 쓸 수 있습니다.</p>
+          <div className="flex flex-col gap-2">
+            <Button block onClick={resumeDraft}>
+              이어 쓰기
+            </Button>
+            <Button block variant="secondary" onClick={() => autosave.discard()}>
+              지우고 새로 쓰기
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
       <section className="cn-formcard" aria-label="대상자와 일자">
         <div id={fieldId("recipientId")} data-field="recipientId" className="cn-q">
           <div className="cn-pickrow">
@@ -438,6 +479,7 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
               disabled={editing !== null}
               invalid={errors.has("recipientId")}
               onChange={(id) => {
+                touched.current = true;
                 setRecipientId(id);
                 setProblems((prev) => prev.filter((p) => p.field !== "recipientId"));
               }}
@@ -608,3 +650,4 @@ function RunningFor({ start }: { start: string }) {
     </span>
   );
 }
+

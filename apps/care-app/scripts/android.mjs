@@ -88,7 +88,14 @@ process.env.VITE_API_BASE_URL ||= `${config.server.url}/api/v1`;
 run("웹 묶음 만들기", "pnpm", ["exec", "vite", "build"]);
 // 내장 연결 실패 화면(CM-090). 웹 묶음 뒤에 써야 vite가 지우지 않습니다.
 const theme = JSON.parse(readFileSync(join(repoRoot, "packages", "ui", "tokens", "theme.json"), "utf8"));
-const offlinePage = renderOfflinePage(readFileSync(join(appDir, "offline", "offline.html"), "utf8"), config.server.url, theme.primary["50"]);
+// 임시 저장 기한은 설정 파일에서 읽습니다(코드에 숫자를 두지 않음, #186). `@ai-care/shared`는 위의 의존 패키지 빌드 뒤에 불러옵니다.
+const { loadConfig } = await import("@ai-care/shared");
+const offlinePage = renderOfflinePage(
+  readFileSync(join(appDir, "offline", "offline.html"), "utf8"),
+  config.server.url,
+  theme.primary["50"],
+  loadConfig().retention.draft_hour,
+);
 writeFileSync(join(appDir, "dist", "offline.html"), offlinePage);
 run("Android 프로젝트에 복사", "pnpm", ["exec", "cap", "sync", "android"]);
 // 긴급 알림을 누르면 원격 주소 없이 APK 안의 웹 묶음으로 여는 설정(`MainActivity`가 읽음, #124). `cap sync`가 assets를 만든 뒤에 씁니다.

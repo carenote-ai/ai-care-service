@@ -1,5 +1,5 @@
 import type { RecipientOfflineCacheItem } from "@ai-care/contracts";
-import { Alert, Button, ButtonLink } from "@ai-care/ui";
+import { Alert, Button, ButtonLink, ListState } from "@ai-care/ui";
 import { useEffect, useRef, useState } from "react";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
@@ -75,6 +75,40 @@ export function ConnectionFailed({ recipientId, incidentId }: { recipientId: str
           다시 시도
         </Button>
       </div>
+    </main>
+  );
+}
+
+/**
+ * CM-090 연결 실패(일반 형태, 명세 05장 `CM-090`·04 F-VLOG-06). 앱을 열었는데 서버에 닿지 못해 세션을 확인하지 못할 때 보입니다.
+ * 이 기기에 안부확인 입력 임시 저장이 있으면 "임시 저장된 내용이 있습니다"를 더합니다. 로그인 전이라 내용은 보이지 않습니다.
+ * 운영 시간 문구는 쓰지 않습니다.
+ */
+export function ConnectionFailedGeneral() {
+  const { visitLogDraft } = useServices();
+  const { retry } = useSession();
+  const [hasDraft, setHasDraft] = useState(false);
+
+  useEffect(() => {
+    if (!visitLogDraft) return;
+    let cancelled = false;
+    void visitLogDraft
+      .exists()
+      .catch(() => false)
+      .then((found) => {
+        if (!cancelled) setHasDraft(found);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visitLogDraft]);
+
+  return (
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-page p-4 text-fg">
+      <h1 className="text-big font-bold text-fg-strong">돌봄노트</h1>
+      <ListState state="error" errorMessage="서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요." />
+      {hasDraft ? <Alert tone="info">임시 저장된 내용이 있습니다. 연결되면 안부확인 입력에서 이어 쓸 수 있습니다.</Alert> : null}
+      <Button onClick={retry}>다시 시도</Button>
     </main>
   );
 }

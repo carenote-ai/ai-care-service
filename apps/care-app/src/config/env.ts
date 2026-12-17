@@ -2,6 +2,7 @@
 declare const __APP_VERSION__: string;
 declare const __OFFLINE_CACHE_DAY__: number;
 declare const __LIVE_VIDEO_FALLBACK_SEC__: number;
+declare const __DRAFT_HOUR__: number;
 
 /** 앱 버전(`주.부.수`). 모든 요청의 `X-App-Version` 헤더와 "내 정보"에 씁니다. */
 export const APP_VERSION: string = __APP_VERSION__;
@@ -28,3 +29,6 @@ export const APP_DOWNLOAD_URL: string | null = import.meta.env.VITE_APP_DOWNLOAD
 
 /** 영상이 이만큼(초) 끊기거나 연결에 실패하면 실시간 스켈레톤으로 바꿉니다(F-LIVE-04). `config/detection.yaml`의 `live.video_fallback_sec`을 빌드 때 읽어 넣습니다. */
 export const LIVE_VIDEO_FALLBACK_SEC: number = __LIVE_VIDEO_FALLBACK_SEC__;
+
+/** 안부확인 입력 임시 저장을 지우는 기한(시간, F-VLOG-06). `config/detection.yaml`의 `retention.draft_hour`를 빌드 때 읽어 넣습니다(코드에 숫자를 두지 않음). */
+export const DRAFT_HOUR: number = __DRAFT_HOUR__;

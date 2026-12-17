@@ -9,6 +9,8 @@ import { defineConfig, loadEnv } from "vite";
 const offlineCacheDay = loadConfig().retention.offline_cache_day;
 // 영상이 이만큼 끊기면 실시간 스켈레톤으로 바꿉니다(F-LIVE-04). 같은 이유로 설정 파일의 값을 빌드 때 읽어 넣습니다(#184).
 const liveVideoFallbackSec = loadConfig().live.video_fallback_sec;
+// 안부확인 입력 임시 저장을 지우는 기한(시간, F-VLOG-06). 같은 이유로 설정 파일의 값을 빌드 때 읽어 넣습니다(#186).
+const draftHour = loadConfig().retention.draft_hour;
 
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -27,7 +29,7 @@ export default defineConfig(({ mode }) => {
   const proxy = { "/api/v1": { target, ws: true, changeOrigin: false } };
   return {
     base: "/",
-    define: { __APP_VERSION__: JSON.stringify(version), __OFFLINE_CACHE_DAY__: JSON.stringify(offlineCacheDay), __LIVE_VIDEO_FALLBACK_SEC__: JSON.stringify(liveVideoFallbackSec) },
+    define: { __APP_VERSION__: JSON.stringify(version), __OFFLINE_CACHE_DAY__: JSON.stringify(offlineCacheDay), __LIVE_VIDEO_FALLBACK_SEC__: JSON.stringify(liveVideoFallbackSec), __DRAFT_HOUR__: JSON.stringify(draftHour) },
     plugins: [react(), tailwindcss()],
     server: { port: 5173, strictPort: true, proxy },
     preview: { port: 4183, strictPort: true, proxy },

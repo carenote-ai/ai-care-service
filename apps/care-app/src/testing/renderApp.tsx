@@ -11,6 +11,8 @@ import { SessionProvider, type Services } from "../session/SessionProvider.js";
 import type { CrossTabRefresh } from "../session/crossTabRefresh.js";
 import type { RefreshTokenStore } from "../session/refreshTokenStore.js";
 import type { TokenDelivery } from "../api/index.js";
+import type { VisitLogDraftStore } from "../offline/visitLogDraft.js";
+import { VisitLogDraftSync } from "../offline/VisitLogDraftSync.js";
 
 /** 시험용 mock 값. 서버의 실제 설정값(접근 토큰 15분, 갱신 토큰 30일)과 같은 길이일 필요는 없습니다. */
 export const TEST_MOCK = { accessTokenTtlSec: 60, refreshTokenTtlSec: 3600 } as const;
@@ -41,6 +43,7 @@ export function createHarness(
     devicePermissions?: DevicePermissions;
     fetch?: typeof fetch;
     crossTab?: CrossTabRefresh;
+    visitLogDraft?: VisitLogDraftStore;
   } = {},
 ): Harness {
   const cookieJar = options.cookieJar ?? createMemoryCookieJar();
@@ -62,6 +65,7 @@ export function createHarness(
     delivery: options.delivery ?? "COOKIE",
     refreshTokenStore: options.refreshTokenStore ?? memoryRefreshTokenStore(),
     crossTab: options.crossTab,
+    visitLogDraft: options.visitLogDraft,
   });
   return { server, services, cookieJar, feedback };
 }
@@ -78,6 +82,7 @@ export function renderApp(path = "/", harness: Harness = createHarness()): Rende
   const view = render(
     <QueryClientProvider client={queryClient}>
       <SessionProvider services={harness.services}>
+        <VisitLogDraftSync store={harness.services.visitLogDraft ?? null} />
         <MemoryRouter initialEntries={[path]}>
           <NavigateProbe />
           <App />
