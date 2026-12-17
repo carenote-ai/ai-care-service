@@ -43,9 +43,17 @@ function parse(raw: string | null): OfflineViewLogRequest[] {
   return entries;
 }
 
-/** 올려도 서버가 받아 주지 않는 답(잘못된 기록, 배정이 풀림, 없는 사건)이면 그 기록은 버립니다. 안 그러면 영영 남습니다. */
+/** 역할·배정 때문에 거절한 403. 이 두 코드만 다시 보내도 소용없는 거절입니다. */
+const PERMANENT_FORBIDDEN_CODES: readonly string[] = ["AUTH_ROLE_FORBIDDEN", "RECIPIENT_NOT_ASSIGNED"];
+
+/**
+ * 올려도 서버가 받아 주지 않는 답(잘못된 기록, 배정이 풀림, 없는 사건)이면 그 기록은 버립니다. 안 그러면 영영 남습니다.
+ * 403은 코드를 봅니다. `CLIENT_VERSION_UNSUPPORTED`(앱이 낡음)는 업데이트하면 올라가므로 남깁니다.
+ */
 function isPermanentRejection(error: unknown): boolean {
-  return error instanceof ApiError && [400, 403, 404, 422].includes(error.status);
+  if (!(error instanceof ApiError)) return false;
+  if (error.status === 403) return PERMANENT_FORBIDDEN_CODES.includes(error.code);
+  return [400, 404, 422].includes(error.status);
 }
 
 export function createOfflineViewLogQueue({ storage, now = () => new Date(), newId = () => crypto.randomUUID() }: OfflineViewLogQueueOptions): OfflineViewLogQueue {

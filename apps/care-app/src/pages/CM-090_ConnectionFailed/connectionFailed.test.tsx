@@ -80,6 +80,14 @@ describe("CM-090 연결 실패(긴급 형태)", () => {
     expect(add).toHaveBeenCalledWith({ incidentId, recipientId: kim.id });
   });
 
+  it("기록을 남기다 한 번 실패하면 한 번 더 시도한다", async () => {
+    await withList([kim]);
+    const add = vi.fn().mockRejectedValueOnce(new Error("write")).mockResolvedValueOnce(undefined);
+    state.offlineViewLogs = { add };
+    render(<ConnectionFailed recipientId={kim.id} incidentId="55555555-5555-4555-8555-555555555555" />);
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
+  });
+
   it("전화번호가 없거나 목록에 없거나 사건 ID가 없으면 기록을 남기지 않는다", async () => {
     await withList([kim, lee]);
     const add = vi.fn().mockResolvedValue(undefined);

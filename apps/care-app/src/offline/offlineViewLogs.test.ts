@@ -58,6 +58,25 @@ describe("서버 없이 본 기록 대기열", () => {
     expect(await queue.count()).toBe(0);
   });
 
+  it("앱이 낡아 거절한 403(CLIENT_VERSION_UNSUPPORTED)은 남겨 업데이트 뒤 올린다", async () => {
+    const { queue } = setup();
+    await queue.add({ incidentId, recipientId });
+    await queue.flush(vi.fn().mockRejectedValue(new ApiError("CLIENT_VERSION_UNSUPPORTED", "x", 403, null, null)));
+    expect(await queue.count()).toBe(1);
+  });
+
+  it("역할 거절(AUTH_ROLE_FORBIDDEN)과 없는 사건(404)은 버린다", async () => {
+    const { queue } = setup();
+    await queue.add({ incidentId, recipientId });
+    await queue.add({ incidentId, recipientId });
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError("AUTH_ROLE_FORBIDDEN", "x", 403, null, null))
+      .mockRejectedValueOnce(new ApiError("NOT_FOUND", "x", 404, null, null));
+    await queue.flush(send);
+    expect(await queue.count()).toBe(0);
+  });
+
   it("서버 오류(5xx)는 남겼다가 다시 올린다", async () => {
     const { queue } = setup();
     await queue.add({ incidentId, recipientId });

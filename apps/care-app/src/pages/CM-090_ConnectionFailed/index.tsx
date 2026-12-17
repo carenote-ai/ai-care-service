@@ -39,10 +39,13 @@ export function ConnectionFailed({ recipientId, incidentId }: { recipientId: str
   useEffect(() => {
     if (!shownPhone || !incidentId || !offlineViewLogs || recorded.current) return;
     recorded.current = true;
-    void offlineViewLogs.add({ incidentId, recipientId: shownPhone }).catch(() => {
-      // 남기지 못해도 화면은 그대로 보입니다. 다음에 다시 열 때 남깁니다.
-      recorded.current = false;
-    });
+    const entry = { incidentId, recipientId: shownPhone };
+    // 저장소 쓰기가 한 번 실패하면 한 번 더 시도합니다. 그래도 안 되면 화면은 그대로 보이고 다음에 열 때 남깁니다.
+    void offlineViewLogs.add(entry).catch(() =>
+      offlineViewLogs.add(entry).catch(() => {
+        recorded.current = false;
+      }),
+    );
   }, [shownPhone, incidentId, offlineViewLogs]);
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-page p-4 text-fg">
