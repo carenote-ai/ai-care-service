@@ -3,8 +3,8 @@ import { CountRing, shortTime, type CountRingIconName } from "./CountRing.js";
 import { cx } from "./cx.js";
 
 export type IncidentCardProps = {
-  /** 빨강: 진행 중, 주황: 누움 확인 요청, 초록: 회복 확인 대기(명세 05장 `CW-010` 2번) */
-  tone: "danger" | "warning" | "success";
+  /** 빨강: 진행 중, 주황: 누움 확인 요청, 초록: 회복 확인 대기, 회색(`info`): 대응 중(명세 05장 `CW-010` 2번) */
+  tone: "danger" | "warning" | "success" | "info";
   /** 사건 종류. 예: "낙상 의심" */
   title: ReactNode;
   /** 종류 옆 배지 글자. 예: "움직임 확인", "상태를 볼 수 없음". 색만으로 전하지 않고 글자를 넣습니다. */

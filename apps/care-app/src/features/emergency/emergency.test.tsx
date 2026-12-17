@@ -521,7 +521,7 @@ describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
     await screen.findByRole("alertdialog", { name: "긴급 알림" });
     await waitFor(() => expect(cards()).toHaveLength(1));
     expect(within(cards()[0]!).getByText("끊긴사이")).toBeTruthy();
-    expect(screen.queryByText("끝날사건")).toBeNull();
+    expect(within(cards()[0]!).queryByText("끝날사건")).toBeNull(); // 끝난 사건은 홈에 회색 "대응 중" 카드(#158)로 남을 수 있어 창 안의 카드만 봅니다
     expect(harness.feedback.alerts).toBe(2);
   });
 
@@ -567,6 +567,7 @@ describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
 
   it("목록 조회가 실패하면 기존 카드가 그대로 남고, 다음 인증 때 다시 맞춘다", async () => {
     const { server } = await openAs("TEST-S01");
+    act(() => router.navigate!("/cw/visit-logs")); // 홈의 사건 카드(#158)도 목록을 받으므로, 이 시험은 목록을 받지 않는 화면에서 맞추기만 본다
     let id = "";
     act(() => void (id = server.incidents.create({ recipientName: "남는카드" }).id));
     await waitFor(() => expect(cards()).toHaveLength(1));
@@ -584,6 +585,7 @@ describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
 
   it("목록 응답이 늦게 와도 요청 뒤 INCIDENT_UPDATED로 받은 상태를 덮지 않고, 목록에 있던 다른 사건은 더한다", async () => {
     const { server } = await openAs("TEST-S01");
+    act(() => router.navigate!("/cw/visit-logs")); // 홈의 사건 카드(#158)도 목록을 받으므로, 목록을 받지 않는 화면에서 맞추기만 본다
     let first = "";
     act(() => void (first = server.incidents.create({ recipientName: "곧끝남" }).id));
     await waitFor(() => expect(cards()).toHaveLength(1));
