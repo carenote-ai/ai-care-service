@@ -55,7 +55,7 @@ describe("현장 대응·119로 끝난 사건 (대응 중)", () => {
 
   it("끝나는 시각 이후(61분)에는 사건 기록이고 주소가 없으며 조치할 수 없다", () => {
     const result = computeAccess(input({ nowMin: config.contactViewAfterCloseMin + 1 }), config);
-    expect(result).toEqual({ view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null });
+    expect(result).toEqual({ view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null });
   });
 
   it("끝나는 시각 정각부터 닫힌다", () => {
@@ -134,5 +134,21 @@ describe("오탐으로 끝난 사건", () => {
   it("오탐을 누른 본인과 1·2차가 아닌 담당자에게는 119 신고 시각이 없다", () => {
     expect(computeAccess(input({ nowMin: 1, viewerId: actor, ...falseAlarm }), config).call119Until).toBeNull();
     expect(computeAccess(input({ nowMin: 1, viewerId: other, alertPriority: null, ...falseAlarm }), config)).toMatchObject({ canAct: false, call119Until: null });
+  });
+
+  it("오탐 취소(#179): 본인을 포함한 1·2차에게 reopen 시간 안에만 reopenUntil이 있고, 1·2차가 아닌 담당자에게는 없다", () => {
+    const mine = computeAccess(input({ nowMin: config.reopenWindowMin - 1, viewerId: actor, ...falseAlarm }), config);
+    expect(mine).toMatchObject({ canAct: false, call119Until: null, reopenUntil: at(config.reopenWindowMin) });
+    const theirs = computeAccess(input({ nowMin: 1, viewerId: other, alertPriority: 2, ...falseAlarm }), config);
+    expect(theirs.reopenUntil).toEqual(at(config.reopenWindowMin));
+    expect(computeAccess(input({ nowMin: config.reopenWindowMin, viewerId: actor, ...falseAlarm }), config).reopenUntil).toBeNull();
+    expect(computeAccess(input({ nowMin: 1, viewerId: other, alertPriority: null, ...falseAlarm }), config).reopenUntil).toBeNull();
+  });
+
+  it("오탐 취소로 이미 새 사건을 만든 사건은 reopenUntil·call119Until이 모두 없다", () => {
+    for (const viewerId of [actor, other]) {
+      const result = computeAccess(input({ nowMin: 1, viewerId, alertPriority: 2, ...falseAlarm, isReopened: true }), config);
+      expect(result).toMatchObject({ canAct: false, call119Until: null, reopenUntil: null });
+    }
   });
 });

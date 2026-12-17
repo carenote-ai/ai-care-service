@@ -3,6 +3,8 @@ import {
   GuardianIncidentDetail as GuardianIncidentDetailSchema,
   type GuardianIncidentDetail,
   IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
+  IncidentReopeningResponse as IncidentReopeningResponseSchema,
+  type IncidentReopeningResponse,
   type ContactViewExtensionResponse,
   type NotificationContentResponse,
   type IncidentOutcomeRequest,
@@ -119,6 +121,19 @@ export function extendContactView(http: Http, incidentId: string): Promise<Conta
 export async function recordAction(http: Http, incidentId: string, body: ActionRequest): Promise<ActionResponse> {
   const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/actions`, { body });
   const parsed = ActionResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/reopenings` (오탐으로 끝낸 사건 다시 열기, 명세 03 F-INC-09). 요청은 본문이 없습니다.
+ * 응답은 새 사건 ID와 원래 사건 ID(contracts `IncidentReopeningResponse`)입니다. 화면은 새 사건으로 옮겨 갑니다.
+ * 오류: 409 `INCIDENT_REOPEN_NOT_ALLOWED`(시간이 지남, 이미 다시 엶, 진행 중인 사건이 있음), 403 `INCIDENT_ACTION_NOT_ALLOWED`·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 새 사건을 믿고 옮겨 가지 않도록 `NetworkError`로 던집니다.
+ */
+export async function reopenIncident(http: Http, incidentId: string): Promise<IncidentReopeningResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/reopenings`, { body: {} });
+  const parsed = IncidentReopeningResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }

@@ -125,6 +125,28 @@ export async function listActions(db: DbReader, incidentIds: readonly string[]):
     .orderBy(asc(incidentActions.actedAt), asc(incidentActions.createdAt));
 }
 
+/**
+ * 오탐 취소(F-INC-09, #179)로 이 사건들에서 만든 새 사건. 원래 사건 ID → 새 사건 ID입니다. 다시 열기는 원래 사건 잠금 아래에서 한 번만 만들므로
+ * 원래 사건마다 많아야 한 건이지만, 있으면 가장 먼저 만든 것을 줍니다.
+ */
+export async function findReopenedIncidentIds(db: DbReader, incidentIds: readonly string[]): Promise<Map<string, string>> {
+  if (incidentIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({ id: incidents.id, reopenedFromId: incidents.reopenedFromId })
+    .from(incidents)
+    .where(inArray(incidents.reopenedFromId, [...incidentIds]))
+    .orderBy(asc(incidents.receivedAt));
+  const found = new Map<string, string>();
+  for (const row of rows) {
+    if (row.reopenedFromId !== null && !found.has(row.reopenedFromId)) {
+      found.set(row.reopenedFromId, row.id);
+    }
+  }
+  return found;
+}
+
 export interface CameraRow {
   incidentId: string;
   deviceId: string;

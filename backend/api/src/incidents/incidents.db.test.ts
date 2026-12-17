@@ -386,7 +386,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.status, res.raw).toBe(200);
       expect(IncidentDetail.safeParse(res.body.data).success).toBe(true);
       expect(res.body.data.recipient).toMatchObject({ id: s.recipient.id, name: "가상대상자", age: expect.any(Number), addressDetail: ADDRESS_PLAIN, phone: PHONE_PLAIN, addressError: false });
-      expect(res.body.data.myPermissions).toEqual({ canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+      expect(res.body.data.myPermissions).toEqual({ canAct: true, canExtendLive: false, view: "RESPONSE", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null });
       expect(res.body.data.cameras).toEqual([{ deviceId: s.camera.id, label: "거실", location: "LIVING_ROOM", isTracking: true }]);
       expect(res.body.data.assignees.map((a: { order: number }) => a.order)).toEqual([1, 2]);
       expect(res.body.data.detection).toMatchObject({ score: 82, verification: "OK", features: { hipDropSpeed: 1.8, torsoAngleChangeDeg: 78 } });
@@ -534,7 +534,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       for (const user of [s.primary, s.secondary, s.social]) {
         const res = await detail(incident.id, user);
         expect(res.status).toBe(200);
-        expect(res.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+        expect(res.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null });
         expect(hasAddress(res.body)).toBeFalsy();
         expect(res.raw).not.toContain(ADDRESS_PLAIN);
         expect(res.raw).not.toContain(PHONE_PLAIN);
@@ -571,7 +571,9 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       await closeBy(incident.id, s.primary.id, "FALSE_ALARM", 1);
       const acted = await actedAtOf(incident.id);
       const mine = await detail(incident.id, s.primary);
-      expect(mine.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null });
+      // 오탐을 누른 본인은 119 신고 대신 "오탐 취소"(F-INC-09, #179)의 마지막 시각만 받습니다.
+      const reopenUntil = new Date(acted.getTime() + REOPEN * 60_000).toISOString();
+      expect(mine.body.data.myPermissions).toEqual({ canAct: false, canExtendLive: false, view: "RECORD", contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil });
       expect(hasAddress(mine.body)).toBeFalsy();
       const other = await detail(incident.id, s.secondary);
       expect(other.body.data.myPermissions).toMatchObject({ view: "RECORD", canAct: true, contactViewUntil: null });
@@ -585,7 +587,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       const incident = await makeIncident(s.recipient.id, s.camera.id);
       await closeBy(incident.id, s.primary.id, "FALSE_ALARM", REOPEN + 1);
       const other = await detail(incident.id, s.secondary);
-      expect(other.body.data.myPermissions).toMatchObject({ canAct: false, call119Until: null });
+      expect(other.body.data.myPermissions).toMatchObject({ canAct: false, call119Until: null, reopenUntil: null });
     });
   });
 
@@ -849,7 +851,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
     const FORBIDDEN = [HEALTH_PLAIN, "healthNotes", "health_notes", LIVING_PLAIN, "emergencyContacts", "가상보호자", "010-7777-6666", "birthDate", "1945-03-02", "phoneEnc", "addressDetailEnc"];
     const DETAIL_KEYS = [
       "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "falseAlarmReason", "guardian", "id",
-      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "report", "resumedAt", "status", "type",
+      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "reopenedFromId", "report", "resumedAt", "status", "type",
     ].sort();
     const LIST_KEYS = ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
 

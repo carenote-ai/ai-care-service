@@ -101,6 +101,7 @@ function accessInputOf(
   viewer: { userId: string; alertPriority: number | null },
   actions: readonly repo.ActionRow[],
   now: Date,
+  reopenedIncidentId: string | null = null,
 ): AccessInput {
   return {
     now,
@@ -111,6 +112,7 @@ function accessInputOf(
     contactViewUntil: incident.contactViewUntil,
     extendCount: incident.contactViewExtendCount,
     extendedBy: incident.contactViewExtendedBy,
+    isReopened: reopenedIncidentId !== null,
   };
 }
 
@@ -181,7 +183,7 @@ function adminCursorOf(key: string): repo.AdminPageCursor {
 }
 
 /** 관리자는 조회만 합니다(01장 7 S17). 사건 대응 화면·주소·조치·연장이 모두 닫힌 범위입니다. */
-const ADMIN_ACCESS: IncidentAccess = { view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null };
+const ADMIN_ACCESS: IncidentAccess = { view: "RECORD", canAct: false, canSeeContact: false, contactViewUntil: null, canExtendContactView: false, call119Until: null, reopenUntil: null };
 
 // ── 상세의 값 고르기 ──
 
@@ -395,7 +397,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const viewer = await requireViewer(db, actor, incident.recipientId);
       const now = await repo.dbNow(db);
 
-      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt, myNotification] = await Promise.all([
+      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt, myNotification, reopened] = await Promise.all([
         repo.listActions(db, [incident.id]),
         repo.listCameras(db, [incident.id]),
         repo.listAssignees(db, incident.recipientId),
@@ -405,8 +407,10 @@ export function createIncidentsService(deps: IncidentsDeps) {
         repo.findLiveRoom(db, incident.id),
         repo.findResumedAt(db, incident.id),
         repo.findMyChainNotification(db, incident.id, viewer.userId),
+        repo.findReopenedIncidentIds(db, [incident.id]),
       ]);
-      const access = computeAccess(accessInputOf(incident, viewer, actions, now), accessConfig);
+      const reopenedIncidentId = reopened.get(incident.id) ?? null;
+      const access = computeAccess(accessInputOf(incident, viewer, actions, now, reopenedIncidentId), accessConfig);
       const isOpen = isOpenStatus(incident.status);
       const latest = actions[actions.length - 1];
 
@@ -469,7 +473,8 @@ export function createIncidentsService(deps: IncidentsDeps) {
               closeMethod: incident.closeMethod,
               closedAt: (incident.closedAt ?? latest?.actedAt ?? incident.detectedAt).toISOString(),
               closedBy: incident.closedBy,
-              linkedIncidentId: incident.nextIncidentId,
+              // 회복 확인 대기 중 이어진 새 사건(`RESOLVED`) 또는 오탐 취소로 만든 새 사건(`DISMISSED`, F-INC-09). 한 사건에 둘이 함께 생기지 않습니다.
+              linkedIncidentId: incident.nextIncidentId ?? reopenedIncidentId,
             }
           : null,
         emergencyCall: emergencyCall ? { trigger: emergencyCall.trigger, isAccepted: emergencyCall.acceptedAt !== null, acceptedAt: iso(emergencyCall.acceptedAt) } : null,
@@ -489,7 +494,9 @@ export function createIncidentsService(deps: IncidentsDeps) {
           contactViewUntil: iso(access.contactViewUntil),
           canExtendContactView: access.canExtendContactView,
           call119Until: iso(access.call119Until),
+          reopenUntil: iso(access.reopenUntil),
         },
+        reopenedFromId: incident.reopenedFromId,
       };
     },
 
