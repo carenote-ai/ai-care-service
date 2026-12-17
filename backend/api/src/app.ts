@@ -27,6 +27,7 @@ import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
 import { offlineViewLogRoutes, type OfflineViewLogRoutesDeps } from "./offline-view-logs/offline-view-logs.routes.js";
 import { createClientVersionCheck, type ClientVersionDeps } from "./auth/client-version.js";
+import { chatRoutes, type ChatRoutesDeps } from "./chat/chat.routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
@@ -70,6 +71,8 @@ export interface BuildAppOptions {
   offlineViewLogs?: OfflineViewLogRoutesDeps;
   /** 앱 버전 확인(#123). 없으면 `X-App-Version`을 검사하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 접두사는 `API_PREFIX`로 채웁니다. */
   clientVersion?: Omit<ClientVersionDeps, "prefix">;
+  /** 보고서 질문 `POST /chat/questions`(#167). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  chat?: ChatRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -157,6 +160,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.reports) {
         await v1.register(reportRoutes(options.reports));
+      }
+      if (options.chat) {
+        await v1.register(chatRoutes(options.chat));
       }
       if (options.pushTokens) {
         await v1.register(pushTokenRoutes(options.pushTokens));
