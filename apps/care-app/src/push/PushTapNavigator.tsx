@@ -14,7 +14,7 @@ export function PushTapNavigator() {
   const { push } = useServices();
   const { status, me } = useSession();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state: locationState } = useLocation();
   const pending = useRef<NotificationTap | null>(null);
   const latest = useRef({ status, role: me?.role ?? null, pathname });
   latest.current = { status, role: me?.role ?? null, pathname };
@@ -48,6 +48,14 @@ export function PushTapNavigator() {
   useEffect(() => {
     flush();
   }, [status, me, pathname, flush]);
+
+  // 서버에 닿지 못할 때는 역할을 몰라 담당자 사건 주소로 갑니다. 서버가 돌아와 보호자로 확인되면 보호자 사건 화면(GD-020)으로 옮깁니다.
+  // 담당자 사건 화면에는 역할 문이 없어 보호자가 거기 남으면 담당자 화면이 보입니다(#124).
+  useEffect(() => {
+    if (status !== "authenticated" || me?.role !== "GUARDIAN") return;
+    const match = /^\/incidents\/([^/]+)$/.exec(pathname);
+    if (match?.[1]) navigate(ROUTES.guardianIncident(match[1]), { replace: true, state: locationState });
+  }, [status, me, pathname, locationState, navigate]);
 
   return null;
 }

@@ -156,4 +156,23 @@ describe("PushTapNavigator", () => {
     );
     await waitFor(() => expect(screen.getByTestId("where").textContent).toContain(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}","recipientId":"${recipientId}"}`));
   });
+
+  it("서버가 닿지 않을 때 담당자 사건 주소로 갔다가 보호자로 확인되면 보호자 사건 화면으로 옮긴다(이슈 124)", async () => {
+    const h = createHarness();
+    await h.services.session.login("TEST-G01", "x");
+    const state = { notificationId: NOTIF, recipientId: "33333333-3333-4333-8333-333333333333" };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider services={h.services}>
+          <MemoryRouter initialEntries={[{ pathname: `/incidents/${INCIDENT}`, state }]}>
+            <PushTapNavigator />
+            <Routes>
+              <Route path="*" element={<Where />} />
+            </Routes>
+          </MemoryRouter>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/gd/incidents/${INCIDENT} ${JSON.stringify(state)}`));
+  });
 });
