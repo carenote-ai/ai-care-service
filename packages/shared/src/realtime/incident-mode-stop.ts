@@ -14,17 +14,20 @@ import type { RedisLike } from "./redis.js";
 /**
  * 체인 진행(`NOTIFYING_1ST`·`NOTIFYING_2ND`)은 사건 상태로 압니다.
  * 실시간 열람 시간(`LIVE_VIEW`, #182)은 `db`를 넘기면 그 사건의 열람 방이 닫히지 않았고 만료 시각이 지나지 않았는지로 봅니다(넘기지 않으면 "남아 있지 않음").
- * 나머지 세 조건의 실제 판정은 만드는 이슈(#135 등)가 생길 때까지 "남아 있지 않음"입니다.
+ * 닫은 뒤 확인(`CLOSE_CHECK`)·출동 확인(`DISPATCH_CHECK`)은 사건의 다음 동작(`timerPhase`)과 119 보류 사유(`callHoldReason`)로 봅니다(#135, 모르면 "남아 있지 않음").
+ * 대응 중 시간(`RESPONSE`)의 실제 판정은 만드는 이슈가 생길 때까지 "남아 있지 않음"입니다.
  */
 export function createDbModeConditions(db?: Pick<DbExecutor, "select">): ModeKeepConditions {
   return {
     async evaluate(incident, now) {
+      // 출동 확인 끝의 119 보류·재확인(`DISPATCH_NO_REPLY`)도 출동 확인이 이어지는 동안으로 봅니다(F-INC-11, #135).
+      const isDispatchHold = incident.callHoldReason === "DISPATCH_NO_REPLY" && (incident.timerPhase === "CALL_HOLD" || incident.timerPhase === "RECHECK");
       return {
         CHAIN: incident.status === "NOTIFYING_1ST" || incident.status === "NOTIFYING_2ND",
         LIVE_VIEW: db ? await isLiveViewOpen(db, incident.id, now) : false,
         RESPONSE: false,
-        DISPATCH_CHECK: false,
-        CLOSE_CHECK: false,
+        DISPATCH_CHECK: incident.status === "RESOLVED" && (incident.timerPhase === "DISPATCH_CHECK" || isDispatchHold),
+        CLOSE_CHECK: incident.status === "DISMISSED" && incident.timerPhase === "CLOSE_CHECK",
       };
     },
   };
@@ -83,7 +86,7 @@ export async function stopIncidentModeIfDone(deps: IncidentModeStopDeps, input: 
   const { incidentId, traceId } = input;
   const outcome = await db.transaction(async (tx) => {
     const [incident] = await tx
-      .select({ id: incidents.id, recipientId: incidents.recipientId, status: incidents.status })
+      .select({ id: incidents.id, recipientId: incidents.recipientId, status: incidents.status, timerPhase: incidents.timerPhase, callHoldReason: incidents.callHoldReason })
       .from(incidents)
       .where(eq(incidents.id, incidentId))
       .limit(1)

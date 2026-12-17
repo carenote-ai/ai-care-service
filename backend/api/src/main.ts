@@ -262,6 +262,12 @@ const app = await buildApp({
           emergencyCall,
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
+          // 닫은 뒤 확인·출동 확인(#135): 출동 확인 끝의 119 보류 운영 알림, 닫은 뒤 관찰을 시작할 때 사건 모드 다시 켜기.
+          sendOpsAlert,
+          startIncidentMode: async (input) => {
+            await realtime.modes.startIncidentMode({ ...input, sourceDeviceId: null });
+          },
+          stopIncidentModeIfDone: (input) => realtime.modes.stopIncidentModeIfDone(input),
         }
       : undefined,
   // 오탐으로 끝낸 사건 다시 열기(#179). 조치 기록과 같은 조건에서 엽니다. 새 사건의 1차 알림·사건 모드 시작은 감지 이벤트와 같은 실시간 연결점을 씁니다.

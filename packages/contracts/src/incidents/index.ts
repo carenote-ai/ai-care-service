@@ -459,6 +459,57 @@ export type ActionResponse = z.infer<typeof ActionResponse>;
 export const IncidentAlreadyClosedDetails = z.object({ status: IncidentStatus });
 export type IncidentAlreadyClosedDetails = z.infer<typeof IncidentAlreadyClosedDetails>;
 
+// ── 닫은 뒤 확인의 답 `POST /incidents/{incidentId}/close-check-replies` (명세 03 F-INC-10 4번, 06장 3-2, 부록 B 84번, 이슈 #135) ──
+// 요청·응답의 필드 이름(`reply`·`repliedAt`)은 이 파일에서 정한 `[제안]`입니다. 값(`CALL_119`·`CONFIRM_FALSE`)은 부록 B 84번입니다.
+
+/** 닫은 뒤 확인의 답: "119 신고"(F-INC-03의 닫힌 사건 119) 또는 "오탐 맞음". */
+export const CloseCheckReply = z.enum(["CALL_119", "CONFIRM_FALSE"]);
+export type CloseCheckReply = z.infer<typeof CloseCheckReply>;
+
+/**
+ * 닫은 뒤 확인의 답 요청 본문. 닫은 뒤 확인 알림(`INCIDENT_CLOSE_CHECK`)을 받은 담당자만 보냅니다.
+ * - `clientRequestId`: 조치 요청과 같은 규칙입니다. "119 신고"는 조치 기록(`CALL_119`)으로 저장되므로 같은 값을 다시 보내면 처음 결과를 돌려줍니다.
+ * - 오탐으로 닫은 지 `incident.reopen_window_min` 안에만 받습니다. 지나면 409 `INCIDENT_CHECK_NOT_PENDING`입니다.
+ */
+export const CloseCheckReplyRequest = z.object({
+  clientRequestId: z.string().min(1).max(CLIENT_REQUEST_ID_MAX_LENGTH),
+  reply: CloseCheckReply,
+});
+export type CloseCheckReplyRequest = z.infer<typeof CloseCheckReplyRequest>;
+
+/** 닫은 뒤 확인의 답 응답 `200`의 `data`. `status`는 답을 저장한 뒤의 사건 상태입니다("119 신고"면 `RESOLVED`, "오탐 맞음"이면 `DISMISSED`). */
+export const CloseCheckReplyResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  reply: CloseCheckReply,
+  repliedAt: DateTime,
+});
+export type CloseCheckReplyResponse = z.infer<typeof CloseCheckReplyResponse>;
+
+// ── 출동 뒤 도착 확인의 답 `POST /incidents/{incidentId}/dispatch-checks` (명세 03 F-INC-11 2번, 06장 3-2, 부록 B 84번, 이슈 #135) ──
+// 요청·응답의 필드 이름(`reply`·`nextCheckAt`)은 이 파일에서 정한 `[제안]`입니다. 값(`ARRIVED`·`ON_THE_WAY`·`CANNOT_GO`)은 부록 B 84번입니다.
+
+/** 도착 확인의 답: 도착함, 가는 중, 못 감. */
+export const DispatchCheckReply = z.enum(["ARRIVED", "ON_THE_WAY", "CANNOT_GO"]);
+export type DispatchCheckReply = z.infer<typeof DispatchCheckReply>;
+
+/**
+ * 도착 확인의 답 요청 본문. "현장 출동"으로 사건을 끝낸 본인만, "도착하셨나요?"(`DISPATCH_CHECK`)를 받고 답을 기다리는 동안 보냅니다.
+ * 기다리는 질문이 없으면(이미 답함, 답 시간이 지나 119 보류로 넘어감) 409 `INCIDENT_CHECK_NOT_PENDING`입니다.
+ */
+export const DispatchCheckRequest = z.object({
+  reply: DispatchCheckReply,
+});
+export type DispatchCheckRequest = z.infer<typeof DispatchCheckRequest>;
+
+/** 도착 확인의 답 응답 `200`의 `data`. `nextCheckAt`은 "가는 중"이라 다시 물을 시각이고, 그 밖에는 `null`입니다. */
+export const DispatchCheckResponse = z.looseObject({
+  incidentId: Uuid,
+  reply: DispatchCheckReply,
+  nextCheckAt: DateTime.nullable(),
+});
+export type DispatchCheckResponse = z.infer<typeof DispatchCheckResponse>;
+
 // ── 결과 분류 `PUT /incidents/{incidentId}/outcome` (F-INC-04, 06장 2, 이슈 #676) ──
 
 /**

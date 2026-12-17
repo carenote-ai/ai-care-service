@@ -14,6 +14,9 @@ export const GENERAL_NOTIFICATIONS = {
   INCIDENT_NOT_RESUMED: { reference: ["incident"], title: "자동으로 이어 가지 않은 사건이 있습니다", body: "사건 화면에서 확인해 주세요." },
   CONTACT_VIEW_ENDING: { reference: ["incident"], title: "연락처 열람이 곧 끝납니다", body: "필요하면 열람을 연장해 주세요." },
   INCIDENT_CLOSED: { reference: ["incident"], title: "사건이 종료되었습니다", body: "사건 기록에서 결과를 확인할 수 있습니다." },
+  // 닫은 뒤 확인(F-INC-10 3번)에서 닫은 담당자에게 한 번 가는 일반 알림과, 출동 확인(F-INC-11 4번)의 결과 입력 요청. 문구는 #135의 [제안]입니다.
+  INCIDENT_CLOSE_CHECK: { reference: ["incident"], title: "오탐으로 닫은 사건을 다시 확인하고 있습니다", body: "앉거나 선 모습이 보이지 않아 다른 담당자에게 확인을 요청했습니다." },
+  DISPATCH_CHECK: { reference: ["incident"], title: "출동 결과를 입력해 주세요", body: "사건 화면에서 결과를 입력해 주세요." },
   REPORT_PENDING: { reference: ["report"], title: "검토할 보고서가 있습니다", body: "보고서를 확인하고 승인하거나 반려해 주세요." },
   REPORT_REJECTED: { reference: ["report"], title: "보고서가 반려되었습니다", body: "반려 사유를 확인하고 보완해 주세요." },
   REPORT_DELIVERED: { reference: ["report"], title: "보고서가 전달되었습니다", body: "전달된 보고서를 확인할 수 있습니다." },

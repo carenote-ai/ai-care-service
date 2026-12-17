@@ -46,8 +46,9 @@ export interface ActionsDeps {
   /**
    * 조치가 사건을 끝낸 같은 트랜잭션 안에서 부릅니다: 출동 확인(F-INC-11, #135)·닫은 뒤 확인(F-INC-10)이 자리를 잡는 곳입니다.
    * 종료 후처리 메시지(`INCIDENT_CLOSED`, #134)는 이 자리와 상관없이 서비스가 넣습니다. 같은 요청 ID로 다시 온 요청(멱등 재시도)에서는 부르지 않습니다.
+   * 함수를 돌려주면 커밋한 뒤에 부릅니다(던져도 조치는 그대로, 오류 로그만). 생략하면 아무것도 하지 않습니다. 라우터는 닫은 뒤 확인·출동 확인(#135, `createIncidentChecksAfterClose`)을 넘깁니다.
    */
-  afterClose?: (ctx: OutboxContext, event: ActionClosedEvent) => Promise<void>;
+  afterClose?: (ctx: OutboxContext, event: ActionClosedEvent) => Promise<(() => Promise<void>) | undefined | void>;
 }
 
 /** `afterClose`가 받는 값. 개인정보 없이 ID·코드만 있습니다. */
@@ -61,6 +62,8 @@ export interface ActionClosedEvent {
   actedAt: Date;
   fromStatus: IncidentStatus;
   toStatus: "RESOLVED" | "DISMISSED";
+  /** 닫기 전 사건의 단계(타이머 메시지의 `step`에 씀). 단계가 없으면 null */
+  currentStep: number | null;
   traceId: string;
 }
 
@@ -154,7 +157,18 @@ export function createActionsService(deps: ActionsDeps) {
   }
 
   type Committed =
-    | { kind: "SAVED"; response: ActionResponse; recipientId: string; step: Step | null; at: Date; fromStatus: IncidentStatus; decision: Extract<ActionDecision, { kind: "ACCEPT" }>; closeMethod: string; hasMemo: boolean }
+    | {
+        kind: "SAVED";
+        response: ActionResponse;
+        recipientId: string;
+        step: Step | null;
+        at: Date;
+        fromStatus: IncidentStatus;
+        decision: Extract<ActionDecision, { kind: "ACCEPT" }>;
+        closeMethod: string;
+        hasMemo: boolean;
+        afterCloseCommit: (() => Promise<void>) | null;
+      }
     | { kind: "REPLAY"; response: ActionResponse; actionType: string; incidentId: string };
 
   return {
@@ -250,6 +264,7 @@ export function createActionsService(deps: ActionsDeps) {
         }
         // 조치한 사람의 알림을 `ACTED`로 기록합니다(명세 F-INC-03 7번).
         await actionRepo.markStepNotificationsActed(tx, { incidentId: incident.id, userId: actor.userId, at: now });
+        let afterCloseCommit: (() => Promise<void>) | null = null;
         if (decision.recordsClose) {
           // 종료 후처리(F-INC-07, #134)는 긴급 워커가 합니다. 같은 사건의 메시지는 키가 같아 한 번만 처리됩니다.
           await ctx.enqueue({
@@ -274,7 +289,7 @@ export function createActionsService(deps: ActionsDeps) {
               escalatedAt: incident.escalatedAt,
             });
           }
-          await deps.afterClose?.(ctx, {
+          afterCloseCommit = (await deps.afterClose?.(ctx, {
             incidentId: incident.id,
             recipientId: incident.recipientId,
             actionId: action.id,
@@ -284,8 +299,9 @@ export function createActionsService(deps: ActionsDeps) {
             actedAt: now,
             fromStatus: incident.status,
             toStatus: decision.nextStatus,
+            currentStep: incident.currentStep,
             traceId: incident.traceId,
-          });
+          })) || null;
         }
         return {
           kind: "SAVED",
@@ -296,6 +312,7 @@ export function createActionsService(deps: ActionsDeps) {
           decision,
           closeMethod: decision.closeMethod,
           hasMemo: memo !== null,
+          afterCloseCommit,
           response: {
             incidentId: incident.id,
             status: decision.nextStatus,
@@ -322,6 +339,13 @@ export function createActionsService(deps: ActionsDeps) {
         isOverride: committed.decision.isOverride,
       });
       await publishUpdated({ incidentId: committed.response.incidentId, recipientId: committed.recipientId, status: committed.response.status, step: committed.step, at: committed.at, traceId });
+      if (committed.afterCloseCommit) {
+        try {
+          await committed.afterCloseCommit();
+        } catch (error) {
+          logger.error("조치로 사건을 끝낸 뒤처리 실패", { traceId, incidentId: committed.response.incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+        }
+      }
       // 감사 로그는 119 접수와 나란히 합니다: 접수(최대 22초)가 감사 로그 저장(최대 `audit.fallback_save_timeout_sec`)을 기다리지 않고, 접수가 던져도 감사 로그는 남습니다.
       const auditing = auditAction({
         actorId: actor.userId,

@@ -75,7 +75,7 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기의 주기 점검 (#107 할 일 5·6
       gate: createCallCapGate({ alert: ALERT, logger, sendOpsAlert: alerter }),
       clock: { nowMs: () => 0, sleep: async () => undefined },
     });
-    const { retryAcceptance, reportUnobserved } = createEmergencyCallAdapters({ emergencyCall, outbox: env.outbox, logger });
+    const { retryAcceptance, reportUnobserved, reportDispatch119 } = createEmergencyCallAdapters({ emergencyCall, outbox: env.outbox, logger });
     const registry = createEmergencyPhaseRegistry({
       config: { ...config, alert: ALERT },
       logger,
@@ -86,6 +86,8 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기의 주기 점검 (#107 할 일 5·6
       reportUnobserved,
       // 좌표 판정 자료는 쓰지 않습니다(회복은 재확인 판정으로만 봄).
       recoveryWatch: { isRecovered: async () => false },
+      closeCheckWatch: { isUprightSince: async () => false },
+      reportDispatch119,
     });
     return {
       mock119,

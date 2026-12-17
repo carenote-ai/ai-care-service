@@ -20,12 +20,13 @@ export function createChainStepGuard(db: OutboxDatabase): (message: QueueMessage
       return true;
     }
     const [incident] = await db
-      .select({ status: incidents.status })
+      .select({ status: incidents.status, callHoldReason: incidents.callHoldReason })
       .from(incidents)
       .where(eq(incidents.id, message.incidentId))
       .limit(1);
     // 사건 행을 못 찾으면 보냅니다. 알림을 놓치는 것보다 한 번 더 가는 편이 안전합니다.
-    if (incident && (CLOSED_INCIDENT_STATUSES as readonly string[]).includes(incident.status)) {
+    // 출동 확인 끝의 119 보류(`DISPATCH_NO_REPLY`, #135)는 `RESOLVED` 사건에 1·2차 동시 알림(`step` 2)을 보내므로 막지 않습니다(명세 F-INC-11 3번).
+    if (incident && (CLOSED_INCIDENT_STATUSES as readonly string[]).includes(incident.status) && incident.callHoldReason !== "DISPATCH_NO_REPLY") {
       return false;
     }
     if (message.payload.target !== "ASSIGNEE") {
