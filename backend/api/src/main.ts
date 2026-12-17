@@ -18,7 +18,7 @@ import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { createEmbedderFromEnv, createVisitLogChangedHook } from "@ai-care/shared/reports";
-import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
+import { createIoRedis, createMemoryRedisHub, liveKitConfigFromEnv } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createDatabase } from "./db/client.js";
@@ -31,6 +31,8 @@ import { createReportSearchWithContext } from "./chat/search.service.js";
 import { createChatConcurrencyGate, createChatRateLimiter } from "./chat/usage-limit.js";
 import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
 import { createRealtime } from "./realtime/index.js";
+import { createLiveService, type LiveService } from "./live/live.service.js";
+import { createLiveTicketStore } from "./live/ws-ticket.js";
 import { createUserTokenVerifier } from "./realtime/user-token.js";
 
 const env = readEnv();
@@ -87,6 +89,14 @@ void probeFieldCipher({ service: "api", fieldCipher, logger, sendOpsAlert });
 const notSentDevicePush: PushSender = { send: async () => ({ ok: false, error: "DEVICE_FCM_NOT_CONNECTED" }) };
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 const verifyDeviceToken = createDeviceTokenVerifier(env.AUTH_JWT_SECRET);
+// 실시간 열람(#182). LiveKit 설정(`LIVEKIT_URL`·`LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET`)이 없으면 영상 없이 스켈레톤 열람만 엽니다.
+const liveKit = liveKitConfigFromEnv();
+if (!liveKit) {
+  logger.warn("LiveKit 설정이 없어 실시간 영상을 끄고 스켈레톤 열람만 엽니다", { key: "LIVEKIT_API_KEY" });
+}
+const liveTickets = createLiveTicketStore(redis);
+// 열람 서비스는 아래(`realtime` 뒤)에서 만듭니다. 실시간 연결은 서비스가 생긴 뒤의 구독부터 받습니다.
+let liveService: LiveService | null = null;
 const realtime = createRealtime({
   db: database.db,
   redis,
@@ -98,6 +108,21 @@ const realtime = createRealtime({
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
   sendOpsAlert,
+  live: {
+    consumeTicket: (ticket) => liveTickets.consume(ticket),
+    isLiveOpen: async (incidentId) => (liveService ? liveService.isLiveOpen(incidentId) : false),
+    onViewEnded: async (input) => liveService?.recordSkeletonViewEnded(input),
+  },
+});
+liveService = createLiveService({
+  db: database.db,
+  outbox: queue.outbox,
+  config,
+  logger,
+  tickets: liveTickets,
+  liveKit,
+  onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
+  incidentUpdated: realtime.hooks.incidentUpdated,
 });
 // 119 접수 공통 함수(#104). 담당자의 `CALL_119`(#108)와 도움 요청(#170)이 같은 함수를 씁니다. 암호화 키·`ADMIN_WEB_BASE_URL`이 없으면 켜지 않습니다.
 const emergencyCall = createEmergencyCallFromEnv({
@@ -205,8 +230,11 @@ const app = await buildApp({
           logger,
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
+          isLiveVideoEnabled: liveKit !== null,
         }
       : undefined,
+  // 실시간 열람 토큰·연장과 LiveKit webhook(#182). 사건 조회와 같이 로그인 서명 키가 있을 때 엽니다(webhook은 LiveKit 서명으로만 확인).
+  live: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, service: liveService } : undefined,
   // 조치 기록(#108). 사건 조회와 같은 조건에서 엽니다. `CALL_119`의 모의 119 접수는 위의 119 접수 함수(`emergencyCall`)를 씁니다.
   actions:
     env.AUTH_JWT_SECRET && cipher
@@ -269,7 +297,8 @@ const app = await buildApp({
         isStatisticsScreenEnabled,
       }
     : undefined,
-  realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
+  // 브라우저 화면의 `Origin`은 `WEB_ORIGINS`만 받습니다(F-LIVE-01, 보안 SR-14·15). `Origin`이 없는 네이티브 연결(감지 앱)은 토큰으로만 봅니다.
+  realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes }, allowedOrigins: webOrigins },
   deviceEvents,
   // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
   mockFalls: env.AUTH_JWT_SECRET

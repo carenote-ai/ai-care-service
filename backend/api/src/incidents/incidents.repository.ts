@@ -49,6 +49,8 @@ export interface DetailRow {
     addressDetailEnc: string;
     phoneEnc: string | null;
     isGuardianAlertEnabled: boolean;
+    /** 실시간 영상 동의 시각(없으면 미동의). 사건 상세의 `live.isVideoAvailable`에 씁니다(#182). */
+    liveVideoConsentedAt: Date | null;
   };
 }
 
@@ -63,6 +65,7 @@ const detailColumns = {
     addressDetailEnc: recipients.addressDetailEnc,
     phoneEnc: recipients.phoneEnc,
     isGuardianAlertEnabled: recipients.isGuardianAlertEnabled,
+    liveVideoConsentedAt: recipients.liveVideoConsentedAt,
   },
 } as const;
 
@@ -217,9 +220,12 @@ export async function findGuardianReadAt(db: DbReader, incidentId: string): Prom
   return row?.readAt ?? null;
 }
 
-export async function findLiveRoom(db: DbReader, incidentId: string): Promise<{ expiresAt: Date; closedAt: Date | null; isVideoEnabled: boolean } | null> {
+export async function findLiveRoom(
+  db: DbReader,
+  incidentId: string,
+): Promise<{ expiresAt: Date; closedAt: Date | null; isVideoEnabled: boolean; extendCount: number } | null> {
   const [row] = await db
-    .select({ expiresAt: liveRooms.expiresAt, closedAt: liveRooms.closedAt, isVideoEnabled: liveRooms.isVideoEnabled })
+    .select({ expiresAt: liveRooms.expiresAt, closedAt: liveRooms.closedAt, isVideoEnabled: liveRooms.isVideoEnabled, extendCount: liveRooms.extendCount })
     .from(liveRooms)
     .where(eq(liveRooms.incidentId, incidentId))
     .limit(1);

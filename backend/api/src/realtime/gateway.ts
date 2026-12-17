@@ -21,6 +21,8 @@ import type { UserTokenVerifier } from "./user-token.js";
 //   만료 뒤 60초 안에 다시 인증하지 않으면 끊습니다.
 // 기기 연결(감지 폰): 첫 메시지 `AUTH`(기기 토큰, 5초 안) → 서버가 현재 상태를 보냄 → `SKELETON_FRAME`. 기기 토큰은 만료가 없습니다.
 // 서버 여러 대: 화면·기기로 나가는 메시지는 모두 Redis pub/sub으로 받아 자기 연결에 전합니다.
+// 실시간 열람 구독(#182): `SUBSCRIBE`는 열람 토큰 API가 준 1회용 `wsTicket`으로만 받고, 열람 시간이 끝났거나 사건이 끝나면(`LIVE_CLOSED`) 구독을 끊습니다.
+//   좌표 중계와 화면은 #184가 더합니다. 구독이 끝나면 몇 초 봤는지를 `onLiveViewEnded`로 넘겨 감사 로그에 남깁니다(F-LIVE-05).
 
 /**
  * 첫 `AUTH`를 기다리는 시간. 명세 6장 5의 5초(`[제안]`)이고 설정 키가 없어 상수로 둡니다(PR 본문에 적음).
@@ -35,6 +37,8 @@ export const CLOSE = {
   PING_TIMEOUT: 4408,
   REPLACED: 4409,
 } as const;
+/** 구독을 받지 않을 때 보내는 `LIVE_CLOSED`의 사유. 명세에 구독 거부 응답이 없어 열람 종료로 알립니다(PR 본문 "확인이 필요한 점"). */
+const SUBSCRIBE_REJECTED_REASON = "TIME_OVER";
 const OPEN_STATE = 1;
 
 export interface WsSocket {
@@ -56,6 +60,17 @@ export interface GatewayDeps {
   /** 기기가 `AUTH`를 마쳤을 때 보내 줄 현재 상태(사건 모드, 재확인 요청) */
   currentCommands(recipientId: string): Promise<DeviceCommand[]>;
   handleFrame(device: FrameDevice, message: Extract<WsMessage, { type: "SKELETON_FRAME" }>): Promise<FrameOutcome>;
+  /** 실시간 열람 구독(#182). 없으면 `SUBSCRIBE`를 받지 않습니다. */
+  live?: LiveSubscriptionDeps;
+}
+
+export interface LiveSubscriptionDeps {
+  /** 1회용 `wsTicket`을 씁니다. 처음 쓰는 유효한 티켓이면 발급받은 사람과 사건, 아니면(만료·이미 씀·모름) null */
+  consumeTicket(ticket: string): Promise<{ userId: string; incidentId: string } | null>;
+  /** 지금 이 사건의 열람이 열려 있는지(방이 닫히지 않았고 만료 전). DB 시각으로 봅니다. */
+  isLiveOpen(incidentId: string): Promise<boolean>;
+  /** 구독이 끝났을 때(구독 해제, 열람 종료, 연결 끊김). 던지지 않아야 합니다. */
+  onViewEnded(input: { userId: string; incidentId: string; startedAt: Date; endedAt: Date; traceId: string }): Promise<void>;
 }
 
 export type ConnectionKind = "USER" | "DEVICE";
@@ -65,6 +80,8 @@ interface UserSession {
   userId: string;
   role: Role;
   expiresAtMs: number;
+  /** 실시간 열람을 구독 중인 사건과 구독을 시작한 시각(ms) */
+  liveSubscriptions: Map<string, number>;
 }
 interface DeviceSession {
   kind: "DEVICE";
@@ -127,6 +144,11 @@ export function createRealtimeGateway(deps: GatewayDeps) {
     conn.cancelPing?.();
     conn.cancelAuthTimer = conn.cancelExpiryTimer = conn.cancelPing = null;
     connections.delete(conn);
+    if (conn.session?.kind === "USER") {
+      for (const incidentId of [...conn.session.liveSubscriptions.keys()]) {
+        endLiveSubscription(conn, incidentId, randomUUID());
+      }
+    }
     if (conn.session?.kind === "DEVICE" && deviceConnections.get(conn.session.device.id) === conn) {
       deviceConnections.delete(conn.session.device.id);
       if (!options.keepPresence) {
@@ -184,7 +206,13 @@ export function createRealtimeGateway(deps: GatewayDeps) {
       }
       conn.cancelAuthTimer?.();
       conn.cancelAuthTimer = null;
-      conn.session = { kind: "USER", userId: userClaims.userId, role: userClaims.role, expiresAtMs: userClaims.expiresAt.getTime() };
+      conn.session = {
+        kind: "USER",
+        userId: userClaims.userId,
+        role: userClaims.role,
+        expiresAtMs: userClaims.expiresAt.getTime(),
+        liveSubscriptions: conn.session?.kind === "USER" ? conn.session.liveSubscriptions : new Map(),
+      };
       scheduleExpiry(conn, conn.session.expiresAtMs);
       if (isFirst) {
         startPing(conn);
@@ -236,6 +264,47 @@ export function createRealtimeGateway(deps: GatewayDeps) {
     }
   }
 
+  /**
+   * `SUBSCRIBE`: 사용자 연결이고, 1회용 티켓이 처음 쓰이는 것이며, 티켓의 사람·사건이 이 연결·요청과 같고, 열람이 아직 열려 있을 때만 받습니다.
+   * 하나라도 어긋나면 구독하지 않고 `LIVE_CLOSED`를 보냅니다. 거부 사유(티켓 값 포함)는 연결·로그에 남기지 않습니다.
+   */
+  async function subscribeLive(conn: Connection, incidentId: string, ticket: string, traceId: string): Promise<void> {
+    const session = conn.session;
+    if (session?.kind !== "USER" || !deps.live) {
+      return;
+    }
+    if (session.liveSubscriptions.has(incidentId)) {
+      return;
+    }
+    const claim = await deps.live.consumeTicket(ticket);
+    const isAllowed = claim !== null && claim.userId === session.userId && claim.incidentId === incidentId && (await deps.live.isLiveOpen(incidentId));
+    if (conn.isClosed) {
+      return;
+    }
+    if (!isAllowed) {
+      logger.info("실시간 열람 구독을 받지 않음", { traceId, incidentId, hasClaim: claim !== null });
+      send(conn, "LIVE_CLOSED", { incidentId, reason: SUBSCRIBE_REJECTED_REASON }, traceId);
+      return;
+    }
+    session.liveSubscriptions.set(incidentId, scheduler.now());
+  }
+
+  /** 구독을 끝내고 본 시간을 넘깁니다. 구독 중이 아니면 아무것도 하지 않습니다. */
+  function endLiveSubscription(conn: Connection, incidentId: string, traceId: string): void {
+    const session = conn.session;
+    if (session?.kind !== "USER") {
+      return;
+    }
+    const startedAtMs = session.liveSubscriptions.get(incidentId);
+    if (startedAtMs === undefined) {
+      return;
+    }
+    session.liveSubscriptions.delete(incidentId);
+    void deps.live
+      ?.onViewEnded({ userId: session.userId, incidentId, startedAt: new Date(startedAtMs), endedAt: new Date(scheduler.now()), traceId })
+      .catch(() => undefined);
+  }
+
   async function handle(conn: Connection, raw: string): Promise<void> {
     if (conn.isClosed) {
       return;
@@ -267,8 +336,15 @@ export function createRealtimeGateway(deps: GatewayDeps) {
           await deps.handleFrame(conn.session.device, message);
         }
         return;
+      case "SUBSCRIBE":
+        return subscribeLive(conn, message.payload.incidentId, message.payload.wsTicket, message.traceId);
+      case "UNSUBSCRIBE":
+        if (conn.session?.kind === "USER") {
+          endLiveSubscription(conn, message.payload.incidentId, message.traceId);
+        }
+        return;
       default:
-        // `SUBSCRIBE`·`UNSUBSCRIBE`(실시간 좌표 중계)는 중간발표 범위 밖입니다. 서버 → 연결 방향의 메시지는 받아도 무시합니다.
+        // 서버 → 연결 방향의 메시지는 받아도 무시합니다.
         logger.debug("처리하지 않는 실시간 메시지", { messageType: message.type });
     }
   }
@@ -279,6 +355,16 @@ export function createRealtimeGateway(deps: GatewayDeps) {
         const conn = deviceConnections.get(deviceId);
         if (conn) {
           send(conn, message.type, message.payload, message.traceId);
+        }
+      }
+      return;
+    }
+    if (message.kind === "LIVE_CLOSED") {
+      // 열람 종료(#182): 이 사건을 구독한 연결에 알리고 구독을 끊습니다. 연결 자체는 사건 갱신(`INCIDENT_UPDATED`)에 쓰므로 닫지 않습니다.
+      for (const conn of connections) {
+        if (conn.session?.kind === "USER" && conn.session.liveSubscriptions.has(message.incidentId)) {
+          send(conn, "LIVE_CLOSED", { incidentId: message.incidentId, reason: message.reason }, message.traceId);
+          endLiveSubscription(conn, message.incidentId, message.traceId);
         }
       }
       return;
