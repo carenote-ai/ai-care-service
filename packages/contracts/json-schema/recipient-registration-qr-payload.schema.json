@@ -1,0 +1,27 @@
+{
+  "$id": "ai-care/contracts/recipient-registration-qr-payload.schema.json",
+  "title": "recipient-registration-qr-payload",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "RECIPIENT_PHONE"
+    },
+    "serverUrl": {
+      "type": "string",
+      "pattern": "^https:\\/\\/[^/?#@\\s]+$"
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "kind",
+    "serverUrl",
+    "code"
+  ],
+  "additionalProperties": false
+}
