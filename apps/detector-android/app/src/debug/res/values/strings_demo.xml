@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DT-090 데모 모드 문구(이슈 #162). debug 빌드에만 들어감 -->
+<resources>
+    <string name="dt090_title">데모 모드</string>
+    <string name="dt090_test_notice">이 모드에서 생긴 사건은 테스트로 표시됩니다</string>
+    <string name="dt090_file_none">영상 파일을 고르지 않았습니다</string>
+    <string name="dt090_file_picked">영상 파일을 골랐습니다</string>
+    <string name="dt090_pick">영상 파일 선택</string>
+    <string name="dt090_start">시작</string>
+    <string name="dt090_stop">중지</string>
+    <string name="dt090_progress">%1$d초 / %2$d초</string>
+    <string name="dt090_state">상태: %1$s\n자세: %2$s\n의심 점수(마지막 낙상): %3$s</string>
+    <string name="dt090_playing">영상 입력 중</string>
+    <string name="dt090_idle">카메라 입력</string>
+    <string name="dt090_no_value">-</string>
+    <string name="dt090_not_running">감지가 돌고 있지 않아 시작하지 못했습니다. 감지 화면으로 돌아가 다시 시도해 주세요</string>
+    <string name="dt090_not_allowed">관리자가 데모 모드 허용을 꺼서 카메라 입력으로 돌아갑니다</string>
+    <string name="dt090_end_finished">영상이 끝나 카메라 입력으로 돌아갔습니다</string>
+    <string name="dt090_end_stopped">중지해서 카메라 입력으로 돌아갔습니다</string>
+    <string name="dt090_end_read_failed">영상을 읽지 못해 카메라 입력으로 돌아갔습니다. 다른 파일을 골라 주세요</string>
+</resources>

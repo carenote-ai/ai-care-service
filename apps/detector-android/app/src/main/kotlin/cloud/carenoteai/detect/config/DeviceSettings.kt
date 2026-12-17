@@ -10,8 +10,8 @@ import org.json.JSONObject
  *
  * - [configVersion]은 서버가 감지 값으로 만든 값(해시 12자)이고 앱은 이벤트에 그대로 싣기만 합니다(06장 3-1, 03 F-DET-03).
  * - 취침 시간대(`recipient.sleepStart`·`sleepEnd`)와 `meta.serverTime`은 낙상 점수의 시간대 맥락에 씁니다([timeContext], 이슈 #629).
- * - 판정에 쓰지 않고 받아만 두는 값(바닥 기준선, 데모 모드 허용, 영상 송출 동의, `detection.shadow`의 기록 기준값)은
- *   [text]에 그대로 있습니다(이슈 #627 할 일 9번). 응답에는 대상자 이름·주소가 없습니다.
+ * - 판정에 쓰지 않고 받아만 두는 값(바닥 기준선, 영상 송출 동의, `detection.shadow`의 기록 기준값)은
+ *   [text]에 그대로 있습니다(이슈 #627 할 일 9번). "데모 모드 허용"은 [isDemoModeAllowed]로 읽습니다(#162). 응답에는 대상자 이름·주소가 없습니다.
  * - [text]에는 위치 라벨이 있으므로 로그에 남기지 않습니다.
  */
 class DeviceSettings private constructor(
@@ -30,6 +30,11 @@ class DeviceSettings private constructor(
      * 하나라도 없거나 형식이 틀리면 `null`이고, 판정은 시간대 가점을 더하지 않고 `isSleepHours`를 싣지 않습니다. 이 값 때문에 설정 전체를 버리지는 않습니다.
      */
     val timeContext: TimeContext?,
+    /**
+     * "데모 모드 허용"(`device.isDemoModeAllowed`, 03 F-DET-08, #162). 켜져 있을 때만 `DT-090`을 엽니다. 판정에는 쓰지 않습니다.
+     * 칸이 없거나 불리언이 아니면 거짓으로 읽습니다(데모를 열지 않는 쪽). 이 값 때문에 설정 전체를 버리지는 않습니다.
+     */
+    val isDemoModeAllowed: Boolean,
     /** 응답을 받은 때의 기기 시각(1970년부터의 밀리초). 모르면 `null`. 저장소가 응답과 함께 둡니다([DeviceConfigRepository]). */
     val receivedAtEpochMs: Long?,
     /** 받은 응답 본문 그대로. 저장소에 이 글을 두고, 다시 켤 때 [parse]로 읽습니다. */
@@ -74,6 +79,7 @@ class DeviceSettings private constructor(
                 minSupportedAppVersion = minVersion,
                 shadowModelSha256 = shadowModelSha256Of(detection),
                 timeContext = timeContextOf(root, data, receivedAtEpochMs),
+                isDemoModeAllowed = data.optJSONObject("device")?.opt("isDemoModeAllowed") == true,
                 receivedAtEpochMs = receivedAtEpochMs,
                 text = text,
             )
