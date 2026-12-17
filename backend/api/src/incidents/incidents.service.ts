@@ -32,6 +32,7 @@ import { CLIP_CLOSED_INCIDENT_STATUSES, clipExpiresAt } from "@ai-care/shared/jo
 import { kstAge, recordIncidentEvent } from "@ai-care/shared/incident";
 import { createOutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
+import { refreshIncidentReportResult } from "@ai-care/shared/reports";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
@@ -677,6 +678,8 @@ export function createIncidentsService(deps: IncidentsDeps) {
           },
           traceId,
         });
+        // 검토 대기 중인 사건 보고서의 결과 확인도 같은 트랜잭션에서 맞춥니다(#159).
+        await refreshIncidentReportResult(tx, incident.id);
         return { incident, now };
       });
 

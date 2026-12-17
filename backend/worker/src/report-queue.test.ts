@@ -21,7 +21,7 @@ const config = loadConfig();
 const runtime = { db: {} as OutboxRuntime["db"], sqs: {} as OutboxRuntime["sqs"], outbox: {} as OutboxRuntime["outbox"] };
 const delivery = { mailer: null, pdf: { render: async () => new Uint8Array() }, maxAttempts: config.alert.send_retry_count, sendOpsAlert: async () => ({ status: "DUPLICATE" as const }) };
 const push = { dispatcher: { dispatch: async () => ({ ok: true as const, acceptedAt: new Date() }) }, alert: config.alert };
-const deps = { runtime, push, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, delivery, index: { embedder: null, pseudonymKey: null, chunk: config.chat }, logger };
+const deps = { runtime, push, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, fall: config.fall, delivery, index: { embedder: null, pseudonymKey: null, chunk: config.chat }, logger };
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
 describe("보고서 큐 소비자와 긴급 큐의 분리", () => {
@@ -106,7 +106,7 @@ describe("보고서 소비자를 켜지 못해도 긴급 큐 소비자는 돈다
     polled.clear();
     // main.ts와 같은 순서: 긴급 큐 소비자를 먼저 켜고, 보고서 소비자를 켭니다.
     const emergency = startQueueConsumer({ queue: "EMERGENCY", db: runtime.db, sqs, logger, handler: createHandlerRegistry({}) });
-    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, push, llm: null, generateRetryCount: config.report.generate_retry_count, delivery, index: deps.index, logger: warnLogger });
+    const report = startReportConsumerFromEnv(env, { runtime: pollRuntime, push, llm: null, generateRetryCount: config.report.generate_retry_count, fall: config.fall, delivery, index: deps.index, logger: warnLogger });
     await new Promise((resolve) => setTimeout(resolve, 40));
     await emergency.stop({ timeoutMs: 500 });
     await report?.stop({ timeoutMs: 500 });

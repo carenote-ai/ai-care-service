@@ -68,6 +68,11 @@ const FORBIDDEN = [
 /** 보호자용에서 더 막는 표현(F-RPT-07 표의 "빼는 것"). 입력에 없으므로 나오면 지어낸 말입니다. */
 const FORBIDDEN_FOR_GUARDIAN = [/위기\s*언급/, /의심\s*점수/, /\d{2,3}\s*\/\s*\d{2,3}\s*mmHg/i, /(?:대상자|지원사|담당자|보호자)[A-Z]/];
 
+/** 진단·처방 등 쓰면 안 되는 표현이 있는지. 보호자용은 더 막습니다. */
+export function hasForbiddenText(texts: readonly string[], audience: "STAFF" | "GUARDIAN"): boolean {
+  return hasForbidden(texts, audience === "GUARDIAN" ? [...FORBIDDEN, ...FORBIDDEN_FOR_GUARDIAN] : FORBIDDEN);
+}
+
 const isWithin = (text: string, limit: number): boolean => [...text].length <= limit;
 const hasForbidden = (texts: readonly string[], patterns: readonly RegExp[]): boolean => texts.some((text) => patterns.some((pattern) => pattern.test(text)));
 

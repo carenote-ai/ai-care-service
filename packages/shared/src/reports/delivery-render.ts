@@ -18,6 +18,8 @@ export const LABELS: Record<string, string> = {
   environment: "생활환경·비상연락망", accident: "사고 경위와 조치", accidentTypes: "사고 유형", place: "장소", occurredAt: "발생 시각",
   cause: "원인", foundAt: "발견 시각", foundBy: "발견자", timeline: "시간대별 상세", actions: "조치 사항", plan: "향후 계획",
   hospital: "병원", guardianContactResult: "보호자 연락 결과", evidence: "감지 근거", judgement: "담당자 판단", result: "결과 확인", phone: "연락처",
+  sido: "시·도", sigungu: "시·군·구", livingNotes: "생활환경 일반사항", emergencyContacts: "비상연락망", score: "의심 점수", verification: "서버 확인",
+  features: "특징별 측정값·기준·점수", devices: "감지 기기", falseAlarmReason: "오탐 사유", testMark: "테스트 여부", closedBy: "종결자", closedAt: "종결 시각",
 };
 
 /** 식별자는 기관에 필요한 값이 아니라 옮기지 않습니다. */
