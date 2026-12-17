@@ -227,6 +227,8 @@ describe.skipIf(!TEST_DB_URL)("오탐으로 끝낸 사건 다시 열기 (#179)",
       const res = await reopen(original.id, s.primary);
       expect(res.status, res.raw).toBe(201);
       const data = IncidentReopeningResponse.parse(res.body.data);
+      // looseObject라 스키마 검사만으로는 키가 더 붙어도 통과한다. 응답에는 ID 두 개만 둔다.
+      expect(Object.keys(res.body.data as object).sort()).toEqual(["incidentId", "reopenedFromId"]);
       expect(data.reopenedFromId).toBe(original.id);
       expect(data.incidentId).not.toBe(original.id);
 
