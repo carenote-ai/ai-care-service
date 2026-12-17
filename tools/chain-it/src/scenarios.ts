@@ -5,6 +5,7 @@ import type pg from "pg";
 import { OFFLINE_TIMINGS } from "./config.js";
 import { EXPECTED_P0_PATHS } from "./expected-paths.js";
 import { checkPaths } from "./swagger.js";
+import { compareChainTraces, type ChainTrace } from "./shadow-compare.js";
 import { formatTimeline, type IncidentEventRow, type IncidentSnapshot } from "./timeline.js";
 
 // 각본별 통합 시험 (이슈 #110 할 일 1). 각본은 시뮬레이터 명령(`@ai-care/device-simulator`)을 그대로 돌리고,
@@ -89,7 +90,7 @@ export async function waitFor<T>(read: () => Promise<T>, isDone: (value: T) => b
   return value;
 }
 
-async function dbNow(db: pg.Pool): Promise<Date> {
+export async function dbNow(db: pg.Pool): Promise<Date> {
   const result = await db.query<{ now: Date }>("SELECT now() AS now");
   return result.rows[0]!.now;
 }
@@ -151,10 +152,11 @@ export function mark(isOk: boolean, text: string): string {
 }
 
 /** 낙상 각본 하나를 돌리고, 사건이 원하는 상태가 될 때까지 기다립니다. 시뮬레이터는 사건이 끝나면 스스로 멈춥니다. */
-async function runFall(ctx: ScenarioContext, scenario: "lying" | "recover", target: string, timeoutSec: number) {
+async function runFall(ctx: ScenarioContext, scenario: "lying" | "recover", target: string, timeoutSec: number, onDetected?: (incident: IncidentSnapshot) => Promise<void>) {
   const since = await dbNow(ctx.db);
   const simulator = runSimulator(ctx, scenario, ["fall", "--scenario", scenario, "--max-seconds", String(timeoutSec)]);
   const first = await waitFor(() => incidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i !== null, 20);
+  if (first && onDetected) await onDetected(first);
   const incident = first ? await waitFor(() => incidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i?.status === target, timeoutSec) : null;
   return { incident, simulator };
 }
@@ -251,6 +253,50 @@ const offlineScenario: Scenario = {
   },
 };
 
+async function chainTraceOf(ctx: ScenarioContext, incident: IncidentSnapshot): Promise<ChainTrace> {
+  const start = incident.detectedAt.getTime();
+  const events = (await incidentEvents(ctx.db, incident.id)).map((e) => ({ kind: e.kind, offsetMs: e.occurredAt.getTime() - start }));
+  const notices = await ctx.db.query<{ type: string; user_id: string | null; created_at: Date }>(
+    "SELECT type, user_id, created_at FROM notifications WHERE incident_id = $1 ORDER BY created_at, id",
+    [incident.id],
+  );
+  return { events, notices: notices.rows.map((n) => ({ type: n.type, userId: n.user_id, offsetMs: n.created_at.getTime() - start })) };
+}
+
+/** 섀도 판정 행이 있는 사건과 없는 사건의 1차 알림 시각과 체인 진행이 같다. #203 완료 조건 5 */
+const shadowScenario: Scenario = {
+  name: "shadow",
+  title: "섀도 판정 행이 있어도 1차 알림 시각·체인 진행이 같음",
+  async run(ctx) {
+    const without = await runFall(ctx, "lying", "ESCALATED_119", 90);
+    if (!without.incident) {
+      return noIncident(without.simulator);
+    }
+    await without.simulator;
+    // 사건이 생기자마자 판정 행을 넣습니다. 판정 Job이 체인보다 먼저 쓴 경우를 흉내 냅니다.
+    const insertRow = async (incident: IncidentSnapshot) => {
+      await ctx.db.query(
+        "INSERT INTO shadow_predictions (incident_id, model_name, model_version, fall_prob, predicted_fall, predicted_at) VALUES ($1, 'chain-it', 'test', 0.91, true, now())",
+        [incident.id],
+      );
+    };
+    const withRow = await runFall(ctx, "lying", "ESCALATED_119", 90, insertRow);
+    if (!withRow.incident) {
+      return noIncident(withRow.simulator);
+    }
+    await withRow.simulator;
+    const rows = await ctx.db.query<{ n: string }>("SELECT count(*) AS n FROM shadow_predictions WHERE incident_id = $1", [withRow.incident.id]);
+    const problems = compareChainTraces(await chainTraceOf(ctx, without.incident), await chainTraceOf(ctx, withRow.incident));
+    const checks = [
+      mark(withRow.incident.id !== without.incident.id, "판정 행 있는 사건과 없는 사건이 서로 다른 사건"),
+      mark(rows.rows[0]?.n === "1", `판정 행 있는 사건의 shadow_predictions ${rows.rows[0]?.n ?? 0}건`),
+      mark(withRow.incident.status === "ESCALATED_119", `판정 행 있는 사건도 ESCALATED_119까지 감 (지금 ${withRow.incident.status})`),
+      ...(problems.length === 0 ? [mark(true, "사건 이력 순서와 알림 건수가 같고, 감지 시각에서 잰 시각 차이가 허용 오차 안")] : problems.map((p) => mark(false, p))),
+    ];
+    return { isPassed: checks.every((c) => c.startsWith("✅")), checks, incidentId: withRow.incident.id };
+  },
+};
+
 /** 묶음 1~3의 `P0` API가 Swagger에 모두 있는지. #110 완료 조건 5, #117 완료 조건 3 */
 const docsScenario: Scenario = {
   name: "docs",
@@ -274,6 +320,6 @@ const docsScenario: Scenario = {
 
 /**
  * 도는 순서가 중요합니다. 끊김 알림은 진행 중인 체인 사건(회복 확인 대기 포함)이 있는 대상자에게는 미뤄지고(#129),
- * 새 낙상은 진행 중인 사건(1·2차 알림 중)에 병합되므로, 끊김 → 무응답(119로 끝남) → 회복(대기로 남음) 순서로 돕니다.
+ * 새 낙상은 진행 중인 사건(1·2차 알림 중)에 병합되므로, 끊김 → 무응답(119로 끝남) → 섀도(무응답 두 번, 119로 끝남) → 회복(대기로 남음) 순서로 돕니다.
  */
-export const SCENARIOS: readonly Scenario[] = [docsScenario, offlineScenario, lyingScenario, recoverScenario];
+export const SCENARIOS: readonly Scenario[] = [docsScenario, offlineScenario, lyingScenario, shadowScenario, recoverScenario];
