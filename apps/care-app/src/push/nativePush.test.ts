@@ -1,6 +1,6 @@
 // 앱이 켜져 있을 때의 푸시와 알림 누름을 `PushSource`로 잇는 부분(#125). 플러그인은 가짜입니다.
 import { describe, expect, it, vi } from "vitest";
-import { createNativePushSource, type NativePushEvents } from "./nativePush.js";
+import { createNativePushSource, readLaunchTap, type NativePushEvents } from "./nativePush.js";
 
 const NOTIF = "30000000-0000-4000-8000-000000000001";
 const INCIDENT = "20000000-0000-4000-8000-000000000001";
@@ -107,5 +107,28 @@ describe("createNativePushSource.onNotificationTap (문서 추출 알림, 이슈
       { notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: VISIT_LOG },
       { notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: null },
     ]);
+  });
+});
+
+describe("readLaunchTap (내장 화면을 켤 때 주소 쿼리의 알림 누름)", () => {
+  const recipientId = "33333333-3333-4333-8333-333333333333";
+
+  it("알림 ID·사건 ID·대상자 번호를 읽는다", () => {
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapRecipientId=${recipientId}`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT, recipientId });
+  });
+
+  it("대상자 번호가 UUID가 아니면 그 값만 버리고, 알림·사건 ID가 UUID가 아니면 버린다", () => {
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapRecipientId=김순자`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT });
+    expect(readLaunchTap(`?tapNotificationId=x&tapIncidentId=${INCIDENT}`)).toBeNull();
+    expect(readLaunchTap("")).toBeNull();
+  });
+
+  it("처음 받는 쪽에 쿼리의 누름을 한 번 준다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    const initial = { notificationId: NOTIF, incidentId: INCIDENT };
+    createNativePushSource(async () => f.plugin, initial).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    expect(taps).toEqual([initial]);
   });
 });
