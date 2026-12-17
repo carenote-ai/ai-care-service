@@ -51,6 +51,10 @@
       "types": "./dist/devices/index.d.ts",
       "default": "./dist/devices/index.js"
     },
+    "./recipient-devices": {
+      "types": "./dist/recipient-devices/index.d.ts",
+      "default": "./dist/recipient-devices/index.js"
+    },
     "./notifications": {
       "types": "./dist/notifications/index.d.ts",
       "default": "./dist/notifications/index.js"

@@ -128,6 +128,16 @@ import {
   DeviceUpdateRequest,
 } from "./devices/index.js";
 import {
+  RecipientDeviceListItem,
+  RecipientDeviceMeResponse,
+  RecipientDeviceRegistrationRequest,
+  RecipientDeviceRegistrationResponse,
+  RecipientDeviceRevocationResponse,
+  RecipientRegistrationCodeCreateRequest,
+  RecipientRegistrationCodeCreateResponse,
+  RecipientRegistrationQrPayload,
+} from "./recipient-devices/index.js";
+import {
   ReapplicationRequest,
   SignupResponse,
   StaffSignupRequest,
@@ -209,6 +219,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
   "device-config-response": DeviceConfigResponse,
+  "recipient-registration-code-create-request": RecipientRegistrationCodeCreateRequest,
+  "recipient-registration-code-create-response": RecipientRegistrationCodeCreateResponse,
+  "recipient-registration-qr-payload": RecipientRegistrationQrPayload,
+  "recipient-device-registration-request": RecipientDeviceRegistrationRequest,
+  "recipient-device-registration-response": RecipientDeviceRegistrationResponse,
+  "recipient-device-me-response": RecipientDeviceMeResponse,
+  "recipient-device-list-item": RecipientDeviceListItem,
+  "recipient-device-revocation-response": RecipientDeviceRevocationResponse,
   "device-calibration-request": DeviceCalibrationRequest,
   "device-calibration-response": DeviceCalibrationResponse,
   "device-state-response": DeviceStateResponse,
