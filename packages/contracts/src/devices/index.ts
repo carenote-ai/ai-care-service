@@ -27,7 +27,7 @@ import { z } from "zod";
 import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
 import { DeviceStatusView } from "../data/device-status.js";
-import { CameraLocation, DeviceStatus } from "../enums/index.js";
+import { CameraLocation, DeviceStatus, PostureSummary } from "../enums/index.js";
 import { DetectionProfile } from "../settings/index.js";
 
 /** 표시 이름(예: "안방"). 07장 `devices.label`. 길이 상한은 명세에 없어 `[제안]`입니다. */
@@ -409,6 +409,30 @@ export const DeviceStateResponse = z.looseObject({
   recheckRequestId: Uuid.nullable(),
 });
 export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
+
+/**
+ * `GET /devices/{deviceId}/state`의 쿼리 (명세 06장 2-3, 03 F-ESC-11, 이슈 #177).
+ * 사건 모드의 감지 폰은 30초마다 자세 요약 `posture`를 싣고, 재확인 중이면 상태 조회 응답에서 받은 `recheckRequestId`와
+ * 실시간 좌표(`SKELETON_FRAME`)와 이어 세는 순번 `seq`를 함께 싣습니다(부록 B 208·270번). 좌표는 싣지 않습니다.
+ * 평소 호출(사건 모드가 아님)에는 아무 칸도 싣지 않습니다.
+ * - `recheckRequestId`와 `seq`는 함께 싣고, 둘을 실으면 `posture`도 싣습니다. 어긋나면 400 `VALIDATION_FAILED`입니다.
+ * - 서버는 요청 번호·순번·받은 시각을 재확인 좌표와 같이 검사하고, 통과하지 못하면 409 `RECHECK_DATA_REJECTED`입니다(01장 9).
+ */
+export const DeviceStateQuery = z
+  .object({
+    posture: PostureSummary.optional(),
+    recheckRequestId: Uuid.optional(),
+    seq: z.coerce.number().int().nonnegative().optional(),
+  })
+  .superRefine((query, ctx) => {
+    if ((query.recheckRequestId === undefined) !== (query.seq === undefined)) {
+      ctx.addIssue({ code: "custom", message: "recheckRequestId와 seq는 함께 보냅니다.", path: ["seq"] });
+    }
+    if (query.recheckRequestId !== undefined && query.posture === undefined) {
+      ctx.addIssue({ code: "custom", message: "요청 번호를 보내면 자세 요약도 보냅니다.", path: ["posture"] });
+    }
+  });
+export type DeviceStateQuery = z.output<typeof DeviceStateQuery>;
 
 // ── 바닥 기준선 저장 `PUT /devices/{deviceId}/calibration` (감지 앱, 기기 토큰) (명세 02 F-DEV-03, 06장 2-3, 이슈 #174) ──
 // 인증은 감지 설정(`/config`)과 같습니다. 값은 화면 높이에 대한 비율(0~1)이고, 범위 밖이면 400 `VALIDATION_FAILED`입니다.

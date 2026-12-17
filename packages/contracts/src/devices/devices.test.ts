@@ -15,6 +15,7 @@ import {
   DeviceRegistrationResponse,
   DeviceRevocationResponse,
   DeviceShadowModelResponse,
+  DeviceStateQuery,
   DeviceStateResponse,
   DeviceUpdateRequest,
 } from "./index.js";
@@ -363,6 +364,35 @@ describe("상태 조회 응답 DeviceStateResponse (F-DET-07 4번, 06장 2-3, #1
     expect(DeviceStateResponse.safeParse({ ...state, incidentMode: "true" }).success).toBe(false);
     expect(DeviceStateResponse.safeParse({ ...state, incidentId: "incident-1" }).success).toBe(false);
     expect(DeviceStateResponse.safeParse({ ...state, recheckRequestId: "request-1" }).success).toBe(false);
+  });
+});
+
+describe("상태 조회 쿼리 DeviceStateQuery (F-ESC-11, 06장 2-3, #177)", () => {
+  const recheckRequestId = randomUUID();
+
+  it("평소 호출은 칸이 없고, 사건 모드는 자세 요약만 또는 요청 번호·순번과 함께 싣는다", () => {
+    expect(DeviceStateQuery.safeParse({}).success).toBe(true);
+    expect(DeviceStateQuery.parse({ posture: "LYING" })).toEqual({ posture: "LYING" });
+    // 쿼리 문자열의 순번은 숫자로 바꿉니다.
+    expect(DeviceStateQuery.parse({ posture: "SIT_OR_STAND", recheckRequestId, seq: "3" })).toEqual({ posture: "SIT_OR_STAND", recheckRequestId, seq: 3 });
+    expect(DeviceStateQuery.safeParse({ posture: "NOT_VISIBLE", recheckRequestId, seq: "0" }).success).toBe(true);
+  });
+
+  it("요약이 아닌 자세, UUID가 아닌 요청 번호, 음수·소수 순번은 거부한다", () => {
+    expect(DeviceStateQuery.safeParse({ posture: "STANDING" }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId: "request-1", seq: "1" }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId, seq: "-1" }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId, seq: "1.5" }).success).toBe(false);
+  });
+
+  it("요청 번호와 순번은 함께 싣고, 실으면 자세 요약도 싣는다", () => {
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", seq: "1" }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ recheckRequestId, seq: "1" }).success).toBe(false);
+  });
+
+  it("좌표 칸은 받지 않는다(실어도 버린다)", () => {
+    expect(DeviceStateQuery.parse({ posture: "LYING", lm: "[[0,0,0]]" })).toEqual({ posture: "LYING" });
   });
 });
 
