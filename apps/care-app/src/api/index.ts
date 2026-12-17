@@ -15,6 +15,7 @@ import type {
   GuardianSignupResponse,
   HomeSummary,
   IncidentOutcomeRequest,
+  IncidentReopeningResponse,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   PushTokenUpdateRequest,
@@ -152,6 +153,8 @@ export interface CareApi {
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
   /** 결과 분류 저장(`ST-031`·`ST-020` 대응 중). 응답은 저장한 뒤의 사건 상세입니다. */
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
+  /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
+  reopenIncident(incidentId: string): Promise<IncidentReopeningResponse>;
   /** 대상자의 배정 목록(결과 분류 칩을 누를 수 있는 1·2차인지 보는 데 씀) */
   listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
   /** 담당자용 대상자 상세(`ST-040`) */
@@ -245,6 +248,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
+    reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),

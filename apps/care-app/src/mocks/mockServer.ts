@@ -170,8 +170,10 @@ export interface MockIncident {
   /** 연장하지 않았을 때의 마지막 시각. 조치한 본인이 아닌 담당자는 여기서 닫힙니다. */
   contactViewBaseUntilMs: number | null;
   extendCount: number;
-  /** 오탐으로 끝난 사건에서 "119 신고"를 누를 수 있는 마지막 시각(밀리초). 오탐이 아니면 `null` */
+  /** 오탐으로 끝난 사건에서 "119 신고"·"오탐 취소"를 누를 수 있는 마지막 시각(밀리초). 오탐이 아니면 `null` */
   reopenUntilMs: number | null;
+  /** 오탐 취소(F-INC-09, #179)로 만든 사건이면 원래 사건 ID. 원래 사건에서 새 사건으로 가는 연결은 `close.linkedIncidentId`입니다. */
+  reopenedFromId: string | null;
   /** 결과 분류. 분류 전이면 `null` */
   outcome: IncidentOutcome | null;
   /** 오탐 사유. 결과가 오탐이고 사유를 골랐을 때만 값 */
@@ -248,6 +250,8 @@ export interface MockIncidents {
   get(id: string): MockIncident | undefined;
   /** 다음 결과 분류 저장(`PUT /incidents/{id}/outcome`)을 이 오류 코드로 거절합니다. `null`이면 되돌립니다. */
   rejectOutcome(code: ErrorCode | null): void;
+  /** 다음 오탐 취소(`POST /incidents/{id}/reopenings`) 한 번을 이 오류로 거절합니다(`null`이면 거절하지 않음). */
+  rejectReopen(code: ErrorCode | null): void;
   /** 결과 분류 저장 응답을 붙들어 두고(저장 중 화면 확인), `releaseOutcome`으로 돌려줍니다. */
   holdOutcome(): void;
   releaseOutcome(): void;
@@ -354,11 +358,20 @@ function accessOf(incident: MockIncident, viewerId: string, nowMs: number) {
   const isActor = actedBy(incident, viewerId);
   const until = isActor ? incident.contactViewUntilMs : incident.contactViewBaseUntilMs;
   const respondingAfterClose = !open && incident.canAct && until !== null && until > nowMs;
-  const reopenOpen =
-    incident.status === "DISMISSED" && incident.action !== null && !isActor && incident.canAct && incident.reopenUntilMs !== null && incident.reopenUntilMs > nowMs;
+  // 오탐 취소(#179)로 이미 새 사건을 만든 사건은 119 신고·오탐 취소를 모두 받지 않습니다(서버와 같음).
+  const withinReopen =
+    incident.status === "DISMISSED" &&
+    incident.action?.actionType === "FALSE_ALARM" &&
+    incident.canAct &&
+    incident.close?.linkedIncidentId == null &&
+    incident.reopenUntilMs !== null &&
+    incident.reopenUntilMs > nowMs;
+  const reopenOpen = withinReopen && !isActor;
+  /** "오탐 취소"는 오탐을 누른 본인을 포함한 1·2차입니다(F-INC-09 1번). */
+  const canReopen = withinReopen;
   const view: "RESPONSE" | "RECORD" = open || respondingAfterClose ? "RESPONSE" : "RECORD";
   const contactViewUntil = respondingAfterClose ? new Date(until!).toISOString() : null;
-  return { open, isActor, until, respondingAfterClose, reopenOpen, view, contactViewUntil };
+  return { open, isActor, until, respondingAfterClose, reopenOpen, canReopen, view, contactViewUntil };
 }
 
 /** 목록 정렬 키 안의 숫자 칸 폭. 문자열로 견줘도 숫자 순서가 되게 0으로 채웁니다. */
@@ -581,6 +594,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         contactViewUntilMs: init.contactViewInSec == null ? null : now().getTime() + init.contactViewInSec * 1000,
         contactViewBaseUntilMs: init.contactViewInSec == null ? null : now().getTime() + init.contactViewInSec * 1000,
         extendCount: 0,
+        reopenedFromId: null,
         reopenUntilMs:
           init.reopenInSec !== undefined
             ? init.reopenInSec === null
@@ -632,6 +646,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
     },
     rejectOutcome(code) {
       outcomeRejection = code;
+    },
+    rejectReopen(code) {
+      reopenRejection = code;
     },
     holdOutcome() {
       heldOutcome ??= [];
@@ -697,7 +714,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       };
     } else {
       const nowMs = now().getTime();
-      const { open, isActor, until, respondingAfterClose, reopenOpen, view, contactViewUntil } = accessOf(incident, viewer.id, nowMs);
+      const { open, isActor, until, respondingAfterClose, reopenOpen, canReopen, view, contactViewUntil } = accessOf(incident, viewer.id, nowMs);
       const showAddress = open || respondingAfterClose;
       const canExtend = respondingAfterClose && isActor && incident.extendCount < 2 && until! - nowMs <= 10 * 60_000;
       const otherName = viewer.name === "이○○" ? "김○○" : "이○○";
@@ -764,7 +781,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
           contactViewUntil,
           canExtendContactView: canExtend,
           call119Until: reopenOpen ? new Date(incident.reopenUntilMs!).toISOString() : null,
+          reopenUntil: canReopen ? new Date(incident.reopenUntilMs!).toISOString() : null,
         },
+        reopenedFromId: incident.reopenedFromId,
       };
     }
     const response = ok(body);
@@ -840,7 +859,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
     if (!open) {
       const callOverOnSite = type === "CALL_119" && incident.status === "RESOLVED" && incident.action?.actionType === "ON_SITE" && (incident.contactViewBaseUntilMs ?? 0) > nowMs;
-      const callOverFalseAlarm = type === "CALL_119" && incident.status === "DISMISSED" && (incident.reopenUntilMs ?? 0) > nowMs;
+      const callOverFalseAlarm = type === "CALL_119" && incident.status === "DISMISSED" && incident.close?.linkedIncidentId == null && (incident.reopenUntilMs ?? 0) > nowMs;
       if (!callOverOnSite && !callOverFalseAlarm) return later(fail("INCIDENT_ALREADY_CLOSED", { status: incident.status }));
     }
 
@@ -969,6 +988,47 @@ export function createMockServer(options: MockServerOptions): MockServer {
     incident.extendCount += 1;
     emitUpdate(incident, false);
     return ok({ contactViewUntil: new Date(incident.contactViewUntilMs).toISOString(), extendCount: incident.extendCount });
+  }
+
+  /** 다음 오탐 취소 요청을 이 오류로 거절합니다(시험용). */
+  let reopenRejection: ErrorCode | null = null;
+
+  /**
+   * `POST /incidents/{id}/reopenings`: 오탐으로 끝낸 사건 다시 열기(명세 03 F-INC-09, 서버 #179).
+   * 1·2차(mock의 `canAct`)만, 오탐 조치 뒤 `reopenUntilMs` 안에만 받습니다. 원래 사건은 `DISMISSED` 그대로 결과 분류만 기타가 되고,
+   * 같은 대상자·카메라로 1차부터 시작하는 새 사건을 만들어 `close.linkedIncidentId`로 잇습니다. 진행 중인 사건이 있거나 이미 다시 열었으면 409입니다.
+   */
+  function reopenIncident(req: Request, id: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    if (!incident.isAssigned || !incident.canAct) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (reopenRejection) {
+      const code = reopenRejection;
+      reopenRejection = null;
+      return fail(code);
+    }
+    const hasOpen = [...incidentMap.values()].some((i) => i.recipientId === incident.recipientId && OPEN_STATUSES.has(i.status));
+    if (!accessOf(incident, viewer.id, now().getTime()).canReopen || hasOpen) return fail("INCIDENT_REOPEN_NOT_ALLOWED");
+    const next = incidents.create({
+      type: incident.type,
+      recipientId: incident.recipientId,
+      recipientName: incident.recipientName,
+      camera: incident.camera,
+      isTest: incident.isTest,
+      score: incident.score,
+      assignees: incident.assignees,
+    });
+    next.detectedAt = incident.detectedAt;
+    next.reopenedFromId = incident.id;
+    incident.outcome = "OTHER";
+    incident.falseAlarmReason = null;
+    incident.close = { closeMethod: incident.close?.closeMethod ?? "SCREEN_ONLY", linkedIncidentId: next.id };
+    emitUpdate(incident, false);
+    return ok({ incidentId: next.id, reopenedFromId: incident.id }, 201);
   }
 
   /** 목록 한 줄(`GET /incidents`, 이 앱이 가정한 모양). 상세 주소와 전화번호는 어떤 경우에도 넣지 않습니다. */
@@ -1224,6 +1284,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "POST" && recording) return recordAction(req, decodeURIComponent(recording[1]!));
     const extension = /^\/incidents\/([^/]+)\/contact-view-extensions$/.exec(path);
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
+    const reopening = /^\/incidents\/([^/]+)\/reopenings$/.exec(path);
+    if (req.method === "POST" && reopening) return reopenIncident(req, decodeURIComponent(reopening[1]!));
     const reportDetail = /^\/reports\/([^/]+)$/.exec(path);
     if (req.method === "GET" && reportDetail) return reports.detail(req, decodeURIComponent(reportDetail[1]!));
     const reportRejection = /^\/reports\/([^/]+)\/rejection$/.exec(path);

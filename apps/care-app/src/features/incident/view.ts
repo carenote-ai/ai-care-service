@@ -215,6 +215,17 @@ export function call119Lapsed(detail: IncidentDetail, nowMs: number | undefined)
   return !Number.isNaN(until) && nowMs >= until;
 }
 
+/**
+ * "오탐 취소"(F-INC-09) 버튼을 보일지. 서버가 `myPermissions.reopenUntil`을 준 동안만 보이고(오탐을 누른 본인을 포함한 1·2차),
+ * 앱의 시계로 그 시각이 지나면 숨깁니다(완료 조건 "10분이 지나면 버튼이 보이지 않는다"). 다시 열 수 있는지는 서버가 정합니다(지나면 409).
+ * 옛 서버처럼 키가 없으면 보이지 않습니다.
+ */
+export function canReopen(detail: IncidentDetail, nowMs: number | undefined): boolean {
+  const until = detail.myPermissions.reopenUntil ? Date.parse(detail.myPermissions.reopenUntil) : NaN;
+  if (Number.isNaN(until) || detail.status !== "DISMISSED") return false;
+  return nowMs === undefined || nowMs < until;
+}
+
 /** 사건 기록(`ST-031`)의 조치 자리. 버튼이 없으면 `buttons`가 비어 있습니다. */
 export interface RecordActionPanel {
   buttons: ActionButton[];

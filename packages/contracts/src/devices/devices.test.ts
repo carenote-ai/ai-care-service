@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  DeviceCalibrationRequest,
+  DeviceCalibrationResponse,
   AdminDeviceListItem,
   DeviceConfigResponse,
   DeviceListItem,
@@ -348,5 +350,21 @@ describe("상태 조회 응답 DeviceStateResponse (F-DET-07 4번, 06장 2-3, #1
     expect(DeviceStateResponse.safeParse({ ...state, incidentMode: "true" }).success).toBe(false);
     expect(DeviceStateResponse.safeParse({ ...state, incidentId: "incident-1" }).success).toBe(false);
     expect(DeviceStateResponse.safeParse({ ...state, recheckRequestId: "request-1" }).success).toBe(false);
+  });
+});
+
+describe("바닥 기준선 저장 DeviceCalibrationRequest·Response (F-DEV-03, 06장 2-3, #174)", () => {
+  it("0~1 비율을 받는다(양 끝 포함)", () => {
+    for (const floorLineY of [0, 0.82, 1]) {
+      expect(DeviceCalibrationRequest.safeParse({ floorLineY }).success, String(floorLineY)).toBe(true);
+      expect(DeviceCalibrationResponse.safeParse({ floorLineY }).success, String(floorLineY)).toBe(true);
+    }
+  });
+
+  it("범위 밖 값, 숫자가 아닌 값, null, 빠진 칸은 거부한다", () => {
+    for (const floorLineY of [-0.01, 1.01, 82, "0.8", null]) {
+      expect(DeviceCalibrationRequest.safeParse({ floorLineY }).success, String(floorLineY)).toBe(false);
+    }
+    expect(DeviceCalibrationRequest.safeParse({}).success).toBe(false);
   });
 });

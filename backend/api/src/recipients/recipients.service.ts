@@ -7,6 +7,7 @@ import type {
   RecipientDetail,
   RecipientListItem,
   RecipientListQuery,
+  RecipientOfflineCacheItem,
   RecipientStaffDetail,
   RecipientUpdateRequest,
   Role,
@@ -175,6 +176,29 @@ export function createRecipientsService(deps: RecipientsDeps) {
         items: page.map((row) => listItemOf(row, actor.role === "ADMIN")),
         nextCursor: rows.length > query.limit && last ? encodeCursor({ code: last.recipientCode }) : null,
       };
+    },
+
+    /**
+     * `GET /recipients?view=offline-cache` — 담당자 폰이 서버 없이 보려고 저장할 번호·이름·전화번호(F-OPS-07).
+     * 1·2차로 배정된 대상자만 주고, 1·2차가 아니거나 담당자가 아니면(관리자 포함) 빈 목록입니다. 주소·건강정보는 읽지 않습니다.
+     */
+    async listOfflineCache(actor: RecipientActor, query: RecipientListQuery): Promise<{ items: RecipientOfflineCacheItem[]; nextCursor: string | null }> {
+      if (actor.role !== "CARE_WORKER" && actor.role !== "SOCIAL_WORKER") {
+        return { items: [], nextCursor: null };
+      }
+      const after = query.cursor ? decodeCursor(query.cursor, CursorPayload).code : undefined;
+      const rows = await repo.listOfflineCacheRecipients(db, { userId: actor.userId, afterCode: after, limit: query.limit });
+      const page = rows.slice(0, query.limit);
+      const last = page.at(-1);
+      const items = await Promise.all(
+        page.map(async (row) => ({
+          id: row.id,
+          recipientCode: row.recipientCode,
+          name: row.name,
+          phone: row.phoneEnc ? await cipher.decrypt("phone", row.phoneEnc) : null,
+        })),
+      );
+      return { items, nextCursor: rows.length > query.limit && last ? encodeCursor({ code: last.recipientCode }) : null };
     },
 
     /**

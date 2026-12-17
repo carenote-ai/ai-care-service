@@ -199,6 +199,8 @@ export function createActionsService(deps: ActionsDeps) {
         const now = await actionRepo.dbClock(tx);
         const actions = await repo.listActions(tx, [incident.id]);
         const facts = factsOf(actions);
+        // 오탐 취소(F-INC-09)로 새 사건을 만든 사건은 오탐 뒤 119 신고를 받지 않습니다(새 사건이 체인을 이어 감, #179).
+        const reopened = incident.status === "DISMISSED" ? await repo.findReopenedIncidentIds(tx, [incident.id]) : new Map<string, string>();
         const access = computeAccess(
           {
             now,
@@ -209,6 +211,7 @@ export function createActionsService(deps: ActionsDeps) {
             contactViewUntil: incident.contactViewUntil,
             extendCount: incident.contactViewExtendCount,
             extendedBy: incident.contactViewExtendedBy,
+            isReopened: reopened.has(incident.id),
           },
           accessConfig,
         );

@@ -217,6 +217,10 @@ const app = await buildApp({
           outbox: queue.outbox,
         }
       : undefined,
+  // 서버 없이 본 기록 올리기(#123). 서명 키가 있을 때만 엽니다.
+  offlineViewLogs: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 앱 버전 확인(#123). 접근 토큰이 있는 요청의 `X-App-Version`만 봅니다.
+  clientVersion: env.AUTH_JWT_SECRET ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 보호자 초대 코드·연결(#119). 관리자 확인에 서명 키가 필요합니다. 보호자 가입은 위 `signup`이 함께 엽니다.
   guardians: env.AUTH_JWT_SECRET ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, logger } : undefined,
   // 사건 조회·열람 연장(#130). 대상자 API와 같은 조건(서명 키, `_enc` 암호화 키)에서만 엽니다.
@@ -248,6 +252,11 @@ const app = await buildApp({
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
         }
+      : undefined,
+  // 오탐으로 끝낸 사건 다시 열기(#179). 조치 기록과 같은 조건에서 엽니다. 새 사건의 1차 알림·사건 모드 시작은 감지 이벤트와 같은 실시간 연결점을 씁니다.
+  reopenings:
+    env.AUTH_JWT_SECRET && cipher
+      ? { db: database.db, outbox: queue.outbox, config, jwtSecret: env.AUTH_JWT_SECRET, logger, realtime: realtime.hooks }
       : undefined,
   // 도착·열람 보고와 로그인 전 긴급 띠(#126). `ackToken` 서명과 로그인 확인에 같은 서명 키를 쓰므로 키가 있을 때만 엽니다.
   notifications: env.AUTH_JWT_SECRET
