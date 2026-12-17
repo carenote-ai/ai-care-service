@@ -32,6 +32,8 @@ export type IncidentCardProps = {
   /** 한 건 화면에서 남은 시간이 없을 때 시간 줄 자리에 쓰는 안내와 보조 글자 */
   note?: ReactNode;
   noteHint?: ReactNode;
+  /** 서버가 준 알림 본문(고정 템플릿 문구, `GET /notifications/{id}`). 있으면 카드 아래쪽에 한 줄로 보입니다. */
+  message?: ReactNode;
   /** `large`: 한 건일 때 화면을 채우는 카드, `compact`: 여러 건을 쌓을 때 */
   size?: "large" | "compact";
   actionLabel: string;
@@ -62,6 +64,7 @@ export function IncidentCard({
   pill,
   note,
   noteHint,
+  message,
   size = "large",
   actionLabel,
   onAction,
@@ -93,6 +96,7 @@ export function IncidentCard({
             <span>{name}</span> 님{place ? <> · <span>{place}</span></> : null}
             {detectedAt ? <> · <span>{detectedAt}</span></> : null}
           </span>
+          {message ? <p className="cn-alertcard-msg">{message}</p> : null}
         </div>
         <button type="button" className="cn-alertcard-go" aria-label={actionAriaLabel} onClick={onAction}>
           {actionLabel}
@@ -134,6 +138,7 @@ export function IncidentCard({
           </p>
         ) : null}
       </div>
+      {message ? <p className="cn-alertcard-msg">{message}</p> : null}
       <button type="button" className="cn-alertcard-go" aria-label={actionAriaLabel} onClick={onAction}>
         {actionLabel}
       </button>

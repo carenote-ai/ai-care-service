@@ -158,7 +158,7 @@ describe("나중에와 배너", () => {
     expect(screen.getByRole("button", { name: "진행 중 사건 2건" })).toBeTruthy();
     // 열람(READ) 보고도, 어떤 서버 호출도 하지 않는다
     expect(server.requests.slice(before)).toEqual([]);
-    expect(server.requests.some((r) => r.path.includes("/notifications/"))).toBe(false);
+    expect(server.requests.some((r) => r.path.endsWith("/events"))).toBe(false);
   });
 
   it("배너를 누르면 창이 다시 열리고 배너는 사라진다", async () => {
@@ -618,7 +618,7 @@ describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
     await new Promise((r) => setTimeout(r, 20));
     const sent = server.requests.slice(before);
     expect(sent.every((r) => r.method === "GET" && r.path.startsWith("/incidents"))).toBe(true);
-    expect(server.requests.some((r) => r.path.includes("/notifications/"))).toBe(false);
+    expect(server.requests.some((r) => r.path.endsWith("/events"))).toBe(false);
     expect(server.notificationEvents).toEqual([]);
   });
 

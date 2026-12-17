@@ -4,6 +4,7 @@ import {
   type GuardianIncidentDetail,
   IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
   type ContactViewExtensionResponse,
+  type NotificationContentResponse,
   type IncidentOutcomeRequest,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
@@ -81,6 +82,14 @@ export function getIncidentDetail(http: Http, incidentId: string): Promise<Incid
 /** `GET /incidents/{incidentId}/clips` (직전 10초 좌표, 명세 03 F-INC-02 3번). 보존 기간이 지났으면 `isExpired`입니다. */
 export function getIncidentClips(http: Http, incidentId: string): Promise<IncidentClipsResponse> {
   return http.request<IncidentClipsResponse>("GET", `/incidents/${encodeURIComponent(incidentId)}/clips`);
+}
+
+/**
+ * `GET /notifications/{notificationId}` (알림 1건의 문구, 명세 03 F-ESC-01·F-NTF-02). 받는 사람 본인만 부릅니다.
+ * 이름이 든 문구라 앱은 화면에 보이는 동안만 들고 있고 저장하지 않습니다.
+ */
+export function getNotificationContent(http: Http, notificationId: string): Promise<NotificationContentResponse> {
+  return http.request<NotificationContentResponse>("GET", `/notifications/${encodeURIComponent(notificationId)}`);
 }
 
 /** `POST /notifications/{notificationId}/events` (열람 보고, 명세 06장 3-3). */
