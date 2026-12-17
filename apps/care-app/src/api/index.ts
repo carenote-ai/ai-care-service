@@ -20,6 +20,10 @@ import type {
   HomeSummary,
   IncidentOutcomeRequest,
   IncidentReopeningResponse,
+  CloseCheckReplyRequest,
+  CloseCheckReplyResponse,
+  DispatchCheckRequest,
+  DispatchCheckResponse,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   PushTokenUpdateRequest,
@@ -169,6 +173,10 @@ export interface CareApi {
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
   /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
   reopenIncident(incidentId: string): Promise<IncidentReopeningResponse>;
+  /** 닫은 뒤 확인의 답(`ST-031` "119 신고"·"오탐 맞음", F-INC-10) */
+  replyCloseCheck(incidentId: string, body: CloseCheckReplyRequest): Promise<CloseCheckReplyResponse>;
+  /** 출동 뒤 도착 확인의 답(`ST-020` "도착함"·"가는 중"·"못 감", F-INC-11) */
+  replyDispatchCheck(incidentId: string, body: DispatchCheckRequest): Promise<DispatchCheckResponse>;
   /** 대상자의 배정 목록(결과 분류 칩을 누를 수 있는 1·2차인지 보는 데 씀) */
   listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
   /** 담당자용 대상자 상세(`ST-040`) */
@@ -269,6 +277,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
+    replyCloseCheck: (incidentId, body) => incidents.replyCloseCheck(authed, incidentId, body),
+    replyDispatchCheck: (incidentId, body) => incidents.replyDispatchCheck(authed, incidentId, body),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),

@@ -4,3 +4,4 @@ export * as schema from "./schema/index.js";
 export { ENCRYPTED_COLUMNS } from "./schema/index.js";
 export { loadMigrations, migrateDown, migrateUp, MIGRATIONS_DIR, type Migration } from "./migrate.js";
 export { createAuditStore } from "./audit-store.js";
+export { syncMlViewSettings } from "./ml-view-settings.js";

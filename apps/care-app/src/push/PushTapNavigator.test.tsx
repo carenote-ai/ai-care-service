@@ -56,6 +56,15 @@ describe("PushTapNavigator", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}"}`));
   });
 
+  it("알림 종류를 상태로 넘겨 사건 화면이 닫은 뒤 확인·도착 확인 버튼을 열게 한다(이슈 136)", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, incidentId: INCIDENT, notificationType: "DISPATCH_CHECK" });
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}","notificationType":"DISPATCH_CHECK"}`),
+    );
+  });
+
   it("긴급 알림의 대상자 번호를 상태로 넘겨 서버가 꺼졌을 때 CM-090이 찾게 한다", async () => {
     const s = await setup("TEST-S01", false);
     await new Promise((r) => setTimeout(r, 30));

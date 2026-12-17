@@ -17,6 +17,7 @@ import {
 } from "../../features/incident/view.js";
 import { OutcomeCard, isClassifiable } from "../../features/incident/OutcomeCard.js";
 import { ReopenedFromNotice } from "../../features/incident/ReopenedFromNotice.js";
+import { OUTCOME_ANCHOR_ID } from "../../features/incident/useCheckReply.js";
 import { ActionButtons } from "./ActionButtons.js";
 
 export interface IncidentResponseProps {
@@ -43,6 +44,8 @@ export interface IncidentResponseProps {
   actionNotice?: { tone: "warning" | "danger"; text: string } | null;
   /** 실시간 영역(남은 열람 시간·연장, #183). 1·2차가 아닌 배정 담당자(조회만)에게는 보이지 않습니다(명세 05장 ST-020 "조회만"). */
   live?: ReactNode;
+  /** 도착 확인(F-INC-11, #136)의 버튼과 그 결과 띠. 위쪽에 둡니다. */
+  checkPanel?: ReactNode;
 }
 
 /** 남은 시간 막대의 비율. 서버가 한 단계의 전체 시간을 주지 않아, 이 마감을 처음 본 때의 남은 시간을 100%로 둡니다(막대는 꾸밈). */
@@ -112,6 +115,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
         </Alert>
       ) : null}
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
+      {props.checkPanel}
       <ReopenedFromNotice detail={detail} />
 
       {timer ? (
@@ -237,7 +241,12 @@ export function IncidentResponse(props: IncidentResponseProps) {
             <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
 
             {/* 대응 중(조치로 끝난 뒤 열람 시간 안)에는 결과 분류를 여기서도 고릅니다(명세 03 F-INC-04 2번, `ST-031`과 같은 부품). */}
-            {isClassifiable(detail) ? <OutcomeCard detail={detail} /> : null}
+            {/* "도착함"(F-INC-11) 뒤에 이 영역으로 옮겨 갑니다(#136). */}
+            {isClassifiable(detail) ? (
+              <div id={OUTCOME_ANCHOR_ID} tabIndex={-1}>
+                <OutcomeCard detail={detail} />
+              </div>
+            ) : null}
           </>
         }
       />

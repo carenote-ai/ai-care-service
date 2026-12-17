@@ -1,0 +1,120 @@
+# PR 보안 점검(PLAN-remaining C7, 인프라_구성 3.12 "PR 단계 Trivy"). 잘못된 설정(Dockerfile·k8s·Terraform)은 Trivy가,
+# Node 의존성 취약점은 pnpm audit가 봅니다.
+# - Trivy 0.69.3은 이 저장소의 pnpm-lock.yaml(v9, 작업공간 11개)에서 루트 package.json 몫만 읽습니다
+#   (PR #830 확인: 운영 의존성 0개, 개발 의존성 포함 17개). apps·backend·packages 의존성이 빠지므로 의존성은 pnpm audit로 봅니다.
+# - ml/fall-pose-training/requirements.txt는 버전이 고정(==)되지 않아 Trivy가 읽지 않습니다. 이미지 검사(ECR)가 봅니다.
+# - 높음·치명 지적이 하나라도 있으면 job을 실패시킵니다(12/17 결정). 결과는 job 요약에 표로 남습니다.
+#   main에 필수 검사(required check)는 걸려 있지 않아 병합 버튼 자체를 잠그지는 않습니다.
+# - 비밀값 검사(secret)는 넣지 않습니다. 저장소 비밀값 스캔·push 보호가 이미 켜져 있고(#370), 공개 저장소라 찾은 값이 로그에 남으면 안 됩니다.
+# - 이미지 검사는 ECR 푸시 때 기본 스캔이 합니다(인프라_구성 3.12). 여기서 이미지를 빌드하지 않습니다.
+# - Trivy는 GitHub Action 대신 릴리스 파일을 버전·SHA-256 고정으로 받습니다. 2026-03 trivy-action·setup-trivy 태그와
+#   v0.69.4 바이너리가 오염됐습니다(GHSA-69fq-xp46-6x23). v0.69.3은 관리자가 안전하다고 확인한 마지막 버전입니다.
+#   올릴 때는 새 버전의 tar.gz 해시를 릴리스 checksums 와 대조해 TRIVY_SHA256 을 함께 바꿉니다.
+# - 이 job에는 Secrets·AWS 역할이 없고 토큰은 읽기 전용입니다. 배포 흐름(build.yml)과 시험(test.yml)은 건드리지 않습니다.
+name: security-scan
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  trivy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TRIVY_VERSION: 0.69.3
+      TRIVY_SHA256: 1816b632dfe529869c740c0913e36bd1629cb7688bd5634f4a858c1d57c88b75 # trivy_0.69.3_Linux-64bit.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy 받기 (버전·해시 고정)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" --version
+      # 높음·치명만. JSON 한 번으로 검사하고 표는 convert 로 만듭니다.
+      - name: 설정 검사
+        run: |
+          "$RUNNER_TEMP/trivy" fs . \
+            --scanners misconfig \
+            --severity HIGH,CRITICAL \
+            --exit-code 0 \
+            --no-progress \
+            --skip-version-check \
+            --format json \
+            --output trivy.json
+          "$RUNNER_TEMP/trivy" convert --format table --output trivy-report.txt trivy.json
+          cat trivy-report.txt
+      - name: 요약에 남기기
+        if: always()
+        run: |
+          {
+            echo "## Trivy 설정 검사 (높음·치명)"
+            echo
+            if [ -s trivy.json ]; then
+              echo "| 대상 | 종류 | 설정 지적 |"
+              echo "|---|---|---|"
+              jq -r '.Results[]? | "| \(.Target) | \(.Type) | \([(.Misconfigurations // [])[] | select(.Status == "FAIL")] | length) |"' trivy.json
+              echo
+            fi
+            if [ -s trivy-report.txt ]; then
+              echo '```'
+              head -c 60000 trivy-report.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      # 표를 남긴 뒤에 실패시킵니다(--exit-code 1 이면 convert 전에 멈춰 요약이 비므로 여기서 셉니다).
+      - name: 높음·치명 지적이 있으면 실패
+        run: |
+          n=$(jq '[.Results[]?.Misconfigurations[]? | select(.Status == "FAIL")] | length' trivy.json)
+          echo "높음·치명 설정 지적: ${n}건"
+          [ "$n" -eq 0 ]
+
+  # 작업공간 전체(apps·backend·packages) 운영 의존성을 npm 보안 권고와 대조합니다. 설치 없이 잠금 파일로 봅니다.
+  # 높음 이상이 있으면 job을 실패시킵니다. 요약을 먼저 남기고 audit 종료 코드로 끝냅니다.
+  pnpm-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: 의존성 취약점 (운영 의존성, 높음 이상)
+        run: |
+          set +e
+          pnpm audit --prod --audit-level high > audit.txt 2>&1
+          rc=$?
+          echo "exit=$rc"
+          # 본 의존성 수(잠금 파일 전체를 읽었는지 확인용)
+          pnpm audit --prod --json 2>/dev/null | jq -c '.metadata // {}' > audit-meta.json
+          set -e
+          echo "본 의존성: $(cat audit-meta.json)"
+          cat audit.txt
+          {
+            echo "## pnpm audit (운영 의존성, 높음 이상)"
+            echo
+            echo "본 의존성: $(cat audit-meta.json)"
+            echo
+            echo '```'
+            head -c 60000 audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"

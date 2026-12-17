@@ -17,6 +17,7 @@ import {
 } from "../../features/incident/view.js";
 import { OutcomeCard } from "../../features/incident/OutcomeCard.js";
 import { ReopenedFromNotice } from "../../features/incident/ReopenedFromNotice.js";
+import { OUTCOME_ANCHOR_ID } from "../../features/incident/useCheckReply.js";
 import { ActionButtons } from "../ST-020_IncidentResponse/ActionButtons.js";
 
 /**
@@ -53,6 +54,10 @@ export interface IncidentRecordProps {
   actionNotice?: { tone: "warning" | "danger"; text: string } | null;
   /** "오탐 취소"(F-INC-09)를 눌렀을 때. 확인 창을 열고 거기서 확인해야 다시 엽니다. 없으면 버튼을 두지 않습니다. */
   onReopen?: () => void;
+  /** 닫은 뒤 확인(F-INC-10)·도착 확인(F-INC-11)의 버튼과 그 결과 띠(#136). 위쪽에 둡니다. */
+  checkPanel?: ReactNode;
+  /** 참이면 아래쪽 "119 신고"를 두지 않습니다. 닫은 뒤 확인 띠가 같은 버튼을 위쪽에 둘 때입니다. */
+  hideCall119?: boolean;
 }
 
 /**
@@ -61,12 +66,13 @@ export interface IncidentRecordProps {
  * 조치 버튼도 없지만, 다른 담당자가 오탐으로 끝낸 사건은 서버가 정한 시간(`call119Until`) 동안 "119 신고" 하나를 둡니다(`recordActionPanel`).
  * 오탐으로 끝난 지 10분 안이면 1·2차(오탐을 누른 본인 포함)에게 "오탐 취소"를 둡니다(F-INC-09, 서버가 준 `reopenUntil`까지).
  */
-export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice, onReopen }: IncidentRecordProps) {
+export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice, onReopen, checkPanel, hideCall119 }: IncidentRecordProps) {
   const view = toRecordView(detail);
   const time = (iso: string) => formatKstTime(iso);
   const acted = actedText(detail, time);
   const cameras = cameraLines(detail);
-  const panel = recordActionPanel(detail, nowMs);
+  const recordPanel = recordActionPanel(detail, nowMs);
+  const panel = hideCall119 ? { buttons: [], blockedText: null } : recordPanel;
   const call119Line = panel.buttons.some((b) => !b.disabled) ? call119UntilText(detail, time) : null;
   const showReopen = onReopen !== undefined && canReopen(detail, nowMs);
   return (
@@ -97,6 +103,7 @@ export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelec
         </Alert>
       ) : null}
       {actionNotice ? <Alert tone={actionNotice.tone}>{actionNotice.text}</Alert> : null}
+      {checkPanel}
       <ReopenedFromNotice detail={detail} />
 
       <Card title="대상자" titleAs="h2">
@@ -124,7 +131,10 @@ export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelec
 
       {player}
 
-      <OutcomeCard detail={detail} />
+      {/* "도착함"(F-INC-11) 뒤에 이 영역으로 옮겨 갑니다(#136). */}
+      <div id={OUTCOME_ANCHOR_ID} tabIndex={-1}>
+        <OutcomeCard detail={detail} />
+      </div>
 
       {call119Line ? <p className="text-fg-subtle">{call119Line}</p> : null}
       <ActionButtons buttons={panel.buttons} onSelect={onSelectAction} />
