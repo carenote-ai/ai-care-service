@@ -1,7 +1,7 @@
 // 사건 대응 화면(ST-020)과 사건 기록 화면(ST-031)이 서버 응답에서 화면 모양을 정하는 함수들(명세 05장, 06장 3-4).
 // 권한과 열람 범위는 서버 응답(`view`, `canAct`, `contactViewUntil`)이 정하고, 이 파일은 그 값을 문구와 버튼 상태로 옮기기만 합니다.
 // 앱의 시계(`nowMs`)는 화면 전환과 남은 시간 표시에만 씁니다.
-import type { ActionType, CloseMethod, IncidentType } from "@ai-care/contracts";
+import type { ActionType, CloseMethod, EscalationPhase, IncidentType } from "@ai-care/contracts";
 import type { IncidentDetail } from "../../api/index.js";
 import { formatRemaining } from "../emergency/order.js";
 
@@ -80,13 +80,22 @@ export function isCall119Settled(detail: Pick<IncidentDetail, "emergencyCall">):
 }
 
 /**
- * 단계 배지: 1차·2차·119 신고됨·119 접수 확인 필요. 119 접수 기록이 있으면 상태와 상관없이 `call119Badge`의 글자입니다(#374, 부록 B 278번).
- * 접수 기록이 없는 `ESCALATED_119`는 "119 신고됨"이고, 그 밖의 끝난 사건은 `null`(단계를 보이지 않음)
+ * 접수 기록이 없는 `ESCALATED_119`의 119 글자. 다음 동작이 `HELP_GRACE`면 아직 119로 보내지 않은 것이라 "119 신고 대기"이고, 그 밖은 "119 신고됨"입니다.
+ * `HELP_GRACE`는 도움 요청의 취소 유예(5초)와, 진행 중 사건에 합친 도움 요청·본인 확인 "도와주세요"가 접수되기 직전입니다(F-DET-05, F-INC-12, #170, 부록 B 278·280번 `[제안]`).
+ * 목록 줄의 상태 글자(`statusText`)도 이 함수를 써서 두 화면이 같은 글자를 보입니다.
+ */
+export function call119LabelWithoutRecord(chain: { timer: EscalationPhase | null }): string {
+  return chain.timer === "HELP_GRACE" ? CALL119_PENDING_LABEL : CALL119_ACCEPTED_LABEL;
+}
+
+/**
+ * 단계 배지: 1차·2차·119 신고 대기·119 신고됨·119 접수 확인 필요. 119 접수 기록이 있으면 상태와 상관없이 `call119Badge`의 글자입니다(#374, 부록 B 278번).
+ * 접수 기록이 없는 `ESCALATED_119`는 `call119LabelWithoutRecord`의 글자이고, 그 밖의 끝난 사건은 `null`(단계를 보이지 않음)
  */
 export function stepLabel(detail: IncidentDetail): string | null {
   const call119 = call119Badge(detail.emergencyCall);
   if (call119 !== null) return call119;
-  if (detail.status === "ESCALATED_119") return CALL119_ACCEPTED_LABEL;
+  if (detail.status === "ESCALATED_119") return call119LabelWithoutRecord(detail.chain);
   if (detail.status === "NOTIFYING_1ST") return "1차";
   if (detail.status === "NOTIFYING_2ND") return "2차";
   if (detail.status === "RECOVERY_PENDING") return detail.chain.step === 2 ? "2차" : "1차";
@@ -95,6 +104,9 @@ export function stepLabel(detail: IncidentDetail): string | null {
 
 /** 119 배지 글자 가운데 접수가 확인됐을 때(또는 접수 기록이 없는 `ESCALATED_119`)의 글자. 목록 줄의 상태 글자도 이 상수를 씁니다(#392). */
 export const CALL119_ACCEPTED_LABEL = "119 신고됨";
+
+/** 접수 기록이 없는 `ESCALATED_119` 가운데 도움 요청의 취소 유예 등으로 아직 119로 보내지 않은 사건의 글자(#170). 색은 `ESCALATED_119`라 `danger`입니다. */
+export const CALL119_PENDING_LABEL = "119 신고 대기";
 
 /** 119 배지 글자 가운데 접수가 확인되지 않았을 때의 글자. 목록 배지처럼 두 화면 모두 `danger`로 보입니다. */
 const CALL119_NOT_ACCEPTED_LABEL = "119 접수 확인 필요";

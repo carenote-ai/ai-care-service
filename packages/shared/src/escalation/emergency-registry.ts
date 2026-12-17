@@ -13,12 +13,13 @@ import { createUnobservedHandlers, type ReportUnobserved } from "./unobserved.js
 import { createRecoveryRenoticeHandlers, withRecoveryCheck, type RecoveryWatch } from "./recovery.js";
 import { createCloseCheckHandlers, type CloseCheckWatch } from "./close-check.js";
 import { withDispatchCheck, type DispatchCheckHandlerDeps } from "./dispatch-check.js";
+import { createHelpGraceHandlers, type ReportHelp119 } from "./help-request.js";
 
 // 긴급 워커와 DLQ 처리기가 같이 쓰는 단계별 처리기 등록표(#103, #107 할 일 5).
 // 타이머 메시지·주기 점검이 어느 프로그램에서 돌든 같은 처리기와 같은 늦어진 사건 규칙을 거치도록 한 곳에서 만듭니다.
 // 프로그램마다 다른 것은 119로 넘기는 함수(`escalateTo119`)뿐입니다. DLQ 처리기는 접수 사유를 알림 발송 여부로 고릅니다(#107 할 일 6, `dlq-sweep.ts`).
 //
-// 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다: `HELP_GRACE`(#170).
+// 도움 요청 취소 유예(`HELP_GRACE`)는 #170입니다.
 // 끝난 사건의 닫은 뒤 확인(`CLOSE_CHECK`)과 출동 확인(`DISPATCH_CHECK`, 그 끝의 119 보류·재확인 갈래)은 #135입니다.
 // 확인·조치 대기 처리기 앞에는 회복 확인(`withRecoveryCheck`, #109)을 씌워 단계를 넘기기 전에 회복을 다시 봅니다.
 
@@ -39,6 +40,8 @@ export interface EmergencyPhaseRegistryDeps {
   closeCheckWatch: CloseCheckWatch;
   /** 출동 확인 끝의 119(#135). 사건 상태는 `RESOLVED` 그대로 접수 기록과 호출만 합니다(`createEmergencyCallAdapters`의 같은 이름). */
   reportDispatch119: DispatchCheckHandlerDeps["reportDispatch119"];
+  /** 도움 요청 취소 유예가 지난 뒤의 119(#170, 사유 `HELP_REQUEST`). `createEmergencyCallAdapters`의 같은 이름. */
+  reportHelp119: ReportHelp119;
   /** 출동 확인 끝 재확인을 시작할 때 사건 모드를 다시 켭니다(`INCIDENT_MODE_START`, 명세 F-INC-07 1번). */
   startIncidentMode?: DispatchCheckHandlerDeps["startIncidentMode"];
   /**
@@ -113,6 +116,8 @@ export function createEmergencyPhaseRegistry(deps: EmergencyPhaseRegistryDeps): 
           createRecoveryRenoticeHandlers({ logger }),
           // `CLOSE_CHECK`(#135): 오탐으로 닫은 뒤 30초 동안 앉거나 서지 않으면 다른 담당자에게 확인 요청. 119는 없습니다.
           createCloseCheckHandlers({ alert: config.alert, watch: deps.closeCheckWatch, logger }),
+          // `HELP_GRACE`(#170): 도움 요청 뒤 취소 유예가 지나면 재확인 없이 119.
+          createHelpGraceHandlers({ reportHelp119: deps.reportHelp119, alert: config.alert, logger }),
         ),
         {
           config: { incident: config.incident, alert: config.alert },
@@ -138,6 +143,7 @@ export function createEmergencyCallAdapters(deps: { emergencyCall: EmergencyCall
   retryAcceptance: (incidentId: string) => Promise<void>;
   reportUnobserved: ReportUnobserved;
   reportDispatch119: DispatchCheckHandlerDeps["reportDispatch119"];
+  reportHelp119: ReportHelp119;
 } {
   const { emergencyCall, outbox, logger } = deps;
   return {
@@ -157,6 +163,20 @@ export function createEmergencyCallAdapters(deps: { emergencyCall: EmergencyCall
       }
       // 커밋한 뒤 좌표가 다시 들어와 풀렸으면 접수하지 않습니다(다음 동작이 아직 `UNOBSERVED`일 때만).
       await emergencyCall.report(outbox, { incidentId: incident.id, trigger: "UNOBSERVED", expectedPhase: "UNOBSERVED" });
+    },
+    // 도움 요청(#170, F-DET-05): 재확인 없이 접수. 사건은 이미 `ESCALATED_119`이라 접수 공통 함수는 상태를 바꾸지 않고 기록과 호출만 합니다.
+    // `expectedPhase`가 있으면 그 다음 동작일 때만 접수합니다(그 사이 취소했으면 사건이 닫혀 접수하지 않음).
+    async reportHelp119(incident, options) {
+      if (!emergencyCall) {
+        logger.error("도움 요청으로 119로 넘길 사건이지만 119 접수 함수가 켜져 있지 않음", { traceId: incident.traceId, incidentId: incident.id });
+        return;
+      }
+      const result = await emergencyCall.report(outbox, {
+        incidentId: incident.id,
+        trigger: "HELP_REQUEST",
+        ...(options?.expectedPhase ? { expectedPhase: options.expectedPhase } : {}),
+      });
+      logger.info("도움 요청의 119 접수 결과", { traceId: incident.traceId, incidentId: incident.id, result: result.kind, ...(result.kind === "NO_CHANGE" ? { reason: result.reason } : {}) });
     },
     // 출동 확인 끝 재확인이 누움(#135, 명세 F-INC-11 4번): 사건 상태는 `RESOLVED` 그대로, 접수 기록과 호출만(사유 `NO_RESPONSE`, G-66).
     // "119 신고됨"은 접수 공통 함수가 1·2차와 보호자에게 보냅니다.

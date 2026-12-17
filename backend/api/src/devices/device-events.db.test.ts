@@ -69,6 +69,9 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   /** 서버는 요청 때 DB에서 버전을 읽습니다(#673). 기본은 `currentVersion`을 그대로 돌려줍니다. */
   let readCurrentVersion: () => string | null | Promise<string | null> = () => currentVersion;
 
+  /** 대상자 ID → 대상자 폰 ID(본인 확인 시험용, #170) */
+  const phoneOf = new Map<string, string>();
+
   beforeAll(async () => {
     dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
     const admin = new pg.Client({ connectionString: TEST_DB_URL });
@@ -104,6 +107,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
           return { status: "SENT", attempts: 1 };
         },
         logger,
+        // 본인 확인(#170): 시험이 고른 대상자만 대상자 폰이 하나 있는 것으로 봅니다.
+        recipientPhones: { listActivePhones: async (_db, recipientId) => (phoneOf.has(recipientId) ? [phoneOf.get(recipientId)!] : []) },
       },
     });
     detailApp = await buildApp({
@@ -370,6 +375,17 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(out.every((o) => (o.envelope as { traceId: string }).traceId === incident!.traceId)).toBe(true);
       // 보통의 사건 생성만으로는 이력이 생기지 않는다
       expect(await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incident!.id))).toHaveLength(0);
+    });
+
+    it("대상자 폰이 있으면 본인 확인(SELF_CHECK)을 대상자 폰에 긴급 채널로 함께 넣는다 (#170)", async () => {
+      const w = await world();
+      const phoneId = randomUUID();
+      phoneOf.set(w.recipientId, phoneId);
+      const res = await post(w.deviceA, fallEvent());
+      const notes = await notificationsOf(res.json().data.incidentId);
+      const selfChecks = notes.filter((n) => n.type === "SELF_CHECK");
+      expect(selfChecks.map((n) => [n.recipientDeviceId, n.channel, n.userId, n.step])).toEqual([[phoneId, "EMERGENCY", null, null]]);
+      phoneOf.delete(w.recipientId);
     });
 
     it("보호자 공유 알림이 꺼져 있으면 보호자 알림을 만들지 않는다", async () => {
@@ -1572,6 +1588,15 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         ...options.extra,
       };
     }
+
+    it("대상자 폰이 있어도 누움 사건에는 본인 확인(SELF_CHECK)을 보내지 않는다 (#170)", async () => {
+      const w = await world();
+      phoneOf.set(w.recipientId, randomUUID());
+      const res = await post(w.deviceA, lyingEvent());
+      const notes = await notificationsOf(res.json().data.incidentId);
+      expect(notes.map((n) => [n.userId, n.type])).toEqual([[w.first, "LYING_CHECK"]]);
+      phoneOf.delete(w.recipientId);
+    });
 
     it("누움 이벤트는 LYING_LONG 사건을 CONFIRM_ONLY로 만들고 1차 담당자에게만 누움 확인 알림을 보낸다", async () => {
       const w = await world();

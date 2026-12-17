@@ -611,6 +611,61 @@ export const EmergencyCallDetail = EmergencyCallListItem.extend({
 });
 export type EmergencyCallDetail = z.infer<typeof EmergencyCallDetail>;
 
+// ── 도움 요청 `POST /help-requests`, 취소 `POST /help-requests/{incidentId}/cancellation` (명세 03 F-DET-05, 06장 3-2, 이슈 #170) ──
+// 대상자 폰(F-AUTH-11, #169)만 부릅니다. 요청·응답의 필드 이름은 이 파일에서 정한 `[제안]`입니다.
+
+/**
+ * 도움 요청 요청 본문.
+ * - `clientRequestId`: 폰이 요청마다 새로 만드는 UUID입니다. 서버에 닿지 않아 다시 보낼 때(F-DET-05 6번) 같은 값을 보내면 처음 결과를 돌려줍니다.
+ */
+export const HelpRequestRequest = z.object({
+  clientRequestId: Uuid,
+});
+export type HelpRequestRequest = z.infer<typeof HelpRequestRequest>;
+
+/**
+ * 도움 요청 응답의 `data`. 새 사건이면 `201`, 진행 중인 사건에 기록했으면 `200`입니다.
+ * - `isMerged`: 진행 중인 사건에 "도움 요청"을 기록하고 그 사건을 바로 119로 넘겼으면 true. 취소할 수 없습니다.
+ * - `cancelDeadlineAt`: 이 시각 전까지만 취소할 수 있습니다(DB 시각). 합친 요청은 null입니다.
+ * - "119 신고됨"은 이 응답이 아니라 접수 결과로 알립니다(F-ESC-07, 접수 전에는 "신고됨"을 보이지 않음).
+ */
+export const HelpRequestResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  isMerged: z.boolean(),
+  cancelDeadlineAt: DateTime.nullable(),
+});
+export type HelpRequestResponse = z.infer<typeof HelpRequestResponse>;
+
+/** 도움 요청 취소 응답 `200`의 `data`. 취소하면 사건은 `DISMISSED`, 종료 수단 `SELF_CONFIRM`입니다(01장 4-1). */
+export const HelpRequestCancellationResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  closeMethod: CloseMethod,
+});
+export type HelpRequestCancellationResponse = z.infer<typeof HelpRequestCancellationResponse>;
+
+// ── 본인 확인의 답 `POST /incidents/{incidentId}/self-check` (명세 03 F-INC-12 2번, 06장 3-2, 이슈 #170) ──
+
+/** 본인 확인의 답: "괜찮아요(아니오)" 또는 "도와주세요(예)". */
+export const SelfCheckReply = z.enum(["OK", "HELP"]);
+export type SelfCheckReply = z.infer<typeof SelfCheckReply>;
+
+/** 본인 확인의 답 요청 본문. 대상자 폰만 보냅니다. 사건이 끝났거나 본인 확인 대상이 아니면 409 `INCIDENT_CHECK_NOT_PENDING`입니다. */
+export const SelfCheckRequest = z.object({
+  reply: SelfCheckReply,
+});
+export type SelfCheckRequest = z.infer<typeof SelfCheckRequest>;
+
+/** 본인 확인의 답 응답 `200`의 `data`. `status`는 답을 저장한 뒤의 사건 상태입니다(`OK`면 `DISMISSED`, `HELP`면 `ESCALATED_119`). */
+export const SelfCheckResponse = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  reply: SelfCheckReply,
+  repliedAt: DateTime,
+});
+export type SelfCheckResponse = z.infer<typeof SelfCheckResponse>;
+
 // ── 상세 `GET /incidents/{incidentId}` (보호자, `GD-020`, F-ESC-01, 이슈 #102) ──
 
 /**

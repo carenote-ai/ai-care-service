@@ -57,6 +57,7 @@ export const ERRORS = define({
   REPORT_HAS_ANOMALY: { httpStatus: 409, message: "이상 소견이 있는 보고서는 일괄 승인할 수 없습니다." },
   INCIDENT_REOPEN_NOT_ALLOWED: { httpStatus: 409, message: "이 사건은 다시 열 수 없습니다." },
   INCIDENT_CHECK_NOT_PENDING: { httpStatus: 409, message: "지금은 답할 수 있는 확인 요청이 없습니다." },
+  HELP_REQUEST_NOT_CANCELLABLE: { httpStatus: 409, message: "취소할 수 있는 시간이 지났습니다." },
   CONTACT_VIEW_EXTEND_NOT_ALLOWED: { httpStatus: 409, message: "연락처 보기 시간을 늘릴 수 없습니다." },
   LIVE_EXTEND_NOT_ALLOWED: { httpStatus: 409, message: "실시간 보기 시간을 더 늘릴 수 없습니다." },
   RECHECK_DATA_REJECTED: { httpStatus: 409, message: "재확인 자료를 받을 수 없습니다." },
@@ -69,6 +70,7 @@ export const ERRORS = define({
   AUTH_LOGIN_LOCKED: { httpStatus: 429, message: "로그인 시도가 많아 잠시 잠겼습니다. 잠시 뒤 다시 시도해 주세요." },
   AUTH_CODE_RESEND_LIMITED: { httpStatus: 429, message: "인증번호를 너무 자주 요청했습니다. 잠시 뒤 다시 시도해 주세요." },
   CHAT_RATE_LIMITED: { httpStatus: 429, message: "질문을 너무 자주 보냈습니다. 잠시 뒤 다시 시도해 주세요." },
+  HELP_REQUEST_LIMITED: { httpStatus: 429, message: "도움 요청이 너무 많습니다. 급하면 119에 직접 전화해 주세요." },
   // 500, 503
   INTERNAL_ERROR: { httpStatus: 500, message: "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요." },
   CHAT_BUSY: { httpStatus: 503, message: "질문이 많아 지금은 답할 수 없습니다. 잠시 뒤 다시 시도해 주세요." },

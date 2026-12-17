@@ -69,7 +69,7 @@ const report119 = emergencyCall ? emergencyCall.report.bind(emergencyCall) : nul
 // 긴급 워커가 모두 멈춰도 사건이 마감 시각대로 이어집니다. 여러 곳이 같은 사건을 잡아도 사건 행 잠금과 조건부 업데이트로 한 곳만 진행합니다.
 // 재확인에서 위험 지속이면 1·2차 단계 알림이 하나도 발송되지 않았을 때 접수 사유를 "발송 실패"(`PUSH_FAILED`)로 남기고 운영에 한 번 알립니다(G-60).
 const recoveryWatch = createRecoveryWatch(redis);
-const { retryAcceptance, reportUnobserved, reportDispatch119 } = createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger });
+const { retryAcceptance, reportUnobserved, reportDispatch119, reportHelp119 } = createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger });
 const phaseRegistry = createEmergencyPhaseRegistry({
   config,
   logger,
@@ -83,6 +83,7 @@ const phaseRegistry = createEmergencyPhaseRegistry({
   // 닫은 뒤 확인(#135)의 자세 판정과 출동 확인 끝의 119·사건 모드 다시 켜기.
   closeCheckWatch: createCloseCheckWatch(redis),
   reportDispatch119,
+  reportHelp119,
   startIncidentMode: createIncidentModeStarter({ db: queue.db, redis, logger }),
   // 확인이 끝나 유지 조건이 사라지면 커밋 뒤 사건 모드를 끕니다(F-INC-07 1번).
   stopIncidentModeIfDone: (input) => stopIncidentModeIfDone({ db: queue.db, redis, conditions: createDbModeConditions(queue.db) }, input),

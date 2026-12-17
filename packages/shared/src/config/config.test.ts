@@ -139,6 +139,7 @@ function readSpecPresetTable(): Map<string, unknown> {
 // 파일에는 있고 명세 01장 5 표에는 아직 없는 키를 잠시 적어 두는 목록.
 // `audit.*` 두 키는 명세 v0.19(PR #237)로 표에 올라왔습니다. 새 키를 명세보다 먼저 넣을 때만 여기에 적고,
 // 표에 올라오면 지웁니다(아래 "표에 올라오면 뺀다" 테스트가 알려 줍니다).
+// `help.cancel_grace_sec`: 도움 요청 취소 유예 5초(03 F-DET-05 4번, F-ESC-09 표). 명세 01장 5 표에 키가 없어 #170이 더했습니다.
 // `shadow.*` 네 키(#612): 명세 v0.19는 이 키를 01장 5 표에 넣지 않고 3장 F-DET-02와 부록 C에 적었습니다
 // ("설정 키는 1장 5 표에 넣지 않고 구현 이슈에서 설정 파일과 함께 넣음", README 갱신 기록). 표에 올라오면 지웁니다.
 // `shadow.model_sha256`(#651)도 같은 이유로 3장 F-DET-02·6장 3-9·부록 C에만 있습니다.
@@ -148,6 +149,7 @@ const SPEC_PENDING_KEYS = new Set<string>([
   "shadow.record_max_per_day",
   "shadow.record_keep_day",
   "shadow.model_sha256",
+  "help.cancel_grace_sec",
 ]);
 
 // 명세 01장 5 표에는 있고 파일에는 아직 없는 키를 잠시 적어 두는 목록(위 목록의 반대 방향).

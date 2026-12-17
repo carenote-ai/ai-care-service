@@ -208,7 +208,7 @@ const commonShape = {
     resend_max_count: posInt,
   }),
   upload: z.strictObject({ pdf_max_mb: posInt, pdf_max_pages: posInt }),
-  help: z.strictObject({ request_max_per_hour: posInt }),
+  help: z.strictObject({ request_max_per_hour: posInt, cancel_grace_sec: posInt }),
   auth: z.strictObject({
     access_token_ttl_min: posInt,
     refresh_token_ttl_day: posInt,

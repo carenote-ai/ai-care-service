@@ -6,6 +6,7 @@ import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
 import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
 import { authRoutes, type AuthDeps } from "./auth/index.js";
 import { actionRoutes, type ActionRoutesDeps } from "./incidents/actions.routes.js";
+import { helpRequestRoutes, type HelpRequestRoutesDeps } from "./help-requests/help-requests.routes.js";
 import { reopeningRoutes, type ReopeningRoutesDeps } from "./incidents/reopenings.routes.js";
 import { incidentRoutes, type IncidentRoutesDeps } from "./incidents/incidents.routes.js";
 import { documentRoutes, type DocumentRoutesDeps } from "./documents/documents.routes.js";
@@ -53,6 +54,8 @@ export interface BuildAppOptions {
   incidents?: IncidentRoutesDeps;
   /** 조치 기록(#108). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   actions?: ActionRoutesDeps;
+  /** 도움 요청·본인 확인(#170). 대상자 폰 토큰 확인(#169)이 있을 때만 엽니다. */
+  helpRequests?: HelpRequestRoutesDeps;
   /** 오탐으로 끝낸 사건 다시 열기(#179). 없으면 등록하지 않습니다. */
   reopenings?: ReopeningRoutesDeps;
   /** 도착·열람 보고와 로그인 전 긴급 띠(#126). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -160,6 +163,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.actions) {
         await v1.register(actionRoutes(options.actions));
+      }
+      if (options.helpRequests) {
+        await v1.register(helpRequestRoutes(options.helpRequests));
       }
       if (options.reopenings) {
         await v1.register(reopeningRoutes(options.reopenings));
