@@ -355,20 +355,24 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
 }
 
 export interface Band {
-  id: "RECOVERY" | "CALL_ACCEPTED" | "CALL_NOT_ACCEPTED" | "LATE_RECORD" | "RESUMED";
-  tone: "danger" | "warning" | "success";
+  id: "RECOVERY" | "CALL_ACCEPTED" | "CALL_NOT_ACCEPTED" | "LATE_RECORD" | "RESUMED" | "REALTIME_DOWN";
+  tone: "danger" | "warning" | "success" | "info";
   text: string;
   /** 참이면 119 전화 버튼을 함께 보입니다. */
   call?: boolean;
 }
 
 /**
- * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠와 실시간 연결 끊김 띠는 #129·#177 몫입니다.
+ * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠는 #129 몫입니다.
+ * "실시간 연결 끊김. 감지 폰 보고: …" 띠(F-ESC-11, #177)는 체인이 진행 중이고 서버가 실시간 좌표가 끊겼다고(`observation.isRealtimeOk`) 하면서 감지 폰의 자세 요약이 있을 때 보입니다.
+ * 명세는 회색 띠인데 `Alert`에 회색 톤이 없어 중립인 `info` 톤을 씁니다(PR 본문).
  * "119에 자동 신고했습니다(모의)"는 자동 신고(`trigger`가 `MANUAL`이 아님)의 접수가 확인된(`emergencyCall.isAccepted`) 뒤에만 보이고,
  * 조치로 사건이 끝난 뒤에도 남습니다(#374). 수동 119는 띠 없이 조치 문구 "(119 신고)"로 보입니다.
  * "119 신고가 접수되지 않았습니다…" 띠는 접수 기록이 있는데 접수가 확인되지 않았으면 상태와 상관없이 보입니다(끝난 사건에 "119 신고" 버튼이 남는 까닭, 부록 B 278번).
  * 접수 기록이 없는 `ESCALATED_119`에도 지금처럼 보입니다.
  */
+const POSTURE_SUMMARY_TEXT = { LYING: "누워 있음", SIT_OR_STAND: "앉거나 서 있음", NOT_VISIBLE: "사람이 보이지 않음" } as const;
+
 export function statusBands(detail: IncidentDetail, formatTime: (iso: string) => string): Band[] {
   const bands: Band[] = [];
   if (detail.status === "RECOVERY_PENDING") {
@@ -394,6 +398,10 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
   }
   if (detail.resumedAt !== null) {
     bands.push({ id: "RESUMED", tone: "warning", text: "시스템 장애로 늦게 알린 사건입니다" });
+  }
+  const { observation } = detail.chain;
+  if ((detail.status === "NOTIFYING_1ST" || detail.status === "NOTIFYING_2ND") && !observation.isRealtimeOk && observation.postureSummary !== null) {
+    bands.push({ id: "REALTIME_DOWN", tone: "info", text: `실시간 연결 끊김. 감지 폰 보고: ${POSTURE_SUMMARY_TEXT[observation.postureSummary]}` });
   }
   return bands;
 }

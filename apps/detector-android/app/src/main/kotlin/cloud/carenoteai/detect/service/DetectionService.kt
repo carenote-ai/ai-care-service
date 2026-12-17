@@ -500,6 +500,8 @@ class DetectionService : LifecycleService() {
      */
     private fun streamFrame(frame: PoseFrame, posture: Posture?) {
         if (!incidentMode.isActive) return
+        // 자세 요약(F-ESC-11)은 WebSocket이 끊겨 있어도 상태 조회로 보냅니다. 그래서 연결 여부·보내기 간격과 상관없이 먼저 기록합니다(#177 검토).
+        incidentMode.recordPosture(posture ?: Posture.UNKNOWN, System.currentTimeMillis())
         val client = realtime ?: return
         val settings = active?.settings ?: return
         val deviceId = streamDeviceId ?: return

@@ -85,6 +85,7 @@ export {
   confirmIncidentState,
   createUnobservedHandlers,
   enterUnobserved,
+  hasFreshVisibleSummary,
   isObservedAgain,
   isUnobserved,
   releaseUnobserved,

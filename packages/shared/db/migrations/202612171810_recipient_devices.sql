@@ -1,11 +1,11 @@
--- 202612171800_recipient_devices: 대상자 폰과 대상자 폰 등록 코드 (명세 07장 4-2 `recipient_devices`·`recipient_registration_codes`, 02 F-AUTH-11, #169)
+-- 202612171810_recipient_devices: 대상자 폰과 대상자 폰 등록 코드 (명세 07장 4-2 `recipient_devices`·`recipient_registration_codes`, 02 F-AUTH-11, #169)
 --
 -- recipient_devices: 등록한 대상자 폰. 로그인 유지 기간 없이 관리자가 끊을 때까지 유지합니다(보안 확인 전, 회의1202 확인 7·28번).
 --   token_id: 발급한 대상자 폰 토큰의 식별자(유일). 요청마다 이 값과 revoked_at을 DB에서 봅니다.
 --   revoked_at·revoked_by: 관리자가 연결을 끊은 시각과 사람. 행은 지우지 않습니다.
 -- recipient_registration_codes: 1회용 등록 코드(QR). 원문은 저장하지 않고 SHA-256 해시만 둡니다.
 -- push_tokens.recipient_device_id, notifications.recipient_device_id의 외래 키도 여기서 넣습니다(#79가 칸만 만들어 둠).
--- 되돌리기: 202612171800_recipient_devices.down.sql
+-- 되돌리기: 202612171810_recipient_devices.down.sql
 
 CREATE TABLE recipient_devices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

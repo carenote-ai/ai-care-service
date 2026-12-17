@@ -9,7 +9,7 @@ import type { Logger } from "../logger.js";
 import type { Outbox, OutboxContext, OutboxDatabase } from "../queue/outbox.js";
 import type { NotifyIncidentUpdated } from "../realtime/incident-updated.js";
 import type { RedisLike } from "../realtime/redis.js";
-import { readCameraPresence, type CameraPresence } from "../realtime/skeleton-store.js";
+import { readCameraPresence, readPostureSummaries, type CameraPresence, type PostureSummaryRecord } from "../realtime/skeleton-store.js";
 import { isUnobservedCandidate } from "./mock-fall.js";
 import type { EscalationPhaseRegistry, IncidentChange, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
@@ -26,6 +26,7 @@ import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 //    - "상태 확인됨"(`confirmIncidentState`, `POST /incidents/{incidentId}/state-confirmations`): `RECOVERY_PENDING`, `chain_stopped_at`,
 //      다음 동작 `RECOVERY_RENOTICE`(지금 + `alert.recovery_renotice_min`). 회복 통보는 보내지 않습니다(G-58).
 //    - 담당자의 조치: 조치 API가 사건을 끝내므로 따로 할 일이 없습니다.
+// 실시간 좌표만 끊기고 감지 폰의 자세 요약이 오면 들어가지 않습니다(`hasFreshVisibleSummary`, F-ESC-10 끝의 안내, #177).
 // 관리자 모의 낙상 사건(`isUnobservedCandidate`)은 좌표를 보내는 폰이 없어 뺍니다.
 
 /** "상태를 볼 수 없음"으로 들어갈 수 있는 다음 동작. 확인·조치 대기와 재확인 중. 119 보류·미룸·접수 재시도·회복 확인 대기는 뺍니다. */
@@ -33,13 +34,21 @@ export const UNOBSERVED_FROM_PHASES = ["READ", "ACTION", "RECHECK"] as const sat
 
 export type UnobservedConfig = Pick<
   DetectionConfig["alert"],
-  "unobserved_confirm_sec" | "unobserved_action_sec" | "unobserved_release_sec" | "unobserved_frame_gap_sec" | "action_timeout_sec" | "recovery_renotice_min"
+  "unobserved_confirm_sec" | "unobserved_action_sec" | "unobserved_release_sec" | "unobserved_frame_gap_sec" | "action_timeout_sec" | "recovery_renotice_min" | "recheck_summary_stale_sec"
 >;
 
 /** 좌표가 마지막으로 들어온 뒤(없으면 `sinceMs`부터) `confirmSec` 이상 지났는가. 카메라 한 대라도 최근에 들어왔으면 아닙니다. */
 export function isUnobserved(cameras: readonly CameraPresence[], sinceMs: number, nowMs: number, confirmSec: number): boolean {
   const lastMs = Math.max(sinceMs, ...cameras.map((c) => c.lastFrameAtMs));
   return nowMs - lastMs >= confirmSec * 1000;
+}
+
+/**
+ * 실시간 좌표는 없어도 감지 폰의 자세 요약이 `summaryStaleSec` 안에 왔고 사람이 보이면(`NOT_VISIBLE`이 아님) "상태를 볼 수 없음"이 아닙니다.
+ * 요약으로 판정합니다(F-ESC-10 끝의 안내, F-ESC-11, #177). 요약이 사람 안 보임뿐이면 둘 다 없는 것으로 봅니다.
+ */
+export function hasFreshVisibleSummary(summaries: readonly PostureSummaryRecord[], nowMs: number, summaryStaleSec: number): boolean {
+  return summaries.some((s) => s.posture !== "NOT_VISIBLE" && nowMs - s.receivedAtMs <= summaryStaleSec * 1000);
 }
 
 /** 카메라 한 대라도 좌표가 지금까지 끊기지 않고 `releaseSec` 이상 이어서 들어왔는가. `gapMs`보다 오래 끊겼으면 지금 들어오는 중이 아닙니다. */
@@ -320,7 +329,12 @@ export async function runUnobservedCheck(deps: UnobservedCheckDeps): Promise<Uno
           transition = await deps.outbox.transaction((ctx) => releaseUnobserved(ctx, deps, row.id));
           if (transition.kind === "CHANGED") result.released += 1;
         }
-      } else if (!deps.isWithinGrace() && isUnobservedCandidate(row) && isUnobserved(cameras, row.receivedAt.getTime(), nowMs, deps.alert.unobserved_confirm_sec)) {
+      } else if (
+        !deps.isWithinGrace() &&
+        isUnobservedCandidate(row) &&
+        isUnobserved(cameras, row.receivedAt.getTime(), nowMs, deps.alert.unobserved_confirm_sec) &&
+        !hasFreshVisibleSummary(await readPostureSummaries(deps.redis, row.id), nowMs, deps.alert.recheck_summary_stale_sec)
+      ) {
         transition = await deps.outbox.transaction((ctx) => enterUnobserved(ctx, deps, row.id));
         if (transition.kind === "CHANGED") result.entered += 1;
       }

@@ -17,6 +17,7 @@ import {
   latestFrameKey,
   readIncidentJudgment,
   readLatestFrame,
+  readPostureSummaries,
   SKELETON_TTL_SEC,
   type ModeKeepCondition,
   type ModeKeepConditions,
@@ -169,7 +170,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
     const app = await buildApp({
       logger,
       checkDatabase: async () => undefined,
-      realtime: { gateway: rt.gateway, deviceState: { db, verifyDeviceToken, modes: rt.modes } },
+      realtime: { gateway: rt.gateway, deviceState: { db, verifyDeviceToken, modes: rt.modes, rechecks: rt.rechecks } },
       deviceEvents: {
         db,
         outbox,
@@ -446,7 +447,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       const app = await buildApp({
         logger,
         checkDatabase: async () => undefined,
-        realtime: { gateway: rt.gateway, deviceState: { db, verifyDeviceToken, modes: rt.modes } },
+        realtime: { gateway: rt.gateway, deviceState: { db, verifyDeviceToken, modes: rt.modes, rechecks: rt.rechecks } },
         deviceEvents: {
           db,
           outbox,
@@ -1090,6 +1091,108 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
         incidentId: null,
         recoveryPending: false,
         recheckRequestId: null,
+      });
+    });
+
+    // ── 자세 요약 (F-ESC-11, #177) ──────────────────────────────────────
+
+    describe("자세 요약(posture)", () => {
+      const q = (extra: Record<string, string | number>) => `?${new URLSearchParams(Object.entries(extra).map(([k, v]): [string, string] => [k, String(v)])).toString()}`;
+      async function summarySetup() {
+        useDefaultConditions = true;
+        const w = await world();
+        const incidentId = await startIncident(w);
+        const requestId = (await serverA().rt.rechecks.issueRecheckRequest({ incidentId, recipientId: w.recipientId, traceId: "trace-summary" }))!;
+        return { w, incidentId, requestId };
+      }
+
+      it("재확인 중 요청 번호·순번이 맞는 요약은 받아 저장하고, 사건에 감지 폰 보고와 받은 시각을 남긴다", async () => {
+        const { w, incidentId, requestId } = await summarySetup();
+        const res = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", recheckRequestId: requestId, seq: 1 }));
+        expect(res.statusCode).toBe(200);
+        expect(res.json().data).toEqual({ incidentMode: true, incidentId, recoveryPending: false, recheckRequestId: requestId });
+        expect(await readPostureSummaries(redis, incidentId)).toEqual([expect.objectContaining({ deviceId: w.bedroom.id, requestId, posture: "LYING" })]);
+        // 좌표가 한 번도 없었으므로 실시간 경로가 끊긴 것으로 보고 사건에 남긴다.
+        const row = await incidentOf(incidentId);
+        expect(row.postureSummary).toBe("LYING");
+        expect(row.postureSummaryAt).not.toBeNull();
+        expect(row.recheckLastSeq).toBe(1);
+        // 요약은 좌표가 아니므로 검사를 통과한 좌표가 왔다고 표시하지 않는다("판정 불가" 근거는 그대로).
+        expect(await readIncidentJudgment(redis, incidentId, scheduler.now())).toMatchObject({ isUndeterminable: true });
+      });
+
+      it("요청 번호가 틀린 요약은 409 RECHECK_DATA_REJECTED이고 저장하지 않으며 새 좌표를 요청한다", async () => {
+        const { w, incidentId, requestId } = await summarySetup();
+        const res = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "SIT_OR_STAND", recheckRequestId: randomUUID(), seq: 1 }));
+        expect(res.statusCode).toBe(409);
+        expect(res.json().error.code).toBe("RECHECK_DATA_REJECTED");
+        expect(await readPostureSummaries(redis, incidentId)).toEqual([]);
+        expect((await incidentOf(incidentId)).postureSummary).toBeNull();
+        const after = await incidentOf(incidentId);
+        expect(after.recheckRequestId).not.toBe(requestId); // 새 요청이 나감
+        expect(await eventsOf(incidentId, "RECHECK_DATA_REJECTED")).toHaveLength(1);
+      });
+
+      it("순번이 이미 받은 것보다 늘지 않은 요약은 409이다. 순번은 같은 폰의 좌표와 이어 센다", async () => {
+        const { w, incidentId, requestId } = await summarySetup();
+        const bedroom = await connectDevice(serverA(), w.bedroom);
+        bedroom.send("SKELETON_FRAME", frame(incidentId, w.bedroom.id, { recheckRequestId: requestId, seq: 5 }));
+        await eventually(async () => (await incidentOf(incidentId)).recheckLastSeq === 5, "순번 5");
+        const same = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", recheckRequestId: requestId, seq: 5 }));
+        expect(same.statusCode).toBe(409);
+        // 거부하면 새 요청이 나가고 순번은 처음부터 다시 센다(부록 B 270번). 낡은 번호의 요약은 새 요청을 또 내지 않고 거부한다.
+        const renewed = (await incidentOf(incidentId)).recheckRequestId!;
+        expect(renewed).not.toBe(requestId);
+        const stale = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", recheckRequestId: requestId, seq: 6 }));
+        expect(stale.statusCode).toBe(409);
+        expect((await incidentOf(incidentId)).recheckRequestId).toBe(renewed);
+        const next = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", recheckRequestId: renewed, seq: 1 }));
+        expect(next.statusCode).toBe(200);
+        expect((await incidentOf(incidentId)).recheckLastSeq).toBe(1);
+      });
+
+      it("재확인 중인데 요청 번호 없이 온 요약은 오류가 아니다. 응답으로 번호를 알려 주고 재확인에는 쓰지 않는다", async () => {
+        const { w, incidentId, requestId } = await summarySetup();
+        const res = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", seq: 1 }));
+        expect(res.statusCode).toBe(200);
+        expect(res.json().data.recheckRequestId).toBe(requestId);
+        expect(await readPostureSummaries(redis, incidentId)).toEqual([expect.objectContaining({ requestId: null })]);
+        expect(await eventsOf(incidentId, "RECHECK_DATA_REJECTED")).toHaveLength(0);
+        expect((await incidentOf(incidentId)).recheckRequestId).toBe(requestId); // 새 요청 없음
+      });
+
+      it("재확인 중이 아니면 요약을 요청 번호 없이 저장한다. 실시간 좌표가 10초 안에 있으면 사건에 남기지 않고, 남아 있던 것도 지운다", async () => {
+        useDefaultConditions = true;
+        const w = await world();
+        const incidentId = await startIncident(w);
+        await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", seq: 0 }));
+        expect(await readPostureSummaries(redis, incidentId)).toEqual([expect.objectContaining({ requestId: null, posture: "LYING" })]);
+        expect((await incidentOf(incidentId)).postureSummary).toBe("LYING");
+
+        const bedroom = await connectDevice(serverA(), w.bedroom);
+        bedroom.send("SKELETON_FRAME", frame(incidentId, w.bedroom.id));
+        await eventually(async () => (await readIncidentJudgment(redis, incidentId, scheduler.now())).lastFrameAt !== null, "좌표");
+        await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "SIT_OR_STAND", seq: 0 }));
+        expect((await incidentOf(incidentId)).postureSummary).toBeNull();
+      });
+
+      it("사건 모드가 아니면 요약을 저장하지 않는다", async () => {
+        const w = await world();
+        const res = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", seq: 0 }));
+        expect(res.statusCode).toBe(200);
+        expect(res.json().data.incidentMode).toBe(false);
+      });
+
+      it("요약이 아닌 자세, 순번 없는 요청 번호, 요청 번호만 있는 호출은 400이다. 좌표 칸은 버린다", async () => {
+        const { w, incidentId, requestId } = await summarySetup();
+        for (const query of [q({ posture: "STANDING" }), q({ posture: "LYING", recheckRequestId: requestId }), q({ recheckRequestId: requestId, seq: 1 }), q({ posture: "LYING", recheckRequestId: "x", seq: 1 })]) {
+          const res = await getState(serverA(), w.bedroom, w.bedroom.token, query);
+          expect(res.statusCode, query).toBe(400);
+          expect(res.json().error.code).toBe("VALIDATION_FAILED");
+        }
+        const ok = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", recheckRequestId: requestId, seq: 1, lm: "[[0,0,0]]" }));
+        expect(ok.statusCode).toBe(200);
+        expect(JSON.stringify(await readPostureSummaries(redis, incidentId))).not.toContain("lm");
       });
     });
 
