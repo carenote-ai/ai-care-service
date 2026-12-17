@@ -68,7 +68,8 @@ class StatePoller(
         }
     }
 
-    private fun summaryNow(): PostureSummaryReport? = incidentMode.nextSummary(clock(), SUMMARY_STALE_MS)
+    /** 마지막 자세를 받은 지 사건 모드 조회 주기(`device.statePollIncidentSec`)가 지나면 사람 안 보임으로 보냅니다. 분석이 이어지면 늘 그보다 새롭습니다. */
+    private fun summaryNow(): PostureSummaryReport? = incidentMode.nextSummary(clock(), TimeUnit.SECONDS.toMillis((timing()?.pollIncidentSec ?: 0).toLong()))
 
     /**
      * 상태를 한 번 조회합니다. 요약을 싣고, 아래 두 경우에는 새 요청 번호로 한 번만 더 보냅니다.
@@ -110,6 +111,3 @@ class StatePoller(
         incidentMode.stopIfUnreachable(clock(), TimeUnit.MINUTES.toMillis(current.unreachableStopMin.toLong()))
     }
 }
-
-/** 마지막 자세를 받은 지 이 시간(밀리초)이 지나면 자세 요약은 사람 안 보임으로 보냅니다. 재확인 좌표의 유효시간(`alert.recheck_stale_sec`, 10초)과 같은 값입니다. 설정 키가 감지 앱에 내려오지 않아 상수로 둡니다(PR 본문). */
-private const val SUMMARY_STALE_MS = 10_000L

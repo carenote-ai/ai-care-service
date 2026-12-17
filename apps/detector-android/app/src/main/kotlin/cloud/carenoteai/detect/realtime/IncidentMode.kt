@@ -122,10 +122,8 @@ class IncidentMode(private val listener: Listener) {
      * [landmarks]가 관절 33개가 아니면(사람 없음) 좌표 없이 보냅니다.
      */
     @Synchronized
-    fun nextFrame(deviceId: String, posture: Posture, landmarks: List<Landmark>, landmarkCount: Int, nowMs: Long = System.currentTimeMillis()): OutgoingFrame? {
+    fun nextFrame(deviceId: String, posture: Posture, landmarks: List<Landmark>, landmarkCount: Int): OutgoingFrame? {
         val current = incidentId ?: return null
-        lastPosture = posture
-        lastPostureMs = nowMs
         val requestId = recheckRequestId
         val frameSeq = if (requestId != null) ++seq else 0
         return OutgoingFrame(
@@ -136,6 +134,17 @@ class IncidentMode(private val listener: Listener) {
             recheckRequestId = requestId,
             seq = frameSeq,
         )
+    }
+
+    /**
+     * 분석된 자세를 기억합니다(자세 요약의 재료). 사건 모드가 아니면 아무것도 하지 않습니다.
+     * 좌표를 보내는 [nextFrame]과 따로 부르는 까닭: WebSocket이 끊겨도 요약은 상태 조회(HTTP)로 가야 하기 때문입니다(F-ESC-11).
+     */
+    @Synchronized
+    fun recordPosture(posture: Posture, nowMs: Long) {
+        if (incidentId == null) return
+        lastPosture = posture
+        lastPostureMs = nowMs
     }
 
     /**

@@ -220,6 +220,10 @@ const NO_RESPONSE_TRIGGERS: ReadonlySet<string> = new Set(["NO_RESPONSE", "PUSH_
 export function createIncidentsService(deps: IncidentsDeps) {
   const { db, config, cipher, logger } = deps;
   const accessConfig = accessConfigOf(config);
+  const isSummaryFresh = (incident: { postureSummary: string | null; postureSummaryAt: Date | null }): boolean =>
+    incident.postureSummary !== null &&
+    incident.postureSummaryAt !== null &&
+    Date.now() - incident.postureSummaryAt.getTime() <= config.alert.recheck_summary_stale_sec * 1000;
   const auditPolicy = emergencyAuditPolicyFromConfig(config);
   const viewAudit = deps.auditLog ?? createAuditLog({ store: createAuditStore(db) });
 
@@ -480,8 +484,11 @@ export function createIncidentsService(deps: IncidentsDeps) {
           timer: incident.timerPhase,
           dueAt: iso(incident.timerDueAt),
           recheckResult: incident.recheckResult,
-          // 감지 폰이 보낸 자세 요약이 있으면 실시간 좌표 경로가 끊긴 것으로 봅니다(F-ESC-11). 값의 기준은 #134·#135가 다듬습니다.
-          observation: { isRealtimeOk: incident.postureSummary === null, postureSummary: incident.postureSummary },
+          // 감지 폰이 보낸 자세 요약을 받은 지 `alert.recheck_summary_stale_sec` 안이면 실시간 좌표 경로가 끊긴 것으로 봅니다(F-ESC-11).
+          // 폰이 요약을 더 보내지 않으면 낡은 요약을 현재 상태처럼 보이지 않게 비웁니다(#177 검토).
+          observation: isSummaryFresh(incident)
+            ? { isRealtimeOk: false, postureSummary: incident.postureSummary }
+            : { isRealtimeOk: true, postureSummary: null },
         },
         guardian: { isAlertEnabled: recipient.isGuardianAlertEnabled, readAt: iso(guardianReadAt) },
         live: live ? { expiresAt: live.expiresAt.toISOString(), isVideoAvailable: live.isVideoAvailable } : null,

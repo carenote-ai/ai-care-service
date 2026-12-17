@@ -150,11 +150,22 @@ class IncidentModeTest {
 class PostureSummaryTest {
     private val mode = IncidentMode { }
 
-    private fun posture(p: Posture, nowMs: Long) = mode.nextFrame(DEVICE, p, body(), JOINTS, nowMs)
+    /** 분석 스레드가 좌표 전송과 따로 자세를 기록하는 길(`DetectionService.streamFrame`). 좌표를 보내지 않아도(WebSocket 끊김) 요약이 만들어져야 합니다. */
+    private fun posture(p: Posture, nowMs: Long) = mode.recordPosture(p, nowMs)
 
     @Test
-    fun `사건 모드가 아니면 자세 요약을 만들지 않는다`() {
+    fun `사건 모드가 아니면 자세 요약을 만들지 않고, 자세를 기록하지도 않는다`() {
         assertNull(mode.nextSummary(0L, 10_000L))
+        mode.recordPosture(Posture.LYING, 0L)
+        mode.start(INCIDENT, 0L)
+        assertEquals(PostureSummary.NOT_VISIBLE, mode.nextSummary(1L, 10_000L)!!.posture)
+    }
+
+    @Test
+    fun `좌표를 한 번도 보내지 않아도(WebSocket 끊김) 기록한 자세가 요약이 된다`() {
+        mode.start(INCIDENT, 0L)
+        posture(Posture.LYING, 100L)
+        assertEquals(PostureSummary.LYING, mode.nextSummary(200L, 10_000L)!!.posture)
     }
 
     @Test
@@ -188,12 +199,12 @@ class PostureSummaryTest {
     @Test
     fun `재확인 중이면 좌표와 같은 순번을 이어 센다`() {
         mode.onRecheckRequest(INCIDENT, REQUEST, 0L)
-        val first = posture(Posture.LYING, 100L)!!
-        assertEquals(1, first.seq)
+        assertEquals(1, mode.nextFrame(DEVICE, Posture.LYING, body(), JOINTS)!!.seq)
+        posture(Posture.LYING, 100L)
         val summary = mode.nextSummary(200L, 10_000L)!!
         assertEquals(REQUEST, summary.recheckRequestId)
         assertEquals(2, summary.seq)
-        assertEquals(3, posture(Posture.LYING, 300L)!!.seq)
+        assertEquals(3, mode.nextFrame(DEVICE, Posture.LYING, body(), JOINTS)!!.seq)
         // 새 요청을 받으면 처음부터 다시 센다.
         mode.onRecheckRequest(INCIDENT, NEXT_REQUEST, 400L)
         assertEquals(1, mode.nextSummary(500L, 10_000L)!!.seq)
@@ -301,7 +312,7 @@ class StatePollerTest {
         summaryPoller.start()
         assertEquals(listOf<PostureSummaryReport?>(null), sentSummaries)
         mode.start(INCIDENT, 0L)
-        mode.nextFrame(DEVICE, Posture.LYING, body(), JOINTS, 0L)
+        mode.recordPosture(Posture.LYING, 0L)
         results += incident(INCIDENT)
         scheduler.runNext()
         assertEquals(PostureSummary.LYING, sentSummaries.last()!!.posture)
@@ -310,7 +321,7 @@ class StatePollerTest {
     @Test
     fun `재확인 중 요청 번호가 틀려 409로 거부되면 새 번호를 받아 와 처음 순번으로 한 번 더 보낸다`() {
         mode.onRecheckRequest(INCIDENT, REQUEST, 0L)
-        mode.nextFrame(DEVICE, Posture.LYING, body(), JOINTS, 0L)
+        mode.recordPosture(Posture.LYING, 0L)
         results += StateFetchResult.Rejected
         results += StateFetchResult.Received(DeviceState(true, INCIDENT, NEXT_REQUEST))
         results += StateFetchResult.Received(DeviceState(true, INCIDENT, NEXT_REQUEST))
@@ -327,7 +338,7 @@ class StatePollerTest {
     @Test
     fun `요청 번호 없이 보낸 요약에 서버가 번호를 알려 주면 그 번호로 한 번 더 보낸다`() {
         mode.start(INCIDENT, 0L)
-        mode.nextFrame(DEVICE, Posture.LYING, body(), JOINTS, 0L)
+        mode.recordPosture(Posture.LYING, 0L)
         results += StateFetchResult.Received(DeviceState(true, INCIDENT, REQUEST))
         results += StateFetchResult.Received(DeviceState(true, INCIDENT, REQUEST))
         summaryPoller.start()
