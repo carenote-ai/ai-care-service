@@ -6,15 +6,18 @@
    config/detection.yaml 의 shadow.record_threshold(common → profiles.<profile> 순으로 덮어씀)
 2. 뷰 ml_shadow_incidents 에서 이 모델 버전으로 아직 판정하지 않은 FALL 사건을 고름
    (LYING_TO_FALL 은 넘어지는 장면이 없어 판정하지 않음, #772)
-3. 감지한 카메라의 클립을 고름. 형식 버전 2(관절 [x, y, z, 신뢰도])만 판정(#817). 버전 1은 z가 없어 학습 때와 입력이 다름
-4. 프레임 시각 t(ms)로 15fps 격자에 가장 가까운 프레임을 골라 맞춤(클립 fps는 기기에서 잰 값이라 15·10·5가 섞임)
-5. 3초(45프레임) 창을 0.5초 간격으로 밀며 pose_features.extract_features → fall_logit → 시그모이드. 가장 높은 값을 fall_prob 로 씀
-   (클립이 넘어진 때 앞 5초 + 뒤 5초라 넘어진 순간이 클립 안 어디인지 칸이 없음, #785)
+3. 사건의 클립을 모두 판정함. 클립은 낙상·누움을 감지한 카메라만 올림(합쳐진 다른 카메라는 클립 없음)
+   형식 버전 2(관절 [x, y, z, 신뢰도])만 판정(#817). 버전 1은 z가 없어 학습 때와 입력이 다름
+   15fps 클립만 판정. 10·5fps 클립은 늘려도 학습(15fps)과 움직임 간격이 달라 건너뜀
+4. 프레임 시각 t(ms)로 15fps 격자에 가장 가까운 프레임을 골라 맞춤(기기에서 잰 시각이라 간격이 조금씩 다름)
+5. 3초(45프레임) 창을 0.5초 간격으로 밀며 pose_features.extract_features → fall_logit → 시그모이드.
+   클립 점수는 이어진 두 창이 함께 넘는 값 max_i min(p_i, p_i+1)(학습 평가·기기 상태 기계의 "2연속"과 같음).
+   사건 점수는 판정한 클립 중 가장 높은 값(클립이 넘어진 때 앞 5초 + 뒤 5초라 넘어진 순간 위치는 모름, #785)
 6. INSERT ... ON CONFLICT DO NOTHING 으로 씀(유일 조건: 사건·모델·버전). 다시 돌려도 결과가 같음
 7. 건너뛴 사건 수와 이유를 로그로 남김(사건 ID·좌표는 찍지 않음)
 
 사용(ml 이미지 안, /app 에서):
-  DB_URL=postgres://... python -m mlops.shadow_predict --config /config/detection.yaml
+  DB_URL=postgres://... python -m mlops.shadow_predict --config config/detection.yaml
 연출 데이터로 시험(MLflow 없이, 모델 파일 직접):
   DB_URL=postgres://... python -m mlops.shadow_predict --config config/detection.yaml \
     --schema shadow_mock --onnx <모델 파일> --model-version local
@@ -42,8 +45,7 @@ TARGET_FPS = 15.0
 WINDOW_FRAMES = 45  # 15fps × 3초 (#805)
 STEP_SEC = 0.5  # 학습 때 클립 평가의 슬라이딩 간격(train_edge_models.build_val_clip_windows)
 LANDMARKS = 33
-# 클립 JSON 안에서 "감지한 카메라" 여부를 나타내는 칸. #201·#203 뷰가 만들어지면 실제 칸 이름에 맞춥니다.
-CLIP_DETECTED_KEY = "detected"
+MIN_FPS = 12.5  # 15fps 단계만 판정. 기기 fps 단계는 15·10·5라 그 사이 값으로 가름
 BATCH_LIMIT = 500
 
 
@@ -52,22 +54,12 @@ class Skip:
     reason: str
 
 
-def pick_clip(clips: list[dict]) -> dict | Skip:
-    """감지한 카메라의 클립. 클립이 하나면 그것을 씀."""
-    if not clips:
-        return Skip("클립 없음")
-    if len(clips) == 1:
-        return clips[0]
-    flagged = [c for c in clips if c.get(CLIP_DETECTED_KEY) is True]
-    if len(flagged) != 1:
-        return Skip("감지 카메라 불명")
-    return flagged[0]
-
-
 def clip_to_array(clip: dict) -> np.ndarray | Skip:
     """클립 프레임 → 15fps 격자의 (T, 33, 4) [x, y, z, 신뢰도]."""
     if int(clip.get("schema_version") or 1) < 2:
         return Skip("형식 버전 1(z 없음)")
+    if float(clip.get("fps") or 0) < MIN_FPS:
+        return Skip("15fps 아님")
     frames = sorted(clip.get("frames") or [], key=lambda f: f["t"])
     if not frames:
         return Skip("프레임 없음")
@@ -81,8 +73,8 @@ def clip_to_array(clip: dict) -> np.ndarray | Skip:
         nearer_left = (grid - ts[idx - 1]) <= (ts[idx] - grid)
         idx = np.where(nearer_left, idx - 1, idx)
     arr = lm[idx]
-    if len(arr) < WINDOW_FRAMES:
-        return Skip("3초보다 짧음")
+    if len(arr) <= WINDOW_FRAMES:  # 2연속 판정에 창이 2개 이상 필요
+        return Skip("3초 이하")
     if not (arr[:, :, 3] > 0.05).any():
         return Skip("사람 없음")
     return arr
@@ -107,23 +99,27 @@ class Scorer:
         names = [o.name for o in self.sess.get_outputs()]
         self.output = "fall_logit" if "fall_logit" in names else names[0]
 
-    def clip_prob(self, arr: np.ndarray) -> float:
-        best = 0.0
+    def window_probs(self, arr: np.ndarray) -> np.ndarray:
+        probs = []
         for s in window_starts(len(arr)):
             feats = extract_features(arr[s:s + WINDOW_FRAMES])[None]  # (1, 45, 110)
             logit = float(np.asarray(self.sess.run([self.output], {self.input: feats})[0]).reshape(-1)[0])
-            best = max(best, float(1.0 / (1.0 + np.exp(-logit))))
-        return best
+            probs.append(1.0 / (1.0 + np.exp(-logit)))
+        return np.array(probs)
+
+    def clip_prob(self, arr: np.ndarray) -> float:
+        """이어진 두 창이 함께 넘는 가장 높은 값: max_i min(p_i, p_i+1)."""
+        p = self.window_probs(arr)
+        return float(np.minimum(p[:-1], p[1:]).max())
 
 
 def predict_incident(scorer: Scorer, clips: list[dict]) -> float | Skip:
-    clip = pick_clip(clips)
-    if isinstance(clip, Skip):
-        return clip
-    arr = clip_to_array(clip)
-    if isinstance(arr, Skip):
-        return arr
-    return scorer.clip_prob(arr)
+    """판정한 클립 중 가장 높은 점수. 판정한 클립이 없으면 첫 클립의 건너뛴 이유."""
+    if not clips:
+        return Skip("클립 없음")
+    arrays = [clip_to_array(c) for c in clips]
+    probs = [scorer.clip_prob(a) for a in arrays if not isinstance(a, Skip)]
+    return max(probs) if probs else arrays[0]
 
 
 def record_threshold(config_path: Path) -> float:
@@ -181,7 +177,7 @@ def run(conn, scorer: Scorer, model_version: str, threshold: float, schema: str 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--config", required=True, type=Path, help="config/detection.yaml (ConfigMap)")
+    p.add_argument("--config", required=True, type=Path, help="config/detection.yaml (ml 이미지 안 /app/config/detection.yaml)")
     p.add_argument("--schema", default="public", help="뷰·표가 있는 스키마. 연출 데이터는 shadow_mock")
     p.add_argument("--onnx", type=Path, help="MLflow 대신 이 모델 파일을 씀(연출 데이터 시험용)")
     p.add_argument("--model-version", help="--onnx 와 함께. shadow_predictions.model_version 에 쓸 값")

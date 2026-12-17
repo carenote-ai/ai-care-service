@@ -18,8 +18,8 @@ SHADOW_TEST_DB_URL=$DB_URL python -m pytest tests -q
 
 ## 기대 결과
 
-- 고른 사건 6건(LYING_TO_FALL은 고르지 않음), 씀 4건, 건너뜀 2건(형식 버전 1, 사람 없음)
-- 두 번째 실행: 씀 0건. 건너뛴 2건은 행이 없어 다시 고릅니다
+- 고른 사건 6건(LYING_TO_FALL은 고르지 않음), 씀 2건, 건너뜀 4건(형식 버전 1, 사람 없음, 15fps 아님 2건)
+- 두 번째 실행: 씀 0건. 건너뛴 4건은 행이 없어 다시 고릅니다(#875 skip_reason 이 생기면 건너뛴 사건도 행으로 남김)
 - 진짜 모델 파일(`fall-filter` v1)로 돌리면 `fall_15fps`의 `fall_prob`가 `sit_15fps`보다 높아야 합니다. 합성 자세라 점수 크기 자체는 의미가 없습니다
 
 ```sql
@@ -31,5 +31,4 @@ ORDER BY i.detected_at;
 ## 뷰가 생기면
 
 - `shadow_mock` 스키마와 이 폴더를 지우고, Job은 `--schema` 없이(기본 `public`) `ml_job` 계정으로 돌립니다
-- `shadow_predict.py`의 `CLIP_DETECTED_KEY`를 뷰의 "감지한 카메라" 칸 이름에 맞춥니다(#201·#203이 정함)
 - 감지 앱 버전 2 APK가 나간 뒤 실제 연출 사건(`is_test`)으로 다시 확인합니다

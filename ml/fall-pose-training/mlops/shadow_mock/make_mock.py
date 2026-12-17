@@ -5,9 +5,9 @@
 
 | 사건 | 형식 | 기대 |
 |---|---|---|
-| fall_15fps (카메라 2대, 감지 카메라는 넘어짐) | v2 | 판정 |
+| fall_15fps (클립 2개: 넘어짐·앉기) | v2 | 둘 다 판정, 높은 값을 씀 |
 | sit_15fps | v2 | 판정, 진짜 모델이면 fall_15fps보다 낮음 |
-| fall_10fps, fall_5fps | v2 | 판정(15fps로 늘려서) |
+| fall_10fps, fall_5fps | v2 | 건너뜀(15fps 아님) |
 | fall_v1 | v1(z 없음) | 건너뜀 |
 | empty | v2, 사람 없음 | 건너뜀 |
 | lying_to_fall | v2, start_type LYING_TO_FALL | 고르지 않음 |
@@ -92,7 +92,6 @@ def make_clip(kind: str, fps: float, version: int = 2, seed: int = 0) -> dict:
         frames.append({"t": t_ms, "posture": posture, "lm": lm})
     return {
         "device_id": f"5b000000-0000-4000-8000-{seed:012d}",
-        "detected": True,
         "fps": int(round(fps)),
         "schema_version": version,
         "landmark_model": "mediapipe-pose-33",
@@ -113,10 +112,8 @@ def mock_incidents() -> list[dict]:
             "clips": clips,
         }
 
-    second_cam = make_clip("sit", 15, seed=11)
-    second_cam["detected"] = False
     return [
-        inc(1, "fall_15fps", [make_clip("fall", 15, seed=1), second_cam]),
+        inc(1, "fall_15fps", [make_clip("fall", 15, seed=1), make_clip("sit", 15, seed=11)]),
         inc(2, "sit_15fps", [make_clip("sit", 15, seed=2)]),
         inc(3, "fall_10fps", [make_clip("fall", 10, seed=3)]),
         inc(4, "fall_5fps", [make_clip("fall", 5, seed=4)]),

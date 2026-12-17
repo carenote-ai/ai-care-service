@@ -55,26 +55,44 @@ def test_threshold_from_config():
     assert sp.record_threshold(CONFIG) == pytest.approx(0.58)
 
 
-@pytest.mark.parametrize("fps", [15, 10, 5])
+@pytest.mark.parametrize("fps", [15, 14])
 def test_resample_to_15fps(fps):
-    clip = make_clip("fall", fps)
+    clip = make_clip("fall", fps)  # 기기에서 잰 fps 는 15 근처로 흔들림
     arr = sp.clip_to_array(clip)
     last_ms = clip["frames"][-1]["t"]  # 첫 프레임부터 마지막 프레임 시각까지를 15fps 격자로
     assert arr.shape == (int(last_ms * 15 / 1000) + 1, 33, 4)
     assert 145 <= len(arr) <= 150
 
 
-def test_skip_v1_empty_short_and_unknown_camera():
+def test_skip_v1_low_fps_empty_short():
     assert sp.clip_to_array(make_clip("fall", 15, version=1)) == sp.Skip("형식 버전 1(z 없음)")
+    assert sp.clip_to_array(make_clip("fall", 10)) == sp.Skip("15fps 아님")
+    assert sp.clip_to_array(make_clip("fall", 5)) == sp.Skip("15fps 아님")
     assert sp.clip_to_array(make_clip("empty", 15)) == sp.Skip("사람 없음")
     short = make_clip("fall", 15)
-    short["frames"] = short["frames"][:30]
-    assert sp.clip_to_array(short) == sp.Skip("3초보다 짧음")
-    a, b = make_clip("fall", 15), make_clip("sit", 15)
-    assert sp.pick_clip([a, b]) == sp.Skip("감지 카메라 불명")  # 둘 다 detected
-    b["detected"] = False
-    assert sp.pick_clip([a, b]) is a
-    assert sp.pick_clip([]) == sp.Skip("클립 없음")
+    short["frames"] = short["frames"][:45]  # 0~2.93초 → 15fps 격자 45프레임, 창 1개
+    assert sp.clip_to_array(short) == sp.Skip("3초 이하")
+
+
+def test_incident_uses_best_clip_and_skips_when_none(scorer):
+    fall, sit, v1 = make_clip("fall", 15, seed=1), make_clip("sit", 15, seed=2), make_clip("fall", 15, version=1)
+    p_fall, p_sit = (scorer.clip_prob(sp.clip_to_array(c)) for c in (fall, sit))
+    assert sp.predict_incident(scorer, [sit, fall]) == max(p_fall, p_sit)
+    assert sp.predict_incident(scorer, [v1, sit]) == p_sit  # 건너뛴 클립은 빼고 판정
+    assert sp.predict_incident(scorer, [v1]) == sp.Skip("형식 버전 1(z 없음)")
+    assert sp.predict_incident(scorer, []) == sp.Skip("클립 없음")
+
+
+def test_two_consecutive_windows():
+    class Fixed(sp.Scorer):
+        def __init__(self, probs):
+            self.probs = np.array(probs)
+
+        def window_probs(self, arr):
+            return self.probs
+
+    assert Fixed([0.1, 0.9, 0.2, 0.3]).clip_prob(None) == pytest.approx(0.2)  # 한 창만 튀면 낮게
+    assert Fixed([0.1, 0.8, 0.7, 0.2]).clip_prob(None) == pytest.approx(0.7)
 
 
 def test_window_starts_cover_clip():
@@ -105,16 +123,17 @@ def test_run_on_mock_db(scorer):
         load(conn)
         first = sp.run(conn, scorer, "test", 0.58, schema="shadow_mock")
         assert first["고른 사건"] == 6  # LYING_TO_FALL 은 고르지 않음
-        assert first["씀"] == 4
+        assert first["씀"] == 2
         assert first["건너뜀: 형식 버전 1(z 없음)"] == 1
         assert first["건너뜀: 사람 없음"] == 1
+        assert first["건너뜀: 15fps 아님"] == 2
 
         second = sp.run(conn, scorer, "test", 0.58, schema="shadow_mock")
-        assert second["씀"] == 0  # 다시 돌려도 새 행 없음(건너뛴 2건만 다시 고름)
-        assert second["고른 사건"] == 2
+        assert second["씀"] == 0  # 다시 돌려도 새 행 없음(건너뛴 4건만 다시 고름)
+        assert second["고른 사건"] == 4
 
         other = sp.run(conn, scorer, "test2", 0.58, schema="shadow_mock")
-        assert other["씀"] == 4  # 다른 모델 버전은 따로 기록
+        assert other["씀"] == 2  # 다른 모델 버전은 따로 기록
 
         with conn.cursor() as cur:
             cur.execute("SELECT count(*), min(fall_prob), max(fall_prob), bool_and(predicted_fall = (fall_prob >= 0.58)) FROM shadow_mock.shadow_predictions")
@@ -122,7 +141,7 @@ def test_run_on_mock_db(scorer):
             names = {r["incident_id"]: r["name"] for r in mock_incidents()}
             cur.execute("SELECT DISTINCT incident_id::text FROM shadow_mock.shadow_predictions")
             written = {names[r[0]] for r in cur.fetchall()}
-        assert n == 8 and 0.0 <= lo <= hi <= 1.0 and consistent
-        assert written == {"fall_15fps", "sit_15fps", "fall_10fps", "fall_5fps"}
+        assert n == 4 and 0.0 <= lo <= hi <= 1.0 and consistent
+        assert written == {"fall_15fps", "sit_15fps"}
     finally:
         conn.close()
