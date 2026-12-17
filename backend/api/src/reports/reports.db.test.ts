@@ -51,12 +51,13 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
   const logger = createLogger({ service: "test", write: () => undefined });
 
   /** `enqueueFails`면 아웃박스 등록이 던져 승인 트랜잭션이 통째로 되돌아가는지 봅니다. */
-  async function makeApp(options: { enqueueFails?: boolean } = {}): Promise<FastifyInstance> {
+  async function makeApp(options: { enqueueFails?: boolean; logger?: ReturnType<typeof createLogger> } = {}): Promise<FastifyInstance> {
     const used: Outbox = options.enqueueFails
       ? { ...outbox, transaction: (work) => outbox.transaction((ctx) => work({ tx: ctx.tx, pendingIds: ctx.pendingIds, enqueue: async () => Promise.reject(new Error("등록 실패")) })) }
       : outbox;
     const delivery = { resendMaxCount: config.report.resend_max_count, attachments: { get: async () => new TextEncoder().encode("%PDF-fake") } };
-    return buildApp({ logger, checkDatabase: async () => undefined, reports: { db, outbox: used, jwtSecret: SECRET, logger, delivery } });
+    const appLogger = options.logger ?? logger;
+    return buildApp({ logger: appLogger, checkDatabase: async () => undefined, reports: { db, outbox: used, jwtSecret: SECRET, logger: appLogger, delivery } });
   }
 
   beforeAll(async () => {
@@ -776,6 +777,133 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       expect(all.body.meta).toMatchObject({ generatingCount: 1 });
       const tab = await request("GET", "/reports?status=APPROVED,DELIVERED", w.social);
       expect(tab.body.data.map((r: { id: string }) => r.id).sort()).toEqual([approved.id, delivered.id].sort());
+    });
+  });
+
+  // ── 관리자 민감 항목 펼치기 (#154) ─────────────────────────────────────
+  describe("관리자 민감 항목 펼치기", () => {
+    const REASON = "가상민원확인사유7f3a";
+    const sensitiveView = (reportId: string, user: User | null, payload?: object, instance?: FastifyInstance) =>
+      request("POST", `/reports/${reportId}/sensitive-views`, user, instance, payload);
+    const sensitiveAudits = async (reportId: string) =>
+      (await auditsOf(reportId, "ADMIN_REPORT_VIEWED")).filter((row) => (row.detail as { via?: string }).via === "SENSITIVE_VIEW");
+
+    /** 펼치기 감사 로그만 DB가 거부하게 합니다. 끝나면 지웁니다. */
+    async function withBlockedSensitiveAudit(work: () => Promise<void>): Promise<void> {
+      await pool.query(`CREATE OR REPLACE FUNCTION test_block_sensitive_audit() RETURNS trigger AS $$
+        BEGIN IF NEW.detail->>'via' = 'SENSITIVE_VIEW' THEN RAISE EXCEPTION 'blocked by test'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+      await pool.query("CREATE TRIGGER test_block_sensitive_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION test_block_sensitive_audit()");
+      try {
+        await work();
+      } finally {
+        await pool.query("DROP TRIGGER IF EXISTS test_block_sensitive_audit ON audit_logs");
+        await pool.query("DROP FUNCTION IF EXISTS test_block_sensitive_audit()");
+      }
+    }
+
+    it("사유가 없거나 비었거나 공백뿐이면 400이고 감사 로그가 없다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      for (const payload of [undefined, {}, { reason: "" }, { reason: "   " }]) {
+        const res = await sensitiveView(report.id, w.admin, payload);
+        expect(res.status).toBe(400);
+        expect(res.body.error?.code).toBe("VALIDATION_FAILED");
+      }
+      expect(await sensitiveAudits(report.id)).toHaveLength(0);
+    });
+
+    it("사회복지사·생활지원사·보호자 토큰은 사유가 있어도 403이고, 토큰이 없으면 401이다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const guardian = await makeGuardian(w.recipient.id);
+      for (const user of [w.social, w.careWorker, guardian]) {
+        const res = await sensitiveView(report.id, user, { reason: REASON });
+        expect(res.status).toBe(403);
+        expect(res.raw).not.toContain("건강 양호");
+      }
+      expect((await sensitiveView(report.id, null, { reason: REASON })).status).toBe(401);
+      expect(await sensitiveAudits(report.id)).toHaveLength(0);
+    });
+
+    it("사유를 넣으면 가린 구성이 돌아오고 사유·펼친 구성 이름이 든 감사 로그 한 줄이 남는다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const res = await sensitiveView(report.id, w.admin, { reason: `  ${REASON}  ` });
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ reportId: report.id, type: "DAILY", revision: 1, isMasked: false });
+      expect(res.body.data.sections.summaryLine).toEqual({ text: "건강 양호", source: "AI" });
+      expect(res.body.data.sections.overallStatus).toMatchObject({ health: "GOOD", medication: "TAKEN", emotion: "STABLE" });
+      expect(Object.keys(res.body.data.sections).sort()).toEqual(["anomalies", "overallStatus", "recommendations", "summaryLine", "visitLogs"]);
+      // 허용 목록 밖의 구성(머리말·보호자용 문장)은 펼쳐도 나가지 않는다.
+      for (const text of ["건강하게 지내셨습니다", "일상 안전 확인", "\"guardian\"", "\"header\""]) expect(res.raw).not.toContain(text);
+      const audits = await sensitiveAudits(report.id);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ actorId: w.admin.id, targetType: "REPORT", result: "SUCCESS" });
+      expect(audits[0]!.detail).toEqual({ via: "SENSITIVE_VIEW", reason: REASON, items: ["summaryLine", "overallStatus", "visitLogs", "anomalies", "recommendations"] });
+      expect(JSON.stringify(audits[0]!.detail)).not.toContain("건강 양호");
+    });
+
+    it("사건 보고서는 사건 보고서의 구성만 펼친다", async () => {
+      const w = await setup();
+      const report = await makeIncidentReport(w.recipient.id, { outcome: true });
+      const res = await sensitiveView(report.id, w.admin, { reason: REASON });
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ type: "INCIDENT", sections: { summary: { text: "가상 요약", source: "AI" } } });
+      expect((await sensitiveAudits(report.id))[0]!.detail).toMatchObject({ items: ["summary", "accident", "evidence", "judgement", "result"] });
+    });
+
+    it("다른 기관 관리자는 404이고, 없는 보고서도 404이며 둘 다 감사 로그가 없다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const [otherAgency] = await db.insert(agencies).values({ sido: "서울특별시", sigungu: "중구", name: "다른 기관2", reportEmail: "other2@example.test", phone: "02-111-2222" }).returning();
+      const outsider = await makeUser("ADMIN");
+      await db.update(users).set({ agencyId: otherAgency!.id }).where(eq(users.id, outsider.id));
+      expect((await sensitiveView(report.id, outsider, { reason: REASON })).status).toBe(404);
+      expect((await sensitiveView(randomUUID(), w.admin, { reason: REASON })).status).toBe(404);
+      expect(await sensitiveAudits(report.id)).toHaveLength(0);
+    });
+
+    it("감사 로그 저장을 막으면 펼치기가 실패하고 가리지 않은 값이 돌아오지 않는다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      await withBlockedSensitiveAudit(async () => {
+        const res = await sensitiveView(report.id, w.admin, { reason: REASON });
+        expect(res.status).toBe(500);
+        expect(res.body.data).toBeUndefined();
+        for (const text of ["건강 양호", "summaryLine", "GOOD"]) expect(res.raw).not.toContain(text);
+      });
+      expect(await sensitiveAudits(report.id)).toHaveLength(0);
+      // 막은 것을 풀면 다시 펼칠 수 있다.
+      expect((await sensitiveView(report.id, w.admin, { reason: REASON })).status).toBe(200);
+    });
+
+    it("사유에 전화번호 모양이 있으면 400이고 값도 감사 로그도 없다", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const res = await sensitiveView(report.id, w.admin, { reason: "보호자 010-1234-5678 요청" });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({ code: "VALIDATION_FAILED", details: { fields: [{ field: "reason", reason: "PERSONAL_INFO" }] } });
+      expect(res.raw).not.toContain("010-1234-5678");
+      expect(res.raw).not.toContain("건강 양호");
+      expect(await sensitiveAudits(report.id)).toHaveLength(0);
+    });
+
+    it("서버 로그에 사유와 펼친 내용이 없다(성공·감사 로그 실패 모두)", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      const lines: string[] = [];
+      const captured = await makeApp({ logger: createLogger({ service: "test", level: "debug", write: (line) => void lines.push(line) }) });
+      try {
+        expect((await sensitiveView(report.id, w.admin, { reason: REASON }, captured)).status).toBe(200);
+        await withBlockedSensitiveAudit(async () => {
+          expect((await sensitiveView(report.id, w.admin, { reason: REASON }, captured)).status).toBe(500);
+        });
+      } finally {
+        await captured.close();
+      }
+      expect(lines.length).toBeGreaterThan(0);
+      const all = lines.join("\n");
+      for (const text of [REASON, "건강 양호", "summaryLine"]) expect(all).not.toContain(text);
     });
   });
 

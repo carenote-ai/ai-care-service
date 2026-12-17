@@ -1,4 +1,4 @@
-import type { DailyReportContent, IncidentReportContent, ReportType } from "@ai-care/contracts";
+import { REPORT_SENSITIVE_SECTIONS, type DailyReportContent, type IncidentReportContent, type ReportType } from "@ai-care/contracts";
 
 // 관리자 토큰에 주는 본문 (명세 04 F-RPT-04, 부록 B 16번, 이슈 #141). 허용 목록으로 하나씩 옮겨 적습니다.
 // 건강 상세·감지 근거·메모 원문이 섞일 수 있는 문장(LLM·담당자 입력)은 모두 싣지 않습니다. 열람 범위는 보안 확인 전입니다.
@@ -30,4 +30,18 @@ export function adminContentOf(type: ReportType, content: unknown): Record<strin
   } catch {
     return {};
   }
+}
+
+/**
+ * 펼치기(#154)로 주는 본문 구성. `REPORT_SENSITIVE_SECTIONS` 허용 목록의 구성만 옮깁니다. 본문이 없으면(생성 중) `null`입니다.
+ * 구성이 본문에 없으면 그 구성은 싣지 않습니다.
+ */
+export function sensitiveSectionsOf(type: ReportType, content: unknown): Record<string, unknown> | null {
+  if (content === null || content === undefined || typeof content !== "object") return null;
+  const source = content as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const name of REPORT_SENSITIVE_SECTIONS[type]) {
+    if (name in source) out[name] = source[name];
+  }
+  return out;
 }
