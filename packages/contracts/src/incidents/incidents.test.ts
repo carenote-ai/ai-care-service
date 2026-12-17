@@ -22,6 +22,7 @@ import {
   IncidentNotClosedDetails,
   IncidentOutcomeRequest,
   IncidentOutcomeResponse,
+  IncidentReopeningResponse,
   OutcomeClassifiableStatus,
 } from "./index.js";
 
@@ -177,6 +178,28 @@ describe("IncidentDetail", () => {
 
   it("도움 요청 사건은 점수가 null이다", () => {
     expect(IncidentDetail.safeParse({ ...detail, type: "HELP_REQUEST", detection: { score: null, verification: null, features: {} } }).success).toBe(true);
+  });
+
+  it("오탐 취소(#179): reopenUntil과 reopenedFromId는 시각·사건 ID이거나 null이고, 옛 서버처럼 키가 없어도 받는다", () => {
+    const original = randomUUID();
+    const reopened = { ...detail, reopenedFromId: original, myPermissions: { ...detail.myPermissions, reopenUntil: at } };
+    expect(IncidentDetail.parse(reopened).reopenedFromId).toBe(original);
+    expect(IncidentDetail.safeParse({ ...detail, reopenedFromId: null, myPermissions: { ...detail.myPermissions, reopenUntil: null } }).success).toBe(true);
+    expect(IncidentDetail.safeParse({ ...detail, reopenedFromId: "i-1" }).success).toBe(false);
+    expect(IncidentDetail.safeParse({ ...detail, myPermissions: { ...detail.myPermissions, reopenUntil: "10분 뒤" } }).success).toBe(false);
+  });
+});
+
+describe("IncidentReopeningResponse (#179)", () => {
+  it("새 사건 ID와 원래 사건 ID가 모두 있어야 한다", () => {
+    expect(IncidentReopeningResponse.safeParse({ incidentId: randomUUID(), reopenedFromId: randomUUID() }).success).toBe(true);
+    expect(IncidentReopeningResponse.safeParse({ incidentId: randomUUID() }).success).toBe(false);
+    expect(IncidentReopeningResponse.safeParse({ reopenedFromId: randomUUID() }).success).toBe(false);
+    expect(IncidentReopeningResponse.safeParse({ incidentId: "new", reopenedFromId: randomUUID() }).success).toBe(false);
+  });
+
+  it("다시 열 수 없으면 409 INCIDENT_REOPEN_NOT_ALLOWED다", () => {
+    expect(ERRORS.INCIDENT_REOPEN_NOT_ALLOWED.httpStatus).toBe(409);
   });
 });
 

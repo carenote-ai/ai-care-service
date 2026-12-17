@@ -1,7 +1,8 @@
 // 사건 조회 API의 요청·응답 형식 (명세 03 F-INC-02·F-INC-05, 06장 3-4, 이슈 #130).
 // `GET /incidents`(목록), `GET /incidents/{incidentId}`(상세), `GET /incidents/{incidentId}/clips`(직전 10초 좌표),
 // `POST /incidents/{incidentId}/contact-view-extensions`(조치 뒤 열람 연장), `POST /incidents/{incidentId}/actions`(조치 기록, F-INC-03, 이슈 #108),
-// `POST /incidents/{incidentId}/state-confirmations`("상태 확인됨", F-ESC-10, 이슈 #129).
+// `POST /incidents/{incidentId}/state-confirmations`("상태 확인됨", F-ESC-10, 이슈 #129),
+// `POST /incidents/{incidentId}/reopenings`(오탐으로 끝낸 사건 다시 열기, F-INC-09, 이슈 #179).
 // 응답 스키마는 `{ data, meta }`의 `data` 부분입니다(규약 5-3).
 //
 // 필드 이름은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `IncidentDetail`·`IncidentListItem`·`IncidentListQuery`)을 그대로 옮겼습니다.
@@ -25,7 +26,11 @@
 //   목록에 싣지 않고 한 건 조회로 나눴습니다. 경로와 모양은 명세 반영 PR 전까지 `[제안]`입니다.
 // - 타임라인(`GET /incidents/{incidentId}/timeline`)의 한 줄은 `data/monitoring.ts`의 `TimelineEntry`(06장 8-6)를 그대로 씁니다.
 //
-// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 다시 열기 API.
+// - 다시 열기(F-INC-09, #179): 응답(`incidentId`, `reopenedFromId`), 상세의 `myPermissions.reopenUntil`("오탐 취소"를 누를 수 있는 마지막 시각)과
+//   `reopenedFromId`(새 사건에서 원래 사건으로 가는 연결), 원래 사건의 `close.linkedIncidentId`에 새 사건을 싣는 것. 명세 06장은 경로와
+//   "새 사건 ID"만 정했고 응답·상세의 모양을 정하지 않아 `[제안]`입니다. 요청은 본문이 없습니다.
+//
+// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …").
 // 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
@@ -139,6 +144,9 @@ export type IncidentListItem = z.infer<typeof IncidentListItem>;
  * - `view`·`contactViewUntil`: 위 `IncidentListPermissions`와 같습니다.
  * - `canExtendContactView`: 끝나기 10분 전부터 조치한 본인에게만 참입니다.
  * - `call119Until`: 오탐으로 끝난 사건에서 다른 1·2차 담당자가 119 신고를 누를 수 있는 마지막 시각. 아니면 `null`.
+ * - `reopenUntil`: 오탐으로 끝난 사건에서 1·2차 담당자(오탐을 누른 본인 포함)가 "오탐 취소"(F-INC-09)를 누를 수 있는 마지막 시각
+ *   (오탐 조치 시각 + `incident.reopen_window_min`). 이미 다시 열었거나 시간이 지났거나 오탐으로 끝난 사건이 아니면 `null`입니다.
+ *   그 대상자에게 진행 중인 사건이 있는지는 보지 않습니다(누르면 서버가 409로 답함). 옛 서버의 응답도 읽도록 선택으로 두고, 키가 없으면 `null`처럼 다룹니다.
  */
 export const IncidentMyPermissions = z.looseObject({
   canAct: z.boolean(),
@@ -147,6 +155,7 @@ export const IncidentMyPermissions = z.looseObject({
   contactViewUntil: DateTime.nullable(),
   canExtendContactView: z.boolean(),
   call119Until: DateTime.nullable(),
+  reopenUntil: DateTime.nullable().optional(),
 });
 export type IncidentMyPermissions = z.infer<typeof IncidentMyPermissions>;
 
@@ -194,7 +203,10 @@ export const IncidentClose = z.looseObject({
   closeMethod: CloseMethod.nullable(),
   closedAt: DateTime,
   closedBy: Uuid.nullable(),
-  /** 새 사건으로 이어지며 끝났으면 그 사건 ID(`incidents.next_incident_id`) */
+  /**
+   * 이어진 새 사건 ID. 회복 확인 대기 중 새 사건으로 이어지며 끝났으면 `incidents.next_incident_id`,
+   * 오탐 취소(F-INC-09)로 다시 열었으면 그 새 사건(`reopened_from_id`가 이 사건인 사건)입니다. 없으면 `null`.
+   */
   linkedIncidentId: Uuid.nullable(),
 });
 export type IncidentClose = z.infer<typeof IncidentClose>;
@@ -260,6 +272,11 @@ export const IncidentDetail = z.looseObject({
    */
   myNotification: z.looseObject({ id: Uuid, step: Step }).nullable(),
   myPermissions: IncidentMyPermissions,
+  /**
+   * 오탐 취소(F-INC-09)로 만든 사건이면 원래 사건 ID(`incidents.reopened_from_id`), 아니면 `null`입니다.
+   * 옛 서버의 응답도 읽도록 선택으로 두고, 키가 없으면 `null`처럼 다룹니다.
+   */
+  reopenedFromId: Uuid.nullable().optional(),
   /** 관리자 모의 낙상(F-ADM-05)의 각본과 누른 관리자. 관리자에게 주는 상세에만 키가 있고(모의 사건이 아니면 `null`), 담당자·보호자 응답에는 키가 없습니다(06장 3-11). */
   mockFall: IncidentMockFall.nullable().optional(),
 });
@@ -323,6 +340,21 @@ export const StateConfirmationResponse = z.looseObject({
   status: IncidentStatus,
 });
 export type StateConfirmationResponse = z.infer<typeof StateConfirmationResponse>;
+
+// ── 오탐으로 끝낸 사건 다시 열기 `POST /incidents/{incidentId}/reopenings` (F-INC-09, 이슈 #179) ──
+
+/**
+ * 요청은 본문이 없습니다. 1·2차 담당자가 오탐으로 끝난 지 `incident.reopen_window_min` 안에 부르면, 끝난 사건은 `DISMISSED` 그대로 두고
+ * 같은 감지 정보로 새 사건을 만들어 체인을 1차부터 다시 시작합니다(F-INC-09 2번). 만들기라 201입니다.
+ * 시간이 지났거나, 오탐으로 끝난 사건이 아니거나, 이미 다시 열었거나, 그 대상자에게 진행 중인 사건이 있으면 409 `INCIDENT_REOPEN_NOT_ALLOWED`이고,
+ * 이 대상자의 1·2차가 아니면 403 `INCIDENT_ACTION_NOT_ALLOWED`입니다.
+ * 응답은 새 사건 ID(`incidentId`)와 원래 사건 ID(`reopenedFromId`)입니다(06장 "새 사건 ID". 모양은 `[제안]`).
+ */
+export const IncidentReopeningResponse = z.looseObject({
+  incidentId: Uuid,
+  reopenedFromId: Uuid,
+});
+export type IncidentReopeningResponse = z.infer<typeof IncidentReopeningResponse>;
 
 // ── 조치 기록 `POST /incidents/{incidentId}/actions` (F-INC-03, 06장 3-2) ──
 
