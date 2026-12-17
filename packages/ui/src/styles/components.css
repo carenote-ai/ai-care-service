@@ -1336,3 +1336,100 @@ body {
 a.cn-circle {
   text-decoration: none;
 }
+
+/* ---------- 대상자 상태 카드와 카드 그리드 ---------- (SW-010. 왼쪽 색 띠와 글자 배지로 상태를 보입니다. 명세 01장 10, F-MON-01)
+ * 한 화면에 20장 이상 보이도록(1280px) 카드를 작게 둡니다. 카드 최소 폭 16rem(넓은 틀에서 한 줄 5장)은 KRDS 토큰에 없는 값입니다(--cn-frame-width와 같은 사정).
+ */
+.cn-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--krds-gap-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 768px) {
+  .cn-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+}
+.cn-card-grid > li {
+  display: flex;
+  min-width: 0;
+}
+.cn-status-card {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--krds-gap-1);
+  min-width: 0;
+  padding: var(--krds-padding-3) var(--krds-padding-4);
+  background: var(--cn-surface);
+  border: var(--cn-line) solid var(--cn-card-border);
+  border-left: var(--krds-number-2) solid var(--cn-info-fg);
+  border-radius: var(--cn-card-radius);
+  box-shadow: var(--cn-elev);
+}
+.cn-status-card.caution {
+  border-left-color: var(--cn-warning-fg);
+}
+.cn-status-card.danger {
+  background: var(--cn-danger-surface);
+  border-left-color: var(--cn-danger);
+}
+.cn-status-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--krds-gap-2);
+}
+.cn-status-card-name {
+  overflow: hidden;
+  color: var(--cn-fg-strong);
+  font-weight: var(--krds-font-weight-bold);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 카드 전체를 이름 링크의 누르는 자리로 씁니다 */
+.cn-status-card-name::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.cn-status-card-name:focus-visible {
+  outline: none;
+}
+.cn-status-card:has(.cn-status-card-name:focus-visible) {
+  outline: var(--krds-number-2) solid var(--cn-primary);
+  outline-offset: var(--krds-number-1);
+}
+.cn-status-card-head .krds-badge,
+.cn-status-card-badges .krds-badge {
+  min-height: 0;
+  padding-top: var(--krds-number-1);
+  padding-bottom: var(--krds-number-1);
+  line-height: 1.4;
+}
+.cn-status-card-badges {
+  display: flex;
+  gap: var(--krds-gap-1);
+  overflow: hidden;
+}
+.cn-status-card-badges .krds-badge {
+  flex: none;
+}
+.cn-status-card-line {
+  margin: 0;
+  overflow: hidden;
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cn-status-card-action {
+  position: relative;
+  z-index: 1;
+  margin-top: var(--krds-gap-1);
+}

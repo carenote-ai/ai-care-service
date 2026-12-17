@@ -55,6 +55,7 @@ export { StatGrid, type StatGridItem, type StatGridProps } from "./components/St
 export { StatTile, type StatTileProps } from "./components/StatTile.js";
 export { Stepper, type StepperProps } from "./components/Stepper.js";
 export { StatusBadge, type StatusBadgeProps, type StatusLevel } from "./components/StatusBadge.js";
+export { CardGrid, StatusCard, type CardGridProps, type StatusCardProps } from "./components/StatusCard.js";
 export { TabBar, type TabBarProps, type TabItem } from "./components/TabBar.js";
 export { Tabs, type TabsItem, type TabsProps } from "./components/Tabs.js";
 export { TextArea, type TextAreaProps } from "./components/TextArea.js";

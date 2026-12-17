@@ -18,7 +18,7 @@ import { RecordableActionType,
   type IncidentStatus,
   type IncidentType,
 } from "@ai-care/contracts";
-import type { GuardianIncidentDetail } from "@ai-care/contracts";
+import type { DashboardBadge, DashboardItem, DashboardSummary, GuardianIncidentDetail } from "@ai-care/contracts";
 import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
@@ -426,6 +426,54 @@ export function createMockServer(options: MockServerOptions): MockServer {
     json(ERRORS[code].httpStatus, { error: { code, message: ERRORS[code].message, details, traceId: traceId() } });
 
   const reports = createReportMock({ authenticate, json, traceId, fail, now });
+
+  /**
+   * 대시보드(`GET /recipients?view=dashboard`, 명세 06장 8-4): 고정 대상자 목록에 끝나지 않은 mock 사건을 얹습니다(서버 #161과 같은 규칙).
+   * 낙상·도움 요청은 위험, 누움 확인 요청은 주의입니다. 목록에 없는 대상자의 사건은 그 사건의 대상자 줄을 더합니다.
+   * 상단 요약의 검토 대기 보고서 수는 홈 요약과 같은 값을 씁니다.
+   */
+  function dashboardView(): { items: DashboardItem[]; summary: DashboardSummary } {
+    const items = new Map(mockDashboard(now()).map((item) => [item.id, { ...item, badges: [...item.badges] }]));
+    const open = [...incidentMap.values()].filter((incident) => OPEN_STATUSES.has(incident.status));
+    // 최근에 감지한 것부터 보고, 낙상·도움 요청이 누움 확인 요청보다 진행 중 사건으로 앞섭니다.
+    open.sort((a, b) => Number(a.type === "LYING_LONG") - Number(b.type === "LYING_LONG") || Date.parse(b.detectedAt) - Date.parse(a.detectedAt));
+    for (const incident of open) {
+      const item: DashboardItem = items.get(incident.recipientId) ?? {
+        id: incident.recipientId,
+        name: incident.recipientName,
+        level: "NORMAL",
+        badges: [],
+        lastMotionAt: null,
+        hasVisitLogToday: false,
+        devices: { total: 1, offline: 0, tooDark: 0 },
+        activeIncident: null,
+      };
+      const isLying = incident.type === "LYING_LONG";
+      const badge: DashboardBadge = isLying
+        ? "LYING_CHECK"
+        : incident.status === "RECOVERY_PENDING"
+          ? "RECOVERY_PENDING"
+          : incident.status === "ESCALATED_119"
+            ? "ESCALATED_119"
+            : incident.timer === "UNOBSERVED"
+              ? "INCIDENT_UNOBSERVED"
+              : "INCIDENT_ACTIVE";
+      if (!item.badges.includes(badge)) item.badges.unshift(badge);
+      item.level = isLying ? (item.level === "DANGER" ? "DANGER" : "CAUTION") : "DANGER";
+      item.activeIncident ??= { id: incident.id, type: incident.type, status: incident.status, nextPhase: incident.timer };
+      items.set(item.id, item);
+    }
+    const list = [...items.values()];
+    return {
+      items: list,
+      summary: {
+        activeIncidents: open.filter((incident) => incident.type !== "LYING_LONG").length,
+        lyingChecks: open.filter((incident) => incident.type === "LYING_LONG").length,
+        pendingReports: MOCK_HOME_SUMMARY.pendingReports,
+        offlineDevices: list.reduce((sum, item) => sum + item.devices.offline, 0),
+      },
+    };
+  }
 
   function issueAccessToken(accountIndex: number) {
     const expiresAt = now().getTime() + options.accessTokenTtlSec * 1000;
@@ -1210,7 +1258,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         return ok(guardianRecipients());
       }
       if (url.searchParams.get("view") !== "dashboard") return fail("AUTH_ROLE_FORBIDDEN");
-      return ok(mockDashboard(now()));
+      const view = dashboardView();
+      return json(200, { data: view.items, meta: { nextCursor: null, summary: view.summary, traceId: traceId() } });
     },
   };
 
