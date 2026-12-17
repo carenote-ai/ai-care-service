@@ -1,4 +1,5 @@
 # PR 시험(#637): PR마다 `pnpm verify`와 같은 단계(lint·typecheck·test·build)를 돌려, 시험이 깨진 채 병합되지 않게 합니다.
+#   바뀐 범위에 닿는 패키지만 돌립니다(#737, 아래 "돌릴 범위 정하기").
 # - DB 시험이 쓰는 PostgreSQL(pgvector)과 SQS 대체(ElasticMQ)는 infra/local/compose.yaml의 것을 그대로 띄웁니다.
 #   job의 services(서비스 컨테이너)는 checkout 전에 떠서 init-db.sql(vector 확장, ml_job·grafana_ro 역할)과
 #   elasticmq.conf(큐 목록)를 붙일 수 없기 때문입니다. 로컬 `pnpm local:up`과 같은 이미지·같은 설정입니다.
@@ -9,6 +10,10 @@ name: test
 
 on:
   pull_request:
+    # 시험이 읽지 않는 작업 규칙 문서만 바꾼 PR은 돌지 않습니다. docs/·eval/는 contracts·shared 시험이 읽으므로 빼지 않습니다.
+    paths-ignore:
+      - .claude/**
+      - CLAUDE.md
   workflow_dispatch:
 
 permissions:
@@ -31,11 +36,15 @@ jobs:
       TEST_DB_URL: postgres://ai_care:local-only-postgres-password@localhost:5432/ai_care
       # elasticmq.db.test.ts가 패키지 폴더에서 읽으므로 절대 경로로 줍니다.
       TEST_SQS_ENV_FILE: ${{ github.workspace }}/infra/local/.env.example
+      # turbo --affected가 견줄 기준입니다. PR이 아닐 때(수동 실행)는 --affected를 쓰지 않습니다.
+      TURBO_SCM_BASE: origin/${{ github.base_ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # 이 job은 push하지 않습니다. 토큰을 .git/config에 남기지 않습니다.
           persist-credentials: false
+          # 바뀐 파일과 turbo --affected가 기준 브랜치와 견줄 수 있게 이력을 모두 받습니다.
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -44,18 +53,47 @@ jobs:
       - name: DB·큐 대체 띄우기 (PostgreSQL·ElasticMQ)
         run: node tools/local-compose.mjs up -d --wait postgres elasticmq
       - run: pnpm install --frozen-lockfile
+      # 바뀐 범위로 돌릴 패키지를 정합니다(#737). 확실하지 않으면 모두 돌립니다.
+      # - apps/·backend/·packages/·tools/의 패키지 폴더만 바뀜: turbo --affected(바뀐 패키지와 그것을 쓰는 패키지)
+      # - docs/·eval/·*.md만 바뀜: 명세·규약을 읽는 contracts·shared 시험만
+      # - 그 밖(루트 설정, lockfile, config/, infra/, tools/, 워크플로 등)이 하나라도 있거나 수동 실행: 모두
+      - name: 돌릴 범위 정하기
+        id: scope
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          filter=""
+          if [ -n "$BASE_REF" ]; then
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
+            echo "$changed"
+            if [ -n "$changed" ] && ! grep -qvE '^(apps|backend|packages|tools)/[^/]+/' <<<"$changed"; then
+              filter="--affected"
+            elif [ -n "$changed" ] && ! grep -qvE '^(docs|eval)/|\.md$' <<<"$changed"; then
+              filter="--filter=@ai-care/contracts --filter=@ai-care/shared"
+            fi
+          fi
+          echo "filter=$filter" >> "$GITHUB_OUTPUT"
+          echo "돌릴 범위: ${filter:-모두}"
       # `pnpm verify`(lint → typecheck → test → build)와 같은 순서·같은 명령입니다. test 단계만 turbo 동시 실행 수를 2로 줄입니다.
       # 러너는 CPU가 적은데(2~4개) turbo 기본값(10)으로 모든 패키지 시험을 함께 돌리면, 자식 프로세스 기동·CSS 컴파일 같은
       # CPU를 쓰는 시험이 vitest 기본 5초를 넘깁니다(run 49448809839: @ai-care/ui theme-chain 5초 초과, e2e 파일 60~109초).
       # turbo는 동시 실행 수를 환경변수로 받지 않아 verify 스크립트 대신 단계를 나눠 부릅니다.
       - name: lint
-        run: pnpm lint
+        run: pnpm turbo run lint $FILTER
+        env:
+          FILTER: ${{ steps.scope.outputs.filter }}
       - name: typecheck
-        run: pnpm typecheck
+        run: pnpm turbo run typecheck $FILTER
+        env:
+          FILTER: ${{ steps.scope.outputs.filter }}
       - name: test
-        run: pnpm turbo run test --concurrency=2
+        run: pnpm turbo run test --concurrency=2 $FILTER
+        env:
+          FILTER: ${{ steps.scope.outputs.filter }}
       - name: build
-        run: pnpm build
+        run: pnpm turbo run build $FILTER
+        env:
+          FILTER: ${{ steps.scope.outputs.filter }}
       - name: 실패하면 DB·큐 로그 보기
         if: failure()
         run: node tools/local-compose.mjs logs --tail 200 postgres elasticmq
