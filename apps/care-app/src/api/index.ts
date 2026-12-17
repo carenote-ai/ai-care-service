@@ -3,6 +3,8 @@ import type {
   AgencyOption,
   ContactViewExtensionResponse,
   NotificationContentResponse,
+  OfflineViewLogRequest,
+  OfflineViewLogResponse,
   DashboardItem,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
@@ -46,6 +48,7 @@ import * as chat from "./chat.js";
 import type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
 import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
+import * as offlineViewLogs from "./offlineViewLogs.js";
 import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
@@ -219,6 +222,8 @@ export interface CareApi {
   approveReport(reportId: string): Promise<ReportApprovalResponse>;
   /** 푸시(FCM) 토큰 등록(`POST /push-tokens`). 같은 토큰은 서버가 덮어씁니다. */
   registerPushToken(body: PushTokenRegisterRequest): Promise<PushTokenRegisterResponse>;
+  /** 서버 없이 본 기록 올리기(`POST /offline-view-logs`, F-OPS-07) */
+  recordOfflineViewLog(body: OfflineViewLogRequest): Promise<OfflineViewLogResponse>;
   /** 알림 권한·"긴급" 채널 상태 보고(`PATCH /push-tokens/{pushTokenId}`). */
   updatePushToken(pushTokenId: string, body: PushTokenUpdateRequest): Promise<void>;
 }
@@ -287,6 +292,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     rejectReport: (reportId, reason) => reports.rejectReport(authed, reportId, reason),
     regenerateReport: (reportId) => reports.regenerateReport(authed, reportId),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
+    recordOfflineViewLog: (body) => offlineViewLogs.recordOfflineViewLog(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
   };
 }

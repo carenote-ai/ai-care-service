@@ -11,12 +11,13 @@ const state = vi.hoisted(() => ({
   status: "authenticated" as string,
   role: "CARE_WORKER" as string,
   listOfflineCache: undefined as unknown as ReturnType<typeof vi.fn>,
+  recordOfflineViewLog: undefined as unknown as ReturnType<typeof vi.fn>,
   listener: null as null | ((data: FcmNotificationData) => void),
 }));
 
 vi.mock("../session/SessionProvider.js", () => ({
   useServices: () => ({
-    api: { listOfflineCache: state.listOfflineCache },
+    api: { listOfflineCache: state.listOfflineCache, recordOfflineViewLog: state.recordOfflineViewLog },
     push: {
       subscribe: (listener: (data: FcmNotificationData) => void) => {
         state.listener = listener;
@@ -38,6 +39,7 @@ beforeEach(() => {
   state.status = "authenticated";
   state.role = "CARE_WORKER";
   state.listOfflineCache = vi.fn().mockResolvedValue([kim]);
+  state.recordOfflineViewLog = vi.fn().mockResolvedValue({ eventId: "e", isDuplicate: false });
   state.listener = null;
 });
 
@@ -111,5 +113,27 @@ describe("OfflineListSync 경합", () => {
     finish([kim]);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await store.load()).toBeNull();
+  });
+});
+
+describe("OfflineListSync 서버 없이 본 기록", () => {
+  const body = { eventId: "00000000-0000-4000-8000-000000000001", incidentId: "55555555-5555-4555-8555-555555555555", recipientId: kim.id, viewedAt: "2026-12-17T03:00:00.000Z" };
+
+  it("담당자가 로그인하면 남은 기록을 올린다", async () => {
+    const { store } = setup();
+    const flush = vi.fn(async (send: (b: typeof body) => Promise<unknown>) => void (await send(body)));
+    render(<OfflineListSync store={store} logs={{ add: vi.fn(), count: vi.fn(), flush } as never} />);
+    await waitFor(() => expect(state.recordOfflineViewLog).toHaveBeenCalledWith(body));
+  });
+
+  it("담당자가 아니거나 로그아웃 상태면 올리지 않는다", async () => {
+    const { store } = setup();
+    const flush = vi.fn();
+    state.role = "GUARDIAN";
+    const view = render(<OfflineListSync store={store} logs={{ add: vi.fn(), count: vi.fn(), flush } as never} />);
+    state.status = "anonymous";
+    view.rerender(<OfflineListSync store={store} logs={{ add: vi.fn(), count: vi.fn(), flush } as never} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(flush).not.toHaveBeenCalled();
   });
 });
