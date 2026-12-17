@@ -18,7 +18,7 @@ import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { syncMlViewSettings } from "@ai-care/shared/db";
-import { createEmbedderFromEnv, createVisitLogChangedHook } from "@ai-care/shared/reports";
+import { combineVisitLogChangedHooks, createEmbedderFromEnv, createVisitFlagHook, createVisitLogChangedHook } from "@ai-care/shared/reports";
 import { createIoRedis, createMemoryRedisHub, liveKitConfigFromEnv } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
@@ -308,7 +308,16 @@ const app = await buildApp({
       ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }
       : undefined,
   visitLogs: env.AUTH_JWT_SECRET
-    ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET, onChanged: createVisitLogChangedHook({ db: database.db, outbox: queue.outbox }) }
+    ? {
+        db: database.db,
+        logger,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        // 보고서 "입력이 바뀜"·`VISIT_LOG_CHANGED`(#116)와 입력 기반 규칙 알림 `VISIT_FLAG`(#187).
+        onChanged: combineVisitLogChangedHooks(
+          createVisitLogChangedHook({ db: database.db, outbox: queue.outbox }),
+          createVisitFlagHook({ db: database.db, outbox: queue.outbox }),
+        ),
+      }
     : undefined,
   chat: env.AUTH_JWT_SECRET
     ? {

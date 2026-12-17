@@ -121,6 +121,18 @@ describe("createNativePushSource.onNotificationTap (문서 추출 알림, 이슈
       { notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: null },
     ]);
   });
+
+  it("규칙 알림(VISIT_FLAG)은 `visitLogId`를 넘기고, 없거나 UUID가 아니면 버린다 (이슈 187)", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    const tap = (extra: object) => f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, type: "VISIT_FLAG", channel: "GENERAL", ...extra } } });
+    tap({ visitLogId: VISIT_LOG });
+    tap({});
+    tap({ visitLogId: "x" });
+    expect(taps).toEqual([{ notificationId: NOTIF, type: "VISIT_FLAG", visitLogId: VISIT_LOG }]);
+  });
 });
 
 describe("readLaunchTap (내장 화면을 켤 때 주소 쿼리의 알림 누름)", () => {

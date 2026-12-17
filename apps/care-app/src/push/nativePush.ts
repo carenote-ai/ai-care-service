@@ -24,6 +24,11 @@ function readTap(data: unknown): NotificationTap | null {
     if (!visitLogId.success && value.visitLogId !== undefined) return null;
     return { notificationId: notificationId.data, type: "DOCUMENT_EXTRACTED", visitLogId: visitLogId.success ? visitLogId.data : null };
   }
+  if (value?.type === "VISIT_FLAG") {
+    // 규칙 알림은 늘 기록을 가리킵니다(#187). 기록 번호가 없거나 틀리면 버립니다.
+    const visitLogId = Uuid.safeParse(value.visitLogId);
+    return visitLogId.success ? { notificationId: notificationId.data, type: "VISIT_FLAG", visitLogId: visitLogId.data } : null;
+  }
   const incidentId = Uuid.safeParse(value?.incidentId);
   if (!incidentId.success) return null;
   // 형식이 맞지 않는 대상자 번호는 버리고 사건 화면으로는 보냅니다.
