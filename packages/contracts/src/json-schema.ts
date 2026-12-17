@@ -7,7 +7,7 @@ import { DeviceEvent, SkeletonClip } from "./messages/index.js";
 import { FcmDeviceCommandData, FcmNotificationData } from "./messages/fcm.js";
 import { QueueMessage } from "./messages/sqs.js";
 import { WsMessage } from "./messages/websocket.js";
-import { ChatAnswer, ChatLlmOutput } from "./data/chat.js";
+import { ChatAnswer, ChatLlmOutput, ChatQuestionRequest } from "./data/chat.js";
 import { Mock119Message } from "./data/mock-119.js";
 import { DashboardItem, HomeSummary, TimelineEntry } from "./data/monitoring.js";
 import { DailyReportContent, DailyReportLlmOutput, GuardianLlmOutput, IncidentReportContent } from "./data/report.js";
@@ -143,6 +143,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-119-message": Mock119Message,
   "chat-llm-output": ChatLlmOutput,
   "chat-answer": ChatAnswer,
+  "chat-question-request": ChatQuestionRequest,
   "visit-log": VisitLogFields,
   "document-upload-response": DocumentUploadResponse,
   "document-detail-response": DocumentDetailResponse,

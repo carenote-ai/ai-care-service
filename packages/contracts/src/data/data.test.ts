@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ChatAnswer } from "./chat.js";
+import { ChatAnswer, ChatQuestionRequest } from "./chat.js";
 import { Mock119Message } from "./mock-119.js";
 import { DashboardItem, TimelineEntry } from "./monitoring.js";
 import { AnomalyCode, DailyReportContent, DailyReportLlmOutput, IncidentReportContent } from "./report.js";
@@ -106,5 +106,13 @@ describe("보고서 챗봇 응답 (8-8)", () => {
       statisticsLink: false,
     };
     expect(ChatAnswer.safeParse(answer).success).toBe(true);
+  });
+  it("질문 요청은 500자까지, 범위는 recipientId와 reportId 중 하나만 받는다", () => {
+    expect(ChatQuestionRequest.safeParse({ question: "어제 식사는?" }).success).toBe(true);
+    expect(ChatQuestionRequest.safeParse({ question: "가".repeat(500), recipientId: id() }).success).toBe(true);
+    expect(ChatQuestionRequest.safeParse({ question: "가".repeat(501) }).success).toBe(false);
+    expect(ChatQuestionRequest.safeParse({ question: "   " }).success).toBe(false);
+    expect(ChatQuestionRequest.safeParse({ question: "질문", recipientId: id(), reportId: id() }).success).toBe(false);
+    expect(ChatQuestionRequest.safeParse({ question: "질문", history: [] }).success).toBe(false);
   });
 });
