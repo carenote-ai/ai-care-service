@@ -1,11 +1,14 @@
 import type { GuardianIncidentDetail, IncidentType, RecordableActionType } from "@ai-care/contracts";
-import { Alert, Badge, Card, ForbiddenNotice, ListState, MediaSlot, StepList, formatKstTime, type StepListItem } from "@ai-care/ui";
+import { Alert, Badge, Button, Card, ForbiddenNotice, ListState, StepList, formatKstTime, type StepListItem } from "@ai-care/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { incidentQueryKey, useReadReport } from "../../features/incident/queries.js";
+import { useNowMs } from "../../features/incident/useNowMs.js";
+import { LiveTimePanel } from "../../features/live/LiveTimePanel.js";
+import { useGuardianLive } from "../../features/live/queries.js";
 import { ROUTES } from "../../routes.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
@@ -68,7 +71,8 @@ function useGuardianIncident(incidentId: string) {
 
 /**
  * GD-020 보호자 사건 공유(명세 05장, F-ESC-01). 상황 문구, 119 안내, 담당자 대응 현황, 종료 안내를 보입니다.
- * 조치 버튼, 의심 점수, 감지 근거, 주소, 직전 10초 재생은 두지 않고, 실시간 보기(`P1`)는 자리만 둡니다.
+ * 조치 버튼, 의심 점수, 감지 근거, 주소, 직전 10초 재생은 두지 않습니다. 실시간 보기(`P1`)는 남은 열람 시간만 있고(연장 버튼 없음, #183),
+ * 스켈레톤·영상 보기는 #184·#185가 더합니다.
  */
 export function GuardianIncident() {
   const navigate = useNavigate();
@@ -77,6 +81,8 @@ export function GuardianIncident() {
   const query = useGuardianIncident(incidentId);
   const data = query.data;
   useReadReport(notificationIdFrom(location.state), data !== undefined);
+  const nowMs = useNowMs(data !== undefined && !data.isClosed);
+  const live = useGuardianLive(incidentId, data?.isClosed === true, nowMs);
   const onHome = () => navigate(ROUTES.guardianHome);
   const type = data?.type ?? "FALL";
 
@@ -115,12 +121,15 @@ export function GuardianIncident() {
           <Card title="담당자 대응 현황" titleAs="h2">
             <StepList label="담당자 대응 현황" items={steps(data)} />
           </Card>
-          {data.isClosed ? null : (
-            <Card title="실시간 보기" titleAs="h2">
-              <MediaSlot label="실시간 보기">
-                <p>실시간 보기는 아직 준비 중입니다.</p>
-              </MediaSlot>
-            </Card>
+          {/* 끝난 사건은 보던 중이었을 때만 닫힌 이유를 보입니다. */}
+          {data.isClosed && live.state === null ? null : (
+            <LiveTimePanel title="실시간 보기" state={live.state} notice={live.notice}>
+              {live.canStart || live.isStarting ? (
+                <Button variant="secondary" size="medium" onClick={live.start} disabled={live.isStarting}>
+                  실시간 보기
+                </Button>
+              ) : null}
+            </LiveTimePanel>
           )}
         </>
       )}

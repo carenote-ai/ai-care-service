@@ -42,6 +42,8 @@ export interface IncidentResponseProps {
   saveFailure?: { text: string; onRetry: () => void } | null;
   /** 서버의 409·403에 따라 화면을 바꾼 까닭 */
   actionNotice?: { tone: "warning" | "danger"; text: string } | null;
+  /** 실시간 영역(남은 열람 시간·연장, #183). 1·2차가 아닌 배정 담당자(조회만)에게는 보이지 않습니다(명세 05장 ST-020 "조회만"). */
+  live?: ReactNode;
   /** 도착 확인(F-INC-11, #136)의 버튼과 그 결과 띠. 위쪽에 둡니다. */
   checkPanel?: ReactNode;
 }
@@ -56,7 +58,7 @@ function useCountdownRatio(dueMs: number | null, nowMs: number): number {
 
 /**
  * ST-020 사건 대응 (명세 05장). 위쪽 정보, 남은 시간, 체인 상태 띠, 대상자 요약, 의심 점수, 보호자 상태, 조치 버튼 자리입니다.
- * 버튼 동작(#132), 실시간 영역(#184·#185), "상태를 볼 수 없음"(#129)은 이 화면에 없습니다.
+ * 실시간 영역은 남은 열람 시간과 연장(#183)만 있고, 스켈레톤·영상 보기(#184·#185)는 아직 없습니다.
  */
 export function IncidentResponse(props: IncidentResponseProps) {
   const { detail, nowMs, onBack, otherIncidentCount, onShowOtherIncidents, isStale } = props;
@@ -195,6 +197,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
         side={props.player}
         secondary={
           <>
+            {panel.viewOnly ? null : props.live}
+
             {detail.guardian.isAlertEnabled ? (
               <Card title="보호자" titleAs="h2">
                 <p>{detail.guardian.readAt ? `보호자 확인함 ${time(detail.guardian.readAt)}` : "보호자 미확인"}</p>

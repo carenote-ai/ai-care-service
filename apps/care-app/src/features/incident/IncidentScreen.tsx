@@ -12,6 +12,8 @@ import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { useEmergencyControls } from "../emergency/EmergencyContext.js";
 import { useChatScope } from "../reportChat/context.js";
+import { LiveTimePanel } from "../live/LiveTimePanel.js";
+import { useStaffLive } from "../live/queries.js";
 import { ClipPlayer } from "./ClipPlayer.js";
 import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
 import { CONFIRM_HEADLINE } from "./actionConfirm.js";
@@ -80,6 +82,7 @@ export function IncidentScreen() {
   const notificationType = notificationTypeFrom(location.state);
   const detail = query.data;
   const nowMs = useNowMs(true);
+  const live = useStaffLive(accountId, incidentId, detail, nowMs);
   const screen = detail ? screenFor(detail, nowMs) : null;
   // 챗봇: 사건 대응(ST-020·021)과 아직 어느 화면인지 모를 때는 숨기고, 사건 기록(ST-031)은 그 대상자로 묻습니다(#689).
   useChatScope(screen === "RECORD" ? { recipientId: detail?.recipient.id } : { hidden: true });
@@ -252,6 +255,7 @@ export function IncidentScreen() {
         onSelectAction={actionFlow.select}
         saveFailure={saveFailure}
         actionNotice={actionFlow.notice}
+        live={live.state ? <LiveTimePanel title="실시간" state={live.state} extend={live.extend} notice={live.notice} /> : null}
         checkPanel={closeCheckPanel ?? dispatchCheckPanel}
       />
       {confirm}

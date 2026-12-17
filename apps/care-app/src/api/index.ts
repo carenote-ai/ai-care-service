@@ -2,6 +2,8 @@ import type { DuplicateResolution } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   NotificationContentResponse,
   OfflineViewLogRequest,
   OfflineViewLogResponse,
@@ -161,6 +163,10 @@ export interface CareApi {
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
+  /** 실시간 열람 토큰(1·2차 담당자·보호자). 남은 열람 시간은 응답의 `expiresAt`으로 잽니다. */
+  issueLiveTokens(incidentId: string): Promise<LiveTokenResponse>;
+  /** 실시간 열람 10분 연장(1·2차 담당자) */
+  extendLive(incidentId: string): Promise<LiveExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
   /** 결과 분류 저장(`ST-031`·`ST-020` 대응 중). 응답은 저장한 뒤의 사건 상세입니다. */
@@ -266,6 +272,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getNotificationContent: (notificationId) => incidents.getNotificationContent(authed, notificationId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
+    issueLiveTokens: (incidentId) => incidents.issueLiveTokens(authed, incidentId),
+    extendLive: (incidentId) => incidents.extendLive(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
