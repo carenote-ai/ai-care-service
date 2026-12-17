@@ -170,6 +170,9 @@
         "warnings"
       ],
       "additionalProperties": {}
+    },
+    "isDemoModeAllowed": {
+      "type": "boolean"
     }
   },
   "required": [
@@ -180,7 +183,8 @@
     "status",
     "registeredAt",
     "revokedAt",
-    "health"
+    "health",
+    "isDemoModeAllowed"
   ],
   "additionalProperties": {}
 }

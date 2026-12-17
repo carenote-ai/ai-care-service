@@ -599,7 +599,7 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
         expect(res.raw).not.toContain("가상시");
         expect(res.raw).not.toContain("tokenId");
       }
-      expect(Object.keys((forStaff.body.data as object[])[0]!).sort()).toEqual(["health", "id", "label", "location", "recipientId", "registeredAt", "revokedAt", "status"]);
+      expect(Object.keys((forStaff.body.data as object[])[0]!).sort()).toEqual(["health", "id", "isDemoModeAllowed", "label", "location", "recipientId", "registeredAt", "revokedAt", "status"]);
       // 담당자용 항목에는 대상자 이름이 없습니다.
       expect(forStaff.raw).not.toContain(recipient.name);
     });

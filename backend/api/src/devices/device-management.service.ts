@@ -94,6 +94,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       registeredAt: row.createdAt.toISOString(),
       revokedAt: row.revokedAt?.toISOString() ?? null,
       health: evaluateDeviceStatus(row, config.device, now),
+      isDemoModeAllowed: row.isDemoModeAllowed,
     };
   }
 

@@ -43,6 +43,7 @@ export function device(n: number, overrides: Partial<AdminDeviceListItem> = {}):
     registeredAt: "2026-12-09T01:30:00Z",
     revokedAt: null,
     health: HEALTH,
+    isDemoModeAllowed: false,
     ...overrides,
   };
 }

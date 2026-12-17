@@ -19,6 +19,7 @@ const DEVICE_COLUMNS = {
   /** 커서용. 마이크로초까지 그대로 담은 DB의 글자입니다(JS 시각은 밀리초라, 그것으로 커서를 만들면 쪽 경계에서 줄을 건너뜁니다). */
   createdAtText: sql<string>`${devices.createdAt}::text`,
   revokedAt: devices.revokedAt,
+  isDemoModeAllowed: devices.isDemoModeAllowed,
   appVersion: devices.appVersion,
   lastHeartbeatAt: devices.lastHeartbeatAt,
   lastBatteryPct: devices.lastBatteryPct,
