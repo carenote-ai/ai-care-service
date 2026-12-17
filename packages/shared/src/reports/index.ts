@@ -17,7 +17,7 @@ export {
 } from "./incident-handling.js";
 export { EMBEDDING_DIM, EmbeddingError, createEmbedderFromEnv, createMockEmbedder, createOpenAiEmbedder, type Embedder } from "./embedding.js";
 export { findHandlingSource } from "./handling-source.js";
-export { cleanupOldModelChunks, createReportIndexHandler, listIndexTargets, reindexReports, type ReportIndexDeps } from "./index-handler.js";
+export { cleanupOldModelChunks, createReportIndexHandler, listIndexTargets, registeredPeople, reindexReports, type ReportIndexDeps } from "./index-handler.js";
 export { chunkLines } from "./index-chunks.js";
 export { runReindexCommand } from "./reindex-command.js";
 export { enqueueReportIndex } from "./enqueue.js";

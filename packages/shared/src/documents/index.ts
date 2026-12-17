@@ -27,9 +27,11 @@ export { PdfRejectedError, inspectPdf, readPdfText, type PdfLimits, type PdfReje
 export {
   aliasesFor,
   buildAliases,
+  buildPseudonymAliases,
   containsAnyName,
   createPersonalInfoMasker,
   maskLabeledNames,
+  pseudonymToken,
   replaceNames,
   restoreNames,
   type KnownPersonalInfo,
