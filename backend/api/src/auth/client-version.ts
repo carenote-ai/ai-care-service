@@ -17,6 +17,8 @@ import type { FastifyRequest } from "fastify";
 export const EMERGENCY_ROUTES: ReadonlySet<string> = new Set([
   "GET /incidents/:incidentId",
   "GET /incidents/:incidentId/clips",
+  "GET /incidents/:incidentId/timeline",
+  "PUT /incidents/:incidentId/outcome",
   "POST /incidents/:incidentId/actions",
   "POST /incidents/:incidentId/contact-view-extensions",
   "POST /incidents/:incidentId/state-confirmations",

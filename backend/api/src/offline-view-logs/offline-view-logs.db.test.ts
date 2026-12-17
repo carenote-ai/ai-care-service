@@ -302,6 +302,9 @@ describe.skipIf(!TEST_DB_URL)("서버 없이 보는 목록·늦은 열람 기록
       const { incident, token } = await setup(true);
       const res = await req(appChecked, "GET", `/incidents/${incident!.id}`, token, { version: "1.9.0" });
       expect(res.body.error?.code).not.toBe("CLIENT_VERSION_UNSUPPORTED");
+      // ST-020이 부르는 타임라인도 긴급 경로다(검토 지적 반영)
+      const timeline = await req(appChecked, "GET", `/incidents/${incident!.id}/timeline`, token, { version: "1.9.0" });
+      expect(timeline.body.error?.code).not.toBe("CLIENT_VERSION_UNSUPPORTED");
       // 긴급 경로가 아닌 요청은 사건 중에도 막는다
       expect((await req(appChecked, "GET", "/recipients", token, { version: "1.9.0" })).status).toBe(403);
     });
