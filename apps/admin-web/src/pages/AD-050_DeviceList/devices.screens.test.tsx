@@ -192,6 +192,7 @@ describe("AD-050 기기 목록", () => {
     fireEvent.click(within(row).getByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 허용" }));
     const dialog = await screen.findByRole("dialog", { name: "데모 모드 허용" });
     expect(within(dialog).getByText(/실제 감지도 테스트로 표시됩니다/)).toBeTruthy();
+    expect(within(dialog).getByText(/먼저 감지 앱 데모 모드에서 "중지"를 누른 뒤 꺼 주세요/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "데모 모드 허용" })).toBeNull());
     expect(sent(server, "PATCH", `/devices/${id}`)).toHaveLength(0);
@@ -213,6 +214,7 @@ describe("AD-050 기기 목록", () => {
 
     fireEvent.click(within(row).getByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 끄기" }));
     expect(await screen.findByText(/데모 모드 허용을 껐습니다/)).toBeTruthy();
+    expect(screen.getByText(/다음 설정 받기 때까지 데모 영상을 이어 넣을 수 있으니/)).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "데모 모드 허용" })).toBeNull();
     expect(sent(server, "PATCH", `/devices/${id}`).map((r) => r.body)).toEqual([{ isDemoModeAllowed: true }, { isDemoModeAllowed: false }]);
     expect(state.devices[0]!.isDemoModeAllowed).toBe(false);

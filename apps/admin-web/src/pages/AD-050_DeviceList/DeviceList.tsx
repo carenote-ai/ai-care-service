@@ -146,7 +146,7 @@ export function DeviceList() {
         tone: "success",
         text: result.isDemoModeAllowed
           ? `${deviceName(device)} 기기의 데모 모드를 허용했습니다. 감지 기기는 다음 설정 받기 뒤부터 데모 모드를 열 수 있습니다.`
-          : `${deviceName(device)} 기기의 데모 모드 허용을 껐습니다. 이제 이 기기의 사건은 테스트로 표시되지 않습니다.`,
+          : `${deviceName(device)} 기기의 데모 모드 허용을 껐습니다. 이제 이 기기의 사건은 테스트로 표시되지 않습니다. 감지 앱은 다음 설정 받기 때까지 데모 영상을 이어 넣을 수 있으니, 감지 앱 데모 모드에서 "중지"를 눌렀는지 확인해 주세요.`,
       });
       setDemoTarget(null);
     } catch (error) {
@@ -315,7 +315,10 @@ export function DeviceList() {
           <div className="flex flex-col gap-2">
             <p className="font-bold text-fg-strong">{deviceName(demoTarget)}</p>
             <p>감지 앱에서 시연용 영상을 넣을 수 있게 됩니다. 켜 둔 동안에는 이 기기의 실제 감지도 테스트로 표시됩니다(알림은 그대로 나갑니다).</p>
-            <p>시연이 끝나면 꺼 주세요.</p>
+            <p>
+              시연이 끝나면 먼저 감지 앱 데모 모드에서 "중지"를 누른 뒤 꺼 주세요. 끈 뒤에도 감지 앱은 다음 설정 받기 때까지 데모 영상을 이어 넣을 수 있고, 그 사이 생긴
+              사건은 실제 사건으로 처리됩니다.
+            </p>
             {demoError ? <Alert tone="danger">{demoError}</Alert> : null}
           </div>
         ) : null}
