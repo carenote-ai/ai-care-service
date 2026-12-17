@@ -7,6 +7,7 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   emergencyAuditPolicyFromConfig,
+  isStatisticsScreenEnabled,
   loadAppliedConfigForStartupWithAlert,
   opsAlertPolicyFromConfig,
   type PushSender,
@@ -16,7 +17,7 @@ import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shar
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
-import { createVisitLogChangedHook } from "@ai-care/shared/reports";
+import { createEmbedderFromEnv, createVisitLogChangedHook } from "@ai-care/shared/reports";
 import { createIoRedis, createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
@@ -25,6 +26,9 @@ import { createDeviceEventService, type DeviceEventsDeps } from "./devices/devic
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
+import { createChatLlmFromEnv } from "./chat/llm.js";
+import { createReportSearchWithContext } from "./chat/search.service.js";
+import { createChatConcurrencyGate, createChatRateLimiter } from "./chat/usage-limit.js";
 import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
 import { createRealtime } from "./realtime/index.js";
 import { createUserTokenVerifier } from "./realtime/user-token.js";
@@ -146,6 +150,17 @@ const mockFallEnabled = isMockFallEnabled(env.MOCK_FALL_ENABLED);
 if (mockFallEnabled) {
   logger.warn("관리자 모의 낙상이 켜져 있습니다. 실제 담당자에게 긴급 알림과 모의 119가 나갈 수 있습니다", { key: "MOCK_FALL_ENABLED" });
 }
+// 보고서 질문(#167). API가 LLM을 직접 부르는 예외는 이 챗봇 모듈뿐입니다(F-RPT-02 1번, 부록 B 124번).
+// 검색에는 색인(#165)과 같은 임베딩·가명 키가 필요합니다. 없으면 경로는 열고 `LLM_UNAVAILABLE`로 답합니다.
+const chatEmbedder = createEmbedderFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
+const chatPseudonymKey = process.env.PSEUDONYM_HMAC_KEY?.trim() ?? "";
+const chatLlm = createChatLlmFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
+if (!chatEmbedder || chatPseudonymKey === "") {
+  logger.warn("임베딩이나 가명 키 설정이 없어 보고서 질문이 답하지 못합니다", { key: chatEmbedder ? "PSEUDONYM_HMAC_KEY" : "EMBEDDING_PROVIDER" });
+}
+if (!chatLlm) {
+  logger.warn("LLM 설정이 없어 보고서 질문이 출처 목록만 돌려줍니다", { key: "LLM_PROVIDER" });
+}
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
@@ -237,6 +252,22 @@ const app = await buildApp({
       : undefined,
   visitLogs: env.AUTH_JWT_SECRET
     ? { db: database.db, logger, jwtSecret: env.AUTH_JWT_SECRET, onChanged: createVisitLogChangedHook({ db: database.db, outbox: queue.outbox }) }
+    : undefined,
+  chat: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        logger,
+        config: config.chat,
+        search:
+          chatEmbedder && chatPseudonymKey !== ""
+            ? createReportSearchWithContext({ db: database.db, embedder: chatEmbedder, pseudonymKey: chatPseudonymKey, config: config.chat })
+            : null,
+        llm: chatLlm,
+        rateLimiter: createChatRateLimiter({ redis, limitPerMin: config.chat.rate_limit_per_min, logger }),
+        gate: createChatConcurrencyGate(config.chat.max_concurrency),
+        isStatisticsScreenEnabled,
+      }
     : undefined,
   realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes } },
   deviceEvents,

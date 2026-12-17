@@ -1,7 +1,7 @@
 import type { Role } from "@ai-care/contracts";
 import { appErrorOf, type DetectionConfig } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
-import { buildPseudonymAliases, createPersonalInfoMasker } from "@ai-care/shared/documents";
+import { buildPseudonymAliases, createPersonalInfoMasker, pseudonymToken } from "@ai-care/shared/documents";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { registeredPeople, type Embedder } from "@ai-care/shared/reports";
 import { and, cosineDistance, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
@@ -10,7 +10,7 @@ import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import { deliveredToGuardian } from "../reports/guardian-reports.service.js";
 
-// 보고서 챗봇의 권한 기반 검색 (명세 08 F-CHAT-02, 01 7 S20, 이슈 #166). API(`POST /chat/questions`)는 #167이 만듭니다.
+// 보고서 챗봇의 권한 기반 검색 (명세 08 F-CHAT-02, 01 7 S20, 이슈 #166). API(`POST /chat/questions`)는 #167(`chat.service.ts`)입니다.
 // 권한 조건은 LLM이 아니라 검색 SQL의 WHERE에 먼저 겁니다. 검색한 뒤에 거르지 않습니다.
 // 챗봇을 쓰는 사람과 범위는 보안 확인 전입니다(부록 B 122번).
 
@@ -24,10 +24,24 @@ export interface ReportSearchScope {
 export interface ReportSearchChunk {
   chunkId: string;
   reportId: string;
+  reportType: "DAILY" | "INCIDENT";
+  /** 보고서 날짜(YYYY-MM-DD) */
+  reportDate: string;
+  /** 원본(`INTERNAL`)인지 보호자용 전달본(`GUARDIAN`)인지. 구성 항목 번호의 뜻이 다릅니다. */
+  audience: "INTERNAL" | "GUARDIAN";
   /** 보고서 구성 항목 번호 */
   section: number;
   /** 가명 처리한 본문 */
   contentPseudo: string;
+}
+
+/** 챗봇 질문 응답(#167)이 쓰는 검색 결과. 가명 처리한 질문과, 답의 가명을 실명으로 되돌릴 사람(볼 수 있는 사람)의 표기를 함께 줍니다. */
+export interface ReportSearchResult {
+  chunks: ReportSearchChunk[];
+  /** 실명과 전화번호·주소 등을 가린 질문. LLM에는 원문 대신 이것을 보냅니다. */
+  maskedQuestion: string;
+  /** 가명 표기(`[대상자:…]`) → 실명. 볼 수 있는 대상자와 그 대상자에 등록된 사람만 담습니다. */
+  visibleNames: ReadonlyMap<string, string>;
 }
 
 export interface ReportSearchDeps {
@@ -122,7 +136,12 @@ function conditionsFor(db: DbExecutor, viewer: Viewer, recipientIds: string[], m
  * 질문 속 실명과 전화번호·주소 등을 가립니다. 실명은 색인과 같은 고정 가명입니다.
  * 볼 수 없는 대상자(같은 기관)의 이름도 가려, 임베딩 모델에 실명이 가지 않게 합니다.
  */
-async function maskQuestion(db: ReportSearchDeps["db"], question: string, allowed: readonly AllowedRecipient[], key: string): Promise<string> {
+async function maskQuestion(
+  db: ReportSearchDeps["db"],
+  question: string,
+  allowed: readonly AllowedRecipient[],
+  key: string,
+): Promise<{ masked: string; visibleNames: Map<string, string> }> {
   const people = (await Promise.all(allowed.map((recipient) => registeredPeople(db, recipient)))).flat();
   const others = await db
     .select({ id: recipients.id, name: recipients.name })
@@ -136,20 +155,31 @@ async function maskQuestion(db: ReportSearchDeps["db"], question: string, allowe
   const maskers = allowed.map((recipient) => createPersonalInfoMasker(aliases, { birthDate: recipient.birthDate, addressRegion: recipient.addressRegion }));
   const masked = maskers.reduce((text, masker) => masker.mask(text), question);
   if (maskers.some((masker) => masker.hasNameLeft(masked))) throw new Error("CHAT_QUESTION_NAME_LEFT");
-  return masked;
+  // 볼 수 있는 대상자와 그 대상자에 등록된 사람(색인이 가명으로 바꾼 사람)만 실명으로 되돌립니다. 같은 기관의 다른 대상자는 넣지 않습니다.
+  const visibleNames = new Map(people.map((person) => [pseudonymToken(person.kind, person.id, key), person.name] as const));
+  return { masked, visibleNames };
 }
 
-export function createReportSearch({ db, embedder, pseudonymKey, config }: ReportSearchDeps) {
+export function createReportSearch(deps: ReportSearchDeps) {
+  const search = createReportSearchWithContext(deps);
   /** 질문과 가까운 조각 `chat.top_k`개를 사용자가 볼 수 있는 범위에서만 찾습니다. */
   return async function searchReportChunks(user: { userId: string }, question: string, scope: ReportSearchScope = {}): Promise<ReportSearchChunk[]> {
+    return (await search(user, question, scope)).chunks;
+  };
+}
+
+/** `createReportSearch`와 같은 검색이고, 가린 질문과 볼 수 있는 사람의 표기를 함께 돌려줍니다(#167). */
+export function createReportSearchWithContext({ db, embedder, pseudonymKey, config }: ReportSearchDeps) {
+  return async function searchWithContext(user: { userId: string }, question: string, scope: ReportSearchScope = {}): Promise<ReportSearchResult> {
     const viewer = await viewerOf(db, user.userId);
     await assertScope(db, viewer, scope);
     const allowed = await allowedRecipients(db, viewer);
-    if (allowed.length === 0) return [];
+    if (allowed.length === 0) return { chunks: [], maskedQuestion: "", visibleNames: new Map() };
 
-    const [vector] = await embedder.embed([await maskQuestion(db, question, allowed, pseudonymKey)]);
+    const { masked, visibleNames } = await maskQuestion(db, question, allowed, pseudonymKey);
+    const [vector] = await embedder.embed([masked]);
 
-    return db.transaction(async (tx) => {
+    const chunks = await db.transaction(async (tx) => {
       const where = and(...conditionsFor(tx, viewer, allowed.map((recipient) => recipient.id), embedder.model, scope));
       const candidates = tx.select({ one: sql`1`.as("one") }).from(reportChunks).where(where).limit(config.ann_min_rows).as("candidates");
       const [counted] = await tx.select({ count: sql<number>`count(*)::int` }).from(candidates);
@@ -157,11 +187,20 @@ export function createReportSearch({ db, embedder, pseudonymKey, config }: Repor
       // 많으면 HNSW 반복 스캔으로 조건에 맞는 조각이 모자라지 않게 합니다(부록 B 145번).
       await tx.execute((counted?.count ?? 0) < config.ann_min_rows ? sql`SET LOCAL enable_indexscan = off` : sql`SET LOCAL hnsw.iterative_scan = strict_order`);
       return tx
-        .select({ chunkId: reportChunks.id, reportId: reportChunks.reportId, section: reportChunks.section, contentPseudo: reportChunks.contentPseudo })
+        .select({
+          chunkId: reportChunks.id,
+          reportId: reportChunks.reportId,
+          reportType: reportChunks.reportType,
+          reportDate: reportChunks.reportDate,
+          audience: reportChunks.audience,
+          section: reportChunks.section,
+          contentPseudo: reportChunks.contentPseudo,
+        })
         .from(reportChunks)
         .where(where)
         .orderBy(cosineDistance(reportChunks.embedding, vector!))
         .limit(config.top_k);
     });
+    return { chunks, maskedQuestion: masked, visibleNames };
   };
 }
