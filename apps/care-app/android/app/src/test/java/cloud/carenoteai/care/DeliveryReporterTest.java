@@ -95,6 +95,60 @@ public class DeliveryReporterTest {
         assertEquals(IncidentActiveCheck.Result.UNKNOWN, new DeliveryReporter(null, () -> 0L).check(NID, IID, "tok"));
     }
 
+    /** 시도마다 `stepMs`씩 흐르는 가짜 시계와 늘 실패하는 전송. */
+    private static final class SlowFailing implements DeliveryReporter.Transport {
+
+        final long[] now;
+        final long stepMs;
+        int calls;
+
+        SlowFailing(long[] now, long stepMs) {
+            this.now = now;
+            this.stepMs = stepMs;
+        }
+
+        @Override
+        public DeliveryReporter.Reply post(String path, String jsonBody) throws IOException {
+            calls++;
+            now[0] += stepMs;
+            throw new IOException("응답 없음");
+        }
+    }
+
+    @Test
+    public void 띄우기_전_한도를_넘으면_더_보내지_않고_띄우고_남은_재시도는_띄운_뒤에_한다() {
+        long[] now = { 0 };
+        SlowFailing t = new SlowFailing(now, 2000);
+        DeliveryReporter r = new DeliveryReporter(t, () -> now[0]);
+        DeliveryReporter.Outcome before = r.reportBeforeShow(NID, "tok");
+        // 0초에 1번, 2초에 2번째(한도 3초 전), 4초에는 한도를 넘어 멈춤
+        assertEquals(IncidentActiveCheck.Result.UNKNOWN, before.result);
+        assertEquals(2, t.calls);
+        assertEquals(false, before.settled);
+        assertTrue(now[0] - 0 <= DeliveryReporter.PRE_SHOW_BUDGET_MS + 2000);
+        r.reportRest(NID, "tok", before);
+        assertEquals(DeliveryReporter.MAX_ATTEMPTS, t.calls);
+    }
+
+    @Test
+    public void 띄우기_전에_답을_받으면_띄운_뒤_다시_보내지_않는다() {
+        FakeTransport t = new FakeTransport().then(new DeliveryReporter.Reply(200, true));
+        DeliveryReporter r = reporter(t);
+        DeliveryReporter.Outcome before = r.reportBeforeShow(NID, "tok");
+        assertEquals(IncidentActiveCheck.Result.ACTIVE, before.result);
+        assertTrue(before.settled);
+        r.reportRest(NID, "tok", before);
+        assertEquals(1, t.paths.size());
+    }
+
+    @Test
+    public void 첫_시도는_한도와_관계없이_한다() {
+        long[] now = { 0 };
+        SlowFailing t = new SlowFailing(now, 10_000);
+        new DeliveryReporter(t, () -> now[0]).reportBeforeShow(NID, "tok");
+        assertEquals(1, t.calls);
+    }
+
     @Test
     public void ackToken은_JSON_문자열로_감싼다() {
         assertEquals("\"a\\\"b\\\\c\\u000a\"", DeliveryReporter.jsonString("a\"b\\c\n"));

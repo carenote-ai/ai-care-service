@@ -67,10 +67,11 @@ public class CareMessagingService extends MessagingService {
         if (shownIds().contains(decision.notificationId)) return;
         // 도착 보고는 네트워크를 타서 잠그지 않은 채 합니다. 띄우기 전에 보냅니다(F-NTF-03).
         // 일반 알림(닫힌 사건 알림 포함)은 끝난 사건을 알리는 것도 있어 보고만 하고 결과로 거르지 않습니다.
+        // 띄우기 전에는 시간 한도 안에서만 보내고, 한도를 넘으면 띄운 뒤 남은 재시도를 합니다(알림이 늦거나 놓치지 않게).
         String ackToken = data.get("ackToken");
-        IncidentActiveCheck.Result result = reporter().check(decision.notificationId, decision.incidentId, ackToken);
+        DeliveryReporter.Outcome before = reporter().reportBeforeShow(decision.notificationId, ackToken);
         if (decision.isEmergency()) {
-            if (!PushDisplayPolicy.shouldShow(result)) return;
+            if (!PushDisplayPolicy.shouldShow(before.result)) return;
             AckTokenStore.put(this, decision.notificationId, ackToken);
         }
         synchronized (LOCK) {
@@ -85,6 +86,7 @@ public class CareMessagingService extends MessagingService {
             shown.markIfNew(decision.notificationId);
             prefs().edit().putString(KEY_SHOWN, shown.serialize()).apply();
         }
+        reporter().reportRest(decision.notificationId, ackToken, before);
     }
 
     /** 앱이 앞에 있을 때의 도착 보고. 결과는 쓰지 않습니다(끝난 사건은 앱 안의 긴급 창이 사건 상세로 거릅니다). */
