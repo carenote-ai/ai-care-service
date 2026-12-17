@@ -12,26 +12,26 @@ export interface RefreshTokenStore {
 
 const KEY = "cn.dev.refreshToken";
 
-/** 개발용(껍데기가 아닌 곳). */
-export function createDevRefreshTokenStore(storage: Storage = window.localStorage): RefreshTokenStore {
+/** 개발용(껍데기가 아닌 곳). `key`를 바꾸면 다른 토큰(대상자 폰 토큰, #169)을 같은 방식으로 둡니다. */
+export function createDevRefreshTokenStore(storage: Storage = window.localStorage, key: string = KEY): RefreshTokenStore {
   return {
     get() {
       try {
-        return storage.getItem(KEY);
+        return storage.getItem(key);
       } catch {
         return null;
       }
     },
     set(token) {
       try {
-        storage.setItem(KEY, token);
+        storage.setItem(key, token);
       } catch {
         /* 저장하지 못하면 다음 실행 때 다시 로그인합니다. */
       }
     },
     clear() {
       try {
-        storage.removeItem(KEY);
+        storage.removeItem(key);
       } catch {
         /* 지울 것이 없습니다. */
       }

@@ -57,4 +57,7 @@
     <!-- CM-040(이슈 #97): 방해 금지 중 긴급 알림 허용과 절전 모드 제외를 사용자에게 요청합니다. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- RC-001(이슈 #169): 대상자 폰이 관리자가 준 QR을 찍습니다. 카메라가 없는 폰에도 설치되게 필수로 두지 않습니다. 담당자·보호자 폰은 이 권한을 쓰지 않습니다. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

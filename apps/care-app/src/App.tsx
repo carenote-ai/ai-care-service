@@ -6,6 +6,8 @@ import { EmergencyLayout } from "./components/EmergencyLayout.js";
 import { RequireAuth } from "./components/RequireAuth.js";
 import { Start } from "./pages/CM-001_Start/index.js";
 import { Login } from "./pages/CM-010_Login/index.js";
+import { RecipientRegistration } from "./pages/RC-001_RecipientRegistration/index.js";
+import { RecipientHome } from "./pages/RC-010_RecipientHome/index.js";
 import { StaffSignup } from "./pages/CM-020_StaffSignup/index.js";
 import { GuardianSignup } from "./pages/CM-021_GuardianSignup/index.js";
 import { TermsPage } from "./pages/CM-022_Terms/index.js";
@@ -30,6 +32,7 @@ import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
 import { MonitoringDashboard } from "./pages/SW-010_MonitoringDashboard/index.js";
+import type { QrScanner } from "./recipientPhone/qrScanner.js";
 import { ROUTES } from "./routes.js";
 
 /**
@@ -42,11 +45,14 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
 
-export function App() {
+export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {}) {
   return (
     <Routes>
       <Route path={ROUTES.start} element={<Start />} />
       <Route path={ROUTES.login} element={<Login />} />
+      {/* RC-001 대상자 폰 등록, RC-010 대상자 메인(#169). 담당자 로그인 없이 대상자 폰 토큰으로 엽니다. 긴급 창(ST-010)은 띄우지 않습니다. */}
+      <Route path={ROUTES.recipientRegister} element={<RecipientRegistration scanner={recipientScanner} />} />
+      <Route path={ROUTES.recipientHome} element={<RecipientHome />} />
       {/* CM-020 담당자 가입(#87), CM-021 보호자 가입(#119), CM-022 약관 내용(내 정보의 "약관 보기"도 이 화면. 로그인 전에도 봄) (#87) */}
       <Route path={ROUTES.signupCareWorker} element={<StaffSignup />} />
       <Route path={ROUTES.signupGuardian} element={<GuardianSignup />} />
