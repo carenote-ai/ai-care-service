@@ -131,4 +131,16 @@ describe("readLaunchTap (내장 화면을 켤 때 주소 쿼리의 알림 누름
     await flush();
     expect(taps).toEqual([initial]);
   });
+
+  it("쿼리로 받은 알림과 같은 알림이 플러그인에서 또 오면 한 번 버리고, 다른 알림은 전한다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin, { notificationId: NOTIF, incidentId: INCIDENT }).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    const data = { notificationId: NOTIF, type: "INCIDENT_STEP", channel: "EMERGENCY", incidentId: INCIDENT };
+    f.emit("pushNotificationActionPerformed", { notification: { data } });
+    expect(taps).toHaveLength(1);
+    f.emit("pushNotificationActionPerformed", { notification: { data: { ...data, notificationId: "30000000-0000-4000-8000-000000000002" } } });
+    expect(taps).toHaveLength(2);
+  });
 });

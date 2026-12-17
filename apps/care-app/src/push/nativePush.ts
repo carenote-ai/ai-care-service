@@ -67,6 +67,8 @@ export function createNativePushSource(loadPlugin: () => Promise<NativePushEvent
   let tapListener: ((tap: NotificationTap) => void) | null = null;
   let heldTap: NotificationTap | null = initialTap;
   let tapRegistered = false;
+  // 첫 인텐트는 플러그인에도 같은 누름으로 한 번 더 옵니다. 쿼리로 받은 것과 같은 알림이면 한 번 버립니다(이동·열람 보고가 두 번 가지 않게).
+  let duplicateOf: string | null = initialTap?.notificationId ?? null;
   const registerTap = () => {
     if (tapRegistered) return;
     tapRegistered = true;
@@ -75,6 +77,10 @@ export function createNativePushSource(loadPlugin: () => Promise<NativePushEvent
         plugin.addListener("pushNotificationActionPerformed", (action) => {
           const tap = readTap(action.notification?.data);
           if (!tap) return;
+          if (duplicateOf !== null && tap.notificationId === duplicateOf) {
+            duplicateOf = null;
+            return;
+          }
           if (tapListener) tapListener(tap);
           else heldTap = tap;
         }),
