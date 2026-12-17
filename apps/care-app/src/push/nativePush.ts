@@ -48,12 +48,27 @@ function listen(register: () => Promise<{ remove(): Promise<void> }>): () => voi
   };
 }
 
-export function createNativePushSource(loadPlugin: () => Promise<NativePushEvents>): PushSource {
+/**
+ * 내장 화면(APK 안의 앱)을 켤 때 네이티브가 주소 쿼리에 실어 보낸 알림 누름을 읽습니다(`EmbeddedLaunchPolicy`).
+ * 화면이 바뀌는 사이 플러그인의 누름 이벤트를 놓쳐도 같은 사건을 열기 위한 것입니다. UUID가 아니면 `null`입니다.
+ */
+export function readLaunchTap(search: string): NotificationTap | null {
+  const params = new URLSearchParams(search);
+  const notificationId = Uuid.safeParse(params.get("tapNotificationId"));
+  const incidentId = Uuid.safeParse(params.get("tapIncidentId"));
+  if (!notificationId.success || !incidentId.success) return null;
+  const recipientId = Uuid.safeParse(params.get("tapRecipientId"));
+  return { notificationId: notificationId.data, incidentId: incidentId.data, ...(recipientId.success ? { recipientId: recipientId.data } : {}) };
+}
+
+export function createNativePushSource(loadPlugin: () => Promise<NativePushEvents>, initialTap: NotificationTap | null = null): PushSource {
   // 앱이 꺼진 동안 쌓인 누름은 플러그인이 처음 걸린 듣기에 한 번만 줍니다. 화면이 듣기를 풀었다 다시 걸면 그 누름을 잃으므로
   // 플러그인 듣기는 한 번만 걸어 두고, 받을 곳이 없는 동안의 누름은 마지막 하나를 들고 있습니다(#124).
   let tapListener: ((tap: NotificationTap) => void) | null = null;
-  let heldTap: NotificationTap | null = null;
+  let heldTap: NotificationTap | null = initialTap;
   let tapRegistered = false;
+  // 첫 인텐트는 플러그인에도 같은 누름으로 한 번 더 옵니다. 쿼리로 받은 것과 같은 알림이면 한 번 버립니다(이동·열람 보고가 두 번 가지 않게).
+  let duplicateOf: string | null = initialTap?.notificationId ?? null;
   const registerTap = () => {
     if (tapRegistered) return;
     tapRegistered = true;
@@ -62,6 +77,10 @@ export function createNativePushSource(loadPlugin: () => Promise<NativePushEvent
         plugin.addListener("pushNotificationActionPerformed", (action) => {
           const tap = readTap(action.notification?.data);
           if (!tap) return;
+          if (duplicateOf !== null && tap.notificationId === duplicateOf) {
+            duplicateOf = null;
+            return;
+          }
           if (tapListener) tapListener(tap);
           else heldTap = tap;
         }),

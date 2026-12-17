@@ -128,4 +128,15 @@ export function createCapacitorConfig(env: ShellEnv): CapacitorConfig {
   };
 }
 
+/**
+ * 긴급 알림을 눌러 열 내장 화면의 설정(#124). 원격 주소(`server`)를 빼면 APK 안의 웹 묶음이 `https://localhost`에서 열립니다.
+ * 이 화면은 API를 다른 출처(서버 주소)로 부르는데 서버에는 CORS를 열지 않으므로, `fetch`를 네이티브 HTTP로 보내는 `CapacitorHttp`를 켭니다.
+ * 원격 화면에는 켜지 않습니다(같은 출처라 필요 없고, 브라우저의 쿠키·CORS 동작을 바꾸지 않기 위해).
+ */
+export function createEmbeddedConfig(config: CapacitorConfig): CapacitorConfig {
+  const embedded: CapacitorConfig = { ...config, plugins: { ...config.plugins, CapacitorHttp: { enabled: true } } };
+  delete embedded.server;
+  return embedded;
+}
+
 export default createCapacitorConfig(process.env);

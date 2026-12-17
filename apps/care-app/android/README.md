@@ -4,7 +4,7 @@
 이 폴더는 Capacitor가 만든 Android 프로젝트이고, 웹 코드는 `apps/care-app/src/`에 있습니다.
 
 원격 화면을 불러오지 못하면(서버 꺼짐, 5xx) APK에 넣은 연결 실패 화면(`CM-090` 최소 형태, `../offline/offline.html`)이 뜨고 "다시 시도"가 원격 주소를 다시 엽니다. 이 화면에서 뒤로 버튼을 누르면 앱을 나갑니다.
-갱신 토큰과 서버 없이 보는 목록(1·2차 배정 대상자의 번호·이름·전화번호, 7일 기한)은 기기 암호화 저장소(`CareSecureStoragePlugin`, Android Keystore)에 둡니다. 내장 긴급 화면(`ST-010`·`ST-020`), 버전 확인(`CM-091`)은 아직 없습니다. FE는 떠 있고 API 서버만 닿지 않을 때는 긴급 알림의 `recipientId`로 저장 목록에서 이름과 전화 걸기를 보여 주는 `CM-090`(긴급 형태, `src/pages/CM-090_ConnectionFailed`)이 뜹니다. 서버 없이 본 기록(전화번호를 보인 사실, ID와 시각만)은 암호화 저장소에 남겼다가 담당자로 로그인해 서버에 닿으면 `POST /offline-view-logs`로 올립니다. FE까지 꺼진 경우(내장 `offline.html`)의 이름 표시는 아직 없습니다.
+갱신 토큰과 서버 없이 보는 목록(1·2차 배정 대상자의 번호·이름·전화번호, 7일 기한)은 기기 암호화 저장소(`CareSecureStoragePlugin`, Android Keystore)에 둡니다. 버전 확인(`CM-091`)은 아직 없습니다. **긴급 알림을 누르면 원격 화면이 아니라 APK에 넣은 웹 묶음(내장 `ST-020`)으로 엽니다**(아래 "내장 긴급 화면"). FE는 떠 있고 API 서버만 닿지 않을 때는 긴급 알림의 `recipientId`로 저장 목록에서 이름과 전화 걸기를 보여 주는 `CM-090`(긴급 형태, `src/pages/CM-090_ConnectionFailed`)이 뜹니다. 서버 없이 본 기록(전화번호를 보인 사실, ID와 시각만)은 암호화 저장소에 남겼다가 담당자로 로그인해 서버에 닿으면 `POST /offline-view-logs`로 올립니다. FE까지 꺼진 경우(내장 `offline.html`)의 이름 표시는 아직 없습니다.
 
 ## 빌드 값(환경변수)
 
@@ -108,9 +108,20 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 |---|---|
 | `../capacitor.config.ts` | 빌드 값을 받아 Capacitor 설정을 만듭니다 |
 | `../scripts/android.mjs` | 도구 점검 → 웹 묶음 → 연결 실패 화면 만들기 → `cap sync` → `gradlew assembleDebug` |
+| `android/app/src/main/assets/capacitor.config.embedded.json` | 내장 화면 설정. `scripts/android.mjs`가 `cap sync` 뒤에 쓰며(추적하지 않음) 원격 주소가 없고 `CapacitorHttp`가 켜져 있습니다 |
 | `../offline/offline.html` | 연결 실패 화면 틀. 빌드 때 원격 주소를 채워 `dist/offline.html`로 씁니다 |
 | `app/build.gradle` | `versionName`을 `apps/care-app/package.json`의 `version`에서 읽습니다(웹의 `X-App-Version`과 같은 값) |
 | `app/src/main/AndroidManifest.xml` | 자동 백업을 끕니다(갱신 토큰이 웹뷰 저장소에 들어가므로) |
 | `app/src/debug/AndroidManifest.xml` | 시연(debug) 빌드에만 로컬 네트워크 권한(`ACCESS_LOCAL_NETWORK`)을 더합니다(Android 17) |
 
 앱 아이콘과 시작 화면은 Capacitor 기본 그림입니다. 디자인이 정해지면 바꿉니다.
+
+## 내장 긴급 화면 (`ST-020`)
+
+긴급 채널 알림(`channel=EMERGENCY`, 알림 ID·사건 ID가 UUID)을 누르면 `MainActivity`가 원격 주소 없는 설정(`capacitor.config.embedded.json`)으로 앱을 다시 시작해 APK 안의 웹 묶음을 `https://localhost`에서 엽니다. FE 서버가 꺼져 있어도 열리고, 서버가 살아 있어도 긴급 알림은 내장본으로 엽니다. 일반 알림은 원격 화면 그대로입니다.
+
+- 왜 설정을 바꿔 시작하나: `server.url`이 있으면 Capacitor가 APK 안의 웹 묶음을 내주지 않고 원격 서버로 넘깁니다(연결 실패 화면 제외). 그래서 알림 누름만 원격 주소 없는 설정으로 시작합니다. 앱이 원격 화면으로 떠 있을 때 누르면 `recreate()`로 다시 시작합니다.
+- 알림 값(알림 ID·사건 ID·대상자 번호)은 주소 쿼리로 넘기고(`EmbeddedLaunchPolicy`), 웹이 읽고 지웁니다(`takeLaunchTap`). 화면이 바뀌는 사이 푸시 플러그인의 누름 이벤트를 놓쳐도 같은 사건이 열립니다.
+- 내장 화면은 API를 서버의 절대 주소로 부릅니다(`VITE_API_BASE_URL`, 빌드 때 원격 주소에서 채움). 서버에는 CORS를 열지 않으므로 이 설정에서만 `CapacitorHttp`를 켜 `fetch`를 네이티브 HTTP로 보냅니다.
+- 내장 묶음은 APK를 만들 때의 FE입니다. 서버의 FE가 새로 배포돼도 앱을 업데이트하기 전에는 긴급 알림 화면이 옛 버전입니다(`CM-091`의 버전 검사가 서버 API를 막으면 업데이트 안내가 옵니다).
+- 확인: 서버를 끈 에뮬레이터에서 `adb shell am start -n cloud.carenoteai.care/.MainActivity --es google.message_id m --es notificationId <uuid> --es type INCIDENT_STEP --es channel EMERGENCY --es incidentId <uuid> --es recipientId <uuid>`를 보내면 `CM-090`(이름·전화 걸기)이 뜹니다.

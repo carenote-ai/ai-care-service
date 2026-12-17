@@ -8,7 +8,7 @@ import { createNativeSecureStorage } from "./offline/secureStorage.js";
 import { loadSecureRefreshTokenStore } from "./session/secureRefreshTokenStore.js";
 import { createNativeDevicePermissions } from "./permissions/devicePermissions.js";
 import { createStoragePushTokenStore } from "./push/pushTokenStore.js";
-import { createNativePushSource, loadNativePushPlugin } from "./push/index.js";
+import { createNativePushSource, loadNativePushPlugin, readLaunchTap } from "./push/index.js";
 import { createWebSocketRealtime } from "./realtime/index.js";
 import { createServices } from "./services.js";
 import type { Services } from "./session/SessionProvider.js";
@@ -77,7 +77,7 @@ export async function createRuntimeServices(): Promise<Services> {
       }),
     feedback: createWebAlertFeedback(),
     // 앱이 앞에 있을 때 FCM 데이터와 "알림을 눌러 들어옴"을 받습니다(#125). PC 브라우저는 푸시를 받지 못하므로 연결하지 않습니다.
-    push: isNativeShell() ? createNativePushSource(loadNativePushPlugin) : undefined,
+    push: isNativeShell() ? createNativePushSource(loadNativePushPlugin, takeLaunchTap()) : undefined,
     devicePermissions: isNativeShell() ? createNativeDevicePermissions() : undefined,
     pushTokenStore: createStoragePushTokenStore(),
   });
@@ -89,4 +89,14 @@ export function realtimeUrl(apiBaseUrl: string, location: Pick<Location, "protoc
   absolute.protocol = absolute.protocol === "https:" ? "wss:" : "ws:";
   absolute.pathname = `${absolute.pathname.replace(/\/$/, "")}/realtime`;
   return absolute.toString();
+}
+
+/**
+ * 내장 화면으로 열릴 때 주소 쿼리에 실린 알림 누름을 꺼내고 쿼리를 지웁니다(새로고침으로 되풀이하지 않게).
+ * 쿼리가 없으면 `null`입니다(원격 화면, 일반 실행).
+ */
+export function takeLaunchTap(location: Pick<Location, "search" | "pathname" | "hash"> = window.location, history: Pick<History, "replaceState"> = window.history) {
+  const tap = readLaunchTap(location.search);
+  if (tap) history.replaceState(null, "", `${location.pathname}${location.hash}`);
+  return tap;
 }
