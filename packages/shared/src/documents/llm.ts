@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { NOOP_GUARDRAIL, withGuardrail, type LlmGuardrail } from "./guardrail.js";
+import { withLlmMetrics } from "./llm-metrics.js";
 
 // LLM 호출 (결정 002, 이슈 #152 중간발표 범위 5번). 코드는 두 가지뿐입니다.
 //  - OpenAI 형식 클라이언트 하나: LiteLLM 프록시든 로컬 Ollama(OpenAI 호환 주소)든 같은 코드로 부르고 환경변수만 다릅니다.
@@ -158,7 +159,8 @@ export function createLlmFromEnv(
   options: { timeoutSec: number; mockResponders: Partial<Record<LlmTask, (request: LlmRequest) => string>>; guardrail?: LlmGuardrail },
 ): LlmClient | null {
   const llm = selectLlm(source, options);
-  return llm && withGuardrail(llm, options.guardrail ?? NOOP_GUARDRAIL);
+  // 호출 시간·실패 수 지표(F-OPS-02, #168)는 가드레일까지 포함한 바깥에서 잽니다.
+  return llm && withLlmMetrics(withGuardrail(llm, options.guardrail ?? NOOP_GUARDRAIL));
 }
 
 function selectLlm(source: NodeJS.ProcessEnv, options: Parameters<typeof createLlmFromEnv>[1]): LlmClient | null {

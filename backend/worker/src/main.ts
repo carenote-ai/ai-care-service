@@ -6,7 +6,9 @@ import {
   type SendOpsAlert,
   isWithinStartupGrace,
   loadConfigForStartup,
+  metricsRegistry,
   opsAlertPolicyFromConfig,
+  reportJobsPending,
   startHealthServer,
 } from "@ai-care/shared";
 import {
@@ -130,6 +132,12 @@ if (plan.report !== "off") {
 
 // 하루 한 번 도는 정기 작업(#153: 일일 리포트 등록·로그인 만료 알림·보존 기간 삭제, 내용은 report-queue.ts). 보고서 큐 소비자가 켜진 워커에서만 돌립니다.
 const scheduledJobs = reportConsumer && reportOpsAlert ? startScheduledJobs({ runtime: queue, config, logger, env: process.env, sendOpsAlert: reportOpsAlert }) : null;
+
+// 지표(F-OPS-02, #168): 보고서 큐를 읽는 워커만 대기 중인 보고서 작업 수를 냅니다. `/metrics`를 읽을 때 SQS에 묻습니다.
+const readReportDepth = queue.sqs.approximateDepth?.bind(queue.sqs);
+if (reportConsumer && readReportDepth) {
+  metricsRegistry.setCollector("report_queue", async () => reportJobsPending.set(undefined, await readReportDepth("REPORT")));
+}
 
 const health = await startHealthServer({ service: "worker", port: env.WORKER_PORT, logger });
 

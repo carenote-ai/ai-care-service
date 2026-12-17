@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { IncidentStatus, PostureSummary, WsMessage } from "@ai-care/contracts";
-import { createAuditLog, type DetectionConfig, type Logger, type SendOpsAlert } from "@ai-care/shared";
+import { createAuditLog, recheckFramesRejectedTotal, testLabel, type DetectionConfig, type Logger, type SendOpsAlert } from "@ai-care/shared";
 import { createAuditStore, schema } from "@ai-care/shared/db";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
 import {
@@ -172,6 +172,8 @@ export function createRecheckService(deps: RecheckDeps) {
       });
     }
     logger.warn("재확인 좌표를 받지 않음", { traceId, incidentId: incident.id, deviceId: device.id, reason, rejectionCount: count });
+    // 지표 `recheck_frames_rejected_total`(F-OPS-02 "재확인 좌표 거부 건수", #168). 거부할 때마다 셉니다(이력·감사 로그는 일부만 남김).
+    recheckFramesRejectedTotal.inc({ reason, test: testLabel(incident.isTest) });
     return { kind: "REJECTED", reason, reissuedRequestId };
   }
 

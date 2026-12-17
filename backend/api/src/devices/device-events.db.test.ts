@@ -15,7 +15,8 @@ import {
   type OpsAlertInput,
 } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
-import { createOutbox } from "@ai-care/shared/queue";
+import { createPushSendHandler, createFakeDispatcher } from "@ai-care/shared/notification";
+import { createOutbox, processQueueMessage } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
 import { signDeviceToken } from "./device-token.js";
 import type { FallConfig, FallConfigResolver } from "./fall-verification.js";
@@ -375,6 +376,39 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(out.every((o) => (o.envelope as { traceId: string }).traceId === incident!.traceId)).toBe(true);
       // 보통의 사건 생성만으로는 이력이 생기지 않는다
       expect(await db.select().from(incidentEvents).where(eq(incidentEvents.incidentId, incident!.id))).toHaveLength(0);
+    });
+
+    it("사건 하나의 traceId가 API 요청 로그, SQS 메시지, 워커 처리 로그에 같은 값으로 남는다 (F-OPS-03, #168)", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.statusCode).toBe(201);
+      const traceId = res.json().meta.traceId as string;
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident!.traceId).toBe(traceId);
+
+      // API 로그: 요청 로그와 낙상 이벤트 처리 로그
+      const apiRecords = logLines.map((line) => JSON.parse(line) as { traceId?: string; msg?: string });
+      expect(apiRecords.filter((r) => r.traceId === traceId).map((r) => r.msg)).toEqual(expect.arrayContaining(["요청 처리"]));
+
+      // SQS에 실린 1차 알림 메시지를 워커와 같은 처리 함수(긴급 워커의 PUSH_SEND 처리기)로 처리하고, 워커 쪽 로그를 따로 모읍니다.
+      const body = sent.find((b) => (JSON.parse(b) as { type: string; payload: { step?: number } }).type === "PUSH_SEND" && JSON.parse(b).payload.step === 1)!;
+      expect((JSON.parse(body) as { traceId: string }).traceId).toBe(traceId);
+      const workerLines: string[] = [];
+      const workerLogger = createLogger({ service: "worker", write: (line) => void workerLines.push(line) });
+      const outcome = await processQueueMessage(
+        {
+          db,
+          sqs: { delete: async () => undefined },
+          queue: "EMERGENCY",
+          handler: createPushSendHandler({ db, dispatcher: createFakeDispatcher(), logger: workerLogger, dispatchTimeoutSec: config.alert.fcm_timeout_sec }),
+          logger: workerLogger,
+        },
+        { sqsMessageId: "sqs-1", receiptHandle: "rh-1", body, receiveCount: 1 },
+      );
+      expect(outcome).toBe("PROCESSED");
+      const workerRecords = workerLines.map((line) => JSON.parse(line) as { traceId?: string; msg?: string; service?: string });
+      expect(workerRecords.filter((r) => r.traceId === traceId).map((r) => r.msg)).toEqual(expect.arrayContaining(["알림 발송기가 받음", "메시지 처리 완료"]));
+      expect(workerRecords.every((r) => r.service === "worker")).toBe(true);
     });
 
     it("대상자 폰이 있으면 본인 확인(SELF_CHECK)을 대상자 폰에 긴급 채널로 함께 넣는다 (#170)", async () => {

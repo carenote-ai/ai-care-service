@@ -1,5 +1,16 @@
 import type { ChatAnswer, ChatQuestionRequest } from "@ai-care/contracts";
-import { AppError, appErrorOf, createAuditLog, type DetectionConfig, type Logger } from "@ai-care/shared";
+import {
+  AppError,
+  appErrorOf,
+  chatAnswerDurationSeconds,
+  chatAnswerSources,
+  chatAnswersTotal,
+  chatGuardrailBlockedTotal,
+  chatRemovedSentencesTotal,
+  createAuditLog,
+  type DetectionConfig,
+  type Logger,
+} from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { NOOP_GUARDRAIL, type LlmClient, type LlmGuardrail, type LlmRequest } from "@ai-care/shared/documents";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -49,7 +60,7 @@ export interface ChatServiceDeps {
   now?: () => number;
 }
 
-/** 원문 없이 남기는 기록. F-OPS-02(`/metrics`, #168)가 생기면 지표로 옮깁니다. */
+/** 원문 없이 남기는 기록. 같은 값을 지표(F-OPS-02 `/metrics`, #168)로도 셉니다. */
 interface AnswerStats {
   answer: ChatAnswer;
   reportIds: string[];
@@ -177,6 +188,13 @@ export function createChatService(deps: ChatServiceDeps) {
         guardrailBlockedCount: stats.guardrailBlockedCount,
         llmCallCount: stats.llmCallCount,
       });
+      // 지표(08 F-CHAT-03 9번, F-OPS-02 #168). 위 기록과 같은 값을 원문 없이 셉니다.
+      const answerType = stats.answer.answerType;
+      chatAnswersTotal.inc({ answer_type: answerType });
+      chatAnswerDurationSeconds.observe({ answer_type: answerType }, (now() - startedAt) / 1000);
+      chatAnswerSources.observe(undefined, stats.answer.sources.length);
+      chatRemovedSentencesTotal.inc(undefined, stats.removedSentenceCount);
+      chatGuardrailBlockedTotal.inc(undefined, stats.guardrailBlockedCount);
       return stats.answer;
     },
   };
