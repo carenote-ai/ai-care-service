@@ -21,7 +21,7 @@ const TONE: Record<CardGroup, IncidentCardProps["tone"]> = { DANGER: "danger", U
  * 그 아래에 대응 중(현장 대응·119 신고 뒤, 서버가 준 `contactViewUntil` 전) 회색 카드를 둡니다. 시간이 지나면 카드는 사라집니다.
  * 받는 곳은 사건 목록(`GET /incidents`)이라 사건이 바뀌면(`INCIDENT_UPDATED`) 새로 고침 없이 다시 받습니다.
  */
-export function HomeIncidentCards() {
+export function HomeIncidentCards({ layout = "stack" }: { layout?: "stack" | "row" } = {}) {
   const navigate = useNavigate();
   const list = useIncidentList(DEFAULT_FILTERS);
   const nowMs = useNowMs(true);
@@ -37,7 +37,8 @@ export function HomeIncidentCards() {
 
   const open = (item: IncidentListItem) => () => navigate(ROUTES.incident(item.id));
   return (
-    <section className="flex flex-col gap-3" aria-label="사건">
+    // `row`: 사회복지사 대시보드(SW-010)는 사건 카드를 요약 줄 아래에 가로로 둡니다(명세 05장 SW-010, 회의1201).
+    <section className={layout === "row" ? "grid gap-3 md:grid-cols-2 xl:grid-cols-3" : "flex flex-col gap-3"} aria-label="사건">
       {groups.active.map((item) => {
         const group = cardGroup(item);
         const dueMs = dueByKey.get(item.id);

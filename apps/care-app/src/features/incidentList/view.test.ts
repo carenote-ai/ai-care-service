@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentListItem } from "../../api/index.js";
-import { DEFAULT_FILTERS, activeFilterCount, periodFrom, toKstIso, toListQuery } from "./filters.js";
+import { DEFAULT_FILTERS, activeFilterCount, filtersFromSearch, incidentListPath, periodFrom, toKstIso, toListQuery } from "./filters.js";
 import { stepLabel } from "../incident/view.js";
 import { STATUS_LABEL, actionText, dedupeById, emergencyCallBadge, groupByDay, groupIncidents, isResponding, outcomeText, statusText } from "./view.js";
 
@@ -164,5 +164,20 @@ describe("groupByDay: 지난 사건을 한국 시간 날짜별로 묶는다", ()
   });
   it("날짜를 읽을 수 없으면 '날짜 없음'에 둔다", () => {
     expect(groupByDay([item("a", "잘못된 값")], NOW).map((g) => g.label)).toEqual(["날짜 없음"]);
+  });
+});
+
+describe("주소의 거르기 (SW-010 요약 줄에서 열 때, 이슈 161)", () => {
+  it("status·type을 읽고 모르는 값은 전체로 둔다", () => {
+    expect(filtersFromSearch(new URLSearchParams("status=ACTIVE&type=LYING_LONG"))).toEqual({ ...DEFAULT_FILTERS, status: "ACTIVE", type: "LYING_LONG" });
+    expect(filtersFromSearch(new URLSearchParams("status=WHATEVER&type=x"))).toEqual(DEFAULT_FILTERS);
+    expect(filtersFromSearch(new URLSearchParams(""))).toEqual(DEFAULT_FILTERS);
+  });
+
+  it("incidentListPath는 filtersFromSearch가 읽는 주소를 만든다", () => {
+    const path = incidentListPath("/incidents", { status: "ACTIVE", type: "LYING_LONG" });
+    expect(path).toBe("/incidents?status=ACTIVE&type=LYING_LONG");
+    expect(filtersFromSearch(new URL(path, "http://x").searchParams)).toMatchObject({ status: "ACTIVE", type: "LYING_LONG" });
+    expect(incidentListPath("/incidents", {})).toBe("/incidents");
   });
 });

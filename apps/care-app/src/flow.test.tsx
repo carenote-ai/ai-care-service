@@ -180,8 +180,9 @@ describe("CW-010 생활지원사 홈", () => {
     renderApp("/");
     await logIn("TEST-S01");
     expect(await screen.findByText("홍○○")).toBeTruthy();
-    expect(screen.getAllByText("정상").length).toBe(2);
-    expect(screen.getByText("주의")).toBeTruthy();
+    // 이○○는 기기가 끊겨 주의입니다(서버 규칙, #161에서 mock을 맞춤).
+    expect(screen.getAllByText("정상").length).toBe(1);
+    expect(screen.getAllByText("주의").length).toBe(2);
     expect(screen.getByText("오늘 안부확인을 마쳤습니다")).toBeTruthy();
     expect(screen.getByText("완료")).toBeTruthy();
     expect(screen.getAllByText("오늘 안부확인이 아직 없습니다").length).toBe(2);

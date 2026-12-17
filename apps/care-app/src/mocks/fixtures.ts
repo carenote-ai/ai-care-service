@@ -111,8 +111,9 @@ export function mockDashboard(now: Date): DashboardItem[] {
     {
       id: "10000000-0000-4000-8000-000000000003",
       name: "이○○",
-      level: "NORMAL",
-      badges: [],
+      // 기기가 끊겨 있으면 주의입니다(서버 규칙 F-MON-01, #161).
+      level: "CAUTION",
+      badges: ["DEVICE_OFFLINE"],
       lastMotionAt: null,
       hasVisitLogToday: false,
       devices: { total: 1, offline: 1, tooDark: 0 },

@@ -1,4 +1,4 @@
-import type { DashboardItem, RecipientListQuery, Role } from "@ai-care/contracts";
+import type { DashboardItem, DashboardSummary, RecipientListQuery, Role } from "@ai-care/contracts";
 import { appErrorOf, decodeCursor, encodeCursor, type DetectionConfig } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -31,21 +31,29 @@ export function createDashboardService(deps: DashboardDeps) {
     /**
      * 대시보드 줄 목록. 기본은 운영 중(`ACTIVE`)인 대상자만이고 `status`로 고를 수 있습니다.
      * `level`·`badges`·`activeIncident`·`devices`·`lastMotionAt`·`hasVisitLogToday`는 모두 표에서 계산한 값입니다.
+     * `summary`는 쪽과 관계없이 같은 범위의 대상자 전체를 센 상단 요약입니다(명세 06장 8-4 `meta.summary`, 이슈 #161).
      */
-    async list(actor: DashboardActor, query: RecipientListQuery): Promise<{ items: DashboardItem[]; nextCursor: string | null }> {
+    async list(
+      actor: DashboardActor,
+      query: RecipientListQuery,
+    ): Promise<{ items: DashboardItem[]; nextCursor: string | null; summary: DashboardSummary }> {
       if (actor.role !== "ADMIN" && actor.role !== "CARE_WORKER" && actor.role !== "SOCIAL_WORKER") {
         throw appErrorOf("AUTH_ROLE_FORBIDDEN");
       }
       const scope: ListScope = { role: actor.role, userId: actor.userId };
       const afterCode = query.cursor ? decodeCursor(query.cursor, CursorPayload).code : undefined;
-      const rows = await repo.listDashboardRecipients(db, { scope, status: query.status ?? "ACTIVE", afterCode, limit: query.limit });
+      const status = query.status ?? "ACTIVE";
+      const [rows, summary] = await Promise.all([
+        repo.listDashboardRecipients(db, { scope, status, afterCode, limit: query.limit }),
+        repo.loadDashboardSummary(db, { scope, status, offlineThresholdSec: config.device.offline_threshold_sec }),
+      ]);
       const page = rows.slice(0, query.limit);
       const ids = page.map((row) => row.id);
 
-      const [deviceRows, incidentRows, visited] = await Promise.all([
+      const [deviceRows, incidentRows, visits] = await Promise.all([
         repo.loadDeviceSummaries(db, ids, config.device.offline_threshold_sec),
         repo.loadOpenIncidents(db, ids),
-        repo.loadRecipientsWithVisitLogToday(db, ids),
+        repo.loadVisitLogsToday(db, ids),
       ]);
       const devicesBy = new Map(deviceRows.map((row) => [row.recipientId, row]));
       const incidentsBy = new Map<string, OpenIncidentFact[]>();
@@ -56,20 +64,20 @@ export function createDashboardService(deps: DashboardDeps) {
       const items = page.map((row): DashboardItem => {
         const device = devicesBy.get(row.id);
         const counts = device ? { total: device.total, offline: device.offline, tooDark: device.tooDark } : NO_DEVICES;
-        const state = dashboardStateOf({ openIncidents: incidentsBy.get(row.id) ?? [], devices: counts });
+        const state = dashboardStateOf({ openIncidents: incidentsBy.get(row.id) ?? [], devices: counts, hasVisitFlag: visits.flagged.has(row.id) });
         return {
           id: row.id,
           name: row.name,
           level: state.level,
           badges: state.badges,
           lastMotionAt: device?.lastMotionAt ? device.lastMotionAt.toISOString() : null,
-          hasVisitLogToday: visited.has(row.id),
+          hasVisitLogToday: visits.visited.has(row.id),
           devices: { total: counts.total, offline: counts.offline, tooDark: counts.tooDark },
           activeIncident: state.activeIncident,
         };
       });
       const last = page.at(-1);
-      return { items, nextCursor: rows.length > query.limit && last ? encodeCursor({ code: last.recipientCode }) : null };
+      return { items, nextCursor: rows.length > query.limit && last ? encodeCursor({ code: last.recipientCode }) : null, summary };
     },
   };
 }

@@ -73,6 +73,25 @@ export function toListQuery(filters: IncidentFilters, nowMs: number): IncidentLi
   };
 }
 
+/**
+ * 주소의 `?status=`·`?type=`으로 처음 거르기를 정합니다. 대시보드(SW-010) 요약 줄의 "진행 중 사건"·"확인 요청"이
+ * 사건 목록을 해당 거르기로 엽니다(명세 04 F-MON-01 4번, #161). 모르는 값은 무시하고 전체로 둡니다.
+ */
+export function filtersFromSearch(params: URLSearchParams): IncidentFilters {
+  const status = STATUS_FILTER_OPTIONS.find((option) => option.value === params.get("status"))?.value;
+  const type = TYPE_FILTER_OPTIONS.find((option) => option.value === params.get("type"))?.value;
+  return { ...DEFAULT_FILTERS, ...(status ? { status } : {}), ...(type ? { type } : {}) };
+}
+
+/** 사건 목록을 거르기와 함께 여는 주소(`filtersFromSearch`가 읽는 모양) */
+export function incidentListPath(base: string, filters: Partial<Pick<IncidentFilters, "status" | "type">>): string {
+  const params = new URLSearchParams();
+  if (filters.status && filters.status !== "ALL") params.set("status", filters.status);
+  if (filters.type && filters.type !== "ALL") params.set("type", filters.type);
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+}
+
 /** 선택한 거르기의 수(전체가 아닌 것). "거르기 (2)" 표시에 씁니다. */
 export function activeFilterCount(filters: IncidentFilters): number {
   return (filters.status !== "ALL" ? 1 : 0) + (filters.type !== "ALL" ? 1 : 0) + (filters.period !== "ALL" ? 1 : 0) + (filters.recipientId ? 1 : 0);
