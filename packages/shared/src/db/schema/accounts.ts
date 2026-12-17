@@ -79,7 +79,7 @@ export const refreshTokens = pgTable(
 
 /**
  * FCM 토큰. `user_id`와 `recipient_device_id` 가운데 하나만 채웁니다.
- * `recipient_device_id`의 외래 키는 `recipient_devices`를 만드는 #169가 넣습니다.
+ * `recipient_device_id`의 외래 키는 마이그레이션 `202612171810_recipient_devices`가 넣습니다(#169).
  */
 export const pushTokens = pgTable(
   "push_tokens",

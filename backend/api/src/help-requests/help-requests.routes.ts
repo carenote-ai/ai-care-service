@@ -14,13 +14,6 @@ export type RecipientDeviceVerifier = (request: FastifyRequest) => Promise<Recip
 
 export type HelpRequestRoutesDeps = HelpRequestsDeps & { verifyRecipientDevice: RecipientDeviceVerifier };
 
-declare module "fastify" {
-  interface FastifyRequest {
-    /** 대상자 폰 토큰으로 확인한 폰. 대상자 폰 경로에서만 채워집니다. */
-    recipientPhone?: RecipientPhone;
-  }
-}
-
 const params = z.object({ incidentId: Uuid });
 
 export function helpRequestRoutes(deps: HelpRequestRoutesDeps) {

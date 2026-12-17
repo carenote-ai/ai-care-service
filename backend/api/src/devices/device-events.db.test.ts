@@ -379,7 +379,9 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
 
     it("대상자 폰이 있으면 본인 확인(SELF_CHECK)을 대상자 폰에 긴급 채널로 함께 넣는다 (#170)", async () => {
       const w = await world();
-      const phoneId = randomUUID();
+      // 알림 행의 `recipient_device_id`는 `recipient_devices`를 가리키는 외래 키라(#169) 실제 행을 만듭니다.
+      const [phone] = await db.insert(schema.recipientDevices).values({ recipientId: w.recipientId, tokenId: randomUUID(), appVersion: "1.0.0" }).returning();
+      const phoneId = phone!.id;
       phoneOf.set(w.recipientId, phoneId);
       const res = await post(w.deviceA, fallEvent());
       const notes = await notificationsOf(res.json().data.incidentId);

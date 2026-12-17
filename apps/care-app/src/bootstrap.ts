@@ -1,10 +1,12 @@
-import { API_BASE_URL, USE_MOCK_API } from "./config/env.js";
+import { API_BASE_URL, APP_VERSION, USE_MOCK_API } from "./config/env.js";
 import { isNativeShell } from "./config/platform.js";
 import { createWebAlertFeedback } from "./features/emergency/feedback.js";
 import { OFFLINE_CACHE_DAY } from "./config/env.js";
 import { createOfflineListStore } from "./offline/offlineList.js";
 import { createOfflineViewLogQueue } from "./offline/offlineViewLogs.js";
 import { createNativeSecureStorage } from "./offline/secureStorage.js";
+import { RecipientPhoneSession } from "./recipientPhone/phoneSession.js";
+import { createDevRefreshTokenStore } from "./session/refreshTokenStore.js";
 import { loadSecureRefreshTokenStore } from "./session/secureRefreshTokenStore.js";
 import { createNativeDevicePermissions } from "./permissions/devicePermissions.js";
 import { createStoragePushTokenStore } from "./push/pushTokenStore.js";
@@ -103,4 +105,17 @@ export function takeLaunchTap(location: Pick<Location, "search" | "pathname" | "
   const tap = readLaunchTap(location.search);
   if (tap) history.replaceState(null, "", `${location.pathname}${location.hash}`);
   return tap;
+}
+
+/** 대상자 폰 토큰을 두는 키. 갱신 토큰(`refreshToken`)과 섞이지 않게 따로 둡니다(F-AUTH-11, #169). */
+const RECIPIENT_TOKEN_KEY = "recipientDeviceToken";
+
+/**
+ * 대상자 폰 세션(F-AUTH-11, #169). 껍데기(Android)에서는 토큰을 기기 암호화 저장소에, 그 밖에서는 개발용 저장소에 둡니다.
+ * mock 서버 빌드에서는 대상자 폰 경로가 없어 등록이 서버 연결 실패로 끝납니다(담당자 화면만 mock으로 봄).
+ */
+export async function createRuntimeRecipientPhone(): Promise<RecipientPhoneSession> {
+  const secure = isNativeShell() ? createNativeSecureStorage() : null;
+  const store = secure ? await loadSecureRefreshTokenStore(secure, RECIPIENT_TOKEN_KEY) : createDevRefreshTokenStore(window.localStorage, `cn.dev.${RECIPIENT_TOKEN_KEY}`);
+  return new RecipientPhoneSession({ baseUrl: API_BASE_URL, fetch: window.fetch.bind(window), appVersion: APP_VERSION, store });
 }

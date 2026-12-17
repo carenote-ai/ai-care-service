@@ -101,7 +101,9 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       { recipientId: recipient.id, userId: second.id, alertPriority: 2 },
     ]);
     await env.db.insert(guardians).values({ recipientId: recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
-    return { recipientId: recipient.id, first: first.id, second: second.id, guardian: guardian.id, phoneId: randomUUID() };
+    // 알림 행의 `recipient_device_id`는 `recipient_devices`를 가리키는 외래 키라(#169) 실제 행을 만듭니다.
+    const [phone] = await env.db.insert(schema.recipientDevices).values({ recipientId: recipient.id, tokenId: randomUUID(), appVersion: "1.0.0" }).returning();
+    return { recipientId: recipient.id, first: first.id, second: second.id, guardian: guardian.id, phoneId: phone!.id };
   }
 
   const request = (w: World, clientRequestId = randomUUID()): Promise<CreateHelpRequestResult> =>

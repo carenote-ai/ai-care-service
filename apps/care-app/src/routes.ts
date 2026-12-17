@@ -2,6 +2,8 @@
 export const ROUTES = {
   start: "/", // CM-001
   login: "/login", // CM-010
+  recipientRegister: "/recipient/register", // RC-001 (대상자 폰 등록, #169)
+  recipientHome: "/recipient", // RC-010 (대상자 메인. 도움 요청 버튼은 #171)
   newPassword: "/password/new", // CM-011 (화면은 #163)
   signupCareWorker: "/signup/care", // CM-020
   signupGuardian: "/signup/guardian", // CM-021

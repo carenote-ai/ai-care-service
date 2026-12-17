@@ -17,15 +17,26 @@ import { deletePushToken } from "../auth/auth.repository.js";
 
 const { pushTokens } = schema;
 
+/**
+ * 푸시 토큰의 주인. 담당자·보호자는 사용자, 대상자 폰(F-AUTH-11, #169)은 `recipient_devices` 행입니다.
+ * `push_tokens`는 둘 중 하나만 채웁니다(`push_tokens_owner_check`).
+ */
+export type PushTokenOwner = { userId: string } | { recipientDeviceId: string };
+
+const ownerValues = (owner: PushTokenOwner) =>
+  "userId" in owner ? { userId: owner.userId, recipientDeviceId: null } : { userId: null, recipientDeviceId: owner.recipientDeviceId };
+const ownerCondition = (owner: PushTokenOwner) =>
+  "userId" in owner ? eq(pushTokens.userId, owner.userId) : eq(pushTokens.recipientDeviceId, owner.recipientDeviceId);
+
 export async function registerPushToken(
   db: NodePgDatabase<typeof schema>,
-  userId: string,
+  owner: PushTokenOwner,
   body: PushTokenRegisterRequest,
 ): Promise<PushTokenRegisterResponse> {
   const [row] = await db
     .insert(pushTokens)
     .values({
-      userId,
+      ...ownerValues(owner),
       fcmToken: body.fcmToken,
       platform: body.platform,
       isNotificationEnabled: body.isNotificationEnabled,
@@ -35,8 +46,7 @@ export async function registerPushToken(
     .onConflictDoUpdate({
       target: pushTokens.fcmToken,
       set: {
-        userId,
-        recipientDeviceId: null,
+        ...ownerValues(owner),
         platform: body.platform,
         isNotificationEnabled: body.isNotificationEnabled,
         isEmergencyChannelEnabled: body.isEmergencyChannelEnabled,
@@ -51,7 +61,7 @@ export async function registerPushToken(
 /** 알림 권한과 "긴급" 채널 상태를 보고받습니다(F-AUTH-06 5번). 본인 토큰이 아니면 없는 것과 같은 404입니다. */
 export async function updatePushToken(
   db: NodePgDatabase<typeof schema>,
-  userId: string,
+  owner: PushTokenOwner,
   pushTokenId: string,
   body: PushTokenUpdateRequest,
 ): Promise<PushTokenUpdateResponse> {
@@ -63,13 +73,17 @@ export async function updatePushToken(
       lastSeenAt: sql`now()`,
       settingsReportedAt: sql`now()`,
     })
-    .where(and(eq(pushTokens.id, pushTokenId), eq(pushTokens.userId, userId)))
+    .where(and(eq(pushTokens.id, pushTokenId), ownerCondition(owner)))
     .returning({ id: pushTokens.id });
   if (!row) throw appErrorOf("RESOURCE_NOT_FOUND");
   return { pushTokenId: row.id };
 }
 
 /** 본인의 푸시 토큰을 지웁니다. 본인 토큰이 아니면 없는 것과 같은 404입니다. */
-export async function removePushToken(db: NodePgDatabase<typeof schema>, userId: string, pushTokenId: string): Promise<void> {
-  if ((await deletePushToken(db, userId, pushTokenId)) === 0) throw appErrorOf("RESOURCE_NOT_FOUND");
+export async function removePushToken(db: NodePgDatabase<typeof schema>, owner: PushTokenOwner, pushTokenId: string): Promise<void> {
+  const rows =
+    "userId" in owner
+      ? await deletePushToken(db, owner.userId, pushTokenId)
+      : (await db.delete(pushTokens).where(and(eq(pushTokens.id, pushTokenId), ownerCondition(owner))).returning({ id: pushTokens.id })).length;
+  if (rows === 0) throw appErrorOf("RESOURCE_NOT_FOUND");
 }

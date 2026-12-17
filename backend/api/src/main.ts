@@ -343,6 +343,8 @@ const app = await buildApp({
         disconnectDevice: (deviceId, traceId) => realtime.gateway.disconnectDevices([deviceId], traceId),
       }
     : undefined,
+  // 대상자 폰 등록 코드(QR)·등록·현황·연결 끊기(#169). 로그인 서명 키가 있을 때만 엽니다.
+  recipientDevices: env.AUTH_JWT_SECRET ? { db: database.db, config, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
 });
 
 async function shutdown(signal: string): Promise<void> {

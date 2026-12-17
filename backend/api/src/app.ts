@@ -25,6 +25,8 @@ import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.
 import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
 import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
+import { recipientDevicesRoutes } from "./recipient-devices/index.js";
+import type { RecipientDevicesDeps } from "./recipient-devices/recipient-devices.service.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
 import { liveKitWebhookRoutes, liveRoutes, type LiveRoutesDeps } from "./live/live.routes.js";
@@ -72,6 +74,8 @@ export interface BuildAppOptions {
   mockFalls?: MockFallRoutesDeps;
   /** 기기 등록 코드(QR)·기기 목록·위치 라벨 수정·토큰 폐기(#94). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   deviceManagement?: DeviceManagementRoutesDeps;
+  /** 대상자 폰 등록 코드(QR)·등록·현황·연결 끊기(#169). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  recipientDevices?: RecipientDevicesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
   /** 서버 없이 본 기록 올리기 `POST /offline-view-logs`(#123). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -193,6 +197,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.deviceManagement) {
         await v1.register(deviceManagementRoutes(options.deviceManagement));
+      }
+      if (options.recipientDevices) {
+        await v1.register(recipientDevicesRoutes(options.recipientDevices));
       }
       if (options.settings) {
         await v1.register(settingsRoutes(options.settings));
