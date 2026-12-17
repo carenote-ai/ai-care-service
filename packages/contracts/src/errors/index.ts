@@ -1,6 +1,7 @@
 // 오류 코드 목록의 단일 기준. 코드와 HTTP 상태는 상세 기능 명세서 1장 9가 원본입니다.
 // `message`는 화면에 그대로 보여 줄 수 있는 한국어 기본 문장이고, 개인정보를 넣지 않습니다.
 import { z } from "zod";
+import { AppVersion } from "../common.js";
 
 interface ErrorDefinition {
   readonly httpStatus: number;
@@ -82,6 +83,19 @@ export const ErrorCode = z.enum(errorCodes);
 /** `CLIENT_VERSION_UNSUPPORTED`의 `details.reason`. 보안 차단 버전보다 낮을 때만 싣습니다(회의1202 28번). */
 export const ClientVersionUnsupportedReason = z.enum(["SECURITY_BLOCKED"]);
 export type ClientVersionUnsupportedReason = z.infer<typeof ClientVersionUnsupportedReason>;
+
+/**
+ * 403 `CLIENT_VERSION_UNSUPPORTED`의 `details` (명세 05장 `CM-091`, 이슈 #123). 앱이 업데이트 안내에 씁니다.
+ * - `currentVersion`: 요청 헤더 `X-App-Version`의 값. `requiredVersion`: 지금 필요한 버전(최소 지원 버전, 보안 차단이면 보안 차단 버전).
+ * - `reason`: 보안 차단 버전보다 낮을 때만 `SECURITY_BLOCKED`, 그 밖에는 `null`.
+ * 필드 이름은 명세에 없어 이 파일에서 정한 `[제안]`입니다.
+ */
+export const ClientVersionUnsupportedDetails = z.strictObject({
+  currentVersion: AppVersion,
+  requiredVersion: AppVersion,
+  reason: ClientVersionUnsupportedReason.nullable(),
+});
+export type ClientVersionUnsupportedDetails = z.infer<typeof ClientVersionUnsupportedDetails>;
 
 /** 잠금·횟수 제한 오류의 `details` (부록 B 239번). 다시 시도할 수 있을 때까지 남은 초. */
 export const RetryAfterDetails = z.object({ retryAfterSec: z.number().int().nonnegative() });

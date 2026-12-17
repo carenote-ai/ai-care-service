@@ -8,6 +8,8 @@ import {
   ActionResponse,
   CLIENT_REQUEST_ID_MAX_LENGTH,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   StateConfirmationResponse,
   EmergencyCallDetail,
   EmergencyCallListItem,
@@ -230,6 +232,32 @@ describe("ContactViewExtensionResponse", () => {
     expect(ContactViewExtensionResponse.safeParse({ contactViewUntil: at, extendCount: 1 }).success).toBe(true);
     expect(ContactViewExtensionResponse.safeParse({ contactViewUntil: at, extendCount: 0 }).success).toBe(false);
     expect(ContactViewExtensionResponse.safeParse({ extendCount: 1 }).success).toBe(false);
+  });
+});
+
+describe("실시간 열람 (F-LIVE-01, 06장 3-5)", () => {
+  const skeleton = { wsTicket: "t-8f" };
+  const video = { url: "wss://media.example.test", roomName: "incident-b0a7", token: "jwt" };
+
+  it("토큰 응답은 영상이 있어도 없어도(video: null) 받는다", () => {
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, skeleton, video }).success).toBe(true);
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, skeleton, video: null }).success).toBe(true);
+  });
+
+  it("스켈레톤 티켓이나 만료 시각이 없으면 거부한다", () => {
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, video: null }).success).toBe(false);
+    expect(LiveTokenResponse.safeParse({ skeleton, video: null }).success).toBe(false);
+    expect(LiveTokenResponse.safeParse({ expiresAt: at, skeleton: { wsTicket: "" }, video: null }).success).toBe(false);
+  });
+
+  it("연장 응답은 새 만료 시각과 연장 횟수를 준다", () => {
+    expect(LiveExtensionResponse.safeParse({ expiresAt: at, extendCount: 1 }).success).toBe(true);
+    expect(LiveExtensionResponse.safeParse({ expiresAt: at, extendCount: 0 }).success).toBe(false);
+  });
+
+  it("오류 코드는 403 LIVE_ACCESS_EXPIRED, 409 LIVE_EXTEND_NOT_ALLOWED다", () => {
+    expect(ERRORS.LIVE_ACCESS_EXPIRED.httpStatus).toBe(403);
+    expect(ERRORS.LIVE_EXTEND_NOT_ALLOWED.httpStatus).toBe(409);
   });
 });
 

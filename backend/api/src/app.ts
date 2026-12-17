@@ -26,6 +26,8 @@ import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
+import { offlineViewLogRoutes, type OfflineViewLogRoutesDeps } from "./offline-view-logs/offline-view-logs.routes.js";
+import { createClientVersionCheck, type ClientVersionDeps } from "./auth/client-version.js";
 import { chatRoutes, type ChatRoutesDeps } from "./chat/chat.routes.js";
 
 export interface BuildAppOptions {
@@ -68,6 +70,10 @@ export interface BuildAppOptions {
   deviceManagement?: DeviceManagementRoutesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 서버 없이 본 기록 올리기 `POST /offline-view-logs`(#123). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  offlineViewLogs?: OfflineViewLogRoutesDeps;
+  /** 앱 버전 확인(#123). 없으면 `X-App-Version`을 검사하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 접두사는 `API_PREFIX`로 채웁니다. */
+  clientVersion?: Omit<ClientVersionDeps, "prefix">;
   /** 보고서 질문 `POST /chat/questions`(#167). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   chat?: ChatRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
@@ -116,6 +122,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(
     async (v1) => {
       // #82(인증), #90(대상자) 등이 여기에 모듈을 더합니다.
+      // 앱 버전 확인(#123)은 모든 모듈보다 앞에서 돕니다(본문 검증보다 먼저 403).
+      if (options.clientVersion) {
+        v1.addHook("onRequest", createClientVersionCheck({ ...options.clientVersion, prefix: API_PREFIX }));
+      }
       if (deviceEvents) {
         await v1.register(deviceEventRoutes(deviceEvents));
       }
@@ -135,6 +145,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.recipients) {
         await v1.register(recipientRoutes(options.recipients));
+      }
+      if (options.offlineViewLogs) {
+        await v1.register(offlineViewLogRoutes(options.offlineViewLogs));
       }
       if (options.guardians) {
         await v1.register(guardianRoutes(options.guardians));

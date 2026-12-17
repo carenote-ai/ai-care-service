@@ -37,6 +37,7 @@ import {
   GuardianRecipientListItem,
   RecipientDetail,
   RecipientListItem,
+  RecipientOfflineCacheItem,
   RecipientStaffDetail,
   RecipientUpdateRequest,
 } from "./recipients/index.js";
@@ -44,6 +45,8 @@ import {
   ActionRequest,
   ActionResponse,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   StateConfirmationResponse,
   IncidentReopeningResponse,
   EmergencyCallDetail,
@@ -64,6 +67,7 @@ import {
   NotificationEventResponse,
   NotificationContentResponse,
 } from "./notifications/index.js";
+import { OfflineViewLogRequest, OfflineViewLogResponse } from "./offline-view-logs/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
 import {
   AdminReportDetail,
@@ -168,6 +172,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "logout-request": LogoutRequest,
   me: Me,
   "recipient-list-item": RecipientListItem,
+  "recipient-offline-cache-item": RecipientOfflineCacheItem,
+  "offline-view-log-request": OfflineViewLogRequest,
+  "offline-view-log-response": OfflineViewLogResponse,
   "guardian-recipient-list-item": GuardianRecipientListItem,
   "recipient-detail": RecipientDetail,
   "recipient-admin-detail": RecipientAdminDetail,
@@ -196,6 +203,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "guardian-incident-detail": GuardianIncidentDetail,
   "incident-clips-response": IncidentClipsResponse,
   "contact-view-extension-response": ContactViewExtensionResponse,
+  "live-token-response": LiveTokenResponse,
+  "live-extension-response": LiveExtensionResponse,
   "state-confirmation-response": StateConfirmationResponse,
   "incident-reopening-response": IncidentReopeningResponse,
   "action-request": ActionRequest,

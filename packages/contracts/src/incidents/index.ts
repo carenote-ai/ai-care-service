@@ -323,6 +323,43 @@ export const ContactViewExtensionResponse = z.looseObject({
 });
 export type ContactViewExtensionResponse = z.infer<typeof ContactViewExtensionResponse>;
 
+// ── 실시간 열람 `POST /incidents/{incidentId}/live-tokens`·`live-extensions` (F-LIVE-01, 06장 3-5, 이슈 #182) ──
+
+/** 실시간 스켈레톤 WebSocket 접속용 1회용 티켓. 발급 뒤 `live.ws_ticket_ttl_sec`초 안에 한 번만 쓸 수 있습니다. */
+export const LiveSkeletonToken = z.looseObject({ wsTicket: z.string().min(1) });
+export type LiveSkeletonToken = z.infer<typeof LiveSkeletonToken>;
+
+/** LiveKit 시청 접속 정보. 영상에 동의하지 않은 대상자이거나 영상 기능이 꺼져 있으면 응답의 `video`가 `null`입니다. */
+export const LiveVideoToken = z.looseObject({
+  url: z.string().min(1),
+  roomName: z.string().min(1),
+  token: z.string().min(1),
+});
+export type LiveVideoToken = z.infer<typeof LiveVideoToken>;
+
+/**
+ * `POST /incidents/{incidentId}/live-tokens`는 본문이 없습니다. 로그인한 수신자별로 발급합니다.
+ * `expiresAt`은 열람이 끝나는 시각이고, 토큰 유효시간은 그 시각 이하입니다. 영상 미동의는 오류가 아니라 200과 `video: null`입니다(G-76).
+ * 열람 시간이 끝났거나 조치 뒤면 403 `LIVE_ACCESS_EXPIRED`입니다. 관리자 토큰은 403입니다.
+ */
+export const LiveTokenResponse = z.looseObject({
+  expiresAt: DateTime,
+  skeleton: LiveSkeletonToken,
+  video: LiveVideoToken.nullable(),
+});
+export type LiveTokenResponse = z.infer<typeof LiveTokenResponse>;
+
+/**
+ * `POST /incidents/{incidentId}/live-extensions`는 본문이 없습니다. 1·2차 담당자만, 사건이 진행 중일 때, 사건당 `incident.live_extend_max_count`번까지 받습니다.
+ * 응답은 누른 시점부터 `incident.live_link_ttl_min`분 뒤의 새 `expiresAt`과 지금까지 연장한 횟수입니다(G-75). 넘으면 409 `LIVE_EXTEND_NOT_ALLOWED`입니다.
+ * `extendCount`는 명세 06장에 없어 `[제안]`입니다.
+ */
+export const LiveExtensionResponse = z.looseObject({
+  expiresAt: DateTime,
+  extendCount: z.number().int().positive(),
+});
+export type LiveExtensionResponse = z.infer<typeof LiveExtensionResponse>;
+
 // ── "상태 확인됨" `POST /incidents/{incidentId}/state-confirmations` (F-ESC-10 4번, 이슈 #129) ──
 
 /**
