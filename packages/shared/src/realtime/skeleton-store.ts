@@ -10,6 +10,7 @@ import type { RedisLike } from "./redis.js";
 //    - `recheck`           진행 중인 재확인 요청의 번호와 검사를 통과한 좌표가 왔는지
 //    - `reject:{deviceId}` 같은 폰의 거부 횟수
 //    - `seq:{recheckRequestId}:{deviceId}` 재확인 요청마다, 카메라마다 마지막으로 받은 순번
+//    - `summary:{deviceId}` 카메라마다 마지막으로 받은 자세 요약(F-ESC-11, #177). 실시간 좌표가 끊겼을 때 재확인의 두 번째 자료
 // 시각은 서버가 받은 시각입니다(기기 시계를 믿지 않음).
 
 /** 최신 프레임과 판정 자료의 보관 시간. 명세 F-DET-07 2번(인프라 3.9)의 10분. 설정 키가 없어 상수로 둡니다(PR 본문에 적음). */
@@ -236,11 +237,22 @@ export interface RecheckCamera {
 }
 
 /** 사건의 카메라별 판정 자료와 진행 중인 재확인 요청 번호. 판정 규칙은 `@ai-care/shared/escalation`의 `decideRecheck`에 있습니다. */
-export async function readRecheckCameras(redis: RedisLike, incidentId: string): Promise<{ recheckRequestId: string | null; cameras: RecheckCamera[] }> {
+export async function readRecheckCameras(
+  redis: RedisLike,
+  incidentId: string,
+): Promise<{ recheckRequestId: string | null; cameras: RecheckCamera[]; summaries: PostureSummaryRecord[] }> {
   const hash = await redis.hgetall(judgmentKey(incidentId));
   const recheck = parse<RecheckRecord>(hash.recheck);
   const cameras: RecheckCamera[] = [];
+  const summaries: PostureSummaryRecord[] = [];
   for (const [field, raw] of Object.entries(hash)) {
+    if (field.startsWith("summary:")) {
+      const summary = parse<PostureSummaryRecord>(raw);
+      if (summary) {
+        summaries.push(summary);
+      }
+      continue;
+    }
     if (!field.startsWith("device:")) {
       continue;
     }
@@ -257,7 +269,7 @@ export async function readRecheckCameras(redis: RedisLike, incidentId: string): 
       isStandingRecovered: record.isStandingRecovered ?? false,
     });
   }
-  return { recheckRequestId: recheck?.requestId ?? null, cameras };
+  return { recheckRequestId: recheck?.requestId ?? null, cameras, summaries };
 }
 
 /** "상태를 볼 수 없음"(#129) 판정이 읽는 카메라 한 대의 좌표 수신 상태. 시각은 서버가 받은 시각(ms)입니다. */
@@ -283,6 +295,42 @@ export async function readCameraPresence(redis: RedisLike, incidentId: string): 
     cameras.push({ deviceId: field.slice("device:".length), lastFrameAtMs: record.lastFrameAtMs, streakSinceMs: record.streakSinceMs ?? record.lastFrameAtMs });
   }
   return cameras;
+}
+
+/**
+ * 감지 폰이 상태 조회에 실어 보낸 자세 요약(F-ESC-11). 좌표는 없습니다. 시각은 서버가 받은 시각입니다.
+ * `requestId`는 재확인 중 검사를 통과한 요약에만 있고, 그 밖의 요약은 null입니다(재확인에 쓰지 않음).
+ */
+export interface PostureSummaryRecord {
+  deviceId: string;
+  requestId: string | null;
+  posture: PostureSummary;
+  receivedAtMs: number;
+}
+
+export const postureSummaryField = (deviceId: string) => `summary:${deviceId}`;
+
+/** 카메라(기기)마다 가장 최근 자세 요약 하나를 둡니다. 카메라마다 자기 필드만 쓰므로 서로 덮어쓰지 않습니다. */
+export async function storePostureSummary(redis: RedisLike, incidentId: string, record: PostureSummaryRecord): Promise<void> {
+  const key = judgmentKey(incidentId);
+  await redis.hset(key, postureSummaryField(record.deviceId), JSON.stringify(record));
+  await redis.expire(key, SKELETON_TTL_SEC);
+}
+
+/** 사건에 저장된 자세 요약 전부(카메라마다 하나). */
+export async function readPostureSummaries(redis: RedisLike, incidentId: string): Promise<PostureSummaryRecord[]> {
+  const hash = await redis.hgetall(judgmentKey(incidentId));
+  const summaries: PostureSummaryRecord[] = [];
+  for (const [field, raw] of Object.entries(hash)) {
+    if (!field.startsWith("summary:")) {
+      continue;
+    }
+    const record = parse<PostureSummaryRecord>(raw);
+    if (record) {
+      summaries.push(record);
+    }
+  }
+  return summaries;
 }
 
 /** 새 재확인 요청 번호를 판정 자료에 둡니다. 이 번호의 좌표가 검사를 통과하기 전까지 결과는 "판정 불가"입니다. */

@@ -28,7 +28,7 @@ import { REALTIME_CHANNEL, type RealtimeBusMessage } from "../realtime/bus.js";
 import { createIncidentUpdatedNotifier } from "../realtime/incident-updated.js";
 import { markDeviceConnected } from "../realtime/presence.js";
 import { createMemoryRedisHub, type RedisLike } from "../realtime/redis.js";
-import { recordFrameForJudgment } from "../realtime/skeleton-store.js";
+import { recordFrameForJudgment, storePostureSummary } from "../realtime/skeleton-store.js";
 import { createCallCapGate, type CallCapConfig } from "./call-gate.js";
 import { processDlqMessage } from "./dlq.js";
 import { createEscalationPhaseRegistry, runEscalationPhase } from "./phase-registry.js";
@@ -367,6 +367,61 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       const notes = await notesOf(w.incidentId);
       expect(notes.map((n) => n.type)).toEqual(["INCIDENT_RECOVERED", "INCIDENT_RECOVERED", "INCIDENT_RECOVERED"]);
       expect(notes.map((n) => n.userId).sort()).toEqual([w.first, w.second, w.guardian].sort());
+    });
+
+    describe("실시간 좌표 없이 자세 요약만 있을 때 (F-ESC-11, #177)", () => {
+      /** 지금 요청 번호로 검사를 통과한 요약을 `secAgo`초 전에 받았다고 둡니다. */
+      async function summary(w: World, posture: "LYING" | "SIT_OR_STAND" | "NOT_VISIBLE", secAgo = 5) {
+        const incident = await incidentOf(w.incidentId);
+        await storePostureSummary(redis, w.incidentId, { deviceId: w.deviceIds[0]!, requestId: incident.recheckRequestId, posture, receivedAtMs: clockMs - secAgo * 1000 });
+      }
+
+      it("요약이 누움이면 위험 지속이고 119(모의) 접수가 1건 생긴다. 사건 이력의 사유는 SUMMARY_DANGER", async () => {
+        const w = await world();
+        const app = worker({ alert: NO_SYSTEM_CAP });
+        await startRecheck(w, app);
+        await summary(w, "LYING");
+
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", recheckResult: "DANGER_PERSISTS" });
+        expect(await callsOf(w.incidentId)).toEqual([expect.objectContaining({ trigger: "NO_RESPONSE" })]);
+        expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ result: "DANGER_PERSISTS", reason: "SUMMARY_DANGER" });
+      });
+
+      it("요약이 앉음·섬이면 회복이라 119가 나가지 않고 회복 확인 대기가 된다(요약만으로 회복을 판정해도 되는지는 보안 확인 전)", async () => {
+        const w = await world();
+        const app = worker({ alert: NO_SYSTEM_CAP });
+        await startRecheck(w, app);
+        await summary(w, "SIT_OR_STAND");
+
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RECOVERY_PENDING", recheckResult: "RECOVERED" });
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+      });
+
+      it("실시간 좌표가 10초 안에 있으면 요약은 쓰지 않는다(좌표는 위험 지속, 요약은 앉음)", async () => {
+        const w = await world();
+        const app = worker({ alert: NO_SYSTEM_CAP });
+        await startRecheck(w, app);
+        await frames(w, 0, "LYING");
+        await summary(w, "SIT_OR_STAND");
+
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", recheckResult: "DANGER_PERSISTS" });
+        expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ reason: "NOT_UPRIGHT" });
+      });
+
+      it("받은 지 40초가 넘은 요약은 쓰지 않아 판정 불가다", async () => {
+        const w = await world();
+        const app = worker({ alert: NO_SYSTEM_CAP });
+        await startRecheck(w, app);
+        await summary(w, "LYING", config.alert.recheck_summary_stale_sec + 1);
+
+        expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+        expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK", recheckResult: null });
+        expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" });
+        expect(await callsOf(w.incidentId)).toHaveLength(0);
+      });
     });
 
     it("재확인 중 받은 좌표가 10초보다 오래됐으면 판정 불가가 되고, 새 요청 번호로 RECHECK_REQUEST와 CHECK_STATE(붙은 기기 포함)가 나간다", async () => {

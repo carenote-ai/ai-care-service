@@ -150,6 +150,20 @@ describe("119 접수 뒤 조치로 끝난 사건(이슈 374, 12/9 시연 재점�
     expect(actionPanel(d, time, NOW).buttons.map((b) => [b.key, b.disabled])).toContainEqual(["CALL_119", false]);
   });
 
+  it("실시간 연결이 끊기고 감지 폰의 자세 요약이 있으면 '실시간 연결 끊김. 감지 폰 보고: …' 띠가 보인다(F-ESC-11)", () => {
+    const withSummary = (postureSummary: "LYING" | "SIT_OR_STAND" | "NOT_VISIBLE") =>
+      detail({ status: "NOTIFYING_2ND", chain: { ...detail().chain, observation: { isRealtimeOk: false, postureSummary } } });
+    expect(statusBands(withSummary("LYING"), time)).toEqual([{ id: "REALTIME_DOWN", tone: "info", text: "실시간 연결 끊김. 감지 폰 보고: 누워 있음" }]);
+    expect(statusBands(withSummary("SIT_OR_STAND"), time)[0]?.text).toBe("실시간 연결 끊김. 감지 폰 보고: 앉거나 서 있음");
+    expect(statusBands(withSummary("NOT_VISIBLE"), time)[0]?.text).toBe("실시간 연결 끊김. 감지 폰 보고: 사람이 보이지 않음");
+  });
+
+  it("실시간이 정상이거나 요약이 없거나 체인이 끝났으면 실시간 연결 끊김 띠가 없다", () => {
+    expect(statusBands(detail(), time)).toEqual([]);
+    expect(statusBands(detail({ chain: { ...detail().chain, observation: { isRealtimeOk: false, postureSummary: null } } }), time)).toEqual([]);
+    expect(statusBands(detail({ status: "RESOLVED", chain: { ...detail().chain, observation: { isRealtimeOk: false, postureSummary: "LYING" } } }), time)).toEqual([]);
+  });
+
   it("끝난 사건에서 접수가 확인됐으면 배지 '119 신고됨'이고 접수 안 됨 띠와 '119 신고' 버튼이 없다", () => {
     const d = resolvedAfterAuto();
     expect(stepLabel(d)).toBe("119 신고됨");

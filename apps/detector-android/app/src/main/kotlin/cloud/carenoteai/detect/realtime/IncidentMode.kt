@@ -1,5 +1,7 @@
 package cloud.carenoteai.detect.realtime
 
+import cloud.carenoteai.detect.api.PostureSummary
+import cloud.carenoteai.detect.api.PostureSummaryReport
 import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.pose.Landmark
 
@@ -10,6 +12,7 @@ import cloud.carenoteai.detect.pose.Landmark
  * - 멈춤: `INCIDENT_MODE_STOP`([stop]), 상태 조회가 유지하지 말라고 함([onState]), 서버에 [stopIfUnreachable]의 시간 동안 닿지 않음.
  * - 재확인: `RECHECK_REQUEST`를 받으면 그 요청 번호를 싣고 순번을 1부터 다시 셉니다. 순번은 이 폰 안에서만 늘어납니다(부록 B 270번).
  *   재확인 중이 아니면 요청 번호는 `null`, 순번은 0입니다(contracts `SkeletonFramePayload.seq`는 0 이상).
+ * - 자세 요약(F-ESC-11, #177): 사건 모드의 상태 조회가 마지막 자세를 요약해 싣습니다([nextSummary]). 순번은 좌표와 같은 것을 이어 셉니다(부록 B 270번).
  * - 사건 모드를 멈추거나 다른 사건으로 바뀌면 요청 번호와 순번을 버립니다.
  *
  * 여러 스레드(WebSocket 수신, 상태 조회, 분석 스레드)가 부르므로 모든 함수는 잠금 안에서 돕니다. [Listener]도 잠금 안에서 불립니다.
@@ -24,6 +27,8 @@ class IncidentMode(private val listener: Listener) {
     private var recheckRequestId: String? = null
     private var seq = 0
     private var lastContactMs: Long? = null
+    private var lastPosture: Posture? = null
+    private var lastPostureMs: Long? = null
 
     /**
      * 마지막 상태 조회가 알려 준 "회복 확인 대기 중". [onState]가 매번 덮어쓰고,
@@ -50,6 +55,8 @@ class IncidentMode(private val listener: Listener) {
         this.incidentId = incidentId
         recheckRequestId = null
         seq = 0
+        lastPosture = null
+        lastPostureMs = null
         listener.onChanged(incidentId)
     }
 
@@ -62,6 +69,8 @@ class IncidentMode(private val listener: Listener) {
         recheckRequestId = null
         seq = 0
         lastContactMs = null
+        lastPosture = null
+        lastPostureMs = null
         listener.onChanged(null)
     }
 
@@ -113,8 +122,10 @@ class IncidentMode(private val listener: Listener) {
      * [landmarks]가 관절 33개가 아니면(사람 없음) 좌표 없이 보냅니다.
      */
     @Synchronized
-    fun nextFrame(deviceId: String, posture: Posture, landmarks: List<Landmark>, landmarkCount: Int): OutgoingFrame? {
+    fun nextFrame(deviceId: String, posture: Posture, landmarks: List<Landmark>, landmarkCount: Int, nowMs: Long = System.currentTimeMillis()): OutgoingFrame? {
         val current = incidentId ?: return null
+        lastPosture = posture
+        lastPostureMs = nowMs
         val requestId = recheckRequestId
         val frameSeq = if (requestId != null) ++seq else 0
         return OutgoingFrame(
@@ -125,6 +136,27 @@ class IncidentMode(private val listener: Listener) {
             recheckRequestId = requestId,
             seq = frameSeq,
         )
+    }
+
+    /**
+     * 사건 모드면 상태 조회에 실을 자세 요약을 만들고, 아니면 `null`(F-ESC-11 1번). 좌표는 싣지 않습니다.
+     * 마지막 자세를 받은 지 [staleMs] 넘게 지났거나 한 번도 없으면 사람이 안 보이는 것으로 보냅니다(분석이 멈춘 폰이 낡은 누움을 보고하지 않게).
+     * 재확인 중이면 요청 번호를 싣고 좌표와 같은 순번을 하나 올립니다.
+     */
+    @Synchronized
+    fun nextSummary(nowMs: Long, staleMs: Long): PostureSummaryReport? {
+        if (incidentId == null) return null
+        val posture = lastPosture
+        val at = lastPostureMs
+        val summary = if (posture == null || at == null || nowMs - at > staleMs) PostureSummary.NOT_VISIBLE else summaryOf(posture)
+        val requestId = recheckRequestId
+        return PostureSummaryReport(summary, requestId, if (requestId != null) ++seq else 0)
+    }
+
+    private fun summaryOf(posture: Posture): PostureSummary = when (posture) {
+        Posture.LYING -> PostureSummary.LYING
+        Posture.SITTING, Posture.STANDING -> PostureSummary.SIT_OR_STAND
+        Posture.UNKNOWN -> PostureSummary.NOT_VISIBLE
     }
 
     private fun adoptRecheck(requestId: String) {

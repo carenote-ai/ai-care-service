@@ -7,7 +7,7 @@ import { createLogger } from "../logger.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createRecipient, createUser } from "../queue/test-fixtures.js";
 import { createMemoryRedisHub, type RedisLike } from "../realtime/redis.js";
-import { recordFrameForJudgment } from "../realtime/skeleton-store.js";
+import { recordFrameForJudgment, storePostureSummary } from "../realtime/skeleton-store.js";
 import { createEscalationPhaseRegistry, runEscalationPhase } from "./phase-registry.js";
 import { confirmIncidentState, createUnobservedHandlers, runUnobservedCheck, type UnobservedCheckDeps } from "./unobserved.js";
 
@@ -135,6 +135,27 @@ describe.skipIf(!TEST_DB_URL)("상태를 볼 수 없음 (#129)", () => {
       await check();
 
       expect((await incidentOf(w.incidentId)).timerPhase).toBe("UNOBSERVED");
+    });
+
+    it("좌표는 없어도 감지 폰의 자세 요약이 40초 안에 왔고 사람이 보이면 들어가지 않는다(요약으로 판정, F-ESC-11)", async () => {
+      const w = await world({ receivedSecAgo: 60 });
+      await storePostureSummary(redis, w.incidentId, { deviceId: randomUUID(), requestId: null, posture: "LYING", receivedAtMs: Date.now() - 20 * SEC });
+
+      const result = await check();
+
+      expect(result.entered).toBe(0);
+      expect((await incidentOf(w.incidentId)).timerPhase).toBe("READ");
+    });
+
+    it("요약이 사람 안 보임뿐이거나 40초가 넘었으면 둘 다 없는 것이라 들어간다", async () => {
+      const notVisible = await world({ receivedSecAgo: 60 });
+      await storePostureSummary(redis, notVisible.incidentId, { deviceId: randomUUID(), requestId: null, posture: "NOT_VISIBLE", receivedAtMs: Date.now() - 5 * SEC });
+      const old = await world({ receivedSecAgo: 60 });
+      await storePostureSummary(redis, old.incidentId, { deviceId: randomUUID(), requestId: null, posture: "LYING", receivedAtMs: Date.now() - (A.recheck_summary_stale_sec + 5) * SEC });
+
+      const result = await check();
+
+      expect(result.entered).toBe(2);
     });
 
     it("카메라 2대 중 1대만 좌표가 들어와도 들어가지 않는다", async () => {

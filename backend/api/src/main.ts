@@ -327,7 +327,7 @@ const app = await buildApp({
       }
     : undefined,
   // 브라우저 화면의 `Origin`은 `WEB_ORIGINS`만 받습니다(F-LIVE-01, 보안 SR-14·15). `Origin`이 없는 네이티브 연결(감지 앱)은 토큰으로만 봅니다.
-  realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes }, allowedOrigins: webOrigins },
+  realtime: { gateway: realtime.gateway, deviceState: { db: database.db, verifyDeviceToken, modes: realtime.modes, rechecks: realtime.rechecks }, allowedOrigins: webOrigins },
   deviceEvents,
   // 관리자 모의 낙상(#415). 관리자 확인에 서명 키가 필요합니다.
   mockFalls: env.AUTH_JWT_SECRET
