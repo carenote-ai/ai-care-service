@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { DeviceConfigResponse, DeviceShadowModelResponse } from "@ai-care/contracts";
+import { DeviceCalibrationResponse, DeviceConfigResponse, DeviceShadowModelResponse } from "@ai-care/contracts";
 import { createLogger, loadAppliedConfig } from "@ai-care/shared";
 import { createOutbox } from "@ai-care/shared/queue";
 import { migrateUp, schema } from "@ai-care/shared/db";
@@ -127,6 +127,51 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
     expect(res.body).not.toContain("가명대상자");
     expect(res.body).not.toContain("테스트동");
     expect(res.body).not.toContain(w.tokenId);
+  });
+
+  describe("바닥 기준선 저장 PUT /devices/{deviceId}/calibration (#174, F-DEV-03)", () => {
+    const put = (app: FastifyInstance, deviceId: string, token: string | null, body: unknown) =>
+      app.inject({ method: "PUT", url: `/api/v1/devices/${deviceId}/calibration`, headers: token ? { authorization: `Bearer ${token}` } : {}, payload: body as object });
+    const code = (res: { json(): unknown }) => (res.json() as { error: { code: string } }).error.code;
+
+    it("저장한 값은 응답으로 돌아오고 감지 설정 응답의 floorLineY로 내려간다", async () => {
+      const w = await world();
+      const { app } = await appFor("operation", "1.0.0");
+      const res = await put(app, w.deviceId, w.token, { floorLineY: 0.65 });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["cache-control"]).toBe("no-store");
+      const body = res.json() as { data: unknown; meta: { serverTime?: string } };
+      expect(DeviceCalibrationResponse.parse(body.data)).toEqual({ floorLineY: 0.65 });
+      expect(typeof body.meta.serverTime).toBe("string");
+      const config = DeviceConfigResponse.parse(((await get(app, w.deviceId, w.token)).json() as { data: unknown }).data);
+      expect(config.device.floorLineY).toBe(0.65);
+      // 다시 저장하면 마지막 값이 이깁니다.
+      await put(app, w.deviceId, w.token, { floorLineY: 0 });
+      expect(DeviceConfigResponse.parse(((await get(app, w.deviceId, w.token)).json() as { data: unknown }).data).device.floorLineY).toBe(0);
+    });
+
+    it.each([[-0.01], [1.01], [82], ["0.8"], [null]])("0~1 범위 밖이거나 숫자가 아닌 값(%j)은 400 VALIDATION_FAILED이고 저장하지 않는다", async (value) => {
+      const w = await world();
+      const { app } = await appFor("operation", "1.0.0");
+      const res = await put(app, w.deviceId, w.token, { floorLineY: value });
+      expect([res.statusCode, code(res)]).toEqual([400, "VALIDATION_FAILED"]);
+      const [row] = await db.select({ y: devices.floorLineY }).from(devices).where(eq(devices.id, w.deviceId));
+      expect(row!.y).toBe("0.8");
+    });
+
+    it("토큰이 없거나 다른 기기 것이면 401 AUTH_TOKEN_INVALID, 폐기된 기기는 401 DEVICE_TOKEN_REVOKED이고 저장하지 않는다", async () => {
+      const w = await world();
+      const other = await world();
+      const { app } = await appFor("operation", "1.0.0");
+      expect([(await put(app, w.deviceId, null, { floorLineY: 0.5 })).statusCode]).toEqual([401]);
+      const wrong = await put(app, w.deviceId, other.token, { floorLineY: 0.5 });
+      expect([wrong.statusCode, code(wrong)]).toEqual([401, "AUTH_TOKEN_INVALID"]);
+      await db.update(devices).set({ status: "REVOKED", revokedAt: new Date() }).where(eq(devices.id, w.deviceId));
+      const revoked = await put(app, w.deviceId, w.token, { floorLineY: 0.5 });
+      expect([revoked.statusCode, code(revoked)]).toEqual([401, "DEVICE_TOKEN_REVOKED"]);
+      const [row] = await db.select({ y: devices.floorLineY }).from(devices).where(eq(devices.id, w.deviceId));
+      expect(row!.y).toBe("0.8");
+    });
   });
 
   describe("섀도 모델 받기 GET /devices/{deviceId}/shadow-model (#651, 06장 3-9)", () => {
