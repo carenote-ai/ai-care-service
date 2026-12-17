@@ -56,6 +56,16 @@ describe("PushTapNavigator", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}"}`));
   });
 
+  it("긴급 알림의 대상자 번호를 상태로 넘겨 서버가 꺼졌을 때 CM-090이 찾게 한다", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    const recipientId = "33333333-3333-4333-8333-333333333333";
+    s.send({ notificationId: NOTIF, incidentId: INCIDENT, recipientId });
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}","recipientId":"${recipientId}"}`),
+    );
+  });
+
   it("앱이 꺼져 있다가 알림으로 켜졌으면(세션 확인 중에 누름이 와도) 확인이 끝난 뒤 그 화면으로 간다", async () => {
     await setup("TEST-S01", true);
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}"}`));
@@ -116,5 +126,53 @@ describe("PushTapNavigator", () => {
     fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "로그인" }));
     await waitFor(() => expect(where()).toMatch(new RegExp(`^/incidents/${INCIDENT} `)));
+  });
+
+  it("서버에 닿지 못해도 시작 화면에 머물지 않고 긴급 알림의 대상자 번호와 함께 사건 주소로 간다(CM-090, 이슈 124)", async () => {
+    let down = false;
+    let inner: typeof fetch = () => Promise.reject(new TypeError("not ready"));
+    const h = createHarness({ fetch: ((...args: Parameters<typeof fetch>) => (down ? Promise.reject(new TypeError("down")) : inner(...args))) as typeof fetch });
+    inner = h.server.fetch;
+    await h.services.session.login("TEST-S01", "x");
+    down = true;
+    const recipientId = "33333333-3333-4333-8333-333333333333";
+    const push: PushSource = {
+      subscribe: () => () => {},
+      onNotificationTap(listener) {
+        listener({ notificationId: NOTIF, incidentId: INCIDENT, recipientId });
+        return () => {};
+      },
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider services={{ ...h.services, push }}>
+          <MemoryRouter initialEntries={["/"]}>
+            <PushTapNavigator />
+            <App />
+            <Where />
+          </MemoryRouter>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toContain(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}","recipientId":"${recipientId}"}`));
+  });
+
+  it("서버가 닿지 않을 때 담당자 사건 주소로 갔다가 보호자로 확인되면 보호자 사건 화면으로 옮긴다(이슈 124)", async () => {
+    const h = createHarness();
+    await h.services.session.login("TEST-G01", "x");
+    const state = { notificationId: NOTIF, recipientId: "33333333-3333-4333-8333-333333333333" };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider services={h.services}>
+          <MemoryRouter initialEntries={[{ pathname: `/incidents/${INCIDENT}`, state }]}>
+            <PushTapNavigator />
+            <Routes>
+              <Route path="*" element={<Where />} />
+            </Routes>
+          </MemoryRouter>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/gd/incidents/${INCIDENT} ${JSON.stringify(state)}`));
   });
 });

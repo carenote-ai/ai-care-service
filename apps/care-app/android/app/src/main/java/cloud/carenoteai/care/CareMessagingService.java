@@ -98,6 +98,8 @@ public class CareMessagingService extends MessagingService {
         open.putExtra("channel", decision.channel);
         if (decision.incidentId != null) open.putExtra("incidentId", decision.incidentId);
         if (decision.visitLogId != null) open.putExtra("visitLogId", decision.visitLogId);
+        // 대상자 번호(UUID). 이름·전화번호는 싣지 않습니다. API 서버가 꺼졌을 때 저장 목록에서 찾는 키입니다.
+        if (decision.recipientId != null) open.putExtra("recipientId", decision.recipientId);
         PendingIntent tap = PendingIntent.getActivity(
             this,
             // 같은 태그는 알림 창에 하나뿐이라 누름 값도 마지막 알림의 것 하나면 됩니다.

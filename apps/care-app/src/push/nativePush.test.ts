@@ -49,6 +49,20 @@ describe("createNativePushSource.onNotificationTap (알림을 눌러 들어옴)"
     expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT }]);
   });
 
+  it("긴급 알림의 대상자 번호(UUID)를 함께 넘기고, UUID가 아니면 그 번호만 버린다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    const recipientId = "33333333-3333-4333-8333-333333333333";
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, recipientId } } });
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, recipientId: "김순자" } } });
+    expect(taps).toEqual([
+      { notificationId: NOTIF, incidentId: INCIDENT, recipientId },
+      { notificationId: NOTIF, incidentId: INCIDENT },
+    ]);
+  });
+
   it("ID가 없거나 UUID가 아니면 버린다", async () => {
     const f = fakePlugin();
     const taps: unknown[] = [];

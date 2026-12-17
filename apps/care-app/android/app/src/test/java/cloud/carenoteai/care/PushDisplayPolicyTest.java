@@ -125,4 +125,16 @@ public class PushDisplayPolicyTest {
         System.arraycopy(b, 0, out, a.length, b.length);
         return out;
     }
+
+    @Test
+    public void 대상자_번호는_UUID_그대로_담고_없으면_null이다() {
+        PushDisplayPolicy.Decision withId = PushDisplayPolicy.decide(
+            data("channel", "EMERGENCY", "notificationId", "n-1", "incidentId", "i-1", "recipientId", " r-1 ")
+        );
+        assertNotNull(withId);
+        assertEquals("r-1", withId.recipientId);
+        PushDisplayPolicy.Decision without = PushDisplayPolicy.decide(data("channel", "EMERGENCY", "notificationId", "n-1", "incidentId", "i-1"));
+        assertNotNull(without);
+        assertNull(without.recipientId);
+    }
 }
