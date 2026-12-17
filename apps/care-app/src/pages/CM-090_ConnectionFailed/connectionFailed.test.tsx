@@ -14,10 +14,11 @@ const state = vi.hoisted(() => ({
   status: "unreachable" as string,
   retry: undefined as unknown as ReturnType<typeof vi.fn>,
   offlineList: null as unknown,
+  offlineViewLogs: null as unknown,
 }));
 
 vi.mock("../../session/SessionProvider.js", () => ({
-  useServices: () => ({ offlineList: state.offlineList }),
+  useServices: () => ({ offlineList: state.offlineList, offlineViewLogs: state.offlineViewLogs }),
   useSession: () => ({ status: state.status, retry: state.retry }),
 }));
 
@@ -33,6 +34,7 @@ beforeEach(() => {
   state.status = "unreachable";
   state.retry = vi.fn();
   state.offlineList = null;
+  state.offlineViewLogs = null;
 });
 
 describe("CM-090 연결 실패(긴급 형태)", () => {
@@ -64,6 +66,34 @@ describe("CM-090 연결 실패(긴급 형태)", () => {
   it("저장소가 없어도(PC 브라우저) 119 안내를 보인다", async () => {
     render(<ConnectionFailed recipientId={kim.id} />);
     expect(await screen.findByText("응급 시 직접 119에 신고하세요.")).toBeTruthy();
+  });
+
+  it("전화번호를 보이면 서버 없이 본 기록을 한 번만 남긴다", async () => {
+    await withList([kim]);
+    const add = vi.fn().mockResolvedValue(undefined);
+    state.offlineViewLogs = { add };
+    const incidentId = "55555555-5555-4555-8555-555555555555";
+    const view = render(<ConnectionFailed recipientId={kim.id} incidentId={incidentId} />);
+    await screen.findByText("김순자");
+    view.rerender(<ConnectionFailed recipientId={kim.id} incidentId={incidentId} />);
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(add).toHaveBeenCalledWith({ incidentId, recipientId: kim.id });
+  });
+
+  it("전화번호가 없거나 목록에 없거나 사건 ID가 없으면 기록을 남기지 않는다", async () => {
+    await withList([kim, lee]);
+    const add = vi.fn().mockResolvedValue(undefined);
+    state.offlineViewLogs = { add };
+    const incidentId = "55555555-5555-4555-8555-555555555555";
+    render(<ConnectionFailed recipientId={lee.id} incidentId={incidentId} />);
+    await screen.findByText("이영희");
+    cleanup();
+    render(<ConnectionFailed recipientId="33333333-3333-4333-8333-333333333333" incidentId={incidentId} />);
+    await screen.findByText("응급 시 직접 119에 신고하세요.");
+    cleanup();
+    render(<ConnectionFailed recipientId={kim.id} />);
+    await screen.findByText("김순자");
+    expect(add).not.toHaveBeenCalled();
   });
 
   it("다시 시도는 세션 확인을 다시 한다", async () => {

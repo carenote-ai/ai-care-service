@@ -25,7 +25,7 @@ createRoot(document.getElementById("root")!).render(
       <SessionProvider services={services}>
         <PushRegistrar />
         <PushSettingsReporter />
-        <OfflineListSync store={services.offlineList ?? null} />
+        <OfflineListSync store={services.offlineList ?? null} logs={services.offlineViewLogs ?? null} />
         <BrowserRouter>
           <PushTapNavigator />
           <App />

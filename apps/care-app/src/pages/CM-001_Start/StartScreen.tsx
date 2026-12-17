@@ -9,7 +9,9 @@ export function StartScreen() {
   const location = useLocation();
   // 긴급 알림을 눌러 들어왔는데 서버에 닿지 못하면 저장 목록으로 이름과 전화 걸기를 보여 줍니다(CM-090, F-OPS-07).
   const recipientId = (location.state as { recipientId?: unknown } | null)?.recipientId;
-  if (status === "unreachable" && typeof recipientId === "string") return <ConnectionFailed recipientId={recipientId} />;
+  // 알림을 누르면 담당자 사건 주소(`/incidents/:id`)로 옵니다. 이 사건 ID가 본 기록의 대상입니다.
+  const incidentId = /^\/incidents\/([^/]+)$/.exec(location.pathname)?.[1];
+  if (status === "unreachable" && typeof recipientId === "string") return <ConnectionFailed recipientId={recipientId} incidentId={incidentId} />;
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-page p-4 text-fg">
       <h1 className="text-big font-bold text-fg-strong">돌봄노트</h1>

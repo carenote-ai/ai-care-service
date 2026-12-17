@@ -4,7 +4,7 @@
 이 폴더는 Capacitor가 만든 Android 프로젝트이고, 웹 코드는 `apps/care-app/src/`에 있습니다.
 
 원격 화면을 불러오지 못하면(서버 꺼짐, 5xx) APK에 넣은 연결 실패 화면(`CM-090` 최소 형태, `../offline/offline.html`)이 뜨고 "다시 시도"가 원격 주소를 다시 엽니다. 이 화면에서 뒤로 버튼을 누르면 앱을 나갑니다.
-갱신 토큰과 서버 없이 보는 목록(1·2차 배정 대상자의 번호·이름·전화번호, 7일 기한)은 기기 암호화 저장소(`CareSecureStoragePlugin`, Android Keystore)에 둡니다. 내장 긴급 화면(`ST-010`·`ST-020`), 버전 확인(`CM-091`)은 아직 없습니다. FE는 떠 있고 API 서버만 닿지 않을 때는 긴급 알림의 `recipientId`로 저장 목록에서 이름과 전화 걸기를 보여 주는 `CM-090`(긴급 형태, `src/pages/CM-090_ConnectionFailed`)이 뜹니다. FE까지 꺼진 경우(내장 `offline.html`)의 이름 표시와 서버 없이 본 기록 올리기(`POST /offline-view-logs`)는 아직 없습니다.
+갱신 토큰과 서버 없이 보는 목록(1·2차 배정 대상자의 번호·이름·전화번호, 7일 기한)은 기기 암호화 저장소(`CareSecureStoragePlugin`, Android Keystore)에 둡니다. 내장 긴급 화면(`ST-010`·`ST-020`), 버전 확인(`CM-091`)은 아직 없습니다. FE는 떠 있고 API 서버만 닿지 않을 때는 긴급 알림의 `recipientId`로 저장 목록에서 이름과 전화 걸기를 보여 주는 `CM-090`(긴급 형태, `src/pages/CM-090_ConnectionFailed`)이 뜹니다. 서버 없이 본 기록(전화번호를 보인 사실, ID와 시각만)은 암호화 저장소에 남겼다가 담당자로 로그인해 서버에 닿으면 `POST /offline-view-logs`로 올립니다. FE까지 꺼진 경우(내장 `offline.html`)의 이름 표시는 아직 없습니다.
 
 ## 빌드 값(환경변수)
 

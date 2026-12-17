@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useServices, useSession } from "../session/SessionProvider.js";
 import type { OfflineListStore } from "./offlineList.js";
+import type { OfflineViewLogQueue } from "./offlineViewLogs.js";
 
 /**
  * 서버 없이 보는 목록을 맞춥니다(명세 F-OPS-07). 담당자(생활지원사·사회복지사)만 저장하고 보호자·관리자·대상자 폰에는 두지 않습니다.
@@ -8,9 +9,10 @@ import type { OfflineListStore } from "./offlineList.js";
  * - 로그인 직후: 같은 길로 갱신합니다(`authenticated`가 되는 때).
  * - 배정 변경 알림(`ASSIGNMENT_CHANGED`)을 받을 때: 다시 받습니다.
  * - 로그아웃·로그인이 풀림: 지웁니다. 서버에 닿지 못하면 있던 목록을 그대로 두고 7일 기한만 지킵니다.
+ * - 서버 없이 본 기록(`logs`): 담당자로 로그인해 서버에 닿으면 올립니다(`POST /offline-view-logs`).
  * 승인 전 계정(`me.status`가 `ACTIVE`가 아님)은 서버가 빈 목록을 주므로 따로 거르지 않습니다.
  */
-export function OfflineListSync({ store }: { store: OfflineListStore | null }) {
+export function OfflineListSync({ store, logs = null }: { store: OfflineListStore | null; logs?: OfflineViewLogQueue | null }) {
   const { api, push } = useServices();
   const { status, me } = useSession();
   const refreshing = useRef(false);
@@ -25,6 +27,12 @@ export function OfflineListSync({ store }: { store: OfflineListStore | null }) {
     if (!store) return;
     if (status === "anonymous") void store.clear().catch(() => undefined);
   }, [store, status]);
+
+  // 서버 없이 본 기록은 담당자로 로그인해 서버에 닿으면 올립니다. 올린 것(중복 포함)은 지우고 못 올린 것은 남깁니다.
+  useEffect(() => {
+    if (!logs || status !== "authenticated" || !isStaff) return;
+    void logs.flush((body) => api.recordOfflineViewLog(body)).catch(() => undefined);
+  }, [logs, api, status, isStaff]);
 
   useEffect(() => {
     if (!store || status !== "authenticated") return;

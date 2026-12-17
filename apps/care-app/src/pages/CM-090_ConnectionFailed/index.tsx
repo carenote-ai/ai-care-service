@@ -1,6 +1,6 @@
 import type { RecipientOfflineCacheItem } from "@ai-care/contracts";
 import { Alert, Button, ButtonLink } from "@ai-care/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
 /** 전화 걸기 주소에는 숫자와 맨 앞의 `+`만 남깁니다. 저장된 값이 어떤 모양이든 다른 주소로 새지 않게 합니다. */
@@ -14,8 +14,8 @@ export function telHref(phone: string): string | null {
  * 알림의 `recipientId`로 담당자 폰에 저장한 목록(`offlineList`)에서 이름과 전화 걸기를 보여 주고, 조치 버튼은 서버가 돌아올 때까지 막습니다.
  * 저장 목록에 없으면(보호자 등) 이름 없이 "응급 시 직접 119에 신고하세요"만 보입니다.
  */
-export function ConnectionFailed({ recipientId }: { recipientId: string }) {
-  const { offlineList } = useServices();
+export function ConnectionFailed({ recipientId, incidentId }: { recipientId: string; incidentId?: string }) {
+  const { offlineList, offlineViewLogs } = useServices();
   const { retry } = useSession();
   // `undefined`는 찾는 중, `null`은 목록에 없음입니다.
   const [recipient, setRecipient] = useState<RecipientOfflineCacheItem | null | undefined>(undefined);
@@ -32,6 +32,18 @@ export function ConnectionFailed({ recipientId }: { recipientId: string }) {
   }, [offlineList, recipientId]);
 
   const tel = recipient?.phone ? telHref(recipient.phone) : null;
+
+  // 서버 없이 전화번호를 본 기록을 폰에 남깁니다. 연결되면 올립니다(F-OPS-07, `OfflineListSync`). 화면을 다시 그려도 한 번만 남깁니다.
+  const recorded = useRef(false);
+  const shownPhone = tel !== null && recipient ? recipient.id : null;
+  useEffect(() => {
+    if (!shownPhone || !incidentId || !offlineViewLogs || recorded.current) return;
+    recorded.current = true;
+    void offlineViewLogs.add({ incidentId, recipientId: shownPhone }).catch(() => {
+      // 남기지 못해도 화면은 그대로 보입니다. 다음에 다시 열 때 남깁니다.
+      recorded.current = false;
+    });
+  }, [shownPhone, incidentId, offlineViewLogs]);
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-page p-4 text-fg">
       <h1 className="text-big font-bold text-fg-strong">돌봄노트</h1>
