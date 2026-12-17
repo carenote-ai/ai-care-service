@@ -1,6 +1,7 @@
 // 빌드 때 정해지는 값. 앱 버전은 package.json의 version을 vite가 넣습니다(vite.config.ts의 define).
 declare const __APP_VERSION__: string;
 declare const __OFFLINE_CACHE_DAY__: number;
+declare const __LIVE_VIDEO_FALLBACK_SEC__: number;
 
 /** 앱 버전(`주.부.수`). 모든 요청의 `X-App-Version` 헤더와 "내 정보"에 씁니다. */
 export const APP_VERSION: string = __APP_VERSION__;
@@ -24,3 +25,6 @@ export const OFFLINE_CACHE_DAY: number = __OFFLINE_CACHE_DAY__;
  * 값은 빌드 때 `VITE_APP_DOWNLOAD_URL`로 줍니다(GitHub Actions Variables). 없으면 버튼을 숨기고 안내 문구만 보입니다.
  */
 export const APP_DOWNLOAD_URL: string | null = import.meta.env.VITE_APP_DOWNLOAD_URL || null;
+
+/** 영상이 이만큼(초) 끊기거나 연결에 실패하면 실시간 스켈레톤으로 바꿉니다(F-LIVE-04). `config/detection.yaml`의 `live.video_fallback_sec`을 빌드 때 읽어 넣습니다. */
+export const LIVE_VIDEO_FALLBACK_SEC: number = __LIVE_VIDEO_FALLBACK_SEC__;

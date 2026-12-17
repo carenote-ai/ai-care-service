@@ -130,3 +130,55 @@ export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
     </section>
   );
 }
+
+export type LiveSkeletonCamera = {
+  /** 카메라 구분 값 */
+  id: string;
+  /** 카메라 탭 이름 */
+  label: string;
+  /** 지금 좌표. 사람이 잡히지 않았으면 `null`(빈 화면) */
+  lm: ReadonlyArray<SkeletonJoint> | null;
+  /** "마지막 수신 3초 전"처럼 화면에 보일 문구(시각 계산은 쓰는 쪽이 합니다) */
+  note: string;
+};
+export type LiveSkeletonProps = {
+  /** 화면 읽기 이름. 예: "실시간 스켈레톤" */
+  label: string;
+  cameras: ReadonlyArray<LiveSkeletonCamera>;
+  /** 좌표가 아직 오지 않았을 때의 문구 */
+  emptyText: string;
+};
+
+/**
+ * 실시간으로 들어오는 좌표의 지금 모습을 그립니다(명세 03 F-LIVE-02). 재생 부품(`SkeletonPlayer`)과 같은 사람 모양을 쓰되 되풀이 재생 없이 마지막 좌표만 보입니다.
+ * 카메라가 두 대 이상이면 탭으로 바꾸고, 카메라마다 마지막 수신 문구를 보입니다. 좌표는 바꾸거나 저장하지 않습니다.
+ */
+export function LiveSkeleton({ label, cameras, emptyText }: LiveSkeletonProps) {
+  const [cameraId, setCameraId] = useState<string | null>(null);
+  const camera = cameras.find((c) => c.id === cameraId) ?? cameras[0];
+  const frames = useMemo(() => (camera?.lm ? smoothFrames([{ t: 0, lm: camera.lm }]) : []), [camera?.lm]);
+  if (!camera) {
+    return (
+      <section className="cn-media cn-skeleton" aria-label={label}>
+        <strong className="text-heading text-fg-strong">{label}</strong>
+        <p className="text-fg-subtle">{emptyText}</p>
+      </section>
+    );
+  }
+  const stage = (
+    <>
+      <Stage clip={{ id: camera.id, label: camera.label, fps: 1, frames: [] }} frames={frames} positionMs={0} />
+      <p className="text-center text-fg-subtle">{camera.note}</p>
+    </>
+  );
+  return (
+    <section className="cn-media cn-skeleton" aria-label={label}>
+      <strong className="text-heading text-fg-strong">{label}</strong>
+      {cameras.length > 1 ? (
+        <Tabs label="카메라" current={camera.id} onSelect={setCameraId} items={cameras.map((c) => ({ key: c.id, label: c.label, content: stage }))} />
+      ) : (
+        stage
+      )}
+    </section>
+  );
+}

@@ -60,7 +60,7 @@ function useCountdownRatio(dueMs: number | null, nowMs: number): number {
 
 /**
  * ST-020 사건 대응 (명세 05장). 위쪽 정보, 남은 시간, 체인 상태 띠, 대상자 요약, 의심 점수, 보호자 상태, 조치 버튼 자리입니다.
- * 실시간 영역은 남은 열람 시간과 연장(#183)만 있고, 스켈레톤·영상 보기(#184·#185)는 아직 없습니다.
+ * 실시간 영역은 남은 열람 시간과 연장(#183), 스켈레톤 보기(#184)가 있고, 영상(#185)은 아직 없습니다.
  */
 export function IncidentResponse(props: IncidentResponseProps) {
   const { detail, nowMs, onBack, otherIncidentCount, onShowOtherIncidents, isStale } = props;

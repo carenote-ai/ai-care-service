@@ -23,7 +23,7 @@ import type { DashboardBadge, DashboardItem, DashboardSummary, GuardianIncidentD
 import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
 import { sortCards } from "../features/emergency/order.js";
 import type { PushSource } from "../push/index.js";
-import type { IncidentUpdate, LiveClosed, RealtimeSource } from "../realtime/index.js";
+import type { IncidentUpdate, LiveClosed, LiveFrame, RealtimeSource } from "../realtime/index.js";
 import { mockClips } from "./incidentClips.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
 import type { ChatAnswer } from "@ai-care/contracts";
@@ -312,6 +312,10 @@ export interface MockServer {
   dropRealtime(): void;
   /** 서버가 실시간 열람을 닫은 것(`LIVE_CLOSED`)으로 칩니다. 연결이 끊긴 동안에는 보내지 않습니다. */
   emitLiveClosed(incidentId: string, reason: LiveClosedReason): void;
+  /** 구독 중인 사건에 실시간 좌표를 보냅니다(`SKELETON_FRAME`). 구독하지 않은 사건이면 받지 않습니다. */
+  emitFrame(frame: LiveFrame): void;
+  /** 지금 사건 채널을 구독 중인 사건과 쓴 티켓(시험용) */
+  liveSubscriptions(): Map<string, string>;
   /** 다음 실시간 열람 토큰 요청(`POST /incidents/{id}/live-tokens`)을 붙들어 두고(누른 뒤 기다리는 화면 확인), `releaseLiveTokens`로 돌려줍니다. */
   holdLiveTokens(): void;
   releaseLiveTokens(): void;
@@ -444,6 +448,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const liveClosedListeners = new Set<(closed: LiveClosed) => void>();
   let heldLiveTokens: Array<() => void> | null = null;
   let realtimeConnected = true;
+  let liveTicketSeq = 0; // 열람 토큰마다 다른 1회용 티켓
+  const frameListeners = new Set<(frame: LiveFrame) => void>();
+  const liveSubs = new Map<string, string>();
   const pushListeners = new Set<(data: FcmNotificationData) => void>();
   let incidentSeq = 0;
   let detailFails = false;
@@ -1097,7 +1104,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const isGuardian = auth.account.me.role === "GUARDIAN";
     if (!isGuardian && !incident.canAct) return fail("AUTH_ROLE_FORBIDDEN");
     const response = liveOpen(incident, now().getTime())
-      ? ok({ expiresAt: new Date(incident.liveExpiresAtMs!).toISOString(), skeleton: { wsTicket: `mock-ticket-${incident.id}` }, video: null })
+      ? ok({ expiresAt: new Date(incident.liveExpiresAtMs!).toISOString(), skeleton: { wsTicket: `mock-ticket-${incident.id}-${++liveTicketSeq}` }, video: null })
       : fail("LIVE_ACCESS_EXPIRED");
     if (heldLiveTokens) return new Promise<Response>((resolve) => heldLiveTokens!.push(() => resolve(response)));
     return response;
@@ -1577,7 +1584,23 @@ export function createMockServer(options: MockServerOptions): MockServer {
         liveClosedListeners.add(listener);
         return () => liveClosedListeners.delete(listener);
       },
+      onFrame(listener) {
+        frameListeners.add(listener);
+        return () => frameListeners.delete(listener);
+      },
+      isLiveSubscribed: (incidentId) => liveSubs.has(incidentId),
+      subscribeLive(incidentId, wsTicket) {
+        liveSubs.set(incidentId, wsTicket);
+        return () => {
+          if (liveSubs.get(incidentId) === wsTicket) liveSubs.delete(incidentId);
+        };
+      },
     },
+    emitFrame(frame) {
+      if (!realtimeConnected || !liveSubs.has(frame.incidentId)) return;
+      for (const listener of [...frameListeners]) listener(frame);
+    },
+    liveSubscriptions: () => new Map(liveSubs),
     emitLiveClosed(incidentId, reason) {
       if (!realtimeConnected) return;
       for (const listener of [...liveClosedListeners]) listener({ incidentId, reason });
@@ -1595,6 +1618,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     realtimeSubscribers: () => realtimeListeners.size,
     dropRealtime() {
       realtimeConnected = false;
+      liveSubs.clear(); // 끊기면 1회용 티켓도 쓸모없습니다.
     },
     restoreRealtime() {
       realtimeConnected = true;

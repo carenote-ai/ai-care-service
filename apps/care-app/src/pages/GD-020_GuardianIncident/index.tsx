@@ -7,6 +7,7 @@ import { ApiError, isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { incidentQueryKey, useReadReport } from "../../features/incident/queries.js";
 import { useNowMs } from "../../features/incident/useNowMs.js";
+import { LiveSkeletonView } from "../../features/live/LiveSkeletonView.js";
 import { LiveTimePanel } from "../../features/live/LiveTimePanel.js";
 import { useGuardianLive } from "../../features/live/queries.js";
 import { ROUTES } from "../../routes.js";
@@ -71,8 +72,7 @@ function useGuardianIncident(incidentId: string) {
 
 /**
  * GD-020 보호자 사건 공유(명세 05장, F-ESC-01). 상황 문구, 119 안내, 담당자 대응 현황, 종료 안내를 보입니다.
- * 조치 버튼, 의심 점수, 감지 근거, 주소, 직전 10초 재생은 두지 않습니다. 실시간 보기(`P1`)는 남은 열람 시간만 있고(연장 버튼 없음, #183),
- * 스켈레톤·영상 보기는 #184·#185가 더합니다.
+ * 조치 버튼, 의심 점수, 감지 근거, 주소, 직전 10초 재생은 두지 않습니다. 실시간 보기(`P1`)는 남은 열람 시간(연장 버튼 없음, #183)과 스켈레톤 보기(#184)가 있고, 영상은 #185가 더합니다.
  */
 export function GuardianIncident() {
   const navigate = useNavigate();
@@ -128,6 +128,9 @@ export function GuardianIncident() {
                 <Button variant="secondary" size="medium" onClick={live.start} disabled={live.isStarting}>
                   실시간 보기
                 </Button>
+              ) : null}
+              {live.state?.kind === "OPEN" ? (
+                <LiveSkeletonView incidentId={incidentId} wsTicket={live.wsTicket} renewTicket={live.renewTicket} nowMs={nowMs} />
               ) : null}
             </LiveTimePanel>
           )}

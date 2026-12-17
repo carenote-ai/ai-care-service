@@ -41,7 +41,7 @@ export {
   type MoreButtonProps,
 } from "./components/ListParts.js";
 export { StepList, type StepListItem, type StepListProps } from "./components/StepList.js";
-export { SkeletonPlayer, type SkeletonJoint, type SkeletonPlayerClip, type SkeletonPlayerFrame, type SkeletonPlayerProps } from "./components/SkeletonPlayer.js";
+export { LiveSkeleton, SkeletonPlayer, type LiveSkeletonCamera, type LiveSkeletonProps, type SkeletonJoint, type SkeletonPlayerClip, type SkeletonPlayerFrame, type SkeletonPlayerProps } from "./components/SkeletonPlayer.js";
 export { MediaSlot, type MediaSlotProps } from "./components/MediaSlot.js";
 export { Modal, type ModalProps } from "./components/Modal.js";
 export { NoticeStrip, type NoticeStripProps } from "./components/NoticeStrip.js";
