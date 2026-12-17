@@ -3,6 +3,7 @@ import { isNativeShell } from "./config/platform.js";
 import { createWebAlertFeedback } from "./features/emergency/feedback.js";
 import { OFFLINE_CACHE_DAY } from "./config/env.js";
 import { createOfflineListStore } from "./offline/offlineList.js";
+import { createOfflineViewLogQueue } from "./offline/offlineViewLogs.js";
 import { createNativeSecureStorage } from "./offline/secureStorage.js";
 import { loadSecureRefreshTokenStore } from "./session/secureRefreshTokenStore.js";
 import { createNativeDevicePermissions } from "./permissions/devicePermissions.js";
@@ -66,6 +67,7 @@ export async function createRuntimeServices(): Promise<Services> {
     fetch: window.fetch.bind(window),
     refreshTokenStore: secure ? await loadSecureRefreshTokenStore(secure) : undefined,
     offlineList: secure ? createOfflineListStore({ storage: secure, retentionDay: OFFLINE_CACHE_DAY }) : undefined,
+    offlineViewLogs: secure ? createOfflineViewLogQueue({ storage: secure }) : undefined,
     realtime: (session) =>
       createWebSocketRealtime({
         url: realtimeUrl(API_BASE_URL),

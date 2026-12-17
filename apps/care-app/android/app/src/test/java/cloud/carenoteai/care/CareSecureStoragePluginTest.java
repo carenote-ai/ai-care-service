@@ -8,9 +8,10 @@ import org.junit.Test;
 public class CareSecureStoragePluginTest {
 
     @Test
-    public void 웹_화면이_쓰는_두_키만_허용한다() {
+    public void 웹_화면이_쓰는_세_키만_허용한다() {
         assertTrue(CareSecureStoragePlugin.isAllowed("refreshToken"));
         assertTrue(CareSecureStoragePlugin.isAllowed("offlineRecipients"));
+        assertTrue(CareSecureStoragePlugin.isAllowed("offlineViewLogs"));
     }
 
     @Test

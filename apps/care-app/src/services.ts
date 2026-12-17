@@ -5,6 +5,7 @@ import { silentFeedback, type AlertFeedback } from "./features/emergency/feedbac
 import type { DevicePermissions } from "./permissions/devicePermissions.js";
 import { createPermissionStore } from "./permissions/permissionStore.js";
 import type { OfflineListStore } from "./offline/offlineList.js";
+import type { OfflineViewLogQueue } from "./offline/offlineViewLogs.js";
 import { noPush, type PushSource } from "./push/index.js";
 import { createMemoryPushTokenStore, type PushTokenStore } from "./push/pushTokenStore.js";
 import { noRealtime, type RealtimeSource } from "./realtime/index.js";
@@ -33,6 +34,8 @@ export interface ServicesOptions {
   pushTokenStore?: PushTokenStore;
   /** 서버 없이 보는 목록. 없으면(PC 브라우저) 저장하지 않습니다. */
   offlineList?: OfflineListStore;
+  /** 서버 없이 본 기록. 없으면(PC 브라우저) 남기지 않습니다. */
+  offlineViewLogs?: OfflineViewLogQueue;
 }
 
 /** API 호출 함수와 세션을 이어 붙입니다. 서버냐 mock이냐는 `fetch` 하나로만 갈립니다. */
@@ -59,5 +62,5 @@ export function createServices(options: ServicesOptions): Services {
   session.attach(api);
   const realtime = typeof options.realtime === "function" ? options.realtime(session) : (options.realtime ?? noRealtime);
   const permissions = options.devicePermissions ? createPermissionStore(options.devicePermissions) : null;
-  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null };
+  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null, offlineViewLogs: options.offlineViewLogs ?? null };
 }
