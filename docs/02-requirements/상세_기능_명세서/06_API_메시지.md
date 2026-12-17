@@ -87,7 +87,7 @@
 | POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
 | GET | `/devices/{deviceId}/shadow-model` | 기기 | F-DET-02, F-DEV-06 | 섀도 낙상 모델을 받을 presigned URL(유효 5분)과 SHA-256. 3-9 끝의 "섀도 모델 받기"를 봄 (v0.19, 부록 B 323번) |
-| GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번) |
+| GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번). 쿼리는 `posture`(`LYING`·`SIT_OR_STAND`·`NOT_VISIBLE`), `recheckRequestId`, `seq`이고 요청 번호를 실으면 순번과 자세 요약도 싣습니다(좌표 칸은 없음, contracts `DeviceStateQuery`). 재확인 중 요청 번호나 순번이 맞지 않으면 409 `RECHECK_DATA_REJECTED`(서버는 새 요청 번호를 냄)이고, 재확인 중인데 요청 번호 없이 온 요약은 오류가 아니라 재확인에 쓰지 않으며 응답의 `recheckRequestId`로 번호를 알려 줍니다. 감지 폰은 그 번호로 한 번 더 보냅니다. 순번은 같은 폰의 좌표와 이어 셉니다. v0.19 `[제안]` (#177) |
 | PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
 | POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~04, F-DET-06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약. 도움 요청은 대상자 폰의 `POST /help-requests`로 옮김 |
 

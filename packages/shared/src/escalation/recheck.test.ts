@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RecheckCamera } from "../realtime/skeleton-store.js";
+import type { PostureSummaryRecord, RecheckCamera } from "../realtime/skeleton-store.js";
 import { firstNotifyLatencyMs } from "../notification/push-send-handler.js";
 import { escalationTimerKey } from "./timers.js";
 import { decideRecheck } from "./recheck.js";
@@ -153,5 +153,67 @@ describe("1·2차 동시 알림을 받을 사람 (#343)", () => {
     expect(uniqueAlertAssignees({ first: A, second: null })).toEqual([A]);
     expect(uniqueAlertAssignees({ first: null, second: B })).toEqual([B]);
     expect(uniqueAlertAssignees({ first: null, second: null })).toEqual([]);
+  });
+});
+
+// 재확인의 두 번째 경로: 감지 폰의 자세 요약(명세 03 F-ESC-11, 이슈 #177). 시각은 모두 서버가 받은 시각입니다.
+describe("decideRecheck (자세 요약, F-ESC-11)", () => {
+  const SUMMARY_STALE_SEC = 40;
+  const summary = (over: Partial<PostureSummaryRecord> = {}): PostureSummaryRecord => ({
+    deviceId: "44444444-4444-4444-8444-444444444444",
+    requestId: REQ,
+    posture: "LYING",
+    receivedAtMs: NOW - 5000,
+    ...over,
+  });
+  const decideWith = (cameras: RecheckCamera[], summaries: PostureSummaryRecord[], options: { isSitDemo?: boolean } = {}) =>
+    decideRecheck({ recheckRequestId: REQ, cameras, summaries }, NOW, STALE_SEC, { ...options, summaryStaleSec: SUMMARY_STALE_SEC });
+
+  it("실시간 좌표가 없고 요약이 누움이면 위험 지속이다", () => {
+    expect(decideWith([], [summary()])).toEqual({ result: "DANGER_PERSISTS", reason: "SUMMARY_DANGER" });
+  });
+
+  it("실시간 좌표가 10초 넘게 없으면(오래됨) 요약을 쓴다", () => {
+    expect(decideWith([cam({ lastFrameAtMs: NOW - STALE_SEC * 1000 - 1, lastPosture: "SIT_OR_STAND", isRecovered: true })], [summary()]).reason).toBe("SUMMARY_DANGER");
+  });
+
+  it("실시간 좌표가 10초 안에 있으면 요약을 쓰지 않는다(좌표가 위험 지속, 요약이 앉음이어도)", () => {
+    expect(decideWith([cam()], [summary({ posture: "SIT_OR_STAND" })])).toEqual({ result: "DANGER_PERSISTS", reason: "NOT_UPRIGHT" });
+  });
+
+  it("실시간 좌표가 있는데 가림뿐이어도 요약으로 판정하지 않는다", () => {
+    expect(decideWith([cam({ lastPosture: "NOT_VISIBLE" })], [summary()])).toEqual({ result: "UNKNOWN", reason: "OCCLUDED" });
+  });
+
+  it("요약이 앉음·섬이면 회복이다", () => {
+    expect(decideWith([], [summary({ posture: "SIT_OR_STAND" })])).toEqual({ result: "RECOVERED", reason: "SUMMARY_RECOVERED" });
+  });
+
+  it("요약이 사람 안 보임이면 판정 불가다(둘 다 없음 → 상태를 볼 수 없음은 #129)", () => {
+    expect(decideWith([], [summary({ posture: "NOT_VISIBLE" })])).toEqual({ result: "UNKNOWN", reason: "SUMMARY_NOT_VISIBLE" });
+  });
+
+  it("받은 지 40초가 넘은 요약, 지금 요청 번호가 아닌 요약은 쓰지 않는다", () => {
+    expect(decideWith([], [summary({ receivedAtMs: NOW - SUMMARY_STALE_SEC * 1000 - 1 })])).toEqual({ result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" });
+    expect(decideWith([], [summary({ receivedAtMs: NOW - SUMMARY_STALE_SEC * 1000 })]).result).toBe("DANGER_PERSISTS");
+    expect(decideWith([], [summary({ requestId: OLD }), summary({ requestId: null })])).toEqual({ result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" });
+  });
+
+  it("오래된 좌표뿐이고 요약도 없으면 지금처럼 판정 불가(오래됨)다", () => {
+    expect(decideWith([cam({ lastFrameAtMs: NOW - 20_000 })], [])).toEqual({ result: "UNKNOWN", reason: "STALE" });
+  });
+
+  it("카메라 2대: 한 대라도 앉음·섬이면 회복, 아니면 한 대라도 누움이면 위험 지속이다", () => {
+    expect(decideWith([], [summary({ deviceId: "a" }), summary({ deviceId: "b", posture: "SIT_OR_STAND" })]).result).toBe("RECOVERED");
+    expect(decideWith([], [summary({ deviceId: "a", posture: "NOT_VISIBLE" }), summary({ deviceId: "b" })]).result).toBe("DANGER_PERSISTS");
+  });
+
+  it("시연 묶음(앉음도 위험 지속)에서는 요약의 앉음·섬도 위험 지속이고, 요약만으로는 회복이 되지 않는다", () => {
+    expect(decideWith([], [summary({ posture: "SIT_OR_STAND" })], { isSitDemo: true })).toEqual({ result: "DANGER_PERSISTS", reason: "SUMMARY_DANGER" });
+    expect(decideWith([], [summary({ posture: "NOT_VISIBLE" })], { isSitDemo: true }).result).toBe("UNKNOWN");
+  });
+
+  it("요약 유효시간을 주지 않으면 요약을 쓰지 않는다(지금 동작 그대로)", () => {
+    expect(decideRecheck({ recheckRequestId: REQ, cameras: [], summaries: [summary()] }, NOW, STALE_SEC)).toEqual({ result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" });
   });
 });

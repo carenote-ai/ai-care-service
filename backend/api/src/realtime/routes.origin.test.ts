@@ -33,7 +33,7 @@ describe("WebSocket 접속 Origin 검사 (#182)", () => {
       checkDatabase: async () => undefined,
       realtime: {
         gateway,
-        deviceState: { db: {} as never, verifyDeviceToken: () => null, modes: { current: async () => [] } as never },
+        deviceState: { db: {} as never, verifyDeviceToken: () => null, modes: { current: async () => [] } as never, rechecks: {} as never },
         allowedOrigins: [ALLOWED],
       },
     });

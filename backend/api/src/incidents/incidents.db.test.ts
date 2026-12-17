@@ -434,6 +434,15 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(JSON.stringify(rows[0]!.detail)).not.toContain(ADDRESS_PLAIN);
     });
 
+    it("감지 폰의 자세 요약을 받은 지 40초 안이면 실시간 연결 끊김과 요약을 보이고, 넘으면 보이지 않는다 (F-ESC-11, #177)", async () => {
+      const s = await setup();
+      const stale = config.alert.recheck_summary_stale_sec;
+      const fresh = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST", postureSummary: "LYING", postureSummaryAt: new Date(Date.now() - 5_000) });
+      expect((await detail(fresh.id, s.primary)).body.data.chain.observation).toEqual({ isRealtimeOk: false, postureSummary: "LYING" });
+      await db.update(incidents).set({ postureSummaryAt: new Date(Date.now() - (stale + 5) * 1000) }).where(eq(incidents.id, fresh.id));
+      expect((await detail(fresh.id, s.primary)).body.data.chain.observation).toEqual({ isRealtimeOk: true, postureSummary: null });
+    });
+
     it("1·2차가 아닌 배정 담당자는 주소를 받지만 canAct가 거짓이고 1·2차 이름을 받는다", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id, s.camera.id);
@@ -498,6 +507,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         lateBySec: STALE_SEC + 130,
         features: { lyingRule: "FLOOR", lyingSince: "2026-12-08T14:00:00+09:00", stillSec: 600 },
         postureSummary: "LYING",
+        postureSummaryAt: new Date(),
       });
       await db.insert(incidentEvents).values({ incidentId: incident.id, kind: "RESUMED", occurredAt: new Date("2026-12-08T05:10:00Z") });
       await db.insert(emergencyCalls).values({ incidentId: incident.id, trigger: "NO_RESPONSE", payloadEnc: await cipher.encrypt("emergency_call", "{}"), acceptedAt: new Date("2026-12-08T05:20:00Z") });
