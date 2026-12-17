@@ -17,6 +17,7 @@ export * from "./agencies/index.js";
 export * from "./guardians/index.js";
 export * from "./audit-logs/index.js";
 export * from "./notifications/index.js";
+export * from "./offline-view-logs/index.js";
 export * from "./push-tokens/index.js";
 export * from "./reports/index.js";
 export * from "./settings/index.js";
