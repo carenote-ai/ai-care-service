@@ -21,6 +21,8 @@ export const EMERGENCY_ROUTES: ReadonlySet<string> = new Set([
   "PUT /incidents/:incidentId/outcome",
   "POST /incidents/:incidentId/actions",
   "POST /incidents/:incidentId/contact-view-extensions",
+  "POST /incidents/:incidentId/live-tokens",
+  "POST /incidents/:incidentId/live-extensions",
   "POST /incidents/:incidentId/state-confirmations",
   "GET /notifications/:notificationId",
   "POST /notifications/:notificationId/events",
