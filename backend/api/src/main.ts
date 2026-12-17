@@ -17,6 +17,7 @@ import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shar
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
+import { syncMlViewSettings } from "@ai-care/shared/db";
 import { createEmbedderFromEnv, createVisitLogChangedHook } from "@ai-care/shared/reports";
 import { createIoRedis, createMemoryRedisHub, liveKitConfigFromEnv } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
@@ -47,6 +48,8 @@ const config = appliedConfig.config;
 // 관리자가 고른 낙상 감지 민감도(#673)는 DB에 있어 파드마다 요청 때 읽고, 재계산은 지금·직전에 없는 버전을 DB 보관에서 찾습니다.
 const configVersions = await activateDetectionConfig(database.db, appliedConfig);
 logger.info("감지 설정 버전", { configVersion: configVersions.current.configVersion, previousConfigVersion: configVersions.previous?.configVersion ?? null, profile: configVersions.profile });
+// 학습용 뷰(ml_training_incidents)가 쓰는 다시 열기 시간을 설정 파일 값으로 맞춥니다(#201). 뷰는 설정 파일을 읽지 못합니다.
+await syncMlViewSettings(database.db, { reopenWindowMin: config.incident.reopen_window_min });
 // 못 보낸 아웃박스 메시지를 다시 보냅니다(outbox.poll_interval_sec마다). 긴급 워커·DLQ 처리기도 각자 같은 일을 합니다. (#85)
 // 타이머 메시지를 정한 횟수만큼 큐에 넣지 못하면 다음 단계로 넘깁니다(#103 할 일 5).
 // 2단계 예약 실패는 119 접수 공통 함수로 넘깁니다(#104). 그 함수는 운영 알림·실시간이 생긴 뒤에 켜므로 자리만 먼저 꽂아 둡니다.
