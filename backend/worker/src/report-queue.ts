@@ -9,13 +9,14 @@ import {
 } from "@ai-care/shared/documents";
 import { JOB_NAMES, runRetentionCleanupJob, runSessionExpiringNoticeJob, startDailyJobScheduler, type DailyJobScheduler } from "@ai-care/shared/jobs";
 import {
-  createDailyReportHandler,
+  createReportGenerateHandler,
   createEmbedderFromEnv,
   createReportDeliverHandler,
   createReportIndexHandler,
   createReportRejectionHandler,
   mockRejectionResponder,
   mockDailyReportResponder,
+  mockIncidentReportResponder,
   runDailyReportJob,
   runReportDeliveryJob,
   type ReportIndexDeps,
@@ -27,7 +28,7 @@ import { createHandlerRegistry, startQueueConsumer, type HandlerRegistry, type O
 
 // 보고서 큐(`REPORT`) 소비자 (이슈 #152 중간발표 범위 4번). 긴급 큐(`EMERGENCY`) 소비자와는 따로 돌고, 같은 `startQueueConsumer`와 처리기 등록표 방식을 씁니다.
 // 긴급 큐 처리 경로(`main.ts`의 `PUSH_SEND`·`ESCALATION_TIMER` 등록표와 `shouldProcess`)와 섞지 않습니다. 이 큐의 `PUSH_SEND`는 일반 채널입니다. LLM을 쓰는 일은 이 큐에서만 합니다(규약 6-2).
-// `REPORT_GENERATE`(일일, #116)는 이 소비자에서만 처리합니다. 사건 보고서·보호자용 등 다른 종류의 처리기는 그 이슈가 `createReportHandlers`에 더합니다.
+// `REPORT_GENERATE`(일일 #116, 사건 #159)는 이 소비자에서만 처리합니다. 다른 종류의 처리기는 그 이슈가 `createReportHandlers`에 더합니다.
 
 export interface ReportQueueDeps {
   runtime: Pick<OutboxRuntime, "db" | "sqs" | "outbox">;
@@ -38,6 +39,8 @@ export interface ReportQueueDeps {
   llm: LlmClient | null;
   /** `report.generate_retry_count` */
   generateRetryCount: number;
+  /** 사건 보고서의 감지 근거에 적는 기준값 */
+  fall: DetectionConfig["fall"];
   /** 일반 채널 `PUSH_SEND`(#85의 일반 알림 요청 함수가 만든 것) 발송. 긴급 큐와 같은 발송기를 씁니다(#98). */
   push: {
     dispatcher: NotificationDispatcher;
@@ -61,7 +64,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
       sendRetryCount: deps.push.alert.send_retry_count,
     }),
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox }),
-    REPORT_GENERATE: createDailyReportHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
+    REPORT_GENERATE: createReportGenerateHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, fall: deps.fall, logger: deps.logger }),
     REPORT_REJECTION_ANALYZE: createReportRejectionHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
     REPORT_INDEX: createReportIndexHandler({ db: deps.runtime.db, ...deps.index, logger: deps.logger }),
     REPORT_DELIVER: createReportDeliverHandler({
@@ -78,7 +81,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
 export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConfig): LlmClient | null {
   return createLlmFromEnv(env, {
     timeoutSec: config.report.llm_timeout_sec,
-    mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, REPORT_REJECTION: mockRejectionResponder },
+    mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, INCIDENT_REPORT: mockIncidentReportResponder, REPORT_REJECTION: mockRejectionResponder },
   });
 }
 

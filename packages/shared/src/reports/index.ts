@@ -2,6 +2,10 @@ export { AI_FAILED_TEXT, detectAnomalies, visitLogInstant, type AnomalyIncident,
 export { SERVICE_NAMES, buildDailyReportContent, overallStatus, serviceNameOf, summarizeActivity, type ActivitySummary, type BuildResult, type DailyActivityBatch, type DailyIncident, type DailyReportInput, type DailyVisitLog } from "./daily-content.js";
 export { generateDailyReport, type GeneratedDailyReport, type GenerateDailyReportDeps } from "./generate-daily.js";
 export { createDailyReportHandler, type DailyReportDeps, type DailyReportOutcome } from "./daily-handler.js";
+export { createReportGenerateHandler } from "./generate-handler.js";
+export { refreshIncidentReportResult } from "./incident-result.js";
+export { createIncidentReportHandler, type IncidentReportDeps, type IncidentReportOutcome } from "./incident-handler.js";
+export { mockIncidentReportResponder } from "./incident-prompt.js";
 export {
   INCIDENT_HANDLING_LABEL,
   REPORT_INCIDENT_STATUS_LABEL,
