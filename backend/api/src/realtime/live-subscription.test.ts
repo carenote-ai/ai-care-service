@@ -113,6 +113,80 @@ describe("실시간 열람 구독 (#182)", () => {
     await gateway.stop();
   });
 
+  describe("실시간 좌표 전달 (F-LIVE-02, #184)", () => {
+    const deviceId = randomUUID();
+    const frame = (extra: Record<string, unknown> = {}) => ({ incidentId, deviceId, posture: "LYING", lm: null, recheckRequestId: randomUUID(), seq: 7, ...extra });
+
+    async function connectDevice(gateway: ReturnType<typeof makeGateway>, outcome: "ACCEPTED" | "IGNORED" = "ACCEPTED") {
+      const socket = new FakeSocket();
+      const conn = gateway.connect(socket);
+      await conn.receive(msg("AUTH", { token: `device:${deviceId}` }, scheduler));
+      return { socket, conn, outcome };
+    }
+
+    function makeFrameGateway(outcome: { kind: string }, deviceOk = true) {
+      return createRealtimeGateway({
+        config,
+        scheduler,
+        redis: hub.client(),
+        logger,
+        verifyUserToken: (token) => {
+          const [kind, id, role] = token.split(":");
+          return kind === "user" ? { userId: id!, role: role as Role, expiresAt: new Date(scheduler.now() + 15 * 60_000) } : null;
+        },
+        verifyDeviceToken: (token) => (deviceOk && token.startsWith("device:") ? { deviceId, tokenId: "t" } : null),
+        findDevice: async () => ({ id: deviceId, recipientId: randomUUID(), tokenId: "t", isActive: true }),
+        canViewRecipient: async () => true,
+        currentCommands: async () => [],
+        handleFrame: async () => outcome as never,
+        live: { consumeTicket: (ticket) => tickets.consume(ticket), isLiveOpen: async (id) => openIncidents.has(id), onViewEnded: async () => undefined },
+      });
+    }
+
+    it("받아들인 좌표를 그 사건을 구독한 연결에만 보내고, 다른 서버에 붙은 화면에도 간다", async () => {
+      const gatewayA = makeFrameGateway({ kind: "ACCEPTED" });
+      const gatewayB = makeFrameGateway({ kind: "ACCEPTED" });
+      await gatewayA.start();
+      await gatewayB.start();
+      const device = await connectDevice(gatewayA);
+      const viewer = await connectUser(gatewayB);
+      const bystander = await connectUser(gatewayB, otherUserId);
+      await viewer.conn.receive(msg("SUBSCRIBE", { incidentId, wsTicket: await tickets.issue({ userId, incidentId }, TICKET_TTL_SEC) }, scheduler));
+
+      await device.conn.receive(msg("SKELETON_FRAME", frame({ nickname: "덧붙인 값" }), scheduler));
+      await settle();
+      expect(viewer.socket.ofType("SKELETON_FRAME")).toEqual([
+        expect.objectContaining({ payload: { incidentId, deviceId, posture: "LYING", lm: null, recheckRequestId: null, seq: 7 } }),
+      ]);
+      expect(bystander.socket.ofType("SKELETON_FRAME")).toHaveLength(0);
+      await gatewayA.stop();
+      await gatewayB.stop();
+    });
+
+    it("받아들이지 않은 좌표와 구독을 끊은 뒤의 좌표는 보내지 않는다", async () => {
+      const rejecting = makeFrameGateway({ kind: "IGNORED" });
+      await rejecting.start();
+      const device = await connectDevice(rejecting);
+      const viewer = await connectUser(rejecting);
+      await viewer.conn.receive(msg("SUBSCRIBE", { incidentId, wsTicket: await tickets.issue({ userId, incidentId }, TICKET_TTL_SEC) }, scheduler));
+      await device.conn.receive(msg("SKELETON_FRAME", frame(), scheduler));
+      await settle();
+      expect(viewer.socket.ofType("SKELETON_FRAME")).toHaveLength(0);
+      await rejecting.stop();
+
+      const accepting = makeFrameGateway({ kind: "ACCEPTED" });
+      await accepting.start();
+      const device2 = await connectDevice(accepting);
+      const viewer2 = await connectUser(accepting);
+      await viewer2.conn.receive(msg("SUBSCRIBE", { incidentId, wsTicket: await tickets.issue({ userId, incidentId }, TICKET_TTL_SEC) }, scheduler));
+      await viewer2.conn.receive(msg("UNSUBSCRIBE", { incidentId, wsTicket: "-" }, scheduler));
+      await device2.conn.receive(msg("SKELETON_FRAME", frame(), scheduler));
+      await settle();
+      expect(viewer2.socket.ofType("SKELETON_FRAME")).toHaveLength(0);
+      await accepting.stop();
+    });
+  });
+
   it("이미 쓴 티켓으로는 다시 구독할 수 없다", async () => {
     const gateway = makeGateway();
     const ticket = await tickets.issue({ userId, incidentId }, TICKET_TTL_SEC);

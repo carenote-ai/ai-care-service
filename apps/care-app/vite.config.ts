@@ -7,6 +7,8 @@ import { defineConfig, loadEnv } from "vite";
 
 // 서버 없이 보는 목록의 보관 기한은 설정 파일(`config/detection.yaml`)의 값을 빌드 때 읽어 넣습니다(코드에 숫자를 두지 않음, 이슈 #124).
 const offlineCacheDay = loadConfig().retention.offline_cache_day;
+// 영상이 이만큼 끊기면 실시간 스켈레톤으로 바꿉니다(F-LIVE-04). 같은 이유로 설정 파일의 값을 빌드 때 읽어 넣습니다(#184).
+const liveVideoFallbackSec = loadConfig().live.video_fallback_sec;
 
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -25,7 +27,7 @@ export default defineConfig(({ mode }) => {
   const proxy = { "/api/v1": { target, ws: true, changeOrigin: false } };
   return {
     base: "/",
-    define: { __APP_VERSION__: JSON.stringify(version), __OFFLINE_CACHE_DAY__: JSON.stringify(offlineCacheDay) },
+    define: { __APP_VERSION__: JSON.stringify(version), __OFFLINE_CACHE_DAY__: JSON.stringify(offlineCacheDay), __LIVE_VIDEO_FALLBACK_SEC__: JSON.stringify(liveVideoFallbackSec) },
     plugins: [react(), tailwindcss()],
     server: { port: 5173, strictPort: true, proxy },
     preview: { port: 4183, strictPort: true, proxy },

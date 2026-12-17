@@ -49,7 +49,43 @@ export function useStaffLive(accountId: string, incidentId: string, detail: Inci
   });
 
   const notice = mutation.isError ? (isCode(mutation.error, "LIVE_EXTEND_NOT_ALLOWED") ? EXTEND_REJECTED_TEXT : EXTEND_FAILED_TEXT) : null;
+
+  // "실시간"을 누르면 열람 토큰을 받아 사건 채널을 구독합니다(F-LIVE-02 1번, #184). 티켓은 1회용이라 다시 연결할 때마다 새로 받습니다.
+  const [viewing, setViewing] = useState<{ incidentId: string; wsTicket: string | null; failed: boolean } | null>(null);
+  const request = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const fetchTicket = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const token = await api.issueLiveTokens(incidentId);
+      if (alive.current && id === request.current) setViewing({ incidentId, wsTicket: token.skeleton.wsTicket, failed: false });
+    } catch {
+      // 열람 시간이 끝난 경우(403)는 상세·`LIVE_CLOSED`가 닫힘을 알립니다. 여기서는 구독만 멈춥니다.
+      if (alive.current && id === request.current) setViewing({ incidentId, wsTicket: null, failed: true });
+    }
+  }, [api, incidentId]);
+  const isViewing = viewing?.incidentId === incidentId;
+  const wsTicket = isViewing ? viewing.wsTicket : null;
+  const closed = state?.kind === "CLOSED";
   return {
+    skeleton: {
+      /** 구독 중(또는 시작 중)인지. 끝난 열람에서는 시작하지 못합니다. */
+      isViewing: isViewing && !closed,
+      wsTicket: closed ? null : wsTicket,
+      canStart: !isViewing && state?.kind === "OPEN",
+      start: () => {
+        setViewing({ incidentId, wsTicket: null, failed: false });
+        void fetchTicket();
+      },
+      renewTicket: () => void fetchTicket(),
+      notice: isViewing && viewing.failed && !closed ? START_FAILED_TEXT : null,
+    },
     state,
     extend: {
       canExtend: detail?.myPermissions.canExtendLive === true,
@@ -128,6 +164,9 @@ export function useGuardianLive(incidentId: string, isClosed: boolean, nowMs: nu
   return {
     state,
     token: live.phase === "OPEN" ? live.token : null,
+    /** 닫히면 구독하지 않습니다(`LIVE_CLOSED`로 서버가 이미 구독을 끊었습니다). */
+    wsTicket: live.phase === "OPEN" ? live.token.skeleton.wsTicket : null,
+    renewTicket: recheckToken,
     /** 아직 시작하지 않았거나 실패해서 "실시간 보기" 버튼을 보일 때 */
     canStart: live.phase === "IDLE" || live.phase === "FAILED",
     isStarting: live.phase === "STARTING",

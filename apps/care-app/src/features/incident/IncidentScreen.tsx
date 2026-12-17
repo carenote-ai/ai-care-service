@@ -12,6 +12,7 @@ import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { useEmergencyControls } from "../emergency/EmergencyContext.js";
 import { useChatScope } from "../reportChat/context.js";
+import { LiveSkeletonView } from "../live/LiveSkeletonView.js";
 import { LiveTimePanel } from "../live/LiveTimePanel.js";
 import { useStaffLive } from "../live/queries.js";
 import { ClipPlayer } from "./ClipPlayer.js";
@@ -255,7 +256,26 @@ export function IncidentScreen() {
         onSelectAction={actionFlow.select}
         saveFailure={saveFailure}
         actionNotice={actionFlow.notice}
-        live={live.state ? <LiveTimePanel title="실시간" state={live.state} extend={live.extend} notice={live.notice} /> : null}
+        live={
+          live.state ? (
+            <LiveTimePanel title="실시간" state={live.state} extend={live.extend} notice={live.notice ?? live.skeleton.notice}>
+              {live.skeleton.canStart ? (
+                <Button variant="secondary" size="medium" onClick={live.skeleton.start}>
+                  실시간
+                </Button>
+              ) : null}
+              {live.skeleton.isViewing ? (
+                <LiveSkeletonView
+                  incidentId={incidentId}
+                  wsTicket={live.skeleton.wsTicket}
+                  renewTicket={live.skeleton.renewTicket}
+                  nowMs={nowMs}
+                  cameraNames={new Map(detail?.cameras.map((c) => [c.deviceId, c.label]))}
+                />
+              ) : null}
+            </LiveTimePanel>
+          ) : null
+        }
         checkPanel={closeCheckPanel ?? dispatchCheckPanel}
       />
       {confirm}
