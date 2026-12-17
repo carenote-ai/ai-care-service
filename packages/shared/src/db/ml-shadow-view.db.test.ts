@@ -1,6 +1,7 @@
 // 섀도 판정 표 shadow_predictions와 판정용 뷰 ml_shadow_incidents (명세 08 F-AI-03, 07장 4-9, 이슈 #203 완료 조건).
 // 다른 이슈의 API는 부르지 않고, 그 결과로 남는 DB 행을 직접 넣어 확인합니다. `TEST_DB_URL`이 없으면 건너뜁니다.
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRecipient, createUser, testDb, type TestDb } from "../queue/test-fixtures.js";
 import { loadMigrations, migrateDown, migrateUp } from "./migrate.js";
@@ -111,6 +112,80 @@ describe.skipIf(!TEST_DB_URL)("섀도 판정 표와 판정용 뷰 (#203)", () =>
     expect(await pgErrorCode(tmp.pool.query("INSERT INTO shadow_predictions (incident_id, model_name, model_version, fall_prob, predicted_fall, predicted_at) VALUES ($1, 'm', '1', 0.5, true, now())", [randomUUID()]))).toBe("23503");
   });
 
+  describe("건너뛴 사건 기록 (#875)", () => {
+    const SKIP = "202612171800_shadow_predictions_skip_reason";
+    const insertSql = (cols: string, vals: string) => `INSERT INTO shadow_predictions (incident_id, model_name, model_version, ${cols}, predicted_at) VALUES ($1, 'fall-filter', '7', ${vals}, now())`;
+
+    it("skip_reason만 있고 fall_prob·predicted_fall이 없는 행을 넣을 수 있고, 사유 일곱 가지가 모두 들어간다", async () => {
+      const r = await newRecipient();
+      const i = await incident(r);
+      await db.insert(schema.shadowPredictions).values(prediction(i.id, { fallProb: null, predictedFall: null, skipReason: "NO_Z" }));
+      const [row] = await db.select().from(schema.shadowPredictions).where(eq(schema.shadowPredictions.incidentId, i.id));
+      expect(row).toMatchObject({ skipReason: "NO_Z", fallProb: null, predictedFall: null });
+      for (const reason of ["NO_CLIP", "LOW_FPS", "NO_FRAMES", "BAD_SHAPE", "TOO_SHORT", "NO_PERSON"]) {
+        await db.insert(schema.shadowPredictions).values(prediction(i.id, { modelVersion: reason, fallProb: null, predictedFall: null, skipReason: reason }));
+      }
+    });
+
+    it("skip_reason과 fall_prob가 둘 다 있거나 둘 다 없는 행, 한쪽 칸만 빈 행은 CHECK로 거부된다", async () => {
+      const r = await newRecipient();
+      const i = await incident(r);
+      const check = "23514";
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "'NO_Z', 0.5, true"), [i.id]))).toBe(check);
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "'NO_Z', 0.5, NULL"), [i.id]))).toBe(check);
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "'NO_Z', NULL, true"), [i.id]))).toBe(check);
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "NULL, NULL, NULL"), [i.id]))).toBe(check);
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "NULL, 0.5, NULL"), [i.id]))).toBe(check);
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "NULL, NULL, true"), [i.id]))).toBe(check);
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "'UNKNOWN', NULL, NULL"), [i.id]))).toBe(check);
+      expect((await tmp.pool.query("SELECT 1 FROM shadow_predictions WHERE incident_id = $1", [i.id])).rowCount).toBe(0);
+    });
+
+    it("건너뛴 행도 (incident_id, model_name, model_version)이 같으면 두 번째는 거부되고, 판정한 행과도 겹치지 않는다", async () => {
+      const r = await newRecipient();
+      const i = await incident(r);
+      await db.insert(schema.shadowPredictions).values(prediction(i.id, { fallProb: null, predictedFall: null, skipReason: "LOW_FPS" }));
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "'LOW_FPS', NULL, NULL"), [i.id]))).toBe("23505");
+      expect(await pgErrorCode(tmp.pool.query(insertSql("skip_reason, fall_prob, predicted_fall", "NULL, 0.3, false"), [i.id]))).toBe("23505");
+    });
+
+    it("마이그레이션 전부터 있던 판정 행은 그대로 유효하고, 되돌리면 건너뛴 행만 지워진다", async () => {
+      const other = await createTempDatabase(TEST_DB_URL as string);
+      try {
+        const all = (await loadMigrations()).filter((m) => m.name <= SKIP);
+        await migrateUp(other.pool, all.filter((m) => m.name < SKIP));
+        const odb = testDb(other.pool);
+        const { agency } = await createUser(odb);
+        const recipient = await createRecipient(odb, agency.id);
+        const [inc] = await odb
+          .insert(schema.incidents)
+          .values({
+            displayNo: `FALL-20261217-${randomUUID().slice(0, 8)}`,
+            recipientId: recipient.id,
+            type: "FALL",
+            status: "ESCALATED_119",
+            escalationMode: "CHAIN",
+            isTest: false,
+            traceId: randomUUID(),
+            sourceEventId: randomUUID(),
+            detectedAt: minAgo(2),
+            receivedAt: minAgo(2),
+          })
+          .returning();
+        await other.pool.query("INSERT INTO shadow_predictions (incident_id, model_name, model_version, fall_prob, predicted_fall, predicted_at) VALUES ($1, 'fall-filter', '6', 0.7, true, now())", [inc!.id]);
+        expect(await migrateUp(other.pool, all)).toEqual([SKIP]);
+        const old = await other.pool.query("SELECT skip_reason, fall_prob, predicted_fall FROM shadow_predictions");
+        expect(old.rows).toEqual([{ skip_reason: null, fall_prob: 0.7, predicted_fall: true }]);
+        await other.pool.query("INSERT INTO shadow_predictions (incident_id, model_name, model_version, skip_reason, predicted_at) VALUES ($1, 'fall-filter', '7', 'NO_Z', now())", [inc!.id]);
+        expect(await migrateDown(other.pool, 1, all)).toEqual([SKIP]);
+        expect((await other.pool.query("SELECT model_version FROM shadow_predictions")).rows).toEqual([{ model_version: "6" }]);
+        expect(await migrateUp(other.pool, all)).toEqual([SKIP]);
+      } finally {
+        await other.drop();
+      }
+    }, 60_000);
+  });
+
   it("진행 중이거나 결과 분류가 없는 낙상 사건도 클립이 있으면 뷰에 나온다", async () => {
     const r = await newRecipient();
     const open = await incident(r, { incident: { status: "NOTIFYING_1ST" } });
@@ -154,7 +229,7 @@ describe.skipIf(!TEST_DB_URL)("섀도 판정 표와 판정용 뷰 (#203)", () =>
     expect(await asRoleError("ml_job", "SELECT 1 FROM incident_clips LIMIT 1")).toBe("42501");
     expect(await asRoleError("ml_job", "SELECT 1 FROM shadow_predictions")).toBeUndefined();
     expect(await asRoleError("ml_job", `INSERT INTO shadow_predictions (incident_id, model_name, model_version, fall_prob, predicted_fall, predicted_at) VALUES ('${i.id}', 'm', '1', 0.5, true, now())`)).toBeUndefined();
-    expect(await asRoleError("ml_job", "UPDATE shadow_predictions SET fall_prob = 0.1")).toBeUndefined();
+    expect(await asRoleError("ml_job", "UPDATE shadow_predictions SET fall_prob = 0.1 WHERE skip_reason IS NULL")).toBeUndefined();
     expect(await asRoleError("ml_job", "DELETE FROM shadow_predictions")).toBe("42501");
   });
 
