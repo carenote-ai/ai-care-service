@@ -53,6 +53,8 @@ export interface IncidentModeRow {
   recheckRequestId: string | null;
   recheckLastSeq: number | null;
   recheckResult: string | null;
+  recoveredAt: Date | null;
+  traceId: string;
   /** 사건을 만든 기록의 설정 버전. 재확인 좌표를 거부할 때 보안 이벤트 `detail.configVersion`에 넣습니다(#406). */
   configVersion: string | null;
 }
@@ -66,11 +68,34 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
       recheckRequestId: incidents.recheckRequestId,
       recheckLastSeq: incidents.recheckLastSeq,
       recheckResult: incidents.recheckResult,
+      recoveredAt: incidents.recoveredAt,
+      traceId: incidents.traceId,
       configVersion: incidents.configVersion,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
     .limit(1);
+  return row ?? null;
+}
+
+/** 사건 행을 잠그고 읽습니다(잠금 순서: 대상자 → 사건 행 → 날짜. 이 함수는 사건 행만 잡습니다). */
+export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<IncidentModeRow | null> {
+  const [row] = await tx
+    .select({
+      id: incidents.id,
+      recipientId: incidents.recipientId,
+      status: incidents.status,
+      recheckRequestId: incidents.recheckRequestId,
+      recheckLastSeq: incidents.recheckLastSeq,
+      recheckResult: incidents.recheckResult,
+      recoveredAt: incidents.recoveredAt,
+      traceId: incidents.traceId,
+      configVersion: incidents.configVersion,
+    })
+    .from(incidents)
+    .where(eq(incidents.id, incidentId))
+    .limit(1)
+    .for("update");
   return row ?? null;
 }
 

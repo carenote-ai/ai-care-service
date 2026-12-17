@@ -363,8 +363,10 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       expect(incident.timerDueAt!.getTime() - incident.chainStoppedAt!.getTime()).toBe(config.alert.recovery_renotice_min * 60_000);
       expect(await callsOf(w.incidentId)).toHaveLength(0);
       expect(app.mock119.sent).toHaveLength(0);
-      // 회복 재통보·회복 알림은 #109입니다. 이 이슈는 알림을 만들지 않습니다.
-      expect((await notesOf(w.incidentId)).map((n) => n.type)).toEqual([]);
+      // 회복 통보(#109): 2단계이므로 1·2차와 보호자(공유 알림을 켠 대상자)에게 일반 채널로 한 번씩 갑니다.
+      const notes = await notesOf(w.incidentId);
+      expect(notes.map((n) => n.type)).toEqual(["INCIDENT_RECOVERED", "INCIDENT_RECOVERED", "INCIDENT_RECOVERED"]);
+      expect(notes.map((n) => n.userId).sort()).toEqual([w.first, w.second, w.guardian].sort());
     });
 
     it("재확인 중 받은 좌표가 10초보다 오래됐으면 판정 불가가 되고, 새 요청 번호로 RECHECK_REQUEST와 CHECK_STATE(붙은 기기 포함)가 나간다", async () => {

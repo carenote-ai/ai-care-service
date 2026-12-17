@@ -10,12 +10,14 @@ import { createRecheckHandlers, type RecheckHandlerDeps } from "./recheck-handle
 import { withResumeRules } from "./resume-rules.js";
 import { createStepTimeoutHandlers } from "./step-timeout.js";
 import { createUnobservedHandlers, type ReportUnobserved } from "./unobserved.js";
+import { createRecoveryRenoticeHandlers, withRecoveryCheck, type RecoveryWatch } from "./recovery.js";
 
 // 긴급 워커와 DLQ 처리기가 같이 쓰는 단계별 처리기 등록표(#103, #107 할 일 5).
 // 타이머 메시지·주기 점검이 어느 프로그램에서 돌든 같은 처리기와 같은 늦어진 사건 규칙을 거치도록 한 곳에서 만듭니다.
 // 프로그램마다 다른 것은 119로 넘기는 함수(`escalateTo119`)뿐입니다. DLQ 처리기는 접수 사유를 알림 발송 여부로 고릅니다(#107 할 일 6, `dlq-sweep.ts`).
 //
-// 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다: `RECOVERY_RENOTICE`(#109), `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
+// 다른 다음 동작의 처리기는 그 이슈가 여기에 묶음을 더합니다: `DISPATCH_CHECK`·`CLOSE_CHECK`(#135), `HELP_GRACE`(#170).
+// 확인·조치 대기 처리기 앞에는 회복 확인(`withRecoveryCheck`, #109)을 씌워 단계를 넘기기 전에 회복을 다시 봅니다.
 
 export interface EmergencyPhaseRegistryDeps {
   config: DetectionConfig;
@@ -28,18 +30,25 @@ export interface EmergencyPhaseRegistryDeps {
   retryAcceptance: (incidentId: string) => Promise<unknown>;
   /** `UNOBSERVED`(#129): 마감까지 조치·풀림이 없으면 재확인 없이 119(사유 `UNOBSERVED`). */
   reportUnobserved: ReportUnobserved;
+  /** 단계를 넘기기 전에 회복을 보는 판정 자료(#109 `createRecoveryWatch`). */
+  recoveryWatch: RecoveryWatch;
 }
 
 export function createEmergencyPhaseRegistry(deps: EmergencyPhaseRegistryDeps): EscalationPhaseRegistry {
   const { config, logger, sendOpsAlert, requester } = deps;
-  return withResumeRules(
-    createEscalationPhaseRegistry(
-      createStepTimeoutHandlers({ alert: config.alert, logger, requester }),
-      createRecheckHandlers({ config, logger, requester, sendOpsAlert, escalateTo119: deps.escalateTo119 }),
-      createCallRetryHandlers({ alert: config.alert, retryAcceptance: deps.retryAcceptance }),
-      createUnobservedHandlers({ alert: config.alert, logger, reportUnobserved: deps.reportUnobserved }),
+  return withRecoveryCheck(
+    withResumeRules(
+      createEscalationPhaseRegistry(
+        createStepTimeoutHandlers({ alert: config.alert, logger, requester }),
+        createRecheckHandlers({ config, logger, requester, sendOpsAlert, escalateTo119: deps.escalateTo119 }),
+        createCallRetryHandlers({ alert: config.alert, retryAcceptance: deps.retryAcceptance }),
+        createUnobservedHandlers({ alert: config.alert, logger, reportUnobserved: deps.reportUnobserved }),
+        // `RECOVERY_RENOTICE`(#109): 회복 확인 대기의 재통보 1번과 2차 일반 알림. 119는 없습니다.
+        createRecoveryRenoticeHandlers({ logger }),
+      ),
+      { alert: config.alert, logger, sendOpsAlert },
     ),
-    { alert: config.alert, logger, sendOpsAlert },
+    { watch: deps.recoveryWatch, alert: config.alert, logger },
   );
 }
 

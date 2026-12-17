@@ -17,6 +17,7 @@ import {
   createEscalationTimerHandler,
   createIncidentClosedHandler,
   createRecheckRequester,
+  createRecoveryWatch,
   createRecordingDevicePush,
   createTimerScheduleFailureHook,
   startEscalationSweep,
@@ -227,6 +228,8 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
     },
     retryAcceptance,
     reportUnobserved,
+    // 단계를 넘기기 전에 회복을 다시 봅니다(#109, F-ESC-05 2번).
+    recoveryWatch: createRecoveryWatch(redis),
   });
   const chainStepGuard = createChainStepGuard(queue.db);
   const escalationTimerGuard = createEscalationTimerGuard(queue.db);

@@ -15,9 +15,11 @@ import {
   createEmergencyCallAdapters,
   createEmergencyPhaseRegistry,
   createRecheckRequester,
+  createRecoveryWatch,
   createRecordingDevicePush,
   startDlqConsumer,
   startEscalationSweep,
+  withRecoveryCheck,
   type DlqConsumer,
 } from "@ai-care/shared/escalation";
 import { createSqsClient, createSqsGateway, readSqsEnv } from "@ai-care/shared/queue";
@@ -64,6 +66,7 @@ const report119 = emergencyCall ? emergencyCall.report.bind(emergencyCall) : nul
 // 주기 점검(#107 할 일 5·6). 긴급 워커와 같은 등록표로, 켜질 때 바로 한 번, 그 뒤 `alert.sweep_interval_sec`마다 마감이 지난 사건의 처리 함수를 직접 실행합니다.
 // 긴급 워커가 모두 멈춰도 사건이 마감 시각대로 이어집니다. 여러 곳이 같은 사건을 잡아도 사건 행 잠금과 조건부 업데이트로 한 곳만 진행합니다.
 // 재확인에서 위험 지속이면 1·2차 단계 알림이 하나도 발송되지 않았을 때 접수 사유를 "발송 실패"(`PUSH_FAILED`)로 남기고 운영에 한 번 알립니다(G-60).
+const recoveryWatch = createRecoveryWatch(redis);
 const { retryAcceptance, reportUnobserved } = createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger });
 const phaseRegistry = createEmergencyPhaseRegistry({
   config,
@@ -73,6 +76,8 @@ const phaseRegistry = createEmergencyPhaseRegistry({
   escalateTo119: createDlqSweepEscalation({ db: queue.db, outbox: queue.outbox, report119, sendOpsAlert, logger }),
   retryAcceptance,
   reportUnobserved,
+  // 단계를 넘기기 전에 회복을 다시 봅니다(#109, F-ESC-05 2번).
+  recoveryWatch,
 });
 const emergencyCallPolicy = emergencyCallPolicyFromConfig(config);
 // REDIS_URL이 없으면 점검을 켜지 않습니다: 재확인 좌표를 읽지 못해 "판정 불가"가 되고, 긴급 워커와 같은 사건을 먼저 잡으면 정상일 때도 119가 늦어집니다. 인프라가 REDIS_URL을 넣은 뒤 켜집니다.
@@ -113,7 +118,8 @@ if (process.env.SQS_EMERGENCY_DLQ_URL) {
     report119: emergencyCall ? (outbox, request, hooks) => emergencyCall.report(outbox, { ...request, ...hooks }) : null,
     // DLQ에 온 타이머는 긴급 큐에 다시 넣지 않고 같은 타이머 처리 함수를 여기서 1번 실행합니다(#522, F-ESC-04 `[팀장 결정 12/1]`).
     // DLQ에 온 타이머는 확인·조치 만료(READ·ACTION)만 실행하고, 그 밖의 다음 동작은 운영에 알린 뒤 위의 주기 점검에 맡깁니다(`createDlqPhaseRegistry`).
-    registry: createDlqPhaseRegistry({ alert: config.alert, logger, sendOpsAlert }),
+    // 주기 점검과 같이 단계를 넘기기 전에 회복을 다시 봅니다(#109, F-ESC-05 2번).
+    registry: withRecoveryCheck(createDlqPhaseRegistry({ alert: config.alert, logger, sendOpsAlert }), { watch: recoveryWatch, alert: config.alert, logger }),
   });
 } else {
   logger.error("SQS_EMERGENCY_DLQ_URL이 없어 긴급 DLQ를 읽지 않음");

@@ -107,6 +107,17 @@ const realtime = createRealtime({
   // 사용자 접근 토큰 검증: 12/10 통합 때 #82의 함수로 바꿉니다.
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
+  // 좌표로 회복을 적용합니다(#109). 119 뒤 회복의 정상 회복 알림은 아래 119 접수 함수를 씁니다(부를 때 만들어져 있음).
+  recovery: {
+    outbox: queue.outbox,
+    notifyRecovered119: async (incidentId) => {
+      if (!emergencyCall) {
+        logger.error("119 뒤 회복이지만 119 접수 함수가 켜져 있지 않아 정상 회복을 알리지 못함", { incidentId });
+        return;
+      }
+      await emergencyCall.notifyRecovered(queue.outbox, { incidentId });
+    },
+  },
   sendOpsAlert,
   live: {
     consumeTicket: (ticket) => liveTickets.consume(ticket),
