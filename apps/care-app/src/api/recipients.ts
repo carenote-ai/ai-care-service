@@ -6,6 +6,7 @@ import {
   DeviceRegistrationCodeStatusResponse,
   type DeviceRegistrationCodeCreateRequest,
   GuardianRecipientListItem, RecipientActivity,
+  RecipientOfflineCacheItem,
   RecipientAssignment,
   RecipientStaffDetail,
 } from "@ai-care/contracts";
@@ -145,4 +146,25 @@ export async function getDeviceRegistrationCodeStatus(http: Http, codeId: string
   const parsed = DeviceRegistrationCodeStatusResponse.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
+}
+
+/**
+ * 서버 없이 보는 목록용 저장 응답(`GET /recipients?view=offline-cache`, 1·2차로 배정된 대상자의 번호·이름·전화번호). 명세 F-OPS-07.
+ * 허용 목록 형식이 아닌 응답은 저장하지 않고 오류로 던집니다(주소·건강정보가 폰에 남지 않게). 커서를 끝까지 읽고, 같은 커서가 되풀이되면 멈춥니다.
+ */
+export async function listOfflineCache(http: Http): Promise<RecipientOfflineCacheItem[]> {
+  const items = new Map<string, RecipientOfflineCacheItem>();
+  const usedCursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const path: string = `/recipients?view=offline-cache&limit=${RECIPIENT_PAGE_LIMIT}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await http.requestPage<unknown>("GET", path);
+    const parsed = RecipientOfflineCacheItem.array().safeParse(page.data);
+    if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+    for (const item of parsed.data) items.set(item.id, item);
+    const next: string | null = page.meta.nextCursor ?? null;
+    cursor = next && !usedCursors.has(next) ? next : null;
+    if (cursor) usedCursors.add(cursor);
+  } while (cursor);
+  return [...items.values()];
 }

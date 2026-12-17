@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { createRuntimeServices } from "./bootstrap";
+import { OfflineListSync } from "./offline/OfflineListSync";
 import { PushRegistrar } from "./push/PushRegistrar";
 import { PushSettingsReporter } from "./push/PushSettingsReporter";
 import { PushTapNavigator } from "./push/PushTapNavigator";
@@ -24,6 +25,7 @@ createRoot(document.getElementById("root")!).render(
       <SessionProvider services={services}>
         <PushRegistrar />
         <PushSettingsReporter />
+        <OfflineListSync store={services.offlineList ?? null} />
         <BrowserRouter>
           <PushTapNavigator />
           <App />
