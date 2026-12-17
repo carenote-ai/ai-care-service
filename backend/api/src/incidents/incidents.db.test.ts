@@ -328,6 +328,42 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.body.data).toMatchObject({ isNoResponse: false, emergencyCall: null, isClosed: false, isFalseAlarm: false });
     });
 
+    it("섀도 판정 행이 있어도 담당자·보호자·관리자의 어떤 응답에도 판정 값이 없고, 있는 사건과 없는 사건의 응답이 같다 (#203)", async () => {
+      const withRow = await withGuardian();
+      const without = await withGuardian();
+      await db.insert(schema.shadowPredictions).values({
+        incidentId: withRow.incident.id,
+        modelName: "fall-filter-xyz",
+        modelVersion: "v-xyz",
+        fallProb: 0.8731,
+        predictedFall: true,
+        predictedAt: new Date(),
+      });
+      await db.insert(incidentClips).values({ incidentId: withRow.incident.id, deviceId: withRow.camera.id, fps: 15, startAt: new Date(), frames: [], schemaVersion: 2 });
+      const admin = await makeUser("ADMIN");
+      const leaks = ["fall_prob", "fallProb", "predicted_fall", "predictedFall", "shadow", "fall-filter-xyz", "v-xyz", "0.8731"];
+      const calls: [string, User][] = [
+        [`/incidents/${withRow.incident.id}`, withRow.guardian],
+        [`/incidents/${withRow.incident.id}`, withRow.primary],
+        [`/incidents/${withRow.incident.id}`, withRow.social],
+        [`/incidents/${withRow.incident.id}/clips`, withRow.primary],
+        [`/incidents?recipientId=${withRow.recipient.id}&limit=100`, withRow.primary],
+        [`/incidents?limit=100`, withRow.guardian],
+        [`/incidents?limit=100`, admin],
+      ];
+      for (const [url, user] of calls) {
+        const res = await req("GET", url, asToken(user));
+        for (const leak of leaks) expect(res.raw, `${url} ${user.role} ${leak}`).not.toContain(leak);
+      }
+      // 판정 행이 있는 사건과 없는 사건의 상세 모양과 알림·체인 값이 같습니다(식별자·시각·이름 같은 사건마다 다른 값만 뺌).
+      const shape = (v: unknown): unknown => (Array.isArray(v) ? v.map(shape) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)])) : typeof v);
+      const a = await detail(withRow.incident.id, withRow.primary);
+      const b = await detail(without.incident.id, without.primary);
+      expect(a.status).toBe(200);
+      expect(shape(a.body.data)).toEqual(shape(b.body.data));
+      expect(a.body.data).toMatchObject({ status: b.body.data.status });
+    });
+
     it("담당자가 알림을 열면 확인한 것으로, 조치하면 조치 결과와 종료로 보인다", async () => {
       const w = await withGuardian();
       const notification = await makeNotification(w.incident.id, w.primary.id);
