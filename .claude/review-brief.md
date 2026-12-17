@@ -1,6 +1,6 @@
 # 검토 세션 지시문
 
-`.claude/workflow.md` "기본 흐름" 4번에서 PR을 올린 구현 세션이 Opus 검토 세션에 검토를 맡길 때 쓴다. `풀스택 검토` 세션이 있으면 그 세션에 `SendMessage`로 보낸다. 없을 때만 `start_session`으로 `title` "풀스택 검토", `context` "fresh", `use_worktree` false, `model` Opus(`claude-opus-5-5`)로 열고, 아래 틀의 `<…>`를 채워 지시문으로 보낸다. 검토 세션은 읽기만 하므로 기본 브랜치 폴더를 같이 써도 된다.
+`.claude/workflow.md` "기본 흐름" 4번에서 PR을 올린 구현 세션이 Opus 검토 세션에 검토를 맡길 때 쓴다. 자기 구현 세션 밑에 `<구현 세션 제목> 검토` 세션(`startedBy`가 자기 세션 id)이 있으면 그 세션에 `SendMessage`로 보낸다. 다른 구현 세션의 검토 세션에는 보내지 않는다. 없을 때만 `start_session`으로 `title` "<구현 세션 제목> 검토"(예: "풀스택2 검토"), `context` "fresh", `use_worktree` false, `model` Opus(`claude-opus-5-5`)로 열고, 아래 틀의 `<…>`를 채워 지시문으로 보낸다. 검토 세션은 읽기만 하므로 기본 브랜치 폴더를 같이 써도 된다.
 
 ## 검토 시작
 
