@@ -1072,21 +1072,6 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(JSON.stringify(res.json().error.details)).toContain("payload.score");
       expect(opsAlerts).toEqual([expect.objectContaining({ kind: "FALL_RECORD_REJECTED", reason: "VALIDATION_FAILED" })]);
     });
-
-    it("누움 이벤트는 아직 받지 않고 503으로 다시 보내게 한다", async () => {
-      const w = await world();
-      const event = fallEvent();
-      const res = await post(w.deviceA, {
-        eventId: randomUUID(),
-        type: "LYING_DETECTED",
-        occurredAt: event.occurredAt,
-        sentAt: event.sentAt,
-        configVersion: "v-current",
-        payload: { rule: "FLOOR", lyingSince: event.occurredAt, stillSec: 600, clip: event.payload.clip },
-      });
-      expect(res.statusCode).toBe(503);
-      expect(res.json().error.code).toBe("SERVICE_NOT_READY");
-    });
   });
 
   describe("활동 요약 ACTIVITY_BATCH (#380)", () => {
@@ -1255,7 +1240,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(opsAlerts.filter((o) => o.kind === "FALL_RECORD_REJECTED")).toEqual([]);
     });
 
-    it("누움 이벤트는 shadowModel을 실어 보내도 카메라 행이 생기지 않는다(누움 수신은 #174 전까지 503)", async () => {
+    it("누움 이벤트는 shadowModel을 실어 보내도 카메라 행의 shadow_model은 비어 있다(섀도 모델은 낙상 전용, #174)", async () => {
       const w = await world();
       const event = fallEvent();
       const eventId = randomUUID();
@@ -1267,8 +1252,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         configVersion: "v-current",
         payload: { rule: "FLOOR", lyingSince: event.occurredAt, stillSec: 600, clip: event.payload.clip, shadowModel: SHADOW },
       });
-      expect(res.statusCode).toBe(503);
-      expect(await camerasOfEvent(eventId)).toEqual([]);
+      expect(res.statusCode).toBe(201);
+      expect(await camerasOfEvent(eventId)).toEqual([expect.objectContaining({ eventType: "LYING_DETECTED", shadowModel: null })]);
     });
 
     describe("바뀌지 않음: shadowModel이 있든 없든 판정·사건·체인이 같다", () => {
@@ -1565,5 +1550,133 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
     await post(w.deviceA, fallEvent());
     const rows = await db.select({ displayNo: incidents.displayNo }).from(incidents).orderBy(desc(incidents.createdAt)).limit(1);
     expect(rows[0]!.displayNo).toMatch(/^FALL-\d{8}-\d{4}$/);
+  });
+
+  describe("장시간 누움 이벤트 (#174)", () => {
+    /** 누움 이벤트. 직전 10초 클립은 낙상 클립과 같은 형식입니다. */
+    function lyingEvent(options: { eventId?: string; lyingMinAgo?: number; extra?: object } = {}) {
+      const base = fallEvent({ eventId: options.eventId });
+      const sentAt = new Date(base.sentAt).getTime();
+      return {
+        eventId: base.eventId,
+        type: "LYING_DETECTED",
+        occurredAt: base.sentAt,
+        sentAt: base.sentAt,
+        configVersion: "v-current",
+        payload: {
+          rule: "FLOOR",
+          lyingSince: new Date(sentAt - (options.lyingMinAgo ?? 6) * 60_000).toISOString(),
+          stillSec: 300,
+          clip: base.payload.clip,
+        },
+        ...options.extra,
+      };
+    }
+
+    it("누움 이벤트는 LYING_LONG 사건을 CONFIRM_ONLY로 만들고 1차 담당자에게만 누움 확인 알림을 보낸다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, lyingEvent());
+      expect(res.statusCode).toBe(201);
+      expect(res.json().data).toMatchObject({ merged: false, incidentMode: true });
+      const [created] = await incidentsOf(w.recipientId);
+      expect(created).toMatchObject({ type: "LYING_LONG", status: "NOTIFYING_1ST", escalationMode: "CONFIRM_ONLY", currentStep: 1, timerPhase: null, timerDueAt: null, sourceDeviceId: w.deviceA.id });
+      expect(created!.displayNo).toMatch(/^LYING-\d{8}-\d{4}$/);
+      expect(created!.features).toMatchObject({ lyingRule: "FLOOR", stillSec: 300 });
+      expect(typeof (created!.features as { lyingSince: string }).lyingSince).toBe("string");
+      const notified = await notificationsOf(created!.id);
+      expect(notified.map((n) => [n.userId, n.type])).toEqual([[w.first, "LYING_CHECK"]]);
+      expect(notified[0]!.body).toContain("분째 누워 계십니다");
+      // 보호자·대상자 본인에게는 알림도 푸시도 가지 않고, 확인 타이머는 #176이 만들므로 없습니다.
+      expect(notified.some((n) => n.userId === w.guardian)).toBe(false);
+      expect((await outboxOf(created!.id)).map((o) => o.messageType)).not.toContain("GUARDIAN_NOTIFY");
+      expect(await db.select().from(incidentClips).where(eq(incidentClips.incidentId, created!.id))).toHaveLength(1);
+    });
+
+    it("같은 이벤트 ID를 다시 보내면 처음 응답을 주고 사건과 알림을 더 만들지 않는다", async () => {
+      const w = await world();
+      const event = lyingEvent();
+      const first = await post(w.deviceA, event);
+      const again = await post(w.deviceA, event);
+      expect(again.statusCode).toBe(200);
+      expect(again.json().data.incidentId).toBe(first.json().data.incidentId);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      expect(await notificationsOf(first.json().data.incidentId)).toHaveLength(1);
+    });
+
+    it("진행 중인 낙상 사건이 있으면 새 사건 없이 그 사건에 기록만 한다", async () => {
+      const w = await world();
+      const fallId = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;
+      const before = (await notificationsOf(fallId)).length;
+      const res = await post(w.deviceB, lyingEvent());
+      expect(res.statusCode).toBe(201);
+      expect(res.json().data).toMatchObject({ incidentId: fallId, merged: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      expect((await notificationsOf(fallId)).length).toBe(before);
+      const cameras = await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, fallId));
+      expect(cameras.map((c) => c.eventType).sort()).toEqual(["FALL_DETECTED", "LYING_DETECTED"]);
+    });
+
+    it("진행 중인 누움 확인 사건이 있을 때 온 누움 이벤트도 기록만 한다", async () => {
+      const w = await world();
+      const first = (await post(w.deviceA, lyingEvent())).json().data.incidentId as string;
+      const res = await post(w.deviceB, lyingEvent());
+      expect(res.json().data).toMatchObject({ incidentId: first, merged: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      expect(await notificationsOf(first)).toHaveLength(1);
+    });
+
+    it.each([
+      { name: "현장 대응으로 끝난 지 60분 안", status: "RESOLVED", closeMethod: "VISIT", closedMinAgo: 10, isResponding: true },
+      { name: "119 신고로 끝난 지 60분 안", status: "RESOLVED", closeMethod: "CALL_119", closedMinAgo: 30, isResponding: true },
+      { name: "119로 넘어가 아직 끝나지 않음", status: "ESCALATED_119", closeMethod: null, closedMinAgo: null, isResponding: true },
+      { name: "현장 대응으로 끝난 지 60분이 지남", status: "RESOLVED", closeMethod: "VISIT", closedMinAgo: config.incident.contact_view_after_close_min + 5, isResponding: false },
+      { name: "화면으로만 끝낸 사건", status: "RESOLVED", closeMethod: "SCREEN_ONLY", closedMinAgo: 10, isResponding: false },
+    ])("대응 중 판단: $name", async ({ status, closeMethod, closedMinAgo, isResponding }) => {
+      const w = await world();
+      const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;
+      await pool.query(
+        `UPDATE incidents SET status = $2, close_method = $3, closed_at = CASE WHEN $4::int IS NULL THEN NULL ELSE now() - make_interval(mins => $4::int) END WHERE id = $1`,
+        [old, status, closeMethod, closedMinAgo],
+      );
+      const res = await post(w.deviceB, lyingEvent());
+      expect(res.statusCode).toBe(201);
+      expect(res.json().data.merged).toBe(isResponding);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(isResponding ? 1 : 2);
+      if (!isResponding) {
+        expect((await incidentsOf(w.recipientId)).find((i) => i.type === "LYING_LONG")).toMatchObject({ escalationMode: "CONFIRM_ONLY" });
+      }
+    });
+
+    it("회복 확인 대기 중 누움 이벤트가 오면 새 사건을 만들고 대기 사건을 '새 사건으로 이어짐'으로 끝낸다", async () => {
+      const w = await world();
+      const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;
+      await pool.query(`UPDATE incidents SET status = 'RECOVERY_PENDING', chain_stopped_at = now() WHERE id = $1`, [old]);
+      const res = await post(w.deviceA, lyingEvent());
+      expect(res.statusCode).toBe(201);
+      const next = res.json().data.incidentId as string;
+      expect(res.json().data.merged).toBe(false);
+      const [closed] = await db.select().from(incidents).where(eq(incidents.id, old));
+      expect(closed).toMatchObject({ status: "RESOLVED", closeMethod: "NEW_INCIDENT", nextIncidentId: next, closedBy: null });
+      const [created] = await db.select().from(incidents).where(eq(incidents.id, next));
+      expect(created).toMatchObject({ type: "LYING_LONG", escalationMode: "CONFIRM_ONLY", status: "NOTIFYING_1ST", previousIncidentId: old });
+      expect((await outboxOf(old)).map((o) => o.messageType)).toContain("INCIDENT_CLOSED");
+    });
+
+    it("같은 누움 이벤트가 동시에 두 번 와도 사건은 하나다", async () => {
+      const w = await world();
+      const event = lyingEvent();
+      const [a, b] = await Promise.all([post(w.deviceA, event), post(w.deviceA, event)]);
+      expect([a.statusCode, b.statusCode].sort()).toEqual([200, 201]);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+    });
+
+    it("좌표가 없는 형식 오류는 400이고 사건을 만들지 않는다", async () => {
+      const w = await world();
+      const bad = lyingEvent();
+      delete (bad.payload as { clip?: unknown }).clip;
+      const res = await post(w.deviceA, bad);
+      expect(res.statusCode).toBe(400);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(0);
+    });
   });
 });

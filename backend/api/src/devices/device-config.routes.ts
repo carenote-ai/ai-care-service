@@ -1,4 +1,4 @@
-import { DeviceShadowModelResponse } from "@ai-care/contracts";
+import { DeviceCalibrationRequest, DeviceCalibrationResponse, DeviceShadowModelResponse } from "@ai-care/contracts";
 import { appErrorOf, ok, serverTimeMeta } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import type { ShadowModelUrlSigner } from "@ai-care/shared/devices";
@@ -94,6 +94,33 @@ export function deviceConfigRoutes(deps: DeviceConfigDeps) {
         }
         // URL·버킷 이름은 로그에 남기지 않습니다. 객체가 있는지는 보지 않습니다(06장 3-9).
         const data = DeviceShadowModelResponse.parse({ url: await deps.modelUrlSigner.presign(sha256), sha256 });
+        void reply.header("cache-control", "no-store");
+        return ok(request.traceId, data, serverTimeMeta());
+      },
+    );
+
+    app.put(
+      "/devices/:deviceId/calibration",
+      {
+        schema: {
+          tags: ["devices"],
+          summary: "바닥 기준선 저장(감지 앱, 기기 토큰). 화면 높이 비율 0~1, 범위 밖이면 400. 저장한 값은 감지 설정 응답의 device.floorLineY로 내려감. 응답에 서버 시각(meta.serverTime)",
+          params: z.object({ deviceId: z.string() }),
+          body: DeviceCalibrationRequest,
+        },
+      },
+      async (request, reply) => {
+        const claims = claimsOf(deps, request);
+        const [row] = await deps.db
+          .select({ tokenId: devices.tokenId, status: devices.status, revokedAt: devices.revokedAt })
+          .from(devices)
+          .where(eq(devices.id, claims.deviceId))
+          .limit(1);
+        checkDeviceRow(row, claims);
+        const { floorLineY } = request.body as DeviceCalibrationRequest;
+        // 기준선은 numeric 칸이라 문자열로 저장합니다. 조건은 기기 행 하나뿐이고 상태 전이가 아니라 마지막 값이 이깁니다.
+        await deps.db.update(devices).set({ floorLineY: String(floorLineY) }).where(eq(devices.id, claims.deviceId));
+        const data = DeviceCalibrationResponse.parse({ floorLineY });
         void reply.header("cache-control", "no-store");
         return ok(request.traceId, data, serverTimeMeta());
       },

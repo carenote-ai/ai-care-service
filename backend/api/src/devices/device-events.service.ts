@@ -5,6 +5,7 @@ import {
   LANDMARK_MODEL,
   SKELETON_SCHEMA_VERSION_WITHOUT_Z,
   type FallDetectedEvent,
+  type LyingDetectedEvent,
   type IncidentStatus,
   type MockFallScenario,
 } from "@ai-care/contracts";
@@ -43,6 +44,7 @@ import { createSecurityEventBurstCheck, findDeviceAppVersion, versionForAudit, t
 // → 10분(늦게 도착한 기록) → 같은 이벤트 ID(처음 응답) → 서버 최종 확인(MISMATCH 표시) → 사건 생성·병합(한 트랜잭션).
 
 type FallEvent = z.infer<typeof FallDetectedEvent>;
+type LyingEvent = z.infer<typeof LyingDetectedEvent>;
 
 export interface DeviceEventsDeps {
   db: NodePgDatabase<typeof schema>;
@@ -239,7 +241,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     }
   }
 
-  function clipOf(device: AuthenticatedDevice, event: FallEvent): repo.ClipInsert {
+  function clipOf(device: AuthenticatedDevice, event: FallEvent | LyingEvent): repo.ClipInsert {
     const { clip } = event.payload;
     return {
       deviceId: device.id,
@@ -260,6 +262,101 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
   function shadowModelOf(event: FallEvent): repo.ShadowModelValue | null {
     const shadow = event.payload.shadowModel;
     return shadow ? { version: shadow.version, score: shadow.score } : null;
+  }
+
+  /** 회복 확인 대기 사건은 "새 사건으로 이어짐"으로 끝내고 종료 후처리 메시지를 넣습니다(F-ESC-05, F-INC-07). 낙상·누움 새 사건이 같이 씁니다. */
+  async function closePendingAsNewIncident(ctx: OutboxContext, pending: repo.IncidentRow[], nextIncidentId: string, at: Date): Promise<void> {
+    for (const closedId of await repo.closeRecoveryPendingAsNewIncident(ctx.tx, pending.map((i) => i.id), nextIncidentId, at)) {
+      const closed = pending.find((i) => i.id === closedId)!;
+      await ctx.enqueue({
+        queue: "EMERGENCY",
+        message: createEnvelope({
+          type: "INCIDENT_CLOSED",
+          idempotencyKey: idempotencyKey.incidentClosed(closedId),
+          traceId: closed.traceId,
+          incidentId: closedId,
+          payload: { incidentId: closedId },
+        }),
+      });
+    }
+  }
+
+  /**
+   * 누움 이벤트(F-DET-04 5번, F-INC-01 3번, 이슈 #174). 한 트랜잭션: 잠금 → 중복 확인 → 기록만 또는 새 사건.
+   * - 진행 중인 사건(1·2차 단계, 낙상 체인이든 누움 확인이든)이나 대응 중인 사건이 있으면 새 사건 없이 그 사건에 카메라 기록만 남깁니다.
+   * - 회복 확인 대기 사건은 새 사건으로 이어 끝냅니다(`NEW_INCIDENT`).
+   * - 새 `LYING_LONG` 사건은 `CONFIRM_ONLY`로 만들고 1차 담당자에게만 `LYING_CHECK`를 보냅니다. 보호자·대상자 본인에게는 보내지 않습니다.
+   *   확인 타이머와 2차·낙상 절차로 넘기는 일은 #176이 합니다(그래서 `timer_phase`·`timer_due_at`을 두지 않음).
+   * 서버는 누움을 다시 판정하지 않습니다. 좌표는 낙상과 같은 직전 10초 클립 한 벌만 저장합니다.
+   */
+  async function saveLyingEvent(
+    device: AuthenticatedDevice,
+    event: LyingEvent,
+    traceId: string,
+  ): Promise<{ result: FallEventResult; effect: RealtimeEffect | null }> {
+    return outbox.transaction(async (ctx) => {
+      const { tx } = ctx;
+      await lockRecipientIncidents(tx, device.recipientId);
+      const replay = await repo.findReceivedEvent(tx, device.id, event.eventId);
+      if (replay) {
+        return { result: { statusCode: 200, data: { ...replay, incidentMode: true } }, effect: null };
+      }
+      const now = await repo.dbNow(tx);
+      const open = await repo.findOpenIncidents(tx, device.recipientId);
+      const attachTo = open.find((i) => CHAIN_ACTIVE.has(i.status)) ?? (await repo.findRespondingIncident(tx, device.recipientId, now, config.incident.contact_view_after_close_min));
+      const camera = { deviceId: device.id, eventId: event.eventId, eventType: "LYING_DETECTED", detectedAt: now, shadowModel: null };
+      if (attachTo) {
+        await repo.insertIncidentDevice(tx, { ...camera, incidentId: attachTo.id });
+        return { result: { statusCode: 201, data: { incidentId: attachTo.id, merged: true, incidentMode: true } }, effect: null };
+      }
+
+      const recipient = await repo.findRecipient(tx, device.recipientId);
+      const pending = open.filter((i) => i.status === "RECOVERY_PENDING");
+      const incident = await insertWithDisplayNo(tx, "LYING_LONG", now, (displayNo) =>
+        repo.insertIncident(tx, {
+          id: randomUUID(),
+          displayNo,
+          recipientId: device.recipientId,
+          type: "LYING_LONG",
+          status: "NOTIFYING_1ST",
+          escalationMode: "CONFIRM_ONLY",
+          isTest: device.isDemoModeAllowed,
+          traceId,
+          sourceDeviceId: device.id,
+          sourceEventId: event.eventId,
+          detectedAt: now,
+          receivedAt: now,
+          deviceSentAt: new Date(event.sentAt),
+          configVersion: event.configVersion,
+          // 만족한 기준·누움 시작 시각·무동작 시간(G-72, 풀스택 결정 2026-12-05)
+          features: { lyingRule: event.payload.rule, lyingSince: event.payload.lyingSince, stillSec: event.payload.stillSec },
+          currentStep: 1,
+          stepEnteredAt: now,
+          previousIncidentId: pending[0]?.id ?? null,
+        }),
+      );
+      await repo.insertIncidentDevice(tx, { ...camera, incidentId: incident.id });
+      await repo.insertClip(tx, incident.id, clipOf(device, event));
+      await closePendingAsNewIncident(ctx, pending, incident.id, now);
+
+      const { first } = await repo.findAlertAssignees(tx, device.recipientId);
+      if (first) {
+        const lyingMinutes = Math.max(1, Math.round((now.getTime() - new Date(event.payload.lyingSince).getTime()) / 60_000));
+        await requestIncidentNotification(ctx, {
+          incidentId: incident.id,
+          userId: first,
+          type: "LYING_CHECK",
+          step: 1,
+          target: "ASSIGNEE",
+          ...renderIncidentNotification("LYING_CHECK", { recipientName: recipient.name, placeLabel: device.label, lyingMinutes }),
+          traceId,
+        });
+      } else {
+        logger.warn("1차 담당자가 없어 누움 확인 알림을 만들지 않음", { traceId, incidentId: incident.id });
+      }
+      const effect: RealtimeEffect = { incidentId: incident.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: true, updatedAt: now, recheckRequestId: null };
+      return { result: { statusCode: 201, data: { incidentId: incident.id, merged: false, incidentMode: true } }, effect };
+    });
   }
 
   /** 한 트랜잭션: 잠금 → 중복 확인 → 병합 또는 생성 → 보안 이벤트·기기 경고. 커밋 직후 아웃박스가 발행됩니다. */
@@ -409,20 +506,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         await repo.insertIncidentDevice(tx, { ...camera, incidentId });
         await repo.insertClip(tx, incidentId, clip);
 
-        // 회복 확인 대기 사건은 "새 사건으로 이어짐"으로 끝내고 종료 후처리 메시지를 넣습니다(F-ESC-05, F-INC-07).
-        for (const closedId of await repo.closeRecoveryPendingAsNewIncident(tx, pending.map((i) => i.id), incidentId, now)) {
-          const closed = pending.find((i) => i.id === closedId)!;
-          await ctx.enqueue({
-            queue: "EMERGENCY",
-            message: createEnvelope({
-              type: "INCIDENT_CLOSED",
-              idempotencyKey: idempotencyKey.incidentClosed(closedId),
-              traceId: closed.traceId,
-              incidentId: closedId,
-              payload: { incidentId: closedId },
-            }),
-          });
-        }
+        await closePendingAsNewIncident(ctx, pending, incidentId, now);
 
         const base = { incidentId, traceId, recipientId: device.recipientId, recipientName: recipient.name, cameraLabel: device.label };
         if (isLate) {
@@ -541,9 +625,13 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         // 기록 전용(03 F-DET-02, 06장 3-1, #612): 저장만 하고 아래 사건 흐름(병합·서버 확인·알림·체인)을 타지 않습니다.
         return shadowRecords.receive(device, event, traceId);
       }
-      if (event.type !== "FALL_DETECTED") {
-        // 누움(#174)은 그 이슈가 더합니다. 그 전에는 503으로 답해 감지 앱이 지우지 않고 다시 보내게 합니다.
-        throw appErrorOf("SERVICE_NOT_READY", { eventType: event.type });
+      if (event.type === "LYING_DETECTED") {
+        const { result, effect } = await saveLyingEvent(device, event, traceId);
+        if (effect) {
+          void announce(effect, device, traceId);
+        }
+        logger.info("누움 이벤트 처리", { traceId, incidentId: result.data.incidentId, deviceId: device.id, merged: result.data.merged, isReplay: result.statusCode === 200 });
+        return result;
       }
 
       // 늦음은 기기의 두 시각 차이(sentAt − confirmedAt)로 셉니다. 서버 시각보다 앞선 확정 시각도 거부하지 않습니다.
