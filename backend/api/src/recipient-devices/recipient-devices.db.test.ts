@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
+import { createFieldCipher, createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { buildApp } from "../app.js";
 import { signRecipientDeviceToken } from "./recipient-device-token.js";
@@ -65,6 +65,8 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
       checkDatabase: async () => undefined,
       recipientDevices: { db, config, logger, jwtSecret: SECRET },
       pushTokens: { db, jwtSecret: SECRET },
+      auth: { db, config, jwtSecret: SECRET, webOrigins: [], secureCookie: false, logger },
+      incidents: { db, config, jwtSecret: SECRET, cipher: createFieldCipher({ kind: "local", service: "api", key: randomBytes(32) }), logger },
     });
     const makeUser = async (role: "ADMIN" | "CARE_WORKER") => {
       const [row] = await db
@@ -299,6 +301,15 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect([list.status, list.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
     const issued = await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, phone.recipientDeviceToken);
     expect(issued.status).toBe(403);
+  });
+
+  it("대상자 폰 토큰으로 roles를 비운 경로와 사건 목록을 불러도 403이다", async () => {
+    const recipient = await makeRecipient();
+    const phone = await registerPhone(recipient.id);
+    for (const path of ["/users/me", "/incidents"]) {
+      const res = await inject("GET", path, phone.recipientDeviceToken);
+      expect([path, res.status, res.body.error?.code]).toEqual([path, 403, "AUTH_ROLE_FORBIDDEN"]);
+    }
   });
 
   it("모르는 토큰·사용자 토큰으로 me를 부르면 401", async () => {

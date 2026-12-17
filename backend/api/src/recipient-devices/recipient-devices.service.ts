@@ -87,7 +87,7 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
      * `POST /recipient-devices` (인증 없음, 등록 코드) — 코드를 대상자 폰 토큰으로 바꿉니다.
      * 한 트랜잭션: 코드 검증 → 폰 행 → 코드 사용 처리(조건부 업데이트) → 감사 로그 `RECIPIENT_PHONE_REGISTERED`.
      * 같은 코드로 동시에 두 번 바꿔도 한 번만 성공하고, 진 쪽은 폰 행까지 되돌아가 409입니다.
-     * `fcmToken`이 있으면 푸시 토큰으로 함께 등록합니다(#97과 같은 `push_tokens` 행, 대상자 폰 소유).
+     * 요청의 `fcmToken`은 받기만 하고 쓰지 않습니다. 푸시 토큰은 등록한 폰이 토큰으로 `POST /push-tokens`를 불러 올립니다.
      */
     async register(body: RecipientDeviceRegistrationRequest, traceId: string): Promise<RecipientDeviceRegistrationResponse> {
       const tokenId = randomUUID();

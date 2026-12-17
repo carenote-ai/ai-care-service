@@ -15,7 +15,7 @@ export interface RecipientPhonePushRegistrarProps {
 /**
  * 등록한 대상자 폰이 알림 권한을 묻고 푸시(FCM) 토큰을 등록하게 합니다(F-AUTH-11 5번, #97과 같은 방식). 화면은 없습니다.
  * 대상자 폰 토큰으로 `POST /push-tokens`를 부르고, 서버가 주인을 `recipient_devices` 행으로 적습니다. PC 브라우저에서는 아무것도 하지 않습니다.
- * 알림 권한 상태 보고(`PATCH`)와 "긴급" 채널 만들기는 담당자 앱의 `PushSettingsReporter`·`CM-040`을 거치지 않으므로 이 이슈에서 하지 않고 PR 본문에 남깁니다.
+ * 알림 권한 상태 보고(`PATCH /push-tokens`)와 설정 읽기(`CarePermissions`)는 #171로 넘깁니다. "긴급" 채널은 Android 네이티브(`NotificationChannels.ensureAll`)가 이미 만듭니다.
  */
 export function RecipientPhonePushRegistrar({ loadPlugin = loadNativePlugin, platform }: RecipientPhonePushRegistrarProps) {
   const phone = useRecipientPhoneSession();
@@ -33,7 +33,7 @@ export function RecipientPhonePushRegistrar({ loadPlugin = loadNativePlugin, pla
           plugin,
           platform: resolved,
           registerToken: (body) => registerPushToken(phone.http, body),
-          // 대상자 폰은 알림 설정 화면(`CM-040`)이 없습니다. 앱이 보고한 값을 읽지 못하면 켜진 것으로 보고합니다.
+          // 대상자 폰은 알림 설정 화면(`CM-040`)이 없습니다. 설정을 읽지 못하므로 켜진 것으로 등록합니다(#171에서 실제 값으로 바꿉니다).
           readAlertSettings: async () => null,
         });
         if (cancelled) stopper();
