@@ -229,6 +229,10 @@ export function createActionsService(deps: ActionsDeps) {
           },
           accessConfig,
         );
+        // 낙상 체인 전환(`ESCALATE_CHAIN`, F-INC-08)의 처리는 #176 구현 PR이 합니다. 그 전에는 계약만 받고 이 서버는 받지 않습니다.
+        if (body.actionType === "ESCALATE_CHAIN") {
+          throw appErrorOf("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+        }
         const decision = decideAction({ status: incident.status, actionType: body.actionType, closeMethod: body.closeMethod, access, latestAction: facts.latestAction });
         if (decision.kind !== "ACCEPT") {
           throw errorOf(decision, incident.status);
