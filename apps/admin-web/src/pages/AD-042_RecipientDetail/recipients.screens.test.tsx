@@ -399,10 +399,4 @@ describe("AD-042 대상자 상세 — 배정", () => {
     fireEvent.click(screen.getByRole("button", { name: "배정 저장" }));
     expect(await screen.findByText(`${OTHER_AGENCY.name}님은 대상자와 다른 기관 소속입니다.`)).toBeTruthy();
   });
-
-  it("대상자 폰 탭은 준비 중이다", async () => {
-    open(`/recipients/${RECIPIENT_ID}`);
-    fireEvent.click(await screen.findByRole("tab", { name: "대상자 폰" }));
-    expect(await screen.findByText("대상자 폰 탭은 아직 준비 중입니다.")).toBeTruthy();
-  });
 });

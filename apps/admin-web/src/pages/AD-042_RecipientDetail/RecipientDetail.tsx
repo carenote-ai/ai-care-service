@@ -12,14 +12,15 @@ import { DeviceRegistrationQrDialog } from "../AD-043_DeviceRegistrationQr/Devic
 import { BasicInfoTab } from "./BasicInfoTab.js";
 import { DevicesTab } from "./DevicesTab.js";
 import { GuardiansTab } from "./GuardiansTab.js";
+import { RecipientPhoneTab } from "./RecipientPhoneTab.js";
 
-/** 탭 5개(명세 05장 9). #91이 기본 정보·배정을, #94가 기기를, #119가 보호자를 만들었고, 나머지는 `ownerIssue` 번호의 이슈가 채웁니다(대상자 폰 #169). */
+/** 탭 5개(명세 05장 9). #91이 기본 정보·배정을, #94가 기기를, #119가 보호자를, #169가 대상자 폰을 만들었습니다. 아직 비어 있는 탭은 `ownerIssue` 번호의 이슈가 채웁니다. */
 const TABS = [
   { key: "basic", label: "기본 정보" },
   { key: "assignments", label: "배정" },
   { key: "guardians", label: "보호자" },
   { key: "devices", label: "기기" },
-  { key: "recipient-phone", label: "대상자 폰", ownerIssue: 169 },
+  { key: "recipient-phone", label: "대상자 폰" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -145,6 +146,7 @@ export function RecipientDetail({ registeringDevice = false }: RecipientDetailPr
         ) : null}
         {tab === "guardians" ? <GuardiansTab recipient={recipient} onChanged={(next) => setLoad({ ...load, recipient: next })} /> : null}
         {tab === "devices" ? <DevicesTab recipientId={recipient.id} onAddDevice={() => navigate(generatePath(ROUTES.deviceRegistration, { recipientId: recipient.id }))} /> : null}
+        {tab === "recipient-phone" ? <RecipientPhoneTab recipientId={recipient.id} /> : null}
         {"ownerIssue" in current ? (
           <Card title={current.label} titleAs="h2">
             <ListState state="empty" emptyMessage={`${current.label} 탭은 아직 준비 중입니다.`} />
