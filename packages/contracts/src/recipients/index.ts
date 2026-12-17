@@ -108,9 +108,9 @@ export type RecipientUpdateRequest = z.infer<typeof RecipientUpdateRequest>;
 /**
  * `GET /recipients` 쿼리. 담당자는 배정된 대상자만, 관리자는 전체가 나옵니다.
  * `view`가 없으면 기본 목록(`RecipientListItem`), `dashboard`면 상태 요약을 더한 줄(`DashboardItem`, 명세 06장 8-4)입니다.
- * 명세 06장의 `view=offline-cache`(담당자 폰 저장용 번호·이름·전화번호)는 서버가 아직 없어 넣지 않았습니다(#124가 더함).
+ * `offline-cache`(담당자 폰 저장용 번호·이름·전화번호, 명세 06장·02 F-OPS-07, 이슈 #123)는 1·2차로 배정된 대상자만 `RecipientOfflineCacheItem`으로 줍니다.
  */
-export const RecipientListView = z.enum(["dashboard"]);
+export const RecipientListView = z.enum(["dashboard", "offline-cache"]);
 export type RecipientListView = z.infer<typeof RecipientListView>;
 
 export const RecipientListQuery = CursorQuery.extend({
@@ -135,6 +135,21 @@ export const RecipientListItem = z.looseObject({
   addressCheckRequiredAt: DateTime.nullable(),
 });
 export type RecipientListItem = z.infer<typeof RecipientListItem>;
+
+/**
+ * `GET /recipients?view=offline-cache`의 `data[]` 한 항목 (담당자 폰의 "서버 없이 보는 목록", 명세 02 F-OPS-07, 이슈 #123).
+ * 1·2차 담당자(`alert_priority` 1·2)로 배정된 대상자만 나옵니다. 필드는 아래 허용 목록뿐이고 주소·건강정보·비상연락망은 싣지 않습니다.
+ * - `id`: 긴급 푸시의 `recipientId`로 저장한 목록에서 찾는 데 씁니다(02 F-OPS-07 "연결 실패 화면").
+ * - `recipientCode`: 대상자 번호(`RC-…`). `phone`: 없으면 `null`이고 화면은 "전화 걸기"를 숨깁니다.
+ * 담당자가 아니거나 1·2차가 아니면 빈 목록입니다. 모양은 명세에 없어 이 파일에서 정한 `[제안]`입니다(명세 반영 PR 전까지).
+ */
+export const RecipientOfflineCacheItem = z.strictObject({
+  id: Uuid,
+  recipientCode: z.string(),
+  name: z.string(),
+  phone: z.string().nullable(),
+});
+export type RecipientOfflineCacheItem = z.infer<typeof RecipientOfflineCacheItem>;
 
 /**
  * 보호자 범위 `GET /recipients`의 `data[]` 한 항목 (보호자 홈 `GD-010`, F-MON-03, 이슈 #146). 연결된(`unlinked_at IS NULL`) 운영 중 대상자만 나옵니다.
