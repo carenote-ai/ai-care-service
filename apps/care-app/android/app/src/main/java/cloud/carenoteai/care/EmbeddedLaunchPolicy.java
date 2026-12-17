@@ -14,21 +14,32 @@ final class EmbeddedLaunchPolicy {
     static final String PARAM_NOTIFICATION_ID = "tapNotificationId";
     static final String PARAM_INCIDENT_ID = "tapIncidentId";
     static final String PARAM_RECIPIENT_ID = "tapRecipientId";
+    static final String PARAM_TYPE = "tapType";
+    /**
+     * 닫은 뒤 확인 알림. 긴급 채널이지만 답하는 화면(`ST-031`)이 내장본 목록(F-OPS-07)에 없어 원격 화면으로 엽니다(이슈 #136).
+     * 원격 화면은 플러그인의 누름 이벤트에서 같은 사건과 알림 종류를 받습니다.
+     */
+    static final String TYPE_CLOSE_CHECK = "INCIDENT_CLOSE_CHECK";
 
+    /** 알림 종류는 대문자와 밑줄만 받습니다(contracts `NotificationType`). 그 밖이면 쿼리에서 뺍니다. */
+    private static final Pattern TYPE = Pattern.compile("^[A-Z_]{1,64}$");
     private static final Pattern UUID = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
     private EmbeddedLaunchPolicy() {}
 
     /**
      * 긴급 채널이고 알림 ID·사건 ID가 UUID이면 내장 화면 주소의 쿼리(`?…`)를, 아니면 null을 돌려줍니다(원격 화면 그대로).
-     * UUID는 주소에 그대로 써도 안전한 글자뿐이라 따로 인코딩하지 않습니다. 대상자 번호는 UUID가 아니면 뺍니다.
+     * 닫은 뒤 확인 알림(`INCIDENT_CLOSE_CHECK`)도 null입니다(원격 화면, #136).
+     * UUID와 알림 종류는 주소에 그대로 써도 안전한 글자뿐이라 따로 인코딩하지 않습니다. 대상자 번호와 알림 종류는 형식이 맞지 않으면 뺍니다.
+     * 알림 종류는 내장 화면이 도착 확인(`DISPATCH_CHECK`)처럼 답하는 알림을 알아보는 데 씁니다(`readLaunchTap`의 `tapType`).
      */
-    static String embeddedQuery(String channel, String notificationId, String incidentId, String recipientId) {
-        if (!CHANNEL_EMERGENCY.equals(channel) || !isUuid(notificationId) || !isUuid(incidentId)) return null;
+    static String embeddedQuery(String channel, String type, String notificationId, String incidentId, String recipientId) {
+        if (!CHANNEL_EMERGENCY.equals(channel) || TYPE_CLOSE_CHECK.equals(type) || !isUuid(notificationId) || !isUuid(incidentId)) return null;
         StringBuilder query = new StringBuilder("?")
             .append(PARAM_NOTIFICATION_ID).append('=').append(notificationId)
             .append('&').append(PARAM_INCIDENT_ID).append('=').append(incidentId);
         if (isUuid(recipientId)) query.append('&').append(PARAM_RECIPIENT_ID).append('=').append(recipientId);
+        if (type != null && TYPE.matcher(type).matches()) query.append('&').append(PARAM_TYPE).append('=').append(type);
         return query.toString();
     }
 

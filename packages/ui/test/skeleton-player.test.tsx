@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SkeletonPlayer, type SkeletonPlayerClip } from "../src/index.js";
+import { LiveSkeleton, SkeletonPlayer, type SkeletonPlayerClip } from "../src/index.js";
 
 const lm = Array.from({ length: 33 }, () => [0.5, 0.5, 0.9] as const);
 const clip = (id: string, label: string): SkeletonPlayerClip => ({ id, label, fps: 10, frames: [0, 100, 200].map((t) => ({ t, lm })) });
@@ -43,5 +43,34 @@ describe("SkeletonPlayer", () => {
     render(<SkeletonPlayer label="낙상 직전 10초" clips={[clip("a", "거실"), clip("b", "침실")]} />);
     fireEvent.click(screen.getByRole("tab", { name: "침실" }));
     expect(screen.getByRole("img").getAttribute("aria-label")).toBe("침실 관절 움직임");
+  });
+});
+
+describe("LiveSkeleton (실시간 좌표, #184)", () => {
+  const cameras = [
+    { id: "a", label: "거실", lm, note: "마지막 수신 2초 전" },
+    { id: "b", label: "침실", lm: null, note: "마지막 수신 9초 전" },
+  ];
+
+  it("좌표가 아직 없으면 안내 문구만 보인다", () => {
+    render(<LiveSkeleton label="실시간 스켈레톤" cameras={[]} emptyText="좌표를 기다리는 중입니다" />);
+    expect(screen.getByText("좌표를 기다리는 중입니다")).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("카메라가 한 대면 탭 없이 마지막 수신 문구와 함께 그리고, 재생 버튼은 없다", () => {
+    render(<LiveSkeleton label="실시간 스켈레톤" cameras={[cameras[0]!]} emptyText="-" />);
+    expect(screen.getByRole("img", { name: "거실 관절 움직임" })).toBeTruthy();
+    expect(screen.getByText("마지막 수신 2초 전")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button", { name: "일시정지" })).toBeNull();
+  });
+
+  it("카메라가 여러 대면 탭으로 바꾸고, 사람이 잡히지 않은 카메라(lm null)는 빈 화면이다", () => {
+    render(<LiveSkeleton label="실시간 스켈레톤" cameras={cameras} emptyText="-" />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["거실", "침실"]);
+    fireEvent.click(screen.getByRole("tab", { name: "침실" }));
+    expect(screen.getByText("마지막 수신 9초 전")).toBeTruthy();
+    expect(document.querySelectorAll(".cn-skeleton-body ellipse, .cn-skeleton-body path")).toHaveLength(0);
   });
 });

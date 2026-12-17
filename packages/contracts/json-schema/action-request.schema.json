@@ -14,7 +14,8 @@
       "enum": [
         "ON_SITE",
         "FALSE_ALARM",
-        "CALL_119"
+        "CALL_119",
+        "ESCALATE_CHAIN"
       ]
     },
     "closeMethod": {

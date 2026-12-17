@@ -405,6 +405,13 @@ export const CLIENT_REQUEST_ID_MAX_LENGTH = 64;
 export const RecordableActionType = ActionType.extract(["ON_SITE", "FALSE_ALARM", "CALL_119"]);
 export type RecordableActionType = z.infer<typeof RecordableActionType>;
 
+/**
+ * 조치 요청(`ActionRequest`)이 받는 조치 종류. `RecordableActionType`에 `ESCALATE_CHAIN`을 더한 것입니다(F-INC-08 "낙상 체인으로 전환").
+ * `ESCALATE_CHAIN`은 사건을 끝내지 않고 누움 확인 방식 사건을 `CHAIN`으로 바꾸는 요청이라, 끝난 사건의 조치만 보여 주는 보호자용 상세 응답의 `RecordableActionType`에는 넣지 않습니다.
+ */
+export const RequestableActionType = ActionType.extract(["ON_SITE", "FALSE_ALARM", "CALL_119", "ESCALATE_CHAIN"]);
+export type RequestableActionType = z.infer<typeof RequestableActionType>;
+
 /** 종료 수단 가운데 담당자가 고르는 셋(명세 05장 `ST-021`). 119 신고의 수단 `CALL_119`는 서버가 정합니다. */
 export const ChosenCloseMethod = CloseMethod.extract(["SCREEN_ONLY", "PHONE", "VISIT"]);
 export type ChosenCloseMethod = z.infer<typeof ChosenCloseMethod>;
@@ -412,7 +419,7 @@ export type ChosenCloseMethod = z.infer<typeof ChosenCloseMethod>;
 /**
  * 조치 요청 본문. 사건 ID는 경로에 있습니다.
  * - `clientRequestId`: 버튼을 눌러 확인 창을 열 때 한 번 만들고, 다시 보낼 때도 같은 값입니다. 같은 값이 다시 오면 서버는 처음 결과를 돌려주고 조치를 더 만들지 않습니다.
- * - `closeMethod`: 오탐(`FALSE_ALARM`)과 현장 대응(`ON_SITE`)은 반드시 넣습니다(없으면 400 `VALIDATION_FAILED`). 119 신고(`CALL_119`)는 넣지 않습니다(서버가 `CALL_119`로 정함).
+ * - `closeMethod`: 오탐(`FALSE_ALARM`)과 현장 대응(`ON_SITE`)은 반드시 넣습니다(없으면 400 `VALIDATION_FAILED`). 119 신고(`CALL_119`)와 낙상 체인 전환(`ESCALATE_CHAIN`)은 넣지 않습니다(사건을 끝내지 않거나 서버가 정함).
  * - `memo`: 선택, 최대 `ACTION_MEMO_MAX_LENGTH`자. 로그와 감사 로그에는 남기지 않습니다.
  *
  * 사건 상태에 따라 받는 조합(`RECOVERY_PENDING`의 "확인하고 끝내기"는 `VISIT`이면 `ON_SITE`, `PHONE`·`SCREEN_ONLY`이면 `FALSE_ALARM` 등)은 상태를 알아야 판단할 수 있어 서버가 정합니다.
@@ -420,14 +427,14 @@ export type ChosenCloseMethod = z.infer<typeof ChosenCloseMethod>;
 export const ActionRequest = z
   .object({
     clientRequestId: z.string().min(1).max(CLIENT_REQUEST_ID_MAX_LENGTH),
-    actionType: RecordableActionType,
+    actionType: RequestableActionType,
     closeMethod: ChosenCloseMethod.optional(),
     memo: z.string().max(ACTION_MEMO_MAX_LENGTH).optional(),
   })
   .superRefine((request, ctx) => {
-    if (request.actionType === "CALL_119") {
+    if (request.actionType === "CALL_119" || request.actionType === "ESCALATE_CHAIN") {
       if (request.closeMethod !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "119 신고는 종료 수단을 보내지 않습니다." });
+        ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "119 신고와 낙상 체인 전환은 종료 수단을 보내지 않습니다." });
       }
     } else if (request.closeMethod === undefined) {
       ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "오탐과 현장 대응은 종료 수단이 필요합니다." });

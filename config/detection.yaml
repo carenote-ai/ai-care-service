@@ -13,8 +13,6 @@ common:
     still_move_ratio: 0.05
     baseline_ratio: 2.0 # P1
     baseline_days: 7 # P1
-    sleep_still_min: 120 # 취침 시간대 침실의 누움 기준 (회의1202 4·13번)
-    after_recovery_still_min: 5 # 회복 확인 대기 중 다시 누웠을 때의 누움 기준 (회의1202 확인 5)
     floor_margin_ratio: 0.1 # 바닥 기준선 "근처"의 범위(화면 높이 비율) (부록 B 184번)
   fall:
     score_threshold: 70 # 임시값. 2주차 측정 뒤 고침 (명세 부록 B 2번)
@@ -193,6 +191,8 @@ profiles:
       floor_still_min: 5
       non_bedroom_still_min: 10
       daytime_still_min: 30
+      sleep_still_min: 120 # 취침 시간대 침실의 누움 기준 (회의1202 4·13번)
+      after_recovery_still_min: 5 # 회복 확인 대기 중 다시 누웠을 때의 누움 기준 (회의1202 확인 5)
     fall:
       still_after_lying_sec: 30 # "누운 뒤 움직임 적음"의 기준 시간. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 180·327번)
     alert: # 알림 체인 타이머. 시연 프로필만 짧게 둠 (#150)
@@ -209,6 +209,8 @@ profiles:
       floor_still_min: 1
       non_bedroom_still_min: 1
       daytime_still_min: 2
+      sleep_still_min: 3 # [제안] 취침 시간대 침실의 누움 시연값 (03 F-DET-04 표)
+      after_recovery_still_min: 1 # [제안] 회복 확인 대기 중 다시 누웠을 때 시연값 (03 F-DET-04 표)
     fall:
       still_after_lying_sec: 30 # "누운 뒤 움직임 적음" 기준 시간. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 327번)
     ai:

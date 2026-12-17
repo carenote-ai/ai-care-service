@@ -21,14 +21,14 @@ const lyingShape = {
   still_move_ratio: ratio,
   baseline_ratio: posNum,
   baseline_days: posInt,
-  sleep_still_min: posInt,
-  after_recovery_still_min: posInt,
   floor_margin_ratio: ratio,
 };
 const lyingProfileShape = {
   floor_still_min: posInt,
   non_bedroom_still_min: posInt,
   daytime_still_min: posInt,
+  sleep_still_min: posInt,
+  after_recovery_still_min: posInt,
 };
 
 const alertShape = {

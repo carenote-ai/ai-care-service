@@ -14,4 +14,7 @@ class FillCenterMapper(imageWidth: Int, imageHeight: Int, viewWidth: Int, viewHe
     fun x(normalizedX: Float): Float = normalizedX * scaledWidth + offsetX
 
     fun y(normalizedY: Float): Float = normalizedY * scaledHeight + offsetY
+
+    /** [y]의 거꾸로. 화면의 세로 위치를 영상 높이에 대한 비율(0~1)로 바꿉니다. 잘려 보이지 않는 쪽 밖이면 0~1로 자릅니다. */
+    fun normalizedY(viewY: Float): Float = ((viewY - offsetY) / scaledHeight).coerceIn(0f, 1f)
 }

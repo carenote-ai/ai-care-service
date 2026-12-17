@@ -2,6 +2,8 @@ import type { DuplicateResolution } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   NotificationContentResponse,
   OfflineViewLogRequest,
   OfflineViewLogResponse,
@@ -18,6 +20,10 @@ import type {
   HomeSummary,
   IncidentOutcomeRequest,
   IncidentReopeningResponse,
+  CloseCheckReplyRequest,
+  CloseCheckReplyResponse,
+  DispatchCheckRequest,
+  DispatchCheckResponse,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   PushTokenUpdateRequest,
@@ -157,12 +163,20 @@ export interface CareApi {
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
+  /** 실시간 열람 토큰(1·2차 담당자·보호자). 남은 열람 시간은 응답의 `expiresAt`으로 잽니다. */
+  issueLiveTokens(incidentId: string): Promise<LiveTokenResponse>;
+  /** 실시간 열람 10분 연장(1·2차 담당자) */
+  extendLive(incidentId: string): Promise<LiveExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
   /** 결과 분류 저장(`ST-031`·`ST-020` 대응 중). 응답은 저장한 뒤의 사건 상세입니다. */
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
   /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
   reopenIncident(incidentId: string): Promise<IncidentReopeningResponse>;
+  /** 닫은 뒤 확인의 답(`ST-031` "119 신고"·"오탐 맞음", F-INC-10) */
+  replyCloseCheck(incidentId: string, body: CloseCheckReplyRequest): Promise<CloseCheckReplyResponse>;
+  /** 출동 뒤 도착 확인의 답(`ST-020` "도착함"·"가는 중"·"못 감", F-INC-11) */
+  replyDispatchCheck(incidentId: string, body: DispatchCheckRequest): Promise<DispatchCheckResponse>;
   /** 대상자의 배정 목록(결과 분류 칩을 누를 수 있는 1·2차인지 보는 데 씀) */
   listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
   /** 담당자용 대상자 상세(`ST-040`) */
@@ -258,9 +272,13 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getNotificationContent: (notificationId) => incidents.getNotificationContent(authed, notificationId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
+    issueLiveTokens: (incidentId) => incidents.issueLiveTokens(authed, incidentId),
+    extendLive: (incidentId) => incidents.extendLive(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
+    replyCloseCheck: (incidentId, body) => incidents.replyCloseCheck(authed, incidentId, body),
+    replyDispatchCheck: (incidentId, body) => incidents.replyDispatchCheck(authed, incidentId, body),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),

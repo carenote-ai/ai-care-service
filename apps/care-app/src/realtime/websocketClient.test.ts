@@ -104,6 +104,113 @@ describe("연결과 인증", () => {
   });
 });
 
+describe("LIVE_CLOSED 전달 (이슈 183)", () => {
+  it("형식에 맞는 LIVE_CLOSED만 열람 종료 구독자에게 전하고, 사건 변경 구독자에게는 보내지 않는다", () => {
+    const { source } = setup();
+    const updates = vi.fn();
+    const closed: unknown[] = [];
+    source.subscribe(updates);
+    const off = source.onLiveClosed((p) => closed.push(p));
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "INCIDENT_CLOSED" } });
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "UNKNOWN" } });
+    expect(closed).toEqual([{ incidentId: ID, reason: "INCIDENT_CLOSED" }]);
+    expect(updates).not.toHaveBeenCalled();
+    off();
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "TIME_OVER" } });
+    expect(closed).toHaveLength(1);
+  });
+
+  it("열람 종료 구독만으로는 연결을 열지 않는다", () => {
+    const { source } = setup();
+    source.onLiveClosed(() => {});
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+});
+
+const frameMessage = (overrides: object = {}) => ({
+  type: "SKELETON_FRAME",
+  ts: "2026-12-08T14:32:10+09:00",
+  traceId: "t-f",
+  payload: { incidentId: ID, deviceId: "40000000-0000-4000-8000-000000000001", posture: "LYING", lm: null, recheckRequestId: null, seq: 1, ...overrides },
+});
+const authOk = { type: "AUTH_RESULT", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { isOk: true, reason: null } };
+
+describe("사건 채널 구독과 실시간 좌표 (이슈 184)", () => {
+  it("인증 전에 구독하면 AUTH_RESULT 뒤에 SUBSCRIBE를 보내고, 사건 변경 구독자가 없어도 연결을 연다", () => {
+    const { source } = setup();
+    source.subscribeLive(ID, "ticket-1");
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    expect(ws.messages.map((m) => m.type)).toEqual(["AUTH"]);
+    ws.receive(authOk);
+    expect(ws.messages.at(-1)).toMatchObject({ type: "SUBSCRIBE", payload: { incidentId: ID, wsTicket: "ticket-1" } });
+    expect(source.isLiveSubscribed(ID)).toBe(true);
+  });
+
+  it("구독한 사건의 좌표만 전하고, 구독을 지우면 UNSUBSCRIBE를 보내고 더는 전하지 않는다", () => {
+    const { source } = setup();
+    const frames: unknown[] = [];
+    source.onFrame((f) => frames.push(f));
+    const off = source.subscribeLive(ID, "ticket-1");
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive(authOk);
+    ws.receive(frameMessage());
+    ws.receive(frameMessage({ incidentId: "20000000-0000-4000-8000-000000000009" }));
+    ws.receive(frameMessage({ seq: -1 }));
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({ incidentId: ID, posture: "LYING", seq: 1 });
+    off();
+    expect(ws.messages.at(-1)).toMatchObject({ type: "UNSUBSCRIBE", payload: { incidentId: ID } });
+    ws.receive(frameMessage());
+    expect(frames).toHaveLength(1);
+    expect(ws.readyState).toBe(3); // 구독자가 모두 빠졌으므로 연결도 닫는다
+  });
+
+  it("연결이 끊기면 구독이 사라지고, 다시 인증돼도 쓴 티켓을 다시 보내지 않는다(새 티켓으로 다시 구독해야 함)", () => {
+    const { source } = setup();
+    const seen: boolean[] = [];
+    const authenticated = vi.fn(() => seen.push(source.isLiveSubscribed(ID)));
+    source.onAuthenticated(authenticated);
+    source.subscribeLive(ID, "ticket-1");
+    const first = FakeSocket.instances[0]!;
+    first.open();
+    first.receive(authOk);
+    first.close();
+    expect(source.isLiveSubscribed(ID)).toBe(false);
+    vi.advanceTimersByTime(2000);
+    const second = FakeSocket.instances[1]!;
+    second.open();
+    second.receive(authOk);
+    expect(second.messages.map((m) => m.type)).toEqual(["AUTH"]);
+    expect(seen).toEqual([true, false]); // 처음 연결은 구독이 살아 있고, 다시 연결한 뒤에는 사라져 받는 쪽이 새 티켓을 받아야 한다
+    source.subscribeLive(ID, "ticket-2");
+    expect(second.messages.at(-1)).toMatchObject({ type: "SUBSCRIBE", payload: { wsTicket: "ticket-2" } });
+  });
+
+  it("LIVE_CLOSED를 받으면 그 사건 구독을 끝낸다", () => {
+    const { source } = setup();
+    const frames: unknown[] = [];
+    source.onFrame((f) => frames.push(f));
+    source.subscribeLive(ID, "ticket-1");
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.receive(authOk);
+    ws.receive({ type: "LIVE_CLOSED", ts: "2026-12-08T14:32:10+09:00", traceId: "t", payload: { incidentId: ID, reason: "TIME_OVER" } });
+    ws.receive(frameMessage());
+    expect(source.isLiveSubscribed(ID)).toBe(false);
+    expect(frames).toHaveLength(0);
+  });
+
+  it("좌표 수신 등록만으로는 연결을 열지 않는다", () => {
+    const { source } = setup();
+    source.onFrame(() => {});
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+});
+
 describe("INCIDENT_UPDATED 전달", () => {
   it("형식에 맞는 메시지만 구독자에게 payload로 전한다", () => {
     const { source } = setup();

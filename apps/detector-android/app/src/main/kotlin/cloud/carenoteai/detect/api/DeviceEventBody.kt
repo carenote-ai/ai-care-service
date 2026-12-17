@@ -3,6 +3,7 @@ package cloud.carenoteai.detect.api
 import cloud.carenoteai.detect.activity.ActivityHour
 import cloud.carenoteai.detect.activity.toPayload
 import cloud.carenoteai.detect.judge.FallDetection
+import cloud.carenoteai.detect.judge.LyingDetection
 import java.time.Instant
 import java.util.UUID
 import org.json.JSONObject
@@ -51,6 +52,19 @@ data class PendingEvent(
             shadowModel?.let { payload.put("shadowModel", it.toJson()) }
             return envelope(eventId, DeviceEventType.FALL_DETECTED, fall.occurredAt(epochOffsetMs), configVersion, payload, nowEpochMs)
         }
+
+        /**
+         * contracts `LyingDetectedEvent` (03 F-DET-04 4번, 06장 3-1). `occurredAt`은 기준을 채운 시각이고, 누움 시작 시각은 `payload.lyingSince`입니다.
+         * [epochOffsetMs]는 기기 시각(1970년부터의 밀리초)에서 프레임 시계를 뺀 값입니다.
+         */
+        fun lyingDetected(
+            lying: LyingDetection,
+            configVersion: String,
+            epochOffsetMs: Long,
+            nowEpochMs: Long,
+            eventId: String = UUID.randomUUID().toString(),
+        ): PendingEvent =
+            envelope(eventId, DeviceEventType.LYING_DETECTED, lying.occurredAt(epochOffsetMs), configVersion, lying.toPayload(epochOffsetMs), nowEpochMs)
 
         /** contracts `ActivityBatchEvent` (03 F-DET-06, 06장 3-1). 보관함의 24시간은 묶음이 끝난 때부터 셉니다(서버와 같음). */
         fun activityBatch(hour: ActivityHour, configVersion: String, eventId: String = UUID.randomUUID().toString()): PendingEvent =

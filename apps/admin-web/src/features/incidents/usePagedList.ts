@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isForbidden } from "../../api/index.js";
 
 /** 커서 목록 한 쪽 */
@@ -21,9 +21,13 @@ export type PagedList<T> =
 export function usePagedList<T extends { id: string }>(fetchPage: (cursor: string | null) => Promise<PagedResult<T>>) {
   const [list, setList] = useState<PagedList<T>>({ kind: "loading" });
   const generation = useRef(0);
-  /** 지금 화면의 목록. 더 보기의 커서와, 조용한 새로 고침이 "새로 생긴 줄"을 가릴 때 씁니다. */
+  /**
+   * 지금 화면의 목록. 더 보기의 커서와, 조용한 새로 고침이 "새로 생긴 줄"을 가릴 때 씁니다.
+   * 화면에 그려지는 것과 같은 때(`useLayoutEffect`) 맞춥니다. `useEffect`면 느린 기기에서 첫 쪽이 보인 직후 누른 "더 보기"가
+   * 아직 "불러오는 중"인 값을 읽고 아무 일도 하지 않습니다.
+   */
   const shown = useRef<PagedList<T>>(list);
-  useEffect(() => {
+  useLayoutEffect(() => {
     shown.current = list;
   }, [list]);
 

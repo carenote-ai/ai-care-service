@@ -689,27 +689,31 @@ button.cn-band {
 .cn-skeleton .tab-conts {
   width: 100%;
 }
-/* 세로 3:4 그림 */
+/* 세로 3:4 그림. 12/17 비교 시안과 같은 크기(가로 최대 300px, 세로 400px)로 그립니다. 폭이 좁으면 비율을 지키며 줄어듭니다 */
 .cn-skeleton-stage {
+  display: block;
   width: 100%;
-  height: calc(var(--krds-size-height-11) * 2);
+  max-width: calc(var(--krds-size-height-11) * 3.75);
+  aspect-ratio: 3 / 4;
+  height: auto;
+  margin-inline: auto;
 }
-/* 사람 모양 그림자(옅은 한 덩어리) + 옅은 뼈대 선. 시안(apps/care-app/design/mock-incident.css)의 값을 밝은 바탕에 맞춤 */
+/* 사람 모양: 옅은 회색 몸(12/16 반영본의 색) + 연한 뼈대 선. 몸 굵기는 12/17 비교 시안 "다", 윤곽선 없음 */
 .cn-skeleton-body {
   fill: var(--cn-fg-strong);
   opacity: 0.28;
 }
 .cn-skeleton-bones path {
   fill: none;
-  stroke: var(--cn-fg-strong);
-  stroke-width: 0.8;
+  stroke: var(--cn-fg-subtle);
+  stroke-width: 0.6;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.55;
+  opacity: 0.45;
 }
 .cn-skeleton-bones circle {
-  fill: var(--cn-fg-strong);
-  opacity: 0.7;
+  fill: var(--cn-fg-subtle);
+  opacity: 0.6;
 }
 
 /* ---------- 선택 칩과 여러 줄 입력 (조치 확인 창, 명세 05장 ST-021) ---------- */

@@ -1604,16 +1604,19 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(res.statusCode).toBe(201);
       expect(res.json().data).toMatchObject({ merged: false, incidentMode: true });
       const [created] = await incidentsOf(w.recipientId);
-      expect(created).toMatchObject({ type: "LYING_LONG", status: "NOTIFYING_1ST", escalationMode: "CONFIRM_ONLY", currentStep: 1, timerPhase: null, timerDueAt: null, sourceDeviceId: w.deviceA.id });
+      expect(created).toMatchObject({ type: "LYING_LONG", status: "NOTIFYING_1ST", escalationMode: "CONFIRM_ONLY", currentStep: 1, timerPhase: "READ", sourceDeviceId: w.deviceA.id });
+      // 확인 타이머의 마감은 낙상과 같습니다(1단계에 들어간 시각 + `alert.read_timeout_sec`, F-INC-08 3번).
+      expect(created!.timerDueAt!.getTime() - created!.stepEnteredAt!.getTime()).toBe(config.alert.read_timeout_sec * 1000);
       expect(created!.displayNo).toMatch(/^LYING-\d{8}-\d{4}$/);
       expect(created!.features).toMatchObject({ lyingRule: "FLOOR", stillSec: 300 });
       expect(typeof (created!.features as { lyingSince: string }).lyingSince).toBe("string");
       const notified = await notificationsOf(created!.id);
       expect(notified.map((n) => [n.userId, n.type])).toEqual([[w.first, "LYING_CHECK"]]);
       expect(notified[0]!.body).toContain("분째 누워 계십니다");
-      // 보호자·대상자 본인에게는 알림도 푸시도 가지 않고, 확인 타이머는 #176이 만들므로 없습니다.
+      // 보호자·대상자 본인에게는 알림도 푸시도 가지 않고, 확인 타이머 메시지가 하나 등록됩니다.
       expect(notified.some((n) => n.userId === w.guardian)).toBe(false);
       expect((await outboxOf(created!.id)).map((o) => o.messageType)).not.toContain("GUARDIAN_NOTIFY");
+      expect((await outboxOf(created!.id)).filter((o) => o.messageType === "ESCALATION_TIMER")).toHaveLength(1);
       expect(await db.select().from(incidentClips).where(eq(incidentClips.incidentId, created!.id))).toHaveLength(1);
     });
 

@@ -154,7 +154,7 @@ export function featureRows(features: Record<string, number | boolean>): Array<{
   });
 }
 
-export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY";
+export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY" | "ESCALATE_CHAIN";
 
 export interface ActionButton {
   key: ActionButtonKey;
@@ -201,11 +201,30 @@ export function call119UntilText(detail: IncidentDetail, formatTime: (iso: strin
   return `${formatTime(detail.myPermissions.call119Until)}까지 119 신고를 누를 수 있습니다`;
 }
 
+/**
+ * 누움 확인 방식(`CONFIRM_ONLY`)으로 진행 중인 누움 사건인지(명세 05장 ST-020 "누움 확인 형태"). 낙상 체인으로 전환하거나 끝나면 거짓입니다.
+ * 이 형태는 남은 시간 막대와 119 신고 버튼이 없고, 버튼 3개와 "○○에서 n분째 누워 계십니다" 문장을 둡니다.
+ */
+export function isLyingCheck(detail: Pick<IncidentDetail, "type" | "escalationMode" | "status">): boolean {
+  return detail.type === "LYING_LONG" && detail.escalationMode === "CONFIRM_ONLY" && (detail.status === "NOTIFYING_1ST" || detail.status === "NOTIFYING_2ND");
+}
+
+/** "거실에서 12분째 누워 계십니다". 장소나 시작 시각을 모르면 `null`. 분은 1분 아래면 1로 보입니다. */
+export function lyingLine(detail: Pick<IncidentDetail, "lying" | "cameras">, nowMs: number): string | null {
+  const since = detail.lying ? Date.parse(detail.lying.since) : NaN;
+  const place = detail.cameras[0]?.label;
+  if (Number.isNaN(since) || !place) return null;
+  return `${place}에서 ${Math.max(1, Math.round((nowMs - since) / 60_000))}분째 누워 계십니다`;
+}
+
 const LABEL = {
   onSite: "직접 대응",
   falseAlarm: "오탐",
   call119: "119 신고",
   closeRecovery: "확인하고 끝내기",
+  lyingNormal: "정상(낮잠 등)",
+  lyingVisit: "방문 필요",
+  lyingEscalate: "낙상 체인으로 전환",
 } as const;
 
 /** "○○님이 14:34에 조치했습니다(현장 대응)". 조치자 이름을 모르면 "다른 담당자" */
@@ -285,6 +304,19 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
         { key: "ON_SITE", label: LABEL.onSite, disabled: true },
         { key: "FALSE_ALARM", label: LABEL.falseAlarm, disabled: true },
         { key: "CALL_119", label: LABEL.call119, disabled: lapsed },
+      ],
+    };
+  }
+  if (isLyingCheck(detail)) {
+    // 누움 확인 형태(F-INC-08): 119 신고 버튼이 없습니다. 정상은 오탐, 방문 필요는 현장 대응으로 저장됩니다.
+    return {
+      viewOnly: false,
+      actedText: null,
+      blockedText: null,
+      buttons: [
+        { key: "FALSE_ALARM", label: LABEL.lyingNormal, disabled: false },
+        { key: "ON_SITE", label: LABEL.lyingVisit, disabled: false },
+        { key: "ESCALATE_CHAIN", label: LABEL.lyingEscalate, disabled: false },
       ],
     };
   }
@@ -393,6 +425,8 @@ export function afterText(chain: Pick<IncidentDetail["chain"], "step" | "timer">
 /** 남은 시간(요소 2). 회복 확인 대기와 끝난 사건에는 없습니다. */
 export function timerInfo(detail: IncidentDetail, nowMs: number): TimerInfo | null {
   if (detail.status !== "NOTIFYING_1ST" && detail.status !== "NOTIFYING_2ND") return null;
+  // 누움 확인 형태에는 남은 시간 막대를 두지 않습니다(명세 05장 ST-020).
+  if (isLyingCheck(detail)) return null;
   const { dueAt, timer, step } = detail.chain;
   const dueMs = dueAt ? Date.parse(dueAt) : NaN;
   if (Number.isNaN(dueMs)) return null;

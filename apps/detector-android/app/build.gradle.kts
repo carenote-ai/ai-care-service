@@ -70,7 +70,7 @@ abstract class GenerateTestDetectionConfig : DefaultTask() {
             Regex("""const val KEY_\w+ = "(\w+)\.(\w+)"""").findAll(file.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
         }
         if (keys.isEmpty()) {
-            throw GradleException("DeviceConfig.kt·DetectionRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
+            throw GradleException("DeviceConfig.kt·DetectionRules.kt·LyingRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
         }
         fun snake(key: String) = key.replace(Regex("([A-Z])")) { "_" + it.value.lowercase() }
         val missing = keys.filter { (section, key) -> (common[section] as? Map<*, *>)?.containsKey(snake(key)) != true }
@@ -130,6 +130,7 @@ val generateTestDetectionConfig = tasks.register<GenerateTestDetectionConfig>("g
     keySources.from(
         layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DeviceConfig.kt"),
         layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DetectionRules.kt"),
+        layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/LyingRules.kt"),
     )
     outputDir.set(layout.buildDirectory.dir("generated/detector/test-config"))
 }

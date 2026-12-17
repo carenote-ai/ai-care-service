@@ -133,6 +133,8 @@ class DetectionService : LifecycleService() {
         // 사건 ID만 남깁니다(좌표·토큰은 남기지 않음).
         Log.i(TAG, if (incidentId != null) "사건 모드 시작: $incidentId" else "사건 모드 멈춤")
         DetectionStatus.onIncidentChanged(incidentId)
+        // 사건이 끝나면 누움 구간을 새로 셉니다(닫은 뒤에도 누워 있으면 다시 알림, 03 F-DET-04 4번).
+        if (incidentId == null) active?.restartLying()
     }
     @Volatile
     private var realtime: RealtimeClient? = null
@@ -213,11 +215,11 @@ class DetectionService : LifecycleService() {
         DemoInput.onAllowedChanged(settings.isDemoModeAllowed)
         val current = active
         if (current == null) {
-            active = ActiveDetection(settings, shadowModelStore::version)
+            active = ActiveDetection(settings, incidentMode::isRecoveryPending, shadowModelStore::version)
             onSettingsChanged()
             // 처음 설정을 받으면 상태 조회 주기를 알게 되므로 바로 한 번 부르고 주기를 시작합니다.
             statePoller?.pollNow()
-        } else if (current.offer(settings)) {
+        } else if (current.also { it.updateDevice(settings) }.offer(settings)) {
             onSettingsChanged()
         }
     }
@@ -251,7 +253,7 @@ class DetectionService : LifecycleService() {
         mainHandler.removeCallbacks(cameraRetry)
         closeAnalyzer()
         cameraHealth.onAttempt(SystemClock.uptimeMillis())
-        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::onJudged, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onFall = ::onFallConfirmed)
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::onJudged, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onLying = ::onLyingConfirmed, onFall = ::onFallConfirmed)
         val poseAnalyzer = PoseAnalyzer(
             this,
             inferenceFps,
@@ -597,6 +599,12 @@ class DetectionService : LifecycleService() {
         if (DemoInput.isActive) DemoInput.onFall(fallScoreOf(event))
         eventSender?.submit(event)
         DetectionStatus.onFallDetected(SystemClock.uptimeMillis())
+    }
+
+    /** 장시간 누움 기준을 채우면 한 번 불립니다(03 F-DET-04). 낙상과 같은 보관함·재전송으로 보냅니다. 좌표는 로그에 남기지 않습니다. */
+    private fun onLyingConfirmed(event: PendingEvent) {
+        Log.i(TAG, "장시간 누움 확정")
+        eventSender?.submit(event)
     }
 
     /** 설정 받기 실행기 스레드에서 불립니다. 응답 본문·위치 라벨은 로그에 남기지 않습니다. */

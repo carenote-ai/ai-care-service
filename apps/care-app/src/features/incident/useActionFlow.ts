@@ -37,6 +37,8 @@ const REJECTED_TEXT = "저장 요청이 올바르지 않습니다. 종료 수단
 export interface ActionFlow {
   /** 조치 버튼을 눌렀을 때: 새 요청 ID로 확인 창을 엽니다. */
   select(key: ActionButtonKey): void;
+  /** 확인 창 없이 정해진 종료 수단으로 바로 저장합니다(누움 확인 형태의 "정상"·"방문 필요", F-INC-08). 실패하면 위쪽 띠의 재시도로 확인 창을 엽니다. */
+  sendNow(key: ActionButtonKey, closeMethod: ChosenCloseMethod): void;
   /** 열려 있는 확인 창. 없으면 `null` */
   dialog: {
     key: ActionButtonKey;
@@ -82,9 +84,7 @@ export function useActionFlow(accountId: string, incidentId: string, actorName: 
     setState((s) => (s.draft ? { ...s, draft: { ...s.draft, ...change } } : s));
   }, []);
 
-  const confirm = useCallback(() => {
-    const { draft, phase } = stateRef.current;
-    if (!draft || phase === "saving" || !canConfirm(draft.key, draft.closeMethod)) return;
+  const send = useCallback((draft: ConfirmDraft, phase: FlowPhase) => {
     // 400(입력이 틀림)은 서버가 기록하지 않았으므로, 고친 내용을 보낼 때 요청 ID를 새로 만듭니다.
     const sending = phase === "rejected" ? { ...draft, requestId: newRequestId() } : draft;
     const requestId = sending.requestId;
@@ -97,12 +97,17 @@ export function useActionFlow(accountId: string, incidentId: string, actorName: 
         const result = await api.recordAction(incidentId, buildActionRequest(sending));
         if (!stillHere()) return;
         // 저장되었습니다: 서버가 돌려준 결과로 화면을 먼저 바꾸고(버튼이 다시 눌리지 않게), 이어서 상세를 다시 받습니다.
-        cache.update((detail) => ({
-          ...detail,
-          status: result.status,
-          chain: { ...detail.chain, timer: null, dueAt: null },
-          action: { ...result.action, actedByName: actorName },
-        }));
+        if (result.action.actionType === "ESCALATE_CHAIN") {
+          // 사건은 끝나지 않고 낙상 체인이 됩니다. 조치 결과가 아니라서 `action`은 두고, 새 마감은 다시 받는 상세가 채웁니다.
+          cache.update((detail) => ({ ...detail, escalationMode: "CHAIN", chain: { ...detail.chain, timer: "ACTION", dueAt: null } }));
+        } else {
+          cache.update((detail) => ({
+            ...detail,
+            status: result.status,
+            chain: { ...detail.chain, timer: null, dueAt: null },
+            action: { ...result.action, actedByName: actorName },
+          }));
+        }
         void cache.refetch();
         setState(IDLE);
       } catch (error) {
@@ -116,7 +121,11 @@ export function useActionFlow(accountId: string, incidentId: string, actorName: 
         }
         if (error instanceof ApiError && error.status === 403) {
           void cache.refetch();
-          setState({ ...IDLE, notice: { tone: "danger", text: "이 사건에 조치할 수 있는 담당자가 아니어서 저장하지 않았습니다." } });
+          const text =
+            sending.key === "ESCALATE_CHAIN"
+              ? "이미 낙상 체인으로 넘어갔거나 전환할 수 없는 상태라 저장하지 않았습니다. 현재 상태로 화면을 바꿨습니다."
+              : "이 사건에 조치할 수 있는 담당자가 아니어서 저장하지 않았습니다.";
+          setState({ ...IDLE, notice: { tone: "danger", text } });
           return;
         }
         if (error instanceof ApiError && error.status === 400) {
@@ -128,6 +137,20 @@ export function useActionFlow(accountId: string, incidentId: string, actorName: 
       }
     })();
   }, [api, accountId, incidentId, cache, actorName]);
+
+  const confirm = useCallback(() => {
+    const { draft, phase } = stateRef.current;
+    if (!draft || phase === "saving" || !canConfirm(draft.key, draft.closeMethod)) return;
+    send(draft, phase);
+  }, [send]);
+
+  const sendNow = useCallback(
+    (key: ActionButtonKey, closeMethod: ChosenCloseMethod) => {
+      if (stateRef.current.phase === "saving") return;
+      send({ key, requestId: newRequestId(), closeMethod, memo: "" }, "editing");
+    },
+    [send],
+  );
 
   const cancel = useCallback(() => {
     const { phase } = stateRef.current;
@@ -143,6 +166,7 @@ export function useActionFlow(accountId: string, incidentId: string, actorName: 
   const { draft } = state;
   return {
     select,
+    sendNow,
     dialog:
       draft && state.open
         ? {

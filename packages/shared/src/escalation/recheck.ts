@@ -243,13 +243,13 @@ export async function beginRecheck(
   deps: { alert: Pick<DetectionConfig["alert"], "recheck_sec">; requester?: RecheckRequester | undefined },
   incident: Pick<IncidentRow, "id" | "recipientId" | "traceId" | "currentStep" | "recheckRequestId">,
   now: Date,
-  options: { condition: SQL | undefined; isRetry: boolean },
+  options: { condition: SQL | undefined; isRetry: boolean; /** 누움 확인 사건이 재확인으로 넘어갈 때 같은 조건부 업데이트로 방식을 낙상 체인으로 바꿉니다(F-INC-08, #176). */ switchToChain?: boolean },
 ): Promise<BeginRecheckResult | null> {
   const requestId = randomUUID();
   const dueAt = secondsAfter(now, deps.alert.recheck_sec);
   const changed = await ctx.tx
     .update(incidents)
-    .set({ recheckRequestId: requestId, recheckLastSeq: null, recheckResult: null, recheckStartedAt: now, timerPhase: "RECHECK", timerDueAt: dueAt })
+    .set({ recheckRequestId: requestId, recheckLastSeq: null, recheckResult: null, recheckStartedAt: now, timerPhase: "RECHECK", timerDueAt: dueAt, ...(options.switchToChain ? { escalationMode: "CHAIN" as const } : {}) })
     .where(and(eq(incidents.id, incident.id), options.condition))
     .returning({ id: incidents.id });
   if (changed.length === 0) {

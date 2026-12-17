@@ -1,4 +1,4 @@
-import { IncidentUpdatedPayload, LiveClosedReason } from "@ai-care/contracts";
+import { IncidentUpdatedPayload, LiveClosedReason, SkeletonFramePayload } from "@ai-care/contracts";
 import { z } from "zod";
 
 // 서버 여러 대 사이의 전달(Redis pub/sub). 보내는 서버도 이 채널로 받아서 자기 연결에 전합니다(한 가지 경로).
@@ -34,6 +34,16 @@ export const RealtimeBusMessage = z.discriminatedUnion("kind", [
     kind: z.literal("LIVE_CLOSED"),
     incidentId: z.uuid(),
     reason: LiveClosedReason,
+    traceId: z.string(),
+  }),
+  /**
+   * 감지 기기가 보낸 실시간 좌표(F-LIVE-02, #184). 그 사건을 구독한 사용자 연결에 `SKELETON_FRAME`으로 전합니다.
+   * 좌표를 받은 서버가 이 채널로 보내고(받은 서버도 이 채널로 다시 받음), 구독한 연결이 붙은 서버가 전합니다. DB에 쌓지 않습니다.
+   */
+  z.object({
+    kind: z.literal("SKELETON_FRAME"),
+    incidentId: z.uuid(),
+    payload: SkeletonFramePayload,
     traceId: z.string(),
   }),
   /** 감지 기기의 열린 연결을 닫음(토큰 폐기, #94). 그 기기가 붙어 있는 서버만 닫습니다. `reason`은 닫힘 사유로 기기에 전합니다. */

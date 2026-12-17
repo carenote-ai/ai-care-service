@@ -1,4 +1,4 @@
-import type { ActionType, ChosenCloseMethod, CloseMethod, IncidentStatus } from "@ai-care/contracts";
+import type { ActionType, ChosenCloseMethod, CloseMethod, EscalationMode, IncidentStatus } from "@ai-care/contracts";
 import { type ActionFact, type IncidentAccess, isOpenStatus } from "./incident-access.js";
 
 // 조치를 받을 수 있는지와 그 결과를 정하는 판단 (명세 03 F-INC-03 표·5번과 아래 두 줄, 이슈 #108 할 일 1·4·5·6).
@@ -10,10 +10,12 @@ import { type ActionFact, type IncidentAccess, isOpenStatus } from "./incident-a
 //   - 그 밖의 끝난 사건은 모두 409입니다.
 
 /** 담당자가 이 API로 저장할 수 있는 조치 */
-export type RecordableAction = Extract<ActionType, "ON_SITE" | "FALSE_ALARM" | "CALL_119">;
+export type RecordableAction = Extract<ActionType, "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "ESCALATE_CHAIN">;
 
 export interface ActionPolicyInput {
   status: IncidentStatus;
+  /** 사건의 알림 방식. `ESCALATE_CHAIN`은 누움 확인(`CONFIRM_ONLY`) 사건에서만 받습니다. */
+  escalationMode: EscalationMode;
   actionType: RecordableAction;
   /** 요청의 종료 수단. 119 신고는 없음 */
   closeMethod: ChosenCloseMethod | undefined;
@@ -41,6 +43,8 @@ export type ActionDecision =
       /** 모의 119 접수 함수를 부름(사유 `MANUAL`) */
       reportsEmergency: boolean;
     }
+  /** 누움 확인 사건을 낙상 체인으로 바꿉니다(F-INC-08). 사건을 끝내지 않고 종료 수단이 없습니다. 조치 제한시간을 새로 시작합니다. */
+  | { kind: "ESCALATE_CHAIN" }
   /** 409 `INCIDENT_ALREADY_CLOSED`(현재 상태 포함) */
   | { kind: "ALREADY_CLOSED" }
   /** 403 `INCIDENT_ACTION_NOT_ALLOWED`: 지금 상태에서 받지 않는 조치(`ESCALATED_119`의 119 신고) */
@@ -80,6 +84,14 @@ function recoveryPendingMismatch(actionType: RecordableAction, closeMethod: Chos
 
 export function decideAction(input: ActionPolicyInput): ActionDecision {
   const { status, actionType } = input;
+
+  if (actionType === "ESCALATE_CHAIN") {
+    // 끝난 사건은 409, 진행 중이어도 누움 확인 사건의 1·2차 단계가 아니면(낙상 체인, 회복 확인 대기, 119) 403입니다.
+    if (!isOpenStatus(status)) {
+      return ALREADY_CLOSED;
+    }
+    return input.escalationMode === "CONFIRM_ONLY" && (status === "NOTIFYING_1ST" || status === "NOTIFYING_2ND") ? { kind: "ESCALATE_CHAIN" } : NOT_ALLOWED;
+  }
 
   if (isOpenStatus(status)) {
     if (status === "ESCALATED_119") {

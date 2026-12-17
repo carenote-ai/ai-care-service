@@ -14,6 +14,11 @@ class DetectionRulesTest {
         .findAll(File("src/main/kotlin/cloud/carenoteai/detect/config/DetectionRules.kt").readText())
         .map { it.groupValues[1] to it.groupValues[2] }.toList()
 
+    /** 장시간 누움 판정이 읽는 키([LyingRules], 이슈 #175). 같은 설정 파일의 같은 절에 있습니다. */
+    private val lyingKeys = Regex("const val KEY_\\w+ = \"(\\w+)\\.(\\w+)\"")
+        .findAll(File("src/main/kotlin/cloud/carenoteai/detect/config/LyingRules.kt").readText())
+        .map { it.groupValues[1] to it.groupValues[2] }.toList()
+
     @Test
     fun `앱이 읽는 판정 키가 모두 config detection yaml common에 있고 그 값을 읽는다`() {
         val detection = yamlDetection()
@@ -22,7 +27,9 @@ class DetectionRulesTest {
         assertEquals(detection.getJSONObject("posture").getDouble("voteWindowSec"), rules.voteWindowSec, 0.0)
         assertEquals(detection.getJSONObject("alert").getDouble("stillConfirmSec"), rules.stillConfirmSec, 0.0)
         val inJson = listOf("lying", "posture", "fall", "alert").flatMap { s -> detection.getJSONObject(s).keys().asSequence().toList().map { s to it } }
-        assertEquals(keys.toSet(), inJson.toSet())
+        assertEquals((keys + lyingKeys).toSet(), inJson.toSet())
+        val lying = LyingRules.fromDetection(detection)
+        assertEquals(detection.getJSONObject("lying").getDouble("sleepStillMin"), lying.sleepStillMin, 0.0)
     }
 
     @Test
