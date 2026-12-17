@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "./Button.js";
 import { Tabs } from "./Tabs.js";
-import { correctFrames, figureOf, limbPath, pathOf, type CorrectedFrame, type Point } from "./skeleton-pose.js";
+import { clipBodyUnit, correctFrames, figureOf, limbPath, pathOf, type CorrectedFrame, type Point } from "./skeleton-pose.js";
 
 /** 관절 하나 `[x, y, 신뢰도]`. 좌표는 카메라 화면 기준 0~1. */
 export type SkeletonJoint = readonly [number, number, number];
@@ -39,14 +39,14 @@ const frameMs = (clip: SkeletonPlayerClip) => 1000 / clip.fps;
  * 몸 굵기와 보정은 12/17 비교 시안 "다"를 따르고, 진한 윤곽선은 넣지 않습니다(12/17 사용자 결정).
  * 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙인 뒤 약한 흐림 + 경계 세우기 필터로 이음매를 녹여 한 덩어리로 보이게 합니다.
  */
-function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<CorrectedFrame>; positionMs: number }) {
+function Stage({ clip, frames, positionMs, bodyUnit = 0 }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<CorrectedFrame>; positionMs: number; bodyUnit?: number }) {
   const filterId = `cn-skeleton-melt-${useId().replace(/:/g, "")}`;
   let frame = frames[0];
   for (const next of frames) {
     if (next.t > positionMs) break;
     frame = next;
   }
-  const figure = frame ? figureOf(frame.points, SCALE) : null;
+  const figure = frame ? figureOf(frame.points, SCALE, bodyUnit) : null;
   return (
     <svg className="cn-skeleton-stage" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} role="img" aria-label={`${clip.label} 관절 움직임`} data-t={frame?.t}>
       <defs>
@@ -102,9 +102,10 @@ export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
   }, [isPlaying, step, duration]);
 
   const corrected = useMemo(() => (clip ? correctFrames(clip.frames) : []), [clip]);
+  const bodyUnit = useMemo(() => clipBodyUnit(corrected, SCALE), [corrected]);
 
   if (!clip) return null;
-  const stage = <Stage clip={clip} frames={corrected} positionMs={positionMs} />;
+  const stage = <Stage clip={clip} frames={corrected} positionMs={positionMs} bodyUnit={bodyUnit} />;
   return (
     <section className="cn-media cn-skeleton" aria-label={label}>
       <strong className="text-heading text-fg-strong">{label}</strong>
@@ -157,7 +158,7 @@ export type LiveSkeletonProps = {
 export function LiveSkeleton({ label, cameras, emptyText }: LiveSkeletonProps) {
   const [cameraId, setCameraId] = useState<string | null>(null);
   const camera = cameras.find((c) => c.id === cameraId) ?? cameras[0];
-  const frames = useMemo(() => (camera?.lm ? smoothFrames([{ t: 0, lm: camera.lm }]) : []), [camera?.lm]);
+  const frames = useMemo(() => (camera?.lm ? correctFrames([{ t: 0, lm: camera.lm }]) : []), [camera?.lm]);
   if (!camera) {
     return (
       <section className="cn-media cn-skeleton" aria-label={label}>

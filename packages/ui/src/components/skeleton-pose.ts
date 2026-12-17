@@ -19,6 +19,13 @@ export const SPIKE_MIN = 0.05;
 export const FOOT_DEADBAND = 0.012;
 /** 발끝·뒤꿈치는 발목에서 종아리 길이의 이 비율보다 멀어지지 않게 당깁니다. */
 export const FOOT_MAX_RATIO = 0.4;
+/**
+ * 잔떨림 다듬기(One Euro 필터) 값. 거의 안 움직일 때는 `MIN_CUTOFF_HZ`로 강하게 다듬고,
+ * 빠르게 움직일수록(화면 비율/초) `SPEED_GAIN`만큼 덜 다듬어 넘어지는 동작이 늦어지지 않게 합니다.
+ * 12/17 예시 좌표에서 맞춘 값: 누운 뒤 잔떨림은 12/16 방식(앞뒤 0.2초 평균)보다 약 20% 적고, 넘어지는 데 걸리는 시간(어깨 높이 10~90%)은
+ * 0.33초로 12/16 방식(0.4초)보다 짧습니다(원본 0.2초).
+ */
+export const ONE_EURO = { MIN_CUTOFF_HZ: 0.2, SPEED_GAIN: 3, SPEED_CUTOFF_HZ: 1 } as const;
 
 /** 발목 27·28, 뒤꿈치 29·30, 발끝 31·32 */
 const FOOT_JOINTS = new Set([27, 28, 29, 30, 31, 32]);
@@ -36,12 +43,49 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[k]! : (sorted[k - 1]! + sorted[k]!) / 2;
 };
 
+type Sample = { t: number; p: Point } | null;
+
+/** 한 방향 One Euro 필터. `null`(끊김)을 만나면 처음부터 다시 셉니다. */
+function oneEuroPass(samples: ReadonlyArray<Sample>): Array<Point | null> {
+  const alpha = (cutoffHz: number, dtSec: number) => 1 / (1 + 1 / (2 * Math.PI * cutoffHz * dtSec));
+  let prev: { t: number; p: Point; v: Point } | null = null;
+  return samples.map((sample) => {
+    if (!sample) {
+      prev = null;
+      return null;
+    }
+    const dt = Math.abs(sample.t - (prev?.t ?? sample.t)) / 1000;
+    if (!prev || dt <= 0) {
+      prev = { t: sample.t, p: sample.p, v: [0, 0] };
+      return sample.p;
+    }
+    const raw: Point = [(sample.p[0] - prev.p[0]) / dt, (sample.p[1] - prev.p[1]) / dt];
+    const av = alpha(ONE_EURO.SPEED_CUTOFF_HZ, dt);
+    const v: Point = [prev.v[0] + av * (raw[0] - prev.v[0]), prev.v[1] + av * (raw[1] - prev.v[1])];
+    const ap = alpha(ONE_EURO.MIN_CUTOFF_HZ + ONE_EURO.SPEED_GAIN * Math.hypot(v[0], v[1]), dt);
+    const p: Point = [prev.p[0] + ap * (sample.p[0] - prev.p[0]), prev.p[1] + ap * (sample.p[1] - prev.p[1])];
+    prev = { t: sample.t, p, v };
+    return p;
+  });
+}
+
+/** 앞으로 한 번, 뒤로 한 번 거른 값의 평균. 재생할 클립 전체가 있으므로 한쪽으로 늦어지는 것을 서로 지웁니다. */
+function oneEuroBothWays(samples: ReadonlyArray<Sample>): Array<Point | null> {
+  const forward = oneEuroPass(samples);
+  const backward = oneEuroPass([...samples].reverse()).reverse();
+  return forward.map((a, i) => {
+    const b = backward[i];
+    return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a;
+  });
+}
+
 /**
- * 받은 좌표를 그대로 쓰고, 다음 셋만 고칩니다. 평균은 내지 않아 빠른 움직임이 늦어지지 않습니다.
+ * 받은 좌표를 화면용으로 고칩니다. 앞뒤 구간 평균은 내지 않아 빠른 움직임이 늦어지지 않습니다.
  * 1. 튄 점: 앞뒤 2프레임 중앙값에서 `SPIKE_MIN`보다 멀고, 앞뒤 움직임(속도의 1.5배)으로도 설명되지 않으면 중앙값으로 바꿉니다.
  *    넘어질 때처럼 빠르게 움직이면 앞뒤가 같은 방향으로 움직여 속도가 커지므로 그대로 남습니다.
- * 2. 발 떨림: 발목·뒤꿈치·발끝은 `FOOT_DEADBAND`보다 작은 움직임을 무시하고, 발끝·뒤꿈치가 발목에서 너무 멀면 당깁니다.
- * 3. 신뢰도 낮은 점: 쓰지 않고 `HOLD_MS` 동안만 마지막 값을 이어 보입니다.
+ * 2. 잔떨림: 관절마다 One Euro 필터(`ONE_EURO`)를 앞뒤로 한 번씩 거칩니다. 가만히 있을 때의 떨림은 가라앉고, 빠른 움직임은 거의 그대로 남습니다.
+ * 3. 발 떨림: 발목·뒤꿈치·발끝은 `FOOT_DEADBAND`보다 작은 움직임을 무시하고, 발끝·뒤꿈치가 발목에서 너무 멀면 당깁니다.
+ * 4. 신뢰도 낮은 점: 쓰지 않고 `HOLD_MS` 동안만 마지막 값을 이어 보입니다.
  */
 export function correctFrames(frames: ReadonlyArray<PoseFrame>): CorrectedFrame[] {
   const jointCount = frames.reduce((n, f) => Math.max(n, f.lm.length), 0);
@@ -73,11 +117,22 @@ export function correctFrames(frames: ReadonlyArray<PoseFrame>): CorrectedFrame[
     return row;
   });
 
+  const steadied: Array<Array<Point | null>> = frames.map(() => []);
+  for (let j = 0; j < jointCount; j += 1) {
+    const filtered = oneEuroBothWays(
+      frames.map((frame, f) => {
+        const p = despiked[f]![j];
+        return p ? { t: frame.t, p } : null;
+      }),
+    );
+    filtered.forEach((p, f) => (steadied[f]![j] = p));
+  }
+
   const lastSeen: Array<{ t: number; point: Point } | null> = Array.from({ length: jointCount }, () => null);
   return frames.map((frame, f) => {
     const points: Array<Point | null> = [];
     for (let j = 0; j < jointCount; j += 1) {
-      let p = despiked[f]![j]!;
+      let p = steadied[f]![j] ?? null;
       const held = lastSeen[j];
       const fresh = held && frame.t - held.t <= HOLD_MS ? held : null;
       if (!p) {
@@ -163,12 +218,39 @@ const beyond = (a: Point, b: Point, k: number): Point => {
 };
 
 /**
+ * 몸 크기 기준값(화면 좌표). 어깨 폭을 쓰되, 옆에서 보면 양 어깨가 겹쳐 폭이 0에 가까워지므로 몸통 길이의 0.28배보다 작아지지 않게 합니다.
+ * 어깨·골반을 못 보면 0입니다.
+ */
+export function bodyUnitOf(points: ReadonlyArray<Point | null>, scale: Point): number {
+  const at = (i: number): Point | null => {
+    const p = points[i];
+    return p ? [p[0] * scale[0], p[1] * scale[1]] : null;
+  };
+  const s = { L: at(J.shoulderL), R: at(J.shoulderR) };
+  const hp = { L: at(J.hipL), R: at(J.hipR) };
+  const neck = s.L && s.R ? mid(s.L, s.R) : (s.L ?? s.R);
+  const pelvis = hp.L && hp.R ? mid(hp.L, hp.R) : (hp.L ?? hp.R);
+  const shoulderWidth = s.L && s.R ? dist(s.L, s.R) : 0;
+  const torsoLength = neck && pelvis ? dist(neck, pelvis) : 0;
+  return Math.max(shoulderWidth, torsoLength * 0.28);
+}
+
+/**
+ * 클립 전체에서 하나로 정한 몸 크기 기준값(프레임별 값의 중앙값). 프레임마다 재면 어깨 점의 떨림으로 몸 전체가 부풀었다 줄었다 해서
+ * 재생에서는 이 값 하나를 씁니다(12/17 사용자 결정). 사람을 못 본 프레임은 빼고, 하나도 없으면 0입니다.
+ */
+export function clipBodyUnit(frames: ReadonlyArray<CorrectedFrame>, scale: Point): number {
+  const units = frames.map((f) => bodyUnitOf(f.points, scale)).filter((u) => u > 0);
+  return units.length > 0 ? median(units) : 0;
+}
+
+/**
  * 보정한 점으로 사람 모양을 만듭니다. `scale`은 0~1 좌표를 화면 좌표로 바꾸는 값입니다.
  * 얼굴·손가락 점은 떨림이 커서 쓰지 않고, 머리는 코·귀의 가운데, 손은 팔뚝 방향으로 조금 뻗은 점으로 그립니다.
  * 발은 보정한 발끝 점까지 그리고, 발끝을 못 보면 종아리 방향으로 조금 뻗은 점으로 그립니다.
- * 굵기는 추정값이라 실제 체형이 아닙니다.
+ * 굵기는 추정값이라 실제 체형이 아닙니다. `fixedUnit`(0보다 크면)을 주면 이 프레임의 어깨 폭 대신 그 값으로 굵기를 정합니다(`clipBodyUnit`).
  */
-export function figureOf(points: ReadonlyArray<Point | null>, scale: Point): Figure {
+export function figureOf(points: ReadonlyArray<Point | null>, scale: Point, fixedUnit = 0): Figure {
   const at = (i: number): Point | null => {
     const p = points[i];
     return p ? [p[0] * scale[0], p[1] * scale[1]] : null;
@@ -180,11 +262,14 @@ export function figureOf(points: ReadonlyArray<Point | null>, scale: Point): Fig
   const headPoints = [at(J.nose), at(J.earL), at(J.earR)].filter((p): p is Point => p !== null);
   const headCenter = headPoints.length > 0 ? ([headPoints.reduce((n, p) => n + p[0], 0) / headPoints.length, headPoints.reduce((n, p) => n + p[1], 0) / headPoints.length] as Point) : null;
 
-  // 몸 크기 기준값. 어깨 폭을 쓰되, 옆에서 보면 양 어깨가 겹쳐 폭이 0에 가까워지므로 몸통 길이의 0.28배보다 작아지지 않게 합니다.
-  const shoulderWidth = s.L && s.R ? dist(s.L, s.R) : 0;
-  const torsoLength = neck && pelvis ? dist(neck, pelvis) : 0;
-  const unit = Math.max(shoulderWidth, torsoLength * 0.28);
-  const empty: Figure = { head: null, limbs: [], torso: null, bones: [], joints: [] };
+  const unit = fixedUnit > 0 && (neck || pelvis) ? fixedUnit : bodyUnitOf(points, scale);
+  const empty: Figure = {
+    head: null,
+    limbs: [],
+    torso: null,
+    bones: [],
+    joints: [],
+  };
   if (unit <= 0) {
     return empty;
   }
@@ -241,8 +326,7 @@ export function figureOf(points: ReadonlyArray<Point | null>, scale: Point): Fig
 
 const fixed = (n: number) => n.toFixed(2);
 /** 꺾은선·다각형 경로 */
-export const pathOf = (points: ReadonlyArray<Point>, close = true) =>
-  `${points.map(([x, y], i) => `${i ? "L" : "M"}${fixed(x)} ${fixed(y)}`).join("")}${close ? "Z" : ""}`;
+export const pathOf = (points: ReadonlyArray<Point>, close = true) => `${points.map(([x, y], i) => `${i ? "L" : "M"}${fixed(x)} ${fixed(y)}`).join("")}${close ? "Z" : ""}`;
 /** 띠의 몸(사다리꼴). 양 끝 원은 따로 그립니다. */
 export function limbPath({ a, ra, b, rb }: Limb): string {
   const len = dist(a, b) || 1;

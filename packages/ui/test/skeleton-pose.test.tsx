@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SkeletonPlayer } from "../src/components/SkeletonPlayer.js";
-import { correctFrames, figureOf, FOOT_DEADBAND, FOOT_MAX_RATIO, HOLD_MS, MIN_CONFIDENCE, SPIKE_MIN, type PoseJoint } from "../src/components/skeleton-pose.js";
+import { clipBodyUnit, correctFrames, figureOf, FOOT_DEADBAND, FOOT_MAX_RATIO, HOLD_MS, MIN_CONFIDENCE, SPIKE_MIN, type PoseJoint } from "../src/components/skeleton-pose.js";
 
 // 직전 좌표 재생의 화면 표시용 보정과 사람 모양(12/16 사용자 요청: 발끝 떨림, 사람 윤곽 / 12/17: 튀는 점·발 떨림만 보정, 날렵한 윤곽).
 
@@ -41,7 +41,7 @@ describe("correctFrames (화면 표시용 좌표 보정)", () => {
     expect(corrected[5]!.points[13]).toEqual([0.4, 0.38]);
   });
 
-  it("빠르게 넘어지는 움직임은 평균 내지 않아 늦어지지 않는다", () => {
+  it("빠르게 넘어지는 움직임은 거의 늦어지지 않는다", () => {
     // 어깨(11)가 0.3초 동안 화면의 절반을 내려감(10fps)
     const ys = [0.25, 0.25, 0.25, 0.25, 0.4, 0.58, 0.75, 0.75, 0.75, 0.75];
     const frames = ys.map((y, i) => {
@@ -49,19 +49,36 @@ describe("correctFrames (화면 표시용 좌표 보정)", () => {
       lm[11] = [0.42, y, 0.9];
       return { t: i * 100, lm };
     });
-    expect(correctFrames(frames).map((f) => f.points[11]![1])).toEqual(ys);
+    const out = correctFrames(frames).map((f) => f.points[11]![1]);
+    // 반을 넘는 프레임이 원본과 같고, 넘어지기 전·누운 뒤 값은 원본과 거의 같다
+    expect(out.findIndex((y) => y > 0.5)).toBe(ys.findIndex((y) => y > 0.5));
+    expect(out[0]).toBeCloseTo(0.25, 2);
+    expect(out.at(-1)).toBeCloseTo(0.75, 2);
   });
 
-  it("발목·발끝의 작은 떨림은 직전 자리에 두고, 큰 움직임은 바로 따라간다", () => {
-    const frames = Array.from({ length: 8 }, (_, i) => {
+  it("가만히 있을 때의 잔떨림은 가라앉힌다", () => {
+    // 골반(23)이 프레임마다 화면의 0.6%씩 오락가락함(15fps)
+    const frames = Array.from({ length: 30 }, (_, i) => {
+      const lm = standing();
+      lm[23] = [0.45 + (i % 2 === 0 ? 0 : 0.006), 0.55, 0.9];
+      return { t: (i * 1000) / 15, lm };
+    });
+    const xs = correctFrames(frames).map((f) => f.points[23]![0]);
+    const swing = Math.max(...xs.slice(5, -5)) - Math.min(...xs.slice(5, -5));
+    expect(swing).toBeLessThan(0.006 / 3);
+  });
+
+  it("발목의 작은 떨림은 무시하고, 큰 움직임은 따라간다", () => {
+    const frames = Array.from({ length: 14 }, (_, i) => {
       const lm = standing();
       lm[27] = [0.45, 0.9 + (i % 2 === 0 ? 0 : FOOT_DEADBAND / 2), 0.9];
       return { t: i * 100, lm };
     });
-    frames[7]!.lm[27] = [0.45, 0.9 + FOOT_DEADBAND * 2, 0.9];
+    // 0.5초부터 발을 화면의 약 5% 옮김
+    for (const f of frames.slice(5)) f.lm[27] = [0.45, 0.9 + FOOT_DEADBAND * 4, 0.9];
     const ys = correctFrames(frames).map((f) => f.points[27]![1]);
-    expect(new Set(ys.slice(0, 7))).toEqual(new Set([0.9]));
-    expect(ys[7]).toBeCloseTo(0.9 + FOOT_DEADBAND * 2);
+    expect(Math.max(...ys.slice(0, 4)) - Math.min(...ys.slice(0, 4))).toBeLessThan(FOOT_DEADBAND / 4);
+    expect(ys[9]).toBeGreaterThan(0.9 + FOOT_DEADBAND * 3);
   });
 
   it("발끝이 발목에서 종아리보다 너무 멀면 당긴다", () => {
@@ -96,6 +113,22 @@ describe("figureOf (사람 모양)", () => {
     expect(figure.limbs).toHaveLength(17);
     // 관절 점: 팔꿈치·손목·무릎·발목 × 2 + 머리 + 어깨 2 + 골반 2
     expect(figure.joints).toHaveLength(13);
+  });
+
+  it("클립 하나에서는 어깨 폭이 떨려도 몸 굵기를 하나로 고정한다", () => {
+    const frames = Array.from({ length: 9 }, (_, i) => {
+      const lm = standing();
+      const wobble = i % 2 === 0 ? 0 : 0.02;
+      lm[11] = [0.42 - wobble, 0.25, 0.9];
+      lm[12] = [0.58 + wobble, 0.25, 0.9];
+      return { t: i * 1000, lm };
+    });
+    const corrected = correctFrames(frames);
+    const unit = clipBodyUnit(corrected, [75, 100]);
+    const heads = corrected.map((f) => figureOf(f.points, [75, 100], unit).head!.r);
+    expect(new Set(heads).size).toBe(1);
+    const free = corrected.map((f) => figureOf(f.points, [75, 100]).head!.r);
+    expect(new Set(free).size).toBeGreaterThan(1);
   });
 
   it("몸 크기는 카메라 거리를 따른다(가까우면 두껍게)", () => {
