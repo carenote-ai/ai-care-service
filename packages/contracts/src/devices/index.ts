@@ -415,8 +415,9 @@ export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
  * 사건 모드의 감지 폰은 30초마다 자세 요약 `posture`를 싣고, 재확인 중이면 상태 조회 응답에서 받은 `recheckRequestId`와
  * 실시간 좌표(`SKELETON_FRAME`)와 이어 세는 순번 `seq`를 함께 싣습니다(부록 B 208·270번). 좌표는 싣지 않습니다.
  * 평소 호출(사건 모드가 아님)에는 아무 칸도 싣지 않습니다.
- * - `recheckRequestId`와 `seq`는 함께 싣고, 둘을 실으면 `posture`도 싣습니다. 어긋나면 400 `VALIDATION_FAILED`입니다.
- * - 서버는 요청 번호·순번·받은 시각을 재확인 좌표와 같이 검사하고, 통과하지 못하면 409 `RECHECK_DATA_REJECTED`입니다(01장 9).
+ * - 재확인 중이 아닐 때도 사건 모드의 감지 폰은 `posture`와 `seq`를 실을 수 있습니다. 서버는 재확인 중이 아니면 요청 번호 없이 온 값을 재확인에 쓰지 않습니다.
+ * - `recheckRequestId`를 실으면 `seq`와 `posture`도 함께 싣습니다. 어긋나면 400 `VALIDATION_FAILED`입니다.
+ * - 서버는 재확인 중 요청 번호·순번을 재확인 좌표와 같이 검사하고, 통과하지 못하면 409 `RECHECK_DATA_REJECTED`입니다(01장 9).
  */
 export const DeviceStateQuery = z
   .object({
@@ -425,8 +426,8 @@ export const DeviceStateQuery = z
     seq: z.coerce.number().int().nonnegative().optional(),
   })
   .superRefine((query, ctx) => {
-    if ((query.recheckRequestId === undefined) !== (query.seq === undefined)) {
-      ctx.addIssue({ code: "custom", message: "recheckRequestId와 seq는 함께 보냅니다.", path: ["seq"] });
+    if (query.recheckRequestId !== undefined && query.seq === undefined) {
+      ctx.addIssue({ code: "custom", message: "요청 번호를 보내면 순번도 보냅니다.", path: ["seq"] });
     }
     if (query.recheckRequestId !== undefined && query.posture === undefined) {
       ctx.addIssue({ code: "custom", message: "요청 번호를 보내면 자세 요약도 보냅니다.", path: ["posture"] });

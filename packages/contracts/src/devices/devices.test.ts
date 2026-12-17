@@ -385,10 +385,10 @@ describe("상태 조회 쿼리 DeviceStateQuery (F-ESC-11, 06장 2-3, #177)", ()
     expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId, seq: "1.5" }).success).toBe(false);
   });
 
-  it("요청 번호와 순번은 함께 싣고, 실으면 자세 요약도 싣는다", () => {
+  it("요청 번호를 실으면 순번과 자세 요약도 싣는다. 순번만 싣는 것은 받는다(재확인 중이 아닐 때)", () => {
     expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId }).success).toBe(false);
-    expect(DeviceStateQuery.safeParse({ posture: "LYING", seq: "1" }).success).toBe(false);
     expect(DeviceStateQuery.safeParse({ recheckRequestId, seq: "1" }).success).toBe(false);
+    expect(DeviceStateQuery.parse({ posture: "LYING", seq: "3" })).toEqual({ posture: "LYING", seq: 3 });
   });
 
   it("좌표 칸은 받지 않는다(실어도 버린다)", () => {
