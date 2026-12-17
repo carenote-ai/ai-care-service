@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { VISIT_LOG_ADMIN_HIDDEN_FIELD_NAMES, VISIT_LOG_SCHEMA_VERSION, VisitLogAdminDetail, VisitLogListItem } from "@ai-care/contracts";
-import { eq, sql } from "drizzle-orm";
+import { VISIT_LOG_ADMIN_HIDDEN_FIELD_NAMES, VISIT_LOG_SCHEMA_VERSION, VisitLogAdminDetail, VisitLogListItem, VisitLogSensitiveView } from "@ai-care/contracts";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
@@ -24,7 +24,7 @@ type Status = (typeof visitLogs.$inferInsert)["status"];
 interface Body {
   data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- 시험에서 응답의 여러 모양을 읽습니다.
   meta?: { nextCursor?: string | null; traceId: string };
-  error?: { code: string };
+  error?: { code: string; details?: unknown };
 }
 
 /** 응답 줄에 있으면 안 되는 칸(메모 원문·건강 상세 수치). */
@@ -384,6 +384,110 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
       expect(response.body.data).toEqual([]);
       const after = (await db.select({ n: sql<number>`count(*)::int` }).from(auditLogs).where(eq(auditLogs.action, "ADMIN_VISIT_LOG_VIEWED")))[0]!.n;
       expect(after).toBe(before + 1);
+    });
+  });
+
+  // ── 관리자 민감 항목 펼치기 (#154) ─────────────────────────────────────
+  describe("관리자 민감 항목 펼치기", () => {
+    const REASON = "가상민원확인사유9c1e";
+    const lines: string[] = [];
+    let captured: FastifyInstance;
+
+    beforeAll(async () => {
+      const capturing = createLogger({ service: "test", level: "debug", write: (line) => void lines.push(line) });
+      captured = await buildApp({ logger: capturing, checkDatabase: async () => undefined, visitLogs: { db, logger: capturing, jwtSecret: SECRET } });
+    });
+    afterAll(async () => {
+      await captured?.close();
+    });
+
+    async function expand(id: string, token: string | null, payload?: object) {
+      const response = await captured.inject({
+        method: "POST",
+        url: `/api/v1/visit-logs/${id}/sensitive-views`,
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+        ...(payload ? { payload } : {}),
+      });
+      return { status: response.statusCode, raw: response.body, body: response.json<Body>() };
+    }
+    const sensitiveAudits = async (visitLogId: string) =>
+      (await db.select().from(auditLogs).where(and(eq(auditLogs.action, "ADMIN_VISIT_LOG_VIEWED"), eq(auditLogs.actorId, admin.id)))).filter(
+        (row) => (row.detail as { via?: string; visitLogId?: string }).via === "SENSITIVE_VIEW" && (row.detail as { visitLogId?: string }).visitLogId === visitLogId,
+      );
+
+    it("사유가 없거나 비었거나 공백뿐이면 400이고, 담당자·보호자 토큰은 403, 토큰이 없으면 401이다", async () => {
+      const recipientId = await newRecipient([writer.id, social.id]);
+      const id = await newLog(recipientId, writer.id, { visitDate: "2026-01-11" });
+      for (const payload of [undefined, {}, { reason: "" }, { reason: " \t " }]) {
+        const res = await expand(id, admin.token, payload);
+        expect(res.status).toBe(400);
+        expect(res.body.error?.code).toBe("VALIDATION_FAILED");
+      }
+      for (const token of [writer.token, social.token, guardian.token]) {
+        const res = await expand(id, token, { reason: REASON });
+        expect(res.status).toBe(403);
+        expect(res.raw).not.toContain(SECRET_MEMO);
+      }
+      expect((await expand(id, null, { reason: REASON })).status).toBe(401);
+      expect(await sensitiveAudits(id)).toHaveLength(0);
+    });
+
+    it("사유를 넣으면 메모·체온·혈압이 돌아오고 사유가 든 감사 로그 한 줄이 남는다", async () => {
+      const recipientId = await newRecipient([writer.id]);
+      const id = await newLog(recipientId, writer.id, { visitDate: "2026-01-12" });
+      const res = await expand(id, admin.token, { reason: REASON });
+      expect(res.status).toBe(200);
+      const data = VisitLogSensitiveView.parse(res.body.data);
+      expect(data).toEqual({ visitLogId: id, recipientId, fields: { memo: SECRET_MEMO, temperatureC: 36.4, systolicBp: 124, diastolicBp: 78 }, isMasked: false });
+      // 허용 목록 밖의 칸은 싣지 않는다(나머지는 관리자 상세로 읽음).
+      expect(res.raw).not.toContain('"health"');
+      const audits = await sensitiveAudits(id);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ targetId: recipientId, targetType: "RECIPIENT", result: "SUCCESS" });
+      expect(audits[0]!.detail).toEqual({ via: "SENSITIVE_VIEW", reason: REASON, items: ["memo", "temperatureC", "systolicBp", "diastolicBp"], visitLogId: id });
+      expect(JSON.stringify(audits[0]!.detail)).not.toContain(SECRET_MEMO);
+    });
+
+    it("없는 기록은 404이고 감사 로그가 없다", async () => {
+      const missing = randomUUID();
+      expect((await expand(missing, admin.token, { reason: REASON })).status).toBe(404);
+      expect(await sensitiveAudits(missing)).toHaveLength(0);
+    });
+
+    it("감사 로그 저장을 막으면 펼치기가 실패하고 메모·수치가 돌아오지 않는다", async () => {
+      const recipientId = await newRecipient([writer.id]);
+      const id = await newLog(recipientId, writer.id, { visitDate: "2026-01-13" });
+      await pool.query(`CREATE OR REPLACE FUNCTION test_block_sensitive_audit() RETURNS trigger AS $$
+        BEGIN IF NEW.detail->>'via' = 'SENSITIVE_VIEW' THEN RAISE EXCEPTION 'blocked by test'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+      await pool.query("CREATE TRIGGER test_block_sensitive_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION test_block_sensitive_audit()");
+      try {
+        const res = await expand(id, admin.token, { reason: REASON });
+        expect(res.status).toBe(500);
+        expect(res.body.data).toBeUndefined();
+        for (const text of [SECRET_MEMO, "36.4", "temperatureC"]) expect(res.raw).not.toContain(text);
+      } finally {
+        await pool.query("DROP TRIGGER IF EXISTS test_block_sensitive_audit ON audit_logs");
+        await pool.query("DROP FUNCTION IF EXISTS test_block_sensitive_audit()");
+      }
+      expect(await sensitiveAudits(id)).toHaveLength(0);
+      expect((await expand(id, admin.token, { reason: REASON })).status).toBe(200);
+    });
+
+    it("사유에 전화번호 모양이 있으면 400이고 값도 감사 로그도 없다", async () => {
+      const recipientId = await newRecipient([writer.id]);
+      const id = await newLog(recipientId, writer.id, { visitDate: "2026-01-14" });
+      const res = await expand(id, admin.token, { reason: "보호자 010-1234-5678 요청" });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({ code: "VALIDATION_FAILED", details: { fields: [{ field: "reason", reason: "PERSONAL_INFO" }] } });
+      expect(res.raw).not.toContain(SECRET_MEMO);
+      expect(await sensitiveAudits(id)).toHaveLength(0);
+    });
+
+    it("서버 로그에 사유와 펼친 내용이 없다", () => {
+      // 위 시험들이 같은 앱(`captured`)으로 성공·실패·거부를 모두 지난 뒤의 로그입니다.
+      expect(lines.length).toBeGreaterThan(0);
+      const all = lines.join("\n");
+      for (const text of [REASON, SECRET_MEMO, "010-1234-5678"]) expect(all).not.toContain(text);
     });
   });
 });

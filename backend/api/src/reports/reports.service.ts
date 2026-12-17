@@ -16,6 +16,8 @@ import {
   type ReportListQuery,
   type ReportRegenerationResponse,
   type ReportRejectionResponse,
+  type ReportSensitiveView,
+  REPORT_SENSITIVE_SECTIONS,
   ReportMissingItem,
   type Role,
 } from "@ai-care/contracts";
@@ -28,7 +30,8 @@ import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import { requireAdminAgencyId } from "../incidents/incidents.repository.js";
 import { createTimelineService } from "../incidents/timeline.service.js";
-import { adminContentOf } from "./reports.admin.js";
+import { recordSensitiveView } from "../audit-logs/sensitive-view.js";
+import { adminContentOf, sensitiveSectionsOf } from "./reports.admin.js";
 import { applyReportEdits } from "./reports.edit.js";
 import * as repo from "./reports.repository.js";
 
@@ -265,6 +268,31 @@ export function createReportsService(deps: ReportsDeps) {
         };
       }
       return detailOf(actor, row);
+    },
+
+    /**
+     * `POST /reports/{reportId}/sensitive-views` — 관리자만(F-RPT-04, `AD-063`, 부록 B 112번, 이슈 #154). 사유는 라우터가 검사합니다(빈 값 400).
+     * 읽기·감사 로그(`ADMIN_REPORT_VIEWED`, `detail.via = "SENSITIVE_VIEW"`, 사유 포함)가 한 트랜잭션이고, 커밋한 뒤에만 가리지 않은 구성을 돌려줍니다.
+     * 펼치는 구성은 `REPORT_SENSITIVE_SECTIONS` 허용 목록입니다. 열람 범위는 보안 확인 전입니다(부록 B 16번).
+     */
+    async sensitiveView(actor: ReportActor, reportId: string, reason: string, traceId: string): Promise<ReportSensitiveView> {
+      if (actor.role !== "ADMIN") throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      return db.transaction(async (tx) => {
+        const row = await repo.findReport(tx, reportId);
+        if (!row) throw notFound();
+        await assertRecipientAccess(tx, actor, row.recipientId);
+        const agencyId = await requireAdminAgencyId(tx, actor.userId);
+        if (agencyId !== null && agencyId !== (await repo.findRecipientAgencyId(tx, row.recipientId))) throw notFound();
+        await recordSensitiveView(createAuditLog({ store: createAuditStore(tx) }), {
+          action: "ADMIN_REPORT_VIEWED",
+          actorId: actor.userId,
+          targetId: row.id,
+          reason,
+          items: REPORT_SENSITIVE_SECTIONS[row.type],
+          traceId,
+        });
+        return { reportId: row.id, type: row.type, revision: row.revision, sections: sensitiveSectionsOf(row.type, row.content), isMasked: false } as ReportSensitiveView;
+      });
     },
 
     /**

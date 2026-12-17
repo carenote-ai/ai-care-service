@@ -1,4 +1,4 @@
-import { Uuid, VisitLogCreateRequest, VisitLogListQuery, VisitLogUpdateRequest } from "@ai-care/contracts";
+import { SensitiveViewRequest, Uuid, VisitLogCreateRequest, VisitLogListQuery, VisitLogUpdateRequest } from "@ai-care/contracts";
 import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -8,7 +8,7 @@ import { confirmationRoutes } from "./confirmation.routes.js";
 import { createVisitLogsService, type VisitLogsDeps } from "./visit-logs.service.js";
 
 // 안부확인 입력 API (명세 04 F-VLOG-01·02·05, 06장 2-5·3-6, 이슈 #114). 역할은 라우터가, 배정·작성자 확인은 서비스 계층이 합니다.
-// 정의 조회·기록 상세는 담당자(생활지원사·사회복지사), 저장·수정·취소는 생활지원사입니다. 관리자는 목록·기록 1건을 읽기 전용으로 보고 민감 항목은 가립니다(#139).
+// 정의 조회·기록 상세는 담당자(생활지원사·사회복지사), 저장·수정·취소는 생활지원사입니다. 관리자는 목록·기록 1건을 읽기 전용으로 보고 민감 항목은 가립니다(#139). 사유를 받아 펼치는 것은 관리자만입니다(#154).
 
 export type VisitLogRoutesDeps = VisitLogsDeps & { jwtSecret: string };
 
@@ -16,6 +16,7 @@ const params = z.object({ visitLogId: Uuid });
 const STAFF = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 const CARE_WORKER = ["CARE_WORKER"] as const;
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
+const ADMIN = ["ADMIN"] as const;
 
 export function visitLogRoutes(deps: VisitLogRoutesDeps) {
   const service = createVisitLogsService(deps);
@@ -78,6 +79,24 @@ export function visitLogRoutes(deps: VisitLogRoutesDeps) {
       async (request, reply) => {
         reply.header("cache-control", "no-store");
         return ok(request.traceId, await service.detail(requireAuthUser(request), request.params.visitLogId, request.traceId));
+      },
+    );
+
+    app.post(
+      "/visit-logs/:visitLogId/sensitive-views",
+      {
+        schema: {
+          tags: ["visit-logs"],
+          summary:
+            "민감 항목 펼치기(관리자만, #154). 본문 reason 필수(빈 값·공백뿐 400). 메모·체온·혈압을 줌. 감사 로그(사유 포함)와 같은 트랜잭션이고 남기지 못하면 값을 주지 않음. 열람 범위는 보안 확인 전",
+          params,
+          body: SensitiveViewRequest,
+        },
+        preHandler: guard({ roles: ADMIN }),
+      },
+      async (request, reply) => {
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, await service.sensitiveView(requireAuthUser(request), request.params.visitLogId, request.body.reason, request.traceId));
       },
     );
 
