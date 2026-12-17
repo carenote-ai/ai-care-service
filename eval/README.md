@@ -15,6 +15,7 @@
 | `schema/` | 안부확인 기록 입력 항목 정의 초안 |
 | `make_pdfs.py` | `source/`로 PDF를 다시 만드는 스크립트 (Chrome 필요). 원문 폴더와 출력 폴더를 인자로 줄 수 있음 |
 | `run_eval.mjs` | `inputs/` 9건을 API로 올려 `expected/`와 필드별로 비교하는 스크립트 (`pnpm eval:documents`) |
+| `chat/` | 보고서 챗봇 품질·보안 평가 세트와 실행 방법(`pnpm eval:chat`, 이슈 #200). 읽는 법은 `chat/README.md` |
 | `demo/` | 시연용 가상 문서(`D01.pdf`, 원문은 `demo/source/`). 9건 평가 세트가 아니라 시연 흐름용이고 비교 대상이 아님 |
 
 | 번호 | 유형 | 내용 |
