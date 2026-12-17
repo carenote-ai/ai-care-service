@@ -33,13 +33,44 @@
           "type": "null"
         }
       ]
+    },
+    "stream": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "roomName": {
+              "type": "string",
+              "minLength": 1
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "token": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "roomName",
+            "url",
+            "token"
+          ],
+          "additionalProperties": {}
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
     "incidentMode",
     "incidentId",
     "recoveryPending",
-    "recheckRequestId"
+    "recheckRequestId",
+    "stream"
   ],
   "additionalProperties": {}
 }

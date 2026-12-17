@@ -67,6 +67,8 @@ export function deviceStateRoutes(deps: DeviceStateDeps) {
           incidentId: state.incidentId,
           recoveryPending: state.recoveryPending,
           recheckRequestId: state.recheckRequestId,
+          // 송출 지시는 #185 기능 PR이 채웁니다. 그 전에는 늘 null(송출 없음)입니다.
+          stream: null,
         };
         return ok(request.traceId, data, serverTimeMeta());
       },

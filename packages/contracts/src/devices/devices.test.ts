@@ -349,11 +349,20 @@ describe("섀도 모델 받기 응답 DeviceShadowModelResponse (F-DET-02, 06장
 });
 
 describe("상태 조회 응답 DeviceStateResponse (F-DET-07 4번, 06장 2-3, #122)", () => {
-  const state = { incidentMode: true, incidentId: randomUUID(), recoveryPending: false, recheckRequestId: randomUUID() };
+  const stream = { roomName: "incident-1", url: "wss://live.example.test", token: "publish-only" };
+  const state = { incidentMode: true, incidentId: randomUUID(), recoveryPending: false, recheckRequestId: randomUUID(), stream };
 
   it("사건 모드와 재확인 요청 번호를 받고, 사건이 없으면 null을 받는다", () => {
     expect(DeviceStateResponse.safeParse(state).success).toBe(true);
-    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: false, incidentId: null, recheckRequestId: null }).success).toBe(true);
+    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: false, incidentId: null, recheckRequestId: null, stream: null }).success).toBe(true);
+  });
+
+  it("송출 지시는 방 이름·주소·토큰이 모두 있어야 한다 (F-LIVE-03, #185)", () => {
+    for (const key of Object.keys(stream)) {
+      const rest = Object.fromEntries(Object.entries(stream).filter(([name]) => name !== key));
+      expect(DeviceStateResponse.safeParse({ ...state, stream: rest }).success, `stream.${key} 빠짐`).toBe(false);
+      expect(DeviceStateResponse.safeParse({ ...state, stream: { ...stream, [key]: "" } }).success, `stream.${key} 빈 값`).toBe(false);
+    }
   });
 
   it("빠진 칸, 불리언이 아닌 값, UUID가 아닌 번호는 거부한다", () => {
