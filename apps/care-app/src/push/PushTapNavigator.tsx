@@ -33,7 +33,14 @@ export function PushTapNavigator() {
     }
     const path = latest.current.role === "GUARDIAN" ? ROUTES.guardianIncident(tap.incidentId) : ROUTES.incident(tap.incidentId);
     // `recipientId`는 서버에 닿지 못할 때 시작 화면이 저장 목록에서 대상자를 찾는 데 씁니다(`CM-090`, F-OPS-07).
-    navigate(path, { state: { notificationId: tap.notificationId, ...(tap.recipientId ? { recipientId: tap.recipientId } : {}) } });
+    // 알림 종류는 닫은 뒤 확인·도착 확인 알림이면 사건 화면이 답하는 버튼을 여는 데 씁니다(#136).
+    navigate(path, {
+      state: {
+        notificationId: tap.notificationId,
+        ...(tap.recipientId ? { recipientId: tap.recipientId } : {}),
+        ...(tap.notificationType ? { notificationType: tap.notificationType } : {}),
+      },
+    });
   }, [navigate]);
 
   useEffect(

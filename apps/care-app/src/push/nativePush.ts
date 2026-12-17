@@ -2,7 +2,7 @@
 // - 앞에 있을 때 FCM 데이터가 오면 네이티브 서비스(`CareMessagingService`)가 플러그인에 넘기고(`pushNotificationReceived`), 여기서 `FcmNotificationData`로 확인해 긴급 창으로 보냅니다.
 // - 알림을 누르면 네이티브가 알림 ID·사건 ID를 인텐트로 싣고 앱을 열고, 플러그인이 `pushNotificationActionPerformed`로 알려 줍니다.
 // 데이터에 이름·주소·토큰은 없습니다. 형식이 맞지 않는 데이터는 버립니다.
-import { FcmNotificationData, Uuid } from "@ai-care/contracts";
+import { FcmNotificationData, NotificationType, Uuid } from "@ai-care/contracts";
 import type { NotificationTap, PushSource } from "./types.js";
 
 /** `@capacitor/push-notifications`의 `PushNotifications` 가운데 쓰는 것만. 시험에서 가짜로 바꿉니다. */
@@ -28,7 +28,18 @@ function readTap(data: unknown): NotificationTap | null {
   if (!incidentId.success) return null;
   // 형식이 맞지 않는 대상자 번호는 버리고 사건 화면으로는 보냅니다.
   const recipientId = Uuid.safeParse((value as { recipientId?: unknown }).recipientId);
-  return { notificationId: notificationId.data, incidentId: incidentId.data, ...(recipientId.success ? { recipientId: recipientId.data } : {}) };
+  return incidentTap(notificationId.data, incidentId.data, recipientId.success ? recipientId.data : null, value?.type);
+}
+
+/** 사건 알림 누름 값. 대상자 번호와 알림 종류는 형식이 맞을 때만 싣습니다(알림 종류가 틀려도 사건 화면으로는 보냅니다). */
+function incidentTap(notificationId: string, incidentId: string, recipientId: string | null, type: unknown): NotificationTap {
+  const notificationType = NotificationType.safeParse(type);
+  return {
+    notificationId,
+    incidentId,
+    ...(recipientId ? { recipientId } : {}),
+    ...(notificationType.success ? { notificationType: notificationType.data } : {}),
+  };
 }
 
 /** 비동기로 등록되는 듣기를, 등록이 끝나기 전에 풀어도 새지 않게 감쌉니다. */
@@ -51,6 +62,7 @@ function listen(register: () => Promise<{ remove(): Promise<void> }>): () => voi
 /**
  * 내장 화면(APK 안의 앱)을 켤 때 네이티브가 주소 쿼리에 실어 보낸 알림 누름을 읽습니다(`EmbeddedLaunchPolicy`).
  * 화면이 바뀌는 사이 플러그인의 누름 이벤트를 놓쳐도 같은 사건을 열기 위한 것입니다. UUID가 아니면 `null`입니다.
+ * 알림 종류(`tapType`)는 도착 확인처럼 내장 화면에서 답하는 알림을 알아보는 데 씁니다(#136).
  */
 export function readLaunchTap(search: string): NotificationTap | null {
   const params = new URLSearchParams(search);
@@ -58,7 +70,7 @@ export function readLaunchTap(search: string): NotificationTap | null {
   const incidentId = Uuid.safeParse(params.get("tapIncidentId"));
   if (!notificationId.success || !incidentId.success) return null;
   const recipientId = Uuid.safeParse(params.get("tapRecipientId"));
-  return { notificationId: notificationId.data, incidentId: incidentId.data, ...(recipientId.success ? { recipientId: recipientId.data } : {}) };
+  return incidentTap(notificationId.data, incidentId.data, recipientId.success ? recipientId.data : null, params.get("tapType"));
 }
 
 export function createNativePushSource(loadPlugin: () => Promise<NativePushEvents>, initialTap: NotificationTap | null = null): PushSource {

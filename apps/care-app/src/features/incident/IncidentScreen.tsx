@@ -1,9 +1,11 @@
 import { Alert, AppFrame, Button, ConfirmDialog, ForbiddenNotice, ListState } from "@ai-care/ui";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { IncidentRecord } from "../../pages/ST-031_IncidentRecord/index.js";
 import { IncidentResponse } from "../../pages/ST-020_IncidentResponse/index.js";
+import { DispatchCheckPrompt } from "../../pages/ST-020_IncidentResponse/DispatchCheckPrompt.js";
+import { CloseCheckBand } from "../../pages/ST-031_IncidentRecord/CloseCheckBand.js";
 import { ActionConfirm } from "../../pages/ST-021_ActionConfirm/index.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
@@ -14,8 +16,40 @@ import { ClipPlayer } from "./ClipPlayer.js";
 import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
 import { useActionFlow } from "./useActionFlow.js";
 import { REOPEN_CONFIRM_TEXT, useReopenFlow } from "./useReopenFlow.js";
+import { CONFIRM_FALSE_TEXT, OUTCOME_ANCHOR_ID, notificationTypeFrom, useCloseCheckFlow, useDispatchCheckFlow, type CheckNotice } from "./useCheckReply.js";
 import { useNowMs } from "./useNowMs.js";
 import { screenFor, stripContact } from "./view.js";
+
+/** 닫은 뒤 확인·도착 확인의 결과 띠와 저장 실패 띠(재시도) */
+function CheckResult({ notice, failure }: { notice: CheckNotice | null; failure: { text: string; onRetry: () => void } | null }) {
+  return (
+    <>
+      {failure ? (
+        <Alert tone="danger">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{failure.text}</span>
+            <Button variant="danger" size="medium" onClick={failure.onRetry}>
+              재시도
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
+      {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
+    </>
+  );
+}
+
+/** 결과 분류 영역(결과 입력)으로 옮겨 갑니다. 영역이 아직 없으면(상세를 다시 받는 중) 다음 그리기에서 한 번 더 찾습니다. */
+function focusOutcome() {
+  const go = () => {
+    const el = document.getElementById(OUTCOME_ANCHOR_ID);
+    if (!el) return false;
+    el.scrollIntoView?.({ block: "start" });
+    el.focus();
+    return true;
+  };
+  if (!go()) setTimeout(go, 0);
+}
 
 function notificationIdFrom(state: unknown): string | null {
   const value = (state as { notificationId?: unknown } | null)?.notificationId;
@@ -38,6 +72,11 @@ export function IncidentScreen() {
   const extend = useExtendContactView(accountId, incidentId);
   const actionFlow = useActionFlow(accountId, incidentId, me?.name ?? "");
   const reopenFlow = useReopenFlow(accountId, incidentId);
+  const closeCheck = useCloseCheckFlow(accountId, incidentId);
+  const onArrived = useCallback(() => focusOutcome(), []);
+  const dispatchCheck = useDispatchCheckFlow(accountId, incidentId, onArrived);
+  // 닫은 뒤 확인·도착 확인 알림을 눌러 들어왔는지(#136). 사건 상세에는 "이 확인 요청을 받았는지"가 없어 알림 종류로 정합니다.
+  const notificationType = notificationTypeFrom(location.state);
   const detail = query.data;
   const nowMs = useNowMs(true);
   const screen = detail ? screenFor(detail, nowMs) : null;
@@ -119,6 +158,39 @@ export function IncidentScreen() {
     </ConfirmDialog>
   ) : null;
 
+  // 닫은 뒤 확인(F-INC-10): 오탐으로 끝난 사건의 `ST-031` 위쪽 띠. 답할 시간은 서버가 준 `call119Until`입니다.
+  const showCloseCheck = notificationType === "INCIDENT_CLOSE_CHECK" && detail.status === "DISMISSED" && !closeCheck.isClosed;
+  // 도착 확인(F-INC-11): "현장 출동"으로 끝낸 본인에게. 기다리는 질문이 있는지는 서버가 답할 때 정합니다(없으면 409).
+  const showDispatchCheck = notificationType === "DISPATCH_CHECK" && detail.action?.actionType === "ON_SITE" && !dispatchCheck.isClosed;
+  const closeCheckPanel =
+    notificationType === "INCIDENT_CLOSE_CHECK" ? (
+      <>
+        <CheckResult notice={closeCheck.notice} failure={closeCheck.failure} />
+        {showCloseCheck ? (
+          <CloseCheckBand
+            until={detail.myPermissions.call119Until}
+            nowMs={nowMs}
+            busy={closeCheck.busy}
+            onCall119={closeCheck.call119}
+            onConfirmFalse={closeCheck.confirmFalse}
+          />
+        ) : null}
+      </>
+    ) : null;
+  const dispatchCheckPanel =
+    notificationType === "DISPATCH_CHECK" ? (
+      <>
+        <CheckResult notice={dispatchCheck.notice} failure={dispatchCheck.failure} />
+        {showDispatchCheck ? <DispatchCheckPrompt busy={dispatchCheck.busy} onReply={dispatchCheck.reply} /> : null}
+      </>
+    ) : null;
+  // "오탐 맞음"의 확인 창(명세 05장 11 `ST-031` 오탐 맞음). 창을 닫는 것은 답이 아닙니다.
+  const closeCheckDialog = closeCheck.dialog ? (
+    <ConfirmDialog open title="오탐 맞음" confirmLabel="오탐 맞음" onConfirm={closeCheck.dialog.confirm} onCancel={closeCheck.dialog.cancel} busy={closeCheck.dialog.busy}>
+      <p>{CONFIRM_FALSE_TEXT}</p>
+    </ConfirmDialog>
+  ) : null;
+
   // 사건 기록에도 다른 담당자가 오탐으로 끝낸 사건이면 "119 신고"가 있어, 같은 확인 창을 씁니다.
   if (screen === "RECORD") {
     return (
@@ -133,9 +205,12 @@ export function IncidentScreen() {
           saveFailure={saveFailure}
           actionNotice={actionFlow.notice ?? reopenFlow.notice}
           onReopen={reopenFlow.start}
+          checkPanel={closeCheckPanel ?? dispatchCheckPanel}
+          hideCall119={showCloseCheck}
         />
         {confirm}
         {reopenConfirm}
+        {closeCheckDialog}
       </>
     );
   }
@@ -157,8 +232,10 @@ export function IncidentScreen() {
         onSelectAction={actionFlow.select}
         saveFailure={saveFailure}
         actionNotice={actionFlow.notice}
+        checkPanel={closeCheckPanel ?? dispatchCheckPanel}
       />
       {confirm}
+      {closeCheckDialog}
     </>
   );
 }

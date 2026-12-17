@@ -114,6 +114,7 @@ public class MainActivity extends BridgeActivity {
         if (intent == null || intent.getStringExtra(CareMessagingService.EXTRA_MESSAGE_ID) == null) return null;
         return EmbeddedLaunchPolicy.embeddedQuery(
             intent.getStringExtra("channel"),
+            intent.getStringExtra("type"),
             intent.getStringExtra("notificationId"),
             intent.getStringExtra("incidentId"),
             intent.getStringExtra("recipientId")

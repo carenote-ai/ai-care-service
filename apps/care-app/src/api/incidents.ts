@@ -5,6 +5,12 @@ import {
   IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
   IncidentReopeningResponse as IncidentReopeningResponseSchema,
   type IncidentReopeningResponse,
+  CloseCheckReplyResponse as CloseCheckReplyResponseSchema,
+  type CloseCheckReplyRequest,
+  type CloseCheckReplyResponse,
+  DispatchCheckResponse as DispatchCheckResponseSchema,
+  type DispatchCheckRequest,
+  type DispatchCheckResponse,
   type ContactViewExtensionResponse,
   type NotificationContentResponse,
   type IncidentOutcomeRequest,
@@ -134,6 +140,31 @@ export async function recordAction(http: Http, incidentId: string, body: ActionR
 export async function reopenIncident(http: Http, incidentId: string): Promise<IncidentReopeningResponse> {
   const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/reopenings`, { body: {} });
   const parsed = IncidentReopeningResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/close-check-replies` (닫은 뒤 확인의 답, 명세 03 F-INC-10, 서버 #135). 요청·응답은 contracts의 `CloseCheckReplyRequest`·`CloseCheckReplyResponse`입니다.
+ * "119 신고"(`CALL_119`)는 조치 기록으로 저장되므로 같은 `clientRequestId`로 다시 보내면 서버가 처음 결과를 돌려줍니다.
+ * 오류: 409 `INCIDENT_CHECK_NOT_PENDING`(닫은 지 `incident.reopen_window_min`이 지남), 403 `INCIDENT_ACTION_NOT_ALLOWED`(확인 요청을 받지 않음)·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 저장 결과를 믿지 않도록 `NetworkError`로 던집니다.
+ */
+export async function replyCloseCheck(http: Http, incidentId: string, body: CloseCheckReplyRequest): Promise<CloseCheckReplyResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/close-check-replies`, { body });
+  const parsed = CloseCheckReplyResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/dispatch-checks` (출동 뒤 도착 확인의 답, 명세 03 F-INC-11, 서버 #135). 요청·응답은 contracts의 `DispatchCheckRequest`·`DispatchCheckResponse`입니다.
+ * 오류: 409 `INCIDENT_CHECK_NOT_PENDING`(기다리는 질문이 없음: 이미 답함, 답 시간이 지나 119 보류로 넘어감), 403 `INCIDENT_ACTION_NOT_ALLOWED`(조치한 본인이 아님)·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 저장 결과를 믿지 않도록 `NetworkError`로 던집니다.
+ */
+export async function replyDispatchCheck(http: Http, incidentId: string, body: DispatchCheckRequest): Promise<DispatchCheckResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/dispatch-checks`, { body });
+  const parsed = DispatchCheckResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }
