@@ -6,7 +6,7 @@ import { createIncidentUpdatedNotifier, type ModeKeepConditions, type RedisLike 
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DeviceTokenVerifier } from "../devices/device-token.js";
 import { findDevice } from "../devices/device-events.repository.js";
-import { createRealtimeGateway } from "./gateway.js";
+import { createRealtimeGateway, type LiveSubscriptionDeps } from "./gateway.js";
 import type { IncidentRealtimeHooks } from "./hooks.js";
 import { createDbModeConditions, createIncidentModeService } from "./incident-mode.service.js";
 import { createRecheckService } from "./recheck.service.js";
@@ -35,13 +35,15 @@ export interface RealtimeDeps {
    * 좌표로 회복을 적용할 때 쓰는 아웃박스와 119 뒤 회복의 정상 회복 알림(#109). 없으면 API는 회복을 적용하지 않고 워커의 단계 확인·재확인이 봅니다.
    */
   recovery?: { outbox: Pick<Outbox, "transaction">; notifyRecovered119?: NotifyRecovered119 };
+  /** 실시간 열람 구독(#182). 생략하면 `SUBSCRIBE`를 받지 않습니다. */
+  live?: LiveSubscriptionDeps;
 }
 
 export function createRealtime(deps: RealtimeDeps) {
   const { db, redis, config, logger } = deps;
   const scheduler = deps.scheduler ?? realScheduler;
 
-  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(), config, logger });
+  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(db), config, logger });
   const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
   const applyRecovery = deps.recovery
     ? createRecoveryApplier({
@@ -78,6 +80,7 @@ export function createRealtime(deps: RealtimeDeps) {
     canViewRecipient: (user, recipientId) => repo.canViewRecipient(db, user, recipientId),
     currentCommands: (recipientId) => modes.currentCommands(recipientId),
     handleFrame: (device, message) => rechecks.handleFrame(device, message),
+    live: deps.live,
   });
 
   // 재확인 요청(#105). 워커가 2차 무응답 뒤에 쓰는 것과 같은 공통 함수입니다. 판정과 좌표를 받은 시각은 같은 Redis 서버 시각입니다(#105 독립 검토 minor 6번).
