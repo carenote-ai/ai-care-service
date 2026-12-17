@@ -14,11 +14,13 @@ import type { DeviceTokenVerifier } from "./device-token.js";
 // 응답 형식은 contracts `DeviceStateResponse`, 쿼리는 `DeviceStateQuery`입니다.
 // 사건 모드에서는 쿼리의 자세 요약(`posture`)을 받아 재확인의 두 번째 자료로 둡니다(03 F-ESC-11, #177). 좌표는 받지 않습니다.
 // 재확인 중 요청 번호·순번이 맞지 않으면 409 `RECHECK_DATA_REJECTED`이고, 기기는 다음 호출에서 새 요청 번호를 받습니다.
+// 송출 지시 `stream`(06장 2-3·5, #185): 사건 모드를 유지하는 사건에서 이 기기가 송출해야 하면 `STREAM_START`와 같은 내용, 아니면 null.
+//   WebSocket이 끊겨 FCM `CHECK_STATE`만 받은 감지 앱이 여기서 송출을 시작하고, null이면 송출을 멈춥니다.
 
 export interface DeviceStateDeps {
   db: NodePgDatabase<typeof schema>;
   verifyDeviceToken: DeviceTokenVerifier;
-  modes: Pick<IncidentModeService, "deviceState">;
+  modes: Pick<IncidentModeService, "deviceState"> & Partial<Pick<IncidentModeService, "streamInstruction">>;
   /** 사건 모드의 자세 요약 받기(F-ESC-11, #177) */
   rechecks: Pick<RecheckService, "handleSummary">;
 }
@@ -67,8 +69,7 @@ export function deviceStateRoutes(deps: DeviceStateDeps) {
           incidentId: state.incidentId,
           recoveryPending: state.recoveryPending,
           recheckRequestId: state.recheckRequestId,
-          // 송출 지시는 #185 기능 PR이 채웁니다. 그 전에는 늘 null(송출 없음)입니다.
-          stream: null,
+          stream: state.isIncidentMode && state.incidentId && deps.modes.streamInstruction ? await deps.modes.streamInstruction(state.incidentId, device.id) : null,
         };
         return ok(request.traceId, data, serverTimeMeta());
       },

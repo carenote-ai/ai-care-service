@@ -19,6 +19,7 @@ import {
   readLatestFrame,
   readPostureSummaries,
   SKELETON_TTL_SEC,
+  type LiveKitConfig,
   type ModeKeepCondition,
   type ModeKeepConditions,
   type RedisLike,
@@ -47,7 +48,10 @@ const sendRealtimeOpsAlert = async (input: OpsAlertInput) => {
   realtimeOpsAlerts.push(input);
   return { status: "SENT" as const, attempts: 1 };
 };
-const { agencies, auditLogs, devices, guardians, incidentEvents, incidents, recipientAssignments, recipients, users } = schema;
+const { agencies, auditLogs, devices, guardians, incidentEvents, incidents, liveRooms, recipientAssignments, recipients, users } = schema;
+/** 영상 송출 지시(#185)를 보려고 켠 LiveKit 설정. 시험용 가짜 키입니다. 영상에 동의한 대상자에게만 지시가 나갑니다. */
+const LIVEKIT: LiveKitConfig = { url: "ws://livekit.test:7880", publicUrl: "wss://media.example.test", apiKey: "test-key", apiSecret: "test-secret-0123456789abcdef" };
+const decodeJwt = (token: string) => JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 
 interface Message {
@@ -151,6 +155,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       verifyUserToken: createUserTokenVerifier(SECRET),
       verifyDeviceToken: createDeviceTokenVerifier(SECRET),
       sendOpsAlert: sendRealtimeOpsAlert,
+      liveKit: LIVEKIT,
       conditions: {
         evaluate: (incident, now) => {
           if (useDefaultConditions) {
@@ -1032,6 +1037,112 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
 
     it("끝난 사건·없는 사건에 중지를 불러도 아무 일이 없다", async () => {
       expect(await serverA().rt.modes.stopIncidentModeIfDone({ incidentId: randomUUID(), traceId: "t" })).toEqual({ stopped: false, decision: null });
+    });
+  });
+
+  // ── 영상 송출 지시 STREAM_START (#185) ───────────────────────────────
+
+  describe("영상 송출 지시 (#185)", () => {
+    const getStream = async (device: TestDevice) => {
+      const res = await serverA().app.inject({ method: "GET", url: `/api/v1/devices/${device.id}/state`, headers: { authorization: `Bearer ${device.token}` } });
+      expect(res.statusCode).toBe(200);
+      return res.json().data.stream as { roomName: string; url: string; token: string } | null;
+    };
+    const consent = (w: World) => db.update(recipients).set({ liveVideoConsentedAt: new Date() }).where(eq(recipients.id, w.recipientId));
+
+    /** 송출 토큰: 그 방에 송출만, 시청·데이터 송신 불가, 참가자 이름은 기기마다 */
+    function expectPublishOnly(instruction: { roomName: string; url: string; token: string } | null | undefined, incidentId: string, deviceId: string) {
+      expect(instruction).toMatchObject({ roomName: `incident-${incidentId}`, url: LIVEKIT.publicUrl });
+      const claims = decodeJwt(instruction!.token);
+      expect(claims.sub).toBe(`publisher:${deviceId}`);
+      expect(claims.video).toEqual({ room: `incident-${incidentId}`, roomJoin: true, canPublish: true, canSubscribe: false, canPublishData: false });
+      expect(claims.exp - claims.nbf).toBeGreaterThan(0);
+      expect(claims.exp - claims.nbf).toBeLessThanOrEqual(config.incident.live_link_ttl_min * 60);
+    }
+
+    it("동의한 대상자의 사건이 생기면 감지한 기기를 포함해 붙어 있는 모든 감지 기기에 기기별 송출 토큰으로 STREAM_START가 가고, 끊긴 기기는 상태 조회로 받는다", async () => {
+      useDefaultConditions = true;
+      const w = await world();
+      await consent(w);
+      const source = await connectDevice(serverA(), w.bedroom);
+      const living = await connectDevice(serverB(), w.living);
+
+      const incidentId = await startIncident(w);
+
+      const fromSource = (await source.waitFor("STREAM_START"))[0]!;
+      const fromLiving = (await living.waitFor("STREAM_START"))[0]!;
+      expectPublishOnly(fromSource.payload as never, incidentId, w.bedroom.id);
+      expectPublishOnly(fromLiving.payload as never, incidentId, w.living.id);
+      // 사건 모드 시작 다음에 송출 지시가 옵니다.
+      expect(living.types().indexOf("INCIDENT_MODE_START")).toBeLessThan(living.types().indexOf("STREAM_START"));
+      await quiet();
+      expect(source.of("STREAM_START")).toHaveLength(1);
+      expect(living.of("STREAM_START")).toHaveLength(1);
+      // FCM에는 지시 내용이 없습니다(CHECK_STATE만). 끊겨 있던 부엌 카메라는 상태 조회로 자기 송출 토큰을 받습니다.
+      expect(push.sent).toEqual([{ token: w.kitchen.fcmToken, data: { command: "CHECK_STATE" } }]);
+      expectPublishOnly(await getStream(w.kitchen), incidentId, w.kitchen.id);
+    });
+
+    it("영상에 동의하지 않은 대상자의 사건에는 STREAM_START를 보내지 않고 상태 조회의 stream도 null이다", async () => {
+      useDefaultConditions = true;
+      const w = await world();
+      const living = await connectDevice(serverA(), w.living);
+      await startIncident(w);
+      await living.waitFor("INCIDENT_MODE_START");
+      await quiet();
+      expect(living.of("STREAM_START")).toHaveLength(0);
+      expect(await getStream(w.living)).toBeNull();
+    });
+
+    it("다시 연결해 AUTH를 마친 기기에 사건 모드와 함께 송출 지시를 다시 보낸다", async () => {
+      useDefaultConditions = true;
+      const w = await world();
+      await consent(w);
+      const incidentId = await startIncident(w);
+      const kitchen = await connectDevice(serverB(), w.kitchen);
+      const again = (await kitchen.waitFor("STREAM_START"))[0]!;
+      expectPublishOnly(again.payload as never, incidentId, w.kitchen.id);
+      expect(kitchen.types()).toEqual(["AUTH_RESULT", "INCIDENT_MODE_START", "STREAM_START"]);
+    });
+
+    it("사건이 끝나면(사건 모드가 이어져도) 송출 지시를 내지 않는다", async () => {
+      const w = await world();
+      await consent(w);
+      conditions.CHAIN = true;
+      const incidentId = await startIncident(w);
+      expectPublishOnly(await getStream(w.living), incidentId, w.living.id);
+      // 닫은 뒤 확인으로 사건 모드는 이어지지만 사건은 끝남(F-INC-07)
+      await db.update(incidents).set({ status: "DISMISSED", closedAt: new Date() }).where(eq(incidents.id, incidentId));
+      conditions.CHAIN = false;
+      conditions.CLOSE_CHECK = true;
+      const res = await serverA().app.inject({ method: "GET", url: `/api/v1/devices/${w.living.id}/state`, headers: { authorization: `Bearer ${w.living.token}` } });
+      expect(res.json().data).toMatchObject({ incidentMode: true, incidentId, stream: null });
+    });
+
+    it("열람 시간이 끝났으면(방이 닫힘, 또는 방 없이 1차 알림 뒤 live_link_ttl_min분이 지남) 송출 지시를 내지 않고, 연장한 방이면 남은 시간까지 토큰을 준다", async () => {
+      useDefaultConditions = true;
+      const ttlMin = config.incident.live_link_ttl_min;
+      // 방 없이 1차 알림 뒤 열람 시간이 지난 사건
+      const late = await world();
+      await consent(late);
+      const lateId = await startIncident(late);
+      await db.update(incidents).set({ step1NotifiedAt: new Date(Date.now() - (ttlMin * 60 + 5) * 1000) }).where(eq(incidents.id, lateId));
+      expect(await getStream(late.living)).toBeNull();
+
+      // 방 행이 있고 연장되어 만료가 뒤로 감 → 토큰 유효시간이 남은 시간을 따름. 방이 닫히면 null
+      const w = await world();
+      await consent(w);
+      const incidentId = await startIncident(w);
+      const extendedSec = ttlMin * 60 + 120;
+      const [room] = await db
+        .insert(liveRooms)
+        .values({ incidentId, roomName: `incident-${incidentId}`, openedAt: new Date(), expiresAt: new Date(Date.now() + extendedSec * 1000), isVideoEnabled: true, extendCount: 1 })
+        .returning();
+      const claims = decodeJwt((await getStream(w.living))!.token);
+      expect(claims.exp - claims.nbf).toBeGreaterThan(ttlMin * 60);
+      expect(claims.exp - claims.nbf).toBeLessThanOrEqual(extendedSec);
+      await db.update(liveRooms).set({ closedAt: new Date(), closeReason: "TIME_OVER" }).where(eq(liveRooms.id, room!.id));
+      expect(await getStream(w.living)).toBeNull();
     });
   });
 

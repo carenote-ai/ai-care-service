@@ -1,8 +1,11 @@
+import type { LiveVideoToken } from "@ai-care/contracts";
 import { Alert, LiveSkeleton } from "@ai-care/ui";
 import type { ReactNode } from "react";
 import { LIVE_VIDEO_FALLBACK_SEC } from "../../config/env.js";
 import { VIDEO_FALLBACK_TEXT, cameraLabel, lastReceivedText, liveMode, type VideoLink } from "./skeletonView.js";
 import { useLiveSkeleton } from "./useLiveSkeleton.js";
+import { useLiveVideo } from "./useLiveVideo.js";
+import type { ConnectVideoRoom } from "./videoRoom.js";
 
 export interface LiveSkeletonViewProps {
   incidentId: string;
@@ -13,7 +16,11 @@ export interface LiveSkeletonViewProps {
   nowMs: number;
   /** 카메라 이름(기기 번호 → 이름). 모르면 "카메라 n" */
   cameraNames?: ReadonlyMap<string, string>;
-  /** 영상 영역(#185, LiveKit). 없으면 스켈레톤만 보입니다. */
+  /** 영상 접속 정보(열람 토큰의 `video`, #185). null이거나 없으면 영상 영역이 없고 스켈레톤만 보입니다. */
+  videoAccess?: LiveVideoToken | null;
+  /** 시험용: 영상 방 연결. 생략하면 LiveKit 웹 SDK */
+  connectVideo?: ConnectVideoRoom;
+  /** 시험용: 영상 영역을 직접 넘깁니다. 있으면 `videoAccess`보다 먼저입니다. */
   video?: { link: VideoLink; node: ReactNode };
 }
 
@@ -22,8 +29,10 @@ export interface LiveSkeletonViewProps {
  * 영상이 있으면 영상을 보이다가, 연결에 실패하거나 `live.video_fallback_sec`초 이상 끊기면 스켈레톤으로 바꾸고 안내 문구를 보입니다. 영상이 돌아오면 다시 영상입니다.
  * 스켈레톤 구독은 영상과 상관없이 유지해 바로 바꿀 수 있습니다. 미디어 서버 상태는 체인과 조치에 영향을 주지 않습니다(이 화면에서만 씁니다).
  */
-export function LiveSkeletonView({ incidentId, wsTicket, renewTicket, nowMs, cameraNames, video }: LiveSkeletonViewProps) {
+export function LiveSkeletonView({ incidentId, wsTicket, renewTicket, nowMs, cameraNames, videoAccess, connectVideo, video: videoProp }: LiveSkeletonViewProps) {
   const { cameras } = useLiveSkeleton(incidentId, wsTicket, renewTicket);
+  const videoFromAccess = useLiveVideo(videoAccess ?? null, cameraNames, connectVideo);
+  const video = videoProp ?? videoFromAccess;
   const mode = liveMode(video?.link ?? { status: "NONE" }, nowMs, LIVE_VIDEO_FALLBACK_SEC);
   const skeleton = (
     <LiveSkeleton

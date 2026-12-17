@@ -130,7 +130,7 @@ export function GuardianIncident() {
                 </Button>
               ) : null}
               {live.state?.kind === "OPEN" ? (
-                <LiveSkeletonView incidentId={incidentId} wsTicket={live.wsTicket} renewTicket={live.renewTicket} nowMs={nowMs} />
+                <LiveSkeletonView incidentId={incidentId} wsTicket={live.wsTicket} renewTicket={live.renewTicket} nowMs={nowMs} videoAccess={live.token?.video ?? null} />
               ) : null}
             </LiveTimePanel>
           )}

@@ -276,6 +276,7 @@ export function IncidentScreen() {
                   incidentId={incidentId}
                   wsTicket={live.skeleton.wsTicket}
                   renewTicket={live.skeleton.renewTicket}
+                  videoAccess={live.skeleton.video}
                   nowMs={nowMs}
                   cameraNames={new Map(detail?.cameras.map((c) => [c.deviceId, c.label]))}
                 />

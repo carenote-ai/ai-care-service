@@ -57,8 +57,8 @@ export interface GatewayDeps {
   /** 기기 토큰이 가리키는 기기. 없거나 토큰 식별자가 다르면 null */
   findDevice(deviceId: string, tokenId: string): Promise<(FrameDevice & { isActive: boolean }) | null>;
   canViewRecipient(user: { userId: string; role: Role }, recipientId: string): Promise<boolean>;
-  /** 기기가 `AUTH`를 마쳤을 때 보내 줄 현재 상태(사건 모드, 재확인 요청) */
-  currentCommands(recipientId: string): Promise<DeviceCommand[]>;
+  /** 기기가 `AUTH`를 마쳤을 때 보내 줄 현재 상태(사건 모드, 재확인 요청, 영상 송출 #185) */
+  currentCommands(recipientId: string, deviceId: string): Promise<DeviceCommand[]>;
   handleFrame(device: FrameDevice, message: Extract<WsMessage, { type: "SKELETON_FRAME" }>): Promise<FrameOutcome>;
   /** 실시간 열람 구독(#182). 없으면 `SUBSCRIBE`를 받지 않습니다. */
   live?: LiveSubscriptionDeps;
@@ -259,7 +259,7 @@ export function createRealtimeGateway(deps: GatewayDeps) {
     }
     send(conn, "AUTH_RESULT", { isOk: true, reason: null });
     // 다시 연결해 `AUTH`를 마치면 서버가 현재 상태를 다시 보냅니다(명세 06장 5).
-    for (const command of await deps.currentCommands(device.recipientId)) {
+    for (const command of await deps.currentCommands(device.recipientId, device.id)) {
       send(conn, command.type, command.payload);
     }
   }
