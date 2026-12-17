@@ -1,6 +1,7 @@
 <!doctype html>
-<!-- APK에 내장한 연결 실패 화면 CM-090의 최소 형태입니다(이슈 #124, 명세 F-OPS-07).
-     서버가 꺼져도 떠야 해서 외부 파일과 스크립트를 쓰지 않습니다. 원격 주소와 주 색(packages/ui/tokens/theme.json)은 빌드 때 scripts/android.mjs가 채웁니다. -->
+<!-- APK에 내장한 연결 실패 화면 CM-090입니다(이슈 #124, 명세 F-OPS-07·F-VLOG-06).
+     서버가 꺼져도 떠야 해서 외부 파일을 쓰지 않습니다(스크립트도 이 파일 안에만 둠). 원격 주소, 주 색(packages/ui/tokens/theme.json),
+     임시 저장 기한(config/detection.yaml의 retention.draft_hour)은 빌드 때 scripts/android.mjs가 채웁니다. -->
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
@@ -11,12 +12,36 @@
       body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; box-sizing: border-box; background: Canvas; color: CanvasText; font-family: sans-serif; text-align: center; word-break: keep-all; }
       h1 { margin: 0; font-size: xx-large; }
       p { margin: 0; font-size: large; line-height: 1.6; }
+      p[hidden] { display: none; }
       a { display: block; width: 100%; max-width: 320px; min-height: 56px; line-height: 56px; border-radius: 0.75rem; background: __CARE_APP_PRIMARY__; color: white; font-size: large; font-weight: bold; text-decoration: none; }
     </style>
   </head>
   <body>
     <h1>돌봄노트</h1>
     <p role="alert">서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.</p>
+    <p id="draft-notice" role="status" hidden>임시 저장된 내용이 있습니다. 연결되면 안부확인 입력에서 이어 쓸 수 있습니다.</p>
     <a href="__CARE_APP_REMOTE_URL__">다시 시도</a>
+    <script>
+      // 안부확인 입력 임시 저장(#186, F-VLOG-06)이 기한 안에 있으면 안내만 보입니다. 내용은 보이지 않습니다.
+      // 값은 기기 암호화 저장소 플러그인(CareSecureStorage)에서 읽습니다. 플러그인에 닿지 못하면 안내 없이 둡니다.
+      (function () {
+        var retentionMs = __CARE_APP_DRAFT_HOUR__ * 60 * 60 * 1000;
+        try {
+          var cap = window.Capacitor;
+          if (!cap) return;
+          var plugin = (cap.Plugins && cap.Plugins.CareSecureStorage) || (cap.registerPlugin && cap.registerPlugin("CareSecureStorage"));
+          if (!plugin || typeof plugin.get !== "function") return;
+          Promise.resolve(plugin.get({ key: "visitLogDraft" })).then(function (result) {
+            var raw = result && result.value;
+            if (typeof raw !== "string") return;
+            var createdAt = JSON.parse(raw).createdAt;
+            var age = Date.now() - createdAt;
+            if (typeof createdAt === "number" && age >= 0 && age < retentionMs) document.getElementById("draft-notice").hidden = false;
+          }).catch(function () {});
+        } catch (error) {
+          // 안내를 보이지 못해도 연결 실패 화면은 그대로 둡니다.
+        }
+      })();
+    </script>
   </body>
 </html>

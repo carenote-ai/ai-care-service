@@ -105,6 +105,30 @@ describe("CW-020 입력 임시 저장(F-VLOG-06)", () => {
     expect(screen.queryByRole("textbox", { name: "메모" })).toBeNull();
   });
 
+  it("안내를 고르지 않고 새로 입력하면 앞 임시 저장 대신 새 내용을 저장하고, 다시 열면 새 내용으로 이어 쓴다", async () => {
+    const { store } = newStore();
+    const harness = createHarness({ visitLogDraft: store });
+    await login(harness);
+    await openNewForm();
+    fillSome();
+    await memoSaved(store);
+
+    const second = await reopenApp(harness, store);
+    await screen.findByText("작성 중이던 내용이 있습니다");
+    pick(/^제공 형태/, "전화");
+    await waitFor(() => expect(screen.queryByText("작성 중이던 내용이 있습니다")).toBeNull());
+    await waitFor(async () => {
+      const stored = await store.load((await second.services.api.getMe()).id);
+      expect(stored?.fields.serviceType).toBe("PHONE");
+      expect(stored?.fields.memo ?? null).toBeNull();
+    });
+
+    await reopenApp(second, store);
+    await screen.findByText("작성 중이던 내용이 있습니다");
+    fireEvent.click(screen.getByRole("button", { name: "이어 쓰기" }));
+    await waitFor(() => expect(radio(/^제공 형태/, "전화").getAttribute("aria-checked")).toBe("true"));
+  });
+
   it("폼을 열기만 하면 임시 저장하지 않는다", async () => {
     const { store } = newStore();
     const harness = createHarness({ visitLogDraft: store });

@@ -13,7 +13,10 @@ export interface DraftAutosave {
   accept(): DraftOffer | null;
   /** "지우고 새로 쓰기": 임시 저장을 지우고 그 뒤로 새로 저장합니다. */
   discard(): void;
-  /** 지금 칸 값을 저장합니다. 이어 쓰기를 고르기 전이거나 저장을 마친 뒤에는 쓰지 않습니다. */
+  /**
+   * 지금 칸 값을 저장합니다. 이어 쓰기를 묻는 중이면 앞 임시 저장을 지우고 새로 저장합니다(지우고 새로 쓰기와 같음).
+   * 임시 저장을 찾는 중(암호화 저장소를 한 번 읽는 동안)이거나 저장을 마친 뒤에는 쓰지 않습니다.
+   */
   record(fields: Record<string, unknown>, recipientId: string | null): void;
   /** 서버 저장에 성공했을 때: 임시 저장을 지우고 더 쓰지 않습니다. */
   finish(): void;
@@ -76,7 +79,17 @@ export function useDraftAutosave({ store, userId, visitLogId, enabled }: Options
       enqueue(() => store.clear());
     },
     record(fields, recipientId) {
-      if (!active || phaseRef.current !== "ready") return;
+      if (!active) return;
+      if (phaseRef.current === "offer") {
+        // 안내를 고르지 않고 칸을 바꾸면 "지우고 새로 쓰기"로 봅니다. 앞 임시 저장을 지우고 새로 쓴 내용을 저장합니다(검토 지적, PR #891).
+        // 지운 뒤 저장하므로 지우는 기한도 지금부터 새로 잽니다.
+        phaseRef.current = "ready";
+        setPhase("ready");
+        setOffer(null);
+        enqueue(() => store.clear());
+      } else if (phaseRef.current !== "ready") {
+        return;
+      }
       enqueue(() => store.save({ userId, visitLogId, recipientId, fields }));
     },
     finish() {
