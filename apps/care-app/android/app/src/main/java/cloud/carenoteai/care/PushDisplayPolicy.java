@@ -31,13 +31,18 @@ final class PushDisplayPolicy {
         final String type;
         /** 문서·안부확인 알림을 눌렀을 때 열 기록. 없으면 null입니다(`DOCUMENT_EXTRACTED`는 추출에 실패하면 없음). */
         final String visitLogId;
+        /**
+         * 긴급 알림이 가리키는 대상자 번호(UUID, 이름 아님). API 서버가 꺼졌을 때 폰에 저장한 목록에서 누구인지 찾는 데 씁니다(F-OPS-07). 없으면 null입니다.
+         */
+        final String recipientId;
 
-        Decision(String channel, String notificationId, String incidentId, String type, String visitLogId) {
+        Decision(String channel, String notificationId, String incidentId, String type, String visitLogId, String recipientId) {
             this.channel = channel;
             this.notificationId = notificationId;
             this.incidentId = incidentId;
             this.type = type;
             this.visitLogId = visitLogId;
+            this.recipientId = recipientId;
         }
 
         boolean isEmergency() {
@@ -65,7 +70,7 @@ final class PushDisplayPolicy {
         if (notificationId == null) return null;
         if (emergency && incidentId == null) return null;
         String type = clean(data.get("type"));
-        return new Decision(channel, notificationId, incidentId, type == null ? "" : type, clean(data.get("visitLogId")));
+        return new Decision(channel, notificationId, incidentId, type == null ? "" : type, clean(data.get("visitLogId")), clean(data.get("recipientId")));
     }
 
     /**

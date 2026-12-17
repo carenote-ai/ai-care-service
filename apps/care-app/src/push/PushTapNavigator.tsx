@@ -22,7 +22,9 @@ export function PushTapNavigator() {
   const flush = useCallback(() => {
     const tap = pending.current;
     // 시작 화면(`/`)은 세션 확인 뒤 홈이나 로그인으로 스스로 옮겨 갑니다. 그 전에 가면 덮어쓰이므로 옮겨 간 뒤에 갑니다(#124).
-    if (!tap || latest.current.status === "checking" || latest.current.pathname === ROUTES.start) return;
+    // 서버에 닿지 못하면(`unreachable`) 시작 화면이 그대로 남으므로 기다리지 않고 갑니다. 갈 곳의 문이 시작 화면에서 `CM-090`을 보여 줍니다.
+    const { status: current, pathname: here } = latest.current;
+    if (!tap || current === "checking" || (here === ROUTES.start && current !== "unreachable")) return;
     pending.current = null;
     if ("type" in tap) {
       // `ST-050`이 확인 전 PDF 기록을 `CW-031`로 넘깁니다. 추출에 실패했으면 `CW-030`입니다.
@@ -30,7 +32,8 @@ export function PushTapNavigator() {
       return;
     }
     const path = latest.current.role === "GUARDIAN" ? ROUTES.guardianIncident(tap.incidentId) : ROUTES.incident(tap.incidentId);
-    navigate(path, { state: { notificationId: tap.notificationId } });
+    // `recipientId`는 서버에 닿지 못할 때 시작 화면이 저장 목록에서 대상자를 찾는 데 씁니다(`CM-090`, F-OPS-07).
+    navigate(path, { state: { notificationId: tap.notificationId, ...(tap.recipientId ? { recipientId: tap.recipientId } : {}) } });
   }, [navigate]);
 
   useEffect(

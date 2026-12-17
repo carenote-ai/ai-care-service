@@ -25,7 +25,10 @@ function readTap(data: unknown): NotificationTap | null {
     return { notificationId: notificationId.data, type: "DOCUMENT_EXTRACTED", visitLogId: visitLogId.success ? visitLogId.data : null };
   }
   const incidentId = Uuid.safeParse(value?.incidentId);
-  return incidentId.success ? { notificationId: notificationId.data, incidentId: incidentId.data } : null;
+  if (!incidentId.success) return null;
+  // 형식이 맞지 않는 대상자 번호는 버리고 사건 화면으로는 보냅니다.
+  const recipientId = Uuid.safeParse((value as { recipientId?: unknown }).recipientId);
+  return { notificationId: notificationId.data, incidentId: incidentId.data, ...(recipientId.success ? { recipientId: recipientId.data } : {}) };
 }
 
 /** 비동기로 등록되는 듣기를, 등록이 끝나기 전에 풀어도 새지 않게 감쌉니다. */
