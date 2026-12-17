@@ -37,15 +37,23 @@ interface DeliveredFilter {
   limit: number;
 }
 
-/** 이 보호자에게 전달된 보고서. 연결이 끊긴 대상자의 것은 빠집니다. */
-function selectDelivered(db: DbExecutor, filter: DeliveredFilter) {
-  const conditions: SQL[] = [
-    eq(reportDeliveries.guardianUserId, filter.userId),
+/**
+ * "이 보호자에게 전달된 전달본"의 조건. `report_deliveries`와 `reports`를 함께 둔 질의에 씁니다.
+ * 챗봇 검색(#166)도 이 함수를 써서 화면보다 넓게 보지 않습니다.
+ */
+export function deliveredToGuardian(guardianUserId: string): SQL[] {
+  return [
+    eq(reportDeliveries.guardianUserId, guardianUserId),
     eq(reportDeliveries.audience, "GUARDIAN"),
     eq(reportDeliveries.status, "DELIVERED"),
     inArray(reports.status, ["APPROVED", "DELIVERED", "DELIVERY_FAILED"]),
-    sql`EXISTS (SELECT 1 FROM ${guardians} WHERE ${guardians.recipientId} = ${reports.recipientId} AND ${guardians.userId} = ${filter.userId} AND ${isNull(guardians.unlinkedAt)})`,
+    sql`EXISTS (SELECT 1 FROM ${guardians} WHERE ${guardians.recipientId} = ${reports.recipientId} AND ${guardians.userId} = ${guardianUserId} AND ${isNull(guardians.unlinkedAt)})`,
   ];
+}
+
+/** 이 보호자에게 전달된 보고서. 연결이 끊긴 대상자의 것은 빠집니다. */
+function selectDelivered(db: DbExecutor, filter: DeliveredFilter) {
+  const conditions: SQL[] = deliveredToGuardian(filter.userId);
   if (filter.reportId) conditions.push(eq(reports.id, filter.reportId));
   if (filter.recipientId) conditions.push(eq(reports.recipientId, filter.recipientId));
   if (filter.type) conditions.push(eq(reports.type, filter.type));

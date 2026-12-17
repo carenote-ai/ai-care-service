@@ -40,7 +40,7 @@ type ReportRow = typeof reports.$inferSelect;
  * 본문에 나올 수 있는 등록된 사람. 앞선 사람이 같은 이름의 표기를 갖습니다: 대상자, 이 대상자의 배정 담당자, 기관 직원·안부확인 작성자, 보호자.
  * 암호화된 비상연락망의 이름은 워커에 복호화 권한이 없어 찾지 못합니다.
  */
-async function registeredPeople(db: OutboxDatabase, recipient: { id: string; name: string; agencyId: string }) {
+export async function registeredPeople(db: OutboxDatabase, recipient: { id: string; name: string; agencyId: string }) {
   const person = { id: users.id, name: users.name };
   const assigned = await db.select(person).from(recipientAssignments).innerJoin(users, eq(users.id, recipientAssignments.userId)).where(eq(recipientAssignments.recipientId, recipient.id)).orderBy(users.id);
   const writers = await db.selectDistinct(person).from(visitLogs).innerJoin(users, eq(users.id, visitLogs.careWorkerId)).where(eq(visitLogs.recipientId, recipient.id)).orderBy(users.id);
