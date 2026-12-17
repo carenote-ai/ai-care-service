@@ -1554,8 +1554,8 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
 
   describe("장시간 누움 이벤트 (#174)", () => {
     /** 누움 이벤트. 직전 10초 클립은 낙상 클립과 같은 형식입니다. */
-    function lyingEvent(options: { eventId?: string; lyingMinAgo?: number; extra?: object } = {}) {
-      const base = fallEvent({ eventId: options.eventId });
+    function lyingEvent(options: { eventId?: string; lyingMinAgo?: number; skewSec?: number; extra?: object } = {}) {
+      const base = fallEvent({ eventId: options.eventId, skewSec: options.skewSec });
       const sentAt = new Date(base.sentAt).getTime();
       return {
         eventId: base.eventId,
@@ -1590,6 +1590,14 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect(notified.some((n) => n.userId === w.guardian)).toBe(false);
       expect((await outboxOf(created!.id)).map((o) => o.messageType)).not.toContain("GUARDIAN_NOTIFY");
       expect(await db.select().from(incidentClips).where(eq(incidentClips.incidentId, created!.id))).toHaveLength(1);
+    });
+
+    it("알림의 '{n}분째'는 기기 안의 두 시각 차이로 세어, 기기 시계가 한 시간 어긋나도 같다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, lyingEvent({ lyingMinAgo: 6, skewSec: 3600 }));
+      expect(res.statusCode).toBe(201);
+      const [n] = await notificationsOf(res.json().data.incidentId);
+      expect(n!.body).toContain("6분째 누워 계십니다");
     });
 
     it("같은 이벤트 ID를 다시 보내면 처음 응답을 주고 사건과 알림을 더 만들지 않는다", async () => {

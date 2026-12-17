@@ -341,7 +341,8 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
 
       const { first } = await repo.findAlertAssignees(tx, device.recipientId);
       if (first) {
-        const lyingMinutes = Math.max(1, Math.round((now.getTime() - new Date(event.payload.lyingSince).getTime()) / 60_000));
+        // 기기 안의 두 시각 차이로 셉니다(낙상 늦음과 같음). 서버 시각과 기기 시각을 섞지 않습니다.
+        const lyingMinutes = Math.max(1, Math.round((new Date(event.sentAt).getTime() - new Date(event.payload.lyingSince).getTime()) / 60_000));
         await requestIncidentNotification(ctx, {
           incidentId: incident.id,
           userId: first,
