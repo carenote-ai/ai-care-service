@@ -277,16 +277,28 @@ export function createRealtimeGateway(deps: GatewayDeps) {
       return;
     }
     const claim = await deps.live.consumeTicket(ticket);
-    const isAllowed = claim !== null && claim.userId === session.userId && claim.incidentId === incidentId && (await deps.live.isLiveOpen(incidentId));
-    if (conn.isClosed) {
-      return;
-    }
-    if (!isAllowed) {
+    const reject = () => {
       logger.info("실시간 열람 구독을 받지 않음", { traceId, incidentId, hasClaim: claim !== null });
       send(conn, "LIVE_CLOSED", { incidentId, reason: SUBSCRIBE_REJECTED_REASON }, traceId);
+    };
+    if (conn.isClosed || session.liveSubscriptions.has(incidentId)) {
       return;
     }
+    if (claim === null || claim.userId !== session.userId || claim.incidentId !== incidentId) {
+      reject();
+      return;
+    }
+    // 열려 있는지 보는 동안 버스의 `LIVE_CLOSED`를 놓치지 않도록 구독을 먼저 걸어 둡니다.
+    // 그 사이 닫히면 `deliver`가 알리고 구독을 지우므로, 확인이 끝났을 때 구독이 없으면 그대로 끝냅니다.
     session.liveSubscriptions.set(incidentId, scheduler.now());
+    const isOpen = await deps.live.isLiveOpen(incidentId);
+    if (conn.isClosed || !session.liveSubscriptions.has(incidentId)) {
+      return;
+    }
+    if (!isOpen) {
+      session.liveSubscriptions.delete(incidentId); // 본 적이 없으므로 본 시간을 남기지 않습니다.
+      reject();
+    }
   }
 
   /** 구독을 끝내고 본 시간을 넘깁니다. 구독 중이 아니면 아무것도 하지 않습니다. */

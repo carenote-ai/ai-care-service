@@ -53,7 +53,7 @@ describe("실시간 열람 구독 (#182)", () => {
   const otherUserId = randomUUID();
   const incidentId = randomUUID();
 
-  function makeGateway() {
+  function makeGateway(live: { isLiveOpen?: (incidentId: string) => Promise<boolean> } = {}) {
     return createRealtimeGateway({
       config,
       scheduler,
@@ -70,7 +70,7 @@ describe("실시간 열람 구독 (#182)", () => {
       handleFrame: async () => ({ kind: "ACCEPTED", isRecheck: false }),
       live: {
         consumeTicket: (ticket) => tickets.consume(ticket),
-        isLiveOpen: async (id) => openIncidents.has(id),
+        isLiveOpen: live.isLiveOpen ?? (async (id) => openIncidents.has(id)),
         onViewEnded: async (input) => void ended.push(input),
       },
     });
@@ -142,6 +142,25 @@ describe("실시간 열람 구독 (#182)", () => {
     await conn.receive(msg("SUBSCRIBE", { incidentId, wsTicket: ticket }, scheduler));
     expect(socket.ofType("LIVE_CLOSED")).toHaveLength(1);
     expect(ended).toHaveLength(0);
+  });
+
+  it("열려 있는지 확인하는 동안 LIVE_CLOSED가 오면 구독이 남지 않는다", async () => {
+    let release: (isOpen: boolean) => void = () => undefined;
+    const gateway = makeGateway({ isLiveOpen: () => new Promise<boolean>((resolve) => (release = resolve)) });
+    await gateway.start();
+    const { socket, conn } = await connectUser(gateway);
+    const subscribing = conn.receive(msg("SUBSCRIBE", { incidentId, wsTicket: await tickets.issue({ userId, incidentId }, TICKET_TTL_SEC) }, scheduler));
+    await settle();
+    await publishLiveClosed(hub.client(), { incidentId, reason: "TIME_OVER", traceId: randomUUID() });
+    await settle();
+    release(true); // 닫히기 전에 읽은 "열림"이 늦게 돌아온 경우
+    await subscribing;
+    expect(socket.ofType("LIVE_CLOSED")).toHaveLength(1);
+
+    await publishLiveClosed(hub.client(), { incidentId, reason: "INCIDENT_CLOSED", traceId: randomUUID() });
+    await settle();
+    expect(socket.ofType("LIVE_CLOSED")).toHaveLength(1);
+    await gateway.stop();
   });
 
   it("다른 사람에게 발급된 티켓이나 다른 사건의 티켓으로는 구독할 수 없다", async () => {
