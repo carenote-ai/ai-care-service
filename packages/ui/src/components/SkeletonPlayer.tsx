@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "./Button.js";
 import { Tabs } from "./Tabs.js";
-import { figureOf, limbPath, pathOf, smoothFrames, type Point, type SmoothedFrame } from "./skeleton-pose.js";
+import { clipBodyUnit, correctFrames, figureOf, limbPath, pathOf, type CorrectedFrame, type Point } from "./skeleton-pose.js";
 
 /** 관절 하나 `[x, y, 신뢰도]`. 좌표는 카메라 화면 기준 0~1. */
 export type SkeletonJoint = readonly [number, number, number];
@@ -35,23 +35,24 @@ const SCALE: Point = [VIEW_WIDTH, VIEW_HEIGHT];
 const frameMs = (clip: SkeletonPlayerClip) => 1000 / clip.fps;
 
 /**
- * 한 프레임의 사람 모양: 옅은 사람 모양 그림자 + 옅은 뼈대 선과 관절 점(시안 `apps/care-app/design/mock-incident.js`의 `Figure`).
- * 그림자는 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙이고 흐림 + 경계 세우기 필터로 이음매를 녹여 한 덩어리로 보이게 합니다.
+ * 한 프레임의 사람 모양: 옅은 회색 몸(12/16 반영본 "나"의 색) + 그 안의 연한 뼈대 선과 관절 점.
+ * 몸 굵기와 보정은 12/17 비교 시안 "다"를 따르고, 진한 윤곽선은 넣지 않습니다(12/17 사용자 결정).
+ * 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙인 뒤 약한 흐림 + 경계 세우기 필터로 이음매를 녹여 한 덩어리로 보이게 합니다.
  */
-function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<SmoothedFrame>; positionMs: number }) {
+function Stage({ clip, frames, positionMs, bodyUnit = 0 }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<CorrectedFrame>; positionMs: number; bodyUnit?: number }) {
   const filterId = `cn-skeleton-melt-${useId().replace(/:/g, "")}`;
   let frame = frames[0];
   for (const next of frames) {
     if (next.t > positionMs) break;
     frame = next;
   }
-  const figure = frame ? figureOf(frame.points, SCALE) : null;
+  const figure = frame ? figureOf(frame.points, SCALE, bodyUnit) : null;
   return (
     <svg className="cn-skeleton-stage" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} role="img" aria-label={`${clip.label} 관절 움직임`} data-t={frame?.t}>
       <defs>
         <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%">
-          <feGaussianBlur in="SourceGraphic" stdDeviation={1.2} />
-          <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 16 -6" />
+          <feGaussianBlur in="SourceGraphic" stdDeviation={0.55} />
+          <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" />
         </filter>
       </defs>
       {figure ? (
@@ -72,7 +73,7 @@ function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames:
               <path key={i} d={pathOf(line, false)} />
             ))}
             {figure.joints.map(([cx, cy], i) => (
-              <circle key={`j${i}`} cx={cx} cy={cy} r={0.9} />
+              <circle key={`j${i}`} cx={cx} cy={cy} r={0.65} />
             ))}
           </g>
         </>
@@ -83,7 +84,7 @@ function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames:
 
 /**
  * 직전 10초 관절 좌표를 영상처럼 되풀이 재생합니다(명세 03 F-INC-02 3번). 영상이 아니라 좌표로 그린 사람 모양입니다.
- * 좌표는 화면에서만 앞뒤 프레임으로 다듬고 신뢰도 낮은 점을 빼서 그립니다(`skeleton-pose.ts`). 받은 좌표 자체는 바꾸지 않습니다.
+ * 좌표는 화면에서만 튀는 점과 발 떨림을 고치고 신뢰도 낮은 점을 빼서 그립니다(`skeleton-pose.ts`). 받은 좌표 자체는 바꾸지 않습니다.
  * 재생·일시정지, 다시 보기, 카메라 탭(두 대 이상)이 있습니다. 카메라를 바꿔도 재생 위치는 이어집니다.
  */
 export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
@@ -100,10 +101,11 @@ export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
     return () => clearInterval(id);
   }, [isPlaying, step, duration]);
 
-  const smoothed = useMemo(() => (clip ? smoothFrames(clip.frames) : []), [clip]);
+  const corrected = useMemo(() => (clip ? correctFrames(clip.frames) : []), [clip]);
+  const bodyUnit = useMemo(() => clipBodyUnit(corrected, SCALE), [corrected]);
 
   if (!clip) return null;
-  const stage = <Stage clip={clip} frames={smoothed} positionMs={positionMs} />;
+  const stage = <Stage clip={clip} frames={corrected} positionMs={positionMs} bodyUnit={bodyUnit} />;
   return (
     <section className="cn-media cn-skeleton" aria-label={label}>
       <strong className="text-heading text-fg-strong">{label}</strong>
@@ -156,7 +158,7 @@ export type LiveSkeletonProps = {
 export function LiveSkeleton({ label, cameras, emptyText }: LiveSkeletonProps) {
   const [cameraId, setCameraId] = useState<string | null>(null);
   const camera = cameras.find((c) => c.id === cameraId) ?? cameras[0];
-  const frames = useMemo(() => (camera?.lm ? smoothFrames([{ t: 0, lm: camera.lm }]) : []), [camera?.lm]);
+  const frames = useMemo(() => (camera?.lm ? correctFrames([{ t: 0, lm: camera.lm }]) : []), [camera?.lm]);
   if (!camera) {
     return (
       <section className="cn-media cn-skeleton" aria-label={label}>
