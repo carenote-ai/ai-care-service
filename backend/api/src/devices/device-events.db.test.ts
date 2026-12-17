@@ -1589,6 +1589,15 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       };
     }
 
+    it("대상자 폰이 있어도 누움 사건에는 본인 확인(SELF_CHECK)을 보내지 않는다 (#170)", async () => {
+      const w = await world();
+      phoneOf.set(w.recipientId, randomUUID());
+      const res = await post(w.deviceA, lyingEvent());
+      const notes = await notificationsOf(res.json().data.incidentId);
+      expect(notes.map((n) => [n.userId, n.type])).toEqual([[w.first, "LYING_CHECK"]]);
+      phoneOf.delete(w.recipientId);
+    });
+
     it("누움 이벤트는 LYING_LONG 사건을 CONFIRM_ONLY로 만들고 1차 담당자에게만 누움 확인 알림을 보낸다", async () => {
       const w = await world();
       const res = await post(w.deviceA, lyingEvent());

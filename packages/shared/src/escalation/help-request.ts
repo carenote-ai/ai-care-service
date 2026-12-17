@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { idempotencyKey, type IncidentStatus, type SelfCheckReply, type Step } from "@ai-care/contracts";
-import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { createAuditLog } from "../audit/log.js";
 import type { DetectionConfig } from "../config/schema.js";
 import { createAuditStore } from "../db/audit-store.js";
@@ -143,6 +143,9 @@ export interface HelpRequestDeps {
   reportHelp119: ReportHelp119;
 }
 
+/** 처음 정한 취소 마감(받은 시각 + 유예). `HELP_GRACE` 처리기가 `timer_due_at`을 접수 재시도용으로 미루므로 취소는 이 값으로도 봅니다. */
+const cancelDeadlineOf = (incident: Pick<IncidentRow, "receivedAt">, help: DetectionConfig["help"]): Date => secondsAfter(incident.receivedAt, help.cancel_grace_sec);
+
 /** 1시간 안에 이 대상자가 새로 만든 도움 요청 사건 수(DB 시각 기준). */
 async function countRecentHelpRequests(db: DbExecutor, recipientId: string, now: Date): Promise<number> {
   const [row] = await db
@@ -153,14 +156,14 @@ async function countRecentHelpRequests(db: DbExecutor, recipientId: string, now:
 }
 
 /** 같은 요청 ID로 앞서 만든 사건, 또는 앞서 합친 사건(사건 이력의 `clientRequestId`). */
-async function findReplay(db: DbExecutor, recipientId: string, clientRequestId: string): Promise<CreateHelpRequestResult | null> {
+async function findReplay(db: DbExecutor, help: DetectionConfig["help"], recipientId: string, clientRequestId: string): Promise<CreateHelpRequestResult | null> {
   const [created] = await db
-    .select({ id: incidents.id, status: incidents.status, timerPhase: incidents.timerPhase, timerDueAt: incidents.timerDueAt })
+    .select({ id: incidents.id, status: incidents.status, timerPhase: incidents.timerPhase, receivedAt: incidents.receivedAt })
     .from(incidents)
     .where(and(eq(incidents.recipientId, recipientId), eq(incidents.type, "HELP_REQUEST"), eq(incidents.sourceEventId, clientRequestId)))
     .limit(1);
   if (created) {
-    return { kind: "REPLAY", incidentId: created.id, status: created.status, cancelDeadlineAt: created.timerPhase === "HELP_GRACE" ? created.timerDueAt : null, isMerged: false };
+    return { kind: "REPLAY", incidentId: created.id, status: created.status, cancelDeadlineAt: created.timerPhase === "HELP_GRACE" ? cancelDeadlineOf(created, help) : null, isMerged: false };
   }
   const [merged] = await db
     .select({ id: incidents.id, status: incidents.status })
@@ -210,7 +213,7 @@ export async function createHelpRequest(ctx: OutboxContext, deps: HelpRequestDep
   const { tx } = ctx;
   const { config, logger } = deps;
   await lockRecipientIncidents(tx, input.recipientId);
-  const replay = await findReplay(tx, input.recipientId, input.clientRequestId);
+  const replay = await findReplay(tx, config.help, input.recipientId, input.clientRequestId);
   if (replay) {
     return replay;
   }
@@ -309,10 +312,11 @@ export type CancelHelpRequestResult =
   | { kind: "NOT_CANCELLABLE"; status: IncidentStatus };
 
 /**
- * 도움 요청 취소(F-DET-05 4번). 그 대상자의 도움 요청이고, 다음 동작이 `HELP_GRACE`이며, 유예 마감(DB 시각) 전이고, 119 접수 기록이 없을 때만 받습니다.
+ * 도움 요청 취소(F-DET-05 4번). 그 대상자의 도움 요청이고, 다음 동작이 `HELP_GRACE`이며, 처음 정한 취소 마감(DB 시각) 전이고, 119 접수 기록이 없을 때만 받습니다.
+ * 유예가 지나 처리기가 `timer_due_at`을 미룬 뒤 접수 전에 멈췄어도 취소를 받지 않습니다(받으면 119가 빠짐).
  * 이미 취소했으면 처음 결과를 돌려줍니다. 마감 타이머·주기 점검과는 사건 행 잠금으로 순서가 정해집니다.
  */
-export async function cancelHelpRequest(ctx: OutboxContext, deps: { logger: Logger }, input: { incidentId: string; recipientId: string }): Promise<CancelHelpRequestResult> {
+export async function cancelHelpRequest(ctx: OutboxContext, deps: { config: Pick<DetectionConfig, "help">; logger: Logger }, input: { incidentId: string; recipientId: string }): Promise<CancelHelpRequestResult> {
   const { tx } = ctx;
   const [incident] = await tx.select().from(incidents).where(eq(incidents.id, input.incidentId)).limit(1).for("update");
   if (!incident || incident.recipientId !== input.recipientId || incident.type !== "HELP_REQUEST") {
@@ -323,13 +327,13 @@ export async function cancelHelpRequest(ctx: OutboxContext, deps: { logger: Logg
   }
   const now = await dbNow(tx);
   const [call] = await tx.select({ id: emergencyCalls.id }).from(emergencyCalls).where(eq(emergencyCalls.incidentId, incident.id)).limit(1);
-  if (call || incident.timerPhase !== "HELP_GRACE" || incident.timerDueAt === null || incident.timerDueAt.getTime() <= now.getTime()) {
+  if (call || incident.timerPhase !== "HELP_GRACE" || incident.timerDueAt === null || incident.timerDueAt.getTime() <= now.getTime() || cancelDeadlineOf(incident, deps.config.help).getTime() <= now.getTime()) {
     return { kind: "NOT_CANCELLABLE", status: incident.status };
   }
   const [changed] = await tx
     .update(incidents)
     .set({ status: "DISMISSED", closeMethod: "SELF_CONFIRM", closedAt: now, closedBy: null, chainStoppedAt: now, timerPhase: null, timerDueAt: null })
-    .where(and(eq(incidents.id, incident.id), eq(incidents.status, "ESCALATED_119"), eq(incidents.timerPhase, "HELP_GRACE"), sql`${incidents.timerDueAt} > ${now}`))
+    .where(and(eq(incidents.id, incident.id), eq(incidents.status, "ESCALATED_119"), eq(incidents.timerPhase, "HELP_GRACE"), gt(incidents.timerDueAt, now), gt(incidents.receivedAt, secondsAfter(now, -deps.config.help.cancel_grace_sec))))
     .returning();
   if (!changed) {
     return { kind: "NOT_CANCELLABLE", status: incident.status };

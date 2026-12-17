@@ -88,7 +88,7 @@ export function createHelpRequestsService(deps: HelpRequestsDeps) {
 
     /** 취소 유예 안의 취소. 지났거나 이미 119 접수가 시작됐으면 409 `HELP_REQUEST_NOT_CANCELLABLE`, 그 폰의 대상자 사건이 아니면 404입니다. */
     async cancel(phone: RecipientPhone, incidentId: string): Promise<HelpRequestCancellationResponse> {
-      const result = await outbox.transaction((ctx) => cancelHelpRequest(ctx, { logger }, { incidentId, recipientId: phone.recipientId }));
+      const result = await outbox.transaction((ctx) => cancelHelpRequest(ctx, { config, logger }, { incidentId, recipientId: phone.recipientId }));
       switch (result.kind) {
         case "NOT_FOUND":
           throw notFound();

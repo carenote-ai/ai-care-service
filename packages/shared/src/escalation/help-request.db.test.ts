@@ -53,7 +53,7 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
   const deps = { config, logger, sendOpsAlert, reportHelp119: fakeReport };
 
   /** 실제 119 접수 공통 함수(가짜 웹훅)를 붙인 긴급 워커 등록표. */
-  function registryWith119() {
+  function registryWith119(override: { reportHelp119?: ReportHelp119 } = {}) {
     const emergencyCall = createEmergencyCall({
       policy: emergencyCallPolicyFromConfig(config),
       transport: mock119,
@@ -74,6 +74,7 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       requester,
       escalateTo119: async () => undefined,
       ...adapters,
+      ...override,
       recoveryWatch: { isRecovered: async () => false },
       closeCheckWatch: { isUprightSince: async () => false },
     });
@@ -105,7 +106,7 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
 
   const request = (w: World, clientRequestId = randomUUID()): Promise<CreateHelpRequestResult> =>
     env.outbox.transaction((ctx) => createHelpRequest(ctx, deps, { recipientId: w.recipientId, recipientDeviceId: w.phoneId, clientRequestId, traceId: randomUUID() }));
-  const cancel = (w: World, incidentId: string) => env.outbox.transaction((ctx) => cancelHelpRequest(ctx, { logger }, { incidentId, recipientId: w.recipientId }));
+  const cancel = (w: World, incidentId: string) => env.outbox.transaction((ctx) => cancelHelpRequest(ctx, { config, logger }, { incidentId, recipientId: w.recipientId }));
   const incidentOf = async (id: string) => (await env.db.select().from(incidents).where(eq(incidents.id, id)))[0]!;
   const notificationsOf = (incidentId: string) => env.db.select().from(notifications).where(eq(notifications.incidentId, incidentId));
   const closedMessagesOf = async (incidentId: string) =>
@@ -179,6 +180,27 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       expect((await cancel(w, incidentId)).kind).toBe("NOT_CANCELLABLE");
       expect((await incidentOf(incidentId)).status).toBe("ESCALATED_119");
       expect(await closedMessagesOf(incidentId)).toHaveLength(0);
+    });
+
+    it("유예가 지나 처리기가 돌았지만 119 접수 전에 멈췄어도 취소를 받지 않고, 다시 점검하면 119가 나간다", async () => {
+      const w = await world();
+      const clientRequestId = randomUUID();
+      const incidentId = idOf(await request(w, clientRequestId));
+      // 요청한 지 유예보다 1초 더 지난 상태. 처리기는 마감을 `call_retry_safety_sec` 뒤로 미루고, 접수 함수는 멈춘 것처럼 아무것도 하지 않습니다.
+      const receivedAt = new Date(Date.now() - (config.help.cancel_grace_sec + 1) * 1000);
+      await env.db.update(incidents).set({ receivedAt, timerDueAt: new Date(Date.now() - 1000) }).where(eq(incidents.id, incidentId));
+      await sweep(registryWith119({ reportHelp119: async () => undefined }));
+      const waiting = await incidentOf(incidentId);
+      expect(waiting.timerPhase).toBe("HELP_GRACE");
+      expect(waiting.timerDueAt!.getTime()).toBeGreaterThan(Date.now());
+      expect((await cancel(w, incidentId)).kind).toBe("NOT_CANCELLABLE");
+      // 같은 요청을 다시 보내도 미룬 마감이 아니라 처음 취소 마감을 돌려줍니다.
+      const again = await request(w, clientRequestId);
+      expect(again).toMatchObject({ kind: "REPLAY", cancelDeadlineAt: new Date(receivedAt.getTime() + config.help.cancel_grace_sec * 1000) });
+      expect((await incidentOf(incidentId)).status).toBe("ESCALATED_119");
+      await makeDue(incidentId);
+      await sweep(registryWith119());
+      expect((await env.db.select().from(emergencyCalls).where(eq(emergencyCalls.incidentId, incidentId))).map((c) => c.trigger)).toEqual(["HELP_REQUEST"]);
     });
 
     it("같은 요청 ID로 다시 보내면 처음 사건을 돌려준다", async () => {
