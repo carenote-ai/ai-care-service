@@ -16,6 +16,7 @@ import { DocumentExtractPayload } from "./messages/sqs.js";
 import {
   VISIT_LOG_SCHEMA_VERSION,
   VisitLogAdminDetail,
+  VisitLogSensitiveView,
   VisitLogCancellationResponse,
   VisitLogConfirmationRequest,
   VisitLogCreateRequest,
@@ -80,6 +81,7 @@ import { OfflineViewLogRequest, OfflineViewLogResponse } from "./offline-view-lo
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
 import {
   AdminReportDetail,
+  ReportSensitiveView,
   ReportApprovalResponse,
   ReportBulkApprovalRequest,
   ReportBulkApprovalResponse,
@@ -135,7 +137,7 @@ import {
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
-import { AuditLogListItem, AuditLogListQuery } from "./audit-logs/index.js";
+import { AuditLogListItem, AuditLogListQuery, SensitiveViewRequest } from "./audit-logs/index.js";
 import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
@@ -175,6 +177,7 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "visit-log-list-query": VisitLogListQuery,
   "visit-log-list-item": VisitLogListItem,
   "visit-log-admin-detail": VisitLogAdminDetail,
+  "visit-log-sensitive-view": VisitLogSensitiveView,
   "document-extract-payload": DocumentExtractPayload,
   "login-request": LoginRequest,
   "login-response": LoginResponse,
@@ -263,6 +266,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-rejection-response": ReportRejectionResponse,
   "report-regeneration-response": ReportRegenerationResponse,
   "admin-report-detail": AdminReportDetail,
+  "report-sensitive-view": ReportSensitiveView,
+  "sensitive-view-request": SensitiveViewRequest,
   "audit-log-list-query": AuditLogListQuery,
   "audit-log-list-item": AuditLogListItem,
   "user-list-item": UserListItem,

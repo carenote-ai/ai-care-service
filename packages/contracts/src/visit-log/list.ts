@@ -114,7 +114,7 @@ export type VisitLogAdminFields = z.infer<typeof VisitLogAdminFields>;
 
 /**
  * 관리자 토큰의 `GET /visit-logs/{visitLogId}` 응답 `200`의 `data`. 읽기 전용이라 `myPermissions`는 없고, 가렸다는 표시 `isMasked`가 항상 참입니다.
- * 사유를 받아 펼치는 API는 #154입니다.
+ * 사유를 받아 펼치는 API는 `VisitLogSensitiveView`(#154)입니다.
  */
 export const VisitLogAdminDetail = z.object({
   visitLogId: Uuid,
@@ -133,3 +133,23 @@ export const VisitLogAdminDetail = z.object({
 });
 export type VisitLogAdminDetail = z.infer<typeof VisitLogAdminDetail>;
 
+
+/** 펼치기로 주는 칸. 관리자 응답에서 가린 칸과 같습니다(메모 원문, 체온·혈압). 허용 목록입니다. */
+export const VISIT_LOG_SENSITIVE_FIELD_NAMES = VISIT_LOG_ADMIN_HIDDEN_FIELD_NAMES;
+
+const sensitivePick = Object.fromEntries(VISIT_LOG_SENSITIVE_FIELD_NAMES.map((name) => [name, true])) as {
+  [K in (typeof VISIT_LOG_SENSITIVE_FIELD_NAMES)[number]]: true;
+};
+
+/**
+ * `POST /visit-logs/{visitLogId}/sensitive-views` 응답 `200`의 `data` (F-VLOG-08, `AD-063`, 부록 B 112번, 이슈 #154. v0.12 `[제안]`).
+ * 요청은 `SensitiveViewRequest`(audit-logs)입니다. 가린 칸만 주고, 나머지 칸은 관리자 상세(`VisitLogAdminDetail`)로 읽습니다.
+ * 관리자의 열람 범위는 보안 확인 전입니다(부록 B 16번).
+ */
+export const VisitLogSensitiveView = z.object({
+  visitLogId: Uuid,
+  recipientId: Uuid,
+  fields: VisitLogDetail.shape.fields.pick(sensitivePick),
+  isMasked: z.literal(false),
+});
+export type VisitLogSensitiveView = z.infer<typeof VisitLogSensitiveView>;
