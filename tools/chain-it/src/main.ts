@@ -54,7 +54,9 @@ async function main(): Promise<number> {
   console.log(
     `[준비] 시험 설정: 1·2차 확인 대기 ${CHAIN_TIMINGS.read_timeout_sec}초, 재확인 ${CHAIN_TIMINGS.recheck_sec}초, 끊김 기준 ${OFFLINE_TIMINGS.offline_threshold_sec}초 (사본 ${configPath})`,
   );
-  runStep("의존 컨테이너 켜기(postgres·valkey·elasticmq)", "node", ["tools/local-compose.mjs", "up", "-d", "--wait", "postgres", "valkey", "elasticmq"], {
+  // `--no-recreate`: 이미 있는 컨테이너는 다시 만들지 않고 켜기만 합니다. 다시 만들면 compose가 설정 파일(`infra/local/*.conf` 등)을
+  // 이 명령을 돌린 폴더 기준으로 다시 걸어, 작업 폴더(worktree)에서 돌린 뒤 그 폴더를 지우면 컨테이너가 설정 파일을 잃습니다.
+  runStep("의존 컨테이너 켜기(postgres·valkey·elasticmq)", "node", ["tools/local-compose.mjs", "up", "-d", "--wait", "--no-recreate", "postgres", "valkey", "elasticmq"], {
     cwd: repoRoot,
     logFile: setupLog,
   });

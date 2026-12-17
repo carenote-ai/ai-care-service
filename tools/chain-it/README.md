@@ -33,6 +33,8 @@ pnpm test:chain --skip-build         # 방금 빌드했으면 공통 패키지 �
 
 사람이 쓰는 로컬 구성과 섞이지 않게 같은 컨테이너를 쓰되 이름과 포트만 바꿉니다. `pnpm local:up`이나 `tools/demo/demo-up.sh`가 떠 있어도 됩니다.
 
+이미 있는 컨테이너는 다시 만들지 않고 켜기만 합니다(`--no-recreate`). 컨테이너가 아직 없으면 이 명령을 돌린 폴더 기준으로 만들어지므로, 작업 폴더(worktree)에서 처음 돌렸다면 그 폴더를 지우기 전에 기본 폴더에서 `pnpm local:up`(또는 `node tools/local-compose.mjs up -d postgres valkey elasticmq`)으로 다시 띄웁니다.
+
 | 항목 | 시험 | 평소 로컬 |
 |---|---|---|
 | DB | `ai_care_chain_it` (실행마다 지우고 새로 만들어 마이그레이션·시드) | `ai_care` |
