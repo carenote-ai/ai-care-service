@@ -57,9 +57,6 @@ class DeviceSettings private constructor(
 
     companion object {
         /** 설정 버전 글자 수 상한(contracts `DeviceConfigVersion`) */
-        /** contracts `CameraLocation`의 침실 값 */
-        private const val BEDROOM = "BEDROOM"
-
         private const val VERSION_MAX_LENGTH = 64 // 숫자 허용: contracts DeviceConfigVersion의 최대 길이(설정값 아님)
 
         /**
@@ -112,6 +109,9 @@ class DeviceSettings private constructor(
                 receivedAtEpochMs = receivedAtEpochMs,
             )
         }
+
+        /** contracts `CameraLocation`의 침실 값 */
+        private const val BEDROOM = "BEDROOM"
 
         private fun isBedroomOf(data: JSONObject): Boolean? =
             (data.optJSONObject("device")?.opt("location") as? String)?.let { it == BEDROOM }

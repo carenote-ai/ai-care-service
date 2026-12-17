@@ -114,6 +114,8 @@ class LyingJudge(private var rules: LyingRules, private var stillMoveRatio: Doub
             Posture.LYING -> Unit
         }
 
+        // 카메라 재시작 등으로 프레임 자체가 오래 끊겼다가 다시 누움이 오면 옛 구간을 잇지 않고 새로 셉니다.
+        if (lyingSinceMs != null && now - lastSeenMs > windowMs()) restart()
         val since = lyingSinceMs ?: now.also {
             lyingSinceMs = it
             stillSinceMs = it

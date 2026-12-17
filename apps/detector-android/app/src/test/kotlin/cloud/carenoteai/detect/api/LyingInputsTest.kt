@@ -64,6 +64,17 @@ class LyingInputsTest {
     }
 
     @Test
+    fun `상태 조회가 오래 실패하면 회복 확인 대기를 거짓으로 돌린다`() {
+        val mode = cloud.carenoteai.detect.realtime.IncidentMode { }
+        mode.onState(cloud.carenoteai.detect.realtime.DeviceState(false, null, null, isRecoveryPending = true), 1_000)
+        assertTrue(mode.isRecoveryPending)
+        mode.stopIfUnreachable(1_500, 1_000)
+        assertTrue("아직 시간이 안 지남", mode.isRecoveryPending)
+        mode.stopIfUnreachable(2_000, 1_000)
+        assertFalse(mode.isRecoveryPending)
+    }
+
+    @Test
     fun `기준선 저장 요청 본문과 경로`() {
         assertEquals("/api/v1/devices/d1/calibration", DeviceCalibrationApi.calibrationPath("d1"))
         assertEquals(0.82, JSONObject(DeviceCalibrationApi.body(0.82)).getDouble("floorLineY"), 0.0)

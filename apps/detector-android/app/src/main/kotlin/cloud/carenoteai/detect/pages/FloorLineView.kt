@@ -70,11 +70,8 @@ class FloorLineView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val value = ratio ?: return
-        if (imageWidth <= 0 || imageHeight <= 0) {
-            // 영상 크기를 모를 때는 화면 높이에 대한 비율로 그립니다(저장된 값을 먼저 보여 줄 때).
-            canvas.drawLine(0f, value * height, width.toFloat(), value * height, linePaint)
-            return
-        }
+        // 영상 크기를 알기 전에는 그리지 않습니다. 화면 높이 비율로 먼저 그리면 첫 프레임에서 위치가 튑니다.
+        if (imageWidth <= 0 || imageHeight <= 0) return
         val y = FillCenterMapper(imageWidth, imageHeight, width, height).y(value)
         canvas.drawLine(0f, y, width.toFloat(), y, linePaint)
     }

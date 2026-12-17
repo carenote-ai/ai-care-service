@@ -25,10 +25,14 @@ class IncidentMode(private val listener: Listener) {
     private var seq = 0
     private var lastContactMs: Long? = null
 
-    /** 마지막 상태 조회가 알려 준 "회복 확인 대기 중". 상태를 한 번도 못 받았거나 못 받는 중이면 거짓으로 남지 않게 [onState]가 매번 덮어씁니다. */
+    /**
+     * 마지막 상태 조회가 알려 준 "회복 확인 대기 중". [onState]가 매번 덮어쓰고,
+     * 상태 조회가 [stopIfUnreachable]의 시간 넘게 성공하지 못하면 거짓으로 돌립니다(오래된 참 값이 굳지 않게).
+     */
     @Volatile
     var isRecoveryPending: Boolean = false
         private set
+    private var lastStateMs: Long? = null
 
     @get:Synchronized
     val currentIncidentId: String?
@@ -78,6 +82,7 @@ class IncidentMode(private val listener: Listener) {
     @Synchronized
     fun onState(state: DeviceState, nowMs: Long) {
         isRecoveryPending = state.isRecoveryPending
+        lastStateMs = nowMs
         val stateIncidentId = state.incidentId
         if (!state.isIncidentMode) {
             stop(null)
@@ -95,6 +100,8 @@ class IncidentMode(private val listener: Listener) {
     /** 사건 모드인데 서버에 [unreachableStopMs] 넘게 닿지 않았으면 멈추고 참을 돌려줍니다. */
     @Synchronized
     fun stopIfUnreachable(nowMs: Long, unreachableStopMs: Long): Boolean {
+        val lastState = lastStateMs
+        if (isRecoveryPending && lastState != null && nowMs - lastState >= unreachableStopMs) isRecoveryPending = false
         val last = lastContactMs ?: return false
         if (incidentId == null || nowMs - last < unreachableStopMs) return false
         stop(null)

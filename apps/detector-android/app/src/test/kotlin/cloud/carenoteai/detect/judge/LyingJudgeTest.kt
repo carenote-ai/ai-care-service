@@ -170,6 +170,19 @@ class LyingJudgeTest {
     }
 
     @Test
+    fun `프레임이 오래 끊겼다 다시 누움이 오면 옛 구간을 잇지 않고 새로 센다`() {
+        val frames = scene {
+            hold(Doll.STANDING, 2.0)
+            move(Doll.BED, 3.0)
+            hold(Doll.BED, 100.0)
+            gap(120.0)
+            hold(Doll.BED, 30.0)
+        }
+        // 틈 앞 100초 무동작을 잇지 않으므로 틈 뒤 30초로는 2분 기준을 채우지 못한다
+        assertTrue(run(frames, { bedroomDay }).isEmpty())
+    }
+
+    @Test
     fun `서 있는 사람은 장시간 누움으로 보지 않는다`() {
         val frames = scene { hold(Doll.STANDING, 300.0) }
         assertNull(run(frames, { bedroomDay }).firstOrNull())
