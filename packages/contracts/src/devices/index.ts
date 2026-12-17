@@ -399,6 +399,22 @@ export const DeviceStateResponse = z.looseObject({
 });
 export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
 
+// ── 바닥 기준선 저장 `PUT /devices/{deviceId}/calibration` (감지 앱, 기기 토큰) (명세 02 F-DEV-03, 06장 2-3, 이슈 #174) ──
+// 인증은 감지 설정(`/config`)과 같습니다. 값은 화면 높이에 대한 비율(0~1)이고, 범위 밖이면 400 `VALIDATION_FAILED`입니다.
+// 저장한 값은 감지 설정 응답의 `device.floorLineY`로 내려갑니다. 요청 칸 이름은 그 칸과 맞춘 `[제안]`입니다(명세에 칸 이름 없음).
+
+/** `PUT /devices/{deviceId}/calibration` 요청 본문. 지우는 요청(`null`)은 없습니다. */
+export const DeviceCalibrationRequest = z.object({
+  floorLineY: unitRatio,
+});
+export type DeviceCalibrationRequest = z.infer<typeof DeviceCalibrationRequest>;
+
+/** `PUT /devices/{deviceId}/calibration` 응답 `200`의 `data`. 저장한 값을 그대로 돌려줍니다. `meta.serverTime`이 함께 옵니다. */
+export const DeviceCalibrationResponse = z.looseObject({
+  floorLineY: unitRatio,
+});
+export type DeviceCalibrationResponse = z.infer<typeof DeviceCalibrationResponse>;
+
 // ── 섀도 모델 받기 `GET /devices/{deviceId}/shadow-model` (감지 앱, 기기 토큰) (명세 03 F-DET-02, 06장 3-9, 이슈 #651) ──
 // 인증은 감지 설정(`/config`)과 같습니다: 토큰이 없거나 다른 기기·`token_id`가 다르면 401 `AUTH_TOKEN_INVALID`, 폐기면 401 `DEVICE_TOKEN_REVOKED`.
 // 지금 설정의 `shadow.model_sha256`이 `null`이면 404 `RESOURCE_NOT_FOUND`(`[제안]`).

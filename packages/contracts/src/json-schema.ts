@@ -101,6 +101,8 @@ import {
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
+  DeviceCalibrationRequest,
+  DeviceCalibrationResponse,
   DeviceConfigResponse,
   DeviceStateResponse,
   DeviceListItem,
@@ -195,6 +197,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
   "device-config-response": DeviceConfigResponse,
+  "device-calibration-request": DeviceCalibrationRequest,
+  "device-calibration-response": DeviceCalibrationResponse,
   "device-state-response": DeviceStateResponse,
   "device-shadow-model-response": DeviceShadowModelResponse,
   "incident-list-query": IncidentListQuery,
