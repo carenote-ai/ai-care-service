@@ -12,7 +12,7 @@ import { AuditActorType, DlqResult, NotificationEventSource, OutboxQueue } from 
 
 /**
  * 알림 1건 (수신자 1명 기준). 행을 지우지 않습니다.
- * `recipient_device_id`의 외래 키는 `recipient_devices`를 만드는 #169가 넣습니다.
+ * `recipient_device_id`의 외래 키는 마이그레이션 `202612171800_recipient_devices`가 넣습니다(#169).
  */
 export const notifications = pgTable(
   "notifications",

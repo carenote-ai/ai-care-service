@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { devices, notifications, recipientAssignments, recipients, users } from "../db/schema/index.js";
+import { devices, notifications, recipientAssignments, recipientDevices, recipients, users } from "../db/schema/index.js";
 import { createStartupGrace } from "../startup-grace.js";
 import type { OpsAlertInput } from "../ops-alert/index.js";
 import { createLogger } from "../logger.js";
@@ -205,7 +205,8 @@ describe.skipIf(!TEST_DB_URL)("기기 끊김 감지와 단계별 알림 (#99)", 
 
     it("대상자 폰이 있으면 30분 단계에서 카메라 꺼짐 안내가 대상자 폰에 일반 채널로 한 번 간다 (#170)", async () => {
       const w = await world();
-      const phoneId = randomUUID();
+      const [phone] = await env.db.insert(recipientDevices).values({ recipientId: w.recipientId, tokenId: randomUUID(), appVersion: "1.0.0" }).returning();
+      const phoneId = phone!.id;
       const recipientPhones: RecipientPhoneDirectory = { listActivePhones: async (_db, recipientId) => (recipientId === w.recipientId ? [phoneId] : []) };
       const phoneNotices = () => env.db.select().from(notifications).where(eq(notifications.recipientDeviceId, phoneId));
       await heartbeatAgo(w.deviceId, device.offline_threshold_sec + 5);

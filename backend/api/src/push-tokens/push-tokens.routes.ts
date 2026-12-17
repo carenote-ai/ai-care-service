@@ -3,16 +3,22 @@ import { ok } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
+import type { FastifyRequest } from "fastify";
 import { createAccessGuard, requireAuthUser, type AccessGuardDeps } from "../auth/access.js";
-import { registerPushToken, removePushToken, updatePushToken } from "./push-tokens.service.js";
+import { registerPushToken, removePushToken, updatePushToken, type PushTokenOwner } from "./push-tokens.service.js";
 
 // `POST /api/v1/push-tokens`, `PATCH`·`DELETE /api/v1/push-tokens/{pushTokenId}` (명세 06장 2, F-AUTH-06, 이슈 #97).
 // 승인 대기(`PENDING`) 계정도 등록·보고·삭제할 수 있습니다(승인 푸시용, `allowInactive`). 담당자·보호자만 부릅니다.
+// 대상자 폰(F-AUTH-11, #169)도 자기 대상자 폰 토큰으로 같은 경로를 부릅니다(#97과 같은 방식). 푸시 토큰의 주인은 사용자 대신 `recipient_devices` 행입니다.
 // `PATCH`·`DELETE`는 본인 토큰만 다룹니다.
 
 export type PushTokenRoutesDeps = AccessGuardDeps;
 
-const REGISTRANTS = ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN"] as const;
+const REGISTRANTS = ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN", "RECIPIENT"] as const;
+
+/** 가드를 거친 요청의 주인. 대상자 폰 토큰이면 그 폰, 아니면 로그인한 사용자 */
+const ownerOf = (request: FastifyRequest): PushTokenOwner =>
+  request.recipientPhone ? { recipientDeviceId: request.recipientPhone.recipientDeviceId } : { userId: requireAuthUser(request).userId };
 const TokenParams = z.object({ pushTokenId: Uuid });
 
 export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
@@ -32,7 +38,7 @@ export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
         preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
       },
       async (request, reply) => {
-        const data = await registerPushToken(deps.db, requireAuthUser(request).userId, request.body);
+        const data = await registerPushToken(deps.db, ownerOf(request), request.body);
         return reply.status(201).send(ok(request.traceId, data));
       },
     );
@@ -44,8 +50,7 @@ export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
         preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
       },
       async (request) => {
-        const { userId } = requireAuthUser(request);
-        return ok(request.traceId, await updatePushToken(deps.db, userId, request.params.pushTokenId, request.body));
+        return ok(request.traceId, await updatePushToken(deps.db, ownerOf(request), request.params.pushTokenId, request.body));
       },
     );
 
@@ -56,7 +61,7 @@ export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
         preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
       },
       async (request) => {
-        await removePushToken(deps.db, requireAuthUser(request).userId, request.params.pushTokenId);
+        await removePushToken(deps.db, ownerOf(request), request.params.pushTokenId);
         return ok(request.traceId, null);
       },
     );

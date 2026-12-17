@@ -186,3 +186,43 @@ export const fallSensitivitySettings = pgTable(
     check("fall_sensitivity_settings_preset_check", sql`preset IN ('sit', 'high', 'normal', 'low')`),
   ],
 );
+
+/**
+ * 대상자 폰 (7장 4-2, F-AUTH-11, #169). 로그인 유지 기간 없이 관리자가 끊을 때까지 씁니다(보안 확인 전).
+ * `token_id`는 발급한 토큰의 식별자이고 요청마다 `revoked_at`과 함께 DB에서 봅니다.
+ */
+export const recipientDevices = pgTable(
+  "recipient_devices",
+  {
+    ...baseColumns(),
+    recipientId: uuid("recipient_id")
+      .notNull()
+      .references(() => recipients.id),
+    tokenId: text("token_id").notNull().unique("recipient_devices_token_id_key"),
+    registeredAt: ts("registered_at").notNull().defaultNow(),
+    revokedAt: ts("revoked_at"),
+    revokedBy: uuid("revoked_by").references(() => users.id),
+    appVersion: text("app_version").notNull(),
+    lastSeenAt: ts("last_seen_at"),
+  },
+  (t) => [index("recipient_devices_recipient_id_idx").on(t.recipientId, t.createdAt.desc(), t.id.desc())],
+);
+
+/** 대상자 폰 등록 코드(QR). 원문은 저장하지 않고 해시만 둡니다. */
+export const recipientRegistrationCodes = pgTable(
+  "recipient_registration_codes",
+  {
+    ...baseColumns(),
+    recipientId: uuid("recipient_id")
+      .notNull()
+      .references(() => recipients.id),
+    codeHash: text("code_hash").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    recipientDeviceId: uuid("recipient_device_id").references(() => recipientDevices.id),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [index("recipient_registration_codes_code_hash_idx").on(t.codeHash)],
+);
