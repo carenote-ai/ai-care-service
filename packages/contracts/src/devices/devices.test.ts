@@ -34,7 +34,7 @@ const health = {
   appVersion: "1.0.0",
   warnings: [],
 };
-const device = { id: randomUUID(), recipientId: randomUUID(), location: "BEDROOM", label: "안방", status: "ACTIVE", registeredAt: at, revokedAt: null, health };
+const device = { id: randomUUID(), recipientId: randomUUID(), location: "BEDROOM", label: "안방", status: "ACTIVE", registeredAt: at, revokedAt: null, health, isDemoModeAllowed: false };
 
 describe("등록 코드 발급 `POST /recipients/{recipientId}/device-registration-codes`", () => {
   it("위치 라벨과 표시 이름을 받고, 표시 이름의 앞뒤 빈칸을 뗀다", () => {
@@ -107,6 +107,13 @@ describe("기기 목록", () => {
     expect(DeviceListItem.safeParse({ ...device, status: "ONLINE" }).success).toBe(false);
   });
 
+  it("데모 모드 허용 여부는 빠지면 안 된다 (#162)", () => {
+    const withoutDemo: Partial<typeof device> = { ...device };
+    delete withoutDemo.isDemoModeAllowed;
+    expect(DeviceListItem.safeParse(withoutDemo).success).toBe(false);
+    expect(DeviceListItem.parse({ ...device, isDemoModeAllowed: true }).isDemoModeAllowed).toBe(true);
+  });
+
   it("관리자 전체 목록은 대상자 번호와 이름이 있어야 한다", () => {
     expect(AdminDeviceListItem.safeParse(device).success).toBe(false);
     expect(AdminDeviceListItem.parse({ ...device, recipientCode: "RC-TEST01", recipientName: "시험 대상자" }).recipientCode).toBe("RC-TEST01");
@@ -118,6 +125,12 @@ describe("위치 라벨 수정 `PATCH /devices/{deviceId}`", () => {
     expect(DeviceUpdateRequest.safeParse({}).success).toBe(false);
     expect(DeviceUpdateRequest.parse({ label: "거실" })).toEqual({ label: "거실" });
     expect(DeviceUpdateRequest.parse({ location: "LIVING_ROOM" })).toEqual({ location: "LIVING_ROOM" });
+  });
+
+  it("데모 모드 허용만 보내도 된다 (#162)", () => {
+    expect(DeviceUpdateRequest.parse({ isDemoModeAllowed: true })).toEqual({ isDemoModeAllowed: true });
+    expect(DeviceUpdateRequest.parse({ isDemoModeAllowed: false })).toEqual({ isDemoModeAllowed: false });
+    expect(DeviceUpdateRequest.safeParse({ isDemoModeAllowed: "true" }).success).toBe(false);
   });
 });
 
