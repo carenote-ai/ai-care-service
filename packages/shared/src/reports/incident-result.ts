@@ -30,7 +30,7 @@ export async function readIncidentResultSource(db: DbExecutor, incidentId: strin
  */
 export async function refreshIncidentReportResult(tx: DbExecutor, incidentId: string): Promise<void> {
   const [report] = await tx
-    .select({ id: reports.id, content: reports.content })
+    .select({ id: reports.id, content: reports.content, isTest: reports.isTest })
     .from(reports)
     .where(and(eq(reports.incidentId, incidentId), eq(reports.status, "PENDING_REVIEW")))
     .for("update");
@@ -40,6 +40,6 @@ export async function refreshIncidentReportResult(tx: DbExecutor, incidentId: st
   }
   await tx
     .update(reports)
-    .set({ content: { ...(report.content as object), result: buildIncidentResult(source) } })
+    .set({ content: { ...(report.content as object), result: buildIncidentResult({ ...source, isTest: source.isTest || report.isTest }) } })
     .where(eq(reports.id, report.id));
 }

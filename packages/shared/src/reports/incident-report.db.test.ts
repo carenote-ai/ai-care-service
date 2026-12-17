@@ -147,7 +147,8 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 사건 보고서 (#159)", () => {
     await db.update(incidents).set({ outcome: "REAL_FALL" }).where(eq(incidents.id, incident.id));
     await db.transaction((tx) => refreshIncidentReportResult(tx, incident.id));
     const read = async () => IncidentReportContent.parse((await db.select().from(reports).where(eq(reports.id, report!.id)))[0]!.content).result;
-    expect(await read()).toMatchObject({ outcome: "실제 낙상" });
+    // 사건은 실제 사건이어도 대상자 코드가 TEST-면 테스트 표시가 남는다.
+    expect(await read()).toMatchObject({ outcome: "실제 낙상", testMark: "테스트 사건" });
 
     await db.update(reports).set({ status: "APPROVED" }).where(eq(reports.id, report!.id));
     await db.update(incidents).set({ outcome: "OTHER" }).where(eq(incidents.id, incident.id));
