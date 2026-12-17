@@ -1,11 +1,12 @@
 import { AppError, createLogger } from "@ai-care/shared";
 import { createMemoryRedisHub, type RedisLike } from "@ai-care/shared/realtime";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.js";
 import { createSignupRateLimit, signupRateKey } from "./signup-rate-limit.js";
 
-// 가입 API 요청 횟수 제한 (이슈 #641, 부록 B 27번). 값은 시험에서 넘깁니다(운영 값은 config `auth.signup_rate_per_min`).
+// 가입 API 요청 횟수 제한 (이슈 #641, 부록 B 27번). 값은 시험에서 넘깁니다(운영 값은 config `auth.signup_rate_per_min`, `auth.signup_rate_redis_timeout_sec`).
 const PER_MIN = 10;
+const REDIS_TIMEOUT_SEC = 1;
 const IP_A = "203.0.113.10";
 const IP_B = "203.0.113.20";
 const IP_C = "203.0.113.30";
@@ -17,7 +18,7 @@ function setup(startMs = Date.UTC(2026, 11, 16, 3, 0, 0)) {
   const hub = createMemoryRedisHub({ now: () => nowMs });
   const logLines: string[] = [];
   const logger = createLogger({ service: "test", level: "debug", write: (line) => void logLines.push(line) });
-  const check = createSignupRateLimit({ redis: hub.client(), perMin: PER_MIN, logger });
+  const check = createSignupRateLimit({ redis: hub.client(), perMin: PER_MIN, redisTimeoutSec: REDIS_TIMEOUT_SEC, logger });
   return {
     hub,
     check,
@@ -80,10 +81,51 @@ describe("가입 요청 횟수 제한 (#641)", () => {
     });
     const logLines: string[] = [];
     const logger = createLogger({ service: "test", level: "debug", write: (line) => void logLines.push(line) });
-    const check = createSignupRateLimit({ redis: broken, perMin: PER_MIN, logger });
+    const check = createSignupRateLimit({ redis: broken, perMin: PER_MIN, redisTimeoutSec: REDIS_TIMEOUT_SEC, logger });
     await expect(check(IP_A)).resolves.toBeUndefined();
     expect(logLines.join("\n")).toContain("가입 요청 횟수를 셀 수 없어");
     expect(logLines.join("\n")).not.toContain(IP_A);
+  });
+
+  it.each(["time", "hincrby", "expire"] as const)(
+    "Redis가 %s에 응답하지 않으면 1초 뒤 막지 않고 경고 로그를 남긴다(로그에 IP 원문 없음)",
+    async (silentCommand) => {
+      vi.useFakeTimers();
+      try {
+        const hub = createMemoryRedisHub();
+        const silent = new Proxy(hub.client(), {
+          get: (target, name) =>
+            name === silentCommand ? () => new Promise(() => undefined) : Reflect.get(target, name, target),
+        });
+        const logLines: string[] = [];
+        const logger = createLogger({ service: "test", level: "debug", write: (line) => void logLines.push(line) });
+        const check = createSignupRateLimit({ redis: silent, perMin: PER_MIN, redisTimeoutSec: REDIS_TIMEOUT_SEC, logger });
+        let passed = false;
+        const pending = check(IP_A).then(() => {
+          passed = true;
+        });
+        await vi.advanceTimersByTimeAsync(REDIS_TIMEOUT_SEC * 1000 - 1);
+        expect(passed).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(passed).toBe(true);
+        await pending;
+        expect(logLines.join("\n")).toContain("가입 요청 횟수를 셀 수 없어");
+        expect(logLines.join("\n")).not.toContain(IP_A);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("제때 답하면 시간 제한 타이머를 남기지 않는다", async () => {
+    vi.useFakeTimers();
+    try {
+      const { check } = setup();
+      await check(IP_A);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -103,7 +145,7 @@ describe("POST /api/v1/users의 요청 횟수 제한 (#641)", () => {
       outbox: {} as never,
       logger,
       jwtSecret: "test-secret-test-secret-test-secret",
-      rateLimit: { redis: hub.client(), perMin: PER_MIN },
+      rateLimit: { redis: hub.client(), perMin: PER_MIN, redisTimeoutSec: REDIS_TIMEOUT_SEC },
     },
   });
   afterAll(async () => (await appPromise).close());

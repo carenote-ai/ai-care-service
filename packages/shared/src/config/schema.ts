@@ -229,6 +229,8 @@ const commonShape = {
     admin_code_resend_sec: posInt,
     /** 가입 API를 같은 IP에서 1분에 받는 최대 횟수. `[제안]` 보안 확인 전 (#641, 부록 B 27번) */
     signup_rate_per_min: posInt,
+    /** 가입 횟수를 세는 Redis 응답을 기다리는 최대 시간(초). 넘으면 세지 않고 가입을 받음. `[제안]` 보안 확인 전 (#641, 부록 B 27번) */
+    signup_rate_redis_timeout_sec: posInt,
     min_supported_version: nullableVersion,
     security_blocked_version: nullableVersion,
   }),

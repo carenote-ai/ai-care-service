@@ -173,7 +173,11 @@ const app = await buildApp({
           logger,
           jwtSecret: env.AUTH_JWT_SECRET,
           // 가입 요청 횟수 제한(#641). 실시간과 같은 Redis에서 셉니다. REDIS_URL이 없으면 서버 1대 안에서만 셉니다.
-          rateLimit: { redis, perMin: config.auth.signup_rate_per_min },
+          rateLimit: {
+            redis,
+            perMin: config.auth.signup_rate_per_min,
+            redisTimeoutSec: config.auth.signup_rate_redis_timeout_sec,
+          },
         }
       : undefined,
   // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.

@@ -14,7 +14,7 @@ import { createSignupService, type SignupDeps } from "./signup.service.js";
 // - `POST /api/v1/users/me/reapplication`: 로그인한 본인(승인 대기·반려 계정도 부를 수 있는 경로, `allowInactive`). 200.
 // `GET /users`·`GET /users/me`는 `users.routes.ts`(#82·#90)에 있습니다.
 
-/** `rateLimit`: 가입 요청 횟수 제한(#641). `perMin`은 config `auth.signup_rate_per_min`. */
+/** `rateLimit`: 가입 요청 횟수 제한(#641). `perMin`은 config `auth.signup_rate_per_min`, `redisTimeoutSec`는 `auth.signup_rate_redis_timeout_sec`. */
 export type SignupRoutesDeps = SignupDeps & { jwtSecret: string; rateLimit: Omit<SignupRateLimitDeps, "logger"> };
 
 const params = z.object({ userId: Uuid });
