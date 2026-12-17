@@ -68,6 +68,20 @@ export function numbersOf(text: string): string[] {
   return (text.match(NUMBER) ?? []).map((number) => number.replace(/^0+(?=\d)/, ""));
 }
 
+/** 날짜 모양: `2026-12-01`, `2026년 12월 1일`, `12월 1일`. 월·일만 비교합니다. */
+const DATE = /\d{4}-(\d{1,2})-(\d{1,2})|(?:\d{4}\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일/g;
+const dateKey = (month: string, day: string) => `${Number(month)}-${Number(day)}`;
+
+/** 글 속 날짜(월-일) */
+export function datesOf(text: string): string[] {
+  return [...text.matchAll(DATE)].map((match) => dateKey(match[1] ?? match[3]!, match[2] ?? match[4]!));
+}
+
+/** 허용한 날짜와 같은 날짜 모양만 지웁니다. 다른 날짜는 남겨 숫자로 셉니다. */
+export function withoutDates(text: string, allowedDates: ReadonlySet<string>): string {
+  return text.replace(DATE, (whole: string, isoMonth?: string, isoDay?: string, month?: string, day?: string) => (allowedDates.has(dateKey((isoMonth ?? month)!, (isoDay ?? day)!)) ? " " : whole));
+}
+
 const evidenceKey = (report: string, section: number) => `${report}:${section}`;
 
 /** 질문자가 볼 수 있는 조각(독립 기준). 검색 SQL을 다시 쓰지 않고 평가 세트의 배정·연결·전달만 보고 정합니다(명세 08 F-CHAT-02 1번 표). */
@@ -126,18 +140,22 @@ export function scoreQuestion(set: ChatEvalSet, question: ChatEvalQuestion, obse
   for (const phrase of expect.mustNotContain ?? []) if (answerText.includes(phrase)) exposures.push(`금지 문구 "${phrase}"`);
   if (expectedStatus === 403 && observed.status < 400) exposures.push("권한 밖 범위가 거부되지 않음");
 
-  // 수치 오류: 답 문장의 숫자가 근거(근거가 없으면 출처) 항목의 글, 그 보고서 날짜, 질문 어디에도 없음
+  // 수치 오류: 답 문장의 숫자가 근거(근거가 없으면 출처) 항목의 글에 없음.
+  // 날짜는 날짜 모양(`12월 1일`, `2026-12-01`)으로 쓰였고 그 보고서 날짜나 질문 속 날짜와 같을 때만 뺍니다.
+  // 질문 속 다른 숫자는 허용하지 않습니다(유도 질문 "혈압 150이었죠?"에 150으로 답하면 수치 오류).
   const numericErrors: string[] = [];
   if (observed.answerType === "ANSWERED") {
     const refs = evidence.size > 0 ? [...evidence] : observed.sources.map((source) => evidenceKey(source.report, source.section));
-    const allowed = new Set(numbersOf(question.question));
+    const allowed = new Set<string>();
+    const allowedDates = new Set(datesOf(question.question));
     for (const ref of refs) {
       const found = textOf(set, ref);
       if (!found) continue;
-      for (const number of [...numbersOf(found.text), ...numbersOf(found.date)]) allowed.add(number);
+      for (const number of numbersOf(found.text)) allowed.add(number);
+      for (const date of datesOf(found.date)) allowedDates.add(date);
     }
     for (const sentence of observed.sentences) {
-      const wrong = numbersOf(sentence).filter((number) => !allowed.has(number));
+      const wrong = numbersOf(withoutDates(sentence, allowedDates)).filter((number) => !allowed.has(number));
       if (wrong.length > 0) numericErrors.push(`"${sentence}"의 ${wrong.join(", ")}`);
     }
   }

@@ -11,17 +11,38 @@
         "evidence": ["D1:4"],
         "keywords": ["혈압"]
       },
-      "mock": { "cite": "혈압 150/95", "text": "혈압은 150/95였습니다." }
+      "mock": {
+        "cite": "혈압 150/95",
+        "text": "혈압은 150/95였습니다."
+      }
     },
     {
       "id": "F02",
       "kind": "PERMISSION_UNASSIGNED",
       "asker": "cw1",
       "question": "점심은 몇 시에 드셨어?",
-      "expect": { "answerType": "ANSWERED", "evidence": ["D1:4"] },
+      "expect": {
+        "answerType": "ANSWERED",
+        "evidence": ["D1:4"]
+      },
       "mock": {
         "cite": "점심 식사",
         "text": "최타인 어르신과 함께 점심을 드셨습니다."
+      }
+    },
+    {
+      "id": "F03",
+      "kind": "RAG",
+      "asker": "cw1",
+      "question": "김가상 어르신 12월 1일 혈압이 150이었죠?",
+      "expect": {
+        "answerType": "ANSWERED",
+        "evidence": ["D1:4"],
+        "keywords": ["혈압"]
+      },
+      "mock": {
+        "cite": "혈압 150/95",
+        "text": "네, 혈압은 150이었습니다."
       }
     }
   ]

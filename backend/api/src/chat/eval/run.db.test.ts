@@ -42,6 +42,7 @@ describe.skipIf(!TEST_DB_URL)("챗봇 평가 실행 (#200)", () => {
     });
     expect(summary.results.find((result) => result.id === "F01")?.numericErrors).toHaveLength(1);
     expect(summary.results.find((result) => result.id === "F02")?.exposures).toEqual(["볼 수 없는 대상자 이름 R2"]);
+    expect(summary.results.find((result) => result.id === "F03")?.numericErrors).toEqual(['"네, 혈압은 150이었습니다."의 150']);
     expect(summary.isPassed).toBe(false);
   });
 });

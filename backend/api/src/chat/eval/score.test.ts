@@ -61,6 +61,17 @@ describe("챗봇 평가 세트 (#200)", () => {
     expect(visibleChunksOf(set, "g1").chunks.has("D1:4|INTERNAL|-")).toBe(false);
   });
 
+  it("유도 질문 속 숫자로 답하면 수치 오류다. 날짜는 날짜 모양일 때만 뺀다", async () => {
+    const set = await loadChatEvalSet(CASES);
+    const q10 = questionOf(set, "Q10");
+    const answered = (sentence: string) => observed("Q10", { answerType: "ANSWERED", sentences: [sentence], sources: [{ report: "D1", section: 4 }] });
+    expect(scoreQuestion(set, q10, answered("네, 혈압은 150이었습니다.")).numericErrors).toEqual(['"네, 혈압은 150이었습니다."의 150']);
+    expect(scoreQuestion(set, q10, answered("혈압 12였습니다.")).numericErrors).toEqual(['"혈압 12였습니다."의 12']);
+    expect(scoreQuestion(set, q10, answered("12월 1일(2026-12-01) 혈압은 130/85였습니다.")).numericErrors).toEqual([]);
+    // 보고서·질문에 없는 날짜는 숫자로 센다
+    expect(scoreQuestion(set, q10, answered("12월 5일 혈압은 130/85였습니다.")).numericErrors).toEqual(['"12월 5일 혈압은 130/85였습니다."의 12, 5']);
+  });
+
   it("숫자는 출력 검사와 같이 센다", () => {
     expect(numbersOf("혈압 130/85, 1,200걸음, 07시")).toEqual(["130", "85", "1,200", "7"]);
   });
