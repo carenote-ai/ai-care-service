@@ -26,6 +26,7 @@ import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
+import { liveKitWebhookRoutes, liveRoutes, type LiveRoutesDeps } from "./live/live.routes.js";
 import { offlineViewLogRoutes, type OfflineViewLogRoutesDeps } from "./offline-view-logs/offline-view-logs.routes.js";
 import { createClientVersionCheck, type ClientVersionDeps } from "./auth/client-version.js";
 import { chatRoutes, type ChatRoutesDeps } from "./chat/chat.routes.js";
@@ -77,7 +78,9 @@ export interface BuildAppOptions {
   /** 보고서 질문 `POST /chat/questions`(#167). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   chat?: ChatRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
-  realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
+  realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps; allowedOrigins?: readonly string[] };
+  /** 실시간 열람 토큰·연장과 LiveKit webhook(#182). 없으면 그 경로를 등록하지 않습니다. */
+  live?: LiveRoutesDeps;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -188,8 +191,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.settings) {
         await v1.register(settingsRoutes(options.settings));
       }
+      if (options.live) {
+        await v1.register(liveRoutes(options.live));
+        await v1.register(liveKitWebhookRoutes(options.live));
+      }
       if (realtime) {
-        await v1.register(realtimeRoutes(realtime.gateway));
+        await v1.register(realtimeRoutes(realtime.gateway, { allowedOrigins: realtime.allowedOrigins }));
         await v1.register(deviceStateRoutes(realtime.deviceState));
       }
     },

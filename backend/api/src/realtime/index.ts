@@ -5,7 +5,7 @@ import { createIncidentUpdatedNotifier, type ModeKeepConditions, type RedisLike 
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DeviceTokenVerifier } from "../devices/device-token.js";
 import { findDevice } from "../devices/device-events.repository.js";
-import { createRealtimeGateway } from "./gateway.js";
+import { createRealtimeGateway, type LiveSubscriptionDeps } from "./gateway.js";
 import type { IncidentRealtimeHooks } from "./hooks.js";
 import { createDbModeConditions, createIncidentModeService } from "./incident-mode.service.js";
 import { createRecheckService } from "./recheck.service.js";
@@ -30,13 +30,15 @@ export interface RealtimeDeps {
   /** 사건 모드 유지 조건. 생략하면 체인 진행만 보는 `createDbModeConditions()`(나머지는 #134·#135) */
   conditions?: ModeKeepConditions;
   scheduler?: Scheduler;
+  /** 실시간 열람 구독(#182). 생략하면 `SUBSCRIBE`를 받지 않습니다. */
+  live?: LiveSubscriptionDeps;
 }
 
 export function createRealtime(deps: RealtimeDeps) {
   const { db, redis, config, logger } = deps;
   const scheduler = deps.scheduler ?? realScheduler;
 
-  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(), config, logger });
+  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(db), config, logger });
   const rechecks = createRecheckService({ db, redis, config, modes, sendOpsAlert: deps.sendOpsAlert, logger });
 
   const gateway = createRealtimeGateway({
@@ -61,6 +63,7 @@ export function createRealtime(deps: RealtimeDeps) {
     canViewRecipient: (user, recipientId) => repo.canViewRecipient(db, user, recipientId),
     currentCommands: (recipientId) => modes.currentCommands(recipientId),
     handleFrame: (device, message) => rechecks.handleFrame(device, message),
+    live: deps.live,
   });
 
   const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
