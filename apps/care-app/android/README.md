@@ -108,7 +108,7 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 |---|---|
 | `../capacitor.config.ts` | 빌드 값을 받아 Capacitor 설정을 만듭니다 |
 | `../scripts/android.mjs` | 도구 점검 → 웹 묶음 → 연결 실패 화면 만들기 → `cap sync` → `gradlew assembleDebug` |
-| `android/app/src/main/assets/capacitor.config.embedded.json` | 내장 화면 설정. `scripts/android.mjs`가 `cap sync` 뒤에 쓰며(추적하지 않음) 원격 주소가 없고 `CapacitorHttp`가 켜져 있습니다 |
+| `android/app/src/main/assets/embedded/capacitor.config.json` | 내장 화면 설정. `scripts/android.mjs`가 `cap sync` 뒤에 쓰며(추적하지 않음) 원격 주소가 없고 `CapacitorHttp`가 켜져 있습니다 |
 | `../offline/offline.html` | 연결 실패 화면 틀. 빌드 때 원격 주소를 채워 `dist/offline.html`로 씁니다 |
 | `app/build.gradle` | `versionName`을 `apps/care-app/package.json`의 `version`에서 읽습니다(웹의 `X-App-Version`과 같은 값) |
 | `app/src/main/AndroidManifest.xml` | 자동 백업을 끕니다(갱신 토큰이 웹뷰 저장소에 들어가므로) |
@@ -118,7 +118,7 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 
 ## 내장 긴급 화면 (`ST-020`)
 
-긴급 채널 알림(`channel=EMERGENCY`, 알림 ID·사건 ID가 UUID)을 누르면 `MainActivity`가 원격 주소 없는 설정(`capacitor.config.embedded.json`)으로 앱을 다시 시작해 APK 안의 웹 묶음을 `https://localhost`에서 엽니다. FE 서버가 꺼져 있어도 열리고, 서버가 살아 있어도 긴급 알림은 내장본으로 엽니다. 일반 알림은 원격 화면 그대로입니다.
+긴급 채널 알림(`channel=EMERGENCY`, 알림 ID·사건 ID가 UUID)을 누르면 `MainActivity`가 원격 주소 없는 설정(`assets/embedded/capacitor.config.json`)으로 앱을 다시 시작해 APK 안의 웹 묶음을 `https://localhost`에서 엽니다. FE 서버가 꺼져 있어도 열리고, 서버가 살아 있어도 긴급 알림은 내장본으로 엽니다. 일반 알림은 원격 화면 그대로입니다.
 
 - 왜 설정을 바꿔 시작하나: `server.url`이 있으면 Capacitor가 APK 안의 웹 묶음을 내주지 않고 원격 서버로 넘깁니다(연결 실패 화면 제외). 그래서 알림 누름만 원격 주소 없는 설정으로 시작합니다. 앱이 원격 화면으로 떠 있을 때 누르면 `recreate()`로 다시 시작합니다.
 - 알림 값(알림 ID·사건 ID·대상자 번호)은 주소 쿼리로 넘기고(`EmbeddedLaunchPolicy`), 웹이 읽고 지웁니다(`takeLaunchTap`). 화면이 바뀌는 사이 푸시 플러그인의 누름 이벤트를 놓쳐도 같은 사건이 열립니다.

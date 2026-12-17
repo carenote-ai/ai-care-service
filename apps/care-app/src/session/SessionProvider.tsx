@@ -11,6 +11,7 @@ import { ROUTES } from "../routes.js";
 import { decideDestination, type BlockReason, type Destination } from "./destination.js";
 import type { OfflineListStore } from "../offline/offlineList.js";
 import type { OfflineViewLogQueue } from "../offline/offlineViewLogs.js";
+import type { VersionGate } from "../version/versionGate.js";
 import type { SessionManager } from "./SessionManager.js";
 
 export interface Services {
@@ -30,6 +31,8 @@ export interface Services {
   offlineList?: OfflineListStore | null;
   /** 서버 없이 본 기록(F-OPS-07). 담당자 앱 셸(Android)에만 있습니다. */
   offlineViewLogs?: OfflineViewLogQueue | null;
+  /** 서버가 앱 버전을 거절했는지(`CM-091`) */
+  versionGate?: VersionGate | null;
 }
 
 const ServicesContext = createContext<Services | null>(null);

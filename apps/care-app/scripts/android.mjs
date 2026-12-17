@@ -5,7 +5,7 @@
 // 웹 묶음 전에 care-app이 쓰는 저장소 안 패키지(@ai-care/ui 등)를 먼저 빌드합니다.
 // 원격 화면 주소와 허용 도메인은 환경변수로 받습니다(capacitor.config.ts). 이 파일은 도구가 있는지 보고 순서대로 부르기만 합니다.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandSpec } from "./command.ts";
@@ -85,6 +85,8 @@ run("의존 패키지 빌드", "pnpm", ["exec", "turbo", "run", "build", "--filt
 // APK에 넣는 내장 화면(긴급 알림을 누르면 여는 앱, 주소 `https://localhost`)은 API를 원격 도메인의 절대 주소로 불러야 합니다(#124).
 // 원격 화면(같은 도메인)은 상대 주소 `/api/v1`을 쓰므로, 따로 주지 않았을 때만 원격 주소에서 만듭니다.
 process.env.VITE_API_BASE_URL ||= `${config.server.url}/api/v1`;
+// 업데이트 안내(`CM-091`)의 APK 받는 주소. 팀이 정한 배포 경로(`/download/care-app/latest.apk`)를 원격 주소에 붙이고, CI 변수로 따로 주면 그대로 씁니다.
+process.env.VITE_APP_DOWNLOAD_URL ||= `${config.server.url}/download/care-app/latest.apk`;
 run("웹 묶음 만들기", "pnpm", ["exec", "vite", "build"]);
 // 내장 연결 실패 화면(CM-090). 웹 묶음 뒤에 써야 vite가 지우지 않습니다.
 const theme = JSON.parse(readFileSync(join(repoRoot, "packages", "ui", "tokens", "theme.json"), "utf8"));
@@ -92,8 +94,10 @@ const offlinePage = renderOfflinePage(readFileSync(join(appDir, "offline", "offl
 writeFileSync(join(appDir, "dist", "offline.html"), offlinePage);
 run("Android 프로젝트에 복사", "pnpm", ["exec", "cap", "sync", "android"]);
 // 긴급 알림을 누르면 원격 주소 없이 APK 안의 웹 묶음으로 여는 설정(`MainActivity`가 읽음, #124). `cap sync`가 assets를 만든 뒤에 씁니다.
+const embeddedDir = join(androidDir, "app", "src", "main", "assets", "embedded");
+mkdirSync(embeddedDir, { recursive: true });
 writeFileSync(
-  join(androidDir, "app", "src", "main", "assets", "capacitor.config.embedded.json"),
+  join(embeddedDir, "capacitor.config.json"),
   `${JSON.stringify(shellModule.createEmbeddedConfig(config), null, 2)}\n`,
 );
 

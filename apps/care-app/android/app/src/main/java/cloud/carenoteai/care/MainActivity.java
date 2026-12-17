@@ -15,7 +15,8 @@ public class MainActivity extends BridgeActivity {
     private static final String STATE_EMBEDDED_MODE = "cn_embedded_mode";
     private static final String STATE_EMBEDDED_OPENED = "cn_embedded_opened";
 
-    private static final String EMBEDDED_CONFIG = "capacitor.config.embedded.json";
+    /** 내장 설정이 든 assets 하위 폴더. `CapConfig.loadFromAssets`는 파일이 아니라 폴더를 받고 그 안의 `capacitor.config.json`을 읽습니다. */
+    private static final String EMBEDDED_CONFIG_DIR = "embedded";
 
     /**
      * 이 화면이 내장 화면 모드인지. 모드는 시작할 때 정합니다. `server.url`이 있으면 Capacitor는 APK 안의 웹 묶음을
@@ -34,6 +35,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(CarePermissionsPlugin.class);
         registerPlugin(CareSecureStoragePlugin.class);
+        registerPlugin(CareExternalLinkPlugin.class);
         if (savedInstanceState == null) {
             // 새로 켤 때: 긴급 알림 누름이면 내장 화면, 아니면 원격 화면입니다.
             embeddedMode = embeddedQueryOf(getIntent()) != null;
@@ -85,7 +87,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void load() {
-        if (embeddedMode) config = CapConfig.loadFromAssets(this, EMBEDDED_CONFIG);
+        if (embeddedMode) config = CapConfig.loadFromAssets(this, EMBEDDED_CONFIG_DIR);
         super.load();
     }
 
