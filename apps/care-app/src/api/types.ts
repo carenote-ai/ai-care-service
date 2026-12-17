@@ -123,9 +123,12 @@ export interface NotificationEventRequest {
   occurredAt: string;
 }
 
-/** `POST /notifications/{notificationId}/events` 응답의 `data` */
+/** `POST /notifications/{notificationId}/events` 응답의 `data`. 사건에 딸리지 않은 알림은 `incident`가 `null`입니다(contracts). */
 export interface NotificationEventResponse {
   notificationId: string;
   status: "DELIVERED" | "READ";
-  incident: { id: string; isActive: boolean };
+  incident: { id: string; isActive: boolean } | null;
 }
+
+/** `GET /incidents/{incidentId}/emergency-band` 응답의 `data`(로그인 전 긴급 띠, contracts `EmergencyBandResponse`). 가린 이름과 사건 시각뿐입니다. */
+export type { EmergencyBandResponse } from "@ai-care/contracts";

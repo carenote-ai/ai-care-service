@@ -18,6 +18,8 @@ import {
   type ContactViewExtensionResponse,
   type NotificationContentResponse,
   type IncidentOutcomeRequest,
+  type EmergencyBandResponse,
+  HEADERS,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 import type {
@@ -111,6 +113,17 @@ export function reportNotificationEvent(
   body: NotificationEventRequest,
 ): Promise<NotificationEventResponse> {
   return http.request<NotificationEventResponse>("POST", `/notifications/${encodeURIComponent(notificationId)}/events`, { body });
+}
+
+/**
+ * `GET /incidents/{incidentId}/emergency-band` (로그인 전 긴급 띠, 명세 02 F-AUTH-04 6번·05장 `CM-010` 7번, 보안 확인 전).
+ * 로그인 토큰이 아니라 그 알림의 확인 토큰(`ackToken`)을 요청 헤더 `X-Ack-Token`으로 싣습니다. 주소와 쿼리에는 싣지 않습니다(부록 B 190번).
+ * 사건이 끝났으면 409 `INCIDENT_ALREADY_CLOSED`입니다. 이름이 든 응답이라 앱은 화면에 보이는 동안만 들고 있습니다.
+ */
+export function getEmergencyBand(http: Http, incidentId: string, ackToken: string): Promise<EmergencyBandResponse> {
+  return http.request<EmergencyBandResponse>("GET", `/incidents/${encodeURIComponent(incidentId)}/emergency-band`, {
+    headers: { [HEADERS.ACK_TOKEN]: ackToken },
+  });
 }
 
 /**

@@ -9,6 +9,7 @@ import { loadSecureRefreshTokenStore } from "./session/secureRefreshTokenStore.j
 import { createNativeDevicePermissions } from "./permissions/devicePermissions.js";
 import { createStoragePushTokenStore } from "./push/pushTokenStore.js";
 import { createNativePushSource, loadNativePushPlugin, readLaunchTap } from "./push/index.js";
+import { emergencyBandTarget } from "./push/emergencyBand.js";
 import { createWebSocketRealtime } from "./realtime/index.js";
 import { createServices } from "./services.js";
 import type { Services } from "./session/SessionProvider.js";
@@ -63,6 +64,8 @@ export async function createRuntimeServices(): Promise<Services> {
   }
   // 껍데기(Android)에서는 갱신 토큰과 서버 없이 보는 목록을 기기 암호화 저장소에 둡니다(F-OPS-07). PC 브라우저는 쓰지 않습니다.
   const secure = isNativeShell() ? createNativeSecureStorage() : null;
+  // 긴급 알림을 눌러 내장 화면으로 열렸으면 그 알림입니다. 같은 누름으로 사건 화면으로 가고(푸시), 로그인 전이면 긴급 띠를 보입니다(#127).
+  const launchTap = isNativeShell() ? takeLaunchTap() : null;
   return createServices({
     fetch: window.fetch.bind(window),
     refreshTokenStore: secure ? await loadSecureRefreshTokenStore(secure) : undefined,
@@ -77,7 +80,8 @@ export async function createRuntimeServices(): Promise<Services> {
       }),
     feedback: createWebAlertFeedback(),
     // 앱이 앞에 있을 때 FCM 데이터와 "알림을 눌러 들어옴"을 받습니다(#125). PC 브라우저는 푸시를 받지 못하므로 연결하지 않습니다.
-    push: isNativeShell() ? createNativePushSource(loadNativePushPlugin, takeLaunchTap()) : undefined,
+    push: isNativeShell() ? createNativePushSource(loadNativePushPlugin, launchTap) : undefined,
+    emergencyBand: emergencyBandTarget(launchTap),
     devicePermissions: isNativeShell() ? createNativeDevicePermissions() : undefined,
     pushTokenStore: createStoragePushTokenStore(),
   });
