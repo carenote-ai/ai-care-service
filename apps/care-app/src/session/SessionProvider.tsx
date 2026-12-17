@@ -4,6 +4,7 @@ import { ApiError, NetworkError, type CareApi, type Me } from "../api/index.js";
 import type { AlertFeedback } from "../features/emergency/feedback.js";
 import type { PermissionStore } from "../permissions/permissionStore.js";
 import { needsPermissionSetup } from "../permissions/steps.js";
+import type { EmergencyBandTarget } from "../push/emergencyBand.js";
 import type { PushSource } from "../push/index.js";
 import type { PushTokenStore } from "../push/pushTokenStore.js";
 import type { RealtimeSource } from "../realtime/index.js";
@@ -33,6 +34,8 @@ export interface Services {
   offlineViewLogs?: OfflineViewLogQueue | null;
   /** 서버가 앱 버전을 거절했는지(`CM-091`) */
   versionGate?: VersionGate | null;
+  /** 로그인 전 긴급 띠가 보일 사건(#127). 긴급 알림을 눌러 내장 화면으로 열렸을 때만 있습니다. */
+  emergencyBand?: EmergencyBandTarget | null;
 }
 
 const ServicesContext = createContext<Services | null>(null);

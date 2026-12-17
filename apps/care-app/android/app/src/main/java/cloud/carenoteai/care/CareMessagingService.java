@@ -19,7 +19,9 @@ import java.util.Map;
  * 이 서비스는 플러그인의 `MessagingService`를 이어받아(AndroidManifest에서 플러그인 것은 지우고 이것을 등록) 두 서비스가 같은 메시지를 받는 일이 없게 하고,
  * - 앱이 앞에 있으면: 플러그인에 넘깁니다(`super`). 앱 안의 긴급 창이나 일반 푸시 띠가 보입니다. 시스템 알림은 띄우지 않습니다.
  * - 앱이 앞에 없으면: "긴급"·"일반" 채널로 채널별 고정 문구 알림을 띄웁니다. 같은 알림 ID는 한 번만 띄웁니다.
- *   긴급 알림은 띄우기 전에 사건이 진행 중인지 확인합니다(`IncidentActiveCheck`, #127에서 연결).
+ *   긴급 알림은 띄우기 전에 도착(`DELIVERED`)을 보고하고, 응답으로 사건이 끝났다고 확인되면 띄우지 않습니다(#127, `DeliveryReporter`).
+ *   긴급 알림의 확인 토큰(`ackToken`)은 로그인 전 긴급 띠가 쓰도록 `AckTokenStore`에 둡니다(#127).
+ * 도착 보고는 앱이 앞에 있을 때(앱 안의 긴급 창)도 같은 방법(`ackToken`)으로 보냅니다(#127 할 일 3번). 이때는 플러그인에 먼저 넘겨 창이 늦지 않게 합니다.
  * 토큰이 바뀌면(`onNewToken`) 플러그인이 하던 대로 앱에 알립니다. 메시지 내용과 토큰은 로그에 남기지 않습니다.
  */
 public class CareMessagingService extends MessagingService {
@@ -37,13 +39,19 @@ public class CareMessagingService extends MessagingService {
 
     private static final Object LOCK = new Object();
 
-    /** 띄우기 전 사건 확인. #127이 도착 보고를 연결할 때 바꿉니다. */
-    private final IncidentActiveCheck activeCheck = IncidentActiveCheck.NOT_CONNECTED;
+    /** 도착 보고와 띄우기 전 사건 확인(#127). 원격 화면 주소를 처음 쓸 때 읽습니다. */
+    private DeliveryReporter reporter;
+
+    private DeliveryReporter reporter() {
+        if (reporter == null) reporter = new DeliveryReporter(HttpDeliveryTransport.fromConfig(this), System::currentTimeMillis);
+        return reporter;
+    }
 
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         if (CareAppState.isForeground()) {
             super.onMessageReceived(remoteMessage);
+            reportDelivered(remoteMessage.getData());
             return;
         }
         try {
@@ -57,11 +65,14 @@ public class CareMessagingService extends MessagingService {
         PushDisplayPolicy.Decision decision = PushDisplayPolicy.decide(data);
         if (decision == null) return;
         if (shownIds().contains(decision.notificationId)) return;
-        // 사건 확인은 네트워크를 탈 수 있어 잠그지 않은 채 합니다.
-        // 일반 알림(닫힌 사건 알림 포함)은 끝난 사건을 알리는 것도 있어 확인하지 않습니다.
+        // 도착 보고는 네트워크를 타서 잠그지 않은 채 합니다. 띄우기 전에 보냅니다(F-NTF-03).
+        // 일반 알림(닫힌 사건 알림 포함)은 끝난 사건을 알리는 것도 있어 보고만 하고 결과로 거르지 않습니다.
+        // 띄우기 전에는 시간 한도 안에서만 보내고, 한도를 넘으면 띄운 뒤 남은 재시도를 합니다(알림이 늦거나 놓치지 않게).
+        String ackToken = data.get("ackToken");
+        DeliveryReporter.Outcome before = reporter().reportBeforeShow(decision.notificationId, ackToken);
         if (decision.isEmergency()) {
-            IncidentActiveCheck.Result result = activeCheck.check(decision.notificationId, decision.incidentId, data.get("ackToken"));
-            if (!PushDisplayPolicy.shouldShow(result)) return;
+            if (!PushDisplayPolicy.shouldShow(before.result)) return;
+            AckTokenStore.put(this, decision.notificationId, ackToken);
         }
         synchronized (LOCK) {
             ShownNotificationIds shown = shownIds();
@@ -74,6 +85,17 @@ public class CareMessagingService extends MessagingService {
 
             shown.markIfNew(decision.notificationId);
             prefs().edit().putString(KEY_SHOWN, shown.serialize()).apply();
+        }
+        reporter().reportRest(decision.notificationId, ackToken, before);
+    }
+
+    /** 앱이 앞에 있을 때의 도착 보고. 결과는 쓰지 않습니다(끝난 사건은 앱 안의 긴급 창이 사건 상세로 거릅니다). */
+    private void reportDelivered(Map<String, String> data) {
+        try {
+            PushDisplayPolicy.Decision decision = PushDisplayPolicy.decide(data);
+            if (decision != null) reporter().check(decision.notificationId, decision.incidentId, data.get("ackToken"));
+        } catch (RuntimeException ignored) {
+            // 보고하지 못해도 서비스가 죽지 않게 합니다.
         }
     }
 

@@ -53,10 +53,19 @@ describe("CM-091 업데이트 안내", () => {
     expect(screen.getByText(/업데이트 주소를 찾지 못했습니다/)).toBeTruthy();
   });
 
-  it("보안 차단이면 더 쓸 수 없다고 알리고, 긴급 띠 자리를 둔다", () => {
-    render(<UpdateRequired block={{ ...block, securityBlocked: true }} downloadUrl="https://example.test/app.apk" band={<div>띠 자리</div>} />);
+  it("보안 차단이면 더 쓸 수 없다고 알린다(띠 없음)", () => {
+    render(<UpdateRequired block={{ ...block, securityBlocked: true }} downloadUrl="https://example.test/app.apk" />);
     expect(screen.getByText("이 버전은 더 이상 쓸 수 없습니다.")).toBeTruthy();
-    expect(screen.getByText("띠 자리")).toBeTruthy();
+    expect(screen.getByText("0.1.0")).toBeTruthy();
+  });
+
+  it("보안 차단이고 사건 중 긴급 띠가 있으면 띠와 업데이트 버튼만 보인다(이슈 127)", () => {
+    render(<UpdateRequired block={{ ...block, securityBlocked: true }} downloadUrl="https://example.test/app.apk" band={<div>띠</div>} />);
+    expect(screen.getByText("띠")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "업데이트" })).toBeTruthy();
+    expect(screen.queryByText("이 버전은 더 이상 쓸 수 없습니다.")).toBeNull();
+    expect(screen.queryByText("0.1.0")).toBeNull();
+    expect(screen.queryByText("0.2.0")).toBeNull();
   });
 });
 

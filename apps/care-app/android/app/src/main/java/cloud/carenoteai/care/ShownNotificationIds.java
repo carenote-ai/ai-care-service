@@ -35,6 +35,13 @@ final class ShownNotificationIds {
         return true;
     }
 
+    /** 오래된 것부터 지워 `max`개만 남기고, 지운 ID를 돌려줍니다(그 ID에 딸린 값을 함께 지우려고, #127 `AckTokenStore`). */
+    List<String> trimTo(int max) {
+        List<String> dropped = new ArrayList<>();
+        while (ids.size() > Math.max(1, max)) dropped.add(ids.remove(0));
+        return dropped;
+    }
+
     String serialize() {
         return String.join(SEPARATOR, ids);
     }

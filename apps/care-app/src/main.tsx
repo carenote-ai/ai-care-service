@@ -29,7 +29,7 @@ createRoot(document.getElementById("root")!).render(
       <RecipientPhoneProvider session={recipientPhone}>
       <RecipientPhonePushRegistrar />
       <SessionProvider services={services}>
-        <UpdateRequiredGate gate={services.versionGate ?? null}>
+        <UpdateRequiredGate gate={services.versionGate ?? null} emergencyBand={services.emergencyBand ?? null} api={services.api}>
           <PushRegistrar />
           <PushSettingsReporter />
           <OfflineListSync store={services.offlineList ?? null} logs={services.offlineViewLogs ?? null} />

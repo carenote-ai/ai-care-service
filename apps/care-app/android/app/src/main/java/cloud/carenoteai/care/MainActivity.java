@@ -36,6 +36,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CarePermissionsPlugin.class);
         registerPlugin(CareSecureStoragePlugin.class);
         registerPlugin(CareExternalLinkPlugin.class);
+        registerPlugin(CareEmergencyBandPlugin.class);
         if (savedInstanceState == null) {
             // 새로 켤 때: 긴급 알림 누름이면 내장 화면, 아니면 원격 화면입니다.
             embeddedMode = embeddedQueryOf(getIntent()) != null;

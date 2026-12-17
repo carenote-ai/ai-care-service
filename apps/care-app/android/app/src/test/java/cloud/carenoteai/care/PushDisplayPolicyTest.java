@@ -93,7 +93,6 @@ public class PushDisplayPolicyTest {
         assertTrue(PushDisplayPolicy.shouldShow(IncidentActiveCheck.Result.ACTIVE));
         assertFalse(PushDisplayPolicy.shouldShow(IncidentActiveCheck.Result.ENDED));
         assertTrue(PushDisplayPolicy.shouldShow(IncidentActiveCheck.Result.UNKNOWN));
-        assertEquals(IncidentActiveCheck.Result.UNKNOWN, IncidentActiveCheck.NOT_CONNECTED.check("n-1", "i-1", "t"));
     }
 
     @Test
