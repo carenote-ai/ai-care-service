@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { HEADERS } from "../common.js";
 import { ERRORS } from "../errors/index.js";
-import { DlqResult, EmergencyBandResponse, FailedNotificationListItem, FailedNotificationListQuery, NotificationEventRequest, NotificationEventResponse } from "./index.js";
+import { DlqResult, EmergencyBandResponse, FailedNotificationListItem, FailedNotificationListQuery, NotificationContentResponse, NotificationEventRequest, NotificationEventResponse } from "./index.js";
 
 const at = "2026-12-08T14:32:44+09:00";
 
@@ -117,5 +117,24 @@ describe("관리자 발송 실패 이력 (F-ADM-02, `AD-062`)", () => {
   it("DLQ 처리 결과는 세 가지다 (07장 4-5, 부록 B 177번)", () => {
     expect(DlqResult.options).toEqual(["ADVANCED", "ALREADY_ADVANCED", "STALE_HELD"]);
     expect(FailedNotificationListItem.safeParse({ ...item, dlqResult: "RETRIED" }).success).toBe(false);
+  });
+});
+
+describe("알림 문구 조회 응답", () => {
+  it("대상이 없는 칸은 null이다", () => {
+    const content = {
+      notificationId: randomUUID(),
+      type: "INCIDENT_GUARDIAN",
+      channel: "EMERGENCY",
+      step: null,
+      incidentId: randomUUID(),
+      reportId: null,
+      visitLogId: null,
+      recipientId: null,
+      title: "제목",
+      body: "본문",
+      createdAt: at,
+    };
+    expect(NotificationContentResponse.parse(content)).toEqual(content);
   });
 });

@@ -13,16 +13,19 @@ import { notificationRoutes, type NotificationRoutesDeps } from "./notifications
 import { reportRoutes, type ReportRoutesDeps } from "./reports/reports.routes.js";
 import { pushTokenRoutes, type PushTokenRoutesDeps } from "./push-tokens/index.js";
 import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipients.routes.js";
+import { guardianRoutes, type GuardianRoutesDeps } from "./guardians/guardians.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
 import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
 import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
+import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
 import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
+import { chatRoutes, type ChatRoutesDeps } from "./chat/chat.routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
@@ -30,14 +33,18 @@ export interface BuildAppOptions {
   checkDatabase: () => Promise<void>;
   /** 감지 이벤트 경로(#100)의 의존성. 없으면 그 경로를 등록하지 않습니다(DB 없이 도는 시험). */
   deviceEvents?: DeviceEventsDeps;
+  /** 감지 설정 `GET /devices/{deviceId}/config`(#95). 없으면 등록하지 않습니다. */
+  deviceConfig?: DeviceConfigDeps;
   /** 로그인·토큰·`GET /users/me`(#82)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   auth?: AuthDeps;
-  /** 담당자 가입 신청·승인·반려·재신청(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
+  /** 담당자 가입 신청·승인·반려·재신청(#86)과 보호자 초대 코드 가입(#119). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   signup?: SignupRoutesDeps;
   /** 기관 목록 `GET /agencies`(#86). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   agencies?: AgencyRoutesDeps;
   /** 대상자·담당자 배정(#90)의 의존성. 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   recipients?: RecipientRoutesDeps;
+  /** 보호자 초대 코드·연결(#119). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 보호자 가입은 `signup`이 엽니다. */
+  guardians?: GuardianRoutesDeps;
   /** 사건 목록·상세·좌표·열람 연장(#130). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키나 `_enc` 암호화 키가 없는 환경, DB 없이 도는 시험). */
   incidents?: IncidentRoutesDeps;
   /** 조치 기록(#108). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -58,6 +65,8 @@ export interface BuildAppOptions {
   deviceManagement?: DeviceManagementRoutesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 보고서 질문 `POST /chat/questions`(#167). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  chat?: ChatRoutesDeps;
   /** 사용자·기기 WebSocket(`/api/v1/realtime`)과 `GET /devices/{deviceId}/state`(#101). 없으면 등록하지 않습니다. */
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps };
 }
@@ -107,6 +116,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (deviceEvents) {
         await v1.register(deviceEventRoutes(deviceEvents));
       }
+      if (options.deviceConfig) {
+        await v1.register(deviceConfigRoutes(options.deviceConfig));
+      }
       if (options.auth) {
         await v1.register(authRoutes(options.auth));
         await v1.register(userRoutes(options.auth));
@@ -121,6 +133,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.recipients) {
         await v1.register(recipientRoutes(options.recipients));
       }
+      if (options.guardians) {
+        await v1.register(guardianRoutes(options.guardians));
+      }
       if (options.incidents) {
         await v1.register(incidentRoutes(options.incidents));
       }
@@ -132,6 +147,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.reports) {
         await v1.register(reportRoutes(options.reports));
+      }
+      if (options.chat) {
+        await v1.register(chatRoutes(options.chat));
       }
       if (options.pushTokens) {
         await v1.register(pushTokenRoutes(options.pushTokens));

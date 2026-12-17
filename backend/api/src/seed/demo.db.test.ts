@@ -67,6 +67,8 @@ describe.skipIf(!TEST_DB_URL)("운영 시연 시드 명령 (12/9 회의)", () =>
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${name}`;
     const pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     pools.push(pool);
     await migrateUp(pool);
     return { url: url.toString(), pool, db: drizzle(pool, { schema }) };
@@ -88,6 +90,7 @@ describe.skipIf(!TEST_DB_URL)("운영 시연 시드 명령 (12/9 회의)", () =>
       logger: createLogger({ service: "test", level: "debug", write: (line) => void lines.push(line) }),
       openDb: (dbUrl) => {
         const pool = new pg.Pool({ connectionString: dbUrl });
+        pool.on("error", () => {});
         return { db: drizzle(pool, { schema }), close: () => pool.end() };
       },
       ...(createKms ? { createKms } : {}),

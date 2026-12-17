@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DeviceEvent, FallDetectedEvent, LANDMARK_MODEL, POSE_LANDMARKS, SKELETON_SCHEMA_VERSION, type ClipFrame, type Landmarks, type SkeletonClip } from "@ai-care/contracts";
+import { DeviceEvent, FallDetectedEvent, LANDMARK_MODEL, POSE_LANDMARKS, SKELETON_SCHEMA_VERSION_WITHOUT_Z, type ClipFrame, type Landmarks, type SkeletonClip } from "@ai-care/contracts";
 import type { z } from "zod";
 
 // 관리자 모의 낙상(명세 02 F-ADM-05 2번, 부록 B 292번)이 서버 안에서 만드는 낙상 감지 이벤트.
@@ -11,8 +11,8 @@ import type { z } from "zod";
 type FallEvent = z.infer<typeof FallDetectedEvent>;
 
 /**
- * 이벤트의 설정 버전. 설정 버전 보관(#95)이 들어오기 전에는 서버가 어떤 값이든 지금 설정으로 계산합니다(`currentFallConfigResolver`).
- * #95가 들어오면 이 값을 서버의 지금 설정 버전으로 바꿔야 합니다. 아니면 서버 최종 확인이 `CONFIG_VERSION_UNKNOWN`으로 어긋납니다.
+ * 설정 버전을 넘기지 않았을 때 싣는 값. 서버(`main.ts`)는 지금 설정 버전(#95)을 넘기므로 이 값은 시험에서만 쓰입니다.
+ * 보관에 없는 버전이라 서버 최종 확인이 `CONFIG_VERSION_UNKNOWN`으로 어긋납니다.
  */
 export const MOCK_FALL_CONFIG_VERSION = "server-mock-fall";
 
@@ -157,7 +157,7 @@ function buildClip(startAt: Date): SkeletonClip {
     const posture = fallen < 0 ? "STANDING" : fallen < FALL_FRAMES ? "UNKNOWN" : "LYING";
     frames.push({ t: i * (1000 / CLIP_FPS), posture, lm: toLandmarks(blend(STANDING, LYING, progress)) });
   }
-  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION, landmarkModel: LANDMARK_MODEL };
+  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION_WITHOUT_Z, landmarkModel: LANDMARK_MODEL };
 }
 
 /**

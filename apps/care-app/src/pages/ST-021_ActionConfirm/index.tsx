@@ -1,6 +1,6 @@
 import { Alert, ChoiceChips, ConfirmDialog, TextArea } from "@ai-care/ui";
 import { ACTION_MEMO_MAX_LENGTH, type ChosenCloseMethod } from "../../api/index.js";
-import { CLOSE_METHOD_CHOICES, CONFIRM_HEADLINE, needsCloseMethod } from "../../features/incident/actionConfirm.js";
+import { CLOSE_METHOD_CHOICES, CONFIRM_DETAIL, CONFIRM_HEADLINE, needsCloseMethod } from "../../features/incident/actionConfirm.js";
 import type { FlowPhase } from "../../features/incident/useActionFlow.js";
 import type { ActionButtonKey } from "../../features/incident/view.js";
 
@@ -30,7 +30,7 @@ const CONFIRM_LABEL: Record<FlowPhase, string> = {
 };
 
 /**
- * ST-021 조치 확인 (창, 명세 05장). 대상자 이름과 고른 조치를 크게 다시 보여 주고, 종료 수단(오탐·현장 대응만)과 메모(선택)를 받아
+ * ST-021 조치 확인 (아래에서 올라오는 창, 명세 05장). 대상자 이름과 고른 조치를 크게 다시 보여 주고, 종료 수단(오탐·현장 대응만)과 메모(선택)를 받아
  * "확인"을 누르면 저장합니다. 오탐과 현장 대응은 종료 수단을 골라야 "확인"이 눌리고, 119 신고는 수단을 묻지 않습니다.
  */
 export function ActionConfirm(props: ActionConfirmProps) {
@@ -39,6 +39,7 @@ export function ActionConfirm(props: ActionConfirmProps) {
   return (
     <ConfirmDialog
       open
+      sheet
       title="조치 확인"
       confirmLabel={CONFIRM_LABEL[phase]}
       tone={actionKey === "CALL_119" ? "danger" : "default"}
@@ -51,6 +52,7 @@ export function ActionConfirm(props: ActionConfirmProps) {
         <div className="flex flex-col items-center gap-2 text-center">
           <p className="text-huge font-bold text-fg-strong">{props.recipientName} 님</p>
           <p className="text-big font-bold text-fg-primary">{CONFIRM_HEADLINE[actionKey]}</p>
+          {CONFIRM_DETAIL[actionKey] ? <p className="text-fg-subtle">{CONFIRM_DETAIL[actionKey]}</p> : null}
         </div>
 
         {needsCloseMethod(actionKey) ? (

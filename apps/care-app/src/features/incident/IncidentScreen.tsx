@@ -9,7 +9,9 @@ import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { useEmergencyControls } from "../emergency/EmergencyContext.js";
-import { useExtendContactView, useIncidentCache, useIncidentDetail, useReadReport } from "./queries.js";
+import { useChatScope } from "../reportChat/context.js";
+import { ClipPlayer } from "./ClipPlayer.js";
+import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
 import { useActionFlow } from "./useActionFlow.js";
 import { useNowMs } from "./useNowMs.js";
 import { screenFor, stripContact } from "./view.js";
@@ -30,12 +32,15 @@ export function IncidentScreen() {
   const { me } = useSession();
   const controls = useEmergencyControls();
   const { query, accountId } = useIncidentDetail(incidentId);
+  const clips = useIncidentClips(accountId, incidentId);
   const cache = useIncidentCache(accountId, incidentId);
   const extend = useExtendContactView(accountId, incidentId);
   const actionFlow = useActionFlow(accountId, incidentId, me?.name ?? "");
   const detail = query.data;
   const nowMs = useNowMs(true);
   const screen = detail ? screenFor(detail, nowMs) : null;
+  // 챗봇: 사건 대응(ST-020·021)과 아직 어느 화면인지 모를 때는 숨기고, 사건 기록(ST-031)은 그 대상자로 묻습니다(#689).
+  useChatScope(screen === "RECORD" ? { recipientId: detail?.recipient.id } : { hidden: true });
 
   // 열람 보고에 쓸 알림 ID: 푸시로 들어온 값(라우터 상태)이 먼저이고, 없으면 사건 상세가 준 내 알림 ID입니다(푸시 없이 연 경우, F-NTF-03).
   useReadReport(notificationIdFrom(location.state) ?? detail?.myNotification?.id ?? null, screen === "RESPONSE");
@@ -102,6 +107,7 @@ export function IncidentScreen() {
       <>
         <IncidentRecord
           detail={detail}
+          player={<ClipPlayer query={clips} />}
           onBack={onBack}
           isStale={isStale}
           nowMs={nowMs}
@@ -119,6 +125,7 @@ export function IncidentScreen() {
     <>
       <IncidentResponse
         detail={detail}
+        player={<ClipPlayer query={clips} />}
         nowMs={nowMs}
         onBack={onBack}
         otherIncidentCount={otherIncidentCount}

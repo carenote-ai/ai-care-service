@@ -43,7 +43,7 @@ import { escalationTimerKey } from "./timers.js";
 // 좌표는 #101의 검사(`recheck.service.ts`, 토큰·연결된 폰·요청 번호·순번·받은 시각)를 통과한 것으로 보고 판정 자료에 바로 넣습니다.
 // 받은 시각은 시험의 서버 시계(`clockMs`)이고, 재확인 판정도 같은 시계로 봅니다(기기 시각을 쓰지 않음).
 
-const { devices, emergencyCalls, guardians, incidentDevices, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, recipients } = schema;
+const { auditLogs, devices, emergencyCalls, guardians, incidentDevices, incidentEvents, incidents, notifications, outboxMessages, recipientAssignments, recipients } = schema;
 const ADDRESS_DETAIL = "서울특별시 종로구 시험로 12길 301호";
 const HEALTH_NOTE = "혈압약 복용 중";
 const RECIPIENT_NAME = "시험대상 박순자";
@@ -231,7 +231,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
   }
 
   /** 검사를 통과한 재확인 좌표를 `fromSecAgo`초 전부터 지금까지 0.2초마다 넣습니다. */
-  async function frames(w: World, deviceIndex: number, posture: "LYING" | "SITTING" | "SIT_OR_STAND" | "UNKNOWN", options: { fromSecAgo?: number; toSecAgo?: number; isMoving?: boolean } = {}) {
+  async function frames(w: World, deviceIndex: number, posture: "LYING" | "SITTING" | "STANDING" | "SIT_OR_STAND" | "UNKNOWN", options: { fromSecAgo?: number; toSecAgo?: number; isMoving?: boolean } = {}) {
     const incident = await incidentOf(w.incidentId);
     const from = clockMs - (options.fromSecAgo ?? 6) * 1000;
     const to = clockMs - (options.toSecAgo ?? 0) * 1000;
@@ -496,7 +496,9 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       for (const secret of [RECIPIENT_NAME, ADDRESS_DETAIL, HEALTH_NOTE]) {
         expect(text).not.toContain(secret);
       }
-      expect(text).not.toMatch(/\d{2,4}-\d{3,4}-\d{4}/);
+      // 사건 ID(UUID)는 숫자만 있는 조각이 이어지면 전화번호 모양으로 잡힙니다(예: `…0012-3456-4789-…`, 무작위 UUID의 약 3%).
+      // 위에서 사건 ID가 들어 있는 것은 확인했으니, 사건 ID 자리를 지운 글에서 전화번호 모양이 없는지 봅니다(#637).
+      expect(text.replaceAll(w.incidentId, "<사건 ID>")).not.toMatch(/\d{2,4}-\d{3,4}-\d{4}/);
       expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({
         isAutoCallEligible: false,
         autoCallBlockedReason: "SCORE_BELOW_HIGH_THRESHOLD",
@@ -1336,7 +1338,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
         expect(await guard(push.message)).toBe(true);
       }
       // 운영 알림(#80) 한 번
-      expect(app.opsTransport.sent.filter((t) => t.includes("119 보류"))).toHaveLength(1);
+      expect(app.opsTransport.sent.filter((t) => t.includes("CALL_HOLD_ENTERED"))).toHaveLength(1);
       // 5분 타이머
       const [holdTimer] = await timers(w.incidentId, "CALL_HOLD");
       expect(holdTimer).toMatchObject({ delaySec: config.alert.call_hold_wait_min * 60 });
@@ -1366,7 +1368,9 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       const app = worker({ alert: NO_SYSTEM_CAP });
       const done = await holdThen119(w, app);
       expect(done.callHoldReason).toBe("DAILY_CAP");
-      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "CALL_HOLD")?.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP"] });
+      const holdDetail = (await eventsOf(w.incidentId)).find((e) => e.kind === "CALL_HOLD")?.detail;
+      expect(holdDetail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP"] });
+      expect(holdDetail).not.toHaveProperty("mismatchReasons"); // 점수 불일치가 아니면 칸이 없음(#406)
     });
 
     it("MISMATCH 사건도 바로 보내지 않고 119 보류를 거쳐 위험 지속이면 119가 나가고, call_hold_reason은 MISMATCH다", async () => {
@@ -1374,6 +1378,40 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       const app = worker({ alert: NO_SYSTEM_CAP });
       const done = await holdThen119(w, app);
       expect(done.callHoldReason).toBe("MISMATCH");
+    });
+
+    it("서버 현재 설정 버전과 다른 기기의 MISMATCH 사건도 똑같이 보류되고, 사건 이력 CALL_HOLD에 그 사유(CONFIG_STALE 포함)가 남는다 (#406)", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      const incident = await incidentOf(w.incidentId);
+      // 감지 이벤트 서버 검증(api)이 사건을 만든 기록에 남긴 보안 이벤트와 같은 모양. 병합된 다른 기록의 줄보다 사건을 만든 기록의 줄을 씁니다.
+      const auditRow = (eventId: string, reasons: string[], occurredAt: Date) => ({
+        eventId: randomUUID(),
+        actorType: "DEVICE" as const,
+        actorId: w.deviceIds[0]!,
+        action: "DEVICE_EVENT_MISMATCH",
+        targetType: "DEVICE",
+        targetId: w.deviceIds[0]!,
+        result: "FAILURE",
+        detail: { securityEvent: true, eventId, incidentId: w.incidentId, reasons, appVersion: "1.0.0", configVersion: "v-old" },
+        occurredAt,
+      });
+      await env.db.insert(auditLogs).values([
+        auditRow(randomUUID(), ["CLIP_INCONSISTENT"], new Date(Date.now() - 300_000)),
+        auditRow(incident.sourceEventId, ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"], new Date()),
+      ]);
+      const app = worker({ alert: NO_SYSTEM_CAP });
+      const done = await holdThen119(w, app);
+      expect(done.callHoldReason).toBe("MISMATCH");
+      const holds = (await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD");
+      expect(holds).toHaveLength(1);
+      expect(holds[0]!.detail).toMatchObject({ reason: "MISMATCH", reasons: ["MISMATCH"], mismatchReasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"] });
+    });
+
+    it("MISMATCH 사건의 보안 이벤트를 찾지 못하면 mismatchReasons는 null이고 보류는 그대로다 (#406)", async () => {
+      const w = await world({ verification: "MISMATCH" });
+      const done = await holdThen119(w, worker({ alert: NO_SYSTEM_CAP }));
+      expect(done.callHoldReason).toBe("MISMATCH");
+      expect((await eventsOf(w.incidentId)).find((e) => e.kind === "CALL_HOLD")?.detail).toMatchObject({ mismatchReasons: null });
     });
 
     it("하루 상한과 MISMATCH가 함께면 보류는 한 번, call_hold_reason은 DAILY_CAP, 이력에는 두 사유가 모두 남는다", async () => {
@@ -1385,6 +1423,120 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       const holds = (await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD");
       expect(holds).toHaveLength(1);
       expect(holds[0]!.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP", "MISMATCH"] });
+    });
+
+    describe("시연 낙상 감지 민감도(`sit`)의 점수 불일치 (부록 B 339번)", () => {
+      /** 관리자가 고른 묶음을 한 줄 표에 두고 `run`을 돌린 뒤 지웁니다(표는 한 줄뿐이라 다른 시험에 남기지 않음). */
+      async function withPreset(preset: "sit" | "normal", run: () => Promise<void>) {
+        const { user: admin } = await createUser(env.db);
+        await env.db.insert(schema.fallSensitivitySettings).values({ preset, updatedBy: admin.id });
+        try {
+          await run();
+        } finally {
+          await env.db.delete(schema.fallSensitivitySettings);
+        }
+      }
+
+      it("시연 묶음이면 MISMATCH 사건은 119 보류 없이 바로 119가 나간다. MISMATCH 표시는 그대로이고 보류 알림·보류 운영 알림은 없다", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null, verification: "MISMATCH" });
+          expect(await callsOf(w.incidentId)).toHaveLength(1);
+          expect(app.mock119.sent).toHaveLength(1);
+          expect((await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD")).toHaveLength(0);
+          expect((await notesOf(w.incidentId)).filter((n) => n.title.includes("119 신고 보류"))).toHaveLength(0);
+          expect(app.opsTransport.sent.filter((t) => t.includes("CALL_HOLD_ENTERED"))).toHaveLength(0);
+        });
+      });
+
+      it("보통 묶음이 저장돼 있으면 MISMATCH 사건은 그대로 119 보류를 거친다", async () => {
+        await withPreset("normal", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const done = await holdThen119(w, app);
+          expect(done.callHoldReason).toBe("MISMATCH");
+        });
+      });
+
+      it("시연 묶음이면 점수 60인 MISMATCH 낙상도 자동 신고 조건을 채워 보류 없이 119가 나간다 (#733)", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ score: 60, verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: true });
+          expect(await callsOf(w.incidentId)).toHaveLength(1);
+        });
+      });
+
+      it("보통 묶음이면 점수 60인 낙상은 위험 지속이어도 자동 신고 조건 미달이라 119가 나가지 않는다 (#733)", async () => {
+        await withPreset("normal", async () => {
+          const w = await world({ score: 60 });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "NOTIFYING_2ND", recheckResult: "DANGER_PERSISTS" });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: false });
+          expect(await callsOf(w.incidentId)).toHaveLength(0);
+        });
+      });
+
+      it("시연 묶음이면 재확인 때 앉아 있어도 위험 지속으로 보고 119가 나간다 (부록 B 340번)", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "SITTING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", recheckResult: "DANGER_PERSISTS" });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ result: "DANGER_PERSISTS", reason: "NOT_UPRIGHT" });
+          expect(app.mock119.sent).toHaveLength(1);
+        });
+      });
+
+      it("시연 묶음이어도 선 자세가 회복 시간을 채우면 회복으로 119가 나가지 않는다 (부록 B 340번)", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "STANDING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RECOVERY_PENDING", recheckResult: "RECOVERED" });
+          expect(app.mock119.sent).toHaveLength(0);
+        });
+      });
+
+      it("보통 묶음이면 재확인 때 앉음이 회복 시간을 채우면 그대로 회복이다", async () => {
+        await withPreset("normal", async () => {
+          const w = await world();
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "SITTING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RECOVERY_PENDING", recheckResult: "RECOVERED" });
+        });
+      });
+
+      it("시연 묶음이어도 하루 상한에 닿으면 보류하고, 사유에 MISMATCH는 넣지 않는다", async () => {
+        await withPreset("sit", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day);
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const done = await holdThen119(w, app);
+          expect(done.callHoldReason).toBe("DAILY_CAP");
+          const holds = (await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD");
+          expect(holds).toHaveLength(1);
+          expect(holds[0]!.detail).toMatchObject({ reason: "DAILY_CAP", reasons: ["DAILY_CAP"] });
+          expect(holds[0]!.detail).not.toHaveProperty("mismatchReasons");
+        });
+      });
     });
 
     it("하루 상한에 닿기 전(4건)이면 보류 없이 바로 119다", async () => {
@@ -2110,7 +2262,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       expect(deferred).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "CAP_DEFERRED", callHoldReason: null });
       expect(await callsOf(w.incidentId)).toHaveLength(0);
       expect(app.mock119.sent).toHaveLength(0);
-      expect(app.opsTransport.sent.filter((t) => t.includes("시스템 전체 상한"))).toHaveLength(1);
+      expect(app.opsTransport.sent.filter((t) => t.includes("SYSTEM_CAP_DEFERRED"))).toHaveLength(1);
       // 사람에게 가는 알림을 멈추거나 재알림을 반복하지 않습니다(새 알림 없음).
       expect(await notesOf(w.incidentId)).toHaveLength(0);
 

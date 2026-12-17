@@ -5,6 +5,9 @@ buildscript {
     }
     dependencies {
         classpath("org.yaml:snakeyaml:2.5")
+        // FCM 데이터 메시지 `CHECK_STATE`(이슈 #122). 담당자 앱(apps/care-app/android)과 같은 판입니다.
+        // app/google-services.json이 있을 때만 app이 이 플러그인을 씁니다.
+        classpath("com.google.gms:google-services:4.5.0")
     }
 }
 

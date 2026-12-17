@@ -5,6 +5,7 @@ import { createAuditApi } from "./audit";
 import { createAuthApi } from "./auth";
 import type { Http } from "./client";
 import { createDevicesApi } from "./devices";
+import { createGuardiansApi } from "./guardians";
 import { createIncidentsApi } from "./incidents";
 import { createOrganizationsApi } from "./organizations";
 import { createRecipientsApi } from "./recipients";
@@ -17,7 +18,7 @@ describe("AdminApi 조립", () => {
   it("기능별 파일의 호출 이름이 서로 겹치지 않는다", () => {
     const http = { anon: {} as Http, authed: {} as Http };
     const parts = [
-      createAuthApi, createRecipientsApi, createSignupApprovalsApi, createUsersApi, createOrganizationsApi,
+      createAuthApi, createRecipientsApi, createGuardiansApi, createSignupApprovalsApi, createUsersApi, createOrganizationsApi,
       createDevicesApi, createIncidentsApi, createReportsApi, createAuditApi, createSettingsApi,
     ].map((create) => Object.keys(create(http)));
     const all = parts.flat();

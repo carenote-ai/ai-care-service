@@ -35,12 +35,26 @@ describe("CM-001 시작과 CM-010 로그인", () => {
     renderApp("/");
     await logIn("NOBODY");
     expect(await screen.findByText("로그인 ID 또는 비밀번호가 맞지 않습니다.")).toBeTruthy();
+    // 오류가 붙은 칸(비밀번호)으로 초점이 가서 화면 읽기 도구가 오류를 읽습니다.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("비밀번호")));
   });
 
-  it("빈 값은 서버가 거부하고 안내 문구를 보인다", async () => {
+  it("빈 칸은 그 칸 아래에 안내 문구를 보인다", async () => {
     renderApp("/");
     await logIn("TEST-S01", "");
-    expect(await screen.findByText("로그인 ID와 비밀번호를 입력해 주세요.")).toBeTruthy();
+    expect(await screen.findByText("비밀번호를 입력해 주세요.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // 첫 오류 칸으로 초점이 가고, 그 칸이 오류 문구와 이어져 있습니다.
+    const field = screen.getByLabelText("비밀번호");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(document.getElementById(field.getAttribute("aria-describedby")!.split(" ")[0]!)?.textContent).toBe("비밀번호를 입력해 주세요.");
+  });
+
+  it("두 칸이 모두 비면 첫 칸(로그인 ID)으로 초점이 간다", async () => {
+    renderApp("/");
+    await logIn("", "");
+    expect(await screen.findByText("로그인 ID를 입력해 주세요.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("로그인 ID")));
   });
 
   it("잠긴 계정은 남은 시간을 보인다", async () => {
@@ -168,10 +182,14 @@ describe("CW-010 생활지원사 홈", () => {
     expect(await screen.findByText("홍○○")).toBeTruthy();
     expect(screen.getAllByText("정상").length).toBe(2);
     expect(screen.getByText("주의")).toBeTruthy();
-    expect(screen.getByText("안부확인 완료")).toBeTruthy();
-    expect(screen.getAllByText("안부확인 미입력").length).toBe(2);
-    expect(screen.getByText("보완 요청 1건")).toBeTruthy();
-    expect(screen.getByText("추출 확인 2건")).toBeTruthy();
+    expect(screen.getByText("오늘 안부확인을 마쳤습니다")).toBeTruthy();
+    expect(screen.getByText("완료")).toBeTruthy();
+    expect(screen.getAllByText("오늘 안부확인이 아직 없습니다").length).toBe(2);
+    expect(screen.getByText("안부확인 1/3")).toBeTruthy();
+    // 마친 대상자도 "입력" 버튼은 남습니다(명세 CW-010 4번).
+    expect(screen.getAllByRole("button", { name: /안부확인 입력$/ }).length).toBe(4);
+    expect(screen.getByRole("link", { name: /보완 요청/ }).textContent).toBe("보완 요청1건");
+    expect(screen.getByRole("link", { name: /추출 확인/ }).textContent).toBe("추출 확인2건");
   });
 
   it("목록은 불러오는 중 → 불러오지 못함(다시 시도) → 항목 상태를 차례로 보인다", async () => {

@@ -1,0 +1,2 @@
+# 새 worktree에 복사할 개인 파일(.gitignore에 있는 것만 복사됨)
+.claude/settings.local.json

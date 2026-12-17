@@ -4,7 +4,16 @@ import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type OpsAlertInput } from "@ai-care/shared";
+import {
+  createFieldCipher,
+  createLogger,
+  createMemoryDedupe,
+  createOpsAlerter,
+  FakeOpsAlertTransport,
+  issueAccessToken,
+  loadConfig,
+  type OpsAlertInput,
+} from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
@@ -50,9 +59,15 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   let detailApp: FastifyInstance;
   const sent: string[] = [];
   const opsAlerts: OpsAlertInput[] = [];
+  /** 서비스가 남긴 로그 줄(JSON). 병합과 추가 감지의 구분은 로그에만 남습니다(#561). */
+  const logLines: string[] = [];
   /** 시험마다 바꾸는 설정 버전 조회. 기본은 지금 설정만 압니다. */
   let versions = new Map<string, FallConfig>();
   const resolve: FallConfigResolver = (v) => versions.get(v) ?? null;
+  /** 서버 현재 설정 버전(#406 `CONFIG_STALE`). null이면 견주지 않습니다(이 기능 전의 시험과 같음). */
+  let currentVersion: string | null = null;
+  /** 서버는 요청 때 DB에서 버전을 읽습니다(#673). 기본은 `currentVersion`을 그대로 돌려줍니다. */
+  let readCurrentVersion: () => string | null | Promise<string | null> = () => currentVersion;
 
   beforeAll(async () => {
     dbName = `ai_care_test_${randomBytes(6).toString("hex")}`;
@@ -63,9 +78,11 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
-    const logger = createLogger({ service: "test", write: () => undefined });
+    const logger = createLogger({ service: "test", write: (line) => void logLines.push(line) });
     const outbox = createOutbox({
       db,
       sqs: { send: async (_queue, body) => void sent.push(body) },
@@ -80,6 +97,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         outbox,
         config,
         resolveFallConfig: resolve,
+        currentConfigVersion: () => readCurrentVersion(),
         verifyDeviceToken: (await import("./device-token.js")).createDeviceTokenVerifier(SECRET),
         sendOpsAlert: async (input) => {
           opsAlerts.push(input);
@@ -114,8 +132,11 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
 
   beforeEach(() => {
     versions = new Map([["v-current", fall]]);
+    currentVersion = null;
+    readCurrentVersion = () => currentVersion;
     sent.length = 0;
     opsAlerts.length = 0;
+    logLines.length = 0;
   });
 
   // ── 자료 ───────────────────────────────────────────────────────────────
@@ -222,13 +243,13 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   const fullScore = fall.weight_hip_drop + fall.weight_torso_change + fall.weight_box_flip + fall.weight_still;
 
   /** `lateSec`: 보낸 때 − 확정한 때. 기기 시각은 서버와 일부러 어긋나게(`skewSec`) 둘 수 있습니다. */
-  function fallEvent(options: { lateSec?: number; skewSec?: number; eventId?: string; score?: number; features?: object; configVersion?: string; extra?: object } = {}) {
+  function fallEvent(options: { lateSec?: number; skewSec?: number; eventId?: string; score?: number; features?: object; configVersion?: string; extra?: object; clipVersion?: 1 | 2 } = {}) {
     const sentAt = Date.now() + (options.skewSec ?? 0) * 1000;
     const confirmedAt = sentAt - (options.lateSec ?? 2) * 1000;
     const occurredAt = confirmedAt - fall.still_after_lying_sec * 1000;
     const fps = 15;
-    const lm = Array.from({ length: 33 }, () => [0.5, 0.5, 0.9]);
-    const count = fps * fall.clip_before_sec;
+    const lm = Array.from({ length: 33 }, () => (options.clipVersion === 2 ? [0.5, 0.5, -0.42, 0.9] : [0.5, 0.5, 0.9]));
+    const count = fps * (fall.clip_before_sec + fall.clip_after_sec);
     return {
       eventId: options.eventId ?? randomUUID(),
       type: "FALL_DETECTED",
@@ -241,8 +262,9 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         features: { ...strongFeatures(), ...options.features },
         clip: {
           fps,
-          startAt: new Date(occurredAt - fall.clip_before_sec * 1000).toISOString(),
+          startAt: new Date(occurredAt - (fall.clip_before_sec + fall.clip_after_sec) * 1000).toISOString(),
           frames: Array.from({ length: count }, (_, i) => ({ t: Math.round((i * 1000) / fps), posture: i === count - 1 ? "LYING" : "STANDING", lm })),
+          ...(options.clipVersion ? { schemaVersion: options.clipVersion } : {}),
         },
       },
       ...options.extra,
@@ -266,6 +288,19 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
   // ── 시험 ───────────────────────────────────────────────────────────────
 
   describe("정상 이벤트", () => {
+    it.each([
+      { name: "버전 2는 z까지 그대로, 2로", clipVersion: 2 as const, stored: 2, joint: [0.5, 0.5, -0.42, 0.9] },
+      { name: "버전 1은 1로", clipVersion: 1 as const, stored: 1, joint: [0.5, 0.5, 0.9] },
+      { name: "버전을 보내지 않은 옛 클립은 1로", clipVersion: undefined, stored: 1, joint: [0.5, 0.5, 0.9] },
+    ])("클립 형식 버전: $name 저장한다 (#817)", async ({ clipVersion, stored, joint }) => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent(clipVersion ? { clipVersion } : {}));
+      expect(res.statusCode).toBe(201);
+      const [clip] = await db.select().from(incidentClips).where(eq(incidentClips.incidentId, res.json().data.incidentId));
+      expect(clip!.schemaVersion).toBe(stored);
+      expect((clip!.frames as { lm: number[][] }[])[0]!.lm[0]).toEqual(joint);
+    });
+
     it("201과 사건 ID가 오고, 사건·카메라·좌표·다음 동작·1차와 보호자 알림·아웃박스가 함께 저장된다", async () => {
       const w = await world();
       const res = await post(w.deviceA, fallEvent());
@@ -453,6 +488,123 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       expect((await outboxOf(id)).length).toBe(outBefore);
     });
 
+    /** 마지막 낙상 처리 로그의 병합 구분(`MERGED`·`ADDITIONAL_DETECTION`, 새 사건이면 null) */
+    const lastMergeKind = () => {
+      const records = logLines.map((line) => JSON.parse(line) as { msg?: string; mergeKind?: string | null }).filter((r) => r.msg === "낙상 이벤트 처리");
+      return records.at(-1)?.mergeKind;
+    };
+
+    it("진행 중 사건을 만든 지 incident.merge_window_sec 안의 감지는 병합, 지난 감지는 추가 감지이고, 설정값을 바꾸면 경계가 따라 바뀐다 (#561)", async () => {
+      const w = await world();
+      const window = config.incident.merge_window_sec;
+      const a = await post(w.deviceA, fallEvent());
+      const id = a.json().data.incidentId as string;
+      expect(lastMergeKind()).toBeNull();
+
+      // 사건을 만든 시각에서 설정값보다 조금 덜 지남: 병합
+      const ageBy = (sec: number) => pool.query(`UPDATE incidents SET detected_at = now() - make_interval(secs => $2) WHERE id = $1`, [id, sec]);
+      await ageBy(window - 5);
+      const inside = await post(w.deviceB, fallEvent());
+      expect(inside.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(lastMergeKind()).toBe("MERGED");
+
+      // 설정값보다 조금 더 지남: 추가 감지(새 사건·새 체인 없음)
+      await ageBy(window + 5);
+      const outBefore = (await outboxOf(id)).length;
+      const outside = await post(w.deviceB, fallEvent());
+      expect(outside.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(lastMergeKind()).toBe("ADDITIONAL_DETECTION");
+      expect((await outboxOf(id)).length).toBe(outBefore);
+
+      // 같은 경과 시간이라도 설정값을 늘리면 병합으로 바뀝니다.
+      config.incident.merge_window_sec = window + 60;
+      try {
+        await post(w.deviceA, fallEvent());
+        expect(lastMergeKind()).toBe("MERGED");
+        // 줄이면 다시 추가 감지입니다.
+        config.incident.merge_window_sec = window - 10;
+        await ageBy(window - 5);
+        await post(w.deviceA, fallEvent());
+        expect(lastMergeKind()).toBe("ADDITIONAL_DETECTION");
+      } finally {
+        config.incident.merge_window_sec = window;
+      }
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      // 병합과 추가 감지 모두 감지한 카메라 한 줄로 남습니다(07장 4-4).
+      expect(await db.select().from(incidentDevices).where(eq(incidentDevices.incidentId, id))).toHaveLength(5);
+    });
+
+    it("다른 기기가 같은 이벤트 번호를 보내도 500이 아니고 각 기기의 사건이 되며, 다시 보내면 각자의 처음 응답이다 (#561)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const a = await post(w.deviceA, event);
+      expect(a.statusCode).toBe(201);
+      const first = a.json().data.incidentId as string;
+      // 진행 중 사건이 없게 끝냅니다.
+      await pool.query(`UPDATE incidents SET status = 'RESOLVED', closed_at = now() WHERE id = $1`, [first]);
+
+      const b = await post(w.deviceB, { ...event, sentAt: new Date().toISOString() });
+      expect(b.statusCode).toBe(201);
+      expect(b.json().data.merged).toBe(false);
+      const second = b.json().data.incidentId as string;
+      expect(second).not.toBe(first);
+      const rows = await db.select().from(incidents).where(eq(incidents.sourceEventId, event.eventId));
+      expect(rows.map((r) => [r.id, r.sourceDeviceId]).sort()).toEqual(
+        [
+          [first, w.deviceA.id],
+          [second, w.deviceB.id],
+        ].sort(),
+      );
+      const cams = await db.select().from(incidentDevices).where(eq(incidentDevices.eventId, event.eventId));
+      expect(cams.map((c) => [c.incidentId, c.deviceId]).sort()).toEqual(
+        [
+          [first, w.deviceA.id],
+          [second, w.deviceB.id],
+        ].sort(),
+      );
+
+      const againA = await post(w.deviceA, event);
+      expect(againA.statusCode).toBe(200);
+      expect(againA.json().data).toEqual({ incidentId: first, merged: false, incidentMode: true });
+      const againB = await post(w.deviceB, event);
+      expect(againB.statusCode).toBe(200);
+      expect(againB.json().data).toEqual({ incidentId: second, merged: false, incidentMode: true });
+    });
+
+    it("진행 중 사건에 다른 기기가 같은 이벤트 번호를 보내면 병합되고, 다시 보내도 병합 응답이다 (#561)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const a = await post(w.deviceA, event);
+      const id = a.json().data.incidentId as string;
+      const b = await post(w.deviceB, event);
+      expect(b.statusCode).toBe(201);
+      expect(b.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      const again = await post(w.deviceB, event);
+      expect(again.statusCode).toBe(200);
+      expect(again.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident!.sourceDeviceId).toBe(w.deviceA.id);
+    });
+
+    it("source_device_id가 비어 있는 사건(마이그레이션 뒤 옛 버전이 만든 사건)을 같은 기기가 다시 보내면 처음 응답(merged: false)이고, 병합된 기기의 다시 보내기는 merged: true다 (#561)", async () => {
+      const w = await world();
+      const event = fallEvent();
+      const a = await post(w.deviceA, event);
+      const id = a.json().data.incidentId as string;
+      const eventB = fallEvent();
+      await post(w.deviceB, eventB);
+      await pool.query(`UPDATE incidents SET source_device_id = NULL WHERE id = $1`, [id]);
+
+      const againA = await post(w.deviceA, event);
+      expect(againA.statusCode).toBe(200);
+      expect(againA.json().data).toEqual({ incidentId: id, merged: false, incidentMode: true });
+      const againB = await post(w.deviceB, eventB);
+      expect(againB.statusCode).toBe(200);
+      expect(againB.json().data).toEqual({ incidentId: id, merged: true, incidentMode: true });
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+    });
+
     it("진행 중 사건이 끝나는 것과 동시에 온 낙상은 끝난 사건에 붙지 않고 새 사건이 된다", async () => {
       const w = await world();
       const old = (await post(w.deviceA, fallEvent())).json().data.incidentId as string;
@@ -511,7 +663,7 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       const [lying] = await db
         .insert(incidents)
         .values({
-          displayNo: `LYING-20990101-${randomUUID().slice(0, 4)}`,
+          displayNo: `LYING-20990101-${randomUUID().slice(0, 8)}`,
           recipientId: w.recipientId,
           type: "LYING_LONG",
           status: "NOTIFYING_2ND",
@@ -690,7 +842,9 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
         .select()
         .from(auditLogs)
         .where(and(eq(auditLogs.action, "DEVICE_EVENT_TOO_OLD"), eq(auditLogs.targetId, w.deviceA.id)));
-      expect(audit).toMatchObject([{ actorType: "DEVICE", actorId: w.deviceA.id, targetType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId } }]);
+      expect(audit).toMatchObject([
+        { actorType: "DEVICE", actorId: w.deviceA.id, targetType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId, appVersion: "1.0.0", configVersion: "v-current" } },
+      ]);
       const [device] = await db.select().from(devices).where(eq(devices.id, w.deviceA.id));
       expect(device!.warnings).toHaveProperty("FALL_EVENT_REJECTED");
       expect(opsAlerts).toEqual([expect.objectContaining({ kind: "FALL_RECORD_REJECTED", subjectId: w.deviceA.id, reason: "EVENT_TOO_OLD" })]);
@@ -714,7 +868,12 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       const [incident] = await incidentsOf(w.recipientId);
       expect(incident).toMatchObject({ verification: "MISMATCH", status: "NOTIFYING_1ST" });
       const audit = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, w.deviceA.id)));
-      expect(audit).toMatchObject([{ actorType: "DEVICE", detail: { securityEvent: true, eventId: event.eventId, incidentId: incident!.id, reasons: ["SCORE_BELOW_THRESHOLD"] } }]);
+      expect(audit).toMatchObject([
+        {
+          actorType: "DEVICE",
+          detail: { securityEvent: true, eventId: event.eventId, incidentId: incident!.id, reasons: ["SCORE_BELOW_THRESHOLD"], appVersion: "1.0.0", configVersion: "v-current" },
+        },
+      ]);
       expect(opsAlerts).toEqual([]);
     });
 
@@ -740,8 +899,106 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       await post(w.deviceA, bad());
       expect(opsAlerts).toEqual([]);
       await post(w.deviceA, bad());
-      expect(opsAlerts).toEqual([expect.objectContaining({ kind: "SCORE_MISMATCH_REPEATED", subjectId: w.deviceA.id })]);
+      // 같은 기기의 세 번째 보안 이벤트라 몰림 알림(#406)도 함께 갑니다. 여기서는 연속 불일치 알림만 봅니다.
+      expect(opsAlerts.filter((a) => a.kind !== "DEVICE_SECURITY_EVENT_BURST")).toEqual([expect.objectContaining({ kind: "SCORE_MISMATCH_REPEATED", subjectId: w.deviceA.id })]);
       expect(JSON.stringify(opsAlerts)).not.toContain(RECIPIENT_NAME);
+    });
+  });
+
+  describe("기기 보안 이벤트 보강 (#406, 보안 확인 12/9 #308 S6 나·S8 덧붙임)", () => {
+    const tooOld = () => fallEvent({ lateSec: EVENT_TOO_OLD_SEC + 3600 });
+    const bursts = () => opsAlerts.filter((a) => a.kind === "DEVICE_SECURITY_EVENT_BURST");
+
+    it(`같은 기기에서 ${config.security.device_event_burst_window_min}분 안에 보안 이벤트가 ${config.security.device_event_burst_count}번이면 몰림 알림이 한 번 가고, 그보다 적으면 가지 않는다`, async () => {
+      const threshold = config.security.device_event_burst_count;
+      const w = await world();
+      for (let i = 1; i < threshold; i += 1) {
+        expect((await post(w.deviceA, tooOld())).statusCode).toBe(409);
+      }
+      expect(bursts()).toEqual([]);
+      // 다른 기기의 보안 이벤트는 따로 센다
+      expect((await post(w.deviceB, tooOld())).statusCode).toBe(409);
+      expect(bursts()).toEqual([]);
+
+      expect((await post(w.deviceA, tooOld())).statusCode).toBe(409);
+      expect(bursts()).toEqual([
+        { kind: "DEVICE_SECURITY_EVENT_BURST", subjectId: w.deviceA.id, reason: `SECURITY_EVENTS_${threshold}`, discriminator: expect.stringMatching(/^W\d+$/), traceId: expect.any(String) },
+      ]);
+      // 같은 창 안의 다음 보안 이벤트는 같은 중복 방지 키라 실제로는 한 번만 갑니다(운영 알림 함수의 중복 방지).
+      expect((await post(w.deviceA, tooOld())).statusCode).toBe(409);
+      expect(bursts()).toHaveLength(2);
+      const quietLogger = createLogger({ service: "test", write: () => undefined });
+      const transport = new FakeOpsAlertTransport(quietLogger);
+      const realSend = createOpsAlerter({ transport, dedupe: createMemoryDedupe(), logger: quietLogger, policy: { attempts: 1, delaysSec: [], timeoutSec: 1 } });
+      for (const alert of bursts()) {
+        await realSend(alert);
+      }
+      expect(transport.sent).toHaveLength(1);
+      // 알림 내용에는 기기 번호와 건수(사유)만 있습니다.
+      const body = JSON.stringify(transport.sent);
+      expect(body).toContain(w.deviceA.id);
+      expect(body).toContain(`SECURITY_EVENTS_${threshold}`);
+      expect(body).not.toContain(RECIPIENT_NAME);
+      expect(body).not.toContain(w.recipientId);
+    });
+
+    it("서버 현재 설정 버전과 다른 버전의 MISMATCH는 사유에 CONFIG_STALE이 더해지고 보류 대상(MISMATCH)은 그대로다. 같은 버전이거나 OK면 더하지 않는다", async () => {
+      const bad = { score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } };
+      currentVersion = "v-new";
+      versions.set("v-new", fall);
+
+      const stale = await world();
+      const staleEvent = fallEvent({ ...bad, configVersion: "v-current" });
+      expect((await post(stale.deviceA, staleEvent)).statusCode).toBe(201);
+      const [staleIncident] = await incidentsOf(stale.recipientId);
+      expect(staleIncident).toMatchObject({ verification: "MISMATCH", configVersion: "v-current" });
+      const [staleAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, stale.deviceA.id)));
+      expect(staleAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"], configVersion: "v-current", appVersion: "1.0.0" });
+
+      const same = await world();
+      await post(same.deviceA, fallEvent({ ...bad, configVersion: "v-new" }));
+      const [sameAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, same.deviceA.id)));
+      expect(sameAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD"] });
+
+      // 옛 버전으로 계산해 OK인 기록은 표시하지 않습니다(#406 범위 밖).
+      const okOld = await world();
+      await post(okOld.deviceA, fallEvent({ configVersion: "v-current" }));
+      expect((await incidentsOf(okOld.recipientId))[0]!.verification).toBe("OK");
+      expect(await db.select().from(auditLogs).where(eq(auditLogs.targetId, okOld.deviceA.id))).toEqual([]);
+
+      // 보관에 없는 버전도 서버 현재 버전과 다르므로 함께 남습니다.
+      const unknown = await world();
+      await post(unknown.deviceA, fallEvent({ configVersion: "v-unknown" }));
+      const [unknownAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, unknown.deviceA.id)));
+      expect(unknownAudit!.detail).toMatchObject({ reasons: ["CONFIG_VERSION_UNKNOWN", "CONFIG_STALE"] });
+    });
+
+    it("서버 현재 설정 버전을 요청 때 비동기로 읽어 견주고, 읽지 못하면 CONFIG_STALE만 빼고 낙상 접수는 그대로 한다", async () => {
+      const bad = { score: 100, features: { hipDropSpeed: 0, boxRatioFlipped: false, stillSec: 0 } };
+      versions.set("v-new", fall);
+      readCurrentVersion = async () => "v-new";
+      const stale = await world();
+      expect((await post(stale.deviceA, fallEvent({ ...bad, configVersion: "v-current" }))).statusCode).toBe(201);
+      const [staleAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, stale.deviceA.id)));
+      expect(staleAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD", "CONFIG_STALE"] });
+
+      readCurrentVersion = async () => {
+        throw new Error("db down");
+      };
+      const failed = await world();
+      expect((await post(failed.deviceA, fallEvent({ ...bad, configVersion: "v-current" }))).statusCode).toBe(201);
+      expect((await incidentsOf(failed.recipientId))[0]).toMatchObject({ verification: "MISMATCH" });
+      const [failedAudit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, failed.deviceA.id)));
+      expect(failedAudit!.detail).toMatchObject({ reasons: ["SCORE_BELOW_THRESHOLD"] });
+      expect(logLines.some((line) => line.includes("서버 현재 설정 버전을 읽지 못함"))).toBe(true);
+    });
+
+    it("전화번호 모양의 설정 버전이 와도 감사 로그 저장이 막히지 않고 버전 칸만 null이다", async () => {
+      const w = await world();
+      const res = await post(w.deviceA, fallEvent({ configVersion: "010-1234-5678" }));
+      expect(res.statusCode).toBe(201);
+      const [audit] = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_MISMATCH"), eq(auditLogs.targetId, w.deviceA.id)));
+      expect(audit!.detail).toMatchObject({ reasons: ["CONFIG_VERSION_UNKNOWN"], configVersion: null, appVersion: "1.0.0" });
     });
   });
 
@@ -1084,6 +1341,211 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
           expect(plain.cameras).toBe(2);
         });
       }
+    });
+  });
+
+  describe("섀도 낙상 기록 전용 메시지 SHADOW_FALL_RECORD (#612)", () => {
+    // 명세 03 F-DET-02 "규칙이 놓친 낙상의 기록 전용 메시지", 06장 3-1, 07장 4-3 `shadow_fall_records`. `[제안]`, 보안 확인 전.
+    const SHADOW = { version: "3f9c0a1b7d2e", score: 0.71 };
+    const iso = (ms: number) => new Date(ms).toISOString();
+
+    /** `lateSec`: 보낸 때 − 기준을 넘은 때(감지 폰 시각끼리). */
+    function shadowRecord(options: { eventId?: string; lateSec?: number; payload?: object; extra?: object } = {}) {
+      const sentAt = Date.now();
+      const exceededAt = sentAt - (options.lateSec ?? 1) * 1000;
+      return {
+        eventId: options.eventId ?? randomUUID(),
+        type: "SHADOW_FALL_RECORD",
+        occurredAt: iso(exceededAt),
+        sentAt: iso(sentAt),
+        configVersion: "2026-12-01.1",
+        payload: options.payload ?? { exceededAt: iso(exceededAt), shadowModel: SHADOW },
+        ...options.extra,
+      };
+    }
+
+    const recordsOf = (eventId: string) => db.select().from(schema.shadowFallRecords).where(eq(schema.shadowFallRecords.eventId, eventId));
+    const count = async (table: typeof incidents | typeof incidentDevices | typeof notifications | typeof outboxMessages | typeof auditLogs | typeof incidentEvents) =>
+      (await db.select().from(table)).length;
+    /** 기록 전용 메시지가 건드리면 안 되는 표의 행 수 */
+    const untouched = async () => ({
+      incidents: await count(incidents),
+      incidentDevices: await count(incidentDevices),
+      incidentEvents: await count(incidentEvents),
+      notifications: await count(notifications),
+      outbox: await count(outboxMessages),
+      auditLogs: await count(auditLogs),
+    });
+    const warningsOf = async (deviceId: string) => (await db.select().from(devices).where(eq(devices.id, deviceId)))[0]!.warnings;
+
+    it("201 { recorded: true }이고 07장 4-3의 칸이 그대로 한 줄 남는다", async () => {
+      const w = await world();
+      const record = shadowRecord({ lateSec: 3 });
+      const res = await post(w.deviceA, record);
+      expect(res.statusCode).toBe(201);
+      const body = res.json();
+      expect(body.data).toEqual({ recorded: true });
+      expect(Date.parse(body.meta.serverTime)).not.toBeNaN();
+
+      const rows = await recordsOf(record.eventId);
+      expect(rows).toHaveLength(1);
+      const row = rows[0]!;
+      expect(row).toMatchObject({
+        eventId: record.eventId,
+        deviceId: w.deviceA.id,
+        recipientId: w.recipientId,
+        modelVersion: SHADOW.version,
+        score: SHADOW.score,
+        configVersion: "2026-12-01.1",
+      });
+      expect(row.exceededAt.toISOString()).toBe((record.payload as { exceededAt: string }).exceededAt);
+      expect(row.sentAt.toISOString()).toBe(record.sentAt);
+      // 받은 시각은 서버(DB) 시각입니다.
+      const [{ now }] = (await pool.query<{ now: Date }>("SELECT now() AS now")).rows as [{ now: Date }];
+      expect(Math.abs(now.getTime() - row.receivedAt.getTime())).toBeLessThan(60_000);
+    });
+
+    it("같은 eventId를 다시 보내면 200과 처음 응답이고 행은 하나다", async () => {
+      const w = await world();
+      const record = shadowRecord();
+      const first = await post(w.deviceA, record);
+      const again = await post(w.deviceA, record);
+      expect(first.statusCode).toBe(201);
+      expect(again.statusCode).toBe(200);
+      expect(again.json().data).toEqual(first.json().data);
+      expect(await recordsOf(record.eventId)).toHaveLength(1);
+    });
+
+    it("점수·모델 버전·시각이 없거나 점수가 0~1 밖이면 400 VALIDATION_FAILED이고 행이 없으며 낙상 거부 처리를 하지 않는다", async () => {
+      const w = await world();
+      const exceededAt = iso(Date.now() - 1000);
+      const bad = [
+        { exceededAt },
+        { exceededAt, shadowModel: { version: SHADOW.version } },
+        { exceededAt, shadowModel: { version: SHADOW.version, score: null } },
+        { exceededAt, shadowModel: { score: 0.7 } },
+        { exceededAt, shadowModel: { version: null, score: 0.7 } },
+        { exceededAt, shadowModel: { version: "", score: 0.7 } },
+        { exceededAt, shadowModel: { version: SHADOW.version, score: 1.2 } },
+        { exceededAt, shadowModel: { version: SHADOW.version, score: -0.1 } },
+        { shadowModel: SHADOW },
+      ];
+      for (const payload of bad) {
+        const record = shadowRecord({ payload });
+        const res = await post(w.deviceA, record);
+        expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+        expect(res.json().error.code).toBe("VALIDATION_FAILED");
+        expect(await recordsOf(record.eventId)).toEqual([]);
+      }
+      expect(opsAlerts).toEqual([]);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+    });
+
+    it("클립·특징값·의심 점수가 실려 와도 저장하지 않는다: 표에 그 칸이 없고 행은 점수·시각·모델 버전만 담는다", async () => {
+      const w = await world();
+      const plain = fallEvent();
+      const record = shadowRecord();
+      const withExtras = {
+        ...record,
+        payload: { ...record.payload, clip: plain.payload.clip, features: plain.payload.features, score: 90, confirmedAt: plain.payload.confirmedAt },
+      };
+      const res = await post(w.deviceA, withExtras);
+      expect(res.statusCode).toBe(201);
+      const [row] = await recordsOf(record.eventId);
+      expect(Object.keys(row!).sort()).toEqual(
+        ["id", "createdAt", "updatedAt", "eventId", "deviceId", "recipientId", "exceededAt", "sentAt", "receivedAt", "modelVersion", "score", "configVersion"].sort(),
+      );
+      expect(row!.score).toBe(SHADOW.score);
+      const { rows } = await pool.query<{ column_name: string }>(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'shadow_fall_records' ORDER BY column_name",
+      );
+      expect(rows.map((r) => r.column_name)).toEqual(
+        ["config_version", "created_at", "device_id", "event_id", "exceeded_at", "id", "model_version", "received_at", "recipient_id", "score", "sent_at", "updated_at"],
+      );
+    });
+
+    it("발생한 지 24시간이 넘으면 409 EVENT_TOO_OLD이고 보안 이벤트·기기 경고·운영 알림이 없으며 행이 없다", async () => {
+      const w = await world();
+      const before = await untouched();
+      const record = shadowRecord({ lateSec: EVENT_TOO_OLD_SEC + 3600 });
+      const res = await post(w.deviceA, record);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("EVENT_TOO_OLD");
+      expect(await recordsOf(record.eventId)).toEqual([]);
+      expect(await db.select().from(auditLogs).where(and(eq(auditLogs.action, "DEVICE_EVENT_TOO_OLD"), eq(auditLogs.targetId, w.deviceA.id)))).toEqual([]);
+      expect(await untouched()).toEqual(before);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+      expect(opsAlerts).toEqual([]);
+    });
+
+    it("24시간 안이면 늦게 왔어도 받는다(사건이 없어 늦은 기록 처리를 하지 않음)", async () => {
+      const w = await world();
+      const before = await untouched();
+      const record = shadowRecord({ lateSec: EVENT_TOO_OLD_SEC - 60 });
+      expect((await post(w.deviceA, record)).statusCode).toBe(201);
+      expect(await recordsOf(record.eventId)).toHaveLength(1);
+      expect(await untouched()).toEqual(before);
+    });
+
+    it("대상자가 ACTIVE가 아니면 409 RECIPIENT_NOT_ACTIVE이고 행·기기 경고·운영 알림이 없다", async () => {
+      const w = await world({ status: "INACTIVE" });
+      const record = shadowRecord();
+      const res = await post(w.deviceA, record);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("RECIPIENT_NOT_ACTIVE");
+      expect(await recordsOf(record.eventId)).toEqual([]);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+      expect(opsAlerts).toEqual([]);
+    });
+
+    it("기기 토큰이 틀리거나 기기가 ACTIVE가 아니면 401이고 행이 없다", async () => {
+      const w = await world();
+      const forged = shadowRecord();
+      const resForged = await post({ id: w.deviceB.id, token: signDeviceToken({ deviceId: w.deviceB.id, tokenId: "x" }, SECRET) }, forged);
+      expect(resForged.statusCode).toBe(401);
+      expect(resForged.json().error.code).toBe("AUTH_TOKEN_INVALID");
+      await pool.query(`UPDATE devices SET status = 'REVOKED', revoked_at = now() WHERE id = $1`, [w.deviceA.id]);
+      const revoked = shadowRecord();
+      const resRevoked = await post(w.deviceA, revoked);
+      expect(resRevoked.statusCode).toBe(401);
+      expect(resRevoked.json().error.code).toBe("DEVICE_TOKEN_REVOKED");
+      expect(await recordsOf(forged.eventId)).toEqual([]);
+      expect(await recordsOf(revoked.eventId)).toEqual([]);
+    });
+
+    it("바뀌지 않음: 사건·카메라 행·사건 이력·알림·아웃박스·감사 로그·기기 경고·운영 알림이 생기지 않는다", async () => {
+      const w = await world();
+      const before = await untouched();
+      const record = shadowRecord({ payload: { exceededAt: iso(Date.now() - 1000), shadowModel: { version: SHADOW.version, score: 1 } } });
+      expect((await post(w.deviceA, record)).statusCode).toBe(201);
+      expect((await post(w.deviceA, record)).statusCode).toBe(200);
+      expect((await post(w.deviceB, shadowRecord())).statusCode).toBe(201);
+      expect(await untouched()).toEqual(before);
+      expect(await incidentsOf(w.recipientId)).toEqual([]);
+      expect(await warningsOf(w.deviceA.id)).toEqual({});
+      expect(opsAlerts).toEqual([]);
+      expect(sent).toEqual([]);
+      // 로그에는 기기·이벤트 ID와 결과만 남고 점수는 남지 않습니다.
+      const lines = logLines.filter((line) => line.includes(record.eventId));
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(line).not.toContain("score");
+        expect(line).not.toContain(SHADOW.version);
+      }
+    });
+
+    it("기록을 받은 뒤에도 같은 기기의 낙상 이벤트는 그대로 새 사건을 만든다(섀도 기록과 합치지 않음)", async () => {
+      const w = await world();
+      const record = shadowRecord();
+      await post(w.deviceA, record);
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.statusCode).toBe(201);
+      expect(res.json().data.merged).toBe(false);
+      expect(await incidentsOf(w.recipientId)).toHaveLength(1);
+      // 같은 eventId로 낙상을 보내도 섀도 기록의 재전송으로 보지 않습니다(이미 받은 낙상 확인은 사건 쪽에서 따로).
+      const sameId = await post(w.deviceB, fallEvent({ eventId: record.eventId }));
+      expect(sameId.statusCode).toBe(201);
+      expect(sameId.json().data.merged).toBe(true);
     });
   });
 

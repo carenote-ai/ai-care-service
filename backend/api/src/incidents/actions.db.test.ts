@@ -56,6 +56,9 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
   const cipher = createFieldCipher({ kind: "local", service: "api", key: randomBytes(32) });
   const fake119 = new FakeMock119Transport(createLogger({ service: "test", write: () => undefined }));
 
+  /** 이 사건의 아웃박스 행(메시지 종류별) */
+  const outboxOf = async (incidentId: string, type: string) =>
+    (await db.select().from(outboxMessages).where(eq(outboxMessages.messageType, type))).filter((row) => (row.envelope as { incidentId: string | null }).incidentId === incidentId);
   const logger = (): Logger => createLogger({ service: "test", level: "debug", write: (line) => void lines.push(line) });
 
   /** `fast`면 시도 사이 2초·5초를 기다리지 않습니다(시험이 느려지지 않게). */
@@ -102,6 +105,8 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     db = drizzle(pool, { schema });
     outbox = createOutbox({ db, sqs: { send: async () => undefined }, config: config.outbox, logger: createLogger({ service: "test", write: () => undefined }) });
@@ -249,7 +254,10 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
   /** 시간이 `minutes`분 더 흐른 것처럼 조치·종료 시각을 앞으로 당깁니다. */
   async function rewind(incidentId: string, minutes: number) {
     await db.execute(sql`UPDATE incident_actions SET acted_at = acted_at - make_interval(secs => ${minutes * 60}) WHERE incident_id = ${incidentId}`);
-    await db.execute(sql`UPDATE incidents SET closed_at = closed_at - make_interval(secs => ${minutes * 60}) WHERE id = ${incidentId}`);
+    // 조치 `FALSE_ALARM`의 자동 결과 분류는 조치 시각과 같은 `outcome_at`으로 구분하므로(#160) 함께 당깁니다.
+    await db.execute(
+      sql`UPDATE incidents SET closed_at = closed_at - make_interval(secs => ${minutes * 60}), outcome_at = outcome_at - make_interval(secs => ${minutes * 60}) WHERE id = ${incidentId}`,
+    );
   }
 
   const registry = () => createEscalationPhaseRegistry(createStepTimeoutHandlers({ alert: config.alert, logger: logger() }));
@@ -473,6 +481,19 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect(updated).toHaveBeenCalledTimes(1);
       expect(closed).toHaveLength(1);
     });
+
+    it("사건을 끝낸 조치는 같은 트랜잭션에 종료 후처리 메시지(INCIDENT_CLOSED)를 긴급 큐에 1건 넣고, 같은 요청 ID로 다시 보내도 늘지 않는다 (#134)", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id);
+      const body = action("FALSE_ALARM", { closeMethod: "PHONE" });
+      expect((await post(incident.id, s.primary, body)).status).toBe(200);
+      expect((await post(incident.id, s.primary, body)).status).toBe(200);
+      const rows = await outboxOf(incident.id, "INCIDENT_CLOSED");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ queue: "EMERGENCY", envelope: { idempotencyKey: `INCIDENT_CLOSED:${incident.id}`, payload: { incidentId: incident.id } } });
+      // 오탐(DISMISSED)으로 끝낸 사건에는 사건 보고서 작업을 넣지 않는다(종료 후처리가 상태를 보고 정함).
+      expect(await outboxOf(incident.id, "REPORT_GENERATE")).toHaveLength(0);
+    });
   });
 
   describe("멱등과 오류 (완료 조건 3·4)", () => {
@@ -644,6 +665,10 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect(after.body.data.myPermissions).toMatchObject({ view: "RESPONSE", canAct: true, call119Until: null });
       expect(after.body.data.recipient.addressDetail).toBe(ADDRESS_PLAIN);
       expect(closed.at(-1)).toMatchObject({ incidentId: incident.id, fromStatus: "DISMISSED", toStatus: "RESOLVED", actionType: "CALL_119" });
+      // 오탐 뒤 119 신고로 RESOLVED가 된 낙상 사건은 사건 보고서 작업을 1건 넣는다(#134). 앞의 종료 후처리는 DISMISSED라 넣지 않았을 수 있음.
+      const reports = await outboxOf(incident.id, "REPORT_GENERATE");
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toMatchObject({ queue: "REPORT", envelope: { payload: { reportType: "INCIDENT", incidentId: incident.id, revision: 1 } } });
 
       const s2 = await setup();
       const late = await makeIncident(s2.recipient.id);

@@ -10,7 +10,9 @@
 // - `myPermissions.call119Until`: 오탐으로 끝난 사건에서 다른 1·2차 담당자가 "119 신고"를 누를 수 있는 마지막 시각(`incident.reopen_window_min`, PR #250).
 // - `GET /incidents/{incidentId}/clips`의 응답과 보존 기간이 지난 표시(`isExpired`). 명세는 "보존 기간이 지났습니다" 문구만 정했고 오류 코드를 정하지 않았습니다.
 // - 열람 연장의 응답(`contactViewUntil`, `extendCount`).
-// - 상세의 `close.closedAt`·`close.closedBy`, `outcome`(결과 분류 `IncidentOutcome`만. 이유 등 나머지는 F-INC-04가 정함).
+// - 상세의 `close.closedAt`·`close.closedBy`, `outcome`(결과 분류 `IncidentOutcome`), `falseAlarmReason`(오탐 사유, F-INC-04, #676).
+// - 결과 분류 `PUT /incidents/{incidentId}/outcome`(F-INC-04, #676)의 요청·응답, 받는 사건 상태, 409 `INCIDENT_NOT_CLOSED`.
+//   오탐인데 사유가 `null`인 요청을 받는 것, 응답을 사건 상세로 주는 것, 오류 코드는 명세 06장에 없어 `[제안]`입니다.
 // - 조치 요청·응답의 모양은 담당자 앱의 로컬 타입(`apps/care-app/src/api/types.ts`의 `ActionRequest`·`ActionResponse`)을 그대로 옮겼습니다(PR #250).
 //   `clientRequestId`의 모양(1~64자 문자열), 119 신고에서 `closeMethod`를 보내지 않는 규칙, 409의 `details.status`는 이 파일에서 정한 `[제안]`입니다.
 //
@@ -23,7 +25,7 @@
 //   목록에 싣지 않고 한 건 조회로 나눴습니다. 경로와 모양은 명세 반영 PR 전까지 `[제안]`입니다.
 // - 타임라인(`GET /incidents/{incidentId}/timeline`)의 한 줄은 `data/monitoring.ts`의 `TimelineEntry`(06장 8-6)를 그대로 씁니다.
 //
-// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 결과 분류·다시 열기 API.
+// 넣지 않은 것: 보호자·관리자의 상세(06장 3-4 "보호자가 부르면 …"), 다시 열기 API.
 // 건강정보(기저질환 등)는 어떤 응답에도 싣지 않습니다(허용 목록에 없음). 목록 응답에는 상세 주소와 전화번호를 싣지 않습니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
@@ -34,6 +36,7 @@ import {
   EmergencyCallTrigger,
   EscalationMode,
   EscalationPhase,
+  FalseAlarmReason,
   IncidentOutcome,
   IncidentStatus,
   IncidentType,
@@ -42,7 +45,7 @@ import {
   RecheckResult,
   ReportStatus,
 } from "../enums/index.js";
-import { SkeletonClip } from "../messages/skeleton.js";
+import { checkClipLandmarkSize, SkeletonClip } from "../messages/skeleton.js";
 import { IncidentMockFall } from "../mock-falls/index.js";
 import { Step } from "../messages/sqs.js";
 
@@ -236,7 +239,13 @@ export const IncidentDetail = z.looseObject({
   guardian: z.looseObject({ isAlertEnabled: z.boolean(), readAt: DateTime.nullable() }),
   live: z.looseObject({ expiresAt: DateTime.nullable(), isVideoAvailable: z.boolean() }).nullable(),
   action: IncidentActionSummary.nullable(),
+  /** 결과 분류. 분류 전이면 `null` */
   outcome: IncidentOutcome.nullable(),
+  /**
+   * 오탐 사유(`incidents.false_alarm_reason`, F-INC-04). `outcome`이 `FALSE_ALARM`이고 사유를 골랐을 때만 값이 있고 그 밖에는 `null`입니다.
+   * 서버는 #160부터 항상 싣습니다. 옛 서버의 응답도 읽도록 선택으로 두고, 키가 없으면 `null`처럼 다룹니다(회의1202 14번).
+   */
+  falseAlarmReason: FalseAlarmReason.nullable().optional(),
   close: IncidentClose.nullable(),
   emergencyCall: IncidentEmergencyCall.nullable(),
   lateBySec: z.number().int().nonnegative().nullable(),
@@ -262,11 +271,14 @@ export type IncidentDetail = z.infer<typeof IncidentDetail>;
  * 카메라 한 대의 직전 10초 좌표. `SkeletonClip`(감지 앱이 올린 형식)에 어느 카메라인지와 그 카메라가 사건을 감지했는지를 더했습니다.
  * 영상이 아니라 좌표입니다. `isDetected`는 이 사건을 감지한 카메라이면 참입니다(명세 7장 `incident_devices`).
  */
-export const IncidentClip = SkeletonClip.extend({
-  deviceId: Uuid,
-  label: z.string(),
-  isDetected: z.boolean(),
-});
+export const IncidentClip = z
+  .looseObject({
+    ...SkeletonClip.shape,
+    deviceId: Uuid,
+    label: z.string(),
+    isDetected: z.boolean(),
+  })
+  .superRefine(checkClipLandmarkSize);
 export type IncidentClip = z.infer<typeof IncidentClip>;
 
 /**
@@ -293,6 +305,43 @@ export const ContactViewExtensionResponse = z.looseObject({
   extendCount: z.number().int().positive(),
 });
 export type ContactViewExtensionResponse = z.infer<typeof ContactViewExtensionResponse>;
+
+// ── 실시간 열람 `POST /incidents/{incidentId}/live-tokens`·`live-extensions` (F-LIVE-01, 06장 3-5, 이슈 #182) ──
+
+/** 실시간 스켈레톤 WebSocket 접속용 1회용 티켓. 발급 뒤 `live.ws_ticket_ttl_sec`초 안에 한 번만 쓸 수 있습니다. */
+export const LiveSkeletonToken = z.looseObject({ wsTicket: z.string().min(1) });
+export type LiveSkeletonToken = z.infer<typeof LiveSkeletonToken>;
+
+/** LiveKit 시청 접속 정보. 영상에 동의하지 않은 대상자이거나 영상 기능이 꺼져 있으면 응답의 `video`가 `null`입니다. */
+export const LiveVideoToken = z.looseObject({
+  url: z.string().min(1),
+  roomName: z.string().min(1),
+  token: z.string().min(1),
+});
+export type LiveVideoToken = z.infer<typeof LiveVideoToken>;
+
+/**
+ * `POST /incidents/{incidentId}/live-tokens`는 본문이 없습니다. 로그인한 수신자별로 발급합니다.
+ * `expiresAt`은 열람이 끝나는 시각이고, 토큰 유효시간은 그 시각 이하입니다. 영상 미동의는 오류가 아니라 200과 `video: null`입니다(G-76).
+ * 열람 시간이 끝났거나 조치 뒤면 403 `LIVE_ACCESS_EXPIRED`입니다. 관리자 토큰은 403입니다.
+ */
+export const LiveTokenResponse = z.looseObject({
+  expiresAt: DateTime,
+  skeleton: LiveSkeletonToken,
+  video: LiveVideoToken.nullable(),
+});
+export type LiveTokenResponse = z.infer<typeof LiveTokenResponse>;
+
+/**
+ * `POST /incidents/{incidentId}/live-extensions`는 본문이 없습니다. 1·2차 담당자만, 사건이 진행 중일 때, 사건당 `incident.live_extend_max_count`번까지 받습니다.
+ * 응답은 누른 시점부터 `incident.live_link_ttl_min`분 뒤의 새 `expiresAt`과 지금까지 연장한 횟수입니다(G-75). 넘으면 409 `LIVE_EXTEND_NOT_ALLOWED`입니다.
+ * `extendCount`는 명세 06장에 없어 `[제안]`입니다.
+ */
+export const LiveExtensionResponse = z.looseObject({
+  expiresAt: DateTime,
+  extendCount: z.number().int().positive(),
+});
+export type LiveExtensionResponse = z.infer<typeof LiveExtensionResponse>;
 
 // ── "상태 확인됨" `POST /incidents/{incidentId}/state-confirmations` (F-ESC-10 4번, 이슈 #129) ──
 
@@ -378,6 +427,44 @@ export type ActionResponse = z.infer<typeof ActionResponse>;
 export const IncidentAlreadyClosedDetails = z.object({ status: IncidentStatus });
 export type IncidentAlreadyClosedDetails = z.infer<typeof IncidentAlreadyClosedDetails>;
 
+// ── 결과 분류 `PUT /incidents/{incidentId}/outcome` (F-INC-04, 06장 2, 이슈 #676) ──
+
+/**
+ * 결과 분류 요청 본문. 사건 ID는 경로에 있습니다. 권한은 그 대상자의 1·2차 담당자와 생활지원사(SW)입니다(06장 2).
+ * - `falseAlarmReason`은 `outcome`이 `FALSE_ALARM`일 때만 값을 넣고, 그 밖에는 `null`입니다(아니면 400 `VALIDATION_FAILED`).
+ * - 오탐인데 사유가 `null`인 요청도 받습니다. 조치가 `FALSE_ALARM`이면 결과가 오탐으로 자동 기록되고 사유만 나중에 고치기 때문입니다(03장 F-INC-04 5번). `[제안]`
+ * - 같은 값으로 다시 보내도 결과는 같습니다(PUT). 저장하면 감사 로그 `INCIDENT_RESULT_CLASSIFIED`를 남깁니다(02장).
+ */
+export const IncidentOutcomeRequest = z
+  .object({
+    outcome: IncidentOutcome,
+    falseAlarmReason: FalseAlarmReason.nullable(),
+  })
+  .superRefine((request, ctx) => {
+    if (request.outcome !== "FALSE_ALARM" && request.falseAlarmReason !== null) {
+      ctx.addIssue({ code: "custom", path: ["falseAlarmReason"], message: "오탐 사유는 결과가 오탐일 때만 보냅니다." });
+    }
+  });
+export type IncidentOutcomeRequest = z.infer<typeof IncidentOutcomeRequest>;
+
+/** 결과 분류 응답 `200`의 `data`. 저장한 뒤의 사건 상세(`IncidentDetail`) 전체라 화면이 상세를 다시 부르지 않습니다. `[제안]` */
+export const IncidentOutcomeResponse = IncidentDetail;
+export type IncidentOutcomeResponse = IncidentDetail;
+
+/**
+ * 결과를 분류할 수 있는 사건 상태: 끝난 사건(`RESOLVED`·`DISMISSED`)입니다(03장 F-INC-04 1번 "사건이 끝난 뒤").
+ * 대응 중(`ST-020`의 대응 중 상태)도 상태는 `RESOLVED`라 받습니다. 그 밖의 상태는 409 `INCIDENT_NOT_CLOSED`입니다. `[제안]`
+ */
+export const OutcomeClassifiableStatus = IncidentStatus.extract(["RESOLVED", "DISMISSED"]);
+export type OutcomeClassifiableStatus = z.infer<typeof OutcomeClassifiableStatus>;
+
+/**
+ * 409 `INCIDENT_NOT_CLOSED`의 `details`. 사건의 지금 상태를 줍니다(`IncidentAlreadyClosedDetails`와 같은 모양).
+ * 모양은 같아도 오류 코드마다 `details` 형식을 따로 두어, 한쪽 409에 칸을 더할 때 다른 쪽이 함께 바뀌지 않게 이름을 나눴습니다.
+ */
+export const IncidentNotClosedDetails = z.object({ status: IncidentStatus });
+export type IncidentNotClosedDetails = z.infer<typeof IncidentNotClosedDetails>;
+
 // ── 관리자: 모의 119 접수 내역 `GET /emergency-calls` (F-ESC-07, F-ADM-02, `AD-061`, 이슈 #137) ──
 
 /**
@@ -440,3 +527,33 @@ export const EmergencyCallDetail = EmergencyCallListItem.extend({
   isReportUnavailable: z.boolean(),
 });
 export type EmergencyCallDetail = z.infer<typeof EmergencyCallDetail>;
+
+// ── 상세 `GET /incidents/{incidentId}` (보호자, `GD-020`, F-ESC-01, 이슈 #102) ──
+
+/**
+ * 보호자가 부른 사건 상세 `data`. 담당자용 `IncidentDetail`에서 값을 빼지 않고 따로 고른 허용 목록입니다(06장 3-4, 05장 `GD-020`).
+ * 의심 점수, 감지 근거, 주소, 전화번호, 카메라, 직전 10초 좌표, 담당자 이름은 없습니다. 필드 이름은 `[제안]`입니다.
+ * - `staff.isNotified`: 1·2차 담당자에게 알림이 나갔는지. `isAcknowledged`: 담당자가 알림을 열었거나 조치했는지.
+ * - `staff.action`: 가장 나중 조치. 조치 전이면 `null`.
+ * - `isNoResponse`: 담당자 조치 없이 무응답·발송 실패·관찰 불가로 119에 넘어갔는지.
+ * - `emergencyCall.result`: 119(모의) 접수 결과. 신고가 없으면 `emergencyCall`이 `null`입니다. `ACCEPTED`일 때만 "신고했습니다"를 보입니다.
+ * - `isFalseAlarm`: 확인 결과 이상이 없었던 사건(결과 분류가 있으면 그 값, 없으면 마지막 조치).
+ */
+export const GuardianIncidentDetail = z.looseObject({
+  id: Uuid,
+  type: IncidentType,
+  status: IncidentStatus,
+  isTest: z.boolean(),
+  detectedAt: DateTime,
+  recipient: z.looseObject({ id: Uuid, name: z.string() }),
+  staff: z.looseObject({
+    isNotified: z.boolean(),
+    isAcknowledged: z.boolean(),
+    action: z.looseObject({ actionType: RecordableActionType, actedAt: DateTime }).nullable(),
+  }),
+  isNoResponse: z.boolean(),
+  emergencyCall: z.looseObject({ result: EmergencyCallResult }).nullable(),
+  isClosed: z.boolean(),
+  isFalseAlarm: z.boolean(),
+});
+export type GuardianIncidentDetail = z.infer<typeof GuardianIncidentDetail>;

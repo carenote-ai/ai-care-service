@@ -1,4 +1,5 @@
-import { Alert, AppFrame, Badge, Button, Card, InfoRows, MediaSlot, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, Card, InfoRows, formatKstTime } from "@ai-care/ui";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { IncidentDetail } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
@@ -6,12 +7,14 @@ import {
   CLOSE_METHOD_LABEL,
   TYPE_LABEL,
   actedText,
+  call119UntilText,
   cameraLines,
   genderLabel,
   recordActionPanel,
   resultLabel,
   type ActionButtonKey,
 } from "../../features/incident/view.js";
+import { OutcomeCard } from "../../features/incident/OutcomeCard.js";
 import { ActionButtons } from "../ST-020_IncidentResponse/ActionButtons.js";
 
 /**
@@ -34,6 +37,8 @@ export function toRecordView(detail: IncidentDetail) {
 
 export interface IncidentRecordProps {
   detail: IncidentDetail;
+  /** 직전 10초 스켈레톤 재생 자리 */
+  player: ReactNode;
   onBack: () => void;
   isStale: boolean;
   /** 지금 시각(ms). 오탐 뒤 "119 신고"를 누를 수 있는 시간이 지났는지 보는 데만 씁니다. */
@@ -48,18 +53,20 @@ export interface IncidentRecordProps {
 
 /**
  * ST-031 사건 기록 (명세 05장). 끝난 사건을 다시 보는 화면이라 상세 주소가 없습니다.
+ * 결과 분류 칩은 1·2차 배정자와 배정된 사회복지사가 눌러 저장합니다(`OutcomeCard`, #160).
  * 조치 버튼도 없지만, 다른 담당자가 오탐으로 끝낸 사건은 서버가 정한 시간(`call119Until`) 동안 "119 신고" 하나를 둡니다(`recordActionPanel`).
  */
-export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice }: IncidentRecordProps) {
+export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice }: IncidentRecordProps) {
   const view = toRecordView(detail);
   const time = (iso: string) => formatKstTime(iso);
   const acted = actedText(detail, time);
   const cameras = cameraLines(detail);
   const panel = recordActionPanel(detail, nowMs);
+  const call119Line = panel.buttons.some((b) => !b.disabled) ? call119UntilText(detail, time) : null;
   return (
     <AppFrame title="사건 기록" onBack={onBack}>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="gray" appearance="solid" size="large">
+        <Badge tone="gray" size="large">
           {TYPE_LABEL[view.type]}
         </Badge>
         <Badge tone="information" size="large">
@@ -108,14 +115,14 @@ export function IncidentRecord({ detail, onBack, isStale, nowMs, onSelectAction,
         ) : null}
       </Card>
 
-      <MediaSlot label="낙상 직전 10초">
-        <strong className="text-heading text-fg-strong">낙상 직전 10초</strong>
-        <span>스켈레톤 재생은 준비 중입니다</span>
-      </MediaSlot>
+      {player}
 
+      <OutcomeCard detail={detail} />
+
+      {call119Line ? <p className="text-fg-subtle">{call119Line}</p> : null}
       <ActionButtons buttons={panel.buttons} onSelect={onSelectAction} />
 
-      {/* 사건 보고서 보기(요소 7)는 자리만 둡니다. `view.report`가 있을 때 `ST-060`·`SW-031`로 가는 버튼은 두 화면을 만드는 #160이 켭니다. */}
+      {/* 사건 보고서 보기(요소 7)는 자리만 둡니다. `view.report`가 있을 때 `ST-060`·`SW-031`로 가는 버튼은 두 화면을 만드는 #142·#159가 켭니다(#160에서 나눔). */}
     </AppFrame>
   );
 }

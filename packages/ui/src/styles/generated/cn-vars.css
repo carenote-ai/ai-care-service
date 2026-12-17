@@ -16,7 +16,7 @@
   --cn-surface-gray: var(--krds-light-color-surface-gray-subtler);
   --cn-border: var(--krds-light-color-border-gray-light);
   --cn-border-strong: var(--krds-light-color-border-gray);
-  --cn-divider: var(--krds-light-color-divider-gray-light);
+  --cn-divider: var(--krds-color-light-gray-10);
   --cn-track: var(--krds-light-color-element-gray-light);
   --cn-primary: var(--krds-light-color-element-primary);
   --cn-primary-line: var(--krds-light-color-border-primary);
@@ -64,7 +64,7 @@
     --cn-fs-body: var(--krds-mobile-font-size-body-small);
     --cn-fs-meta: var(--krds-mobile-font-size-body-xsmall);
     --cn-fs-label: var(--krds-mobile-font-size-label-small);
-    --cn-fs-tab: var(--krds-mobile-font-size-label-small);
+    --cn-fs-tab: var(--krds-mobile-font-size-label-xsmall);
     --cn-fs-big: var(--krds-mobile-font-size-heading-medium);
     --cn-fs-huge: var(--krds-mobile-font-size-display-small);
   }

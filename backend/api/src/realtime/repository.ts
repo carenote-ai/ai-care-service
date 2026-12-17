@@ -53,6 +53,8 @@ export interface IncidentModeRow {
   recheckRequestId: string | null;
   recheckLastSeq: number | null;
   recheckResult: string | null;
+  /** 사건을 만든 기록의 설정 버전. 재확인 좌표를 거부할 때 보안 이벤트 `detail.configVersion`에 넣습니다(#406). */
+  configVersion: string | null;
 }
 
 export async function findIncident(db: DbExecutor, incidentId: string): Promise<IncidentModeRow | null> {
@@ -64,28 +66,11 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
       recheckRequestId: incidents.recheckRequestId,
       recheckLastSeq: incidents.recheckLastSeq,
       recheckResult: incidents.recheckResult,
+      configVersion: incidents.configVersion,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
     .limit(1);
-  return row ?? null;
-}
-
-/** 사건 행을 잠그고 읽습니다(잠금 순서: 대상자 → 사건 행 → 날짜. 이 함수는 사건 행만 잡습니다). */
-export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<IncidentModeRow | null> {
-  const [row] = await tx
-    .select({
-      id: incidents.id,
-      recipientId: incidents.recipientId,
-      status: incidents.status,
-      recheckRequestId: incidents.recheckRequestId,
-      recheckLastSeq: incidents.recheckLastSeq,
-      recheckResult: incidents.recheckResult,
-    })
-    .from(incidents)
-    .where(eq(incidents.id, incidentId))
-    .limit(1)
-    .for("update");
   return row ?? null;
 }
 
@@ -139,16 +124,6 @@ export async function recordRecheckSeq(db: DbExecutor, incidentId: string, reque
     .where(and(eq(incidents.id, incidentId), eq(incidents.recheckRequestId, requestId)))
     .returning({ id: incidents.id });
   return rows.length > 0;
-}
-
-/** 이 사건의 사건 모드 이력 중 가장 나중 것 */
-export async function lastModeEventKind(tx: DbExecutor, incidentId: string): Promise<"MODE_STARTED" | "MODE_STOPPED" | null> {
-  const result = await tx.execute<{ kind: "MODE_STARTED" | "MODE_STOPPED" }>(sql`
-    SELECT kind FROM incident_events
-    WHERE incident_id = ${incidentId} AND kind IN ('MODE_STARTED', 'MODE_STOPPED')
-    ORDER BY occurred_at DESC, created_at DESC, id DESC
-    LIMIT 1`);
-  return result.rows[0]?.kind ?? null;
 }
 
 export async function dbNow(db: DbExecutor): Promise<Date> {

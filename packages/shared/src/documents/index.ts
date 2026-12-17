@@ -9,6 +9,7 @@ export {
   type ExtractionResult,
 } from "./extraction.js";
 export { FAIL_REASONS, createDocumentExtractHandler, type DocumentExtractDeps, type ExtractOutcome, type FailReasonCode } from "./extract-handler.js";
+export { NOOP_GUARDRAIL, withGuardrail, type LlmGuardrail } from "./guardrail.js";
 export {
   LlmError,
   createFailingLlm,
@@ -23,6 +24,21 @@ export {
 } from "./llm.js";
 export { mockDocumentExtractResponder, mockExtract } from "./mock-extractor.js";
 export { PdfRejectedError, inspectPdf, readPdfText, type PdfLimits, type PdfRejectReason, type PdfText } from "./pdf.js";
-export { aliasesFor, containsAnyName, maskLabeledNames, replaceNames, restoreNames, type NameAlias } from "./pseudonymize.js";
+export {
+  aliasesFor,
+  buildAliases,
+  buildPseudonymAliases,
+  containsAnyName,
+  createPersonalInfoMasker,
+  maskLabeledNames,
+  pseudonymToken,
+  replaceNames,
+  restoreNames,
+  type KnownPersonalInfo,
+  type NameAlias,
+  type PersonalInfoMasker,
+  type RelatedNames,
+} from "./pseudonymize.js";
+export { loadRelatedNames } from "./related-names.js";
 export { createMemoryDocumentStorage, createS3DocumentStorage, documentKeys, type DocumentStorage } from "./storage.js";
 export { findProblemsForConfirmation, type ConfirmationDraft, type FieldProblem } from "./visit-log-validation.js";

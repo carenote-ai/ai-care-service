@@ -62,6 +62,8 @@ describe.skipIf(!TEST_DB_URL)("운영 첫 관리자 계정 생성 명령 (#387)"
     const url = new URL(TEST_DB_URL as string);
     url.pathname = `/${name}`;
     const pool = new pg.Pool({ connectionString: url.toString() });
+    // 정리 때 `DROP DATABASE … WITH (FORCE)`가 닫히는 중인 연결을 끊어도 시험이 실패하지 않게 합니다(#812).
+    pool.on("error", () => {});
     await migrateUp(pool);
     return { url: url.toString(), pool, db: drizzle(pool, { schema }) };
   }
@@ -83,6 +85,7 @@ describe.skipIf(!TEST_DB_URL)("운영 첫 관리자 계정 생성 명령 (#387)"
       logger: createLogger({ service: "test", level: "debug", write: (line) => void lines.push(line) }),
       openDb: (dbUrl) => {
         const pool = new pg.Pool({ connectionString: dbUrl });
+        pool.on("error", () => {});
         return { db: drizzle(pool, { schema }), close: () => pool.end() };
       },
       ...(createKms ? { createKms } : {}),
@@ -197,6 +200,7 @@ describe.skipIf(!TEST_DB_URL)("운영 첫 관리자 계정 생성 명령 (#387)"
     });
     // 각각 다른 연결(풀)로 불러 실제로 겹치게 합니다.
     const extraPools = inputs.map(() => new pg.Pool({ connectionString: ctx.url }));
+    for (const each of extraPools) each.on("error", () => {});
     pools.push(...extraPools);
     const results = await Promise.all(inputs.map((input, i) => createFirstAdmin({ db: drizzle(extraPools[i]!, { schema }), cipher }, input)));
     expect(results.filter((r) => r.status === "created")).toHaveLength(1);

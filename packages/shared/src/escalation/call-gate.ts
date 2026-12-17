@@ -21,6 +21,10 @@ import { enqueueEscalationTimer, secondsAfter } from "./timers.js";
 //   - 시스템 전체 상한(`alert.system_call_window_min` 안에 `alert.system_call_max_count`건) → 미룸(`CAP_DEFERRED`)과 운영 알림.
 //     사람에게 가는 알림은 그대로 두고, 다음 주기 점검(#107)이 재확인부터 다시 합니다. **보안 확인 전**의 값입니다.
 //   - 점수 불일치의 119 보류는 보안 확인 12/9(#308 S8)로 유지하기로 했습니다(회의1202 42번).
+//   - 다만 지금 관리자가 고른 낙상 감지 민감도가 시연(`sit`)이면 `MISMATCH`를 보류 사유에 넣지 않습니다(12/15 사용자 결정, 부록 B 339번).
+//     시연 묶음은 넘어지는 동작 없이 앉은 자세만으로 확정해(338번) 서버 재계산이 늘 기준 미달이기 때문입니다. 하루 상한·시스템 상한은 그대로입니다.
+//     묶음은 사건이 생길 때가 아니라 119 직전에 서버에 저장된 값(`fall_sensitivity_settings`)을 읽습니다. 사건의 설정 버전은 기기가 보내는 값이라
+//     조작된 기기가 시연 버전인 척해 보류를 피할 수 없게 하려는 것입니다(F-DET-03 4번의 `CONFIG_STALE`과 같은 이유).
 // 상한은 자동 신고에만 겁니다. 담당자가 고른 119(`MANUAL`)와 도움 요청(`HELP_REQUEST`, 재확인·조건 없이 바로 보냄)은 막지 않습니다.
 // 도움 요청은 상한의 건수에는 셉니다(명세 F-DET-05 "도움 요청에도 셉니다").
 
@@ -87,6 +91,32 @@ export const CALL_HOLD_ALERT_NOTIFICATIONS_KEY = "holdAlertNotificationIds";
 export const CALL_HOLD_UNREACHED_REASON = "CALL_HOLD_UNREACHED";
 
 /**
+ * 사건을 만든 기록의 `MISMATCH` 사유(그 기록의 `DEVICE_EVENT_MISMATCH` 감사 로그 `detail.reasons`). 없으면 null.
+ * 사건 이력 `CALL_HOLD`의 `detail.mismatchReasons`에 그대로 싣습니다. 설정 버전이 서버 현재 버전과 달랐으면 `CONFIG_STALE`이 들어 있어
+ * 운영팀이 설정 배포 문제와 조작 의심을 구분합니다(보안 확인 12/9 #308 S8 덧붙임, 명세 03 F-DET-03 4번, 부록 B 337번, #406).
+ * 보류 사유(`call_hold_reason`, contracts `CallHoldReason`)와 보류 동작은 바꾸지 않습니다.
+ */
+export async function findMismatchReasons(db: DbExecutor, incident: Pick<IncidentRow, "id" | "sourceEventId">): Promise<string[] | null> {
+  const result = await db.execute<{ reasons: unknown }>(sql`
+    SELECT detail->'reasons' AS reasons
+    FROM audit_logs
+    WHERE action = 'DEVICE_EVENT_MISMATCH' AND detail->>'incidentId' = ${incident.id}
+    ORDER BY (detail->>'eventId' = ${incident.sourceEventId}) DESC, occurred_at, id
+    LIMIT 1`);
+  const reasons = result.rows[0]?.reasons;
+  return Array.isArray(reasons) && reasons.every((r) => typeof r === "string") ? (reasons as string[]) : null;
+}
+
+/** 시연 전용 낙상 감지 민감도 묶음(contracts `FallSensitivityPreset`의 `sit`). 처음 값이 될 수 없어 줄이 없으면 시연이 아닙니다. */
+const DEMO_FALL_SENSITIVITY_PRESET = "sit";
+
+/** 지금 관리자가 고른 낙상 감지 민감도가 시연(`sit`)인지. 줄이 없으면 처음 값(`normal`)이라 아닙니다(부록 B 327·339번). */
+export async function isDemoFallSensitivity(db: DbExecutor): Promise<boolean> {
+  const result = await db.execute<{ preset: string }>(sql`SELECT preset FROM fall_sensitivity_settings LIMIT 1`);
+  return result.rows[0]?.preset === DEMO_FALL_SENSITIVITY_PRESET;
+}
+
+/**
  * 119 보류에 들어감(할 일 5). 바뀐 행이 없으면 null.
  * 보류 알림을 보낼 1·2차 담당자가 0명이면 "닿지 않음"으로 보고 마감을 처음부터 `alert.call_hold_unreached_wait_sec` 뒤로 둡니다(부록 B 310번, #566).
  * 실패할 알림이 없어 DLQ 처리기의 전원 실패 판정(306번)이 일어나지 않으므로, 60초는 보류에 들어간 때부터 셉니다([제안]).
@@ -128,11 +158,13 @@ async function enterCallHold(
     });
     holdAlertIds.push(notificationId);
   }
+  // 점수 불일치 보류는 그 사유(`CONFIG_STALE` 포함)를 함께 적습니다(#406). 찾지 못하면 null입니다.
+  const mismatchDetail = reasons.includes("MISMATCH") ? { mismatchReasons: await findMismatchReasons(ctx.tx, incident) } : {};
   // 보류 알림 행 ID를 이력에 남겨 DLQ 처리기가 이 알림의 발송 실패를 가르게 합니다(#546). 알림을 만든 뒤에 적습니다.
   await recordIncidentEvent(ctx.tx, {
     incidentId: incident.id,
     kind: "CALL_HOLD",
-    detail: { reason, reasons, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min, [CALL_HOLD_ALERT_NOTIFICATIONS_KEY]: holdAlertIds },
+    detail: { reason, reasons, ...mismatchDetail, trigger: input.trigger, waitMin: deps.alert.call_hold_wait_min, [CALL_HOLD_ALERT_NOTIFICATIONS_KEY]: holdAlertIds },
     occurredAt: now,
   });
   if (isUnreached) {
@@ -200,7 +232,12 @@ export function createCallCapGate(deps: CallCapGateDeps): EmergencyCallGate {
         reasons.push("DAILY_CAP");
       }
       if (incident.verification === "MISMATCH") {
-        reasons.push("MISMATCH");
+        if (await isDemoFallSensitivity(ctx.tx)) {
+          // 표시(`verification`)·보안 이벤트(`DEVICE_EVENT_MISMATCH`)는 사건을 만들 때 이미 남아 그대로입니다. 보류만 건너뜁니다(339번).
+          deps.logger.info("시연 낙상 감지 민감도라 점수 불일치의 119 보류를 건너뜀", { traceId: incident.traceId, incidentId: incident.id, trigger });
+        } else {
+          reasons.push("MISMATCH");
+        }
       }
       if (reasons.length > 0) {
         const afterCommit = await enterCallHold(ctx, deps, { incident, reasons, trigger, now });

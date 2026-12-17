@@ -31,3 +31,11 @@ export function kstTimeLabel(at: Date): string {
   const p = kstParts(at);
   return `${p.hour}:${p.minute}`;
 }
+
+/** 한국 날짜 기준 만 나이. `birthDate`는 `YYYY-MM-DD`입니다. */
+export function kstAge(birthDate: string, at: Date): number {
+  const today = kstDateKey(at);
+  const born = birthDate.replaceAll("-", "");
+  const age = Number(today.slice(0, 4)) - Number(born.slice(0, 4)) - (today.slice(4) < born.slice(4) ? 1 : 0);
+  return Math.max(0, age);
+}

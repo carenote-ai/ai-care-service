@@ -1,4 +1,4 @@
-// 앱 껍데기(Capacitor)와 PC 브라우저의 차이. 껍데기의 네이티브 기능은 #124가 만듭니다.
+// 앱 껍데기(Capacitor)와 PC 브라우저의 차이. 권한 상태 플러그인은 `permissions/`(#97), 그 밖의 네이티브 기능은 #124가 만듭니다.
 
 /** Capacitor 껍데기 안에서 도는지. #124 전에는 항상 false입니다. */
 export function isNativeShell(): boolean {
@@ -20,12 +20,4 @@ export function nativePlatform(): "ANDROID" | "IOS" | null {
  */
 export function tokenDelivery(): "BODY" | "COOKIE" {
   return isNativeShell() ? "BODY" : "COOKIE";
-}
-
-/**
- * `CM-040` 권한 설정 화면이 필요한지. PC 브라우저는 이 화면을 건너뜁니다(명세 CM-040).
- * 껍데기의 권한 상태는 #124의 네이티브 기능으로 읽으므로 그 전에는 껍데기에서도 건너뜁니다.
- */
-export function needsPermissionSetup(): boolean {
-  return false;
 }

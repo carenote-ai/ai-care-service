@@ -42,13 +42,29 @@ export interface RecheckVerdict {
 }
 
 const UPRIGHT = new Set<string>(["STANDING", "SITTING", "SIT_OR_STAND"]);
+/** 시연 묶음(`sit`)에서 위험 지속으로 보는 자세: 서 있지 않은 자세. 감지 앱의 시연 묶음 확정 조건(`FallJudge.isDown`)과 같습니다(부록 B 338·340번). */
+const DOWN_IN_SIT_DEMO = new Set<string>(["LYING", "SITTING", "SIT_OR_STAND"]);
+
+export interface DecideRecheckOptions {
+  /**
+   * 서버에 저장된 낙상 감지 민감도가 시연(`sit`)이고 사건이 낙상이면 참. 앉음도 위험 지속으로 보고, 선 자세가 `alert.recovery_hold_sec` 이상
+   * 이어질 때만 회복으로 봅니다(부록 B 340번 `[제안]`). 기기가 보낸 값이 아니라 서버 저장값으로 정합니다(339번과 같은 이유).
+   */
+  isSitDemo?: boolean;
+}
 
 /**
  * 재확인 판정(F-ESC-03 판정 표, 2·3번). 지금 요청 번호로 검사를 통과했고 받은 지 `staleSec` 안인 카메라만 셉니다.
  * - 한 대라도 회복 → 회복. 회복을 본 카메라 없이 한 대라도 누움 → 위험 지속.
  * - 그 밖(좌표 없음, 오래됨, 가림뿐, 아직 회복 시간을 채우지 못한 앉음·섬) → 판정 불가.
+ * - 시연 묶음(`options.isSitDemo`): 선 자세가 회복 시간을 채운 카메라가 있으면 회복, 없고 서 있지 않은 자세(누움·앉음)가 있으면 위험 지속(부록 B 340번).
  */
-export function decideRecheck(input: { recheckRequestId: string | null; cameras: readonly RecheckCamera[] }, nowMs: number, staleSec: number): RecheckVerdict {
+export function decideRecheck(
+  input: { recheckRequestId: string | null; cameras: readonly RecheckCamera[] },
+  nowMs: number,
+  staleSec: number,
+  options: DecideRecheckOptions = {},
+): RecheckVerdict {
   const { recheckRequestId } = input;
   if (recheckRequestId === null) {
     return { result: "UNKNOWN", reason: "NO_REQUEST" };
@@ -60,6 +76,15 @@ export function decideRecheck(input: { recheckRequestId: string | null; cameras:
   const fresh = verified.filter((c) => nowMs - c.lastFrameAtMs <= staleSec * 1000);
   if (fresh.length === 0) {
     return { result: "UNKNOWN", reason: "STALE" };
+  }
+  if (options.isSitDemo) {
+    if (fresh.some((c) => c.isStandingRecovered)) {
+      return { result: "RECOVERED", reason: "RECOVERED" };
+    }
+    if (fresh.some((c) => c.lastPosture !== null && DOWN_IN_SIT_DEMO.has(c.lastPosture))) {
+      return { result: "DANGER_PERSISTS", reason: "NOT_UPRIGHT" };
+    }
+    return fresh.some((c) => c.lastPosture === "STANDING") ? { result: "UNKNOWN", reason: "RECOVERING" } : { result: "UNKNOWN", reason: "OCCLUDED" };
   }
   if (fresh.some((c) => c.isRecovered)) {
     return { result: "RECOVERED", reason: "RECOVERED" };
@@ -82,7 +107,7 @@ export interface RecheckRequester {
    */
   publish(input: { incidentId: string; recipientId: string; requestId: string; previousRequestId: string | null; traceId: string; isRetry: boolean }): Promise<void>;
   /** 지금 판정 자료로 판정합니다. 시각은 이 서버의 시각입니다. */
-  judge(input: { incidentId: string; recheckRequestId: string | null }): Promise<RecheckVerdict>;
+  judge(input: { incidentId: string; recheckRequestId: string | null; isSitDemo?: boolean }): Promise<RecheckVerdict>;
   /** 재확인이 끝났을 때 판정 자료의 요청 번호 표시를 지웁니다(좌표 자료는 그대로). 던지지 않습니다. */
   end(input: { incidentId: string; traceId: string }): Promise<void>;
 }
@@ -153,7 +178,9 @@ export function createRecheckRequester(deps: RecheckRequesterDeps): RecheckReque
     async judge(input) {
       const data = await readRecheckCameras(redis, input.incidentId);
       // 요청 번호는 DB(사건 행)의 값이 기준입니다. Redis의 표시는 판정 자료를 고르는 데만 씁니다.
-      return decideRecheck({ recheckRequestId: input.recheckRequestId, cameras: data.cameras }, await nowMs(), deps.config.alert.recheck_stale_sec);
+      return decideRecheck({ recheckRequestId: input.recheckRequestId, cameras: data.cameras }, await nowMs(), deps.config.alert.recheck_stale_sec, {
+        isSitDemo: input.isSitDemo === true,
+      });
     },
 
     async end(input) {

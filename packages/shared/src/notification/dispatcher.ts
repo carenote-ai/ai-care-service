@@ -15,6 +15,10 @@ export interface DispatchRequest {
   /** 받는 사람. 대상자 폰으로 가는 알림은 null */
   userId: string | null;
   incidentId: string | null;
+  /** 눌렀을 때 열 대상(06장 6). 일반 채널에만 싣습니다. 긴급 푸시의 `recipientId`는 보안 확인 전이라 싣지 않습니다. */
+  reportId?: string | null;
+  visitLogId?: string | null;
+  recipientId?: string | null;
   traceId: string;
   /**
    * 푸시 데이터의 `ackToken`(그 알림 1건 전용, 명세 06장 6). 받는 사람이 있는 알림에만 있고 대상자 폰으로 가는 알림(`userId` null)에는 없습니다.

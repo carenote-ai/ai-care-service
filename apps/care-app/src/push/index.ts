@@ -4,3 +4,4 @@ export { PushRegistrar, type PushRegistrarProps } from "./PushRegistrar.js";
 export { startPushRegistration, type PushPlugin, type PushRegistrationOptions } from "./pushRegistration.js";
 export { createNativePushSource, loadNativePushPlugin, type NativePushEvents } from "./nativePush.js";
 export { PushTapNavigator } from "./PushTapNavigator.js";
+export { PushSettingsReporter } from "./PushSettingsReporter.js";

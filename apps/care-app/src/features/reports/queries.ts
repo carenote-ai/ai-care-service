@@ -1,3 +1,4 @@
+import type { ReportEditRequest, ReportPreviewAudience, ReportType } from "@ai-care/contracts";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
@@ -8,17 +9,99 @@ export const REPORT_LIST_PAGE_SIZE = 20;
 export const reportListKey = (accountId: string) => ["reportList", accountId] as const;
 export const reportKey = (accountId: string, reportId: string) => ["report", accountId, reportId] as const;
 
-/** 검토 대기 목록(`GET /reports?status=PENDING_REVIEW`). 이상 소견 건이 위로 오는 정렬은 서버가 합니다. */
-export function useReportList() {
+/** 목록 탭. 상태는 쉼표로 여러 값을 보냅니다(명세 05장 `SW-020`). */
+export const REPORT_TABS = [
+  { key: "pending", label: "검토 대기", status: "PENDING_REVIEW" },
+  { key: "rejected", label: "반려됨", status: "REJECTED" },
+  { key: "done", label: "승인·전달 완료", status: "APPROVED,DELIVERED" },
+  { key: "failed", label: "전달 실패", status: "DELIVERY_FAILED" },
+] as const;
+export type ReportTabKey = (typeof REPORT_TABS)[number]["key"];
+
+export interface ReportListFilters {
+  tab: ReportTabKey;
+  type: ReportType | null;
+  date: string | null;
+  recipientId: string | null;
+}
+
+/** `GET /reports`. 이상 소견 건이 위로 오는 정렬은 서버가 합니다. */
+export function useReportList({ tab, type, date, recipientId }: ReportListFilters) {
   const { api } = useServices();
   const { me } = useSession();
   const accountId = me?.id ?? "";
+  const status = REPORT_TABS.find((t) => t.key === tab)!.status;
   return useInfiniteQuery({
-    queryKey: reportListKey(accountId),
-    queryFn: ({ pageParam }) => api.listReports({ status: "PENDING_REVIEW", limit: REPORT_LIST_PAGE_SIZE, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryKey: [...reportListKey(accountId), status, type, date, recipientId],
+    queryFn: ({ pageParam }) =>
+      api.listReports({
+        status,
+        limit: REPORT_LIST_PAGE_SIZE,
+        ...(type ? { type } : {}),
+        ...(date ? { date } : {}),
+        ...(recipientId ? { recipientId } : {}),
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled: accountId !== "",
+  });
+}
+
+/** 대상자 거르기 칸의 선택지(배정된 대상자 전부) */
+export function useReportRecipients() {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({ queryKey: ["reportRecipients", accountId], queryFn: () => api.listAllDashboardRecipients(), enabled: accountId !== "" });
+}
+
+export function useBulkApprove() {
+  const { api } = useServices();
+  const { me } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = me?.id ?? "";
+  return useMutation({
+    mutationFn: (reportIds: string[]) => api.approveReports(reportIds),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: reportListKey(accountId) }),
+  });
+}
+
+export function useEditReport(reportId: string) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = me?.id ?? "";
+  return useMutation({
+    mutationFn: (body: ReportEditRequest) => api.editReport(reportId, body),
+    onSuccess: async (report) => {
+      queryClient.setQueryData(reportKey(accountId, reportId), report);
+      await queryClient.invalidateQueries({ queryKey: ["reportRevisions", accountId, reportId] });
+    },
+  });
+}
+
+export function useReportRevisions(reportId: string, enabled: boolean) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({
+    queryKey: ["reportRevisions", accountId, reportId],
+    queryFn: () => api.listReportRevisions(reportId),
+    enabled: enabled && accountId !== "",
+  });
+}
+
+/** 전달본 미리 보기. 열 때마다 다시 받습니다. 키에 버전이 있어 고친 뒤에는 옛 전달본을 쓰지 않습니다. */
+export function useReportPreview(reportId: string, version: number, audience: ReportPreviewAudience | null) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({
+    queryKey: ["reportPreview", accountId, reportId, version, audience],
+    queryFn: () => api.previewReport(reportId, audience!),
+    enabled: audience !== null && accountId !== "",
+    staleTime: 0,
   });
 }
 
@@ -41,6 +124,73 @@ export function useApproveReport(reportId: string) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: reportListKey(accountId) }),
         queryClient.invalidateQueries({ queryKey: reportKey(accountId, reportId) }),
+      ]);
+    },
+  });
+}
+
+/** 반려·보완 완료 뒤에는 보고서, 목록, 보완 요청, 홈 건수가 모두 바뀝니다. */
+function useInvalidateReport(reportId: string) {
+  const { me } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = me?.id ?? "";
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: reportListKey(accountId) }),
+      queryClient.invalidateQueries({ queryKey: reportKey(accountId, reportId) }),
+      queryClient.invalidateQueries({ queryKey: supplementKey(accountId) }),
+      queryClient.invalidateQueries({ queryKey: ["homeSummary"] }),
+    ]);
+}
+
+export const supplementKey = (accountId: string) => ["supplementList", accountId] as const;
+
+export function useRejectReport(reportId: string) {
+  const { api } = useServices();
+  const invalidate = useInvalidateReport(reportId);
+  return useMutation({ mutationFn: (reason: string) => api.rejectReport(reportId, reason), onSettled: invalidate });
+}
+
+export function useRegenerateReport(reportId: string) {
+  const { api } = useServices();
+  const invalidate = useInvalidateReport(reportId);
+  return useMutation({ mutationFn: () => api.regenerateReport(reportId), onSettled: invalidate });
+}
+
+/** `ST-070` 보완 요청 목록 */
+export function useSupplementList() {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useInfiniteQuery({
+    queryKey: supplementKey(accountId),
+    queryFn: ({ pageParam }) => api.listReports({ supplement: "true", limit: REPORT_LIST_PAGE_SIZE, ...(pageParam ? { cursor: pageParam } : {}) }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: accountId !== "",
+  });
+}
+
+export function useReportDeliveries(reportId: string) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({ queryKey: ["reportDeliveries", accountId, reportId], queryFn: () => api.listReportDeliveries(reportId), enabled: accountId !== "" });
+}
+
+/** 재전송. 어떤 결과든 전달 현황과 보고서 상태를 다시 받습니다. */
+export function useResendReport(reportId: string) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = me?.id ?? "";
+  return useMutation({
+    mutationFn: () => api.resendReport(reportId),
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["reportDeliveries", accountId, reportId] }),
+        queryClient.invalidateQueries({ queryKey: reportKey(accountId, reportId) }),
+        queryClient.invalidateQueries({ queryKey: reportListKey(accountId) }),
       ]);
     },
   });
