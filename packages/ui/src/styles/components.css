@@ -694,13 +694,10 @@ button.cn-band {
   width: 100%;
   height: calc(var(--krds-size-height-11) * 2);
 }
-/* 사람 모양: 진한 윤곽 + 아주 옅은 속 채움(필터 색) + 연한 뼈대 선. 12/17 비교 시안 "다"의 값 */
-.cn-skeleton-ink {
-  flood-color: var(--cn-fg-strong);
-}
-.cn-skeleton-fill {
-  flood-color: var(--cn-surface);
-  flood-opacity: 0.12;
+/* 사람 모양: 옅은 회색 몸(12/16 반영본의 색) + 연한 뼈대 선. 몸 굵기는 12/17 비교 시안 "다", 윤곽선 없음 */
+.cn-skeleton-body {
+  fill: var(--cn-fg-strong);
+  opacity: 0.28;
 }
 .cn-skeleton-bones path {
   fill: none;

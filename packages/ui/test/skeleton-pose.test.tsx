@@ -114,11 +114,11 @@ describe("figureOf (사람 모양)", () => {
 });
 
 describe("SkeletonPlayer 사람 모양 그리기", () => {
-  it("윤곽(띠)과 연한 뼈대 선을 함께 그린다", () => {
+  it("회색 몸(띠)과 연한 뼈대 선을 함께 그린다", () => {
     const frames = Array.from({ length: 5 }, (_, i) => ({ t: i * 100, lm: standing(i * 0.01) }));
     const { container } = render(<SkeletonPlayer label="낙상 직전 10초" clips={[{ id: "a", label: "거실", fps: 10, frames }]} />);
     expect(container.querySelectorAll(".cn-skeleton-body path").length).toBeGreaterThan(10);
     expect(container.querySelectorAll(".cn-skeleton-bones path").length).toBeGreaterThan(3);
-    expect(container.querySelector("filter")?.id).toMatch(/^cn-skeleton-outline-/);
+    expect(container.querySelector("filter")?.id).toMatch(/^cn-skeleton-melt-/);
   });
 });

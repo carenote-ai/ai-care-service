@@ -34,15 +34,13 @@ const SCALE: Point = [VIEW_WIDTH, VIEW_HEIGHT];
 
 const frameMs = (clip: SkeletonPlayerClip) => 1000 / clip.fps;
 
-/** 윤곽선 두께(그림 좌표). 한 덩어리 몸 모양을 이만큼 안으로 깎아 남은 테두리를 진하게 칠합니다. */
-const OUTLINE_WIDTH = 0.55;
-
 /**
- * 한 프레임의 사람 모양: 날렵한 진한 윤곽 + 아주 옅은 속 채움 + 그 안의 연한 뼈대 선과 관절 점(12/17 비교 시안 "다").
- * 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙인 뒤 필터로 한 덩어리로 녹이고, 바깥 테두리만 진하게 그립니다.
+ * 한 프레임의 사람 모양: 옅은 회색 몸(12/16 반영본 "나"의 색) + 그 안의 연한 뼈대 선과 관절 점.
+ * 몸 굵기와 보정은 12/17 비교 시안 "다"를 따르고, 진한 윤곽선은 넣지 않습니다(12/17 사용자 결정).
+ * 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙인 뒤 약한 흐림 + 경계 세우기 필터로 이음매를 녹여 한 덩어리로 보이게 합니다.
  */
 function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<CorrectedFrame>; positionMs: number }) {
-  const filterId = `cn-skeleton-outline-${useId().replace(/:/g, "")}`;
+  const filterId = `cn-skeleton-melt-${useId().replace(/:/g, "")}`;
   let frame = frames[0];
   for (const next of frames) {
     if (next.t > positionMs) break;
@@ -52,19 +50,9 @@ function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames:
   return (
     <svg className="cn-skeleton-stage" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} role="img" aria-label={`${clip.label} 관절 움직임`} data-t={frame?.t}>
       <defs>
-        <filter id={filterId} x="-15%" y="-15%" width="130%" height="130%">
-          <feGaussianBlur in="SourceAlpha" stdDeviation={0.55} result="blur" />
-          <feColorMatrix in="blur" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 18 -7" result="shape" />
-          <feMorphology in="shape" operator="erode" radius={OUTLINE_WIDTH} result="inner" />
-          <feComposite in="shape" in2="inner" operator="out" result="ring" />
-          <feFlood className="cn-skeleton-ink" result="ink" />
-          <feComposite in="ink" in2="ring" operator="in" result="ringInk" />
-          <feFlood className="cn-skeleton-fill" result="paper" />
-          <feComposite in="paper" in2="inner" operator="in" result="innerFill" />
-          <feMerge>
-            <feMergeNode in="innerFill" />
-            <feMergeNode in="ringInk" />
-          </feMerge>
+        <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation={0.55} />
+          <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" />
         </filter>
       </defs>
       {figure ? (
