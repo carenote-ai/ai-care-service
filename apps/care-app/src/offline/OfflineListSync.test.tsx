@@ -98,3 +98,18 @@ describe("OfflineListSync", () => {
     expect(state.listOfflineCache).not.toHaveBeenCalled();
   });
 });
+
+describe("OfflineListSync 경합", () => {
+  it("받는 중에 로그아웃하면 늦게 온 응답이 지운 목록을 다시 쓰지 못한다", async () => {
+    const { store } = setup();
+    let finish: (items: RecipientOfflineCacheItem[]) => void = () => undefined;
+    state.listOfflineCache = vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = render(<OfflineListSync store={store} />);
+    await waitFor(() => expect(state.listOfflineCache).toHaveBeenCalled());
+    state.status = "anonymous";
+    view.rerender(<OfflineListSync store={store} />);
+    finish([kim]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await store.load()).toBeNull();
+  });
+});

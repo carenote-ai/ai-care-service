@@ -41,4 +41,14 @@ describe("갱신 토큰 보관(기기 암호화 저장소)", () => {
     await flush();
     expect(store.get()).toBe("rt-4");
   });
+
+  it("지우기가 한 번 실패해도 다시 시도해 토큰이 되살아나지 않는다", async () => {
+    const inner = createMemorySecureStorage({ refreshToken: "rt-5" });
+    let failures = 1;
+    const storage = { ...inner, remove: async (key: string) => (failures-- > 0 ? Promise.reject(new Error("commit")) : inner.remove(key)) };
+    const store = await loadSecureRefreshTokenStore(storage);
+    store.clear();
+    await flush();
+    expect(await inner.get("refreshToken")).toBeNull();
+  });
 });

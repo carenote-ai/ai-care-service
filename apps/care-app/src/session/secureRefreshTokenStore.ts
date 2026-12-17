@@ -12,8 +12,9 @@ export async function loadSecureRefreshTokenStore(storage: SecureStorage): Promi
   let token: string | null = await storage.get(KEY).catch(() => null);
   // 쓰기 순서를 지키려고 한 줄로 잇습니다(`set` 직후 `clear`가 먼저 끝나 토큰이 되살아나는 것을 막습니다).
   let queue: Promise<unknown> = Promise.resolve();
+  // 쓰기·지우기가 실패하면 한 번 더 시도합니다(지우기가 조용히 실패하면 로그아웃 뒤 토큰이 되살아납니다).
   const enqueue = (job: () => Promise<void>) => {
-    queue = queue.then(job, job).catch(() => undefined);
+    queue = queue.then(() => job().catch(job)).catch(() => undefined);
   };
   return {
     get: () => token,

@@ -85,4 +85,14 @@ describe("서버 없이 보는 목록 저장", () => {
     await store.clear();
     expect(await store.load()).toBeNull();
   });
+
+  it("지우기가 한 번 실패하면 다시 시도한다", async () => {
+    const inner = createMemorySecureStorage();
+    let failures = 1;
+    const storage = { ...inner, remove: async (key: string) => (failures-- > 0 ? Promise.reject(new Error("commit")) : inner.remove(key)) };
+    const store = createOfflineListStore({ storage, retentionDay: 7 });
+    await store.replace([kim]);
+    await store.clear();
+    expect(await inner.get("offlineRecipients")).toBeNull();
+  });
 });

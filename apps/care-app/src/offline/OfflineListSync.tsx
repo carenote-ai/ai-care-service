@@ -33,11 +33,14 @@ export function OfflineListSync({ store }: { store: OfflineListStore | null }) {
       void store.clear().catch(() => undefined);
       return;
     }
+    // 로그아웃·사용자 교체로 이 효과가 정리되면 진행 중이던 갱신을 무효로 합니다. 앞 사용자의 응답이 지운 목록을 다시 쓰지 못하게 합니다.
+    let cancelled = false;
     const refresh = async () => {
       if (refreshing.current) return;
       refreshing.current = true;
       try {
-        await store.replace(await api.listOfflineCache());
+        const items = await api.listOfflineCache();
+        if (!cancelled) await store.replace(items);
       } catch {
         // 받지 못하면 있던 목록을 둡니다. 기한이 지나면 다음에 열 때 지워집니다.
       } finally {
@@ -45,9 +48,14 @@ export function OfflineListSync({ store }: { store: OfflineListStore | null }) {
       }
     };
     void refresh();
-    return push.subscribe((data) => {
+    const unsubscribe = push.subscribe((data) => {
       if (data.type === "ASSIGNMENT_CHANGED") void refresh();
     });
+    return () => {
+      cancelled = true;
+      refreshing.current = false;
+      unsubscribe();
+    };
   }, [store, api, push, status, me, isStaff]);
 
   return null;

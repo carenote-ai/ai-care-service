@@ -93,7 +93,11 @@ public class CareSecureStoragePlugin extends Plugin {
             return;
         }
         try {
-            preferences().edit().remove(key).commit();
+            // 지우기가 조용히 실패하면 로그아웃 뒤 앱을 다시 열 때 값이 되살아나므로 실패를 알립니다.
+            if (!preferences().edit().remove(key).commit()) {
+                call.reject("암호화 저장소에서 지우지 못했습니다.");
+                return;
+            }
             call.resolve();
         } catch (Exception error) {
             call.reject("암호화 저장소에서 지우지 못했습니다.");

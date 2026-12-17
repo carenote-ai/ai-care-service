@@ -82,8 +82,13 @@ export function createOfflineListStore({ storage, retentionDay, now = Date.now }
     return parsed;
   }
 
+  // 지우기가 실패하면 로그아웃한 뒤에도 목록이 남으므로 한 번 더 시도합니다.
   const clear = async () => {
-    await storage.remove(KEY);
+    try {
+      await storage.remove(KEY);
+    } catch {
+      await storage.remove(KEY);
+    }
   };
 
   return {
