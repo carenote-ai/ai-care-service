@@ -79,6 +79,12 @@ export async function prepareQueues(sqsEndpoint: string): Promise<void> {
   }
 }
 
+/** 시험 큐 하나에 메시지 한 건을 넣습니다(활동 요약 각본이 일일 리포트 생성을 바로 부를 때, #117). */
+export async function sendQueueMessage(sqsEndpoint: string, queueName: string, body: string): Promise<void> {
+  const endpoint = sqsEndpoint.replace(/\/+$/, "") + "/";
+  await sqsAction(endpoint, { Action: "SendMessage", QueueUrl: `${endpoint}000000000000/${queueName}`, MessageBody: body });
+}
+
 export interface Service {
   name: string;
   child: ChildProcess;

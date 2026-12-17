@@ -495,6 +495,12 @@ importers:
 
   tools/chain-it:
     dependencies:
+      '@ai-care/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@ai-care/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       pg:
         specifier: ^8.23.1
         version: 8.23.1
