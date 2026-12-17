@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "./Button.js";
 import { Tabs } from "./Tabs.js";
-import { figureOf, limbPath, pathOf, smoothFrames, type Point, type SmoothedFrame } from "./skeleton-pose.js";
+import { correctFrames, figureOf, limbPath, pathOf, type CorrectedFrame, type Point } from "./skeleton-pose.js";
 
 /** 관절 하나 `[x, y, 신뢰도]`. 좌표는 카메라 화면 기준 0~1. */
 export type SkeletonJoint = readonly [number, number, number];
@@ -34,12 +34,15 @@ const SCALE: Point = [VIEW_WIDTH, VIEW_HEIGHT];
 
 const frameMs = (clip: SkeletonPlayerClip) => 1000 / clip.fps;
 
+/** 윤곽선 두께(그림 좌표). 한 덩어리 몸 모양을 이만큼 안으로 깎아 남은 테두리를 진하게 칠합니다. */
+const OUTLINE_WIDTH = 0.55;
+
 /**
- * 한 프레임의 사람 모양: 옅은 사람 모양 그림자 + 옅은 뼈대 선과 관절 점(시안 `apps/care-app/design/mock-incident.js`의 `Figure`).
- * 그림자는 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙이고 흐림 + 경계 세우기 필터로 이음매를 녹여 한 덩어리로 보이게 합니다.
+ * 한 프레임의 사람 모양: 날렵한 진한 윤곽 + 아주 옅은 속 채움 + 그 안의 연한 뼈대 선과 관절 점(12/17 비교 시안 "다").
+ * 부위별 살(가늘어지는 팔·다리, 몸통, 목, 머리, 손, 발)을 붙인 뒤 필터로 한 덩어리로 녹이고, 바깥 테두리만 진하게 그립니다.
  */
-function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<SmoothedFrame>; positionMs: number }) {
-  const filterId = `cn-skeleton-melt-${useId().replace(/:/g, "")}`;
+function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames: ReadonlyArray<CorrectedFrame>; positionMs: number }) {
+  const filterId = `cn-skeleton-outline-${useId().replace(/:/g, "")}`;
   let frame = frames[0];
   for (const next of frames) {
     if (next.t > positionMs) break;
@@ -49,9 +52,19 @@ function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames:
   return (
     <svg className="cn-skeleton-stage" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} role="img" aria-label={`${clip.label} 관절 움직임`} data-t={frame?.t}>
       <defs>
-        <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%">
-          <feGaussianBlur in="SourceGraphic" stdDeviation={1.2} />
-          <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 16 -6" />
+        <filter id={filterId} x="-15%" y="-15%" width="130%" height="130%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation={0.55} result="blur" />
+          <feColorMatrix in="blur" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 18 -7" result="shape" />
+          <feMorphology in="shape" operator="erode" radius={OUTLINE_WIDTH} result="inner" />
+          <feComposite in="shape" in2="inner" operator="out" result="ring" />
+          <feFlood className="cn-skeleton-ink" result="ink" />
+          <feComposite in="ink" in2="ring" operator="in" result="ringInk" />
+          <feFlood className="cn-skeleton-fill" result="paper" />
+          <feComposite in="paper" in2="inner" operator="in" result="innerFill" />
+          <feMerge>
+            <feMergeNode in="innerFill" />
+            <feMergeNode in="ringInk" />
+          </feMerge>
         </filter>
       </defs>
       {figure ? (
@@ -72,7 +85,7 @@ function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames:
               <path key={i} d={pathOf(line, false)} />
             ))}
             {figure.joints.map(([cx, cy], i) => (
-              <circle key={`j${i}`} cx={cx} cy={cy} r={0.9} />
+              <circle key={`j${i}`} cx={cx} cy={cy} r={0.65} />
             ))}
           </g>
         </>
@@ -83,7 +96,7 @@ function Stage({ clip, frames, positionMs }: { clip: SkeletonPlayerClip; frames:
 
 /**
  * 직전 10초 관절 좌표를 영상처럼 되풀이 재생합니다(명세 03 F-INC-02 3번). 영상이 아니라 좌표로 그린 사람 모양입니다.
- * 좌표는 화면에서만 앞뒤 프레임으로 다듬고 신뢰도 낮은 점을 빼서 그립니다(`skeleton-pose.ts`). 받은 좌표 자체는 바꾸지 않습니다.
+ * 좌표는 화면에서만 튀는 점과 발 떨림을 고치고 신뢰도 낮은 점을 빼서 그립니다(`skeleton-pose.ts`). 받은 좌표 자체는 바꾸지 않습니다.
  * 재생·일시정지, 다시 보기, 카메라 탭(두 대 이상)이 있습니다. 카메라를 바꿔도 재생 위치는 이어집니다.
  */
 export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
@@ -100,10 +113,10 @@ export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
     return () => clearInterval(id);
   }, [isPlaying, step, duration]);
 
-  const smoothed = useMemo(() => (clip ? smoothFrames(clip.frames) : []), [clip]);
+  const corrected = useMemo(() => (clip ? correctFrames(clip.frames) : []), [clip]);
 
   if (!clip) return null;
-  const stage = <Stage clip={clip} frames={smoothed} positionMs={positionMs} />;
+  const stage = <Stage clip={clip} frames={corrected} positionMs={positionMs} />;
   return (
     <section className="cn-media cn-skeleton" aria-label={label}>
       <strong className="text-heading text-fg-strong">{label}</strong>
