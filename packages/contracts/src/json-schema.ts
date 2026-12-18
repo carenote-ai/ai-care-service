@@ -78,6 +78,8 @@ import {
   NotificationEventRequest,
   NotificationEventResponse,
   NotificationContentResponse,
+  NotificationInboxItem,
+  NotificationInboxQuery,
 } from "./notifications/index.js";
 import { OfflineViewLogRequest, OfflineViewLogResponse } from "./offline-view-logs/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
@@ -154,6 +156,8 @@ import {
 } from "./users/index.js";
 import { AuditLogListItem, AuditLogListQuery, SensitiveViewRequest } from "./audit-logs/index.js";
 import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
+import { StatisticsQuery, StatisticsResponse } from "./statistics/index.js";
+import { AdminOverviewQuery, AdminOverviewResponse } from "./admin-overview/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -270,6 +274,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "emergency-call-detail": EmergencyCallDetail,
   "failed-notification-list-query": FailedNotificationListQuery,
   "failed-notification-list-item": FailedNotificationListItem,
+  "notification-inbox-query": NotificationInboxQuery,
+  "notification-inbox-item": NotificationInboxItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
   "push-token-update-request": PushTokenUpdateRequest,
@@ -323,6 +329,10 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "llm-model-update-request": LlmModelUpdateRequest,
   "fall-sensitivity-response": FallSensitivityResponse,
   "fall-sensitivity-update-request": FallSensitivityUpdateRequest,
+  "admin-overview-query": AdminOverviewQuery,
+  "admin-overview-response": AdminOverviewResponse,
+  "statistics-query": StatisticsQuery,
+  "statistics-response": StatisticsResponse,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

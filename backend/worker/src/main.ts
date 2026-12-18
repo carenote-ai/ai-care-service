@@ -28,7 +28,7 @@ import {
   startEscalationSweep,
   startUnobservedDetector,
 } from "@ai-care/shared/escalation";
-import { startOfflineDetector } from "@ai-care/shared/devices";
+import { startOfflineDetector, startServerAliveTicker } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
 import {
   createCombinedDispatcher,
@@ -120,7 +120,7 @@ if (plan.report !== "off") {
       policy: reportAlertPolicy,
     })),
   };
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, uptime: { lowUptimePct: config.report.low_uptime_pct, serverDownGapSec: config.report.server_down_gap_sec }, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());
@@ -134,6 +134,8 @@ if (plan.report !== "off") {
 }
 
 // 하루 한 번 도는 정기 작업(#153: 일일 리포트 등록·로그인 만료 알림·보존 기간 삭제, 내용은 report-queue.ts). 보고서 큐 소비자가 켜진 워커에서만 돌립니다.
+// 서버 생존 신호(#766). API와 따로 남기며, 어느 프로세스든 신호가 있으면 서버가 살아 있던 것으로 봅니다.
+const serverAlive = startServerAliveTicker({ db: queue.db, processId: "worker", intervalSec: config.report.server_alive_interval_sec, logger });
 const scheduledJobs = reportConsumer && reportOpsAlert ? startScheduledJobs({ runtime: queue, config, logger, env: process.env, sendOpsAlert: reportOpsAlert }) : null;
 
 // 지표(F-OPS-02, #168): 보고서 큐를 읽는 워커만 대기 중인 보고서 작업 수를 냅니다. `/metrics`를 읽을 때 SQS에 묻습니다.
@@ -148,6 +150,7 @@ async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await emergencyPart?.stop();
   await scheduledJobs?.stop();
+  await serverAlive.stop();
   await reportConsumer?.stop();
   await push?.redis.close();
   await queue.close();

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { HEADERS } from "../common.js";
 import { ERRORS } from "../errors/index.js";
-import { DlqResult, EmergencyBandResponse, FailedNotificationListItem, FailedNotificationListQuery, NotificationContentResponse, NotificationEventRequest, NotificationEventResponse } from "./index.js";
+import { DlqResult, EmergencyBandResponse, FailedNotificationListItem, FailedNotificationListQuery, NotificationContentResponse, NotificationEventRequest, NotificationEventResponse, NotificationInboxItem, NotificationInboxQuery } from "./index.js";
 
 const at = "2026-12-08T14:32:44+09:00";
 
@@ -136,5 +136,57 @@ describe("알림 문구 조회 응답", () => {
       createdAt: at,
     };
     expect(NotificationContentResponse.parse(content)).toEqual(content);
+  });
+});
+
+describe("내 알림함 `GET /notifications` (F-NTF-04, `CM-050`, 이슈 #180)", () => {
+  const inboxItem = {
+    id: randomUUID(),
+    type: "INCIDENT_STEP",
+    channel: "EMERGENCY",
+    step: 1,
+    incidentId: randomUUID(),
+    reportId: null,
+    visitLogId: null,
+    recipientId: null,
+    title: "긴급 알림",
+    body: "낙상이 감지되었습니다",
+    createdAt: at,
+    isRead: false,
+  };
+
+  it("쿼리는 비어 있으면 `limit` 20이 된다", () => {
+    expect(NotificationInboxQuery.parse({})).toEqual({ limit: 20 });
+  });
+
+  it("`channel`은 `EMERGENCY`·`GENERAL`만 받는다", () => {
+    expect(NotificationInboxQuery.parse({ channel: "EMERGENCY" }).channel).toBe("EMERGENCY");
+    expect(NotificationInboxQuery.parse({ channel: "GENERAL" }).channel).toBe("GENERAL");
+    for (const channel of ["", "URGENT", "emergency"]) {
+      expect(NotificationInboxQuery.safeParse({ channel }).success).toBe(false);
+    }
+  });
+
+  it("`limit`은 1~100이고 `status` 같은 모르는 키는 버려진다(서버 라우터가 `status` 유무로 형식을 고른다)", () => {
+    expect(NotificationInboxQuery.safeParse({ limit: "101" }).success).toBe(false);
+    expect(NotificationInboxQuery.parse({ status: "FAILED" })).toEqual({ limit: 20 });
+  });
+
+  it("한 줄은 `isRead`가 빠지면 받지 않는다", () => {
+    expect(NotificationInboxItem.parse(inboxItem)).toEqual(inboxItem);
+    const withoutIsRead: Record<string, unknown> = { ...inboxItem };
+    delete withoutIsRead.isRead;
+    expect(NotificationInboxItem.safeParse(withoutIsRead).success).toBe(false);
+  });
+
+  it("눌렀을 때 열 대상 ID 네 개와 `step`은 `null`을 받는다", () => {
+    const parsed = NotificationInboxItem.parse({ ...inboxItem, step: null, incidentId: null, reportId: null, visitLogId: null, recipientId: null });
+    expect([parsed.step, parsed.incidentId, parsed.reportId, parsed.visitLogId, parsed.recipientId]).toEqual([null, null, null, null, null]);
+    expect(NotificationInboxItem.safeParse({ ...inboxItem, incidentId: undefined }).success).toBe(false);
+  });
+
+  it("전화번호·토큰·수신자 칸은 형식에 없다", () => {
+    const keys = Object.keys(NotificationInboxItem.shape);
+    for (const forbidden of ["phone", "ackToken", "ackTokenHash", "pushToken", "receiver"]) expect(keys).not.toContain(forbidden);
   });
 });

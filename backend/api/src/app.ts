@@ -25,6 +25,7 @@ import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.rou
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
 import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
 import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
+import { statisticsRoutes, type StatisticsRoutesDeps } from "./statistics/statistics.routes.js";
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
 import { recipientDevicesRoutes } from "./recipient-devices/index.js";
 import type { RecipientDevicesDeps } from "./recipient-devices/recipient-devices.service.js";
@@ -73,6 +74,7 @@ export interface BuildAppOptions {
   visitLogs?: VisitLogRoutesDeps;
   /** 관리자 모의 낙상(#415). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 스위치가 꺼져 있어도 경로는 열고 403으로 답합니다. */
   mockFalls?: MockFallRoutesDeps;
+  statistics?: StatisticsRoutesDeps;
   /** 기기 등록 코드(QR)·기기 목록·위치 라벨 수정·토큰 폐기(#94). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   deviceManagement?: DeviceManagementRoutesDeps;
   /** 대상자 폰 등록 코드(QR)·등록·현황·연결 끊기(#169). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -211,6 +213,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.mockFalls) {
         await v1.register(mockFallRoutes(options.mockFalls));
+      }
+      if (options.statistics) {
+        await v1.register(statisticsRoutes(options.statistics));
       }
       if (options.deviceManagement) {
         await v1.register(deviceManagementRoutes(options.deviceManagement));

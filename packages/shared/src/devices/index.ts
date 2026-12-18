@@ -18,6 +18,7 @@ export {
   type OfflineDetectorHandle,
   type OfflineNoticeStage,
 } from "./offline-detector.js";
+export { findServerDownRanges, recordServerAlive, startServerAliveTicker, type ServerAliveTicker } from "./server-alive.js";
 export { computeDeviceDayStats, computeRecipientDayStats, type DeviceDayStats, type TimeRange } from "./device-uptime.js";
 // 섀도 낙상 모델 받기 presigned URL (F-DET-02, 이슈 #651). API의 `GET /devices/{deviceId}/shadow-model`이 씁니다.
 export {

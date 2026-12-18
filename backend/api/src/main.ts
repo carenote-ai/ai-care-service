@@ -16,7 +16,7 @@ import {
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
-import { createS3ShadowModelUrlSigner } from "@ai-care/shared/devices";
+import { createS3ShadowModelUrlSigner, startServerAliveTicker } from "@ai-care/shared/devices";
 import { startOutboxRuntime } from "@ai-care/shared/queue";
 import { syncMlViewSettings } from "@ai-care/shared/db";
 import { combineVisitLogChangedHooks, createEmbedderFromEnv, createVisitFlagHook, createVisitLogChangedHook } from "@ai-care/shared/reports";
@@ -62,6 +62,8 @@ const queue = startOutboxRuntime({
   config,
   onPublishExhausted: createTimerScheduleFailureHook({ config, logger, escalateTo119: emergencyEscalation.escalateTo119 }),
 });
+// 서버 생존 신호(#766). 신호가 끊긴 시간은 일일 리포트의 카메라 가동률 분모에서 뺍니다(F-DEV-04).
+const serverAlive = startServerAliveTicker({ db: database.db, processId: "api", intervalSec: config.report.server_alive_interval_sec, logger });
 const opsAlertPolicy = opsAlertPolicyFromConfig(config);
 const sendOpsAlert = createOpsAlerter({
   transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: opsAlertPolicy }),
@@ -348,6 +350,8 @@ const app = await buildApp({
   mockFalls: env.AUTH_JWT_SECRET
     ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), configVersion: configVersions.current.configVersion, logger }
     : undefined,
+  // 사건·응답 통계(#190). 사회복지사만 부릅니다. 로그인 서명 키가 있을 때만 엽니다.
+  statistics: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 기기 등록 코드(QR)·기기 목록·토큰 폐기(#94). 로그인 서명 키가 있을 때만 엽니다. 폐기하면 그 기기의 열린 실시간 연결을 닫습니다.
   deviceManagement: env.AUTH_JWT_SECRET
     ? {
@@ -365,6 +369,7 @@ const app = await buildApp({
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await app.close();
+  await serverAlive.stop();
   await redis.close();
   await queue.close();
   await database.close();

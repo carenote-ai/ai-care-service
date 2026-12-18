@@ -22,4 +22,6 @@ export * from "./offline-view-logs/index.js";
 export * from "./push-tokens/index.js";
 export * from "./reports/index.js";
 export * from "./settings/index.js";
+export * from "./admin-overview/index.js";
+export * from "./statistics/index.js";
 export { JSON_SCHEMAS, toJsonSchemas } from "./json-schema.js";

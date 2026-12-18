@@ -1,4 +1,4 @@
-import type { DuplicateResolution, IncidentReportSupplement, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
+import type { DuplicateResolution, IncidentReportSupplement, StatisticsQueryInput, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
@@ -63,6 +63,8 @@ import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
 import * as signup from "./signup.js";
+import * as statistics from "./statistics.js";
+import type { StatisticsResponse } from "./statistics.js";
 import * as users from "./users.js";
 import * as visitLogs from "./visitLogs.js";
 import type { ReportDeliveriesResponse, ReportResendResponse, ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListPage, ReportPreviewResponse, ReportRevisionsResponse } from "./reports.js";
@@ -102,6 +104,7 @@ export type {
   ReportRevisionsResponse,
 } from "./reports.js";
 export type { VisitLogListPage } from "./visitLogs.js";
+export type { StatisticsResponse } from "./statistics.js";
 export type {
   ActionRequest,
   ActionResponse,
@@ -226,6 +229,8 @@ export interface CareApi {
   updateVisitLog(visitLogId: string, body: VisitLogUpdateRequest): Promise<VisitLogDetail>;
   /** 안부확인 취소(`ST-050`, 작성자) */
   cancelVisitLog(visitLogId: string): Promise<VisitLogCancellationResponse>;
+  /** 사건·응답 통계(`SW-040`, 사회복지사). 기간은 `from` 이상·`to` 미만 */
+  getStatistics(query: StatisticsQueryInput): Promise<StatisticsResponse>;
   /** 보고서 목록 한 쪽(`SW-020`, 커서 방식) */
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
   /** 보호자의 보고서 목록(`GD-030`)과 보기(`GD-031`) */
@@ -321,6 +326,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listVisitLogs: (query) => visitLogs.listVisitLogs(authed, query),
     updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
+    getStatistics: (query) => statistics.getStatistics(authed, query),
     listReports: (query) => reports.listReports(authed, query),
     listGuardianReports: (query) => reports.listGuardianReports(authed, query),
     getGuardianReport: (reportId) => reports.getGuardianReport(authed, reportId),
