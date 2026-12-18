@@ -135,7 +135,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
       {
         schema: {
           tags: ["recipients"],
-          summary: "대상자 수정·상태 변경(관리자). 배정된 사회복지사는 상태·기관·주소 확인함을 뺀 항목을 고치고 응답에 상세 주소 등이 없음",
+          summary: "대상자 수정·상태 변경(관리자). 배정된 사회복지사는 기관·주소 확인함을 뺀 항목을 고치고 상태는 INACTIVE(운영 종료)로만 바꾸며 응답에 상세 주소 등이 없음",
           params,
           body: RecipientUpdateRequest,
         },

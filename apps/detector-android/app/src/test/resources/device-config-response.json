@@ -4,7 +4,7 @@
     "profile": "operation",
     "minSupportedAppVersion": null,
     "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
-    "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
+    "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true, "status": "ACTIVE" },
     "detection": {
       "lying": {
         "torsoAngleDeg": 60, "stillWindowSec": 60, "stillMoveRatio": 0.05, "baselineRatio": 2.0, "baselineDays": 7,

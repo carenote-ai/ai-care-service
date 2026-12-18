@@ -975,14 +975,14 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(row!.name).toBe("가상대상자");
     });
 
-    it("사회복지사가 보낸 상태·기관·주소 확인함·공유 알림은 반영되지 않는다(403, 다른 항목도 바뀌지 않음)", async () => {
+    it("사회복지사가 보낸 ACTIVE 상태·기관·주소 확인함은 반영되지 않는다(403, 다른 항목도 바뀌지 않음, #958)", async () => {
       const { id, social } = await assignedRecipient();
       await onlineDevice(id);
       await req("PATCH", `/recipients/${id}`, adminToken, consent);
       // 다섯 조건이 모두 맞아 서버가 이미 운영 중으로 바꿨습니다(#956). 사회복지사의 `ACTIVE` 요청이 거절되는지 보려고 준비 중으로 되돌려 시작합니다.
       await db.update(recipients).set({ status: "PREPARING", addressCheckRequiredAt: new Date() }).where(eq(recipients.id, id));
       const token = tokenOf(social.id, "SOCIAL_WORKER");
-      for (const extra of [{ status: "ACTIVE" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }, { isGuardianAlertEnabled: true }, { isGuardianAlertEnabled: false }]) {
+      for (const extra of [{ status: "ACTIVE" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }, { isGuardianAlertEnabled: true, status: "ACTIVE" }]) {
         const res = await req("PATCH", `/recipients/${id}`, token, { name: "가상바뀜", ...extra });
         expect(res.status, JSON.stringify(extra)).toBe(403);
         expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
@@ -992,13 +992,60 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(row!.addressCheckRequiredAt).not.toBeNull();
     });
 
-    it("사회복지사는 공유 알림을 켠 채로 등록할 수 없다(403, 만들지 않음)", async () => {
+    it("운영 중이어도 사회복지사가 PREPARING으로 되돌릴 수 없다(계약이 먼저 400으로 막음, #958)", async () => {
+      const { id, social } = await assignedRecipient();
+      await db.update(recipients).set({ status: "ACTIVE" }).where(eq(recipients.id, id));
+      const res = await req("PATCH", `/recipients/${id}`, tokenOf(social.id, "SOCIAL_WORKER"), { status: "PREPARING" });
+      // 명세는 403이지만 계약 `RecipientStatusChange`가 ACTIVE·INACTIVE만 받아 본문 검증이 먼저 400으로 거릅니다(contracts는 #953에서만 고침).
+      expect([res.status, res.body.error?.code]).toEqual([400, "VALIDATION_FAILED"]);
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row!.status).toBe("ACTIVE");
+    });
+
+    it("배정된 사회복지사가 공유 알림을 켜고 끈다(F-RCP-04 3번, #958)", async () => {
+      const { id, social } = await assignedRecipient();
+      const token = tokenOf(social.id, "SOCIAL_WORKER");
+      const on = await req("PATCH", `/recipients/${id}`, token, { isGuardianAlertEnabled: true });
+      expect(on.status, on.raw).toBe(200);
+      expect(on.body.data.isGuardianAlertEnabled).toBe(true);
+      expect((await db.select().from(recipients).where(eq(recipients.id, id)))[0]!.isGuardianAlertEnabled).toBe(true);
+      const off = await req("PATCH", `/recipients/${id}`, token, { isGuardianAlertEnabled: false });
+      expect(off.status, off.raw).toBe(200);
+      expect((await db.select().from(recipients).where(eq(recipients.id, id)))[0]!.isGuardianAlertEnabled).toBe(false);
+      // 배정되지 않은 사회복지사는 못 바꾼다
+      const other = await makeUser("SOCIAL_WORKER");
+      const denied = await req("PATCH", `/recipients/${id}`, tokenOf(other.id, "SOCIAL_WORKER"), { isGuardianAlertEnabled: true });
+      expect([denied.status, denied.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      expect((await db.select().from(recipients).where(eq(recipients.id, id)))[0]!.isGuardianAlertEnabled).toBe(false);
+    });
+
+    it("배정된 사회복지사가 운영을 종료한다(INACTIVE). 진행 중인 사건이 있으면 관리자와 같이 409이고 켜진 감지 폰 수를 싣는다 (#958)", async () => {
+      const { id, social } = await assignedRecipient();
+      await onlineDevice(id);
+      await db.update(recipients).set({ status: "ACTIVE" }).where(eq(recipients.id, id));
+      const token = tokenOf(social.id, "SOCIAL_WORKER");
+      await incidentFor(id, "NOTIFYING_1ST");
+      const blocked = await req("PATCH", `/recipients/${id}`, token, { status: "INACTIVE" });
+      expect([blocked.status, blocked.body.error?.code]).toEqual([409, "RECIPIENT_HAS_ACTIVE_INCIDENT"]);
+      expect(blocked.body.error?.details).toEqual({ onlineDeviceCount: 1 });
+      expect((await db.select().from(recipients).where(eq(recipients.id, id)))[0]!.status).toBe("ACTIVE");
+
+      await db.update(incidents).set({ status: "RESOLVED" }).where(eq(incidents.recipientId, id));
+      const res = await req("PATCH", `/recipients/${id}`, token, { status: "INACTIVE" });
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data.status).toBe("INACTIVE");
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row).toMatchObject({ status: "INACTIVE", deletedAt: null });
+      const [audit] = await auditOf("RECIPIENT_UPDATED", id).then((rows) => rows.filter((r) => r.actorId === social.id));
+      expect(audit).toMatchObject({ detail: { statusFrom: "ACTIVE", statusTo: "INACTIVE" } });
+    });
+
+    it("사회복지사는 공유 알림을 켠 채로 등록할 수 있다(F-RCP-02 6번, #958)", async () => {
       const social = await makeUser("SOCIAL_WORKER");
-      const before = (await db.select().from(recipients)).length;
       const res = await req("POST", "/recipients", tokenOf(social.id, "SOCIAL_WORKER"), createBody({ isGuardianAlertEnabled: true }));
-      expect(res.status, res.raw).toBe(403);
-      expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
-      expect((await db.select().from(recipients)).length).toBe(before);
+      expect(res.status, res.raw).toBe(201);
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, res.body.data.id as string));
+      expect(row).toMatchObject({ isGuardianAlertEnabled: true, status: "PREPARING" });
     });
 
     it("view=edit는 배정된 사회복지사에게 수정 화면 값을 주고 상세 주소 등은 주지 않는다", async () => {

@@ -41,3 +41,19 @@ export function useRecipientReports(recipientId: string, enabled: boolean) {
   const { api } = useServices();
   return useAccountQuery(["reports", recipientId], () => api.listReports({ recipientId, limit: RECIPIENT_TAB_LIMIT }), enabled);
 }
+
+/** `ST-040` 보호자 탭(사회복지사): 공유 알림 켜짐 여부는 수정 화면 값(`view=edit`)에서 읽습니다(#958). */
+export function useRecipientEditView(recipientId: string, enabled: boolean) {
+  const { api } = useServices();
+  return useAccountQuery(["edit-view", recipientId], () => api.getRecipientEditView(recipientId), enabled);
+}
+
+export function useRecipientGuardians(recipientId: string) {
+  const { api } = useServices();
+  return useAccountQuery(["guardians", recipientId], () => api.listRecipientGuardians(recipientId));
+}
+
+export function useGuardianInvites(recipientId: string) {
+  const { api } = useServices();
+  return useAccountQuery(["guardian-invites", recipientId], () => api.listGuardianInvites(recipientId));
+}

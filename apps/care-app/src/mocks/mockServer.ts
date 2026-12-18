@@ -1,6 +1,7 @@
 // #82 로그인 서버가 붙기 전까지 `fetch`를 대신하는 mock 서버.
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
+import { createRecipientManageMock } from "./recipientManageMock.js";
 import { MOCK_PREPARING_RECIPIENT_ID, createManagedRecipientsMock, mockPreparingAssignments, mockPreparingDetail, mockPreparingItems, mockRecipientActivity, mockRecipientDetail, mockRecipientDevices, mockRegistrationCode, mockRegistrationStatus } from "./recipients.js";
 import { RecordableActionType,
   ActionRequest,
@@ -484,6 +485,17 @@ export function createMockServer(options: MockServerOptions): MockServer {
     json(ERRORS[code].httpStatus, { error: { code, message: ERRORS[code].message, details, traceId: traceId() } });
   /** 사회복지사의 대상자 목록·등록·수정(`SW-050`·`SW-051`, #485). 처음 목록은 대시보드의 대상자입니다. */
   const managedRecipients = createManagedRecipientsMock({ ok, fail, seed: () => mockDashboard(now()) });
+  /** `ST-040`의 보호자·대상자 폰·감지 폰 관리(#958). 배정은 대시보드에 있거나 이 mock에서 등록한 대상자입니다. */
+  const recipientManage = createRecipientManageMock({
+    ok,
+    fail,
+    now,
+    roleOf: (req) => {
+      const auth = authenticate(req);
+      return auth instanceof Response ? auth : auth.account.me.role;
+    },
+    isAssigned: (recipientId) => mockDashboard(now()).some((r) => r.id === recipientId) || managedRecipients.has(recipientId),
+  });
 
   /** 준비 중 대상자가 있는지(시험에서 끕니다). 운영 중이 되면 서버 목록에서 빠지는 것을 흉내 냅니다(#956). */
   let preparingRecipientsOn = true;
@@ -1135,7 +1147,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     }
     const item = mockDashboard(now()).find((r) => r.id === recipientId);
     if (!item) return fail("RECIPIENT_NOT_ASSIGNED");
-    if (sub === "/devices") return ok(mockRecipientDevices(recipientId));
+    if (sub === "/devices") return ok(recipientManage.applyDevices(mockRecipientDevices(recipientId)));
     if (sub === undefined) return ok(mockRecipientDetail(item));
     const today = new Date(now().getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
     return ok(mockRecipientActivity(today, url.searchParams.get("date") ?? today));
@@ -1721,6 +1733,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "POST" && issuePath) return registrationCode(req, decodeURIComponent(issuePath[1]!), "50000000-0000-4000-8000-000000000001");
     const codePath = /^\/device-registration-codes\/([^/]+)$/.exec(path);
     if (req.method === "GET" && codePath) return registrationCode(req, null, decodeURIComponent(codePath[1]!));
+    const managed = await recipientManage.route(req, path, mockRecipientDevices);
+    if (managed) return managed;
     const assignmentPath = /^\/recipients\/([^/]+)\/assignments$/.exec(path);
     if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
     if (req.method === "PUT" && assignmentPath) return managedAssignment(req, decodeURIComponent(assignmentPath[1]!), "save");
