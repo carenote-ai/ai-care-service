@@ -258,13 +258,15 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
     const message = error instanceof Error ? error.message : "저장하지 못했습니다. 다시 시도해 주세요.";
     const existingId = duplicateOf(error);
     if (existingId) {
+      // 창이 열린 채 다시 409면 그 사이 기존 기록이 바뀐 것입니다. 새 기록 ID로 바꾸고 창 안에서 알립니다(이슈 #446).
+      if (duplicateId !== null) setDuplicateFailure("기존 기록이 바뀌었습니다. 다시 골라 주세요.");
       setDuplicateId(existingId);
       return;
     }
     const serverProblems = problemsFromError(error);
     if (serverProblems) {
       // 창이 열려 있으면 창 안에도 알립니다. 창을 닫으면 칸별 사유가 보입니다.
-      if (duplicateId !== null) setDuplicateFailure(message);
+      if (duplicateId !== null) setDuplicateFailure(`${message} 창을 닫고 표시된 칸을 고쳐 주세요.`);
       showProblems(serverProblems);
       return;
     }
@@ -284,7 +286,9 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
       return;
     }
     if (editing) {
-      update.mutate(updateBodyOf(schema, draft) as VisitLogUpdateRequest, { onSuccess: (detail) => onSaved(detail, null), onError });
+      // 확인 전(`DRAFT`) 기록은 서버가 일자 변경을 받으므로(`visit-logs.service.ts` update) 일자도 보냅니다. 확정된 기록은 보내지 않습니다.
+      const body = editing.status === "DRAFT" ? { ...updateBodyOf(schema, draft), visitDate: draft.visitDate } : updateBodyOf(schema, draft);
+      update.mutate(body as VisitLogUpdateRequest, { onSuccess: (detail) => onSaved(detail, null), onError });
       return;
     }
     create.mutate(createBodyOf(schema, draft, recipientId, resolution) as VisitLogCreateRequest, {
@@ -494,7 +498,7 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
               label="일자"
               value={visitDate}
               options={visitDateOptions(today, schema.rules.backdateDays, visitDate)}
-              disabled={editing !== null && !review}
+              disabled={editing !== null && !review && editing.status !== "DRAFT"}
               invalid={errors.has("visitDate")}
               onChange={(d) => set("visitDate", d)}
             />
@@ -502,7 +506,13 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
           {errors.get("visitDate") ? <p className="cn-q-flag">{errors.get("visitDate")}</p> : null}
           <FlagMark flag={flagOf("visitDate")} />
           <Evidence flag={flagOf("visitDate")} />
-          {editing && !review ? <p className="cn-skip">확정된 기록은 일자를 바꿀 수 없습니다. 취소한 뒤 새로 입력해 주세요.</p> : null}
+          {editing && !review ? (
+            editing.status === "DRAFT" ? (
+              <p className="cn-skip">{`확인 전 기록은 일자를 바꿀 수 있습니다. 오늘부터 ${schema.rules.backdateDays}일 전까지 고를 수 있습니다.`}</p>
+            ) : (
+              <p className="cn-skip">확정된 기록은 일자를 바꿀 수 없습니다. 취소한 뒤 새로 입력해 주세요.</p>
+            )
+          ) : null}
         </div>
       </section>
 
