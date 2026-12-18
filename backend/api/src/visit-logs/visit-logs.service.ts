@@ -37,6 +37,7 @@ import * as repo from "./visit-logs.repository.js";
 // - 같은 대상자·같은 날짜의 확정 기록이 있으면 409 `VISIT_LOG_DUPLICATE`이고, `duplicateResolution`으로 다시 보내면 고른 대로 처리합니다.
 //   PDF 확인 완료(`confirmation.service.ts`)도 같은 함수(`resolveDuplicate`)를 씁니다.
 // - 수정·취소는 그 날짜의 일일 리포트가 승인되기 전까지 작성자만 하고, 감사 로그와 같은 트랜잭션입니다. 기록을 지우지 않습니다.
+// - 승인된 날짜에는 새 기록 저장·확인 완료·교체·"둘 다 유지"도 409입니다(#895, `assertDateOpen`). 승인과 같은 (대상자, 날짜) 잠금 안에서 확인합니다.
 // - 저장·수정·취소 뒤에는 "기록 변경" 자리(`onVisitLogChanged`, #116이 붙임)를 부릅니다. 보고서를 다시 만들지 않습니다.
 
 export interface VisitLogsDeps {
@@ -103,6 +104,26 @@ const throwIfProblems = (problems: VisitLogProblem[]): void => {
 };
 
 const duplicateError = (existingVisitLogId: string) => appErrorOf("VISIT_LOG_DUPLICATE", { existingVisitLogId });
+
+const approvedError = (status: string) =>
+  appErrorOf("REPORT_STATUS_CONFLICT", { status, reason: "REPORT_APPROVED" }, "그 날짜의 일일 리포트가 승인되어 고치거나 취소할 수 없습니다.");
+
+/**
+ * 그 날짜의 기록을 바꾸기 직전 확인(#895). 트랜잭션 안에서 `lockRecipientDate` 뒤에 부릅니다.
+ * 일일 리포트가 승인됐으면 409 `REPORT_STATUS_CONFLICT`(`reason: REPORT_APPROVED`)이고, 아니면 확정 기록이 바뀔 때 그 리포트에 "입력이 바뀜"을 켭니다.
+ * 승인도 같은 잠금을 잡으므로(`reports.service.ts`), 승인과 기록 변경은 한쪽이 끝난 뒤에 다른 쪽이 이 확인을 합니다.
+ * 수정·취소뿐 아니라 새 기록 저장, 확인 완료, "새 기록으로 교체"·"둘 다 유지"도 이 확인을 거칩니다.
+ */
+export async function assertDateOpen(
+  tx: Tx,
+  recipientId: string,
+  visitDate: string,
+  opts: { status: string; changesConfirmed: boolean },
+): Promise<void> {
+  if (await repo.isDailyReportApproved(tx, recipientId, visitDate)) throw approvedError(opts.status);
+  // 확인 전 초안(`DRAFT`)은 보고서에 쓰지 않으므로, 초안만 바꿀 때는 표시를 켜지 않습니다.
+  if (opts.changesConfirmed) await repo.markDailyReportInputChanged(tx, recipientId, visitDate);
+}
 
 export interface DuplicateOutcome {
   /** 기존 확정 기록. 없으면 `undefined`입니다. */
@@ -172,9 +193,8 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
     if (!EDITABLE_STATUSES.includes(row.status)) {
       throw appErrorOf("REPORT_STATUS_CONFLICT", { status: row.status }, "이미 교체되었거나 취소된 기록입니다.");
     }
-    if (await repo.isDailyReportApproved(db, row.recipientId, row.visitDate)) {
-      throw appErrorOf("REPORT_STATUS_CONFLICT", { status: row.status, reason: "REPORT_APPROVED" }, "그 날짜의 일일 리포트가 승인되어 고치거나 취소할 수 없습니다.");
-    }
+    // 빠른 거절. 승인과 겹치는 경우는 트랜잭션 안의 `assertDateOpen`이 다시 봅니다.
+    if (await repo.isDailyReportApproved(db, row.recipientId, row.visitDate)) throw approvedError(row.status);
   }
 
   async function toDetail(actor: VisitLogActor, row: Row): Promise<VisitLogDetail> {
@@ -322,6 +342,7 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
         if (existing && applied === "KEEP_EXISTING") {
           return { created: false, row: existing, existing: undefined, applied };
         }
+        await assertDateOpen(tx, body.recipientId, input.visitDate, { status: "CONFIRMED", changesConfirmed: true });
         const row = await repo.insertVisitLog(tx, {
           ...(columnsOf(input) as repo.VisitLogInsert),
           recipientId: body.recipientId,
@@ -436,6 +457,8 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
       if (changed.length === 0) return toDetail(actor, row);
 
       const updated = await db.transaction(async (tx) => {
+        await repo.lockRecipientDate(tx, row.recipientId, row.visitDate);
+        await assertDateOpen(tx, row.recipientId, row.visitDate, { status: row.status, changesConfirmed: isConfirmed });
         const done = await repo.updateVisitLogIfStatus(tx, row.id, row.status, columnsOf(Object.fromEntries(changed.map((n) => [n, (merged as Record<string, unknown>)[n]]))));
         if (!done) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: "CHANGED" }, "다른 곳에서 먼저 바뀐 기록입니다. 다시 불러와 주세요.");
         if (isConfirmed && changed.includes("addressConfirmed")) await markAddressIfNeeded(tx, row.recipientId, merged.addressConfirmed);
@@ -461,6 +484,8 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
       const row = await loadVisible(actor, visitLogId);
       await assertEditable(actor, row);
       await db.transaction(async (tx) => {
+        await repo.lockRecipientDate(tx, row.recipientId, row.visitDate);
+        await assertDateOpen(tx, row.recipientId, row.visitDate, { status: row.status, changesConfirmed: row.status === "CONFIRMED" });
         const done = await repo.updateVisitLogIfStatus(tx, row.id, row.status, { status: "CANCELLED" });
         if (!done) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: "CHANGED" }, "다른 곳에서 먼저 바뀐 기록입니다. 다시 불러와 주세요.");
         await auditOf(tx).record({
