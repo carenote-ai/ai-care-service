@@ -41,7 +41,7 @@ function fakeServer() {
     }
     if (auth !== `Bearer ${TOKEN}`) return failure(401, "AUTH_TOKEN_INVALID");
     if (state.revoked) return failure(401, "DEVICE_TOKEN_REVOKED");
-    if (method === "GET" && path === "/recipient-devices/me") return envelope(200, { recipientDeviceId: DEVICE_ID, status: "ACTIVE", registeredAt: AT, serverTime: AT });
+    if (method === "GET" && path === "/recipient-devices/me") return envelope(200, { recipientDeviceId: DEVICE_ID, status: "ACTIVE", registeredAt: AT, serverTime: AT, helpRequest: null, selfCheck: null });
     if (method === "POST" && path === "/push-tokens") return envelope(201, { pushTokenId: "00000000-0000-4000-8000-000000000b01" });
     return failure(404, "RESOURCE_NOT_FOUND");
   }) as typeof fetch;

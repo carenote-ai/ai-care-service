@@ -6,10 +6,12 @@
 // - 등록 코드 원문(`code`)은 발급 응답에 한 번만 싣습니다. 서버는 해시만 저장합니다.
 // - 대상자 폰 토큰(`recipientDeviceToken`)은 등록 교환 응답에만 한 번 싣습니다. 그 밖의 어느 응답에도 토큰, 토큰 ID(`recipient_devices.token_id`), FCM 토큰을 싣지 않습니다.
 // - 대상자 폰은 로그인 유지 30일 규칙을 받지 않고 관리자가 끊을 때까지 유지합니다(F-AUTH-11 3번, 보안 확인 전). 폐기한 토큰의 요청은 401 `DEVICE_TOKEN_REVOKED`입니다.
-// - `GET /recipient-devices/me`의 "진행 중인 도움 요청과 본인 확인"은 #170·#171이 칸을 더합니다. 이 이슈(#169)는 등록 상태만 줍니다.
+// - `GET /recipient-devices/me`는 등록 상태와 함께 진행 중인 도움 요청(`helpRequest`)과 답 없는 본인 확인(`selfCheck`)을 줍니다(#170 `[제안]`).
 // - 등록 코드 유효시간은 `auth.device_code_ttl_min`을 함께 씁니다(G-88). 이 파일에는 시간 숫자를 두지 않습니다.
 import { z } from "zod";
 import { AppVersion, CursorQuery, DateTime, Uuid } from "../common.js";
+import { IncidentStatus } from "../enums/index.js";
+import { EmergencyCallResult } from "../incidents/index.js";
 
 /** 등록 코드 원문. 서버는 base64url 43자를 만듭니다. 길이 상한은 아주 긴 값이 해시 계산까지 가지 않게 하려는 것입니다. */
 export const RecipientRegistrationCodeText = z.string().min(1).max(128);
@@ -89,12 +91,38 @@ export type RecipientDeviceRegistrationResponse = z.infer<typeof RecipientDevice
 export const RecipientDeviceStatus = z.enum(["ACTIVE", "REVOKED"]);
 export type RecipientDeviceStatus = z.infer<typeof RecipientDeviceStatus>;
 
-/** `me`의 `data`. 진행 중인 도움 요청과 본인 확인 칸은 #170·#171이 더합니다. */
+/**
+ * `me`의 `data.helpRequest` `[제안]` (명세 03 F-DET-05 4·5번, 05 `RC-010`·`RC-011`, 이슈 #170). 이 폰의 대상자에게 진행 중인 도움 요청 하나입니다.
+ * 진행 중이란 `HELP_REQUEST` 사건이 끝나지 않은 것(`ESCALATED_119`)입니다. 취소했거나 끝났으면 `helpRequest`는 `null`입니다.
+ * - `cancelRemainingSec`: 취소할 수 있는 남은 초(DB 시각 기준, 올림). 취소 유예가 지났거나 119 접수가 시작됐으면 `null`.
+ * - `callResult`: 119(모의) 접수 결과. 접수 행이 아직 없거나 결과 전이면 `PENDING`입니다. 앱은 `ACCEPTED`일 때만 "119에 신고했습니다"를 보입니다(F-ESC-07).
+ */
+export const RecipientDeviceHelpRequest = z.looseObject({
+  incidentId: Uuid,
+  status: IncidentStatus,
+  cancelRemainingSec: z.number().int().min(0).nullable(),
+  callResult: EmergencyCallResult,
+});
+export type RecipientDeviceHelpRequest = z.infer<typeof RecipientDeviceHelpRequest>;
+
+/**
+ * `me`의 `data.selfCheck` `[제안]` (명세 03 F-INC-12, 05 `RC-020`, 이슈 #170). 이 폰에 본인 확인(`SELF_CHECK`)을 보냈고 아직 답이 없는 낙상 사건 하나입니다.
+ * 알림을 놓친 폰이 앱을 열었을 때 `RC-020`을 띄우는 데 씁니다. 사건이 끝났거나 이미 답했으면 `null`입니다. 답이 없어도 체인은 그대로 갑니다.
+ */
+export const RecipientDeviceSelfCheck = z.looseObject({
+  incidentId: Uuid,
+  requestedAt: DateTime,
+});
+export type RecipientDeviceSelfCheck = z.infer<typeof RecipientDeviceSelfCheck>;
+
+/** `me`의 `data`. 진행 중인 도움 요청과 본인 확인이 없으면 각각 `null`입니다(필드는 항상 있음). */
 export const RecipientDeviceMeResponse = z.looseObject({
   recipientDeviceId: Uuid,
   status: z.literal("ACTIVE"),
   registeredAt: DateTime,
   serverTime: DateTime,
+  helpRequest: RecipientDeviceHelpRequest.nullable(),
+  selfCheck: RecipientDeviceSelfCheck.nullable(),
 });
 export type RecipientDeviceMeResponse = z.infer<typeof RecipientDeviceMeResponse>;
 
