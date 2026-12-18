@@ -27,8 +27,16 @@ export type NotificationTap =
       recipientId?: string;
       /** 알림 종류(FCM 데이터의 `type`). 닫은 뒤 확인(`INCIDENT_CLOSE_CHECK`)·도착 확인(`DISPATCH_CHECK`) 알림이면 사건 화면이 답하는 버튼을 엽니다(#136). */
       notificationType?: NotificationType;
+      /**
+       * 묶음 알림("긴급 사건 n건", #181)을 눌렀다. 사건 화면이 아니라 긴급 창(`ST-010`)을 엽니다.
+       * `notificationId`·`incidentId`는 묶인 마지막 사건의 것이고, 열람(`READ`)은 창의 카드마다 사건별 알림 ID로 보고합니다.
+       */
+      bundle?: true;
     }
   | { notificationId: string; type: "DOCUMENT_EXTRACTED"; visitLogId: string | null }
   | { notificationId: string; type: "VISIT_FLAG"; visitLogId: string };
 
 export const noPush: PushSource = { subscribe: () => () => {} };
+
+/** 라우터 상태 키. 이 값이 true인 이동이면 긴급 창(`ST-010`)을 엽니다(묶음 알림 누름, #181). `PushTapNavigator`가 싣고 `EmergencyProvider`가 읽습니다. */
+export const OPEN_EMERGENCY_WINDOW = "openEmergencyWindow";

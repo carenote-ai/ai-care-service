@@ -2,7 +2,7 @@ import { FcmNotificationData, type IncidentStatus } from "@ai-care/contracts";
 import { EmergencyBand, NoticeStrip } from "@ai-care/ui";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { createSeenNotifications, type SeenNotifications } from "../../push/index.js";
+import { createSeenNotifications, OPEN_EMERGENCY_WINDOW, type SeenNotifications } from "../../push/index.js";
 import type { IncidentUpdate } from "../../realtime/index.js";
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
@@ -355,6 +355,16 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       if (generation.current === mine) generation.current += 1;
     };
   }, [enabled, realtime, push, onIncidentUpdated, onPush, resync]);
+
+  // 묶음 알림("긴급 사건 n건", #181)을 눌러 들어오면 홈으로 이동하며 창을 열라는 표시가 옵니다. 이동마다 한 번만 열고, 사건이 아직 없으면
+  // 열린 채로 기다리다 카드가 생기면 보입니다.
+  const openedBy = useRef<string | null>(null);
+  useEffect(() => {
+    if (!enabled || openedBy.current === location.key) return;
+    if ((location.state as Record<string, unknown> | null)?.[OPEN_EMERGENCY_WINDOW] !== true) return;
+    openedBy.current = location.key;
+    dispatch({ type: "reopen" });
+  }, [enabled, location.key, location.state]);
 
   const incidentPath = useCallback((id: string) => (isGuardian ? ROUTES.guardianIncident(id) : ROUTES.incident(id)), [isGuardian]);
 

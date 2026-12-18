@@ -118,7 +118,8 @@ public class MainActivity extends BridgeActivity {
             intent.getStringExtra("type"),
             intent.getStringExtra("notificationId"),
             intent.getStringExtra("incidentId"),
-            intent.getStringExtra("recipientId")
+            intent.getStringExtra("recipientId"),
+            "true".equals(intent.getStringExtra(CareMessagingService.EXTRA_BUNDLE))
         );
     }
 

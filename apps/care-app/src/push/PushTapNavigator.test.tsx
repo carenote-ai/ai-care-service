@@ -75,6 +75,13 @@ describe("PushTapNavigator", () => {
     );
   });
 
+  it("묶음 알림(이슈 181)을 누르면 사건 화면이 아니라 역할 홈으로 가며 긴급 창을 열라는 표시를 싣는다", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, incidentId: INCIDENT, bundle: true });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe('/cw {"openEmergencyWindow":true}'));
+  });
+
   it("앱이 꺼져 있다가 알림으로 켜졌으면(세션 확인 중에 누름이 와도) 확인이 끝난 뒤 그 화면으로 간다", async () => {
     await setup("TEST-S01", true);
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}"}`));

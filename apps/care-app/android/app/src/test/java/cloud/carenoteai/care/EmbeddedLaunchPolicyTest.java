@@ -17,6 +17,18 @@ public class EmbeddedLaunchPolicyTest {
     }
 
     @Test
+    public void 묶음_알림_누름은_쿼리에_tapBundle을_더한다() {
+        assertEquals(
+            "?tapNotificationId=" + N + "&tapIncidentId=" + I + "&tapBundle=1",
+            EmbeddedLaunchPolicy.embeddedQuery("EMERGENCY", null, N, I, null, true)
+        );
+        assertEquals(
+            "?tapNotificationId=" + N + "&tapIncidentId=" + I,
+            EmbeddedLaunchPolicy.embeddedQuery("EMERGENCY", null, N, I, null, false)
+        );
+    }
+
+    @Test
     public void 대상자_번호가_없거나_UUID가_아니면_그_값만_뺀다() {
         String expected = "?tapNotificationId=" + N + "&tapIncidentId=" + I;
         assertEquals(expected, EmbeddedLaunchPolicy.embeddedQuery("EMERGENCY", null, N, I, null));
