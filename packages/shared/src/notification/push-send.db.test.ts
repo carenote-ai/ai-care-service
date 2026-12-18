@@ -187,7 +187,7 @@ describe.skipIf(!TEST_DB_URL)("1차·보호자 알림 발송 (#102)", () => {
 
     expect(dispatcher.requests).toHaveLength(2);
     for (const request of dispatcher.requests) {
-      expect(Object.keys(request).sort()).toEqual(["ackToken", "channel", "deadlineAtMs", "incidentId", "notificationId", "step", "target", "traceId", "type", "userId"]);
+      expect(Object.keys(request).sort()).toEqual(["ackToken", "channel", "deadlineAtMs", "incidentId", "notificationId", "recipientDeviceId", "step", "target", "traceId", "type", "userId"]);
       expect(JSON.stringify(request)).not.toContain(RECIPIENT_NAME);
     }
     expect(JSON.stringify(firstMessage)).not.toContain(RECIPIENT_NAME);

@@ -1,7 +1,7 @@
 import { Badge, Button, Card, ForbiddenNotice, ListState, TextInput } from "@ai-care/ui";
 import type { AgencyListItem, RecipientListItem } from "@ai-care/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { generatePath, Link, useNavigate } from "react-router-dom";
+import { generatePath, Link } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { CARE_GROUP, RECIPIENT_STATUS } from "../../features/recipients/labels.js";
 import { ROUTES } from "../../routes.js";
@@ -20,7 +20,6 @@ type ListLoad =
  */
 export function RecipientList() {
   const { api } = useServices();
-  const navigate = useNavigate();
   const [list, setList] = useState<ListLoad>({ kind: "loading" });
   const [agencies, setAgencies] = useState<AgencyListItem[] | null>(null);
   const [query, setQuery] = useState("");
@@ -59,12 +58,8 @@ export function RecipientList() {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-big font-bold text-fg-strong">대상자 목록</h1>
-        <Button size="medium" onClick={() => navigate(ROUTES.recipientNew)}>
-          등록
-        </Button>
-      </div>
+      {/* "등록" 버튼은 두지 않습니다. 대상자 등록은 사회복지사가 담당자 앱(care-app `SW-051`)에서 합니다(이슈 #485, 명세 부록 B 352번). */}
+      <h1 className="text-big font-bold text-fg-strong">대상자 목록</h1>
       <Card title="대상자" titleAs="h2">
         <TextInput
           label="검색"
@@ -78,15 +73,7 @@ export function RecipientList() {
         {list.kind === "error" ? <ListState state="error" errorMessage="대상자 목록을 불러오지 못했습니다." onRetry={() => void loadFirst()} /> : null}
         {list.kind === "forbidden" ? <ForbiddenNotice onHome={() => void loadFirst()}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
         {list.kind === "ready" && list.items.length === 0 ? (
-          <ListState
-            state="empty"
-            emptyMessage="등록된 대상자가 없습니다."
-            emptyAction={
-              <Button size="medium" onClick={() => navigate(ROUTES.recipientNew)}>
-                대상자 등록
-              </Button>
-            }
-          />
+          <ListState state="empty" emptyMessage="등록된 대상자가 없습니다. 대상자 등록은 사회복지사가 담당자 앱에서 합니다." />
         ) : null}
         {list.kind === "ready" && list.items.length > 0 ? (
           <div className="flex flex-col gap-4">

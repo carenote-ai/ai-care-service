@@ -1,18 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { IncidentStatus, WsMessage } from "@ai-care/contracts";
-import { createAuditLog, type DetectionConfig, type Logger, type SendOpsAlert } from "@ai-care/shared";
-import { createAuditStore, type schema } from "@ai-care/shared/db";
+import type { IncidentStatus, PostureSummary, WsMessage } from "@ai-care/contracts";
+import { createAuditLog, recheckFramesRejectedTotal, testLabel, type DetectionConfig, type Logger, type SendOpsAlert } from "@ai-care/shared";
+import { createAuditStore, schema } from "@ai-care/shared/db";
 import { recordIncidentEvent } from "@ai-care/shared/incident";
 import {
   advanceDeviceRecheckSeq,
   countRecheckRejection,
   isSupersededRecheckRequest,
   markRecheckVerified,
+  readCameraPresence,
   recordFrameForJudgment,
   startRecheckJudgment,
   storeLatestFrame,
+  storePostureSummary,
   type RedisLike,
 } from "@ai-care/shared/realtime";
+import { eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { findDevice } from "../devices/device-events.repository.js";
 import { createSecurityEventBurstCheck, findDeviceAppVersion, versionForAudit } from "../devices/security-events.js";
@@ -39,6 +42,21 @@ export const RECHECK_REPEAT_REJECTION_COUNT = 2;
 export const FIRST_REJECTION_SECURITY_REASONS: ReadonlySet<RecheckRejectReason> = new Set<RecheckRejectReason>(["TOKEN_INVALID", "NOT_LINKED_DEVICE"]);
 
 export type RecheckRejectReason = "TOKEN_INVALID" | "NOT_LINKED_DEVICE" | "REQUEST_ID_MISMATCH" | "REQUEST_ID_MISSING" | "SEQ_NOT_INCREASING" | "STALE_FRAME";
+
+/** 상태 조회에 실려 온 자세 요약 한 건(F-ESC-11). `recheckRequestId`·`seq`는 재확인 중에만 의미가 있습니다. */
+export interface PostureSummaryInput {
+  /** 이 기기가 사건 모드를 유지하는 사건 */
+  incidentId: string;
+  posture: PostureSummary;
+  recheckRequestId?: string | undefined;
+  seq?: number | undefined;
+  traceId: string;
+}
+
+export type SummaryOutcome =
+  | { kind: "ACCEPTED"; isRecheck: boolean }
+  | { kind: "IGNORED"; reason: "UNKNOWN_INCIDENT" }
+  | { kind: "REJECTED"; reason: RecheckRejectReason; reissuedRequestId: string | null };
 
 export type FrameOutcome =
   | { kind: "ACCEPTED"; isRecheck: boolean }
@@ -118,7 +136,7 @@ export function createRecheckService(deps: RecheckDeps) {
     reason: RecheckRejectReason,
     traceId: string,
     options: { mayReissue: boolean },
-  ): Promise<FrameOutcome> {
+  ): Promise<Extract<FrameOutcome, { kind: "REJECTED" }>> {
     const currentId = incident.recheckRequestId as string;
     const count = await countRecheckRejection(redis, incident.id, device.id);
     if (count >= RECHECK_REPEAT_REJECTION_COUNT || FIRST_REJECTION_SECURITY_REASONS.has(reason)) {
@@ -154,11 +172,64 @@ export function createRecheckService(deps: RecheckDeps) {
       });
     }
     logger.warn("재확인 좌표를 받지 않음", { traceId, incidentId: incident.id, deviceId: device.id, reason, rejectionCount: count });
+    // 지표 `recheck_frames_rejected_total`(F-OPS-02 "재확인 좌표 거부 건수", #168). 거부할 때마다 셉니다(이력·감사 로그는 일부만 남김).
+    recheckFramesRejectedTotal.inc({ reason, test: testLabel(incident.isTest) });
     return { kind: "REJECTED", reason, reissuedRequestId };
+  }
+
+  /**
+   * 사건에 감지 폰 보고(`incidents.posture_summary`)를 남기거나 지웁니다. 실시간 좌표가 `alert.recheck_stale_sec` 넘게 없을 때만 남깁니다(F-ESC-11 2번,
+   * 사건 상세의 `chain.observation`이 "실시간 연결 끊김"을 보이는 근거). 좌표가 다시 들어오면 다음 요약을 받을 때 지웁니다.
+   */
+  async function syncIncidentObservation(incidentId: string, posture: PostureSummary, receivedAtMs: number): Promise<void> {
+    const cameras = await readCameraPresence(redis, incidentId);
+    const lastFrameAtMs = Math.max(0, ...cameras.map((c) => c.lastFrameAtMs));
+    const isRealtimeDown = receivedAtMs - lastFrameAtMs > config.alert.recheck_stale_sec * 1000;
+    await db
+      .update(schema.incidents)
+      .set(isRealtimeDown ? { postureSummary: posture, postureSummaryAt: new Date(receivedAtMs) } : { postureSummary: null, postureSummaryAt: null })
+      .where(eq(schema.incidents.id, incidentId));
   }
 
   return {
     issueRecheckRequest,
+
+    /**
+     * 사건 모드의 감지 폰이 상태 조회(`GET /devices/{deviceId}/state`)에 실어 보낸 자세 요약을 받습니다(명세 03 F-ESC-11, 이슈 #177).
+     * 재확인 중이면 재확인 좌표와 같은 검사(요청 번호, 순번)를 하고 통과한 요약만 재확인에 씁니다. 순번은 같은 폰의 좌표와 이어서 셉니다(부록 B 270번).
+     * 받은 시각은 서버가 받은 시각이라 이 자리에서는 검사하지 않고, 판정할 때 `alert.recheck_summary_stale_sec` 안인지 봅니다(`decideRecheck`).
+     * 재확인 중인데 요청 번호가 없는 요약은 오류가 아닙니다(기기가 아직 번호를 받기 전). 재확인에는 쓰지 않고 거부로 세지도 않으며, 응답이 번호를 알려 줍니다.
+     * 호출하는 쪽(상태 조회)이 기기 토큰과 "이 기기의 대상자가 이 사건 모드의 대상자"임을 이미 확인했습니다.
+     */
+    async handleSummary(device: FrameDevice, input: PostureSummaryInput): Promise<SummaryOutcome> {
+      const incident = await repo.findIncident(db, input.incidentId);
+      if (!incident || incident.recipientId !== device.recipientId) {
+        logger.warn("연결된 사건이 아닌 자세 요약을 버림", { traceId: input.traceId, deviceId: device.id });
+        return { kind: "IGNORED", reason: "UNKNOWN_INCIDENT" };
+      }
+      const receivedAtMs = await redis.time();
+      const isRecheckActive = incident.recheckRequestId !== null && incident.recheckResult === null && repo.isRecheckOpenIncident(incident);
+      let verifiedRequestId: string | null = null;
+      if (isRecheckActive && input.recheckRequestId !== undefined) {
+        const current = incident.recheckRequestId as string;
+        if (input.recheckRequestId !== current) {
+          // 새 요청이 나간 직후에 오는 바로 앞 번호의 요약은 거부하되 또 요청하지 않습니다(좌표와 같음).
+          const isInFlight = await isSupersededRecheckRequest(redis, incident.id, input.recheckRequestId);
+          return reject(device, incident, "REQUEST_ID_MISMATCH", input.traceId, { mayReissue: !isInFlight });
+        }
+        if (input.seq === undefined || !(await advanceDeviceRecheckSeq(redis, { incidentId: incident.id, recheckRequestId: current, deviceId: device.id, seq: input.seq }))) {
+          return reject(device, incident, "SEQ_NOT_INCREASING", input.traceId, { mayReissue: true });
+        }
+        if (!(await repo.recordRecheckSeq(db, incident.id, current, input.seq))) {
+          // 검사하는 사이 새 요청이 나감. 앞 번호의 요약이므로 쓰지 않고 또 요청하지도 않습니다.
+          return reject(device, incident, "REQUEST_ID_MISMATCH", input.traceId, { mayReissue: false });
+        }
+        verifiedRequestId = current;
+      }
+      await storePostureSummary(redis, incident.id, { deviceId: device.id, requestId: verifiedRequestId, posture: input.posture, receivedAtMs });
+      await syncIncidentObservation(incident.id, input.posture, receivedAtMs);
+      return { kind: "ACCEPTED", isRecheck: verifiedRequestId !== null };
+    },
 
     /** 연결을 맺은 기기가 보낸 `SKELETON_FRAME` 한 건을 처리합니다. */
     async handleFrame(device: FrameDevice, message: SkeletonFrameMessage): Promise<FrameOutcome> {

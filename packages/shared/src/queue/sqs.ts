@@ -1,4 +1,4 @@
-import { ChangeMessageVisibilityCommand, DeleteMessageCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
+import { ChangeMessageVisibilityCommand, DeleteMessageCommand, GetQueueAttributesCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 import { z } from "zod";
 import { HTTP_READ_MARGIN_SEC, LONG_POLL_WAIT_SEC, type QueueName } from "./constants.js";
 
@@ -101,6 +101,11 @@ export interface SqsGateway {
   delete(queue: SqsQueueName, receiptHandle: string): Promise<void>;
   /** 받은 메시지가 다시 보이기까지의 시간을 바꿉니다(`ChangeMessageVisibility`). 발송 실패 뒤 짧게 쉬고 다시 받는 데 씁니다(F-ESC-04 1번, #106). */
   changeVisibility(queue: SqsQueueName, receiptHandle: string, visibilitySec: number): Promise<void>;
+  /**
+   * 큐에서 받기를 기다리는 메시지 수(`ApproximateNumberOfMessages`, 대략값). 지표 `report_jobs_pending`(F-OPS-02, #168)이 씁니다.
+   * 발행 제한시간(`outbox.publish_timeout_sec`) 안에 답이 없으면 던집니다. 시험용 가짜에는 없을 수 있습니다.
+   */
+  approximateDepth?(queue: SqsQueueName): Promise<number>;
 }
 
 export interface SqsGatewayOptions {
@@ -167,6 +172,12 @@ export function createSqsGateway(options: SqsGatewayOptions): SqsGateway {
     },
     async changeVisibility(queue, receiptHandle, visibilitySec) {
       await client.send(new ChangeMessageVisibilityCommand({ QueueUrl: urlOf(queue), ReceiptHandle: receiptHandle, VisibilityTimeout: visibilitySec }));
+    },
+    async approximateDepth(queue) {
+      const out = await client.send(new GetQueueAttributesCommand({ QueueUrl: urlOf(queue), AttributeNames: ["ApproximateNumberOfMessages"] }), {
+        abortSignal: AbortSignal.timeout(publishTimeoutSec * 1000),
+      });
+      return Number(out.Attributes?.ApproximateNumberOfMessages ?? "0");
     },
   };
 }

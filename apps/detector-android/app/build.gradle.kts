@@ -70,7 +70,7 @@ abstract class GenerateTestDetectionConfig : DefaultTask() {
             Regex("""const val KEY_\w+ = "(\w+)\.(\w+)"""").findAll(file.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
         }
         if (keys.isEmpty()) {
-            throw GradleException("DeviceConfig.kt·DetectionRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
+            throw GradleException("DeviceConfig.kt·DetectionRules.kt·LyingRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
         }
         fun snake(key: String) = key.replace(Regex("([A-Z])")) { "_" + it.value.lowercase() }
         val missing = keys.filter { (section, key) -> (common[section] as? Map<*, *>)?.containsKey(snake(key)) != true }
@@ -130,6 +130,7 @@ val generateTestDetectionConfig = tasks.register<GenerateTestDetectionConfig>("g
     keySources.from(
         layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DeviceConfig.kt"),
         layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DetectionRules.kt"),
+        layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/LyingRules.kt"),
     )
     outputDir.set(layout.buildDirectory.dir("generated/detector/test-config"))
 }
@@ -246,6 +247,10 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // FCM 데이터 메시지 `CHECK_STATE` 받기(이슈 #122). google-services.json이 없어도 빌드됩니다. 담당자 앱과 같은 판입니다.
     implementation("com.google.firebase:firebase-messaging:25.0.1")
+    // 실시간 영상 송출(이슈 #185, 명세 03 F-LIVE-03). CameraX 프레임을 직접 넣는 방식(VideoCapturer)을 씁니다.
+    implementation("io.livekit:livekit-android:2.32.0")
+    // 송출 연결을 코루틴 하나로 돌립니다(LiveKit이 이미 끌고 오는 판).
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
     // 단위 시험(JVM)에서 android.jar의 org.json 빈 구현 대신 실제 구현을 씁니다.

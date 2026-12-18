@@ -154,7 +154,7 @@ export function featureRows(features: Record<string, number | boolean>): Array<{
   });
 }
 
-export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY";
+export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY" | "ESCALATE_CHAIN";
 
 export interface ActionButton {
   key: ActionButtonKey;
@@ -201,11 +201,30 @@ export function call119UntilText(detail: IncidentDetail, formatTime: (iso: strin
   return `${formatTime(detail.myPermissions.call119Until)}까지 119 신고를 누를 수 있습니다`;
 }
 
+/**
+ * 누움 확인 방식(`CONFIRM_ONLY`)으로 진행 중인 누움 사건인지(명세 05장 ST-020 "누움 확인 형태"). 낙상 체인으로 전환하거나 끝나면 거짓입니다.
+ * 이 형태는 남은 시간 막대와 119 신고 버튼이 없고, 버튼 3개와 "○○에서 n분째 누워 계십니다" 문장을 둡니다.
+ */
+export function isLyingCheck(detail: Pick<IncidentDetail, "type" | "escalationMode" | "status">): boolean {
+  return detail.type === "LYING_LONG" && detail.escalationMode === "CONFIRM_ONLY" && (detail.status === "NOTIFYING_1ST" || detail.status === "NOTIFYING_2ND");
+}
+
+/** "거실에서 12분째 누워 계십니다". 장소나 시작 시각을 모르면 `null`. 분은 1분 아래면 1로 보입니다. */
+export function lyingLine(detail: Pick<IncidentDetail, "lying" | "cameras">, nowMs: number): string | null {
+  const since = detail.lying ? Date.parse(detail.lying.since) : NaN;
+  const place = detail.cameras[0]?.label;
+  if (Number.isNaN(since) || !place) return null;
+  return `${place}에서 ${Math.max(1, Math.round((nowMs - since) / 60_000))}분째 누워 계십니다`;
+}
+
 const LABEL = {
   onSite: "직접 대응",
   falseAlarm: "오탐",
   call119: "119 신고",
   closeRecovery: "확인하고 끝내기",
+  lyingNormal: "정상(낮잠 등)",
+  lyingVisit: "방문 필요",
+  lyingEscalate: "낙상 체인으로 전환",
 } as const;
 
 /** "○○님이 14:34에 조치했습니다(현장 대응)". 조치자 이름을 모르면 "다른 담당자" */
@@ -288,6 +307,19 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
       ],
     };
   }
+  if (isLyingCheck(detail)) {
+    // 누움 확인 형태(F-INC-08): 119 신고 버튼이 없습니다. 정상은 오탐, 방문 필요는 현장 대응으로 저장됩니다.
+    return {
+      viewOnly: false,
+      actedText: null,
+      blockedText: null,
+      buttons: [
+        { key: "FALSE_ALARM", label: LABEL.lyingNormal, disabled: false },
+        { key: "ON_SITE", label: LABEL.lyingVisit, disabled: false },
+        { key: "ESCALATE_CHAIN", label: LABEL.lyingEscalate, disabled: false },
+      ],
+    };
+  }
   if (detail.status === "RECOVERY_PENDING") {
     return {
       viewOnly: false,
@@ -323,20 +355,24 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
 }
 
 export interface Band {
-  id: "RECOVERY" | "CALL_ACCEPTED" | "CALL_NOT_ACCEPTED" | "LATE_RECORD" | "RESUMED";
-  tone: "danger" | "warning" | "success";
+  id: "RECOVERY" | "CALL_ACCEPTED" | "CALL_NOT_ACCEPTED" | "LATE_RECORD" | "RESUMED" | "REALTIME_DOWN";
+  tone: "danger" | "warning" | "success" | "info";
   text: string;
   /** 참이면 119 전화 버튼을 함께 보입니다. */
   call?: boolean;
 }
 
 /**
- * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠와 실시간 연결 끊김 띠는 #129·#177 몫입니다.
+ * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠는 #129 몫입니다.
+ * "실시간 연결 끊김. 감지 폰 보고: …" 띠(F-ESC-11, #177)는 체인이 진행 중이고 서버가 실시간 좌표가 끊겼다고(`observation.isRealtimeOk`) 하면서 감지 폰의 자세 요약이 있을 때 보입니다.
+ * 명세는 회색 띠인데 `Alert`에 회색 톤이 없어 중립인 `info` 톤을 씁니다(PR 본문).
  * "119에 자동 신고했습니다(모의)"는 자동 신고(`trigger`가 `MANUAL`이 아님)의 접수가 확인된(`emergencyCall.isAccepted`) 뒤에만 보이고,
  * 조치로 사건이 끝난 뒤에도 남습니다(#374). 수동 119는 띠 없이 조치 문구 "(119 신고)"로 보입니다.
  * "119 신고가 접수되지 않았습니다…" 띠는 접수 기록이 있는데 접수가 확인되지 않았으면 상태와 상관없이 보입니다(끝난 사건에 "119 신고" 버튼이 남는 까닭, 부록 B 278번).
  * 접수 기록이 없는 `ESCALATED_119`에도 지금처럼 보입니다.
  */
+const POSTURE_SUMMARY_TEXT = { LYING: "누워 있음", SIT_OR_STAND: "앉거나 서 있음", NOT_VISIBLE: "사람이 보이지 않음" } as const;
+
 export function statusBands(detail: IncidentDetail, formatTime: (iso: string) => string): Band[] {
   const bands: Band[] = [];
   if (detail.status === "RECOVERY_PENDING") {
@@ -362,6 +398,10 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
   }
   if (detail.resumedAt !== null) {
     bands.push({ id: "RESUMED", tone: "warning", text: "시스템 장애로 늦게 알린 사건입니다" });
+  }
+  const { observation } = detail.chain;
+  if ((detail.status === "NOTIFYING_1ST" || detail.status === "NOTIFYING_2ND") && !observation.isRealtimeOk && observation.postureSummary !== null) {
+    bands.push({ id: "REALTIME_DOWN", tone: "info", text: `실시간 연결 끊김. 감지 폰 보고: ${POSTURE_SUMMARY_TEXT[observation.postureSummary]}` });
   }
   return bands;
 }
@@ -393,6 +433,8 @@ export function afterText(chain: Pick<IncidentDetail["chain"], "step" | "timer">
 /** 남은 시간(요소 2). 회복 확인 대기와 끝난 사건에는 없습니다. */
 export function timerInfo(detail: IncidentDetail, nowMs: number): TimerInfo | null {
   if (detail.status !== "NOTIFYING_1ST" && detail.status !== "NOTIFYING_2ND") return null;
+  // 누움 확인 형태에는 남은 시간 막대를 두지 않습니다(명세 05장 ST-020).
+  if (isLyingCheck(detail)) return null;
   const { dueAt, timer, step } = detail.chain;
   const dueMs = dueAt ? Date.parse(dueAt) : NaN;
   if (Number.isNaN(dueMs)) return null;

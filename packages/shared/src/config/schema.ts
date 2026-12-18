@@ -21,14 +21,14 @@ const lyingShape = {
   still_move_ratio: ratio,
   baseline_ratio: posNum,
   baseline_days: posInt,
-  sleep_still_min: posInt,
-  after_recovery_still_min: posInt,
   floor_margin_ratio: ratio,
 };
 const lyingProfileShape = {
   floor_still_min: posInt,
   non_bedroom_still_min: posInt,
   daytime_still_min: posInt,
+  sleep_still_min: posInt,
+  after_recovery_still_min: posInt,
 };
 
 const alertShape = {
@@ -205,6 +205,9 @@ const commonShape = {
     daily_batch_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     daily_backfill_day: posInt,
     worker_concurrency: posInt,
+    low_uptime_pct: pct,
+    server_alive_interval_sec: posInt,
+    server_down_gap_sec: posInt,
     llm_timeout_sec: posInt,
     generate_retry_count: posInt,
     resend_max_count: posInt,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DeviceEvent, FallDetectedEvent, LANDMARK_MODEL, POSE_LANDMARKS, SKELETON_SCHEMA_VERSION_WITHOUT_Z, type ClipFrame, type Landmarks, type SkeletonClip } from "@ai-care/contracts";
+import { DeviceEvent, FallDetectedEvent, LANDMARK_MODEL, POSE_LANDMARKS, SKELETON_SCHEMA_VERSION, type ClipFrame, type ClipLandmarks, type Landmarks, type SkeletonClip } from "@ai-care/contracts";
 import type { z } from "zod";
 
 // 관리자 모의 낙상(명세 02 F-ADM-05 2번, 부록 B 292번)이 서버 안에서 만드는 낙상 감지 이벤트.
@@ -20,6 +20,19 @@ export const MOCK_FALL_CONFIG_VERSION = "server-mock-fall";
 
 type Point = readonly [number, number];
 
+/** 깊이(z). 시뮬레이터 `pose.ts`의 `Depth`와 같은 값입니다(MediaPipe처럼 엉덩이 중심 0, 카메라에 가까울수록 음수, 0~1로 묶지 않음). */
+interface Depth {
+  head: number;
+  shoulder: number;
+  elbow: number;
+  wrist: number;
+  hip: number;
+  knee: number;
+  ankle: number;
+  foot: number;
+  side: number;
+}
+
 interface Skeleton {
   head: Point;
   shoulder: Point;
@@ -30,6 +43,7 @@ interface Skeleton {
   ankle: Point;
   foot: Point;
   side: Point;
+  depth: Depth;
 }
 
 const STANDING: Skeleton = {
@@ -42,6 +56,7 @@ const STANDING: Skeleton = {
   ankle: [0.5, 0.92],
   foot: [0.03, 0.03],
   side: [0.12, 0],
+  depth: { head: -0.25, shoulder: -0.18, elbow: -0.12, wrist: -0.1, hip: 0, knee: 0.02, ankle: 0.08, foot: -0.06, side: 0.06 },
 };
 
 /** 바닥 기준선(시드의 `floor_line_y` 0.8) 근처에 옆으로 누운 모양 */
@@ -55,6 +70,7 @@ const LYING: Skeleton = {
   ankle: [0.8, 0.79],
   foot: [0.04, 0],
   side: [0, 0.1],
+  depth: { head: -0.05, shoulder: -0.04, elbow: -0.03, wrist: -0.02, hip: 0, knee: 0.02, ankle: 0.04, foot: -0.02, side: 0.15 },
 };
 
 const CONFIDENCE = 0.95;
@@ -62,6 +78,18 @@ const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const round = (value: number) => Math.round(value * 10000) / 10000;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const lerpPoint = (a: Point, b: Point, t: number): Point => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+
+const lerpDepth = (a: Depth, b: Depth, t: number): Depth => ({
+  head: lerp(a.head, b.head, t),
+  shoulder: lerp(a.shoulder, b.shoulder, t),
+  elbow: lerp(a.elbow, b.elbow, t),
+  wrist: lerp(a.wrist, b.wrist, t),
+  hip: lerp(a.hip, b.hip, t),
+  knee: lerp(a.knee, b.knee, t),
+  ankle: lerp(a.ankle, b.ankle, t),
+  foot: lerp(a.foot, b.foot, t),
+  side: lerp(a.side, b.side, t),
+});
 
 function blend(from: Skeleton, to: Skeleton, t: number): Skeleton {
   return {
@@ -74,6 +102,7 @@ function blend(from: Skeleton, to: Skeleton, t: number): Skeleton {
     ankle: lerpPoint(from.ankle, to.ankle, t),
     foot: lerpPoint(from.foot, to.foot, t),
     side: lerpPoint(from.side, to.side, t),
+    depth: lerpDepth(from.depth, to.depth, t),
   };
 }
 
@@ -141,13 +170,73 @@ function toLandmarks(skeleton: Skeleton): Landmarks {
   });
 }
 
+type JointGroup = keyof Omit<Depth, "side">;
+
+/** 관절마다 어느 몸 부위의 깊이를 따르는지, 좌우 방향(왼쪽 1, 오른쪽 -1, 가운데 0)과 벌어지는 정도. x·y의 좌우 벌림(`toLandmarks`의 `sideScale`)과 같은 비율을 씁니다. */
+const DEPTH_OF: Record<(typeof POSE_LANDMARKS)[number], readonly [JointGroup, 1 | -1 | 0, number]> = {
+  NOSE: ["head", 0, 0],
+  LEFT_EYE_INNER: ["head", 1, 0.1],
+  LEFT_EYE: ["head", 1, 0.2],
+  LEFT_EYE_OUTER: ["head", 1, 0.3],
+  RIGHT_EYE_INNER: ["head", -1, 0.1],
+  RIGHT_EYE: ["head", -1, 0.2],
+  RIGHT_EYE_OUTER: ["head", -1, 0.3],
+  LEFT_EAR: ["head", 1, 0.5],
+  RIGHT_EAR: ["head", -1, 0.5],
+  MOUTH_LEFT: ["head", 1, 0.12],
+  MOUTH_RIGHT: ["head", -1, 0.12],
+  LEFT_SHOULDER: ["shoulder", 1, 1],
+  RIGHT_SHOULDER: ["shoulder", -1, 1],
+  LEFT_ELBOW: ["elbow", 1, 1.3],
+  RIGHT_ELBOW: ["elbow", -1, 1.3],
+  LEFT_WRIST: ["wrist", 1, 1.4],
+  RIGHT_WRIST: ["wrist", -1, 1.4],
+  LEFT_PINKY: ["wrist", 1, 1.4],
+  RIGHT_PINKY: ["wrist", -1, 1.4],
+  LEFT_INDEX: ["wrist", 1, 1.4],
+  RIGHT_INDEX: ["wrist", -1, 1.4],
+  LEFT_THUMB: ["wrist", 1, 1.4],
+  RIGHT_THUMB: ["wrist", -1, 1.4],
+  LEFT_HIP: ["hip", 1, 0.7],
+  RIGHT_HIP: ["hip", -1, 0.7],
+  LEFT_KNEE: ["knee", 1, 0.7],
+  RIGHT_KNEE: ["knee", -1, 0.7],
+  LEFT_ANKLE: ["ankle", 1, 0.7],
+  RIGHT_ANKLE: ["ankle", -1, 0.7],
+  LEFT_HEEL: ["ankle", 1, 0.7],
+  RIGHT_HEEL: ["ankle", -1, 0.7],
+  LEFT_FOOT_INDEX: ["ankle", 1, 0.7],
+  RIGHT_FOOT_INDEX: ["ankle", -1, 0.7],
+};
+
+/**
+ * 사건 클립(형식 버전 2)의 관절 33개 `[x, y, z, 신뢰도]`. x·y·신뢰도는 `toLandmarks`와 같고 z만 더합니다.
+ * 발끝(`*_FOOT_INDEX`)은 발목 깊이에 `foot`만큼 더합니다. z는 0~1로 묶지 않아 음수가 나옵니다.
+ */
+function toClipLandmarks(skeleton: Skeleton): ClipLandmarks {
+  const flat = toLandmarks(skeleton);
+  const { depth } = skeleton;
+  return POSE_LANDMARKS.map((name, i): [number, number, number, number] => {
+    const [x, y, confidence] = flat[i]!;
+    const [group, sign, scale] = DEPTH_OF[name];
+    const toe = name.endsWith("_FOOT_INDEX") ? depth.foot : 0;
+    const z = depth[group] + toe + (depth.side * scale * sign) / 2;
+    return [x, y, round(z), confidence];
+  });
+}
+
 // ── 이벤트 ──
 
-/** 좌표 클립: 10초, 초당 10프레임. 5초까지 서 있다가 0.5초 만에 쓰러져 끝까지 누워 있습니다. */
+/**
+ * 좌표 클립: 10초, 초당 15프레임, 관절마다 `[x, y, z, 신뢰도]`(형식 버전 2). 5초까지 서 있다가 약 0.5초 만에 쓰러져 끝까지 누워 있습니다.
+ * 15fps는 섀도 판정(`ml-shadow`)이 받는 최소 빈도입니다. 더 낮으면 `LOW_FPS`로 건너뜁니다(명세 07장 `skip_reason`).
+ */
 const CLIP_SECONDS = 10;
-const CLIP_FPS = 10;
-const FALL_START_FRAME = 50;
-const FALL_FRAMES = 5;
+const CLIP_FPS = 15;
+const FALL_START_FRAME = 75;
+const FALL_FRAMES = 8;
+/** 프레임 시각(`t`, 밀리초 정수). 15fps는 66.67ms 간격이라 반올림합니다. */
+const frameTime = (i: number) => Math.round((i * 1000) / CLIP_FPS);
 
 function buildClip(startAt: Date): SkeletonClip {
   const frames: ClipFrame[] = [];
@@ -155,9 +244,9 @@ function buildClip(startAt: Date): SkeletonClip {
     const fallen = i - FALL_START_FRAME;
     const progress = Math.min(1, Math.max(0, fallen / FALL_FRAMES));
     const posture = fallen < 0 ? "STANDING" : fallen < FALL_FRAMES ? "UNKNOWN" : "LYING";
-    frames.push({ t: i * (1000 / CLIP_FPS), posture, lm: toLandmarks(blend(STANDING, LYING, progress)) });
+    frames.push({ t: frameTime(i), posture, lm: toClipLandmarks(blend(STANDING, LYING, progress)) });
   }
-  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION_WITHOUT_Z, landmarkModel: LANDMARK_MODEL };
+  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION, landmarkModel: LANDMARK_MODEL };
 }
 
 /**

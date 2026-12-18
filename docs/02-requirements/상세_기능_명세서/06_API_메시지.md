@@ -62,9 +62,9 @@
 | GET, POST | `/agencies` | AD. 인증 없이 GET을 부르면 가입 화면용으로 ID와 이름만 줌 | F-RCP-01 | 기관 목록·등록 |
 | PATCH | `/agencies/{agencyId}` | AD | F-RCP-01 | 기관 수정 |
 | GET | `/recipients` | 담당자, GD, AD | F-RCP-02, 05, F-MON-01, F-OPS-07 | 대상자 목록. `view=dashboard`면 상태 요약 포함. `view=offline-cache`면 1·2차로 배정된 대상자의 번호·이름·전화번호만 줌(담당자 폰 저장용, 주소·건강정보 없음) `[팀장 결정 12/3]` (23번). 보호자 범위의 항목에 `agency: { name, phone }`(기관명과 기관 대표 전화) (v0.15 `[제안]`, 부록 B 220번) |
-| POST | `/recipients` | AD | F-RCP-02 | 대상자 등록 |
-| GET | `/recipients/{recipientId}` | 담당자, GD, AD | F-RCP-02, 05 | 대상자 상세 (역할별 필드) |
-| PATCH | `/recipients/{recipientId}` | AD | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
+| POST | `/recipients` | SW, AD | F-RCP-02 | 대상자 등록. `agencyId`는 관리자만 필수. 사회복지사가 등록하면 `agencyId`와 상관없이(보내지 않아도 됨) 본인 기관에 생기고 같은 트랜잭션에서 본인이 배정됨(1·2차 없음). 사회복지사가 보호자 공유 알림(`isGuardianAlertEnabled`)을 켜서 보내면 403 `AUTH_ROLE_FORBIDDEN`(공유 알림은 관리자가 켬, F-RCP-04 3). 사회복지사의 응답은 `RecipientDetail`(상세 주소·비상연락망·생활환경·기저질환 없음) (v0.19 `[제안]`, 부록 B 352번) |
+| GET | `/recipients/{recipientId}` | 담당자, GD, AD | F-RCP-02, 05 | 대상자 상세 (역할별 필드). 쿼리 `view=edit`는 배정된 사회복지사의 수정 화면(`SW-051`)용으로 `RecipientDetail`을 줌. 다른 역할은 403 `AUTH_ROLE_FORBIDDEN` (v0.19 `[제안]`, 부록 B 352번). 관리자 응답(`RecipientAdminDetail`, 등록·수정 응답 포함)에는 잘못된 자동 신고 수 `falseAutoCallCount`와 경고 여부 `isFalseAutoCallWarning`(F-INC-04 6번)이 있음 (v0.19 `[제안]`, 부록 B 354번) |
+| PATCH | `/recipients/{recipientId}` | AD, SW(배정) | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. 사회복지사는 배정된 대상자만 고치고, `status`·`agencyId`·`isAddressCheckResolved`·`isGuardianAlertEnabled`를 보내면 403 `AUTH_ROLE_FORBIDDEN`(공유 알림 켜기·끄기는 관리자만). 사회복지사의 응답은 `RecipientDetail` (v0.19 `[제안]`, 부록 B 352번). `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
 | GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약. 쿼리 `date`(`YYYY-MM-DD`, 한국 시간. 없으면 오늘) (v0.15 `[제안]`, 부록 B 229번) |
 | GET, PUT | `/recipients/{recipientId}/assignments` | AD (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체 |
 | GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자(커서). `id`(연결), `userId`, `name`, `relationship`, `linkedAt` (v0.19 `[제안]`, 부록 B 342번) |
@@ -87,7 +87,7 @@
 | POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
 | GET | `/devices/{deviceId}/shadow-model` | 기기 | F-DET-02, F-DEV-06 | 섀도 낙상 모델을 받을 presigned URL(유효 5분)과 SHA-256. 3-9 끝의 "섀도 모델 받기"를 봄 (v0.19, 부록 B 323번) |
-| GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번) |
+| GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번). 쿼리는 `posture`(`LYING`·`SIT_OR_STAND`·`NOT_VISIBLE`), `recheckRequestId`, `seq`이고 요청 번호를 실으면 순번과 자세 요약도 싣습니다(좌표 칸은 없음, contracts `DeviceStateQuery`). 재확인 중 요청 번호나 순번이 맞지 않으면 409 `RECHECK_DATA_REJECTED`(서버는 새 요청 번호를 냄)이고, 재확인 중인데 요청 번호 없이 온 요약은 오류가 아니라 재확인에 쓰지 않으며 응답의 `recheckRequestId`로 번호를 알려 줍니다. 감지 폰은 그 번호로 한 번 더 보냅니다. 순번은 같은 폰의 좌표와 이어 셉니다. v0.19 `[제안]` (#177) |
 | PUT | `/devices/{deviceId}/calibration` | 기기 | F-DEV-03 | 바닥 기준선 저장 |
 | POST | `/devices/{deviceId}/events` | 기기 | F-DET-03~04, F-DET-06, F-DEV-04 | 감지 이벤트, heartbeat, 활동 요약. 도움 요청은 대상자 폰의 `POST /help-requests`로 옮김 |
 
@@ -123,7 +123,7 @@
 | POST | `/incidents/{incidentId}/reopenings` | 1·2차 | F-INC-09 | 오탐으로 끝낸 사건 다시 열기 |
 | POST | `/incidents/{incidentId}/live-tokens` | 1·2차, GD | F-LIVE-01 | 실시간 열람 토큰 발급 |
 | POST | `/incidents/{incidentId}/live-extensions` | 1·2차 | F-LIVE-01 | 열람 시간 연장. 성공 응답에 새 마감 `expiresAt` (v0.15 `[제안]`, 부록 B 209번) |
-| GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력 |
+| GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력. `status`가 없으면 내 알림함(생활지원사·사회복지사·보호자, 커서·최신순, `channel=EMERGENCY\|GENERAL`로 긴급·일반 탭, 보낸 알림만, 배정이 빠진 대상자의 알림은 뺌, 한 줄: 종류·채널·단계·사건·보고서·안부확인·대상자 ID·제목·본문·시각·읽음 여부) `[제안]`. 관리자는 `status=FAILED`만(없으면 403) |
 | GET | `/notifications/{notificationId}` | 로그인 | F-NTF-02 | 알림 1건의 문구와 대상. 앱이 푸시를 받은 뒤 조회 |
 | POST | `/notifications/{notificationId}/events` | 로그인 또는 확인 토큰 | F-NTF-03 | 도착·열람 보고 |
 | GET | `/emergency-calls` | AD | F-ESC-07 | 모의 119 접수 내역 (접수 결과, 정상 회복 알림 포함) |
@@ -169,8 +169,8 @@
 | PUT | `/settings/fall-sensitivity` | AD | F-ADM-04 | 민감도 묶음 바꾸기. 요청 `preset`. 400 `FALL_SENSITIVITY_NOT_ALLOWED` (3-12). v0.19 `[제안]` |
 | GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
 | PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
-| GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
-| POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
+| GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계. 쿼리 `from`(이상)·`to`(미만, 감지 시각, 둘 다 필수). 응답은 사건 수(전체·종류별·결과별·이어 간 사건 수), 오탐률, 응답 시간(발송 → 열람·조치의 건수·평균·중앙값), 단계별 종료(1차·2차·119·진행 중의 건수·비율), 보고서 승인까지 걸린 시간. 모양은 `packages/contracts`의 `StatisticsResponse`(PR #910, 이슈 #190) `[제안]`. 배정 대상자의 사건만, 테스트 사건 제외 |
+| POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정. 요청 `answer`·`imageWidth`·`imageHeight`·`frames`, 응답 `result`·`outcome`·`score`·`features` (3-13). `[제안]` 보안 확인 전 (이슈 #195) |
 | GET | `/mock-fall-targets` | AD | F-ADM-05 | 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기 (3-11). v0.19 `[제안]` |
 | POST | `/mock-falls` | AD | F-ADM-05 | 모의 낙상 보내기. 요청 `deviceId`, `scenario`(`MockFallScenario`). 201과 만든 사건. 403 `MOCK_FALL_DISABLED`, 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`·`MOCK_FALL_INCIDENT_IN_PROGRESS` (3-11). v0.19 `[제안]` (보안 확인 전) |
 | GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
@@ -291,6 +291,7 @@
 ```
 
 - `closeMethod`(`CloseMethod`)는 오탐과 현장 대응에서 반드시 넣습니다. 없으면 400 `VALIDATION_FAILED`입니다. 119 신고는 서버가 `CALL_119`로 정합니다. `[팀장 결정 12/3]` (회의1202 37번)
+- `actionType`이 `ESCALATE_CHAIN`(F-INC-08 "낙상 체인으로 전환")이면 `closeMethod`를 보내지 않고(보내면 400), 사건을 끝내지 않습니다. 응답의 `status`는 지금 상태 그대로이고, 누움 확인(`CONFIRM_ONLY`)의 1·2차 단계 사건에서만 받습니다. 낙상 체인 사건에는 403 `INCIDENT_ACTION_NOT_ALLOWED`, 끝난 사건에는 409입니다. 사건 상세의 `action`(조치 결과)에는 나타나지 않습니다. (이슈 #176)
 
 ### 3-3. 도착·열람 보고 `POST /notifications/{notificationId}/events`
 
@@ -585,6 +586,23 @@
 - `GET`은 `ADMIN_SETTINGS_VIEWED`를 남깁니다(2장 F-OPS-05).
 - API 경로, 요청·응답 칸, 오류 코드, 테이블, 감사 로그 이름은 모두 `[제안]`입니다. v0.19 (부록 B 327번)
 
+### 3-13. 검증용 영상 분석 `POST /test-analyses` (이슈 #195)
+
+```json
+{
+  "answer": "FALL",
+  "imageWidth": 640,
+  "imageHeight": 480,
+  "frames": [{ "t": 0, "lm": [[0.5, 0.5, 0.0, 0.9]] }]
+}
+```
+
+- `answer`는 `FALL`(낙상)·`DAILY`(일상 동작), `frames[].lm`은 관절 33개 `[x, y, z, 신뢰도]`(3-1과 같은 순서·형식), `t`는 영상 시작에서 지난 밀리초로 앞 프레임보다 커야 합니다. 프레임은 1~3000개이고, 사람이 없는 프레임은 보내지 않고 건너뜁니다. 어긋나면 400 `VALIDATION_FAILED`입니다.
+- 응답 `200`의 `data`: `result`(`FALL_DETECTED`·`NOT_DETECTED`), `outcome`(정답과 견준 `TRUE_POSITIVE`·`FALSE_POSITIVE`·`FALSE_NEGATIVE`·`TRUE_NEGATIVE`), `score`·`features`·`confirmedAtMs`(확정하지 않았으면 `null`), `analyzedFrames`.
+- 서버는 감지 앱과 같은 판정(F-DET-01·02)을 서버의 지금 감지 설정(관리자가 고른 낙상 감지 민감도 묶음 포함)으로 돌립니다. 사건·알림·119·감사 로그 외의 기록을 만들지 않고 좌표와 결과를 저장하지 않습니다. 관리자(AD)가 아니면 403입니다.
+- 원본 영상은 서버로 보내지 않습니다(F-DET-09 1번).
+- `[제안]` 보안 확인 전: 좌표 기반 서버 판정은 부록 B 67번(판정을 두 번 구현하지 않음)·보안 확인 12/9(#308 S5)와 어긋납니다. 요청 크기 상한(프레임 3000개)은 계약의 형식 제한입니다.
+
 ## 4. SQS 메시지
 
 공통 봉투(메시지 ID, `type`, `version`, `idempotencyKey`, `traceId`, `incidentId`, `createdAt`, `payload`)는 공통 규약 6-1과 같습니다. `payload`에는 개인정보를 넣지 않고 ID만 넣습니다. `[확정]`
@@ -668,7 +686,7 @@
 
 | 연동 | 쓰는 곳 | 방식 | 로컬 기본값 | 표기 |
 |---|---|---|---|---|
-| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)는 GPU(vLLM, 필요할 때만) → Gemini(보안 확인 전, 부록 B 285번) → Bedrock, `chat`(챗봇)은 Gemini → Bedrock(GPU 안 씀). 순서는 인프라 확인 전(`infra/SPEC-llm.md`에 `chat`과 Gemini가 아직 없음). 2·3순위는 바뀔 수 있음. 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 290번). Gemini 키는 LiteLLM에만 둠 | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 289번) | `[확정]` `002`. 경로별 별칭과 순서는 `[제안]` (부록 B 290번) |
+| LLM | 워커 (보고서 큐), API (챗봇 질문, F-CHAT-03) | `LLM_BASE_URL`·`LLM_MODEL`, OpenAI 형식. LiteLLM 프록시가 별칭마다 정한 순서로 보냄: `report`(문서 추출·보고서)와 `chat`(챗봇) 모두 GPU(vLLM, 필요할 때만) → Bedrock. 개인 키로 부르는 외부 모델(Gemini 등)은 쓰지 않음. `chat` 별칭은 인프라 확인 전(`infra/SPEC-llm.md`에 아직 없음). 요청의 `model`은 관리자가 작업마다 고른 별칭(F-ADM-04, v0.19 `[제안]`, 부록 B 290·350번) | `LLM_PROVIDER=mock`, 로컬 Ollama, 또는 로컬 LiteLLM(`infra/local`, 부록 B 289번) | `[확정]` `002`. 경로별 별칭과 순서는 `[제안]` (부록 B 290번) |
 | FCM | 워커 | FCM HTTP v1, 서비스 계정 키는 비밀값으로 주입. 요청 제한시간 5초 | 콘솔 로그(가짜 구현) | `[확정]` `006` B, 인프라 요청 6 |
 | SQS | API·워커·DLQ 처리기 | Standard 큐 2개 + 큐별 DLQ. AWS SDK 기본 자격 증명 | LocalStack 등 | `[확정]` `006` A |
 | Redis | API | 최신 좌표 보관, 여러 API 서버 사이 전달(pub/sub) | Docker Compose | `[확정]` 인프라 3.9 |

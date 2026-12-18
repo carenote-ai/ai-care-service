@@ -205,3 +205,40 @@ describe("SW-030 보고서끼리 이동할 때 화면 상태", () => {
     expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
   });
 });
+
+// 이슈 #188: 검토 대기 보고서의 "다시 생성"(F-RPT-10). 누르기 전에 고친 내용이 새 판에 들어가지 않는다고 알립니다.
+describe("SW-030·SW-031 다시 생성", () => {
+  it("일일 리포트에서 다시 생성을 누르면 안내 창이 뜨고, 확인하면 요청을 보내고 '만들고 있습니다'가 보인다", async () => {
+    const harness = await loginAsSocialWorker();
+    const spy = vi.spyOn(harness.services.api, "regenerateReport");
+    await goTo(reportPath(DAILY_KIM));
+    fireEvent.click(await screen.findByRole("button", { name: "다시 생성" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("고친 내용은 새 판에 들어가지 않습니다.");
+    expect(spy).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "다시 생성" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("60000000-0000-4000-8000-000000000002"));
+    expect(await screen.findByText("보고서 본문을 아직 만들고 있습니다.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // 생성 중인 보고서에는 다시 생성·승인 버튼이 없다.
+    expect(screen.queryByRole("button", { name: "다시 생성" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
+  });
+
+  it("안내 창에서 취소하면 요청을 보내지 않는다", async () => {
+    const harness = await loginAsSocialWorker();
+    const spy = vi.spyOn(harness.services.api, "regenerateReport");
+    await goTo(reportPath(DAILY_KIM));
+    fireEvent.click(await screen.findByRole("button", { name: "다시 생성" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("사건 보고서(SW-031)에도 다시 생성 버튼이 있다", async () => {
+    await loginAsSocialWorker();
+    await goTo(`/sw/reports/${INCIDENT_REPORT_ID}`);
+    expect(await screen.findByRole("heading", { name: "사고 경위와 조치" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "다시 생성" })).toBeTruthy();
+  });
+});

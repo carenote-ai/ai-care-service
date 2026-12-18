@@ -11,7 +11,7 @@
 // 긴급 띠 조회의 `ackToken`은 주소와 쿼리에 싣지 않습니다(부록 B 190번, 보안 확인 전).
 //
 // 관리자 발송 실패 이력(`GET /notifications?status=FAILED`, 명세 02 F-ADM-02, 05장 9 `AD-062`, 이슈 #137)의 쿼리와 한 줄도 이 파일에 둡니다.
-// 명세 06장이 모양을 정하지 않아 이 파일에서 정한 `[제안]`입니다. 내 알림함(`GET /notifications`, F-NTF-04)의 형식은 #180이 정합니다.
+// 명세 06장이 모양을 정하지 않아 이 파일에서 정한 `[제안]`입니다. 내 알림함(`GET /notifications`, F-NTF-04, 이슈 #180)의 쿼리와 한 줄도 이 파일 맨 아래에 둡니다.
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
 import { NotificationChannel, NotificationType, Role } from "../enums/index.js";
@@ -86,7 +86,7 @@ export type NotificationContentResponse = z.infer<typeof NotificationContentResp
 
 /**
  * 발송 실패 이력 쿼리. 관리자(AD)만 부르고 `status=FAILED`가 있어야 합니다. 실패가 기록된 시각의 최신순이고 커서 방식입니다.
- * `status`가 없는 호출(내 알림함)은 #180이 엽니다. #180이 같은 경로를 열 때 이 형식(`status` 고정)과 합쳐 라우터 쿼리 형식을 넓혀야 합니다.
+ * `status`가 없는 호출은 내 알림함(`NotificationInboxQuery`)입니다. 같은 경로라서 라우터는 `status`가 있으면 이 형식, 없으면 알림함 형식으로 읽습니다.
  */
 export const FailedNotificationListQuery = CursorQuery.extend({
   status: z.literal("FAILED"),
@@ -123,3 +123,37 @@ export const FailedNotificationListItem = z.looseObject({
   dlqResult: DlqResult.nullable(),
 });
 export type FailedNotificationListItem = z.infer<typeof FailedNotificationListItem>;
+
+// ── 내 알림함 `GET /notifications` (F-NTF-04, `CM-050`, 이슈 #180) ──
+
+/**
+ * 내 알림함 쿼리(`status` 없음). 커서 방식, 최신순입니다. 명세 05장 `CM-050`의 긴급·일반 탭은 `channel`로 거릅니다(없으면 전체).
+ * 모양은 명세 06장이 정하지 않아 이 파일에서 정한 `[제안]`입니다.
+ */
+export const NotificationInboxQuery = CursorQuery.extend({
+  channel: NotificationChannel.optional(),
+});
+export type NotificationInboxQuery = z.output<typeof NotificationInboxQuery>;
+
+/**
+ * 내 알림함 `data[]`의 한 줄(05장 `CM-050`: 제목, 본문, 시각, 읽음 여부, 긴급·일반, 눌렀을 때 열 대상). `[제안]`
+ * - 받는 사람 본인의 알림 중 이미 보낸 것(`SENT`·`DELIVERED`·`READ`·`ACTED`)만 나옵니다. 보내기 전(`QUEUED`)·실패(`FAILED`)는 나오지 않습니다.
+ * - `isRead`: `READ`·`ACTED`면 `true`. 홈 요약의 `unreadNotifications`(`SENT`·`DELIVERED`)와 같은 기준입니다.
+ * - `title`·`body`: 서버의 고정 템플릿 문구로, 대상자 성명이 들어 있을 수 있어 앱은 저장하지 않습니다(`NotificationContentResponse`와 같음).
+ * - `incidentId`·`reportId`·`visitLogId`·`recipientId`: 눌렀을 때 화면을 열 대상. 없는 대상은 `null`. 화면은 05장 12의 알림 종류별 표를 따릅니다.
+ */
+export const NotificationInboxItem = z.looseObject({
+  id: Uuid,
+  type: NotificationType,
+  channel: NotificationChannel,
+  step: Step.nullable(),
+  incidentId: Uuid.nullable(),
+  reportId: Uuid.nullable(),
+  visitLogId: Uuid.nullable(),
+  recipientId: Uuid.nullable(),
+  title: z.string(),
+  body: z.string(),
+  createdAt: DateTime,
+  isRead: z.boolean(),
+});
+export type NotificationInboxItem = z.infer<typeof NotificationInboxItem>;

@@ -1,7 +1,9 @@
-import type { DuplicateResolution } from "@ai-care/contracts";
+import type { DuplicateResolution, IncidentReportSupplement, StatisticsQueryInput, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
+  LiveExtensionResponse,
+  LiveTokenResponse,
   NotificationContentResponse,
   OfflineViewLogRequest,
   OfflineViewLogResponse,
@@ -18,6 +20,10 @@ import type {
   HomeSummary,
   IncidentOutcomeRequest,
   IncidentReopeningResponse,
+  CloseCheckReplyRequest,
+  CloseCheckReplyResponse,
+  DispatchCheckRequest,
+  DispatchCheckResponse,
   PushTokenRegisterRequest,
   PushTokenRegisterResponse,
   PushTokenUpdateRequest,
@@ -25,7 +31,11 @@ import type {
   RecipientActivity,
   RecipientAssignment,
   RecipientOfflineCacheItem,
+  RecipientCreateRequest,
+  RecipientDetail,
+  RecipientListItem,
   RecipientStaffDetail,
+  RecipientUpdateRequest,
   GuardianIncidentDetail,
   GuardianReportDetail,
   ReportEditRequest,
@@ -53,7 +63,10 @@ import * as pushTokens from "./pushTokens.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
 import * as signup from "./signup.js";
+import * as statistics from "./statistics.js";
+import type { StatisticsResponse } from "./statistics.js";
 import * as users from "./users.js";
+import * as notifications from "./notifications.js";
 import * as visitLogs from "./visitLogs.js";
 import type { ReportDeliveriesResponse, ReportResendResponse, ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListPage, ReportPreviewResponse, ReportRevisionsResponse } from "./reports.js";
 import type { VisitLogListPage } from "./visitLogs.js";
@@ -72,6 +85,7 @@ import type {
   NotificationEventRequest,
   NotificationEventResponse,
   RefreshResponse,
+  EmergencyBandResponse,
 } from "./types.js";
 
 export type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
@@ -91,6 +105,8 @@ export type {
   ReportRevisionsResponse,
 } from "./reports.js";
 export type { VisitLogListPage } from "./visitLogs.js";
+export type { NotificationInboxItem, NotificationInboxPage, NotificationInboxQueryInput } from "./notifications.js";
+export type { StatisticsResponse } from "./statistics.js";
 export type {
   ActionRequest,
   ActionResponse,
@@ -110,6 +126,7 @@ export type {
   RecordableActionType,
   RefreshResponse,
   TokenDelivery,
+  EmergencyBandResponse,
 } from "./types.js";
 
 /** 앱이 부르는 API 전부. 화면은 이 객체의 함수만 부르고, 주소·헤더·갱신은 모릅니다. */
@@ -155,18 +172,40 @@ export interface CareApi {
   getNotificationContent(notificationId: string): Promise<NotificationContentResponse>;
   /** 알림 열람 보고(`READ`). 로그인 토큰으로 부릅니다. */
   reportNotificationEvent(notificationId: string, body: NotificationEventRequest): Promise<NotificationEventResponse>;
+  /** 로그인 전 긴급 띠(`GET /incidents/{id}/emergency-band`). 로그인 토큰 없이 그 알림의 `ackToken`으로 부릅니다(#127). */
+  getEmergencyBand(incidentId: string, ackToken: string): Promise<EmergencyBandResponse>;
   /** 조치 뒤 열람 시간 연장(조치한 본인만) */
   extendContactView(incidentId: string): Promise<ContactViewExtensionResponse>;
+  /** 실시간 열람 토큰(1·2차 담당자·보호자). 남은 열람 시간은 응답의 `expiresAt`으로 잽니다. */
+  issueLiveTokens(incidentId: string): Promise<LiveTokenResponse>;
+  /** 실시간 열람 10분 연장(1·2차 담당자) */
+  extendLive(incidentId: string): Promise<LiveExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
+  /** 사건 타임라인(`ST-020`·`ST-031`·`ST-071`, F-INC-06) */
+  getIncidentTimeline(incidentId: string): Promise<TimelineEntry[]>;
+  /** 타임라인 메모 추가(출처 `[입력]`, 배정된 담당자) */
+  addTimelineNote(incidentId: string, body: TimelineNoteCreateRequest): Promise<TimelineNoteCreateResponse>;
   /** 결과 분류 저장(`ST-031`·`ST-020` 대응 중). 응답은 저장한 뒤의 사건 상세입니다. */
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
   /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
   reopenIncident(incidentId: string): Promise<IncidentReopeningResponse>;
+  /** 닫은 뒤 확인의 답(`ST-031` "119 신고"·"오탐 맞음", F-INC-10) */
+  replyCloseCheck(incidentId: string, body: CloseCheckReplyRequest): Promise<CloseCheckReplyResponse>;
+  /** 출동 뒤 도착 확인의 답(`ST-020` "도착함"·"가는 중"·"못 감", F-INC-11) */
+  replyDispatchCheck(incidentId: string, body: DispatchCheckRequest): Promise<DispatchCheckResponse>;
   /** 대상자의 배정 목록(결과 분류 칩을 누를 수 있는 1·2차인지 보는 데 씀) */
   listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
   /** 담당자용 대상자 상세(`ST-040`) */
   getRecipientDetail(recipientId: string): Promise<RecipientStaffDetail>;
+  /** 사회복지사의 대상자 목록(`SW-050`, 배정된 대상자 전부, 운영 상태와 상관없이) */
+  listManagedRecipients(): Promise<RecipientListItem[]>;
+  /** 사회복지사의 수정 화면 값(`SW-051`, `view=edit`). 상세 주소·비상연락망·생활환경·기저질환은 오지 않습니다. */
+  getRecipientEditView(recipientId: string): Promise<RecipientDetail>;
+  /** 사회복지사의 대상자 등록(`SW-051`). 본인 기관에 만들고 본인이 배정됩니다. */
+  createRecipient(body: RecipientCreateRequest): Promise<RecipientDetail>;
+  /** 사회복지사의 대상자 수정(`SW-051`, 배정된 대상자만) */
+  updateRecipient(recipientId: string, body: RecipientUpdateRequest): Promise<RecipientDetail>;
   /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
   getRecipientActivity(recipientId: string, date?: string): Promise<RecipientActivity>;
   listRecipientDevices(recipientId: string): Promise<DeviceListItem[]>;
@@ -186,12 +225,16 @@ export interface CareApi {
   createVisitLog(body: VisitLogCreateRequest): Promise<VisitLogSaveResponse>;
   /** 안부확인 기록 1건(`ST-050`, `CW-021`의 기존 기록) */
   getVisitLog(visitLogId: string): Promise<VisitLogDetail>;
+  /** 내 알림함 한 쪽(`CM-050`, 커서 방식, 최신순). 긴급·일반은 `channel`로 거릅니다. */
+  listNotifications(query?: notifications.NotificationInboxQueryInput): Promise<notifications.NotificationInboxPage>;
   /** 안부확인 목록 한 쪽(`CW-040`, 커서 방식). 확인 전이 위, 그 안에서 방문일 최신순 */
   listVisitLogs(query?: VisitLogListQueryInput): Promise<VisitLogListPage>;
   /** 안부확인 수정(`CW-020` 수정 모드, 작성자) */
   updateVisitLog(visitLogId: string, body: VisitLogUpdateRequest): Promise<VisitLogDetail>;
   /** 안부확인 취소(`ST-050`, 작성자) */
   cancelVisitLog(visitLogId: string): Promise<VisitLogCancellationResponse>;
+  /** 사건·응답 통계(`SW-040`, 사회복지사). 기간은 `from` 이상·`to` 미만 */
+  getStatistics(query: StatisticsQueryInput): Promise<StatisticsResponse>;
   /** 보고서 목록 한 쪽(`SW-020`, 커서 방식) */
   listReports(query?: ReportListQueryInput): Promise<ReportListPage>;
   /** 보호자의 보고서 목록(`GD-030`)과 보기(`GD-031`) */
@@ -210,8 +253,8 @@ export interface CareApi {
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
   /** 보고서 반려(`SW-032`) */
   rejectReport(reportId: string, reason: string): Promise<reports.ReportRejectionResponse>;
-  /** 보완 완료(`ST-071`). 보고서를 다시 만듭니다. */
-  regenerateReport(reportId: string): Promise<reports.ReportRegenerationResponse>;
+  /** 보완 완료(`ST-071`)와 다시 생성. 보고서를 다시 만듭니다. 사건 보고서의 보완 완료는 담당자 입력 칸을 함께 보냅니다. */
+  regenerateReport(reportId: string, supplement?: IncidentReportSupplement): Promise<reports.ReportRegenerationResponse>;
   /** 전달 현황(`SW-033`) */
   listReportDeliveries(reportId: string): Promise<ReportDeliveriesResponse>;
   /** 실패한 전달 다시 보내기(`SW-033`) */
@@ -257,12 +300,23 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getIncidentClips: (incidentId) => incidents.getIncidentClips(authed, incidentId),
     getNotificationContent: (notificationId) => incidents.getNotificationContent(authed, notificationId),
     reportNotificationEvent: (notificationId, body) => incidents.reportNotificationEvent(authed, notificationId, body),
+    getEmergencyBand: (incidentId, ackToken) => incidents.getEmergencyBand(open, incidentId, ackToken),
     extendContactView: (incidentId) => incidents.extendContactView(authed, incidentId),
+    issueLiveTokens: (incidentId) => incidents.issueLiveTokens(authed, incidentId),
+    extendLive: (incidentId) => incidents.extendLive(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
+    getIncidentTimeline: (incidentId) => incidents.getIncidentTimeline(authed, incidentId),
+    addTimelineNote: (incidentId, body) => incidents.addTimelineNote(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
+    replyCloseCheck: (incidentId, body) => incidents.replyCloseCheck(authed, incidentId, body),
+    replyDispatchCheck: (incidentId, body) => incidents.replyDispatchCheck(authed, incidentId, body),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
+    listManagedRecipients: () => recipients.listManagedRecipients(authed),
+    getRecipientEditView: (recipientId) => recipients.getRecipientEditView(authed, recipientId),
+    createRecipient: (body) => recipients.createRecipient(authed, body),
+    updateRecipient: (recipientId, body) => recipients.updateRecipient(authed, recipientId, body),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
     listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),
     issueDeviceRegistrationCode: (recipientId, body) => recipients.issueDeviceRegistrationCode(authed, recipientId, body),
@@ -274,8 +328,10 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
     getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),
     listVisitLogs: (query) => visitLogs.listVisitLogs(authed, query),
+    listNotifications: (query) => notifications.listNotifications(authed, query),
     updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
+    getStatistics: (query) => statistics.getStatistics(authed, query),
     listReports: (query) => reports.listReports(authed, query),
     listGuardianReports: (query) => reports.listGuardianReports(authed, query),
     getGuardianReport: (reportId) => reports.getGuardianReport(authed, reportId),
@@ -290,7 +346,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getDeliveryAttachment: (deliveryId) => reports.getDeliveryAttachment(authed, deliveryId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     rejectReport: (reportId, reason) => reports.rejectReport(authed, reportId, reason),
-    regenerateReport: (reportId) => reports.regenerateReport(authed, reportId),
+    regenerateReport: (reportId, supplement) => reports.regenerateReport(authed, reportId, supplement),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
     recordOfflineViewLog: (body) => offlineViewLogs.recordOfflineViewLog(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),

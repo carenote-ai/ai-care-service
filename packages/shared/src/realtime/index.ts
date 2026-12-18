@@ -33,14 +33,18 @@ export {
   readIncidentJudgment,
   type CameraPresence,
   readLatestFrame,
+  readPostureSummaries,
   readRecheckCameras,
   recordFrameForJudgment,
+  postureSummaryField,
   SKELETON_TTL_SEC,
   startRecheckJudgment,
   storeLatestFrame,
+  storePostureSummary,
   type FrameInput,
   type IncidentJudgment,
   type LatestFrame,
+  type PostureSummaryRecord,
   type RecheckCamera,
 } from "./skeleton-store.js";
 export {

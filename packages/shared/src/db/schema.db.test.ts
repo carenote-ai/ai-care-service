@@ -31,19 +31,19 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
   const publicTables = async () =>
     (
       await tmp.pool.query<{ table_name: string }>(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
       )
     ).rows.map((r) => r.table_name);
 
   describe("마이그레이션", () => {
-    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions", "202612141800_notification_type_help_request_limited", "202612151600_fall_sensitivity_settings", "202612151700_refresh_token_rotation", "202612161500_report_delivery_resend", "202612161800_report_chunks"];
+    const ALL = ["202612071208_initial_schema", "202612092330_mock_fall", "202612101500_default_agency", "202612101700_documents_original_deleted", "202612131900_incident_devices_shadow_model", "202612141200_incidents_source_device_id", "202612141500_shadow_fall_records", "202612141610_detection_config_versions", "202612141800_notification_type_help_request_limited", "202612151600_fall_sensitivity_settings", "202612151700_refresh_token_rotation", "202612161500_report_delivery_resend", "202612161800_report_chunks", "202612171500_ml_training_incidents", "202612171600_shadow_predictions", "202612171800_shadow_predictions_skip_reason", "202612171810_recipient_devices", "202612181200_server_alive_marks", "202612181300_reports_supplement", "202612181400_report_agency_recipient_snapshot"];
 
     it("빈 DB에 올리고, 내리고, 다시 올려도 오류가 없다", async () => {
       const migrations = await loadMigrations();
       expect(migrations.map((m) => m.name)).toEqual(ALL);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(36);
+      expect(await publicTables()).toHaveLength(41);
       expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
 
       expect(await migrateDown(tmp.pool, ALL.length)).toEqual([...ALL].reverse());
@@ -52,7 +52,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(fns.rowCount).toBe(0);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(36);
+      expect(await publicTables()).toHaveLength(41);
     });
 
     it("모의 낙상 마이그레이션(#415)은 이미 있는 시드 시뮬레이터 기기 행만 is_simulator를 켜고, 되돌리면 칸만 지운다", async () => {
@@ -459,7 +459,8 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
         `SELECT c.table_name, c.column_name, format_type(a.atttypid, a.atttypmod) AS type, c.is_nullable
            FROM information_schema.columns c
            JOIN pg_attribute a ON a.attrelid = ('public.' || c.table_name)::regclass AND a.attname = c.column_name
-          WHERE c.table_schema = 'public'`,
+          WHERE c.table_schema = 'public'
+            AND c.table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE')`,
       );
       const actual = rows.map((r) => `${r.table_name}.${r.column_name} ${r.type}${r.is_nullable === "NO" ? " not null" : ""}`).sort();
       const expected = tables

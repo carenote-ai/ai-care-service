@@ -101,7 +101,9 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       { recipientId: recipient.id, userId: second.id, alertPriority: 2 },
     ]);
     await env.db.insert(guardians).values({ recipientId: recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
-    return { recipientId: recipient.id, first: first.id, second: second.id, guardian: guardian.id, phoneId: randomUUID() };
+    // 알림 행의 `recipient_device_id`는 `recipient_devices`를 가리키는 외래 키라(#169) 실제 행을 만듭니다.
+    const [phone] = await env.db.insert(schema.recipientDevices).values({ recipientId: recipient.id, tokenId: randomUUID(), appVersion: "1.0.0" }).returning();
+    return { recipientId: recipient.id, first: first.id, second: second.id, guardian: guardian.id, phoneId: phone!.id };
   }
 
   const request = (w: World, clientRequestId = randomUUID()): Promise<CreateHelpRequestResult> =>
@@ -268,6 +270,7 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
 
     it("대상자 폰마다 SELF_CHECK를 긴급 채널로 넣고 PUSH_SEND는 target GENERAL, step 없음이다", async () => {
       const w = await world();
+      await env.db.insert(schema.pushTokens).values({ recipientDeviceId: w.phoneId, fcmToken: `test-only-${randomUUID()}`, platform: "android", isNotificationEnabled: true, isEmergencyChannelEnabled: true });
       const fall = await createIncident(env.db, w.recipientId, "NOTIFYING_1ST");
       const ids = await env.outbox.transaction((ctx) => requestSelfChecks(ctx, { incidentId: fall.id, traceId: fall.traceId, phoneIds: [w.phoneId], at: new Date() }));
       expect(ids).toHaveLength(1);
@@ -276,6 +279,16 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       const [push] = (await env.db.select().from(outboxMessages)).filter((m) => JSON.stringify(m.envelope).includes(ids[0]!));
       expect(push!.queue).toBe("EMERGENCY");
       expect((push!.envelope as Extract<QueueMessage, { type: "PUSH_SEND" }>).payload).toMatchObject({ step: null, target: "GENERAL" });
+    });
+
+    it("푸시 토큰을 올리지 않은 대상자 폰에는 알림 행만 남기고 PUSH_SEND를 넣지 않는다(DLQ·운영 알림 없음)", async () => {
+      const w = await world();
+      const fall = await createIncident(env.db, w.recipientId, "NOTIFYING_1ST");
+      const ids = await env.outbox.transaction((ctx) => requestSelfChecks(ctx, { incidentId: fall.id, traceId: fall.traceId, phoneIds: [w.phoneId], at: new Date() }));
+      expect(ids).toHaveLength(1);
+      const [row] = await env.db.select().from(notifications).where(eq(notifications.id, ids[0]!));
+      expect([row!.type, row!.status, row!.recipientDeviceId]).toEqual(["SELF_CHECK", "QUEUED", w.phoneId]);
+      expect((await env.db.select().from(outboxMessages)).filter((m) => JSON.stringify(m.envelope).includes(ids[0]!))).toHaveLength(0);
     });
 
     it("'괜찮아요'는 오탐(SELF_CONFIRM)으로 끝내고 닫은 뒤 확인을 시작한다", async () => {

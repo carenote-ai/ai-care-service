@@ -1,12 +1,15 @@
 import {
   createLogger,
+  startTracing,
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   type SendOpsAlert,
   isWithinStartupGrace,
   loadConfigForStartup,
+  metricsRegistry,
   opsAlertPolicyFromConfig,
+  reportJobsPending,
   startHealthServer,
 } from "@ai-care/shared";
 import {
@@ -25,7 +28,8 @@ import {
   startEscalationSweep,
   startUnobservedDetector,
 } from "@ai-care/shared/escalation";
-import { startOfflineDetector } from "@ai-care/shared/devices";
+import { recipientPhonesFromDb } from "@ai-care/shared/recipients";
+import { startOfflineDetector, startServerAliveTicker } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
 import {
   createCombinedDispatcher,
@@ -58,6 +62,8 @@ import { resolveWorkerPlan } from "./worker-queues.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "worker", level: env.LOG_LEVEL });
+// OpenTelemetry(F-OPS-03, #168): `OTEL_EXPORTER_OTLP_ENDPOINT`가 있을 때만 켭니다. 수집기 주소는 인프라가 정합니다.
+const tracing = startTracing("worker");
 
 // 워커 종류(`WORKER_QUEUES`). 같은 이미지로 긴급 워커(`emergency`)와 정기 워커(`report`)를 따로 띄웁니다.
 // 값이 없으면 지금 동작(긴급 큐 + `S3_BUCKET`이 있으면 보고서 큐)이고, 모르는 값이면 키 이름과 허용값만 남기고 켜지 않습니다.
@@ -115,7 +121,7 @@ if (plan.report !== "off") {
       policy: reportAlertPolicy,
     })),
   };
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, uptime: { lowUptimePct: config.report.low_uptime_pct, serverDownGapSec: config.report.server_down_gap_sec }, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());
@@ -129,7 +135,15 @@ if (plan.report !== "off") {
 }
 
 // 하루 한 번 도는 정기 작업(#153: 일일 리포트 등록·로그인 만료 알림·보존 기간 삭제, 내용은 report-queue.ts). 보고서 큐 소비자가 켜진 워커에서만 돌립니다.
+// 서버 생존 신호(#766). API와 따로 남기며, 어느 프로세스든 신호가 있으면 서버가 살아 있던 것으로 봅니다.
+const serverAlive = startServerAliveTicker({ db: queue.db, processId: "worker", intervalSec: config.report.server_alive_interval_sec, logger });
 const scheduledJobs = reportConsumer && reportOpsAlert ? startScheduledJobs({ runtime: queue, config, logger, env: process.env, sendOpsAlert: reportOpsAlert }) : null;
+
+// 지표(F-OPS-02, #168): 보고서 큐를 읽는 워커만 대기 중인 보고서 작업 수를 냅니다. `/metrics`를 읽을 때 SQS에 묻습니다.
+const readReportDepth = queue.sqs.approximateDepth?.bind(queue.sqs);
+if (reportConsumer && readReportDepth) {
+  metricsRegistry.setCollector("report_queue", async () => reportJobsPending.set(undefined, await readReportDepth("REPORT")));
+}
 
 const health = await startHealthServer({ service: "worker", port: env.WORKER_PORT, logger });
 
@@ -137,10 +151,12 @@ async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await emergencyPart?.stop();
   await scheduledJobs?.stop();
+  await serverAlive.stop();
   await reportConsumer?.stop();
   await push?.redis.close();
   await queue.close();
   await health.close();
+  await tracing.shutdown();
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
@@ -298,6 +314,8 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
     sendOpsAlert,
     logger,
     isWithinGrace: () => isWithinStartupGrace(config.device.offline_threshold_sec),
+    // 30분 단계에서 대상자 폰에 카메라 꺼짐 안내(`DEVICE_OFFLINE`)를 한 번 보냅니다(#170, F-DEV-04). 연결을 끊은 폰은 빠집니다.
+    recipientPhones: recipientPhonesFromDb,
   });
 
   // 주기 점검(#107). 켜질 때 바로 한 번, 그 뒤 `alert.sweep_interval_sec`마다 마감 시각이 지난 사건을 같은 등록표로 이어 갑니다.

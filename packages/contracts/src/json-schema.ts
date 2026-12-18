@@ -68,6 +68,8 @@ import {
   IncidentListItem,
   IncidentListQuery,
   IncidentOutcomeRequest,
+  TimelineNoteCreateRequest,
+  TimelineNoteCreateResponse,
 } from "./incidents/index.js";
 import {
   EmergencyBandResponse,
@@ -76,6 +78,8 @@ import {
   NotificationEventRequest,
   NotificationEventResponse,
   NotificationContentResponse,
+  NotificationInboxItem,
+  NotificationInboxQuery,
 } from "./notifications/index.js";
 import { OfflineViewLogRequest, OfflineViewLogResponse } from "./offline-view-logs/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
@@ -97,7 +101,9 @@ import {
   ReportResendResponse,
   ReportRejectionRequest,
   ReportRejectionResponse,
+  ReportRegenerationRequest,
   ReportRegenerationResponse,
+  IncidentReportSupplement,
   ReportRevisionsResponse,
 } from "./reports/index.js";
 import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
@@ -109,12 +115,14 @@ import {
   LlmModelTaskSetting,
   LlmModelUpdateRequest,
 } from "./settings/index.js";
+import { TestAnalysisRequest, TestAnalysisResponse } from "./test-analyses/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
   DeviceCalibrationRequest,
   DeviceCalibrationResponse,
   DeviceConfigResponse,
+  DeviceStateQuery,
   DeviceStateResponse,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
@@ -128,6 +136,16 @@ import {
   DeviceUpdateRequest,
 } from "./devices/index.js";
 import {
+  RecipientDeviceListItem,
+  RecipientDeviceMeResponse,
+  RecipientDeviceRegistrationRequest,
+  RecipientDeviceRegistrationResponse,
+  RecipientDeviceRevocationResponse,
+  RecipientRegistrationCodeCreateRequest,
+  RecipientRegistrationCodeCreateResponse,
+  RecipientRegistrationQrPayload,
+} from "./recipient-devices/index.js";
+import {
   ReapplicationRequest,
   SignupResponse,
   StaffSignupRequest,
@@ -139,6 +157,8 @@ import {
 } from "./users/index.js";
 import { AuditLogListItem, AuditLogListQuery, SensitiveViewRequest } from "./audit-logs/index.js";
 import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
+import { StatisticsQuery, StatisticsResponse } from "./statistics/index.js";
+import { AdminOverviewQuery, AdminOverviewResponse } from "./admin-overview/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -209,8 +229,17 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "device-update-request": DeviceUpdateRequest,
   "device-revocation-response": DeviceRevocationResponse,
   "device-config-response": DeviceConfigResponse,
+  "recipient-registration-code-create-request": RecipientRegistrationCodeCreateRequest,
+  "recipient-registration-code-create-response": RecipientRegistrationCodeCreateResponse,
+  "recipient-registration-qr-payload": RecipientRegistrationQrPayload,
+  "recipient-device-registration-request": RecipientDeviceRegistrationRequest,
+  "recipient-device-registration-response": RecipientDeviceRegistrationResponse,
+  "recipient-device-me-response": RecipientDeviceMeResponse,
+  "recipient-device-list-item": RecipientDeviceListItem,
+  "recipient-device-revocation-response": RecipientDeviceRevocationResponse,
   "device-calibration-request": DeviceCalibrationRequest,
   "device-calibration-response": DeviceCalibrationResponse,
+  "device-state-query": DeviceStateQuery,
   "device-state-response": DeviceStateResponse,
   "device-shadow-model-response": DeviceShadowModelResponse,
   "incident-list-query": IncidentListQuery,
@@ -235,6 +264,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "dispatch-check-request": DispatchCheckRequest,
   "dispatch-check-response": DispatchCheckResponse,
   "incident-outcome-request": IncidentOutcomeRequest,
+  "timeline-note-create-request": TimelineNoteCreateRequest,
+  "timeline-note-create-response": TimelineNoteCreateResponse,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "notification-content-response": NotificationContentResponse,
@@ -244,6 +275,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "emergency-call-detail": EmergencyCallDetail,
   "failed-notification-list-query": FailedNotificationListQuery,
   "failed-notification-list-item": FailedNotificationListItem,
+  "notification-inbox-query": NotificationInboxQuery,
+  "notification-inbox-item": NotificationInboxItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
   "push-token-update-request": PushTokenUpdateRequest,
@@ -264,7 +297,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-resend-response": ReportResendResponse,
   "report-rejection-request": ReportRejectionRequest,
   "report-rejection-response": ReportRejectionResponse,
+  "report-regeneration-request": ReportRegenerationRequest,
   "report-regeneration-response": ReportRegenerationResponse,
+  "incident-report-supplement": IncidentReportSupplement,
   "admin-report-detail": AdminReportDetail,
   "report-sensitive-view": ReportSensitiveView,
   "sensitive-view-request": SensitiveViewRequest,
@@ -289,12 +324,18 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,
   "mock-fall-in-progress-details": MockFallInProgressDetails,
+  "test-analysis-request": TestAnalysisRequest,
+  "test-analysis-response": TestAnalysisResponse,
   "detection-settings-response": DetectionSettingsResponse,
   "llm-model-settings-response": LlmModelSettingsResponse,
   "llm-model-task-setting": LlmModelTaskSetting,
   "llm-model-update-request": LlmModelUpdateRequest,
   "fall-sensitivity-response": FallSensitivityResponse,
   "fall-sensitivity-update-request": FallSensitivityUpdateRequest,
+  "admin-overview-query": AdminOverviewQuery,
+  "admin-overview-response": AdminOverviewResponse,
+  "statistics-query": StatisticsQuery,
+  "statistics-response": StatisticsResponse,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 

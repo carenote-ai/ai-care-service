@@ -27,7 +27,7 @@ import { z } from "zod";
 import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
 import { DeviceStatusView } from "../data/device-status.js";
-import { CameraLocation, DeviceStatus } from "../enums/index.js";
+import { CameraLocation, DeviceStatus, PostureSummary } from "../enums/index.js";
 import { DetectionProfile } from "../settings/index.js";
 
 /** 표시 이름(예: "안방"). 07장 `devices.label`. 길이 상한은 명세에 없어 `[제안]`입니다. */
@@ -394,6 +394,17 @@ export const DeviceConfigResponse = z.looseObject({
 export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
 
 /**
+ * 감지 앱의 LiveKit 송출 지시 (명세 03 F-LIVE-03 1번, 06장 5 `STREAM_START`, 이슈 #185). WebSocket `STREAM_START`의 내용과 같습니다.
+ * `token`은 그 방에 송출만 되는 토큰입니다(시청·데이터 송신 불가). 로그에 남기지 않습니다.
+ */
+export const DeviceStreamInstruction = z.looseObject({
+  roomName: z.string().min(1),
+  url: z.string().min(1),
+  token: z.string().min(1),
+});
+export type DeviceStreamInstruction = z.infer<typeof DeviceStreamInstruction>;
+
+/**
  * `GET /devices/{deviceId}/state`의 `data` (명세 06장 2-3, 03 F-DET-07 4번). `meta.serverTime`이 함께 옵니다.
  * 사건 모드를 유지할지는 서버가 `INCIDENT_MODE_STOP`을 보낼 때와 같은 판정 함수의 답입니다.
  * 감지 앱(#122)은 `incidentMode`가 거짓이면 좌표 전송을 멈추고, 참이면 `incidentId`로 사건 모드를 시작합니다.
@@ -407,8 +418,38 @@ export const DeviceStateResponse = z.looseObject({
   recoveryPending: z.boolean(),
   /** 진행 중인 재확인 요청 번호. 없으면 null. 기기가 좌표와 자세 요약에 실어 보냅니다 (G-74) */
   recheckRequestId: Uuid.nullable(),
+  /**
+   * 송출 지시(06장 2-3 "송출 지시", 06장 5). 영상 열람에 동의한 대상자의 진행 중인 사건에서 열람 시간이 남아 있으면 싣고, 아니면 null입니다.
+   * WebSocket이 끊겨 `STREAM_START`를 받지 못한 감지 앱이 FCM "지시 확인" 신호 뒤 이 값으로 송출을 시작합니다. 칸 이름은 `[제안]`입니다(#185).
+   */
+  stream: DeviceStreamInstruction.nullable(),
 });
 export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
+
+/**
+ * `GET /devices/{deviceId}/state`의 쿼리 (명세 06장 2-3, 03 F-ESC-11, 이슈 #177).
+ * 사건 모드의 감지 폰은 30초마다 자세 요약 `posture`를 싣고, 재확인 중이면 상태 조회 응답에서 받은 `recheckRequestId`와
+ * 실시간 좌표(`SKELETON_FRAME`)와 이어 세는 순번 `seq`를 함께 싣습니다(부록 B 208·270번). 좌표는 싣지 않습니다.
+ * 평소 호출(사건 모드가 아님)에는 아무 칸도 싣지 않습니다.
+ * - 재확인 중이 아닐 때도 사건 모드의 감지 폰은 `posture`와 `seq`를 실을 수 있습니다. 서버는 재확인 중이 아니면 요청 번호 없이 온 값을 재확인에 쓰지 않습니다.
+ * - `recheckRequestId`를 실으면 `seq`와 `posture`도 함께 싣습니다. 어긋나면 400 `VALIDATION_FAILED`입니다.
+ * - 서버는 재확인 중 요청 번호·순번을 재확인 좌표와 같이 검사하고, 통과하지 못하면 409 `RECHECK_DATA_REJECTED`입니다(01장 9).
+ */
+export const DeviceStateQuery = z
+  .object({
+    posture: PostureSummary.optional(),
+    recheckRequestId: Uuid.optional(),
+    seq: z.coerce.number().int().nonnegative().optional(),
+  })
+  .superRefine((query, ctx) => {
+    if (query.recheckRequestId !== undefined && query.seq === undefined) {
+      ctx.addIssue({ code: "custom", message: "요청 번호를 보내면 순번도 보냅니다.", path: ["seq"] });
+    }
+    if (query.recheckRequestId !== undefined && query.posture === undefined) {
+      ctx.addIssue({ code: "custom", message: "요청 번호를 보내면 자세 요약도 보냅니다.", path: ["posture"] });
+    }
+  });
+export type DeviceStateQuery = z.output<typeof DeviceStateQuery>;
 
 // ── 바닥 기준선 저장 `PUT /devices/{deviceId}/calibration` (감지 앱, 기기 토큰) (명세 02 F-DEV-03, 06장 2-3, 이슈 #174) ──
 // 인증은 감지 설정(`/config`)과 같습니다. 값은 화면 높이에 대한 비율(0~1)이고, 범위 밖이면 400 `VALIDATION_FAILED`입니다.

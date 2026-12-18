@@ -56,6 +56,15 @@ describe("PushTapNavigator", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}"}`));
   });
 
+  it("알림 종류를 상태로 넘겨 사건 화면이 닫은 뒤 확인·도착 확인 버튼을 열게 한다(이슈 136)", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, incidentId: INCIDENT, notificationType: "DISPATCH_CHECK" });
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}","notificationType":"DISPATCH_CHECK"}`),
+    );
+  });
+
   it("긴급 알림의 대상자 번호를 상태로 넘겨 서버가 꺼졌을 때 CM-090이 찾게 한다", async () => {
     const s = await setup("TEST-S01", false);
     await new Promise((r) => setTimeout(r, 30));
@@ -64,6 +73,13 @@ describe("PushTapNavigator", () => {
     await waitFor(() =>
       expect(screen.getByTestId("where").textContent).toBe(`/incidents/${INCIDENT} {"notificationId":"${NOTIF}","recipientId":"${recipientId}"}`),
     );
+  });
+
+  it("묶음 알림(이슈 181)을 누르면 사건 화면이 아니라 역할 홈으로 가며 긴급 창을 열라는 표시를 싣는다", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, incidentId: INCIDENT, bundle: true });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe('/cw {"openEmergencyWindow":true}'));
   });
 
   it("앱이 꺼져 있다가 알림으로 켜졌으면(세션 확인 중에 누름이 와도) 확인이 끝난 뒤 그 화면으로 간다", async () => {
@@ -83,6 +99,13 @@ describe("PushTapNavigator", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/visit-logs/${INCIDENT} null`));
     s.send({ notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: null });
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/cw/pdf null"));
+  });
+
+  it("입력 기반 규칙 알림(VISIT_FLAG)은 그 기록의 `ST-050` 주소로 간다 (이슈 187)", async () => {
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, type: "VISIT_FLAG", visitLogId: INCIDENT });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/visit-logs/${INCIDENT} null`));
   });
 
   // 앱이 꺼져 있다가 알림으로 켜지면 시작 화면(`/`)에서 출발합니다. `main.tsx`처럼 `App`과 함께 그립니다(#124).

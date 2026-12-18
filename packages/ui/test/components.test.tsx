@@ -156,6 +156,19 @@ describe("직접 만든 부품", () => {
     expect(onSelect).toHaveBeenCalledWith("me");
   });
 
+  it("TabBar: 건수가 있으면 글자 옆에 건수를 붙이고 읽기 이름에 설명을 더한다, 0이면 붙이지 않는다", () => {
+    const items = (count: number) => [
+      { key: "home", label: "홈", icon: "bread-home" as const },
+      { key: "noti", label: "알림", icon: "tooltip" as const, badge: { count, label: `읽지 않은 알림 ${count}건` } },
+    ];
+    const { rerender } = render(<TabBar items={items(3)} current="home" onSelect={() => {}} />);
+    expect(screen.getByRole("button", { name: "알림, 읽지 않은 알림 3건" }).textContent).toBe("알림3");
+    rerender(<TabBar items={items(120)} current="home" onSelect={() => {}} />);
+    expect(screen.getByRole("button", { name: "알림, 읽지 않은 알림 120건" }).textContent).toBe("알림99+");
+    rerender(<TabBar items={items(0)} current="home" onSelect={() => {}} />);
+    expect(screen.getByRole("button", { name: "알림" }).textContent).toBe("알림");
+  });
+
   it("TimerBar: 비율을 0~1로 자르고 남은 시간은 글자로 보인다", () => {
     const { container } = render(<TimerBar ratio={1.4} label="1분 20초 남음" hint="지나면 보호자에게 알림" />);
     expect(screen.getByText("1분 20초 남음")).toBeTruthy();

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ROUTES } from "../routes.js";
+import { homeFor } from "../session/destination.js";
 import { useServices, useSession } from "../session/SessionProvider.js";
-import type { NotificationTap } from "./types.js";
+import { OPEN_EMERGENCY_WINDOW, type NotificationTap } from "./types.js";
 
 /**
- * 시스템 알림을 눌러 앱에 들어오면 그 알림의 화면으로 보냅니다(이슈 #125 할 일 3번, 화면은 없음). 문서 추출 알림은 `CW-031`·`CW-030`입니다(#157).
+ * 시스템 알림을 눌러 앱에 들어오면 그 알림의 화면으로 보냅니다(이슈 #125 할 일 3번, 화면은 없음). 문서 추출 알림은 `CW-031`·`CW-030`(#157), 규칙 알림(`VISIT_FLAG`)은 `ST-050`입니다(#187).
  * 담당자는 `ST-020`, 보호자는 `GD-020`입니다. 알림 ID를 라우터 상태(`state.notificationId`)로 넘겨 화면이 그 알림으로 열람(`READ`)을 보고하게 합니다.
  * 앱이 꺼져 있다가 알림으로 켜지면 세션을 확인하는 동안(`checking`) 기다렸다가 갑니다. 로그인이 풀려 있으면 로그인 화면을 거쳐 같은 화면으로 돌아옵니다.
  * (로그인 화면은 원래 주소만 기억해, 이때 알림 ID는 사라지고 화면이 사건 상세의 `myNotification`을 씁니다.)
@@ -28,12 +29,27 @@ export function PushTapNavigator() {
     pending.current = null;
     if ("type" in tap) {
       // `ST-050`이 확인 전 PDF 기록을 `CW-031`로 넘깁니다. 추출에 실패했으면 `CW-030`입니다.
+      // 규칙 알림(`VISIT_FLAG`, #187)은 늘 `visitLogId`가 있어 그 기록의 `ST-050`입니다.
       navigate(tap.visitLogId ? ROUTES.visitLog(tap.visitLogId) : ROUTES.pdfUpload);
+      return;
+    }
+    // 묶음 알림("긴급 사건 n건", #181)은 한 사건의 화면이 아니라 긴급 창(`ST-010`)을 엽니다. 역할 홈으로 가서 창을 열게 하고(`EmergencyProvider`),
+    // 열람(`READ`)은 창의 카드를 눌러 사건별 알림 ID로 보고합니다. 역할을 아직 모르면(서버에 닿지 못함) 마지막 사건 화면으로 갑니다.
+    const home = latest.current.role ? homeFor(latest.current.role) : null;
+    if (tap.bundle && home) {
+      navigate(home, { state: { [OPEN_EMERGENCY_WINDOW]: true } });
       return;
     }
     const path = latest.current.role === "GUARDIAN" ? ROUTES.guardianIncident(tap.incidentId) : ROUTES.incident(tap.incidentId);
     // `recipientId`는 서버에 닿지 못할 때 시작 화면이 저장 목록에서 대상자를 찾는 데 씁니다(`CM-090`, F-OPS-07).
-    navigate(path, { state: { notificationId: tap.notificationId, ...(tap.recipientId ? { recipientId: tap.recipientId } : {}) } });
+    // 알림 종류는 닫은 뒤 확인·도착 확인 알림이면 사건 화면이 답하는 버튼을 여는 데 씁니다(#136).
+    navigate(path, {
+      state: {
+        notificationId: tap.notificationId,
+        ...(tap.recipientId ? { recipientId: tap.recipientId } : {}),
+        ...(tap.notificationType ? { notificationType: tap.notificationType } : {}),
+      },
+    });
   }, [navigate]);
 
   useEffect(

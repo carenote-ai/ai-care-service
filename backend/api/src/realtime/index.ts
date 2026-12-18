@@ -2,10 +2,11 @@ import type { Logger, PushSender, DetectionConfig, SendOpsAlert } from "@ai-care
 import type { schema } from "@ai-care/shared/db";
 import { createRecheckRequester, createRecoveryApplier, createRecoveryWatch, type NotifyRecovered119 } from "@ai-care/shared/escalation";
 import type { Outbox } from "@ai-care/shared/queue";
-import { createIncidentUpdatedNotifier, type ModeKeepConditions, type RedisLike } from "@ai-care/shared/realtime";
+import { createIncidentUpdatedNotifier, type LiveKitConfig, type ModeKeepConditions, type RedisLike } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DeviceTokenVerifier } from "../devices/device-token.js";
 import { findDevice } from "../devices/device-events.repository.js";
+import { createLiveStream } from "../live/stream.js";
 import { createRealtimeGateway, type LiveSubscriptionDeps } from "./gateway.js";
 import type { IncidentRealtimeHooks } from "./hooks.js";
 import { createDbModeConditions, createIncidentModeService } from "./incident-mode.service.js";
@@ -37,13 +38,19 @@ export interface RealtimeDeps {
   recovery?: { outbox: Pick<Outbox, "transaction">; notifyRecovered119?: NotifyRecovered119 };
   /** 실시간 열람 구독(#182). 생략하면 `SUBSCRIBE`를 받지 않습니다. */
   live?: LiveSubscriptionDeps;
+  /**
+   * 영상 송출 지시(#185). LiveKit 설정이 있으면 영상에 동의한 대상자의 사건에서 감지 기기에 `STREAM_START`를 보냅니다. 생략하거나 `liveKit`이 null이면 보내지 않습니다.
+   * 아웃박스는 1차 알림 뒤 송출 지시를 낼 때 방 행과 만료 메시지를 넣는 데 씁니다.
+   */
+  stream?: { liveKit: LiveKitConfig | null; outbox: Pick<Outbox, "transaction"> };
 }
 
 export function createRealtime(deps: RealtimeDeps) {
   const { db, redis, config, logger } = deps;
   const scheduler = deps.scheduler ?? realScheduler;
 
-  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(db), config, logger });
+  const stream = deps.stream ? createLiveStream({ db, config, ...deps.stream }) : undefined;
+  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(db), config, logger, ...(stream ? { stream } : {}) });
   const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
   const applyRecovery = deps.recovery
     ? createRecoveryApplier({
@@ -78,7 +85,7 @@ export function createRealtime(deps: RealtimeDeps) {
       };
     },
     canViewRecipient: (user, recipientId) => repo.canViewRecipient(db, user, recipientId),
-    currentCommands: (recipientId) => modes.currentCommands(recipientId),
+    currentCommands: (recipientId, deviceId) => modes.currentCommands(recipientId, deviceId),
     handleFrame: (device, message) => rechecks.handleFrame(device, message),
     live: deps.live,
   });

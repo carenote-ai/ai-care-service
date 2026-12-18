@@ -312,29 +312,43 @@ export function createReportMock(deps: ReportMockDeps) {
     return ok({ results });
   }
 
-  /** 반려. 워커의 누락 항목 정리는 고정 값으로 바로 흉내 냅니다. */
+  /** 사건 보고서 보완 완료에서 받은 담당자 입력 칸(#178). 시험이 보낸 값을 확인할 때 씁니다. */
+  const supplements = new Map<string, unknown>();
+
+  /** 반려. 워커의 누락 항목 정리는 고정 값으로 바로 흉내 냅니다. 사건 보고서는 정리를 돌리지 않아 누락 항목이 없습니다(#178). */
   async function reject(req: Request, id: string): Promise<Response> {
     const target = forSocialWorker(req, id);
     if (target instanceof Response) return target;
     const { reason } = (await req.json()) as { reason?: string };
     if (!reason?.trim()) return deps.fail("REJECTION_REASON_REQUIRED");
-    if (target.found.status !== "PENDING_REVIEW" || target.found.type !== "DAILY") return deps.fail("REPORT_STATUS_CONFLICT");
+    if (target.found.status !== "PENDING_REVIEW") return deps.fail("REPORT_STATUS_CONFLICT");
     const rejectedAt = deps.now().toISOString();
+    const isIncident = target.found.type === "INCIDENT";
     reports.set(id, {
       ...target.found,
       status: "REJECTED",
       version: target.found.version + 1,
-      rejection: { reason, rejectedAt, rejectedByName: "박○○", missingItemCount: 1, missingItems: [{ field: "endTime", description: "종료 시각을 적어 주세요." }] },
+      rejection: isIncident
+        ? { reason, rejectedAt, rejectedByName: "박○○", missingItemCount: null, missingItems: null }
+        : { reason, rejectedAt, rejectedByName: "박○○", missingItemCount: 1, missingItems: [{ field: "endTime", description: "종료 시각을 적어 주세요." }] },
     });
     return ok({ id, status: "REJECTED", rejectedAt });
   }
 
-  function regenerate(req: Request, id: string): Response {
+  async function regenerate(req: Request, id: string): Promise<Response> {
     const auth = deps.authenticate(req);
     if (auth instanceof Response) return auth;
     const found = reports.get(id);
     if (!found) return deps.fail("RESOURCE_NOT_FOUND");
-    if (found.status !== "REJECTED") return deps.fail("REPORT_STATUS_CONFLICT");
+    // 검토 대기의 "다시 생성"(F-RPT-10)은 사회복지사만, 반려된 보고서의 보완 완료(F-RPT-06)는 생활지원사·사회복지사가 합니다.
+    if (found.status === "PENDING_REVIEW" && auth.account.me.role !== "SOCIAL_WORKER") return deps.fail("AUTH_ROLE_FORBIDDEN");
+    if (found.status !== "REJECTED" && found.status !== "PENDING_REVIEW") return deps.fail("REPORT_STATUS_CONFLICT");
+    // 사건 보고서 보완 완료의 입력 칸(#178). 조치한 담당자인지는 서버가 정하고 mock은 보지 않습니다.
+    const body = (await req.json().catch(() => null)) as { supplement?: unknown } | null;
+    if (body?.supplement !== undefined) {
+      if (found.type !== "INCIDENT" || found.status !== "REJECTED") return deps.fail("VALIDATION_FAILED");
+      supplements.set(id, body.supplement);
+    }
     reports.set(id, { ...found, status: "GENERATING", revision: found.revision + 1, version: found.version + 1, content: null });
     return ok({ id, status: "GENERATING", revision: found.revision + 1 });
   }
@@ -430,7 +444,7 @@ export function createReportMock(deps: ReportMockDeps) {
     return ok({ status: target.found.status, resendCount });
   }
 
-  return { reject, regenerate, setDeliveries, listDeliveries, resend, bumpVersion, rejectNextApproval, list, detail, approve, approveBulk, edit, listRevisions, preview, approvals, linkIncident };
+  return { supplements, reject, regenerate, setDeliveries, listDeliveries, resend, bumpVersion, rejectNextApproval, list, detail, approve, approveBulk, edit, listRevisions, preview, approvals, linkIncident };
 }
 
 export type ReportMock = ReturnType<typeof createReportMock>;

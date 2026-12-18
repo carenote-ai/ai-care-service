@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import type { Logger } from "../logger.js";
+import { recordHttpRequest } from "../metrics/http.js";
 import { errorBody } from "./envelope.js";
 import { AppError, COMMON_ERRORS, type FieldIssue } from "./errors.js";
 
@@ -63,6 +64,13 @@ export function registerCommon(app: FastifyInstance, options: RegisterCommonOpti
       path: request.url.split("?")[0],
       statusCode: reply.statusCode,
       durationMs: Math.round(reply.elapsedTime),
+    });
+    // 지표 라벨에는 실제 경로 대신 경로 틀을 씁니다(ID가 라벨이 되지 않게). 맞는 경로가 없으면 `unmatched`입니다.
+    recordHttpRequest({
+      method: request.method,
+      route: request.is404 ? undefined : request.routeOptions.url,
+      statusCode: reply.statusCode,
+      durationSec: reply.elapsedTime / 1000,
     });
   });
 

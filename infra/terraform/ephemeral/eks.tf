@@ -30,8 +30,9 @@ module "eks" {
   # Pod Identity만 쓰므로 IRSA(OIDC provider)는 만들지 않습니다.
   enable_irsa = false
 
-  # 비용 절감: 컨트롤 플레인 로그와 CloudWatch 로그 그룹을 만들지 않습니다.
-  enabled_log_types           = []
+  # 제어부 로그 5종 모두(보안 #900 F7, Trivy AWS-0038). audit·authenticator 는 누가 무엇을 했고 누가 인증했는지
+  # 로그 그룹은 persistent logs.tf(밤에 지워지지 않게, 7일 보관). 여기서 만들지 않음
+  enabled_log_types           = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
   create_cloudwatch_log_group = false
 
   # 모듈이 매일 새 KMS 키를 만들지 않게 끕니다. EKS 1.28+는 etcd 데이터를
@@ -45,6 +46,9 @@ module "eks" {
     # 노드가 합류하기 전에 네트워크 플러그인과 Pod Identity 에이전트가 먼저 있어야 합니다.
     vpc-cni = {
       before_compute = true
+      # NetworkPolicy 를 실제로 적용함(#899·#873). 끄면 정책이 남아 있어도 아무것도 막지 않음
+      # 되돌리기: 이 줄을 지우고 apply(정책 기능 끄기). 허용 목록은 ai-care-deploy 각 워크로드의 network-policy.yaml
+      configuration_values = jsonencode({ enableNetworkPolicy = "true" })
     }
     eks-pod-identity-agent = {
       before_compute = true

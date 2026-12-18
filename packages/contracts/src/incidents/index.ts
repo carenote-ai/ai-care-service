@@ -25,6 +25,8 @@
 //   명세 06장 2는 `GET /emergency-calls`만 두었습니다. 신고 내용(이름·주소)은 줄을 누를 때만 보이고 조회마다 감사 로그를 남겨야 해서(01장 3, S13)
 //   목록에 싣지 않고 한 건 조회로 나눴습니다. 경로와 모양은 명세 반영 PR 전까지 `[제안]`입니다.
 // - 타임라인(`GET /incidents/{incidentId}/timeline`)의 한 줄은 `data/monitoring.ts`의 `TimelineEntry`(06장 8-6)를 그대로 씁니다.
+//   메모 줄은 `kind` `NOTE`, `source` `INPUT`, `detail` `{ text }`(06장 8-6의 예)입니다. 메모 추가 `POST /incidents/{incidentId}/timeline-notes`(#178)의
+//   요청(`text`, `notedAt`)·응답과 글자 수 500자는 명세 06장이 정하지 않아 `[제안]`입니다.
 //
 // - 다시 열기(F-INC-09, #179): 응답(`incidentId`, `reopenedFromId`), 상세의 `myPermissions.reopenUntil`("오탐 취소"를 누를 수 있는 마지막 시각)과
 //   `reopenedFromId`(새 사건에서 원래 사건으로 가는 연결), 원래 사건의 `close.linkedIncidentId`에 새 사건을 싣는 것. 명세 06장은 경로와
@@ -53,6 +55,7 @@ import {
 import { checkClipLandmarkSize, SkeletonClip } from "../messages/skeleton.js";
 import { IncidentMockFall } from "../mock-falls/index.js";
 import { Step } from "../messages/sqs.js";
+import { TimelineEntry } from "../data/monitoring.js";
 
 /** 사건 상세가 여는 화면: `RESPONSE`는 `ST-020`(사건 대응), `RECORD`는 `ST-031`(사건 기록). 판단은 서버가 하고 앱의 시계는 화면을 바꾸는 데만 씁니다. */
 export const IncidentView = z.enum(["RESPONSE", "RECORD"]);
@@ -405,6 +408,13 @@ export const CLIENT_REQUEST_ID_MAX_LENGTH = 64;
 export const RecordableActionType = ActionType.extract(["ON_SITE", "FALSE_ALARM", "CALL_119"]);
 export type RecordableActionType = z.infer<typeof RecordableActionType>;
 
+/**
+ * 조치 요청(`ActionRequest`)이 받는 조치 종류. `RecordableActionType`에 `ESCALATE_CHAIN`을 더한 것입니다(F-INC-08 "낙상 체인으로 전환").
+ * `ESCALATE_CHAIN`은 사건을 끝내지 않고 누움 확인 방식 사건을 `CHAIN`으로 바꾸는 요청이라, 끝난 사건의 조치만 보여 주는 보호자용 상세 응답의 `RecordableActionType`에는 넣지 않습니다.
+ */
+export const RequestableActionType = ActionType.extract(["ON_SITE", "FALSE_ALARM", "CALL_119", "ESCALATE_CHAIN"]);
+export type RequestableActionType = z.infer<typeof RequestableActionType>;
+
 /** 종료 수단 가운데 담당자가 고르는 셋(명세 05장 `ST-021`). 119 신고의 수단 `CALL_119`는 서버가 정합니다. */
 export const ChosenCloseMethod = CloseMethod.extract(["SCREEN_ONLY", "PHONE", "VISIT"]);
 export type ChosenCloseMethod = z.infer<typeof ChosenCloseMethod>;
@@ -412,7 +422,7 @@ export type ChosenCloseMethod = z.infer<typeof ChosenCloseMethod>;
 /**
  * 조치 요청 본문. 사건 ID는 경로에 있습니다.
  * - `clientRequestId`: 버튼을 눌러 확인 창을 열 때 한 번 만들고, 다시 보낼 때도 같은 값입니다. 같은 값이 다시 오면 서버는 처음 결과를 돌려주고 조치를 더 만들지 않습니다.
- * - `closeMethod`: 오탐(`FALSE_ALARM`)과 현장 대응(`ON_SITE`)은 반드시 넣습니다(없으면 400 `VALIDATION_FAILED`). 119 신고(`CALL_119`)는 넣지 않습니다(서버가 `CALL_119`로 정함).
+ * - `closeMethod`: 오탐(`FALSE_ALARM`)과 현장 대응(`ON_SITE`)은 반드시 넣습니다(없으면 400 `VALIDATION_FAILED`). 119 신고(`CALL_119`)와 낙상 체인 전환(`ESCALATE_CHAIN`)은 넣지 않습니다(사건을 끝내지 않거나 서버가 정함).
  * - `memo`: 선택, 최대 `ACTION_MEMO_MAX_LENGTH`자. 로그와 감사 로그에는 남기지 않습니다.
  *
  * 사건 상태에 따라 받는 조합(`RECOVERY_PENDING`의 "확인하고 끝내기"는 `VISIT`이면 `ON_SITE`, `PHONE`·`SCREEN_ONLY`이면 `FALSE_ALARM` 등)은 상태를 알아야 판단할 수 있어 서버가 정합니다.
@@ -420,14 +430,14 @@ export type ChosenCloseMethod = z.infer<typeof ChosenCloseMethod>;
 export const ActionRequest = z
   .object({
     clientRequestId: z.string().min(1).max(CLIENT_REQUEST_ID_MAX_LENGTH),
-    actionType: RecordableActionType,
+    actionType: RequestableActionType,
     closeMethod: ChosenCloseMethod.optional(),
     memo: z.string().max(ACTION_MEMO_MAX_LENGTH).optional(),
   })
   .superRefine((request, ctx) => {
-    if (request.actionType === "CALL_119") {
+    if (request.actionType === "CALL_119" || request.actionType === "ESCALATE_CHAIN") {
       if (request.closeMethod !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "119 신고는 종료 수단을 보내지 않습니다." });
+        ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "119 신고와 낙상 체인 전환은 종료 수단을 보내지 않습니다." });
       }
     } else if (request.closeMethod === undefined) {
       ctx.addIssue({ code: "custom", path: ["closeMethod"], message: "오탐과 현장 대응은 종료 수단이 필요합니다." });
@@ -533,6 +543,32 @@ export type IncidentOutcomeRequest = z.infer<typeof IncidentOutcomeRequest>;
 /** 결과 분류 응답 `200`의 `data`. 저장한 뒤의 사건 상세(`IncidentDetail`) 전체라 화면이 상세를 다시 부르지 않습니다. `[제안]` */
 export const IncidentOutcomeResponse = IncidentDetail;
 export type IncidentOutcomeResponse = IncidentDetail;
+
+// ── 타임라인 메모 `POST /incidents/{incidentId}/timeline-notes` (F-INC-06, 06장 2, 이슈 #178) ──
+
+/** 메모 글의 최대 글자 수. 명세가 정하지 않아 반려 사유(`SW-032`, 500자)에 맞췄습니다. `[제안]` */
+export const TIMELINE_NOTE_TEXT_MAX = 500;
+
+/**
+ * 메모 추가 요청. 배정된 담당자(생활지원사·사회복지사)가 "14:35 전화, 미수신"처럼 직접 한 일을 남깁니다(출처 `[입력]`).
+ * - `text`: 앞뒤 공백을 빼고 1~500자.
+ * - `notedAt`: 메모가 가리키는 시각(`incident_notes.noted_at`, 07장 4-4). 보내지 않으면 서버가 받은 시각입니다.
+ *   사건 감지 시각보다 앞이거나 서버 시각보다 뒤면 400 `VALIDATION_FAILED`입니다. `[제안]`
+ * 요청·응답의 모양은 명세 06장이 정하지 않아 `[제안]`입니다. 자동 기록을 고치거나 지우는 API는 두지 않습니다.
+ */
+export const TimelineNoteCreateRequest = z.strictObject({
+  text: z.string().trim().min(1).max(TIMELINE_NOTE_TEXT_MAX),
+  notedAt: DateTime.optional(),
+});
+export type TimelineNoteCreateRequest = z.infer<typeof TimelineNoteCreateRequest>;
+
+/** 메모 추가 응답 `201`의 `data`. 타임라인 한 줄(06장 8-6)과 같은 모양이고 `kind`는 `NOTE`, `source`는 `INPUT`, `detail`은 `{ text }`입니다. `[제안]` */
+export const TimelineNoteCreateResponse = TimelineEntry.extend({
+  kind: z.literal("NOTE"),
+  source: z.literal("INPUT"),
+  detail: z.looseObject({ text: z.string() }),
+});
+export type TimelineNoteCreateResponse = z.infer<typeof TimelineNoteCreateResponse>;
 
 /**
  * 결과를 분류할 수 있는 사건 상태: 끝난 사건(`RESOLVED`·`DISMISSED`)입니다(03장 F-INC-04 1번 "사건이 끝난 뒤").

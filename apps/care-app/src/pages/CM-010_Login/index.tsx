@@ -4,7 +4,9 @@ import { Link, Navigate, useLocation } from "react-router-dom";
 import { ApiError, NetworkError } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
 import { BLOCK_MESSAGES } from "../../session/destination.js";
-import { useSession } from "../../session/SessionProvider.js";
+import { useServices, useSession } from "../../session/SessionProvider.js";
+import { LoginEmergencyBandView } from "../../features/emergencyBand/LoginEmergencyBand.js";
+import { useEmergencyBand } from "../../features/emergencyBand/useEmergencyBand.js";
 import { StartScreen } from "../CM-001_Start/StartScreen.js";
 
 /** 로그인 실패를 화면 문구로 바꿉니다(명세 CM-010 4번). ID와 비밀번호 중 무엇이 틀렸는지는 알려 주지 않습니다. */
@@ -44,9 +46,22 @@ function isFieldError(error: unknown): boolean {
   return error instanceof ApiError && (error.code === "AUTH_INVALID_CREDENTIALS" || error.code === "VALIDATION_FAILED");
 }
 
-/** CM-010 로그인. 성공하면 계정 상태에 따라 `CM-030`·`CM-011`·`CM-040`·역할별 홈으로 갑니다. */
+/** 로그인 잠금(`AUTH_LOGIN_LOCKED`)이면 풀리는 시각(밀리초), 아니면 `null`. 긴급 띠가 남은 시간을 보입니다(CM-010 7번). */
+function lockedUntilOf(error: unknown, nowMs: number): number | null {
+  if (!(error instanceof ApiError) || error.code !== "AUTH_LOGIN_LOCKED") return null;
+  const sec = (error.details as { retryAfterSec?: number } | null)?.retryAfterSec;
+  return typeof sec === "number" ? nowMs + sec * 1000 : null;
+}
+
+/**
+ * CM-010 로그인. 성공하면 계정 상태에 따라 `CM-030`·`CM-011`·`CM-040`·역할별 홈으로 갑니다.
+ * 긴급 알림을 눌러 들어왔으면 화면 맨 위에 로그인 전 긴급 띠(7번, #127)를 보이고, 로그인하면 그 사건의 `ST-020`으로 갑니다(`PushTapNavigator`).
+ */
 export function Login() {
   const { status, destination, blocked, login } = useSession();
+  const { api, emergencyBand } = useServices();
+  const { band, nowMs } = useEmergencyBand(emergencyBand, api);
+  const [lockedUntilMs, setLockedUntilMs] = useState<number | null>(null);
   const location = useLocation();
   const navState = location.state as { from?: { pathname: string; search?: string; hash?: string }; notice?: string } | null;
   const from = navState?.from;
@@ -92,6 +107,7 @@ export function Login() {
       const result = await login(loginId.trim(), password);
       if (result.kind === "blocked") setError(BLOCK_MESSAGES[result.reason]);
     } catch (e) {
+      setLockedUntilMs(lockedUntilOf(e, Date.now()));
       // ID와 비밀번호 중 무엇이 틀렸는지 알려 주지 않으므로 마지막 칸(비밀번호) 아래에 둡니다.
       if (isFieldError(e)) {
         focusAfterError.current = "password";
@@ -107,6 +123,7 @@ export function Login() {
   return (
     <AppFrame centered>
       <form className="flex flex-col gap-6" onSubmit={onSubmit} noValidate>
+        {band ? <LoginEmergencyBandView band={band} nowMs={nowMs} lockedUntilMs={lockedUntilMs} /> : null}
         {/* 글자 제목 대신 가운데 로고 자리. 화면 읽기 도구용 제목은 남깁니다. */}
         <h1 className="sr-only">돌봄노트</h1>
         <div className="cn-logo-slot" aria-hidden />

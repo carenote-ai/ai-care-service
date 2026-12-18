@@ -2,6 +2,7 @@ import {
   RecipientActivityQuery,
   RecipientAssignmentsReplaceRequest,
   RecipientCreateRequest,
+  RecipientDetailQuery,
   RecipientListQuery,
   RecipientUpdateRequest,
   Uuid,
@@ -24,6 +25,8 @@ export type RecipientRoutesDeps = RecipientsDeps & { jwtSecret: string };
 const params = z.object({ recipientId: Uuid });
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 const LIST_ROLES = [...STAFF_AND_ADMIN, "GUARDIAN"] as const;
+/** 대상자 등록·수정. 사회복지사는 등록은 본인 기관에, 수정은 배정된 대상자만입니다(이슈 #485, 명세 부록 B 352번). */
+const EDIT_ROLES = ["SOCIAL_WORKER", "ADMIN"] as const;
 
 export function recipientRoutes(deps: RecipientRoutesDeps) {
   const service = createRecipientsService(deps);
@@ -74,8 +77,12 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
     app.post(
       "/recipients",
       {
-        schema: { tags: ["recipients"], summary: "대상자 등록(관리자). 등록하면 PREPARING", body: RecipientCreateRequest },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        schema: {
+          tags: ["recipients"],
+          summary: "대상자 등록(사회복지사, 관리자). 등록하면 PREPARING. 사회복지사는 본인 기관에 만들고 본인이 배정되며 응답에 상세 주소 등이 없음",
+          body: RecipientCreateRequest,
+        },
+        preHandler: guard({ roles: EDIT_ROLES }),
       },
       async (request, reply) => {
         const created = await service.create(requireAuthUser(request), request.body, request.traceId);
@@ -87,15 +94,25 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
     app.get(
       "/recipients/:recipientId",
       {
-        schema: { tags: ["recipients"], summary: "대상자 상세(역할별 허용 목록). 담당자는 배정된 대상자만, 보호자는 연결된 대상자만, 관리자는 상세 주소 등을 더해 줌(조회 감사 로그)", params },
+        schema: {
+          tags: ["recipients"],
+          summary:
+            "대상자 상세(역할별 허용 목록). 담당자는 배정된 대상자만, 보호자는 연결된 대상자만, 관리자는 상세 주소 등을 더해 줌(조회 감사 로그). view=edit는 배정된 사회복지사의 수정 화면용(상세 주소 등 없음)",
+          params,
+          querystring: RecipientDetailQuery,
+        },
         preHandler: guard({ roles: LIST_ROLES }),
       },
       async (request, reply) => {
         const actor = requireAuthUser(request);
+        const { view } = request.query;
+        if (actor.role === "GUARDIAN" && view !== undefined) {
+          throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        }
         const detail =
           actor.role === "GUARDIAN"
             ? await guardianList.get(actor, request.params.recipientId)
-            : await service.get(actor, request.params.recipientId, request.traceId);
+            : await service.get(actor, request.params.recipientId, request.traceId, view);
         reply.header("cache-control", "no-store");
         return ok(request.traceId, detail);
       },
@@ -116,8 +133,13 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
     app.patch(
       "/recipients/:recipientId",
       {
-        schema: { tags: ["recipients"], summary: "대상자 수정·상태 변경(관리자)", params, body: RecipientUpdateRequest },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        schema: {
+          tags: ["recipients"],
+          summary: "대상자 수정·상태 변경(관리자). 배정된 사회복지사는 상태·기관·주소 확인함을 뺀 항목을 고치고 응답에 상세 주소 등이 없음",
+          params,
+          body: RecipientUpdateRequest,
+        },
+        preHandler: guard({ roles: EDIT_ROLES }),
       },
       async (request, reply) => {
         const updated = await service.update(requireAuthUser(request), request.params.recipientId, request.body, request.traceId);

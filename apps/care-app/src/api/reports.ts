@@ -27,6 +27,7 @@ import {
   type ReportDetail,
   type ReportListItem,
   type ReportListQueryInput,
+  type IncidentReportSupplement,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
@@ -129,9 +130,12 @@ export async function rejectReport(http: Http, reportId: string, reason: string)
   return parse(ReportRejectionResponseSchema, await http.request<unknown>("POST", `${path(reportId)}/rejection`, { body: { reason } }));
 }
 
-/** `POST /reports/{reportId}/regeneration` (본문 없음). 보완 완료입니다. */
-export async function regenerateReport(http: Http, reportId: string): Promise<ReportRegenerationResponse> {
-  return parse(ReportRegenerationResponseSchema, await http.request<unknown>("POST", `${path(reportId)}/regeneration`, { body: {} }));
+/**
+ * `POST /reports/{reportId}/regeneration`. 보완 완료와 다시 생성입니다. 일일 리포트는 본문이 비어 있고,
+ * 반려된 사건 보고서의 보완 완료(#178)는 담당자 입력 칸을 `supplement`로 싣습니다(조치한 담당자만, 아니면 403).
+ */
+export async function regenerateReport(http: Http, reportId: string, supplement?: IncidentReportSupplement): Promise<ReportRegenerationResponse> {
+  return parse(ReportRegenerationResponseSchema, await http.request<unknown>("POST", `${path(reportId)}/regeneration`, { body: supplement ? { supplement } : {} }));
 }
 
 /** `GET /reports/{reportId}/deliveries` */

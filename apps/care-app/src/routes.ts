@@ -2,6 +2,8 @@
 export const ROUTES = {
   start: "/", // CM-001
   login: "/login", // CM-010
+  recipientRegister: "/recipient/register", // RC-001 (대상자 폰 등록, #169)
+  recipientHome: "/recipient", // RC-010 (대상자 메인. 도움 요청 버튼은 #171)
   newPassword: "/password/new", // CM-011 (화면은 #163)
   signupCareWorker: "/signup/care", // CM-020
   signupGuardian: "/signup/guardian", // CM-021
@@ -17,6 +19,9 @@ export const ROUTES = {
   visitLog: (visitLogId: string) => `/visit-logs/${visitLogId}`, // ST-050 (담당자 공통)
   pdfUpload: "/cw/pdf", // CW-030
   socialWorkerHome: "/sw", // SW-010
+  socialWorkerRecipients: "/sw/recipients", // SW-050 (대상자 관리, #485)
+  newManagedRecipient: "/sw/recipients/new", // SW-051 (새 등록)
+  editManagedRecipient: (recipientId: string) => `/sw/recipients/${recipientId}/edit`, // SW-051 (수정)
   socialWorkerReports: "/sw/reports", // SW-020
   socialWorkerReport: (reportId: string) => `/sw/reports/${reportId}`, // SW-030
   reportDeliveries: (reportId: string) => `/sw/reports/${reportId}/deliveries`, // SW-033
@@ -28,8 +33,8 @@ export const ROUTES = {
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
   report: (reportId: string, section: number) => `/reports/${reportId}?section=${section}`, // ST-060 (담당자 공통)
   guardianReport: (reportId: string, section: number) => `/gd/reports/${reportId}?section=${section}`, // GD-031
-  statistics: "/sw/statistics", // SW-040 (P1, 화면은 #190)
-  notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
+  statistics: "/sw/statistics", // SW-040 (#190)
+  notifications: "/notifications", // CM-050 (#180)
   supplements: "/supplements", // ST-070
   supplement: (reportId: string) => `/supplements/${reportId}`, // ST-071
   extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리)

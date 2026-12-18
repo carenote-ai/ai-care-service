@@ -153,16 +153,17 @@ describe("CM-001 시작과 CM-010 로그인", () => {
 
 describe("역할별 홈과 메뉴", () => {
   it.each([
-    ["TEST-S01", "홈", ["홈", "안부확인", "사건", "내 정보"]],
-    ["TEST-W01", "대시보드", ["대시보드", "보고서", "사건", "내 정보"]],
-    ["TEST-G01", "보호자 홈", ["홈", "보고서", "내 정보"]],
+    ["TEST-S01", "홈", ["홈", "안부확인", "사건", "알림3", "내 정보"]],
+    ["TEST-W01", "대시보드", ["대시보드", "보고서", "사건", "알림3", "내 정보"]],
+    ["TEST-G01", "보호자 홈", ["홈", "보고서", "알림3", "내 정보"]],
   ])("%s는 %s 홈과 자기 메뉴를 본다", async (loginId, heading, labels) => {
     renderApp("/");
     await logIn(loginId);
     expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
-    expect(tabs().getAllByRole("button").map((b) => b.textContent)).toEqual(labels);
-    // P1 화면의 메뉴는 숨김
-    expect(tabs().queryByText("알림")).toBeNull();
+    // 알림 탭에는 읽지 않은 알림 수(홈 요약)가 붙는다(#180). 요약이 오기 전에는 수 없이 보인다.
+    await waitFor(() => expect(tabs().getAllByRole("button").map((b) => b.textContent)).toEqual(labels));
+    expect(tabs().getByRole("button", { name: "알림, 읽지 않은 알림 3건" })).toBeTruthy();
+    // 통계는 PC 왼쪽 메뉴에만 있다
     expect(tabs().queryByText("통계")).toBeNull();
   });
 

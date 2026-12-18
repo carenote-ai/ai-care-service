@@ -72,3 +72,46 @@ export function resolveDeviceToken(input: ResolveTokenInput): ResolvedToken {
   }
   return { token: signDeviceToken({ deviceId: input.deviceId, tokenId: input.tokenId }, input.secret), source: "LOCAL_SIGNED" };
 }
+
+// ── 대상자 폰 토큰 (이슈 #170, 서버 `backend/api/src/recipient-devices/recipient-device-token.ts`) ──
+// 같은 JWT(HS256)이고 `typ`만 `RECIPIENT_DEVICE`입니다. 내용은 `sub`(`recipient_devices.id`)와 `jti`(`recipient_devices.token_id`)뿐이고 만료는 없습니다.
+// 서버 쪽 확인과 맞는지는 `backend/api/src/seed/simulator-compat.test.ts`가 확인합니다.
+
+export interface RecipientPhoneTokenClaims {
+  recipientDeviceId: string;
+  tokenId: string;
+}
+
+/** 로컬 전용: 서명 키로 대상자 폰 토큰을 만듭니다. */
+export function signRecipientPhoneToken(claims: RecipientPhoneTokenClaims, secret: string): string {
+  const input = `${encode(HEADER)}.${encode({ sub: claims.recipientDeviceId, jti: claims.tokenId, typ: "RECIPIENT_DEVICE" })}`;
+  return `${input}.${createHmac("sha256", secret).update(input).digest().toString("base64url")}`;
+}
+
+export interface ResolvePhoneTokenInput {
+  /** 명령 인자 `--token` */
+  tokenArgument?: string | undefined;
+  /** 환경변수 `RECIPIENT_PHONE_TOKEN` */
+  tokenEnvironment?: string | undefined;
+  secret?: string | undefined;
+  apiUrl: string;
+  recipientDeviceId: string;
+  tokenId: string;
+}
+
+/** 대상자 폰 토큰을 정합니다. 순서와 로컬 서명 조건은 `resolveDeviceToken`과 같습니다. 토큰·서명 키는 오류 문장에 넣지 않습니다. */
+export function resolveRecipientPhoneToken(input: ResolvePhoneTokenInput): ResolvedToken {
+  if (input.tokenArgument) {
+    return { token: input.tokenArgument, source: "ARGUMENT" };
+  }
+  if (input.tokenEnvironment) {
+    return { token: input.tokenEnvironment, source: "ENVIRONMENT" };
+  }
+  if (!isLoopbackUrl(input.apiUrl)) {
+    throw new TokenError("이 주소에는 토큰을 직접 만들지 않습니다. --token 또는 환경변수 RECIPIENT_PHONE_TOKEN으로 대상자 폰 토큰을 넘겨 주세요.");
+  }
+  if (!input.secret) {
+    throw new TokenError("로컬 토큰을 만들 서명 키(AUTH_JWT_SECRET)가 없습니다. infra/local/.env.example을 읽도록 두거나 --token·RECIPIENT_PHONE_TOKEN으로 토큰을 넘겨 주세요.");
+  }
+  return { token: signRecipientPhoneToken({ recipientDeviceId: input.recipientDeviceId, tokenId: input.tokenId }, input.secret), source: "LOCAL_SIGNED" };
+}

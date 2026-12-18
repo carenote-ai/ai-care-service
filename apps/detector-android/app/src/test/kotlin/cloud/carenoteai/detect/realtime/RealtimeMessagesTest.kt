@@ -1,6 +1,8 @@
 package cloud.carenoteai.detect.realtime
 
 import cloud.carenoteai.detect.api.DeviceStateApi
+import cloud.carenoteai.detect.api.PostureSummary
+import cloud.carenoteai.detect.api.PostureSummaryReport
 import cloud.carenoteai.detect.api.StateFetchResult
 import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.pose.Landmark
@@ -90,7 +92,8 @@ class WsMessagesTest {
             ServerMessage.RecheckRequest(INCIDENT_ID, REQUEST_ID),
             WsMessages.parse(msg("RECHECK_REQUEST", """{"incidentId":"$INCIDENT_ID","recheckRequestId":"$REQUEST_ID"}""")),
         )
-        assertEquals(ServerMessage.Other, WsMessages.parse(msg("STREAM_START", """{"roomName":"r","url":"u","token":"x"}""")))
+        // 영상 송출 지시(#185)는 [StreamMessagesTest]에서 봅니다.
+        assertEquals(ServerMessage.StreamStart(StreamInstruction("r", "u", "x")), WsMessages.parse(msg("STREAM_START", """{"roomName":"r","url":"u","token":"x"}""")))
         assertEquals(ServerMessage.Other, WsMessages.parse(msg("INCIDENT_MODE_START", "{}")))
         assertEquals(ServerMessage.Other, WsMessages.parse("not json"))
     }
@@ -128,6 +131,22 @@ class DeviceStateApiTest {
     @Test
     fun `경로에 토큰을 싣지 않는다`() {
         assertEquals("/api/v1/devices/$DEVICE_ID/state", DeviceStateApi.statePath(DEVICE_ID))
+    }
+
+    @Test
+    fun `자세 요약은 쿼리에 싣고 좌표는 싣지 않는다`() {
+        assertEquals("", DeviceStateApi.query(null))
+        assertEquals("?posture=LYING&seq=0", DeviceStateApi.query(PostureSummaryReport(PostureSummary.LYING, null, 0)))
+        assertEquals(
+            "?posture=SIT_OR_STAND&recheckRequestId=$REQUEST_ID&seq=3",
+            DeviceStateApi.query(PostureSummaryReport(PostureSummary.SIT_OR_STAND, REQUEST_ID, 3)),
+        )
+    }
+
+    @Test
+    fun `409 재확인 자료 거부는 Rejected이고 그 밖의 409는 실패다`() {
+        assertEquals(StateFetchResult.Rejected, DeviceStateApi.classify(409, """{"error":{"code":"RECHECK_DATA_REJECTED"}}"""))
+        assertEquals(StateFetchResult.Failed(409), DeviceStateApi.classify(409, """{"error":{"code":"OTHER"}}"""))
     }
 }
 

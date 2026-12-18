@@ -2,7 +2,7 @@ import { FcmNotificationData, type IncidentStatus } from "@ai-care/contracts";
 import { EmergencyBand, NoticeStrip } from "@ai-care/ui";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { createSeenNotifications, type SeenNotifications } from "../../push/index.js";
+import { createSeenNotifications, OPEN_EMERGENCY_WINDOW, type SeenNotifications } from "../../push/index.js";
 import type { IncidentUpdate } from "../../realtime/index.js";
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
@@ -90,7 +90,7 @@ export interface EmergencyProviderProps {
  * - 사용자 WebSocket의 `INCIDENT_UPDATED`와 앱이 켜져 있을 때 받는 푸시(FCM 형식)로 사건을 알게 됩니다.
  * - 새 사건이면 소리·진동과 함께 창을 띄우고, 사건 상세(`GET /incidents/{id}`)로 카드를 채웁니다. 상세를 못 받아도 카드는 만듭니다.
  * - 이 컴포넌트는 로그인한 화면 안에서만 그려지므로 로그아웃하면 카드·배너·연결이 함께 사라집니다.
- * - 열람(READ)·도착(DELIVERED) 보고는 하지 않습니다(#127·#131).
+ * - 도착(DELIVERED)은 네이티브 수신 서비스가 앱이 앞에 있을 때도 보고합니다(#127, `CareMessagingService`). 열람(READ)은 사건 화면이 보고합니다(`useReadReport`).
  * - 알림은 연결이 끊긴 사이에는 오지 않으므로, 연결될 때 한 번과 사용자 WebSocket이 (다시) 인증될 때마다 진행 중 사건 목록(`GET /incidents`)과
  *   카드를 맞춥니다(명세 03 F-NTF-02 7번, #240). 앱을 열 때 이미 있던 사건은 소리·창 없이 카드와 배너로, 그 뒤 처음 보는 사건은 끊긴 사이
  *   생긴 것으로 보고 소리와 함께 창으로 알립니다.
@@ -355,6 +355,16 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
       if (generation.current === mine) generation.current += 1;
     };
   }, [enabled, realtime, push, onIncidentUpdated, onPush, resync]);
+
+  // 묶음 알림("긴급 사건 n건", #181)을 눌러 들어오면 홈으로 이동하며 창을 열라는 표시가 옵니다. 이동마다 한 번만 열고, 사건이 아직 없으면
+  // 열린 채로 기다리다 카드가 생기면 보입니다.
+  const openedBy = useRef<string | null>(null);
+  useEffect(() => {
+    if (!enabled || openedBy.current === location.key) return;
+    if ((location.state as Record<string, unknown> | null)?.[OPEN_EMERGENCY_WINDOW] !== true) return;
+    openedBy.current = location.key;
+    dispatch({ type: "reopen" });
+  }, [enabled, location.key, location.state]);
 
   const incidentPath = useCallback((id: string) => (isGuardian ? ROUTES.guardianIncident(id) : ROUTES.incident(id)), [isGuardian]);
 

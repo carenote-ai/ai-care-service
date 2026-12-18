@@ -8,6 +8,8 @@ const MIN = 60;
 export const INCIDENT_SCENARIOS = {
   /** 진행 중: 조치 버튼 3개, 남은 시간 막대, 보호자 미확인 */
   active: { type: "FALL", dueInSec: 54, guardian: { isAlertEnabled: true } },
+  /** 누움 확인 형태(F-INC-08): 남은 시간 막대 없이 "거실에서 12분째 누워 계십니다", 버튼 3개 */
+  lyingCheck: { type: "LYING_LONG", camera: "거실", lyingMinutes: 12, score: null, dueInSec: 54, guardian: { isAlertEnabled: true } },
   /** 2차로 넘어감, 보호자가 확인함(확인 시각은 이 파일을 불러온 때) */
   second: { type: "FALL", status: "NOTIFYING_2ND", dueInSec: 40, guardian: { isAlertEnabled: true, readAt: new Date().toISOString() } },
   /** 카메라가 여러 대: 지금 좌표가 잡히는 카메라를 표시 */

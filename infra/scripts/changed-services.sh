@@ -12,8 +12,10 @@ while IFS= read -r f; do
       hit+="fe api worker dlq-handler ml " ;;
     apps/care-app/*|apps/admin-web/*|apps/nginx/*|apps/Dockerfile|packages/ui/*)
       hit+="fe " ;;
-    packages/shared/*|config/*)
+    packages/shared/*)
       hit+="api worker dlq-handler " ;;
+    config/*)
+      hit+="api worker dlq-handler ml " ;;
     backend/api/*) hit+="api " ;;
     backend/worker/*) hit+="worker " ;;
     backend/dlq-handler/*) hit+="dlq-handler " ;;

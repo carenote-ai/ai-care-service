@@ -5,11 +5,13 @@ import type pg from "pg";
 import { OFFLINE_TIMINGS } from "./config.js";
 import { EXPECTED_P0_PATHS } from "./expected-paths.js";
 import { checkPaths } from "./swagger.js";
+import { compareChainTraces, type ChainTrace } from "./shadow-compare.js";
 import { formatTimeline, type IncidentEventRow, type IncidentSnapshot } from "./timeline.js";
+import { messagesWithTraceInFile } from "./trace-logs.js";
 
 // 각본별 통합 시험 (이슈 #110 할 일 1). 각본은 시뮬레이터 명령(`@ai-care/device-simulator`)을 그대로 돌리고,
 // 결과는 시험 DB를 읽어 판정합니다. 기능 코드는 부르지 않습니다(이 시험은 기능을 새로 만들지 않음).
-// 활동 요약 각본(#117)은 `SCENARIOS`에 한 항목을 더하면 같은 틀(준비, 실행, 실패 출력)을 씁니다.
+// 활동 요약 각본(#117)은 `activity.ts`에 있고, `main.ts`가 이 목록 뒤에 붙여 같은 틀(준비, 실행, 실패 출력)로 돌립니다.
 
 export interface ScenarioContext {
   db: pg.Pool;
@@ -89,7 +91,7 @@ export async function waitFor<T>(read: () => Promise<T>, isDone: (value: T) => b
   return value;
 }
 
-async function dbNow(db: pg.Pool): Promise<Date> {
+export async function dbNow(db: pg.Pool): Promise<Date> {
   const result = await db.query<{ now: Date }>("SELECT now() AS now");
   return result.rows[0]!.now;
 }
@@ -146,15 +148,16 @@ async function emergencyCallOf(db: pg.Pool, incidentId: string): Promise<{ trigg
   return result.rows[0] ?? null;
 }
 
-function mark(isOk: boolean, text: string): string {
+export function mark(isOk: boolean, text: string): string {
   return `${isOk ? "✅" : "❌"} ${text}`;
 }
 
 /** 낙상 각본 하나를 돌리고, 사건이 원하는 상태가 될 때까지 기다립니다. 시뮬레이터는 사건이 끝나면 스스로 멈춥니다. */
-async function runFall(ctx: ScenarioContext, scenario: "lying" | "recover", target: string, timeoutSec: number) {
+async function runFall(ctx: ScenarioContext, scenario: "lying" | "recover", target: string, timeoutSec: number, onDetected?: (incident: IncidentSnapshot) => Promise<void>) {
   const since = await dbNow(ctx.db);
   const simulator = runSimulator(ctx, scenario, ["fall", "--scenario", scenario, "--max-seconds", String(timeoutSec)]);
   const first = await waitFor(() => incidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i !== null, 20);
+  if (first && onDetected) await onDetected(first);
   const incident = first ? await waitFor(() => incidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i?.status === target, timeoutSec) : null;
   return { incident, simulator };
 }
@@ -162,6 +165,12 @@ async function runFall(ctx: ScenarioContext, scenario: "lying" | "recover", targ
 async function noIncident(simulator: Promise<number>): Promise<ScenarioResult> {
   const code = await simulator;
   return { isPassed: false, checks: [mark(false, `사건이 생기지 않았습니다(시뮬레이터 종료 코드 ${code}). 시뮬레이터 로그를 보세요`)] };
+}
+
+/** 사건의 추적 ID(`incidents.trace_id`). 사건을 만든 감지 이벤트 요청의 `traceId`입니다. */
+async function traceIdOf(db: pg.Pool, incidentId: string): Promise<string | null> {
+  const { rows } = await db.query<{ trace_id: string }>("SELECT trace_id FROM incidents WHERE id = $1", [incidentId]);
+  return rows[0]?.trace_id ?? null;
 }
 
 /** 낙상 무응답 → 1차 → 2차 → 재확인(위험 지속) → 119(모의). 완료 조건 1·3 */
@@ -178,8 +187,13 @@ const lyingScenario: Scenario = {
     const call = await waitFor(() => emergencyCallOf(ctx.db, incident.id), (c) => c !== null, 15);
     const kinds = (await incidentEvents(ctx.db, incident.id)).map((e) => e.kind);
     await run.simulator;
+    // 같은 사건의 추적 ID가 api 로그(감지 이벤트 요청)와 worker 로그(큐 메시지 처리)에 같은 값으로 남는지(F-OPS-03, #168 완료 조건 2)
+    const traceId = await traceIdOf(ctx.db, incident.id);
+    const apiTrace = traceId ? await messagesWithTraceInFile(join(ctx.logDir, "api.log"), traceId) : [];
+    const workerTrace = traceId ? await messagesWithTraceInFile(join(ctx.logDir, "worker.log"), traceId) : [];
     const checks = [
       mark(incident.status === "ESCALATED_119", `사건 상태 ESCALATED_119 (지금 ${incident.status})`),
+      mark(apiTrace.length > 0 && workerTrace.length > 0, `사건 추적 ID가 api·worker 로그에 같은 값으로 남음 (api ${apiTrace.length}줄, worker ${workerTrace.length}줄)`),
       mark(kinds.includes("RECHECK"), "재확인을 거침(사건 이력 RECHECK)"),
       mark(kinds.includes("ESCALATED_119"), "사건 이력에 ESCALATED_119"),
       mark(call?.trigger === "NO_RESPONSE", `119(모의) 접수 행, 이유 NO_RESPONSE (지금 ${call?.trigger ?? "없음"}, 결과 ${call?.result ?? "-"})`),
@@ -251,10 +265,103 @@ const offlineScenario: Scenario = {
   },
 };
 
-/** 묶음 1·2의 `P0` API가 Swagger에 모두 있는지. 완료 조건 5 */
+/** 이 시각 뒤에 이 대상자에게 생긴 도움 요청 사건 하나와 그 119(모의) 접수 행 */
+async function helpIncidentSince(db: pg.Pool, recipientId: string, since: Date) {
+  const result = await db.query<{ id: string; status: string; close_method: string | null; is_test: boolean; trigger: string | null; accepted_at: Date | null }>(
+    `SELECT i.id, i.status, i.close_method, i.is_test, c.trigger, c.accepted_at
+       FROM incidents i LEFT JOIN emergency_calls c ON c.incident_id = i.id
+      WHERE i.recipient_id = $1 AND i.type = 'HELP_REQUEST' AND i.created_at >= $2 ORDER BY i.created_at LIMIT 1`,
+    [recipientId, since],
+  );
+  return result.rows[0] ?? null;
+}
+
+/** 도움 요청(대상자 폰 토큰, `POST /help-requests`) 뒤 5초 안에 취소 → 119 없이 DISMISSED·SELF_CONFIRM. #170 완료 조건 2 */
+const helpCancelScenario: Scenario = {
+  name: "help-cancel",
+  title: "도움 요청 → 5초 안에 취소 → 119 없이 오탐(본인 확인)",
+  async run(ctx) {
+    const since = await dbNow(ctx.db);
+    const code = await runSimulator(ctx, "help-cancel", ["help-request", "--scenario", "cancel"]);
+    const incident = await waitFor(() => helpIncidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i?.status === "DISMISSED", 10);
+    // 취소 유예(5초)가 다 지난 뒤에도 119가 나가지 않는지 봅니다.
+    await sleep(8_000);
+    const after = incident ? await helpIncidentSince(ctx.db, ctx.seed.recipientId, since) : null;
+    const checks = [
+      mark(code === 0, `시뮬레이터가 대상자 폰 토큰으로 요청·취소함 (종료 코드 ${code})`),
+      mark(after?.status === "DISMISSED" && after.close_method === "SELF_CONFIRM", `사건 DISMISSED·SELF_CONFIRM (지금 ${after?.status ?? "없음"}·${after?.close_method ?? "-"})`),
+      mark(after !== null && after.trigger === null, `119(모의) 접수 행 없음 (지금 ${after?.trigger ?? "없음"})`),
+    ];
+    return { isPassed: checks.every((c) => c.startsWith("✅")), checks, incidentId: after?.id ?? null };
+  },
+};
+
+/** 도움 요청 뒤 취소하지 않음 → 5초 뒤 서버가 119(모의)로, 사유 HELP_REQUEST. #170 완료 조건 1 */
+const helpCallScenario: Scenario = {
+  name: "help-call",
+  title: "도움 요청 → 5초 뒤 119(모의), 사유 HELP_REQUEST",
+  async run(ctx) {
+    const since = await dbNow(ctx.db);
+    const code = await runSimulator(ctx, "help-call", ["help-request", "--scenario", "call"]);
+    const incident = await waitFor(() => helpIncidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i?.accepted_at !== null && i?.accepted_at !== undefined, 30);
+    const checks = [
+      mark(code === 0, `시뮬레이터가 대상자 폰 토큰으로 요청하고 접수 결과를 봄 (종료 코드 ${code})`),
+      mark(incident?.status === "ESCALATED_119", `사건 ESCALATED_119 (지금 ${incident?.status ?? "없음"})`),
+      mark(incident?.trigger === "HELP_REQUEST", `119(모의) 접수 행, 사유 HELP_REQUEST (지금 ${incident?.trigger ?? "없음"})`),
+      mark(incident?.accepted_at !== null && incident?.accepted_at !== undefined, "119(모의) 접수 완료(accepted_at)"),
+    ];
+    return { isPassed: checks.every((c) => c.startsWith("✅")), checks, incidentId: incident?.id ?? null };
+  },
+};
+
+async function chainTraceOf(ctx: ScenarioContext, incident: IncidentSnapshot): Promise<ChainTrace> {
+  const start = incident.detectedAt.getTime();
+  const events = (await incidentEvents(ctx.db, incident.id)).map((e) => ({ kind: e.kind, offsetMs: e.occurredAt.getTime() - start }));
+  const notices = await ctx.db.query<{ type: string; user_id: string | null; created_at: Date }>(
+    "SELECT type, user_id, created_at FROM notifications WHERE incident_id = $1 ORDER BY created_at, id",
+    [incident.id],
+  );
+  return { events, notices: notices.rows.map((n) => ({ type: n.type, userId: n.user_id, offsetMs: n.created_at.getTime() - start })) };
+}
+
+/** 섀도 판정 행이 있는 사건과 없는 사건의 1차 알림 시각과 체인 진행이 같다. #203 완료 조건 5 */
+const shadowScenario: Scenario = {
+  name: "shadow",
+  title: "섀도 판정 행이 있어도 1차 알림 시각·체인 진행이 같음",
+  async run(ctx) {
+    const without = await runFall(ctx, "lying", "ESCALATED_119", 90);
+    if (!without.incident) {
+      return noIncident(without.simulator);
+    }
+    await without.simulator;
+    // 사건이 생기자마자 판정 행을 넣습니다. 판정 Job이 체인보다 먼저 쓴 경우를 흉내 냅니다.
+    const insertRow = async (incident: IncidentSnapshot) => {
+      await ctx.db.query(
+        "INSERT INTO shadow_predictions (incident_id, model_name, model_version, fall_prob, predicted_fall, predicted_at) VALUES ($1, 'chain-it', 'test', 0.91, true, now())",
+        [incident.id],
+      );
+    };
+    const withRow = await runFall(ctx, "lying", "ESCALATED_119", 90, insertRow);
+    if (!withRow.incident) {
+      return noIncident(withRow.simulator);
+    }
+    await withRow.simulator;
+    const rows = await ctx.db.query<{ n: string }>("SELECT count(*) AS n FROM shadow_predictions WHERE incident_id = $1", [withRow.incident.id]);
+    const problems = compareChainTraces(await chainTraceOf(ctx, without.incident), await chainTraceOf(ctx, withRow.incident));
+    const checks = [
+      mark(withRow.incident.id !== without.incident.id, "판정 행 있는 사건과 없는 사건이 서로 다른 사건"),
+      mark(rows.rows[0]?.n === "1", `판정 행 있는 사건의 shadow_predictions ${rows.rows[0]?.n ?? 0}건`),
+      mark(withRow.incident.status === "ESCALATED_119", `판정 행 있는 사건도 ESCALATED_119까지 감 (지금 ${withRow.incident.status})`),
+      ...(problems.length === 0 ? [mark(true, "사건 이력 순서와 알림 건수가 같고, 감지 시각에서 잰 시각 차이가 허용 오차 안")] : problems.map((p) => mark(false, p))),
+    ];
+    return { isPassed: checks.every((c) => c.startsWith("✅")), checks, incidentId: withRow.incident.id };
+  },
+};
+
+/** 묶음 1~3의 `P0` API가 Swagger에 모두 있는지. #110 완료 조건 5, #117 완료 조건 3 */
 const docsScenario: Scenario = {
   name: "docs",
-  title: "묶음 1·2 P0 API가 Swagger(/api/docs)에 보임",
+  title: "묶음 1~3 P0 API가 Swagger(/api/docs)에 보임",
   async run(ctx) {
     const response = await fetch(`${ctx.apiUrl}/api/docs/json`);
     if (!response.ok) {
@@ -274,6 +381,7 @@ const docsScenario: Scenario = {
 
 /**
  * 도는 순서가 중요합니다. 끊김 알림은 진행 중인 체인 사건(회복 확인 대기 포함)이 있는 대상자에게는 미뤄지고(#129),
- * 새 낙상은 진행 중인 사건(1·2차 알림 중)에 병합되므로, 끊김 → 무응답(119로 끝남) → 회복(대기로 남음) 순서로 돕니다.
+ * 새 낙상은 진행 중인 사건(1·2차 알림 중)에 병합되므로, 끊김 → 무응답(119로 끝남) → 섀도(무응답 두 번, 119로 끝남) → 회복(대기로 남음) 순서로 돕니다.
+ * 도움 요청은 진행 중인 사건(`ESCALATED_119` 포함)이 있으면 그 사건에 합쳐지므로(#170) 끊김 뒤, 낙상 각본 앞에 둡니다(취소 → 119).
  */
-export const SCENARIOS: readonly Scenario[] = [docsScenario, offlineScenario, lyingScenario, recoverScenario];
+export const SCENARIOS: readonly Scenario[] = [docsScenario, offlineScenario, helpCancelScenario, helpCallScenario, lyingScenario, shadowScenario, recoverScenario];

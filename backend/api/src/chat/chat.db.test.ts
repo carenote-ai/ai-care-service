@@ -337,6 +337,29 @@ describe.skipIf(!TEST_DB_URL)("보고서 질문 응답 API (#167)", () => {
     await app.close();
   });
 
+  it("질문에 한 번 답하면 /metrics에 응답 시간과 답 종류별 건수가 보이고 질문 원문은 없다 (#168)", async () => {
+    const { staff, mine } = await scenario();
+    const app = await appWith();
+    const metricValue = (text: string, line: string) => Number(text.split("\n").find((l) => l.startsWith(`${line} `))?.slice(line.length + 1) ?? 0);
+    const before = (await app.inject("/metrics")).body;
+    const question = `${SUBJECT_NAME} 어르신 점심은 드셨나요?`;
+    const res = await ask(app, staff, "CARE_WORKER", { question, recipientId: mine });
+    expect(res.json().data.answerType).toBe("ANSWERED");
+    const metrics = await app.inject("/metrics");
+    expect(metrics.statusCode).toBe(200);
+    expect(metrics.headers["content-type"]).toContain("text/plain");
+    const after = metrics.body;
+    expect(metricValue(after, 'chat_answers_total{answer_type="ANSWERED"}') - metricValue(before, 'chat_answers_total{answer_type="ANSWERED"}')).toBe(1);
+    expect(metricValue(after, 'chat_answer_duration_seconds_count{answer_type="ANSWERED"}') - metricValue(before, 'chat_answer_duration_seconds_count{answer_type="ANSWERED"}')).toBe(1);
+    expect(after).toContain("# TYPE chat_answer_sources histogram");
+    expect(after).toContain("# TYPE chat_removed_sentences_total counter");
+    expect(after).toContain("# TYPE chat_guardrail_blocked_total counter");
+    for (const value of [question, SUBJECT_NAME, "점심"]) {
+      expect(after.includes(value), `지표에 "${value}"`).toBe(false);
+    }
+    await app.close();
+  });
+
   it("LLM을 끄거나 제한시간을 넘기면 \"지금 답할 수 없습니다\" 한 줄과 출처 목록만 준다", async () => {
     const { staff } = await scenario();
     const off = await appWith({ llm: null });

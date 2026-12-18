@@ -1,0 +1,35 @@
+{
+  "$id": "ai-care/contracts/report-regeneration-request.schema.json",
+  "title": "report-regeneration-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "supplement": {
+      "type": "object",
+      "properties": {
+        "cause": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "hospital": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "guardianContactResult": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "plan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

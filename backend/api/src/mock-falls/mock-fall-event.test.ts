@@ -33,6 +33,15 @@ describe("모의 낙상 이벤트 (#415)", () => {
     expect(classifyLateness(event.sentAt, event.payload.confirmedAt, config.alert.stale_message_min).kind).toBe("ON_TIME");
   });
 
+  it("클립은 형식 버전 2(관절 `[x, y, z, 신뢰도]`)이고 15fps라 섀도 판정이 건너뛰지 않는다(#922)", () => {
+    const { clip } = buildMockFallEvent({ now }).payload;
+    expect(clip.schemaVersion).toBe(2);
+    expect(clip.fps).toBe(15);
+    expect(clip.frames).toHaveLength(150);
+    expect(clip.frames.every((frame) => Number.isInteger(frame.t) && frame.lm.length === 33 && frame.lm.every((joint) => joint.length === 4))).toBe(true);
+    expect(clip.frames.some((frame) => frame.lm.some((joint) => joint[2]! < 0))).toBe(true);
+  });
+
   it("이벤트 ID는 부를 때마다 새로 만든다", () => {
     expect(buildMockFallEvent({ now }).eventId).not.toBe(buildMockFallEvent({ now }).eventId);
   });

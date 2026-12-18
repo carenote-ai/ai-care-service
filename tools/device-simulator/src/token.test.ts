@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { SIMULATOR_DEVICE_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
-import { isLoopbackUrl, resolveDeviceToken, signDeviceToken, TokenError } from "./token.js";
+import { SIMULATOR_DEVICE_ID, SIMULATOR_PHONE_ID, SIMULATOR_PHONE_TOKEN_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
+import { isLoopbackUrl, resolveDeviceToken, resolveRecipientPhoneToken, signDeviceToken, signRecipientPhoneToken, TokenError } from "./token.js";
 
 const SECRET = "test-secret-not-a-real-key";
 const base = { deviceId: SIMULATOR_DEVICE_ID, tokenId: SIMULATOR_TOKEN_ID, apiUrl: "http://localhost:3000" };
@@ -68,5 +68,29 @@ describe("기기 토큰 정하기", () => {
     }
     expect(message).not.toBe("");
     expect(message).not.toContain(SECRET);
+  });
+});
+
+describe("대상자 폰 토큰 (#170)", () => {
+  const phone = { recipientDeviceId: SIMULATOR_PHONE_ID, tokenId: SIMULATOR_PHONE_TOKEN_ID, apiUrl: "http://localhost:3000" };
+
+  it("서버의 대상자 폰 토큰 형식(sub·jti·typ=RECIPIENT_DEVICE, 만료 없음)으로 서명한다", () => {
+    const token = signRecipientPhoneToken({ recipientDeviceId: SIMULATOR_PHONE_ID, tokenId: SIMULATOR_PHONE_TOKEN_ID }, SECRET);
+    const [header, payload] = token.split(".") as [string, string, string];
+    expect(decode(header)).toEqual({ alg: "HS256", typ: "JWT" });
+    expect(decode(payload)).toEqual({ sub: SIMULATOR_PHONE_ID, jti: SIMULATOR_PHONE_TOKEN_ID, typ: "RECIPIENT_DEVICE" });
+  });
+
+  it("인자 → 환경변수 → 로컬 서명 순서이고, 로컬이 아닌 주소에는 서명하지 않으며 오류에 토큰을 넣지 않는다", () => {
+    expect(resolveRecipientPhoneToken({ ...phone, tokenArgument: "a", tokenEnvironment: "b", secret: SECRET }).source).toBe("ARGUMENT");
+    expect(resolveRecipientPhoneToken({ ...phone, tokenEnvironment: "b", secret: SECRET }).source).toBe("ENVIRONMENT");
+    expect(resolveRecipientPhoneToken({ ...phone, secret: SECRET }).source).toBe("LOCAL_SIGNED");
+    expect(() => resolveRecipientPhoneToken({ ...phone, apiUrl: "https://api.example.com", secret: SECRET })).toThrow(TokenError);
+    expect(() => resolveRecipientPhoneToken({ ...phone })).toThrow(/AUTH_JWT_SECRET/);
+    try {
+      resolveRecipientPhoneToken({ ...phone, apiUrl: "https://api.example.com", secret: SECRET });
+    } catch (error) {
+      expect(String(error)).not.toContain(SECRET);
+    }
   });
 });

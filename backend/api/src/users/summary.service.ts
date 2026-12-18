@@ -25,7 +25,7 @@ export async function getHomeSummary(db: DbExecutor, actor: SummaryActor): Promi
     isCareWorker ? repo.countSupplementRequests(db, userId) : 0,
     isCareWorker ? repo.countPendingExtractions(db, userId) : 0,
     isSocialWorker ? repo.countPendingReports(db, userId) : 0,
-    repo.countUnreadNotifications(db, userId),
+    repo.countUnreadNotifications(db, { userId, role }),
     isUserAlertReachable(db, userId),
   ]);
   return { activeIncidents, supplementRequests, pendingExtractions, pendingReports, unreadNotifications, isPushReachable };

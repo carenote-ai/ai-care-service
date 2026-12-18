@@ -175,6 +175,14 @@
         "string",
         "null"
       ]
+    },
+    "falseAutoCallCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "isFalseAutoCallWarning": {
+      "type": "boolean"
     }
   },
   "required": [
@@ -202,7 +210,9 @@
     "addressDetail",
     "emergencyContacts",
     "livingNotes",
-    "healthNotes"
+    "healthNotes",
+    "falseAutoCallCount",
+    "isFalseAutoCallWarning"
   ],
   "additionalProperties": {}
 }

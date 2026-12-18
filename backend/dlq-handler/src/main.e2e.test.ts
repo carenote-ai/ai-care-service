@@ -5,7 +5,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { idempotencyKey } from "@ai-care/contracts";
-import { createLogger, loadConfig } from "@ai-care/shared";
+import { createLogger, findForbiddenLogContent, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { escalationTimerKey } from "@ai-care/shared/escalation";
 import { createEnvelope, startOutboxRuntime, type OutboxRuntime } from "@ai-care/shared/queue";
@@ -193,6 +193,24 @@ describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", { timeout:
       expectGracefulExit(await running.stop());
       handler = undefined;
     }
+  });
+
+  it("/metrics가 필수 지표를 Prometheus 형식으로 내고, 출력 로그에 금지 항목이 없다 (#168)", async () => {
+    const dbPassword = "pw-must-not-log-dlq-7f3";
+    handler = await startHandler({ ...baseEnv(), DB_URL: `postgres://nobody:${dbPassword}@127.0.0.1:9/none` });
+    const running = handler;
+    expect(await waitFor(async () => ((await healthStatus(running.port)) === 200 ? 200 : undefined), "/health 200", running)).toBe(200);
+    const res = await fetch(`http://127.0.0.1:${running.port}/metrics`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/plain; version=0.0.4; charset=utf-8");
+    const text = await res.text();
+    for (const name of ["ws_active_connections", "http_requests_total", "http_request_duration_seconds", "report_jobs_pending"]) {
+      expect(text).toMatch(new RegExp(`^# TYPE ${name} `, "m"));
+    }
+    expect(text).toMatch(/^http_requests_total\{method="GET",route="\/health",status_code="200"\} \d+$/m);
+    expectGracefulExit(await running.stop());
+    handler = undefined;
+    expect(findForbiddenLogContent(running.output.join(""), [dbPassword])).toEqual([]);
   });
 
   describe.skipIf(!TEST_DB_URL)("아웃박스 재발송(임시 DB)", () => {

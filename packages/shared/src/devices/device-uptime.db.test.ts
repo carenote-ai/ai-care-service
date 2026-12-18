@@ -81,9 +81,27 @@ describe.skipIf(!TEST_DB_URL)("카메라별 가동률과 감지 가능 시간 (#
     const id = await camera("주방");
     await env.db.insert(deviceHeartbeats).values(Array.from({ length: 600 }, (_, minute) => beat(id, at(minute))));
     // 600분 이후 480분 동안 서버가 꺼져 있었다
-    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(600), to: at(1080) }] });
+    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(599, 30), to: at(1080, 30) }] });
     expect(stats.excludedMinutes).toBe(480);
     expect(stats.uptimeRatio).toBeCloseTo(600 / (TOTAL - 480));
+  });
+
+  it("마지막 신호가 분 경계에 있어도 그 분은 빼지 않고, 다시 켠 뒤 첫 신호의 분도 빼지 않는다", async () => {
+    const id = await camera("복도");
+    await env.db.insert(deviceHeartbeats).values(Array.from({ length: 601 }, (_, minute) => beat(id, at(minute))));
+    // 마지막 신호 600:00(정각), 다시 켠 뒤 첫 신호 1080:00. 601~1079분 479분만 꺼져 있었다
+    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(600), to: at(1080) }] });
+    expect(stats.excludedMinutes).toBe(479);
+    expect(stats.heartbeatMinutes).toBe(601);
+  });
+
+  it("마지막 신호가 분 중간(분+30초)이면 그 분은 살아 있던 분이라 빼지 않는다", async () => {
+    const id = await camera("현관");
+    await env.db.insert(deviceHeartbeats).values(Array.from({ length: 601 }, (_, minute) => beat(id, at(minute, 30))));
+    // 마지막 신호 600:30, 다시 켠 뒤 첫 신호 1080:30. 601~1079분 479분만 꺼져 있었다
+    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(600, 30), to: at(1080, 30) }] });
+    expect(stats.excludedMinutes).toBe(479);
+    expect(stats.heartbeatMinutes).toBe(601);
   });
 
   it("서버가 꺼져 있던 시간 안에 온 heartbeat는 세지 않고, 하루 밖의 구간은 무시한다", async () => {
@@ -93,7 +111,7 @@ describe.skipIf(!TEST_DB_URL)("카메라별 가동률과 감지 가능 시간 (#
       deviceId: id,
       dayStart: DAY_START,
       excludedRanges: [
-        { from: at(0), to: at(5) },
+        { from: at(-1, 30), to: at(5, 30) },
         { from: at(-100), to: at(-50) },
       ],
     });
@@ -103,7 +121,7 @@ describe.skipIf(!TEST_DB_URL)("카메라별 가동률과 감지 가능 시간 (#
 
   it("하루가 모두 서버가 꺼져 있던 시간이면 비율이 없다(null)", async () => {
     const id = await camera("서재");
-    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(0), to: at(TOTAL) }] });
+    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(-1, 30), to: at(TOTAL, 30) }] });
     expect(stats.uptimeRatio).toBeNull();
     expect(stats.detectableRatio).toBeNull();
   });

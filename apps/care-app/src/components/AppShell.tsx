@@ -1,6 +1,8 @@
 import { AppFrame, TabBar, type TabItem } from "@ai-care/ui";
 import type { ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useUnreadNotificationCount } from "../features/notifications/queries.js";
+import { useIsWide } from "../features/reports/useIsWide.js";
 import { menuFor } from "../session/menu.js";
 import { useSession } from "../session/SessionProvider.js";
 
@@ -19,8 +21,16 @@ export function AppShell({ title, onBack, banner, wide = false, children }: AppS
   const { me } = useSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const entries = me ? menuFor(me.role) : [];
-  const items: TabItem<string>[] = entries.map((e) => ({ key: e.path, label: e.label, icon: e.icon }));
+  const isWideScreen = useIsWide();
+  const entries = me ? menuFor(me.role, { wide: isWideScreen }) : [];
+  // 알림 탭의 읽지 않은 수(홈 요약의 `unreadNotifications`). 알림 메뉴가 없는 화면(돌봄 대상자 등)은 부르지 않습니다.
+  const unread = useUnreadNotificationCount(entries.some((e) => e.screenId === "CM-050"));
+  const items: TabItem<string>[] = entries.map((e) => ({
+    key: e.path,
+    label: e.label,
+    icon: e.icon,
+    ...(e.screenId === "CM-050" && unread > 0 ? { badge: { count: unread, label: `읽지 않은 알림 ${unread}건` } } : {}),
+  }));
   // 가장 긴 경로가 맞는 항목을 고른 탭으로 봅니다(`/cw/visit-logs/new`는 `/cw/visit-logs`).
   const current =
     entries

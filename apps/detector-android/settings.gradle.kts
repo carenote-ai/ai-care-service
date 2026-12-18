@@ -12,6 +12,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // LiveKit(#185)이 쓰는 audioswitch만 JitPack에 있습니다. 다른 의존성이 JitPack에서 오지 않게 이 그룹 하나로 막습니다.
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroup("com.github.davidliu") }
+        }
     }
 }
 

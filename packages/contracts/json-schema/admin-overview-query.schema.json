@@ -1,0 +1,22 @@
+{
+  "$id": "ai-care/contracts/admin-overview-query.schema.json",
+  "title": "admin-overview-query",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "includeTest": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "true",
+            "false"
+          ]
+        }
+      ]
+    }
+  }
+}

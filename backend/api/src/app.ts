@@ -2,7 +2,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import fastifySwagger from "@fastify/swagger";
 import fastifySwaggerUi from "@fastify/swagger-ui";
 import { jsonSchemaTransform } from "fastify-type-provider-zod";
-import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
+import { appErrorOf, collectServiceMetricsFromDb, metricsRegistry, ok, PROMETHEUS_CONTENT_TYPE, registerCommon, wsActiveConnections, type Logger } from "@ai-care/shared";
+import type { DbExecutor } from "@ai-care/shared/queue";
 import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
 import { authRoutes, type AuthDeps } from "./auth/index.js";
 import { actionRoutes, type ActionRoutesDeps } from "./incidents/actions.routes.js";
@@ -21,11 +22,15 @@ import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
 import { trustPrivateProxies } from "./trust-proxy.js";
 import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
+import { adminOverviewRoutes, type AdminOverviewRoutesDeps } from "./admin-overview/overview.routes.js";
 import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
 import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
 import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
+import { statisticsRoutes, type StatisticsRoutesDeps } from "./statistics/statistics.routes.js";
 import { deviceManagementRoutes, type DeviceManagementRoutesDeps } from "./devices/device-management.routes.js";
+import { recipientDevicesRoutes } from "./recipient-devices/index.js";
+import type { RecipientDevicesDeps } from "./recipient-devices/recipient-devices.service.js";
 import type { RealtimeGateway } from "./realtime/gateway.js";
 import { realtimeRoutes } from "./realtime/routes.js";
 import { liveKitWebhookRoutes, liveRoutes, type LiveRoutesDeps } from "./live/live.routes.js";
@@ -76,10 +81,15 @@ export interface BuildAppOptions {
   visitLogs?: VisitLogRoutesDeps;
   /** 관리자 모의 낙상(#415). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 스위치가 꺼져 있어도 경로는 열고 403으로 답합니다. */
   mockFalls?: MockFallRoutesDeps;
+  statistics?: StatisticsRoutesDeps;
   /** 기기 등록 코드(QR)·기기 목록·위치 라벨 수정·토큰 폐기(#94). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   deviceManagement?: DeviceManagementRoutesDeps;
+  /** 대상자 폰 등록 코드(QR)·등록·현황·연결 끊기(#169). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
+  recipientDevices?: RecipientDevicesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 관리자 개요 `GET /admin/overview`(#191). 없으면 그 경로를 등록하지 않습니다. */
+  adminOverview?: AdminOverviewRoutesDeps;
   /** 서버 없이 본 기록 올리기 `POST /offline-view-logs`(#123). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   offlineViewLogs?: OfflineViewLogRoutesDeps;
   /** 앱 버전 확인(#123). 없으면 `X-App-Version`을 검사하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 접두사는 `API_PREFIX`로 채웁니다. */
@@ -90,6 +100,8 @@ export interface BuildAppOptions {
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps; allowedOrigins?: readonly string[] };
   /** 실시간 열람 토큰·연장과 LiveKit webhook(#182). 없으면 그 경로를 등록하지 않습니다. */
   live?: LiveRoutesDeps;
+  /** `/metrics`를 읽을 때 체인·알림·조치·119 지표를 다시 셀 DB(F-OPS-02, #168). 없으면 그 지표는 비어 있습니다(DB 없이 도는 시험). */
+  serviceMetricsDb?: Pick<DbExecutor, "execute">;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -119,6 +131,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.get("/health", { schema: { tags: ["ops"], summary: "살아 있음 확인 (의존성 확인 없음)" } }, async (request) =>
     ok(request.traceId, { status: "ok" }),
   );
+
+  // 지표(F-OPS-02, #168). 상태 확인 경로처럼 접두사가 없고, 응답은 Prometheus 텍스트 형식이라 공통 봉투를 쓰지 않습니다.
+  // 라벨에는 경로 틀·코드·개수만 있고 개인정보·ID가 없습니다. 밖에서 막을지(인그레스)는 인프라·보안이 정합니다.
+  if (realtime) {
+    metricsRegistry.setCollector("ws", () => wsActiveConnections.set(undefined, realtime.gateway.stats().connections));
+  }
+  if (options.serviceMetricsDb) {
+    const db = options.serviceMetricsDb;
+    metricsRegistry.setCollector("db", () => collectServiceMetricsFromDb(db));
+  }
+  app.get("/metrics", { schema: { tags: ["ops"], summary: "Prometheus 형식 지표" } }, async (_request, reply) => {
+    const body = await metricsRegistry.render();
+    return reply.type(PROMETHEUS_CONTENT_TYPE).send(body);
+  });
 
   app.get("/ready", { schema: { tags: ["ops"], summary: "준비됨 확인 (DB 연결)" } }, async (request) => {
     try {
@@ -197,8 +223,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (options.mockFalls) {
         await v1.register(mockFallRoutes(options.mockFalls));
       }
+      if (options.statistics) {
+        await v1.register(statisticsRoutes(options.statistics));
+      }
       if (options.deviceManagement) {
         await v1.register(deviceManagementRoutes(options.deviceManagement));
+      }
+      if (options.recipientDevices) {
+        await v1.register(recipientDevicesRoutes(options.recipientDevices));
+      }
+      if (options.adminOverview) {
+        await v1.register(adminOverviewRoutes(options.adminOverview));
       }
       if (options.settings) {
         await v1.register(settingsRoutes(options.settings));

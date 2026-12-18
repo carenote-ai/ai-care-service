@@ -12,7 +12,7 @@ import { AuditActorType, DlqResult, NotificationEventSource, OutboxQueue } from 
 
 /**
  * 알림 1건 (수신자 1명 기준). 행을 지우지 않습니다.
- * `recipient_device_id`의 외래 키는 `recipient_devices`를 만드는 #169가 넣습니다.
+ * `recipient_device_id`의 외래 키는 마이그레이션 `202612171810_recipient_devices`가 넣습니다(#169).
  */
 export const notifications = pgTable(
   "notifications",
@@ -111,4 +111,15 @@ export const jobRuns = pgTable(
     result: jsonb("result"),
   },
   (t) => [unique("job_runs_job_name_run_date_key").on(t.jobName, t.runDate)],
+);
+
+/** 서버 생존 신호. 신호 사이가 길면 그 사이를 서버가 꺼져 있던 시간으로 보고 가동률 분모에서 뺍니다(F-DEV-04, #766). */
+export const serverAliveMarks = pgTable(
+  "server_alive_marks",
+  {
+    ...baseColumns(),
+    processId: text("process_id").notNull(),
+    aliveAt: ts("alive_at").notNull().defaultNow(),
+  },
+  (t) => [index("server_alive_marks_alive_at_idx").on(t.aliveAt)],
 );

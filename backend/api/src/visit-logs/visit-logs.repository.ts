@@ -27,6 +27,7 @@ export async function todayKst(db: DbExecutor): Promise<string> {
 
 /**
  * 같은 대상자·같은 날짜의 확정 기록 판정을 한 줄로 세웁니다(트랜잭션 안에서만). 동시에 두 기록을 저장해 중복 검사를 함께 빠져나가는 것을 막습니다.
+ * 일일 리포트 승인도 같은 잠금을 잡아, 승인과 그 날짜 기록 변경이 겹치지 않게 합니다(#895).
  * 표에 유일 제약을 두지 않는 까닭은 "둘 다 유지"(`KEEP_BOTH`)로 같은 날 확정 기록이 둘 이상일 수 있기 때문입니다.
  */
 export async function lockRecipientDate(tx: DbExecutor, recipientId: string, visitDate: string): Promise<void> {
@@ -79,6 +80,24 @@ export async function isDailyReportApproved(db: DbExecutor, recipientId: string,
     )
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * 그 날짜 일일 리포트가 만드는 중·검토 대기면 "입력이 바뀜"을 켭니다. 기록을 바꾸는 트랜잭션 안에서 부릅니다(#895).
+ * 트랜잭션이 끝난 뒤의 "기록 변경" 자리도 같은 표시를 켜지만, 그 사이에 승인이 끼어들면 표시 없이 승인될 수 있어 여기서 먼저 켭니다.
+ */
+export async function markDailyReportInputChanged(tx: DbExecutor, recipientId: string, visitDate: string): Promise<void> {
+  await tx
+    .update(reports)
+    .set({ isInputChanged: true })
+    .where(
+      and(
+        eq(reports.type, "DAILY"),
+        eq(reports.recipientId, recipientId),
+        eq(reports.reportDate, visitDate),
+        inArray(reports.status, ["GENERATING", "PENDING_REVIEW"]),
+      ),
+    );
 }
 
 /** 주소 확인 "아니오"로 저장하면 "주소 확인 필요" 표시를 채웁니다. 이미 표시돼 있으면 처음 시각을 둡니다(비우는 것은 #90 `PATCH /recipients`). */

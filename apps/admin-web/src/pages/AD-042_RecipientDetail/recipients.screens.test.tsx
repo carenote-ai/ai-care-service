@@ -1,6 +1,6 @@
-// 이슈 #91 완료 조건을 화면 흐름으로 확인합니다(`AD-040` 목록, `AD-041` 등록·수정, `AD-042` 상세의 기본 정보·배정 탭).
+// 이슈 #91 완료 조건을 화면 흐름으로 확인합니다(`AD-040` 목록, `AD-041` 수정(새 등록은 #485에서 없앰), `AD-042` 상세의 기본 정보·배정 탭).
 // 가짜 경로는 `testing/fake/recipients.ts`가 `FakeServer.on`으로 등록합니다.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App";
@@ -56,16 +56,17 @@ describe("AD-040 대상자 목록", () => {
     expect(screen.getByRole("link", { name: "가상대상자01" })).toBeTruthy();
   });
 
-  it("'등록'을 누르면 AD-041 등록 화면이 열린다", async () => {
+  it("'등록' 버튼이 없다(등록은 사회복지사 care-app, 이슈 485)", async () => {
     open("/recipients");
-    fireEvent.click(await screen.findByRole("button", { name: "등록" }));
-    expect(await screen.findByRole("form", { name: "대상자 등록" })).toBeTruthy();
+    await screen.findByRole("link", { name: "가상대상자01" });
+    expect(screen.queryByRole("button", { name: "등록" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "대상자 등록" })).toBeNull();
   });
 });
 
-describe("AD-041 대상자 등록·수정", () => {
+describe("AD-041 대상자 수정", () => {
   it("기관 목록에 새로 등록된 기관이 소속 기관 선택에 보인다 (이슈 173 완료 조건 3)", async () => {
-    const { server } = open("/recipients/new");
+    const { server } = open(`/recipients/${RECIPIENT_ID}/edit`);
     const agency = (id: string, name: string) => ({ id, sido: "서울특별시", sigungu: "가상구", name, reportEmail: "a@example.test", phone: "02-000-0000" });
     server.on("GET", "/agencies", () =>
       new Response(
@@ -78,69 +79,29 @@ describe("AD-041 대상자 등록·수정", () => {
   });
 
   it("필수 항목을 비우고 저장하면 필드별 사유가 보이고 요청은 가지 않는다 (완료 조건 1)", async () => {
-    const { server } = open("/recipients/new");
-    const form = await screen.findByRole("form", { name: "대상자 등록" });
+    const { server } = open(`/recipients/${RECIPIENT_ID}/edit`);
+    const form = await screen.findByRole("form", { name: "대상자 수정" });
+    for (const label of ["성명 (필수)", "주소 — 읍·면·동까지 (필수)", "상세 주소 (필수)"]) fireEvent.change(screen.getByLabelText(label), { target: { value: "" } });
     fireEvent.click(within(form).getByRole("button", { name: "저장" }));
     expect(await screen.findByText("입력값을 확인해 주세요. 표시한 항목을 고쳐야 저장됩니다.")).toBeTruthy();
-    for (const label of ["성명 (필수)", "생년월일 (필수)", "주소 — 읍·면·동까지 (필수)", "상세 주소 (필수)", "서비스 개시일 (필수)"]) {
-      const input = screen.getByLabelText(label);
-      expect(input.getAttribute("aria-invalid"), label).toBe("true");
+    for (const label of ["성명 (필수)", "주소 — 읍·면·동까지 (필수)", "상세 주소 (필수)"]) {
+      expect(screen.getByLabelText(label).getAttribute("aria-invalid"), label).toBe("true");
     }
-    expect(screen.getAllByText("필수 항목입니다.").length).toBeGreaterThanOrEqual(8);
-    expect(within(screen.getByRole("radiogroup", { name: "성별 (필수)" }).parentElement!).getByText("필수 항목입니다.")).toBeTruthy();
-    expect(sent(server, "POST", "/recipients")).toHaveLength(0);
+    expect(sent(server, "PATCH", `/recipients/${RECIPIENT_ID}`)).toHaveLength(0);
   });
 
-  async function fillRequired() {
-    fireEvent.change(await screen.findByLabelText("성명 (필수)"), { target: { value: "새대상자" } });
-    fireEvent.change(screen.getByLabelText("생년월일 (필수)"), { target: { value: "1941-05-06" } });
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "성별 (필수)" })).getByLabelText("남성"));
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "대상구분 (필수)" })).getByLabelText("중점"));
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "수급여부 (필수)" })).getByLabelText("차상위"));
-    fireEvent.change(screen.getByLabelText("서비스 개시일 (필수)"), { target: { value: "2026-12-10" } });
-    fireEvent.change(screen.getByLabelText("주소 — 읍·면·동까지 (필수)"), { target: { value: "서울 가상구 새동" } });
-    fireEvent.change(screen.getByLabelText("상세 주소 (필수)"), { target: { value: "가상빌라 2층" } });
-  }
-
   it("서버가 400 필드별 사유를 주면 그 칸에 보인다", async () => {
-    const { server } = open("/recipients/new");
-    server.on("POST", "/recipients", () =>
+    const { server } = open(`/recipients/${RECIPIENT_ID}/edit`);
+    server.on("PATCH", `/recipients/${RECIPIENT_ID}`, () =>
       new Response(JSON.stringify({ error: { code: "VALIDATION_FAILED", message: "입력값을 확인해 주세요.", details: { fields: [{ field: "addressRegion", reason: "too_big" }] }, traceId: "t" } }), {
         status: 400,
         headers: { "Content-Type": "application/json" },
       }),
     );
-    await fillRequired();
+    fireEvent.change(await screen.findByLabelText("주소 — 읍·면·동까지 (필수)"), { target: { value: "서울 가상구 새동" } });
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(await screen.findByText("입력할 수 있는 길이를 넘었습니다.")).toBeTruthy();
     expect(screen.getByLabelText("주소 — 읍·면·동까지 (필수)").getAttribute("aria-invalid")).toBe("true");
-  });
-
-  it("등록하면 계약 모양으로 보내고(취침 기본 22:00~06:00, 동의일은 한국 자정) 상세로 간다", async () => {
-    const { server } = open("/recipients/new");
-    await fillRequired();
-    fireEvent.change(screen.getByLabelText("수집 동의일"), { target: { value: "2026-12-09" } });
-    fireEvent.click(screen.getByRole("button", { name: "비상연락처 추가" }));
-    fireEvent.change(screen.getByLabelText("비상연락처 1 이름"), { target: { value: "가상자녀" } });
-    fireEvent.change(screen.getByLabelText("비상연락처 1 관계"), { target: { value: "자녀" } });
-    fireEvent.change(screen.getByLabelText("비상연락처 1 전화번호"), { target: { value: "010-0000-0003" } });
-    fireEvent.click(screen.getByRole("button", { name: "저장" }));
-    expect(await screen.findByRole("heading", { name: "대상자 상세" })).toBeTruthy();
-    const [post] = sent(server, "POST", "/recipients");
-    expect(post?.body).toMatchObject({
-      name: "새대상자",
-      gender: "M",
-      agencyId: "00000000-0000-4000-8000-0000000000d1",
-      careGroup: "INTENSIVE",
-      benefitType: "NEAR_POOR",
-      sleepStart: "22:00",
-      sleepEnd: "06:00",
-      collectionConsentedAt: "2026-12-09T00:00:00+09:00",
-      healthConsentedAt: null,
-      liveVideoConsentedAt: null,
-      phone: null,
-      emergencyContacts: [{ name: "가상자녀", relationship: "자녀", phone: "010-0000-0003" }],
-    });
   });
 
   it("수정 화면은 상세 주소를 감사 로그 안내와 함께 보이고, 바꾼 필드만 보낸다", async () => {
@@ -165,7 +126,7 @@ describe("AD-041 대상자 등록·수정", () => {
   });
 });
 
-describe("AD-041 대상자 등록·수정 — 동의 철회·안내 문구", () => {
+describe("AD-041 대상자 수정 — 동의 철회·새 등록 경로 없음", () => {
   it("운영을 시작한 대상자의 동의일을 비워 서버가 withdrawal_not_supported로 거절하면 '필수 항목'이 아니라 그 사유가 보인다", async () => {
     const { server } = open(`/recipients/${RECIPIENT_ID}/edit`, { detail: recipientDetail({ status: "ACTIVE" }) });
     server.on("PATCH", `/recipients/${RECIPIENT_ID}`, () =>
@@ -183,12 +144,10 @@ describe("AD-041 대상자 등록·수정 — 동의 철회·안내 문구", () 
     expect(sent(server, "PATCH", `/recipients/${RECIPIENT_ID}`).map((r) => r.body)).toEqual([{ collectionConsentedAt: null }]);
   });
 
-  it("등록 화면에는 '열면 열람이 감사 로그에 남는다' 안내 대신 저장 안내가 보인다", async () => {
+  it("'/recipients/new' 주소는 등록 화면을 열지 않는다(이슈 485)", async () => {
     open("/recipients/new");
-    await screen.findByRole("form", { name: "대상자 등록" });
-    expect(screen.getByText("개인정보 저장 안내")).toBeTruthy();
-    expect(screen.queryByText("개인정보 열람 안내")).toBeNull();
-    expect(screen.queryByText(/이 화면을 열면 상세 주소 열람이 감사 로그에 남습니다/)).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("form", { name: "대상자 등록" })).toBeNull());
+    expect(screen.queryByRole("form", { name: "대상자 등록" })).toBeNull();
   });
 });
 
@@ -200,6 +159,19 @@ describe("AD-042 대상자 상세 — 기본 정보", () => {
     for (const hidden of [/가상아파트/, /010-0000-0001/, /가상가족/, /가상 기저질환/, /가상 생활환경/]) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
+  });
+
+  it("서버가 잘못된 자동 신고 경고를 주면 건수와 함께 '카메라 위치를 확인하세요'가 보인다 (이슈 677)", async () => {
+    open(`/recipients/${RECIPIENT_ID}`, { detail: recipientDetail({ falseAutoCallCount: 2, isFalseAutoCallWarning: true }) });
+    expect(await screen.findByText("잘못된 119 신고 2건")).toBeTruthy();
+    expect(screen.getByText("카메라 위치를 확인하세요.")).toBeTruthy();
+  });
+
+  it("경고 여부가 거짓이면 건수가 있어도 경고를 보이지 않는다(기준값은 서버만 앎, 이슈 677)", async () => {
+    open(`/recipients/${RECIPIENT_ID}`, { detail: recipientDetail({ falseAutoCallCount: 1, isFalseAutoCallWarning: false }) });
+    expect(await screen.findByRole("heading", { name: "기본 정보" })).toBeTruthy();
+    expect(screen.queryByText(/잘못된 119 신고/)).toBeNull();
+    expect(screen.queryByText("카메라 위치를 확인하세요.")).toBeNull();
   });
 
   it("감지 폰이 켜진 대상자를 운영 종료하려 하면 경고 확인 창이 뜨고, 확인해야 INACTIVE를 보낸다 (완료 조건 2)", async () => {
@@ -398,11 +370,5 @@ describe("AD-042 대상자 상세 — 배정", () => {
     fireEvent.click(within(screen.getByRole("radiogroup", { name: `${OTHER_AGENCY.name} 알림 순서` })).getByLabelText("2차"));
     fireEvent.click(screen.getByRole("button", { name: "배정 저장" }));
     expect(await screen.findByText(`${OTHER_AGENCY.name}님은 대상자와 다른 기관 소속입니다.`)).toBeTruthy();
-  });
-
-  it("대상자 폰 탭은 준비 중이다", async () => {
-    open(`/recipients/${RECIPIENT_ID}`);
-    fireEvent.click(await screen.findByRole("tab", { name: "대상자 폰" }));
-    expect(await screen.findByText("대상자 폰 탭은 아직 준비 중입니다.")).toBeTruthy();
   });
 });

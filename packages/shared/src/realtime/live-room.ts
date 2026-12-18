@@ -1,13 +1,13 @@
 import { LiveRoomExpirePayload, type LiveClosedReason, type QueueMessage } from "@ai-care/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { liveRooms } from "../db/schema/index.js";
+import { incidents, liveRooms, recipients } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import type { DbExecutor, OutboxDatabase } from "../queue/outbox.js";
 import { REALTIME_CHANNEL, type RealtimeBusMessage } from "./bus.js";
 import { findActiveRecipientDevices, publishDeviceCommand, stopIncidentModeIfDone } from "./incident-mode-stop.js";
 import type { ModeKeepConditions } from "./incident-mode.js";
-import type { LiveKitRoomService } from "./livekit.js";
+import { liveRoomNameOf, type LiveKitRoomService } from "./livekit.js";
 import type { RedisLike } from "./redis.js";
 
 // 실시간 열람 닫기 (명세 03 F-LIVE-01 4·5번, F-LIVE-03 5번, 06장 4 `LINK_EXPIRE`·`LIVE_ROOM_CLOSE`, 이슈 #182). 긴급 워커가 처리합니다.
@@ -38,6 +38,23 @@ const ROOM_COLUMNS = {
   closeReason: liveRooms.closeReason,
   isVideoEnabled: liveRooms.isVideoEnabled,
 };
+
+/**
+ * 사건이 끝날 때 영상을 멈출 방 이름(#185). 방 행이 있으면 그 방, 없어도 대상자가 영상에 동의했으면 사건의 방 이름입니다.
+ * 감지 기기 송출(`STREAM_START`)은 아무도 열람하지 않아 방 행이 없을 때도 시작하므로, 방 행만 보면 송출이 멈추지 않습니다.
+ * 방 행이 있으면 영상 여부와 상관없이 그 방 이름입니다(#134 이전 동작 그대로). 방 행이 없고 동의하지 않은 대상자면 null(보낸 영상이 없음).
+ */
+export async function findStreamRoomName(db: Pick<DbExecutor, "select">, incidentId: string): Promise<string | null> {
+  const [room] = await db.select({ roomName: liveRooms.roomName }).from(liveRooms).where(eq(liveRooms.incidentId, incidentId)).limit(1);
+  if (room) return room.roomName;
+  const [row] = await db
+    .select({ consentedAt: recipients.liveVideoConsentedAt })
+    .from(incidents)
+    .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
+    .where(eq(incidents.id, incidentId))
+    .limit(1);
+  return row?.consentedAt ? liveRoomNameOf(incidentId) : null;
+}
 
 /** 열려 있는 구독을 닫으라고 API 서버들에 알립니다(Redis). 받은 서버가 그 사건을 구독한 연결에 `LIVE_CLOSED`를 보냅니다. */
 export async function publishLiveClosed(redis: Pick<RedisLike, "publish">, input: { incidentId: string; reason: LiveClosedReason; traceId: string }): Promise<void> {
@@ -180,6 +197,15 @@ export function createCloseLiveView(deps: LiveRoomCloseDeps): (input: { incident
   return async ({ incidentId, traceId }) => {
     const [room] = await db.select(ROOM_COLUMNS).from(liveRooms).where(eq(liveRooms.incidentId, incidentId)).limit(1);
     if (!room) {
+      // 아무도 열람하지 않아 방 행이 없어도, 영상에 동의한 대상자면 감지 기기가 송출했을 수 있어 방을 지웁니다(#185, F-LIVE-03 5번).
+      const roomName = deps.rooms ? await findStreamRoomName(db, incidentId) : null;
+      if (roomName) {
+        try {
+          await deps.rooms?.deleteRoom(roomName);
+        } catch (error) {
+          logger.warn("사건 종료 때 영상 방을 지우지 못함", { traceId, incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+        }
+      }
       return;
     }
     const isClosedNow = await closeLiveRoomRow(db, { liveRoomId: room.id, reason: "INCIDENT_CLOSED" });

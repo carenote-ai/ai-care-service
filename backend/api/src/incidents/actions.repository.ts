@@ -33,7 +33,7 @@ export async function findActionByRequestId(db: DbReader, clientRequestId: strin
 
 export async function insertAction(
   db: DbReader,
-  input: { incidentId: string; userId: string; actionType: ActionType; closeMethod: CloseMethod; memo: string | null; clientRequestId: string; actedAt: Date },
+  input: { incidentId: string; userId: string; actionType: ActionType; /** 사건을 끝내지 않는 조치(`ESCALATE_CHAIN`)는 null */ closeMethod: CloseMethod | null; memo: string | null; clientRequestId: string; actedAt: Date },
 ): Promise<StoredAction> {
   const [row] = await db
     .insert(incidentActions)
@@ -114,7 +114,7 @@ export async function markStepNotificationsActed(db: DbReader, input: { incident
       and(
         eq(notifications.incidentId, input.incidentId),
         eq(notifications.userId, input.userId),
-        eq(notifications.type, "INCIDENT_STEP"),
+        inArray(notifications.type, ["INCIDENT_STEP", "LYING_CHECK"]),
         inArray(notifications.status, ["QUEUED", "SENT", "DELIVERED", "READ"]),
       ),
     )
@@ -126,4 +126,17 @@ export async function markStepNotificationsActed(db: DbReader, input: { incident
       .onConflictDoNothing();
   }
   return rows.length;
+}
+
+/**
+ * 누움 확인 사건을 낙상 체인으로 바꿉니다(F-INC-08 표 "낙상 체인으로 전환"). 단계와 상태는 그대로 두고, 방식을 `CHAIN`으로,
+ * 다음 동작을 조치(`ACTION`)로, 마감을 `dueAt`으로 바꿉니다. 읽을 때 본 상태·누움 확인 방식일 때만 바꾸고, 바뀐 행이 없으면 false입니다.
+ */
+export async function switchLyingToChainByAction(db: DbReader, input: { incidentId: string; expectedStatus: IncidentStatus; dueAt: Date }): Promise<boolean> {
+  const rows = await db
+    .update(incidents)
+    .set({ escalationMode: "CHAIN", timerPhase: "ACTION", timerDueAt: input.dueAt })
+    .where(and(eq(incidents.id, input.incidentId), eq(incidents.status, input.expectedStatus), eq(incidents.escalationMode, "CONFIRM_ONLY")))
+    .returning({ id: incidents.id });
+  return rows.length === 1;
 }

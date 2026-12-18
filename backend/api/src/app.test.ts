@@ -42,6 +42,26 @@ describe("/health와 /ready", () => {
   });
 });
 
+describe("/metrics (F-OPS-02, #168)", () => {
+  it("필수 지표를 Prometheus 형식으로 내고, 경로 라벨은 실제 경로가 아니라 경로 틀이다", async () => {
+    const server = await start(() => Promise.resolve());
+    await server.inject("/health");
+    await server.inject("/api/v1/incidents/3f1c9d2e-0000-4000-8000-000000000001?name=홍길동");
+    const res = await server.inject("/metrics");
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("text/plain; version=0.0.4; charset=utf-8");
+    for (const name of ["ws_active_connections", "http_requests_total", "http_request_duration_seconds", "report_jobs_pending"]) {
+      expect(res.body).toMatch(new RegExp(`^# TYPE ${name} `, "m"));
+    }
+    expect(res.body).toMatch(/^http_requests_total\{method="GET",route="\/health",status_code="200"\} \d+$/m);
+    expect(res.body).toMatch(/^http_request_duration_seconds_count\{method="GET",route="\/health",status_code="200"\} \d+$/m);
+    // 맞는 경로가 없는 요청은 `unmatched` 한 줄로 모이고 ID·쿼리가 라벨에 들어가지 않습니다.
+    expect(res.body).toMatch(/^http_requests_total\{method="GET",route="unmatched",status_code="404"\} \d+$/m);
+    expect(res.body).not.toContain("3f1c9d2e");
+    expect(res.body).not.toContain("홍길동");
+  });
+});
+
 describe("/api/docs", () => {
   it("화면이 열린다", async () => {
     const server = await start(() => Promise.resolve());

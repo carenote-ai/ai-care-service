@@ -1,6 +1,6 @@
-import type { ReportStatus, ReportType } from "@ai-care/contracts";
+import type { IncidentReportSupplement, ReportStatus, ReportType } from "@ai-care/contracts";
 import { schema } from "@ai-care/shared/db";
-import { findHandlingSource, supplementVisibleTo } from "@ai-care/shared/reports";
+import { findHandlingSource, incidentSupplementVisibleTo, supplementVisibleTo } from "@ai-care/shared/reports";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 
@@ -40,9 +40,13 @@ export interface ReportListFilter {
   type?: ReportType | undefined;
   recipientId?: string | undefined;
   excludeTest: boolean;
-  /** 보완 요청 목록(`ST-070`): 반려됨과 반려 뒤 다시 만드는 중인 일일 리포트. 생활지원사면 `supplementFor`에 자기 ID */
+  /**
+   * 보완 요청 목록(`ST-070`): 반려됨과 반려 뒤 다시 만드는 중인 보고서. 일일 리포트는 생활지원사면 `supplementFor`에 자기 ID(사회복지사는 배정된 대상자 전체),
+   * 사건 보고서는 `supplementActorId`가 그 사건을 조치한 담당자일 때만(#178).
+   */
   supplement?: boolean | undefined;
   supplementFor?: string | undefined;
+  supplementActorId?: string | undefined;
   /** 앞 쪽의 마지막 줄. 이 줄보다 뒤의 줄만 읽습니다. */
   after?: { hasAnomaly: boolean; createdAtText: string; id: string } | undefined;
   limit: number;
@@ -81,8 +85,9 @@ export async function countGenerating(db: DbExecutor, filter: Omit<ReportListFil
 export async function listReports(db: DbExecutor, filter: ReportListFilter): Promise<ReportListRow[]> {
   const conditions = scopeConditions(filter);
   if (filter.supplement) {
-    conditions.push(eq(reports.type, "DAILY"), sql`(${reports.status} = 'REJECTED' or (${reports.status} = 'GENERATING' and ${reports.rejectedAt} is not null))`);
-    if (filter.supplementFor) conditions.push(supplementVisibleTo(filter.supplementFor));
+    conditions.push(sql`(${reports.status} = 'REJECTED' or (${reports.status} = 'GENERATING' and ${reports.rejectedAt} is not null))`);
+    const daily = filter.supplementFor ? sql`(${reports.type} = 'DAILY' and ${supplementVisibleTo(filter.supplementFor)})` : sql`${reports.type} = 'DAILY'`;
+    conditions.push(filter.supplementActorId ? sql`(${daily} or ${incidentSupplementVisibleTo(filter.supplementActorId)})` : daily);
   }
   if (filter.status) conditions.push(inArray(reports.status, filter.status));
   else if (!filter.supplement) conditions.push(ne(reports.status, "GENERATING"));
@@ -132,6 +137,16 @@ export async function findReport(db: DbExecutor, reportId: string): Promise<Repo
   return row ? { ...row.report, recipientName: row.recipientName } : undefined;
 }
 
+/** 보고서의 종류·대상자·날짜만 읽습니다(잠그지 않음). 승인 전에 (대상자, 날짜) 잠금을 먼저 잡을 때 씁니다. 세 값은 만든 뒤 바뀌지 않습니다. */
+export async function findReportKey(tx: DbExecutor, reportId: string): Promise<{ type: ReportType; recipientId: string; reportDate: string | null } | undefined> {
+  const [row] = await tx
+    .select({ type: reports.type, recipientId: reports.recipientId, reportDate: reports.reportDate })
+    .from(reports)
+    .where(eq(reports.id, reportId))
+    .limit(1);
+  return row;
+}
+
 /** 승인할 보고서 행을 잠그고 읽습니다. 같은 보고서를 동시에 승인하면 두 번째는 첫 트랜잭션이 끝날 때까지 기다립니다. */
 export async function lockReport(tx: DbExecutor, reportId: string): Promise<ReportRow | undefined> {
   const [row] = await tx.select().from(reports).where(eq(reports.id, reportId)).for("update").limit(1);
@@ -146,12 +161,23 @@ export async function findIncidentOutcome(tx: DbExecutor, incidentId: string): P
 
 /**
  * `PENDING_REVIEW` → `APPROVED` 조건부 업데이트. 바뀐 행이 없으면 null입니다(`updated_at`은 조건으로 쓰지 않음).
- * 승인 시각은 DB 시각입니다.
+ * 승인 시각은 DB 시각입니다. 같은 문장에서 그 대상자의 기관 수신 주소를 `approved_agency_email`로 고정합니다(F-RPT-08, #896).
+ * 기관 전달은 이 값으로만 가므로 승인 뒤에 기관 정보나 대상자의 소속 기관이 바뀌어도 이미 승인한 보고서의 주소는 그대로입니다.
+ * 주소가 비어 있으면 NULL(기관 전달 없음)입니다.
  */
 export async function approveReport(tx: DbExecutor, input: { reportId: string; reviewerId: string }): Promise<{ approvedAt: Date } | null> {
   const [row] = await tx
     .update(reports)
-    .set({ status: "APPROVED", reviewedBy: input.reviewerId, approvedAt: sql`now()` })
+    .set({
+      status: "APPROVED",
+      reviewedBy: input.reviewerId,
+      approvedAt: sql`now()`,
+      approvedAgencyEmail: sql`(
+        SELECT nullif(btrim(${agencies.reportEmail}), '')
+        FROM ${recipients} INNER JOIN ${agencies} ON ${agencies.id} = ${recipients.agencyId}
+        WHERE ${recipients.id} = ${reports.recipientId}
+      )`,
+    })
     .where(and(eq(reports.id, input.reportId), eq(reports.status, "PENDING_REVIEW")))
     .returning({ approvedAt: reports.approvedAt });
   return row?.approvedAt ? { approvedAt: row.approvedAt } : null;
@@ -296,10 +322,33 @@ export async function insertRejectionRevision(
 }
 
 /**
- * `REJECTED` → `GENERATING` 조건부 업데이트(F-RPT-06 5번). 판 번호를 올리고 본문을 비워 생성 처리기가 새 판을 채우게 합니다.
- * 이전 본문은 `report_revisions`에 남아 있습니다. 바뀐 행이 없으면 null.
+ * "다시 생성"(F-RPT-10) 직전의 본문을 그 판의 이력으로 남깁니다. 사회복지사가 고친 내용도 이 줄에 남고 새 판에는 가져가지 않습니다.
  */
-export async function restartGeneration(tx: DbExecutor, reportId: string): Promise<{ revision: number } | null> {
+export async function insertRegenerationRevision(tx: DbExecutor, input: { reportId: string; revision: number; content: unknown; createdBy: string }): Promise<void> {
+  await tx.insert(reportRevisions).values({ ...input, aiDraft: null, edits: null, reason: "REGENERATED" });
+}
+
+/** 사건 보고서를 다시 만들 수 있는지 볼 사건 값. 없으면 undefined */
+export async function findIncidentForReport(tx: DbExecutor, incidentId: string) {
+  const [row] = await tx
+    .select({ type: incidents.type, status: incidents.status, closeMethod: incidents.closeMethod, recheckStartedAt: incidents.recheckStartedAt, escalatedAt: incidents.escalatedAt })
+    .from(incidents)
+    .where(eq(incidents.id, incidentId))
+    .limit(1);
+  return row;
+}
+
+/**
+ * `REJECTED` → `GENERATING`(F-RPT-06 5번, 보완 완료)이나 `PENDING_REVIEW` → `GENERATING`(F-RPT-10, 다시 생성) 조건부 업데이트.
+ * 판 번호를 올리고 본문을 비워 생성 처리기가 새 판을 채우게 합니다. 이전 본문은 `report_revisions`에 남아 있습니다. 바뀐 행이 없으면 null.
+ */
+/** `supplement`(사건 보고서 보완 입력 칸, #178)를 주면 함께 저장합니다. 주지 않으면 지난 값을 그대로 둡니다(다시 생성에도 담당자 입력이 남음). */
+export async function restartGeneration(
+  tx: DbExecutor,
+  reportId: string,
+  from: "REJECTED" | "PENDING_REVIEW",
+  supplement?: IncidentReportSupplement,
+): Promise<{ revision: number } | null> {
   const [row] = await tx
     .update(reports)
     .set({
@@ -311,8 +360,9 @@ export async function restartGeneration(tx: DbExecutor, reportId: string): Promi
       isInputChanged: false,
       isAgencyPreviewChecked: false,
       isGuardianPreviewChecked: false,
+      ...(supplement ? { supplement } : {}),
     })
-    .where(and(eq(reports.id, reportId), eq(reports.status, "REJECTED")))
+    .where(and(eq(reports.id, reportId), eq(reports.status, from)))
     .returning({ revision: reports.revision });
   return row ?? null;
 }

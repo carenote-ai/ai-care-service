@@ -1,6 +1,6 @@
 import { IncidentClosedPayload, idempotencyKey, type CloseMethod, type IncidentStatus, type QueueMessage } from "@ai-care/contracts";
 import { and, eq, sql } from "drizzle-orm";
-import { incidents, liveRooms, outboxMessages, recipients, users } from "../db/schema/index.js";
+import { incidents, outboxMessages, recipients, users } from "../db/schema/index.js";
 import { renderIncidentNotification } from "../incident/notification-templates.js";
 import type { Logger } from "../logger.js";
 import type { MessageHandler } from "../queue/consumer.js";
@@ -8,6 +8,7 @@ import { createEnvelope } from "../queue/envelope.js";
 import { requestGeneralNotification } from "../queue/general-notification.js";
 import { createOutboxContext, type DbExecutor, type OutboxContext, type OutboxDatabase } from "../queue/outbox.js";
 import { findActiveRecipientDevices, publishDeviceCommand, stopIncidentModeIfDone } from "../realtime/incident-mode-stop.js";
+import { findStreamRoomName } from "../realtime/live-room.js";
 import type { ModeKeepConditions } from "../realtime/incident-mode.js";
 import type { RedisLike } from "../realtime/redis.js";
 import type { NotifyIncidentUpdated } from "../realtime/incident-updated.js";
@@ -17,7 +18,7 @@ import { findAlertAssignees, findLinkedGuardians } from "./first-step.js";
 // 사건을 끝낸 쪽(조치 #108, 늦은 기록의 재확인 #105, 새 사건으로 이어짐 #100)이 상태 변경과 같은 트랜잭션에 이 메시지를 넣습니다.
 //
 // ① `execute`(다시 해도 같은 결과인 일, 실패하면 메시지가 다시 보임)
-//    - 영상: 사건에 영상 방이 있으면 대상자의 모든 기기에 `STREAM_STOP`을 바로 보냅니다(유지 조건과 상관없음, 부록 B 103번).
+//    - 영상: 영상을 보냈을 수 있는 사건(영상 방 행이 있거나, 방 행이 없어도 대상자가 영상에 동의함, #185)이면 대상자의 모든 기기에 `STREAM_STOP`을 바로 보냅니다(유지 조건과 상관없음, 부록 B 103번).
 //    - 실시간 방 닫기·열람 권한 만료: 부를 자리만 둡니다(`closeLiveView`, #182가 채움).
 //    - 사건 모드: 유지 판정 함수(#101)를 불러, 남은 유지 조건이 없을 때만 `INCIDENT_MODE_STOP`을 한 번 보냅니다. 남아 있으면 그 조건이 끝나는 쪽이 같은 함수를 부릅니다.
 // ② `commit`(중복 방지 키와 같은 트랜잭션): 종료 알림 행과 사건 보고서 작업(`REPORT_GENERATE`)
@@ -76,17 +77,17 @@ export function createIncidentClosedHandler(deps: IncidentClosedDeps): MessageHa
         return { kind: "SKIP", reason: "NOT_CLOSED" };
       }
 
-      // 1. 영상은 조치 즉시 멈춥니다. 영상 방이 없으면 보낸 영상이 없습니다.
-      const [room] = await db.select({ roomName: liveRooms.roomName }).from(liveRooms).where(eq(liveRooms.incidentId, incidentId)).limit(1);
-      if (room) {
+      // 1. 영상은 조치 즉시 멈춥니다. 감지 기기는 아무도 열람하지 않아 방 행이 없을 때도 송출하므로(#185), 동의한 대상자면 사건의 방 이름으로 멈춥니다.
+      const roomName = await findStreamRoomName(db, incidentId);
+      if (roomName) {
         const targets = await findActiveRecipientDevices(db, incident.recipientId);
-        await publishDeviceCommand(redis, targets.map((d) => d.id), { type: "STREAM_STOP", payload: { roomName: room.roomName } }, message.traceId);
+        await publishDeviceCommand(redis, targets.map((d) => d.id), { type: "STREAM_STOP", payload: { roomName } }, message.traceId);
       }
       // 2. 실시간 방 닫기·열람 권한 만료(#182)
       await deps.closeLiveView?.({ incidentId, traceId: message.traceId });
       // 1. 사건 모드는 유지 조건이 모두 끝났을 때만 멈춥니다(G-08).
       const mode = await stopIncidentModeIfDone({ db, redis, conditions }, { incidentId, traceId: message.traceId });
-      logger.info("사건 종료: 영상·사건 모드 처리", { ...fields, isStreamStopped: room !== undefined, isModeStopped: mode.stopped, keepReasons: mode.decision?.reasons.join(",") ?? "" });
+      logger.info("사건 종료: 영상·사건 모드 처리", { ...fields, isStreamStopped: roomName !== null, isModeStopped: mode.stopped, keepReasons: mode.decision?.reasons.join(",") ?? "" });
       return { kind: "HANDLED", incidentId, traceId: message.traceId };
     },
 

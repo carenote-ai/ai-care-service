@@ -15,6 +15,7 @@ import {
   DeviceRegistrationResponse,
   DeviceRevocationResponse,
   DeviceShadowModelResponse,
+  DeviceStateQuery,
   DeviceStateResponse,
   DeviceUpdateRequest,
 } from "./index.js";
@@ -348,11 +349,20 @@ describe("섀도 모델 받기 응답 DeviceShadowModelResponse (F-DET-02, 06장
 });
 
 describe("상태 조회 응답 DeviceStateResponse (F-DET-07 4번, 06장 2-3, #122)", () => {
-  const state = { incidentMode: true, incidentId: randomUUID(), recoveryPending: false, recheckRequestId: randomUUID() };
+  const stream = { roomName: "incident-1", url: "wss://live.example.test", token: "publish-only" };
+  const state = { incidentMode: true, incidentId: randomUUID(), recoveryPending: false, recheckRequestId: randomUUID(), stream };
 
   it("사건 모드와 재확인 요청 번호를 받고, 사건이 없으면 null을 받는다", () => {
     expect(DeviceStateResponse.safeParse(state).success).toBe(true);
-    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: false, incidentId: null, recheckRequestId: null }).success).toBe(true);
+    expect(DeviceStateResponse.safeParse({ ...state, incidentMode: false, incidentId: null, recheckRequestId: null, stream: null }).success).toBe(true);
+  });
+
+  it("송출 지시는 방 이름·주소·토큰이 모두 있어야 한다 (F-LIVE-03, #185)", () => {
+    for (const key of Object.keys(stream)) {
+      const rest = Object.fromEntries(Object.entries(stream).filter(([name]) => name !== key));
+      expect(DeviceStateResponse.safeParse({ ...state, stream: rest }).success, `stream.${key} 빠짐`).toBe(false);
+      expect(DeviceStateResponse.safeParse({ ...state, stream: { ...stream, [key]: "" } }).success, `stream.${key} 빈 값`).toBe(false);
+    }
   });
 
   it("빠진 칸, 불리언이 아닌 값, UUID가 아닌 번호는 거부한다", () => {
@@ -363,6 +373,35 @@ describe("상태 조회 응답 DeviceStateResponse (F-DET-07 4번, 06장 2-3, #1
     expect(DeviceStateResponse.safeParse({ ...state, incidentMode: "true" }).success).toBe(false);
     expect(DeviceStateResponse.safeParse({ ...state, incidentId: "incident-1" }).success).toBe(false);
     expect(DeviceStateResponse.safeParse({ ...state, recheckRequestId: "request-1" }).success).toBe(false);
+  });
+});
+
+describe("상태 조회 쿼리 DeviceStateQuery (F-ESC-11, 06장 2-3, #177)", () => {
+  const recheckRequestId = randomUUID();
+
+  it("평소 호출은 칸이 없고, 사건 모드는 자세 요약만 또는 요청 번호·순번과 함께 싣는다", () => {
+    expect(DeviceStateQuery.safeParse({}).success).toBe(true);
+    expect(DeviceStateQuery.parse({ posture: "LYING" })).toEqual({ posture: "LYING" });
+    // 쿼리 문자열의 순번은 숫자로 바꿉니다.
+    expect(DeviceStateQuery.parse({ posture: "SIT_OR_STAND", recheckRequestId, seq: "3" })).toEqual({ posture: "SIT_OR_STAND", recheckRequestId, seq: 3 });
+    expect(DeviceStateQuery.safeParse({ posture: "NOT_VISIBLE", recheckRequestId, seq: "0" }).success).toBe(true);
+  });
+
+  it("요약이 아닌 자세, UUID가 아닌 요청 번호, 음수·소수 순번은 거부한다", () => {
+    expect(DeviceStateQuery.safeParse({ posture: "STANDING" }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId: "request-1", seq: "1" }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId, seq: "-1" }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId, seq: "1.5" }).success).toBe(false);
+  });
+
+  it("요청 번호를 실으면 순번과 자세 요약도 싣는다. 순번만 싣는 것은 받는다(재확인 중이 아닐 때)", () => {
+    expect(DeviceStateQuery.safeParse({ posture: "LYING", recheckRequestId }).success).toBe(false);
+    expect(DeviceStateQuery.safeParse({ recheckRequestId, seq: "1" }).success).toBe(false);
+    expect(DeviceStateQuery.parse({ posture: "LYING", seq: "3" })).toEqual({ posture: "LYING", seq: 3 });
+  });
+
+  it("좌표 칸은 받지 않는다(실어도 버린다)", () => {
+    expect(DeviceStateQuery.parse({ posture: "LYING", lm: "[[0,0,0]]" })).toEqual({ posture: "LYING" });
   });
 });
 

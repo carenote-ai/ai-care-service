@@ -51,6 +51,10 @@
       "types": "./dist/devices/index.d.ts",
       "default": "./dist/devices/index.js"
     },
+    "./recipient-devices": {
+      "types": "./dist/recipient-devices/index.d.ts",
+      "default": "./dist/recipient-devices/index.js"
+    },
     "./notifications": {
       "types": "./dist/notifications/index.d.ts",
       "default": "./dist/notifications/index.js"
@@ -74,6 +78,14 @@
     "./audit-logs": {
       "types": "./dist/audit-logs/index.d.ts",
       "default": "./dist/audit-logs/index.js"
+    },
+    "./admin-overview": {
+      "types": "./dist/admin-overview/index.d.ts",
+      "default": "./dist/admin-overview/index.js"
+    },
+    "./statistics": {
+      "types": "./dist/statistics/index.d.ts",
+      "default": "./dist/statistics/index.js"
     },
     "./settings": {
       "types": "./dist/settings/index.d.ts",

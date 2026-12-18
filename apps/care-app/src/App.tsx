@@ -6,9 +6,12 @@ import { EmergencyLayout } from "./components/EmergencyLayout.js";
 import { RequireAuth } from "./components/RequireAuth.js";
 import { Start } from "./pages/CM-001_Start/index.js";
 import { Login } from "./pages/CM-010_Login/index.js";
+import { RecipientRegistration } from "./pages/RC-001_RecipientRegistration/index.js";
+import { RecipientHome } from "./pages/RC-010_RecipientHome/index.js";
 import { StaffSignup } from "./pages/CM-020_StaffSignup/index.js";
 import { GuardianSignup } from "./pages/CM-021_GuardianSignup/index.js";
 import { TermsPage } from "./pages/CM-022_Terms/index.js";
+import { NotificationInbox } from "./pages/CM-050_NotificationInbox/index.js";
 import { PendingApproval } from "./pages/CM-030_PendingApproval/index.js";
 import { Permissions } from "./pages/CM-040_Permissions/index.js";
 import { MyInfo } from "./pages/CM-060_MyInfo/index.js";
@@ -30,6 +33,10 @@ import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
 import { MonitoringDashboard } from "./pages/SW-010_MonitoringDashboard/index.js";
+import { Statistics } from "./pages/SW-040_Statistics/index.js";
+import { RecipientList as ManagedRecipientList } from "./pages/SW-050_RecipientList/index.js";
+import { RecipientForm as ManagedRecipientForm } from "./pages/SW-051_RecipientForm/index.js";
+import type { QrScanner } from "./recipientPhone/qrScanner.js";
 import { ROUTES } from "./routes.js";
 
 /**
@@ -38,15 +45,16 @@ import { ROUTES } from "./routes.js";
  */
 const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
-  { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
-  { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
 
-export function App() {
+export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {}) {
   return (
     <Routes>
       <Route path={ROUTES.start} element={<Start />} />
       <Route path={ROUTES.login} element={<Login />} />
+      {/* RC-001 대상자 폰 등록, RC-010 대상자 메인(#169). 담당자 로그인 없이 대상자 폰 토큰으로 엽니다. 긴급 창(ST-010)은 띄우지 않습니다. */}
+      <Route path={ROUTES.recipientRegister} element={<RecipientRegistration scanner={recipientScanner} />} />
+      <Route path={ROUTES.recipientHome} element={<RecipientHome />} />
       {/* CM-020 담당자 가입(#87), CM-021 보호자 가입(#119), CM-022 약관 내용(내 정보의 "약관 보기"도 이 화면. 로그인 전에도 봄) (#87) */}
       <Route path={ROUTES.signupCareWorker} element={<StaffSignup />} />
       <Route path={ROUTES.signupGuardian} element={<GuardianSignup />} />
@@ -63,11 +71,19 @@ export function App() {
             <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
             {/* SW-010 사회복지사 모니터링 대시보드(#161) */}
             <Route path={ROUTES.socialWorkerHome} element={<MonitoringDashboard />} />
+            {/* SW-040 통계(#190) */}
+            <Route path={ROUTES.statistics} element={<Statistics />} />
+            {/* SW-050 대상자 목록·SW-051 대상자 등록·수정(#485) */}
+            <Route path={ROUTES.socialWorkerRecipients} element={<ManagedRecipientList />} />
+            <Route path={ROUTES.newManagedRecipient} element={<ManagedRecipientForm />} />
+            <Route path="/sw/recipients/:recipientId/edit" element={<ManagedRecipientForm />} />
             <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
             <Route path="/gd/incidents/:incidentId" element={<GuardianIncident />} />
             {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}
             <Route path={ROUTES.guardianReports} element={<GuardianReportList />} />
             <Route path="/gd/reports/:reportId" element={<GuardianReportView />} />
+            {/* CM-050 알림함(#180) */}
+            <Route path={ROUTES.notifications} element={<NotificationInbox />} />
             <Route path={ROUTES.myInfo} element={<MyInfo />} />
             <Route path={ROUTES.pdfUpload} element={<PdfUpload />} />
             <Route path={ROUTES.extractions} element={<ExtractionReview />} />

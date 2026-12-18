@@ -53,7 +53,9 @@ import cloud.carenoteai.detect.pose.FrameThrottle
 import cloud.carenoteai.detect.pose.PoseAnalyzer
 import cloud.carenoteai.detect.pose.PoseFrame
 import cloud.carenoteai.detect.push.DeviceCommand
+import cloud.carenoteai.detect.live.LiveKitPublisher
 import cloud.carenoteai.detect.realtime.IncidentMode
+import cloud.carenoteai.detect.realtime.LiveStream
 import cloud.carenoteai.detect.realtime.RealtimeClient
 import cloud.carenoteai.detect.realtime.StatePollTiming
 import cloud.carenoteai.detect.realtime.StatePoller
@@ -133,11 +135,21 @@ class DetectionService : LifecycleService() {
         // 사건 ID만 남깁니다(좌표·토큰은 남기지 않음).
         Log.i(TAG, if (incidentId != null) "사건 모드 시작: $incidentId" else "사건 모드 멈춤")
         DetectionStatus.onIncidentChanged(incidentId)
+        // 사건이 끝나면 누움 구간을 새로 셉니다(닫은 뒤에도 누워 있으면 다시 알림, 03 F-DET-04 4번).
+        if (incidentId == null) active?.restartLying()
+        // 사건 모드가 꺼지면 영상도 멈춥니다(#185). 보통은 `STREAM_STOP`이나 상태 조회가 먼저 멈춥니다.
+        if (incidentId == null) liveStream?.stopAll()
     }
     @Volatile
     private var realtime: RealtimeClient? = null
     @Volatile
     private var statePoller: StatePoller? = null
+
+    // 실시간 영상 송출(#185). 상태 조회·WebSocket이 지시를 넘기고, 카메라 분석 스레드가 프레임을 넣습니다.
+    @Volatile
+    private var livePublisher: LiveKitPublisher? = null
+    @Volatile
+    private var liveStream: LiveStream? = null
 
     /** 좌표를 보낼 기기 ID. 프레임마다 Keystore를 열지 않게 서비스가 켜질 때 한 번 읽습니다. */
     @Volatile
@@ -213,11 +225,11 @@ class DetectionService : LifecycleService() {
         DemoInput.onAllowedChanged(settings.isDemoModeAllowed)
         val current = active
         if (current == null) {
-            active = ActiveDetection(settings, shadowModelStore::version)
+            active = ActiveDetection(settings, incidentMode::isRecoveryPending, shadowModelStore::version)
             onSettingsChanged()
             // 처음 설정을 받으면 상태 조회 주기를 알게 되므로 바로 한 번 부르고 주기를 시작합니다.
             statePoller?.pollNow()
-        } else if (current.offer(settings)) {
+        } else if (current.also { it.updateDevice(settings) }.offer(settings)) {
             onSettingsChanged()
         }
     }
@@ -251,12 +263,13 @@ class DetectionService : LifecycleService() {
         mainHandler.removeCallbacks(cameraRetry)
         closeAnalyzer()
         cameraHealth.onAttempt(SystemClock.uptimeMillis())
-        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::onJudged, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onFall = ::onFallConfirmed)
+        val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::onJudged, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onLying = ::onLyingConfirmed, onFall = ::onFallConfirmed)
         val poseAnalyzer = PoseAnalyzer(
             this,
             inferenceFps,
             isCameraPaused = { DemoInput.isActive },
             onLuma = { luma, uptimeMs -> active?.let { darkness.onLuma(luma, uptimeMs, it.settings.device.darkLumaThreshold) } },
+            onCameraFrame = { image -> livePublisher?.push(image) },
         ) { frame ->
             fpsMeter.onFrame()
             DetectionStatus.onPose(frame)
@@ -457,6 +470,10 @@ class DetectionService : LifecycleService() {
         if (realtime != null) return
         val credentialStore = DeviceCredentialStore(this)
         streamDeviceId = credentialStore.load()?.deviceId
+        val publisher = LiveKitPublisher(applicationContext) { isStreaming -> DetectionStatus.isVideoStreaming = isStreaming }
+        val stream = LiveStream(publisher)
+        livePublisher = publisher
+        liveStream = stream
         val poller = StatePoller(
             transport = DeviceStateApi(BuildConfig.VERSION_NAME),
             credentials = { credentialStore.load() },
@@ -467,6 +484,7 @@ class DetectionService : LifecycleService() {
             clock = System::currentTimeMillis,
             scheduler = SingleThreadEventScheduler(),
             onTokenRevoked = ::onRealtimeTokenRevoked,
+            stream = stream,
         )
         val client = RealtimeClient(
             credentials = { credentialStore.load() },
@@ -475,6 +493,7 @@ class DetectionService : LifecycleService() {
             scheduler = SingleThreadEventScheduler(),
             random = Math::random,
             listener = RealtimeListener(),
+            stream = stream,
         )
         statePoller = poller
         realtime = client
@@ -498,6 +517,8 @@ class DetectionService : LifecycleService() {
      */
     private fun streamFrame(frame: PoseFrame, posture: Posture?) {
         if (!incidentMode.isActive) return
+        // 자세 요약(F-ESC-11)은 WebSocket이 끊겨 있어도 상태 조회로 보냅니다. 그래서 연결 여부·보내기 간격과 상관없이 먼저 기록합니다(#177 검토).
+        incidentMode.recordPosture(posture ?: Posture.UNKNOWN, System.currentTimeMillis())
         val client = realtime ?: return
         val settings = active?.settings ?: return
         val deviceId = streamDeviceId ?: return
@@ -599,6 +620,12 @@ class DetectionService : LifecycleService() {
         DetectionStatus.onFallDetected(SystemClock.uptimeMillis())
     }
 
+    /** 장시간 누움 기준을 채우면 한 번 불립니다(03 F-DET-04). 낙상과 같은 보관함·재전송으로 보냅니다. 좌표는 로그에 남기지 않습니다. */
+    private fun onLyingConfirmed(event: PendingEvent) {
+        Log.i(TAG, "장시간 누움 확정")
+        eventSender?.submit(event)
+    }
+
     /** 설정 받기 실행기 스레드에서 불립니다. 응답 본문·위치 라벨은 로그에 남기지 않습니다. */
     private inner class ConfigListener : DeviceConfigSync.Listener {
         override fun onSettings(settings: DeviceSettings) {
@@ -697,6 +724,9 @@ class DetectionService : LifecycleService() {
         statePoller = null
         realtime?.shutdown()
         realtime = null
+        liveStream = null
+        livePublisher?.shutdown()
+        livePublisher = null
         active = null
         mainHandler.removeCallbacksAndMessages(null)
         closeAnalyzer()

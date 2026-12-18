@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { codeValues, readRepoFile, section, tableRows } from "../test-helpers.js";
-import { AdminFallSensitivityChangedDetail, AdminLlmModelChangedDetail, AuditAction, AuditLogListItem, AuditLogListQuery, AuditTargetType } from "./index.js";
+import { AdminAgencyUpdatedDetail, AdminFallSensitivityChangedDetail, AdminLlmModelChangedDetail, AuditAction, AuditLogListItem, AuditLogListQuery, AuditTargetType } from "./index.js";
 
 const spec = readRepoFile("docs", "02-requirements", "상세_기능_명세서", "02_계정_대상자_기기.md");
 
@@ -14,8 +14,8 @@ describe("명세 F-OPS-05 표와 contracts의 동작 코드가 같다", () => {
   const targetTypes: readonly string[] = AuditTargetType.options;
   const codes = tableRows(table).flatMap((row) => codeValues(row[1] ?? "").filter((value) => !targetTypes.includes(value)));
 
-  it("명세 표의 코드가 순서까지 같다 (48개)", () => {
-    expect(codes).toHaveLength(48);
+  it("명세 표의 코드가 순서까지 같다 (49개)", () => {
+    expect(codes).toHaveLength(49);
     expect([...AuditAction.options]).toEqual(codes);
   });
 });
@@ -102,5 +102,19 @@ describe("`ADMIN_FALL_SENSITIVITY_CHANGED` (F-ADM-04, F-OPS-05, #672)", () => {
     expect(AdminFallSensitivityChangedDetail.safeParse({ ...detail, hipDropRatio: 0.2 }).success).toBe(false);
     expect(AdminFallSensitivityChangedDetail.safeParse({ newPreset: "sit" }).success).toBe(false);
     expect(AdminFallSensitivityChangedDetail.safeParse({ ...detail, newPreset: "extreme" }).success).toBe(false);
+  });
+});
+
+describe("`ADMIN_AGENCY_UPDATED` (F-RCP-01, F-OPS-05, #896)", () => {
+  it("동작 코드 목록에 있다", () => {
+    expect(AuditAction.options).toContain("ADMIN_AGENCY_UPDATED");
+  });
+
+  it("`detail`은 기관 ID와 바뀐 항목 이름만 받는다", () => {
+    const detail = { agencyId: randomUUID(), changedFields: ["reportEmail"] };
+    expect(AdminAgencyUpdatedDetail.parse(detail)).toEqual(detail);
+    expect(AdminAgencyUpdatedDetail.safeParse({ ...detail, newReportEmail: "a@b.kr" }).success).toBe(false);
+    expect(AdminAgencyUpdatedDetail.safeParse({ ...detail, changedFields: [] }).success).toBe(false);
+    expect(AdminAgencyUpdatedDetail.safeParse({ ...detail, changedFields: ["address"] }).success).toBe(false);
   });
 });

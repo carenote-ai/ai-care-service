@@ -9,5 +9,7 @@ RUN pip install -r requirements-job.txt
 COPY ml/fall-pose-training/scripts ./scripts
 COPY ml/fall-pose-training/mlops ./mlops
 COPY ml/fall-pose-training/reports ./reports
+# 기준값(shadow.record_threshold 등). api·worker 와 같은 파일을 이미지에 넣음. 바뀌면 changed-services.sh 가 ml 도 다시 빌드
+COPY config/detection.yaml ./config/detection.yaml
 RUN useradd --uid 10001 --no-create-home app
 USER 10001

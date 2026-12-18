@@ -57,6 +57,11 @@
     <string name="dt030_confirm_home">네, 맞습니다</string>
     <string name="dt030_home_confirmed">확인했습니다</string>
     <string name="dt030_complete">설치 완료</string>
+    <string name="dt030_floor_title">바닥 기준선 (선택)</string>
+    <string name="dt030_floor_guide">화면을 눌러 끌어서 가로선을 바닥 높이에 맞추세요. 맞추지 않아도 설치할 수 있지만, 바닥에 누운 것을 빨리 알아채지 못합니다.</string>
+    <string name="dt030_floor_save">기준선 저장</string>
+    <string name="dt030_floor_saved">기준선을 저장했습니다.</string>
+    <string name="dt030_floor_failed">기준선을 저장하지 못했습니다. 연결을 확인하고 다시 눌러 주세요.</string>
 
     <!-- DT-040 감지 중 -->
     <string name="dt040_running">돌봄 진행 중</string>

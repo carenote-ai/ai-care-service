@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarizeActivity, type DailyActivityBatch } from "./daily-content.js";
+import { buildDailyReportContent, summarizeActivity, type DailyActivityBatch, type DailyVisitLog } from "./daily-content.js";
 
 // 활동 요약 집계(#380, 명세 03 F-DET-06 3번). DB 없이 도는 순수 함수 시험입니다.
 
@@ -55,5 +55,29 @@ describe("summarizeActivity", () => {
   it("형식이 맞지 않는 묶음은 집계에서 뺀다", () => {
     const result = summarizeActivity(DATE, [batch("a", "안방", `${DATE}T12:00:00+09:00`, [{ standingSec: "많이" }])]);
     expect(result).toEqual({ postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, where: [], activeMinutes: new Map(), hourlyActivity: new Map() });
+  });
+});
+
+describe("LOW_UPTIME 문장 (#766)", () => {
+  const log: DailyVisitLog = { id: "log-1", startTime: "09:00", endTime: "10:00", serviceType: null, mealCount: null, memo: null, health: "NORMAL", mealStatus: null, medication: null, emotion: null, specialNote: null, callResult: null, voiceAbnormality: null };
+  const cameras = [
+    { deviceId: "d1", label: "안방", uptimeRatio: 0.5, detectableMinutes: 0 },
+    { deviceId: "d2", label: "거실", uptimeRatio: 0.2, detectableMinutes: 0 },
+  ];
+
+  it("카메라마다 다른 사실이라 AI 문장이 있어도 코드 문장을 그대로 쓴다 (카메라 이름·비율이 사라지지 않음)", () => {
+    const ai = {
+      summaryLine: "안정적으로 지냈습니다.",
+      visitLogSummaries: [],
+      anomalyTexts: [{ code: "LOW_UPTIME" as const, text: "카메라 가동률이 낮았습니다.", basis: [log.id] }],
+      recommendations: [],
+    };
+    const { content } = buildDailyReportContent({ date: "2026-12-10", recipientName: "대상자", visitLogs: [log], incidents: [], cameras, lowUptimePct: 80 }, ai);
+    const lines = content.anomalies.filter((entry) => entry.code === "LOW_UPTIME").map((entry) => entry.text);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("안방");
+    expect(lines[0]).toContain("50%");
+    expect(lines[1]).toContain("거실");
+    expect(lines[1]).toContain("20%");
   });
 });

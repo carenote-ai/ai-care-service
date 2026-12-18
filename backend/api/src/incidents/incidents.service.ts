@@ -37,6 +37,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import { resultOf } from "./emergency-calls.service.js";
+import type { CheckFalseAutoCalls } from "./false-auto-calls.js";
 import {
   computeAccess,
   extendedUntil,
@@ -67,6 +68,11 @@ export interface IncidentsDeps {
   incidentUpdated?: NotifyIncidentUpdated;
   /** 영상 기능(LiveKit 설정)이 켜져 있는지(#182). 생략하면 꺼짐입니다. 열람 방이 아직 없을 때 `live.isVideoAvailable`에 씁니다. */
   isLiveVideoEnabled?: boolean;
+  /**
+   * 결과 분류에 오탐(`FALSE_ALARM`)을 저장해 커밋한 뒤 부릅니다: 잘못된 자동 신고 집계와 운영 알림(F-INC-04 6번, #677, `createFalseAutoCallCheck`).
+   * 던지지 않는 함수를 넘깁니다. 생략하면 부르지 않습니다.
+   */
+  checkFalseAutoCalls?: CheckFalseAutoCalls;
 }
 
 export interface IncidentActor {
@@ -220,6 +226,10 @@ const NO_RESPONSE_TRIGGERS: ReadonlySet<string> = new Set(["NO_RESPONSE", "PUSH_
 export function createIncidentsService(deps: IncidentsDeps) {
   const { db, config, cipher, logger } = deps;
   const accessConfig = accessConfigOf(config);
+  const isSummaryFresh = (incident: { postureSummary: string | null; postureSummaryAt: Date | null }): boolean =>
+    incident.postureSummary !== null &&
+    incident.postureSummaryAt !== null &&
+    Date.now() - incident.postureSummaryAt.getTime() <= config.alert.recheck_summary_stale_sec * 1000;
   const auditPolicy = emergencyAuditPolicyFromConfig(config);
   const viewAudit = deps.auditLog ?? createAuditLog({ store: createAuditStore(db) });
 
@@ -480,8 +490,11 @@ export function createIncidentsService(deps: IncidentsDeps) {
           timer: incident.timerPhase,
           dueAt: iso(incident.timerDueAt),
           recheckResult: incident.recheckResult,
-          // 감지 폰이 보낸 자세 요약이 있으면 실시간 좌표 경로가 끊긴 것으로 봅니다(F-ESC-11). 값의 기준은 #134·#135가 다듬습니다.
-          observation: { isRealtimeOk: incident.postureSummary === null, postureSummary: incident.postureSummary },
+          // 감지 폰이 보낸 자세 요약을 받은 지 `alert.recheck_summary_stale_sec` 안이면 실시간 좌표 경로가 끊긴 것으로 봅니다(F-ESC-11).
+          // 폰이 요약을 더 보내지 않으면 낡은 요약을 현재 상태처럼 보이지 않게 비웁니다(#177 검토).
+          observation: isSummaryFresh(incident)
+            ? { isRealtimeOk: false, postureSummary: incident.postureSummary }
+            : { isRealtimeOk: true, postureSummary: null },
         },
         guardian: { isAlertEnabled: recipient.isGuardianAlertEnabled, readAt: iso(guardianReadAt) },
         live: live ? { expiresAt: live.expiresAt.toISOString(), isVideoAvailable: live.isVideoAvailable } : null,
@@ -723,6 +736,9 @@ export function createIncidentsService(deps: IncidentsDeps) {
         updatedAt: saved.now,
         traceId,
       });
+      if (body.outcome === "FALSE_ALARM") {
+        await deps.checkFalseAutoCalls?.(saved.incident.recipientId, traceId);
+      }
       return service.detail(actor, incidentId, traceId);
     },
   };

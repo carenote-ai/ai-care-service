@@ -328,6 +328,42 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.body.data).toMatchObject({ isNoResponse: false, emergencyCall: null, isClosed: false, isFalseAlarm: false });
     });
 
+    it("섀도 판정 행이 있어도 담당자·보호자·관리자의 어떤 응답에도 판정 값이 없고, 있는 사건과 없는 사건의 응답이 같다 (#203)", async () => {
+      const withRow = await withGuardian();
+      const without = await withGuardian();
+      await db.insert(schema.shadowPredictions).values({
+        incidentId: withRow.incident.id,
+        modelName: "fall-filter-xyz",
+        modelVersion: "v-xyz",
+        fallProb: 0.8731,
+        predictedFall: true,
+        predictedAt: new Date(),
+      });
+      await db.insert(incidentClips).values({ incidentId: withRow.incident.id, deviceId: withRow.camera.id, fps: 15, startAt: new Date(), frames: [], schemaVersion: 2 });
+      const admin = await makeUser("ADMIN");
+      const leaks = ["fall_prob", "fallProb", "predicted_fall", "predictedFall", "shadow", "fall-filter-xyz", "v-xyz", "0.8731"];
+      const calls: [string, User][] = [
+        [`/incidents/${withRow.incident.id}`, withRow.guardian],
+        [`/incidents/${withRow.incident.id}`, withRow.primary],
+        [`/incidents/${withRow.incident.id}`, withRow.social],
+        [`/incidents/${withRow.incident.id}/clips`, withRow.primary],
+        [`/incidents?recipientId=${withRow.recipient.id}&limit=100`, withRow.primary],
+        [`/incidents?limit=100`, withRow.guardian],
+        [`/incidents?limit=100`, admin],
+      ];
+      for (const [url, user] of calls) {
+        const res = await req("GET", url, asToken(user));
+        for (const leak of leaks) expect(res.raw, `${url} ${user.role} ${leak}`).not.toContain(leak);
+      }
+      // 판정 행이 있는 사건과 없는 사건의 상세 모양과 알림·체인 값이 같습니다(식별자·시각·이름 같은 사건마다 다른 값만 뺌).
+      const shape = (v: unknown): unknown => (Array.isArray(v) ? v.map(shape) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)])) : typeof v);
+      const a = await detail(withRow.incident.id, withRow.primary);
+      const b = await detail(without.incident.id, without.primary);
+      expect(a.status).toBe(200);
+      expect(shape(a.body.data)).toEqual(shape(b.body.data));
+      expect(a.body.data).toMatchObject({ status: b.body.data.status });
+    });
+
     it("담당자가 알림을 열면 확인한 것으로, 조치하면 조치 결과와 종료로 보인다", async () => {
       const w = await withGuardian();
       const notification = await makeNotification(w.incident.id, w.primary.id);
@@ -398,6 +434,15 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(JSON.stringify(rows[0]!.detail)).not.toContain(ADDRESS_PLAIN);
     });
 
+    it("감지 폰의 자세 요약을 받은 지 40초 안이면 실시간 연결 끊김과 요약을 보이고, 넘으면 보이지 않는다 (F-ESC-11, #177)", async () => {
+      const s = await setup();
+      const stale = config.alert.recheck_summary_stale_sec;
+      const fresh = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST", postureSummary: "LYING", postureSummaryAt: new Date(Date.now() - 5_000) });
+      expect((await detail(fresh.id, s.primary)).body.data.chain.observation).toEqual({ isRealtimeOk: false, postureSummary: "LYING" });
+      await db.update(incidents).set({ postureSummaryAt: new Date(Date.now() - (stale + 5) * 1000) }).where(eq(incidents.id, fresh.id));
+      expect((await detail(fresh.id, s.primary)).body.data.chain.observation).toEqual({ isRealtimeOk: true, postureSummary: null });
+    });
+
     it("1·2차가 아닌 배정 담당자는 주소를 받지만 canAct가 거짓이고 1·2차 이름을 받는다", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id, s.camera.id);
@@ -462,6 +507,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         lateBySec: STALE_SEC + 130,
         features: { lyingRule: "FLOOR", lyingSince: "2026-12-08T14:00:00+09:00", stillSec: 600 },
         postureSummary: "LYING",
+        postureSummaryAt: new Date(),
       });
       await db.insert(incidentEvents).values({ incidentId: incident.id, kind: "RESUMED", occurredAt: new Date("2026-12-08T05:10:00Z") });
       await db.insert(emergencyCalls).values({ incidentId: incident.id, trigger: "NO_RESPONSE", payloadEnc: await cipher.encrypt("emergency_call", "{}"), acceptedAt: new Date("2026-12-08T05:20:00Z") });

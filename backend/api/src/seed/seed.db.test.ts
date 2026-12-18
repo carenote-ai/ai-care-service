@@ -12,8 +12,9 @@ import { createFieldCipher, createLogger, loadConfig, type FieldCipher, type Log
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { buildApp } from "../app.js";
 import { createDeviceTokenVerifier, signDeviceToken } from "../devices/device-token.js";
+import { authenticateRecipientDevice, signRecipientDeviceToken } from "../recipient-devices/index.js";
 import { runSeed, type SeedAccounts } from "./seed.js";
-import { SEED_DEVICE_TOKEN_IDS, SEED_IDS, SEED_LOGIN_IDS, SEED_RECIPIENT_CODE } from "./ids.js";
+import { SEED_DEVICE_TOKEN_IDS, SEED_IDS, SEED_LOGIN_IDS, SEED_RECIPIENT_CODE, SEED_RECIPIENT_PHONE_TOKEN_IDS } from "./ids.js";
 
 // 이슈 #89 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
 // 임시 데이터베이스를 만들고 끝나면 지웁니다. 비밀번호·이메일·키는 이 시험이 매번 만든 무작위 값입니다.
@@ -386,6 +387,14 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
   it("관리자 모의 낙상(#415)이 고를 수 있는 기기(`is_simulator`)는 시뮬레이터 기기 하나뿐이다", async () => {
     const simulators = await db.select({ id: devices.id }).from(devices).where(eq(devices.isSimulator, true));
     expect(simulators).toEqual([{ id: SEED_IDS.devices.simulator }]);
+  });
+
+  it("시뮬레이터 전용 대상자 폰(#170)이 시드 대상자에 한 대 있고, 그 토큰이 대상자 폰 토큰 확인을 통과한다", async () => {
+    const phones = await db.select().from(schema.recipientDevices).where(eq(schema.recipientDevices.recipientId, SEED_IDS.recipient));
+    expect(phones).toHaveLength(1);
+    expect(phones[0]).toMatchObject({ id: SEED_IDS.recipientPhones.simulator, tokenId: SEED_RECIPIENT_PHONE_TOKEN_IDS.simulator, revokedAt: null });
+    const token = signRecipientDeviceToken({ recipientDeviceId: SEED_IDS.recipientPhones.simulator, tokenId: SEED_RECIPIENT_PHONE_TOKEN_IDS.simulator }, SECRET);
+    expect(await authenticateRecipientDevice({ db, jwtSecret: SECRET }, token)).toEqual({ recipientDeviceId: SEED_IDS.recipientPhones.simulator, recipientId: SEED_IDS.recipient });
   });
 
   // ── 비밀번호를 잊었을 때: 시드로 다시 넣기(F-AUTH-09) ─────────────────────

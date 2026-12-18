@@ -6,6 +6,9 @@ import type { DevicePermissions } from "./permissions/devicePermissions.js";
 import { createPermissionStore } from "./permissions/permissionStore.js";
 import type { OfflineListStore } from "./offline/offlineList.js";
 import type { OfflineViewLogQueue } from "./offline/offlineViewLogs.js";
+import type { VisitLogDraftStore } from "./offline/visitLogDraft.js";
+import { createVersionGate } from "./version/versionGate.js";
+import type { EmergencyBandTarget } from "./push/emergencyBand.js";
 import { noPush, type PushSource } from "./push/index.js";
 import { createMemoryPushTokenStore, type PushTokenStore } from "./push/pushTokenStore.js";
 import { noRealtime, type RealtimeSource } from "./realtime/index.js";
@@ -36,6 +39,10 @@ export interface ServicesOptions {
   offlineList?: OfflineListStore;
   /** 서버 없이 본 기록. 없으면(PC 브라우저) 남기지 않습니다. */
   offlineViewLogs?: OfflineViewLogQueue;
+  /** 안부확인 입력 임시 저장. 없으면(PC 브라우저) 임시 저장을 하지 않습니다. */
+  visitLogDraft?: VisitLogDraftStore;
+  /** 로그인 전 긴급 띠가 보일 사건(#127). 없으면 띠를 보이지 않습니다. */
+  emergencyBand?: EmergencyBandTarget | null;
 }
 
 /** API 호출 함수와 세션을 이어 붙입니다. 서버냐 mock이냐는 `fetch` 하나로만 갈립니다. */
@@ -45,8 +52,15 @@ export function createServices(options: ServicesOptions): Services {
     refreshTokenStore: options.refreshTokenStore ?? createDevRefreshTokenStore(),
     crossTab: options.crossTab,
   });
+  // 서버가 앱 버전을 거절하면(403 `CLIENT_VERSION_UNSUPPORTED`) 업데이트 안내(`CM-091`)로 바꿉니다.
+  const versionGate = createVersionGate();
   const baseApi = createCareApi(
-    { baseUrl: options.baseUrl ?? API_BASE_URL, fetch: options.fetch, appVersion: options.appVersion ?? APP_VERSION },
+    {
+      baseUrl: options.baseUrl ?? API_BASE_URL,
+      fetch: options.fetch,
+      appVersion: options.appVersion ?? APP_VERSION,
+      onVersionUnsupported: (details) => versionGate.report(details),
+    },
     session,
   );
   const pushTokenStore = options.pushTokenStore ?? createMemoryPushTokenStore();
@@ -62,5 +76,5 @@ export function createServices(options: ServicesOptions): Services {
   session.attach(api);
   const realtime = typeof options.realtime === "function" ? options.realtime(session) : (options.realtime ?? noRealtime);
   const permissions = options.devicePermissions ? createPermissionStore(options.devicePermissions) : null;
-  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null, offlineViewLogs: options.offlineViewLogs ?? null };
+  return { api, session, realtime, push: options.push ?? noPush, feedback: options.feedback ?? silentFeedback, permissions, pushTokenStore, offlineList: options.offlineList ?? null, offlineViewLogs: options.offlineViewLogs ?? null, visitLogDraft: options.visitLogDraft ?? null, versionGate, emergencyBand: options.emergencyBand ?? null };
 }

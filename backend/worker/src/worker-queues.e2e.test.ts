@@ -5,7 +5,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { idempotencyKey } from "@ai-care/contracts";
-import { createLogger, loadConfig } from "@ai-care/shared";
+import { createLogger, findForbiddenLogContent, loadConfig } from "@ai-care/shared";
 import { migrateUp } from "@ai-care/shared/db";
 import { createEnvelope, startOutboxRuntime, type OutboxRuntime } from "@ai-care/shared/queue";
 
@@ -75,6 +75,11 @@ async function startFakeQueueServer(): Promise<FakeQueueServer> {
             },
           ],
         });
+        return;
+      }
+      if (action === "GetQueueAttributes") {
+        // 대기 중인 보고서 작업 수(`report_jobs_pending`, #168): 지금 쌓아 둔 메시지 수를 돌려줍니다.
+        reply({ Attributes: { ApproximateNumberOfMessages: String(queueUrl ? (pending.get(queueUrl)?.length ?? 0) : 0) } });
         return;
       }
       if (action === "SendMessage") {
@@ -229,6 +234,26 @@ describe("정기 워커(WORKER_QUEUES=report)를 실제로 띄운다", { timeout
     expect(sqs.calls.filter((c) => c.queueUrl === emergencyUrl())).toHaveLength(0);
     expect(running.output.join("")).toContain("정기 워커 시작");
     expectGracefulExit(await running.stop());
+  });
+
+  it("/metrics가 필수 지표와 대기 중인 보고서 작업 수를 Prometheus 형식으로 내고, 출력 로그에 금지 항목이 없다 (#168)", async () => {
+    const dbPassword = "pw-must-not-log-worker-7f3";
+    worker = await startWorker({ ...baseEnv(), DB_URL: `postgres://nobody:${dbPassword}@127.0.0.1:9/none` });
+    const running = worker;
+    expect(await waitFor(async () => ((await healthStatus(running.port)) === 200 ? 200 : undefined), "/health 200", running)).toBe(200);
+    const res = await fetch(`http://127.0.0.1:${running.port}/metrics`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/plain; version=0.0.4; charset=utf-8");
+    const text = await res.text();
+    for (const name of ["ws_active_connections", "http_requests_total", "http_request_duration_seconds", "report_jobs_pending"]) {
+      expect(text).toMatch(new RegExp(`^# TYPE ${name} `, "m"));
+    }
+    // 가짜 SQS는 쌓인 메시지가 없어 0입니다. 값은 보고서 큐에 물어 온 것입니다(아래 GetQueueAttributes 호출).
+    expect(text).toMatch(/^report_jobs_pending 0$/m);
+    expect(text).not.toContain("metrics_collect_failures_total{");
+    expect(sqs.calls.some((c) => c.action === "GetQueueAttributes" && c.queueUrl === reportUrl())).toBe(true);
+    expectGracefulExit(await running.stop());
+    expect(findForbiddenLogContent(running.output.join(""), [dbPassword])).toEqual([]);
   });
 
   it("긴급 큐 주소가 없거나 빈 값이어도 켜지고 /health가 200이다", async () => {

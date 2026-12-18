@@ -3,6 +3,7 @@ import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt } from "drizzle-o
 import * as schema from "../db/schema/index.js";
 import { buildAliases, createPersonalInfoMasker } from "../documents/pseudonymize.js";
 import { computeRecipientDayStats } from "../devices/device-uptime.js";
+import { findServerDownRanges } from "../devices/server-alive.js";
 import { loadRelatedNames } from "../documents/related-names.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import { requestGeneralNotification } from "../queue/general-notification.js";
@@ -28,6 +29,8 @@ export type DailyReportOutcome =
 
 export interface DailyReportDeps extends GenerateDailyReportDeps {
   db: OutboxDatabase;
+  /** 가동률 기준과 서버 꺼짐 판정 간격(`report.low_uptime_pct`, `report.server_down_gap_sec`, #766). 없으면 `LOW_UPTIME`을 판정하지 않고 꺼진 시간도 빼지 않습니다. */
+  uptime?: { lowUptimePct: number; serverDownGapSec: number };
 }
 
 export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<DailyReportOutcome, void> {
@@ -169,8 +172,14 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
         reportId: incidentReports.find((entry) => entry.incidentId === row.id)?.id ?? null,
       })) satisfies DailyIncident[],
       activityBatches: batchRows,
-      // 개발 환경에서 서버가 꺼져 있던 시간은 기록한 곳이 없어 아직 분모에서 빼지 못합니다(명세 02 F-DEV-04).
-      cameras: await computeRecipientDayStats(db, { recipientId, dayStart, includeDeviceIds: [...new Set(batchRows.map((row) => row.deviceId))] }),
+      // 서버가 꺼져 있던 시간(생존 신호가 끊긴 구간)은 가동률 분모에서 뺍니다(명세 02 F-DEV-04).
+      cameras: await computeRecipientDayStats(db, {
+        recipientId,
+        dayStart,
+        excludedRanges: deps.uptime ? await findServerDownRanges(db, { from: dayStart, to: new Date(dayStart.getTime() + DAY_MS), gapSec: deps.uptime.serverDownGapSec }) : [],
+        includeDeviceIds: [...new Set(batchRows.map((row) => row.deviceId))],
+      }),
+      lowUptimePct: deps.uptime?.lowUptimePct,
     };
     // 이름은 가명으로(대상자·쓴 생활지원사·배정 담당자·보호자), 메모 속 전화번호·주소 등은 자리표로 바꿔 보냅니다.
     const names = await loadRelatedNames(db, recipientId);

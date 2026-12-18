@@ -22,6 +22,9 @@ const SUMMARY_FIELDS = [
   "liveVideoConsentedAt",
   "isGuardianAlertEnabled",
   "onlineDeviceCount",
+  // 잘못된 자동 신고 경고(F-INC-04 6번, #677). 경고 여부는 서버가 설정 기준값으로 정해 줍니다.
+  "falseAutoCallCount",
+  "isFalseAutoCallWarning",
 ] as const satisfies readonly (keyof RecipientAdminDetail)[];
 
 export type RecipientSummary = Pick<RecipientAdminDetail, (typeof SUMMARY_FIELDS)[number]>;

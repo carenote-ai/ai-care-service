@@ -1,6 +1,8 @@
 package cloud.carenoteai.detect.realtime
 
 import cloud.carenoteai.detect.api.DeviceStateTransport
+import cloud.carenoteai.detect.api.PostureSummary
+import cloud.carenoteai.detect.api.PostureSummaryReport
 import cloud.carenoteai.detect.api.StateFetchResult
 import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.outbox.EventScheduler
@@ -145,6 +147,70 @@ class IncidentModeTest {
     }
 }
 
+class PostureSummaryTest {
+    private val mode = IncidentMode { }
+
+    /** 분석 스레드가 좌표 전송과 따로 자세를 기록하는 길(`DetectionService.streamFrame`). 좌표를 보내지 않아도(WebSocket 끊김) 요약이 만들어져야 합니다. */
+    private fun posture(p: Posture, nowMs: Long) = mode.recordPosture(p, nowMs)
+
+    @Test
+    fun `사건 모드가 아니면 자세 요약을 만들지 않고, 자세를 기록하지도 않는다`() {
+        assertNull(mode.nextSummary(0L, 10_000L))
+        mode.recordPosture(Posture.LYING, 0L)
+        mode.start(INCIDENT, 0L)
+        assertEquals(PostureSummary.NOT_VISIBLE, mode.nextSummary(1L, 10_000L)!!.posture)
+    }
+
+    @Test
+    fun `좌표를 한 번도 보내지 않아도(WebSocket 끊김) 기록한 자세가 요약이 된다`() {
+        mode.start(INCIDENT, 0L)
+        posture(Posture.LYING, 100L)
+        assertEquals(PostureSummary.LYING, mode.nextSummary(200L, 10_000L)!!.posture)
+    }
+
+    @Test
+    fun `마지막 자세를 요약으로 바꾼다 누움, 앉음과 섬은 한 값, 모름은 사람 안 보임`() {
+        mode.start(INCIDENT, 0L)
+        posture(Posture.LYING, 1_000L)
+        assertEquals(PostureSummary.LYING, mode.nextSummary(2_000L, 10_000L)!!.posture)
+        posture(Posture.SITTING, 3_000L)
+        assertEquals(PostureSummary.SIT_OR_STAND, mode.nextSummary(4_000L, 10_000L)!!.posture)
+        posture(Posture.STANDING, 5_000L)
+        assertEquals(PostureSummary.SIT_OR_STAND, mode.nextSummary(6_000L, 10_000L)!!.posture)
+        posture(Posture.UNKNOWN, 7_000L)
+        assertEquals(PostureSummary.NOT_VISIBLE, mode.nextSummary(8_000L, 10_000L)!!.posture)
+    }
+
+    @Test
+    fun `자세를 받은 지 오래됐거나 한 번도 없으면 사람 안 보임이다`() {
+        mode.start(INCIDENT, 0L)
+        assertEquals(PostureSummary.NOT_VISIBLE, mode.nextSummary(1_000L, 10_000L)!!.posture)
+        posture(Posture.LYING, 1_000L)
+        assertEquals(PostureSummary.NOT_VISIBLE, mode.nextSummary(11_001L, 10_000L)!!.posture)
+    }
+
+    @Test
+    fun `재확인 중이 아니면 요청 번호는 null, 순번은 0이다`() {
+        mode.start(INCIDENT, 0L)
+        posture(Posture.LYING, 0L)
+        assertEquals(PostureSummaryReport(PostureSummary.LYING, null, 0), mode.nextSummary(1L, 10_000L))
+    }
+
+    @Test
+    fun `재확인 중이면 좌표와 같은 순번을 이어 센다`() {
+        mode.onRecheckRequest(INCIDENT, REQUEST, 0L)
+        assertEquals(1, mode.nextFrame(DEVICE, Posture.LYING, body(), JOINTS)!!.seq)
+        posture(Posture.LYING, 100L)
+        val summary = mode.nextSummary(200L, 10_000L)!!
+        assertEquals(REQUEST, summary.recheckRequestId)
+        assertEquals(2, summary.seq)
+        assertEquals(3, mode.nextFrame(DEVICE, Posture.LYING, body(), JOINTS)!!.seq)
+        // 새 요청을 받으면 처음부터 다시 센다.
+        mode.onRecheckRequest(INCIDENT, NEXT_REQUEST, 400L)
+        assertEquals(1, mode.nextSummary(500L, 10_000L)!!.seq)
+    }
+}
+
 class StatePollerTest {
     private val creds = DeviceCredentials("https://example.test", DEVICE, "token")
     private val timing = StatePollTiming(pollSec = 60, pollIncidentSec = 30, unreachableStopMin = 30)
@@ -226,5 +292,71 @@ class StatePollerTest {
         waiting.start()
         assertEquals(0, calls)
         assertTrue(scheduler.delays.isEmpty())
+    }
+
+    // ── 자세 요약 (F-ESC-11, #177) ──
+    private val sentSummaries = mutableListOf<PostureSummaryReport?>()
+    private val summaryTransport = object : DeviceStateTransport {
+        override fun fetch(credentials: DeviceCredentials): StateFetchResult = fetch(credentials, null)
+
+        override fun fetch(credentials: DeviceCredentials, summary: PostureSummaryReport?): StateFetchResult {
+            sentSummaries += summary
+            return results.removeFirstOrNull() ?: StateFetchResult.Failed(null)
+        }
+    }
+    private val summaryPoller = StatePoller(summaryTransport, { creds }, { timing }, mode, { now }, scheduler) { revoked++ }
+
+    @Test
+    fun `사건 모드에서는 상태 조회에 자세 요약을 싣고, 평소에는 싣지 않는다`() {
+        results += incident(null)
+        summaryPoller.start()
+        assertEquals(listOf<PostureSummaryReport?>(null), sentSummaries)
+        mode.start(INCIDENT, 0L)
+        mode.recordPosture(Posture.LYING, 0L)
+        results += incident(INCIDENT)
+        scheduler.runNext()
+        assertEquals(PostureSummary.LYING, sentSummaries.last()!!.posture)
+    }
+
+    @Test
+    fun `재확인 중 요청 번호가 틀려 409로 거부되면 새 번호를 받아 와 처음 순번으로 한 번 더 보낸다`() {
+        mode.onRecheckRequest(INCIDENT, REQUEST, 0L)
+        mode.recordPosture(Posture.LYING, 0L)
+        results += StateFetchResult.Rejected
+        results += StateFetchResult.Received(DeviceState(true, INCIDENT, NEXT_REQUEST))
+        results += StateFetchResult.Received(DeviceState(true, INCIDENT, NEXT_REQUEST))
+        summaryPoller.start()
+        // 거부된 호출, 요약 없이 번호를 받아 오는 호출, 새 번호와 순번 1로 다시 보낸 호출
+        assertEquals(3, sentSummaries.size)
+        assertEquals(REQUEST, sentSummaries[0]!!.recheckRequestId)
+        assertNull(sentSummaries[1])
+        assertEquals(NEXT_REQUEST, sentSummaries[2]!!.recheckRequestId)
+        assertEquals(1, sentSummaries[2]!!.seq)
+        assertTrue(mode.isActive)
+    }
+
+    @Test
+    fun `요청 번호 없이 보낸 요약에 서버가 번호를 알려 주면 그 번호로 한 번 더 보낸다`() {
+        mode.start(INCIDENT, 0L)
+        mode.recordPosture(Posture.LYING, 0L)
+        results += StateFetchResult.Received(DeviceState(true, INCIDENT, REQUEST))
+        results += StateFetchResult.Received(DeviceState(true, INCIDENT, REQUEST))
+        summaryPoller.start()
+        assertEquals(2, sentSummaries.size)
+        assertNull(sentSummaries[0]!!.recheckRequestId)
+        assertEquals(REQUEST, sentSummaries[1]!!.recheckRequestId)
+    }
+
+    @Test
+    fun `거부된 응답도 서버에 닿은 것으로 센다`() {
+        mode.start(INCIDENT, 0L)
+        results += StateFetchResult.Rejected
+        results += StateFetchResult.Rejected
+        results += StateFetchResult.Rejected
+        now = 29 * MINUTE_MS
+        summaryPoller.start()
+        now = 31 * MINUTE_MS
+        summaryPoller.pollNow()
+        assertTrue(mode.isActive)
     }
 }

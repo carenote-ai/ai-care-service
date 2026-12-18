@@ -32,4 +32,5 @@ export {
   type FcmMessage,
   type FcmSendOutcome,
   type FcmTokenStore,
+  type PushTokenOwner,
 } from "./fcm-dispatcher.js";

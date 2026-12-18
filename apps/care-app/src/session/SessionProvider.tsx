@@ -4,6 +4,7 @@ import { ApiError, NetworkError, type CareApi, type Me } from "../api/index.js";
 import type { AlertFeedback } from "../features/emergency/feedback.js";
 import type { PermissionStore } from "../permissions/permissionStore.js";
 import { needsPermissionSetup } from "../permissions/steps.js";
+import type { EmergencyBandTarget } from "../push/emergencyBand.js";
 import type { PushSource } from "../push/index.js";
 import type { PushTokenStore } from "../push/pushTokenStore.js";
 import type { RealtimeSource } from "../realtime/index.js";
@@ -11,6 +12,8 @@ import { ROUTES } from "../routes.js";
 import { decideDestination, type BlockReason, type Destination } from "./destination.js";
 import type { OfflineListStore } from "../offline/offlineList.js";
 import type { OfflineViewLogQueue } from "../offline/offlineViewLogs.js";
+import type { VisitLogDraftStore } from "../offline/visitLogDraft.js";
+import type { VersionGate } from "../version/versionGate.js";
 import type { SessionManager } from "./SessionManager.js";
 
 export interface Services {
@@ -30,6 +33,12 @@ export interface Services {
   offlineList?: OfflineListStore | null;
   /** 서버 없이 본 기록(F-OPS-07). 담당자 앱 셸(Android)에만 있습니다. */
   offlineViewLogs?: OfflineViewLogQueue | null;
+  /** 안부확인 입력 임시 저장(F-VLOG-06). 앱 셸(Android)에만 있고 PC 브라우저는 `null`·없음이라 임시 저장을 하지 않습니다. */
+  visitLogDraft?: VisitLogDraftStore | null;
+  /** 서버가 앱 버전을 거절했는지(`CM-091`) */
+  versionGate?: VersionGate | null;
+  /** 로그인 전 긴급 띠가 보일 사건(#127). 긴급 알림을 눌러 내장 화면으로 열렸을 때만 있습니다. */
+  emergencyBand?: EmergencyBandTarget | null;
 }
 
 const ServicesContext = createContext<Services | null>(null);
@@ -91,7 +100,7 @@ const CHECKING: State = { status: "checking", me: null, destination: null, mustC
 const ANONYMOUS: State = { status: "anonymous", me: null, destination: null, mustChangePassword: false, blocked: null, loggedOut: false };
 
 export function SessionProvider({ services, children }: { services: Services; children: ReactNode }) {
-  const { api, session, permissions, pushTokenStore } = services;
+  const { api, session, permissions, pushTokenStore, visitLogDraft } = services;
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>(CHECKING);
   const [attempt, setAttempt] = useState(0);
@@ -181,6 +190,8 @@ export function SessionProvider({ services, children }: { services: Services; ch
         } catch {
           // 서버의 로그아웃이 실패해도 이 기기에서는 로그인이 풀립니다.
         }
+        // 로그아웃하면 안부확인 입력 임시 저장을 지웁니다(F-VLOG-06). 지우지 못해도 로그아웃은 합니다(다른 사람에게는 보이지 않고 기한이 지나면 지워짐).
+        await visitLogDraft?.clear().catch(() => undefined);
         signOut({ ...ANONYMOUS, loggedOut: true });
       },
       async refresh() {
@@ -195,7 +206,7 @@ export function SessionProvider({ services, children }: { services: Services; ch
       },
       retry: () => setAttempt((n) => n + 1),
     }),
-    [state, session, enter, signOut, pushTokenStore],
+    [state, session, enter, signOut, pushTokenStore, visitLogDraft],
   );
 
   return (

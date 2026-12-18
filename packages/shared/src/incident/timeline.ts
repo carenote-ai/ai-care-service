@@ -1,15 +1,16 @@
 // 사건 타임라인 줄 만들기 (명세 03 F-INC-06의 `P0` 부분, 06장 8-6, 이슈 #137). api의 `GET /incidents/{id}/timeline`과 사건 보고서 생성(#159)이 같이 씁니다.
 // `incident_events`(단계 전환·재확인 결과 등)에 사건 생성(`incidents`), 조치(`incident_actions`), 발송·도착·열람·실패(`notification_events`),
-// 결과 분류·종료(`incidents`)를 더해 시간순으로 돌려줍니다(06장 3-4, G-53). 읽기만 하고 어떤 행도 고치지 않으며, 권한 확인은 부르는 쪽이 합니다.
+// 결과 분류·종료(`incidents`), 담당자 메모(`incident_notes`, #178)를 더해 시간순으로 돌려줍니다(06장 3-4, G-53). 읽기만 하고 어떤 행도 고치지 않으며, 권한 확인은 부르는 쪽이 합니다.
 // `detail`에는 ID·코드·횟수만 넣습니다(이름·주소·전화번호·알림 문구 없음). 알림·조치·종료 줄은 키를 하나씩 골라 넣고,
 // `incident_events` 줄은 종류별 허용 목록(`EVENT_DETAIL_KEYS`)의 키만, 값이 숫자·불리언·코드일 때만 내보냅니다.
+// 메모 줄만 사람이 쓴 글(`detail.text`, 06장 8-6)이 들어 있어 출처가 `INPUT`입니다. 메모 글은 로그·푸시·지표에 넣지 않습니다.
 import { TimelineKind, type TimelineEntry } from "@ai-care/contracts";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { incidents } from "../db/schema/index.js";
 import * as schema from "../db/schema/index.js";
 import type { DbExecutor } from "../queue/outbox.js";
 
-const { devices, incidentActions, incidentDevices, incidentEvents, notificationEvents, notifications, users } = schema;
+const { devices, incidentActions, incidentDevices, incidentEvents, incidentNotes, notificationEvents, notifications, users } = schema;
 
 export interface TimelineSourceIncident {
   id: string;
@@ -37,7 +38,7 @@ const COMMON_KEYS = ["reason", "trigger", "step", "fromStep", "toStep", "fromPha
 
 /**
  * 종류별로 더 내보내는 키(허용 목록). 여기에 없는 키는 저장돼 있어도 응답에 싣지 않습니다.
- * `NOTE`(메모 글, #178)처럼 사람이 쓴 글이 들어가는 종류는 키를 두지 않습니다(빈 `detail`).
+ * `NOTE`는 `incident_events.kind`에 없고 `incident_notes`에서 읽습니다(아래 `listIncidentNotes`).
  */
 const EVENT_DETAIL_KEYS: Partial<Record<TimelineKind, readonly string[]>> = {
   LATE_RECORD: [...COMMON_KEYS, "lateBySec", "eventId"],
@@ -121,16 +122,31 @@ async function listTimelineActions(db: DbExecutor, incidentId: string) {
     .orderBy(asc(incidentActions.actedAt), asc(incidentActions.createdAt));
 }
 
+/** 담당자 메모. `noted_at`(메모가 가리키는 시각) 순, 같으면 쓴 순서입니다. */
+async function listIncidentNotes(db: DbExecutor, incidentId: string) {
+  return db
+    .select({ notedAt: incidentNotes.notedAt, content: incidentNotes.content })
+    .from(incidentNotes)
+    .where(eq(incidentNotes.incidentId, incidentId))
+    .orderBy(asc(incidentNotes.notedAt), asc(incidentNotes.createdAt));
+}
+
+/** 메모 한 줄(06장 8-6의 `NOTE`). 메모 추가 API의 응답도 이 모양입니다. */
+export function noteEntry(note: { notedAt: Date; content: string }): TimelineEntry {
+  return { at: note.notedAt.toISOString(), kind: "NOTE", source: "INPUT", detail: { text: note.content } };
+}
+
 /** 사건 하나의 타임라인을 시간순으로 만듭니다. */
 export async function loadIncidentTimeline(db: DbExecutor, incident: TimelineSourceIncident): Promise<TimelineEntry[]> {
-  const [deviceLabel, events, pushes, actions] = await Promise.all([
+  const [deviceLabel, events, pushes, actions, notes] = await Promise.all([
     findFirstCameraLabel(db, incident.id),
     listIncidentEvents(db, incident.id),
     listNotificationEvents(db, incident.id),
     listTimelineActions(db, incident.id),
+    listIncidentNotes(db, incident.id),
   ]);
 
-  const rows: Array<{ at: Date; kind: TimelineKind; detail: Record<string, unknown> }> = [];
+  const rows: Array<{ at: Date; kind: TimelineKind; detail: Record<string, unknown>; source?: "INPUT" }> = [];
   rows.push({ at: incident.detectedAt, kind: "DETECTED", detail: { type: incident.type, deviceLabel } });
   for (const event of events) {
     if (isTimelineKind(event.kind)) rows.push({ at: event.occurredAt, kind: event.kind, detail: detailOf(event.kind, event.detail) });
@@ -154,6 +170,9 @@ export async function loadIncidentTimeline(db: DbExecutor, incident: TimelineSou
   for (const action of actions) {
     rows.push({ at: action.actedAt, kind: "ACTION", detail: { actionId: action.id, actionType: action.actionType, closeMethod: action.closeMethod, actedBy: action.userId } });
   }
+  for (const note of notes) {
+    rows.push({ at: note.notedAt, kind: "NOTE", detail: { text: note.content }, source: "INPUT" });
+  }
   if (incident.outcome !== null && incident.outcomeAt !== null) {
     rows.push({ at: incident.outcomeAt, kind: "OUTCOME", detail: { outcome: incident.outcome } });
   }
@@ -165,5 +184,5 @@ export async function loadIncidentTimeline(db: DbExecutor, incident: TimelineSou
   return rows
     .map((row, index) => ({ row, index }))
     .sort((a, b) => a.row.at.getTime() - b.row.at.getTime() || (RANK[a.row.kind] ?? 5) - (RANK[b.row.kind] ?? 5) || a.index - b.index)
-    .map(({ row }) => ({ at: row.at.toISOString(), kind: row.kind, source: "AUTO" as const, detail: row.detail }));
+    .map(({ row }) => ({ at: row.at.toISOString(), kind: row.kind, source: row.source ?? ("AUTO" as const), detail: row.detail }));
 }

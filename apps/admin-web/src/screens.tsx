@@ -68,7 +68,7 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-040", name: "대상자 목록", path: ROUTES.recipients, component: screen(() => import("./pages/AD-040_RecipientList/RecipientList.js"), "RecipientList") },
 
-  { id: "AD-041", name: "대상자 등록·수정", path: ROUTES.recipientNew, morePaths: [ROUTES.recipientEdit], component: screen(() => import("./pages/AD-041_RecipientForm/RecipientForm.js"), "RecipientForm") },
+  { id: "AD-041", name: "대상자 수정", path: ROUTES.recipientEdit, component: screen(() => import("./pages/AD-041_RecipientForm/RecipientForm.js"), "RecipientForm") },
 
   { id: "AD-042", name: "대상자 상세", path: ROUTES.recipientDetail, component: screen(() => import("./pages/AD-042_RecipientDetail/RecipientDetail.js"), "RecipientDetail") },
 
@@ -82,7 +82,7 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-062", name: "발송 실패 이력", path: ROUTES.deliveryFailures, component: screen(() => import("./pages/AD-062_DeliveryFailures/DeliveryFailures.js"), "DeliveryFailures") },
 
-  { id: "AD-063", name: "보고서·안부확인 조회", path: ROUTES.reports, component: null },
+  { id: "AD-063", name: "보고서·안부확인 조회", path: ROUTES.reports, component: screen(() => import("./pages/AD-063_Reports/Reports.js"), "Reports") },
 
   { id: "AD-070", name: "감사 로그", path: ROUTES.auditLogs, component: screen(() => import("./pages/AD-070_AuditLogs/AuditLogs.js"), "AuditLogs") },
 
@@ -111,7 +111,7 @@ export const MENU: readonly MenuItem[] = [
 
   { label: "발송 실패", screen: "AD-062", ready: true },
 
-  { label: "보고서 조회", screen: "AD-063", ready: false },
+  { label: "보고서 조회", screen: "AD-063", ready: true },
 
   { label: "감사 로그", screen: "AD-070", ready: true },
 

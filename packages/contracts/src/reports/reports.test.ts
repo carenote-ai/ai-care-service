@@ -1,6 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ReportApprovalResponse, ReportBulkApprovalRequest, ReportDetail, ReportEditRequest, ReportRejectionRequest, ReportListItem, ReportListQuery } from "./index.js";
+import {
+  INCIDENT_SUPPLEMENT_TEXT_MAX,
+  ReportApprovalResponse,
+  ReportBulkApprovalRequest,
+  ReportDetail,
+  ReportEditRequest,
+  ReportRegenerationRequest,
+  ReportRejectionRequest,
+  ReportListItem,
+  ReportListQuery,
+} from "./index.js";
 
 const at = "2026-12-08T14:32:44+09:00";
 
@@ -82,5 +92,16 @@ describe("보고서 수정·일괄 승인 요청", () => {
     expect(ReportRejectionRequest.safeParse({}).success).toBe(true);
     expect(ReportRejectionRequest.safeParse({ reason: "가".repeat(500) }).success).toBe(true);
     expect(ReportRejectionRequest.safeParse({ reason: "가".repeat(501) }).success).toBe(false);
+  });
+
+  it("보완 완료 본문은 비어 있거나 사건 보고서의 입력 칸 4개(모두 선택)만 받는다", () => {
+    expect(ReportRegenerationRequest.safeParse({}).success).toBe(true);
+    expect(ReportRegenerationRequest.safeParse({ supplement: {} }).success).toBe(true);
+    const supplement = { cause: "미끄러짐", hospital: "○○병원", guardianContactResult: "통화함", plan: "매트 설치" };
+    expect(ReportRegenerationRequest.parse({ supplement: { ...supplement, cause: "  미끄러짐  " } })).toEqual({ supplement });
+    expect(ReportRegenerationRequest.safeParse({ supplement: { cause: "   " } }).success).toBe(false);
+    expect(ReportRegenerationRequest.safeParse({ supplement: { cause: "가".repeat(INCIDENT_SUPPLEMENT_TEXT_MAX + 1) } }).success).toBe(false);
+    expect(ReportRegenerationRequest.safeParse({ supplement: { why: "x" } }).success).toBe(false);
+    expect(ReportRegenerationRequest.safeParse({ reason: "x" }).success).toBe(false);
   });
 });

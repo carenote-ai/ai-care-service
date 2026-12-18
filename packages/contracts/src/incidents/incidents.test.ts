@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { ERRORS } from "../errors/index.js";
 import { without } from "../test-helpers.js";
 import {
+  TIMELINE_NOTE_TEXT_MAX,
+  TimelineNoteCreateRequest,
+  TimelineNoteCreateResponse,
   ACTION_MEMO_MAX_LENGTH,
   ActionRequest,
   ActionResponse,
@@ -292,8 +295,12 @@ describe("조치 기록 요청 (F-INC-03, 06장 3-2)", () => {
     expect(ActionRequest.safeParse({ ...base, actionType: "CALL_119", closeMethod: "CALL_119" }).success).toBe(false);
   });
 
-  it("담당자가 고르지 않는 조치 종류와 종료 수단은 받지 않는다", () => {
+  it("낙상 체인 전환은 종료 수단 없이 받고, 보내면 거부한다 (F-INC-08)", () => {
+    expect(ActionRequest.safeParse({ ...base, actionType: "ESCALATE_CHAIN" }).success).toBe(true);
     expect(ActionRequest.safeParse({ ...base, actionType: "ESCALATE_CHAIN", closeMethod: "PHONE" }).success).toBe(false);
+  });
+
+  it("담당자가 고르지 않는 종료 수단은 받지 않는다", () => {
     for (const closeMethod of ["SELF_CONFIRM", "CALL_119", "NEW_INCIDENT"]) {
       expect(ActionRequest.safeParse({ ...base, actionType: "ON_SITE", closeMethod }).success).toBe(false);
     }
@@ -477,5 +484,23 @@ describe("보호자용 사건 상세 (GD-020)", () => {
   it("담당자 조치에 상위 담당자 전환 같은 값은 받지 않는다", () => {
     const action = { actionType: "ESCALATE_CHAIN", actedAt: detail.detectedAt };
     expect(GuardianIncidentDetail.safeParse({ ...detail, staff: { ...detail.staff, action } }).success).toBe(false);
+  });
+});
+
+describe("타임라인 메모 (F-INC-06, #178)", () => {
+  it("글은 앞뒤 공백을 빼고 1~500자, 시각은 선택이다", () => {
+    expect(TimelineNoteCreateRequest.parse({ text: "  전화, 미수신 " })).toEqual({ text: "전화, 미수신" });
+    expect(TimelineNoteCreateRequest.safeParse({ text: "전화", notedAt: "2026-12-08T14:35:00+09:00" }).success).toBe(true);
+    expect(TimelineNoteCreateRequest.safeParse({ text: "   " }).success).toBe(false);
+    expect(TimelineNoteCreateRequest.safeParse({ text: "가".repeat(TIMELINE_NOTE_TEXT_MAX + 1) }).success).toBe(false);
+    expect(TimelineNoteCreateRequest.safeParse({ text: "전화", notedAt: "14:35" }).success).toBe(false);
+    expect(TimelineNoteCreateRequest.safeParse({ text: "전화", source: "AUTO" }).success).toBe(false);
+  });
+
+  it("응답은 출처가 [입력]인 NOTE 줄이다", () => {
+    const entry = { at: "2026-12-08T14:35:00+09:00", kind: "NOTE", source: "INPUT", detail: { text: "전화, 미수신" } };
+    expect(TimelineNoteCreateResponse.safeParse(entry).success).toBe(true);
+    expect(TimelineNoteCreateResponse.safeParse({ ...entry, source: "AUTO" }).success).toBe(false);
+    expect(TimelineNoteCreateResponse.safeParse({ ...entry, kind: "ACTION" }).success).toBe(false);
   });
 });

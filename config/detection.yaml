@@ -13,8 +13,6 @@ common:
     still_move_ratio: 0.05
     baseline_ratio: 2.0 # P1
     baseline_days: 7 # P1
-    sleep_still_min: 120 # 취침 시간대 침실의 누움 기준 (회의1202 4·13번)
-    after_recovery_still_min: 5 # 회복 확인 대기 중 다시 누웠을 때의 누움 기준 (회의1202 확인 5)
     floor_margin_ratio: 0.1 # 바닥 기준선 "근처"의 범위(화면 높이 비율) (부록 B 184번)
   fall:
     score_threshold: 70 # 임시값. 2주차 측정 뒤 고침 (명세 부록 B 2번)
@@ -118,6 +116,9 @@ common:
     daily_batch_time: "10:00" # 일일 리포트 작업을 등록하는 시각(KST). 상용 운영은 06:00 권장
     daily_backfill_day: 7 # 일일 리포트가 빠진 날을 보충하는 최근 날 수 (F-RPT-01 2번)
     worker_concurrency: 2 # 보고서를 동시에 만드는 수
+    low_uptime_pct: 80 # 카메라 가동률이 이 값(%) 미만이면 일일 리포트에 LOW_UPTIME 이상 소견을 붙임 (F-RPT-01, #766)
+    server_alive_interval_sec: 60 # 서버가 살아 있다는 신호를 남기는 주기. 신호가 끊긴 구간을 가동률 분모에서 뺌 (F-DEV-04, #766)
+    server_down_gap_sec: 180 # 신호 사이가 이보다 길면 그 사이를 서버가 꺼져 있던 시간으로 봄 (F-DEV-04, #766)
     llm_timeout_sec: 120 # LLM 호출 제한시간
     generate_retry_count: 3 # 보고서 생성 재시도 횟수
     resend_max_count: 3 # 받는 사람 하나에게 다시 보낼 수 있는 횟수 (보안 SR-09)
@@ -197,6 +198,8 @@ profiles:
       floor_still_min: 5
       non_bedroom_still_min: 10
       daytime_still_min: 30
+      sleep_still_min: 120 # 취침 시간대 침실의 누움 기준 (회의1202 4·13번)
+      after_recovery_still_min: 5 # 회복 확인 대기 중 다시 누웠을 때의 누움 기준 (회의1202 확인 5)
     fall:
       still_after_lying_sec: 30 # "누운 뒤 움직임 적음"의 기준 시간. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 180·327번)
     alert: # 알림 체인 타이머. 시연 프로필만 짧게 둠 (#150)
@@ -213,6 +216,8 @@ profiles:
       floor_still_min: 1
       non_bedroom_still_min: 1
       daytime_still_min: 2
+      sleep_still_min: 3 # [제안] 취침 시간대 침실의 누움 시연값 (03 F-DET-04 표)
+      after_recovery_still_min: 1 # [제안] 회복 확인 대기 중 다시 누웠을 때 시연값 (03 F-DET-04 표)
     fall:
       still_after_lying_sec: 30 # "누운 뒤 움직임 적음" 기준 시간. #669에서 5로 줄였다가 '보통' 값으로 되돌림(#673). 실제로 쓰는 값은 fall_sensitivity 묶음 (부록 B 327번)
     ai:

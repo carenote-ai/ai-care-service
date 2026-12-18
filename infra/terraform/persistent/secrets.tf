@@ -1,4 +1,4 @@
-# Secrets Manager 보관함 22개 (인프라 3.16). 이름은 ai-care/<용도>.
+# Secrets Manager 보관함 25개 (인프라 3.16). 이름은 ai-care/<용도>.
 # 보관함(껍데기)만 Terraform으로 만듭니다.
 # aws_secretsmanager_secret_version은 만들지 않습니다. 값을 Terraform으로 넣으면
 # 비밀이 state 파일에 남기 때문입니다. 값은 인프라 담당이 AWS CLI로 직접 넣습니다.
@@ -13,6 +13,7 @@ resource "aws_secretsmanager_secret" "this" {
     "litellm/salt-key",   # LiteLLM이 DB에 저장하는 자격 증명 암호화 키. 한 번 정하면 바꾸지 않음(SPEC-llm)
     "litellm/db",         # LiteLLM 사용량·가상 키 저장용 RDS 계정 litellm(SPEC-llm 결정 3)
     "litellm/worker-key", # 정기 워커용 LiteLLM 가상 키(report 모델만). LiteLLM이 발급(SPEC-llm)
+    "vllm/api-key",       # vLLM 서버 API 키. LiteLLM만 알고 vLLM 을 부름(#899). hex 문자열
     "redis/password",
     "discord/ops-webhook-url",
     "discord/app-ops-webhook-url", # 앱 운영 알림 채널(PR #750). 인프라 알림은 위 ops-webhook-url 그대로
@@ -33,4 +34,30 @@ resource "aws_secretsmanager_secret" "this" {
   name                    = "ai-care/${each.key}"
   kms_key_id              = aws_kms_key.service.arn
   recovery_window_in_days = 7
+}
+
+# 보안팀 LiteLLM 시험용 가상 키(12/18 결정). ai-care/ 밖에 두어 ESO·앱 역할(ai-care/* 읽기)이 못 읽게 하고,
+# 서비스 KMS 키 대신 AWS 관리 키로 암호화함(보안팀에 서비스 키 권한을 주지 않음). 읽기는 보관함 정책으로 sec01·sec02 만
+# 값은 인프라 담당이 LiteLLM 에서 발급해 넣음. 폐기 요청이 오면 LiteLLM 키 삭제 후 이 블록을 지움
+resource "aws_secretsmanager_secret" "sec_test_litellm_key" {
+  name                    = "sec-test/litellm-key"
+  description             = "보안팀 LiteLLM 시험용 가상 키(report·report-fallback·embedding, 예산 10달러, 14일)"
+  recovery_window_in_days = 0
+}
+
+data "aws_iam_policy_document" "sec_test_litellm_key" {
+  statement {
+    sid       = "SecTestersRead"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = [for u in ["sec01", "sec02"] : "arn:${local.partition}:iam::${local.account_id}:user/${u}"]
+    }
+  }
+}
+
+resource "aws_secretsmanager_secret_policy" "sec_test_litellm_key" {
+  secret_arn = aws_secretsmanager_secret.sec_test_litellm_key.arn
+  policy     = data.aws_iam_policy_document.sec_test_litellm_key.json
 }

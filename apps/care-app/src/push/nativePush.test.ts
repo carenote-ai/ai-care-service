@@ -40,13 +40,26 @@ describe("createNativePushSource.subscribe (앞에 있을 때 받은 FCM 데이�
 });
 
 describe("createNativePushSource.onNotificationTap (알림을 눌러 들어옴)", () => {
-  it("알림 ID와 사건 ID를 넘긴다", async () => {
+  it("알림 ID와 사건 ID, 알림 종류를 넘긴다", async () => {
     const f = fakePlugin();
     const taps: unknown[] = [];
     createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
     await flush();
     f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, type: "INCIDENT_STEP", channel: "EMERGENCY" } } });
-    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT }]);
+    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT, notificationType: "INCIDENT_STEP" }]);
+  });
+
+  it("알림 종류가 contracts에 없는 값이면 그 값만 버리고 사건 화면으로는 보낸다(이슈 136)", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, type: "DISPATCH_CHECK" } } });
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, type: "NOT_A_TYPE" } } });
+    expect(taps).toEqual([
+      { notificationId: NOTIF, incidentId: INCIDENT, notificationType: "DISPATCH_CHECK" },
+      { notificationId: NOTIF, incidentId: INCIDENT },
+    ]);
   });
 
   it("긴급 알림의 대상자 번호(UUID)를 함께 넘기고, UUID가 아니면 그 번호만 버린다", async () => {
@@ -85,7 +98,7 @@ describe("createNativePushSource.onNotificationTap (앱이 꺼진 동안 쌓인 
     const data = { notificationId: NOTIF, incidentId: INCIDENT, type: "INCIDENT_STEP", channel: "EMERGENCY" };
     f.emit("pushNotificationActionPerformed", { notification: { data } });
     source.onNotificationTap!((t) => taps.push(t));
-    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT }]);
+    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT, notificationType: "INCIDENT_STEP" }]);
     expect(f.plugin.addListener).toHaveBeenCalledTimes(1);
     expect(f.remove).not.toHaveBeenCalled();
   });
@@ -108,6 +121,34 @@ describe("createNativePushSource.onNotificationTap (문서 추출 알림, 이슈
       { notificationId: NOTIF, type: "DOCUMENT_EXTRACTED", visitLogId: null },
     ]);
   });
+
+  it("규칙 알림(VISIT_FLAG)은 `visitLogId`를 넘기고, 없거나 UUID가 아니면 버린다 (이슈 187)", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    const tap = (extra: object) => f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, type: "VISIT_FLAG", channel: "GENERAL", ...extra } } });
+    tap({ visitLogId: VISIT_LOG });
+    tap({});
+    tap({ visitLogId: "x" });
+    expect(taps).toEqual([{ notificationId: NOTIF, type: "VISIT_FLAG", visitLogId: VISIT_LOG }]);
+  });
+});
+
+describe("묶음 알림 누름 (이슈 181)", () => {
+  it("플러그인 누름의 bundle 표시를 넘기고, 없으면 싣지 않는다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, type: "INCIDENT_STEP", bundle: "true" } } });
+    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT, notificationType: "INCIDENT_STEP", bundle: true }]);
+  });
+
+  it("내장 화면 주소의 tapBundle=1도 읽는다", () => {
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapBundle=1`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT, bundle: true });
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapBundle=0`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT });
+  });
 });
 
 describe("readLaunchTap (내장 화면을 켤 때 주소 쿼리의 알림 누름)", () => {
@@ -115,6 +156,11 @@ describe("readLaunchTap (내장 화면을 켤 때 주소 쿼리의 알림 누름
 
   it("알림 ID·사건 ID·대상자 번호를 읽는다", () => {
     expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapRecipientId=${recipientId}`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT, recipientId });
+  });
+
+  it("알림 종류(`tapType`)를 읽고, contracts에 없는 값이면 그 값만 버린다(이슈 136)", () => {
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapType=DISPATCH_CHECK`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT, notificationType: "DISPATCH_CHECK" });
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapType=x`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT });
   });
 
   it("대상자 번호가 UUID가 아니면 그 값만 버리고, 알림·사건 ID가 UUID가 아니면 버린다", () => {

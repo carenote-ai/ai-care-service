@@ -3,6 +3,8 @@ import { appErrorOf, verifyAccessToken } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { FastifyRequest } from "fastify";
+import type { RecipientPhone } from "../help-requests/help-requests.service.js";
+import { authenticateRecipientDevice } from "../recipient-devices/recipient-device-auth.js";
 import { findAccount } from "./auth.repository.js";
 
 // 요청마다 하는 인증과 권한 검사 (이슈 #82, 명세 01장 7 S14, 02 F-AUTH-04·05).
@@ -31,8 +33,10 @@ export interface AuthUser {
 
 declare module "fastify" {
   interface FastifyRequest {
-    /** `createAccessGuard`를 거친 경로에서만 채워집니다. */
+    /** `createAccessGuard`를 거친 경로에서만 채워집니다. 대상자 폰 토큰이면 비어 있고 `recipientPhone`이 채워집니다. */
     authUser?: AuthUser;
+    /** 대상자 폰 토큰으로 확인한 폰. 경로가 `roles`에 `RECIPIENT`를 넣었을 때만 채워집니다. */
+    recipientPhone?: RecipientPhone;
   }
 }
 
@@ -79,6 +83,16 @@ export function createAccessGuard(deps: AccessGuardDeps) {
       const token = bearerToken(request);
       if (token === null) {
         throw appErrorOf("AUTH_TOKEN_INVALID");
+      }
+      // 대상자 폰 토큰(F-AUTH-11)은 도움 요청·본인 확인·푸시 토큰 경로만 부릅니다. 그 밖의 경로(사건 목록, 보고서 등)는 403입니다.
+      // 끊긴 폰은 먼저 401 `DEVICE_TOKEN_REVOKED`로 거절합니다. 경로가 `RECIPIENT`를 명시했을 때만 통과하고, 역할을 비운 경로도 통과시키지 않습니다.
+      const phone = await authenticateRecipientDevice(deps, token);
+      if (phone) {
+        if (access.roles?.includes("RECIPIENT") !== true) {
+          throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        }
+        request.recipientPhone = phone;
+        return;
       }
       const verified = verifyAccessToken(token, { secret: deps.jwtSecret, now: deps.now });
       if (!verified.ok) {

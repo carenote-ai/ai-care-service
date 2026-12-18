@@ -4,6 +4,7 @@ import type { DetectionConfig } from "../config/schema.js";
 import { incidents, recipientAssignments, recipients } from "../db/schema/index.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
 import { requestIncidentNotification } from "../incident/incident-notification.js";
+import { notifyGuardiansOfLyingChain, requestLyingCheck } from "./lying-check.js";
 import { INCIDENT_NOTIFICATION_TYPES, renderIncidentNotification } from "../incident/notification-templates.js";
 import type { Logger } from "../logger.js";
 import type { OutboxContext } from "../queue/outbox.js";
@@ -65,8 +66,9 @@ export async function escalateToSecond(
     .update(incidents)
     .set({ status: "NOTIFYING_2ND", currentStep: 2, stepEnteredAt: now, timerPhase: "READ", timerDueAt: readTimerDueAt(now, deps.alert) })
     .where(and(eq(incidents.id, incident.id), eq(incidents.status, "NOTIFYING_1ST"), eq(incidents.currentStep, 1)))
-    .returning({ id: incidents.id });
-  if (changed.length === 0) {
+    .returning({ id: incidents.id, escalationMode: incidents.escalationMode, features: incidents.features, detectedAt: incidents.detectedAt, deviceSentAt: incidents.deviceSentAt, sourceDeviceId: incidents.sourceDeviceId });
+  const [updated] = changed;
+  if (!updated) {
     return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
   }
   await recordIncidentEvent(tx, { incidentId: incident.id, kind: "STEP_CHANGED", detail: { reason, fromStep: 1, toStep: 2 }, occurredAt: now });
@@ -76,7 +78,10 @@ export async function escalateToSecond(
     .from(recipientAssignments)
     .where(and(eq(recipientAssignments.recipientId, incident.recipientId), eq(recipientAssignments.alertPriority, 2)))
     .limit(1);
-  if (second) {
+  if (second && updated.escalationMode === "CONFIRM_ONLY") {
+    // 누움 확인 방식: 2차에게도 같은 누움 확인 요청을 보냅니다(F-INC-08 1번). 보호자·본인에게는 아직 보내지 않습니다.
+    await requestLyingCheck(ctx, { incident: { ...incident, ...updated }, userId: second.userId, step: 2, now });
+  } else if (second) {
     const [recipient] = await tx.select({ name: recipients.name }).from(recipients).where(eq(recipients.id, incident.recipientId)).limit(1);
     await requestIncidentNotification(ctx, {
       incidentId: incident.id,
@@ -112,13 +117,30 @@ async function startRecheckAfterSecond(
 ): Promise<PhaseHandlerResult> {
   const fromPhase = incident.timerPhase;
   const started = await beginRecheck(ctx, deps, incident, now, {
-    condition: and(eq(incidents.status, "NOTIFYING_2ND"), eq(incidents.currentStep, 2), inArray(incidents.timerPhase, ["READ", "ACTION"])),
+    condition: and(
+      eq(incidents.status, "NOTIFYING_2ND"),
+      eq(incidents.currentStep, 2),
+      inArray(incidents.timerPhase, ["READ", "ACTION"]),
+      // 읽은 뒤 방식이 바뀌었으면(그 사이 손으로 낙상 체인으로 전환) 이 사건은 방식을 그대로 둡니다.
+      eq(incidents.escalationMode, incident.escalationMode),
+    ),
     isRetry: false,
+    // 누움 확인 사건은 2차도 응답하지 않아 재확인을 시작할 때 낙상 체인(`CHAIN`)이 됩니다(F-INC-08, 부록 B 205번).
+    switchToChain: incident.escalationMode === "CONFIRM_ONLY",
   });
   if (!started) {
     return { kind: "NO_CHANGE", reason: "ALREADY_CHANGED" };
   }
-  await recordIncidentEvent(ctx.tx, { incidentId: incident.id, kind: "STEP_CHANGED", detail: { reason, step: 2, fromPhase, toPhase: "RECHECK" }, occurredAt: now });
+  const isLying = incident.escalationMode === "CONFIRM_ONLY";
+  await recordIncidentEvent(ctx.tx, {
+    incidentId: incident.id,
+    kind: "STEP_CHANGED",
+    detail: { reason, step: 2, fromPhase, toPhase: "RECHECK", ...(isLying ? { fromMode: "CONFIRM_ONLY", toMode: "CHAIN" } : {}) },
+    occurredAt: now,
+  });
+  if (isLying) {
+    await notifyGuardiansOfLyingChain(ctx, incident, now);
+  }
   deps.logger.info("2차 무응답, 재확인을 시작함", { traceId: incident.traceId, incidentId: incident.id, reason });
   return {
     kind: "ADVANCED",

@@ -100,6 +100,12 @@ export function MonitoringDashboard() {
           <TextInput label="이름 검색" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름 일부" size="medium" />
           <ChoiceChips label="상태" options={DASHBOARD_FILTER_OPTIONS} value={filter} onChange={setFilter} />
         </div>
+        {/* 대상자 관리(명세 05장 SW-010 5번, SW-050, #485). 운영 전 대상자도 보이는 목록과 등록·수정으로 갑니다. */}
+        <div className="flex justify-end">
+          <Button variant="secondary" size="medium" onClick={() => navigate(ROUTES.socialWorkerRecipients)}>
+            대상자 관리
+          </Button>
+        </div>
 
         {dashboard.isPending ? (
           <ListState state="loading" />

@@ -26,6 +26,8 @@ class RealtimeClient(
     private val scheduler: EventScheduler,
     private val random: () -> Double,
     private val listener: Listener,
+    /** 영상 송출 지시를 넘길 곳(#185). 없으면 `STREAM_START`·`STREAM_STOP`을 버립니다. */
+    private val stream: LiveStream? = null,
 ) {
     interface Listener {
         /** 연결 여부가 바뀜(`AUTH`가 통과하면 참, 끊기면 거짓). heartbeat `isWsConnected`와 `DT-050`이 씁니다. */
@@ -171,6 +173,8 @@ class RealtimeClient(
             is ServerMessage.IncidentModeStart -> incidentMode.start(message.incidentId, now)
             is ServerMessage.IncidentModeStop -> incidentMode.stop(message.incidentId)
             is ServerMessage.RecheckRequest -> incidentMode.onRecheckRequest(message.incidentId, message.recheckRequestId, now)
+            is ServerMessage.StreamStart -> stream?.start(message.instruction)
+            is ServerMessage.StreamStop -> stream?.stop(message.roomName)
             ServerMessage.Other -> Unit
         }
     }

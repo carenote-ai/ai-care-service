@@ -52,6 +52,30 @@ export function useIncidentClips(accountId: string, incidentId: string) {
 }
 export type IncidentClipsQuery = ReturnType<typeof useIncidentClips>;
 
+/** 사건 타임라인(F-INC-06). 사건 상세 칸 아래에 두어 `INCIDENT_UPDATED`가 오면 상세와 함께 다시 받습니다. */
+export function useIncidentTimeline(incidentId: string) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({
+    queryKey: [...incidentQueryKey(accountId, incidentId), "timeline"],
+    queryFn: () => api.getIncidentTimeline(incidentId),
+    enabled: accountId !== "" && incidentId !== "",
+  });
+}
+
+/** 타임라인 메모 추가. 끝나면 타임라인을 다시 받습니다. */
+export function useAddTimelineNote(incidentId: string) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = me?.id ?? "";
+  return useMutation({
+    mutationFn: (text: string) => api.addTimelineNote(incidentId, { text }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: [...incidentQueryKey(accountId, incidentId), "timeline"] }),
+  });
+}
+
 /** 받아 둔 상세를 바꿉니다(열람 시간이 지났을 때 주소를 지우는 데 씁니다). */
 export function useIncidentCache(accountId: string, incidentId: string) {
   const queryClient = useQueryClient();

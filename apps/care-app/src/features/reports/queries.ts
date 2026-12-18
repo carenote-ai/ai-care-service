@@ -1,4 +1,4 @@
-import type { ReportEditRequest, ReportPreviewAudience, ReportType } from "@ai-care/contracts";
+import type { IncidentReportSupplement, ReportEditRequest, ReportPreviewAudience, ReportType } from "@ai-care/contracts";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
@@ -154,7 +154,7 @@ export function useRejectReport(reportId: string) {
 export function useRegenerateReport(reportId: string) {
   const { api } = useServices();
   const invalidate = useInvalidateReport(reportId);
-  return useMutation({ mutationFn: () => api.regenerateReport(reportId), onSettled: invalidate });
+  return useMutation({ mutationFn: (supplement?: IncidentReportSupplement) => (supplement ? api.regenerateReport(reportId, supplement) : api.regenerateReport(reportId)), onSettled: invalidate });
 }
 
 /** `ST-070` 보완 요청 목록 */

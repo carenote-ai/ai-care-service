@@ -1,7 +1,9 @@
-import { supplementVisibleTo } from "@ai-care/shared/reports";
+import { incidentSupplementVisibleTo, supplementVisibleTo } from "@ai-care/shared/reports";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import type { Role } from "@ai-care/contracts";
+import { and, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { recipientAccessSql } from "../auth/assignment.js";
 
 // 홈 요약(`GET /users/me/summary`)이 읽는 건수 쿼리 (이슈 #289). 모두 "내게 배정된 대상자"(`recipient_assignments`)로 좁히고, 지워진 대상자는 뺍니다.
 // 건수만 읽습니다. 대상자 이름·주소·전화번호 같은 칼럼은 고르지 않습니다.
@@ -35,7 +37,7 @@ export async function countActiveIncidents(db: DbExecutor, userId: string): Prom
 /**
  * 보완 요청 수: 반려된(`REJECTED`) 일일 보고서 중 그 날짜의 안부확인을 내가 입력했거나, 입력한 사람이 없는 것(명세 04 F-RPT-06 3번).
  * 안부확인을 입력했다는 것은 확정(`CONFIRMED`)되었거나 새 기록으로 교체(`SUPERSEDED`)된 기록이 있다는 뜻입니다.
- * 사건 보고서의 반려(`P1`, 조치한 담당자에게 감)는 세지 않습니다.
+ * 반려된 사건 보고서(`P1`, #178)는 내가 그 사건을 조치한 담당자일 때 셉니다. 보완 요청 목록(`ST-070`)과 같은 기준입니다.
  */
 export async function countSupplementRequests(db: DbExecutor, userId: string): Promise<number> {
   const [row] = await db
@@ -43,10 +45,9 @@ export async function countSupplementRequests(db: DbExecutor, userId: string): P
     .from(reports)
     .where(
       and(
-        eq(reports.type, "DAILY"),
         eq(reports.status, "REJECTED"),
         sql`${reports.recipientId} in ${assignedRecipientIds(userId)}`,
-        supplementVisibleTo(userId),
+        sql`((${reports.type} = 'DAILY' and ${supplementVisibleTo(userId)}) or ${incidentSupplementVisibleTo(userId)})`,
       ),
     );
   return row?.count ?? 0;
@@ -77,11 +78,22 @@ export async function countPendingReports(db: DbExecutor, userId: string): Promi
   return row?.count ?? 0;
 }
 
-/** 읽지 않은 알림 수: 내게 온 알림 중 FCM이 받았지만(`SENT`) 아직 열람(`READ`)·조치(`ACTED`)하지 않은 것(`DELIVERED` 포함). */
-export async function countUnreadNotifications(db: DbExecutor, userId: string): Promise<number> {
+/**
+ * 읽지 않은 알림 수: 내게 온 알림 중 FCM이 받았지만(`SENT`) 아직 열람(`READ`)·조치(`ACTED`)하지 않은 것(`DELIVERED` 포함).
+ * 알림함 목록(`GET /notifications`, #180)과 같은 기준으로, 배정이 빠지거나 보호자 연결이 끊긴 대상자의 알림은 세지 않습니다(목록에 없어 읽을 수 없으므로).
+ */
+export async function countUnreadNotifications(db: DbExecutor, actor: { userId: string; role: Role }): Promise<number> {
+  const targetRecipientId = sql`coalesce(${incidents.recipientId}, ${notifications.recipientId})`;
   const [row] = await db
     .select({ count: countOf })
     .from(notifications)
-    .where(and(eq(notifications.userId, userId), inArray(notifications.status, ["SENT", "DELIVERED"])));
+    .leftJoin(incidents, eq(incidents.id, notifications.incidentId))
+    .where(
+      and(
+        eq(notifications.userId, actor.userId),
+        inArray(notifications.status, ["SENT", "DELIVERED"]),
+        or(sql`${targetRecipientId} is null`, recipientAccessSql(actor, targetRecipientId)),
+      ),
+    );
   return row?.count ?? 0;
 }

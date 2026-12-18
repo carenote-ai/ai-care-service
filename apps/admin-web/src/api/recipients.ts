@@ -8,7 +8,6 @@ import {
   RecipientListItem,
   UserListItem,
   type RecipientAssignmentInput,
-  type RecipientCreateRequestInput,
   type RecipientUpdateRequest,
 } from "@ai-care/contracts";
 import { parsed, type ApiHttp } from "./shared.js";
@@ -33,8 +32,6 @@ export interface RecipientsApi {
   listRecipients(cursor?: string | null): Promise<RecipientPage>;
   /** `GET /recipients/{recipientId}` (관리자). 상세 주소·비상연락망 등을 담고, 서버가 상세 주소 열람을 감사 로그에 남깁니다. */
   getRecipient(recipientId: string): Promise<RecipientAdminDetail>;
-  /** `POST /recipients` (관리자). 등록하면 `PREPARING`입니다. */
-  createRecipient(body: RecipientCreateRequestInput): Promise<RecipientAdminDetail>;
   /** `PATCH /recipients/{recipientId}` (관리자). 보낸 필드만 바뀝니다. 상태 변경·"주소 확인함"도 이 호출입니다. */
   updateRecipient(recipientId: string, body: RecipientUpdateRequest): Promise<RecipientAdminDetail>;
   /** `GET /recipients/{recipientId}/assignments`. 담당자마다 "수신 가능" 여부를 싣습니다. */
@@ -74,9 +71,6 @@ export function createRecipientsApi({ authed }: ApiHttp): RecipientsApi {
     },
     async getRecipient(recipientId) {
       return parsed(RecipientAdminDetail, await authed.request<unknown>("GET", recipientPath(recipientId)));
-    },
-    async createRecipient(body) {
-      return parsed(RecipientAdminDetail, await authed.request<unknown>("POST", "/recipients", { body }));
     },
     async updateRecipient(recipientId, body) {
       return parsed(RecipientAdminDetail, await authed.request<unknown>("PATCH", recipientPath(recipientId), { body }));

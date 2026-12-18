@@ -1,0 +1,25 @@
+{
+  "$id": "ai-care/contracts/notification-inbox-query.schema.json",
+  "title": "notification-inbox-query",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "cursor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "limit": {
+      "default": 20,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "channel": {
+      "type": "string",
+      "enum": [
+        "EMERGENCY",
+        "GENERAL"
+      ]
+    }
+  }
+}

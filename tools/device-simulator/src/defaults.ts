@@ -12,6 +12,11 @@ export const SIMULATOR_DEVICE_ID = "50000000-0000-4000-8000-000000000003";
 /** 시드가 `devices.token_id`에 넣는 값. 로컬 서명 토큰의 `jti`가 됩니다. */
 export const SIMULATOR_TOKEN_ID = "seed-device-token-simulator";
 
+/** 시드가 넣는 시뮬레이터 전용 대상자 폰(`recipient_devices`). 시뮬레이터 기기와 같은 대상자의 폰이고, 도움 요청(#170)은 이 폰의 토큰으로 보냅니다. */
+export const SIMULATOR_PHONE_ID = "52000000-0000-4000-8000-000000000001";
+/** 시드가 `recipient_devices.token_id`에 넣는 값. 로컬 서명 대상자 폰 토큰의 `jti`가 됩니다. */
+export const SIMULATOR_PHONE_TOKEN_ID = "seed-recipient-phone-token-simulator";
+
 /** 감지 앱이 요청 헤더 `X-App-Version`에 싣는 버전 형식(`주.부.수`)의 시뮬레이터 값. 시드의 기기 버전과 같습니다. */
 export const SIMULATOR_APP_VERSION = "0.1.0";
 
@@ -45,3 +50,12 @@ export const DEFAULT_ACTIVITY_HOURS = 3;
 
 /** `simulate activity --hours`의 상한. 하루치를 넘게 보내지 않습니다. */
 export const MAX_ACTIVITY_HOURS = 24;
+
+/** 도움 요청 각본 `cancel`이 요청을 보낸 뒤 취소를 누르기까지 기다리는 시간(초). 서버의 취소 유예(`help.cancel_grace_sec`, 5초)보다 짧아야 합니다. */
+export const HELP_CANCEL_AFTER_SEC = 1;
+
+/** 도움 요청 각본 `call`이 취소 마감 뒤에 119 접수 결과를 기다리는 시간(초). 이 안에 `ACCEPTED`나 `FAILED`가 보이지 않으면 경고만 남깁니다. */
+export const HELP_CALL_WATCH_SEC = 30;
+
+/** 도움 요청 각본이 접수 결과를 묻는 간격(초) */
+export const HELP_POLL_SEC = 1;

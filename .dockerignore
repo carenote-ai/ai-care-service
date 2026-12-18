@@ -17,3 +17,6 @@ infra
 *.db
 agentdb.rvf*
 ruvector.db
+# 비밀 파일(보안 #900 F5). 빌드 단계의 COPY . . 와 빌드 캐시에 들어가지 않게 함. 어느 폴더에 있든 제외
+**/.secrets
+**/google-services.json

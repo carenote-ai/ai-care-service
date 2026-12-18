@@ -1,6 +1,6 @@
 // API 호출의 바닥. 응답 봉투 `{ data, meta }`·`{ error }`(규약 5-3)를 풀고, 오류를 `ApiError`로 던집니다.
 // 접근 토큰이 만료돼 401 `AUTH_TOKEN_EXPIRED`이면 한 번 갱신하고 원래 요청을 다시 보냅니다(#83 할 일 4).
-import { ErrorResponse } from "@ai-care/contracts";
+import { ClientVersionUnsupportedDetails, ErrorResponse } from "@ai-care/contracts";
 
 export class ApiError extends Error {
   constructor(
@@ -32,6 +32,8 @@ export interface HttpConfig {
   baseUrl: string;
   fetch: typeof fetch;
   appVersion: string;
+  /** 서버가 이 앱 버전을 거절했을 때(403 `CLIENT_VERSION_UNSUPPORTED`) 불립니다. 업데이트 안내(`CM-091`)를 띄우는 데 씁니다. 요청은 그대로 `ApiError`로 실패합니다. */
+  onVersionUnsupported?: (details: ClientVersionUnsupportedDetails) => void;
 }
 
 /** 접근 토큰을 쥔 쪽(`SessionManager`)이 구현합니다. */
@@ -116,7 +118,14 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
         session.handleSessionLost();
       }
     }
-    if (!res.ok) throw await toError(res);
+    if (!res.ok) {
+      const error = await toError(res);
+      if (error.status === 403 && error.code === "CLIENT_VERSION_UNSUPPORTED") {
+        const details = ClientVersionUnsupportedDetails.safeParse(error.details);
+        if (details.success) config.onVersionUnsupported?.(details.data);
+      }
+      throw error;
+    }
     return res;
   }
 

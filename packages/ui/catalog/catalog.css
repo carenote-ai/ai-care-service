@@ -1,0 +1,72 @@
+/* 부품 목록 화면 자체의 모양. 색·크기는 토큰 이름(Tailwind 테마 변수)만 씁니다. */
+.cn-catalog-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3, 1.2rem);
+  align-items: center;
+  padding: 1.2rem 1.6rem;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.cn-catalog-bar fieldset {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.cn-catalog-frame {
+  margin: 1.6rem auto;
+  background: var(--color-page);
+}
+.cn-catalog-frame[data-frame="phone"] {
+  width: 360px;
+}
+.cn-catalog-frame[data-frame="pc"] {
+  width: 1200px;
+}
+.cn-catalog-section {
+  padding: 1.6rem;
+  border-top: 1px solid var(--color-divider);
+}
+.cn-catalog-section > h2 {
+  margin: 0 0 1.2rem;
+}
+.cn-catalog-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+/* 고정 위치 부품(창, 떠 있는 버튼, 긴급 띠)이 화면 전체가 아니라 이 칸 안에 그려지게 합니다. */
+.cn-catalog-contained {
+  position: relative;
+  transform: translateZ(0);
+  overflow: hidden;
+  min-height: 36rem;
+  border: 1px dashed var(--color-border-strong);
+}
+.cn-catalog-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2rem;
+  align-items: center;
+}
+.cn-catalog-label {
+  margin: 0;
+  color: var(--color-fg-subtle);
+}
+/* KRDS 바탕 규칙이 화면 높이를 고정해 안쪽에서 스크롤되므로, 목록 화면은 문서 전체가 늘어나게 둡니다(그림 찍기와 읽기 편의). */
+html,
+body {
+  height: auto;
+  overflow: visible;
+}
+/* 화면 틀(AppFrame)은 화면 높이를 채우지만, 목록 안에서는 점선 칸 높이를 씁니다. */
+.cn-catalog-contained .cn-shell {
+  min-height: 0;
+  height: 36rem;
+}

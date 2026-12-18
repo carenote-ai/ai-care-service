@@ -16,7 +16,8 @@ export {
   type TimerRef,
 } from "./phase-registry.js";
 export { CALL_HOLD_ALERT_NOTIFICATIONS_KEY, countRecipientCallsToday, countSystemCallsInWindow, createCallCapGate, type CallCapConfig, type CallCapGateDeps } from "./call-gate.js";
-export { findAlertAssignees, findLinkedGuardians, requestFirstStep, type FirstStepInput } from "./first-step.js";
+export { findAlertAssignees, findLinkedGuardians, requestFirstStep, requestGuardianFallAlerts, type FirstStepInput } from "./first-step.js";
+export { lyingMinutesAt, notifyGuardiansOfLyingChain, requestLyingCheck, type LyingCheckIncident } from "./lying-check.js";
 export {
   createIncidentClosedHandler,
   enqueueIncidentReportOnce,
@@ -84,6 +85,7 @@ export {
   confirmIncidentState,
   createUnobservedHandlers,
   enterUnobserved,
+  hasFreshVisibleSummary,
   isObservedAgain,
   isUnobserved,
   releaseUnobserved,
@@ -147,6 +149,7 @@ export {
   createHelpGraceHandlers,
   createHelpRequest,
   escalateByHelp,
+  helpCancelRemainingSec,
   noRecipientPhones,
   replySelfCheck,
   requestSelfChecks,

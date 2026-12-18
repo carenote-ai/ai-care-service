@@ -9,7 +9,7 @@ import type { OutboxContext, OutboxDatabase } from "../queue/outbox.js";
 import { REALTIME_CHANNEL, type RealtimeBusMessage } from "../realtime/bus.js";
 import { isDeviceConnected } from "../realtime/presence.js";
 import type { RedisLike } from "../realtime/redis.js";
-import { endRecheckJudgment, readRecheckCameras, startRecheckJudgment, type RecheckCamera } from "../realtime/skeleton-store.js";
+import { endRecheckJudgment, readRecheckCameras, startRecheckJudgment, type PostureSummaryRecord, type RecheckCamera } from "../realtime/skeleton-store.js";
 import type { IncidentRow } from "./phase-registry.js";
 import { enqueueEscalationTimer, secondsAfter } from "./timers.js";
 
@@ -34,7 +34,13 @@ export type RecheckReason =
   /** 앉음·섬으로 바뀌었지만 아직 `alert.recovery_hold_sec`을 채우지 못함 */
   | "RECOVERING"
   /** 관리자 모의 낙상 사건: 좌표 대신 고른 각본으로 판정함(F-ADM-05 6번, `mock-fall.ts`) */
-  | "MOCK_FALL_SCENARIO";
+  | "MOCK_FALL_SCENARIO"
+  /** 실시간 좌표가 없고(10초 넘게) 감지 폰의 자세 요약이 누움(시연 묶음은 앉음·섬도)임 (F-ESC-11, #177) */
+  | "SUMMARY_DANGER"
+  /** 실시간 좌표가 없고 감지 폰의 자세 요약이 앉음·섬임. 요약만으로 회복을 판정해도 되는지는 보안 확인 전 */
+  | "SUMMARY_RECOVERED"
+  /** 실시간 좌표가 없고 자세 요약이 사람 안 보임뿐임 */
+  | "SUMMARY_NOT_VISIBLE";
 
 export interface RecheckVerdict {
   result: RecheckResult;
@@ -51,6 +57,11 @@ export interface DecideRecheckOptions {
    * 이어질 때만 회복으로 봅니다(부록 B 340번 `[제안]`). 기기가 보낸 값이 아니라 서버 저장값으로 정합니다(339번과 같은 이유).
    */
   isSitDemo?: boolean;
+  /**
+   * 자세 요약(F-ESC-11)을 받은 지 이 시간(초, `alert.recheck_summary_stale_sec`) 안이면 요약을 씁니다. 주지 않으면 요약을 쓰지 않습니다.
+   * 요약은 검사를 통과한 좌표(지금 요청 번호, 받은 지 `staleSec` 안)가 한 대도 없을 때만 씁니다. 좌표가 있으면 가림뿐이어도 좌표로 판정합니다.
+   */
+  summaryStaleSec?: number;
 }
 
 /**
@@ -60,7 +71,7 @@ export interface DecideRecheckOptions {
  * - 시연 묶음(`options.isSitDemo`): 선 자세가 회복 시간을 채운 카메라가 있으면 회복, 없고 서 있지 않은 자세(누움·앉음)가 있으면 위험 지속(부록 B 340번).
  */
 export function decideRecheck(
-  input: { recheckRequestId: string | null; cameras: readonly RecheckCamera[] },
+  input: { recheckRequestId: string | null; cameras: readonly RecheckCamera[]; summaries?: readonly PostureSummaryRecord[] },
   nowMs: number,
   staleSec: number,
   options: DecideRecheckOptions = {},
@@ -70,12 +81,14 @@ export function decideRecheck(
     return { result: "UNKNOWN", reason: "NO_REQUEST" };
   }
   const verified = input.cameras.filter((c) => c.requestId === recheckRequestId);
-  if (verified.length === 0) {
-    return { result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" };
-  }
   const fresh = verified.filter((c) => nowMs - c.lastFrameAtMs <= staleSec * 1000);
   if (fresh.length === 0) {
-    return { result: "UNKNOWN", reason: "STALE" };
+    // 실시간 좌표가 없음(검사를 통과한 좌표가 없거나 모두 오래됨): 자세 요약이 있으면 그것으로 판정합니다(F-ESC-11).
+    const fromSummary = options.summaryStaleSec === undefined ? null : decideFromSummaries(input.summaries ?? [], recheckRequestId, nowMs, options.summaryStaleSec, options.isSitDemo === true);
+    if (fromSummary) {
+      return fromSummary;
+    }
+    return verified.length === 0 ? { result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" } : { result: "UNKNOWN", reason: "STALE" };
   }
   if (options.isSitDemo) {
     if (fresh.some((c) => c.isStandingRecovered)) {
@@ -96,6 +109,28 @@ export function decideRecheck(
     return { result: "UNKNOWN", reason: "RECOVERING" };
   }
   return { result: "UNKNOWN", reason: "OCCLUDED" };
+}
+
+/**
+ * 자세 요약으로 판정합니다(F-ESC-11 2번). 지금 요청 번호로 검사를 통과했고 받은 지 `summaryStaleSec` 안인 요약만 셉니다. 셀 요약이 없으면 null.
+ * 한 대라도 앉음·섬이면 회복, 아니면 한 대라도 누움이면 위험 지속, 사람 안 보임뿐이면 판정 불가입니다(F-ESC-03 3번과 같은 카메라 규칙).
+ * 시연 묶음(`isSitDemo`)은 요약의 앉음·섬도 위험 지속입니다(요약에는 선 자세와 앉은 자세의 구분이 없어 회복으로 보지 않음, 부록 B 340번).
+ */
+function decideFromSummaries(summaries: readonly PostureSummaryRecord[], requestId: string, nowMs: number, summaryStaleSec: number, isSitDemo: boolean): RecheckVerdict | null {
+  const usable = summaries.filter((s) => s.requestId === requestId && nowMs - s.receivedAtMs <= summaryStaleSec * 1000);
+  if (usable.length === 0) {
+    return null;
+  }
+  if (isSitDemo) {
+    return usable.some((s) => s.posture !== "NOT_VISIBLE") ? { result: "DANGER_PERSISTS", reason: "SUMMARY_DANGER" } : { result: "UNKNOWN", reason: "SUMMARY_NOT_VISIBLE" };
+  }
+  if (usable.some((s) => s.posture === "SIT_OR_STAND")) {
+    return { result: "RECOVERED", reason: "SUMMARY_RECOVERED" };
+  }
+  if (usable.some((s) => s.posture === "LYING")) {
+    return { result: "DANGER_PERSISTS", reason: "SUMMARY_DANGER" };
+  }
+  return { result: "UNKNOWN", reason: "SUMMARY_NOT_VISIBLE" };
 }
 
 export interface RecheckRequester {
@@ -178,8 +213,9 @@ export function createRecheckRequester(deps: RecheckRequesterDeps): RecheckReque
     async judge(input) {
       const data = await readRecheckCameras(redis, input.incidentId);
       // 요청 번호는 DB(사건 행)의 값이 기준입니다. Redis의 표시는 판정 자료를 고르는 데만 씁니다.
-      return decideRecheck({ recheckRequestId: input.recheckRequestId, cameras: data.cameras }, await nowMs(), deps.config.alert.recheck_stale_sec, {
+      return decideRecheck({ recheckRequestId: input.recheckRequestId, cameras: data.cameras, summaries: data.summaries }, await nowMs(), deps.config.alert.recheck_stale_sec, {
         isSitDemo: input.isSitDemo === true,
+        summaryStaleSec: deps.config.alert.recheck_summary_stale_sec,
       });
     },
 
@@ -243,13 +279,13 @@ export async function beginRecheck(
   deps: { alert: Pick<DetectionConfig["alert"], "recheck_sec">; requester?: RecheckRequester | undefined },
   incident: Pick<IncidentRow, "id" | "recipientId" | "traceId" | "currentStep" | "recheckRequestId">,
   now: Date,
-  options: { condition: SQL | undefined; isRetry: boolean },
+  options: { condition: SQL | undefined; isRetry: boolean; /** 누움 확인 사건이 재확인으로 넘어갈 때 같은 조건부 업데이트로 방식을 낙상 체인으로 바꿉니다(F-INC-08, #176). */ switchToChain?: boolean },
 ): Promise<BeginRecheckResult | null> {
   const requestId = randomUUID();
   const dueAt = secondsAfter(now, deps.alert.recheck_sec);
   const changed = await ctx.tx
     .update(incidents)
-    .set({ recheckRequestId: requestId, recheckLastSeq: null, recheckResult: null, recheckStartedAt: now, timerPhase: "RECHECK", timerDueAt: dueAt })
+    .set({ recheckRequestId: requestId, recheckLastSeq: null, recheckResult: null, recheckStartedAt: now, timerPhase: "RECHECK", timerDueAt: dueAt, ...(options.switchToChain ? { escalationMode: "CHAIN" as const } : {}) })
     .where(and(eq(incidents.id, incident.id), options.condition))
     .returning({ id: incidents.id });
   if (changed.length === 0) {
