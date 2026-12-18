@@ -17,17 +17,11 @@ export const VISIT_LOG_ALWAYS_REQUIRED = ["visitDate", "startTime", "endTime", "
 export const VISIT_LOG_REQUIRED_UNLESS_MISSED_CALL = ["health", "mealStatus", "medication", "emotion"] as const;
 
 /**
- * 지난 날짜는 이만큼 전까지 입력할 수 있습니다(F-VLOG-02 `[제안]`). 앞날은 받지 않습니다.
- * 명세 1장 5와 `config/detection.yaml`에 키가 없어 폼(날짜 고르기)과 서버가 함께 읽도록 정의 옆에 둡니다(이슈 #114 PR 본문).
- */
-export const VISIT_LOG_BACKDATE_DAYS = 7;
-
-/**
  * 필드별 사유 코드. 400 `VALIDATION_FAILED`의 `details.fields[].reason`에 싣습니다.
  * - `REQUIRED`: 필수인데 비어 있음 (조건부 필수 포함)
  * - `MEMO_REQUIRED`: 건강 "이상"이나 특이사항 "있음"인데 메모가 비어 있음
  * - `NOT_FOR_SERVICE_TYPE`: 제공 형태에 맞지 않는 항목에 값이 있음(방문 기록의 수신 여부 등)
- * - `DATE_OUT_OF_RANGE`: 방문일이 앞날이거나 `VISIT_LOG_BACKDATE_DAYS`보다 전임
+ * - `DATE_OUT_OF_RANGE`: 방문일이 앞날이거나 소급 기간(`visit_log.backdate_days`)보다 전임
  * - `NOT_EDITABLE`: 확정된 기록에서 바꿀 수 없는 항목을 바꾸려 함(방문일)
  */
 export const VisitLogProblemReason = z.enum(["REQUIRED", "MEMO_REQUIRED", "NOT_FOR_SERVICE_TYPE", "DATE_OUT_OF_RANGE", "NOT_EDITABLE"]);
@@ -93,9 +87,9 @@ function daysBetween(from: string, to: string): number {
 
 /**
  * 방문일이 입력 가능한 범위인지. `today`는 한국 날짜(`YYYY-MM-DD`)이고 서버는 DB 시각으로 구합니다(기기 시각을 믿지 않음).
- * 오늘부터 `VISIT_LOG_BACKDATE_DAYS`일 전까지 참입니다.
+ * 오늘부터 `backdateDays`일 전까지 참입니다. `backdateDays`는 설정 `visit_log.backdate_days`이고 서버가 정의 조회 응답으로 앱에 내려줍니다(#398).
  */
-export function isVisitDateInRange(visitDate: string, today: string): boolean {
+export function isVisitDateInRange(visitDate: string, today: string, backdateDays: number): boolean {
   const ago = daysBetween(visitDate, today);
-  return ago >= 0 && ago <= VISIT_LOG_BACKDATE_DAYS;
+  return ago >= 0 && ago <= backdateDays;
 }

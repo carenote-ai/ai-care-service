@@ -190,7 +190,7 @@ export function validateCreate(schema: VisitLogSchemaResponse, draft: VisitLogDr
   const parsed = VisitLogCreateRequest.safeParse(createBodyOf(schema, draft, recipientId, null));
   if (!parsed.success) return zodProblems(parsed.error.issues);
   const problems: FormProblem[] = findVisitLogProblems(applyVisitLogDefaults(parsed.data));
-  if (!isVisitDateInRange(parsed.data.visitDate, today)) problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
+  if (!isVisitDateInRange(parsed.data.visitDate, today, schema.rules.backdateDays)) problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
   return problems;
 }
 

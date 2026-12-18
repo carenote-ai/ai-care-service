@@ -99,7 +99,7 @@ describe.skipIf(!TEST_DB_URL)("입력 기반 규칙 알림 VISIT_FLAG (#187)", (
     app = await buildApp({
       logger,
       checkDatabase: async () => undefined,
-      visitLogs: { db, logger, jwtSecret: SECRET, onChanged: createVisitFlagHook({ db, outbox }) },
+      visitLogs: { db, logger, backdateDays: 7, jwtSecret: SECRET, onChanged: createVisitFlagHook({ db, outbox }) },
     });
   });
 

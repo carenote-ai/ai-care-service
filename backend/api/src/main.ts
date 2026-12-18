@@ -343,6 +343,7 @@ const app = await buildApp({
     ? {
         db: database.db,
         logger,
+        backdateDays: config.visit_log.backdate_days,
         jwtSecret: env.AUTH_JWT_SECRET,
         // 보고서 "입력이 바뀜"·`VISIT_LOG_CHANGED`(#116)와 입력 기반 규칙 알림 `VISIT_FLAG`(#187).
         onChanged: combineVisitLogChangedHooks(

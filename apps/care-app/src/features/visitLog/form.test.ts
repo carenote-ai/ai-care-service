@@ -5,7 +5,7 @@ import { isRuleAlertValue } from "./view.js";
 
 describe("formFieldsOf: 정의 응답만으로 칸을 만든다", () => {
   it("새 칸(선택형·숫자)이 정의 순서대로 생기고, 화면 이름이 없으면 칸 이름을 쓴다", () => {
-    const base = buildVisitLogSchemaResponse();
+    const base = buildVisitLogSchemaResponse(7);
     const schema = {
       ...base,
       fields: [
@@ -25,7 +25,7 @@ describe("formFieldsOf: 정의 응답만으로 칸을 만든다", () => {
   });
 
   it("계약의 칸 형식을 읽는다(정수·실수·예아니오·선택형)", () => {
-    const fields = formFieldsOf(buildVisitLogSchemaResponse());
+    const fields = formFieldsOf(buildVisitLogSchemaResponse(7));
     const kind = (name: string) => fields.find((f) => f.name === name)?.kind;
     expect(kind("mealCount")).toBe("integer");
     expect(kind("temperatureC")).toBe("number");
@@ -36,7 +36,7 @@ describe("formFieldsOf: 정의 응답만으로 칸을 만든다", () => {
 
 describe("requestFieldsOf", () => {
   it("지금 제공 형태에 맞지 않는 칸은 null로 보낸다", () => {
-    const schema = buildVisitLogSchemaResponse();
+    const schema = buildVisitLogSchemaResponse(7);
     const out = requestFieldsOf(schema, { serviceType: "PHONE", fallRiskEnv: "NEEDS_FIX", callResult: "ANSWERED" });
     expect(out.fallRiskEnv).toBeNull();
     expect(out.callResult).toBe("ANSWERED");

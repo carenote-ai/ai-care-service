@@ -21,6 +21,9 @@ import {
 } from "@ai-care/contracts";
 import { todayKst } from "../features/visitLog/form.js";
 
+/** 시연 mock이 서버 설정 `visit_log.backdate_days`(기본값)를 흉내 내는 값. 실제 서버는 설정 파일 값을 정의 조회 응답으로 줍니다(#398). */
+const MOCK_BACKDATE_DAYS = 7;
+
 export interface MockVisitLogDeps {
   ok(data: unknown, status?: number): Response;
   okList(data: unknown[], nextCursor: string | null): Response;
@@ -270,7 +273,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
     if (!deps.assignedRecipientIds().includes(body.recipientId)) return deps.fail("RECIPIENT_NOT_ASSIGNED");
     const input = applyVisitLogDefaults(body);
     const problems = findVisitLogProblems(input);
-    if (!isVisitDateInRange(input.visitDate, todayKst(deps.now()))) problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
+    if (!isVisitDateInRange(input.visitDate, todayKst(deps.now()), MOCK_BACKDATE_DAYS)) problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
     if (problems.length > 0) return deps.fail("VALIDATION_FAILED", { fields: problems });
 
     const existing = [...logs.values()]
@@ -408,7 +411,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
   function schema(req: Request): Response {
     const who = staff(req);
     if (who instanceof Response) return who;
-    const base = buildVisitLogSchemaResponse();
+    const base = buildVisitLogSchemaResponse(MOCK_BACKDATE_DAYS);
     return deps.ok(schemaChange ? schemaChange(base) : base);
   }
 
