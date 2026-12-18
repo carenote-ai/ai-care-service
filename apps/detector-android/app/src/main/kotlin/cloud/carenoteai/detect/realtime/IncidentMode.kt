@@ -182,4 +182,6 @@ data class DeviceState(
     val recheckRequestId: String?,
     /** 회복 확인 대기 중인 사건이 있는지(`recoveryPending`, G-48). 누움 판정이 `lying.after_recovery_still_min` 기준을 켜는 데 씁니다(03 F-DET-04). */
     val isRecoveryPending: Boolean = false,
+    /** 영상 송출 지시(`stream`, #185). 보내지 않을 때와 이 칸이 없는 옛 서버 응답은 `null`. */
+    val stream: StreamInstruction? = null,
 )

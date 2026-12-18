@@ -19,6 +19,7 @@ import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
  * 신뢰도 기준값은 따로 정하지 않고 MediaPipe 기본값을 씁니다(설정 키가 없음, PR 본문).
  * 넘긴 프레임마다 평균 밝기(0~255)를 재어 [onLuma]로 알립니다. heartbeat의 `isTooDark`에 씁니다(#118). 밝기 값만 넘기고 영상은 남기지 않습니다.
  * 시연용 영상 입력(`DT-090`, #162)은 [analyzeBitmap]으로 같은 모델·같은 결과 경로에 프레임을 넣습니다. 그동안 [isCameraPaused]가 참이라 카메라 프레임은 버립니다.
+ * 실시간 영상(#185)은 같은 카메라 프레임을 추론 fps로 거르기 전에 [onCameraFrame]으로 넘깁니다(CameraX 세션 하나, F-LIVE-03 2번). 받는 쪽은 프레임을 붙잡지 않고 그 자리에서 씁니다.
  * MediaPipe LIVE_STREAM은 시각이 늘어나야 하므로, 카메라와 영상 프레임 모두 같은 실행기(카메라 분석 스레드)에서 부르고 [lastTimestampMs]보다 큰 시각만 넣습니다.
  */
 class PoseAnalyzer(
@@ -26,6 +27,7 @@ class PoseAnalyzer(
     inferenceFps: Int,
     private val isCameraPaused: () -> Boolean = { false },
     private val onLuma: (luma: Double, uptimeMs: Long) -> Unit = { _, _ -> },
+    private val onCameraFrame: (ImageProxy) -> Unit = {},
     private val onPose: (PoseFrame) -> Unit,
 ) : ImageAnalysis.Analyzer, AutoCloseable {
 
@@ -72,6 +74,12 @@ class PoseAnalyzer(
         image.use {
             if (isCameraPaused()) {
                 return
+            }
+            try {
+                onCameraFrame(it)
+            } catch (e: Exception) {
+                // 영상 쪽 오류가 자세 분석을 끊지 않게 합니다(자세 분석이 먼저, 03 F-DET-07·F-LIVE-04).
+                Log.w(TAG, "영상 프레임 넘기기 실패: ${e.javaClass.simpleName}")
             }
             val now = SystemClock.uptimeMillis()
             if (now <= lastTimestampMs || !throttle.shouldProcess(now)) {

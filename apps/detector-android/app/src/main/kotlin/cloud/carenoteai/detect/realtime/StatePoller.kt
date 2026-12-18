@@ -30,6 +30,8 @@ class StatePoller(
     private val incidentMode: IncidentMode,
     private val clock: () -> Long,
     private val scheduler: EventScheduler,
+    /** 상태 조회의 영상 송출 지시(`stream`)를 넘길 곳(#185). */
+    private val stream: LiveStream? = null,
     private val onTokenRevoked: () -> Unit,
 ) {
     private var isStopped = false
@@ -82,21 +84,26 @@ class StatePoller(
         var result = transport.fetch(creds, sent)
         if (result is StateFetchResult.Rejected) {
             val refreshed = transport.fetch(creds)
-            if (refreshed is StateFetchResult.Received) incidentMode.onState(refreshed.state, clock())
+            if (refreshed is StateFetchResult.Received) onState(refreshed.state)
             sent = summaryNow()
             result = transport.fetch(creds, sent)
         } else if (result is StateFetchResult.Received && sent != null && result.state.recheckRequestId != null && result.state.recheckRequestId != sent.recheckRequestId) {
-            incidentMode.onState(result.state, clock())
+            onState(result.state)
             result = transport.fetch(creds, summaryNow())
         }
         return result
+    }
+
+    private fun onState(state: DeviceState) {
+        incidentMode.onState(state, clock())
+        stream?.onState(state)
     }
 
     private fun pollOnce(current: StatePollTiming) {
         val creds = credentials()
         if (creds != null) {
             when (val result = fetchState(creds)) {
-                is StateFetchResult.Received -> incidentMode.onState(result.state, clock())
+                is StateFetchResult.Received -> onState(result.state)
                 // 거부도 서버에 닿은 것입니다. 사건 모드를 계속 유지할지는 다음 조회의 답이 정합니다.
                 StateFetchResult.Rejected -> incidentMode.onServerContact(clock())
                 StateFetchResult.TokenRevoked -> {

@@ -25,7 +25,13 @@ sealed interface ServerMessage {
     /** `RECHECK_REQUEST`. 그 뒤의 좌표에 요청 번호와 늘어나는 순번을 싣습니다. */
     data class RecheckRequest(val incidentId: String, val recheckRequestId: String) : ServerMessage
 
-    /** 감지 앱이 쓰지 않는 종류(`STREAM_START` 등, 영상은 #175)나 읽지 못한 메시지 */
+    /** `STREAM_START`(영상 송출 지시, #185). */
+    data class StreamStart(val instruction: StreamInstruction) : ServerMessage
+
+    /** `STREAM_STOP`(영상 송출 멈춤, #185). */
+    data class StreamStop(val roomName: String) : ServerMessage
+
+    /** 감지 앱이 쓰지 않는 종류나 읽지 못한 메시지 */
     data object Other : ServerMessage
 }
 
@@ -70,10 +76,21 @@ object WsMessages {
                 val requestId = payload.idOrNull("recheckRequestId")
                 if (incidentId != null && requestId != null) ServerMessage.RecheckRequest(incidentId, requestId) else ServerMessage.Other
             }
+            "STREAM_START" -> streamInstruction(payload)?.let { ServerMessage.StreamStart(it) } ?: ServerMessage.Other
+            "STREAM_STOP" -> payload.idOrNull("roomName")?.let { ServerMessage.StreamStop(it) } ?: ServerMessage.Other
             else -> ServerMessage.Other
         }
     } catch (e: JSONException) {
         ServerMessage.Other
+    }
+
+    /** 송출 지시(`roomName`, `url`, `token`). 하나라도 비었으면 `null`. 상태 조회 응답의 `stream`도 같은 모양입니다. */
+    fun streamInstruction(json: JSONObject?): StreamInstruction? {
+        if (json == null) return null
+        val roomName = json.idOrNull("roomName") ?: return null
+        val url = json.idOrNull("url") ?: return null
+        val token = json.idOrNull("token") ?: return null
+        return StreamInstruction(roomName, url, token)
     }
 
     private fun JSONObject.idOrNull(key: String): String? = takeUnless { it.isNull(key) }?.optString(key)?.takeIf { it.isNotEmpty() }
