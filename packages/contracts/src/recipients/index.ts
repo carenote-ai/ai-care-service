@@ -31,7 +31,8 @@ export type EmergencyContact = z.infer<typeof EmergencyContact>;
 
 /**
  * 대상자 등록 요청 `POST /recipients` (사회복지사, 관리자). 구역(ROI)과 주민등록번호는 받지 않습니다(결정1126 이슈 6).
- * 사회복지사가 등록하면 `agencyId`는 받되 쓰지 않고 본인 기관에 만들며, 같은 트랜잭션에서 본인을 배정합니다(1·2차 없음, 부록 B 352번).
+ * 사회복지사가 등록하면 `agencyId`는 보내지 않아도 되고, 보내도 쓰지 않고 본인 기관에 만들며, 같은 트랜잭션에서 본인을 배정합니다(1·2차 없음, 부록 B 352번).
+ * 관리자는 `agencyId`가 필수입니다. 빠지면 서버가 400 `VALIDATION_FAILED`(`agencyId`, `required`)로 답합니다.
  * 대상자 번호(`recipientCode`)는 서버가 만듭니다. 등록하면 상태는 `PREPARING`입니다.
  * 필수 항목이 빠지면 400 `VALIDATION_FAILED`와 필드별 사유(`ValidationFailedDetails`)입니다.
  * 취침 시간대의 기본값(22:00~06:00, 한국 시간)은 화면이 채워 보내고 서버는 기본값을 두지 않습니다(설정 키 없음).
@@ -47,7 +48,8 @@ export const RecipientCreateRequest = z.object({
   addressDetail: z.string().min(1).max(200),
   /** 전화번호. 암호화해 저장합니다. */
   phone: z.string().min(1).max(30).nullish(),
-  agencyId: Uuid,
+  /** 소속 기관. 관리자는 필수(서버가 검사), 사회복지사는 보내지 않아도 되고 보내도 쓰지 않습니다(본인 기관, 부록 B 352번). */
+  agencyId: Uuid.optional(),
   careGroup: CareGroup,
   benefitType: BenefitType,
   isSpecializedSupport: z.boolean().default(false),
