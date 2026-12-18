@@ -47,9 +47,7 @@ export async function registeredPeople(db: OutboxDatabase, recipient: { id: stri
   const staff = await db.select(person).from(users).where(and(eq(users.agencyId, recipient.agencyId), ne(users.role, "GUARDIAN"))).orderBy(users.id);
   const family = await db.select(person).from(guardians).innerJoin(users, eq(users.id, guardians.userId)).where(eq(guardians.recipientId, recipient.id)).orderBy(users.id);
   const of = (kind: PseudonymKind, list: { id: string; name: string }[]) => list.map((row) => ({ kind, ...row }));
-  // 같은 기관의 다른 대상자 이름도 메모에 잘못 적힐 수 있어 같은 가명 방식으로 가립니다(#897).
-  const others = await db.select({ id: recipients.id, name: recipients.name }).from(recipients).where(and(eq(recipients.agencyId, recipient.agencyId), ne(recipients.id, recipient.id))).orderBy(recipients.id);
-  return [{ kind: "대상자" as const, id: recipient.id, name: recipient.name }, ...of("담당자", [...assigned, ...writers, ...staff]), ...of("보호자", family), ...of("대상자", others)];
+  return [{ kind: "대상자" as const, id: recipient.id, name: recipient.name }, ...of("담당자", [...assigned, ...writers, ...staff]), ...of("보호자", family)];
 }
 
 /** 색인할 수 있는 지금 판인지 */
@@ -117,7 +115,9 @@ export async function prepareIndexedReport(deps: ReportIndexDeps, target: Report
     }
   }
 
-  const masker = createPersonalInfoMasker(buildPseudonymAliases(people, pseudonymKey), { birthDate: recipient.birthDate, addressRegion: recipient.addressRegion });
+  // 같은 기관의 다른 대상자 이름도 메모에 잘못 적힐 수 있어 같은 가명 방식으로 가립니다(#897). 챗봇이 실명으로 되돌리는 목록(`registeredPeople`)에는 넣지 않습니다.
+  const others = await db.select({ id: recipients.id, name: recipients.name }).from(recipients).where(and(eq(recipients.agencyId, recipient.agencyId), ne(recipients.id, recipient.id))).orderBy(recipients.id);
+  const masker = createPersonalInfoMasker(buildPseudonymAliases([...people, ...others.map((row) => ({ kind: "대상자" as const, ...row }))], pseudonymKey), { birthDate: recipient.birthDate, addressRegion: recipient.addressRegion });
   const pieces = sections.flatMap(({ section, lines }) => {
     const masked = masker.mask(lines.join("\n"));
     // 남은 이름이 있으면 모델에 보내지 않습니다.
