@@ -9,7 +9,7 @@ import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type Log
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
-import { kstIso } from "./absence.service.js";
+import { kstIsoString } from "@ai-care/shared/reports";
 
 // 담당자 부재 `GET`·`PUT`·`DELETE /users/me/absence`와 배정 탭의 부재 표시(명세 02 F-RCP-06, 06장 2-1, 부록 B 101·228번, #194)를
 // 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다. 사람 이름은 모두 가상 값입니다.
@@ -111,8 +111,8 @@ describe.skipIf(!TEST_DB_URL)("담당자 부재 API (#194)", () => {
     expect((await call("GET", "/users/me/absence", worker.token)).body.data).toBeNull();
 
     const now = await dbNow();
-    const startsAt = kstIso(new Date(now.getTime() - HOUR));
-    const endsAt = kstIso(new Date(now.getTime() + 2 * HOUR));
+    const startsAt = kstIsoString(new Date(now.getTime() - HOUR));
+    const endsAt = kstIsoString(new Date(now.getTime() + 2 * HOUR));
     const put = await call("PUT", "/users/me/absence", worker.token, { startsAt, endsAt });
     expect(put.status).toBe(200);
     expect(UserAbsenceResponse.parse(put.body.data)).toEqual({ startsAt, endsAt, isActive: true });
@@ -120,7 +120,7 @@ describe.skipIf(!TEST_DB_URL)("담당자 부재 API (#194)", () => {
     expect(await auditCount("ABSENCE_SET", worker.id)).toBe(1);
 
     // 다시 설정하면 1건을 바꿉니다(사용자당 1건).
-    const later = { startsAt: kstIso(new Date(now.getTime() + HOUR)), endsAt: kstIso(new Date(now.getTime() + 3 * HOUR)) };
+    const later = { startsAt: kstIsoString(new Date(now.getTime() + HOUR)), endsAt: kstIsoString(new Date(now.getTime() + 3 * HOUR)) };
     expect((await call("PUT", "/users/me/absence", worker.token, later)).body.data).toEqual({ ...later, isActive: false });
     expect(await db.select().from(userAbsences).where(eq(userAbsences.userId, worker.id))).toHaveLength(1);
 
@@ -138,13 +138,13 @@ describe.skipIf(!TEST_DB_URL)("담당자 부재 API (#194)", () => {
     const worker = await makeUser("SOCIAL_WORKER");
     const now = await dbNow();
     const reversed = await call("PUT", "/users/me/absence", worker.token, {
-      startsAt: kstIso(new Date(now.getTime() + 2 * HOUR)),
-      endsAt: kstIso(new Date(now.getTime() + HOUR)),
+      startsAt: kstIsoString(new Date(now.getTime() + 2 * HOUR)),
+      endsAt: kstIsoString(new Date(now.getTime() + HOUR)),
     });
     expect([reversed.status, reversed.body.error?.code]).toEqual([400, "VALIDATION_FAILED"]);
     const past = await call("PUT", "/users/me/absence", worker.token, {
-      startsAt: kstIso(new Date(now.getTime() - 3 * HOUR)),
-      endsAt: kstIso(new Date(now.getTime() - HOUR)),
+      startsAt: kstIsoString(new Date(now.getTime() - 3 * HOUR)),
+      endsAt: kstIsoString(new Date(now.getTime() - HOUR)),
     });
     expect([past.status, past.body.error?.code]).toEqual([400, "VALIDATION_FAILED"]);
     expect(past.body.error?.details).toEqual({ fields: [{ field: "endsAt", reason: "past" }] });
@@ -198,8 +198,8 @@ describe.skipIf(!TEST_DB_URL)("담당자 부재 API (#194)", () => {
       { recipientId: recipient!.id, userId: second.id, alertPriority: 2 },
     ]);
     const now = await dbNow();
-    const startsAt = kstIso(new Date(now.getTime() - HOUR));
-    const endsAt = kstIso(new Date(now.getTime() + HOUR));
+    const startsAt = kstIsoString(new Date(now.getTime() - HOUR));
+    const endsAt = kstIsoString(new Date(now.getTime() + HOUR));
     expect((await call("PUT", "/users/me/absence", first.token, { startsAt, endsAt })).status).toBe(200);
 
     const res = await call("GET", `/recipients/${recipient!.id}/assignments`, admin.token);

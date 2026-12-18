@@ -53,7 +53,7 @@ export function userRoutes(deps: AuthDeps) {
       "/users/me/absence",
       {
         schema: { tags: ["users"], summary: "내 부재 기간(진행 중이거나 예정인 1건, 없으면 null). 생활지원사·사회복지사" },
-        preHandler: guard({ roles: [...ABSENCE_ROLES] }),
+        onRequest: guard({ roles: [...ABSENCE_ROLES] }),
       },
       async (request, reply) => {
         const data = await absence.get(requireAuthUser(request).userId);
@@ -66,7 +66,7 @@ export function userRoutes(deps: AuthDeps) {
       "/users/me/absence",
       {
         schema: { tags: ["users"], summary: "부재 기간 설정(있으면 바꿈). 끝이 시작이나 지금보다 앞서면 400", body: UserAbsenceRequest },
-        preHandler: guard({ roles: [...ABSENCE_ROLES] }),
+        onRequest: guard({ roles: [...ABSENCE_ROLES] }),
       },
       async (request, reply) => {
         const data = await absence.set(requireAuthUser(request).userId, request.body, request.traceId);
@@ -79,7 +79,7 @@ export function userRoutes(deps: AuthDeps) {
       "/users/me/absence",
       {
         schema: { tags: ["users"], summary: "부재 해제" },
-        preHandler: guard({ roles: [...ABSENCE_ROLES] }),
+        onRequest: guard({ roles: [...ABSENCE_ROLES] }),
       },
       async (request, reply) => {
         await absence.clear(requireAuthUser(request).userId, request.traceId);

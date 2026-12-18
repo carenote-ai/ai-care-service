@@ -1,6 +1,7 @@
 import type { UserAbsence, UserAbsenceRequest } from "@ai-care/contracts";
 import { createAuditLog, validationFailed } from "@ai-care/shared";
 import { createAuditStore, schema } from "@ai-care/shared/db";
+import { kstIsoString } from "@ai-care/shared/reports";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -24,13 +25,7 @@ export function absenceOf(row: { startsAt: Date; endsAt: Date } | undefined, now
   if (!row || row.endsAt.getTime() <= now.getTime()) {
     return null;
   }
-  return { startsAt: kstIso(row.startsAt), endsAt: kstIso(row.endsAt), isActive: row.startsAt.getTime() <= now.getTime() };
-}
-
-/** `2026-12-20T09:00:00+09:00` 모양. 밀리초는 버립니다. */
-export function kstIso(at: Date): string {
-  const kst = new Date(at.getTime() + 9 * 60 * 60 * 1000);
-  return `${kst.toISOString().slice(0, 19)}+09:00`;
+  return { startsAt: kstIsoString(row.startsAt), endsAt: kstIsoString(row.endsAt), isActive: row.startsAt.getTime() <= now.getTime() };
 }
 
 async function readAbsence(db: DbExecutor, userId: string): Promise<{ startsAt: Date; endsAt: Date } | undefined> {
