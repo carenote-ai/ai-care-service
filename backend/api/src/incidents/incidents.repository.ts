@@ -490,6 +490,7 @@ export interface ListPageRow {
   timerPhase: IncidentRow["timerPhase"];
   timerDueAt: Date | null;
   outcome: IncidentRow["outcome"];
+  closeMethod: IncidentRow["closeMethod"];
 }
 
 /** 쪽에 들어간 사건의 줄 내용. 상세 주소·전화번호·건강정보 칸은 읽지 않습니다. */
@@ -511,6 +512,7 @@ export async function listPageRows(db: DbReader, incidentIds: readonly string[])
       timerPhase: incidents.timerPhase,
       timerDueAt: incidents.timerDueAt,
       outcome: incidents.outcome,
+      closeMethod: incidents.closeMethod,
     })
     .from(incidents)
     .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
