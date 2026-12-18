@@ -80,7 +80,7 @@ export async function assertRecipientAccess(
 /**
  * `canAccessRecipient`와 같은 규칙을 목록 쿼리 안에 쓰는 SQL 조각입니다(알림함 목록과 읽지 않은 수가 같은 기준을 쓰게 한 곳에 둠, #180).
  * `recipientIdSql`이 가리키는 대상자에 접근할 수 있으면 참입니다. 대상자가 없는(null) 행은 호출하는 쪽이 따로 처리합니다.
- * 생활지원사·사회복지사는 배정, 보호자는 연결 중인 것, 관리자는 모두 참입니다. 그 밖의 역할은 거짓입니다. 규칙을 바꾸면 `canAccessRecipient`와 함께 바꿉니다(`assignment.db.test.ts`가 둘이 같은 결과를 내는지 봅니다).
+ * 생활지원사·사회복지사는 배정, 보호자는 연결 중인 것, 관리자는 모두 참입니다. 그 밖의 역할은 거짓입니다. 규칙을 바꾸면 `canAccessRecipient`와 함께 바꿉니다(`notifications/inbox.db.test.ts`가 둘이 같은 결과를 내는지 봅니다).
  */
 export function recipientAccessSql(actor: RecipientActor, recipientIdSql: SQL): SQL {
   switch (actor.role) {
