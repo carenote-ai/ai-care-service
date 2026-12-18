@@ -217,6 +217,8 @@ if (!chatLlm) {
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
+  // API 문서는 개발 환경에서만 엽니다(#898). 배포 이미지는 `NODE_ENV=production`이라 닫힙니다.
+  isDocsEnabled: process.env.NODE_ENV !== "production",
   serviceMetricsDb: database.db,
   // 감지 설정(#95). 기기 토큰 확인에 서명 키가 필요하지만, 키가 없으면 검증 함수가 모든 토큰을 거절하므로 늘 등록합니다(이벤트 수신과 같음).
   deviceConfig: {

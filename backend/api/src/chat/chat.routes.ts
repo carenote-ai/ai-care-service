@@ -28,7 +28,7 @@ export function chatRoutes(deps: ChatRoutesDeps) {
             "보고서 질문(담당자·보호자). 볼 수 있는 보고서 조각만 근거로 문장마다 출처를 붙여 답함. 집계 질문은 통계 안내. 분당 횟수를 넘으면 429, 몰리면 503. 질문·답은 저장하지 않음",
           body: ChatQuestionRequest,
         },
-        preHandler: guard({ roles: CHAT_ROLES }),
+        onRequest: guard({ roles: CHAT_ROLES }),
       },
       async (request) => {
         const actor = requireAuthUser(request);

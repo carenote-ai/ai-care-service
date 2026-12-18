@@ -42,7 +42,7 @@ export function liveRoutes(deps: LiveRoutesDeps) {
             "실시간 열람 토큰. 1·2차 담당자와 공유 알림이 켜진 대상자의 보호자. 1차 알림부터 열람 시간 안에서만. 끝났으면 403 LIVE_ACCESS_EXPIRED. 영상 미동의는 video null",
           params,
         },
-        preHandler: guard({ roles: STAFF_OR_GUARDIAN }),
+        onRequest: guard({ roles: STAFF_OR_GUARDIAN }),
       },
       async (request, reply) => {
         // 토큰이 든 응답이라 중간에서 저장하지 않게 합니다.
@@ -59,7 +59,7 @@ export function liveRoutes(deps: LiveRoutesDeps) {
           summary: "실시간 열람 연장. 사건 진행 중 1·2차 담당자만, 누른 시각부터 다시 열람 시간만큼, 사건당 설정한 횟수까지. 안 되면 409 LIVE_EXTEND_NOT_ALLOWED",
           params,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.extend(requireAuthUser(request), request.params.incidentId, request.traceId)),
     );

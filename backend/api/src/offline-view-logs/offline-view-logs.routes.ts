@@ -23,7 +23,7 @@ export function offlineViewLogRoutes(deps: OfflineViewLogRoutesDeps) {
           summary: "서버 없이 본 기록 올리기(1·2차 담당자). eventId로 중복을 막고 감사 로그에 '늦게 기록됨'으로 남김. 새 기록 201, 이미 있으면 200",
           body: OfflineViewLogRequest,
         },
-        preHandler: guard({ roles: ["CARE_WORKER", "SOCIAL_WORKER"] }),
+        onRequest: guard({ roles: ["CARE_WORKER", "SOCIAL_WORKER"] }),
       },
       async (request, reply) => {
         const result = await service.record(requireAuthUser(request), request.body, request.traceId);

@@ -22,7 +22,7 @@ export function auditLogRoutes(deps: AuthDeps) {
           summary: "감사 로그 목록(관리자, 커서). 기간(from 이상 to 미만)·사용자(actorId)·동작(action) 필터, 시각 최신순",
           querystring: AuditLogListQuery,
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         const { items, nextCursor } = await listAuditLogs(deps.db, requireAuthUser(request), request.query);
