@@ -1,13 +1,14 @@
 # FE 이미지(#226): care-app과 admin-web 화면을 nginx 하나로 내보내고, /download/ 로 온 APK 요청을 버킷으로 넘깁니다.
 # 빌드 컨텍스트는 저장소 루트입니다(backend/api/Dockerfile과 같음). 실행: 포트 8080, 사용자 101, 쓰기는 /tmp 만.
-FROM node:24-alpine AS build
+# 베이스 이미지는 태그와 다중 아키텍처 digest 로 고정(보안 #900 F8). 올릴 때 태그와 digest 를 함께 바꿈
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /repo
 RUN corepack enable
 COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter "@ai-care/care-app..." --filter "@ai-care/admin-web..." build
 
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
 # APK_BUCKET_HOST: 버킷 주소(배포에서 넣음). 비어 있으면 /download/ 는 404.
 # 시작할 때 이미지의 envsubst가 templates/nginx/fe.conf.template 을 /tmp/nginx/fe.conf 로 만듭니다(읽기 전용 파일 시스템 대응).
 # NGINX_LOCAL_RESOLVERS 는 컨테이너의 /etc/resolv.conf 에서 읽습니다(S3 IP가 바뀌어 요청 때마다 이름을 찾음).

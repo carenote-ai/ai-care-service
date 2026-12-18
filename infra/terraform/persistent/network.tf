@@ -23,6 +23,14 @@ module "vpc" {
   private_subnet_tags = {
     "kubernetes.io/role/internal-elb" = "1"
   }
+
+  # VPC 흐름 로그(보안 #900 F7). 거부된 통신만 남겨 네트워크 정책·보안 그룹이 막은 것을 확인함
+  # VPC 가 이 묶음에 있어 로그 그룹·전송 역할도 여기 둠(밤에 지워지지 않음). 7일 보관
+  enable_flow_log                                 = true
+  flow_log_traffic_type                           = "REJECT"
+  create_flow_log_cloudwatch_log_group            = true
+  create_flow_log_cloudwatch_iam_role             = true
+  flow_log_cloudwatch_log_group_retention_in_days = 7
 }
 
 # S3 게이트웨이 엔드포인트. 요금 없이 S3 트래픽을 VPC 안에서 처리합니다.
