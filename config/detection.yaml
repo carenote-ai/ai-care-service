@@ -120,6 +120,8 @@ common:
     llm_timeout_sec: 120 # LLM 호출 제한시간
     generate_retry_count: 3 # 보고서 생성 재시도 횟수
     resend_max_count: 3 # 받는 사람 하나에게 다시 보낼 수 있는 횟수 (보안 SR-09)
+    mail_daily_limit: 200 # 보고서 메일을 하루(KST)에 보내는 상한. SES 샌드박스 하루 한도(약 200통)에 맞춤. [제안] (T-41, #901, 부록 B 359번)
+    mail_incident_reserve: 20 # 하루 상한 중 사건 보고서 몫으로 남겨 두는 수. 일일 리포트 메일은 상한에서 이 수를 뺀 만큼만 보냄. [제안] (T-41, #901, 부록 B 359번)
   visit_log:
     backdate_days: 7 # 안부확인을 지난 날짜로 입력할 수 있는 기간(일). 서버 날짜 검사·정의 조회 응답 backdateDays·앱 일자 고르기가 같은 값을 씀. 앞날은 받지 않음 (F-VLOG-02 [제안], #398)
   upload:
