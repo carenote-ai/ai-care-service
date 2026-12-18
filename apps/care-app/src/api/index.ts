@@ -31,7 +31,11 @@ import type {
   RecipientActivity,
   RecipientAssignment,
   RecipientOfflineCacheItem,
+  RecipientCreateRequest,
+  RecipientDetail,
+  RecipientListItem,
   RecipientStaffDetail,
+  RecipientUpdateRequest,
   GuardianIncidentDetail,
   GuardianReportDetail,
   ReportEditRequest,
@@ -185,6 +189,14 @@ export interface CareApi {
   listRecipientAssignments(recipientId: string): Promise<RecipientAssignment[]>;
   /** 담당자용 대상자 상세(`ST-040`) */
   getRecipientDetail(recipientId: string): Promise<RecipientStaffDetail>;
+  /** 사회복지사의 대상자 목록(`SW-050`, 배정된 대상자 전부, 운영 상태와 상관없이) */
+  listManagedRecipients(): Promise<RecipientListItem[]>;
+  /** 사회복지사의 수정 화면 값(`SW-051`, `view=edit`). 상세 주소·비상연락망·생활환경·기저질환은 오지 않습니다. */
+  getRecipientEditView(recipientId: string): Promise<RecipientDetail>;
+  /** 사회복지사의 대상자 등록(`SW-051`). 본인 기관에 만들고 본인이 배정됩니다. */
+  createRecipient(body: RecipientCreateRequest): Promise<RecipientDetail>;
+  /** 사회복지사의 대상자 수정(`SW-051`, 배정된 대상자만) */
+  updateRecipient(recipientId: string, body: RecipientUpdateRequest): Promise<RecipientDetail>;
   /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
   getRecipientActivity(recipientId: string, date?: string): Promise<RecipientActivity>;
   listRecipientDevices(recipientId: string): Promise<DeviceListItem[]>;
@@ -286,6 +298,10 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     replyDispatchCheck: (incidentId, body) => incidents.replyDispatchCheck(authed, incidentId, body),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),
     getRecipientDetail: (recipientId) => recipients.getRecipientDetail(authed, recipientId),
+    listManagedRecipients: () => recipients.listManagedRecipients(authed),
+    getRecipientEditView: (recipientId) => recipients.getRecipientEditView(authed, recipientId),
+    createRecipient: (body) => recipients.createRecipient(authed, body),
+    updateRecipient: (recipientId, body) => recipients.updateRecipient(authed, recipientId, body),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
     listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),
     issueDeviceRegistrationCode: (recipientId, body) => recipients.issueDeviceRegistrationCode(authed, recipientId, body),

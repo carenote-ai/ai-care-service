@@ -5,6 +5,7 @@ import type {
   RecipientAssignmentsReplaceRequest,
   RecipientCreateRequest,
   RecipientDetail,
+  RecipientDetailView,
   RecipientListItem,
   RecipientListQuery,
   RecipientOfflineCacheItem,
@@ -38,6 +39,8 @@ import * as repo from "./recipients.repository.js";
 // 대상자 등록·수정·조회와 담당자 배정 (명세 02 F-RCP-02·03, 이슈 #90).
 // 역할 확인은 라우터가, 배정 확인(`assertRecipientAccess`)은 이 서비스가 합니다(규약 5-5).
 // 응답 필드는 역할별 허용 목록으로 고릅니다. 상세 주소·전화번호·비상연락망·건강정보는 로그와 감사 로그 `detail`에 넣지 않습니다.
+// 사회복지사의 등록·수정(이슈 #485, 명세 부록 B 352번 `[제안]`, 열람 범위는 보안 확인 전): 등록은 본인 기관에 하고 본인을 배정하며,
+// 수정은 배정된 대상자만입니다. 상세 주소·비상연락망·생활환경·기저질환은 쓰기만 하고 응답은 `RecipientDetail`입니다.
 
 export interface RecipientsDeps {
   db: NodePgDatabase<typeof schema>;
@@ -72,6 +75,9 @@ const iso = (date: Date | null): string | null => (date ? date.toISOString() : n
 
 const CursorPayload = z.object({ code: z.string() });
 
+/** 사회복지사의 수정 요청에 있으면 403 `AUTH_ROLE_FORBIDDEN`인 관리자 전용 필드(부록 B 352번). 보호자 공유 알림은 관리자가 켜고 끕니다(F-RCP-04 3). */
+const ADMIN_ONLY_UPDATE_FIELDS = ["status", "agencyId", "isAddressCheckResolved", "isGuardianAlertEnabled"] as const;
+
 type ListRow = Pick<
   repo.RecipientRow,
   "id" | "recipientCode" | "name" | "status" | "addressRegion" | "careGroup" | "agencyId" | "serviceStartDate" | "addressCheckRequiredAt"
@@ -97,8 +103,9 @@ export function createRecipientsService(deps: RecipientsDeps) {
   const offlineThresholdSec = config.device.offline_threshold_sec;
   const audit = (store: Parameters<typeof createAuditStore>[0]) => createAuditLog({ store: createAuditStore(store) });
 
-  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow): Promise<RecipientAdminDetail> {
-    const base: RecipientDetail = {
+  /** 사회복지사의 등록·수정 응답과 `view=edit`(부록 B 352번). 상세 주소·비상연락망·생활환경·기저질환은 복호화하지 않습니다. */
+  async function baseDetailOf(executor: repo.DbWriter, row: repo.RecipientRow): Promise<RecipientDetail> {
+    return {
       ...listItemOf(row, true),
       birthDate: row.birthDate,
       gender: row.gender,
@@ -113,8 +120,11 @@ export function createRecipientsService(deps: RecipientsDeps) {
       isGuardianAlertEnabled: row.isGuardianAlertEnabled,
       onlineDeviceCount: await countOnlineDevices(executor, row.id, offlineThresholdSec),
     };
+  }
+
+  async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow): Promise<RecipientAdminDetail> {
     return {
-      ...base,
+      ...(await baseDetailOf(executor, row)),
       addressDetail: await cipher.decrypt("address", row.addressDetailEnc),
       emergencyContacts: JSON.parse(await cipher.decrypt("contact", row.emergencyContactsEnc)) as RecipientAdminDetail["emergencyContacts"],
       livingNotes: row.livingNotes,
@@ -207,11 +217,23 @@ export function createRecipientsService(deps: RecipientsDeps) {
      * `GET /recipients/{recipientId}` — 배정된 담당자는 상세(전화번호 포함), 관리자는 상세 주소·비상연락망 등을 더한 응답.
      * 관리자가 상세 주소를 볼 때마다 감사 로그를 남깁니다(S13). 감사 로그를 못 남기면 응답하지 않습니다.
      */
-    async get(actor: RecipientActor, recipientId: string, traceId: string): Promise<RecipientStaffDetail | RecipientAdminDetail> {
+    async get(
+      actor: RecipientActor,
+      recipientId: string,
+      traceId: string,
+      view?: RecipientDetailView,
+    ): Promise<RecipientStaffDetail | RecipientDetail | RecipientAdminDetail> {
+      // `view=edit`는 배정된 사회복지사의 등록·수정 화면(`SW-051`)용입니다(부록 B 352번).
+      if (view === "edit" && actor.role !== "SOCIAL_WORKER") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
       await assertRecipientAccess(db, actor, recipientId);
       const row = await repo.findRecipient(db, recipientId);
       if (!row) {
         throw notFound();
+      }
+      if (view === "edit") {
+        return baseDetailOf(db, row);
       }
       if (actor.role !== "ADMIN") {
         return staffDetailOf(row);
@@ -227,15 +249,28 @@ export function createRecipientsService(deps: RecipientsDeps) {
       return detail;
     },
 
-    /** `POST /recipients` (관리자) — 등록하면 `PREPARING`. 상세 주소·전화번호·비상연락망·건강정보는 암호화해 저장합니다. */
-    async create(actor: RecipientActor, body: RecipientCreateRequest, traceId: string): Promise<RecipientAdminDetail> {
-      const agencyId = body.agencyId;
-      if (agencyId === undefined) {
+    /**
+     * `POST /recipients` (사회복지사, 관리자) — 등록하면 `PREPARING`. 상세 주소·전화번호·비상연락망·건강정보는 암호화해 저장합니다.
+     * 사회복지사가 등록하면 `agencyId`는 쓰지 않고 본인 기관에 만들며, 같은 트랜잭션에서 본인을 배정합니다(1·2차 없음, 부록 B 352번).
+     */
+    async create(actor: RecipientActor, body: RecipientCreateRequest, traceId: string): Promise<RecipientAdminDetail | RecipientDetail> {
+      const bySocialWorker = actor.role === "SOCIAL_WORKER";
+      let agencyId: string;
+      if (bySocialWorker) {
+        const [self] = await repo.findUsersByIds(db, [actor.userId]);
+        if (!self || self.deletedAt !== null || self.status !== "ACTIVE" || self.agencyId === null) {
+          throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        }
+        // 보호자 공유 알림은 관리자가 켭니다(F-RCP-04 3). 사회복지사 등록은 꺼진 채로만 만듭니다.
+        if (body.isGuardianAlertEnabled) throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        agencyId = self.agencyId;
+      } else if (body.agencyId === undefined) {
         // 관리자는 소속 기관이 필수입니다(계약은 사회복지사를 위해 선택 항목으로 둠, 부록 B 352번).
         throw validationFailed([{ field: "agencyId", reason: "required" }]);
-      }
-      if (!(await repo.agencyExists(db, agencyId))) {
+      } else if (!(await repo.agencyExists(db, body.agencyId))) {
         throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
+      } else {
+        agencyId = body.agencyId;
       }
       const encrypted = {
         addressDetailEnc: await cipher.encrypt("address", body.addressDetail),
@@ -267,15 +302,18 @@ export function createRecipientsService(deps: RecipientsDeps) {
               isGuardianAlertEnabled: body.isGuardianAlertEnabled,
               status: "PREPARING",
             });
+            if (bySocialWorker) {
+              await repo.replaceAssignmentRows(tx, row.id, [{ userId: actor.userId, alertPriority: null }]);
+            }
             await audit(tx).record({
               action: "RECIPIENT_CREATED",
               actor: { type: "USER", id: actor.userId },
               targetId: row.id,
               result: "SUCCESS",
-              detail: { status: "PREPARING" },
+              detail: { status: "PREPARING", ...(bySocialWorker ? { assignedCreator: true } : {}) },
               traceId,
             });
-            return detailOf(tx, row);
+            return bySocialWorker ? baseDetailOf(tx, row) : detailOf(tx, row);
           });
         } catch (err) {
           const { code, constraint } = pgErrorOf(err);
@@ -289,12 +327,23 @@ export function createRecipientsService(deps: RecipientsDeps) {
     },
 
     /**
-     * `PATCH /recipients/{recipientId}` (관리자) — 보낸 필드만 고칩니다.
+     * `PATCH /recipients/{recipientId}` (관리자, 배정된 사회복지사) — 보낸 필드만 고칩니다.
+     * 사회복지사는 배정된 대상자만 고치고(403 `RECIPIENT_NOT_ASSIGNED`), 관리자 전용 필드를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 사회복지사의 응답은 `RecipientDetail`입니다(부록 B 352번).
      * `ACTIVE`로 바꾸려면 조건이 모두 맞아야 하고(409 `RECIPIENT_ACTIVATION_NOT_READY`), `INACTIVE`로 바꾸려면 진행 중인 사건이 없어야 합니다
      * (409 `RECIPIENT_HAS_ACTIVE_INCIDENT`, 응답에 켜져 있는 감지 폰 수). 행을 잠그고 한 트랜잭션에서 검사합니다.
      * 동의 철회 처리(수집 동의 철회 → `INACTIVE`·기기 토큰 폐기, 영상 송출 정지)는 이 PR에 없어, 이미 운영을 시작한 대상자의 수집 동의를 비우는 요청은 거절합니다.
      */
-    async update(actor: RecipientActor, recipientId: string, body: RecipientUpdateRequest, traceId: string): Promise<RecipientAdminDetail> {
+    async update(actor: RecipientActor, recipientId: string, body: RecipientUpdateRequest, traceId: string): Promise<RecipientAdminDetail | RecipientDetail> {
+      const bySocialWorker = actor.role === "SOCIAL_WORKER";
+      if (bySocialWorker) {
+        await assertRecipientAccess(db, actor, recipientId);
+        if (ADMIN_ONLY_UPDATE_FIELDS.some((field) => body[field] !== undefined)) {
+          throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        }
+      } else if (actor.role !== "ADMIN") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
       if (body.agencyId !== undefined && !(await repo.agencyExists(db, body.agencyId))) {
         throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
       }
@@ -390,7 +439,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
             traceId,
           });
         }
-        return detailOf(tx, row);
+        return bySocialWorker ? baseDetailOf(tx, row) : detailOf(tx, row);
       });
     },
 

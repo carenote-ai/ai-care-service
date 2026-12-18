@@ -1,7 +1,7 @@
 // #82 로그인 서버가 붙기 전까지 `fetch`를 대신하는 mock 서버.
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
-import { mockRecipientActivity, mockRecipientDetail, mockRecipientDevices, mockRegistrationCode, mockRegistrationStatus } from "./recipients.js";
+import { createManagedRecipientsMock, mockRecipientActivity, mockRecipientDetail, mockRecipientDevices, mockRegistrationCode, mockRegistrationStatus } from "./recipients.js";
 import { RecordableActionType,
   ActionRequest,
   ERRORS,
@@ -475,6 +475,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const ok = (data: unknown, status = 200) => json(status, { data, meta: { traceId: traceId() } });
   const fail = (code: ErrorCode, details: unknown = null) =>
     json(ERRORS[code].httpStatus, { error: { code, message: ERRORS[code].message, details, traceId: traceId() } });
+  /** 사회복지사의 대상자 목록·등록·수정(`SW-050`·`SW-051`, #485). 처음 목록은 대시보드의 대상자입니다. */
+  const managedRecipients = createManagedRecipientsMock({ ok, fail, seed: () => mockDashboard(now()) });
 
   const reports = createReportMock({ authenticate, json, traceId, fail, now });
 
@@ -1079,6 +1081,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return ok(mockRecipientActivity(today, url.searchParams.get("date") ?? today));
   }
 
+  /** 사회복지사의 대상자 수정 화면 값(`?view=edit`)과 수정(`PATCH`) (#485). 사회복지사만입니다. */
+  function managedRecipient(req: Request, recipientId: string): Response | Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    if (auth.account.me.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    return req.method === "PATCH" ? managedRecipients.update(req, recipientId) : managedRecipients.editView(recipientId);
+  }
+
   /** `ST-040` "기기 추가": 생활지원사만. 코드는 늘 대기 상태입니다. */
   function registrationCode(req: Request, recipientId: string | null, codeId: string): Response {
     const auth = authenticate(req);
@@ -1435,6 +1445,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
     },
     "GET /incidents": (req, url) => listIncidents(req, url),
     "GET /reports": (req, url) => reports.list(req, url),
+    "POST /recipients": (req) => {
+      const auth = authenticate(req);
+      if (auth instanceof Response) return auth;
+      return auth.account.me.role === "SOCIAL_WORKER" ? managedRecipients.create(req) : fail("AUTH_ROLE_FORBIDDEN");
+    },
     "GET /recipients": (req, url) => {
       const auth = authenticate(req);
       if (auth instanceof Response) return auth;
@@ -1442,6 +1457,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
         if (url.searchParams.get("view") !== null) return fail("AUTH_ROLE_FORBIDDEN");
         return ok(guardianRecipients());
       }
+      // 기본 목록은 사회복지사의 대상자 관리(`SW-050`, #485)만 씁니다.
+      if (url.searchParams.get("view") === null && auth.account.me.role === "SOCIAL_WORKER") return managedRecipients.list();
       if (url.searchParams.get("view") !== "dashboard") return fail("AUTH_ROLE_FORBIDDEN");
       const view = dashboardView();
       return json(200, { data: view.items, meta: { nextCursor: null, summary: view.summary, traceId: traceId() } });
@@ -1547,6 +1564,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const outcomePath = /^\/incidents\/([^/]+)\/outcome$/.exec(path);
     if (req.method === "PUT" && outcomePath) return saveOutcome(req, decodeURIComponent(outcomePath[1]!));
     const recipientPath = /^\/recipients\/([^/]+)(\/activity|\/devices)?$/.exec(path);
+    if ((req.method === "PATCH" || url.searchParams.get("view") === "edit") && recipientPath && recipientPath[2] === undefined) {
+      return managedRecipient(req, decodeURIComponent(recipientPath[1]!));
+    }
     if (req.method === "GET" && recipientPath) return recipientInfo(req, url, decodeURIComponent(recipientPath[1]!), recipientPath[2]);
     const issuePath = /^\/recipients\/([^/]+)\/device-registration-codes$/.exec(path);
     if (req.method === "POST" && issuePath) return registrationCode(req, decodeURIComponent(issuePath[1]!), "50000000-0000-4000-8000-000000000001");

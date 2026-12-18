@@ -12,7 +12,7 @@ type Load =
   | { kind: "loading" }
   | { kind: "error" }
   | { kind: "forbidden" }
-  | { kind: "ready"; agencies: AgencyListItem[]; detail: RecipientAdminDetail | null };
+  | { kind: "ready"; agencies: AgencyListItem[]; detail: RecipientAdminDetail };
 
 const YES_NO = [
   { value: "yes", label: "예" },
@@ -26,14 +26,14 @@ const ON_OFF = [
 const options = <V extends string>(labels: Record<V, string>) => (Object.keys(labels) as V[]).map((value) => ({ value, label: labels[value] }));
 
 /**
- * `AD-041` 대상자 등록·수정(명세 05장 9, 02 F-RCP-02 표, 이슈 #91 할 일 1).
+ * `AD-041` 대상자 수정(명세 05장 9, 02 F-RCP-02 표, 이슈 #91 할 일 1). 새 등록은 이 화면에 없습니다
+ * (등록은 사회복지사가 care-app `SW-051`에서, 이슈 #485, 명세 부록 B 352번).
  * 구역: 기본 정보 / 주소·연락처 / 돌봄 정보 / 감지 정보(취침 시간대) / 동의.
  * 상세 주소·전화번호·비상연락망·기저질환은 관리자에게 이 화면에서만 보입니다(명세 01장 3 개인정보 항목별 열람 범위).
  * 수정 화면을 열 때 서버가 상세 주소 열람을 감사 로그에 남기므로 그 안내를 함께 보입니다.
  */
 export function RecipientForm() {
-  const { recipientId } = useParams();
-  const isEdit = recipientId !== undefined;
+  const recipientId = useParams().recipientId ?? "";
   const { api } = useServices();
   const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -47,8 +47,8 @@ export function RecipientForm() {
   const loadAll = useCallback(async () => {
     setLoad({ kind: "loading" });
     try {
-      const [agencies, detail] = await Promise.all([api.listRecipientAgencies(), recipientId ? api.getRecipient(recipientId) : Promise.resolve(null)]);
-      setForm(detail ? formOf(detail) : emptyForm(agencies.length === 1 ? agencies[0]!.id : ""));
+      const [agencies, detail] = await Promise.all([api.listRecipientAgencies(), api.getRecipient(recipientId)]);
+      setForm(formOf(detail));
       setLoad({ kind: "ready", agencies, detail });
     } catch (error) {
       setLoad(isForbidden(error) ? { kind: "forbidden" } : { kind: "error" });
@@ -79,17 +79,14 @@ export function RecipientForm() {
       return;
     }
     setErrors({});
-    let body = null;
-    if (load.detail) {
-      body = updateBodyOf(formOf(load.detail), checked.body);
-      if (!body) {
-        setNotice("바뀐 항목이 없습니다.");
-        return;
-      }
+    const body = updateBodyOf(formOf(load.detail), checked.body);
+    if (!body) {
+      setNotice("바뀐 항목이 없습니다.");
+      return;
     }
     setSaving(true);
     try {
-      const saved = load.detail && body ? await api.updateRecipient(load.detail.id, body) : await api.createRecipient(checked.body);
+      const saved = await api.updateRecipient(load.detail.id, body);
       navigate(generatePath(ROUTES.recipientDetail, { recipientId: saved.id }));
     } catch (error) {
       if (error instanceof ApiError && error.code === "VALIDATION_FAILED") {
@@ -106,7 +103,7 @@ export function RecipientForm() {
 
   /** "주소 확인함": `PATCH`에 `isAddressCheckResolved: true`만 보냅니다(부록 B 135번). */
   async function resolveAddressCheck() {
-    if (load.kind !== "ready" || !load.detail || resolving) return;
+    if (load.kind !== "ready" || resolving) return;
     setResolving(true);
     setFormError(null);
     try {
@@ -120,8 +117,8 @@ export function RecipientForm() {
     }
   }
 
-  const title = isEdit ? "대상자 수정" : "대상자 등록";
-  const backTo = recipientId ? generatePath(ROUTES.recipientDetail, { recipientId }) : ROUTES.recipients;
+  const title = "대상자 수정";
+  const backTo = generatePath(ROUTES.recipientDetail, { recipientId });
 
   if (load.kind !== "ready") {
     return (
@@ -129,7 +126,7 @@ export function RecipientForm() {
         <h1 className="text-big font-bold text-fg-strong">{title}</h1>
         {load.kind === "loading" ? <ListState state="loading" /> : null}
         {load.kind === "error" ? (
-          <ListState state="error" errorMessage={isEdit ? "대상자 정보를 불러오지 못했습니다." : "기관 목록을 불러오지 못했습니다."} onRetry={() => void loadAll()} />
+          <ListState state="error" errorMessage="대상자 정보를 불러오지 못했습니다." onRetry={() => void loadAll()} />
         ) : null}
         {load.kind === "forbidden" ? <ForbiddenNotice onHome={() => navigate(ROUTES.recipients)}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
       </>
@@ -137,16 +134,14 @@ export function RecipientForm() {
   }
 
   const err = (field: string) => errors[field];
-  const addressCheckAt = load.detail?.addressCheckRequiredAt ?? null;
+  const addressCheckAt = load.detail.addressCheckRequiredAt;
 
   return (
     <>
       <h1 className="text-big font-bold text-fg-strong">{title}</h1>
-      {load.detail ? (
-        <p className="text-meta text-fg-subtle">
-          {load.detail.name} · {load.detail.recipientCode}
-        </p>
-      ) : null}
+      <p className="text-meta text-fg-subtle">
+        {load.detail.name} · {load.detail.recipientCode}
+      </p>
       <form aria-label={title} noValidate onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-6">
         {formError ? (
           <Alert tone="danger" title="저장하지 못했습니다">
@@ -179,16 +174,10 @@ export function RecipientForm() {
         </Card>
 
         <Card title="주소·연락처" titleAs="h2">
-          {/* 수정 화면은 여는 순간 서버가 상세 주소 열람을 감사 로그에 남깁니다. 등록 화면은 서버에서 읽은 값이 없어 그 안내를 하지 않습니다. */}
-          {isEdit ? (
-            <Alert tone="info" title="개인정보 열람 안내">
-              상세 주소·전화번호·비상연락망은 관리자에게 이 화면에서만 보입니다. 이 화면을 열면 상세 주소 열람이 감사 로그에 남습니다.
-            </Alert>
-          ) : (
-            <Alert tone="info" title="개인정보 저장 안내">
-              상세 주소·전화번호·비상연락망은 암호화해 저장합니다. 저장한 뒤에는 관리자에게 대상자 수정 화면에서만 보이고, 열람은 감사 로그에 남습니다.
-            </Alert>
-          )}
+          {/* 이 화면은 여는 순간 서버가 상세 주소 열람을 감사 로그에 남깁니다. */}
+          <Alert tone="info" title="개인정보 열람 안내">
+            상세 주소·전화번호·비상연락망은 관리자에게 이 화면에서만 보입니다. 이 화면을 열면 상세 주소 열람이 감사 로그에 남습니다.
+          </Alert>
           {addressCheckAt ? (
             <Alert tone="warning" title="주소 확인 필요">
               <p>

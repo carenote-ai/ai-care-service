@@ -8,7 +8,11 @@ import {
   GuardianRecipientListItem, RecipientActivity,
   RecipientOfflineCacheItem,
   RecipientAssignment,
+  RecipientDetail,
+  RecipientListItem,
   RecipientStaffDetail,
+  type RecipientCreateRequest,
+  type RecipientUpdateRequest,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 
@@ -167,4 +171,54 @@ export async function listOfflineCache(http: Http): Promise<RecipientOfflineCach
     if (cursor) usedCursors.add(cursor);
   } while (cursor);
   return [...items.values()];
+}
+
+/**
+ * 사회복지사의 대상자 목록(`SW-050`, 기본 `GET /recipients`). 배정된 대상자를 운영 상태와 상관없이 커서를 따라 끝까지 받습니다(이슈 #485).
+ * 목록 항목에는 상세 주소·전화번호가 없습니다(`RecipientListItem` 허용 목록).
+ */
+export async function listManagedRecipients(http: Http): Promise<RecipientListItem[]> {
+  const items = new Map<string, RecipientListItem>();
+  const usedCursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const path: string = `/recipients?limit=${RECIPIENT_PAGE_LIMIT}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await http.requestPage<unknown>("GET", path);
+    const parsed = RecipientListItem.array().safeParse(page.data);
+    if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+    for (const item of parsed.data) items.set(item.id, item);
+    const next: string | null = page.meta.nextCursor ?? null;
+    cursor = next && !usedCursors.has(next) ? next : null;
+    if (cursor) usedCursors.add(cursor);
+  } while (cursor);
+  return [...items.values()];
+}
+
+/**
+ * 사회복지사의 수정 화면 값 `GET /recipients/{id}?view=edit`(`SW-051`, 부록 B 352번). `RecipientDetail`로 확인하고,
+ * 혹시 상세 주소 같은 쓰기 전용 값이 실려 와도 허용 목록 밖이라 버립니다.
+ */
+export async function getRecipientEditView(http: Http, recipientId: string): Promise<RecipientDetail> {
+  const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}?view=edit`);
+  return detailOf(data);
+}
+
+/** 사회복지사의 대상자 등록 `POST /recipients`. `agencyId`는 보내지 않습니다(서버가 본인 기관으로 정함). */
+export async function createRecipient(http: Http, body: RecipientCreateRequest): Promise<RecipientDetail> {
+  const { agencyId: _ignored, ...rest } = body;
+  void _ignored;
+  return detailOf(await http.request<unknown>("POST", "/recipients", { body: rest }));
+}
+
+/** 사회복지사의 대상자 수정 `PATCH /recipients/{id}`(배정된 대상자만). 상태·기관·주소 확인함은 보내지 않습니다. */
+export async function updateRecipient(http: Http, recipientId: string, body: RecipientUpdateRequest): Promise<RecipientDetail> {
+  return detailOf(await http.request<unknown>("PATCH", `/recipients/${encodeURIComponent(recipientId)}`, { body }));
+}
+
+/** `RecipientDetail` 허용 목록만 남깁니다(`RecipientListItem`이 느슨한 객체라 남는 키를 직접 버림). */
+function detailOf(data: unknown): RecipientDetail {
+  const parsed = RecipientDetail.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  const allowed = new Set(Object.keys(RecipientDetail.shape));
+  return Object.fromEntries(Object.entries(parsed.data).filter(([key]) => allowed.has(key))) as RecipientDetail;
 }

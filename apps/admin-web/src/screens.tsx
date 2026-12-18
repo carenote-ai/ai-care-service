@@ -68,7 +68,7 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-040", name: "대상자 목록", path: ROUTES.recipients, component: screen(() => import("./pages/AD-040_RecipientList/RecipientList.js"), "RecipientList") },
 
-  { id: "AD-041", name: "대상자 등록·수정", path: ROUTES.recipientNew, morePaths: [ROUTES.recipientEdit], component: screen(() => import("./pages/AD-041_RecipientForm/RecipientForm.js"), "RecipientForm") },
+  { id: "AD-041", name: "대상자 수정", path: ROUTES.recipientEdit, component: screen(() => import("./pages/AD-041_RecipientForm/RecipientForm.js"), "RecipientForm") },
 
   { id: "AD-042", name: "대상자 상세", path: ROUTES.recipientDetail, component: screen(() => import("./pages/AD-042_RecipientDetail/RecipientDetail.js"), "RecipientDetail") },
 
