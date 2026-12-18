@@ -411,6 +411,24 @@ describe("사건 직전 10초 좌표의 최장 보관 키 (#639, 7장 6, 부록 
   });
 });
 
+describe("보고서 메일 하루 상한과 사건 보고서 몫 (T-41, #901, 부록 B 359번)", () => {
+  it("설정 파일의 값이 200과 20이다", () => {
+    const { report } = loadConfig();
+    expect([report.mail_daily_limit, report.mail_incident_reserve]).toEqual([200, 20]);
+  });
+
+  it("상한은 0·음수·소수이면 실패하고, 몫은 0을 받는다", () => {
+    for (const value of [0, -1, 1.5]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.report.mail_daily_limit = value; })), String(value)).toContain("common.report.mail_daily_limit");
+    }
+    expect(parseWith((raw) => { raw.common.report.mail_incident_reserve = 0; }).report.mail_incident_reserve).toBe(0);
+  });
+
+  it("몫이 상한과 같거나 크면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.report.mail_incident_reserve = raw.common.report.mail_daily_limit; })).join(",")).toContain("mail_incident_reserve");
+  });
+});
+
 describe("지운 키와 확정값", () => {
   const keys = new Set(flatten(loadConfig()).keys());
 

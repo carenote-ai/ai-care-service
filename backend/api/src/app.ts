@@ -99,6 +99,8 @@ export interface BuildAppOptions {
   live?: LiveRoutesDeps;
   /** `/metrics`를 읽을 때 체인·알림·조치·119 지표를 다시 셀 DB(F-OPS-02, #168). 없으면 그 지표는 비어 있습니다(DB 없이 도는 시험). */
   serviceMetricsDb?: Pick<DbExecutor, "execute">;
+  /** API 문서(`/api/docs`, `/api/docs/json`)를 열지. 개발 환경에서만 켭니다(#898). 없으면 열지 않습니다. */
+  isDocsEnabled?: boolean;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -116,13 +118,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerCommon(app, { logger });
 
   // OpenAPI 문서는 라우트에 단 zod 스키마(contracts 스키마)에서 만듭니다. 라우트를 더하면 문서에 바로 보입니다.
-  await app.register(fastifySwagger, {
-    openapi: {
-      info: { title: "AI 돌봄 서비스 API", version: "0.0.0" },
-    },
-    transform: jsonSchemaTransform,
-  });
-  await app.register(fastifySwaggerUi, { routePrefix: DOCS_PATH });
+  // 개발 환경에서만 엽니다(#898). 닫으면 문서 경로는 다른 없는 경로처럼 404입니다.
+  if (options.isDocsEnabled === true) {
+    await app.register(fastifySwagger, {
+      openapi: {
+        info: { title: "AI 돌봄 서비스 API", version: "0.0.0" },
+      },
+      transform: jsonSchemaTransform,
+    });
+    await app.register(fastifySwaggerUi, { routePrefix: DOCS_PATH });
+  }
 
   // 상태 확인 경로는 접두사가 없습니다 (명세 06장 1).
   app.get("/health", { schema: { tags: ["ops"], summary: "살아 있음 확인 (의존성 확인 없음)" } }, async (request) =>

@@ -1031,6 +1031,134 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
     });
   });
 
+  // ── 사회복지사의 담당자 배정 (F-RCP-03 1번, 부록 B 356번, #957) ──────────────────
+  describe("배정 후보 GET /recipients/{recipientId}/assignable-staff와 사회복지사의 배정 저장 (#957)", () => {
+    it("관리자와 배정된 사회복지사는 그 기관의 ACTIVE 생활지원사·사회복지사를 받고, 항목에 전화번호·이메일이 없다", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      const unreachable = await makeUser("CARE_WORKER");
+      const suspended = await makeUser("CARE_WORKER", { status: "SUSPENDED" });
+      const deleted = await makeUser("SOCIAL_WORKER", { deletedAt: new Date() });
+      const otherAgency = await makeUser("CARE_WORKER", { agencyId: otherAgencyId });
+      const guardian = await makeUser("GUARDIAN");
+      for (const token of [adminToken, tokenOf(social.id, "SOCIAL_WORKER")]) {
+        const res = await req("GET", `/recipients/${id}/assignable-staff`, token);
+        expect(res.status, res.raw).toBe(200);
+        const items = res.body.data as { userId: string; role: string; isAlertReachable: boolean }[];
+        const ids = items.map((item) => item.userId);
+        expect(ids).toEqual(expect.arrayContaining([primary.id, secondary.id, social.id, unreachable.id]));
+        for (const excluded of [suspended.id, deleted.id, otherAgency.id, guardian.id, adminId]) expect(ids).not.toContain(excluded);
+        for (const item of items) {
+          expect(Object.keys(item).sort()).toEqual(["isAlertReachable", "name", "role", "userId"]);
+          expect(["CARE_WORKER", "SOCIAL_WORKER"]).toContain(item.role);
+        }
+        expect(items.find((item) => item.userId === primary.id)?.isAlertReachable).toBe(true);
+        expect(items.find((item) => item.userId === unreachable.id)?.isAlertReachable).toBe(false);
+        // makeUser가 넣은 가상 전화번호(암호문)와 로그인 아이디가 응답에 없습니다.
+        expect(res.raw).not.toContain("010-0000-0000");
+        expect(res.raw).not.toContain(primary.loginId);
+        expect(res.raw).not.toContain("local:v1:");
+      }
+    });
+
+    it("배정되지 않은 사회복지사는 403 RECIPIENT_NOT_ASSIGNED, 생활지원사·보호자는 403 AUTH_ROLE_FORBIDDEN이다", async () => {
+      const { id, primary } = await assignedRecipient();
+      const outsider = await makeUser("SOCIAL_WORKER");
+      const notAssigned = await req("GET", `/recipients/${id}/assignable-staff`, tokenOf(outsider.id, "SOCIAL_WORKER"));
+      expect(notAssigned.status).toBe(403);
+      expect(notAssigned.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      const guardian = await makeUser("GUARDIAN");
+      for (const token of [tokenOf(primary.id, "CARE_WORKER"), tokenOf(guardian.id, "GUARDIAN")]) {
+        const res = await req("GET", `/recipients/${id}/assignable-staff`, token);
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      }
+      expect((await req("GET", `/recipients/${randomUUID()}/assignable-staff`, adminToken)).status).toBe(404);
+    });
+
+    it("사회복지사가 등록한 대상자에 자신을 2차로 두고 1차를 배정하면 저장되고 감사 로그의 주체가 그 사회복지사다", async () => {
+      const social = await reachableUser("SOCIAL_WORKER");
+      const created = await req("POST", "/recipients", tokenOf(social.id, "SOCIAL_WORKER"), createBody({ agencyId: undefined }));
+      expect(created.status, created.raw).toBe(201);
+      const id = created.body.data.id as string;
+      const primary = await reachableUser("CARE_WORKER");
+      const res = await req("PUT", `/recipients/${id}/assignments`, tokenOf(social.id, "SOCIAL_WORKER"), {
+        assignments: [
+          { userId: primary.id, alertPriority: 1 },
+          { userId: social.id, alertPriority: 2 },
+        ],
+      });
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data.map((a: { userId: string; alertPriority: number | null }) => [a.userId, a.alertPriority])).toEqual([
+        [primary.id, 1],
+        [social.id, 2],
+      ]);
+      const audit = await auditOf("ASSIGNMENT_CHANGED", id);
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ actorId: social.id, result: "SUCCESS" });
+      // 배정 조회도 그 사회복지사에게 열려 있습니다.
+      expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(social.id, "SOCIAL_WORKER"))).status).toBe(200);
+    });
+
+    it("사회복지사가 자신을 뺀 배정을 저장하면 400 VALIDATION_FAILED(self_required)이고 배정은 그대로다", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      const otherSocial = await reachableUser("SOCIAL_WORKER");
+      const res = await req("PUT", `/recipients/${id}/assignments`, tokenOf(social.id, "SOCIAL_WORKER"), {
+        assignments: [
+          { userId: primary.id, alertPriority: 1 },
+          { userId: secondary.id, alertPriority: 2 },
+          { userId: otherSocial.id, alertPriority: null },
+        ],
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe("VALIDATION_FAILED");
+      expect(res.body.error?.details).toEqual({ assignments: "self_required" });
+      const rows = await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, id));
+      expect(rows.map((row) => row.userId).sort()).toEqual([primary.id, secondary.id, social.id].sort());
+      // 관리자는 사회복지사를 바꿀 수 있습니다(자신 포함 규칙은 사회복지사에게만).
+      const byAdmin = await req("PUT", `/recipients/${id}/assignments`, adminToken, {
+        assignments: [
+          { userId: primary.id, alertPriority: 1 },
+          { userId: secondary.id, alertPriority: 2 },
+          { userId: otherSocial.id, alertPriority: null },
+        ],
+      });
+      expect(byAdmin.status, byAdmin.raw).toBe(200);
+    });
+
+    it("배정되지 않은 사회복지사의 배정 저장은 403 RECIPIENT_NOT_ASSIGNED이고 배정은 그대로다", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      const outsider = await reachableUser("SOCIAL_WORKER");
+      const res = await req("PUT", `/recipients/${id}/assignments`, tokenOf(outsider.id, "SOCIAL_WORKER"), {
+        assignments: [
+          { userId: primary.id, alertPriority: 1 },
+          { userId: secondary.id, alertPriority: 2 },
+          { userId: outsider.id, alertPriority: null },
+        ],
+      });
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      const rows = await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, id));
+      expect(rows.map((row) => row.userId).sort()).toEqual([primary.id, secondary.id, social.id].sort());
+    });
+
+    it("사회복지사의 저장에도 기존 검사(1차 필수, 다른 기관)가 그대로 걸린다", async () => {
+      const { id, social } = await assignedRecipient();
+      const otherAgency = await makeUser("CARE_WORKER", { agencyId: otherAgencyId });
+      const token = tokenOf(social.id, "SOCIAL_WORKER");
+      const noPrimary = await req("PUT", `/recipients/${id}/assignments`, token, { assignments: [{ userId: social.id, alertPriority: 2 }] });
+      expect(noPrimary.status).toBe(400);
+      expect(noPrimary.body.error?.details.fields).toEqual([{ field: "assignments", reason: "primary_required" }]);
+      const mismatch = await req("PUT", `/recipients/${id}/assignments`, token, {
+        assignments: [
+          { userId: otherAgency.id, alertPriority: 1 },
+          { userId: social.id, alertPriority: 2 },
+        ],
+      });
+      expect(mismatch.status).toBe(400);
+      expect(mismatch.body.error?.details.fields).toEqual([{ field: "assignments[0].userId", reason: "agency_mismatch" }]);
+    });
+  });
+
   // ── 사용자 목록, 정지 불가 검사 ─────────────────────────────────────────────
   describe("GET /users?status=ACTIVE", () => {
     it("관리자만 부를 수 있고 같은 기관의 ACTIVE 계정만 주며 전화번호는 없다", async () => {

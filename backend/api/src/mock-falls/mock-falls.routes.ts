@@ -22,7 +22,7 @@ export function mockFallRoutes(deps: MockFallRoutesDeps) {
       "/mock-fall-targets",
       {
         schema: { tags: ["mock-falls"], summary: "모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기. 꺼져 있으면 enabled false와 빈 목록" },
-        preHandler: guard({ roles: MOCK_FALL_ROLES }),
+        onRequest: guard({ roles: MOCK_FALL_ROLES }),
       },
       async (request) => ok(request.traceId, await service.targets()),
     );
@@ -36,7 +36,7 @@ export function mockFallRoutes(deps: MockFallRoutesDeps) {
             "모의 낙상 보내기. 시뮬레이터 기기의 낙상 이벤트를 서버가 만들어 실제 낙상과 같은 처리에 넣음(실제 알림·모의 119가 나감). 403 MOCK_FALL_DISABLED, 409 MOCK_FALL_DEVICE_NOT_ALLOWED·MOCK_FALL_INCIDENT_IN_PROGRESS",
           body: MockFallRequest,
         },
-        preHandler: guard({ roles: MOCK_FALL_ROLES }),
+        onRequest: guard({ roles: MOCK_FALL_ROLES }),
       },
       async (request, reply) => {
         const created = await service.trigger(requireAuthUser(request), request.body, request.traceId);

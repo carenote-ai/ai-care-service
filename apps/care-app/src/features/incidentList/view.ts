@@ -4,7 +4,7 @@
 import type { IncidentOutcome, IncidentStatus } from "@ai-care/contracts";
 import type { IncidentListItem } from "../../api/index.js";
 import { isActiveStatus, sortCards } from "../emergency/order.js";
-import { ACTION_LABEL, CALL119_ACCEPTED_LABEL, call119Badge, call119LabelWithoutRecord } from "../incident/view.js";
+import { ACTION_LABEL, CALL119_ACCEPTED_LABEL, CLOSE_METHOD_LABEL, call119Badge, call119LabelWithoutRecord } from "../incident/view.js";
 
 export interface IncidentGroups {
   /** 진행 중: 긴급 창(ST-010)과 같은 순서(위험 지속, 상태를 볼 수 없음, 누움 확인, 회복 확인 대기) */
@@ -78,15 +78,18 @@ export function emergencyCallBadge(item: Pick<IncidentListItem, "emergencyCall">
  * `ESCALATED_119`이면 줄 배지와 같은 함수(`call119Badge`)의 글자를 써서, 배지와 상태 글자가 서로 다른 119 문구를 보이지 않게 합니다:
  * 접수 확인이면 "119 신고됨", 아니면 "119 접수 확인 필요"이고, 접수 기록이 없으면 사건 화면과 같은 `call119LabelWithoutRecord`의 글자
  * (도움 요청의 취소 유예 등 다음 동작이 `HELP_GRACE`면 "119 신고 대기", 그 밖은 "119 신고됨")입니다(부록 B 280번, #392, #170).
+ * 새 사건으로 이어져 끝난 사건(`closeMethod`가 `NEW_INCIDENT`)은 위보다 먼저 "새 사건으로 이어짐"(`ST-031`의 종료 수단 글자와 같음)을 씁니다(#401, 부록 B 357번 `[제안]`).
  * 그 밖의 상태는 `STATUS_LABEL` 그대로입니다.
  */
-export function statusText(item: Pick<IncidentListItem, "status" | "emergencyCall" | "chain">): string {
+export function statusText(item: Pick<IncidentListItem, "status" | "emergencyCall" | "chain" | "closeMethod">): string {
+  if (item.closeMethod === "NEW_INCIDENT") return CLOSE_METHOD_LABEL.NEW_INCIDENT;
   if (item.status === "ESCALATED_119") return call119Badge(item.emergencyCall) ?? call119LabelWithoutRecord(item.chain);
   return STATUS_LABEL[item.status];
 }
 
-/** 줄의 "조치" 칸. 조치 전이면 "조치 전" */
-export function actionText(item: Pick<IncidentListItem, "action">): string {
+/** 줄의 "조치" 칸. 조치 전이면 "조치 전". 새 사건으로 이어져 끝난 사건은 조치한 것이 아니라서 `null`(칸을 그리지 않음, #401). */
+export function actionText(item: Pick<IncidentListItem, "action" | "closeMethod">): string | null {
+  if (item.closeMethod === "NEW_INCIDENT") return null;
   return item.action ? ACTION_LABEL[item.action.actionType] : "조치 전";
 }
 

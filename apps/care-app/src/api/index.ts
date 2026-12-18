@@ -32,6 +32,8 @@ import type {
   ReapplicationRequest,
   RecipientActivity,
   RecipientAssignment,
+  RecipientAssignmentsReplaceRequest,
+  AssignableStaffItem,
   RecipientOfflineCacheItem,
   RecipientCreateRequest,
   RecipientDetail,
@@ -212,6 +214,10 @@ export interface CareApi {
   getRecipientEditView(recipientId: string): Promise<RecipientDetail>;
   /** 사회복지사의 대상자 등록(`SW-051`). 본인 기관에 만들고 본인이 배정됩니다. */
   createRecipient(body: RecipientCreateRequest): Promise<RecipientDetail>;
+  /** 배정 후보(`SW-052`, 배정된 사회복지사). 전화번호·이메일 없음 */
+  listAssignableStaff(recipientId: string): Promise<AssignableStaffItem[]>;
+  /** 배정 전체 교체(`SW-052`, 배정된 사회복지사). 자신은 빼지 못합니다. */
+  replaceRecipientAssignments(recipientId: string, body: RecipientAssignmentsReplaceRequest): Promise<RecipientAssignment[]>;
   /** 사회복지사의 대상자 수정(`SW-051`, 배정된 대상자만) */
   updateRecipient(recipientId: string, body: RecipientUpdateRequest): Promise<RecipientDetail>;
   /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
@@ -328,6 +334,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listManagedRecipients: () => recipients.listManagedRecipients(authed),
     getRecipientEditView: (recipientId) => recipients.getRecipientEditView(authed, recipientId),
     createRecipient: (body) => recipients.createRecipient(authed, body),
+    listAssignableStaff: (recipientId) => recipients.listAssignableStaff(authed, recipientId),
+    replaceRecipientAssignments: (recipientId, body) => recipients.replaceRecipientAssignments(authed, recipientId, body),
     updateRecipient: (recipientId, body) => recipients.updateRecipient(authed, recipientId, body),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
     listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),

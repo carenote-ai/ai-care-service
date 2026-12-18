@@ -150,6 +150,32 @@ export async function listAssignmentRows(db: DbExecutor, recipientId: string): P
     .orderBy(sql`${recipientAssignments.alertPriority} asc nulls last`, asc(users.name), asc(users.id));
 }
 
+export interface AssignableStaffRow {
+  userId: string;
+  name: string;
+  role: "CARE_WORKER" | "SOCIAL_WORKER";
+}
+
+/**
+ * 배정 후보(F-RCP-03 1번, 부록 B 356번): 그 기관의 `ACTIVE` 생활지원사·사회복지사. 이름 순이고 커서 없이 전체입니다.
+ * 응답 허용 목록에 맞춰 아이디·이름·역할만 읽습니다(전화번호·이메일은 읽지도 않음).
+ */
+export async function listAssignableStaff(db: DbExecutor, agencyId: string): Promise<AssignableStaffRow[]> {
+  const rows = await db
+    .select({ userId: users.id, name: users.name, role: users.role })
+    .from(users)
+    .where(
+      and(
+        eq(users.agencyId, agencyId),
+        eq(users.status, "ACTIVE"),
+        isNull(users.deletedAt),
+        inArray(users.role, ["CARE_WORKER", "SOCIAL_WORKER"]),
+      ),
+    )
+    .orderBy(asc(users.name), asc(users.id));
+  return rows.map((row) => ({ ...row, role: row.role === "SOCIAL_WORKER" ? "SOCIAL_WORKER" : "CARE_WORKER" }));
+}
+
 export interface UserCandidate {
   id: string;
   role: (typeof users.$inferSelect)["role"];

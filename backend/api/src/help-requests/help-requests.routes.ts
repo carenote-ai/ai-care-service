@@ -38,7 +38,7 @@ export function helpRequestRoutes(deps: HelpRequestRoutesDeps) {
           summary: "도움 요청(대상자 폰). 새 사건은 201, 진행 중 사건에 기록하면 200. 취소 유예가 지나면 서버가 119(모의)로 보냄. 1시간 상한을 넘으면 429",
           body: HelpRequestRequest,
         },
-        preHandler: requirePhone,
+        onRequest: requirePhone,
       },
       async (request, reply) => {
         const result = await service.create(phoneOf(request), request.body, request.traceId);
@@ -54,7 +54,7 @@ export function helpRequestRoutes(deps: HelpRequestRoutesDeps) {
           summary: "도움 요청 취소(대상자 폰). 취소 유예 안에만 받고 사건을 오탐(본인 확인)으로 끝냄. 지났으면 409",
           params,
         },
-        preHandler: requirePhone,
+        onRequest: requirePhone,
       },
       async (request) => ok(request.traceId, await service.cancel(phoneOf(request), request.params.incidentId)),
     );
@@ -68,7 +68,7 @@ export function helpRequestRoutes(deps: HelpRequestRoutesDeps) {
           params,
           body: SelfCheckRequest,
         },
-        preHandler: requirePhone,
+        onRequest: requirePhone,
       },
       async (request) => ok(request.traceId, await service.selfCheck(phoneOf(request), request.params.incidentId, request.body, request.traceId)),
     );

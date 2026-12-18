@@ -1,5 +1,7 @@
 import { randomInt } from "node:crypto";
 import type {
+  AssignableStaffItem,
+  AssignmentSelfRequiredDetails,
   RecipientAdminDetail,
   RecipientAssignment,
   RecipientAssignmentsReplaceRequest,
@@ -31,7 +33,7 @@ import { createOutboxContext, type Outbox } from "@ai-care/shared/queue";
 import { countOnlineDevices, evaluateActivation, loadActivationMissing, loadAlertReachability, loadAssignmentFacts, tryActivateRecipient } from "@ai-care/shared/recipients";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
-import { assertRecipientAccess } from "../auth/assignment.js";
+import { assertRecipientAccess, canAccessRecipient } from "../auth/assignment.js";
 import { countFalseAutoCalls } from "../incidents/false-auto-calls.js";
 import { listAbsences } from "../users/absence.service.js";
 import { loadDeviceSummaries, loadOpenIncidents, loadVisitLogsToday } from "./dashboard.repository.js";
@@ -480,14 +482,44 @@ export function createRecipientsService(deps: RecipientsDeps) {
     },
 
     /**
-     * `PUT /recipients/{recipientId}/assignments` (관리자) — 전체 교체. 한 트랜잭션에서 대상자 행을 잠그고 검사한 뒤 바꿉니다.
+     * `GET /recipients/{recipientId}/assignable-staff` (관리자, 배정된 사회복지사) — 배정 후보(F-RCP-03 1번, 부록 B 356번 `[제안]`, 보안 확인 전).
+     * 그 대상자 기관의 `ACTIVE` 생활지원사·사회복지사이고 항목은 `userId`, `name`, `role`, `isAlertReachable`뿐입니다(전화번호·이메일 없음).
+     * 배정되지 않은 사회복지사는 403 `RECIPIENT_NOT_ASSIGNED`, 그 밖의 역할은 라우터가 403 `AUTH_ROLE_FORBIDDEN`으로 막습니다.
+     */
+    async listAssignableStaff(actor: RecipientActor, recipientId: string): Promise<AssignableStaffItem[]> {
+      if (actor.role !== "ADMIN" && actor.role !== "SOCIAL_WORKER") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
+      await assertRecipientAccess(db, actor, recipientId);
+      const recipient = await repo.findRecipient(db, recipientId);
+      if (!recipient) {
+        throw notFound();
+      }
+      const rows = await repo.listAssignableStaff(db, recipient.agencyId);
+      const reachable = await loadAlertReachability(
+        db,
+        rows.map((row) => row.userId),
+      );
+      return rows.map((row) => ({ userId: row.userId, name: row.name, role: row.role, isAlertReachable: reachable.get(row.userId) ?? false }));
+    },
+
+    /**
+     * `PUT /recipients/{recipientId}/assignments` (관리자, 배정된 사회복지사) — 전체 교체. 한 트랜잭션에서 대상자 행을 잠그고 검사한 뒤 바꿉니다.
      * 같은 사람이 겹치거나(1차·2차가 같은 사람 포함) 같은 순서가 둘이면 409 `ASSIGNMENT_CONFLICT`.
      * 1차·2차 각 1명, 사회복지사 1명 이상, 같은 기관의 `ACTIVE` 생활지원사·사회복지사가 아니면 400 `VALIDATION_FAILED`.
      * 진행 중인 사건이 있어도 바꿀 수 있고, 이전 담당자의 접근은 배정을 지우는 순간 끊깁니다(접근 확인이 이 표를 읽음).
      * 1·2차가 바뀌면 같은 트랜잭션에서 진행 중인 사건을 새 담당자에게 긴급 알림으로 보냅니다(#103 할 일 8, `notifyReassignedAssignees`).
      * 타이머는 다시 잡지 않고, 예약된 다음 알림은 넘어갈 때의 배정을 읽어 새 담당자에게 갑니다. 이전 담당자 앞으로 남은 단계 알림은 워커가 버립니다.
+     * 사회복지사(부록 B 356번 `[제안]`, 보안 확인 전)는 배정된 대상자만 바꾸고(403 `RECIPIENT_NOT_ASSIGNED`, 대상자 행을 잠근 뒤 다시 확인),
+     * 자신을 빼면 400 `VALIDATION_FAILED`(`details: { assignments: "self_required" }`)입니다. 빼면 그 대상자를 다시 볼 수 없기 때문입니다.
      */
     async replaceAssignments(actor: RecipientActor, recipientId: string, body: RecipientAssignmentsReplaceRequest, traceId: string): Promise<RecipientAssignment[]> {
+      const bySocialWorker = actor.role === "SOCIAL_WORKER";
+      if (bySocialWorker) {
+        await assertRecipientAccess(db, actor, recipientId);
+      } else if (actor.role !== "ADMIN") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
       const requested = body.assignments;
       const userIds = requested.map((item) => item.userId);
       const primaryCount = requested.filter((item) => item.alertPriority === 1).length;
@@ -500,6 +532,16 @@ export function createRecipientsService(deps: RecipientsDeps) {
         const recipient = await repo.findRecipient(tx, recipientId, { forUpdate: true });
         if (!recipient) {
           throw notFound();
+        }
+        if (bySocialWorker) {
+          // 행을 잠근 뒤 배정을 다시 확인합니다. 앞의 확인과 이 사이에 다른 요청이 이 사회복지사를 뺐을 수 있습니다.
+          if (!(await canAccessRecipient(tx, actor, recipientId))) {
+            throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+          }
+          if (!userIds.includes(actor.userId)) {
+            const details: AssignmentSelfRequiredDetails = { assignments: "self_required" };
+            throw appErrorOf("VALIDATION_FAILED", details);
+          }
         }
         const candidates = new Map((await repo.findUsersByIds(tx, userIds)).map((user) => [user.id, user]));
         const issues: FieldIssue[] = [];

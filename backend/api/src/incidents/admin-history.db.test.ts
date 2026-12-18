@@ -287,7 +287,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
       expect(row.myPermissions).toEqual({ view: "RECORD", contactViewUntil: null });
       expect(row.emergencyCall).toEqual({ trigger: "NO_RESPONSE", isAccepted: true });
       expect(Object.keys(row).sort()).toEqual(
-        ["action", "cameras", "chain", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort(),
+        ["action", "cameras", "chain", "closeMethod", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort(),
       );
       expect(res.raw).not.toContain(ADDRESS_PLAIN);
       expect(res.raw).not.toContain(PHONE_PLAIN);

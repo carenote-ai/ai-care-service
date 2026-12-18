@@ -1,7 +1,8 @@
 // SW-051 폼 값과 요청 만들기(이슈 #485). 값은 모두 가상입니다.
 import type { RecipientDetail } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
-import { checkForm, emptyForm, formOf, updateBodyOf, type RecipientForm } from "./form.js";
+import { checkForm, emptyForm, formOf, hasExtraError, updateBodyOf, type RecipientForm } from "./form.js";
+import { kstToday } from "./labels.js";
 
 const detail: RecipientDetail = {
   id: "10000000-0000-4000-8000-000000000001",
@@ -40,6 +41,25 @@ function filled(): RecipientForm {
     serviceStartDate: "2026-12-18",
   };
 }
+
+describe("새 등록의 기본값 (이슈 957, 부록 B 356번)", () => {
+  it("서비스 개시일은 오늘, 대상구분은 일반, 취침 시간대는 22:00~06:00이고 생년월일·수급여부·동의일은 비어 있다", () => {
+    const form = emptyForm("2026-12-18");
+    expect(form).toMatchObject({ serviceStartDate: "2026-12-18", careGroup: "GENERAL", sleepStart: "22:00", sleepEnd: "06:00" });
+    expect(form).toMatchObject({ birthDate: "", benefitType: "", collectionConsentDate: "", healthConsentDate: "" });
+  });
+
+  it("오늘은 한국 날짜다(UTC 15시는 다음 날)", () => {
+    expect(kstToday(new Date("2026-12-18T14:59:00Z"))).toBe("2026-12-18");
+    expect(kstToday(new Date("2026-12-18T15:00:00Z"))).toBe("2026-12-19");
+  });
+
+  it("추가 정보 구역의 오류만 구역을 펼치게 짚는다", () => {
+    expect(hasExtraError({ "emergencyContacts.0.name": "필수 항목입니다." })).toBe(true);
+    expect(hasExtraError({ sleepStart: "형식을 확인해 주세요." })).toBe(true);
+    expect(hasExtraError({ name: "필수 항목입니다.", addressDetail: "필수 항목입니다." })).toBe(false);
+  });
+});
 
 describe("새 등록", () => {
   it("쓰기 전용 칸을 모두 입력받고, 상세 주소가 비면 필수 사유를 짚는다", () => {

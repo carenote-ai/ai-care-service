@@ -31,4 +31,23 @@ class ShadowModelSettingsTest {
         assertEquals("3f9c0a1b7d2e", settings.configVersion)
         assertNull(parse(12).shadowModelSha256)
     }
+
+    @Test
+    fun `기록 전용 메시지 기준값을 읽는다`() {
+        assertEquals(ShadowRecordRules(0.58, 300, 20), DeviceSettings.parse(responseText()).shadowRecord)
+    }
+
+    @Test
+    fun `기록 기준값이 없거나 틀리면 설정 전체를 버리지 않고 null로 읽는다`() {
+        val missing = DeviceSettings.parse(responseText { it.getJSONObject("detection").getJSONObject("shadow").remove("recordThreshold") })
+        assertNull(missing.shadowRecord)
+        assertEquals("3f9c0a1b7d2e", missing.configVersion)
+        assertNull(DeviceSettings.parse(responseText { it.setDetection(ShadowRecordRules.KEY_RECORD_THRESHOLD, 1.5) }).shadowRecord)
+        assertNull(DeviceSettings.parse(responseText { it.setDetection(ShadowRecordRules.KEY_RECORD_MAX_PER_DAY, 2.5) }).shadowRecord)
+    }
+
+    @Test
+    fun `앱이 읽는 기록 기준값 키가 config detection yaml에 있다`() {
+        assertEquals(ShadowRecordRules(0.58, 300, 20), ShadowRecordRules.fromDetection(yamlDetection()))
+    }
 }

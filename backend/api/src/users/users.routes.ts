@@ -27,7 +27,7 @@ export function userRoutes(deps: AuthDeps) {
       "/users/me",
       {
         schema: { tags: ["users"], summary: "내 정보(역할, 상태, 소속 기관 이름, 알림 배정 여부, 임시 비밀번호 여부)" },
-        preHandler: guard({ allowInactive: true }),
+        onRequest: guard({ allowInactive: true }),
       },
       async (request, reply) => {
         const me = await getMe(deps.db, requireAuthUser(request).userId);
@@ -40,7 +40,7 @@ export function userRoutes(deps: AuthDeps) {
       "/users/me/summary",
       {
         schema: { tags: ["users"], summary: "홈 요약 건수(진행 중 사건, 보완 요청, 추출 확인 대기, 검토 대기 보고서, 읽지 않은 알림, 푸시 수신 가능). 내게 배정된 대상자만 셈" },
-        preHandler: guard(),
+        onRequest: guard(),
       },
       async (request, reply) => {
         const summary = await getHomeSummary(deps.db, requireAuthUser(request));
@@ -92,7 +92,7 @@ export function userRoutes(deps: AuthDeps) {
       "/users",
       {
         schema: { tags: ["users"], summary: "사용자 목록(관리자). 담당자 배정 화면의 후보는 status=ACTIVE", querystring: UserListQuery },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         const { items, nextCursor } = await listUsers(deps.db, requireAuthUser(request).userId, request.query);
