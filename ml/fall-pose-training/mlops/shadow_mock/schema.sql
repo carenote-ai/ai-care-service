@@ -7,6 +7,7 @@
 CREATE SCHEMA IF NOT EXISTS shadow_mock;
 
 DROP TABLE IF EXISTS shadow_mock.shadow_predictions;
+DROP TABLE IF EXISTS shadow_mock.ml_training_incidents;
 DROP TABLE IF EXISTS shadow_mock.ml_shadow_incidents;
 
 -- 진짜는 읽기 전용 뷰. 칸: incident_id, start_type(FALL·LYING_TO_FALL), is_test, detected_at, clips(JSON 배열)
@@ -37,4 +38,15 @@ CREATE TABLE shadow_mock.shadow_predictions (
     (skip_reason IS NULL AND fall_prob IS NOT NULL AND predicted_fall IS NOT NULL)
     OR (skip_reason IS NOT NULL AND fall_prob IS NULL AND predicted_fall IS NULL)
   )
+);
+
+-- 진짜는 읽기 전용 뷰(마이그레이션 202612171500). 평가 Job(shadow_eval)이 쓰는 칸만 둠
+-- label 은 담당자가 넣은 결과 분류. 뷰에는 REAL_FALL·FALSE_ALARM 만 나옴
+CREATE TABLE shadow_mock.ml_training_incidents (
+  incident_id uuid PRIMARY KEY REFERENCES shadow_mock.ml_shadow_incidents (incident_id) ON DELETE CASCADE,
+  start_type text NOT NULL CHECK (start_type IN ('FALL', 'LYING_TO_FALL')),
+  is_test boolean NOT NULL,
+  label text NOT NULL CHECK (label IN ('REAL_FALL', 'FALSE_ALARM')),
+  false_alarm_reason text CHECK (false_alarm_reason IN ('SIT_OR_LIE', 'PICK_UP', 'CAMERA_BLOCKED', 'OTHER')),
+  close_method text CHECK (close_method IN ('SCREEN_ONLY', 'PHONE', 'VISIT', 'CALL_119'))
 );

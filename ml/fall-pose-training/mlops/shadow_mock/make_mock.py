@@ -102,24 +102,25 @@ def make_clip(kind: str, fps: float, version: int = 2, seed: int = 0) -> dict:
 def mock_incidents() -> list[dict]:
     base = datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc)
 
-    def inc(n: int, name: str, clips: list[dict], start_type: str = "FALL") -> dict:
+    def inc(n: int, name: str, clips: list[dict], label: tuple, start_type: str = "FALL", is_test: bool = True) -> dict:
         return {
             "incident_id": f"5a000000-0000-4000-8000-{n:012d}",
             "name": name,
             "start_type": start_type,
-            "is_test": True,
+            "is_test": is_test,
+            "label": label,  # (결과 분류, 오탐 사유, 종료 수단). 평가 Job 시험용
             "detected_at": base + timedelta(minutes=n),
             "clips": clips,
         }
 
     return [
-        inc(1, "fall_15fps", [make_clip("fall", 15, seed=1), make_clip("sit", 15, seed=11)]),
-        inc(2, "sit_15fps", [make_clip("sit", 15, seed=2)]),
-        inc(3, "fall_10fps", [make_clip("fall", 10, seed=3)]),
-        inc(4, "fall_5fps", [make_clip("fall", 5, seed=4)]),
-        inc(5, "fall_v1", [make_clip("fall", 15, version=1, seed=5)]),
-        inc(6, "empty", [make_clip("empty", 15, seed=6)]),
-        inc(7, "lying_to_fall", [make_clip("fall", 15, seed=7)], start_type="LYING_TO_FALL"),
+        inc(1, "fall_15fps", [make_clip("fall", 15, seed=1), make_clip("sit", 15, seed=11)], ("REAL_FALL", None, "VISIT")),
+        inc(2, "sit_15fps", [make_clip("sit", 15, seed=2)], ("FALSE_ALARM", "SIT_OR_LIE", "SCREEN_ONLY"), is_test=False),
+        inc(3, "fall_10fps", [make_clip("fall", 10, seed=3)], ("REAL_FALL", None, "CALL_119")),
+        inc(4, "fall_5fps", [make_clip("fall", 5, seed=4)], ("REAL_FALL", None, "PHONE")),
+        inc(5, "fall_v1", [make_clip("fall", 15, version=1, seed=5)], ("FALSE_ALARM", "PICK_UP", "SCREEN_ONLY")),
+        inc(6, "empty", [make_clip("empty", 15, seed=6)], ("FALSE_ALARM", "CAMERA_BLOCKED", "PHONE")),
+        inc(7, "lying_to_fall", [make_clip("fall", 15, seed=7)], ("REAL_FALL", None, "VISIT"), start_type="LYING_TO_FALL"),
     ]
 
 
@@ -133,6 +134,10 @@ def load(conn) -> list[dict]:
             cur.execute(
                 "INSERT INTO shadow_mock.ml_shadow_incidents (incident_id, start_type, is_test, detected_at, clips) VALUES (%s, %s, %s, %s, %s)",
                 (r["incident_id"], r["start_type"], r["is_test"], r["detected_at"], json.dumps(r["clips"])),
+            )
+            cur.execute(
+                "INSERT INTO shadow_mock.ml_training_incidents (incident_id, start_type, is_test, label, false_alarm_reason, close_method) VALUES (%s, %s, %s, %s, %s, %s)",
+                (r["incident_id"], r["start_type"], r["is_test"], *r["label"]),
             )
     return rows
 
