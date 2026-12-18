@@ -34,7 +34,7 @@ export function TabBar<K extends string>({ items, current, onSelect, label = "ì£
           <span className="cn-tab-label">
             {item.label}
             {item.badge && item.badge.count > 0 ? (
-              <Badge tone="danger" appearance="solid" className="cn-tab-badge">
+              <Badge tone="danger" appearance="solid">
                 {item.badge.count > 99 ? "99+" : item.badge.count}
               </Badge>
             ) : null}

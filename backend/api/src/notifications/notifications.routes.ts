@@ -47,13 +47,15 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
         },
         preHandler: guard({ roles: [...REPORTERS, "ADMIN"] }),
       },
-      async (request) => {
+      async (request, reply) => {
         const user = requireAuthUser(request);
         const query = request.query;
         if (query.status === "FAILED") {
           const failed = await listFailedNotifications(deps.db, user, query);
           return okList(request.traceId, failed.items, failed.nextCursor);
         }
+        // 목록 문구에도 대상자 성명이 들어 있을 수 있어 중간에서 저장하지 않게 합니다(`GET /notifications/{id}`와 같음).
+        void reply.header("Cache-Control", "no-store");
         const inbox = await listInbox(deps.db, { userId: user.userId, role: user.role }, query);
         return okList(request.traceId, inbox.items, inbox.nextCursor);
       },

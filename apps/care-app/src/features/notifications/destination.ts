@@ -47,7 +47,7 @@ export function targetOf(item: Item, role: Role): NotificationTarget {
     case "LYING_CHECK":
       return incident(guardianIncidentPath, staffIncidentPath);
     case "REPORT_PENDING":
-      // 1건이면 보고서 검토(`SW-030`), 아니면 목록(`SW-020`)
+      // 알림에 보고서 ID가 있으면 보고서 화면, 없으면 목록(`SW-020`). `SW-030`과 `SW-031`은 같은 경로이고 보고서 종류·상태로 화면이 정해집니다.
       return { path: item.reportId !== null ? ROUTES.socialWorkerReport(item.reportId) : ROUTES.socialWorkerReports };
     case "REPORT_REJECTED":
       return { path: item.reportId !== null ? ROUTES.supplement(item.reportId) : ROUTES.supplements };

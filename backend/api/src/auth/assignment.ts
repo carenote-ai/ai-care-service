@@ -2,7 +2,7 @@ import type { Role } from "@ai-care/contracts";
 import { appErrorOf } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 // 대상자 관련 API의 배정·연결 확인 공통 함수 (이슈 #82, 명세 01장 2·3, 공통 규약 5-5).
@@ -74,5 +74,24 @@ export async function assertRecipientAccess(
 ): Promise<void> {
   if (!(await canAccessRecipient(db, actor, recipientId, options))) {
     throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+  }
+}
+
+/**
+ * `canAccessRecipient`와 같은 규칙을 목록 쿼리 안에 쓰는 SQL 조각입니다(알림함 목록과 읽지 않은 수가 같은 기준을 쓰게 한 곳에 둠, #180).
+ * `recipientIdSql`이 가리키는 대상자에 접근할 수 있으면 참입니다. 대상자가 없는(null) 행은 호출하는 쪽이 따로 처리합니다.
+ * 생활지원사·사회복지사는 배정, 보호자는 연결 중인 것, 관리자는 모두 참입니다. 그 밖의 역할은 거짓입니다. 규칙을 바꾸면 `canAccessRecipient`와 함께 바꿉니다(`assignment.db.test.ts`가 둘이 같은 결과를 내는지 봅니다).
+ */
+export function recipientAccessSql(actor: RecipientActor, recipientIdSql: SQL): SQL {
+  switch (actor.role) {
+    case "ADMIN":
+      return sql`true`;
+    case "CARE_WORKER":
+    case "SOCIAL_WORKER":
+      return sql`exists (select 1 from ${recipientAssignments} where ${recipientAssignments.recipientId} = ${recipientIdSql} and ${recipientAssignments.userId} = ${actor.userId})`;
+    case "GUARDIAN":
+      return sql`exists (select 1 from ${guardians} where ${guardians.recipientId} = ${recipientIdSql} and ${guardians.userId} = ${actor.userId} and ${isNull(guardians.unlinkedAt)})`;
+    default:
+      return sql`false`;
   }
 }

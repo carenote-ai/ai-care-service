@@ -2,8 +2,9 @@ import type { NotificationInboxItem, NotificationInboxQuery } from "@ai-care/con
 import { appErrorOf, decodeCursor, encodeCursor } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { recipientAccessSql } from "../auth/assignment.js";
 import type { NotificationReader } from "./notifications.service.js";
 
 // 내 알림함 `GET /notifications` (명세 03 F-NTF-04, 05장 `CM-050`, 이슈 #180). `status`가 없는 호출입니다(`status=FAILED`는 관리자 발송 실패 이력, #137).
@@ -12,7 +13,7 @@ import type { NotificationReader } from "./notifications.service.js";
 // - 응답 칸은 `NotificationInboxItem`의 허용 목록입니다. 푸시 토큰·도착 보고 토큰 해시·실패 사유는 읽지도 않습니다. 읽기만 하고 알림 행을 고치지 않습니다.
 // - 관리자·대상자 폰은 이 목록을 쓰지 않습니다(403 `AUTH_ROLE_FORBIDDEN`). 라우터의 역할 확인과 별도로 여기서 한 번 더 확인합니다(규약 5-5).
 
-const { guardians, incidents, notifications, recipientAssignments } = schema;
+const { incidents, notifications } = schema;
 
 const CursorPayload = z.object({ t: z.iso.datetime({ offset: true }), id: z.uuid() });
 
@@ -32,13 +33,8 @@ export async function listInbox(
   const after = query.cursor ? decodeCursor(query.cursor, CursorPayload) : undefined;
 
   const targetRecipientId = sql`coalesce(${incidents.recipientId}, ${notifications.recipientId})`;
-  const stillAccessible =
-    actor.role === "GUARDIAN"
-      ? sql`exists (select 1 from ${guardians} where ${guardians.recipientId} = ${targetRecipientId} and ${guardians.userId} = ${actor.userId} and ${isNull(guardians.unlinkedAt)})`
-      : sql`exists (select 1 from ${recipientAssignments} where ${recipientAssignments.recipientId} = ${targetRecipientId} and ${recipientAssignments.userId} = ${actor.userId})`;
-
   const conditions: SQL[] = [eq(notifications.userId, actor.userId), inArray(notifications.status, [...SENT_STATUSES])];
-  const access = or(sql`${targetRecipientId} is null`, stillAccessible);
+  const access = or(sql`${targetRecipientId} is null`, recipientAccessSql(actor, targetRecipientId));
   if (access) conditions.push(access);
   if (query.channel !== undefined) conditions.push(eq(notifications.channel, query.channel));
   if (after) conditions.push(sql`(${notifications.createdAt}, ${notifications.id}) < (${after.t}::timestamptz, ${after.id}::uuid)`);

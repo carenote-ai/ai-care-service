@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,6 +8,8 @@ import { renderIncidentNotification, requestIncidentNotification } from "@ai-car
 import { createOutbox } from "@ai-care/shared/queue";
 import { createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { buildApp } from "../app.js";
+import { canAccessRecipient, recipientAccessSql } from "../auth/assignment.js";
+import { getHomeSummary } from "../users/summary.service.js";
 import { NotificationInboxItem } from "@ai-care/contracts";
 
 // 내 알림함 (#180 완료 조건: 최신순, 긴급·일반 구분, 다른 사용자의 알림은 보이지 않는다).
@@ -151,6 +153,8 @@ describe.skipIf(!TEST_DB_URL)("내 알림함 GET /notifications (#180)", () => {
   const SECRET = randomBytes(24).toString("hex");
   type Role = "CARE_WORKER" | "GUARDIAN" | "SOCIAL_WORKER" | "ADMIN" | "RECIPIENT";
 
+  const asActor = (user: { id: string; role: Role }) => ({ userId: user.id, role: user.role });
+
   async function list(user: { id: string; role: Role } | null, query = "") {
     const config = loadConfig();
     const logger = createLogger({ service: "test", write: () => undefined });
@@ -162,7 +166,7 @@ describe.skipIf(!TEST_DB_URL)("내 알림함 GET /notifications (#180)", () => {
     const token = user ? issueAccessToken({ userId: user.id, role: user.role }, { secret: SECRET, ttlMin: config.auth.access_token_ttl_min }).token : null;
     const res = await app.inject({ method: "GET", url: `/api/v1/notifications${query}`, headers: token ? { authorization: `Bearer ${token}` } : {} });
     await app.close();
-    return { status: res.statusCode, body: JSON.parse(res.body) as { data?: Array<Record<string, unknown>>; meta?: { nextCursor?: string | null }; error?: { code: string } } };
+    return { status: res.statusCode, cache: res.headers["cache-control"], body: JSON.parse(res.body) as { data?: Array<Record<string, unknown>>; meta?: { nextCursor?: string | null }; error?: { code: string } } };
   }
 
   const markSent = (id: string, status: "QUEUED" | "SENT" | "DELIVERED" | "READ" | "ACTED" | "FAILED", createdAt?: Date) =>
@@ -249,6 +253,41 @@ describe.skipIf(!TEST_DB_URL)("내 알림함 GET /notifications (#180)", () => {
     expect(JSON.stringify(afterAssign.body)).not.toContain(RECIPIENT_NAME);
     await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, w.guardian.id));
     expect((await list(w.guardian)).body.data ?? []).toEqual([]);
+  });
+
+  it("목록 응답은 중간에서 저장하지 않게 한다(대상자 성명이 든 문구)", async () => {
+    const w = await world();
+    await markSent(w.stepId, "SENT");
+    expect((await list(w.first)).cache).toBe("no-store");
+  });
+
+  it("읽지 않은 수(홈 요약)는 목록과 같은 기준이라 접근이 끊긴 대상자의 알림을 세지 않는다", async () => {
+    const w = await world();
+    await markSent(w.stepId, "DELIVERED");
+    await markSent(w.guardianNotificationId, "DELIVERED");
+    expect((await getHomeSummary(db, asActor(w.first))).unreadNotifications).toBe(1);
+    expect((await getHomeSummary(db, asActor(w.guardian))).unreadNotifications).toBe(1);
+    await db.delete(recipientAssignments).where(eq(recipientAssignments.userId, w.first.id));
+    await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, w.guardian.id));
+    expect((await getHomeSummary(db, asActor(w.first))).unreadNotifications).toBe(0);
+    expect((await getHomeSummary(db, asActor(w.guardian))).unreadNotifications).toBe(0);
+    // 목록과 건수가 같이 0이다
+    expect((await list(w.first)).body.data ?? []).toEqual([]);
+  });
+
+  it("목록 쿼리의 접근 조건(recipientAccessSql)은 canAccessRecipient와 같은 결과를 낸다", async () => {
+    const w = await world();
+    const actors = [asActor(w.first), asActor(w.other), asActor(w.guardian), { userId: randomUUID(), role: "ADMIN" as const }, { userId: w.first.id, role: "RECIPIENT" as const }];
+    const check = async () => {
+      for (const actor of actors) {
+        const [row] = await db.select({ ok: sql<boolean>`${recipientAccessSql(actor, sql`${w.recipient.id}::uuid`)}` }).from(users).limit(1);
+        expect(row?.ok, `${actor.role}`).toBe(await canAccessRecipient(db, actor, w.recipient.id));
+      }
+    };
+    await check();
+    await db.delete(recipientAssignments).where(eq(recipientAssignments.userId, w.first.id));
+    await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, w.guardian.id));
+    await check();
   });
 
   it("관리자는 status 없이 부르면 403, 토큰이 없으면 401이다", async () => {
