@@ -73,6 +73,7 @@ resource "aws_iam_role_policy" "infra_dispatch" {
 resource "aws_cloudwatch_log_group" "infra_dispatch" {
   name              = "/aws/lambda/ai-care-infra-dispatch"
   retention_in_days = 14
+  kms_key_id        = aws_kms_key.logs.arn # 로그 전용 키(logs.tf, #900 AWS-0017)
 }
 
 resource "aws_lambda_function" "infra_dispatch" {

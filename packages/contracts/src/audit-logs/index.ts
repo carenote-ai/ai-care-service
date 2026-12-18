@@ -5,6 +5,7 @@
 // 동작 코드의 기록 쪽 기준은 `packages/shared/src/audit/actions.ts`이고, 거기 있는 코드는 모두 여기에도 있어야 합니다.
 // `ADMIN_MOCK_FALL_TRIGGERED`는 명세에 있고 기록 쪽은 #415가 더합니다. `ADMIN_LLM_MODEL_CHANGED`도 명세에 있고 기록 쪽은 #417이 더합니다.
 // `ADMIN_FALL_SENSITIVITY_CHANGED`도 명세(코드 47개)에 있고 기록 쪽은 #673이 더합니다.
+// `ADMIN_AGENCY_UPDATED`(기관 정보 수정, 코드 49개째)는 명세에 있고 기록 쪽은 #896이 더합니다.
 // `DEVICE_REGISTRATION_CODE_ISSUED`(등록 코드 발급, 대상 `RECIPIENT`)는 #94가 더했습니다(`[제안]`).
 // `INCIDENT_STATE_CONFIRMED`("상태 확인됨", 대상 `INCIDENT`)는 #129가 더했습니다(`[제안]`, 12/11 팀 확인).
 //
@@ -90,6 +91,8 @@ export const AuditAction = z.enum([
   "ADMIN_LLM_MODEL_CHANGED",
   // v0.19 `[제안]` (부록 B 327번, #672). 대상 종류 `SETTINGS`, 대상 ID `null`. `detail`은 `AdminFallSensitivityChangedDetail`.
   "ADMIN_FALL_SENSITIVITY_CHANGED",
+  // v0.19 `[제안]` (부록 B 353번, #896). 대상 종류 `SETTINGS`, 대상 ID `null`. 어느 기관인지는 `detail.agencyId`. `detail`은 `AdminAgencyUpdatedDetail`.
+  "ADMIN_AGENCY_UPDATED",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 
@@ -115,6 +118,21 @@ export const AdminFallSensitivityChangedDetail = z.strictObject({
   newPreset: FallSensitivityPreset,
 });
 export type AdminFallSensitivityChangedDetail = z.infer<typeof AdminFallSensitivityChangedDetail>;
+
+/** `ADMIN_AGENCY_UPDATED`가 알리는 기관 항목 이름. 값(주소·전화번호)은 넣지 않고 이름만 둡니다. */
+export const AgencyChangedField = z.enum(["sido", "sigungu", "name", "reportEmail", "phone"]);
+export type AgencyChangedField = z.infer<typeof AgencyChangedField>;
+
+/**
+ * `ADMIN_AGENCY_UPDATED`의 `detail` (명세 F-OPS-05, F-RCP-01, 부록 B 353번, 이슈 #896. v0.19 `[제안]`). 이 두 필드만 넣습니다.
+ * `agencyId`는 고친 기관이고, `changedFields`는 값이 실제로 달라진 항목의 이름입니다(순서는 `AgencyChangedField`의 순서).
+ * 바꾸기 전후의 값은 넣지 않습니다. 수신 주소(`reportEmail`)가 바뀐 줄은 `changedFields`에 `reportEmail`이 있는 것으로 찾습니다.
+ */
+export const AdminAgencyUpdatedDetail = z.strictObject({
+  agencyId: Uuid,
+  changedFields: z.array(AgencyChangedField).min(1),
+});
+export type AdminAgencyUpdatedDetail = z.infer<typeof AdminAgencyUpdatedDetail>;
 
 // ── 관리자 민감 항목 펼치기 (명세 06장 2-5, 부록 B 112번, 이슈 #154. v0.12 `[제안]`) ──
 // `POST /reports/{reportId}/sensitive-views`, `POST /visit-logs/{visitLogId}/sensitive-views`. 관리자 토큰만 부릅니다.

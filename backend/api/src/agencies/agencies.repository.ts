@@ -33,6 +33,12 @@ export async function insertAgency(db: DbExecutor, values: AgencyValues): Promis
   return row as AgencyRow;
 }
 
+/** 고치기 전의 기관을 잠그고 읽습니다. 없는 기관이면 `undefined`. */
+export async function lockAgency(db: DbExecutor, agencyId: string): Promise<AgencyRow | undefined> {
+  const [row] = await db.select(columns).from(agencies).where(eq(agencies.id, agencyId)).for("update").limit(1);
+  return row;
+}
+
 /** 없는 기관이면 `undefined`. */
 export async function updateAgency(db: DbExecutor, agencyId: string, values: Partial<AgencyValues>): Promise<AgencyRow | undefined> {
   const [row] = await db.update(agencies).set(values).where(eq(agencies.id, agencyId)).returning(columns);
