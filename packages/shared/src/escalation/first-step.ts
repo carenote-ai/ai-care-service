@@ -4,6 +4,7 @@ import { requestIncidentNotification } from "../incident/incident-notification.j
 import { renderIncidentNotification } from "../incident/notification-templates.js";
 import type { Logger } from "../logger.js";
 import type { DbExecutor, OutboxContext } from "../queue/outbox.js";
+import { applyFirstStepAbsence, type FirstStepOutcome } from "./absence.js";
 import { scheduleReadTimer, type AlertTimerConfig } from "./timers.js";
 
 // 1단계 시작 알림 (명세 03 F-ESC-01, F-DET-03 8번). 사건을 받을 때(#100)와 늦게 도착한 기록의 재확인 뒤(#105)가 같은 함수를 씁니다.
@@ -44,15 +45,18 @@ export interface FirstStepInput {
 
 /**
  * 1단계 시작: 1차 담당자 단계 알림, (켜져 있으면) 보호자 공유 알림, 1단계 확인 타이머(#103).
- * 사건의 `timer_phase`=`READ`·`timer_due_at`=`readTimerDueAt(at)`을 저장한 같은 트랜잭션에서 부릅니다. 타이머는 발송 성공이 아니라 단계에 들어간 시각부터 잽니다.
+ * 사건의 `status`=`NOTIFYING_1ST`·`timer_phase`=`READ`·`timer_due_at`=`readTimerDueAt(at)`을 저장한 같은 트랜잭션에서 부릅니다. 타이머는 발송 성공이 아니라 단계에 들어간 시각부터 잽니다.
+ * 1차 담당자가 부재이면 같은 트랜잭션에서 2차 단계로 바로 넘깁니다(F-RCP-06, #194). 결과의 `step`으로 실시간 알림의 단계를 맞추고,
+ * `isAllAbsent`이면 커밋한 뒤 운영에 알립니다(`absenceOpsAlert`).
  */
 export async function requestFirstStep(
   ctx: OutboxContext,
   deps: { alert: Pick<AlertTimerConfig, "read_timeout_sec">; logger: Logger },
   input: FirstStepInput,
-): Promise<void> {
+): Promise<FirstStepOutcome> {
   await scheduleReadTimer(ctx, deps.alert, { incidentId: input.incidentId, traceId: input.traceId, step: 1, enteredAt: input.at });
-  const { first } = await findAlertAssignees(ctx.tx, input.recipientId);
+  const assignees = await findAlertAssignees(ctx.tx, input.recipientId);
+  const { first } = assignees;
   const text = { recipientName: input.recipientName, cameraLabel: input.cameraLabel, at: input.at };
   if (first) {
     await requestIncidentNotification(ctx, {
@@ -71,6 +75,7 @@ export async function requestFirstStep(
   if (input.isGuardianAlertEnabled) {
     await requestGuardianFallAlerts(ctx, { incidentId: input.incidentId, traceId: input.traceId, recipientId: input.recipientId, text });
   }
+  return applyFirstStepAbsence(ctx, deps, { id: input.incidentId, recipientId: input.recipientId, traceId: input.traceId }, assignees, input.at);
 }
 
 /**

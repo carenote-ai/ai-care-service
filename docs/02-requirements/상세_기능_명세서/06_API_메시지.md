@@ -38,7 +38,7 @@
 | GET | `/users/me/summary` | 로그인 | F-MON-02, F-NTF-04 | 홈 화면용 건수 (8-5) |
 | PATCH | `/users/me` | 로그인 | F-AUTH-07, 09 | 내 정보·비밀번호 변경. 임시 비밀번호 뒤의 변경(`CM-011`)도 `P0`(F-AUTH-09, v0.14에서 고침, 부록 B 149번) |
 | POST | `/users/me/reapplication` | 로그인 (반려된 계정) | F-AUTH-02 | 반려된 가입을 고쳐 다시 신청 `[팀장 결정 12/1]` |
-| GET | `/users/me/absence` | CW, SW | F-RCP-06 | 내 부재 기간 (`P2`, v0.12 `[제안]`, 부록 B 101번) |
+| GET | `/users/me/absence` | CW, SW | F-RCP-06 | 내 부재 기간 (`P2`, v0.12 `[제안]`, 부록 B 101번). 응답 `startsAt`, `endsAt`, `isActive`, 없으면 `null` (v0.19 `[제안]`, 부록 B 360번) |
 | PUT | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 기간 설정 (`startsAt`, `endsAt`, 한국 시간). 진행 중이거나 예정인 부재는 1건 (`P2`) |
 | DELETE | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 해제 (`P2`) |
 | POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감. 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받아 어느 쪽 로그인인지 가림 (v0.15 `[제안]`, 부록 B 172번). 관리자 응답에 `challengeId`와 함께 `expiresAt` (v0.15 `[제안]`, 부록 B 222번). 본문 `tokenDelivery`(`BODY`·`COOKIE`, 기본 `BODY`. `ADMIN_WEB`은 `COOKIE`만)로 갱신 토큰을 본문 또는 `HttpOnly` 쿠키로 줌 (v0.16 `[제안]`, 부록 B 236번, 보안 파트 검토). 토큰을 주는 응답은 `accessToken`, `accessTokenExpiresAt`, `refreshToken`(`COOKIE`면 `null`), `refreshTokenExpiresAt`, `accountStatus`, `mustChangePassword` (v0.19 `[제안]`, 부록 B 268번) |

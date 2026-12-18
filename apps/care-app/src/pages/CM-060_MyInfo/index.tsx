@@ -5,6 +5,7 @@ import { useIsWide } from "../../features/reports/useIsWide.js";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell } from "../../components/AppShell.js";
 import { APP_VERSION } from "../../config/env.js";
+import { AbsenceCard } from "../../features/absence/AbsenceCard.js";
 import { isStepDone, stepsFor } from "../../permissions/steps.js";
 import { usePermissions } from "../../permissions/usePermissions.js";
 import { ROUTES } from "../../routes.js";
@@ -42,7 +43,7 @@ function PermissionSummary({ role }: { role: Role }) {
   );
 }
 
-/** CM-060 내 정보(`P0` 부분). 정보 수정·비밀번호 변경은 #193(`P2`)입니다. */
+/** CM-060 내 정보(`P0` 부분). 정보 수정·비밀번호 변경은 #193(`P2`)입니다. 생활지원사·사회복지사는 "부재 설정" 칸이 있습니다(F-RCP-06, #194). */
 export function MyInfo() {
   const { me, logout } = useSession();
   const navigate = useNavigate();
@@ -74,6 +75,7 @@ export function MyInfo() {
           <Row label="앱 버전">{APP_VERSION}</Row>
         </dl>
       </Card>
+      {me.role === "CARE_WORKER" || me.role === "SOCIAL_WORKER" ? <AbsenceCard /> : null}
       {/* 사회복지사의 통계(`SW-040`)는 모바일에서 이 안에서 엽니다. PC는 왼쪽 메뉴에 있습니다(명세 05장 1, 부록 B 64번). */}
       {me.role === "SOCIAL_WORKER" && !wide ? (
         <Card>

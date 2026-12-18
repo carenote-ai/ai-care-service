@@ -6,6 +6,7 @@ import { RecordableActionType,
   ActionRequest,
   ERRORS,
   IncidentOutcomeRequest,
+  UserAbsenceRequest,
   type FalseAlarmReason,
   type IncidentOutcome,
   type ActionType,
@@ -1505,6 +1506,40 @@ export function createMockServer(options: MockServerOptions): MockServer {
     );
   }
 
+  /** 계정 ID → 부재 기간. 응답의 `isActive`는 지금 시각으로 다시 셉니다. */
+  const absences = new Map<string, { startsAt: string; endsAt: string }>();
+  const absence = {
+    auth(req: Request) {
+      const auth = authenticate(req);
+      if (auth instanceof Response) return auth;
+      return auth.account.me.role === "CARE_WORKER" || auth.account.me.role === "SOCIAL_WORKER" ? auth : fail("AUTH_ROLE_FORBIDDEN");
+    },
+    view(row: { startsAt: string; endsAt: string } | undefined) {
+      const at = now().getTime();
+      if (!row || Date.parse(row.endsAt) <= at) return null;
+      return { ...row, isActive: Date.parse(row.startsAt) <= at };
+    },
+    get(req: Request) {
+      const auth = absence.auth(req);
+      return auth instanceof Response ? auth : ok(absence.view(absences.get(auth.account.me.id)));
+    },
+    async set(req: Request) {
+      const auth = absence.auth(req);
+      if (auth instanceof Response) return auth;
+      const parsed = UserAbsenceRequest.safeParse(await req.json().catch(() => null));
+      if (!parsed.success) return fail("VALIDATION_FAILED");
+      if (Date.parse(parsed.data.endsAt) <= now().getTime()) return fail("VALIDATION_FAILED", { fields: [{ field: "endsAt", reason: "past" }] });
+      absences.set(auth.account.me.id, parsed.data);
+      return ok(absence.view(parsed.data));
+    },
+    clear(req: Request) {
+      const auth = absence.auth(req);
+      if (auth instanceof Response) return auth;
+      absences.delete(auth.account.me.id);
+      return ok(null);
+    },
+  };
+
   const handlers: Record<string, (req: Request, url: URL) => Response | Promise<Response>> = {
     "POST /auth/sessions": (req) => login(req),
     "POST /auth/tokens": (req) => refresh(req),
@@ -1519,6 +1554,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
       const unread = inboxOf(auth.account.me.role).filter((item) => !item.isRead).length;
       return ok({ ...MOCK_HOME_SUMMARY, unreadNotifications: unread });
     },
+    // 부재 설정(`CM-060`, F-RCP-06, #194). 생활지원사·사회복지사만. 계정마다 1건이고 끝이 지난 부재는 없는 것으로 봅니다.
+    "GET /users/me/absence": (req) => absence.get(req),
+    "PUT /users/me/absence": (req) => absence.set(req),
+    "DELETE /users/me/absence": (req) => absence.clear(req),
     "GET /notifications": (req, url) => listInbox(req, url),
     "GET /incidents": (req, url) => listIncidents(req, url),
     "GET /statistics": (req, url) => {

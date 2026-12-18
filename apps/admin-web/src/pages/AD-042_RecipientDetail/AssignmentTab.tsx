@@ -1,5 +1,5 @@
-import { Alert, Badge, Button, Card, ChoiceChips, ListState, Modal, Tabs, TextInput } from "@ai-care/ui";
-import { ValidationFailedDetails, type RecipientAssignment, type UserListItem } from "@ai-care/contracts";
+import { Alert, Badge, Button, Card, ChoiceChips, formatKstDateTime, ListState, Modal, Tabs, TextInput } from "@ai-care/ui";
+import { ValidationFailedDetails, type RecipientAssignment, type UserAbsence, type UserListItem } from "@ai-care/contracts";
 import { useState } from "react";
 import { ApiError } from "../../api/index.js";
 import { roleLabel } from "../../features/recipients/labels.js";
@@ -13,6 +13,8 @@ interface DraftRow {
   role: RecipientAssignment["role"];
   alertPriority: 1 | 2 | null;
   isAlertReachable: boolean | null;
+  /** 진행 중이거나 예정인 부재(F-RCP-06, #194). 새로 더한 담당자는 저장한 뒤에 보입니다(`null`). */
+  absence: UserAbsence | null;
 }
 
 const PRIORITY_OPTIONS = [
@@ -31,7 +33,21 @@ const PICK_ROLES: ReadonlyArray<{ key: PickRole; label: string }> = [
 
 const PRIORITY_LABEL = { 1: "1차", 2: "2차" } as const;
 
-const draftOf = (rows: RecipientAssignment[]): DraftRow[] => rows.map(({ userId, name, role, alertPriority, isAlertReachable }) => ({ userId, name, role, alertPriority, isAlertReachable }));
+const draftOf = (rows: RecipientAssignment[]): DraftRow[] =>
+  rows.map(({ userId, name, role, alertPriority, isAlertReachable, absence }) => ({ userId, name, role, alertPriority, isAlertReachable, absence: absence ?? null }));
+
+/** 배정 탭의 부재 표시(F-RCP-06, 부록 B 101번). 기간만 보이고 사유는 없습니다. */
+function AbsenceCell({ absence }: { absence: UserAbsence | null }) {
+  if (!absence) return <>-</>;
+  return (
+    <span className="flex flex-col gap-1">
+      <Badge tone={absence.isActive ? "warning" : "information"}>{absence.isActive ? "부재 중" : "부재 예정"}</Badge>
+      <span className="text-meta text-fg-subtle">
+        {formatKstDateTime(absence.startsAt)} ~ {formatKstDateTime(absence.endsAt)}
+      </span>
+    </span>
+  );
+}
 
 /** 400 `VALIDATION_FAILED`의 배정 사유 코드(#90 서버) → 화면 문구 */
 function assignmentIssueText(reason: string, name: string | null): string {
@@ -118,7 +134,7 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
   }
 
   function add(user: UserListItem) {
-    setDraft((rows) => [...rows, { userId: user.id, name: user.name, role: user.role, alertPriority: null, isAlertReachable: null }]);
+    setDraft((rows) => [...rows, { userId: user.id, name: user.name, role: user.role, alertPriority: null, isAlertReachable: null, absence: null }]);
     setSaved(false);
   }
 
@@ -216,6 +232,7 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
               <th scope="col" className="py-2 pr-4">이름</th>
               <th scope="col" className="py-2 pr-4">역할</th>
               <th scope="col" className="py-2 pr-4">긴급 알림</th>
+              <th scope="col" className="py-2 pr-4">부재</th>
               <th scope="col" className="py-2 pr-4">알림 순서</th>
               <th scope="col" className="py-2">
                 <span className="sr-only">빼기</span>
@@ -235,6 +252,9 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
                   ) : (
                     <Badge tone="danger">수신 불가</Badge>
                   )}
+                </td>
+                <td className="py-2 pr-4">
+                  <AbsenceCell absence={r.absence} />
                 </td>
                 <td className="py-2 pr-4">
                   <ChoiceChips<PriorityValue>

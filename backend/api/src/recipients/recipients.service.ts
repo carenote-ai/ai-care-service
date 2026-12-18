@@ -33,6 +33,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import { countFalseAutoCalls } from "../incidents/false-auto-calls.js";
+import { listAbsences } from "../users/absence.service.js";
 import { loadDeviceSummaries, loadOpenIncidents, loadVisitLogsToday } from "./dashboard.repository.js";
 import { dashboardStateOf } from "./dashboard.rules.js";
 import * as repo from "./recipients.repository.js";
@@ -175,12 +176,18 @@ export function createRecipientsService(deps: RecipientsDeps) {
       executor,
       rows.map((row) => row.userId),
     );
+    // 배정 탭의 부재 표시(F-RCP-06, #194): 진행 중이거나 예정인 부재의 기간만 싣습니다.
+    const absences = await listAbsences(
+      executor,
+      rows.map((row) => row.userId),
+    );
     return rows.map((row) => ({
       userId: row.userId,
       name: row.name,
       role: row.role,
       alertPriority: row.alertPriority === 1 || row.alertPriority === 2 ? row.alertPriority : null,
       isAlertReachable: reachable.get(row.userId) ?? false,
+      absence: absences.get(row.userId) ?? null,
     }));
   }
 

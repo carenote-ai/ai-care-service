@@ -571,7 +571,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
         expect.objectContaining({ userId: social.id, alertPriority: null, isAlertReachable: true }),
       ]);
       expect(res.raw).not.toContain("010-0000-0000");
-      expect(Object.keys(res.body.data[0]).sort()).toEqual(["alertPriority", "isAlertReachable", "name", "role", "userId"]);
+      expect(Object.keys(res.body.data[0]).sort()).toEqual(["absence", "alertPriority", "isAlertReachable", "name", "role", "userId"]);
     });
 
     it("1·2차 각 1명과 사회복지사 1명 이상이 아니면 400이다", async () => {

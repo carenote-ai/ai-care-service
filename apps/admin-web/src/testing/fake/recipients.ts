@@ -1,6 +1,6 @@
 // 대상자 화면(`AD-040`~`AD-042`, 이슈 #91) 시험의 가짜 경로. `testing/fakeServer.ts`는 고치지 않고 `FakeServer.on`으로 등록합니다.
 // #90 서버의 규칙 가운데 화면이 기대는 것만 흉내 냅니다(409 `ASSIGNMENT_CONFLICT`·`RECIPIENT_ACTIVATION_NOT_READY`·`RECIPIENT_HAS_ACTIVE_INCIDENT`, 400 `VALIDATION_FAILED`).
-import type { ActivationMissing, AgencyListItem, RecipientAdminDetail, RecipientAssignment, UserListItem } from "@ai-care/contracts";
+import type { ActivationMissing, AgencyListItem, RecipientAdminDetail, RecipientAssignment, UserAbsence, UserListItem } from "@ai-care/contracts";
 import { json, type FakeServer } from "../fakeServer";
 
 export const AGENCY_ID = "00000000-0000-4000-8000-0000000000d1";
@@ -62,6 +62,8 @@ export interface RecipientFakeOptions {
   activationMissing?: ActivationMissing[];
   /** 진행 중인 사건이 있어 `INACTIVE`를 거절 */
   hasActiveIncident?: boolean;
+  /** 담당자 ID → 진행 중이거나 예정인 부재(F-RCP-06, #194). 배정 응답의 `absence`에 실립니다. */
+  absences?: Record<string, UserAbsence>;
 }
 
 function fail(status: number, code: string, message: string, details: unknown = null) {
@@ -78,7 +80,7 @@ export function installRecipientFakes(server: FakeServer, options: RecipientFake
 
   function toAssignment(userId: string, alertPriority: 1 | 2 | null): RecipientAssignment {
     const user = STAFF.find((s) => s.id === userId)!;
-    return { userId, name: user.name, role: user.role, alertPriority, isAlertReachable: user.isAlertReachable };
+    return { userId, name: user.name, role: user.role, alertPriority, isAlertReachable: user.isAlertReachable, absence: options.absences?.[userId] ?? null };
   }
 
   function registerDetail(detail: RecipientAdminDetail) {

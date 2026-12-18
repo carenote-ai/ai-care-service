@@ -18,6 +18,8 @@ import type {
   GuardianSignupRequest,
   GuardianSignupResponse,
   HomeSummary,
+  UserAbsence,
+  UserAbsenceRequest,
   IncidentOutcomeRequest,
   IncidentReopeningResponse,
   CloseCheckReplyRequest,
@@ -148,6 +150,10 @@ export interface CareApi {
   /** 반려된 가입을 고친 값으로 다시 신청(`CM-030`, `POST /users/me/reapplication`) */
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
+  /** 내 부재 기간(`CM-060` 부재 설정, F-RCP-06). 없으면 `null` */
+  getMyAbsence(): Promise<UserAbsence | null>;
+  setMyAbsence(body: UserAbsenceRequest): Promise<UserAbsence>;
+  clearMyAbsence(): Promise<null>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
   /** 담당하는 준비 중 대상자와 못 채운 조건(`CW-010` "운영 준비 중" 구역) */
   listPreparingRecipients(): Promise<DashboardItem[]>;
@@ -289,6 +295,9 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getMe: () => users.getMe(authed),
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
+    getMyAbsence: () => users.getMyAbsence(authed),
+    setMyAbsence: (body) => users.setMyAbsence(authed, body),
+    clearMyAbsence: () => users.clearMyAbsence(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
     listPreparingRecipients: () => recipients.listPreparingRecipients(authed),
     listOfflineCache: () => recipients.listOfflineCache(authed),
