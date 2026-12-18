@@ -88,7 +88,7 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-080", name: "설정값 조회", path: ROUTES.settings, component: screen(() => import("./pages/AD-080_Settings/Settings.js"), "Settings") },
 
-  { id: "AD-090", name: "검증용 영상 분석", path: ROUTES.validationVideos, component: null },
+  { id: "AD-090", name: "검증용 영상 분석", path: ROUTES.validationVideos, component: screen(() => import("./pages/AD-090_ValidationVideos/ValidationVideos.js"), "ValidationVideos") },
 ];
 
 /** 왼쪽 메뉴. 명세 05장 1의 관리자 메뉴 13개를 그 순서대로 둡니다. `AD-041`~`AD-043`은 창이거나 대상자 안에서 열려 메뉴에 없습니다. */
@@ -117,5 +117,5 @@ export const MENU: readonly MenuItem[] = [
 
   { label: "설정", screen: "AD-080", ready: true },
 
-  { label: "검증용 영상", screen: "AD-090", ready: false },
+  { label: "검증용 영상", screen: "AD-090", ready: true },
 ];
