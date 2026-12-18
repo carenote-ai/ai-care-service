@@ -12,6 +12,7 @@ import {
   jobRuns,
   loginChallenges,
   reports,
+  serverAliveMarks,
   shadowFallRecords,
   users,
   visitLogs,
@@ -90,6 +91,25 @@ describe.skipIf(!TEST_DB_URL)("보존 기간 삭제 (#153)", () => {
 
     const left = await env.db.select({ id: deviceHeartbeats.id }).from(deviceHeartbeats).where(inArray(deviceHeartbeats.id, rows.map((row) => row.id)));
     expect(left.map((row) => row.id)).toEqual([rows[1]!.id]);
+  });
+
+  it("서버 생존 신호는 남긴 지 retention.heartbeat_day일이 지난 것만 지운다 (#766)", async () => {
+    await env.db.delete(serverAliveMarks);
+    const rows = await env.db
+      .insert(serverAliveMarks)
+      .values([
+        { processId: "api", aliveAt: ago(r.heartbeat_day * DAY_MS + HOUR_MS) },
+        { processId: "api", aliveAt: ago(r.heartbeat_day * DAY_MS - HOUR_MS) },
+      ])
+      .returning({ id: serverAliveMarks.id });
+
+    const result = await cleanup();
+
+    const left = await env.db.select({ id: serverAliveMarks.id }).from(serverAliveMarks);
+    expect(left.map((row) => row.id)).toEqual([rows[1]!.id]);
+    expect(result.counts.serverAliveMarks).toBe(1);
+    expect(result.failedSteps).toEqual([]);
+    await env.db.delete(serverAliveMarks);
   });
 
   it("섀도 낙상 기록 전용 메시지는 받은 지 shadow.record_keep_day일이 지난 것만 지운다 (#612)", async () => {
