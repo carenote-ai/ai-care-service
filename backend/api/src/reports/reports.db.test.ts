@@ -276,6 +276,32 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
 
   // ── 승인 (완료 조건 2) ─────────────────────────────────────────────────
   describe("승인", () => {
+    it("승인할 때 기관 수신 주소를 보고서에 고정하고, 승인 뒤에 기관 주소를 바꿔도 그대로다 (#896)", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      expect((await approve(report.id, w.social)).status).toBe(200);
+      try {
+        await db.update(agencies).set({ reportEmail: "changed-after-approval@example.test" }).where(eq(agencies.id, agencyId));
+        const [row] = await db.select().from(reports).where(eq(reports.id, report.id));
+        expect(row?.approvedAgencyEmail).toBe("agency@example.test");
+      } finally {
+        await db.update(agencies).set({ reportEmail: "agency@example.test" }).where(eq(agencies.id, agencyId));
+      }
+    });
+
+    it("승인할 때 기관 주소가 비어 있으면 고정값도 비어 있다 (#896)", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id);
+      try {
+        await db.update(agencies).set({ reportEmail: "  " }).where(eq(agencies.id, agencyId));
+        expect((await approve(report.id, w.social)).status).toBe(200);
+      } finally {
+        await db.update(agencies).set({ reportEmail: "agency@example.test" }).where(eq(agencies.id, agencyId));
+      }
+      const [row] = await db.select().from(reports).where(eq(reports.id, report.id));
+      expect(row?.approvedAgencyEmail).toBeNull();
+    });
+
     it("승인하면 APPROVED와 REPORT_DELIVER 아웃박스 행과 감사 로그가 함께 생긴다", async () => {
       const w = await setup();
       const report = await makeReport(w.recipient.id);

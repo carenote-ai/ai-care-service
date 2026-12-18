@@ -50,7 +50,10 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
     await tmp?.drop();
   });
 
-  async function newReport(options: { guardianCount?: number; status?: "APPROVED" | "PENDING_REVIEW"; isTest?: boolean } = {}) {
+  /** 승인할 때 고정되는 기관 주소(`approved_agency_email`)는 지금의 기관 주소로 둡니다. 비운 값(`null`)을 주면 주소가 없었던 승인입니다. */
+  async function newReport(options: { guardianCount?: number; status?: "APPROVED" | "PENDING_REVIEW"; isTest?: boolean; approvedAgencyEmail?: string | null } = {}) {
+    const [agencyNow] = await db.select({ email: agencies.reportEmail }).from(agencies).where(eq(agencies.id, agencyId));
+    const approvedAgencyEmail = options.approvedAgencyEmail === undefined ? agencyNow!.email.trim() || null : options.approvedAgencyEmail;
     const recipient = await createRecipient(db, agencyId);
     await db.update(recipients).set({ name: RECIPIENT_NAME, addressRegion: ADDRESS }).where(eq(recipients.id, recipient.id));
     const guardianIds: string[] = [];
@@ -62,7 +65,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
     }
     const [report] = await db
       .insert(reports)
-      .values({ type: "DAILY", recipientId: recipient.id, reportDate: "2026-12-09", status: options.status ?? "APPROVED", content, isTest: options.isTest ?? false, approvedAt: new Date() })
+      .values({ type: "DAILY", recipientId: recipient.id, reportDate: "2026-12-09", status: options.status ?? "APPROVED", content, isTest: options.isTest ?? false, approvedAt: new Date(), approvedAgencyEmail })
       .returning();
     return { report: report!, guardianIds, recipientId: recipient.id };
   }
@@ -181,13 +184,71 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
   });
 
   it("받는 사람이 없으면 APPROVED에서 끝난다", async () => {
-    const { report } = await newReport({ guardianCount: 0 });
-    await db.update(agencies).set({ reportEmail: "" }).where(eq(agencies.id, agencyId));
+    const { report } = await newReport({ guardianCount: 0, approvedAgencyEmail: null });
     const t = setup();
     await t.deliver(report.id);
-    await db.update(agencies).set({ reportEmail: "agency@example.test" }).where(eq(agencies.id, agencyId));
     expect(await statusOf(report.id)).toBe("APPROVED");
     expect(await rowsOf(report.id)).toHaveLength(0);
+  });
+
+  describe("승인 당시의 기관 주소로만 보낸다 (#896, F-RPT-08)", () => {
+    const APPROVED_ADDRESS = "approved@example.test";
+    const CHANGED_ADDRESS = "changed@example.test";
+    let originalAddress: string;
+
+    beforeAll(async () => {
+      [{ email: originalAddress }] = (await db.select({ email: agencies.reportEmail }).from(agencies).where(eq(agencies.id, agencyId))) as [{ email: string }];
+    });
+    afterAll(async () => {
+      await db.update(agencies).set({ reportEmail: originalAddress }).where(eq(agencies.id, agencyId));
+    });
+
+    it("승인 뒤에 기관 주소를 바꿔도 첫 전송은 승인 당시 주소로 가고, 전달 기록에 그 주소가 남는다. 보호자 줄에는 주소가 없다", async () => {
+      await db.update(agencies).set({ reportEmail: APPROVED_ADDRESS }).where(eq(agencies.id, agencyId));
+      const { report } = await newReport();
+      await db.update(agencies).set({ reportEmail: CHANGED_ADDRESS }).where(eq(agencies.id, agencyId));
+      const t = setup();
+      await t.deliver(report.id);
+      expect(t.mails.map((mail) => mail.to)).toEqual([APPROVED_ADDRESS]);
+      const rows = await rowsOf(report.id);
+      expect(rows.find((row) => row.audience === "AGENCY")).toMatchObject({ status: "DELIVERED", recipientAddress: APPROVED_ADDRESS });
+      expect(rows.find((row) => row.audience === "GUARDIAN")?.recipientAddress).toBeNull();
+    });
+
+    it("실패해 다시 보낼 때도 바뀐 주소로 가지 않는다 (재전송)", async () => {
+      await db.update(agencies).set({ reportEmail: APPROVED_ADDRESS }).where(eq(agencies.id, agencyId));
+      const { report } = await newReport({ guardianCount: 0 });
+      const t = setup({ mailFails: true });
+      await t.deliver(report.id, 1, 3);
+      expect(await statusOf(report.id)).toBe("DELIVERY_FAILED");
+      await db.update(agencies).set({ reportEmail: CHANGED_ADDRESS }).where(eq(agencies.id, agencyId));
+      const [agencyRow] = await rowsOf(report.id);
+      await db.update(reportDeliveries).set({ status: "PENDING", resendCount: 1 }).where(eq(reportDeliveries.id, agencyRow!.id));
+      t.state.mailFails = false;
+      await t.deliver(report.id, 2);
+      expect(t.mails.map((mail) => mail.to)).toEqual([APPROVED_ADDRESS]);
+      expect((await rowsOf(report.id))[0]).toMatchObject({ status: "DELIVERED", recipientAddress: APPROVED_ADDRESS });
+    });
+
+    it("승인 때 주소가 없었으면 그 뒤에 주소를 넣어도 기관에는 보내지 않는다", async () => {
+      await db.update(agencies).set({ reportEmail: "" }).where(eq(agencies.id, agencyId));
+      const { report } = await newReport({ guardianCount: 1 });
+      await db.update(agencies).set({ reportEmail: CHANGED_ADDRESS }).where(eq(agencies.id, agencyId));
+      const t = setup();
+      await t.deliver(report.id);
+      expect(t.mails).toHaveLength(0);
+      expect((await rowsOf(report.id)).map((row) => row.audience)).toEqual(["GUARDIAN"]);
+    });
+
+    it("주소를 고정하기 전에 만든 기관 줄(주소 칸이 비어 있음)은 이전처럼 지금의 기관 주소로 보내고 그 주소를 남긴다", async () => {
+      await db.update(agencies).set({ reportEmail: APPROVED_ADDRESS }).where(eq(agencies.id, agencyId));
+      const { report } = await newReport({ guardianCount: 0 });
+      await db.insert(reportDeliveries).values({ reportId: report.id, status: "PENDING", audience: "AGENCY", channel: "EMAIL", agencyId });
+      const t = setup();
+      await t.deliver(report.id);
+      expect(t.mails.map((mail) => mail.to)).toEqual([APPROVED_ADDRESS]);
+      expect((await rowsOf(report.id))[0]).toMatchObject({ status: "DELIVERED", recipientAddress: APPROVED_ADDRESS });
+    });
   });
 
   const runJob = (t: ReturnType<typeof setup>, runDate: string) =>
