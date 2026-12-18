@@ -154,6 +154,8 @@ import {
   GuardianSignupRequest,
   GuardianSignupResponse,
   UserApprovalRequest,
+  UserAbsenceRequest,
+  UserAbsenceResponse,
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
@@ -320,6 +322,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "signup-response": SignupResponse,
   "user-approval-request": UserApprovalRequest,
   "user-approval-response": UserApprovalResponse,
+  "user-absence-request": UserAbsenceRequest,
+  "user-absence-response": UserAbsenceResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
   "agency-create-request": AgencyCreateRequest,
