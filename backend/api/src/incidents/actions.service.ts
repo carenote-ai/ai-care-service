@@ -19,6 +19,7 @@ import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as actionRepo from "./actions.repository.js";
+import type { CheckFalseAutoCalls } from "./false-auto-calls.js";
 import { decideAction, type ActionDecision } from "./actions.policy.js";
 import { computeAccess, type AccessConfig, type ActionFact } from "./incident-access.js";
 import * as repo from "./incidents.repository.js";
@@ -50,6 +51,11 @@ export interface ActionsDeps {
    * 함수를 돌려주면 커밋한 뒤에 부릅니다(던져도 조치는 그대로, 오류 로그만). 생략하면 아무것도 하지 않습니다. 라우터는 닫은 뒤 확인·출동 확인(#135, `createIncidentChecksAfterClose`)을 넘깁니다.
    */
   afterClose?: (ctx: OutboxContext, event: ActionClosedEvent) => Promise<(() => Promise<void>) | undefined | void>;
+  /**
+   * 오탐 조치(`FALSE_ALARM`)가 커밋된 뒤 부릅니다: 잘못된 자동 신고 집계와 운영 알림(F-INC-04 6번, #677, `createFalseAutoCallCheck`).
+   * 같은 요청 ID로 다시 온 요청(멱등 재시도)에서는 부르지 않습니다. 던지지 않는 함수를 넘깁니다. 생략하면 부르지 않습니다.
+   */
+  checkFalseAutoCalls?: CheckFalseAutoCalls;
 }
 
 /** `afterClose`가 받는 값. 개인정보 없이 ID·코드만 있습니다. */
@@ -408,6 +414,9 @@ export function createActionsService(deps: ActionsDeps) {
         } catch (error) {
           logger.error("조치로 사건을 끝낸 뒤처리 실패", { traceId, incidentId: committed.response.incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
         }
+      }
+      if (body.actionType === "FALSE_ALARM") {
+        await deps.checkFalseAutoCalls?.(committed.recipientId, traceId);
       }
       // 감사 로그는 119 접수와 나란히 합니다: 접수(최대 22초)가 감사 로그 저장(최대 `audit.fallback_save_timeout_sec`)을 기다리지 않고, 접수가 던져도 감사 로그는 남습니다.
       const auditing = auditAction({

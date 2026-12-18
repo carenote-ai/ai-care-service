@@ -161,6 +161,19 @@ describe("AD-042 대상자 상세 — 기본 정보", () => {
     }
   });
 
+  it("서버가 잘못된 자동 신고 경고를 주면 건수와 함께 '카메라 위치를 확인하세요'가 보인다 (이슈 677)", async () => {
+    open(`/recipients/${RECIPIENT_ID}`, { detail: recipientDetail({ falseAutoCallCount: 2, isFalseAutoCallWarning: true }) });
+    expect(await screen.findByText("잘못된 119 신고 2건")).toBeTruthy();
+    expect(screen.getByText("카메라 위치를 확인하세요.")).toBeTruthy();
+  });
+
+  it("경고 여부가 거짓이면 건수가 있어도 경고를 보이지 않는다(기준값은 서버만 앎, 이슈 677)", async () => {
+    open(`/recipients/${RECIPIENT_ID}`, { detail: recipientDetail({ falseAutoCallCount: 1, isFalseAutoCallWarning: false }) });
+    expect(await screen.findByRole("heading", { name: "기본 정보" })).toBeTruthy();
+    expect(screen.queryByText(/잘못된 119 신고/)).toBeNull();
+    expect(screen.queryByText("카메라 위치를 확인하세요.")).toBeNull();
+  });
+
   it("감지 폰이 켜진 대상자를 운영 종료하려 하면 경고 확인 창이 뜨고, 확인해야 INACTIVE를 보낸다 (완료 조건 2)", async () => {
     const { server } = open(`/recipients/${RECIPIENT_ID}`, { detail: recipientDetail({ status: "ACTIVE", onlineDeviceCount: 2 }) });
     fireEvent.click(await screen.findByRole("button", { name: "운영 종료" }));

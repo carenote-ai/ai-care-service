@@ -20,7 +20,8 @@ const dateOrDash = (iso: string | null) => (iso ? formatKstDate(iso) : "없음")
 /**
  * `AD-042` 기본 정보 탭: 요약과 상태 변경(이슈 #91 할 일 3·4).
  * 보이는 항목은 관리자가 대상자 상세에서 볼 수 있는 것만입니다(명세 01장 3). 전화번호·수급여부·비상연락망·생활환경·기저질환·상세 주소는 `AD-041`에서만 봅니다.
- * 잘못된 119 신고 경고 칸은 #160이 이 탭에 더합니다.
+ * 잘못된 119 신고 경고(F-RCP-02 5번, F-INC-04 6번, #677): 서버가 준 `isFalseAutoCallWarning`이 참일 때만 보이고, 건수는 `falseAutoCallCount`입니다.
+ * 기준 건수·기간은 서버 설정(`alert.false_call_alert_count`·`alert.false_call_window_day`)에만 있어 화면이 다시 계산하지 않습니다. 문구는 명세의 `[제안]`입니다.
  */
 export function BasicInfoTab({ recipient, assignments, agencyName, onChanged, onShowAssignments }: BasicInfoTabProps) {
   const { api } = useServices();
@@ -59,6 +60,11 @@ export function BasicInfoTab({ recipient, assignments, agencyName, onChanged, on
 
   return (
     <>
+      {recipient.isFalseAutoCallWarning ? (
+        <Alert tone="warning" title={`잘못된 119 신고 ${recipient.falseAutoCallCount}건`}>
+          <p>카메라 위치를 확인하세요.</p>
+        </Alert>
+      ) : null}
       <Card title="기본 정보" titleAs="h2">
         <InfoRows
           label="대상자 기본 정보"
