@@ -420,14 +420,15 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(firstSeen[0]).toContain("재전송 횟수: 0");
       // 멈춘 호출이 정한 번호는 finalize를 거치지 않아도 이미 저장돼 있습니다.
       const [stalled] = await callsOf(w.incidentId);
-      expect(stalled!.retryCount).toBeGreaterThanOrEqual(2);
+      // 시도 3번(POLICY.attempts)의 끝 번호 2를 먼저 저장해 둡니다.
+      expect(stalled!.retryCount).toBe(2);
       await env.tmp.pool.query("UPDATE emergency_calls SET sent_at = now() - interval '40 seconds' WHERE incident_id = $1", [w.incidentId]);
       const secondFake = new FakeMock119Transport(logger());
       const second = build({ transport: secondFake }).emergency;
       expect(await second.retryAcceptance(env.outbox, { incidentId: w.incidentId })).toMatchObject({ kind: "ACCEPTED", attempts: 1 });
       // 번호는 겹치지 않고, 건너뛰는 것은 허용합니다(같은 신고임은 사건 번호로 알아봅니다).
       const resentNo = Number(/재전송 횟수: (\d+)/.exec(secondFake.sent[0]!)![1]);
-      expect(resentNo).toBeGreaterThanOrEqual(3);
+      expect(resentNo).toBe(3);
       const calls = await callsOf(w.incidentId);
       expect(calls).toHaveLength(1);
       expect(calls[0]).toMatchObject({ result: "ACCEPTED", retryCount: resentNo });
