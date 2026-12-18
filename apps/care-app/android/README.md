@@ -79,6 +79,40 @@ CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app an
 
 에뮬레이터는 PC의 `localhost`를 직접 부르지 못합니다. `adb reverse tcp:5173 tcp:5173`을 실행하고 주소를 `http://localhost:5173`으로 만듭니다(`10.0.2.2` 주소는 에뮬레이터에 따라 연결되지 않을 수 있습니다).
 
+## 팀원 폰에 설치(USB 없이) (이슈 #337)
+
+시연 PC나 USB 없이, 팀원이 자기 폰(학원 Wi-Fi든 모바일 데이터든)에 설치해 배포 서버에 로그인해 보는 방법입니다. `/download/care-app/latest.apk`(#225·#226)가 열리기 전까지의 **임시 방법**입니다. 그 주소가 열리면 채널의 파일을 지우고 그 주소로 바꿉니다.
+
+**나눠 주는 쪽(한 사람, 한 PC에서만)**
+
+1. 배포 서버가 켜져 있는지, 켜 두는 시간이 언제인지 인프라 담당에게 확인하고 #337 댓글에 적습니다. 꺼져 있으면 APK를 설치해도 연결 실패 화면(`CM-090`)만 보입니다.
+2. 운영 주소로 APK를 만듭니다. 프로필은 기본값(`production`)이라 `https`만 통하고 웹뷰 디버깅이 꺼집니다.
+
+   ```bash
+   CARE_APP_REMOTE_URL=https://carenote-ai.cloud pnpm --filter @ai-care/care-app android:apk
+   ```
+
+3. 만든 APK에 시연용 주소가 섞이지 않았는지 확인합니다. 아래 두 값이 나와야 합니다.
+
+   ```bash
+   unzip -p apps/care-app/android/app/build/outputs/apk/debug/app-debug.apk assets/capacitor.config.json | grep -E '"url"|webContentsDebuggingEnabled'
+   ```
+
+   `"url"`이 운영 주소 하나이고 `webContentsDebuggingEnabled`가 `false`여야 합니다. 아니면 나눠 주지 않습니다.
+4. 팀 비공개 채널에만 올립니다. 링크나 파일을 팀 밖으로 보내지 않습니다. `demo` 프로필 APK나 PC 사설 주소로 만든 APK는 나눠 주지 않습니다(평문 `http`와 웹뷰 디버깅이 켜져 있음). 터널(ngrok 등)로 PC를 인터넷에 여는 방법은 보안 확인 전이라 쓰지 않습니다.
+
+**받는 쪽(팀원)**
+
+1. 채널에서 APK를 폰으로 받습니다.
+2. 파일을 열면 "출처를 알 수 없는 앱 설치"를 막는다는 안내가 뜹니다. 안내의 설정 버튼으로 **받은 앱(브라우저나 파일 앱) 하나에만** 허용하고 돌아와 설치합니다. 설치가 끝나면 그 허용을 다시 끕니다.
+3. Chrome이나 Play 프로텍트가 "유해할 수 있음"·"앱 검사" 경고를 띄우면, 출처가 팀 채널인 것을 확인한 뒤 "자세히" → "그래도 설치"를 고릅니다. 스토어 앱이 아니고 debug 서명이라 나타나는 경고입니다.
+4. "돌봄노트"를 열어 로그인합니다. 담당자·보호자 계정은 역할별 홈으로 들어갑니다.
+5. 알림 권한 안내(#97)가 뜨면 허용합니다. 허용하면 `push_tokens`에 그 사용자의 행이 생기고 긴급 알림(FCM, #125)을 받습니다. `google-services.json` 없이 만든 APK는 토큰이 만들어지지 않아 행이 생기지 않습니다(위 "푸시(FCM) 준비").
+
+**서명 키가 다를 때**
+
+debug APK는 만든 PC의 debug 키로 서명됩니다. Android는 서명 키가 다른 APK를 기존 앱 위에 덮어 설치하지 않습니다(설치 실패, `INSTALL_FAILED_UPDATE_INCOMPATIBLE`). 그래서 나눠 줄 APK는 한 PC에서만 만듭니다. 다른 PC에서 만든 APK로 바꿔야 하면 폰에서 돌봄노트를 지우고 다시 설치합니다(기기 저장소의 임시 저장 내용도 함께 지워집니다). 이것은 Android의 규칙이며, 이 문서를 쓴 때는 실제 폰에서 두 PC의 APK로 확인하지 않았습니다.
+
 ## 푸시(FCM) 준비 (이슈 #97, #125)
 
 - **권한 설정(`CM-040`, #97)**: `CarePermissionsPlugin`이 알림·"긴급" 채널·절전 제외·방해 금지 예외 상태를 읽고 설정 화면을 엽니다. 방해 금지 예외와 절전 제외는 실기기에서 확인해야 합니다(제조사마다 화면이 다릅니다).
