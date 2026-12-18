@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateUp } from "../db/migrate.js";
-import { activityBatches, deviceHeartbeats, devices, emergencyCalls, guardians, incidentActions, incidents, notifications, recipientAssignments, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
+import { activityBatches, deviceHeartbeats, devices, emergencyCalls, serverAliveMarks, guardians, incidentActions, incidents, notifications, recipientAssignments, recipients, reportRevisions, reports, users, visitLogs } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createFailingLlm, createMockLlm, createOpenAiLlm, LITELLM_MODEL_HEADER, type LlmClient, type LlmRequest } from "../documents/llm.js";
 import { createLogger } from "../logger.js";
@@ -76,8 +76,8 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     return row!;
   }
 
-  async function run(recipientId: string, llm: LlmClient | null, date = DATE) {
-    const handler = createDailyReportHandler({ db, llm, generateRetryCount: loadConfig().report.generate_retry_count, logger });
+  async function run(recipientId: string, llm: LlmClient | null, date = DATE, uptime?: { lowUptimePct: number; serverDownGapSec: number }) {
+    const handler = createDailyReportHandler({ db, llm, generateRetryCount: loadConfig().report.generate_retry_count, uptime, logger });
     const message = createEnvelope({
       type: "REPORT_GENERATE",
       idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, date, 1),
@@ -371,6 +371,70 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(content.anomalies.find((entry) => entry.code === "CALL_UNANSWERED")).toMatchObject({ refType: "VISIT_LOG", at: `${DATE}T14:00:00+09:00` });
     expect(content.overallStatus).toMatchObject({ health: "ABNORMAL", meal: "SKIPPED", medication: "MISSED", emotion: "DEPRESSED_LONELY" });
     expect(codes).not.toContain("LOW_UPTIME");
+  });
+
+  // ── 가동률 이상 소견 LOW_UPTIME (#766) ───────────────────────────────────
+
+  const UPTIME_DATE = "2026-12-10";
+  const UPTIME_DAY_START = new Date(`${UPTIME_DATE}T00:00:00+09:00`);
+  const minuteAt = (minute: number) => new Date(UPTIME_DAY_START.getTime() + minute * 60_000);
+  const uptimeConfig = () => ({ lowUptimePct: loadConfig().report.low_uptime_pct, serverDownGapSec: loadConfig().report.server_down_gap_sec });
+  const beatRow = (deviceId: string, receivedAt: Date) => ({ deviceId, receivedAt, batteryPct: 80, isCharging: true, temperatureC: 30, actualFps: 15, isCameraOk: true, isWsConnected: true, isTooDark: false });
+  const lowUptimeOf = async (recipientId: string) => {
+    const [report] = await reportsOf(recipientId);
+    const reasons = report!.anomalyReasons as Array<{ code: string }>;
+    const content = report!.content as { activity: { byCamera: Array<{ label: string; uptimePct: number }> } };
+    return { codes: reasons.map((entry) => entry.code), byCamera: content.activity.byCamera };
+  };
+
+  it("가동률 79%인 카메라가 있으면 LOW_UPTIME이 붙고, 80%면 붙지 않는다 (기준은 report.low_uptime_pct)", async () => {
+    const low = await newRecipient();
+    await addLog(low, { visitDate: UPTIME_DATE });
+    const lowCamera = await addCamera(low, "안방");
+    // 1440분 가운데 1138분(79.03%)
+    await db.insert(deviceHeartbeats).values(Array.from({ length: 1138 }, (_, minute) => beatRow(lowCamera, minuteAt(minute))));
+    expect(await run(low, mock(), UPTIME_DATE, uptimeConfig())).toBe("PROCESSED");
+    expect((await lowUptimeOf(low)).codes).toContain("LOW_UPTIME");
+
+    const edge = await newRecipient();
+    await addLog(edge, { visitDate: UPTIME_DATE });
+    const edgeCamera = await addCamera(edge, "거실");
+    // 1440분 가운데 1152분(정확히 80%)
+    await db.insert(deviceHeartbeats).values(Array.from({ length: 1152 }, (_, minute) => beatRow(edgeCamera, minuteAt(minute))));
+    expect(await run(edge, mock(), UPTIME_DATE, uptimeConfig())).toBe("PROCESSED");
+    const result = await lowUptimeOf(edge);
+    expect(result.byCamera).toMatchObject([{ label: "거실", uptimePct: 80 }]);
+    expect(result.codes).not.toContain("LOW_UPTIME");
+  });
+
+  it("기준값을 넘기지 않으면 LOW_UPTIME을 판정하지 않는다 (코드에 기본값이 없음)", async () => {
+    const recipientId = await newRecipient();
+    await addLog(recipientId, { visitDate: UPTIME_DATE });
+    await addCamera(recipientId, "안방"); // heartbeat 없음 = 가동률 0%
+    expect(await run(recipientId, mock(), UPTIME_DATE)).toBe("PROCESSED");
+    expect((await lowUptimeOf(recipientId)).codes).not.toContain("LOW_UPTIME");
+  });
+
+  it("서버가 꺼져 있던 시간은 가동률 분모에서 빠진다", async () => {
+    await db.delete(serverAliveMarks);
+    // 서버는 0~717분, 1080~1439분에만 2분마다 신호를 남겼습니다(718~1079분은 꺼져 있었음). 카메라도 그 시간에만 heartbeat를 보냈습니다.
+    const aliveMinutes = [...Array.from({ length: 718 }, (_, minute) => minute), ...Array.from({ length: 360 }, (_, index) => 1080 + index)];
+    await db.insert(serverAliveMarks).values(aliveMinutes.filter((minute) => minute % 2 === 0 || minute === 717).map((minute) => ({ processId: "api", aliveAt: minuteAt(minute) })));
+    const withExclusion = await newRecipient();
+    const withoutExclusion = await newRecipient();
+    for (const [recipientId, label] of [[withExclusion, "제외 있음"], [withoutExclusion, "제외 없음"]] as const) {
+      await addLog(recipientId, { visitDate: UPTIME_DATE });
+      const camera = await addCamera(recipientId, label);
+      await db.insert(deviceHeartbeats).values(aliveMinutes.map((minute) => beatRow(camera, minuteAt(minute))));
+    }
+    // 꺼진 시간을 빼면 1078분 모두 켜져 있던 것이라 100%, 빼지 않으면 1078/1440 = 75%(LOW_UPTIME)입니다.
+    expect(await run(withExclusion, mock(), UPTIME_DATE, uptimeConfig())).toBe("PROCESSED");
+    expect(await run(withoutExclusion, mock(), UPTIME_DATE)).toBe("PROCESSED");
+    const excluded = await lowUptimeOf(withExclusion);
+    expect(excluded.byCamera).toMatchObject([{ label: "제외 있음", uptimePct: 100 }]);
+    expect(excluded.codes).not.toContain("LOW_UPTIME");
+    expect((await lowUptimeOf(withoutExclusion)).byCamera).toMatchObject([{ label: "제외 없음", uptimePct: 75 }]);
+    await db.delete(serverAliveMarks);
   });
 
   it("LLM 요청 본문에 대상자·생활지원사의 등록 이름이 없고, 돌아온 가명은 실명으로 되돌린다", async () => {

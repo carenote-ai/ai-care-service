@@ -112,3 +112,14 @@ export const jobRuns = pgTable(
   },
   (t) => [unique("job_runs_job_name_run_date_key").on(t.jobName, t.runDate)],
 );
+
+/** 서버 생존 신호. 신호 사이가 길면 그 사이를 서버가 꺼져 있던 시간으로 보고 가동률 분모에서 뺍니다(F-DEV-04, #766). */
+export const serverAliveMarks = pgTable(
+  "server_alive_marks",
+  {
+    ...baseColumns(),
+    processId: text("process_id").notNull(),
+    aliveAt: ts("alive_at").notNull().defaultNow(),
+  },
+  (t) => [index("server_alive_marks_alive_at_idx").on(t.aliveAt)],
+);

@@ -49,6 +49,8 @@ export interface DailyReportInput {
   /** 없으면 활동 요약은 0분, "어디서"는 빈 목록입니다. */
   activityBatches?: readonly DailyActivityBatch[];
   cameras?: readonly DailyCamera[];
+  /** `report.low_uptime_pct`. 없으면 `LOW_UPTIME`을 판정하지 않습니다. */
+  lowUptimePct?: number;
 }
 
 export interface ActivitySummary {
@@ -213,7 +215,7 @@ export interface BuildResult {
 /** `ai`가 `null`이면 AI 생성 실패로 보고 코드가 채운 부분만 담고 `AI_GENERATION_FAILED`를 붙입니다. */
 export function buildDailyReportContent(input: DailyReportInput, ai: DailyReportLlmOutput | null, restore: (text: string) => string = (text) => text): BuildResult {
   const { date, visitLogs, incidents } = input;
-  const anomalies = detectAnomalies({ date, visitLogs, incidents, aiFailed: ai === null });
+  const anomalies = detectAnomalies({ date, visitLogs, incidents, aiFailed: ai === null, cameras: input.cameras, lowUptimePct: input.lowUptimePct });
   const allowedBasis = new Set<string>([...visitLogs.map((log) => log.id), ...incidents.map((incident) => incident.id)]);
   const aiSummaries = new Map((ai?.visitLogSummaries ?? []).map((entry) => [entry.visitLogId, entry.text.trim()]));
   const aiAnomalyText = new Map<AnomalyCode, string>();
