@@ -402,6 +402,37 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(fake.attemptCount).toBe(before);
     });
 
+    it("호출 도중 멈춘 뒤 다시 보내면 재전송 횟수가 이미 올라간 메시지와 겹치지 않고, 접수 기록은 사건당 1건이다(#305)", async () => {
+      const w = await world();
+      const firstSeen: string[] = [];
+      const first = build({ transport: timed(new FakeMock119Transport(logger(), [], { status: 500 }), firstSeen) }).emergency;
+      // 첫 메시지(횟수 0)가 올라간 뒤 다음 시도를 기다리다 프로세스가 멈춘 것으로 칩니다.
+      const realSleep = clock.sleep;
+      clock.sleep = async () => {
+        throw new Error("프로세스가 멈춤");
+      };
+      try {
+        await expect(first.report(env.outbox, { incidentId: w.incidentId, trigger: "NO_RESPONSE" })).rejects.toThrow();
+      } finally {
+        clock.sleep = realSleep;
+      }
+      expect(firstSeen).toHaveLength(1);
+      expect(firstSeen[0]).toContain("재전송 횟수: 0");
+      // 멈춘 호출이 정한 번호는 finalize를 거치지 않아도 이미 저장돼 있습니다.
+      const [stalled] = await callsOf(w.incidentId);
+      expect(stalled!.retryCount).toBeGreaterThanOrEqual(2);
+      await env.tmp.pool.query("UPDATE emergency_calls SET sent_at = now() - interval '40 seconds' WHERE incident_id = $1", [w.incidentId]);
+      const secondFake = new FakeMock119Transport(logger());
+      const second = build({ transport: secondFake }).emergency;
+      expect(await second.retryAcceptance(env.outbox, { incidentId: w.incidentId })).toMatchObject({ kind: "ACCEPTED", attempts: 1 });
+      // 번호는 겹치지 않고, 건너뛰는 것은 허용합니다(같은 신고임은 사건 번호로 알아봅니다).
+      const resentNo = Number(/재전송 횟수: (\d+)/.exec(secondFake.sent[0]!)![1]);
+      expect(resentNo).toBeGreaterThanOrEqual(3);
+      const calls = await callsOf(w.incidentId);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ result: "ACCEPTED", retryCount: resentNo });
+    });
+
     it.each([401, 403, 404])("%i는 재시도 없이 바로 실패로 처리된다", async (status) => {
       const { w, result, fake } = await failedAll([], { status });
       expect(result).toEqual({ kind: "FAILED", incidentId: w.incidentId, reason: `HTTP_${status}`, attempts: 1 });

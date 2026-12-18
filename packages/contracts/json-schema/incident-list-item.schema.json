@@ -234,6 +234,24 @@
         }
       ]
     },
+    "closeMethod": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "SCREEN_ONLY",
+            "PHONE",
+            "VISIT",
+            "SELF_CONFIRM",
+            "CALL_119",
+            "NEW_INCIDENT"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "myPermissions": {
       "type": "object",
       "properties": {
@@ -306,6 +324,7 @@
     "action",
     "outcome",
     "emergencyCall",
+    "closeMethod",
     "myPermissions"
   ],
   "additionalProperties": {}

@@ -6,6 +6,26 @@
 import { RecipientCreateRequest, type BenefitType, type CareGroup, type RecipientDetail, type RecipientUpdateRequest, type ValidationFailedDetails } from "@ai-care/contracts";
 import { fieldReasonText, kstDateOf, kstMidnight } from "./labels.js";
 
+/**
+ * 접힌 "추가 정보 (나중에 입력 가능)" 구역의 필드(05장 SW-051, 부록 B 356번 `[제안]`). 오류가 이 필드에 있으면 구역을 펼칩니다.
+ * 필드 이름은 계약 경로의 첫 칸입니다(`emergencyContacts.0.name` → `emergencyContacts`).
+ */
+export const EXTRA_FIELDS: ReadonlySet<string> = new Set([
+  "phone",
+  "isSpecializedSupport",
+  "emergencyContacts",
+  "livingNotes",
+  "healthNotes",
+  "sleepStart",
+  "sleepEnd",
+  "liveVideoConsentedAt",
+]);
+
+/** 오류 가운데 추가 정보 구역에 있는 것이 있는지 */
+export function hasExtraError(errors: FieldErrors): boolean {
+  return Object.keys(errors).some((field) => EXTRA_FIELDS.has(field.split(".")[0]!));
+}
+
 /** 쓰기만 하는 칸. 수정할 때 "새로 입력"을 고른 칸만 보냅니다. */
 export const WRITE_ONLY_FIELDS = ["addressDetail", "emergencyContacts", "livingNotes", "healthNotes"] as const;
 export type WriteOnlyField = (typeof WRITE_ONLY_FIELDS)[number];
@@ -50,7 +70,11 @@ export const DEFAULT_SLEEP = { start: "22:00", end: "06:00" } as const;
 const ALL_REPLACE: Record<WriteOnlyField, boolean> = { addressDetail: true, emergencyContacts: true, livingNotes: true, healthNotes: true };
 const NONE_REPLACE: Record<WriteOnlyField, boolean> = { addressDetail: false, emergencyContacts: false, livingNotes: false, healthNotes: false };
 
-export function emptyForm(): RecipientForm {
+/**
+ * 새 등록의 처음 값. 서비스 개시일은 `today`(한국 날짜), 대상구분은 "일반", 취침 시간대는 22:00~06:00입니다.
+ * 생년월일과 수급여부는 비워 둡니다(05장 SW-051, 부록 B 356번 `[제안]`). 동의일은 체크할 때 채웁니다.
+ */
+export function emptyForm(today = ""): RecipientForm {
   return {
     name: "",
     birthDate: "",
@@ -58,10 +82,10 @@ export function emptyForm(): RecipientForm {
     addressRegion: "",
     addressDetail: "",
     phone: "",
-    careGroup: "",
+    careGroup: "GENERAL",
     benefitType: "",
     isSpecializedSupport: false,
-    serviceStartDate: "",
+    serviceStartDate: today,
     emergencyContacts: [],
     livingNotes: "",
     healthNotes: "",

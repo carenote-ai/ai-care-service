@@ -25,7 +25,7 @@ export type RecipientRoutesDeps = RecipientsDeps & { jwtSecret: string };
 const params = z.object({ recipientId: Uuid });
 const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 const LIST_ROLES = [...STAFF_AND_ADMIN, "GUARDIAN"] as const;
-/** 대상자 등록·수정. 사회복지사는 등록은 본인 기관에, 수정은 배정된 대상자만입니다(이슈 #485, 명세 부록 B 352번). */
+/** 대상자 등록·수정과 배정 후보 조회·배정 저장. 사회복지사는 등록은 본인 기관에, 수정·배정은 배정된 대상자만입니다(이슈 #485·#957, 명세 부록 B 352·356번). */
 const EDIT_ROLES = ["SOCIAL_WORKER", "ADMIN"] as const;
 
 export function recipientRoutes(deps: RecipientRoutesDeps) {
@@ -157,11 +157,32 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
       async (request) => ok(request.traceId, await service.getAssignments(requireAuthUser(request), request.params.recipientId)),
     );
 
+    app.get(
+      "/recipients/:recipientId/assignable-staff",
+      {
+        schema: {
+          tags: ["recipients"],
+          summary: "배정 후보(관리자, 배정된 사회복지사). 그 대상자 기관의 ACTIVE 생활지원사·사회복지사의 아이디·이름·역할·수신 가능 여부. 전화번호·이메일 없음, 커서 없이 전체",
+          params,
+        },
+        onRequest: guard({ roles: EDIT_ROLES }),
+      },
+      async (request, reply) => {
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, await service.listAssignableStaff(requireAuthUser(request), request.params.recipientId));
+      },
+    );
+
     app.put(
       "/recipients/:recipientId/assignments",
       {
-        schema: { tags: ["recipients"], summary: "담당자 배정 전체 교체(관리자)", params, body: RecipientAssignmentsReplaceRequest },
-        onRequest: guard({ roles: ["ADMIN"] }),
+        schema: {
+          tags: ["recipients"],
+          summary: "담당자 배정 전체 교체(관리자, 배정된 사회복지사). 사회복지사가 자신을 빼면 400 VALIDATION_FAILED(self_required)",
+          params,
+          body: RecipientAssignmentsReplaceRequest,
+        },
+        onRequest: guard({ roles: EDIT_ROLES }),
       },
       async (request) =>
         ok(request.traceId, await service.replaceAssignments(requireAuthUser(request), request.params.recipientId, request.body, request.traceId)),
