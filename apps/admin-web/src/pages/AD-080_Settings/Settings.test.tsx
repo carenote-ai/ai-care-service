@@ -237,7 +237,7 @@ describe("AD-080 LLM 모델 (이슈 417)", () => {
     expect(headings.indexOf("LLM 모델")).toBeLessThan(headings.indexOf("낙상 감지 민감도"));
     expect(within(llmCard()).getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["문서 추출", "보고서 생성", "보고서 챗봇"]);
     const options = within(select).getAllByRole("option") as HTMLOptionElement[];
-    expect(options.map((o) => o.value)).toEqual(["report", "chat", "ollama"]);
+    expect(options.map((o) => o.value)).toEqual(["", "chat", "ollama"]);
     expect(options.map((o) => o.textContent)).toEqual(["report (처음 값)", "chat", "ollama"]);
     expect(select.value).toBe("ollama");
     expect(within(taskSection("보고서 생성")).queryByText("처음 값")).toBeNull();
@@ -258,6 +258,17 @@ describe("AD-080 LLM 모델 (이슈 417)", () => {
     expect(puts.map((r) => [r.path, r.body])).toEqual([["/settings/llm-models/DOCUMENT_EXTRACT", { modelAlias: "ollama" }]]);
     expect(select.value).toBe("ollama");
     expect(within(taskSection("문서 추출")).queryByText("처음 값")).toBeNull();
+  });
+
+  it("처음 값을 고르면 별칭이 아니라 null로 보내 저장된 줄을 지운다(처음 값이 허용 목록에 있어도)", async () => {
+    const server = open(() => ok(OPERATION));
+    server.on("PUT", "/settings/llm-models/DAILY_REPORT", () => ok({ task: "DAILY_REPORT", modelAlias: "report", defaultModel: "report", isDefault: true, updatedAt: null }));
+    const select = (await screen.findByRole("combobox", { name: "보고서 생성 모델" })) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(within(taskSection("보고서 생성")).getByRole("button", { name: "저장" }));
+    expect(await within(taskSection("보고서 생성")).findByText(/다음 작업부터 적용됩니다/)).toBeTruthy();
+    expect(llmCalls(server).filter((r) => r.method === "PUT")[0]!.body).toEqual({ modelAlias: null });
+    expect(within(taskSection("보고서 생성")).getByText("처음 값")).toBeTruthy();
   });
 
   it("처음 값이 허용 목록에 없으면 '처음 값' 선택지가 있고, 고르면 null로 보낸다", async () => {

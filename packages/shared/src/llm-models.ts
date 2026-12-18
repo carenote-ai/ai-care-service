@@ -25,9 +25,9 @@ export interface LlmModelEnv {
   allowedModels: string[];
   /** 작업마다의 처음 값. `CHAT`은 `LLM_CHAT_MODEL`(비어 있으면 `LLM_MODEL`), 나머지는 `LLM_MODEL`입니다. */
   defaults: Record<LlmTask, string>;
-  /** `LLM_ALLOWED_MODELS`에서 글자 규칙에 맞지 않아 뺀 별칭 수. 별칭 자체는 담지 않습니다(로그·알림에 내지 않으려고). */
+  /** `LLM_ALLOWED_MODELS`와 처음 값 가운데 글자 규칙에 맞지 않아 고를 수 있는 목록에서 뺀 별칭 수. 별칭 자체는 담지 않습니다(로그·알림에 내지 않으려고). */
   rejectedCount: number;
-  /** 뺀 별칭이 있을 때 `LLM_ALLOWED_MODELS` 값의 지문(SHA-256 앞 16자리). 운영 알림의 구분 값에 씁니다. 없으면 `null`. */
+  /** 뺀 별칭이 있을 때 `LLM_ALLOWED_MODELS`·처음 값의 지문(SHA-256 앞 16자리). 운영 알림의 구분 값에 씁니다. 없으면 `null`. */
   rejectedFingerprint: string | null;
 }
 
@@ -46,14 +46,18 @@ export function readLlmModelEnv(env: NodeJS.ProcessEnv): LlmModelEnv | null {
   const raw = env.LLM_ALLOWED_MODELS ?? "";
   const listed = [...new Set(raw.split(",").map((alias) => alias.trim()).filter((alias) => alias !== ""))];
   const valid = listed.filter((alias) => LLM_MODEL_ALIAS_PATTERN.test(alias));
-  const rejectedCount = listed.length - valid.length;
+  // 처음 값도 같은 글자 규칙을 봅니다(부록 B 317번). 규칙 밖의 처음 값은 그대로 부르지만 고를 수 있는 목록에는 넣지 않습니다
+  // (넣으면 저장할 때 DB 제약에 걸림). 처음 값으로 돌리기는 `modelAlias: null`이라 목록과 상관없이 됩니다. 같은 알림으로 한 번 알립니다(PR 본문).
+  const invalidDefaults = [...new Set([model, chat])].filter((alias) => !LLM_MODEL_ALIAS_PATTERN.test(alias));
+  const rejectedCount = listed.length - valid.length + invalidDefaults.length;
   // 비어 있으면(잘못된 별칭만 있어 모두 빠진 경우도) 처음 값들만 고를 수 있습니다(01장 5, 부록 B 284번).
-  const allowedModels = valid.length > 0 ? valid : [...new Set([model, chat])];
+  const allowedModels = valid.length > 0 ? valid : [...new Set([model, chat])].filter((alias) => LLM_MODEL_ALIAS_PATTERN.test(alias));
   return {
     allowedModels,
     defaults,
     rejectedCount,
-    rejectedFingerprint: rejectedCount > 0 ? createHash("sha256").update(raw).digest("hex").slice(0, 16) : null,
+    // 처음 값이 잘못이면 그 값도 지문에 넣어 값이 바뀌면 다시 알립니다.
+    rejectedFingerprint: rejectedCount > 0 ? createHash("sha256").update([raw, model, chat].join("\n")).digest("hex").slice(0, 16) : null,
   };
 }
 
@@ -65,7 +69,7 @@ export function readLlmModelEnv(env: NodeJS.ProcessEnv): LlmModelEnv | null {
  */
 export async function alertRejectedAllowedModels(models: LlmModelEnv, deps: { sendOpsAlert: SendOpsAlert; logger: Logger }): Promise<void> {
   if (models.rejectedCount === 0 || models.rejectedFingerprint === null) return;
-  deps.logger.warn("LLM 허용 목록에 글자 규칙에 맞지 않는 별칭이 있어 빼고 켬", { key: "LLM_ALLOWED_MODELS", count: models.rejectedCount });
+  deps.logger.warn("LLM 허용 목록이나 처음 값에 글자 규칙에 맞지 않는 별칭이 있어 고를 수 있는 목록에서 빼고 켬", { key: "LLM_ALLOWED_MODELS", count: models.rejectedCount });
   try {
     await deps.sendOpsAlert({ kind: "CONFIG_INVALID", reason: LLM_ALLOWED_MODELS_INVALID_REASON, discriminator: `llm-allowed-models:${models.rejectedFingerprint}` });
   } catch {
@@ -94,15 +98,15 @@ export interface EffectiveLlmModel {
 
 /**
  * 저장된 값과 허용 목록으로 지금 쓰는 별칭을 정합니다(06장 3-10).
- * 저장된 별칭이 처음 값과 같아도 `isDefault`는 처음 값인지(저장 여부가 아니라 별칭이 같은지)로 봅니다. 허용 목록에서 빠진 줄은 처음 값과 `isDefault: true`입니다.
+ * `isDefault`는 "저장된 값이 없음"입니다(06장 3-10). 처음 값과 같은 별칭을 저장했어도 줄이 있으면 거짓이고, 나중에 처음 값(`LLM_MODEL`)이 바뀌어도 그 별칭을 씁니다.
+ * 허용 목록에서 빠진 줄은 처음 값과 `isDefault: true`, `updatedAt: null`입니다(저장된 값을 쓰지 않으므로).
  */
 export function effectiveLlmModel(models: LlmModelEnv, task: LlmTask, stored: StoredLlmModel | null): EffectiveLlmModel {
   const defaultModel = models.defaults[task];
   if (stored && !models.allowedModels.includes(stored.modelAlias)) {
-    return { task, modelAlias: defaultModel, defaultModel, isDefault: true, updatedAt: stored.updatedAt, fellBackFrom: stored.modelAlias };
+    return { task, modelAlias: defaultModel, defaultModel, isDefault: true, updatedAt: null, fellBackFrom: stored.modelAlias };
   }
-  const modelAlias = stored?.modelAlias ?? defaultModel;
-  return { task, modelAlias, defaultModel, isDefault: modelAlias === defaultModel, updatedAt: stored?.updatedAt ?? null, fellBackFrom: null };
+  return { task, modelAlias: stored?.modelAlias ?? defaultModel, defaultModel, isDefault: stored === null, updatedAt: stored?.updatedAt ?? null, fellBackFrom: null };
 }
 
 type Db = Pick<NodePgDatabase<typeof schema>, "select">;

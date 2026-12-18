@@ -73,6 +73,14 @@ describe("readLlmModelEnv: 허용 목록과 처음 값은 환경변수 (부록 B
     // 모두 잘못이면 처음 값들만
     expect(readLlmModelEnv(env({ LLM_MODEL: "report", LLM_ALLOWED_MODELS: "나쁜" }))!.allowedModels).toEqual(["report"]);
   });
+
+  it("처음 값이 글자 규칙 밖이면 그대로 부르지만 고를 수 있는 목록에는 넣지 않고 같은 알림 대상으로 센다", () => {
+    const models = readLlmModelEnv(env({ LLM_MODEL: "openai/gpt-4o", LLM_CHAT_MODEL: "chat" }))!;
+    expect(models.defaults.DAILY_REPORT).toBe("openai/gpt-4o");
+    expect(models.allowedModels).toEqual(["chat"]);
+    expect(models.rejectedCount).toBe(1);
+    expect(models.rejectedFingerprint).toMatch(/^[0-9a-f]{16}$/);
+  });
 });
 
 describe("허용 목록의 잘못된 별칭: 서버는 멈추지 않고 운영 알림 한 번 (12/13 사용자 결정)", () => {
@@ -104,9 +112,13 @@ describe("effectiveLlmModel: 지금 쓰는 별칭 (06장 3-10)", () => {
     expect(effectiveLlmModel(models, "DAILY_REPORT", { task: "DAILY_REPORT", modelAlias: "ollama", updatedAt: at })).toMatchObject({ modelAlias: "ollama", isDefault: false, updatedAt: at, fellBackFrom: null });
   });
 
+  it("isDefault는 저장된 값이 없다는 뜻이라, 처음 값과 같은 별칭을 저장했으면 거짓이다", () => {
+    expect(effectiveLlmModel(models, "DAILY_REPORT", { task: "DAILY_REPORT", modelAlias: "report", updatedAt: at })).toMatchObject({ modelAlias: "report", isDefault: false, updatedAt: at });
+  });
+
   it("저장된 별칭이 허용 목록에서 빠졌으면 처음 값과 isDefault: true이고 빠진 별칭을 알려 준다", () => {
     const narrowed = { ...models, allowedModels: ["report", "chat"] };
-    expect(effectiveLlmModel(narrowed, "DAILY_REPORT", { task: "DAILY_REPORT", modelAlias: "ollama", updatedAt: at })).toMatchObject({ modelAlias: "report", isDefault: true, fellBackFrom: "ollama" });
+    expect(effectiveLlmModel(narrowed, "DAILY_REPORT", { task: "DAILY_REPORT", modelAlias: "ollama", updatedAt: at })).toMatchObject({ modelAlias: "report", isDefault: true, updatedAt: null, fellBackFrom: "ollama" });
   });
 });
 

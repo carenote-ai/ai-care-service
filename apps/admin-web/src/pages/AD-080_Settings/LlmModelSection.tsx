@@ -6,21 +6,21 @@ import { useServices } from "../../session/SessionProvider.js";
 
 // 화면 글자는 명세 05장 9 `AD-080`과 02 F-ADM-04의 작업 이름입니다(문서 추출, 보고서 생성, 보고서 챗봇). 내부 값은 `LlmTask`입니다.
 export const TASK_LABEL: Record<LlmTask, string> = { DOCUMENT_EXTRACT: "문서 추출", DAILY_REPORT: "보고서 생성", CHAT: "보고서 챗봇" };
-/** 처음 값이 허용 목록에 없을 때 "처음 값으로 되돌리기"를 고르는 선택지의 값. 저장할 때 `modelAlias: null`로 보냅니다. */
+/** "처음 값" 선택지의 값. 저장할 때 `modelAlias: null`로 보내 저장된 줄을 지웁니다(06장 3-10). 처음 값과 같은 별칭을 저장해 줄을 고정하지 않습니다. */
 const DEFAULT_CHOICE = "";
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "forbidden" } | { kind: "ready"; data: LlmModelSettingsResponse };
 type Notice = { task: LlmTask; tone: "success" | "danger"; text: string };
 
-/** 그 작업의 선택지: 허용 목록의 별칭. 처음 값이 허용 목록에 없으면 "처음 값" 선택지를 앞에 둡니다. */
+/** 그 작업의 선택지: 맨 앞에 "처음 값", 그 뒤에 처음 값이 아닌 허용 목록의 별칭. */
 function optionsOf(allowedModels: string[], row: LlmModelTaskSetting) {
-  const options = allowedModels.map((alias) => ({ value: alias, label: alias === row.defaultModel ? `${alias} (처음 값)` : alias }));
-  return allowedModels.includes(row.defaultModel) ? options : [{ value: DEFAULT_CHOICE, label: `${row.defaultModel} (처음 값)` }, ...options];
+  const others = allowedModels.filter((alias) => alias !== row.defaultModel).map((alias) => ({ value: alias, label: alias }));
+  return [{ value: DEFAULT_CHOICE, label: `${row.defaultModel} (처음 값)` }, ...others];
 }
 
-/** 지금 상태에 맞는 선택지 값. 처음 값이 허용 목록에 없고 처음 값을 쓰는 중이면 "처음 값" 선택지입니다. */
-function choiceOf(allowedModels: string[], row: LlmModelTaskSetting): string {
-  return row.isDefault && !allowedModels.includes(row.defaultModel) ? DEFAULT_CHOICE : row.modelAlias;
+/** 지금 상태에 맞는 선택지 값. 저장된 값이 없으면(`isDefault`) "처음 값" 선택지입니다. 처음 값과 같은 별칭이 저장돼 있으면 고를 선택지가 없어 "처음 값"으로 보입니다. */
+function choiceOf(row: LlmModelTaskSetting): string {
+  return row.isDefault || row.modelAlias === row.defaultModel ? DEFAULT_CHOICE : row.modelAlias;
 }
 
 /**
@@ -39,7 +39,7 @@ export function LlmModelSection() {
 
   const applyData = useCallback((data: LlmModelSettingsResponse) => {
     setLoad({ kind: "ready", data });
-    setChoices(Object.fromEntries(data.tasks.map((row) => [row.task, choiceOf(data.allowedModels, row)])));
+    setChoices(Object.fromEntries(data.tasks.map((row) => [row.task, choiceOf(row)])));
   }, []);
 
   const fetchModels = useCallback(async () => {
@@ -104,7 +104,7 @@ export function LlmModelSection() {
                 <Select
                   label={`${TASK_LABEL[row.task]} 모델`}
                   options={optionsOf(load.data.allowedModels, row)}
-                  value={choices[row.task] ?? choiceOf(load.data.allowedModels, row)}
+                  value={choices[row.task] ?? choiceOf(row)}
                   onChange={(event) => {
                     const value = event.target.value;
                     setChoices((current) => ({ ...current, [row.task]: value }));

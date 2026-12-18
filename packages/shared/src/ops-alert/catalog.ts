@@ -310,7 +310,7 @@ const REASON_TEXT: Record<string, string> = {
   AUDIT_SAVE_TIMEOUT: "감사 로그 저장 시간 초과",
   AUDIT_SAVE_FAILED: "감사 로그 저장 실패",
   CONFIG_FILE_INVALID: "설정 파일 검사 실패",
-  LLM_ALLOWED_MODELS_INVALID: "LLM 허용 목록(LLM_ALLOWED_MODELS)에 글자 규칙에 맞지 않는 별칭이 있어 빼고 켬",
+  LLM_ALLOWED_MODELS_INVALID: "LLM 허용 목록(LLM_ALLOWED_MODELS)이나 처음 값(LLM_MODEL·LLM_CHAT_MODEL)에 글자 규칙에 맞지 않는 별칭이 있어 고를 수 있는 목록에서 빼고 켬",
   LLM_MODEL_NOT_ALLOWED: "저장된 LLM 모델 별칭이 허용 목록에 없음",
   FIELD_KMS_PROBE_FAILED: "개인정보 암호화 키(KMS) 점검 실패",
 };
