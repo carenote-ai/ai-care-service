@@ -424,6 +424,26 @@ describe("DRAFT 기록 수정 검사(이슈 400)", () => {
     expect(screen.getByRole("button", { name: /^일자/ }).hasAttribute("disabled")).toBe(false);
   });
 
+  it("DRAFT 수정: 일자를 고르고 저장하면 PATCH에 visitDate가 실려 기록의 일자가 바뀐다(이슈 446)", async () => {
+    const { harness, log } = await openEdit("DRAFT");
+    const before = log.fields.visitDate;
+    fireEvent.click(screen.getByRole("button", { name: /^일자/ }));
+    const other = screen.getAllByRole("menuitemradio").find((o) => o.getAttribute("aria-checked") !== "true")!;
+    fireEvent.click(other);
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("고친 내용을 저장했습니다.")).toBeTruthy();
+    expect(harness.server.requests.some((r) => r.method === "PATCH")).toBe(true);
+    expect(log.fields.visitDate).not.toBe(before);
+  });
+
+  it("CONFIRMED 수정: 저장해도 일자는 그대로다(이슈 446)", async () => {
+    const { log } = await openEdit("CONFIRMED");
+    const before = log.fields.visitDate;
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("고친 내용을 저장했습니다.")).toBeTruthy();
+    expect(log.fields.visitDate).toBe(before);
+  });
+
   it("CONFIRMED 수정: 일자 칸이 잠기고 지금 안내가 그대로 보인다(이슈 446)", async () => {
     await openEdit("CONFIRMED");
     expect(screen.getByText("확정된 기록은 일자를 바꿀 수 없습니다. 취소한 뒤 새로 입력해 주세요.")).toBeTruthy();
