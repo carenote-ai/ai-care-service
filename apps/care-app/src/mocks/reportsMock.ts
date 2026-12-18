@@ -334,7 +334,9 @@ export function createReportMock(deps: ReportMockDeps) {
     if (auth instanceof Response) return auth;
     const found = reports.get(id);
     if (!found) return deps.fail("RESOURCE_NOT_FOUND");
-    if (found.status !== "REJECTED") return deps.fail("REPORT_STATUS_CONFLICT");
+    // 검토 대기의 "다시 생성"(F-RPT-10)은 사회복지사만, 반려된 보고서의 보완 완료(F-RPT-06)는 생활지원사·사회복지사가 합니다.
+    if (found.status === "PENDING_REVIEW" && auth.account.me.role !== "SOCIAL_WORKER") return deps.fail("AUTH_ROLE_FORBIDDEN");
+    if (found.status !== "REJECTED" && found.status !== "PENDING_REVIEW") return deps.fail("REPORT_STATUS_CONFLICT");
     reports.set(id, { ...found, status: "GENERATING", revision: found.revision + 1, version: found.version + 1, content: null });
     return ok({ id, status: "GENERATING", revision: found.revision + 1 });
   }

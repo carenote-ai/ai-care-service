@@ -10,7 +10,7 @@ import { Evidence } from "../../features/reports/Evidence.js";
 import { DailyBody, IncidentBody } from "../../features/reports/ReportBody.js";
 import { RejectionNotice } from "../../features/reports/RejectionNotice.js";
 import { REPORT_OUTCOME_LABEL, REPORT_STATUS_LABEL, REPORT_TYPE_LABEL, anomalyReasonLines } from "../../features/reports/labels.js";
-import { useApproveReport, useEditReport, useReport, useReportPreview } from "../../features/reports/queries.js";
+import { useApproveReport, useEditReport, useRegenerateReport, useReport, useReportPreview } from "../../features/reports/queries.js";
 import { useIsWide } from "../../features/reports/useIsWide.js";
 import { useChatScope } from "../../features/reportChat/context.js";
 import { ROUTES } from "../../routes.js";
@@ -139,7 +139,9 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const navigate = useNavigate();
   const approve = useApproveReport(report.id);
   const edit = useEditReport(report.id);
+  const regenerate = useRegenerateReport(report.id);
   const [confirming, setConfirming] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [failure, setFailure] = useState<{ title: string; message: string; isStale: boolean } | null>(null);
   const [previewing, setPreviewing] = useState<ReportPreviewAudience | null>(null);
@@ -194,6 +196,18 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
       onError: (error) => {
         setConfirming(false);
         setFailure({ title: "승인하지 못했습니다", message: error instanceof ApiError ? error.message : "잠시 뒤 다시 시도해 주세요.", isStale: false });
+      },
+    });
+  };
+
+  /** "다시 생성"(F-RPT-10). 성공하면 보고서를 다시 받아 "만들고 있습니다"가 보입니다. */
+  const submitRegeneration = () => {
+    setFailure(null);
+    regenerate.mutate(undefined, {
+      onSuccess: () => setRegenerating(false),
+      onError: (error) => {
+        setRegenerating(false);
+        setFailure({ title: "다시 생성하지 못했습니다", message: error instanceof ApiError ? error.message : "잠시 뒤 다시 시도해 주세요.", isStale: false });
       },
     });
   };
@@ -256,6 +270,10 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
                 반려
               </Button>
             )}
+            {/* 다시 생성은 일일 리포트·사건 보고서 모두에 둡니다(F-RPT-10, 05장 SW-031, 부록 B 227번). */}
+            <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRegenerating(true)}>
+              다시 생성
+            </Button>
           </>
         ) : null}
         {isSocialWorker && ["APPROVED", "DELIVERED", "DELIVERY_FAILED"].includes(report.status) ? (
@@ -277,6 +295,17 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
         />
       ) : null}
       <ReportPreview audience={previewing} onAudience={setPreviewing} onClose={() => setPreviewing(null)} isTest={report.isTest} preview={preview} />
+      <ConfirmDialog
+        open={regenerating}
+        title="보고서를 다시 생성할까요?"
+        confirmLabel="다시 생성"
+        onConfirm={submitRegeneration}
+        onCancel={() => setRegenerating(false)}
+        busy={regenerate.isPending}
+      >
+        <p>고친 내용은 새 판에 들어가지 않습니다.</p>
+        <p>지금 본문은 이전 판으로 남고, 보고서를 처음부터 다시 만듭니다.</p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={confirming}
         title="이 보고서를 승인할까요?"

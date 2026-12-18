@@ -121,7 +121,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
     app.post(
       "/reports/:reportId/regeneration",
       {
-        schema: { tags: ["reports"], summary: "보완 완료(배정된 생활지원사·사회복지사). 반려된 일일 리포트를 새 판으로 다시 만듦", params },
+        schema: { tags: ["reports"], summary: "보완 완료(배정된 생활지원사·사회복지사, 반려된 일일 리포트)와 다시 생성(배정된 사회복지사, 검토 대기 보고서). 새 판으로 다시 만듦", params },
         preHandler: guard({ roles: SUPPLEMENT_ROLES }),
       },
       async (request) => ok(request.traceId, await service.regenerate(requireAuthUser(request), request.params.reportId, request.traceId)),

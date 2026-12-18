@@ -296,10 +296,27 @@ export async function insertRejectionRevision(
 }
 
 /**
- * `REJECTED` → `GENERATING` 조건부 업데이트(F-RPT-06 5번). 판 번호를 올리고 본문을 비워 생성 처리기가 새 판을 채우게 합니다.
- * 이전 본문은 `report_revisions`에 남아 있습니다. 바뀐 행이 없으면 null.
+ * "다시 생성"(F-RPT-10) 직전의 본문을 그 판의 이력으로 남깁니다. 사회복지사가 고친 내용도 이 줄에 남고 새 판에는 가져가지 않습니다.
  */
-export async function restartGeneration(tx: DbExecutor, reportId: string): Promise<{ revision: number } | null> {
+export async function insertRegenerationRevision(tx: DbExecutor, input: { reportId: string; revision: number; content: unknown; createdBy: string }): Promise<void> {
+  await tx.insert(reportRevisions).values({ ...input, aiDraft: null, edits: null, reason: "REGENERATED" });
+}
+
+/** 사건 보고서를 다시 만들 수 있는지 볼 사건 값. 없으면 undefined */
+export async function findIncidentForReport(tx: DbExecutor, incidentId: string) {
+  const [row] = await tx
+    .select({ type: incidents.type, status: incidents.status, closeMethod: incidents.closeMethod, recheckStartedAt: incidents.recheckStartedAt, escalatedAt: incidents.escalatedAt })
+    .from(incidents)
+    .where(eq(incidents.id, incidentId))
+    .limit(1);
+  return row;
+}
+
+/**
+ * `REJECTED` → `GENERATING`(F-RPT-06 5번, 보완 완료)이나 `PENDING_REVIEW` → `GENERATING`(F-RPT-10, 다시 생성) 조건부 업데이트.
+ * 판 번호를 올리고 본문을 비워 생성 처리기가 새 판을 채우게 합니다. 이전 본문은 `report_revisions`에 남아 있습니다. 바뀐 행이 없으면 null.
+ */
+export async function restartGeneration(tx: DbExecutor, reportId: string, from: "REJECTED" | "PENDING_REVIEW"): Promise<{ revision: number } | null> {
   const [row] = await tx
     .update(reports)
     .set({
@@ -312,7 +329,7 @@ export async function restartGeneration(tx: DbExecutor, reportId: string): Promi
       isAgencyPreviewChecked: false,
       isGuardianPreviewChecked: false,
     })
-    .where(and(eq(reports.id, reportId), eq(reports.status, "REJECTED")))
+    .where(and(eq(reports.id, reportId), eq(reports.status, from)))
     .returning({ revision: reports.revision });
   return row ?? null;
 }
