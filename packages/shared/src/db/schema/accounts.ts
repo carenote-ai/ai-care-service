@@ -97,3 +97,20 @@ export const pushTokens = pgTable(
   },
   () => [check("push_tokens_owner_check", sql`num_nonnulls(user_id, recipient_device_id) = 1`)],
 );
+
+/**
+ * 담당자 부재 기간 (7장 4-1, F-RCP-06, v0.12 `[제안]`, 부록 B 101번, #194).
+ * 사용자당 진행 중이거나 예정인 부재는 1건이라 `user_id`가 기본 키입니다. 끝난 행은 조회 때 서버 시각과 비교해 없는 것으로 봅니다.
+ */
+export const userAbsences = pgTable(
+  "user_absences",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [check("user_absences_period_check", sql`${t.endsAt} > ${t.startsAt}`)],
+);

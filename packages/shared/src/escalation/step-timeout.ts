@@ -26,7 +26,8 @@ export interface StepTimeoutDeps {
 }
 
 /** 사건 이력(`STEP_CHANGED`)에 남기는 넘긴 이유. */
-export type StepChangeReason = "READ_TIMEOUT" | "ACTION_TIMEOUT" | "TIMER_SCHEDULE_FAILED" | "PUSH_FAILED";
+/** `ABSENCE`: 1차 담당자가 부재라 1단계 시작과 함께 2차로 넘김(F-RCP-06, #194). */
+export type StepChangeReason = "READ_TIMEOUT" | "ACTION_TIMEOUT" | "TIMER_SCHEDULE_FAILED" | "PUSH_FAILED" | "ABSENCE";
 
 const REASON_OF_PHASE = { READ: "READ_TIMEOUT", ACTION: "ACTION_TIMEOUT" } as const satisfies Partial<Record<EscalationPhase, StepChangeReason>>;
 

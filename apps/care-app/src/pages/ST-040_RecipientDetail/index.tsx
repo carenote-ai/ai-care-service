@@ -10,10 +10,11 @@ import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { ActivityTab } from "./ActivityTab.js";
 import { DeviceTab } from "./DeviceTab.js";
+import { GuardianTab } from "./GuardianTab.js";
 import { IncidentTab, ReportTab, VisitLogTab } from "./ListTabs.js";
 import { OverviewTab } from "./OverviewTab.js";
 
-const TAB_KEYS = ["overview", "activity", "visit-logs", "incidents", "reports", "devices"] as const;
+const TAB_KEYS = ["overview", "activity", "visit-logs", "incidents", "reports", "devices", "guardians"] as const;
 type TabKey = (typeof TAB_KEYS)[number];
 
 /** 탭 위에 늘 보이는 이름·나이·상태·전화 */
@@ -51,7 +52,9 @@ export function RecipientDetail() {
   const [params, setParams] = useSearchParams();
   const detail = useRecipientDetail(recipientId);
   useChatScope({ recipientId: detail.data?.id });
-  const tab: TabKey = TAB_KEYS.find((key) => key === params.get("tab")) ?? "overview";
+  const isSocialWorker = me?.role === "SOCIAL_WORKER";
+  // 보호자 탭은 사회복지사에게만 보입니다(05장 ST-040, #958).
+  const tab: TabKey = TAB_KEYS.find((key) => key === params.get("tab") && (key !== "guardians" || isSocialWorker)) ?? "overview";
   const home = () => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start);
 
   return (
@@ -78,7 +81,10 @@ export function RecipientDetail() {
             { key: "visit-logs", label: "안부확인", content: <VisitLogTab recipientId={recipientId} canEnter={me?.role === "CARE_WORKER"} /> },
             { key: "incidents", label: "사건", content: <IncidentTab recipientId={recipientId} /> },
             { key: "reports", label: "보고서", content: <ReportTab recipientId={recipientId} canList={me?.role === "SOCIAL_WORKER"} /> },
-            { key: "devices", label: "기기", content: <DeviceTab recipientId={recipientId} canAdd={me?.role === "CARE_WORKER"} /> },
+            { key: "devices", label: "기기", content: <DeviceTab recipientId={recipientId} canManage={me?.role === "CARE_WORKER"} /> },
+            ...(isSocialWorker
+              ? [{ key: "guardians" as const, label: "보호자", content: <GuardianTab recipientId={recipientId} recipientName={detail.data.name} /> }]
+              : []),
           ]}
         />
         </>

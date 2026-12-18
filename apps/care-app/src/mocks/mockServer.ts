@@ -1,11 +1,13 @@
 // #82 로그인 서버가 붙기 전까지 `fetch`를 대신하는 mock 서버.
 // `packages/contracts`의 응답 봉투 `{ data, meta }`·`{ error }`와 오류 코드를 그대로 따라 서버 응답처럼 돌려줍니다.
 // 그래서 앱의 `src/api`는 mock일 때와 서버일 때 코드가 같고, 통합할 때 이 폴더와 `main.tsx`의 연결 한 줄만 빼면 됩니다.
+import { createRecipientManageMock } from "./recipientManageMock.js";
 import { MOCK_PREPARING_RECIPIENT_ID, createManagedRecipientsMock, mockPreparingAssignments, mockPreparingDetail, mockPreparingItems, mockRecipientActivity, mockRecipientDetail, mockRecipientDevices, mockRegistrationCode, mockRegistrationStatus } from "./recipients.js";
 import { RecordableActionType,
   ActionRequest,
   ERRORS,
   IncidentOutcomeRequest,
+  UserAbsenceRequest,
   type FalseAlarmReason,
   type IncidentOutcome,
   type ActionType,
@@ -483,6 +485,17 @@ export function createMockServer(options: MockServerOptions): MockServer {
     json(ERRORS[code].httpStatus, { error: { code, message: ERRORS[code].message, details, traceId: traceId() } });
   /** 사회복지사의 대상자 목록·등록·수정(`SW-050`·`SW-051`, #485). 처음 목록은 대시보드의 대상자입니다. */
   const managedRecipients = createManagedRecipientsMock({ ok, fail, seed: () => mockDashboard(now()) });
+  /** `ST-040`의 보호자·대상자 폰·감지 폰 관리(#958). 배정은 대시보드에 있거나 이 mock에서 등록한 대상자입니다. */
+  const recipientManage = createRecipientManageMock({
+    ok,
+    fail,
+    now,
+    roleOf: (req) => {
+      const auth = authenticate(req);
+      return auth instanceof Response ? auth : auth.account.me.role;
+    },
+    isAssigned: (recipientId) => mockDashboard(now()).some((r) => r.id === recipientId) || managedRecipients.has(recipientId),
+  });
 
   /** 준비 중 대상자가 있는지(시험에서 끕니다). 운영 중이 되면 서버 목록에서 빠지는 것을 흉내 냅니다(#956). */
   let preparingRecipientsOn = true;
@@ -1134,7 +1147,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     }
     const item = mockDashboard(now()).find((r) => r.id === recipientId);
     if (!item) return fail("RECIPIENT_NOT_ASSIGNED");
-    if (sub === "/devices") return ok(mockRecipientDevices(recipientId));
+    if (sub === "/devices") return ok(recipientManage.applyDevices(mockRecipientDevices(recipientId)));
     if (sub === undefined) return ok(mockRecipientDetail(item));
     const today = new Date(now().getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
     return ok(mockRecipientActivity(today, url.searchParams.get("date") ?? today));
@@ -1523,6 +1536,40 @@ export function createMockServer(options: MockServerOptions): MockServer {
     );
   }
 
+  /** 계정 ID → 부재 기간. 응답의 `isActive`는 지금 시각으로 다시 셉니다. */
+  const absences = new Map<string, { startsAt: string; endsAt: string }>();
+  const absence = {
+    auth(req: Request) {
+      const auth = authenticate(req);
+      if (auth instanceof Response) return auth;
+      return auth.account.me.role === "CARE_WORKER" || auth.account.me.role === "SOCIAL_WORKER" ? auth : fail("AUTH_ROLE_FORBIDDEN");
+    },
+    view(row: { startsAt: string; endsAt: string } | undefined) {
+      const at = now().getTime();
+      if (!row || Date.parse(row.endsAt) <= at) return null;
+      return { ...row, isActive: Date.parse(row.startsAt) <= at };
+    },
+    get(req: Request) {
+      const auth = absence.auth(req);
+      return auth instanceof Response ? auth : ok(absence.view(absences.get(auth.account.me.id)));
+    },
+    async set(req: Request) {
+      const auth = absence.auth(req);
+      if (auth instanceof Response) return auth;
+      const parsed = UserAbsenceRequest.safeParse(await req.json().catch(() => null));
+      if (!parsed.success) return fail("VALIDATION_FAILED");
+      if (Date.parse(parsed.data.endsAt) <= now().getTime()) return fail("VALIDATION_FAILED", { fields: [{ field: "endsAt", reason: "past" }] });
+      absences.set(auth.account.me.id, parsed.data);
+      return ok(absence.view(parsed.data));
+    },
+    clear(req: Request) {
+      const auth = absence.auth(req);
+      if (auth instanceof Response) return auth;
+      absences.delete(auth.account.me.id);
+      return ok(null);
+    },
+  };
+
   const handlers: Record<string, (req: Request, url: URL) => Response | Promise<Response>> = {
     "POST /auth/sessions": (req) => login(req),
     "POST /auth/tokens": (req) => refresh(req),
@@ -1537,6 +1584,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
       const unread = inboxOf(auth.account.me.role).filter((item) => !item.isRead).length;
       return ok({ ...MOCK_HOME_SUMMARY, unreadNotifications: unread });
     },
+    // 부재 설정(`CM-060`, F-RCP-06, #194). 생활지원사·사회복지사만. 계정마다 1건이고 끝이 지난 부재는 없는 것으로 봅니다.
+    "GET /users/me/absence": (req) => absence.get(req),
+    "PUT /users/me/absence": (req) => absence.set(req),
+    "DELETE /users/me/absence": (req) => absence.clear(req),
     "GET /notifications": (req, url) => listInbox(req, url),
     "GET /incidents": (req, url) => listIncidents(req, url),
     "GET /statistics": (req, url) => {
@@ -1682,6 +1733,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "POST" && issuePath) return registrationCode(req, decodeURIComponent(issuePath[1]!), "50000000-0000-4000-8000-000000000001");
     const codePath = /^\/device-registration-codes\/([^/]+)$/.exec(path);
     if (req.method === "GET" && codePath) return registrationCode(req, null, decodeURIComponent(codePath[1]!));
+    const managed = await recipientManage.route(req, path, mockRecipientDevices);
+    if (managed) return managed;
     const assignmentPath = /^\/recipients\/([^/]+)\/assignments$/.exec(path);
     if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
     if (req.method === "PUT" && assignmentPath) return managedAssignment(req, decodeURIComponent(assignmentPath[1]!), "save");

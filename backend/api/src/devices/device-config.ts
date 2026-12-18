@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { DeviceConfigDetection, DeviceConfigResponse, type DetectionProfile } from "@ai-care/contracts";
+import { DeviceConfigDetection, DeviceConfigResponse, type DetectionProfile, type RecipientStatus } from "@ai-care/contracts";
 import { applyFallSensitivityPreset, fallConfigSchema, type AppliedConfig, type DetectionConfig, type FallSensitivityPresetName } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import { desc, eq, ne, sql } from "drizzle-orm";
@@ -282,6 +282,8 @@ export interface DeviceConfigFacts {
   sleepStart: string;
   sleepEnd: string;
   liveVideoConsentedAt: Date | null;
+  /** 대상자 운영 상태. 감지 앱이 `ACTIVE`가 아니면 `DT-040`에 "운영 준비 중"을 보입니다(F-DEV-06 2번, 부록 B 356번, #958). */
+  recipientStatus: RecipientStatus;
 }
 
 /** `GET /devices/{deviceId}/config`의 `data`. 허용 목록으로만 만들고 계약으로 검사합니다. */
@@ -300,6 +302,7 @@ export function buildDeviceConfigResponse(versions: Pick<DetectionConfigVersions
       sleepStart: facts.sleepStart.slice(0, 5),
       sleepEnd: facts.sleepEnd.slice(0, 5),
       isLiveVideoConsented: facts.liveVideoConsentedAt !== null,
+      status: facts.recipientStatus,
     },
     detection: deviceConfigDetection(versions.current.values),
   });

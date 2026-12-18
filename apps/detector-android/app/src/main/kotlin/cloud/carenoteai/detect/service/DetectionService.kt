@@ -244,6 +244,8 @@ class DetectionService : LifecycleService() {
         DetectionStatus.isAppUpdateNeeded = settings.isUpdateNeeded(BuildConfig.VERSION_NAME)
         // "데모 모드 허용"은 감지 값이 아니라 설정 버전이 바뀌지 않으므로, 같은 버전이어도 받을 때마다 반영합니다(#162).
         DemoInput.onAllowedChanged(settings.isDemoModeAllowed)
+        // 대상자 운영 상태도 설정 버전과 상관없이 바뀝니다(#958). 판정에는 쓰지 않고 `DT-040` 표시만 바꿉니다.
+        DetectionStatus.onRecipientStatus(settings.isRecipientActive)
         val current = active
         if (current == null) {
             active = ActiveDetection(settings, incidentMode::isRecoveryPending, shadowScorer)

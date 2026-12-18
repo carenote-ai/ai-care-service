@@ -91,6 +91,21 @@ object DetectionStatus {
         onConfigAppliedListener?.invoke()
     }
 
+    /**
+     * 받은 설정의 대상자가 운영 중인지(`recipient.status`, #958). 거짓이면 `DT-040`이 "운영 준비 중"을 보입니다. 설정을 받기 전이면 `null`.
+     * 감지 값이 아니라 설정 버전과 상관없이 바뀌므로, 설정을 받을 때마다 [onRecipientStatus]로 반영합니다.
+     */
+    @Volatile
+    var isRecipientActive: Boolean? = null
+        private set
+
+    /** 화면 스레드에서 불립니다. 값이 바뀌면 감지 화면이 상태 문구를 다시 그립니다. */
+    internal fun onRecipientStatus(isActive: Boolean) {
+        if (isRecipientActive == isActive) return
+        isRecipientActive = isActive
+        onConfigAppliedListener?.invoke()
+    }
+
     /** 마지막으로 낙상을 확정한 때(부팅 뒤 지난 밀리초). 없으면 `null`. `DT-040`이 잠시 "낙상 감지"를 보입니다. 메모리에만 둡니다. */
     @Volatile
     var lastFallAtUptimeMs: Long? = null
@@ -110,6 +125,7 @@ object DetectionStatus {
         lastFallAtUptimeMs = null
         appliedConfigVersion = null
         appliedRequireLying = null
+        isRecipientActive = null
         lastHeartbeat = null
         isWsConnected = false
         onIncidentChanged(null)

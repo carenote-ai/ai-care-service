@@ -52,6 +52,12 @@ class DeviceSettings private constructor(
      * 칸이 없거나 불리언이 아니면 거짓으로 읽습니다(데모를 열지 않는 쪽). 이 값 때문에 설정 전체를 버리지는 않습니다.
      */
     val isDemoModeAllowed: Boolean,
+    /**
+     * 대상자가 운영 중인지(`recipient.status == ACTIVE`, 02 F-DEV-06 2번, 부록 B 356번, #958). 거짓이면 `DT-040`이 "운영 준비 중"을 보입니다.
+     * 판정에는 쓰지 않습니다(운영 전 낙상은 서버가 409 `RECIPIENT_NOT_ACTIVE`로 거부). 칸이 없으면(이 칸을 주기 전의 서버) 운영 중으로 읽습니다(contracts와 같음).
+     * 문자열이 아닌 값도 운영 중으로 읽어 설정 전체를 버리지 않습니다.
+     */
+    val isRecipientActive: Boolean,
     /** 응답을 받은 때의 기기 시각(1970년부터의 밀리초). 모르면 `null`. 저장소가 응답과 함께 둡니다([DeviceConfigRepository]). */
     val receivedAtEpochMs: Long?,
     /** 받은 응답 본문 그대로. 저장소에 이 글을 두고, 다시 켤 때 [parse]로 읽습니다. */
@@ -101,6 +107,7 @@ class DeviceSettings private constructor(
                 shadowRecord = ShadowRecordRules.fromDetection(detection),
                 timeContext = timeContextOf(root, data, receivedAtEpochMs),
                 isDemoModeAllowed = data.optJSONObject("device")?.opt("isDemoModeAllowed") == true,
+                isRecipientActive = isRecipientActiveOf(data),
                 receivedAtEpochMs = receivedAtEpochMs,
                 text = text,
             )
@@ -114,6 +121,14 @@ class DeviceSettings private constructor(
                 serverTime = root.optJSONObject("meta")?.opt("serverTime"),
                 receivedAtEpochMs = receivedAtEpochMs,
             )
+        }
+
+        /** contracts `RecipientStatus`의 운영 중 값 */
+        private const val RECIPIENT_ACTIVE = "ACTIVE"
+
+        private fun isRecipientActiveOf(data: JSONObject): Boolean {
+            val status = data.optJSONObject("recipient")?.opt("status") as? String ?: return true
+            return status == RECIPIENT_ACTIVE
         }
 
         /** contracts `CameraLocation`의 침실 값 */

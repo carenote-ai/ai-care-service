@@ -17,6 +17,7 @@ const facts = {
   sleepStart: "22:00:00",
   sleepEnd: "06:00:00",
   liveVideoConsentedAt: new Date("2026-12-01T00:00:00Z"),
+  recipientStatus: "ACTIVE" as const,
 };
 const versionOf = (applied: typeof operation) => {
   const values = pickDetectorValues(applied.config);
@@ -36,7 +37,14 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(data.detection.device.highTempC).toBe(operation.config.device.high_temp_c);
     expect(data.detection.device.cameraFailMin).toBe(operation.config.device.camera_fail_min);
     expect(data.device).toEqual({ location: "LIVING_ROOM", label: "거실", floorLineY: 0.82, isDemoModeAllowed: false });
-    expect(data.recipient).toEqual({ sleepStart: "22:00", sleepEnd: "06:00", isLiveVideoConsented: true });
+    expect(data.recipient).toEqual({ sleepStart: "22:00", sleepEnd: "06:00", isLiveVideoConsented: true, status: "ACTIVE" });
+  });
+
+  it("대상자 운영 상태를 recipient.status로 그대로 싣는다. 감지 앱이 ACTIVE가 아니면 \"운영 준비 중\"을 보인다 (F-DEV-06 2번, #958)", () => {
+    for (const recipientStatus of ["PREPARING", "ACTIVE", "INACTIVE"] as const) {
+      const data = buildDeviceConfigResponse(versionOf(operation), null, { ...facts, recipientStatus });
+      expect(data.recipient.status).toBe(recipientStatus);
+    }
   });
 
   it("프로필을 demo로 바꾸면 기기가 받는 누움 기준 시간이 시연값으로 바뀌고 설정 버전도 바뀐다", () => {

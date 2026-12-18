@@ -8,10 +8,12 @@ import { bearerTokenOf, authenticateRecipientDevice } from "./recipient-device-a
 import { createRecipientDevicesService, type RecipientDevicesDeps } from "./recipient-devices.service.js";
 
 // 대상자 폰 등록 API (명세 06장 2-1, 02 F-AUTH-11, 이슈 #169).
-// 발급·현황·끊기는 관리자, 등록 교환은 인증 없음(등록 코드가 자격), `me`는 대상자 폰 토큰입니다.
+// 발급·현황·끊기는 관리자와 배정된 생활지원사(#958, 보안 확인 전), 등록 교환은 인증 없음(등록 코드가 자격), `me`는 대상자 폰 토큰입니다.
 
 const recipientParams = z.object({ recipientId: Uuid });
 const deviceParams = z.object({ recipientDeviceId: Uuid });
+/** 배정 확인은 서비스가 합니다(배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`). */
+const PHONE_MANAGERS = ["ADMIN", "CARE_WORKER"] as const;
 
 export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {
   const service = createRecipientDevicesService(deps);
@@ -25,11 +27,11 @@ export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {
       {
         schema: {
           tags: ["recipient-devices"],
-          summary: "대상자 폰 등록 코드(QR) 발급(관리자). 1회용, auth.device_code_ttl_min 뒤 만료. 코드 원문은 이 응답에만 있음",
+          summary: "대상자 폰 등록 코드(QR) 발급(관리자, 배정된 생활지원사). 1회용, auth.device_code_ttl_min 뒤 만료. 코드 원문은 이 응답에만 있음",
           params: recipientParams,
           body: RecipientRegistrationCodeCreateRequest.nullish(),
         },
-        onRequest: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: PHONE_MANAGERS }),
       },
       async (request, reply) => {
         const created = await service.issueCode(requireAuthUser(request), request.params.recipientId, request.traceId);
@@ -71,8 +73,8 @@ export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {
     app.get(
       "/recipients/:recipientId/recipient-devices",
       {
-        schema: { tags: ["recipient-devices"], summary: "대상자 폰 등록 현황(관리자, 커서)", params: recipientParams, querystring: RecipientDeviceListQuery },
-        onRequest: guard({ roles: ["ADMIN"] }),
+        schema: { tags: ["recipient-devices"], summary: "대상자 폰 등록 현황(관리자, 배정된 생활지원사, 커서)", params: recipientParams, querystring: RecipientDeviceListQuery },
+        onRequest: guard({ roles: PHONE_MANAGERS }),
       },
       async (request) => {
         const { items, nextCursor } = await service.list(requireAuthUser(request), request.params.recipientId, request.query);
@@ -85,10 +87,10 @@ export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {
       {
         schema: {
           tags: ["recipient-devices"],
-          summary: "대상자 폰 연결 끊기(관리자). 이후 그 폰 토큰의 요청은 401 DEVICE_TOKEN_REVOKED",
+          summary: "대상자 폰 연결 끊기(관리자, 배정된 생활지원사). 이후 그 폰 토큰의 요청은 401 DEVICE_TOKEN_REVOKED",
           params: deviceParams,
         },
-        onRequest: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: PHONE_MANAGERS }),
       },
       async (request) => ok(request.traceId, await service.revoke(requireAuthUser(request), request.params.recipientDeviceId, request.traceId)),
     );

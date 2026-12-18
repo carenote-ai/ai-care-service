@@ -35,6 +35,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess, canAccessRecipient } from "../auth/assignment.js";
 import { countFalseAutoCalls } from "../incidents/false-auto-calls.js";
+import { listAbsences } from "../users/absence.service.js";
 import { loadDeviceSummaries, loadOpenIncidents, loadVisitLogsToday } from "./dashboard.repository.js";
 import { dashboardStateOf } from "./dashboard.rules.js";
 import * as repo from "./recipients.repository.js";
@@ -78,8 +79,11 @@ const iso = (date: Date | null): string | null => (date ? date.toISOString() : n
 
 const CursorPayload = z.object({ code: z.string() });
 
-/** 사회복지사의 수정 요청에 있으면 403 `AUTH_ROLE_FORBIDDEN`인 관리자 전용 필드(부록 B 352번). 보호자 공유 알림은 관리자가 켜고 끕니다(F-RCP-04 3). */
-const ADMIN_ONLY_UPDATE_FIELDS = ["status", "agencyId", "isAddressCheckResolved", "isGuardianAlertEnabled"] as const;
+/**
+ * 사회복지사가 보내면 403 `AUTH_ROLE_FORBIDDEN`인 필드. `status`는 `INACTIVE`(운영 종료)만 사회복지사에게 열려 있어 따로 봅니다.
+ * 보호자 공유 알림(`isGuardianAlertEnabled`)은 배정된 사회복지사도 켜고 끕니다(F-RCP-02 6번·F-RCP-04 3번, 부록 B 356번, 보안 확인 전, #958).
+ */
+const ADMIN_ONLY_UPDATE_FIELDS = ["agencyId", "isAddressCheckResolved"] as const;
 
 type ListRow = Pick<
   repo.RecipientRow,
@@ -177,12 +181,18 @@ export function createRecipientsService(deps: RecipientsDeps) {
       executor,
       rows.map((row) => row.userId),
     );
+    // 배정 탭의 부재 표시(F-RCP-06, #194): 진행 중이거나 예정인 부재의 기간만 싣습니다.
+    const absences = await listAbsences(
+      executor,
+      rows.map((row) => row.userId),
+    );
     return rows.map((row) => ({
       userId: row.userId,
       name: row.name,
       role: row.role,
       alertPriority: row.alertPriority === 1 || row.alertPriority === 2 ? row.alertPriority : null,
       isAlertReachable: reachable.get(row.userId) ?? false,
+      absence: absences.get(row.userId) ?? null,
     }));
   }
 
@@ -270,8 +280,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
         if (!self || self.deletedAt !== null || self.status !== "ACTIVE" || self.agencyId === null) {
           throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         }
-        // 보호자 공유 알림은 관리자가 켭니다(F-RCP-04 3). 사회복지사 등록은 꺼진 채로만 만듭니다.
-        if (body.isGuardianAlertEnabled) throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        // 보호자 공유 알림은 사회복지사도 켜서 등록할 수 있습니다(F-RCP-02 6번, 부록 B 356번, 보안 확인 전, #958).
         agencyId = self.agencyId;
       } else if (body.agencyId === undefined) {
         // 관리자는 소속 기관이 필수입니다(계약은 사회복지사를 위해 선택 항목으로 둠, 부록 B 352번).
@@ -337,7 +346,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
 
     /**
      * `PATCH /recipients/{recipientId}` (관리자, 배정된 사회복지사) — 보낸 필드만 고칩니다.
-     * 사회복지사는 배정된 대상자만 고치고(403 `RECIPIENT_NOT_ASSIGNED`), 관리자 전용 필드를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 사회복지사는 배정된 대상자만 고치고(403 `RECIPIENT_NOT_ASSIGNED`), 관리자 전용 필드나 `INACTIVE`가 아닌 `status`를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 운영 종료의 진행 중 사건 검사는 관리자와 같습니다(#958).
      * 사회복지사의 응답은 `RecipientDetail`입니다(부록 B 352번).
      * `ACTIVE`로 바꾸려면 조건이 모두 맞아야 하고(409 `RECIPIENT_ACTIVATION_NOT_READY`), `INACTIVE`로 바꾸려면 진행 중인 사건이 없어야 합니다
      * (409 `RECIPIENT_HAS_ACTIVE_INCIDENT`, 응답에 켜져 있는 감지 폰 수). 행을 잠그고 한 트랜잭션에서 검사합니다.
@@ -347,7 +357,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       const bySocialWorker = actor.role === "SOCIAL_WORKER";
       if (bySocialWorker) {
         await assertRecipientAccess(db, actor, recipientId);
-        if (ADMIN_ONLY_UPDATE_FIELDS.some((field) => body[field] !== undefined)) {
+        // 상태는 운영 종료(`INACTIVE`)로만 바꿉니다. `ACTIVE`면 아무것도 바꾸지 않고 403입니다(F-RCP-02 6번). `PREPARING`은 계약 `RecipientStatusChange`가 먼저 400으로 거릅니다.
+        if (ADMIN_ONLY_UPDATE_FIELDS.some((field) => body[field] !== undefined) || (body.status !== undefined && body.status !== "INACTIVE")) {
           throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         }
       } else if (actor.role !== "ADMIN") {

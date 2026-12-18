@@ -6,17 +6,18 @@ import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import { createGuardiansService, type GuardiansDeps } from "./guardians.service.js";
 
-// 보호자 초대 코드와 연결 API (명세 06장 2-2, 이슈 #119). 모두 관리자 전용입니다.
+// 보호자 초대 코드와 연결 API (명세 06장 2-2, 이슈 #119). 관리자와 그 대상자에게 배정된 사회복지사가 씁니다(#958, 보안 확인 전).
+// 배정 확인은 서비스가 합니다(배정되지 않은 사회복지사는 403 `RECIPIENT_NOT_ASSIGNED`).
 // 보호자 가입은 `POST /users`(`users/signup.routes.ts`)입니다. 로그인한 보호자의 추가 연결 `POST /guardians`(`GD-040`, `P1`)는 아직 없습니다.
 
 export type GuardianRoutesDeps = GuardiansDeps & { jwtSecret: string };
 
-const ADMIN_ONLY = ["ADMIN"] as const;
+const GUARDIAN_MANAGERS = ["ADMIN", "SOCIAL_WORKER"] as const;
 const recipientParams = z.object({ recipientId: Uuid });
 
 export function guardianRoutes(deps: GuardianRoutesDeps) {
   const service = createGuardiansService(deps);
-  const onRequest = createAccessGuard(deps)({ roles: ADMIN_ONLY });
+  const onRequest = createAccessGuard(deps)({ roles: GUARDIAN_MANAGERS });
 
   return async function register(instance: FastifyInstance): Promise<void> {
     const app = instance.withTypeProvider<ZodTypeProvider>();
@@ -26,7 +27,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
       {
         schema: {
           tags: ["guardians"],
-          summary: "보호자 초대 코드 발급(관리자). 1회용, auth.guardian_invite_ttl_hour 뒤 만료. 코드 원문은 이 응답에만 있음",
+          summary: "보호자 초대 코드 발급(관리자, 배정된 사회복지사). 1회용, auth.guardian_invite_ttl_hour 뒤 만료. 코드 원문은 이 응답에만 있음",
           params: recipientParams,
         },
         onRequest,
@@ -44,7 +45,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
       {
         schema: {
           tags: ["guardians"],
-          summary: "보호자 초대 코드 목록(커서, 관리자). 대기·사용됨·취소됨·만료. 코드 원문은 없음",
+          summary: "보호자 초대 코드 목록(커서, 관리자, 배정된 사회복지사). 대기·사용됨·취소됨·만료. 코드 원문은 없음",
           params: recipientParams,
           querystring: CursorQuery,
         },
@@ -61,7 +62,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
       {
         schema: {
           tags: ["guardians"],
-          summary: "보호자 초대 코드 취소(관리자). 이미 쓴 코드는 409 REGISTRATION_CODE_USED, 이미 취소한 코드는 204",
+          summary: "보호자 초대 코드 취소(관리자, 배정된 사회복지사). 이미 쓴 코드는 409 REGISTRATION_CODE_USED, 이미 취소한 코드는 204",
           params: z.object({ inviteId: Uuid }),
         },
         onRequest,
@@ -77,7 +78,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
       {
         schema: {
           tags: ["guardians"],
-          summary: "연결 중인 보호자 목록(커서, 관리자). 전화번호는 없음",
+          summary: "연결 중인 보호자 목록(커서, 관리자, 배정된 사회복지사). 전화번호는 없음",
           params: recipientParams,
           querystring: CursorQuery,
         },
@@ -94,7 +95,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
       {
         schema: {
           tags: ["guardians"],
-          summary: "보호자 연결 해제(관리자). 감사 로그 GUARDIAN_UNLINKED. 이미 끊은 연결은 204",
+          summary: "보호자 연결 해제(관리자, 배정된 사회복지사). 감사 로그 GUARDIAN_UNLINKED. 이미 끊은 연결은 204",
           params: z.object({ guardianId: Uuid }),
         },
         onRequest,

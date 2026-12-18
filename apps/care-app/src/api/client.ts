@@ -131,6 +131,8 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
 
   async function envelope<T>(method: string, path: string, options: RequestOptions): Promise<Page<T>> {
     const res = await authorized(method, path, options);
+    // 본문이 없는 성공(204, 예: 보호자 연결 끊기·초대 코드 취소)은 `data: null`입니다.
+    if (res.status === 204) return { data: null as T, meta: {} };
     try {
       const body = (await res.json()) as { data: T; meta?: Page<T>["meta"] };
       return { data: body.data, meta: body.meta ?? {} };

@@ -47,6 +47,11 @@ describe("createHttp", () => {
     await expect(http.request("GET", "/x")).rejects.toMatchObject({ code: "INTERNAL_ERROR", status: 502 });
   });
 
+  it("본문이 없는 성공(204)은 null을 돌려준다 (이슈 958, 보호자 연결 끊기·초대 코드 취소)", async () => {
+    const http = createHttp(config((async () => new Response(null, { status: 204 })) as typeof fetch), session());
+    expect(await http.request("DELETE", "/guardians/x")).toBeNull();
+  });
+
   it("서버에 닿지 못하면 NetworkError", async () => {
     const http = createHttp(
       config((async () => {

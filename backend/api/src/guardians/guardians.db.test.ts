@@ -17,7 +17,7 @@ import { assertRecipientAccess, canAccessRecipient } from "../auth/assignment.js
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const config = loadConfig();
 const SECRET = randomBytes(24).toString("hex");
-const { agencies, auditLogs, guardianInvites, guardians, recipients, users } = schema;
+const { agencies, auditLogs, guardianInvites, guardians, recipientAssignments, recipients, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 
@@ -246,10 +246,12 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       expect((await call("POST", `/recipients/${randomUUID()}/guardian-invites`)).statusCode).toBe(404);
     });
 
-    it("관리자가 아니면 모두 403, 로그인하지 않으면 401", async () => {
+    it("배정되지 않은 사회복지사는 403 RECIPIENT_NOT_ASSIGNED, 생활지원사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 로그인하지 않으면 401 (#958)", async () => {
       const recipientId = await makeRecipient();
       const { invite, guardianId, token } = await linkGuardian(recipientId);
-      const worker = await makeUser("SOCIAL_WORKER");
+      const socialWorker = await makeUser("SOCIAL_WORKER");
+      const careWorker = await makeUser("CARE_WORKER");
+      await db.insert(recipientAssignments).values({ recipientId, userId: careWorker.id, alertPriority: null });
       const calls = [
         ["POST", `/recipients/${recipientId}/guardian-invites`],
         ["GET", `/recipients/${recipientId}/guardian-invites`],
@@ -258,12 +260,62 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
         ["DELETE", `/guardians/${guardianId}`],
       ] as const;
       for (const [method, path] of calls) {
-        for (const t of [tokenOf(worker.id, "SOCIAL_WORKER"), token]) {
+        const unassigned = await call(method, path, tokenOf(socialWorker.id, "SOCIAL_WORKER"));
+        expect([unassigned.statusCode, unassigned.json().error.code], `${method} ${path}`).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+        for (const t of [tokenOf(careWorker.id, "CARE_WORKER"), token]) {
           const res = await call(method, path, t);
           expect(res.statusCode, `${method} ${path}`).toBe(403);
           expect(res.json().error.code).toBe("AUTH_ROLE_FORBIDDEN");
         }
         expect((await call(method, path, null)).statusCode, `${method} ${path}`).toBe(401);
+      }
+      // 아무것도 바뀌지 않았다
+      const [inviteRow] = await db.select().from(guardianInvites).where(eq(guardianInvites.id, invite.inviteId));
+      expect(inviteRow!.cancelledAt).toBeNull();
+      const [guardianRow] = await db.select().from(guardians).where(eq(guardians.id, guardianId));
+      expect(guardianRow!.unlinkedAt).toBeNull();
+      // 사회복지사에게는 없는 초대·연결도 배정 안 됨과 같게 답한다
+      for (const path of [`/guardian-invites/${randomUUID()}`, `/guardians/${randomUUID()}`]) {
+        const res = await call("DELETE", path, tokenOf(socialWorker.id, "SOCIAL_WORKER"));
+        expect([res.statusCode, res.json().error.code], path).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      }
+    });
+
+    it("배정된 사회복지사는 다섯 경로를 모두 쓰고, 해제 감사 로그에 역할이 남는다. 다른 대상자의 초대·연결은 403 (F-RCP-04, #958)", async () => {
+      const recipientId = await makeRecipient();
+      const other = await makeRecipient();
+      const worker = await makeUser("SOCIAL_WORKER");
+      await db.insert(recipientAssignments).values({ recipientId, userId: worker.id, alertPriority: null });
+      const swToken = tokenOf(worker.id, "SOCIAL_WORKER");
+
+      const issued = await call("POST", `/recipients/${recipientId}/guardian-invites`, swToken);
+      expect(issued.statusCode).toBe(201);
+      const invite = GuardianInviteCreateResponse.parse(issued.json().data);
+      const invites = await call("GET", `/recipients/${recipientId}/guardian-invites`, swToken);
+      expect(invites.statusCode).toBe(200);
+      expect((invites.json().data as { id: string }[]).map((item) => item.id)).toEqual([invite.inviteId]);
+      expect((await call("DELETE", `/guardian-invites/${invite.inviteId}`, swToken)).statusCode).toBe(204);
+
+      const linked = await linkGuardian(recipientId);
+      const list = await call("GET", `/recipients/${recipientId}/guardians`, swToken);
+      expect(list.statusCode).toBe(200);
+      expect((list.json().data as { id: string }[]).map((g) => g.id)).toEqual([linked.guardianId]);
+      expect((await call("DELETE", `/guardians/${linked.guardianId}`, swToken)).statusCode).toBe(204);
+      const [unlinked] = await auditOf(recipientId, "GUARDIAN_UNLINKED");
+      expect(unlinked).toMatchObject({ actorType: "USER", actorId: worker.id, detail: { guardianId: linked.guardianId, actorRole: "SOCIAL_WORKER" } });
+
+      // 배정되지 않은 다른 대상자
+      const otherInvite = await issue(other);
+      const otherGuardian = await linkGuardian(other);
+      for (const [method, path] of [
+        ["POST", `/recipients/${other}/guardian-invites`],
+        ["GET", `/recipients/${other}/guardian-invites`],
+        ["DELETE", `/guardian-invites/${otherInvite.inviteId}`],
+        ["GET", `/recipients/${other}/guardians`],
+        ["DELETE", `/guardians/${otherGuardian.guardianId}`],
+      ] as const) {
+        const res = await call(method, path, swToken);
+        expect([res.statusCode, res.json().error.code], `${method} ${path}`).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
       }
     });
   });
