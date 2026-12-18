@@ -67,6 +67,7 @@ export {
   reportPdfKey,
   type ReportDeliverDeps,
   type ReportMail,
+  type ReportMailQuota,
   type ReportMailSender,
   type ReportPdfRenderer,
   type ReportPdfStorage,

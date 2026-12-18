@@ -114,6 +114,7 @@ if (plan.report !== "off") {
     mailer: createReportMailSender(process.env, logger),
     pdf: createPdfRenderer(process.env),
     maxAttempts: config.alert.send_retry_count,
+    mailQuota: { dailyLimit: config.report.mail_daily_limit, incidentReserve: config.report.mail_incident_reserve },
     sendOpsAlert: (reportOpsAlert = createOpsAlerter({
       transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: reportAlertPolicy }),
       dedupe: createPgDedupe(queue.pool),
