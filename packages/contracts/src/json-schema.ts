@@ -150,6 +150,7 @@ import {
 } from "./users/index.js";
 import { AuditLogListItem, AuditLogListQuery, SensitiveViewRequest } from "./audit-logs/index.js";
 import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
+import { StatisticsQuery, StatisticsResponse } from "./statistics/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
 
 /** 파일 이름(확장자 없음) → 스키마. */
@@ -315,6 +316,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "llm-model-update-request": LlmModelUpdateRequest,
   "fall-sensitivity-response": FallSensitivityResponse,
   "fall-sensitivity-update-request": FallSensitivityUpdateRequest,
+  "statistics-query": StatisticsQuery,
+  "statistics-response": StatisticsResponse,
   enums: z.object(Object.fromEntries(Object.entries(ENUMS).map(([name, schema]) => [name, schema]))),
 };
 
