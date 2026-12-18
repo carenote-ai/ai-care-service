@@ -42,8 +42,7 @@
         "SESSION_EXPIRING",
         "ASSIGNMENT_CHANGED",
         "VISIT_LOG_CHANGED",
-        "HELP_REQUEST_LIMITED",
-        "RECIPIENT_ACTIVATED"
+        "HELP_REQUEST_LIMITED"
       ]
     },
     "channel": {

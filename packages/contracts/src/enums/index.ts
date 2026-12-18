@@ -147,8 +147,6 @@ export const NotificationType = z.enum([
   "VISIT_LOG_CHANGED",
   // 도움 요청 1시간 상한을 넘었을 때 1차 담당자에게 가는 일반 알림(F-DET-05, 보안 SR-35, #170). 명세 표에 없던 값이라 `[제안]`입니다.
   "HELP_REQUEST_LIMITED",
-  // 대상자가 조건을 모두 채워 자동으로 운영 중이 됐을 때 1·2차 담당자에게 가는 일반 알림(F-RCP-02 7번, 부록 B 356번). `[제안]`입니다.
-  "RECIPIENT_ACTIVATED",
 ]);
 export type NotificationType = z.infer<typeof NotificationType>;
 
