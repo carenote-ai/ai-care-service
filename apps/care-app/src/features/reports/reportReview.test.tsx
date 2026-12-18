@@ -37,6 +37,47 @@ describe("SW-030 종합 상태 활동 칸", () => {
   });
 });
 
+describe("SW-030 활동 요약 카드(이슈 389)", () => {
+  async function openWithPosture(postureMinutes: DailyReportContent["activity"]["postureMinutes"]) {
+    const harness = createHarness();
+    renderApp("/", harness);
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await waitFor(() => expect(screen.queryByLabelText("로그인 ID")).toBeNull());
+    const original = harness.services.api.getReport.bind(harness.services.api);
+    vi.spyOn(harness.services.api, "getReport").mockImplementation(async (id: string) => {
+      const detail = await original(id);
+      const content = detail.content as DailyReportContent | null;
+      if (content === null) return detail;
+      return { ...detail, content: { ...content, activity: { ...content.activity, postureMinutes } } };
+    });
+    await act(() => router.navigate!("/sw/reports/60000000-0000-4000-8000-000000000001"));
+    const heading = await screen.findByRole("heading", { name: "활동 요약" });
+    return heading.closest("section, div")!.parentElement!;
+  }
+
+  it("postureMinutes가 null이면 네 칸 대신 '기록 없음' 한 줄이 보인다", async () => {
+    const card = await openWithPosture(null);
+    expect(card.textContent).toContain("기록 없음");
+    expect(card.textContent).not.toContain("0분");
+    expect(within(card).queryByText("서 있음")).toBeNull();
+  });
+
+  it("묶음이 있고 0분인 날은 '0분'이 네 칸에 보인다", async () => {
+    const card = await openWithPosture({ standing: 0, sitting: 0, lying: 0, absent: 0 });
+    expect(within(card).getByText("서 있음")).toBeTruthy();
+    expect(card.textContent).not.toContain("기록 없음");
+    expect(card.textContent?.match(/0분/g)).toHaveLength(4);
+  });
+
+  it("옛 숫자 본문(0이 아닌 분)도 그대로 그려진다", async () => {
+    const card = await openWithPosture({ standing: 192, sitting: 450, lying: 708, absent: 90 });
+    expect(card.textContent).toContain("192분");
+    expect(card.textContent).toContain("90분");
+  });
+});
+
 const INCIDENT_REPORT_ID = "60000000-0000-4000-8000-000000000005";
 const withIncident = (reportId: string | null): DailyReportContent["incidents"][number] => ({
   incidentId: "80000000-0000-4000-8000-000000000999",
