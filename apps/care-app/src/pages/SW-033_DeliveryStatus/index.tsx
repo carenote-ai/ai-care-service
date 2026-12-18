@@ -18,6 +18,7 @@ const FAILURE_LABEL: Record<ReportDeliveryFailureReason, string> = {
   PDF_FAILED: "PDF를 만들지 못했습니다",
   ATTACHMENT_TOO_LARGE: "첨부 파일이 너무 큽니다",
   MAIL_SEND_FAILED: "메일을 보내지 못했습니다",
+  MAIL_QUOTA_EXCEEDED: "오늘 메일 발송 한도를 넘어 다음 날 다시 보냅니다",
   PUSH_REQUEST_FAILED: "앱 알림을 보내지 못했습니다",
 };
 

@@ -63,6 +63,7 @@
                   "PDF_FAILED",
                   "ATTACHMENT_TOO_LARGE",
                   "MAIL_SEND_FAILED",
+                  "MAIL_QUOTA_EXCEEDED",
                   "PUSH_REQUEST_FAILED"
                 ]
               },

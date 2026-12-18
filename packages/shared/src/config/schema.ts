@@ -209,6 +209,9 @@ const commonShape = {
     llm_timeout_sec: posInt,
     generate_retry_count: posInt,
     resend_max_count: posInt,
+    /** 보고서 메일 하루(KST) 상한과 그중 사건 보고서 몫 (T-41, #901). 몫은 상한보다 작아야 합니다. */
+    mail_daily_limit: posInt,
+    mail_incident_reserve: z.number().int().nonnegative(),
   }),
   /** 안부확인 소급 입력 기간(F-VLOG-02 `[제안]`, 01장 5, #398). 날 수이고 오늘부터 이만큼 전까지 입력할 수 있습니다. */
   visit_log: z.strictObject({ backdate_days: posInt }),
@@ -352,6 +355,13 @@ export const configSchema = z
         code: "custom",
         path: ["retention", "clip_max_after_close_day"],
         message: "retention.clip_after_report_day보다 짧을 수 없습니다",
+      });
+    }
+    if (cfg.report.mail_incident_reserve >= cfg.report.mail_daily_limit) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["report", "mail_incident_reserve"],
+        message: "report.mail_daily_limit보다 작아야 합니다",
       });
     }
     if (cfg.outbox.publish_timeout_sec >= cfg.outbox.republish_after_sec) {
