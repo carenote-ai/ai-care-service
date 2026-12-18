@@ -394,6 +394,17 @@ export const DeviceConfigResponse = z.looseObject({
 export type DeviceConfigResponse = z.infer<typeof DeviceConfigResponse>;
 
 /**
+ * 감지 앱의 LiveKit 송출 지시 (명세 03 F-LIVE-03 1번, 06장 5 `STREAM_START`, 이슈 #185). WebSocket `STREAM_START`의 내용과 같습니다.
+ * `token`은 그 방에 송출만 되는 토큰입니다(시청·데이터 송신 불가). 로그에 남기지 않습니다.
+ */
+export const DeviceStreamInstruction = z.looseObject({
+  roomName: z.string().min(1),
+  url: z.string().min(1),
+  token: z.string().min(1),
+});
+export type DeviceStreamInstruction = z.infer<typeof DeviceStreamInstruction>;
+
+/**
  * `GET /devices/{deviceId}/state`의 `data` (명세 06장 2-3, 03 F-DET-07 4번). `meta.serverTime`이 함께 옵니다.
  * 사건 모드를 유지할지는 서버가 `INCIDENT_MODE_STOP`을 보낼 때와 같은 판정 함수의 답입니다.
  * 감지 앱(#122)은 `incidentMode`가 거짓이면 좌표 전송을 멈추고, 참이면 `incidentId`로 사건 모드를 시작합니다.
@@ -407,6 +418,11 @@ export const DeviceStateResponse = z.looseObject({
   recoveryPending: z.boolean(),
   /** 진행 중인 재확인 요청 번호. 없으면 null. 기기가 좌표와 자세 요약에 실어 보냅니다 (G-74) */
   recheckRequestId: Uuid.nullable(),
+  /**
+   * 송출 지시(06장 2-3 "송출 지시", 06장 5). 영상 열람에 동의한 대상자의 진행 중인 사건에서 열람 시간이 남아 있으면 싣고, 아니면 null입니다.
+   * WebSocket이 끊겨 `STREAM_START`를 받지 못한 감지 앱이 FCM "지시 확인" 신호 뒤 이 값으로 송출을 시작합니다. 칸 이름은 `[제안]`입니다(#185).
+   */
+  stream: DeviceStreamInstruction.nullable(),
 });
 export type DeviceStateResponse = z.infer<typeof DeviceStateResponse>;
 

@@ -1051,7 +1051,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       const incidentId = await startIncident(w);
       const res = await getState(serverB(), w.living, w.living.token, "?posture=LYING&seq=3");
       expect(res.statusCode).toBe(200);
-      expect(res.json().data).toEqual({ incidentMode: true, incidentId, recoveryPending: false, recheckRequestId: null });
+      expect(res.json().data).toEqual({ incidentMode: true, incidentId, recoveryPending: false, recheckRequestId: null, stream: null });
       expect(Date.parse(res.json().meta.serverTime)).not.toBeNaN();
       expect(res.json().meta.traceId).toBe(res.headers["x-trace-id"]);
 
@@ -1065,7 +1065,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       const incidentId = await startIncident(w);
       await db.update(incidents).set({ status: "RECOVERY_PENDING" }).where(eq(incidents.id, incidentId));
       let data = (await getState(serverA(), w.bedroom, w.bedroom.token)).json().data;
-      expect(data).toEqual({ incidentMode: false, incidentId: null, recoveryPending: true, recheckRequestId: null });
+      expect(data).toEqual({ incidentMode: false, incidentId: null, recoveryPending: true, recheckRequestId: null, stream: null });
       await db.update(incidents).set({ status: "ESCALATED_119" }).where(eq(incidents.id, incidentId));
       data = (await getState(serverA(), w.bedroom, w.bedroom.token)).json().data;
       expect(data).toMatchObject({ incidentMode: false, recoveryPending: false });
@@ -1091,6 +1091,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
         incidentId: null,
         recoveryPending: false,
         recheckRequestId: null,
+        stream: null,
       });
     });
 
@@ -1110,7 +1111,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
         const { w, incidentId, requestId } = await summarySetup();
         const res = await getState(serverA(), w.bedroom, w.bedroom.token, q({ posture: "LYING", recheckRequestId: requestId, seq: 1 }));
         expect(res.statusCode).toBe(200);
-        expect(res.json().data).toEqual({ incidentMode: true, incidentId, recoveryPending: false, recheckRequestId: requestId });
+        expect(res.json().data).toEqual({ incidentMode: true, incidentId, recoveryPending: false, recheckRequestId: requestId, stream: null });
         expect(await readPostureSummaries(redis, incidentId)).toEqual([expect.objectContaining({ deviceId: w.bedroom.id, requestId, posture: "LYING" })]);
         // 좌표가 한 번도 없었으므로 실시간 경로가 끊긴 것으로 보고 사건에 남긴다.
         const row = await incidentOf(incidentId);
