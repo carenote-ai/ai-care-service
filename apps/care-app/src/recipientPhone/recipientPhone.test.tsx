@@ -141,7 +141,7 @@ describe("RC-001·RC-010 화면", () => {
     mount(sessionOf(server, memoryStore()), "/recipient/register", scannerOf(qrOf("good-code")));
     expect(screen.getByRole("heading", { name: "관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "QR 찍기" }));
-    expect(await screen.findByText("이 폰이 등록되었습니다.")).toBeTruthy();
+    expect(await screen.findByText("도움이 필요하면 버튼을 3초 동안 누르세요")).toBeTruthy();
     expect(screen.queryByText(/비밀번호/)).toBeNull();
   });
 
@@ -150,7 +150,7 @@ describe("RC-001·RC-010 화면", () => {
     const store = memoryStore();
     await sessionOf(server, store).register(qrOf("good-code"));
     mount(sessionOf(server, store), "/");
-    expect(await screen.findByText("이 폰이 등록되었습니다.")).toBeTruthy();
+    expect(await screen.findByText("도움이 필요하면 버튼을 3초 동안 누르세요")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /로그인/ })).toBeNull();
   });
 

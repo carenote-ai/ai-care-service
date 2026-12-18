@@ -34,7 +34,9 @@ export type NotificationTap =
       bundle?: true;
     }
   | { notificationId: string; type: "DOCUMENT_EXTRACTED"; visitLogId: string | null }
-  | { notificationId: string; type: "VISIT_FLAG"; visitLogId: string };
+  | { notificationId: string; type: "VISIT_FLAG"; visitLogId: string }
+  /** 감지 폰이 30분 넘게 끊겼다는 알림(`DEVICE_OFFLINE`, 사건 없음). 대상자 폰의 `RC-010`이 "카메라가 꺼졌습니다" 안내를 보입니다(#171). */
+  | { notificationId: string; type: "DEVICE_OFFLINE" };
 
 export const noPush: PushSource = { subscribe: () => () => {} };
 
