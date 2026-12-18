@@ -121,7 +121,7 @@ describe.skipIf(!TEST_DB_URL)("카메라별 가동률과 감지 가능 시간 (#
 
   it("하루가 모두 서버가 꺼져 있던 시간이면 비율이 없다(null)", async () => {
     const id = await camera("서재");
-    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(0), to: at(TOTAL) }] });
+    const stats = await computeDeviceDayStats(env.db, { deviceId: id, dayStart: DAY_START, excludedRanges: [{ from: at(-1, 30), to: at(TOTAL, 30) }] });
     expect(stats.uptimeRatio).toBeNull();
     expect(stats.detectableRatio).toBeNull();
   });
