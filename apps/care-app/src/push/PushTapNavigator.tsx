@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ROUTES } from "../routes.js";
+import { homeFor } from "../session/destination.js";
 import { useServices, useSession } from "../session/SessionProvider.js";
-import type { NotificationTap } from "./types.js";
+import { OPEN_EMERGENCY_WINDOW, type NotificationTap } from "./types.js";
 
 /**
  * 시스템 알림을 눌러 앱에 들어오면 그 알림의 화면으로 보냅니다(이슈 #125 할 일 3번, 화면은 없음). 문서 추출 알림은 `CW-031`·`CW-030`(#157), 규칙 알림(`VISIT_FLAG`)은 `ST-050`입니다(#187).
@@ -30,6 +31,13 @@ export function PushTapNavigator() {
       // `ST-050`이 확인 전 PDF 기록을 `CW-031`로 넘깁니다. 추출에 실패했으면 `CW-030`입니다.
       // 규칙 알림(`VISIT_FLAG`, #187)은 늘 `visitLogId`가 있어 그 기록의 `ST-050`입니다.
       navigate(tap.visitLogId ? ROUTES.visitLog(tap.visitLogId) : ROUTES.pdfUpload);
+      return;
+    }
+    // 묶음 알림("긴급 사건 n건", #181)은 한 사건의 화면이 아니라 긴급 창(`ST-010`)을 엽니다. 역할 홈으로 가서 창을 열게 하고(`EmergencyProvider`),
+    // 열람(`READ`)은 창의 카드를 눌러 사건별 알림 ID로 보고합니다. 역할을 아직 모르면(서버에 닿지 못함) 마지막 사건 화면으로 갑니다.
+    const home = latest.current.role ? homeFor(latest.current.role) : null;
+    if (tap.bundle && home) {
+      navigate(home, { state: { [OPEN_EMERGENCY_WINDOW]: true } });
       return;
     }
     const path = latest.current.role === "GUARDIAN" ? ROUTES.guardianIncident(tap.incidentId) : ROUTES.incident(tap.incidentId);

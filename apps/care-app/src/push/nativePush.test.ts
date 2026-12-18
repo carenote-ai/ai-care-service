@@ -135,6 +135,22 @@ describe("createNativePushSource.onNotificationTap (문서 추출 알림, 이슈
   });
 });
 
+describe("묶음 알림 누름 (이슈 181)", () => {
+  it("플러그인 누름의 bundle 표시를 넘기고, 없으면 싣지 않는다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, incidentId: INCIDENT, type: "INCIDENT_STEP", bundle: "true" } } });
+    expect(taps).toEqual([{ notificationId: NOTIF, incidentId: INCIDENT, notificationType: "INCIDENT_STEP", bundle: true }]);
+  });
+
+  it("내장 화면 주소의 tapBundle=1도 읽는다", () => {
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapBundle=1`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT, bundle: true });
+    expect(readLaunchTap(`?tapNotificationId=${NOTIF}&tapIncidentId=${INCIDENT}&tapBundle=0`)).toEqual({ notificationId: NOTIF, incidentId: INCIDENT });
+  });
+});
+
 describe("readLaunchTap (내장 화면을 켤 때 주소 쿼리의 알림 누름)", () => {
   const recipientId = "33333333-3333-4333-8333-333333333333";
 

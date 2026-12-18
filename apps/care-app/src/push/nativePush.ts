@@ -33,18 +33,24 @@ function readTap(data: unknown): NotificationTap | null {
   if (!incidentId.success) return null;
   // 형식이 맞지 않는 대상자 번호는 버리고 사건 화면으로는 보냅니다.
   const recipientId = Uuid.safeParse((value as { recipientId?: unknown }).recipientId);
-  return incidentTap(notificationId.data, incidentId.data, recipientId.success ? recipientId.data : null, value?.type);
+  return incidentTap(notificationId.data, incidentId.data, recipientId.success ? recipientId.data : null, value?.type, isBundle((value as { bundle?: unknown }).bundle));
 }
 
 /** 사건 알림 누름 값. 대상자 번호와 알림 종류는 형식이 맞을 때만 싣습니다(알림 종류가 틀려도 사건 화면으로는 보냅니다). */
-function incidentTap(notificationId: string, incidentId: string, recipientId: string | null, type: unknown): NotificationTap {
+function incidentTap(notificationId: string, incidentId: string, recipientId: string | null, type: unknown, bundle = false): NotificationTap {
   const notificationType = NotificationType.safeParse(type);
   return {
     notificationId,
     incidentId,
     ...(recipientId ? { recipientId } : {}),
     ...(notificationType.success ? { notificationType: notificationType.data } : {}),
+    ...(bundle ? { bundle: true as const } : {}),
   };
+}
+
+/** 묶음 알림 표시(#181). 네이티브가 문자열 "true"로 싣습니다. */
+function isBundle(value: unknown): boolean {
+  return value === true || value === "true";
 }
 
 /** 비동기로 등록되는 듣기를, 등록이 끝나기 전에 풀어도 새지 않게 감쌉니다. */
@@ -75,7 +81,7 @@ export function readLaunchTap(search: string): NotificationTap | null {
   const incidentId = Uuid.safeParse(params.get("tapIncidentId"));
   if (!notificationId.success || !incidentId.success) return null;
   const recipientId = Uuid.safeParse(params.get("tapRecipientId"));
-  return incidentTap(notificationId.data, incidentId.data, recipientId.success ? recipientId.data : null, params.get("tapType"));
+  return incidentTap(notificationId.data, incidentId.data, recipientId.success ? recipientId.data : null, params.get("tapType"), params.get("tapBundle") === "1");
 }
 
 export function createNativePushSource(loadPlugin: () => Promise<NativePushEvents>, initialTap: NotificationTap | null = null): PushSource {

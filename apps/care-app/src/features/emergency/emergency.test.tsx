@@ -882,3 +882,20 @@ describe("자기 알림 기준이 긴급을 놓치지 않는다 (이슈 405 보�
     expect(harness.feedback.alerts).toBe(1);
   });
 });
+
+describe("묶음 알림을 눌러 들어오면 긴급 창이 열린다 (이슈 181)", () => {
+  it("'나중에'로 닫아 둔 창이 열림 표시가 실린 이동으로 다시 열리고, 사건별 카드와 확인하기가 그대로 있다", async () => {
+    const { server } = await openAs("TEST-S01");
+    act(() => {
+      server.incidents.create({ type: "FALL", dueInSec: 50, recipientName: "하나○" });
+      server.incidents.create({ type: "HELP_REQUEST", dueInSec: 40, recipientName: "둘○" });
+    });
+    await findReadyWindow();
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "긴급 알림" })).getByRole("button", { name: "나중에" }));
+    await waitFor(() => expect(windowEl()).toBeNull());
+    act(() => router.navigate!("/cw", { state: { openEmergencyWindow: true } }));
+    await findReadyWindow();
+    expect(cards()).toHaveLength(2);
+    expect(within(screen.getByRole("alertdialog", { name: "긴급 알림" })).getAllByRole("button", { name: "확인하기" })).toHaveLength(2);
+  });
+});
