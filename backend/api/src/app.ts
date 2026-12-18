@@ -19,6 +19,7 @@ import { recipientRoutes, type RecipientRoutesDeps } from "./recipients/recipien
 import { guardianRoutes, type GuardianRoutesDeps } from "./guardians/guardians.routes.js";
 import { userRoutes } from "./users/users.routes.js";
 import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
+import { trustPrivateProxies } from "./trust-proxy.js";
 import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
 import { adminOverviewRoutes, type AdminOverviewRoutesDeps } from "./admin-overview/overview.routes.js";
@@ -39,6 +40,11 @@ import { chatRoutes, type ChatRoutesDeps } from "./chat/chat.routes.js";
 
 export interface BuildAppOptions {
   logger: Logger;
+  /**
+   * API 앞 프록시 단계 수(config `http.trust_proxy_hops`, #641). `X-Forwarded-For`를 오른쪽에서 이만큼, 사설망 주소일 때만 믿고 그 앞 값을 `request.ip`로 씁니다(`trust-proxy.ts`).
+   * 없으면 헤더를 믿지 않고 바로 앞 연결의 주소를 씁니다(프록시 없이 도는 시험).
+   */
+  trustProxyHops?: number;
   /** DB에 닿는지 확인하는 함수. 닿지 않으면 던집니다. */
   checkDatabase: () => Promise<void>;
   /** 감지 이벤트 경로(#100)의 의존성. 없으면 그 경로를 등록하지 않습니다(DB 없이 도는 시험). */
@@ -108,7 +114,7 @@ export const DOCS_PATH = "/api/docs";
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const { logger, checkDatabase, deviceEvents, realtime } = options;
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, trustProxy: options.trustProxyHops ? trustPrivateProxies(options.trustProxyHops) : false });
 
   registerCommon(app, { logger });
 

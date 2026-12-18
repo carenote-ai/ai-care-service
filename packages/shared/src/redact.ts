@@ -1,4 +1,5 @@
-// 로그에 남기면 안 되는 값을 키 이름으로 가립니다. (공통 규약 10장, 명세 부록 B 235번 — 보안 파트 검토 전)
+// 로그에 남기면 안 되는 값을 키 이름으로 가립니다. (공통 규약 10장, 명세 부록 B 235번)
+// 메모·자유 입력값은 가리는 키를 늘리지 않고 로그에 싣지 않는 것이 원칙입니다(보안 파트 답 #308 B 235, 이슈 #641).
 export const REDACTED = "[REDACTED]";
 
 /** 키가 이 낱말이거나 이 낱말로 끝나면 값을 가립니다. (`accessToken`, `fcmToken`, `guardianPhone` 등) */
@@ -14,6 +15,10 @@ export const SENSITIVE_KEY_WORDS = [
   "authorization",
   "cookie",
   "prompt",
+  // 생년월일·이메일(보안 파트 답 #308 B 235, 이슈 #641). `birthDate`·`reportEmail`·`adminEmail`처럼 끝나는 키도 잡힙니다.
+  "birthdate",
+  "birth_date",
+  "email",
 ] as const;
 
 export function isSensitiveKey(key: string): boolean {
