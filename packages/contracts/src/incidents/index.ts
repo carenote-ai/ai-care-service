@@ -132,6 +132,8 @@ export const IncidentListItem = z.looseObject({
   outcome: IncidentOutcome.nullable(),
   /** 119(모의) 접수 기록의 사유와 접수 여부. 접수 기록이 없으면 `null`. 사건이 끝난 뒤에도 그대로 줍니다(자동 119 뒤 현장 대응한 사건의 119 표시). */
   emergencyCall: z.looseObject({ trigger: EmergencyCallTrigger, isAccepted: z.boolean() }).nullable(),
+  /** 종료 수단. 끝나지 않았으면 `null`. 사건 상세 `close.closeMethod`와 같은 값입니다. `NEW_INCIDENT`이면 목록(`ST-030`)이 상태 칸에 "새 사건으로 이어짐"을 보입니다(#401, 부록 B 357번 `[제안]`). */
+  closeMethod: CloseMethod.nullable(),
   myPermissions: IncidentListPermissions,
   /** 관리자 모의 낙상(F-ADM-05)의 각본과 누른 관리자. 관리자에게 주는 목록에만 키가 있고(모의 사건이 아니면 `null`), 담당자·보호자 응답에는 키가 없습니다(06장 3-11). */
   mockFall: IncidentMockFall.nullable().optional(),

@@ -410,6 +410,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
           action: latest ? { actionType: latest.actionType, actedAt: latest.actedAt.toISOString() } : null,
           outcome: row.outcome,
           emergencyCall: callOf(callById.get(row.id)),
+          closeMethod: null, // 서버 PR(#401 3번)이 `incidents.close_method`를 읽어 채웁니다. 이 PR은 계약만 바꿉니다.
           myPermissions: { view: access.view, contactViewUntil: iso(access.contactViewUntil) },
         });
       }
