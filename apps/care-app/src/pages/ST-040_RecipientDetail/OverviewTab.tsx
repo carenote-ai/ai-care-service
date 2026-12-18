@@ -1,5 +1,6 @@
 import type { DeviceListItem, RecipientStaffDetail } from "@ai-care/contracts";
 import { Card, InfoRows, ListState, formatKstDateTime } from "@ai-care/ui";
+import { ActivationChecklist } from "./ActivationChecklist.js";
 import { useRecipientActivity, useRecipientDevices } from "../../features/recipient/queries.js";
 import { LOCATION_LABEL, assigneeRole, durationText, postureItems } from "../../features/recipient/view.js";
 
@@ -19,6 +20,7 @@ export function OverviewTab({ recipient }: { recipient: RecipientStaffDetail }) 
   const room = [...(activity.data?.cameras ?? [])].sort((a, b) => b.activeMinutes - a.activeMinutes)[0];
   return (
     <>
+      {recipient.status === "PREPARING" ? <ActivationChecklist recipient={recipient} /> : null}
       {offline.length > 0 ? (
         <Card>
           {offline.map((d) => (

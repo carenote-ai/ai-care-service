@@ -5,6 +5,7 @@ import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
 import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
 import { HomeIncidentCards } from "../../features/home/HomeIncidentCards.js";
+import { PreparingRecipients } from "../../features/home/PreparingRecipients.js";
 import { useHomeSummary, useRecipientDashboard } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
 
@@ -80,6 +81,8 @@ export function CareWorkerHome() {
           </ul>
         )}
       </Card>
+
+      <PreparingRecipients />
 
       <div className="grid grid-cols-2 gap-3">
         <Button block onClick={() => navigate(ROUTES.newVisitLog)}>

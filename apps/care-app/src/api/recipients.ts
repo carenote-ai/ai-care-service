@@ -29,6 +29,17 @@ export async function listDashboardRecipients(http: Http): Promise<DashboardItem
 }
 
 /**
+ * 담당하는 준비 중(`PREPARING`) 대상자와 못 채운 조건(`activationMissing`). 생활지원사 홈 "운영 준비 중" 구역이 씁니다(명세 6장 8-4, 부록 B 356번).
+ * 서버가 `activationMissing`을 싣지 않은 항목은 못 채운 조건을 알 수 없으므로 화면이 오류 상태를 보이게 던집니다.
+ */
+export async function listPreparingRecipients(http: Http): Promise<DashboardItem[]> {
+  const data = await http.request<unknown>("GET", "/recipients?view=dashboard&status=PREPARING");
+  const parsed = DashboardItem.array().safeParse(data);
+  if (!parsed.success || parsed.data.some((item) => item.activationMissing === undefined)) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
  * 보호자에게 연결된 어르신 목록(보호자 홈 `GD-010`, 보호자 범위 `GET /recipients`).
  * 허용 목록 형식(`GuardianRecipientListItem`)이 아닌 응답은 오류 상태로 던져, 점수·주소 같은 값이 화면 근처에 오지 않게 합니다.
  */

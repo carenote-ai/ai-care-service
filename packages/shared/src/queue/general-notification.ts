@@ -27,6 +27,8 @@ export const GENERAL_NOTIFICATIONS = {
   // 도움 요청이 1시간 상한을 넘어 새 사건을 만들지 않았을 때 1차 담당자에게(F-DET-05, 보안 SR-35). 문구는 #170의 [제안]입니다.
   HELP_REQUEST_LIMITED: { reference: ["recipient"], title: "도움 요청이 너무 많이 들어왔습니다", body: "새 사건을 만들지 않았습니다. 대상자 상태를 확인해 주세요." },
   ASSIGNMENT_CHANGED: { reference: ["recipient"], title: "담당 대상자가 바뀌었습니다", body: "대상자 목록에서 확인해 주세요." },
+  // 조건이 맞아 서버가 자동으로 운영 중으로 바꿨을 때 1·2차 담당자에게(F-RCP-02 7번, 부록 B 356번 `[제안]`, #956). 문구는 #956의 [제안]입니다.
+  RECIPIENT_ACTIVATED: { reference: ["recipient"], title: "대상자 운영이 시작되었습니다", body: "대상자 화면에서 상태를 확인해 주세요." },
   ACCOUNT_APPROVED: { reference: [], title: "가입이 승인되었습니다", body: "로그인해서 서비스를 쓸 수 있습니다." },
   SESSION_EXPIRING: { reference: [], title: "로그인이 곧 만료됩니다", body: "계속 쓰려면 다시 로그인해 주세요." },
 } as const satisfies Partial<

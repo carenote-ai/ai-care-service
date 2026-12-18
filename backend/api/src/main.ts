@@ -334,7 +334,9 @@ const app = await buildApp({
       }
     : undefined,
   // 푸시 토큰 등록(#97). 로그인 확인에 서명 키가 필요합니다.
-  pushTokens: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  pushTokens: env.AUTH_JWT_SECRET
+    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, activation: { outbox: queue.outbox, offlineThresholdSec: config.device.offline_threshold_sec } }
+    : undefined,
   documents:
     env.AUTH_JWT_SECRET && documentStorage
       ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }
