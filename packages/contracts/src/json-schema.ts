@@ -76,6 +76,8 @@ import {
   NotificationEventRequest,
   NotificationEventResponse,
   NotificationContentResponse,
+  NotificationInboxItem,
+  NotificationInboxQuery,
 } from "./notifications/index.js";
 import { OfflineViewLogRequest, OfflineViewLogResponse } from "./offline-view-logs/index.js";
 import { PushTokenRegisterRequest, PushTokenRegisterResponse, PushTokenUpdateRequest, PushTokenUpdateResponse } from "./push-tokens/index.js";
@@ -265,6 +267,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "emergency-call-detail": EmergencyCallDetail,
   "failed-notification-list-query": FailedNotificationListQuery,
   "failed-notification-list-item": FailedNotificationListItem,
+  "notification-inbox-query": NotificationInboxQuery,
+  "notification-inbox-item": NotificationInboxItem,
   "push-token-register-request": PushTokenRegisterRequest,
   "push-token-register-response": PushTokenRegisterResponse,
   "push-token-update-request": PushTokenUpdateRequest,
