@@ -1112,6 +1112,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (auth instanceof Response) return auth;
     const viewer = auth.account.me;
     if (recipientId === MOCK_PREPARING_RECIPIENT_ID) return ok(mockPreparingAssignments());
+    const managed = viewer.role === "SOCIAL_WORKER" ? managedRecipients.assignmentsOf(recipientId) : null;
+    if (managed) return ok(managed);
     const incident = [...incidentMap.values()].find((i) => i.recipientId === recipientId);
     if (!incident || !incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
     return ok([{ userId: viewer.id, name: viewer.name, role: viewer.role, alertPriority: incident.canAct ? 1 : null, isAlertReachable: true }]);
@@ -1124,6 +1126,12 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const { role } = auth.account.me;
     if (role !== "CARE_WORKER" && role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
     if (recipientId === MOCK_PREPARING_RECIPIENT_ID && sub === undefined) return ok(mockPreparingDetail());
+    // 사회복지사가 이 mock에서 등록한 대상자(`SW-051` → `SW-052` → `ST-040`, #957)
+    const managed = role === "SOCIAL_WORKER" ? managedRecipients.staffDetail(recipientId) : null;
+    if (managed) {
+      if (sub === undefined) return ok(managed);
+      if (sub === "/devices") return ok([]);
+    }
     const item = mockDashboard(now()).find((r) => r.id === recipientId);
     if (!item) return fail("RECIPIENT_NOT_ASSIGNED");
     if (sub === "/devices") return ok(mockRecipientDevices(recipientId));
@@ -1138,6 +1146,15 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (auth instanceof Response) return auth;
     if (auth.account.me.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
     return req.method === "PATCH" ? managedRecipients.update(req, recipientId) : managedRecipients.editView(recipientId);
+  }
+
+  /** 배정 후보 조회와 배정 저장(`SW-052`, #957). 관리자 웹은 이 mock을 쓰지 않아 사회복지사만 엽니다. */
+  function managedAssignment(req: Request, recipientId: string, kind: "staff" | "save"): Response | Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const { me } = auth.account;
+    if (me.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    return kind === "staff" ? managedRecipients.assignableStaff(recipientId, me) : managedRecipients.replaceAssignments(req, recipientId, me);
   }
 
   /** `ST-040` "기기 추가": 생활지원사만. 코드는 늘 대기 상태입니다. */
@@ -1531,7 +1548,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     "POST /recipients": (req) => {
       const auth = authenticate(req);
       if (auth instanceof Response) return auth;
-      return auth.account.me.role === "SOCIAL_WORKER" ? managedRecipients.create(req) : fail("AUTH_ROLE_FORBIDDEN");
+      return auth.account.me.role === "SOCIAL_WORKER" ? managedRecipients.create(req, auth.account.me) : fail("AUTH_ROLE_FORBIDDEN");
     },
     "GET /recipients": (req, url) => {
       const auth = authenticate(req);
@@ -1666,6 +1683,9 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "GET" && codePath) return registrationCode(req, null, decodeURIComponent(codePath[1]!));
     const assignmentPath = /^\/recipients\/([^/]+)\/assignments$/.exec(path);
     if (req.method === "GET" && assignmentPath) return recipientAssignments(req, decodeURIComponent(assignmentPath[1]!));
+    if (req.method === "PUT" && assignmentPath) return managedAssignment(req, decodeURIComponent(assignmentPath[1]!), "save");
+    const staffPath = /^\/recipients\/([^/]+)\/assignable-staff$/.exec(path);
+    if (req.method === "GET" && staffPath) return managedAssignment(req, decodeURIComponent(staffPath[1]!), "staff");
     const content = /^\/notifications\/([^/]+)$/.exec(path);
     if (req.method === "GET" && content) return notificationContent(req, decodeURIComponent(content[1]!));
     const event = /^\/notifications\/([^/]+)\/events$/.exec(path);

@@ -6,14 +6,15 @@ import { CARE_GROUP, RECIPIENT_STATUS } from "../../features/recipientManage/lab
 import { useManagedRecipients } from "../../features/recipientManage/queries.js";
 import { ROUTES } from "../../routes.js";
 
-/** 등록·수정 뒤 목록으로 돌아올 때 `SW-051`이 실어 보내는 안내 */
+/** 수정 뒤 목록으로 돌아올 때 `SW-051`이 실어 보내는 안내. 등록 뒤에는 `SW-052`로 갑니다(#957). */
 export interface RecipientListLocationState {
-  saved?: "created" | "updated";
+  saved?: "updated";
 }
 
 /**
  * SW-050 대상자 목록(명세 05장 SW-050, 02 F-RCP-02 6번, 이슈 #485). 배정된 대상자를 운영 상태와 상관없이 모두 보여 줍니다.
  * 위쪽 "대상자 등록"과 줄을 누르면 `SW-051`입니다. 메뉴에는 두지 않고 `SW-010`의 "대상자 관리"에서 들어옵니다.
+ * 준비 중인 줄에는 "남은 조건 n개"를 붙입니다. 값은 기본 목록의 `activationMissing`입니다(부록 B 356번 `[제안]`, #957).
  * 목록 응답에는 상세 주소·전화번호가 없습니다.
  */
 export function RecipientList() {
@@ -25,11 +26,6 @@ export function RecipientList() {
 
   return (
     <AppShell title="대상자 관리" onBack={toHome}>
-      {saved === "created" ? (
-        <Alert tone="success" title="등록했습니다">
-          운영을 시작하려면 관리자에게 담당자 배정과 기기 등록을 요청하세요.
-        </Alert>
-      ) : null}
       {saved === "updated" ? <Alert tone="success">저장했습니다.</Alert> : null}
       <div className="flex justify-end">
         <Button size="medium" onClick={() => navigate(ROUTES.newManagedRecipient)}>
@@ -67,6 +63,9 @@ export function RecipientList() {
                   <span className="flex flex-wrap items-center gap-2">
                     <Badge tone={RECIPIENT_STATUS[item.status].tone}>{RECIPIENT_STATUS[item.status].label}</Badge>
                     <Badge tone="gray">{CARE_GROUP[item.careGroup]}</Badge>
+                    {item.status === "PREPARING" && item.activationMissing && item.activationMissing.length > 0 ? (
+                      <Badge tone="warning">{`남은 조건 ${item.activationMissing.length}개`}</Badge>
+                    ) : null}
                   </span>
                   <span className="text-meta text-fg-subtle">
                     {item.recipientCode} · {item.addressRegion}

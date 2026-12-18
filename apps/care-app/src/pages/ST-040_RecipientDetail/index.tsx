@@ -73,7 +73,7 @@ export function RecipientDetail() {
           current={tab}
           onSelect={(key) => setParams({ tab: key }, { replace: true })}
           items={[
-            { key: "overview", label: "개요", content: <OverviewTab recipient={detail.data} /> },
+            { key: "overview", label: "개요", content: <OverviewTab recipient={detail.data} canAssign={me?.role === "SOCIAL_WORKER"} /> },
             { key: "activity", label: "활동", content: <ActivityTab recipientId={recipientId} /> },
             { key: "visit-logs", label: "안부확인", content: <VisitLogTab recipientId={recipientId} canEnter={me?.role === "CARE_WORKER"} /> },
             { key: "incidents", label: "사건", content: <IncidentTab recipientId={recipientId} /> },
