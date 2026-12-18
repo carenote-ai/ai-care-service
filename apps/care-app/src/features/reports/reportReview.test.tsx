@@ -38,7 +38,7 @@ describe("SW-030 종합 상태 활동 칸", () => {
 });
 
 describe("SW-030 활동 요약 카드(이슈 389)", () => {
-  async function openWithPosture(postureMinutes: DailyReportContent["activity"]["postureMinutes"]) {
+  async function openWithPosture(postureMinutes: DailyReportContent["activity"]["postureMinutes"], baseline: DailyReportContent["activity"]["baseline"] = null) {
     const harness = createHarness();
     renderApp("/", harness);
     fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
@@ -50,7 +50,7 @@ describe("SW-030 활동 요약 카드(이슈 389)", () => {
       const detail = await original(id);
       const content = detail.content as DailyReportContent | null;
       if (content === null) return detail;
-      return { ...detail, content: { ...content, activity: { ...content.activity, postureMinutes } } };
+      return { ...detail, content: { ...content, activity: { ...content.activity, postureMinutes, baseline } } };
     });
     await act(() => router.navigate!("/sw/reports/60000000-0000-4000-8000-000000000001"));
     const heading = await screen.findByRole("heading", { name: "활동 요약" });
@@ -69,6 +69,23 @@ describe("SW-030 활동 요약 카드(이슈 389)", () => {
     expect(within(card).getByText("서 있음")).toBeTruthy();
     expect(card.textContent).not.toContain("기록 없음");
     expect(card.textContent?.match(/0분/g)).toHaveLength(4);
+  });
+
+  it("평소 대비가 있으면 칸마다 평균과 누움 배수가 보인다(이슈 189)", async () => {
+    const card = await openWithPosture(
+      { standing: 100, sitting: 200, lying: 300, absent: 40 },
+      { days: 7, postureMinutesAvg: { standing: 110, sitting: 210, lying: 120, absent: 50.5 }, lyingRatio: 2.5 },
+    );
+    expect(card.textContent).toContain("300분 (평소 120분)");
+    expect(card.textContent).toContain("40분 (평소 50.5분)");
+    expect(card.textContent).toContain("최근 7일 평균과 비교했습니다. 누워 있던 시간은 평균의 2.5배입니다.");
+    expect(card.textContent).not.toContain("비교 자료 부족");
+  });
+
+  it("평소 대비가 없으면(자료가 7일보다 적음) '비교 자료 부족'이 보인다(이슈 189)", async () => {
+    const card = await openWithPosture({ standing: 1, sitting: 2, lying: 3, absent: 4 }, null);
+    expect(card.textContent).toContain("평소 대비: 비교 자료 부족");
+    expect(card.textContent).not.toContain("(평소");
   });
 
   it("옛 숫자 본문(0이 아닌 분)도 그대로 그려진다", async () => {

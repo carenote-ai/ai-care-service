@@ -92,14 +92,27 @@ export function DailyBody({ content, date }: { content: DailyReportContent; date
         {p === null ? (
           <p className="text-fg-subtle">기록 없음</p>
         ) : (
-          <InfoRows
-            rows={[
-              { label: "서 있음", value: `${p.standing}분` },
-              { label: "앉아 있음", value: `${p.sitting}분` },
-              { label: "누워 있음", value: `${p.lying}분` },
-              { label: "자리 비움", value: `${p.absent}분` },
-            ]}
-          />
+          <>
+            <InfoRows
+              rows={(
+                [
+                  ["서 있음", "standing"],
+                  ["앉아 있음", "sitting"],
+                  ["누워 있음", "lying"],
+                  ["자리 비움", "absent"],
+                ] as const
+              ).map(([label, key]) => ({
+                label,
+                value: activity.baseline ? `${p[key]}분 (평소 ${activity.baseline.postureMinutesAvg[key]}분)` : `${p[key]}분`,
+              }))}
+            />
+            {/* 평소 대비(F-RPT-11): 최근 n일 같은 시간대 평균. 자료가 n일보다 적으면 `baseline`이 null이라 "비교 자료 부족"입니다. */}
+            <p className="mt-2 text-fg-subtle">
+              {activity.baseline
+                ? `평소 대비: 최근 ${activity.baseline.days}일 평균과 비교했습니다. 누워 있던 시간은 평균의 ${activity.baseline.lyingRatio}배입니다.`
+                : "평소 대비: 비교 자료 부족"}
+            </p>
+          </>
         )}
       </Card>
       <Card title="안부확인 기록" titleAs="h2">

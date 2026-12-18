@@ -1,8 +1,9 @@
 import type { AnomalyCode, IncidentHandling, IncidentStatus, IncidentType } from "@ai-care/contracts";
+import type { LyingDoubled } from "./baseline.js";
 import { incidentLineText, kstIsoString } from "./incident-handling.js";
 
 // 이상 소견 판정 (명세 04 F-RPT-01 이상 소견 목록, 이슈 #116 할 일 5). 확정된 안부확인의 값과 당일 사건만 보고 판정합니다.
-// 알림 발송(#187)과는 관계없습니다. `LOW_UPTIME`은 카메라 가동률이 `report.low_uptime_pct` 미만인 카메라마다 붙입니다(#766). 기준값을 넘기지 않으면 판정하지 않습니다. `LYING_DOUBLED`는 `P1`(#189)입니다.
+// 알림 발송(#187)과는 관계없습니다. `LOW_UPTIME`은 카메라 가동률이 `report.low_uptime_pct` 미만인 카메라마다 붙입니다(#766). 기준값을 넘기지 않으면 판정하지 않습니다. `LYING_DOUBLED`는 누움 시간이 최근 평균의 기준 배수 이상일 때 하나 붙입니다(#189, `compareWithBaseline`). 이 표시로 알림을 보내지 않습니다.
 
 /** 판정에 쓰는 확정 안부확인의 값 */
 export interface AnomalyVisitLog {
@@ -77,6 +78,8 @@ export function detectAnomalies(input: {
   cameras?: readonly AnomalyCamera[];
   /** `report.low_uptime_pct`. 없으면 `LOW_UPTIME`을 판정하지 않습니다(코드에 기본값을 두지 않음). */
   lowUptimePct?: number;
+  /** 평소 대비 누움 시간이 기준 배수 이상일 때만 값이 있습니다(`compareWithBaseline`). */
+  lyingDoubled?: LyingDoubled | null;
 }): DetectedAnomaly[] {
   const found: DetectedAnomaly[] = [];
   for (const incident of input.incidents) {
@@ -95,6 +98,11 @@ export function detectAnomalies(input: {
         found.push({ code: "LOW_UPTIME", refType: null, refId: null, at: null, text: `카메라 '${camera.label}'의 가동률이 ${uptimePctText(camera.uptimeRatio)}%로 기준 ${input.lowUptimePct}% 미만입니다.` });
       }
     }
+  }
+  if (input.lyingDoubled) {
+    const { ratio, threshold, days } = input.lyingDoubled;
+    // 반올림하면 기준과 모순되는 숫자가 나올 수 있어 가동률 문장처럼 소수 둘째 자리부터 버립니다.
+    found.push({ code: "LYING_DOUBLED", refType: null, refId: null, at: null, text: `누워 있던 시간이 최근 ${days}일 평균의 ${Math.floor(ratio * 10) / 10}배로 기준 ${threshold}배 이상입니다.` });
   }
   if (input.aiFailed) {
     found.push({ code: "AI_GENERATION_FAILED", refType: null, refId: null, at: null, text: AI_FAILED_TEXT });

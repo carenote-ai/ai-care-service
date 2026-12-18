@@ -124,7 +124,7 @@ if (plan.report !== "off") {
     mailQuota: { dailyLimit: config.report.mail_daily_limit, incidentReserve: config.report.mail_incident_reserve },
     sendOpsAlert: reportOpsAlert,
   };
-  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, uptime: { lowUptimePct: config.report.low_uptime_pct, serverDownGapSec: config.report.server_down_gap_sec }, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
+  reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, uptime: { lowUptimePct: config.report.low_uptime_pct, serverDownGapSec: config.report.server_down_gap_sec }, baseline: { days: config.lying.baseline_days, ratio: config.lying.baseline_ratio }, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
   if (!reportConsumer && plan.report === "required") {
     // 정기 워커가 할 일 없이 떠 있으면 보고서가 조용히 안 만들어지므로 켜지 않습니다. 이유(버킷 없음·S3 설정 틀림)를 나눠 남깁니다. 값은 남기지 않습니다.
     const hasBucket = Boolean(process.env.S3_BUCKET?.trim());

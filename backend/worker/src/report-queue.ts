@@ -52,6 +52,8 @@ export interface ReportQueueDeps {
   generateRetryCount: number;
   /** 일일 리포트의 가동률 기준과 서버 꺼짐 판정 간격(`report.low_uptime_pct`, `report.server_down_gap_sec`, #766) */
   uptime?: { lowUptimePct: number; serverDownGapSec: number };
+  /** 일일 리포트의 평소 대비 비교 기간과 누움 배수(`lying.baseline_days`, `lying.baseline_ratio`, #189) */
+  baseline?: { days: number; ratio: number };
   /** 사건 보고서의 감지 근거에 적는 기준값 */
   fall: DetectionConfig["fall"];
   /** 일반 채널 `PUSH_SEND`(#85의 일반 알림 요청 함수가 만든 것) 발송. 긴급 큐와 같은 발송기를 씁니다(#98). */
@@ -77,7 +79,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
       sendRetryCount: deps.push.alert.send_retry_count,
     }),
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox }),
-    REPORT_GENERATE: createReportGenerateHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, uptime: deps.uptime, fall: deps.fall, logger: deps.logger }),
+    REPORT_GENERATE: createReportGenerateHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, uptime: deps.uptime, baseline: deps.baseline, fall: deps.fall, logger: deps.logger }),
     REPORT_REJECTION_ANALYZE: createReportRejectionHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
     REPORT_INDEX: createReportIndexHandler({ db: deps.runtime.db, ...deps.index, logger: deps.logger }),
     REPORT_DELIVER: createReportDeliverHandler({
