@@ -19,12 +19,15 @@ import livekit.org.webrtc.YuvHelper
  * WebRTC의 `VideoCapturer`·`CapturerObserver`(SDK 2.32.0, `livekit.org.webrtc`)를 씁니다. SDK 판을 올리면 실기기로 다시 확인합니다.
  *
  * [push]는 카메라 분석 스레드에서, 나머지는 LiveKit 스레드에서 불립니다. 프레임은 저장하지 않고 넘긴 뒤 바로 놓습니다.
+ * 사건이 끝나 트랙을 정리하는 동안 프레임을 넣지 않게, 넣기([push])와 멈춤([stopCapture]·[dispose])은 같은 잠금 안에서 돕니다.
  */
 class CameraFrameCapturer : VideoCapturer {
-    @Volatile
+    private val lock = Any()
+
+    /** [lock] 안에서만 읽고 바꿉니다. */
     private var observer: CapturerObserver? = null
 
-    @Volatile
+    /** [lock] 안에서만 읽고 바꿉니다. */
     private var isCapturing = false
 
     @Volatile
@@ -34,31 +37,37 @@ class CameraFrameCapturer : VideoCapturer {
     private var lastFrameNs = 0L
 
     override fun initialize(helper: SurfaceTextureHelper?, context: Context?, observer: CapturerObserver?) {
-        this.observer = observer
+        synchronized(lock) { this.observer = observer }
     }
 
     override fun startCapture(width: Int, height: Int, framerate: Int) {
         setFramerate(framerate)
-        isCapturing = true
-        observer?.onCapturerStarted(true)
+        synchronized(lock) {
+            isCapturing = true
+            observer?.onCapturerStarted(true)
+        }
     }
 
     override fun stopCapture() {
-        isCapturing = false
-        observer?.onCapturerStopped()
+        synchronized(lock) {
+            isCapturing = false
+            observer?.onCapturerStopped()
+        }
     }
 
     override fun changeCaptureFormat(width: Int, height: Int, framerate: Int) = setFramerate(framerate)
 
     override fun dispose() {
-        isCapturing = false
-        observer = null
+        synchronized(lock) {
+            isCapturing = false
+            observer = null
+        }
     }
 
     override fun isScreencast(): Boolean = false
 
     /** CameraX 분석 프레임(RGBA_8888) 하나를 I420으로 바꿔 넘깁니다. 보내는 중이 아니거나 fps를 넘으면 버립니다. */
-    fun push(image: ImageProxy) {
+    fun push(image: ImageProxy) = synchronized(lock) {
         val sink = observer ?: return
         if (!isCapturing || image.format != PixelFormat.RGBA_8888) return
         val now = System.nanoTime()

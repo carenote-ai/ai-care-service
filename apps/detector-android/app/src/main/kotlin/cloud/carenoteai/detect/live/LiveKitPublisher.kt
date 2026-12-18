@@ -13,10 +13,13 @@ import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.VideoCaptureParameter
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -80,9 +83,11 @@ class LiveKitPublisher(
         current.job.cancel()
     }
 
-    private suspend fun run(session: Session, instruction: StreamInstruction) {
+    private suspend fun run(session: Session, instruction: StreamInstruction) = coroutineScope {
         val room: Room = LiveKit.create(context.applicationContext)
         var track: LocalVideoTrack? = null
+        // 방 끊김은 지난 이벤트가 다시 오지 않으므로 연결 전에 받기 시작합니다. 내보낸 직후 방이 지워져도 놓치지 않습니다.
+        val disconnected = async(start = CoroutineStart.UNDISPATCHED) { room.events.events.first { it is RoomEvent.Disconnected } }
         try {
             room.connect(instruction.url, instruction.token, ConnectOptions(autoSubscribe = false, audio = false, video = false))
             val created = room.localParticipant.createVideoTrack(
@@ -96,10 +101,11 @@ class LiveKitPublisher(
             if (!room.localParticipant.publishVideoTrack(created)) throw IllegalStateException("영상 트랙을 내보내지 못함")
             markStreaming(session, true)
             // 방에서 나가질 때(방이 닫힘, 네트워크가 오래 끊김)까지 기다립니다. 잠깐 끊김은 SDK가 다시 잇습니다.
-            room.events.events.first { it is RoomEvent.Disconnected }
+            disconnected.await()
         } catch (e: Exception) {
             if (e !is kotlinx.coroutines.CancellationException) Log.w(TAG, "영상 송출 실패: ${e.javaClass.simpleName}")
         } finally {
+            disconnected.cancel()
             track?.stopCapture()
             track?.dispose()
             room.disconnect()

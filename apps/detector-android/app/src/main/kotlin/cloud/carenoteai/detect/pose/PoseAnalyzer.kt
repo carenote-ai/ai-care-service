@@ -75,7 +75,12 @@ class PoseAnalyzer(
             if (isCameraPaused()) {
                 return
             }
-            onCameraFrame(it)
+            try {
+                onCameraFrame(it)
+            } catch (e: Exception) {
+                // 영상 쪽 오류가 자세 분석을 끊지 않게 합니다(자세 분석이 먼저, 03 F-DET-07·F-LIVE-04).
+                Log.w(TAG, "영상 프레임 넘기기 실패: ${e.javaClass.simpleName}")
+            }
             val now = SystemClock.uptimeMillis()
             if (now <= lastTimestampMs || !throttle.shouldProcess(now)) {
                 return
