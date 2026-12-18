@@ -1,4 +1,4 @@
-import { FailedNotificationListQuery, HEADERS, NotificationEventRequest, Uuid, type NotificationContentResponse } from "@ai-care/contracts";
+import { FailedNotificationListQuery, HEADERS, NotificationEventRequest, NotificationInboxQuery, Uuid, type NotificationContentResponse } from "@ai-care/contracts";
 import { appErrorOf, ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createAccessGuard, requireAuthUser, type AccessGuardDeps } from "../auth/access.js";
 import { createEmergencyBandService, type EmergencyBandDeps } from "./emergency-band.service.js";
 import { listFailedNotifications } from "./failed-notifications.service.js";
+import { listInbox } from "./inbox.service.js";
 import { getNotificationContent } from "./notifications.service.js";
 import { createNotificationEventsService, type EventCaller, type NotificationEventsDeps } from "./notification-events.service.js";
 
@@ -14,8 +15,8 @@ import { createNotificationEventsService, type EventCaller, type NotificationEve
 // 로그인 토큰이 있는데 틀리면 `ackToken`으로 넘어가지 않고 그대로 거절합니다.
 // `GET /incidents/{incidentId}/emergency-band`는 요청 헤더 `X-Ack-Token`으로만 인증합니다(주소·쿼리의 토큰은 읽지 않음, G-56).
 // `GET /notifications/{notificationId}`는 받은 알림의 문구와 대상입니다(#102).
-// `GET /notifications?status=FAILED`는 관리자의 발송 실패 이력입니다(F-ADM-02, `AD-062`, 이슈 #137). `status`가 없는 호출(내 알림함, F-NTF-04)은 #180이 이 경로에 엽니다.
-//   그때까지 관리자가 아닌 역할은 403 `AUTH_ROLE_FORBIDDEN`입니다.
+// `GET /notifications?status=FAILED`는 관리자의 발송 실패 이력입니다(F-ADM-02, `AD-062`, 이슈 #137). `status`가 없는 호출은 내 알림함입니다(F-NTF-04, `CM-050`, 이슈 #180).
+//   `status=FAILED`는 관리자만, 알림함은 생활지원사·사회복지사·보호자만 부릅니다. 맞지 않는 역할은 403 `AUTH_ROLE_FORBIDDEN`입니다.
 
 export type NotificationRoutesDeps = NotificationEventsDeps & AccessGuardDeps & Pick<EmergencyBandDeps, "db">;
 
@@ -40,14 +41,21 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
       {
         schema: {
           tags: ["notifications"],
-          summary: "발송 실패 이력(커서, 최신순). 관리자만, status=FAILED. 사건·단계·수신자(이름·역할)·실패 사유·재시도 횟수·DLQ 처리 결과. 알림 문구 없음",
-          querystring: FailedNotificationListQuery,
+          summary:
+            "status=FAILED: 관리자의 발송 실패 이력(커서, 최신순, 알림 문구 없음). status 없음: 내 알림함(커서, 최신순, 긴급·일반 channel 거르기). 본인에게 보낸 알림만, 접근이 끊긴 대상자의 알림은 뺌",
+          querystring: z.union([FailedNotificationListQuery, NotificationInboxQuery.extend({ status: z.never().optional() })]),
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        preHandler: guard({ roles: [...REPORTERS, "ADMIN"] }),
       },
       async (request) => {
-        const { items, nextCursor } = await listFailedNotifications(deps.db, requireAuthUser(request), request.query);
-        return okList(request.traceId, items, nextCursor);
+        const user = requireAuthUser(request);
+        const query = request.query;
+        if (query.status === "FAILED") {
+          const failed = await listFailedNotifications(deps.db, user, query);
+          return okList(request.traceId, failed.items, failed.nextCursor);
+        }
+        const inbox = await listInbox(deps.db, { userId: user.userId, role: user.role }, query);
+        return okList(request.traceId, inbox.items, inbox.nextCursor);
       },
     );
 
