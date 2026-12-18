@@ -28,6 +28,27 @@ describe("SkeletonPlayer", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
   });
 
+  it("넘어진 때 앞 5초 + 뒤 5초 클립은 넘어진 때 뒤 5초까지 재생한 뒤에 처음으로 돌아간다", () => {
+    // 감지 앱이 재서 보낸 fps(14.7)를 서버가 반올림해 15로 저장하므로 프레임 간격과 fps가 조금 어긋난 경우입니다.
+    const times = Array.from({ length: 148 }, (_, i) => Math.round((i * 1000) / 14.7));
+    const long: SkeletonPlayerClip = { id: "a", label: "거실", fps: 15, frames: times.map((t) => ({ t, lm })) };
+    render(<SkeletonPlayer label="낙상 전후 10초" clips={[long]} />);
+    const seen = new Set<number>();
+    let loopedAt: number | null = null;
+    let last = -1;
+    for (let elapsed = 0; elapsed < 12_000 && loopedAt === null; elapsed += 1000 / 15) {
+      const t = Number(shownAt());
+      if (t < last) loopedAt = last;
+      seen.add(t);
+      last = t;
+      pass(1000 / 15);
+    }
+    expect(loopedAt).toBe(times.at(-1));
+    expect(times.at(-1)).toBeGreaterThan(9_900);
+    // 넘어진 때(5초) 뒤 프레임이 모두 한 번씩 보인다
+    expect(times.filter((t) => t > 5_000).every((t) => seen.has(t))).toBe(true);
+  });
+
   it("일시정지하면 멈추고, 다시 보기는 처음부터 재생한다", () => {
     render(<SkeletonPlayer label="낙상 직전 10초" clips={[clip("a", "거실")]} />);
     pass(100);
