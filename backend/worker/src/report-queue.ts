@@ -30,6 +30,7 @@ import {
   runDailyReportJob,
   runReportDeliveryJob,
   type ReportIndexDeps,
+  type ReportMailQuota,
   type ReportMailSender,
   type ReportPdfRenderer,
 } from "@ai-care/shared/reports";
@@ -44,7 +45,7 @@ export interface ReportQueueDeps {
   runtime: Pick<OutboxRuntime, "db" | "sqs" | "outbox">;
   storage: DocumentStorage;
   /** 보고서 전달(#143). `mailer`가 `null`이면 메일 설정이 없는 것으로 보고 기관 전달을 실패로 남깁니다. */
-  delivery: { mailer: ReportMailSender | null; pdf: ReportPdfRenderer; maxAttempts: number; sendOpsAlert: SendOpsAlert };
+  delivery: { mailer: ReportMailSender | null; pdf: ReportPdfRenderer; maxAttempts: number; mailQuota: ReportMailQuota; sendOpsAlert: SendOpsAlert };
   /** `null`이면 LLM이 꺼진 것으로 보고 문서 추출은 `FAILED`와 원문 텍스트로 끝납니다. */
   llm: LlmClient | null;
   /** `report.generate_retry_count` */

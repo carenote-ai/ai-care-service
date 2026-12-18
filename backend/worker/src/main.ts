@@ -121,6 +121,7 @@ if (plan.report !== "off") {
     mailer: createReportMailSender(process.env, logger),
     pdf: createPdfRenderer(process.env),
     maxAttempts: config.alert.send_retry_count,
+    mailQuota: { dailyLimit: config.report.mail_daily_limit, incidentReserve: config.report.mail_incident_reserve },
     sendOpsAlert: reportOpsAlert,
   };
   reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, uptime: { lowUptimePct: config.report.low_uptime_pct, serverDownGapSec: config.report.server_down_gap_sec }, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });

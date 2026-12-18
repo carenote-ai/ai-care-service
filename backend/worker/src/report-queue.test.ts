@@ -19,7 +19,7 @@ import { createLlmForWorker, createReportHandlers, startReportConsumer, startRep
 const logger = createLogger({ service: "test", write: () => undefined });
 const config = loadConfig();
 const runtime = { db: {} as OutboxRuntime["db"], sqs: {} as OutboxRuntime["sqs"], outbox: {} as OutboxRuntime["outbox"] };
-const delivery = { mailer: null, pdf: { render: async () => new Uint8Array() }, maxAttempts: config.alert.send_retry_count, sendOpsAlert: async () => ({ status: "DUPLICATE" as const }) };
+const delivery = { mailer: null, pdf: { render: async () => new Uint8Array() }, maxAttempts: config.alert.send_retry_count, mailQuota: { dailyLimit: config.report.mail_daily_limit, incidentReserve: config.report.mail_incident_reserve }, sendOpsAlert: async () => ({ status: "DUPLICATE" as const }) };
 const push = { dispatcher: { dispatch: async () => ({ ok: true as const, acceptedAt: new Date() }) }, alert: config.alert };
 const deps = { runtime, push, storage: createMemoryDocumentStorage(), llm: null, generateRetryCount: config.report.generate_retry_count, fall: config.fall, delivery, index: { embedder: null, pseudonymKey: null, chunk: config.chat }, logger };
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
