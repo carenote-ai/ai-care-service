@@ -262,6 +262,10 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const bad = await req("POST", "/recipients", adminToken, createBody({ agencyId: randomUUID() }));
       expect(bad.status).toBe(400);
       expect(bad.body.error?.details.fields).toEqual([{ field: "agencyId", reason: "not_found" }]);
+      // 관리자는 소속 기관이 필수입니다(#485에서 계약은 선택 항목으로 바뀜).
+      const missing = await req("POST", "/recipients", adminToken, createBody({ agencyId: undefined }));
+      expect(missing.status).toBe(400);
+      expect(missing.body.error?.details.fields).toEqual([{ field: "agencyId", reason: "required" }]);
       const worker = await makeUser("CARE_WORKER");
       const forbidden = await req("POST", "/recipients", tokenOf(worker.id, "CARE_WORKER"), createBody());
       expect(forbidden.status).toBe(403);
@@ -905,6 +909,10 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const social = await makeUser("SOCIAL_WORKER");
       // 다른 기관 ID를 보내도 본인 기관에 만듭니다.
       const res = await req("POST", "/recipients", tokenOf(social.id, "SOCIAL_WORKER"), createBody({ agencyId: otherAgencyId, livingNotes: "가상 생활환경" }));
+      // 기관 ID를 보내지 않아도 됩니다(care-app은 보내지 않음).
+      const withoutAgency = await req("POST", "/recipients", tokenOf(social.id, "SOCIAL_WORKER"), createBody({ agencyId: undefined }));
+      expect(withoutAgency.status, withoutAgency.raw).toBe(201);
+      expect(withoutAgency.body.data.agencyId).toBe(agencyId);
       expect(res.status, res.raw).toBe(201);
       expect(res.body.data).toMatchObject({ status: "PREPARING", agencyId, name: "가상대상자", phone: PHONE_PLAIN });
       expectNoSensitive(res);

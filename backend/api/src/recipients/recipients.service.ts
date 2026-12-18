@@ -255,15 +255,20 @@ export function createRecipientsService(deps: RecipientsDeps) {
      */
     async create(actor: RecipientActor, body: RecipientCreateRequest, traceId: string): Promise<RecipientAdminDetail | RecipientDetail> {
       const bySocialWorker = actor.role === "SOCIAL_WORKER";
-      let agencyId = body.agencyId;
+      let agencyId: string;
       if (bySocialWorker) {
         const [self] = await repo.findUsersByIds(db, [actor.userId]);
         if (!self || self.deletedAt !== null || self.status !== "ACTIVE" || self.agencyId === null) {
           throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         }
         agencyId = self.agencyId;
+      } else if (body.agencyId === undefined) {
+        // 관리자는 소속 기관이 필수입니다(계약은 사회복지사를 위해 선택 항목으로 둠, 부록 B 352번).
+        throw validationFailed([{ field: "agencyId", reason: "required" }]);
       } else if (!(await repo.agencyExists(db, body.agencyId))) {
         throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
+      } else {
+        agencyId = body.agencyId;
       }
       const encrypted = {
         addressDetailEnc: await cipher.encrypt("address", body.addressDetail),
