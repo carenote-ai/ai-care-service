@@ -13,13 +13,14 @@ import { createDeviceEventService, type DeviceEventsDeps } from "../devices/devi
 import { createDeviceTokenVerifier } from "../devices/device-token.js";
 import { currentFallConfigResolver } from "../devices/fall-verification.js";
 import { SEED_IDS, SEED_LOCAL_DEMO } from "./ids.js";
+import { activityBaselineDates } from "./local-activity-baseline.js";
 
 // 이슈 #469: 로컬 시드(`pnpm db:seed`의 진입점)를 실제 PostgreSQL에서 돌려 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다.
 
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const API_DIR = fileURLToPath(new URL("../..", import.meta.url));
 const config = loadConfig();
-const { devices, guardians, recipientAssignments, recipients } = schema;
+const { activityBatches, devices, guardians, recipientAssignments, recipients } = schema;
 
 describe.skipIf(!TEST_DB_URL)("로컬 시연용 가상 대상자 (#469)", () => {
   let dbName: string;
@@ -85,6 +86,28 @@ describe.skipIf(!TEST_DB_URL)("로컬 시연용 가상 대상자 (#469)", () => 
     expect(await rowCounts()).toEqual([6, 12, 8]);
     seed();
     expect(await rowCounts()).toEqual([6, 12, 8]);
+  });
+
+  it("평소 대비 확인용 활동 요약(#189): 어제까지 8일 × 10시간 묶음이 가상대상자01 안방 카메라에 있고, 다시 실행해도 늘지 않으며, 어제 누움만 평소의 2.5배다", async () => {
+    const lyingByDate = async () => {
+      const rows = await db.select().from(activityBatches).where(inArray(activityBatches.recipientId, [SEED_IDS.recipient]));
+      const byDate = new Map<string, number>();
+      for (const row of rows) {
+        expect(row.deviceId).toBe(SEED_IDS.devices.bedroom);
+        const date = new Date(row.hourStart.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+        const lyingSec = (row.buckets as Array<{ lyingSec: number }>).reduce((sum, bucket) => sum + bucket.lyingSec, 0);
+        byDate.set(date, (byDate.get(date) ?? 0) + lyingSec / 60);
+      }
+      return { count: rows.length, byDate };
+    };
+    const first = await lyingByDate();
+    expect(first.count).toBe(80);
+    seed();
+    const again = await lyingByDate();
+    expect(again.count).toBe(80);
+    const dates = activityBaselineDates(new Date());
+    expect([...again.byDate.keys()].sort()).toEqual(dates);
+    expect(dates.map((date) => again.byDate.get(date))).toEqual([100, 100, 100, 100, 100, 100, 100, 250]);
   });
 
   it("새 대상자마다 1차 TEST-S01·2차 TEST-W01 배정이 있고, 보호자 연결이 없고 보호자 알림이 꺼져 있다", async () => {

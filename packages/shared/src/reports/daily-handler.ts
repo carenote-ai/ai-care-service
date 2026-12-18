@@ -8,6 +8,7 @@ import { loadRelatedNames } from "../documents/related-names.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import { requestGeneralNotification } from "../queue/general-notification.js";
 import { createOutboxContext, type DbExecutor, type OutboxDatabase } from "../queue/outbox.js";
+import type { BaselineConfig } from "./baseline.js";
 import type { DailyActivityBatch, DailyIncident, DailyVisitLog } from "./daily-content.js";
 import { generateDailyReport, type GeneratedDailyReport, type GenerateDailyReportDeps } from "./generate-daily.js";
 import { decideIncidentHandling } from "./incident-handling.js";
@@ -31,6 +32,8 @@ export interface DailyReportDeps extends GenerateDailyReportDeps {
   db: OutboxDatabase;
   /** 가동률 기준과 서버 꺼짐 판정 간격(`report.low_uptime_pct`, `report.server_down_gap_sec`, #766). 없으면 `LOW_UPTIME`을 판정하지 않고 꺼진 시간도 빼지 않습니다. */
   uptime?: { lowUptimePct: number; serverDownGapSec: number };
+  /** 평소 대비 비교 기간과 누움 배수(`lying.baseline_days`, `lying.baseline_ratio`, #189). 없으면 평소 대비를 만들지 않습니다. */
+  baseline?: BaselineConfig;
 }
 
 export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<DailyReportOutcome, void> {
@@ -111,6 +114,22 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
         ),
       )
       .orderBy(asc(activityBatches.hourStart), asc(activityBatches.deviceId));
+    // 평소 대비(#189): 그날 전날부터 `lying.baseline_days`일의 묶음. 첫날 0시를 넘는 전날 23시대 묶음도 읽습니다. 그날 자료가 없으면 비교하지 않아 읽지 않습니다.
+    const pastBatchRows: DailyActivityBatch[] =
+      deps.baseline && batchRows.length > 0
+        ? await db
+            .select({ deviceId: activityBatches.deviceId, cameraLabel: devices.label, hourStart: activityBatches.hourStart, buckets: activityBatches.buckets })
+            .from(activityBatches)
+            .innerJoin(devices, eq(devices.id, activityBatches.deviceId))
+            .where(
+              and(
+                eq(activityBatches.recipientId, recipientId),
+                gt(activityBatches.hourStart, new Date(dayStart.getTime() - deps.baseline.days * DAY_MS - HOUR_MS)),
+                lt(activityBatches.hourStart, dayStart),
+              ),
+            )
+            .orderBy(asc(activityBatches.hourStart), asc(activityBatches.deviceId))
+        : [];
     // 반려 뒤 다시 만드는 판(2 이상)은 행이 이미 `GENERATING`이라, 자료가 없어도 만들어야 멈춘 채 남지 않습니다.
     if (revision === 1 && logRows.length === 0 && incidentRows.length === 0 && batchRows.length === 0) {
       logger.info("안부확인·사건·활동 요약이 없는 날이라 보고서를 만들지 않음", { traceId: message.traceId, date });
@@ -180,6 +199,8 @@ export function createDailyReportHandler(deps: DailyReportDeps): MessageHandler<
         includeDeviceIds: [...new Set(batchRows.map((row) => row.deviceId))],
       }),
       lowUptimePct: deps.uptime?.lowUptimePct,
+      baselineConfig: deps.baseline,
+      pastActivityBatches: pastBatchRows,
     };
     // 이름은 가명으로(대상자·쓴 생활지원사·배정 담당자·보호자), 메모 속 전화번호·주소 등은 자리표로 바꿔 보냅니다.
     const names = await loadRelatedNames(db, recipientId);
