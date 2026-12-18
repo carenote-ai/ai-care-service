@@ -68,6 +68,8 @@ import {
   IncidentListItem,
   IncidentListQuery,
   IncidentOutcomeRequest,
+  TimelineNoteCreateRequest,
+  TimelineNoteCreateResponse,
 } from "./incidents/index.js";
 import {
   EmergencyBandResponse,
@@ -97,7 +99,9 @@ import {
   ReportResendResponse,
   ReportRejectionRequest,
   ReportRejectionResponse,
+  ReportRegenerationRequest,
   ReportRegenerationResponse,
+  IncidentReportSupplement,
   ReportRevisionsResponse,
 } from "./reports/index.js";
 import { AgencyCreateRequest, AgencyListItem, AgencyOption, AgencyUpdateRequest } from "./agencies/index.js";
@@ -255,6 +259,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "dispatch-check-request": DispatchCheckRequest,
   "dispatch-check-response": DispatchCheckResponse,
   "incident-outcome-request": IncidentOutcomeRequest,
+  "timeline-note-create-request": TimelineNoteCreateRequest,
+  "timeline-note-create-response": TimelineNoteCreateResponse,
   "notification-event-request": NotificationEventRequest,
   "notification-event-response": NotificationEventResponse,
   "notification-content-response": NotificationContentResponse,
@@ -284,7 +290,9 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "report-resend-response": ReportResendResponse,
   "report-rejection-request": ReportRejectionRequest,
   "report-rejection-response": ReportRejectionResponse,
+  "report-regeneration-request": ReportRegenerationRequest,
   "report-regeneration-response": ReportRegenerationResponse,
+  "incident-report-supplement": IncidentReportSupplement,
   "admin-report-detail": AdminReportDetail,
   "report-sensitive-view": ReportSensitiveView,
   "sensitive-view-request": SensitiveViewRequest,

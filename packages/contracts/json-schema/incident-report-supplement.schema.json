@@ -1,0 +1,29 @@
+{
+  "$id": "ai-care/contracts/incident-report-supplement.schema.json",
+  "title": "incident-report-supplement",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "cause": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "hospital": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "guardianContactResult": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "plan": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    }
+  },
+  "additionalProperties": false
+}
