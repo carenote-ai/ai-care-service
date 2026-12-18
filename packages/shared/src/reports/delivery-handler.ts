@@ -15,6 +15,8 @@ import { enqueueReportIndex } from "./enqueue.js";
 
 // `REPORT_DELIVER` 처리 (명세 04 F-RPT-08, 이슈 #143). 받는 사람은 DB에 등록된 보호자와 기관 주소에서만 가져오고, 메시지에는 보고서 ID만 있습니다.
 // 첫 처리 때 받는 사람마다 전달 기록(`PENDING`)을 만들어 승인 당시의 받는 사람을 고정하고, `DELIVERED`가 아닌 줄만 보냅니다.
+// 기관 주소는 승인할 때 보고서에 고정한 값(`reports.approved_agency_email`)이고, 기관 줄에 복사해 둡니다(`recipient_address`).
+// 재전송도 그 줄의 주소로 보냅니다. 승인 뒤에 기관 정보의 주소가 바뀌어도 바뀐 주소로는 가지 않습니다(F-RPT-08, #896).
 // 보호자를 먼저 보내고(P0 순서), 기관 PDF 메일을 그 뒤에 보냅니다. 메일 제목·본문에는 보고서 종류·날짜·번호만 넣습니다(부록 B 42번, 보안 확인 전).
 
 const { agencies, guardians, recipients, reportDeliveries, reports, users } = schema;
@@ -89,12 +91,14 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
   };
 
   async function createRows(report: ReportRow): Promise<void> {
+    // 주소는 지금의 기관 정보가 아니라 승인 때 고정한 값입니다. 기관 ID는 전달 기록의 대상 표시용입니다.
     const [agency] = await db
-      .select({ id: agencies.id, email: agencies.reportEmail })
+      .select({ id: agencies.id })
       .from(recipients)
       .innerJoin(agencies, eq(agencies.id, recipients.agencyId))
       .where(eq(recipients.id, report.recipientId))
       .limit(1);
+    const approvedEmail = report.approvedAgencyEmail?.trim() ?? "";
     const linked = await db
       .select({ userId: guardians.userId })
       .from(guardians)
@@ -107,8 +111,8 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
       channel: "APP_PUSH" as const,
       guardianUserId: userId,
     }));
-    if (agency && agency.email.trim() !== "") {
-      rows.push({ ...base, audience: "AGENCY", channel: "EMAIL", agencyId: agency.id });
+    if (agency && approvedEmail !== "") {
+      rows.push({ ...base, audience: "AGENCY", channel: "EMAIL", agencyId: agency.id, recipientAddress: approvedEmail });
     }
     if (rows.length > 0) {
       await db.insert(reportDeliveries).values(rows).onConflictDoNothing();
@@ -165,7 +169,6 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
   }
 
   async function deliverAgency(report: ReportRow, row: DeliveryRow, traceId: string): Promise<void> {
-    const [agency] = await db.select({ email: agencies.reportEmail }).from(agencies).where(eq(agencies.id, row.agencyId as string)).limit(1);
     let pdf: { content: Uint8Array };
     try {
       pdf = await agencyPdf(report, row);
@@ -174,12 +177,19 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
       throw new DeliveryFailure("PDF_FAILED");
     }
     if (Math.ceil(pdf.content.byteLength / 3) * 4 > ATTACHMENT_MAX_BASE64_BYTES) throw new DeliveryFailure("ATTACHMENT_TOO_LARGE");
-    if (!deps.mailer || !agency) throw new DeliveryFailure("MAIL_SEND_FAILED");
+    // 보내는 주소는 줄에 고정된 값입니다. 고정된 값이 없는 줄(칸이 생기기 전의 기관 줄)은 이전과 같이 지금의 기관 주소를 씁니다.
+    let to = row.recipientAddress?.trim() ?? "";
+    if (to === "") {
+      const [agency] = await db.select({ email: agencies.reportEmail }).from(agencies).where(eq(agencies.id, row.agencyId as string)).limit(1);
+      to = agency?.email.trim() ?? "";
+      if (to !== "") await db.update(reportDeliveries).set({ recipientAddress: to, updatedAt: new Date() }).where(eq(reportDeliveries.id, row.id));
+    }
+    if (!deps.mailer || to === "") throw new DeliveryFailure("MAIL_SEND_FAILED");
     const date = reportDateOf(report);
     const subject = `${report.isTest ? "[테스트] " : ""}${reportTitle(report)} ${date} (보고서 번호 ${report.id})`;
     try {
       await deps.mailer.send({
-        to: agency.email,
+        to,
         subject,
         text: `${reportTitle(report)}\n날짜: ${date}\n보고서 번호: ${report.id}\n\n내용은 첨부 파일을 확인해 주세요.`,
         attachment: { filename: `report-${report.id}.pdf`, content: pdf.content, contentType: "application/pdf" },

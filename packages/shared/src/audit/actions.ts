@@ -80,6 +80,9 @@ const SPECS = {
   // 낙상 감지 민감도 묶음 저장(F-ADM-04, 06장 3-12, 부록 B 327번, #673). 대상 ID는 null이고 `detail`은 `previousPreset`, `newPreset`만(contracts `AdminFallSensitivityChangedDetail`).
   // 묶음 저장과 같은 트랜잭션에 남깁니다(비상 기록 대상 아님). `[제안]`, 보안 확인 전
   ADMIN_FALL_SENSITIVITY_CHANGED: { group: "관리자", targetType: "SETTINGS" },
+  // 기관 정보 수정(F-RCP-01, 부록 B 353번, #896). 대상 ID는 null이고 `detail`은 `agencyId`, `changedFields`(바뀐 항목 이름)만(contracts `AdminAgencyUpdatedDetail`). 값은 넣지 않습니다.
+  // 수정과 같은 트랜잭션에 남깁니다(비상 기록 대상 아님). `[제안]`, 보안 확인 전
+  ADMIN_AGENCY_UPDATED: { group: "관리자", targetType: "SETTINGS" },
 } as const satisfies Record<string, ActionSpec>;
 
 export const AUDIT_ACTIONS = Object.keys(SPECS) as AuditAction[];

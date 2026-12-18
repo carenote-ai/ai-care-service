@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
@@ -15,7 +16,7 @@ const config = loadConfig();
 const SECRET = randomBytes(24).toString("hex");
 const BODY = { sido: "서울특별시", sigungu: "가상구", name: "가상 새 기관", reportEmail: "new@example.test", phone: "02-000-0002" };
 
-const { users } = schema;
+const { auditLogs, users } = schema;
 type Role = (typeof users.$inferInsert)["role"];
 
 describe.skipIf(!TEST_DB_URL)("기관 등록·수정 (#173)", () => {
@@ -81,6 +82,24 @@ describe.skipIf(!TEST_DB_URL)("기관 등록·수정 (#173)", () => {
 
     expect((await call("GET", "/agencies", admin)).body.data).toContainEqual({ id, ...BODY, name: "가상 고친 기관" });
     expect((await call("GET", "/agencies")).body.data).toContainEqual({ id, name: "가상 고친 기관" });
+  });
+
+  it("기관 정보를 실제로 바꾸면 바뀐 항목 이름만 감사 로그에 남기고, 값이 그대로인 요청은 남기지 않는다 (#896)", async () => {
+    const admin = await tokenFor("ADMIN");
+    const id = (await call("POST", "/agencies", admin, BODY)).body.data.id as string;
+    const auditsOf = () => db.select().from(auditLogs).where(eq(auditLogs.action, "ADMIN_AGENCY_UPDATED"));
+    const before = (await auditsOf()).length;
+
+    expect((await call("PATCH", `/agencies/${id}`, admin, { reportEmail: "other@example.test", phone: BODY.phone, name: "가상 이름 바꿈" })).status).toBe(200);
+    const created = (await auditsOf()).slice(before);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ actorType: "USER", targetType: "SETTINGS", targetId: null, result: "SUCCESS", detail: { agencyId: id, changedFields: ["name", "reportEmail"] } });
+    // 바꾸기 전후의 값은 로그에 없다.
+    expect(JSON.stringify(created[0]?.detail)).not.toContain("example.test");
+
+    // 같은 값으로 다시 보내면 기록하지 않는다.
+    expect((await call("PATCH", `/agencies/${id}`, admin, { reportEmail: "other@example.test" })).status).toBe(200);
+    expect((await auditsOf()).slice(before)).toHaveLength(1);
   });
 
   it("관리자가 아닌 계정은 403, 토큰이 없으면 401", async () => {
