@@ -1,6 +1,7 @@
 package cloud.carenoteai.detect.api
 
 import cloud.carenoteai.detect.realtime.DeviceState
+import cloud.carenoteai.detect.realtime.WsMessages
 import cloud.carenoteai.detect.storage.DeviceCredentials
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -101,6 +102,7 @@ class DeviceStateApi(private val appVersion: String) : DeviceStateTransport {
                         recheckRequestId = data.textOrNull("recheckRequestId"),
                         // 이 칸이 없는 옛 서버 응답은 거짓(회복 확인 기준을 켜지 않음)으로 읽습니다.
                         isRecoveryPending = data.opt("recoveryPending") as? Boolean ?: false,
+                        stream = WsMessages.streamInstruction(data.optJSONObject("stream")),
                     ),
                 )
             }

@@ -53,7 +53,9 @@ import cloud.carenoteai.detect.pose.FrameThrottle
 import cloud.carenoteai.detect.pose.PoseAnalyzer
 import cloud.carenoteai.detect.pose.PoseFrame
 import cloud.carenoteai.detect.push.DeviceCommand
+import cloud.carenoteai.detect.live.LiveKitPublisher
 import cloud.carenoteai.detect.realtime.IncidentMode
+import cloud.carenoteai.detect.realtime.LiveStream
 import cloud.carenoteai.detect.realtime.RealtimeClient
 import cloud.carenoteai.detect.realtime.StatePollTiming
 import cloud.carenoteai.detect.realtime.StatePoller
@@ -135,11 +137,19 @@ class DetectionService : LifecycleService() {
         DetectionStatus.onIncidentChanged(incidentId)
         // 사건이 끝나면 누움 구간을 새로 셉니다(닫은 뒤에도 누워 있으면 다시 알림, 03 F-DET-04 4번).
         if (incidentId == null) active?.restartLying()
+        // 사건 모드가 꺼지면 영상도 멈춥니다(#185). 보통은 `STREAM_STOP`이나 상태 조회가 먼저 멈춥니다.
+        if (incidentId == null) liveStream?.stopAll()
     }
     @Volatile
     private var realtime: RealtimeClient? = null
     @Volatile
     private var statePoller: StatePoller? = null
+
+    // 실시간 영상 송출(#185). 상태 조회·WebSocket이 지시를 넘기고, 카메라 분석 스레드가 프레임을 넣습니다.
+    @Volatile
+    private var livePublisher: LiveKitPublisher? = null
+    @Volatile
+    private var liveStream: LiveStream? = null
 
     /** 좌표를 보낼 기기 ID. 프레임마다 Keystore를 열지 않게 서비스가 켜질 때 한 번 읽습니다. */
     @Volatile
@@ -259,6 +269,7 @@ class DetectionService : LifecycleService() {
             inferenceFps,
             isCameraPaused = { DemoInput.isActive },
             onLuma = { luma, uptimeMs -> active?.let { darkness.onLuma(luma, uptimeMs, it.settings.device.darkLumaThreshold) } },
+            onCameraFrame = { image -> livePublisher?.push(image) },
         ) { frame ->
             fpsMeter.onFrame()
             DetectionStatus.onPose(frame)
@@ -459,6 +470,10 @@ class DetectionService : LifecycleService() {
         if (realtime != null) return
         val credentialStore = DeviceCredentialStore(this)
         streamDeviceId = credentialStore.load()?.deviceId
+        val publisher = LiveKitPublisher(applicationContext) { isStreaming -> DetectionStatus.isVideoStreaming = isStreaming }
+        val stream = LiveStream(publisher)
+        livePublisher = publisher
+        liveStream = stream
         val poller = StatePoller(
             transport = DeviceStateApi(BuildConfig.VERSION_NAME),
             credentials = { credentialStore.load() },
@@ -469,6 +484,7 @@ class DetectionService : LifecycleService() {
             clock = System::currentTimeMillis,
             scheduler = SingleThreadEventScheduler(),
             onTokenRevoked = ::onRealtimeTokenRevoked,
+            stream = stream,
         )
         val client = RealtimeClient(
             credentials = { credentialStore.load() },
@@ -477,6 +493,7 @@ class DetectionService : LifecycleService() {
             scheduler = SingleThreadEventScheduler(),
             random = Math::random,
             listener = RealtimeListener(),
+            stream = stream,
         )
         statePoller = poller
         realtime = client
@@ -707,6 +724,9 @@ class DetectionService : LifecycleService() {
         statePoller = null
         realtime?.shutdown()
         realtime = null
+        liveStream = null
+        livePublisher?.shutdown()
+        livePublisher = null
         active = null
         mainHandler.removeCallbacksAndMessages(null)
         closeAnalyzer()

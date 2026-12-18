@@ -43,7 +43,7 @@ object DetectionStatus {
     var incidentId: String? = null
         private set
 
-    /** 영상을 보내는 중인지(`DT-040` 문구). 영상 송출(LiveKit)은 #175가 붙이며, 그전까지 늘 거짓입니다. */
+    /** 영상을 보내는 중인지(`DT-040` 문구). LiveKit 방에 영상 트랙을 내보낸 동안 참입니다(#185). */
     @Volatile
     var isVideoStreaming: Boolean = false
         internal set

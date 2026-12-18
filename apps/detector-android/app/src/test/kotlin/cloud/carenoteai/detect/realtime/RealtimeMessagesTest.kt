@@ -92,7 +92,8 @@ class WsMessagesTest {
             ServerMessage.RecheckRequest(INCIDENT_ID, REQUEST_ID),
             WsMessages.parse(msg("RECHECK_REQUEST", """{"incidentId":"$INCIDENT_ID","recheckRequestId":"$REQUEST_ID"}""")),
         )
-        assertEquals(ServerMessage.Other, WsMessages.parse(msg("STREAM_START", """{"roomName":"r","url":"u","token":"x"}""")))
+        // 영상 송출 지시(#185)는 [StreamMessagesTest]에서 봅니다.
+        assertEquals(ServerMessage.StreamStart(StreamInstruction("r", "u", "x")), WsMessages.parse(msg("STREAM_START", """{"roomName":"r","url":"u","token":"x"}""")))
         assertEquals(ServerMessage.Other, WsMessages.parse(msg("INCIDENT_MODE_START", "{}")))
         assertEquals(ServerMessage.Other, WsMessages.parse("not json"))
     }
