@@ -214,12 +214,19 @@ export type RecipientDetail = z.infer<typeof RecipientDetail>;
 /**
  * 관리자 응답 (대상자 등록·수정 화면 `AD-041`, 상세 `AD-042`). 상세 주소는 조회할 때마다 감사 로그를 남깁니다(S13).
  * 등록·수정(`POST`·`PATCH`)의 응답도 이 형식입니다.
+ * 잘못된 자동 신고(F-INC-04 6번, F-RCP-02 5번, 부록 B 354번 `[제안]`, 보안 확인 전):
+ * - `falseAutoCallCount`: 최근 `alert.false_call_window_day`일 안에 오탐으로 분류된(`incidents.outcome_at` 기준) 자동 신고 사건 수.
+ *   자동 신고는 119(모의) 접수 기록의 `trigger`가 `MANUAL`이 아닌 것입니다. 테스트 사건과 모의 낙상 사건은 세지 않습니다.
+ * - `isFalseAutoCallWarning`: `falseAutoCallCount`가 `alert.false_call_alert_count` 이상이면 참. `AD-042` 기본 정보 탭의 경고에 씁니다.
+ *   기준값은 서버 설정에만 있어 화면이 다시 계산하지 않습니다.
  */
 export const RecipientAdminDetail = RecipientDetail.extend({
   addressDetail: z.string(),
   emergencyContacts: z.array(EmergencyContact),
   livingNotes: z.string().nullable(),
   healthNotes: z.string().nullable(),
+  falseAutoCallCount: z.number().int().nonnegative(),
+  isFalseAutoCallWarning: z.boolean(),
 });
 export type RecipientAdminDetail = z.infer<typeof RecipientAdminDetail>;
 
