@@ -143,3 +143,16 @@ run "cluster_admins" {
     error_message = "관리자 정책이 아닙니다."
   }
 }
+
+run "sec_llm_test_access" {
+  command = plan
+
+  # 보안팀은 쿠버네티스 그룹만 받고 클러스터 접근 정책(관리자 등)은 받지 않음
+  assert {
+    condition = alltrue([
+      for e in aws_eks_access_entry.sec_llm_test :
+      e.type == "STANDARD" && toset(e.kubernetes_groups) == toset(["sec-llm-portforward"])
+    ]) && length(aws_eks_access_entry.sec_llm_test) == 2
+    error_message = "보안팀 시험 접근은 sec01·sec02 두 명, 그룹 sec-llm-portforward 만이어야 합니다."
+  }
+}
