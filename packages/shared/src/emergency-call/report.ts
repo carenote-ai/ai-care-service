@@ -430,12 +430,19 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     if (call.sentAt !== null && now.getTime() - call.sentAt.getTime() < inFlightSec * 1000) {
       return { kind: "NO_CHANGE", reason: "IN_FLIGHT" };
     }
-    await tx.update(emergencyCalls).set({ sentAt: now }).where(eq(emergencyCalls.id, call.id));
+    const firstResend = call.sentAt === null ? 0 : call.retryCount + 1;
+    // 이번 호출이 쓸 수 있는 번호(처음부터 마지막 시도까지)를 호출 전에 저장합니다. 호출 도중 멈춰 `finalize`를 못 거쳐도
+    // 다음 `claim`이 이미 올라간 메시지와 같은 번호를 쓰지 않습니다. 호출 전에 멈추면 번호가 건너뛸 수 있는데,
+    // 같은 신고임은 사건 번호로 알아보므로 겹치는 것보다 낫습니다(F-ESC-03 5번, #305).
+    await tx
+      .update(emergencyCalls)
+      .set({ sentAt: now, retryCount: firstResend + policy.attempts - 1 })
+      .where(eq(emergencyCalls.id, call.id));
     return {
       incidentId,
       callId: call.id,
       trigger: call.trigger,
-      firstResend: call.sentAt === null ? 0 : call.retryCount + 1,
+      firstResend,
       displayNo: incident.displayNo,
       detectedAt: incident.detectedAt,
       traceId: incident.traceId,
@@ -563,6 +570,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       .update(emergencyCalls)
       .set({
         sentAt: now,
+        // `claim`이 저장해 둔 번호 중 실제로 쓴 마지막 번호로 맞춥니다(올리지 않고 같거나 줄어듦).
         retryCount: claimed.firstResend + outcome.attempts - 1,
         result: outcome.accepted ? "ACCEPTED" : `FAILED:${outcome.reason}`,
         ...(outcome.accepted ? { acceptedAt: now, acceptNo: outcome.acceptNo } : {}),
