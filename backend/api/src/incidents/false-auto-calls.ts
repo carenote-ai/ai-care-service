@@ -1,4 +1,4 @@
-import type { DetectionConfig } from "@ai-care/shared";
+import type { DetectionConfig, Logger, SendOpsAlert } from "@ai-care/shared";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { sql } from "drizzle-orm";
 
@@ -40,3 +40,38 @@ export async function countFalseAutoCalls(
   const count = Number(row?.n ?? 0);
   return { count, isWarning: count >= threshold, window: String(row?.w ?? "0") };
 }
+
+export interface FalseAutoCallCheckDeps {
+  db: Pick<DbExecutor, "execute">;
+  config: Pick<DetectionConfig, "alert">;
+  sendOpsAlert: SendOpsAlert;
+  logger: Logger;
+}
+
+/**
+ * 오탐 조치(`FALSE_ALARM`)나 결과 분류 오탐 저장이 커밋된 뒤 부릅니다. 그 대상자의 잘못된 자동 신고가 기준 이상이면
+ * 운영 알림 `FALSE_AUTO_CALL_REPEATED`를 보냅니다(F-NTF-05). 내용은 대상자 번호(ID)와 사유 `FALSE_AUTO_CALLS_{건수}`뿐이고 이름·전화번호는 없습니다.
+ * 중복 방지 구분 값은 기간 창 번호 `W{n}`이라 같은 대상자에 창마다 한 번만 갑니다(점검·요청이 여러 곳에서 와도 키를 먼저 기록한 곳만 보냄).
+ * 세기·보내기에 실패해도 던지지 않습니다. 조치·결과 분류의 응답과 처리는 바꾸지 않습니다.
+ */
+export function createFalseAutoCallCheck(deps: FalseAutoCallCheckDeps) {
+  return async function checkFalseAutoCalls(recipientId: string, traceId: string): Promise<void> {
+    try {
+      const { count, isWarning, window } = await countFalseAutoCalls(deps.db, recipientId, deps.config);
+      if (!isWarning) {
+        return;
+      }
+      await deps.sendOpsAlert({
+        kind: "FALSE_AUTO_CALL_REPEATED",
+        subjectId: recipientId,
+        reason: `FALSE_AUTO_CALLS_${count}`,
+        discriminator: `W${window}`,
+        traceId,
+      });
+    } catch (error) {
+      deps.logger.error("잘못된 자동 신고를 세지 못함", { traceId, recipientId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    }
+  };
+}
+
+export type CheckFalseAutoCalls = ReturnType<typeof createFalseAutoCallCheck>;

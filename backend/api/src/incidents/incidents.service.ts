@@ -37,6 +37,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import { resultOf } from "./emergency-calls.service.js";
+import type { CheckFalseAutoCalls } from "./false-auto-calls.js";
 import {
   computeAccess,
   extendedUntil,
@@ -67,6 +68,11 @@ export interface IncidentsDeps {
   incidentUpdated?: NotifyIncidentUpdated;
   /** 영상 기능(LiveKit 설정)이 켜져 있는지(#182). 생략하면 꺼짐입니다. 열람 방이 아직 없을 때 `live.isVideoAvailable`에 씁니다. */
   isLiveVideoEnabled?: boolean;
+  /**
+   * 결과 분류에 오탐(`FALSE_ALARM`)을 저장해 커밋한 뒤 부릅니다: 잘못된 자동 신고 집계와 운영 알림(F-INC-04 6번, #677, `createFalseAutoCallCheck`).
+   * 던지지 않는 함수를 넘깁니다. 생략하면 부르지 않습니다.
+   */
+  checkFalseAutoCalls?: CheckFalseAutoCalls;
 }
 
 export interface IncidentActor {
@@ -730,6 +736,9 @@ export function createIncidentsService(deps: IncidentsDeps) {
         updatedAt: saved.now,
         traceId,
       });
+      if (body.outcome === "FALSE_ALARM") {
+        await deps.checkFalseAutoCalls?.(saved.incident.recipientId, traceId);
+      }
       return service.detail(actor, incidentId, traceId);
     },
   };

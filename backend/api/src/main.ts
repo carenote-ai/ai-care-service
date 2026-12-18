@@ -28,6 +28,7 @@ import { createDeviceEventService, type DeviceEventsDeps } from "./devices/devic
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
+import { createFalseAutoCallCheck } from "./incidents/false-auto-calls.js";
 import { createChatLlmFromEnv } from "./chat/llm.js";
 import { createReportSearchWithContext } from "./chat/search.service.js";
 import { createChatConcurrencyGate, createChatRateLimiter } from "./chat/usage-limit.js";
@@ -160,6 +161,8 @@ const emergencyCall = createEmergencyCallFromEnv({
   gate: createCallCapGate({ alert: config.alert, logger, sendOpsAlert, notifyIncidentUpdated: realtime.incidentUpdated }),
 });
 emergencyEscalation.set(emergencyCall);
+// 잘못된 자동 신고 집계(#677, F-INC-04 6번). 오탐 조치·결과 분류 오탐 저장이 커밋된 뒤 세어 기준 이상이면 운영 알림을 보냅니다.
+const checkFalseAutoCalls = createFalseAutoCallCheck({ db: database.db, config, sendOpsAlert, logger });
 // PDF 업로드(#152). 로그인 서명 키와 S3 `data` 버킷 이름이 있을 때만 엽니다.
 // 빈 문자열 설정은 값이 없는 것으로 보고, S3 설정이 틀려도 API는 켜지고 문서 API만 열지 않습니다.
 let documentStorage: ReturnType<typeof createS3DocumentStorage> | null = null;
@@ -271,6 +274,7 @@ const app = await buildApp({
           onAuditFallback: createFallbackOpsAlert({ sendOpsAlert, logger, intervalMin: emergencyAuditPolicyFromConfig(config).alertIntervalMin }),
           incidentUpdated: realtime.hooks.incidentUpdated,
           isLiveVideoEnabled: liveKit !== null,
+          checkFalseAutoCalls,
         }
       : undefined,
   // 실시간 열람 토큰·연장과 LiveKit webhook(#182). 사건 조회와 같이 로그인 서명 키가 있을 때 엽니다(webhook은 LiveKit 서명으로만 확인).
@@ -293,6 +297,7 @@ const app = await buildApp({
             await realtime.modes.startIncidentMode({ ...input, sourceDeviceId: null });
           },
           stopIncidentModeIfDone: (input) => realtime.modes.stopIncidentModeIfDone(input),
+          checkFalseAutoCalls,
         }
       : undefined,
   // 오탐으로 끝낸 사건 다시 열기(#179). 조치 기록과 같은 조건에서 엽니다. 새 사건의 1차 알림·사건 모드 시작은 감지 이벤트와 같은 실시간 연결점을 씁니다.
