@@ -7,10 +7,13 @@ export function useRecipientDashboard() {
   return useQuery({ queryKey: ["recipients", "dashboard"], queryFn: () => api.listDashboardRecipients() });
 }
 
+/** 홈 요약(`GET /users/me/summary`)의 질의 키. 읽지 않은 알림 수를 바꾸는 쪽이 이 키를 다시 받게 합니다. */
+export const HOME_SUMMARY_KEY = ["users", "me", "summary"] as const;
+
 /** 홈 화면용 건수 */
-export function useHomeSummary() {
+export function useHomeSummary({ enabled = true }: { enabled?: boolean } = {}) {
   const { api } = useServices();
-  return useQuery({ queryKey: ["users", "me", "summary"], queryFn: () => api.getHomeSummary() });
+  return useQuery({ queryKey: HOME_SUMMARY_KEY, queryFn: () => api.getHomeSummary(), enabled });
 }
 
 /**

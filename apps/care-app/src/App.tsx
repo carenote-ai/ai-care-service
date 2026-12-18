@@ -11,6 +11,7 @@ import { RecipientHome } from "./pages/RC-010_RecipientHome/index.js";
 import { StaffSignup } from "./pages/CM-020_StaffSignup/index.js";
 import { GuardianSignup } from "./pages/CM-021_GuardianSignup/index.js";
 import { TermsPage } from "./pages/CM-022_Terms/index.js";
+import { NotificationInbox } from "./pages/CM-050_NotificationInbox/index.js";
 import { PendingApproval } from "./pages/CM-030_PendingApproval/index.js";
 import { Permissions } from "./pages/CM-040_Permissions/index.js";
 import { MyInfo } from "./pages/CM-060_MyInfo/index.js";
@@ -44,7 +45,6 @@ import { ROUTES } from "./routes.js";
  */
 const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
-  { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
 
 export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {}) {
@@ -82,6 +82,8 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
             {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}
             <Route path={ROUTES.guardianReports} element={<GuardianReportList />} />
             <Route path="/gd/reports/:reportId" element={<GuardianReportView />} />
+            {/* CM-050 알림함(#180) */}
+            <Route path={ROUTES.notifications} element={<NotificationInbox />} />
             <Route path={ROUTES.myInfo} element={<MyInfo />} />
             <Route path={ROUTES.pdfUpload} element={<PdfUpload />} />
             <Route path={ROUTES.extractions} element={<ExtractionReview />} />

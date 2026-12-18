@@ -1,5 +1,5 @@
 // 역할별 하단 탭(모바일)·왼쪽 메뉴(PC) (명세 05장 1, 부록 B 64번).
-// `P1` 화면 알림함(`CM-050`)의 메뉴는 그 화면을 만들기 전까지 숨깁니다. 켜는 것은 #180입니다.
+// 알림함(`CM-050`, #180)은 만들었으므로 메뉴에 보입니다. 읽지 않은 수는 `AppShell`이 탭 아이콘에 붙입니다.
 // 통계(`SW-040`, #190)는 사회복지사의 PC 왼쪽 메뉴에만 두고, 모바일은 "내 정보" 안 링크로 엽니다(명세 05장 1, 부록 B 64번).
 import type { Role } from "@ai-care/contracts";
 import type { IconName } from "@ai-care/ui";
@@ -17,7 +17,7 @@ export interface MenuEntry {
 }
 
 const INCIDENTS: MenuEntry = { screenId: "ST-030", label: "사건", icon: "urgent-danger", path: ROUTES.incidents, enabled: true };
-const NOTIFICATIONS: MenuEntry = { screenId: "CM-050", label: "알림", icon: "tooltip", path: ROUTES.notifications, enabled: false }; // #180이 켬
+const NOTIFICATIONS: MenuEntry = { screenId: "CM-050", label: "알림", icon: "tooltip", path: ROUTES.notifications, enabled: true };
 const MY_INFO: MenuEntry = { screenId: "CM-060", label: "내 정보", icon: "my", path: ROUTES.myInfo, enabled: true };
 
 const MENUS: Partial<Record<Role, readonly MenuEntry[]>> = {

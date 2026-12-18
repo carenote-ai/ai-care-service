@@ -123,7 +123,7 @@
 | POST | `/incidents/{incidentId}/reopenings` | 1·2차 | F-INC-09 | 오탐으로 끝낸 사건 다시 열기 |
 | POST | `/incidents/{incidentId}/live-tokens` | 1·2차, GD | F-LIVE-01 | 실시간 열람 토큰 발급 |
 | POST | `/incidents/{incidentId}/live-extensions` | 1·2차 | F-LIVE-01 | 열람 시간 연장. 성공 응답에 새 마감 `expiresAt` (v0.15 `[제안]`, 부록 B 209번) |
-| GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력 |
+| GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력. `status`가 없으면 내 알림함(생활지원사·사회복지사·보호자, 커서·최신순, `channel=EMERGENCY\|GENERAL`로 긴급·일반 탭, 보낸 알림만, 배정이 빠진 대상자의 알림은 뺌, 한 줄: 종류·채널·단계·사건·보고서·안부확인·대상자 ID·제목·본문·시각·읽음 여부) `[제안]`. 관리자는 `status=FAILED`만(없으면 403) |
 | GET | `/notifications/{notificationId}` | 로그인 | F-NTF-02 | 알림 1건의 문구와 대상. 앱이 푸시를 받은 뒤 조회 |
 | POST | `/notifications/{notificationId}/events` | 로그인 또는 확인 토큰 | F-NTF-03 | 도착·열람 보고 |
 | GET | `/emergency-calls` | AD | F-ESC-07 | 모의 119 접수 내역 (접수 결과, 정상 회복 알림 포함) |

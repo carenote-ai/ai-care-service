@@ -34,7 +34,7 @@ export const ROUTES = {
   report: (reportId: string, section: number) => `/reports/${reportId}?section=${section}`, // ST-060 (담당자 공통)
   guardianReport: (reportId: string, section: number) => `/gd/reports/${reportId}?section=${section}`, // GD-031
   statistics: "/sw/statistics", // SW-040 (#190)
-  notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
+  notifications: "/notifications", // CM-050 (#180)
   supplements: "/supplements", // ST-070
   supplement: (reportId: string) => `/supplements/${reportId}`, // ST-071
   extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리)
