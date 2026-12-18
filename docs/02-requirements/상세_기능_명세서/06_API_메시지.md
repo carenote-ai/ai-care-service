@@ -615,7 +615,7 @@
 | `LIVE_ROOM_CLOSE` | 긴급 | API | 워커: 영상 방 닫기 | 10분 | `liveRoomId`, `expectedExpiresAt` | `LIVE_ROOM_CLOSE:{liveRoomId}:{만료 시각}` | `[확정]` 종류, 키는 `[제안]` |
 | `LINK_EXPIRE` | 긴급 | API | 워커: 열람 권한 만료, 구독 종료 | 10분 | `liveRoomId`, `expectedExpiresAt` | `LINK_EXPIRE:{liveRoomId}:{만료 시각}` | `[확정]` 종류, 키는 `[제안]` |
 | `REPORT_GENERATE` | 보고서 | 정기 작업·API·워커 | 워커: 집계 + LLM 생성 | 없음 | `reportType`, `recipientId`, `date` 또는 `incidentId`, `revision` | `REPORT_GENERATE:DAILY:{recipientId}:{날짜}:{판}` / `REPORT_GENERATE:INCIDENT:{incidentId}:{판}` | `[확정]` 종류, 키는 `[제안]` |
-| `REPORT_DELIVER` | 보고서 | API (승인 시) | 워커: 기관·보호자 전달 | 없음 | `reportId` | `REPORT_DELIVER:{reportId}:{회차}` | `[확정]` 종류, 키는 `[제안]` |
+| `REPORT_DELIVER` | 보고서 | API (승인 시) | 워커: 기관·보호자 전달 | 없음 | `reportId` | `REPORT_DELIVER:{reportId}:{회차}` (정정본이 생기면 판을 넣은 `REPORT_DELIVER:{reportId}:{revision}:{회차}`, F-RPT-12, v0.19 `[제안]`, 부록 B 355번) | `[확정]` 종류, 키는 `[제안]` |
 | `DOCUMENT_EXTRACT` | 보고서 | API | 워커: PDF 텍스트 → LLM 구조화 | 없음 | `documentId` | `DOCUMENT_EXTRACT:{documentId}` | `[제안]` 추가 |
 | `REPORT_REJECTION_ANALYZE` | 보고서 | API (반려 시) | 워커: 누락 항목 정리 | 없음 | `reportId`, `revision` | `REPORT_REJECTION_ANALYZE:{reportId}:{판}` | `[제안]` 추가 |
 | `REPORT_INDEX` | 보고서 | API (승인 시), 워커 (보호자 전달 성공 시. F-RPT-08. v0.14에서 발행 주체에 워커를 더함) | 워커: 가명 처리 → 청킹 → 임베딩 → 이전 판 조각 지우고 저장 | 없음 | `reportId`, `revision`, `audience`(`INTERNAL`·`GUARDIAN`), `guardianUserId`(보호자용만) | `REPORT_INDEX:{reportId}:{판}:{audience}:{guardianUserId 또는 -}` | `[제안]` 추가 (v0.13) |
