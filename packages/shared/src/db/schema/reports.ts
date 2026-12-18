@@ -40,6 +40,8 @@ export const reports = pgTable(
     isInputChanged: boolean("is_input_changed").notNull().default(false),
     reviewedBy: uuid("reviewed_by").references(() => users.id),
     approvedAt: ts("approved_at"),
+    /** 승인할 때의 기관 수신 주소(`agencies.report_email`). 이 주소로만 기관에 전달합니다(F-RPT-08, #896). 주소가 없었거나 이 칼럼 이전에 승인한 건은 비어 있습니다. */
+    approvedAgencyEmail: text("approved_agency_email"),
     rejectedAt: ts("rejected_at"),
     rejectionReason: text("rejection_reason"),
     rejectionMissingItems: jsonb("rejection_missing_items"),
@@ -82,6 +84,8 @@ export const reportDeliveries = pgTable(
     status: text("status", { enum: values(DeliveryStatus) }).notNull(),
     /** 기관에 보낸 PDF의 S3 경로 (개인정보 없음) */
     attachmentStorageKey: text("attachment_storage_key"),
+    /** 기관 메일 줄이 보내는 주소(승인 당시 값). 보호자 줄은 비어 있습니다(F-RPT-08, #896) */
+    recipientAddress: text("recipient_address"),
     attemptCount: integer("attempt_count").notNull().default(0),
     /** 수동 재전송 횟수. 받는 사람마다 `report.resend_max_count`까지 (보안 SR-09) */
     resendCount: integer("resend_count").notNull().default(0),
