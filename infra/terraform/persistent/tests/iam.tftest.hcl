@@ -226,3 +226,17 @@ run "vllm_models_no_delete" {
     error_message = "vllm 역할은 models 버킷 ListBucket·GetObject·PutObject·AbortMultipartUpload만 가져야 합니다."
   }
 }
+
+run "force_mfa" {
+  command = plan
+
+  # 이름(ForceMFA)대로 MFA 없는 세션을 막는 Deny 가 있어야 함(12/18 발견: 허용 문만 있었음)
+  assert {
+    condition = anytrue([
+      for st in data.aws_iam_policy_document.force_mfa.statement :
+      st.effect == "Deny" && contains(st.not_actions, "sts:GetSessionToken") &&
+      anytrue([for c in st.condition : c.test == "BoolIfExists" && c.variable == "aws:MultiFactorAuthPresent" && contains(c.values, "false")])
+    ])
+    error_message = "ForceMFA 에 MFA 없는 세션을 막는 Deny 문이 있어야 합니다."
+  }
+}
