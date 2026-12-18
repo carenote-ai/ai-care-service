@@ -204,7 +204,7 @@ describe("CW-020 안부확인 입력", () => {
   it("화면의 검증과 서버의 검증 결과가 같다(같은 본문을 서버에 직접 보내 비교)", async () => {
     const harness = createHarness();
     await login("TEST-S01", harness);
-    const schema = buildVisitLogSchemaResponse();
+    const schema = buildVisitLogSchemaResponse(7);
     const today = todayKst(new Date());
     const base = { ...emptyDraft(schema, today), startTime: "10:00", endTime: "10:30", specialNote: "PRESENT" };
     const cases = [
@@ -376,7 +376,7 @@ describe("CW-021 재전송 실패(이슈 400)", () => {
 
 describe("DRAFT 기록 수정 검사(이슈 400)", () => {
   it("validateUpdate: 형식 오류는 DRAFT도 막지만, 조건 규칙(메모 필수)은 CONFIRMED만 막는다", () => {
-    const schema = buildVisitLogSchemaResponse();
+    const schema = buildVisitLogSchemaResponse(7);
     const draft = {
       ...emptyDraft(schema, todayKst(new Date())),
       serviceType: "VISIT",

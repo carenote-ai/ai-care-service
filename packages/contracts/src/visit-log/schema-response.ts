@@ -5,7 +5,6 @@ import { VISIT_LOG_CHOICES, VISIT_LOG_SCHEMA_VERSION } from "./fields.js";
 import {
   PHONE_ONLY_FIELDS,
   VISIT_LOG_ALWAYS_REQUIRED,
-  VISIT_LOG_BACKDATE_DAYS,
   VISIT_LOG_REQUIRED_UNLESS_MISSED_CALL,
   VISIT_ONLY_FIELDS,
 } from "./rules.js";
@@ -18,7 +17,8 @@ function memoMaxLength(): number {
   return found;
 }
 
-export function buildVisitLogSchemaResponse(): VisitLogSchemaResponse {
+/** `backdateDays`는 설정 `visit_log.backdate_days`입니다(#398). contracts는 설정 파일을 읽지 않아 부르는 쪽이 넘깁니다. */
+export function buildVisitLogSchemaResponse(backdateDays: number): VisitLogSchemaResponse {
   const names = VisitLogInputFieldName.options;
   const visitOnly = new Set<string>(VISIT_ONLY_FIELDS);
   const phoneOnly = new Set<string>(PHONE_ONLY_FIELDS);
@@ -39,7 +39,7 @@ export function buildVisitLogSchemaResponse(): VisitLogSchemaResponse {
       visitOnly: [...VISIT_ONLY_FIELDS],
       phoneOnly: [...PHONE_ONLY_FIELDS],
       memoMaxLength: memoMaxLength(),
-      backdateDays: VISIT_LOG_BACKDATE_DAYS,
+      backdateDays,
     },
   };
 }

@@ -210,6 +210,8 @@ const commonShape = {
     generate_retry_count: posInt,
     resend_max_count: posInt,
   }),
+  /** 안부확인 소급 입력 기간(F-VLOG-02 `[제안]`, 01장 5, #398). 날 수이고 오늘부터 이만큼 전까지 입력할 수 있습니다. */
+  visit_log: z.strictObject({ backdate_days: posInt }),
   upload: z.strictObject({ pdf_max_mb: posInt, pdf_max_pages: posInt }),
   help: z.strictObject({ request_max_per_hour: posInt, cancel_grace_sec: posInt }),
   auth: z.strictObject({
@@ -326,6 +328,7 @@ export const configSchema = z
     realtime: commonShape.realtime,
     live: commonShape.live,
     report: commonShape.report,
+    visit_log: commonShape.visit_log,
     upload: commonShape.upload,
     help: commonShape.help,
     auth: commonShape.auth,

@@ -107,7 +107,7 @@ describe.skipIf(!TEST_DB_URL)("승인된 날짜의 안부확인 기록 고정 (#
     app = await buildApp({
       logger,
       checkDatabase: async () => undefined,
-      visitLogs: { db, logger, jwtSecret: SECRET },
+      visitLogs: { db, logger, backdateDays: 7, jwtSecret: SECRET },
       reports: { db, outbox, jwtSecret: SECRET, logger, delivery },
     });
   });
