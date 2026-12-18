@@ -225,4 +225,10 @@ run "addons" {
     )
     error_message = "애드온 5개가 있어야 합니다."
   }
+
+  # NetworkPolicy 를 실제로 적용(#899·#873). 빠지면 정책이 있어도 아무것도 막지 않음
+  assert {
+    condition     = jsondecode(module.eks.cluster_addons["vpc-cni"].configuration_values).enableNetworkPolicy == "true"
+    error_message = "vpc-cni 에 enableNetworkPolicy 가 켜져 있어야 합니다."
+  }
 }

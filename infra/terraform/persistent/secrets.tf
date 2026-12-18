@@ -1,4 +1,4 @@
-# Secrets Manager 보관함 22개 (인프라 3.16). 이름은 ai-care/<용도>.
+# Secrets Manager 보관함 25개 (인프라 3.16). 이름은 ai-care/<용도>.
 # 보관함(껍데기)만 Terraform으로 만듭니다.
 # aws_secretsmanager_secret_version은 만들지 않습니다. 값을 Terraform으로 넣으면
 # 비밀이 state 파일에 남기 때문입니다. 값은 인프라 담당이 AWS CLI로 직접 넣습니다.
@@ -13,6 +13,7 @@ resource "aws_secretsmanager_secret" "this" {
     "litellm/salt-key",   # LiteLLM이 DB에 저장하는 자격 증명 암호화 키. 한 번 정하면 바꾸지 않음(SPEC-llm)
     "litellm/db",         # LiteLLM 사용량·가상 키 저장용 RDS 계정 litellm(SPEC-llm 결정 3)
     "litellm/worker-key", # 정기 워커용 LiteLLM 가상 키(report 모델만). LiteLLM이 발급(SPEC-llm)
+    "vllm/api-key",       # vLLM 서버 API 키. LiteLLM만 알고 vLLM 을 부름(#899). hex 문자열
     "redis/password",
     "discord/ops-webhook-url",
     "discord/app-ops-webhook-url", # 앱 운영 알림 채널(PR #750). 인프라 알림은 위 ops-webhook-url 그대로
