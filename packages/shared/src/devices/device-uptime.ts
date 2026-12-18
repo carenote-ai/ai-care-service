@@ -45,8 +45,9 @@ export async function computeDeviceDayStats(
 
   const excluded = new Set<number>();
   for (const range of input.excludedRanges ?? []) {
-    const first = Math.max(0, Math.ceil((range.from.getTime() - dayStart.getTime()) / MINUTE_MS));
-    const last = Math.min(totalMinutes, Math.ceil((range.to.getTime() - dayStart.getTime()) / MINUTE_MS));
+    // 구간은 [마지막 신호, 다시 켠 뒤 첫 신호)입니다. 두 신호가 속한 분은 서버가 살아 있던 분이라 빼지 않고 그 사이 분만 뺍니다.
+    const first = Math.max(0, Math.floor((range.from.getTime() - dayStart.getTime()) / MINUTE_MS) + 1);
+    const last = Math.min(totalMinutes, Math.floor((range.to.getTime() - dayStart.getTime()) / MINUTE_MS));
     for (let minute = first; minute < last; minute += 1) {
       excluded.add(minute);
     }
