@@ -10,12 +10,14 @@ export {
 } from "./extraction.js";
 export { FAIL_REASONS, createDocumentExtractHandler, type DocumentExtractDeps, type ExtractOutcome, type FailReasonCode } from "./extract-handler.js";
 export { NOOP_GUARDRAIL, withGuardrail, type LlmGuardrail } from "./guardrail.js";
+export { withLlmModelAliases } from "./llm-aliases.js";
 export {
   LlmError,
   createFailingLlm,
   createLlmFromEnv,
   createMockLlm,
   createOpenAiLlm,
+  settingTaskOf,
   type LlmClient,
   type LlmCompletion,
   type LlmRequest,

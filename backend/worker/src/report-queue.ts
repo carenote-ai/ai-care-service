@@ -1,9 +1,19 @@
-import { createFieldCipherFromEnv, type DetectionConfig, type FieldCipher, type Logger, type SendOpsAlert } from "@ai-care/shared";
+import {
+  alertRejectedAllowedModels,
+  createFieldCipherFromEnv,
+  createLlmModelPicker,
+  readLlmModelEnv,
+  type DetectionConfig,
+  type FieldCipher,
+  type Logger,
+  type SendOpsAlert,
+} from "@ai-care/shared";
 import {
   createDocumentExtractHandler,
   createLlmFromEnv,
   createS3DocumentStorage,
   mockDocumentExtractResponder,
+  withLlmModelAliases,
   type DocumentStorage,
   type LlmClient,
 } from "@ai-care/shared/documents";
@@ -79,12 +89,24 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
   };
 }
 
-/** 환경변수(`LLM_PROVIDER`·`LLM_BASE_URL`·`LLM_MODEL`)로 LLM 클라이언트를 고릅니다. 제한시간은 `report.llm_timeout_sec`입니다. */
-export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConfig): LlmClient | null {
-  return createLlmFromEnv(env, {
+/**
+ * 환경변수(`LLM_PROVIDER`·`LLM_BASE_URL`·`LLM_MODEL`)로 LLM 클라이언트를 고릅니다. 제한시간은 `report.llm_timeout_sec`입니다.
+ * `aliases`를 넘기면 작업마다 관리자가 고른 모델 별칭(`llm_model_settings`)을 읽어 요청의 `model`로 보냅니다(F-ADM-04, #417).
+ * 별칭은 작업을 시작할 때(LLM을 부를 때마다) 읽으므로 바꾼 값은 다음 작업부터 씁니다.
+ */
+export function createLlmForWorker(
+  env: NodeJS.ProcessEnv,
+  config: DetectionConfig,
+  aliases?: { db: Parameters<typeof createLlmModelPicker>[0]["db"]; sendOpsAlert: SendOpsAlert; logger: Logger },
+): LlmClient | null {
+  const llm = createLlmFromEnv(env, {
     timeoutSec: config.report.llm_timeout_sec,
     mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, INCIDENT_REPORT: mockIncidentReportResponder, REPORT_REJECTION: mockRejectionResponder },
   });
+  const models = readLlmModelEnv(env);
+  if (!llm || !aliases || !models) return llm;
+  void alertRejectedAllowedModels(models, aliases);
+  return withLlmModelAliases(llm, createLlmModelPicker({ ...aliases, models }));
 }
 
 /** 보고서 색인(#165)의 임베딩(`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL`)과 가명 키(`PSEUDONYM_HMAC_KEY`). 제한시간은 `report.llm_timeout_sec`입니다. */

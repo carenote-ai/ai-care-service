@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
-import type { DetectionSettingsResponse, FallSensitivityPreset, FallSensitivityResponse } from "@ai-care/contracts";
+import type { DetectionSettingsResponse, FallSensitivityPreset, FallSensitivityResponse, LlmModelSettingsResponse } from "@ai-care/contracts";
 import { App } from "../../App";
 import { createServices } from "../../services";
 import { SessionProvider } from "../../session/SessionProvider";
@@ -35,15 +35,26 @@ const sensitivity = (preset: FallSensitivityPreset): FallSensitivityResponse => 
   updatedAt: preset === "normal" ? null : "2026-12-15T10:00:00+09:00",
 });
 
+// LLM 모델 별칭(#417) 시험용 값. 06장 3-10의 로컬 예시와 같은 모양입니다.
+const LLM_MODELS: LlmModelSettingsResponse = {
+  allowedModels: ["report", "chat", "ollama"],
+  tasks: [
+    { task: "DOCUMENT_EXTRACT", modelAlias: "report", defaultModel: "report", isDefault: true, updatedAt: null },
+    { task: "DAILY_REPORT", modelAlias: "ollama", defaultModel: "report", isDefault: false, updatedAt: "2026-12-12T10:00:00+09:00" },
+    { task: "CHAT", modelAlias: "chat", defaultModel: "chat", isDefault: true, updatedAt: null },
+  ],
+};
+
 const DEMO: DetectionSettingsResponse = { profile: "demo", items: [{ key: "alert.read_timeout_sec", value: 15 }] };
 
 const ok = (data: unknown): Response => json(200, { data, meta: { traceId: "t" } });
 
-function open(handler: FakeHandler, path = "/settings", fallSensitivity: FakeHandler = () => ok(sensitivity("normal"))) {
+function open(handler: FakeHandler, path = "/settings", fallSensitivity: FakeHandler = () => ok(sensitivity("normal")), llmModels: FakeHandler = () => ok(LLM_MODELS)) {
   const server = new FakeServer();
   server.signInFromOtherApp("TEST-A01");
   server.on("GET", "/settings/detection", handler);
   server.on("GET", "/settings/fall-sensitivity", fallSensitivity);
+  server.on("GET", "/settings/llm-models", llmModels);
   render(
     <MemoryRouter initialEntries={[path]}>
       <SessionProvider services={createServices(server.fetch, "/api/v1")}>
@@ -56,6 +67,8 @@ function open(handler: FakeHandler, path = "/settings", fallSensitivity: FakeHan
 
 const settingsCalls = (server: FakeServer) => server.requests.filter((r) => r.path === "/settings/detection");
 const rowOf = (key: string) => screen.getByRole("rowheader", { name: key }).closest("tr")!;
+const sensitivityCard = () => screen.getByRole("heading", { name: "낙상 감지 민감도" }).closest("section, div") as HTMLElement;
+const llmCard = () => screen.getByRole("heading", { name: "LLM 모델" }).closest("section, div") as HTMLElement;
 
 afterEach(cleanup);
 
@@ -106,10 +119,11 @@ describe("AD-080 설정값 조회", () => {
       }
       expect(settingsTable.querySelectorAll("input, select, textarea, [contenteditable]")).toHaveLength(0);
     }
-    // 바꿀 수 있는 것은 "낙상 감지 민감도" 구역(#673)의 저장 하나뿐입니다. 그 밖에는 저장·수정 버튼이 없습니다.
-    const sensitivityCard = (await screen.findByRole("heading", { name: "낙상 감지 민감도" })).closest("section, div")!;
+    // 바꿀 수 있는 것은 "LLM 모델" 구역(#417)과 "낙상 감지 민감도" 구역(#673)의 저장뿐입니다. 그 밖에는 저장·수정 버튼이 없습니다.
+    await screen.findByRole("heading", { name: "낙상 감지 민감도" });
+    await screen.findByRole("combobox", { name: "문서 추출 모델" });
     const saveButtons = screen.queryAllByRole("button", { name: /저장|수정|변경|적용/ });
-    expect(saveButtons.every((button) => sensitivityCard.contains(button))).toBe(true);
+    expect(saveButtons.every((button) => sensitivityCard().contains(button) || llmCard().contains(button))).toBe(true);
     const main = screen.getByRole("main");
     fireEvent.click(within(main).getByRole("button", { name: "새로 고침" }));
     await waitFor(() => expect(settingsCalls(server)).toHaveLength(2));
@@ -160,7 +174,7 @@ describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
     expect(options.map((o) => o.textContent)).toEqual(["시연(앉아도 감지)", "높음", "보통", "낮음"]);
     expect(options.map((o) => o.value)).toEqual(["sit", "high", "normal", "low"]);
     expect(select.value).toBe("normal");
-    expect(screen.getByText("처음 값")).toBeTruthy();
+    expect(within(sensitivityCard()).getByText("처음 값")).toBeTruthy();
     // 한 줄 설명(12/15 사용자 결정 '가')
     for (const text of ["시연(앉아도 감지): 앉기만 해도 낙상으로 감지. 시연 전용", "높음: 오탐이 늘 수 있음", "보통: 기본값", "낮음: 확실한 낙상만 감지"]) {
       expect(screen.getByText(text)).toBeTruthy();
@@ -184,14 +198,14 @@ describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
     fireEvent.change(select, { target: { value: "sit" } });
     // 고른 선택지의 설명이 선택 상자 아래에 보입니다.
     expect(screen.getAllByText("앉기만 해도 낙상으로 감지. 시연 전용").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    fireEvent.click(within(sensitivityCard()).getByRole("button", { name: "저장" }));
     expect(await screen.findByText("감지 기기는 다음 설정 받기(최대 5분) 뒤부터 적용됩니다")).toBeTruthy();
     const puts = sensitivityCalls(server).filter((r) => r.method === "PUT");
     expect(puts).toHaveLength(1);
     expect(puts[0]!.body).toEqual({ preset: "sit" });
     await waitFor(() => expect(settingsCalls(server).length).toBe(detectionBefore + 1));
     expect(select.value).toBe("sit");
-    expect(screen.queryByText("처음 값")).toBeNull();
+    expect(within(sensitivityCard()).queryByText("처음 값")).toBeNull();
   });
 
   it("저장에 실패하면 오류를 보이고 적용 안내는 보이지 않는다", async () => {
@@ -199,7 +213,7 @@ describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
     server.on("PUT", "/settings/fall-sensitivity", () => error(400, "FALL_SENSITIVITY_NOT_ALLOWED", "고를 수 없는 낙상 감지 민감도입니다."));
     const select = await screen.findByRole("combobox", { name: "낙상 감지 민감도" });
     fireEvent.change(select, { target: { value: "high" } });
-    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    fireEvent.click(within(sensitivityCard()).getByRole("button", { name: "저장" }));
     expect(await screen.findByText("저장하지 못했습니다. 다시 시도해 주세요.")).toBeTruthy();
     expect(screen.queryByText(/뒤부터 적용됩니다/)).toBeNull();
   });
@@ -209,5 +223,76 @@ describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
     expect(await screen.findByText("낙상 감지 민감도를 불러오지 못했습니다.")).toBeTruthy();
     expect(await screen.findByRole("rowheader", { name: "alert.read_timeout_sec" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "낙상 감지 민감도" })).toBeNull();
+  });
+});
+
+describe("AD-080 LLM 모델 (이슈 417)", () => {
+  const llmCalls = (server: FakeServer) => server.requests.filter((r) => r.path.startsWith("/settings/llm-models"));
+  const taskSection = (label: string) => within(llmCard()).getByRole("region", { name: label });
+
+  it("낙상 감지 민감도 구역 위에 작업 세 줄(문서 추출·보고서 생성·보고서 챗봇)이 지금 별칭과 처음 값 표시, 허용 목록의 선택지로 보인다", async () => {
+    open(() => ok(OPERATION));
+    const select = (await screen.findByRole("combobox", { name: "보고서 생성 모델" })) as HTMLSelectElement;
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("LLM 모델")).toBeLessThan(headings.indexOf("낙상 감지 민감도"));
+    expect(within(llmCard()).getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["문서 추출", "보고서 생성", "보고서 챗봇"]);
+    const options = within(select).getAllByRole("option") as HTMLOptionElement[];
+    expect(options.map((o) => o.value)).toEqual(["report", "chat", "ollama"]);
+    expect(options.map((o) => o.textContent)).toEqual(["report (처음 값)", "chat", "ollama"]);
+    expect(select.value).toBe("ollama");
+    expect(within(taskSection("보고서 생성")).queryByText("처음 값")).toBeNull();
+    expect(within(taskSection("문서 추출")).getByText("처음 값")).toBeTruthy();
+    expect(within(taskSection("보고서 챗봇")).getByText("chat", { selector: "span, strong, em, b" })).toBeTruthy();
+  });
+
+  it("고르고 저장하면 그 작업의 별칭만 PUT으로 보내고 '다음 작업부터 적용됩니다'를 보인다", async () => {
+    const server = open(() => ok(OPERATION));
+    server.on("PUT", "/settings/llm-models/DOCUMENT_EXTRACT", ({ body }) =>
+      ok({ task: "DOCUMENT_EXTRACT", modelAlias: (body as { modelAlias: string }).modelAlias, defaultModel: "report", isDefault: false, updatedAt: "2026-12-18T10:00:00+09:00" }),
+    );
+    const select = (await screen.findByRole("combobox", { name: "문서 추출 모델" })) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "ollama" } });
+    fireEvent.click(within(taskSection("문서 추출")).getByRole("button", { name: "저장" }));
+    expect(await within(taskSection("문서 추출")).findByText("다음 작업부터 적용됩니다. 이미 만든 결과는 바뀌지 않습니다.")).toBeTruthy();
+    const puts = llmCalls(server).filter((r) => r.method === "PUT");
+    expect(puts.map((r) => [r.path, r.body])).toEqual([["/settings/llm-models/DOCUMENT_EXTRACT", { modelAlias: "ollama" }]]);
+    expect(select.value).toBe("ollama");
+    expect(within(taskSection("문서 추출")).queryByText("처음 값")).toBeNull();
+  });
+
+  it("처음 값이 허용 목록에 없으면 '처음 값' 선택지가 있고, 고르면 null로 보낸다", async () => {
+    const server = open(() => ok(OPERATION), "/settings", () => ok(sensitivity("normal")), () =>
+      ok({ allowedModels: ["ollama"], tasks: [{ task: "CHAT", modelAlias: "ollama", defaultModel: "chat", isDefault: false, updatedAt: "2026-12-12T10:00:00+09:00" }] }),
+    );
+    server.on("PUT", "/settings/llm-models/CHAT", () => ok({ task: "CHAT", modelAlias: "chat", defaultModel: "chat", isDefault: true, updatedAt: null }));
+    const select = (await screen.findByRole("combobox", { name: "보고서 챗봇 모델" })) as HTMLSelectElement;
+    expect((within(select).getAllByRole("option") as HTMLOptionElement[]).map((o) => o.textContent)).toEqual(["chat (처음 값)", "ollama"]);
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(within(taskSection("보고서 챗봇")).getByRole("button", { name: "저장" }));
+    expect(await within(taskSection("보고서 챗봇")).findByText(/다음 작업부터 적용됩니다/)).toBeTruthy();
+    expect(llmCalls(server).filter((r) => r.method === "PUT")[0]!.body).toEqual({ modelAlias: null });
+    expect(within(taskSection("보고서 챗봇")).getByText("처음 값")).toBeTruthy();
+  });
+
+  it("저장이 거부되면(LLM_MODEL_NOT_ALLOWED) 오류를 보이고 적용 안내는 보이지 않는다", async () => {
+    const server = open(() => ok(OPERATION));
+    server.on("PUT", "/settings/llm-models/DAILY_REPORT", () => error(400, "LLM_MODEL_NOT_ALLOWED", "고를 수 없는 LLM 모델입니다."));
+    const select = await screen.findByRole("combobox", { name: "보고서 생성 모델" });
+    fireEvent.change(select, { target: { value: "chat" } });
+    fireEvent.click(within(taskSection("보고서 생성")).getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("저장하지 못했습니다. 허용된 모델인지 확인하고 다시 시도해 주세요.")).toBeTruthy();
+    expect(screen.queryByText(/다음 작업부터 적용됩니다/)).toBeNull();
+  });
+
+  it("서버가 칸을 더 보내도(주소·키처럼 보이는 칸) 그리지 않고, 불러오지 못하면 그 구역에만 오류를 보인다", async () => {
+    open(() => ok(OPERATION), "/settings", () => ok(sensitivity("normal")), () =>
+      ok({ ...LLM_MODELS, baseUrl: "leak-marker-url", tasks: LLM_MODELS.tasks.map((t) => ({ ...t, apiKey: "leak-marker-key" })) }),
+    );
+    await screen.findByRole("combobox", { name: "문서 추출 모델" });
+    expect(document.body.textContent).not.toContain("leak-marker");
+    cleanup();
+    open(() => ok(OPERATION), "/settings", () => ok(sensitivity("normal")), () => error(500, "INTERNAL_ERROR", "서버 오류"));
+    expect(await screen.findByText("LLM 모델 설정을 불러오지 못했습니다.")).toBeTruthy();
+    expect(await screen.findByRole("combobox", { name: "낙상 감지 민감도" })).toBeTruthy();
   });
 });
