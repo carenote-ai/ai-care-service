@@ -115,6 +115,7 @@ import {
   LlmModelTaskSetting,
   LlmModelUpdateRequest,
 } from "./settings/index.js";
+import { TestAnalysisRequest, TestAnalysisResponse } from "./test-analyses/index.js";
 import { MockFallInProgressDetails, MockFallRequest, MockFallResponse, MockFallTargetsResponse } from "./mock-falls/index.js";
 import {
   AdminDeviceListItem,
@@ -323,6 +324,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "mock-fall-request": MockFallRequest,
   "mock-fall-response": MockFallResponse,
   "mock-fall-in-progress-details": MockFallInProgressDetails,
+  "test-analysis-request": TestAnalysisRequest,
+  "test-analysis-response": TestAnalysisResponse,
   "detection-settings-response": DetectionSettingsResponse,
   "llm-model-settings-response": LlmModelSettingsResponse,
   "llm-model-task-setting": LlmModelTaskSetting,

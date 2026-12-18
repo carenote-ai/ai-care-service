@@ -170,7 +170,7 @@
 | GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
 | PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계. 쿼리 `from`(이상)·`to`(미만, 감지 시각, 둘 다 필수). 응답은 사건 수(전체·종류별·결과별·이어 간 사건 수), 오탐률, 응답 시간(발송 → 열람·조치의 건수·평균·중앙값), 단계별 종료(1차·2차·119·진행 중의 건수·비율), 보고서 승인까지 걸린 시간. 모양은 `packages/contracts`의 `StatisticsResponse`(PR #910, 이슈 #190) `[제안]`. 배정 대상자의 사건만, 테스트 사건 제외 |
-| POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
+| POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정. 요청 `answer`·`imageWidth`·`imageHeight`·`frames`, 응답 `result`·`outcome`·`score`·`features` (3-13). `[제안]` 보안 확인 전 (이슈 #195) |
 | GET | `/mock-fall-targets` | AD | F-ADM-05 | 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기 (3-11). v0.19 `[제안]` |
 | POST | `/mock-falls` | AD | F-ADM-05 | 모의 낙상 보내기. 요청 `deviceId`, `scenario`(`MockFallScenario`). 201과 만든 사건. 403 `MOCK_FALL_DISABLED`, 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`·`MOCK_FALL_INCIDENT_IN_PROGRESS` (3-11). v0.19 `[제안]` (보안 확인 전) |
 | GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
@@ -585,6 +585,23 @@
 - 저장은 한 트랜잭션입니다: `fall_sensitivity_settings`의 줄을 쓰고, 새 묶음을 반영한 감지 값과 설정 버전을 `detection_config_versions`에 넣고(이미 있으면 그대로), 감사 로그 `ADMIN_FALL_SENSITIVITY_CHANGED`(`detail`: `previousPreset`, `newPreset`)를 남깁니다. 감지 기기는 다음 설정 받기(`device.config_poll_min`) 뒤부터 새 값을 씁니다.
 - `GET`은 `ADMIN_SETTINGS_VIEWED`를 남깁니다(2장 F-OPS-05).
 - API 경로, 요청·응답 칸, 오류 코드, 테이블, 감사 로그 이름은 모두 `[제안]`입니다. v0.19 (부록 B 327번)
+
+### 3-13. 검증용 영상 분석 `POST /test-analyses` (이슈 #195)
+
+```json
+{
+  "answer": "FALL",
+  "imageWidth": 640,
+  "imageHeight": 480,
+  "frames": [{ "t": 0, "lm": [[0.5, 0.5, 0.0, 0.9]] }]
+}
+```
+
+- `answer`는 `FALL`(낙상)·`DAILY`(일상 동작), `frames[].lm`은 관절 33개 `[x, y, z, 신뢰도]`(3-1과 같은 순서·형식), `t`는 영상 시작에서 지난 밀리초로 앞 프레임보다 커야 합니다. 프레임은 1~3000개이고, 사람이 없는 프레임은 보내지 않고 건너뜁니다. 어긋나면 400 `VALIDATION_FAILED`입니다.
+- 응답 `200`의 `data`: `result`(`FALL_DETECTED`·`NOT_DETECTED`), `outcome`(정답과 견준 `TRUE_POSITIVE`·`FALSE_POSITIVE`·`FALSE_NEGATIVE`·`TRUE_NEGATIVE`), `score`·`features`·`confirmedAtMs`(확정하지 않았으면 `null`), `analyzedFrames`.
+- 서버는 감지 앱과 같은 판정(F-DET-01·02)을 서버의 지금 감지 설정(관리자가 고른 낙상 감지 민감도 묶음 포함)으로 돌립니다. 사건·알림·119·감사 로그 외의 기록을 만들지 않고 좌표와 결과를 저장하지 않습니다. 관리자(AD)가 아니면 403입니다.
+- 원본 영상은 서버로 보내지 않습니다(F-DET-09 1번).
+- `[제안]` 보안 확인 전: 좌표 기반 서버 판정은 부록 B 67번(판정을 두 번 구현하지 않음)·보안 확인 12/9(#308 S5)와 어긋납니다. 요청 크기 상한(프레임 3000개)은 계약의 형식 제한입니다.
 
 ## 4. SQS 메시지
 

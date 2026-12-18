@@ -1,0 +1,94 @@
+{
+  "$id": "ai-care/contracts/test-analysis-response.schema.json",
+  "title": "test-analysis-response",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "result": {
+      "type": "string",
+      "enum": [
+        "FALL_DETECTED",
+        "NOT_DETECTED"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "TRUE_POSITIVE",
+        "FALSE_POSITIVE",
+        "FALSE_NEGATIVE",
+        "TRUE_NEGATIVE"
+      ]
+    },
+    "score": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "features": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hipDropSpeed": {
+              "type": "number"
+            },
+            "torsoAngleChangeDeg": {
+              "type": "number"
+            },
+            "torsoAngleChangeSec": {
+              "type": "number"
+            },
+            "boxRatioFlipped": {
+              "type": "boolean"
+            },
+            "stillSec": {
+              "type": "number"
+            },
+            "isSleepHours": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hipDropSpeed",
+            "torsoAngleChangeDeg",
+            "torsoAngleChangeSec",
+            "boxRatioFlipped",
+            "stillSec"
+          ],
+          "additionalProperties": {}
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "confirmedAtMs": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "analyzedFrames": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "result",
+    "outcome",
+    "score",
+    "features",
+    "confirmedAtMs",
+    "analyzedFrames"
+  ],
+  "additionalProperties": {}
+}
