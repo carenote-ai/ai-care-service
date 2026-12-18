@@ -15,6 +15,8 @@ pnpm --filter @ai-care/device-simulator simulate heartbeat --count 3 --interval 
 pnpm --filter @ai-care/device-simulator simulate heartbeat --status low-battery   # 배터리 경고 (high-temp는 온도 경고)
 pnpm --filter @ai-care/device-simulator simulate heartbeat --status cut           # 한 번 보내고 멈춤: 180초 뒤 끊김
 pnpm --filter @ai-care/device-simulator simulate activity --hours 24              # 활동 요약 하루치
+pnpm --filter @ai-care/device-simulator simulate help-request                # 도움 요청: 취소하지 않음 → 5초 뒤 119(모의)
+pnpm --filter @ai-care/device-simulator simulate help-request --scenario cancel  # 도움 요청: 5초 안에 취소
 pnpm --filter @ai-care/device-simulator simulate scenarios
 ```
 
@@ -25,6 +27,15 @@ pnpm --filter @ai-care/device-simulator simulate scenarios
 | `lying` (기본) | 낙상 이벤트 → 사건 모드 좌표(누운 자세) → 재확인 요청 때도 누운 채로 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄, 또는 사건이 끝남(모의 119·조치·회복, 이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
 | `recover` | 낙상 이벤트 → 누운 좌표 → 재확인 요청이 오면 2초에 걸쳐 일어나 선 자세 좌표 전송 | 서버가 `INCIDENT_MODE_STOP` 보냄, 또는 사건이 끝남(회복·조치, 이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
 | `cut` | 낙상 이벤트 → 누운 좌표 → 재확인 요청이 오면 실시간 연결을 끊고 좌표를 더 보내지 않음(판정 불가) | 사건이 끝남(이유 `INCIDENT_ENDED`), 또는 `--max-seconds` |
+
+도움 요청 각본(`help-request`, #170). 도움 요청은 기기 이벤트가 아니라 대상자 폰이 `POST /help-requests`로 보냅니다(02 F-OPS-08 표, 06장 3-1). 그래서 기기 토큰이 아니라 시드의 시뮬레이터 대상자 폰(`SIMULATOR_PHONE_ID`, 시드 `SEED_IDS.recipientPhones.simulator`) 토큰을 씁니다. 토큰은 `--token`, 환경변수 `RECIPIENT_PHONE_TOKEN`, 로컬 서명(접속 주소가 이 컴퓨터일 때 `AUTH_JWT_SECRET`) 순서로 정합니다. `--phone-id`로 다른 폰을 고를 수 있습니다.
+
+| 이름 | 흐름 | 끝나는 조건 |
+|---|---|---|
+| `call` (기본) | 도움 요청 → 취소하지 않고 기다림 → `GET /recipient-devices/me`로 119 접수 결과를 1초마다 봄 | 접수 결과 `ACCEPTED`·`FAILED`, 또는 취소 마감 뒤 30초(`HELP_CALL_WATCH_SEC`) |
+| `cancel` | 도움 요청 → 1초(`HELP_CANCEL_AFTER_SEC`) 뒤 취소(`POST /help-requests/{incidentId}/cancellation`) | 취소 응답 |
+
+진행 중인 사건이 있으면 서버가 새 사건 없이 그 사건에 도움 요청을 기록하고 바로 119로 넘깁니다(결과 `MERGED`, 취소할 수 없음). 1시간 상한을 넘으면 429 `HELP_REQUEST_LIMITED`(결과 `REJECTED`)입니다.
 
 공통 동작:
 

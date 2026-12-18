@@ -4,20 +4,23 @@ import { parseArgs, parseEnv } from "node:util";
 import { LyingRule } from "@ai-care/contracts";
 import { runActivityBatches, type ActivityProfileName } from "./activity.js";
 import { createApiClient, type FetchLike } from "./api.js";
-import { DEFAULT_ACTIVITY_HOURS, DEFAULT_API_PORT, DEFAULT_MAX_SECONDS, MAX_ACTIVITY_HOURS, DEFAULT_STREAM_FPS, HEARTBEAT_INTERVAL_SEC, SIMULATOR_DEVICE_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
+import { DEFAULT_ACTIVITY_HOURS, DEFAULT_API_PORT, DEFAULT_MAX_SECONDS, MAX_ACTIVITY_HOURS, DEFAULT_STREAM_FPS, HEARTBEAT_INTERVAL_SEC, SIMULATOR_DEVICE_ID, SIMULATOR_PHONE_ID, SIMULATOR_PHONE_TOKEN_ID, SIMULATOR_TOKEN_ID } from "./defaults.js";
 import { SimulatorError } from "./errors.js";
 import type { HeartbeatStatus } from "./events.js";
 import { openDeviceLink, realtimeUrl, type DeviceLink, type SocketFactory, type SocketLike } from "./realtime.js";
+import { HELP_SCENARIOS, isHelpScenarioName, runHelpRequestScenario } from "./help-request.js";
+import { createPhoneApiClient } from "./phone-api.js";
 import { isScenarioName, runFallScenario, runHeartbeats, runHeartbeatsForDevices, runLongLying, SCENARIOS, systemClock } from "./scenarios.js";
 import { ACTIVITY_SEED_DEVICES, conflictingOptions, SEED_DEVICES } from "./seed-devices.js";
 import { chooseConfigVersion } from "./config-version.js";
-import { resolveDeviceToken } from "./token.js";
+import { resolveDeviceToken, resolveRecipientPhoneToken } from "./token.js";
 
 // 감지 앱 없이 이벤트를 보내는 시뮬레이터 명령줄 (이슈 #92, 명세 02 F-OPS-08).
 //   fall       낙상 각본: 낙상 감지 이벤트 → 사건 모드 좌표 → 재확인 좌표
 //   long-lying 장시간 누움 감지 이벤트 (서버는 #174 전까지 503)
 //   heartbeat  heartbeat만 보냄 (`--all-seed-devices`면 시드 기기 3대 모두)
 //   activity   활동 요약(지난 몇 시간분)을 보냄. 기본은 시드의 안방·거실 기기 (#380)
+//   help-request 도움 요청 각본(대상자 폰 토큰으로 `POST /help-requests`): call(5초 뒤 119), cancel(5초 안에 취소) (#170)
 //   scenarios  각본 목록
 // 기기 토큰은 `--token` 또는 환경변수 `DEVICE_TOKEN`으로 받습니다. 둘 다 없고 접속 주소가 이 컴퓨터(localhost)이면
 // `AUTH_JWT_SECRET`으로 시드의 시뮬레이터 기기 토큰을 직접 만듭니다. 토큰 값은 출력하지 않습니다.
@@ -31,6 +34,7 @@ const USAGE = `사용법:
   simulate heartbeat --all-seed-devices [옵션]      시드 기기 3대(안방·거실·시뮬레이터) 모두에 heartbeat. 시연 중 홈이 "정상"으로 보이게 함
   simulate activity [--hours N]                      지난 N시간분(기본 ${DEFAULT_ACTIVITY_HOURS}) 활동 요약. 기본은 시드 기기 안방·거실 두 대.
                                                      --device-id·--token을 주면 그 기기 하나만 보냄. 다시 보내도 서버에 한 번만 남음
+  simulate help-request [--scenario call|cancel]    도움 요청(대상자 폰 토큰). call은 요청 뒤 5초에 119, cancel은 5초 안에 취소
   simulate scenarios                                 각본 목록
 
 옵션:
@@ -38,7 +42,8 @@ const USAGE = `사용법:
   --device-id <ID>       기기 ID (기본: 시드의 시뮬레이터 기기)
   --token-id <값>        로컬 토큰의 jti (기본: 시드의 시뮬레이터 기기 토큰 ID)
   --all-seed-devices     heartbeat 전용. 시드 기기 3대에 각자 로컬 토큰으로 보냄(--token·--device-id·--token-id와 같이 쓸 수 없음)
-  --token <값>           기기 토큰. 환경변수 DEVICE_TOKEN으로도 받음. 쉘 기록에 남으니 환경변수를 권장합니다
+  --token <값>           기기 토큰(help-request는 대상자 폰 토큰). 환경변수 DEVICE_TOKEN(help-request는 RECIPIENT_PHONE_TOKEN)으로도 받음. 쉘 기록에 남으니 환경변수를 권장합니다
+  --phone-id <ID>        help-request 전용. 대상자 폰 ID (기본: 시드의 시뮬레이터 대상자 폰)
   --fps <수>             사건 모드 좌표 빈도 (기본 ${DEFAULT_STREAM_FPS})
   --max-seconds <초>     사건 모드가 끝나지 않을 때 멈출 시간 (기본 ${DEFAULT_MAX_SECONDS})
   --no-realtime          WebSocket 없이 낙상 이벤트만 보냄
@@ -75,12 +80,13 @@ function parseCommandLine(args: string[]) {
   return parseArgs({
     args,
     options: {
-      scenario: { type: "string", default: "lying" },
+      scenario: { type: "string" },
       rule: { type: "string", default: "FLOOR" },
       status: { type: "string", default: "normal" },
       "api-url": { type: "string" },
       "device-id": { type: "string" },
       "token-id": { type: "string" },
+      "phone-id": { type: "string" },
       "all-seed-devices": { type: "boolean", default: false },
       token: { type: "string" },
       fps: { type: "string" },
@@ -132,9 +138,12 @@ async function main(argv: string[]): Promise<number> {
     for (const scenario of Object.values(SCENARIOS)) {
       console.log(`fall --scenario ${scenario.name}  ${scenario.title}`);
     }
+    for (const scenario of Object.values(HELP_SCENARIOS)) {
+      console.log(`help-request --scenario ${scenario.name}  ${scenario.title}`);
+    }
     return 0;
   }
-  if (command !== "fall" && command !== "long-lying" && command !== "heartbeat" && command !== "activity") {
+  if (command !== "fall" && command !== "long-lying" && command !== "heartbeat" && command !== "activity" && command !== "help-request") {
     console.error(`알 수 없는 명령입니다: ${command}\n\n${USAGE}`);
     return 2;
   }
@@ -151,13 +160,43 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const env = readLocalEnv(["AUTH_JWT_SECRET", "API_PORT", "DEVICE_TOKEN"]);
+  const env = readLocalEnv(["AUTH_JWT_SECRET", "API_PORT", "DEVICE_TOKEN", "RECIPIENT_PHONE_TOKEN"]);
   const apiUrl = values["api-url"] ?? `http://localhost:${env.API_PORT ?? DEFAULT_API_PORT}`;
 
   const abort = new AbortController();
   process.once("SIGINT", () => abort.abort());
   const log = (line: string) => console.log(line);
   const clock = systemClock;
+
+  if (command === "help-request") {
+    // 도움 요청은 기기 이벤트가 아니라 대상자 폰 토큰으로 보냅니다(02 F-OPS-08 표, 06장 3-1). 기기 옵션과 같이 줄 수 없습니다.
+    const conflicts = [...conflictingOptions(values), ...(values["all-seed-devices"] ? ["--all-seed-devices"] : [])];
+    if (conflicts.length > 0) {
+      console.error(`help-request는 ${conflicts.join(", ")}를 쓰지 않습니다(대상자 폰 토큰을 씁니다)\n\n${USAGE}`);
+      return 2;
+    }
+    const name = values.scenario ?? "call";
+    if (!isHelpScenarioName(name)) {
+      console.error(`알 수 없는 각본입니다: ${name}. 목록: ${Object.keys(HELP_SCENARIOS).join(", ")}`);
+      return 2;
+    }
+    const phoneId = values["phone-id"] ?? SIMULATOR_PHONE_ID;
+    const resolved = resolveRecipientPhoneToken({
+      tokenArgument: values.token,
+      tokenEnvironment: env.RECIPIENT_PHONE_TOKEN,
+      secret: env.AUTH_JWT_SECRET,
+      apiUrl,
+      recipientDeviceId: phoneId,
+      tokenId: SIMULATOR_PHONE_TOKEN_ID,
+    });
+    const scenario = HELP_SCENARIOS[name];
+    log(`각본 "${scenario.name}": ${scenario.title}`);
+    log(`${apiUrl} · 대상자 폰 ${phoneId} · 토큰 ${resolved.source === "LOCAL_SIGNED" ? "로컬에서 만듦" : "받은 값 사용"}`);
+    const api = createPhoneApiClient({ baseUrl: apiUrl, token: resolved.token, fetch: realFetch });
+    const result = await runHelpRequestScenario({ api, clock, log, signal: abort.signal }, { scenario });
+    log(`끝: 사건 ${result.incidentId ?? "없음"}, 결과 ${result.outcome}`);
+    return result.outcome === "REJECTED" ? 1 : 0;
+  }
 
   if (command === "activity") {
     const hours = numberOption("hours", values.hours, DEFAULT_ACTIVITY_HOURS, 1);
@@ -260,7 +299,7 @@ async function main(argv: string[]): Promise<number> {
     return result.isOk ? 0 : 1;
   }
 
-  const scenarioName = values.scenario as string;
+  const scenarioName = values.scenario ?? "lying";
   if (!isScenarioName(scenarioName)) {
     console.error(`알 수 없는 각본입니다: ${scenarioName}. 목록: ${Object.keys(SCENARIOS).join(", ")}`);
     return 2;

@@ -149,6 +149,7 @@ export {
   createHelpGraceHandlers,
   createHelpRequest,
   escalateByHelp,
+  helpCancelRemainingSec,
   noRecipientPhones,
   replySelfCheck,
   requestSelfChecks,

@@ -25,6 +25,8 @@ export const SEED_IDS = {
   guardianLink: id("40000000", 1),
   // `simulator`는 감지 앱 대신 이벤트 시뮬레이터(`tools/device-simulator`, #92)가 쓰는 기기입니다("데모 모드 허용"을 켠 기기).
   devices: { bedroom: id("50000000", 1), livingRoom: id("50000000", 2), simulator: id("50000000", 3) },
+  // 이벤트 시뮬레이터(`tools/device-simulator`, #170)가 도움 요청을 보낼 때 쓰는 대상자 폰. 시드의 대상자 한 명에 한 대입니다.
+  recipientPhones: { simulator: id("52000000", 1) },
   visitLogs: { visit: id("60000000", 1), phone: id("60000000", 2) },
   incidents: { resolved: id("70000000", 1), dismissed: id("70000000", 2) },
   // 지난 사건 둘이 감지된 카메라(`incident_devices`)의 행 ID. 이 표에는 유일 제약이 없어 고정 ID로 두 번 넣기를 막습니다(#280).
@@ -43,6 +45,14 @@ export const SEED_DEVICE_TOKEN_IDS = {
   bedroom: "seed-device-token-bedroom",
   livingRoom: "seed-device-token-living-room",
   simulator: "seed-device-token-simulator",
+} as const;
+
+/**
+ * 대상자 폰 토큰의 식별자(`recipient_devices.token_id`). 토큰 자체는 저장하지 않고, 필요할 때
+ * `signRecipientDeviceToken({ recipientDeviceId, tokenId }, AUTH_JWT_SECRET)`(`backend/api/src/recipient-devices/recipient-device-token.ts`)로 만듭니다.
+ */
+export const SEED_RECIPIENT_PHONE_TOKEN_IDS = {
+  simulator: "seed-recipient-phone-token-simulator",
 } as const;
 
 /**

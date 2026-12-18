@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { FcmNotificationData } from "@ai-care/contracts";
 import type { DispatchRequest } from "./dispatcher.js";
-import { createFcmDevicePush, createFcmDispatcher, type FcmClient, type FcmMessage, type FcmSendOutcome, type FcmTokenStore } from "./fcm-dispatcher.js";
+import { createFcmDevicePush, createFcmDispatcher, type FcmClient, type FcmMessage, type FcmSendOutcome, type FcmTokenStore, type PushTokenOwner } from "./fcm-dispatcher.js";
 import { createLogger } from "../logger.js";
 
 // FCM 발송기 시험 (#98 중간발표 범위). 실제 FCM은 부르지 않고 가짜 클라이언트·메모리 토큰 저장소를 씁니다.
@@ -31,7 +31,7 @@ function memoryStore(tokens: string[]): FcmTokenStore & { deleted: string[] } {
   return {
     deleted,
     listTokens: async () => tokens.filter((t) => !deleted.includes(t)),
-    deleteToken: async (_userId, token) => void deleted.push(token),
+    deleteToken: async (_owner, token) => void deleted.push(token),
   };
 }
 
@@ -120,12 +120,41 @@ describe("FCM 발송기 (#98 중간발표)", () => {
     expect(lines.join("\n")).toContain("토큰이 없어");
   });
 
-  it("받는 사람이 없는 알림(대상자 폰)은 FCM을 부르지 않고 성공으로 돌려준다", async () => {
+  it("사용자도 대상자 폰도 없는 알림은 FCM을 부르지 않고 성공으로 돌려준다", async () => {
     const client = fakeClient(() => ({ ok: true }));
     const { dispatcher } = setup(["tok-a"], client);
-    const result = await dispatcher.dispatch(request({ userId: null }));
+    const result = await dispatcher.dispatch(request({ userId: null, recipientDeviceId: null }));
     expect(result.ok).toBe(true);
     expect(client.sent).toHaveLength(0);
+  });
+
+  it("대상자 폰으로 가는 알림(#170)은 그 폰의 토큰으로 보내고, 무효 토큰은 그 폰 것만 지운다", async () => {
+    const phoneId = randomUUID();
+    const owners: unknown[] = [];
+    const deletes: unknown[] = [];
+    const store: FcmTokenStore = {
+      listTokens: async (owner) => {
+        owners.push(owner);
+        return ["tok-phone", "tok-dead"];
+      },
+      deleteToken: async (owner, token) => void deletes.push([owner, token]),
+    };
+    const client = fakeClient((message) => (message.token === "tok-dead" ? { ok: false, code: "UNREGISTERED" } : { ok: true }));
+    const { dispatcher } = setup([], client, store as FcmTokenStore & { deleted: string[] });
+    const result = await dispatcher.dispatch(request({ userId: null, recipientDeviceId: phoneId, type: "SELF_CHECK", ackToken: null }));
+    expect(result.ok).toBe(true);
+    expect(owners).toEqual([{ recipientDeviceId: phoneId }]);
+    expect(client.sent.map((m) => [m.token, m.data.type, m.android.priority])).toEqual([
+      ["tok-phone", "SELF_CHECK", "HIGH"],
+      ["tok-dead", "SELF_CHECK", "HIGH"],
+    ]);
+    expect(deletes).toEqual([[{ recipientDeviceId: phoneId }, "tok-dead"]]);
+  });
+
+  it("대상자 폰에 토큰이 없으면 사용자와 같게 실패(UNREGISTERED)다", async () => {
+    const client = fakeClient(() => ({ ok: true }));
+    const { dispatcher } = setup([], client);
+    expect(await dispatcher.dispatch(request({ userId: null, recipientDeviceId: randomUUID(), ackToken: null }))).toEqual({ ok: false, error: "UNREGISTERED" });
   });
 
   it("무효 토큰(UNREGISTERED) 응답이면 그 토큰만 지운다. 다른 토큰이 받았으면 성공이다", async () => {
@@ -153,12 +182,12 @@ describe("FCM 발송기 (#98 중간발표)", () => {
   });
 
   it("토큰 지우기는 받는 사람(userId)과 함께 부른다", async () => {
-    const calls: Array<[string, string]> = [];
-    const store = { deleted: [] as string[], listTokens: async () => ["tok-a"], deleteToken: async (userId: string, token: string) => void calls.push([userId, token]) };
+    const calls: Array<[PushTokenOwner, string]> = [];
+    const store = { deleted: [] as string[], listTokens: async () => ["tok-a"], deleteToken: async (owner: PushTokenOwner, token: string) => void calls.push([owner, token]) };
     const client = fakeClient(() => ({ ok: false, code: "UNREGISTERED" }));
     const { dispatcher } = setup([], client, store);
     await dispatcher.dispatch(request());
-    expect(calls).toEqual([[USER, "tok-a"]]);
+    expect(calls).toEqual([[{ userId: USER }, "tok-a"]]);
   });
 
   it("바깥 마감(deadlineAtMs)이 있으면 남은 시간만 제한시간으로 쓰고, 설정값을 넘지 않는다", async () => {

@@ -1,7 +1,7 @@
 import { FcmNotificationData } from "@ai-care/contracts";
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
-import { pushTokens } from "../db/schema/index.js";
+import { and, eq, isNull } from "drizzle-orm";
+import { pushTokens, recipientDevices } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
 import type { PushResult, PushSender } from "../push/fake-push.js";
 import type { OutboxDatabase } from "../queue/outbox.js";
@@ -38,20 +38,34 @@ export interface FcmClient {
   send(message: FcmMessage, options: { timeoutMs: number }): Promise<FcmSendOutcome>;
 }
 
+/** 푸시 토큰의 주인: 사용자 또는 대상자 폰(#169·#170). `push_tokens`는 둘 중 하나만 가집니다. */
+export type PushTokenOwner = { userId: string } | { recipientDeviceId: string };
+
 export interface FcmTokenStore {
-  listTokens(userId: string): Promise<string[]>;
-  /** 그 사용자의 토큰만 지웁니다(다른 사용자가 같은 토큰 값을 가졌어도 건드리지 않음). */
-  deleteToken(userId: string, token: string): Promise<void>;
+  /** 대상자 폰은 연결을 끊지 않은 폰의 토큰만 돌려줍니다(끊은 폰에는 보내지 않음). */
+  listTokens(owner: PushTokenOwner): Promise<string[]>;
+  /** 그 주인의 토큰만 지웁니다(다른 주인이 같은 토큰 값을 가졌어도 건드리지 않음). */
+  deleteToken(owner: PushTokenOwner, token: string): Promise<void>;
 }
+
+const ownerCondition = (owner: PushTokenOwner) => ("userId" in owner ? eq(pushTokens.userId, owner.userId) : eq(pushTokens.recipientDeviceId, owner.recipientDeviceId));
 
 export function createDbFcmTokenStore(db: Pick<OutboxDatabase, "select" | "delete">): FcmTokenStore {
   return {
-    async listTokens(userId) {
-      const rows = await db.select({ fcmToken: pushTokens.fcmToken }).from(pushTokens).where(eq(pushTokens.userId, userId));
+    async listTokens(owner) {
+      if ("userId" in owner) {
+        const rows = await db.select({ fcmToken: pushTokens.fcmToken }).from(pushTokens).where(ownerCondition(owner));
+        return rows.map((row) => row.fcmToken);
+      }
+      const rows = await db
+        .select({ fcmToken: pushTokens.fcmToken })
+        .from(pushTokens)
+        .innerJoin(recipientDevices, eq(recipientDevices.id, pushTokens.recipientDeviceId))
+        .where(and(ownerCondition(owner), isNull(recipientDevices.revokedAt)));
       return rows.map((row) => row.fcmToken);
     },
-    async deleteToken(userId, token) {
-      await db.delete(pushTokens).where(and(eq(pushTokens.userId, userId), eq(pushTokens.fcmToken, token)));
+    async deleteToken(owner, token) {
+      await db.delete(pushTokens).where(and(ownerCondition(owner), eq(pushTokens.fcmToken, token)));
     },
   };
 }
@@ -97,14 +111,16 @@ export function createFcmDispatcher(deps: FcmDispatcherDeps): NotificationDispat
         ...(request.incidentId !== null ? { incidentId: request.incidentId } : {}),
         traceId: request.traceId,
       };
-      // 받는 사람이 없는 알림(대상자 폰)은 FCM으로 보내지 않습니다.
-      if (request.userId === null) {
+      // 받는 사람은 사용자 또는 대상자 폰(`SELF_CHECK`·`DEVICE_OFFLINE` 등, #170)입니다. 둘 다 없으면 보낼 곳이 없습니다.
+      const owner: PushTokenOwner | null =
+        request.userId !== null ? { userId: request.userId } : request.recipientDeviceId ? { recipientDeviceId: request.recipientDeviceId } : null;
+      if (owner === null) {
         return { ok: true, acceptedAt: now() };
       }
       let list: string[];
       let data: Record<string, string>;
       try {
-        list = await tokens.listTokens(request.userId);
+        list = await tokens.listTokens(owner);
         data = buildFcmData(request);
       } catch {
         logger.warn("FCM 발송 준비 실패", { ...fields, reason: "FCM_ERROR" });
@@ -140,7 +156,7 @@ export function createFcmDispatcher(deps: FcmDispatcherDeps): NotificationDispat
       });
       for (const token of invalid) {
         try {
-          await tokens.deleteToken(request.userId, token);
+          await tokens.deleteToken(owner, token);
         } catch {
           logger.warn("무효 푸시 토큰을 지우지 못함", fields);
         }

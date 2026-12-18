@@ -13,10 +13,10 @@ import type { Outbox } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 
 // 도움 요청·취소·본인 확인의 답 (명세 03 F-DET-05, F-INC-12, 06장 3-2, 이슈 #170).
-// 대상자 폰(F-AUTH-11)만 부릅니다. 대상자 폰 토큰 확인은 #169가 만들기 전까지 부르는 쪽이 넘깁니다(`RecipientDeviceVerifier`).
+// 대상자 폰(F-AUTH-11)만 부릅니다. 대상자 폰 토큰 확인은 라우터가 넘겨받은 함수(`RecipientDeviceVerifier`)로 합니다.
 // 로그에는 ID·코드만 남깁니다.
 
-/** 대상자 폰 토큰으로 확인한 폰. 토큰 확인은 #169(`recipient_devices`)의 몫입니다. */
+/** 대상자 폰 토큰으로 확인한 폰(`recipient_devices`, #169). */
 export interface RecipientPhone {
   recipientDeviceId: string;
   recipientId: string;

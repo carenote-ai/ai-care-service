@@ -6,8 +6,8 @@ import { z } from "zod";
 import { createHelpRequestsService, type HelpRequestsDeps, type RecipientPhone } from "./help-requests.service.js";
 
 // 도움 요청 API (명세 03 F-DET-05, F-INC-12, 06장 3-2, 이슈 #170). 대상자 폰 토큰으로만 부릅니다.
-// 대상자 폰 토큰(`RECIPIENT` 역할, `recipient_devices`)은 #169가 만듭니다. 그 전에는 서버(`main.ts`)가 이 경로를 열지 않고,
-// 시험은 가짜 확인 함수를 넘깁니다. 토큰이 없거나 맞지 않으면 401 `AUTH_TOKEN_INVALID`입니다(끊긴 폰의 401 `DEVICE_TOKEN_REVOKED`는 #169의 확인 함수가 던짐).
+// 서버(`main.ts`)는 대상자 폰 토큰 확인(#169, `createRecipientDeviceVerifier`)을 넘겨 이 경로를 엽니다. 시험 일부는 가짜 확인 함수를 넘깁니다.
+// 토큰이 없거나 맞지 않으면 401 `AUTH_TOKEN_INVALID`입니다(끊긴 폰의 401 `DEVICE_TOKEN_REVOKED`는 #169의 확인 함수가 던짐).
 
 /** 요청의 `Authorization` 머리글로 대상자 폰을 확인합니다. 모르는 토큰이면 null. 끊긴 폰이면 확인 함수가 오류를 던집니다. */
 export type RecipientDeviceVerifier = (request: FastifyRequest) => Promise<RecipientPhone | null>;

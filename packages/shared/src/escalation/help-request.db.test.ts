@@ -270,6 +270,7 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
 
     it("대상자 폰마다 SELF_CHECK를 긴급 채널로 넣고 PUSH_SEND는 target GENERAL, step 없음이다", async () => {
       const w = await world();
+      await env.db.insert(schema.pushTokens).values({ recipientDeviceId: w.phoneId, fcmToken: `test-only-${randomUUID()}`, platform: "android", isNotificationEnabled: true, isEmergencyChannelEnabled: true });
       const fall = await createIncident(env.db, w.recipientId, "NOTIFYING_1ST");
       const ids = await env.outbox.transaction((ctx) => requestSelfChecks(ctx, { incidentId: fall.id, traceId: fall.traceId, phoneIds: [w.phoneId], at: new Date() }));
       expect(ids).toHaveLength(1);
@@ -278,6 +279,16 @@ describe.skipIf(!TEST_DB_URL)("도움 요청과 본인 확인 (#170)", () => {
       const [push] = (await env.db.select().from(outboxMessages)).filter((m) => JSON.stringify(m.envelope).includes(ids[0]!));
       expect(push!.queue).toBe("EMERGENCY");
       expect((push!.envelope as Extract<QueueMessage, { type: "PUSH_SEND" }>).payload).toMatchObject({ step: null, target: "GENERAL" });
+    });
+
+    it("푸시 토큰을 올리지 않은 대상자 폰에는 알림 행만 남기고 PUSH_SEND를 넣지 않는다(DLQ·운영 알림 없음)", async () => {
+      const w = await world();
+      const fall = await createIncident(env.db, w.recipientId, "NOTIFYING_1ST");
+      const ids = await env.outbox.transaction((ctx) => requestSelfChecks(ctx, { incidentId: fall.id, traceId: fall.traceId, phoneIds: [w.phoneId], at: new Date() }));
+      expect(ids).toHaveLength(1);
+      const [row] = await env.db.select().from(notifications).where(eq(notifications.id, ids[0]!));
+      expect([row!.type, row!.status, row!.recipientDeviceId]).toEqual(["SELF_CHECK", "QUEUED", w.phoneId]);
+      expect((await env.db.select().from(outboxMessages)).filter((m) => JSON.stringify(m.envelope).includes(ids[0]!))).toHaveLength(0);
     });
 
     it("'괜찮아요'는 오탐(SELF_CONFIRM)으로 끝내고 닫은 뒤 확인을 시작한다", async () => {
