@@ -35,6 +35,7 @@ import { createTimelineService } from "../incidents/timeline.service.js";
 import { recordSensitiveView } from "../audit-logs/sensitive-view.js";
 import { adminContentOf, sensitiveSectionsOf } from "./reports.admin.js";
 import { applyReportEdits } from "./reports.edit.js";
+import { lockRecipientDate } from "../visit-logs/visit-logs.repository.js";
 import * as repo from "./reports.repository.js";
 
 // 보고서 목록·상세·승인 (명세 04 F-RPT-04·05, 이슈 #141 중간발표 범위). 역할은 라우터가, 배정 확인은 이 서비스가 합니다.
@@ -155,6 +156,13 @@ export function createReportsService(deps: ReportsDeps) {
     }
     return outbox.transaction(async (ctx) => {
       const { tx } = ctx;
+      // 일일 리포트는 안부확인 저장·수정·취소와 같은 (대상자, 날짜) 잠금을 먼저 잡습니다(#895).
+      // 그래서 승인과 그 날짜 기록 변경은 한쪽이 끝난 뒤에 다른 쪽이 진행하고, 승인 뒤의 변경은 409가 됩니다.
+      // 잠금 순서는 언제나 (대상자, 날짜) → 보고서 행입니다. 기록 변경 쪽도 (대상자, 날짜)를 먼저 잡고 보고서 행을 고칩니다.
+      const key = await repo.findReportKey(tx, reportId);
+      if (key?.type === "DAILY" && key.reportDate) {
+        await lockRecipientDate(tx, key.recipientId, key.reportDate);
+      }
       const report = await repo.lockReport(tx, reportId);
       if (!report) {
         throw notFound();

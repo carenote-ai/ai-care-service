@@ -137,6 +137,16 @@ export async function findReport(db: DbExecutor, reportId: string): Promise<Repo
   return row ? { ...row.report, recipientName: row.recipientName } : undefined;
 }
 
+/** 보고서의 종류·대상자·날짜만 읽습니다(잠그지 않음). 승인 전에 (대상자, 날짜) 잠금을 먼저 잡을 때 씁니다. 세 값은 만든 뒤 바뀌지 않습니다. */
+export async function findReportKey(tx: DbExecutor, reportId: string): Promise<{ type: ReportType; recipientId: string; reportDate: string | null } | undefined> {
+  const [row] = await tx
+    .select({ type: reports.type, recipientId: reports.recipientId, reportDate: reports.reportDate })
+    .from(reports)
+    .where(eq(reports.id, reportId))
+    .limit(1);
+  return row;
+}
+
 /** 승인할 보고서 행을 잠그고 읽습니다. 같은 보고서를 동시에 승인하면 두 번째는 첫 트랜잭션이 끝날 때까지 기다립니다. */
 export async function lockReport(tx: DbExecutor, reportId: string): Promise<ReportRow | undefined> {
   const [row] = await tx.select().from(reports).where(eq(reports.id, reportId)).for("update").limit(1);

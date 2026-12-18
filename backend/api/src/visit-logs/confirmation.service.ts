@@ -13,7 +13,7 @@ import { onVisitLogChanged, type VisitLogChange, type VisitLogChangedHook } from
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import * as repo from "./visit-logs.repository.js";
-import { fieldsOf, markAddressIfNeeded, resolveDuplicate, supersede } from "./visit-logs.service.js";
+import { assertDateOpen, fieldsOf, markAddressIfNeeded, resolveDuplicate, supersede } from "./visit-logs.service.js";
 
 // 추출 결과 확인 완료 `POST /visit-logs/{visitLogId}/confirmation` (명세 04 F-VLOG-04·05, 이슈 #152 중간발표 범위 6번, #114 할 일 7).
 // 올린 생활지원사 본인만. 입력 항목 정의의 조건 규칙으로 다시 검증해 필수 항목이 비면 400(필드별 사유)으로 거부하고, 통과하면 조건부 업데이트로 `DRAFT` → `CONFIRMED`입니다.
@@ -79,6 +79,8 @@ export function createConfirmationService(deps: ConfirmationDeps) {
         });
         return { kept: existing, confirmed: undefined, superseded: undefined, applied };
       }
+      // 승인된 날짜에는 확정 기록을 더하거나 바꾸지 않습니다(#895). "기존 기록 유지"는 초안만 닫아 위에서 끝납니다.
+      await assertDateOpen(tx, log.recipientId, log.visitDate, { status: log.status, changesConfirmed: true });
       const confirmed = await repo.updateVisitLogIfStatus(tx, visitLogId, "DRAFT", { ...cleared, status: "CONFIRMED", confirmedAt: new Date(), mealCount: fields.mealCount });
       if (!confirmed?.confirmedAt) throw statusConflict();
       if (existing && applied === "REPLACE") await supersede(tx, existing, visitLogId);
