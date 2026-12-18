@@ -706,3 +706,56 @@ resource "aws_iam_role_policy" "github_terraform_ephemeral" {
   role   = aws_iam_role.github_terraform.id
   policy = data.aws_iam_policy_document.github_terraform_ephemeral.json
 }
+
+# 팀원 IAM 사용자(fs·sec 그룹)의 MFA 정책. 12/1 콘솔로 만든 ForceMFA 를 terraform 으로 가져옴(12/18)
+# (terraform import 로 state 에 가져옴) 원래 허용 문 3개뿐이라 이름과 달리 MFA 를 강제하지 않았음 → BlockUnlessMFA(AWS 문서의 표준 Deny)를 더함
+# MFA 없이 로그인한 세션은 MFA 등록·MFA 세션 받기·비밀번호 변경만 됨. CLI 는 sts get-session-token 으로 MFA 세션을 받아야 함
+# 그룹·사용자·그룹 연결은 계속 콘솔 관리. 되돌리기: BlockUnlessMFA 문을 지우고 apply
+resource "aws_iam_policy" "force_mfa" {
+  name        = "ForceMFA"
+  description = "Allow only MFA setup and password change until MFA is enabled"
+  policy      = data.aws_iam_policy_document.force_mfa.json
+}
+
+data "aws_iam_policy_document" "force_mfa" {
+  statement {
+    sid = "AllowAccountAndIamRead"
+    actions = [
+      "iam:GetAccountPasswordPolicy", "iam:GetAccountSummary", "iam:ListVirtualMFADevices", "iam:ListUsers",
+      "account:GetAccountInformation", "account:GetContactInformation", "account:GetAlternateContact",
+      "billing:GetSellerOfRecord", "billing:GetIAMAccessPreference", "billing:GetContractInformation",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "AllowManageOwnUserCredentials"
+    actions = [
+      "iam:Get*", "iam:List*", "iam:ChangePassword", "iam:*LoginProfile", "iam:*AccessKey*", "iam:*MFADevice",
+      "iam:*SSHPublicKey*", "iam:*ServiceSpecificCredential*", "iam:*SigningCertificate*", "iam:TagUser", "iam:UntagUser",
+    ]
+    resources = ["arn:aws:iam::*:user/$${aws:username}"]
+  }
+
+  statement {
+    sid       = "AllowManageOwnVirtualMFA"
+    actions   = ["iam:CreateVirtualMFADevice", "iam:DeleteVirtualMFADevice"]
+    resources = ["arn:aws:iam::*:mfa/*"]
+  }
+
+  statement {
+    sid    = "BlockUnlessMFA"
+    effect = "Deny"
+    not_actions = [
+      "iam:CreateVirtualMFADevice", "iam:EnableMFADevice", "iam:GetUser", "iam:GetMFADevice",
+      "iam:ListMFADevices", "iam:ListVirtualMFADevices", "iam:ResyncMFADevice", "sts:GetSessionToken",
+      "iam:ChangePassword", "iam:GetAccountPasswordPolicy",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "BoolIfExists"
+      variable = "aws:MultiFactorAuthPresent"
+      values   = ["false"]
+    }
+  }
+}
