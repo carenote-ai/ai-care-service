@@ -1,13 +1,17 @@
 // `GET /recipients/{id}`와 `/activity`·`/devices`의 가짜 응답(ST-040, #120). 값은 모두 가상입니다.
 import {
+  RecipientAssignmentsReplaceRequest,
   RecipientCreateRequest,
   RecipientUpdateRequest,
+  type ActivationMissing,
+  type AssignableStaffItem,
   type DashboardItem,
   type DeviceListItem,
   type DeviceRegistrationCodeCreateResponse,
   type DeviceRegistrationCodeStatusResponse,
   type ErrorCode,
   type RecipientActivity,
+  type RecipientAssignment,
   type RecipientDetail,
   type RecipientListItem,
   type RecipientStaffDetail,
@@ -150,10 +154,25 @@ export interface ManagedRecipientsMockDeps {
 }
 
 const ADMIN_ONLY_FIELDS = ["status", "agencyId", "isAddressCheckResolved"] as const;
+
+/** 사회복지사의 대상자 관리 mock이 아는 로그인 사용자 */
+export interface ManagedActor {
+  id: string;
+  name: string;
+}
+
+/** 배정 후보(`SW-052`, #957)에 늘 함께 나오는 같은 기관 담당자. 한 명은 알림을 받을 수 없습니다. 값은 모두 가상입니다. */
+export const MOCK_ASSIGNABLE_STAFF: readonly AssignableStaffItem[] = [
+  { userId: "20000000-0000-4000-8000-0000000000c1", name: "가상생활지원사", role: "CARE_WORKER", isAlertReachable: true },
+  { userId: "20000000-0000-4000-8000-0000000000c2", name: "알림꺼짐생활지원사", role: "CARE_WORKER", isAlertReachable: false },
+  { userId: "20000000-0000-4000-8000-0000000000c3", name: "가상사회복지사", role: "SOCIAL_WORKER", isAlertReachable: true },
+];
 const MOCK_AGENCY_ID = "40000000-0000-4000-8000-000000000001";
 
 export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
   let store: Map<string, RecipientDetail> | null = null;
+  /** 이 mock에서 등록·배정한 대상자의 배정. 처음 목록(대시보드 대상자)은 없어서 기존 배정 응답을 씁니다. */
+  const assignments = new Map<string, RecipientAssignment[]>();
   let seq = 0;
   const all = () => {
     if (!store) {
@@ -188,6 +207,18 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
     }
     return store;
   };
+  /** 준비 중 대상자의 못 채운 조건(서버 계산을 흉내 냄). 감지 폰은 이 mock에서 켜지지 않습니다. */
+  const missingOf = (d: RecipientDetail): ActivationMissing[] => {
+    const assigned = assignments.get(d.id) ?? [];
+    const priorities = assigned.filter((a) => a.alertPriority !== null);
+    const missing: ActivationMissing[] = [];
+    if (priorities.length < 2 || !assigned.some((a) => a.role === "SOCIAL_WORKER")) missing.push("ASSIGNMENT");
+    if (d.collectionConsentedAt === null) missing.push("COLLECTION_CONSENT");
+    if (d.healthConsentedAt === null) missing.push("HEALTH_CONSENT");
+    missing.push("ONLINE_DEVICE");
+    if (priorities.some((a) => !a.isAlertReachable)) missing.push("ALERT_UNREACHABLE");
+    return missing;
+  };
   const listItem = (d: RecipientDetail): RecipientListItem => ({
     id: d.id,
     recipientCode: d.recipientCode,
@@ -198,7 +229,12 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
     agencyId: d.agencyId,
     serviceStartDate: d.serviceStartDate,
     addressCheckRequiredAt: null,
+    ...(d.status === "PREPARING" ? { activationMissing: missingOf(d) } : {}),
   });
+  const staffOf = (actor: ManagedActor): AssignableStaffItem[] => [
+    { userId: actor.id, name: actor.name, role: "SOCIAL_WORKER", isAlertReachable: true },
+    ...MOCK_ASSIGNABLE_STAFF.filter((s) => s.userId !== actor.id),
+  ];
   type WriteOnlyKey = "addressDetail" | "emergencyContacts" | "livingNotes" | "healthNotes" | "agencyId";
   /** 쓰기 전용 값은 응답에 싣지 않으므로 여기서 버립니다. */
   function writable<T extends Partial<Record<WriteOnlyKey, unknown>>>(body: T): Omit<T, WriteOnlyKey> {
@@ -213,7 +249,60 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
       const found = all().get(recipientId);
       return found ? deps.ok(found) : deps.fail("RECIPIENT_NOT_ASSIGNED");
     },
-    async create(req: Request) {
+    /** 이 mock이 아는 대상자인지(등록했거나 처음 목록에 있음) */
+    has: (recipientId: string) => all().has(recipientId),
+    /** `ST-040`용 담당자 상세. 이 mock에서 등록한 대상자에만 씁니다. */
+    staffDetail(recipientId: string): RecipientStaffDetail | null {
+      const d = all().get(recipientId);
+      if (!d || !assignments.has(recipientId)) return null;
+      return {
+        id: d.id,
+        recipientCode: d.recipientCode,
+        name: d.name,
+        age: 81,
+        gender: d.gender === "M" ? "남" : "여",
+        careGroup: d.careGroup,
+        status: d.status,
+        level: "NORMAL",
+        phone: d.phone,
+        assignees: (assignments.get(recipientId) ?? []).map((a) => ({ userId: a.userId, name: a.name, role: a.role, alertPriority: a.alertPriority })),
+        ...(d.status === "PREPARING" ? { activationMissing: missingOf(d) } : {}),
+      };
+    },
+    /** `GET /recipients/{id}/assignments`. 이 mock에서 배정한 대상자가 아니면 `null`(기존 응답을 씀). */
+    assignmentsOf: (recipientId: string) => assignments.get(recipientId) ?? null,
+    /** `GET /recipients/{id}/assignable-staff` (#957). 전화번호·이메일은 없습니다. */
+    assignableStaff(recipientId: string, actor: ManagedActor) {
+      return all().has(recipientId) ? deps.ok(staffOf(actor)) : deps.fail("RECIPIENT_NOT_ASSIGNED");
+    },
+    /** `PUT /recipients/{id}/assignments` (#957). 자신을 빼면 400 `self_required`, 1·2차가 없으면 400입니다. */
+    async replaceAssignments(req: Request, recipientId: string, actor: ManagedActor) {
+      if (!all().has(recipientId)) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+      const parsed = RecipientAssignmentsReplaceRequest.safeParse(await req.json().catch(() => null));
+      if (!parsed.success) {
+        return deps.fail("VALIDATION_FAILED", { fields: parsed.error.issues.map((i) => ({ field: i.path.map(String).join("."), reason: i.code })) });
+      }
+      const requested = parsed.data.assignments;
+      const ids = requested.map((a) => a.userId);
+      if (new Set(ids).size !== ids.length) return deps.fail("ASSIGNMENT_CONFLICT");
+      if (!ids.includes(actor.id)) return deps.fail("VALIDATION_FAILED", { assignments: "self_required" });
+      const fields = [
+        ...(requested.some((a) => a.alertPriority === 1) ? [] : [{ field: "assignments", reason: "primary_required" }]),
+        ...(requested.some((a) => a.alertPriority === 2) ? [] : [{ field: "assignments", reason: "secondary_required" }]),
+      ];
+      if (fields.length > 0) return deps.fail("VALIDATION_FAILED", { fields });
+      const staff = new Map(staffOf(actor).map((s) => [s.userId, s]));
+      if (ids.some((id) => !staff.has(id))) return deps.fail("VALIDATION_FAILED", { fields: [{ field: "assignments", reason: "user_not_assignable" }] });
+      const saved: RecipientAssignment[] = [...requested]
+        .sort((a, b) => (a.alertPriority ?? 3) - (b.alertPriority ?? 3))
+        .map((a) => {
+          const s = staff.get(a.userId)!;
+          return { userId: s.userId, name: s.name, role: s.role, alertPriority: a.alertPriority, isAlertReachable: s.isAlertReachable };
+        });
+      assignments.set(recipientId, saved);
+      return deps.ok(saved);
+    },
+    async create(req: Request, actor: ManagedActor) {
       const parsed = RecipientCreateRequest.safeParse(await req.json().catch(() => null));
       if (!parsed.success) {
         return deps.fail("VALIDATION_FAILED", { fields: parsed.error.issues.map((i) => ({ field: i.path.map(String).join("."), reason: i.code })) });
@@ -235,6 +324,8 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
         onlineDeviceCount: 0,
       };
       all().set(id, created);
+      // 서버처럼 등록한 사회복지사를 같은 트랜잭션에서 배정합니다(1·2차 없음).
+      assignments.set(id, [{ userId: actor.id, name: actor.name, role: "SOCIAL_WORKER", alertPriority: null, isAlertReachable: true }]);
       return deps.ok(created, 201);
     },
     async update(req: Request, recipientId: string) {

@@ -1,4 +1,5 @@
 import {
+  AssignableStaffItem,
   DashboardItem,
   DashboardSummary,
   DeviceListItem,
@@ -11,6 +12,7 @@ import {
   RecipientDetail,
   RecipientListItem,
   RecipientStaffDetail,
+  type RecipientAssignmentsReplaceRequest,
   type RecipientCreateRequest,
   type RecipientUpdateRequest,
 } from "@ai-care/contracts";
@@ -219,6 +221,22 @@ export async function createRecipient(http: Http, body: RecipientCreateRequest):
   const { agencyId: _ignored, ...rest } = body;
   void _ignored;
   return detailOf(await http.request<unknown>("POST", "/recipients", { body: rest }));
+}
+
+/** 배정 후보 `GET /recipients/{id}/assignable-staff`(`SW-052`, 배정된 사회복지사, #957). 아이디·이름·역할·수신 가능 여부뿐입니다. */
+export async function listAssignableStaff(http: Http, recipientId: string): Promise<AssignableStaffItem[]> {
+  const data = await http.request<unknown>("GET", `/recipients/${encodeURIComponent(recipientId)}/assignable-staff`);
+  const parsed = AssignableStaffItem.array().safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/** 배정 전체 교체 `PUT /recipients/{id}/assignments`(`SW-052`, #957). 저장하는 사회복지사 자신을 빼면 서버가 400(`self_required`)입니다. */
+export async function replaceRecipientAssignments(http: Http, recipientId: string, body: RecipientAssignmentsReplaceRequest): Promise<RecipientAssignment[]> {
+  const data = await http.request<unknown>("PUT", `/recipients/${encodeURIComponent(recipientId)}/assignments`, { body });
+  const parsed = RecipientAssignment.array().safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
 }
 
 /** 사회복지사의 대상자 수정 `PATCH /recipients/{id}`(배정된 대상자만). 상태·기관·주소 확인함은 보내지 않습니다. */
