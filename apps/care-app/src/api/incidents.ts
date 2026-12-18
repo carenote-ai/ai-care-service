@@ -20,6 +20,11 @@ import {
   type IncidentOutcomeRequest,
   type EmergencyBandResponse,
   HEADERS,
+  TimelineEntry as TimelineEntrySchema,
+  type TimelineEntry,
+  TimelineNoteCreateResponse as TimelineNoteCreateResponseSchema,
+  type TimelineNoteCreateRequest,
+  type TimelineNoteCreateResponse,
 } from "@ai-care/contracts";
 import { NetworkError, type Http } from "./client.js";
 import type {
@@ -220,4 +225,25 @@ export async function saveIncidentOutcome(http: Http, incidentId: string, body: 
   const parsed = IncidentOutcomeResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data as IncidentDetail;
+}
+
+/**
+ * `GET /incidents/{incidentId}/timeline` (사건 타임라인, 명세 03 F-INC-06, 06장 8-6). 배정된 담당자가 `ST-020`·`ST-031`에서 봅니다.
+ * 자동 기록은 출처 `AUTO`, 담당자 메모는 `INPUT`입니다. 응답이 contracts 스키마와 다르면 `NetworkError`로 던집니다.
+ */
+export async function getIncidentTimeline(http: Http, incidentId: string): Promise<TimelineEntry[]> {
+  const data = await http.request<unknown>("GET", `/incidents/${encodeURIComponent(incidentId)}/timeline`);
+  const rows = Array.isArray(data) ? data.map((row) => TimelineEntrySchema.safeParse(row)) : null;
+  if (!rows || rows.some((row) => !row.success)) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return rows.flatMap((row) => (row.success ? [row.data] : []));
+}
+
+/**
+ * `POST /incidents/{incidentId}/timeline-notes` (타임라인 메모, F-INC-06). 배정된 담당자만(아니면 403 `RECIPIENT_NOT_ASSIGNED`).
+ * `notedAt`을 보내지 않으면 서버가 받은 시각입니다. 응답은 출처 `INPUT`인 메모 한 줄입니다.
+ */
+export async function addTimelineNote(http: Http, incidentId: string, body: TimelineNoteCreateRequest): Promise<TimelineNoteCreateResponse> {
+  const parsed = TimelineNoteCreateResponseSchema.safeParse(await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/timeline-notes`, { body }));
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
 }

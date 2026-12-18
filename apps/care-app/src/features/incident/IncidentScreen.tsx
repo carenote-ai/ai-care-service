@@ -15,6 +15,7 @@ import { useChatScope } from "../reportChat/context.js";
 import { LiveSkeletonView } from "../live/LiveSkeletonView.js";
 import { LiveTimePanel } from "../live/LiveTimePanel.js";
 import { useStaffLive } from "../live/queries.js";
+import { IncidentTimeline } from "./IncidentTimeline.js";
 import { ClipPlayer, LYING_CLIP_LABEL } from "./ClipPlayer.js";
 import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDetail, useReadReport } from "./queries.js";
 import { CONFIRM_HEADLINE, LYING_DIRECT_CLOSE } from "./actionConfirm.js";
@@ -231,6 +232,7 @@ export function IncidentScreen() {
           onReopen={reopenFlow.start}
           checkPanel={closeCheckPanel ?? dispatchCheckPanel}
           hideCall119={showCloseCheck}
+          timeline={<IncidentTimeline incidentId={detail.id} canAddNote />}
         />
         {confirm}
         {reopenConfirm}
@@ -285,6 +287,7 @@ export function IncidentScreen() {
           ) : null
         }
         checkPanel={closeCheckPanel ?? dispatchCheckPanel}
+        timeline={<IncidentTimeline incidentId={detail.id} canAddNote />}
       />
       {confirm}
       {closeCheckDialog}

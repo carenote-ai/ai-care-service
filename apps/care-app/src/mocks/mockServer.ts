@@ -773,6 +773,46 @@ export function createMockServer(options: MockServerOptions): MockServer {
    * 대응 화면(주소·전화번호 포함)이고, 그 밖에는 사건 기록(주소·전화번호를 응답에 넣지 않음)입니다.
    * 열람 시간 10분·연장 30분·최대 2번은 서버의 `incident.contact_view_*` 값을 흉내 낸 mock 전용 값입니다.
    */
+  /** 사건별 타임라인 메모(`POST /incidents/{id}/timeline-notes`, #178). 서버의 `incident_notes`를 흉내 냅니다. */
+  const timelineNotes = new Map<string, Array<{ at: string; kind: "NOTE"; source: "INPUT"; detail: { text: string } }>>();
+  /** mock 서버에 없는 사건(보고서 화면에서만 쓰는 사건)의 감지 시각 */
+  const MOCK_TIMELINE_DETECTED_AT = "2026-12-09T15:20:00+09:00";
+
+  /**
+   * `GET /incidents/{id}/timeline`: 사건 타임라인(06장 8-6). 감지 줄과 조치 줄(있으면), 메모 줄을 시간순으로 줍니다.
+   * 배정되지 않은 사건은 403, 보호자는 403입니다. mock 서버에 없는 사건은 보고서 화면용으로 감지 줄과 메모만 줍니다.
+   */
+  function incidentTimeline(req: Request, id: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    if (auth.account.me.role === "GUARDIAN") return fail("AUTH_ROLE_FORBIDDEN");
+    const incident = incidentMap.get(id);
+    if (incident && !incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    const detectedAt = incident?.detectedAt ?? MOCK_TIMELINE_DETECTED_AT;
+    const rows = [
+      { at: detectedAt, kind: "DETECTED", source: "AUTO", detail: { deviceLabel: incident?.camera ?? "거실" } },
+      { at: detectedAt, kind: "PUSH_SENT", source: "AUTO", detail: { step: 1 } },
+      ...(timelineNotes.get(id) ?? []),
+    ];
+    return ok(rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)));
+  }
+
+  /** `POST /incidents/{id}/timeline-notes`: 메모 추가(배정된 담당자만, 글 1~500자). 응답은 메모 한 줄이고 상태 201입니다. */
+  async function addTimelineNote(req: Request, id: string): Promise<Response> {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const role = auth.account.me.role;
+    if (role !== "CARE_WORKER" && role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    const incident = incidentMap.get(id);
+    if (incident && !incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
+    const text = typeof body?.text === "string" ? body.text.trim() : "";
+    if (text === "" || text.length > 500) return fail("VALIDATION_FAILED");
+    const entry = { at: now().toISOString(), kind: "NOTE" as const, source: "INPUT" as const, detail: { text } };
+    timelineNotes.set(id, [...(timelineNotes.get(id) ?? []), entry]);
+    return ok(entry, 201);
+  }
+
   /** `GET /incidents/{id}/clips`: 직전 10초 좌표. 도움 요청은 좌표가 없습니다. */
   function incidentClips(req: Request, id: string): Response {
     const auth = authenticate(req);
@@ -1529,6 +1569,10 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (signupResponse) return signupResponse;
     const incident = /^\/incidents\/([^/]+)$/.exec(path);
     if (req.method === "GET" && incident) return incidentDetail(req, decodeURIComponent(incident[1]!));
+    const timelinePath = /^\/incidents\/([^/]+)\/timeline$/.exec(path);
+    if (req.method === "GET" && timelinePath) return incidentTimeline(req, decodeURIComponent(timelinePath[1]!));
+    const timelineNotePath = /^\/incidents\/([^/]+)\/timeline-notes$/.exec(path);
+    if (req.method === "POST" && timelineNotePath) return addTimelineNote(req, decodeURIComponent(timelineNotePath[1]!));
     const clipPath = /^\/incidents\/([^/]+)\/clips$/.exec(path);
     if (req.method === "GET" && clipPath) return incidentClips(req, decodeURIComponent(clipPath[1]!));
     const recording = /^\/incidents\/([^/]+)\/actions$/.exec(path);

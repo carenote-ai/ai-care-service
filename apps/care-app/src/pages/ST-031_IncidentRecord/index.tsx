@@ -58,6 +58,8 @@ export interface IncidentRecordProps {
   checkPanel?: ReactNode;
   /** 참이면 아래쪽 "119 신고"를 두지 않습니다. 닫은 뒤 확인 띠가 같은 버튼을 위쪽에 둘 때입니다. */
   hideCall119?: boolean;
+  /** 타임라인(요소 6, F-INC-06, #178). 발송·도착·열람·조치 시각과 메모 */
+  timeline?: ReactNode;
 }
 
 /**
@@ -66,7 +68,7 @@ export interface IncidentRecordProps {
  * 조치 버튼도 없지만, 다른 담당자가 오탐으로 끝낸 사건은 서버가 정한 시간(`call119Until`) 동안 "119 신고" 하나를 둡니다(`recordActionPanel`).
  * 오탐으로 끝난 지 10분 안이면 1·2차(오탐을 누른 본인 포함)에게 "오탐 취소"를 둡니다(F-INC-09, 서버가 준 `reopenUntil`까지).
  */
-export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice, onReopen, checkPanel, hideCall119 }: IncidentRecordProps) {
+export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelectAction, saveFailure, actionNotice, onReopen, checkPanel, hideCall119, timeline }: IncidentRecordProps) {
   const view = toRecordView(detail);
   const time = (iso: string) => formatKstTime(iso);
   const acted = actedText(detail, time);
@@ -135,6 +137,12 @@ export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelec
       <div id={OUTCOME_ANCHOR_ID} tabIndex={-1}>
         <OutcomeCard detail={detail} />
       </div>
+
+      {timeline ? (
+        <Card title="타임라인" titleAs="h2">
+          {timeline}
+        </Card>
+      ) : null}
 
       {call119Line ? <p className="text-fg-subtle">{call119Line}</p> : null}
       <ActionButtons buttons={panel.buttons} onSelect={onSelectAction} />

@@ -264,12 +264,10 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
             <Button block variant="primary" disabled={approveNote !== null || edit.isPending} onClick={() => setConfirming(true)}>
               승인
             </Button>
-            {/* 사건 보고서의 반려는 `P1`입니다(F-RPT-06, G-96). */}
-            {isIncident ? null : (
-              <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRejecting(true)}>
-                반려
-              </Button>
-            )}
+            {/* 반려는 일일 리포트와 사건 보고서(`P1`, F-RPT-06 끝, G-96, #178) 모두에 둡니다. */}
+            <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRejecting(true)}>
+              반려
+            </Button>
             {/* 다시 생성은 일일 리포트·사건 보고서 모두에 둡니다(F-RPT-10, 05장 SW-031, 부록 B 227번). */}
             <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRegenerating(true)}>
               다시 생성
@@ -290,6 +288,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
       {rejecting ? (
         <ReportRejection
           reportId={report.id}
+          isIncident={isIncident}
           onClose={() => setRejecting(false)}
           onRejected={() => navigate(ROUTES.socialWorkerReports, { state: { rejected: true } satisfies ReportListLocationState })}
         />

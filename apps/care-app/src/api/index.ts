@@ -1,4 +1,4 @@
-import type { DuplicateResolution } from "@ai-care/contracts";
+import type { DuplicateResolution, IncidentReportSupplement, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
@@ -177,6 +177,10 @@ export interface CareApi {
   extendLive(incidentId: string): Promise<LiveExtensionResponse>;
   /** 조치 기록(`ST-021`에서 확인한 뒤). 같은 `clientRequestId`로 다시 부르면 처음 결과가 돌아옵니다. */
   recordAction(incidentId: string, body: ActionRequest): Promise<ActionResponse>;
+  /** 사건 타임라인(`ST-020`·`ST-031`·`ST-071`, F-INC-06) */
+  getIncidentTimeline(incidentId: string): Promise<TimelineEntry[]>;
+  /** 타임라인 메모 추가(출처 `[입력]`, 배정된 담당자) */
+  addTimelineNote(incidentId: string, body: TimelineNoteCreateRequest): Promise<TimelineNoteCreateResponse>;
   /** 결과 분류 저장(`ST-031`·`ST-020` 대응 중). 응답은 저장한 뒤의 사건 상세입니다. */
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
   /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
@@ -240,8 +244,8 @@ export interface CareApi {
   askReport(body: ChatQuestionRequest): Promise<ChatAnswer>;
   /** 보고서 반려(`SW-032`) */
   rejectReport(reportId: string, reason: string): Promise<reports.ReportRejectionResponse>;
-  /** 보완 완료(`ST-071`). 보고서를 다시 만듭니다. */
-  regenerateReport(reportId: string): Promise<reports.ReportRegenerationResponse>;
+  /** 보완 완료(`ST-071`)와 다시 생성. 보고서를 다시 만듭니다. 사건 보고서의 보완 완료는 담당자 입력 칸을 함께 보냅니다. */
+  regenerateReport(reportId: string, supplement?: IncidentReportSupplement): Promise<reports.ReportRegenerationResponse>;
   /** 전달 현황(`SW-033`) */
   listReportDeliveries(reportId: string): Promise<ReportDeliveriesResponse>;
   /** 실패한 전달 다시 보내기(`SW-033`) */
@@ -292,6 +296,8 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     issueLiveTokens: (incidentId) => incidents.issueLiveTokens(authed, incidentId),
     extendLive: (incidentId) => incidents.extendLive(authed, incidentId),
     recordAction: (incidentId, body) => incidents.recordAction(authed, incidentId, body),
+    getIncidentTimeline: (incidentId) => incidents.getIncidentTimeline(authed, incidentId),
+    addTimelineNote: (incidentId, body) => incidents.addTimelineNote(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
     replyCloseCheck: (incidentId, body) => incidents.replyCloseCheck(authed, incidentId, body),
@@ -329,7 +335,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getDeliveryAttachment: (deliveryId) => reports.getDeliveryAttachment(authed, deliveryId),
     approveReport: (reportId) => reports.approveReport(authed, reportId),
     rejectReport: (reportId, reason) => reports.rejectReport(authed, reportId, reason),
-    regenerateReport: (reportId) => reports.regenerateReport(authed, reportId),
+    regenerateReport: (reportId, supplement) => reports.regenerateReport(authed, reportId, supplement),
     registerPushToken: (body) => pushTokens.registerPushToken(authed, body),
     recordOfflineViewLog: (body) => offlineViewLogs.recordOfflineViewLog(authed, body),
     updatePushToken: (pushTokenId, body) => pushTokens.updatePushToken(authed, pushTokenId, body),
