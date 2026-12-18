@@ -1,0 +1,16 @@
+{
+  "$id": "ai-care/contracts/assignment-self-required-details.schema.json",
+  "title": "assignment-self-required-details",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "assignments": {
+      "type": "string",
+      "const": "self_required"
+    }
+  },
+  "required": [
+    "assignments"
+  ],
+  "additionalProperties": false
+}

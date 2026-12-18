@@ -295,6 +295,14 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
     }
   });
 
+  it("`recipient.status`는 선택이다. 칸이 없는 옛 응답은 ACTIVE로 읽고 RecipientStatus 값만 받는다 (부록 B 356번, #953)", () => {
+    const withStatus = (status: unknown) => ({ ...config, recipient: { ...config.recipient, status } });
+    // 칸이 없는 응답(이 칸을 주기 전의 서버). 감지 앱은 `ACTIVE`로 읽습니다.
+    expect(DeviceConfigResponse.parse(config).recipient.status).toBeUndefined();
+    for (const status of ["PREPARING", "ACTIVE", "INACTIVE"]) expect(DeviceConfigResponse.parse(withStatus(status)).recipient.status).toBe(status);
+    for (const bad of [null, "RUNNING", 1]) expect(DeviceConfigResponse.safeParse(withStatus(bad)).success, String(bad)).toBe(false);
+  });
+
   it("`fall.requireLying`은 선택이다. 칸이 없는 옛 응답도 받고 불리언만 받는다(#672)", () => {
     const withRequireLying = (requireLying: unknown) => ({ ...config, detection: { ...config.detection, fall: { ...config.detection.fall, requireLying } } });
     // 칸이 없는 응답(이 칸을 주기 전의 서버). 감지 앱은 `true`로 읽습니다.
