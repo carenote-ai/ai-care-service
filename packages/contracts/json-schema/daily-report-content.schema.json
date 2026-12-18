@@ -158,32 +158,39 @@
       "type": "object",
       "properties": {
         "postureMinutes": {
-          "type": "object",
-          "properties": {
-            "standing": {
-              "type": "number",
-              "minimum": 0
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "standing": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "sitting": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "lying": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "absent": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "standing",
+                "sitting",
+                "lying",
+                "absent"
+              ],
+              "additionalProperties": {}
             },
-            "sitting": {
-              "type": "number",
-              "minimum": 0
-            },
-            "lying": {
-              "type": "number",
-              "minimum": 0
-            },
-            "absent": {
-              "type": "number",
-              "minimum": 0
+            {
+              "type": "null"
             }
-          },
-          "required": [
-            "standing",
-            "sitting",
-            "lying",
-            "absent"
-          ],
-          "additionalProperties": {}
+          ]
         },
         "byCamera": {
           "type": "array",

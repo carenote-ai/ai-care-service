@@ -74,12 +74,15 @@ export interface AgencyDailyCopy {
 
 const pickAgency = (agency: DeliveryAgency): DeliveryAgency => ({ name: agency.name, phone: agency.phone });
 
-const pickPosture = (minutes: DailyReportContent["activity"]["postureMinutes"]) => ({
+const pickPostureValue = (minutes: NonNullable<DailyReportContent["activity"]["postureMinutes"]>) => ({
   standing: minutes.standing,
   sitting: minutes.sitting,
   lying: minutes.lying,
   absent: minutes.absent,
 });
+
+/** 묶음이 없는 날은 `null`("기록 없음")을 그대로 둡니다. */
+const pickPosture = (minutes: DailyReportContent["activity"]["postureMinutes"]) => (minutes === null ? null : pickPostureValue(minutes));
 
 const pickSourced = (value: SourcedText): SourcedText => ({ text: value.text, source: value.source });
 
@@ -117,7 +120,8 @@ export function toGuardianDailyCopy(content: DailyReportContent, subject: Delive
       emotion: status.emotion === "CRISIS_MENTION" ? "NEEDS_CHECK" : status.emotion,
     },
     activity: {
-      postureMinutes: pickPosture(content.activity.postureMinutes),
+      // 보호자 사본의 형식은 이 이슈에서 바꾸지 않으므로 묶음이 없는 날은 예전처럼 네 값 0으로 둡니다.
+      postureMinutes: pickPosture(content.activity.postureMinutes) ?? { standing: 0, sitting: 0, lying: 0, absent: 0 },
       hourly: content.activity.hourly.map((entry) => ({ hour: entry.hour, activityIndex: entry.activityIndex })),
     },
     visitLogs: content.visitLogs.map((log) => ({ serviceName: safeServiceName(log.serviceName), startTime: log.startTime, endTime: log.endTime })),
@@ -155,7 +159,7 @@ export function toAgencyDailyCopy(content: DailyReportContent, review: DeliveryR
       baseline:
         activity.baseline === null
           ? null
-          : { days: activity.baseline.days, postureMinutesAvg: pickPosture(activity.baseline.postureMinutesAvg), lyingRatio: activity.baseline.lyingRatio },
+          : { days: activity.baseline.days, postureMinutesAvg: pickPostureValue(activity.baseline.postureMinutesAvg), lyingRatio: activity.baseline.lyingRatio },
     },
     visitLogs: content.visitLogs.map((log) => ({
       visitLogId: log.visitLogId,
