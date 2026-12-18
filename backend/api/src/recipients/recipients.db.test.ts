@@ -371,7 +371,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const res = await req("GET", `/recipients/${id}`, tokenOf(primary.id, "CARE_WORKER"));
       expect(res.status, res.raw).toBe(200);
       expect(Object.keys(res.body.data).sort()).toEqual(
-        ["age", "assignees", "careGroup", "gender", "id", "level", "name", "phone", "recipientCode", "status"].sort(),
+        ["activationMissing", "age", "assignees", "careGroup", "gender", "id", "level", "name", "phone", "recipientCode", "status"].sort(),
       );
       expect(res.body.data.assignees).toHaveLength(3);
     });
@@ -979,7 +979,8 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const { id, social } = await assignedRecipient();
       await onlineDevice(id);
       await req("PATCH", `/recipients/${id}`, adminToken, consent);
-      await db.update(recipients).set({ addressCheckRequiredAt: new Date() }).where(eq(recipients.id, id));
+      // 다섯 조건이 모두 맞아 서버가 이미 운영 중으로 바꿨습니다(#956). 사회복지사의 `ACTIVE` 요청이 거절되는지 보려고 준비 중으로 되돌려 시작합니다.
+      await db.update(recipients).set({ status: "PREPARING", addressCheckRequiredAt: new Date() }).where(eq(recipients.id, id));
       const token = tokenOf(social.id, "SOCIAL_WORKER");
       for (const extra of [{ status: "ACTIVE" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }, { isGuardianAlertEnabled: true }, { isGuardianAlertEnabled: false }]) {
         const res = await req("PATCH", `/recipients/${id}`, token, { name: "가상바뀜", ...extra });

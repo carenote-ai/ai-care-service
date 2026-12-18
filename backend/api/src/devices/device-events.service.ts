@@ -160,7 +160,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       return null;
     }
   };
-  const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
+  const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger, outbox });
   const activityBatches = createActivityBatchService({ db, config, logger });
   const shadowRecords = createShadowFallRecordService({ db, config, logger });
   const staleMin = config.alert.stale_message_min;

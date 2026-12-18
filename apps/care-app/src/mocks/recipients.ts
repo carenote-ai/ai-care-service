@@ -28,6 +28,38 @@ export function mockRecipientDetail(item: DashboardItem): RecipientStaffDetail {
   };
 }
 
+/** 운영 준비 중인 가상 대상자(`CW-010` "운영 준비 중" 구역, `ST-040` 체크리스트, #956). 배정된 담당자 한 명이 알림을 받을 수 없습니다. */
+export const MOCK_PREPARING_RECIPIENT_ID = "10000000-0000-4000-8000-0000000000a1";
+const PREPARING_MISSING: NonNullable<DashboardItem["activationMissing"]> = ["ONLINE_DEVICE", "ALERT_UNREACHABLE"];
+
+export function mockPreparingItems(): DashboardItem[] {
+  return [
+    {
+      id: MOCK_PREPARING_RECIPIENT_ID,
+      name: "준비중어르신",
+      level: "NORMAL",
+      badges: [],
+      lastMotionAt: null,
+      hasVisitLogToday: false,
+      devices: { total: 0, offline: 0, tooDark: 0 },
+      activeIncident: null,
+      activationMissing: [...PREPARING_MISSING],
+    },
+  ];
+}
+
+export function mockPreparingDetail(): RecipientStaffDetail {
+  const [item] = mockPreparingItems();
+  return { ...mockRecipientDetail(item!), recipientCode: "RC-TEST02", status: "PREPARING", activationMissing: [...PREPARING_MISSING] };
+}
+
+export function mockPreparingAssignments() {
+  return [
+    { userId: "20000000-0000-4000-8000-000000000001", name: "가상담당자", role: "CARE_WORKER" as const, alertPriority: 1 as const, isAlertReachable: true },
+    { userId: "20000000-0000-4000-8000-000000000002", name: "알림꺼짐담당자", role: "CARE_WORKER" as const, alertPriority: 2 as const, isAlertReachable: false },
+  ];
+}
+
 /** 날짜마다 다른 값: 오늘은 서 있음 65분, 다른 날짜는 10분. 3시는 끊김 */
 export function mockRecipientActivity(today: string, date: string): RecipientActivity {
   const isToday = date === today;

@@ -28,7 +28,7 @@ import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { notifyReassignedAssignees } from "@ai-care/shared/escalation";
 import { kstAge } from "@ai-care/shared/incident";
 import { createOutboxContext, type Outbox } from "@ai-care/shared/queue";
-import { countOnlineDevices, evaluateActivation, loadAlertReachability, loadAssignmentFacts } from "@ai-care/shared/recipients";
+import { countOnlineDevices, evaluateActivation, loadActivationMissing, loadAlertReachability, loadAssignmentFacts, tryActivateRecipient } from "@ai-care/shared/recipients";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
@@ -157,6 +157,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       status: row.status,
       // 대시보드 카드와 같은 색이 되도록 오늘 안부확인 규칙 알림도 넣습니다(#161).
       level: dashboardStateOf({ openIncidents, devices, hasVisitFlag: visits.flagged.has(row.id) }).level,
+      // 준비 중일 때만 못 채운 조건을 싣습니다(F-RCP-02 7번, 부록 B 356번). 운영 중·종료 대상자에는 칸이 없습니다.
+      ...(row.status === "PREPARING" ? { activationMissing: await loadActivationMissing(db, row.id, offlineThresholdSec) } : {}),
       phone: row.phoneEnc ? await cipher.decrypt("phone", row.phoneEnc) : null,
       assignees: assignees.map((assignee) => ({
         userId: assignee.userId,
@@ -352,7 +354,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       if (body.agencyId !== undefined && !(await repo.agencyExists(db, body.agencyId))) {
         throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
       }
-      return db.transaction(async (tx) => {
+      let pendingIds: readonly string[] = [];
+      const result = await db.transaction(async (tx) => {
         const current = await repo.findRecipient(tx, recipientId, { forUpdate: true });
         if (!current) {
           throw notFound();
@@ -444,8 +447,20 @@ export function createRecipientsService(deps: RecipientsDeps) {
             traceId,
           });
         }
-        return bySocialWorker ? baseDetailOf(tx, row) : detailOf(tx, row);
+        // 동의일을 저장했으면 운영 조건을 다시 검사합니다(F-RCP-02 7번). 방금 `ACTIVE`로 바뀐 요청이면 `PREPARING`이 아니라 아무것도 하지 않습니다.
+        let latest = row;
+        if (body.collectionConsentedAt || body.healthConsentedAt) {
+          const ctx = createOutboxContext(tx);
+          const activated = await tryActivateRecipient(ctx, { recipientId, offlineThresholdSec, trigger: "CONSENT_SAVED", traceId });
+          pendingIds = ctx.pendingIds;
+          if (activated) {
+            latest = (await repo.findRecipient(tx, recipientId)) ?? row;
+          }
+        }
+        return bySocialWorker ? baseDetailOf(tx, latest) : detailOf(tx, latest);
       });
+      await deps.outbox.publishNow(pendingIds);
+      return result;
     },
 
     /** `GET /recipients/{recipientId}/assignments` — 관리자와 그 대상자에 배정된 담당자. 담당자마다 "수신 가능" 여부를 싣습니다. */
@@ -520,7 +535,6 @@ export function createRecipientsService(deps: RecipientsDeps) {
         }
         const ctx = createOutboxContext(tx);
         await notifyReassignedAssignees(ctx, { recipientId, change: { newAssignees } });
-        pendingIds = ctx.pendingIds;
         if (addedCount + removedCount + priorityChangedCount > 0) {
           await audit(tx).record({
             action: "ASSIGNMENT_CHANGED",
@@ -538,6 +552,9 @@ export function createRecipientsService(deps: RecipientsDeps) {
             traceId,
           });
         }
+        // 배정을 저장했으면 운영 조건을 다시 검사합니다(F-RCP-02 7번).
+        await tryActivateRecipient(ctx, { recipientId, offlineThresholdSec, trigger: "ASSIGNMENT_SAVED", traceId });
+        pendingIds = ctx.pendingIds;
         return assignmentsOf(tx, recipientId);
       });
       await deps.outbox.publishNow(pendingIds);

@@ -149,6 +149,8 @@ export interface CareApi {
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 담당하는 준비 중 대상자와 못 채운 조건(`CW-010` "운영 준비 중" 구역) */
+  listPreparingRecipients(): Promise<DashboardItem[]>;
   /** 서버 없이 보는 목록용 저장 응답(1·2차 배정 대상자의 번호·이름·전화번호, F-OPS-07) */
   listOfflineCache(): Promise<RecipientOfflineCacheItem[]>;
   /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
@@ -288,6 +290,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listPreparingRecipients: () => recipients.listPreparingRecipients(authed),
     listOfflineCache: () => recipients.listOfflineCache(authed),
     listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     getDashboard: () => recipients.getDashboard(authed),
