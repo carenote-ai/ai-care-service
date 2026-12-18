@@ -229,7 +229,12 @@ export function createRecipientsService(deps: RecipientsDeps) {
 
     /** `POST /recipients` (관리자) — 등록하면 `PREPARING`. 상세 주소·전화번호·비상연락망·건강정보는 암호화해 저장합니다. */
     async create(actor: RecipientActor, body: RecipientCreateRequest, traceId: string): Promise<RecipientAdminDetail> {
-      if (!(await repo.agencyExists(db, body.agencyId))) {
+      const agencyId = body.agencyId;
+      if (agencyId === undefined) {
+        // 관리자는 소속 기관이 필수입니다(계약은 사회복지사를 위해 선택 항목으로 둠, 부록 B 352번).
+        throw validationFailed([{ field: "agencyId", reason: "required" }]);
+      }
+      if (!(await repo.agencyExists(db, agencyId))) {
         throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
       }
       const encrypted = {
@@ -248,7 +253,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
               gender: body.gender,
               addressRegion: body.addressRegion,
               ...encrypted,
-              agencyId: body.agencyId,
+              agencyId,
               careGroup: body.careGroup,
               benefitType: body.benefitType,
               isSpecializedSupport: body.isSpecializedSupport,

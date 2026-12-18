@@ -14,6 +14,7 @@ import {
   RecipientAssignmentsReplaceRequest,
   RecipientCreateRequest,
   RecipientDetail,
+  RecipientDetailQuery,
   RecipientHasActiveIncidentDetails,
   RecipientListItem,
   RecipientListQuery,
@@ -74,7 +75,7 @@ describe("대상자 등록 요청 POST /recipients (F-RCP-02)", () => {
     expect(parsed.isGuardianAlertEnabled).toBe(false);
   });
 
-  it.each(["name", "birthDate", "gender", "addressRegion", "addressDetail", "agencyId", "careGroup", "benefitType", "serviceStartDate", "sleepStart", "sleepEnd"] as const)(
+  it.each(["name", "birthDate", "gender", "addressRegion", "addressDetail", "careGroup", "benefitType", "serviceStartDate", "sleepStart", "sleepEnd"] as const)(
     "필수 항목 %s이(가) 빠지면 거부한다",
     (key) => {
       const result = RecipientCreateRequest.safeParse(without(create, key));
@@ -82,6 +83,11 @@ describe("대상자 등록 요청 POST /recipients (F-RCP-02)", () => {
       expect(result.error?.issues.some((issue) => issue.path[0] === key)).toBe(true);
     },
   );
+
+  it("agencyId는 없어도 되고, 있으면 UUID여야 한다(관리자 필수 검사는 서버, 부록 B 352번)", () => {
+    expect(RecipientCreateRequest.safeParse(without(create, "agencyId")).success).toBe(true);
+    expect(RecipientCreateRequest.safeParse({ ...create, agencyId: "not-uuid" }).success).toBe(false);
+  });
 
   it("전화번호·동의일은 없어도 된다(동의가 없으면 ACTIVE로 못 바꿀 뿐)", () => {
     const parsed = RecipientCreateRequest.parse(without(create, "phone"));
@@ -180,6 +186,14 @@ describe("대상자 응답 (허용 목록)", () => {
     const admin = { ...detail, addressDetail: "가상아파트 101동 101호", emergencyContacts: [], livingNotes: null, healthNotes: null };
     expect(RecipientAdminDetail.safeParse(admin).success).toBe(true);
     expect(RecipientAdminDetail.safeParse(detail).success).toBe(false);
+  });
+});
+
+describe("상세 쿼리 GET /recipients/{recipientId} (#485, 부록 B 352번)", () => {
+  it("view는 없어도 되고 edit만 받는다", () => {
+    expect(RecipientDetailQuery.parse({})).not.toHaveProperty("view");
+    expect(RecipientDetailQuery.parse({ view: "edit" }).view).toBe("edit");
+    expect(RecipientDetailQuery.safeParse({ view: "dashboard" }).success).toBe(false);
   });
 });
 
