@@ -43,7 +43,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(migrations.map((m) => m.name)).toEqual(ALL);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(42);
+      expect(await publicTables()).toHaveLength(43);
       expect(await migrateUp(tmp.pool)).toEqual([]); // 이미 적용한 것은 건너뜀
 
       expect(await migrateDown(tmp.pool, ALL.length)).toEqual([...ALL].reverse());
@@ -52,7 +52,7 @@ describe.skipIf(!TEST_DB_URL)("DB 스키마 (명세 7장)", () => {
       expect(fns.rowCount).toBe(0);
 
       expect(await migrateUp(tmp.pool)).toEqual(ALL);
-      expect(await publicTables()).toHaveLength(42);
+      expect(await publicTables()).toHaveLength(43);
     });
 
     it("모의 낙상 마이그레이션(#415)은 이미 있는 시드 시뮬레이터 기기 행만 is_simulator를 켜고, 되돌리면 칸만 지운다", async () => {
