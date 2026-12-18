@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { IncidentReopeningResponse, IncidentStatus, Role, Step } from "@ai-care/contracts";
-import { appErrorOf, notFound, type DetectionConfig, type Logger } from "@ai-care/shared";
+import { appErrorOf, notFound, type DetectionConfig, type Logger, type SendOpsAlert } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
-import { readTimerDueAt, requestFirstStep } from "@ai-care/shared/escalation";
+import { absenceOpsAlert, readTimerDueAt, requestFirstStep } from "@ai-care/shared/escalation";
 import { insertWithDisplayNo, lockRecipientIncidents, recordIncidentEvent } from "@ai-care/shared/incident";
 import type { Outbox } from "@ai-care/shared/queue";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -30,6 +30,8 @@ export interface ReopeningsDeps {
   logger: Logger;
   /** 커밋 뒤 실시간 알림(#101). 없으면 알리지 않습니다(DB만 도는 시험). */
   realtime?: Pick<IncidentRealtimeHooks, "incidentUpdated" | "incidentCreated">;
+  /** 1·2차 담당자가 모두 부재일 때 커밋 뒤 운영 알림(F-RCP-06, #194). 없으면 로그만 남깁니다(DB만 도는 시험). */
+  sendOpsAlert?: SendOpsAlert;
 }
 
 export interface ReopeningActor {
@@ -67,6 +69,8 @@ export function createReopeningsService(deps: ReopeningsDeps) {
     newStatus: IncidentStatus;
     newStep: Step;
     at: Date;
+    /** 1·2차 담당자가 모두 부재라 커밋 뒤 운영에 알립니다(F-RCP-06). */
+    isAllAbsent: boolean;
   };
 
   async function announce(committed: Committed, traceId: string): Promise<void> {
@@ -208,7 +212,7 @@ export function createReopeningsService(deps: ReopeningsDeps) {
             detail: { reopenedIncidentId: created.id, reopenedBy: actor.userId, falseAlarmActionId: latest.id },
             occurredAt: now,
           });
-          await requestFirstStep(
+          const outcome = await requestFirstStep(
             ctx,
             { alert: config.alert, logger },
             {
@@ -227,9 +231,11 @@ export function createReopeningsService(deps: ReopeningsDeps) {
             recipientId: incident.recipientId,
             sourceDeviceId,
             originalStatus: incident.status,
-            newStatus: "NOTIFYING_1ST",
-            newStep: 1,
+            // 1차 부재로 2차 단계로 시작했으면 그 단계로 알립니다(F-RCP-06, #194).
+            newStatus: outcome.step === 2 ? "NOTIFYING_2ND" : "NOTIFYING_1ST",
+            newStep: outcome.step,
             at: now,
+            isAllAbsent: outcome.isAllAbsent,
           };
         });
       } catch (error) {
@@ -240,6 +246,9 @@ export function createReopeningsService(deps: ReopeningsDeps) {
         throw error;
       }
       await announce(committed, traceId);
+      if (committed.isAllAbsent && deps.sendOpsAlert) {
+        await deps.sendOpsAlert(absenceOpsAlert({ id: committed.response.incidentId, traceId }));
+      }
       return committed.response;
     },
   };

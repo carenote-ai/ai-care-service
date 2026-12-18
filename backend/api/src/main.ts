@@ -313,7 +313,7 @@ const app = await buildApp({
   // 오탐으로 끝낸 사건 다시 열기(#179). 조치 기록과 같은 조건에서 엽니다. 새 사건의 1차 알림·사건 모드 시작은 감지 이벤트와 같은 실시간 연결점을 씁니다.
   reopenings:
     env.AUTH_JWT_SECRET && cipher
-      ? { db: database.db, outbox: queue.outbox, config, jwtSecret: env.AUTH_JWT_SECRET, logger, realtime: realtime.hooks }
+      ? { db: database.db, outbox: queue.outbox, config, jwtSecret: env.AUTH_JWT_SECRET, logger, realtime: realtime.hooks, sendOpsAlert }
       : undefined,
   // 도착·열람 보고와 로그인 전 긴급 띠(#126). `ackToken` 서명과 로그인 확인에 같은 서명 키를 쓰므로 키가 있을 때만 엽니다.
   notifications: env.AUTH_JWT_SECRET

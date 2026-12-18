@@ -1,18 +1,24 @@
-import { UserListQuery } from "@ai-care/contracts";
+import { UserAbsenceRequest, UserListQuery } from "@ai-care/contracts";
 import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import type { AuthDeps } from "../auth/auth.service.js";
+import { createAbsenceService } from "./absence.service.js";
 import { getHomeSummary } from "./summary.service.js";
 import { getMe, listUsers } from "./users.service.js";
 
 // `GET /api/v1/users/me` (06장 2-1). 승인 대기·반려 계정도 부를 수 있어야 앱이 `CM-030`을 열 수 있습니다(`allowInactive`).
 // `GET /api/v1/users/me/summary` (06장 8-5): 홈 화면용 건수(이슈 #289).
 // `GET /api/v1/users` (관리자): 담당자 배정 화면이 후보를 고릅니다(#90).
+// `GET`·`PUT`·`DELETE /api/v1/users/me/absence` (06장 2-1, F-RCP-06, #194): 생활지원사·사회복지사의 부재 기간.
+
+/** 부재를 설정할 수 있는 역할(06장 2-1 "CW, SW"). */
+const ABSENCE_ROLES = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 
 export function userRoutes(deps: AuthDeps) {
   const guard = createAccessGuard(deps);
+  const absence = createAbsenceService(deps.db);
 
   return async function register(instance: FastifyInstance): Promise<void> {
     const app = instance.withTypeProvider<ZodTypeProvider>();
@@ -40,6 +46,45 @@ export function userRoutes(deps: AuthDeps) {
         const summary = await getHomeSummary(deps.db, requireAuthUser(request));
         reply.header("cache-control", "no-store");
         return ok(request.traceId, summary);
+      },
+    );
+
+    app.get(
+      "/users/me/absence",
+      {
+        schema: { tags: ["users"], summary: "내 부재 기간(진행 중이거나 예정인 1건, 없으면 null). 생활지원사·사회복지사" },
+        onRequest: guard({ roles: [...ABSENCE_ROLES] }),
+      },
+      async (request, reply) => {
+        const data = await absence.get(requireAuthUser(request).userId);
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, data);
+      },
+    );
+
+    app.put(
+      "/users/me/absence",
+      {
+        schema: { tags: ["users"], summary: "부재 기간 설정(있으면 바꿈). 끝이 시작이나 지금보다 앞서면 400", body: UserAbsenceRequest },
+        onRequest: guard({ roles: [...ABSENCE_ROLES] }),
+      },
+      async (request, reply) => {
+        const data = await absence.set(requireAuthUser(request).userId, request.body, request.traceId);
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, data);
+      },
+    );
+
+    app.delete(
+      "/users/me/absence",
+      {
+        schema: { tags: ["users"], summary: "부재 해제" },
+        onRequest: guard({ roles: [...ABSENCE_ROLES] }),
+      },
+      async (request, reply) => {
+        await absence.clear(requireAuthUser(request).userId, request.traceId);
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, null);
       },
     );
 

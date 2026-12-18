@@ -18,6 +18,7 @@ import {
   NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY,
 } from "./call-hold-unreached.js";
 import { isDemoFallSensitivity } from "./call-gate.js";
+import { absenceOpsAlert } from "./absence.js";
 import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
 import { mockFallRecheckVerdict } from "./mock-fall.js";
@@ -443,7 +444,7 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
       .from(recipients)
       .where(eq(recipients.id, incident.recipientId))
       .limit(1);
-    await requestFirstStep(ctx, { alert, logger }, {
+    const outcome = await requestFirstStep(ctx, { alert, logger }, {
       incidentId: incident.id,
       traceId: incident.traceId,
       recipientId: incident.recipientId,
@@ -452,8 +453,16 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
       cameraLabel: await cameraLabelOf(ctx, incident.id),
       at: now,
     });
-    logger.info("늦게 도착한 기록의 재확인: 1차부터 시작함", fields);
-    return { kind: "ADVANCED", change: changeOf(incident, now, "NOTIFYING_1ST", 1), afterCommit: end };
+    logger.info("늦게 도착한 기록의 재확인: 1차부터 시작함", { ...fields, step: outcome.step });
+    // 1차 부재로 2차 단계로 시작했으면 그 단계로 알립니다(F-RCP-06, #194). 1·2차 모두 부재면 커밋한 뒤 운영에 알립니다.
+    const change = outcome.step === 2 ? changeOf(incident, now, "NOTIFYING_2ND", 2) : changeOf(incident, now, "NOTIFYING_1ST", 1);
+    const afterCommit = outcome.isAllAbsent
+      ? async () => {
+          await end();
+          await deps.sendOpsAlert(absenceOpsAlert(incident));
+        }
+      : end;
+    return { kind: "ADVANCED", change, afterCommit };
   }
 
   // ---- 처리기 ----

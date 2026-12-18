@@ -257,6 +257,26 @@ describe("AD-042 대상자 상세 — 배정", () => {
     expect((within(screen.getByRole("radiogroup", { name: "가상지원사1 알림 순서" })).getByLabelText("없음") as HTMLInputElement).checked).toBe(true);
   });
 
+  it("담당자의 부재가 '부재 중'·'부재 예정'과 기간으로 보이고, 없는 담당자는 '-'다 (F-RCP-06, 이슈 194)", async () => {
+    open(`/recipients/${RECIPIENT_ID}?tab=assignments`, {
+      assignments: [
+        [WORKER1.id, 1],
+        [SOCIAL1.id, 2],
+        [UNREACHABLE.id, null],
+      ],
+      absences: {
+        [WORKER1.id]: { startsAt: "2026-12-20T09:00:00+09:00", endsAt: "2026-12-22T18:00:00+09:00", isActive: true },
+        [SOCIAL1.id]: { startsAt: "2026-12-24T09:00:00+09:00", endsAt: "2026-12-25T18:00:00+09:00", isActive: false },
+      },
+    });
+    const table = await screen.findByRole("table", { name: "배정된 담당자" });
+    const rowOf = (name: string) => within(table).getByText(name).closest("tr")!;
+    expect(within(rowOf("가상지원사1")).getByText("부재 중")).toBeTruthy();
+    expect(within(rowOf("가상지원사1")).getByText("2026년 12월 20일 09:00 ~ 2026년 12월 22일 18:00")).toBeTruthy();
+    expect(within(rowOf("가상복지사1")).getByText("부재 예정")).toBeTruthy();
+    expect(within(rowOf("가상지원사2")).queryByText(/부재/)).toBeNull();
+  });
+
   it("담당자 추가 창은 같은 기관의 활성 담당자만 보이고, 저장하면 전체 교체로 보낸 뒤 수신 가능 여부가 보인다", async () => {
     const { server } = open(`/recipients/${RECIPIENT_ID}?tab=assignments`, { assignments: [[WORKER1.id, 1]] });
     fireEvent.click(await screen.findByRole("button", { name: "담당자 추가" }));

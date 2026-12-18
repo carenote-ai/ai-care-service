@@ -106,6 +106,12 @@ export const OPS_ALERT_CATALOG = {
     "DEVICE",
     "기기 번호",
   ),
+  ASSIGNEES_ALL_ABSENT: incident({
+    label: "1·2차 담당자 모두 부재",
+    level: "CHECK",
+    summary: "1·2차 담당자가 모두 부재로 설정돼 있어 부재를 적용하지 않고 정상 체인으로 알렸습니다. 담당자가 늦게 볼 수 있습니다.",
+    check: `${CHECK_INCIDENT}, 관리자 웹 대상자 상세의 배정 탭(부재 표시). 필요하면 재배정`,
+  }),
   INCIDENT_STALE_24H: incident({
     label: "24시간 지나 이어 가지 않은 사건",
     level: "URGENT",
