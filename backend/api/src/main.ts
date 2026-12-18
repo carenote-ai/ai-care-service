@@ -125,6 +125,8 @@ const realtime = createRealtime({
     },
   },
   sendOpsAlert,
+  // 영상 송출 지시(#185). LiveKit 설정이 없으면 보내지 않습니다.
+  stream: { liveKit, outbox: queue.outbox },
   live: {
     consumeTicket: (ticket) => liveTickets.consume(ticket),
     isLiveOpen: async (incidentId) => (liveService ? liveService.isLiveOpen(incidentId) : false),

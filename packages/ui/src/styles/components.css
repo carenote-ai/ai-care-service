@@ -681,6 +681,26 @@ button.cn-band {
   text-align: center;
 }
 
+/* ---------- 실시간 영상 (명세 03 F-LIVE-03, 이슈 #185) ---------- */
+.cn-media.cn-live-video {
+  align-items: stretch;
+}
+.cn-live-video .tab-conts {
+  width: 100%;
+}
+/* 감지 폰은 480p(가로 640)로 보냅니다. 폭이 좁으면 비율을 지키며 줄어듭니다 */
+.cn-live-video-stage {
+  display: block;
+  width: 100%;
+  max-width: calc(var(--krds-size-height-11) * 5);
+  aspect-ratio: 4 / 3;
+  height: auto;
+  margin-inline: auto;
+  background: var(--cn-surface-gray);
+  border-radius: var(--cn-card-radius);
+  object-fit: contain;
+}
+
 /* ---------- 직전 10초 스켈레톤 재생 (명세 05장 ST-020·ST-031) ---------- */
 .cn-media.cn-skeleton {
   align-items: stretch;

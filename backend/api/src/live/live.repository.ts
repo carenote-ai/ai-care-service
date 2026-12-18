@@ -19,6 +19,8 @@ export interface LiveIncident {
   liveVideoConsentedAt: Date | null;
   /** 보호자 공유 알림이 켜져 있는지 */
   isGuardianAlertEnabled: boolean;
+  /** 사건을 처음 만들 때의 추적 ID(요청 추적 ID가 없는 곳에서 씀) */
+  traceId: string;
 }
 
 const incidentColumns = {
@@ -29,6 +31,7 @@ const incidentColumns = {
   step1NotifiedAt: incidents.step1NotifiedAt,
   liveVideoConsentedAt: recipients.liveVideoConsentedAt,
   isGuardianAlertEnabled: recipients.isGuardianAlertEnabled,
+  traceId: incidents.traceId,
 };
 
 export async function findLiveIncident(db: DbExecutor, incidentId: string, options: { lock?: boolean } = {}): Promise<LiveIncident | null> {

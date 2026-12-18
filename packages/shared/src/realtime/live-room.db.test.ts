@@ -18,7 +18,7 @@ import type { LiveKitRoomService } from "./livekit.js";
 // 실시간 열람 닫기 (명세 03 F-LIVE-01 4·5번, F-LIVE-03 5번, 이슈 #182). `TEST_DB_URL`이 있을 때만 돕니다.
 // 화면·기기로 나가는 것은 서버 사이 전달 채널(Redis)에 낸 메시지로 확인합니다. LiveKit은 가짜 방 지우기로 확인합니다.
 
-const { devices, incidentEvents, incidents, liveRooms } = schema;
+const { devices, incidentEvents, incidents, liveRooms, recipients } = schema;
 const silent = createLogger({ service: "test", write: () => undefined });
 
 interface Published {
@@ -203,5 +203,34 @@ describe.skipIf(!TEST_DB_URL)("실시간 열람 닫기 (#182)", () => {
     expect((await roomOf(w.room.id)).closeReason).toBe("INCIDENT_CLOSED");
     expect(liveClosed(published)).toHaveLength(1);
     expect(await env.db.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, w.incident.id))).toHaveLength(1);
+  });
+
+  it("아무도 열람하지 않아 방 행이 없어도, 영상에 동의한 대상자의 사건이 끝나면 감지 기기에 STREAM_STOP을 보내고 영상 방을 지운다 (#185)", async () => {
+    const { agency } = await createUser(env.db);
+    const recipient = await createRecipient(env.db, agency.id);
+    await env.db.update(recipients).set({ liveVideoConsentedAt: new Date() }).where(eq(recipients.id, recipient.id));
+    const [device] = await env.db
+      .insert(devices)
+      .values({ recipientId: recipient.id, location: "BEDROOM", label: "안방", status: "ACTIVE", tokenId: randomUUID(), appVersion: "0.1.0" })
+      .returning({ id: devices.id });
+    const incident = await createIncident(env.db, recipient.id, "RESOLVED");
+    const closed = (id: string) =>
+      createEnvelope({ type: "INCIDENT_CLOSED", idempotencyKey: idempotencyKey.incidentClosed(id), traceId: randomUUID(), incidentId: id, payload: { incidentId: id } });
+
+    const { published, redis } = fakeRedis();
+    const { deleted, rooms } = fakeRooms();
+    expect(await deliver(closed(incident.id), redis, rooms)).toEqual(["PROCESSED"]);
+    expect(commands(published, "STREAM_STOP")).toEqual([expect.objectContaining({ deviceIds: [device!.id], payload: { roomName: `incident-${incident.id}` } })]);
+    expect(deleted).toEqual([`incident-${incident.id}`]);
+
+    // 동의하지 않은 대상자면 보낸 영상이 없으므로 멈출 것도 지울 방도 없다.
+    const other = await createRecipient(env.db, agency.id);
+    await env.db.update(recipients).set({ liveVideoConsentedAt: null }).where(eq(recipients.id, other.id));
+    const plain = await createIncident(env.db, other.id, "RESOLVED");
+    const second = fakeRedis();
+    const secondRooms = fakeRooms();
+    expect(await deliver(closed(plain.id), second.redis, secondRooms.rooms)).toEqual(["PROCESSED"]);
+    expect(commands(second.published, "STREAM_STOP")).toHaveLength(0);
+    expect(secondRooms.deleted).toEqual([]);
   });
 });

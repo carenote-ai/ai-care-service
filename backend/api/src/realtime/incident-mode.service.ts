@@ -13,12 +13,15 @@ import {
   type RedisLike,
 } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { LiveStream } from "../live/stream.js";
 import * as repo from "./repository.js";
 
 // 사건 모드 시작·중지·상태 (명세 03 F-DET-07, F-INC-07 1번, 이슈 #101).
 // - 시작: 같은 대상자의 다른 기기에 `INCIDENT_MODE_START`. WebSocket이 끊겨 있으면 FCM 데이터 메시지 `command` `CHECK_STATE`(내용은 싣지 않음).
 // - 중지: 유지 조건이 모두 끝났을 때 `INCIDENT_MODE_STOP`을 한 번. 유지 판정 함수는 `decideIncidentModeKeep` 하나입니다.
 // - 상태: `GET /devices/{deviceId}/state`와 다시 연결한 기기에 보내는 현재 상태가 같은 판정을 씁니다.
+// - 영상 송출(#185): 사건이 생기면 영상 열람에 동의한 대상자의 모든 감지 기기(이벤트를 보낸 기기 포함)에 `STREAM_START`.
+//   끊긴 기기는 위의 FCM `CHECK_STATE` 뒤 상태 조회의 `stream`으로 받습니다. 지시 여부와 토큰은 `live/stream.ts` 하나가 정합니다.
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -31,10 +34,12 @@ export interface IncidentModeDeps {
   conditions: ModeKeepConditions;
   config: Pick<DetectionConfig, "incident" | "realtime">;
   logger: Logger;
+  /** 영상 송출 지시(#185). 생략하면 `STREAM_START`를 보내지 않습니다. */
+  stream?: Pick<LiveStream, "instructionFor">;
 }
 
 export interface DeviceCommand {
-  type: "INCIDENT_MODE_START" | "INCIDENT_MODE_STOP" | "RECHECK_REQUEST";
+  type: "INCIDENT_MODE_START" | "INCIDENT_MODE_STOP" | "RECHECK_REQUEST" | "STREAM_START";
   payload: Record<string, unknown>;
 }
 
@@ -54,13 +59,33 @@ export interface DeviceModeState {
 export { createDbModeConditions };
 
 export function createIncidentModeService(deps: IncidentModeDeps) {
-  const { db, redis, push, conditions, config, logger } = deps;
+  const { db, redis, push, conditions, config, logger, stream } = deps;
   // 끝난 사건이 대응 중 시간(조치 뒤 60분 + 연장 30분 × 2번)까지 유지 후보로 남는 기간
   const closedWindowMin =
     config.incident.contact_view_after_close_min + config.incident.contact_view_extend_min * config.incident.contact_view_extend_max_count;
 
   async function publishCommand(deviceIds: string[], command: DeviceCommand, traceId: string): Promise<void> {
     await publishDeviceCommand(redis, deviceIds, command, traceId);
+  }
+
+  /**
+   * 붙어 있는 감지 기기 하나하나에 `STREAM_START`(기기마다 송출 토큰이 다름). 지시가 없는 사건(미동의·영상 꺼짐·끝난 사건)이면 보내지 않습니다.
+   * 던지지 않습니다: 영상이 실패해도 사건 모드와 체인은 그대로여야 합니다(F-LIVE-04).
+   */
+  async function startStream(incidentId: string, connectedDeviceIds: readonly string[], traceId: string): Promise<number> {
+    if (!stream || connectedDeviceIds.length === 0) return 0;
+    let sent = 0;
+    try {
+      for (const deviceId of connectedDeviceIds) {
+        const instruction = await stream.instructionFor({ incidentId, deviceId, traceId });
+        if (!instruction) return sent;
+        await publishCommand([deviceId], { type: "STREAM_START", payload: instruction }, traceId);
+        sent += 1;
+      }
+    } catch (error) {
+      logger.warn("영상 송출 지시를 보내지 못함", { traceId, incidentId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+    }
+    return sent;
   }
 
   return {
@@ -73,10 +98,10 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
     async startIncidentMode(input: { incidentId: string; recipientId: string; sourceDeviceId: string | null; traceId: string }): Promise<{ connected: number; pushed: number }> {
       const { incidentId, recipientId, sourceDeviceId, traceId } = input;
       try {
-        const targets = (await repo.findRecipientDevices(db, recipientId)).filter((d) => d.id !== sourceDeviceId);
-        const presence = await Promise.all(targets.map(async (d) => ({ ...d, isConnected: await isDeviceConnected(redis, d.id) })));
-        const connected = presence.filter((d) => d.isConnected);
-        const offline = presence.filter((d) => !d.isConnected);
+        const all = await Promise.all((await repo.findRecipientDevices(db, recipientId)).map(async (d) => ({ ...d, isConnected: await isDeviceConnected(redis, d.id) })));
+        const targets = all.filter((d) => d.id !== sourceDeviceId);
+        const connected = targets.filter((d) => d.isConnected);
+        const offline = targets.filter((d) => !d.isConnected);
 
         await recordIncidentEvent(db, {
           incidentId,
@@ -84,6 +109,8 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
           detail: { deviceCount: targets.length, connectedCount: connected.length, pushCount: offline.filter((d) => d.fcmToken).length },
         });
         await publishCommand(connected.map((d) => d.id), { type: "INCIDENT_MODE_START", payload: { incidentId } }, traceId);
+        // 영상 송출은 "그 대상자의 모든 기기"라 이벤트를 보낸 기기도 받습니다(F-LIVE-03 1번).
+        await startStream(incidentId, all.filter((d) => d.isConnected).map((d) => d.id), traceId);
 
         let pushed = 0;
         for (const device of offline) {
@@ -115,6 +142,17 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
       return stopIncidentModeIfDone({ db, redis, conditions }, input);
     },
 
+    /** 사건 모드를 유지하는 사건에서 이 기기의 송출 지시. 실패하면 null(영상만 빠지고 상태 조회·재연결은 이어 감) */
+    async streamInstruction(incidentId: string, deviceId: string, traceId?: string) {
+      if (!stream) return null;
+      try {
+        return await stream.instructionFor({ incidentId, deviceId, ...(traceId ? { traceId } : {}) });
+      } catch (error) {
+        logger.warn("영상 송출 지시를 만들지 못함", { incidentId, deviceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
+        return null;
+      }
+    },
+
     /** 대상자의 기기가 지금 사건 모드를 유지해야 하는지와 `GET /devices/{deviceId}/state`의 나머지 값 */
     async deviceState(recipientId: string): Promise<DeviceModeState> {
       const now = await repo.dbNow(db);
@@ -138,8 +176,8 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
       };
     },
 
-    /** 기기가 (다시) 연결해 `AUTH`를 마쳤을 때 보내 줄 현재 상태 */
-    async currentCommands(recipientId: string): Promise<DeviceCommand[]> {
+    /** 기기가 (다시) 연결해 `AUTH`를 마쳤을 때 보내 줄 현재 상태(사건 모드, 재확인 요청, 영상 송출 #185) */
+    async currentCommands(recipientId: string, deviceId: string): Promise<DeviceCommand[]> {
       const state = await this.deviceState(recipientId);
       if (!state.isIncidentMode || !state.incidentId) {
         return [];
@@ -147,6 +185,10 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
       const commands: DeviceCommand[] = [{ type: "INCIDENT_MODE_START", payload: { incidentId: state.incidentId } }];
       if (state.recheckRequestId) {
         commands.push({ type: "RECHECK_REQUEST", payload: { incidentId: state.incidentId, recheckRequestId: state.recheckRequestId } });
+      }
+      const instruction = await this.streamInstruction(state.incidentId, deviceId);
+      if (instruction) {
+        commands.push({ type: "STREAM_START", payload: instruction });
       }
       return commands;
     },

@@ -1,4 +1,4 @@
-import type { LiveClosedReason, LiveTokenResponse } from "@ai-care/contracts";
+import type { LiveClosedReason, LiveTokenResponse, LiveVideoToken } from "@ai-care/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type IncidentDetail } from "../../api/index.js";
@@ -51,7 +51,8 @@ export function useStaffLive(accountId: string, incidentId: string, detail: Inci
   const notice = mutation.isError ? (isCode(mutation.error, "LIVE_EXTEND_NOT_ALLOWED") ? EXTEND_REJECTED_TEXT : EXTEND_FAILED_TEXT) : null;
 
   // "실시간"을 누르면 열람 토큰을 받아 사건 채널을 구독합니다(F-LIVE-02 1번, #184). 티켓은 1회용이라 다시 연결할 때마다 새로 받습니다.
-  const [viewing, setViewing] = useState<{ incidentId: string; wsTicket: string | null; failed: boolean } | null>(null);
+  // 영상 접속 정보(`video`, #185)는 같은 응답에 옵니다. 영상에 동의하지 않은 대상자면 null이라 영상 영역이 없습니다.
+  const [viewing, setViewing] = useState<{ incidentId: string; wsTicket: string | null; video: LiveVideoToken | null; failed: boolean } | null>(null);
   const request = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
@@ -64,10 +65,10 @@ export function useStaffLive(accountId: string, incidentId: string, detail: Inci
     const id = ++request.current;
     try {
       const token = await api.issueLiveTokens(incidentId);
-      if (alive.current && id === request.current) setViewing({ incidentId, wsTicket: token.skeleton.wsTicket, failed: false });
+      if (alive.current && id === request.current) setViewing({ incidentId, wsTicket: token.skeleton.wsTicket, video: token.video, failed: false });
     } catch {
       // 열람 시간이 끝난 경우(403)는 상세·`LIVE_CLOSED`가 닫힘을 알립니다. 여기서는 구독만 멈춥니다.
-      if (alive.current && id === request.current) setViewing({ incidentId, wsTicket: null, failed: true });
+      if (alive.current && id === request.current) setViewing((prev) => ({ incidentId, wsTicket: null, video: prev?.incidentId === incidentId ? prev.video : null, failed: true }));
     }
   }, [api, incidentId]);
   const isViewing = viewing?.incidentId === incidentId;
@@ -78,9 +79,11 @@ export function useStaffLive(accountId: string, incidentId: string, detail: Inci
       /** 구독 중(또는 시작 중)인지. 끝난 열람에서는 시작하지 못합니다. */
       isViewing: isViewing && !closed,
       wsTicket: closed ? null : wsTicket,
+      /** 영상 접속 정보(#185). 영상 미동의·영상 기능 꺼짐·닫힘이면 null */
+      video: closed || !isViewing ? null : viewing.video,
       canStart: !isViewing && state?.kind === "OPEN",
       start: () => {
-        setViewing({ incidentId, wsTicket: null, failed: false });
+        setViewing({ incidentId, wsTicket: null, video: null, failed: false });
         void fetchTicket();
       },
       renewTicket: () => void fetchTicket(),

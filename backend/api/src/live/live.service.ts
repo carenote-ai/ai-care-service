@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { idempotencyKey, type LiveExtensionResponse, type LiveTokenResponse, type Role } from "@ai-care/contracts";
+import { type LiveExtensionResponse, type LiveTokenResponse, type Role } from "@ai-care/contracts";
 import {
   appErrorOf,
   createAuditLog,
@@ -12,14 +12,15 @@ import {
   type Logger,
 } from "@ai-care/shared";
 import { createAuditStore } from "@ai-care/shared/db";
-import { createEnvelope, SQS_MAX_DELAY_SEC, type DbExecutor, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
-import { liveRoomNameOf, signLiveKitToken, verifyLiveKitWebhook, type LiveKitConfig, type NotifyIncidentUpdated } from "@ai-care/shared/realtime";
+import { type DbExecutor, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
+import { signLiveKitToken, verifyLiveKitWebhook, type LiveKitConfig, type NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { schema } from "@ai-care/shared/db";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
 import { isOpenStatus } from "../incidents/incident-access.js";
 import * as repo from "./live.repository.js";
+import { ensureLiveRoom, scheduleLiveExpiry } from "./room.js";
 import type { LiveTicketStore } from "./ws-ticket.js";
 
 // 실시간 열람 시간과 열람 감사 로그 (명세 03 F-LIVE-01·F-LIVE-05, 06장 3-5, 인프라 3.20.4, 이슈 #182).
@@ -103,52 +104,10 @@ export function createLiveService(deps: LiveDeps) {
     await assertRecipientAccess(executor, actor, incident.recipientId, { alertAssigneeOnly: true });
   }
 
-  /** 만료 지연 메시지 두 개를 같은 트랜잭션에 넣습니다. 지연은 DB 시각으로 잰 남은 시간입니다. */
-  async function scheduleExpiry(ctx: OutboxContext, room: { id: string; incidentId: string; expiresAt: Date }, now: Date, traceId: string): Promise<void> {
-    const delaySec = Math.max(0, Math.ceil((room.expiresAt.getTime() - now.getTime()) / 1000));
-    if (delaySec > SQS_MAX_DELAY_SEC) {
-      // `live_link_ttl_min`이 15분을 넘으면 SQS 지연 한도를 넘습니다. 일찍 닫지 않게 저장 전에 멈춥니다.
-      throw new Error("열람 시간이 SQS 지연 한도보다 깁니다");
-    }
-    const expectedExpiresAt = room.expiresAt.toISOString();
-    const payload = { liveRoomId: room.id, expectedExpiresAt };
-    await ctx.enqueue({
-      queue: "EMERGENCY",
-      delaySec,
-      message: createEnvelope({ type: "LINK_EXPIRE", idempotencyKey: idempotencyKey.linkExpire(room.id, expectedExpiresAt), traceId, incidentId: room.incidentId, payload }),
-    });
-    await ctx.enqueue({
-      queue: "EMERGENCY",
-      delaySec,
-      message: createEnvelope({ type: "LIVE_ROOM_CLOSE", idempotencyKey: idempotencyKey.liveRoomClose(room.id, expectedExpiresAt), traceId, incidentId: room.incidentId, payload }),
-    });
-  }
-
-  /**
-   * 사건의 방 행을 돌려줍니다. 없으면 1차 발송 시각 기준의 열람 시간이 남아 있을 때만 만들고 만료 메시지를 넣습니다.
-   * 1차 알림 전이거나 열람 시간이 이미 지났으면 만들지 않고 null.
-   */
-  async function ensureRoom(ctx: OutboxContext, incident: repo.LiveIncident, now: Date, traceId: string): Promise<repo.LiveRoom | null> {
-    const existing = await repo.findRoomByIncident(ctx.tx, incident.id);
-    if (existing) return existing;
-    if (incident.step1NotifiedAt === null) return null;
-    const expiresAt = new Date(incident.step1NotifiedAt.getTime() + ttlMs);
-    if (expiresAt.getTime() <= now.getTime()) return null;
-    const created = await repo.insertRoom(ctx.tx, {
-      incidentId: incident.id,
-      roomName: liveRoomNameOf(incident.id),
-      openedAt: incident.step1NotifiedAt,
-      expiresAt,
-      // 방을 만들 때의 동의와 영상 기능. 토큰을 줄 때마다 지금의 동의를 다시 봅니다(01장 7 S7).
-      isVideoEnabled: liveKit !== null && incident.liveVideoConsentedAt !== null,
-    });
-    if (!created) {
-      // 다른 요청이 먼저 만들었습니다. 그쪽이 만료 메시지를 넣었습니다.
-      return repo.findRoomByIncident(ctx.tx, incident.id);
-    }
-    await scheduleExpiry(ctx, created, now, traceId);
-    return created;
-  }
+  /** 방 행이 없으면 만들고 만료 메시지를 넣습니다(`room.ts`, 송출 지시 #185와 같은 함수). */
+  const ensureRoom = (ctx: OutboxContext, incident: repo.LiveIncident, now: Date, traceId: string) =>
+    // 방을 만들 때의 동의와 영상 기능. 토큰을 줄 때마다 지금의 동의를 다시 봅니다(01장 7 S7).
+    ensureLiveRoom(ctx, { incident, now, traceId, ttlMs, isVideoEnabled: liveKit !== null && incident.liveVideoConsentedAt !== null });
 
   const isRoomOpen = (room: repo.LiveRoom | null, now: Date): room is repo.LiveRoom =>
     room !== null && room.closedAt === null && room.expiresAt.getTime() > now.getTime();
@@ -229,7 +188,7 @@ export function createLiveService(deps: LiveDeps) {
         if (!(await repo.extendRoom(ctx.tx, { liveRoomId: room.id, expectedExtendCount: room.extendCount, expiresAt }))) {
           throw appErrorOf("LIVE_EXTEND_NOT_ALLOWED");
         }
-        await scheduleExpiry(ctx, { id: room.id, incidentId: incident.id, expiresAt }, now, traceId);
+        await scheduleLiveExpiry(ctx, { id: room.id, incidentId: incident.id, expiresAt }, now, traceId);
         const extendCount = room.extendCount + 1;
         await createAuditLog({ store: createAuditStore(ctx.tx) }).record({
           action: "INCIDENT_LIVE_EXTENDED",

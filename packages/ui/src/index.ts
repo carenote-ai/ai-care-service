@@ -43,6 +43,7 @@ export {
 export { StepList, type StepListItem, type StepListProps } from "./components/StepList.js";
 export { LiveSkeleton, SkeletonPlayer, type LiveSkeletonCamera, type LiveSkeletonProps, type SkeletonJoint, type SkeletonPlayerClip, type SkeletonPlayerFrame, type SkeletonPlayerProps } from "./components/SkeletonPlayer.js";
 export { MediaSlot, type MediaSlotProps } from "./components/MediaSlot.js";
+export { LiveVideo, type LiveVideoCamera, type LiveVideoProps } from "./components/LiveVideo.js";
 export { Modal, type ModalProps } from "./components/Modal.js";
 export { NoticeStrip, type NoticeStripProps } from "./components/NoticeStrip.js";
 export { PersonRow, type PersonRowProps } from "./components/PersonRow.js";
