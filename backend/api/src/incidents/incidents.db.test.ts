@@ -940,6 +940,17 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       }
     });
 
+    it("목록 한 줄의 closeMethod는 끝나지 않은 사건은 null, 새 사건으로 이어져 끝난 사건은 NEW_INCIDENT다(#401)", async () => {
+      const s = await setup();
+      const open = await makeIncident(s.recipient.id, s.camera.id);
+      const chained = await makeIncident(s.recipient.id, s.camera.id, { status: "RESOLVED", closeMethod: "NEW_INCIDENT", closedAt: new Date(Date.now() - 60_000) });
+      const res = await req("GET", `/incidents?recipientId=${s.recipient.id}&limit=100`, asToken(s.primary));
+      expect(res.status, res.raw).toBe(200);
+      const byId = new Map<string, { closeMethod: string | null }>(res.body.data.map((i: { id: string; closeMethod: string | null }) => [i.id, i]));
+      expect(byId.get(open.id)?.closeMethod).toBeNull();
+      expect(byId.get(chained.id)?.closeMethod).toBe("NEW_INCIDENT");
+    });
+
     it("목록 한 줄은 정해진 키만 주고 상세 주소·전화번호·건강정보가 없다(진행 중·대응 중·지난 사건 모두)", async () => {
       const s = await setup();
       const open = await makeIncident(s.recipient.id, s.camera.id);
