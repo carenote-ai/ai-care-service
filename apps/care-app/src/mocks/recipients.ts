@@ -153,7 +153,8 @@ export interface ManagedRecipientsMockDeps {
   seed: () => DashboardItem[];
 }
 
-const ADMIN_ONLY_FIELDS = ["status", "agencyId", "isAddressCheckResolved"] as const;
+/** 사회복지사가 보내면 403인 항목. 상태는 운영 종료(`INACTIVE`)만 열려 있어 따로 봅니다(서버와 같음, #958). */
+const ADMIN_ONLY_FIELDS = ["agencyId", "isAddressCheckResolved"] as const;
 
 /** 사회복지사의 대상자 관리 mock이 아는 로그인 사용자 */
 export interface ManagedActor {
@@ -332,7 +333,9 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
       const current = all().get(recipientId);
       if (!current) return deps.fail("RECIPIENT_NOT_ASSIGNED");
       const raw = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-      if (raw && ADMIN_ONLY_FIELDS.some((field) => raw[field] !== undefined)) return deps.fail("AUTH_ROLE_FORBIDDEN");
+      if (raw && (ADMIN_ONLY_FIELDS.some((field) => raw[field] !== undefined) || (raw.status !== undefined && raw.status !== "INACTIVE"))) {
+        return deps.fail("AUTH_ROLE_FORBIDDEN");
+      }
       const parsed = RecipientUpdateRequest.safeParse(raw);
       if (!parsed.success) {
         return deps.fail("VALIDATION_FAILED", { fields: parsed.error.issues.map((i) => ({ field: i.path.map(String).join("."), reason: i.code })) });

@@ -23,7 +23,7 @@ const TEST_DB_URL = process.env.TEST_DB_URL;
 const config = loadConfig();
 const SECRET = randomBytes(24).toString("hex");
 
-const { agencies, auditLogs, pushTokens, recipientDevices, recipientRegistrationCodes, recipients, users } = schema;
+const { agencies, auditLogs, pushTokens, recipientAssignments, recipientDevices, recipientRegistrationCodes, recipients, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 
 interface Body {
@@ -68,25 +68,8 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
       auth: { db, config, jwtSecret: SECRET, webOrigins: [], secureCookie: false, logger },
       incidents: { db, config, jwtSecret: SECRET, cipher: createFieldCipher({ kind: "local", service: "api", key: randomBytes(32) }), logger },
     });
-    const makeUser = async (role: "ADMIN" | "CARE_WORKER") => {
-      const [row] = await db
-        .insert(users)
-        .values({
-          loginId: `u-${randomUUID()}`,
-          passwordHash: "argon2id$test",
-          name: "가상사용자",
-          phoneEnc: "test-only",
-          role,
-          status: "ACTIVE",
-          agencyId: role === "ADMIN" ? null : agencyId,
-          termsVersion: "v1",
-          termsAgreedAt: new Date(),
-        })
-        .returning();
-      return issueAccessToken({ userId: row!.id, role }, { secret: SECRET, ttlMin: config.auth.access_token_ttl_min }).token;
-    };
-    adminToken = await makeUser("ADMIN");
-    careWorkerToken = await makeUser("CARE_WORKER");
+    adminToken = (await makeUser("ADMIN")).token;
+    careWorkerToken = (await makeUser("CARE_WORKER")).token;
   });
 
   afterAll(async () => {
@@ -103,6 +86,31 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
   });
 
   // ── 도우미 ─────────────────────────────────────────────────────────────
+  async function makeUser(role: "ADMIN" | "CARE_WORKER" | "SOCIAL_WORKER" | "GUARDIAN") {
+    const [row] = await db
+      .insert(users)
+      .values({
+        loginId: `u-${randomUUID()}`,
+        passwordHash: "argon2id$test",
+        name: "가상사용자",
+        phoneEnc: "test-only",
+        role,
+        status: "ACTIVE",
+        agencyId: role === "ADMIN" || role === "GUARDIAN" ? null : agencyId,
+        termsVersion: "v1",
+        termsAgreedAt: new Date(),
+      })
+      .returning();
+    return { id: row!.id, token: issueAccessToken({ userId: row!.id, role }, { secret: SECRET, ttlMin: config.auth.access_token_ttl_min }).token };
+  }
+
+  /** 이 대상자에 배정된 생활지원사·사회복지사를 만듭니다(1·2차 없음). */
+  async function assignedUser(recipientId: string, role: "CARE_WORKER" | "SOCIAL_WORKER") {
+    const user = await makeUser(role);
+    await db.insert(recipientAssignments).values({ recipientId, userId: user.id, alertPriority: null });
+    return user;
+  }
+
   async function makeRecipient() {
     const [row] = await db
       .insert(recipients)
@@ -169,9 +177,17 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect(logLines.join("\n")).not.toContain(data.code);
   });
 
-  it("관리자가 아니면 발급할 수 없다(403, 담당 생활지원사도 같음), 없는 대상자는 404", async () => {
+  it("배정되지 않은 생활지원사는 403 RECIPIENT_NOT_ASSIGNED, 사회복지사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 없는 대상자는 404 (#958)", async () => {
     const recipient = await makeRecipient();
-    expect((await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, careWorkerToken)).status).toBe(403);
+    const unassigned = await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, careWorkerToken);
+    expect([unassigned.status, unassigned.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    for (const token of [(await assignedUser(recipient.id, "SOCIAL_WORKER")).token, (await makeUser("GUARDIAN")).token]) {
+      const res = await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, token);
+      expect([res.status, res.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
+    }
+    // 생활지원사에게는 없는 대상자도 배정 안 됨과 같게 답합니다
+    const missing = await inject("POST", `/recipients/${randomUUID()}/recipient-registration-codes`, careWorkerToken);
+    expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
     expect((await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, null)).status).toBe(401);
     expect((await inject("POST", `/recipients/${randomUUID()}/recipient-registration-codes`, adminToken)).status).toBe(404);
   });
@@ -276,12 +292,51 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect(row!.revokedBy).not.toBeNull();
   });
 
-  it("관리자가 아니면 끊을 수 없다(403), 없는 폰은 404", async () => {
+  it("배정되지 않은 생활지원사는 끊을 수 없다(403 RECIPIENT_NOT_ASSIGNED), 사회복지사·보호자·폰은 403 AUTH_ROLE_FORBIDDEN, 없는 폰은 404 (#958)", async () => {
     const recipient = await makeRecipient();
     const phone = await registerPhone(recipient.id);
-    expect((await inject("POST", `/recipient-devices/${phone.recipientDeviceId}/revocation`, careWorkerToken)).status).toBe(403);
-    expect((await inject("POST", `/recipient-devices/${phone.recipientDeviceId}/revocation`, phone.recipientDeviceToken)).status).toBe(403);
+    const path = `/recipient-devices/${phone.recipientDeviceId}/revocation`;
+    const unassigned = await inject("POST", path, careWorkerToken);
+    expect([unassigned.status, unassigned.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    for (const token of [(await assignedUser(recipient.id, "SOCIAL_WORKER")).token, (await makeUser("GUARDIAN")).token, phone.recipientDeviceToken]) {
+      const res = await inject("POST", path, token);
+      expect([res.status, res.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
+    }
+    const [row] = await db.select().from(recipientDevices).where(eq(recipientDevices.id, phone.recipientDeviceId));
+    expect(row!.revokedAt).toBeNull();
     expect((await inject("POST", `/recipient-devices/${randomUUID()}/revocation`, adminToken)).status).toBe(404);
+    const missing = await inject("POST", `/recipient-devices/${randomUUID()}/revocation`, careWorkerToken);
+    expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+  });
+
+  it("배정된 생활지원사는 코드 발급·등록 현황·연결 끊기를 하고, 끊기 감사 로그에 역할이 남는다 (F-AUTH-11, #958)", async () => {
+    const recipient = await makeRecipient();
+    const worker = await assignedUser(recipient.id, "CARE_WORKER");
+    const issued = await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, worker.token);
+    expect([issued.status, issued.body.error]).toEqual([201, undefined]);
+    const { code } = RecipientRegistrationCodeCreateResponse.parse(issued.body.data);
+    const registered = await inject("POST", "/recipient-devices", null, registerBody(code));
+    expect(registered.status).toBe(201);
+    const phone = RecipientDeviceRegistrationResponse.parse(registered.body.data);
+
+    const list = await inject("GET", `/recipients/${recipient.id}/recipient-devices`, worker.token);
+    expect(list.status).toBe(200);
+    expect((list.body.data as { id: string }[]).map((item) => item.id)).toEqual([phone.recipientDeviceId]);
+
+    const revoked = await inject("POST", `/recipient-devices/${phone.recipientDeviceId}/revocation`, worker.token);
+    expect(revoked.status).toBe(200);
+    expect(RecipientDeviceRevocationResponse.parse(revoked.body.data).status).toBe("REVOKED");
+    expect((await inject("GET", "/recipient-devices/me", phone.recipientDeviceToken)).status).toBe(401);
+    const [audit] = (await db.select().from(auditLogs).where(eq(auditLogs.targetId, recipient.id))).filter((row) => row.action === "RECIPIENT_PHONE_DISCONNECTED");
+    expect(audit).toMatchObject({ actorType: "USER", actorId: worker.id, detail: { recipientDeviceId: phone.recipientDeviceId, actorRole: "CARE_WORKER" } });
+
+    // 다른 대상자의 폰은 끊지 못한다
+    const other = await makeRecipient();
+    const otherPhone = await registerPhone(other.id);
+    const denied = await inject("POST", `/recipient-devices/${otherPhone.recipientDeviceId}/revocation`, worker.token);
+    expect([denied.status, denied.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    const deniedList = await inject("GET", `/recipients/${other.id}/recipient-devices`, worker.token);
+    expect([deniedList.status, deniedList.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
   });
 
   it("끊은 폰을 다시 쓰려면 새 코드로 새 폰으로 등록한다", async () => {
@@ -329,7 +384,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
   });
 
   // ── 현황 ──────────────────────────────────────────────────────────────
-  it("등록 현황은 관리자만 보고, 최신순 커서로 나뉘며 토큰 관련 칸이 없다", async () => {
+  it("등록 현황은 관리자가 보고(배정되지 않은 생활지원사는 403), 최신순 커서로 나뉘며 토큰 관련 칸이 없다", async () => {
     const recipient = await makeRecipient();
     const a = await registerPhone(recipient.id);
     const b = await registerPhone(recipient.id);
@@ -345,7 +400,10 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     const second = RecipientDeviceListItem.parse(page2.body.data[0]);
     expect([second.id, second.status]).toEqual([a.recipientDeviceId, "REVOKED"]);
     expect(JSON.stringify(page1.body) + JSON.stringify(page2.body)).not.toMatch(/token|jti/i);
-    expect((await inject("GET", `/recipients/${recipient.id}/recipient-devices`, careWorkerToken)).status).toBe(403);
+    const unassigned = await inject("GET", `/recipients/${recipient.id}/recipient-devices`, careWorkerToken);
+    expect([unassigned.status, unassigned.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    const socialWorker = await inject("GET", `/recipients/${recipient.id}/recipient-devices`, (await assignedUser(recipient.id, "SOCIAL_WORKER")).token);
+    expect([socialWorker.status, socialWorker.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
     expect((await inject("GET", `/recipients/${randomUUID()}/recipient-devices`, adminToken)).status).toBe(404);
   });
 

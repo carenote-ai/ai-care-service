@@ -56,6 +56,7 @@ export function deviceConfigRoutes(deps: DeviceConfigDeps) {
             sleepStart: recipients.sleepStart,
             sleepEnd: recipients.sleepEnd,
             liveVideoConsentedAt: recipients.liveVideoConsentedAt,
+            recipientStatus: recipients.status,
           })
           .from(devices)
           .innerJoin(recipients, eq(recipients.id, devices.recipientId))

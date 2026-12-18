@@ -8,8 +8,16 @@ import type {
   OfflineViewLogRequest,
   OfflineViewLogResponse,
   DashboardItem,
+  CameraLocation,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
+  DeviceRevocationResponse,
+  GuardianInviteCreateResponse,
+  GuardianInviteListItem,
+  RecipientDeviceListItem,
+  RecipientDeviceRevocationResponse,
+  RecipientGuardian,
+  RecipientRegistrationCodeCreateResponse,
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
   DocumentDetailResponse,
@@ -62,6 +70,7 @@ import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
 import * as offlineViewLogs from "./offlineViewLogs.js";
 import * as pushTokens from "./pushTokens.js";
+import * as recipientManage from "./recipientManage.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
 import * as signup from "./signup.js";
@@ -221,6 +230,26 @@ export interface CareApi {
   issueDeviceRegistrationCode(recipientId: string, body: DeviceRegistrationCodeCreateRequest): Promise<DeviceRegistrationCodeCreateResponse>;
   /** 등록 코드 상태(대기·사용됨·만료) */
   getDeviceRegistrationCodeStatus(codeId: string): Promise<DeviceRegistrationCodeStatusResponse>;
+  /** `ST-040` 기기 탭: 감지 폰 위치 라벨·표시 이름 수정(배정된 생활지원사, #958) */
+  updateDevice(deviceId: string, body: { location?: CameraLocation; label?: string }): Promise<DeviceListItem>;
+  /** `ST-040` 기기 탭: 감지 폰 토큰 폐기(배정된 생활지원사, #958) */
+  revokeDevice(deviceId: string): Promise<DeviceRevocationResponse>;
+  /** `ST-040` 기기 탭 "대상자 폰" 구역: 등록 현황(배정된 생활지원사, #958) */
+  listRecipientPhones(recipientId: string): Promise<RecipientDeviceListItem[]>;
+  /** 대상자 폰 등록 코드. 코드 원문은 이 응답에만 있습니다. */
+  issueRecipientRegistrationCode(recipientId: string): Promise<RecipientRegistrationCodeCreateResponse>;
+  /** 대상자 폰 연결 끊기 */
+  revokeRecipientPhone(recipientDeviceId: string): Promise<RecipientDeviceRevocationResponse>;
+  /** `ST-040` 보호자 탭: 연결 중인 보호자(배정된 사회복지사, #958) */
+  listRecipientGuardians(recipientId: string): Promise<RecipientGuardian[]>;
+  /** 보호자 초대 코드 목록 */
+  listGuardianInvites(recipientId: string): Promise<GuardianInviteListItem[]>;
+  /** 보호자 초대 코드 만들기. 코드 원문은 이 응답에만 있습니다. */
+  createGuardianInvite(recipientId: string): Promise<GuardianInviteCreateResponse>;
+  /** 보호자 초대 코드 취소 */
+  cancelGuardianInvite(inviteId: string): Promise<void>;
+  /** 보호자 연결 끊기 */
+  unlinkGuardian(guardianId: string): Promise<void>;
   /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
@@ -332,6 +361,16 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),
     issueDeviceRegistrationCode: (recipientId, body) => recipients.issueDeviceRegistrationCode(authed, recipientId, body),
     getDeviceRegistrationCodeStatus: (codeId) => recipients.getDeviceRegistrationCodeStatus(authed, codeId),
+    updateDevice: (deviceId, body) => recipientManage.updateDevice(authed, deviceId, body),
+    revokeDevice: (deviceId) => recipientManage.revokeDevice(authed, deviceId),
+    listRecipientPhones: (recipientId) => recipientManage.listRecipientPhones(authed, recipientId),
+    issueRecipientRegistrationCode: (recipientId) => recipientManage.issueRecipientRegistrationCode(authed, recipientId),
+    revokeRecipientPhone: (recipientDeviceId) => recipientManage.revokeRecipientPhone(authed, recipientDeviceId),
+    listRecipientGuardians: (recipientId) => recipientManage.listRecipientGuardians(authed, recipientId),
+    listGuardianInvites: (recipientId) => recipientManage.listGuardianInvites(authed, recipientId),
+    createGuardianInvite: (recipientId) => recipientManage.createGuardianInvite(authed, recipientId),
+    cancelGuardianInvite: (inviteId) => recipientManage.cancelGuardianInvite(authed, inviteId),
+    unlinkGuardian: (guardianId) => recipientManage.unlinkGuardian(authed, guardianId),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId, duplicateResolution) => documents.confirmVisitLog(authed, visitLogId, duplicateResolution),
