@@ -146,34 +146,29 @@ def test_end_to_end_on_mock(tmp_path):
     client = MlflowClient()
     for name in ("fall-filter-v1", "fall-filter-data", "fall-filter-train"):  # 아티팩트가 작업 폴더(./mlruns)에 쌓이지 않게
         client.create_experiment(name, artifact_location=(tmp_path / "artifacts" / name).as_uri())
-    # champion v1: 운영과 같은 모양(device/<sha>.onnx + torch/model.pt, 태그 model_sha256)
+    # champion v1: 운영과 같은 모양(device/<sha>.onnx, 태그 model_sha256). 가중치·묶음은 운영과 같은 올리기 스크립트로
+    from mlops import upload_train_inputs as up
+
     onnx = Path(ONNX).read_bytes()
     sha = hashlib.sha256(onnx).hexdigest()
-    ck = torch.load(PT, map_location="cpu", weights_only=True)  # 로컬 학습 결과(.pt)를 운영과 같은 safetensors 로 바꿈
     mlflow.set_experiment("fall-filter-v1")
     with mlflow.start_run() as run:
-        d = tmp_path / "v1"
-        (d / "device").mkdir(parents=True)
-        (d / "device" / f"{sha}.onnx").write_bytes(onnx)
-        (d / "torch").mkdir()
-        from edge_models import build_model
-
-        m = build_model(ck["model_name"], window_frames=ck["window_frames"])
-        m.load_state_dict(ck["state_dict"])
-        (d / "torch" / "model.safetensors").write_bytes(tr.save_weights(m, ck["model_name"], ck["window_frames"]))
-        mlflow.log_artifacts(str(d))
+        (tmp_path / "v1").mkdir()
+        (tmp_path / "v1" / f"{sha}.onnx").write_bytes(onnx)
+        mlflow.log_artifact(str(tmp_path / "v1" / f"{sha}.onnx"), "device")
     client.create_registered_model("fall-filter")
     v1 = client.create_model_version("fall-filter", f"runs:/{run.info.run_id}/device", run.info.run_id, tags={"model_sha256": sha})
     client.set_registered_model_alias("fall-filter", "champion", v1.version)
-    # AI Hub 묶음: 시험 시간을 줄이려고 게이트 클립 300개만
+    up.upload_weights(client, Path(PT))
+    assert "torch/model.safetensors" in [f.path for f in client.list_artifacts(run.info.run_id, "torch")]
+    # AI Hub 묶음: 시험 시간을 줄이려고 게이트 클립 300개만. 같은 파일을 두 번 올려도 run 은 하나
     z = np.load(PACK)
     gc = z["gate_clip"][:300]
-    small = tmp_path / "aihub_pack.npz"
+    small = tmp_path / "small_pack.npz"
     np.savez(small, gate_X=z["gate_X"][: gc[-1, 1]], gate_clip=gc, replay_X=z["replay_X"][:1000], replay_y=z["replay_y"][:1000], meta=z["meta"])
-    mlflow.set_experiment("fall-filter-data")
-    with mlflow.start_run():
-        mlflow.set_tag("kind", "aihub-pack")
-        mlflow.log_artifact(str(small))
+    up.upload_pack(client, small)
+    up.upload_pack(client, small)
+    assert len(client.search_runs([client.get_experiment_by_name("fall-filter-data").experiment_id], "tags.kind = 'aihub-pack'")) == 1
 
     cmd = [sys.executable, "-m", "mlops.train", "--config", str(ROOT.parent.parent / "config" / "detection.yaml"), "--schema", "shadow_mock"]
     first = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
