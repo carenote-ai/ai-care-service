@@ -69,7 +69,7 @@ export function deviceStateRoutes(deps: DeviceStateDeps) {
           incidentId: state.incidentId,
           recoveryPending: state.recoveryPending,
           recheckRequestId: state.recheckRequestId,
-          stream: state.isIncidentMode && state.incidentId && deps.modes.streamInstruction ? await deps.modes.streamInstruction(state.incidentId, device.id) : null,
+          stream: state.isIncidentMode && state.incidentId && deps.modes.streamInstruction ? await deps.modes.streamInstruction(state.incidentId, device.id, request.traceId) : null,
         };
         return ok(request.traceId, data, serverTimeMeta());
       },

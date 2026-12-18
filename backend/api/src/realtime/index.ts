@@ -38,16 +38,19 @@ export interface RealtimeDeps {
   recovery?: { outbox: Pick<Outbox, "transaction">; notifyRecovered119?: NotifyRecovered119 };
   /** 실시간 열람 구독(#182). 생략하면 `SUBSCRIBE`를 받지 않습니다. */
   live?: LiveSubscriptionDeps;
-  /** LiveKit 설정(#185). 있으면 영상에 동의한 대상자의 사건에서 감지 기기에 송출 지시(`STREAM_START`)를 보냅니다. 생략하거나 null이면 보내지 않습니다. */
-  liveKit?: LiveKitConfig | null;
+  /**
+   * 영상 송출 지시(#185). LiveKit 설정이 있으면 영상에 동의한 대상자의 사건에서 감지 기기에 `STREAM_START`를 보냅니다. 생략하거나 `liveKit`이 null이면 보내지 않습니다.
+   * 아웃박스는 1차 알림 뒤 송출 지시를 낼 때 방 행과 만료 메시지를 넣는 데 씁니다.
+   */
+  stream?: { liveKit: LiveKitConfig | null; outbox: Pick<Outbox, "transaction"> };
 }
 
 export function createRealtime(deps: RealtimeDeps) {
   const { db, redis, config, logger } = deps;
   const scheduler = deps.scheduler ?? realScheduler;
 
-  const stream = createLiveStream({ db, config, liveKit: deps.liveKit ?? null });
-  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(db), config, logger, stream });
+  const stream = deps.stream ? createLiveStream({ db, config, ...deps.stream }) : undefined;
+  const modes = createIncidentModeService({ db, redis, push: deps.push, conditions: deps.conditions ?? createDbModeConditions(db), config, logger, ...(stream ? { stream } : {}) });
   const incidentUpdated = createIncidentUpdatedNotifier({ redis, logger });
   const applyRecovery = deps.recovery
     ? createRecoveryApplier({

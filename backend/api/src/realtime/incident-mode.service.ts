@@ -77,7 +77,7 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
     let sent = 0;
     try {
       for (const deviceId of connectedDeviceIds) {
-        const instruction = await stream.instructionFor({ incidentId, deviceId });
+        const instruction = await stream.instructionFor({ incidentId, deviceId, traceId });
         if (!instruction) return sent;
         await publishCommand([deviceId], { type: "STREAM_START", payload: instruction }, traceId);
         sent += 1;
@@ -143,10 +143,10 @@ export function createIncidentModeService(deps: IncidentModeDeps) {
     },
 
     /** 사건 모드를 유지하는 사건에서 이 기기의 송출 지시. 실패하면 null(영상만 빠지고 상태 조회·재연결은 이어 감) */
-    async streamInstruction(incidentId: string, deviceId: string) {
+    async streamInstruction(incidentId: string, deviceId: string, traceId?: string) {
       if (!stream) return null;
       try {
-        return await stream.instructionFor({ incidentId, deviceId });
+        return await stream.instructionFor({ incidentId, deviceId, ...(traceId ? { traceId } : {}) });
       } catch (error) {
         logger.warn("영상 송출 지시를 만들지 못함", { incidentId, deviceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
         return null;

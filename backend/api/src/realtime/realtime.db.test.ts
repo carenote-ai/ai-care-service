@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
@@ -48,7 +48,7 @@ const sendRealtimeOpsAlert = async (input: OpsAlertInput) => {
   realtimeOpsAlerts.push(input);
   return { status: "SENT" as const, attempts: 1 };
 };
-const { agencies, auditLogs, devices, guardians, incidentEvents, incidents, liveRooms, recipientAssignments, recipients, users } = schema;
+const { agencies, auditLogs, devices, guardians, incidentEvents, incidents, liveRooms, outboxMessages, recipientAssignments, recipients, users } = schema;
 /** 영상 송출 지시(#185)를 보려고 켠 LiveKit 설정. 시험용 가짜 키입니다. 영상에 동의한 대상자에게만 지시가 나갑니다. */
 const LIVEKIT: LiveKitConfig = { url: "ws://livekit.test:7880", publicUrl: "wss://media.example.test", apiKey: "test-key", apiSecret: "test-secret-0123456789abcdef" };
 const decodeJwt = (token: string) => JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -155,7 +155,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       verifyUserToken: createUserTokenVerifier(SECRET),
       verifyDeviceToken: createDeviceTokenVerifier(SECRET),
       sendOpsAlert: sendRealtimeOpsAlert,
-      liveKit: LIVEKIT,
+      stream: { liveKit: LIVEKIT, outbox },
       conditions: {
         evaluate: (incident, now) => {
           if (useDefaultConditions) {
@@ -1119,6 +1119,31 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       expect(res.json().data).toMatchObject({ incidentMode: true, incidentId, stream: null });
     });
 
+    it("1차 알림 뒤 아무도 열람하지 않아도 송출 지시를 낼 때 방 행과 만료 메시지(LINK_EXPIRE·LIVE_ROOM_CLOSE)를 만들어, 열람 시간이 끝나면 방이 닫히게 한다", async () => {
+      useDefaultConditions = true;
+      const w = await world();
+      await consent(w);
+      const incidentId = await startIncident(w);
+      // 1차 알림 전: 방 행을 만들지 않는다(열람 시간이 아직 시작하지 않음)
+      expectPublishOnly(await getStream(w.living), incidentId, w.living.id);
+      expect(await db.select().from(liveRooms).where(eq(liveRooms.incidentId, incidentId))).toHaveLength(0);
+
+      const step1At = new Date(Date.now() - 60_000);
+      await db.update(incidents).set({ step1NotifiedAt: step1At }).where(eq(incidents.id, incidentId));
+      const claims = decodeJwt((await getStream(w.living))!.token);
+      const [room] = await db.select().from(liveRooms).where(eq(liveRooms.incidentId, incidentId));
+      expect(room).toMatchObject({ roomName: `incident-${incidentId}`, isVideoEnabled: true, closedAt: null });
+      expect(room!.expiresAt.getTime()).toBe(step1At.getTime() + config.incident.live_link_ttl_min * 60_000);
+      expect(claims.exp).toBeLessThanOrEqual(Math.ceil(room!.expiresAt.getTime() / 1000));
+      const expiry = (await db.select().from(outboxMessages).where(sql`${outboxMessages.envelope}->>'incidentId' = ${incidentId}`)).filter((m) =>
+        ["LINK_EXPIRE", "LIVE_ROOM_CLOSE"].includes(m.messageType),
+      );
+      expect(expiry.map((m) => m.messageType).sort()).toEqual(["LINK_EXPIRE", "LIVE_ROOM_CLOSE"]);
+      // 다시 조회해도 방 행과 만료 메시지를 더 만들지 않는다
+      await getStream(w.kitchen);
+      expect(await db.select().from(liveRooms).where(eq(liveRooms.incidentId, incidentId))).toHaveLength(1);
+    });
+
     it("열람 시간이 끝났으면(방이 닫힘, 또는 방 없이 1차 알림 뒤 live_link_ttl_min분이 지남) 송출 지시를 내지 않고, 연장한 방이면 남은 시간까지 토큰을 준다", async () => {
       useDefaultConditions = true;
       const ttlMin = config.incident.live_link_ttl_min;
@@ -1128,6 +1153,7 @@ describe.skipIf(!TEST_DB_URL)("사건 모드 실시간 좌표 서버 (#101)", ()
       const lateId = await startIncident(late);
       await db.update(incidents).set({ step1NotifiedAt: new Date(Date.now() - (ttlMin * 60 + 5) * 1000) }).where(eq(incidents.id, lateId));
       expect(await getStream(late.living)).toBeNull();
+      expect(await db.select().from(liveRooms).where(eq(liveRooms.incidentId, lateId))).toHaveLength(0);
 
       // 방 행이 있고 연장되어 만료가 뒤로 감 → 토큰 유효시간이 남은 시간을 따름. 방이 닫히면 null
       const w = await world();
