@@ -1,6 +1,6 @@
-import { DeviceEvent, LANDMARK_COUNT, Landmarks, POSE_LANDMARKS } from "@ai-care/contracts";
+import { DeviceEvent, LANDMARK_COUNT, Landmarks, POSE_LANDMARKS, SkeletonClip } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
-import { buildFallClip, buildFallEvent, buildHeartbeatEvent } from "./events.js";
+import { buildFallClip, buildFallEvent, buildHeartbeatEvent, buildLyingEvent } from "./events.js";
 import { blendSkeleton, skeletonOf, toLandmarks, type PoseKind } from "./pose.js";
 import { parseEventResponse } from "./api.js";
 import { realtimeUrl } from "./realtime.js";
@@ -60,6 +60,23 @@ describe("낙상 이벤트", () => {
     expect(clip.frames.at(-1)!.t).toBeLessThanOrEqual(11_000);
     expect(clip.frames.at(-1)!.posture).toBe("LYING");
     expect(clip.frames[0]!.posture).toBe("STANDING");
+  });
+
+  it("클립은 형식 버전 2(관절 4개 값 `[x, y, z, 신뢰도]`)이고 15fps라 섀도 판정이 건너뛰지 않는다(#922)", () => {
+    for (const clip of [buildFallClip(new Date(now.getTime() - 10_000)), buildLyingEvent({ now, rule: "FLOOR" }).payload.clip]) {
+      expect(clip.schemaVersion).toBe(2);
+      expect(clip.fps).toBe(15);
+      expect(clip.frames).toHaveLength(150);
+      expect(clip.frames.every((frame) => Number.isInteger(frame.t) && frame.lm.length === 33 && frame.lm.every((joint) => joint.length === 4))).toBe(true);
+      expect(SkeletonClip.safeParse(clip).success).toBe(true);
+    }
+  });
+
+  it("z는 0~1로 묶이지 않아 음수가 나오고, 서 있을 때와 누웠을 때 값이 다르다(#922)", () => {
+    const clip = buildFallClip(new Date(now.getTime() - 10_000));
+    const zOf = (frame: (typeof clip.frames)[number]) => frame.lm.map((joint) => joint[2]!);
+    expect(Math.min(...zOf(clip.frames[0]!))).toBeLessThan(0);
+    expect(zOf(clip.frames[0]!)).not.toEqual(zOf(clip.frames.at(-1)!));
   });
 
   it("이벤트마다 새 이벤트 ID를 쓰고, 정하면 그 값을 쓴다", () => {
