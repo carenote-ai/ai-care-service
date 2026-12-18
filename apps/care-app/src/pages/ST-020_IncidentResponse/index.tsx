@@ -48,6 +48,8 @@ export interface IncidentResponseProps {
   live?: ReactNode;
   /** 도착 확인(F-INC-11, #136)의 버튼과 그 결과 띠. 위쪽에 둡니다. */
   checkPanel?: ReactNode;
+  /** 타임라인과 메모 추가(요소 9, F-INC-06, #178). 접힌 영역으로 둡니다. */
+  timeline?: ReactNode;
 }
 
 /** 남은 시간 막대의 비율. 서버가 한 단계의 전체 시간을 주지 않아, 이 마감을 처음 본 때의 남은 시간을 100%로 둡니다(막대는 꾸밈). */
@@ -259,6 +261,16 @@ export function IncidentResponse(props: IncidentResponseProps) {
               <div id={OUTCOME_ANCHOR_ID} tabIndex={-1}>
                 <OutcomeCard detail={detail} />
               </div>
+            ) : null}
+
+            {/* 타임라인(요소 9, `P1`): 접힌 영역. 발송·도착·열람·조치 시각과 메모 추가(F-INC-06). */}
+            {props.timeline ? (
+              <Card title="타임라인" titleAs="h2">
+                <details>
+                  <summary className="cursor-pointer text-fg-primary">시간순 기록 펼치기</summary>
+                  <div className="pt-3">{props.timeline}</div>
+                </details>
+              </Card>
             ) : null}
           </>
         }

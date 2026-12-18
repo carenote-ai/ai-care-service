@@ -1,11 +1,12 @@
-import { Card, HourBars, InfoRows, ListState, formatKstDate, formatKstDateTime, formatKstTime } from "@ai-care/ui";
+import { Card, HourBars, InfoRows, ListState, formatKstDate, formatKstTime } from "@ai-care/ui";
+import { TimelineEntries } from "../incident/IncidentTimeline.js";
 import type { DailyReportContent, IncidentReportContent } from "@ai-care/contracts";
 import type { ReportDetail } from "../../api/index.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { ClipPlayer } from "../incident/ClipPlayer.js";
 import { useIncidentClips } from "../incident/queries.js";
 import { PlainSection } from "./ReportBody.js";
-import { TIMELINE_LABEL, mealText, medicationText, healthText, emotionText } from "./labels.js";
+import { mealText, medicationText, healthText, emotionText } from "./labels.js";
 import { useReportRevisions } from "./queries.js";
 
 type VisitLog = NonNullable<ReportDetail["evidence"]>["visitLogs"][number];
@@ -88,18 +89,9 @@ export function Evidence({ report }: { report: ReportDetail }) {
   if (report.type === "INCIDENT") {
     return (
       <>
+        {/* 담당자 메모는 출처 `[입력]`으로 글과 함께 보입니다(F-INC-06, #178). */}
         <Card title="사건 타임라인" titleAs="h2">
-          {timeline.length === 0 ? (
-            <p className="text-fg-subtle">기록 없음</p>
-          ) : (
-            <ul>
-              {timeline.map((entry, i) => (
-                <li key={i}>
-                  {formatKstDateTime(entry.at)} · {TIMELINE_LABEL[entry.kind]}
-                </li>
-              ))}
-            </ul>
-          )}
+          <TimelineEntries entries={timeline} />
         </Card>
         {report.incidentId ? <IncidentClips incidentId={report.incidentId} /> : null}
         {report.content ? <PlainSection title="감지 근거" value={(report.content as IncidentReportContent).evidence} /> : null}

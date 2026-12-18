@@ -1,4 +1,4 @@
-import { ReportGeneratePayload } from "@ai-care/contracts";
+import { IncidentReportSupplement, ReportGeneratePayload } from "@ai-care/contracts";
 import { and, asc, eq } from "drizzle-orm";
 import type { DetectionConfig } from "../config/index.js";
 import * as schema from "../db/schema/index.js";
@@ -76,14 +76,23 @@ export function createIncidentReportHandler(deps: IncidentReportDeps): MessageHa
       .onConflictDoNothing({ target: reports.incidentId })
       .returning({ id: reports.id });
     let reportId = inserted[0]?.id;
+    let storedSupplement: unknown = null;
     if (!reportId) {
-      const [existing] = await db.select({ id: reports.id, status: reports.status, content: reports.content }).from(reports).where(eq(reports.incidentId, incidentId)).limit(1);
+      const [existing] = await db
+        .select({ id: reports.id, status: reports.status, content: reports.content, supplement: reports.supplement })
+        .from(reports)
+        .where(eq(reports.incidentId, incidentId))
+        .limit(1);
       // 이전 처리가 도중에 끊겨 `GENERATING`으로 남은 행만 이어받습니다.
       if (!existing || existing.status !== "GENERATING" || existing.content !== null) {
         return { kind: "SKIP", reason: "EXISTS" };
       }
       reportId = existing.id;
+      storedSupplement = existing.supplement;
     }
+    // 반려 뒤 보완(#178)에서 조치한 담당자가 쓴 입력 칸. 모양이 맞지 않으면 쓰지 않습니다(글은 로그에 남기지 않음).
+    const parsedSupplement = storedSupplement === null ? null : IncidentReportSupplement.safeParse(storedSupplement);
+    if (parsedSupplement && !parsedSupplement.success) logger.warn("보완 입력 칸의 모양이 맞지 않아 쓰지 않음", { traceId: message.traceId, reportId });
 
     const actions = await db
       .select({ actedAt: incidentActions.actedAt, actionType: incidentActions.actionType, closeMethod: incidentActions.closeMethod, memo: incidentActions.memo, actorName: users.name })
@@ -108,6 +117,7 @@ export function createIncidentReportHandler(deps: IncidentReportDeps): MessageHa
       emergencyTrigger: call?.trigger ?? null,
       devices: cameras,
       fall: deps.fall,
+      supplement: parsedSupplement?.success ? parsedSupplement.data : null,
     };
 
     const names = await loadRelatedNames(db, incident.recipientId);

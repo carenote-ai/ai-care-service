@@ -1,6 +1,6 @@
-import type { ReportStatus, ReportType } from "@ai-care/contracts";
+import type { IncidentReportSupplement, ReportStatus, ReportType } from "@ai-care/contracts";
 import { schema } from "@ai-care/shared/db";
-import { findHandlingSource, supplementVisibleTo } from "@ai-care/shared/reports";
+import { findHandlingSource, incidentSupplementVisibleTo, supplementVisibleTo } from "@ai-care/shared/reports";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 
@@ -40,9 +40,13 @@ export interface ReportListFilter {
   type?: ReportType | undefined;
   recipientId?: string | undefined;
   excludeTest: boolean;
-  /** 보완 요청 목록(`ST-070`): 반려됨과 반려 뒤 다시 만드는 중인 일일 리포트. 생활지원사면 `supplementFor`에 자기 ID */
+  /**
+   * 보완 요청 목록(`ST-070`): 반려됨과 반려 뒤 다시 만드는 중인 보고서. 일일 리포트는 생활지원사면 `supplementFor`에 자기 ID(사회복지사는 배정된 대상자 전체),
+   * 사건 보고서는 `supplementActorId`가 그 사건을 조치한 담당자일 때만(#178).
+   */
   supplement?: boolean | undefined;
   supplementFor?: string | undefined;
+  supplementActorId?: string | undefined;
   /** 앞 쪽의 마지막 줄. 이 줄보다 뒤의 줄만 읽습니다. */
   after?: { hasAnomaly: boolean; createdAtText: string; id: string } | undefined;
   limit: number;
@@ -81,8 +85,9 @@ export async function countGenerating(db: DbExecutor, filter: Omit<ReportListFil
 export async function listReports(db: DbExecutor, filter: ReportListFilter): Promise<ReportListRow[]> {
   const conditions = scopeConditions(filter);
   if (filter.supplement) {
-    conditions.push(eq(reports.type, "DAILY"), sql`(${reports.status} = 'REJECTED' or (${reports.status} = 'GENERATING' and ${reports.rejectedAt} is not null))`);
-    if (filter.supplementFor) conditions.push(supplementVisibleTo(filter.supplementFor));
+    conditions.push(sql`(${reports.status} = 'REJECTED' or (${reports.status} = 'GENERATING' and ${reports.rejectedAt} is not null))`);
+    const daily = filter.supplementFor ? sql`(${reports.type} = 'DAILY' and ${supplementVisibleTo(filter.supplementFor)})` : sql`${reports.type} = 'DAILY'`;
+    conditions.push(filter.supplementActorId ? sql`(${daily} or ${incidentSupplementVisibleTo(filter.supplementActorId)})` : daily);
   }
   if (filter.status) conditions.push(inArray(reports.status, filter.status));
   else if (!filter.supplement) conditions.push(ne(reports.status, "GENERATING"));
@@ -316,7 +321,13 @@ export async function findIncidentForReport(tx: DbExecutor, incidentId: string) 
  * `REJECTED` → `GENERATING`(F-RPT-06 5번, 보완 완료)이나 `PENDING_REVIEW` → `GENERATING`(F-RPT-10, 다시 생성) 조건부 업데이트.
  * 판 번호를 올리고 본문을 비워 생성 처리기가 새 판을 채우게 합니다. 이전 본문은 `report_revisions`에 남아 있습니다. 바뀐 행이 없으면 null.
  */
-export async function restartGeneration(tx: DbExecutor, reportId: string, from: "REJECTED" | "PENDING_REVIEW"): Promise<{ revision: number } | null> {
+/** `supplement`(사건 보고서 보완 입력 칸, #178)를 주면 함께 저장합니다. 주지 않으면 지난 값을 그대로 둡니다(다시 생성에도 담당자 입력이 남음). */
+export async function restartGeneration(
+  tx: DbExecutor,
+  reportId: string,
+  from: "REJECTED" | "PENDING_REVIEW",
+  supplement?: IncidentReportSupplement,
+): Promise<{ revision: number } | null> {
   const [row] = await tx
     .update(reports)
     .set({
@@ -328,6 +339,7 @@ export async function restartGeneration(tx: DbExecutor, reportId: string, from: 
       isInputChanged: false,
       isAgencyPreviewChecked: false,
       isGuardianPreviewChecked: false,
+      ...(supplement ? { supplement } : {}),
     })
     .where(and(eq(reports.id, reportId), eq(reports.status, from)))
     .returning({ revision: reports.revision });

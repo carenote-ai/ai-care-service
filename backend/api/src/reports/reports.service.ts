@@ -14,6 +14,7 @@ import {
   type ReportDetail,
   type ReportListItem,
   type ReportListQuery,
+  type ReportRegenerationRequest,
   type ReportRegenerationResponse,
   type ReportRejectionResponse,
   type ReportSensitiveView,
@@ -23,9 +24,9 @@ import {
 } from "@ai-care/contracts";
 import { AppError, appErrorOf, createAuditLog, decodeCursor, encodeCursor, includeTestRecords, notFound, type Logger } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
-import { createEnvelope, type Outbox } from "@ai-care/shared/queue";
+import { createEnvelope, requestGeneralNotification, type Outbox } from "@ai-care/shared/queue";
 import { needsIncidentReport } from "@ai-care/shared/escalation";
-import { decideIncidentHandling, enqueueReportIndex, toAgencyDailyCopy, toAgencyIncidentCopy, toGuardianDailyCopy, toGuardianIncidentCopy } from "@ai-care/shared/reports";
+import { decideIncidentHandling, enqueueReportIndex, findIncidentSupplementUser, toAgencyDailyCopy, toAgencyIncidentCopy, toGuardianDailyCopy, toGuardianIncidentCopy } from "@ai-care/shared/reports";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
@@ -223,6 +224,7 @@ export function createReportsService(deps: ReportsDeps) {
         status: query.status,
         supplement: query.supplement,
         supplementFor: actor.role === "CARE_WORKER" ? actor.userId : undefined,
+        supplementActorId: actor.role === "ADMIN" ? undefined : actor.userId,
         after: payload ? { hasAnomaly: payload.a, createdAtText: payload.c, id: payload.i } : undefined,
         limit: query.limit + 1,
       });
@@ -335,8 +337,10 @@ export function createReportsService(deps: ReportsDeps) {
     },
 
     /**
-     * `POST /reports/{reportId}/rejection` — 배정된 사회복지사, 검토 대기인 일일 리포트만. 상태 변경·반려 이력·누락 항목 정리 작업·감사 로그가 한 트랜잭션입니다.
-     * 사유가 없으면 422 `REJECTION_REASON_REQUIRED`. 사건 보고서의 반려는 `P1`이라 409로 거절합니다(G-96).
+     * `POST /reports/{reportId}/rejection` — 배정된 사회복지사, 검토 대기인 보고서만. 사유가 없으면 422 `REJECTION_REASON_REQUIRED`.
+     * - 일일 리포트: 상태 변경·반려 이력·누락 항목 정리 작업·감사 로그가 한 트랜잭션입니다(#156).
+     * - 사건 보고서(`P1`, G-96, #178): 누락 항목 정리를 돌리지 않고, 같은 트랜잭션에서 조치한 담당자에게 `REPORT_REJECTED`를 보냅니다(04 F-RPT-06 끝).
+     *   조치한 담당자(쓸 수 있는 계정)가 없으면 보완할 사람이 없어 409 `REPORT_STATUS_CONFLICT`입니다(사회복지사가 직접 고쳐 승인). `[제안]`
      */
     async reject(actor: ReportActor, reportId: string, rawReason: string | undefined, traceId: string): Promise<ReportRejectionResponse> {
       return outbox.transaction(async (ctx) => {
@@ -346,11 +350,15 @@ export function createReportsService(deps: ReportsDeps) {
         await assertRecipientAccess(tx, actor, report.recipientId);
         const reason = rawReason?.trim() ?? "";
         if (reason === "") throw appErrorOf("REJECTION_REASON_REQUIRED");
-        if (report.type !== "DAILY" || report.status !== "PENDING_REVIEW") throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        if (report.status !== "PENDING_REVIEW") throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        const supplementUserId = report.type === "INCIDENT" && report.incidentId ? await findIncidentSupplementUser(tx, report.incidentId) : null;
+        if (report.type === "INCIDENT" && !supplementUserId) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
         const rejected = await repo.rejectReport(tx, { reportId, reviewerId: actor.userId, reason });
         if (!rejected) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
         await repo.insertRejectionRevision(tx, { reportId, revision: report.revision, content: report.content, reason, createdBy: actor.userId });
-        await ctx.enqueue({
+        if (supplementUserId) {
+          await requestGeneralNotification(ctx, { userId: supplementUserId, type: "REPORT_REJECTED", reference: { kind: "report", id: reportId }, traceId });
+        } else await ctx.enqueue({
           queue: "REPORT",
           message: createEnvelope({
             type: "REPORT_REJECTION_ANALYZE",
@@ -376,11 +384,15 @@ export function createReportsService(deps: ReportsDeps) {
     /**
      * `POST /reports/{reportId}/regeneration` — 두 가지입니다.
      * - 보완 완료(F-RPT-06 5번): 배정된 생활지원사·사회복지사가 `REJECTED`인 일일 리포트를 `GENERATING`으로 돌립니다.
+     *   반려된 사건 보고서(`P1`, #178)는 조치한 담당자만(아니면 403 `AUTH_ROLE_FORBIDDEN`) 돌리고, 본문의 `supplement`(담당자 입력 칸)를
+     *   `reports.supplement`에 저장해 새 판의 `content.accident`에 넣게 합니다. 큐 메시지에는 ID만 싣습니다(규약 6-1).
+     *   `supplement`를 반려된 사건 보고서가 아닌 요청에 실으면 400 `VALIDATION_FAILED`입니다.
      * - 다시 생성(F-RPT-10, #188): 배정된 사회복지사가 `PENDING_REVIEW`인 일일 리포트·사건 보고서를 `GENERATING`으로 돌립니다(1장 4-3).
      *   지금 본문(고친 내용 포함)은 `report_revisions`에 `REGENERATED` 판으로 남기고 새 판에는 가져가지 않습니다. 생활지원사는 403 `AUTH_ROLE_FORBIDDEN`입니다.
      * 어느 쪽이든 판을 올리고 새 판의 `REPORT_GENERATE`를 같은 트랜잭션에 넣습니다(판이 키에 들어가 중복 방지 키가 달라짐). 두 번 눌러도 두 번째는 409입니다.
      */
-    async regenerate(actor: ReportActor, reportId: string, traceId: string): Promise<ReportRegenerationResponse> {
+    async regenerate(actor: ReportActor, reportId: string, body: ReportRegenerationRequest | null | undefined, traceId: string): Promise<ReportRegenerationResponse> {
+      const supplement = body?.supplement;
       return outbox.transaction(async (ctx) => {
         const { tx } = ctx;
         const report = await repo.lockReport(tx, reportId);
@@ -388,7 +400,18 @@ export function createReportsService(deps: ReportsDeps) {
         await assertRecipientAccess(tx, actor, report.recipientId);
         const conflict = () => appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
         const isRedo = report.status === "PENDING_REVIEW";
-        if (isRedo) {
+        const isIncidentSupplement = report.type === "INCIDENT" && report.status === "REJECTED";
+        // 이미 다시 만드는 중이면(두 번 누름) 다른 요청과 같이 409입니다.
+        if (supplement && !isIncidentSupplement) {
+          throw report.status === "GENERATING" ? conflict() : appErrorOf("VALIDATION_FAILED", { fields: [{ field: "supplement", reason: "NOT_INCIDENT_SUPPLEMENT" }] });
+        }
+        if (isIncidentSupplement) {
+          // 조치한 담당자만 보완합니다. 그 사이 사건이 다시 열렸거나 오탐으로 바뀌었으면 생성 처리기가 만들지 않으므로 막습니다.
+          const supplementUserId = report.incidentId ? await findIncidentSupplementUser(tx, report.incidentId) : null;
+          if (supplementUserId !== actor.userId) throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+          const incident = report.incidentId ? await repo.findIncidentForReport(tx, report.incidentId) : undefined;
+          if (!incident || !needsIncidentReport(incident)) throw conflict();
+        } else if (isRedo) {
           if (actor.role !== "SOCIAL_WORKER") throw appErrorOf("AUTH_ROLE_FORBIDDEN");
           if (report.content === null) throw conflict();
           // 보고서가 나온 뒤 사건이 다시 열렸거나 오탐으로 바뀌었으면 생성 처리기가 만들지 않아 `GENERATING`에 멈춥니다. 그 전에 막습니다.
@@ -403,7 +426,7 @@ export function createReportsService(deps: ReportsDeps) {
         const incidentId = report.incidentId;
         if (report.type === "DAILY" ? !date : !incidentId) throw conflict();
         if (isRedo) await repo.insertRegenerationRevision(tx, { reportId, revision: report.revision, content: report.content, createdBy: actor.userId });
-        const restarted = await repo.restartGeneration(tx, reportId, isRedo ? "PENDING_REVIEW" : "REJECTED");
+        const restarted = await repo.restartGeneration(tx, reportId, isRedo ? "PENDING_REVIEW" : "REJECTED", supplement);
         if (!restarted) throw conflict();
         const { revision } = restarted;
         await ctx.enqueue({

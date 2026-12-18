@@ -1,4 +1,4 @@
-import { ReportBulkApprovalRequest, ReportEditRequest, ReportListQuery, ReportRejectionRequest, ReportPreviewQuery, SensitiveViewRequest, Uuid } from "@ai-care/contracts";
+import { ReportBulkApprovalRequest, ReportEditRequest, ReportListQuery, ReportRegenerationRequest, ReportRejectionRequest, ReportPreviewQuery, SensitiveViewRequest, Uuid } from "@ai-care/contracts";
 import { ok } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -121,10 +121,17 @@ export function reportRoutes(deps: ReportRoutesDeps) {
     app.post(
       "/reports/:reportId/regeneration",
       {
-        schema: { tags: ["reports"], summary: "보완 완료(배정된 생활지원사·사회복지사, 반려된 일일 리포트)와 다시 생성(배정된 사회복지사, 검토 대기 보고서). 새 판으로 다시 만듦", params },
+        schema: {
+          tags: ["reports"],
+          summary:
+            "보완 완료(배정된 생활지원사·사회복지사, 반려된 일일 리포트. 반려된 사건 보고서는 조치한 담당자만, 본문 supplement)와 다시 생성(배정된 사회복지사, 검토 대기 보고서). 새 판으로 다시 만듦",
+          params,
+          // 일일 리포트·다시 생성은 본문 없이도 부릅니다.
+          body: ReportRegenerationRequest.nullish(),
+        },
         preHandler: guard({ roles: SUPPLEMENT_ROLES }),
       },
-      async (request) => ok(request.traceId, await service.regenerate(requireAuthUser(request), request.params.reportId, request.traceId)),
+      async (request) => ok(request.traceId, await service.regenerate(requireAuthUser(request), request.params.reportId, request.body, request.traceId)),
     );
 
     app.get(

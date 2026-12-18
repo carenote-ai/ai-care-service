@@ -12,4 +12,4 @@ export {
   type IncidentNotificationContext,
   type IncidentNotificationTemplate,
 } from "./notification-templates.js";
-export { loadIncidentTimeline, type TimelineSourceIncident } from "./timeline.js";
+export { loadIncidentTimeline, noteEntry, type TimelineSourceIncident } from "./timeline.js";

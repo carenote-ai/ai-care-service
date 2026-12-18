@@ -73,7 +73,7 @@ export {
 } from "./delivery-handler.js";
 export { renderAgencyReportHtml, type AgencyHtmlInput } from "./delivery-render.js";
 export { runReportDeliveryJob, type ReportDeliveryJobDeps } from "./delivery-requeue.js";
-export { findSupplementWorkers, supplementVisibleTo } from "./supplement.js";
+export { findIncidentSupplementUser, findSupplementWorkers, incidentSupplementVisibleTo, supplementVisibleTo } from "./supplement.js";
 export {
   createReportRejectionHandler,
   mockRejectionResponder,
