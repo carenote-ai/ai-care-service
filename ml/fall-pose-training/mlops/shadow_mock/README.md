@@ -26,6 +26,28 @@ MLFLOW_TRACKING_URI=sqlite:///eval-mlflow.db python -m mlops.shadow_eval --schem
 
 진짜 모델로 돌리면 판정 2건이 모두 맞아 `agreement 1`, 위험한 놓침 0, 건너뜀 4(`LOW_FPS` 2, `NO_Z`, `NO_PERSON`)입니다.
 
+## 재학습 Job (`mlops/train.py`, #202)
+
+학습용 라벨 사건을 더 넣고(`--train-extra`, 넘어짐·앉기 번갈아, 대상자 10명), 로컬 MLflow로 돌립니다.
+게이트는 AI Hub 검증 클립과 대상자 단위로 고정한 평가 사건으로 `@champion`과 새 모델을 함께 잽니다.
+
+```bash
+python -m mlops.shadow_mock.make_mock --train-extra 130
+python -m mlops.aihub_pack --npy-root pose_npy --out aihub_pack.npz   # 한 번만. AI Hub 좌표(공개 데이터)에서 게이트·되풀이 창
+# 로컬 MLflow에 champion(device/<sha>.onnx, torch/model.pt, 태그 model_sha256)과 aihub-pack run 을 올린 뒤
+MLFLOW_TRACKING_URI=sqlite:///train-mlflow.db python -m mlops.train --config ../../config/detection.yaml --schema shadow_mock
+```
+
+끝까지 시험(`tests/test_train.py::test_end_to_end_on_mock`)이 위 준비를 대신 합니다.
+
+```bash
+SHADOW_TEST_DB_URL=$DB_URL TRAIN_TEST_PT=models_fps/15/depthwise_mstcn.pt \
+  TRAIN_TEST_ONNX=<champion 기기 모델> TRAIN_TEST_PACK=aihub_pack.npz python -m pytest tests/test_train.py -q
+```
+
+- 130건이면 평가 대상자 2명의 사건이 라벨마다 10건을 넘어 게이트를 통과하고 `@champion`이 v2로 옮겨 갑니다. 80건이면 "평가 건수 부족"으로 v2는 등록만 됩니다
+- 바로 다시 돌리면 "주기 전"으로 학습하지 않습니다
+
 ## 기대 결과
 
 - 고른 사건 6건(LYING_TO_FALL은 고르지 않음), 씀 2건, 건너뜀 4건(NO_Z 1건, NO_PERSON 1건, LOW_FPS 2건)
