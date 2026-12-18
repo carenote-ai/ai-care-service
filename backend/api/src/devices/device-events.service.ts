@@ -13,6 +13,7 @@ import {
   appErrorOf,
   createAuditLog,
   validationFailed,
+  withSpan,
   type AuditEntryInput,
   type DetectionConfig,
   type Logger,
@@ -642,7 +643,12 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         return shadowRecords.receive(device, event, traceId);
       }
       if (event.type === "LYING_DETECTED") {
-        const { result, effect } = await saveLyingEvent(device, event, traceId);
+        // API의 핵심 구간(F-OPS-03 OpenTelemetry, #168): 사건 저장과 첫 알림 요청까지. 계측이 꺼져 있으면 아무 일도 하지 않습니다.
+        const { result, effect } = await withSpan("device_event.lying.save", { "app.trace_id": traceId, "app.device_id": device.id }, async (span) => {
+          const saved = await saveLyingEvent(device, event, traceId);
+          span.setAttribute("app.status_code", saved.result.statusCode);
+          return saved;
+        });
         if (effect) {
           void announce(effect, device, traceId);
         }
@@ -671,7 +677,15 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       // 서버 현재 버전은 `MISMATCH`일 때만 읽습니다(`CONFIG_STALE`은 그때만 붙음). `OK` 접수에는 DB 읽기를 더하지 않습니다.
       const firstCheck = verifyFallEvent(event, () => fallConfig);
       const check = firstCheck.verification === "MISMATCH" ? verifyFallEvent(event, () => fallConfig, await currentConfigVersionOrNull(traceId)) : firstCheck;
-      const { result, isMismatchRepeated, effect, mergeKind } = await saveFallEvent(device, event, lateness, check, traceId, options);
+      const { result, isMismatchRepeated, effect, mergeKind } = await withSpan(
+        "device_event.fall.save",
+        { "app.trace_id": traceId, "app.device_id": device.id, "app.verification": check.verification },
+        async (span) => {
+          const saved = await saveFallEvent(device, event, lateness, check, traceId, options);
+          span.setAttribute("app.status_code", saved.result.statusCode);
+          return saved;
+        },
+      );
       if (effect) {
         // 응답을 기다리게 하지 않습니다. Redis가 느리거나 꺼져 있어도 낙상 접수(P0)는 바로 끝나야 합니다. `announce`는 던지지 않습니다.
         void announce(effect, device, traceId);

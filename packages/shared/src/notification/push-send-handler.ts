@@ -3,6 +3,7 @@ import type { DetectionConfig } from "../config/schema.js";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { incidents, notificationEvents, notifications, type DlqResult } from "../db/schema/index.js";
 import type { Logger } from "../logger.js";
+import { firstNotifyLatencySeconds, testLabel } from "../metrics/catalog.js";
 import type { MessageHandler } from "../queue/consumer.js";
 import type { OutboxDatabase } from "../queue/outbox.js";
 import { issueAckToken } from "./ack-token.js";
@@ -168,6 +169,7 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
           stepEnteredAt: incidents.stepEnteredAt,
           lateBySec: incidents.lateBySec,
           recheckResult: incidents.recheckResult,
+          isTest: incidents.isTest,
         })
         .from(notifications)
         .leftJoin(incidents, eq(incidents.id, notifications.incidentId))
@@ -233,6 +235,10 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
       // 지표(#102 할 일 7, 01장 8): 감지 이벤트 전송 시각 → 발송기가 받은 시각. 1차 담당자 알림에만 잽니다.
       const latencyMs = step === 1 ? firstNotifyLatencyMs(row, result.acceptedAt) : null;
       logger.info("알림 발송기가 받음", { ...fields, target, ...(step !== null ? { step } : {}), ...(latencyMs !== null ? { firstNotifyLatencyMs: latencyMs } : {}) });
+      if (latencyMs !== null) {
+        // 지표 `first_notify_latency_seconds`(F-OPS-02 "감지 → 1차 알림 지연", #168). 위 로그와 같은 값입니다.
+        firstNotifyLatencySeconds.observe({ test: testLabel(row.isTest) }, latencyMs / 1000);
+      }
       return { kind: "ACCEPTED", acceptedAt: result.acceptedAt, step, incidentId: row.incidentId };
     },
 

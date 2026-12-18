@@ -1,6 +1,7 @@
 import { MESSAGE_VERSIONS, QueueMessage } from "@ai-care/contracts";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logger.js";
+import { withSpan, type SpanHandle } from "../tracing.js";
 import * as schema from "../db/schema/index.js";
 import type { QueueName } from "./constants.js";
 import type { DbExecutor, OutboxDatabase } from "./outbox.js";
@@ -108,6 +109,15 @@ async function delayRetry(
 }
 
 export async function processQueueMessage<R, C = unknown>(deps: ProcessDeps<R, C>, received: ReceivedMessage): Promise<ProcessOutcome> {
+  // 긴급 워커의 핵심 구간(F-OPS-03 OpenTelemetry, #168). 계측이 꺼져 있으면 구간은 아무 일도 하지 않습니다.
+  return withSpan("queue.process", { "messaging.destination.name": deps.queue }, async (span) => {
+    const outcome = await processReceived(deps, received, span);
+    span.setAttribute("app.outcome", outcome);
+    return outcome;
+  });
+}
+
+async function processReceived<R, C>(deps: ProcessDeps<R, C>, received: ReceivedMessage, span: SpanHandle): Promise<ProcessOutcome> {
   const { db, sqs, queue, handler, logger } = deps;
 
   const parsed = parseQueueMessage(received.body);
@@ -118,6 +128,9 @@ export async function processQueueMessage<R, C = unknown>(deps: ProcessDeps<R, C
     return "UNKNOWN";
   }
   const message = parsed.message;
+  // 사건 ID를 따라온 traceId를 구간에도 남겨 로그와 이어 봅니다(ID만, 내용은 넣지 않음).
+  span.setAttribute("app.message_type", message.type);
+  span.setAttribute("app.trace_id", message.traceId);
   const fields = { queue, messageType: message.type, traceId: message.traceId, ...(message.incidentId ? { incidentId: message.incidentId } : {}) };
 
   const remove = async (): Promise<void> => {

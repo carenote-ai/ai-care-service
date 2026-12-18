@@ -2,7 +2,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import fastifySwagger from "@fastify/swagger";
 import fastifySwaggerUi from "@fastify/swagger-ui";
 import { jsonSchemaTransform } from "fastify-type-provider-zod";
-import { appErrorOf, ok, registerCommon, type Logger } from "@ai-care/shared";
+import { appErrorOf, collectServiceMetricsFromDb, metricsRegistry, ok, PROMETHEUS_CONTENT_TYPE, registerCommon, wsActiveConnections, type Logger } from "@ai-care/shared";
+import type { DbExecutor } from "@ai-care/shared/queue";
 import { deviceEventRoutes, type DeviceEventsDeps } from "./devices/device-events.routes.js";
 import { authRoutes, type AuthDeps } from "./auth/index.js";
 import { actionRoutes, type ActionRoutesDeps } from "./incidents/actions.routes.js";
@@ -88,6 +89,8 @@ export interface BuildAppOptions {
   realtime?: { gateway: RealtimeGateway; deviceState: DeviceStateDeps; allowedOrigins?: readonly string[] };
   /** 실시간 열람 토큰·연장과 LiveKit webhook(#182). 없으면 그 경로를 등록하지 않습니다. */
   live?: LiveRoutesDeps;
+  /** `/metrics`를 읽을 때 체인·알림·조치·119 지표를 다시 셀 DB(F-OPS-02, #168). 없으면 그 지표는 비어 있습니다(DB 없이 도는 시험). */
+  serviceMetricsDb?: Pick<DbExecutor, "execute">;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -117,6 +120,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.get("/health", { schema: { tags: ["ops"], summary: "살아 있음 확인 (의존성 확인 없음)" } }, async (request) =>
     ok(request.traceId, { status: "ok" }),
   );
+
+  // 지표(F-OPS-02, #168). 상태 확인 경로처럼 접두사가 없고, 응답은 Prometheus 텍스트 형식이라 공통 봉투를 쓰지 않습니다.
+  // 라벨에는 경로 틀·코드·개수만 있고 개인정보·ID가 없습니다. 밖에서 막을지(인그레스)는 인프라·보안이 정합니다.
+  if (realtime) {
+    metricsRegistry.setCollector("ws", () => wsActiveConnections.set(undefined, realtime.gateway.stats().connections));
+  }
+  if (options.serviceMetricsDb) {
+    const db = options.serviceMetricsDb;
+    metricsRegistry.setCollector("db", () => collectServiceMetricsFromDb(db));
+  }
+  app.get("/metrics", { schema: { tags: ["ops"], summary: "Prometheus 형식 지표" } }, async (_request, reply) => {
+    const body = await metricsRegistry.render();
+    return reply.type(PROMETHEUS_CONTENT_TYPE).send(body);
+  });
 
   app.get("/ready", { schema: { tags: ["ops"], summary: "준비됨 확인 (DB 연결)" } }, async (request) => {
     try {

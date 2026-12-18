@@ -3,6 +3,7 @@ import {
   createFieldCipherFromEnv,
   probeFieldCipher,
   createLogger,
+  startTracing,
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
   createPgDedupe,
@@ -38,6 +39,8 @@ import { createUserTokenVerifier } from "./realtime/user-token.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
+// OpenTelemetry(F-OPS-03, #168): `OTEL_EXPORTER_OTLP_ENDPOINT`가 있을 때만 켭니다. 수집기 주소는 인프라가 정합니다.
+const tracing = startTracing("api");
 const database = createDatabase(env.DB_URL);
 // 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
 // 그때 운영 채널(Discord)에도 알립니다. 같은 파일로 다시 켜져도 한 번만 보냅니다(#95 할 일 5).
@@ -203,6 +206,7 @@ if (!chatLlm) {
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
+  serviceMetricsDb: database.db,
   // 감지 설정(#95). 기기 토큰 확인에 서명 키가 필요하지만, 키가 없으면 검증 함수가 모든 토큰을 거절하므로 늘 등록합니다(이벤트 수신과 같음).
   deviceConfig: {
     db: database.db,
@@ -362,6 +366,7 @@ async function shutdown(signal: string): Promise<void> {
   await redis.close();
   await queue.close();
   await database.close();
+  await tracing.shutdown();
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

@@ -61,6 +61,8 @@ export interface IncidentModeRow {
   callHoldReason: string | null;
   /** 사건을 만든 기록의 설정 버전. 재확인 좌표를 거부할 때 보안 이벤트 `detail.configVersion`에 넣습니다(#406). */
   configVersion: string | null;
+  /** 테스트 사건인지. 재확인 좌표 거부 지표의 `test` 라벨에 씁니다(F-OPS-02, #168). */
+  isTest: boolean;
 }
 
 /** 재확인 좌표를 받을 사건인지: 끝나지 않은 사건, 또는 출동 확인 끝의 119 보류·재확인 중인 `RESOLVED` 사건(명세 F-INC-11 3·4번, #135). */
@@ -85,6 +87,7 @@ export async function findIncident(db: DbExecutor, incidentId: string): Promise<
       timerPhase: incidents.timerPhase,
       callHoldReason: incidents.callHoldReason,
       configVersion: incidents.configVersion,
+      isTest: incidents.isTest,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))
@@ -107,6 +110,7 @@ export async function lockIncident(tx: DbExecutor, incidentId: string): Promise<
       timerPhase: incidents.timerPhase,
       callHoldReason: incidents.callHoldReason,
       configVersion: incidents.configVersion,
+      isTest: incidents.isTest,
     })
     .from(incidents)
     .where(eq(incidents.id, incidentId))

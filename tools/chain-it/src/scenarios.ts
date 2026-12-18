@@ -7,6 +7,7 @@ import { EXPECTED_P0_PATHS } from "./expected-paths.js";
 import { checkPaths } from "./swagger.js";
 import { compareChainTraces, type ChainTrace } from "./shadow-compare.js";
 import { formatTimeline, type IncidentEventRow, type IncidentSnapshot } from "./timeline.js";
+import { messagesWithTraceInFile } from "./trace-logs.js";
 
 // 각본별 통합 시험 (이슈 #110 할 일 1). 각본은 시뮬레이터 명령(`@ai-care/device-simulator`)을 그대로 돌리고,
 // 결과는 시험 DB를 읽어 판정합니다. 기능 코드는 부르지 않습니다(이 시험은 기능을 새로 만들지 않음).
@@ -166,6 +167,12 @@ async function noIncident(simulator: Promise<number>): Promise<ScenarioResult> {
   return { isPassed: false, checks: [mark(false, `사건이 생기지 않았습니다(시뮬레이터 종료 코드 ${code}). 시뮬레이터 로그를 보세요`)] };
 }
 
+/** 사건의 추적 ID(`incidents.trace_id`). 사건을 만든 감지 이벤트 요청의 `traceId`입니다. */
+async function traceIdOf(db: pg.Pool, incidentId: string): Promise<string | null> {
+  const { rows } = await db.query<{ trace_id: string }>("SELECT trace_id FROM incidents WHERE id = $1", [incidentId]);
+  return rows[0]?.trace_id ?? null;
+}
+
 /** 낙상 무응답 → 1차 → 2차 → 재확인(위험 지속) → 119(모의). 완료 조건 1·3 */
 const lyingScenario: Scenario = {
   name: "lying",
@@ -180,8 +187,13 @@ const lyingScenario: Scenario = {
     const call = await waitFor(() => emergencyCallOf(ctx.db, incident.id), (c) => c !== null, 15);
     const kinds = (await incidentEvents(ctx.db, incident.id)).map((e) => e.kind);
     await run.simulator;
+    // 같은 사건의 추적 ID가 api 로그(감지 이벤트 요청)와 worker 로그(큐 메시지 처리)에 같은 값으로 남는지(F-OPS-03, #168 완료 조건 2)
+    const traceId = await traceIdOf(ctx.db, incident.id);
+    const apiTrace = traceId ? await messagesWithTraceInFile(join(ctx.logDir, "api.log"), traceId) : [];
+    const workerTrace = traceId ? await messagesWithTraceInFile(join(ctx.logDir, "worker.log"), traceId) : [];
     const checks = [
       mark(incident.status === "ESCALATED_119", `사건 상태 ESCALATED_119 (지금 ${incident.status})`),
+      mark(apiTrace.length > 0 && workerTrace.length > 0, `사건 추적 ID가 api·worker 로그에 같은 값으로 남음 (api ${apiTrace.length}줄, worker ${workerTrace.length}줄)`),
       mark(kinds.includes("RECHECK"), "재확인을 거침(사건 이력 RECHECK)"),
       mark(kinds.includes("ESCALATED_119"), "사건 이력에 ESCALATED_119"),
       mark(call?.trigger === "NO_RESPONSE", `119(모의) 접수 행, 이유 NO_RESPONSE (지금 ${call?.trigger ?? "없음"}, 결과 ${call?.result ?? "-"})`),
