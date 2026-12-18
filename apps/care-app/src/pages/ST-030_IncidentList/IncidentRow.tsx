@@ -45,6 +45,7 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
 
   if (kind === "PAST") {
     const outcome = outcomeText(item);
+    const action = actionText(item);
     return (
       <ListRow
         {...common}
@@ -53,11 +54,14 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
           <>
             {formatKstTime(item.detectedAt)} · {cameraText(item)}
             <br />
-            조치 <b>{actionText(item)}</b>
+            {action ? (
+              <>
+                조치 <b>{action}</b>
+              </>
+            ) : null}
             {outcome ? (
               <>
-                {" "}
-                · 결과 <b>{outcome}</b>
+                {action ? " · " : null}결과 <b>{outcome}</b>
               </>
             ) : null}
           </>

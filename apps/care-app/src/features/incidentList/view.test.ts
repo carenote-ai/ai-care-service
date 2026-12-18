@@ -19,6 +19,7 @@ function item(id: string, patch: Partial<IncidentListItem> = {}): IncidentListIt
     chain: { step: "FIRST", timer: null, dueAt: null },
     action: null,
     outcome: null,
+    closeMethod: null,
     myPermissions: { view: "RECORD", contactViewUntil: null },
     ...patch,
   } as IncidentListItem;
@@ -127,10 +128,32 @@ describe("줄의 상태 글자(이슈 392)", () => {
   });
 
   it("상태 글자도 사건 화면(ST-020) 단계 배지와 같은 글자다(접수 기록이 있을 때)", () => {
-    for (const isAccepted of [true, false]) {
-      const emergencyCall = { trigger: "NO_RESPONSE" as const, isAccepted };
+    for (const isAccepted of [true, false, null]) {
+      const emergencyCall = isAccepted === null ? null : { trigger: "NO_RESPONSE" as const, isAccepted };
       const detail = { status: "ESCALATED_119", chain: { step: 2 }, emergencyCall } as unknown as Parameters<typeof stepLabel>[0];
       expect(statusText(item("e", { status: "ESCALATED_119", emergencyCall }))).toBe(stepLabel(detail));
+    }
+  });
+});
+
+describe("새 사건으로 이어져 끝난 사건(이슈 401, 부록 B 357번)", () => {
+  const chained = item("n", { status: "RESOLVED", closeMethod: "NEW_INCIDENT" });
+
+  it("상태 칸은 '새 사건으로 이어짐'이고 조치 칸은 비며 '조치 완료'·'조치 전'이 없다", () => {
+    expect(statusText(chained)).toBe("새 사건으로 이어짐");
+    expect(actionText(chained)).toBeNull();
+    expect(`${statusText(chained)} ${actionText(chained) ?? ""}`).not.toMatch(/조치 완료|조치 전/);
+  });
+
+  it("결과 분류 칸은 지금 규칙 그대로다", () => {
+    expect(outcomeText(chained)).toBe("분류 전");
+    expect(outcomeText(item("n2", { status: "RESOLVED", closeMethod: "NEW_INCIDENT", outcome: "REAL_FALL" }))).toBe("실제 낙상");
+  });
+
+  it("다른 RESOLVED 줄과 끝나지 않은 줄은 지금 그대로다", () => {
+    for (const closeMethod of [null, "VISIT", "PHONE", "SELF_CONFIRM"] as const) {
+      expect(statusText(item("o", { status: "RESOLVED", closeMethod }))).toBe("조치 완료");
+      expect(actionText(item("o", { closeMethod }))).toBe("조치 전");
     }
   });
 });

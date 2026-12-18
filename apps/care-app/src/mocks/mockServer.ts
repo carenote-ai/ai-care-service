@@ -1363,7 +1363,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       action: incident.action ? { actionType: incident.action.actionType, actedAt: incident.action.actedAt } : null,
       outcome: incident.outcome,
       emergencyCall: incident.emergencyCall ? { trigger: incident.emergencyCall.trigger ?? "NO_RESPONSE", isAccepted: incident.emergencyCall.isAccepted } : null,
-      closeMethod: null, // 앱 mock은 종료 수단을 갖지 않습니다. 앱 PR(#401 4번)이 필요한 시험 값을 더합니다.
+      closeMethod: incident.close?.closeMethod ?? null,
       myPermissions: { view, contactViewUntil },
     };
   }
