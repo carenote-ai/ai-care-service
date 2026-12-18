@@ -239,6 +239,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_INDEX 보고서 색인 (#165)", () => {
       mailer: { send: async () => undefined },
       pdf: { render: async () => new Uint8Array() },
       maxAttempts: 1,
+      mailQuota: { dailyLimit: 1000, incidentReserve: 0 },
       sendOpsAlert: async () => ({ status: "DUPLICATE" as const }),
       logger,
     });

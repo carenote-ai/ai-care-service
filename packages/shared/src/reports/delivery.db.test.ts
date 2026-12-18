@@ -1,10 +1,10 @@
 import { DailyReportContent, idempotencyKey } from "@ai-care/contracts";
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/load.js";
 import { migrateUp } from "../db/migrate.js";
-import { agencies, auditLogs, guardians, notifications, recipients, reportDeliveries, reports, users } from "../db/schema/index.js";
+import { agencies, auditLogs, guardians, notifications, outboxMessages, recipients, reportDeliveries, reports, users } from "../db/schema/index.js";
 import { createTempDatabase, TEST_DB_URL, type TempDatabase } from "../db/test-db.js";
 import { createLogger } from "../logger.js";
 import type { OpsAlertInput } from "../ops-alert/catalog.js";
@@ -51,7 +51,9 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
   });
 
   /** 승인할 때 고정되는 기관 주소(`approved_agency_email`)는 지금의 기관 주소로 둡니다. 비운 값(`null`)을 주면 주소가 없었던 승인입니다. */
-  async function newReport(options: { guardianCount?: number; status?: "APPROVED" | "PENDING_REVIEW"; isTest?: boolean; approvedAgencyEmail?: string | null } = {}) {
+  async function newReport(
+    options: { guardianCount?: number; status?: "APPROVED" | "PENDING_REVIEW" | "DELIVERY_FAILED"; isTest?: boolean; approvedAgencyEmail?: string | null; type?: "DAILY" | "INCIDENT" } = {},
+  ) {
     const [agencyNow] = await db.select({ email: agencies.reportEmail }).from(agencies).where(eq(agencies.id, agencyId));
     const approvedAgencyEmail = options.approvedAgencyEmail === undefined ? agencyNow!.email.trim() || null : options.approvedAgencyEmail;
     const recipient = await createRecipient(db, agencyId);
@@ -65,17 +67,17 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
     }
     const [report] = await db
       .insert(reports)
-      .values({ type: "DAILY", recipientId: recipient.id, reportDate: "2026-12-09", status: options.status ?? "APPROVED", content, isTest: options.isTest ?? false, approvedAt: new Date(), approvedAgencyEmail })
+      .values({ type: options.type ?? "DAILY", recipientId: recipient.id, reportDate: "2026-12-09", status: options.status ?? "APPROVED", content, isTest: options.isTest ?? false, approvedAt: new Date(), approvedAgencyEmail })
       .returning();
     return { report: report!, guardianIds, recipientId: recipient.id };
   }
 
-  function setup(options: { mailFails?: boolean } = {}) {
+  function setup(options: { mailFails?: boolean; mailError?: Error; mailQuota?: { dailyLimit: number; incidentReserve: number } } = {}) {
     const mails: ReportMail[] = [];
     const htmls: string[] = [];
     const alerts: OpsAlertInput[] = [];
     const objects = new Map<string, Uint8Array>();
-    const state = { mailFails: options.mailFails ?? false };
+    const state = { mailFails: options.mailFails ?? false, mailError: options.mailError, mailQuota: options.mailQuota ?? { dailyLimit: 100000, incidentReserve: 0 } };
     const outbox = createOutbox({ db, sqs: { send: async () => undefined }, config: config.outbox, logger });
     const handler = createReportDeliverHandler({
       db,
@@ -86,12 +88,14 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
       },
       mailer: {
         send: async (mail) => {
+          if (state.mailError) throw state.mailError;
           if (state.mailFails) throw new Error("가짜 메일 실패");
           mails.push(mail);
         },
       },
       pdf: { render: async (html) => (htmls.push(html), new TextEncoder().encode("%PDF-fake")) },
       maxAttempts: 3,
+      mailQuota: state.mailQuota,
       sendOpsAlert: async (input) => (alerts.push(input), { status: "SENT", attempts: 1 }),
       logger,
     });
@@ -258,11 +262,11 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
     await db.update(reports).set({ status: "DELIVERED" }).where(eq(reports.status, "APPROVED"));
     const { report } = await newReport();
     const t = setup();
-    expect(await runJob(t, "2026-12-16")).toEqual({ status: "done", result: { expired: 0, requeued: 1 } });
+    expect(await runJob(t, "2026-12-16")).toEqual({ status: "done", result: { expired: 0, requeued: 1, quotaRequeued: 0 } });
     // 같은 날 다른 워커가 켜져도 처리 전에 한 번 더 등록하지 않습니다.
     expect(await runJob(t, "2026-12-16")).toEqual({ status: "skipped" });
     await t.deliver(report.id);
-    expect(await runJob(t, "2026-12-17")).toEqual({ status: "done", result: { expired: 0, requeued: 0 } });
+    expect(await runJob(t, "2026-12-17")).toEqual({ status: "done", result: { expired: 0, requeued: 0, quotaRequeued: 0 } });
     expect(t.mails).toHaveLength(1);
   });
 
@@ -276,11 +280,106 @@ describe.skipIf(!TEST_DB_URL)("REPORT_DELIVER 보고서 전달 (#143)", () => {
       { reportId: fresh.report.id, audience: "AGENCY", channel: "EMAIL", agencyId, status: "PENDING" },
     ]);
     const t = setup();
-    expect(await runJob(t, "2026-12-18")).toEqual({ status: "done", result: { expired: 1, requeued: 0 } });
+    expect(await runJob(t, "2026-12-18")).toEqual({ status: "done", result: { expired: 1, requeued: 0, quotaRequeued: 0 } });
     expect(await statusOf(stuck.report.id)).toBe("DELIVERY_FAILED");
     expect((await rowsOf(stuck.report.id))[0]).toMatchObject({ status: "DELIVERY_FAILED", lastError: "MAIL_SEND_FAILED" });
     expect(await statusOf(fresh.report.id)).toBe("APPROVED");
     expect(t.alerts).toEqual([expect.objectContaining({ kind: "REPORT_DELIVERY_FAILED", subjectId: stuck.report.id })]);
+  });
+
+  describe("메일 하루 한도와 사건 보고서 먼저 (T-41, #901, 부록 B 359번)", () => {
+    /** 다른 시험이 오늘 보낸 기관 메일도 세므로, 한도는 지금 센 수에 더해 정합니다. */
+    const sentToday = async () =>
+      (
+        await db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(reportDeliveries)
+          .where(sql`channel = 'EMAIL' AND status = 'DELIVERED' AND delivered_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`)
+      )[0]!.n;
+    /** 사건 보고서 PDF는 미리 저장해 둬, 시험이 사건 보고서 내용을 만들지 않게 합니다. */
+    const newIncidentReport = async (t: ReturnType<typeof setup>) => {
+      const made = await newReport({ guardianCount: 0, type: "INCIDENT" });
+      const key = `reports/${made.report.id}/agency-1.pdf`;
+      t.objects.set(key, new TextEncoder().encode("%PDF-fake"));
+      await db.insert(reportDeliveries).values({ reportId: made.report.id, status: "PENDING", audience: "AGENCY", channel: "EMAIL", agencyId, recipientAddress: "agency@example.test", attachmentStorageKey: key });
+      return made;
+    };
+
+    it("한도가 사건 보고서 몫만 남았으면 일일 리포트 기관 메일은 재시도 없이 MAIL_QUOTA_EXCEEDED로 끝나고, 사건 보고서는 나간다", async () => {
+      const sent = await sentToday();
+      const t = setup({ mailQuota: { dailyLimit: sent + 1, incidentReserve: 1 } });
+      const daily = await newReport({ guardianCount: 1 });
+      await t.deliver(daily.report.id, 1, 1);
+      expect(t.mails).toHaveLength(0);
+      expect(t.htmls).toHaveLength(0);
+      const rows = await rowsOf(daily.report.id);
+      expect(rows.find((row) => row.audience === "AGENCY")).toMatchObject({ status: "DELIVERY_FAILED", lastError: "MAIL_QUOTA_EXCEEDED", attemptCount: 1, resendCount: 0 });
+      expect(rows.find((row) => row.audience === "GUARDIAN")?.status).toBe("DELIVERED");
+      expect(await statusOf(daily.report.id)).toBe("DELIVERY_FAILED");
+      expect(t.alerts).toEqual([expect.objectContaining({ kind: "REPORT_DELIVERY_FAILED", subjectId: daily.report.id, reason: "MAIL_QUOTA_EXCEEDED" })]);
+
+      const incident = await newIncidentReport(t);
+      await t.deliver(incident.report.id);
+      expect(t.mails).toHaveLength(1);
+      expect(await statusOf(incident.report.id)).toBe("DELIVERED");
+
+      // 상한에 이르면 사건 보고서도 한도 실패로 남습니다.
+      const late = await newIncidentReport(t);
+      await t.deliver(late.report.id);
+      expect(t.mails).toHaveLength(1);
+      expect((await rowsOf(late.report.id))[0]).toMatchObject({ status: "DELIVERY_FAILED", lastError: "MAIL_QUOTA_EXCEEDED" });
+    });
+
+    it("SES가 한도 초과(LimitExceededException)로 거절하면 MAIL_QUOTA_EXCEEDED로 바로 끝나고, 다른 발송 오류는 이전처럼 다시 받는다", async () => {
+      const quotaError = Object.assign(new Error("Daily message quota exceeded"), { name: "LimitExceededException" });
+      const t = setup({ mailError: quotaError });
+      const first = await newReport({ guardianCount: 0 });
+      await t.deliver(first.report.id, 1, 1);
+      expect((await rowsOf(first.report.id))[0]).toMatchObject({ status: "DELIVERY_FAILED", lastError: "MAIL_QUOTA_EXCEEDED" });
+
+      t.state.mailError = undefined;
+      t.state.mailFails = true;
+      const second = await newReport({ guardianCount: 0 });
+      await t.deliver(second.report.id, 1, 1);
+      expect((await rowsOf(second.report.id))[0]).toMatchObject({ status: "PENDING", lastError: "MAIL_SEND_FAILED" });
+    });
+
+    it("다음 날 정리 작업이 전날까지 한도로 실패한 기관 전달만 다시 등록하고, 수동 재전송 횟수는 쓰지 않는다", async () => {
+      await db.update(reports).set({ status: "DELIVERED" }).where(eq(reports.status, "APPROVED"));
+      const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      const daily = await newReport({ guardianCount: 0, status: "DELIVERY_FAILED" });
+      const incident = await newReport({ guardianCount: 0, status: "DELIVERY_FAILED", type: "INCIDENT" });
+      const otherReason = await newReport({ guardianCount: 0, status: "DELIVERY_FAILED" });
+      const today = await newReport({ guardianCount: 0, status: "DELIVERY_FAILED" });
+      const failed = { status: "DELIVERY_FAILED" as const, audience: "AGENCY" as const, channel: "EMAIL" as const, agencyId, recipientAddress: "agency@example.test", resendCount: 1 };
+      await db.insert(reportDeliveries).values([
+        { ...failed, reportId: daily.report.id, lastError: "MAIL_QUOTA_EXCEEDED", updatedAt: old },
+        { ...failed, reportId: incident.report.id, lastError: "MAIL_QUOTA_EXCEEDED", updatedAt: old },
+        { ...failed, reportId: otherReason.report.id, lastError: "MAIL_SEND_FAILED", updatedAt: old },
+        { ...failed, reportId: today.report.id, lastError: "MAIL_QUOTA_EXCEEDED" },
+      ]);
+      const t = setup();
+      expect(await runJob(t, "2026-12-19")).toEqual({ status: "done", result: { expired: 0, requeued: 0, quotaRequeued: 2 } });
+      for (const id of [daily.report.id, incident.report.id]) {
+        expect((await rowsOf(id))[0]).toMatchObject({ status: "PENDING", resendCount: 1 });
+      }
+      for (const id of [otherReason.report.id, today.report.id]) expect((await rowsOf(id))[0]?.status).toBe("DELIVERY_FAILED");
+      const keys = (await db.select({ envelope: outboxMessages.envelope }).from(outboxMessages).where(eq(outboxMessages.messageType, "REPORT_DELIVER"))).map(
+        (row) => (row.envelope as { idempotencyKey: string }).idempotencyKey,
+      );
+      expect(keys).toEqual(expect.arrayContaining([`REPORT_DELIVER:${incident.report.id}:20261219`, `REPORT_DELIVER:${daily.report.id}:20261219`]));
+      const resent = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_RESENT"), eq(auditLogs.targetId, incident.report.id)));
+      expect(resent).toHaveLength(1);
+
+      // 같은 날 다시 돌아도 한 번만 등록하고, 등록한 전달은 그 줄에 고정된 주소로 나갑니다.
+      expect(await runJob(t, "2026-12-19")).toEqual({ status: "skipped" });
+      const [agencyRow] = await rowsOf(daily.report.id);
+      t.objects.set("reports/x.pdf", new TextEncoder().encode("%PDF-fake"));
+      await db.update(reportDeliveries).set({ attachmentStorageKey: "reports/x.pdf" }).where(eq(reportDeliveries.id, agencyRow!.id));
+      await t.deliver(daily.report.id, 20261219);
+      expect(t.mails.map((mail) => mail.to)).toEqual(["agency@example.test"]);
+      expect(await statusOf(daily.report.id)).toBe("DELIVERED");
+    });
   });
 
   it("PDF HTML의 선택지와 시각은 한국어·한국 시간이다", () => {
