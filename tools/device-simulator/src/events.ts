@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION_WITHOUT_Z, type ActivityBucket, type ClipFrame, type LyingRule, type SkeletonClip } from "@ai-care/contracts";
+import { DeviceEvent, LANDMARK_MODEL, SKELETON_SCHEMA_VERSION, type ActivityBucket, type ClipFrame, type LyingRule, type SkeletonClip } from "@ai-care/contracts";
 import { DEFAULT_CONFIG_VERSION, SIMULATOR_APP_VERSION } from "./defaults.js";
-import { blendSkeleton, skeletonOf, toLandmarks } from "./pose.js";
+import { blendSkeleton, skeletonOf, toClipLandmarks } from "./pose.js";
 
 // 감지 앱이 서버로 보내는 이벤트(`POST /devices/{deviceId}/events`)를 만듭니다. 형식은 `packages/contracts`의 `DeviceEvent`이고,
 // 만든 값은 그 스키마로 한 번 더 검사합니다. 테스트 표시는 넣지 않습니다: 서버가 기기의 "데모 모드 허용"으로 붙입니다(부록 B 252번).
@@ -18,11 +18,16 @@ export interface EventContext {
   eventId?: string;
 }
 
-/** 좌표 클립: 10초, 초당 10프레임. 5초까지 서 있다가 0.5초 만에 쓰러져 끝까지 누워 있습니다. */
+/**
+ * 좌표 클립: 10초, 초당 15프레임, 관절마다 `[x, y, z, 신뢰도]`(형식 버전 2). 5초까지 서 있다가 약 0.5초 만에 쓰러져 끝까지 누워 있습니다.
+ * 15fps는 섀도 판정(`ml-shadow`)이 받는 최소 빈도입니다. 더 낮으면 `LOW_FPS`로 건너뜁니다(명세 07장 `skip_reason`).
+ */
 const CLIP_SECONDS = 10;
-const CLIP_FPS = 10;
-const FALL_START_FRAME = 50;
-const FALL_FRAMES = 5;
+const CLIP_FPS = 15;
+const FALL_START_FRAME = 75;
+const FALL_FRAMES = 8;
+/** 프레임 시각(`t`, 밀리초 정수). 15fps는 66.67ms 간격이라 반올림합니다. */
+const frameTime = (i: number) => Math.round((i * 1000) / CLIP_FPS);
 
 export function buildFallClip(startAt: Date): SkeletonClip {
   const standing = skeletonOf("STANDING");
@@ -32,13 +37,13 @@ export function buildFallClip(startAt: Date): SkeletonClip {
     const fallen = i - FALL_START_FRAME;
     const progress = Math.min(1, Math.max(0, fallen / FALL_FRAMES));
     const posture = fallen < 0 ? "STANDING" : fallen < FALL_FRAMES ? "UNKNOWN" : "LYING";
-    frames.push({ t: i * (1000 / CLIP_FPS), posture, lm: toLandmarks(blendSkeleton(standing, lying, progress)) });
+    frames.push({ t: frameTime(i), posture, lm: toClipLandmarks(blendSkeleton(standing, lying, progress)) });
   }
   return {
     fps: CLIP_FPS,
     startAt: startAt.toISOString(),
     frames,
-    schemaVersion: SKELETON_SCHEMA_VERSION_WITHOUT_Z,
+    schemaVersion: SKELETON_SCHEMA_VERSION,
     landmarkModel: LANDMARK_MODEL,
   };
 }
@@ -87,9 +92,9 @@ export const LYING_STILL_SEC: Record<LyingRule, number> = {
 
 /** 직전 10초 좌표: 처음부터 끝까지 누워 있습니다. */
 function buildLyingClip(startAt: Date): SkeletonClip {
-  const lm = toLandmarks(skeletonOf("LYING"));
-  const frames: ClipFrame[] = Array.from({ length: CLIP_SECONDS * CLIP_FPS }, (_, i) => ({ t: i * (1000 / CLIP_FPS), posture: "LYING", lm }));
-  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION_WITHOUT_Z, landmarkModel: LANDMARK_MODEL };
+  const lm = toClipLandmarks(skeletonOf("LYING"));
+  const frames: ClipFrame[] = Array.from({ length: CLIP_SECONDS * CLIP_FPS }, (_, i) => ({ t: frameTime(i), posture: "LYING", lm }));
+  return { fps: CLIP_FPS, startAt: startAt.toISOString(), frames, schemaVersion: SKELETON_SCHEMA_VERSION, landmarkModel: LANDMARK_MODEL };
 }
 
 /** 장시간 누움 감지 이벤트. 서버는 이 이벤트의 처리(#174)가 들어오기 전까지 503으로 답합니다. */
