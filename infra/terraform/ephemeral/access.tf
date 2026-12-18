@@ -29,3 +29,19 @@ resource "aws_eks_access_policy_association" "admin" {
     type = "cluster"
   }
 }
+
+# 보안팀 LiteLLM 시험(12/18 결정, 보안 1차 검증 S02~S05 재실행). 폐기 요청이 오면 이 블록과
+# ai-care-deploy litellm/base/sec-test-rbac.yaml 을 지움. 클러스터 권한은 주지 않고 쿠버네티스 그룹만 붙임
+# 그룹 sec-llm-portforward 는 llm 네임스페이스에서 파드·서비스 조회와 port-forward 만 할 수 있음
+locals {
+  sec_llm_testers = toset(["sec01", "sec02"])
+}
+
+resource "aws_eks_access_entry" "sec_llm_test" {
+  for_each = local.sec_llm_testers
+
+  cluster_name      = module.eks.cluster_name
+  principal_arn     = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:user/${each.key}"
+  type              = "STANDARD"
+  kubernetes_groups = ["sec-llm-portforward"]
+}

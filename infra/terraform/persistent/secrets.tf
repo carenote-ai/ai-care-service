@@ -35,3 +35,29 @@ resource "aws_secretsmanager_secret" "this" {
   kms_key_id              = aws_kms_key.service.arn
   recovery_window_in_days = 7
 }
+
+# 보안팀 LiteLLM 시험용 가상 키(12/18 결정). ai-care/ 밖에 두어 ESO·앱 역할(ai-care/* 읽기)이 못 읽게 하고,
+# 서비스 KMS 키 대신 AWS 관리 키로 암호화함(보안팀에 서비스 키 권한을 주지 않음). 읽기는 보관함 정책으로 sec01·sec02 만
+# 값은 인프라 담당이 LiteLLM 에서 발급해 넣음. 폐기 요청이 오면 LiteLLM 키 삭제 후 이 블록을 지움
+resource "aws_secretsmanager_secret" "sec_test_litellm_key" {
+  name                    = "sec-test/litellm-key"
+  description             = "보안팀 LiteLLM 시험용 가상 키(report·report-fallback·embedding, 예산 10달러, 14일)"
+  recovery_window_in_days = 0
+}
+
+data "aws_iam_policy_document" "sec_test_litellm_key" {
+  statement {
+    sid       = "SecTestersRead"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = [for u in ["sec01", "sec02"] : "arn:${local.partition}:iam::${local.account_id}:user/${u}"]
+    }
+  }
+}
+
+resource "aws_secretsmanager_secret_policy" "sec_test_litellm_key" {
+  secret_arn = aws_secretsmanager_secret.sec_test_litellm_key.arn
+  policy     = data.aws_iam_policy_document.sec_test_litellm_key.json
+}
