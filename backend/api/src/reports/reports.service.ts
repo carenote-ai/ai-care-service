@@ -24,6 +24,7 @@ import {
 import { AppError, appErrorOf, createAuditLog, decodeCursor, encodeCursor, includeTestRecords, notFound, type Logger } from "@ai-care/shared";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { createEnvelope, type Outbox } from "@ai-care/shared/queue";
+import { needsIncidentReport } from "@ai-care/shared/escalation";
 import { decideIncidentHandling, enqueueReportIndex, toAgencyDailyCopy, toAgencyIncidentCopy, toGuardianDailyCopy, toGuardianIncidentCopy } from "@ai-care/shared/reports";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
@@ -373,8 +374,11 @@ export function createReportsService(deps: ReportsDeps) {
     },
 
     /**
-     * `POST /reports/{reportId}/regeneration` — 배정된 생활지원사·사회복지사의 "보완 완료". `REJECTED`인 일일 리포트를 `GENERATING`으로 돌리고
-     * 새 판의 `REPORT_GENERATE`를 같은 트랜잭션에 넣습니다. 두 번 눌러도 두 번째는 409입니다. `PENDING_REVIEW` 재생성(F-RPT-10)은 #188입니다.
+     * `POST /reports/{reportId}/regeneration` — 두 가지입니다.
+     * - 보완 완료(F-RPT-06 5번): 배정된 생활지원사·사회복지사가 `REJECTED`인 일일 리포트를 `GENERATING`으로 돌립니다.
+     * - 다시 생성(F-RPT-10, #188): 배정된 사회복지사가 `PENDING_REVIEW`인 일일 리포트·사건 보고서를 `GENERATING`으로 돌립니다(1장 4-3).
+     *   지금 본문(고친 내용 포함)은 `report_revisions`에 `REGENERATED` 판으로 남기고 새 판에는 가져가지 않습니다. 생활지원사는 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 어느 쪽이든 판을 올리고 새 판의 `REPORT_GENERATE`를 같은 트랜잭션에 넣습니다(판이 키에 들어가 중복 방지 키가 달라짐). 두 번 눌러도 두 번째는 409입니다.
      */
     async regenerate(actor: ReportActor, reportId: string, traceId: string): Promise<ReportRegenerationResponse> {
       return outbox.transaction(async (ctx) => {
@@ -382,22 +386,47 @@ export function createReportsService(deps: ReportsDeps) {
         const report = await repo.lockReport(tx, reportId);
         if (!report) throw notFound();
         await assertRecipientAccess(tx, actor, report.recipientId);
+        const conflict = () => appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        const isRedo = report.status === "PENDING_REVIEW";
+        if (isRedo) {
+          if (actor.role !== "SOCIAL_WORKER") throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+          if (report.content === null) throw conflict();
+          // 보고서가 나온 뒤 사건이 다시 열렸거나 오탐으로 바뀌었으면 생성 처리기가 만들지 않아 `GENERATING`에 멈춥니다. 그 전에 막습니다.
+          if (report.type === "INCIDENT") {
+            const incident = report.incidentId ? await repo.findIncidentForReport(tx, report.incidentId) : undefined;
+            if (!incident || !needsIncidentReport(incident)) throw conflict();
+          }
+        } else if (report.type !== "DAILY" || report.status !== "REJECTED") {
+          throw conflict();
+        }
         const date = report.reportDate;
-        if (report.type !== "DAILY" || report.status !== "REJECTED" || !date) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
-        const restarted = await repo.restartGeneration(tx, reportId);
-        if (!restarted) throw appErrorOf("REPORT_STATUS_CONFLICT", { status: report.status });
+        const incidentId = report.incidentId;
+        if (report.type === "DAILY" ? !date : !incidentId) throw conflict();
+        if (isRedo) await repo.insertRegenerationRevision(tx, { reportId, revision: report.revision, content: report.content, createdBy: actor.userId });
+        const restarted = await repo.restartGeneration(tx, reportId, isRedo ? "PENDING_REVIEW" : "REJECTED");
+        if (!restarted) throw conflict();
         const { revision } = restarted;
         await ctx.enqueue({
           queue: "REPORT",
-          message: createEnvelope({
-            type: "REPORT_GENERATE",
-            idempotencyKey: idempotencyKey.reportGenerateDaily(report.recipientId, date, revision),
-            traceId,
-            incidentId: null,
-            payload: { reportType: "DAILY", recipientId: report.recipientId, date, revision },
-          }),
+          message: createEnvelope(
+            report.type === "DAILY"
+              ? {
+                  type: "REPORT_GENERATE",
+                  idempotencyKey: idempotencyKey.reportGenerateDaily(report.recipientId, date!, revision),
+                  traceId,
+                  incidentId: null,
+                  payload: { reportType: "DAILY", recipientId: report.recipientId, date: date!, revision },
+                }
+              : {
+                  type: "REPORT_GENERATE",
+                  idempotencyKey: idempotencyKey.reportGenerateIncident(incidentId!, revision),
+                  traceId,
+                  incidentId,
+                  payload: { reportType: "INCIDENT", incidentId: incidentId!, revision },
+                },
+          ),
         });
-        logger.info("보고서 보완 완료, 다시 생성 요청", { traceId, reportId, revision });
+        logger.info(isRedo ? "보고서 다시 생성 요청" : "보고서 보완 완료, 다시 생성 요청", { traceId, reportId, revision });
         return { id: reportId, status: "GENERATING" as const, revision };
       });
     },
