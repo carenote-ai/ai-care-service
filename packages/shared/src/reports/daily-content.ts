@@ -241,7 +241,8 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
       : { text: "AI 요약을 만들지 못했습니다. 아래 기록을 직접 확인해 주세요.", source: "AUTO" },
     overallStatus: overallStatus(visitLogs),
     activity: {
-      postureMinutes: activity.postureMinutes,
+      // 그날 활동 요약 묶음이 하나도 없으면 "0분"이 아니라 `null`(기록 없음)입니다. 묶음이 있으면 0분도 숫자로 둡니다(#389, 부록 B 358번).
+      postureMinutes: (input.activityBatches ?? []).length === 0 ? null : activity.postureMinutes,
       byCamera: (input.cameras ?? []).map((camera) => ({
         deviceId: camera.deviceId,
         label: camera.label,

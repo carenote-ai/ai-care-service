@@ -81,3 +81,22 @@ describe("LOW_UPTIME 문장 (#766)", () => {
     expect(lines[1]).toContain("20%");
   });
 });
+
+describe("일일 리포트 본문의 활동 요약 postureMinutes (#389, 부록 B 358번)", () => {
+  const base = { date: DATE, recipientName: "대상자", visitLogs: [], incidents: [] };
+
+  it("그날 묶음이 하나도 없으면 null이다(활동 요약 묶음 목록이 없거나 비어 있을 때)", () => {
+    expect(buildDailyReportContent(base, null).content.activity.postureMinutes).toBeNull();
+    expect(buildDailyReportContent({ ...base, activityBatches: [] }, null).content.activity.postureMinutes).toBeNull();
+  });
+
+  it("묶음이 있고 사람이 안 보인 0분인 날은 null이 아니라 숫자 0이다", () => {
+    const zero = batch("d1", "안방", "2026-12-09T00:00:00+09:00", [bucket(0, 0, 0, 0)]);
+    expect(buildDailyReportContent({ ...base, activityBatches: [zero] }, null).content.activity.postureMinutes).toEqual({ standing: 0, sitting: 0, lying: 0, absent: 0 });
+  });
+
+  it("묶음이 있으면 집계한 분이 숫자로 들어간다", () => {
+    const some = batch("d1", "안방", "2026-12-09T00:00:00+09:00", [bucket(60, 0, 0, 0)]);
+    expect(buildDailyReportContent({ ...base, activityBatches: [some] }, null).content.activity.postureMinutes).toEqual({ standing: 1, sitting: 0, lying: 0, absent: 0 });
+  });
+});

@@ -552,7 +552,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(content.overallStatus.activity).toBe("NO_RECORD");
   });
 
-  it("안부확인·사건이 없어도 활동 요약만 있으면 보고서를 만들고, 묶음이 없는 날은 0분·빈 목록이다", async () => {
+  it("안부확인·사건이 없어도 활동 요약만 있으면 보고서를 만들고, 묶음이 없는 날은 null·빈 목록이다", async () => {
     const onlyActivity = await newRecipient();
     const camera = await addCamera(onlyActivity, "안방");
     await db.insert(activityBatches).values({ deviceId: camera, recipientId: onlyActivity, hourStart: new Date(`${DATE}T23:00:00+09:00`), buckets: Array.from({ length: 60 }, () => bucket(0, 60, 0, 0)) });
@@ -564,7 +564,7 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     await addLog(noActivity);
     expect(await run(noActivity, mock())).toBe("PROCESSED");
     const [withoutActivity] = await reportsOf(noActivity);
-    expect(withoutActivity!.content).toMatchObject({ header: { where: [] }, activity: { postureMinutes: { standing: 0, sitting: 0, lying: 0, absent: 0 }, byCamera: [] } });
+    expect(withoutActivity!.content).toMatchObject({ header: { where: [] }, activity: { postureMinutes: null, byCamera: [] } });
   });
 
   /** 대상자에게 배정한 사회복지사 */
