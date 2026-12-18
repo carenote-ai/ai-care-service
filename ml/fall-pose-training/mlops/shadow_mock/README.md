@@ -16,6 +16,16 @@ python -m mlops.shadow_predict --config ../../config/detection.yaml \
 SHADOW_TEST_DB_URL=$DB_URL python -m pytest tests -q
 ```
 
+평가 Job(`mlops/shadow_eval.py`)은 섀도 판정 뒤에 돌립니다. 대역 표 `ml_training_incidents`에 사건마다 결과 분류·오탐 사유·종료 수단을 넣어 두었습니다.
+운영 MLflow에 연출 지표가 섞이지 않게 로컬 저장소를 씁니다.
+
+```bash
+MLFLOW_TRACKING_URI=sqlite:///eval-mlflow.db python -m mlops.shadow_eval --schema shadow_mock
+# 출력만: python -m mlops.shadow_eval --schema shadow_mock --no-mlflow
+```
+
+진짜 모델로 돌리면 판정 2건이 모두 맞아 `agreement 1`, 위험한 놓침 0, 건너뜀 4(`LOW_FPS` 2, `NO_Z`, `NO_PERSON`)입니다.
+
 ## 기대 결과
 
 - 고른 사건 6건(LYING_TO_FALL은 고르지 않음), 씀 2건, 건너뜀 4건(NO_Z 1건, NO_PERSON 1건, LOW_FPS 2건)
