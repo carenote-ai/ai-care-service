@@ -44,7 +44,7 @@ function open(handler: FakeHandler) {
 
 afterEach(cleanup);
 
-describe("AD-010 관리자 개요 (#191)", () => {
+describe("AD-010 관리자 개요 (이슈 191)", () => {
   it("서버가 준 숫자를 보이고, 큐 속성을 못 읽으면 0이 아니라 확인 불가로 보인다", async () => {
     open(() => ok(OVERVIEW));
     await screen.findByRole("heading", { name: "오늘의 사건" });
