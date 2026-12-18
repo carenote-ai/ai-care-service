@@ -30,6 +30,8 @@ function readTap(data: unknown): NotificationTap | null {
     return visitLogId.success ? { notificationId: notificationId.data, type: "VISIT_FLAG", visitLogId: visitLogId.data } : null;
   }
   const incidentId = Uuid.safeParse(value?.incidentId);
+  // 사건이 없는 기기 끊김 알림은 사건 화면이 아니라 대상자 폰의 `RC-010`이 받습니다(#171).
+  if (!incidentId.success && value?.type === "DEVICE_OFFLINE") return { notificationId: notificationId.data, type: "DEVICE_OFFLINE" };
   if (!incidentId.success) return null;
   // 형식이 맞지 않는 대상자 번호는 버리고 사건 화면으로는 보냅니다.
   const recipientId = Uuid.safeParse((value as { recipientId?: unknown }).recipientId);
