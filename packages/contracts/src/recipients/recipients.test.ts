@@ -183,9 +183,36 @@ describe("대상자 응답 (허용 목록)", () => {
   });
 
   it("관리자용 상세는 상세 주소·비상연락망·생활환경·기저질환을 더한다", () => {
-    const admin = { ...detail, addressDetail: "가상아파트 101동 101호", emergencyContacts: [], livingNotes: null, healthNotes: null };
+    const admin = {
+      ...detail,
+      addressDetail: "가상아파트 101동 101호",
+      emergencyContacts: [],
+      livingNotes: null,
+      healthNotes: null,
+      falseAutoCallCount: 0,
+      isFalseAutoCallWarning: false,
+    };
     expect(RecipientAdminDetail.safeParse(admin).success).toBe(true);
     expect(RecipientAdminDetail.safeParse(detail).success).toBe(false);
+  });
+
+  it("관리자용 상세에는 잘못된 자동 신고 수와 경고 여부가 빠지지 않는다 (F-INC-04 6번, 부록 B 354번)", () => {
+    const admin = {
+      ...detail,
+      addressDetail: "가상아파트 101동 101호",
+      emergencyContacts: [],
+      livingNotes: null,
+      healthNotes: null,
+      falseAutoCallCount: 2,
+      isFalseAutoCallWarning: true,
+    };
+    expect(RecipientAdminDetail.safeParse(admin).success).toBe(true);
+    expect(RecipientAdminDetail.safeParse(without(admin, "falseAutoCallCount")).success).toBe(false);
+    expect(RecipientAdminDetail.safeParse(without(admin, "isFalseAutoCallWarning")).success).toBe(false);
+    expect(RecipientAdminDetail.safeParse({ ...admin, falseAutoCallCount: -1 }).success).toBe(false);
+    expect(RecipientAdminDetail.safeParse({ ...admin, falseAutoCallCount: 1.5 }).success).toBe(false);
+    // 담당자·사회복지사 응답에는 없습니다(관리자만, F-RCP-02 5번).
+    expect(Object.keys(RecipientDetail.shape)).not.toContain("falseAutoCallCount");
   });
 });
 

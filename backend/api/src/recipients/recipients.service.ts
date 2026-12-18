@@ -32,6 +32,7 @@ import { countOnlineDevices, evaluateActivation, loadAlertReachability, loadAssi
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { assertRecipientAccess } from "../auth/assignment.js";
+import { countFalseAutoCalls } from "../incidents/false-auto-calls.js";
 import { loadDeviceSummaries, loadOpenIncidents, loadVisitLogsToday } from "./dashboard.repository.js";
 import { dashboardStateOf } from "./dashboard.rules.js";
 import * as repo from "./recipients.repository.js";
@@ -123,12 +124,16 @@ export function createRecipientsService(deps: RecipientsDeps) {
   }
 
   async function detailOf(executor: repo.DbWriter, row: repo.RecipientRow): Promise<RecipientAdminDetail> {
+    // 잘못된 자동 신고 수와 경고 여부(F-INC-04 6번, `AD-042` 기본 정보 탭, 부록 B 354번). 기준값은 설정에서만 읽습니다.
+    const falseAutoCalls = await countFalseAutoCalls(executor, row.id, config);
     return {
       ...(await baseDetailOf(executor, row)),
       addressDetail: await cipher.decrypt("address", row.addressDetailEnc),
       emergencyContacts: JSON.parse(await cipher.decrypt("contact", row.emergencyContactsEnc)) as RecipientAdminDetail["emergencyContacts"],
       livingNotes: row.livingNotes,
       healthNotes: row.healthNotesEnc ? await cipher.decrypt("health", row.healthNotesEnc) : null,
+      falseAutoCallCount: falseAutoCalls.count,
+      isFalseAutoCallWarning: falseAutoCalls.isWarning,
     };
   }
 

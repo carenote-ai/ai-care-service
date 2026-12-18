@@ -48,6 +48,8 @@ export function recipientDetail(overrides: Partial<RecipientAdminDetail> = {}): 
     emergencyContacts: [{ name: "가상가족", relationship: "자녀", phone: "010-0000-0002" }],
     livingNotes: "가상 생활환경",
     healthNotes: "가상 기저질환",
+    falseAutoCallCount: 0,
+    isFalseAutoCallWarning: false,
     ...overrides,
   };
 }
