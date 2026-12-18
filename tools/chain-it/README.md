@@ -17,13 +17,15 @@ pnpm test:chain --skip-build         # 방금 빌드했으면 공통 패키지 �
 |---|---|---|
 | `docs` | `GET /api/docs/json` | 묶음 1~3 `P0` API(`src/expected-paths.ts`)가 Swagger에 모두 있음. 빠진 경로를 출력하고, 아직 병합되지 않은 이슈의 경로는 "병합 대기"로 따로 출력 |
 | `offline` | heartbeat 한 번 뒤 멈춤(`simulate heartbeat --status cut --count 1`) | 기기가 끊김이 되고(`offline_since`, 단계 `OFFLINE`), 1차 담당자에게 `DEVICE_OFFLINE` 알림이 한 번만 가고 다른 사람에게는 가지 않음 |
+| `help-cancel` | 도움 요청 뒤 1초에 취소(`simulate help-request --scenario cancel`, 시드의 시뮬레이터 대상자 폰 토큰) | 사건 `DISMISSED`·`SELF_CONFIRM`, 취소 유예가 지난 뒤에도 119(모의) 접수 행 없음 (#170) |
+| `help-call` | 도움 요청 뒤 취소하지 않음(`simulate help-request --scenario call`) | 사건 `ESCALATED_119`, 119(모의) 접수 행(사유 `HELP_REQUEST`)이 접수 완료 (#170) |
 | `lying` | 낙상 → 계속 누움(`simulate fall --scenario lying`) | 1차 → 2차 → 재확인(위험 지속) → 사건 `ESCALATED_119`, 119(모의) 접수 행(`NO_RESPONSE`), 시험 표시(`is_test`), 사건의 추적 ID(`incidents.trace_id`)가 `api.log`·`worker.log`에 같은 값으로 남음(#168) |
 | `shadow` | 낙상 → 계속 누움을 두 번. 두 번째 사건은 감지 직후 `shadow_predictions` 행을 넣음(#203) | 두 사건 모두 `ESCALATED_119`까지 가고, 사건 이력 순서와 알림 건수가 같으며 감지 시각에서 잰 시각 차이(1차 알림 포함)가 3초 안 |
 | `recover` | 낙상 → 재확인 때 일어남(`simulate fall --scenario recover`) | 사건 `RECOVERY_PENDING`, 119(모의) 접수 행 없음, 시험 표시 |
 | `activity-hour` | 활동 요약 1시간분(`simulate activity --hours 1`, 시드 안방·거실) | 1차 담당자로 로그인해 `GET /recipients/{recipientId}/activity`로 본 그날 자세별 시간이 1시간 모양(서 있음 5분, 앉음 25분, 누움 20분, 화면에 없음 10분)만큼 늘어남 |
 | `activity-day` | 활동 요약 24시간분(`simulate activity --hours 24`) 뒤 보고서 큐에 오늘(한국 시간) `REPORT_GENERATE`를 바로 넣음 | 오늘 집계와 일일 리포트(`reports.content.activity.postureMinutes`)가 각본(오늘에 든 시간 × 1시간 모양)과 같고 리포트가 `PENDING_REVIEW`. 어긋나면 집계와 리포트 중 어디서 어긋났는지 출력 |
 
-각본은 위 순서로 돕니다. 활동 요약 각본은 체인 각본과 서로 영향을 주지 않아 맨 뒤에 둡니다. 끊김 알림은 진행 중인 체인 사건(회복 확인 대기 포함)이 있는 대상자에게 미뤄지고, 새 낙상은 1·2차 알림 중인 사건에 병합되기 때문입니다.
+각본은 위 순서로 돕니다. 도움 요청은 진행 중인 사건(`ESCALATED_119` 포함)이 있으면 그 사건에 합쳐지므로 낙상 각본 앞에 둡니다. 활동 요약 각본은 체인 각본과 서로 영향을 주지 않아 맨 뒤에 둡니다. 끊김 알림은 진행 중인 체인 사건(회복 확인 대기 포함)이 있는 대상자에게 미뤄지고, 새 낙상은 1·2차 알림 중인 사건에 병합되기 때문입니다.
 
 실패하면 그 사건의 현재 상태와 사건 이력(`incident_events`)을 감지 시각 기준 경과 초로 보여 줍니다. 어느 단계에서 멈췄는지 여기서 봅니다.
 

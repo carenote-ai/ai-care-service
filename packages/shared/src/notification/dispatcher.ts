@@ -14,6 +14,8 @@ export interface DispatchRequest {
   target: PushTarget;
   /** 받는 사람. 대상자 폰으로 가는 알림은 null */
   userId: string | null;
+  /** 대상자 폰으로 가는 알림의 폰(`recipient_devices.id`, #170). 사용자에게 가는 알림은 null이거나 없습니다. */
+  recipientDeviceId?: string | null;
   incidentId: string | null;
   /** 눌렀을 때 열 대상(06장 6). 일반 채널에만 싣습니다. 긴급 푸시의 `recipientId`는 보안 확인 전이라 싣지 않습니다. */
   reportId?: string | null;

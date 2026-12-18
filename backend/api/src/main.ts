@@ -14,7 +14,8 @@ import {
   type PushSender,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
-import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
+import { createCallCapGate, createEmergencyCallAdapters, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
+import { recipientPhonesFromDb } from "@ai-care/shared/recipients";
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner, startServerAliveTicker } from "@ai-care/shared/devices";
 import { ALL_QUEUES, startOutboxRuntime } from "@ai-care/shared/queue";
@@ -23,6 +24,7 @@ import { combineVisitLogChangedHooks, createEmbedderFromEnv, createVisitFlagHook
 import { createIoRedis, createMemoryRedisHub, liveKitConfigFromEnv } from "@ai-care/shared/realtime";
 import { buildApp } from "./app.js";
 import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
+import { createRecipientDeviceVerifier } from "./recipient-devices/index.js";
 import { createDatabase } from "./db/client.js";
 import { createDeviceEventService, type DeviceEventsDeps } from "./devices/device-events.service.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
@@ -193,6 +195,8 @@ const deviceEvents: DeviceEventsDeps = {
   sendOpsAlert,
   logger,
   realtime: realtime.hooks,
+  // 낙상 사건을 만든 트랜잭션에서 본인 확인(`SELF_CHECK`)을 보낼 대상자 폰 목록(#170). 연결을 끊은 폰은 빠집니다.
+  recipientPhones: recipientPhonesFromDb,
 };
 // 관리자 모의 낙상(#415). 스위치 `MOCK_FALL_ENABLED`는 기본 꺼짐입니다. 켜졌을 때만 알립니다(운영에서 켤지는 보안 확인 전).
 const mockFallEnabled = isMockFallEnabled(env.MOCK_FALL_ENABLED);
@@ -383,6 +387,21 @@ const app = await buildApp({
     : undefined,
   // 대상자 폰 등록 코드(QR)·등록·현황·연결 끊기(#169). 로그인 서명 키가 있을 때만 엽니다.
   recipientDevices: env.AUTH_JWT_SECRET ? { db: database.db, config, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  // 도움 요청·취소·본인 확인의 답(#170). 대상자 폰 토큰 확인(#169)과 같은 서명 키가 있을 때만 엽니다. 119 접수는 위의 접수 함수를 사유 `HELP_REQUEST`로 부릅니다.
+  helpRequests: env.AUTH_JWT_SECRET
+    ? {
+        outbox: queue.outbox,
+        config,
+        logger,
+        sendOpsAlert,
+        reportHelp119: createEmergencyCallAdapters({ emergencyCall, outbox: queue.outbox, logger }).reportHelp119,
+        incidentUpdated: realtime.hooks.incidentUpdated,
+        startIncidentMode: async (input) => {
+          await realtime.modes.startIncidentMode({ ...input, sourceDeviceId: null });
+        },
+        verifyRecipientDevice: createRecipientDeviceVerifier({ db: database.db, jwtSecret: env.AUTH_JWT_SECRET }),
+      }
+    : undefined,
 });
 
 async function shutdown(signal: string): Promise<void> {

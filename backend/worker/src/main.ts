@@ -28,6 +28,7 @@ import {
   startEscalationSweep,
   startUnobservedDetector,
 } from "@ai-care/shared/escalation";
+import { recipientPhonesFromDb } from "@ai-care/shared/recipients";
 import { startOfflineDetector, startServerAliveTicker } from "@ai-care/shared/devices";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation, emergencyCallPolicyFromConfig, listUnacceptedEmergencyCalls } from "@ai-care/shared/emergency-call";
 import {
@@ -313,6 +314,8 @@ async function startEmergencyPart(): Promise<{ stop(): Promise<void> }> {
     sendOpsAlert,
     logger,
     isWithinGrace: () => isWithinStartupGrace(config.device.offline_threshold_sec),
+    // 30분 단계에서 대상자 폰에 카메라 꺼짐 안내(`DEVICE_OFFLINE`)를 한 번 보냅니다(#170, F-DEV-04). 연결을 끊은 폰은 빠집니다.
+    recipientPhones: recipientPhonesFromDb,
   });
 
   // 주기 점검(#107). 켜질 때 바로 한 번, 그 뒤 `alert.sweep_interval_sec`마다 마감 시각이 지난 사건을 같은 등록표로 이어 갑니다.

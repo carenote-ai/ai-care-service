@@ -157,6 +157,7 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
       const [row] = await db
         .select({
           userId: notifications.userId,
+          recipientDeviceId: notifications.recipientDeviceId,
           type: notifications.type,
           channel: notifications.channel,
           incidentId: notifications.incidentId,
@@ -198,6 +199,7 @@ export function createPushSendHandler(deps: PushSendHandlerDeps): MessageHandler
           step,
           target,
           userId: row.userId,
+          recipientDeviceId: row.recipientDeviceId,
           incidentId: row.incidentId,
           ...(row.channel === "GENERAL" ? { reportId: row.reportId, visitLogId: row.visitLogId, recipientId: row.recipientId } : {}),
           traceId: message.traceId,

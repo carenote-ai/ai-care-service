@@ -265,6 +265,55 @@ const offlineScenario: Scenario = {
   },
 };
 
+/** 이 시각 뒤에 이 대상자에게 생긴 도움 요청 사건 하나와 그 119(모의) 접수 행 */
+async function helpIncidentSince(db: pg.Pool, recipientId: string, since: Date) {
+  const result = await db.query<{ id: string; status: string; close_method: string | null; is_test: boolean; trigger: string | null; accepted_at: Date | null }>(
+    `SELECT i.id, i.status, i.close_method, i.is_test, c.trigger, c.accepted_at
+       FROM incidents i LEFT JOIN emergency_calls c ON c.incident_id = i.id
+      WHERE i.recipient_id = $1 AND i.type = 'HELP_REQUEST' AND i.created_at >= $2 ORDER BY i.created_at LIMIT 1`,
+    [recipientId, since],
+  );
+  return result.rows[0] ?? null;
+}
+
+/** 도움 요청(대상자 폰 토큰, `POST /help-requests`) 뒤 5초 안에 취소 → 119 없이 DISMISSED·SELF_CONFIRM. #170 완료 조건 2 */
+const helpCancelScenario: Scenario = {
+  name: "help-cancel",
+  title: "도움 요청 → 5초 안에 취소 → 119 없이 오탐(본인 확인)",
+  async run(ctx) {
+    const since = await dbNow(ctx.db);
+    const code = await runSimulator(ctx, "help-cancel", ["help-request", "--scenario", "cancel"]);
+    const incident = await waitFor(() => helpIncidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i?.status === "DISMISSED", 10);
+    // 취소 유예(5초)가 다 지난 뒤에도 119가 나가지 않는지 봅니다.
+    await sleep(8_000);
+    const after = incident ? await helpIncidentSince(ctx.db, ctx.seed.recipientId, since) : null;
+    const checks = [
+      mark(code === 0, `시뮬레이터가 대상자 폰 토큰으로 요청·취소함 (종료 코드 ${code})`),
+      mark(after?.status === "DISMISSED" && after.close_method === "SELF_CONFIRM", `사건 DISMISSED·SELF_CONFIRM (지금 ${after?.status ?? "없음"}·${after?.close_method ?? "-"})`),
+      mark(after !== null && after.trigger === null, `119(모의) 접수 행 없음 (지금 ${after?.trigger ?? "없음"})`),
+    ];
+    return { isPassed: checks.every((c) => c.startsWith("✅")), checks, incidentId: after?.id ?? null };
+  },
+};
+
+/** 도움 요청 뒤 취소하지 않음 → 5초 뒤 서버가 119(모의)로, 사유 HELP_REQUEST. #170 완료 조건 1 */
+const helpCallScenario: Scenario = {
+  name: "help-call",
+  title: "도움 요청 → 5초 뒤 119(모의), 사유 HELP_REQUEST",
+  async run(ctx) {
+    const since = await dbNow(ctx.db);
+    const code = await runSimulator(ctx, "help-call", ["help-request", "--scenario", "call"]);
+    const incident = await waitFor(() => helpIncidentSince(ctx.db, ctx.seed.recipientId, since), (i) => i?.accepted_at !== null && i?.accepted_at !== undefined, 30);
+    const checks = [
+      mark(code === 0, `시뮬레이터가 대상자 폰 토큰으로 요청하고 접수 결과를 봄 (종료 코드 ${code})`),
+      mark(incident?.status === "ESCALATED_119", `사건 ESCALATED_119 (지금 ${incident?.status ?? "없음"})`),
+      mark(incident?.trigger === "HELP_REQUEST", `119(모의) 접수 행, 사유 HELP_REQUEST (지금 ${incident?.trigger ?? "없음"})`),
+      mark(incident?.accepted_at !== null && incident?.accepted_at !== undefined, "119(모의) 접수 완료(accepted_at)"),
+    ];
+    return { isPassed: checks.every((c) => c.startsWith("✅")), checks, incidentId: incident?.id ?? null };
+  },
+};
+
 async function chainTraceOf(ctx: ScenarioContext, incident: IncidentSnapshot): Promise<ChainTrace> {
   const start = incident.detectedAt.getTime();
   const events = (await incidentEvents(ctx.db, incident.id)).map((e) => ({ kind: e.kind, offsetMs: e.occurredAt.getTime() - start }));
@@ -333,5 +382,6 @@ const docsScenario: Scenario = {
 /**
  * 도는 순서가 중요합니다. 끊김 알림은 진행 중인 체인 사건(회복 확인 대기 포함)이 있는 대상자에게는 미뤄지고(#129),
  * 새 낙상은 진행 중인 사건(1·2차 알림 중)에 병합되므로, 끊김 → 무응답(119로 끝남) → 섀도(무응답 두 번, 119로 끝남) → 회복(대기로 남음) 순서로 돕니다.
+ * 도움 요청은 진행 중인 사건(`ESCALATED_119` 포함)이 있으면 그 사건에 합쳐지므로(#170) 끊김 뒤, 낙상 각본 앞에 둡니다(취소 → 119).
  */
-export const SCENARIOS: readonly Scenario[] = [docsScenario, offlineScenario, lyingScenario, shadowScenario, recoverScenario];
+export const SCENARIOS: readonly Scenario[] = [docsScenario, offlineScenario, helpCancelScenario, helpCallScenario, lyingScenario, shadowScenario, recoverScenario];

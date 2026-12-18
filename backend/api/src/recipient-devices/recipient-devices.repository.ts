@@ -1,11 +1,11 @@
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 // 대상자 폰·등록 코드가 읽고 쓰는 쿼리 (이슈 #169). 시각은 DB 시각(`now()`)으로 잽니다.
 // 응답에 필요한 칸만 고릅니다. 토큰 식별자(`token_id`)는 토큰 확인(`findRecipientDeviceByToken`)에서만 읽습니다.
 
-const { recipientDevices, recipientRegistrationCodes, recipients } = schema;
+const { emergencyCalls, incidentEvents, incidents, notifications, recipientDevices, recipientRegistrationCodes, recipients } = schema;
 
 const LIST_COLUMNS = {
   id: recipientDevices.id,
@@ -132,4 +132,54 @@ export async function revokeRecipientDevice(db: DbExecutor, id: string, revokedB
     .where(and(eq(recipientDevices.id, id), isNull(recipientDevices.revokedAt)))
     .returning({ id: recipientDevices.id, recipientId: recipientDevices.recipientId, revokedAt: recipientDevices.revokedAt });
   return row ? { id: row.id, recipientId: row.recipientId, revokedAt: row.revokedAt as Date } : null;
+}
+
+/** 이 대상자에게 진행 중인(`ESCALATED_119`) 도움 요청 사건 하나와 그 119 접수 기록. 가장 최근 것입니다. */
+export async function findOpenHelpRequest(db: DbExecutor, recipientId: string) {
+  const [row] = await db
+    .select({
+      incidentId: incidents.id,
+      status: incidents.status,
+      receivedAt: incidents.receivedAt,
+      timerPhase: incidents.timerPhase,
+      timerDueAt: incidents.timerDueAt,
+      callId: emergencyCalls.id,
+      callResult: emergencyCalls.result,
+      callAcceptedAt: emergencyCalls.acceptedAt,
+    })
+    .from(incidents)
+    .leftJoin(emergencyCalls, eq(emergencyCalls.incidentId, incidents.id))
+    .where(and(eq(incidents.recipientId, recipientId), eq(incidents.type, "HELP_REQUEST"), eq(incidents.status, "ESCALATED_119")))
+    .orderBy(desc(incidents.receivedAt), desc(incidents.id))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * 이 폰에 본인 확인(`SELF_CHECK`)을 보냈고 아직 답이 없는 낙상 사건 하나(가장 최근). 사건이 끝났거나(`RESOLVED`·`DISMISSED`·`ESCALATED_119`)
+ * 이미 답했으면 없습니다. 답은 `POST /incidents/{id}/self-check`가 사건 이력(`SELF_CHECK`, `stage` `REPLIED`)에 남깁니다.
+ */
+export async function findPendingSelfCheck(db: DbExecutor, input: { recipientId: string; recipientDeviceId: string }) {
+  const [row] = await db
+    .select({ incidentId: incidents.id, requestedAt: notifications.createdAt })
+    .from(notifications)
+    .innerJoin(incidents, eq(incidents.id, notifications.incidentId))
+    .where(
+      and(
+        eq(notifications.type, "SELF_CHECK"),
+        eq(notifications.recipientDeviceId, input.recipientDeviceId),
+        eq(incidents.recipientId, input.recipientId),
+        eq(incidents.type, "FALL"),
+        inArray(incidents.status, ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING"]),
+        sql`NOT EXISTS (
+          SELECT 1 FROM ${incidentEvents}
+          WHERE ${incidentEvents.incidentId} = ${incidents.id}
+            AND ${incidentEvents.kind} = 'SELF_CHECK'
+            AND ${incidentEvents.detail} ->> 'stage' = 'REPLIED'
+        )`,
+      ),
+    )
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(1);
+  return row ?? null;
 }

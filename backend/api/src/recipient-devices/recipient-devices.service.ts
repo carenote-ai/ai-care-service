@@ -9,12 +9,14 @@ import type {
   Role,
 } from "@ai-care/contracts";
 import { appErrorOf, createAuditLog, decodeCursor, encodeCursor, notFound, type DetectionConfig, type Logger } from "@ai-care/shared";
+import { helpCancelRemainingSec } from "@ai-care/shared/escalation";
 import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { randomUUID } from "node:crypto";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { generateDeviceRegistrationCode, hashDeviceRegistrationCode } from "../devices/registration-code.js";
 import type { RecipientPhone } from "../help-requests/help-requests.service.js";
+import { resultOf } from "../incidents/emergency-calls.service.js";
 import { signRecipientDeviceToken } from "./recipient-device-token.js";
 import { consumeRecipientRegistrationCode, verifyRecipientRegistrationCode } from "./registration-code.js";
 import * as repo from "./recipient-devices.repository.js";
@@ -119,14 +121,27 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
       if (!row || row.revokedAt !== null) {
         throw appErrorOf("DEVICE_TOKEN_REVOKED");
       }
+      const now = await repo.dbNow(db);
+      const [help, selfCheck] = await Promise.all([
+        repo.findOpenHelpRequest(db, row.recipientId),
+        repo.findPendingSelfCheck(db, { recipientId: row.recipientId, recipientDeviceId: row.id }),
+      ]);
       return {
         recipientDeviceId: row.id,
         status: "ACTIVE",
         registeredAt: row.registeredAt.toISOString(),
-        serverTime: (await repo.dbNow(db)).toISOString(),
-        // 진행 중인 도움 요청과 본인 확인은 #170 기능 PR이 채웁니다. 계약만 먼저 병합되는 동안은 없음으로 답합니다.
-        helpRequest: null,
-        selfCheck: null,
+        serverTime: now.toISOString(),
+        // 진행 중인 도움 요청: 남은 취소 시간과 119 접수 결과. 접수 결과가 `ACCEPTED`일 때만 앱이 "119에 신고했습니다"를 보입니다(F-ESC-07).
+        helpRequest: help
+          ? {
+              incidentId: help.incidentId,
+              status: help.status,
+              cancelRemainingSec: helpCancelRemainingSec(help, { hasCall: help.callId !== null, now }, config.help),
+              callResult: help.callId === null ? "PENDING" : resultOf({ result: help.callResult, acceptedAt: help.callAcceptedAt }),
+            }
+          : null,
+        // 알림을 놓친 폰이 앱을 열 때 `RC-020`을 띄우는 데 씁니다. 답이 없어도 체인은 그대로 갑니다.
+        selfCheck: selfCheck ? { incidentId: selfCheck.incidentId, requestedAt: selfCheck.requestedAt.toISOString() } : null,
       };
     },
 

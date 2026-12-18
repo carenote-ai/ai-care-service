@@ -4,15 +4,19 @@ import { loadConfig } from "@ai-care/shared";
 import { describe, expect, it } from "vitest";
 import { createDeviceTokenVerifier } from "../devices/device-token.js";
 import { classifyLateness, currentFallConfigResolver, verifyFallEvent } from "../devices/fall-verification.js";
-import { SEED_DEVICE_TOKEN_IDS, SEED_IDS } from "./ids.js";
+import { verifyRecipientDeviceToken } from "../recipient-devices/recipient-device-token.js";
+import { SEED_DEVICE_TOKEN_IDS, SEED_IDS, SEED_RECIPIENT_PHONE_TOKEN_IDS } from "./ids.js";
 
 // 이벤트 시뮬레이터(`tools/device-simulator`, #92)가 서버와 맞는지 서버 쪽 코드로 확인합니다. DB는 쓰지 않습니다.
 // api는 시뮬레이터 패키지에 의존하지 않으므로(도구가 서버를 부르는 방향뿐) 파일 경로로 불러옵니다. 시뮬레이터가 바뀌어 어긋나면 여기서 실패합니다.
 
 interface SimulatorModules {
-  defaults: { SIMULATOR_DEVICE_ID: string; SIMULATOR_TOKEN_ID: string };
+  defaults: { SIMULATOR_DEVICE_ID: string; SIMULATOR_TOKEN_ID: string; SIMULATOR_PHONE_ID: string; SIMULATOR_PHONE_TOKEN_ID: string };
   seedDevices: { SEED_DEVICES: ReadonlyArray<{ label: string; deviceId: string; tokenId: string }> };
-  token: { signDeviceToken(claims: { deviceId: string; tokenId: string }, secret: string): string };
+  token: {
+    signDeviceToken(claims: { deviceId: string; tokenId: string }, secret: string): string;
+    signRecipientPhoneToken(claims: { recipientDeviceId: string; tokenId: string }, secret: string): string;
+  };
   events: {
     buildFallEvent(context: { now: Date }): unknown;
     buildHeartbeatEvent(context: { now: Date; isWsConnected: boolean; status: "low-battery" | "high-temp" }): { payload: { batteryPct: number; isCharging: boolean; temperatureC: number } };
@@ -53,6 +57,17 @@ describe("이벤트 시뮬레이터와 서버가 맞는다 (#92)", () => {
     expect(verify(token.signDeviceToken(claims, SECRET))).toEqual(claims);
     // 다른 키로 만든 토큰은 거부합니다.
     expect(verify(token.signDeviceToken(claims, `${SECRET}-other`))).toBeNull();
+  });
+
+  it("도움 요청 각본이 쓰는 대상자 폰 ID·토큰 식별자가 시드와 같고, 그 토큰을 서버의 대상자 폰 토큰 확인이 푼다 (#170)", async () => {
+    const { defaults, token } = await load();
+    expect(defaults.SIMULATOR_PHONE_ID).toBe(SEED_IDS.recipientPhones.simulator);
+    expect(defaults.SIMULATOR_PHONE_TOKEN_ID).toBe(SEED_RECIPIENT_PHONE_TOKEN_IDS.simulator);
+    const claims = { recipientDeviceId: SEED_IDS.recipientPhones.simulator, tokenId: SEED_RECIPIENT_PHONE_TOKEN_IDS.simulator };
+    expect(verifyRecipientDeviceToken(token.signRecipientPhoneToken(claims, SECRET), SECRET)).toEqual(claims);
+    expect(verifyRecipientDeviceToken(token.signRecipientPhoneToken(claims, `${SECRET}-other`), SECRET)).toBeNull();
+    // 감지 기기 토큰은 대상자 폰 토큰으로 통하지 않습니다.
+    expect(verifyRecipientDeviceToken(token.signDeviceToken({ deviceId: claims.recipientDeviceId, tokenId: claims.tokenId }, SECRET), SECRET)).toBeNull();
   });
 
   it("배터리·온도 경고 heartbeat는 서버 경고 기준을 넘고, 누움 시간은 운영 누움 기준과 같다 (#92)", async () => {

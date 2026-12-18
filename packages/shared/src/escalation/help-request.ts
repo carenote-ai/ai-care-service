@@ -4,7 +4,7 @@ import { and, count, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { createAuditLog } from "../audit/log.js";
 import type { DetectionConfig } from "../config/schema.js";
 import { createAuditStore } from "../db/audit-store.js";
-import { emergencyCalls, incidentEvents, incidents, notificationEvents, notifications, recipients } from "../db/schema/index.js";
+import { emergencyCalls, incidentEvents, incidents, notificationEvents, notifications, pushTokens, recipients } from "../db/schema/index.js";
 import { insertWithDisplayNo } from "../incident/display-no.js";
 import { recordIncidentEvent } from "../incident/incident-events.js";
 import { requestIncidentNotification } from "../incident/incident-notification.js";
@@ -32,7 +32,7 @@ import { dbNow, enqueueEscalationTimer, secondsAfter } from "./timers.js";
 //
 // 본인 확인
 // - `requestSelfChecks`: 낙상 사건을 만든 트랜잭션에서 대상자 폰마다 `SELF_CHECK`를 긴급 채널로 보냅니다(`PUSH_SEND`의 `target` `GENERAL`, `step` 없음. 06장 4).
-//   대상자 폰 목록은 #169(`recipient_devices`)가 생기기 전까지 부르는 쪽이 넘깁니다(`RecipientPhoneDirectory`).
+//   대상자 폰 목록은 부르는 쪽이 넘깁니다(`RecipientPhoneDirectory`, 서버는 `recipientPhonesFromDb`). 푸시 토큰이 없는 폰에는 알림 행만 남깁니다.
 // - `replySelfCheck`: `OK`는 오탐(`SELF_CONFIRM`)으로 끝내고 닫은 뒤 확인(#135)을 시작, `HELP`는 재확인 없이 바로 119.
 //   시스템의 회복 판정과 나란히 둡니다: 둘 다 조건부 업데이트라 먼저 온 쪽이 적용되고, 늦은 쪽은 바뀐 행이 0이라 아무것도 하지 않습니다.
 
@@ -145,6 +145,22 @@ export interface HelpRequestDeps {
 
 /** 처음 정한 취소 마감(받은 시각 + 유예). `HELP_GRACE` 처리기가 `timer_due_at`을 접수 재시도용으로 미루므로 취소는 이 값으로도 봅니다. */
 const cancelDeadlineOf = (incident: Pick<IncidentRow, "receivedAt">, help: DetectionConfig["help"]): Date => secondsAfter(incident.receivedAt, help.cancel_grace_sec);
+
+/**
+ * 지금 취소할 수 있는 남은 초(올림). 취소 API(`cancelHelpRequest`)가 받는 조건과 같습니다: 접수 기록이 없고, 다음 동작이 `HELP_GRACE`이며 그 마감과 처음 정한 취소 마감이 지나지 않음.
+ * 받을 수 없으면 null입니다. `GET /recipient-devices/me`가 폰 화면의 취소 창(`RC-011`) 남은 시간으로 씁니다.
+ */
+export function helpCancelRemainingSec(
+  incident: Pick<IncidentRow, "receivedAt" | "timerPhase" | "timerDueAt">,
+  state: { hasCall: boolean; now: Date },
+  help: DetectionConfig["help"],
+): number | null {
+  if (state.hasCall || incident.timerPhase !== "HELP_GRACE" || incident.timerDueAt === null || incident.timerDueAt.getTime() <= state.now.getTime()) {
+    return null;
+  }
+  const remainingMs = cancelDeadlineOf(incident, help).getTime() - state.now.getTime();
+  return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : null;
+}
 
 /** 1시간 안에 이 대상자가 새로 만든 도움 요청 사건 수(DB 시각 기준). */
 async function countRecentHelpRequests(db: DbExecutor, recipientId: string, now: Date): Promise<number> {
@@ -389,6 +405,13 @@ export async function requestSelfChecks(ctx: OutboxContext, input: { incidentId:
       throw new Error("본인 확인 알림 행을 만들지 못했습니다");
     }
     await ctx.tx.insert(notificationEvents).values({ notificationId: row.id, status: "QUEUED", occurredAt: input.at, source: "API" });
+    created.push(row.id);
+    // 푸시 토큰을 올리지 않은 폰에는 발송을 넣지 않습니다(일반 알림 `requestGeneralNotification`과 같음, F-NTF-02).
+    // 본인 확인은 체인 단계가 아니라 실패해도 119·단계 전환이 없고, 넣으면 재시도 뒤 DLQ의 운영 알림만 남습니다. 알림 행은 남겨 `GET /recipient-devices/me`가 보여 줍니다.
+    const [token] = await ctx.tx.select({ id: pushTokens.id }).from(pushTokens).where(eq(pushTokens.recipientDeviceId, phoneId)).limit(1);
+    if (!token) {
+      continue;
+    }
     await ctx.enqueue({
       queue: "EMERGENCY",
       message: createEnvelope({
@@ -399,7 +422,6 @@ export async function requestSelfChecks(ctx: OutboxContext, input: { incidentId:
         payload: { notificationId: row.id, step: null, target: "GENERAL" },
       }),
     });
-    created.push(row.id);
   }
   if (created.length > 0) {
     await recordIncidentEvent(ctx.tx, { incidentId: input.incidentId, kind: "SELF_CHECK", detail: { stage: "SENT", notificationIds: created }, occurredAt: input.at });

@@ -5,7 +5,7 @@ import { schema as t } from "@ai-care/shared/db";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { revokeUserRefreshTokens } from "../auth/refresh-tokens.js";
-import { SEED_DEVICE_TOKEN_IDS, SEED_IDS, SEED_LOGIN_IDS, SEED_RECIPIENT_CODE } from "./ids.js";
+import { SEED_DEVICE_TOKEN_IDS, SEED_IDS, SEED_LOGIN_IDS, SEED_RECIPIENT_CODE, SEED_RECIPIENT_PHONE_TOKEN_IDS } from "./ids.js";
 
 // 테스트 계정과 시드 데이터 (명세 02 F-AUTH-08, 이슈 #89).
 // 계정 4개(관리자, 1차·2차 담당자, 보호자), 기관 1곳, 가상 대상자 1명과 기기 3대(카메라 2대와 시뮬레이터 1대), 1·2차 배정과 보호자 연결,
@@ -60,6 +60,7 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
     recipient_assignments: 0,
     guardians: 0,
     devices: 0,
+    recipient_devices: 0,
     visit_logs: 0,
     incidents: 0,
     incident_actions: 0,
@@ -250,6 +251,14 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
       .onConflictDoNothing()
       .returning({ id: t.devices.id });
     count("devices", devices);
+
+    // ── 시뮬레이터 전용 대상자 폰 1대(#170). 도움 요청은 기기 이벤트가 아니라 대상자 폰 토큰으로 `POST /help-requests`를 부릅니다. 토큰은 저장하지 않고 `token_id`만 둡니다 ─
+    const recipientPhones = await tx
+      .insert(t.recipientDevices)
+      .values({ id: SEED_IDS.recipientPhones.simulator, recipientId: SEED_IDS.recipient, tokenId: SEED_RECIPIENT_PHONE_TOKEN_IDS.simulator, appVersion: "0.1.0" })
+      .onConflictDoNothing()
+      .returning({ id: t.recipientDevices.id });
+    count("recipient_devices", recipientPhones);
 
     // ── 안부확인 기록. 값은 `eval/expected`의 N01(방문)·N02(전화)를 따릅니다 ─
     // N02는 eval에서 다른 가상 대상자(TEST-S02)의 기록이라 이 대상자로 옮기고, 같은 날 중복으로 보이지 않게 날짜만 하루 뒤로 잡았습니다.

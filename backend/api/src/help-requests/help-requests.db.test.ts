@@ -11,7 +11,7 @@ import { buildApp } from "../app.js";
 import type { RecipientDeviceVerifier } from "./help-requests.routes.js";
 
 // 이슈 #170: 도움 요청·취소·본인 확인 API를 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
-// 대상자 폰 토큰(#169)이 아직 없어, 시험은 `Bearer phone:<대상자 폰 ID>:<대상자 ID>` 모양의 가짜 토큰을 읽는 확인 함수를 넘깁니다.
+// 이 시험은 `Bearer phone:<대상자 폰 ID>:<대상자 ID>` 모양의 가짜 토큰을 읽는 확인 함수를 넘깁니다. 실제 대상자 폰 토큰 경로는 `help-requests.recipient-phone.db.test.ts`가 봅니다.
 // 119 접수는 부른 것만 기록합니다(접수 자체는 공통 함수 시험이 봅니다). 사람·주소·전화번호는 모두 가상 값입니다.
 
 const TEST_DB_URL = process.env.TEST_DB_URL;
