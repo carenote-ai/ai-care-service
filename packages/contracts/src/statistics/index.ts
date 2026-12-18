@@ -28,6 +28,9 @@ export type StatisticsQueryInput = z.input<typeof StatisticsQuery>;
 /**
  * 시간(초) 분포. `count`는 계산에 쓴 사건 수이고 0이면 `averageSec`·`medianSec`은 `null`입니다.
  * 한 값이 아직 없는 사건(예: 열람 전)은 그 값의 `count`에서 빠집니다.
+ * 기준(`responseTimes`): 시작은 사건의 **첫 발송 시각**(1차 담당자에게 처음 보낸 알림이 발송된 시각)입니다.
+ * `sentToRead`의 끝은 **첫 열람 시각**(누구든 처음 연 시각), `sentToAction`의 끝은 **첫 조치 시각**(누구든 처음 조치를 기록한 시각)이고,
+ * 조치 종류(결과가 오탐이어도)는 가리지 않고 첫 조치를 셉니다. `[제안]`
  */
 export const StatisticsDuration = z.looseObject({
   count: z.number().int().nonnegative(),
@@ -60,7 +63,10 @@ export const StatisticsClosingShare = z.looseObject({
 });
 export type StatisticsClosingShare = z.infer<typeof StatisticsClosingShare>;
 
-export const StatisticsResponse = z.looseObject({
+const sumOf = (...counts: number[]) => counts.reduce((sum, value) => sum + value, 0);
+
+export const StatisticsResponse = z
+  .looseObject({
   /** 요청한 기간을 그대로 돌려줍니다. */
   period: z.looseObject({ from: DateTime, to: DateTime }),
   incidents: z.looseObject({
@@ -83,7 +89,10 @@ export const StatisticsResponse = z.looseObject({
   }),
   /**
    * 단계별 종료. 한 사건은 정확히 한 칸에 들어가 네 칸의 `count` 합이 `incidents.total`과 같습니다.
-   * `FIRST_STEP`: 1차 담당자 단계에서 끝남, `SECOND_STEP`: 2차에서 끝남, `CALL_119`: 119 전환, `OPEN`: 아직 끝나지 않음.
+   * 사건 상태를 칸으로 옮기는 규칙 `[제안]`:
+   * - `RESOLVED`·`DISMISSED`: 끝난 시점의 알림 단계가 1차면 `FIRST_STEP`, 2차면 `SECOND_STEP`.
+   * - `ESCALATED_119`: `CALL_119`(1차·2차 어디서 넘어갔든 119로 넘어간 사건은 이 칸).
+   * - `NOTIFYING_1ST`·`NOTIFYING_2ND`·`RECOVERY_PENDING`: `OPEN`(아직 끝나지 않음).
    */
   closing: z.looseObject({
     FIRST_STEP: StatisticsClosingShare,
@@ -91,7 +100,24 @@ export const StatisticsResponse = z.looseObject({
     CALL_119: StatisticsClosingShare,
     OPEN: StatisticsClosingShare,
   }),
-  /** 사건 보고서 승인까지 걸린 시간(보고서 생성 → 승인). 승인한 보고서만 셉니다. */
+  /**
+   * 사건 보고서 승인까지 걸린 시간(보고서 생성 → 승인). 승인한 보고서만 셉니다.
+   * 기간·이어 간 사건 보고서의 처리는 구현 PR이 정해 PR 본문에 적습니다(응답 모양은 그대로).
+   */
   reportApproval: StatisticsDuration,
-});
+  })
+  .superRefine((value, ctx) => {
+    const { total, byType, byOutcome, resumedCount } = value.incidents;
+    const fail = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
+    if (sumOf(byType.FALL, byType.HELP_REQUEST, byType.LYING_LONG) !== total) fail(["incidents", "byType"], "종류별 사건 수의 합이 `total`과 같아야 합니다.");
+    if (sumOf(byOutcome.REAL_FALL, byOutcome.FALSE_ALARM, byOutcome.OTHER, byOutcome.UNCLASSIFIED) !== total) fail(["incidents", "byOutcome"], "결과별 사건 수의 합이 `total`과 같아야 합니다.");
+    if (resumedCount > total) fail(["incidents", "resumedCount"], "`resumedCount`는 `total`을 넘을 수 없습니다.");
+    const { FIRST_STEP, SECOND_STEP, CALL_119, OPEN } = value.closing;
+    const closingSum = sumOf(FIRST_STEP.count, SECOND_STEP.count, CALL_119.count, OPEN.count);
+    if (closingSum !== total) fail(["closing"], "단계별 종료 건수의 합이 `total`과 같아야 합니다.");
+    const measurable = total - resumedCount;
+    for (const key of ["sentToRead", "sentToAction"] as const) {
+      if (value.responseTimes[key].count > measurable) fail(["responseTimes", key, "count"], "응답 시간 건수는 이어 간 사건을 뺀 사건 수를 넘을 수 없습니다.");
+    }
+  });
 export type StatisticsResponse = z.infer<typeof StatisticsResponse>;
