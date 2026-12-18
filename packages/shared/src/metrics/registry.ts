@@ -321,6 +321,8 @@ export type MetricsCollector = () => Promise<void> | void;
 export class MetricsRegistry {
   private readonly metrics = new Map<string, AnyMetric>();
   private readonly collectors = new Map<string, MetricsCollector>();
+  /** 진행 중인 수집기 호출. `/metrics`가 겹쳐 읽혀도 같은 수집기를 동시에 두 번 돌리지 않고 이 Promise를 같이 기다립니다(DB 풀을 긴급 체인과 함께 쓰므로). */
+  private readonly inFlight = new Map<string, Promise<void>>();
   private readonly collectFailures: Counter<"collector">;
 
   constructor() {
@@ -377,14 +379,27 @@ export class MetricsRegistry {
     }
   }
 
-  async render(): Promise<string> {
-    for (const [name, collector] of this.collectors) {
-      try {
-        await collector();
-      } catch {
+  private runCollector(name: string, collector: MetricsCollector): Promise<void> {
+    const running = this.inFlight.get(name);
+    if (running) {
+      return running;
+    }
+    const run = Promise.resolve()
+      .then(() => collector())
+      .catch(() => {
         // 오류 내용은 내보내지 않습니다(DB 주소 등이 섞일 수 있음). 수집기 이름으로 횟수만 셉니다.
         this.collectFailures.inc({ collector: name });
-      }
+      })
+      .finally(() => {
+        this.inFlight.delete(name);
+      });
+    this.inFlight.set(name, run);
+    return run;
+  }
+
+  async render(): Promise<string> {
+    for (const [name, collector] of this.collectors) {
+      await this.runCollector(name, collector);
     }
     const lines: string[] = [];
     for (const metric of this.metrics.values()) {

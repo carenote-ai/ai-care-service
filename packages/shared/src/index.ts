@@ -4,6 +4,7 @@ export { findForbiddenLogContent } from "./log-guard.js";
 export { createStartupGrace, isWithinStartupGrace, processStartedAt, type StartupGrace } from "./startup-grace.js";
 export { startHealthServer, type HealthServer, type HealthServerOptions } from "./health-server.js";
 export * from "./metrics/index.js";
+export { startTracing, withSpan, type SpanAttributes, type SpanHandle, type TracingHandle } from "./tracing.js";
 export {
   FakePushSender,
   fakePush,

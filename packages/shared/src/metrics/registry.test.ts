@@ -77,4 +77,45 @@ describe("지표 등록부 (F-OPS-02, #168)", () => {
     expect(text).toContain('push_delivery_latency_seconds_bucket{test="true",le="+Inf"} 4');
     expect(text).toContain('push_delivery_latency_seconds_count{test="true"} 4');
   });
+
+  it("겹쳐 읽혀도 같은 수집기는 한 번만 돌고, 끝나면 다음 읽기에서 다시 돈다", async () => {
+    const registry = new MetricsRegistry();
+    const gauge = registry.gauge({ name: "slow_total", help: "느린 수집기" });
+    let calls = 0;
+    let release: () => void = () => {};
+    registry.setCollector("slow", async () => {
+      calls += 1;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      gauge.set(undefined, calls);
+    });
+
+    const first = registry.render();
+    const second = registry.render();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(calls).toBe(1);
+    expect(a).toContain("slow_total 1");
+    expect(b).toContain("slow_total 1");
+
+    const third = registry.render();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    expect(await third).toContain("slow_total 2");
+  });
+
+  it("동기로 던지는 수집기도 실패 수만 올리고 다음 읽기에서 다시 부른다", async () => {
+    const registry = new MetricsRegistry();
+    let calls = 0;
+    registry.setCollector("broken", () => {
+      calls += 1;
+      throw new Error("x");
+    });
+    await registry.render();
+    const text = await registry.render();
+    expect(calls).toBe(2);
+    expect(text).toContain('metrics_collect_failures_total{collector="broken"} 2');
+  });
 });

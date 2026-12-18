@@ -1,5 +1,6 @@
 import {
   createLogger,
+  startTracing,
   createOpsAlerter,
   createOpsAlertTransportFromEnv,
   createPgDedupe,
@@ -60,6 +61,8 @@ import { resolveWorkerPlan } from "./worker-queues.js";
 
 const env = readEnv();
 const logger = createLogger({ service: "worker", level: env.LOG_LEVEL });
+// OpenTelemetry(F-OPS-03, #168): `OTEL_EXPORTER_OTLP_ENDPOINT`가 있을 때만 켭니다. 수집기 주소는 인프라가 정합니다.
+const tracing = startTracing("worker");
 
 // 워커 종류(`WORKER_QUEUES`). 같은 이미지로 긴급 워커(`emergency`)와 정기 워커(`report`)를 따로 띄웁니다.
 // 값이 없으면 지금 동작(긴급 큐 + `S3_BUCKET`이 있으면 보고서 큐)이고, 모르는 값이면 키 이름과 허용값만 남기고 켜지 않습니다.
@@ -149,6 +152,7 @@ async function shutdown(signal: string): Promise<void> {
   await push?.redis.close();
   await queue.close();
   await health.close();
+  await tracing.shutdown();
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
