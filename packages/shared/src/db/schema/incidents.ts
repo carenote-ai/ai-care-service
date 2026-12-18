@@ -206,8 +206,10 @@ export const emergencyCalls = pgTable("emergency_calls", {
     .unique("emergency_calls_incident_id_key")
     .references(() => incidents.id),
   trigger: text("trigger", { enum: values(EmergencyCallTrigger) }).notNull(),
-  /** 신고 내용. 암호화 (`purpose=emergency_call`) */
-  payloadEnc: text("payload_enc").notNull(),
+  /** 신고 내용. 암호화 (`purpose=emergency_call`). 암호화가 실패해 신고 내용 없이 접수한 줄만 비어 있습니다(#306). */
+  payloadEnc: text("payload_enc"),
+  /** `payloadEnc`가 비어 있는 사유 코드(`ENCRYPT_FAILED`). 신고 내용이 있으면 null */
+  payloadMissingReason: text("payload_missing_reason"),
   /** 아래 셋은 모의 119(Discord 웹훅) 호출 결과. 호출 전에는 비어 있습니다. */
   sentAt: ts("sent_at"),
   result: text("result"),

@@ -585,10 +585,10 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(message).toContain(`https://admin.example.test/mock-119?incidentId=${w.incidentId}`);
       // 신고 내용은 암호화 저장
       const [call] = await callsOf(w.incidentId);
-      expect(call!.payloadEnc).toMatch(/^local:v1:/);
-      expect(call!.payloadEnc).not.toContain("김순자");
-      await expect(workerCipher.decrypt("emergency_call", call!.payloadEnc)).rejects.toThrow(); // 복호화는 API만
-      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", call!.payloadEnc)) as Record<string, unknown>;
+      expect(call!.payloadEnc!).toMatch(/^local:v1:/);
+      expect(call!.payloadEnc!).not.toContain("김순자");
+      await expect(workerCipher.decrypt("emergency_call", call!.payloadEnc!)).rejects.toThrow(); // 복호화는 API만
+      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", call!.payloadEnc!)) as Record<string, unknown>;
       expect(payload).toMatchObject({ name: RECIPIENT_NAME, gender: "F", address: { detail: ADDRESS_DETAIL }, situation: "낙상 의심, 무응답, 재확인 위험 지속" });
       expect(typeof payload.age).toBe("number");
       expect(JSON.stringify(payload)).not.toContain("혈압약");
@@ -597,7 +597,7 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
     it("재확인을 거치지 않은 경로에는 \"위험 지속\"을 적지 않는다", async () => {
       const w = await world("NOTIFYING_2ND");
       await build().emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "PUSH_FAILED" });
-      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", (await callsOf(w.incidentId))[0]!.payloadEnc)) as { situation: string };
+      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", (await callsOf(w.incidentId))[0]!.payloadEnc!)) as { situation: string };
       expect(payload.situation).toBe("낙상 의심, 알림 발송 실패");
     });
 
@@ -626,8 +626,32 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       const { emergency, fake } = build({ cipher: { encrypt: workerCipher.encrypt, decrypt: otherKey.decrypt } });
       expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "NO_RESPONSE" })).toMatchObject({ kind: "ACCEPTED" });
       expect(fake.sent).toHaveLength(1);
-      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", (await callsOf(w.incidentId))[0]!.payloadEnc)) as { address: { detail: string | null } };
+      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", (await callsOf(w.incidentId))[0]!.payloadEnc!)) as { address: { detail: string | null } };
       expect(payload.address.detail).toBeNull();
+    });
+
+    it("신고 내용 암호화가 실패해도 접수 기록이 사건당 1건 생기고 119(모의) 호출이 이어진다. payload_enc는 비고 사유 코드만 남으며 평문은 어디에도 없다(#306)", async () => {
+      const w = await world();
+      const { emergency, fake } = build({ cipher: { encrypt: () => Promise.reject(new Error(`kms down ${RECIPIENT_NAME} ${ADDRESS_DETAIL}`)), decrypt: workerCipher.decrypt } });
+      expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "NO_RESPONSE" })).toMatchObject({ kind: "ACCEPTED" });
+      expect(fake.sent).toHaveLength(1);
+      const calls = await callsOf(w.incidentId);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ payloadEnc: null, payloadMissingReason: "ENCRYPT_FAILED" });
+      expect(JSON.stringify(calls[0])).not.toContain(RECIPIENT_NAME);
+      expect(JSON.stringify(calls[0])).not.toContain(ADDRESS_DETAIL);
+      const [incident] = await env.db.select().from(incidents).where(eq(incidents.id, w.incidentId));
+      expect(incident).toMatchObject({ status: "ESCALATED_119" });
+      // 운영 알림은 한 번이고 사건 번호와 사유 코드만 있다. 이름·주소는 로그에도 없다.
+      const alerts = opsTransport.sent.filter((m) => m.includes("EMERGENCY_CALL_PAYLOAD_MISSING"));
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toContain(w.incidentId);
+      expect(alerts[0]).toContain("ENCRYPT_FAILED");
+      expect(alerts[0]).not.toContain(RECIPIENT_NAME);
+      expect(alerts[0]).not.toContain(ADDRESS_DETAIL);
+      expect(fake.sent.join("\n")).not.toContain(RECIPIENT_NAME);
+      expect(lines.join("\n")).not.toContain(RECIPIENT_NAME);
+      expect(lines.join("\n")).not.toContain(ADDRESS_DETAIL);
     });
 
     it("웹훅 주소가 로그·DB·사건 이력·운영 알림에 없고, 밖으로 나가는 요청은 119 채널 웹훅 하나뿐이다", async () => {
