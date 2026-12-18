@@ -54,7 +54,7 @@ export interface DailyReportInput {
 }
 
 export interface ActivitySummary {
-  postureMinutes: DailyReportContent["activity"]["postureMinutes"];
+  postureMinutes: NonNullable<DailyReportContent["activity"]["postureMinutes"]>;
   /** 사람이 보인 카메라의 표시 이름. 사람이 보인 분이 많은 순서입니다. */
   where: string[];
   /** 카메라(기기 ID)별 활동 시간(분). 같은 1분은 한 카메라에만 셉니다. */

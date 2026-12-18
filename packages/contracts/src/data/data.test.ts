@@ -30,6 +30,13 @@ describe("일일 케어 리포트 본문 (6장 8-1)", () => {
     expect(DailyReportContent.safeParse(daily).success).toBe(true);
   });
 
+  it("postureMinutes는 묶음이 없는 날 null이고, 묶음이 있으면 0을 포함한 숫자다 (부록 B 358번)", () => {
+    const zero = { standing: 0, sitting: 0, lying: 0, absent: 0 };
+    expect(DailyReportContent.safeParse({ ...daily, activity: { ...daily.activity, postureMinutes: null } }).success).toBe(true);
+    expect(DailyReportContent.safeParse({ ...daily, activity: { ...daily.activity, postureMinutes: zero } }).success).toBe(true);
+    expect(DailyReportContent.safeParse({ ...daily, activity: { ...daily.activity, postureMinutes: undefined } }).success).toBe(false);
+  });
+
   it("이상 소견 code는 11가지다 (부록 B 213번)", () => {
     expect(AnomalyCode.options).toHaveLength(11);
     expect(DailyReportContent.safeParse({ ...daily, anomalies: [{ ...daily.anomalies[0], code: "UNKNOWN_CODE" }] }).success).toBe(false);

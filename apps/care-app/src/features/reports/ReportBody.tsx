@@ -89,14 +89,18 @@ export function DailyBody({ content, date }: { content: DailyReportContent; date
         />
       </Card>
       <Card title="활동 요약" titleAs="h2">
-        <InfoRows
-          rows={[
-            { label: "서 있음", value: `${p.standing}분` },
-            { label: "앉아 있음", value: `${p.sitting}분` },
-            { label: "누워 있음", value: `${p.lying}분` },
-            { label: "자리 비움", value: `${p.absent}분` },
-          ]}
-        />
+        {p === null ? (
+          <p className="text-fg-subtle">기록 없음</p>
+        ) : (
+          <InfoRows
+            rows={[
+              { label: "서 있음", value: `${p.standing}분` },
+              { label: "앉아 있음", value: `${p.sitting}분` },
+              { label: "누워 있음", value: `${p.lying}분` },
+              { label: "자리 비움", value: `${p.absent}분` },
+            ]}
+          />
+        )}
       </Card>
       <Card title="안부확인 기록" titleAs="h2">
         {visitLogs.length === 0 ? (

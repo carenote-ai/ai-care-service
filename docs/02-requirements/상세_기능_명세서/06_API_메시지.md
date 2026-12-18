@@ -726,6 +726,7 @@
 ```
 
 - 입력이 없는 항목은 `NO_RECORD`로 채웁니다(화면에는 "기록 없음").
+- `activity.postureMinutes`는 그날 활동 요약 묶음이 하나도 없으면 `null`(화면에는 "기록 없음"), 하나라도 있으면 숫자(0 포함)입니다. 이미 저장된 리포트의 숫자 값은 그대로 읽습니다. v0.19 `[제안]` (부록 B 358번)
 - `anomalies[].code`는 `INCIDENT_TODAY`, `HEALTH_ABNORMAL`, `MEDICATION_MISSED`, `MEAL_SKIPPED`, `EMOTION_CONCERN`, `CALL_UNANSWERED`, `VOICE_ABNORMAL`, `SPECIAL_NOTE`, `LOW_UPTIME`, `AI_GENERATION_FAILED`, `LYING_DOUBLED`(`P1`)입니다. `activity.baseline`은 `{ days, postureMinutesAvg: { standing, sitting, lying, absent }, lyingRatio }`(`P1`, 없으면 `null`)입니다(F-RPT-01). v0.15 `[제안]` (부록 B 213번)
 - `incidents[]`의 `reportId`는 그 사건의 사건 보고서 ID이고, 사건 보고서가 아직 없으면 `null`입니다(사건 보고서 생성 #159 전). `detectedAt`(감지 시각, `+09:00` 오프셋을 붙인 ISO 8601)·`status`(보고서를 만든 때의 사건 상태)·`handling`(처리: `ON_SITE`·`FALSE_ALARM`·`CALL_119_MANUAL`·`CALL_119_NO_RESPONSE`·`CALL_119_UNOBSERVED`·`CALL_119_HELP_REQUEST`·`RECOVERED`·`PENDING`)은 나중에 더한 필드라 그 전에 만든 보고서에는 없습니다. 화면은 없는 칸을 "-"로 보입니다. 처리는 119 접수(`emergency_calls.trigger`) → 마지막 담당자 조치(`incident_actions`) → 상태 `DISMISSED` → 재확인 `RECOVERED`·상태 `RESOLVED` 순으로 고르고 아무것도 없으면 `PENDING`입니다. `anomalies`의 `INCIDENT_TODAY` 문장도 사건마다 한 줄 `14:57 낙상 의심 · 119 신고됨 · 담당자 무응답으로 자동 신고`로 씁니다. 이미 만든 보고서는 다시 만들어야 새 문장이 됩니다. v0.19(추가) `[제안]` (부록 B 282번, 코드 `packages/contracts/src/data/report.ts`·`packages/shared/src/reports/incident-handling.ts`)
 - `guardian`은 보호자용으로 따로 생성한 문장입니다(F-RPT-02). 보호자용 전달본은 이 값과 허용 목록의 필드로만 만듭니다.
