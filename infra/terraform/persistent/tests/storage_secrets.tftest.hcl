@@ -44,10 +44,10 @@ run "storage_and_secrets" {
     }
   }
 
-  # 비밀 보관함: 24개, 모든 이름이 ai-care/ 로 시작
+  # 비밀 보관함: 25개, 모든 이름이 ai-care/ 로 시작
   assert {
-    condition     = length(aws_secretsmanager_secret.this) == 24
-    error_message = "비밀 보관함은 24개여야 합니다."
+    condition     = length(aws_secretsmanager_secret.this) == 25
+    error_message = "비밀 보관함은 25개여야 합니다."
   }
 
   assert {

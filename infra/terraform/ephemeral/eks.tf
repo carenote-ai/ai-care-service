@@ -45,6 +45,9 @@ module "eks" {
     # 노드가 합류하기 전에 네트워크 플러그인과 Pod Identity 에이전트가 먼저 있어야 합니다.
     vpc-cni = {
       before_compute = true
+      # NetworkPolicy 를 실제로 적용함(#899·#873). 끄면 정책이 남아 있어도 아무것도 막지 않음
+      # 되돌리기: 이 줄을 지우고 apply(정책 기능 끄기). 허용 목록은 ai-care-deploy 각 워크로드의 network-policy.yaml
+      configuration_values = jsonencode({ enableNetworkPolicy = "true" })
     }
     eks-pod-identity-agent = {
       before_compute = true
