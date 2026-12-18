@@ -77,7 +77,26 @@ data class PendingEvent(
                 hour.hourEndEpochMs,
             )
 
-        /** 공통 봉투(`eventId`, `type`, `occurredAt`, `configVersion`, `payload`). 섀도 기록(#596) 등 다른 종류도 여기로 만듭니다. */
+        /**
+         * contracts `ShadowFallRecordEvent`(03 F-DET-02, 06장 3-1 "기록 전용 메시지", 부록 B 320번, `[제안]`·보안 확인 전).
+         * 점수·시각·모델 버전만 싣고 좌표 클립·특징값·의심 점수는 싣지 않습니다. `occurredAt`과 `exceededAt`은 모두 점수가 기준을 넘은 때의 기기 시각입니다.
+         */
+        fun shadowFallRecord(
+            exceededAtEpochMs: Long,
+            version: String,
+            score: Double,
+            configVersion: String,
+            nowEpochMs: Long,
+            eventId: String = UUID.randomUUID().toString(),
+        ): PendingEvent {
+            val exceededAt = Instant.ofEpochMilli(exceededAtEpochMs).toString()
+            val payload = JSONObject()
+                .put("exceededAt", exceededAt)
+                .put("shadowModel", JSONObject().put("version", version).put("score", score))
+            return envelope(eventId, DeviceEventType.SHADOW_FALL_RECORD, exceededAt, configVersion, payload, nowEpochMs)
+        }
+
+        /** 공통 봉투(`eventId`, `type`, `occurredAt`, `configVersion`, `payload`). */
         fun envelope(
             eventId: String,
             type: DeviceEventType,
