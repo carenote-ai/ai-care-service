@@ -24,7 +24,7 @@
       ],
       "additionalProperties": {}
     },
-    "isTest": {
+    "includeTest": {
       "type": "boolean"
     },
     "incidents": {
@@ -254,7 +254,7 @@
   },
   "required": [
     "today",
-    "isTest",
+    "includeTest",
     "incidents",
     "devices",
     "pendingSignupCount",

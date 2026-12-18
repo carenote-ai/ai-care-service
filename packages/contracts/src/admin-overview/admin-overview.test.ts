@@ -5,7 +5,7 @@ import { AdminOverviewQuery, AdminOverviewResponse } from "./index.js";
 
 const response = {
   today: { from: "2026-12-18T00:00:00+09:00", to: "2026-12-19T00:00:00+09:00" },
-  isTest: false,
+  includeTest: false,
   incidents: {
     total: 3,
     byStatus: { NOTIFYING_1ST: 1, NOTIFYING_2ND: 0, RECOVERY_PENDING: 0, ESCALATED_119: 1, RESOLVED: 1, DISMISSED: 0 },
@@ -23,17 +23,24 @@ const response = {
 };
 
 describe("`AdminOverviewQuery`", () => {
-  it("`isTest`가 없으면 `false`(테스트 사건을 뺌)다", () => {
-    expect(AdminOverviewQuery.parse({})).toEqual({ isTest: false });
+  it("`includeTest`가 없으면 `false`(테스트 사건을 뺌)다", () => {
+    expect(AdminOverviewQuery.parse({})).toEqual({ includeTest: false });
   });
   it("쿼리 문자열 `true`·`false`를 받는다", () => {
-    expect(AdminOverviewQuery.parse({ isTest: "true" })).toEqual({ isTest: true });
-    expect(AdminOverviewQuery.parse({ isTest: "false" })).toEqual({ isTest: false });
-    expect(AdminOverviewQuery.safeParse({ isTest: "yes" }).success).toBe(false);
+    expect(AdminOverviewQuery.parse({ includeTest: "true" })).toEqual({ includeTest: true });
+    expect(AdminOverviewQuery.parse({ includeTest: "false" })).toEqual({ includeTest: false });
+    expect(AdminOverviewQuery.safeParse({ includeTest: "yes" }).success).toBe(false);
   });
 });
 
 describe("`AdminOverviewResponse`", () => {
+  it("예시 응답의 키가 허용 목록과 같고 이름·전화·주소·ID 칸이 없다", () => {
+    const keys = (o: object, prefix = ""): string[] =>
+      Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" ? [prefix + k, ...keys(v, `${prefix}${k}.`)] : [prefix + k]));
+    const all = keys(AdminOverviewResponse.parse(response));
+    expect(all.filter((k) => /name|phone|address|(^|\.)id$|Id(s)?$/i.test(k))).toEqual([]);
+    expect(all).toEqual(keys(response));
+  });
   it("명세의 표시 항목을 모두 받는다", () => {
     expect(AdminOverviewResponse.safeParse(response).success).toBe(true);
   });
