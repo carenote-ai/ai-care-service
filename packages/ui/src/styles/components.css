@@ -273,6 +273,11 @@
   text-decoration: none;
   cursor: pointer;
 }
+.cn-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--krds-gap-1);
+}
 .cn-tab .svg-icon {
   flex: none;
   background-color: currentColor;

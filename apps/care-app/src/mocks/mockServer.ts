@@ -18,6 +18,7 @@ import { RecordableActionType,
   type GuardianRecipientListItem,
   type IncidentStatus,
   type IncidentType,
+  type Role,
 } from "@ai-care/contracts";
 import type { DashboardBadge, DashboardItem, DashboardSummary, GuardianIncidentDetail, LiveClosedReason } from "@ai-care/contracts";
 import type { ActionResponse, IncidentDetail, IncidentListItem, IncidentSummary, LoginRequest, Me } from "../api/index.js";
@@ -31,7 +32,7 @@ import { createReportMock, type ReportMock } from "./reportsMock.js";
 import { mockStatistics } from "./statisticsMock.js";
 import { createSignupMock, type SignupDecision } from "./signupMock.js";
 import { createMockVisitLogs, type MockVisitLogs } from "./visitLogs.js";
-import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, type MockAccount } from "./fixtures.js";
+import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, mockInbox, type MockAccount } from "./fixtures.js";
 
 export interface MockServerOptions {
   /** 접근 토큰이 살아 있는 시간(초). 실제 값은 서버의 `auth.access_token_ttl_min`입니다. */
@@ -441,6 +442,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
   /** 알림 ID → 사건 ID (열람 보고가 어느 사건의 것인지) */
   const notificationIncident = new Map<string, string>();
   const notificationEvents: MockServer["notificationEvents"] = [];
+  /** 알림함에서 읽음으로 보고한 알림 ID(`READ`). 읽지 않은 수와 목록의 읽음 여부가 이것을 따릅니다. */
+  const inboxRead = new Set<string>();
   let notificationEventFailures = 0;
   const notificationContentRequests: string[] = [];
   let notificationContentFailures = 0;
@@ -1421,6 +1424,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       return fail("VALIDATION_FAILED", { fields: [{ field: "status", reason: "INVALID" }] });
     }
     notificationEvents.push({ notificationId, status: body.status });
+    if (body.status === "READ") inboxRead.add(notificationId);
     const incident = incidentMap.get(notificationIncident.get(notificationId) ?? "");
     return ok({
       notificationId,
@@ -1464,6 +1468,28 @@ export function createMockServer(options: MockServerOptions): MockServer {
     });
   }
 
+  /** 이 계정의 알림함. 읽음 보고한 것은 읽음으로 칩니다. */
+  function inboxOf(role: Role) {
+    return mockInbox(role).map((item) => (inboxRead.has(item.id) ? { ...item, isRead: true } : item));
+  }
+
+  /** `GET /notifications`(내 알림함): 최신순, `channel`로 거르기, 커서(자리 번호). 알림 문구는 서버 템플릿 문구입니다. */
+  function listInbox(req: Request, url: URL): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const role = auth.account.me.role;
+    if (role !== "CARE_WORKER" && role !== "SOCIAL_WORKER" && role !== "GUARDIAN") return fail("AUTH_ROLE_FORBIDDEN");
+    const channel = url.searchParams.get("channel");
+    if (channel !== null && channel !== "EMERGENCY" && channel !== "GENERAL") return fail("VALIDATION_FAILED", { fields: [{ field: "channel", reason: "INVALID" }] });
+    const limit = Number(url.searchParams.get("limit") ?? 20);
+    const cursor = url.searchParams.get("cursor");
+    const start = cursor === null ? 0 : Number(atob(cursor));
+    const all = inboxOf(role).filter((item) => channel === null || item.channel === channel);
+    const page = all.slice(start, start + limit);
+    const nextCursor = start + limit < all.length ? btoa(String(start + limit)) : null;
+    return json(200, { data: page, meta: { nextCursor, traceId: traceId() } });
+  }
+
   /** 보호자 홈 목록. 공유 알림이 켜진 진행 중 사건이 있으면 그 어르신이 "확인 필요"가 됩니다(없는 필드는 서버처럼 싣지 않음). */
   function guardianRecipients(): GuardianRecipientListItem[] {
     const open = [...incidentMap.values()].find((i) => i.isAssigned && i.guardian.isAlertEnabled && OPEN_STATUSES.has(i.status));
@@ -1482,8 +1508,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
     },
     "GET /users/me/summary": (req) => {
       const auth = authenticate(req);
-      return auth instanceof Response ? auth : ok(MOCK_HOME_SUMMARY);
+      if (auth instanceof Response) return auth;
+      const unread = inboxOf(auth.account.me.role).filter((item) => !item.isRead).length;
+      return ok({ ...MOCK_HOME_SUMMARY, unreadNotifications: unread });
     },
+    "GET /notifications": (req, url) => listInbox(req, url),
     "GET /incidents": (req, url) => listIncidents(req, url),
     "GET /statistics": (req, url) => {
       const auth = authenticate(req);

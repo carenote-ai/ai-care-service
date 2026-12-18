@@ -732,7 +732,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
       expect((await listAll("/notifications?status=FAILED", asToken(await makeUser("ADMIN", null)), 100)).map((n) => n.id)).toContain(noEvent.id);
     });
 
-    it("관리자가 아닌 계정은 403, 토큰이 없으면 401, status가 없거나 FAILED가 아니면 400이다", async () => {
+    it("관리자가 아닌 계정은 403, 토큰이 없으면 401, FAILED가 아닌 status는 400이다, status가 없으면 알림함이라 관리자는 403이다", async () => {
       const admin = await makeUser("ADMIN");
       for (const role of ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN"] as const) {
         const res = await req("GET", "/notifications?status=FAILED", asToken(await makeUser(role)));
@@ -740,7 +740,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
         expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       }
       expect((await req("GET", "/notifications?status=FAILED", null)).status).toBe(401);
-      expect((await req("GET", "/notifications", asToken(admin))).status).toBe(400);
+      expect((await req("GET", "/notifications", asToken(admin))).status).toBe(403);
       expect((await req("GET", "/notifications?status=SENT", asToken(admin))).status).toBe(400);
       expect((await req("GET", "/notifications?status=FAILED&cursor=broken", asToken(admin))).status).toBe(400);
     });

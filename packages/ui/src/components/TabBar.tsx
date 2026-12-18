@@ -1,9 +1,12 @@
+import { Badge } from "./Badge.js";
 import { Icon, type IconName } from "./Icon.js";
 
 export type TabItem<K extends string> = {
   key: K;
   label: string;
   icon: IconName;
+  /** 글자 옆에 빨간 건수를 붙입니다(예: 읽지 않은 알림). `count`가 0이면 붙이지 않습니다. `label`은 화면 읽기용 설명("읽지 않은 알림 3건")입니다. */
+  badge?: { count: number; label: string };
 };
 
 export type TabBarProps<K extends string> = {
@@ -24,10 +27,18 @@ export function TabBar<K extends string>({ items, current, onSelect, label = "�
           type="button"
           className="cn-tab"
           aria-current={item.key === current ? "page" : undefined}
+          aria-label={item.badge && item.badge.count > 0 ? `${item.label}, ${item.badge.label}` : undefined}
           onClick={() => onSelect(item.key)}
         >
           <Icon name={item.icon} />
-          <span>{item.label}</span>
+          <span className="cn-tab-label">
+            {item.label}
+            {item.badge && item.badge.count > 0 ? (
+              <Badge tone="danger" appearance="solid">
+                {item.badge.count > 99 ? "99+" : item.badge.count}
+              </Badge>
+            ) : null}
+          </span>
         </button>
       ))}
     </nav>

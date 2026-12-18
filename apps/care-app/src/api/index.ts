@@ -66,6 +66,7 @@ import * as signup from "./signup.js";
 import * as statistics from "./statistics.js";
 import type { StatisticsResponse } from "./statistics.js";
 import * as users from "./users.js";
+import * as notifications from "./notifications.js";
 import * as visitLogs from "./visitLogs.js";
 import type { ReportDeliveriesResponse, ReportResendResponse, ReportApprovalResponse, ReportBulkApprovalResponse, ReportDetail, ReportListPage, ReportPreviewResponse, ReportRevisionsResponse } from "./reports.js";
 import type { VisitLogListPage } from "./visitLogs.js";
@@ -104,6 +105,7 @@ export type {
   ReportRevisionsResponse,
 } from "./reports.js";
 export type { VisitLogListPage } from "./visitLogs.js";
+export type { NotificationInboxItem, NotificationInboxPage, NotificationInboxQueryInput } from "./notifications.js";
 export type { StatisticsResponse } from "./statistics.js";
 export type {
   ActionRequest,
@@ -223,6 +225,8 @@ export interface CareApi {
   createVisitLog(body: VisitLogCreateRequest): Promise<VisitLogSaveResponse>;
   /** 안부확인 기록 1건(`ST-050`, `CW-021`의 기존 기록) */
   getVisitLog(visitLogId: string): Promise<VisitLogDetail>;
+  /** 내 알림함 한 쪽(`CM-050`, 커서 방식, 최신순). 긴급·일반은 `channel`로 거릅니다. */
+  listNotifications(query?: notifications.NotificationInboxQueryInput): Promise<notifications.NotificationInboxPage>;
   /** 안부확인 목록 한 쪽(`CW-040`, 커서 방식). 확인 전이 위, 그 안에서 방문일 최신순 */
   listVisitLogs(query?: VisitLogListQueryInput): Promise<VisitLogListPage>;
   /** 안부확인 수정(`CW-020` 수정 모드, 작성자) */
@@ -324,6 +328,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     createVisitLog: (body) => visitLogs.createVisitLog(authed, body),
     getVisitLog: (visitLogId) => visitLogs.getVisitLog(authed, visitLogId),
     listVisitLogs: (query) => visitLogs.listVisitLogs(authed, query),
+    listNotifications: (query) => notifications.listNotifications(authed, query),
     updateVisitLog: (visitLogId, body) => visitLogs.updateVisitLog(authed, visitLogId, body),
     cancelVisitLog: (visitLogId) => visitLogs.cancelVisitLog(authed, visitLogId),
     getStatistics: (query) => statistics.getStatistics(authed, query),

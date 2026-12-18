@@ -1,7 +1,9 @@
 import { incidentSupplementVisibleTo, supplementVisibleTo } from "@ai-care/shared/reports";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
-import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import type { Role } from "@ai-care/contracts";
+import { and, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { recipientAccessSql } from "../auth/assignment.js";
 
 // 홈 요약(`GET /users/me/summary`)이 읽는 건수 쿼리 (이슈 #289). 모두 "내게 배정된 대상자"(`recipient_assignments`)로 좁히고, 지워진 대상자는 뺍니다.
 // 건수만 읽습니다. 대상자 이름·주소·전화번호 같은 칼럼은 고르지 않습니다.
@@ -76,11 +78,22 @@ export async function countPendingReports(db: DbExecutor, userId: string): Promi
   return row?.count ?? 0;
 }
 
-/** 읽지 않은 알림 수: 내게 온 알림 중 FCM이 받았지만(`SENT`) 아직 열람(`READ`)·조치(`ACTED`)하지 않은 것(`DELIVERED` 포함). */
-export async function countUnreadNotifications(db: DbExecutor, userId: string): Promise<number> {
+/**
+ * 읽지 않은 알림 수: 내게 온 알림 중 FCM이 받았지만(`SENT`) 아직 열람(`READ`)·조치(`ACTED`)하지 않은 것(`DELIVERED` 포함).
+ * 알림함 목록(`GET /notifications`, #180)과 같은 기준으로, 배정이 빠지거나 보호자 연결이 끊긴 대상자의 알림은 세지 않습니다(목록에 없어 읽을 수 없으므로).
+ */
+export async function countUnreadNotifications(db: DbExecutor, actor: { userId: string; role: Role }): Promise<number> {
+  const targetRecipientId = sql`coalesce(${incidents.recipientId}, ${notifications.recipientId})`;
   const [row] = await db
     .select({ count: countOf })
     .from(notifications)
-    .where(and(eq(notifications.userId, userId), inArray(notifications.status, ["SENT", "DELIVERED"])));
+    .leftJoin(incidents, eq(incidents.id, notifications.incidentId))
+    .where(
+      and(
+        eq(notifications.userId, actor.userId),
+        inArray(notifications.status, ["SENT", "DELIVERED"]),
+        or(sql`${targetRecipientId} is null`, recipientAccessSql(actor, targetRecipientId)),
+      ),
+    );
   return row?.count ?? 0;
 }
