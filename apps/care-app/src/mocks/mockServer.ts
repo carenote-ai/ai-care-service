@@ -28,6 +28,7 @@ import { mockClips } from "./incidentClips.js";
 import { createMockDocuments, type MockDocuments } from "./documents.js";
 import type { ChatAnswer } from "@ai-care/contracts";
 import { createReportMock, type ReportMock } from "./reportsMock.js";
+import { mockStatistics } from "./statisticsMock.js";
 import { createSignupMock, type SignupDecision } from "./signupMock.js";
 import { createMockVisitLogs, type MockVisitLogs } from "./visitLogs.js";
 import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, type MockAccount } from "./fixtures.js";
@@ -1444,6 +1445,12 @@ export function createMockServer(options: MockServerOptions): MockServer {
       return auth instanceof Response ? auth : ok(MOCK_HOME_SUMMARY);
     },
     "GET /incidents": (req, url) => listIncidents(req, url),
+    "GET /statistics": (req, url) => {
+      const auth = authenticate(req);
+      if (auth instanceof Response) return auth;
+      if (auth.account.me.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+      return ok(mockStatistics(url.searchParams.get("from") ?? "", url.searchParams.get("to") ?? ""));
+    },
     "GET /reports": (req, url) => reports.list(req, url),
     "POST /recipients": (req) => {
       const auth = authenticate(req);

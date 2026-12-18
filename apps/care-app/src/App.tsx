@@ -32,6 +32,7 @@ import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
 import { MonitoringDashboard } from "./pages/SW-010_MonitoringDashboard/index.js";
+import { Statistics } from "./pages/SW-040_Statistics/index.js";
 import { RecipientList as ManagedRecipientList } from "./pages/SW-050_RecipientList/index.js";
 import { RecipientForm as ManagedRecipientForm } from "./pages/SW-051_RecipientForm/index.js";
 import type { QrScanner } from "./recipientPhone/qrScanner.js";
@@ -43,7 +44,6 @@ import { ROUTES } from "./routes.js";
  */
 const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
   { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
-  { path: ROUTES.statistics, screenId: "SW-040", title: "통계", frame: "menu" },
   { path: ROUTES.notifications, screenId: "CM-050", title: "알림함", frame: "menu" },
 ];
 
@@ -71,6 +71,8 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
             <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
             {/* SW-010 사회복지사 모니터링 대시보드(#161) */}
             <Route path={ROUTES.socialWorkerHome} element={<MonitoringDashboard />} />
+            {/* SW-040 통계(#190) */}
+            <Route path={ROUTES.statistics} element={<Statistics />} />
             {/* SW-050 대상자 목록·SW-051 대상자 등록·수정(#485) */}
             <Route path={ROUTES.socialWorkerRecipients} element={<ManagedRecipientList />} />
             <Route path={ROUTES.newManagedRecipient} element={<ManagedRecipientForm />} />

@@ -350,6 +350,8 @@ const app = await buildApp({
   mockFalls: env.AUTH_JWT_SECRET
     ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, enabled: mockFallEnabled, deviceEvents: createDeviceEventService(deviceEvents), configVersion: configVersions.current.configVersion, logger }
     : undefined,
+  // 사건·응답 통계(#190). 사회복지사만 부릅니다. 로그인 서명 키가 있을 때만 엽니다.
+  statistics: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 기기 등록 코드(QR)·기기 목록·토큰 폐기(#94). 로그인 서명 키가 있을 때만 엽니다. 폐기하면 그 기기의 열린 실시간 연결을 닫습니다.
   deviceManagement: env.AUTH_JWT_SECRET
     ? {

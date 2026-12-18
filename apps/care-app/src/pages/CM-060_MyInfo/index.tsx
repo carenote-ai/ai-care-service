@@ -1,6 +1,7 @@
 import { Button, Card, ConfirmDialog, Icon } from "@ai-care/ui";
 import type { Role } from "@ai-care/contracts";
 import { useState, type ReactNode } from "react";
+import { useIsWide } from "../../features/reports/useIsWide.js";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell } from "../../components/AppShell.js";
 import { APP_VERSION } from "../../config/env.js";
@@ -45,6 +46,7 @@ function PermissionSummary({ role }: { role: Role }) {
 export function MyInfo() {
   const { me, logout } = useSession();
   const navigate = useNavigate();
+  const wide = useIsWide();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!me) return null;
@@ -72,6 +74,15 @@ export function MyInfo() {
           <Row label="앱 버전">{APP_VERSION}</Row>
         </dl>
       </Card>
+      {/* 사회복지사의 통계(`SW-040`)는 모바일에서 이 안에서 엽니다. PC는 왼쪽 메뉴에 있습니다(명세 05장 1, 부록 B 64번). */}
+      {me.role === "SOCIAL_WORKER" && !wide ? (
+        <Card>
+          <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.statistics}>
+            <span>통계</span>
+            <Icon name="angle" className="cn-chevron" />
+          </Link>
+        </Card>
+      ) : null}
       <Card>
         <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.terms}>
           <span>약관 보기</span>

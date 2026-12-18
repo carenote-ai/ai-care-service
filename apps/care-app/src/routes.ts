@@ -33,7 +33,7 @@ export const ROUTES = {
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
   report: (reportId: string, section: number) => `/reports/${reportId}?section=${section}`, // ST-060 (담당자 공통)
   guardianReport: (reportId: string, section: number) => `/gd/reports/${reportId}?section=${section}`, // GD-031
-  statistics: "/sw/statistics", // SW-040 (P1, 화면은 #190)
+  statistics: "/sw/statistics", // SW-040 (#190)
   notifications: "/notifications", // CM-050 (P1, 메뉴는 숨김. #180)
   supplements: "/supplements", // ST-070
   supplement: (reportId: string) => `/supplements/${reportId}`, // ST-071
