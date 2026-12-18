@@ -68,7 +68,7 @@ export function HoldButton({ onComplete, holdMs = HOLD_MS }: HoldButtonProps) {
     <button
       type="button"
       aria-label="도움 요청, 3초 동안 누르세요"
-      className="relative flex aspect-square w-full max-w-xs items-center justify-center rounded-pill bg-danger text-fg-on-fill select-none touch-none"
+      className="relative flex aspect-square w-full items-center justify-center rounded-pill bg-danger text-fg-on-fill select-none touch-none"
       onPointerDown={(event: PointerEvent) => {
         event.currentTarget.setPointerCapture?.(event.pointerId);
         start();

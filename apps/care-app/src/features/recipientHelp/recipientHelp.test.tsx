@@ -34,6 +34,7 @@ function fakeServer() {
     selfCheck: null as null | { incidentId: string; requestedAt: string },
     merged: false,
     cancelStatus: 200,
+    helpFail: 0,
   };
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (state.down) throw new TypeError("network");
@@ -45,6 +46,7 @@ function fakeServer() {
       return envelope(200, { recipientDeviceId: DEVICE_ID, status: "ACTIVE", registeredAt: AT, serverTime: AT, helpRequest: state.helpRequest, selfCheck: state.selfCheck });
     }
     if (method === "POST" && path === "/help-requests") {
+      if (state.helpFail) return failure(state.helpFail, state.helpFail >= 500 ? "INTERNAL_ERROR" : "RATE_LIMITED");
       state.helpRequest = { incidentId: INCIDENT, status: "ESCALATED_119", cancelRemainingSec: state.merged ? null : 5, callResult: "PENDING" };
       return envelope(state.merged ? 200 : 201, { incidentId: INCIDENT, status: "ESCALATED_119", isMerged: state.merged, cancelDeadlineAt: state.merged ? null : "2026-12-18T10:00:05+09:00" });
     }
@@ -227,6 +229,54 @@ describe("RC-010 도움 요청 버튼", () => {
     await flush(3200);
     expect(posts(server, "/help-requests")).toHaveLength(1);
     expect(screen.getByText(/초 뒤 119에 신고합니다/)).toBeTruthy();
+  });
+  it("서버가 5xx로 답하면 다시 시도하고, 4xx로 거절하면 다시 보내지 않는다", async () => {
+    const server = fakeServer();
+    await mount(server);
+    server.state.helpFail = 503;
+    fireEvent.pointerDown(helpButton());
+    await flush(3200);
+    await settle();
+    expect(screen.getByText("연결되지 않습니다. 119에 직접 전화하세요.")).toBeTruthy();
+    server.state.helpFail = 0;
+    await flush(3200);
+    expect(posts(server, "/help-requests")).toHaveLength(2); // 503 한 번, 다시 시도한 요청 한 번
+    expect(screen.getByText(/초 뒤 119에 신고합니다/)).toBeTruthy();
+  });
+
+  it("4xx로 거절당하면 다시 보내지 않는다", async () => {
+    const server = fakeServer();
+    server.state.helpFail = 429;
+    let count = 0;
+    const original = server.fetch;
+    server.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST" && String(input).endsWith("/help-requests")) count += 1;
+      return original(input, init);
+    }) as typeof fetch;
+    await mount(server);
+    fireEvent.pointerDown(helpButton());
+    await flush(3200);
+    await settle();
+    await flush(10000);
+    expect(count).toBe(1);
+  });
+
+  it("\"확인\"으로 닫은 신고 안내는 앱이 앞으로 돌아와도 다시 뜨지 않는다", async () => {
+    const server = fakeServer();
+    await mount(server);
+    fireEvent.pointerDown(helpButton());
+    await flush(3200);
+    await settle();
+    await flush(6000);
+    server.state.helpRequest = { incidentId: INCIDENT, status: "ESCALATED_119", cancelRemainingSec: null, callResult: "ACCEPTED" };
+    await flush(2500);
+    fireEvent.click(screen.getByRole("button", { name: "확인" }));
+    await flush(0);
+    expect(screen.getByText("도움이 필요하면 버튼을 3초 동안 누르세요")).toBeTruthy();
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    expect(screen.queryByText(/119에 신고했습니다/)).toBeNull();
+    expect(screen.getByText("도움이 필요하면 버튼을 3초 동안 누르세요")).toBeTruthy();
   });
 });
 

@@ -48,6 +48,9 @@ export function useHelpFlow(phone: RecipientPhoneSession): HelpFlow {
   const generation = useRef(0);
   const mounted = useRef(true);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 마지막으로 본 사건 ID와, 사용자가 닫은 사건 ID. 닫은 사건은 앱이 앞으로 돌아와도 다시 띄우지 않습니다. */
+  const lastIncident = useRef<string | null>(null);
+  const dismissedIncident = useRef<string | null>(null);
 
   const stopRetry = () => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -79,14 +82,15 @@ export function useHelpFlow(phone: RecipientPhoneSession): HelpFlow {
       requestHelp(phone.http, clientRequestId).then(
         (response) => {
           if (gen !== generation.current || !mounted.current) return;
+          lastIncident.current = response.incidentId;
           // 진행 중인 사건에 합쳐진 요청은 바로 119로 넘어가 취소할 수 없습니다.
           if (response.isMerged || response.cancelDeadlineAt === null) setState({ kind: "waiting", incidentId: response.incidentId });
           else void openCountdown(response.incidentId, gen);
         },
         (error: unknown) => {
           if (gen !== generation.current || !mounted.current) return;
-          // 서버가 답하며 거절한 요청(요청 한도 등)은 다시 보내지 않습니다. 닿지 못한 요청만 같은 `clientRequestId`로 다시 보냅니다.
-          if (error instanceof ApiError) {
+          // 서버가 답하며 거절한 요청(4xx, 요청 한도 등)은 다시 보내지 않습니다. 닿지 못한 요청과 서버 오류(5xx)만 같은 `clientRequestId`로 다시 보냅니다.
+          if (error instanceof ApiError && error.status < 500) {
             setState({ kind: "unreachable", retrying: false });
             return;
           }
@@ -103,6 +107,7 @@ export function useHelpFlow(phone: RecipientPhoneSession): HelpFlow {
   const submit = useCallback(() => {
     stopRetry();
     generation.current += 1;
+    dismissedIncident.current = null;
     setState({ kind: "sending" });
     send(newRequestId(), generation.current);
   }, [send]);
@@ -128,6 +133,7 @@ export function useHelpFlow(phone: RecipientPhoneSession): HelpFlow {
 
   const dismiss = useCallback(() => {
     stopRetry();
+    dismissedIncident.current = lastIncident.current;
     generation.current += 1;
     setState({ kind: "idle" });
   }, []);
@@ -176,6 +182,8 @@ export function useHelpFlow(phone: RecipientPhoneSession): HelpFlow {
     const me = await phone.fetchMe();
     if (!me?.helpRequest || !mounted.current) return;
     const help = me.helpRequest;
+    lastIncident.current = help.incidentId;
+    if (help.incidentId === dismissedIncident.current) return;
     setState((s) => {
       if (s.kind !== "idle") return s;
       if (help.cancelRemainingSec !== null && help.cancelRemainingSec > 0) return { kind: "countdown", incidentId: help.incidentId, remainingSec: help.cancelRemainingSec, cancelFailed: false };
