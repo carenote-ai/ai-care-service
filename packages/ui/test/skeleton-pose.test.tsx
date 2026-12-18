@@ -56,6 +56,38 @@ describe("correctFrames (화면 표시용 좌표 보정)", () => {
     expect(out.at(-1)).toBeCloseTo(0.75, 2);
   });
 
+  it("넘어지는 중에 시작하는 클립도 첫 프레임과 끝 프레임은 받은 좌표 그대로다", () => {
+    // 첫 0.4초 동안 어깨(11)가 화면의 절반을 내려가고 그 뒤 가만히 있음(15fps). 예전에는 첫 프레임을 튄 점으로 보고
+    // 뒤 두 프레임의 가운데(0.375)로 바꿔, 재생을 시작하면 사람이 받은 좌표와 다른 높이에서 멈췄다가 떨어지는 것처럼 보였습니다.
+    const ys = Array.from({ length: 30 }, (_, i) => 0.25 + Math.min(1, (i * 1000) / 15 / 400) * 0.5);
+    const frames = ys.map((y, i) => {
+      const lm = standing();
+      lm[11] = [0.42, y, 0.9];
+      return { t: (i * 1000) / 15, lm };
+    });
+    const out = correctFrames(frames).map((f) => f.points[11]!);
+    expect(out[0]).toEqual([0.42, 0.25]);
+    expect(out.at(-1)).toEqual([0.42, 0.75]);
+    // 떨어지는 동안에도 받은 좌표에서 화면의 3% 안에 있다
+    out.slice(0, 8).forEach((p, i) => expect(Math.abs(p[1] - ys[i]!)).toBeLessThan(0.03));
+  });
+
+  it("클립 끝에서 빠르게 움직여도 튄 점으로 보지 않는다", () => {
+    const ys = [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.4, 0.55];
+    const frames = ys.map((y, i) => {
+      const lm = standing();
+      lm[11] = [0.42, y, 0.9];
+      return { t: i * 100, lm };
+    });
+    expect(correctFrames(frames).at(-1)!.points[11]).toEqual([0.42, 0.55]);
+  });
+
+  it("클립 처음에 혼자 튄 점은 이어지는 두 프레임을 늘인 자리로 바꾼다", () => {
+    const frames = Array.from({ length: 10 }, (_, i) => ({ t: i * 100, lm: standing() }));
+    frames[0]!.lm[15] = [0.39 + SPIKE_MIN * 3, 0.5, 0.9];
+    expect(correctFrames(frames)[0]!.points[15]).toEqual([0.39, 0.5]);
+  });
+
   it("가만히 있을 때의 잔떨림은 가라앉힌다", () => {
     // 골반(23)이 프레임마다 화면의 0.6%씩 오락가락함(15fps)
     const frames = Array.from({ length: 30 }, (_, i) => {
@@ -77,7 +109,9 @@ describe("correctFrames (화면 표시용 좌표 보정)", () => {
     // 0.5초부터 발을 화면의 약 5% 옮김
     for (const f of frames.slice(5)) f.lm[27] = [0.45, 0.9 + FOOT_DEADBAND * 4, 0.9];
     const ys = correctFrames(frames).map((f) => f.points[27]![1]);
-    expect(Math.max(...ys.slice(0, 4)) - Math.min(...ys.slice(0, 4))).toBeLessThan(FOOT_DEADBAND / 4);
+    // 옮기기 2프레임 전(t=300)부터는 뒤로 거른 값이 큰 움직임을 조금 앞당겨 보이므로 그 앞 3프레임만 봅니다.
+    expect(Math.max(...ys.slice(0, 3)) - Math.min(...ys.slice(0, 3))).toBeLessThan(FOOT_DEADBAND / 4);
+    expect(ys[0]).toBe(0.9);
     expect(ys[9]).toBeGreaterThan(0.9 + FOOT_DEADBAND * 3);
   });
 

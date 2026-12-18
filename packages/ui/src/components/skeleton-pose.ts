@@ -26,6 +26,8 @@ export const FOOT_MAX_RATIO = 0.4;
  * 0.33초로 12/16 방식(0.4초)보다 짧습니다(원본 0.2초).
  */
 export const ONE_EURO = { MIN_CUTOFF_HZ: 0.2, SPEED_GAIN: 3, SPEED_CUTOFF_HZ: 1 } as const;
+/** 이어진 구간의 처음·끝에서 한쪽 필터 값만 쓰다가 앞뒤 평균으로 넘어가는 프레임 수 */
+export const EDGE_FRAMES = 3;
 
 /** 발목 27·28, 뒤꿈치 29·30, 발끝 31·32 */
 const FOOT_JOINTS = new Set([27, 28, 29, 30, 31, 32]);
@@ -48,7 +50,8 @@ type Sample = { t: number; p: Point } | null;
 /** 한 방향 One Euro 필터. `null`(끊김)을 만나면 처음부터 다시 셉니다. */
 function oneEuroPass(samples: ReadonlyArray<Sample>): Array<Point | null> {
   const alpha = (cutoffHz: number, dtSec: number) => 1 / (1 + 1 / (2 * Math.PI * cutoffHz * dtSec));
-  let prev: { t: number; p: Point; v: Point } | null = null;
+  // `v`가 null이면 아직 속도를 잰 적이 없습니다. 둘째 값에서 잰 속도를 그대로 써서, 움직이는 중에 시작하는 구간이 0에서 출발해 늦어지지 않게 합니다.
+  let prev: { t: number; p: Point; v: Point | null } | null = null;
   return samples.map((sample) => {
     if (!sample) {
       prev = null;
@@ -56,11 +59,12 @@ function oneEuroPass(samples: ReadonlyArray<Sample>): Array<Point | null> {
     }
     const dt = Math.abs(sample.t - (prev?.t ?? sample.t)) / 1000;
     if (!prev || dt <= 0) {
-      prev = { t: sample.t, p: sample.p, v: [0, 0] };
+      prev = { t: sample.t, p: sample.p, v: null };
       return sample.p;
     }
     const raw: Point = [(sample.p[0] - prev.p[0]) / dt, (sample.p[1] - prev.p[1]) / dt];
-    const av = alpha(ONE_EURO.SPEED_CUTOFF_HZ, dt);
+    const av = prev.v ? alpha(ONE_EURO.SPEED_CUTOFF_HZ, dt) : 1;
+    prev.v ??= [0, 0];
     const v: Point = [prev.v[0] + av * (raw[0] - prev.v[0]), prev.v[1] + av * (raw[1] - prev.v[1])];
     const ap = alpha(ONE_EURO.MIN_CUTOFF_HZ + ONE_EURO.SPEED_GAIN * Math.hypot(v[0], v[1]), dt);
     const p: Point = [prev.p[0] + ap * (sample.p[0] - prev.p[0]), prev.p[1] + ap * (sample.p[1] - prev.p[1])];
@@ -69,13 +73,24 @@ function oneEuroPass(samples: ReadonlyArray<Sample>): Array<Point | null> {
   });
 }
 
-/** 앞으로 한 번, 뒤로 한 번 거른 값의 평균. 재생할 클립 전체가 있으므로 한쪽으로 늦어지는 것을 서로 지웁니다. */
+/**
+ * 앞으로 한 번, 뒤로 한 번 거른 값의 평균. 재생할 클립 전체가 있으므로 한쪽으로 늦어지는 것을 서로 지웁니다.
+ * 이어진 구간의 처음은 앞으로 거른 값(= 받은 값), 끝은 뒤로 거른 값(= 받은 값)을 쓰고 `EDGE_FRAMES` 동안 평균으로 넘어갑니다.
+ * 처음부터 반반 섞으면 넘어지는 중에 시작하는 클립의 첫 프레임이 뒤쪽 값으로 끌려 받은 좌표와 달라집니다.
+ */
 function oneEuroBothWays(samples: ReadonlyArray<Sample>): Array<Point | null> {
   const forward = oneEuroPass(samples);
   const backward = oneEuroPass([...samples].reverse()).reverse();
+  const sinceStart = samples.map(() => 0);
+  const untilEnd = samples.map(() => 0);
+  samples.forEach((s, i) => (sinceStart[i] = s && i > 0 && samples[i - 1] ? sinceStart[i - 1]! + 1 : 0));
+  for (let i = samples.length - 1; i >= 0; i -= 1) untilEnd[i] = samples[i] && samples[i + 1] ? untilEnd[i + 1]! + 1 : 0;
+  const edge = (n: number) => Math.max(0, 1 - n / EDGE_FRAMES) / 2;
   return forward.map((a, i) => {
     const b = backward[i];
-    return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a;
+    if (!a || !b) return a;
+    const w = 0.5 + edge(sinceStart[i]!) - edge(untilEnd[i]!);
+    return [a[0] * w + b[0] * (1 - w), a[1] * w + b[1] * (1 - w)];
   });
 }
 
@@ -83,6 +98,7 @@ function oneEuroBothWays(samples: ReadonlyArray<Sample>): Array<Point | null> {
  * 받은 좌표를 화면용으로 고칩니다. 앞뒤 구간 평균은 내지 않아 빠른 움직임이 늦어지지 않습니다.
  * 1. 튄 점: 앞뒤 2프레임 중앙값에서 `SPIKE_MIN`보다 멀고, 앞뒤 움직임(속도의 1.5배)으로도 설명되지 않으면 중앙값으로 바꿉니다.
  *    넘어질 때처럼 빠르게 움직이면 앞뒤가 같은 방향으로 움직여 속도가 커지므로 그대로 남습니다.
+ *    한쪽 이웃만 있는 클립 처음·끝은 그쪽 두 프레임을 이어 늘인 자리에서 `SPIKE_MIN`보다 멀 때만 바꿉니다.
  * 2. 잔떨림: 관절마다 One Euro 필터(`ONE_EURO`)를 앞뒤로 한 번씩 거칩니다. 가만히 있을 때의 떨림은 가라앉고, 빠른 움직임은 거의 그대로 남습니다.
  * 3. 발 떨림: 발목·뒤꿈치·발끝은 `FOOT_DEADBAND`보다 작은 움직임을 무시하고, 발끝·뒤꿈치가 발목에서 너무 멀면 당깁니다.
  * 4. 신뢰도 낮은 점: 쓰지 않고 `HOLD_MS` 동안만 마지막 값을 이어 보입니다.
@@ -102,15 +118,20 @@ export function correctFrames(frames: ReadonlyArray<PoseFrame>): CorrectedFrame[
         row.push(null);
         continue;
       }
-      const near = [f - 2, f - 1, f + 1, f + 2].map((k) => trusted(k, j)).filter((q): q is PoseJoint => q !== null);
-      if (near.length < 2) {
-        row.push([p[0], p[1]]);
-        continue;
-      }
-      const m: Point = [median(near.map((q) => q[0])), median(near.map((q) => q[1]))];
       const prev = trusted(f - 1, j);
       const next = trusted(f + 1, j);
-      const speed = prev && next ? Math.hypot(next[0] - prev[0], next[1] - prev[1]) / 2 : 0;
+      if (!prev || !next) {
+        // 클립 처음·끝(또는 끊김 바로 옆)은 한쪽 이웃만 있어 속도를 잴 수 없습니다. 그쪽 두 프레임을 이어 늘인 자리와 견줍니다.
+        // 넘어지는 중에 시작하는 클립의 첫 프레임을 튄 점으로 잘못 보고 뒤 프레임 값으로 바꾸던 것을 막습니다.
+        const a = prev ?? next;
+        const b = prev ? trusted(f - 2, j) : trusted(f + 2, j);
+        const guess: Point | null = a && b ? [2 * a[0] - b[0], 2 * a[1] - b[1]] : null;
+        row.push(guess && Math.hypot(p[0] - guess[0], p[1] - guess[1]) > SPIKE_MIN ? guess : [p[0], p[1]]);
+        continue;
+      }
+      const near = [f - 2, f - 1, f + 1, f + 2].map((k) => trusted(k, j)).filter((q): q is PoseJoint => q !== null);
+      const m: Point = [median(near.map((q) => q[0])), median(near.map((q) => q[1]))];
+      const speed = Math.hypot(next[0] - prev[0], next[1] - prev[1]) / 2;
       const off = Math.hypot(p[0] - m[0], p[1] - m[1]);
       row.push(off > Math.max(SPIKE_MIN, speed * 1.5) ? m : [p[0], p[1]]);
     }
