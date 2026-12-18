@@ -119,7 +119,15 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
       if (!row || row.revokedAt !== null) {
         throw appErrorOf("DEVICE_TOKEN_REVOKED");
       }
-      return { recipientDeviceId: row.id, status: "ACTIVE", registeredAt: row.registeredAt.toISOString(), serverTime: (await repo.dbNow(db)).toISOString() };
+      return {
+        recipientDeviceId: row.id,
+        status: "ACTIVE",
+        registeredAt: row.registeredAt.toISOString(),
+        serverTime: (await repo.dbNow(db)).toISOString(),
+        // 진행 중인 도움 요청과 본인 확인은 #170 기능 PR이 채웁니다. 계약만 먼저 병합되는 동안은 없음으로 답합니다.
+        helpRequest: null,
+        selfCheck: null,
+      };
     },
 
     /** `GET /recipients/{recipientId}/recipient-devices` (관리자) — 등록 현황(최신순, 끊긴 폰 포함). */

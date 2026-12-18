@@ -54,9 +54,19 @@ describe("등록 교환", () => {
 
 describe("내 상태·현황·연결 끊기", () => {
   it("me는 ACTIVE만 준다", () => {
-    const data = { recipientDeviceId: randomUUID(), status: "ACTIVE", registeredAt: at, serverTime: at };
+    const data = { recipientDeviceId: randomUUID(), status: "ACTIVE", registeredAt: at, serverTime: at, helpRequest: null, selfCheck: null };
     expect(RecipientDeviceMeResponse.safeParse(data).success).toBe(true);
     expect(RecipientDeviceMeResponse.safeParse({ ...data, status: "REVOKED" }).success).toBe(false);
+  });
+  it("me는 진행 중인 도움 요청과 답 없는 본인 확인 칸을 항상 가진다(없으면 null)", () => {
+    const base = { recipientDeviceId: randomUUID(), status: "ACTIVE", registeredAt: at, serverTime: at };
+    expect(RecipientDeviceMeResponse.safeParse(base).success).toBe(false);
+    const helpRequest = { incidentId: randomUUID(), status: "ESCALATED_119", cancelRemainingSec: 3, callResult: "PENDING" };
+    const selfCheck = { incidentId: randomUUID(), requestedAt: at };
+    expect(RecipientDeviceMeResponse.safeParse({ ...base, helpRequest, selfCheck }).success).toBe(true);
+    expect(RecipientDeviceMeResponse.safeParse({ ...base, helpRequest: { ...helpRequest, cancelRemainingSec: null, callResult: "ACCEPTED" }, selfCheck: null }).success).toBe(true);
+    expect(RecipientDeviceMeResponse.safeParse({ ...base, helpRequest: { ...helpRequest, cancelRemainingSec: -1 }, selfCheck: null }).success).toBe(false);
+    expect(RecipientDeviceMeResponse.safeParse({ ...base, helpRequest: { ...helpRequest, callResult: "DONE" }, selfCheck: null }).success).toBe(false);
   });
   it("목록 항목에는 토큰 관련 칸이 없다", () => {
     const keys = Object.keys(RecipientDeviceListItem.shape);
