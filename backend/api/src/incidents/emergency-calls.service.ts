@@ -95,6 +95,8 @@ export function createEmergencyCallsService(deps: EmergencyCallsDeps) {
 
       let report: EmergencyCallReport | null = null;
       try {
+        // 암호화가 실패해 신고 내용 없이 접수한 줄은 payload_enc가 비어 있어 "신고 내용을 볼 수 없음"으로 보입니다(#306).
+        if (row.payloadEnc === null) throw new Error("PAYLOAD_MISSING");
         const parsed = EmergencyCallReport.safeParse(JSON.parse(await cipher.decrypt("emergency_call", row.payloadEnc)));
         if (parsed.success) {
           const { name, address, age, gender, detectedAt, situation } = parsed.data;
