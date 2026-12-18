@@ -269,8 +269,8 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
       at: anomaly.at,
       refType: anomaly.refType,
       refId: anomaly.refId,
-      // 사건 줄은 사건마다 다른 사실(시각·상태·처리)이라 AI 문장 하나로 덮지 않습니다.
-      text: anomaly.code === "INCIDENT_TODAY" ? anomaly.text : (aiAnomalyText.get(anomaly.code) ?? anomaly.text),
+      // 사건 줄은 사건마다 다른 사실(시각·상태·처리)이고 가동률 줄은 카메라마다 다른 사실(카메라 이름·비율)이라, AI 문장 하나로 덮지 않습니다(AI는 카메라 이름과 비율을 모릅니다).
+      text: anomaly.code === "INCIDENT_TODAY" || anomaly.code === "LOW_UPTIME" ? anomaly.text : (aiAnomalyText.get(anomaly.code) ?? anomaly.text),
     })),
     incidents: incidents.map((incident) => ({
       incidentId: incident.id,

@@ -3,7 +3,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DetectionConfig } from "../config/schema.js";
 import type { FieldCipher } from "../crypto/field-cipher.js";
 import type { schema } from "../db/index.js";
-import { deviceHeartbeats, documents, loginChallenges, shadowFallRecords, users, visitLogs } from "../db/schema/index.js";
+import { deviceHeartbeats, documents, loginChallenges, serverAliveMarks, shadowFallRecords, users, visitLogs } from "../db/schema/index.js";
 import type { DocumentStorage } from "../documents/storage.js";
 import type { Logger } from "../logger.js";
 import { CLIP_CLOSED_INCIDENT_STATUSES, clipExpiresAtSql } from "./clip-retention.js";
@@ -16,6 +16,7 @@ import { JOB_NAMES, runDailyJob, type JobRunOutcome } from "./job-runs.js";
 // 조건은 날마다 그대로라 실패한 단계는 다음 날 다시 시도됩니다.
 //
 // 1. heartbeat 이력: 받은 지 `retention.heartbeat_day`일이 지난 행
+// 1-1. 서버 생존 신호(`server_alive_marks`, #766): 남긴 지 `retention.heartbeat_day`일이 지난 행. 가동률 계산이 heartbeat와 짝으로 보는 값이라 같은 기간을 씁니다.
 // 1-2. 섀도 낙상 기록 전용 메시지(`shadow_fall_records`, #612): 받은 지 `shadow.record_keep_day`일이 지난 행. 1단계와 같은 방식입니다(7장 6, `[제안]` 보안 확인 전).
 // 2. 관리자 로그인 인증번호: 만료된 지 `retention.admin_code_after_expire_hour`시간이 지난 행
 // 3. 사건 직전 10초 좌표: 사건 보고서 승인 뒤 `retention.clip_after_report_day`일. 보고서가 없거나 승인 전이면 사건이 끝난 뒤(종료 시각, 없으면 마지막 조치 시각)
@@ -35,7 +36,7 @@ export const ANONYMIZED_USER_NAME = "탈퇴한 사용자";
 
 type Db = Pick<NodePgDatabase<typeof schema>, "select" | "selectDistinct" | "insert" | "update" | "delete" | "execute">;
 
-export type RetentionStep = "heartbeats" | "shadowFallRecords" | "loginChallenges" | "incidentClips" | "documents" | "anonymizedUsers";
+export type RetentionStep = "heartbeats" | "serverAliveMarks" | "shadowFallRecords" | "loginChallenges" | "incidentClips" | "documents" | "anonymizedUsers";
 
 export interface RetentionCleanupResult extends Record<string, unknown> {
   /** 단계별로 지우거나 바꾼 행 수. 실패하거나 건너뛴 단계는 그 전까지 처리한 수 */
@@ -75,7 +76,7 @@ export async function cleanupExpiredData(deps: Omit<RetentionCleanupDeps, "runDa
   const { db, config, logger } = deps;
   const retention = config.retention;
   const result: RetentionCleanupResult = {
-    counts: { heartbeats: 0, shadowFallRecords: 0, loginChallenges: 0, incidentClips: 0, documents: 0, anonymizedUsers: 0 },
+    counts: { heartbeats: 0, serverAliveMarks: 0, shadowFallRecords: 0, loginChallenges: 0, incidentClips: 0, documents: 0, anonymizedUsers: 0 },
     failedSteps: [],
     skippedSteps: [],
   };
@@ -95,6 +96,13 @@ export async function cleanupExpiredData(deps: Omit<RetentionCleanupDeps, "runDa
       .delete(deviceHeartbeats)
       .where(lt(deviceHeartbeats.receivedAt, sql`now() - make_interval(days => ${retention.heartbeat_day}::int)`));
     result.counts.heartbeats = deleted.rowCount ?? 0;
+  });
+
+  await step("serverAliveMarks", async () => {
+    const deleted = await db
+      .delete(serverAliveMarks)
+      .where(lt(serverAliveMarks.aliveAt, sql`now() - make_interval(days => ${retention.heartbeat_day}::int)`));
+    result.counts.serverAliveMarks = deleted.rowCount ?? 0;
   });
 
   await step("shadowFallRecords", async () => {
