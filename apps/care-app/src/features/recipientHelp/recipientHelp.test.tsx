@@ -45,8 +45,8 @@ function fakeServer() {
       return envelope(200, { recipientDeviceId: DEVICE_ID, status: "ACTIVE", registeredAt: AT, serverTime: AT, helpRequest: state.helpRequest, selfCheck: state.selfCheck });
     }
     if (method === "POST" && path === "/help-requests") {
-      state.helpRequest = { incidentId: INCIDENT, status: "OPEN", cancelRemainingSec: state.merged ? null : 5, callResult: "PENDING" };
-      return envelope(state.merged ? 200 : 201, { incidentId: INCIDENT, status: "OPEN", isMerged: state.merged, cancelDeadlineAt: state.merged ? null : "2026-12-18T10:00:05+09:00" });
+      state.helpRequest = { incidentId: INCIDENT, status: "ESCALATED_119", cancelRemainingSec: state.merged ? null : 5, callResult: "PENDING" };
+      return envelope(state.merged ? 200 : 201, { incidentId: INCIDENT, status: "ESCALATED_119", isMerged: state.merged, cancelDeadlineAt: state.merged ? null : "2026-12-18T10:00:05+09:00" });
     }
     if (method === "POST" && path === `/help-requests/${INCIDENT}/cancellation`) {
       if (state.cancelStatus !== 200) return failure(state.cancelStatus, "HELP_REQUEST_NOT_CANCELLABLE");
