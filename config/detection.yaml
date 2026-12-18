@@ -114,6 +114,9 @@ common:
     daily_batch_time: "10:00" # 일일 리포트 작업을 등록하는 시각(KST). 상용 운영은 06:00 권장
     daily_backfill_day: 7 # 일일 리포트가 빠진 날을 보충하는 최근 날 수 (F-RPT-01 2번)
     worker_concurrency: 2 # 보고서를 동시에 만드는 수
+    low_uptime_pct: 80 # 카메라 가동률이 이 값(%) 미만이면 일일 리포트에 LOW_UPTIME 이상 소견을 붙임 (F-RPT-01, #766)
+    server_alive_interval_sec: 60 # 서버가 살아 있다는 신호를 남기는 주기. 신호가 끊긴 구간을 가동률 분모에서 뺌 (F-DEV-04, #766)
+    server_down_gap_sec: 180 # 신호 사이가 이보다 길면 그 사이를 서버가 꺼져 있던 시간으로 봄 (F-DEV-04, #766)
     llm_timeout_sec: 120 # LLM 호출 제한시간
     generate_retry_count: 3 # 보고서 생성 재시도 횟수
     resend_max_count: 3 # 받는 사람 하나에게 다시 보낼 수 있는 횟수 (보안 SR-09)
