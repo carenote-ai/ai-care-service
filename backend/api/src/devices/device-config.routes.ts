@@ -108,6 +108,10 @@ export function deviceConfigRoutes(deps: DeviceConfigDeps) {
           params: z.object({ deviceId: z.string() }),
           body: DeviceCalibrationRequest,
         },
+        // 기기 토큰 서명은 본문 검증보다 먼저 봅니다(토큰 없으면 본문과 상관없이 401, #898). 기기 행은 처리기에서 봅니다.
+        onRequest: async (request) => {
+          claimsOf(deps, request);
+        },
       },
       async (request, reply) => {
         const claims = claimsOf(deps, request);

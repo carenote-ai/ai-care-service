@@ -29,7 +29,7 @@ export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {
           params: recipientParams,
           body: RecipientRegistrationCodeCreateRequest.nullish(),
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         const created = await service.issueCode(requireAuthUser(request), request.params.recipientId, request.traceId);
@@ -72,7 +72,7 @@ export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {
       "/recipients/:recipientId/recipient-devices",
       {
         schema: { tags: ["recipient-devices"], summary: "대상자 폰 등록 현황(관리자, 커서)", params: recipientParams, querystring: RecipientDeviceListQuery },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request) => {
         const { items, nextCursor } = await service.list(requireAuthUser(request), request.params.recipientId, request.query);
@@ -88,7 +88,7 @@ export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {
           summary: "대상자 폰 연결 끊기(관리자). 이후 그 폰 토큰의 요청은 401 DEVICE_TOKEN_REVOKED",
           params: deviceParams,
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request) => ok(request.traceId, await service.revoke(requireAuthUser(request), request.params.recipientDeviceId, request.traceId)),
     );

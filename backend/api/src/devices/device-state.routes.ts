@@ -1,13 +1,13 @@
 import { DeviceStateQuery, type DeviceStateResponse } from "@ai-care/contracts";
 import { appErrorOf, ok, serverTimeMeta } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import type { RecheckService } from "../realtime/recheck.service.js";
 import type { IncidentModeService } from "../realtime/incident-mode.service.js";
 import { findDevice } from "./device-events.repository.js";
-import type { DeviceTokenVerifier } from "./device-token.js";
+import type { DeviceTokenClaims, DeviceTokenVerifier } from "./device-token.js";
 
 // `GET /api/v1/devices/{deviceId}/state` (명세 06장 2-3, 03 F-DET-07 4번). 기기 토큰으로 부릅니다.
 // 사건 모드를 유지할지는 서버가 `INCIDENT_MODE_STOP`을 보낼 때와 같은 판정 함수의 답입니다.
@@ -37,15 +37,13 @@ export function deviceStateRoutes(deps: DeviceStateDeps) {
           // 좌표 칸처럼 모르는 칸은 오류로 보지 않고 버립니다.
           querystring: DeviceStateQuery,
         },
+        // 기기 토큰 서명은 쿼리 검증보다 먼저 봅니다(토큰 없으면 쿼리와 상관없이 401, #898).
+        onRequest: async (request) => {
+          claimsOf(deps, request);
+        },
       },
       async (request) => {
-        const { deviceId } = request.params as { deviceId: string };
-        const authorization = request.headers.authorization;
-        const token = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
-        const claims = token ? deps.verifyDeviceToken(token) : null;
-        if (!claims || claims.deviceId !== deviceId) {
-          throw appErrorOf("AUTH_TOKEN_INVALID");
-        }
+        const claims = claimsOf(deps, request);
         const device = await findDevice(deps.db, claims.deviceId);
         if (!device || device.tokenId !== claims.tokenId) {
           throw appErrorOf("AUTH_TOKEN_INVALID");
@@ -75,4 +73,16 @@ export function deviceStateRoutes(deps: DeviceStateDeps) {
       },
     );
   };
+}
+
+/** 기기 토큰의 서명과 경로의 기기 ID를 확인합니다. 틀리면 401 `AUTH_TOKEN_INVALID`. */
+function claimsOf(deps: DeviceStateDeps, request: FastifyRequest): DeviceTokenClaims {
+  const { deviceId } = request.params as { deviceId: string };
+  const authorization = request.headers.authorization;
+  const token = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
+  const claims = token ? deps.verifyDeviceToken(token) : null;
+  if (!claims || claims.deviceId !== deviceId) {
+    throw appErrorOf("AUTH_TOKEN_INVALID");
+  }
+  return claims;
 }

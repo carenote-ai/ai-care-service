@@ -42,7 +42,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
           summary: "보고서 목록(커서). 배정된 대상자(관리자는 기관, 보호자는 전달받은 전달본)의 보고서. 이상 소견 건이 위, 그 안에서 최신순. 생성 중은 meta.generatingCount",
           querystring: ReportListQuery,
         },
-        preHandler: guard({ roles: LIST_ROLES }),
+        onRequest: guard({ roles: LIST_ROLES }),
       },
       async (request) => {
         const actor = requireAuthUser(request);
@@ -59,7 +59,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
       "/reports/:reportId",
       {
         schema: { tags: ["reports"], summary: "보고서 상세(본문·근거, 보호자는 전달본). 배정된 담당자. 관리자는 민감 항목을 뺀 응답. 열람은 감사 로그에 남음", params },
-        preHandler: guard({ roles: DETAIL_ROLES }),
+        onRequest: guard({ roles: DETAIL_ROLES }),
       },
       async (request) => {
         const actor = requireAuthUser(request);
@@ -78,7 +78,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
           params,
           body: SensitiveViewRequest,
         },
-        preHandler: guard({ roles: ADMIN }),
+        onRequest: guard({ roles: ADMIN }),
       },
       async (request, reply) => {
         reply.header("cache-control", "no-store");
@@ -95,7 +95,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
             "승인(배정된 사회복지사). 상태 변경·전달 작업(REPORT_DELIVER)·감사 로그가 한 트랜잭션. 검토 대기가 아니면 409. 사건 보고서는 결과 분류·미리 보기 확인이 있어야 함",
           params,
         },
-        preHandler: guard({ roles: SOCIAL_WORKER }),
+        onRequest: guard({ roles: SOCIAL_WORKER }),
       },
       async (request) => ok(request.traceId, await service.approve(requireAuthUser(request), request.params.reportId, request.traceId)),
     );
@@ -104,7 +104,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
       "/reports/:reportId",
       {
         schema: { tags: ["reports"], summary: "본문 수정(배정된 사회복지사, 검토 대기, 버전 확인)", params, body: ReportEditRequest },
-        preHandler: guard({ roles: SOCIAL_WORKER }),
+        onRequest: guard({ roles: SOCIAL_WORKER }),
       },
       async (request) => ok(request.traceId, await service.edit(requireAuthUser(request), request.params.reportId, request.body, request.traceId)),
     );
@@ -113,7 +113,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
       "/reports/:reportId/rejection",
       {
         schema: { tags: ["reports"], summary: "반려(배정된 사회복지사, 검토 대기인 일일 리포트, 사유 필수)", params, body: ReportRejectionRequest },
-        preHandler: guard({ roles: SOCIAL_WORKER }),
+        onRequest: guard({ roles: SOCIAL_WORKER }),
       },
       async (request) => ok(request.traceId, await service.reject(requireAuthUser(request), request.params.reportId, request.body.reason, request.traceId)),
     );
@@ -129,14 +129,14 @@ export function reportRoutes(deps: ReportRoutesDeps) {
           // 일일 리포트·다시 생성은 본문 없이도 부릅니다.
           body: ReportRegenerationRequest.nullish(),
         },
-        preHandler: guard({ roles: SUPPLEMENT_ROLES }),
+        onRequest: guard({ roles: SUPPLEMENT_ROLES }),
       },
       async (request) => ok(request.traceId, await service.regenerate(requireAuthUser(request), request.params.reportId, request.body, request.traceId)),
     );
 
     app.get(
       "/reports/:reportId/revisions",
-      { schema: { tags: ["reports"], summary: "판과 수정 내역", params }, preHandler: guard({ roles: SOCIAL_WORKER }) },
+      { schema: { tags: ["reports"], summary: "판과 수정 내역", params }, onRequest: guard({ roles: SOCIAL_WORKER }) },
       async (request) => ok(request.traceId, await service.revisions(requireAuthUser(request), request.params.reportId, request.traceId)),
     );
 
@@ -144,7 +144,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
       "/reports/:reportId/previews",
       {
         schema: { tags: ["reports"], summary: "전달본 미리 보기(audience=AGENCY|GUARDIAN)와 받는 곳", params, querystring: ReportPreviewQuery },
-        preHandler: guard({ roles: SOCIAL_WORKER }),
+        onRequest: guard({ roles: SOCIAL_WORKER }),
       },
       async (request) =>
         ok(request.traceId, await service.preview(requireAuthUser(request), request.params.reportId, request.query.audience, request.traceId)),
@@ -153,7 +153,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
     if (deliveries) {
       app.get(
         "/reports/:reportId/deliveries",
-        { schema: { tags: ["reports"], summary: "전달 현황(받는 사람·채널별)", params }, preHandler: guard({ roles: SOCIAL_WORKER }) },
+        { schema: { tags: ["reports"], summary: "전달 현황(받는 사람·채널별)", params }, onRequest: guard({ roles: SOCIAL_WORKER }) },
         async (request) => ok(request.traceId, await deliveries.list(requireAuthUser(request), request.params.reportId, request.traceId)),
       );
 
@@ -161,7 +161,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
         "/reports/:reportId/deliveries",
         {
           schema: { tags: ["reports"], summary: "실패한 전달 다시 보내기(DELIVERY_FAILED에서만, 받는 사람마다 정한 횟수까지)", params },
-          preHandler: guard({ roles: SOCIAL_WORKER }),
+          onRequest: guard({ roles: SOCIAL_WORKER }),
         },
         async (request) => ok(request.traceId, await deliveries.resend(requireAuthUser(request), request.params.reportId, request.traceId)),
       );
@@ -170,7 +170,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
         "/report-deliveries/:deliveryId/attachment",
         {
           schema: { tags: ["reports"], summary: "기관에 보낸 PDF 내려받기", params: z.object({ deliveryId: Uuid }) },
-          preHandler: guard({ roles: SOCIAL_WORKER }),
+          onRequest: guard({ roles: SOCIAL_WORKER }),
         },
         async (request, reply) => {
           const file = await deliveries.attachment(requireAuthUser(request), request.params.deliveryId, request.traceId);
@@ -185,7 +185,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
       "/report-approvals",
       {
         schema: { tags: ["reports"], summary: "일일 리포트 일괄 승인(건별 결과)", body: ReportBulkApprovalRequest },
-        preHandler: guard({ roles: SOCIAL_WORKER }),
+        onRequest: guard({ roles: SOCIAL_WORKER }),
       },
       async (request) => ok(request.traceId, await service.approveBulk(requireAuthUser(request), request.body.reportIds, request.traceId)),
     );

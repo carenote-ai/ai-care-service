@@ -28,7 +28,7 @@ export function settingsRoutes(deps: SettingsRoutesDeps) {
           tags: ["settings"],
           summary: "현재 프로필(operation·demo)과 그 프로필에 고른 낙상 감지 민감도 묶음을 덮은 설정값. 관리자만, 읽기 전용. 조회는 감사 로그 ADMIN_SETTINGS_VIEWED로 남김",
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         const data = await service.view(requireAuthUser(request), request.traceId);
@@ -44,7 +44,7 @@ export function settingsRoutes(deps: SettingsRoutesDeps) {
           tags: ["settings"],
           summary: "낙상 감지 민감도의 지금 묶음(sit·high·normal·low)과 묶음별 값. 관리자만. 조회는 감사 로그 ADMIN_SETTINGS_VIEWED로 남김",
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         const data = await fallSensitivity.view(requireAuthUser(request), request.traceId);
@@ -62,7 +62,7 @@ export function settingsRoutes(deps: SettingsRoutesDeps) {
           summary:
             "낙상 감지 민감도 묶음 바꾸기. 요청 { preset }. 관리자만. 묶음 저장·설정 버전 보관·감사 로그 ADMIN_FALL_SENSITIVITY_CHANGED가 한 트랜잭션. 네 묶음이 아니면 400 FALL_SENSITIVITY_NOT_ALLOWED",
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         const data = await fallSensitivity.update(requireAuthUser(request), request.body, request.traceId);

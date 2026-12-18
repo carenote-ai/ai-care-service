@@ -16,7 +16,7 @@ const recipientParams = z.object({ recipientId: Uuid });
 
 export function guardianRoutes(deps: GuardianRoutesDeps) {
   const service = createGuardiansService(deps);
-  const preHandler = createAccessGuard(deps)({ roles: ADMIN_ONLY });
+  const onRequest = createAccessGuard(deps)({ roles: ADMIN_ONLY });
 
   return async function register(instance: FastifyInstance): Promise<void> {
     const app = instance.withTypeProvider<ZodTypeProvider>();
@@ -29,7 +29,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
           summary: "보호자 초대 코드 발급(관리자). 1회용, auth.guardian_invite_ttl_hour 뒤 만료. 코드 원문은 이 응답에만 있음",
           params: recipientParams,
         },
-        preHandler,
+        onRequest,
       },
       async (request, reply) => {
         const created = await service.issueInvite(requireAuthUser(request), request.params.recipientId, request.traceId);
@@ -48,7 +48,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
           params: recipientParams,
           querystring: CursorQuery,
         },
-        preHandler,
+        onRequest,
       },
       async (request) => {
         const { items, nextCursor } = await service.listInvites(requireAuthUser(request), request.params.recipientId, request.query);
@@ -64,7 +64,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
           summary: "보호자 초대 코드 취소(관리자). 이미 쓴 코드는 409 REGISTRATION_CODE_USED, 이미 취소한 코드는 204",
           params: z.object({ inviteId: Uuid }),
         },
-        preHandler,
+        onRequest,
       },
       async (request, reply) => {
         await service.cancelInvite(requireAuthUser(request), request.params.inviteId, request.traceId);
@@ -81,7 +81,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
           params: recipientParams,
           querystring: CursorQuery,
         },
-        preHandler,
+        onRequest,
       },
       async (request) => {
         const { items, nextCursor } = await service.listGuardians(requireAuthUser(request), request.params.recipientId, request.query);
@@ -97,7 +97,7 @@ export function guardianRoutes(deps: GuardianRoutesDeps) {
           summary: "보호자 연결 해제(관리자). 감사 로그 GUARDIAN_UNLINKED. 이미 끊은 연결은 204",
           params: z.object({ guardianId: Uuid }),
         },
-        preHandler,
+        onRequest,
       },
       async (request, reply) => {
         await service.unlink(requireAuthUser(request), request.params.guardianId, request.traceId);

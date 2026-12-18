@@ -37,7 +37,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
           summary: "사건 목록(커서). 담당자는 배정된 대상자의 사건만(진행 중 → 대응 중 → 지난 사건), 관리자는 기관 전체. 상세 주소·전화번호 없음",
           querystring: IncidentListQuery,
         },
-        preHandler: guard({ roles: STAFF_OR_ADMIN }),
+        onRequest: guard({ roles: STAFF_OR_ADMIN }),
       },
       async (request) => {
         const { items, nextCursor } = await service.list(requireAuthUser(request), request.query);
@@ -54,7 +54,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
             "사건 상세. 주소·전화번호는 진행 중이거나 대응 중(조치 뒤 설정한 시간, 연장은 본인만)일 때만 응답에 있음. 건강정보 없음. 보호자는 공유 알림이 켜진 대상자만, 이름과 대응 현황 요약(GD-020)",
           params,
         },
-        preHandler: guard({ roles: STAFF_OR_GUARDIAN }),
+        onRequest: guard({ roles: STAFF_OR_GUARDIAN }),
       },
       async (request, reply) => {
         const user = requireAuthUser(request);
@@ -76,7 +76,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
           params,
           body: IncidentOutcomeRequest,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.classifyOutcome(requireAuthUser(request), request.params.incidentId, request.body, request.traceId)),
     );
@@ -85,7 +85,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
       "/incidents/:incidentId/clips",
       {
         schema: { tags: ["incidents"], summary: "직전 10초 좌표. 보존 기간이 지나면 isExpired가 참이고 좌표가 없음", params },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.clips(requireAuthUser(request), request.params.incidentId)),
     );
@@ -98,7 +98,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
           summary: "사건 타임라인(시간순): 감지, 발송·도착·열람·실패, 단계 전환, 재확인 결과, 119 보류·접수, 조치, 종료. 배정된 담당자와 관리자. 이름·주소 없음",
           params,
         },
-        preHandler: guard({ roles: STAFF_OR_ADMIN }),
+        onRequest: guard({ roles: STAFF_OR_ADMIN }),
       },
       async (request) => ok(request.traceId, await timeline.get(requireAuthUser(request), request.params.incidentId)),
     );
@@ -112,7 +112,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
           params,
           body: TimelineNoteCreateRequest,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request, reply) =>
         reply.status(201).send(ok(request.traceId, await timeline.addNote(requireAuthUser(request), request.params.incidentId, request.body))),
@@ -126,7 +126,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
           summary: "모의 119 접수 내역(커서, 최신순). 관리자만. 사유·접수 결과·정상 회복 알림 시각. 신고 내용(주소) 없음",
           querystring: EmergencyCallListQuery,
         },
-        preHandler: guard({ roles: ADMIN_ONLY }),
+        onRequest: guard({ roles: ADMIN_ONLY }),
       },
       async (request) => {
         const { items, nextCursor } = await emergencyCalls.list(requireAuthUser(request), request.query);
@@ -142,7 +142,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
           summary: "모의 119 접수 한 건과 신고 내용(이름, 주소, 나이·성별, 감지 시각, 상황). 관리자만. 조회마다 감사 로그를 남김",
           params: z.object({ emergencyCallId: Uuid }),
         },
-        preHandler: guard({ roles: ADMIN_ONLY }),
+        onRequest: guard({ roles: ADMIN_ONLY }),
       },
       async (request, reply) => {
         const data = await emergencyCalls.detail(requireAuthUser(request), request.params.emergencyCallId, request.traceId);
@@ -160,7 +160,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
           summary: "조치 뒤 열람 연장. 조치한 본인만, 끝나기 10분 전부터, 설정한 횟수까지. 안 되면 409 CONTACT_VIEW_EXTEND_NOT_ALLOWED",
           params,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.extendContactView(requireAuthUser(request), request.params.incidentId, request.traceId)),
     );
@@ -174,7 +174,7 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
             "상태 확인됨(1·2차 담당자, F-ESC-10). 상태를 볼 수 없음인 사건을 회복 확인 대기로 바꿔 체인을 멈춤. 이미 풀렸으면 isConfirmed false. 끝난 사건은 409 INCIDENT_ALREADY_CLOSED",
           params,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.confirmState(requireAuthUser(request), request.params.incidentId, request.traceId)),
     );

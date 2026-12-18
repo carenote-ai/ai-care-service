@@ -86,7 +86,7 @@ export function authRoutes(deps: AuthDeps) {
           body: LogoutBody.nullish(),
         },
         // `PENDING`·`REJECTED` 계정도 로그아웃할 수 있습니다.
-        preHandler: guard({ allowInactive: true }),
+        onRequest: guard({ allowInactive: true }),
       },
       async (request, reply) => {
         const user = requireAuthUser(request);
