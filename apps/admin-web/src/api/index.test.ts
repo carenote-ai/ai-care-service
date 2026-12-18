@@ -8,6 +8,7 @@ import { createDevicesApi } from "./devices";
 import { createGuardiansApi } from "./guardians";
 import { createIncidentsApi } from "./incidents";
 import { createOrganizationsApi } from "./organizations";
+import { createOverviewApi } from "./overview";
 import { createRecipientPhonesApi } from "./recipientPhones";
 import { createRecipientsApi } from "./recipients";
 import { createReportsApi } from "./reports";
@@ -20,7 +21,7 @@ describe("AdminApi 조립", () => {
     const http = { anon: {} as Http, authed: {} as Http };
     const parts = [
       createAuthApi, createRecipientsApi, createGuardiansApi, createSignupApprovalsApi, createUsersApi, createOrganizationsApi,
-      createDevicesApi, createRecipientPhonesApi, createIncidentsApi, createReportsApi, createAuditApi, createSettingsApi,
+      createDevicesApi, createRecipientPhonesApi, createIncidentsApi, createReportsApi, createAuditApi, createSettingsApi, createOverviewApi,
     ].map((create) => Object.keys(create(http)));
     const all = parts.flat();
     expect(new Set(all).size, `겹친 이름: ${all.filter((n, i) => all.indexOf(n) !== i).join(", ")}`).toBe(all.length);

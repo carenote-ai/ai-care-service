@@ -21,6 +21,7 @@ import { userRoutes } from "./users/users.routes.js";
 import { auditLogRoutes } from "./audit-logs/audit-logs.routes.js";
 import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
+import { adminOverviewRoutes, type AdminOverviewRoutesDeps } from "./admin-overview/overview.routes.js";
 import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
 import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
@@ -81,6 +82,8 @@ export interface BuildAppOptions {
   recipientDevices?: RecipientDevicesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 관리자 개요 `GET /admin/overview`(#191). 없으면 그 경로를 등록하지 않습니다. */
+  adminOverview?: AdminOverviewRoutesDeps;
   /** 서버 없이 본 기록 올리기 `POST /offline-view-logs`(#123). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   offlineViewLogs?: OfflineViewLogRoutesDeps;
   /** 앱 버전 확인(#123). 없으면 `X-App-Version`을 검사하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). 접두사는 `API_PREFIX`로 채웁니다. */
@@ -222,6 +225,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.recipientDevices) {
         await v1.register(recipientDevicesRoutes(options.recipientDevices));
+      }
+      if (options.adminOverview) {
+        await v1.register(adminOverviewRoutes(options.adminOverview));
       }
       if (options.settings) {
         await v1.register(settingsRoutes(options.settings));
