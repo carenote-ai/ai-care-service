@@ -14,6 +14,7 @@ export * from "./notifications.js";
 export * from "./recipients.js";
 export * from "./report-chunks.js";
 export * from "./reports.js";
+export * from "./settings.js";
 export * from "./visits.js";
 export {
   AuditActorType,

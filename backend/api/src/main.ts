@@ -11,6 +11,7 @@ import {
   isStatisticsScreenEnabled,
   loadAppliedConfigForStartupWithAlert,
   opsAlertPolicyFromConfig,
+  readLlmModelEnv,
   type PushSender,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
@@ -207,7 +208,8 @@ if (mockFallEnabled) {
 // 검색에는 색인(#165)과 같은 임베딩·가명 키가 필요합니다. 없으면 경로는 열고 `LLM_UNAVAILABLE`로 답합니다.
 const chatEmbedder = createEmbedderFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
 const chatPseudonymKey = process.env.PSEUDONYM_HMAC_KEY?.trim() ?? "";
-const chatLlm = createChatLlmFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
+// 관리자가 `CHAT`에 고른 모델 별칭(F-ADM-04, #417)은 질문마다 DB에서 읽습니다.
+const chatLlm = createChatLlmFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec, aliases: { db: database.db, sendOpsAlert, logger } });
 if (!chatEmbedder || chatPseudonymKey === "") {
   logger.warn("임베딩이나 가명 키 설정이 없어 보고서 질문이 답하지 못합니다", { key: chatEmbedder ? "PSEUDONYM_HMAC_KEY" : "EMBEDDING_PROVIDER" });
 }
@@ -251,7 +253,8 @@ const app = await buildApp({
         },
       }
     : undefined,
-  settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
+  // LLM 모델 별칭(#417): 허용 목록과 처음 값은 환경변수이고 기동 때 한 번 읽습니다. LLM이 꺼져 처음 값이 없으면 별칭 경로를 열지 않습니다.
+  settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig, llmModels: readLlmModelEnv(process.env) } : undefined,
   testAnalyses: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
