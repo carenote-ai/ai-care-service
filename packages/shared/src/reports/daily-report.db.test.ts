@@ -466,6 +466,27 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     expect(content.recommendations).toEqual([{ text: "가상대상자01의 식사를 계속 살핍니다.", basis: [log.id] }]);
   });
 
+  it("같은 기관 다른 대상자 이름이 메모에 있어도 LLM 요청에 없고, 돌아온 가명은 \"다른 분\"으로 둔다(#897)", async () => {
+    const recipientId = await newRecipient();
+    const other = await createRecipient(db, agencyId);
+    await db.update(recipients).set({ name: "가상이웃09" }).where(eq(recipients.id, other.id));
+    const log = await addLog(recipientId, { memo: "가상대상자01 님 산책 뒤 가상이웃09 님 댁에도 들름" });
+    const seen: LlmRequest[] = [];
+    const echo = createMockLlm({
+      DAILY_REPORT: (request) => {
+        seen.push(request);
+        return JSON.stringify({ summaryLine: "대상자A는 안정적으로 지냈습니다.", visitLogSummaries: [{ visitLogId: log.id, text: "다른분A 님 댁에도 들렀습니다." }], anomalyTexts: [], recommendations: [] });
+      },
+    });
+    await run(recipientId, echo);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const request of seen) expect(`${request.system}\n${request.user}`).not.toContain("가상이웃09");
+    expect(seen[0]!.user).toContain("다른분A 님 댁에도 들름");
+    const [report] = await reportsOf(recipientId);
+    const content = report!.content as { visitLogs: Array<{ workSummary: { text: string } }> };
+    expect(content.visitLogs[0]!.workSummary.text).toBe("다른 분 님 댁에도 들렀습니다.");
+  });
+
   it("이전 처리가 끊겨 GENERATING으로 남은 행은 이어받고, 이미 끝난 보고서는 다시 만들지 않는다", async () => {
     const recipientId = await newRecipient();
     await addLog(recipientId);

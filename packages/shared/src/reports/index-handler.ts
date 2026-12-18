@@ -47,7 +47,9 @@ export async function registeredPeople(db: OutboxDatabase, recipient: { id: stri
   const staff = await db.select(person).from(users).where(and(eq(users.agencyId, recipient.agencyId), ne(users.role, "GUARDIAN"))).orderBy(users.id);
   const family = await db.select(person).from(guardians).innerJoin(users, eq(users.id, guardians.userId)).where(eq(guardians.recipientId, recipient.id)).orderBy(users.id);
   const of = (kind: PseudonymKind, list: { id: string; name: string }[]) => list.map((row) => ({ kind, ...row }));
-  return [{ kind: "대상자" as const, id: recipient.id, name: recipient.name }, ...of("담당자", [...assigned, ...writers, ...staff]), ...of("보호자", family)];
+  // 같은 기관의 다른 대상자 이름도 메모에 잘못 적힐 수 있어 같은 가명 방식으로 가립니다(#897).
+  const others = await db.select({ id: recipients.id, name: recipients.name }).from(recipients).where(and(eq(recipients.agencyId, recipient.agencyId), ne(recipients.id, recipient.id))).orderBy(recipients.id);
+  return [{ kind: "대상자" as const, id: recipient.id, name: recipient.name }, ...of("담당자", [...assigned, ...writers, ...staff]), ...of("보호자", family), ...of("대상자", others)];
 }
 
 /** 색인할 수 있는 지금 판인지 */

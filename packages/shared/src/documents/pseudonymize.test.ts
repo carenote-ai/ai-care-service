@@ -24,6 +24,17 @@ describe("등록된 이름", () => {
     ]);
   });
 
+  it("같은 기관 다른 대상자 이름도 가리고, 되돌릴 때는 실명 대신 \"다른 분\"을 쓴다(#897)", () => {
+    const withOthers = buildAliases({ recipientName: "가상대상자01", careWorkerNames: ["가상지원사A"], otherRecipientNames: ["가상대상자02", "가상대상자03", "가상지원사A"] });
+    const memo = "오늘 가상대상자02 님 집에도 들렀고 가상대상자03님 약도 챙김";
+    const masked = replaceNames(memo, withOthers);
+    expect(masked).toBe("오늘 다른분A 님 집에도 들렀고 다른분B님 약도 챙김");
+    expect(containsAnyName(masked, withOthers)).toBe(false);
+    expect(containsAnyName(memo, withOthers)).toBe(true);
+    expect(restoreNames(masked, withOthers)).toBe("오늘 다른 분 님 집에도 들렀고 다른 분님 약도 챙김");
+    expect(withOthers.some((entry) => entry.alias === "다른분C")).toBe(false);
+  });
+
   it("스물여섯 명이 넘어도 가명이 겹치지 않는다", () => {
     const many = buildAliases({ recipientName: "가상대상자01", careWorkerNames: Array.from({ length: 60 }, (_, i) => `시험사람${i}`) });
     expect(new Set(many.map((entry) => entry.alias)).size).toBe(61);
