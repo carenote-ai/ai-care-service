@@ -11,7 +11,7 @@ import java.security.MessageDigest
  *   교체 전에는 이전 모델 파일을 그대로 두므로, 받기·확인에 실패해도 이전 모델을 계속 씁니다.
  * - 모델 파일은 APK와 저장소에 넣지 않습니다. 파일 경로·내용은 로그에 남기지 않습니다.
  */
-class ShadowModelStore(private val dir: File) {
+class ShadowModelStore(private val dir: File) : ShadowModelSource {
     /** 지금 쓰는 모델의 SHA-256(소문자 hex 64자). 없으면 `null`. 판정 스레드가 읽으므로 파일을 다시 보지 않고 이 값을 씁니다. */
     @Volatile
     private var current: String? = scan()
@@ -20,13 +20,13 @@ class ShadowModelStore(private val dir: File) {
     private var isRevoked = false
 
     /** 지금 쓰는 모델 파일의 SHA-256. 없으면 `null` */
-    fun currentSha256(): String? = current
+    override fun currentSha256(): String? = current
 
     /** 이벤트에 싣는 모델 버전: SHA-256의 앞 12자(명세 03 F-DET-02). 모델이 없으면 `null` */
     fun version(): String? = current?.take(VERSION_LENGTH)
 
     /** 지금 쓰는 모델 파일. 없으면 `null`. 추론(#596)이 엽니다. */
-    fun currentFile(): File? = current?.let { File(dir, it + MODEL_SUFFIX) }?.takeIf { it.isFile }
+    override fun currentFile(): File? = current?.let { File(dir, it + MODEL_SUFFIX) }?.takeIf { it.isFile }
 
     /** 내려받을 임시 파일. 같은 폴더에 만들어야 [install]의 이름 바꾸기가 한 번에 됩니다. */
     @Synchronized
