@@ -74,17 +74,26 @@ describe("수정", () => {
     if (result.ok) expect(updateBodyOf(original, next, result.body)).toEqual({ name: "가상바뀜" });
   });
 
-  it("새로 입력을 고른 칸은 값을 보내고, 비운 메모는 null(지움)로 보낸다", () => {
+  it("새로 입력을 고르고 채운 칸만 보내고, 비워 둔 칸은 보내지 않는다(그대로 둠)", () => {
     const original = formOf(detail);
     const next: RecipientForm = {
       ...original,
       emergencyContacts: [],
       healthNotes: "",
-      replace: { ...original.replace, emergencyContacts: true, healthNotes: true },
+      livingNotes: "가상 생활환경",
+      replace: { ...original.replace, emergencyContacts: true, healthNotes: true, livingNotes: true },
     };
     const result = checkForm(next);
     expect(result.ok).toBe(true);
-    if (result.ok) expect(updateBodyOf(original, next, result.body)).toEqual({ emergencyContacts: [], healthNotes: null });
+    if (result.ok) expect(updateBodyOf(original, next, result.body)).toEqual({ livingNotes: "가상 생활환경" });
+  });
+
+  it("보호자 공유 알림은 수정 본문에 싣지 않는다(관리자만 바꿈)", () => {
+    const original = formOf({ ...detail, isGuardianAlertEnabled: true });
+    const next = { ...original, name: "가상바뀜" };
+    const result = checkForm(next);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(updateBodyOf(original, next, result.body)).toEqual({ name: "가상바뀜" });
   });
 
   it("새로 입력을 고른 상세 주소가 비면 필수 사유를 짚는다", () => {

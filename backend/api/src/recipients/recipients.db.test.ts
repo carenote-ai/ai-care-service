@@ -975,20 +975,29 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(row!.name).toBe("가상대상자");
     });
 
-    it("사회복지사가 보낸 상태·기관·주소 확인함은 반영되지 않는다(403, 다른 항목도 바뀌지 않음)", async () => {
+    it("사회복지사가 보낸 상태·기관·주소 확인함·공유 알림은 반영되지 않는다(403, 다른 항목도 바뀌지 않음)", async () => {
       const { id, social } = await assignedRecipient();
       await onlineDevice(id);
       await req("PATCH", `/recipients/${id}`, adminToken, consent);
       await db.update(recipients).set({ addressCheckRequiredAt: new Date() }).where(eq(recipients.id, id));
       const token = tokenOf(social.id, "SOCIAL_WORKER");
-      for (const extra of [{ status: "ACTIVE" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }]) {
+      for (const extra of [{ status: "ACTIVE" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }, { isGuardianAlertEnabled: true }, { isGuardianAlertEnabled: false }]) {
         const res = await req("PATCH", `/recipients/${id}`, token, { name: "가상바뀜", ...extra });
         expect(res.status, JSON.stringify(extra)).toBe(403);
         expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       }
       const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
-      expect(row).toMatchObject({ name: "가상대상자", status: "PREPARING", agencyId });
+      expect(row).toMatchObject({ name: "가상대상자", status: "PREPARING", agencyId, isGuardianAlertEnabled: false });
       expect(row!.addressCheckRequiredAt).not.toBeNull();
+    });
+
+    it("사회복지사는 공유 알림을 켠 채로 등록할 수 없다(403, 만들지 않음)", async () => {
+      const social = await makeUser("SOCIAL_WORKER");
+      const before = (await db.select().from(recipients)).length;
+      const res = await req("POST", "/recipients", tokenOf(social.id, "SOCIAL_WORKER"), createBody({ isGuardianAlertEnabled: true }));
+      expect(res.status, res.raw).toBe(403);
+      expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      expect((await db.select().from(recipients)).length).toBe(before);
     });
 
     it("view=edit는 배정된 사회복지사에게 수정 화면 값을 주고 상세 주소 등은 주지 않는다", async () => {

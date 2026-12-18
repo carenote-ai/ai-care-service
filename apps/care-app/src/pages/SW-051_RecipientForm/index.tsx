@@ -25,10 +25,6 @@ const YES_NO = [
   { value: "yes", label: "예" },
   { value: "no", label: "아니오" },
 ] as const;
-const ON_OFF = [
-  { value: "yes", label: "켜기" },
-  { value: "no", label: "끄기" },
-] as const;
 
 const options = <V extends string>(labels: Record<V, string>) => (Object.keys(labels) as V[]).map((value) => ({ value, label: labels[value] }));
 
@@ -216,7 +212,7 @@ export function RecipientForm() {
             "비상연락망",
             <fieldset className="flex flex-col gap-4">
               <legend className="font-bold text-fg-strong">비상연락망</legend>
-              {isEdit ? <p className="text-meta text-fg-subtle">새로 입력한 목록으로 바뀝니다. 비워 두고 저장하면 비상연락망을 지웁니다.</p> : null}
+              {isEdit ? <p className="text-meta text-fg-subtle">새로 입력한 목록으로 바뀝니다. 비워 두면 바꾸지 않습니다.</p> : null}
               {form.emergencyContacts.length === 0 ? <p className="text-meta text-fg-subtle">입력한 비상연락처가 없습니다.</p> : null}
               {form.emergencyContacts.map((contact, index) => (
                 <div key={index} className="flex flex-wrap items-end gap-4 border-b border-divider pb-4">
@@ -271,7 +267,7 @@ export function RecipientForm() {
               value={form.livingNotes}
               onChange={(v) => set("livingNotes", v)}
               maxLength={500}
-              hint={isEdit ? "가족·경제·건강 요약. 비워 두고 저장하면 지웁니다." : "가족·경제·건강 요약. 기관용 보고서에만 씁니다."}
+              hint={isEdit ? "가족·경제·건강 요약. 비워 두면 바꾸지 않습니다." : "가족·경제·건강 요약. 기관용 보고서에만 씁니다."}
               error={err("livingNotes")}
             />,
           )}
@@ -283,7 +279,7 @@ export function RecipientForm() {
               value={form.healthNotes}
               onChange={(v) => set("healthNotes", v)}
               maxLength={300}
-              hint={isEdit ? "암호화해 저장합니다. 비워 두고 저장하면 지웁니다." : "암호화해 저장합니다. AI 참고용이며 보호자용에서 뺍니다."}
+              hint={isEdit ? "암호화해 저장합니다. 비워 두면 바꾸지 않습니다." : "암호화해 저장합니다. AI 참고용이며 보호자용에서 뺍니다."}
               error={err("healthNotes")}
             />,
           )}
@@ -323,7 +319,6 @@ export function RecipientForm() {
               hint="동의한 경우에만 사건 때 영상을 송출합니다."
             />
           ) : null}
-          <ChoiceChips label="보호자 공유 알림" options={ON_OFF} value={form.isGuardianAlertEnabled ? "yes" : "no"} onChange={(v) => set("isGuardianAlertEnabled", v === "yes")} />
         </Card>
 
         <div className="flex gap-4">

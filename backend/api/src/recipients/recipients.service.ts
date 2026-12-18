@@ -75,8 +75,8 @@ const iso = (date: Date | null): string | null => (date ? date.toISOString() : n
 
 const CursorPayload = z.object({ code: z.string() });
 
-/** 사회복지사의 수정 요청에 있으면 403 `AUTH_ROLE_FORBIDDEN`인 관리자 전용 필드(부록 B 352번). */
-const ADMIN_ONLY_UPDATE_FIELDS = ["status", "agencyId", "isAddressCheckResolved"] as const;
+/** 사회복지사의 수정 요청에 있으면 403 `AUTH_ROLE_FORBIDDEN`인 관리자 전용 필드(부록 B 352번). 보호자 공유 알림은 관리자가 켜고 끕니다(F-RCP-04 3). */
+const ADMIN_ONLY_UPDATE_FIELDS = ["status", "agencyId", "isAddressCheckResolved", "isGuardianAlertEnabled"] as const;
 
 type ListRow = Pick<
   repo.RecipientRow,
@@ -261,6 +261,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
         if (!self || self.deletedAt !== null || self.status !== "ACTIVE" || self.agencyId === null) {
           throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         }
+        // 보호자 공유 알림은 관리자가 켭니다(F-RCP-04 3). 사회복지사 등록은 꺼진 채로만 만듭니다.
+        if (body.isGuardianAlertEnabled) throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         agencyId = self.agencyId;
       } else if (body.agencyId === undefined) {
         // 관리자는 소속 기관이 필수입니다(계약은 사회복지사를 위해 선택 항목으로 둠, 부록 B 352번).

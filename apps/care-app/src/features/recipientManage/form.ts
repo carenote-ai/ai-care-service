@@ -1,7 +1,8 @@
 // `SW-051` 사회복지사의 대상자 등록·수정 폼(명세 02 F-RCP-02 표와 6번, 05장 SW-051, 이슈 #485).
 // 입력 항목과 검증은 관리자 `AD-041`과 같고(계약 `RecipientCreateRequest`로 검사), 소속 기관 칸은 없습니다(서버가 본인 기관으로 정함).
 // 상세 주소·비상연락망·생활환경·기저질환은 사회복지사에게 쓰기만 열려 있습니다(01장 3, 부록 B 352번, 보안 확인 전).
-// 그래서 수정할 때는 저장된 값을 받지 않고 빈 칸으로 두며, 사용자가 "새로 입력"을 고른 칸만 보냅니다.
+// 그래서 수정할 때는 저장된 값을 받지 않고 빈 칸으로 두며, 사용자가 "새로 입력"을 고르고 채운 칸만 보냅니다(비워 두면 그대로 둠, 05장 SW-051).
+// 보호자 공유 알림은 관리자가 켜고 끄므로(F-RCP-04 3) 이 폼에 없습니다. 등록하면 꺼진 채로 만들어집니다.
 import { RecipientCreateRequest, type BenefitType, type CareGroup, type RecipientDetail, type RecipientUpdateRequest, type ValidationFailedDetails } from "@ai-care/contracts";
 import { fieldReasonText, kstDateOf, kstMidnight } from "./labels.js";
 
@@ -36,7 +37,6 @@ export interface RecipientForm {
   healthConsentDate: string;
   isLiveVideoConsented: boolean;
   liveVideoConsentDate: string;
-  isGuardianAlertEnabled: boolean;
   /** 쓰기만 하는 칸 가운데 이번에 새로 입력해 보낼 칸. 새 등록은 모두 참입니다. */
   replace: Record<WriteOnlyField, boolean>;
 }
@@ -71,7 +71,6 @@ export function emptyForm(): RecipientForm {
     healthConsentDate: "",
     isLiveVideoConsented: false,
     liveVideoConsentDate: "",
-    isGuardianAlertEnabled: false,
     replace: { ...ALL_REPLACE },
   };
 }
@@ -95,7 +94,6 @@ export function formOf(detail: RecipientDetail): RecipientForm {
     healthConsentDate: kstDateOf(detail.healthConsentedAt),
     isLiveVideoConsented: detail.liveVideoConsentedAt !== null,
     liveVideoConsentDate: kstDateOf(detail.liveVideoConsentedAt),
-    isGuardianAlertEnabled: detail.isGuardianAlertEnabled,
     replace: { ...NONE_REPLACE },
   };
 }
@@ -129,7 +127,6 @@ function requestOf(form: RecipientForm) {
     collectionConsentedAt: dateOrNull(form.collectionConsentDate),
     healthConsentedAt: dateOrNull(form.healthConsentDate),
     liveVideoConsentedAt: form.isLiveVideoConsented ? dateOrNull(form.liveVideoConsentDate) : null,
-    isGuardianAlertEnabled: form.isGuardianAlertEnabled,
   };
 }
 
@@ -170,7 +167,7 @@ export function serverFieldErrors(form: RecipientForm, details: ValidationFailed
 }
 
 /**
- * 수정 본문: 처음 불러온 값과 달라진 필드와, "새로 입력"을 고른 쓰기 전용 칸만 보냅니다. 서버는 주소 필드가 실린 요청이면
+ * 수정 본문: 처음 불러온 값과 달라진 필드와, "새로 입력"을 고르고 채운 쓰기 전용 칸만 보냅니다. 서버는 주소 필드가 실린 요청이면
  * "주소 확인 필요"를 지우므로(부록 B 111·135번) 고치지 않은 주소를 보내지 않습니다. 바뀐 것이 없으면 `null`.
  */
 export function updateBodyOf(original: RecipientForm, form: RecipientForm, next: RecipientCreateRequest): RecipientUpdateRequest | null {
@@ -178,9 +175,13 @@ export function updateBodyOf(original: RecipientForm, form: RecipientForm, next:
   const writeOnly = new Set<string>(WRITE_ONLY_FIELDS);
   const body: Record<string, unknown> = {};
   for (const key of Object.keys(next) as (keyof RecipientCreateRequest)[]) {
-    if (key === "agencyId") continue;
+    // 소속 기관과 보호자 공유 알림은 관리자만 바꿉니다(부록 B 352번, F-RCP-04 3).
+    if (key === "agencyId" || key === "isGuardianAlertEnabled") continue;
     if (writeOnly.has(key)) {
-      if (form.replace[key as WriteOnlyField]) body[key] = next[key];
+      // 새로 입력을 골라도 비워 두면 보내지 않습니다(그대로 둠). 사회복지사는 이 칸을 지우지 못합니다.
+      const value = next[key];
+      const filled = Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined && value !== "";
+      if (form.replace[key as WriteOnlyField] && filled) body[key] = value;
       continue;
     }
     // 불러온 값이 지금 규칙에 맞지 않으면(옛 자료) 비교할 수 없어 그 필드를 보냅니다.
