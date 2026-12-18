@@ -178,7 +178,6 @@
     "gender",
     "addressRegion",
     "addressDetail",
-    "agencyId",
     "careGroup",
     "benefitType",
     "serviceStartDate",
