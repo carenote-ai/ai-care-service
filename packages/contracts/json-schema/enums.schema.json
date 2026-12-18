@@ -203,6 +203,16 @@
         "INACTIVE"
       ]
     },
+    "ActivationMissing": {
+      "type": "string",
+      "enum": [
+        "ASSIGNMENT",
+        "COLLECTION_CONSENT",
+        "HEALTH_CONSENT",
+        "ONLINE_DEVICE",
+        "ALERT_UNREACHABLE"
+      ]
+    },
     "DeviceStatus": {
       "type": "string",
       "enum": [
@@ -383,6 +393,7 @@
     "CameraLocation",
     "UserStatus",
     "RecipientStatus",
+    "ActivationMissing",
     "DeviceStatus",
     "NotificationChannel",
     "NotificationType",

@@ -49,11 +49,11 @@
 | POST | `/push-tokens` | 로그인 (승인 대기 계정도 허용), 대상자 폰 | F-AUTH-06, F-AUTH-11 | 푸시 토큰 등록 |
 | PATCH | `/push-tokens/{pushTokenId}` | 로그인, 대상자 폰 | F-AUTH-06 | 앱의 알림 권한과 "긴급" 채널이 꺼졌는지 보고 (회의1202 44번) |
 | DELETE | `/push-tokens/{pushTokenId}` | 로그인 | F-AUTH-06 | 푸시 토큰 삭제 |
-| POST | `/recipients/{recipientId}/recipient-registration-codes` | AD | F-AUTH-11 | 대상자 폰 등록 코드(QR) 발급 (`P1`) |
-| GET | `/recipients/{recipientId}/recipient-devices` | AD | F-AUTH-11 | 대상자 폰 등록 현황 |
+| POST | `/recipients/{recipientId}/recipient-registration-codes` | AD, CW(배정) | F-AUTH-11 | 대상자 폰 등록 코드(QR) 발급 (`P1`). CW는 자신이 배정된 대상자만, 아니면 403 `RECIPIENT_NOT_ASSIGNED` (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
+| GET | `/recipients/{recipientId}/recipient-devices` | AD, CW(배정) | F-AUTH-11 | 대상자 폰 등록 현황 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 | POST | `/recipient-devices` | 없음 (등록 코드) | F-AUTH-11 | 등록 코드를 대상자 폰 토큰으로 교환 |
 | GET | `/recipient-devices/me` | 대상자 폰 | F-AUTH-11 | 등록 상태, 진행 중인 도움 요청과 본인 확인 |
-| POST | `/recipient-devices/{recipientDeviceId}/revocation` | AD | F-AUTH-11 | 대상자 폰 연결 끊기. 이후 401 `DEVICE_TOKEN_REVOKED` |
+| POST | `/recipient-devices/{recipientDeviceId}/revocation` | AD, CW(배정) | F-AUTH-11 | 대상자 폰 연결 끊기. 이후 401 `DEVICE_TOKEN_REVOKED`. CW는 그 폰의 대상자에 배정되어 있어야 함 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 
 ### 2-2. 기관·대상자·배정
 
@@ -61,18 +61,19 @@
 |---|---|---|---|---|
 | GET, POST | `/agencies` | AD. 인증 없이 GET을 부르면 가입 화면용으로 ID와 이름만 줌 | F-RCP-01 | 기관 목록·등록 |
 | PATCH | `/agencies/{agencyId}` | AD | F-RCP-01 | 기관 수정 |
-| GET | `/recipients` | 담당자, GD, AD | F-RCP-02, 05, F-MON-01, F-OPS-07 | 대상자 목록. `view=dashboard`면 상태 요약 포함. `view=offline-cache`면 1·2차로 배정된 대상자의 번호·이름·전화번호만 줌(담당자 폰 저장용, 주소·건강정보 없음) `[팀장 결정 12/3]` (23번). 보호자 범위의 항목에 `agency: { name, phone }`(기관명과 기관 대표 전화) (v0.15 `[제안]`, 부록 B 220번) |
-| POST | `/recipients` | SW, AD | F-RCP-02 | 대상자 등록. `agencyId`는 관리자만 필수. 사회복지사가 등록하면 `agencyId`와 상관없이(보내지 않아도 됨) 본인 기관에 생기고 같은 트랜잭션에서 본인이 배정됨(1·2차 없음). 사회복지사가 보호자 공유 알림(`isGuardianAlertEnabled`)을 켜서 보내면 403 `AUTH_ROLE_FORBIDDEN`(공유 알림은 관리자가 켬, F-RCP-04 3). 사회복지사의 응답은 `RecipientDetail`(상세 주소·비상연락망·생활환경·기저질환 없음) (v0.19 `[제안]`, 부록 B 352번) |
-| GET | `/recipients/{recipientId}` | 담당자, GD, AD | F-RCP-02, 05 | 대상자 상세 (역할별 필드). 쿼리 `view=edit`는 배정된 사회복지사의 수정 화면(`SW-051`)용으로 `RecipientDetail`을 줌. 다른 역할은 403 `AUTH_ROLE_FORBIDDEN` (v0.19 `[제안]`, 부록 B 352번). 관리자 응답(`RecipientAdminDetail`, 등록·수정 응답 포함)에는 잘못된 자동 신고 수 `falseAutoCallCount`와 경고 여부 `isFalseAutoCallWarning`(F-INC-04 6번)이 있음 (v0.19 `[제안]`, 부록 B 354번) |
-| PATCH | `/recipients/{recipientId}` | AD, SW(배정) | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. 사회복지사는 배정된 대상자만 고치고, `status`·`agencyId`·`isAddressCheckResolved`·`isGuardianAlertEnabled`를 보내면 403 `AUTH_ROLE_FORBIDDEN`(공유 알림 켜기·끄기는 관리자만). 사회복지사의 응답은 `RecipientDetail` (v0.19 `[제안]`, 부록 B 352번). `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
+| GET | `/recipients` | 담당자, GD, AD | F-RCP-02, 05, F-MON-01, F-OPS-07 | 대상자 목록. 담당자 응답은 기본 목록에서도 `PREPARING` 항목마다 `activationMissing`을 싣습니다(`SW-050`의 "남은 조건 n개", v0.19 `[제안]`, 부록 B 356번). `view=dashboard`면 상태 요약 포함(기본은 `ACTIVE`만, `status=PREPARING`이면 준비 중 대상자와 항목마다 `activationMissing`, 8-4. 생활지원사 홈의 "운영 준비 중" 구역이 씀. v0.19 `[제안]`, 부록 B 356번). `view=offline-cache`면 1·2차로 배정된 대상자의 번호·이름·전화번호만 줌(담당자 폰 저장용, 주소·건강정보 없음) `[팀장 결정 12/3]` (23번). 보호자 범위의 항목에 `agency: { name, phone }`(기관명과 기관 대표 전화) (v0.15 `[제안]`, 부록 B 220번) |
+| POST | `/recipients` | SW, AD | F-RCP-02 | 대상자 등록. `agencyId`는 관리자만 필수. 사회복지사가 등록하면 `agencyId`와 상관없이(보내지 않아도 됨) 본인 기관에 생기고 같은 트랜잭션에서 본인이 배정됨(1·2차 없음). 사회복지사도 보호자 공유 알림(`isGuardianAlertEnabled`)을 켜서 보낼 수 있음(바뀜(12/18, 부록 B 356번): 이전에는 403). 사회복지사의 응답은 `RecipientDetail`(상세 주소·비상연락망·생활환경·기저질환 없음) (v0.19 `[제안]`, 부록 B 352번) |
+| GET | `/recipients/{recipientId}` | 담당자, GD, AD | F-RCP-02, 05 | 대상자 상세 (역할별 필드). 쿼리 `view=edit`는 배정된 사회복지사의 수정 화면(`SW-051`)용으로 `RecipientDetail`을 줌. 다른 역할은 403 `AUTH_ROLE_FORBIDDEN` (v0.19 `[제안]`, 부록 B 352번). 담당자 응답에는 준비 중인 대상자일 때 `activationMissing`(못 채운 조건, `ActivationMissing` 배열. 운영 중이면 없음)이 있음(v0.19 `[제안]`, 부록 B 356번). 관리자 응답(`RecipientAdminDetail`, 등록·수정 응답 포함)에는 잘못된 자동 신고 수 `falseAutoCallCount`와 경고 여부 `isFalseAutoCallWarning`(F-INC-04 6번)이 있음 (v0.19 `[제안]`, 부록 B 354번) |
+| PATCH | `/recipients/{recipientId}` | AD, SW(배정) | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. 사회복지사는 배정된 대상자만 고치고, `agencyId`·`isAddressCheckResolved`를 보내거나 `status`에 `INACTIVE` 말고 다른 값(`ACTIVE`, `PREPARING`)을 보내면 403 `AUTH_ROLE_FORBIDDEN`. 사회복지사는 `status: "INACTIVE"`(운영 종료)와 `isGuardianAlertEnabled`를 보낼 수 있음(바뀜(12/18, 부록 B 356번): 이전에는 `status`·`isGuardianAlertEnabled`도 403. **보안 확인 전**). 사회복지사의 응답은 `RecipientDetail` (v0.19 `[제안]`, 부록 B 352번). `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). 동의일을 저장하면 운영 조건을 다시 검사해 맞으면 자동으로 `ACTIVE`로 바꿈(2장 F-RCP-02 7번, 부록 B 356번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
 | GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약. 쿼리 `date`(`YYYY-MM-DD`, 한국 시간. 없으면 오늘) (v0.15 `[제안]`, 부록 B 229번) |
-| GET, PUT | `/recipients/{recipientId}/assignments` | AD (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체 |
-| GET | `/recipients/{recipientId}/guardians` | AD | F-RCP-04 | 연결된 보호자(커서). `id`(연결), `userId`, `name`, `relationship`, `linkedAt` (v0.19 `[제안]`, 부록 B 342번) |
-| POST | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 보호자 초대 코드 발급. 응답 `inviteId`, `code`(이 응답에만), `expiresAt` (v0.19 `[제안]`, 부록 B 342번) |
-| GET | `/recipients/{recipientId}/guardian-invites` | AD | F-RCP-04 | 초대 코드 목록(커서). `id`, `status`(`PENDING`·`USED`·`CANCELLED`·`EXPIRED`), `createdAt`, `expiresAt`, `usedAt`, `cancelledAt`. 코드 원문은 없음 (v0.19 `[제안]`, 부록 B 342번) |
-| DELETE | `/guardian-invites/{inviteId}` | AD | F-RCP-04 | 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED` (v0.19 `[제안]`, 부록 B 342번) |
+| GET, PUT | `/recipients/{recipientId}/assignments` | AD, SW(배정) (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체. SW의 PUT은 자신이 배정된 대상자만(403 `RECIPIENT_NOT_ASSIGNED`)이고 자신을 빼면 400 `VALIDATION_FAILED`(`details: { "assignments": "self_required" }`). 저장 뒤 운영 조건을 다시 검사 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
+| GET | `/recipients/{recipientId}/assignable-staff` | AD, SW(배정) | F-RCP-03 | 배정 후보: 그 대상자 기관의 `ACTIVE` 생활지원사·사회복지사. 항목은 `userId`, `name`, `role`, `isAlertReachable`뿐(전화번호·이메일 없음). 커서 없이 전체 (v0.19 `[제안]`, 부록 B 356번, 보안 확인 전) |
+| GET | `/recipients/{recipientId}/guardians` | AD, SW(배정) | F-RCP-04 | 연결된 보호자(커서). `id`(연결), `userId`, `name`, `relationship`, `linkedAt` (v0.19 `[제안]`, 부록 B 342번) |
+| POST | `/recipients/{recipientId}/guardian-invites` | AD, SW(배정) | F-RCP-04 | 보호자 초대 코드 발급. 응답 `inviteId`, `code`(이 응답에만), `expiresAt` (v0.19 `[제안]`, 부록 B 342번) |
+| GET | `/recipients/{recipientId}/guardian-invites` | AD, SW(배정) | F-RCP-04 | 초대 코드 목록(커서). `id`, `status`(`PENDING`·`USED`·`CANCELLED`·`EXPIRED`), `createdAt`, `expiresAt`, `usedAt`, `cancelledAt`. 코드 원문은 없음 (v0.19 `[제안]`, 부록 B 342번) |
+| DELETE | `/guardian-invites/{inviteId}` | AD, SW(배정) | F-RCP-04 | 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED` (v0.19 `[제안]`, 부록 B 342번) |
 | POST | `/guardians` | GD | F-AUTH-03 | 이미 가입한 보호자가 초대 코드로 대상자 추가 연결 |
-| DELETE | `/guardians/{guardianId}` | AD | F-RCP-04 | 보호자 연결 해제. 204 |
+| DELETE | `/guardians/{guardianId}` | AD, SW(배정) | F-RCP-04 | 보호자 연결 해제. 204. 보호자 관련 다섯 경로의 SW 권한은 자신이 배정된 대상자만(403 `RECIPIENT_NOT_ASSIGNED`) (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 
 ### 2-3. 기기
 
@@ -83,8 +84,8 @@
 | GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
 | GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
 | POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번). 요청·응답 이름과 오류는 이 표 아래 "`POST /devices` 요청·응답"을 봄(v0.19 `[제안]`, 부록 B 301~303번) |
-| PATCH | `/devices/{deviceId}` | AD | F-DEV-01, F-DET-08 | 위치 라벨 수정, 데모 모드 허용 |
-| POST | `/devices/{deviceId}/revocation` | AD | F-DEV-05 | 토큰 폐기 |
+| PATCH | `/devices/{deviceId}` | AD, CW(배정) | F-DEV-01, F-DEV-05, F-DET-08 | 위치 라벨·표시 이름 수정, 데모 모드 허용. CW는 그 기기의 대상자에 배정되어 있어야 하고(403 `RECIPIENT_NOT_ASSIGNED`), 데모 모드 허용을 보내면 403 `AUTH_ROLE_FORBIDDEN` (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
+| POST | `/devices/{deviceId}/revocation` | AD, CW(배정) | F-DEV-05 | 토큰 폐기. CW는 그 기기의 대상자에 배정되어 있어야 함 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
 | GET | `/devices/{deviceId}/shadow-model` | 기기 | F-DET-02, F-DEV-06 | 섀도 낙상 모델을 받을 presigned URL(유효 5분)과 SHA-256. 3-9 끝의 "섀도 모델 받기"를 봄 (v0.19, 부록 B 323번) |
 | GET | `/devices/{deviceId}/state` | 기기 | F-DET-07, F-ESC-11 | 현재 사건 모드·송출 지시. 사건 모드에서는 30초마다 부르고 쿼리에 자세 요약(`posture`: `PostureSummary`), 요청 번호(`recheckRequestId`), 순번(`seq`)을 실음. 좌표는 싣지 않음 `[팀장 결정 12/3]` (40번). 응답에 `recoveryPending`(bool. 그 대상자에게 `RECOVERY_PENDING` 사건이 있으면 참) (v0.15 `[제안]`, 부록 B 183번). 응답에 자세 요약에 실을 `recheckRequestId` (v0.15 `[제안]`, 부록 B 208번). 쿼리는 `posture`(`LYING`·`SIT_OR_STAND`·`NOT_VISIBLE`), `recheckRequestId`, `seq`이고 요청 번호를 실으면 순번과 자세 요약도 싣습니다(좌표 칸은 없음, contracts `DeviceStateQuery`). 재확인 중 요청 번호나 순번이 맞지 않으면 409 `RECHECK_DATA_REJECTED`(서버는 새 요청 번호를 냄)이고, 재확인 중인데 요청 번호 없이 온 요약은 오류가 아니라 재확인에 쓰지 않으며 응답의 `recheckRequestId`로 번호를 알려 줍니다. 감지 폰은 그 번호로 한 번 더 보냅니다. 순번은 같은 폰의 좌표와 이어 셉니다. v0.19 `[제안]` (#177) |
@@ -457,7 +458,7 @@
     "configVersion": "3f9a1c0b7e42",
     "profile": "operation",
     "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
-    "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
+    "recipient": { "status": "ACTIVE", "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
     "detection": { "inferenceFps": 15, "fall": { "scoreThreshold": 70, "stillConfirmSec": 30, "requireLying": true }, "lying": { "torsoAngleDeg": 60, "floorStillMin": 5, "sleepStillMin": 120, "afterRecoveryStillMin": 5 } }
   },
   "meta": { "serverTime": "2026-12-08T09:00:00+09:00" }
@@ -465,6 +466,7 @@
 ```
 
 - 응답에 대상자 이름·주소를 넣지 않습니다.
+- **대상자 운영 상태 (v0.19 추가, 부록 B 356번) `[제안]`:** `recipient.status`(`RecipientStatus`)를 더합니다. 감지 앱은 `ACTIVE`가 아니면 `DT-040`에 "운영 준비 중"을 보여 줍니다(2장 F-DEV-06 2번). 이 칸이 없는 응답(이 칸을 주기 전의 서버)은 `ACTIVE`로 읽습니다.
 - **낙상 감지 민감도 (v0.19 추가, 부록 B 327번) `[제안]`:** `detection`은 파일 값(`common` + `profile`)에서 낙상 판정 여섯 키(`fall.hip_drop_window_sec`, `fall.hip_drop_ratio`, `fall.torso_change_window_sec`, `fall.torso_change_deg`, `fall.still_after_lying_sec`, `alert.still_confirm_sec`)와 `fall.require_lying`을 관리자가 고른 묶음(2장 F-ADM-04)의 값으로 바꾼 값입니다. 프로필과 상관없이 묶음이 이깁니다. 서버는 응답을 만들 때마다 저장된 묶음을 읽습니다.
   - `detection.fall.requireLying`(불리언)을 더합니다. `false`이면 누움 조건 없이 무동작 확인으로 갑니다(3장 F-DET-02). 감지 앱은 이 칸이 없는 응답(이 칸을 주기 전의 서버)을 `true`로 읽습니다.
 - **낙상 클립 뒤 길이 (v0.19 추가, 부록 B 344번) `[제안]`:** `detection.fall.clipAfterSec`(0 이상 정수, `fall.clip_after_sec`)을 더합니다. 감지 앱은 이 칸이 없는 응답을 0(직전만 담던 동작)으로 읽습니다. 서버는 보관된 옛 설정 버전에 이 키가 없으면 0으로 읽어 옛 감지 앱의 직전 10초 클립을 검사합니다.
@@ -771,6 +773,7 @@
 ```
 
 - `level`은 `DANGER`(위험), `CAUTION`(주의), `NORMAL`(정상)입니다. 판단 규칙은 F-MON-01을 따르고 서버가 계산합니다.
+- **준비 중 대상자 (v0.19 추가, 부록 B 356번) `[제안]`:** `status=PREPARING`으로 부르면 항목마다 `activationMissing`(`ActivationMissing` 배열: `ASSIGNMENT`, `COLLECTION_CONSENT`, `HEALTH_CONSENT`, `ONLINE_DEVICE`, `ALERT_UNREACHABLE`)을 싣습니다. 서버가 운영 중 전환 검사(2장 F-RCP-02 7번)와 같은 함수로 계산합니다. 화면은 이 값으로 "남은 조건 n개"와 할 일을 보여 주고, `ALERT_UNREACHABLE`이면 배정 조회의 `isAlertReachable`로 사람을 찾습니다. 이때의 `meta.summary`는 화면이 쓰지 않습니다(홈 숫자는 기본 호출의 운영 중 대상자로만 셈).
 - `badges`: `INCIDENT_ACTIVE`, `INCIDENT_UNOBSERVED`(상태를 볼 수 없음), `RECOVERY_PENDING`(회복 확인 필요), `ESCALATED_119`, `LYING_CHECK`, `DEVICE_OFFLINE`, `TOO_DARK`, `VISIT_FLAG`, `FALSE_CALL_WARNING`(잘못된 자동 신고 2건, 관리자만). "지연"과 "미조치" 배지는 없앴습니다. `[팀장 결정 12/3]` (확인 1·5·8, 32번)
 
 ### 8-5. 홈 요약 (`GET /users/me/summary`)

@@ -4,7 +4,6 @@ import { ERRORS } from "../errors/index.js";
 import { without } from "../test-helpers.js";
 import { UserListItem, UserListQuery } from "../users/index.js";
 import {
-  ActivationMissing,
   GuardianRecipientListItem,
   RecipientActivationNotReadyDetails,
   RecipientActivity,
@@ -21,7 +20,7 @@ import {
   RecipientStaffDetail,
   RecipientUpdateRequest,
 } from "./index.js";
-import { CareGroup } from "../enums/index.js";
+import { ActivationMissing, CareGroup } from "../enums/index.js";
 
 const at = "2026-12-08T14:32:41+09:00";
 // 시험용 가짜 값. 실제 사람·주소·전화번호가 아닙니다.

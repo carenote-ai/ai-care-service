@@ -17,7 +17,7 @@
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { DashboardLevel } from "../data/monitoring.js";
-import { BenefitType, CareGroup, CameraLocation, IncidentType, RecipientStatus, Role } from "../enums/index.js";
+import { ActivationMissing, BenefitType, CareGroup, CameraLocation, IncidentType, RecipientStatus, Role } from "../enums/index.js";
 
 // ── 입력 항목 (F-RCP-02 표) ──
 
@@ -296,19 +296,6 @@ export const RecipientHasActiveIncidentDetails = z.object({
   onlineDeviceCount: z.number().int().nonnegative(),
 });
 export type RecipientHasActiveIncidentDetails = z.infer<typeof RecipientHasActiveIncidentDetails>;
-
-/** `ACTIVE`로 바꾸기 위한 조건 가운데 못 채운 것 (F-RCP-02 1번, F-RCP-03 3·5번, 01장 2). */
-export const ActivationMissing = z.enum([
-  /** 1차·2차 담당자와 사회복지사 1명 이상이 배정돼 있지 않음 */
-  "ASSIGNMENT",
-  "COLLECTION_CONSENT",
-  "HEALTH_CONSENT",
-  /** 온라인 감지 폰이 1대도 없음 */
-  "ONLINE_DEVICE",
-  /** 1·2차 가운데 "수신 가능"이 아닌 담당자가 있음 */
-  "ALERT_UNREACHABLE",
-]);
-export type ActivationMissing = z.infer<typeof ActivationMissing>;
 
 /** 409 `RECIPIENT_ACTIVATION_NOT_READY`의 `details`. 못 채운 조건을 모두 담습니다. */
 export const RecipientActivationNotReadyDetails = z.object({
