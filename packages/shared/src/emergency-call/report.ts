@@ -703,8 +703,9 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
         return { kind: "NO_CHANGE", reason: prepared.reason };
       }
       await publishChange(prepared.change);
+      const result = await deliver(outbox, request.incidentId, startedMs, false);
       if (prepared.isPayloadMissing) {
-        // 운영 알림은 사건마다 한 번(중복 방지 키)이고 사건 번호와 사유 코드만 담습니다. 못 보내도 접수는 이어집니다.
+        // 운영 알림은 사건마다 한 번(중복 방지 키)이고 사건 번호와 사유 코드만 담습니다. 119 호출이 끝난 뒤에 보내 호출을 늦추지 않고, 못 보내도 접수 결과는 그대로입니다.
         try {
           await deps.sendOpsAlert({
             kind: "EMERGENCY_CALL_PAYLOAD_MISSING",
@@ -718,7 +719,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
           logger.warn("신고 내용 없이 접수한 운영 알림을 보내지 못함", { traceId: prepared.change.traceId, incidentId: request.incidentId });
         }
       }
-      return deliver(outbox, request.incidentId, startedMs, false);
+      return result;
     },
     retryAcceptance(outbox, request) {
       return deliver(outbox, request.incidentId, clock.nowMs(), true);
