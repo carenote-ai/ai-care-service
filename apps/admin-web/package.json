@@ -25,6 +25,7 @@
   "dependencies": {
     "@ai-care/contracts": "workspace:*",
     "@ai-care/ui": "workspace:*",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"

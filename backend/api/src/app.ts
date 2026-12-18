@@ -23,6 +23,7 @@ import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
 import { adminOverviewRoutes, type AdminOverviewRoutesDeps } from "./admin-overview/overview.routes.js";
 import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
+import { testAnalysisRoutes, type TestAnalysisRoutesDeps } from "./test-analyses/test-analyses.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
 import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
 import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
@@ -82,6 +83,8 @@ export interface BuildAppOptions {
   recipientDevices?: RecipientDevicesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 검증용 영상 분석 `POST /test-analyses`(#195). 없으면 그 경로를 등록하지 않습니다. */
+  testAnalyses?: TestAnalysisRoutesDeps;
   /** 관리자 개요 `GET /admin/overview`(#191). 없으면 그 경로를 등록하지 않습니다. */
   adminOverview?: AdminOverviewRoutesDeps;
   /** 서버 없이 본 기록 올리기 `POST /offline-view-logs`(#123). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -231,6 +234,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.settings) {
         await v1.register(settingsRoutes(options.settings));
+      }
+      if (options.testAnalyses) {
+        await v1.register(testAnalysisRoutes(options.testAnalyses));
       }
       if (options.live) {
         await v1.register(liveRoutes(options.live));
