@@ -92,7 +92,7 @@ describe("일일 리포트 보호자용 전달본", () => {
     expect(omitted).toEqual(expect.arrayContaining(["이상 징후", "안부확인 업무내용(생활지원사 메모)", "정서 상세(위기 언급)", "카메라별 활동 시간·가동률"]));
   });
 
-  it("활동 요약 묶음이 없는 날(postureMinutes null)은 보호자 사본에 네 값 0을 싣고 AI 입력은 활동 없음이다 (부록 B 357번)", () => {
+  it("활동 요약 묶음이 없는 날(postureMinutes null)은 보호자 사본에 네 값 0을 싣고 AI 입력은 활동 없음이다 (부록 B 358번)", () => {
     const noBatch = { ...daily, activity: { ...daily.activity, postureMinutes: null } };
     expect(toGuardianDailyCopy(noBatch, subject, agency).copy.activity.postureMinutes).toEqual({ standing: 0, sitting: 0, lying: 0, absent: 0 });
     expect(buildGuardianInput(noBatch, []).activityMinutes).toBeNull();

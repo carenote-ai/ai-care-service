@@ -30,6 +30,8 @@ import {
   VisitLogUpdateRequest,
 } from "./visit-log/index.js";
 import {
+  AssignableStaffItem,
+  AssignmentSelfRequiredDetails,
   RecipientActivity,
   RecipientAdminDetail,
   RecipientAssignment,
@@ -218,6 +220,8 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "recipient-update-request": RecipientUpdateRequest,
   "recipient-assignment": RecipientAssignment,
   "recipient-assignments-replace-request": RecipientAssignmentsReplaceRequest,
+  "assignable-staff-item": AssignableStaffItem,
+  "assignment-self-required-details": AssignmentSelfRequiredDetails,
   "device-registration-code-create-request": DeviceRegistrationCodeCreateRequest,
   "device-registration-code-create-response": DeviceRegistrationCodeCreateResponse,
   "device-registration-code-status-response": DeviceRegistrationCodeStatusResponse,

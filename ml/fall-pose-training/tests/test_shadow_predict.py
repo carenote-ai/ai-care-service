@@ -55,13 +55,13 @@ def test_threshold_from_config():
     assert sp.record_threshold(CONFIG) == pytest.approx(0.58)
 
 
-@pytest.mark.parametrize("fps", [15, 14])
+@pytest.mark.parametrize("fps", [15, 14, 12, 11])
 def test_resample_to_15fps(fps):
     clip = make_clip("fall", fps)  # 기기에서 잰 fps 는 15 근처로 흔들림
     arr = sp.clip_to_array(clip)
     last_ms = clip["frames"][-1]["t"]  # 첫 프레임부터 마지막 프레임 시각까지를 15fps 격자로
     assert arr.shape == (int(last_ms * 15 / 1000) + 1, 33, 4)
-    assert 145 <= len(arr) <= 150
+    assert 145 <= len(arr) <= 151
 
 
 def test_skip_v1_low_fps_empty_short():

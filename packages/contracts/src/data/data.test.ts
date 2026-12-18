@@ -30,7 +30,7 @@ describe("일일 케어 리포트 본문 (6장 8-1)", () => {
     expect(DailyReportContent.safeParse(daily).success).toBe(true);
   });
 
-  it("postureMinutes는 묶음이 없는 날 null이고, 묶음이 있으면 0을 포함한 숫자다 (부록 B 357번)", () => {
+  it("postureMinutes는 묶음이 없는 날 null이고, 묶음이 있으면 0을 포함한 숫자다 (부록 B 358번)", () => {
     const zero = { standing: 0, sitting: 0, lying: 0, absent: 0 };
     expect(DailyReportContent.safeParse({ ...daily, activity: { ...daily.activity, postureMinutes: null } }).success).toBe(true);
     expect(DailyReportContent.safeParse({ ...daily, activity: { ...daily.activity, postureMinutes: zero } }).success).toBe(true);
@@ -88,6 +88,22 @@ describe("화면 응답 구조", () => {
     };
     expect(DashboardItem.safeParse(item).success).toBe(true);
     expect(DashboardItem.safeParse({ ...item, badges: ["DELAYED"] }).success).toBe(false);
+  });
+
+  it("준비 중 대상자의 대시보드 항목은 activationMissing을 싣고, 운영 중 항목에는 칸이 없다 (8-4, 부록 B 356번, #953)", () => {
+    const item = {
+      id: id(),
+      name: "가상대상자01",
+      level: "NORMAL",
+      badges: [],
+      lastMotionAt: null,
+      hasVisitLogToday: false,
+      devices: { total: 0, offline: 0, tooDark: 0 },
+      activeIncident: null,
+    };
+    expect(DashboardItem.parse(item).activationMissing).toBeUndefined();
+    expect(DashboardItem.parse({ ...item, activationMissing: ["ASSIGNMENT", "ONLINE_DEVICE"] }).activationMissing).toEqual(["ASSIGNMENT", "ONLINE_DEVICE"]);
+    expect(DashboardItem.safeParse({ ...item, activationMissing: ["NOPE"] }).success).toBe(false);
   });
 
   it("타임라인 줄 (8-6)", () => {

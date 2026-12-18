@@ -4,6 +4,8 @@ import { ERRORS } from "../errors/index.js";
 import { without } from "../test-helpers.js";
 import { UserListItem, UserListQuery } from "../users/index.js";
 import {
+  AssignableStaffItem,
+  AssignmentSelfRequiredDetails,
   GuardianRecipientListItem,
   RecipientActivationNotReadyDetails,
   RecipientActivity,
@@ -165,6 +167,14 @@ describe("대상자 응답 (허용 목록)", () => {
     for (const forbidden of FORBIDDEN_IN_LIST) expect(keys, forbidden).not.toContain(forbidden);
   });
 
+  it("준비 중 대상자에만 못 채운 조건 activationMissing이 있고, 칸이 없으면 운영 중이다 (부록 B 356번, #953)", () => {
+    const missing = ["ASSIGNMENT", "ONLINE_DEVICE"];
+    expect(RecipientListItem.parse({ ...listItem, status: "PREPARING", activationMissing: missing }).activationMissing).toEqual(missing);
+    expect(RecipientListItem.parse(listItem).activationMissing).toBeUndefined();
+    expect(RecipientListItem.safeParse({ ...listItem, activationMissing: ["UNKNOWN"] }).success).toBe(false);
+    for (const value of ActivationMissing.options) expect(RecipientListItem.safeParse({ ...listItem, activationMissing: [value] }).success, value).toBe(true);
+  });
+
   it("목록 항목은 필드를 빼지 않고 빈 값은 null이다", () => {
     expect(RecipientListItem.safeParse(without(listItem, "addressCheckRequiredAt")).success).toBe(false);
     expect(RecipientListItem.safeParse({ ...listItem, addressCheckRequiredAt: at }).success).toBe(true);
@@ -275,6 +285,31 @@ describe("담당자 배정 PUT·GET /recipients/{recipientId}/assignments (F-RCP
   });
 });
 
+describe("배정 후보와 배정 검증 사유 (F-RCP-03, 부록 B 356번, #953)", () => {
+  const candidate = { userId: randomUUID(), name: "가상지원사01", role: "CARE_WORKER", isAlertReachable: false };
+
+  it("배정 후보 항목은 허용 목록뿐이고 전화번호·이메일을 받지 않는다", () => {
+    expect(AssignableStaffItem.safeParse(candidate).success).toBe(true);
+    expect(AssignableStaffItem.safeParse({ ...candidate, role: "SOCIAL_WORKER" }).success).toBe(true);
+    expect(AssignableStaffItem.safeParse(without(candidate, "isAlertReachable")).success).toBe(false);
+    for (const key of ["phone", "email", "loginId", "alertPriority"]) {
+      expect(AssignableStaffItem.safeParse({ ...candidate, [key]: "x" }).success, key).toBe(false);
+    }
+  });
+
+  it("배정 후보의 역할은 생활지원사·사회복지사뿐이다", () => {
+    for (const role of ["ADMIN", "GUARDIAN", "RECIPIENT"]) expect(AssignableStaffItem.safeParse({ ...candidate, role }).success, role).toBe(false);
+  });
+
+  it("사회복지사가 자신을 뺀 저장의 details는 { assignments: \"self_required\" }뿐이다", () => {
+    expect(AssignmentSelfRequiredDetails.parse({ assignments: "self_required" })).toEqual({ assignments: "self_required" });
+    expect(AssignmentSelfRequiredDetails.safeParse({ assignments: "other" }).success).toBe(false);
+    expect(AssignmentSelfRequiredDetails.safeParse({ assignments: "self_required", userId: randomUUID() }).success).toBe(false);
+    // 오류 코드와 상태 코드는 기존 `VALIDATION_FAILED` 400 그대로입니다.
+    expect(ERRORS.VALIDATION_FAILED.httpStatus).toBe(400);
+  });
+});
+
 describe("사용자 목록 GET /users?status=ACTIVE (F-RCP-03 1번)", () => {
   it("status·role 필터와 커서를 받는다", () => {
     expect(UserListQuery.parse({ status: "ACTIVE" })).toEqual({ status: "ACTIVE", limit: 20 });
@@ -372,6 +407,13 @@ describe("대상자 담당자 상세·활동 요약 (#120)", () => {
     for (const key of extra) {
       expect(RecipientStaffDetail.safeParse({ ...staff, careGroup: CareGroup.options[0], [key]: "x" }).success).toBe(false);
     }
+  });
+
+  it("담당자 상세의 activationMissing은 준비 중일 때만 싣고 ActivationMissing 값만 받는다 (부록 B 356번, #953)", () => {
+    const base = { ...staff, careGroup: CareGroup.options[0] };
+    expect(RecipientStaffDetail.parse({ ...base, status: "PREPARING", activationMissing: ["COLLECTION_CONSENT", "ALERT_UNREACHABLE"] }).activationMissing).toEqual(["COLLECTION_CONSENT", "ALERT_UNREACHABLE"]);
+    expect(RecipientStaffDetail.parse(base).activationMissing).toBeUndefined();
+    expect(RecipientStaffDetail.safeParse({ ...base, activationMissing: ["ELSE"] }).success).toBe(false);
   });
 
   it("활동 요약은 24시간 칸이어야 하고 날짜는 없어도 된다", () => {

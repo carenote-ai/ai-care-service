@@ -47,14 +47,14 @@ TARGET_FPS = 15.0
 WINDOW_FRAMES = 45  # 15fps × 3초 (#805)
 STEP_SEC = 0.5  # 학습 때 클립 평가의 슬라이딩 간격(train_edge_models.build_val_clip_windows)
 LANDMARKS = 33
-MIN_FPS = 12.5  # 15fps 단계만 판정. 기기 fps 단계는 15·10·5라 그 사이 값으로 가름
+MIN_FPS = 11.0  # 15fps 단계만 판정. 실제 폰은 15fps로 두어도 12~13으로 재짐(12/18 운영 클립). 10·5fps 단계는 건너뜀
 BATCH_LIMIT = 500
 
 
 # 건너뛴 사유(shadow_predictions.skip_reason, 명세 07장 4-9 사유 값 표, #875)
 NO_CLIP = "NO_CLIP"  # 사건에 클립이 없음
 NO_Z = "NO_Z"  # 형식 버전 1(관절에 z 없음)
-LOW_FPS = "LOW_FPS"  # 15fps보다 낮은 클립(10·5fps). 늘려서 판정하지 않음
+LOW_FPS = "LOW_FPS"  # 잰 fps가 11 미만인 클립(10·5fps 단계). 늘려서 판정하지 않음
 NO_FRAMES = "NO_FRAMES"  # 프레임이 비어 있음
 BAD_SHAPE = "BAD_SHAPE"  # 관절 수·값 개수가 계약과 다름
 TOO_SHORT = "TOO_SHORT"  # 3초(45프레임) 이하라 2연속 판정에 창이 모자람

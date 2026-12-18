@@ -55,6 +55,19 @@
           "type": "null"
         }
       ]
+    },
+    "activationMissing": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "ASSIGNMENT",
+          "COLLECTION_CONSENT",
+          "HEALTH_CONSENT",
+          "ONLINE_DEVICE",
+          "ALERT_UNREACHABLE"
+        ]
+      }
     }
   },
   "required": [

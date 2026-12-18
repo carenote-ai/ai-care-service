@@ -63,7 +63,7 @@ describe("지운 값과 더한 값", () => {
 
   it("HELP_GRACE, SESSION_EXPIRING, ASSIGNMENT_CHANGED, VISIT_LOG_CHANGED가 있다", () => {
     expect(EscalationPhase.options).toContain("HELP_GRACE");
-    expect(NotificationType.options).toEqual(expect.arrayContaining(["SESSION_EXPIRING", "ASSIGNMENT_CHANGED", "VISIT_LOG_CHANGED"]));
+    expect(NotificationType.options).toEqual(expect.arrayContaining(["SESSION_EXPIRING", "ASSIGNMENT_CHANGED", "VISIT_LOG_CHANGED", "RECIPIENT_ACTIVATED"]));
   });
 
   it("INCIDENT_REALERT, INCIDENT_DELAYED, 알림 방식 DELAYED, REALERT가 없다", () => {
