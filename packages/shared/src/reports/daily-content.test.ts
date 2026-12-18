@@ -132,6 +132,13 @@ describe("평소 대비 비교 (#189, 명세 04 F-RPT-11)", () => {
     expect(content.anomalies.map((entry) => entry.code)).not.toContain("LYING_DOUBLED");
   });
 
+  it("1.96배는 lyingRatio가 2가 아니라 1.9이고 LYING_DOUBLED가 없다(화면 배수와 판정이 어긋나지 않음)", () => {
+    // 평균 25분, 그날 49분 = 1.96배
+    const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 49)], baselineConfig: config, pastActivityBatches: past(25) }, null);
+    expect(content.activity.baseline?.lyingRatio).toBe(1.9);
+    expect(content.anomalies.map((entry) => entry.code)).not.toContain("LYING_DOUBLED");
+  });
+
   it("묶음이 있는 날이 7일보다 적으면 baseline은 null(비교 자료 부족)이고 LYING_DOUBLED도 없다", () => {
     const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 60)], baselineConfig: config, pastActivityBatches: past(10, ["2026-12-05"]) }, null);
     expect(content.activity.baseline).toBeNull();

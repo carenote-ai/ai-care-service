@@ -58,7 +58,8 @@ export function compareWithBaseline(input: { todayLyingMinutes: number | null; p
     baseline: {
       days: days.length,
       postureMinutesAvg: { standing: round1(exact("standing")), sitting: round1(exact("sitting")), lying: round1(lyingAvg), absent: round1(exact("absent")) },
-      lyingRatio: ratio === null ? 0 : round1(ratio),
+      // 반올림하면 1.95~1.99배가 "2배"로 보이는데 판정(2배 이상)은 붙지 않아 모순이므로, 이상 소견 문장처럼 소수 둘째 자리부터 버립니다.
+      lyingRatio: ratio === null ? 0 : Math.floor(ratio * 10) / 10,
     },
     lyingDoubled: ratio !== null && ratio >= config.ratio ? { ratio, threshold: config.ratio, days: days.length } : null,
   };
