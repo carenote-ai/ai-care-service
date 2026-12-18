@@ -9,6 +9,8 @@
 //
 // 상세 `GET /recipients/{recipientId}`는 역할마다 형식이 다릅니다(F-RCP-05, 이슈 #120):
 // 담당자 `RecipientStaffDetail`, 관리자 `RecipientAdminDetail`, 보호자 `GuardianRecipientListItem`(목록 한 항목과 같음).
+// 사회복지사의 등록·수정(`SW-051`, 이슈 #485, 명세 부록 B 352번 `[제안]`, 열람 범위는 보안 확인 전): `POST`·`PATCH`의 응답과
+// `GET /recipients/{recipientId}?view=edit`는 `RecipientDetail`입니다. 상세 주소·비상연락망·생활환경·기저질환은 쓰기만 하고 응답에 싣지 않습니다.
 // 넣지 않은 것: `view=dashboard`(8-4, `DashboardItem`), `view=offline-cache`(#123),
 // 대상자 폰 등록 코드(F-AUTH-11), 보호자 초대·연결(F-RCP-04, `guardians/index.ts`).
 // 대리 동의와 서비스를 끝낸 대상자의 자료 보관은 정하지 않았습니다(부록 B 69번). 동의일 입력만 받습니다.
@@ -28,7 +30,8 @@ export const EmergencyContact = z.object({
 export type EmergencyContact = z.infer<typeof EmergencyContact>;
 
 /**
- * 대상자 등록 요청 `POST /recipients` (관리자). 구역(ROI)과 주민등록번호는 받지 않습니다(결정1126 이슈 6).
+ * 대상자 등록 요청 `POST /recipients` (사회복지사, 관리자). 구역(ROI)과 주민등록번호는 받지 않습니다(결정1126 이슈 6).
+ * 사회복지사가 등록하면 `agencyId`는 받되 쓰지 않고 본인 기관에 만들며, 같은 트랜잭션에서 본인을 배정합니다(1·2차 없음, 부록 B 352번).
  * 대상자 번호(`recipientCode`)는 서버가 만듭니다. 등록하면 상태는 `PREPARING`입니다.
  * 필수 항목이 빠지면 400 `VALIDATION_FAILED`와 필드별 사유(`ValidationFailedDetails`)입니다.
  * 취침 시간대의 기본값(22:00~06:00, 한국 시간)은 화면이 채워 보내고 서버는 기본값을 두지 않습니다(설정 키 없음).
@@ -70,7 +73,8 @@ export const RecipientStatusChange = z.enum(["ACTIVE", "INACTIVE"]);
 export type RecipientStatusChange = z.infer<typeof RecipientStatusChange>;
 
 /**
- * 대상자 수정 요청 `PATCH /recipients/{recipientId}` (관리자). 보낸 필드만 바꿉니다. 한 필드 이상은 있어야 합니다.
+ * 대상자 수정 요청 `PATCH /recipients/{recipientId}` (관리자, 배정된 사회복지사). 보낸 필드만 바꿉니다. 한 필드 이상은 있어야 합니다.
+ * - 사회복지사가 `status`·`agencyId`·`isAddressCheckResolved`를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다(부록 B 352번).
  * - 동의를 철회하려면 동의일을 `null`로 보냅니다(수집 동의 철회는 `INACTIVE`와 기기 토큰 폐기를 함께 합니다. #90 뒤 남은 조건).
  * - `status`: `ACTIVE`로 바꾸려면 조건이 모두 맞아야 합니다(409 `RECIPIENT_ACTIVATION_NOT_READY`). `INACTIVE`는 진행 중인 사건이 없을 때만입니다(409 `RECIPIENT_HAS_ACTIVE_INCIDENT`).
  * - `isAddressCheckResolved: true`면 "주소 확인 필요" 표시(`addressCheckRequiredAt`)를 지웁니다. 주소를 고친 요청도 함께 지웁니다(부록 B 111·135번). `false`는 받지 않습니다(값을 채우는 것은 안부확인 저장).
@@ -175,7 +179,18 @@ export const GuardianRecipientListItem = z.strictObject({
 export type GuardianRecipientListItem = z.infer<typeof GuardianRecipientListItem>;
 
 /**
- * 관리자 상세의 바탕(`RecipientAdminDetail`이 더해 씁니다). 담당자에게는 주지 않습니다(`RecipientStaffDetail`).
+ * `GET /recipients/{recipientId}` 쿼리. `view=edit`는 배정된 사회복지사의 등록·수정 화면(`SW-051`)용이고 응답은 `RecipientDetail`입니다.
+ * 다른 역할이 보내면 403 `AUTH_ROLE_FORBIDDEN`입니다(이슈 #485, 부록 B 352번 `[제안]`).
+ */
+export const RecipientDetailView = z.enum(["edit"]);
+export type RecipientDetailView = z.infer<typeof RecipientDetailView>;
+
+export const RecipientDetailQuery = z.object({ view: RecipientDetailView.optional() });
+export type RecipientDetailQuery = z.infer<typeof RecipientDetailQuery>;
+
+/**
+ * 관리자 상세의 바탕(`RecipientAdminDetail`이 더해 씁니다). 생활지원사에게는 주지 않습니다(`RecipientStaffDetail`).
+ * 사회복지사의 등록·수정 응답과 `view=edit` 응답도 이 형식입니다(상세 주소·비상연락망·생활환경·기저질환 없음, 부록 B 352번).
  * `onlineDeviceCount`는 켜져 있는(온라인) 감지 폰 수입니다. 화면이 `ACTIVE`가 아닌 상태로 바꿀 때 경고하는 데 씁니다(F-RCP-02 3번).
  */
 export const RecipientDetail = RecipientListItem.extend({
