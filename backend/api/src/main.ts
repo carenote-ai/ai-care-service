@@ -17,7 +17,7 @@ import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-c
 import { createCallCapGate, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
 import { createS3DocumentStorage } from "@ai-care/shared/documents";
 import { createS3ShadowModelUrlSigner, startServerAliveTicker } from "@ai-care/shared/devices";
-import { startOutboxRuntime } from "@ai-care/shared/queue";
+import { ALL_QUEUES, startOutboxRuntime } from "@ai-care/shared/queue";
 import { syncMlViewSettings } from "@ai-care/shared/db";
 import { combineVisitLogChangedHooks, createEmbedderFromEnv, createVisitFlagHook, createVisitLogChangedHook } from "@ai-care/shared/reports";
 import { createIoRedis, createMemoryRedisHub, liveKitConfigFromEnv } from "@ai-care/shared/realtime";
@@ -228,6 +228,20 @@ const app = await buildApp({
   // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
   agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 설정값 조회(#198)와 낙상 감지 민감도 고르기(#673). 위에서 한 번 읽은 프로필 이름과 값에, 고른 민감도 묶음은 요청 때 DB에서 읽어 덮습니다.
+  // 관리자 개요(#191). 큐에 남은 작업 수는 두 큐의 대략값을 더하고, 못 읽으면 개요에서 `null`로 둡니다.
+  adminOverview: env.AUTH_JWT_SECRET
+    ? {
+        db: database.db,
+        jwtSecret: env.AUTH_JWT_SECRET,
+        config,
+        readQueueBacklog: async () => {
+          const depth = queue.sqs.approximateDepth;
+          if (!depth) return null;
+          const counts = await Promise.all(ALL_QUEUES.map((name) => depth.call(queue.sqs, name)));
+          return counts.reduce((sum, count) => sum + count, 0);
+        },
+      }
+    : undefined,
   settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher

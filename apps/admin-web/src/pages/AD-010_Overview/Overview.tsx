@@ -1,17 +1,18 @@
-import { Badge, Button, Card, ForbiddenNotice, formatKstDate, InfoRows, ListState, type BadgeTone } from "@ai-care/ui";
-import type { CareGroup, RecipientStatus, UserStatus } from "@ai-care/contracts";
+import { Badge, Button, Card, Checkbox, ForbiddenNotice, formatKstDate, formatKstDateTime, InfoRows, ListState, StatGrid, type BadgeTone } from "@ai-care/ui";
+import type { AdminOverviewResponse, CareGroup, RecipientStatus, UserStatus } from "@ai-care/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, isForbidden, type RecipientListItem } from "../../api/index.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
 // 화면 문구는 명세 01장 4-4의 한국어 이름입니다.
+const USER_STATUS: Partial<Record<UserStatus, string>> = { ACTIVE: "사용 중", SUSPENDED: "정지" };
+
 const RECIPIENT_STATUS: Record<RecipientStatus, { label: string; tone: BadgeTone }> = {
   ACTIVE: { label: "운영 중", tone: "information" },
   PREPARING: { label: "등록 중", tone: "warning" },
   INACTIVE: { label: "중지", tone: "gray" },
 };
 const CARE_GROUP: Record<CareGroup, string> = { INTENSIVE: "중점", GENERAL: "일반", POST_DISCHARGE: "퇴원후" };
-const USER_STATUS: Partial<Record<UserStatus, string>> = { ACTIVE: "사용 중", SUSPENDED: "정지" };
 
 type ListLoad =
   | { kind: "loading" }
@@ -25,15 +26,39 @@ function listErrorMessage(error: unknown): string {
   return "대상자 목록을 불러오지 못했습니다.";
 }
 
+type Load = { kind: "loading" } | { kind: "error" } | { kind: "forbidden" } | { kind: "ready"; data: AdminOverviewResponse };
+
+const count = (value: number, unit: string) => `${value}${unit}`;
+
+/** 큐 속성을 읽지 못하면 서버가 `null`을 줍니다. 0건과 구분해 "확인 불가"로 보입니다(인프라 읽기 권한 확인 전). */
+const queueText = (value: number | null) => (value === null ? "확인 불가" : count(value, "건"));
+
+const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
+
 /**
- * `AD-010` 개요의 축소판(#84). 운영 도메인에서 배포·DB·인증이 붙었는지 확인하는 첫 화면입니다.
- * 명세의 숫자 카드(사건·기기·큐 등)는 아직 서버 API가 없어 넣지 않고, 이미 있는 `GET /users/me`와 `GET /recipients`만 보입니다.
+ * `AD-010` 개요(명세 02 F-ADM-01, 이슈 #191). 아래 대상자 목록은 #84가 둔 것을 그대로 남겼습니다(운영 연결 확인용). 오늘의 운영 숫자를 한 화면에서 봅니다. 읽기만 하고 조치·재배정은 없습니다.
+ * 사건 수치는 기본으로 테스트 사건을 뺀 값이고, 체크하면 테스트 사건을 포함한 값으로 바뀝니다. 대상자 개인정보는 서버가 숫자만 줍니다.
  */
 export function Overview() {
   const { me } = useSession();
   const { api } = useServices();
-  const [list, setList] = useState<ListLoad>({ kind: "loading" });
+  const [includeTest, setIncludeTest] = useState(false);
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
 
+  const loadOverview = useCallback(async () => {
+    setLoad({ kind: "loading" });
+    try {
+      setLoad({ kind: "ready", data: await api.getAdminOverview({ includeTest }) });
+    } catch (error) {
+      setLoad(isForbidden(error) ? { kind: "forbidden" } : { kind: "error" });
+    }
+  }, [api, includeTest]);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
+
+  const [list, setList] = useState<ListLoad>({ kind: "loading" });
   const loadFirst = useCallback(async () => {
     setList({ kind: "loading" });
     try {
@@ -60,6 +85,10 @@ export function Overview() {
     }
   }
 
+  const data = load.kind === "ready" ? load.data : null;
+  const restart = data?.lastRestartResult ?? null;
+  const batch = data?.dailyReportBatch ?? null;
+
   return (
     <>
       <h1 className="text-big font-bold text-fg-strong">개요</h1>
@@ -74,6 +103,82 @@ export function Overview() {
           ]}
         />
       </Card>
+      <Checkbox
+        label="테스트 사건 포함"
+        description="사건 수치(오늘의 사건, 진행 중, 이어 간, 마감이 지난)에만 적용됩니다. 기본은 테스트 사건을 뺀 값입니다."
+        checked={includeTest}
+        onChange={(event) => setIncludeTest(event.target.checked)}
+      />
+      {load.kind === "loading" ? <ListState state="loading" /> : null}
+      {load.kind === "error" ? <ListState state="error" errorMessage="개요를 불러오지 못했습니다." onRetry={() => void loadOverview()} /> : null}
+      {load.kind === "forbidden" ? <ForbiddenNotice onHome={() => void loadOverview()}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
+      {data ? (
+        <>
+          <Card title="오늘의 사건" titleAs="h2">
+            <p className="text-meta text-fg-subtle">
+              {formatKstDateTime(data.today.from)} 이후 감지한 사건 {data.includeTest ? "(테스트 사건 포함)" : "(테스트 사건 제외)"}
+            </p>
+            <StatGrid
+              label="오늘의 사건 수"
+              items={[
+                { label: "전체", value: count(data.incidents.total, "건") },
+                { label: "1차 알림 중", value: count(data.incidents.byStatus.NOTIFYING_1ST, "건") },
+                { label: "2차 알림 중", value: count(data.incidents.byStatus.NOTIFYING_2ND, "건") },
+                { label: "복구 확인 중", value: count(data.incidents.byStatus.RECOVERY_PENDING, "건") },
+                { label: "119 전환", value: count(data.incidents.byStatus.ESCALATED_119, "건") },
+                { label: "종료", value: count(data.incidents.byStatus.RESOLVED, "건") },
+                { label: "해제", value: count(data.incidents.byStatus.DISMISSED, "건") },
+                { label: "복구 뒤 이어 간 사건", value: count(data.incidents.resumedCount, "건") },
+              ]}
+            />
+            <StatGrid
+              label="지금 진행 중인 사건"
+              items={[
+                { label: "진행 중인 사건", value: count(data.incidents.inProgress, "건") },
+                { label: "마감이 지난 사건", value: count(data.incidents.overdueCount, "건") },
+              ]}
+            />
+          </Card>
+          <Card title="기기와 알림" titleAs="h2">
+            <StatGrid
+              label="기기와 알림 수치"
+              items={[
+                { label: "온라인 기기", value: count(data.devices.online, "대") },
+                { label: "끊긴 기기", value: count(data.devices.offline, "대") },
+                { label: "푸시 발송 실패(오늘 사건)", value: count(data.failedPushCount, "건") },
+                { label: "큐에 남은 작업", value: queueText(data.queueBacklogCount) },
+              ]}
+            />
+          </Card>
+          <Card title="사람" titleAs="h2">
+            <StatGrid
+              label="가입과 담당자 수치"
+              items={[
+                { label: "승인 대기 가입", value: count(data.pendingSignupCount, "건") },
+                { label: "수신 불가인 1·2차 담당자", value: count(data.assignees.unreachableCount, "명") },
+                { label: "오래 접속하지 않은 1·2차 담당자", value: count(data.assignees.inactiveCount, "명") },
+              ]}
+            />
+          </Card>
+          <Card title="정기 작업" titleAs="h2">
+            <InfoRows
+              label="정기 작업 결과"
+              rows={[
+                {
+                  label: "일일 리포트 배치",
+                  value: batch ? `${batch.targetDate}분 ${batch.created}/${batch.total}건${batch.ratio === null ? "" : ` (${percent(batch.ratio)})`}` : "기록 없음",
+                },
+                {
+                  label: "재기동 후 처리 결과",
+                  value: restart
+                    ? `${formatKstDateTime(restart.at)} · 타이머 ${restart.republishedTimerCount}건 다시 발행, 사건 ${restart.resumedIncidentCount}건 이어 감, 보고서 작업 ${restart.createdReportJobCount}건 등록`
+                    : "기록 없음",
+                },
+              ]}
+            />
+          </Card>
+        </>
+      ) : null}
       <Card title="대상자 목록" titleAs="h2">
         {list.kind === "loading" ? <ListState state="loading" /> : null}
         {list.kind === "error" ? <ListState state="error" errorMessage={list.message} onRetry={() => void loadFirst()} /> : null}
