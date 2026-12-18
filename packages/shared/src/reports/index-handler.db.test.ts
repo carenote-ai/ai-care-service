@@ -150,6 +150,17 @@ describe.skipIf(!TEST_DB_URL)("REPORT_INDEX 보고서 색인 (#165)", () => {
     expect(all).toContain(pseudonymToken("담당자", staffId, KEY));
   });
 
+  it("같은 기관 다른 대상자 이름이 메모에 있어도 임베딩 요청과 조각에 원문으로 없다(#897)", async () => {
+    const other = await createRecipient(db, agencyId);
+    await db.update(recipients).set({ name: "최이웃" }).where(eq(recipients.id, other.id));
+    const { report } = await fixture("APPROVED", daily("최이웃 어르신 댁에도 들러 안부를 확인함"));
+    await index(report.id);
+    const stored = (await chunksOf(report.id)).map((chunk) => chunk.contentPseudo);
+    expect(stored.length).toBeGreaterThan(0);
+    for (const text of [...stored, ...sentTexts]) expect(text).not.toContain("최이웃");
+    expect(stored.join("\n")).toContain(pseudonymToken("대상자", other.id, KEY));
+  });
+
   it("보호자용 전달본은 전달에 성공한 뒤에만 조각이 생기고 전달받은 보호자를 기록한다", async () => {
     const { report, guardianId } = await fixture();
     await db.insert(reportDeliveries).values({ reportId: report.id, audience: "GUARDIAN", channel: "APP_PUSH", guardianUserId: guardianId, status: "PENDING" });

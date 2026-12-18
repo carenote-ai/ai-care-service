@@ -8,7 +8,12 @@ import { createHmac } from "node:crypto";
 export interface NameAlias {
   name: string;
   alias: string;
+  /** 가명을 되돌릴 때 실명 대신 쓸 글(같은 기관의 다른 대상자는 "다른 분"). 없으면 실명 */
+  restoreAs?: string;
 }
+
+/** 이 글에 나온 사람이 지금 보는 사람에게 보일 수 없을 때 쓰는 말(F-CHAT-03 6번) */
+export const OTHER_PERSON_LABEL = "다른 분";
 
 /** 이름이 한 글자뿐이면 글 전체가 바뀔 수 있어 두 글자 이상만 바꿉니다. */
 const MIN_NAME_LENGTH = 2;
@@ -49,7 +54,7 @@ export function restoreNames(text: string, aliases: readonly NameAlias[]): strin
   if (entries.length === 0) {
     return text;
   }
-  const byAlias = new Map(entries.map((entry) => [entry.alias, entry.name.trim()]));
+  const byAlias = new Map(entries.map((entry) => [entry.alias, entry.restoreAs ?? entry.name.trim()]));
   const pattern = new RegExp([...byAlias.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|"), "g");
   return text.replace(pattern, (found) => byAlias.get(found) ?? found);
 }
@@ -71,6 +76,8 @@ export interface RelatedNames {
   /** 이 대상자에게 배정된 담당자 */
   staffNames?: readonly string[];
   guardianNames?: readonly string[];
+  /** 같은 기관의 다른 대상자. 메모에 잘못 적힌 이름도 LLM에 가기 전에 가리고, 되돌릴 때는 "다른 분"으로 둡니다(#897). */
+  otherRecipientNames?: readonly string[];
 }
 
 /** 이름마다 가명 하나. 같은 이름이 여러 역할에 있으면 앞의 것(대상자 → 생활지원사 → 담당자 → 보호자)을 씁니다. */
@@ -85,6 +92,7 @@ export function buildAliases(names: RelatedNames): NameAlias[] {
     ...numbered(names.careWorkerNames, "지원사"),
     ...numbered(names.staffNames ?? [], "담당자"),
     ...numbered(names.guardianNames ?? [], "보호자"),
+    ...numbered(names.otherRecipientNames ?? [], "다른분").map((entry) => ({ ...entry, restoreAs: OTHER_PERSON_LABEL })),
   ];
 }
 
