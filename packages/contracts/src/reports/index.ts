@@ -11,8 +11,10 @@
 // - 상세의 `evidence`(안부확인 원 기록·사건 타임라인), 미리 보기와 관리자 응답의 모양.
 // - 일괄 승인 `reportIds`는 1~100개, 중복 없음.
 // - 승인 응답은 바뀐 상태와 승인 시각·승인한 사람만 줍니다. 승인 요청은 본문이 없습니다(사건 보고서의 확인 조건은 서버가 `reports`에서 봅니다).
-// - 반려 요청은 `{ reason }`, 보완 완료(`regeneration`)는 일일 리포트면 본문이 없습니다(사건 보고서의 `supplement`는 `P1`).
+// - 반려 요청은 `{ reason }`, 보완 완료(`regeneration`)는 일일 리포트면 본문이 없습니다. 사건 보고서의 보완 완료는 `{ supplement }`입니다(`P1`, #178).
+//   입력 칸 한 개의 글자 수(2000자)와 다른 요청에 `supplement`를 실었을 때의 400은 명세가 정하지 않아 `[제안]`입니다.
 // - 보완 요청 목록(`ST-070`)은 `GET /reports?supplement=true`입니다. 생활지원사는 이 쿼리로만 목록을 읽습니다.
+//   반려된 사건 보고서는 그 사건을 조치한 담당자(생활지원사·사회복지사)의 목록에 나옵니다(#178).
 // - 반려 정보는 목록 줄과 상세의 `rejection`입니다. 누락 항목의 `field`는 안부확인 입력 항목 이름입니다.
 // 목록 줄과 상세에는 대상자 이름이 들어 있습니다(담당자 화면이라 배정된 대상자의 보고서만 나옵니다).
 import { z } from "zod";
@@ -40,7 +42,10 @@ export const ReportListQuery = CursorQuery.extend({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
-  /** 보완 요청 목록(`ST-070`): 반려됨과 반려 뒤 다시 만드는 중인 일일 리포트만. 생활지원사는 이 값을 보내야 합니다. */
+  /**
+   * 보완 요청 목록(`ST-070`): 반려됨과 반려 뒤 다시 만드는 중인 보고서. 일일 리포트는 보완을 요청받은 생활지원사(사회복지사는 배정된 대상자 전체),
+   * 사건 보고서는 그 사건을 조치한 담당자에게만 나옵니다(#178). 생활지원사는 이 값을 보내야 합니다.
+   */
   supplement: z
     .enum(["true", "false"])
     .transform((value) => value === "true")
@@ -158,6 +163,30 @@ export type ReportRejectionRequest = z.infer<typeof ReportRejectionRequest>;
 
 export const ReportRejectionResponse = z.looseObject({ id: Uuid, status: z.literal(ReportStatus.enum.REJECTED), rejectedAt: DateTime });
 export type ReportRejectionResponse = z.infer<typeof ReportRejectionResponse>;
+
+/** 사건 보고서 보완 입력 칸 한 개의 최대 글자 수. 명세가 정하지 않아 수정 요청의 글(`ReportEditRequest`, 2000자)에 맞췄습니다. `[제안]` */
+export const INCIDENT_SUPPLEMENT_TEXT_MAX = 2000;
+
+const supplementText = z.string().trim().min(1).max(INCIDENT_SUPPLEMENT_TEXT_MAX).optional();
+
+/**
+ * 사건 보고서 보완의 담당자 입력 칸(04 F-RPT-06 끝, 부록 B 226번, G-96): 원인, 이송 병원, 보호자 연락 결과, 향후 계획. 모두 선택입니다.
+ * 새 판의 `content.accident`(`cause`·`hospital`·`guardianContactResult`·`plan`)에 들어갑니다. 빈 칸은 보내지 않습니다(공백만 있으면 400).
+ */
+export const IncidentReportSupplement = z.strictObject({
+  cause: supplementText,
+  hospital: supplementText,
+  guardianContactResult: supplementText,
+  plan: supplementText,
+});
+export type IncidentReportSupplement = z.infer<typeof IncidentReportSupplement>;
+
+/**
+ * `POST /reports/{reportId}/regeneration` 요청 본문. 일일 리포트의 보완 완료와 다시 생성(F-RPT-10)은 `{}`(또는 본문 없음)입니다.
+ * `supplement`는 반려된 사건 보고서의 보완 완료에만 보냅니다. 그 밖의 요청에 실으면 400 `VALIDATION_FAILED`입니다. `[제안]`
+ */
+export const ReportRegenerationRequest = z.strictObject({ supplement: IncidentReportSupplement.optional() });
+export type ReportRegenerationRequest = z.infer<typeof ReportRegenerationRequest>;
 
 export const ReportRegenerationResponse = z.looseObject({ id: Uuid, status: z.literal(ReportStatus.enum.GENERATING), revision: z.number().int().positive() });
 export type ReportRegenerationResponse = z.infer<typeof ReportRegenerationResponse>;

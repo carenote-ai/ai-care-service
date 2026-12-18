@@ -25,6 +25,8 @@
 //   명세 06장 2는 `GET /emergency-calls`만 두었습니다. 신고 내용(이름·주소)은 줄을 누를 때만 보이고 조회마다 감사 로그를 남겨야 해서(01장 3, S13)
 //   목록에 싣지 않고 한 건 조회로 나눴습니다. 경로와 모양은 명세 반영 PR 전까지 `[제안]`입니다.
 // - 타임라인(`GET /incidents/{incidentId}/timeline`)의 한 줄은 `data/monitoring.ts`의 `TimelineEntry`(06장 8-6)를 그대로 씁니다.
+//   메모 줄은 `kind` `NOTE`, `source` `INPUT`, `detail` `{ text }`(06장 8-6의 예)입니다. 메모 추가 `POST /incidents/{incidentId}/timeline-notes`(#178)의
+//   요청(`text`, `notedAt`)·응답과 글자 수 500자는 명세 06장이 정하지 않아 `[제안]`입니다.
 //
 // - 다시 열기(F-INC-09, #179): 응답(`incidentId`, `reopenedFromId`), 상세의 `myPermissions.reopenUntil`("오탐 취소"를 누를 수 있는 마지막 시각)과
 //   `reopenedFromId`(새 사건에서 원래 사건으로 가는 연결), 원래 사건의 `close.linkedIncidentId`에 새 사건을 싣는 것. 명세 06장은 경로와
@@ -53,6 +55,7 @@ import {
 import { checkClipLandmarkSize, SkeletonClip } from "../messages/skeleton.js";
 import { IncidentMockFall } from "../mock-falls/index.js";
 import { Step } from "../messages/sqs.js";
+import { TimelineEntry } from "../data/monitoring.js";
 
 /** 사건 상세가 여는 화면: `RESPONSE`는 `ST-020`(사건 대응), `RECORD`는 `ST-031`(사건 기록). 판단은 서버가 하고 앱의 시계는 화면을 바꾸는 데만 씁니다. */
 export const IncidentView = z.enum(["RESPONSE", "RECORD"]);
@@ -540,6 +543,32 @@ export type IncidentOutcomeRequest = z.infer<typeof IncidentOutcomeRequest>;
 /** 결과 분류 응답 `200`의 `data`. 저장한 뒤의 사건 상세(`IncidentDetail`) 전체라 화면이 상세를 다시 부르지 않습니다. `[제안]` */
 export const IncidentOutcomeResponse = IncidentDetail;
 export type IncidentOutcomeResponse = IncidentDetail;
+
+// ── 타임라인 메모 `POST /incidents/{incidentId}/timeline-notes` (F-INC-06, 06장 2, 이슈 #178) ──
+
+/** 메모 글의 최대 글자 수. 명세가 정하지 않아 반려 사유(`SW-032`, 500자)에 맞췄습니다. `[제안]` */
+export const TIMELINE_NOTE_TEXT_MAX = 500;
+
+/**
+ * 메모 추가 요청. 배정된 담당자(생활지원사·사회복지사)가 "14:35 전화, 미수신"처럼 직접 한 일을 남깁니다(출처 `[입력]`).
+ * - `text`: 앞뒤 공백을 빼고 1~500자.
+ * - `notedAt`: 메모가 가리키는 시각(`incident_notes.noted_at`, 07장 4-4). 보내지 않으면 서버가 받은 시각입니다.
+ *   사건 감지 시각보다 앞이거나 서버 시각보다 뒤면 400 `VALIDATION_FAILED`입니다. `[제안]`
+ * 요청·응답의 모양은 명세 06장이 정하지 않아 `[제안]`입니다. 자동 기록을 고치거나 지우는 API는 두지 않습니다.
+ */
+export const TimelineNoteCreateRequest = z.strictObject({
+  text: z.string().trim().min(1).max(TIMELINE_NOTE_TEXT_MAX),
+  notedAt: DateTime.optional(),
+});
+export type TimelineNoteCreateRequest = z.infer<typeof TimelineNoteCreateRequest>;
+
+/** 메모 추가 응답 `201`의 `data`. 타임라인 한 줄(06장 8-6)과 같은 모양이고 `kind`는 `NOTE`, `source`는 `INPUT`, `detail`은 `{ text }`입니다. `[제안]` */
+export const TimelineNoteCreateResponse = TimelineEntry.extend({
+  kind: z.literal("NOTE"),
+  source: z.literal("INPUT"),
+  detail: z.looseObject({ text: z.string() }),
+});
+export type TimelineNoteCreateResponse = z.infer<typeof TimelineNoteCreateResponse>;
 
 /**
  * 결과를 분류할 수 있는 사건 상태: 끝난 사건(`RESOLVED`·`DISMISSED`)입니다(03장 F-INC-04 1번 "사건이 끝난 뒤").
