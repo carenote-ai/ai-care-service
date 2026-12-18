@@ -106,7 +106,7 @@ const throwIfProblems = (problems: VisitLogProblem[]): void => {
 const duplicateError = (existingVisitLogId: string) => appErrorOf("VISIT_LOG_DUPLICATE", { existingVisitLogId });
 
 const approvedError = (status: string) =>
-  appErrorOf("REPORT_STATUS_CONFLICT", { status, reason: "REPORT_APPROVED" }, "그 날짜의 일일 리포트가 승인되어 고치거나 취소할 수 없습니다.");
+  appErrorOf("REPORT_STATUS_CONFLICT", { status, reason: "REPORT_APPROVED" }, "그 날짜의 일일 리포트가 승인되어 기록을 저장·수정·취소할 수 없습니다.");
 
 /**
  * 그 날짜의 기록을 바꾸기 직전 확인(#895). 트랜잭션 안에서 `lockRecipientDate` 뒤에 부릅니다.
