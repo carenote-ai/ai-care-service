@@ -79,6 +79,10 @@
       "types": "./dist/audit-logs/index.d.ts",
       "default": "./dist/audit-logs/index.js"
     },
+    "./admin-overview": {
+      "types": "./dist/admin-overview/index.d.ts",
+      "default": "./dist/admin-overview/index.js"
+    },
     "./statistics": {
       "types": "./dist/statistics/index.d.ts",
       "default": "./dist/statistics/index.js"
