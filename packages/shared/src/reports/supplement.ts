@@ -9,7 +9,7 @@ import type { DbExecutor } from "../queue/outbox.js";
 // 조치(현장 대응·오탐·119 신고)를 기록한 담당자입니다. "다음 담당자에게 알림"(`ESCALATE_CHAIN`)은 넘긴 것이라 조치로 세지 않습니다.
 // 명세가 이 기준을 정하지 않아 `[제안]`입니다(사건 상세의 `action`이 "가장 나중 조치"인 것과 맞춤).
 
-const { incidentActions, recipientAssignments, reports, users, visitLogs } = schema;
+const { incidentActions, incidents, recipientAssignments, reports, users, visitLogs } = schema;
 
 const entered = (extra: SQL) =>
   sql`exists (select 1 from ${visitLogs} v where v.recipient_id = ${reports.recipientId} and v.visit_date = ${reports.reportDate} and v.status in ('CONFIRMED', 'SUPERSEDED') ${extra})`;
@@ -45,12 +45,22 @@ const incidentActorOf = (incidentIdSql: SQL) =>
 export const incidentSupplementVisibleTo = (userId: string): SQL =>
   sql`(${reports.type} = 'INCIDENT' and ${incidentActorOf(sql`${reports.incidentId}`)} = ${userId}::uuid)`;
 
-/** 사건 보고서의 보완을 맡는 담당자(조치한 담당자). 쓸 수 있는 계정이 아니거나 조치가 없으면 null입니다. */
+/**
+ * 사건 보고서의 보완을 맡는 담당자(조치한 담당자). 쓸 수 있는 계정이고 지금도 그 대상자에 배정돼 있어야 합니다.
+ * 아니거나 조치가 없으면 null입니다(반려는 409). 배정이 풀린 사람은 보완 목록에서도 보이지 않으므로 같은 기준을 둡니다.
+ */
 export async function findIncidentSupplementUser(db: DbExecutor, incidentId: string): Promise<string | null> {
   const [row] = await db
     .select({ userId: users.id })
     .from(users)
-    .where(and(sql`${users.id} = ${incidentActorOf(sql`${incidentId}::uuid`)}`, eq(users.status, "ACTIVE"), isNull(users.deletedAt)))
+    .where(
+      and(
+        sql`${users.id} = ${incidentActorOf(sql`${incidentId}::uuid`)}`,
+        eq(users.status, "ACTIVE"),
+        isNull(users.deletedAt),
+        sql`exists (select 1 from ${recipientAssignments} ra join ${incidents} i on i.recipient_id = ra.recipient_id where i.id = ${incidentId}::uuid and ra.user_id = ${users.id})`,
+      ),
+    )
     .limit(1);
   return row?.userId ?? null;
 }

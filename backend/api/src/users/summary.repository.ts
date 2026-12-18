@@ -1,4 +1,4 @@
-import { supplementVisibleTo } from "@ai-care/shared/reports";
+import { incidentSupplementVisibleTo, supplementVisibleTo } from "@ai-care/shared/reports";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
@@ -35,7 +35,7 @@ export async function countActiveIncidents(db: DbExecutor, userId: string): Prom
 /**
  * 보완 요청 수: 반려된(`REJECTED`) 일일 보고서 중 그 날짜의 안부확인을 내가 입력했거나, 입력한 사람이 없는 것(명세 04 F-RPT-06 3번).
  * 안부확인을 입력했다는 것은 확정(`CONFIRMED`)되었거나 새 기록으로 교체(`SUPERSEDED`)된 기록이 있다는 뜻입니다.
- * 사건 보고서의 반려(`P1`, 조치한 담당자에게 감)는 세지 않습니다.
+ * 반려된 사건 보고서(`P1`, #178)는 내가 그 사건을 조치한 담당자일 때 셉니다. 보완 요청 목록(`ST-070`)과 같은 기준입니다.
  */
 export async function countSupplementRequests(db: DbExecutor, userId: string): Promise<number> {
   const [row] = await db
@@ -43,10 +43,9 @@ export async function countSupplementRequests(db: DbExecutor, userId: string): P
     .from(reports)
     .where(
       and(
-        eq(reports.type, "DAILY"),
         eq(reports.status, "REJECTED"),
         sql`${reports.recipientId} in ${assignedRecipientIds(userId)}`,
-        supplementVisibleTo(userId),
+        sql`((${reports.type} = 'DAILY' and ${supplementVisibleTo(userId)}) or ${incidentSupplementVisibleTo(userId)})`,
       ),
     );
   return row?.count ?? 0;

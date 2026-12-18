@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { IncidentReportContent, idempotencyKey, ReportDetail, ReportListItem, ReportRegenerationResponse, TimelineEntry, TimelineNoteCreateResponse } from "@ai-care/contracts";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
@@ -11,6 +11,7 @@ import { createMockLlm } from "@ai-care/shared/documents";
 import { createEnvelope, createOutbox, processQueueMessage, type Outbox } from "@ai-care/shared/queue";
 import { createReportGenerateHandler, mockIncidentReportResponder } from "@ai-care/shared/reports";
 import { buildApp } from "../app.js";
+import { countSupplementRequests } from "../users/summary.repository.js";
 
 // 이슈 #178 완료 조건(타임라인 메모, 사건 보고서 반려·보완)을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다.
 // 사건·조치는 행을 직접 넣어 만들고(다른 이슈의 일을 앞당기지 않음), 사람·글은 모두 가상 값입니다.
@@ -296,6 +297,25 @@ describe.skipIf(!TEST_DB_URL)("타임라인 메모와 사건 보고서 반려·�
       const res = await request("POST", `/reports/${report.id}/rejection`, w.reviewer, { reason: "사유" });
       expect(res.status).toBe(409);
       expect((await reportOf(report.id)).status).toBe("PENDING_REVIEW");
+    });
+
+    it("조치한 담당자가 그 대상자 배정에서 빠졌으면 반려할 수 없다", async () => {
+      const w = await setup();
+      const report = await pendingReport(w);
+      await db.delete(recipientAssignments).where(and(eq(recipientAssignments.recipientId, w.recipient.id), eq(recipientAssignments.userId, w.actor.id)));
+      const res = await request("POST", `/reports/${report.id}/rejection`, w.reviewer, { reason: "사유" });
+      expect(res.status).toBe(409);
+      expect((await reportOf(report.id)).status).toBe("PENDING_REVIEW");
+      expect(await noticesOf(w.actor.id)).not.toContain("REPORT_REJECTED");
+    });
+
+    it("홈의 보완 요청 수에 반려된 사건 보고서가 조치한 담당자에게만 들어간다", async () => {
+      const w = await setup();
+      const report = await pendingReport(w);
+      expect(await countSupplementRequests(db, w.actor.id)).toBe(0);
+      expect((await request("POST", `/reports/${report.id}/rejection`, w.reviewer, { reason: "사유" })).status).toBe(200);
+      expect(await countSupplementRequests(db, w.actor.id)).toBe(1);
+      expect(await countSupplementRequests(db, w.passer.id)).toBe(0);
     });
   });
 });
