@@ -46,7 +46,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           summary: "대상자 목록(커서). 담당자는 배정된 대상자만, 관리자는 전체, 보호자는 연결된 운영 중 대상자의 허용 목록(이름·전화·상태·진행 중 사건·최근 보고서 전달 시각·기관). 상세 주소 없음. view=dashboard면 홈·대시보드 줄(상태 색·배지·기기·진행 중 사건, 운영 중인 대상자), view=offline-cache면 1·2차로 배정된 대상자의 번호·이름·전화번호만(담당자 폰 저장용)",
           querystring: RecipientListQuery,
         },
-        preHandler: guard({ roles: LIST_ROLES }),
+        onRequest: guard({ roles: LIST_ROLES }),
       },
       async (request, reply) => {
         const { view, ...query } = request.query;
@@ -82,7 +82,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           summary: "대상자 등록(사회복지사, 관리자). 등록하면 PREPARING. 사회복지사는 본인 기관에 만들고 본인이 배정되며 응답에 상세 주소 등이 없음",
           body: RecipientCreateRequest,
         },
-        preHandler: guard({ roles: EDIT_ROLES }),
+        onRequest: guard({ roles: EDIT_ROLES }),
       },
       async (request, reply) => {
         const created = await service.create(requireAuthUser(request), request.body, request.traceId);
@@ -101,7 +101,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           params,
           querystring: RecipientDetailQuery,
         },
-        preHandler: guard({ roles: LIST_ROLES }),
+        onRequest: guard({ roles: LIST_ROLES }),
       },
       async (request, reply) => {
         const actor = requireAuthUser(request);
@@ -122,7 +122,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
       "/recipients/:recipientId/activity",
       {
         schema: { tags: ["recipients"], summary: "날짜별 활동 요약(배정된 담당자). date는 한국 날짜이고 없으면 오늘", params, querystring: RecipientActivityQuery },
-        preHandler: guard({ roles: ["CARE_WORKER", "SOCIAL_WORKER"] }),
+        onRequest: guard({ roles: ["CARE_WORKER", "SOCIAL_WORKER"] }),
       },
       async (request, reply) => {
         reply.header("cache-control", "no-store");
@@ -139,7 +139,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           params,
           body: RecipientUpdateRequest,
         },
-        preHandler: guard({ roles: EDIT_ROLES }),
+        onRequest: guard({ roles: EDIT_ROLES }),
       },
       async (request, reply) => {
         const updated = await service.update(requireAuthUser(request), request.params.recipientId, request.body, request.traceId);
@@ -152,7 +152,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
       "/recipients/:recipientId/assignments",
       {
         schema: { tags: ["recipients"], summary: "담당자 배정 조회. 관리자와 그 대상자에 배정된 담당자. 담당자마다 수신 가능 여부", params },
-        preHandler: guard({ roles: STAFF_AND_ADMIN }),
+        onRequest: guard({ roles: STAFF_AND_ADMIN }),
       },
       async (request) => ok(request.traceId, await service.getAssignments(requireAuthUser(request), request.params.recipientId)),
     );
@@ -165,7 +165,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           summary: "배정 후보(관리자, 배정된 사회복지사). 그 대상자 기관의 ACTIVE 생활지원사·사회복지사의 아이디·이름·역할·수신 가능 여부. 전화번호·이메일 없음, 커서 없이 전체",
           params,
         },
-        preHandler: guard({ roles: EDIT_ROLES }),
+        onRequest: guard({ roles: EDIT_ROLES }),
       },
       async (request, reply) => {
         reply.header("cache-control", "no-store");
@@ -182,7 +182,7 @@ export function recipientRoutes(deps: RecipientRoutesDeps) {
           params,
           body: RecipientAssignmentsReplaceRequest,
         },
-        preHandler: guard({ roles: EDIT_ROLES }),
+        onRequest: guard({ roles: EDIT_ROLES }),
       },
       async (request) =>
         ok(request.traceId, await service.replaceAssignments(requireAuthUser(request), request.params.recipientId, request.body, request.traceId)),

@@ -57,7 +57,7 @@ export function actionRoutes(deps: ActionRoutesDeps) {
           params,
           body: ActionRequest,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await service.record(requireAuthUser(request), request.params.incidentId, request.body, request.traceId)),
     );
@@ -72,7 +72,7 @@ export function actionRoutes(deps: ActionRoutesDeps) {
           params,
           body: CloseCheckReplyRequest,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await checks.replyCloseCheck(requireAuthUser(request), request.params.incidentId, request.body, request.traceId)),
     );
@@ -86,7 +86,7 @@ export function actionRoutes(deps: ActionRoutesDeps) {
           params,
           body: DispatchCheckRequest,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request) => ok(request.traceId, await checks.replyDispatchCheck(requireAuthUser(request), request.params.incidentId, request.body, request.traceId)),
     );

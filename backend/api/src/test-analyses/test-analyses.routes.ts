@@ -28,7 +28,7 @@ export function testAnalysisRoutes(deps: TestAnalysisRoutesDeps) {
           summary: "검증용 좌표 판정. 관리자만. 브라우저가 뽑은 좌표와 정답을 보내면 서버의 지금 감지 설정으로 판정해 결과·점수·정탐/오탐을 돌려줌. 저장하지 않고 사건·알림을 만들지 않음",
           body: TestAnalysisRequest,
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         reply.header("cache-control", "no-store");

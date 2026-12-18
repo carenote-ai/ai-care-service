@@ -387,6 +387,23 @@ describe("ST-030 줄의 모양", () => {
   });
 });
 
+describe("ST-030 새 사건으로 이어져 끝난 사건(이슈 401)", () => {
+  it("상태에 '새 사건으로 이어짐'만 보이고 '조치 완료'·'조치 전'·남는 ' · '가 없으며, 다른 끝난 줄은 그대로다", async () => {
+    await openList(({ server }) => {
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, recipientName: "이어짐", outcome: null, action: null, close: { closeMethod: "NEW_INCIDENT", linkedIncidentId: null }, detectedAgoSec: 3600 }));
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, recipientName: "그대로", outcome: "REAL_FALL", detectedAgoSec: 7200 }));
+    });
+    const chained = (await screen.findByText("이어짐")).closest("a")!;
+    const normal = screen.getByText("그대로").closest("a")!;
+    expect(chained.textContent).toContain("새 사건으로 이어짐");
+    expect(chained.textContent).not.toMatch(/조치 완료|조치 전|조치 /);
+    expect(chained.textContent).toContain("결과 분류 전");
+    expect(chained.textContent).not.toContain(" · 결과");
+    expect(normal.textContent).toContain("조치 완료");
+    expect(normal.textContent).toContain("조치 현장 대응 · 결과 실제 낙상");
+  });
+});
+
 describe("ST-030 끝난 사건을 누르면 사건 기록(ST-031)", () => {
   it("조치 버튼도 상세 주소도 없는 기록 화면이 열린다", async () => {
     await openList(({ server }) => {
