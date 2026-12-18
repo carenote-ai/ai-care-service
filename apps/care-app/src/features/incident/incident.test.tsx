@@ -454,6 +454,23 @@ describe("열람(READ) 보고", () => {
     expect(server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(1);
   });
 
+  it("화면이 떠 있는 동안 myNotification.id가 새 ID로 바뀌면 새 ID로 한 번 더 보내고, 같은 ID로 다시 받으면 더 보내지 않는다 (이슈 318)", async () => {
+    const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: true });
+    await respond();
+    const firstId = incident.myNotificationId!;
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId: firstId, status: "READ" }]));
+    // 같은 ID로 상세를 다시 받아도 더 보내지 않는다.
+    act(() => server.incidents.update(incident.id, {}));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.notificationEvents).toHaveLength(1);
+    // 2차로 넘어가 2차 알림 ID가 오면 그 ID로 보낸다.
+    const secondId = "31000000-0000-4000-8000-0000000000bb";
+    act(() => server.incidents.update(incident.id, { status: "NOTIFYING_2ND", myNotificationId: secondId }));
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId: firstId, status: "READ" }, { notificationId: secondId, status: "READ" }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.notificationEvents).toHaveLength(2);
+  });
+
   it("라우터 상태의 알림 ID와 myNotification.id가 둘 다 있으면 라우터 상태 값만 보낸다", async () => {
     const stateId = "30000000-0000-4000-8000-0000000000aa";
     const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: true }, { state: { notificationId: stateId } });

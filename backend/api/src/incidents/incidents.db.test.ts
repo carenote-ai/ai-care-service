@@ -850,6 +850,28 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(res.body.data.myNotification).toEqual({ id: latest.id, step: 2 });
     });
 
+    it("같은 시각의 1·2차 알림이 있으면 2차를 고른다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_2ND", currentStep: 2 });
+      const first = await makeNotification(incident.id, s.primary.id, { step: 1 });
+      const second = await makeNotification(incident.id, s.primary.id, { step: 2 });
+      await db.update(notifications).set({ createdAt: sql`now()` as unknown as Date }).where(eq(notifications.incidentId, incident.id));
+      const rows = await db.select({ id: notifications.id, at: notifications.createdAt }).from(notifications).where(eq(notifications.incidentId, incident.id));
+      expect(new Set(rows.map((r) => r.at.getTime())).size).toBe(1); // 두 행의 시각이 정말 같아야 이 시험이 뜻이 있다
+      expect(second.id).not.toBe(first.id);
+      const res = await detail(incident.id, s.primary);
+      expect(res.body.data.myNotification).toEqual({ id: second.id, step: 2 });
+    });
+
+    it("step이 있어도 체인 알림 종류가 아닌 알림은 고르지 않는다", async () => {
+      const s = await setup();
+      const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST" });
+      const chain = await makeNotification(incident.id, s.primary.id, { step: 1, secondsAgo: 30 });
+      await makeNotification(incident.id, s.primary.id, { step: 2, type: "INCIDENT_CLOSED", channel: "GENERAL", secondsAgo: 1 });
+      const res = await detail(incident.id, s.primary);
+      expect(res.body.data.myNotification).toEqual({ id: chain.id, step: 1 });
+    });
+
     it("알림을 받지 않은 배정 담당자는 null이다", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id, s.camera.id, { status: "NOTIFYING_1ST" });

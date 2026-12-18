@@ -106,7 +106,8 @@ export function useExtendContactView(accountId: string, incidentId: string) {
  * 화면에 들어온 시점의 열람(`READ`) 보고(명세 03 F-NTF-03). 로그인 토큰으로 부르고 `ackToken`은 싣지 않습니다.
  * - 알림 ID는 호출하는 화면이 고릅니다(푸시로 받은 값 → 사건 상세의 `myNotification.id`). 둘 다 없으면 `notificationId`가 `null`이라 보내지 않습니다. 열람 처리와 단계 판단은 서버가 합니다.
  * - 실패하면 최대 3번 다시 보냅니다. 서버가 거절한 요청(4xx)은 다시 보내지 않습니다. 다시 보내는 간격은 명세에 없어 바로 다시 보냅니다.
- * - 같은 알림은 이 화면이 떠 있는 동안 한 번만 보냅니다. 계정이 바뀌면 이 화면이 사라지므로 다음 계정이 보내지 않습니다.
+ * - 화면이 떠 있는 동안 알림 ID가 바뀌면(예: 상세를 다시 받았더니 2차 알림 ID가 옴) 새 ID로 한 번 더 보냅니다. 마지막으로 보낸 ID 하나만 기억하므로 같은 ID가 이어서 오면 더 보내지 않고, A → B → A로 바뀌면 A를 다시 보냅니다. 같은 (알림, 상태)의 중복은 서버가 막습니다.
+ * - 계정이 바뀌면 이 화면이 사라지므로 다음 계정이 보내지 않습니다.
  */
 export function useReadReport(notificationId: string | null, active: boolean) {
   const { api } = useServices();
