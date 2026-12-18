@@ -97,6 +97,19 @@ export type UserStatus = z.infer<typeof UserStatus>;
 export const RecipientStatus = z.enum(["PREPARING", "ACTIVE", "INACTIVE"]);
 export type RecipientStatus = z.infer<typeof RecipientStatus>;
 
+/** `ACTIVE`로 바꾸기 위한 조건 가운데 못 채운 것 (F-RCP-02 1·7번, F-RCP-03 3·5번, 명세 1장 2·4-4, 부록 B 356번). */
+export const ActivationMissing = z.enum([
+  /** 1차·2차 담당자와 사회복지사 1명 이상이 배정돼 있지 않음 */
+  "ASSIGNMENT",
+  "COLLECTION_CONSENT",
+  "HEALTH_CONSENT",
+  /** 온라인 감지 폰이 1대도 없음 */
+  "ONLINE_DEVICE",
+  /** 1·2차 가운데 "수신 가능"이 아닌 담당자가 있음 */
+  "ALERT_UNREACHABLE",
+]);
+export type ActivationMissing = z.infer<typeof ActivationMissing>;
+
 /** 기기 상태. 온라인 여부는 heartbeat로 계산하므로 값에 없습니다. */
 export const DeviceStatus = z.enum(["ACTIVE", "REVOKED"]);
 export type DeviceStatus = z.infer<typeof DeviceStatus>;
@@ -134,6 +147,8 @@ export const NotificationType = z.enum([
   "VISIT_LOG_CHANGED",
   // 도움 요청 1시간 상한을 넘었을 때 1차 담당자에게 가는 일반 알림(F-DET-05, 보안 SR-35, #170). 명세 표에 없던 값이라 `[제안]`입니다.
   "HELP_REQUEST_LIMITED",
+  // 대상자가 조건을 모두 채워 자동으로 운영 중이 됐을 때 1·2차 담당자에게 가는 일반 알림(F-RCP-02 7번, 부록 B 356번). `[제안]`입니다.
+  "RECIPIENT_ACTIVATED",
 ]);
 export type NotificationType = z.infer<typeof NotificationType>;
 
@@ -227,6 +242,7 @@ export const ENUMS = {
   CameraLocation,
   UserStatus,
   RecipientStatus,
+  ActivationMissing,
   DeviceStatus,
   NotificationChannel,
   NotificationType,
