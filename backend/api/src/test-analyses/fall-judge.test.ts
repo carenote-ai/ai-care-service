@@ -1,6 +1,6 @@
 import { applyFallSensitivityPreset, loadConfig, type FallSensitivityPresetName } from "@ai-care/shared";
 import { describe, expect, it } from "vitest";
-import { FallJudge, judgeFrames, scoreOf, type JudgeRules, type LandmarkTuple, type PoseFrame } from "./fall-judge.js";
+import { FallJudge, judgeFrames, roundFeature, scoreOf, type JudgeRules, type LandmarkTuple, type PoseFrame } from "./fall-judge.js";
 
 // 감지 앱 판정(Kotlin `FallJudge`)을 옮긴 서버 판정의 시험. 합성한 좌표(가상 값)로 같은 결과가 나오는지 봅니다.
 // 시간·횟수는 설정 파일 값에서 계산합니다(테스트에 숫자를 직접 쓰지 않음, #150 결정).
@@ -170,5 +170,29 @@ describe("의심 점수 (감지 앱 FallScore와 같은 식)", () => {
   it("몸통 각도는 기준 각도 이상이고 걸린 시간이 기준 안일 때만 붙는다", () => {
     expect(scoreOf(normal, { ...none, torsoAngleChangeDeg: fall.torso_change_deg, torsoAngleChangeSec: fall.torso_change_window_sec })).toBe(fall.weight_torso_change);
     expect(scoreOf(normal, { ...none, torsoAngleChangeDeg: fall.torso_change_deg, torsoAngleChangeSec: fall.torso_change_window_sec + 0.01 })).toBe(0);
+  });
+});
+
+describe("특징값 반올림 (감지 앱 roundFeature와 같은 소수 둘째 자리)", () => {
+  it("아주 작은 값은 NaN이 아니라 0이다(지수 표기 글자가 되는 값)", () => {
+    for (const tiny of [1e-17, -1e-17, 2.5e-7, 1e-7, 0.004, -0.004]) {
+      expect(roundFeature(tiny)).toBe(0);
+    }
+    expect(Object.is(roundFeature(-1e-17), 0)).toBe(true);
+  });
+
+  it("소수 셋째 자리는 절댓값이 커지는 쪽으로 반올림한다", () => {
+    expect(roundFeature(0.005)).toBe(0.01);
+    expect(roundFeature(-0.005)).toBe(-0.01);
+    expect(roundFeature(1.234)).toBe(1.23);
+    expect(roundFeature(1.235)).toBe(1.24);
+    expect(roundFeature(0)).toBe(0);
+  });
+
+  it("몸이 거의 가만히 있는 영상(아주 작은 하강 속도)에서도 판정이 NaN 없이 끝난다", () => {
+    // 서 있는 자세에서 좌표가 1e-9씩만 흔들려도 특징값이 NaN이 되어 낙상을 놓치지 않습니다.
+    const jitter = frames([standingFor(0, sec(3))]).map((f, i) => ({ ...f, landmarks: f.landmarks.map(([x, y, z, c]) => [x, y + (i % 2) * 1e-9, z, c] as LandmarkTuple) }));
+    const fall = fallClip(normal).filter((f) => f.timestampMs >= sec(3));
+    expect(judgeFrames(normal, [...jitter, ...fall])).not.toBeNull();
   });
 });

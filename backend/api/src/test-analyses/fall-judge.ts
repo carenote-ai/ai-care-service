@@ -1,3 +1,4 @@
+import { LANDMARK_COUNT } from "@ai-care/contracts";
 import type { DetectionConfig } from "@ai-care/shared";
 
 // 검증용 영상 분석(F-DET-09, 이슈 #195)의 서버 판정. 감지 앱(Kotlin) `apps/detector-android/.../detect/judge/`의
@@ -165,7 +166,7 @@ class BodyMeasure {
 
 /** MediaPipe 관절 번호(contracts `POSE_LANDMARKS`의 자리) */
 const J = { LEFT_SHOULDER: 11, RIGHT_SHOULDER: 12, LEFT_HIP: 23, RIGHT_HIP: 24, LEFT_KNEE: 25, RIGHT_KNEE: 26, LEFT_ANKLE: 27, RIGHT_ANKLE: 28 } as const;
-const JOINT_COUNT = 33;
+const JOINT_COUNT = LANDMARK_COUNT;
 
 export type LandmarkTuple = readonly [number, number, number, number];
 
@@ -226,8 +227,12 @@ export interface JudgeRules {
 const MS_PER_SEC = 1000;
 const secToMs = (sec: number): number => Math.round(sec * MS_PER_SEC);
 
-/** 서버로 보내는 특징값의 자릿수(소수 둘째 자리, 반올림은 절댓값이 커지는 쪽). 판정도 이 값으로만 합니다. */
-function roundFeature(value: number): number {
+/**
+ * 서버로 보내는 특징값의 자릿수(소수 둘째 자리, 반올림은 절댓값이 커지는 쪽). 판정도 이 값으로만 합니다.
+ * 0.005 미만은 어차피 0.00이 됩니다. 아주 작은 값은 글자가 `1e-7`처럼 지수 표기가 되어 아래 변환이 `NaN`을 내므로 먼저 0으로 돌려보냅니다(`-0`도 피함).
+ */
+export function roundFeature(value: number): number {
+  if (!(Math.abs(value) >= 0.005)) return 0;
   const sign = value < 0 ? -1 : 1;
   return sign * Number(`${Math.round(Number(`${Math.abs(value)}e2`))}e-2`);
 }

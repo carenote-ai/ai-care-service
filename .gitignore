@@ -51,5 +51,5 @@ agentdb.rvf.lock
 # Claude 개인 설정(끈 플러그인·커넥터 등)은 사람마다 달라 커밋하지 않습니다
 **/.claude/settings.local.json
 
-# 검증용 영상 분석(#195)의 자세 모델 파일. 저장소에 올리지 않고 사람이 받아 둡니다(apps/admin-web/README.md)
+# 검증용 영상 분석(#195)의 자세 모델 파일. 저장소에 올리지 않고 사람이 받아 둡니다(apps/admin-web/public/mediapipe/README.md)
 apps/admin-web/public/mediapipe/*.task
