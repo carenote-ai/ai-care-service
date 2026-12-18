@@ -893,6 +893,126 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
     });
   });
 
+  // ── 사회복지사의 등록·수정 (#485, 명세 부록 B 352번) ───────────────────────────
+  describe("사회복지사의 등록·수정 (#485)", () => {
+    const SENSITIVE_KEYS = ["addressDetail", "emergencyContacts", "livingNotes", "healthNotes"];
+    const expectNoSensitive = (res: { body: Body; raw: string }) => {
+      for (const key of SENSITIVE_KEYS) expect(res.body.data, key).not.toHaveProperty(key);
+      for (const plain of [ADDRESS_PLAIN, HEALTH_PLAIN, "가상보호자", "가상 생활환경"]) expect(res.raw, plain).not.toContain(plain);
+    };
+
+    it("사회복지사가 등록하면 PREPARING 대상자가 본인 기관에 생기고 본인에게 배정된다", async () => {
+      const social = await makeUser("SOCIAL_WORKER");
+      // 다른 기관 ID를 보내도 본인 기관에 만듭니다.
+      const res = await req("POST", "/recipients", tokenOf(social.id, "SOCIAL_WORKER"), createBody({ agencyId: otherAgencyId, livingNotes: "가상 생활환경" }));
+      expect(res.status, res.raw).toBe(201);
+      expect(res.body.data).toMatchObject({ status: "PREPARING", agencyId, name: "가상대상자", phone: PHONE_PLAIN });
+      expectNoSensitive(res);
+      const id = res.body.data.id as string;
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row).toMatchObject({ agencyId, status: "PREPARING" });
+      // 상세 주소·전화번호·비상연락망·기저질환은 암호화해 저장합니다.
+      for (const stored of [row!.addressDetailEnc, row!.phoneEnc!, row!.emergencyContactsEnc, row!.healthNotesEnc!]) {
+        expect(stored.startsWith("local:v1:")).toBe(true);
+      }
+      expect(await cipher.decrypt("address", row!.addressDetailEnc)).toBe(ADDRESS_PLAIN);
+      expect(row!.livingNotes).toBe("가상 생활환경");
+      const assigned = await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, id));
+      expect(assigned).toEqual([expect.objectContaining({ userId: social.id, alertPriority: null })]);
+      const audit = await auditOf("RECIPIENT_CREATED", id);
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ actorId: social.id, result: "SUCCESS" });
+      expect(audit[0]!.detail).toEqual({ status: "PREPARING", assignedCreator: true });
+      // 등록한 사회복지사의 목록에 바로 보입니다.
+      const list = await req("GET", "/recipients?limit=100", tokenOf(social.id, "SOCIAL_WORKER"));
+      expect(list.body.data.map((r: { id: string }) => r.id)).toContain(id);
+    });
+
+    it("생활지원사·보호자는 등록할 수 없다(403)", async () => {
+      for (const role of ["CARE_WORKER", "GUARDIAN"] as const) {
+        const user = await makeUser(role);
+        const res = await req("POST", "/recipients", tokenOf(user.id, role), createBody());
+        expect(res.status, role).toBe(403);
+        expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      }
+    });
+
+    it("배정된 사회복지사는 고칠 수 있고 응답에 상세 주소 등이 없다. 새 주소는 암호화해 저장한다", async () => {
+      const { id, social } = await assignedRecipient();
+      const res = await req("PATCH", `/recipients/${id}`, tokenOf(social.id, "SOCIAL_WORKER"), {
+        name: "가상대상자4",
+        addressDetail: "가상 바꾼 주소 7호",
+        emergencyContacts: [],
+        healthNotes: null,
+      });
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data).toMatchObject({ name: "가상대상자4", status: "PREPARING" });
+      expectNoSensitive(res);
+      expect(res.raw).not.toContain("가상 바꾼 주소 7호");
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row!.addressDetailEnc.startsWith("local:v1:")).toBe(true);
+      expect(await cipher.decrypt("address", row!.addressDetailEnc)).toBe("가상 바꾼 주소 7호");
+      expect(row!.healthNotesEnc).toBeNull();
+      const audit = await auditOf("RECIPIENT_UPDATED", id);
+      expect(audit).toEqual([expect.objectContaining({ actorId: social.id, detail: { changedCount: 4 } })]);
+    });
+
+    it("배정되지 않은 사회복지사의 수정은 403 RECIPIENT_NOT_ASSIGNED이고 바뀌지 않는다", async () => {
+      const id = await createRecipient();
+      const other = await makeUser("SOCIAL_WORKER");
+      const res = await req("PATCH", `/recipients/${id}`, tokenOf(other.id, "SOCIAL_WORKER"), { name: "가상침입" });
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row!.name).toBe("가상대상자");
+    });
+
+    it("사회복지사가 보낸 상태·기관·주소 확인함은 반영되지 않는다(403, 다른 항목도 바뀌지 않음)", async () => {
+      const { id, social } = await assignedRecipient();
+      await onlineDevice(id);
+      await req("PATCH", `/recipients/${id}`, adminToken, consent);
+      await db.update(recipients).set({ addressCheckRequiredAt: new Date() }).where(eq(recipients.id, id));
+      const token = tokenOf(social.id, "SOCIAL_WORKER");
+      for (const extra of [{ status: "ACTIVE" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }]) {
+        const res = await req("PATCH", `/recipients/${id}`, token, { name: "가상바뀜", ...extra });
+        expect(res.status, JSON.stringify(extra)).toBe(403);
+        expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      }
+      const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
+      expect(row).toMatchObject({ name: "가상대상자", status: "PREPARING", agencyId });
+      expect(row!.addressCheckRequiredAt).not.toBeNull();
+    });
+
+    it("view=edit는 배정된 사회복지사에게 수정 화면 값을 주고 상세 주소 등은 주지 않는다", async () => {
+      const { id, social, primary } = await assignedRecipient();
+      const res = await req("GET", `/recipients/${id}?view=edit`, tokenOf(social.id, "SOCIAL_WORKER"));
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data).toMatchObject({ id, birthDate: "1945-03-02", benefitType: "BASIC", phone: PHONE_PLAIN, sleepStart: "22:00" });
+      expectNoSensitive(res);
+      // 상세 주소를 열지 않으므로 조회 감사 로그도 없습니다.
+      expect(await auditOf("RECIPIENT_ADDRESS_VIEWED", id)).toHaveLength(0);
+      const unassigned = await makeUser("SOCIAL_WORKER");
+      expect((await req("GET", `/recipients/${id}?view=edit`, tokenOf(unassigned.id, "SOCIAL_WORKER"))).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      for (const [token, label] of [
+        [tokenOf(primary.id, "CARE_WORKER"), "CARE_WORKER"],
+        [adminToken, "ADMIN"],
+      ] as const) {
+        const forbidden = await req("GET", `/recipients/${id}?view=edit`, token);
+        expect(forbidden.status, label).toBe(403);
+        expect(forbidden.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      }
+      expect((await req("GET", `/recipients/${id}?view=other`, tokenOf(social.id, "SOCIAL_WORKER"))).status).toBe(400);
+    });
+
+    it("view 없이 부르면 사회복지사는 지금처럼 담당자 상세를 받는다", async () => {
+      const { id, social } = await assignedRecipient();
+      const res = await req("GET", `/recipients/${id}`, tokenOf(social.id, "SOCIAL_WORKER"));
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveProperty("assignees");
+      expect(res.body.data).not.toHaveProperty("birthDate");
+    });
+  });
+
   // ── 사용자 목록, 정지 불가 검사 ─────────────────────────────────────────────
   describe("GET /users?status=ACTIVE", () => {
     it("관리자만 부를 수 있고 같은 기관의 ACTIVE 계정만 주며 전화번호는 없다", async () => {
