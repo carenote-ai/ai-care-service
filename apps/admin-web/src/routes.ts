@@ -17,9 +17,7 @@ export const ROUTES = {
   agencies: "/agencies",
   /** `AD-040` 대상자 목록 */
   recipients: "/recipients",
-  /** `AD-041` 대상자 등록·수정 — 등록 */
-  recipientNew: "/recipients/new",
-  /** `AD-041` 대상자 등록·수정 — 수정 */
+  /** `AD-041` 대상자 수정. 새 등록 경로는 없습니다(등록은 사회복지사 care-app `SW-051`, 이슈 #485, 명세 부록 B 352번). */
   recipientEdit: "/recipients/:recipientId/edit",
   /** `AD-042` 대상자 상세. 탭(기본 정보·배정·보호자·기기·대상자 폰)은 이 주소 안에서 고릅니다. */
   recipientDetail: "/recipients/:recipientId",

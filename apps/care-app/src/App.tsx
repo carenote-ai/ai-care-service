@@ -32,6 +32,8 @@ import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
 import { MonitoringDashboard } from "./pages/SW-010_MonitoringDashboard/index.js";
+import { RecipientList as ManagedRecipientList } from "./pages/SW-050_RecipientList/index.js";
+import { RecipientForm as ManagedRecipientForm } from "./pages/SW-051_RecipientForm/index.js";
 import type { QrScanner } from "./recipientPhone/qrScanner.js";
 import { ROUTES } from "./routes.js";
 
@@ -69,6 +71,10 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
             <Route path={ROUTES.careWorkerHome} element={<CareWorkerHome />} />
             {/* SW-010 사회복지사 모니터링 대시보드(#161) */}
             <Route path={ROUTES.socialWorkerHome} element={<MonitoringDashboard />} />
+            {/* SW-050 대상자 목록·SW-051 대상자 등록·수정(#485) */}
+            <Route path={ROUTES.socialWorkerRecipients} element={<ManagedRecipientList />} />
+            <Route path={ROUTES.newManagedRecipient} element={<ManagedRecipientForm />} />
+            <Route path="/sw/recipients/:recipientId/edit" element={<ManagedRecipientForm />} />
             <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
             <Route path="/gd/incidents/:incidentId" element={<GuardianIncident />} />
             {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}

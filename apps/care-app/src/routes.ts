@@ -19,6 +19,9 @@ export const ROUTES = {
   visitLog: (visitLogId: string) => `/visit-logs/${visitLogId}`, // ST-050 (담당자 공통)
   pdfUpload: "/cw/pdf", // CW-030
   socialWorkerHome: "/sw", // SW-010
+  socialWorkerRecipients: "/sw/recipients", // SW-050 (대상자 관리, #485)
+  newManagedRecipient: "/sw/recipients/new", // SW-051 (새 등록)
+  editManagedRecipient: (recipientId: string) => `/sw/recipients/${recipientId}/edit`, // SW-051 (수정)
   socialWorkerReports: "/sw/reports", // SW-020
   socialWorkerReport: (reportId: string) => `/sw/reports/${reportId}`, // SW-030
   reportDeliveries: (reportId: string) => `/sw/reports/${reportId}/deliveries`, // SW-033

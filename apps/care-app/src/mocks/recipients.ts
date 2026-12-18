@@ -1,5 +1,17 @@
 // `GET /recipients/{id}`와 `/activity`·`/devices`의 가짜 응답(ST-040, #120). 값은 모두 가상입니다.
-import type { DashboardItem, DeviceListItem, DeviceRegistrationCodeCreateResponse, DeviceRegistrationCodeStatusResponse, RecipientActivity, RecipientStaffDetail } from "@ai-care/contracts";
+import {
+  RecipientCreateRequest,
+  RecipientUpdateRequest,
+  type DashboardItem,
+  type DeviceListItem,
+  type DeviceRegistrationCodeCreateResponse,
+  type DeviceRegistrationCodeStatusResponse,
+  type ErrorCode,
+  type RecipientActivity,
+  type RecipientDetail,
+  type RecipientListItem,
+  type RecipientStaffDetail,
+} from "@ai-care/contracts";
 
 export function mockRecipientDetail(item: DashboardItem): RecipientStaffDetail {
   return {
@@ -92,5 +104,120 @@ export function mockRegistrationStatus(codeId: string, now: Date): DeviceRegistr
     usedAt: null,
     device: null,
     serverTime: now.toISOString(),
+  };
+}
+
+// ── 사회복지사의 대상자 목록·등록·수정(SW-050·SW-051, #485, 명세 부록 B 352번) ──
+// 서버처럼 상세 주소·비상연락망·생활환경·기저질환은 받아 두기만 하고 응답에 싣지 않습니다. 값은 모두 가상입니다.
+
+export interface ManagedRecipientsMockDeps {
+  ok: (data: unknown, status?: number) => Response;
+  fail: (code: ErrorCode, details?: unknown) => Response;
+  /** 처음 목록: 대시보드에 있는 대상자(배정된 운영 중 대상자) */
+  seed: () => DashboardItem[];
+}
+
+const ADMIN_ONLY_FIELDS = ["status", "agencyId", "isAddressCheckResolved"] as const;
+const MOCK_AGENCY_ID = "40000000-0000-4000-8000-000000000001";
+
+export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
+  let store: Map<string, RecipientDetail> | null = null;
+  let seq = 0;
+  const all = () => {
+    if (!store) {
+      store = new Map(
+        deps.seed().map((item, index) => [
+          item.id,
+          {
+            id: item.id,
+            recipientCode: `RC-TEST${String(index + 1).padStart(2, "0")}`,
+            name: item.name,
+            status: "ACTIVE",
+            addressRegion: "가상시 가상동",
+            careGroup: "GENERAL",
+            agencyId: MOCK_AGENCY_ID,
+            serviceStartDate: "2026-12-01",
+            addressCheckRequiredAt: null,
+            birthDate: "1945-03-02",
+            gender: "F",
+            benefitType: "BASIC",
+            isSpecializedSupport: false,
+            phone: "010-0000-0001",
+            sleepStart: "22:00",
+            sleepEnd: "06:00",
+            collectionConsentedAt: "2026-12-01T00:00:00+09:00",
+            healthConsentedAt: "2026-12-01T00:00:00+09:00",
+            liveVideoConsentedAt: null,
+            isGuardianAlertEnabled: false,
+            onlineDeviceCount: 1,
+          } satisfies RecipientDetail,
+        ]),
+      );
+    }
+    return store;
+  };
+  const listItem = (d: RecipientDetail): RecipientListItem => ({
+    id: d.id,
+    recipientCode: d.recipientCode,
+    name: d.name,
+    status: d.status,
+    addressRegion: d.addressRegion,
+    careGroup: d.careGroup,
+    agencyId: d.agencyId,
+    serviceStartDate: d.serviceStartDate,
+    addressCheckRequiredAt: null,
+  });
+  type WriteOnlyKey = "addressDetail" | "emergencyContacts" | "livingNotes" | "healthNotes" | "agencyId";
+  /** 쓰기 전용 값은 응답에 싣지 않으므로 여기서 버립니다. */
+  function writable<T extends Partial<Record<WriteOnlyKey, unknown>>>(body: T): Omit<T, WriteOnlyKey> {
+    const { addressDetail: _a, emergencyContacts: _e, livingNotes: _l, healthNotes: _h, agencyId: _g, ...rest } = body;
+    void [_a, _e, _l, _h, _g];
+    return rest;
+  }
+
+  return {
+    list: () => deps.ok([...all().values()].map(listItem)),
+    editView(recipientId: string) {
+      const found = all().get(recipientId);
+      return found ? deps.ok(found) : deps.fail("RECIPIENT_NOT_ASSIGNED");
+    },
+    async create(req: Request) {
+      const parsed = RecipientCreateRequest.safeParse(await req.json().catch(() => null));
+      if (!parsed.success) {
+        return deps.fail("VALIDATION_FAILED", { fields: parsed.error.issues.map((i) => ({ field: i.path.map(String).join("."), reason: i.code })) });
+      }
+      seq += 1;
+      const id = `60000000-0000-4000-8000-${String(seq).padStart(12, "0")}`;
+      const { phone, collectionConsentedAt, healthConsentedAt, liveVideoConsentedAt, ...rest } = writable(parsed.data);
+      const created: RecipientDetail = {
+        ...rest,
+        id,
+        recipientCode: `RC-NEW${String(seq).padStart(3, "0")}`,
+        status: "PREPARING",
+        agencyId: MOCK_AGENCY_ID,
+        addressCheckRequiredAt: null,
+        phone: phone ?? null,
+        collectionConsentedAt: collectionConsentedAt ?? null,
+        healthConsentedAt: healthConsentedAt ?? null,
+        liveVideoConsentedAt: liveVideoConsentedAt ?? null,
+        onlineDeviceCount: 0,
+      };
+      all().set(id, created);
+      return deps.ok(created, 201);
+    },
+    async update(req: Request, recipientId: string) {
+      const current = all().get(recipientId);
+      if (!current) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+      const raw = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (raw && ADMIN_ONLY_FIELDS.some((field) => raw[field] !== undefined)) return deps.fail("AUTH_ROLE_FORBIDDEN");
+      const parsed = RecipientUpdateRequest.safeParse(raw);
+      if (!parsed.success) {
+        return deps.fail("VALIDATION_FAILED", { fields: parsed.error.issues.map((i) => ({ field: i.path.map(String).join("."), reason: i.code })) });
+      }
+      const changes = Object.fromEntries(Object.entries(writable(parsed.data)).filter(([, value]) => value !== undefined));
+      const updated = { ...current, ...changes } as RecipientDetail;
+      all().set(recipientId, updated);
+      return deps.ok(updated);
+    },
   };
 }
