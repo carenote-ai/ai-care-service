@@ -64,6 +64,11 @@ export function visitLogInstant(date: string, startTime: string | null): string 
   return match ? `${date}T${match[1]}:${match[2]}:00+09:00` : null;
 }
 
+/** 문장에 쓰는 가동률(%). 반올림하면 79.6%가 "80%로 기준 80% 미만"이 되어 판정과 모순되므로 소수 둘째 자리부터 버립니다. 소수 첫째 자리가 0이면 정수로 씁니다. */
+function uptimePctText(ratio: number): string {
+  return String(Math.floor(ratio * 1000) / 10);
+}
+
 export function detectAnomalies(input: {
   date: string;
   visitLogs: readonly AnomalyVisitLog[];
@@ -87,7 +92,7 @@ export function detectAnomalies(input: {
   if (input.lowUptimePct !== undefined) {
     for (const camera of input.cameras ?? []) {
       if (camera.uptimeRatio !== null && camera.uptimeRatio < input.lowUptimePct / 100) {
-        found.push({ code: "LOW_UPTIME", refType: null, refId: null, at: null, text: `카메라 '${camera.label}'의 가동률이 ${Math.round(camera.uptimeRatio * 100)}%로 기준 ${input.lowUptimePct}% 미만입니다.` });
+        found.push({ code: "LOW_UPTIME", refType: null, refId: null, at: null, text: `카메라 '${camera.label}'의 가동률이 ${uptimePctText(camera.uptimeRatio)}%로 기준 ${input.lowUptimePct}% 미만입니다.` });
       }
     }
   }
