@@ -21,7 +21,9 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "build": "turbo run build",
-    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "ui:snap": "pnpm --filter @ai-care/ui snap",
+    "ui:snap:update": "pnpm --filter @ai-care/ui snap:update"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

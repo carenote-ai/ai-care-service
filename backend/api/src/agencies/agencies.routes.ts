@@ -5,7 +5,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { createAccessGuard } from "../auth/access.js";
+import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import { createAgency, listAgencies, updateAgency } from "./agencies.service.js";
 
 // `GET·POST /api/v1/agencies`, `PATCH /api/v1/agencies/{agencyId}` (명세 06장 2-2, F-RCP-01, 이슈 #86 할 일 6, #173).
@@ -70,7 +70,7 @@ export function agencyRoutes(deps: AgencyRoutesDeps) {
         preHandler: adminOnly,
       },
       async (request, reply) => {
-        const updated = await updateAgency(deps.db, request.params.agencyId, request.body);
+        const updated = await updateAgency(deps.db, requireAuthUser(request).userId, request.params.agencyId, request.body, request.traceId);
         reply.header("cache-control", "no-store");
         return ok(request.traceId, updated);
       },

@@ -161,12 +161,23 @@ export async function findIncidentOutcome(tx: DbExecutor, incidentId: string): P
 
 /**
  * `PENDING_REVIEW` → `APPROVED` 조건부 업데이트. 바뀐 행이 없으면 null입니다(`updated_at`은 조건으로 쓰지 않음).
- * 승인 시각은 DB 시각입니다.
+ * 승인 시각은 DB 시각입니다. 같은 문장에서 그 대상자의 기관 수신 주소를 `approved_agency_email`로 고정합니다(F-RPT-08, #896).
+ * 기관 전달은 이 값으로만 가므로 승인 뒤에 기관 정보나 대상자의 소속 기관이 바뀌어도 이미 승인한 보고서의 주소는 그대로입니다.
+ * 주소가 비어 있으면 NULL(기관 전달 없음)입니다.
  */
 export async function approveReport(tx: DbExecutor, input: { reportId: string; reviewerId: string }): Promise<{ approvedAt: Date } | null> {
   const [row] = await tx
     .update(reports)
-    .set({ status: "APPROVED", reviewedBy: input.reviewerId, approvedAt: sql`now()` })
+    .set({
+      status: "APPROVED",
+      reviewedBy: input.reviewerId,
+      approvedAt: sql`now()`,
+      approvedAgencyEmail: sql`(
+        SELECT nullif(btrim(${agencies.reportEmail}), '')
+        FROM ${recipients} INNER JOIN ${agencies} ON ${agencies.id} = ${recipients.agencyId}
+        WHERE ${recipients.id} = ${reports.recipientId}
+      )`,
+    })
     .where(and(eq(reports.id, input.reportId), eq(reports.status, "PENDING_REVIEW")))
     .returning({ approvedAt: reports.approvedAt });
   return row?.approvedAt ? { approvedAt: row.approvedAt } : null;
