@@ -1,11 +1,11 @@
-import type { ActionType, CloseMethod, IncidentOutcome, IncidentReportContent, IncidentType, RecheckResult, TimelineEntry } from "@ai-care/contracts";
+import type { ActionType, CloseMethod, IncidentOutcome, IncidentReportContent, IncidentReportSupplement, IncidentType, RecheckResult, TimelineEntry } from "@ai-care/contracts";
 import { NO_RECORD } from "@ai-care/contracts";
 import { CLOSE_METHOD_LABEL } from "../incident/notification-templates.js";
 import { INCIDENT_HANDLING_LABEL, REPORT_INCIDENT_TYPE_LABEL, kstIsoString, type IncidentHandlingInput, decideIncidentHandling } from "./incident-handling.js";
 
 // 사건 보고서 본문 `reports.content`의 코드가 채우는 부분 (명세 04 F-RPT-03 표, 부록 B 216번, 이슈 #159). DB를 읽지 않는 순수 함수입니다.
 // 4번(`accident`) 말고는 안쪽 모양이 명세에 없어, 검토 화면과 PDF가 값만 보여 줘도 읽히도록 한국어 문장·낱말로 채웁니다.
-// 상세 주소(`address_detail_enc`)는 읽지 않습니다. 사람이 쓴 글(생활환경, 조치 메모)은 `mask`를 거쳐 주소·전화번호를 지웁니다.
+// 상세 주소(`address_detail_enc`)는 읽지 않습니다. 사람이 쓴 글(생활환경, 조치 메모, 타임라인 메모, 보완 입력 칸)은 `mask`를 거쳐 주소·전화번호를 지웁니다.
 // 비상연락망은 넣지 않습니다: 정기 워커는 `contact` 암호문을 풀지 않고, 전화번호를 본문(평문 jsonb)에 두지 않습니다(PR 본문).
 
 export const INCIDENT_CONTACTS_NOTE = "비상연락처는 대상자 정보에서 확인해 주세요.";
@@ -57,7 +57,7 @@ const TIMELINE_TEXT: Record<TimelineEntry["kind"], string> = {
 /** 본문에 적는 한국 시간 `YYYY-MM-DD HH:mm`. */
 export const kstDateTimeLabel = (at: Date): string => kstIsoString(at).slice(0, 16).replace("T", " ");
 
-/** 타임라인 한 줄의 글. 시각은 `at`에 따로 두므로 적지 않습니다. */
+/** 타임라인 한 줄의 글. 시각은 `at`에 따로 두므로 적지 않습니다. 메모(`NOTE`)는 담당자가 쓴 글을 붙이므로 부르는 쪽이 `mask`를 거칩니다. */
 export function timelineText(entry: TimelineEntry): string {
   const detail = entry.detail;
   const extra: string[] = [];
@@ -67,6 +67,7 @@ export function timelineText(entry: TimelineEntry): string {
   if (typeof detail.actionType === "string") extra.push(ACTION_LABEL[detail.actionType as ActionType] ?? detail.actionType);
   if (typeof detail.outcome === "string") extra.push(OUTCOME_LABEL[detail.outcome as IncidentOutcome] ?? detail.outcome);
   if (entry.kind === "RECHECK" && typeof detail.result === "string") extra.push(RECHECK_LABEL[detail.result as RecheckResult] ?? detail.result);
+  if (entry.kind === "NOTE" && typeof detail.text === "string" && detail.text.trim() !== "") extra.push(detail.text.trim());
   return [TIMELINE_TEXT[entry.kind], ...extra].join(" · ");
 }
 
@@ -164,6 +165,8 @@ export interface IncidentReportSource {
   /** 감지한 카메라의 위치 이름과 기기 상태 줄 */
   devices: Array<{ label: string; detectedAt: Date }>;
   fall: EvidenceThresholds;
+  /** 반려 뒤 보완에서 조치한 담당자가 쓴 입력 칸(#178). 없으면 `null` */
+  supplement: IncidentReportSupplement | null;
 }
 
 /** LLM이 쓴 문장. 실패한 것은 `null`이고 코드가 만든 문구가 대신합니다. */
@@ -187,6 +190,11 @@ export function buildIncidentReportContent(source: IncidentReportSource, texts: 
   const place = source.devices[0]?.label ?? null;
   const detectedIso = kstIsoString(incident.detectedAt);
   const typeLabel = REPORT_INCIDENT_TYPE_LABEL[incident.type];
+  const supplement = source.supplement ?? {};
+  // 담당자 입력 칸은 사람이 쓴 글이라 `mask`를 거칩니다. 비어 있으면 넣지 않습니다.
+  const input = (text: string | undefined): string | null => (text?.trim() ? mask(text.trim()) : null);
+  const cause = input(supplement.cause);
+  const staffPlan = input(supplement.plan);
   return {
     summary: {
       who: recipient.name,
@@ -194,7 +202,7 @@ export function buildIncidentReportContent(source: IncidentReportSource, texts: 
       where: place ?? NO_RECORD,
       what: texts.original?.what ?? `${typeLabel} 감지`,
       how: texts.original?.how ?? (handling ? INCIDENT_HANDLING_LABEL[handling] : NO_RECORD),
-      why: "원인 확인 전(담당자 입력)",
+      why: cause ?? "원인 확인 전(담당자 입력)",
     },
     agency: { sido: agency.sido, sigungu: agency.sigungu, name: agency.name },
     recipient: {
@@ -215,17 +223,18 @@ export function buildIncidentReportContent(source: IncidentReportSource, texts: 
       accidentTypes: [...ACCIDENT_TYPES[incident.type]],
       place,
       occurredAt: detectedIso,
-      cause: null,
+      cause,
       foundAt: detectedIso,
       foundBy: INCIDENT_FOUND_BY,
-      timeline: source.timeline.map((entry) => ({ at: kstIsoString(new Date(entry.at)), text: timelineText(entry) })),
+      timeline: source.timeline.map((entry) => ({ at: kstIsoString(new Date(entry.at)), text: entry.source === "INPUT" ? mask(timelineText(entry)) : timelineText(entry) })),
       actions: source.actions.map((action) => ({
         at: kstIsoString(action.actedAt),
         text: [ACTION_LABEL[action.actionType], ...(action.closeMethod ? [CLOSE_METHOD_LABEL[action.closeMethod]] : []), ...(action.memo?.trim() ? [mask(action.memo.trim())] : [])].join(" · "),
       })),
-      plan: texts.original ? { text: texts.original.plan, source: "AI" } : null,
-      hospital: null,
-      guardianContactResult: null,
+      // 담당자가 쓴 향후 계획이 있으면 AI 문장 대신 씁니다(출처 `[입력]`).
+      plan: staffPlan ? { text: staffPlan, source: "INPUT" } : texts.original ? { text: texts.original.plan, source: "AI" } : null,
+      hospital: input(supplement.hospital),
+      guardianContactResult: input(supplement.guardianContactResult),
     },
     evidence: {
       score: incident.score === null ? NO_RECORD : `의심 점수 ${incident.score}`,

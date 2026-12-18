@@ -43,6 +43,8 @@ export const reports = pgTable(
     rejectedAt: ts("rejected_at"),
     rejectionReason: text("rejection_reason"),
     rejectionMissingItems: jsonb("rejection_missing_items"),
+    /** 사건 보고서 보완의 담당자 입력 칸(`IncidentReportSupplement`, 04 F-RPT-06 끝, #178). 다시 만들 때 `content.accident`에 넣습니다. 일일 리포트는 비어 있습니다. */
+    supplement: jsonb("supplement"),
     isAgencyPreviewChecked: boolean("is_agency_preview_checked").notNull().default(false),
     isGuardianPreviewChecked: boolean("is_guardian_preview_checked").notNull().default(false),
   },

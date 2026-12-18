@@ -1,4 +1,4 @@
-import { EmergencyCallListQuery, IncidentListQuery, IncidentOutcomeRequest, Uuid } from "@ai-care/contracts";
+import { EmergencyCallListQuery, IncidentListQuery, IncidentOutcomeRequest, TimelineNoteCreateRequest, Uuid } from "@ai-care/contracts";
 import { ok, okList } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -101,6 +101,21 @@ export function incidentRoutes(deps: IncidentRoutesDeps) {
         preHandler: guard({ roles: STAFF_OR_ADMIN }),
       },
       async (request) => ok(request.traceId, await timeline.get(requireAuthUser(request), request.params.incidentId)),
+    );
+
+    app.post(
+      "/incidents/:incidentId/timeline-notes",
+      {
+        schema: {
+          tags: ["incidents"],
+          summary: "타임라인 메모 추가(출처 [입력], F-INC-06). 배정된 담당자만. 끝난 사건에도 더함. notedAt은 감지 시각~서버 시각, 없으면 서버 시각",
+          params,
+          body: TimelineNoteCreateRequest,
+        },
+        preHandler: guard({ roles: STAFF }),
+      },
+      async (request, reply) =>
+        reply.status(201).send(ok(request.traceId, await timeline.addNote(requireAuthUser(request), request.params.incidentId, request.body))),
     );
 
     app.get(
