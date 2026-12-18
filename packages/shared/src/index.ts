@@ -48,5 +48,19 @@ export {
 } from "./crypto/field-cipher.js";
 export { probeFieldCipher, type FieldCipherProbeResult, type ProbeFieldCipherOptions } from "./crypto/field-cipher-probe.js";
 export * from "./audit/index.js";
+export {
+  alertRejectedAllowedModels,
+  createLlmModelPicker,
+  effectiveLlmModel,
+  LLM_ALLOWED_MODELS_INVALID_REASON,
+  LLM_MODEL_ALIAS_PATTERN,
+  LLM_MODEL_NOT_ALLOWED_REASON,
+  llmTaskOf,
+  readLlmModelEnv,
+  readStoredLlmModels,
+  type EffectiveLlmModel,
+  type LlmModelEnv,
+  type StoredLlmModel,
+} from "./llm-models.js";
 export * from "./auth/index.js";
 export { isStatisticsScreenEnabled } from "./features.js";

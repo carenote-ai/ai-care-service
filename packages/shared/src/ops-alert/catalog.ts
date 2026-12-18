@@ -179,7 +179,7 @@ export const OPS_ALERT_CATALOG = {
     summary: "설정을 읽거나 검사하다 문제가 생겼습니다. 서버가 처음 값이나 이전 값으로 동작할 수 있습니다.",
     check: "api·worker 시작 로그, config/detection.yaml 배포본",
   }),
-  // [제안] 저장된 LLM 모델 별칭이 허용 목록에 없어 처음 값으로 부름(F-ADM-04, 부록 B 287번). 중복 방지 키의 작업·별칭 칸을 채우는 방법은 #417이 정합니다.
+  // [제안] 저장된 LLM 모델 별칭이 허용 목록에 없어 처음 값으로 부름(F-ADM-04, 부록 B 287번). 사유 `LLM_MODEL_NOT_ALLOWED`, 구분 값 `{작업}:{별칭}`이라 작업·별칭마다 한 번입니다(부록 B 317번, #417 `llm-models.ts`).
   LLM_MODEL_FALLBACK: noSubject({
     label: "LLM 모델을 처음 값으로 대체",
     level: "INFO",
@@ -310,6 +310,8 @@ const REASON_TEXT: Record<string, string> = {
   AUDIT_SAVE_TIMEOUT: "감사 로그 저장 시간 초과",
   AUDIT_SAVE_FAILED: "감사 로그 저장 실패",
   CONFIG_FILE_INVALID: "설정 파일 검사 실패",
+  LLM_ALLOWED_MODELS_INVALID: "LLM 허용 목록(LLM_ALLOWED_MODELS)이나 처음 값(LLM_MODEL·LLM_CHAT_MODEL)에 글자 규칙에 맞지 않는 별칭이 있어 고를 수 있는 목록에서 빼고 켬",
+  LLM_MODEL_NOT_ALLOWED: "저장된 LLM 모델 별칭이 허용 목록에 없음",
   FIELD_KMS_PROBE_FAILED: "개인정보 암호화 키(KMS) 점검 실패",
 };
 

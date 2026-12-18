@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createLogger, loadConfig } from "@ai-care/shared";
+import { createLogger, loadConfig, readLlmModelEnv } from "@ai-care/shared";
 import { API_PREFIX, buildApp, type BuildAppOptions } from "../app.js";
 import { createRecipientDeviceVerifier } from "../recipient-devices/recipient-device-auth.js";
 
@@ -32,8 +32,9 @@ function callableStub(): unknown {
 }
 
 /** 모듈 의존성 가짜. 등록 때 값을 읽는 설정·로거·서명 키만 진짜이고, 나머지는 부르면 던집니다. */
-function moduleStub(): never {
+function moduleStub(extra: Record<string, unknown> = {}): never {
   const base: Record<string | symbol, unknown> = {
+    ...extra,
     config,
     logger,
     jwtSecret: "auth-before-validation-test-secret-0123456789",
@@ -120,6 +121,8 @@ beforeAll(async () => {
   for (const key of MODULES) {
     Object.assign(options, { [key]: moduleStub() });
   }
+  // 설정 모듈의 `llmModels`는 함수가 아니라 기동 때 읽은 값입니다. 값을 주어 LLM 모델 별칭 경로(#417)도 아래 검사에 들어가게 합니다.
+  options.settings = moduleStub({ llmModels: readLlmModelEnv({ LLM_PROVIDER: "mock" }) });
   // 기기 상태 `GET /devices/{deviceId}/state`는 실시간 모듈과 함께 등록됩니다. WebSocket 경로(`/realtime`)는 아래 목록에서 뺍니다.
   const gateway = { start: () => Promise.resolve(), stop: () => Promise.resolve(), stats: () => ({ connections: 0 }) };
   options.realtime = { gateway: gateway as never, deviceState: moduleStub(), allowedOrigins: [] };

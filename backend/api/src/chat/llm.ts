@@ -1,12 +1,21 @@
-import { createLlmFromEnv, type LlmClient, type LlmRequest } from "@ai-care/shared/documents";
+import { alertRejectedAllowedModels, createLlmModelPicker, readLlmModelEnv, type Logger, type SendOpsAlert } from "@ai-care/shared";
+import { createLlmFromEnv, withLlmModelAliases, type LlmClient, type LlmRequest } from "@ai-care/shared/documents";
 
 // 챗봇 LLM 클라이언트 (명세 08 F-CHAT-03 2번). 보고서 큐 워커와 같은 공통 함수(#115)로 만들고, 모델 별칭만 다릅니다.
-// 모델: `LLM_CHAT_MODEL`(운영 `chat`), 비어 있으면 `LLM_MODEL`(명세 02 F-OPS-01·F-ADM-04 표, v0.19 `[제안]`, 부록 B 284번).
-// 운영은 `LLM_CHAT_MODEL=chat`을 넣어야 챗봇이 보고서용 별칭(`report`, GPU)으로 가지 않습니다(08 F-CHAT-03 2번). 관리자가 `CHAT`에 고른 별칭(F-ADM-04)은 #417이 만들면 그 값을 먼저 씁니다.
+// 모델: 관리자가 `CHAT`에 고른 별칭(02 F-ADM-04 3번, #417)을 질문마다 DB에서 읽어 씁니다. 저장된 값이 없거나 허용 목록에서 빠졌으면 처음 값
+// `LLM_CHAT_MODEL`(운영 `chat`), 비어 있으면 `LLM_MODEL`입니다(명세 02 F-OPS-01·F-ADM-04 표, v0.19 `[제안]`, 부록 B 284·287번).
+// 운영은 `LLM_CHAT_MODEL=chat`을 넣어야 챗봇이 보고서용 별칭(`report`)으로 가지 않습니다(08 F-CHAT-03 2번).
 
-export function createChatLlmFromEnv(env: NodeJS.ProcessEnv, options: { timeoutSec: number }): LlmClient | null {
+export function createChatLlmFromEnv(
+  env: NodeJS.ProcessEnv,
+  options: { timeoutSec: number; aliases?: { db: Parameters<typeof createLlmModelPicker>[0]["db"]; sendOpsAlert: SendOpsAlert; logger: Logger } },
+): LlmClient | null {
   const chatModel = env.LLM_CHAT_MODEL?.trim();
-  return createLlmFromEnv(chatModel ? { ...env, LLM_MODEL: chatModel } : env, { timeoutSec: options.timeoutSec, mockResponders: { CHAT: mockChatResponder } });
+  const llm = createLlmFromEnv(chatModel ? { ...env, LLM_MODEL: chatModel } : env, { timeoutSec: options.timeoutSec, mockResponders: { CHAT: mockChatResponder } });
+  const models = readLlmModelEnv(env);
+  if (!llm || !options.aliases || !models) return llm;
+  void alertRejectedAllowedModels(models, options.aliases);
+  return withLlmModelAliases(llm, createLlmModelPicker({ ...options.aliases, models }));
 }
 
 /** `LLM_PROVIDER=mock`일 때의 답: 첫 조각의 첫 줄을 그대로 옮깁니다(개발·시연용). */

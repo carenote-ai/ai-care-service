@@ -103,24 +103,26 @@ const emergencyPart = plan.emergency ? await startEmergencyPart() : null;
 let reportConsumer: QueueConsumer | null = null;
 let reportOpsAlert: SendOpsAlert | null = null;
 if (plan.report !== "off") {
-  const reportLlm = createLlmForWorker(process.env, config);
+  // 보고서 큐의 운영 알림: 보고서 전달(#143)과 LLM 모델 별칭 대체(#417)가 같이 씁니다. 횟수는 발송 재시도 키를 같이 씁니다(전용 키 없음).
+  const reportAlertPolicy = opsAlertPolicyFromConfig(config);
+  reportOpsAlert = createOpsAlerter({
+    transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: reportAlertPolicy }),
+    dedupe: createPgDedupe(queue.pool),
+    logger,
+    policy: reportAlertPolicy,
+  });
+  // 관리자가 작업마다 고른 모델 별칭(F-ADM-04, #417)을 작업마다 DB에서 읽어 요청에 싣습니다.
+  const reportLlm = createLlmForWorker(process.env, config, { db: queue.db, sendOpsAlert: reportOpsAlert, logger });
   if (!reportLlm) {
     logger.warn("LLM이 꺼져 있어 문서 추출은 FAILED와 원문 텍스트로 끝남", { key: "LLM_PROVIDER" });
   }
   // 값이 없을 때(지금 동작)는 켜지 못해도(빈 값·잘못된 값) 긴급 큐 소비자는 위에서 이미 돌고 있고, 여기서는 경고만 남깁니다.
-  // 보고서 전달(#143). 횟수는 발송 재시도 키를 같이 씁니다(전용 키 없음).
-  const reportAlertPolicy = opsAlertPolicyFromConfig(config);
   const delivery = {
     mailer: createReportMailSender(process.env, logger),
     pdf: createPdfRenderer(process.env),
     maxAttempts: config.alert.send_retry_count,
     mailQuota: { dailyLimit: config.report.mail_daily_limit, incidentReserve: config.report.mail_incident_reserve },
-    sendOpsAlert: (reportOpsAlert = createOpsAlerter({
-      transport: createOpsAlertTransportFromEnv(process.env, { logger, policy: reportAlertPolicy }),
-      dedupe: createPgDedupe(queue.pool),
-      logger,
-      policy: reportAlertPolicy,
-    })),
+    sendOpsAlert: reportOpsAlert,
   };
   reportConsumer = startReportConsumerFromEnv(process.env, { runtime: queue, llm: reportLlm, generateRetryCount: config.report.generate_retry_count, uptime: { lowUptimePct: config.report.low_uptime_pct, serverDownGapSec: config.report.server_down_gap_sec }, fall: config.fall, delivery, index: createIndexDepsForWorker(process.env, config), push: { dispatcher: push!.dispatcher, alert: config.alert, ackTokenSecret: env.AUTH_JWT_SECRET }, logger });
   if (!reportConsumer && plan.report === "required") {
