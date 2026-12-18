@@ -262,6 +262,10 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const bad = await req("POST", "/recipients", adminToken, createBody({ agencyId: randomUUID() }));
       expect(bad.status).toBe(400);
       expect(bad.body.error?.details.fields).toEqual([{ field: "agencyId", reason: "not_found" }]);
+      // 관리자는 소속 기관이 필수입니다(#485에서 계약은 선택 항목으로 바뀜).
+      const missing = await req("POST", "/recipients", adminToken, createBody({ agencyId: undefined }));
+      expect(missing.status).toBe(400);
+      expect(missing.body.error?.details.fields).toEqual([{ field: "agencyId", reason: "required" }]);
       const worker = await makeUser("CARE_WORKER");
       const forbidden = await req("POST", "/recipients", tokenOf(worker.id, "CARE_WORKER"), createBody());
       expect(forbidden.status).toBe(403);
