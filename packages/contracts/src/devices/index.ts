@@ -27,7 +27,7 @@ import { z } from "zod";
 import { AppVersion, CursorQuery, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { positiveInt, positiveNumber, unitRatio } from "../config-numbers.js";
 import { DeviceStatusView } from "../data/device-status.js";
-import { CameraLocation, DeviceStatus, PostureSummary } from "../enums/index.js";
+import { CameraLocation, DeviceStatus, PostureSummary, RecipientStatus } from "../enums/index.js";
 import { DetectionProfile } from "../settings/index.js";
 
 /** 표시 이름(예: "안방"). 07장 `devices.label`. 길이 상한은 명세에 없어 `[제안]`입니다. */
@@ -378,6 +378,11 @@ export const DeviceConfigRecipient = z.looseObject({
   sleepEnd: TimeOfDay,
   /** 실시간 영상 송출 동의(`recipients.live_video_consented_at`이 있으면 참) */
   isLiveVideoConsented: z.boolean(),
+  /**
+   * 대상자 운영 상태(명세 06장 2-3, F-DEV-06 2번, 부록 B 356번 `[제안]`). 감지 앱은 `ACTIVE`가 아니면 `DT-040`에 "운영 준비 중"을 보여 줍니다.
+   * 이 칸이 없는 응답(이 칸을 주기 전의 서버)은 `ACTIVE`로 읽습니다.
+   */
+  status: RecipientStatus.optional(),
 });
 export type DeviceConfigRecipient = z.infer<typeof DeviceConfigRecipient>;
 

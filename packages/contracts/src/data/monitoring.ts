@@ -1,6 +1,6 @@
 // 화면 응답의 공통 구조 (명세 6장 8-4~8-6): 대시보드, 홈 요약, 사건 타임라인.
 import { z } from "zod";
-import { EscalationPhase, IncidentStatus, IncidentType } from "../enums/index.js";
+import { ActivationMissing, EscalationPhase, IncidentStatus, IncidentType } from "../enums/index.js";
 import { DateTime, Uuid } from "../common.js";
 
 // ── 8-4 대시보드 `GET /recipients?view=dashboard`의 `data[]`와 `meta.summary` ──
@@ -23,6 +23,10 @@ export const DashboardBadge = z.enum([
 ]);
 export type DashboardBadge = z.infer<typeof DashboardBadge>;
 
+/**
+ * `status=PREPARING`으로 부른 응답의 항목마다 `activationMissing`(못 채운 조건, 명세 06장 8-4, 부록 B 356번 `[제안]`)이 있습니다.
+ * 기본 호출(운영 중 대상자)에는 칸이 없습니다. 생활지원사 홈 `CW-010`의 "운영 준비 중" 구역이 씁니다.
+ */
 export const DashboardItem = z.looseObject({
   id: Uuid,
   name: z.string(),
@@ -43,6 +47,7 @@ export const DashboardItem = z.looseObject({
       nextPhase: EscalationPhase.nullable(),
     })
     .nullable(),
+  activationMissing: z.array(ActivationMissing).optional(),
 });
 export type DashboardItem = z.infer<typeof DashboardItem>;
 

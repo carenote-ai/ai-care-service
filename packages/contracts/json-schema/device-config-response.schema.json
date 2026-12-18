@@ -80,6 +80,14 @@
         },
         "isLiveVideoConsented": {
           "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PREPARING",
+            "ACTIVE",
+            "INACTIVE"
+          ]
         }
       },
       "required": [
