@@ -975,14 +975,14 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(row!.name).toBe("가상대상자");
     });
 
-    it("사회복지사가 보낸 ACTIVE·PREPARING 상태·기관·주소 확인함은 반영되지 않는다(403, 다른 항목도 바뀌지 않음, #958)", async () => {
+    it("사회복지사가 보낸 ACTIVE 상태·기관·주소 확인함은 반영되지 않는다(403, 다른 항목도 바뀌지 않음, #958)", async () => {
       const { id, social } = await assignedRecipient();
       await onlineDevice(id);
       await req("PATCH", `/recipients/${id}`, adminToken, consent);
       // 다섯 조건이 모두 맞아 서버가 이미 운영 중으로 바꿨습니다(#956). 사회복지사의 `ACTIVE` 요청이 거절되는지 보려고 준비 중으로 되돌려 시작합니다.
       await db.update(recipients).set({ status: "PREPARING", addressCheckRequiredAt: new Date() }).where(eq(recipients.id, id));
       const token = tokenOf(social.id, "SOCIAL_WORKER");
-      for (const extra of [{ status: "ACTIVE" }, { status: "PREPARING" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }, { isGuardianAlertEnabled: true, status: "ACTIVE" }]) {
+      for (const extra of [{ status: "ACTIVE" }, { agencyId: otherAgencyId }, { isAddressCheckResolved: true }, { isGuardianAlertEnabled: true, status: "ACTIVE" }]) {
         const res = await req("PATCH", `/recipients/${id}`, token, { name: "가상바뀜", ...extra });
         expect(res.status, JSON.stringify(extra)).toBe(403);
         expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
@@ -992,11 +992,12 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(row!.addressCheckRequiredAt).not.toBeNull();
     });
 
-    it("운영 중이어도 사회복지사가 PREPARING으로 되돌릴 수 없다(403, #958)", async () => {
+    it("운영 중이어도 사회복지사가 PREPARING으로 되돌릴 수 없다(계약이 먼저 400으로 막음, #958)", async () => {
       const { id, social } = await assignedRecipient();
       await db.update(recipients).set({ status: "ACTIVE" }).where(eq(recipients.id, id));
       const res = await req("PATCH", `/recipients/${id}`, tokenOf(social.id, "SOCIAL_WORKER"), { status: "PREPARING" });
-      expect([res.status, res.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
+      // 명세는 403이지만 계약 `RecipientStatusChange`가 ACTIVE·INACTIVE만 받아 본문 검증이 먼저 400으로 거릅니다(contracts는 #953에서만 고침).
+      expect([res.status, res.body.error?.code]).toEqual([400, "VALIDATION_FAILED"]);
       const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
       expect(row!.status).toBe("ACTIVE");
     });

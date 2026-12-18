@@ -78,7 +78,6 @@ const iso = (date: Date | null): string | null => (date ? date.toISOString() : n
 
 const CursorPayload = z.object({ code: z.string() });
 
-/** 사회복지사의 수정 요청에 있으면 403 `AUTH_ROLE_FORBIDDEN`인 관리자 전용 필드(부록 B 352번). 보호자 공유 알림은 관리자가 켜고 끕니다(F-RCP-04 3). */
 /**
  * 사회복지사가 보내면 403 `AUTH_ROLE_FORBIDDEN`인 필드. `status`는 `INACTIVE`(운영 종료)만 사회복지사에게 열려 있어 따로 봅니다.
  * 보호자 공유 알림(`isGuardianAlertEnabled`)은 배정된 사회복지사도 켜고 끕니다(F-RCP-02 6번·F-RCP-04 3번, 부록 B 356번, 보안 확인 전, #958).
@@ -351,7 +350,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
       const bySocialWorker = actor.role === "SOCIAL_WORKER";
       if (bySocialWorker) {
         await assertRecipientAccess(db, actor, recipientId);
-        // 상태는 운영 종료(`INACTIVE`)로만 바꿉니다. `ACTIVE`·`PREPARING`이면 아무것도 바꾸지 않고 403입니다(F-RCP-02 6번).
+        // 상태는 운영 종료(`INACTIVE`)로만 바꿉니다. `ACTIVE`면 아무것도 바꾸지 않고 403입니다(F-RCP-02 6번). `PREPARING`은 계약 `RecipientStatusChange`가 먼저 400으로 거릅니다.
         if (ADMIN_ONLY_UPDATE_FIELDS.some((field) => body[field] !== undefined) || (body.status !== undefined && body.status !== "INACTIVE")) {
           throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         }
