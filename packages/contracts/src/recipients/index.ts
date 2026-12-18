@@ -18,6 +18,7 @@ import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { DashboardLevel } from "../data/monitoring.js";
 import { ActivationMissing, BenefitType, CareGroup, CameraLocation, IncidentType, RecipientStatus, Role } from "../enums/index.js";
+import { UserAbsence } from "../users/index.js";
 
 // ── 입력 항목 (F-RCP-02 표) ──
 
@@ -347,6 +348,11 @@ export const RecipientAssignment = z.looseObject({
   role: Role,
   alertPriority: AlertPriority.nullable(),
   isAlertReachable: z.boolean(),
+  /**
+   * 그 담당자의 진행 중이거나 예정인 부재(F-RCP-06, `AD-042` 배정 탭의 부재 표시, 부록 B 101번). 없으면 `null`.
+   * 기간만 싣고 사유는 없습니다. 옛 서버의 응답도 읽도록 선택으로 둡니다.
+   */
+  absence: UserAbsence.nullable().optional(),
 });
 export type RecipientAssignment = z.infer<typeof RecipientAssignment>;
 
