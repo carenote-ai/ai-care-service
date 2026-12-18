@@ -62,3 +62,13 @@ run "ecr_pull_through_cache" {
     error_message = "캐시 저장소는 vLLM, LiteLLM 두 개여야 합니다."
   }
 }
+
+run "sec02_ecr_read" {
+  command = plan
+
+  # 받기 권한은 앱 저장소 4개로만 제한(ml·캐시 저장소 제외)
+  assert {
+    condition     = toset(local.sec02_ecr_repos) == toset(["fe", "api", "worker", "dlq-handler"]) && aws_iam_user_policy.sec02_ecr_read.user == "sec02"
+    error_message = "sec02 ECR 읽기는 앱 저장소 4개로 제한하고 sec02 에만 붙여야 합니다."
+  }
+}

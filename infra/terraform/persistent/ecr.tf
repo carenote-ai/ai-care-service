@@ -144,3 +144,30 @@ resource "aws_ecr_lifecycle_policy" "cache" {
     }]
   })
 }
+
+# 보안팀 sec02 이미지 스캔용 읽기 권한(12/18 결정). 배포된 앱 이미지 4개를 Trivy 로 받아 스캔함
+# sec 그룹(콘솔 관리)은 건드리지 않고 sec02 사용자에만 붙임
+# GetAuthorizationToken 은 저장소로 제한할 수 없는 계정 단위 권한. 실제 읽기는 아래 저장소 4개 권한이 정함
+# 폐기 요청이 오면 이 블록을 지움
+locals {
+  sec02_ecr_repos = ["fe", "api", "worker", "dlq-handler"]
+}
+
+data "aws_iam_policy_document" "sec02_ecr_read" {
+  statement {
+    sid       = "EcrLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "PullAppImages"
+    actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:DescribeImages"]
+    resources = [for r in local.sec02_ecr_repos : aws_ecr_repository.this[r].arn]
+  }
+}
+
+resource "aws_iam_user_policy" "sec02_ecr_read" {
+  name   = "ai-care-sec02-ecr-read"
+  user   = "sec02"
+  policy = data.aws_iam_policy_document.sec02_ecr_read.json
+}
