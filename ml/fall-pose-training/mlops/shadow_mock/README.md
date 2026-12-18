@@ -34,7 +34,7 @@ MLFLOW_TRACKING_URI=sqlite:///eval-mlflow.db python -m mlops.shadow_eval --schem
 ```bash
 python -m mlops.shadow_mock.make_mock --train-extra 130
 python -m mlops.aihub_pack --npy-root pose_npy --out aihub_pack.npz   # 한 번만. AI Hub 좌표(공개 데이터)에서 게이트·되풀이 창
-# 로컬 MLflow에 champion(device/<sha>.onnx, torch/model.pt, 태그 model_sha256)과 aihub-pack run 을 올린 뒤
+# 로컬 MLflow에 champion(device/<sha>.onnx, torch/model.safetensors, 태그 model_sha256)과 aihub-pack run 을 올린 뒤
 MLFLOW_TRACKING_URI=sqlite:///train-mlflow.db python -m mlops.train --config ../../config/detection.yaml --schema shadow_mock
 ```
 

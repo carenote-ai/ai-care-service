@@ -9,13 +9,13 @@
    특정 시각에 묶지 않아 클러스터가 꺼져 있던 동안 지난 주기는 다시 켜진 뒤 첫 실행에서 따라잡음. --force 는 주기·새 라벨 검사만 건너뜀
    라벨이 ai.min_train_samples 보다 적거나 어느 라벨이든 ai.min_samples_per_label 보다 적으면 학습하지 않고 이유를 run 으로 남김
 4. 평가 세트: 대상자 가명 ID(recipient_key) 해시로 대상자의 20%를 고정해 평가에만 씀. 같은 대상자는 학습·평가 한쪽에만 들어감
-5. 이어 학습: @champion run 의 torch/model.pt(가중치만, torch.load weights_only)에서 시작. 사건 클립 창과
+5. 이어 학습: @champion run 의 torch/model.safetensors(가중치만, pickle 아님)에서 시작. 사건 클립 창과
    AI Hub 되풀이 창(MLflow 실험 fall-filter-data 의 aihub_pack.npz)을 섞어 몇 epoch 만 학습
 6. 게이트: 같은 평가 세트에서 @champion 과 새 모델을 함께 잼(판정은 섀도 판정과 같은 2연속 창 점수, 기준 record_threshold)
    - AI Hub 검증 클립(2,272)의 위험한 놓침 비율 ≤ ai.max_dangerous_miss_rate, 그리고 @champion 보다 나쁘지 않음
    - 실제 사건 평가 세트의 라벨마다 ai.min_eval_per_label 건 이상
    - 실제 사건 평가 세트의 위험한 놓침 비율 ≤ ai.max_dangerous_miss_rate, 그리고 @champion 보다 나쁘지 않음
-7. 기록: 새 모델을 fall-filter 새 버전으로 등록(기기와 같은 모양의 ONNX device/<sha256>.onnx, 가중치 torch/model.pt).
+7. 기록: 새 모델을 fall-filter 새 버전으로 등록(기기와 같은 모양의 ONNX device/<sha256>.onnx, 가중치 torch/model.safetensors).
    게이트를 모두 넘을 때만 @champion 을 옮김. 건수·라벨별 건수·지표·규칙 점수 비교·게이트 결과는 run 에 남김
 
 사용(ml 이미지 안, /app 에서):
@@ -45,7 +45,7 @@ from mlops.shadow_predict import ALIAS, MODEL_NAME, WINDOW_FRAMES, Skip, clip_to
 EXPERIMENT = "fall-filter-train"
 DATA_EXPERIMENT = "fall-filter-data"
 PACK_FILE = "aihub_pack.npz"
-TORCH_FILE = "torch/model.pt"
+TORCH_FILE = "torch/model.safetensors"
 EVAL_SHARE = 5  # 대상자 해시 % 5 == 0 → 평가(20%)
 EPOCHS = 3
 LR = 1e-4
@@ -249,15 +249,25 @@ def gate(s: Settings, aihub_is_fall: np.ndarray, aihub_champ: np.ndarray, aihub_
 
 # ---- 학습 ----
 
-def load_torch_model(blob: bytes):
-    """가중치 파일만 불러옴. weights_only=True 라 텐서·기본 타입 밖의 객체가 든 파일은 실패함(F-AI-02 7번, 보안 확인 전)."""
-    import torch
-    from edge_models import build_model
+def save_weights(model, model_name: str, window_frames: int) -> bytes:
+    """safetensors(텐서와 문자열 메타데이터만, pickle 아님. F-AI-02 7번)."""
+    from safetensors.torch import save
 
-    ck = torch.load(io.BytesIO(blob), map_location="cpu", weights_only=True)
-    model = build_model(ck["model_name"], window_frames=int(ck["window_frames"]))
-    model.load_state_dict(ck["state_dict"])
-    return model, ck
+    meta = {"model_name": model_name, "window_frames": str(window_frames), "feature_dim": "110", "target_fps": str(FPS)}
+    return save({k: v.contiguous() for k, v in model.state_dict().items()}, metadata=meta)
+
+
+def load_torch_model(blob: bytes):
+    """safetensors 가중치에서 모델을 만듦. 형식이 다르거나 칸이 맞지 않으면 실패함."""
+    from edge_models import build_model
+    from safetensors.torch import load
+
+    state = load(blob)
+    n = int.from_bytes(blob[:8], "little")
+    meta = json.loads(blob[8:8 + n])["__metadata__"]
+    model = build_model(meta["model_name"], window_frames=int(meta["window_frames"]))
+    model.load_state_dict(state)  # strict: 칸이 하나라도 다르면 실패
+    return model, {"model_name": meta["model_name"], "window_frames": int(meta["window_frames"])}
 
 
 def finetune(model, X: np.ndarray, y: np.ndarray) -> None:
@@ -431,10 +441,7 @@ def main() -> None:
         (Path(d) / "device").mkdir()
         (Path(d) / "device" / f"{sha}.onnx").write_bytes(cand_onnx)
         (Path(d) / "torch").mkdir()
-        import torch
-
-        torch.save({"model_name": ck["model_name"], "window_frames": int(ck["window_frames"]), "feature_dim": 110,
-                    "target_fps": float(FPS), "state_dict": model.state_dict()}, Path(d) / TORCH_FILE)
+        (Path(d) / TORCH_FILE).write_bytes(save_weights(model, ck["model_name"], ck["window_frames"]))
         (Path(d) / "incident_ids.json").write_text(json.dumps(sorted(i.incident_id for i in incs)))
         mlflow.log_artifacts(d)
         mv = client.create_model_version(MODEL_NAME, f"runs:/{run.info.run_id}/device", run.info.run_id,

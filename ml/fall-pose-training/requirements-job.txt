@@ -9,3 +9,4 @@ onnxruntime==1.32.0
 onnx==1.23.2  # MLflow onnx 모델 형식(mlflow.onnx)으로 등록·불러오기
 numpy==2.5.5
 torch==2.16.0+cpu
+safetensors==0.8.0  # 재학습 가중치 파일. pickle 을 쓰지 않음(F-AI-02 7번)

@@ -93,19 +93,20 @@ def test_gate():
     assert not r.passed
 
 
-def test_load_torch_model_rejects_untrusted_types():
+def test_weights_round_trip_and_reject_pickle():
     from edge_models import build_model
 
-    m = build_model("depthwise_mstcn", window_frames=45)
+    m = build_model("depthwise_mstcn", window_frames=45).eval()
+    model, meta = tr.load_torch_model(tr.save_weights(m, "depthwise_mstcn", 45))
+    assert meta == {"model_name": "depthwise_mstcn", "window_frames": 45}
+    X = torch.randn(2, 45, 110)
+    with torch.no_grad():
+        assert torch.allclose(model.eval()(X)[0], m(X)[0])
+    # pickle 파일(torch.save)은 받지 않음
     buf = io.BytesIO()
     torch.save({"model_name": "depthwise_mstcn", "window_frames": 45, "state_dict": m.state_dict()}, buf)
-    model, ck = tr.load_torch_model(buf.getvalue())
-    assert ck["window_frames"] == 45
-
-    bad = io.BytesIO()
-    torch.save({"model_name": "depthwise_mstcn", "window_frames": 45, "state_dict": m.state_dict(), "x": Path("/")}, bad)
     with pytest.raises(Exception):
-        tr.load_torch_model(bad.getvalue())
+        tr.load_torch_model(buf.getvalue())
 
 
 def test_export_onnx_matches_torch():
@@ -148,14 +149,18 @@ def test_end_to_end_on_mock(tmp_path):
     # champion v1: 운영과 같은 모양(device/<sha>.onnx + torch/model.pt, 태그 model_sha256)
     onnx = Path(ONNX).read_bytes()
     sha = hashlib.sha256(onnx).hexdigest()
-    ck = torch.load(PT, map_location="cpu", weights_only=False)
+    ck = torch.load(PT, map_location="cpu", weights_only=True)  # 로컬 학습 결과(.pt)를 운영과 같은 safetensors 로 바꿈
     mlflow.set_experiment("fall-filter-v1")
     with mlflow.start_run() as run:
         d = tmp_path / "v1"
         (d / "device").mkdir(parents=True)
         (d / "device" / f"{sha}.onnx").write_bytes(onnx)
         (d / "torch").mkdir()
-        torch.save({"model_name": ck["model_name"], "window_frames": ck["window_frames"], "state_dict": ck["state_dict"]}, d / "torch" / "model.pt")
+        from edge_models import build_model
+
+        m = build_model(ck["model_name"], window_frames=ck["window_frames"])
+        m.load_state_dict(ck["state_dict"])
+        (d / "torch" / "model.safetensors").write_bytes(tr.save_weights(m, ck["model_name"], ck["window_frames"]))
         mlflow.log_artifacts(str(d))
     client.create_registered_model("fall-filter")
     v1 = client.create_model_version("fall-filter", f"runs:/{run.info.run_id}/device", run.info.run_id, tags={"model_sha256": sha})
