@@ -169,7 +169,7 @@
 | PUT | `/settings/fall-sensitivity` | AD | F-ADM-04 | 민감도 묶음 바꾸기. 요청 `preset`. 400 `FALL_SENSITIVITY_NOT_ALLOWED` (3-12). v0.19 `[제안]` |
 | GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
 | PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
-| GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계 |
+| GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계. 쿼리 `from`(이상)·`to`(미만, 감지 시각, 둘 다 필수). 응답은 사건 수(전체·종류별·결과별·이어 간 사건 수), 오탐률, 응답 시간(발송 → 열람·조치의 건수·평균·중앙값), 단계별 종료(1차·2차·119·진행 중의 건수·비율), 보고서 승인까지 걸린 시간. 모양은 `packages/contracts`의 `StatisticsResponse`(PR #910, 이슈 #190) `[제안]`. 배정 대상자의 사건만, 테스트 사건 제외 |
 | POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정 |
 | GET | `/mock-fall-targets` | AD | F-ADM-05 | 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기 (3-11). v0.19 `[제안]` |
 | POST | `/mock-falls` | AD | F-ADM-05 | 모의 낙상 보내기. 요청 `deviceId`, `scenario`(`MockFallScenario`). 201과 만든 사건. 403 `MOCK_FALL_DISABLED`, 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`·`MOCK_FALL_INCIDENT_IN_PROGRESS` (3-11). v0.19 `[제안]` (보안 확인 전) |

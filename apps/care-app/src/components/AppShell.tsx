@@ -1,6 +1,7 @@
 import { AppFrame, TabBar, type TabItem } from "@ai-care/ui";
 import type { ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useIsWide } from "../features/reports/useIsWide.js";
 import { menuFor } from "../session/menu.js";
 import { useSession } from "../session/SessionProvider.js";
 
@@ -19,7 +20,8 @@ export function AppShell({ title, onBack, banner, wide = false, children }: AppS
   const { me } = useSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const entries = me ? menuFor(me.role) : [];
+  const isWideScreen = useIsWide();
+  const entries = me ? menuFor(me.role, { wide: isWideScreen }) : [];
   const items: TabItem<string>[] = entries.map((e) => ({ key: e.path, label: e.label, icon: e.icon }));
   // 가장 긴 경로가 맞는 항목을 고른 탭으로 봅니다(`/cw/visit-logs/new`는 `/cw/visit-logs`).
   const current =
