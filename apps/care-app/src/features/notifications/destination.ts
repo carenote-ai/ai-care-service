@@ -60,8 +60,6 @@ export function targetOf(item: Item, role: Role): NotificationTarget {
       // `ST-040` 기기 탭
       return { path: item.recipientId !== null ? `${ROUTES.recipient(item.recipientId)}?tab=devices` : home };
     case "ASSIGNMENT_CHANGED":
-    case "RECIPIENT_ACTIVATED":
-      // `RECIPIENT_ACTIVATED`: 자동으로 운영 중이 된 대상자의 `ST-040`(05장 12, 부록 B 356번)
       return { path: item.recipientId !== null ? ROUTES.recipient(item.recipientId) : home };
     case "DOCUMENT_EXTRACTED":
       // 알림에 문서 ID가 없어 문서를 고르지 않은 자리(`CW-031`)를 엽니다. 추출 실패 건의 `CW-030` 분기는 문서 ID가 알림에 실리면 더합니다.

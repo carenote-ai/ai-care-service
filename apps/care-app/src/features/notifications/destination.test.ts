@@ -53,8 +53,6 @@ describe("알림 종류별 도착 화면 (명세 05장 12)", () => {
     ["VISIT_LOG_CHANGED", "SOCIAL_WORKER", { visitLogId: VISIT }, ROUTES.visitLog(VISIT)],
     ["DEVICE_OFFLINE", "CARE_WORKER", { recipientId: RECIPIENT }, `${ROUTES.recipient(RECIPIENT)}?tab=devices`],
     ["ASSIGNMENT_CHANGED", "CARE_WORKER", { recipientId: RECIPIENT }, ROUTES.recipient(RECIPIENT)],
-    ["RECIPIENT_ACTIVATED", "CARE_WORKER", { recipientId: RECIPIENT }, ROUTES.recipient(RECIPIENT)],
-    ["RECIPIENT_ACTIVATED", "CARE_WORKER", {}, ROUTES.careWorkerHome],
     ["DOCUMENT_EXTRACTED", "CARE_WORKER", {}, ROUTES.extractions],
     ["ACCOUNT_APPROVED", "CARE_WORKER", {}, ROUTES.permissions],
     ["SESSION_EXPIRING", "SOCIAL_WORKER", {}, ROUTES.socialWorkerHome],
