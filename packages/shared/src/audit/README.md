@@ -72,4 +72,4 @@ const address = await withEmergencyAudit({
 pnpm --filter @ai-care/api audit:import-fallback <서버 로그 파일>...
 ```
 
-운영은 api 이미지에서 `DB_URL`을 주고 `node dist/db/import-audit-fallback.js <파일>`. `occurred_at`은 본 시각 그대로이고 `detail`에 `lateRecorded`와 `lateRecordedAt`(옮긴 시각)이 들어갑니다. `event_id`가 같은 줄이 이미 있으면(저장이 늦게 된 경우 포함) 넣지 않아서 몇 번을 돌려도 한 줄입니다. 형식이 틀린 줄이 있으면 줄 번호와 칸 이름만 알리고 종료 코드 1로 끝납니다.
+운영은 api 이미지에서 `DB_URL`을 주고 `node dist/db/import-audit-fallback.js <파일>`. 누가·언제·어떻게(Loki에서 꺼내기 포함)는 `docs/04-infra/알림_대응_안내.md` 5.5절. `occurred_at`은 본 시각 그대로이고 `detail`에 `lateRecorded`와 `lateRecordedAt`(옮긴 시각)이 들어갑니다. `event_id`가 같은 줄이 이미 있으면(저장이 늦게 된 경우 포함) 넣지 않아서 몇 번을 돌려도 한 줄입니다. 형식이 틀린 줄이 있으면 줄 번호와 칸 이름만 알리고 종료 코드 1로 끝납니다.
