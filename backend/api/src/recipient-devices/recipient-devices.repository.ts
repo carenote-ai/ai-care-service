@@ -1,11 +1,12 @@
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 // 대상자 폰·등록 코드가 읽고 쓰는 쿼리 (이슈 #169). 시각은 DB 시각(`now()`)으로 잽니다.
 // 응답에 필요한 칸만 고릅니다. 토큰 식별자(`token_id`)는 토큰 확인(`findRecipientDeviceByToken`)에서만 읽습니다.
 
-const { emergencyCalls, incidentEvents, incidents, notifications, recipientDevices, recipientRegistrationCodes, recipients } = schema;
+const { emergencyCalls, incidentEvents, incidents, notifications, pushTokens, recipientDevices, recipientRegistrationCodes, recipients } = schema;
 
 const LIST_COLUMNS = {
   id: recipientDevices.id,
@@ -132,6 +133,12 @@ export async function revokeRecipientDevice(db: DbExecutor, id: string, revokedB
     .where(and(eq(recipientDevices.id, id), isNull(recipientDevices.revokedAt)))
     .returning({ id: recipientDevices.id, recipientId: recipientDevices.recipientId, revokedAt: recipientDevices.revokedAt });
   return row ? { id: row.id, recipientId: row.recipientId, revokedAt: row.revokedAt as Date } : null;
+}
+
+/** 이 대상자 폰이 주인인 푸시 토큰을 모두 지우고 지운 수를 돌려줍니다(연결 끊기, #1003). 사용자(`user_id`) 토큰은 건드리지 않습니다. */
+export async function deleteRecipientDevicePushTokens(db: Pick<NodePgDatabase<typeof schema>, "delete">, recipientDeviceId: string): Promise<number> {
+  const rows = await db.delete(pushTokens).where(eq(pushTokens.recipientDeviceId, recipientDeviceId)).returning({ id: pushTokens.id });
+  return rows.length;
 }
 
 /** 이 대상자에게 진행 중인(`ESCALATED_119`) 도움 요청 사건 하나와 그 119 접수 기록. 가장 최근 것입니다. */
