@@ -20,10 +20,10 @@ import type { ReportListLocationState } from "../SW-020_ReportList/index.js";
 import { ReportRejection } from "../SW-032_ReportRejection/index.js";
 import { AUDIENCE_LABEL, ReportPreview, recipientsText } from "../SW-034_ReportPreview/index.js";
 
-/** 보고서 날짜. 일일 리포트는 보고 날짜, 없으면 만든 날짜. */
 /** "입력이 바뀜" 안내(명세 05장 `SW-030`, F-VLOG-02 8번). 서버 오류 코드 `REPORT_INPUT_CHANGED`의 기본 문장과 같습니다. */
 const INPUT_CHANGED_GUIDE = "보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 다시 생성한 뒤 승인해 주세요.";
 
+/** 보고서 날짜. 일일 리포트는 보고 날짜, 없으면 만든 날짜. */
 const reportDateText = (report: ReportDetail) => formatKstDate(report.reportDate ?? report.createdAt);
 
 /**
