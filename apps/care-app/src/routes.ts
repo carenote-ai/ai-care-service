@@ -30,6 +30,7 @@ export const ROUTES = {
   guardianReports: "/gd/reports", // GD-030
   guardianReportView: (reportId: string) => `/gd/reports/${reportId}`, // GD-031
   guardianIncident: (incidentId: string) => `/gd/incidents/${incidentId}`, // GD-020
+  guardianLink: "/gd/recipients/new", // GD-040 (어르신 추가, #1002)
   incidents: "/incidents", // ST-030
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
   report: (reportId: string, section: number) => `/reports/${reportId}?section=${section}`, // ST-060 (담당자 공통)

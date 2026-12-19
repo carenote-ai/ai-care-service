@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { CURRENT_TERMS_VERSION, GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "@ai-care/contracts";
+import { CURRENT_TERMS_VERSION, GuardianInviteCreateResponse, GuardianInviteListItem, GuardianLinkResponse, RecipientGuardian } from "@ai-care/contracts";
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import { assertRecipientAccess, canAccessRecipient } from "../auth/assignment.js";
 
-// 이슈 #119(보호자 초대·연결과 초대 코드 가입)의 완료 조건을 실제 PostgreSQL로 확인합니다(`TEST_DB_URL`이 있을 때만 돕니다).
+// 이슈 #119(보호자 초대·연결과 초대 코드 가입)와 #1002(로그인한 보호자의 추가 연결)의 완료 조건을 실제 PostgreSQL로 확인합니다(`TEST_DB_URL`이 있을 때만 돕니다).
 // 이름·전화번호·로그인 ID·비밀번호는 모두 가상 값입니다.
 
 const TEST_DB_URL = process.env.TEST_DB_URL;
@@ -477,6 +477,136 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       const unlinked = await auditOf(recipientId, "GUARDIAN_UNLINKED");
       expect(unlinked).toHaveLength(1);
       expect(unlinked[0]).toMatchObject({ actorType: "USER", actorId: adminId, result: "SUCCESS", detail: { guardianId, guardianUserId: userId } });
+    });
+  });
+
+  describe("로그인한 보호자의 추가 연결 `POST /guardians` (#1002)", () => {
+    const linkMore = (token: string | null, inviteCode: string, relationship = "손자녀") => call("POST", "/guardians", token, { inviteCode, relationship });
+    const usedAtOf = async (inviteId: string) => (await db.select().from(guardianInvites).where(eq(guardianInvites.id, inviteId)))[0]!.usedAt;
+
+    it("유효한 코드면 201이고 연결 1줄·감사 로그 `GUARDIAN_LINKED` 1줄이 생기며, 보호자 홈 목록에 새 대상자가 보인다", async () => {
+      const first = await makeRecipient();
+      const second = await makeRecipient();
+      const guardian = await linkGuardian(first);
+      const invite = await issue(second);
+
+      const res = await linkMore(guardian.token, invite.code.toLowerCase());
+      expect(res.statusCode).toBe(201);
+      const data = GuardianLinkResponse.parse(res.json().data);
+      expect(Object.keys(res.json().data).sort()).toEqual(["id", "recipientId"]);
+      expect(data.recipientId).toBe(second);
+
+      const rows = await db.select().from(guardians).where(and(eq(guardians.userId, guardian.userId), eq(guardians.recipientId, second)));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ id: data.id, relationship: "손자녀", unlinkedAt: null });
+      const [inviteRow] = await db.select().from(guardianInvites).where(eq(guardianInvites.id, invite.inviteId));
+      expect(inviteRow).toMatchObject({ usedByUserId: guardian.userId });
+      expect(inviteRow!.usedAt).not.toBeNull();
+      const audits = await auditOf(second, "GUARDIAN_LINKED");
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ actorType: "USER", actorId: guardian.userId, result: "SUCCESS" });
+      expect(audits[0]!.detail).toMatchObject({ guardianId: data.id, guardianUserId: guardian.userId, inviteId: invite.inviteId });
+
+      const home = (await call("GET", "/recipients", guardian.token)).json().data as { id: string }[];
+      expect(home.map((r) => r.id).sort()).toEqual([first, second].sort());
+    });
+
+    it("쓴 코드는 409 `REGISTRATION_CODE_USED`, 만료·취소·없는 코드는 409 `REGISTRATION_CODE_EXPIRED`이고 연결이 생기지 않는다", async () => {
+      const recipientId = await makeRecipient();
+      const guardian = await linkGuardian(await makeRecipient());
+      const used = await linkGuardian(recipientId);
+      const expired = await issue(recipientId);
+      await db.update(guardianInvites).set({ expiresAt: sql`now()` }).where(eq(guardianInvites.id, expired.inviteId));
+      const cancelled = await issue(recipientId);
+      expect((await call("DELETE", `/guardian-invites/${cancelled.inviteId}`)).statusCode).toBe(204);
+      for (const [code, expected] of [
+        [used.invite.code, "REGISTRATION_CODE_USED"],
+        [expired.code, "REGISTRATION_CODE_EXPIRED"],
+        [cancelled.code, "REGISTRATION_CODE_EXPIRED"],
+        ["ABCD-EFGH-JKMN", "REGISTRATION_CODE_EXPIRED"],
+      ] as const) {
+        const res = await linkMore(guardian.token, code);
+        expect(res.statusCode, code).toBe(409);
+        expect(res.json().error).toMatchObject({ code: expected });
+        expect(res.body).not.toContain(code);
+      }
+      expect(await db.select().from(guardians).where(and(eq(guardians.userId, guardian.userId), eq(guardians.recipientId, recipientId)))).toEqual([]);
+    });
+
+    it("이미 연결 중인 대상자의 코드는 409 `GUARDIAN_ALREADY_LINKED`이고 코드가 쓰이지 않아 다른 보호자가 쓸 수 있다", async () => {
+      const recipientId = await makeRecipient();
+      const guardian = await linkGuardian(recipientId);
+      const invite = await issue(recipientId);
+
+      const res = await linkMore(guardian.token, invite.code);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatchObject({ code: "GUARDIAN_ALREADY_LINKED", message: "이미 연결된 어르신입니다." });
+      expect(await usedAtOf(invite.inviteId)).toBeNull();
+      expect(await db.select().from(guardians).where(and(eq(guardians.userId, guardian.userId), eq(guardians.recipientId, recipientId)))).toHaveLength(1);
+      expect(await auditOf(recipientId, "GUARDIAN_LINKED")).toHaveLength(1);
+
+      const other = await linkGuardian(await makeRecipient());
+      expect((await linkMore(other.token, invite.code)).statusCode).toBe(201);
+    });
+
+    it("끊긴 대상자는 새 코드로 다시 연결할 수 있다", async () => {
+      const recipientId = await makeRecipient();
+      const guardian = await linkGuardian(recipientId);
+      expect((await call("DELETE", `/guardians/${guardian.guardianId}`)).statusCode).toBe(204);
+      const invite = await issue(recipientId);
+      expect((await linkMore(guardian.token, invite.code)).statusCode).toBe(201);
+      expect(await canAccessRecipient(db, { userId: guardian.userId, role: "GUARDIAN" }, recipientId)).toBe(true);
+    });
+
+    it("두 코드로 같은 대상자를 동시에 연결해도 연결은 하나이고, 진 쪽의 코드는 쓰이지 않는다", async () => {
+      const recipientId = await makeRecipient();
+      const guardian = await linkGuardian(await makeRecipient());
+      const a = await issue(recipientId);
+      const b = await issue(recipientId);
+      const results = await Promise.all([linkMore(guardian.token, a.code), linkMore(guardian.token, b.code)]);
+      expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+      expect(results.find((r) => r.statusCode === 409)!.json().error.code).toBe("GUARDIAN_ALREADY_LINKED");
+      expect(await db.select().from(guardians).where(and(eq(guardians.userId, guardian.userId), eq(guardians.recipientId, recipientId)))).toHaveLength(1);
+      expect([await usedAtOf(a.inviteId), await usedAtOf(b.inviteId)].filter((at) => at === null)).toHaveLength(1);
+    });
+
+    it("보호자가 아닌 역할은 403 `AUTH_ROLE_FORBIDDEN`, 토큰이 없으면 401이고 코드는 쓰이지 않는다. 모양이 다르면 400", async () => {
+      const recipientId = await makeRecipient();
+      const invite = await issue(recipientId);
+      for (const role of ["ADMIN", "SOCIAL_WORKER", "CARE_WORKER"] as const) {
+        const user = await makeUser(role);
+        const res = await linkMore(tokenOf(user.id, role), invite.code);
+        expect(res.statusCode, role).toBe(403);
+        expect(res.json().error).toMatchObject({ code: "AUTH_ROLE_FORBIDDEN" });
+      }
+      const anonymous = await linkMore(null, invite.code);
+      expect(anonymous.statusCode).toBe(401);
+      expect(anonymous.json().error).toMatchObject({ code: "AUTH_TOKEN_INVALID" });
+      expect(await usedAtOf(invite.inviteId)).toBeNull();
+
+      const guardian = await linkGuardian(await makeRecipient());
+      for (const body of [{ inviteCode: "ABCD-EFGH", relationship: "자녀" }, { inviteCode: invite.code, relationship: " " }, { relationship: "자녀" }]) {
+        const res = await call("POST", "/guardians", guardian.token, body);
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error).toMatchObject({ code: "VALIDATION_FAILED" });
+      }
+      expect(await usedAtOf(invite.inviteId)).toBeNull();
+    });
+
+    it("로그와 감사 로그에 초대 코드(원문·해시)·이름이 남지 않는다", async () => {
+      const recipientId = await makeRecipient();
+      const guardian = await linkGuardian(await makeRecipient());
+      const invite = await issue(recipientId);
+      const [row] = await db.select().from(guardianInvites).where(eq(guardianInvites.id, invite.inviteId));
+      logLines.length = 0;
+      expect((await linkMore(guardian.token, invite.code)).statusCode).toBe(201);
+      expect((await linkMore(guardian.token, invite.code)).statusCode).toBe(409);
+
+      const everything = `${logLines.join("\n")}\n${JSON.stringify(await auditOf(recipientId, "GUARDIAN_LINKED"))}`;
+      expect(everything).toContain(invite.inviteId);
+      for (const secret of [invite.code, invite.code.replaceAll("-", ""), row!.codeHash, NAME, "가상대상자"]) {
+        expect(everything).not.toContain(secret);
+      }
     });
   });
 
