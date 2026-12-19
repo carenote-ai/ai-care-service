@@ -392,6 +392,38 @@ describe("ST-031 사건 기록", () => {
     await openIncident({ ...INCIDENT_SCENARIOS.record, canAct: false });
     await record();
   });
+
+  // 요소 7 "사건 보고서 보기"(명세 부록 B 231번, #1001)
+  const REPORT_ID = "60000000-0000-4000-8000-000000001001";
+  const reportButton = () => screen.queryByRole("button", { name: "사건 보고서 보기" });
+  const where = () => `${router.location?.pathname}${router.location?.search}`;
+
+  it("사건 보고서가 없으면 사건 보고서 보기가 없다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.record);
+    await record();
+    expect(reportButton()).toBeNull();
+  });
+
+  it("사회복지사의 검토 대기 보고서는 SW-031로 연다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.record, report: { id: REPORT_ID, status: "PENDING_REVIEW" } }, { loginId: "TEST-W01" });
+    await record();
+    fireEvent.click(reportButton()!);
+    await waitFor(() => expect(where()).toBe(`/sw/reports/${REPORT_ID}`));
+  });
+
+  it("사회복지사라도 검토 대기가 아니면 ST-060으로 연다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.record, report: { id: REPORT_ID, status: "APPROVED" } }, { loginId: "TEST-W01" });
+    await record();
+    fireEvent.click(reportButton()!);
+    await waitFor(() => expect(where()).toBe(`/reports/${REPORT_ID}?section=1`));
+  });
+
+  it("생활지원사는 검토 대기 보고서도 ST-060으로 연다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.record, report: { id: REPORT_ID, status: "PENDING_REVIEW" } });
+    await record();
+    fireEvent.click(reportButton()!);
+    await waitFor(() => expect(where()).toBe(`/reports/${REPORT_ID}?section=1`));
+  });
 });
 
 describe("다른 사건 n건", () => {
