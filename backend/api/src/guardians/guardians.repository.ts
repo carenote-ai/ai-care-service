@@ -161,6 +161,21 @@ export async function findGuardianRecipientId(db: DbExecutor, guardianId: string
   return row?.recipientId ?? null;
 }
 
+/** 보호자가 그 대상자와 연결 중(`unlinked_at`이 null)인지 */
+export async function isLinked(db: DbExecutor, values: { recipientId: string; userId: string }): Promise<boolean> {
+  const [row] = await db
+    .select({ id: guardians.id })
+    .from(guardians)
+    .where(and(eq(guardians.recipientId, values.recipientId), eq(guardians.userId, values.userId), isNull(guardians.unlinkedAt)))
+    .limit(1);
+  return row !== undefined;
+}
+
+/** 트랜잭션이 끝날 때까지 사용자 행을 잠급니다. 같은 보호자의 추가 연결을 한 줄로 세울 때 씁니다. */
+export async function lockUser(tx: DbExecutor, userId: string): Promise<void> {
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+}
+
 export async function insertGuardian(tx: DbExecutor, values: { recipientId: string; userId: string; relationship: string }): Promise<{ id: string }> {
   const [row] = await tx
     .insert(guardians)

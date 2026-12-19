@@ -31,7 +31,7 @@ function RecentReports() {
 
 /**
  * GD-010 보호자 홈. 연결된 어르신 카드, 진행 중 사건 안내와 119 안내, 최근 보고서 칸, 기관 연락처 (명세 05장 `GD-010`, F-MON-03).
- * 사건 안내의 "상황 보기"는 `GD-020`으로 갑니다. 초대 코드 입력 `GD-040`(`P1`)이 아직 없어 그 버튼은 숨깁니다.
+ * 사건 안내의 "상황 보기"는 `GD-020`으로 갑니다. 연결된 어르신이 없으면 빈 상태에 `GD-040` 어르신 추가 버튼을 둡니다(#1002).
  */
 export function GuardianHome() {
   const navigate = useNavigate();
@@ -49,7 +49,15 @@ export function GuardianHome() {
       ) : recipients.isError ? (
         <ListState state="error" onRetry={() => void recipients.refetch()} />
       ) : items.length === 0 ? (
-        <ListState state="empty" emptyMessage="연결된 어르신이 없습니다." />
+        <ListState
+          state="empty"
+          emptyMessage="연결된 어르신이 없습니다."
+          emptyAction={
+            <Button variant="secondary" size="medium" onClick={() => navigate(ROUTES.guardianLink)}>
+              어르신 추가
+            </Button>
+          }
+        />
       ) : (
         <>
           {needsCheck.length > 0 ? (

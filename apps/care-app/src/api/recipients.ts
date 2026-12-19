@@ -6,7 +6,10 @@ import {
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
   type DeviceRegistrationCodeCreateRequest,
+  GuardianLinkResponse as GuardianLinkResponseSchema,
   GuardianRecipientListItem, RecipientActivity,
+  type GuardianLinkRequest,
+  type GuardianLinkResponse,
   RecipientOfflineCacheItem,
   RecipientAssignment,
   RecipientDetail,
@@ -48,6 +51,16 @@ export async function listPreparingRecipients(http: Http): Promise<DashboardItem
 export async function listGuardianRecipients(http: Http): Promise<GuardianRecipientListItem[]> {
   const data = await http.request<unknown>("GET", "/recipients");
   const parsed = GuardianRecipientListItem.array().safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * 로그인한 보호자의 추가 연결 `POST /guardians` (`GD-040`, #1002). 201 `{ id, recipientId }`.
+ * 쓴 코드는 409 `REGISTRATION_CODE_USED`, 만료·취소·없는 코드는 409 `REGISTRATION_CODE_EXPIRED`, 이미 연결된 어르신은 409 `GUARDIAN_ALREADY_LINKED`.
+ */
+export async function linkGuardian(http: Http, body: GuardianLinkRequest): Promise<GuardianLinkResponse> {
+  const parsed = GuardianLinkResponseSchema.safeParse(await http.request<unknown>("POST", "/guardians", { body }));
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }

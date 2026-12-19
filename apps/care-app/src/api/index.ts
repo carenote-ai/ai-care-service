@@ -25,6 +25,8 @@ import type {
   GuardianRecipientListItem,
   GuardianSignupRequest,
   GuardianSignupResponse,
+  GuardianLinkRequest,
+  GuardianLinkResponse,
   HomeSummary,
   UserAbsence,
   UserAbsenceRequest,
@@ -176,6 +178,8 @@ export interface CareApi {
   getDashboard(): Promise<recipients.DashboardView>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
+  /** `GD-040` 어르신 추가: 로그인한 보호자가 초대 코드로 어르신을 더 연결(`POST /guardians`, #1002) */
+  linkGuardian(body: GuardianLinkRequest): Promise<GuardianLinkResponse>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
   listIncidents(query?: IncidentListQuery): Promise<IncidentListPage>;
   /** 조건에 맞는 사건 전부(커서를 따라 끝까지). 긴급 창이 진행 중 사건을 서버 목록과 맞출 때 씁니다(#240). */
@@ -339,6 +343,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     getDashboard: () => recipients.getDashboard(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
+    linkGuardian: (body) => recipients.linkGuardian(authed, body),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),

@@ -43,7 +43,7 @@ function PermissionSummary({ role }: { role: Role }) {
   );
 }
 
-/** CM-060 내 정보(`P0` 부분). 정보 수정·비밀번호 변경은 #193(`P2`)입니다. 생활지원사·사회복지사는 "부재 설정" 칸이 있습니다(F-RCP-06, #194). */
+/** CM-060 내 정보(`P0` 부분). 정보 수정·비밀번호 변경은 #193(`P2`)입니다. 생활지원사·사회복지사는 "부재 설정" 칸이 있습니다(F-RCP-06, #194). 보호자는 "어르신 추가"(`GD-040`, #1002)가 있습니다. */
 export function MyInfo() {
   const { me, logout } = useSession();
   const navigate = useNavigate();
@@ -81,6 +81,15 @@ export function MyInfo() {
         <Card>
           <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.statistics}>
             <span>통계</span>
+            <Icon name="angle" className="cn-chevron" />
+          </Link>
+        </Card>
+      ) : null}
+      {/* 보호자는 다른 어르신의 초대 코드를 받으면 여기서 `GD-040`으로 갑니다(명세 05장 `GD-040`, #1002). */}
+      {me.role === "GUARDIAN" ? (
+        <Card>
+          <Link className="flex items-center justify-between gap-3 font-bold text-fg-strong no-underline" to={ROUTES.guardianLink}>
+            <span>어르신 추가</span>
             <Icon name="angle" className="cn-chevron" />
           </Link>
         </Card>
