@@ -275,6 +275,30 @@ describe("AD-042 기기 탭", () => {
     // 창 아래에는 대상자 상세의 기기 탭이 그대로 있습니다.
     expect(screen.getByRole("tab", { name: "기기", hidden: true }).getAttribute("aria-selected")).toBe("true");
   });
+
+  // 이슈 #1008: 카드 위쪽 "기기 추가"(기기가 없으면 빈 안내 안에도 하나 더 있음)를 눌러도 화면이 터지지 않고 등록 QR 창이 뜹니다.
+  it("기기가 있을 때 위쪽 '기기 추가'가 등록 QR 창을 연다 (이슈 1008)", async () => {
+    open(`/recipients/${RECIPIENT_ID}?tab=devices`, { devices: [device(1)] });
+    await screen.findByRole("table", { name: "등록된 기기" });
+    const buttons = screen.getAllByRole("button", { name: "기기 추가" });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(await screen.findByRole("dialog", { name: "기기 등록 QR" })).toBeTruthy();
+    expect(screen.queryByText("화면을 불러오지 못했습니다.")).toBeNull();
+  });
+
+  it("기기가 없을 때 위쪽·빈 안내 안의 '기기 추가' 모두 등록 QR 창을 연다 (이슈 1008)", async () => {
+    for (const which of [0, 1]) {
+      open(`/recipients/${RECIPIENT_ID}?tab=devices`, { devices: [] });
+      await screen.findByText("등록된 기기가 없습니다.");
+      const buttons = screen.getAllByRole("button", { name: "기기 추가" });
+      expect(buttons).toHaveLength(2);
+      fireEvent.click(buttons[which]!);
+      expect(await screen.findByRole("dialog", { name: "기기 등록 QR" })).toBeTruthy();
+      expect(screen.queryByText("화면을 불러오지 못했습니다.")).toBeNull();
+      cleanup();
+    }
+  });
 });
 
 describe("AD-043 기기 등록 QR", () => {
