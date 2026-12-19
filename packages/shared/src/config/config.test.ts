@@ -527,6 +527,25 @@ describe("프로필", () => {
     expect(problemKeys(() => parseWith((raw) => { delete raw.profiles.demo.ai.min_train_samples; }))).toContain("profiles.demo.ai.min_train_samples");
   });
 
+  it("판단 보조 학습 키(ai.*)가 하나라도 빠지면 실패한다 (#202, 인프라 학습 Job도 이 키를 읽음)", () => {
+    for (const key of ["retrain_interval_day", "min_eval_per_label", "max_dangerous_miss_rate"]) {
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.ai[key]; })), `common.ai.${key}`).toContain(`common.ai.${key}`);
+    }
+    for (const profile of ["operation", "demo"] as const) {
+      for (const key of ["min_train_samples", "min_samples_per_label"]) {
+        const path = `profiles.${profile}.ai.${key}`;
+        expect(problemKeys(() => parseWith((raw) => { delete raw.profiles[profile].ai[key]; }, profile)), path).toContain(path);
+      }
+    }
+  });
+
+  it("판단 보조 학습 키의 값은 이슈 #202와 같다 (운영 200·20, 시연 20·5)", () => {
+    const raw = rawFile();
+    expect(raw.common.ai).toMatchObject({ retrain_interval_day: 7, min_eval_per_label: 10, max_dangerous_miss_rate: 0.05 });
+    expect(raw.profiles.operation.ai).toEqual({ min_train_samples: 200, min_samples_per_label: 20 });
+    expect(raw.profiles.demo.ai).toEqual({ min_train_samples: 20, min_samples_per_label: 5 });
+  });
+
   it("모르는 프로필 이름은 실패한다", () => {
     expect(problemKeys(() => parseWith((raw) => { raw.profile = "prod"; }))).toContain("profile");
   });
