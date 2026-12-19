@@ -1,0 +1,23 @@
+{
+  "$id": "ai-care/contracts/guardian-link-request.schema.json",
+  "title": "guardian-link-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "inviteCode": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{12}$",
+      "description": "빈칸과 `-`를 지우고 대문자로 바꾼 뒤 pattern과 견줍니다."
+    },
+    "relationship": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50
+    }
+  },
+  "required": [
+    "inviteCode",
+    "relationship"
+  ]
+}

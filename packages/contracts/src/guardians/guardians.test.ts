@@ -6,6 +6,8 @@ import {
   GuardianInviteCode,
   GuardianInviteCreateResponse,
   GuardianInviteListItem,
+  GuardianLinkRequest,
+  GuardianLinkResponse,
   normalizeGuardianInviteCode,
   RecipientGuardian,
 } from "./index.js";
@@ -91,5 +93,31 @@ describe("관리자 응답 (F-RCP-04)", () => {
   it("목록 항목에 코드·해시 칸과 보호자 전화번호 칸이 없다", () => {
     expect(Object.keys(GuardianInviteListItem.shape)).toEqual(["id", "status", "createdAt", "expiresAt", "usedAt", "cancelledAt"]);
     expect(Object.keys(RecipientGuardian.shape)).toEqual(["id", "userId", "name", "relationship", "linkedAt"]);
+  });
+});
+
+describe("보호자 추가 연결 `POST /guardians` (F-AUTH-03, `GD-040`)", () => {
+  const link = { inviteCode: "abcd efgh-jkmn", relationship: " 자녀 " };
+  const linkFields = (body: unknown) => GuardianLinkRequest.safeParse(body).error?.issues.map((issue) => String(issue.path[0]));
+
+  it("코드와 관계를 정리해 받는다", () => {
+    expect(GuardianLinkRequest.parse(link)).toEqual({ inviteCode: "ABCDEFGHJKMN", relationship: "자녀" });
+  });
+
+  it("코드 모양이 다르거나 관계가 비면 그 칸의 오류다", () => {
+    expect(linkFields({ ...link, inviteCode: "ABCD-EFGH" })).toEqual(["inviteCode"]);
+    expect(linkFields({ ...link, inviteCode: undefined })).toEqual(["inviteCode"]);
+    expect(linkFields({ ...link, relationship: " " })).toEqual(["relationship"]);
+  });
+
+  it("모르는 필드(대상자 ID·보호자 ID)는 버린다", () => {
+    const parsed = GuardianLinkRequest.parse({ ...link, recipientId: randomUUID(), userId: randomUUID() });
+    expect(Object.keys(parsed).sort()).toEqual(["inviteCode", "relationship"]);
+  });
+
+  it("응답은 연결 ID와 대상자 ID만 담는다", () => {
+    const body = { id: randomUUID(), recipientId: randomUUID() };
+    expect(GuardianLinkResponse.parse(body)).toEqual(body);
+    expect(Object.keys(GuardianLinkResponse.shape)).toEqual(["id", "recipientId"]);
   });
 });

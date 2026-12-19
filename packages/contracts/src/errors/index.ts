@@ -44,6 +44,8 @@ export const ERRORS = define({
   VISIT_LOG_DUPLICATE: { httpStatus: 409, message: "같은 날짜의 안부확인 기록이 이미 있습니다." },
   REGISTRATION_CODE_USED: { httpStatus: 409, message: "이미 사용한 코드입니다." },
   REGISTRATION_CODE_EXPIRED: { httpStatus: 409, message: "만료되었거나 취소된 코드입니다." },
+  // v0.19 `[제안]` (부록 B 364번). 로그인한 보호자가 이미 연결 중인 대상자의 초대 코드를 `POST /guardians`로 보냄. 코드는 쓰이지 않습니다.
+  GUARDIAN_ALREADY_LINKED: { httpStatus: 409, message: "이미 연결된 어르신입니다." },
   ASSIGNMENT_CONFLICT: { httpStatus: 409, message: "1차와 2차 담당자는 서로 다른 사람이어야 합니다." },
   USER_LOGIN_ID_TAKEN: { httpStatus: 409, message: "이미 쓰고 있는 아이디입니다." },
   USER_HAS_ALERT_ASSIGNMENT: { httpStatus: 409, message: "1·2차 담당으로 배정된 계정입니다. 배정을 먼저 바꿔 주세요." },
