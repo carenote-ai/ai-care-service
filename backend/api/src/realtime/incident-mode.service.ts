@@ -28,7 +28,7 @@ type Db = NodePgDatabase<typeof schema>;
 export interface IncidentModeDeps {
   db: Db;
   redis: RedisLike;
-  /** 끊긴 기기에 보내는 FCM 데이터 메시지. 실제 FCM은 #98 뒤에 붙입니다(지금은 가짜나 로그만 남기는 구현). */
+  /** 끊긴 기기에 보내는 FCM 데이터 메시지. API는 `devices/device-push.ts`가 고릅니다(FCM이 꺼져 있으면 보내지 않음, #1004). */
   push: PushSender;
   /** 유지 조건의 실제 판정. 체인 진행은 `createDbModeConditions`, 나머지는 #134·#135가 만듭니다. */
   conditions: ModeKeepConditions;

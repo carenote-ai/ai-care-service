@@ -53,6 +53,7 @@ import cloud.carenoteai.detect.pose.FrameThrottle
 import cloud.carenoteai.detect.pose.PoseAnalyzer
 import cloud.carenoteai.detect.pose.PoseFrame
 import cloud.carenoteai.detect.push.DeviceCommand
+import cloud.carenoteai.detect.push.FcmTokenReporter
 import cloud.carenoteai.detect.live.LiveKitPublisher
 import cloud.carenoteai.detect.realtime.IncidentMode
 import cloud.carenoteai.detect.realtime.LiveStream
@@ -426,7 +427,10 @@ class DetectionService : LifecycleService() {
     private fun startHeartbeat() {
         if (heartbeatScheduler != null) return
         val credentialStore = DeviceCredentialStore(this)
-        val sender = HeartbeatSender(DeviceEventApi(BuildConfig.VERSION_NAME), { credentialStore.load() }, System::currentTimeMillis)
+        // 서버가 아직 받지 않은 FCM 토큰은 heartbeat에 실어 알립니다(이슈 #1004). 켤 때 한 번 다시 받아 둡니다.
+        val fcmTokens = FcmTokenReporter.of(this)
+        FcmTokenReporter.refresh(this, fcmTokens)
+        val sender = HeartbeatSender(DeviceEventApi(BuildConfig.VERSION_NAME), { credentialStore.load() }, System::currentTimeMillis, fcmTokens)
         val scheduler = SingleThreadEventScheduler()
         heartbeatScheduler = scheduler
         var intervalSec: Int? = active?.settings?.device?.heartbeatIntervalSec

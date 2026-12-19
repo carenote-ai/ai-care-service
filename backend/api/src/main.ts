@@ -12,7 +12,6 @@ import {
   loadAppliedConfigForStartupWithAlert,
   opsAlertPolicyFromConfig,
   readLlmModelEnv,
-  type PushSender,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createCallCapGate, createEmergencyCallAdapters, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
@@ -28,6 +27,7 @@ import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createRecipientDeviceVerifier } from "./recipient-devices/index.js";
 import { createDatabase } from "./db/client.js";
 import { createDeviceEventService, type DeviceEventsDeps } from "./devices/device-events.service.js";
+import { createDevicePushFromEnv } from "./devices/device-push.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
@@ -98,7 +98,8 @@ if (fieldCipher.ok) {
 }
 // KMS 방식이면 시작 때 `emergency_call` 암호화와 `address` 왕복을 한 번 해 봅니다. 실패해도 멈추지 않고 경고와 운영 알림만 남깁니다(로컬 키는 건너뜀).
 void probeFieldCipher({ service: "api", fieldCipher, logger, sendOpsAlert });
-const notSentDevicePush: PushSender = { send: async () => ({ ok: false, error: "DEVICE_FCM_NOT_CONNECTED" }) };
+// 끊긴 감지 폰에 보내는 FCM `CHECK_STATE`(#1004). `PUSH_PROVIDER=fcm`이고 키가 맞을 때만 보내고, 아니면 보내지 않고 기록만 남깁니다.
+const devicePush = await createDevicePushFromEnv({ env, logger, fcmTimeoutSec: config.alert.fcm_timeout_sec });
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 const verifyDeviceToken = createDeviceTokenVerifier(env.AUTH_JWT_SECRET);
 // 실시간 열람(#182). LiveKit 설정(`LIVEKIT_URL`·`LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET`)이 없으면 영상 없이 스켈레톤 열람만 엽니다.
@@ -114,8 +115,7 @@ const realtime = createRealtime({
   redis,
   config,
   logger,
-  // 끊긴 기기에 보내는 FCM `CHECK_STATE`는 #98(기기 FCM 발송)이 없어 보내지 않는 자리만 둡니다. 실제 발송 함수가 생기면 바꿉니다.
-  push: notSentDevicePush,
+  push: devicePush,
   // 사용자 접근 토큰 검증: 12/10 통합 때 #82의 함수로 바꿉니다.
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
