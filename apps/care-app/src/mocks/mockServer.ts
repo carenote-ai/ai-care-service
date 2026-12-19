@@ -191,6 +191,8 @@ export interface MockIncident {
   reopenedFromId: string | null;
   /** 결과 분류. 분류 전이면 `null` */
   outcome: IncidentOutcome | null;
+  /** 이 사건의 사건 보고서(상세 `report`). 없으면 `null` */
+  report: IncidentDetail["report"];
   /** 오탐 사유. 결과가 오탐이고 사유를 골랐을 때만 값 */
   falseAlarmReason: FalseAlarmReason | null;
   /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세는 403). */
@@ -255,6 +257,8 @@ export interface MockIncidentInit {
   detectedAgoSec?: number;
   /** 결과 분류(기본 없음) */
   outcome?: IncidentOutcome | null;
+  /** 사건 보고서(기본 없음). `ST-031`의 "사건 보고서 보기"(#1001)를 볼 때 씁니다. */
+  report?: IncidentDetail["report"];
   /** 오탐 사유(기본 없음) */
   falseAlarmReason?: FalseAlarmReason | null;
   /** 거짓이면 배정되지 않은 대상자의 사건(기본 참) */
@@ -720,6 +724,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         contactViewBaseUntilMs: init.contactViewInSec == null ? null : now().getTime() + init.contactViewInSec * 1000,
         extendCount: 0,
         reopenedFromId: null,
+        report: init.report ?? null,
         reopenUntilMs:
           init.reopenInSec !== undefined
             ? init.reopenInSec === null
@@ -941,7 +946,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         resumedAt: incident.resumedAt,
         assignees: incident.assignees,
         lying: incident.type === "LYING_LONG" ? { rule: "FLOOR" as const, since: new Date(nowMs - incident.lyingMinutes * 60_000).toISOString() } : null,
-        report: null,
+        report: incident.report,
         myNotification: incident.myNotificationId && incident.step !== null ? { id: incident.myNotificationId, step: incident.step } : null,
         myPermissions: {
           canAct: incident.canAct && (open || respondingAfterClose || reopenOpen),
