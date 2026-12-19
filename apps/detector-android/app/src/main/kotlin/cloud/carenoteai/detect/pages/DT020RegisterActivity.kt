@@ -21,6 +21,7 @@ import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.api.DeviceRegistrationApi
 import cloud.carenoteai.detect.api.QrPayload
 import cloud.carenoteai.detect.api.RegistrationResult
+import cloud.carenoteai.detect.push.FcmTokenReporter
 import cloud.carenoteai.detect.storage.DeviceCredentialStore
 import cloud.carenoteai.detect.storage.DeviceCredentials
 import java.util.concurrent.ExecutorService
@@ -42,6 +43,8 @@ class DT020RegisterActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_dt020)
+        // 등록 요청에 실을 FCM 토큰을 QR을 읽는 동안 받아 둡니다(이슈 #1004).
+        FcmTokenReporter.refresh(this, FcmTokenReporter.of(this))
         fitSystemBars(isDarkBackground = false)
         previewView = findViewById(R.id.preview)
         statusText = findViewById(R.id.text_status)
@@ -88,7 +91,16 @@ class DT020RegisterActivity : ComponentActivity() {
         }
         showStatus(R.string.dt020_registering)
         networkExecutor.execute {
-            val result = DeviceRegistrationApi().register(payload.serverUrl, payload.code, fcmToken = null, appVersion = BuildConfig.VERSION_NAME)
+            // FCM 토큰을 실어 등록합니다(이슈 #1004). 화면을 열 때 받기 시작한 토큰을 씁니다.
+            // Firebase가 꺼져 있거나 아직 못 받았으면 토큰 없이 등록하고, 받은 뒤 heartbeat로 알립니다.
+            val tokens = FcmTokenReporter.of(this)
+            val fcmToken = tokens.currentToken()
+            val result = DeviceRegistrationApi().register(payload.serverUrl, payload.code, fcmToken = fcmToken, appVersion = BuildConfig.VERSION_NAME)
+            if (result is RegistrationResult.Success) {
+                // 새 기기 행이라 전에 알린 토큰은 그 행에 없습니다. 이번에 실어 보낸 토큰만 서버가 받은 것으로 둡니다.
+                tokens.forgetReported()
+                fcmToken?.let(tokens::markReported)
+            }
             runOnUiThread { onResult(payload, result) }
         }
     }

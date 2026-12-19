@@ -2,6 +2,8 @@ package cloud.carenoteai.detect.heartbeat
 
 import cloud.carenoteai.detect.api.DeviceEventTransport
 import cloud.carenoteai.detect.api.EventSendResult
+import cloud.carenoteai.detect.push.FcmTokenReporter
+import cloud.carenoteai.detect.push.FcmTokenStorage
 import cloud.carenoteai.detect.storage.DeviceCredentials
 import java.time.Instant
 import org.json.JSONObject
@@ -91,5 +93,62 @@ class HeartbeatSenderTest {
         val transport = RecordingTransport { error("보내면 안 됨") }
         assertEquals(HeartbeatResult.Dropped, HeartbeatSender(transport, { null }, { 0L }).send(state, "v"))
         assertTrue(transport.bodies.isEmpty())
+    }
+
+    private class MemoryStorage : FcmTokenStorage {
+        val values = mutableMapOf<String, String>()
+        override fun get(key: String): String? = values[key]
+        override fun put(key: String, value: String?) {
+            if (value == null) values.remove(key) else values[key] = value
+        }
+    }
+
+    private fun tokenOf(body: String): String? = JSONObject(body).getJSONObject("payload").optString("fcmToken").ifEmpty { null }
+
+    @Test
+    fun `이슈 1004 - 토큰이 바뀐 뒤의 heartbeat에 fcmToken을 싣고, 서버가 받으면 다음부터는 싣지 않는다`() {
+        val tokens = FcmTokenReporter(MemoryStorage())
+        val transport = RecordingTransport { EventSendResult.Accepted(null, false, null) }
+        val sender = HeartbeatSender(transport, { credentials }, { 0L }, tokens)
+
+        sender.send(state, "v")
+        tokens.onToken("fcm-new-1")
+        sender.send(state, "v")
+        sender.send(state, "v")
+        tokens.onToken("fcm-new-2")
+        sender.send(state, "v")
+
+        assertEquals(listOf(null, "fcm-new-1", null, "fcm-new-2"), transport.bodies.map(::tokenOf))
+    }
+
+    @Test
+    fun `이슈 1004 - heartbeat를 서버가 받지 못하면 다음 heartbeat에 같은 토큰을 다시 싣는다`() {
+        val tokens = FcmTokenReporter(MemoryStorage())
+        var accept = false
+        val transport = RecordingTransport { if (accept) EventSendResult.Accepted(null, false, null) else EventSendResult.RetryLater(null) }
+        val sender = HeartbeatSender(transport, { credentials }, { 0L }, tokens)
+        tokens.onToken("fcm-new")
+
+        assertEquals(HeartbeatResult.Dropped, sender.send(state, "v"))
+        accept = true
+        sender.send(state, "v")
+        sender.send(state, "v")
+
+        assertEquals(listOf("fcm-new", "fcm-new", null), transport.bodies.map(::tokenOf))
+    }
+
+    @Test
+    fun `이슈 1004 - 등록 요청에 실어 보낸 토큰은 heartbeat에 다시 싣지 않고, 다시 등록하면 받은 기록을 지운다`() {
+        val tokens = FcmTokenReporter(MemoryStorage())
+        tokens.onToken("fcm-registered")
+        tokens.markReported("fcm-registered")
+        assertNull(tokens.tokenToReport())
+
+        tokens.forgetReported()
+        assertEquals("fcm-registered", tokens.tokenToReport())
+
+        tokens.onToken("")
+        tokens.onToken(null)
+        assertEquals("fcm-registered", tokens.tokenToReport())
     }
 }
