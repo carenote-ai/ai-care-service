@@ -339,6 +339,42 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect([deniedList.status, deniedList.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
   });
 
+  it("연결을 끊으면 그 폰의 푸시 토큰만 지우고, 같은 대상자의 다른 폰·사용자 토큰은 남는다. 감사 로그에는 지운 수만 있다 (#1003)", async () => {
+    const recipient = await makeRecipient();
+    const phone = await registerPhone(recipient.id);
+    const otherPhone = await registerPhone(recipient.id);
+    const worker = await assignedUser(recipient.id, "CARE_WORKER");
+    const pushBody = (fcmToken: string) => ({ fcmToken, platform: "ANDROID", isNotificationEnabled: true, isEmergencyChannelEnabled: true });
+    const phoneFcm = [`fcm-${randomUUID()}`, `fcm-${randomUUID()}`];
+    for (const fcmToken of phoneFcm) {
+      expect((await inject("POST", "/push-tokens", phone.recipientDeviceToken, pushBody(fcmToken))).status).toBe(201);
+    }
+    const otherFcm = `fcm-${randomUUID()}`;
+    const workerFcm = `fcm-${randomUUID()}`;
+    expect((await inject("POST", "/push-tokens", otherPhone.recipientDeviceToken, pushBody(otherFcm))).status).toBe(201);
+    expect((await inject("POST", "/push-tokens", worker.token, pushBody(workerFcm))).status).toBe(201);
+
+    const revoked = await inject("POST", `/recipient-devices/${phone.recipientDeviceId}/revocation`, adminToken);
+    expect(revoked.status).toBe(200);
+
+    expect(await db.select().from(pushTokens).where(eq(pushTokens.recipientDeviceId, phone.recipientDeviceId))).toHaveLength(0);
+    expect((await db.select().from(pushTokens).where(eq(pushTokens.recipientDeviceId, otherPhone.recipientDeviceId))).map((row) => row.fcmToken)).toEqual([otherFcm]);
+    expect((await db.select().from(pushTokens).where(eq(pushTokens.userId, worker.id))).map((row) => row.fcmToken)).toEqual([workerFcm]);
+
+    const [audit] = (await db.select().from(auditLogs).where(eq(auditLogs.targetId, recipient.id))).filter((row) => row.action === "RECIPIENT_PHONE_DISCONNECTED");
+    expect(audit!.detail).toEqual({ recipientDeviceId: phone.recipientDeviceId, actorRole: "ADMIN", deletedPushTokenCount: 2 });
+    // 토큰 값은 감사 로그와 로그에 없다
+    for (const fcmToken of phoneFcm) {
+      expect(JSON.stringify(audit)).not.toContain(fcmToken);
+      expect(logLines.join("\n")).not.toContain(fcmToken);
+    }
+
+    // 다시 끊어도 남은 토큰은 그대로이고 감사 로그는 늘지 않는다
+    expect((await inject("POST", `/recipient-devices/${phone.recipientDeviceId}/revocation`, adminToken)).status).toBe(200);
+    expect(await db.select().from(pushTokens).where(eq(pushTokens.recipientDeviceId, otherPhone.recipientDeviceId))).toHaveLength(1);
+    expect((await db.select().from(auditLogs).where(eq(auditLogs.targetId, recipient.id))).filter((row) => row.action === "RECIPIENT_PHONE_DISCONNECTED")).toHaveLength(1);
+  });
+
   it("끊은 폰을 다시 쓰려면 새 코드로 새 폰으로 등록한다", async () => {
     const recipient = await makeRecipient();
     const phone = await registerPhone(recipient.id);
