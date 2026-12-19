@@ -119,10 +119,18 @@ describe("GD-010 보호자 홈", () => {
     expect(screen.getByRole("heading", { name: "홍○○" })).toBeTruthy();
   });
 
-  it("연결된 어르신이 없으면 빈 상태 문구만 보이고 초대 코드 입력 버튼은 없다", async () => {
+  it("연결된 어르신이 없으면 빈 상태에 어르신 추가 버튼이 있고, 누르면 GD-040으로 간다(이슈 1002)", async () => {
     await openHome(harnessWithList([]));
     expect(await screen.findByText("연결된 어르신이 없습니다.")).toBeTruthy();
-    expect(screen.queryByText("초대 코드 입력")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "어르신 추가" }));
+    expect(await screen.findByRole("heading", { name: "어르신 추가" })).toBeTruthy();
+    expect(screen.getByLabelText("초대 코드")).toBeTruthy();
+  });
+
+  it("연결된 어르신이 있으면 홈에 어르신 추가 버튼을 두지 않는다(들어오는 곳은 빈 상태와 CM-060)", async () => {
+    await openHome();
+    await screen.findByRole("heading", { name: "홍○○" });
+    expect(screen.queryByRole("button", { name: "어르신 추가" })).toBeNull();
   });
 
   it("허용 목록 밖 필드가 섞인 응답은 화면에 쓰지 않고 오류 상태(다시 시도)를 보인다", async () => {

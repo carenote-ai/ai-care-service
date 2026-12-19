@@ -29,6 +29,7 @@ import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
 import { GuardianIncident } from "./pages/GD-020_GuardianIncident/index.js";
 import { GuardianReportList } from "./pages/GD-030_ReportList/index.js";
 import { GuardianReportView } from "./pages/GD-031_ReportView/index.js";
+import { GuardianLink } from "./pages/GD-040_GuardianLink/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
@@ -84,6 +85,8 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
             {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}
             <Route path={ROUTES.guardianReports} element={<GuardianReportList />} />
             <Route path="/gd/reports/:reportId" element={<GuardianReportView />} />
+            {/* GD-040 어르신 추가(#1002) */}
+            <Route path={ROUTES.guardianLink} element={<GuardianLink />} />
             {/* CM-050 알림함(#180) */}
             <Route path={ROUTES.notifications} element={<NotificationInbox />} />
             <Route path={ROUTES.myInfo} element={<MyInfo />} />

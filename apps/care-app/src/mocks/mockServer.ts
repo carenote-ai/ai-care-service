@@ -1531,9 +1531,11 @@ export function createMockServer(options: MockServerOptions): MockServer {
   /** 보호자 홈 목록. 공유 알림이 켜진 진행 중 사건이 있으면 그 어르신이 "확인 필요"가 됩니다(없는 필드는 서버처럼 싣지 않음). */
   function guardianRecipients(): GuardianRecipientListItem[] {
     const open = [...incidentMap.values()].find((i) => i.isAssigned && i.guardian.isAlertEnabled && OPEN_STATUSES.has(i.status));
-    return mockGuardianRecipients().map((item) =>
+    const base = mockGuardianRecipients().map((item): GuardianRecipientListItem =>
       open ? { ...item, condition: "CHECK_NEEDED", activeIncident: { id: open.id, type: open.type, detectedAt: open.detectedAt } } : item,
     );
+    // `GD-040`에서 더 연결한 어르신(#1002)
+    return [...base, ...signupApi.linkedRecipients()];
   }
 
   /** 계정 ID → 부재 기간. 응답의 `isActive`는 지금 시각으로 다시 셉니다. */
