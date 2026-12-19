@@ -2,7 +2,7 @@
 // 입력 항목과 검증은 관리자 `AD-041`과 같고(계약 `RecipientCreateRequest`로 검사), 소속 기관 칸은 없습니다(서버가 본인 기관으로 정함).
 // 상세 주소·비상연락망·생활환경·기저질환은 사회복지사에게 쓰기만 열려 있습니다(01장 3, 부록 B 352번, 보안 확인 전).
 // 그래서 수정할 때는 저장된 값을 받지 않고 빈 칸으로 두며, 사용자가 "새로 입력"을 고르고 채운 칸만 보냅니다(비워 두면 그대로 둠, 05장 SW-051).
-// 보호자 공유 알림은 관리자가 켜고 끄므로(F-RCP-04 3) 이 폼에 없습니다. 등록하면 꺼진 채로 만들어집니다.
+// 보호자 공유 알림은 보호자 탭(관리자 `AD-042`, 배정된 사회복지사 `ST-040`)에서만 켜고 끄므로(F-RCP-04 3, 부록 B 356·362번) 이 폼에 없습니다. 등록하면 꺼진 채로 만들어집니다.
 import { RecipientCreateRequest, type BenefitType, type CareGroup, type RecipientDetail, type RecipientUpdateRequest, type ValidationFailedDetails } from "@ai-care/contracts";
 import { fieldReasonText, kstDateOf, kstMidnight } from "./labels.js";
 
@@ -199,7 +199,7 @@ export function updateBodyOf(original: RecipientForm, form: RecipientForm, next:
   const writeOnly = new Set<string>(WRITE_ONLY_FIELDS);
   const body: Record<string, unknown> = {};
   for (const key of Object.keys(next) as (keyof RecipientCreateRequest)[]) {
-    // 소속 기관과 보호자 공유 알림은 관리자만 바꿉니다(부록 B 352번, F-RCP-04 3).
+    // 소속 기관은 관리자만 바꿉니다(부록 B 352번). 보호자 공유 알림은 이 폼이 아니라 보호자 탭에서 바꿉니다(F-RCP-04 3, 부록 B 356·362번).
     if (key === "agencyId" || key === "isGuardianAlertEnabled") continue;
     if (writeOnly.has(key)) {
       // 새로 입력을 골라도 비워 두면 보내지 않습니다(그대로 둠). 사회복지사는 이 칸을 지우지 못합니다.

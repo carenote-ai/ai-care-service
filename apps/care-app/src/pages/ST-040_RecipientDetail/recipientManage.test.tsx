@@ -4,7 +4,7 @@
 // 등록 QR은 https 주소에서만 만들 수 있어 https 주소로 엽니다.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp, router } from "../../testing/renderApp.js";
+import { createHarness, renderApp, router, type Harness } from "../../testing/renderApp.js";
 
 afterEach(cleanup);
 
@@ -12,8 +12,8 @@ const ASSIGNED = "10000000-0000-4000-8000-000000000001";
 const CARE_WORKER = "TEST-S01";
 const SOCIAL_WORKER = "TEST-W01";
 
-async function open(loginId: string, tab?: string) {
-  renderApp("/");
+async function open(loginId: string, tab?: string, harness?: Harness) {
+  renderApp("/", harness);
   fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: loginId } });
   fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
   fireEvent.click(screen.getByRole("button", { name: "로그인" }));
@@ -58,6 +58,69 @@ describe("ST-040 보호자 탭 (사회복지사, 이슈 958)", () => {
     fireEvent.click(within(dialog()).getByRole("button", { name: "연결 끊기" }));
     expect(await screen.findByText("가상보호자 보호자의 연결을 끊었습니다.")).toBeTruthy();
     expect(await screen.findByText("연결된 보호자가 없습니다.")).toBeTruthy();
+  });
+});
+
+// 이슈 #478: 공유 알림은 연결된 보호자 계정에만 가므로 0명이면 켜지 못하게 합니다(부록 B 362번 `[제안]`).
+describe("ST-040 보호자 탭 — 연결된 보호자가 없을 때의 공유 알림 (이슈 478)", () => {
+  const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+  async function unlinkSeedGuardian() {
+    const list = await screen.findByRole("list", { name: "연결된 보호자" });
+    fireEvent.click(within(list).getByRole("button", { name: "가상보호자 연결 끊기" }));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "연결 끊기" }));
+    expect(await screen.findByText("연결된 보호자가 없습니다.")).toBeTruthy();
+  }
+  /** 보호자 목록 요청만 `answer`로 바꾸는 시험 서버 */
+  function harnessWithGuardians(answer: () => Promise<Response>) {
+    const h: Harness = createHarness({
+      fetch: (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+        return method === "GET" && /\/recipients\/[^/]+\/guardians$/.test(new URL(url, "http://x").pathname) ? answer() : h.server.fetch(input, init);
+      },
+    });
+    return h;
+  }
+
+  it("보호자가 있으면 켤 수 있고, 0명·꺼짐이면 '켜기'가 비활성이며 안내가 보인다", async () => {
+    await open(SOCIAL_WORKER, "guardians");
+    await screen.findByRole("list", { name: "연결된 보호자" });
+    expect(button("공유 알림 켜기").disabled).toBe(false);
+    expect(screen.queryByText("보호자 계정을 연결한 뒤 켤 수 있습니다.")).toBeNull();
+    await unlinkSeedGuardian();
+    expect(await screen.findByText("보호자 계정을 연결한 뒤 켤 수 있습니다.")).toBeTruthy();
+    expect(button("공유 알림 켜기").disabled).toBe(true);
+    expect(screen.getByText("꺼짐")).toBeTruthy();
+  });
+
+  it("켜져 있는데 0명이 되면 값은 그대로 두고 경고를 보이며, '끄기'를 누를 수 있다", async () => {
+    await open(SOCIAL_WORKER, "guardians");
+    await screen.findByRole("list", { name: "연결된 보호자" });
+    fireEvent.click(button("공유 알림 켜기"));
+    expect(await screen.findByText("켜짐")).toBeTruthy();
+    await unlinkSeedGuardian();
+    expect(await screen.findByText("연결된 보호자가 없어 알림이 가지 않습니다.")).toBeTruthy();
+    expect(screen.getByText("켜짐")).toBeTruthy();
+    expect(button("공유 알림 끄기").disabled).toBe(false);
+    fireEvent.click(button("공유 알림 끄기"));
+    expect(await screen.findByText("공유 알림을 껐습니다.")).toBeTruthy();
+    expect(await screen.findByText("꺼짐")).toBeTruthy();
+    expect(button("공유 알림 켜기").disabled).toBe(true);
+  });
+
+  it("보호자 목록을 못 불러오면 '켜기'가 비활성이다", async () => {
+    const failed = () => Promise.resolve(new Response(JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "오류", details: null, traceId: "t" } }), { status: 500, headers: { "Content-Type": "application/json" } }));
+    await open(SOCIAL_WORKER, "guardians", harnessWithGuardians(failed));
+    expect(await screen.findByText("보호자 목록을 불러오지 못했습니다.", {}, { timeout: 5000 })).toBeTruthy();
+    expect(button("공유 알림 켜기").disabled).toBe(true);
+    expect(screen.queryByText("보호자 계정을 연결한 뒤 켤 수 있습니다.")).toBeNull();
+  });
+
+  it("보호자 목록을 불러오는 동안 '켜기'가 비활성이다", async () => {
+    await open(SOCIAL_WORKER, "guardians", harnessWithGuardians(() => new Promise<Response>(() => {})));
+    expect(await screen.findByText("꺼짐")).toBeTruthy();
+    expect(button("공유 알림 켜기").disabled).toBe(true);
+    expect(screen.queryByText("보호자 계정을 연결한 뒤 켤 수 있습니다.")).toBeNull();
   });
 });
 

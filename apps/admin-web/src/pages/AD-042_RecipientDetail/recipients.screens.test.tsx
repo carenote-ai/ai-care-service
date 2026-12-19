@@ -115,6 +115,21 @@ describe("AD-041 대상자 수정", () => {
     expect(sent(server, "PATCH", `/recipients/${RECIPIENT_ID}`)[0]?.body).toEqual({ name: "가상대상자01-고침" });
   });
 
+  it("'보호자 공유 알림' 선택이 없고, 비상연락망 아래에 알림이 보호자 계정으로 간다는 안내가 보이며, 저장 본문에 isGuardianAlertEnabled가 없다 (이슈 478)", async () => {
+    const { server } = open(`/recipients/${RECIPIENT_ID}/edit`, { detail: recipientDetail({ isGuardianAlertEnabled: true }) });
+    const form = await screen.findByRole("form", { name: "대상자 수정" });
+    expect(within(form).queryByRole("radiogroup", { name: "보호자 공유 알림" })).toBeNull();
+    expect(within(form).queryByText("보호자 공유 알림")).toBeNull();
+    const contacts = within(form).getByRole("group", { name: "비상연락망" });
+    expect(within(contacts).getByText("비상연락망은 기관용 보고서에만 씁니다. 사건 알림은 연결된 보호자 계정에 갑니다(대상자 상세 > 보호자 탭).")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("성명 (필수)"), { target: { value: "가상대상자01-고침" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await screen.findByRole("heading", { name: "대상자 상세" });
+    const bodies = sent(server, "PATCH", `/recipients/${RECIPIENT_ID}`).map((r) => r.body as Record<string, unknown>);
+    expect(bodies).toEqual([{ name: "가상대상자01-고침" }]);
+    expect(bodies[0]).not.toHaveProperty("isGuardianAlertEnabled");
+  });
+
   it("'주소 확인 필요'가 보이고, '주소 확인함'은 isAddressCheckResolved: true만 보낸다", async () => {
     const { server } = open(`/recipients/${RECIPIENT_ID}/edit`, { detail: recipientDetail({ addressCheckRequiredAt: "2026-12-08T10:00:00+09:00" }) });
     await screen.findByRole("form", { name: "대상자 수정" });
