@@ -362,7 +362,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect((await db.select().from(pushTokens).where(eq(pushTokens.userId, worker.id))).map((row) => row.fcmToken)).toEqual([workerFcm]);
 
     const [audit] = (await db.select().from(auditLogs).where(eq(auditLogs.targetId, recipient.id))).filter((row) => row.action === "RECIPIENT_PHONE_DISCONNECTED");
-    expect(audit!.detail).toEqual({ recipientDeviceId: phone.recipientDeviceId, actorRole: "ADMIN", deletedPushTokenCount: 2 });
+    expect(audit!.detail).toEqual({ recipientDeviceId: phone.recipientDeviceId, actorRole: "ADMIN", deletedPushCount: 2 });
     // 토큰 값은 감사 로그와 로그에 없다
     for (const fcmToken of phoneFcm) {
       expect(JSON.stringify(audit)).not.toContain(fcmToken);

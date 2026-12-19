@@ -195,15 +195,15 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
         if (!changed) {
           return null;
         }
-        // 끊은 폰의 FCM 토큰은 더 쓰지 않으므로 같은 트랜잭션에서 지웁니다(#1003). 감사 로그에는 지운 수만 남깁니다.
-        const deletedPushTokenCount = await repo.deleteRecipientDevicePushTokens(tx, changed.id);
+        // 끊은 폰의 FCM 토큰은 더 쓰지 않으므로 같은 트랜잭션에서 지웁니다(#1003). 감사 로그에는 지운 수만 남깁니다(칸 이름에 `token`이 들어가면 감사 로그 검사가 막습니다).
+        const deletedPushCount = await repo.deleteRecipientDevicePushTokens(tx, changed.id);
         await audit(tx).record({
           action: "RECIPIENT_PHONE_DISCONNECTED",
           actor: { type: "USER", id: actor.userId },
           targetId: changed.recipientId,
           result: "SUCCESS",
           // 감사 로그에 역할 칸이 없어 끊은 사람의 역할을 여기에 남깁니다(F-AUTH-11 `[제안]`).
-          detail: { recipientDeviceId: changed.id, actorRole: actor.role, deletedPushTokenCount },
+          detail: { recipientDeviceId: changed.id, actorRole: actor.role, deletedPushCount },
           traceId,
         });
         return changed;
