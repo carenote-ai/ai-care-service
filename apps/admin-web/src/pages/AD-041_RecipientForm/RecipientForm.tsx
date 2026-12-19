@@ -18,10 +18,6 @@ const YES_NO = [
   { value: "yes", label: "예" },
   { value: "no", label: "아니오" },
 ] as const;
-const ON_OFF = [
-  { value: "yes", label: "켜기" },
-  { value: "no", label: "끄기" },
-] as const;
 
 const options = <V extends string>(labels: Record<V, string>) => (Object.keys(labels) as V[]).map((value) => ({ value, label: labels[value] }));
 
@@ -248,6 +244,7 @@ export function RecipientForm() {
                 비상연락처 추가
               </Button>
             ) : null}
+            <p className="text-meta text-fg-subtle">비상연락망은 기관용 보고서에만 씁니다. 사건 알림은 연결된 보호자 계정에 갑니다(대상자 상세 &gt; 보호자 탭).</p>
           </fieldset>
         </Card>
 
@@ -290,7 +287,6 @@ export function RecipientForm() {
               hint="동의한 경우에만 사건 때 영상을 송출합니다."
             />
           ) : null}
-          <ChoiceChips label="보호자 공유 알림" options={ON_OFF} value={form.isGuardianAlertEnabled ? "yes" : "no"} onChange={(v) => set("isGuardianAlertEnabled", v === "yes")} />
         </Card>
 
         <div className="flex gap-4">

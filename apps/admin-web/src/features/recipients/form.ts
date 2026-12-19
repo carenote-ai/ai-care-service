@@ -38,7 +38,6 @@ export interface RecipientForm {
   healthConsentDate: string;
   isLiveVideoConsented: boolean;
   liveVideoConsentDate: string;
-  isGuardianAlertEnabled: boolean;
 }
 
 /**
@@ -69,7 +68,6 @@ export function emptyForm(agencyId = ""): RecipientForm {
     healthConsentDate: "",
     isLiveVideoConsented: false,
     liveVideoConsentDate: "",
-    isGuardianAlertEnabled: false,
   };
 }
 
@@ -95,7 +93,6 @@ export function formOf(detail: RecipientAdminDetail): RecipientForm {
     healthConsentDate: kstDateOf(detail.healthConsentedAt),
     isLiveVideoConsented: detail.liveVideoConsentedAt !== null,
     liveVideoConsentDate: kstDateOf(detail.liveVideoConsentedAt),
-    isGuardianAlertEnabled: detail.isGuardianAlertEnabled,
   };
 }
 
@@ -124,7 +121,6 @@ function requestOf(form: RecipientForm) {
     collectionConsentedAt: dateOrNull(form.collectionConsentDate),
     healthConsentedAt: dateOrNull(form.healthConsentDate),
     liveVideoConsentedAt: form.isLiveVideoConsented ? dateOrNull(form.liveVideoConsentDate) : null,
-    isGuardianAlertEnabled: form.isGuardianAlertEnabled,
   };
 }
 
@@ -174,6 +170,8 @@ export function updateBodyOf(original: RecipientForm, next: RecipientCreateReque
   const loaded = RecipientCreateRequest.safeParse(requestOf(original));
   const body: Record<string, unknown> = {};
   for (const key of Object.keys(next) as (keyof RecipientCreateRequest)[]) {
+    // 공유 알림은 `AD-042` 보호자 탭에서만 바꿉니다(부록 B 362번, 이슈 #478). 스키마 기본값(false)이 채워져도 싣지 않습니다.
+    if (key === "isGuardianAlertEnabled") continue;
     if (!loaded.success || JSON.stringify(next[key]) !== JSON.stringify(loaded.data[key])) body[key] = next[key];
   }
   return Object.keys(body).length === 0 ? null : (body as RecipientUpdateRequest);
