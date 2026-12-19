@@ -1,4 +1,4 @@
-// 직전 좌표 재생(`SkeletonPlayer`)의 화면 표시용 좌표 보정과 사람 모양 계산.
+// 직전 좌표 재생(`SkeletonPlayer`)과 실시간 스켈레톤(`LiveSkeleton`)의 화면 표시용 좌표 보정과 사람 모양 계산.
 // 화면에만 씁니다. 낙상 판정과 서버의 점수 재계산은 원본 좌표를 그대로 씁니다(12/14 사용자 결정, 시안 `apps/care-app/design/mock-incident.js`).
 // 12/17 사용자 요청: 모든 관절을 평균 내면 넘어지는 동작(0.3~0.5초)이 무르고 늦어 보여서, 튀는 점과 발 떨림만 고칩니다.
 
@@ -47,29 +47,32 @@ const median = (values: number[]) => {
 
 type Sample = { t: number; p: Point } | null;
 
+// `v`가 null이면 아직 속도를 잰 적이 없습니다. 둘째 값에서 잰 속도를 그대로 써서, 움직이는 중에 시작하는 구간이 0에서 출발해 늦어지지 않게 합니다.
+type EuroState = { t: number; p: Point; v: Point | null };
+
+/** One Euro 필터 한 걸음. 돌려준 상태의 `p`가 다듬은 점입니다. 앞 상태가 없거나 시각이 같으면 받은 값에서 새로 시작합니다. */
+function oneEuroStep(prev: EuroState | null, sample: { t: number; p: Point }): EuroState {
+  const alpha = (cutoffHz: number, dtSec: number) => 1 / (1 + 1 / (2 * Math.PI * cutoffHz * dtSec));
+  const dt = Math.abs(sample.t - (prev?.t ?? sample.t)) / 1000;
+  if (!prev || dt <= 0) return { t: sample.t, p: sample.p, v: null };
+  const raw: Point = [(sample.p[0] - prev.p[0]) / dt, (sample.p[1] - prev.p[1]) / dt];
+  const av = prev.v ? alpha(ONE_EURO.SPEED_CUTOFF_HZ, dt) : 1;
+  const pv = prev.v ?? [0, 0];
+  const v: Point = [pv[0] + av * (raw[0] - pv[0]), pv[1] + av * (raw[1] - pv[1])];
+  const ap = alpha(ONE_EURO.MIN_CUTOFF_HZ + ONE_EURO.SPEED_GAIN * Math.hypot(v[0], v[1]), dt);
+  return { t: sample.t, p: [prev.p[0] + ap * (sample.p[0] - prev.p[0]), prev.p[1] + ap * (sample.p[1] - prev.p[1])], v };
+}
+
 /** 한 방향 One Euro 필터. `null`(끊김)을 만나면 처음부터 다시 셉니다. */
 function oneEuroPass(samples: ReadonlyArray<Sample>): Array<Point | null> {
-  const alpha = (cutoffHz: number, dtSec: number) => 1 / (1 + 1 / (2 * Math.PI * cutoffHz * dtSec));
-  // `v`가 null이면 아직 속도를 잰 적이 없습니다. 둘째 값에서 잰 속도를 그대로 써서, 움직이는 중에 시작하는 구간이 0에서 출발해 늦어지지 않게 합니다.
-  let prev: { t: number; p: Point; v: Point | null } | null = null;
+  let prev: EuroState | null = null;
   return samples.map((sample) => {
     if (!sample) {
       prev = null;
       return null;
     }
-    const dt = Math.abs(sample.t - (prev?.t ?? sample.t)) / 1000;
-    if (!prev || dt <= 0) {
-      prev = { t: sample.t, p: sample.p, v: null };
-      return sample.p;
-    }
-    const raw: Point = [(sample.p[0] - prev.p[0]) / dt, (sample.p[1] - prev.p[1]) / dt];
-    const av = prev.v ? alpha(ONE_EURO.SPEED_CUTOFF_HZ, dt) : 1;
-    prev.v ??= [0, 0];
-    const v: Point = [prev.v[0] + av * (raw[0] - prev.v[0]), prev.v[1] + av * (raw[1] - prev.v[1])];
-    const ap = alpha(ONE_EURO.MIN_CUTOFF_HZ + ONE_EURO.SPEED_GAIN * Math.hypot(v[0], v[1]), dt);
-    const p: Point = [prev.p[0] + ap * (sample.p[0] - prev.p[0]), prev.p[1] + ap * (sample.p[1] - prev.p[1])];
-    prev = { t: sample.t, p, v };
-    return p;
+    prev = oneEuroStep(prev, sample);
+    return prev.p;
   });
 }
 
@@ -177,6 +180,51 @@ export function correctFrames(frames: ReadonlyArray<PoseFrame>): CorrectedFrame[
     }
     return { t: frame.t, points };
   });
+}
+
+/** 실시간 보정에서 프레임이 이보다 오래(ms) 끊기면 보정 상태를 버리고 새로 시작합니다. 끊기기 전 자리에서 미끄러져 오지 않게 합니다. */
+export const LIVE_RESET_MS = 1000;
+/** 실시간 몸 굵기를 정할 때 보는 최근 시간(ms). 재생 클립 길이(직전 10초)와 같습니다. */
+export const LIVE_UNIT_WINDOW_MS = 10_000;
+
+export type LiveSmoother = {
+  /** 새로 받은 좌표를 넣고 화면에 그릴 점을 받습니다. `t`는 받은 시각(ms)이고, 앞 프레임보다 늦지 않으면 넣지 않고 앞 결과를 돌려줍니다. */
+  push(t: number, lm: ReadonlyArray<PoseJoint>): CorrectedFrame;
+  /** 최근 `LIVE_UNIT_WINDOW_MS` 동안 그린 점으로 정한 몸 크기 기준값(`clipBodyUnit`과 같은 방식) */
+  bodyUnit(scale: Point): number;
+};
+
+/**
+ * 실시간 좌표(카메라 하나)의 화면용 보정. 다음 프레임을 모르므로 `correctFrames`처럼 앞뒤로 거르지 않고,
+ * 같은 `ONE_EURO` 값으로 관절마다 앞방향만 거릅니다. 신뢰도가 `MIN_CONFIDENCE`보다 낮은 관절은 그리지 않고 그 관절만 새로 시작합니다.
+ * 앞방향만 거르므로 빠르게 움직일 때 받은 좌표보다 조금 늦게 따라갑니다(재생보다 큼). 받은 좌표 자체는 바꾸지 않습니다.
+ */
+export function createLiveSmoother(): LiveSmoother {
+  let joints: Array<EuroState | null> = [];
+  let last: CorrectedFrame | null = null;
+  let recent: CorrectedFrame[] = [];
+  return {
+    push(t, lm) {
+      if (last && t <= last.t) return last;
+      if (last && t - last.t > LIVE_RESET_MS) {
+        joints = [];
+        recent = [];
+      }
+      const points = lm.map((joint, j): Point | null => {
+        if (joint[2] < MIN_CONFIDENCE) {
+          joints[j] = null;
+          return null;
+        }
+        const state = oneEuroStep(joints[j] ?? null, { t, p: [joint[0], joint[1]] });
+        joints[j] = state;
+        return state.p;
+      });
+      last = { t, points };
+      recent = [...recent.filter((f) => t - f.t < LIVE_UNIT_WINDOW_MS), last];
+      return last;
+    },
+    bodyUnit: (scale) => clipBodyUnit(recent, scale),
+  };
 }
 
 /** MediaPipe Pose 관절 번호(contracts `POSE_LANDMARKS` 순서) 가운데 사람 모양에 쓰는 것 */
