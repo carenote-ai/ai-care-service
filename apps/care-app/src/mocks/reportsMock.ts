@@ -4,6 +4,7 @@
 // - `GET /reports/{id}`: 사회복지사·생활지원사.
 // - `POST /reports/{id}/approval`: 사회복지사만. `PENDING_REVIEW`가 아니면 409 `REPORT_STATUS_CONFLICT`,
 //   결과 분류가 없는 사건 보고서는 409 `REPORT_OUTCOME_REQUIRED`(이번 범위에는 결과 분류를 채우는 길이 없어 사건 보고서는 승인되지 않습니다).
+//   "입력이 바뀜"이 켜진 보고서는 개별·일괄 모두 409 `REPORT_INPUT_CHANGED`이고, "다시 생성"하면 꺼집니다(#972).
 import { INCIDENT_HANDLING_LABEL, REPORT_INCIDENT_STATUS_LABEL } from "../features/reports/labels.js";
 import type { ReportDeliveryItem, DailyReportContent, ErrorCode, IncidentHandling, IncidentOutcome, IncidentStatus, IncidentType, ReportDetail, ReportListItem, Role, IncidentReportContent } from "@ai-care/contracts";
 
@@ -112,7 +113,7 @@ export function initialReports(): MockReport[] {
     { code: "MEDICATION_MISSED", at: "2026-12-09T10:20:00+09:00", refType: "VISIT_LOG", refId: "70000000-0000-4000-8000-000000000001", text: "오늘 복약을 하지 않았습니다." },
   ];
   return [
-    report(1, { recipient: RECIPIENT.hong, createdAt: "2026-12-10T00:10:00+09:00", content: normalContent, isInputChanged: true }),
+    report(1, { recipient: RECIPIENT.hong, createdAt: "2026-12-10T00:10:00+09:00", content: normalContent }),
     report(2, {
       recipient: RECIPIENT.kim,
       createdAt: "2026-12-10T00:09:00+09:00",
@@ -129,7 +130,7 @@ export function initialReports(): MockReport[] {
       anomalyReasons: [{ code: "AI_GENERATION_FAILED", text: "AI 문장을 만들지 못했습니다. 수치와 표만 채워졌습니다." }],
       modelName: null,
     }),
-    report(4, { recipient: RECIPIENT.hong, reportDate: "2026-12-08", createdAt: "2026-12-09T00:10:00+09:00", content: dailyContent("홍○○", "2026-12-08"), isTest: true }),
+    report(4, { recipient: RECIPIENT.hong, reportDate: "2026-12-08", createdAt: "2026-12-09T00:10:00+09:00", content: dailyContent("홍○○", "2026-12-08"), isTest: true, isInputChanged: true }),
     report(5, {
       type: "INCIDENT",
       reportDate: null,
@@ -283,6 +284,7 @@ export function createReportMock(deps: ReportMockDeps) {
     }
     if (found.status !== "PENDING_REVIEW" || (isBulk && found.type !== "DAILY")) return "REPORT_STATUS_CONFLICT";
     if (isBulk && found.hasAnomaly) return "REPORT_HAS_ANOMALY";
+    if (found.isInputChanged) return "REPORT_INPUT_CHANGED";
     if (found.type === "INCIDENT" && (previewed.get(found.id)?.size ?? 0) < 2) return "REPORT_PREVIEW_REQUIRED";
     const approvedAt = deps.now().toISOString();
     reports.set(found.id, { ...found, status: "APPROVED", approvedAt, version: found.version + 1 });
@@ -306,7 +308,12 @@ export function createReportMock(deps: ReportMockDeps) {
       const found = reports.get(reportId);
       const result = found ? approveOne(found, true) : "RESOURCE_NOT_FOUND";
       if (result.startsWith("RE") === false) return { reportId, status: "APPROVED" };
-      const message = result === "REPORT_HAS_ANOMALY" ? "이상 소견이 있는 보고서는 한 건씩 확인해 주세요." : "지금 상태에서는 승인할 수 없습니다.";
+      const message =
+        result === "REPORT_HAS_ANOMALY"
+          ? "이상 소견이 있는 보고서는 한 건씩 확인해 주세요."
+          : result === "REPORT_INPUT_CHANGED"
+            ? "보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 다시 생성한 뒤 승인해 주세요."
+            : "지금 상태에서는 승인할 수 없습니다.";
       return { reportId, error: { code: result, message } };
     });
     return ok({ results });
@@ -349,7 +356,7 @@ export function createReportMock(deps: ReportMockDeps) {
       if (found.type !== "INCIDENT" || found.status !== "REJECTED") return deps.fail("VALIDATION_FAILED");
       supplements.set(id, body.supplement);
     }
-    reports.set(id, { ...found, status: "GENERATING", revision: found.revision + 1, version: found.version + 1, content: null });
+    reports.set(id, { ...found, status: "GENERATING", revision: found.revision + 1, version: found.version + 1, content: null, isInputChanged: false });
     return ok({ id, status: "GENERATING", revision: found.revision + 1 });
   }
 
