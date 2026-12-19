@@ -300,3 +300,33 @@ describe("SW-030·SW-031 다시 생성", () => {
     expect(await screen.findByRole("button", { name: "다시 생성" })).toBeTruthy();
   });
 });
+
+// 이슈 #972: "입력이 바뀜"이 켜진 일일 리포트는 다시 생성한 판만 승인합니다(F-VLOG-02 8번, 05장 SW-030).
+describe("SW-030 입력이 바뀜", () => {
+  const INPUT_CHANGED = 4; // 홍○○ 12/8 일일 리포트("입력이 바뀜" 켜짐)
+  const GUIDE = "보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 다시 생성한 뒤 승인해 주세요.";
+
+  it("위쪽 띠에 다시 생성 안내가 보이고 승인 버튼이 꺼진다. 다시 생성하면 요청이 간다", async () => {
+    const harness = await loginAsSocialWorker();
+    const spy = vi.spyOn(harness.services.api, "regenerateReport");
+    await goTo(reportPath(INPUT_CHANGED));
+    expect(await screen.findByText(GUIDE)).toBeTruthy();
+    expect(screen.getByText("다시 생성한 뒤 승인할 수 있습니다")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "승인" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "다시 생성" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "다시 생성" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("60000000-0000-4000-8000-000000000004"));
+    expect(await screen.findByText("보고서 본문을 아직 만들고 있습니다.")).toBeTruthy();
+    expect(screen.queryByText(GUIDE)).toBeNull();
+  });
+
+  it("표시가 없던 보고서도 승인 요청이 409 REPORT_INPUT_CHANGED로 돌아오면 같은 안내가 보인다", async () => {
+    const harness = await loginAsSocialWorker();
+    await goTo(reportPath(DAILY_KIM));
+    harness.server.reports.rejectNextApproval("REPORT_INPUT_CHANGED");
+    fireEvent.click(await screen.findByRole("button", { name: "승인" }));
+    await confirmApproval();
+    expect(await screen.findByText("승인하지 못했습니다")).toBeTruthy();
+    expect(screen.getAllByText(GUIDE).length).toBeGreaterThan(0);
+  });
+});

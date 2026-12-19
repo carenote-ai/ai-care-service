@@ -92,7 +92,7 @@ export function reportRoutes(deps: ReportRoutesDeps) {
         schema: {
           tags: ["reports"],
           summary:
-            "승인(배정된 사회복지사). 상태 변경·전달 작업(REPORT_DELIVER)·감사 로그가 한 트랜잭션. 검토 대기가 아니면 409. 사건 보고서는 결과 분류·미리 보기 확인이 있어야 함",
+            "승인(배정된 사회복지사). 상태 변경·전달 작업(REPORT_DELIVER)·감사 로그가 한 트랜잭션. 검토 대기가 아니면 409. \"입력이 바뀜\"이 켜진 일일 리포트는 다시 생성 전까지 409 REPORT_INPUT_CHANGED. 사건 보고서는 결과 분류·미리 보기 확인이 있어야 함",
           params,
         },
         onRequest: guard({ roles: SOCIAL_WORKER }),

@@ -154,6 +154,24 @@ describe.skipIf(!TEST_DB_URL)("보고서 재생성 (#188)", () => {
     expect(listed.map((row) => `${row.revision}:${row.reason}`)).toContain("1:REGENERATED");
   });
 
+  it("\"입력이 바뀜\"이 켜진 보고서는 승인이 409이고, 다시 생성하면 표시가 꺼져 새 판을 승인할 수 있다 (#972)", async () => {
+    const w = await setup();
+    await db.update(reports).set({ isInputChanged: true }).where(eq(reports.id, w.report.id));
+    const blocked = await request("POST", `/reports/${w.report.id}/approval`, w.social);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error?.code).toBe("REPORT_INPUT_CHANGED");
+
+    expect((await request("POST", `/reports/${w.report.id}/regeneration`, w.social)).status).toBe(200);
+    expect(await reportOf(w.report.id)).toMatchObject({ status: "GENERATING", isInputChanged: false });
+    const [job] = await generateJobs(w.recipient.id);
+    expect(await consume(job!.envelope)).toBe("PROCESSED");
+    expect(await reportOf(w.report.id)).toMatchObject({ status: "PENDING_REVIEW", revision: 2, isInputChanged: false });
+
+    const approved = await request("POST", `/reports/${w.report.id}/approval`, w.social);
+    expect(approved.status).toBe(200);
+    expect((await reportOf(w.report.id)).status).toBe("APPROVED");
+  });
+
   it.each(["GENERATING", "APPROVED", "DELIVERED", "DELIVERY_FAILED"] as const)("%s 보고서는 다시 생성할 수 없다(409)", async (status) => {
     const w = await setup(status);
     const res = await request("POST", `/reports/${w.report.id}/regeneration`, w.social);

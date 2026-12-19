@@ -49,7 +49,18 @@ describe("SW-020 보고서 목록 (검토 대기)", () => {
     fireEvent.click(screen.getByRole("button", { name: "2건 일괄 승인" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 전달" }));
     const results = await within(await screen.findByRole("dialog", { name: "일괄 승인 결과" })).findAllByRole("listitem");
-    expect(results.map((r) => r.textContent)).toEqual([expect.stringContaining("승인하지 못함"), expect.stringMatching(/승인$/)]);
+    // 두 번째 건은 "입력이 바뀜"이 켜져 있어 서버가 그 건만 거부한다(#972).
+    expect(results.map((r) => r.textContent)).toEqual([expect.stringContaining("승인하지 못함: 지금 상태에서는"), expect.stringContaining("승인하지 못함: 보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 다시 생성한 뒤 승인해 주세요.")]);
+  });
+
+  it("\"입력이 바뀜\" 건을 일괄 승인에 넣으면 그 건만 다시 생성 안내와 함께 거부되고 나머지는 승인된다 (이슈 972)", async () => {
+    await openReports();
+    await screen.findByText("검토 대기 5건");
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "2건 일괄 승인" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 전달" }));
+    const results = await within(await screen.findByRole("dialog", { name: "일괄 승인 결과" })).findAllByRole("listitem");
+    expect(results.map((r) => r.textContent)).toEqual([expect.stringMatching(/승인$/), expect.stringContaining("다시 생성한 뒤 승인해 주세요.")]);
   });
 
   it("탭과 종류 거르기를 바꾸면 그 상태의 보고서를 받는다", async () => {
