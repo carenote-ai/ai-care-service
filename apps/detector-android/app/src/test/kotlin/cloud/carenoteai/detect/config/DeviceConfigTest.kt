@@ -86,4 +86,29 @@ class DeviceConfigTest {
         }
         assertThrows(InvalidDeviceConfigException::class.java) { DeviceConfig.fromDetection(JSONObject()) }
     }
+
+    @Test
+    fun `영상 송출 화질은 detection live 값을 읽고 칸이 없으면 640·480·15다 (부록 B 365번, #1019)`() {
+        val detection = contractResponse().getJSONObject("data").getJSONObject("detection")
+        detection.put("live", JSONObject().put("videoWidth", 320).put("videoHeight", 240).put("videoFps", 10))
+        assertEquals(LiveVideoQuality(320, 240, 10), DeviceConfig.fromDetection(detection).liveVideo)
+
+        // 이 칸을 주기 전의 서버: 구역이 없거나 칸 하나가 없으면 그 값만 기본값
+        detection.remove("live")
+        assertEquals(LiveVideoQuality.DEFAULT, DeviceConfig.fromDetection(detection).liveVideo)
+        assertEquals(LiveVideoQuality(640, 480, 15), LiveVideoQuality.DEFAULT)
+        detection.put("live", JSONObject().put("videoFps", 10))
+        assertEquals(LiveVideoQuality(640, 480, 10), DeviceConfig.fromDetection(detection).liveVideo)
+    }
+
+    @Test
+    fun `영상 송출 화질 칸이 있는데 양의 정수가 아니면 다른 감지 값처럼 실패한다 (부록 B 365번)`() {
+        for (key in listOf("videoWidth", "videoHeight", "videoFps")) {
+            for (value in listOf(JSONObject.NULL, 0, -1, 1.5, "15")) {
+                val detection = contractResponse().getJSONObject("data").getJSONObject("detection")
+                detection.put("live", JSONObject().put(key, value))
+                assertThrows("$key=$value", InvalidDeviceConfigException::class.java) { DeviceConfig.fromDetection(detection) }
+            }
+        }
+    }
 }

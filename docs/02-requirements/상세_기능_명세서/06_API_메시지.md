@@ -471,6 +471,7 @@
   - `detection.fall.requireLying`(불리언)을 더합니다. `false`이면 누움 조건 없이 무동작 확인으로 갑니다(3장 F-DET-02). 감지 앱은 이 칸이 없는 응답(이 칸을 주기 전의 서버)을 `true`로 읽습니다.
 - **낙상 클립 뒤 길이 (v0.19 추가, 부록 B 344번) `[제안]`:** `detection.fall.clipAfterSec`(0 이상 정수, `fall.clip_after_sec`)을 더합니다. 감지 앱은 이 칸이 없는 응답을 0(직전만 담던 동작)으로 읽습니다. 서버는 보관된 옛 설정 버전에 이 키가 없으면 0으로 읽어 옛 감지 앱의 직전 10초 클립을 검사합니다.
   - `configVersion`은 이 합친 감지 값으로 만든 해시(SHA-256 앞 12자, 16진수 소문자)입니다(#626 규칙 그대로). 묶음을 바꾸면 버전이 바뀌고, 서버는 그 버전을 `detection_config_versions`에 남깁니다. 낙상 이벤트의 재계산은 보관한 어느 버전이든 찾습니다(3장 F-DET-03 4번).
+- **영상 송출 화질 (v0.19 추가, 부록 B 365번) `[제안]`:** `detection.live`에 `videoWidth`·`videoHeight`·`videoFps`(양의 정수, `live.video_width`·`live.video_height`·`live.video_fps`)를 더합니다. 감지 앱은 영상을 보낼 때(3장 F-LIVE-03) 이 값을 쓰고, 칸이 없는 응답(이 칸을 주기 전의 서버)은 640·480·15로 읽습니다. 값을 바꾸면 `configVersion`도 바뀝니다.
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
 - **섀도 모델 칸 (v0.19, 부록 B 323번):** `detection.shadow.modelSha256`은 감지 앱이 써야 할 섀도 낙상 모델 파일의 SHA-256(16진수 소문자 64자)입니다. `config/detection.yaml`의 `shadow.model_sha256`을 다른 감지 값과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것이고, 모델이 없으면 `null`입니다. 서버는 이 칸을 늘 싣고(값이 없으면 `null`) 감지 앱은 칸이 없는 응답(이 칸을 주기 전의 서버)을 `null`로 읽습니다. 이 값이 바뀌면 감지 앱이 아래 API로 모델을 받습니다(3장 F-DET-02 "모델 파일").
 

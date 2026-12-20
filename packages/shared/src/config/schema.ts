@@ -198,7 +198,8 @@ const commonShape = {
     min_supported_app_version: nullableVersion,
   }),
   realtime: z.strictObject({ ws_ping_interval_sec: posInt }),
-  live: z.strictObject({ video_fallback_sec: posInt, ws_ticket_ttl_sec: posInt }),
+  /** 실시간 열람. `video_width`·`video_height`·`video_fps`는 감지 앱의 영상 송출 화질이고 감지 설정 응답(`detection.live`)으로 갑니다 (F-LIVE-03 7번, 부록 B 365번, #1019). */
+  live: z.strictObject({ video_fallback_sec: posInt, ws_ticket_ttl_sec: posInt, video_width: posInt, video_height: posInt, video_fps: posInt }),
   report: z.strictObject({
     daily_batch_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     daily_backfill_day: posInt,

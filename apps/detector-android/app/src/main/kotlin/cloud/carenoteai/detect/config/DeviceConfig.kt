@@ -6,6 +6,7 @@ import org.json.JSONObject
 /**
  * 감지 앱이 쓰는 기기 설정값(02 F-DEV-06). 서버 설정 응답(06장 3-9, contracts `DeviceConfigResponse`)의 `detection.device` 절에서 읽습니다.
  * 코드에 기본값을 두지 않습니다. 값이 없거나 형식이 틀리면 [InvalidDeviceConfigException]을 던지고, 부르는 쪽은 그 응답을 버립니다.
+ * 예외는 선택 칸인 영상 송출 화질(`detection.live`)입니다. 칸이 없는 응답(이 칸을 주기 전의 서버)이면 [LiveVideoQuality.DEFAULT]를 씁니다(06장 3-9, 부록 B 365번).
  */
 data class DeviceConfig(
     /** 추론 fps(`detection.device.inferenceFps`). 프레임을 이 빈도로만 MediaPipe에 넘깁니다. */
@@ -32,6 +33,8 @@ data class DeviceConfig(
     val incidentUnreachableStopMin: Int,
     /** 사건 모드의 실시간 좌표 전송 빈도(초당, `detection.incident.skeletonStreamFps`, 03 F-DET-07 1번) */
     val skeletonStreamFps: Int,
+    /** 영상 송출 화질(`detection.live`, 03 F-LIVE-03 7번, 부록 B 365번). 칸이 없으면 [LiveVideoQuality.DEFAULT] */
+    val liveVideo: LiveVideoQuality = LiveVideoQuality.DEFAULT,
 ) {
     companion object {
         // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. 시험 자원을 만드는 app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
@@ -48,6 +51,12 @@ data class DeviceConfig(
         const val KEY_STATE_POLL_INCIDENT_SEC = "device.statePollIncidentSec"
         const val KEY_INCIDENT_UNREACHABLE_STOP_MIN = "device.incidentUnreachableStopMin"
         const val KEY_SKELETON_STREAM_FPS = "incident.skeletonStreamFps"
+
+        // 선택 칸(06장 3-9 `detection.live`, 부록 B 365번). 칸이 없으면 기본값을 쓰고, 값이 있는데 양의 정수가 아니면 다른 키처럼 응답을 버립니다.
+        // `KEY_`가 아니라서 [KEYS]와 시험 자원 생성(app/build.gradle.kts)에 들어가지 않습니다.
+        const val OPTIONAL_KEY_LIVE_VIDEO_WIDTH = "live.videoWidth"
+        const val OPTIONAL_KEY_LIVE_VIDEO_HEIGHT = "live.videoHeight"
+        const val OPTIONAL_KEY_LIVE_VIDEO_FPS = "live.videoFps"
 
         /** 밝기 값의 최댓값(8비트). 설정값이 아니라 값의 범위입니다(contracts `darkLumaThreshold` 0~255). */
         private const val LUMA_MAX = 255 // 숫자 허용: 8비트 밝기의 최댓값(값의 범위)
@@ -82,6 +91,11 @@ data class DeviceConfig(
             statePollIncidentSec = requirePositiveInt(detection, KEY_STATE_POLL_INCIDENT_SEC),
             incidentUnreachableStopMin = requirePositiveInt(detection, KEY_INCIDENT_UNREACHABLE_STOP_MIN),
             skeletonStreamFps = requirePositiveInt(detection, KEY_SKELETON_STREAM_FPS),
+            liveVideo = LiveVideoQuality(
+                width = optionalPositiveInt(detection, OPTIONAL_KEY_LIVE_VIDEO_WIDTH) ?: LiveVideoQuality.DEFAULT.width,
+                height = optionalPositiveInt(detection, OPTIONAL_KEY_LIVE_VIDEO_HEIGHT) ?: LiveVideoQuality.DEFAULT.height,
+                fps = optionalPositiveInt(detection, OPTIONAL_KEY_LIVE_VIDEO_FPS) ?: LiveVideoQuality.DEFAULT.fps,
+            ),
         )
 
         private fun valueOf(detection: JSONObject, key: String): Any {
@@ -97,6 +111,13 @@ data class DeviceConfig(
 
         private fun requirePositiveInt(detection: JSONObject, key: String): Int =
             intOrNull(valueOf(detection, key))?.takeIf { it > 0 } ?: throw InvalidDeviceConfigException("설정 값이 양의 정수가 아닙니다: $key")
+
+        /** 칸이 없으면 null. 칸이 있으면 [requirePositiveInt]와 같습니다(`null` 값도 오류). */
+        private fun optionalPositiveInt(detection: JSONObject, key: String): Int? {
+            val section = detection.optJSONObject(key.substringBefore('.')) ?: return null
+            if (!section.has(key.substringAfter('.'))) return null
+            return requirePositiveInt(detection, key)
+        }
 
         private fun requireIntIn(detection: JSONObject, key: String, range: IntRange): Int =
             intOrNull(valueOf(detection, key))?.takeIf { it in range } ?: throw InvalidDeviceConfigException("설정 값이 범위 밖입니다: $key")
