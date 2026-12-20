@@ -1,7 +1,7 @@
 // 7장 4-1 계정, 4-2의 기관.
 import { Role, UserStatus } from "@ai-care/contracts";
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, type AnyPgColumn, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, type AnyPgColumn, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { baseColumns, ts, values } from "./columns.js";
 
 export const agencies = pgTable("agencies", {
@@ -53,6 +53,25 @@ export const loginChallenges = pgTable("login_challenges", {
   sentAt: ts("sent_at").notNull(),
   consumedAt: ts("consumed_at"),
 });
+
+/**
+ * 관리자 1회용 백업 코드 (F-AUTH-12, 7장 4-1, #172). 원문은 저장하지 않고 계정 번호를 섞은 해시만 둡니다.
+ * 다시 발급하면 이전 회차(`batch_no`)의 남은 코드에 `revoked_at`을 적고, 쓴 코드에는 `used_at`을 적습니다. 행은 지우지 않습니다.
+ */
+export const adminBackupCodes = pgTable(
+  "admin_backup_codes",
+  {
+    ...baseColumns(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    codeHash: text("code_hash").notNull(),
+    batchNo: integer("batch_no").notNull(),
+    usedAt: ts("used_at"),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [unique("admin_backup_codes_user_id_code_hash_key").on(t.userId, t.codeHash), check("admin_backup_codes_batch_no_check", sql`batch_no > 0`)],
+);
 
 /**
  * 갱신 토큰 (F-AUTH-04 3번, 부록 B 335번). 갱신할 때마다 새 행을 만들고 직전 행에 `rotated_at`을 적습니다.
