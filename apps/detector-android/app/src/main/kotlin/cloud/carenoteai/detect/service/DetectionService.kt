@@ -468,6 +468,12 @@ class DetectionService : LifecycleService() {
                 }
             }
         } ?: device.inferenceFps
+        // 자세 분석이 먼저: 마지막 발열 단계까지 내려가면 영상 송출만 멈추고, 풀린 상태가 이어지면 다시 보냅니다(03 F-DET-07, #1017).
+        liveStream?.let { stream ->
+            val wasPaused = stream.isPausedForSlow
+            stream.onSlow(throttle?.isAtLowestStep == true, now, device.streamResumeHoldSec)
+            if (stream.isPausedForSlow != wasPaused) Log.i(TAG, if (stream.isPausedForSlow) "느려져 영상 송출 멈춤" else "영상 송출 다시 시작")
+        }
         val state = HeartbeatState(
             batteryPct = vitals.batteryPct,
             isCharging = vitals.isCharging,
