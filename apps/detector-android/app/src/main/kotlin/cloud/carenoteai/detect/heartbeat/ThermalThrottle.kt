@@ -22,6 +22,10 @@ class ThermalThrottle(baseFps: Int, steps: List<Int>, highTempC: Int) {
     val fps: Int
         @Synchronized get() = if (level == 0) baseFps else minOf(baseFps, steps[level - 1])
 
+    /** 마지막 단계(`steps`의 끝)까지 내려간 상태. 감지 앱은 이때를 "자세 분석이 느려짐"으로 보고 영상 송출을 멈춥니다(03 F-DET-07, #1017). */
+    val isAtLowestStep: Boolean
+        @Synchronized get() = level == steps.size
+
     /** 새 설정을 받으면 값을 바꿉니다. 단계 수가 줄었으면 마지막 단계로 맞춥니다. */
     @Synchronized
     fun update(baseFps: Int, steps: List<Int>, highTempC: Int) {

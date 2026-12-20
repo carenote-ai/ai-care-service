@@ -72,6 +72,102 @@ class LiveStreamTest {
         assertEquals(listOf("publish:$ROOM:t1", "publish:$OTHER_ROOM:t2", "stop"), publisher.calls)
     }
 
+    // 느려지면 송출 멈추기 (03 F-DET-07 마지막 항목, 이슈 #1017). 재개 지연 120초, heartbeat 60초마다 [LiveStream.onSlow]
+    private val hold = 120
+    private fun sec(s: Long) = s * 1000
+
+    @Test
+    fun `느려지면 송출만 멈추고 지시는 기억한다 - 멈춘 동안 온 지시는 보내지 않는다`() {
+        val publisher = FakePublisher()
+        val live = LiveStream(publisher)
+        live.start(instruction(token = "t1"))
+        live.onSlow(isSlow = true, nowMs = sec(0), resumeHoldSec = hold)
+        assertTrue(live.isPausedForSlow)
+        // 사건 모드의 상태 조회가 새 토큰을 계속 가져와도 멈춘 동안은 보내지 않습니다(사건 모드 자체는 그대로).
+        live.onState(state(true, instruction(token = "t2")))
+        live.onSlow(isSlow = true, nowMs = sec(60), resumeHoldSec = hold)
+        assertEquals(listOf("publish:$ROOM:t1", "stop"), publisher.calls)
+    }
+
+    @Test
+    fun `풀린 상태가 지연만큼 이어지면 가장 최근 지시로 같은 방에 다시 보낸다`() {
+        val publisher = FakePublisher()
+        val live = LiveStream(publisher)
+        live.start(instruction(token = "t1"))
+        live.onSlow(isSlow = true, nowMs = sec(0), resumeHoldSec = hold)
+        live.onState(state(true, instruction(token = "t2")))
+        live.onSlow(isSlow = false, nowMs = sec(60), resumeHoldSec = hold) // 풀림을 처음 봄
+        live.onSlow(isSlow = false, nowMs = sec(120), resumeHoldSec = hold) // 60초 지남
+        assertEquals(listOf("publish:$ROOM:t1", "stop"), publisher.calls)
+        live.onSlow(isSlow = false, nowMs = sec(180), resumeHoldSec = hold) // 120초 지남
+        assertFalse(live.isPausedForSlow)
+        assertEquals(listOf("publish:$ROOM:t1", "stop", "publish:$ROOM:t2"), publisher.calls)
+    }
+
+    @Test
+    fun `경계값 - 지연보다 1ms 짧으면 그대로, 같으면 다시 보낸다`() {
+        val publisher = FakePublisher()
+        val live = LiveStream(publisher)
+        live.start(instruction())
+        live.onSlow(isSlow = true, nowMs = 0, resumeHoldSec = hold)
+        live.onSlow(isSlow = false, nowMs = 1_000, resumeHoldSec = hold)
+        live.onSlow(isSlow = false, nowMs = 1_000 + sec(120) - 1, resumeHoldSec = hold)
+        assertTrue(live.isPausedForSlow)
+        live.onSlow(isSlow = false, nowMs = 1_000 + sec(120), resumeHoldSec = hold)
+        assertFalse(live.isPausedForSlow)
+        assertEquals(listOf("publish:$ROOM:t1", "stop", "publish:$ROOM:t1"), publisher.calls)
+    }
+
+    @Test
+    fun `풀렸다 다시 느려지기를 되풀이해도 송출을 켰다 껐다 하지 않는다 - 다시 느려지면 처음부터 센다`() {
+        val publisher = FakePublisher()
+        val live = LiveStream(publisher)
+        live.start(instruction())
+        // 60초마다 느려짐·풀림이 번갈아 옴: 풀린 상태가 120초 이어진 적이 없으므로 한 번 멈춘 뒤 그대로 둡니다.
+        for (i in 0 until 10) live.onSlow(isSlow = i % 2 == 0, nowMs = sec(60L * i), resumeHoldSec = hold)
+        assertEquals(listOf("publish:$ROOM:t1", "stop"), publisher.calls)
+        assertTrue(live.isPausedForSlow)
+    }
+
+    @Test
+    fun `보내지 않을 때 느려지면 아무것도 하지 않고, 풀리기 전에 온 지시는 풀린 뒤 보낸다`() {
+        val publisher = FakePublisher()
+        val live = LiveStream(publisher)
+        live.onSlow(isSlow = true, nowMs = sec(0), resumeHoldSec = hold)
+        live.start(instruction())
+        assertEquals(emptyList<String>(), publisher.calls)
+        live.onSlow(isSlow = false, nowMs = sec(60), resumeHoldSec = hold)
+        live.onSlow(isSlow = false, nowMs = sec(180), resumeHoldSec = hold)
+        assertEquals(listOf("publish:$ROOM:t1"), publisher.calls)
+    }
+
+    @Test
+    fun `멈춘 동안 사건이 끝나면 다시 보내지 않는다`() {
+        val publisher = FakePublisher()
+        val live = LiveStream(publisher)
+        live.start(instruction())
+        live.onSlow(isSlow = true, nowMs = sec(0), resumeHoldSec = hold)
+        live.onState(state(false, null))
+        live.onSlow(isSlow = false, nowMs = sec(60), resumeHoldSec = hold)
+        live.onSlow(isSlow = false, nowMs = sec(180), resumeHoldSec = hold)
+        assertFalse(live.isPausedForSlow)
+        // 멈출 때 한 번, 사건이 끝날 때 한 번(송출기는 보내지 않을 때의 멈춤을 무시함). 다시 보내지는 않습니다.
+        assertEquals(listOf("publish:$ROOM:t1", "stop", "stop"), publisher.calls)
+    }
+
+    @Test
+    fun `설정 응답에 재개 지연 칸이 없으면 멈추지 않고, 멈춰 있었다면 바로 다시 보낸다`() {
+        val publisher = FakePublisher()
+        val live = LiveStream(publisher)
+        live.start(instruction())
+        live.onSlow(isSlow = true, nowMs = sec(0), resumeHoldSec = null)
+        assertFalse(live.isPausedForSlow)
+        live.onSlow(isSlow = true, nowMs = sec(60), resumeHoldSec = hold)
+        live.onSlow(isSlow = true, nowMs = sec(120), resumeHoldSec = null)
+        assertFalse(live.isPausedForSlow)
+        assertEquals(listOf("publish:$ROOM:t1", "stop", "publish:$ROOM:t1"), publisher.calls)
+    }
+
     @Test
     fun `송출 지시의 문자열에는 토큰이 들어가지 않는다`() {
         val text = instruction(token = "secret-token").toString()

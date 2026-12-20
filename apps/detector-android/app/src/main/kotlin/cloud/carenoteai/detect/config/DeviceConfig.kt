@@ -35,6 +35,11 @@ data class DeviceConfig(
     val skeletonStreamFps: Int,
     /** 영상 송출 화질(`detection.live`, 03 F-LIVE-03 7번, 부록 B 365번). 칸이 없으면 [LiveVideoQuality.DEFAULT] */
     val liveVideo: LiveVideoQuality = LiveVideoQuality.DEFAULT,
+    /**
+     * 느려져 멈춘 송출을 다시 보내기 전에 풀린 상태가 이어져야 하는 시간(초, `detection.live.streamResumeHoldSec`, 03 F-DET-07, #1017).
+     * 칸이 없으면 `null`이고, 그때는 느려져도 송출을 멈추지 않습니다(이 칸을 주기 전의 동작).
+     */
+    val streamResumeHoldSec: Int? = null,
 ) {
     companion object {
         // 아래 `KEY_` 상수는 `const val KEY_… = "절.키"` 형식을 유지해야 합니다. 시험 자원을 만드는 app/build.gradle.kts가 이 형식을 정규식으로 읽습니다.
@@ -57,6 +62,8 @@ data class DeviceConfig(
         const val OPTIONAL_KEY_LIVE_VIDEO_WIDTH = "live.videoWidth"
         const val OPTIONAL_KEY_LIVE_VIDEO_HEIGHT = "live.videoHeight"
         const val OPTIONAL_KEY_LIVE_VIDEO_FPS = "live.videoFps"
+        /** 선택 칸(06장 3-9, #1017). 칸이 없으면 기본값 대신 `null`(멈추지 않음)입니다. */
+        const val OPTIONAL_KEY_LIVE_STREAM_RESUME_HOLD_SEC = "live.streamResumeHoldSec"
 
         /** 밝기 값의 최댓값(8비트). 설정값이 아니라 값의 범위입니다(contracts `darkLumaThreshold` 0~255). */
         private const val LUMA_MAX = 255 // 숫자 허용: 8비트 밝기의 최댓값(값의 범위)
@@ -96,6 +103,7 @@ data class DeviceConfig(
                 height = optionalPositiveInt(detection, OPTIONAL_KEY_LIVE_VIDEO_HEIGHT) ?: LiveVideoQuality.DEFAULT.height,
                 fps = optionalPositiveInt(detection, OPTIONAL_KEY_LIVE_VIDEO_FPS) ?: LiveVideoQuality.DEFAULT.fps,
             ),
+            streamResumeHoldSec = optionalPositiveInt(detection, OPTIONAL_KEY_LIVE_STREAM_RESUME_HOLD_SEC),
         )
 
         private fun valueOf(detection: JSONObject, key: String): Any {

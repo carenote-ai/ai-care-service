@@ -3,6 +3,8 @@ package cloud.carenoteai.detect.heartbeat
 import cloud.carenoteai.detect.config.DeviceConfig
 import cloud.carenoteai.detect.config.contractResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 이슈 #118 완료 조건 3번: 온도를 높게 흉내 내면 추론 fps가 10, 5로 내려가고, 내려가면 되돌린다(02 F-DEV-04, G-16). */
@@ -36,6 +38,20 @@ class ThermalThrottleTest {
         assertEquals(10, throttle.evaluate(cool))
         assertEquals(15, throttle.evaluate(cool))
         assertEquals(15, throttle.evaluate(cool))
+    }
+
+    @Test
+    fun `마지막 단계(5)까지 내려갔을 때만 느려짐으로 본다 - 영상 송출을 멈추는 기준 (03 F-DET-07, #1017)`() {
+        val throttle = throttle()
+        assertFalse(throttle.isAtLowestStep)
+        throttle.evaluate(hot)
+        assertFalse(throttle.isAtLowestStep)
+        throttle.evaluate(hot)
+        assertTrue(throttle.isAtLowestStep)
+        // 송출을 멈춰도 추론은 마지막 단계 fps로 계속 돕니다(낙상 감지는 그대로).
+        assertEquals(5, throttle.fps)
+        throttle.evaluate(cool)
+        assertFalse(throttle.isAtLowestStep)
     }
 
     @Test

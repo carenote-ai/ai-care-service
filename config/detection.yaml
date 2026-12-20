@@ -113,6 +113,7 @@ common:
     video_width: 640 # 감지 앱이 보내는 영상의 가로(픽셀). 권장 화질 480p(4:3)의 가로 (F-LIVE-03 7번, 부록 B 365번)
     video_height: 480 # 감지 앱이 보내는 영상의 세로(픽셀). 권장 화질 480p (F-LIVE-03 7번, 부록 B 365번)
     video_fps: 15 # 감지 앱이 보내는 영상의 초당 프레임 수 (F-LIVE-03 7번, 부록 B 365번)
+    stream_resume_hold_sec: 120 # 발열로 추론 fps가 thermal_fps_steps 끝까지 내려가 멈춘 송출을, 풀린 상태가 이만큼 이어지면 다시 보냄. 값은 #5 폰 측정 뒤 조정. [제안] (F-DET-07, 부록 B 366번, #1017)
   report:
     daily_batch_time: "10:00" # 일일 리포트 작업을 등록하는 시각(KST). 상용 운영은 06:00 권장
     daily_backfill_day: 7 # 일일 리포트가 빠진 날을 보충하는 최근 날 수 (F-RPT-01 2번)

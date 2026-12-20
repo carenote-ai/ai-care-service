@@ -3,6 +3,7 @@ package cloud.carenoteai.detect.config
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -41,6 +42,7 @@ class DeviceConfigTest {
                 statePollIncidentSec = 20,
                 incidentUnreachableStopMin = 15,
                 skeletonStreamFps = 4,
+                streamResumeHoldSec = 120,
             ),
             DeviceConfig.fromDetection(detection),
         )
@@ -99,6 +101,21 @@ class DeviceConfigTest {
         assertEquals(LiveVideoQuality(640, 480, 15), LiveVideoQuality.DEFAULT)
         detection.put("live", JSONObject().put("videoFps", 10))
         assertEquals(LiveVideoQuality(640, 480, 10), DeviceConfig.fromDetection(detection).liveVideo)
+    }
+
+    @Test
+    fun `느려짐 뒤 재개 지연은 detection live streamResumeHoldSec를 읽고 칸이 없으면 null이다 (부록 B 366번, #1017)`() {
+        val detection = contractResponse().getJSONObject("data").getJSONObject("detection")
+        assertEquals(120, DeviceConfig.fromDetection(detection).streamResumeHoldSec)
+        detection.getJSONObject("live").remove("streamResumeHoldSec")
+        assertNull(DeviceConfig.fromDetection(detection).streamResumeHoldSec)
+        detection.remove("live")
+        assertNull(DeviceConfig.fromDetection(detection).streamResumeHoldSec)
+        for (value in listOf(JSONObject.NULL, 0, -1, 1.5, "120")) {
+            val bad = contractResponse().getJSONObject("data").getJSONObject("detection")
+            bad.getJSONObject("live").put("streamResumeHoldSec", value)
+            assertThrows("$value", InvalidDeviceConfigException::class.java) { DeviceConfig.fromDetection(bad) }
+        }
     }
 
     @Test

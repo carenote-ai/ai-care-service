@@ -155,12 +155,20 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
   it("영상 송출 화질을 detection.live로 싣고, 값은 설정 파일의 live.video_*다. 바꾸면 설정 버전도 바뀐다 (F-LIVE-03 7번, 부록 B 365번, #1019)", () => {
     const data = buildDeviceConfigResponse(versionOf(operation), null, facts);
     expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
-    expect(data.detection).toHaveProperty("live", { videoWidth: 640, videoHeight: 480, videoFps: 15 });
+    expect(data.detection).toHaveProperty("live", { videoWidth: 640, videoHeight: 480, videoFps: 15, streamResumeHoldSec: 120 });
     const a = configVersionOf(pickDetectorValues(operation.config));
     const changed = { ...operation.config, live: { ...operation.config.live, video_fps: 10 } };
     expect(configVersionOf(pickDetectorValues(changed))).not.toBe(a);
     // 서버만 쓰는 live 키(끊김 전환·wsTicket 유효시간)는 싣지 않습니다.
-    expect(Object.keys(data.detection.live as object).sort()).toEqual(["videoFps", "videoHeight", "videoWidth"]);
+    expect(Object.keys(data.detection.live as object).sort()).toEqual(["streamResumeHoldSec", "videoFps", "videoHeight", "videoWidth"]);
+  });
+
+  it("느려짐 뒤 송출 재개 지연을 detection.live.streamResumeHoldSec로 싣고, 바꾸면 설정 버전도 바뀐다 (F-DET-07, 부록 B 366번, #1017)", () => {
+    const data = buildDeviceConfigResponse(versionOf(operation), null, facts);
+    expect(data.detection.live?.streamResumeHoldSec).toBe(operation.config.live.stream_resume_hold_sec);
+    const a = configVersionOf(pickDetectorValues(operation.config));
+    const changed = { ...operation.config, live: { ...operation.config.live, stream_resume_hold_sec: 60 } };
+    expect(configVersionOf(pickDetectorValues(changed))).not.toBe(a);
   });
 
   it("섀도 모델 해시가 바뀌면 설정 버전도 바뀐다 (감지 값과 같은 규칙, #651 3번)", () => {
