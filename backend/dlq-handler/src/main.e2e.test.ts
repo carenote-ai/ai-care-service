@@ -365,13 +365,17 @@ describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", { timeout:
       // 119 접수 함수(`_enc` 키·관리자 웹 주소)는 넣지 않습니다. 넘김이 119 전환 함수까지 오면 "켜져 있지 않아" 로그를 남깁니다.
       handler = await startHandler({ ...baseEnv(), DB_URL: tempDbUrl });
       const running = handler;
-      const escalated = await waitFor(
-        () => running.output.join("").split("\n").find((line) => line.includes("119 접수 함수가 켜져 있지 않아") && line.includes(incident!.id)),
-        "타이머 예약 실패 넘김의 119 전환",
+      // 넘김 함수는 119 전환 함수의 "켜져 있지 않아" 로그를 남긴 뒤에 "타이머 예약 실패 처리" 로그를 남깁니다(`createTimerScheduleFailureHook`).
+      // 앞 로그만 기다리면 CPU가 바쁠 때 뒤 로그가 아직 출력에 오지 않아 흔들립니다(#1006). 그래서 뒤 로그를 기다린 뒤 둘 다 확인합니다.
+      const lines = () => running.output.join("").split("\n");
+      const handled = await waitFor(
+        () => lines().find((line) => line.includes("타이머 예약 실패 처리") && line.includes(incident!.id)),
+        "타이머 예약 실패 넘김의 처리 로그",
         running,
       );
+      expect(handled).toBeDefined();
+      const escalated = lines().find((line) => line.includes("119 접수 함수가 켜져 있지 않아") && line.includes(incident!.id));
       expect(escalated).toBeDefined();
-      expect(running.output.join("")).toContain("타이머 예약 실패 처리");
       expect((await outboxRow(timerId)).publish_attempts).toBeGreaterThanOrEqual(config.alert.send_retry_count);
       // 보고서 큐 행은 집지 않으므로 실패 횟수가 늘지 않고 넘김도 불리지 않습니다.
       expect(await outboxRow(reportId)).toEqual({ published: false, publish_attempts: lastTry });
