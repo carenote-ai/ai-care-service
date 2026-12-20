@@ -336,6 +336,17 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
     }
   });
 
+  it("`live.streamResumeHoldSec`(느려짐 뒤 재개 지연)는 선택 칸이다. 없으면 받고, 있으면 양의 정수여야 한다 (03 F-DET-07, #1017)", () => {
+    const live = { videoWidth: 640, videoHeight: 480, videoFps: 15 };
+    const withLive = (value: unknown) => ({ ...config, detection: { ...config.detection, live: value } });
+    // 칸이 없는 응답(이 칸을 주기 전의 서버). 감지 앱은 느려져도 송출을 멈추지 않습니다.
+    expect(DeviceConfigResponse.parse(withLive(live)).detection.live?.streamResumeHoldSec).toBeUndefined();
+    expect(DeviceConfigResponse.parse(withLive({ ...live, streamResumeHoldSec: 120 })).detection.live?.streamResumeHoldSec).toBe(120);
+    for (const bad of [null, 0, -1, 1.5, "120"]) {
+      expect(DeviceConfigResponse.safeParse(withLive({ ...live, streamResumeHoldSec: bad })).success, String(bad)).toBe(false);
+    }
+  });
+
   it("발열 기준 온도는 30~100의 정수, 카메라 실패 기준은 양의 정수만 받는다(#118)", () => {
     const withDevice = (patch: Record<string, unknown>) => ({ ...config, detection: { ...config.detection, device: { ...config.detection.device, ...patch } } });
     expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: 30 })).success).toBe(true);
