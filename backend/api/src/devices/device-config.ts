@@ -65,6 +65,8 @@ export const DETECTOR_KEYS = {
     "incident_unreachable_stop_min",
   ],
   incident: ["skeleton_stream_fps"],
+  /** 영상 송출 화질(03 F-LIVE-03 7번, 부록 B 365번, #1019). 감지 앱은 칸이 없으면 640·480·15로 보냅니다. */
+  live: ["video_width", "video_height", "video_fps"],
   shadow: ["record_threshold", "record_min_interval_sec", "record_max_per_day", "model_sha256"],
 } as const satisfies { [S in keyof DetectionConfig]?: readonly (keyof DetectionConfig[S])[] };
 

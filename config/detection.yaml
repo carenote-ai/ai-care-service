@@ -110,6 +110,9 @@ common:
   live:
     video_fallback_sec: 5 # 영상이 이만큼 끊기면 실시간 스켈레톤으로 바꿈 (부록 B 210번)
     ws_ticket_ttl_sec: 60 # 실시간 구독 wsTicket의 유효시간 (부록 B 210번)
+    video_width: 640 # 감지 앱이 보내는 영상의 가로(픽셀). 권장 화질 480p(4:3)의 가로 (F-LIVE-03 7번, 부록 B 365번)
+    video_height: 480 # 감지 앱이 보내는 영상의 세로(픽셀). 권장 화질 480p (F-LIVE-03 7번, 부록 B 365번)
+    video_fps: 15 # 감지 앱이 보내는 영상의 초당 프레임 수 (F-LIVE-03 7번, 부록 B 365번)
   report:
     daily_batch_time: "10:00" # 일일 리포트 작업을 등록하는 시각(KST). 상용 운영은 06:00 권장
     daily_backfill_day: 7 # 일일 리포트가 빠진 날을 보충하는 최근 날 수 (F-RPT-01 2번)

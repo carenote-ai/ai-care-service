@@ -31,6 +31,7 @@ import cloud.carenoteai.detect.api.ShadowModelApi
 import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.config.DeviceConfigSync
 import cloud.carenoteai.detect.config.DeviceSettings
+import cloud.carenoteai.detect.config.LiveVideoQuality
 import cloud.carenoteai.detect.heartbeat.CameraHealth
 import cloud.carenoteai.detect.heartbeat.DarknessMeter
 import cloud.carenoteai.detect.heartbeat.DeviceVitals
@@ -499,7 +500,10 @@ class DetectionService : LifecycleService() {
         if (realtime != null) return
         val credentialStore = DeviceCredentialStore(this)
         streamDeviceId = credentialStore.load()?.deviceId
-        val publisher = LiveKitPublisher(applicationContext) { isStreaming -> DetectionStatus.isVideoStreaming = isStreaming }
+        val publisher = LiveKitPublisher(
+            applicationContext,
+            quality = { LiveVideoQuality.of(active?.settings?.device) },
+        ) { isStreaming -> DetectionStatus.isVideoStreaming = isStreaming }
         val stream = LiveStream(publisher)
         livePublisher = publisher
         liveStream = stream
