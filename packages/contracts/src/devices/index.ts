@@ -228,7 +228,7 @@ export type DeviceRevocationResponse = z.infer<typeof DeviceRevocationResponse>;
 // - 예시의 `detection.inferenceFps`는 `detection.device.inferenceFps`, `detection.fall.stillConfirmSec`는 `detection.alert.stillConfirmSec`입니다.
 // - 예시에 없는 `minSupportedAppVersion`과 나머지 감지 값을 더했습니다(F-DEV-06 2번 "최소 지원 앱 버전", 이슈 #95 할 일 3·4).
 // 고른 구역과 키(허용 목록): `lying`·`fall`·`posture` 전부, `alert`의 무동작 확인·회복 유지, `device`의 감지 폰이 쓰는 키,
-// `incident.skeleton_stream_fps`, `shadow`의 감지 앱 키. 서버만 쓰는 키와 비밀값은 싣지 않습니다.
+// `incident.skeleton_stream_fps`, `shadow`의 감지 앱 키, `live`의 영상 송출 화질(선택 구역). 서버만 쓰는 키와 비밀값은 싣지 않습니다.
 //
 // - `meta.serverTime`(서버 시각)이 꼭 있습니다. 감지 폰은 그 값과 자기 시계의 차이를 보정해 취침 시간대를 판정합니다(06장 3-9).
 // - 응답에 대상자 이름·주소·번호, 기기 토큰, 토큰 ID, FCM 토큰을 싣지 않습니다(F-DEV-06 완료 조건).
@@ -332,6 +332,21 @@ export const DeviceConfigIncident = z.looseObject({
 });
 export type DeviceConfigIncident = z.infer<typeof DeviceConfigIncident>;
 
+/**
+ * 영상 송출 화질 `live.video_*`(명세 03 F-LIVE-03 7번, 06장 3-9, 부록 B 365번, 이슈 #1019). 감지 앱이 영상을 보낼 때 씁니다.
+ * 서버는 세 칸을 함께 싣습니다. 구역은 선택이고, 구역이 없는 응답(이 구역을 주기 전의 서버)은 감지 앱이 640·480·15로 읽습니다.
+ * 서버만 쓰는 `live` 키(`video_fallback_sec`, `ws_ticket_ttl_sec`)는 싣지 않습니다.
+ */
+export const DeviceConfigLive = z.looseObject({
+  /** 가로(픽셀) */
+  videoWidth: positiveInt,
+  /** 세로(픽셀) */
+  videoHeight: positiveInt,
+  /** 초당 프레임 수 */
+  videoFps: positiveInt,
+});
+export type DeviceConfigLive = z.infer<typeof DeviceConfigLive>;
+
 /** 섀도 낙상 모델 파일의 SHA-256. 16진수 소문자 64자입니다. 이벤트의 모델 버전(`shadowModel.version`)은 이 값의 앞 12자입니다. */
 export const ShadowModelSha256 = z.string().regex(/^[0-9a-f]{64}$/);
 export type ShadowModelSha256 = z.infer<typeof ShadowModelSha256>;
@@ -359,6 +374,8 @@ export const DeviceConfigDetection = z.looseObject({
   device: DeviceConfigDevice,
   incident: DeviceConfigIncident,
   shadow: DeviceConfigShadow,
+  /** 영상 송출 화질. 선택 구역입니다(부록 B 365번). */
+  live: DeviceConfigLive.optional(),
 });
 export type DeviceConfigDetection = z.infer<typeof DeviceConfigDetection>;
 

@@ -321,6 +321,21 @@ describe("감지 설정 응답 DeviceConfigResponse (F-DEV-06, 06장 3-9, #95)",
     for (const bad of [null, "5", -1, 1.5]) expect(DeviceConfigResponse.safeParse(withClipAfter(bad)).success, String(bad)).toBe(false);
   });
 
+  it("`live`(영상 송출 화질)는 선택 구역이다. 칸이 없는 옛 응답도 받고, 있으면 세 칸 모두 양의 정수여야 한다 (부록 B 365번, #1019)", () => {
+    const live = { videoWidth: 640, videoHeight: 480, videoFps: 15 };
+    const withLive = (value: unknown) => ({ ...config, detection: { ...config.detection, live: value } });
+    // 구역이 없는 응답(이 구역을 주기 전의 서버). 감지 앱은 640·480·15로 읽습니다.
+    expect(DeviceConfigResponse.parse(config).detection.live).toBeUndefined();
+    expect(DeviceConfigResponse.parse(withLive(live)).detection.live).toEqual(live);
+    expect(DeviceConfigResponse.safeParse(withLive(null)).success).toBe(false);
+    for (const key of Object.keys(live)) {
+      const missing: Record<string, unknown> = { ...live };
+      delete missing[key];
+      expect(DeviceConfigResponse.safeParse(withLive(missing)).success, `${key} 없음`).toBe(false);
+      for (const bad of [null, 0, -1, 1.5, "15"]) expect(DeviceConfigResponse.safeParse(withLive({ ...live, [key]: bad })).success, `${key} ${String(bad)}`).toBe(false);
+    }
+  });
+
   it("발열 기준 온도는 30~100의 정수, 카메라 실패 기준은 양의 정수만 받는다(#118)", () => {
     const withDevice = (patch: Record<string, unknown>) => ({ ...config, detection: { ...config.detection, device: { ...config.detection.device, ...patch } } });
     expect(DeviceConfigResponse.safeParse(withDevice({ highTempC: 30 })).success).toBe(true);
