@@ -1,6 +1,6 @@
 import { Badge, Button, Card, ChoiceChips, formatKstDateTime } from "@ai-care/ui";
 import { EscalationPhase, IncidentStatus, IncidentType, type IncidentListItem } from "@ai-care/contracts";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { AdminIncidentFilter } from "../../api/incidents.js";
 import { ACTION_LABEL, PHASE_LABEL, STATUS_LABEL, TRIGGER_LABEL, TYPE_LABEL } from "../../features/incidents/labels.js";
@@ -35,7 +35,7 @@ const INCIDENT_PARAM = "incidentId";
  * - 조회만 합니다. 조치·종결 버튼을 두지 않습니다(01장 7 S17).
  * - 타임라인은 `?incidentId=`로도 열립니다(모의 낙상 결과의 링크, 05장 9).
  */
-export function IncidentBoard() {
+export function IncidentBoard({ refreshSignal = 0 }: { /** 값이 바뀔 때마다 첫 쪽을 조용히 다시 받습니다(모의 낙상을 보낸 뒤, #1039). */ refreshSignal?: number } = {}) {
   const { api } = useServices();
   const [status, setStatus] = useState<OrAll<IncidentStatus>>(ALL);
   const [type, setType] = useState<OrAll<IncidentType>>(ALL);
@@ -56,7 +56,13 @@ export function IncidentBoard() {
     },
     [api, status, type, phase, test],
   );
-  const { list, reload, loadMore } = usePagedList<IncidentListItem>(fetchPage);
+  const { list, reload, loadMore, refreshQuietly } = usePagedList<IncidentListItem>(fetchPage);
+  const seenSignal = useRef(refreshSignal);
+  useEffect(() => {
+    if (seenSignal.current === refreshSignal) return;
+    seenSignal.current = refreshSignal;
+    void refreshQuietly();
+  }, [refreshSignal, refreshQuietly]);
 
   function openTimeline(incidentId: string | null) {
     const next = new URLSearchParams(params);
@@ -118,8 +124,8 @@ export function IncidentBoard() {
               </td>
               <td className="py-2 pr-4">
                 {item.chain.step ? `${item.chain.step}차` : "-"}
-                {item.chain.timer ? ` · ${PHASE_LABEL[item.chain.timer]}` : ""}
-                {item.chain.timer && item.chain.dueAt ? ` (마감 ${formatKstDateTime(item.chain.dueAt)})` : ""}
+                {OPEN_STATUSES.includes(item.status) && item.chain.timer ? ` · ${PHASE_LABEL[item.chain.timer]}` : ""}
+                {OPEN_STATUSES.includes(item.status) && item.chain.timer && item.chain.dueAt ? ` (마감 ${formatKstDateTime(item.chain.dueAt)})` : ""}
               </td>
               <td className="py-2 pr-4">{item.action ? ACTION_LABEL[item.action.actionType] : "조치 전"}</td>
               <td className="py-2">

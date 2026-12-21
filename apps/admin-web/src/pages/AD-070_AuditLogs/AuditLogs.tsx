@@ -261,7 +261,7 @@ export function AuditLogs() {
                     </td>
                     <td className="py-2 pr-4">
                       <span className="block">{actionLabel(row.action) ?? "알 수 없는 동작"}</span>
-                      <span className="block text-meta text-fg-subtle">{row.action}</span>
+                      {actionLabel(row.action) === null ? <span className="block text-meta text-fg-subtle">{row.action}</span> : null}
                     </td>
                     <td className="py-2 pr-4">
                       <span className="block text-meta text-fg-subtle">{row.targetType ? TARGET_LABEL[row.targetType] : "-"}</span>

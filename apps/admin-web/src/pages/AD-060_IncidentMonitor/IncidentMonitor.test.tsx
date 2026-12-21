@@ -29,6 +29,15 @@ describe("AD-060 사건 모니터 — 목록", () => {
     expect(gets(server, "/incidents?")).toEqual(["/incidents?limit=20"]);
   });
 
+  it("끝난 사건(조치 완료)은 서버가 타이머를 남겨도 다음 동작과 마감을 보이지 않는다 (이슈 1039)", async () => {
+    openHistory("/incidents", { incidents: [incident(1), incident(2, { status: "RESOLVED" })] });
+    const open = (await screen.findByRole("rowheader", { name: "INC-20261208-0001" })).closest("tr")!;
+    expect(open.textContent).toContain("마감");
+    const ended = screen.getByRole("rowheader", { name: /INC-20261208-0002/ }).closest("tr")!;
+    expect(ended.textContent).not.toContain("마감");
+    expect(ended.textContent).not.toContain("확인");
+  });
+
   it("조회만 한다: 조치·종결 버튼과 상세 주소·전화번호가 없다", async () => {
     openHistory("/incidents");
     await screen.findByRole("rowheader", { name: "INC-20261208-0001" });
