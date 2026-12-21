@@ -80,7 +80,7 @@ describe("visitDateOptions: 일자 고르기 목록(이슈 655)", () => {
   });
 });
 
-describe("validateCreate: 비운 칸의 형식 사유(#1052)", () => {
+describe("validateCreate: 비운 칸의 형식 사유(이슈 1052)", () => {
   it("제공 형태를 고르지 않으면 형식 안내가 아니라 '필수 항목입니다.'다", () => {
     const schema = buildVisitLogSchemaResponse(7);
     const draft = { ...emptyDraft(schema, "2026-12-21"), serviceType: null };

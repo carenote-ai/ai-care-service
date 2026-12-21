@@ -6,7 +6,6 @@ import { AppShell } from "../../components/AppShell.js";
 import { useGuardianRecipients } from "../../features/home/queries.js";
 import { useGuardianReportList } from "../../features/reports/guardianQueries.js";
 import { GuardianReportRows } from "../../features/reports/GuardianReportRows.js";
-import { ROUTES } from "../../routes.js";
 import { useSession } from "../../session/SessionProvider.js";
 import { roleHome } from "../../session/destination.js";
 import type { GuardianReportListItem } from "@ai-care/contracts";
