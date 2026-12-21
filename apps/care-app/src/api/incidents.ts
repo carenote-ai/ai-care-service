@@ -4,6 +4,8 @@ import {
   type GuardianIncidentDetail,
   IncidentOutcomeResponse as IncidentOutcomeResponseSchema,
   IncidentReopeningResponse as IncidentReopeningResponseSchema,
+  StateConfirmationResponse as StateConfirmationResponseSchema,
+  type StateConfirmationResponse,
   LiveExtensionResponse as LiveExtensionResponseSchema,
   type LiveExtensionResponse,
   LiveTokenResponse as LiveTokenResponseSchema,
@@ -185,6 +187,19 @@ export async function recordAction(http: Http, incidentId: string, body: ActionR
 export async function reopenIncident(http: Http, incidentId: string): Promise<IncidentReopeningResponse> {
   const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/reopenings`, { body: {} });
   const parsed = IncidentReopeningResponseSchema.safeParse(data);
+  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return parsed.data;
+}
+
+/**
+ * `POST /incidents/{incidentId}/state-confirmations` ("상태 확인됨", 명세 03 F-ESC-10, 서버 #129). 요청은 본문이 없습니다.
+ * "상태를 볼 수 없음"인 사건을 회복 확인 대기로 바꿔 119 자동 신고를 멈춥니다. 이미 풀렸으면 `isConfirmed`가 거짓입니다.
+ * 오류: 409 `INCIDENT_ALREADY_CLOSED`(끝난 사건), 403 `INCIDENT_ACTION_NOT_ALLOWED`·`AUTH_ROLE_FORBIDDEN`.
+ * 응답이 contracts 스키마와 다르면 멈췄다고 믿지 않도록 `NetworkError`로 던집니다.
+ */
+export async function confirmIncidentState(http: Http, incidentId: string): Promise<StateConfirmationResponse> {
+  const data = await http.request<unknown>("POST", `/incidents/${encodeURIComponent(incidentId)}/state-confirmations`, { body: {} });
+  const parsed = StateConfirmationResponseSchema.safeParse(data);
   if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
   return parsed.data;
 }

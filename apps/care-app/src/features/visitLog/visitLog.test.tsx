@@ -260,6 +260,8 @@ describe("CW-021 중복 기록 선택", () => {
     expect(within(existing).getByText("방문 · 09:30~10:10")).toBeTruthy();
     expect(within(incoming).getByText("방문 · 10:00~10:40")).toBeTruthy();
     expect(existing.textContent).toContain("입력 경로 폼");
+    // 둘 다 방문이면 전화에만 있는 "수신 여부" 줄은 두지 않습니다(이슈 1064).
+    expect(both.textContent).not.toContain("수신 여부");
     expect(incoming.textContent).toContain("입력 경로 폼");
     // "둘 다 유지"에는 언제 고르는지 한 줄이 붙습니다([제안]).
     expect(within(dialog).getByRole("button", { name: "둘 다 유지" }).getAttribute("aria-describedby")).toBeTruthy();

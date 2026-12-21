@@ -174,6 +174,12 @@ export function Login() {
             </ChipLink>
           </div>
           <p className="-mt-3 text-center text-meta text-fg-subtle">보호자는 기관에서 받은 초대 코드로 가입합니다.</p>
+          {/* 새 대상자 폰은 등록하기 전에는 대상자 폰인지 알 수 없어 이 화면이 먼저 열립니다. 여기서 `RC-001`로 갑니다(이슈 1074, 05장 CM-010 5번). */}
+          <p className="text-center text-meta">
+            <Link to={ROUTES.recipientRegister} className="text-fg-primary underline">
+              대상자 폰 등록(QR)
+            </Link>
+          </p>
         </nav>
       </form>
     </AppFrame>

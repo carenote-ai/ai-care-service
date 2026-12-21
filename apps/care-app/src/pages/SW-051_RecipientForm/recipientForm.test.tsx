@@ -1,11 +1,11 @@
 // 이슈 #485: 사회복지사가 care-app에서 대상자를 등록·수정합니다(SW-050·SW-051, 명세 부록 B 352번). 서버는 mock입니다.
 // 이슈 #957: 등록 폼은 필수 8칸·동의 체크와 접힌 추가 정보 두 구역이고, 등록하면 담당자 배정(SW-052)으로 이어집니다(부록 B 356번).
 // mock 대상자 목록은 대시보드의 대상자(홍○○·김○○·이○○)로 시작합니다. 값은 모두 가상입니다.
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { kstMidnight, kstToday } from "../../features/recipientManage/labels.js";
 import { createMemoryCookieJar, createMockServer } from "../../mocks/mockServer.js";
-import { createHarness, renderApp, TEST_MOCK } from "../../testing/renderApp.js";
+import { createHarness, renderApp, router, TEST_MOCK } from "../../testing/renderApp.js";
 
 afterEach(() => {
   cleanup();
@@ -142,6 +142,22 @@ describe("SW-051 대상자 등록", () => {
     // 대상구분·서비스 개시일은 기본값이 있어 빠지지 않습니다. 성명·생년월일·성별·주소·상세 주소·수급여부가 빠집니다.
     expect(screen.getAllByText("필수 항목입니다.").length).toBeGreaterThanOrEqual(5);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("다른 역할이 주소로 연 대상자 관리 (이슈 1064)", () => {
+  it("생활지원사에게는 '대상자 등록'과 입력 칸을 보이지 않고 안내만 보인다", async () => {
+    renderApp("/");
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-S01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await screen.findByRole("heading", { name: "홈" });
+    act(() => router.navigate!("/sw/recipients"));
+    expect(await screen.findByText(/볼 수 없습니다|권한/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "대상자 등록" })).toBeNull();
+    act(() => router.navigate!("/sw/recipients/new"));
+    expect(await screen.findByText(/볼 수 없습니다|권한/)).toBeTruthy();
+    expect(screen.queryByLabelText("성명 (필수)")).toBeNull();
   });
 });
 

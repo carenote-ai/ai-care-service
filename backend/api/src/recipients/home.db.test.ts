@@ -559,7 +559,7 @@ describe.skipIf(!TEST_DB_URL)("시연용 홈: 대상자 대시보드와 홈 요�
       expect((await summaryOf(tokenOf(worker.id, "CARE_WORKER"))).pendingReports).toBe(0);
     });
 
-    it("unreadNotifications는 내게 온 알림 중 보냈지만 아직 열지 않은 것(SENT·DELIVERED)만 센다", async () => {
+    it("unreadNotifications는 내게 온 알림 중 아직 열지 않은 것(QUEUED·SENT·DELIVERED)을 세고 실패(FAILED)는 세지 않는다(이슈 1057)", async () => {
       const worker = await makeUser("CARE_WORKER");
       const other = await makeUser("CARE_WORKER");
       const mk = (userId: string, status: (typeof notifications.$inferInsert)["status"]) =>
@@ -571,7 +571,7 @@ describe.skipIf(!TEST_DB_URL)("시연용 홈: 대상자 대시보드와 홈 요�
       await mk(worker.id, "QUEUED");
       await mk(worker.id, "FAILED");
       await mk(other.id, "DELIVERED");
-      expect((await summaryOf(tokenOf(worker.id, "CARE_WORKER"))).unreadNotifications).toBe(2);
+      expect((await summaryOf(tokenOf(worker.id, "CARE_WORKER"))).unreadNotifications).toBe(3);
     });
 
     it("보호자는 배정 기반 건수가 0이고 남의 대상자 정보가 섞이지 않는다", async () => {

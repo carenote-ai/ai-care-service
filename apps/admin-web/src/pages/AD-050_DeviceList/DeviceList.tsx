@@ -203,8 +203,10 @@ export function DeviceList() {
         {list.kind === "ready" && (list.items.length > 0 || list.nextCursor) ? (
           <div className="flex flex-col gap-4">
             {list.items.length > 0 ? (
+              // KRDS 기본 스타일이 표를 고정 배치(`table-layout: fixed`)로 둬서 13개 열이 폭을 똑같이 나눠 가졌고, 1280 폭에서는 한 칸이 75px쯤이라 글자가 여러 줄로 쪼개졌습니다.
+              // 열 너비를 내용에 맞추고(`table-auto`) 칸 안에서 줄을 바꾸지 않게 해, 넘치는 만큼은 표를 감싼 틀이 옆으로 밀리게 합니다(이슈 1065).
               <div className="overflow-x-auto">
-                <table className="w-full text-left">
+                <table className="w-full table-auto whitespace-nowrap text-left">
                   <caption className="sr-only">등록된 기기</caption>
                   <thead className="border-b border-border text-meta text-fg-subtle">
                     <tr>

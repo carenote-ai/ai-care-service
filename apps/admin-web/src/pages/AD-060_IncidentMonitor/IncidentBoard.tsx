@@ -3,11 +3,12 @@ import { EscalationPhase, IncidentStatus, IncidentType, type IncidentListItem } 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { AdminIncidentFilter } from "../../api/incidents.js";
-import { ACTION_LABEL, PHASE_LABEL, STATUS_LABEL, TRIGGER_LABEL, TYPE_LABEL } from "../../features/incidents/labels.js";
+import { actionText, PHASE_LABEL, STATUS_LABEL, statusText, TRIGGER_LABEL, TYPE_LABEL } from "../../features/incidents/labels.js";
 import { PagedTable } from "../../features/incidents/PagedTable.js";
 import { usePagedList } from "../../features/incidents/usePagedList.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { IncidentTimeline } from "./IncidentTimeline.js";
+import { SCENARIO_LABEL } from "./mockFallSecurity.js";
 
 const ALL = "ALL";
 type OrAll<T extends string> = T | typeof ALL;
@@ -34,6 +35,8 @@ const INCIDENT_PARAM = "incidentId";
  * - 대상자 성명은 가리지 않고 보입니다. 상세 주소·전화번호는 이 화면에 없습니다(서버가 주지 않음. `AD-061`에서만 봄).
  * - 조회만 합니다. 조치·종결 버튼을 두지 않습니다(01장 7 S17).
  * - 타임라인은 `?incidentId=`로도 열립니다(모의 낙상 결과의 링크, 05장 9).
+ * - 새 사건으로 이어져 끝난 사건은 상태 칸에 "새 사건으로 이어짐"을 보이고 조치 칸을 비웁니다(담당자 앱 사건 목록과 같은 글자, 이슈 1065).
+ * - 모의 낙상으로 만든 사건은 서버가 `mockFall`을 줄 때만 "모의 낙상" 배지와 각본을 보입니다(05장 9, 06장 3-11). 값이 없으면 "테스트" 배지만 보입니다.
  */
 export function IncidentBoard({ refreshSignal = 0 }: { /** 값이 바뀔 때마다 첫 쪽을 조용히 다시 받습니다(모의 낙상을 보낸 뒤, #1039). */ refreshSignal?: number } = {}) {
   const { api } = useServices();
@@ -107,13 +110,18 @@ export function IncidentBoard({ refreshSignal = 0 }: { /** 값이 바뀔 때마�
                 <span className="flex flex-wrap items-center gap-2">
                   {item.displayNo}
                   {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
+                  {item.mockFall ? (
+                    <Badge tone="warning" appearance="outline">
+                      모의 낙상 · {SCENARIO_LABEL[item.mockFall.scenario]}
+                    </Badge>
+                  ) : null}
                 </span>
               </th>
               <td className="py-2 pr-4">{item.recipient.name}</td>
               <td className="py-2 pr-4">{TYPE_LABEL[item.type]}</td>
               <td className="py-2 pr-4">
                 <span className="flex flex-wrap items-center gap-2">
-                  <Badge tone={OPEN_STATUSES.includes(item.status) ? "danger" : "gray"}>{STATUS_LABEL[item.status]}</Badge>
+                  <Badge tone={OPEN_STATUSES.includes(item.status) ? "danger" : "gray"}>{statusText(item)}</Badge>
                   {item.emergencyCall ? (
                     <Badge tone={item.emergencyCall.isAccepted ? "warning" : "danger"} appearance="outline">
                       119 {TRIGGER_LABEL[item.emergencyCall.trigger]}
@@ -127,7 +135,7 @@ export function IncidentBoard({ refreshSignal = 0 }: { /** 값이 바뀔 때마�
                 {OPEN_STATUSES.includes(item.status) && item.chain.timer ? ` · ${PHASE_LABEL[item.chain.timer]}` : ""}
                 {OPEN_STATUSES.includes(item.status) && item.chain.timer && item.chain.dueAt ? ` (마감 ${formatKstDateTime(item.chain.dueAt)})` : ""}
               </td>
-              <td className="py-2 pr-4">{item.action ? ACTION_LABEL[item.action.actionType] : "조치 전"}</td>
+              <td className="py-2 pr-4">{actionText(item)}</td>
               <td className="py-2">
                 <Button variant="secondary" size="small" onClick={() => openTimeline(item.id)} aria-label={`${item.displayNo} 타임라인`}>
                   타임라인

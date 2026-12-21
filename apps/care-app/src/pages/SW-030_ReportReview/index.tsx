@@ -1,9 +1,10 @@
 import { Alert, Badge, Button, ConfirmDialog, ForbiddenNotice, ListState, Tabs, formatKstDate, formatKstDateTime } from "@ai-care/ui";
 import type { DailyReportContent, IncidentReportContent, ReportPreviewAudience } from "@ai-care/contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
+import { OutcomeCard } from "../../features/incident/OutcomeCard.js";
 import { useIncidentDetail } from "../../features/incident/queries.js";
 import { EditorContext, type Editor } from "../../features/reports/Editing.js";
 import { Evidence } from "../../features/reports/Evidence.js";
@@ -169,6 +170,19 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const incident = useIncidentDetail(isIncident ? (report.incidentId ?? "") : "").query;
   const outcome = incident.data?.outcome ?? null;
   const outcomeText = outcome ? REPORT_OUTCOME_LABEL[outcome] : incident.isError ? "불러오지 못했습니다" : "아직 없습니다";
+  // 검토 중인 사건 보고서에는 읽기 카드 대신 `ST-031`과 같은 결과 분류 칩을 둡니다(05장 SW-031 "결과 분류 입력", 이슈 1076).
+  // 저장하면 받아 둔 사건 상세가 바뀌어 아래 승인 안내도 함께 바뀝니다.
+  const outcomeEditor = canReview && isIncident && incident.data ? <OutcomeCard detail={incident.data} /> : null;
+  // 결과 분류를 저장하면 서버가 검토 대기 보고서의 본문 "결과 확인"을 다시 채웁니다(판 번호는 그대로).
+  // 처음 받은 값과 달라지면 보고서를 다시 받아, 칩과 본문이 서로 다른 값을 보이지 않게 합니다(PR 1077 검토 지적).
+  const savedOutcome = incident.data ? `${incident.data.id}:${incident.data.outcome ?? ""}:${incident.data.falseAlarmReason ?? ""}` : null;
+  const seenOutcome = useRef<string | null>(null);
+  useEffect(() => {
+    if (savedOutcome === null) return;
+    const before = seenOutcome.current;
+    seenOutcome.current = savedOutcome;
+    if (before !== null && before !== savedOutcome && before.split(":")[0] === savedOutcome.split(":")[0]) onReload();
+  }, [savedOutcome, onReload]);
 
   const approveNote = !isIncident
     ? report.isInputChanged
@@ -232,7 +246,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
     ) : report.type === "DAILY" ? (
       <DailyBody content={report.content as DailyReportContent} date={reportDateText(report)} />
     ) : (
-      <IncidentBody content={report.content as IncidentReportContent} outcomeText={outcomeText} />
+      <IncidentBody content={report.content as IncidentReportContent} outcomeText={outcomeEditor ? null : outcomeText} />
     );
 
   return (
@@ -265,7 +279,13 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
       <EditorContext.Provider value={canReview ? editor : null}>
         <BodyAndEvidence body={body} evidence={<Evidence report={report} />} />
       </EditorContext.Provider>
+      {outcomeEditor}
       <div className="flex flex-col gap-2">
+        {isIncident && report.incidentId ? (
+          <Button block variant="secondary" onClick={() => navigate(ROUTES.incident(report.incidentId!))}>
+            사건 기록 보기
+          </Button>
+        ) : null}
         {canReview ? (
           <>
             {(["AGENCY", "GUARDIAN"] as const).map((audience) => (

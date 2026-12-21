@@ -92,6 +92,16 @@ describe("PushTapNavigator", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/gd/incidents/${INCIDENT} {"notificationId":"${NOTIF}"}`));
   });
 
+  it("사건이 없는 그 밖의 알림은 알림함에서 눌렀을 때와 같은 화면으로 간다 (이슈 1072)", async () => {
+    const RECIPIENT = "10000000-0000-4000-8000-000000000001";
+    const s = await setup("TEST-S01", false);
+    await new Promise((r) => setTimeout(r, 30));
+    s.send({ notificationId: NOTIF, type: "GENERAL", notificationType: "REPORT_PENDING", reportId: null, visitLogId: null, recipientId: null });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/sw/reports null"));
+    s.send({ notificationId: NOTIF, type: "GENERAL", notificationType: "ASSIGNMENT_CHANGED", reportId: null, visitLogId: null, recipientId: RECIPIENT });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(`/recipients/${RECIPIENT} null`));
+  });
+
   it("문서 추출 알림은 기록 주소로, 추출 실패(기록 없음)면 `CW-030`으로 간다", async () => {
     const s = await setup("TEST-S01", false);
     await new Promise((r) => setTimeout(r, 30));

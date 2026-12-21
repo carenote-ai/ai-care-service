@@ -49,9 +49,18 @@ export interface Page<T> {
   meta: { nextCursor?: string | null } & Record<string, unknown>;
 }
 
+export interface RequestOptions {
+  body?: unknown;
+  /**
+   * 페이지가 바뀌거나 새로고침돼도 요청을 끝까지 보내고 응답(`Set-Cookie` 포함)을 받습니다(`fetch`의 `keepalive`).
+   * 토큰 갱신에만 씁니다: 서버가 갱신 토큰을 바꾼 뒤 응답이 끊기면 브라우저에 옛 쿠키가 남아 다음 갱신에서 세션이 폐기됩니다.
+   */
+  keepalive?: boolean;
+}
+
 export interface Http {
-  request<T>(method: string, path: string, options?: { body?: unknown }): Promise<T>;
-  requestPage<T>(method: string, path: string, options?: { body?: unknown }): Promise<Page<T>>;
+  request<T>(method: string, path: string, options?: RequestOptions): Promise<T>;
+  requestPage<T>(method: string, path: string, options?: RequestOptions): Promise<Page<T>>;
 }
 
 /**
@@ -59,7 +68,7 @@ export interface Http {
  * 쿠키로 부르는 요청의 위조 대책 헤더(`X-Requested-With: carenote-web`, G-107)는 모든 요청에 싣습니다(#82와 같은 방식).
  */
 export function createHttp(config: HttpConfig, session?: SessionPort): Http {
-  async function send(method: string, path: string, body: unknown, token: string | null): Promise<Response> {
+  async function send(method: string, path: string, body: unknown, token: string | null, keepalive = false): Promise<Response> {
     const headers: Record<string, string> = { Accept: "application/json", "X-Requested-With": "carenote-web" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -69,6 +78,7 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         credentials: "include",
+        ...(keepalive ? { keepalive: true } : {}),
       });
     } catch {
       throw new NetworkError();
@@ -88,12 +98,12 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
       : new ApiError("INTERNAL_ERROR", "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.", res.status, null, null);
   }
 
-  async function envelope<T>(method: string, path: string, body: unknown): Promise<Page<T>> {
-    let res = await send(method, path, body, session?.getAccessToken() ?? null);
+  async function envelope<T>(method: string, path: string, { body, keepalive }: RequestOptions): Promise<Page<T>> {
+    let res = await send(method, path, body, session?.getAccessToken() ?? null, keepalive);
     if (session && res.status === 401) {
       const error = await toError(res.clone());
       if (error.code === "AUTH_TOKEN_EXPIRED" && (await session.refreshAccessToken())) {
-        res = await send(method, path, body, session.getAccessToken());
+        res = await send(method, path, body, session.getAccessToken(), keepalive);
       }
       if (res.status === 401) session.handleSessionLost();
     }
@@ -109,11 +119,11 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
   }
 
   return {
-    async request<T>(method: string, path: string, options: { body?: unknown } = {}): Promise<T> {
-      return (await envelope<T>(method, path, options.body)).data;
+    async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+      return (await envelope<T>(method, path, options)).data;
     },
-    requestPage<T>(method: string, path: string, options: { body?: unknown } = {}): Promise<Page<T>> {
-      return envelope<T>(method, path, options.body);
+    requestPage<T>(method: string, path: string, options: RequestOptions = {}): Promise<Page<T>> {
+      return envelope<T>(method, path, options);
     },
   };
 }

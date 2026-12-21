@@ -49,6 +49,10 @@ export interface IncidentResponseProps {
   live?: ReactNode;
   /** 도착 확인(F-INC-11, #136)의 버튼과 그 결과 띠. 위쪽에 둡니다. */
   checkPanel?: ReactNode;
+  /** "상태 확인됨"을 눌렀을 때(F-ESC-10). 없으면 버튼을 그리지 않습니다. */
+  onConfirmState?: () => void;
+  /** "상태 확인됨"의 결과 띠 */
+  stateNotice?: { tone: "success" | "info" | "warning"; text: string } | null;
   /** 타임라인과 메모 추가(요소 9, F-INC-06, #178). 접힌 영역으로 둡니다. */
   timeline?: ReactNode;
 }
@@ -136,6 +140,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
         </Alert>
       ) : null}
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
+      {props.stateNotice ? <Alert tone={props.stateNotice.tone}>{props.stateNotice.text}</Alert> : null}
       {props.checkPanel}
       <ReopenedFromNotice detail={detail} />
 
@@ -168,6 +173,11 @@ export function IncidentResponse(props: IncidentResponseProps) {
               <ButtonLink href="tel:119" variant="danger" size="medium">
                 119에 전화하기
               </ButtonLink>
+            ) : null}
+            {band.confirmState && props.onConfirmState ? (
+              <Button variant="secondary" size="medium" onClick={props.onConfirmState}>
+                상태 확인됨
+              </Button>
             ) : null}
           </div>
         </Alert>
