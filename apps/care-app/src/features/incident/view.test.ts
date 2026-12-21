@@ -8,6 +8,7 @@ import {
   cameraLines,
   contactViewRemaining,
   featureRows,
+  genderLabel,
   recordActionPanel,
   relativeAgo,
   resultLabel,
@@ -395,5 +396,11 @@ describe("사건 기록(ST-031)의 119 신고(다른 담당자가 오탐으로 �
   it("오탐이 아닌 조치로 끝난 사건의 사건 기록에는 버튼이 없다", () => {
     expect(recordActionPanel(detail({ action: acted(), status: "RESOLVED" }, { view: "RECORD", call119Until: iso(60) }), NOW)).toEqual({ buttons: [], blockedText: null });
     expect(recordActionPanel(detail({ action: null, status: "RESOLVED" }, { view: "RECORD" }), NOW)).toEqual({ buttons: [], blockedText: null });
+  });
+});
+
+describe("genderLabel: 서버가 F/M이든 여/남이든 같은 글자", () => {
+  it("여성·남성으로 보이고 모르는 값은 비웁니다", () => {
+    expect([genderLabel("F"), genderLabel("여"), genderLabel("M"), genderLabel("남"), genderLabel("?")]).toEqual(["여성", "여성", "남성", "남성", ""]);
   });
 });

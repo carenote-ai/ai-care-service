@@ -56,8 +56,9 @@ export const CLOSE_METHOD_LABEL: Record<CloseMethod, string> = {
   NEW_INCIDENT: "새 사건으로 이어짐",
 };
 
+/** 성별 글자. 서버가 `F`/`M`을 주든 `여`/`남`을 주든 같은 "여성"·"남성"으로 보입니다(#1035). */
 export function genderLabel(gender: string): string {
-  return gender === "F" ? "여성" : gender === "M" ? "남성" : "";
+  return gender === "F" || gender === "여" ? "여성" : gender === "M" || gender === "남" ? "남성" : "";
 }
 
 /**

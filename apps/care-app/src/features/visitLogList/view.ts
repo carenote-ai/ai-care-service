@@ -60,6 +60,11 @@ export function summaryParts(item: Record_): SummaryPart[] {
   );
 }
 
+/** DB 시각 칸이 주는 `10:05:00`에서 초를 떼어 다른 화면과 같이 `10:05`로 보입니다(#1035). 이미 `10:05`이거나 비면 그대로입니다. */
+export function hhmm(time: string): string {
+  return time.slice(0, 5);
+}
+
 /** "10:05~10:35 · 30분". 끝 시각이 없으면 시작 시각만, 끝이 시작보다 이르면 걸린 시간을 뺍니다. */
 export function timeText(item: Record_): string {
   const { startTime, endTime } = item;
