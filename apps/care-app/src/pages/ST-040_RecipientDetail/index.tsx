@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { useRecipientDetail } from "../../features/recipient/queries.js";
 import { CARE_GROUP_LABEL } from "../../features/recipient/view.js";
+import { genderLabel } from "../../features/incident/view.js";
 import { useChatScope } from "../../features/reportChat/context.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
@@ -24,7 +25,7 @@ function Who({ recipient }: { recipient: RecipientStaffDetail }) {
       <div className="flex flex-1 flex-col gap-1">
         <h2 className="flex flex-wrap items-baseline gap-2">
           <strong>{`${recipient.name} 님`}</strong>
-          <span>{`${recipient.age}세 · ${recipient.gender}`}</span>
+          <span>{`${recipient.age}세 · ${genderLabel(recipient.gender)}`}</span>
         </h2>
         <p className="flex flex-wrap items-center gap-2">
           <StatusBadge level={recipient.level} />
