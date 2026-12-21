@@ -11,6 +11,7 @@ import { LiveSkeletonView } from "../../features/live/LiveSkeletonView.js";
 import { LiveTimePanel } from "../../features/live/LiveTimePanel.js";
 import { useGuardianLive } from "../../features/live/queries.js";
 import { ROUTES } from "../../routes.js";
+import { roleHome } from "../../session/destination.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
 /** 상황 문구. 낙상 문구는 명세 05장 `GD-020`, 나머지 종류는 같은 모양입니다. */
@@ -76,6 +77,7 @@ function useGuardianIncident(incidentId: string) {
  */
 export function GuardianIncident() {
   const navigate = useNavigate();
+  const session = useSession();
   const location = useLocation();
   const { incidentId = "" } = useParams();
   const query = useGuardianIncident(incidentId);
@@ -83,7 +85,7 @@ export function GuardianIncident() {
   useReadReport(notificationIdFrom(location.state), data !== undefined);
   const nowMs = useNowMs(data !== undefined && !data.isClosed);
   const live = useGuardianLive(incidentId, data?.isClosed === true, nowMs);
-  const onHome = () => navigate(ROUTES.guardianHome);
+  const onHome = () => navigate(roleHome(session.me?.role));
   const type = data?.type ?? "FALL";
 
   return (

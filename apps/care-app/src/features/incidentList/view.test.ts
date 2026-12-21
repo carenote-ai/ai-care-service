@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IncidentListItem } from "../../api/index.js";
 import { DEFAULT_FILTERS, activeFilterCount, filtersFromSearch, incidentListPath, periodFrom, toKstIso, toListQuery } from "./filters.js";
 import { stepLabel } from "../incident/view.js";
-import { STATUS_LABEL, actionText, dedupeById, emergencyCallBadge, groupByDay, groupIncidents, isResponding, outcomeText, statusText } from "./view.js";
+import { STATUS_LABEL, actionText, cameraText, dedupeById, emergencyCallBadge, groupByDay, groupIncidents, isResponding, outcomeText, statusText } from "./view.js";
 
 const NOW = Date.parse("2026-12-08T05:00:00Z"); // KST 14:00
 
@@ -62,6 +62,10 @@ describe("사건 목록 묶음", () => {
     expect(outcomeText(item("a", { outcome: "FALSE_ALARM" }))).toBe("오탐");
     expect(outcomeText(item("a"))).toBe("분류 전");
     expect(actionText(item("a"))).toBe("조치 전");
+  });
+
+  it("카메라가 없는 사건의 카메라 글자는 비어 있다(줄이 ' · -'를 그리지 않음, #1052)", () => {
+    expect(cameraText({ cameras: [] })).toBe("");
   });
 });
 

@@ -332,7 +332,7 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
     return (
       <>
         <Alert tone="success">{saved.message}</Alert>
-        <Button block onClick={() => navigate(ROUTES.visitLog(saved.visitLogId))}>
+        <Button block onClick={() => navigate(ROUTES.visitLog(saved.visitLogId), { replace: true })}>
           기록 보기
         </Button>
         <Button block variant="secondary" onClick={() => navigate(ROUTES.careWorkerHome)}>
