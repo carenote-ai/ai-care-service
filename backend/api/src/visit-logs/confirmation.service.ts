@@ -6,7 +6,7 @@ import {
   type Role,
   type VisitLogConfirmationResponse,
 } from "@ai-care/contracts";
-import { appErrorOf, createAuditLog, validationFailed, type Logger } from "@ai-care/shared";
+import { appErrorOf, createAuditLog, type Logger, notFound, validationFailed } from "@ai-care/shared";
 import { createAuditStore, schema } from "@ai-care/shared/db";
 import { findProblemsForConfirmation } from "@ai-care/shared/documents";
 import { onVisitLogChanged, type VisitLogChange, type VisitLogChangedHook } from "@ai-care/shared/reports";
@@ -50,9 +50,9 @@ export function createConfirmationService(deps: ConfirmationDeps) {
 
   async function confirm(actor: Actor, visitLogId: string, traceId: string, duplicateResolution: DuplicateResolution | null = null): Promise<VisitLogConfirmationResponse> {
     const log = await repo.findVisitLog(db, visitLogId);
-    // 없는 기록과 남의 기록은 같은 403으로 답합니다.
+    // 없는 기록과 남의 기록은 같은 404로 답합니다.
     if (!log || log.careWorkerId !== actor.userId) {
-      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      throw notFound();
     }
     await assertRecipientAccess(db, actor, log.recipientId);
     if (log.status !== "DRAFT") {

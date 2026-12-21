@@ -195,8 +195,8 @@ describe.skipIf(!TEST_DB_URL)("타임라인 메모와 사건 보고서 반려·�
       const w = await setup();
       const stranger = await makeUser("CARE_WORKER");
       const notAssigned = await request("POST", `/incidents/${w.incident.id}/timeline-notes`, stranger, { text: "메모" });
-      expect(notAssigned.status).toBe(403);
-      expect(notAssigned.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(notAssigned.status).toBe(404);
+      expect(notAssigned.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       for (const role of ["ADMIN", "GUARDIAN"] as const) {
         expect((await request("POST", `/incidents/${w.incident.id}/timeline-notes`, await makeUser(role), { text: "메모" })).status).toBe(403);
       }

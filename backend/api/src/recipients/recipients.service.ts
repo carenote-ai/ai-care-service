@@ -346,7 +346,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
 
     /**
      * `PATCH /recipients/{recipientId}` (관리자, 배정된 사회복지사) — 보낸 필드만 고칩니다.
-     * 사회복지사는 배정된 대상자만 고치고(403 `RECIPIENT_NOT_ASSIGNED`), 관리자 전용 필드나 `INACTIVE`가 아닌 `status`를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 사회복지사는 배정된 대상자만 고치고(404 `RESOURCE_NOT_FOUND`), 관리자 전용 필드나 `INACTIVE`가 아닌 `status`를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다.
      * 운영 종료의 진행 중 사건 검사는 관리자와 같습니다(#958).
      * 사회복지사의 응답은 `RecipientDetail`입니다(부록 B 352번).
      * `ACTIVE`로 바꾸려면 조건이 모두 맞아야 하고(409 `RECIPIENT_ACTIVATION_NOT_READY`), `INACTIVE`로 바꾸려면 진행 중인 사건이 없어야 합니다
@@ -488,7 +488,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
     /**
      * `GET /recipients/{recipientId}/assignable-staff` (관리자, 배정된 사회복지사) — 배정 후보(F-RCP-03 1번, 부록 B 356번 `[제안]`, 보안 확인 전).
      * 그 대상자 기관의 `ACTIVE` 생활지원사·사회복지사이고 항목은 `userId`, `name`, `role`, `isAlertReachable`뿐입니다(전화번호·이메일 없음).
-     * 배정되지 않은 사회복지사는 403 `RECIPIENT_NOT_ASSIGNED`, 그 밖의 역할은 라우터가 403 `AUTH_ROLE_FORBIDDEN`으로 막습니다.
+     * 배정되지 않은 사회복지사는 404 `RESOURCE_NOT_FOUND`, 그 밖의 역할은 라우터가 403 `AUTH_ROLE_FORBIDDEN`으로 막습니다.
      */
     async listAssignableStaff(actor: RecipientActor, recipientId: string): Promise<AssignableStaffItem[]> {
       if (actor.role !== "ADMIN" && actor.role !== "SOCIAL_WORKER") {
@@ -514,7 +514,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
      * 진행 중인 사건이 있어도 바꿀 수 있고, 이전 담당자의 접근은 배정을 지우는 순간 끊깁니다(접근 확인이 이 표를 읽음).
      * 1·2차가 바뀌면 같은 트랜잭션에서 진행 중인 사건을 새 담당자에게 긴급 알림으로 보냅니다(#103 할 일 8, `notifyReassignedAssignees`).
      * 타이머는 다시 잡지 않고, 예약된 다음 알림은 넘어갈 때의 배정을 읽어 새 담당자에게 갑니다. 이전 담당자 앞으로 남은 단계 알림은 워커가 버립니다.
-     * 사회복지사(부록 B 356번 `[제안]`, 보안 확인 전)는 배정된 대상자만 바꾸고(403 `RECIPIENT_NOT_ASSIGNED`, 대상자 행을 잠근 뒤 다시 확인),
+     * 사회복지사(부록 B 356번 `[제안]`, 보안 확인 전)는 배정된 대상자만 바꾸고(404 `RESOURCE_NOT_FOUND`, 대상자 행을 잠근 뒤 다시 확인),
      * 자신을 빼면 400 `VALIDATION_FAILED`(`details: { assignments: "self_required" }`)입니다. 빼면 그 대상자를 다시 볼 수 없기 때문입니다.
      */
     async replaceAssignments(actor: RecipientActor, recipientId: string, body: RecipientAssignmentsReplaceRequest, traceId: string): Promise<RecipientAssignment[]> {
@@ -540,7 +540,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
         if (bySocialWorker) {
           // 행을 잠근 뒤 배정을 다시 확인합니다. 앞의 확인과 이 사이에 다른 요청이 이 사회복지사를 뺐을 수 있습니다.
           if (!(await canAccessRecipient(tx, actor, recipientId))) {
-            throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+            throw notFound();
           }
           if (!userIds.includes(actor.userId)) {
             const details: AssignmentSelfRequiredDetails = { assignments: "self_required" };

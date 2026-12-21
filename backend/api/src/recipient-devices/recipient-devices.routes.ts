@@ -12,7 +12,7 @@ import { createRecipientDevicesService, type RecipientDevicesDeps } from "./reci
 
 const recipientParams = z.object({ recipientId: Uuid });
 const deviceParams = z.object({ recipientDeviceId: Uuid });
-/** 배정 확인은 서비스가 합니다(배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`). */
+/** 배정 확인은 서비스가 합니다(배정되지 않은 생활지원사는 404 `RESOURCE_NOT_FOUND`). */
 const PHONE_MANAGERS = ["ADMIN", "CARE_WORKER"] as const;
 
 export function recipientDevicesRoutes(deps: RecipientDevicesDeps) {

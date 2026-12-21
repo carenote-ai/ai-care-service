@@ -7,7 +7,7 @@ import {
   type DocumentUploadResponse,
   type Role,
 } from "@ai-care/contracts";
-import { appErrorOf, type DetectionConfig, type Logger } from "@ai-care/shared";
+import { appErrorOf, type DetectionConfig, type Logger, notFound } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
 import { documentKeys, inspectPdf, PdfRejectedError, type DocumentStorage } from "@ai-care/shared/documents";
 import { createEnvelope, type Outbox } from "@ai-care/shared/queue";
@@ -41,7 +41,7 @@ export function createDocumentsService(deps: DocumentsDeps) {
   const { db, outbox, config, storage, logger } = deps;
 
   async function upload(actor: Actor, input: UploadInput, traceId: string): Promise<DocumentUploadResponse> {
-    // 배정된 대상자만(없는 대상자도 같은 403). 파일은 라우트가 이미 메모리로 받았습니다(크기는 `upload.pdf_max_mb`+1바이트까지만). 여기서 막으면 PDF를 풀어 검사하거나 저장하지 않습니다.
+    // 배정된 대상자만(배정 안 된 대상자는 없는 대상자와 같은 404). 파일은 라우트가 이미 메모리로 받았습니다(크기는 `upload.pdf_max_mb`+1바이트까지만). 여기서 막으면 PDF를 풀어 검사하거나 저장하지 않습니다.
     await assertRecipientAccess(db, actor, input.recipientId);
     let pageCount: number;
     try {
@@ -86,14 +86,14 @@ export function createDocumentsService(deps: DocumentsDeps) {
 
   async function get(actor: Actor, documentId: string, traceId: string): Promise<DocumentDetailResponse> {
     const document = await repo.findDocument(db, documentId);
-    // 없는 문서와 권한 없는 문서는 같은 403으로 답합니다(존재 여부를 알려 주지 않음).
+    // 없는 문서와 권한 없는 문서는 같은 404로 답합니다(존재 여부를 알려 주지 않음).
     if (!document) {
-      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      throw notFound();
     }
     if (actor.role === "CARE_WORKER") {
       // 올린 생활지원사 본인만(배정이 풀렸어도 새 대상자 자료는 못 보도록 배정도 같이 봅니다).
       if (document.uploadedBy !== actor.userId) {
-        throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+        throw notFound();
       }
       await assertRecipientAccess(db, actor, document.recipientId);
     } else if (actor.role === "SOCIAL_WORKER") {

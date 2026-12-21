@@ -1,5 +1,5 @@
 import type { Role } from "@ai-care/contracts";
-import { appErrorOf, type DetectionConfig } from "@ai-care/shared";
+import { appErrorOf, type DetectionConfig, notFound } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import { buildPseudonymAliases, createPersonalInfoMasker, pseudonymToken } from "@ai-care/shared/documents";
 import type { DbExecutor } from "@ai-care/shared/queue";
@@ -90,14 +90,14 @@ async function allowedRecipients(db: DbExecutor, viewer: Viewer) {
 
 type AllowedRecipient = Awaited<ReturnType<typeof allowedRecipients>>[number];
 
-/** 고른 범위가 권한 밖이면 403 `RECIPIENT_NOT_ASSIGNED`. 없는 보고서도 같은 응답입니다. */
+/** 고른 범위가 권한 밖이면 404 `RESOURCE_NOT_FOUND`. 없는 보고서도 같은 응답입니다. */
 async function assertScope(db: DbExecutor, viewer: Viewer, scope: ReportSearchScope): Promise<void> {
   if (scope.recipientId !== undefined) await assertRecipientAccess(db, viewer, scope.recipientId);
   if (scope.reportId === undefined) return;
   const [report] = z.uuid().safeParse(scope.reportId).success
     ? await db.select({ recipientId: reports.recipientId }).from(reports).where(eq(reports.id, scope.reportId)).limit(1)
     : [];
-  if (!report) throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+  if (!report) throw notFound();
   await assertRecipientAccess(db, viewer, report.recipientId);
   if (viewer.role !== "GUARDIAN") return;
   const [delivered] = await db
@@ -106,7 +106,7 @@ async function assertScope(db: DbExecutor, viewer: Viewer, scope: ReportSearchSc
     .innerJoin(reports, eq(reports.id, reportDeliveries.reportId))
     .where(and(eq(reports.id, scope.reportId), ...deliveredToGuardian(viewer.userId)))
     .limit(1);
-  if (!delivered) throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+  if (!delivered) throw notFound();
 }
 
 /** 검색 SQL의 WHERE. 허용 대상자, 대상, 전달받은 보호자, 임베딩 모델, 고른 범위 */

@@ -486,8 +486,8 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
       const path = `/incidents/${incident.id}/timeline`;
       expect((await req("GET", path, asToken(s.primary))).status).toBe(200);
       const outsider = await req("GET", path, asToken(s.outsider));
-      expect(outsider.status).toBe(403);
-      expect(outsider.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(outsider.status).toBe(404);
+      expect(outsider.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const guardian = await req("GET", path, asToken(await makeUser("GUARDIAN")));
       expect(guardian.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       expect((await req("GET", path, null)).status).toBe(401);

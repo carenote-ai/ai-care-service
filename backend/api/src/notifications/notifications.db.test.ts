@@ -225,12 +225,12 @@ describe.skipIf(!TEST_DB_URL)("알림 문구 조회 (#102)", () => {
     expect(JSON.stringify(stranger)).not.toContain(RECIPIENT_NAME);
   });
 
-  it("배정이 빠지거나 보호자 연결이 끊긴 뒤에는 예전 알림이어도 이름이 든 문구를 내주지 않는다(403 RECIPIENT_NOT_ASSIGNED)", async () => {
+  it("배정이 빠지거나 보호자 연결이 끊긴 뒤에는 예전 알림이어도 이름이 든 문구를 내주지 않는다(404 RESOURCE_NOT_FOUND)", async () => {
     const w = await world();
     await db.delete(recipientAssignments).where(eq(recipientAssignments.userId, w.first.id));
-    expect((await rejection(getNotificationContent(db, asReader(w.first), w.stepId))).code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect((await rejection(getNotificationContent(db, asReader(w.first), w.stepId))).code).toBe("RESOURCE_NOT_FOUND");
     await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, w.guardian.id));
-    expect((await rejection(getNotificationContent(db, asReader(w.guardian), w.guardianNotificationId))).code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect((await rejection(getNotificationContent(db, asReader(w.guardian), w.guardianNotificationId))).code).toBe("RESOURCE_NOT_FOUND");
   });
 
   it("알림 행은 지우지 않는다: 조회는 읽기만 한다", async () => {

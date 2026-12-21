@@ -147,7 +147,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 반려와 보완 (#156)", () => {
   it("반려는 배정된 사회복지사만 하고, 두 번째 반려와 사건 보고서 반려는 409다", async () => {
     const w = await setup();
     const stranger = await makeUser("SOCIAL_WORKER");
-    expect((await request("POST", `/reports/${w.report.id}/rejection`, stranger, { reason: "사유" })).status).toBe(403);
+    expect((await request("POST", `/reports/${w.report.id}/rejection`, stranger, { reason: "사유" })).status).toBe(404);
     expect((await request("POST", `/reports/${w.report.id}/rejection`, w.writer, { reason: "사유" })).status).toBe(403);
     const ok = await request("POST", `/reports/${w.report.id}/rejection`, w.social, { reason: "종료 시각이 비어 있습니다." });
     expect(ok.status).toBe(200);

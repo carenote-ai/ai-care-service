@@ -81,7 +81,7 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
       {
         schema: {
           tags: ["devices"],
-          summary: "대상자의 기기 목록(커서). 배정된 담당자와 관리자. 배정되지 않은 담당자는 403 RECIPIENT_NOT_ASSIGNED",
+          summary: "대상자의 기기 목록(커서). 배정된 담당자와 관리자. 배정되지 않은 담당자는 404 RESOURCE_NOT_FOUND",
           params: recipientParams,
           querystring: DeviceListQuery,
         },

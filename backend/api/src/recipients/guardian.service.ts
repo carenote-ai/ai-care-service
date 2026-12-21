@@ -1,5 +1,5 @@
 import type { GuardianRecipientListItem, RecipientListQuery, Role } from "@ai-care/contracts";
-import { appErrorOf, decodeCursor, encodeCursor, type FieldCipher } from "@ai-care/shared";
+import { appErrorOf, decodeCursor, type FieldCipher, encodeCursor, notFound } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
@@ -58,7 +58,7 @@ export function createGuardianRecipientsService(deps: GuardianListDeps) {
   }
 
   return {
-    /** `GET /recipients/{recipientId}` (보호자). 연결되지 않았거나 운영 중이 아니면 403입니다(없는 대상자도 같음). */
+    /** `GET /recipients/{recipientId}` (보호자). 연결되지 않았거나 운영 중이 아니면 404입니다(없는 대상자와 같음). */
     async get(actor: GuardianActor, recipientId: string): Promise<GuardianRecipientListItem> {
       if (actor.role !== "GUARDIAN") {
         throw appErrorOf("AUTH_ROLE_FORBIDDEN");
@@ -66,7 +66,7 @@ export function createGuardianRecipientsService(deps: GuardianListDeps) {
       const rows = await repo.listGuardianRecipients(db, { guardianUserId: actor.userId, recipientId, limit: 1 });
       const [item] = await itemsOf(actor.userId, rows.slice(0, 1));
       if (!item) {
-        throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+        throw notFound();
       }
       return item;
     },
