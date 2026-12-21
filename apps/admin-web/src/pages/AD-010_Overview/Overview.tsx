@@ -28,6 +28,10 @@ function listErrorMessage(error: unknown): string {
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "forbidden" } | { kind: "ready"; data: AdminOverviewResponse };
 
+/** "진행 중인 사건"·"마감이 지난 사건"이 세는 범위. 위 상태별 수(오늘 감지한 사건)와 기준이 달라 함께 적습니다. */
+export const IN_PROGRESS_NOTE =
+  "진행 중인 사건은 감지한 날과 상관없이 지금 1차 알림 중, 2차 알림 중, 복구 확인 중인 사건입니다. 119로 전환된 사건은 조치를 저장하기 전이어도 여기에 넣지 않고 위의 \"119 전환\"에서 봅니다.";
+
 const count = (value: number, unit: string) => `${value}${unit}`;
 
 /** 큐 속성을 읽지 못하면 서버가 `null`을 줍니다. 0건과 구분해 "확인 불가"로 보입니다(인프라 읽기 권한 확인 전). */
@@ -131,6 +135,8 @@ export function Overview() {
                 { label: "복구 뒤 이어 간 사건", value: count(data.incidents.resumedCount, "건") },
               ]}
             />
+            {/* 서버의 `inProgress`는 알림 중·복구 확인 중인 사건만 셉니다(공통 약속 `AdminOverviewResponse.incidents.inProgress`). "119 전환 1건"인데 0건으로 보여 오해가 생겨 세는 기준을 적습니다(이슈 1065). */}
+            <p className="text-meta text-fg-subtle">{IN_PROGRESS_NOTE}</p>
             <StatGrid
               label="지금 진행 중인 사건"
               items={[
