@@ -36,7 +36,12 @@ export type NotificationTap =
   | { notificationId: string; type: "DOCUMENT_EXTRACTED"; visitLogId: string | null }
   | { notificationId: string; type: "VISIT_FLAG"; visitLogId: string }
   /** 감지 폰이 30분 넘게 끊겼다는 알림(`DEVICE_OFFLINE`, 사건 없음). 대상자 폰의 `RC-010`이 "카메라가 꺼졌습니다" 안내를 보입니다(#171). */
-  | { notificationId: string; type: "DEVICE_OFFLINE" };
+  | { notificationId: string; type: "DEVICE_OFFLINE" }
+  /**
+   * 사건이 없는 그 밖의 알림(보고서 승인 대기·반려·전달, 배정 변경, 계정 승인 등, 이슈 1072). 알림함에서 눌렀을 때와 같은 화면을 엽니다(명세 05장 12).
+   * 네이티브가 싣지 않은 ID는 `null`이고, 그러면 그 종류의 목록이나 역할별 홈으로 갑니다.
+   */
+  | { notificationId: string; type: "GENERAL"; notificationType: NotificationType; reportId: string | null; visitLogId: string | null; recipientId: string | null };
 
 export const noPush: PushSource = { subscribe: () => () => {} };
 

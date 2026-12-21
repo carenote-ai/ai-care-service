@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ROUTES } from "../routes.js";
 import { homeFor } from "../session/destination.js";
+import { targetOf } from "../features/notifications/destination.js";
+import { useReportNotificationRead } from "../features/notifications/queries.js";
 import { cameraOffNotice } from "../features/recipientHelp/cameraOff.js";
 import { usePhoneStatus } from "../recipientPhone/RecipientPhoneProvider.js";
 import { useServices, useSession } from "../session/SessionProvider.js";
@@ -20,6 +22,9 @@ export function PushTapNavigator() {
   const navigate = useNavigate();
   const { pathname, state: locationState } = useLocation();
   const pending = useRef<NotificationTap | null>(null);
+  const reportRead = useReportNotificationRead();
+  const reportReadRef = useRef(reportRead.mutate);
+  reportReadRef.current = reportRead.mutate;
   const latest = useRef({ status, role: me?.role ?? null, pathname, phoneRegistered });
   latest.current = { status, role: me?.role ?? null, pathname, phoneRegistered };
 
@@ -36,6 +41,20 @@ export function PushTapNavigator() {
       return;
     }
     if (!tap || current === "checking" || (here === ROUTES.start && current !== "unreachable")) return;
+    // 사건이 없는 그 밖의 알림(이슈 1072)은 역할을 알아야 갈 화면이 정해집니다. 로그인 전이면 로그인한 뒤에 갑니다.
+    if ("type" in tap && tap.type === "GENERAL") {
+      const role = latest.current.role;
+      if (!role) {
+        if (current === "unreachable") pending.current = null;
+        return;
+      }
+      pending.current = null;
+      const target = targetOf({ id: tap.notificationId, type: tap.notificationType, incidentId: null, reportId: tap.reportId, visitLogId: tap.visitLogId, recipientId: tap.recipientId }, role);
+      // 알림함에서 눌렀을 때와 같이 도착 화면을 열 때 `READ`를 보고합니다(G-57).
+      reportReadRef.current(tap.notificationId);
+      navigate(target.path);
+      return;
+    }
     pending.current = null;
     // 사건이 없는 기기 끊김 알림은 담당자·보호자 앱에서는 갈 화면이 없습니다(대상자 폰만 `RC-010`에서 받음).
     if ("type" in tap && tap.type === "DEVICE_OFFLINE") return;

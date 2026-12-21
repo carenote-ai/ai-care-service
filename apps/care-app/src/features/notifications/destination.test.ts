@@ -38,7 +38,8 @@ describe("알림 종류별 도착 화면 (명세 05장 12)", () => {
     ["INCIDENT_CLOSED", "GUARDIAN", ROUTES.guardianIncident(INCIDENT)],
     ["INCIDENT_RECOVERED", "GUARDIAN", ROUTES.guardianIncident(INCIDENT)],
   ])("%s (%s)는 사건 화면으로 가고 알림 ID를 실어 보낸다", (type, role, path) => {
-    expect(targetOf(item(type, { incidentId: INCIDENT }), role)).toEqual({ path, notificationId: ID });
+    // 닫은 뒤 확인·도착 확인은 알림 종류도 함께 싣습니다(아래 이슈 1072 시험).
+    expect(targetOf(item(type, { incidentId: INCIDENT }), role)).toMatchObject({ path, notificationId: ID });
     expect(isIncidentNotification(item(type, { incidentId: INCIDENT }))).toBe(true);
   });
 
@@ -69,5 +70,13 @@ describe("알림 종류별 도착 화면 (명세 05장 12)", () => {
     expect(targetOf(item("DEVICE_OFFLINE"), "CARE_WORKER")).toEqual({ path: ROUTES.careWorkerHome });
     expect(targetOf(item("INCIDENT_STEP"), "CARE_WORKER")).toEqual({ path: ROUTES.careWorkerHome });
     expect(targetOf(item("INCIDENT_GUARDIAN"), "GUARDIAN")).toEqual({ path: ROUTES.guardianHome });
+  });
+});
+
+describe("확인 알림의 알림 종류 (이슈 1072)", () => {
+  it("닫은 뒤 확인·도착 확인 알림은 알림 종류도 실어 사건 화면이 답 버튼을 열게 한다", () => {
+    expect(targetOf(item("DISPATCH_CHECK", { incidentId: INCIDENT }), "CARE_WORKER")).toEqual({ path: ROUTES.incident(INCIDENT), notificationId: ID, notificationType: "DISPATCH_CHECK" });
+    expect(targetOf(item("INCIDENT_CLOSE_CHECK", { incidentId: INCIDENT }), "SOCIAL_WORKER").notificationType).toBe("INCIDENT_CLOSE_CHECK");
+    expect(targetOf(item("INCIDENT_STEP", { incidentId: INCIDENT }), "CARE_WORKER").notificationType).toBeUndefined();
   });
 });

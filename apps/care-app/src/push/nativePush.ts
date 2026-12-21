@@ -32,7 +32,17 @@ function readTap(data: unknown): NotificationTap | null {
   const incidentId = Uuid.safeParse(value?.incidentId);
   // 사건이 없는 기기 끊김 알림은 사건 화면이 아니라 대상자 폰의 `RC-010`이 받습니다(#171).
   if (!incidentId.success && value?.type === "DEVICE_OFFLINE") return { notificationId: notificationId.data, type: "DEVICE_OFFLINE" };
-  if (!incidentId.success) return null;
+  if (!incidentId.success) {
+    // 사건이 없는 그 밖의 알림은 알림 종류를 알 때만 넘깁니다. 갈 화면은 `PushTapNavigator`가 알림함과 같은 규칙으로 정합니다(이슈 1072).
+    const type = NotificationType.safeParse(value?.type);
+    if (!type.success) return null;
+    const idOf = (raw: unknown) => {
+      const parsed = Uuid.safeParse(raw);
+      return parsed.success ? parsed.data : null;
+    };
+    const extra = value as { reportId?: unknown; recipientId?: unknown };
+    return { notificationId: notificationId.data, type: "GENERAL", notificationType: type.data, reportId: idOf(extra.reportId), visitLogId: idOf(value?.visitLogId), recipientId: idOf(extra.recipientId) };
+  }
   // 형식이 맞지 않는 대상자 번호는 버리고 사건 화면으로는 보냅니다.
   const recipientId = Uuid.safeParse((value as { recipientId?: unknown }).recipientId);
   return incidentTap(notificationId.data, incidentId.data, recipientId.success ? recipientId.data : null, value?.type, isBundle((value as { bundle?: unknown }).bundle));
