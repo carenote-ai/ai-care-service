@@ -161,14 +161,15 @@ describe("나중에와 배너", () => {
     expect(server.requests.some((r) => r.path.endsWith("/events"))).toBe(false);
   });
 
-  it("배너를 누르면 창이 다시 열리고 배너는 사라진다", async () => {
+  it("한 건일 때 배너는 '○○ 님 낙상 의심, 지금 확인'이고 누르면 그 사건 화면으로 가며 배너는 사라진다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => void server.incidents.create({}));
     await waitFor(() => expect(cards()).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "나중에" }));
-    fireEvent.click(screen.getByRole("button", { name: "진행 중 사건 1건" }));
-    expect(await screen.findByRole("alertdialog", { name: "긴급 알림" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /진행 중 사건/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /님 낙상 의심, 지금 확인$/ }));
+    await incidentScreen();
+    expect(windowEl()).toBeNull();
+    expect(screen.queryByRole("button", { name: /지금 확인$|진행 중 사건/ })).toBeNull();
   });
 
   it("Esc는 '나중에'와 같다", async () => {
@@ -179,7 +180,7 @@ describe("나중에와 배너", () => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
     expect(windowEl()).toBeNull();
-    expect(screen.getByRole("button", { name: "진행 중 사건 1건" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /님 .+, 지금 확인$/ })).toBeTruthy();
   });
 
   it("닫아 둔 사이에 새 사건이 생기면 소리와 함께 창이 다시 열린다", async () => {
@@ -191,6 +192,28 @@ describe("나중에와 배너", () => {
     await waitFor(() => expect(cards()).toHaveLength(2));
     expect(harness.feedback.alerts).toBe(2);
     expect(screen.queryByRole("button", { name: /진행 중 사건/ })).toBeNull();
+  });
+});
+
+describe("사건 화면의 배너 (이슈 1038)", () => {
+  it("사건 화면에서는 배너를 띄우지 않는다(다른 사건은 그 화면의 '다른 사건 n건' 띠가 알린다)", async () => {
+    const { server } = await openAs("TEST-S01");
+    let a = "";
+    act(() => {
+      a = server.incidents.create({ recipientName: "첫째", dueInSec: 10 }).id;
+    });
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "나중에" }));
+    await screen.findByRole("button", { name: "첫째 님 낙상 의심, 지금 확인" });
+    act(() => router.navigate!(`/incidents/${a}`));
+    await incidentScreen();
+    expect(screen.queryByRole("button", { name: /지금 확인$|진행 중 사건/ })).toBeNull();
+    // 새 사건이 오면 창이 다시 뜨고, "나중에"로 닫으면 보고 있는 사건 말고 하나가 남았다고 알린다.
+    act(() => void server.incidents.create({ recipientName: "둘째", dueInSec: 30 }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "나중에" }));
+    expect(await screen.findAllByRole("button", { name: "다른 사건 1건" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /지금 확인$|진행 중 사건/ })).toBeNull();
   });
 });
 
@@ -444,7 +467,7 @@ describe("사건을 보지 못하는 경우와 계정이 바뀔 때", () => {
     act(() => void (mine = server.incidents.create({ recipientName: "앞사람대상" })));
     await waitFor(() => expect(cards()).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "나중에" }));
-    expect(screen.getByRole("button", { name: "진행 중 사건 1건" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /님 .+, 지금 확인$/ })).toBeTruthy();
     // 배너 때문에 가려진 메뉴 대신 주소로 내 정보에 갑니다.
     act(() => router.navigate!("/me"));
     fireEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
@@ -464,7 +487,7 @@ describe("사건을 보지 못하는 경우와 계정이 바뀔 때", () => {
 });
 
 describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
-  const banner = (n: number) => screen.findByRole("button", { name: `진행 중 사건 ${n}건` });
+  const banner = (n: number) => screen.findByRole("button", { name: n === 1 ? /님 .+, 지금 확인$|^진행 중 사건 1건$/ : `진행 중 사건 ${n}건` });
   const waitForListCalls = (server: { requests: Array<{ method: string; path: string }> }, atLeast: number) =>
     waitFor(() => expect(server.requests.filter((r) => r.method === "GET" && r.path.startsWith("/incidents?")).length).toBeGreaterThanOrEqual(atLeast));
   const logOut = async () => {
@@ -483,9 +506,10 @@ describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
     await banner(2);
     expect(windowEl()).toBeNull();
     expect(harness.feedback.alerts).toBe(0);
+    // 여러 건이면 사건 목록(ST-030)으로 갑니다(명세 05장 1장 배너 문단).
     fireEvent.click(screen.getByRole("button", { name: "진행 중 사건 2건" }));
-    await screen.findByRole("alertdialog", { name: "긴급 알림" });
-    await waitFor(() => expect(cards().map((c) => within(c).queryByText(/먼저|나중/)?.textContent)).toEqual(["먼저", "나중"]));
+    await screen.findByRole("heading", { name: "사건 목록" });
+    expect(windowEl()).toBeNull();
     expect(harness.feedback.alerts).toBe(0);
   });
 
@@ -673,7 +697,7 @@ describe("진행 중 사건 다시 맞추기 (이슈 240)", () => {
 describe("자기에게 체인 알림이 간 사건만 소리·창으로 알린다 (이슈 405)", () => {
   /** 2차로 넘어가며 이 담당자에게 간 체인 알림 */
   const SECOND = "31000000-0000-4000-8000-0000000000aa";
-  const banner = (n: number) => screen.findByRole("button", { name: `진행 중 사건 ${n}건` });
+  const banner = (n: number) => screen.findByRole("button", { name: n === 1 ? /님 .+, 지금 확인$|^진행 중 사건 1건$/ : `진행 중 사건 ${n}건` });
   const settle = () => new Promise((r) => setTimeout(r, 30));
   const toSecondStage = (dueInSec: number) => ({
     status: "NOTIFYING_2ND" as const,
@@ -690,10 +714,9 @@ describe("자기에게 체인 알림이 간 사건만 소리·창으로 알린�
     await settle();
     expect(windowEl()).toBeNull();
     expect(harness.feedback.alerts).toBe(0);
-    // 카드는 있다: 배너를 누르면 그 카드가 창에 보인다(1차 단계에 미리 보는 것은 허용)
-    fireEvent.click(screen.getByRole("button", { name: "진행 중 사건 1건" }));
-    await screen.findByRole("alertdialog", { name: "긴급 알림" });
-    expect(within(cards()[0]!).getByText("이차대기")).toBeTruthy();
+    // 카드는 있다: 배너(이름이 보임)를 누르면 그 사건 화면으로 간다(1차 단계에 미리 보는 것은 허용)
+    fireEvent.click(screen.getByRole("button", { name: "이차대기 님 낙상 의심, 지금 확인" }));
+    await incidentScreen();
     expect(harness.feedback.alerts).toBe(0);
   });
 
@@ -826,7 +849,7 @@ describe("자기에게 체인 알림이 간 사건만 소리·창으로 알린�
 // 이슈 #405 검토(PR #433) 뒤 보강: 자기 알림 기준이 긴급을 놓치게 만들지 않는지.
 describe("자기 알림 기준이 긴급을 놓치지 않는다 (이슈 405 보강)", () => {
   const SECOND = "31000000-0000-4000-8000-0000000000bb";
-  const banner = (n: number) => screen.findByRole("button", { name: `진행 중 사건 ${n}건` });
+  const banner = (n: number) => screen.findByRole("button", { name: n === 1 ? /님 .+, 지금 확인$|^진행 중 사건 1건$/ : `진행 중 사건 ${n}건` });
   const settle = () => new Promise((r) => setTimeout(r, 30));
   const toSecondStage = { status: "NOTIFYING_2ND" as const, timer: "READ" as const, myNotificationId: SECOND };
 

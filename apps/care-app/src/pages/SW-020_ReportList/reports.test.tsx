@@ -118,7 +118,7 @@ describe("SW-030 보고서 검토", () => {
     expect(screen.getByText("생성 모델: 없음")).toBeTruthy();
   });
 
-  it("승인 전에 확인 창이 뜨고, 승인하면 목록에서 그 보고서가 빠진다", async () => {
+  it("승인 전에 확인 창이 뜨고, 승인하면 전달 현황으로 가며 목록에서 그 보고서가 빠진다", async () => {
     const view = await openDetail("김○○");
     const server = view.harness.server;
     fireEvent.click(await screen.findByRole("button", { name: "승인" }));
@@ -126,8 +126,11 @@ describe("SW-030 보고서 검토", () => {
     expect(server.reports.approvals).toHaveLength(0); // 확인 전에는 서버에 가지 않는다
     expect(await screen.findByText("받는 곳: 기관 agency@example.test, 보호자 2명")).toBeTruthy();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 전달" }));
+    // 승인하면 전달 현황(SW-033)으로 간다(명세 05장 흐름 5). 뒤로 가면 보고서 목록이다.
+    await screen.findByRole("heading", { name: "전달 현황" }, { timeout: 4000 });
     await screen.findByText("승인했습니다.");
     expect(server.reports.approvals).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
     await screen.findByText("검토 대기 4건");
     expect(rowNames()).toHaveLength(4);
     // 김○○의 일일 리포트는 빠지고 김○○의 사건 보고서만 남는다

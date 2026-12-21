@@ -202,7 +202,8 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const submit = () => {
     setFailure(null);
     approve.mutate(undefined, {
-      onSuccess: () => navigate(ROUTES.socialWorkerReports, { state: { approved: true } satisfies ReportListLocationState }),
+      // 승인하면 전달 현황(`SW-033`)으로 갑니다(명세 05장 흐름 5). 뒤로 가기가 승인한 보고서 화면으로 돌아오지 않게 바꿔 끼웁니다.
+      onSuccess: () => navigate(ROUTES.reportDeliveries(report.id), { replace: true, state: { approved: true } satisfies ReportListLocationState }),
       onError: (error) => {
         setConfirming(false);
         // "입력이 바뀜"으로 막히면(다른 사람이 막 기록을 고친 경우) 위쪽 띠와 같은 안내를 띄웁니다. 보고서는 승인 훅이 다시 불러옵니다.
