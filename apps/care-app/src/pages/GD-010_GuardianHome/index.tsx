@@ -9,6 +9,8 @@ import { useGuardianRecipients } from "../../features/home/queries.js";
 import { useRecentGuardianReports } from "../../features/reports/guardianQueries.js";
 import { GuardianReportRows } from "../../features/reports/GuardianReportRows.js";
 import { ROUTES } from "../../routes.js";
+import { useSession } from "../../session/SessionProvider.js";
+import { roleHome } from "../../session/destination.js";
 
 /** 어르신마다 기관이 같으면 한 번만 보이도록 이름·번호가 같은 기관을 합칩니다. */
 function distinctAgencies(items: readonly GuardianRecipientListItem[]): GuardianRecipientListItem["agency"][] {
@@ -35,6 +37,7 @@ function RecentReports() {
  */
 export function GuardianHome() {
   const navigate = useNavigate();
+  const { me } = useSession();
   const recipients = useGuardianRecipients();
   const items = recipients.data ?? [];
   const needsCheck = items.filter((item) => item.activeIncident !== null);
@@ -45,7 +48,7 @@ export function GuardianHome() {
       {recipients.isPending ? (
         <ListState state="loading" />
       ) : recipients.isError && isForbidden(recipients.error) ? (
-        <ForbiddenNotice onHome={() => navigate(ROUTES.guardianHome)} />
+        <ForbiddenNotice onHome={() => navigate(roleHome(me?.role))} />
       ) : recipients.isError ? (
         <ListState state="error" onRetry={() => void recipients.refetch()} />
       ) : items.length === 0 ? (

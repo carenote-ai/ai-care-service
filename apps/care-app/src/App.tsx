@@ -39,6 +39,7 @@ import { RecipientList as ManagedRecipientList } from "./pages/SW-050_RecipientL
 import { RecipientForm as ManagedRecipientForm } from "./pages/SW-051_RecipientForm/index.js";
 import { StaffAssignment } from "./pages/SW-052_StaffAssignment/index.js";
 import type { QrScanner } from "./recipientPhone/qrScanner.js";
+import { ScrollToTop } from "./components/ScrollToTop.js";
 import { ROUTES } from "./routes.js";
 
 /**
@@ -51,6 +52,8 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
 
 export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {}) {
   return (
+    <>
+    <ScrollToTop />
     <Routes>
       <Route path={ROUTES.start} element={<Start />} />
       <Route path={ROUTES.login} element={<Login />} />
@@ -122,5 +125,6 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
       </Route>
       <Route path="*" element={<Navigate to={ROUTES.start} replace />} />
     </Routes>
+    </>
   );
 }

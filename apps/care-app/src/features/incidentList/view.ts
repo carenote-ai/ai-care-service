@@ -99,9 +99,9 @@ export function outcomeText(item: Pick<IncidentListItem, "status" | "outcome">):
   return item.outcome ? OUTCOME_LABEL[item.outcome] : "분류 전";
 }
 
-/** 줄의 카메라 위치. 카메라가 여럿이면 쉼표로 이어 보입니다. */
+/** 줄의 카메라 위치. 카메라가 여럿이면 쉼표로 이어 보입니다. 카메라가 없는 사건(도움 요청 등)은 빈 글자이고, 줄은 이 칸을 그리지 않습니다(#1052). */
 export function cameraText(item: Pick<IncidentListItem, "cameras">): string {
-  return item.cameras.map((camera) => camera.label).join(", ") || "-";
+  return item.cameras.map((camera) => camera.label).join(", ");
 }
 
 /** 지난 사건 한 날의 묶음. `label`은 오늘이면 "오늘", 아니면 "12월 13일"(해가 다르면 "2025년 12월 13일") */
