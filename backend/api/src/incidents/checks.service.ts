@@ -13,6 +13,7 @@ import type { Outbox, OutboxContext } from "@ai-care/shared/queue";
 import type { NotifyIncidentUpdated } from "@ai-care/shared/realtime";
 import { and, desc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { assertRecipientAccess } from "../auth/assignment.js";
 import * as actionRepo from "./actions.repository.js";
 import type { ActionActor, ActionClosedEvent, ActionsService } from "./actions.service.js";
 import * as repo from "./incidents.repository.js";
@@ -95,7 +96,7 @@ export function createIncidentChecksService(deps: IncidentChecksDeps) {
   return {
     /**
      * 닫은 뒤 확인의 답. 확인 알림을 받은 담당자만, 오탐으로 닫은 지 `incident.reopen_window_min` 안에만 받습니다.
-     * - 403 `INCIDENT_ACTION_NOT_ALLOWED`: 확인 알림을 받은 사람이 아님. 409 `INCIDENT_CHECK_NOT_PENDING`: 시간이 지났거나 다른 답을 이미 남김.
+     * - 404: 사건 없음, 또는 이 대상자에 배정되지 않음. 403 `INCIDENT_ACTION_NOT_ALLOWED`: 확인 알림을 받은 사람이 아님. 409 `INCIDENT_CHECK_NOT_PENDING`: 시간이 지났거나 다른 답을 이미 남김.
      * - 같은 답을 다시 보내면 처음 결과를 돌려줍니다("119 신고"는 같은 `clientRequestId`이면 조치도 한 건).
      */
     async replyCloseCheck(actor: ActionActor, incidentId: string, body: CloseCheckReplyRequest, traceId: string): Promise<CloseCheckReplyResponse> {
@@ -105,6 +106,8 @@ export function createIncidentChecksService(deps: IncidentChecksDeps) {
           throw notFound();
         }
         const { incident } = row;
+        // 배정되지 않은 대상자의 사건은 없는 사건과 같은 404입니다(부록 B 27번). 배정됐지만 확인 알림을 받은 사람이 아니면 아래 403입니다.
+        await assertRecipientAccess(tx, actor, incident.recipientId);
         const alerted = await findCloseCheckAlerted(tx, incident.id);
         if (!alerted || alerted.userId !== actor.userId) {
           throw appErrorOf("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
@@ -165,7 +168,7 @@ export function createIncidentChecksService(deps: IncidentChecksDeps) {
 
     /**
      * 도착 확인의 답. "현장 출동"으로 사건을 끝낸 본인만 보냅니다.
-     * - 403 `INCIDENT_ACTION_NOT_ALLOWED`: 조치한 본인이 아님. 409 `INCIDENT_CHECK_NOT_PENDING`: 기다리는 질문이 없음.
+     * - 404: 사건 없음, 또는 이 대상자에 배정되지 않음. 403 `INCIDENT_ACTION_NOT_ALLOWED`: 조치한 본인이 아님. 409 `INCIDENT_CHECK_NOT_PENDING`: 기다리는 질문이 없음.
      */
     async replyDispatchCheck(actor: ActionActor, incidentId: string, body: DispatchCheckRequest, traceId: string): Promise<DispatchCheckResponse> {
       const committed = await outbox.transaction(async (ctx) => {
@@ -173,6 +176,8 @@ export function createIncidentChecksService(deps: IncidentChecksDeps) {
         if (!incident) {
           throw notFound();
         }
+        // 배정되지 않은 대상자의 사건은 없는 사건과 같은 404입니다(부록 B 27번). 배정됐지만 조치한 본인이 아니면 403입니다.
+        await assertRecipientAccess(ctx.tx, actor, incident.recipientId);
         if (incident.closedBy !== actor.userId) {
           throw appErrorOf("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
         }

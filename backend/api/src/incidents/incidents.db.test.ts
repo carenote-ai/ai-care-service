@@ -266,8 +266,8 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         await req("GET", `/incidents/${incident.id}/clips`, asToken(s.outsider)),
         await extend(incident.id, s.outsider),
       ]) {
-        expect(res.status, res.raw).toBe(403);
-        expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+        expect(res.status, res.raw).toBe(404);
+        expect(res.body.error?.code).toBe("RESOURCE_NOT_FOUND");
         expect(res.raw).not.toContain(ADDRESS_PLAIN);
       }
       const list = await req("GET", "/incidents?limit=100", asToken(s.outsider));
@@ -406,8 +406,8 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         [unlinked.incident.id, unlinked.guardian],
       ] as const) {
         const res = await detail(incidentId, user);
-        expect(res.status, res.raw).toBe(403);
-        expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+        expect(res.status, res.raw).toBe(404);
+        expect(res.body.error?.code).toBe("RESOURCE_NOT_FOUND");
         expect(res.raw).not.toContain("가상대상자");
       }
     });
@@ -777,7 +777,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
         expect(onFallback).toHaveBeenCalledTimes(1);
 
         const denied = await req("GET", `/incidents/${incident.id}`, asToken(s.outsider), blocked);
-        expect(denied.status).toBe(403);
+        expect(denied.status).toBe(404);
         expect(denied.raw).not.toContain(ADDRESS_PLAIN);
         expect(lines.filter((line) => line.includes('"AUDIT_FALLBACK"'))).toHaveLength(1);
 
@@ -894,7 +894,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       const callers = [await makeUser("GUARDIAN"), await makeUser("ADMIN"), s.outsider, foreign];
       for (const user of callers) {
         const res = await detail(incident.id, user);
-        expect(res.status, `${user.role} ${res.raw}`).toBe(403);
+        expect(res.status, `${user.role} ${res.raw}`).toBe(user.role === "ADMIN" ? 403 : 404);
         expect(res.raw).not.toContain("myNotification");
         expect(res.raw).not.toContain(notification.id);
       }
@@ -1270,7 +1270,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       const guardian = await makeUser("GUARDIAN");
 
       expect((await confirm(incident.id, s.social)).body.error?.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
-      expect((await confirm(incident.id, s.outsider)).status).toBe(403);
+      expect((await confirm(incident.id, s.outsider)).status).toBe(404);
       expect((await confirm(incident.id, guardian)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       expect((await db.select().from(incidents).where(eq(incidents.id, incident.id)))[0]!.status).toBe("NOTIFYING_2ND");
 

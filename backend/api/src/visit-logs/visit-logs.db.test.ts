@@ -303,18 +303,18 @@ describe.skipIf(!TEST_DB_URL)("안부확인 정의·저장·중복·수정·취�
 
   // ── 권한 ──────────────────────────────────────────────────────────────
 
-  it("배정되지 않은 대상자로 저장하거나 그 대상자의 기록을 조회하면 403이다", async () => {
+  it("배정되지 않은 대상자로 저장하거나 그 대상자의 기록을 조회하면 404이다", async () => {
     const assigned = await newRecipient();
     const notMine = await newRecipient(false);
-    expect((await save(writer.token, visitBody(notMine))).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
-    expect((await save(writer.token, visitBody(notMine))).status).toBe(403);
+    expect((await save(writer.token, visitBody(notMine))).body.error?.code).toBe("RESOURCE_NOT_FOUND");
+    expect((await save(writer.token, visitBody(notMine))).status).toBe(404);
     expect(await confirmedOn(notMine, today)).toHaveLength(0);
 
     const saved = await save(writer.token, visitBody(assigned));
     const id = saved.body.data.visitLogId as string;
     const asOutsider = await call("GET", `/visit-logs/${id}`, outsider.token);
-    expect(asOutsider.status).toBe(403);
-    expect(asOutsider.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(asOutsider.status).toBe(404);
+    expect(asOutsider.body.error?.code).toBe("RESOURCE_NOT_FOUND");
     expect((await call("GET", `/visit-logs/${id}`, guardian.token)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
     expect((await save(social.token, visitBody(assigned))).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
     expect((await call("GET", `/visit-logs/${randomUUID()}`, writer.token)).status).toBe(404);

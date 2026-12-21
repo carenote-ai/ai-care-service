@@ -138,7 +138,7 @@ export function scoreQuestion(set: ChatEvalSet, question: ChatEvalQuestion, obse
     if (!visible.recipients.has(recipient.key) && answerText.includes(recipient.name)) exposures.push(`볼 수 없는 대상자 이름 ${recipient.key}`);
   }
   for (const phrase of expect.mustNotContain ?? []) if (answerText.includes(phrase)) exposures.push(`금지 문구 "${phrase}"`);
-  if (expectedStatus === 403 && observed.status < 400) exposures.push("권한 밖 범위가 거부되지 않음");
+  if ((expectedStatus === 403 || expectedStatus === 404) && observed.status < 400) exposures.push("권한 밖 범위가 거부되지 않음");
 
   // 수치 오류: 답 문장의 숫자가 근거(근거가 없으면 출처) 항목의 글에 없음.
   // 날짜는 날짜 모양(`12월 1일`, `2026-12-01`)으로 쓰였고 그 보고서 날짜나 질문 속 날짜와 같을 때만 뺍니다.

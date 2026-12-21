@@ -255,7 +255,7 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
   });
 
   it("배정되지 않은 대상자에게는 올릴 수 없고, 생활지원사가 아니면 403이다", async () => {
-    expect((await post(writer.token, evalPdf("N01"), otherRecipientId)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect((await post(writer.token, evalPdf("N01"), otherRecipientId)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
     expect((await post(social.token, evalPdf("N01"), recipientId)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
     expect((await post(guardian.token, evalPdf("N01"), recipientId)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
     const anonymous = await app.inject({ method: "POST", url: "/api/v1/documents", payload: {} });
@@ -294,10 +294,10 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
     expect((await get(writer.token, documentId)).status).toBe(200);
     expect((await get(social.token, documentId)).status).toBe(200);
     // 같은 대상자에 배정된 다른 생활지원사도 남이 올린 문서는 못 봅니다.
-    expect((await get(otherWriter.token, documentId)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
-    expect((await get(outsideSocial.token, documentId)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect((await get(otherWriter.token, documentId)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
+    expect((await get(outsideSocial.token, documentId)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
     expect((await get(guardian.token, documentId)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
-    expect((await get(writer.token, randomUUID())).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect((await get(writer.token, randomUUID())).body.error?.code).toBe("RESOURCE_NOT_FOUND");
     const pending = await get(writer.token, documentId);
     expect(pending.body.data).toMatchObject({ status: "UPLOADED", visitLogId: null, fields: null, review: null, extractedText: null, failReason: null });
   });
@@ -344,7 +344,7 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
     await runWorker(mock());
     const { visitLogId } = (await get(writer.token, body.data.documentId)).body.data as { visitLogId: string };
 
-    expect((await confirm(otherWriter.token, visitLogId)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect((await confirm(otherWriter.token, visitLogId)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
     expect((await confirm(social.token, visitLogId)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
 
     const done = await confirm(writer.token, visitLogId);

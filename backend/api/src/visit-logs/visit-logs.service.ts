@@ -173,7 +173,7 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
     }
   }
 
-  /** 없으면 404, 배정되지 않은 대상자면 403 `RECIPIENT_NOT_ASSIGNED`. */
+  /** 없으면 404, 배정되지 않은 대상자면 404 `RESOURCE_NOT_FOUND`. */
   async function loadVisible(actor: VisitLogActor, visitLogId: string): Promise<Row> {
     const row = await repo.findVisitLog(db, visitLogId);
     if (!row) throw notFound();

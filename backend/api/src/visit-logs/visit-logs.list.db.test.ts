@@ -316,8 +316,8 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
     const recipientId = await newRecipient([outsider.id]);
     const id = await newLog(recipientId, outsider.id);
     const denied = await get(`/visit-logs/${id}`, writer.token);
-    expect(denied.status).toBe(403);
-    expect(denied.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(denied.status).toBe(404);
+    expect(denied.body.error?.code).toBe("RESOURCE_NOT_FOUND");
     expect((await get(`/visit-logs/${randomUUID()}`, writer.token)).status).toBe(404);
   });
 
