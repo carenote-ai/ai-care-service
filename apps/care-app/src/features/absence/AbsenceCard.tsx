@@ -50,7 +50,7 @@ export function AbsenceCard() {
     <Card>
       <section aria-labelledby="absence-title" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="absence-title" className="font-bold text-fg-strong">
+          <h2 id="absence-title" className="cn-card-title">
             부재 설정
           </h2>
           {absence ? <Badge tone={absence.isActive ? "warning" : "information"}>{absence.isActive ? "부재 중" : "부재 예정"}</Badge> : null}

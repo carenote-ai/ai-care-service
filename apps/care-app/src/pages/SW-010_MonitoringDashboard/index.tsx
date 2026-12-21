@@ -21,7 +21,6 @@ import { AppShell } from "../../components/AppShell.js";
 import { useDashboard } from "../../features/dashboard/queries.js";
 import { DASHBOARD_FILTER_OPTIONS, visibleCards, type DashboardFilter } from "../../features/dashboard/view.js";
 import { HomeIncidentCards } from "../../features/home/HomeIncidentCards.js";
-import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { incidentListPath } from "../../features/incidentList/filters.js";
 import { ROUTES } from "../../routes.js";
 
@@ -63,7 +62,7 @@ function deviceText(devices: DashboardItem["devices"]): string {
 
 /**
  * SW-010 사회복지사 모니터링 대시보드(명세 04 F-MON-01, 05장 SW-010). PC 전용 배치 화면입니다.
- * 요약 줄 → 보고서 질문 → 진행 중·대응 중 사건 카드(CW-010과 같은 카드, 가로) → 이름 검색·상태 거르기 → 대상자 카드 그리드(위험 → 주의 → 정상).
+ * 요약 줄 → 진행 중·대응 중 사건 카드(CW-010과 같은 카드, 가로) → 이름 검색·상태 거르기 → 대상자 카드 그리드(위험 → 주의 → 정상).
  * 상태 색은 서버가 계산하고(06장 8-4), 사건이 생기거나 바뀌면(`INCIDENT_UPDATED`) 새로 고침 없이 다시 받아 카드가 맨 위로 올라옵니다.
  * 상세 주소는 이 화면에 오지 않습니다(이슈 #161 하지 말 것).
  */
@@ -90,8 +89,7 @@ export function MonitoringDashboard() {
         </section>
       ) : null}
 
-      {/* 보고서 질문 입력칸(명세 05장 SW-010 4번, #199의 부품). 범위는 배정된 대상자 전체입니다. */}
-      <ReportChatEntry />
+      {/* 보고서 질문은 오른쪽 아래 질문 버튼으로 엽니다. 홈 입력칸은 세 역할 모두 뺐습니다(12/21 사용자 결정, 명세 05장 SW-010 4번과 다름). */}
 
       <HomeIncidentCards layout="row" />
 

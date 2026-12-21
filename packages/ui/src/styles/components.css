@@ -160,7 +160,11 @@
   border-radius: var(--cn-card-radius);
   box-shadow: var(--cn-elev);
   color: var(--cn-fg);
+  /* 누르면 거르기만 하는 칸은 button이라 글이 가운데로 가므로 링크 칸과 같게 왼쪽 정렬 */
+  text-align: left;
+  font: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
 .cn-stat-tile-label {
   display: flex;
@@ -332,6 +336,9 @@
 
 /* ---------- 아래 탭 (아이콘은 KRDS 아이콘, 글자 위, 11-9) ---------- */
 .cn-tabbar {
+  /* 아래 탭은 내용 위에 그립니다. 카드 안 단추(z-index 1)가 탭 위로 올라오지 않게 하고, 떠 있는 질문 버튼(20)보다는 아래 */
+  position: relative;
+  z-index: 10;
   display: flex;
   flex: none;
   background: var(--cn-surface);
@@ -626,6 +633,14 @@ button.cn-band {
   --cn-row-pad-y: var(--cn-space-4); /* 줄 위아래 */
   --cn-row-gap: var(--cn-space-2); /* 줄 안: 제목 ↔ 배지 ↔ 보조 줄 */
   --cn-chip-gap: var(--cn-space-1); /* 배지끼리 */
+}
+/* 카드 안 소제목: 카드 제목(16px)보다 한 단계 아래, 목록 줄 제목과 같은 크기 */
+.cn-subhead {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--cn-row-name-weight);
+  line-height: var(--cn-row-name-line);
 }
 /* 아이콘 줄(IconRow)을 링크로 감쌀 때의 줄 여백 */
 .cn-iconrow-link {
