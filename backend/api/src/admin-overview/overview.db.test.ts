@@ -194,8 +194,8 @@ describe.skipIf(!TEST_DB_URL)("관리자 개요 (#191)", () => {
     ]);
 
     await db.insert(devices).values([
-      { recipientId: mine.id, location: "LIVING_ROOM", label: "거실", status: "ACTIVE", tokenId: randomUUID(), appVersion: "1.0.0" },
-      { recipientId: mine.id, location: "BEDROOM", label: "안방", status: "ACTIVE", tokenId: randomUUID(), appVersion: "1.0.0", offlineSince: ago(10) },
+      { recipientId: mine.id, location: "LIVING_ROOM", label: "거실", status: "ACTIVE", tokenId: randomUUID(), appVersion: "1.0.0", lastHeartbeatAt: new Date() },
+      { recipientId: mine.id, location: "BEDROOM", label: "안방", status: "ACTIVE", tokenId: randomUUID(), appVersion: "1.0.0" }, // heartbeat를 한 번도 보내지 않은 기기도 끊김(#1054)
       { recipientId: mine.id, location: "BEDROOM", label: "폐기", status: "REVOKED", tokenId: randomUUID(), appVersion: "1.0.0", offlineSince: ago(10) },
       { recipientId: theirs.id, location: "LIVING_ROOM", label: "남의 기기", status: "ACTIVE", tokenId: randomUUID(), appVersion: "1.0.0", offlineSince: ago(10) },
     ]);
