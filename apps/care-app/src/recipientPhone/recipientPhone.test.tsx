@@ -145,6 +145,14 @@ describe("RC-001·RC-010 화면", () => {
     expect(screen.queryByText(/비밀번호/)).toBeNull();
   });
 
+  it("새 폰은 로그인 화면의 '대상자 폰 등록(QR)'으로 RC-001에 들어가고, 로그인으로 돌아갈 수 있다 (이슈 1074)", async () => {
+    mount(sessionOf(fakeServer(), memoryStore()), "/login", scannerOf(qrOf("good-code")));
+    fireEvent.click(await screen.findByRole("link", { name: "대상자 폰 등록(QR)" }));
+    expect(await screen.findByRole("heading", { name: "담당자나 관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "담당자·보호자 로그인으로 돌아가기" }));
+    expect(await screen.findByRole("button", { name: "로그인" })).toBeTruthy();
+  });
+
   it("앱을 다시 켜면(시작 화면) 로그인을 묻지 않고 RC-010으로 간다", async () => {
     const server = fakeServer();
     const store = memoryStore();
@@ -179,6 +187,8 @@ describe("RC-001·RC-010 화면", () => {
     mount(sessionOf(server, store), "/recipient");
     expect(await screen.findByText("다시 등록이 필요합니다.")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "담당자나 관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
+    // 연결이 끊겨 돌아온 대상자 폰에는 로그인으로 가는 길을 두지 않습니다.
+    expect(screen.queryByRole("link", { name: "담당자·보호자 로그인으로 돌아가기" })).toBeNull();
     expect(store.get()).toBeNull();
   });
 
