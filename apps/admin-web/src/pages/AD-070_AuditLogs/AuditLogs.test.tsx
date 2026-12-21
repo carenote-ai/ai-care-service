@@ -228,6 +228,8 @@ describe("AD-070 감사 로그 (이슈 192)", () => {
     expect(within(rows[0]!).getByText("알 수 없는 동작")).toBeTruthy();
     expect(within(rows[0]!).getByText("FUTURE_ACTION_CODE")).toBeTruthy();
     expect(within(rows[1]!).getByText("사건 · 자동 신고의 주소 복호화")).toBeTruthy();
+    // 이름이 있는 동작은 영문 코드를 같이 보이지 않습니다(#1039).
+    expect(within(rows[1]!).queryByText("EMERGENCY_CALL_ADDRESS_DECRYPTED")).toBeNull();
     expect(screen.queryByText("서버 응답 형식이 맞지 않습니다.")).toBeNull();
   });
 
