@@ -49,6 +49,11 @@ export interface RequestOptions {
   body?: unknown;
   /** 요청마다 더하는 헤더 */
   headers?: Record<string, string>;
+  /**
+   * 페이지가 바뀌거나 새로고침돼도 요청을 끝까지 보내고 응답(`Set-Cookie` 포함)을 받습니다(`fetch`의 `keepalive`).
+   * 토큰 갱신에만 씁니다: 서버가 갱신 토큰을 바꾼 뒤 응답이 끊기면 브라우저에 옛 쿠키가 남아 다음 갱신에서 세션이 폐기됩니다.
+   */
+  keepalive?: boolean;
 }
 
 /** 목록 응답의 `data`와 `meta`(다음 쪽 커서 `nextCursor` 등, 규약 5-3) */
@@ -87,6 +92,7 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
         headers,
         body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
         credentials: "include",
+        ...(options.keepalive ? { keepalive: true } : {}),
       });
     } catch {
       throw new NetworkError();
