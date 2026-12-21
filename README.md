@@ -59,7 +59,7 @@ pnpm install
    pnpm local:up
    ```
 
-   의존 서비스(`infra/local/compose.yaml`, 인프라 소유)를 먼저 띄워 DB 마이그레이션을 한 뒤, 이 저장소의 API·워커·DLQ 처리기를 띄우고 모두 정상(healthy)이 되면 시드를 넣습니다. `SEED_*`가 비어 있으면 서버는 뜨지만 시드는 건너뛰고 빠진 키 이름을 알려 줍니다. LiveKit까지 필요하면 `COMPOSE_PROFILES=live pnpm local:up`으로 띄웁니다. DB만 다시 채울 때는 `pnpm db:migrate`, `pnpm db:seed`를 따로 실행합니다. 여러 번 실행해도 중복되지 않습니다.
+   먼저 API와 두 웹 앱(care-app, admin-web)이 쓰는 공통 패키지(`@ai-care/contracts`, `@ai-care/shared`, `@ai-care/ui`)를 빌드합니다. 다음에 의존 서비스(`infra/local/compose.yaml`, 인프라 소유)를 띄워 DB 마이그레이션을 한 뒤, 이 저장소의 API·워커·DLQ 처리기를 띄우고 모두 정상(healthy)이 되면 시드를 넣습니다. `SEED_*`가 비어 있으면 서버는 뜨지만 시드는 건너뛰고 빠진 키 이름을 알려 줍니다. LiveKit까지 필요하면 `COMPOSE_PROFILES=live pnpm local:up`으로 띄웁니다. DB만 다시 채울 때는 `pnpm db:migrate`, `pnpm db:seed`를 따로 실행합니다. 여러 번 실행해도 중복되지 않습니다.
 4. 확인합니다.
 
    | 주소 | 내용 |
@@ -68,15 +68,24 @@ pnpm install
    | http://localhost:3000/ready | API 준비됨 (DB 연결 확인. 꺼져 있으면 503) |
    | http://localhost:3000/api/docs | API 문서(Swagger) |
    | http://localhost:3001/health, http://localhost:3002/health | 워커, DLQ 처리기 |
-   | http://localhost:8025 | 메일함(Mailpit) |
+   | http://localhost:8025 | 메일함(Mailpit). 로컬에서 승인한 보고서의 기관 메일이 여기로 옵니다 |
 
-5. 끝나면 내립니다. DB 볼륨까지 지우려면 `pnpm local:down -- -v`를 씁니다.
+   `curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/v1/recipients`가 `401`(로그인 필요)이면 대상자·사건 API가 열린 것입니다. `404`이면 api 로그에서 "대상자 API를 열지 않습니다" 경고를 봅니다.
+5. 화면은 개발 서버로 띄웁니다. 3번이 공통 패키지를 빌드해 두므로 바로 뜹니다. `packages/ui`·`packages/contracts`·`packages/shared`를 고친 뒤에는 `pnpm turbo run build --filter=@ai-care/care-app^... --filter=@ai-care/admin-web^...`로 다시 빌드합니다.
+
+   ```bash
+   pnpm --filter @ai-care/care-app dev
+   pnpm --filter @ai-care/admin-web dev
+   ```
+
+   담당자 앱은 http://localhost:5173, 관리자 웹은 http://localhost:5174입니다(자세한 것은 [apps/care-app/README.md](apps/care-app/README.md)).
+6. 끝나면 내립니다. DB 볼륨까지 지우려면 `pnpm local:down -- -v`를 씁니다.
 
    ```bash
    pnpm local:down
    ```
 
-접속 값은 `infra/local/.env.example`에 있고, 내 환경용으로 바꾸려면 `infra/local/.env`로 복사해 고칩니다(자세한 내용은 [infra/local/README.md](infra/local/README.md)). 컨테이너 안의 API·워커·DLQ 처리기는 이 값에서 호스트 이름만 서비스 이름으로 바꿔 읽습니다(`compose.yaml`). LLM은 가짜(`LLM_PROVIDER=mock`), 푸시는 콘솔 로그를 남기는 가짜 구현입니다.
+접속 값은 `infra/local/.env.example`에 있고, 내 환경용으로 바꾸려면 `infra/local/.env`로 복사해 고칩니다(자세한 내용은 [infra/local/README.md](infra/local/README.md)). 컨테이너 안의 API·워커·DLQ 처리기는 이 값에서 호스트 이름만 서비스 이름으로 바꿔 읽습니다(`compose.yaml`). 이미지는 운영과 같게 `NODE_ENV=production`으로 만들고, 로컬 compose에서만 `NODE_ENV=development`로 덮어 로컬 암호화 키(`FIELD_ENCRYPTION_LOCAL_KEY`)를 씁니다. LLM은 가짜(`LLM_PROVIDER=mock`), 푸시는 콘솔 로그를 남기는 가짜 구현입니다.
 
 ### 시연 PC
 
