@@ -72,7 +72,7 @@ export interface LlmClient {
 export class LlmError extends Error {
   readonly model?: string;
   constructor(
-    readonly kind: "TIMEOUT" | "HTTP" | "NETWORK" | "EMPTY",
+    readonly kind: "TIMEOUT" | "HTTP" | "NETWORK" | "EMPTY" | "GUARDRAIL",
     model?: string,
   ) {
     super(kind);

@@ -135,7 +135,7 @@ export function validateExtractionOutput(raw: string): LlmExtractionOutput | nul
  */
 export type ExtractionResult =
   | { ok: true; output: LlmExtractionOutput; model: string }
-  | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT"; model: string | null };
+  | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT" | "GUARDRAIL"; model: string | null };
 
 /** 검증에 실패하면 한 번 더 요청합니다(명세 F-VLOG-03 6번). LLM 호출이 실패해도 한 번 더 합니다. */
 export async function extractWithRetry(llm: LlmClient, pseudonymizedText: string, attempts = 2): Promise<ExtractionResult> {
@@ -151,6 +151,10 @@ export async function extractWithRetry(llm: LlmClient, pseudonymizedText: string
       // 응답은 받았지만 내용이 비어 실패했으면 헤더의 실제 모델을 남깁니다(이슈 #435). 그 밖의 오류는 이전 값 그대로입니다.
       if (error instanceof LlmError && error.model !== undefined) {
         model = error.model;
+      }
+      // 보안 가드레일이 막았으면 같은 글로 다시 부르지 않습니다(SR-03).
+      if (error instanceof LlmError && error.kind === "GUARDRAIL") {
+        return { ok: false, reason: "GUARDRAIL", model };
       }
       last = "LLM_ERROR";
       continue;

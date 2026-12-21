@@ -1,5 +1,5 @@
 import { alertRejectedAllowedModels, createLlmModelPicker, readLlmModelEnv, type Logger, type SendOpsAlert } from "@ai-care/shared";
-import { createLlmFromEnv, withLlmModelAliases, type LlmClient, type LlmRequest } from "@ai-care/shared/documents";
+import { createLlmFromEnv, createRuleGuardrail, withLlmModelAliases, type LlmClient, type LlmGuardrail, type LlmRequest } from "@ai-care/shared/documents";
 
 // 챗봇 LLM 클라이언트 (명세 08 F-CHAT-03 2번). 보고서 큐 워커와 같은 공통 함수(#115)로 만들고, 모델 별칭만 다릅니다.
 // 모델: 관리자가 `CHAT`에 고른 별칭(02 F-ADM-04 3번, #417)을 질문마다 DB에서 읽어 씁니다. 저장된 값이 없거나 허용 목록에서 빠졌으면 처음 값
@@ -16,6 +16,17 @@ export function createChatLlmFromEnv(
   if (!llm || !options.aliases || !models) return llm;
   void alertRejectedAllowedModels(models, options.aliases);
   return withLlmModelAliases(llm, createLlmModelPicker({ ...options.aliases, models }));
+}
+
+/**
+ * 챗봇의 규칙 기반 가드레일(보안 SR-03·SR-07). 막으면 챗봇은 "답할 수 없음"으로 답하고 막은 수를 셉니다(8장 F-CHAT-03 7번).
+ * 이벤트에는 이유 코드와 개수만 있고 질문·답 원문은 없습니다.
+ */
+export function createChatGuardrail(options: { promptLeakMinChars: number; logger: Logger }): LlmGuardrail {
+  return createRuleGuardrail({
+    promptLeakMinChars: options.promptLeakMinChars,
+    onEvent: (event) => options.logger.warn("LLM 가드레일 보안 이벤트", { ...event }),
+  });
 }
 
 /** `LLM_PROVIDER=mock`일 때의 답: 첫 조각의 첫 줄을 그대로 옮깁니다(개발·시연용). */
