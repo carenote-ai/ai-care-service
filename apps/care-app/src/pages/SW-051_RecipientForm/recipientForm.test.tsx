@@ -220,6 +220,10 @@ describe("SW-052 담당자 배정 (이슈 957)", () => {
     // 후보마다 수신 가능 여부가 보입니다(알림꺼짐생활지원사는 "수신 불가").
     expect(within(group("1차 담당자")).getByLabelText(/^알림꺼짐생활지원사 · 생활지원사 · 수신 불가$/)).toBeTruthy();
     expect(screen.queryByText(/010-/)).toBeNull();
+    // KRDS는 `legend`를 숨기므로 "함께 볼 담당자" 제목은 보이는 글자로 두고 묶음 이름으로 잇습니다(이슈 1036).
+    const members = screen.getByRole("group", { name: "함께 볼 담당자" });
+    expect(members.tagName).not.toBe("FIELDSET");
+    expect(within(members).getByText("함께 볼 담당자")).toBeTruthy();
   });
 
   it("1차를 고르고 저장하면 본인을 포함한 배정을 보내고 대상자 상세(ST-040)로 간다. 상세의 '담당자 배정'에서 다시 연다", async () => {
