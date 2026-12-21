@@ -158,6 +158,15 @@ describe.skipIf(!TEST_DB_URL)("Grafana 섀도 판정 뷰 ml_shadow_eval (#1051)"
     expect(await rowsOf(lyingChain.id)).toEqual([expect.objectContaining({ start_type: "LYING_TO_FALL" })]);
   });
 
+  it("좌표 보존 기간이 지나 클립이 지워져도 판정이 있는 사건은 남고, 클립도 판정도 없는 사건은 빠진다", async () => {
+    const judged = await incident({ incident: { status: "RESOLVED", closedAt: minAgo(30), closedBy: userId, closeMethod: "VISIT", outcome: "REAL_FALL", outcomeBy: userId, outcomeAt: minAgo(30) } });
+    const pending = await incident();
+    await db.insert(schema.shadowPredictions).values(prediction(judged.id));
+    await tmp.pool.query("DELETE FROM incident_clips WHERE incident_id = ANY($1)", [[judged.id, pending.id]]);
+    expect(await rowsOf(judged.id)).toEqual([expect.objectContaining({ outcome: "REAL_FALL", model_version: "7", fall_prob: 0.81 })]);
+    expect(await rowsOf(pending.id)).toEqual([]);
+  });
+
   it("기존 뷰·표의 권한은 그대로이고, 뷰는 security_invoker를 켜지 않으며, 되돌리면 이 뷰만 지워지고 다시 올려도 된다", async () => {
     expect(await grafanaError("SELECT 1 FROM ml_shadow_incidents")).toBe("42501");
     const opts = await tmp.pool.query("SELECT reloptions FROM pg_class WHERE relname = 'ml_shadow_eval'");
