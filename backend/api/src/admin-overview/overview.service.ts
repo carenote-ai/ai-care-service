@@ -27,7 +27,7 @@ import {
 
 export interface AdminOverviewDeps {
   db: NodePgDatabase<typeof schema>;
-  config: Pick<DetectionConfig, "auth">;
+  config: Pick<DetectionConfig, "auth" | "device">;
   /** 큐에 남은 작업 수의 합. 읽을 수 없으면 `null`을 돌려주거나 던집니다. 없으면 `null`로 둡니다. */
   readQueueBacklog?: () => Promise<number | null>;
 }
@@ -57,7 +57,7 @@ export function createAdminOverviewService(deps: AdminOverviewDeps) {
         countTodayResumed(db, scope, today),
         countInProgress(db, scope),
         countTodayFailedPush(db, scope, today),
-        countDevices(db, agencyId),
+        countDevices(db, agencyId, config.device.offline_threshold_sec),
         countPendingSignups(db, agencyId),
         listPrimaryAssignees(db, agencyId, config.auth.inactive_warn_day),
         countDailyReports(db, agencyId, today),
