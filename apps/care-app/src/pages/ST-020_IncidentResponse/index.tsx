@@ -2,6 +2,7 @@ import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRo
 import { useState, type ReactNode } from "react";
 import type { IncidentDetail } from "../../api/index.js";
 import {
+  HELP_REQUEST_LINE,
   TYPE_LABEL,
   actionPanel,
   cameraLines,
@@ -60,6 +61,16 @@ function useCountdownRatio(dueMs: number | null, nowMs: number): number {
   return Math.max(0, dueMs - nowMs) / base.total;
 }
 
+/** 재생 자리가 없는 도움 요청 형태의 배치. PC에서도 왼쪽 빈 칸 없이 한 줄로 쌓고 `side`는 그리지 않습니다(#1033). */
+function StackPane({ primary, secondary }: { primary: ReactNode; side: ReactNode; secondary: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-6">
+      {primary}
+      {secondary}
+    </div>
+  );
+}
+
 /**
  * ST-020 사건 대응 (명세 05장). 위쪽 정보, 남은 시간, 체인 상태 띠, 대상자 요약, 의심 점수, 보호자 상태, 조치 버튼 자리입니다.
  * 실시간 영역은 남은 열람 시간과 연장(#183), 스켈레톤 보기(#184)가 있고, 영상(#185)은 아직 없습니다.
@@ -78,6 +89,10 @@ export function IncidentResponse(props: IncidentResponseProps) {
   const features = featureRows(detail.detection.features);
   // 누움 확인 형태(F-INC-08)는 남은 시간 막대 대신 "거실에서 12분째 누워 계십니다"를 크게 보입니다.
   const lyingText = isLyingCheck(detail) ? lyingLine(detail, nowMs) : null;
+  // 도움 요청 형태(F-DET-05)는 점수 대신 "도움 요청 버튼을 눌렀습니다. 119에 신고합니다"를 크게 보이고, 낙상 전후 재생 자리를 두지 않습니다(#1033).
+  const isHelpRequest = detail.type === "HELP_REQUEST";
+  const headline = isHelpRequest ? HELP_REQUEST_LINE : lyingText;
+  const Pane = isHelpRequest ? StackPane : SplitPane;
 
   const addressText = recipient.addressError
     ? "주소를 불러오지 못했습니다"
@@ -124,9 +139,9 @@ export function IncidentResponse(props: IncidentResponseProps) {
       {props.checkPanel}
       <ReopenedFromNotice detail={detail} />
 
-      {lyingText ? (
+      {headline ? (
         <p role="status" className="text-heading font-bold text-fg-strong">
-          {lyingText}
+          {headline}
         </p>
       ) : null}
 
@@ -158,7 +173,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
         </Alert>
       ))}
 
-      <SplitPane
+      <Pane
         primary={
           <>
             <Card title="대상자" titleAs="h2">
@@ -167,19 +182,24 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 rows={[
                   { label: "성명", value: <strong className="text-fg-strong">{recipient.name}</strong> },
                   { label: "나이·성별", value: `${recipient.age}세 ${genderLabel(recipient.gender)}`.trim() },
-                  {
-                    label: "카메라",
-                    value: (
-                      <>
-                        {cameras.map((c) => (
-                          <div key={c.label}>
-                            {c.label}
-                            {c.isTracking ? " (지금 좌표가 잡힘)" : ""}
-                          </div>
-                        ))}
-                      </>
-                    ),
-                  },
+                  // 카메라가 없는 사건(대상자 폰의 도움 요청 등)은 빈 줄을 두지 않습니다(#1033).
+                  ...(cameras.length > 0
+                    ? [
+                        {
+                          label: "카메라",
+                          value: (
+                            <>
+                              {cameras.map((c) => (
+                                <div key={c.label}>
+                                  {c.label}
+                                  {c.isTracking ? " (지금 좌표가 잡힘)" : ""}
+                                </div>
+                              ))}
+                            </>
+                          ),
+                        },
+                      ]
+                    : []),
                   { label: "감지", value: `${time(detail.detectedAt)} (${relativeAgo(detail.detectedAt, nowMs)})` },
                   { label: "주소", value: addressText },
                 ]}
@@ -191,12 +211,10 @@ export function IncidentResponse(props: IncidentResponseProps) {
               ) : null}
             </Card>
 
-            {/* 누움 사건은 의심 점수가 없고 누움 기준을 채운 사실로 대신합니다(명세 03 F-INC-08). 위쪽 문장이 그 내용입니다. */}
-            {detail.type === "LYING_LONG" ? null : (
+            {/* 누움 사건은 의심 점수가 없고 누움 기준을 채운 사실로 대신합니다(명세 03 F-INC-08). 도움 요청도 점수 대신 위쪽 문장을 보입니다(05장 "도움 요청 형태"). */}
+            {detail.type === "LYING_LONG" || isHelpRequest ? null : (
             <Card title="의심 점수" titleAs="h2">
-              {detail.type === "HELP_REQUEST" ? (
-                <p>도움 요청 버튼을 눌렀습니다</p>
-              ) : detail.detection.score !== null ? (
+              {detail.detection.score !== null ? (
                 <>
                   <p className="text-heading font-bold text-fg-strong">{`${detail.detection.score} / 100점`}</p>
                   {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}

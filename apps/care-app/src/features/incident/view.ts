@@ -218,6 +218,12 @@ export function lyingLine(detail: Pick<IncidentDetail, "lying" | "cameras">, now
   return `${place}에서 ${Math.max(1, Math.round((nowMs - since) / 60_000))}분째 누워 계십니다`;
 }
 
+/**
+ * 도움 요청 형태(명세 05장 ST-020 "도움 요청 형태", F-DET-05 3번)의 문장. 점수와 남은 시간 막대 대신 크게 보입니다.
+ * 접수 상태는 단계 배지(119 신고 대기·119 신고됨·119 접수 확인 필요)와 119 띠가 보입니다.
+ */
+export const HELP_REQUEST_LINE = "도움 요청 버튼을 눌렀습니다. 119에 신고합니다";
+
 const LABEL = {
   onSite: "직접 대응",
   falseAlarm: "오탐",
@@ -284,6 +290,7 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
 /**
  * 조치 버튼 자리(명세 05장 ST-020 상태별 변화). 버튼을 눌렀을 때의 동작과 확인 창은 `useActionFlow`(#132)가 붙입니다.
  * - `canAct`가 거짓: 버튼 없음
+ * - 도움 요청 사건: 버튼 없음(조치를 묻지 않음, #1033)
  * - 조치가 있음(다른 담당자가 조치함, 대응 중): 셋 가운데 "119 신고"만 켜짐
  * - 회복 확인 대기: "확인하고 끝내기"와 "119 신고"
  * - 119로 넘어감: "직접 대응"과 "오탐" 둘
@@ -294,6 +301,8 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
 export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) => string, nowMs?: number): ActionPanel {
   const acted = actedText(detail, formatTime);
   if (!detail.myPermissions.canAct) return { viewOnly: true, buttons: [], actedText: acted, blockedText: null };
+  // 도움 요청 형태는 조치를 묻지 않습니다(명세 05장 ST-020, F-DET-05 3번). 119는 서버가 바로 보내므로 "119 신고"도 두지 않습니다(#1033).
+  if (detail.type === "HELP_REQUEST") return { viewOnly: false, buttons: [], actedText: acted, blockedText: null };
   if (detail.action) {
     if (isCall119Settled(detail)) return { viewOnly: false, actedText: acted, blockedText: null, buttons: [] };
     const lapsed = call119Lapsed(detail, nowMs);
@@ -383,7 +392,9 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
   const autoAccepted = call?.isAccepted === true && call.trigger !== "MANUAL";
   if (autoAccepted) {
     bands.push({ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" });
-  } else if (call ? !call.isAccepted : detail.status === "ESCALATED_119") {
+  } else if (call ? !call.isAccepted : detail.status === "ESCALATED_119" && detail.chain.timer !== "HELP_GRACE") {
+    // 도움 요청의 취소 유예 5초(`HELP_GRACE`) 동안은 아직 119로 보내지 않았으므로 "접수되지 않았습니다"를 보이지 않습니다.
+    // 이때의 접수 상태는 단계 배지 "119 신고 대기"가 보입니다(#1033).
     bands.push({ id: "CALL_NOT_ACCEPTED", tone: "danger", text: "119 신고가 접수되지 않았습니다. 직접 119에 전화해 주세요", call: true });
   }
   if (detail.lateBySec !== null) {

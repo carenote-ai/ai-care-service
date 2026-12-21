@@ -93,6 +93,17 @@ describe("actionPanel: 조치 버튼 3개의 상태", () => {
       ["CALL_119", false],
     ]);
   });
+  it("도움 요청 사건은 조치를 묻지 않아 상태·조치와 상관없이 버튼이 없다(명세 05장 ST-020 도움 요청 형태, 이슈 1033)", () => {
+    const help = { type: "HELP_REQUEST" as const, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: true, acceptedAt: iso(-30) } };
+    for (const status of ["ESCALATED_119", "NOTIFYING_1ST"] as const) {
+      expect(actionPanel(detail({ ...help, status }), time)).toMatchObject({ viewOnly: false, buttons: [] });
+    }
+    const withAction = actionPanel(detail({ ...help, status: "RESOLVED", action: acted() }), time);
+    expect(withAction.buttons).toEqual([]);
+    expect(withAction.actedText).toBe("이○○님이 T04:59에 조치했습니다(현장 대응)");
+    // 조치할 수 없는 사람은 그대로 보기 전용이다
+    expect(actionPanel(detail({ ...help, status: "ESCALATED_119" }, { canAct: false }), time)).toMatchObject({ viewOnly: true, buttons: [] });
+  });
   it("canAct가 거짓이면 버튼 없이 보기 전용이다", () => {
     expect(actionPanel(detail({}, { canAct: false }), time)).toMatchObject({ viewOnly: true, buttons: [] });
   });
@@ -258,6 +269,14 @@ describe("statusBands: 체인 상태 띠", () => {
     // 유예가 끝나 접수 기록이 생기면 기존 규칙(부록 B 278번)을 따른다
     expect(stepLabel({ ...pending, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: false, acceptedAt: null } })).toBe("119 접수 확인 필요");
     expect(stepLabel({ ...pending, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: true, acceptedAt: iso(0) } })).toBe("119 신고됨");
+  });
+  it("도움 요청의 취소 유예(HELP_GRACE) 동안은 아직 119로 보내지 않았으므로 '접수되지 않았습니다' 띠가 없다(이슈 1033)", () => {
+    const base = detail();
+    const pending = detail({ type: "HELP_REQUEST", status: "ESCALATED_119", emergencyCall: null, chain: { ...base.chain, step: null, timer: "HELP_GRACE" } });
+    expect(statusBands(pending, time).map((b) => b.id)).toEqual([]);
+    // 유예가 끝나 접수 기록이 생기면 접수 여부대로 띠를 보인다
+    expect(statusBands({ ...pending, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: false, acceptedAt: null } }, time).map((b) => b.id)).toEqual(["CALL_NOT_ACCEPTED"]);
+    expect(statusBands({ ...pending, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: true, acceptedAt: iso(0) } }, time).map((b) => b.id)).toEqual(["CALL_ACCEPTED"]);
   });
   it("늦게 도착한 기록: 감지 시각(받은 시각 − 늦은 시간)과 알림 시각(받은 시각)을 함께 보인다", () => {
     const bands = statusBands(detail({ detectedAt: iso(38 * 60), lateBySec: 38 * 60 }), time);
