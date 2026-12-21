@@ -38,7 +38,7 @@
 | 가중치 받기 (B단계) | `vllm` initContainer | 버킷 `Qwen/Qwen3.5-9B/<판>/_COMPLETE`가 있으면 S3에서 받음. 없으면 Hugging Face에서 받아(NAT 경유 약 19GB, 처음 한 번) S3에 올리고 마지막에 `_COMPLETE`를 올림. 판을 바꾸면 경로가 달라져 다시 받음. 따로 업로드 Job을 두지 않음 → 역할 `vllm`이 ListBucket·GetObject·PutObject·AbortMultipartUpload(지우기 없음). 버킷 버전 관리는 꺼져 있어 덮어쓰면 되돌릴 수 없지만 판을 고정해 다시 받을 수 있음(12/11 사용자 결정) |
 | LiteLLM DB | RDS 안 DB `litellm`, 계정 `litellm` | db-init Job에 Grafana(`grafana/db`)와 같은 방식으로 추가. LiteLLM이 시작할 때 자기 테이블을 만듦(Prisma 마이그레이션) |
 | 비밀 (`llm` ns) | ExternalSecret | `litellm/master-key`(관리용), `litellm/salt-key`(DB에 저장하는 자격 증명 암호화, **한 번 정하면 바꾸지 않음**), `litellm/db`(→ `DATABASE_URL`) |
-| 워커용 가상 키 | LiteLLM이 발급 | 마스터 키로 `report`·`report-fallback`만 쓸 수 있는 키를 발급(키가 `report-fallback`을 허용하지 않으면 대체로 넘어가지 않음, 12/9 로컬 확인) → Secrets Manager `litellm/worker-key`에 저장 → `app` ns의 `LLM_API_KEY`. RAG는 별도 키 |
+| 워커용 가상 키 | LiteLLM이 발급 | 마스터 키로 `report`·`report-fallback`·`chat`·`chat-fallback`·`embedding`만 쓸 수 있는 키(정기 워커와 api가 같이 씀, 12/21 `chat`·`chat-fallback` 추가)를 발급(키가 `report-fallback`을 허용하지 않으면 대체로 넘어가지 않음, 12/9 로컬 확인) → Secrets Manager `litellm/worker-key`에 저장 → `app` ns의 `LLM_API_KEY`. RAG는 별도 키 |
 
 ### 모델 목록 (LiteLLM `model_list`)
 
@@ -47,9 +47,10 @@
 | `report` (B단계부터 1순위) | `openai/<모델>` @ `http://vllm.llm.svc.cluster.local:8000/v1` | GPU가 켜져 있을 때 |
 | `report` 2순위 | `bedrock/apac.amazon.nova-lite-v1:0` | A단계 기본, GPU가 꺼지거나 실패하면 |
 | `report` 3순위 | `bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0` | 그다음 대체(`fallbacks`) |
+| `chat` 1·2순위, 3순위 `chat-fallback` | `report`와 같은 세 모델, 같은 순서 | 챗봇(F-CHAT-03, api가 직접 부름). 별칭을 나눠 관리자 선택(F-ADM-04)과 비용 기록이 경로별로 갈림(명세 부록 B 290·350번, 12/21). 12/21 api Pod에서 `chat` 200(GPU 꺼짐 → Nova Lite, 폴백 1회), `chat-fallback` 200(Haiku) |
 | `embedding` | `bedrock/amazon.titan-embed-text-v2:0` | RAG 임베딩(1024차원) |
 
-앱은 `LLM_MODEL=report`만 압니다. 모델을 바꿔도 앱 설정은 그대로입니다(결정 002 영향 1번).
+앱은 별칭만 압니다. 보고서·문서 추출은 `LLM_MODEL=report`, 챗봇은 `LLM_CHAT_MODEL=chat`, 관리자가 고를 수 있는 별칭은 `LLM_ALLOWED_MODELS=report,chat`(api). 모델을 바꿔도 앱 설정은 그대로입니다(결정 002 영향 1번).
 
 ### 생성 모델 기록과 품질 비교 (12/9 사용자 요구)
 
