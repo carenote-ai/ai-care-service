@@ -54,7 +54,7 @@ DB만 다시 채울 때는 `pnpm db:migrate`(표 만들기), `pnpm db:seed`(시�
 | 대상자 폰 | 시뮬레이터 전용 대상자 폰 1대(`SEED_IDS.recipientPhones.simulator`, 가상대상자01). 이벤트 시뮬레이터의 도움 요청 각본(`simulate help-request`, #170)이 이 폰의 토큰으로 `POST /help-requests`를 부릅니다. 푸시 토큰은 없어 본인 확인(`SELF_CHECK`)은 알림 행만 남고 발송하지 않습니다. 토큰은 저장하지 않습니다 |
 | 안부확인 | `eval/expected`의 N01(방문 12/01), N02(전화, 날짜는 12/02로) |
 | 사건 | 이미 끝난 사건 둘: `FALL-20261203-0001`(`RESOLVED`, 방문, 안방 카메라), `FALL-20261205-0001`(`DISMISSED`, 오탐, 거실 카메라). 감지한 카메라(`incident_devices`)가 하나씩 붙어 사건 목록·기록에 카메라 이름이 보입니다(#280). 진행 중 사건은 넣지 않습니다 |
-| 보고서 | 일일(12/01)·사건 보고서 각 1건, `PENDING_REVIEW` |
+| 보고서 | 일일(12/01)·사건 보고서 각 1건, `PENDING_REVIEW`. 사건 보고서 본문은 워커와 같은 함수(`buildIncidentReportContent`)로 만들어 사고 유형·결과 등이 한국어로 보이고, 장소는 사건을 감지한 안방 카메라와 같습니다(#1034) |
 | 로컬 전용 대상자(#469) | 로컬 시드(`pnpm db:seed`)에만 가상대상자02~06(`TEST-S02`~`TEST-S06`)과 시뮬레이터 기기 5대가 더 들어가고, 운영 시연 시드에는 없습니다. 1·2차 배정은 가상대상자01과 같고, 보호자 연결·보호자 알림·안부확인·사건·보고서는 없습니다. 관리자 모의 낙상(F-ADM-05)을 연달아 누르려는 것입니다 |
 
 고정 ID와 로그인 ID는 `ids.ts`(`SEED_IDS`, `SEED_LOGIN_IDS`)에 있고, 사용자·대상자 ID는 앱 mock(`apps/care-app/src/mocks/fixtures.ts`)과 같습니다.
@@ -63,7 +63,7 @@ DB만 다시 채울 때는 `pnpm db:migrate`(표 만들기), `pnpm db:seed`(시�
 
 - **기기 토큰**: 시드는 `devices.token_id`만 넣습니다. 토큰은 `signDeviceToken({ deviceId, tokenId }, AUTH_JWT_SECRET)`(`backend/api/src/devices/device-token.ts`)로 만듭니다. `deviceId`는 `SEED_IDS.devices.*`, `tokenId`는 `SEED_DEVICE_TOKEN_IDS.*`입니다. 시뮬레이터 전용 기기(`SEED_IDS.devices.simulator`, `is_demo_mode_allowed` 켜짐)는 #92가 더했고, `tools/device-simulator`가 로컬 주소에서 이 토큰을 직접 만들어 씁니다(`tools/device-simulator/README.md`).
 - **대상자 폰 토큰(#170)**: 시드는 `recipient_devices.token_id`만 넣습니다. 토큰은 `signRecipientDeviceToken({ recipientDeviceId, tokenId }, AUTH_JWT_SECRET)`(`backend/api/src/recipient-devices/recipient-device-token.ts`)로 만듭니다. `recipientDeviceId`는 `SEED_IDS.recipientPhones.simulator`, `tokenId`는 `SEED_RECIPIENT_PHONE_TOKEN_IDS.simulator`입니다.
-- **이미 있는 행은 고치지 않습니다**: 사건·알림·보고서·감사 로그는 지울 수 없는 표라서 시드는 지우고 다시 넣지 않고, 고정 ID가 있으면 건너뜁니다.
+- **이미 있는 행은 고치지 않습니다**: 사건·알림·보고서·감사 로그는 지울 수 없는 표라서 시드는 지우고 다시 넣지 않고, 고정 ID가 있으면 건너뜁니다. 그래서 #1034 전에 시드를 넣은 DB(운영 시연 DB 포함)의 사건 보고서는 `pnpm db:seed`·`seed-demo`를 다시 돌려도 영문 코드(`FALL`·`REAL_FALL`·`RESOLVED`)와 장소 "거실"이 그대로 남습니다. 새 본문은 빈 DB에 시드를 넣을 때만 들어가고, 이미 있는 보고서 행은 시드로 고치지 않습니다.
 - **지난 사건의 카메라(#280)**: `incident_devices`에는 유일 제약이 없어서 고정 ID(`SEED_IDS.incidentDevices`)로 중복을 막습니다. 카메라가 없던 때 시드한 DB에 다시 `pnpm db:seed`를 실행하면 이 두 행만 더해지고 다른 행은 건드리지 않습니다.
 - 시드 사건의 표시 번호는 12/03·12/05 날짜입니다. 시뮬레이터가 만드는 사건과 겹치지 않습니다.
 

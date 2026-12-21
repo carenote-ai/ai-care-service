@@ -4,6 +4,7 @@ export { generateDailyReport, type GeneratedDailyReport, type GenerateDailyRepor
 export { createDailyReportHandler, type DailyReportDeps, type DailyReportOutcome } from "./daily-handler.js";
 export { createReportGenerateHandler } from "./generate-handler.js";
 export { refreshIncidentReportResult } from "./incident-result.js";
+export { buildIncidentReportContent, type IncidentReportSource } from "./incident-content.js";
 export { createIncidentReportHandler, type IncidentReportDeps, type IncidentReportOutcome } from "./incident-handler.js";
 export { mockIncidentReportResponder } from "./incident-prompt.js";
 export {
