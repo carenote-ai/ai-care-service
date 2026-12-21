@@ -354,7 +354,7 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
             const def = fieldOf(n)!;
             const value = draft[n];
             return (
-              <span key={n} className="contents">
+              <span key={n}>
                 <input
                   inputMode={def.kind === "integer" ? "numeric" : "decimal"}
                   placeholder={VITAL_LABELS[n].placeholder}

@@ -313,6 +313,13 @@
   color: var(--cn-fg-subtle);
   font-size: 1.4rem;
 }
+/* 칸과 단위를 한 덩어리로 묶어, 좁은 화면에서 단위("mmHg")만 다음 줄로 떨어지지 않게 합니다(#1064). */
+.cn-vitals > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  white-space: nowrap;
+}
 .cn-vitals input {
   width: 7.2rem;
   text-align: center;
