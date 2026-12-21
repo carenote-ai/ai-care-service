@@ -41,9 +41,46 @@
   flex: 1;
   min-width: 0;
 }
+/* 글자 위계(12/21 사용자 결정): 제목 16px 굵게 > 강조 줄 15px 굵게 > 본문 14px */
+.cn-alert {
+  flex-wrap: wrap;
+}
 .cn-alert-title {
   display: block;
+  margin-bottom: var(--cn-space-1);
+  font-size: var(--cn-card-title-size, 1.6rem);
   font-weight: var(--krds-font-weight-bold);
+}
+.cn-alert-emph {
+  margin-top: var(--cn-space-1);
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--krds-font-weight-bold);
+}
+/* 상자 안 안내 띠: 흰 바탕에 위험 색 글자로 본문과 나눕니다(GD-010 119 안내, 12/21) */
+.cn-alert-callout {
+  display: flex;
+  align-items: center;
+  gap: var(--cn-space-2);
+  margin-top: var(--cn-space-3);
+  padding: var(--cn-space-3) var(--cn-space-4);
+  background: var(--cn-surface, #fff);
+  border-radius: var(--krds-radius-medium2, 0.8rem);
+  color: var(--cn-danger-fg);
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--krds-font-weight-bold);
+}
+.cn-alert-callout .svg-icon {
+  width: 2rem;
+  height: 2rem;
+  background-color: currentColor;
+}
+.cn-alert-actions {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: var(--cn-space-2);
+  margin-top: var(--cn-space-1);
 }
 .cn-alert .svg-icon {
   flex: none;
@@ -116,7 +153,7 @@
 .cn-stat-tile {
   display: flex;
   flex-direction: column;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-space-1);
   padding: var(--krds-padding-6) var(--krds-padding-7);
   background: var(--cn-surface);
   border: var(--cn-line) solid var(--cn-card-border);
@@ -150,7 +187,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--krds-gap-3);
-  padding: var(--krds-padding-5) 0;
+  padding: var(--cn-row-pad-y) 0;
   border-bottom: var(--cn-line) solid var(--cn-divider);
 }
 .cn-person-row:first-child {
@@ -163,7 +200,7 @@
 .cn-person-row-text {
   display: flex;
   flex-direction: column;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-row-gap);
   min-width: 0;
 }
 .cn-person-row-name {
@@ -171,19 +208,23 @@
   align-items: center;
   gap: var(--krds-gap-2);
   color: var(--cn-fg-strong);
-  font-weight: var(--krds-font-weight-bold);
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--cn-row-name-weight);
+  line-height: var(--cn-row-name-line);
 }
-/* 이름 옆 배지: 위아래를 낮추고 이름과 사이를 띄웁니다 */
+/* 이름을 제목(h2 등)으로 감싸도 KRDS 제목 크기 대신 목록 줄 제목 크기를 씁니다(GD-010 보호자 홈, 12/21) */
+.cn-person-row-name :is(h1, h2, h3, h4) {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+/* 이름 옆 배지: 크기는 공통 칩 규칙을 따르고 이름과 사이만 띄웁니다 */
 .cn-person-row-name .krds-badge {
-  min-height: 0;
   margin-left: var(--krds-gap-2);
-  padding-top: var(--krds-number-1);
-  padding-bottom: var(--krds-number-1);
-  line-height: 1.4;
 }
 .cn-person-row-sub {
   color: var(--cn-fg-subtle);
-  font-size: var(--cn-fs-meta);
+  font-size: var(--cn-row-meta-size);
 }
 .cn-person-row-action {
   display: flex;
@@ -192,14 +233,58 @@
   gap: var(--krds-gap-2);
 }
 
+/* ---------- 카드 안 목록 한 줄 (RowLink) ---------- 제목·보조 줄은 목록 줄 공통 값을 씁니다 */
+.cn-rowlink {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-row-gap);
+  width: 100%;
+  padding: var(--cn-row-pad-y) 0;
+  margin: 0;
+  background: none;
+  border: 0;
+  color: var(--cn-fg);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.cn-rowlink-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--krds-gap-3);
+}
+.cn-rowlink-titlewrap {
+  display: flex;
+  align-items: center;
+  gap: var(--krds-gap-2);
+  min-width: 0;
+}
+.cn-rowlink-title {
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--cn-row-name-weight);
+  line-height: var(--cn-row-name-line);
+}
+.cn-rowlink-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cn-chip-gap);
+}
+.cn-rowlink-meta {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-row-meta-size);
+}
 /* ---------- 완료 칩 ---------- (작은 버튼과 같은 높이. 옅은 초록 바탕, 누르는 것이 아니라 테두리 없음) */
 .cn-done-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-space-1);
   min-height: var(--krds-size-height-5);
-  padding: 0 var(--krds-padding-4);
+  padding: 0 var(--cn-space-3);
   border-radius: var(--krds-radius-max);
   background: var(--cn-primary-surface);
   color: var(--cn-fg-primary);
@@ -260,8 +345,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--krds-gap-1);
-  padding: var(--krds-padding-2) var(--krds-padding-1);
+  gap: var(--cn-space-1);
+  padding: var(--krds-padding-2) var(--cn-space-1);
   margin: 0;
   background: none;
   border: 0;
@@ -276,7 +361,7 @@
 .cn-tab-label {
   display: inline-flex;
   align-items: center;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-space-1);
 }
 .cn-tab .svg-icon {
   flex: none;
@@ -291,7 +376,7 @@
 }
 .cn-tabbar .cn-tab .krds-badge.cn-tab-badge {
   position: absolute;
-  top: -6px;
+  top: -4px;
   left: calc(100% - 8px);
   min-width: 16px;
   height: 16px;
@@ -380,8 +465,8 @@ button.cn-band {
   min-width: 0;
   height: auto;
   min-height: var(--krds-button--size-height-medium);
-  padding-left: var(--krds-padding-4);
-  padding-right: var(--krds-padding-4);
+  padding-left: var(--cn-space-3);
+  padding-right: var(--cn-space-3);
   white-space: normal;
   word-break: keep-all;
   line-height: var(--krds-line-height-base);
@@ -523,12 +608,60 @@ button.cn-band {
   min-width: 0;
   margin: 0 auto;
 }
+/* 여백 단계(12/21 사용자 결정): 여백은 4px 단위로만 씁니다. 새 여백은 이 단계에서 고릅니다. */
+:root {
+  --cn-space-1: 0.4rem; /* 4px */
+  --cn-space-2: 0.8rem; /* 8px */
+  --cn-space-3: 1.2rem; /* 12px */
+  --cn-space-4: 1.6rem; /* 16px */
+  --cn-space-5: 2rem; /* 20px */
+  --cn-space-6: 2.4rem; /* 24px */
+}
+/* 카드 안 목록 줄의 공통 값: 대상자 줄(cn-person-row), 목록 카드 줄(cn-listrow), 링크 줄(cn-rowlink)이 같은 글자·여백을 씁니다 */
+:root {
+  --cn-row-name-size: 1.5rem;
+  --cn-row-name-weight: 600;
+  --cn-row-name-line: 2.2rem;
+  --cn-row-meta-size: 1.3rem;
+  --cn-row-pad-y: var(--cn-space-4); /* 줄 위아래 */
+  --cn-row-gap: var(--cn-space-2); /* 줄 안: 제목 ↔ 배지 ↔ 보조 줄 */
+  --cn-chip-gap: var(--cn-space-1); /* 배지끼리 */
+}
+/* 아이콘 줄(IconRow)을 링크로 감쌀 때의 줄 여백 */
+.cn-iconrow-link {
+  display: block;
+  padding: var(--cn-row-pad-y) 0;
+  color: inherit;
+  text-decoration: none;
+}
+/* 카드 안 목록의 위아래 끝(12/21 사용자 결정):
+   카드 제목 → 첫 줄 제목은 12px(카드 간격 8 + 4), 제목 없는 카드는 카드 안쪽 여백 16px만, 마지막 줄 → 카드 끝도 16px */
+.cn-card ul > li:first-child > :is(.cn-rowlink, .cn-iconrow-link),
+.cn-card ul > .cn-person-row:first-child {
+  padding-top: var(--cn-space-1);
+}
+.cn-card:not(:has(.cn-card-title)) ul > li:first-child > :is(.cn-rowlink, .cn-iconrow-link),
+.cn-card:not(:has(.cn-card-title)) ul > .cn-person-row:first-child {
+  padding-top: 0;
+}
+.cn-card ul > li:last-child > :is(.cn-rowlink, .cn-iconrow-link),
+.cn-card ul > .cn-person-row:last-child {
+  padding-bottom: 0;
+}
 .cn-shell-body {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: var(--krds-gap-6);
   padding: var(--krds-padding-6);
+}
+/* 폰: 화면 제목 줄을 48px로 낮추고 바로 아래 여백을 4px로 줄입니다(제목 아래가 휑해 보이던 것).
+   제목 글자 아래 공간이 위 공간과 비슷해집니다 */
+@media (max-width: 767px) {
+  .cn-appbar + .cn-shell-body,
+  .cn-shell-main > .cn-shell-body {
+    padding-top: var(--krds-padding-2);
+  }
 }
 .cn-shell-body.centered {
   justify-content: center;
@@ -559,7 +692,7 @@ button.cn-band {
     justify-content: flex-start;
     gap: var(--krds-gap-3);
     border-top: 0;
-    padding: var(--krds-padding-4) var(--krds-padding-6);
+    padding: var(--cn-space-3) var(--krds-padding-6);
     font-size: var(--cn-fs-body);
   }
   /* 왼쪽 메뉴에서는 아이콘 옆에 글자가 붙어 겹치므로 건수를 줄 오른쪽 끝에 둡니다 */
@@ -582,6 +715,12 @@ button.cn-band {
 }
 
 /* ---------- 위에 붙는 긴급 띠 ---------- */
+/* 긴급 띠는 누르면 화면이 바뀌는 띠라 초점 테두리를 그리지 않습니다(왼쪽에 흰 선처럼 보이던 것) */
+.cn-band:focus,
+.cn-band:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .cn-band.sticky {
   position: sticky;
   top: 0;
@@ -833,8 +972,36 @@ textarea.krds-input.cn-textarea {
   flex: 1 0 auto;
 }
 .cn-tabs.scrollable .tab.full .btn-tab {
-  padding-inline: var(--krds-padding-4);
+  padding-inline: var(--cn-space-3);
   white-space: nowrap;
+}
+
+/* 탭 모양(12/21 사용자 결정): 밑줄 탭 대신 회색 바탕 위 흰 알약(세그먼트) 모양.
+ * 고른 탭은 흰 바탕·진한 글자·굵게, 나머지는 회색 글자. 색만으로 구분하지 않게 굵기와 바탕을 함께 바꿉니다.
+ * 고대비 모드는 KRDS 기본 밑줄 탭을 그대로 둡니다. */
+:root:not([data-krds-mode="high-contrast"]) .cn-tabs .tab.line > ul {
+  gap: var(--cn-space-1);
+  padding: var(--cn-space-1);
+  background: var(--cn-divider);
+  border-radius: var(--cn-card-radius);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-tabs .tab.line .btn-tab {
+  min-height: var(--krds-size-height-6);
+  padding-block: var(--cn-space-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--krds-radius-medium3);
+  color: var(--cn-fg-subtle);
+  font-weight: var(--krds-font-weight-regular);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-tabs .tab.line .btn-tab::before {
+  display: none;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-tabs .tab.line li.active .btn-tab {
+  background: var(--cn-surface);
+  box-shadow: var(--cn-elev);
+  color: var(--cn-fg-strong);
+  font-weight: var(--krds-font-weight-bold);
 }
 
 /* 체크 상자(`Checkbox`) 글이 길면 줄을 바꿉니다. */
@@ -911,9 +1078,9 @@ textarea.krds-input.cn-textarea {
     border-color: transparent;
     border-radius: var(--krds-radius-medium3);
   }
-  /* 화면 제목 줄: 높이 56px, 회색 바탕 위에서는 아래 선 없이 */
+  /* 화면 제목 줄: 높이 48px(12/21 사용자 지적으로 56 → 48), 회색 바탕 위에서는 아래 선 없이 */
   .cn-appbar {
-    min-height: var(--krds-size-height-8);
+    min-height: var(--krds-size-height-7);
   }
   :root:not([data-krds-mode="high-contrast"]) .cn-appbar {
     border-bottom-color: transparent;
@@ -1090,6 +1257,16 @@ textarea.krds-input.cn-textarea {
   .krds-badge:not(.dot):not(.number) {
     border-radius: var(--krds-radius-medium1);
   }
+  /* 앱 전체 칩(Badge 기본 크기) 한 가지 모양(12/21 사용자 결정): 높이 20px, 좌우 6px, 글자 12px.
+     역할(생활지원사·사회복지사·보호자)과 화면에 상관없이 Badge 부품을 쓰면 이 모양입니다.
+     큰 칩(size="large")과 아래 탭의 건수 표시는 따로 둡니다. 화면마다 크기를 덮어쓰지 않습니다. */
+  .krds-badge:not(.dot):not(.number):not(.large):not(.cn-tab-badge) {
+    height: 2rem;
+    min-height: 2rem;
+    padding: 0 var(--cn-space-2);
+    font-size: 1.2rem;
+    line-height: 2rem;
+  }
 }
 
 /* 목록 줄 끝 화살표: 16px, 오른쪽을 봄 */
@@ -1246,13 +1423,13 @@ a:focus:not(:focus-visible),
   height: 18px;
 }
 .krds-modal.cn-sheet:has(.cn-chat) .modal-conts {
-  padding: var(--krds-padding-4) var(--krds-padding-7) 0;
+  padding: var(--cn-space-3) var(--krds-padding-7) 0;
 }
 .krds-modal.cn-sheet:has(.cn-chat) .cn-chat {
   gap: var(--krds-gap-5);
 }
 .krds-modal.cn-sheet:has(.cn-chat) .modal-btn {
-  padding: var(--krds-padding-4) var(--krds-padding-7) calc(var(--krds-padding-5) + env(safe-area-inset-bottom, 0px));
+  padding: var(--cn-space-3) var(--krds-padding-7) calc(var(--krds-padding-5) + env(safe-area-inset-bottom, 0px));
 }
 .krds-modal.cn-sheet:has(.cn-chat) .conts-area {
   display: flex;
@@ -1270,7 +1447,7 @@ a:focus:not(:focus-visible),
   align-items: center;
   gap: var(--krds-gap-2);
   height: 32px;
-  padding: 0 var(--krds-padding-4);
+  padding: 0 var(--cn-space-3);
   border: var(--cn-line) solid var(--cn-border);
   border-radius: var(--krds-radius-max);
   color: var(--cn-fg-subtle);
@@ -1280,7 +1457,7 @@ a:focus:not(:focus-visible),
 .cn-chat-scope-pick {
   display: inline-flex;
   align-items: center;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-space-1);
   min-width: 0;
 }
 .cn-chat-scope-pick select {
@@ -1323,8 +1500,8 @@ a:focus:not(:focus-visible),
 }
 /* 입력 줄은 바닥에 붙이고 높이를 40px로 낮춥니다 */
 .krds-modal.cn-sheet:has(.cn-chat) .modal-btn {
-  padding-top: var(--krds-padding-4);
-  padding-bottom: calc(var(--krds-padding-4) + env(safe-area-inset-bottom, 0px));
+  padding-top: var(--cn-space-3);
+  padding-bottom: calc(var(--cn-space-3) + env(safe-area-inset-bottom, 0px));
 }
 /* 입력칸과 보내기는 같은 높이 44px(원래 입력 40px·버튼 48px의 중간) */
 .krds-modal .cn-chat-form .krds-input {
@@ -1362,7 +1539,7 @@ a:focus:not(:focus-visible),
 .cn-chat-source {
   width: 100%;
   min-height: var(--krds-size-height-6);
-  padding: var(--krds-padding-2) var(--krds-padding-4);
+  padding: var(--krds-padding-2) var(--cn-space-3);
   background: var(--cn-surface);
   color: var(--cn-fg);
   border: var(--cn-line) solid var(--cn-divider);
@@ -1408,7 +1585,7 @@ a:focus:not(:focus-visible),
 .cn-hourbars ol {
   display: flex;
   align-items: flex-end;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-space-1);
   height: var(--krds-size-height-9);
   margin: 0;
   padding: 0;
@@ -1526,12 +1703,16 @@ a:focus:not(:focus-visible),
   flex-direction: column;
   min-width: 0;
 }
+/* 제목·보조 글자는 목록 줄 공통 값(--cn-row-*) */
 .cn-iconrow-text > strong {
   color: var(--cn-fg-strong);
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--cn-row-name-weight);
+  line-height: var(--cn-row-name-line);
 }
 .cn-iconrow-sub {
   color: var(--cn-fg-subtle);
-  font-size: var(--cn-fs-meta);
+  font-size: var(--cn-row-meta-size);
 }
 .cn-circle {
   display: flex;
@@ -1552,6 +1733,19 @@ a:focus:not(:focus-visible),
 .cn-circle.call {
   background: var(--cn-primary);
   color: var(--cn-fg-on-fill);
+}
+/* 채운 전화 아이콘(12/21 사용자 결정: 선 아이콘 대신 흰색으로 채움). 모양: Material Icons "call"(Apache-2.0) */
+.svg-icon.ico-call-fill {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.977.977 0 0 0-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.977.977 0 0 0-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z'/%3E%3C/svg%3E");
+  /* 채운 모양은 선 아이콘보다 커 보여 75%로 줄입니다 */
+  -webkit-mask-size: 75%;
+  mask-size: 75%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  background-color: currentColor;
 }
 a.cn-circle {
   text-decoration: none;
@@ -1582,9 +1776,9 @@ a.cn-circle {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-space-1);
   min-width: 0;
-  padding: var(--krds-padding-3) var(--krds-padding-4);
+  padding: var(--krds-padding-3) var(--cn-space-3);
   background: var(--cn-surface);
   border: var(--cn-line) solid var(--cn-card-border);
   border-left: var(--krds-number-2) solid var(--cn-info-fg);
@@ -1607,7 +1801,8 @@ a.cn-circle {
 .cn-status-card-name {
   overflow: hidden;
   color: var(--cn-fg-strong);
-  font-weight: var(--krds-font-weight-bold);
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--cn-row-name-weight);
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1625,16 +1820,9 @@ a.cn-circle {
   outline: var(--krds-number-2) solid var(--cn-primary);
   outline-offset: var(--krds-number-1);
 }
-.cn-status-card-head .krds-badge,
-.cn-status-card-badges .krds-badge {
-  min-height: 0;
-  padding-top: var(--krds-number-1);
-  padding-bottom: var(--krds-number-1);
-  line-height: 1.4;
-}
 .cn-status-card-badges {
   display: flex;
-  gap: var(--krds-gap-1);
+  gap: var(--cn-space-1);
   overflow: hidden;
 }
 .cn-status-card-badges .krds-badge {
@@ -1651,5 +1839,5 @@ a.cn-circle {
 .cn-status-card-action {
   position: relative;
   z-index: 1;
-  margin-top: var(--krds-gap-1);
+  margin-top: var(--cn-space-1);
 }

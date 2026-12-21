@@ -16,6 +16,7 @@ export type IconName =
   | "information-fill"
   | "popup-close"
   | "call"
+  | "call-fill"
   | "sch"
   | "refresh"
   | "logout"

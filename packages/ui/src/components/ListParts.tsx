@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
 import type { CountRingTone } from "./CountRing.js";
 import { cx } from "./cx.js";
+import { Icon } from "./Icon.js";
 
 export type ListGroupProps = {
   title: ReactNode;
@@ -50,6 +51,8 @@ export type ListRowProps<C extends ElementType = "a"> = {
   name: ReactNode;
   /** 이름 옆 배지들 */
   chips?: ReactNode;
+  /** 배지를 이름 줄 아래 줄로 내립니다. 이름과 오른쪽 결과가 한 줄에 남습니다(사건 목록). */
+  chipsBelow?: boolean;
   /** 상태 글자. 예: "1차 알림 중" */
   state?: ReactNode;
   /** 보조 줄. 예: "14:32 · 거실" */
@@ -68,6 +71,7 @@ export function ListRow<C extends ElementType = "a">({
   leading,
   name,
   chips,
+  chipsBelow = false,
   state,
   meta,
   result,
@@ -80,9 +84,10 @@ export function ListRow<C extends ElementType = "a">({
     <>
       <span className="cn-listrow-head">
         <strong className="cn-listrow-name">{name}</strong>
-        {chips}
+        {chipsBelow ? null : chips}
         {result ? <span className={cx("cn-listrow-result", resultTodo && "todo")}>{result}</span> : null}
       </span>
+      {chipsBelow && chips ? <span className="cn-listrow-chips">{chips}</span> : null}
       {state ? <span className="cn-listrow-state">{state}</span> : null}
       {meta ? <span className="cn-listrow-meta">{meta}</span> : null}
     </>
@@ -103,5 +108,44 @@ export function MoreButton({ children, onClick, disabled = false }: MoreButtonPr
     <button type="button" className="cn-more" onClick={onClick} disabled={disabled}>
       {children}
     </button>
+  );
+}
+
+export type RowLinkProps<C extends ElementType = "a"> = {
+  /** 줄을 그릴 부품. 앱 안 이동은 라우터의 `Link`, 누르면 창이 열리는 줄은 `"button"`을 넘깁니다. 기본은 `<a>` */
+  as?: C;
+  /** 줄 제목(성명, 날짜 등). 글자 크기·굵기는 목록 줄 공통 값(`--cn-row-*`)입니다. */
+  title: ReactNode;
+  /** 제목 앞에 붙는 것. 예: "읽지 않음" 배지 */
+  titleLead?: ReactNode;
+  /** 제목 아래 배지 줄 */
+  chips?: ReactNode;
+  /** 보조 줄(작은 회색 글자). 예: 날짜, 지역 */
+  meta?: ReactNode;
+  /** 그 밖의 줄(본문 등) */
+  children?: ReactNode;
+  className?: string;
+} & Omit<ComponentPropsWithoutRef<C>, "as" | "className" | "children" | "title">;
+
+/**
+ * 카드 안 목록의 한 줄: 제목 + 오른쪽 화살표, 아래에 배지 줄과 보조 줄. 줄 전체가 링크(또는 버튼)입니다.
+ * 생활지원사·사회복지사·보호자 화면의 목록(보고서, 대상자, 보완 요청, 알림함 등)이 같은 모양을 쓰도록 모았습니다.
+ * `<li>` 안에 넣고, 줄 사이 선은 `<li>`가 그립니다.
+ */
+export function RowLink<C extends ElementType = "a">({ as, title, titleLead, chips, meta, children, className, ...rest }: RowLinkProps<C>) {
+  const Tag: ElementType = as ?? "a";
+  return (
+    <Tag className={cx("cn-rowlink", className)} {...rest}>
+      <span className="cn-rowlink-head">
+        <span className="cn-rowlink-titlewrap">
+          {titleLead}
+          <strong className="cn-rowlink-title">{title}</strong>
+        </span>
+        <Icon name="angle" className="cn-chevron" />
+      </span>
+      {chips ? <span className="cn-rowlink-chips">{chips}</span> : null}
+      {meta ? <span className="cn-rowlink-meta">{meta}</span> : null}
+      {children}
+    </Tag>
   );
 }

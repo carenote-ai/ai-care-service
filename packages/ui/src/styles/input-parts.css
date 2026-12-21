@@ -41,7 +41,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.2rem 0.8rem;
+  gap: var(--cn-space-1) 0.8rem;
   margin: 0;
   color: var(--cn-fg-strong);
   font-size: 1.4rem;
@@ -74,7 +74,7 @@
 /* 추출 결과 확인의 읽은 값(읽기 전용) */
 .cn-q-value {
   margin: 0;
-  padding: 0.9rem 1.2rem;
+  padding: var(--cn-space-2) 1.2rem;
   border-radius: 1rem;
   background: var(--cn-page-gray);
   color: var(--cn-fg-strong);
@@ -112,9 +112,9 @@
 .cn-choices {
   display: grid;
   grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
-  gap: 0.6rem;
-  padding: 0.2rem;
-  margin: -0.2rem;
+  gap: var(--cn-space-1);
+  padding: var(--cn-space-1);
+  margin: -0.4rem;
   border-radius: 1.2rem;
 }
 .cn-choices > button {
@@ -211,7 +211,7 @@
 .cn-pickfield-value {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: var(--cn-space-1);
   max-width: 100%;
   min-height: 4rem;
   padding: 0 1.2rem;
@@ -232,13 +232,13 @@
   flex: none;
   width: 0.6rem;
   height: 0.6rem;
-  margin-top: -0.3rem;
+  margin-top: -0.4rem;
   border-right: 0.15rem solid var(--cn-fg-subtle);
   border-bottom: 0.15rem solid var(--cn-fg-subtle);
   transform: rotate(45deg);
 }
 .cn-pickfield-value[aria-expanded="true"]::after {
-  margin-top: 0.3rem;
+  margin-top: var(--cn-space-1);
   transform: rotate(225deg);
 }
 .cn-pickfield-value:disabled {
@@ -393,7 +393,7 @@
   flex-direction: column;
   gap: 0.4rem;
   margin: 0;
-  padding: 1.4rem 1.6rem;
+  padding: var(--cn-space-4) 1.6rem;
   border-radius: var(--cn-card-radius);
   background: var(--tone-soft, var(--cn-surface));
   color: var(--cn-fg);
@@ -407,7 +407,7 @@
   line-height: 2.4rem;
 }
 .cn-banner.small {
-  gap: 0.2rem;
+  gap: var(--cn-space-1);
   color: var(--cn-fg-subtle);
   font-size: 1.3rem;
   line-height: 2rem;
@@ -631,7 +631,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.6rem;
+  gap: 0.4rem var(--cn-space-1);
 }
 .cn-loghead-name {
   color: var(--cn-fg-strong);
