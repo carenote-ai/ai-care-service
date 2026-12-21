@@ -1,7 +1,7 @@
 # FE 이미지(#226): care-app과 admin-web 화면을 nginx 하나로 내보내고, /download/ 로 온 APK 요청을 버킷으로 넘깁니다.
 # 빌드 컨텍스트는 저장소 루트입니다(backend/api/Dockerfile과 같음). 실행: 포트 8080, 사용자 101, 쓰기는 /tmp 만.
 # 베이스 이미지는 태그와 다중 아키텍처 digest 로 고정(보안 #900 F8). 올릴 때 태그와 digest 를 함께 바꿈
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /repo
 RUN corepack enable
 COPY . .
@@ -10,7 +10,7 @@ RUN pnpm --filter "@ai-care/care-app..." --filter "@ai-care/admin-web..." build
 
 # 실행 단계: 공식 nginx stable(1.30.9). nginxinc/nginx-unprivileged 는 1.30.6(10/19) 뒤로 새 판이 없어 바꿈(#1082, 보안 F13).
 # unprivileged 이미지가 하던 일(사용자 101, pid·임시 파일 /tmp, user 지시어 삭제, /etc/nginx·캐시 쓰기 권한)을 아래 RUN 에서 같게 합니다.
-FROM nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+FROM nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7
 # APK_BUCKET_HOST: 버킷 주소(배포에서 넣음). 비어 있으면 /download/ 는 404.
 # 시작할 때 이미지의 envsubst가 templates/nginx/fe.conf.template 을 /tmp/nginx/fe.conf 로 만듭니다(읽기 전용 파일 시스템 대응).
 # NGINX_LOCAL_RESOLVERS 는 컨테이너의 /etc/resolv.conf 에서 읽습니다(S3 IP가 바뀌어 요청 때마다 이름을 찾음).

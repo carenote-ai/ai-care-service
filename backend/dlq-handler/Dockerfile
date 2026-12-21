@@ -1,6 +1,6 @@
 # 빌드 컨텍스트는 저장소 루트입니다 (compose.yaml이 context: . 로 부릅니다).
 # 베이스 이미지는 태그와 다중 아키텍처 digest 로 고정(보안 #900 F8). 올릴 때 태그와 digest 를 함께 바꿈
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /repo
 RUN corepack enable
 COPY . .
@@ -8,7 +8,7 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @ai-care/dlq-handler... build
 RUN pnpm --filter @ai-care/dlq-handler deploy --prod /out
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 ENV NODE_ENV=production
 ENV DETECTION_CONFIG_PATH=/app/config/detection.yaml
 # 베이스 OS 패키지를 빌드 때 최신 보안 패치로 올리고(#1082, 보안 F13), 실행에 쓰지 않는 npm·npx·corepack·yarn 을 지웁니다.
