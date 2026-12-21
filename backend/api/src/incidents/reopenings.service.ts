@@ -93,7 +93,7 @@ export function createReopeningsService(deps: ReopeningsDeps) {
   return {
     /**
      * 오탐으로 끝낸 사건을 새 사건으로 다시 엽니다. 반환은 응답 `data`입니다.
-     * - 404: 사건 없음. 403 `INCIDENT_ACTION_NOT_ALLOWED`: 이 대상자의 1·2차가 아님(관리자·보호자는 라우터가 `AUTH_ROLE_FORBIDDEN`으로 거절).
+     * - 404: 사건 없음, 또는 이 대상자에 배정되지 않음. 403 `INCIDENT_ACTION_NOT_ALLOWED`: 배정됐지만 1·2차가 아님(관리자·보호자는 라우터가 `AUTH_ROLE_FORBIDDEN`으로 거절).
      * - 409 `INCIDENT_REOPEN_NOT_ALLOWED`: 오탐으로 끝난 사건이 아님, `incident.reopen_window_min`이 지남, 이미 다시 엶, 그 대상자에게 진행 중인 사건이 있음,
      *   사건을 만든 기기가 없음(도움 요청 사건. 1차 알림 문구의 카메라 이름이 없어 이 이슈에서 받지 않음).
      */
@@ -113,9 +113,12 @@ export function createReopeningsService(deps: ReopeningsDeps) {
             throw notFound();
           }
           const { incident, recipient } = row;
-          // 배정 확인: 이 대상자의 1·2차만 다시 엽니다(06장 표 "1·2차"). 알림 순서가 없는 배정과 배정이 없는 담당자는 403입니다.
+          // 배정 확인: 이 대상자의 1·2차만 다시 엽니다(06장 표 "1·2차"). 배정이 없는 담당자는 없는 사건과 같은 404(부록 B 27번), 알림 순서가 없는 배정은 403입니다.
           const assignment = await repo.findViewerAssignment(tx, incident.recipientId, actor.userId);
-          if (!assignment || (assignment.alertPriority !== 1 && assignment.alertPriority !== 2)) {
+          if (!assignment) {
+            throw notFound();
+          }
+          if (assignment.alertPriority !== 1 && assignment.alertPriority !== 2) {
             throw appErrorOf("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
           }
 

@@ -396,15 +396,14 @@ describe.skipIf(!TEST_DB_URL)("오탐으로 끝낸 사건 다시 열기 (#179)",
       expect(await incidentOf(open.id)).toMatchObject({ status: "NOTIFYING_1ST", outcome: null });
     });
 
-    it("1·2차가 아닌 담당자와 배정되지 않은 담당자는 403, 관리자는 역할로 403, 없는 사건은 404다", async () => {
+    it("1·2차가 아닌 담당자는 403, 배정되지 않은 담당자와 없는 사건은 404, 관리자는 역할로 403이다", async () => {
       const s = await setup();
       const original = await makeIncident(s);
       await dismiss(original.id, s.primary);
-      for (const user of [s.social, s.outsider]) {
-        const res = await reopen(original.id, user);
-        expect(res.status, res.raw).toBe(403);
-        expect(res.body.error?.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
-      }
+      const social = await reopen(original.id, s.social);
+      expect([social.status, social.body.error?.code], social.raw).toEqual([403, "INCIDENT_ACTION_NOT_ALLOWED"]);
+      const outsider = await reopen(original.id, s.outsider);
+      expect([outsider.status, outsider.body.error?.code], outsider.raw).toEqual([404, "RESOURCE_NOT_FOUND"]);
       const byAdmin = await reopen(original.id, s.admin);
       expect(byAdmin.status).toBe(403);
       expect(byAdmin.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");

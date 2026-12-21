@@ -182,7 +182,7 @@ export function createActionsService(deps: ActionsDeps) {
   return {
     /**
      * 조치를 저장합니다. 반환은 응답 `data`입니다.
-     * - 404: 사건 없음. 403 `INCIDENT_ACTION_NOT_ALLOWED`: 이 대상자의 1·2차가 아님(관리자·보호자는 라우터가 `AUTH_ROLE_FORBIDDEN`으로 거절).
+     * - 404: 사건 없음, 또는 이 대상자에 배정되지 않음. 403 `INCIDENT_ACTION_NOT_ALLOWED`: 배정됐지만 1·2차가 아님(관리자·보호자는 라우터가 `AUTH_ROLE_FORBIDDEN`으로 거절).
      * - 같은 요청 ID(같은 사람·같은 사건): 처음 저장한 조치를 그대로 돌려줍니다. 다른 사람·다른 사건이 쓴 요청 ID는 400.
      * - 409 `INCIDENT_ALREADY_CLOSED`(`details.status`), 400 `VALIDATION_FAILED`(`RECOVERY_PENDING`의 어긋난 종료 수단 조합), 403(`ESCALATED_119`의 119 신고).
      */
@@ -194,9 +194,12 @@ export function createActionsService(deps: ActionsDeps) {
           throw notFound();
         }
         const { incident } = row;
-        // 배정 확인: 이 대상자의 1·2차만 조치합니다. 알림 순서가 없는 배정(조회만)과 배정이 없는 담당자는 403입니다.
+        // 배정 확인: 이 대상자의 1·2차만 조치합니다. 배정이 없는 담당자는 없는 사건과 같은 404(부록 B 27번), 알림 순서가 없는 배정(조회만)은 403입니다.
         const assignment = await repo.findViewerAssignment(tx, incident.recipientId, actor.userId);
-        if (!assignment || (assignment.alertPriority !== 1 && assignment.alertPriority !== 2)) {
+        if (!assignment) {
+          throw notFound();
+        }
+        if (assignment.alertPriority !== 1 && assignment.alertPriority !== 2) {
           throw appErrorOf("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
         }
 
