@@ -39,7 +39,7 @@ export function ReportChatLayout() {
   return (
     <ReportChatContext.Provider value={chat}>
       <Outlet />
-      {enabled && !scope.hideButton ? <FloatingButton label="질문" onClick={open} /> : null}
+      {enabled && !scope.hideButton ? <FloatingButton label="질문" icon="chat" onClick={open} /> : null}
       {enabled && requested && !emergencyOpen ? <ReportChatSheet role={role!} scope={scope} onClose={close} /> : null}
     </ReportChatContext.Provider>
   );

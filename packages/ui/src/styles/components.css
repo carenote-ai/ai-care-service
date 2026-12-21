@@ -282,6 +282,27 @@
   flex: none;
   background-color: currentColor;
 }
+/* 아이콘 오른쪽 위에 겹치는 읽지 않은 건수. 안쪽 여백을 줄이고 알약 모양으로 둡니다.
+   폰 구역의 배지 모서리 규칙(.krds-badge:not(.dot):not(.number))보다 우선하게 선택자를 길게 씁니다 */
+.cn-tab-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.cn-tabbar .cn-tab .krds-badge.cn-tab-badge {
+  position: absolute;
+  top: -6px;
+  left: calc(100% - 8px);
+  min-width: 16px;
+  height: 16px;
+  min-height: 0; /* KRDS 배지의 최소 높이 24px를 풉니다 */
+  padding: 0 4px;
+  border-radius: 9999px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: var(--krds-font-weight-bold);
+  justify-content: center;
+}
 /* 고른 탭은 주 색 그대로(버튼 채움과 같은 초록). 12/14 사용자 결정. 글자용 진한 초록보다 대비가 낮아 굵은 글자로 구분을 돕습니다 */
 .cn-tab[aria-current] {
   color: var(--cn-primary);
@@ -540,6 +561,19 @@ button.cn-band {
     border-top: 0;
     padding: var(--krds-padding-4) var(--krds-padding-6);
     font-size: var(--cn-fs-body);
+  }
+  /* 왼쪽 메뉴에서는 아이콘 옆에 글자가 붙어 겹치므로 건수를 줄 오른쪽 끝에 둡니다 */
+  .cn-shell.has-nav > .cn-tabbar .cn-tab {
+    position: relative;
+  }
+  .cn-shell.has-nav > .cn-tabbar .cn-tab-icon {
+    position: static;
+  }
+  .cn-shell.has-nav > .cn-tabbar .cn-tab .krds-badge.cn-tab-badge {
+    top: 50%;
+    left: auto;
+    right: var(--krds-padding-6);
+    translate: 0 -50%;
   }
   :root[data-krds-mode="high-contrast"] .cn-shell.has-nav > .cn-tabbar .cn-tab[aria-current] {
     border-top-color: transparent;
@@ -1112,6 +1146,15 @@ body {
   font-weight: var(--krds-font-weight-bold);
   cursor: pointer;
 }
+.cn-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cn-fab-icon {
+  width: 28px;
+  height: 28px;
+}
 @media (min-width: 768px) {
   :root:has(.cn-shell.has-nav) .cn-fab {
     right: max(var(--krds-padding-6), calc((100vw - var(--cn-sidenav-width)) / 2 - var(--cn-frame-width) / 2 + var(--krds-padding-6)));
@@ -1166,14 +1209,148 @@ body {
   padding: 0;
   list-style: none;
 }
+/* 마우스·손가락으로 누를 때 생기는 초점 테두리를 앱 전체에서 없앱니다. 키보드로 옮겨 올 때(:focus-visible)는
+ * 테두리를 남겨 초점 위치가 보이게 합니다(WCAG 2.4.7). 떠 있는 버튼은 자기 그림자를 지킵니다. */
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[tabindex]:focus:not(:focus-visible),
+.krds-btn:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+.cn-fab:focus:not(:focus-visible) {
+  box-shadow: 0 0.4rem 1.4rem rgb(0 0 0 / 0.18);
+}
+/* 창 틀은 열릴 때 포커스를 받는 자리일 뿐이라 초점 테두리를 그리지 않습니다(누를 때 창 전체에 초록 테두리가 생기던 것). */
+.krds-modal .modal-content:focus {
+  outline: 0;
+  box-shadow: none;
+}
+/* 질문 창 여백·위계: 위·아래 여백은 줄이고 내용 사이는 넓힘, 제목 17px, 닫기 18px */
+.krds-modal.cn-sheet:has(.cn-chat) .modal-header {
+  padding: var(--krds-padding-7) var(--krds-padding-7) 0;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .modal-title {
+  font-size: 17px;
+  line-height: 24px;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .btn-close {
+  top: 16px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .btn-close .svg-icon {
+  width: 18px;
+  height: 18px;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .modal-conts {
+  padding: var(--krds-padding-4) var(--krds-padding-7) 0;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .cn-chat {
+  gap: var(--krds-gap-5);
+}
+.krds-modal.cn-sheet:has(.cn-chat) .modal-btn {
+  padding: var(--krds-padding-4) var(--krds-padding-7) calc(var(--krds-padding-5) + env(safe-area-inset-bottom, 0px));
+}
+.krds-modal.cn-sheet:has(.cn-chat) .conts-area {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.krds-modal.cn-sheet:has(.cn-chat) .cn-chat {
+  flex: 1;
+}
+/* 범위: 제목 아래 작은 알약 칩("범위 전체 ⌄"). 칩 전체가 선택 상자입니다 */
 .cn-chat-scope {
+  position: relative;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--krds-gap-2);
+  height: 32px;
+  padding: 0 var(--krds-padding-4);
+  border: var(--cn-line) solid var(--cn-border);
+  border-radius: var(--krds-radius-max);
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  cursor: pointer;
+}
+.cn-chat-scope-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--krds-gap-1);
+  min-width: 0;
+}
+.cn-chat-scope-pick select {
+  max-width: 50vw;
+  field-sizing: content; /* 고른 값 길이만큼만 칩이 늘어납니다 */
+  padding: 0;
+  appearance: none;
+  background: none;
+  border: 0;
+  color: var(--cn-fg-strong);
+  font: inherit;
+  font-weight: var(--krds-font-weight-bold);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.cn-chat-scope-pick .svg-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--cn-fg-subtle);
+  pointer-events: none;
+}
+/* 창이 열릴 때 범위 칩이 첫 초점을 받아도 테두리를 그리지 않습니다(사용자 결정 12/21) */
+.cn-chat-scope select:focus,
+.cn-chat-scope select:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+/* 제목 오른쪽 보조 글(AI 안내): 작은 회색, 닫기 버튼과 겹치지 않게 오른쪽 여백 */
+.krds-modal .modal-header:has(.modal-title-aside) {
+  display: flex;
+  align-items: baseline;
+  gap: var(--krds-gap-3);
+  padding-right: 56px;
+}
+.modal-title-aside {
+  margin: 0;
+  color: var(--cn-fg-subtle);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* 입력 줄은 바닥에 붙이고 높이를 40px로 낮춥니다 */
+.krds-modal.cn-sheet:has(.cn-chat) .modal-btn {
+  padding-top: var(--krds-padding-4);
+  padding-bottom: calc(var(--krds-padding-4) + env(safe-area-inset-bottom, 0px));
+}
+/* 입력칸과 보내기는 같은 높이 44px(원래 입력 40px·버튼 48px의 중간) */
+.krds-modal .cn-chat-form .krds-input {
+  height: 44px;
+  min-height: 44px;
+}
+/* 아직 묻지 않았을 때 가운데 안내 */
+.cn-chat-empty {
+  flex: 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--krds-gap-3);
-}
-.cn-chat-notice {
+  justify-content: center;
+  min-height: 12rem;
+  color: var(--cn-fg-subtle);
   font-size: var(--cn-fs-label);
+  text-align: center;
+}
+.cn-chat-answer {
+  align-self: flex-start;
+  max-width: 90%;
+  padding: var(--krds-padding-3) var(--krds-padding-5);
+  background: var(--cn-surface-gray);
+  border-radius: var(--krds-number-8);
+}
+.cn-chat-turns .cn-chat-question {
+  max-width: 85%;
 }
 .cn-chat-question {
   align-self: flex-end;
@@ -1197,9 +1374,18 @@ body {
 }
 .cn-chat-form {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--krds-gap-3);
   width: 100%;
+}
+/* 아래 입력 줄: 위에 옅은 선, 보내기는 입력칸과 같은 높이 */
+.krds-modal.cn-sheet:has(.cn-chat) .modal-btn {
+  border-top: var(--cn-line) solid var(--cn-divider);
+}
+.krds-modal .cn-chat-form > .krds-btn.medium {
+  height: 44px;
+  min-height: 44px;
+  border: 0;
 }
 .cn-chat-form .form-group {
   flex: 1;
@@ -1208,6 +1394,7 @@ body {
 }
 /* 레이블은 화면 읽기용으로만 두고, 보내기 버튼은 글자 폭만 차지합니다. */
 .cn-chat-form .form-tit {
+  position: absolute;
   margin: 0;
 }
 .cn-chat-form > .krds-btn {

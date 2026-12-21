@@ -77,7 +77,7 @@ describe("GD-030·GD-031 보호자 보고서", () => {
     const ask = await screen.findByRole("button", { name: "이 보고서에 질문" });
     expect(screen.queryByRole("button", { name: "질문" })).toBeNull();
     fireEvent.click(ask);
-    expect(await screen.findByText(/범위: 보고서 \(/)).toBeTruthy();
+    expect((await screen.findByRole("combobox", { name: "범위" }) as HTMLSelectElement).selectedOptions[0]?.textContent).toMatch(/^보고서 \(/);
   });
 
   it("거른 결과가 없고 안 받은 쪽이 있으면 없다고 단정하지 않는다", async () => {

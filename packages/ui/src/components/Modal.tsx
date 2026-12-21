@@ -7,6 +7,8 @@ export type ModalProps = {
   /** Esc, 닫기 버튼, 배경을 눌렀을 때 */
   onClose: () => void;
   title: ReactNode;
+  /** 제목 오른쪽에 붙는 짧은 보조 글. 창의 읽기 이름에는 들어가지 않습니다. */
+  titleAside?: ReactNode;
   children: ReactNode;
   /** 창 아래 버튼 줄 */
   actions?: ReactNode;
@@ -37,6 +39,7 @@ export function Modal({
   open,
   onClose,
   title,
+  titleAside,
   children,
   actions,
   size,
@@ -117,6 +120,7 @@ export function Modal({
             <h2 id={titleId} className="modal-title">
               {title}
             </h2>
+            {titleAside ? <p className="modal-title-aside">{titleAside}</p> : null}
           </div>
           <div className="modal-conts">
             <div className="conts-area">{children}</div>

@@ -2,7 +2,6 @@ import { Alert, Button, Card, DoneChip, ForbiddenNotice, ListState, PersonRow, S
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
-import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
 import { HomeIncidentCards } from "../../features/home/HomeIncidentCards.js";
 import { PreparingRecipients } from "../../features/home/PreparingRecipients.js";
@@ -16,7 +15,7 @@ export interface HomeLocationState {
   visitLogSaved?: string;
 }
 
-/** CW-010 생활지원사 홈. 사건 카드, 할 일 요약(숫자 타일), 오늘 대상자 목록, 빠른 버튼, 보고서 질문 (명세 05장 6). */
+/** CW-010 생활지원사 홈. 사건 카드, 할 일 요약(숫자 타일), 오늘 대상자 목록, 빠른 버튼 (명세 05장 6). 보고서 질문은 떠 있는 "질문" 버튼 하나로 엽니다. */
 export function CareWorkerHome() {
   const navigate = useNavigate();
   const visitLogSaved = (useLocation().state as HomeLocationState | null)?.visitLogSaved;
@@ -92,15 +91,14 @@ export function CareWorkerHome() {
       <PreparingRecipients />
 
       <div className="grid grid-cols-2 gap-3">
+        <Button block variant="tertiary" onClick={() => navigate(ROUTES.pdfUpload)}>
+          PDF 업로드
+        </Button>
         <Button block onClick={() => navigate(ROUTES.newVisitLog)}>
           안부확인 입력
         </Button>
-        <Button block variant="secondary" onClick={() => navigate(ROUTES.pdfUpload)}>
-          PDF 업로드
-        </Button>
       </div>
 
-      <ReportChatEntry />
     </AppShell>
   );
 }

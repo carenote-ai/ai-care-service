@@ -1,4 +1,4 @@
-import { Button, Modal, Select, TextInput } from "@ai-care/ui";
+import { Button, Icon, Modal, TextInput } from "@ai-care/ui";
 import type { ChatSource, Role } from "@ai-care/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -9,7 +9,8 @@ import { useServices } from "../../session/SessionProvider.js";
 import type { ChatScope } from "./context.js";
 
 export const QUESTION_MAX_LENGTH = 500;
-const NOTICE = "AI가 보고서를 바탕으로 쓴 답이며 틀릴 수 있습니다. 수치는 보고서에서 확인하세요";
+// 명세(08장 6번) 문구를 줄였습니다(사용자 결정 12/21). 원문: "AI가 보고서를 바탕으로 쓴 답이며 틀릴 수 있습니다. 수치는 보고서에서 확인하세요"
+const NOTICE = "AI 답은 틀릴 수 있어요";
 const RETRY_LATER = "잠시 뒤 다시 질문해 주세요";
 const REPORT_TYPE_LABEL: Record<ChatSource["reportType"], string> = { DAILY: "일일 리포트", INCIDENT: "사건 보고서" };
 
@@ -41,7 +42,6 @@ export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: C
   // 사용자가 고르기 전까지는 지금 화면의 범위를 따릅니다. 화면이 상세를 받기 전에 시트를 열어도 범위가 뒤따라 정해집니다.
   const [picked, setChoice] = useState<string | null>(null);
   const choice = picked ?? initialChoice(scope);
-  const [changing, setChanging] = useState(false);
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sending, setSending] = useState(false);
@@ -59,7 +59,8 @@ export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: C
     ...(scope.reportId ? [{ value: "report", label: reportLabel }] : []),
     ...(recipients.data ?? []).map((r) => ({ value: r.id, label: r.name })),
   ];
-  const scopeLabel = options.find((o) => o.value === choice)?.label ?? "이 대상자";
+  // 대상자 목록을 받기 전이거나 목록에 없는 대상자면 "이 대상자"로 보입니다.
+  if (!options.some((o) => o.value === choice)) options.push({ value: choice, label: "이 대상자" });
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -89,6 +90,7 @@ export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: C
       open
       placement="bottom"
       title="보고서 질문"
+      titleAside={NOTICE}
       onClose={onClose}
       actions={
         <form className="cn-chat-form" onSubmit={send}>
@@ -106,17 +108,25 @@ export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: C
       }
     >
       <div className="cn-chat">
-        {changing ? (
-          <Select label="범위" options={options} value={choice} onChange={(e) => setChoice(e.target.value)} />
-        ) : (
-          <p className="cn-chat-scope">
-            <span>범위: {scopeLabel}</span>
-            <Button variant="tertiary" size="small" onClick={() => setChanging(true)}>
-              바꾸기
-            </Button>
+        {/* 범위는 제목 아래 칩 하나로 두고 그 자리에서 고릅니다(버튼이 선택 상자로 바뀌지 않게). */}
+        <label className="cn-chat-scope">
+          <span>범위</span>
+          <span className="cn-chat-scope-pick">
+            <select aria-label="범위" value={choice} onChange={(e) => setChoice(e.target.value)}>
+              {options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <Icon name="angle" />
+          </span>
+        </label>
+        {turns.length === 0 ? (
+          <p className="cn-chat-empty" aria-hidden="true">
+            대상자 보고서에서 궁금한 것을 물어보세요
           </p>
-        )}
-        <p className="cn-chat-notice">{NOTICE}</p>
+        ) : null}
         <ol className="cn-chat-turns" aria-live="polite">
           {turns.map((turn) => (
             <li key={turn.id}>
