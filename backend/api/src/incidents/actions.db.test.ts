@@ -552,14 +552,13 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect(await actionsOf(onSite.id)).toHaveLength(1);
     });
 
-    it("1·2차 배정자가 아닌 담당자(순서 없는 배정·배정 없음)는 403이고, 보호자·관리자는 AUTH_ROLE_FORBIDDEN 403이며, 아무것도 저장되지 않는다", async () => {
+    it("순서 없는 배정은 403, 배정 없는 담당자는 없는 사건과 같은 404이고, 보호자·관리자는 AUTH_ROLE_FORBIDDEN 403이며, 아무것도 저장되지 않는다", async () => {
       const s = await setup();
       const incident = await makeIncident(s.recipient.id);
-      for (const user of [s.social, s.outsider]) {
-        const res = await post(incident.id, user, action("ON_SITE"));
-        expect(res.status).toBe(403);
-        expect(res.body.error?.code).toBe("INCIDENT_ACTION_NOT_ALLOWED");
-      }
+      const social = await post(incident.id, s.social, action("ON_SITE"));
+      expect([social.status, social.body.error?.code]).toEqual([403, "INCIDENT_ACTION_NOT_ALLOWED"]);
+      const outsider = await post(incident.id, s.outsider, action("ON_SITE"));
+      expect([outsider.status, outsider.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
       for (const role of ["GUARDIAN", "ADMIN"] as const) {
         const user = await makeUser(role);
         const res = await post(incident.id, user, action("ON_SITE"));
@@ -1104,7 +1103,7 @@ describe.skipIf(!TEST_DB_URL)("조치 기록 (#108)", () => {
       expect((await post(w.incident.id, w.secondary, action("ESCALATE_CHAIN"))).status).toBe(409);
 
       const w2 = await lyingWorld();
-      expect((await post(w2.incident.id, s.outsider, action("ESCALATE_CHAIN"))).status).toBe(403);
+      expect((await post(w2.incident.id, s.outsider, action("ESCALATE_CHAIN"))).status).toBe(404);
       expect(await incidentOf(w2.incident.id)).toMatchObject({ escalationMode: "CONFIRM_ONLY" });
     });
   });

@@ -5,6 +5,8 @@ import { AppShell } from "../../components/AppShell.js";
 import { CARE_GROUP, RECIPIENT_STATUS } from "../../features/recipientManage/labels.js";
 import { useManagedRecipients } from "../../features/recipientManage/queries.js";
 import { ROUTES } from "../../routes.js";
+import { roleHome } from "../../session/destination.js";
+import { useSession } from "../../session/SessionProvider.js";
 
 /**
  * SW-050 대상자 목록(명세 05장 SW-050, 02 F-RCP-02 6번, 이슈 #485). 배정된 대상자를 운영 상태와 상관없이 모두 보여 줍니다.
@@ -16,7 +18,18 @@ export function RecipientList() {
   const navigate = useNavigate();
   const list = useManagedRecipients();
   const items = list.data ?? [];
-  const toHome = () => navigate(ROUTES.socialWorkerHome);
+  const { me } = useSession();
+  const toHome = () => navigate(roleHome(me?.role));
+
+  // 사회복지사의 화면입니다. 다른 역할이 주소로 열면 "대상자 등록"과 목록 틀을 보이지 않고 안내만 보입니다(#1064).
+  // 서버는 역할대로만 자료를 주지만, 생활지원사에게는 배정 목록이 200으로 와서 서버 응답만으로는 가릴 수 없습니다.
+  if (me && me.role !== "SOCIAL_WORKER") {
+    return (
+      <AppShell title="대상자 관리" onBack={toHome}>
+        <ForbiddenNotice onHome={toHome} />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell title="대상자 관리" onBack={toHome}>

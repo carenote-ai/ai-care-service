@@ -1,7 +1,7 @@
 import type { DuplicateResolution } from "@ai-care/contracts";
 import { Alert, Button, ListState, Modal } from "@ai-care/ui";
 import { useId } from "react";
-import { formatFieldValue } from "../../features/visitLog/labels.js";
+import { fieldLabel, formatFieldValue } from "../../features/visitLog/labels.js";
 import { useVisitLog } from "../../features/visitLog/queries.js";
 import { summaryRows, type SummaryInput } from "../../features/visitLog/view.js";
 
@@ -54,8 +54,11 @@ function Summary({ title, rows }: { title: string; rows: Array<{ label: string; 
 export function DuplicateChoice({ open, existingVisitLogId, incoming, recipientName = null, busy, error = null, onChoose, onClose }: DuplicateChoiceProps) {
   const hintId = useId();
   const existing = useVisitLog(open ? existingVisitLogId : null);
-  const incomingRows = summaryRows(incoming);
-  const existingRows = existing.data ? summaryRows({ fields: existing.data.fields as Record<string, unknown>, source: existing.data.source }) : null;
+  // 전화 기록에만 있는 줄(수신 여부)은 두 기록 가운데 전화가 있을 때만 보입니다. 둘 다 방문이면 "수신 여부 —"만 남습니다(#1064).
+  const hasPhone = incoming.fields.serviceType === "PHONE" || existing.data?.fields.serviceType === "PHONE";
+  const visible = (rows: Array<{ label: string; value: string }>) => (hasPhone ? rows : rows.filter((row) => row.label !== fieldLabel("callResult")));
+  const incomingRows = visible(summaryRows(incoming));
+  const existingRows = existing.data ? visible(summaryRows({ fields: existing.data.fields as Record<string, unknown>, source: existing.data.source })) : null;
   const date = formatFieldValue("visitDate", incoming.fields.visitDate);
   const who = [recipientName ? `${recipientName} 님` : null, date].filter(Boolean).join(" · ");
 

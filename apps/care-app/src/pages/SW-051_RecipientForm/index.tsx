@@ -19,7 +19,8 @@ import {
 import { BENEFIT_TYPE, CARE_GROUP, GENDER, kstToday } from "../../features/recipientManage/labels.js";
 import { MANAGED_RECIPIENTS_KEY, useRecipientEditView } from "../../features/recipientManage/queries.js";
 import { ROUTES } from "../../routes.js";
-import { useServices } from "../../session/SessionProvider.js";
+import { roleHome } from "../../session/destination.js";
+import { useServices, useSession } from "../../session/SessionProvider.js";
 import type { RecipientDetailLocationState } from "../ST-040_RecipientDetail/index.js";
 import type { StaffAssignmentLocationState } from "../SW-052_StaffAssignment/index.js";
 
@@ -45,6 +46,7 @@ export function RecipientForm() {
   const { recipientId } = useParams();
   const isEdit = recipientId !== undefined;
   const { api } = useServices();
+  const { me } = useSession();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const editView = useRecipientEditView(recipientId);
@@ -146,6 +148,15 @@ export function RecipientForm() {
   }
 
   const title = isEdit ? "대상자 수정" : "대상자 등록";
+
+  // 사회복지사의 화면입니다. 다른 역할이 주소로 열면 입력 칸을 보이지 않습니다(#1064). 저장은 서버가 어차피 막습니다.
+  if (me && me.role !== "SOCIAL_WORKER") {
+    return (
+      <AppShell title={title} onBack={() => navigate(roleHome(me.role))}>
+        <ForbiddenNotice onHome={() => navigate(roleHome(me.role))} />
+      </AppShell>
+    );
+  }
 
   if (isEdit && (editView.isPending || editView.isError || original === null)) {
     return (

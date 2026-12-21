@@ -1,5 +1,5 @@
 import type { Role } from "@ai-care/contracts";
-import { appErrorOf } from "@ai-care/shared";
+import { appErrorOf, notFound } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import type { DbExecutor } from "@ai-care/shared/queue";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
@@ -7,7 +7,8 @@ import { z } from "zod";
 
 // 대상자 관련 API의 배정·연결 확인 공통 함수 (이슈 #82, 명세 01장 2·3, 공통 규약 5-5).
 // 모든 대상자 관련 서비스는 라우터의 역할 확인과 별도로 이 함수를 서비스 계층에서 부릅니다.
-// 권한이 없는 대상은 403 `RECIPIENT_NOT_ASSIGNED`로 답합니다(404로 답할지는 보안 파트와 정함, 보안 확인 전).
+// 배정·연결되지 않은 대상은 없는 대상과 같은 404 `RESOURCE_NOT_FOUND`로 답합니다(공통 규약 5-5, 명세 부록 B 27번, 보안 결정 12/21, #898).
+// 403은 숨길 존재가 없는 경우에만 씁니다. 볼 수 있는 대상자에 대한 동작 제한(1·2차 담당자만 되는 동작)은 403 `AUTH_ROLE_FORBIDDEN`입니다.
 
 const { guardians, recipientAssignments } = schema;
 
@@ -65,16 +66,23 @@ export async function canAccessRecipient(
   }
 }
 
-/** 접근할 수 없으면 403 `RECIPIENT_NOT_ASSIGNED`를 던집니다. 없는 대상자도 같은 응답입니다(존재 여부를 알려 주지 않음). */
+/**
+ * 접근할 수 없으면 404 `RESOURCE_NOT_FOUND`를 던집니다. 없는 대상자와 응답이 같아 있는지를 알려 주지 않습니다.
+ * `alertAssigneeOnly`로 막혔지만 대상자는 볼 수 있으면(배정은 됐지만 1·2차가 아님) 숨길 것이 없으므로 403 `AUTH_ROLE_FORBIDDEN`입니다.
+ */
 export async function assertRecipientAccess(
   db: DbExecutor,
   actor: RecipientActor,
   recipientId: string,
   options: RecipientAccessOptions = {},
 ): Promise<void> {
-  if (!(await canAccessRecipient(db, actor, recipientId, options))) {
-    throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+  if (await canAccessRecipient(db, actor, recipientId, options)) {
+    return;
   }
+  if (options.alertAssigneeOnly === true && (await canAccessRecipient(db, actor, recipientId))) {
+    throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+  }
+  throw notFound();
 }
 
 /**

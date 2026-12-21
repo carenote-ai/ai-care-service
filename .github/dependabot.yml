@@ -1,0 +1,23 @@
+# 베이스 이미지 digest 갱신 PR(#1082, 보안 F13). Dockerfile 의 FROM 은 태그와 digest 로 고정(#900 F8)이라,
+# 같은 태그의 새 digest(OS 보안 패치)가 나오면 Dependabot 이 주마다 PR 을 엽니다. 병합하면 build.yml 이 다시 빌드·배포합니다.
+# 앱 의존성(pnpm)은 여기서 다루지 않습니다.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories:
+      - /apps
+      - /backend/api
+      - /backend/worker
+      - /backend/dlq-handler
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    groups:
+      base-images:
+        patterns: ["*"]
+    open-pull-requests-limit: 2
+    labels: ["area:infra"]
+    commit-message:
+      prefix: "infra"

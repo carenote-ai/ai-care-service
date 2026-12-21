@@ -49,7 +49,7 @@ export function createGuardiansService(deps: GuardiansDeps) {
 
   /**
    * 관리자, 또는 그 대상자에게 배정된 사회복지사(F-RCP-04). 그 밖의 역할은 403 `AUTH_ROLE_FORBIDDEN`,
-   * 배정되지 않은 사회복지사는 403 `RECIPIENT_NOT_ASSIGNED`입니다. 대상자를 알 수 없으면(`null`, 없는 초대·연결) 사회복지사에게는 배정 안 됨과 같게 답합니다.
+   * 배정되지 않은 사회복지사는 404 `RESOURCE_NOT_FOUND`입니다. 대상자를 알 수 없으면(`null`, 없는 초대·연결) 사회복지사에게는 배정 안 됨과 같게 답합니다.
    */
   async function assertGuardianManager(actor: GuardiansActor, recipientId: string | null): Promise<void> {
     if (actor.role === "ADMIN") {
@@ -59,7 +59,7 @@ export function createGuardiansService(deps: GuardiansDeps) {
       throw appErrorOf("AUTH_ROLE_FORBIDDEN");
     }
     if (recipientId === null) {
-      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      throw notFound();
     }
     await assertRecipientAccess(db, actor, recipientId);
   }

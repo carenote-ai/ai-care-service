@@ -135,7 +135,7 @@ export function createGuardianReportsService(deps: ReportsDeps & { logger: Logge
     },
 
     /**
-     * `GET /reports/{reportId}`(보호자) — 없는 보고서는 404, 연결되지 않은 대상자는 403 `RECIPIENT_NOT_ASSIGNED`, 본인에게 전달되지 않은 것은 404.
+     * `GET /reports/{reportId}`(보호자) — 없는 보고서는 404, 연결되지 않은 대상자는 404 `RESOURCE_NOT_FOUND`, 본인에게 전달되지 않은 것은 404.
      * 처음 열람 시각(DB 시각)과 열람 감사 로그를 한 트랜잭션으로 남기고, 남기지 못하면 응답하지 않습니다.
      */
     async detail(actor: ReportActor, reportId: string, traceId: string): Promise<GuardianReportDetail> {

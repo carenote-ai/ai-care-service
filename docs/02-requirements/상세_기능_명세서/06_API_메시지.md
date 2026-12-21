@@ -49,7 +49,7 @@
 | POST | `/push-tokens` | 로그인 (승인 대기 계정도 허용), 대상자 폰 | F-AUTH-06, F-AUTH-11 | 푸시 토큰 등록 |
 | PATCH | `/push-tokens/{pushTokenId}` | 로그인, 대상자 폰 | F-AUTH-06 | 앱의 알림 권한과 "긴급" 채널이 꺼졌는지 보고 (회의1202 44번) |
 | DELETE | `/push-tokens/{pushTokenId}` | 로그인 | F-AUTH-06 | 푸시 토큰 삭제 |
-| POST | `/recipients/{recipientId}/recipient-registration-codes` | AD, CW(배정) | F-AUTH-11 | 대상자 폰 등록 코드(QR) 발급 (`P1`). CW는 자신이 배정된 대상자만, 아니면 403 `RECIPIENT_NOT_ASSIGNED` (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
+| POST | `/recipients/{recipientId}/recipient-registration-codes` | AD, CW(배정) | F-AUTH-11 | 대상자 폰 등록 코드(QR) 발급 (`P1`). CW는 자신이 배정된 대상자만, 아니면 404 `RESOURCE_NOT_FOUND`(없는 대상과 같은 응답, 부록 B 27번) (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 | GET | `/recipients/{recipientId}/recipient-devices` | AD, CW(배정) | F-AUTH-11 | 대상자 폰 등록 현황 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 | POST | `/recipient-devices` | 없음 (등록 코드) | F-AUTH-11 | 등록 코드를 대상자 폰 토큰으로 교환 |
 | GET | `/recipient-devices/me` | 대상자 폰 | F-AUTH-11 | 등록 상태, 진행 중인 도움 요청과 본인 확인 |
@@ -66,25 +66,25 @@
 | GET | `/recipients/{recipientId}` | 담당자, GD, AD | F-RCP-02, 05 | 대상자 상세 (역할별 필드). 쿼리 `view=edit`는 배정된 사회복지사의 수정 화면(`SW-051`)용으로 `RecipientDetail`을 줌. 다른 역할은 403 `AUTH_ROLE_FORBIDDEN` (v0.19 `[제안]`, 부록 B 352번). 담당자 응답에는 준비 중인 대상자일 때 `activationMissing`(못 채운 조건, `ActivationMissing` 배열. 운영 중이면 없음)이 있음(v0.19 `[제안]`, 부록 B 356번). 관리자 응답(`RecipientAdminDetail`, 등록·수정 응답 포함)에는 잘못된 자동 신고 수 `falseAutoCallCount`와 경고 여부 `isFalseAutoCallWarning`(F-INC-04 6번)이 있음 (v0.19 `[제안]`, 부록 B 354번) |
 | PATCH | `/recipients/{recipientId}` | AD, SW(배정) | F-RCP-02, 04 | 수정, 상태 변경, 공유 알림 켜기·끄기. 사회복지사는 배정된 대상자만 고치고, `agencyId`·`isAddressCheckResolved`를 보내거나 `status`에 `INACTIVE` 말고 다른 값(`ACTIVE`, `PREPARING`)을 보내면 403 `AUTH_ROLE_FORBIDDEN`. 사회복지사는 `status: "INACTIVE"`(운영 종료)와 `isGuardianAlertEnabled`를 보낼 수 있음(바뀜(12/18, 부록 B 356번): 이전에는 `status`·`isGuardianAlertEnabled`도 403. **보안 확인 전**). 사회복지사의 응답은 `RecipientDetail` (v0.19 `[제안]`, 부록 B 352번). `ACTIVE`로 바꾸려면 온라인 감지 폰이 1대 이상 있어야 함(46번). 동의일을 저장하면 운영 조건을 다시 검사해 맞으면 자동으로 `ACTIVE`로 바꿈(2장 F-RCP-02 7번, 부록 B 356번). `isAddressCheckResolved: true`를 보내면 "주소 확인 필요" 표시(`recipients.address_check_required_at`)를 지움. 주소를 고친 요청도 함께 지움(v0.14 `[제안]`, 부록 B 135번) |
 | GET | `/recipients/{recipientId}/activity` | 담당자 | F-RCP-05 | 날짜별 활동 요약. 쿼리 `date`(`YYYY-MM-DD`, 한국 시간. 없으면 오늘) (v0.15 `[제안]`, 부록 B 229번) |
-| GET, PUT | `/recipients/{recipientId}/assignments` | AD, SW(배정) (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체. SW의 PUT은 자신이 배정된 대상자만(403 `RECIPIENT_NOT_ASSIGNED`)이고 자신을 빼면 400 `VALIDATION_FAILED`(`details: { "assignments": "self_required" }`). 저장 뒤 운영 조건을 다시 검사 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
+| GET, PUT | `/recipients/{recipientId}/assignments` | AD, SW(배정) (GET은 담당자도) | F-RCP-03 | 배정 조회·전체 교체. SW의 PUT은 자신이 배정된 대상자만(404 `RESOURCE_NOT_FOUND`(없는 대상과 같은 응답, 부록 B 27번))이고 자신을 빼면 400 `VALIDATION_FAILED`(`details: { "assignments": "self_required" }`). 저장 뒤 운영 조건을 다시 검사 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 | GET | `/recipients/{recipientId}/assignable-staff` | AD, SW(배정) | F-RCP-03 | 배정 후보: 그 대상자 기관의 `ACTIVE` 생활지원사·사회복지사. 항목은 `userId`, `name`, `role`, `isAlertReachable`뿐(전화번호·이메일 없음). 커서 없이 전체 (v0.19 `[제안]`, 부록 B 356번, 보안 확인 전) |
 | GET | `/recipients/{recipientId}/guardians` | AD, SW(배정) | F-RCP-04 | 연결된 보호자(커서). `id`(연결), `userId`, `name`, `relationship`, `linkedAt` (v0.19 `[제안]`, 부록 B 342번) |
 | POST | `/recipients/{recipientId}/guardian-invites` | AD, SW(배정) | F-RCP-04 | 보호자 초대 코드 발급. 응답 `inviteId`, `code`(이 응답에만), `expiresAt` (v0.19 `[제안]`, 부록 B 342번) |
 | GET | `/recipients/{recipientId}/guardian-invites` | AD, SW(배정) | F-RCP-04 | 초대 코드 목록(커서). `id`, `status`(`PENDING`·`USED`·`CANCELLED`·`EXPIRED`), `createdAt`, `expiresAt`, `usedAt`, `cancelledAt`. 코드 원문은 없음 (v0.19 `[제안]`, 부록 B 342번) |
 | DELETE | `/guardian-invites/{inviteId}` | AD, SW(배정) | F-RCP-04 | 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED` (v0.19 `[제안]`, 부록 B 342번) |
 | POST | `/guardians` | GD | F-AUTH-03 | 이미 가입한 보호자가 초대 코드로 대상자 추가 연결. 본문 `inviteCode`·`relationship`, 201 `data`는 `id`(연결)·`recipientId`(이름·주소 없음). 코드 오류는 `POST /users`의 보호자 가입과 같음. 이미 연결 중인 대상자면 409 `GUARDIAN_ALREADY_LINKED`이고 코드는 쓰이지 않음 (v0.19 `[제안]`, 부록 B 364번) |
-| DELETE | `/guardians/{guardianId}` | AD, SW(배정) | F-RCP-04 | 보호자 연결 해제. 204. 보호자 관련 다섯 경로의 SW 권한은 자신이 배정된 대상자만(403 `RECIPIENT_NOT_ASSIGNED`) (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
+| DELETE | `/guardians/{guardianId}` | AD, SW(배정) | F-RCP-04 | 보호자 연결 해제. 204. 보호자 관련 다섯 경로의 SW 권한은 자신이 배정된 대상자만(404 `RESOURCE_NOT_FOUND`(없는 대상과 같은 응답, 부록 B 27번)) (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 
 ### 2-3. 기기
 
 | 메서드 | 경로 | 권한 | 기능 | 요약 |
 |---|---|---|---|---|
-| POST | `/recipients/{recipientId}/device-registration-codes` | AD, CW(배정) | F-DEV-01 | 등록 코드(QR) 발급. CW는 자신이 배정된 대상자만, 아니면 403 `RECIPIENT_NOT_ASSIGNED` (바뀜(12/15 사용자 결정, 부록 B 334번): 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 334번).) |
+| POST | `/recipients/{recipientId}/device-registration-codes` | AD, CW(배정) | F-DEV-01 | 등록 코드(QR) 발급. CW는 자신이 배정된 대상자만, 아니면 404 `RESOURCE_NOT_FOUND`(없는 대상과 같은 응답, 부록 B 27번) (바뀜(12/15 사용자 결정, 부록 B 334번): 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 334번).) |
 | GET | `/device-registration-codes/{codeId}` | AD, CW(배정) | F-DEV-01 | 등록 코드 상태(대기·사용됨·만료)와 등록된 기기. CW는 자신이 배정된 대상자의 코드만 (v0.19 `[제안]`, 부록 B 334번. 이전에는 AD만. 권한 확대는 **보안 확인 전**입니다(부록 B 334번).) |
 | GET | `/recipients/{recipientId}/devices` | 담당자, AD | F-DEV-04 | 대상자의 기기 목록 |
 | GET | `/devices` | AD | F-DEV-04 | 전체 기기 목록 |
 | POST | `/devices` | 없음 (등록 코드) | F-DEV-02 | 등록 코드를 기기 토큰으로 교환. 요청에 감지 폰의 FCM 토큰 `fcmToken`을 함께 실음(v0.14 `[제안]`, 부록 B 134번). 요청·응답 이름과 오류는 이 표 아래 "`POST /devices` 요청·응답"을 봄(v0.19 `[제안]`, 부록 B 301~303번) |
-| PATCH | `/devices/{deviceId}` | AD, CW(배정) | F-DEV-01, F-DEV-05, F-DET-08 | 위치 라벨·표시 이름 수정, 데모 모드 허용. CW는 그 기기의 대상자에 배정되어 있어야 하고(403 `RECIPIENT_NOT_ASSIGNED`), 데모 모드 허용을 보내면 403 `AUTH_ROLE_FORBIDDEN` (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
+| PATCH | `/devices/{deviceId}` | AD, CW(배정) | F-DEV-01, F-DEV-05, F-DET-08 | 위치 라벨·표시 이름 수정, 데모 모드 허용. CW는 그 기기의 대상자에 배정되어 있어야 하고(404 `RESOURCE_NOT_FOUND`(없는 대상과 같은 응답, 부록 B 27번)), 데모 모드 허용을 보내면 403 `AUTH_ROLE_FORBIDDEN` (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 | POST | `/devices/{deviceId}/revocation` | AD, CW(배정) | F-DEV-05 | 토큰 폐기. CW는 그 기기의 대상자에 배정되어 있어야 함 (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 | GET | `/devices/{deviceId}/config` | 기기 | F-DEV-06 | 감지 설정값 |
 | GET | `/devices/{deviceId}/shadow-model` | 기기 | F-DET-02, F-DEV-06 | 섀도 낙상 모델을 받을 presigned URL(유효 5분)과 SHA-256. 3-9 끝의 "섀도 모델 받기"를 봄 (v0.19, 부록 B 323번) |
@@ -171,7 +171,7 @@
 | GET | `/settings/llm-models` | AD | F-ADM-04 | 작업별 LLM 모델 별칭과 허용 목록 (3-10). v0.19 `[제안]` |
 | PUT | `/settings/llm-models/{task}` | AD | F-ADM-04 | 작업 하나의 별칭 바꾸기. 요청 `modelAlias`(별칭, `null`이면 처음 값으로). 400 `LLM_MODEL_NOT_ALLOWED` (3-10). v0.19 `[제안]` |
 | GET | `/statistics` | SW | F-MON-04 | 사건·응답 통계. 쿼리 `from`(이상)·`to`(미만, 감지 시각, 둘 다 필수). 응답은 사건 수(전체·종류별·결과별·이어 간 사건 수), 오탐률, 응답 시간(발송 → 열람·조치의 건수·평균·중앙값), 단계별 종료(1차·2차·119·진행 중의 건수·비율), 보고서 승인까지 걸린 시간. 모양은 `packages/contracts`의 `StatisticsResponse`(PR #910, 이슈 #190) `[제안]`. 배정 대상자의 사건만, 테스트 사건 제외 |
-| POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정. 요청 `answer`·`imageWidth`·`imageHeight`·`frames`, 응답 `result`·`outcome`·`score`·`features` (3-13). `[제안]` 보안 확인 전 (이슈 #195) |
+| POST | `/test-analyses` | AD | F-DET-09 | 검증용 좌표 판정. 요청 `answer`·`imageWidth`·`imageHeight`·`frames`, 응답 `result`·`outcome`·`score`·`features` (3-13). (보안 확인 12/21, 이슈 #195) |
 | GET | `/mock-fall-targets` | AD | F-ADM-05 | 모의 낙상 스위치 상태와 고를 수 있는 시뮬레이터 기기 (3-11). v0.19 `[제안]` |
 | POST | `/mock-falls` | AD | F-ADM-05 | 모의 낙상 보내기. 요청 `deviceId`, `scenario`(`MockFallScenario`). 201과 만든 사건. 403 `MOCK_FALL_DISABLED`, 409 `MOCK_FALL_DEVICE_NOT_ALLOWED`·`MOCK_FALL_INCIDENT_IN_PROGRESS` (3-11). v0.19 `[제안]` (보안 확인 전) |
 | GET | `/health`, `/ready`, `/metrics`, `/api/docs` | 없음 (접두사 없음) | F-OPS-01, 02 | 상태 확인, 지표, API 문서 |
@@ -605,7 +605,7 @@
 - 응답 `200`의 `data`: `result`(`FALL_DETECTED`·`NOT_DETECTED`), `outcome`(정답과 견준 `TRUE_POSITIVE`·`FALSE_POSITIVE`·`FALSE_NEGATIVE`·`TRUE_NEGATIVE`), `score`·`features`·`confirmedAtMs`(확정하지 않았으면 `null`), `analyzedFrames`.
 - 서버는 감지 앱과 같은 판정(F-DET-01·02)을 서버의 지금 감지 설정(관리자가 고른 낙상 감지 민감도 묶음 포함)으로 돌립니다. 사건·알림·119·감사 로그 외의 기록을 만들지 않고 좌표와 결과를 저장하지 않습니다. 관리자(AD)가 아니면 403입니다.
 - 원본 영상은 서버로 보내지 않습니다(F-DET-09 1번).
-- `[제안]` 보안 확인 전: 좌표 기반 서버 판정은 부록 B 67번(판정을 두 번 구현하지 않음)·보안 확인 12/9(#308 S5)와 어긋납니다. 요청 크기 상한(프레임 3000개)은 계약의 형식 제한입니다.
+- 좌표 기반 서버 판정은 부록 B 67번(판정을 두 번 구현하지 않음)과 어긋나지만, 보안이 12/21에 "지금 값대로 두고 기기 서명은 `P1` 이후, 화면 재생·가상 카메라는 알고 받아들이는 위험"으로 확정했습니다(보안 확인 12/21, PR #1030 S-6, 12/9 #308 S5 가). 관리자 전용이고 좌표와 결과를 저장하지 않습니다. 요청 크기 상한(프레임 3000개)은 계약의 형식 제한입니다.
 
 ## 4. SQS 메시지
 

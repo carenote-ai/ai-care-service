@@ -8,7 +8,9 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter "@ai-care/care-app..." --filter "@ai-care/admin-web..." build
 
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+# 실행 단계: 공식 nginx stable(1.30.9). nginxinc/nginx-unprivileged 는 1.30.6(10/19) 뒤로 새 판이 없어 바꿈(#1082, 보안 F13).
+# unprivileged 이미지가 하던 일(사용자 101, pid·임시 파일 /tmp, user 지시어 삭제, /etc/nginx·캐시 쓰기 권한)을 아래 RUN 에서 같게 합니다.
+FROM nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 # APK_BUCKET_HOST: 버킷 주소(배포에서 넣음). 비어 있으면 /download/ 는 404.
 # 시작할 때 이미지의 envsubst가 templates/nginx/fe.conf.template 을 /tmp/nginx/fe.conf 로 만듭니다(읽기 전용 파일 시스템 대응).
 # NGINX_LOCAL_RESOLVERS 는 컨테이너의 /etc/resolv.conf 에서 읽습니다(S3 IP가 바뀌어 요청 때마다 이름을 찾음).
@@ -19,7 +21,11 @@ ENV APK_BUCKET_HOST="" \
 # 베이스 이미지의 OS 패키지 취약점(ECR 스캔 CRITICAL·HIGH)을 빌드 때 최신 보안 패치로 올립니다.
 # 버전은 고정하지 않습니다(Alpine 저장소는 최신 버전만 남겨 고정하면 빌드가 깨짐). curl 은 쓰지 않아 지웁니다.
 USER root
-RUN apk upgrade --no-cache && apk del --no-cache curl
+RUN apk upgrade --no-cache && apk del --no-cache curl \
+ && sed -i '/^user /d; s,^pid .*,pid /tmp/nginx.pid;,' /etc/nginx/nginx.conf \
+ && sed -i '/^http {/a \    proxy_temp_path /tmp/proxy_temp;\n    client_body_temp_path /tmp/client_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;' /etc/nginx/nginx.conf \
+ && chown -R 101:0 /var/cache/nginx /etc/nginx && chmod -R g+w /var/cache/nginx /etc/nginx
+EXPOSE 8080
 COPY apps/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY apps/nginx/spa.conf /etc/nginx/snippets/spa.conf
 COPY apps/nginx/fe.conf.template /etc/nginx/templates/nginx/fe.conf.template

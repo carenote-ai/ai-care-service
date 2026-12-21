@@ -357,8 +357,8 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       const social = await assignedStaff(recipient.id, "SOCIAL_WORKER");
       const guardian = await makeUser("GUARDIAN", { agencyId: null });
       const other = await req("POST", url, unassigned.token, body);
-      expect(other.status).toBe(403);
-      expect(other.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(other.status).toBe(404);
+      expect(other.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       for (const token of [social.token, tokenOf(guardian.id, "GUARDIAN")]) {
         const res = await req("POST", url, token, body);
         expect(res.status).toBe(403);
@@ -470,9 +470,9 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       const assigned = await assignedStaff(recipient.id);
       expect((await req("GET", url, assigned.token)).status).toBe(200);
       const unassigned = await assignedStaff((await makeRecipient()).id);
-      expect((await req("GET", url, unassigned.token)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect((await req("GET", url, unassigned.token)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
       // 없는 코드도 배정되지 않은 코드와 같게 답해, 코드가 있는지 알려 주지 않습니다.
-      expect((await req("GET", `/device-registration-codes/${randomUUID()}`, unassigned.token)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect((await req("GET", `/device-registration-codes/${randomUUID()}`, unassigned.token)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const social = await assignedStaff(recipient.id, "SOCIAL_WORKER");
       expect((await req("GET", url, social.token)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       expect((await req("GET", `/device-registration-codes/${randomUUID()}`, adminToken)).status).toBe(404);
@@ -498,14 +498,14 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(items[0]!.health.connection).toBe("OFFLINE");
     });
 
-    it("배정되지 않은 담당자는 403 `RECIPIENT_NOT_ASSIGNED`, 보호자는 403이다", async () => {
+    it("배정되지 않은 담당자는 404 `RESOURCE_NOT_FOUND`, 보호자는 403이다", async () => {
       const recipient = await makeRecipient();
       const elsewhere = await makeRecipient();
       await makeDevice(recipient.id);
       const { token } = await assignedStaff(elsewhere.id);
       const res = await req("GET", `/recipients/${recipient.id}/devices`, token);
-      expect(res.status).toBe(403);
-      expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(res.status).toBe(404);
+      expect(res.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const guardian = await makeUser("GUARDIAN", { agencyId: null });
       expect((await req("GET", `/recipients/${recipient.id}/devices`, tokenOf(guardian.id, "GUARDIAN"))).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       // 전체 목록은 관리자만입니다.
@@ -617,7 +617,7 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(row).toMatchObject({ location: "LIVING_ROOM", label: "거실", tokenId: device.tokenId, status: "ACTIVE" });
     });
 
-    it("배정된 생활지원사가 위치 라벨과 표시 이름을 고친다. 다른 대상자의 기기는 403 `RECIPIENT_NOT_ASSIGNED` (F-DEV-05, #958)", async () => {
+    it("배정된 생활지원사가 위치 라벨과 표시 이름을 고친다. 다른 대상자의 기기는 404 `RESOURCE_NOT_FOUND` (F-DEV-05, #958)", async () => {
       const recipient = await makeRecipient();
       const device = await makeDevice(recipient.id);
       const { token } = await assignedStaff(recipient.id);
@@ -627,9 +627,9 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
 
       const other = await makeDevice((await makeRecipient()).id);
       const denied = await req("PATCH", `/devices/${other.deviceId}`, token, { label: "거실" });
-      expect([denied.status, denied.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      expect([denied.status, denied.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
       const missing = await req("PATCH", `/devices/${randomUUID()}`, token, { label: "거실" });
-      expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      expect([missing.status, missing.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
       const [row] = await db.select().from(devices).where(eq(devices.id, other.deviceId));
       expect(row).toMatchObject({ location: "BEDROOM", label: "안방" });
     });
@@ -756,15 +756,15 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(disconnected).toEqual([device.deviceId]);
     });
 
-    it("배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`, 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`이고 기기는 그대로 동작한다 (#958)", async () => {
+    it("배정되지 않은 생활지원사는 404 `RESOURCE_NOT_FOUND`, 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`이고 기기는 그대로 동작한다 (#958)", async () => {
       const recipient = await makeRecipient();
       const device = await makeDevice(recipient.id);
       await assignedStaff(recipient.id);
       const unassigned = await makeUser("CARE_WORKER");
       const res = await req("POST", `/devices/${device.deviceId}/revocation`, tokenOf(unassigned.id, "CARE_WORKER"));
-      expect([res.status, res.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      expect([res.status, res.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
       const missing = await req("POST", `/devices/${randomUUID()}/revocation`, tokenOf(unassigned.id, "CARE_WORKER"));
-      expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      expect([missing.status, missing.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
       const guardian = await makeUser("GUARDIAN", { agencyId: null });
       for (const token of [(await assignedStaff(recipient.id, "SOCIAL_WORKER")).token, tokenOf(guardian.id, "GUARDIAN")]) {
         const denied = await req("POST", `/devices/${device.deviceId}/revocation`, token);

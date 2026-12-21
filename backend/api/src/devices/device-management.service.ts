@@ -68,7 +68,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
 
   /**
    * 등록 코드 발급·상태 조회: 관리자 또는 그 대상자에게 배정된 생활지원사(F-DEV-01, 부록 B 334번, 이슈 #658).
-   * 배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`입니다.
+   * 배정되지 않은 생활지원사는 404 `RESOURCE_NOT_FOUND`입니다.
    */
   async function assertCodeIssuer(actor: DeviceActor, recipientId: string): Promise<void> {
     if (actor.role !== "ADMIN" && actor.role !== "CARE_WORKER") {
@@ -79,8 +79,8 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
 
   /**
    * 감지 폰 수정·폐기: 관리자 또는 그 기기의 대상자에게 배정된 생활지원사(F-DEV-05, 12/18 사용자 결정, 부록 B 356번, 보안 확인 전, #958).
-   * 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`, 배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`입니다.
-   * 기기의 대상자는 바뀌지 않으므로 바꾸기 전에 한 번 읽어 확인합니다. 없는 기기도 생활지원사에게는 `RECIPIENT_NOT_ASSIGNED`입니다(있는지를 알려 주지 않음).
+   * 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`, 배정되지 않은 생활지원사는 404 `RESOURCE_NOT_FOUND`입니다.
+   * 기기의 대상자는 바뀌지 않으므로 바꾸기 전에 한 번 읽어 확인합니다. 없는 기기도 생활지원사에게는 404 `RESOURCE_NOT_FOUND`입니다(있는지를 알려 주지 않음).
    */
   async function assertDeviceManager(actor: DeviceActor, deviceId: string): Promise<void> {
     if (actor.role === "ADMIN") {
@@ -91,7 +91,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
     }
     const row = await repo.findDeviceRow(db, deviceId);
     if (!row) {
-      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      throw notFound();
     }
     await assertRecipientAccess(db, actor, row.recipientId);
   }
@@ -186,7 +186,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
       const row = await repo.findRegistrationCode(db, codeId);
       if (!row) {
         // 생활지원사에게는 없는 코드와 담당이 아닌 코드를 같게 답합니다.
-        throw actor.role === "ADMIN" ? notFound() : appErrorOf("RECIPIENT_NOT_ASSIGNED");
+        throw notFound();
       }
       await assertRecipientAccess(db, actor, row.recipientId);
       const now = new Date(row.now);
@@ -203,7 +203,7 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
 
     /**
      * `GET /recipients/{recipientId}/devices` — 배정된 담당자와 관리자. 그 대상자의 기기만 돌려줍니다.
-     * 배정되지 않은 담당자는 403 `RECIPIENT_NOT_ASSIGNED`입니다(없는 대상자도 같은 응답).
+     * 배정되지 않은 담당자는 404 `RESOURCE_NOT_FOUND`입니다(없는 대상자도 같은 응답).
      */
     async listForRecipient(actor: DeviceActor, recipientId: string, query: DeviceListQuery): Promise<{ items: DeviceListItem[]; nextCursor: string | null }> {
       if (actor.role !== "ADMIN" && actor.role !== "CARE_WORKER" && actor.role !== "SOCIAL_WORKER") {

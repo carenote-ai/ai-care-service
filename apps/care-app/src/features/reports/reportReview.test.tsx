@@ -1,5 +1,6 @@
 // 이슈 #378: 사회복지사 보고서 화면(SW-030)의 종합 상태 "활동" 칸에 코드 `NO_RECORD`가 그대로 보이지 않는지 확인합니다.
 // 이슈 #399: 낙상 의심 이벤트 카드는 `reportId`가 있는 사건 줄에만 "사건 보고서 보기" 링크를 둡니다.
+import { INCIDENT_SCENARIOS } from "../../mocks/incidentScenarios.js";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DailyReportContent } from "@ai-care/contracts";
@@ -291,6 +292,22 @@ describe("SW-030·SW-031 다시 생성", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("사건 보고서(SW-031)에서 결과 분류를 골라 저장하면 승인 안내가 바뀌고, 사건 기록으로 가는 버튼이 있다 (이슈 1076)", async () => {
+    const harness = await loginAsSocialWorker();
+    const incident = harness.server.incidents.create({ silent: true, ...INCIDENT_SCENARIOS.record });
+    harness.server.reports.linkIncident(INCIDENT_REPORT_ID, incident.id);
+    await goTo(`/sw/reports/${INCIDENT_REPORT_ID}`);
+    expect(await screen.findByRole("button", { name: "사건 기록 보기" })).toBeTruthy();
+    expect(await screen.findByText("결과 분류가 필요합니다")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("radio", { name: "실제 낙상" }));
+    await waitFor(() => expect(harness.server.requests.some((r) => r.method === "PUT" && r.path.endsWith("/outcome"))).toBe(true));
+    await waitFor(() => expect(screen.queryByText("결과 분류가 필요합니다")).toBeNull());
+    // 저장한 뒤 보고서를 다시 받아 본문의 "결과 확인"이 서버 값과 맞게 됩니다.
+    const reportGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/reports/${INCIDENT_REPORT_ID}`).length;
+    await waitFor(() => expect(reportGets()).toBeGreaterThanOrEqual(2));
+    expect(screen.getByText("기관용·보호자용 미리 보기를 모두 열어야 승인할 수 있습니다")).toBeTruthy();
   });
 
   it("사건 보고서(SW-031)에도 다시 생성 버튼이 있다", async () => {

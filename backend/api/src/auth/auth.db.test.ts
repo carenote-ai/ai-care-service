@@ -936,7 +936,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     expect((await getAs(await tokenFor(worker.id, "CARE_WORKER"), "/worker-only")).statusCode).toBe(200);
   });
 
-  it("배정되지 않은 대상자 ID는 403 RECIPIENT_NOT_ASSIGNED이고, 배정된 대상자는 통과한다", async () => {
+  it("배정되지 않은 대상자 ID는 404 RESOURCE_NOT_FOUND이고, 배정된 대상자는 통과한다", async () => {
     const worker = await createUser();
     const social = await createUser({ role: "SOCIAL_WORKER" });
     const assigned = await createRecipient();
@@ -948,14 +948,14 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     const token = await tokenFor(worker.id, "CARE_WORKER");
     expect((await getAs(token, `/recipients/${assigned}`)).statusCode).toBe(200);
     const denied = await getAs(token, `/recipients/${unassigned}`);
-    expect(denied.statusCode).toBe(403);
-    expect(errorCode(denied)).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(denied.statusCode).toBe(404);
+    expect(errorCode(denied)).toBe("RESOURCE_NOT_FOUND");
     // 없는 대상자·UUID가 아닌 값도 같은 응답이다
-    expect(errorCode(await getAs(token, `/recipients/${randomUUID()}`))).toBe("RECIPIENT_NOT_ASSIGNED");
-    expect(errorCode(await getAs(token, "/recipients/not-a-uuid"))).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(errorCode(await getAs(token, `/recipients/${randomUUID()}`))).toBe("RESOURCE_NOT_FOUND");
+    expect(errorCode(await getAs(token, "/recipients/not-a-uuid"))).toBe("RESOURCE_NOT_FOUND");
     // 사회복지사도 배정되면 통과
     expect((await getAs(await tokenFor(social.id, "SOCIAL_WORKER"), `/recipients/${assigned}`)).statusCode).toBe(200);
-    expect(errorCode(await getAs(await tokenFor(social.id, "SOCIAL_WORKER"), `/recipients/${unassigned}`))).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(errorCode(await getAs(await tokenFor(social.id, "SOCIAL_WORKER"), `/recipients/${unassigned}`))).toBe("RESOURCE_NOT_FOUND");
   });
 
   it("보호자는 연결 중인 대상자만, 연결을 끊으면 403이다", async () => {
@@ -969,8 +969,8 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     ]);
     const token = await tokenFor(guardian.id, "GUARDIAN");
     expect((await getAs(token, `/recipients/${linked}`)).statusCode).toBe(200);
-    expect(errorCode(await getAs(token, `/recipients/${unlinked}`))).toBe("RECIPIENT_NOT_ASSIGNED");
-    expect(errorCode(await getAs(token, `/recipients/${other}`))).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(errorCode(await getAs(token, `/recipients/${unlinked}`))).toBe("RESOURCE_NOT_FOUND");
+    expect(errorCode(await getAs(token, `/recipients/${other}`))).toBe("RESOURCE_NOT_FOUND");
   });
 
   it("alertAssigneeOnly면 1·2차 배정자만 통과한다", async () => {
@@ -982,7 +982,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
       { recipientId, userId: plain.id, alertPriority: null },
     ]);
     expect((await getAs(await tokenFor(first.id, "CARE_WORKER"), `/recipients/${recipientId}/alert`)).statusCode).toBe(200);
-    expect(errorCode(await getAs(await tokenFor(plain.id, "CARE_WORKER"), `/recipients/${recipientId}/alert`))).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(errorCode(await getAs(await tokenFor(plain.id, "CARE_WORKER"), `/recipients/${recipientId}/alert`))).toBe("AUTH_ROLE_FORBIDDEN");
   });
 
   it("ACTIVE가 아닌 계정은 표시 없는 경로에서 403이고, 표시가 있으면 통과한다. 정지·역할 변경은 가드도 바로 반영한다", async () => {

@@ -194,8 +194,8 @@ describe.skipIf(!TEST_DB_URL)("보고서 챗봇의 권한 기반 검색 (#166)",
     const found = await search()({ userId: guardian }, "어땠나요");
     expect(reportIds(found)).toEqual([delivered]);
     expect(found.every((chunk) => chunk.contentPseudo.includes(guardian))).toBe(true);
-    await expect(search()({ userId: guardian }, "질문", { reportId: toSibling })).rejects.toMatchObject({ code: "RECIPIENT_NOT_ASSIGNED" });
-    await expect(search()({ userId: guardian }, "질문", { reportId: pending })).rejects.toMatchObject({ code: "RECIPIENT_NOT_ASSIGNED" });
+    await expect(search()({ userId: guardian }, "질문", { reportId: toSibling })).rejects.toMatchObject({ code: "RESOURCE_NOT_FOUND" });
+    await expect(search()({ userId: guardian }, "질문", { reportId: pending })).rejects.toMatchObject({ code: "RESOURCE_NOT_FOUND" });
     expect(reportIds(await search()({ userId: guardian }, "질문", { reportId: delivered }))).toEqual([delivered]);
   });
 
@@ -236,14 +236,14 @@ describe.skipIf(!TEST_DB_URL)("보고서 챗봇의 권한 기반 검색 (#166)",
     expect(reportIds(found)).toHaveLength(1);
   });
 
-  it("배정되지 않은 대상자·보고서를 범위로 보내면 403 RECIPIENT_NOT_ASSIGNED다", async () => {
+  it("배정되지 않은 대상자·보고서를 범위로 보내면 404 RESOURCE_NOT_FOUND다", async () => {
     const staff = await user("CARE_WORKER");
     const mine = await recipient();
     const other = await recipient();
     await assign(mine, staff);
     const otherReport = await report(other);
     for (const scope of [{ recipientId: other }, { reportId: otherReport }, { reportId: randomUUID() }]) {
-      await expect(search()({ userId: staff }, "질문", scope)).rejects.toMatchObject({ code: "RECIPIENT_NOT_ASSIGNED" });
+      await expect(search()({ userId: staff }, "질문", scope)).rejects.toMatchObject({ code: "RESOURCE_NOT_FOUND" });
     }
     expect(sentTexts).toEqual([]);
   });

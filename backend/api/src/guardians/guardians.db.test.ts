@@ -249,7 +249,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       expect((await call("POST", `/recipients/${randomUUID()}/guardian-invites`)).statusCode).toBe(404);
     });
 
-    it("배정되지 않은 사회복지사는 403 RECIPIENT_NOT_ASSIGNED, 생활지원사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 로그인하지 않으면 401 (#958)", async () => {
+    it("배정되지 않은 사회복지사는 404 RESOURCE_NOT_FOUND, 생활지원사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 로그인하지 않으면 401 (#958)", async () => {
       const recipientId = await makeRecipient();
       const { invite, guardianId, token } = await linkGuardian(recipientId);
       const socialWorker = await makeUser("SOCIAL_WORKER");
@@ -264,7 +264,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       ] as const;
       for (const [method, path] of calls) {
         const unassigned = await call(method, path, tokenOf(socialWorker.id, "SOCIAL_WORKER"));
-        expect([unassigned.statusCode, unassigned.json().error.code], `${method} ${path}`).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+        expect([unassigned.statusCode, unassigned.json().error.code], `${method} ${path}`).toEqual([404, "RESOURCE_NOT_FOUND"]);
         for (const t of [tokenOf(careWorker.id, "CARE_WORKER"), token]) {
           const res = await call(method, path, t);
           expect(res.statusCode, `${method} ${path}`).toBe(403);
@@ -280,7 +280,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       // 사회복지사에게는 없는 초대·연결도 배정 안 됨과 같게 답한다
       for (const path of [`/guardian-invites/${randomUUID()}`, `/guardians/${randomUUID()}`]) {
         const res = await call("DELETE", path, tokenOf(socialWorker.id, "SOCIAL_WORKER"));
-        expect([res.statusCode, res.json().error.code], path).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+        expect([res.statusCode, res.json().error.code], path).toEqual([404, "RESOURCE_NOT_FOUND"]);
       }
     });
 
@@ -318,7 +318,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
         ["DELETE", `/guardians/${otherGuardian.guardianId}`],
       ] as const) {
         const res = await call(method, path, swToken);
-        expect([res.statusCode, res.json().error.code], `${method} ${path}`).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+        expect([res.statusCode, res.json().error.code], `${method} ${path}`).toEqual([404, "RESOURCE_NOT_FOUND"]);
       }
     });
   });
@@ -454,7 +454,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       expect((await call("DELETE", `/guardians/${target.guardianId}`)).statusCode).toBe(204);
 
       expect(await canAccessRecipient(db, actor, recipientId)).toBe(false);
-      await expect(assertRecipientAccess(db, actor, recipientId)).rejects.toMatchObject({ code: "RECIPIENT_NOT_ASSIGNED" });
+      await expect(assertRecipientAccess(db, actor, recipientId)).rejects.toMatchObject({ code: "RESOURCE_NOT_FOUND" });
       expect((await call("GET", "/recipients", target.token)).json().data).toEqual([]);
       const list = await call("GET", `/recipients/${recipientId}/guardians`);
       expect((list.json().data as { id: string }[]).map((g) => g.id)).toEqual([other.guardianId]);

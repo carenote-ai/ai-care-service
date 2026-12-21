@@ -32,6 +32,7 @@ import type {
   UserAbsenceRequest,
   IncidentOutcomeRequest,
   IncidentReopeningResponse,
+  StateConfirmationResponse,
   CloseCheckReplyRequest,
   CloseCheckReplyResponse,
   DispatchCheckRequest,
@@ -213,6 +214,8 @@ export interface CareApi {
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
   /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
   reopenIncident(incidentId: string): Promise<IncidentReopeningResponse>;
+  /** "상태 확인됨"(`ST-020` 상태를 볼 수 없음, F-ESC-10). 119 자동 신고를 멈춥니다. */
+  confirmIncidentState(incidentId: string): Promise<StateConfirmationResponse>;
   /** 닫은 뒤 확인의 답(`ST-031` "119 신고"·"오탐 맞음", F-INC-10) */
   replyCloseCheck(incidentId: string, body: CloseCheckReplyRequest): Promise<CloseCheckReplyResponse>;
   /** 출동 뒤 도착 확인의 답(`ST-020` "도착함"·"가는 중"·"못 감", F-INC-11) */
@@ -361,6 +364,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     addTimelineNote: (incidentId, body) => incidents.addTimelineNote(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
+    confirmIncidentState: (incidentId) => incidents.confirmIncidentState(authed, incidentId),
     replyCloseCheck: (incidentId, body) => incidents.replyCloseCheck(authed, incidentId, body),
     replyDispatchCheck: (incidentId, body) => incidents.replyDispatchCheck(authed, incidentId, body),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),

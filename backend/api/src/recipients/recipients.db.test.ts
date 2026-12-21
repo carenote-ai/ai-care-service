@@ -304,7 +304,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       });
       expect(swap.status, swap.raw).toBe(200);
       expect((await req("GET", "/recipients", tokenOf(primary.id, "CARE_WORKER"))).body.data).toEqual([]);
-      expect((await req("GET", `/recipients/${id}`, tokenOf(primary.id, "CARE_WORKER"))).status).toBe(403);
+      expect((await req("GET", `/recipients/${id}`, tokenOf(primary.id, "CARE_WORKER"))).status).toBe(404);
     });
 
     it("목록 응답에 상세 주소·전화번호·비상연락망·기저질환이 없다(담당자와 관리자 모두)", async () => {
@@ -381,7 +381,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       await db.update(recipients).set({ status: "ACTIVE" }).where(eq(recipients.id, id));
       const guardian = await makeUser("GUARDIAN", { agencyId: null });
       const token = tokenOf(guardian.id, "GUARDIAN");
-      expect((await req("GET", `/recipients/${id}`, token)).status).toBe(403);
+      expect((await req("GET", `/recipients/${id}`, token)).status).toBe(404);
       await db.insert(guardians).values({ recipientId: id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
       const res = await req("GET", `/recipients/${id}`, token);
       expect(res.status, res.raw).toBe(200);
@@ -430,18 +430,18 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect((await req("GET", `/recipients/${id}/activity?date=2026-13-01`, token)).status).toBe(400);
       const outsider = await makeUser("CARE_WORKER");
       const denied = await req("GET", `/recipients/${id}/activity`, tokenOf(outsider.id, "CARE_WORKER"));
-      expect(denied.status).toBe(403);
-      expect(denied.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(denied.status).toBe(404);
+      expect(denied.body.error?.code).toBe("RESOURCE_NOT_FOUND");
     });
 
-    it("배정되지 않은 담당자의 상세·배정 조회는 403 RECIPIENT_NOT_ASSIGNED다", async () => {
+    it("배정되지 않은 담당자의 상세·배정 조회는 404 RESOURCE_NOT_FOUND다", async () => {
       const { id } = await assignedRecipient();
       const outsider = await makeUser("SOCIAL_WORKER");
       const token = tokenOf(outsider.id, "SOCIAL_WORKER");
       for (const url of [`/recipients/${id}`, `/recipients/${id}/assignments`]) {
         const res = await req("GET", url, token);
-        expect(res.status).toBe(403);
-        expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+        expect(res.status).toBe(404);
+        expect(res.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       }
     });
 
@@ -461,7 +461,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const missing = randomUUID();
       expect((await req("GET", `/recipients/${missing}`, adminToken)).status).toBe(404);
       const worker = await makeUser("CARE_WORKER");
-      expect((await req("GET", `/recipients/${missing}`, tokenOf(worker.id, "CARE_WORKER"))).status).toBe(403);
+      expect((await req("GET", `/recipients/${missing}`, tokenOf(worker.id, "CARE_WORKER"))).status).toBe(404);
       expect((await req("GET", `/recipients/not-a-uuid`, adminToken)).status).toBe(400);
     });
 
@@ -469,7 +469,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       const id = await createRecipient();
       expect((await req("GET", "/recipients", null)).status).toBe(401);
       const guardian = await makeUser("GUARDIAN", { agencyId: null });
-      expect((await req("GET", `/recipients/${id}`, tokenOf(guardian.id, "GUARDIAN"))).status).toBe(403);
+      expect((await req("GET", `/recipients/${id}`, tokenOf(guardian.id, "GUARDIAN"))).status).toBe(404);
     });
   });
 
@@ -654,7 +654,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
         ],
       });
       expect(res.status, res.raw).toBe(200);
-      expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(primary.id, "CARE_WORKER"))).status).toBe(403);
+      expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(primary.id, "CARE_WORKER"))).status).toBe(404);
       expect((await req("GET", `/recipients/${id}/assignments`, tokenOf(replacement.id, "CARE_WORKER"))).status).toBe(200);
     });
 
@@ -965,12 +965,12 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(audit).toEqual([expect.objectContaining({ actorId: social.id, detail: { changedCount: 4 } })]);
     });
 
-    it("배정되지 않은 사회복지사의 수정은 403 RECIPIENT_NOT_ASSIGNED이고 바뀌지 않는다", async () => {
+    it("배정되지 않은 사회복지사의 수정은 404 RESOURCE_NOT_FOUND이고 바뀌지 않는다", async () => {
       const id = await createRecipient();
       const other = await makeUser("SOCIAL_WORKER");
       const res = await req("PATCH", `/recipients/${id}`, tokenOf(other.id, "SOCIAL_WORKER"), { name: "가상침입" });
-      expect(res.status).toBe(403);
-      expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(res.status).toBe(404);
+      expect(res.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const [row] = await db.select().from(recipients).where(eq(recipients.id, id));
       expect(row!.name).toBe("가상대상자");
     });
@@ -1015,7 +1015,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       // 배정되지 않은 사회복지사는 못 바꾼다
       const other = await makeUser("SOCIAL_WORKER");
       const denied = await req("PATCH", `/recipients/${id}`, tokenOf(other.id, "SOCIAL_WORKER"), { isGuardianAlertEnabled: true });
-      expect([denied.status, denied.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      expect([denied.status, denied.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
       expect((await db.select().from(recipients).where(eq(recipients.id, id)))[0]!.isGuardianAlertEnabled).toBe(false);
     });
 
@@ -1057,7 +1057,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       // 상세 주소를 열지 않으므로 조회 감사 로그도 없습니다.
       expect(await auditOf("RECIPIENT_ADDRESS_VIEWED", id)).toHaveLength(0);
       const unassigned = await makeUser("SOCIAL_WORKER");
-      expect((await req("GET", `/recipients/${id}?view=edit`, tokenOf(unassigned.id, "SOCIAL_WORKER"))).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect((await req("GET", `/recipients/${id}?view=edit`, tokenOf(unassigned.id, "SOCIAL_WORKER"))).body.error?.code).toBe("RESOURCE_NOT_FOUND");
       for (const [token, label] of [
         [tokenOf(primary.id, "CARE_WORKER"), "CARE_WORKER"],
         [adminToken, "ADMIN"],
@@ -1107,12 +1107,12 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       }
     });
 
-    it("배정되지 않은 사회복지사는 403 RECIPIENT_NOT_ASSIGNED, 생활지원사·보호자는 403 AUTH_ROLE_FORBIDDEN이다", async () => {
+    it("배정되지 않은 사회복지사는 404 RESOURCE_NOT_FOUND, 생활지원사·보호자는 403 AUTH_ROLE_FORBIDDEN이다", async () => {
       const { id, primary } = await assignedRecipient();
       const outsider = await makeUser("SOCIAL_WORKER");
       const notAssigned = await req("GET", `/recipients/${id}/assignable-staff`, tokenOf(outsider.id, "SOCIAL_WORKER"));
-      expect(notAssigned.status).toBe(403);
-      expect(notAssigned.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(notAssigned.status).toBe(404);
+      expect(notAssigned.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const guardian = await makeUser("GUARDIAN");
       for (const token of [tokenOf(primary.id, "CARE_WORKER"), tokenOf(guardian.id, "GUARDIAN")]) {
         const res = await req("GET", `/recipients/${id}/assignable-staff`, token);
@@ -1172,7 +1172,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
       expect(byAdmin.status, byAdmin.raw).toBe(200);
     });
 
-    it("배정되지 않은 사회복지사의 배정 저장은 403 RECIPIENT_NOT_ASSIGNED이고 배정은 그대로다", async () => {
+    it("배정되지 않은 사회복지사의 배정 저장은 404 RESOURCE_NOT_FOUND이고 배정은 그대로다", async () => {
       const { id, primary, secondary, social } = await assignedRecipient();
       const outsider = await reachableUser("SOCIAL_WORKER");
       const res = await req("PUT", `/recipients/${id}/assignments`, tokenOf(outsider.id, "SOCIAL_WORKER"), {
@@ -1182,8 +1182,8 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
           { userId: outsider.id, alertPriority: null },
         ],
       });
-      expect(res.status).toBe(403);
-      expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(res.status).toBe(404);
+      expect(res.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const rows = await db.select().from(recipientAssignments).where(eq(recipientAssignments.recipientId, id));
       expect(rows.map((row) => row.userId).sort()).toEqual([primary.id, secondary.id, social.id].sort());
     });

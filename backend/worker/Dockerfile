@@ -11,6 +11,11 @@ RUN pnpm --filter @ai-care/worker deploy --prod /out
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 ENV NODE_ENV=production
 ENV DETECTION_CONFIG_PATH=/app/config/detection.yaml
+# 베이스 OS 패키지를 빌드 때 최신 보안 패치로 올리고(#1082, 보안 F13), 실행에 쓰지 않는 npm·npx·corepack·yarn 을 지웁니다.
+# 실행은 node dist/main.js 라 패키지 관리자가 필요 없고, 이미지 스캔 결과의 대부분이 npm 내장 부품이었습니다.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # 보고서 PDF(#143)를 만드는 Chromium과 한글 글꼴
 RUN apk add --no-cache chromium font-noto-cjk
 ENV CHROMIUM_PATH=/usr/bin/chromium-browser

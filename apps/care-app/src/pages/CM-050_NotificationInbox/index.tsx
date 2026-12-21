@@ -29,7 +29,10 @@ function InboxList({ channel, empty }: { channel: NotificationChannel; empty: st
     const target = targetOf(item, me.role);
     // 사건 알림의 열람은 사건 화면이 보고합니다. 그 밖의 알림은 도착 화면을 열 때 앱이 `READ`를 보고합니다(G-57).
     if (!isIncidentNotification(item) && !item.isRead) reportRead.mutate(item.id);
-    navigate(target.path, target.notificationId ? { state: { notificationId: target.notificationId } } : undefined);
+    navigate(
+      target.path,
+      target.notificationId ? { state: { notificationId: target.notificationId, ...(target.notificationType ? { notificationType: target.notificationType } : {}) } } : undefined,
+    );
   };
 
   if (list.isPending) return <ListState state="loading" />;

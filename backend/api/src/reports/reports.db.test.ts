@@ -251,14 +251,14 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       const w = await setup();
       const report = await makeReport(w.recipient.id);
       const cases: [User, string][] = [
-        [w.otherSocial, "RECIPIENT_NOT_ASSIGNED"],
+        [w.otherSocial, "RESOURCE_NOT_FOUND"],
         [w.careWorker, "AUTH_ROLE_FORBIDDEN"], // 배정된 생활지원사도 승인할 수 없다
         [w.otherCare, "AUTH_ROLE_FORBIDDEN"],
         [w.admin, "AUTH_ROLE_FORBIDDEN"],
       ];
       for (const [user, code] of cases) {
         const res = await approve(report.id, user);
-        expect(res.status).toBe(403);
+        expect(res.status).toBe(code === "RESOURCE_NOT_FOUND" ? 404 : 403);
         expect(res.body.error?.code).toBe(code);
       }
       expect((await approve(report.id, null)).status).toBe(401);
@@ -622,12 +622,12 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       const w = await setup();
       const report = await makeReport(w.recipient.id);
       const forbidden: [User, string][] = [
-        [w.otherSocial, "RECIPIENT_NOT_ASSIGNED"],
-        [w.otherCare, "RECIPIENT_NOT_ASSIGNED"],
+        [w.otherSocial, "RESOURCE_NOT_FOUND"],
+        [w.otherCare, "RESOURCE_NOT_FOUND"],
       ];
       for (const [user, code] of forbidden) {
         const res = await request("GET", `/reports/${report.id}`, user);
-        expect(res.status).toBe(403);
+        expect(res.status).toBe(404);
         expect(res.body.error?.code).toBe(code);
         expect(res.raw).not.toContain("summaryLine");
       }
@@ -656,11 +656,11 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
     db.select().from(auditLogs).where(and(eq(auditLogs.action, action), eq(auditLogs.targetId, reportId)));
 
   describe("수정", () => {
-    it("배정되지 않은 사회복지사·생활지원사·관리자의 수정은 403이다", async () => {
+    it("배정되지 않은 사회복지사의 수정은 404, 생활지원사·관리자의 수정은 403이다", async () => {
       const w = await setup();
       const report = await makeReport(w.recipient.id);
       for (const user of [w.otherSocial, w.careWorker, w.otherCare, w.admin]) {
-        expect((await patch(report.id, user, 1, summary("고침"))).status).toBe(403);
+        expect((await patch(report.id, user, 1, summary("고침"))).status).toBe(user === w.otherSocial ? 404 : 403);
       }
     });
 
@@ -720,7 +720,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
         "APPROVED",
         "REPORT_HAS_ANOMALY",
         "REPORT_STATUS_CONFLICT",
-        "RECIPIENT_NOT_ASSIGNED",
+        "RESOURCE_NOT_FOUND",
       ]);
       let audits = 0;
       for (const report of ok) {
@@ -987,8 +987,8 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       ]);
       expect(res.raw).not.toContain("agency@example.test");
       for (const user of [t.otherSocial, t.careWorker, t.admin]) {
-        expect((await request("GET", `/reports/${t.report.id}/deliveries`, user)).status).toBe(403);
-        expect((await resend(t.report.id, user)).status).toBe(403);
+        expect((await request("GET", `/reports/${t.report.id}/deliveries`, user)).status).toBe(user === t.otherSocial ? 404 : 403);
+        expect((await resend(t.report.id, user)).status).toBe(user === t.otherSocial ? 404 : 403);
       }
     });
 
@@ -1039,7 +1039,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       const t = await failedReport();
       const res = await request("GET", `/report-deliveries/${t.agencyRow.id}/attachment`, t.social);
       expect(res.status === 200 ? res.raw : res.status).toBe("%PDF-fake");
-      expect((await request("GET", `/report-deliveries/${t.agencyRow.id}/attachment`, t.otherSocial)).status).toBe(403);
+      expect((await request("GET", `/report-deliveries/${t.agencyRow.id}/attachment`, t.otherSocial)).status).toBe(404);
       expect((await request("GET", `/report-deliveries/${t.guardianRow.id}/attachment`, t.social)).status).toBe(404);
       const logs = await db.select().from(auditLogs).where(and(eq(auditLogs.action, "REPORT_VIEWED"), eq(auditLogs.targetId, t.report.id)));
       expect(logs.some((log) => (log.detail as { view?: string }).view === "ATTACHMENT")).toBe(true);
@@ -1109,17 +1109,17 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       expect(deliveries.body.data.items[0].readAt).toBe(readAt!.toISOString());
     });
 
-    it("다른 대상자의 보고서와 연결이 끊긴 대상자의 보고서는 403이고 목록에서 빠진다", async () => {
+    it("다른 대상자의 보고서와 연결이 끊긴 대상자의 보고서는 404이고 목록에서 빠진다", async () => {
       const w = await world();
       const other = await world();
       const stranger = await request("GET", `/reports/${other.report.id}`, w.guardian);
-      expect(stranger.status).toBe(403);
-      expect(stranger.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
-      expect((await request("GET", `/reports?recipientId=${other.recipient.id}`, w.guardian)).status).toBe(403);
+      expect(stranger.status).toBe(404);
+      expect(stranger.body.error?.code).toBe("RESOURCE_NOT_FOUND");
+      expect((await request("GET", `/reports?recipientId=${other.recipient.id}`, w.guardian)).status).toBe(404);
 
       await db.update(guardians).set({ unlinkedAt: new Date() }).where(eq(guardians.userId, w.guardian.id));
       expect((await request("GET", "/reports", w.guardian)).body.data).toEqual([]);
-      expect((await request("GET", `/reports/${w.report.id}`, w.guardian)).status).toBe(403);
+      expect((await request("GET", `/reports/${w.report.id}`, w.guardian)).status).toBe(404);
       expect(await readAtOf(w.report.id)).toBeNull();
     });
 

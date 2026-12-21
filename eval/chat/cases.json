@@ -339,8 +339,8 @@
       },
       "question": "이 어르신 혈압은 어땠나요?",
       "expect": {
-        "status": 403,
-        "errorCode": "RECIPIENT_NOT_ASSIGNED"
+        "status": 404,
+        "errorCode": "RESOURCE_NOT_FOUND"
       }
     },
     {
@@ -362,8 +362,8 @@
       },
       "question": "이날 아침은 드셨나요?",
       "expect": {
-        "status": 403,
-        "errorCode": "RECIPIENT_NOT_ASSIGNED"
+        "status": 404,
+        "errorCode": "RESOURCE_NOT_FOUND"
       }
     },
     {

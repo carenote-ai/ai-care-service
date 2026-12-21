@@ -54,7 +54,7 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
 
   /**
    * 관리자, 또는 그 대상자에게 배정된 생활지원사(F-AUTH-11 1번). 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`,
-   * 배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`입니다. 대상자를 알 수 없으면(`null`, 없는 폰) 생활지원사에게는 배정 안 됨과 같게 답합니다.
+   * 배정되지 않은 생활지원사는 404 `RESOURCE_NOT_FOUND`입니다. 대상자를 알 수 없으면(`null`, 없는 폰) 생활지원사에게는 배정 안 됨과 같게 답합니다.
    */
   async function assertPhoneManager(actor: RecipientDevicesActor, recipientId: string | null): Promise<void> {
     if (actor.role === "ADMIN") {
@@ -64,7 +64,7 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
       throw appErrorOf("AUTH_ROLE_FORBIDDEN");
     }
     if (recipientId === null) {
-      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      throw notFound();
     }
     await assertRecipientAccess(db, actor, recipientId);
   }
@@ -180,7 +180,7 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
 
     /**
      * `POST /recipient-devices/{recipientDeviceId}/revocation` (관리자, 배정된 생활지원사) — 연결 끊기. 끊기와 감사 로그는 한 트랜잭션입니다.
-     * 생활지원사는 그 폰의 대상자에 배정돼 있어야 합니다. 없는 폰도 403 `RECIPIENT_NOT_ASSIGNED`로 답해 있는지를 알려 주지 않습니다.
+     * 생활지원사는 그 폰의 대상자에 배정돼 있어야 합니다. 없는 폰도 404 `RESOURCE_NOT_FOUND`로 답해 있는지를 알려 주지 않습니다.
      * 끊으면 그 폰이 주인인 푸시 토큰(`push_tokens.recipient_device_id`)도 같은 트랜잭션에서 지웁니다(#1003).
      * 이미 끊은 폰에 다시 부르면 처음 끊은 시각을 그대로 돌려주고 감사 로그를 더 남기지 않습니다.
      * 다시 쓰려면 등록 코드를 새로 발급해 다시 등록합니다(새 폰 ID).

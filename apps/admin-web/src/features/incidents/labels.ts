@@ -6,6 +6,7 @@ import type {
   EmergencyCallResult,
   EmergencyCallTrigger,
   EscalationPhase,
+  IncidentListItem,
   IncidentOutcome,
   IncidentStatus,
   IncidentType,
@@ -61,6 +62,21 @@ export const CLOSE_METHOD_LABEL: Record<CloseMethod, string> = {
   CALL_119: "119",
   NEW_INCIDENT: "새 사건으로 이어짐",
 };
+
+/**
+ * 사건 표(`AD-060`)의 "상태" 칸 글자. 새 사건으로 이어져 끝난 사건(`closeMethod`가 `NEW_INCIDENT`)은 조치로 끝난 것이 아니라서
+ * "조치 완료" 대신 "새 사건으로 이어짐"을 씁니다. 담당자 앱 사건 목록(`apps/care-app/src/features/incidentList/view.ts`의 `statusText`)과 같은 글자입니다(이슈 1065).
+ */
+export function statusText(item: Pick<IncidentListItem, "status" | "closeMethod">): string {
+  if (item.closeMethod === "NEW_INCIDENT") return CLOSE_METHOD_LABEL.NEW_INCIDENT;
+  return STATUS_LABEL[item.status];
+}
+
+/** 사건 표의 "조치" 칸 글자. 조치 전이면 "조치 전". 새 사건으로 이어져 끝난 사건은 조치한 것이 아니라서 `null`(칸을 비움, 담당자 앱의 `actionText`와 같음). */
+export function actionText(item: Pick<IncidentListItem, "action" | "closeMethod">): string | null {
+  if (item.closeMethod === "NEW_INCIDENT") return null;
+  return item.action ? ACTION_LABEL[item.action.actionType] : "조치 전";
+}
 
 export const OUTCOME_LABEL: Record<IncidentOutcome, string> = { REAL_FALL: "실제 낙상", FALSE_ALARM: "오탐", OTHER: "기타" };
 

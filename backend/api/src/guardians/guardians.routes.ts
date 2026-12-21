@@ -8,7 +8,7 @@ import { createGuardianLinkService } from "./guardian-link.service.js";
 import { createGuardiansService, type GuardiansDeps } from "./guardians.service.js";
 
 // 보호자 초대 코드와 연결 API (명세 06장 2-2, 이슈 #119). 관리자와 그 대상자에게 배정된 사회복지사가 씁니다(#958, 보안 확인 전).
-// 배정 확인은 서비스가 합니다(배정되지 않은 사회복지사는 403 `RECIPIENT_NOT_ASSIGNED`).
+// 배정 확인은 서비스가 합니다(배정되지 않은 사회복지사는 404 `RESOURCE_NOT_FOUND`).
 // 보호자 가입은 `POST /users`(`users/signup.routes.ts`)입니다. 로그인한 보호자의 추가 연결 `POST /guardians`(`GD-040`, `P1`, #1002)는 보호자만 씁니다.
 
 export type GuardianRoutesDeps = GuardiansDeps & { jwtSecret: string };

@@ -21,6 +21,7 @@ import { useExtendContactView, useIncidentCache, useIncidentClips, useIncidentDe
 import { CONFIRM_HEADLINE, LYING_DIRECT_CLOSE } from "./actionConfirm.js";
 import { useActionFlow } from "./useActionFlow.js";
 import { REOPEN_CONFIRM_TEXT, useReopenFlow } from "./useReopenFlow.js";
+import { STATE_CONFIRM_TEXT, useStateConfirmFlow } from "./useStateConfirmFlow.js";
 import { CONFIRM_FALSE_TEXT, OUTCOME_ANCHOR_ID, notificationTypeFrom, useCloseCheckFlow, useDispatchCheckFlow, type CheckNotice } from "./useCheckReply.js";
 import { useNowMs } from "./useNowMs.js";
 import { isLyingCheck, screenFor, stripContact, type ActionButtonKey } from "./view.js";
@@ -77,6 +78,7 @@ export function IncidentScreen() {
   const extend = useExtendContactView(accountId, incidentId);
   const actionFlow = useActionFlow(accountId, incidentId, me?.name ?? "");
   const reopenFlow = useReopenFlow(accountId, incidentId);
+  const stateFlow = useStateConfirmFlow(accountId, incidentId);
   const closeCheck = useCloseCheckFlow(accountId, incidentId);
   const onArrived = useCallback(() => focusOutcome(), []);
   const dispatchCheck = useDispatchCheckFlow(accountId, incidentId, onArrived);
@@ -265,6 +267,8 @@ export function IncidentScreen() {
         onSelectAction={selectResponseAction}
         saveFailure={saveFailure}
         actionNotice={actionFlow.notice}
+        onConfirmState={stateFlow.start}
+        stateNotice={stateFlow.notice}
         live={
           live.state ? (
             <LiveTimePanel title="실시간" state={live.state} extend={live.extend} notice={live.notice ?? live.skeleton.notice}>
@@ -291,6 +295,13 @@ export function IncidentScreen() {
       />
       {confirm}
       {closeCheckDialog}
+      {/* "상태 확인됨"(F-ESC-10)의 확인 창(명세 05장 11 `ST-020` 상태 확인됨). */}
+      {stateFlow.dialog ? (
+        <ConfirmDialog open title="상태 확인됨" confirmLabel="상태 확인됨" onConfirm={stateFlow.dialog.confirm} onCancel={stateFlow.dialog.cancel} busy={stateFlow.dialog.busy}>
+          <p>{STATE_CONFIRM_TEXT}</p>
+          {stateFlow.dialog.message ? <Alert tone="danger">{stateFlow.dialog.message}</Alert> : null}
+        </ConfirmDialog>
+      ) : null}
     </>
   );
 }
