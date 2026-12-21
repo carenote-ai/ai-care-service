@@ -124,10 +124,10 @@ def mock_incidents() -> list[dict]:
     ]
 
 
-def load(conn) -> list[dict]:
-    """대역 표를 새로 만들고 연출 사건을 넣음. 넣은 사건 목록을 돌려줌."""
+def load(conn, train_extra: int = 0) -> list[dict]:
+    """대역 표를 새로 만들고 연출 사건을 넣음. train_extra 만큼 재학습 시험용 라벨 사건을 더함. 넣은 사건 목록을 돌려줌."""
     schema = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
-    rows = mock_incidents()
+    rows = mock_incidents() + training_incidents(train_extra)
     with conn, conn.cursor() as cur:
         cur.execute(schema)
         for r in rows:
@@ -136,18 +136,46 @@ def load(conn) -> list[dict]:
                 (r["incident_id"], r["start_type"], r["is_test"], r["detected_at"], json.dumps(r["clips"])),
             )
             cur.execute(
-                "INSERT INTO shadow_mock.ml_training_incidents (incident_id, start_type, is_test, label, false_alarm_reason, close_method) VALUES (%s, %s, %s, %s, %s, %s)",
-                (r["incident_id"], r["start_type"], r["is_test"], *r["label"]),
+                "INSERT INTO shadow_mock.ml_training_incidents"
+                " (incident_id, recipient_key, start_type, is_test, score, clips, label, false_alarm_reason, close_method)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (r["incident_id"], r.get("recipient_key", "mock-recipient-0"), r["start_type"], r["is_test"],
+                 r.get("score", 0.8), json.dumps(r["clips"]), *r["label"]),
             )
+    return rows
+
+
+def training_incidents(n: int, recipients: int = 10) -> list[dict]:
+    """재학습 Job 시험용 라벨 사건 n건(넘어짐·앉기 번갈아, 대상자 recipients명에 나눔). 번호는 1000번부터."""
+    base = datetime(2026, 12, 18, 0, 0, tzinfo=timezone.utc)
+    rows = []
+    for k in range(n):
+        fall = k % 2 == 0
+        rows.append({
+            "incident_id": f"5a000000-0000-4000-8000-{1000 + k:012d}",
+            "name": f"train_{'fall' if fall else 'sit'}_{k}",
+            "recipient_key": f"mock-recipient-{k % recipients}",
+            "start_type": "FALL",
+            "is_test": True,
+            "score": 0.8,
+            "label": ("REAL_FALL", None, "VISIT") if fall else ("FALSE_ALARM", "SIT_OR_LIE", "SCREEN_ONLY"),
+            "detected_at": base + timedelta(minutes=k),
+            "clips": [make_clip("fall" if fall else "sit", 15, seed=1000 + k)],
+        })
     return rows
 
 
 def main() -> None:
     import psycopg2
 
+    import argparse
+
+    p = argparse.ArgumentParser()
+    p.add_argument("--train-extra", type=int, default=0, help="재학습 Job 시험용 라벨 사건 수(기본 0: 섀도 판정·평가 시험용 7건만)")
+    a = p.parse_args()
     conn = psycopg2.connect(os.environ["DB_URL"])
     try:
-        rows = load(conn)
+        rows = load(conn, a.train_extra)
     finally:
         conn.close()
     for r in rows:

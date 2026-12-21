@@ -410,6 +410,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
           action: latest ? { actionType: latest.actionType, actedAt: latest.actedAt.toISOString() } : null,
           outcome: row.outcome,
           emergencyCall: callOf(callById.get(row.id)),
+          closeMethod: row.closeMethod,
           myPermissions: { view: access.view, contactViewUntil: iso(access.contactViewUntil) },
         });
       }

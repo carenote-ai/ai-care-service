@@ -94,14 +94,19 @@ export async function countTodayFailedPush(db: DbExecutor, scope: OverviewScope,
   return row?.count ?? 0;
 }
 
-/** 쓰는 중(`ACTIVE`)인 기기의 온라인·끊김 수. 끊김은 `offline_since`가 있는 기기입니다(끊김 점검이 기록). */
-export async function countDevices(db: DbExecutor, agencyId: string | null): Promise<{ online: number; offline: number }> {
+/**
+ * 쓰는 중(`ACTIVE`)인 기기의 온라인·끊김 수. 끊김은 마지막 heartbeat가 없거나 `offlineThresholdSec`보다 오래된 기기입니다.
+ * 기기 목록(`AD-050`)·대시보드(`loadDashboardSummary`)와 같은 기준입니다. `offline_since`로 세면 heartbeat를 한 번도 보내지 않은 기기와
+ * 끊김 점검이 아직 기록하지 않은 기기가 온라인에 들어가 화면마다 수가 달랐습니다(#1054).
+ */
+export async function countDevices(db: DbExecutor, agencyId: string | null, offlineThresholdSec: number): Promise<{ online: number; offline: number }> {
+  const stale = sql`(${devices.lastHeartbeatAt} IS NULL OR ${devices.lastHeartbeatAt} <= now() - make_interval(secs => ${offlineThresholdSec}::int))`;
   const conditions: SQL[] = [eq(devices.status, "ACTIVE")];
   if (agencyId !== null) conditions.push(eq(recipients.agencyId, agencyId));
   const [row] = await db
     .select({
-      online: sql<number>`(count(*) FILTER (WHERE ${devices.offlineSince} IS NULL))::int`,
-      offline: sql<number>`(count(*) FILTER (WHERE ${devices.offlineSince} IS NOT NULL))::int`,
+      online: sql<number>`(count(*) FILTER (WHERE NOT ${stale}))::int`,
+      offline: sql<number>`(count(*) FILTER (WHERE ${stale}))::int`,
     })
     .from(devices)
     .innerJoin(recipients, eq(recipients.id, devices.recipientId))

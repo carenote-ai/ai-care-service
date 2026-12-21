@@ -10,7 +10,7 @@ import org.json.JSONObject
  *
  * - [configVersion]은 서버가 감지 값으로 만든 값(해시 12자)이고 앱은 이벤트에 그대로 싣기만 합니다(06장 3-1, 03 F-DET-03).
  * - 취침 시간대(`recipient.sleepStart`·`sleepEnd`)와 `meta.serverTime`은 낙상 점수의 시간대 맥락에 씁니다([timeContext], 이슈 #629).
- * - 판정에 쓰지 않고 받아만 두는 값(바닥 기준선, 영상 송출 동의, `detection.shadow`의 기록 기준값)은
+ * - 판정에 쓰지 않고 받아만 두는 값(바닥 기준선, 영상 송출 동의)은
  *   [text]에 그대로 있습니다(이슈 #627 할 일 9번). "데모 모드 허용"은 [isDemoModeAllowed]로 읽습니다(#162). 응답에는 대상자 이름·주소가 없습니다.
  * - [text]에는 위치 라벨이 있으므로 로그에 남기지 않습니다.
  */
@@ -38,6 +38,11 @@ class DeviceSettings private constructor(
      */
     val shadowModelSha256: String?,
     /**
+     * 기록 전용 메시지(`SHADOW_FALL_RECORD`) 기준값(`detection.shadow`의 `record*`, 03 F-DET-02, 이슈 #596). 판정에는 쓰지 않습니다.
+     * 하나라도 없거나 형식이 틀리면 `null`이고 기록 전용 메시지를 보내지 않습니다. 이 값 때문에 설정 전체를 버리지 않습니다.
+     */
+    val shadowRecord: ShadowRecordRules?,
+    /**
      * 취침 시간대와 서버 시각과의 차이(02 F-DEV-04 "기기 시각", 06장 3-9). 이 응답의 `recipient`와 `meta.serverTime`, 응답을 받은 때의 기기 시각에서 만듭니다.
      * 하나라도 없거나 형식이 틀리면 `null`이고, 판정은 시간대 가점을 더하지 않고 `isSleepHours`를 싣지 않습니다. 이 값 때문에 설정 전체를 버리지는 않습니다.
      */
@@ -47,6 +52,12 @@ class DeviceSettings private constructor(
      * 칸이 없거나 불리언이 아니면 거짓으로 읽습니다(데모를 열지 않는 쪽). 이 값 때문에 설정 전체를 버리지는 않습니다.
      */
     val isDemoModeAllowed: Boolean,
+    /**
+     * 대상자가 운영 중인지(`recipient.status == ACTIVE`, 02 F-DEV-06 2번, 부록 B 356번, #958). 거짓이면 `DT-040`이 "운영 준비 중"을 보입니다.
+     * 판정에는 쓰지 않습니다(운영 전 낙상은 서버가 409 `RECIPIENT_NOT_ACTIVE`로 거부). 칸이 없으면(이 칸을 주기 전의 서버) 운영 중으로 읽습니다(contracts와 같음).
+     * 문자열이 아닌 값도 운영 중으로 읽어 설정 전체를 버리지 않습니다.
+     */
+    val isRecipientActive: Boolean,
     /** 응답을 받은 때의 기기 시각(1970년부터의 밀리초). 모르면 `null`. 저장소가 응답과 함께 둡니다([DeviceConfigRepository]). */
     val receivedAtEpochMs: Long?,
     /** 받은 응답 본문 그대로. 저장소에 이 글을 두고, 다시 켤 때 [parse]로 읽습니다. */
@@ -93,8 +104,10 @@ class DeviceSettings private constructor(
                 floorLineY = floorLineYOf(data),
                 minSupportedAppVersion = minVersion,
                 shadowModelSha256 = shadowModelSha256Of(detection),
+                shadowRecord = ShadowRecordRules.fromDetection(detection),
                 timeContext = timeContextOf(root, data, receivedAtEpochMs),
                 isDemoModeAllowed = data.optJSONObject("device")?.opt("isDemoModeAllowed") == true,
+                isRecipientActive = isRecipientActiveOf(data),
                 receivedAtEpochMs = receivedAtEpochMs,
                 text = text,
             )
@@ -108,6 +121,14 @@ class DeviceSettings private constructor(
                 serverTime = root.optJSONObject("meta")?.opt("serverTime"),
                 receivedAtEpochMs = receivedAtEpochMs,
             )
+        }
+
+        /** contracts `RecipientStatus`의 운영 중 값 */
+        private const val RECIPIENT_ACTIVE = "ACTIVE"
+
+        private fun isRecipientActiveOf(data: JSONObject): Boolean {
+            val status = data.optJSONObject("recipient")?.opt("status") as? String ?: return true
+            return status == RECIPIENT_ACTIVE
         }
 
         /** contracts `CameraLocation`의 침실 값 */

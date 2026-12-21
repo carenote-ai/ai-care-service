@@ -174,6 +174,11 @@ export function createReportsService(deps: ReportsDeps) {
       if (isBulk && report.hasAnomaly) {
         throw appErrorOf("REPORT_HAS_ANOMALY");
       }
+      // "입력이 바뀜"이 켜져 있으면 이 판은 바뀌기 전 기록으로 만든 것이라 승인하지 않습니다. 다시 생성하면 꺼집니다(F-VLOG-02 8번, #972).
+      // 기록 변경도 같은 (대상자, 날짜) 잠금 안에서 표시를 켜므로, 잠금을 잡은 뒤의 이 값이 승인 시점의 기록과 맞습니다.
+      if (report.isInputChanged) {
+        throw appErrorOf("REPORT_INPUT_CHANGED");
+      }
       if (report.type === "INCIDENT") {
         const outcome = report.incidentId === null ? null : await repo.findIncidentOutcome(tx, report.incidentId);
         if (outcome === null) {
@@ -529,6 +534,7 @@ export function createReportsService(deps: ReportsDeps) {
      * - 404: 없는 보고서. 403 `RECIPIENT_NOT_ASSIGNED`: 배정되지 않은 사회복지사.
      * - 409 `REPORT_STATUS_CONFLICT`(`details.status`): `PENDING_REVIEW`가 아님(이미 승인됨 포함).
      * - 409 `REPORT_OUTCOME_REQUIRED`: 결과 분류가 없는 사건 보고서. 409 `REPORT_PREVIEW_REQUIRED`: 기관용·보호자용 미리 보기를 둘 다 확인하지 않은 사건 보고서.
+     * - 409 `REPORT_INPUT_CHANGED`: "입력이 바뀜"이 켜진 일일 리포트. 다시 생성한 판만 승인합니다(일괄 승인도 그 건만 거부, #972).
      */
     approve(actor: ReportActor, reportId: string, traceId: string): Promise<ReportApprovalResponse> {
       return approveOne(actor, reportId, traceId, false);

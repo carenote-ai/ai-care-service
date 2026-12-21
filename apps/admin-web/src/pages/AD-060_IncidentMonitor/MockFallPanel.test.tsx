@@ -7,7 +7,7 @@ import { App } from "../../App";
 import { ROUTES } from "../../routes";
 import { createServices } from "../../services";
 import { SessionProvider } from "../../session/SessionProvider";
-import { installHistoryFakes } from "../../testing/fake/incidentHistory";
+import { incident, installHistoryFakes } from "../../testing/fake/incidentHistory";
 import { error, FakeServer, json, TEST_PASSWORD } from "../../testing/fakeServer";
 
 const SIMULATOR = "50000000-0000-4000-8000-000000000003";
@@ -21,7 +21,7 @@ function targets(enabled: boolean, devices: Array<{ deviceId: string; label: str
 
 async function openIncidents(server: FakeServer) {
   // 같은 화면의 사건 표(#137)가 부르는 경로도 가짜로 둡니다.
-  installHistoryFakes(server);
+  const history = installHistoryFakes(server);
   const services = createServices(server.fetch, "/api/v1");
   render(
     <MemoryRouter initialEntries={[ROUTES.incidents]}>
@@ -34,6 +34,7 @@ async function openIncidents(server: FakeServer) {
   fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: TEST_PASSWORD } });
   fireEvent.click(screen.getByRole("button", { name: "로그인" }));
   await screen.findByRole("heading", { name: "사건 모니터", level: 1 });
+  return history;
 }
 
 afterEach(cleanup);
@@ -97,6 +98,26 @@ describe("AD-060 사건 모니터의 모의 낙상 구역 (이슈 415)", () => {
     fireEvent.click(screen.getByRole("link", { name: "사건 타임라인 열기" }));
     await screen.findByRole("dialog", { name: /타임라인/ });
     expect(server.requests.some((r) => r.path === `/incidents/${INCIDENT}/timeline`)).toBe(true);
+  });
+
+  it("보내면 새로 고침을 누르지 않아도 사건 표 맨 위에 새 사건이 나온다 (이슈 1039)", async () => {
+    let history: Awaited<ReturnType<typeof openIncidents>> | null = null;
+    const server = new FakeServer()
+      .on("GET", "/mock-fall-targets", targets(true, [{ deviceId: SIMULATOR, label: "시뮬레이터", recipientCode: "TEST-S01", activeIncidentId: null }]))
+      .on("POST", "/mock-falls", () => {
+        history?.incidents.unshift(incident(9, { displayNo: "FALL-20261212-0009", isTest: true }));
+        return json(201, { data: { incidentId: INCIDENT, displayNo: "FALL-20261212-0009", scenario: "LYING", status: "NOTIFYING_1ST" }, meta: { traceId: "t" } });
+      });
+    history = await openIncidents(server);
+    await screen.findByRole("rowheader", { name: "INC-20261208-0001" });
+    expect(screen.queryByRole("rowheader", { name: /FALL-20261212-0009/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("radio", { name: "시뮬레이터 · TEST-S01" }));
+    fireEvent.click(screen.getByRole("button", { name: "모의 낙상 보내기" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "모의 낙상 보내기" })).getByRole("button", { name: "보내기" }));
+    await screen.findByText("모의 낙상을 보냈습니다.");
+    await screen.findByRole("rowheader", { name: /FALL-20261212-0009/ });
+    const rows = screen.getAllByRole("rowheader", { name: /FALL-20261212-0009|INC-20261208-0001/ });
+    expect(rows[0]!.textContent).toContain("FALL-20261212-0009");
   });
 
   it("각본을 '회복'으로 바꾸면 그 값으로 보내고, 확인 창에서 취소하면 보내지 않는다", async () => {

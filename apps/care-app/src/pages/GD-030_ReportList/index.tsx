@@ -6,7 +6,8 @@ import { AppShell } from "../../components/AppShell.js";
 import { useGuardianRecipients } from "../../features/home/queries.js";
 import { useGuardianReportList } from "../../features/reports/guardianQueries.js";
 import { GuardianReportRows } from "../../features/reports/GuardianReportRows.js";
-import { ROUTES } from "../../routes.js";
+import { useSession } from "../../session/SessionProvider.js";
+import { roleHome } from "../../session/destination.js";
 import type { GuardianReportListItem } from "@ai-care/contracts";
 
 /** 날짜 최신순 목록을 달(`YYYY-MM`)별로 묶습니다. */
@@ -24,6 +25,7 @@ const monthLabel = (month: string) => `${month.slice(0, 4)}년 ${Number(month.sl
 /** GD-030 보고서 목록(명세 05장, 04 F-RPT-09): 전달받은 보고서를 날짜순으로 달별로 묶습니다. 누르면 `GD-031`. */
 export function GuardianReportList() {
   const navigate = useNavigate();
+  const { me } = useSession();
   const list = useGuardianReportList();
   const loaded = list.data?.pages.flatMap((page) => page.items) ?? [];
   const elders = useGuardianRecipients().data ?? [];
@@ -42,7 +44,7 @@ export function GuardianReportList() {
       {list.isPending ? (
         <ListState state="loading" />
       ) : list.isError && isForbidden(list.error) ? (
-        <ForbiddenNotice onHome={() => navigate(ROUTES.guardianHome)} />
+        <ForbiddenNotice onHome={() => navigate(roleHome(me?.role))} />
       ) : list.isError && !list.data ? (
         <ListState state="error" onRetry={() => void list.refetch()} />
       ) : loaded.length === 0 ? (

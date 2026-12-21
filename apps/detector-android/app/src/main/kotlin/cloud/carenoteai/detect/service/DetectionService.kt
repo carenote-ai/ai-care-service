@@ -31,6 +31,7 @@ import cloud.carenoteai.detect.api.ShadowModelApi
 import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.config.DeviceConfigSync
 import cloud.carenoteai.detect.config.DeviceSettings
+import cloud.carenoteai.detect.config.LiveVideoQuality
 import cloud.carenoteai.detect.heartbeat.CameraHealth
 import cloud.carenoteai.detect.heartbeat.DarknessMeter
 import cloud.carenoteai.detect.heartbeat.DeviceVitals
@@ -53,6 +54,7 @@ import cloud.carenoteai.detect.pose.FrameThrottle
 import cloud.carenoteai.detect.pose.PoseAnalyzer
 import cloud.carenoteai.detect.pose.PoseFrame
 import cloud.carenoteai.detect.push.DeviceCommand
+import cloud.carenoteai.detect.push.FcmTokenReporter
 import cloud.carenoteai.detect.live.LiveKitPublisher
 import cloud.carenoteai.detect.realtime.IncidentMode
 import cloud.carenoteai.detect.realtime.LiveStream
@@ -60,7 +62,11 @@ import cloud.carenoteai.detect.realtime.RealtimeClient
 import cloud.carenoteai.detect.realtime.StatePollTiming
 import cloud.carenoteai.detect.realtime.StatePoller
 import cloud.carenoteai.detect.realtime.WsMessages
+import cloud.carenoteai.detect.judge.secToMs
+import cloud.carenoteai.detect.shadow.ScoredWindow
 import cloud.carenoteai.detect.shadow.ShadowModelStore
+import cloud.carenoteai.detect.shadow.ShadowRecordGate
+import cloud.carenoteai.detect.shadow.ShadowScorer
 import cloud.carenoteai.detect.shadow.ShadowModelSync
 import cloud.carenoteai.detect.shadow.ShadowModelSyncOutcome
 import cloud.carenoteai.detect.storage.DeviceCredentialStore
@@ -109,6 +115,23 @@ class DetectionService : LifecycleService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isRevoked = false
     private val shadowModelStore by lazy { shadowModelStoreOf(this) }
+
+    // 섀도 낙상 모델(03 F-DET-02, #596). 기록용이고 판정·경보에 쓰지 않습니다. 추론은 이 스레드에서만 해 판정 스레드를 막지 않습니다.
+    private val shadowExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val shadowRecordGate = ShadowRecordGate(
+        rules = { active?.settings?.shadowRecord },
+        lookbackMs = { active?.settings?.rules?.let { secToMs(it.clipBeforeSec + it.clipAfterSec) } ?: 0L },
+    )
+    private val shadowScorer by lazy {
+        ShadowScorer(
+            shadowModelStore,
+            shadowExecutor,
+            historyMs = { active?.settings?.rules?.let { secToMs((it.clipBeforeSec + it.clipAfterSec + it.stillConfirmSec + it.recoveryHoldSec) * SHADOW_HISTORY_MARGIN) } ?: 0L },
+            onWindow = ::onShadowWindow,
+            onCandidate = shadowRecordGate::onRuleCandidate,
+            onError = { e -> Log.w(TAG, "섀도 추론 실패: ${e.javaClass.simpleName}") },
+        )
+    }
     private val outbox by lazy { outboxOf(this) }
 
     // 활동 요약(#113). 낙상 기록과 보관함·전송 줄이 달라 서로 막거나 밀어내지 않습니다.
@@ -223,9 +246,11 @@ class DetectionService : LifecycleService() {
         DetectionStatus.isAppUpdateNeeded = settings.isUpdateNeeded(BuildConfig.VERSION_NAME)
         // "데모 모드 허용"은 감지 값이 아니라 설정 버전이 바뀌지 않으므로, 같은 버전이어도 받을 때마다 반영합니다(#162).
         DemoInput.onAllowedChanged(settings.isDemoModeAllowed)
+        // 대상자 운영 상태도 설정 버전과 상관없이 바뀝니다(#958). 판정에는 쓰지 않고 `DT-040` 표시만 바꿉니다.
+        DetectionStatus.onRecipientStatus(settings.isRecipientActive)
         val current = active
         if (current == null) {
-            active = ActiveDetection(settings, incidentMode::isRecoveryPending, shadowModelStore::version)
+            active = ActiveDetection(settings, incidentMode::isRecoveryPending, shadowScorer)
             onSettingsChanged()
             // 처음 설정을 받으면 상태 조회 주기를 알게 되므로 바로 한 번 부르고 주기를 시작합니다.
             statePoller?.pollNow()
@@ -274,6 +299,8 @@ class DetectionService : LifecycleService() {
             fpsMeter.onFrame()
             DetectionStatus.onPose(frame)
             processor.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis())
+            // 판정이 끝난 뒤 좌표만 넘깁니다. 추론은 섀도 스레드에서 합니다(#596).
+            active?.let { shadowScorer.offer(frame, currentInferenceFps(it.settings)) }
         }
         analyzer = poseAnalyzer
         DemoInput.inferenceFps = inferenceFps
@@ -401,7 +428,10 @@ class DetectionService : LifecycleService() {
     private fun startHeartbeat() {
         if (heartbeatScheduler != null) return
         val credentialStore = DeviceCredentialStore(this)
-        val sender = HeartbeatSender(DeviceEventApi(BuildConfig.VERSION_NAME), { credentialStore.load() }, System::currentTimeMillis)
+        // 서버가 아직 받지 않은 FCM 토큰은 heartbeat에 실어 알립니다(이슈 #1004). 켤 때 한 번 다시 받아 둡니다.
+        val fcmTokens = FcmTokenReporter.of(this)
+        FcmTokenReporter.refresh(this, fcmTokens)
+        val sender = HeartbeatSender(DeviceEventApi(BuildConfig.VERSION_NAME), { credentialStore.load() }, System::currentTimeMillis, fcmTokens)
         val scheduler = SingleThreadEventScheduler()
         heartbeatScheduler = scheduler
         var intervalSec: Int? = active?.settings?.device?.heartbeatIntervalSec
@@ -438,6 +468,12 @@ class DetectionService : LifecycleService() {
                 }
             }
         } ?: device.inferenceFps
+        // 자세 분석이 먼저: 마지막 발열 단계까지 내려가면 영상 송출만 멈추고, 풀린 상태가 이어지면 다시 보냅니다(03 F-DET-07, #1017).
+        liveStream?.let { stream ->
+            val wasPaused = stream.isPausedForSlow
+            stream.onSlow(throttle?.isAtLowestStep == true, now, device.streamResumeHoldSec)
+            if (stream.isPausedForSlow != wasPaused) Log.i(TAG, if (stream.isPausedForSlow) "느려져 영상 송출 멈춤" else "영상 송출 다시 시작")
+        }
         val state = HeartbeatState(
             batteryPct = vitals.batteryPct,
             isCharging = vitals.isCharging,
@@ -470,7 +506,10 @@ class DetectionService : LifecycleService() {
         if (realtime != null) return
         val credentialStore = DeviceCredentialStore(this)
         streamDeviceId = credentialStore.load()?.deviceId
-        val publisher = LiveKitPublisher(applicationContext) { isStreaming -> DetectionStatus.isVideoStreaming = isStreaming }
+        val publisher = LiveKitPublisher(
+            applicationContext,
+            quality = { LiveVideoQuality.of(active?.settings?.device) },
+        ) { isStreaming -> DetectionStatus.isVideoStreaming = isStreaming }
         val stream = LiveStream(publisher)
         livePublisher = publisher
         liveStream = stream
@@ -620,6 +659,18 @@ class DetectionService : LifecycleService() {
         DetectionStatus.onFallDetected(SystemClock.uptimeMillis())
     }
 
+    /**
+     * 섀도 스레드에서 창 점수가 나올 때마다 불립니다(#596). 규칙 후보가 없고 기준을 넘으면 기록 전용 메시지를 한 번 보냅니다(03 F-DET-02, `[제안]`).
+     * 보관함에 쌓지 않고 실패해도 다시 보내지 않습니다([EventSender]). 점수·좌표는 로그에 남기지 않습니다.
+     */
+    private fun onShadowWindow(window: ScoredWindow) {
+        val settings = active?.settings ?: return
+        val nowEpochMs = System.currentTimeMillis()
+        val epochOffsetMs = nowEpochMs - SystemClock.uptimeMillis()
+        if (!shadowRecordGate.decide(window, epochOffsetMs)) return
+        eventSender?.submit(PendingEvent.shadowFallRecord(window.endMs + epochOffsetMs, window.version, window.score, settings.configVersion, nowEpochMs))
+    }
+
     /** 장시간 누움 기준을 채우면 한 번 불립니다(03 F-DET-04). 낙상과 같은 보관함·재전송으로 보냅니다. 좌표는 로그에 남기지 않습니다. */
     private fun onLyingConfirmed(event: PendingEvent) {
         Log.i(TAG, "장시간 누움 확정")
@@ -731,6 +782,8 @@ class DetectionService : LifecycleService() {
         mainHandler.removeCallbacksAndMessages(null)
         closeAnalyzer()
         cameraExecutor.shutdown()
+        shadowScorer.close()
+        shadowExecutor.shutdown()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
     }
@@ -742,6 +795,9 @@ class DetectionService : LifecycleService() {
         private const val ACTIVITY_OUTBOX_DIR = "activity_outbox"
         private const val ACTIVITY_CURRENT_FILE = "activity_current"
         private const val SHADOW_MODEL_DIR = "shadow-model"
+
+        /** 섀도 점수를 남겨 두는 시간: 낙상 이벤트 `clip`이 끝날 때까지 걸릴 수 있는 시간의 배수(메모리 정리용, 판정과 무관) */
+        private const val SHADOW_HISTORY_MARGIN = 2.0 // 숫자 허용: 메모리 정리 여유(설정값 아님)
 
         private fun shadowModelStoreOf(context: Context) = ShadowModelStore(File(context.noBackupFilesDir, SHADOW_MODEL_DIR))
 

@@ -1,5 +1,5 @@
 import { DailyReportContent, IncidentReportContent, ReportDeliverPayload, type ReportDeliveryFailureReason } from "@ai-care/contracts";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { AuditAction } from "../audit/actions.js";
 import { createAuditLog } from "../audit/log.js";
 import { createAuditStore } from "../db/audit-store.js";
@@ -18,6 +18,8 @@ import { enqueueReportIndex } from "./enqueue.js";
 // 기관 주소는 승인할 때 보고서에 고정한 값(`reports.approved_agency_email`)이고, 기관 줄에 복사해 둡니다(`recipient_address`).
 // 재전송도 그 줄의 주소로 보냅니다. 승인 뒤에 기관 정보의 주소가 바뀌어도 바뀐 주소로는 가지 않습니다(F-RPT-08, #896).
 // 보호자를 먼저 보내고(P0 순서), 기관 PDF 메일을 그 뒤에 보냅니다. 메일 제목·본문에는 보고서 종류·날짜·번호만 넣습니다(부록 B 42번, 보안 확인 전).
+// 기관 메일은 하루(KST) 상한 안에서만 보내고, 일일 리포트는 사건 보고서 몫을 남겨 둡니다(위협 T-41, #901, 부록 B 359번 [제안]).
+// 한도에 걸리면 워커 재시도 없이 `MAIL_QUOTA_EXCEEDED`로 끝내고, 다음 날 정기 전달 정리 작업이 다시 보냅니다(delivery-requeue.ts).
 
 const { agencies, guardians, recipients, reportDeliveries, reports, users } = schema;
 
@@ -44,6 +46,16 @@ export interface ReportPdfStorage {
   get(key: string): Promise<Uint8Array>;
 }
 
+/** SES v2가 하루 발송 한도를 넘었을 때 던지는 오류 이름. 운영 계정에서 확인하지 못했습니다(PR 본문, 인프라 확인). */
+const SES_QUOTA_ERROR_NAMES: ReadonlySet<string> = new Set(["LimitExceededException"]);
+
+export interface ReportMailQuota {
+  /** `report.mail_daily_limit` */
+  dailyLimit: number;
+  /** `report.mail_incident_reserve`. 일일 리포트는 `dailyLimit - incidentReserve`까지만 보냅니다. */
+  incidentReserve: number;
+}
+
 export const reportPdfKey = (reportId: string, revision: number): string => `reports/${reportId}/agency-${revision}.pdf`;
 
 export interface ReportDeliverDeps {
@@ -55,6 +67,8 @@ export interface ReportDeliverDeps {
   pdf: ReportPdfRenderer;
   /** 한 메시지를 받아 보는 횟수(처음 포함). 그만큼 실패하면 `DELIVERY_FAILED`로 끝냅니다. */
   maxAttempts: number;
+  /** 기관 메일 하루 상한과 사건 보고서 몫 */
+  mailQuota: ReportMailQuota;
   sendOpsAlert: SendOpsAlert;
   logger: Logger;
 }
@@ -168,7 +182,29 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
     return { key, content };
   }
 
+  /** 오늘(KST 0시부터, DB 시각) 기관에 보낸 보고서 메일 수. 보낸 기록(`DELIVERED`)으로 셉니다. */
+  async function agencyMailsSentToday(): Promise<number> {
+    const [row] = await db
+      .select({ sent: count() })
+      .from(reportDeliveries)
+      .where(
+        and(
+          eq(reportDeliveries.channel, "EMAIL"),
+          eq(reportDeliveries.status, "DELIVERED"),
+          sql`${reportDeliveries.deliveredAt} >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`,
+        ),
+      );
+    return row?.sent ?? 0;
+  }
+
   async function deliverAgency(report: ReportRow, row: DeliveryRow, traceId: string): Promise<void> {
+    // 사건 보고서는 상한까지, 일일 리포트는 사건 보고서 몫을 뺀 만큼까지 보냅니다. PDF를 만들기 전에 봅니다.
+    const { dailyLimit, incidentReserve } = deps.mailQuota;
+    const allowed = report.type === "INCIDENT" ? dailyLimit : dailyLimit - incidentReserve;
+    if ((await agencyMailsSentToday()) >= allowed) {
+      logger.warn("보고서 메일 하루 한도에 걸려 보내지 않음", { reportId: report.id, traceId, reportType: report.type });
+      throw new DeliveryFailure("MAIL_QUOTA_EXCEEDED");
+    }
     let pdf: { content: Uint8Array };
     try {
       pdf = await agencyPdf(report, row);
@@ -195,8 +231,9 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
         attachment: { filename: `report-${report.id}.pdf`, content: pdf.content, contentType: "application/pdf" },
       });
     } catch (error) {
-      logger.warn("보고서 메일 발송 실패", { reportId: report.id, traceId, reason: error instanceof Error ? error.name : "UNKNOWN" });
-      throw new DeliveryFailure("MAIL_SEND_FAILED");
+      const name = error instanceof Error ? error.name : "UNKNOWN";
+      logger.warn("보고서 메일 발송 실패", { reportId: report.id, traceId, reason: name });
+      throw new DeliveryFailure(SES_QUOTA_ERROR_NAMES.has(name) ? "MAIL_QUOTA_EXCEEDED" : "MAIL_SEND_FAILED");
     }
     await db.transaction(async (tx) => {
       const [updated] = await tx
@@ -239,9 +276,14 @@ export function createReportDeliverHandler(deps: ReportDeliverDeps): MessageHand
           failures.push({ row, reason });
         }
       }
-      if (failures.length > 0) {
+      // 한도 초과는 같은 날 다시 받아도 또 걸리므로 바로 실패로 닫습니다. 다음 날 정기 작업이 다시 보냅니다.
+      for (const failure of failures.filter((entry) => entry.reason === "MAIL_QUOTA_EXCEEDED")) {
+        await markFailed(failure.row, failure.reason, message.traceId);
+      }
+      const retryable = failures.filter((entry) => entry.reason !== "MAIL_QUOTA_EXCEEDED");
+      if (retryable.length > 0) {
         const isLast = (context?.receiveCount ?? 1) >= deps.maxAttempts;
-        for (const failure of failures) {
+        for (const failure of retryable) {
           if (isLast) await markFailed(failure.row, failure.reason, message.traceId);
           else
             await db

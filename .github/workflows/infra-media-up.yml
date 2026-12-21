@@ -1,0 +1,81 @@
+# LiveKit(실시간 영상) 켜기(SPEC-livekit "켜고 끄기"). media 노드 그룹 1대 → 노드 Ready → livekit 1대 → Ready → media.carenote-ai.cloud 응답 확인.
+# 켜져 있는 동안 t3.medium 요금(약 $0.05/시간)이 나갑니다. 끄기는 infra-media-down. 잊어도 23:59 infra-down 이 클러스터째 지웁니다.
+# 꺼져 있으면 실시간 영상만 안 되고 스켈레톤 열람·긴급 체인은 그대로입니다(api·워커는 방 지우기 실패 로그만 남김).
+name: infra-media-up
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-lifecycle
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  up:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - name: media 노드 1대
+        run: |
+          # shellcheck disable=SC2016  # 작은따옴표 안 백틱은 JMESPath 문자열
+          ng=$(aws eks list-nodegroups --cluster-name ai-care --query 'nodegroups[?starts_with(@,`media`)]|[0]' --output text)
+          aws eks update-nodegroup-config --cluster-name ai-care --nodegroup-name "$ng" \
+            --scaling-config minSize=0,maxSize=1,desiredSize=1 >/dev/null
+          aws eks update-kubeconfig --name ai-care >/dev/null
+          # 노드가 합류해 Ready 가 될 때까지(최대 10분)
+          for _ in $(seq 1 60); do
+            ready=$(kubectl get nodes -l workload=media -o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+            [[ "$ready" == True ]] && break
+            sleep 10
+          done
+          if [[ "$ready" != True ]]; then
+            aws eks describe-nodegroup --cluster-name ai-care --nodegroup-name "$ng" --query 'nodegroup.health.issues' --output text
+            echo "::error::10분 안에 media 노드가 준비되지 않았습니다"
+            exit 1
+          fi
+      - name: livekit 1대
+        run: |
+          kubectl -n media scale deploy livekit --replicas=1
+          if ! kubectl -n media rollout status deploy/livekit --timeout=5m; then
+            kubectl -n media get pods -l app=livekit -o wide
+            kubectl -n media logs deploy/livekit --tail=30 2>&1 || true
+            exit 1
+          fi
+          # 외부 IP를 STUN 으로 찾았는지(미디어 UDP·TCP 가 이 주소로 감)
+          kubectl -n media logs deploy/livekit | grep -m1 "using external IPs" || echo "::warning::LiveKit 로그에 외부 IP 줄이 아직 없습니다"
+      - name: 시그널링 주소 응답
+        run: |
+          # ALB 대상 등록·상태 확인이 끝날 때까지(최대 5분)
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://media.carenote-ai.cloud/ || true)
+            [[ "$code" == 200 ]] && exit 0
+            sleep 10
+          done
+          echo "::error::https://media.carenote-ai.cloud/ 가 200 을 주지 않습니다(마지막 $code)"
+          exit 1
+      - name: 결과 알림
+        if: always()
+        run: |
+          if [[ "${{ job.status }}" == success ]]; then
+            msg="🟢 LiveKit 켜짐. 실시간 영상을 쓸 수 있습니다. 다 쓰면 infra-media-down 을 실행하세요(시간당 약 \$0.05)."
+          else
+            msg="🚨 LiveKit 켜기 실패. 실시간 영상 없이 스켈레톤 열람만 됩니다. media 노드가 떠 있으면 로그 확인 뒤 infra-media-down 을 실행하세요."
+          fi
+          infra/scripts/discord-notify.sh "$msg"$'\n'"$RUN_URL"

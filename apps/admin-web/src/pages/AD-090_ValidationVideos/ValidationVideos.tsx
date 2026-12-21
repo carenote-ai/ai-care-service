@@ -55,6 +55,7 @@ export function ValidationVideos({ extractFile }: ValidationVideosProps = {}) {
   const { api } = useServices();
   const [answer, setAnswer] = useState<TestAnalysisAnswer | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ name: string; done: number; total: number } | null>(null);
@@ -92,6 +93,8 @@ export function ValidationVideos({ extractFile }: ValidationVideosProps = {}) {
       setRows((prev) => [...prev, { id: nextId.current++, fileName: "(설정)", answer, response: null, skippedFrames: 0, error: messageOf(error) }]);
     } finally {
       setFiles([]);
+      // 입력 칸도 비웁니다. 비우지 않으면 같은 파일을 다시 골라도 `change`가 나지 않습니다(#1054).
+      if (fileInput.current) fileInput.current.value = "";
       setProgress(null);
       setBusy(false);
       abort.current = null;
@@ -118,6 +121,7 @@ export function ValidationVideos({ extractFile }: ValidationVideosProps = {}) {
             <label htmlFor="validation-files" className="text-meta text-fg-subtle">영상 파일 (여러 개 가능, 같은 정답으로 분석)</label>
             <input
               id="validation-files"
+              ref={fileInput}
               type="file"
               accept="video/*"
               multiple

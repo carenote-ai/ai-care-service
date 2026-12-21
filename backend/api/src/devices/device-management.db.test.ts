@@ -617,11 +617,30 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(row).toMatchObject({ location: "LIVING_ROOM", label: "거실", tokenId: device.tokenId, status: "ACTIVE" });
     });
 
-    it("담당자는 고칠 수 없고, 빈 요청은 400, 없는 기기는 404다", async () => {
+    it("배정된 생활지원사가 위치 라벨과 표시 이름을 고친다. 다른 대상자의 기기는 403 `RECIPIENT_NOT_ASSIGNED` (F-DEV-05, #958)", async () => {
       const recipient = await makeRecipient();
       const device = await makeDevice(recipient.id);
       const { token } = await assignedStaff(recipient.id);
+      const res = await req("PATCH", `/devices/${device.deviceId}`, token, { location: "LIVING_ROOM", label: "거실" });
+      expect(res.status, res.raw).toBe(200);
+      expect(DeviceListItem.parse(res.body.data)).toMatchObject({ id: device.deviceId, location: "LIVING_ROOM", label: "거실", isDemoModeAllowed: false });
+
+      const other = await makeDevice((await makeRecipient()).id);
+      const denied = await req("PATCH", `/devices/${other.deviceId}`, token, { label: "거실" });
+      expect([denied.status, denied.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      const missing = await req("PATCH", `/devices/${randomUUID()}`, token, { label: "거실" });
+      expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      const [row] = await db.select().from(devices).where(eq(devices.id, other.deviceId));
+      expect(row).toMatchObject({ location: "BEDROOM", label: "안방" });
+    });
+
+    it("사회복지사(배정돼도)·보호자는 403 `AUTH_ROLE_FORBIDDEN`, 빈 요청은 400, 없는 기기는 404다 (#958)", async () => {
+      const recipient = await makeRecipient();
+      const device = await makeDevice(recipient.id);
+      const { token } = await assignedStaff(recipient.id, "SOCIAL_WORKER");
       expect((await req("PATCH", `/devices/${device.deviceId}`, token, { label: "거실" })).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      const guardian = await makeUser("GUARDIAN", { agencyId: null });
+      expect((await req("PATCH", `/devices/${device.deviceId}`, tokenOf(guardian.id, "GUARDIAN"), { label: "거실" })).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       expect((await req("PATCH", `/devices/${device.deviceId}`, adminToken, {})).body.error?.code).toBe("VALIDATION_FAILED");
       expect((await req("PATCH", `/devices/${randomUUID()}`, adminToken, { label: "거실" })).status).toBe(404);
       // 상태는 이 경로로 바꿀 수 없습니다(폐기는 `/revocation`만).
@@ -661,6 +680,10 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       const device = await makeDevice(recipient.id);
       const { token } = await assignedStaff(recipient.id);
       expect((await req("PATCH", `/devices/${device.deviceId}`, token, { isDemoModeAllowed: true })).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      // 배정된 생활지원사가 표시 이름과 함께 보내도 아무것도 바꾸지 않는다(#958)
+      expect((await req("PATCH", `/devices/${device.deviceId}`, token, { label: "거실", isDemoModeAllowed: true })).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      const [unchanged] = await db.select().from(devices).where(eq(devices.id, device.deviceId));
+      expect(unchanged).toMatchObject({ label: "안방", isDemoModeAllowed: false });
       expect((await req("PATCH", `/devices/${device.deviceId}`, adminToken, { isDemoModeAllowed: "yes" })).body.error?.code).toBe("VALIDATION_FAILED");
       expect((await req("POST", `/devices/${device.deviceId}/revocation`, adminToken)).status).toBe(200);
       expect((await req("PATCH", `/devices/${device.deviceId}`, adminToken, { isDemoModeAllowed: true })).status).toBe(404);
@@ -719,13 +742,34 @@ describe.skipIf(!TEST_DB_URL)("기기 등록 코드(QR) 발급과 토큰 폐기 
       expect(disconnected).toEqual([]);
     });
 
-    it("관리자가 아니면 폐기할 수 없고 기기는 그대로 동작한다", async () => {
+    it("배정된 생활지원사가 폐기하면 401로 거부되고, 감사 로그에 역할이 남고, 실시간 연결을 닫으라고 알린다 (F-DEV-05, #958)", async () => {
       const recipient = await makeRecipient();
       const device = await makeDevice(recipient.id);
-      const { token } = await assignedStaff(recipient.id);
+      const { user, token } = await assignedStaff(recipient.id);
       const res = await req("POST", `/devices/${device.deviceId}/revocation`, token);
-      expect(res.status).toBe(403);
-      expect(res.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      expect(res.status, res.raw).toBe(200);
+      expect(DeviceRevocationResponse.parse(res.body.data).id).toBe(device.deviceId);
+      expect((await sendHeartbeat(device)).statusCode).toBe(401);
+      const rows = await auditOf("DEVICE_TOKEN_REVOKED", device.deviceId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ actorType: "USER", actorId: user.id, detail: { recipientId: recipient.id, actorRole: "CARE_WORKER" } });
+      expect(disconnected).toEqual([device.deviceId]);
+    });
+
+    it("배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`, 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`이고 기기는 그대로 동작한다 (#958)", async () => {
+      const recipient = await makeRecipient();
+      const device = await makeDevice(recipient.id);
+      await assignedStaff(recipient.id);
+      const unassigned = await makeUser("CARE_WORKER");
+      const res = await req("POST", `/devices/${device.deviceId}/revocation`, tokenOf(unassigned.id, "CARE_WORKER"));
+      expect([res.status, res.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      const missing = await req("POST", `/devices/${randomUUID()}/revocation`, tokenOf(unassigned.id, "CARE_WORKER"));
+      expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+      const guardian = await makeUser("GUARDIAN", { agencyId: null });
+      for (const token of [(await assignedStaff(recipient.id, "SOCIAL_WORKER")).token, tokenOf(guardian.id, "GUARDIAN")]) {
+        const denied = await req("POST", `/devices/${device.deviceId}/revocation`, token);
+        expect([denied.status, denied.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
+      }
       expect((await req("POST", `/devices/${device.deviceId}/revocation`, null)).status).toBe(401);
       expect((await sendHeartbeat(device)).statusCode).toBe(200);
       expect(await auditOf("DEVICE_TOKEN_REVOKED", device.deviceId)).toHaveLength(0);

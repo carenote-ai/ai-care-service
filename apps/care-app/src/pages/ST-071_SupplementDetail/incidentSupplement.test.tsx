@@ -36,13 +36,13 @@ describe("사건 보고서 반려와 보완(이슈 178)", () => {
     fireEvent.click(await screen.findByRole("link", { name: /김○○/ }));
     expect(await screen.findByText("이송 병원을 적어 주세요.")).toBeTruthy();
 
-    // 타임라인: 자동 기록에는 `[자동]`, 메모에는 `[입력]`이 붙습니다.
+    // 타임라인: 자동 기록에는 `자동`, 메모에는 `입력` 칩이 붙습니다.
     const timeline = await screen.findByRole("list", { name: "사건 타임라인" });
-    expect(within(timeline).getAllByText("[자동]").length).toBeGreaterThan(0);
+    expect(within(timeline).getAllByText("자동").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText("메모 추가"), { target: { value: "15:40 보호자 통화, 미수신" } });
     fireEvent.click(screen.getByRole("button", { name: "메모 저장" }));
     expect(await screen.findByText("메모 · 15:40 보호자 통화, 미수신")).toBeTruthy();
-    expect(within(screen.getByRole("list", { name: "사건 타임라인" })).getByText("[입력]")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "사건 타임라인" })).getByText("입력")).toBeTruthy();
     expect((screen.getByLabelText("메모 추가") as HTMLTextAreaElement).value).toBe("");
 
     // 입력 칸: 비운 칸은 보내지 않습니다.

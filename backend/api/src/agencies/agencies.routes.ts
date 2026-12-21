@@ -39,7 +39,7 @@ export function agencyRoutes(deps: AgencyRoutesDeps) {
           summary: "기관 목록(커서). 인증 없이 부르면 ID와 이름만(가입 화면), 관리자 토큰이면 전체 항목",
           querystring: CursorQuery,
         },
-        preHandler: optionalAuth,
+        onRequest: optionalAuth,
       },
       async (request, reply) => {
         const user = request.authUser;
@@ -54,7 +54,7 @@ export function agencyRoutes(deps: AgencyRoutesDeps) {
       "/agencies",
       {
         schema: { tags: ["agencies"], summary: "기관 등록(관리자)", body: AgencyCreateRequest },
-        preHandler: adminOnly,
+        onRequest: adminOnly,
       },
       async (request, reply) => {
         const created = await createAgency(deps.db, request.body);
@@ -67,7 +67,7 @@ export function agencyRoutes(deps: AgencyRoutesDeps) {
       "/agencies/:agencyId",
       {
         schema: { tags: ["agencies"], summary: "기관 수정(관리자)", params: z.object({ agencyId: Uuid }), body: AgencyUpdateRequest },
-        preHandler: adminOnly,
+        onRequest: adminOnly,
       },
       async (request, reply) => {
         const updated = await updateAgency(deps.db, requireAuthUser(request).userId, request.params.agencyId, request.body, request.traceId);

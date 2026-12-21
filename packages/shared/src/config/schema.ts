@@ -198,7 +198,18 @@ const commonShape = {
     min_supported_app_version: nullableVersion,
   }),
   realtime: z.strictObject({ ws_ping_interval_sec: posInt }),
-  live: z.strictObject({ video_fallback_sec: posInt, ws_ticket_ttl_sec: posInt }),
+  /**
+   * 실시간 열람. `video_width`·`video_height`·`video_fps`는 감지 앱의 영상 송출 화질이고 감지 설정 응답(`detection.live`)으로 갑니다 (F-LIVE-03 7번, 부록 B 365번, #1019).
+   * `stream_resume_hold_sec`는 느려져 멈춘 송출을 다시 보내기 전의 지연이고 같은 응답으로 갑니다 (F-DET-07, 부록 B 366번, #1017).
+   */
+  live: z.strictObject({
+    video_fallback_sec: posInt,
+    ws_ticket_ttl_sec: posInt,
+    video_width: posInt,
+    video_height: posInt,
+    video_fps: posInt,
+    stream_resume_hold_sec: posInt,
+  }),
   report: z.strictObject({
     daily_batch_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     daily_backfill_day: posInt,
@@ -209,6 +220,9 @@ const commonShape = {
     llm_timeout_sec: posInt,
     generate_retry_count: posInt,
     resend_max_count: posInt,
+    /** 보고서 메일 하루(KST) 상한과 그중 사건 보고서 몫 (T-41, #901). 몫은 상한보다 작아야 합니다. */
+    mail_daily_limit: posInt,
+    mail_incident_reserve: z.number().int().nonnegative(),
   }),
   /** 안부확인 소급 입력 기간(F-VLOG-02 `[제안]`, 01장 5, #398). 날 수이고 오늘부터 이만큼 전까지 입력할 수 있습니다. */
   visit_log: z.strictObject({ backdate_days: posInt }),
@@ -352,6 +366,13 @@ export const configSchema = z
         code: "custom",
         path: ["retention", "clip_max_after_close_day"],
         message: "retention.clip_after_report_day보다 짧을 수 없습니다",
+      });
+    }
+    if (cfg.report.mail_incident_reserve >= cfg.report.mail_daily_limit) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["report", "mail_incident_reserve"],
+        message: "report.mail_daily_limit보다 작아야 합니다",
       });
     }
     if (cfg.outbox.publish_timeout_sec >= cfg.outbox.republish_after_sec) {

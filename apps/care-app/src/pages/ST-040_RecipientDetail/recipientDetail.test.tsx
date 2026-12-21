@@ -19,11 +19,11 @@ async function open(recipientId = ASSIGNED, loginId = "TEST-S01", harness = crea
 describe("ST-040 대상자 상세", () => {
   it("탭 위에 이름·나이·상태·전화가 늘 보이고 주소는 없다", async () => {
     await open();
-    expect(await screen.findByText("81세 · 여")).toBeTruthy();
+    expect(await screen.findByText("81세 · 여성")).toBeTruthy();
     expect(screen.getByRole("link", { name: "전화 걸기" }).getAttribute("href")).toBe("tel:010-0000-0001");
     expect(screen.getByText("010-0000-0001")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "기기" }));
-    expect(screen.getByText("81세 · 여")).toBeTruthy();
+    expect(screen.getByText("81세 · 여성")).toBeTruthy();
     expect(document.body.textContent).not.toContain("주소");
   });
 
@@ -77,7 +77,7 @@ describe("ST-040 대상자 상세", () => {
       return new Response(JSON.stringify({ ...body, data: { ...body.data, phone: null } }), { status: res.status, headers: res.headers });
     };
     await open(ASSIGNED, "TEST-S01", createHarness({ server, cookieJar, fetch: withoutPhone }));
-    expect(await screen.findByText("81세 · 여")).toBeTruthy();
+    expect(await screen.findByText("81세 · 여성")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "전화 걸기" })).toBeNull();
     expect(document.body.textContent).not.toContain("010-0000-0001");
   });

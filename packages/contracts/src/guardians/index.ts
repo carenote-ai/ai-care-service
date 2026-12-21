@@ -6,12 +6,13 @@
 // - `DELETE /guardian-invites/{inviteId}` (관리자): 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED`.
 // - `GET /recipients/{recipientId}/guardians` (관리자): 연결 중인 보호자 `RecipientGuardian[]`, 연결 시각 최신순.
 // - `DELETE /guardians/{guardianId}` (관리자): 보호자 연결 해제. 204.
+// - `POST /guardians` (보호자): 로그인한 보호자가 초대 코드로 다른 대상자를 더 연결(`GD-040`, `P1`). 201 `GuardianLinkResponse`.
 // - 보호자 가입은 `POST /users`(`users/index.ts`의 `GuardianSignupRequest`)입니다.
 //
 // 명세에 없어 이 파일에서 정한 것(부록 B 342번 `[제안]`): 필드 이름, 코드의 글자와 길이, 목록의 상태 이름.
 // 초대 코드 원문은 발급 응답에 한 번만 싣습니다. 서버는 해시만 저장하고, 목록·로그·감사 로그에는 코드도 해시도 싣지 않습니다.
 // 보호자의 전화번호는 사용자 목록(`AD-021`)에서만 보므로(01장 3) 이 응답에는 없습니다.
-// 넣지 않은 것: 로그인한 보호자의 추가 연결 `POST /guardians`(`GD-040`, `P1`).
+// `POST /guardians`의 요청·응답 이름과 이미 연결된 대상자의 처리는 부록 B 364번 `[제안]`입니다(#1002).
 import { z } from "zod";
 import { DateTime, Uuid } from "../common.js";
 
@@ -76,3 +77,26 @@ export const RecipientGuardian = z.looseObject({
   linkedAt: DateTime,
 });
 export type RecipientGuardian = z.infer<typeof RecipientGuardian>;
+
+/**
+ * `POST /guardians` 본문 (F-AUTH-03, `GD-040`). 로그인한 보호자가 받은 초대 코드와 그 대상자와의 관계를 보냅니다.
+ * - 코드 모양이 다르거나 관계가 비면 400 `VALIDATION_FAILED`입니다(가입과 같음).
+ * - 이미 쓴 코드는 409 `REGISTRATION_CODE_USED`, 만료·취소된 코드와 없는 코드는 409 `REGISTRATION_CODE_EXPIRED`입니다.
+ * - 이 보호자가 코드의 대상자와 이미 연결돼 있으면 409 `GUARDIAN_ALREADY_LINKED`이고 코드는 쓰이지 않습니다.
+ *   코드를 먼저 검사하므로, 쓸 수 있는 코드가 없으면 연결 여부를 알 수 없습니다.
+ */
+export const GuardianLinkRequest = z.object({
+  inviteCode: GuardianInviteCode,
+  relationship: GuardianRelationship,
+});
+export type GuardianLinkRequest = z.infer<typeof GuardianLinkRequest>;
+
+/**
+ * `POST /guardians`(201) 응답의 `data`. `id`는 새 연결(`guardians`)의 ID입니다.
+ * 대상자의 이름·주소는 싣지 않습니다(화면은 `GET /recipients`를 다시 받음).
+ */
+export const GuardianLinkResponse = z.looseObject({
+  id: Uuid,
+  recipientId: Uuid,
+});
+export type GuardianLinkResponse = z.infer<typeof GuardianLinkResponse>;

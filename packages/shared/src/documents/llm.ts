@@ -1,3 +1,4 @@
+import type { LlmTask as SettingLlmTask } from "@ai-care/contracts";
 import { z } from "zod";
 import { NOOP_GUARDRAIL, withGuardrail, type LlmGuardrail } from "./guardrail.js";
 import { withLlmMetrics } from "./llm-metrics.js";
@@ -7,13 +8,39 @@ import { withLlmMetrics } from "./llm-metrics.js";
 //  - 가짜 구현(`LLM_PROVIDER=mock`): 규칙으로 답하는 시험·개발용입니다.
 // 제공자별 분기는 만들지 않습니다. 프롬프트·응답 본문은 로그에 남기지 않습니다(가이드 4).
 
-/** 어떤 일을 시키는지. 가짜 구현이 일에 맞는 답을 고르는 데만 쓰고 서버로는 보내지 않습니다. */
+/**
+ * 어떤 일을 시키는지. 가짜 구현이 일에 맞는 답을 고르고, 관리자가 고른 별칭(#417)을 찾는 데 씁니다. 서버로는 보내지 않습니다.
+ * contracts `LlmTask`(관리자가 별칭을 고르는 단위)보다 잘게 나뉩니다. 어느 줄의 별칭을 쓰는지는 `settingTaskOf`입니다.
+ */
 export type LlmTask = "DOCUMENT_EXTRACT" | "DAILY_REPORT" | "INCIDENT_REPORT" | "REPORT_REJECTION" | "CHAT";
+
+/**
+ * 관리자가 별칭을 고르는 작업(contracts `LlmTask`, 02 F-ADM-04)으로 바꿉니다.
+ * 사건 보고서(`INCIDENT_REPORT`)와 보고서 반려 분석(`REPORT_REJECTION`)은 같은 보고서 경로(`report` 별칭, 부록 B 290번)라 "보고서 생성"(`DAILY_REPORT`)의 별칭을 씁니다.
+ * 명세의 작업 표에 이 둘이 따로 없어 정한 값입니다 `[제안]`(PR 본문).
+ */
+export function settingTaskOf(task: LlmTask): SettingLlmTask {
+  switch (task) {
+    case "DOCUMENT_EXTRACT":
+      return "DOCUMENT_EXTRACT";
+    case "CHAT":
+      return "CHAT";
+    case "DAILY_REPORT":
+    case "INCIDENT_REPORT":
+    case "REPORT_REJECTION":
+      return "DAILY_REPORT";
+  }
+}
 
 export interface LlmRequest {
   task: LlmTask;
   system: string;
   user: string;
+  /**
+   * 이번 요청의 모델 별칭(F-ADM-04, #417). 관리자가 작업마다 고른 별칭을 `withLlmModelAliases`가 싣습니다.
+   * 없으면 클라이언트를 만들 때의 모델(`LLM_MODEL`)입니다. 가짜 구현은 보지 않습니다.
+   */
+  model?: string;
 }
 
 /** 한 번의 호출 결과. */
@@ -80,13 +107,15 @@ export function createOpenAiLlm(options: OpenAiLlmOptions): LlmClient {
   return {
     modelName: options.model,
     async complete(request) {
+      // 요청에 별칭이 실려 있으면 그 별칭으로 부릅니다(#417). 주소(`baseUrl`)는 그대로 LiteLLM 한 곳입니다(부록 B 289번).
+      const model = request.model?.trim() || options.model;
       let response: Response;
       try {
         response = await fetchImpl(url, {
           method: "POST",
           headers: { "content-type": "application/json", ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}) },
           body: JSON.stringify({
-            model: options.model,
+            model,
             temperature: 0,
             stream: false,
             response_format: { type: "json_object" },
@@ -112,7 +141,7 @@ export function createOpenAiLlm(options: OpenAiLlmOptions): LlmClient {
         // 응답은 받았으므로 헤더의 실제 모델을 오류에 실어 FAILED 기록에 남기게 합니다(이슈 #435).
         throw new LlmError("EMPTY", answered);
       }
-      return { content, model: answered === "" ? options.model : answered };
+      return { content, model: answered === "" ? model : answered };
     },
   };
 }

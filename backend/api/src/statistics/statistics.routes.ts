@@ -33,7 +33,7 @@ export function statisticsRoutes(deps: StatisticsRoutesDeps) {
             "사건·응답 통계(사회복지사). 기간(from 이상·to 미만, 감지 시각) 안의 배정 대상자 사건만, 테스트 사건 제외. 이어 간 사건은 건수를 따로 세고 응답 시간에서 뺌",
           querystring: StatisticsQuery,
         },
-        preHandler: guard({ roles: STATISTICS_ROLES }),
+        onRequest: guard({ roles: STATISTICS_ROLES }),
       },
       async (request) => {
         const user = requireAuthUser(request);

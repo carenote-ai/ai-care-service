@@ -20,6 +20,9 @@ import type { ReportListLocationState } from "../SW-020_ReportList/index.js";
 import { ReportRejection } from "../SW-032_ReportRejection/index.js";
 import { AUDIENCE_LABEL, ReportPreview, recipientsText } from "../SW-034_ReportPreview/index.js";
 
+/** "입력이 바뀜" 안내(명세 05장 `SW-030`, F-VLOG-02 8번). 서버 오류 코드 `REPORT_INPUT_CHANGED`의 기본 문장과 같습니다. */
+const INPUT_CHANGED_GUIDE = "보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 다시 생성한 뒤 승인해 주세요.";
+
 /** 보고서 날짜. 일일 리포트는 보고 날짜, 없으면 만든 날짜. */
 const reportDateText = (report: ReportDetail) => formatKstDate(report.reportDate ?? report.createdAt);
 
@@ -51,7 +54,12 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
           AI 문장을 만들지 못했습니다. 수치와 표는 그대로 보입니다.
         </Alert>
       ) : null}
-      {report.isInputChanged ? <Alert tone="info">보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 내용을 확인해 주세요.</Alert> : null}
+      {/* 표시가 켜진 판은 승인되지 않습니다(409 `REPORT_INPUT_CHANGED`). 다시 생성하면 꺼집니다(F-VLOG-02 8번, #972). */}
+      {report.isInputChanged ? (
+        <Alert tone="warning" title="입력이 바뀜">
+          {INPUT_CHANGED_GUIDE}
+        </Alert>
+      ) : null}
       <p className="text-meta text-fg-subtle">생성 모델: {report.modelName ?? "없음"}</p>
     </section>
   );
@@ -111,7 +119,7 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
   const back = () => (isSocialWorker ? navigate(ROUTES.socialWorkerReports) : navigate(-1));
 
   return (
-    <AppShell title={title} onBack={back}>
+    <AppShell title={title} onBack={back} wide>
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
@@ -163,7 +171,9 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const outcomeText = outcome ? REPORT_OUTCOME_LABEL[outcome] : incident.isError ? "불러오지 못했습니다" : "아직 없습니다";
 
   const approveNote = !isIncident
-    ? null
+    ? report.isInputChanged
+      ? "다시 생성한 뒤 승인할 수 있습니다"
+      : null
     : !outcome
       ? "결과 분류가 필요합니다"
       : !seenBoth
@@ -192,10 +202,13 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const submit = () => {
     setFailure(null);
     approve.mutate(undefined, {
-      onSuccess: () => navigate(ROUTES.socialWorkerReports, { state: { approved: true } satisfies ReportListLocationState }),
+      // 승인하면 전달 현황(`SW-033`)으로 갑니다(명세 05장 흐름 5). 뒤로 가기가 승인한 보고서 화면으로 돌아오지 않게 바꿔 끼웁니다.
+      onSuccess: () => navigate(ROUTES.reportDeliveries(report.id), { replace: true, state: { approved: true } satisfies ReportListLocationState }),
       onError: (error) => {
         setConfirming(false);
-        setFailure({ title: "승인하지 못했습니다", message: error instanceof ApiError ? error.message : "잠시 뒤 다시 시도해 주세요.", isStale: false });
+        // "입력이 바뀜"으로 막히면(다른 사람이 막 기록을 고친 경우) 위쪽 띠와 같은 안내를 띄웁니다. 보고서는 승인 훅이 다시 불러옵니다.
+        const message = error instanceof ApiError ? (error.code === "REPORT_INPUT_CHANGED" ? INPUT_CHANGED_GUIDE : error.message) : "잠시 뒤 다시 시도해 주세요.";
+        setFailure({ title: "승인하지 못했습니다", message, isStale: false });
       },
     });
   };

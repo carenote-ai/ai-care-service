@@ -10,4 +10,5 @@ export {
   type IssueAccessTokenOptions,
 } from "./access-token.js";
 export { generateRefreshToken, hashRefreshToken } from "./refresh-token.js";
+export { BACKUP_CODE_COUNT, generateBackupCode, hashBackupCode, normalizeBackupCode } from "./backup-code.js";
 export { listExpiringRefreshTokens, type ExpiringRefreshToken } from "./refresh-token-expiry.js";

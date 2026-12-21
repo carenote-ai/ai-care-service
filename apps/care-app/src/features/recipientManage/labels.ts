@@ -24,6 +24,11 @@ export function kstDateOf(iso: string | null): string {
   return new Date(time + 9 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/** 지금의 한국 날짜 `YYYY-MM-DD`. 등록 화면의 서비스 개시일·동의일 기본값입니다(05장 SW-051, 부록 B 356번 `[제안]`). */
+export function kstToday(now: Date = new Date()): string {
+  return kstDateOf(now.toISOString());
+}
+
 /** 날짜 `YYYY-MM-DD` → 그날 한국 자정 `YYYY-MM-DDT00:00:00+09:00` */
 export function kstMidnight(date: string): string {
   return `${date}T00:00:00+09:00`;

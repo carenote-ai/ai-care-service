@@ -456,6 +456,37 @@
             "recordMaxPerDay"
           ],
           "additionalProperties": {}
+        },
+        "live": {
+          "type": "object",
+          "properties": {
+            "videoWidth": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "videoHeight": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "videoFps": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "streamResumeHoldSec": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "videoWidth",
+            "videoHeight",
+            "videoFps"
+          ],
+          "additionalProperties": {}
         }
       },
       "required": [

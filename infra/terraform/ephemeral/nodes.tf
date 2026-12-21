@@ -94,9 +94,11 @@ locals {
     media = merge(local.node_common, {
       instance_types = ["t3.medium"]
       ami_type       = "AL2023_x86_64_STANDARD"
-      min_size       = 0
-      desired_size   = 0
-      max_size       = 1
+      # LiveKit 1대(SPEC-livekit). GPU 처럼 평소 0대, 쓸 때 infra-media-up / infra-media-down 워크플로로 켜고 끔(12/21).
+      # 모듈이 desired_size 변경을 무시하므로 이 값은 매일 원복 때 처음 만드는 값입니다.
+      min_size     = 0
+      desired_size = 0
+      max_size     = 1
       # public 서브넷에는 NAT가 없어 공인 IP가 있어야 클러스터에 합류합니다.
       subnet_ids             = [local.app_public_subnet_id]
       vpc_security_group_ids = [aws_security_group.media.id]

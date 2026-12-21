@@ -12,6 +12,7 @@
 | `gitops` | ArgoCD App of Apps, 플랫폼 도구, 모니터링 스택, 우리 앱 Kustomize(base, `eks`·`kind` overlay), kind 클러스터 정의 | ai-care-deploy | `tf-ephemeral` (kind로 먼저 시험) |
 | `ci` | GitHub Actions: PR 검사, 빌드·ECR 푸시·태그 갱신, 매일 원복·삭제와 Discord 안내 | ai-care-service `.github/workflows`, `infra/scripts` | `tf-persistent`, `gitops` |
 | `observability` | Alertmanager·Grafana 알림 규칙 12개, 대시보드 | ai-care-deploy | `gitops` |
+| `livekit` | 실시간 영상 서버(LiveKit 1대, 시그널링 ALB, 미디어 직접 접속) | ai-care-deploy, `infra/terraform/ephemeral/nodes.tf` | `gitops` |
 
 만드는 순서: `local-dev` ∥ `tf-persistent` → `tf-ephemeral` → `gitops` → `ci` → `observability`
 

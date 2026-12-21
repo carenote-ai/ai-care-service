@@ -24,7 +24,7 @@ export interface RealtimeDeps {
   logger: Logger;
   /** 운영 알림(#80). 재확인 좌표 거부의 보안 이벤트 몰림(`DEVICE_SECURITY_EVENT_BURST`, #406)에 씁니다. */
   sendOpsAlert: SendOpsAlert;
-  /** 끊긴 기기에 보내는 FCM 데이터 메시지(`CHECK_STATE`). 실제 FCM은 #98 뒤에 붙입니다. */
+  /** 끊긴 기기에 보내는 FCM 데이터 메시지(`CHECK_STATE`). `devices/device-push.ts`가 고릅니다(#1004). */
   push: PushSender;
   /** 사용자 접근 토큰 검증. 12/10 통합 때 #82의 함수로 바꿉니다. */
   verifyUserToken: UserTokenVerifier;

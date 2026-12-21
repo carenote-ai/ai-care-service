@@ -169,3 +169,40 @@ export const UserApprovalResponse = z.looseObject({
   rejectedReason: z.string().nullable(),
 });
 export type UserApprovalResponse = z.infer<typeof UserApprovalResponse>;
+
+// ── 담당자 부재 (F-RCP-06, `P2`) ──
+// 명세 02 F-RCP-06, 06장 2-1, 07장 `user_absences`(v0.12 `[제안]`, 부록 B 101번 G-06). 생활지원사·사회복지사만 부릅니다.
+// 사용자당 진행 중이거나 예정인 부재는 1건입니다. 기간이 끝나면 자동으로 풀립니다(조회 때 서버 시각과 비교).
+// 최대 기간은 정하지 않았습니다. 시각은 한국 시간 오프셋(`+09:00`)으로 주고받습니다.
+
+/**
+ * `PUT /users/me/absence` 본문. 이미 있는 부재는 이 값으로 바꿉니다.
+ * - `endsAt`이 `startsAt`보다 앞서거나 같으면 400 `VALIDATION_FAILED`입니다(이 스키마가 막음).
+ * - `endsAt`이 서버 시각보다 앞서면 400 `VALIDATION_FAILED`입니다(서버가 DB 시각으로 봄).
+ */
+export const UserAbsenceRequest = z
+  .object({
+    startsAt: DateTime,
+    endsAt: DateTime,
+  })
+  .superRefine((value, ctx) => {
+    if (Date.parse(value.startsAt) >= Date.parse(value.endsAt)) {
+      ctx.addIssue({ code: "custom", path: ["endsAt"], message: "`endsAt`은 `startsAt`보다 뒤여야 합니다." });
+    }
+  });
+export type UserAbsenceRequest = z.infer<typeof UserAbsenceRequest>;
+
+/**
+ * 진행 중이거나 예정인 부재 한 건. `GET`·`PUT /users/me/absence` 응답의 `data`와 배정 조회의 `absence`가 같이 씁니다.
+ * `isActive`는 지금(서버 시각)이 `startsAt` 이후이고 `endsAt` 전인지입니다. 기기 시각으로 다시 재지 않습니다.
+ */
+export const UserAbsence = z.looseObject({
+  startsAt: DateTime,
+  endsAt: DateTime,
+  isActive: z.boolean(),
+});
+export type UserAbsence = z.infer<typeof UserAbsence>;
+
+/** `GET /users/me/absence` 응답의 `data`. 진행 중이거나 예정인 부재가 없으면(끝난 부재 포함) `null`. `DELETE`(200)의 `data`는 늘 `null`입니다. */
+export const UserAbsenceResponse = UserAbsence.nullable();
+export type UserAbsenceResponse = z.infer<typeof UserAbsenceResponse>;

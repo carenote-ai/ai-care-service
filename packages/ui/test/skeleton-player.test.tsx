@@ -94,4 +94,28 @@ describe("LiveSkeleton (실시간 좌표, #184)", () => {
     expect(screen.getByText("마지막 수신 9초 전")).toBeTruthy();
     expect(document.querySelectorAll(".cn-skeleton-body ellipse, .cn-skeleton-body path")).toHaveLength(0);
   });
+
+  it("새 좌표는 카메라마다 앞방향으로 다듬어 그리고, 같은 좌표로 다시 그려도 보정이 더 나가지 않는다(#1005)", () => {
+    /** 머리(코·귀)가 `x`에 있는 사람. 어깨·골반이 있어야 모양을 그립니다. */
+    const person = (x: number) => {
+      const p: Array<readonly [number, number, number]> = Array.from({ length: 33 }, () => [0.5, 0.5, 0.9] as const);
+      for (const i of [0, 7, 8]) p[i] = [x, 0.1, 0.9];
+      p[11] = [0.4, 0.3, 0.9];
+      p[12] = [0.6, 0.3, 0.9];
+      p[23] = [0.45, 0.6, 0.9];
+      p[24] = [0.55, 0.6, 0.9];
+      return p;
+    };
+    const headX = () => Number(document.querySelector(".cn-skeleton-body ellipse")!.getAttribute("cx"));
+    const at = (x: number, receivedAtMs: number) => [{ id: "a", label: "거실", lm: person(x), note: "-", receivedAtMs }];
+    const view = render(<LiveSkeleton label="실시간 스켈레톤" cameras={at(0.5, 1000)} emptyText="-" />);
+    expect(headX()).toBeCloseTo(37.5, 5);
+    const next = at(0.52, 1066);
+    view.rerender(<LiveSkeleton label="실시간 스켈레톤" cameras={next} emptyText="-" />);
+    const smoothed = headX();
+    expect(smoothed).toBeGreaterThan(37.5);
+    expect(smoothed).toBeLessThan(0.52 * 75);
+    view.rerender(<LiveSkeleton label="실시간 스켈레톤" cameras={[...next]} emptyText="-" />);
+    expect(headX()).toBe(smoothed);
+  });
 });

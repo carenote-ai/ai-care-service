@@ -40,6 +40,18 @@ describe("updateBodyOf", () => {
     expect(updateBodyOf(original, next.body)).toEqual({ healthNotes: null });
   });
 
+  it("공유 알림은 싣지 않는다. 불러온 값이 옛 자료라 모든 필드를 보낼 때도 같다 (이슈 478, 공유 알림은 보호자 탭에서만)", () => {
+    const original = formOf(recipientDetail({ isGuardianAlertEnabled: true }));
+    expect(original).not.toHaveProperty("isGuardianAlertEnabled");
+    const next = checkForm({ ...original, name: "가상대상자01-고침" });
+    if (!next.ok) throw new Error("검사 실패");
+    expect(updateBodyOf(original, next.body)).toEqual({ name: "가상대상자01-고침" });
+    const stale = { ...original, sleepStart: "" };
+    const all = updateBodyOf(stale, next.body);
+    expect(all).toHaveProperty("name");
+    expect(all).not.toHaveProperty("isGuardianAlertEnabled");
+  });
+
   it("바뀐 것이 없으면 null", () => {
     const original = formOf(recipientDetail());
     const next = checkForm(original);

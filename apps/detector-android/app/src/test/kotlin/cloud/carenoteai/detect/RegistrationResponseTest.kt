@@ -3,7 +3,9 @@ package cloud.carenoteai.detect
 import cloud.carenoteai.detect.api.DeviceRegistration
 import cloud.carenoteai.detect.api.DeviceRegistrationApi
 import cloud.carenoteai.detect.api.RegistrationResult
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RegistrationResponseTest {
@@ -33,5 +35,13 @@ class RegistrationResponseTest {
     fun `읽을 수 없는 응답은 연결 오류로 본다`() {
         assertEquals(RegistrationResult.NetworkError, DeviceRegistrationApi.parseResponse(201, "<html>"))
         assertEquals(RegistrationResult.NetworkError, DeviceRegistrationApi.parseResponse(201, """{"data":{}}"""))
+    }
+
+    @Test
+    fun `이슈 1004 - 등록 요청에 FCM 토큰을 싣고, 못 받았으면 null로 보낸다`() {
+        val withToken = JSONObject(DeviceRegistrationApi.requestBody("ABC123", "fcm-test", "1.2.0"))
+        assertEquals(setOf("code", "fcmToken", "appVersion"), withToken.keys().asSequence().toSet())
+        assertEquals("fcm-test", withToken.getString("fcmToken"))
+        assertTrue(JSONObject(DeviceRegistrationApi.requestBody("ABC123", null, "1.2.0")).isNull("fcmToken"))
     }
 }

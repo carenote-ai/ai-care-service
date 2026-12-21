@@ -38,7 +38,7 @@
 | GET | `/users/me/summary` | 로그인 | F-MON-02, F-NTF-04 | 홈 화면용 건수 (8-5) |
 | PATCH | `/users/me` | 로그인 | F-AUTH-07, 09 | 내 정보·비밀번호 변경. 임시 비밀번호 뒤의 변경(`CM-011`)도 `P0`(F-AUTH-09, v0.14에서 고침, 부록 B 149번) |
 | POST | `/users/me/reapplication` | 로그인 (반려된 계정) | F-AUTH-02 | 반려된 가입을 고쳐 다시 신청 `[팀장 결정 12/1]` |
-| GET | `/users/me/absence` | CW, SW | F-RCP-06 | 내 부재 기간 (`P2`, v0.12 `[제안]`, 부록 B 101번) |
+| GET | `/users/me/absence` | CW, SW | F-RCP-06 | 내 부재 기간 (`P2`, v0.12 `[제안]`, 부록 B 101번). 응답 `startsAt`, `endsAt`, `isActive`, 없으면 `null` (v0.19 `[제안]`, 부록 B 361번) |
 | PUT | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 기간 설정 (`startsAt`, `endsAt`, 한국 시간). 진행 중이거나 예정인 부재는 1건 (`P2`) |
 | DELETE | `/users/me/absence` | CW, SW | F-RCP-06 | 부재 해제 (`P2`) |
 | POST | `/auth/sessions` | 없음 | F-AUTH-04, 10 | 로그인. 응답에 계정 상태와 `mustChangePassword` 포함. 관리자는 토큰 대신 `challengeId`를 받고 인증번호 메일이 감. 본문에 `clientType`(`CARE_APP`·`ADMIN_WEB`)을 받아 어느 쪽 로그인인지 가림 (v0.15 `[제안]`, 부록 B 172번). 관리자 응답에 `challengeId`와 함께 `expiresAt` (v0.15 `[제안]`, 부록 B 222번). 본문 `tokenDelivery`(`BODY`·`COOKIE`, 기본 `BODY`. `ADMIN_WEB`은 `COOKIE`만)로 갱신 토큰을 본문 또는 `HttpOnly` 쿠키로 줌 (v0.16 `[제안]`, 부록 B 236번, 보안 파트 검토). 토큰을 주는 응답은 `accessToken`, `accessTokenExpiresAt`, `refreshToken`(`COOKIE`면 `null`), `refreshTokenExpiresAt`, `accountStatus`, `mustChangePassword` (v0.19 `[제안]`, 부록 B 268번) |
@@ -72,7 +72,7 @@
 | POST | `/recipients/{recipientId}/guardian-invites` | AD, SW(배정) | F-RCP-04 | 보호자 초대 코드 발급. 응답 `inviteId`, `code`(이 응답에만), `expiresAt` (v0.19 `[제안]`, 부록 B 342번) |
 | GET | `/recipients/{recipientId}/guardian-invites` | AD, SW(배정) | F-RCP-04 | 초대 코드 목록(커서). `id`, `status`(`PENDING`·`USED`·`CANCELLED`·`EXPIRED`), `createdAt`, `expiresAt`, `usedAt`, `cancelledAt`. 코드 원문은 없음 (v0.19 `[제안]`, 부록 B 342번) |
 | DELETE | `/guardian-invites/{inviteId}` | AD, SW(배정) | F-RCP-04 | 초대 코드 취소. 204. 이미 쓴 코드는 409 `REGISTRATION_CODE_USED` (v0.19 `[제안]`, 부록 B 342번) |
-| POST | `/guardians` | GD | F-AUTH-03 | 이미 가입한 보호자가 초대 코드로 대상자 추가 연결 |
+| POST | `/guardians` | GD | F-AUTH-03 | 이미 가입한 보호자가 초대 코드로 대상자 추가 연결. 본문 `inviteCode`·`relationship`, 201 `data`는 `id`(연결)·`recipientId`(이름·주소 없음). 코드 오류는 `POST /users`의 보호자 가입과 같음. 이미 연결 중인 대상자면 409 `GUARDIAN_ALREADY_LINKED`이고 코드는 쓰이지 않음 (v0.19 `[제안]`, 부록 B 364번) |
 | DELETE | `/guardians/{guardianId}` | AD, SW(배정) | F-RCP-04 | 보호자 연결 해제. 204. 보호자 관련 다섯 경로의 SW 권한은 자신이 배정된 대상자만(403 `RECIPIENT_NOT_ASSIGNED`) (v0.19 `[제안]`, 부록 B 356번. 이전에는 AD만. 권한 확대는 **보안 확인 전**) |
 
 ### 2-3. 기기
@@ -124,7 +124,7 @@
 | POST | `/incidents/{incidentId}/reopenings` | 1·2차 | F-INC-09 | 오탐으로 끝낸 사건 다시 열기 |
 | POST | `/incidents/{incidentId}/live-tokens` | 1·2차, GD | F-LIVE-01 | 실시간 열람 토큰 발급 |
 | POST | `/incidents/{incidentId}/live-extensions` | 1·2차 | F-LIVE-01 | 열람 시간 연장. 성공 응답에 새 마감 `expiresAt` (v0.15 `[제안]`, 부록 B 209번) |
-| GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력. `status`가 없으면 내 알림함(생활지원사·사회복지사·보호자, 커서·최신순, `channel=EMERGENCY\|GENERAL`로 긴급·일반 탭, 보낸 알림만, 배정이 빠진 대상자의 알림은 뺌, 한 줄: 종류·채널·단계·사건·보고서·안부확인·대상자 ID·제목·본문·시각·읽음 여부) `[제안]`. 관리자는 `status=FAILED`만(없으면 403) |
+| GET | `/notifications` | 로그인 (AD는 `status=FAILED` 전체) | F-NTF-04, F-ADM-02 | 내 알림함, 발송 실패 이력. `status`가 없으면 내 알림함(생활지원사·사회복지사·보호자, 커서·최신순, `channel=EMERGENCY\|GENERAL`로 긴급·일반 탭, 발송 실패(`FAILED`)를 뺀 알림(푸시 토큰이 없어 보내지 않아 `QUEUED`로 남은 알림 포함, 부록 B 367번), 배정이 빠진 대상자의 알림은 뺌, 한 줄: 종류·채널·단계·사건·보고서·안부확인·대상자 ID·제목·본문·시각·읽음 여부) `[제안]`. 관리자는 `status=FAILED`만(없으면 403) |
 | GET | `/notifications/{notificationId}` | 로그인 | F-NTF-02 | 알림 1건의 문구와 대상. 앱이 푸시를 받은 뒤 조회 |
 | POST | `/notifications/{notificationId}/events` | 로그인 또는 확인 토큰 | F-NTF-03 | 도착·열람 보고 |
 | GET | `/emergency-calls` | AD | F-ESC-07 | 모의 119 접수 내역 (접수 결과, 정상 회복 알림 포함) |
@@ -471,6 +471,8 @@
   - `detection.fall.requireLying`(불리언)을 더합니다. `false`이면 누움 조건 없이 무동작 확인으로 갑니다(3장 F-DET-02). 감지 앱은 이 칸이 없는 응답(이 칸을 주기 전의 서버)을 `true`로 읽습니다.
 - **낙상 클립 뒤 길이 (v0.19 추가, 부록 B 344번) `[제안]`:** `detection.fall.clipAfterSec`(0 이상 정수, `fall.clip_after_sec`)을 더합니다. 감지 앱은 이 칸이 없는 응답을 0(직전만 담던 동작)으로 읽습니다. 서버는 보관된 옛 설정 버전에 이 키가 없으면 0으로 읽어 옛 감지 앱의 직전 10초 클립을 검사합니다.
   - `configVersion`은 이 합친 감지 값으로 만든 해시(SHA-256 앞 12자, 16진수 소문자)입니다(#626 규칙 그대로). 묶음을 바꾸면 버전이 바뀌고, 서버는 그 버전을 `detection_config_versions`에 남깁니다. 낙상 이벤트의 재계산은 보관한 어느 버전이든 찾습니다(3장 F-DET-03 4번).
+- **영상 송출 화질 (v0.19 추가, 부록 B 365번) `[제안]`:** `detection.live`에 `videoWidth`·`videoHeight`·`videoFps`(양의 정수, `live.video_width`·`live.video_height`·`live.video_fps`)를 더합니다. 감지 앱은 영상을 보낼 때(3장 F-LIVE-03) 이 값을 쓰고, 칸이 없는 응답(이 칸을 주기 전의 서버)은 640·480·15로 읽습니다. 값을 바꾸면 `configVersion`도 바뀝니다.
+- **느려짐 뒤 송출 재개 지연 (v0.19 추가, 부록 B 366번) `[제안]`:** `detection.live.streamResumeHoldSec`(양의 정수, `live.stream_resume_hold_sec`, 선택 칸)를 더합니다. 감지 앱은 느려져 멈춘 송출을 풀린 상태가 이 시간(초) 이어진 뒤 다시 보냅니다(3장 F-DET-07). 칸이 없는 응답(이 칸을 주기 전의 서버)이면 느려져도 송출을 멈추지 않습니다.
 - `sleepStart`·`sleepEnd`는 한국 시간이고, 감지 폰은 `meta.serverTime`과 자기 시계의 차이를 보정해 판정합니다. `[팀장 결정 12/3]` (확인 14, 48번)
 - **섀도 모델 칸 (v0.19, 부록 B 323번):** `detection.shadow.modelSha256`은 감지 앱이 써야 할 섀도 낙상 모델 파일의 SHA-256(16진수 소문자 64자)입니다. `config/detection.yaml`의 `shadow.model_sha256`을 다른 감지 값과 같은 규칙(구역·키를 camelCase로)으로 옮긴 것이고, 모델이 없으면 `null`입니다. 서버는 이 칸을 늘 싣고(값이 없으면 `null`) 감지 앱은 칸이 없는 응답(이 칸을 주기 전의 서버)을 `null`로 읽습니다. 이 값이 바뀌면 감지 앱이 아래 API로 모델을 받습니다(3장 F-DET-02 "모델 파일").
 
@@ -808,7 +810,7 @@
 | 정상 회복 | 같음 | 정상 회복, 사건 번호, 회복 판정 시각, `AD-061` 링크 (F-ESC-07 6번) |
 
 - 응답: `2xx`는 성공이고, 응답의 메시지 ID를 `emergency_calls.accept_no`에 저장합니다. `429`는 긴급 큐 가시성(30초) 안이면 `retry_after`만큼 쉬고 넘으면 실패로 처리하며(부록 B 94번), `5xx`와 타임아웃은 2초·5초 간격으로 3번까지 보냅니다. `401`, `403`, `404`는 바로 접수 실패입니다(F-ESC-07 4번).
-- 이름, 주소, 나이·성별, 전화번호는 메시지에 넣지 않습니다. 신고 내용은 `emergency_calls.payload_enc`에만 둡니다. (보안 확인 전)
+- 이름, 주소, 나이·성별, 전화번호는 메시지에 넣지 않습니다. 신고 내용은 `emergency_calls.payload_enc`에만 둡니다. 암호화가 실패한 접수는 `payload_enc`가 비고 사유가 `payload_missing_reason`에 남습니다(F-ESC-07 2번). (보안 확인 전)
 - 관리자 모의 낙상(F-ADM-05)으로 만든 사건이면 접수·정상 회복 메시지의 첫머리에 `[모의 낙상]`을 붙입니다. 실제 감지에서 온 신고와 채널에서 바로 구분하기 위해서입니다. 메시지의 다른 항목은 같습니다. v0.19 `[제안]` (부록 B 296번)
 - 웹훅 주소는 비밀값으로 주입하고 저장소와 로그에 넣지 않습니다. 운영 알림(F-NTF-05)과 다른 웹훅을 씁니다. (주소 관리 방법은 보안 확인 전)
 - 보낸 기록은 우리 DB의 `emergency_calls`에 남고, 관리자 화면(`AD-061`)은 이 기록을 보여 줍니다.

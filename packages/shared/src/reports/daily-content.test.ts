@@ -100,3 +100,65 @@ describe("일일 리포트 본문의 활동 요약 postureMinutes (#389, 부록 
     expect(buildDailyReportContent({ ...base, activityBatches: [some] }, null).content.activity.postureMinutes).toEqual({ standing: 1, sitting: 0, lying: 0, absent: 0 });
   });
 });
+
+describe("평소 대비 비교 (#189, 명세 04 F-RPT-11)", () => {
+  const base = { date: DATE, recipientName: "대상자", visitLogs: [], incidents: [] };
+  const config = { days: 7, ratio: 2 };
+  /** 그날 09시 한 시간 묶음: 누움 `lyingMin`분, 나머지는 서 있음. */
+  const hour = (day: string, lyingMin: number) =>
+    batch("d1", "안방", `${day}T09:00:00+09:00`, Array.from({ length: 60 }, (_, i) => (i < lyingMin ? bucket(0, 0, 60, 0) : bucket(60, 0, 0, 0))));
+  /** 2026-12-02 ~ 12-08(그날 전날부터 7일)마다 누움 `lyingMin`분. `skip`의 날짜는 묶음이 없습니다. */
+  const past = (lyingMin: number, skip: string[] = []) =>
+    ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].filter((day) => !skip.includes(day)).map((day) => hour(day, lyingMin));
+
+  it("7일 자료가 있으면 평균과 누움 배수가 보고서에 들어간다", () => {
+    const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 15)], baselineConfig: config, pastActivityBatches: past(10) }, null);
+    expect(content.activity.baseline).toEqual({ days: 7, postureMinutesAvg: { standing: 50, sitting: 0, lying: 10, absent: 0 }, lyingRatio: 1.5 });
+    expect(content.anomalies.map((entry) => entry.code)).not.toContain("LYING_DOUBLED");
+  });
+
+  it("누움이 평균의 2배 이상이면 LYING_DOUBLED가 붙고, AI 문장이 있어도 코드 문장(평균 일수·배수)을 쓴다", () => {
+    const ai = { summaryLine: "요약", visitLogSummaries: [], anomalyTexts: [{ code: "LYING_DOUBLED" as const, text: "많이 누워 있었습니다.", basis: ["x"] }], recommendations: [] };
+    const { content, anomalies } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 20)], baselineConfig: config, pastActivityBatches: past(10) }, ai);
+    expect(content.activity.baseline?.lyingRatio).toBe(2);
+    const line = content.anomalies.find((entry) => entry.code === "LYING_DOUBLED");
+    expect(line).toEqual({ code: "LYING_DOUBLED", at: null, refType: null, refId: null, text: "누워 있던 시간이 최근 7일 평균의 2배로 기준 2배 이상입니다." });
+    expect(anomalies.filter((entry) => entry.code === "LYING_DOUBLED")).toHaveLength(1);
+  });
+
+  it("2배에 못 미치면(1.9배) LYING_DOUBLED가 없다", () => {
+    const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 19)], baselineConfig: config, pastActivityBatches: past(10) }, null);
+    expect(content.activity.baseline?.lyingRatio).toBe(1.9);
+    expect(content.anomalies.map((entry) => entry.code)).not.toContain("LYING_DOUBLED");
+  });
+
+  it("1.96배는 lyingRatio가 2가 아니라 1.9이고 LYING_DOUBLED가 없다(화면 배수와 판정이 어긋나지 않음)", () => {
+    // 평균 25분, 그날 49분 = 1.96배
+    const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 49)], baselineConfig: config, pastActivityBatches: past(25) }, null);
+    expect(content.activity.baseline?.lyingRatio).toBe(1.9);
+    expect(content.anomalies.map((entry) => entry.code)).not.toContain("LYING_DOUBLED");
+  });
+
+  it("묶음이 있는 날이 7일보다 적으면 baseline은 null(비교 자료 부족)이고 LYING_DOUBLED도 없다", () => {
+    const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 60)], baselineConfig: config, pastActivityBatches: past(10, ["2026-12-05"]) }, null);
+    expect(content.activity.baseline).toBeNull();
+    expect(content.anomalies.map((entry) => entry.code)).not.toContain("LYING_DOUBLED");
+  });
+
+  it("비교 기간 밖(8일 전·그날)의 묶음은 평균에 넣지 않는다", () => {
+    const outside = [hour("2026-12-01", 60), hour(DATE, 60)];
+    const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 10)], baselineConfig: config, pastActivityBatches: [...past(10, ["2026-12-02"]), ...outside] }, null);
+    expect(content.activity.baseline).toBeNull();
+  });
+
+  it("평균 누움이 0분이면 배수를 잴 수 없어 lyingRatio 0, LYING_DOUBLED 없음", () => {
+    const { content } = buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 30)], baselineConfig: config, pastActivityBatches: past(0) }, null);
+    expect(content.activity.baseline?.lyingRatio).toBe(0);
+    expect(content.anomalies.map((entry) => entry.code)).not.toContain("LYING_DOUBLED");
+  });
+
+  it("그날 활동 요약이 없거나 설정을 넘기지 않으면 비교하지 않는다", () => {
+    expect(buildDailyReportContent({ ...base, baselineConfig: config, pastActivityBatches: past(10) }, null).content.activity.baseline).toBeNull();
+    expect(buildDailyReportContent({ ...base, activityBatches: [hour(DATE, 30)], pastActivityBatches: past(10) }, null).content.activity.baseline).toBeNull();
+  });
+});

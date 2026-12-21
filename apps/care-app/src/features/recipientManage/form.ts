@@ -2,9 +2,29 @@
 // 입력 항목과 검증은 관리자 `AD-041`과 같고(계약 `RecipientCreateRequest`로 검사), 소속 기관 칸은 없습니다(서버가 본인 기관으로 정함).
 // 상세 주소·비상연락망·생활환경·기저질환은 사회복지사에게 쓰기만 열려 있습니다(01장 3, 부록 B 352번, 보안 확인 전).
 // 그래서 수정할 때는 저장된 값을 받지 않고 빈 칸으로 두며, 사용자가 "새로 입력"을 고르고 채운 칸만 보냅니다(비워 두면 그대로 둠, 05장 SW-051).
-// 보호자 공유 알림은 관리자가 켜고 끄므로(F-RCP-04 3) 이 폼에 없습니다. 등록하면 꺼진 채로 만들어집니다.
+// 보호자 공유 알림은 보호자 탭(관리자 `AD-042`, 배정된 사회복지사 `ST-040`)에서만 켜고 끄므로(F-RCP-04 3, 부록 B 356·362번) 이 폼에 없습니다. 등록하면 꺼진 채로 만들어집니다.
 import { RecipientCreateRequest, type BenefitType, type CareGroup, type RecipientDetail, type RecipientUpdateRequest, type ValidationFailedDetails } from "@ai-care/contracts";
 import { fieldReasonText, kstDateOf, kstMidnight } from "./labels.js";
+
+/**
+ * 접힌 "추가 정보 (나중에 입력 가능)" 구역의 필드(05장 SW-051, 부록 B 356번 `[제안]`). 오류가 이 필드에 있으면 구역을 펼칩니다.
+ * 필드 이름은 계약 경로의 첫 칸입니다(`emergencyContacts.0.name` → `emergencyContacts`).
+ */
+export const EXTRA_FIELDS: ReadonlySet<string> = new Set([
+  "phone",
+  "isSpecializedSupport",
+  "emergencyContacts",
+  "livingNotes",
+  "healthNotes",
+  "sleepStart",
+  "sleepEnd",
+  "liveVideoConsentedAt",
+]);
+
+/** 오류 가운데 추가 정보 구역에 있는 것이 있는지 */
+export function hasExtraError(errors: FieldErrors): boolean {
+  return Object.keys(errors).some((field) => EXTRA_FIELDS.has(field.split(".")[0]!));
+}
 
 /** 쓰기만 하는 칸. 수정할 때 "새로 입력"을 고른 칸만 보냅니다. */
 export const WRITE_ONLY_FIELDS = ["addressDetail", "emergencyContacts", "livingNotes", "healthNotes"] as const;
@@ -50,7 +70,11 @@ export const DEFAULT_SLEEP = { start: "22:00", end: "06:00" } as const;
 const ALL_REPLACE: Record<WriteOnlyField, boolean> = { addressDetail: true, emergencyContacts: true, livingNotes: true, healthNotes: true };
 const NONE_REPLACE: Record<WriteOnlyField, boolean> = { addressDetail: false, emergencyContacts: false, livingNotes: false, healthNotes: false };
 
-export function emptyForm(): RecipientForm {
+/**
+ * 새 등록의 처음 값. 서비스 개시일은 `today`(한국 날짜), 대상구분은 "일반", 취침 시간대는 22:00~06:00입니다.
+ * 생년월일과 수급여부는 비워 둡니다(05장 SW-051, 부록 B 356번 `[제안]`). 동의일은 체크할 때 채웁니다.
+ */
+export function emptyForm(today = ""): RecipientForm {
   return {
     name: "",
     birthDate: "",
@@ -58,10 +82,10 @@ export function emptyForm(): RecipientForm {
     addressRegion: "",
     addressDetail: "",
     phone: "",
-    careGroup: "",
+    careGroup: "GENERAL",
     benefitType: "",
     isSpecializedSupport: false,
-    serviceStartDate: "",
+    serviceStartDate: today,
     emergencyContacts: [],
     livingNotes: "",
     healthNotes: "",
@@ -175,7 +199,7 @@ export function updateBodyOf(original: RecipientForm, form: RecipientForm, next:
   const writeOnly = new Set<string>(WRITE_ONLY_FIELDS);
   const body: Record<string, unknown> = {};
   for (const key of Object.keys(next) as (keyof RecipientCreateRequest)[]) {
-    // 소속 기관과 보호자 공유 알림은 관리자만 바꿉니다(부록 B 352번, F-RCP-04 3).
+    // 소속 기관은 관리자만 바꿉니다(부록 B 352번). 보호자 공유 알림은 이 폼이 아니라 보호자 탭에서 바꿉니다(F-RCP-04 3, 부록 B 356·362번).
     if (key === "agencyId" || key === "isGuardianAlertEnabled") continue;
     if (writeOnly.has(key)) {
       // 새로 입력을 골라도 비워 두면 보내지 않습니다(그대로 둠). 사회복지사는 이 칸을 지우지 못합니다.

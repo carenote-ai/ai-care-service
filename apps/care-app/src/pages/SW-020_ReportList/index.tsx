@@ -10,7 +10,7 @@ import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 
-/** 승인한 뒤 목록으로 돌아올 때 `SW-030`이 실어 보내는 안내 */
+/** 승인(`SW-033`으로 감)·반려한 뒤 보내는 안내. 승인은 목록 일괄 승인 뒤가 아니라 `SW-030`에서 승인하면 `SW-033`이 읽습니다. */
 export interface ReportListLocationState {
   approved?: boolean;
   rejected?: boolean;
@@ -187,7 +187,7 @@ export function ReportList() {
   );
 
   return (
-    <AppShell title="보고서">
+    <AppShell title="보고서" wide>
       {approved ? <Alert tone="success">승인했습니다.</Alert> : null}
       {(location.state as ReportListLocationState | null)?.rejected ? <Alert tone="success">반려했습니다.</Alert> : null}
       {bulk.isError ? <Alert tone="danger">일괄 승인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.</Alert> : null}

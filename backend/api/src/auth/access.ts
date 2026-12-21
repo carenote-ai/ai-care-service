@@ -70,7 +70,8 @@ function bearerToken(request: FastifyRequest): string | null {
 }
 
 /**
- * Fastify `preHandler`를 만드는 함수. 다른 이슈의 라우트도 이것으로 접근 조건을 붙입니다.
+ * Fastify 훅을 만드는 함수. 다른 이슈의 라우트도 이것으로 접근 조건을 붙입니다.
+ * 라우트의 `onRequest`에 붙입니다. 본문을 읽고 검증하기 전에 돌아, 토큰 없는 요청은 본문과 상관없이 401입니다(#898).
  *
  * 순서: 토큰 형식·서명(401 `AUTH_TOKEN_INVALID`) → 만료(401 `AUTH_TOKEN_EXPIRED`) → DB에서 계정 확인
  * → 삭제·정지(403 `AUTH_ACCOUNT_NOT_ACTIVE`) → DB 역할이 토큰의 `role`과 다름(401 `AUTH_TOKEN_INVALID`)

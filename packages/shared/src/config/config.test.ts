@@ -224,6 +224,39 @@ describe("설정 파일과 명세 01장 5 표", () => {
   });
 });
 
+describe("영상 송출 화질 키 (F-LIVE-03 7번, 부록 B 365번, #1019)", () => {
+  it("가로·세로·fps가 640·480·15다 (운영·시연 프로필 모두, 코드 상수에서 옮기기만 함)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      const { live } = loadConfig({ profile });
+      expect([live.video_width, live.video_height, live.video_fps]).toEqual([640, 480, 15]);
+    }
+  });
+
+  it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {
+    for (const key of ["video_width", "video_height", "video_fps"]) {
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.live[key]; }))).toContain(`common.live.${key}`);
+      for (const value of [0, -1, 1.5, "15"]) {
+        expect(problemKeys(() => parseWith((raw) => { raw.common.live[key] = value; })), `${key}=${String(value)}`).toContain(`common.live.${key}`);
+      }
+    }
+  });
+});
+
+describe("느려짐 뒤 송출 재개 지연 키 (F-DET-07, 부록 B 366번, #1017)", () => {
+  it("live.stream_resume_hold_sec가 120초다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).live.stream_resume_hold_sec).toBe(120);
+    }
+  });
+
+  it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.live.stream_resume_hold_sec; }))).toContain("common.live.stream_resume_hold_sec");
+    for (const value of [0, -1, 1.5, "120"]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.live.stream_resume_hold_sec = value; })), String(value)).toContain("common.live.stream_resume_hold_sec");
+    }
+  });
+});
+
 describe("감사 로그 비상 기록 키 (#81, 보안 확인 12/9)", () => {
   it("명세의 값 2초와 10분이 들어 있다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {
@@ -411,6 +444,24 @@ describe("사건 직전 10초 좌표의 최장 보관 키 (#639, 7장 6, 부록 
   });
 });
 
+describe("보고서 메일 하루 상한과 사건 보고서 몫 (T-41, #901, 부록 B 359번)", () => {
+  it("설정 파일의 값이 200과 20이다", () => {
+    const { report } = loadConfig();
+    expect([report.mail_daily_limit, report.mail_incident_reserve]).toEqual([200, 20]);
+  });
+
+  it("상한은 0·음수·소수이면 실패하고, 몫은 0을 받는다", () => {
+    for (const value of [0, -1, 1.5]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.report.mail_daily_limit = value; })), String(value)).toContain("common.report.mail_daily_limit");
+    }
+    expect(parseWith((raw) => { raw.common.report.mail_incident_reserve = 0; }).report.mail_incident_reserve).toBe(0);
+  });
+
+  it("몫이 상한과 같거나 크면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { raw.common.report.mail_incident_reserve = raw.common.report.mail_daily_limit; })).join(",")).toContain("mail_incident_reserve");
+  });
+});
+
 describe("지운 키와 확정값", () => {
   const keys = new Set(flatten(loadConfig()).keys());
 
@@ -507,6 +558,25 @@ describe("프로필", () => {
 
   it("한 프로필에서 키가 빠지면 실패한다", () => {
     expect(problemKeys(() => parseWith((raw) => { delete raw.profiles.demo.ai.min_train_samples; }))).toContain("profiles.demo.ai.min_train_samples");
+  });
+
+  it("판단 보조 학습 키(ai.*)가 하나라도 빠지면 실패한다 (#202, 인프라 학습 Job도 이 키를 읽음)", () => {
+    for (const key of ["retrain_interval_day", "min_eval_per_label", "max_dangerous_miss_rate"]) {
+      expect(problemKeys(() => parseWith((raw) => { delete raw.common.ai[key]; })), `common.ai.${key}`).toContain(`common.ai.${key}`);
+    }
+    for (const profile of ["operation", "demo"] as const) {
+      for (const key of ["min_train_samples", "min_samples_per_label"]) {
+        const path = `profiles.${profile}.ai.${key}`;
+        expect(problemKeys(() => parseWith((raw) => { delete raw.profiles[profile].ai[key]; }, profile)), path).toContain(path);
+      }
+    }
+  });
+
+  it("판단 보조 학습 키의 값은 이슈 #202와 같다 (운영 200·20, 시연 20·5)", () => {
+    const raw = rawFile();
+    expect(raw.common.ai).toMatchObject({ retrain_interval_day: 7, min_eval_per_label: 10, max_dangerous_miss_rate: 0.05 });
+    expect(raw.profiles.operation.ai).toEqual({ min_train_samples: 200, min_samples_per_label: 20 });
+    expect(raw.profiles.demo.ai).toEqual({ min_train_samples: 20, min_samples_per_label: 5 });
   });
 
   it("모르는 프로필 이름은 실패한다", () => {

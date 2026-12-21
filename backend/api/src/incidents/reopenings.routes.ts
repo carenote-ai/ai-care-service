@@ -30,7 +30,7 @@ export function reopeningRoutes(deps: ReopeningRoutesDeps) {
             "오탐으로 끝낸 사건 다시 열기(1·2차 담당자). 오탐 조치 뒤 incident.reopen_window_min 안에만 받고, 같은 감지 정보로 새 사건을 만들어 1차부터 다시 알림. 원래 사건은 DISMISSED 그대로",
           params,
         },
-        preHandler: guard({ roles: STAFF }),
+        onRequest: guard({ roles: STAFF }),
       },
       async (request, reply) => {
         const data = await service.reopen(requireAuthUser(request), request.params.incidentId, request.traceId);

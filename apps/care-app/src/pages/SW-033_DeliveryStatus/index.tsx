@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, InfoRows, ListState, formatKstDate, formatKstDateTime } from "@ai-care/ui";
 import type { DeliveryChannel, DeliveryStatus as Status, ReportDeliveryFailureReason } from "@ai-care/contracts";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden, type ReportDeliveryItem } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useChatScope } from "../../features/reportChat/context.js";
@@ -10,6 +10,7 @@ import { useReport, useReportDeliveries, useResendReport } from "../../features/
 import { ROUTES } from "../../routes.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 import { homeFor } from "../../session/destination.js";
+import type { ReportListLocationState } from "../SW-020_ReportList/index.js";
 
 const CHANNEL_LABEL: Record<DeliveryChannel, string> = { APP_PUSH: "앱", EMAIL: "메일" };
 const RESULT_LABEL: Record<Status, string> = { PENDING: "보내는 중", DELIVERED: "전달됨", DELIVERY_FAILED: "실패" };
@@ -18,6 +19,7 @@ const FAILURE_LABEL: Record<ReportDeliveryFailureReason, string> = {
   PDF_FAILED: "PDF를 만들지 못했습니다",
   ATTACHMENT_TOO_LARGE: "첨부 파일이 너무 큽니다",
   MAIL_SEND_FAILED: "메일을 보내지 못했습니다",
+  MAIL_QUOTA_EXCEEDED: "오늘 메일 발송 한도를 넘어 다음 날 다시 보냅니다",
   PUSH_REQUEST_FAILED: "앱 알림을 보내지 못했습니다",
 };
 
@@ -58,6 +60,7 @@ export function DeliveryStatus() {
 
 function DeliveryStatusBody({ reportId }: { reportId: string }) {
   const navigate = useNavigate();
+  const approved = (useLocation().state as ReportListLocationState | null)?.approved === true;
   const { me } = useSession();
   const report = useReport(reportId);
   const deliveries = useReportDeliveries(reportId);
@@ -81,6 +84,7 @@ function DeliveryStatusBody({ reportId }: { reportId: string }) {
 
   return (
     <AppShell title="전달 현황" onBack={() => navigate(-1)}>
+      {approved ? <Alert tone="success">승인했습니다.</Alert> : null}
       {deliveries.isPending ? (
         <ListState state="loading" />
       ) : !data ? (

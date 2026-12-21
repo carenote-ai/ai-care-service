@@ -151,7 +151,7 @@ run "node_groups" {
       local.node_groups.media.taints.media.value == "media" &&
       local.node_groups.media.taints.media.effect == "NO_SCHEDULE"
     )
-    error_message = "media 노드 그룹은 t3.medium 0/0/1, public 서브넷, dedicated=media taint이어야 합니다."
+    error_message = "media 노드 그룹은 t3.medium 0/0/1(평소 꺼짐), public 서브넷, dedicated=media taint이어야 합니다."
   }
 
   # 모듈 내부 리소스(launch template 등)는 테스트에서 주소로 읽을 수 없고, 모듈 출력에도

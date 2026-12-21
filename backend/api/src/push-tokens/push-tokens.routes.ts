@@ -40,7 +40,7 @@ export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
           summary: "푸시(FCM) 토큰 등록. 같은 토큰이 있으면 그 행을 지금 사용자와 설정으로 덮어씀. 승인 대기 계정도 허용",
           body: PushTokenRegisterRequest,
         },
-        preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
+        onRequest: guard({ roles: REGISTRANTS, allowInactive: true }),
       },
       async (request, reply) => {
         const data = await registerPushToken(deps.db, ownerOf(request), request.body, hookOf(request.traceId));
@@ -52,7 +52,7 @@ export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
       "/push-tokens/:pushTokenId",
       {
         schema: { tags: ["push-tokens"], summary: "앱의 알림 권한과 \"긴급\" 채널 상태 보고", params: TokenParams, body: PushTokenUpdateRequest },
-        preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
+        onRequest: guard({ roles: REGISTRANTS, allowInactive: true }),
       },
       async (request) => {
         return ok(request.traceId, await updatePushToken(deps.db, ownerOf(request), request.params.pushTokenId, request.body, hookOf(request.traceId)));
@@ -63,7 +63,7 @@ export function pushTokenRoutes(deps: PushTokenRoutesDeps) {
       "/push-tokens/:pushTokenId",
       {
         schema: { tags: ["push-tokens"], summary: "푸시 토큰 삭제", params: TokenParams },
-        preHandler: guard({ roles: REGISTRANTS, allowInactive: true }),
+        onRequest: guard({ roles: REGISTRANTS, allowInactive: true }),
       },
       async (request) => {
         await removePushToken(deps.db, ownerOf(request), request.params.pushTokenId);

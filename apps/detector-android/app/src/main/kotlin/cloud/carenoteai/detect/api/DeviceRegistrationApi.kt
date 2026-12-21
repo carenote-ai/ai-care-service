@@ -32,11 +32,7 @@ sealed interface RegistrationResult {
  */
 class DeviceRegistrationApi {
     fun register(serverUrl: String, code: String, fcmToken: String?, appVersion: String): RegistrationResult {
-        val body = JSONObject()
-            .put("code", code)
-            .put("fcmToken", fcmToken ?: JSONObject.NULL)
-            .put("appVersion", appVersion)
-            .toString()
+        val body = requestBody(code, fcmToken, appVersion)
         return try {
             val connection = URI("$serverUrl$DEVICES_PATH").toURL().openConnection() as HttpURLConnection
             try {
@@ -62,6 +58,13 @@ class DeviceRegistrationApi {
 
     companion object {
         const val DEVICES_PATH = "/api/v1/devices"
+
+        /** contracts `DeviceRegistrationRequest`. FCM 토큰을 못 받았으면 `null`로 보냅니다(이슈 #1004). */
+        fun requestBody(code: String, fcmToken: String?, appVersion: String): String = JSONObject()
+            .put("code", code)
+            .put("fcmToken", fcmToken ?: JSONObject.NULL)
+            .put("appVersion", appVersion)
+            .toString()
 
         /** 응답을 읽습니다. 201이면 `data`, 그 밖에는 `error.code`를 봅니다. */
         fun parseResponse(status: Int, text: String): RegistrationResult = try {

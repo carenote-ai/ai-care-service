@@ -139,7 +139,7 @@ describe("RC-001·RC-010 화면", () => {
   it("RC-001에서 QR을 찍으면 RC-010이 열리고, 로그인 화면을 거치지 않는다", async () => {
     const server = fakeServer();
     mount(sessionOf(server, memoryStore()), "/recipient/register", scannerOf(qrOf("good-code")));
-    expect(screen.getByRole("heading", { name: "관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "담당자나 관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "QR 찍기" }));
     expect(await screen.findByText("도움이 필요하면 버튼을 3초 동안 누르세요")).toBeTruthy();
     expect(screen.queryByText(/비밀번호/)).toBeNull();
@@ -160,15 +160,15 @@ describe("RC-001·RC-010 화면", () => {
     server.state.used = true;
     mount(phone, "/recipient/register", scannerOf(qrOf("good-code")));
     fireEvent.click(screen.getByRole("button", { name: "QR 찍기" }));
-    expect(await screen.findByText("이미 사용한 코드입니다. 관리자에게 새 QR을 받아 주세요.")).toBeTruthy();
+    expect(await screen.findByText("이미 사용한 코드입니다. 담당자나 관리자에게 새 QR을 받아 주세요.")).toBeTruthy();
     server.state.used = false;
     server.state.expired = true;
     fireEvent.click(screen.getByRole("button", { name: "QR 찍기" }));
-    expect(await screen.findByText("만료된 코드입니다. 관리자에게 새 QR을 받아 주세요.")).toBeTruthy();
+    expect(await screen.findByText("만료된 코드입니다. 담당자나 관리자에게 새 QR을 받아 주세요.")).toBeTruthy();
     server.state.down = true;
     fireEvent.click(screen.getByRole("button", { name: "QR 찍기" }));
     expect(await screen.findByText("서버에 연결할 수 없습니다. 연결을 확인하고 다시 찍어 주세요.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "담당자나 관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
   });
 
   it("관리자가 연결을 끊으면 RC-010이 RC-001로 돌아가 '다시 등록이 필요합니다'를 보인다", async () => {
@@ -178,14 +178,14 @@ describe("RC-001·RC-010 화면", () => {
     server.state.revoked = true;
     mount(sessionOf(server, store), "/recipient");
     expect(await screen.findByText("다시 등록이 필요합니다.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "담당자나 관리자가 준 QR을 찍어 주세요" })).toBeTruthy();
     expect(store.get()).toBeNull();
   });
 
   it("QR을 읽을 수 없는 기기에서는 안내를 보이고 버튼을 막는다", () => {
     const server = fakeServer();
     mount(sessionOf(server, memoryStore()), "/recipient/register", { isSupported: () => false, scan: async () => null });
-    expect(screen.getByText("이 폰에서는 QR을 읽을 수 없습니다. 관리자에게 문의해 주세요.")).toBeTruthy();
+    expect(screen.getByText("이 폰에서는 QR을 읽을 수 없습니다. 담당자나 관리자에게 문의해 주세요.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "QR 찍기" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

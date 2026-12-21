@@ -1,11 +1,13 @@
 import { Button, ConfirmDialog, ListState } from "@ai-care/ui";
 import { Suspense, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { HIDE_UNREADY_MENU, MENU, SCREENS } from "../screens.js";
 import { useSession } from "../session/SessionProvider.js";
+import { ScreenErrorBoundary } from "./ScreenErrorBoundary.js";
 
 /**
  * 관리자 웹 틀(명세 05장 9): 왼쪽 메뉴 + 오른쪽 본문, 메뉴 아래에 로그인한 관리자 이름과 로그아웃.
+ * 본문 자리는 오류 경계(`ScreenErrorBoundary`)로 감싸 화면 하나의 오류가 앱 전체를 하얗게 만들지 않게 합니다(#1008).
  * PC 배치만 만듭니다. 메뉴는 `screens.tsx`의 `MENU`(명세 05장 1의 13개)에서 오고, 본문은 연결 표가 고른 화면입니다(`Outlet`).
  */
 const MENU_ITEMS = MENU.filter((item) => item.ready || !HIDE_UNREADY_MENU).map((item) => ({
@@ -15,6 +17,7 @@ const MENU_ITEMS = MENU.filter((item) => item.ready || !HIDE_UNREADY_MENU).map((
 
 export function AdminLayout() {
   const { me, logout } = useSession();
+  const location = useLocation();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -53,9 +56,11 @@ export function AdminLayout() {
         </div>
       </aside>
       <main className="flex min-w-0 flex-1 flex-col gap-6 p-8">
-        <Suspense fallback={<ListState state="loading" />}>
-          <Outlet />
-        </Suspense>
+        <ScreenErrorBoundary resetKey={location.pathname}>
+          <Suspense fallback={<ListState state="loading" />}>
+            <Outlet />
+          </Suspense>
+        </ScreenErrorBoundary>
       </main>
       <ConfirmDialog
         open={confirming}

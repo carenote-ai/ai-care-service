@@ -1,4 +1,4 @@
-import { idempotencyKey, type ReportDeliveriesResponse, type ReportDeliveryFailureReason, type ReportDeliveryItem, type ReportResendResponse } from "@ai-care/contracts";
+import { idempotencyKey, ReportDeliveryFailureReason, type ReportDeliveriesResponse, type ReportDeliveryItem, type ReportResendResponse } from "@ai-care/contracts";
 import { appErrorOf, createAuditLog, notFound } from "@ai-care/shared";
 import { createAuditStore, schema } from "@ai-care/shared/db";
 import { createEnvelope } from "@ai-care/shared/queue";
@@ -19,7 +19,8 @@ export interface ReportDeliveryDeps {
   attachments: { get(key: string): Promise<Uint8Array> } | null;
 }
 
-const FAILURE_REASONS: readonly string[] = ["PDF_FAILED", "ATTACHMENT_TOO_LARGE", "MAIL_SEND_FAILED", "PUSH_REQUEST_FAILED"];
+/** contracts의 값 목록을 그대로 씁니다. 사유가 늘어도 여기를 따로 고치지 않습니다(#901). */
+const FAILURE_REASONS: readonly string[] = ReportDeliveryFailureReason.options;
 
 export function createReportDeliveriesService(deps: ReportsDeps & ReportDeliveryDeps) {
   const { db, outbox } = deps;

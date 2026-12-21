@@ -15,6 +15,8 @@ const STAFF_AND_ADMIN = ["CARE_WORKER", "SOCIAL_WORKER", "ADMIN"] as const;
 const ADMIN_ONLY = ["ADMIN"] as const;
 /** 등록 코드 발급·상태 조회. 생활지원사의 배정 확인은 서비스 계층이 합니다(부록 B 334번). */
 const CODE_ISSUERS = ["ADMIN", "CARE_WORKER"] as const;
+/** 감지 폰 수정·폐기: 관리자와 배정된 생활지원사(F-DEV-05, #958, 보안 확인 전). 배정 확인은 서비스가 합니다. */
+const DEVICE_MANAGERS = ["ADMIN", "CARE_WORKER"] as const;
 const recipientParams = z.object({ recipientId: Uuid });
 const deviceParams = z.object({ deviceId: Uuid });
 const codeParams = z.object({ codeId: Uuid });
@@ -35,7 +37,7 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
           params: recipientParams,
           body: DeviceRegistrationCodeCreateRequest,
         },
-        preHandler: guard({ roles: CODE_ISSUERS }),
+        onRequest: guard({ roles: CODE_ISSUERS }),
       },
       async (request, reply) => {
         const created = await service.issueRegistrationCode(requireAuthUser(request), request.params.recipientId, request.body, request.traceId);
@@ -66,7 +68,7 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
       "/device-registration-codes/:codeId",
       {
         schema: { tags: ["devices"], summary: "등록 코드 상태(대기·사용됨·만료)와 등록된 기기(관리자, 배정된 생활지원사)", params: codeParams },
-        preHandler: guard({ roles: CODE_ISSUERS }),
+        onRequest: guard({ roles: CODE_ISSUERS }),
       },
       async (request, reply) => {
         reply.header("cache-control", "no-store");
@@ -83,7 +85,7 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
           params: recipientParams,
           querystring: DeviceListQuery,
         },
-        preHandler: guard({ roles: STAFF_AND_ADMIN }),
+        onRequest: guard({ roles: STAFF_AND_ADMIN }),
       },
       async (request) => {
         const { items, nextCursor } = await service.listForRecipient(requireAuthUser(request), request.params.recipientId, request.query);
@@ -95,7 +97,7 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
       "/devices",
       {
         schema: { tags: ["devices"], summary: "전체 기기 목록(커서, 관리자). 대상자 번호·이름 포함", querystring: DeviceListQuery },
-        preHandler: guard({ roles: ADMIN_ONLY }),
+        onRequest: guard({ roles: ADMIN_ONLY }),
       },
       async (request) => {
         const { items, nextCursor } = await service.listAll(requireAuthUser(request), request.query);
@@ -106,8 +108,13 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
     app.patch(
       "/devices/:deviceId",
       {
-        schema: { tags: ["devices"], summary: "기기 위치 라벨·표시 이름·데모 모드 허용 수정(관리자)", params: deviceParams, body: DeviceUpdateRequest },
-        preHandler: guard({ roles: ADMIN_ONLY }),
+        schema: {
+          tags: ["devices"],
+          summary: "기기 위치 라벨·표시 이름·데모 모드 허용 수정(관리자, 배정된 생활지원사). 데모 모드 허용은 관리자만(생활지원사가 보내면 403 AUTH_ROLE_FORBIDDEN)",
+          params: deviceParams,
+          body: DeviceUpdateRequest,
+        },
+        onRequest: guard({ roles: DEVICE_MANAGERS }),
       },
       async (request) => ok(request.traceId, await service.update(requireAuthUser(request), request.params.deviceId, request.body)),
     );
@@ -115,8 +122,8 @@ export function deviceManagementRoutes(deps: DeviceManagementRoutesDeps) {
     app.post(
       "/devices/:deviceId/revocation",
       {
-        schema: { tags: ["devices"], summary: "기기 토큰 폐기(관리자). 이후 그 토큰의 요청은 401 DEVICE_TOKEN_REVOKED", params: deviceParams },
-        preHandler: guard({ roles: ADMIN_ONLY }),
+        schema: { tags: ["devices"], summary: "기기 토큰 폐기(관리자, 배정된 생활지원사). 이후 그 토큰의 요청은 401 DEVICE_TOKEN_REVOKED", params: deviceParams },
+        onRequest: guard({ roles: DEVICE_MANAGERS }),
       },
       async (request) => ok(request.traceId, await service.revoke(requireAuthUser(request), request.params.deviceId, request.traceId)),
     );

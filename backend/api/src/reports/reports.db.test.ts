@@ -276,6 +276,17 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
 
   // ── 승인 (완료 조건 2) ─────────────────────────────────────────────────
   describe("승인", () => {
+    it("\"입력이 바뀜\"이 켜진 일일 리포트는 409 REPORT_INPUT_CHANGED이고 상태·전달 작업·감사 로그가 그대로다 (#972)", async () => {
+      const w = await setup();
+      const report = await makeReport(w.recipient.id, { isInputChanged: true });
+      const res = await approve(report.id, w.social);
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe("REPORT_INPUT_CHANGED");
+      expect(await statusOf(report.id)).toBe("PENDING_REVIEW");
+      expect(await deliverRows(report.id)).toHaveLength(0);
+      expect(await auditsOf(report.id, "REPORT_APPROVED")).toHaveLength(0);
+    });
+
     it("승인할 때 기관 수신 주소를 보고서에 고정하고, 승인 뒤에 기관 주소를 바꿔도 그대로다 (#896)", async () => {
       const w = await setup();
       const report = await makeReport(w.recipient.id);
@@ -718,6 +729,19 @@ describe.skipIf(!TEST_DB_URL)("보고서 목록·상세·승인 (#141 중간발�
       }
       expect(audits).toBe(3);
       expect(await statusOf(anomaly.id)).toBe("PENDING_REVIEW");
+    });
+
+    it("\"입력이 바뀜\"이 켜진 건만 REPORT_INPUT_CHANGED로 거부하고 나머지는 승인한다 (#972)", async () => {
+      const w = await setup();
+      const ok = await makeReport(w.recipient.id);
+      const changed = await makeReport(w.recipient.id, { isInputChanged: true });
+      const res = await request("POST", "/report-approvals", w.social, app, { reportIds: [changed.id, ok.id] });
+      expect(res.status).toBe(200);
+      expect(res.body.data.results.map((r: { status?: string; error?: { code: string } }) => r.status ?? r.error?.code)).toEqual(["REPORT_INPUT_CHANGED", "APPROVED"]);
+      expect(await statusOf(changed.id)).toBe("PENDING_REVIEW");
+      expect(await deliverRows(changed.id)).toHaveLength(0);
+      expect(await auditsOf(changed.id, "REPORT_APPROVED")).toHaveLength(0);
+      expect(await statusOf(ok.id)).toBe("APPROVED");
     });
   });
 

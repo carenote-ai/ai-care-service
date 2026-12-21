@@ -34,3 +34,4 @@ export {
   type FcmTokenStore,
   type PushTokenOwner,
 } from "./fcm-dispatcher.js";
+export { resolvePushProvider } from "./push-provider.js";

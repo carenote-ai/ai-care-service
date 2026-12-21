@@ -2,7 +2,7 @@
 // 둘이 어긋나지 않는지는 `schema.db.test.ts`가 실제 DB와 대조합니다.
 //
 // 이 이슈(#79)가 만들지 않는 표: `recipient_devices`·`recipient_registration_codes`(#169),
-// `admin_backup_codes`(#172), `user_absences`(#194).
+// `admin_backup_codes`(#172가 202612201200 마이그레이션으로 넣음). (`user_absences`는 #194가 202612181730 마이그레이션으로 넣음)
 // 뷰 `ml_training_incidents`(#201)와 `ml_shadow_incidents`(#203)는 마이그레이션 SQL에만 둡니다. 그 표를 쓰는 이슈가 자기 마이그레이션으로 넣습니다.
 import type { FieldPurpose } from "../../crypto/field-cipher.js";
 
@@ -14,6 +14,7 @@ export * from "./notifications.js";
 export * from "./recipients.js";
 export * from "./report-chunks.js";
 export * from "./reports.js";
+export * from "./settings.js";
 export * from "./visits.js";
 export {
   AuditActorType,

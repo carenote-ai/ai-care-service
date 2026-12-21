@@ -311,7 +311,7 @@ describe.skipIf(!TEST_DB_URL)("승인된 날짜의 안부확인 기록 고정 (#
     expect((await reportOf(reportId)).isInputChanged).toBe(true);
   });
 
-  it("승인과 기록 변경(수정·교체·취소·새 저장)을 동시에 보내도, 승인 뒤에 바뀐 기록이 없다", async () => {
+  it("승인과 기록 변경(수정·교체·취소·새 저장)을 동시에 보내도, 바뀐 기록으로 승인되는 일이 없다", async () => {
     const kinds = ["PATCH", "REPLACE", "CANCEL", "KEEP_BOTH"] as const;
     for (let round = 0; round < 6; round += 1) {
       for (const kind of kinds) {
@@ -328,24 +328,24 @@ describe.skipIf(!TEST_DB_URL)("승인된 날짜의 안부확인 기록 고정 (#
         // 순서를 번갈아 보내 어느 쪽이 먼저 잠금을 잡든 확인합니다.
         const [approval, changed] = round % 2 === 0 ? await Promise.all([approve(reportId), change()]) : await Promise.all([change(), approve(reportId)]).then(([c, a]) => [a, c] as const);
 
-        expect(approval.status).toBe(200);
         const report = await reportOf(reportId);
-        expect(report.status).toBe("APPROVED");
-        if (changed.status === 409) {
-          // 승인이 먼저: 기록은 그대로입니다.
+        if (approval.status === 200) {
+          // 승인이 먼저: 기록은 그대로이고, 승인 뒤에는 더 바뀌지 않습니다.
+          // (교체·취소된 기록은 상태 때문에, 그대로인 기록은 승인 때문에 409입니다.)
+          expect(report.status).toBe("APPROVED");
           expectApprovedConflict(changed);
           expect(await confirmedIds(recipientId)).toEqual(before);
           expect(await rowOf(id)).toMatchObject({ memo: "가상 메모" });
           expect(report.isInputChanged).toBe(false);
+          expect((await call("PATCH", `/visit-logs/${id}`, writer.token, { memo: "승인 뒤 고침" })).status).toBe(409);
+          expect((await save(visitBody(recipientId, { duplicateResolution: "KEEP_BOTH" }))).status).toBe(409);
         } else {
-          // 기록 변경이 먼저: 승인되기 전에 "입력이 바뀜"이 켜져 있습니다.
+          // 기록 변경이 먼저: "입력이 바뀜"이 켜져 승인이 409이고 보고서는 검토 대기로 남습니다(#972). 다시 생성해야 승인됩니다.
           expect(changed.status).toBeLessThan(300);
-          expect(report.isInputChanged).toBe(true);
+          expect(approval.status).toBe(409);
+          expect(approval.body.error?.code).toBe("REPORT_INPUT_CHANGED");
+          expect(report).toMatchObject({ status: "PENDING_REVIEW", isInputChanged: true });
         }
-        // 어느 쪽이든 승인 뒤에는 더 바뀌지 않습니다.
-        // (교체·취소된 기록은 상태 때문에, 그대로인 기록은 승인 때문에 409입니다.)
-        expect((await call("PATCH", `/visit-logs/${id}`, writer.token, { memo: "승인 뒤 고침" })).status).toBe(409);
-        expect((await save(visitBody(recipientId, { duplicateResolution: "KEEP_BOTH" }))).status).toBe(409);
       }
     }
   });

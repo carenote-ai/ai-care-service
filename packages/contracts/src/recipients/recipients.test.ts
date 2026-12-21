@@ -283,6 +283,13 @@ describe("담당자 배정 PUT·GET /recipients/{recipientId}/assignments (F-RCP
     expect(RecipientAssignment.safeParse(without(item, "isAlertReachable")).success).toBe(false);
     expect(Object.keys(RecipientAssignment.shape)).not.toContain("phone");
   });
+  it("응답 항목의 부재는 기간과 진행 여부만 싣고, 없거나 옛 서버면 비어도 된다(F-RCP-06)", () => {
+    const item = { userId: a, name: "가상지원사01", role: "CARE_WORKER", alertPriority: 1, isAlertReachable: true };
+    const absence = { startsAt: "2026-12-20T09:00:00+09:00", endsAt: "2026-12-22T18:00:00+09:00", isActive: true };
+    expect(RecipientAssignment.parse({ ...item, absence }).absence).toEqual(absence);
+    expect(RecipientAssignment.safeParse({ ...item, absence: null }).success).toBe(true);
+    expect(RecipientAssignment.safeParse(item).success).toBe(true);
+  });
 });
 
 describe("배정 후보와 배정 검증 사유 (F-RCP-03, 부록 B 356번, #953)", () => {

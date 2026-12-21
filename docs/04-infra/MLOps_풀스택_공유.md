@@ -4,6 +4,7 @@
 - 상태: **구상 단계, 확정 전.** 착수는 12/17 2차 멘토링 이후이고, 핵심 기능(119 흐름)보다 앞세우지 않습니다.
 - 인프라 쪽 상세: `infra/SPEC-ml-filter.md`(초안)
 - **12/7 갱신:** 풀스택 답변(상세 기능 명세서 8장, v0.17)과 12/6 요청 결정(`풀스택_요청_답변_1206.md`)을 반영했습니다. 4장 표 아래 "풀스택 답변" 참고.
+- **12/19 갱신(#202):** 풀스택 답변에 학습 Job이 지킬 요구(#202-1), 설정 키(#202-2), 학습 뷰 칸(#202-3)을 더했습니다.
 
 ## 1. 한 줄 요약
 
@@ -53,6 +54,9 @@
 | 4 | **계정(12/6 결정 3):** `ml_job` 계정은 인프라 `db-init` Job이 만들고, 권한은 앱 마이그레이션이 `GRANT`로 겁니다(두 뷰 SELECT, `shadow_predictions` SELECT·INSERT·UPDATE). 마이그레이션에 `CREATE ROLE`은 넣지 않습니다. 로컬은 `infra/local/init-db.sql`이 같은 계정을 만듭니다 |
 | 5 | 좌표를 따로 복사하지 않고 기존 보존 기간을 따릅니다 |
 | - | **자동 학습 요청(12/6 결정 2):** 받아들였습니다. `ml-train`을 매시 점검 CronJob으로 두고, 마지막 학습 뒤 `ai.retrain_interval_day`(7일)가 지났고 새 라벨이 있을 때만 학습합니다. "새 라벨"은 지난 학습 run에 기록한 사건 ID 목록과 지금 뷰의 사건 ID를 비교해 셉니다. 결과 분류는 보고서 승인 때 늦게 들어올 수 있어 `closed_at`으로는 셀 수 없기 때문입니다. **뷰에 칸을 더할 필요는 없습니다** |
+| #202-1 | **학습 Job `ml-train`이 지킬 요구(#202, 명세 08 F-AI-02, 12/19 반영).** 값은 모두 `config/detection.yaml`에서 읽습니다(아래 7번). ① **자동 학습:** 정기 실행마다 "마지막 학습 뒤 `ai.retrain_interval_day`(7일)가 지났고 새로 확정된 라벨이 있는가"를 봅니다. 시각에 묶지 않아 클러스터가 꺼졌던 시간은 다시 켜진 뒤 따라잡고, 수동 실행도 됩니다(위 "자동 학습 요청" 줄). ② **최소 건수:** 라벨이 `ai.min_train_samples`(운영 200, 시연 20)보다 적거나 어느 라벨이든 `ai.min_samples_per_label`(운영 20, 시연 5)보다 적으면 학습하지 않고 이유를 MLflow에 남깁니다. ③ **1단계 모델:** 직전 10초 좌표와 특징값·의심 점수로 낙상인지 가르는 이진 분류이고, 규칙 기반 점수(`score`)를 비교 기준으로 같이 기록합니다. `start_type`이 `FALL`인 사건만 쓰고(`LYING_TO_FALL` 제외), `action_label`은 쓰지 않습니다(2단계용). 모델 구조는 12/18 인프라 결정으로 트리 계열이 아니라 지금 `@champion`(1D CNN)에서 이어 학습합니다(명세 F-AI-02 2번). ④ **평가 데이터:** 대상자 단위(`recipient_key`)로 나눠 같은 대상자는 학습·평가 한쪽에만 들어갑니다. ⑤ **교체 게이트:** 위험한 놓침 비율(실제 낙상을 오탐으로 판정한 비율) `ai.max_dangerous_miss_rate`(5%) 이하, 라벨마다 평가 `ai.min_eval_per_label`(10건) 이상, 지금 `@champion`보다 나빠지지 않음을 모두 넘을 때만 `@champion`을 옮깁니다. 별칭은 게이트만 옮깁니다. ⑥ **모델 파일:** pickle을 쓰지 않습니다. skops는 고정한 신뢰 타입 목록과 같을 때만 불러오고(대안 ONNX), 12/18 인프라 결정으로 판정은 ONNX, 이어 학습 가중치는 safetensors입니다. 모델 파일 로딩과 MLflow 인증은 **보안 확인 전**입니다 |
+| #202-2 | **설정 키(#202 확인).** 공통 `common.ai`에 `retrain_interval_day`(7), `min_eval_per_label`(10), `max_dangerous_miss_rate`(0.05), 프로필 `profiles.<operation\|demo>.ai`에 `min_train_samples`(200 / 20), `min_samples_per_label`(20 / 5)가 있습니다. 앱의 설정 검사(`packages/shared/src/config`)는 다섯 키 중 하나라도 빠지면 실패합니다. Job은 `common.ai` 위에 `profile`이 가리키는 프로필의 `ai`를 덮어 읽으면 됩니다(지금 `mlops/train.py`의 `load_settings`가 이 방식) |
+| #202-3 | **학습 뷰 `ml_training_incidents`의 칸(명세 07장 4-9).** `incident_id` 사건 · `recipient_key` 대상자 가명 ID(HMAC-SHA256, 원래 `recipient_id`는 없음. 보안 확인 전) · `start_type` `FALL` 또는 `LYING_TO_FALL` · `is_test` 연출 여부 · `detected_at` 감지 시각 · `config_version` 설정 버전 · `score`·`features` 규칙 기반 의심 점수와 특징값(비교 기준) · `clips` 카메라별 `device_id`·`detected`·`fps`·`frames`·`schema_version`·`landmark_model`(JSON 배열, 감지한 카메라가 앞) · `label` `REAL_FALL`·`FALSE_ALARM` · `false_alarm_reason` 오탐 사유 · `action_label` 최종 조치(`CALL_119` > `ON_SITE` > `FALSE_ALARM`, 2단계용) · `close_method` 종료 수단 · `closed_at` 종료 시각. `ml_job`은 이 뷰를 읽을 수 있고 원본 테이블은 읽지 못합니다(앱 DB 시험 `ml-training-view.db.test.ts`) |
 
 ## 5. 새 테이블안: `shadow_predictions`
 

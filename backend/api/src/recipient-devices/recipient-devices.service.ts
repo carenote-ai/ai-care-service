@@ -14,6 +14,7 @@ import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { randomUUID } from "node:crypto";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
+import { assertRecipientAccess } from "../auth/assignment.js";
 import { generateDeviceRegistrationCode, hashDeviceRegistrationCode } from "../devices/registration-code.js";
 import type { RecipientPhone } from "../help-requests/help-requests.service.js";
 import { resultOf } from "../incidents/emergency-calls.service.js";
@@ -22,7 +23,8 @@ import { consumeRecipientRegistrationCode, verifyRecipientRegistrationCode } fro
 import * as repo from "./recipient-devices.repository.js";
 
 // 대상자 폰 등록 코드(QR) 발급, 등록 교환, 내 상태, 등록 현황, 연결 끊기 (명세 02 F-AUTH-11, 06장 2-1, 이슈 #169).
-// - 발급·현황·연결 끊기는 관리자 전용입니다. 라우터와 이 서비스가 둘 다 확인합니다(화면에서 버튼만 숨기지 않음).
+// - 발급·현황·연결 끊기는 관리자와 그 대상자에게 배정된 생활지원사입니다(12/18 사용자 결정, 부록 B 356번, 보안 확인 전, #958).
+//   라우터가 역할을, 이 서비스가 역할과 배정을 다시 확인합니다(화면에서 버튼만 숨기지 않음).
 // - 등록 코드 원문은 발급 응답에만 싣고 DB에는 해시만 둡니다. 대상자 폰 토큰은 저장하지 않고 `token_id`만 둡니다.
 // - 로그·감사 로그에는 코드, 해시, 토큰, FCM 토큰을 넣지 않습니다.
 // 보안 확인 전(회의1202 확인 7, 28번): 등록 코드, 다시 로그인하지 않는 기간, 연결 끊는 방법은 확정이 아닙니다.
@@ -50,10 +52,21 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
   const ttlMin = config.auth.device_code_ttl_min;
   const audit = (store: Parameters<typeof createAuditStore>[0]) => createAuditLog({ store: createAuditStore(store) });
 
-  function assertAdmin(actor: RecipientDevicesActor): void {
-    if (actor.role !== "ADMIN") {
+  /**
+   * 관리자, 또는 그 대상자에게 배정된 생활지원사(F-AUTH-11 1번). 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`,
+   * 배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`입니다. 대상자를 알 수 없으면(`null`, 없는 폰) 생활지원사에게는 배정 안 됨과 같게 답합니다.
+   */
+  async function assertPhoneManager(actor: RecipientDevicesActor, recipientId: string | null): Promise<void> {
+    if (actor.role === "ADMIN") {
+      return;
+    }
+    if (actor.role !== "CARE_WORKER") {
       throw appErrorOf("AUTH_ROLE_FORBIDDEN");
     }
+    if (recipientId === null) {
+      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+    }
+    await assertRecipientAccess(db, actor, recipientId);
   }
 
   const itemOf = (row: repo.RecipientDeviceRow): RecipientDeviceListItem => ({
@@ -68,11 +81,11 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
 
   return {
     /**
-     * `POST /recipients/{recipientId}/recipient-registration-codes` (관리자) — 1회용 등록 코드.
-     * `auth.device_code_ttl_min` 뒤(DB 시각)에 만료됩니다. 같은 관리자가 같은 대상자에게 낸 대기 중 코드는 같은 트랜잭션에서 만료시킵니다.
+     * `POST /recipients/{recipientId}/recipient-registration-codes` (관리자, 배정된 생활지원사) — 1회용 등록 코드.
+     * `auth.device_code_ttl_min` 뒤(DB 시각)에 만료됩니다. 같은 사람이 같은 대상자에게 낸 대기 중 코드는 같은 트랜잭션에서 만료시킵니다.
      */
     async issueCode(actor: RecipientDevicesActor, recipientId: string, traceId: string): Promise<RecipientRegistrationCodeCreateResponse> {
-      assertAdmin(actor);
+      await assertPhoneManager(actor, recipientId);
       if (!(await repo.recipientExists(db, recipientId))) {
         throw notFound();
       }
@@ -81,7 +94,7 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
         await repo.expirePendingCodes(tx, { recipientId, createdBy: actor.userId });
         return repo.insertCode(tx, { recipientId, codeHash: hashDeviceRegistrationCode(code), createdBy: actor.userId, ttlMin });
       });
-      logger.info("대상자 폰 등록 코드를 발급함", { traceId, userId: actor.userId, codeId: row.id });
+      logger.info("대상자 폰 등록 코드를 발급함", { traceId, userId: actor.userId, actorRole: actor.role, codeId: row.id });
       return { codeId: row.id, code, expiresAt: row.expiresAt.toISOString(), serverTime: row.createdAt.toISOString() };
     },
 
@@ -145,13 +158,13 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
       };
     },
 
-    /** `GET /recipients/{recipientId}/recipient-devices` (관리자) — 등록 현황(최신순, 끊긴 폰 포함). */
+    /** `GET /recipients/{recipientId}/recipient-devices` (관리자, 배정된 생활지원사) — 등록 현황(최신순, 끊긴 폰 포함). */
     async list(
       actor: RecipientDevicesActor,
       recipientId: string,
       query: RecipientDeviceListQuery,
     ): Promise<{ items: RecipientDeviceListItem[]; nextCursor: string | null }> {
-      assertAdmin(actor);
+      await assertPhoneManager(actor, recipientId);
       if (!(await repo.recipientExists(db, recipientId))) {
         throw notFound();
       }
@@ -166,23 +179,31 @@ export function createRecipientDevicesService(deps: RecipientDevicesDeps) {
     },
 
     /**
-     * `POST /recipient-devices/{recipientDeviceId}/revocation` (관리자) — 연결 끊기. 끊기와 감사 로그는 한 트랜잭션입니다.
+     * `POST /recipient-devices/{recipientDeviceId}/revocation` (관리자, 배정된 생활지원사) — 연결 끊기. 끊기와 감사 로그는 한 트랜잭션입니다.
+     * 생활지원사는 그 폰의 대상자에 배정돼 있어야 합니다. 없는 폰도 403 `RECIPIENT_NOT_ASSIGNED`로 답해 있는지를 알려 주지 않습니다.
+     * 끊으면 그 폰이 주인인 푸시 토큰(`push_tokens.recipient_device_id`)도 같은 트랜잭션에서 지웁니다(#1003).
      * 이미 끊은 폰에 다시 부르면 처음 끊은 시각을 그대로 돌려주고 감사 로그를 더 남기지 않습니다.
      * 다시 쓰려면 등록 코드를 새로 발급해 다시 등록합니다(새 폰 ID).
      */
     async revoke(actor: RecipientDevicesActor, recipientDeviceId: string, traceId: string): Promise<RecipientDeviceRevocationResponse> {
-      assertAdmin(actor);
+      if (actor.role !== "ADMIN") {
+        // 폰의 대상자는 바뀌지 않으므로 끊기 전에 한 번 읽어 배정을 확인합니다.
+        await assertPhoneManager(actor, (await repo.findRecipientDeviceRow(db, recipientDeviceId))?.recipientId ?? null);
+      }
       const revoked = await db.transaction(async (tx) => {
         const changed = await repo.revokeRecipientDevice(tx, recipientDeviceId, actor.userId);
         if (!changed) {
           return null;
         }
+        // 끊은 폰의 FCM 토큰은 더 쓰지 않으므로 같은 트랜잭션에서 지웁니다(#1003). 감사 로그에는 지운 수만 남깁니다(칸 이름에 `token`이 들어가면 감사 로그 검사가 막습니다).
+        const deletedPushCount = await repo.deleteRecipientDevicePushTokens(tx, changed.id);
         await audit(tx).record({
           action: "RECIPIENT_PHONE_DISCONNECTED",
           actor: { type: "USER", id: actor.userId },
           targetId: changed.recipientId,
           result: "SUCCESS",
-          detail: { recipientDeviceId: changed.id },
+          // 감사 로그에 역할 칸이 없어 끊은 사람의 역할을 여기에 남깁니다(F-AUTH-11 `[제안]`).
+          detail: { recipientDeviceId: changed.id, actorRole: actor.role, deletedPushCount },
           traceId,
         });
         return changed;

@@ -38,7 +38,7 @@ export function LiveSkeletonView({ incidentId, wsTicket, renewTicket, nowMs, cam
     <LiveSkeleton
       label="실시간 스켈레톤"
       emptyText="좌표를 기다리는 중입니다"
-      cameras={cameras.map((c) => ({ id: c.deviceId, label: cameraLabel(c, cameraNames), lm: c.lm, note: lastReceivedText(c.receivedAtMs, nowMs) }))}
+      cameras={cameras.map((c) => ({ id: c.deviceId, label: cameraLabel(c, cameraNames), lm: c.lm, note: lastReceivedText(c.receivedAtMs, nowMs), receivedAtMs: c.receivedAtMs }))}
     />
   );
   return (

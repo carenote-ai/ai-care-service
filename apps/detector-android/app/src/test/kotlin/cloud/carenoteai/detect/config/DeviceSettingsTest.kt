@@ -41,6 +41,17 @@ class DeviceSettingsTest {
     }
 
     @Test
+    fun `대상자 운영 상태는 ACTIVE일 때만 운영 중이고, 칸이 없거나 형식이 틀리면 운영 중으로 읽는다 (#958)`() {
+        fun withStatus(status: Any?) = DeviceSettings.parse(responseText("v1") { it.getJSONObject("recipient").put("status", status) })
+        assertTrue(withStatus("ACTIVE").isRecipientActive)
+        assertFalse(withStatus("PREPARING").isRecipientActive)
+        assertFalse(withStatus("INACTIVE").isRecipientActive)
+        assertTrue(DeviceSettings.parse(responseText("v1") { it.getJSONObject("recipient").remove("status") }).isRecipientActive)
+        assertTrue(withStatus(1).isRecipientActive)
+        assertTrue(DeviceSettings.parse(responseText("v1") { it.remove("recipient") }).isRecipientActive)
+    }
+
+    @Test
     fun `설정 버전·detection·최소 버전 칸이 빠지거나 형식이 틀리면 응답 전체를 버린다`() {
         val broken = listOf<(JSONObject) -> Unit>(
             { it.remove("configVersion") },

@@ -154,11 +154,13 @@ import {
   GuardianSignupRequest,
   GuardianSignupResponse,
   UserApprovalRequest,
+  UserAbsenceRequest,
+  UserAbsenceResponse,
   UserApprovalResponse,
   UserListItem,
 } from "./users/index.js";
 import { AuditLogListItem, AuditLogListQuery, SensitiveViewRequest } from "./audit-logs/index.js";
-import { GuardianInviteCreateResponse, GuardianInviteListItem, RecipientGuardian } from "./guardians/index.js";
+import { GuardianInviteCreateResponse, GuardianInviteListItem, GuardianLinkRequest, GuardianLinkResponse, RecipientGuardian } from "./guardians/index.js";
 import { StatisticsQuery, StatisticsResponse } from "./statistics/index.js";
 import { AdminOverviewQuery, AdminOverviewResponse } from "./admin-overview/index.js";
 import { LoginRequest, LoginResponse, LogoutRequest, Me, TokenRefreshRequest, TokenRefreshResponse } from "./auth/index.js";
@@ -316,10 +318,14 @@ export const JSON_SCHEMAS: Record<string, z.ZodType> = {
   "guardian-invite-create-response": GuardianInviteCreateResponse,
   "guardian-invite-list-item": GuardianInviteListItem,
   "recipient-guardian": RecipientGuardian,
+  "guardian-link-request": GuardianLinkRequest,
+  "guardian-link-response": GuardianLinkResponse,
   "reapplication-request": ReapplicationRequest,
   "signup-response": SignupResponse,
   "user-approval-request": UserApprovalRequest,
   "user-approval-response": UserApprovalResponse,
+  "user-absence-request": UserAbsenceRequest,
+  "user-absence-response": UserAbsenceResponse,
   "agency-option": AgencyOption,
   "agency-list-item": AgencyListItem,
   "agency-create-request": AgencyCreateRequest,

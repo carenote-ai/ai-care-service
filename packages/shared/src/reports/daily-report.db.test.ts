@@ -76,8 +76,8 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     return row!;
   }
 
-  async function run(recipientId: string, llm: LlmClient | null, date = DATE, uptime?: { lowUptimePct: number; serverDownGapSec: number }) {
-    const handler = createDailyReportHandler({ db, llm, generateRetryCount: loadConfig().report.generate_retry_count, uptime, logger });
+  async function run(recipientId: string, llm: LlmClient | null, date = DATE, uptime?: { lowUptimePct: number; serverDownGapSec: number }, baseline?: { days: number; ratio: number }) {
+    const handler = createDailyReportHandler({ db, llm, generateRetryCount: loadConfig().report.generate_retry_count, uptime, baseline, logger });
     const message = createEnvelope({
       type: "REPORT_GENERATE",
       idempotencyKey: idempotencyKey.reportGenerateDaily(recipientId, date, 1),
@@ -647,5 +647,55 @@ describe.skipIf(!TEST_DB_URL)("REPORT_GENERATE 일일 리포트 (#116)", () => {
     const [report] = await reportsOf(recipientId);
     const byCamera = (report!.content as { activity: { byCamera: Array<{ deviceId: string }> } }).activity.byCamera;
     expect(byCamera.map((camera) => camera.deviceId).sort()).toEqual([withHeartbeat, withBatch].sort());
+  });
+
+  // ── 평소 대비 비교 (#189, 명세 04 F-RPT-11) ────────────────────────────────
+
+  describe("평소 대비 비교 (#189)", () => {
+    const baselineConfig = () => ({ days: loadConfig().lying.baseline_days, ratio: loadConfig().lying.baseline_ratio });
+    /** 그날 09시 한 시간 묶음: 누움 `lyingMin`분, 나머지는 서 있음. */
+    const hourOf = (deviceId: string, recipientId: string, day: string, lyingMin: number) => ({
+      deviceId,
+      recipientId,
+      hourStart: new Date(`${day}T09:00:00+09:00`),
+      buckets: Array.from({ length: 60 }, (_, i) => (i < lyingMin ? bucket(0, 0, 60, 0) : bucket(60, 0, 0, 0))),
+    });
+    /** `DATE` 전날부터 `days`일의 날짜(오래된 날짜부터). */
+    const pastDays = (days: number) => Array.from({ length: days }, (_, i) => new Date(new Date(`${DATE}T00:00:00Z`).getTime() - (days - i) * 86_400_000).toISOString().slice(0, 10));
+    const contentOf = async (recipientId: string) => {
+      const [report] = await reportsOf(recipientId);
+      return {
+        report: report!,
+        baseline: (report!.content as { activity: { baseline: unknown } }).activity.baseline,
+        codes: (report!.anomalyReasons as Array<{ code: string }>).map((entry) => entry.code),
+      };
+    };
+
+    it("지난 7일 묶음이 있으면 평균과 배수가 들어가고, 누움이 2배 이상이면 LYING_DOUBLED가 붙으며 담당자 알림은 보고서 검토 알림뿐이다", async () => {
+      const { days, ratio } = baselineConfig();
+      expect({ days, ratio }).toEqual({ days: 7, ratio: 2 });
+      const recipientId = await newRecipient();
+      const camera = await addCamera(recipientId, "안방");
+      const socialWorkerId = await assignSocialWorker(recipientId);
+      // 8일 전(비교 기간 밖)은 누움 60분이라 평균에 들어가면 배수가 달라집니다.
+      await db.insert(activityBatches).values([hourOf(camera, recipientId, pastDays(8)[0]!, 60), ...pastDays(7).map((day) => hourOf(camera, recipientId, day, 10)), hourOf(camera, recipientId, DATE, 25)]);
+      expect(await run(recipientId, mock(), DATE, undefined, baselineConfig())).toBe("PROCESSED");
+      const result = await contentOf(recipientId);
+      expect(result.baseline).toEqual({ days: 7, postureMinutesAvg: { standing: 50, sitting: 0, lying: 10, absent: 0 }, lyingRatio: 2.5 });
+      expect(result.codes).toContain("LYING_DOUBLED");
+      expect(result.report.hasAnomaly).toBe(true);
+      // 이 비교로 알림을 보내지 않습니다(명세 F-RPT-11). 보고서를 만들 때 생기는 `REPORT_PENDING`만 있습니다.
+      expect((await notificationsOf(socialWorkerId)).map((row) => row.type)).toEqual(["REPORT_PENDING"]);
+    });
+
+    it("묶음이 있는 날이 7일보다 적으면 baseline이 null(비교 자료 부족)이고 LYING_DOUBLED가 없다", async () => {
+      const recipientId = await newRecipient();
+      const camera = await addCamera(recipientId, "안방");
+      await db.insert(activityBatches).values([...pastDays(6).map((day) => hourOf(camera, recipientId, day, 10)), hourOf(camera, recipientId, DATE, 60)]);
+      expect(await run(recipientId, mock(), DATE, undefined, baselineConfig())).toBe("PROCESSED");
+      const result = await contentOf(recipientId);
+      expect(result.baseline).toBeNull();
+      expect(result.codes).not.toContain("LYING_DOUBLED");
+    });
   });
 });

@@ -47,6 +47,7 @@ const listItem = {
   action: null,
   outcome: null,
   emergencyCall: null,
+  closeMethod: null,
   myPermissions: { view: "RESPONSE", contactViewUntil: null },
 };
 const detail = {
@@ -129,6 +130,12 @@ describe("IncidentListItem", () => {
     expect(IncidentListItem.safeParse({ ...escalatedThenActed, emergencyCall: { trigger: "MANUAL", isAccepted: false } }).success).toBe(true);
     expect(IncidentListItem.safeParse({ ...escalatedThenActed, emergencyCall: { trigger: "AUTO", isAccepted: true } }).success).toBe(false);
     expect(IncidentListItem.safeParse(without(listItem, "emergencyCall")).success).toBe(false);
+  });
+
+  it("종료 수단 closeMethod는 정해진 값이나 null이고, 칸이 없으면 거부한다", () => {
+    expect(IncidentListItem.safeParse({ ...listItem, status: "RESOLVED", closeMethod: "NEW_INCIDENT" }).success).toBe(true);
+    expect(IncidentListItem.safeParse({ ...listItem, closeMethod: "SOMETHING_ELSE" }).success).toBe(false);
+    expect(IncidentListItem.safeParse(without(listItem, "closeMethod")).success).toBe(false);
   });
 
   it("카메라는 isTracking(bool)을 싣는다", () => {

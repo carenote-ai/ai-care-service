@@ -4,6 +4,7 @@ import cloud.carenoteai.detect.api.DeviceEventTransport
 import cloud.carenoteai.detect.api.DeviceEventType
 import cloud.carenoteai.detect.api.EventSendResult
 import cloud.carenoteai.detect.api.PendingEvent
+import cloud.carenoteai.detect.push.FcmTokenReporter
 import cloud.carenoteai.detect.storage.DeviceCredentials
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -45,19 +46,25 @@ sealed interface HeartbeatResult {
  * heartbeat를 한 번 보냅니다(02 F-DEV-04 1·2번, 이슈 #118 할 일 1·2번). 보관함([cloud.carenoteai.detect.outbox.EventOutbox])을 거치지 않고
  * 바로 한 번만 보냅니다. 서버가 꺼져 있던 동안의 heartbeat는 다시 보내지 않습니다(F-DEV-05, 이슈 하지 말 것).
  * 응답의 서버 시각(`meta.serverTime`)과 기기 시각의 차이를 돌려줍니다. 요청이 오간 시간의 가운데를 기기 시각으로 봅니다.
+ * [fcmTokens]가 있으면 서버가 아직 받지 않은 FCM 토큰을 싣고, 서버가 받으면 받은 것으로 둡니다(이슈 #1004). 못 보내면 다음 heartbeat에 다시 싣습니다.
  * 본문·토큰은 로그에 남기지 않습니다.
  */
 class HeartbeatSender(
     private val transport: DeviceEventTransport,
     private val credentials: () -> DeviceCredentials?,
     private val clock: () -> Long,
+    private val fcmTokens: FcmTokenReporter? = null,
 ) {
     fun send(state: HeartbeatState, configVersion: String): HeartbeatResult {
         val current = credentials() ?: return HeartbeatResult.Dropped
         val startMs = clock()
-        val event = build(state, configVersion, startMs)
+        val fcmToken = state.fcmToken ?: fcmTokens?.tokenToReport()
+        val event = build(state.copy(fcmToken = fcmToken), configVersion, startMs)
         return when (val result = transport.send(current, event.withSentAt(startMs))) {
-            is EventSendResult.Accepted -> HeartbeatResult.Sent(clockOffsetOf(result.serverTime, (startMs + clock()) / 2)) // 숫자 허용: 오간 시간의 가운데
+            is EventSendResult.Accepted -> {
+                fcmToken?.let { fcmTokens?.markReported(it) }
+                HeartbeatResult.Sent(clockOffsetOf(result.serverTime, (startMs + clock()) / 2)) // 숫자 허용: 오간 시간의 가운데
+            }
             EventSendResult.TokenRevoked -> HeartbeatResult.TokenRevoked
             is EventSendResult.Rejected, is EventSendResult.RetryLater -> HeartbeatResult.Dropped
         }
