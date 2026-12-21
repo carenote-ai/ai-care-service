@@ -304,6 +304,9 @@ describe("SW-030·SW-031 다시 생성", () => {
     fireEvent.click(await screen.findByRole("radio", { name: "실제 낙상" }));
     await waitFor(() => expect(harness.server.requests.some((r) => r.method === "PUT" && r.path.endsWith("/outcome"))).toBe(true));
     await waitFor(() => expect(screen.queryByText("결과 분류가 필요합니다")).toBeNull());
+    // 저장한 뒤 보고서를 다시 받아 본문의 "결과 확인"이 서버 값과 맞게 됩니다.
+    const reportGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/reports/${INCIDENT_REPORT_ID}`).length;
+    await waitFor(() => expect(reportGets()).toBeGreaterThanOrEqual(2));
     expect(screen.getByText("기관용·보호자용 미리 보기를 모두 열어야 승인할 수 있습니다")).toBeTruthy();
   });
 

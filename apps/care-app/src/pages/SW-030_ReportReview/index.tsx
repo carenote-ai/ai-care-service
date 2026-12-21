@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, ConfirmDialog, ForbiddenNotice, ListState, Tabs, formatKstDate, formatKstDateTime } from "@ai-care/ui";
 import type { DailyReportContent, IncidentReportContent, ReportPreviewAudience } from "@ai-care/contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
@@ -173,6 +173,16 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   // 검토 중인 사건 보고서에는 읽기 카드 대신 `ST-031`과 같은 결과 분류 칩을 둡니다(05장 SW-031 "결과 분류 입력", 이슈 1076).
   // 저장하면 받아 둔 사건 상세가 바뀌어 아래 승인 안내도 함께 바뀝니다.
   const outcomeEditor = canReview && isIncident && incident.data ? <OutcomeCard detail={incident.data} /> : null;
+  // 결과 분류를 저장하면 서버가 검토 대기 보고서의 본문 "결과 확인"을 다시 채웁니다(판 번호는 그대로).
+  // 처음 받은 값과 달라지면 보고서를 다시 받아, 칩과 본문이 서로 다른 값을 보이지 않게 합니다(PR 1077 검토 지적).
+  const savedOutcome = incident.data ? `${incident.data.id}:${incident.data.outcome ?? ""}:${incident.data.falseAlarmReason ?? ""}` : null;
+  const seenOutcome = useRef<string | null>(null);
+  useEffect(() => {
+    if (savedOutcome === null) return;
+    const before = seenOutcome.current;
+    seenOutcome.current = savedOutcome;
+    if (before !== null && before !== savedOutcome && before.split(":")[0] === savedOutcome.split(":")[0]) onReload();
+  }, [savedOutcome, onReload]);
 
   const approveNote = !isIncident
     ? report.isInputChanged
