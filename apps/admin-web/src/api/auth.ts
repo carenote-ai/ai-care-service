@@ -5,7 +5,11 @@ import { parsed, type ApiHttp } from "./shared.js";
 export interface AuthApi {
   /** `POST /auth/sessions`. admin-web은 `ADMIN_WEB`·`COOKIE`만 씁니다(부록 B 172·236번). */
   login(loginId: string, password: string): Promise<LoginResponse>;
-  /** `POST /auth/tokens`. 본문 없이 HttpOnly 쿠키로 부릅니다. */
+  /**
+   * `POST /auth/tokens`. 본문 없이 HttpOnly 쿠키로 부릅니다.
+   * 서버가 갱신마다 쿠키를 바꾸므로, 응답 전에 새로고침·뒤로가기로 요청이 끊기면 옛 쿠키가 남아 유예 시간 뒤 세션이 폐기됩니다.
+   * 그래서 `keepalive`로 페이지가 바뀌어도 응답까지 받습니다(care-app `src/api/auth.ts`와 같은 이유).
+   */
   refreshTokens(): Promise<TokenRefreshResponse>;
   /** `DELETE /auth/sessions/current`. 서버가 갱신 토큰을 폐기하고 쿠키를 지웁니다. */
   logout(): Promise<void>;
@@ -24,7 +28,7 @@ export function createAuthApi({ anon, authed }: ApiHttp): AuthApi {
       return parsed(LoginResponse, await anon.request<unknown>("POST", "/auth/sessions", { body }));
     },
     async refreshTokens() {
-      return parsed(TokenRefreshResponse, await anon.request<unknown>("POST", "/auth/tokens"));
+      return parsed(TokenRefreshResponse, await anon.request<unknown>("POST", "/auth/tokens", { keepalive: true }));
     },
     async logout() {
       await authed.request<null>("DELETE", "/auth/sessions/current");
