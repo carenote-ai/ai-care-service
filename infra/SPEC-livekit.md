@@ -41,17 +41,18 @@ LiveKit webhook ──▶ http://api.app.svc.cluster.local/api/v1/webhooks/livek
 
 ## 할 일과 확인
 
-1. [ ] Secrets Manager `ai-care/livekit/api`에 값 넣기(사용자, AI가 안내)
-2. [ ] ai-care-service PR: 이 스펙, media 노드 1대 → 병합 뒤 오늘 클러스터는 `aws eks update-nodegroup-config`로 1대(사용자)
-3. [ ] ai-care-deploy PR: LiveKit·Ingress·api·워커 환경변수 → 병합 뒤 ArgoCD 동기화
-4. [ ] 확인: `wss://media.carenote-ai.cloud` 접속, LiveKit 로그에 외부 IP, api 로그에 "LiveKit 설정이 없어" 경고가 사라짐
-5. [ ] 풀스택에 #185 실기기 확인 요청(송출 토큰으로 시청 거부, `auto_create`는 이 설정으로 확인)
+1. [x] Secrets Manager `ai-care/livekit/api`에 값 넣기(사용자, AI가 안내)
+2. [x] ai-care-service PR: 이 스펙, media 노드 1대 → 병합 뒤 오늘 클러스터는 `aws eks update-nodegroup-config`로 1대(사용자)
+3. [x] ai-care-deploy PR: LiveKit·Ingress·api·워커 환경변수 → 병합 뒤 ArgoCD 동기화
+4. [x] 확인: `wss://media.carenote-ai.cloud` 접속, LiveKit 로그에 외부 IP, api 로그에 "LiveKit 설정이 없어" 경고가 사라짐
+5. [x] 풀스택에 #185 실기기 확인 요청(송출 토큰으로 시청 거부, `auto_create`는 이 설정으로 확인)
 
-1~4는 12/21 완료(deploy #75·#78, #1020 댓글). 그 뒤 평소 꺼 두기로 바꿈:
+1~5는 12/21 완료(deploy #75·#78, #1020 댓글). 그 뒤 평소 꺼 두기로 바꿈:
 
-6. [ ] ai-care-service PR: `nodes.tf` 0/0/1, `infra-media-up`·`infra-media-down`
-7. [ ] ai-care-deploy PR: LiveKit `replicas: 0`, ArgoCD replicas 차이 무시
-8. [ ] 확인: 다음 원복에서 media 노드 0대·LiveKit 0대, `infra-media-up` 성공(노드 Ready, LiveKit Ready, 200), `infra-media-down` 성공(노드 0대)
+6. [x] ai-care-service PR #1059: `nodes.tf` 0/0/1, `infra-media-up`·`infra-media-down`
+7. [x] ai-care-deploy PR #79: LiveKit `replicas: 0`, ArgoCD replicas 차이 무시
+8. [x] 확인: `infra-media-down` 성공(run 50723183985, 노드 0대), `infra-media-up` 성공(run 50723485679, 노드 Ready, LiveKit Ready, 200) — 12/21
+9. [ ] 확인: 다음 원복(12/22 08:30 `infra-up`)에서 media 노드 0대·LiveKit 0대. 확인 방법: `kubectl get nodes -l workload=media`(없음), `kubectl -n media get deploy livekit`(0/0)
 
 ## 되돌리기
 
