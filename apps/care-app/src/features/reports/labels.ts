@@ -148,5 +148,8 @@ export const TIMELINE_LABEL: Record<TimelineKind, string> = {
   CLOSED: "종료",
 };
 
+/** 재확인 결과 코드(`incident_events.detail.result`) → 글 */
+export const RECHECK_RESULT_LABEL: Record<string, string> = { DANGER_PERSISTS: "위험 지속", RECOVERED: "회복", UNKNOWN: "판정 불가" };
+
 /** 미리 보기의 "확인 필요"(위기 언급을 보호자에게는 이렇게만 보냄) */
 export const guardianEmotionText = (v: string | null): string => (v === "NEEDS_CHECK" ? UNKNOWN_ACTIVITY_TEXT : emotionText(v as Parameters<typeof emotionText>[0]));
