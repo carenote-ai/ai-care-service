@@ -41,7 +41,7 @@ describe("GD-030·GD-031 보호자 보고서", () => {
 
     fireEvent.click(row);
     expect(await screen.findByText("물을 자주 드시게 해 주세요.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "02-000-0000" }).getAttribute("href")).toBe("tel:02-000-0000");
+    expect(screen.getByRole("link", { name: /02-000-0000 전화 걸기/ }).getAttribute("href")).toBe("tel:02-000-0000");
     expect(screen.getByText("[테스트] 시험용 보고서입니다.")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /뒤로/ }));

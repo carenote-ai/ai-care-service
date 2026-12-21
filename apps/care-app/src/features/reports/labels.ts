@@ -120,6 +120,9 @@ export const UNKNOWN_ACTIVITY_TEXT = "확인 필요";
 export const activityText = (v: Status["activity"] | null): string =>
   v === null || v === "NO_RECORD" ? NO_RECORD_TEXT : (ACTIVITY_LABEL[v] ?? UNKNOWN_ACTIVITY_TEXT);
 
+/** 알림 받는 사람의 역할 이름(타임라인 알림 줄에 붙임) */
+export const RECEIVER_ROLE_LABEL: Record<string, string> = { CARE_WORKER: "생활지원사", SOCIAL_WORKER: "사회복지사", GUARDIAN: "보호자", ADMIN: "관리자" };
+
 /** 타임라인 줄 이름(`SW-031` 근거). */
 export const TIMELINE_LABEL: Record<TimelineKind, string> = {
   DETECTED: "감지",

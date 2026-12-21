@@ -82,24 +82,25 @@ export function AbsenceCard() {
             />
             {set.isError ? <Alert tone="danger">{saveErrorText(set.error)}</Alert> : null}
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setEditing(false)} disabled={set.isPending}>
+              <Button variant="secondary" className="cn-act-gray flex-1" onClick={() => setEditing(false)} disabled={set.isPending}>
                 취소
               </Button>
-              <Button onClick={save} disabled={set.isPending}>
+              <Button className="flex-1" onClick={save} disabled={set.isPending}>
                 저장
               </Button>
             </div>
           </>
         ) : (
+          // 버튼은 카드 폭을 채우고(둘이면 반씩), 주 동작은 주 초록·보조 동작은 회색 버튼(12/21 사용자 결정)
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={startEdit} disabled={!query.isSuccess}>
-              {absence ? "기간 바꾸기" : "부재 설정"}
-            </Button>
             {absence ? (
-              <Button variant="secondary" onClick={() => setConfirmingClear(true)}>
+              <Button variant="secondary" className="cn-act-gray flex-1" onClick={() => setConfirmingClear(true)}>
                 부재 해제
               </Button>
             ) : null}
+            <Button className="flex-1" onClick={startEdit} disabled={!query.isSuccess}>
+              {absence ? "기간 바꾸기" : "부재 설정"}
+            </Button>
           </div>
         )}
         {clear.isError ? <Alert tone="danger">해제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.</Alert> : null}

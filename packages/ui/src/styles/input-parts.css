@@ -211,16 +211,19 @@
 .cn-pickfield-value {
   display: inline-flex;
   align-items: center;
-  gap: var(--cn-space-1);
+  /* 글자와 화살표 사이 8px: 4px이면 화살표가 글자에 붙어 보임(12/21 사용자 결정) */
+  gap: var(--cn-space-2);
   max-width: 100%;
   min-height: 4rem;
-  padding: 0 1.2rem;
+  /* 화살표 오른쪽이 좁아 보여 오른쪽만 16px(12/21 사용자 결정) */
+  padding: 0 var(--cn-space-4) 0 var(--cn-space-3);
   border: 0;
   border-radius: 1rem;
   background: var(--cn-page-gray);
   color: var(--cn-fg-strong);
-  font-size: 1.6rem;
-  font-weight: 500;
+  /* 보조 글자와 같은 13px. 회색 바탕 칸이라 칸 이름(14px)과 같으면 커 보여서 한 단계 낮춤(12/21 사용자 결정) */
+  font-size: var(--cn-row-meta-size);
+  font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -276,15 +279,16 @@
   font-size: 1.4rem;
   white-space: nowrap;
 }
+/* 시작·종료 버튼: 64×32px, 14px 글자(12/21 사용자 결정, 크게 보이던 80×40px에서 줄임) */
 .cn-timerow > button {
   flex: none;
-  min-width: 8rem;
-  min-height: 4rem;
+  min-width: 6.4rem;
+  min-height: 3.2rem;
   border: 0;
   border-radius: 1rem;
   background: var(--cn-primary);
   color: var(--cn-fg-on-fill);
-  font-size: 1.5rem;
+  font-size: 1.4rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -320,9 +324,15 @@
   gap: 0.8rem;
   white-space: nowrap;
 }
+/* 칸 60px: 체온·수축기·이완기가 375px 폭 한 줄에 들어갑니다(12/21 사용자 결정, 72px이면 이완기가 다음 줄로 넘어감) */
 .cn-vitals input {
-  width: 7.2rem;
+  width: 6rem;
   text-align: center;
+}
+/* 안내 숫자(36.5 등)는 입력한 값(16px/500)보다 한 단계 낮게 14px/400. 확대 여부는 입력 글자 크기로 정해져 iOS 확대와는 상관없음(12/21 사용자 결정) */
+.cn-vitals input::placeholder {
+  font-size: 1.4rem;
+  font-weight: 400;
 }
 .cn-vitals input[aria-invalid="true"] {
   outline: 0.15rem solid var(--cn-tone-red);
@@ -342,7 +352,12 @@
   font: inherit;
   font-size: 1.6rem;
   line-height: 2.4rem;
-  resize: vertical;
+  /* 오른쪽 아래 크기 조절 손잡이를 숨김(12/21 사용자 결정) */
+  resize: none;
+}
+/* 안내 글자는 입력 글자(16px)보다 한 단계 낮게 14px. 확대 여부는 입력 글자 크기로 정해져 iOS 확대와는 상관없음(12/21 사용자 결정) */
+.cn-memo textarea::placeholder {
+  font-size: 1.4rem;
 }
 .cn-memo-foot {
   display: flex;
@@ -352,8 +367,13 @@
   font-size: 1.3rem;
   line-height: 2rem;
 }
-.cn-memo-foot > span:last-child {
-  flex: none;
+/* 남은 글자 수: 메모 제목 줄의 오른쪽 끝 */
+.cn-memo-count {
+  margin-left: auto;
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-row-meta-size);
+  font-weight: 400;
+  white-space: nowrap;
 }
 
 /* 미수신일 때 공통 항목을 접어 둔 안내 한 줄 */

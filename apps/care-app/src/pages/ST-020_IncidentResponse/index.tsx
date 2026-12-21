@@ -1,4 +1,4 @@
-import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, Icon, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
 import { useState, type ReactNode } from "react";
 import type { IncidentDetail } from "../../api/index.js";
 import {
@@ -215,7 +215,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 ]}
               />
               {recipient.phone ? (
-                <ButtonLink href={`tel:${recipient.phone}`} variant="secondary" size="medium">
+                <ButtonLink href={`tel:${recipient.phone}`} size="medium">
                   전화 걸기
                 </ButtonLink>
               ) : null}
@@ -294,8 +294,11 @@ export function IncidentResponse(props: IncidentResponseProps) {
             {/* 타임라인(요소 9, `P1`): 접힌 영역. 발송·도착·열람·조치 시각과 메모 추가(F-INC-06). */}
             {props.timeline ? (
               <Card title="타임라인" titleAs="h2">
-                <details>
-                  <summary className="cursor-pointer text-fg-primary">시간순 기록 펼치기</summary>
+                <details className="cn-disclosure">
+                  <summary>
+                    시간순 기록 펼치기
+                    <Icon name="angle" />
+                  </summary>
                   <div className="pt-3">{props.timeline}</div>
                 </details>
               </Card>

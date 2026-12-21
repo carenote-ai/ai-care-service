@@ -11,7 +11,7 @@ export type PickFieldProps = {
   value: string | null;
   options: readonly PickFieldOption[];
   onChange: (value: string) => void;
-  /** 고르기 전에 버튼에 보일 글자 */
+  /** 고르기 전에 버튼에 보일 글자. 기본은 "{label} 선택"(예: "대상자 선택") */
   placeholder?: string;
   /** 이름처럼 찾아서 고르는 값이면 참. 값이 7개를 넘을 때 목록 위에 검색 칸을 둡니다. 날짜처럼 순서대로 고르는 값은 거짓 */
   search?: boolean;
@@ -26,7 +26,7 @@ export type PickFieldProps = {
 
 /**
  * 값 하나를 고르는 칸(대상자, 일자). 값이 적힌 버튼을 누르면 그 아래에 목록이 뜨고, 고르면 닫힙니다.
- * 입력 칸(select)이 아니라 버튼이라 글자를 14px로 둘 수 있습니다. 목록 모양은 `FilterBar`와 같습니다(`cn-menu`).
+ * 입력 칸(select)이 아니라 버튼이라 글자를 보조 글자와 같은 13px로 둡니다(12/21 사용자 결정). 목록 모양은 `FilterBar`와 같습니다(`cn-menu`).
  * 목록 밖을 누르거나 Esc를 누르면 닫습니다(명세 05장 `CW-020`·`CW-030`, 부록 B 336번).
  */
 export function PickField({
@@ -34,7 +34,7 @@ export function PickField({
   value,
   options,
   onChange,
-  placeholder = "고르세요",
+  placeholder,
   search = false,
   searchPlaceholder = "이름 검색",
   disabled = false,
@@ -64,7 +64,7 @@ export function PickField({
 
   const picked = options.find((o) => o.value === value);
   const shown = options.filter((o) => o.label.includes(query.trim()));
-  const text = picked?.label ?? placeholder;
+  const text = picked?.label ?? placeholder ?? `${label} 선택`;
   const searching = search && options.length > FILTER_SEARCH_FROM;
 
   return (
@@ -76,7 +76,7 @@ export function PickField({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`${label} ${text}`}
+        aria-label={picked ? `${label} ${text}` : text}
         aria-invalid={invalid || undefined}
         disabled={disabled}
         onClick={() => {

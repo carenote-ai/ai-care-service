@@ -29,7 +29,7 @@ describe("PickField: 값 하나 고르는 칸", () => {
 
   it("목록 모양은 FilterBar와 같은 클래스(cn-menu)이고, '전체' 줄이 없다", () => {
     render(<PickField label="일자" value={null} options={DAYS} onChange={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "일자 고르세요" }));
+    fireEvent.click(screen.getByRole("button", { name: "일자 선택" }));
     const menu = screen.getByRole("menu");
     expect(menu.className).toBe("cn-menu");
     expect(within(menu).getAllByRole("menuitemradio").map((b) => b.textContent)).toEqual(["12월 14일 (월) 오늘", "12월 13일 (일)"]);
@@ -50,12 +50,12 @@ describe("PickField: 값 하나 고르는 칸", () => {
 
   it("'찾는 이름이 없습니다'는 검색 칸이 있을 때만 보인다(빈 일자 목록에는 없음)", () => {
     const { rerender } = render(<PickField label="일자" value={null} options={[]} onChange={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "일자 고르세요" }));
+    fireEvent.click(screen.getByRole("button", { name: "일자 선택" }));
     expect(screen.queryByText("찾는 이름이 없습니다")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
     rerender(<PickField label="대상자" value={null} options={NAMES} onChange={() => {}} search />);
-    fireEvent.click(screen.getByRole("button", { name: "대상자 고르세요" }));
+    fireEvent.click(screen.getByRole("button", { name: "대상자 선택" }));
     fireEvent.change(screen.getByRole("searchbox", { name: "대상자 검색" }), { target: { value: "없는 이름" } });
     expect(screen.getByText("찾는 이름이 없습니다")).toBeTruthy();
   });

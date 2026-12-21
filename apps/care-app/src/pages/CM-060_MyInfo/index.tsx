@@ -101,7 +101,6 @@ export function MyInfo() {
         </Link>
       </Card>
       <Button
-        variant="secondary"
         block
         // 1·2차로 배정된 담당자는 확인 창을 먼저 거칩니다(F-AUTH-04 5번). 그 밖의 계정은 바로 로그아웃합니다.
         onClick={() => (me.hasAlertAssignment ? setConfirming(true) : void doLogout())}
