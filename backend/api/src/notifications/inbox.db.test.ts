@@ -202,9 +202,11 @@ describe.skipIf(!TEST_DB_URL)("내 알림함 GET /notifications (#180)", () => {
     expect(((await list(w.first)).body.data ?? []).map((i) => i.id)).toEqual([w.stepId]);
   });
 
-  it("보내기 전(QUEUED)과 실패(FAILED) 알림은 나오지 않는다", async () => {
+  it("실패(FAILED) 알림은 나오지 않고, 보내지 않은(QUEUED) 알림은 읽지 않은 알림으로 나온다(토큰 없는 사람, 이슈 1057)", async () => {
     const w = await world();
-    expect(((await list(w.first)).body.data ?? []).length).toBe(0);
+    const queued = (await list(w.first)).body.data ?? [];
+    expect(queued.length).toBeGreaterThan(0);
+    expect(queued.find((item) => item.id === w.stepId)).toMatchObject({ isRead: false });
     await markSent(w.stepId, "FAILED");
     expect(((await list(w.first)).body.data ?? []).length).toBe(0);
     await markSent(w.stepId, "ACTED");
@@ -222,6 +224,8 @@ describe.skipIf(!TEST_DB_URL)("내 알림함 GET /notifications (#180)", () => {
 
   it("커서로 이어 받으면 빠지거나 겹치는 알림이 없다", async () => {
     const w = await world();
+    // 준비 단계의 단계 알림(`QUEUED`)도 이제 목록에 나오므로(이슈 1057), 이 시험이 넣는 5건만 남게 실패로 돌려 뺍니다.
+    await markSent(w.stepId, "FAILED");
     const ids: string[] = [];
     for (let i = 0; i < 5; i += 1) {
       const [row] = await db

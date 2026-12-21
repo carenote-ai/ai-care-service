@@ -79,7 +79,8 @@ export async function countPendingReports(db: DbExecutor, userId: string): Promi
 }
 
 /**
- * 읽지 않은 알림 수: 내게 온 알림 중 FCM이 받았지만(`SENT`) 아직 열람(`READ`)·조치(`ACTED`)하지 않은 것(`DELIVERED` 포함).
+ * 읽지 않은 알림 수: 내게 온 알림 중 아직 열람(`READ`)·조치(`ACTED`)하지 않은 것(`QUEUED`·`SENT`·`DELIVERED`). 발송 실패(`FAILED`)는 세지 않습니다.
+ * 푸시 토큰이 없어 보내지 않은 알림(`QUEUED`로 남음)도 알림함에 보이므로 함께 셉니다(#1057).
  * 알림함 목록(`GET /notifications`, #180)과 같은 기준으로, 배정이 빠지거나 보호자 연결이 끊긴 대상자의 알림은 세지 않습니다(목록에 없어 읽을 수 없으므로).
  */
 export async function countUnreadNotifications(db: DbExecutor, actor: { userId: string; role: Role }): Promise<number> {
@@ -91,7 +92,7 @@ export async function countUnreadNotifications(db: DbExecutor, actor: { userId: 
     .where(
       and(
         eq(notifications.userId, actor.userId),
-        inArray(notifications.status, ["SENT", "DELIVERED"]),
+        inArray(notifications.status, ["QUEUED", "SENT", "DELIVERED"]),
         or(sql`${targetRecipientId} is null`, recipientAccessSql(actor, targetRecipientId)),
       ),
     );
