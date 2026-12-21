@@ -16,6 +16,7 @@
 | TURN | 1단계에서 끔 | 서버에 공인 IP가 있으면 LTE 폰도 UDP 7882·TCP 7881로 바로 붙음. TURN/TLS는 노드에 인증서를 넣는 일이 따로 커서 필요가 확인되면 켬 |
 | 배포 방식 | 공식 Helm 차트 대신 매니페스트(Deployment 1개, `hostNetwork`) | 설정이 config 한 장이고 리소스가 적어 차트 값보다 읽기 쉬움 |
 | 방 자동 생성 | `room.auto_create: true` | 감지 폰이 방 행보다 먼저 방에 들어갈 수 있음(#185) |
+| 켜고 끄기 (12/21) | GPU처럼 평소 꺼 둠. media 노드 그룹 0/0/1, LiveKit `replicas: 0`(ArgoCD가 replicas 차이 무시). 쓸 때 GitHub Actions `infra-media-up`, 다 쓰면 `infra-media-down`(수동 실행). 잊어도 23:59 `infra-down`이 지움 | 실시간 영상은 사건·시연 때만 씀. 꺼져 있어도 api·워커는 스켈레톤 열람으로 돌아가고 긴급 체인은 영향 없음(방 지우기 `DeleteRoom` 실패 로그만, 5초 제한). 노드 수를 사람이 CLI로 바꾸던 일을 워크플로 한 번으로 |
 | 키 | Secrets Manager `ai-care/livekit/api`(JSON `{"key": "...", "secret": "..."}`) → ESO → `media`·`app` 네임스페이스 Secret | LiveKit 서버, api(토큰 발급·webhook 확인), 긴급 워커(방 지우기)가 같은 키를 씀 |
 
 ## 구성
@@ -29,9 +30,10 @@ LiveKit webhook ──▶ http://api.app.svc.cluster.local/api/v1/webhooks/livek
 
 | 위치 | 바꾸는 것 |
 |---|---|
-| ai-care-service `infra/terraform/ephemeral/nodes.tf` | media 노드 그룹 0대 → 1대(`min_size`·`desired_size` 1) |
+| ai-care-service `infra/terraform/ephemeral/nodes.tf` | media 노드 그룹 0/0/1(12/18 1/1/1 → 12/21 평소 꺼짐) |
+| ai-care-service `.github/workflows/infra-media-up.yml`·`infra-media-down.yml` | 노드 그룹 1대·0대, `livekit` 1대·0대, 켜기 뒤 `https://media.carenote-ai.cloud/` 200 확인, Discord 알림 |
 | ai-care-deploy `manifests/livekit/base` | ConfigMap(설정), ExternalSecret(키), Deployment(`hostNetwork`, media 노드 고정), Service, Ingress(`media.carenote-ai.cloud`, ALB 그룹 `ai-care`) |
-| ai-care-deploy `apps/services/livekit.yaml` | ArgoCD 앱 |
+| ai-care-deploy `apps/services/livekit.yaml` | ArgoCD 앱. `ignoreDifferences` `/spec/replicas` + `RespectIgnoreDifferences`(vllm과 같음) |
 | ai-care-deploy `manifests/api`, `manifests/worker-emergency` | `LIVEKIT_URL`·`LIVEKIT_PUBLIC_URL`·`LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET` |
 
 - 보안 그룹 `ai-care-media`(이미 있음)는 7880을 인터넷에 열지 않습니다. ALB → 7880은 ALB 컨트롤러가 노드 보안 그룹에 규칙을 더합니다(다른 앱 Pod와 같은 방식).
@@ -45,9 +47,17 @@ LiveKit webhook ──▶ http://api.app.svc.cluster.local/api/v1/webhooks/livek
 4. [ ] 확인: `wss://media.carenote-ai.cloud` 접속, LiveKit 로그에 외부 IP, api 로그에 "LiveKit 설정이 없어" 경고가 사라짐
 5. [ ] 풀스택에 #185 실기기 확인 요청(송출 토큰으로 시청 거부, `auto_create`는 이 설정으로 확인)
 
+1~4는 12/21 완료(deploy #75·#78, #1020 댓글). 그 뒤 평소 꺼 두기로 바꿈:
+
+6. [ ] ai-care-service PR: `nodes.tf` 0/0/1, `infra-media-up`·`infra-media-down`
+7. [ ] ai-care-deploy PR: LiveKit `replicas: 0`, ArgoCD replicas 차이 무시
+8. [ ] 확인: 다음 원복에서 media 노드 0대·LiveKit 0대, `infra-media-up` 성공(노드 Ready, LiveKit Ready, 200), `infra-media-down` 성공(노드 0대)
+
 ## 되돌리기
 
 ai-care-deploy PR revert(앱이 다시 "LiveKit 설정 없음"으로 스켈레톤만 엶) → `nodes.tf`를 0대로 되돌림.
+
+평소 꺼 두기(12/21)만 되돌릴 때: 두 PR revert(`nodes.tf` 1/1/1, LiveKit `replicas: 1`). 그날 클러스터는 `infra-media-up` 한 번.
 
 ## 남는 위험
 

@@ -143,15 +143,15 @@ run "node_groups" {
   assert {
     condition = (
       local.node_groups.media.instance_types == ["t3.medium"] &&
-      local.node_groups.media.min_size == 1 &&
-      local.node_groups.media.desired_size == 1 &&
+      local.node_groups.media.min_size == 0 &&
+      local.node_groups.media.desired_size == 0 &&
       local.node_groups.media.max_size == 1 &&
       local.node_groups.media.subnet_ids == ["subnet-pub-a"] &&
       local.node_groups.media.taints.media.key == "dedicated" &&
       local.node_groups.media.taints.media.value == "media" &&
       local.node_groups.media.taints.media.effect == "NO_SCHEDULE"
     )
-    error_message = "media 노드 그룹은 t3.medium 1/1/1, public 서브넷, dedicated=media taint이어야 합니다."
+    error_message = "media 노드 그룹은 t3.medium 0/0/1(평소 꺼짐), public 서브넷, dedicated=media taint이어야 합니다."
   }
 
   # 모듈 내부 리소스(launch template 등)는 테스트에서 주소로 읽을 수 없고, 모듈 출력에도
