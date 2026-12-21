@@ -7,14 +7,14 @@ import type { IncidentUpdate } from "../../realtime/index.js";
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { EmergencyControlsContext, type EmergencyControls } from "./EmergencyContext.js";
-import { EmergencyWindow } from "./EmergencyWindow.js";
+import { EmergencyWindow, TYPE_LABEL } from "./EmergencyWindow.js";
 import { ACTIVE_STATUSES, isActiveStatus, type EmergencyCard } from "./order.js";
 
 interface State {
   cards: EmergencyCard[];
   /** 긴급 창이 떠 있는지 */
   open: boolean;
-  /** "진행 중 사건 n건" 배너를 보일지. "나중에"를 눌렀거나 창 없이 카드가 더해졌을 때 */
+  /** 위쪽 사건 배너를 보일지. "나중에"를 눌렀거나 창 없이 카드가 더해졌을 때 */
   banner: boolean;
   /** 일반 푸시를 알리는 위쪽 띠 */
   notice: boolean;
@@ -444,6 +444,20 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
     [state.cards, state.open],
   );
 
+  // 위쪽 배너(명세 05장 1장 배너 문단): 한 건이면 "○○ 님 낙상 의심, 지금 확인"(사건 화면으로), 여러 건이면 "진행 중 사건 n건"(담당자는 ST-030, 보호자는 긴급 창).
+  // 사건 화면(ST-020·GD-020)은 이 배너를 띄우지 않습니다. 그 화면이 자기 사건 말고 진행 중인 사건 수를 "다른 사건 n건" 띠로 보입니다.
+  const banner = useMemo(() => {
+    if (!state.banner || state.open || state.cards.some((c) => location.pathname === incidentPath(c.incidentId))) return null;
+    const [first] = state.cards;
+    if (!first) return null;
+    if (state.cards.length > 1) {
+      return { text: `진행 중 사건 ${state.cards.length}건`, onClick: () => (isGuardian ? dispatch({ type: "reopen" }) : navigate(ROUTES.incidents)) };
+    }
+    const { detail } = first;
+    const text = detail ? `${detail.recipient.name} 님 ${TYPE_LABEL[detail.type]}, 지금 확인` : "진행 중 사건 1건";
+    return { text, onClick: () => confirm(first.incidentId) };
+  }, [state.banner, state.open, state.cards, location.pathname, incidentPath, isGuardian, navigate, confirm]);
+
   return (
     <EmergencyControlsContext.Provider value={controls}>
       {state.notice ? (
@@ -451,9 +465,9 @@ export function EmergencyProvider({ enabled, isGuardian, children, seenNotificat
           새 알림이 있습니다
         </NoticeStrip>
       ) : null}
-      {state.banner && !state.open && state.cards.length > 0 ? (
-        <EmergencyBand sticky onClick={() => dispatch({ type: "reopen" })}>
-          진행 중 사건 {state.cards.length}건
+      {banner ? (
+        <EmergencyBand sticky onClick={banner.onClick}>
+          {banner.text}
         </EmergencyBand>
       ) : null}
       {children}

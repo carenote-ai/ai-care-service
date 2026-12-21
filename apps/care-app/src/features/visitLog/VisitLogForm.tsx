@@ -40,6 +40,7 @@ import { useCreateVisitLog, useUpdateVisitLog } from "./queries.js";
 import { useDraftAutosave } from "./useDraftAutosave.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 import { ROUTES } from "../../routes.js";
+import type { HomeLocationState } from "../../pages/CW-010_CareWorkerHome/index.js";
 import { DuplicateChoice } from "../../pages/CW-021_DuplicateChoice/index.js";
 
 const fieldId = (name: string) => `vlog-field-${name}`;
@@ -246,7 +247,10 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
     autosave.finish();
     setDuplicateId(null);
     setDuplicateFailure(null);
-    setSaved({ visitLogId: result.visitLogId, message: review && resolution === null ? "확정했습니다." : saveMessage(resolution, !review && editing !== null) });
+    const message = review && resolution === null ? "확정했습니다." : saveMessage(resolution, !review && editing !== null);
+    // 새로 입력해 저장하면 홈(`CW-010`)으로 갑니다(명세 05장 흐름 3). 고친 기록·추출 확인은 그 기록을 볼 수 있는 이 화면에 남깁니다.
+    if (!review && editing === null) navigate(ROUTES.careWorkerHome, { state: { visitLogSaved: message } satisfies HomeLocationState });
+    else setSaved({ visitLogId: result.visitLogId, message });
   };
 
   const closeDuplicate = () => {
