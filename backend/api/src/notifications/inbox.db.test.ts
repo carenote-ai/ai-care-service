@@ -208,7 +208,6 @@ describe.skipIf(!TEST_DB_URL)("내 알림함 GET /notifications (#180)", () => {
     expect(queued.length).toBeGreaterThan(0);
     expect(queued.find((item) => item.id === w.stepId)).toMatchObject({ isRead: false });
     await markSent(w.stepId, "FAILED");
-    expect(((await list(w.first)).body.data ?? []).some((item) => item.id === w.stepId)).toBe(false);
     expect(((await list(w.first)).body.data ?? []).length).toBe(0);
     await markSent(w.stepId, "ACTED");
     expect(((await list(w.first)).body.data ?? [])[0]).toMatchObject({ id: w.stepId, isRead: true });
