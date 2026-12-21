@@ -73,6 +73,15 @@ describe("AD-050 기기 목록", () => {
     expect(sent(server, "GET", "/devices?limit=20")).toHaveLength(1);
   });
 
+  it("표는 칸 안에서 줄을 바꾸지 않고, 넘치면 표를 감싼 틀이 옆으로 밀린다 (이슈 1065)", async () => {
+    open("/devices", { devices: [device(1)] });
+    const table = await screen.findByRole("table", { name: "등록된 기기" });
+    // jsdom은 폭을 재지 않으므로, 열 너비를 내용에 맞추고 줄을 바꾸지 않게 하는 클래스와 옆으로 미는 틀이 있는지로 확인합니다.
+    expect(table.classList.contains("table-auto")).toBe(true);
+    expect(table.classList.contains("whitespace-nowrap")).toBe(true);
+    expect(table.parentElement!.classList.contains("overflow-x-auto")).toBe(true);
+  });
+
   it("끊긴 기기는 '주의'와 끊김 시작 시각, 마지막 신호 때의 배터리·충전 여부가 보인다 (이슈 121 완료 조건 1)", async () => {
     const offline = device(1, {
       health: {
