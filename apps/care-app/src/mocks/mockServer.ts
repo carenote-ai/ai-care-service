@@ -1360,6 +1360,27 @@ export function createMockServer(options: MockServerOptions): MockServer {
     return ok({ incidentId: next.id, reopenedFromId: incident.id }, 201);
   }
 
+  /**
+   * `POST /incidents/{id}/state-confirmations`: "상태 확인됨"(명세 03 F-ESC-10, 서버 #129). 1·2차(mock의 `canAct`)만 받습니다.
+   * "상태를 볼 수 없음"이면 회복 확인 대기로 바꿔 체인을 멈추고 `isConfirmed` 참, 이미 풀렸으면 그대로 두고 거짓, 끝난 사건은 409입니다.
+   */
+  function confirmState(req: Request, id: string): Response {
+    const auth = authenticate(req);
+    if (auth instanceof Response) return auth;
+    const viewer = auth.account.me;
+    const incident = incidentMap.get(id);
+    if (!incident) return fail("RESOURCE_NOT_FOUND");
+    if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
+    if (!incident.isAssigned || !incident.canAct) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (!OPEN_STATUSES.has(incident.status)) return fail("INCIDENT_ALREADY_CLOSED");
+    if (incident.timer !== "UNOBSERVED") return ok({ incidentId: incident.id, isConfirmed: false, status: incident.status });
+    incident.status = "RECOVERY_PENDING";
+    incident.timer = null;
+    incident.dueAt = null;
+    emitUpdate(incident, false);
+    return ok({ incidentId: incident.id, isConfirmed: true, status: incident.status });
+  }
+
   /** 목록 한 줄(`GET /incidents`, 이 앱이 가정한 모양). 상세 주소와 전화번호는 어떤 경우에도 넣지 않습니다. */
   function listItem(incident: MockIncident, viewerId: string, nowMs: number): IncidentListItem {
     const { view, contactViewUntil } = accessOf(incident, viewerId, nowMs);
@@ -1709,6 +1730,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (req.method === "POST" && extension) return extendContactView(req, decodeURIComponent(extension[1]!));
     const reopening = /^\/incidents\/([^/]+)\/reopenings$/.exec(path);
     if (req.method === "POST" && reopening) return reopenIncident(req, decodeURIComponent(reopening[1]!));
+    const stateConfirmation = /^\/incidents\/([^/]+)\/state-confirmations$/.exec(path);
+    if (req.method === "POST" && stateConfirmation) return confirmState(req, decodeURIComponent(stateConfirmation[1]!));
     const closeCheck = /^\/incidents\/([^/]+)\/close-check-replies$/.exec(path);
     if (req.method === "POST" && closeCheck) return replyCloseCheck(req, decodeURIComponent(closeCheck[1]!));
     const dispatchCheck = /^\/incidents\/([^/]+)\/dispatch-checks$/.exec(path);
