@@ -95,6 +95,14 @@ describe("LLM 요청 본문", () => {
 });
 
 describe("보호자용 문장", () => {
+  it("모의 응답은 안부확인이 없는 날 \"0회\"라고 쓰지 않는다", () => {
+    const system = GUARDIAN_REPORT_SYSTEM_PROMPT;
+    const reply = (visits: unknown[]) => JSON.parse(mockDailyReportResponder({ task: "DAILY_REPORT", system, user: `<input>${JSON.stringify({ visits, status: { health: "양호", meal: "확인", medication: "복용", emotion: "안정" } })}</input>` })).summaryLine as string;
+    expect(reply([])).toContain("오늘은 안부확인 기록이 없습니다.");
+    expect(reply([])).not.toContain("0회");
+    expect(reply([{}, {}])).toContain("안부확인 2회가 있었습니다.");
+  });
+
   it("기저질환 메모에만 있는 단어와 허용 목록 밖의 값이 보호자용 요청에 들어가지 않는다", async () => {
     const { llm, seen } = recording(() => dailyOutput({ summaryLine: "당뇨 관리 중입니다.", visitLogSummaries: [{ visitLogId: LOG_ID, text: "인슐린을 챙겼습니다." }] }));
     const input = inputOf({
