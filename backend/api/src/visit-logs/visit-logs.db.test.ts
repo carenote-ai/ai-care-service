@@ -121,7 +121,7 @@ describe.skipIf(!TEST_DB_URL)("안부확인 정의·저장·중복·수정·취�
     app = await buildApp({
       logger,
       checkDatabase: async () => undefined,
-      visitLogs: { db, logger, jwtSecret: SECRET, onChanged: async (change) => void changes.push(change) },
+      visitLogs: { db, logger, backdateDays: 7, jwtSecret: SECRET, onChanged: async (change) => void changes.push(change) },
     });
   });
 
@@ -282,6 +282,22 @@ describe.skipIf(!TEST_DB_URL)("안부확인 정의·저장·중복·수정·취�
       const res = await save(writer.token, visitBody(recipientId, { visitDate }));
       expect(res.status, visitDate).toBe(400);
       expect(res.body.error?.details.fields).toEqual([{ field: "visitDate", reason: "DATE_OUT_OF_RANGE" }]);
+    }
+  });
+
+  it("소급 기간은 설정 값을 따른다: 3일이면 서버 날짜 검사와 정의 조회 응답 backdateDays가 함께 바뀐다(#398)", async () => {
+    const short = await buildApp({ logger, checkDatabase: async () => undefined, visitLogs: { db, logger, backdateDays: 3, jwtSecret: SECRET } });
+    try {
+      const send = (method: "GET" | "POST", url: string, payload?: unknown) =>
+        short.inject({ method, url: `/api/v1${url}`, headers: { authorization: `Bearer ${writer.token}` }, ...(payload === undefined ? {} : { payload: payload as object }) });
+      expect((await send("GET", "/visit-log-schema")).json<{ data: { rules: { backdateDays: number } } }>().data.rules.backdateDays).toBe(3);
+      const recipientId = await newRecipient();
+      expect((await send("POST", "/visit-logs", visitBody(recipientId, { visitDate: minusDays(today, 3) }))).statusCode).toBe(201);
+      const res = await send("POST", "/visit-logs", visitBody(recipientId, { visitDate: minusDays(today, 4) }));
+      expect(res.statusCode).toBe(400);
+      expect(res.json<Body>().error?.details.fields).toEqual([{ field: "visitDate", reason: "DATE_OUT_OF_RANGE" }]);
+    } finally {
+      await short.close();
     }
   });
 

@@ -184,6 +184,9 @@ describe("CW-020 안부확인 입력", () => {
     fireEvent.click(screen.getByRole("button", { name: "미수신 횟수 늘리기" }));
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(await screen.findByText("저장했습니다.")).toBeTruthy();
+    // 새로 입력해 저장하면 홈(CW-010)으로 간다(명세 05장 흐름 3). 저장 완료 화면의 "기록 보기"는 없다.
+    expect(await screen.findByRole("heading", { name: "홈" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "기록 보기" })).toBeNull();
     const saved = view.harness.server.visitLogs.records.at(-1)!;
     expect(saved.fields).toMatchObject({ serviceType: "PHONE", callResult: "MISSED", missedCallCount: 1, health: null });
   });
@@ -204,7 +207,7 @@ describe("CW-020 안부확인 입력", () => {
   it("화면의 검증과 서버의 검증 결과가 같다(같은 본문을 서버에 직접 보내 비교)", async () => {
     const harness = createHarness();
     await login("TEST-S01", harness);
-    const schema = buildVisitLogSchemaResponse();
+    const schema = buildVisitLogSchemaResponse(7);
     const today = todayKst(new Date());
     const base = { ...emptyDraft(schema, today), startTime: "10:00", endTime: "10:30", specialNote: "PRESENT" };
     const cases = [
@@ -228,13 +231,14 @@ describe("CW-020 안부확인 입력", () => {
 function createFlakyResendHarness() {
   const cookieJar = createMemoryCookieJar();
   const server = createMockServer({ ...TEST_MOCK, cookieJar });
-  const fault: { mode: "NONE" | "VALIDATION" | "FORBIDDEN" | "NETWORK" } = { mode: "NONE" };
+  const fault: { mode: "NONE" | "VALIDATION" | "FORBIDDEN" | "NETWORK" | "DUPLICATE"; existingId: string } = { mode: "NONE", existingId: "" };
   const errorBody = (status: number, code: string, message: string, details: unknown) =>
     new Response(JSON.stringify({ error: { code, message, details, traceId: "trace-test" } }), { status, headers: { "Content-Type": "application/json" } });
   const flaky: typeof fetch = async (input, init) => {
     const isResend = init?.method === "POST" && String(input).endsWith("/visit-logs") && /"duplicateResolution":"/.test(String(init.body ?? ""));
     if (isResend && fault.mode === "NETWORK") throw new TypeError("network down");
     if (isResend && fault.mode === "VALIDATION") return errorBody(400, "VALIDATION_FAILED", "입력값을 확인해 주세요.", { fields: [{ field: "memo", reason: "too_big" }] });
+    if (isResend && fault.mode === "DUPLICATE") return errorBody(409, "VISIT_LOG_DUPLICATE", "같은 날짜의 기록이 있습니다.", { existingVisitLogId: fault.existingId });
     if (isResend && fault.mode === "FORBIDDEN") return errorBody(403, "RECIPIENT_NOT_ASSIGNED", "이 대상자는 담당하지 않습니다.", null);
     return server.fetch(input, init);
   };
@@ -326,6 +330,34 @@ describe("CW-021 재전송 실패(이슈 400)", () => {
     });
   }
 
+  it("창이 열린 채 다시 409가 오면 창 안에 '기존 기록이 바뀌었습니다'가 보인다(이슈 446)", async () => {
+    const { harness, fault } = createFlakyResendHarness();
+    const view = await openForm("TEST-S01", harness);
+    fillVisit("홍○○");
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
+    await within(dialog).findByRole("group", { name: "기존 기록과 새 기록" });
+    fault.existingId = view.harness.server.visitLogs.records.find((r) => r.status === "CONFIRMED" && r.recipientId === "10000000-0000-4000-8000-000000000001")!.id;
+    fault.mode = "DUPLICATE";
+    fireEvent.click(within(dialog).getByRole("button", { name: "둘 다 유지" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain("기존 기록이 바뀌었습니다. 다시 골라 주세요.");
+    expect(screen.getByRole("dialog", { name: "같은 날짜의 기록이 있습니다" })).toBeTruthy();
+  });
+
+  it("창이 열린 채 400이 오면 창 안 문구 끝에 '창을 닫고 표시된 칸을 고쳐 주세요'가 붙는다(이슈 446)", async () => {
+    const { harness, fault } = createFlakyResendHarness();
+    await openForm("TEST-S01", harness);
+    fillVisit("홍○○");
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    const dialog = await screen.findByRole("dialog", { name: "같은 날짜의 기록이 있습니다" });
+    await within(dialog).findByRole("group", { name: "기존 기록과 새 기록" });
+    fault.mode = "VALIDATION";
+    fireEvent.click(within(dialog).getByRole("button", { name: "둘 다 유지" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain("입력값을 확인해 주세요. 창을 닫고 표시된 칸을 고쳐 주세요.");
+  });
+
   it("실패한 뒤 창을 닫으면 오류 문구는 남지 않고, 다시 저장하면 새 창에 지난 오류가 보이지 않는다", async () => {
     const { harness, fault } = createFlakyResendHarness();
     await openForm("TEST-S01", harness);
@@ -347,7 +379,7 @@ describe("CW-021 재전송 실패(이슈 400)", () => {
 
 describe("DRAFT 기록 수정 검사(이슈 400)", () => {
   it("validateUpdate: 형식 오류는 DRAFT도 막지만, 조건 규칙(메모 필수)은 CONFIRMED만 막는다", () => {
-    const schema = buildVisitLogSchemaResponse();
+    const schema = buildVisitLogSchemaResponse(7);
     const draft = {
       ...emptyDraft(schema, todayKst(new Date())),
       serviceType: "VISIT",
@@ -386,6 +418,39 @@ describe("DRAFT 기록 수정 검사(이슈 400)", () => {
     expect(log.status).toBe("DRAFT");
     expect(log.fields.health).toBe("ABNORMAL");
     expect(log.fields.memo).toBeNull();
+  });
+
+  it("DRAFT 수정: 일자 칸이 열리고 '확정된 기록' 안내 대신 소급 기간 안내가 보인다(이슈 446)", async () => {
+    await openEdit("DRAFT");
+    expect(screen.queryByText(/확정된 기록은 일자를 바꿀 수 없습니다/)).toBeNull();
+    expect(screen.getByText(/확인 전 기록은 일자를 바꿀 수 있습니다\. 오늘부터 \d+일 전까지/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^일자/ }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("DRAFT 수정: 일자를 고르고 저장하면 PATCH에 visitDate가 실려 기록의 일자가 바뀐다(이슈 446)", async () => {
+    const { harness, log } = await openEdit("DRAFT");
+    const before = log.fields.visitDate;
+    fireEvent.click(screen.getByRole("button", { name: /^일자/ }));
+    const other = screen.getAllByRole("menuitemradio").find((o) => o.getAttribute("aria-checked") !== "true")!;
+    fireEvent.click(other);
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("고친 내용을 저장했습니다.")).toBeTruthy();
+    expect(harness.server.requests.some((r) => r.method === "PATCH")).toBe(true);
+    expect(log.fields.visitDate).not.toBe(before);
+  });
+
+  it("CONFIRMED 수정: 저장해도 일자는 그대로다(이슈 446)", async () => {
+    const { log } = await openEdit("CONFIRMED");
+    const before = log.fields.visitDate;
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("고친 내용을 저장했습니다.")).toBeTruthy();
+    expect(log.fields.visitDate).toBe(before);
+  });
+
+  it("CONFIRMED 수정: 일자 칸이 잠기고 지금 안내가 그대로 보인다(이슈 446)", async () => {
+    await openEdit("CONFIRMED");
+    expect(screen.getByText("확정된 기록은 일자를 바꿀 수 없습니다. 취소한 뒤 새로 입력해 주세요.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^일자/ }).hasAttribute("disabled")).toBe(true);
   });
 
   it("CONFIRMED 수정: 같은 입력이면 메모 칸에 표시하고 보내지 않는다", async () => {

@@ -46,6 +46,7 @@ const {
   pushTokens,
   recipientAssignments,
   recipients,
+  userAbsences,
   users,
 } = schema;
 
@@ -1749,6 +1750,59 @@ describe.skipIf(!TEST_DB_URL)("감지 이벤트 서버 검증과 사건 생성·
       const res = await post(w.deviceA, bad);
       expect(res.statusCode).toBe(400);
       expect(await incidentsOf(w.recipientId)).toHaveLength(0);
+    });
+  });
+
+  describe("담당자 부재 (F-RCP-06, #194)", () => {
+    const HOUR = 60 * 60 * 1000;
+    const absent = async (...userIds: string[]) => {
+      const now = Date.now();
+      for (const userId of userIds) {
+        await db.insert(userAbsences).values({ userId, startsAt: new Date(now - HOUR), endsAt: new Date(now + HOUR) });
+      }
+    };
+
+    it("1차가 부재이면 낙상 사건이 2차 단계로 시작하고 1·2차 모두 알림을 받으며 운영 알림은 없다", async () => {
+      const w = await world({ isGuardianAlertEnabled: false });
+      await absent(w.first);
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.statusCode).toBe(201);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({ status: "NOTIFYING_2ND", currentStep: 2, timerPhase: "READ" });
+      const notes = (await notificationsOf(incident!.id)).filter((n) => n.type === "INCIDENT_STEP");
+      expect(notes.map((n) => [n.userId, n.step]).sort()).toEqual([[w.first, 1], [w.second, 2]].sort());
+      expect(opsAlerts.filter((o) => o.kind === "ASSIGNEES_ALL_ABSENT")).toEqual([]);
+    });
+
+    it("1·2차가 모두 부재이면 정상 체인(1단계)으로 가고 커밋 뒤 운영 알림이 간다", async () => {
+      const w = await world({ isGuardianAlertEnabled: false });
+      await absent(w.first, w.second);
+      const res = await post(w.deviceA, fallEvent());
+      expect(res.statusCode).toBe(201);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({ status: "NOTIFYING_1ST", currentStep: 1 });
+      expect(opsAlerts.filter((o) => o.kind === "ASSIGNEES_ALL_ABSENT")).toEqual([
+        expect.objectContaining({ kind: "ASSIGNEES_ALL_ABSENT", subjectId: incident!.id, stage: 1, reason: "ALL_ASSIGNEES_ABSENT" }),
+      ]);
+    });
+
+    it("1차가 부재이면 장시간 누움 확인도 1·2차에게 같이 가고 2차 단계로 시작한다", async () => {
+      const w = await world();
+      await absent(w.first);
+      const event = fallEvent();
+      const res = await post(w.deviceA, {
+        eventId: randomUUID(),
+        type: "LYING_DETECTED",
+        occurredAt: event.occurredAt,
+        sentAt: event.sentAt,
+        configVersion: "v-current",
+        payload: { rule: "FLOOR", lyingSince: event.occurredAt, stillSec: 600, clip: event.payload.clip },
+      });
+      expect(res.statusCode).toBe(201);
+      const [incident] = await incidentsOf(w.recipientId);
+      expect(incident).toMatchObject({ type: "LYING_LONG", escalationMode: "CONFIRM_ONLY", status: "NOTIFYING_2ND", currentStep: 2 });
+      const checks = (await notificationsOf(incident!.id)).filter((n) => n.type === "LYING_CHECK");
+      expect(checks.map((n) => [n.userId, n.step]).sort()).toEqual([[w.first, 1], [w.second, 2]].sort());
     });
   });
 });

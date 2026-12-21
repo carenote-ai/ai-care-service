@@ -111,6 +111,29 @@ describe("ST-020 사건 대응: 위쪽 정보", () => {
   });
 });
 
+describe("ST-020 사건 대응: 도움 요청 형태(이슈 1033)", () => {
+  it("조치 버튼(직접 대응·오탐·119 신고)이 없고, 점수 대신 도움 요청 문장과 접수 상태를 보인다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.help);
+    await respond();
+    expect(screen.getAllByText("도움 요청").length).toBeGreaterThan(0);
+    expect(screen.getByText("도움 요청 버튼을 눌렀습니다. 119에 신고합니다")).toBeTruthy();
+    expect(screen.getByText("119 신고됨")).toBeTruthy();
+    expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "조치" })).toBeNull();
+    for (const name of ["직접 대응", "오탐", "119 신고"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "의심 점수" })).toBeNull();
+  });
+
+  it("낙상 전후 10초 재생 자리가 없고, 카메라가 없으면 빈 카메라 줄을 두지 않는다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.help);
+    await respond();
+    expect(screen.getByText("홍○○")).toBeTruthy();
+    expect(screen.queryByText("낙상 전후 10초")).toBeNull();
+    expect(screen.queryByText("재생할 움직임 기록이 없습니다")).toBeNull();
+    expect(screen.queryByText("카메라")).toBeNull();
+  });
+});
+
 describe("ST-020 사건 대응: 상태별 변화", () => {
   it("다른 담당자가 조치했으면 누가 언제 조치했는지 알리고 현장 대응·오탐 버튼은 막히고 119 신고만 켜져 있다", async () => {
     await openIncident(INCIDENT_SCENARIOS.otherActed);
@@ -392,6 +415,38 @@ describe("ST-031 사건 기록", () => {
     await openIncident({ ...INCIDENT_SCENARIOS.record, canAct: false });
     await record();
   });
+
+  // 요소 7 "사건 보고서 보기"(명세 부록 B 231번, #1001)
+  const REPORT_ID = "60000000-0000-4000-8000-000000001001";
+  const reportButton = () => screen.queryByRole("button", { name: "사건 보고서 보기" });
+  const where = () => `${router.location?.pathname}${router.location?.search}`;
+
+  it("사건 보고서가 없으면 사건 보고서 보기가 없다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.record);
+    await record();
+    expect(reportButton()).toBeNull();
+  });
+
+  it("사회복지사의 검토 대기 보고서는 SW-031로 연다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.record, report: { id: REPORT_ID, status: "PENDING_REVIEW" } }, { loginId: "TEST-W01" });
+    await record();
+    fireEvent.click(reportButton()!);
+    await waitFor(() => expect(where()).toBe(`/sw/reports/${REPORT_ID}`));
+  });
+
+  it("사회복지사라도 검토 대기가 아니면 ST-060으로 연다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.record, report: { id: REPORT_ID, status: "APPROVED" } }, { loginId: "TEST-W01" });
+    await record();
+    fireEvent.click(reportButton()!);
+    await waitFor(() => expect(where()).toBe(`/reports/${REPORT_ID}?section=1`));
+  });
+
+  it("생활지원사는 검토 대기 보고서도 ST-060으로 연다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.record, report: { id: REPORT_ID, status: "PENDING_REVIEW" } });
+    await record();
+    fireEvent.click(reportButton()!);
+    await waitFor(() => expect(where()).toBe(`/reports/${REPORT_ID}?section=1`));
+  });
 });
 
 describe("다른 사건 n건", () => {
@@ -452,6 +507,23 @@ describe("열람(READ) 보고", () => {
     await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId, status: "READ" }]));
     await new Promise((r) => setTimeout(r, 50));
     expect(server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(1);
+  });
+
+  it("화면이 떠 있는 동안 myNotification.id가 새 ID로 바뀌면 새 ID로 한 번 더 보내고, 같은 ID로 다시 받으면 더 보내지 않는다 (이슈 318)", async () => {
+    const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: true });
+    await respond();
+    const firstId = incident.myNotificationId!;
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId: firstId, status: "READ" }]));
+    // 같은 ID로 상세를 다시 받아도 더 보내지 않는다.
+    act(() => server.incidents.update(incident.id, {}));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.notificationEvents).toHaveLength(1);
+    // 2차로 넘어가 2차 알림 ID가 오면 그 ID로 보낸다.
+    const secondId = "31000000-0000-4000-8000-0000000000bb";
+    act(() => server.incidents.update(incident.id, { status: "NOTIFYING_2ND", myNotificationId: secondId }));
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId: firstId, status: "READ" }, { notificationId: secondId, status: "READ" }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.notificationEvents).toHaveLength(2);
   });
 
   it("라우터 상태의 알림 ID와 myNotification.id가 둘 다 있으면 라우터 상태 값만 보낸다", async () => {
@@ -588,8 +660,9 @@ describe("낙상 전후 10초 스켈레톤 재생 (ST-020·ST-031, 명세 03 F-I
   });
 
   it("좌표가 없는 사건은 기록이 없다고 알린다", async () => {
-    await openIncident(INCIDENT_SCENARIOS.help);
-    await respond();
+    // 도움 요청의 사건 대응(ST-020)에는 재생 자리가 없어(이슈 1033) 사건 기록에서 본다
+    await openIncident({ ...INCIDENT_SCENARIOS.record, type: "HELP_REQUEST" });
+    await record();
     expect(await screen.findByText("재생할 움직임 기록이 없습니다")).toBeTruthy();
   });
 });

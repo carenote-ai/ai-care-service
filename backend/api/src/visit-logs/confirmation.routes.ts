@@ -27,7 +27,7 @@ export function confirmationRoutes(deps: ConfirmationRoutesDeps) {
           params,
           body: VisitLogConfirmationRequest.nullish(),
         },
-        preHandler: guard({ roles: ["CARE_WORKER"] }),
+        onRequest: guard({ roles: ["CARE_WORKER"] }),
       },
       async (request, reply) => {
         const resolution = request.body?.duplicateResolution ?? null;

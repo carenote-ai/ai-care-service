@@ -17,6 +17,7 @@ const facts = {
   sleepStart: "22:00:00",
   sleepEnd: "06:00:00",
   liveVideoConsentedAt: new Date("2026-12-01T00:00:00Z"),
+  recipientStatus: "ACTIVE" as const,
 };
 const versionOf = (applied: typeof operation) => {
   const values = pickDetectorValues(applied.config);
@@ -36,7 +37,14 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     expect(data.detection.device.highTempC).toBe(operation.config.device.high_temp_c);
     expect(data.detection.device.cameraFailMin).toBe(operation.config.device.camera_fail_min);
     expect(data.device).toEqual({ location: "LIVING_ROOM", label: "거실", floorLineY: 0.82, isDemoModeAllowed: false });
-    expect(data.recipient).toEqual({ sleepStart: "22:00", sleepEnd: "06:00", isLiveVideoConsented: true });
+    expect(data.recipient).toEqual({ sleepStart: "22:00", sleepEnd: "06:00", isLiveVideoConsented: true, status: "ACTIVE" });
+  });
+
+  it("대상자 운영 상태를 recipient.status로 그대로 싣는다. 감지 앱이 ACTIVE가 아니면 \"운영 준비 중\"을 보인다 (F-DEV-06 2번, #958)", () => {
+    for (const recipientStatus of ["PREPARING", "ACTIVE", "INACTIVE"] as const) {
+      const data = buildDeviceConfigResponse(versionOf(operation), null, { ...facts, recipientStatus });
+      expect(data.recipient.status).toBe(recipientStatus);
+    }
   });
 
   it("프로필을 demo로 바꾸면 기기가 받는 누움 기준 시간이 시연값으로 바뀌고 설정 버전도 바뀐다", () => {
@@ -142,6 +150,25 @@ describe("감지 설정 응답 (F-DEV-06)", () => {
     const data = buildDeviceConfigResponse(versionOf(withModel), null, facts);
     expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
     expect(data.detection.shadow.modelSha256).toBe(sha);
+  });
+
+  it("영상 송출 화질을 detection.live로 싣고, 값은 설정 파일의 live.video_*다. 바꾸면 설정 버전도 바뀐다 (F-LIVE-03 7번, 부록 B 365번, #1019)", () => {
+    const data = buildDeviceConfigResponse(versionOf(operation), null, facts);
+    expect(DeviceConfigResponse.safeParse(data).success).toBe(true);
+    expect(data.detection).toHaveProperty("live", { videoWidth: 640, videoHeight: 480, videoFps: 15, streamResumeHoldSec: 120 });
+    const a = configVersionOf(pickDetectorValues(operation.config));
+    const changed = { ...operation.config, live: { ...operation.config.live, video_fps: 10 } };
+    expect(configVersionOf(pickDetectorValues(changed))).not.toBe(a);
+    // 서버만 쓰는 live 키(끊김 전환·wsTicket 유효시간)는 싣지 않습니다.
+    expect(Object.keys(data.detection.live as object).sort()).toEqual(["streamResumeHoldSec", "videoFps", "videoHeight", "videoWidth"]);
+  });
+
+  it("느려짐 뒤 송출 재개 지연을 detection.live.streamResumeHoldSec로 싣고, 바꾸면 설정 버전도 바뀐다 (F-DET-07, 부록 B 366번, #1017)", () => {
+    const data = buildDeviceConfigResponse(versionOf(operation), null, facts);
+    expect(data.detection.live?.streamResumeHoldSec).toBe(operation.config.live.stream_resume_hold_sec);
+    const a = configVersionOf(pickDetectorValues(operation.config));
+    const changed = { ...operation.config, live: { ...operation.config.live, stream_resume_hold_sec: 60 } };
+    expect(configVersionOf(pickDetectorValues(changed))).not.toBe(a);
   });
 
   it("섀도 모델 해시가 바뀌면 설정 버전도 바뀐다 (감지 값과 같은 규칙, #651 3번)", () => {

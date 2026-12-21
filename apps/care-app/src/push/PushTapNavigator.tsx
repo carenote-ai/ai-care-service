@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ROUTES } from "../routes.js";
 import { homeFor } from "../session/destination.js";
+import { cameraOffNotice } from "../features/recipientHelp/cameraOff.js";
+import { usePhoneStatus } from "../recipientPhone/RecipientPhoneProvider.js";
 import { useServices, useSession } from "../session/SessionProvider.js";
 import { OPEN_EMERGENCY_WINDOW, type NotificationTap } from "./types.js";
 
@@ -14,19 +16,29 @@ import { OPEN_EMERGENCY_WINDOW, type NotificationTap } from "./types.js";
 export function PushTapNavigator() {
   const { push } = useServices();
   const { status, me } = useSession();
+  const phoneRegistered = usePhoneStatus() === "registered";
   const navigate = useNavigate();
   const { pathname, state: locationState } = useLocation();
   const pending = useRef<NotificationTap | null>(null);
-  const latest = useRef({ status, role: me?.role ?? null, pathname });
-  latest.current = { status, role: me?.role ?? null, pathname };
+  const latest = useRef({ status, role: me?.role ?? null, pathname, phoneRegistered });
+  latest.current = { status, role: me?.role ?? null, pathname, phoneRegistered };
 
   const flush = useCallback(() => {
     const tap = pending.current;
     // 시작 화면(`/`)은 세션 확인 뒤 홈이나 로그인으로 스스로 옮겨 갑니다. 그 전에 가면 덮어쓰이므로 옮겨 간 뒤에 갑니다(#124).
     // 서버에 닿지 못하면(`unreachable`) 시작 화면이 그대로 남으므로 기다리지 않고 갑니다. 갈 곳의 문이 시작 화면에서 `CM-090`을 보여 줍니다.
     const { status: current, pathname: here } = latest.current;
+    // 등록한 대상자 폰은 어떤 알림을 눌러도 `RC-010`으로 갑니다(담당자 화면이 없음). 본인 확인(`RC-020`)·카메라 꺼짐은 `RC-010`이 서버·푸시로 알아 그립니다(#171).
+    if (tap && latest.current.phoneRegistered) {
+      pending.current = null;
+      if ("type" in tap && tap.type === "DEVICE_OFFLINE") cameraOffNotice.show();
+      navigate(ROUTES.recipientHome);
+      return;
+    }
     if (!tap || current === "checking" || (here === ROUTES.start && current !== "unreachable")) return;
     pending.current = null;
+    // 사건이 없는 기기 끊김 알림은 담당자·보호자 앱에서는 갈 화면이 없습니다(대상자 폰만 `RC-010`에서 받음).
+    if ("type" in tap && tap.type === "DEVICE_OFFLINE") return;
     if ("type" in tap) {
       // `ST-050`이 확인 전 PDF 기록을 `CW-031`로 넘깁니다. 추출에 실패했으면 `CW-030`입니다.
       // 규칙 알림(`VISIT_FLAG`, #187)은 늘 `visitLogId`가 있어 그 기록의 `ST-050`입니다.
@@ -63,7 +75,7 @@ export function PushTapNavigator() {
 
   useEffect(() => {
     flush();
-  }, [status, me, pathname, flush]);
+  }, [status, me, pathname, phoneRegistered, flush]);
 
   // 서버에 닿지 못할 때는 역할을 몰라 담당자 사건 주소로 갑니다. 서버가 돌아와 보호자로 확인되면 보호자 사건 화면(GD-020)으로 옮깁니다.
   // 담당자 사건 화면에는 역할 문이 없어 보호자가 거기 남으면 담당자 화면이 보입니다(#124).

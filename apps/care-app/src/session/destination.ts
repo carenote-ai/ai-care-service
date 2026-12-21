@@ -39,6 +39,11 @@ export function decideDestination({ role, status, mustChangePassword, needsPermi
   return { kind: "route", to: homeFor(role)! };
 }
 
+/** "홈으로"가 갈 곳. 역할을 모르거나 앱에 홈이 없는 역할이면 시작 화면(세션을 보고 다시 보냄)입니다(#1052). */
+export function roleHome(role: Role | undefined): string {
+  return (role && homeFor(role)) ?? ROUTES.start;
+}
+
 /** 들어갈 수 없을 때 로그인 화면에 보이는 안내 */
 export const BLOCK_MESSAGES: Record<BlockReason, string> = {
   ADMIN: "관리자는 관리자 웹을 사용합니다.",

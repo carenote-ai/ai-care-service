@@ -10,6 +10,7 @@ import { createFieldCipher, createLogger } from "@ai-care/shared";
 import { schema } from "@ai-care/shared/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+import { runLocalActivityBaseline } from "../seed/local-activity-baseline.js";
 import { runLocalDemoRecipients } from "../seed/local-demo-recipients.js";
 import { runSeed } from "../seed/seed.js";
 
@@ -66,6 +67,9 @@ async function main(): Promise<void> {
     });
     // 로컬 시연 전용(#469). `runSeed` 밖에서 불러야 운영 시연 시드(`seed/demo.ts`)에 들어가지 않습니다.
     await runLocalDemoRecipients(deps);
+    // 평소 대비 비교를 로컬에서 보려는 지난 8일치 활동 요약(#189). 이것도 로컬 전용입니다.
+    const baseline = await runLocalActivityBaseline(deps);
+    log.info("평소 대비 확인용 활동 요약을 넣었습니다", { inserted: baseline.inserted, from: baseline.dates[0], to: baseline.dates[baseline.dates.length - 1] });
   } finally {
     await pool.end();
   }

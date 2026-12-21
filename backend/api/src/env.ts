@@ -23,6 +23,10 @@ const envSchema = z.object({
   // 관리자 모의 낙상(명세 F-ADM-05, F-OPS-01, 부록 B 293번) 스위치. 정확히 `true`일 때만 켜고(`isMockFallEnabled`), 비어 있거나 다른 값이면 꺼짐입니다.
   // 운영에서 켤지는 보안 확인 전입니다(부록 B 299번).
   MOCK_FALL_ENABLED: z.string().optional(),
+  // 감지 폰 푸시(`CHECK_STATE`, #1004). 워커와 같은 이름·뜻입니다: `fcm`이고 키 파일이 있을 때만 FCM으로 보내고, 아니면 보내지 않고 기록만 남깁니다.
+  PUSH_PROVIDER: z.string().optional(),
+  // Firebase 서비스 계정 키 파일 경로(값이 아니라 경로). `google-auth-library`가 읽습니다. 키 내용을 환경변수에 넣지 않습니다.
+  GOOGLE_APPLICATION_CREDENTIALS: z.string().optional(),
 });
 
 export type ApiEnv = z.infer<typeof envSchema>;

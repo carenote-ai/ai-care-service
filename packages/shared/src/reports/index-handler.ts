@@ -115,7 +115,9 @@ export async function prepareIndexedReport(deps: ReportIndexDeps, target: Report
     }
   }
 
-  const masker = createPersonalInfoMasker(buildPseudonymAliases(people, pseudonymKey), { birthDate: recipient.birthDate, addressRegion: recipient.addressRegion });
+  // 같은 기관의 다른 대상자 이름도 메모에 잘못 적힐 수 있어 같은 가명 방식으로 가립니다(#897). 챗봇이 실명으로 되돌리는 목록(`registeredPeople`)에는 넣지 않습니다.
+  const others = await db.select({ id: recipients.id, name: recipients.name }).from(recipients).where(and(eq(recipients.agencyId, recipient.agencyId), ne(recipients.id, recipient.id))).orderBy(recipients.id);
+  const masker = createPersonalInfoMasker(buildPseudonymAliases([...people, ...others.map((row) => ({ kind: "대상자" as const, ...row }))], pseudonymKey), { birthDate: recipient.birthDate, addressRegion: recipient.addressRegion });
   const pieces = sections.flatMap(({ section, lines }) => {
     const masked = masker.mask(lines.join("\n"));
     // 남은 이름이 있으면 모델에 보내지 않습니다.

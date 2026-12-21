@@ -7,8 +7,8 @@ import { buildApp } from "./app.js";
 const logger = createLogger({ service: "api", write: () => undefined });
 let app: FastifyInstance | undefined;
 
-async function start(checkDatabase: () => Promise<void>) {
-  app = await buildApp({ logger, checkDatabase });
+async function start(checkDatabase: () => Promise<void>, isDocsEnabled = false) {
+  app = await buildApp({ logger, checkDatabase, isDocsEnabled });
   return app;
 }
 
@@ -63,8 +63,18 @@ describe("/metrics (F-OPS-02, #168)", () => {
 });
 
 describe("/api/docs", () => {
-  it("화면이 열린다", async () => {
+  it("문서를 켜지 않으면(운영) 화면과 JSON이 열리지 않는다 (#898)", async () => {
     const server = await start(() => Promise.resolve());
+    await server.ready();
+    for (const url of ["/api/docs", "/api/docs/json", "/api/docs/yaml", "/api/docs/static/index.html"]) {
+      const res = await server.inject(url);
+      expect(res.statusCode).toBe(404);
+      expect(res.json().error.code).toBe("RESOURCE_NOT_FOUND");
+    }
+  });
+
+  it("문서를 켜면(개발) 화면이 열린다", async () => {
+    const server = await start(() => Promise.resolve(), true);
     await server.ready();
     const res = await server.inject("/api/docs");
     expect(res.statusCode).toBe(200);
@@ -72,7 +82,7 @@ describe("/api/docs", () => {
   });
 
   it("시험용 경로를 하나 더하면 문서에 바로 보인다", async () => {
-    const server = await start(() => Promise.resolve());
+    const server = await start(() => Promise.resolve(), true);
     // 시험용 경로는 테스트 코드 안에서만 등록합니다. 실행 빌드에는 넣지 않습니다.
     await server.register(
       async (v1) => {

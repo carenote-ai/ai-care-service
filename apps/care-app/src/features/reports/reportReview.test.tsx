@@ -37,6 +37,64 @@ describe("SW-030 종합 상태 활동 칸", () => {
   });
 });
 
+describe("SW-030 활동 요약 카드(이슈 389)", () => {
+  async function openWithPosture(postureMinutes: DailyReportContent["activity"]["postureMinutes"], baseline: DailyReportContent["activity"]["baseline"] = null) {
+    const harness = createHarness();
+    renderApp("/", harness);
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await waitFor(() => expect(screen.queryByLabelText("로그인 ID")).toBeNull());
+    const original = harness.services.api.getReport.bind(harness.services.api);
+    vi.spyOn(harness.services.api, "getReport").mockImplementation(async (id: string) => {
+      const detail = await original(id);
+      const content = detail.content as DailyReportContent | null;
+      if (content === null) return detail;
+      return { ...detail, content: { ...content, activity: { ...content.activity, postureMinutes, baseline } } };
+    });
+    await act(() => router.navigate!("/sw/reports/60000000-0000-4000-8000-000000000001"));
+    const heading = await screen.findByRole("heading", { name: "활동 요약" });
+    return heading.closest("section, div")!.parentElement!;
+  }
+
+  it("postureMinutes가 null이면 네 칸 대신 '기록 없음' 한 줄이 보인다", async () => {
+    const card = await openWithPosture(null);
+    expect(card.textContent).toContain("기록 없음");
+    expect(card.textContent).not.toContain("0분");
+    expect(within(card).queryByText("서 있음")).toBeNull();
+  });
+
+  it("묶음이 있고 0분인 날은 '0분'이 네 칸에 보인다", async () => {
+    const card = await openWithPosture({ standing: 0, sitting: 0, lying: 0, absent: 0 });
+    expect(within(card).getByText("서 있음")).toBeTruthy();
+    expect(card.textContent).not.toContain("기록 없음");
+    expect(card.textContent?.match(/0분/g)).toHaveLength(4);
+  });
+
+  it("평소 대비가 있으면 칸마다 평균과 누움 배수가 보인다(이슈 189)", async () => {
+    const card = await openWithPosture(
+      { standing: 100, sitting: 200, lying: 300, absent: 40 },
+      { days: 7, postureMinutesAvg: { standing: 110, sitting: 210, lying: 120, absent: 50.5 }, lyingRatio: 2.5 },
+    );
+    expect(card.textContent).toContain("300분 (평소 120분)");
+    expect(card.textContent).toContain("40분 (평소 50.5분)");
+    expect(card.textContent).toContain("최근 7일 평균과 비교했습니다. 누워 있던 시간은 평균의 2.5배입니다.");
+    expect(card.textContent).not.toContain("비교 자료 부족");
+  });
+
+  it("평소 대비가 없으면(자료가 7일보다 적음) '비교 자료 부족'이 보인다(이슈 189)", async () => {
+    const card = await openWithPosture({ standing: 1, sitting: 2, lying: 3, absent: 4 }, null);
+    expect(card.textContent).toContain("평소 대비: 비교 자료 부족");
+    expect(card.textContent).not.toContain("(평소");
+  });
+
+  it("옛 숫자 본문(0이 아닌 분)도 그대로 그려진다", async () => {
+    const card = await openWithPosture({ standing: 192, sitting: 450, lying: 708, absent: 90 });
+    expect(card.textContent).toContain("192분");
+    expect(card.textContent).toContain("90분");
+  });
+});
+
 const INCIDENT_REPORT_ID = "60000000-0000-4000-8000-000000000005";
 const withIncident = (reportId: string | null): DailyReportContent["incidents"][number] => ({
   incidentId: "80000000-0000-4000-8000-000000000999",
@@ -240,5 +298,35 @@ describe("SW-030·SW-031 다시 생성", () => {
     await goTo(`/sw/reports/${INCIDENT_REPORT_ID}`);
     expect(await screen.findByRole("heading", { name: "사고 경위와 조치" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "다시 생성" })).toBeTruthy();
+  });
+});
+
+// 이슈 #972: "입력이 바뀜"이 켜진 일일 리포트는 다시 생성한 판만 승인합니다(F-VLOG-02 8번, 05장 SW-030).
+describe("SW-030 입력이 바뀜", () => {
+  const INPUT_CHANGED = 4; // 홍○○ 12/8 일일 리포트("입력이 바뀜" 켜짐)
+  const GUIDE = "보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 다시 생성한 뒤 승인해 주세요.";
+
+  it("위쪽 띠에 다시 생성 안내가 보이고 승인 버튼이 꺼진다. 다시 생성하면 요청이 간다", async () => {
+    const harness = await loginAsSocialWorker();
+    const spy = vi.spyOn(harness.services.api, "regenerateReport");
+    await goTo(reportPath(INPUT_CHANGED));
+    expect(await screen.findByText(GUIDE)).toBeTruthy();
+    expect(screen.getByText("다시 생성한 뒤 승인할 수 있습니다")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "승인" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "다시 생성" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "다시 생성" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("60000000-0000-4000-8000-000000000004"));
+    expect(await screen.findByText("보고서 본문을 아직 만들고 있습니다.")).toBeTruthy();
+    expect(screen.queryByText(GUIDE)).toBeNull();
+  });
+
+  it("표시가 없던 보고서도 승인 요청이 409 REPORT_INPUT_CHANGED로 돌아오면 같은 안내가 보인다", async () => {
+    const harness = await loginAsSocialWorker();
+    await goTo(reportPath(DAILY_KIM));
+    harness.server.reports.rejectNextApproval("REPORT_INPUT_CHANGED");
+    fireEvent.click(await screen.findByRole("button", { name: "승인" }));
+    await confirmApproval();
+    expect(await screen.findByText("승인하지 못했습니다")).toBeTruthy();
+    expect(screen.getAllByText(GUIDE).length).toBeGreaterThan(0);
   });
 });

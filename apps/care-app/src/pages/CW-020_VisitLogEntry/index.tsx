@@ -1,5 +1,5 @@
 import { Alert, AppFrame, ForbiddenNotice, ListState } from "@ai-care/ui";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import { useVisitLog, useVisitLogSchema } from "../../features/visitLog/queries.js";
@@ -20,7 +20,14 @@ export function VisitLogEntry() {
   const editing = useVisitLog(visitLogId ?? null);
   const isEdit = visitLogId !== undefined;
   const title = isEdit ? "안부확인 수정" : "안부확인 입력";
-  const back = () => (isEdit ? navigate(ROUTES.visitLog(visitLogId)) : navigate(ROUTES.careWorkerHome));
+  const location = useLocation();
+  // 수정은 `ST-050`에서 들어옵니다. 그 화면을 새로 쌓으면 `ST-050`의 뒤로 가기가 다시 이 화면으로 와서 둘 사이를 오갑니다(#1052).
+  // 앱 안에서 들어왔으면 앞 화면으로 돌아가고, 주소를 바로 열었으면 `ST-050`으로 바꿉니다.
+  const back = () => {
+    if (!isEdit) navigate(ROUTES.careWorkerHome);
+    else if (location.key !== "default") navigate(-1);
+    else navigate(ROUTES.visitLog(visitLogId), { replace: true });
+  };
   const pending = schema.isPending || recipients.isPending || (isEdit && editing.isPending);
   const error = schema.error ?? recipients.error ?? (isEdit ? editing.error : null);
 

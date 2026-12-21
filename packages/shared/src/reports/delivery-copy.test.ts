@@ -1,7 +1,7 @@
 import { DailyReportContent, IncidentReportContent } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { toAgencyDailyCopy, toAgencyIncidentCopy, toGuardianDailyCopy, toGuardianIncidentCopy } from "./delivery-copy.js";
-import { GUARDIAN_FALLBACK_TEXT } from "./prompt.js";
+import { GUARDIAN_FALLBACK_TEXT, buildGuardianInput } from "./prompt.js";
 
 /** 기저질환 메모에만 있는 단어. 보호자용 어디에도 나오면 안 됩니다. */
 const SECRET_WORD = "가상당뇨합병증";
@@ -90,6 +90,12 @@ describe("일일 리포트 보호자용 전달본", () => {
 
   it("뺀 항목 이름을 돌려준다", () => {
     expect(omitted).toEqual(expect.arrayContaining(["이상 징후", "안부확인 업무내용(생활지원사 메모)", "정서 상세(위기 언급)", "카메라별 활동 시간·가동률"]));
+  });
+
+  it("활동 요약 묶음이 없는 날(postureMinutes null)은 보호자 사본에 네 값 0을 싣고 AI 입력은 활동 없음이다 (부록 B 358번)", () => {
+    const noBatch = { ...daily, activity: { ...daily.activity, postureMinutes: null } };
+    expect(toGuardianDailyCopy(noBatch, subject, agency).copy.activity.postureMinutes).toEqual({ standing: 0, sitting: 0, lying: 0, absent: 0 });
+    expect(buildGuardianInput(noBatch, []).activityMinutes).toBeNull();
   });
 
   it("보호자용 문장이 없으면 고정 문구를 쓴다", () => {

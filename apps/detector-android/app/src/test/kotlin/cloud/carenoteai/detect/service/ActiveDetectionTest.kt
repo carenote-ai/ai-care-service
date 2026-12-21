@@ -14,7 +14,13 @@ import cloud.carenoteai.detect.outbox.EPOCH_OFFSET_MS
 import cloud.carenoteai.detect.outbox.EventOutbox
 import cloud.carenoteai.detect.outbox.memorySealer
 import cloud.carenoteai.detect.pose.PoseFrame
+import cloud.carenoteai.detect.shadow.ShadowModelRunner
+import cloud.carenoteai.detect.shadow.ShadowModelSource
+import cloud.carenoteai.detect.shadow.ShadowRecordGate
+import cloud.carenoteai.detect.shadow.ShadowScorer
+import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.Executor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,36 +110,140 @@ class ActiveDetectionTest {
         return body.toString()
     }
 
+    // ── 섀도 모델(이슈 #596). 모델이 있든 없든, 실패하든 규칙 판정과 이벤트 전송은 같아야 합니다(03 F-DET-02, 완료 조건 P1) ──
+
+    private val shaA = "3f9c0a1b7d2e" + "0".repeat(52)
+
+    private class Source(private val sha256: String?) : ShadowModelSource {
+        override fun currentSha256(): String? = sha256
+        override fun currentFile(): File? = sha256?.let { File("$it.onnx") }
+    }
+
+    private class Runner(private val logit: () -> Float) : ShadowModelRunner {
+        override fun fallLogit(features: FloatArray, frames: Int): Float = logit()
+        override fun close() = Unit
+    }
+
+    /** 서비스와 같이 판정 뒤에 같은 프레임을 섀도에 넘깁니다(섀도 스레드 대신 그 자리에서 돌림). */
+    private class Shadowed(sha256: String?, logit: () -> Float) {
+        val candidates = mutableListOf<Long>()
+        val scorer = ShadowScorer(
+            Source(sha256),
+            Executor { it.run() },
+            historyMs = { 120_000L },
+            openRunner = { Runner(logit) },
+            onCandidate = { candidates += it },
+        )
+    }
+
+    private fun runShadowed(active: ActiveDetection, shadow: Shadowed?, frames: List<PoseFrame>): List<ActiveDetection.Judged> =
+        frames.map { frame ->
+            active.onFrame(frame, EPOCH_OFFSET_MS + frame.timestampMs, frame.timestampMs).also { shadow?.scorer?.offer(frame, 15) }
+        }
+
+    private fun shadowOf(event: PendingEvent): JSONObject = JSONObject(event.body).getJSONObject("payload").getJSONObject("shadowModel")
+
     @Test
-    fun `모델이 있든 없든 같은 입력에서 규칙 판정 결과가 같다`() {
+    fun `모델이 있든 없든 실패하든 같은 입력에서 규칙 판정 결과와 이벤트가 같다`() {
         val settings = settingsWith("a1b2c3d4e5f6")
         val frames = fallFrames()
-        val without = ActiveDetection(settings) { null }
-        val with = ActiveDetection(settings) { "3f9c0a1b7d2e" }
-        val judgedWithout = frames.map { without.onFrame(it, EPOCH_OFFSET_MS + it.timestampMs, it.timestampMs) }
-        val judgedWith = frames.map { with.onFrame(it, EPOCH_OFFSET_MS + it.timestampMs, it.timestampMs) }
-        assertEquals(judgedWithout.map { it.frame }, judgedWith.map { it.frame })
-        val eventsWithout = judgedWithout.mapNotNull { it.fallEvent }
-        val eventsWith = judgedWith.mapNotNull { it.fallEvent }
-        assertEquals(1, eventsWithout.size)
-        assertEquals(eventsWithout.map(::judgedBody), eventsWith.map(::judgedBody))
-        assertEquals(eventsWithout.map { it.createdAtEpochMs }, eventsWith.map { it.createdAtEpochMs })
+        val runs = listOf(
+            null,
+            Shadowed(null) { 0f },
+            Shadowed(shaA) { 4f },
+            Shadowed(shaA) { throw IllegalStateException("추론 실패") },
+        ).map { shadow -> runShadowed(if (shadow == null) ActiveDetection(settings) else ActiveDetection(settings, shadow = shadow.scorer), shadow, frames) }
+        val base = runs.first()
+        assertEquals(1, base.mapNotNull { it.fallEvent }.size)
+        for (other in runs.drop(1)) {
+            assertEquals(base.map { it.frame }, other.map { it.frame })
+            assertEquals(base.map { it.fallEvent == null }, other.map { it.fallEvent == null })
+            assertEquals(base.mapNotNull { it.fallEvent }.map(::judgedBody), other.mapNotNull { it.fallEvent }.map(::judgedBody))
+            assertEquals(base.mapNotNull { it.fallEvent }.map { it.createdAtEpochMs }, other.mapNotNull { it.fallEvent }.map { it.createdAtEpochMs })
+            assertEquals(base.map { it.lyingEvent == null }, other.map { it.lyingEvent == null })
+        }
     }
 
     @Test
-    fun `낙상 이벤트에 가진 모델의 버전을 싣고 점수는 null이다`() {
-        val event = run(ActiveDetection(settingsWith("a1b2c3d4e5f6")) { "3f9c0a1b7d2e" }, fallFrames()).single()
-        val shadow = JSONObject(event.body).getJSONObject("payload").getJSONObject("shadowModel")
-        assertEquals("3f9c0a1b7d2e", shadow.getString("version"))
-        assertTrue(shadow.isNull("score"))
+    fun `낙상 이벤트에 모델 버전과 clip 구간의 가장 큰 창 점수를 싣는다`() {
+        val shadow = Shadowed(shaA) { 2f }
+        val event = runShadowed(ActiveDetection(settingsWith("a1b2c3d4e5f6"), shadow = shadow.scorer), shadow, fallFrames()).mapNotNull { it.fallEvent }.single()
+        val result = shadowOf(event)
+        assertEquals("3f9c0a1b7d2e", result.getString("version"))
+        assertEquals(1.0 / (1.0 + Math.exp(-2.0)), result.getDouble("score"), 1e-9)
+        assertEquals(setOf("version", "score"), result.keys().asSequence().toSet())
+    }
+
+    @Test
+    fun `추론이 실패하면 버전은 싣고 점수는 null이다`() {
+        val shadow = Shadowed(shaA) { throw IllegalStateException("추론 실패") }
+        val event = runShadowed(ActiveDetection(settingsWith("a1b2c3d4e5f6"), shadow = shadow.scorer), shadow, fallFrames()).mapNotNull { it.fallEvent }.single()
+        assertEquals("3f9c0a1b7d2e", shadowOf(event).getString("version"))
+        assertTrue(shadowOf(event).isNull("score"))
     }
 
     @Test
     fun `모델이 없으면 버전과 점수가 모두 null이다`() {
-        val event = run(ActiveDetection(settingsWith("a1b2c3d4e5f6")) { null }, fallFrames()).single()
-        val shadow = JSONObject(event.body).getJSONObject("payload").getJSONObject("shadowModel")
-        assertTrue(shadow.isNull("version"))
-        assertTrue(shadow.isNull("score"))
+        val shadow = Shadowed(null) { 0f }
+        val event = runShadowed(ActiveDetection(settingsWith("a1b2c3d4e5f6"), shadow = shadow.scorer), shadow, fallFrames()).mapNotNull { it.fallEvent }.single()
+        assertTrue(shadowOf(event).isNull("version"))
+        assertTrue(shadowOf(event).isNull("score"))
+    }
+
+    @Test
+    fun `규칙 후보가 있는 프레임을 섀도에 알린다`() {
+        val shadow = Shadowed(shaA) { 0f }
+        val judged = runShadowed(ActiveDetection(settingsWith("a1b2c3d4e5f6"), shadow = shadow.scorer), shadow, fallFrames())
+        val fall = judged.mapNotNull { it.frame?.fall }.single()
+        assertTrue(shadow.candidates.isNotEmpty())
+        assertTrue(shadow.candidates.all { it in fall.candidateAtMs..fall.confirmedAtMs })
+        // 서 있는 동안(후보 전)은 알리지 않음
+        assertTrue(shadow.candidates.first() >= fall.candidateAtMs)
+    }
+
+    @Test
+    fun `규칙 후보가 없을 때만 기록 전용 메시지를 정하고 낙상 판정과 이벤트는 그대로다`() {
+        val settings = settingsWith("a1b2c3d4e5f6")
+        val gate = ShadowRecordGate(rules = { settings.shadowRecord }, lookbackMs = { 10_000L })
+        val records = mutableListOf<PendingEvent>()
+        val scorer = ShadowScorer(
+            Source(shaA),
+            Executor { it.run() },
+            historyMs = { 120_000L },
+            openRunner = { Runner { 4f } }, // 모든 창이 기준(0.58)을 넘음
+            onWindow = { window ->
+                if (gate.decide(window, EPOCH_OFFSET_MS)) {
+                    records += PendingEvent.shadowFallRecord(window.endMs + EPOCH_OFFSET_MS, window.version, window.score, settings.configVersion, EPOCH_OFFSET_MS + window.endMs)
+                }
+            },
+            onCandidate = gate::onRuleCandidate,
+        )
+        // 서 있기만 함: 규칙 후보가 없으니 기록 전용 메시지 하나(그 뒤는 300초 간격 제한), 낙상 이벤트 없음
+        val standing = SceneBuilder(15.0).apply { hold(Doll.STANDING, 20.0) }.frames
+        val active = ActiveDetection(settings, shadow = scorer)
+        val judged = standing.map { frame -> active.onFrame(frame, EPOCH_OFFSET_MS + frame.timestampMs, frame.timestampMs).also { scorer.offer(frame, 15) } }
+        assertTrue(judged.all { it.fallEvent == null && it.lyingEvent == null })
+        val record = records.single()
+        assertEquals("SHADOW_FALL_RECORD", JSONObject(record.body).getString("type"))
+        assertFalse(JSONObject(record.body).getJSONObject("payload").has("clip"))
+
+        // 낙상 장면: 후보가 생긴 뒤 10초 안에 끝난 창으로는 보내지 않음(간격 제한을 0으로 둔 새 판정기)
+        val gate2 = ShadowRecordGate(rules = { settings.shadowRecord?.copy(recordMinIntervalSec = 0) }, lookbackMs = { 10_000L })
+        val decided = mutableListOf<Pair<Long, Boolean>>()
+        val scorer2 = ShadowScorer(
+            Source(shaA),
+            Executor { it.run() },
+            historyMs = { 120_000L },
+            openRunner = { Runner { 4f } },
+            onWindow = { decided += it.endMs to gate2.decide(it, EPOCH_OFFSET_MS) },
+            onCandidate = gate2::onRuleCandidate,
+        )
+        val active2 = ActiveDetection(settings, shadow = scorer2)
+        val fallJudged = fallFrames().map { frame -> active2.onFrame(frame, EPOCH_OFFSET_MS + frame.timestampMs, frame.timestampMs).also { scorer2.offer(frame, 15) } }
+        val fall = fallJudged.mapNotNull { it.frame?.fall }.single()
+        assertEquals(1, fallJudged.mapNotNull { it.fallEvent }.size)
+        assertTrue(decided.filter { (end, _) -> end in fall.candidateAtMs..fall.confirmedAtMs }.none { it.second })
+        assertTrue(decided.filter { (end, _) -> end < fall.candidateAtMs }.all { it.second })
     }
 
     // ── 감지 중에 새 설정을 받을 때(이슈 #632) ──

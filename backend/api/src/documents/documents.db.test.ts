@@ -143,7 +143,7 @@ describe.skipIf(!TEST_DB_URL)("PDF 업로드·추출·확인 완료 (#152 중간
       logger,
       checkDatabase: async () => undefined,
       documents: { db, outbox, config, storage, logger, jwtSecret: SECRET },
-      visitLogs: { db, logger, jwtSecret: SECRET },
+      visitLogs: { db, logger, backdateDays: 7, jwtSecret: SECRET },
     });
   });
 

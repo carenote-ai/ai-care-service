@@ -339,7 +339,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
       await app.process(await lastTimer(w.incidentId, "RECHECK"));
 
       const [call] = await callsOf(w.incidentId);
-      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", call!.payloadEnc)) as Record<string, unknown>;
+      const payload = JSON.parse(await apiCipher.decrypt("emergency_call", call!.payloadEnc!)) as Record<string, unknown>;
       expect(Object.keys(payload).sort()).toEqual(["address", "age", "detectedAt", "gender", "name", "situation"]);
       expect(payload.situation).toContain("재확인 위험 지속");
       expect(JSON.stringify(payload)).not.toContain(HEALTH_NOTE);

@@ -44,9 +44,9 @@ export const GUARDIAN_FIELD_ORDER: readonly GuardianField[] = [
   "isPrivacyAgreed",
 ];
 
-export const INVITE_USED_MESSAGE = "이미 쓴 초대 코드입니다. 관리자에게 새 코드를 요청하세요.";
+export const INVITE_USED_MESSAGE = "이미 쓴 초대 코드입니다. 담당 사회복지사나 관리자에게 새 코드를 요청하세요.";
 /** 만료·취소된 코드와 없는 코드. 서버가 셋을 구분해 알려 주지 않습니다(부록 B 342번). */
-export const INVITE_UNUSABLE_MESSAGE = "쓸 수 없는 초대 코드입니다. 코드가 맞는지 확인하고, 맞으면 관리자에게 새 코드를 요청하세요.";
+export const INVITE_UNUSABLE_MESSAGE = "쓸 수 없는 초대 코드입니다. 코드가 맞는지 확인하고, 맞으면 담당 사회복지사나 관리자에게 새 코드를 요청하세요.";
 
 const FIELD_MESSAGES: Record<GuardianField, string> = {
   inviteCode: "초대 코드 12자를 그대로 입력해 주세요. 예: ABCD-EFGH-JKMN",

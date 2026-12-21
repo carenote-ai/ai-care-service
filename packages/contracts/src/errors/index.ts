@@ -44,6 +44,8 @@ export const ERRORS = define({
   VISIT_LOG_DUPLICATE: { httpStatus: 409, message: "같은 날짜의 안부확인 기록이 이미 있습니다." },
   REGISTRATION_CODE_USED: { httpStatus: 409, message: "이미 사용한 코드입니다." },
   REGISTRATION_CODE_EXPIRED: { httpStatus: 409, message: "만료되었거나 취소된 코드입니다." },
+  // v0.19 `[제안]` (부록 B 364번). 로그인한 보호자가 이미 연결 중인 대상자의 초대 코드를 `POST /guardians`로 보냄. 코드는 쓰이지 않습니다.
+  GUARDIAN_ALREADY_LINKED: { httpStatus: 409, message: "이미 연결된 어르신입니다." },
   ASSIGNMENT_CONFLICT: { httpStatus: 409, message: "1차와 2차 담당자는 서로 다른 사람이어야 합니다." },
   USER_LOGIN_ID_TAKEN: { httpStatus: 409, message: "이미 쓰고 있는 아이디입니다." },
   USER_HAS_ALERT_ASSIGNMENT: { httpStatus: 409, message: "1·2차 담당으로 배정된 계정입니다. 배정을 먼저 바꿔 주세요." },
@@ -55,6 +57,8 @@ export const ERRORS = define({
   REPORT_OUTCOME_REQUIRED: { httpStatus: 409, message: "결과 분류를 먼저 입력해 주세요." },
   REPORT_PREVIEW_REQUIRED: { httpStatus: 409, message: "기관용과 보호자용 미리 보기를 모두 확인해 주세요." },
   REPORT_HAS_ANOMALY: { httpStatus: 409, message: "이상 소견이 있는 보고서는 일괄 승인할 수 없습니다." },
+  // v0.19 `[제안]` (부록 B 363번). "입력이 바뀜"이 켜진 일일 리포트의 승인(개별·일괄). 다시 생성하면 표시가 꺼집니다(F-VLOG-02 8번).
+  REPORT_INPUT_CHANGED: { httpStatus: 409, message: "보고서를 만든 뒤 그날의 안부확인이 바뀌었습니다. 다시 생성한 뒤 승인해 주세요." },
   INCIDENT_REOPEN_NOT_ALLOWED: { httpStatus: 409, message: "이 사건은 다시 열 수 없습니다." },
   INCIDENT_CHECK_NOT_PENDING: { httpStatus: 409, message: "지금은 답할 수 있는 확인 요청이 없습니다." },
   HELP_REQUEST_NOT_CANCELLABLE: { httpStatus: 409, message: "취소할 수 있는 시간이 지났습니다." },

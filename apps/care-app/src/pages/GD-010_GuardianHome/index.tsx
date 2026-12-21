@@ -9,6 +9,8 @@ import { useGuardianRecipients } from "../../features/home/queries.js";
 import { useRecentGuardianReports } from "../../features/reports/guardianQueries.js";
 import { GuardianReportRows } from "../../features/reports/GuardianReportRows.js";
 import { ROUTES } from "../../routes.js";
+import { useSession } from "../../session/SessionProvider.js";
+import { roleHome } from "../../session/destination.js";
 
 /** 어르신마다 기관이 같으면 한 번만 보이도록 이름·번호가 같은 기관을 합칩니다. */
 function distinctAgencies(items: readonly GuardianRecipientListItem[]): GuardianRecipientListItem["agency"][] {
@@ -31,10 +33,11 @@ function RecentReports() {
 
 /**
  * GD-010 보호자 홈. 연결된 어르신 카드, 진행 중 사건 안내와 119 안내, 최근 보고서 칸, 기관 연락처 (명세 05장 `GD-010`, F-MON-03).
- * 사건 안내의 "상황 보기"는 `GD-020`으로 갑니다. 초대 코드 입력 `GD-040`(`P1`)이 아직 없어 그 버튼은 숨깁니다.
+ * 사건 안내의 "상황 보기"는 `GD-020`으로 갑니다. 연결된 어르신이 없으면 빈 상태에 `GD-040` 어르신 추가 버튼을 둡니다(#1002).
  */
 export function GuardianHome() {
   const navigate = useNavigate();
+  const { me } = useSession();
   const recipients = useGuardianRecipients();
   const items = recipients.data ?? [];
   const needsCheck = items.filter((item) => item.activeIncident !== null);
@@ -45,11 +48,19 @@ export function GuardianHome() {
       {recipients.isPending ? (
         <ListState state="loading" />
       ) : recipients.isError && isForbidden(recipients.error) ? (
-        <ForbiddenNotice onHome={() => navigate(ROUTES.guardianHome)} />
+        <ForbiddenNotice onHome={() => navigate(roleHome(me?.role))} />
       ) : recipients.isError ? (
         <ListState state="error" onRetry={() => void recipients.refetch()} />
       ) : items.length === 0 ? (
-        <ListState state="empty" emptyMessage="연결된 어르신이 없습니다." />
+        <ListState
+          state="empty"
+          emptyMessage="연결된 어르신이 없습니다."
+          emptyAction={
+            <Button variant="secondary" size="medium" onClick={() => navigate(ROUTES.guardianLink)}>
+              어르신 추가
+            </Button>
+          }
+        />
       ) : (
         <>
           {needsCheck.length > 0 ? (

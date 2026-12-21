@@ -1,6 +1,7 @@
 import type { DashboardItem, DashboardSummary, RecipientListQuery, Role } from "@ai-care/contracts";
 import { appErrorOf, decodeCursor, encodeCursor, type DetectionConfig } from "@ai-care/shared";
 import type { schema } from "@ai-care/shared/db";
+import { loadActivationMissing } from "@ai-care/shared/recipients";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import * as repo from "./dashboard.repository.js";
@@ -61,6 +62,11 @@ export function createDashboardService(deps: DashboardDeps) {
         incidentsBy.set(row.recipientId, [...(incidentsBy.get(row.recipientId) ?? []), row]);
       }
 
+      // 준비 중 목록은 항목마다 못 채운 조건을 싣습니다(8-4, F-RCP-02 7번). 운영 중·종료 목록에는 칸이 없습니다.
+      const missingBy = new Map<string, DashboardItem["activationMissing"]>();
+      if (status === "PREPARING") {
+        await Promise.all(page.map(async (row) => missingBy.set(row.id, await loadActivationMissing(db, row.id, config.device.offline_threshold_sec))));
+      }
       const items = page.map((row): DashboardItem => {
         const device = devicesBy.get(row.id);
         const counts = device ? { total: device.total, offline: device.offline, tooDark: device.tooDark } : NO_DEVICES;
@@ -74,6 +80,7 @@ export function createDashboardService(deps: DashboardDeps) {
           hasVisitLogToday: visits.visited.has(row.id),
           devices: { total: counts.total, offline: counts.offline, tooDark: counts.tooDark },
           activeIncident: state.activeIncident,
+          ...(status === "PREPARING" ? { activationMissing: missingBy.get(row.id) ?? [] } : {}),
         };
       });
       const last = page.at(-1);

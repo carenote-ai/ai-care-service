@@ -147,15 +147,22 @@ describe("조건 규칙 (F-VLOG-01, 이슈 #114 할 일 2)", () => {
   });
 
   it("방문일은 오늘부터 7일 전까지", () => {
-    expect(isVisitDateInRange("2026-12-08", "2026-12-08")).toBe(true);
-    expect(isVisitDateInRange("2026-12-01", "2026-12-08")).toBe(true);
-    expect(isVisitDateInRange("2026-11-30", "2026-12-08")).toBe(false);
-    expect(isVisitDateInRange("2026-12-09", "2026-12-08")).toBe(false);
+    expect(isVisitDateInRange("2026-12-08", "2026-12-08", 7)).toBe(true);
+    expect(isVisitDateInRange("2026-12-01", "2026-12-08", 7)).toBe(true);
+    expect(isVisitDateInRange("2026-11-30", "2026-12-08", 7)).toBe(false);
+    expect(isVisitDateInRange("2026-12-09", "2026-12-08", 7)).toBe(false);
+  });
+
+  it("소급 기간은 인자를 따른다(설정 visit_log.backdate_days)", () => {
+    expect(isVisitDateInRange("2026-12-05", "2026-12-08", 3)).toBe(true);
+    expect(isVisitDateInRange("2026-12-04", "2026-12-08", 3)).toBe(false);
+    expect(isVisitDateInRange("2026-11-08", "2026-12-08", 30)).toBe(true);
+    expect(buildVisitLogSchemaResponse(3).rules.backdateDays).toBe(3);
   });
 });
 
 describe("GET /visit-log-schema 응답 (F-VLOG-01 3번)", () => {
-  const response = buildVisitLogSchemaResponse();
+  const response = buildVisitLogSchemaResponse(7);
 
   it("정의 버전과 모든 입력 칸을 담는다", () => {
     expect(response.schemaVersion).toBe(VISIT_LOG_SCHEMA_VERSION);

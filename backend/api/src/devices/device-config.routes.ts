@@ -56,6 +56,7 @@ export function deviceConfigRoutes(deps: DeviceConfigDeps) {
             sleepStart: recipients.sleepStart,
             sleepEnd: recipients.sleepEnd,
             liveVideoConsentedAt: recipients.liveVideoConsentedAt,
+            recipientStatus: recipients.status,
           })
           .from(devices)
           .innerJoin(recipients, eq(recipients.id, devices.recipientId))
@@ -107,6 +108,10 @@ export function deviceConfigRoutes(deps: DeviceConfigDeps) {
           summary: "바닥 기준선 저장(감지 앱, 기기 토큰). 화면 높이 비율 0~1, 범위 밖이면 400. 저장한 값은 감지 설정 응답의 device.floorLineY로 내려감. 응답에 서버 시각(meta.serverTime)",
           params: z.object({ deviceId: z.string() }),
           body: DeviceCalibrationRequest,
+        },
+        // 기기 토큰 서명은 본문 검증보다 먼저 봅니다(토큰 없으면 본문과 상관없이 401, #898). 기기 행은 처리기에서 봅니다.
+        onRequest: async (request) => {
+          claimsOf(deps, request);
         },
       },
       async (request, reply) => {

@@ -13,9 +13,16 @@ type VisitLog = NonNullable<ReportDetail["evidence"]>["visitLogs"][number];
 
 const REVISION_REASON = { GENERATED: "AI 생성", EDITED: "수정", REGENERATED: "다시 생성", REJECTED: "반려" } as const;
 
+const SERVICE_TYPE: Record<string, string> = { VISIT: "방문", PHONE: "전화" };
+
+/** `HH:MM:SS`는 분까지만 보입니다. 없으면 "?" */
+function clock(time: string | null | undefined): string {
+  return time ? time.slice(0, 5) : "?";
+}
+
 function VisitLogRecord({ log }: { log: VisitLog }) {
   const rows = [
-    { label: "서비스", value: log.serviceType },
+    { label: "서비스", value: log.serviceType && (SERVICE_TYPE[log.serviceType] ?? log.serviceType) },
     { label: "건강", value: log.health && healthText(log.health as Parameters<typeof healthText>[0]) },
     { label: "식사", value: log.mealStatus && mealText(log.mealStatus as Parameters<typeof mealText>[0]) },
     { label: "복약", value: log.medication && medicationText(log.medication as Parameters<typeof medicationText>[0]) },
@@ -26,7 +33,7 @@ function VisitLogRecord({ log }: { log: VisitLog }) {
   return (
     <li className="flex flex-col gap-1">
       <strong>
-        {log.careWorkerName} · {log.startTime ?? "?"}~{log.endTime ?? "?"}
+        {log.careWorkerName} · {clock(log.startTime)}~{clock(log.endTime)}
       </strong>
       <InfoRows rows={rows.flatMap((row) => (row.value ? [{ label: row.label, value: row.value }] : []))} />
     </li>

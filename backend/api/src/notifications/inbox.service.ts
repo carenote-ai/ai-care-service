@@ -8,7 +8,9 @@ import { recipientAccessSql } from "../auth/assignment.js";
 import type { NotificationReader } from "./notifications.service.js";
 
 // 내 알림함 `GET /notifications` (명세 03 F-NTF-04, 05장 `CM-050`, 이슈 #180). `status`가 없는 호출입니다(`status=FAILED`는 관리자 발송 실패 이력, #137).
-// - 받는 사람 본인의 알림 중 이미 보낸 것(`SENT`·`DELIVERED`·`READ`·`ACTED`)만 최신순으로 줍니다. 보내기 전(`QUEUED`)·실패(`FAILED`)는 나오지 않습니다.
+// - 받는 사람 본인의 알림을 최신순으로 줍니다. 발송 실패(`FAILED`)만 나오지 않습니다.
+//   `QUEUED`도 줍니다(#1057): 푸시 토큰이 없는 사람의 알림은 행만 만들고 보내지 않아 `QUEUED`로 남는데(`requestGeneralNotification`, G-50),
+//   이것을 빼면 알림 권한을 켜지 않은 사람은 알림함에서 새 알림을 볼 수 없습니다. 토큰이 있는 사람에게는 푸시보다 몇 초 먼저 보일 수 있습니다.
 // - 대상자에 딸린 알림은 받는 사람이 지금도 그 대상자에 접근할 수 있을 때만 나옵니다. 배정이 빠지거나 보호자 연결이 끊긴 뒤에는 이름이 든 옛 문구가 목록에 남지 않습니다(`getNotificationContent`와 같은 기준).
 // - 응답 칸은 `NotificationInboxItem`의 허용 목록입니다. 푸시 토큰·도착 보고 토큰 해시·실패 사유는 읽지도 않습니다. 읽기만 하고 알림 행을 고치지 않습니다.
 // - 관리자·대상자 폰은 이 목록을 쓰지 않습니다(403 `AUTH_ROLE_FORBIDDEN`). 라우터의 역할 확인과 별도로 여기서 한 번 더 확인합니다(규약 5-5).
@@ -17,8 +19,8 @@ const { incidents, notifications } = schema;
 
 const CursorPayload = z.object({ t: z.iso.datetime({ offset: true }), id: z.uuid() });
 
-/** 보낸 뒤의 상태. 이 중 `READ`·`ACTED`가 읽음입니다(홈 요약의 `unreadNotifications`는 나머지 둘). */
-const SENT_STATUSES = ["SENT", "DELIVERED", "READ", "ACTED"] as const;
+/** 알림함에 보이는 상태(`FAILED` 제외). 이 중 `READ`·`ACTED`가 읽음입니다(홈 요약의 `unreadNotifications`는 나머지 셋). */
+const INBOX_STATUSES = ["QUEUED", "SENT", "DELIVERED", "READ", "ACTED"] as const;
 
 const createdAtKey = sql<string>`to_char(${notifications.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
@@ -33,7 +35,7 @@ export async function listInbox(
   const after = query.cursor ? decodeCursor(query.cursor, CursorPayload) : undefined;
 
   const targetRecipientId = sql`coalesce(${incidents.recipientId}, ${notifications.recipientId})`;
-  const conditions: SQL[] = [eq(notifications.userId, actor.userId), inArray(notifications.status, [...SENT_STATUSES])];
+  const conditions: SQL[] = [eq(notifications.userId, actor.userId), inArray(notifications.status, [...INBOX_STATUSES])];
   const access = or(sql`${targetRecipientId} is null`, recipientAccessSql(actor, targetRecipientId));
   if (access) conditions.push(access);
   if (query.channel !== undefined) conditions.push(eq(notifications.channel, query.channel));

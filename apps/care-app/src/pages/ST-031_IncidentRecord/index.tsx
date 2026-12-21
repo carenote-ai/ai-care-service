@@ -1,8 +1,10 @@
 import { Alert, AppFrame, Badge, Button, Card, InfoRows, formatKstTime } from "@ai-care/ui";
+import type { Role } from "@ai-care/contracts";
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { IncidentDetail } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
+import { useSession } from "../../session/SessionProvider.js";
 import {
   CLOSE_METHOD_LABEL,
   TYPE_LABEL,
@@ -36,6 +38,15 @@ export function toRecordView(detail: IncidentDetail) {
     close: detail.close,
     report: detail.report ?? null,
   };
+}
+
+/**
+ * 요소 7 "사건 보고서 보기"가 여는 곳(명세 부록 B 231번). 사회복지사의 검토 대기 보고서는 `SW-031`, 그 밖은 `ST-060` 1번 절입니다.
+ * 보고서가 없으면 `null`이라 버튼을 두지 않습니다.
+ */
+export function reportLinkFor(report: ReturnType<typeof toRecordView>["report"], role: Role | undefined): string | null {
+  if (!report) return null;
+  return role === "SOCIAL_WORKER" && report.status === "PENDING_REVIEW" ? ROUTES.socialWorkerReport(report.id) : ROUTES.report(report.id, 1);
 }
 
 export interface IncidentRecordProps {
@@ -77,6 +88,9 @@ export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelec
   const panel = hideCall119 ? { buttons: [], blockedText: null } : recordPanel;
   const call119Line = panel.buttons.some((b) => !b.disabled) ? call119UntilText(detail, time) : null;
   const showReopen = onReopen !== undefined && canReopen(detail, nowMs);
+  const { me } = useSession();
+  const navigate = useNavigate();
+  const reportLink = reportLinkFor(view.report, me?.role);
   return (
     <AppFrame title="사건 기록" onBack={onBack}>
       <div className="flex flex-wrap items-center gap-2">
@@ -152,7 +166,12 @@ export function IncidentRecord({ detail, player, onBack, isStale, nowMs, onSelec
         </Button>
       ) : null}
 
-      {/* 사건 보고서 보기(요소 7)는 자리만 둡니다. `view.report`가 있을 때 `ST-060`·`SW-031`로 가는 버튼은 두 화면을 만드는 #142·#159가 켭니다(#160에서 나눔). */}
+      {/* 사건 보고서 보기(요소 7): 사건 보고서(`view.report`)가 있을 때만 두고, 여는 곳은 `reportLinkFor`가 정합니다(#1001). */}
+      {reportLink ? (
+        <Button variant="secondary" size="large" onClick={() => navigate(reportLink)}>
+          사건 보고서 보기
+        </Button>
+      ) : null}
     </AppFrame>
   );
 }

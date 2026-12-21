@@ -17,6 +17,7 @@ import {
   type AuditEntryInput,
   type DetectionConfig,
   type Logger,
+  type OpsAlertInput,
   type SendOpsAlert,
 } from "@ai-care/shared";
 import { createAuditStore, schema } from "@ai-care/shared/db";
@@ -27,7 +28,18 @@ import {
   renderIncidentNotification,
   requestIncidentNotification,
 } from "@ai-care/shared/incident";
-import { beginRecheck, noRecipientPhones, readTimerDueAt, requestFirstStep, requestSelfChecks, scheduleReadTimer, type RecipientPhoneDirectory } from "@ai-care/shared/escalation";
+import {
+  absenceOpsAlert,
+  applyFirstStepAbsence,
+  beginRecheck,
+  noRecipientPhones,
+  readTimerDueAt,
+  requestFirstStep,
+  requestSelfChecks,
+  scheduleReadTimer,
+  type FirstStepOutcome,
+  type RecipientPhoneDirectory,
+} from "@ai-care/shared/escalation";
 import { createEnvelope, type Outbox, type OutboxContext } from "@ai-care/shared/queue";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { z } from "zod";
@@ -160,7 +172,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       return null;
     }
   };
-  const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger });
+  const heartbeats = createHeartbeatService({ db, config, sendOpsAlert: deps.sendOpsAlert, logger, outbox });
   const activityBatches = createActivityBatchService({ db, config, logger });
   const shadowRecords = createShadowFallRecordService({ db, config, logger });
   const staleMin = config.alert.stale_message_min;
@@ -222,8 +234,20 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
   async function notifyFirstStep(
     ctx: OutboxContext,
     input: { incidentId: string; traceId: string; recipientId: string; recipientName: string; isGuardianAlertEnabled: boolean; cameraLabel: string; at: Date },
-  ): Promise<void> {
-    await requestFirstStep(ctx, { alert: config.alert, logger }, input);
+  ): Promise<FirstStepOutcome> {
+    return requestFirstStep(ctx, { alert: config.alert, logger }, input);
+  }
+
+  /**
+   * 1단계를 시작한 결과를 실시간 알림에 맞춥니다. 1차 부재로 2차 단계로 시작했으면(F-RCP-06, #194) `NOTIFYING_2ND`·2단계입니다.
+   * 1·2차 모두 부재면 커밋한 뒤 보낼 운영 알림을 돌려줍니다.
+   */
+  function afterFirstStep(effect: RealtimeEffect, outcome: FirstStepOutcome, traceId: string): OpsAlertInput | null {
+    if (outcome.step === 2) {
+      effect.status = "NOTIFYING_2ND";
+      effect.step = 2;
+    }
+    return outcome.isAllAbsent ? absenceOpsAlert({ id: effect.incidentId, traceId }) : null;
   }
 
   /** 늦게 도착한 기록: 1·2차에게 `INCIDENT_LATE_RECORD`만. 1차 단계 알림·보호자 알림은 재확인 뒤(#105) */
@@ -299,7 +323,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     device: AuthenticatedDevice,
     event: LyingEvent,
     traceId: string,
-  ): Promise<{ result: FallEventResult; effect: RealtimeEffect | null }> {
+  ): Promise<{ result: FallEventResult; effect: RealtimeEffect | null; absenceAlert?: OpsAlertInput | null }> {
     return outbox.transaction(async (ctx) => {
       const { tx } = ctx;
       await lockRecipientIncidents(tx, device.recipientId);
@@ -349,7 +373,8 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       // 1차 배정이 없어도 마감에 2차로 넘어가도록 확인 타이머는 늘 등록합니다(낙상의 `requestFirstStep`과 같음).
       await scheduleReadTimer(ctx, config.alert, { incidentId: incident.id, traceId, step: 1, enteredAt: now });
 
-      const { first } = await repo.findAlertAssignees(tx, device.recipientId);
+      const assignees = await repo.findAlertAssignees(tx, device.recipientId);
+      const { first } = assignees;
       if (first) {
         // 기기 안의 두 시각 차이로 셉니다(낙상 늦음과 같음). 서버 시각과 기기 시각을 섞지 않습니다.
         const lyingMinutes = Math.max(1, Math.round((new Date(event.sentAt).getTime() - new Date(event.payload.lyingSince).getTime()) / 60_000));
@@ -366,7 +391,10 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
         logger.warn("1차 담당자가 없어 누움 확인 알림을 만들지 않음", { traceId, incidentId: incident.id });
       }
       const effect: RealtimeEffect = { incidentId: incident.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: true, updatedAt: now, recheckRequestId: null };
-      return { result: { statusCode: 201, data: { incidentId: incident.id, merged: false, incidentMode: true } }, effect };
+      // 1차 부재(F-RCP-06, #194): 누움 확인도 낙상과 같이 2차에게 바로 같은 확인 요청을 보내고 2차 단계로 시작합니다.
+      const outcome = await applyFirstStepAbsence(ctx, { alert: config.alert, logger }, { id: incident.id, recipientId: device.recipientId, traceId }, assignees, now);
+      const absenceAlert = afterFirstStep(effect, outcome, traceId);
+      return { result: { statusCode: 201, data: { incidentId: incident.id, merged: false, incidentMode: true } }, effect, absenceAlert };
     });
   }
 
@@ -378,9 +406,10 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
     check: FallVerification,
     traceId: string,
     options: ReceiveOptions,
-  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null; mergeKind: MergeKind | null }> {
+  ): Promise<{ result: FallEventResult; isMismatchRepeated: boolean; effect: RealtimeEffect | null; mergeKind: MergeKind | null; absenceAlert?: OpsAlertInput | null }> {
     return outbox.transaction(async (ctx) => {
       let effect: RealtimeEffect | null = null;
+      let absenceAlert: OpsAlertInput | null = null;
       const { tx } = ctx;
       await lockRecipientIncidents(tx, device.recipientId);
       const replay = await repo.findReceivedEvent(tx, device.id, event.eventId);
@@ -426,7 +455,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               occurredAt: now,
             });
             effect = { incidentId: active.id, recipientId: device.recipientId, status: "NOTIFYING_1ST", step: 1, isNew: false, updatedAt: now, recheckRequestId: null };
-            await notifyFirstStep(ctx, {
+            const outcome = await notifyFirstStep(ctx, {
               incidentId: active.id,
               traceId: active.traceId,
               recipientId: device.recipientId,
@@ -435,6 +464,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               cameraLabel: device.label,
               at: now,
             });
+            absenceAlert = afterFirstStep(effect, outcome, active.traceId);
           }
         } else if (active.lateBySec !== null && active.lateBySec > staleMin * 60) {
           // 밀린 기록: 사건은 먼저 도착한 기록 1건, 좌표는 가장 최근 기록의 것(G-115)
@@ -458,7 +488,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               recheckRequestId: null,
               isRecheckEnded: true,
             };
-            await notifyFirstStep(ctx, {
+            const outcome = await notifyFirstStep(ctx, {
               incidentId: active.id,
               traceId: active.traceId,
               recipientId: device.recipientId,
@@ -467,6 +497,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
               cameraLabel: device.label,
               at: now,
             });
+            absenceAlert = afterFirstStep(effect, outcome, active.traceId);
           }
         }
       } else {
@@ -528,7 +559,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
           // {감지 시각}은 서버 시각에서 늦은 만큼 뺀 값입니다(기기 시계를 믿지 않음).
           await notifyLateRecord(ctx, { ...base, detectedAt: new Date(now.getTime() - lateness.lateBySec * 1000) });
         } else {
-          await notifyFirstStep(ctx, { ...base, isGuardianAlertEnabled: recipient.isGuardianAlertEnabled, at: now });
+          absenceAlert = afterFirstStep(effect, await notifyFirstStep(ctx, { ...base, isGuardianAlertEnabled: recipient.isGuardianAlertEnabled, at: now }), traceId);
         }
         // 본인 확인(F-INC-12 1번, #170): 낙상 사건이 생겼고 대상자 폰이 있으면 본인에게도 "넘어지셨나요?"를 같은 트랜잭션에 넣습니다.
         // 관리자 모의 낙상은 대상자 본인 폰에 보내지 않습니다(명세에 정한 것이 없어 #170의 [제안]. 시연 중 본인 폰이 울리지 않게).
@@ -556,7 +587,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       if (check.isConfigStale) {
         await repo.setDeviceWarning(tx, device.id, "CONFIG_STALE");
       }
-      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated, effect, mergeKind };
+      return { result: { statusCode: 201, data: { incidentId, merged, incidentMode: true } }, isMismatchRepeated, effect, mergeKind, absenceAlert };
     });
   }
 
@@ -644,13 +675,16 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       }
       if (event.type === "LYING_DETECTED") {
         // API의 핵심 구간(F-OPS-03 OpenTelemetry, #168): 사건 저장과 첫 알림 요청까지. 계측이 꺼져 있으면 아무 일도 하지 않습니다.
-        const { result, effect } = await withSpan("device_event.lying.save", { "app.trace_id": traceId, "app.device_id": device.id }, async (span) => {
+        const { result, effect, absenceAlert } = await withSpan("device_event.lying.save", { "app.trace_id": traceId, "app.device_id": device.id }, async (span) => {
           const saved = await saveLyingEvent(device, event, traceId);
           span.setAttribute("app.status_code", saved.result.statusCode);
           return saved;
         });
         if (effect) {
           void announce(effect, device, traceId);
+        }
+        if (absenceAlert) {
+          await deps.sendOpsAlert(absenceAlert);
         }
         logger.info("누움 이벤트 처리", { traceId, incidentId: result.data.incidentId, deviceId: device.id, merged: result.data.merged, isReplay: result.statusCode === 200 });
         return result;
@@ -677,7 +711,7 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       // 서버 현재 버전은 `MISMATCH`일 때만 읽습니다(`CONFIG_STALE`은 그때만 붙음). `OK` 접수에는 DB 읽기를 더하지 않습니다.
       const firstCheck = verifyFallEvent(event, () => fallConfig);
       const check = firstCheck.verification === "MISMATCH" ? verifyFallEvent(event, () => fallConfig, await currentConfigVersionOrNull(traceId)) : firstCheck;
-      const { result, isMismatchRepeated, effect, mergeKind } = await withSpan(
+      const { result, isMismatchRepeated, effect, mergeKind, absenceAlert } = await withSpan(
         "device_event.fall.save",
         { "app.trace_id": traceId, "app.device_id": device.id, "app.verification": check.verification },
         async (span) => {
@@ -693,6 +727,9 @@ export function createDeviceEventService(deps: DeviceEventsDeps) {
       if (check.verification === "MISMATCH" && result.statusCode === 201 && result.mockFallRefused !== true) {
         // 보안 이벤트(`DEVICE_EVENT_MISMATCH`)를 남긴 트랜잭션이 커밋된 뒤입니다.
         await checkSecurityEventBurst(device.id, traceId);
+      }
+      if (absenceAlert) {
+        await deps.sendOpsAlert(absenceAlert);
       }
       if (isMismatchRepeated) {
         await deps.sendOpsAlert({ kind: "SCORE_MISMATCH_REPEATED", subjectId: device.id, reason: "SCORE_MISMATCH", discriminator: event.eventId, traceId });

@@ -40,12 +40,16 @@ CREATE TABLE shadow_mock.shadow_predictions (
   )
 );
 
--- 진짜는 읽기 전용 뷰(마이그레이션 202612171500). 평가 Job(shadow_eval)이 쓰는 칸만 둠
+-- 진짜는 읽기 전용 뷰(마이그레이션 202612171500). 평가 Job(shadow_eval)과 재학습 Job(train)이 쓰는 칸만 둠
 -- label 은 담당자가 넣은 결과 분류. 뷰에는 REAL_FALL·FALSE_ALARM 만 나옴
+-- recipient_key 는 대상자 가명 ID(HMAC), score 는 규칙 기반 의심 점수, clips 는 ml_shadow_incidents 와 같은 모양
 CREATE TABLE shadow_mock.ml_training_incidents (
   incident_id uuid PRIMARY KEY REFERENCES shadow_mock.ml_shadow_incidents (incident_id) ON DELETE CASCADE,
+  recipient_key text NOT NULL,
   start_type text NOT NULL CHECK (start_type IN ('FALL', 'LYING_TO_FALL')),
   is_test boolean NOT NULL,
+  score real,
+  clips jsonb NOT NULL,
   label text NOT NULL CHECK (label IN ('REAL_FALL', 'FALSE_ALARM')),
   false_alarm_reason text CHECK (false_alarm_reason IN ('SIT_OR_LIE', 'PICK_UP', 'CAMERA_BLOCKED', 'OTHER')),
   close_method text CHECK (close_method IN ('SCREEN_ONLY', 'PHONE', 'VISIT', 'CALL_119'))

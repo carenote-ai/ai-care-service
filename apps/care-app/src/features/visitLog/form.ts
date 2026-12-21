@@ -178,8 +178,16 @@ export function updateBodyOf(schema: VisitLogSchemaResponse, draft: VisitLogDraf
 }
 
 /** zod 오류 → 서버의 400 `details.fields`와 같은 모양(칸 경로, 사유 코드). */
-function zodProblems(issues: ReadonlyArray<{ path: PropertyKey[]; code: string }>): FormProblem[] {
-  return issues.map((issue) => ({ field: issue.path.map(String).join("."), reason: issue.code }));
+function isBlank(value: unknown): boolean {
+  return value === undefined || value === null || value === "";
+}
+
+/** 형식 사유. 비워 둔 칸이 형식에 걸린 것(고르지 않은 제공 형태 등)은 형식 안내가 아니라 `REQUIRED`로 보입니다(#1052). */
+function zodProblems(issues: ReadonlyArray<{ path: PropertyKey[]; code: string }>, draft: VisitLogDraft): FormProblem[] {
+  return issues.map((issue) => {
+    const field = issue.path.map(String).join(".");
+    return { field, reason: issue.path.length === 1 && isBlank(draft[field]) ? "REQUIRED" : issue.code };
+  });
 }
 
 /**
@@ -188,9 +196,9 @@ function zodProblems(issues: ReadonlyArray<{ path: PropertyKey[]; code: string }
  */
 export function validateCreate(schema: VisitLogSchemaResponse, draft: VisitLogDraft, recipientId: string | null, today: string): FormProblem[] {
   const parsed = VisitLogCreateRequest.safeParse(createBodyOf(schema, draft, recipientId, null));
-  if (!parsed.success) return zodProblems(parsed.error.issues);
+  if (!parsed.success) return zodProblems(parsed.error.issues, draft);
   const problems: FormProblem[] = findVisitLogProblems(applyVisitLogDefaults(parsed.data));
-  if (!isVisitDateInRange(parsed.data.visitDate, today)) problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
+  if (!isVisitDateInRange(parsed.data.visitDate, today, schema.rules.backdateDays)) problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
   return problems;
 }
 
@@ -200,7 +208,7 @@ export function validateCreate(schema: VisitLogSchemaResponse, draft: VisitLogDr
  */
 export function validateUpdate(schema: VisitLogSchemaResponse, draft: VisitLogDraft, status: VisitLogStatus): FormProblem[] {
   const parsed = VisitLogUpdateRequest.safeParse(updateBodyOf(schema, draft));
-  if (!parsed.success) return zodProblems(parsed.error.issues);
+  if (!parsed.success) return zodProblems(parsed.error.issues, draft);
   if (status !== "CONFIRMED") return [];
   return findVisitLogProblems(applyVisitLogDefaults({ ...requestFieldsOf(schema, draft), ...parsed.data }));
 }

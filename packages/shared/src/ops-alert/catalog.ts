@@ -79,6 +79,13 @@ export const OPS_ALERT_CATALOG = {
     summary: "119(모의) 신고 채널로 보냈지만 접수되지 않았습니다. 담당자 화면에 '직접 119에 전화' 안내가 뜹니다.",
     check: "모의 119 웹훅 설정과 worker 로그(사건 ID로 검색)",
   }),
+  // [제안] 신고 내용 암호화 실패로 신고 내용 없이 접수함(F-ESC-07 2번, 부록 B 360번, #306). 사유 `ENCRYPT_FAILED`, 사건마다 한 번.
+  EMERGENCY_CALL_PAYLOAD_MISSING: incident({
+    label: "119(모의) 신고 내용 없이 접수",
+    level: "URGENT",
+    summary: "신고 내용을 암호화하지 못해 신고 내용 없이 119(모의)에 접수했습니다. 접수 자체는 이어졌고 관리자 화면에서 신고 내용을 볼 수 없습니다.",
+    check: "KMS·암호화 설정과 worker 로그(사건 ID로 검색)",
+  }),
   REPORT_DELIVERY_FAILED: subjectOf(
     { label: "보고서 전달 실패", level: "CHECK", summary: "만든 보고서를 받는 사람에게 전달하지 못했습니다.", check: "worker 보고서 큐 로그(보고서 번호로 검색)" },
     "REPORT",
@@ -106,6 +113,12 @@ export const OPS_ALERT_CATALOG = {
     "DEVICE",
     "기기 번호",
   ),
+  ASSIGNEES_ALL_ABSENT: incident({
+    label: "1·2차 담당자 모두 부재",
+    level: "CHECK",
+    summary: "1·2차 담당자가 모두 부재로 설정돼 있어 부재를 적용하지 않고 정상 체인으로 알렸습니다. 담당자가 늦게 볼 수 있습니다.",
+    check: `${CHECK_INCIDENT}, 관리자 웹 대상자 상세의 배정 탭(부재 표시). 필요하면 재배정`,
+  }),
   INCIDENT_STALE_24H: incident({
     label: "24시간 지나 이어 가지 않은 사건",
     level: "URGENT",
@@ -179,7 +192,7 @@ export const OPS_ALERT_CATALOG = {
     summary: "설정을 읽거나 검사하다 문제가 생겼습니다. 서버가 처음 값이나 이전 값으로 동작할 수 있습니다.",
     check: "api·worker 시작 로그, config/detection.yaml 배포본",
   }),
-  // [제안] 저장된 LLM 모델 별칭이 허용 목록에 없어 처음 값으로 부름(F-ADM-04, 부록 B 287번). 중복 방지 키의 작업·별칭 칸을 채우는 방법은 #417이 정합니다.
+  // [제안] 저장된 LLM 모델 별칭이 허용 목록에 없어 처음 값으로 부름(F-ADM-04, 부록 B 287번). 사유 `LLM_MODEL_NOT_ALLOWED`, 구분 값 `{작업}:{별칭}`이라 작업·별칭마다 한 번입니다(부록 B 317번, #417 `llm-models.ts`).
   LLM_MODEL_FALLBACK: noSubject({
     label: "LLM 모델을 처음 값으로 대체",
     level: "INFO",
@@ -310,6 +323,8 @@ const REASON_TEXT: Record<string, string> = {
   AUDIT_SAVE_TIMEOUT: "감사 로그 저장 시간 초과",
   AUDIT_SAVE_FAILED: "감사 로그 저장 실패",
   CONFIG_FILE_INVALID: "설정 파일 검사 실패",
+  LLM_ALLOWED_MODELS_INVALID: "LLM 허용 목록(LLM_ALLOWED_MODELS)이나 처음 값(LLM_MODEL·LLM_CHAT_MODEL)에 글자 규칙에 맞지 않는 별칭이 있어 고를 수 있는 목록에서 빼고 켬",
+  LLM_MODEL_NOT_ALLOWED: "저장된 LLM 모델 별칭이 허용 목록에 없음",
   FIELD_KMS_PROBE_FAILED: "개인정보 암호화 키(KMS) 점검 실패",
 };
 

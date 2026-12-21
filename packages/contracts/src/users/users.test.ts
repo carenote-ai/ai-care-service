@@ -7,6 +7,8 @@ import {
   ReapplicationRequest,
   SignupResponse,
   StaffSignupRequest,
+  UserAbsenceRequest,
+  UserAbsenceResponse,
   UserApprovalRequest,
   UserApprovalResponse,
   UserListItem,
@@ -120,5 +122,28 @@ describe("기관 목록 `GET /agencies`", () => {
       AgencyListItem.safeParse({ id: agencyId, sido: "서울특별시", sigungu: "테스트구", name: "테스트 기관", reportEmail: "agency@example.com", phone: "02-000-0000" })
         .success,
     ).toBe(true);
+  });
+});
+
+describe("담당자 부재 `/users/me/absence` (F-RCP-06)", () => {
+  const startsAt = "2026-12-20T09:00:00+09:00";
+  const endsAt = "2026-12-22T18:00:00+09:00";
+
+  it("시작보다 뒤에 끝나는 기간은 받는다", () => {
+    expect(UserAbsenceRequest.parse({ startsAt, endsAt })).toEqual({ startsAt, endsAt });
+  });
+
+  it("끝이 시작보다 앞서거나 같으면 받지 않는다(400 `VALIDATION_FAILED`)", () => {
+    expect(UserAbsenceRequest.safeParse({ startsAt: endsAt, endsAt: startsAt }).success).toBe(false);
+    expect(UserAbsenceRequest.safeParse({ startsAt, endsAt: startsAt }).success).toBe(false);
+  });
+
+  it("오프셋 없는 시각은 받지 않는다", () => {
+    expect(UserAbsenceRequest.safeParse({ startsAt: "2026-12-20T09:00:00", endsAt }).success).toBe(false);
+  });
+
+  it("조회 응답은 부재가 없으면 `null`이다", () => {
+    expect(UserAbsenceResponse.parse(null)).toBeNull();
+    expect(UserAbsenceResponse.parse({ startsAt, endsAt, isActive: false })).toEqual({ startsAt, endsAt, isActive: false });
   });
 });

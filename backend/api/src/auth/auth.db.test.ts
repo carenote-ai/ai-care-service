@@ -92,6 +92,7 @@ describe.skipIf(!TEST_DB_URL)("로그인·토큰·권한 확인 (#82)", () => {
     app = await buildApp({
       logger,
       checkDatabase: async () => undefined,
+      isDocsEnabled: true,
       auth: { db, config, jwtSecret: SECRET, webOrigins: [WEB_ORIGIN], secureCookie: true, logger },
     });
 

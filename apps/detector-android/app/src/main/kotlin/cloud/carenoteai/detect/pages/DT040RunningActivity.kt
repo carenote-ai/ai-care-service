@@ -40,6 +40,9 @@ import java.util.concurrent.Executors
  * 받은 설정의 낙상 감지 민감도는 `fall.requireLying` 값으로 "시연(앉아도 감지)"·"일반(누움 확인)"만 나눠(#730) 숨은 메뉴와 스켈레톤 보기의 작은 글씨에만 보입니다.
  * 평소 감지 화면에는 보이지 않습니다(대상자에게 필요 없는 정보).
  *
+ * 받은 설정의 대상자가 운영 중이 아니면 상태 자리에 "운영 준비 중"과 "낙상 알림이 아직 가지 않습니다"를 보입니다([RunningStatusText], #958).
+ * 운영 중이 되면 다음 설정 받기 뒤 "돌봄 진행 중"으로 돌아갑니다.
+ *
  * 사건 모드 동안에는 "담당자가 확인하고 있습니다"를, 영상을 보내는 동안에는 "지금 영상을 담당자에게 보내고 있습니다. 저장하지 않습니다"를 함께 보입니다(05장 `DT-040` 4번, 이슈 #122).
  */
 class DT040RunningActivity : ComponentActivity() {
@@ -192,17 +195,18 @@ class DT040RunningActivity : ComponentActivity() {
             return
         }
         if (DetectionStatus.appliedConfigVersion != null) {
-            statusText.setText(R.string.dt040_running)
+            statusText.setText(RunningStatusText.idle(hasConfig = true, isRecipientActive = DetectionStatus.isRecipientActive))
             return
         }
         val repository = DeviceConfigRepository(this)
         configReader.execute {
-            val hasStored = repository.currentOrNull() != null
+            val stored = repository.currentOrNull()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (DetectionStatus.incidentId != null) return@runOnUiThread
-                val hasConfig = hasStored || DetectionStatus.appliedConfigVersion != null
-                statusText.setText(if (hasConfig) R.string.dt040_running else R.string.error_config_unavailable)
+                val hasConfig = stored != null || DetectionStatus.appliedConfigVersion != null
+                val isActive = DetectionStatus.isRecipientActive ?: stored?.isRecipientActive
+                statusText.setText(RunningStatusText.idle(hasConfig, isActive))
             }
         }
     }

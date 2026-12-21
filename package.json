@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "local:up": "turbo run build --filter=@ai-care/api^... && node tools/local-compose.mjs up -d --wait postgres valkey elasticmq s3mock mailpit && pnpm db:migrate && node tools/local-compose.mjs up -d --build --wait && pnpm db:seed",
+    "local:up": "turbo run build --filter=@ai-care/api^... --filter=@ai-care/care-app^... --filter=@ai-care/admin-web^... && node tools/local-compose.mjs up -d --wait postgres valkey elasticmq s3mock mailpit && pnpm db:migrate && node tools/local-compose.mjs up -d --build --wait && pnpm db:seed",
     "local:down": "node tools/local-compose.mjs down",
     "db:migrate": "pnpm --filter @ai-care/api db:migrate",
     "db:migrate:down": "pnpm --filter @ai-care/api db:migrate:down",

@@ -29,6 +29,7 @@ import { GuardianHome } from "./pages/GD-010_GuardianHome/index.js";
 import { GuardianIncident } from "./pages/GD-020_GuardianIncident/index.js";
 import { GuardianReportList } from "./pages/GD-030_ReportList/index.js";
 import { GuardianReportView } from "./pages/GD-031_ReportView/index.js";
+import { GuardianLink } from "./pages/GD-040_GuardianLink/index.js";
 import { IncidentList } from "./pages/ST-030_IncidentList/index.js";
 import { SupplementList } from "./pages/ST-070_SupplementList/index.js";
 import { SupplementDetail } from "./pages/ST-071_SupplementDetail/index.js";
@@ -36,7 +37,9 @@ import { MonitoringDashboard } from "./pages/SW-010_MonitoringDashboard/index.js
 import { Statistics } from "./pages/SW-040_Statistics/index.js";
 import { RecipientList as ManagedRecipientList } from "./pages/SW-050_RecipientList/index.js";
 import { RecipientForm as ManagedRecipientForm } from "./pages/SW-051_RecipientForm/index.js";
+import { StaffAssignment } from "./pages/SW-052_StaffAssignment/index.js";
 import type { QrScanner } from "./recipientPhone/qrScanner.js";
+import { ScrollToTop } from "./components/ScrollToTop.js";
 import { ROUTES } from "./routes.js";
 
 /**
@@ -49,6 +52,8 @@ const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: strin
 
 export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {}) {
   return (
+    <>
+    <ScrollToTop />
     <Routes>
       <Route path={ROUTES.start} element={<Start />} />
       <Route path={ROUTES.login} element={<Login />} />
@@ -77,11 +82,14 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
             <Route path={ROUTES.socialWorkerRecipients} element={<ManagedRecipientList />} />
             <Route path={ROUTES.newManagedRecipient} element={<ManagedRecipientForm />} />
             <Route path="/sw/recipients/:recipientId/edit" element={<ManagedRecipientForm />} />
+            <Route path="/sw/recipients/:recipientId/assignments" element={<StaffAssignment />} />
             <Route path={ROUTES.guardianHome} element={<GuardianHome />} />
             <Route path="/gd/incidents/:incidentId" element={<GuardianIncident />} />
             {/* GD-030 보고서 목록·GD-031 보고서 보기(#145) */}
             <Route path={ROUTES.guardianReports} element={<GuardianReportList />} />
             <Route path="/gd/reports/:reportId" element={<GuardianReportView />} />
+            {/* GD-040 어르신 추가(#1002) */}
+            <Route path={ROUTES.guardianLink} element={<GuardianLink />} />
             {/* CM-050 알림함(#180) */}
             <Route path={ROUTES.notifications} element={<NotificationInbox />} />
             <Route path={ROUTES.myInfo} element={<MyInfo />} />
@@ -117,5 +125,6 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
       </Route>
       <Route path="*" element={<Navigate to={ROUTES.start} replace />} />
     </Routes>
+    </>
   );
 }

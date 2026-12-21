@@ -22,6 +22,7 @@ export const ROUTES = {
   socialWorkerRecipients: "/sw/recipients", // SW-050 (대상자 관리, #485)
   newManagedRecipient: "/sw/recipients/new", // SW-051 (새 등록)
   editManagedRecipient: (recipientId: string) => `/sw/recipients/${recipientId}/edit`, // SW-051 (수정)
+  staffAssignment: (recipientId: string) => `/sw/recipients/${recipientId}/assignments`, // SW-052 (담당자 배정, #957)
   socialWorkerReports: "/sw/reports", // SW-020
   socialWorkerReport: (reportId: string) => `/sw/reports/${reportId}`, // SW-030
   reportDeliveries: (reportId: string) => `/sw/reports/${reportId}/deliveries`, // SW-033
@@ -29,6 +30,7 @@ export const ROUTES = {
   guardianReports: "/gd/reports", // GD-030
   guardianReportView: (reportId: string) => `/gd/reports/${reportId}`, // GD-031
   guardianIncident: (incidentId: string) => `/gd/incidents/${incidentId}`, // GD-020
+  guardianLink: "/gd/recipients/new", // GD-040 (어르신 추가, #1002)
   incidents: "/incidents", // ST-030
   incident: (incidentId: string) => `/incidents/${incidentId}`, // ST-020
   report: (reportId: string, section: number) => `/reports/${reportId}?section=${section}`, // ST-060 (담당자 공통)

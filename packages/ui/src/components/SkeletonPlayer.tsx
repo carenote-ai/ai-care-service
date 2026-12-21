@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "./Button.js";
 import { Tabs } from "./Tabs.js";
-import { clipBodyUnit, correctFrames, figureOf, limbPath, pathOf, type CorrectedFrame, type Point } from "./skeleton-pose.js";
+import { clipBodyUnit, correctFrames, createLiveSmoother, figureOf, limbPath, pathOf, type CorrectedFrame, type LiveSmoother, type Point } from "./skeleton-pose.js";
 
 /** 관절 하나 `[x, y, 신뢰도]`. 좌표는 카메라 화면 기준 0~1. */
 export type SkeletonJoint = readonly [number, number, number];
@@ -142,6 +142,8 @@ export type LiveSkeletonCamera = {
   lm: ReadonlyArray<SkeletonJoint> | null;
   /** "마지막 수신 3초 전"처럼 화면에 보일 문구(시각 계산은 쓰는 쪽이 합니다) */
   note: string;
+  /** 이 좌표를 받은 시각(밀리초). 떨림 보정에 씁니다. 생략하면 새 좌표를 처음 그릴 때의 시각을 씁니다. */
+  receivedAtMs?: number;
 };
 export type LiveSkeletonProps = {
   /** 화면 읽기 이름. 예: "실시간 스켈레톤" */
@@ -154,11 +156,27 @@ export type LiveSkeletonProps = {
 /**
  * 실시간으로 들어오는 좌표의 지금 모습을 그립니다(명세 03 F-LIVE-02). 재생 부품(`SkeletonPlayer`)과 같은 사람 모양을 쓰되 되풀이 재생 없이 마지막 좌표만 보입니다.
  * 카메라가 두 대 이상이면 탭으로 바꾸고, 카메라마다 마지막 수신 문구를 보입니다. 좌표는 바꾸거나 저장하지 않습니다.
+ * 화면에서만 카메라마다 잔떨림을 앞방향으로 다듬고(`createLiveSmoother`), 몸 굵기는 재생처럼 최근 프레임의 중앙값 하나로 고정합니다(#1005).
+ * 보이지 않는 탭의 카메라도 받은 좌표로 보정을 이어 가서, 탭을 바꿔도 처음부터 다시 다듬지 않습니다. 사람이 잡히지 않으면(`lm` null) 그 카메라의 보정을 버립니다.
  */
 export function LiveSkeleton({ label, cameras, emptyText }: LiveSkeletonProps) {
   const [cameraId, setCameraId] = useState<string | null>(null);
+  const smoothers = useRef(new Map<string, { smoother: LiveSmoother; lm: LiveSkeletonCamera["lm"]; frame: CorrectedFrame }>());
+  // 같은 좌표(같은 배열)는 다시 넣지 않아, 다시 그리거나 두 번 그려도 보정이 한 번만 진행됩니다.
+  for (const c of cameras) {
+    const known = smoothers.current.get(c.id);
+    if (!c.lm) {
+      smoothers.current.delete(c.id);
+      continue;
+    }
+    if (known?.lm === c.lm) continue;
+    const smoother = known?.smoother ?? createLiveSmoother();
+    smoothers.current.set(c.id, { smoother, lm: c.lm, frame: smoother.push(c.receivedAtMs ?? Date.now(), c.lm) });
+  }
   const camera = cameras.find((c) => c.id === cameraId) ?? cameras[0];
-  const frames = useMemo(() => (camera?.lm ? correctFrames([{ t: 0, lm: camera.lm }]) : []), [camera?.lm]);
+  const live = camera ? smoothers.current.get(camera.id) : undefined;
+  const frames = live ? [live.frame] : [];
+  const bodyUnit = live ? live.smoother.bodyUnit(SCALE) : 0;
   if (!camera) {
     return (
       <section className="cn-media cn-skeleton" aria-label={label}>
@@ -169,7 +187,7 @@ export function LiveSkeleton({ label, cameras, emptyText }: LiveSkeletonProps) {
   }
   const stage = (
     <>
-      <Stage clip={{ id: camera.id, label: camera.label, fps: 1, frames: [] }} frames={frames} positionMs={0} />
+      <Stage clip={{ id: camera.id, label: camera.label, fps: 1, frames: [] }} frames={frames} positionMs={live?.frame.t ?? 0} bodyUnit={bodyUnit} />
       <p className="text-center text-fg-subtle">{camera.note}</p>
     </>
   );

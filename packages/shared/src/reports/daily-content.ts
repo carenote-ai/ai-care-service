@@ -2,11 +2,13 @@ import type { AnomalyCode, DailyReportContent, DailyReportLlmOutput } from "@ai-
 import { ActivityBucket, NO_RECORD } from "@ai-care/contracts";
 import { z } from "zod";
 import { kstIsoString } from "./incident-handling.js";
+import { baselineDates, compareWithBaseline, type BaselineConfig } from "./baseline.js";
 import { detectAnomalies, type AnomalyIncident, type AnomalyVisitLog, type DetectedAnomaly } from "./anomalies.js";
 
 // 일일 리포트 본문 `reports.content` 만들기 (명세 06장 8-1, 04 F-RPT-01 보고서 구성). 코드가 채우는 부분과 AI가 채우는 부분을 나눕니다.
 // 활동 요약(구성 3)은 자세별 시간만, 머리말(구성 0) "어디서"는 사람이 보인 카메라의 위치 목록만 `activity_batches`로 채웁니다(#380).
-// 카메라별 활동 시간·가동률·감지 가능 시간(`byCamera`)은 활동 묶음과 heartbeat로 채우고, 시간대별 활동량(`hourly`), 평소 대비(`baseline`)는 비워 둡니다.
+// 카메라별 활동 시간·가동률·감지 가능 시간(`byCamera`)은 활동 묶음과 heartbeat로 채우고, 시간대별 활동량(`hourly`)은 비워 둡니다.
+// 평소 대비(`baseline`)는 지난 `lying.baseline_days`일의 활동 요약 묶음(`pastActivityBatches`)을 날짜마다 같은 방식으로 세어 견줍니다(#189, `baseline.ts`).
 // 종합 상태의 `activity`는 값 목록이 명세에 없어 `NO_RECORD`로 둡니다. 보호자용(`guardian`)은 따로 생성한 문장으로 `generateDailyReport`가 채웁니다(#115).
 
 export interface DailyVisitLog extends AnomalyVisitLog {
@@ -51,10 +53,14 @@ export interface DailyReportInput {
   cameras?: readonly DailyCamera[];
   /** `report.low_uptime_pct`. 없으면 `LOW_UPTIME`을 판정하지 않습니다. */
   lowUptimePct?: number;
+  /** `lying.baseline_days`·`lying.baseline_ratio`. 없으면 평소 대비를 만들지 않습니다(`baseline: null`). */
+  baselineConfig?: BaselineConfig;
+  /** 그날 전날부터 `baselineConfig.days`일에 걸친 활동 요약 묶음. 날짜마다 그날 안의 1분만 셉니다. */
+  pastActivityBatches?: readonly DailyActivityBatch[];
 }
 
 export interface ActivitySummary {
-  postureMinutes: DailyReportContent["activity"]["postureMinutes"];
+  postureMinutes: NonNullable<DailyReportContent["activity"]["postureMinutes"]>;
   /** 사람이 보인 카메라의 표시 이름. 사람이 보인 분이 많은 순서입니다. */
   where: string[];
   /** 카메라(기기 ID)별 활동 시간(분). 같은 1분은 한 카메라에만 셉니다. */
@@ -64,7 +70,8 @@ export interface ActivitySummary {
 }
 
 const MINUTE_MS = 60 * 1000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 const Buckets = z.array(ActivityBucket);
 
 const SEC_PER_MINUTE = 60;
@@ -207,6 +214,21 @@ function hasValidBasis(basis: readonly string[], allowed: ReadonlySet<string>): 
   return basis.length > 0 && basis.every((id) => allowed.has(id));
 }
 
+/**
+ * 사건 줄은 사건마다 다른 사실(시각·상태·처리)이고 가동률 줄은 카메라마다 다른 사실(카메라 이름·비율)이라, AI 문장 하나로 덮지 않습니다(AI는 카메라 이름과 비율을 모릅니다).
+ * 누움 증가 줄도 AI가 모르는 평균·배수를 담아 코드 문장 그대로 둡니다(#189).
+ */
+const CODE_TEXT_ONLY: ReadonlySet<AnomalyCode> = new Set<AnomalyCode>(["INCIDENT_TODAY", "LOW_UPTIME", "LYING_DOUBLED"]);
+
+/** 비교 기간의 날짜마다 자세별 시간. 그날 활동 요약 묶음이 없으면 `null`입니다. 전날 23시대에 시작한 묶음도 그날 몫이 있어 한 시간 앞부터 고릅니다. */
+function pastPostures(date: string, days: number, batches: readonly DailyActivityBatch[]) {
+  return baselineDates(date, days).map((day) => {
+    const dayStart = new Date(`${day}T00:00:00+09:00`).getTime();
+    const own = batches.filter((batch) => batch.hourStart.getTime() > dayStart - HOUR_MS && batch.hourStart.getTime() < dayStart + DAY_MS);
+    return own.length === 0 ? null : summarizeActivity(day, own).postureMinutes;
+  });
+}
+
 export interface BuildResult {
   content: DailyReportContent;
   anomalies: DetectedAnomaly[];
@@ -215,7 +237,12 @@ export interface BuildResult {
 /** `ai`가 `null`이면 AI 생성 실패로 보고 코드가 채운 부분만 담고 `AI_GENERATION_FAILED`를 붙입니다. */
 export function buildDailyReportContent(input: DailyReportInput, ai: DailyReportLlmOutput | null, restore: (text: string) => string = (text) => text): BuildResult {
   const { date, visitLogs, incidents } = input;
-  const anomalies = detectAnomalies({ date, visitLogs, incidents, aiFailed: ai === null, cameras: input.cameras, lowUptimePct: input.lowUptimePct });
+  const activity = summarizeActivity(date, input.activityBatches ?? []);
+  const postureMinutes = (input.activityBatches ?? []).length === 0 ? null : activity.postureMinutes;
+  const compared = input.baselineConfig
+    ? compareWithBaseline({ todayLyingMinutes: postureMinutes?.lying ?? null, pastDays: pastPostures(date, input.baselineConfig.days, input.pastActivityBatches ?? []), config: input.baselineConfig })
+    : { baseline: null, lyingDoubled: null };
+  const anomalies = detectAnomalies({ date, visitLogs, incidents, aiFailed: ai === null, cameras: input.cameras, lowUptimePct: input.lowUptimePct, lyingDoubled: compared.lyingDoubled });
   const allowedBasis = new Set<string>([...visitLogs.map((log) => log.id), ...incidents.map((incident) => incident.id)]);
   const aiSummaries = new Map((ai?.visitLogSummaries ?? []).map((entry) => [entry.visitLogId, entry.text.trim()]));
   const aiAnomalyText = new Map<AnomalyCode, string>();
@@ -225,7 +252,6 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
     }
   }
   const services = [...new Set(visitLogs.map((log) => serviceNameOf(log.serviceType)))];
-  const activity = summarizeActivity(date, input.activityBatches ?? []);
 
   const content: DailyReportContent = {
     header: {
@@ -241,7 +267,8 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
       : { text: "AI 요약을 만들지 못했습니다. 아래 기록을 직접 확인해 주세요.", source: "AUTO" },
     overallStatus: overallStatus(visitLogs),
     activity: {
-      postureMinutes: activity.postureMinutes,
+      // 그날 활동 요약 묶음이 하나도 없으면 "0분"이 아니라 `null`(기록 없음)입니다. 묶음이 있으면 0분도 숫자로 둡니다(#389, 부록 B 358번).
+      postureMinutes,
       byCamera: (input.cameras ?? []).map((camera) => ({
         deviceId: camera.deviceId,
         label: camera.label,
@@ -250,7 +277,7 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
         detectableMinutes: camera.detectableMinutes,
       })),
       hourly: [],
-      baseline: null,
+      baseline: compared.baseline,
     },
     visitLogs: visitLogs.map((log) => {
       const aiText = aiSummaries.get(log.id);
@@ -269,8 +296,7 @@ export function buildDailyReportContent(input: DailyReportInput, ai: DailyReport
       at: anomaly.at,
       refType: anomaly.refType,
       refId: anomaly.refId,
-      // 사건 줄은 사건마다 다른 사실(시각·상태·처리)이고 가동률 줄은 카메라마다 다른 사실(카메라 이름·비율)이라, AI 문장 하나로 덮지 않습니다(AI는 카메라 이름과 비율을 모릅니다).
-      text: anomaly.code === "INCIDENT_TODAY" || anomaly.code === "LOW_UPTIME" ? anomaly.text : (aiAnomalyText.get(anomaly.code) ?? anomaly.text),
+      text: CODE_TEXT_ONLY.has(anomaly.code) ? anomaly.text : (aiAnomalyText.get(anomaly.code) ?? anomaly.text),
     })),
     incidents: incidents.map((incident) => ({
       incidentId: incident.id,

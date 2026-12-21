@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SkeletonPlayer } from "../src/components/SkeletonPlayer.js";
-import { clipBodyUnit, correctFrames, figureOf, FOOT_DEADBAND, FOOT_MAX_RATIO, HOLD_MS, MIN_CONFIDENCE, SPIKE_MIN, type PoseJoint } from "../src/components/skeleton-pose.js";
+import { clipBodyUnit, correctFrames, createLiveSmoother, figureOf, FOOT_DEADBAND, FOOT_MAX_RATIO, HOLD_MS, LIVE_RESET_MS, MIN_CONFIDENCE, ONE_EURO, SPIKE_MIN, type PoseJoint } from "../src/components/skeleton-pose.js";
 
 // 직전 좌표 재생의 화면 표시용 보정과 사람 모양(12/16 사용자 요청: 발끝 떨림, 사람 윤곽 / 12/17: 튀는 점·발 떨림만 보정, 날렵한 윤곽).
 
@@ -134,6 +134,111 @@ describe("correctFrames (화면 표시용 좌표 보정)", () => {
     // 마지막 믿을 만한 값은 t=200, 그 뒤 HOLD_MS 동안만 이어 보임
     expect(points[2 + HOLD_MS / 100]).not.toBeNull();
     expect(points[3 + HOLD_MS / 100]).toBeNull();
+  });
+});
+
+describe("createLiveSmoother (실시간 좌표 앞방향 보정, #1005)", () => {
+  /** 받은 순서대로 넣고 관절 하나의 결과를 모읍니다. */
+  const run = (frames: ReadonlyArray<{ t: number; lm: PoseJoint[] }>, joint: number) => {
+    const smoother = createLiveSmoother();
+    return frames.map((f) => smoother.push(f.t, f.lm).points[joint]);
+  };
+
+  it("가만히 있을 때의 잔떨림은 가라앉힌다(재생 보정 시험과 같은 입력)", () => {
+    // 골반(23)이 프레임마다 화면의 0.6%씩 오락가락함(15fps)
+    const frames = Array.from({ length: 30 }, (_, i) => {
+      const lm = standing();
+      lm[23] = [0.45 + (i % 2 === 0 ? 0 : 0.006), 0.55, 0.9];
+      return { t: (i * 1000) / 15, lm };
+    });
+    const xs = run(frames, 23).map((p) => p![0]);
+    const swing = Math.max(...xs.slice(10)) - Math.min(...xs.slice(10));
+    expect(swing).toBeLessThan(0.006 / 3);
+  });
+
+  it("ONE_EURO 값으로 앞방향만 거른다(다음 프레임을 보지 않음)", () => {
+    // 둘째 프레임에서 손목(15)이 조금 움직임. 첫 프레임은 받은 값, 둘째는 One Euro 한 걸음 값이고 셋째 프레임과 상관없다.
+    const t1 = 1000 / 15;
+    const second = (third: number) =>
+      run(
+        [0, 0.01, third].map((dx, i) => {
+          const lm = standing();
+          lm[15] = [0.39 + dx, 0.5, 0.9];
+          return { t: i * t1, lm };
+        }),
+        15,
+      );
+    const a = second(0.01);
+    const b = second(0.3);
+    expect(a[0]).toEqual([0.39, 0.5]);
+    expect(a[1]).toEqual(b[1]);
+    const dt = t1 / 1000;
+    const alpha = (hz: number) => 1 / (1 + 1 / (2 * Math.PI * hz * dt));
+    const speed = 0.01 / dt;
+    expect(a[1]![0]).toBeCloseTo(0.39 + alpha(ONE_EURO.MIN_CUTOFF_HZ + ONE_EURO.SPEED_GAIN * speed) * 0.01, 10);
+  });
+
+  it("빠르게 넘어지는 움직임은 크게 늦어지지 않는다", () => {
+    // 어깨(11)가 0.3초 동안 화면의 절반을 내려감(10fps)
+    const ys = [0.25, 0.25, 0.25, 0.25, 0.4, 0.58, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75];
+    const frames = ys.map((y, i) => {
+      const lm = standing();
+      lm[11] = [0.42, y, 0.9];
+      return { t: i * 100, lm };
+    });
+    const out = run(frames, 11).map((p) => p![1]);
+    // 앞방향만 거르므로 반을 넘는 때가 원본보다 한 프레임(0.1초) 넘게 늦지 않고, 누운 뒤 0.3초 안에 원본에 거의 닿는다
+    expect(out.findIndex((y) => y > 0.5)).toBeLessThanOrEqual(ys.findIndex((y) => y > 0.5) + 1);
+    expect(out[0]).toBe(0.25);
+    expect(out[9]).toBeCloseTo(0.75, 2);
+  });
+
+  it(`프레임이 ${LIVE_RESET_MS}ms 넘게 끊기면 보정 상태를 버리고 받은 값에서 새로 시작한다`, () => {
+    const at = (t: number, x: number) => {
+      const lm = standing();
+      lm[15] = [x, 0.5, 0.9];
+      return { t, lm };
+    };
+    const smoother = createLiveSmoother();
+    smoother.push(0, at(0, 0.39).lm);
+    smoother.push(100, at(100, 0.39).lm);
+    // 1초 이내로 끊기면 이어서 거르므로 받은 값과 다르다
+    expect(smoother.push(100 + LIVE_RESET_MS, at(0, 0.6).lm).points[15]![0]).not.toBe(0.6);
+    // 1초 넘게 끊기면 받은 값 그대로다
+    expect(smoother.push(100 + 2 * LIVE_RESET_MS + 1, at(0, 0.2).lm).points[15]).toEqual([0.2, 0.5]);
+  });
+
+  it("같은 시각이나 앞 시각의 프레임은 넣지 않고 앞 결과를 돌려준다", () => {
+    const smoother = createLiveSmoother();
+    const first = smoother.push(1000, standing());
+    expect(smoother.push(1000, standing(0.1))).toBe(first);
+    expect(smoother.push(900, standing(0.1))).toBe(first);
+  });
+
+  it("신뢰도가 기준보다 낮은 관절은 그리지 않는다", () => {
+    const lm = standing();
+    lm[13] = [0.4, 0.38, MIN_CONFIDENCE - 0.1];
+    expect(createLiveSmoother().push(0, lm).points[13]).toBeNull();
+  });
+
+  it("어깨 폭이 떨려도 몸 굵기는 최근 프레임의 중앙값 하나로 고정된다", () => {
+    const smoother = createLiveSmoother();
+    const heads: number[] = [];
+    const free: number[] = [];
+    for (let i = 0; i < 9; i += 1) {
+      const lm = standing();
+      const wobble = i % 2 === 0 ? 0 : 0.02;
+      lm[11] = [0.42 - wobble, 0.25, 0.9];
+      lm[12] = [0.58 + wobble, 0.25, 0.9];
+      const frame = smoother.push(i * 1000, lm);
+      if (i < 4) continue;
+      heads.push(figureOf(frame.points, [75, 100], smoother.bodyUnit([75, 100])).head!.r);
+      free.push(figureOf(frame.points, [75, 100]).head!.r);
+    }
+    // 프레임마다 재면 어깨 폭 따라 굵기가 오락가락하지만, 최근 프레임의 중앙값은 그보다 훨씬 덜 바뀐다
+    const range = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+    expect(range(free)).toBeGreaterThan(0);
+    expect(range(heads)).toBeLessThan(range(free) / 2);
   });
 });
 

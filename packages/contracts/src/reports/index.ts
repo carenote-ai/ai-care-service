@@ -278,7 +278,7 @@ export type ReportBulkApprovalResponse = z.infer<typeof ReportBulkApprovalRespon
 // ── 전달 현황·재전송 (명세 04 F-RPT-08, 06장 2, 이슈 #143). 배정된 사회복지사만 ──
 
 /** 전달 실패 사유. 주소·본문 같은 값은 싣지 않고 코드만 남깁니다. */
-export const ReportDeliveryFailureReason = z.enum(["PDF_FAILED", "ATTACHMENT_TOO_LARGE", "MAIL_SEND_FAILED", "PUSH_REQUEST_FAILED"]);
+export const ReportDeliveryFailureReason = z.enum(["PDF_FAILED", "ATTACHMENT_TOO_LARGE", "MAIL_SEND_FAILED", "MAIL_QUOTA_EXCEEDED", "PUSH_REQUEST_FAILED"]);
 export type ReportDeliveryFailureReason = z.infer<typeof ReportDeliveryFailureReason>;
 
 /** 받는 사람 하나, 채널 하나의 전달 기록. 기관은 `EMAIL`, 보호자는 `APP_PUSH`입니다. */

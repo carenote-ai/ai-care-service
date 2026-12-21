@@ -32,7 +32,7 @@ export function documentRoutes(deps: DocumentRoutesDeps) {
             "PDF 업로드(생활지원사, 배정된 대상자). multipart `recipientId`(먼저)와 `file`. 저장 전 검사(형식·크기·쪽수·암호·텍스트)를 통과하면 S3에 저장하고 추출 작업을 큐에 넣어 202. 걸리면 400 `DOCUMENT_TYPE_NOT_ALLOWED`·`DOCUMENT_NO_TEXT`",
           consumes: ["multipart/form-data"],
         },
-        preHandler: guard({ roles: ["CARE_WORKER"] }),
+        onRequest: guard({ roles: ["CARE_WORKER"] }),
       },
       async (request, reply) => {
         if (!request.isMultipart()) {
@@ -72,7 +72,7 @@ export function documentRoutes(deps: DocumentRoutesDeps) {
       "/documents/:documentId",
       {
         schema: { tags: ["documents"], summary: "문서 추출 진행·결과 조회(올린 생활지원사 본인, 배정된 사회복지사). 응답에 대상자 이름이 있어 캐시하지 않음", params },
-        preHandler: guard({ roles: ["CARE_WORKER", "SOCIAL_WORKER"] }),
+        onRequest: guard({ roles: ["CARE_WORKER", "SOCIAL_WORKER"] }),
       },
       async (request, reply) => {
         const detail = await service.get(requireAuthUser(request), request.params.documentId, request.traceId);

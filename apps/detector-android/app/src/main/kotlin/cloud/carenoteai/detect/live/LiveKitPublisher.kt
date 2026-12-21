@@ -3,6 +3,7 @@ package cloud.carenoteai.detect.live
 import android.content.Context
 import android.util.Log
 import androidx.camera.core.ImageProxy
+import cloud.carenoteai.detect.config.LiveVideoQuality
 import cloud.carenoteai.detect.realtime.StreamInstruction
 import cloud.carenoteai.detect.realtime.StreamPublisher
 import io.livekit.android.ConnectOptions
@@ -32,9 +33,11 @@ import kotlinx.coroutines.launch
  * - 저장·녹화하지 않습니다. 토큰과 방 주소는 로그에 남기지 않고 오류 이름만 남깁니다.
  *
  * [onStreaming]은 보내기 시작(참)·멈춤(거짓)을 알립니다. `DT-040`의 "지금 영상을 담당자에게 보내고 있습니다" 문구가 씁니다.
+ * [quality]는 송출 화질(서버 설정 `detection.live`, 부록 B 365번)입니다. 연결을 시작할 때 한 번 읽고, 송출 중에 바뀐 값은 다음 연결부터 씁니다.
  */
 class LiveKitPublisher(
     private val context: Context,
+    private val quality: () -> LiveVideoQuality,
     private val onStreaming: (Boolean) -> Unit,
 ) : StreamPublisher {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -59,7 +62,8 @@ class LiveKitPublisher(
         val next = Session(instruction.roomName)
         session = next
         capturer = next.capturer
-        next.job = scope.launch { run(next, instruction) }
+        val videoQuality = quality()
+        next.job = scope.launch { run(next, instruction, videoQuality) }
     }
 
     @Synchronized
@@ -83,7 +87,7 @@ class LiveKitPublisher(
         current.job.cancel()
     }
 
-    private suspend fun run(session: Session, instruction: StreamInstruction) = coroutineScope {
+    private suspend fun run(session: Session, instruction: StreamInstruction, videoQuality: LiveVideoQuality) = coroutineScope {
         val room: Room = LiveKit.create(context.applicationContext)
         var track: LocalVideoTrack? = null
         // 방 끊김은 지난 이벤트가 다시 오지 않으므로 연결 전에 받기 시작합니다. 내보낸 직후 방이 지워져도 놓치지 않습니다.
@@ -93,8 +97,8 @@ class LiveKitPublisher(
             val created = room.localParticipant.createVideoTrack(
                 TRACK_NAME,
                 session.capturer,
-                // 권장 화질 480p·15fps(명세 03 F-LIVE-03 7번, 인프라 3.20.3). 설정 키가 없어 명세 값을 씁니다(PR 본문에 적음).
-                LocalVideoTrackOptions(captureParams = VideoCaptureParameter(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)),
+                // 화질은 서버 설정 `live.video_*`(명세 03 F-LIVE-03 7번, 부록 B 365번). 칸이 없으면 480p·15fps입니다.
+                LocalVideoTrackOptions(captureParams = captureParameterOf(videoQuality)),
             )
             track = created
             created.startCapture()
@@ -123,12 +127,12 @@ class LiveKitPublisher(
         onStreaming(isStreaming)
     }
 
-    private companion object {
-        const val TAG = "LiveKitPublisher"
-        const val TRACK_NAME = "camera"
-        // 명세 03 F-LIVE-03 7번의 권장 화질 480p·15fps. config/detection.yaml에 키가 없어 지어내지 않고 PR 본문에 적었습니다.
-        const val VIDEO_WIDTH = 640 // 숫자 허용: 명세 F-LIVE-03 7번 480p(4:3)의 가로, 설정 키 없음
-        const val VIDEO_HEIGHT = 480 // 숫자 허용: 명세 F-LIVE-03 7번 480p, 설정 키 없음
-        const val VIDEO_FPS = 15 // 숫자 허용: 명세 F-LIVE-03 7번 15fps, 설정 키 없음
+    internal companion object {
+        private const val TAG = "LiveKitPublisher"
+        private const val TRACK_NAME = "camera"
+
+        /** LiveKit 캡처 화질. 서버 설정의 가로·세로·fps를 그대로 넘깁니다. */
+        fun captureParameterOf(quality: LiveVideoQuality): VideoCaptureParameter =
+            VideoCaptureParameter(quality.width, quality.height, quality.fps)
     }
 }

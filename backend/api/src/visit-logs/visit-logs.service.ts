@@ -43,6 +43,8 @@ import * as repo from "./visit-logs.repository.js";
 export interface VisitLogsDeps {
   db: NodePgDatabase<typeof schema>;
   logger: Logger;
+  /** 소급 입력 기간(일). 설정 `visit_log.backdate_days`(#398). 날짜 검사와 정의 조회 응답 `backdateDays`가 같은 값을 씁니다. */
+  backdateDays: number;
   /** "기록 변경" 자리. 시험에서 바꿔 끼웁니다. 기본은 아무것도 하지 않는 함수입니다. */
   onChanged?: VisitLogChangedHook;
 }
@@ -321,7 +323,7 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
 
     /** `GET /visit-log-schema` — contracts 정의에서 만든 값을 그대로 냅니다. */
     schema(): VisitLogSchemaResponse {
-      return buildVisitLogSchemaResponse();
+      return buildVisitLogSchemaResponse(deps.backdateDays);
     },
 
     /**
@@ -332,7 +334,7 @@ export function createVisitLogsService(deps: VisitLogsDeps) {
       await assertRecipientAccess(db, actor, body.recipientId);
       const input = applyVisitLogDefaults(body);
       const problems = findVisitLogProblems(input);
-      if (!isVisitDateInRange(input.visitDate, await repo.todayKst(db))) {
+      if (!isVisitDateInRange(input.visitDate, await repo.todayKst(db), deps.backdateDays)) {
         problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });
       }
       throwIfProblems(problems);

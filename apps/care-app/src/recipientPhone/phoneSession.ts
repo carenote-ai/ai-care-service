@@ -116,12 +116,21 @@ export class RecipientPhoneSession {
    * 서버에 닿지 못하면 상태를 바꾸지 않고 `false`를 돌려줍니다(연결이 없다고 등록을 지우지 않음).
    */
   async check(): Promise<boolean> {
-    if (this.status !== "registered") return false;
+    return (await this.fetchMe()) !== null;
+  }
+
+  /**
+   * `GET /recipient-devices/me`의 `data`를 읽습니다(진행 중인 도움 요청 `helpRequest`, 답 없는 본인 확인 `selfCheck` 포함, #170).
+   * 끊겼으면(401) `revoked`가 되고, 서버에 닿지 못하거나 형식이 맞지 않으면 상태를 바꾸지 않고 `null`입니다.
+   */
+  async fetchMe(): Promise<RecipientDeviceMeResponse | null> {
+    if (this.status !== "registered") return null;
     try {
       const data = await this.authed.request<unknown>("GET", "/recipient-devices/me");
-      return RecipientDeviceMeResponse.safeParse(data).success;
+      const parsed = RecipientDeviceMeResponse.safeParse(data);
+      return parsed.success ? parsed.data : null;
     } catch {
-      return false;
+      return null;
     }
   }
 }

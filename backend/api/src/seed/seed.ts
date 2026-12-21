@@ -1,5 +1,6 @@
 import { DailyReportContent, IncidentReportContent, VISIT_LOG_SCHEMA_VERSION } from "@ai-care/contracts";
 import { formatDisplayNo } from "@ai-care/shared/incident";
+import { buildIncidentReportContent, GUARDIAN_FALLBACK_TEXT } from "@ai-care/shared/reports";
 import { verifyPassword, hashPassword, type FieldCipher, type Logger } from "@ai-care/shared";
 import { schema as t } from "@ai-care/shared/db";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
@@ -488,29 +489,63 @@ export async function runSeed(deps: SeedDeps, accounts: SeedAccounts): Promise<S
       recommendations: [{ text: "현재 생활 패턴을 유지하도록 안부 확인을 이어 갑니다.", basis: [SEED_IDS.visitLogs.visit] }],
       guardian: { summaryLine: "건강하게 지내셨습니다.", recommendations: [] },
     });
-    const incidentContent = IncidentReportContent.parse({
-      summary: { text: "2026-12-03 14:20 거실에서 낙상이 감지되어 1차 담당자가 현장을 확인했습니다. (시드 예시)", source: "AI" },
-      agency: { name: "시범 기관" },
-      recipient: { code: SEED_RECIPIENT_CODE, name: "가상대상자01", addressRegion: "○○시 ○○동" },
-      environment: { note: "가상 생활환경 메모" },
-      accident: {
-        accidentTypes: ["FALL"],
-        place: "거실",
-        occurredAt: "2026-12-03T14:20:00+09:00",
-        cause: null,
-        foundAt: "2026-12-03T14:48:00+09:00",
-        foundBy: "가상지원사A",
-        timeline: [],
-        actions: [],
-        plan: null,
-        hospital: null,
-        guardianContactResult: null,
-      },
-      evidence: { score: 82 },
-      judgement: { outcome: "REAL_FALL" },
-      result: { status: "RESOLVED" },
-      guardian: { summaryLine: "낙상이 있었으나 담당자가 확인했습니다." },
-    });
+    // 사건 보고서 예시는 워커가 만드는 것과 같은 함수(`buildIncidentReportContent`)로 만들어 검토 화면에 영문 코드가 보이지 않게 합니다(#1034).
+    // 값은 위에서 넣은 사건 `FALL-20261203-0001`(안방 카메라, 방문으로 끝남)과 같고, 시드 사건에는 특징값이 없어 감지 기준(`fall`)은 주지 않습니다.
+    const incidentContent = IncidentReportContent.parse(
+      buildIncidentReportContent(
+        {
+          agency: { sido: "서울특별시", sigungu: "○○구", name: "시범 기관" },
+          recipient: {
+            name: "가상대상자01",
+            birthDate: "1944-01-01",
+            gender: "F",
+            addressRegion: "○○시 ○○동",
+            benefitType: "BASIC",
+            serviceStartDate: "2026-11-24",
+            careGroup: "INTENSIVE",
+            isSpecializedSupport: false,
+            livingNotes: "가상 생활환경 메모",
+          },
+          incident: {
+            type: "FALL",
+            status: "RESOLVED",
+            isTest: true,
+            outcome: "REAL_FALL",
+            falseAlarmReason: null,
+            closeMethod: "VISIT",
+            closedAt: at("2026-12-03T14:48:00"),
+            closerName: "가상지원사A",
+            recheckResult: null,
+            detectedAt: at("2026-12-03T14:20:00"),
+            score: 82,
+            features: null,
+            verification: "OK",
+            isEscalated: false,
+          },
+          timeline: [
+            { at: at("2026-12-03T14:20:00").toISOString(), kind: "DETECTED", source: "AUTO", detail: { type: "FALL", deviceLabel: "안방" } },
+            { at: at("2026-12-03T14:48:00").toISOString(), kind: "ACTION", source: "AUTO", detail: { actionType: "ON_SITE", closeMethod: "VISIT" } },
+            { at: at("2026-12-03T14:48:00").toISOString(), kind: "CLOSED", source: "AUTO", detail: { status: "RESOLVED", closeMethod: "VISIT" } },
+            { at: at("2026-12-03T14:50:00").toISOString(), kind: "OUTCOME", source: "AUTO", detail: { outcome: "REAL_FALL" } },
+          ],
+          actions: [{ actedAt: at("2026-12-03T14:48:00"), actionType: "ON_SITE", closeMethod: "VISIT", memo: "가상 시드 데이터: 현장 방문 확인" }],
+          emergencyTrigger: null,
+          devices: [{ label: "안방", detectedAt: at("2026-12-03T14:20:00") }],
+          fall: null,
+          supplement: null,
+        },
+        {
+          original: {
+            what: "안방에서 낙상이 감지되어 1차 담당자가 현장을 확인했습니다. (시드 예시)",
+            how: "1차 담당자가 방문해 상태를 확인하고 사건을 종료했습니다.",
+            plan: "안부 확인을 이어 가며 같은 시간대 움직임을 살핍니다. (시드 예시)",
+          },
+          guardian: { summaryLine: "낙상이 있었으나 담당자가 방문해 확인했습니다.", planSummary: "" },
+        },
+        (text) => text,
+        GUARDIAN_FALLBACK_TEXT,
+      ),
+    );
     const reportRows: (typeof t.reports.$inferInsert)[] = [
       {
         id: SEED_IDS.reports.daily,

@@ -1,9 +1,19 @@
-import { createFieldCipherFromEnv, type DetectionConfig, type FieldCipher, type Logger, type SendOpsAlert } from "@ai-care/shared";
+import {
+  alertRejectedAllowedModels,
+  createFieldCipherFromEnv,
+  createLlmModelPicker,
+  readLlmModelEnv,
+  type DetectionConfig,
+  type FieldCipher,
+  type Logger,
+  type SendOpsAlert,
+} from "@ai-care/shared";
 import {
   createDocumentExtractHandler,
   createLlmFromEnv,
   createS3DocumentStorage,
   mockDocumentExtractResponder,
+  withLlmModelAliases,
   type DocumentStorage,
   type LlmClient,
 } from "@ai-care/shared/documents";
@@ -20,6 +30,7 @@ import {
   runDailyReportJob,
   runReportDeliveryJob,
   type ReportIndexDeps,
+  type ReportMailQuota,
   type ReportMailSender,
   type ReportPdfRenderer,
 } from "@ai-care/shared/reports";
@@ -34,13 +45,15 @@ export interface ReportQueueDeps {
   runtime: Pick<OutboxRuntime, "db" | "sqs" | "outbox">;
   storage: DocumentStorage;
   /** 보고서 전달(#143). `mailer`가 `null`이면 메일 설정이 없는 것으로 보고 기관 전달을 실패로 남깁니다. */
-  delivery: { mailer: ReportMailSender | null; pdf: ReportPdfRenderer; maxAttempts: number; sendOpsAlert: SendOpsAlert };
+  delivery: { mailer: ReportMailSender | null; pdf: ReportPdfRenderer; maxAttempts: number; mailQuota: ReportMailQuota; sendOpsAlert: SendOpsAlert };
   /** `null`이면 LLM이 꺼진 것으로 보고 문서 추출은 `FAILED`와 원문 텍스트로 끝납니다. */
   llm: LlmClient | null;
   /** `report.generate_retry_count` */
   generateRetryCount: number;
   /** 일일 리포트의 가동률 기준과 서버 꺼짐 판정 간격(`report.low_uptime_pct`, `report.server_down_gap_sec`, #766) */
   uptime?: { lowUptimePct: number; serverDownGapSec: number };
+  /** 일일 리포트의 평소 대비 비교 기간과 누움 배수(`lying.baseline_days`, `lying.baseline_ratio`, #189) */
+  baseline?: { days: number; ratio: number };
   /** 사건 보고서의 감지 근거에 적는 기준값 */
   fall: DetectionConfig["fall"];
   /** 일반 채널 `PUSH_SEND`(#85의 일반 알림 요청 함수가 만든 것) 발송. 긴급 큐와 같은 발송기를 씁니다(#98). */
@@ -66,7 +79,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
       sendRetryCount: deps.push.alert.send_retry_count,
     }),
     DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox }),
-    REPORT_GENERATE: createReportGenerateHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, uptime: deps.uptime, fall: deps.fall, logger: deps.logger }),
+    REPORT_GENERATE: createReportGenerateHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, uptime: deps.uptime, baseline: deps.baseline, fall: deps.fall, logger: deps.logger }),
     REPORT_REJECTION_ANALYZE: createReportRejectionHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
     REPORT_INDEX: createReportIndexHandler({ db: deps.runtime.db, ...deps.index, logger: deps.logger }),
     REPORT_DELIVER: createReportDeliverHandler({
@@ -79,12 +92,24 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
   };
 }
 
-/** 환경변수(`LLM_PROVIDER`·`LLM_BASE_URL`·`LLM_MODEL`)로 LLM 클라이언트를 고릅니다. 제한시간은 `report.llm_timeout_sec`입니다. */
-export function createLlmForWorker(env: NodeJS.ProcessEnv, config: DetectionConfig): LlmClient | null {
-  return createLlmFromEnv(env, {
+/**
+ * 환경변수(`LLM_PROVIDER`·`LLM_BASE_URL`·`LLM_MODEL`)로 LLM 클라이언트를 고릅니다. 제한시간은 `report.llm_timeout_sec`입니다.
+ * `aliases`를 넘기면 작업마다 관리자가 고른 모델 별칭(`llm_model_settings`)을 읽어 요청의 `model`로 보냅니다(F-ADM-04, #417).
+ * 별칭은 작업을 시작할 때(LLM을 부를 때마다) 읽으므로 바꾼 값은 다음 작업부터 씁니다.
+ */
+export function createLlmForWorker(
+  env: NodeJS.ProcessEnv,
+  config: DetectionConfig,
+  aliases?: { db: Parameters<typeof createLlmModelPicker>[0]["db"]; sendOpsAlert: SendOpsAlert; logger: Logger },
+): LlmClient | null {
+  const llm = createLlmFromEnv(env, {
     timeoutSec: config.report.llm_timeout_sec,
     mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, INCIDENT_REPORT: mockIncidentReportResponder, REPORT_REJECTION: mockRejectionResponder },
   });
+  const models = readLlmModelEnv(env);
+  if (!llm || !aliases || !models) return llm;
+  void alertRejectedAllowedModels(models, aliases);
+  return withLlmModelAliases(llm, createLlmModelPicker({ ...aliases, models }));
 }
 
 /** 보고서 색인(#165)의 임베딩(`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL`)과 가명 키(`PSEUDONYM_HMAC_KEY`). 제한시간은 `report.llm_timeout_sec`입니다. */

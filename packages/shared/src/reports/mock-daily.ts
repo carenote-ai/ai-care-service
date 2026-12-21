@@ -24,7 +24,7 @@ function mockGuardian(input: GuardianInput | null): string {
   const visits = input?.visits.length ?? 0;
   const status = input?.status;
   return JSON.stringify({
-    summaryLine: `안부확인 ${visits}회가 있었습니다. 건강 ${status?.health ?? "기록 없음"}, 식사 ${status?.meal ?? "기록 없음"}, 복약 ${status?.medication ?? "기록 없음"}, 정서 ${status?.emotion ?? "기록 없음"}입니다.`,
+    summaryLine: `${visits > 0 ? `안부확인 ${visits}회가 있었습니다.` : "오늘은 안부확인 기록이 없습니다."} 건강 ${status?.health ?? "기록 없음"}, 식사 ${status?.meal ?? "기록 없음"}, 복약 ${status?.medication ?? "기록 없음"}, 정서 ${status?.emotion ?? "기록 없음"}입니다.`,
     recommendations: [],
   });
 }

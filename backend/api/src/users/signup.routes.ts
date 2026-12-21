@@ -59,7 +59,7 @@ export function signupRoutes(deps: SignupRoutesDeps) {
           params,
           body: UserApprovalRequest,
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request) =>
         ok(request.traceId, await service.decide(requireAuthUser(request), request.params.userId, request.body, request.traceId)),
@@ -73,7 +73,7 @@ export function signupRoutes(deps: SignupRoutesDeps) {
           summary: "반려된 가입을 고친 값으로 다시 신청(PENDING으로 돌아감). 반려된 계정이 아니면 409 USER_STATUS_CONFLICT",
           body: ReapplicationRequest,
         },
-        preHandler: guard({ roles: STAFF, allowInactive: true }),
+        onRequest: guard({ roles: STAFF, allowInactive: true }),
       },
       async (request) => ok(request.traceId, await service.reapply(requireAuthUser(request), request.body, request.traceId)),
     );

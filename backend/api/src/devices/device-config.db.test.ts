@@ -61,7 +61,7 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
     await admin.end();
   });
 
-  async function world() {
+  async function world(status: "PREPARING" | "ACTIVE" | "INACTIVE" = "ACTIVE") {
     const [agency] = await db
       .insert(agencies)
       .values({ sido: "서울특별시", sigungu: "종로구", name: "테스트 기관", reportEmail: "agency@example.test", phone: "02-000-0000" })
@@ -85,7 +85,7 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
         sleepEnd: "06:00",
         liveVideoConsentedAt: new Date(),
         isGuardianAlertEnabled: true,
-        status: "ACTIVE",
+        status,
       })
       .returning();
     const tokenId = randomUUID();
@@ -121,12 +121,20 @@ describe.skipIf(!TEST_DB_URL)("감지 설정 배포 (#95)", () => {
     expect(data.configVersion).toBe(versions.current.configVersion);
     expect(data.minSupportedAppVersion).toBe("1.0.0");
     expect(data.device).toEqual({ location: "BEDROOM", label: "안방", floorLineY: 0.8, isDemoModeAllowed: false });
-    expect(data.recipient).toEqual({ sleepStart: "22:30", sleepEnd: "06:00", isLiveVideoConsented: true });
+    expect(data.recipient).toEqual({ sleepStart: "22:30", sleepEnd: "06:00", isLiveVideoConsented: true, status: "ACTIVE" });
     expect(typeof body.meta.serverTime).toBe("string");
     expect(Number.isNaN(Date.parse(body.meta.serverTime ?? ""))).toBe(false);
     expect(res.body).not.toContain("가명대상자");
     expect(res.body).not.toContain("테스트동");
     expect(res.body).not.toContain(w.tokenId);
+  });
+
+  it("운영 준비 중인 대상자의 기기는 recipient.status가 PREPARING이다 (F-DEV-06 2번, #958)", async () => {
+    const w = await world("PREPARING");
+    const { app } = await appFor("operation");
+    const res = await get(app, w.deviceId, w.token);
+    expect(res.statusCode).toBe(200);
+    expect(DeviceConfigResponse.parse((res.json() as { data: unknown }).data).recipient.status).toBe("PREPARING");
   });
 
   describe("바닥 기준선 저장 PUT /devices/{deviceId}/calibration (#174, F-DEV-03)", () => {

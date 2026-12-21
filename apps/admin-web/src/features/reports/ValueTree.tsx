@@ -24,6 +24,8 @@ function sourcedText(value: object): string | null {
 }
 
 function render(value: unknown, key?: string): ReactNode {
+  // 그날 활동 요약 묶음이 없으면 `postureMinutes`는 `null`입니다(명세 06장 8-1, 부록 B 358번). 다른 칸의 `null`은 "-"입니다.
+  if (value === null && key === "postureMinutes") return NO_RECORD_TEXT;
   if (value === null || value === undefined || value === "") return "-";
   if (typeof value === "boolean") return value ? "예" : "아니오";
   if (typeof value === "string") {

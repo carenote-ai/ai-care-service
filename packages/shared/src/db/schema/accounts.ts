@@ -1,7 +1,7 @@
 // 7장 4-1 계정, 4-2의 기관.
 import { Role, UserStatus } from "@ai-care/contracts";
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, type AnyPgColumn, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, type AnyPgColumn, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { baseColumns, ts, values } from "./columns.js";
 
 export const agencies = pgTable("agencies", {
@@ -55,6 +55,25 @@ export const loginChallenges = pgTable("login_challenges", {
 });
 
 /**
+ * 관리자 1회용 백업 코드 (F-AUTH-12, 7장 4-1, #172). 원문은 저장하지 않고 계정 번호를 섞은 해시만 둡니다.
+ * 다시 발급하면 이전 회차(`batch_no`)의 남은 코드에 `revoked_at`을 적고, 쓴 코드에는 `used_at`을 적습니다. 행은 지우지 않습니다.
+ */
+export const adminBackupCodes = pgTable(
+  "admin_backup_codes",
+  {
+    ...baseColumns(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    codeHash: text("code_hash").notNull(),
+    batchNo: integer("batch_no").notNull(),
+    usedAt: ts("used_at"),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [unique("admin_backup_codes_user_id_code_hash_key").on(t.userId, t.codeHash), check("admin_backup_codes_batch_no_check", sql`batch_no > 0`)],
+);
+
+/**
  * 갱신 토큰 (F-AUTH-04 3번, 부록 B 335번). 갱신할 때마다 새 행을 만들고 직전 행에 `rotated_at`을 적습니다.
  * `session_id`는 로그인 한 번에서 이어진 행들(세션 묶음)이 같이 쓰고, `session_started_at`은 그 로그인 시각입니다.
  * 바뀐 행은 `revoked_at`이 비어 있어도 쓸 수 없습니다(유예 시간 안의 재시도만 새 접근 토큰을 받음). 바뀐 행의 `expires_at`은
@@ -96,4 +115,21 @@ export const pushTokens = pgTable(
     settingsReportedAt: ts("settings_reported_at"),
   },
   () => [check("push_tokens_owner_check", sql`num_nonnulls(user_id, recipient_device_id) = 1`)],
+);
+
+/**
+ * 담당자 부재 기간 (7장 4-1, F-RCP-06, v0.12 `[제안]`, 부록 B 101번, #194).
+ * 사용자당 진행 중이거나 예정인 부재는 1건이라 `user_id`가 기본 키입니다. 끝난 행은 조회 때 서버 시각과 비교해 없는 것으로 봅니다.
+ */
+export const userAbsences = pgTable(
+  "user_absences",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [check("user_absences_period_check", sql`${t.endsAt} > ${t.startsAt}`)],
 );

@@ -55,6 +55,11 @@ export function GuardiansTab({ recipient, onChanged }: GuardiansTabProps) {
     }
   }
 
+  // 공유 알림은 연결된 보호자 계정에만 갑니다(F-ESC-01 3번). 0명이면 켜기를 막고, 켜져 있으면 값은 두고 경고만 합니다(부록 B 362번 `[제안]`, 이슈 #478).
+  const alertOn = recipient.isGuardianAlertEnabled;
+  const linked = guardians.list.kind === "ready" ? guardians.list.items.length > 0 : null;
+  const canTurnOn = linked === true;
+
   const toggleAlert = () =>
     run(async () => {
       const next = await api.updateRecipient(recipientId, { isGuardianAlertEnabled: !recipient.isGuardianAlertEnabled });
@@ -104,9 +109,11 @@ export function GuardiansTab({ recipient, onChanged }: GuardiansTabProps) {
           <Badge tone={recipient.isGuardianAlertEnabled ? "information" : "gray"}>{recipient.isGuardianAlertEnabled ? "켜짐" : "꺼짐"}</Badge>
         </p>
         <p className="text-meta text-fg-subtle">꺼 두면 이 대상자의 사건이 보호자 화면에 보이지 않고 알림도 가지 않습니다.</p>
+        {alertOn && linked === false ? <Alert tone="warning">연결된 보호자가 없어 알림이 가지 않습니다.</Alert> : null}
+        {!alertOn && linked === false ? <p className="text-meta text-fg-subtle">보호자 계정을 연결한 뒤 켤 수 있습니다.</p> : null}
         <div>
-          <Button variant="secondary" size="medium" disabled={busy} onClick={() => void toggleAlert()}>
-            {recipient.isGuardianAlertEnabled ? "공유 알림 끄기" : "공유 알림 켜기"}
+          <Button variant="secondary" size="medium" disabled={busy || (!alertOn && !canTurnOn)} onClick={() => void toggleAlert()}>
+            {alertOn ? "공유 알림 끄기" : "공유 알림 켜기"}
           </Button>
         </div>
       </Card>

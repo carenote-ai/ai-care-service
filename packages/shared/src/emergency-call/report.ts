@@ -242,6 +242,9 @@ export type RecoveryNoticeResult =
 /** 상태 전이를 이 함수가 하지 않는 접수 사유: 도움 요청은 만들 때 이미 `ESCALATED_119`이고, 담당자의 `CALL_119`는 부르는 쪽이 사건을 끝냅니다. */
 const NO_TRANSITION: readonly EmergencyCallTrigger[] = ["HELP_REQUEST", "MANUAL"];
 
+/** 신고 내용 암호화가 실패했을 때 `emergency_calls.payload_missing_reason`과 운영 알림에 남기는 사유 코드 */
+const PAYLOAD_MISSING_REASON = "ENCRYPT_FAILED";
+
 const SITUATION_LABEL = {
   NO_RESPONSE: "무응답",
   PUSH_FAILED: "알림 발송 실패",
@@ -282,7 +285,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
 
   // ---- 3단계 (가): 접수 기록 ----
 
-  async function buildPayload(ctx: OutboxContext, incident: IncidentRow, trigger: EmergencyCallTrigger): Promise<string> {
+  async function buildPayload(ctx: OutboxContext, incident: IncidentRow, trigger: EmergencyCallTrigger): Promise<string | null> {
     const [recipient] = await ctx.tx.select().from(recipients).where(eq(recipients.id, incident.recipientId)).limit(1);
     if (!recipient) {
       throw new Error("대상자를 찾을 수 없습니다");
@@ -314,11 +317,17 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       detectedAt: incident.detectedAt.toISOString(),
       situation,
     };
-    return deps.cipher.encrypt("emergency_call", JSON.stringify(payload));
+    // 암호화가 실패해도(KMS 장애 등) 119 접수를 막지 않고 신고 내용 없이 진행합니다. 평문으로 저장하지 않습니다(F-ESC-07 2번, #306).
+    try {
+      return await deps.cipher.encrypt("emergency_call", JSON.stringify(payload));
+    } catch {
+      logger.error("신고 내용을 암호화하지 못해 신고 내용 없이 접수함", { traceId: incident.traceId, incidentId: incident.id, reason: PAYLOAD_MISSING_REASON });
+      return null;
+    }
   }
 
   type Prepared =
-    | { kind: "PREPARED"; change: { status: IncidentStatus; step: Step | null; recipientId: string; traceId: string; updatedAt: Date; incidentId: string } }
+    | { kind: "PREPARED"; isPayloadMissing: boolean; change: { status: IncidentStatus; step: Step | null; recipientId: string; traceId: string; updatedAt: Date; incidentId: string } }
     | { kind: "NO_CHANGE"; reason: EmergencyCallNoChange; afterCommit?: () => Promise<void> };
 
   async function prepare(ctx: OutboxContext, request: EmergencyCallRequest): Promise<Prepared> {
@@ -372,11 +381,18 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       await tx.update(incidents).set({ timerPhase: "CALL_RETRY", timerDueAt: retryDueAt }).where(and(eq(incidents.id, incident.id), eq(incidents.status, "ESCALATED_119")));
     }
     // 3단계: 접수 기록(사건당 1건)과 신고 내용(암호화).
-    await tx.insert(emergencyCalls).values({ incidentId: incident.id, trigger: request.trigger, payloadEnc: await buildPayload(ctx, incident, request.trigger) });
+    const payloadEnc = await buildPayload(ctx, incident, request.trigger);
+    await tx.insert(emergencyCalls).values({
+      incidentId: incident.id,
+      trigger: request.trigger,
+      payloadEnc,
+      payloadMissingReason: payloadEnc === null ? PAYLOAD_MISSING_REASON : null,
+    });
     await recordIncidentEvent(tx, { incidentId: incident.id, kind: "ESCALATED_119", detail: { trigger: request.trigger }, occurredAt: now });
     await request.onChanged?.(tx);
     return {
       kind: "PREPARED",
+      isPayloadMissing: payloadEnc === null,
       change: { incidentId: incident.id, recipientId: incident.recipientId, status, step: (incident.currentStep as Step | null) ?? null, updatedAt: now, traceId: incident.traceId },
     };
   }
@@ -430,12 +446,19 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
     if (call.sentAt !== null && now.getTime() - call.sentAt.getTime() < inFlightSec * 1000) {
       return { kind: "NO_CHANGE", reason: "IN_FLIGHT" };
     }
-    await tx.update(emergencyCalls).set({ sentAt: now }).where(eq(emergencyCalls.id, call.id));
+    const firstResend = call.sentAt === null ? 0 : call.retryCount + 1;
+    // 이번 호출이 쓸 수 있는 번호(처음부터 마지막 시도까지)를 호출 전에 저장합니다. 호출 도중 멈춰 `finalize`를 못 거쳐도
+    // 다음 `claim`이 이미 올라간 메시지와 같은 번호를 쓰지 않습니다. 호출 전에 멈추면 번호가 건너뛸 수 있는데,
+    // 같은 신고임은 사건 번호로 알아보므로 겹치는 것보다 낫습니다(F-ESC-03 5번, #305).
+    await tx
+      .update(emergencyCalls)
+      .set({ sentAt: now, retryCount: firstResend + policy.attempts - 1 })
+      .where(eq(emergencyCalls.id, call.id));
     return {
       incidentId,
       callId: call.id,
       trigger: call.trigger,
-      firstResend: call.sentAt === null ? 0 : call.retryCount + 1,
+      firstResend,
       displayNo: incident.displayNo,
       detectedAt: incident.detectedAt,
       traceId: incident.traceId,
@@ -563,6 +586,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       .update(emergencyCalls)
       .set({
         sentAt: now,
+        // `claim`이 저장해 둔 번호 중 실제로 쓴 마지막 번호로 맞춥니다(올리지 않고 같거나 줄어듦).
         retryCount: claimed.firstResend + outcome.attempts - 1,
         result: outcome.accepted ? "ACCEPTED" : `FAILED:${outcome.reason}`,
         ...(outcome.accepted ? { acceptedAt: now, acceptNo: outcome.acceptNo } : {}),
@@ -679,7 +703,23 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
         return { kind: "NO_CHANGE", reason: prepared.reason };
       }
       await publishChange(prepared.change);
-      return deliver(outbox, request.incidentId, startedMs, false);
+      const result = await deliver(outbox, request.incidentId, startedMs, false);
+      if (prepared.isPayloadMissing) {
+        // 운영 알림은 사건마다 한 번(중복 방지 키)이고 사건 번호와 사유 코드만 담습니다. 119 호출이 끝난 뒤에 보내 호출을 늦추지 않고, 못 보내도 접수 결과는 그대로입니다.
+        try {
+          await deps.sendOpsAlert({
+            kind: "EMERGENCY_CALL_PAYLOAD_MISSING",
+            subjectId: request.incidentId,
+            messageType: null,
+            stage: prepared.change.step,
+            reason: PAYLOAD_MISSING_REASON,
+            traceId: prepared.change.traceId,
+          });
+        } catch {
+          logger.warn("신고 내용 없이 접수한 운영 알림을 보내지 못함", { traceId: prepared.change.traceId, incidentId: request.incidentId });
+        }
+      }
+      return result;
     },
     retryAcceptance(outbox, request) {
       return deliver(outbox, request.incidentId, clock.nowMs(), true);

@@ -24,7 +24,7 @@ export function adminOverviewRoutes(deps: AdminOverviewRoutesDeps) {
           summary: "관리자 개요 숫자(오늘의 사건, 기기, 가입 대기, 푸시 실패, 큐, 담당자, 일일 리포트 배치). 관리자만. 기본은 테스트 사건을 뺀 값, includeTest=true면 포함",
           querystring: AdminOverviewQuery,
         },
-        preHandler: guard({ roles: ["ADMIN"] }),
+        onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
         const data = await service.view(requireAuthUser(request).userId, request.query);

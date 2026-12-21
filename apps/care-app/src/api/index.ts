@@ -8,8 +8,16 @@ import type {
   OfflineViewLogRequest,
   OfflineViewLogResponse,
   DashboardItem,
+  CameraLocation,
   DeviceListItem,
   DeviceRegistrationCodeCreateRequest,
+  DeviceRevocationResponse,
+  GuardianInviteCreateResponse,
+  GuardianInviteListItem,
+  RecipientDeviceListItem,
+  RecipientDeviceRevocationResponse,
+  RecipientGuardian,
+  RecipientRegistrationCodeCreateResponse,
   DeviceRegistrationCodeCreateResponse,
   DeviceRegistrationCodeStatusResponse,
   DocumentDetailResponse,
@@ -17,7 +25,11 @@ import type {
   GuardianRecipientListItem,
   GuardianSignupRequest,
   GuardianSignupResponse,
+  GuardianLinkRequest,
+  GuardianLinkResponse,
   HomeSummary,
+  UserAbsence,
+  UserAbsenceRequest,
   IncidentOutcomeRequest,
   IncidentReopeningResponse,
   CloseCheckReplyRequest,
@@ -30,6 +42,8 @@ import type {
   ReapplicationRequest,
   RecipientActivity,
   RecipientAssignment,
+  RecipientAssignmentsReplaceRequest,
+  AssignableStaffItem,
   RecipientOfflineCacheItem,
   RecipientCreateRequest,
   RecipientDetail,
@@ -60,6 +74,7 @@ import * as documents from "./documents.js";
 import * as incidents from "./incidents.js";
 import * as offlineViewLogs from "./offlineViewLogs.js";
 import * as pushTokens from "./pushTokens.js";
+import * as recipientManage from "./recipientManage.js";
 import * as recipients from "./recipients.js";
 import * as reports from "./reports.js";
 import * as signup from "./signup.js";
@@ -148,7 +163,13 @@ export interface CareApi {
   /** 반려된 가입을 고친 값으로 다시 신청(`CM-030`, `POST /users/me/reapplication`) */
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
   getHomeSummary(): Promise<HomeSummary>;
+  /** 내 부재 기간(`CM-060` 부재 설정, F-RCP-06). 없으면 `null` */
+  getMyAbsence(): Promise<UserAbsence | null>;
+  setMyAbsence(body: UserAbsenceRequest): Promise<UserAbsence>;
+  clearMyAbsence(): Promise<null>;
   listDashboardRecipients(): Promise<DashboardItem[]>;
+  /** 담당하는 준비 중 대상자와 못 채운 조건(`CW-010` "운영 준비 중" 구역) */
+  listPreparingRecipients(): Promise<DashboardItem[]>;
   /** 서버 없이 보는 목록용 저장 응답(1·2차 배정 대상자의 번호·이름·전화번호, F-OPS-07) */
   listOfflineCache(): Promise<RecipientOfflineCacheItem[]>;
   /** 담당 대상자 전부(커서를 끝까지). 대상자로 거르는 칸처럼 배정된 모두가 필요한 곳에 씁니다. */
@@ -157,6 +178,8 @@ export interface CareApi {
   getDashboard(): Promise<recipients.DashboardView>;
   /** 보호자에게 연결된 어르신 목록(`GD-010`) */
   listGuardianRecipients(): Promise<GuardianRecipientListItem[]>;
+  /** `GD-040` 어르신 추가: 로그인한 보호자가 초대 코드로 어르신을 더 연결(`POST /guardians`, #1002) */
+  linkGuardian(body: GuardianLinkRequest): Promise<GuardianLinkResponse>;
   /** 사건 목록 한 쪽(`ST-030`, 커서 방식) */
   listIncidents(query?: IncidentListQuery): Promise<IncidentListPage>;
   /** 조건에 맞는 사건 전부(커서를 따라 끝까지). 긴급 창이 진행 중 사건을 서버 목록과 맞출 때 씁니다(#240). */
@@ -204,6 +227,10 @@ export interface CareApi {
   getRecipientEditView(recipientId: string): Promise<RecipientDetail>;
   /** 사회복지사의 대상자 등록(`SW-051`). 본인 기관에 만들고 본인이 배정됩니다. */
   createRecipient(body: RecipientCreateRequest): Promise<RecipientDetail>;
+  /** 배정 후보(`SW-052`, 배정된 사회복지사). 전화번호·이메일 없음 */
+  listAssignableStaff(recipientId: string): Promise<AssignableStaffItem[]>;
+  /** 배정 전체 교체(`SW-052`, 배정된 사회복지사). 자신은 빼지 못합니다. */
+  replaceRecipientAssignments(recipientId: string, body: RecipientAssignmentsReplaceRequest): Promise<RecipientAssignment[]>;
   /** 사회복지사의 대상자 수정(`SW-051`, 배정된 대상자만) */
   updateRecipient(recipientId: string, body: RecipientUpdateRequest): Promise<RecipientDetail>;
   /** 날짜별 활동 요약(`ST-040`). `date`가 없으면 오늘 */
@@ -213,6 +240,26 @@ export interface CareApi {
   issueDeviceRegistrationCode(recipientId: string, body: DeviceRegistrationCodeCreateRequest): Promise<DeviceRegistrationCodeCreateResponse>;
   /** 등록 코드 상태(대기·사용됨·만료) */
   getDeviceRegistrationCodeStatus(codeId: string): Promise<DeviceRegistrationCodeStatusResponse>;
+  /** `ST-040` 기기 탭: 감지 폰 위치 라벨·표시 이름 수정(배정된 생활지원사, #958) */
+  updateDevice(deviceId: string, body: { location?: CameraLocation; label?: string }): Promise<DeviceListItem>;
+  /** `ST-040` 기기 탭: 감지 폰 토큰 폐기(배정된 생활지원사, #958) */
+  revokeDevice(deviceId: string): Promise<DeviceRevocationResponse>;
+  /** `ST-040` 기기 탭 "대상자 폰" 구역: 등록 현황(배정된 생활지원사, #958) */
+  listRecipientPhones(recipientId: string): Promise<RecipientDeviceListItem[]>;
+  /** 대상자 폰 등록 코드. 코드 원문은 이 응답에만 있습니다. */
+  issueRecipientRegistrationCode(recipientId: string): Promise<RecipientRegistrationCodeCreateResponse>;
+  /** 대상자 폰 연결 끊기 */
+  revokeRecipientPhone(recipientDeviceId: string): Promise<RecipientDeviceRevocationResponse>;
+  /** `ST-040` 보호자 탭: 연결 중인 보호자(배정된 사회복지사, #958) */
+  listRecipientGuardians(recipientId: string): Promise<RecipientGuardian[]>;
+  /** 보호자 초대 코드 목록 */
+  listGuardianInvites(recipientId: string): Promise<GuardianInviteListItem[]>;
+  /** 보호자 초대 코드 만들기. 코드 원문은 이 응답에만 있습니다. */
+  createGuardianInvite(recipientId: string): Promise<GuardianInviteCreateResponse>;
+  /** 보호자 초대 코드 취소 */
+  cancelGuardianInvite(inviteId: string): Promise<void>;
+  /** 보호자 연결 끊기 */
+  unlinkGuardian(guardianId: string): Promise<void>;
   /** PDF 업로드(`CW-030`). 대상자는 배정된 사람만. */
   uploadDocument(recipientId: string, file: File): Promise<DocumentUploadResponse>;
   /** 문서 추출 진행·결과(`CW-030`·`CW-031`) */
@@ -287,11 +334,16 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     getMe: () => users.getMe(authed),
     reapplySignup: (body) => signup.reapply(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
+    getMyAbsence: () => users.getMyAbsence(authed),
+    setMyAbsence: (body) => users.setMyAbsence(authed, body),
+    clearMyAbsence: () => users.clearMyAbsence(authed),
     listDashboardRecipients: () => recipients.listDashboardRecipients(authed),
+    listPreparingRecipients: () => recipients.listPreparingRecipients(authed),
     listOfflineCache: () => recipients.listOfflineCache(authed),
     listAllDashboardRecipients: () => recipients.listAllDashboardRecipients(authed),
     getDashboard: () => recipients.getDashboard(authed),
     listGuardianRecipients: () => recipients.listGuardianRecipients(authed),
+    linkGuardian: (body) => recipients.linkGuardian(authed, body),
     listIncidents: (query) => incidents.listIncidents(authed, query),
     listAllIncidents: (query) => incidents.listAllIncidents(authed, query),
     getIncident: (incidentId) => incidents.getIncident(authed, incidentId),
@@ -316,11 +368,23 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     listManagedRecipients: () => recipients.listManagedRecipients(authed),
     getRecipientEditView: (recipientId) => recipients.getRecipientEditView(authed, recipientId),
     createRecipient: (body) => recipients.createRecipient(authed, body),
+    listAssignableStaff: (recipientId) => recipients.listAssignableStaff(authed, recipientId),
+    replaceRecipientAssignments: (recipientId, body) => recipients.replaceRecipientAssignments(authed, recipientId, body),
     updateRecipient: (recipientId, body) => recipients.updateRecipient(authed, recipientId, body),
     getRecipientActivity: (recipientId, date) => recipients.getRecipientActivity(authed, recipientId, date),
     listRecipientDevices: (recipientId) => recipients.listRecipientDevices(authed, recipientId),
     issueDeviceRegistrationCode: (recipientId, body) => recipients.issueDeviceRegistrationCode(authed, recipientId, body),
     getDeviceRegistrationCodeStatus: (codeId) => recipients.getDeviceRegistrationCodeStatus(authed, codeId),
+    updateDevice: (deviceId, body) => recipientManage.updateDevice(authed, deviceId, body),
+    revokeDevice: (deviceId) => recipientManage.revokeDevice(authed, deviceId),
+    listRecipientPhones: (recipientId) => recipientManage.listRecipientPhones(authed, recipientId),
+    issueRecipientRegistrationCode: (recipientId) => recipientManage.issueRecipientRegistrationCode(authed, recipientId),
+    revokeRecipientPhone: (recipientDeviceId) => recipientManage.revokeRecipientPhone(authed, recipientDeviceId),
+    listRecipientGuardians: (recipientId) => recipientManage.listRecipientGuardians(authed, recipientId),
+    listGuardianInvites: (recipientId) => recipientManage.listGuardianInvites(authed, recipientId),
+    createGuardianInvite: (recipientId) => recipientManage.createGuardianInvite(authed, recipientId),
+    cancelGuardianInvite: (inviteId) => recipientManage.cancelGuardianInvite(authed, inviteId),
+    unlinkGuardian: (guardianId) => recipientManage.unlinkGuardian(authed, guardianId),
     uploadDocument: (recipientId, file) => documents.uploadDocument(authed, recipientId, file),
     getDocument: (documentId) => documents.getDocument(authed, documentId),
     confirmVisitLog: (visitLogId, duplicateResolution) => documents.confirmVisitLog(authed, visitLogId, duplicateResolution),

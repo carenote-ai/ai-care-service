@@ -77,6 +77,25 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
     await assertRecipientAccess(db, actor, recipientId);
   }
 
+  /**
+   * 감지 폰 수정·폐기: 관리자 또는 그 기기의 대상자에게 배정된 생활지원사(F-DEV-05, 12/18 사용자 결정, 부록 B 356번, 보안 확인 전, #958).
+   * 사회복지사·보호자는 403 `AUTH_ROLE_FORBIDDEN`, 배정되지 않은 생활지원사는 403 `RECIPIENT_NOT_ASSIGNED`입니다.
+   * 기기의 대상자는 바뀌지 않으므로 바꾸기 전에 한 번 읽어 확인합니다. 없는 기기도 생활지원사에게는 `RECIPIENT_NOT_ASSIGNED`입니다(있는지를 알려 주지 않음).
+   */
+  async function assertDeviceManager(actor: DeviceActor, deviceId: string): Promise<void> {
+    if (actor.role === "ADMIN") {
+      return;
+    }
+    if (actor.role !== "CARE_WORKER") {
+      throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+    }
+    const row = await repo.findDeviceRow(db, deviceId);
+    if (!row) {
+      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+    }
+    await assertRecipientAccess(db, actor, row.recipientId);
+  }
+
   /** 관리자 전용 동작. 라우터의 역할 확인과 별도로 서비스에서도 막습니다. */
   function assertAdmin(actor: DeviceActor): void {
     if (actor.role !== "ADMIN") {
@@ -257,12 +276,16 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
     },
 
     /**
-     * `PATCH /devices/{deviceId}` (관리자) — 위치 라벨·표시 이름, "데모 모드 허용"(03 F-DET-08, #162) 수정.
+     * `PATCH /devices/{deviceId}` (관리자, 배정된 생활지원사) — 위치 라벨·표시 이름, "데모 모드 허용"(03 F-DET-08, #162) 수정.
+     * 데모 모드 허용은 관리자만 바꿉니다. 생활지원사가 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다(F-DEV-05, #958).
      * 데모 모드 허용이 켜진 기기의 사건은 서버가 테스트로 표시합니다(보안 SR-20). 감지 앱은 다음 설정 받기 때 바뀐 값을 읽습니다.
      * 폐기한 기기는 고치지 않습니다(사건 이력에 남은 위치 표시가 달라지지 않게). 그때의 답은 없는 기기와 같은 404입니다(전용 오류 코드가 명세에 없음, `[제안]`).
      */
     async update(actor: DeviceActor, deviceId: string, body: DeviceUpdateRequest): Promise<DeviceListItem> {
-      assertAdmin(actor);
+      if (actor.role !== "ADMIN" && body.isDemoModeAllowed !== undefined) {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
+      await assertDeviceManager(actor, deviceId);
       const row = await repo.updateDeviceLabels(db, deviceId, {
         ...(body.location !== undefined ? { location: body.location } : {}),
         ...(body.label !== undefined ? { label: body.label } : {}),
@@ -275,12 +298,12 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
     },
 
     /**
-     * `POST /devices/{deviceId}/revocation` (관리자) — 기기 토큰 폐기. 폐기와 감사 로그는 한 트랜잭션입니다.
+     * `POST /devices/{deviceId}/revocation` (관리자, 배정된 생활지원사) — 기기 토큰 폐기. 폐기와 감사 로그는 한 트랜잭션입니다.
      * 이미 폐기한 기기에 다시 부르면 처음 폐기 시각을 그대로 돌려주고 감사 로그를 더 남기지 않습니다.
      * 재등록은 등록 코드를 새로 발급해 다시 거칩니다(새 기기 ID). 토큰 자동 교체는 없습니다.
      */
     async revoke(actor: DeviceActor, deviceId: string, traceId: string): Promise<DeviceRevocationResponse> {
-      assertAdmin(actor);
+      await assertDeviceManager(actor, deviceId);
       const revoked = await db.transaction(async (tx) => {
         const changed = await repo.revokeDevice(tx, deviceId);
         if (!changed) {
@@ -291,7 +314,8 @@ export function createDeviceManagementService(deps: DeviceManagementDeps) {
           actor: { type: "USER", id: actor.userId },
           targetId: deviceId,
           result: "SUCCESS",
-          detail: { recipientId: changed.recipientId },
+          // 감사 로그에 역할 칸이 없어 폐기한 사람의 역할을 여기에 남깁니다(`[제안]`, #958).
+          detail: { recipientId: changed.recipientId, actorRole: actor.role },
           traceId,
         });
         return changed;

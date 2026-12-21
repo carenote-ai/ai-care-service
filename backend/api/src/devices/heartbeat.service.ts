@@ -1,5 +1,7 @@
 import type { DeviceEvent } from "@ai-care/contracts";
 import type { DetectionConfig, Logger, SendOpsAlert } from "@ai-care/shared";
+import { createOutboxContext, type Outbox } from "@ai-care/shared/queue";
+import { tryActivateRecipient } from "@ai-care/shared/recipients";
 import { schema } from "@ai-care/shared/db";
 import { DEVICE_STATE_KEYS, isBelowMinAppVersion, readWarningsJson } from "@ai-care/shared/devices";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -15,6 +17,8 @@ export interface HeartbeatDeps {
   /** 운영 알림(#80). 기기 번호만 싣습니다. */
   sendOpsAlert: SendOpsAlert;
   logger: Logger;
+  /** 끊김→켜짐일 때 운영 중 자동 전환(#956)이 만든 푸시를 커밋 직후 발행합니다. */
+  outbox: Pick<Outbox, "publishNow">;
 }
 
 type HeartbeatEvent = Extract<DeviceEvent, { type: "HEARTBEAT" }>;
@@ -29,9 +33,9 @@ export function createHeartbeatService(deps: HeartbeatDeps) {
   return {
     async receive(device: HeartbeatDevice, event: HeartbeatEvent, traceId: string): Promise<void> {
       const payload = event.payload;
-      const { becameBelowMin, now } = await db.transaction(async (tx) => {
+      const { becameBelowMin, now, pendingIds } = await db.transaction(async (tx) => {
         const now = await repo.dbNow(tx);
-        const row = await repo.lockDeviceState(tx, device.id);
+        const row = await repo.lockDeviceState(tx, device.id, config.device.offline_threshold_sec);
         if (!row) {
           throw new Error("기기를 찾을 수 없습니다");
         }
@@ -69,8 +73,19 @@ export function createHeartbeatService(deps: HeartbeatDeps) {
           fcmToken: payload.fcmToken ?? null,
           warnings: next,
         });
-        return { becameBelowMin: isBelowMin && !(DEVICE_STATE_KEYS.APP_VERSION_BELOW_MIN in before), now };
+        // 끊겨 있던(첫 heartbeat 포함) 사용 중 기기가 켜지면 대상자의 운영 조건을 다시 검사합니다(F-RCP-02 7번, F-DEV-04).
+        const ctx = createOutboxContext(tx);
+        if (row.status === "ACTIVE" && !row.wasOnline) {
+          await tryActivateRecipient(ctx, {
+            recipientId: row.recipientId,
+            offlineThresholdSec: config.device.offline_threshold_sec,
+            trigger: "DEVICE_ONLINE",
+            traceId,
+          });
+        }
+        return { becameBelowMin: isBelowMin && !(DEVICE_STATE_KEYS.APP_VERSION_BELOW_MIN in before), now, pendingIds: ctx.pendingIds };
       });
+      await deps.outbox.publishNow(pendingIds);
 
       if (becameBelowMin) {
         // 같은 기기는 미달로 바뀔 때 한 번만 알립니다. 올라갔다가 다시 미달이 되면 구분 값(시각)이 달라 다시 한 번 갑니다(G-32).

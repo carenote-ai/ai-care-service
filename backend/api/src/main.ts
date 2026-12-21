@@ -11,7 +11,7 @@ import {
   isStatisticsScreenEnabled,
   loadAppliedConfigForStartupWithAlert,
   opsAlertPolicyFromConfig,
-  type PushSender,
+  readLlmModelEnv,
 } from "@ai-care/shared";
 import { createEmergencyCallFromEnv, createLazyEmergencyEscalation } from "@ai-care/shared/emergency-call";
 import { createCallCapGate, createEmergencyCallAdapters, createTimerScheduleFailureHook } from "@ai-care/shared/escalation";
@@ -27,6 +27,7 @@ import { parseWebOrigins, shouldMarkCookieSecure } from "./auth/index.js";
 import { createRecipientDeviceVerifier } from "./recipient-devices/index.js";
 import { createDatabase } from "./db/client.js";
 import { createDeviceEventService, type DeviceEventsDeps } from "./devices/device-events.service.js";
+import { createDevicePushFromEnv } from "./devices/device-push.js";
 import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
@@ -97,7 +98,8 @@ if (fieldCipher.ok) {
 }
 // KMS 방식이면 시작 때 `emergency_call` 암호화와 `address` 왕복을 한 번 해 봅니다. 실패해도 멈추지 않고 경고와 운영 알림만 남깁니다(로컬 키는 건너뜀).
 void probeFieldCipher({ service: "api", fieldCipher, logger, sendOpsAlert });
-const notSentDevicePush: PushSender = { send: async () => ({ ok: false, error: "DEVICE_FCM_NOT_CONNECTED" }) };
+// 끊긴 감지 폰에 보내는 FCM `CHECK_STATE`(#1004). `PUSH_PROVIDER=fcm`이고 키가 맞을 때만 보내고, 아니면 보내지 않고 기록만 남깁니다.
+const devicePush = await createDevicePushFromEnv({ env, logger, fcmTimeoutSec: config.alert.fcm_timeout_sec });
 const redis = env.REDIS_URL ? createIoRedis(env.REDIS_URL, { logger }) : createMemoryRedisHub().client();
 const verifyDeviceToken = createDeviceTokenVerifier(env.AUTH_JWT_SECRET);
 // 실시간 열람(#182). LiveKit 설정(`LIVEKIT_URL`·`LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET`)이 없으면 영상 없이 스켈레톤 열람만 엽니다.
@@ -113,8 +115,7 @@ const realtime = createRealtime({
   redis,
   config,
   logger,
-  // 끊긴 기기에 보내는 FCM `CHECK_STATE`는 #98(기기 FCM 발송)이 없어 보내지 않는 자리만 둡니다. 실제 발송 함수가 생기면 바꿉니다.
-  push: notSentDevicePush,
+  push: devicePush,
   // 사용자 접근 토큰 검증: 12/10 통합 때 #82의 함수로 바꿉니다.
   verifyUserToken: createUserTokenVerifier(env.AUTH_JWT_SECRET),
   verifyDeviceToken,
@@ -207,7 +208,8 @@ if (mockFallEnabled) {
 // 검색에는 색인(#165)과 같은 임베딩·가명 키가 필요합니다. 없으면 경로는 열고 `LLM_UNAVAILABLE`로 답합니다.
 const chatEmbedder = createEmbedderFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
 const chatPseudonymKey = process.env.PSEUDONYM_HMAC_KEY?.trim() ?? "";
-const chatLlm = createChatLlmFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec });
+// 관리자가 `CHAT`에 고른 모델 별칭(F-ADM-04, #417)은 질문마다 DB에서 읽습니다.
+const chatLlm = createChatLlmFromEnv(process.env, { timeoutSec: config.chat.llm_timeout_sec, aliases: { db: database.db, sendOpsAlert, logger } });
 if (!chatEmbedder || chatPseudonymKey === "") {
   logger.warn("임베딩이나 가명 키 설정이 없어 보고서 질문이 답하지 못합니다", { key: chatEmbedder ? "PSEUDONYM_HMAC_KEY" : "EMBEDDING_PROVIDER" });
 }
@@ -219,6 +221,8 @@ const app = await buildApp({
   checkDatabase: () => database.ping(),
   // 요청 IP를 ALB 뒤 실제 주소로 읽습니다(가입 요청 횟수 제한 #641). 단계 수는 인프라 구성에 맞춘 설정값입니다.
   trustProxyHops: config.http.trust_proxy_hops,
+  // API 문서는 개발 환경에서만 엽니다(#898). 배포 이미지는 `NODE_ENV=production`이라 닫힙니다.
+  isDocsEnabled: process.env.NODE_ENV !== "production",
   serviceMetricsDb: database.db,
   // 감지 설정(#95). 기기 토큰 확인에 서명 키가 필요하지만, 키가 없으면 검증 함수가 모든 토큰을 거절하므로 늘 등록합니다(이벤트 수신과 같음).
   deviceConfig: {
@@ -266,7 +270,9 @@ const app = await buildApp({
         },
       }
     : undefined,
-  settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
+  // LLM 모델 별칭(#417): 허용 목록과 처음 값은 환경변수이고 기동 때 한 번 읽습니다. LLM이 꺼져 처음 값이 없으면 별칭 경로를 열지 않습니다.
+  settings: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig, llmModels: readLlmModelEnv(process.env) } : undefined,
+  testAnalyses: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, applied: appliedConfig } : undefined,
   recipients:
     env.AUTH_JWT_SECRET && cipher
       ? {
@@ -324,7 +330,7 @@ const app = await buildApp({
   // 오탐으로 끝낸 사건 다시 열기(#179). 조치 기록과 같은 조건에서 엽니다. 새 사건의 1차 알림·사건 모드 시작은 감지 이벤트와 같은 실시간 연결점을 씁니다.
   reopenings:
     env.AUTH_JWT_SECRET && cipher
-      ? { db: database.db, outbox: queue.outbox, config, jwtSecret: env.AUTH_JWT_SECRET, logger, realtime: realtime.hooks }
+      ? { db: database.db, outbox: queue.outbox, config, jwtSecret: env.AUTH_JWT_SECRET, logger, realtime: realtime.hooks, sendOpsAlert }
       : undefined,
   // 도착·열람 보고와 로그인 전 긴급 띠(#126). `ackToken` 서명과 로그인 확인에 같은 서명 키를 쓰므로 키가 있을 때만 엽니다.
   notifications: env.AUTH_JWT_SECRET
@@ -350,7 +356,9 @@ const app = await buildApp({
       }
     : undefined,
   // 푸시 토큰 등록(#97). 로그인 확인에 서명 키가 필요합니다.
-  pushTokens: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  pushTokens: env.AUTH_JWT_SECRET
+    ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET, activation: { outbox: queue.outbox, offlineThresholdSec: config.device.offline_threshold_sec } }
+    : undefined,
   documents:
     env.AUTH_JWT_SECRET && documentStorage
       ? { db: database.db, outbox: queue.outbox, config, storage: documentStorage, logger, jwtSecret: env.AUTH_JWT_SECRET }
@@ -359,6 +367,7 @@ const app = await buildApp({
     ? {
         db: database.db,
         logger,
+        backdateDays: config.visit_log.backdate_days,
         jwtSecret: env.AUTH_JWT_SECRET,
         // 보고서 "입력이 바뀜"·`VISIT_LOG_CHANGED`(#116)와 입력 기반 규칙 알림 `VISIT_FLAG`(#187).
         onChanged: combineVisitLogChangedHooks(

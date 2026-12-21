@@ -27,7 +27,9 @@ const TONE: Record<CardGroup, CountRingTone> = { DANGER: "danger", UNOBSERVED: "
  * 목록 응답에는 상세 주소와 전화번호가 없으므로 이 줄도 보이지 않습니다.
  */
 export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
+  const status = statusText(item);
   const call119 = emergencyCallBadge(item);
+  const camera = cameraText(item);
   const name = (
     <>
       <span>{item.recipient.name}</span> 님
@@ -45,19 +47,28 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
 
   if (kind === "PAST") {
     const outcome = outcomeText(item);
+    const action = actionText(item);
     return (
       <ListRow
         {...common}
-        result={statusText(item)}
+        result={status}
         meta={
           <>
-            {formatKstTime(item.detectedAt)} · {cameraText(item)}
+            {formatKstTime(item.detectedAt)}
+            {camera ? ` · ${camera}` : null}
             <br />
-            조치 <b>{actionText(item)}</b>
+            {action ? (
+              item.action ? (
+                <>
+                  조치 <b>{action}</b>
+                </>
+              ) : (
+                <b>{action}</b>
+              )
+            ) : null}
             {outcome ? (
               <>
-                {" "}
-                · 결과 <b>{outcome}</b>
+                {action ? " · " : null}결과 <b>{outcome}</b>
               </>
             ) : null}
           </>
@@ -73,7 +84,7 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
   const hasTimer = !Number.isNaN(dueMs);
   const remainingSec = hasTimer ? Math.max(0, Math.ceil((dueMs - nowMs) / 1000)) : 0;
   const label = item.chain?.timer === "UNOBSERVED" ? "119까지" : "조치까지";
-  const state = kind === "RESPONDING" ? "대응 중" : statusText(item);
+  const state = kind === "RESPONDING" ? "대응 중" : status;
   return (
     <ListRow
       {...common}
@@ -88,7 +99,7 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
       }
       meta={
         <>
-          {formatKstTime(item.detectedAt)} 감지 · {cameraText(item)}
+          {formatKstTime(item.detectedAt)} 감지{camera ? ` · ${camera}` : null}
           {kind === "RESPONDING" ? <> · {actionText(item)}</> : null}
         </>
       }

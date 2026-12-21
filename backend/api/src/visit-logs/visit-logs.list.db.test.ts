@@ -143,7 +143,7 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
     outsider = await makeUser("CARE_WORKER", "가상지원사C");
     admin = await makeUser("ADMIN", "가상관리자");
     guardian = await makeUser("GUARDIAN", "가상보호자");
-    app = await buildApp({ logger, checkDatabase: async () => undefined, visitLogs: { db, logger, jwtSecret: SECRET } });
+    app = await buildApp({ logger, checkDatabase: async () => undefined, visitLogs: { db, logger, backdateDays: 7, jwtSecret: SECRET } });
   });
 
   afterAll(async () => {
@@ -395,7 +395,7 @@ describe.skipIf(!TEST_DB_URL)("안부확인 목록·관리자 가림 (#139)", ()
 
     beforeAll(async () => {
       const capturing = createLogger({ service: "test", level: "debug", write: (line) => void lines.push(line) });
-      captured = await buildApp({ logger: capturing, checkDatabase: async () => undefined, visitLogs: { db, logger: capturing, jwtSecret: SECRET } });
+      captured = await buildApp({ logger: capturing, checkDatabase: async () => undefined, visitLogs: { db, logger: capturing, backdateDays: 7, jwtSecret: SECRET } });
     });
     afterAll(async () => {
       await captured?.close();

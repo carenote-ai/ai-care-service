@@ -65,6 +65,7 @@
 
     <!-- DT-040 감지 중 -->
     <string name="dt040_running">돌봄 진행 중</string>
+    <string name="dt040_preparing">운영 준비 중\n낙상 알림이 아직 가지 않습니다</string>
     <!-- 사건 모드 중 표시(05장 DT-040 4번, F-DET-07 6번, 이슈 #122) -->
     <string name="dt040_incident">담당자가 확인하고 있습니다</string>
     <string name="dt040_fall_detected">낙상 감지</string>

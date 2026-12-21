@@ -246,9 +246,15 @@ export async function markAuthFailed(db: DbExecutor, deviceId: string): Promise<
 }
 
 /** heartbeat를 받는 동안 이 기기의 상태 행을 잠그고 읽습니다. 낙상 처리의 기기 경고 갱신과 겹치지 않게 합니다. */
-export async function lockDeviceState(db: DbExecutor, deviceId: string) {
+export async function lockDeviceState(db: DbExecutor, deviceId: string, offlineThresholdSec: number) {
   const [row] = await db
-    .select({ warnings: devices.warnings })
+    .select({
+      warnings: devices.warnings,
+      recipientId: devices.recipientId,
+      status: devices.status,
+      // 지금 받는 heartbeat 전에 켜져 있었는지(`countOnlineDevices`와 같은 기준, DB 시각). 첫 heartbeat 전이면 끊김입니다.
+      wasOnline: sql<boolean>`(${devices.lastHeartbeatAt} IS NOT NULL AND ${devices.lastHeartbeatAt} > now() - make_interval(secs => ${offlineThresholdSec}::int))`,
+    })
     .from(devices)
     .where(eq(devices.id, deviceId))
     .for("update");

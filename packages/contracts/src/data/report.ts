@@ -79,7 +79,8 @@ export const DailyReportContent = z.looseObject({
   }),
   /** 구성 3 활동 요약 (코드). */
   activity: z.looseObject({
-    postureMinutes: PostureMinutes,
+    /** 그날 활동 요약 묶음이 하나도 없으면 `null`("기록 없음"), 하나라도 있으면 숫자(0 포함). */
+    postureMinutes: PostureMinutes.nullable(),
     byCamera: z.array(
       z.looseObject({
         deviceId: Uuid,

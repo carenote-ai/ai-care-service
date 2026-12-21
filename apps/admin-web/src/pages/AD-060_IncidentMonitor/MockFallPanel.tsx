@@ -38,7 +38,7 @@ function errorOutcome(error: unknown): Exclude<Outcome, null | { kind: "sent" }>
   return { kind: "error", message: "모의 낙상을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.", incidentId: null };
 }
 
-export function MockFallPanel() {
+export function MockFallPanel({ onSent }: { onSent?: () => void } = {}) {
   const { api } = useServices();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [deviceId, setDeviceId] = useState<string | null>(null);
@@ -78,6 +78,7 @@ export function MockFallPanel() {
     try {
       const incident = await api.sendMockFall({ deviceId: chosen.deviceId, scenario });
       setOutcome({ kind: "sent", incident });
+      onSent?.();
     } catch (error) {
       setOutcome(errorOutcome(error));
     } finally {

@@ -26,6 +26,7 @@ export function incident(n: number, overrides: Partial<IncidentListItem> = {}): 
     action: null,
     outcome: null,
     emergencyCall: null,
+    closeMethod: null,
     myPermissions: { view: "RECORD", contactViewUntil: null },
     ...overrides,
   };

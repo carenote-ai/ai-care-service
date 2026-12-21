@@ -1,7 +1,7 @@
 // 화면 시험 도우미: mock 서버와 연결한 앱을 메모리 라우터에 그립니다.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, type RenderResult } from "@testing-library/react";
-import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from "react-router-dom";
 import { App } from "../App.js";
 import { createMockServer, createMemoryCookieJar, type CookieJar, type MockServer } from "../mocks/mockServer.js";
 import type { AlertFeedback } from "../features/emergency/feedback.js";
@@ -70,10 +70,11 @@ export function createHarness(
   return { server, services, cookieJar, feedback };
 }
 
-/** 시험이 라우터의 `navigate`를 꺼내 쓰게 합니다(주소로 직접 가는 경우 흉내). */
-export const router: { navigate: NavigateFunction | null } = { navigate: null };
+/** 시험이 라우터의 `navigate`를 꺼내 쓰고(주소로 직접 가는 경우 흉내), 지금 주소(`location`)를 읽게 합니다. */
+export const router: { navigate: NavigateFunction | null; location: Location | null } = { navigate: null, location: null };
 function NavigateProbe() {
   router.navigate = useNavigate();
+  router.location = useLocation();
   return null;
 }
 

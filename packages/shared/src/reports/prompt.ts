@@ -191,8 +191,8 @@ const GUARDIAN_FALL_RESULT: Record<string, string> = {
 export function buildGuardianInput(content: Pick<DailyReportContent, "header" | "overallStatus" | "activity" | "incidents">, visitLogs: ReadonlyArray<{ serviceType: string | null; startTime: string | null }>): GuardianInput {
   const { overallStatus, activity } = content;
   const label = (field: keyof GuardianInput["status"]): string => GUARDIAN_STATUS_LABEL[field][overallStatus[field]] ?? NONE;
-  const { standing, sitting, lying, absent } = activity.postureMinutes;
-  // 자료가 없는 날은 네 값이 모두 0입니다. "움직임이 없었다"로 읽히지 않게 빈 값으로 보냅니다.
+  const { standing, sitting, lying, absent } = activity.postureMinutes ?? { standing: 0, sitting: 0, lying: 0, absent: 0 };
+  // 자료가 없는 날(`null`, 옛 본문은 네 값이 모두 0)은 "움직임이 없었다"로 읽히지 않게 빈 값으로 보냅니다.
   const hasActivity = standing + sitting + lying + absent > 0;
   const falls = content.incidents.filter((incident) => incident.type === "FALL");
   return {

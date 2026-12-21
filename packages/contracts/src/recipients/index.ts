@@ -17,7 +17,8 @@
 import { z } from "zod";
 import { CursorQuery, DateOnly, DateTime, TimeOfDay, Uuid } from "../common.js";
 import { DashboardLevel } from "../data/monitoring.js";
-import { BenefitType, CareGroup, CameraLocation, IncidentType, RecipientStatus, Role } from "../enums/index.js";
+import { ActivationMissing, BenefitType, CareGroup, CameraLocation, IncidentType, RecipientStatus, Role } from "../enums/index.js";
+import { UserAbsence } from "../users/index.js";
 
 // ── 입력 항목 (F-RCP-02 표) ──
 
@@ -126,6 +127,12 @@ export const RecipientListQuery = CursorQuery.extend({
 export type RecipientListQuery = z.infer<typeof RecipientListQuery>;
 
 /**
+ * 운영 중 전환의 못 채운 조건 `activationMissing` (담당자 응답, 명세 06장 2-2·8-4, F-RCP-02 7번, 부록 B 356번 `[제안]`, #953).
+ * `PREPARING` 대상자에만 싣고 운영 중·종료 대상자에는 칸이 없습니다. 서버가 운영 중 전환 검사와 같은 함수로 계산합니다.
+ */
+export const ActivationMissingField = z.array(ActivationMissing).optional();
+
+/**
  * 목록의 `data[]` 한 항목 (담당자·관리자). 상세 주소·전화번호·비상연락망·건강정보는 싣지 않습니다(허용 목록).
  * `addressCheckRequiredAt`은 관리자 응답에만 값이 있고 담당자 응답에서는 `null`입니다.
  */
@@ -139,6 +146,7 @@ export const RecipientListItem = z.looseObject({
   agencyId: Uuid,
   serviceStartDate: DateOnly,
   addressCheckRequiredAt: DateTime.nullable(),
+  activationMissing: ActivationMissingField,
 });
 export type RecipientListItem = z.infer<typeof RecipientListItem>;
 
@@ -248,6 +256,8 @@ export const RecipientStaffDetail = z.strictObject({
   level: DashboardLevel,
   phone: z.string().nullable(),
   assignees: z.array(z.strictObject({ userId: Uuid, name: z.string(), role: Role, alertPriority: z.union([z.literal(1), z.literal(2)]).nullable() })),
+  /** 못 채운 조건(준비 중일 때만. 운영 중이면 칸이 없습니다). `ST-040`의 "운영 준비 중" 체크리스트가 씁니다. */
+  activationMissing: ActivationMissingField,
 });
 export type RecipientStaffDetail = z.infer<typeof RecipientStaffDetail>;
 
@@ -297,19 +307,6 @@ export const RecipientHasActiveIncidentDetails = z.object({
 });
 export type RecipientHasActiveIncidentDetails = z.infer<typeof RecipientHasActiveIncidentDetails>;
 
-/** `ACTIVE`로 바꾸기 위한 조건 가운데 못 채운 것 (F-RCP-02 1번, F-RCP-03 3·5번, 01장 2). */
-export const ActivationMissing = z.enum([
-  /** 1차·2차 담당자와 사회복지사 1명 이상이 배정돼 있지 않음 */
-  "ASSIGNMENT",
-  "COLLECTION_CONSENT",
-  "HEALTH_CONSENT",
-  /** 온라인 감지 폰이 1대도 없음 */
-  "ONLINE_DEVICE",
-  /** 1·2차 가운데 "수신 가능"이 아닌 담당자가 있음 */
-  "ALERT_UNREACHABLE",
-]);
-export type ActivationMissing = z.infer<typeof ActivationMissing>;
-
 /** 409 `RECIPIENT_ACTIVATION_NOT_READY`의 `details`. 못 채운 조건을 모두 담습니다. */
 export const RecipientActivationNotReadyDetails = z.object({
   missing: z.array(ActivationMissing).min(1),
@@ -351,5 +348,32 @@ export const RecipientAssignment = z.looseObject({
   role: Role,
   alertPriority: AlertPriority.nullable(),
   isAlertReachable: z.boolean(),
+  /**
+   * 그 담당자의 진행 중이거나 예정인 부재(F-RCP-06, `AD-042` 배정 탭의 부재 표시, 부록 B 101번). 없으면 `null`.
+   * 기간만 싣고 사유는 없습니다. 옛 서버의 응답도 읽도록 선택으로 둡니다.
+   */
+  absence: UserAbsence.nullable().optional(),
 });
 export type RecipientAssignment = z.infer<typeof RecipientAssignment>;
+
+/**
+ * 배정 후보 `GET /recipients/{recipientId}/assignable-staff` (관리자, 배정된 사회복지사)의 `data[]` 한 항목
+ * (명세 06장 2-2, F-RCP-03 1번, 부록 B 356번 `[제안]`, 보안 확인 전). 그 대상자 기관의 `ACTIVE` 생활지원사·사회복지사입니다.
+ * 필드는 아래 허용 목록뿐입니다(전화번호·이메일 없음). 커서 없이 전체를 줍니다.
+ * `isAlertReachable`은 `RecipientAssignment`와 같은 "수신 가능" 값입니다(F-RCP-03 5번).
+ */
+export const AssignableStaffItem = z.strictObject({
+  userId: Uuid,
+  name: z.string(),
+  role: z.enum(["CARE_WORKER", "SOCIAL_WORKER"]),
+  isAlertReachable: z.boolean(),
+});
+export type AssignableStaffItem = z.infer<typeof AssignableStaffItem>;
+
+/**
+ * 사회복지사가 `PUT /recipients/{recipientId}/assignments`에서 자기 자신을 뺐을 때의 400 `VALIDATION_FAILED` `details`
+ * (F-RCP-03 1번, 부록 B 356번 `[제안]`). 오류 코드·상태 코드는 기존 그대로이고 `details`만 이 모양입니다.
+ * 입력값은 담지 않습니다(`ValidationFailedDetails`와 같은 원칙).
+ */
+export const AssignmentSelfRequiredDetails = z.strictObject({ assignments: z.literal("self_required") });
+export type AssignmentSelfRequiredDetails = z.infer<typeof AssignmentSelfRequiredDetails>;

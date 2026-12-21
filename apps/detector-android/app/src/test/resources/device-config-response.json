@@ -4,7 +4,7 @@
     "profile": "operation",
     "minSupportedAppVersion": null,
     "device": { "location": "LIVING_ROOM", "label": "거실", "floorLineY": 0.82, "isDemoModeAllowed": false },
-    "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true },
+    "recipient": { "sleepStart": "22:00", "sleepEnd": "06:00", "isLiveVideoConsented": true, "status": "ACTIVE" },
     "detection": {
       "lying": {
         "torsoAngleDeg": 60, "stillWindowSec": 60, "stillMoveRatio": 0.05, "baselineRatio": 2.0, "baselineDays": 7,
@@ -25,6 +25,7 @@
         "statePollSec": 60, "statePollIncidentSec": 30, "incidentUnreachableStopMin": 30
       },
       "incident": { "skeletonStreamFps": 5 },
+      "live": { "videoWidth": 640, "videoHeight": 480, "videoFps": 15, "streamResumeHoldSec": 120 },
       "shadow": { "recordThreshold": 0.58, "recordMinIntervalSec": 300, "recordMaxPerDay": 20, "modelSha256": null }
     }
   },

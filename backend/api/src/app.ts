@@ -24,6 +24,7 @@ import { signupRoutes, type SignupRoutesDeps } from "./users/signup.routes.js";
 import { agencyRoutes, type AgencyRoutesDeps } from "./agencies/agencies.routes.js";
 import { adminOverviewRoutes, type AdminOverviewRoutesDeps } from "./admin-overview/overview.routes.js";
 import { settingsRoutes, type SettingsRoutesDeps } from "./settings/settings.routes.js";
+import { testAnalysisRoutes, type TestAnalysisRoutesDeps } from "./test-analyses/test-analyses.routes.js";
 import { deviceStateRoutes, type DeviceStateDeps } from "./devices/device-state.routes.js";
 import { deviceConfigRoutes, type DeviceConfigDeps } from "./devices/device-config.routes.js";
 import { mockFallRoutes, type MockFallRoutesDeps } from "./mock-falls/mock-falls.routes.js";
@@ -88,6 +89,8 @@ export interface BuildAppOptions {
   recipientDevices?: RecipientDevicesDeps;
   /** 설정값 조회 `GET /settings/detection`(#198). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
   settings?: SettingsRoutesDeps;
+  /** 검증용 영상 분석 `POST /test-analyses`(#195). 없으면 그 경로를 등록하지 않습니다. */
+  testAnalyses?: TestAnalysisRoutesDeps;
   /** 관리자 개요 `GET /admin/overview`(#191). 없으면 그 경로를 등록하지 않습니다. */
   adminOverview?: AdminOverviewRoutesDeps;
   /** 서버 없이 본 기록 올리기 `POST /offline-view-logs`(#123). 없으면 그 경로를 등록하지 않습니다(토큰 서명 키가 없는 환경, DB 없이 도는 시험). */
@@ -102,6 +105,8 @@ export interface BuildAppOptions {
   live?: LiveRoutesDeps;
   /** `/metrics`를 읽을 때 체인·알림·조치·119 지표를 다시 셀 DB(F-OPS-02, #168). 없으면 그 지표는 비어 있습니다(DB 없이 도는 시험). */
   serviceMetricsDb?: Pick<DbExecutor, "execute">;
+  /** API 문서(`/api/docs`, `/api/docs/json`)를 열지. 개발 환경에서만 켭니다(#898). 없으면 열지 않습니다. */
+  isDocsEnabled?: boolean;
 }
 
 /** 모든 API 경로 앞에 붙는 접두사 (공통 규약 5-1) */
@@ -119,13 +124,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerCommon(app, { logger });
 
   // OpenAPI 문서는 라우트에 단 zod 스키마(contracts 스키마)에서 만듭니다. 라우트를 더하면 문서에 바로 보입니다.
-  await app.register(fastifySwagger, {
-    openapi: {
-      info: { title: "AI 돌봄 서비스 API", version: "0.0.0" },
-    },
-    transform: jsonSchemaTransform,
-  });
-  await app.register(fastifySwaggerUi, { routePrefix: DOCS_PATH });
+  // 개발 환경에서만 엽니다(#898). 닫으면 문서 경로는 다른 없는 경로처럼 404입니다.
+  if (options.isDocsEnabled === true) {
+    await app.register(fastifySwagger, {
+      openapi: {
+        info: { title: "AI 돌봄 서비스 API", version: "0.0.0" },
+      },
+      transform: jsonSchemaTransform,
+    });
+    await app.register(fastifySwaggerUi, { routePrefix: DOCS_PATH });
+  }
 
   // 상태 확인 경로는 접두사가 없습니다 (명세 06장 1).
   app.get("/health", { schema: { tags: ["ops"], summary: "살아 있음 확인 (의존성 확인 없음)" } }, async (request) =>
@@ -237,6 +245,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.settings) {
         await v1.register(settingsRoutes(options.settings));
+      }
+      if (options.testAnalyses) {
+        await v1.register(testAnalysisRoutes(options.testAnalyses));
       }
       if (options.live) {
         await v1.register(liveRoutes(options.live));

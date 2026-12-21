@@ -1,5 +1,7 @@
 import { randomInt } from "node:crypto";
 import type {
+  AssignableStaffItem,
+  AssignmentSelfRequiredDetails,
   RecipientAdminDetail,
   RecipientAssignment,
   RecipientAssignmentsReplaceRequest,
@@ -28,11 +30,12 @@ import { createAuditStore, type schema } from "@ai-care/shared/db";
 import { notifyReassignedAssignees } from "@ai-care/shared/escalation";
 import { kstAge } from "@ai-care/shared/incident";
 import { createOutboxContext, type Outbox } from "@ai-care/shared/queue";
-import { countOnlineDevices, evaluateActivation, loadAlertReachability, loadAssignmentFacts } from "@ai-care/shared/recipients";
+import { countOnlineDevices, evaluateActivation, loadActivationMissing, loadAlertReachability, loadAssignmentFacts, tryActivateRecipient } from "@ai-care/shared/recipients";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
-import { assertRecipientAccess } from "../auth/assignment.js";
+import { assertRecipientAccess, canAccessRecipient } from "../auth/assignment.js";
 import { countFalseAutoCalls } from "../incidents/false-auto-calls.js";
+import { listAbsences } from "../users/absence.service.js";
 import { loadDeviceSummaries, loadOpenIncidents, loadVisitLogsToday } from "./dashboard.repository.js";
 import { dashboardStateOf } from "./dashboard.rules.js";
 import * as repo from "./recipients.repository.js";
@@ -76,8 +79,11 @@ const iso = (date: Date | null): string | null => (date ? date.toISOString() : n
 
 const CursorPayload = z.object({ code: z.string() });
 
-/** 사회복지사의 수정 요청에 있으면 403 `AUTH_ROLE_FORBIDDEN`인 관리자 전용 필드(부록 B 352번). 보호자 공유 알림은 관리자가 켜고 끕니다(F-RCP-04 3). */
-const ADMIN_ONLY_UPDATE_FIELDS = ["status", "agencyId", "isAddressCheckResolved", "isGuardianAlertEnabled"] as const;
+/**
+ * 사회복지사가 보내면 403 `AUTH_ROLE_FORBIDDEN`인 필드. `status`는 `INACTIVE`(운영 종료)만 사회복지사에게 열려 있어 따로 봅니다.
+ * 보호자 공유 알림(`isGuardianAlertEnabled`)은 배정된 사회복지사도 켜고 끕니다(F-RCP-02 6번·F-RCP-04 3번, 부록 B 356번, 보안 확인 전, #958).
+ */
+const ADMIN_ONLY_UPDATE_FIELDS = ["agencyId", "isAddressCheckResolved"] as const;
 
 type ListRow = Pick<
   repo.RecipientRow,
@@ -157,6 +163,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       status: row.status,
       // 대시보드 카드와 같은 색이 되도록 오늘 안부확인 규칙 알림도 넣습니다(#161).
       level: dashboardStateOf({ openIncidents, devices, hasVisitFlag: visits.flagged.has(row.id) }).level,
+      // 준비 중일 때만 못 채운 조건을 싣습니다(F-RCP-02 7번, 부록 B 356번). 운영 중·종료 대상자에는 칸이 없습니다.
+      ...(row.status === "PREPARING" ? { activationMissing: await loadActivationMissing(db, row.id, offlineThresholdSec) } : {}),
       phone: row.phoneEnc ? await cipher.decrypt("phone", row.phoneEnc) : null,
       assignees: assignees.map((assignee) => ({
         userId: assignee.userId,
@@ -173,12 +181,18 @@ export function createRecipientsService(deps: RecipientsDeps) {
       executor,
       rows.map((row) => row.userId),
     );
+    // 배정 탭의 부재 표시(F-RCP-06, #194): 진행 중이거나 예정인 부재의 기간만 싣습니다.
+    const absences = await listAbsences(
+      executor,
+      rows.map((row) => row.userId),
+    );
     return rows.map((row) => ({
       userId: row.userId,
       name: row.name,
       role: row.role,
       alertPriority: row.alertPriority === 1 || row.alertPriority === 2 ? row.alertPriority : null,
       isAlertReachable: reachable.get(row.userId) ?? false,
+      absence: absences.get(row.userId) ?? null,
     }));
   }
 
@@ -266,8 +280,7 @@ export function createRecipientsService(deps: RecipientsDeps) {
         if (!self || self.deletedAt !== null || self.status !== "ACTIVE" || self.agencyId === null) {
           throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         }
-        // 보호자 공유 알림은 관리자가 켭니다(F-RCP-04 3). 사회복지사 등록은 꺼진 채로만 만듭니다.
-        if (body.isGuardianAlertEnabled) throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+        // 보호자 공유 알림은 사회복지사도 켜서 등록할 수 있습니다(F-RCP-02 6번, 부록 B 356번, 보안 확인 전, #958).
         agencyId = self.agencyId;
       } else if (body.agencyId === undefined) {
         // 관리자는 소속 기관이 필수입니다(계약은 사회복지사를 위해 선택 항목으로 둠, 부록 B 352번).
@@ -333,7 +346,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
 
     /**
      * `PATCH /recipients/{recipientId}` (관리자, 배정된 사회복지사) — 보낸 필드만 고칩니다.
-     * 사회복지사는 배정된 대상자만 고치고(403 `RECIPIENT_NOT_ASSIGNED`), 관리자 전용 필드를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 사회복지사는 배정된 대상자만 고치고(403 `RECIPIENT_NOT_ASSIGNED`), 관리자 전용 필드나 `INACTIVE`가 아닌 `status`를 보내면 아무것도 바꾸지 않고 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 운영 종료의 진행 중 사건 검사는 관리자와 같습니다(#958).
      * 사회복지사의 응답은 `RecipientDetail`입니다(부록 B 352번).
      * `ACTIVE`로 바꾸려면 조건이 모두 맞아야 하고(409 `RECIPIENT_ACTIVATION_NOT_READY`), `INACTIVE`로 바꾸려면 진행 중인 사건이 없어야 합니다
      * (409 `RECIPIENT_HAS_ACTIVE_INCIDENT`, 응답에 켜져 있는 감지 폰 수). 행을 잠그고 한 트랜잭션에서 검사합니다.
@@ -343,7 +357,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       const bySocialWorker = actor.role === "SOCIAL_WORKER";
       if (bySocialWorker) {
         await assertRecipientAccess(db, actor, recipientId);
-        if (ADMIN_ONLY_UPDATE_FIELDS.some((field) => body[field] !== undefined)) {
+        // 상태는 운영 종료(`INACTIVE`)로만 바꿉니다. `ACTIVE`면 아무것도 바꾸지 않고 403입니다(F-RCP-02 6번). `PREPARING`은 계약 `RecipientStatusChange`가 먼저 400으로 거릅니다.
+        if (ADMIN_ONLY_UPDATE_FIELDS.some((field) => body[field] !== undefined) || (body.status !== undefined && body.status !== "INACTIVE")) {
           throw appErrorOf("AUTH_ROLE_FORBIDDEN");
         }
       } else if (actor.role !== "ADMIN") {
@@ -352,7 +367,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
       if (body.agencyId !== undefined && !(await repo.agencyExists(db, body.agencyId))) {
         throw validationFailed([{ field: "agencyId", reason: "not_found" }]);
       }
-      return db.transaction(async (tx) => {
+      let pendingIds: readonly string[] = [];
+      const result = await db.transaction(async (tx) => {
         const current = await repo.findRecipient(tx, recipientId, { forUpdate: true });
         if (!current) {
           throw notFound();
@@ -444,8 +460,20 @@ export function createRecipientsService(deps: RecipientsDeps) {
             traceId,
           });
         }
-        return bySocialWorker ? baseDetailOf(tx, row) : detailOf(tx, row);
+        // 동의일을 저장했으면 운영 조건을 다시 검사합니다(F-RCP-02 7번). 방금 `ACTIVE`로 바뀐 요청이면 `PREPARING`이 아니라 아무것도 하지 않습니다.
+        let latest = row;
+        if (body.collectionConsentedAt || body.healthConsentedAt) {
+          const ctx = createOutboxContext(tx);
+          const activated = await tryActivateRecipient(ctx, { recipientId, offlineThresholdSec, trigger: "CONSENT_SAVED", traceId });
+          pendingIds = ctx.pendingIds;
+          if (activated) {
+            latest = (await repo.findRecipient(tx, recipientId)) ?? row;
+          }
+        }
+        return bySocialWorker ? baseDetailOf(tx, latest) : detailOf(tx, latest);
       });
+      await deps.outbox.publishNow(pendingIds);
+      return result;
     },
 
     /** `GET /recipients/{recipientId}/assignments` — 관리자와 그 대상자에 배정된 담당자. 담당자마다 "수신 가능" 여부를 싣습니다. */
@@ -458,14 +486,44 @@ export function createRecipientsService(deps: RecipientsDeps) {
     },
 
     /**
-     * `PUT /recipients/{recipientId}/assignments` (관리자) — 전체 교체. 한 트랜잭션에서 대상자 행을 잠그고 검사한 뒤 바꿉니다.
+     * `GET /recipients/{recipientId}/assignable-staff` (관리자, 배정된 사회복지사) — 배정 후보(F-RCP-03 1번, 부록 B 356번 `[제안]`, 보안 확인 전).
+     * 그 대상자 기관의 `ACTIVE` 생활지원사·사회복지사이고 항목은 `userId`, `name`, `role`, `isAlertReachable`뿐입니다(전화번호·이메일 없음).
+     * 배정되지 않은 사회복지사는 403 `RECIPIENT_NOT_ASSIGNED`, 그 밖의 역할은 라우터가 403 `AUTH_ROLE_FORBIDDEN`으로 막습니다.
+     */
+    async listAssignableStaff(actor: RecipientActor, recipientId: string): Promise<AssignableStaffItem[]> {
+      if (actor.role !== "ADMIN" && actor.role !== "SOCIAL_WORKER") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
+      await assertRecipientAccess(db, actor, recipientId);
+      const recipient = await repo.findRecipient(db, recipientId);
+      if (!recipient) {
+        throw notFound();
+      }
+      const rows = await repo.listAssignableStaff(db, recipient.agencyId);
+      const reachable = await loadAlertReachability(
+        db,
+        rows.map((row) => row.userId),
+      );
+      return rows.map((row) => ({ userId: row.userId, name: row.name, role: row.role, isAlertReachable: reachable.get(row.userId) ?? false }));
+    },
+
+    /**
+     * `PUT /recipients/{recipientId}/assignments` (관리자, 배정된 사회복지사) — 전체 교체. 한 트랜잭션에서 대상자 행을 잠그고 검사한 뒤 바꿉니다.
      * 같은 사람이 겹치거나(1차·2차가 같은 사람 포함) 같은 순서가 둘이면 409 `ASSIGNMENT_CONFLICT`.
      * 1차·2차 각 1명, 사회복지사 1명 이상, 같은 기관의 `ACTIVE` 생활지원사·사회복지사가 아니면 400 `VALIDATION_FAILED`.
      * 진행 중인 사건이 있어도 바꿀 수 있고, 이전 담당자의 접근은 배정을 지우는 순간 끊깁니다(접근 확인이 이 표를 읽음).
      * 1·2차가 바뀌면 같은 트랜잭션에서 진행 중인 사건을 새 담당자에게 긴급 알림으로 보냅니다(#103 할 일 8, `notifyReassignedAssignees`).
      * 타이머는 다시 잡지 않고, 예약된 다음 알림은 넘어갈 때의 배정을 읽어 새 담당자에게 갑니다. 이전 담당자 앞으로 남은 단계 알림은 워커가 버립니다.
+     * 사회복지사(부록 B 356번 `[제안]`, 보안 확인 전)는 배정된 대상자만 바꾸고(403 `RECIPIENT_NOT_ASSIGNED`, 대상자 행을 잠근 뒤 다시 확인),
+     * 자신을 빼면 400 `VALIDATION_FAILED`(`details: { assignments: "self_required" }`)입니다. 빼면 그 대상자를 다시 볼 수 없기 때문입니다.
      */
     async replaceAssignments(actor: RecipientActor, recipientId: string, body: RecipientAssignmentsReplaceRequest, traceId: string): Promise<RecipientAssignment[]> {
+      const bySocialWorker = actor.role === "SOCIAL_WORKER";
+      if (bySocialWorker) {
+        await assertRecipientAccess(db, actor, recipientId);
+      } else if (actor.role !== "ADMIN") {
+        throw appErrorOf("AUTH_ROLE_FORBIDDEN");
+      }
       const requested = body.assignments;
       const userIds = requested.map((item) => item.userId);
       const primaryCount = requested.filter((item) => item.alertPriority === 1).length;
@@ -478,6 +536,16 @@ export function createRecipientsService(deps: RecipientsDeps) {
         const recipient = await repo.findRecipient(tx, recipientId, { forUpdate: true });
         if (!recipient) {
           throw notFound();
+        }
+        if (bySocialWorker) {
+          // 행을 잠근 뒤 배정을 다시 확인합니다. 앞의 확인과 이 사이에 다른 요청이 이 사회복지사를 뺐을 수 있습니다.
+          if (!(await canAccessRecipient(tx, actor, recipientId))) {
+            throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+          }
+          if (!userIds.includes(actor.userId)) {
+            const details: AssignmentSelfRequiredDetails = { assignments: "self_required" };
+            throw appErrorOf("VALIDATION_FAILED", details);
+          }
         }
         const candidates = new Map((await repo.findUsersByIds(tx, userIds)).map((user) => [user.id, user]));
         const issues: FieldIssue[] = [];
@@ -520,7 +588,6 @@ export function createRecipientsService(deps: RecipientsDeps) {
         }
         const ctx = createOutboxContext(tx);
         await notifyReassignedAssignees(ctx, { recipientId, change: { newAssignees } });
-        pendingIds = ctx.pendingIds;
         if (addedCount + removedCount + priorityChangedCount > 0) {
           await audit(tx).record({
             action: "ASSIGNMENT_CHANGED",
@@ -538,6 +605,9 @@ export function createRecipientsService(deps: RecipientsDeps) {
             traceId,
           });
         }
+        // 배정을 저장했으면 운영 조건을 다시 검사합니다(F-RCP-02 7번).
+        await tryActivateRecipient(ctx, { recipientId, offlineThresholdSec, trigger: "ASSIGNMENT_SAVED", traceId });
+        pendingIds = ctx.pendingIds;
         return assignmentsOf(tx, recipientId);
       });
       await deps.outbox.publishNow(pendingIds);

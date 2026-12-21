@@ -70,7 +70,7 @@ abstract class GenerateTestDetectionConfig : DefaultTask() {
             Regex("""const val KEY_\w+ = "(\w+)\.(\w+)"""").findAll(file.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
         }
         if (keys.isEmpty()) {
-            throw GradleException("DeviceConfig.kt·DetectionRules.kt·LyingRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
+            throw GradleException("DeviceConfig.kt·DetectionRules.kt·LyingRules.kt·ShadowRecordRules.kt에서 앱이 읽는 키(KEY_ 상수)를 찾지 못했습니다.")
         }
         fun snake(key: String) = key.replace(Regex("([A-Z])")) { "_" + it.value.lowercase() }
         val missing = keys.filter { (section, key) -> (common[section] as? Map<*, *>)?.containsKey(snake(key)) != true }
@@ -131,6 +131,7 @@ val generateTestDetectionConfig = tasks.register<GenerateTestDetectionConfig>("g
         layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DeviceConfig.kt"),
         layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/DetectionRules.kt"),
         layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/LyingRules.kt"),
+        layout.projectDirectory.file("src/main/kotlin/cloud/carenoteai/detect/config/ShadowRecordRules.kt"),
     )
     outputDir.set(layout.buildDirectory.dir("generated/detector/test-config"))
 }
@@ -229,6 +230,16 @@ tasks.withType<Test>().configureEach {
     )
 }
 
+// 섀도 낙상 모델 추론(#596)의 ONNX Runtime은 실기기(ARM)용만 넣습니다. x86·x86_64용(약 43MB)을 빼 APK가 덜 커지게 합니다.
+// x86 에뮬레이터에서는 모델을 열지 못해 섀도 점수가 `null`이고(03 F-DET-02 "못 냈을 때"), 규칙 판정·경보·전송은 그대로입니다.
+android {
+    packaging {
+        jniLibs {
+            excludes += setOf("lib/x86/libonnxruntime*.so", "lib/x86_64/libonnxruntime*.so")
+        }
+    }
+}
+
 dependencies {
     val cameraVersion = "1.7.0"
     implementation("androidx.core:core-ktx:1.19.1")
@@ -251,6 +262,8 @@ dependencies {
     implementation("io.livekit:livekit-android:2.32.0")
     // 송출 연결을 코루틴 하나로 돌립니다(LiveKit이 이미 끌고 오는 판).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // 섀도 낙상 모델 추론(이슈 #596, 03 F-DET-02). 모델 파일은 APK에 넣지 않고 원격으로 받습니다(#651).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 
     testImplementation("junit:junit:4.13.2")
     // 단위 시험(JVM)에서 android.jar의 org.json 빈 구현 대신 실제 구현을 씁니다.

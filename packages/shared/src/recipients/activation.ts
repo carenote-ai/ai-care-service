@@ -39,7 +39,7 @@ export function evaluateActivation(facts: ActivationFacts): ActivationMissing[] 
   return missing;
 }
 
-const { devices, recipientAssignments, users } = schema;
+const { devices, recipientAssignments, recipients, users } = schema;
 
 /**
  * 켜져 있는(온라인) 감지 폰 수. 기기 상태가 `ACTIVE`이고 마지막 heartbeat가 `offlineThresholdSec`초 안인 기기입니다.
@@ -69,4 +69,25 @@ export async function loadAssignmentFacts(db: DbExecutor, recipientId: string): 
     .where(eq(recipientAssignments.recipientId, recipientId));
   const reachable = await loadAlertReachability(db, rows.map((row) => row.userId));
   return rows.map((row) => ({ ...row, isReachable: reachable.get(row.userId) ?? false }));
+}
+
+/**
+ * 대상자의 못 채운 조건을 읽어서 계산합니다(`activationMissing`, 담당자 응답 8-4·2-2). 자동 전환·수동 전환과 같은 `evaluateActivation`입니다.
+ * 대상자가 없으면 빈 목록입니다. 상태는 보지 않으니 `PREPARING`일 때만 부르세요.
+ */
+export async function loadActivationMissing(db: DbExecutor, recipientId: string, offlineThresholdSec: number): Promise<ActivationMissing[]> {
+  const [row] = await db
+    .select({ collectionConsentedAt: recipients.collectionConsentedAt, healthConsentedAt: recipients.healthConsentedAt })
+    .from(recipients)
+    .where(eq(recipients.id, recipientId))
+    .limit(1);
+  if (!row) {
+    return [];
+  }
+  return evaluateActivation({
+    assignments: await loadAssignmentFacts(db, recipientId),
+    collectionConsentedAt: row.collectionConsentedAt,
+    healthConsentedAt: row.healthConsentedAt,
+    onlineDeviceCount: await countOnlineDevices(db, recipientId, offlineThresholdSec),
+  });
 }

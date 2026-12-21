@@ -45,7 +45,7 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
             "status=FAILED: 관리자의 발송 실패 이력(커서, 최신순, 알림 문구 없음). status 없음: 내 알림함(커서, 최신순, 긴급·일반 channel 거르기). 본인에게 보낸 알림만, 접근이 끊긴 대상자의 알림은 뺌",
           querystring: z.union([FailedNotificationListQuery, NotificationInboxQuery.extend({ status: z.never().optional() })]),
         },
-        preHandler: guard({ roles: [...REPORTERS, "ADMIN"] }),
+        onRequest: guard({ roles: [...REPORTERS, "ADMIN"] }),
       },
       async (request, reply) => {
         const user = requireAuthUser(request);
@@ -69,7 +69,7 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
           summary: "알림 1건의 문구와 대상. 받는 사람 본인만(아니면 404). 사건 알림은 지금도 대상자에 접근할 수 있어야 함",
           params: z.object({ notificationId: Uuid }),
         },
-        preHandler: guard({ roles: CONTENT_READERS }),
+        onRequest: guard({ roles: CONTENT_READERS }),
       },
       async (request, reply) => {
         const user = requireAuthUser(request);
@@ -102,7 +102,7 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
           params: z.object({ notificationId: Uuid }),
           body: NotificationEventRequest,
         },
-        preHandler: async (request) => {
+        onRequest: async (request) => {
           if (request.headers.authorization !== undefined) {
             await userGuard(request);
           }

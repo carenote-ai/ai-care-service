@@ -1,0 +1,63 @@
+# LiveKit(실시간 영상) 끄기(SPEC-livekit "켜고 끄기"). livekit 0대 → media 노드 그룹 0대. 꺼지면 스켈레톤 열람만 됩니다.
+# 클러스터가 없으면(이미 밤 삭제됨) 할 일이 없어 그대로 끝냅니다.
+name: infra-media-down
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-lifecycle
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: ap-northeast-2
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  down:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - name: livekit 0대, media 노드 0대
+        id: down
+        run: |
+          if ! aws eks describe-cluster --name ai-care >/dev/null 2>&1; then
+            echo "클러스터가 없어 건너뜁니다(이미 삭제됨)"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          aws eks update-kubeconfig --name ai-care >/dev/null
+          kubectl -n media scale deploy livekit --replicas=0
+          # shellcheck disable=SC2016  # 작은따옴표 안 백틱은 JMESPath 문자열
+          ng=$(aws eks list-nodegroups --cluster-name ai-care --query 'nodegroups[?starts_with(@,`media`)]|[0]' --output text)
+          aws eks update-nodegroup-config --cluster-name ai-care --nodegroup-name "$ng" \
+            --scaling-config minSize=0,maxSize=1,desiredSize=0 >/dev/null
+          # 노드가 실제로 빠질 때까지(최대 10분). 요금은 인스턴스가 종료돼야 멈춤
+          for _ in $(seq 1 60); do
+            [[ -z "$(kubectl get nodes -l workload=media -o name)" ]] && exit 0
+            sleep 10
+          done
+          echo "::error::10분 안에 media 노드가 빠지지 않았습니다"
+          exit 1
+      - name: 결과 알림
+        if: always() && steps.down.outputs.skip != 'true'
+        run: |
+          if [[ "${{ job.status }}" == success ]]; then
+            msg="⚪ LiveKit 꺼짐. 실시간 영상 없이 스켈레톤 열람만 됩니다."
+          else
+            msg="🚨 LiveKit 끄기 실패. media 노드가 남아 있으면 비용이 나갑니다. 로그를 확인하고 다시 실행하세요."
+          fi
+          infra/scripts/discord-notify.sh "$msg"$'\n'"$RUN_URL"

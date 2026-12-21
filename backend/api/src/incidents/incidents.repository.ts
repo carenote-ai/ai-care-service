@@ -266,8 +266,17 @@ export async function findMyChainNotification(db: DbReader, incidentId: string, 
   const [row] = await db
     .select({ id: notifications.id, step: notifications.step })
     .from(notifications)
-    .where(and(eq(notifications.incidentId, incidentId), eq(notifications.userId, userId), inArray(notifications.step, [1, 2])))
-    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .where(
+      and(
+        eq(notifications.incidentId, incidentId),
+        eq(notifications.userId, userId),
+        // `registerActionTimer`가 열람을 체인 알림으로 보는 종류와 같게 맞춥니다.
+        inArray(notifications.type, ["INCIDENT_STEP", "LYING_CHECK"]),
+        inArray(notifications.step, [1, 2]),
+      ),
+    )
+    // 시각이 같으면 높은 단계가 먼저 옵니다.
+    .orderBy(desc(notifications.createdAt), desc(notifications.step), desc(notifications.id))
     .limit(1);
   if (!row || (row.step !== 1 && row.step !== 2)) return null;
   return { id: row.id, step: row.step };
@@ -481,6 +490,7 @@ export interface ListPageRow {
   timerPhase: IncidentRow["timerPhase"];
   timerDueAt: Date | null;
   outcome: IncidentRow["outcome"];
+  closeMethod: IncidentRow["closeMethod"];
 }
 
 /** 쪽에 들어간 사건의 줄 내용. 상세 주소·전화번호·건강정보 칸은 읽지 않습니다. */
@@ -502,6 +512,7 @@ export async function listPageRows(db: DbReader, incidentIds: readonly string[])
       timerPhase: incidents.timerPhase,
       timerDueAt: incidents.timerDueAt,
       outcome: incidents.outcome,
+      closeMethod: incidents.closeMethod,
     })
     .from(incidents)
     .innerJoin(recipients, eq(recipients.id, incidents.recipientId))

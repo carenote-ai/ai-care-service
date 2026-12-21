@@ -52,6 +52,8 @@ export function escapeHtml(value: string): string {
 }
 
 function renderValue(value: unknown, field: string): string {
+  // 그날 활동 요약 묶음이 없으면 `postureMinutes`는 `null`입니다(명세 06장 8-1, 부록 B 358번). 다른 칸의 `null`은 "-"입니다.
+  if (value === null && field === "postureMinutes") return "기록 없음";
   if (value === null || value === undefined || value === "") return "-";
   if (Array.isArray(value)) {
     return value.length === 0 ? "-" : `<ul>${value.map((item) => `<li>${renderValue(item, field)}</li>`).join("")}</ul>`;
