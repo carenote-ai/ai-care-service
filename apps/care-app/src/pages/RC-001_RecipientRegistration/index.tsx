@@ -1,6 +1,6 @@
 import { Alert, Button } from "@ai-care/ui";
 import { useEffect, useRef, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { RegisterError, type RegisterFailure } from "../../recipientPhone/phoneSession.js";
 import { cameraQrScanner, type QrScanner } from "../../recipientPhone/qrScanner.js";
 import { usePhoneStatus, useRecipientPhoneSession } from "../../recipientPhone/RecipientPhoneProvider.js";
@@ -71,6 +71,12 @@ export function RecipientRegistration({ scanner = cameraQrScanner }: RecipientRe
       <Button size="large" onClick={() => void startScan()} disabled={scanning || !supported}>
         {scanning ? "QR을 찾는 중" : "QR 찍기"}
       </Button>
+      {/* 담당자·보호자가 로그인 화면에서 잘못 들어왔을 때 돌아가는 길(이슈 1074). 연결이 끊겨 돌아온 대상자 폰에는 두지 않습니다. */}
+      {status !== "revoked" ? (
+        <Link to={ROUTES.login} className="text-meta text-fg-subtle underline">
+          담당자·보호자 로그인으로 돌아가기
+        </Link>
+      ) : null}
     </main>
   );
 }
