@@ -119,7 +119,7 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
   const back = () => (isSocialWorker ? navigate(ROUTES.socialWorkerReports) : navigate(-1));
 
   return (
-    <AppShell title={title} onBack={back}>
+    <AppShell title={title} onBack={back} wide>
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
