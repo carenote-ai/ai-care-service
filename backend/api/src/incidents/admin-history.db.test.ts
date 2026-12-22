@@ -22,7 +22,7 @@ const PHONE_PLAIN = "010-9999-8888";
 const TITLE_PLAIN = "가상 긴급 알림 제목";
 const BODY_PLAIN = "가상대상자님 낙상 감지 본문";
 
-const { agencies, auditLogs, devices, emergencyCalls, incidentActions, incidentDevices, incidentEvents, incidents, notificationEvents, notifications, recipientAssignments, recipients, users } = schema;
+const { agencies, auditLogs, devices, emergencyCalls, guardians, incidentActions, incidentDevices, incidentEvents, incidents, notificationEvents, notifications, recipientAssignments, recipients, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 type Role = (typeof users.$inferInsert)["role"];
 type IncidentInsert = typeof incidents.$inferInsert;
@@ -242,7 +242,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
   const auditRows = (incidentId: string) => db.select().from(auditLogs).where(and(eq(auditLogs.targetId, incidentId), eq(auditLogs.action, "INCIDENT_ADDRESS_VIEWED")));
 
   async function listAll(path: string, token: string, pageSize: number) {
-    const items: Array<{ id: string }> = [];
+    const items: Array<{ id: string; mockFall?: unknown }> = [];
     let cursor: string | null = null;
     for (let guard = 0; guard < 50; guard += 1) {
       const sep = path.includes("?") ? "&" : "?";
@@ -287,10 +287,38 @@ describe.skipIf(!TEST_DB_URL)("관리자 사건·119·발송 실패 이력 (#137
       expect(row.myPermissions).toEqual({ view: "RECORD", contactViewUntil: null });
       expect(row.emergencyCall).toEqual({ trigger: "NO_RESPONSE", isAccepted: true });
       expect(Object.keys(row).sort()).toEqual(
-        ["action", "cameras", "chain", "closeMethod", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort(),
+        ["action", "cameras", "chain", "closeMethod", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "mockFall", "myPermissions", "outcome", "recipient", "status", "type"].sort(),
       );
       expect(res.raw).not.toContain(ADDRESS_PLAIN);
       expect(res.raw).not.toContain(PHONE_PLAIN);
+    });
+
+    it("모의 낙상 사건은 mockFall에 각본과 누른 관리자를 싣고 일반 사건은 null이다. 담당자 목록·상세와 보호자 상세에는 키가 없다 (#1133)", async () => {
+      const s = await setup();
+      const admin = await makeUser("ADMIN");
+      const guardian = await makeUser("GUARDIAN");
+      await db.insert(guardians).values({ recipientId: s.recipient.id, userId: guardian.id, relationship: "자녀", linkedAt: new Date() });
+      const lying = await makeIncident(s, { isTest: true, mockFallScenario: "LYING", mockFallRequestedBy: admin.id });
+      const recover = await makeIncident(s, { isTest: true, mockFallScenario: "RECOVER", mockFallRequestedBy: admin.id });
+      const real = await makeIncident(s);
+
+      const path = `/incidents?recipientId=${s.recipient.id}`;
+      const adminRows = await listAll(path, asToken(admin), 20);
+      expect(adminRows).toHaveLength(3);
+      for (const row of adminRows) expect(IncidentListItem.safeParse(row).success).toBe(true);
+      const mockFallById = new Map(adminRows.map((row) => [row.id, row.mockFall]));
+      expect(mockFallById.get(lying.id)).toEqual({ scenario: "LYING", requestedBy: admin.id });
+      expect(mockFallById.get(recover.id)).toEqual({ scenario: "RECOVER", requestedBy: admin.id });
+      expect(mockFallById.get(real.id)).toBeNull();
+
+      const staffRows = await listAll(path, asToken(s.primary), 20);
+      expect(staffRows.map((row) => row.id).sort()).toEqual([lying.id, recover.id, real.id].sort());
+      for (const row of staffRows) expect(row).not.toHaveProperty("mockFall");
+      for (const user of [s.primary, guardian]) {
+        const detail = await req("GET", `/incidents/${lying.id}`, asToken(user));
+        expect(detail.status, detail.raw).toBe(200);
+        expect(detail.body.data).not.toHaveProperty("mockFall");
+      }
     });
 
     it("상태·종류·테스트 여부·다음 동작으로 거르고, 진행 중 사건이 끝난 사건보다 앞에 온다", async () => {

@@ -211,6 +211,11 @@ function callOf(row: { trigger: NonNullable<IncidentListItem["emergencyCall"]>["
   return row ? { trigger: row.trigger, isAccepted: row.acceptedAt !== null } : null;
 }
 
+/** 모의 낙상의 표시(F-ADM-05, 06장 3-11). 관리자 응답에만 싣고, 모의 사건이 아니면 `null`입니다. 두 칸은 둘 다 있거나 둘 다 없습니다(07장 4-4). */
+function mockFallOf(row: Pick<repo.ListPageRow, "mockFallScenario" | "mockFallRequestedBy">): NonNullable<IncidentListItem["mockFall"]> | null {
+  return row.mockFallScenario !== null && row.mockFallRequestedBy !== null ? { scenario: row.mockFallScenario, requestedBy: row.mockFallRequestedBy } : null;
+}
+
 function lyingOf(raw: unknown): IncidentDetail["lying"] {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
@@ -330,6 +335,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
     /**
      * `GET /incidents` — 담당자는 배정된 대상자의 사건만(진행 중 → 대응 중 → 지난 사건), 관리자는 자기 기관의 모든 사건(진행 중 → 지난 사건, F-ADM-02 `AD-060`).
      * 상세 주소·전화번호는 읽지 않습니다. 관리자 줄의 `myPermissions`는 늘 `RECORD`이고 주소 시각이 없습니다.
+     * 모의 낙상의 표시(`mockFall`)는 관리자 줄에만 있습니다.
      */
     async list(actor: IncidentActor, query: IncidentListQuery): Promise<{ items: IncidentListItem[]; nextCursor: string | null }> {
       // 보호자에게는 주지 않습니다. 라우터의 역할 확인과 별도로 여기서 한 번 더 확인합니다(규약 5-5).
@@ -412,6 +418,8 @@ export function createIncidentsService(deps: IncidentsDeps) {
           emergencyCall: callOf(callById.get(row.id)),
           closeMethod: row.closeMethod,
           myPermissions: { view: access.view, contactViewUntil: iso(access.contactViewUntil) },
+          // 담당자 응답에는 키를 두지 않습니다(06장 3-11).
+          ...(isAdmin ? { mockFall: mockFallOf(row) } : {}),
         });
       }
       return { items, nextCursor };
