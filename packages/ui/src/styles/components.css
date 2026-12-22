@@ -1466,14 +1466,14 @@ input.krds-input[type="time"] {
   border-color: var(--cn-primary);
   background: var(--cn-primary);
 }
-/* 누를 때 생기는 윤곽선은 없애고, 키보드 초점(:focus-visible)만 칸 둘레에 남깁니다 */
-.cn-rowcheck .krds-form-check :is(input, label):focus {
+/* 윤곽선은 누를 때도 키보드 초점일 때도 그리지 않습니다(12/22 사용자 결정). 골랐는지는 초록 면으로 알 수 있습니다. */
+.cn-rowcheck .krds-form-check :is(input, label, label::before):is(:focus, :focus-visible) {
   outline: none;
   box-shadow: none;
 }
 .cn-rowcheck .krds-form-check input:focus-visible + label::before {
-  outline: 0.2rem solid var(--cn-fg-strong);
-  outline-offset: 0.2rem;
+  outline: none;
+  box-shadow: none;
 }
 
 /* 화면 틀 밖(상태 표시줄 뒤, 아래 안전 영역, 끝까지 당겼을 때)도 화면 바탕색과 같게 합니다. 없으면 흰 띠가 보입니다. */

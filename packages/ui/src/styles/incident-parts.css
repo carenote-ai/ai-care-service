@@ -533,9 +533,27 @@
   font-size: var(--cn-row-meta-size);
   line-height: 2rem;
 }
+/* 줄 안의 줄: 감지 시각·카메라 줄과 조치·결과 줄을 나누고 위아래를 4px 띄웁니다. 이름표(조치·결과)는 보조 글자, 값은 진하게 */
+.cn-listrow-meta .cn-listrow-line {
+  display: block;
+}
+.cn-listrow-meta .cn-listrow-action {
+  margin-top: var(--cn-space-1);
+}
+.cn-listrow-meta .cn-listrow-action b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+/* "결과" 이름표는 글자가 아니라 CSS로 그려 읽기 이름이 겹치지 않게 합니다(읽기 이름은 칩 안 sr-only) */
+.cn-listrow-meta .cn-listrow-key-result {
+  margin-left: var(--cn-space-3);
+}
+.cn-listrow-meta .cn-listrow-key-result::before {
+  content: "결과";
+}
 /* 조치 글자 뒤에 붙는 결과 칩 */
 .cn-listrow-meta .cn-listrow-outcome {
-  margin-left: var(--cn-space-2);
+  margin-left: var(--cn-space-1);
   vertical-align: middle;
 }
 /* 요약 줄에서 평소와 다른 값은 진하게, 알림 대상 값은 빨강 (CW-040) */

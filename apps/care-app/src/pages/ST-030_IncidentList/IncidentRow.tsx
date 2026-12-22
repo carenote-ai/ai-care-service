@@ -61,25 +61,32 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
         result={status}
         meta={
           <>
-            {formatKstTime(item.detectedAt)}
-            {camera ? ` · ${camera}` : null}
-            <br />
-            {action ? (
-              item.action ? (
+            <span className="cn-listrow-line">
+              {formatKstTime(item.detectedAt)}
+              {camera ? ` · ${camera}` : null}
+            </span>
+            {/* 조치와 결과는 이름표(조치·결과)를 붙여 한 줄에 두고, 위 줄과 4px 띄웁니다(12/22 사용자 지적: "조치 현장 대응 오탐"으로 읽힘). */}
+            <span className="cn-listrow-line cn-listrow-action">
+              {action ? (
+                item.action ? (
+                  <>
+                    <span className="cn-listrow-key">조치</span> <b>{action}</b>
+                  </>
+                ) : (
+                  <b>{action}</b>
+                )
+              ) : null}
+              {outcome ? (
+                // 결과는 칩으로 둡니다(12/21 사용자 결정).
                 <>
-                  조치 <b>{action}</b>
+                  <span className="cn-listrow-key cn-listrow-key-result" aria-hidden="true" />
+                  <Badge tone={outcomeTone(item)} className="cn-listrow-outcome">
+                    <span className="sr-only">결과 </span>
+                    {outcome}
+                  </Badge>
                 </>
-              ) : (
-                <b>{action}</b>
-              )
-            ) : null}
-            {outcome ? (
-              // 결과는 칩으로 둡니다(12/21 사용자 결정). 읽기 이름은 "결과 오탐"처럼 이름표를 붙입니다.
-              <Badge tone={outcomeTone(item)} className="cn-listrow-outcome">
-                <span className="sr-only">결과 </span>
-                {outcome}
-              </Badge>
-            ) : null}
+              ) : null}
+            </span>
           </>
         }
       />

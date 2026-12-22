@@ -30,6 +30,7 @@ const itemDateShort = (item: ReportListItem) => {
 };
 
 function ReportRow({ item, checked, onCheck }: { item: ReportListItem; checked: boolean; onCheck: ((checked: boolean) => void) | null }) {
+  // onCheck가 null이면 고르는 칸을 그리지 않습니다(고르기 시작 전, 또는 고를 수 없는 줄).
   return (
     <li className="relative border-b border-divider last:border-b-0">
       {/* 고르는 칸은 줄 오른쪽 아래(날짜 줄 끝)에 띄웁니다. 앞에 칸을 비워 두면 줄 전체의 글이 들여쓰여 어색했습니다(12/22). */}
@@ -101,13 +102,27 @@ export function ReportList() {
   const [selected, setSelected] = useState<ReadonlyMap<string, string>>(new Map());
   const [result, setResult] = useState<{ results: ReportBulkApprovalResponse["results"]; names: Map<string, string> } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // 일괄 승인 버튼은 늘 보이고, 처음 누르면 고를 수 있는 줄이 모두 골라지며 줄에 고르는 칸이 나타납니다(12/22 사용자 결정).
+  const [selecting, setSelecting] = useState(false);
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const generatingCount = list.data?.pages[0]?.generatingCount ?? 0;
   // 목록에서 빠졌거나 고를 수 없게 된 줄은 고른 것에서도 뺍니다.
   const chosen = items.filter((item) => isSelectable(item) && selected.has(item.id)).slice(0, BULK_MAX);
 
-  const setParam = (name: string, value: string | null) => {
+  const selectable = items.filter(isSelectable);
+
+  const cancelSelecting = () => {
+    setSelecting(false);
     setSelected(new Map());
+  };
+
+  const startSelecting = () => {
+    setSelecting(true);
+    setSelected(new Map(selectable.slice(0, BULK_MAX).map((item) => [item.id, item.recipient.name])));
+  };
+
+  const setParam = (name: string, value: string | null) => {
+    cancelSelecting();
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -134,7 +149,7 @@ export function ReportList() {
       chosen.map((item) => item.id),
       {
         onSuccess: (data) => {
-          setSelected(new Map());
+          cancelSelecting();
           setResult({ results: data.results, names });
         },
       },
@@ -173,7 +188,7 @@ export function ReportList() {
         <Card title={`${REPORT_TABS.find((t) => t.key === tab)!.label} ${items.length}건`} titleAs="h2">
           <ul className="flex flex-col">
             {items.map((item) => (
-              <ReportRow key={item.id} item={item} checked={selected.has(item.id)} onCheck={isSelectable(item) ? (checked) => check(item, checked) : null} />
+              <ReportRow key={item.id} item={item} checked={selected.has(item.id)} onCheck={selecting && isSelectable(item) ? (checked) => check(item, checked) : null} />
             ))}
           </ul>
         </Card>
@@ -183,10 +198,21 @@ export function ReportList() {
           {list.isFetchingNextPage ? "불러오는 중입니다" : "더 보기"}
         </Button>
       ) : null}
-      {chosen.length > 0 ? (
-        <Button block variant="primary" disabled={bulk.isPending} onClick={() => setConfirming(true)}>
-          {chosen.length}건 일괄 승인
-        </Button>
+      {tab === "pending" && selectable.length > 0 ? (
+        selecting ? (
+          <div className="flex gap-2">
+            <Button variant="secondary" className="cn-act-gray" disabled={bulk.isPending} onClick={cancelSelecting}>
+              선택 취소
+            </Button>
+            <Button className="flex-1" variant="primary" disabled={bulk.isPending || chosen.length === 0} onClick={() => setConfirming(true)}>
+              {chosen.length}건 일괄 승인
+            </Button>
+          </div>
+        ) : (
+          <Button block variant="primary" onClick={startSelecting}>
+            일괄 승인
+          </Button>
+        )
       ) : null}
     </div>
   );
