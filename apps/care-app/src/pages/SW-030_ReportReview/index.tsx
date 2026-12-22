@@ -126,7 +126,7 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
           <ListState state="error" onRetry={() => void report.refetch()} />
         )
       ) : data ? (
-        <ReportContent report={data} canReview={canReview} isSocialWorker={isSocialWorker} onReload={() => void report.refetch()} onBack={back} />
+        <ReportContent report={data} canReview={canReview} isSocialWorker={isSocialWorker} onReload={() => void report.refetch()} />
       ) : null}
     </AppShell>
   );
@@ -137,10 +137,9 @@ interface ReportContentProps {
   canReview: boolean;
   isSocialWorker: boolean;
   onReload: () => void;
-  onBack: () => void;
 }
 
-function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: ReportContentProps) {
+function ReportContent({ report, canReview, isSocialWorker, onReload }: ReportContentProps) {
   const navigate = useNavigate();
   const approve = useApproveReport(report.id);
   const edit = useEditReport(report.id);
