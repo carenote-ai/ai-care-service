@@ -1,14 +1,14 @@
 // 닫은 뒤 확인(F-INC-10)과 출동 뒤 도착 확인(F-INC-11)의 답을 보내는 흐름(이슈 #136, 서버 #135).
 //
 // - 화면은 알림을 눌러 들어온 알림 종류(라우터 상태 `notificationType`)로 답하는 버튼을 엽니다. 사건 상세에는 "내가 이 확인 요청을 받았는지"가 없기 때문입니다.
-// - 답할 수 있는지와 시간은 서버가 정합니다. 409(`INCIDENT_CHECK_NOT_PENDING`)·403이면 까닭을 띠로 보이고 상세를 다시 받으며, 버튼을 거둡니다.
+// - 답할 수 있는지와 시간은 서버가 정합니다. 409(`INCIDENT_CHECK_NOT_PENDING`)·403·404면 까닭을 띠로 보이고 상세를 다시 받으며, 버튼을 거둡니다.
 // - 연결이 끊겼거나 서버 오류면 "저장하지 못했습니다"와 재시도를 보입니다. 닫은 뒤 확인은 같은 요청 ID로 다시 보내 "119 신고"가 두 번 접수되지 않습니다.
 // - "오탐 맞음"은 확인 창(명세 05장 11)을 거쳐야 보냅니다. 창을 닫거나 화면을 떠나는 것은 답이 아닙니다(이슈 #136 하지 말 것).
 // - 로그아웃·계정 전환으로 이 화면이 사라진 뒤 도착한 응답은 아무것도 바꾸지 않습니다.
 import type { CloseCheckReply, DispatchCheckReply, NotificationType } from "@ai-care/contracts";
 import { formatKstTime } from "@ai-care/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "../../api/index.js";
+import { ApiError, isInaccessible } from "../../api/index.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { newRequestId } from "./actionConfirm.js";
 import { useIncidentCache } from "./queries.js";
@@ -52,11 +52,11 @@ function useCurrentIncident(incidentId: string) {
   return useCallback((sentFor: string) => ref.current === sentFor, []);
 }
 
-/** 거절(409·403)이면 띠 문구, 다시 보내 볼 실패면 `null` */
+/** 거절(409·403·404)이면 띠 문구, 다시 보내 볼 실패면 `null` */
 function refusalText(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
   if (error.status === 409) return NOT_PENDING_TEXT;
-  if (error.status === 403) return FORBIDDEN_TEXT;
+  if (isInaccessible(error)) return FORBIDDEN_TEXT;
   return null;
 }
 

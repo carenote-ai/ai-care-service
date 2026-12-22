@@ -1,7 +1,7 @@
 import { ActionBar, Alert, AppFrame, Button, ConfirmDialog, ForbiddenNotice, InfoRows, ListState } from "@ai-care/ui";
 import { useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { isForbidden } from "../../api/index.js";
+import { isInaccessible } from "../../api/index.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import { durationMinutes } from "../../features/visitLog/form.js";
 import { SOURCE_LABELS, STATUS_LABELS, formatFieldValue } from "../../features/visitLog/labels.js";
@@ -48,7 +48,7 @@ export function VisitLogView() {
       <AppFrame title="안부확인 기록" onBack={() => navigate(-1)}>
         {detail.isPending ? (
           <ListState state="loading" />
-        ) : detail.isError && isForbidden(detail.error) ? (
+        ) : detail.isError && isInaccessible(detail.error) ? (
           <ForbiddenNotice onHome={home} />
         ) : (
           <ListState state="error" onRetry={() => void detail.refetch()} />

@@ -195,7 +195,7 @@ export interface MockIncident {
   report: IncidentDetail["report"];
   /** 오탐 사유. 결과가 오탐이고 사유를 골랐을 때만 값 */
   falseAlarmReason: FalseAlarmReason | null;
-  /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세는 403). */
+  /** 거짓이면 지금 로그인한 담당자에게 배정되지 않은 대상자의 사건입니다(목록에 내지 않고 상세·조치는 404). */
   isAssigned: boolean;
   /** 실시간 열람이 끝나는 시각(밀리초). 열람 시간이 없는 사건이면 `null`. 사건이 진행 중이고 이 시각 전일 때만 열람할 수 있습니다. */
   liveExpiresAtMs: number | null;
@@ -807,14 +807,14 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
   /**
    * `GET /incidents/{id}/timeline`: 사건 타임라인(06장 8-6). 감지 줄과 조치 줄(있으면), 메모 줄을 시간순으로 줍니다.
-   * 배정되지 않은 사건은 403, 보호자는 403입니다. mock 서버에 없는 사건은 보고서 화면용으로 감지 줄과 메모만 줍니다.
+   * 배정되지 않은 사건은 404, 보호자는 403입니다. mock 서버에 없는 사건은 보고서 화면용으로 감지 줄과 메모만 줍니다.
    */
   function incidentTimeline(req: Request, id: string): Response {
     const auth = authenticate(req);
     if (auth instanceof Response) return auth;
     if (auth.account.me.role === "GUARDIAN") return fail("AUTH_ROLE_FORBIDDEN");
     const incident = incidentMap.get(id);
-    if (incident && !incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (incident && !incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
     const detectedAt = incident?.detectedAt ?? MOCK_TIMELINE_DETECTED_AT;
     const rows = [
       { at: detectedAt, kind: "DETECTED", source: "AUTO", detail: { deviceLabel: incident?.camera ?? "거실" } },
@@ -831,7 +831,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const role = auth.account.me.role;
     if (role !== "CARE_WORKER" && role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
     const incident = incidentMap.get(id);
-    if (incident && !incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (incident && !incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
     const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
     const text = typeof body?.text === "string" ? body.text.trim() : "";
     if (text === "" || text.length > 500) return fail("VALIDATION_FAILED");
@@ -846,7 +846,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (auth instanceof Response) return auth;
     const incident = incidentMap.get(id);
     if (!incident) return fail("RESOURCE_NOT_FOUND");
-    if (!incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (!incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
     const labels = incident.cameras?.map((c) => c.label) ?? (incident.camera ? [incident.camera] : []);
     const cameras = labels.map((label, i) => ({ deviceId: `40000000-0000-4000-8000-00000000000${i + 1}`, label }));
     const isExpired = incident.isClipExpired;
@@ -859,7 +859,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (auth instanceof Response) return auth;
     const incident = incidentMap.get(id);
     if (!incident) return fail("RESOURCE_NOT_FOUND");
-    if (!incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (!incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
     if (detailFails) return fail("INTERNAL_ERROR");
     const viewer = auth.account.me;
     const guardian = viewer.role === "GUARDIAN";
@@ -1001,6 +1001,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
     // 서버는 관리자·보호자를 라우터 단계에서 `AUTH_ROLE_FORBIDDEN`으로, 1·2차가 아닌 담당자를 서비스 계층에서 `INCIDENT_ACTION_NOT_ALLOWED`로 거절합니다.
     if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return later(fail("AUTH_ROLE_FORBIDDEN"));
+    if (!incident.isAssigned) return later(fail("RESOURCE_NOT_FOUND"));
     if (!incident.canAct) return later(fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status }));
     // 요청 형식은 서버와 같은 contracts 스키마로 확인합니다. 사유 코드만 싣고 입력값은 싣지 않습니다.
     const request = ActionRequest.safeParse(body);
@@ -1107,7 +1108,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       heldOutcome ? new Promise<Response>((resolve) => heldOutcome!.push(() => void Promise.resolve(response).then(resolve))) : response;
     if (!incident) return later(fail("RESOURCE_NOT_FOUND"));
     if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return later(fail("AUTH_ROLE_FORBIDDEN"));
-    if (!incident.isAssigned) return later(fail("RECIPIENT_NOT_ASSIGNED"));
+    if (!incident.isAssigned) return later(fail("RESOURCE_NOT_FOUND"));
     if (viewer.role === "CARE_WORKER" && !incident.canAct) return later(fail("AUTH_ROLE_FORBIDDEN"));
     if (incident.status !== "RESOLVED" && incident.status !== "DISMISSED") return later(fail("INCIDENT_NOT_CLOSED", { status: incident.status }));
     if (outcomeRejection) {
@@ -1133,7 +1134,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const managed = viewer.role === "SOCIAL_WORKER" ? managedRecipients.assignmentsOf(recipientId) : null;
     if (managed) return ok(managed);
     const incident = [...incidentMap.values()].find((i) => i.recipientId === recipientId);
-    if (!incident || !incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (!incident || !incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
     return ok([{ userId: viewer.id, name: viewer.name, role: viewer.role, alertPriority: incident.canAct ? 1 : null, isAlertReachable: true }]);
   }
 
@@ -1151,7 +1152,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
       if (sub === "/devices") return ok([]);
     }
     const item = mockDashboard(now()).find((r) => r.id === recipientId);
-    if (!item) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (!item) return fail("RESOURCE_NOT_FOUND");
     if (sub === "/devices") return ok(recipientManage.applyDevices(mockRecipientDevices(recipientId)));
     if (sub === undefined) return ok(mockRecipientDetail(item));
     const today = new Date(now().getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -1181,7 +1182,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (auth instanceof Response) return auth;
     if (auth.account.me.role !== "CARE_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
     if (recipientId === null) return ok(mockRegistrationStatus(codeId, now()));
-    if (!mockDashboard(now()).some((r) => r.id === recipientId)) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (!mockDashboard(now()).some((r) => r.id === recipientId)) return fail("RESOURCE_NOT_FOUND");
     return ok(mockRegistrationCode(codeId, now()));
   }
 
@@ -1196,7 +1197,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (auth instanceof Response) return auth;
     const incident = incidentMap.get(id);
     if (!incident) return fail("RESOURCE_NOT_FOUND");
-    if (!incident.isAssigned) return fail("RECIPIENT_NOT_ASSIGNED");
+    if (!incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
     const isGuardian = auth.account.me.role === "GUARDIAN";
     if (!isGuardian && !incident.canAct) return fail("AUTH_ROLE_FORBIDDEN");
     const response = liveOpen(incident, now().getTime())
@@ -1267,7 +1268,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
       checkReplyFailures -= 1;
       return fail("INTERNAL_ERROR");
     }
-    if (!incident.isAssigned || !incident.closeCheckRequested) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (!incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.closeCheckRequested) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
     const nowMs = now().getTime();
     if (incident.status !== "DISMISSED" || (incident.reopenUntilMs ?? 0) <= nowMs) return fail("INCIDENT_CHECK_NOT_PENDING");
     const repliedAt = new Date(nowMs).toISOString();
@@ -1307,7 +1309,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
       checkReplyFailures -= 1;
       return fail("INTERNAL_ERROR");
     }
-    if (!incident.isAssigned || !actedBy(incident, viewer.id)) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (!incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
+    if (!actedBy(incident, viewer.id)) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
     if (!incident.dispatchCheckPending) return fail("INCIDENT_CHECK_NOT_PENDING");
     const nowMs = now().getTime();
     checkReplies.push({ incidentId: id, kind: "DISPATCH_CHECK", reply });
@@ -1334,7 +1337,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const incident = incidentMap.get(id);
     if (!incident) return fail("RESOURCE_NOT_FOUND");
     if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
-    if (!incident.isAssigned || !incident.canAct) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (!incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.canAct) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
     if (reopenRejection) {
       const code = reopenRejection;
       reopenRejection = null;
@@ -1371,7 +1375,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
     const incident = incidentMap.get(id);
     if (!incident) return fail("RESOURCE_NOT_FOUND");
     if (viewer.role !== "CARE_WORKER" && viewer.role !== "SOCIAL_WORKER") return fail("AUTH_ROLE_FORBIDDEN");
-    if (!incident.isAssigned || !incident.canAct) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
+    if (!incident.isAssigned) return fail("RESOURCE_NOT_FOUND");
+    if (!incident.canAct) return fail("INCIDENT_ACTION_NOT_ALLOWED", { status: incident.status });
     if (!OPEN_STATUSES.has(incident.status)) return fail("INCIDENT_ALREADY_CLOSED");
     if (incident.timer !== "UNOBSERVED") return ok({ incidentId: incident.id, isConfirmed: false, status: incident.status });
     incident.status = "RECOVERY_PENDING";

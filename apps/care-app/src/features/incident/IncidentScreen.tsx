@@ -1,7 +1,7 @@
 import { Alert, AppFrame, Button, ConfirmDialog, ForbiddenNotice, ListState } from "@ai-care/ui";
 import { useCallback, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isForbidden, isInaccessible } from "../../api/index.js";
 import { IncidentRecord } from "../../pages/ST-031_IncidentRecord/index.js";
 import { IncidentResponse } from "../../pages/ST-020_IncidentResponse/index.js";
 import { DispatchCheckPrompt } from "../../pages/ST-020_IncidentResponse/DispatchCheckPrompt.js";
@@ -108,10 +108,15 @@ export function IncidentScreen() {
     else navigate((me ? homeFor(me.role) : null) ?? ROUTES.start, { replace: true });
   };
 
-  if (!detail) {
+  // 받아 둔 상세가 있어도 다시 받기가 403·404면(배정이 빠짐) 주소·전화번호를 계속 보이지 않습니다. 연결 끊김·5xx는 받아 둔 상세를 둡니다.
+  const isBlocked = query.isError && isInaccessible(query.error);
+  if (!detail || isBlocked) {
     const error = query.error;
+    // 조치·답을 거절당해 이 화면으로 바뀌면 저장하지 않았다는 안내를 함께 남깁니다.
+    const refused = actionFlow.notice ?? reopenFlow.notice ?? stateFlow.notice ?? closeCheck.notice ?? dispatchCheck.notice;
     return (
       <AppFrame title="사건" onBack={onBack}>
+        {refused ? <Alert tone={refused.tone}>{refused.text}</Alert> : null}
         {query.isError && isForbidden(error) ? (
           <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
         ) : query.isError && error instanceof ApiError && error.status === 404 ? (
