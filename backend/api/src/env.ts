@@ -5,6 +5,8 @@ import { z } from "zod";
 // 설정 파일(config/detection.yaml) 로더는 #78이 만듭니다. 여기는 접속 값과 포트만 읽습니다.
 const envSchema = z.object({
   DB_URL: z.string().min(1),
+  // 요청 처리 DB 연결 풀의 최대 연결 수. 없거나 빈 문자열이면 10. 아웃박스 풀은 `DB_OUTBOX_POOL_MAX`로 따로 정하고 `startOutboxRuntime`이 읽습니다.
+  DB_POOL_MAX: z.preprocess((value) => value || undefined, z.coerce.number().int().min(1).default(10)),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
   // 토큰 서명 키(인프라 Secrets Manager `auth/jwt-secret`). 감지 이벤트 경로가 기기 토큰을 확인할 때 씁니다(#100 임시, #94·#96이 바꿈).
