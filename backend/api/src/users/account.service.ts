@@ -42,7 +42,7 @@ export function createAccountService({ db }: AccountDeps) {
     /**
      * - 404 `RESOURCE_NOT_FOUND`: 없거나 삭제된 계정.
      * - 403 `AUTH_ROLE_FORBIDDEN`: 소속 기관이 있는 관리자가 다른 기관 계정을 다루려 함(`GET /users`와 같은 범위).
-     * - 409 `USER_STATUS_CONFLICT`(`details.status`): 상태가 맞지 않음(`SUSPEND`는 `ACTIVE`만, `RESUME`은 `SUSPENDED`만, `RESET_PASSWORD`는 `ACTIVE`만), 자기 자신 정지.
+     * - 409 `USER_STATUS_CONFLICT`(`details.status`): 상태가 맞지 않음(`SUSPEND`는 `ACTIVE`만, `RESUME`은 `SUSPENDED`만, `RESET_PASSWORD`는 `ACTIVE`만), 자기 자신 정지·초기화.
      * - 409 `USER_HAS_ALERT_ASSIGNMENT`: 1·2차로 배정된 계정의 정지.
      */
     async act(adminUserId: string, userId: string, body: UserAccountActionRequest, traceId: string): Promise<UserAccountActionResponse> {
@@ -68,6 +68,10 @@ export function createAccountService({ db }: AccountDeps) {
         const actor = { type: "USER", id: adminUserId } as const;
 
         if (body.action === "RESET_PASSWORD" && passwordHash) {
+          // 관리자 웹에는 새 비밀번호를 정하는 화면이 없어, 본인을 초기화하면 임시 비밀번호를 잃을 때 복구할 수 없습니다.
+          if (userId === adminUserId) {
+            throw appErrorOf("USER_STATUS_CONFLICT", { status: target.status });
+          }
           if (target.status !== "ACTIVE") {
             throw appErrorOf("USER_STATUS_CONFLICT", { status: target.status });
           }
