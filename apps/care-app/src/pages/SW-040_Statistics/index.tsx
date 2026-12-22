@@ -48,19 +48,34 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
+function DurationStats({ duration }: { duration: StatisticsResponse["reportApproval"] }) {
+  return duration.count === 0 ? (
+    <p className="text-fg-subtle">집계할 건이 없습니다.</p>
+  ) : (
+    <dl className="flex gap-6">
+      <Stat label="평균" value={formatDuration(duration.averageSec)} />
+      <Stat label="중앙값" value={formatDuration(duration.medianSec)} />
+      <Stat label="건수" value={`${duration.count}건`} />
+    </dl>
+  );
+}
+
+/** 카드 한 장으로 따로 놓는 시간 통계 */
 function DurationCard({ title, duration }: { title: string; duration: StatisticsResponse["reportApproval"] }) {
   return (
     <Card title={title} titleAs="h3">
-      {duration.count === 0 ? (
-        <p className="text-fg-subtle">집계할 건이 없습니다.</p>
-      ) : (
-        <dl className="flex gap-6">
-          <Stat label="평균" value={formatDuration(duration.averageSec)} />
-          <Stat label="중앙값" value={formatDuration(duration.medianSec)} />
-          <Stat label="건수" value={`${duration.count}건`} />
-        </dl>
-      )}
+      <DurationStats duration={duration} />
     </Card>
+  );
+}
+
+/** 다른 카드 안의 소제목 + 시간 통계. 카드를 또 두면 안쪽 여백만큼 글이 들여쓰이므로 "종류별"처럼 소제목(cn-subhead)으로 둡니다. */
+function DurationSection({ title, duration }: { title: string; duration: StatisticsResponse["reportApproval"] }) {
+  return (
+    <div>
+      <h3 className="cn-subhead mb-2">{title}</h3>
+      <DurationStats duration={duration} />
+    </div>
   );
 }
 
@@ -82,8 +97,8 @@ function StatisticsBody({ data }: { data: StatisticsResponse }) {
       <Card title="응답 시간" titleAs="h2">
         <p className="mb-2 text-meta text-fg-subtle">첫 발송부터 첫 열람·첫 조치까지입니다. 복구 뒤 이어 간 사건은 뺍니다.</p>
         <div className="flex flex-col gap-3">
-          <DurationCard title="발송 → 열람" duration={responseTimes.sentToRead} />
-          <DurationCard title="발송 → 조치" duration={responseTimes.sentToAction} />
+          <DurationSection title="발송 → 열람" duration={responseTimes.sentToRead} />
+          <DurationSection title="발송 → 조치" duration={responseTimes.sentToAction} />
         </div>
       </Card>
       <Card title="단계별 종료 비율" titleAs="h2">
@@ -140,7 +155,7 @@ export function Statistics() {
     <AppShell title="통계">
       <div className="flex flex-wrap gap-2" role="group" aria-label="기간">
         {PERIOD_PRESETS.map((item) => (
-          <Button key={item.key} size="small" variant={preset === item.key ? "primary" : "secondary"} aria-pressed={preset === item.key} onClick={() => setPreset(item.key)}>
+          <Button key={item.key} size="small" variant={preset === item.key ? "primary" : "secondary"} className={preset === item.key ? undefined : "cn-act-gray"} aria-pressed={preset === item.key} onClick={() => setPreset(item.key)}>
             {item.label}
           </Button>
         ))}
