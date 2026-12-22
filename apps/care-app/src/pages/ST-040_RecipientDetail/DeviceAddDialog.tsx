@@ -2,7 +2,7 @@ import type { CameraLocation } from "@ai-care/contracts";
 import { DeviceRegistrationDialog } from "@ai-care/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isInaccessible } from "../../api/index.js";
 import { canMakeRegistrationQr, registrationQrText } from "../../features/recipient/qrPayload.js";
 import { LOCATION_LABEL } from "../../features/recipient/view.js";
 import { useServices } from "../../session/SessionProvider.js";
@@ -12,7 +12,7 @@ const DEVICE_LABEL_MAX = 30;
 const LOCATION_OPTIONS = (Object.keys(LOCATION_LABEL) as CameraLocation[]).map((value) => ({ value, label: LOCATION_LABEL[value] }));
 
 function errorText(error: unknown): string {
-  if (isForbidden(error)) return "담당 대상자의 기기만 추가할 수 있습니다.";
+  if (isInaccessible(error)) return "담당 대상자의 기기만 추가할 수 있습니다.";
   return error instanceof ApiError ? error.message : "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.";
 }
 

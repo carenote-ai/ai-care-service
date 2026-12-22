@@ -2,7 +2,7 @@ import { ActionBar, Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, 
 import type { DailyReportContent, IncidentReportContent, ReportPreviewAudience } from "@ai-care/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
+import { ApiError, isInaccessible, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { OutcomeCard } from "../../features/incident/OutcomeCard.js";
 import { useIncidentDetail } from "../../features/incident/queries.js";
@@ -120,7 +120,7 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
-        isForbidden(report.error) ? (
+        isInaccessible(report.error) ? (
           <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
         ) : (
           <ListState state="error" onRetry={() => void report.refetch()} />

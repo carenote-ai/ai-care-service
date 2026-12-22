@@ -316,6 +316,18 @@ describe("ST-030 줄의 모양", () => {
     expect(document.querySelector('a[href^="tel:"]')).toBeNull();
   });
 
+  it("진행 중 카드는 오늘 감지한 사건이면 시각만, 어제 감지한 사건이면 날짜와 시각을 보인다(이슈 1098)", async () => {
+    await openList(({ server }) => {
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.active, recipientName: "오늘", dueInSec: 50, detectedAgoSec: 5 * MIN }));
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.active, recipientName: "어제", dueInSec: 50, detectedAgoSec: 20 * 3600 }));
+    });
+    const today = (await screen.findByText("오늘")).closest("a")!;
+    expect(today.textContent).toContain("13:55 감지");
+    expect(today.textContent).not.toMatch(/\d+월 \d+일/);
+    const yesterday = screen.getByText("어제").closest("a")!;
+    expect(yesterday.textContent).toContain("12월 7일 18:00 감지");
+  });
+
   it("119 접수 기록이 있는 사건 줄에는 조치로 끝난 뒤에도 '119 신고됨'이 붙고, 없는 줄에는 붙지 않는다(이슈 374)", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, emergencyCall: { isAccepted: true }, recipientName: "자동", detectedAgoSec: 3600 }));

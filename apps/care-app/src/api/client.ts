@@ -28,6 +28,14 @@ export function isForbidden(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403;
 }
 
+/**
+ * 볼 수 없는 대상인가. 배정·연결되지 않은 대상은 없는 대상과 같은 404로 옵니다(공통 규약 5-5, #898). 403은 볼 수 있는 대상의 동작 제한입니다.
+ * 대상 하나를 읽거나 그 대상에 조치하는 곳에서 씁니다. 어느 쪽인지 화면에 구분해 알리지 않습니다.
+ */
+export function isInaccessible(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 403 || error.status === 404);
+}
+
 export interface HttpConfig {
   baseUrl: string;
   fetch: typeof fetch;

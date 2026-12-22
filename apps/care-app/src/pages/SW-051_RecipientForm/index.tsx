@@ -3,7 +3,7 @@ import { ValidationFailedDetails, type BenefitType, type CareGroup } from "@ai-c
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isInaccessible } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import {
   checkForm,
@@ -162,7 +162,7 @@ export function RecipientForm() {
     return (
       <AppShell title={title} onBack={() => back()}>
         {editView.isError ? (
-          isForbidden(editView.error) ? (
+          isInaccessible(editView.error) ? (
             <ForbiddenNotice onHome={() => back()}>배정된 대상자만 고칠 수 있습니다.</ForbiddenNotice>
           ) : (
             <ListState state="error" errorMessage="대상자 정보를 불러오지 못했습니다." onRetry={() => void editView.refetch()} />

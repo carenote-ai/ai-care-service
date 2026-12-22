@@ -179,6 +179,15 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["직접 대응", "오탐"]);
   });
 
+  it("'119에 자동 신고했습니다(모의)' 띠는 빨간 색을 두고 실패(X) 아이콘 대신 안내 아이콘을 쓴다(이슈 1098)", async () => {
+    await openIncident(INCIDENT_SCENARIOS.callAccepted);
+    await respond();
+    const alert = screen.getByText("119에 자동 신고했습니다(모의)").closest(".cn-alert")!;
+    expect(alert.classList.contains("danger")).toBe(true);
+    expect(alert.querySelector(".ico-error-fill")).toBeNull();
+    expect(alert.querySelector(".ico-information-fill")).not.toBeNull();
+  });
+
   it("자동 119 접수 뒤 현장 대응으로 끝나도 '119 신고됨'과 자동 신고 띠가 남고 '119 신고' 버튼이 없다(이슈 374)", async () => {
     await openIncident(INCIDENT_SCENARIOS.callAcceptedThenActed);
     await respond();

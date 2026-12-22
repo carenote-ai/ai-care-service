@@ -1,11 +1,11 @@
 // "상태 확인됨" → 확인 창 → `POST /incidents/{incidentId}/state-confirmations`의 흐름(명세 03 F-ESC-10, 05장 ST-020 "상태를 볼 수 없음", 11 확인 창, #1070).
 //
 // - 확인 창을 거치지 않고 보내지 않습니다. 창 문구는 명세 05장 11의 표 그대로입니다.
-// - 풀 수 있는지는 서버가 정합니다. 이미 풀렸으면(`isConfirmed` 거짓) 그 사실을, 409(끝난 사건)·403이면 까닭을 띠로 보이고 상세를 다시 받습니다.
+// - 풀 수 있는지는 서버가 정합니다. 이미 풀렸으면(`isConfirmed` 거짓) 그 사실을, 409(끝난 사건)·403·404면 까닭을 띠로 보이고 상세를 다시 받습니다.
 // - 연결이 끊겼거나 서버 오류면 창 안에 실패 문구를 두고 다시 누를 수 있습니다. 서버는 이미 풀린 사건에 다시 보내도 상태를 바꾸지 않습니다.
 // - 로그아웃·계정 전환으로 이 화면이 사라진 뒤 도착한 응답은 아무것도 바꾸지 않습니다.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "../../api/index.js";
+import { ApiError, isInaccessible } from "../../api/index.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { useIncidentCache } from "./queries.js";
 
@@ -69,7 +69,7 @@ export function useStateConfirmFlow(accountId: string, incidentId: string): Stat
       } catch (error) {
         busyRef.current = false;
         if (!stillHere()) return;
-        if (error instanceof ApiError && (error.status === 409 || error.status === 403)) {
+        if (error instanceof ApiError && (error.status === 409 || isInaccessible(error))) {
           void cache.refetch();
           setState({ open: false, busy: false, message: null, notice: { tone: "warning", text: error.status === 409 ? CLOSED_TEXT : FORBIDDEN_TEXT } });
           return;

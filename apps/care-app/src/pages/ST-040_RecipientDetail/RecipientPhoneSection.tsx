@@ -1,14 +1,14 @@
 import type { RecipientDeviceListItem } from "@ai-care/contracts";
 import { Alert, Badge, Button, Card, ConfirmDialog, ListState, Modal, QrCode, TimerBar, formatKstDateTime } from "@ai-care/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isForbidden, isInaccessible } from "../../api/index.js";
 import { canMakeRegistrationQr, recipientPhoneQrText } from "../../features/recipient/qrPayload.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 /** 등록 여부를 다시 묻는 간격. 기기 등록 QR 창과 같은 3초입니다. */
 const POLL_MS = 3000;
 
-type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; phones: RecipientDeviceListItem[] };
+type Load = { kind: "loading" } | { kind: "error" } | { kind: "gone" } | { kind: "ready"; phones: RecipientDeviceListItem[] };
 
 /** QR 창의 상태. 등록 코드가 든 QR 글자는 `issued`에만 있고, 등록·만료·닫기와 함께 버립니다. */
 type Qr =
@@ -55,8 +55,8 @@ export function RecipientPhoneSection({ recipientId }: { recipientId: string }) 
   const loadPhones = useCallback(async () => {
     try {
       setLoad({ kind: "ready", phones: await api.listRecipientPhones(recipientId) });
-    } catch {
-      setLoad({ kind: "error" });
+    } catch (error) {
+      setLoad({ kind: isInaccessible(error) ? "gone" : "error" });
     }
   }, [api, recipientId]);
 
@@ -165,6 +165,7 @@ export function RecipientPhoneSection({ recipientId }: { recipientId: string }) 
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {!canMakeQr ? <Alert tone="warning">이 화면을 https로 열어야 등록 QR을 만들 수 있습니다.</Alert> : null}
       {load.kind === "loading" ? <ListState state="loading" /> : null}
+      {load.kind === "gone" ? <Alert tone="warning">이 내용을 볼 수 없습니다</Alert> : null}
       {load.kind === "error" ? <ListState state="error" errorMessage="대상자 폰 목록을 불러오지 못했습니다." onRetry={() => void loadPhones()} /> : null}
       {load.kind === "ready" && load.phones.length === 0 ? <ListState state="empty" emptyMessage="등록된 대상자 폰이 없습니다." /> : null}
       {load.kind === "ready" && load.phones.length > 0 ? (

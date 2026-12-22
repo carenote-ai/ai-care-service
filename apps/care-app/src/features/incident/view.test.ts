@@ -149,7 +149,7 @@ describe("119 접수 뒤 조치로 끝난 사건(이슈 374, 12/9 시연 재점�
   it("자동 119 뒤 현장 대응으로 RESOLVED가 돼도 배지 '119 신고됨'과 띠 '119에 자동 신고했습니다(모의)'가 남는다", () => {
     const d = resolvedAfterAuto();
     expect(stepLabel(d)).toBe("119 신고됨");
-    expect(statusBands(d, time)).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" }]);
+    expect(statusBands(d, time)).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", icon: "information-fill", text: "119에 자동 신고했습니다(모의)" }]);
   });
 
   it("자동 119 뒤 조치한 사건에는 '119 신고' 버튼이 없고 조치 문구만 남는다", () => {
@@ -259,7 +259,7 @@ describe("statusBands: 체인 상태 띠", () => {
   });
   it("119 접수가 확인되면 '자동 신고했습니다(모의)'를 보인다", () => {
     const bands = statusBands(detail({ status: "ESCALATED_119", emergencyCall: { trigger: "NO_RESPONSE" as const, isAccepted: true, acceptedAt: iso(0) } }), time);
-    expect(bands).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" }]);
+    expect(bands).toEqual([{ id: "CALL_ACCEPTED", tone: "danger", icon: "information-fill", text: "119에 자동 신고했습니다(모의)" }]);
   });
   it("119 접수가 확인되지 않았거나 접수 정보가 없으면 '자동 신고' 문구 없이 직접 전화 안내와 전화 버튼만 보인다", () => {
     for (const emergencyCall of [{ trigger: "NO_RESPONSE" as const, isAccepted: false, acceptedAt: null }, null]) {

@@ -28,6 +28,13 @@ describe("CM-050 알림함", () => {
     expect(screen.getAllByText("읽지 않음").length).toBe(1);
   });
 
+  it("목록 위 제목은 한 번에 받은 줄 수를 건수처럼 보이지 않고 '최근 알림'이다(이슈 1098)", async () => {
+    await login("TEST-S01", "홈");
+    fireEvent.click(tabs().getByRole("button", { name: /^알림/ }));
+    expect(await screen.findByRole("heading", { name: "최근 알림", level: 2 })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /^알림 \d+건$/ })).toBeNull();
+  });
+
   it("일반 탭은 일반 알림만 최신순으로 보이고 읽은 알림에는 읽지 않음 표시가 없다", async () => {
     await login("TEST-S01", "홈");
     fireEvent.click(tabs().getByRole("button", { name: /^알림/ }));

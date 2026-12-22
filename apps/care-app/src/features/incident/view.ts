@@ -382,6 +382,8 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
 export interface Band {
   id: "UNOBSERVED" | "RECOVERY" | "CALL_ACCEPTED" | "CALL_NOT_ACCEPTED" | "LATE_RECORD" | "RESUMED" | "REALTIME_DOWN";
   tone: "danger" | "warning" | "success" | "info";
+  /** 톤의 기본 아이콘 대신 쓸 아이콘. 빨간 띠인데 실패가 아닌 안내일 때 */
+  icon?: "information-fill";
   text: string;
   /** 참이면 119 전화 버튼을 함께 보입니다. */
   call?: boolean;
@@ -415,7 +417,8 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
   const call = detail.emergencyCall;
   const autoAccepted = call?.isAccepted === true && call.trigger !== "MANUAL";
   if (autoAccepted) {
-    bands.push({ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" });
+    // 명세는 빨간 띠라 색은 그대로 두고, 접수 성공 안내라 실패(X) 아이콘 대신 안내 아이콘을 씁니다(#1098).
+    bands.push({ id: "CALL_ACCEPTED", tone: "danger", icon: "information-fill", text: "119에 자동 신고했습니다(모의)" });
   } else if (call ? !call.isAccepted : detail.status === "ESCALATED_119" && detail.chain.timer !== "HELP_GRACE") {
     // 도움 요청의 취소 유예 5초(`HELP_GRACE`) 동안은 아직 119로 보내지 않았으므로 "접수되지 않았습니다"를 보이지 않습니다.
     // 이때의 접수 상태는 단계 배지 "119 신고 대기"가 보입니다(#1033).
