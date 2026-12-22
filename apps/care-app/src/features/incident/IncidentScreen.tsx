@@ -92,7 +92,8 @@ export function IncidentScreen() {
   useChatScope(screen === "RECORD" ? { recipientId: detail?.recipient.id } : { hidden: true });
 
   // 열람 보고에 쓸 알림 ID: 푸시로 들어온 값(라우터 상태)이 먼저이고, 없으면 사건 상세가 준 내 알림 ID입니다(푸시 없이 연 경우, F-NTF-03).
-  useReadReport(notificationIdFrom(location.state) ?? detail?.myNotification?.id ?? null, screen === "RESPONSE");
+  // 사건 기록(`ST-031`)에서도 보냅니다(#1128). 끝난 사건의 알림이 알림함에 "안 읽음"으로 남지 않게 합니다.
+  useReadReport(notificationIdFrom(location.state) ?? detail?.myNotification?.id ?? null, screen !== null);
 
   // 열람 시간이 지나 `ST-031`로 바뀔 때 받아 둔 주소·전화번호를 지우고, 서버에서 다시 받습니다(서버가 응답에서 뺍니다).
   const expired = detail !== undefined && detail.myPermissions.view === "RESPONSE" && screen === "RECORD";
