@@ -91,6 +91,8 @@ export type IncidentSummary = Pick<IncidentDetail, "id" | "type" | "status" | "i
   chain?: Pick<IncidentDetail["chain"], "step" | "timer" | "dueAt">;
   /** 호출한 담당자 본인에게 간 체인 알림(#314). 담당자 응답에만 있고, 긴급 창은 이 값이 생긴 때 소리·창을 냅니다(#405). */
   myNotification?: IncidentDetail["myNotification"];
+  /** 회복 확인 대기의 까닭(#1130). 옛 서버 응답에는 없습니다. */
+  recovery?: IncidentDetail["recovery"];
 };
 
 /**

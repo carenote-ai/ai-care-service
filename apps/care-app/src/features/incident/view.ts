@@ -394,6 +394,16 @@ export interface Band {
 /** "상태를 볼 수 없음" 띠의 글자(명세 05장 ST-020 상태별 변화, F-ESC-10). */
 export const UNOBSERVED_BAND_TEXT = "카메라에 모습이 잡히지 않습니다. 1분 안에 조치가 없으면 119에 신고합니다";
 
+/** 담당자의 "상태 확인됨"으로 회복 확인 대기가 된 사건(F-ESC-10). 값이 없으면(옛 서버) 움직임 회복 문구를 씁니다. */
+export function isStaffConfirmed(detail: Pick<IncidentDetail, "status" | "recovery">): boolean {
+  return detail.status === "RECOVERY_PENDING" && detail.recovery?.by === "STAFF_CONFIRMED";
+}
+
+/** 움직임을 보지 못하고 사람이 확인한 것이라 "움직임이 다시 확인되었습니다"를 쓰지 않습니다(부록 B 378번). */
+export function staffConfirmedText(time: string): string {
+  return `담당자가 상태를 확인했습니다(${time}). 119 자동 신고를 멈췄습니다`;
+}
+
 /**
  * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠와 "상태 확인됨" 버튼은 F-ESC-10입니다(#1070).
  * "실시간 연결 끊김. 감지 폰 보고: …" 띠(F-ESC-11, #177)는 체인이 진행 중이고 서버가 실시간 좌표가 끊겼다고(`observation.isRealtimeOk`) 하면서 감지 폰의 자세 요약이 있을 때 보입니다.
@@ -412,7 +422,8 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
     bands.push({ id: "UNOBSERVED", tone: "danger", text: UNOBSERVED_BAND_TEXT, confirmState: detail.myPermissions.canAct });
   }
   if (detail.status === "RECOVERY_PENDING") {
-    bands.push({ id: "RECOVERY", tone: "success", text: "움직임이 다시 확인되었습니다" });
+    const text = isStaffConfirmed(detail) && detail.recovery ? staffConfirmedText(formatTime(detail.recovery.at)) : "움직임이 다시 확인되었습니다";
+    bands.push({ id: "RECOVERY", tone: "success", text });
   }
   const call = detail.emergencyCall;
   const autoAccepted = call?.isAccepted === true && call.trigger !== "MANUAL";

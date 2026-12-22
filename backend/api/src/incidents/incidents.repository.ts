@@ -282,6 +282,19 @@ export async function findMyChainNotification(db: DbReader, incidentId: string, 
   return { id: row.id, step: row.step };
 }
 
+/**
+ * 담당자의 "상태 확인됨"(F-ESC-10)이 남긴 이력이 있는지. 회복 확인 대기의 까닭을 정할 때 씁니다.
+ * 가장 최근 회복 이력으로는 정할 수 없습니다. 재통보도 `RECOVERED`를 남기고, 재확인 회복은 `RECHECK`로 남습니다.
+ */
+export async function hasStateConfirmation(db: DbReader, incidentId: string): Promise<boolean> {
+  const rows = await db
+    .select({ incidentId: incidentEvents.incidentId })
+    .from(incidentEvents)
+    .where(and(eq(incidentEvents.incidentId, incidentId), eq(incidentEvents.kind, "UNOBSERVED"), sql`${incidentEvents.detail}->>'reason' = 'STATE_CONFIRMED'`))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /** 복구 뒤 이어 간 사건이면 그 시각(`incident_events`의 `RESUMED` 가운데 가장 나중) */
 export async function findResumedAt(db: DbReader, incidentId: string): Promise<Date | null> {
   const [row] = await db

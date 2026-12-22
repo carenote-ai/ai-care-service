@@ -1,7 +1,7 @@
 import { Button, IncidentCard, Modal, formatKstTime, type IncidentCardProps } from "@ai-care/ui";
 import { useEffect, useMemo, useState } from "react";
 import type { IncidentSummary } from "../../api/index.js";
-import { afterText } from "../incident/view.js";
+import { afterText, isStaffConfirmed, staffConfirmedText } from "../incident/view.js";
 import { useCountdownRatios } from "./countdown.js";
 import { cardGroup, formatRemaining, sortCards, type CardGroup, type EmergencyCard } from "./order.js";
 
@@ -51,7 +51,9 @@ export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, 
   const sorted = useMemo(() => sortCards(cards), [cards]);
   const single = sorted.length === 1;
   const dues = sorted.flatMap((card) => {
-    const due = !isGuardian && card.detail?.chain?.dueAt ? Date.parse(card.detail.chain.dueAt) : NaN;
+    // 담당자가 상태를 확인한 사건은 남은 시간을 보이지 않고 확인 문구를 보입니다(재통보 마감은 담당자가 할 일의 기한이 아닙니다).
+    const staffConfirmed = card.detail ? isStaffConfirmed(card.detail) : false;
+    const due = !isGuardian && !staffConfirmed && card.detail?.chain?.dueAt ? Date.parse(card.detail.chain.dueAt) : NaN;
     return Number.isNaN(due) ? [] : [{ key: card.incidentId, dueMs: due }];
   });
   const ratios = useCountdownRatios(dues, now);
@@ -61,7 +63,8 @@ export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, 
     const group = cardGroup(detail);
     const dueMs = dueByKey.get(card.incidentId);
     const place = !isGuardian ? (detail?.cameras?.find((c) => c.isTracking) ?? detail?.cameras?.[0])?.label : undefined;
-    const badge = group === "UNOBSERVED" ? "상태를 볼 수 없음" : group === "RECOVERY" ? "움직임 확인" : undefined;
+    const confirmedAt = !isGuardian && detail && isStaffConfirmed(detail) && detail.recovery ? formatKstTime(detail.recovery.at) : undefined;
+    const badge = group === "UNOBSERVED" ? "상태를 볼 수 없음" : group !== "RECOVERY" ? undefined : confirmedAt ? "상태 확인됨" : "움직임 확인";
     const movedAt = detail ? formatKstTime(detail.detectedAt) : undefined;
     return (
       <IncidentCard
@@ -79,11 +82,13 @@ export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, 
         remainingLabel={group === "UNOBSERVED" ? "119까지" : "조치까지"}
         after={dueMs !== undefined && detail?.chain ? afterText(detail.chain) : undefined}
         ratio={ratios.get(card.incidentId)}
-        icon={group === "RECOVERY" ? "wave" : undefined}
+        icon={confirmedAt ? "check" : group === "RECOVERY" ? "wave" : undefined}
         note={
           single && dueMs === undefined
             ? isGuardian
               ? "담당자가 상태를 확인하고 있습니다."
+              : confirmedAt
+                ? `${staffConfirmedText(confirmedAt)}.`
               : group === "RECOVERY"
                 ? `움직임이 다시 확인되었습니다(${movedAt ?? ""}).`
                 : undefined
