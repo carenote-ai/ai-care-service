@@ -546,7 +546,15 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
   /** 같은 사건에서 같은 종류의 알림이 이미 있으면 만들지 않습니다(접수 재시도·동시 호출에도 한 사람에게 한 번). */
   async function notifyOnce(
     ctx: OutboxContext,
-    input: { incidentId: string; traceId: string; userId: string; template: "ESCALATED_119" | "CALL_FAILED"; target: "ASSIGNEE" | "GUARDIAN"; recipientName: string },
+    input: {
+      incidentId: string;
+      traceId: string;
+      userId: string;
+      template: "ESCALATED_119" | "CALL_FAILED";
+      target: "ASSIGNEE" | "GUARDIAN";
+      recipientName: string;
+      callTrigger: EmergencyCallTrigger;
+    },
   ): Promise<void> {
     const type = INCIDENT_NOTIFICATION_TYPES[input.template];
     const [already] = await ctx.tx
@@ -563,7 +571,7 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       type,
       step: null,
       target: input.target,
-      ...renderIncidentNotification(input.template, { recipientName: input.recipientName }),
+      ...renderIncidentNotification(input.template, { recipientName: input.recipientName, callTrigger: input.callTrigger }),
       traceId: input.traceId,
     });
   }
@@ -597,7 +605,8 @@ export function createEmergencyCall(deps: EmergencyCallDeps): EmergencyCall {
       return { kind: "NO_CHANGE", reason: "ALREADY_ACCEPTED" };
     }
     const audience = await audienceOf(ctx, incident.recipientId);
-    const base = { incidentId: incident.id, traceId: incident.traceId, recipientName: audience.name };
+    // "119 신고됨(모의)" 본문을 접수 사유별로 고르려고 사유를 넘깁니다(#1095). 알림 종류와 "사람마다 한 번"은 그대로입니다.
+    const base = { incidentId: incident.id, traceId: incident.traceId, recipientName: audience.name, callTrigger: claimed.trigger };
     if (outcome.accepted) {
       await recordIncidentEvent(tx, {
         incidentId: incident.id,
