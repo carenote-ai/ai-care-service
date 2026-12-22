@@ -10,7 +10,7 @@ import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, sql, type SQL } f
 const { devices, incidentEvents, incidents, notifications, recipientAssignments, recipients, users } = schema;
 
 /** 진행 중인 사건의 상태. 계약 `AdminOverviewResponse.incidents.inProgress`의 정의입니다. */
-export const IN_PROGRESS_STATUSES = ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING"] as const satisfies readonly IncidentStatus[];
+export const IN_PROGRESS_STATUSES = ["NOTIFYING_1ST", "NOTIFYING_2ND", "RECOVERY_PENDING", "ESCALATED_119"] as const satisfies readonly IncidentStatus[];
 
 export interface OverviewScope {
   agencyId: string | null;
@@ -70,12 +70,15 @@ export async function countTodayResumed(db: DbExecutor, scope: OverviewScope, to
   return row?.count ?? 0;
 }
 
-/** 지금 진행 중인 사건 수와, 그 가운데 다음 동작의 마감 시각이 지난 사건 수(오늘 감지 여부와 상관없음). */
+/**
+ * 지금 진행 중인 사건 수와, 그 가운데 다음 동작의 마감 시각이 지난 사건 수(오늘 감지 여부와 상관없음).
+ * 119 전환 사건은 마감이 지난 수에서 뺍니다(명세 부록 B 377번). 접수 재시도(`CALL_RETRY`)·취소 유예(`HELP_GRACE`) 타이머가 남아 있을 수 있어 상태로 거릅니다.
+ */
 export async function countInProgress(db: DbExecutor, scope: OverviewScope): Promise<{ inProgress: number; overdue: number }> {
   const [row] = await db
     .select({
       inProgress: sql<number>`count(*)::int`,
-      overdue: sql<number>`(count(*) FILTER (WHERE ${incidents.timerDueAt} IS NOT NULL AND ${incidents.timerDueAt} < now()))::int`,
+      overdue: sql<number>`(count(*) FILTER (WHERE ${incidents.status} <> 'ESCALATED_119' AND ${incidents.timerDueAt} IS NOT NULL AND ${incidents.timerDueAt} < now()))::int`,
     })
     .from(incidents)
     .innerJoin(recipients, eq(recipients.id, incidents.recipientId))

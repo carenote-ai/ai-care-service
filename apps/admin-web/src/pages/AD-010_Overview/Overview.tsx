@@ -30,7 +30,7 @@ type Load = { kind: "loading" } | { kind: "error" } | { kind: "forbidden" } | { 
 
 /** "진행 중인 사건"·"마감이 지난 사건"이 세는 범위. 위 상태별 수(오늘 감지한 사건)와 기준이 달라 함께 적습니다. */
 export const IN_PROGRESS_NOTE =
-  "진행 중인 사건은 감지한 날과 상관없이 지금 1차 알림 중, 2차 알림 중, 복구 확인 중인 사건입니다. 119로 전환된 사건은 조치를 저장하기 전이어도 여기에 넣지 않고 위의 \"119 전환\"에서 봅니다.";
+  "진행 중인 사건은 감지한 날과 상관없이 아직 끝나지 않은 사건입니다(1차·2차 알림 중, 복구 확인 중, 119 전환 뒤 끝내기 전). 마감이 지난 사건에는 119로 전환된 사건을 넣지 않습니다.";
 
 const count = (value: number, unit: string) => `${value}${unit}`;
 
@@ -135,7 +135,7 @@ export function Overview() {
                 { label: "복구 뒤 이어 간 사건", value: count(data.incidents.resumedCount, "건") },
               ]}
             />
-            {/* 서버의 `inProgress`는 알림 중·복구 확인 중인 사건만 셉니다(공통 약속 `AdminOverviewResponse.incidents.inProgress`). "119 전환 1건"인데 0건으로 보여 오해가 생겨 세는 기준을 적습니다(이슈 1065). */}
+            {/* 위 상태별 수는 오늘 감지한 사건만, 서버의 `inProgress`는 감지한 날과 상관없이 끝나지 않은 사건을 셉니다(공통 약속 `AdminOverviewResponse.incidents.inProgress`). 두 수가 달라 보여 세는 기준을 적습니다(이슈 1065, 1129). */}
             <p className="text-meta text-fg-subtle">{IN_PROGRESS_NOTE}</p>
             <StatGrid
               label="지금 진행 중인 사건"

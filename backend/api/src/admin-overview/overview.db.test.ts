@@ -179,7 +179,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 개요 (#191)", () => {
     await db.insert(refreshTokens).values({ userId: worker1.id, tokenHash: randomUUID(), expiresAt: sql`now() + interval '1 day'` as unknown as Date });
     await db.insert(pushTokens).values({ userId: worker1.id, fcmToken: randomUUID(), platform: "android", isNotificationEnabled: true, isEmergencyChannelEnabled: true });
 
-    // 오늘의 사건: 진행 1차, 119, 종료 + 테스트 1건 + 다른 기관 1건. 어제 진행 중 1건(마감 지남), 어제 종료 1건
+    // 오늘의 사건: 진행 1차, 119, 종료 + 테스트 1건 + 다른 기관 1건. 어제 진행 중 1건(마감 지남), 어제 종료 1건, 어제 119 전환 2건
     const first = await makeIncident(mine.id);
     await makeIncident(mine.id, { status: "ESCALATED_119", timerPhase: null, timerDueAt: null });
     await makeIncident(mine.id, { status: "RESOLVED", timerPhase: null, timerDueAt: null });
@@ -187,6 +187,9 @@ describe.skipIf(!TEST_DB_URL)("관리자 개요 (#191)", () => {
     await makeIncident(theirs.id);
     await makeIncident(mine.id, { status: "RECOVERY_PENDING", detectedAt: agoDays(1), timerDueAt: ago(5) });
     await makeIncident(mine.id, { status: "RESOLVED", detectedAt: agoDays(1), timerPhase: null, timerDueAt: null });
+    // 어제 감지해 아직 끝내지 않은 119 전환 2건(#1129). 접수 재시도 마감이 지난 사건도 "마감이 지난"에는 세지 않습니다.
+    await makeIncident(mine.id, { status: "ESCALATED_119", detectedAt: agoDays(1), timerPhase: null, timerDueAt: null });
+    await makeIncident(mine2.id, { status: "ESCALATED_119", detectedAt: agoDays(1), timerPhase: "CALL_RETRY", timerDueAt: ago(5) });
     await db.insert(incidentEvents).values({ incidentId: first.id, kind: "RESUMED", occurredAt: new Date() } as typeof incidentEvents.$inferInsert);
     await db.insert(notifications).values([
       { userId: worker1.id, type: "INCIDENT_STEP", channel: "EMERGENCY", incidentId: first.id, step: 1, status: "FAILED", title: "t", body: "b" },
@@ -209,7 +212,7 @@ describe.skipIf(!TEST_DB_URL)("관리자 개요 (#191)", () => {
     const data = AdminOverviewResponse.parse(res.body.data);
     expect(data.includeTest).toBe(false);
     expect(Date.parse(data.today.to) - Date.parse(data.today.from)).toBe(86400_000);
-    expect(data.incidents).toMatchObject({ total: 3, inProgress: 2, resumedCount: 1, overdueCount: 1 });
+    expect(data.incidents).toMatchObject({ total: 3, inProgress: 5, resumedCount: 1, overdueCount: 1 });
     expect(data.incidents.byStatus).toMatchObject({ NOTIFYING_1ST: 1, NOTIFYING_2ND: 0, RECOVERY_PENDING: 0, ESCALATED_119: 1, RESOLVED: 1, DISMISSED: 0 });
     expect(data.devices).toEqual({ online: 1, offline: 1 });
     expect(data.pendingSignupCount).toBe(1);
