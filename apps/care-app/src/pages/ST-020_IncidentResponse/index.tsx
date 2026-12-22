@@ -166,7 +166,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
       ) : null}
 
       {bands.map((band) => (
-        <Alert key={band.id} tone={band.tone}>
+        <Alert key={band.id} tone={band.tone} iconName={band.icon}>
           <div className="flex flex-col gap-3">
             <span>{band.text}</span>
             {band.call ? (

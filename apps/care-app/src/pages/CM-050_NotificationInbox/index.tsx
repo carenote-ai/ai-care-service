@@ -42,7 +42,7 @@ function InboxList({ channel, empty }: { channel: NotificationChannel; empty: st
   if (items.length === 0) return <ListState state="empty" emptyMessage={empty} />;
   return (
     <>
-      <Card title={`알림 ${items.length}건`} titleAs="h2">
+      <Card title="최근 알림" titleAs="h2">
         <ul className="flex flex-col">
           {items.map((item) => (
             <li key={item.id} className="border-b border-divider last:border-b-0">

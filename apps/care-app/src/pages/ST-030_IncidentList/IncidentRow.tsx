@@ -1,4 +1,4 @@
-import { Badge, CountRing, ListRow, formatKstTime, shortTime, type CountRingTone } from "@ai-care/ui";
+import { Badge, CountRing, ListRow, formatKstDate, formatKstTime, shortTime, type CountRingTone } from "@ai-care/ui";
 import { Link } from "react-router-dom";
 import type { IncidentListItem } from "../../api/index.js";
 import { cardGroup, formatRemaining, type CardGroup } from "../../features/emergency/order.js";
@@ -31,6 +31,14 @@ function outcomeTone(item: IncidentListItem): "danger" | "warning" | "gray" {
   if (item.outcome === "REAL_FALL") return "danger";
   if (!item.outcome) return "warning";
   return "gray";
+}
+
+/** 진행 중·대응 중 카드의 감지 시각. 오늘이 아니면 날짜를 앞에 붙입니다(예: `12월 21일 09:37`). 날짜는 한국 시간 기준입니다. */
+function detectedText(detectedAt: string, nowMs: number): string {
+  const day = formatKstDate(detectedAt);
+  const time = formatKstTime(detectedAt);
+  if (day === "-" || day === formatKstDate(new Date(nowMs).toISOString())) return time;
+  return `${day.replace(/^\d+년 /, "")} ${time}`;
 }
 
 export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
@@ -113,7 +121,7 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
       }
       meta={
         <>
-          {formatKstTime(item.detectedAt)} 감지{camera ? ` · ${camera}` : null}
+          {detectedText(item.detectedAt, nowMs)} 감지{camera ? ` · ${camera}` : null}
           {kind === "RESPONDING" ? <> · {actionText(item)}</> : null}
         </>
       }

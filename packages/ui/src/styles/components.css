@@ -762,6 +762,19 @@ input.krds-input[type="datetime-local"] {
   top: 0;
   z-index: 1;
 }
+/* 위에 붙는 띠가 있으면 화면 제목 줄과 PC 왼쪽 메뉴가 띠 아래에 붙어, 스크롤해도 띠에 가려지지 않습니다(#1098).
+   `--cn-band-h`는 `EmergencyBand`가 띠의 높이로 채웁니다. */
+:root:has(.cn-band.sticky) .cn-appbar {
+  position: sticky;
+  top: var(--cn-band-h, 0px);
+  z-index: 1;
+}
+@media (min-width: 768px) {
+  :root:has(.cn-band.sticky) .cn-shell.has-nav > .cn-tabbar {
+    top: var(--cn-band-h, 0px);
+    height: calc(100dvh - var(--cn-band-h, 0px));
+  }
+}
 
 /* ---------- 일반 알림 띠 (긴급 창이 아닌 일반 푸시를 앱이 켜져 있을 때 위쪽에 잠깐 보임) ---------- */
 .cn-notice {
