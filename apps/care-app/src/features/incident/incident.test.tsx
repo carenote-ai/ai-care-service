@@ -535,6 +535,22 @@ describe("열람(READ) 보고", () => {
     expect(server.notificationEvents).toHaveLength(2);
   });
 
+  it("끝난 사건을 알림 ID와 함께 열어 사건 기록(ST-031)이 되어도 READ를 한 번 보낸다 (이슈 1128)", async () => {
+    const notificationId = "30000000-0000-4000-8000-0000000000cc";
+    const { server } = await openIncident(INCIDENT_SCENARIOS.record, { state: { notificationId } });
+    await record();
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId, status: "READ" }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(1);
+  });
+
+  it("사건 기록에 myNotification이 없고 라우터 상태에도 알림 ID가 없으면 READ를 보내지 않는다 (이슈 1128)", async () => {
+    const { server } = await openIncident({ ...INCIDENT_SCENARIOS.record, myNotification: false });
+    await record();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(0);
+  });
+
   it("라우터 상태의 알림 ID와 myNotification.id가 둘 다 있으면 라우터 상태 값만 보낸다", async () => {
     const stateId = "30000000-0000-4000-8000-0000000000aa";
     const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: true }, { state: { notificationId: stateId } });
@@ -566,13 +582,6 @@ describe("열람(READ) 보고", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(server.notificationEvents).toEqual([]);
     expect(server.requests.some((r) => r.path.endsWith("/events"))).toBe(false);
-  });
-
-  it("사건 기록 화면에서는 보내지 않는다", async () => {
-    const { server } = await openIncident(INCIDENT_SCENARIOS.record, { state: { notificationId: "30000000-0000-4000-8000-000000000009" } });
-    await record();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(server.notificationEvents).toEqual([]);
   });
 });
 
