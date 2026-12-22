@@ -248,7 +248,9 @@ describe("SW-030 보고서끼리 이동할 때 화면 상태", () => {
     await goTo(reportPath(DAILY_KIM));
     fireEvent.click(await screen.findByRole("button", { name: "승인" }));
     await confirmApproval();
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "보고서 검토" })).toBeNull()); // 승인하면 목록으로
+    // 승인하면 전달 현황(SW-033)으로 갑니다. 제목 "보고서 검토"가 사라지는 것만 기다리면, 보고서를 다시 받아 제목이
+    // "보고서 보기"로 바뀐 순간에 통과해 아래 이동이 승인 뒤 이동보다 먼저 일어날 수 있습니다.
+    expect(await screen.findByRole("heading", { name: "전달 현황" })).toBeTruthy();
 
     await goTo(reportPath(DAILY_KIM));
     expect(await screen.findByText("이미 승인된 보고서입니다.")).toBeTruthy();
