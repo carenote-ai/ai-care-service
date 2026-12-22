@@ -17,6 +17,7 @@ export const CONFIRM_HEADLINE: Record<ActionButtonKey, string> = {
   FALSE_ALARM: "오탐으로 끝냅니다",
   CALL_119: "119에 신고합니다(모의)",
   CLOSE_RECOVERY: "확인하고 끝냅니다",
+  FINISH_HELP: "도움 요청 사건을 끝냅니다",
   ESCALATE_CHAIN: "낙상 체인으로 전환합니다",
 };
 
@@ -38,7 +39,7 @@ export const LYING_DIRECT_CLOSE: Partial<Record<ActionButtonKey, ChosenCloseMeth
   ON_SITE: "VISIT",
 };
 
-/** 오탐·현장 대응·확인하고 끝내기는 종료 수단을 골라야 하고, 119 신고와 낙상 체인 전환은 수단을 묻지 않습니다(사건을 끝내지 않거나 서버가 `CALL_119`로 정함). */
+/** 오탐·현장 대응·확인하고 끝내기·도움 요청 끝내기는 종료 수단을 골라야 하고, 119 신고와 낙상 체인 전환은 수단을 묻지 않습니다(사건을 끝내지 않거나 서버가 `CALL_119`로 정함). */
 export function needsCloseMethod(key: ActionButtonKey): boolean {
   return key !== "CALL_119" && key !== "ESCALATE_CHAIN";
 }
@@ -49,11 +50,11 @@ export function canConfirm(key: ActionButtonKey, closeMethod: ChosenCloseMethod 
 }
 
 /**
- * 버튼이 서버에 보내는 조치 종류. "확인하고 끝내기"는 고른 종료 수단이 `VISIT`이면 `ON_SITE`,
+ * 버튼이 서버에 보내는 조치 종류. "확인하고 끝내기"와 도움 요청의 "끝내기"는 고른 종료 수단이 `VISIT`이면 `ON_SITE`,
  * `PHONE`·`SCREEN_ONLY`이면 `FALSE_ALARM`입니다(G-62, 풀스택 결정 2026-12-05).
  */
 export function actionTypeFor(key: ActionButtonKey, closeMethod: ChosenCloseMethod | null): ActionRequest["actionType"] {
-  if (key === "CLOSE_RECOVERY") return closeMethod === "VISIT" ? "ON_SITE" : "FALSE_ALARM";
+  if (key === "CLOSE_RECOVERY" || key === "FINISH_HELP") return closeMethod === "VISIT" ? "ON_SITE" : "FALSE_ALARM";
   return key;
 }
 

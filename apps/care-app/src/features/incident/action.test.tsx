@@ -404,6 +404,24 @@ describe("상태별 버튼과 확인 창", () => {
     }
   });
 
+  it("119로 넘어간 도움 요청 사건: '끝내기' → 확인 창에서 수단을 고르면 저장하고, 사건이 끝나 진행 중이 아니게 된다(이슈 1094)", async () => {
+    const { server } = await openIncident(INCIDENT_SCENARIOS.help);
+    expect(
+      within(actionGroup())
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["끝내기"]);
+    press("끝내기");
+    const d = await dialog();
+    expect(within(d).getByText("홍○○ 님")).toBeTruthy();
+    expect(confirmButton(d).disabled).toBe(true);
+    fireEvent.click(method(d, "전화"));
+    fireEvent.click(confirmButton(d));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    expect(server.actions[0]).toMatchObject({ actionType: "FALSE_ALARM", closeMethod: "PHONE" });
+    expect(await screen.findByRole("heading", { name: "사건 기록" })).toBeTruthy();
+  });
+
   it("119로 넘어간 사건(ESCALATED_119): 현장 대응과 오탐만 보이고 둘 다 수단을 골라야 한다", async () => {
     const { server } = await openIncident(INCIDENT_SCENARIOS.callAccepted);
     expect(
