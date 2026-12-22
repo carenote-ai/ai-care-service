@@ -115,6 +115,17 @@ run "github_terraform_ephemeral" {
     ])
     error_message = "IAM 역할 생성·삭제·정책 붙이기는 일회용 역할 이름 패턴에만 허용합니다."
   }
+
+  # ENI 삭제는 ai-care 클러스터 태그가 붙은 것만(teardown.sh 5-1)
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.github_terraform_ephemeral.statement :
+      !contains(s.actions, "ec2:DeleteNetworkInterface") || anytrue([
+        for c in s.condition : c.variable == "aws:ResourceTag/cluster.k8s.amazonaws.com/name" && contains(c.values, "ai-care") && length(c.values) == 1
+      ])
+    ])
+    error_message = "ec2:DeleteNetworkInterface에는 ai-care 클러스터 태그 조건이 있어야 합니다."
+  }
 }
 
 run "github_ecr_push" {
