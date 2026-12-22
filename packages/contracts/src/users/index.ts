@@ -10,6 +10,7 @@
 // `id`, `name`, `role`, `status`, `agencyId`, `appliedAt`, `loginId`, `password`, `phone`, `termsVersion`, `isTermsAgreed`, `isPrivacyAgreed`,
 // `decision`(`APPROVE`·`REJECT`), `reason`, `rejectedReason`, `approvedAt`.
 // 목록 항목에는 로그인 ID·이메일을 싣지 않습니다(허용 목록). 전화번호는 관리자 목록(`AD-021`)에만 싣습니다(#163).
+// - `PATCH /users/me` (본인): 비밀번호 변경(`CM-011`, #163).
 // - `PATCH /users/{userId}` (관리자): 임시 비밀번호 초기화·정지·해제(F-AUTH-09, #163).
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
@@ -203,6 +204,26 @@ export const UserAccountActionResponse = z.looseObject({
   temporaryPassword: z.string().nullable(),
 });
 export type UserAccountActionResponse = z.infer<typeof UserAccountActionResponse>;
+
+// ── 내 비밀번호 변경 (F-AUTH-09, `CM-011`, 이슈 #163) ──
+
+/**
+ * `PATCH /users/me` 본문(비밀번호 변경 부분). 지금 비밀번호(임시 비밀번호 포함)를 확인한 뒤 바꿉니다.
+ * - 새 비밀번호가 지금 비밀번호와 같으면 400 `VALIDATION_FAILED`(`newPassword`/`same_as_current`)입니다. 임시 비밀번호와 같은 값을 받지 않는 규칙을 겸합니다.
+ * - 지금 비밀번호가 틀리면 401 `AUTH_INVALID_CREDENTIALS`입니다.
+ * - `refreshToken`: 이 기기의 갱신 토큰(본문 방식). 있으면(또는 쿠키가 있으면) 그 세션은 남기고 다른 기기의 갱신 토큰만 폐기합니다. 없으면 모두 폐기합니다. `[제안]`
+ * 이름·전화번호 수정(`CM-060`, F-AUTH-07 `P2`)은 이 본문에 없습니다.
+ */
+export const PasswordChangeRequest = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: Password,
+  refreshToken: z.string().min(1).nullish(),
+});
+export type PasswordChangeRequest = z.infer<typeof PasswordChangeRequest>;
+
+/** `PATCH /users/me` 응답의 `data`. */
+export const PasswordChangeResponse = z.looseObject({ mustChangePassword: z.literal(false) });
+export type PasswordChangeResponse = z.infer<typeof PasswordChangeResponse>;
 
 // ── 담당자 부재 (F-RCP-06, `P2`) ──
 // 명세 02 F-RCP-06, 06장 2-1, 07장 `user_absences`(v0.12 `[제안]`, 부록 B 101번 G-06). 생활지원사·사회복지사만 부릅니다.

@@ -1604,7 +1604,18 @@ export function createMockServer(options: MockServerOptions): MockServer {
     "DELETE /auth/sessions/current": (req) => logout(req),
     "GET /users/me": (req) => {
       const auth = authenticate(req);
-      return auth instanceof Response ? auth : ok(auth.account.me satisfies Me);
+      return auth instanceof Response ? auth : ok({ ...auth.account.me, mustChangePassword: auth.account.mustChangePassword ?? false } satisfies Me);
+    },
+    // 비밀번호 변경(`CM-011`, #163). mock은 비밀번호를 저장하지 않으므로 지금 비밀번호 확인은 하지 않고, 같은 값만 거부합니다.
+    "PATCH /users/me": async (req) => {
+      const auth = authenticate(req);
+      if (auth instanceof Response) return auth;
+      const body = (await req.json().catch(() => null)) as { currentPassword?: unknown; newPassword?: unknown } | null;
+      if (typeof body?.currentPassword !== "string" || typeof body.newPassword !== "string") return fail("VALIDATION_FAILED");
+      if (body.newPassword === body.currentPassword) return fail("VALIDATION_FAILED", { fields: [{ field: "newPassword", reason: "same_as_current" }] });
+      auth.account.mustChangePassword = false;
+      persist();
+      return ok({ mustChangePassword: false });
     },
     "GET /users/me/summary": (req) => {
       const auth = authenticate(req);

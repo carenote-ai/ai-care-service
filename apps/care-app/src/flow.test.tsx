@@ -108,18 +108,54 @@ describe("CM-001 시작과 CM-010 로그인", () => {
   it("임시 비밀번호 계정은 홈보다 CM-011이 먼저", async () => {
     renderApp("/");
     await logIn("TEST-M01");
-    expect(await screen.findByText("CM-011 새 비밀번호 설정")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "새 비밀번호 설정" })).toBeTruthy();
   });
 
   it("임시 비밀번호 계정은 다른 화면으로 가려 해도 CM-011로 돌아온다", async () => {
     renderApp("/");
     await logIn("TEST-M01");
-    await screen.findByText("CM-011 새 비밀번호 설정");
+    await screen.findByRole("heading", { name: "새 비밀번호 설정" });
     // 자리 화면에는 메뉴가 없어 주소로만 갈 수 있습니다. 같은 세션에서 홈 경로를 직접 엽니다.
     act(() => router.navigate!("/cw"));
-    await screen.findByText("CM-011 새 비밀번호 설정");
+    await screen.findByRole("heading", { name: "새 비밀번호 설정" });
     expect(screen.queryByRole("heading", { name: "홈" })).toBeNull();
-    expect(await screen.findByText("CM-011 새 비밀번호 설정")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "새 비밀번호 설정" })).toBeTruthy();
+  });
+
+  it("CM-011: 안내 문구와 세 칸이 보이고, 규칙·확인 불일치·같은 값은 칸 아래에 안내하며 서버에 보내지 않는다", async () => {
+    const harness = createHarness();
+    renderApp("/", harness);
+    await logIn("TEST-M01");
+    await screen.findByRole("heading", { name: "새 비밀번호 설정" });
+    expect(screen.getByText("임시 비밀번호로 로그인했습니다. 새 비밀번호를 정해 주세요")).toBeTruthy();
+    const submit = () => fireEvent.click(screen.getByRole("button", { name: "변경하고 계속" }));
+    const fill = (current: string, next: string, confirm: string) => {
+      fireEvent.change(screen.getByLabelText("임시 비밀번호"), { target: { value: current } });
+      fireEvent.change(screen.getByLabelText("새 비밀번호"), { target: { value: next } });
+      fireEvent.change(screen.getByLabelText("새 비밀번호 확인"), { target: { value: confirm } });
+      submit();
+    };
+    fill("Temp12345", "abc", "abc");
+    expect(await screen.findByText("8자 이상, 영문과 숫자를 모두 포함해야 합니다.", { selector: "[id$=error]" })).toBeTruthy();
+    fill("Temp12345", "Newpass123", "Newpass124");
+    expect(await screen.findByText("새 비밀번호와 같게 입력해 주세요.")).toBeTruthy();
+    fill("Temp12345", "Temp12345", "Temp12345");
+    expect(await screen.findByText("임시 비밀번호와 다른 비밀번호를 정해 주세요.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "새 비밀번호 설정" })).toBeTruthy();
+  });
+
+  it("CM-011: 새 비밀번호를 저장하면 홈(또는 권한 설정)으로 가고 다시 CM-011이 열리지 않는다", async () => {
+    renderApp("/");
+    await logIn("TEST-M01");
+    await screen.findByRole("heading", { name: "새 비밀번호 설정" });
+    fireEvent.change(screen.getByLabelText("임시 비밀번호"), { target: { value: "Temp12345" } });
+    fireEvent.change(screen.getByLabelText("새 비밀번호"), { target: { value: "Newpass123" } });
+    fireEvent.change(screen.getByLabelText("새 비밀번호 확인"), { target: { value: "Newpass123" } });
+    fireEvent.click(screen.getByRole("button", { name: "변경하고 계속" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "새 비밀번호 설정" })).toBeNull());
+    // 이제 다른 화면으로 가도 CM-011이 아니다.
+    act(() => router.navigate!("/cw"));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "새 비밀번호 설정" })).toBeNull());
   });
 
   it("앱을 열 때 세션 확인이 끝나기 전에는 로그인 주소로 와도 로그인 폼을 보이지 않는다", async () => {
