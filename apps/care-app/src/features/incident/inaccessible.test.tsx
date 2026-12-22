@@ -20,8 +20,8 @@ async function login(loginId: string, harness: Harness = createHarness()) {
   return harness;
 }
 
-async function openIncident(init: MockIncidentInit, state?: Record<string, unknown>) {
-  const { server } = await login("TEST-S01");
+async function openIncident(init: MockIncidentInit, state?: Record<string, unknown>, harness?: Harness) {
+  const { server } = await login("TEST-S01", harness);
   const incident = server.incidents.create({ silent: true, ...init });
   act(() => void router.navigate!(`/incidents/${incident.id}`, state ? { state } : undefined));
   return { server, incident };
@@ -90,6 +90,37 @@ describe("받아 둔 사건 상세", () => {
     expect(document.querySelector('a[href^="tel:"]')).not.toBeNull();
     act(() => unassign(server, incident.id, false));
     await expectRefused();
+    expect(document.body.textContent).not.toContain("가상로 1");
+    expect(document.querySelector('a[href^="tel:"]')).toBeNull();
+  });
+});
+
+describe("404 뒤의 실패", () => {
+  it("다시 받기가 5xx여도 주소·전화번호를 되살리지 않는다", async () => {
+    const harness = createHarness();
+    let isDown = false;
+    let failures = 0;
+    const flaky = createHarness({
+      server: harness.server,
+      cookieJar: harness.cookieJar,
+      fetch: (input, init) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "http://app");
+        if (isDown && /\/incidents\/[^/]+$/.test(url.pathname)) {
+          failures += 1;
+          return Promise.resolve(new Response("", { status: 500 }));
+        }
+        return harness.server.fetch(input, init);
+      },
+    });
+    const { server, incident } = await openIncident(INCIDENT_SCENARIOS.active, undefined, flaky);
+    await screen.findByRole("button", { name: /119 신고/ });
+    act(() => unassign(server, incident.id, false));
+    await expectRefused();
+    isDown = true;
+    act(() => server.incidents.update(incident.id, {}));
+    await waitFor(() => expect(failures).toBeGreaterThan(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getByText("사건을 찾을 수 없습니다")).toBeTruthy();
     expect(document.body.textContent).not.toContain("가상로 1");
     expect(document.querySelector('a[href^="tel:"]')).toBeNull();
   });

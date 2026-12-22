@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Card, ChoiceChips, ConfirmDialog, InfoRows, ListS
 import type { CameraLocation, DeviceListItem } from "@ai-care/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isForbidden, isInaccessible } from "../../api/index.js";
 import { OFFLINE_REASON_LABEL, WARNING_LABEL, batteryText } from "../../features/recipient/device.js";
 import { useRecipientDevices } from "../../features/recipient/queries.js";
 import { LOCATION_LABEL } from "../../features/recipient/view.js";
@@ -99,6 +99,7 @@ export function DeviceTab({ recipientId, canManage }: { recipientId: string; can
   }
 
   if (devices.isPending) return <ListState state="loading" />;
+  if (isInaccessible(devices.error)) return <Alert tone="warning">이 내용을 볼 수 없습니다</Alert>;
   if (!devices.data) return <ListState state="error" onRetry={() => void devices.refetch()} />;
   const name = (d: DeviceListItem) => `${LOCATION_LABEL[d.location]} · ${d.label}`;
   const renameLabel = editing?.kind === "rename" ? editing.label.trim() : "";

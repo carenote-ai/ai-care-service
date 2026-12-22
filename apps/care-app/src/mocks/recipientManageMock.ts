@@ -1,5 +1,5 @@
 // `ST-040`의 관리 동작 mock (#958): 보호자 다섯 경로(배정된 사회복지사), 대상자 폰 세 경로와 감지 폰 수정·폐기(배정된 생활지원사).
-// 서버와 같이 역할이 다르면 403 `AUTH_ROLE_FORBIDDEN`, 이 mock이 모르는 대상자·대상이면 403 `RECIPIENT_NOT_ASSIGNED`입니다.
+// 서버와 같이 역할이 다르면 403 `AUTH_ROLE_FORBIDDEN`, 이 mock이 모르는 대상자·대상이면 404 `RESOURCE_NOT_FOUND`입니다.
 import {
   DeviceUpdateRequest,
   type DeviceListItem,
@@ -49,7 +49,7 @@ export function createRecipientManageMock(deps: RecipientManageMockDeps) {
     const actual = deps.roleOf(req);
     if (actual instanceof Response) return actual;
     if (actual !== role) return deps.fail("AUTH_ROLE_FORBIDDEN");
-    return recipientId !== null && deps.isAssigned(recipientId) ? null : deps.fail("RECIPIENT_NOT_ASSIGNED");
+    return recipientId !== null && deps.isAssigned(recipientId) ? null : deps.fail("RESOURCE_NOT_FOUND");
   }
 
   function findInvite(inviteId: string) {
@@ -151,9 +151,9 @@ export function createRecipientManageMock(deps: RecipientManageMockDeps) {
         if (body && body.isDemoModeAllowed !== undefined) return deps.fail("AUTH_ROLE_FORBIDDEN");
         const deviceId = p[0]!;
         const recipientId = deviceOwner.get(deviceId);
-        if (recipientId === undefined || !deps.isAssigned(recipientId)) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+        if (recipientId === undefined || !deps.isAssigned(recipientId)) return deps.fail("RESOURCE_NOT_FOUND");
         const current = applyDevices(devicesOf(recipientId)).find((d) => d.id === deviceId);
-        if (!current) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+        if (!current) return deps.fail("RESOURCE_NOT_FOUND");
         if (req.method === "POST") {
           if (current.status === "ACTIVE") deviceChanges.set(current.id, { ...deviceChanges.get(current.id), recipientId, status: "REVOKED", revokedAt: iso() });
           const after = applyDevices(devicesOf(recipientId)).find((d) => d.id === current.id)!;

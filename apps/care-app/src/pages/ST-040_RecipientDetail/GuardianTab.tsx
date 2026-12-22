@@ -2,7 +2,7 @@ import type { GuardianInviteCreateResponse, GuardianInviteListItem, GuardianInvi
 import { Alert, Badge, Button, Card, ConfirmDialog, ListState, formatKstDateTime, type BadgeTone } from "@ai-care/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isForbidden, isInaccessible } from "../../api/index.js";
 import { useGuardianInvites, useRecipientEditView, useRecipientGuardians } from "../../features/recipient/queries.js";
 import { useServices } from "../../session/SessionProvider.js";
 
@@ -103,6 +103,8 @@ export function GuardianTab({ recipientId, recipientName }: { recipientId: strin
       <Card title="공유 알림">
         {editView.isPending ? (
           <ListState state="loading" />
+        ) : isInaccessible(editView.error) ? (
+          <Alert tone="warning">이 내용을 볼 수 없습니다</Alert>
         ) : alertEnabled === undefined ? (
           <ListState state="error" onRetry={() => void editView.refetch()} />
         ) : (
@@ -126,6 +128,8 @@ export function GuardianTab({ recipientId, recipientName }: { recipientId: strin
       <Card title="연결된 보호자">
         {guardians.isPending ? (
           <ListState state="loading" />
+        ) : isInaccessible(guardians.error) ? (
+          <Alert tone="warning">이 내용을 볼 수 없습니다</Alert>
         ) : !guardians.data ? (
           <ListState state="error" errorMessage="보호자 목록을 불러오지 못했습니다." onRetry={() => void guardians.refetch()} />
         ) : guardians.data.length === 0 ? (
@@ -165,6 +169,8 @@ export function GuardianTab({ recipientId, recipientName }: { recipientId: strin
         ) : null}
         {invites.isPending ? (
           <ListState state="loading" />
+        ) : isInaccessible(invites.error) ? (
+          <Alert tone="warning">이 내용을 볼 수 없습니다</Alert>
         ) : !invites.data ? (
           <ListState state="error" errorMessage="초대 코드 목록을 불러오지 못했습니다." onRetry={() => void invites.refetch()} />
         ) : invites.data.length === 0 ? (
