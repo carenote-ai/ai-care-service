@@ -38,7 +38,7 @@
         <mxCell id="llm-gateway" value="LLM 게이트웨이 (LiteLLM) ×2&lt;br&gt;vLLM → Nova Lite → Haiku 4.5&lt;br&gt;임베딩 Titan v2 (RAG)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#666666;fontSize=12;" vertex="1" parent="grp-system">
           <mxGeometry x="40" y="420" width="270" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="media" value="영상 중계 · LiveKit (미정, 미배포)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9E9E9E;dashed=1;dashPattern=8 4;fontSize=12;fontColor=#9E9E9E;" vertex="1" parent="grp-system">
+        <mxCell id="media" value="영상 중계 · LiveKit (평소 꺼 둠)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#616161;fontSize=12;" vertex="1" parent="grp-system">
           <mxGeometry x="40" y="560" width="560" height="80" as="geometry" />
         </mxCell>
         <mxCell id="grp-ext" value="외부 서비스 (호출하는 바깥 기능)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F5F5;strokeColor=#666666;verticalAlign=top;fontStyle=1;fontSize=15;container=1;collapsible=0;" vertex="1" parent="1">
