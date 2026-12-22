@@ -151,6 +151,7 @@ export function Statistics() {
           <TextInput label="끝 날짜" type="date" value={custom.toDate} onChange={(e) => setCustom((prev) => ({ ...prev, toDate: e.target.value }))} />
         </div>
       ) : null}
+      <p className="text-meta text-fg-subtle">테스트 사건은 빼고 셉니다.</p>
       {stats.isError && stats.data ? <Alert tone="warning">최신 상태를 불러오지 못했습니다. 마지막으로 받은 통계를 보여 줍니다.</Alert> : null}
       {content}
     </AppShell>
