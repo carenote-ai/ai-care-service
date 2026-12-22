@@ -112,16 +112,16 @@ export function IncidentResponse(props: IncidentResponseProps) {
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="danger" size="large">
+        <Badge tone="danger">
           {TYPE_LABEL[detail.type]}
         </Badge>
         {step ? (
-          <Badge tone={stepBadgeTone(detail, step)} size="large">
+          <Badge tone={stepBadgeTone(detail, step)}>
             {step}
           </Badge>
         ) : null}
         {detail.isTest ? (
-          <Badge tone="gray" size="large">
+          <Badge tone="gray">
             테스트
           </Badge>
         ) : null}
@@ -230,14 +230,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
                   {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}
                   {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({
                         label: row.label,
-                        // 단위는 숫자보다 작은 회색으로(12/22 사용자 지적: 단위가 값과 같은 크기·굵기)
-                        value: row.unit ? (
-                          <>
-                            {row.amount} <small className="cn-stats-unit">{row.unit}</small>
-                          </>
-                        ) : (
-                          row.amount
-                        ),
+                        value: row.amount,
+                        unit: row.unit ?? undefined,
                       }))} /> : null}
                 </>
               ) : (
@@ -291,8 +285,6 @@ export function IncidentResponse(props: IncidentResponseProps) {
 
             {panel.blockedText ? <p className="text-fg-subtle">{panel.blockedText}</p> : null}
 
-            <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
-
             {/* 대응 중(조치로 끝난 뒤 열람 시간 안)에는 결과 분류를 여기서도 고릅니다(명세 03 F-INC-04 2번, `ST-031`과 같은 부품). */}
             {/* "도착함"(F-INC-11) 뒤에 이 영역으로 옮겨 갑니다(#136). */}
             {isClassifiable(detail) ? (
@@ -316,6 +308,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
           </>
         }
       />
+      {/* 조치 버튼 줄은 화면 본문의 맨 아래(바닥, 양옆 꽉 참)에 둡니다. 칸 안에 두면 줄이 중간에 떠 있어 어색했습니다(12/22 사용자 지적). */}
+      <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
     </AppFrame>
   );
 }

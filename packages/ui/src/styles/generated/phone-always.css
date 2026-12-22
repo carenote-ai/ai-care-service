@@ -31,6 +31,11 @@
   .cn-shell-main > .cn-shell-body {
     padding-top: var(--krds-padding-2);
   }
+  /* 제목 줄 아래에 띠(긴급 띠 등)가 있으면 띠와 본문 사이는 16px을 띄웁니다(12/22 사용자 지적: 칩이 띠에 붙어 보임) */
+  .cn-band + .cn-shell-body,
+  .cn-appbar + .cn-band + .cn-shell-body {
+    padding-top: var(--cn-space-4);
+  }
 :root,
   .krds-btn,
   .krds-input,
