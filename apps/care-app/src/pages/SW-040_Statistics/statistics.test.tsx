@@ -19,7 +19,7 @@ describe("SW-040 통계", () => {
     await login("TEST-W01", "대시보드");
     act(() => router.navigate!("/sw/statistics"));
     expect(await screen.findByRole("heading", { name: "사건 수" })).toBeTruthy();
-    expect(screen.getByText("12건")).toBeTruthy();
+    expect(within(screen.getByLabelText("사건 수 요약")).getByText("전체").nextElementSibling?.textContent).toBe("12 건");
     expect(screen.getByText("60%")).toBeTruthy(); // 오탐률
     expect(screen.getByText("낙상")).toBeTruthy();
     expect(screen.getByText("오탐")).toBeTruthy();

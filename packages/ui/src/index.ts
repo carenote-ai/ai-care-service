@@ -64,7 +64,7 @@ export { Tabs, type TabsItem, type TabsProps } from "./components/Tabs.js";
 export { TextArea, type TextAreaProps } from "./components/TextArea.js";
 export { TextInput, type TextInputProps } from "./components/TextInput.js";
 export { TimerBar, type TimerBarProps } from "./components/TimerBar.js";
-export { formatKstDate, formatKstDateTime, formatKstTime } from "./format.js";
+export { formatKstDate, formatKstDateTime, formatKstShortDateTime, formatKstTime } from "./format.js";
 export {
   applyTextScale,
   getDisplayMode,

@@ -153,8 +153,8 @@
 .cn-stat-tile {
   display: flex;
   flex-direction: column;
-  gap: var(--cn-space-1);
-  padding: var(--krds-padding-6) var(--krds-padding-7);
+  gap: 0;
+  padding: var(--cn-space-4);
   background: var(--cn-surface);
   border: var(--cn-line) solid var(--cn-card-border);
   border-radius: var(--cn-card-radius);
@@ -173,14 +173,15 @@
   color: var(--cn-fg-subtle);
   font-size: var(--cn-fs-meta);
 }
-/* 숫자가 타일에서 가장 크게(24px, 12/22 사용자 지적: 이름과 숫자 크기 차이가 없음). 단위는 보조 글자 크기 */
+/* 숫자는 타일에서 가장 크게 두되 20px로(12/22 사용자 지적: 24px는 쓸데없이 크고 칸이 비어 보임). 안쪽 여백은 16px, 이름과 숫자 사이는 4px. 단위는 보조 글자 크기 */
 .cn-stat-tile-count {
   display: flex;
   align-items: baseline;
+  margin-top: var(--cn-space-1);
   color: var(--cn-fg-strong);
-  font-size: var(--krds-pc-font-size-heading-medium);
+  font-size: 2rem;
   font-weight: var(--krds-font-weight-bold);
-  line-height: 1.2;
+  line-height: 2.8rem;
 }
 .cn-stat-tile-count small {
   margin-left: var(--cn-space-1);
@@ -541,8 +542,12 @@ button.cn-band {
 .cn-password .form-conts {
   position: relative;
 }
-/* 날짜·시각 칸(연도. 월. 일. --:--)은 글자가 길어 16px이면 커 보여 14px(12/21 사용자 결정) */
+/* 날짜·시각 칸(연도. 월. 일. --:--)은 글자가 길어 16px이면 커 보여 14px(12/21 사용자 결정). 높이도 40px로 낮춥니다(12/22 사용자 지적: 여전히 커 보임). */
+input.krds-input[type="date"],
+input.krds-input[type="time"],
 input.krds-input[type="datetime-local"] {
+  height: 4rem;
+  min-height: 0;
   font-size: 1.4rem;
 }
 .cn-password .krds-input {
@@ -697,6 +702,11 @@ input.krds-input[type="datetime-local"] {
   .cn-appbar + .cn-shell-body,
   .cn-shell-main > .cn-shell-body {
     padding-top: var(--krds-padding-2);
+  }
+  /* 제목 줄 아래에 띠(긴급 띠 등)가 있으면 띠와 본문 사이는 16px을 띄웁니다(12/22 사용자 지적: 칩이 띠에 붙어 보임) */
+  .cn-band + .cn-shell-body,
+  .cn-appbar + .cn-band + .cn-shell-body {
+    padding-top: var(--cn-space-4);
   }
 }
 .cn-shell-body.centered {
@@ -1040,6 +1050,18 @@ textarea.krds-input.cn-textarea {
   white-space: normal;
   word-break: keep-all;
 }
+/* 탭 글자는 본문 크기에 맞춰 15px(탭이 4개 이상이면 14px)로 두고 글이 긴 탭이 더 넓게 가져, 보통 글자 크기에서는 한 줄에 들어갑니다.
+   글자를 키우면(1.5배) 위 규칙대로 줄을 바꿉니다(12/22 사용자 지적: "승인·전달 완료"가 두 줄로 깨짐, 두 칸 탭은 다른 내용보다 작아 보임). */
+.cn-tabs .tab.full > ul > li {
+  flex: 1 1 auto;
+}
+.cn-tabs .tab.full .btn-tab {
+  padding-inline: var(--cn-space-2);
+  font-size: 1.5rem;
+}
+.cn-tabs.many .tab.full .btn-tab {
+  font-size: 1.4rem;
+}
 /* 탭 글자와 내용 영역: 마우스로 눌렀을 때 생기는 초점 테두리만 없앱니다. 키보드로 들어올 때(:focus-visible)는
  * 테두리를 남겨 초점 위치가 보이게 합니다(WCAG 2.4.7). */
 .cn-tabs .btn-tab:focus:not(:focus-visible),
@@ -1071,7 +1093,7 @@ textarea.krds-input.cn-textarea {
   border-radius: var(--cn-card-radius);
 }
 :root:not([data-krds-mode="high-contrast"]) .cn-tabs .tab.line .btn-tab {
-  min-height: var(--krds-size-height-6);
+  min-height: 4.4rem;
   padding-block: var(--cn-space-2);
   background: transparent;
   border: 0;
@@ -1425,6 +1447,46 @@ input.krds-input[type="datetime-local"] {
   max-width: 100%;
   -webkit-appearance: none;
   appearance: none;
+}
+
+/* 날짜·시각 칸은 화면 폭을 다 채울 필요가 없어 적당한 너비까지만 늘어납니다(12/22 사용자 결정). 그보다 좁은 칸에서는 칸 너비 안에 있습니다. */
+input.krds-input[type="date"] {
+  max-width: min(100%, 16rem);
+}
+input.krds-input[type="datetime-local"] {
+  max-width: min(100%, 20rem);
+}
+input.krds-input[type="time"] {
+  max-width: min(100%, 12rem);
+}
+/* 목록 줄의 고르는 칸: 줄 오른쪽 아래에 띄워 글 시작 위치를 밀지 않습니다 */
+.cn-rowcheck {
+  position: absolute;
+  right: 0;
+  bottom: var(--cn-row-pad-y);
+  line-height: 0;
+}
+.cn-rowcheck .krds-form-check label {
+  min-height: 0;
+  height: 2rem;
+}
+/* 고르기 전: 흰 칸+진한 테두리 대신 회색 면(--cn-track)이라 빈 칸처럼 보이지 않고 칩과 같은 결. 고르면 주 초록 면 */
+.cn-rowcheck .krds-form-check input:not(:checked) + label::before {
+  border-color: transparent;
+  background: var(--cn-track);
+}
+.cn-rowcheck .krds-form-check input:checked + label::before {
+  border-color: var(--cn-primary);
+  background: var(--cn-primary);
+}
+/* 윤곽선은 누를 때도 키보드 초점일 때도 그리지 않습니다(12/22 사용자 결정). 골랐는지는 초록 면으로 알 수 있습니다. */
+.cn-rowcheck .krds-form-check :is(input, label, label::before):is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+.cn-rowcheck .krds-form-check input:focus-visible + label::before {
+  outline: none;
+  box-shadow: none;
 }
 
 /* 화면 틀 밖(상태 표시줄 뒤, 아래 안전 영역, 끝까지 당겼을 때)도 화면 바탕색과 같게 합니다. 없으면 흰 띠가 보입니다. */
@@ -1863,9 +1925,10 @@ a:focus:not(:focus-visible),
   background: var(--cn-primary-surface);
   color: var(--cn-fg-primary);
 }
+/* 전화 걸기는 보조 동작이라 회색 바탕(12/22 규칙: 화면에서 초록은 주 동작 하나만) */
 .cn-circle.call {
-  background: var(--cn-primary);
-  color: var(--cn-fg-on-fill);
+  background: var(--cn-track);
+  color: var(--cn-fg);
 }
 /* 알림 메뉴 종 아이콘(12/22: KRDS에 종 모양이 없어 정보 아이콘을 쓰던 것을 바꿈). 모양: Material Icons "notifications_none"(Apache-2.0) */
 .svg-icon.ico-bell {
@@ -2018,4 +2081,191 @@ a.cn-circle {
 }
 .cn-status-card-action .krds-btn {
   width: 100%;
+}
+
+/* ---------- 칩 한 줄(기간 고르기 등): 필터 칩(.cn-filters)과 같은 크기 — 32px 높이·13px 글자·알약 모양(12/22 사용자 결정: 화면마다 칩 크기가 달랐음) ---------- */
+.cn-chiprow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cn-space-1);
+}
+.cn-chiprow button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.2rem;
+  padding: 0 var(--cn-space-4);
+  border: 0.15rem solid transparent;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cn-chiprow button.on {
+  background: var(--cn-primary);
+  color: var(--cn-fg-on-fill);
+  font-weight: 600;
+}
+
+/* ---------- 통계: 막대 ---------- */
+.cn-statnote {
+  margin: var(--cn-space-2) 0 0;
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+/* 막대 목록: 이름과 값을 한 줄에, 아래에 얇은 둥근 막대 */
+.cn-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cn-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-space-1);
+}
+.cn-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cn-space-3);
+}
+.cn-bar-label {
+  color: var(--cn-fg);
+  font-size: var(--cn-fs-meta);
+}
+.cn-bar-value {
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-bold);
+}
+.cn-bar-track {
+  display: block;
+  height: 0.8rem;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-track);
+  overflow: hidden;
+}
+.cn-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--krds-radius-max);
+  background: var(--cn-primary);
+}
+
+/* ---------- 대시보드 상태 거르기 칩과 대상자 카드 글자 (12/22 사용자 지적) ----------
+ * 칩은 다른 칩(필터·기간)과 같은 32px·13px 알약으로 줄이고, 고른 칩은 초록 대신 진한 중립색(--cn-fg-strong)으로 둡니다.
+ * 초록 칩 + 빨간 119 버튼이 신호등처럼 보였고, 초록은 주 동작에만 쓴다는 규칙과도 맞습니다. 새 색은 쓰지 않습니다.
+ * 카드 안 글자는 보조 줄 13px → 14px, 버튼 15px → 14px로 같은 크기에 맞춥니다. */
+.cn-dash-filters .krds-form-chip .krds-form-chip-outline {
+  min-height: 3.2rem;
+  height: 3.2rem;
+  padding: 0 var(--cn-space-4);
+  font-size: 1.3rem;
+  line-height: 3.2rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-dash-filters .krds-form-chip input:checked ~ .krds-form-chip-outline {
+  background-color: var(--cn-fg-strong);
+  color: var(--cn-surface);
+  font-weight: 600;
+}
+.cn-status-card-line {
+  font-size: 1.4rem;
+}
+.cn-status-card-action .krds-btn {
+  font-size: 1.4rem;
+}
+
+/* ---------- 작은 동그란 아이콘 버튼(고치기·다시 생성 등) ----------
+ * 흰 바탕에 그림자로 띄운 24px 둥근 네모, 아이콘 14px(12/22 사용자 결정: 32px→28px→24px). 새 색은 쓰지 않고 그림자만 씁니다.
+ * 연필 모양: Material Icons "edit" 선 모양(Apache-2.0) */
+.cn-iconbtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  color: var(--cn-fg);
+  background: var(--cn-surface);
+  border: 0;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.1);
+  border-radius: var(--krds-radius-medium2, 0.8rem);
+  cursor: pointer;
+}
+.cn-iconbtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cn-iconbtn:active:not(:disabled) {
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.14);
+}
+.cn-iconbtn .svg-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.svg-icon.ico-edit {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM5.92 19H5v-.92l9.06-9.06.92.92L5.92 19zM20.71 5.63l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83a.996.996 0 0 0 0-1.41z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM5.92 19H5v-.92l9.06-9.06.92.92L5.92 19zM20.71 5.63l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83a.996.996 0 0 0 0-1.41z'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  background-color: currentColor;
+}
+
+/* 아래 탭이 있는 폰 화면: 하단 고정 버튼 줄은 탭 바로 위에 섭니다(탭이 버튼을 가리지 않게). 탭 높이는 AppFrame이 알려 줍니다. */
+@media (max-width: 767px) {
+  .cn-shell.has-nav .cn-actions {
+    bottom: var(--cn-tabbar-h, 5.9rem);
+  }
+}
+
+/* 카드 제목 바로 오른쪽에 붙는 작은 글(날짜 등)은 제목 옆에, 같은 줄의 아이콘 버튼은 줄 오른쪽 끝에 둡니다. */
+.cn-card-aside:has(.cn-card-sub) {
+  flex: 1;
+  margin-left: 0;
+}
+.cn-card-aside:has(.cn-card-sub) > span {
+  width: 100%;
+}
+.cn-card-sub ~ .cn-iconbtn {
+  margin-left: auto;
+}
+
+/* ---------- 보고서 검토: 이상 소견 칩 묶음과 생성 모델 표시 (12/22 사용자 지적) ---------- */
+/* 이상 소견: 다른 카드와 같은 `Card`(제목 크기·굵기 같음). 칩은 옅은 회색 바탕에 진한 글자(12/22 사용자 결정). */
+.cn-anomaly-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cn-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cn-anomaly-list > li {
+  padding: var(--cn-space-1) var(--cn-space-3);
+  background: var(--cn-track);
+  border-radius: var(--krds-radius-max);
+  color: var(--cn-fg-strong);
+  font-size: 1.3rem;
+  font-weight: 500;
+  line-height: 2rem;
+}
+.cn-modelnote {
+  align-self: flex-start;
+  margin: 0;
+  padding: 0 var(--cn-space-3);
+  background: var(--cn-track);
+  border-radius: var(--krds-radius-max);
+  color: var(--cn-fg-subtle);
+  font-size: 1.2rem;
+  line-height: 2.4rem;
 }

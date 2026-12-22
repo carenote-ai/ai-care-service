@@ -42,7 +42,7 @@ export function Tabs<K extends string>({ items, current, onSelect, label, scroll
   }
 
   return (
-    <div className={scrollable ? "krds-tab-area cn-tabs scrollable" : "krds-tab-area cn-tabs"}>
+    <div className={["krds-tab-area cn-tabs", scrollable ? "scrollable" : "", items.length > 3 ? "many" : ""].filter(Boolean).join(" ")}>
       <div className="tab line full">
         <ul role="tablist" aria-label={label}>
           {items.map((item, index) => {

@@ -1,4 +1,4 @@
-import { Alert, Button, Card, ForbiddenNotice, ListState, TextInput } from "@ai-care/ui";
+import { Alert, Card, ForbiddenNotice, ListState, StatGrid, TextInput } from "@ai-care/ui";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isForbidden, type StatisticsResponse } from "../../api/index.js";
@@ -13,54 +13,65 @@ const TYPE_LABEL = { FALL: "낙상", HELP_REQUEST: "도움 요청", LYING_LONG: 
 const OUTCOME_LABEL = { REAL_FALL: "실제 낙상", FALSE_ALARM: "오탐", OTHER: "기타", UNCLASSIFIED: "분류 전" } as const;
 const CLOSING_LABEL = { FIRST_STEP: "1차에서 종료", SECOND_STEP: "2차에서 종료", CALL_119: "119 전환", OPEN: "진행 중" } as const;
 
-/** 막대 한 줄: 이름, 건수, 전체 대비 길이 */
-function BarRow({ label, count, max }: { label: string; count: number; max: number }) {
-  const width = max > 0 ? Math.round((count / max) * 100) : 0;
+/** 막대 한 줄: 이름과 값을 한 줄에, 아래에 얇은 막대(길이는 `fraction` 0~1) */
+function BarRow({ label, value, fraction }: { label: string; value: string; fraction: number }) {
+  const width = Math.max(0, Math.min(1, fraction)) * 100;
   return (
-    <li className="flex items-center gap-3">
-      <span className="w-24 shrink-0 text-meta text-fg-subtle">{label}</span>
-      <span className="h-3 flex-1 rounded bg-surface-muted" aria-hidden="true">
-        <span className="block h-3 rounded bg-primary" style={{ width: `${width}%` }} />
+    <li className="cn-bar">
+      <span className="cn-bar-head">
+        <span className="cn-bar-label">{label}</span>
+        <strong className="cn-bar-value">{value}</strong>
       </span>
-      <span className="w-12 shrink-0 text-right font-bold text-fg-strong">{count}건</span>
+      <span className="cn-bar-track" aria-hidden="true">
+        {width > 0 ? <span className="cn-bar-fill" style={{ width: `${width}%` }} /> : null}
+      </span>
     </li>
   );
 }
 
+/** 건수 막대 목록: 가장 큰 건수를 꽉 찬 길이로 */
 function BarList({ rows }: { rows: ReadonlyArray<{ label: string; count: number }> }) {
   const max = Math.max(0, ...rows.map((row) => row.count));
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="cn-bars">
       {rows.map((row) => (
-        <BarRow key={row.label} label={row.label} count={row.count} max={max} />
+        <BarRow key={row.label} label={row.label} value={`${row.count}건`} fraction={max > 0 ? row.count / max : 0} />
       ))}
     </ul>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-meta text-fg-subtle">{label}</dt>
-      <dd className="text-lg font-bold text-fg-strong">{value}</dd>
-      {hint ? <dd className="text-meta text-fg-subtle">{hint}</dd> : null}
-    </div>
+function DurationStats({ duration }: { duration: StatisticsResponse["reportApproval"] }) {
+  return duration.count === 0 ? (
+    <p className="text-meta text-fg-subtle">집계할 건이 없습니다.</p>
+  ) : (
+    <StatGrid
+      label="시간 통계"
+      items={[
+        { label: "평균", value: formatDuration(duration.averageSec) },
+        { label: "중앙값", value: formatDuration(duration.medianSec) },
+        { label: "건수", value: duration.count, unit: "건" },
+      ]}
+    />
   );
 }
 
+/** 카드 한 장으로 따로 놓는 시간 통계 */
 function DurationCard({ title, duration }: { title: string; duration: StatisticsResponse["reportApproval"] }) {
   return (
     <Card title={title} titleAs="h3">
-      {duration.count === 0 ? (
-        <p className="text-fg-subtle">집계할 건이 없습니다.</p>
-      ) : (
-        <dl className="flex gap-6">
-          <Stat label="평균" value={formatDuration(duration.averageSec)} />
-          <Stat label="중앙값" value={formatDuration(duration.medianSec)} />
-          <Stat label="건수" value={`${duration.count}건`} />
-        </dl>
-      )}
+      <DurationStats duration={duration} />
     </Card>
+  );
+}
+
+/** 다른 카드 안의 소제목 + 시간 통계. 카드를 또 두면 안쪽 여백만큼 글이 들여쓰이므로 "종류별"처럼 소제목(cn-subhead)으로 둡니다. */
+function DurationSection({ title, duration }: { title: string; duration: StatisticsResponse["reportApproval"] }) {
+  return (
+    <div>
+      <h3 className="cn-subhead mb-3">{title}</h3>
+      <DurationStats duration={duration} />
+    </div>
   );
 }
 
@@ -69,32 +80,31 @@ function StatisticsBody({ data }: { data: StatisticsResponse }) {
   return (
     <div className="flex flex-col gap-3">
       <Card title="사건 수" titleAs="h2">
-        <dl className="mb-3 flex flex-wrap gap-6">
-          <Stat label="전체" value={`${incidents.total}건`} />
-          <Stat label="오탐률" value={formatRatio(incidents.falseAlarmRate)} hint="오탐 ÷ 결과를 분류한 사건" />
-          <Stat label="복구 뒤 이어 간 사건" value={`${incidents.resumedCount}건`} hint="응답 시간에서 뺍니다" />
-        </dl>
-        <h3 className="cn-subhead mb-2">종류별</h3>
+        <StatGrid
+          label="사건 수 요약"
+          items={[
+            { label: "전체", value: incidents.total, unit: "건" },
+            { label: "오탐률", value: formatRatio(incidents.falseAlarmRate) },
+            { label: "복구 뒤 이어 간 사건", value: incidents.resumedCount, unit: "건" },
+          ]}
+        />
+        <p className="cn-statnote">오탐률은 오탐 ÷ 결과를 분류한 사건입니다. 복구 뒤 이어 간 사건은 응답 시간에서 뺍니다.</p>
+        <h3 className="cn-subhead mb-3 mt-5">종류별</h3>
         <BarList rows={(Object.keys(TYPE_LABEL) as Array<keyof typeof TYPE_LABEL>).map((key) => ({ label: TYPE_LABEL[key], count: incidents.byType[key] }))} />
-        <h3 className="cn-subhead mb-2 mt-4">결과별</h3>
+        <h3 className="cn-subhead mb-3 mt-5">결과별</h3>
         <BarList rows={(Object.keys(OUTCOME_LABEL) as Array<keyof typeof OUTCOME_LABEL>).map((key) => ({ label: OUTCOME_LABEL[key], count: incidents.byOutcome[key] }))} />
       </Card>
       <Card title="응답 시간" titleAs="h2">
-        <p className="mb-2 text-meta text-fg-subtle">첫 발송부터 첫 열람·첫 조치까지입니다. 복구 뒤 이어 간 사건은 뺍니다.</p>
-        <div className="flex flex-col gap-3">
-          <DurationCard title="발송 → 열람" duration={responseTimes.sentToRead} />
-          <DurationCard title="발송 → 조치" duration={responseTimes.sentToAction} />
+        <p className="cn-statnote mb-4">첫 발송부터 첫 열람·첫 조치까지입니다. 복구 뒤 이어 간 사건은 뺍니다.</p>
+        <div className="flex flex-col gap-5">
+          <DurationSection title="발송 → 열람" duration={responseTimes.sentToRead} />
+          <DurationSection title="발송 → 조치" duration={responseTimes.sentToAction} />
         </div>
       </Card>
       <Card title="단계별 종료 비율" titleAs="h2">
-        <ul className="flex flex-col gap-2">
+        <ul className="cn-bars mt-3">
           {(Object.keys(CLOSING_LABEL) as Array<keyof typeof CLOSING_LABEL>).map((key) => (
-            <li key={key} className="flex items-center justify-between gap-3">
-              <span>{CLOSING_LABEL[key]}</span>
-              <strong>
-                {closing[key].count}건 · {formatRatio(closing[key].ratio)}
-              </strong>
-            </li>
+            <BarRow key={key} label={CLOSING_LABEL[key]} value={`${closing[key].count}건 · ${formatRatio(closing[key].ratio)}`} fraction={closing[key].ratio ?? 0} />
           ))}
         </ul>
       </Card>
@@ -138,11 +148,11 @@ export function Statistics() {
 
   return (
     <AppShell title="통계">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="기간">
+      <div className="cn-chiprow" role="group" aria-label="기간">
         {PERIOD_PRESETS.map((item) => (
-          <Button key={item.key} size="small" variant={preset === item.key ? "primary" : "secondary"} aria-pressed={preset === item.key} onClick={() => setPreset(item.key)}>
+          <button key={item.key} type="button" className={preset === item.key ? "on" : undefined} aria-pressed={preset === item.key} onClick={() => setPreset(item.key)}>
             {item.label}
-          </Button>
+          </button>
         ))}
       </div>
       {preset === "custom" ? (

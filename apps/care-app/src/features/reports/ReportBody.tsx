@@ -2,7 +2,7 @@ import { Card, InfoRows, formatKstDateTime } from "@ai-care/ui";
 import type { DailyReportContent, IncidentReportContent } from "@ai-care/contracts";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../routes.js";
-import { Sentence } from "./Editing.js";
+import { Sentence, SentenceCard } from "./Editing.js";
 import {
   ANOMALY_LABEL,
   INCIDENT_HANDLING_LABEL,
@@ -58,6 +58,18 @@ function IncidentEvents({ incidents }: { incidents: DailyReportContent["incident
   );
 }
 
+function VisitLogHeader({ log }: { log: DailyReportContent["visitLogs"][number] }) {
+  return (
+    <div>
+      <strong>{log.serviceName}</strong>
+      <span className="text-meta text-fg-subtle">
+        {" "}
+        {log.startTime ?? "?"}~{log.endTime ?? "?"}
+      </span>
+    </div>
+  );
+}
+
 /** 일일 리포트 본문(구성 0~7)과 보호자 문장. 수치·표는 코드가 계산한 값이라 고칠 수 없고, 문장은 편집 중인 화면에서만 고칩니다. */
 export function DailyBody({ content, date }: { content: DailyReportContent; date: string }) {
   const { header, overallStatus: s, activity, visitLogs, anomalies, incidents, recommendations } = content;
@@ -74,9 +86,14 @@ export function DailyBody({ content, date }: { content: DailyReportContent; date
           ]}
         />
       </Card>
-      <Card title="오늘의 한 줄 요약" titleAs="h2" aside={date}>
-        <Sentence label="한 줄 요약" path="summaryLine.text" text={content.summaryLine.text} source={content.summaryLine.source} />
-      </Card>
+      <SentenceCard
+        title="오늘의 한 줄 요약"
+        titleSub={date}
+        label="한 줄 요약"
+        path="summaryLine.text"
+        text={content.summaryLine.text}
+        source={content.summaryLine.source}
+      />
       <Card title="종합 상태" titleAs="h2">
         <InfoRows
           rows={[
@@ -115,24 +132,37 @@ export function DailyBody({ content, date }: { content: DailyReportContent; date
           </>
         )}
       </Card>
-      <Card title="안부확인 기록" titleAs="h2">
-        {visitLogs.length === 0 ? (
-          <p className="text-fg-subtle">기록 없음</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {visitLogs.map((log, i) => (
-              <li key={log.visitLogId}>
-                <strong>{log.serviceName}</strong>
-                <span className="text-meta text-fg-subtle">
-                  {" "}
-                  {log.startTime ?? "?"}~{log.endTime ?? "?"}
-                </span>
-                <Sentence label="업무 내용" path={`visitLogs.${i}.workSummary.text`} text={log.workSummary.text} source={log.workSummary.source} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      {visitLogs.length === 1 ? (
+        // 기록이 하나면 고치기 아이콘을 카드 제목 오른쪽에 둡니다(12/22 사용자 결정). 여럿이면 기록마다 머리말 줄 오른쪽에 둡니다.
+        <SentenceCard
+          title="안부확인 기록"
+          lead={<VisitLogHeader log={visitLogs[0]!} />}
+          label="업무 내용"
+          path="visitLogs.0.workSummary.text"
+          text={visitLogs[0]!.workSummary.text}
+          source={visitLogs[0]!.workSummary.source}
+        />
+      ) : (
+        <Card title="안부확인 기록" titleAs="h2">
+          {visitLogs.length === 0 ? (
+            <p className="text-fg-subtle">기록 없음</p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {visitLogs.map((log, i) => (
+                <li key={log.visitLogId}>
+                  <Sentence
+                    header={<VisitLogHeader log={log} />}
+                    label="업무 내용"
+                    path={`visitLogs.${i}.workSummary.text`}
+                    text={log.workSummary.text}
+                    source={log.workSummary.source}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
       <Card title="이상 징후" titleAs="h2">
         {anomalies.length === 0 ? (
           <p className="text-fg-subtle">없음</p>
@@ -170,12 +200,11 @@ export function DailyBody({ content, date }: { content: DailyReportContent; date
         )}
       </Card>
       {content.guardian ? (
-        <Card title="보호자에게 보내는 문장" titleAs="h2">
-          <Sentence label="보호자 한 줄 요약" path="guardian.summaryLine" text={content.guardian.summaryLine} />
+        <SentenceCard title="보호자에게 보내는 문장" label="보호자 한 줄 요약" path="guardian.summaryLine" text={content.guardian.summaryLine}>
           {content.guardian.recommendations.map((text, i) => (
             <Sentence key={i} label={`보호자 권고 ${i + 1}`} path={`guardian.recommendations.${i}`} text={text} />
           ))}
-        </Card>
+        </SentenceCard>
       ) : null}
     </>
   );

@@ -21,6 +21,7 @@ export type IconName =
   | "chart"
   | "sch"
   | "refresh"
+  | "edit"
   | "logout"
   | "setting"
   | "file"
