@@ -115,13 +115,16 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
   /** 토큰이 만료됐으면 한 번 갱신해 다시 보내고, 실패 응답은 `ApiError`로 던집니다. */
   async function authorized(method: string, path: string, options: RequestOptions): Promise<Response> {
     let res = await send(method, path, options, session?.getAccessToken() ?? null);
+    const first = res;
     if (session && res.status === 401) {
       const error = await toError(res.clone());
       if (error.code === "AUTH_TOKEN_EXPIRED" && (await session.refreshAccessToken())) {
         res = await send(method, path, options, session.getAccessToken());
       }
       if (res.status === 401) {
-        session.handleSessionLost();
+        // 토큰 문제일 때만 로그인이 풀린 것으로 봅니다. 비밀번호 확인 실패(`AUTH_INVALID_CREDENTIALS`, `PATCH /users/me`)는 화면이 입력 칸 오류로 보입니다.
+        const final = res === first ? error : await toError(res.clone());
+        if (final.code !== "AUTH_INVALID_CREDENTIALS") session.handleSessionLost();
       }
     }
     if (!res.ok) {

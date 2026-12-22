@@ -144,6 +144,19 @@ describe("CM-001 시작과 CM-010 로그인", () => {
     expect(screen.getByRole("heading", { name: "새 비밀번호 설정" })).toBeTruthy();
   });
 
+  it("CM-011: 틀린 임시 비밀번호는 칸 아래 오류로 보이고 로그인이 풀리지 않는다", async () => {
+    renderApp("/");
+    await logIn("TEST-M01");
+    await screen.findByRole("heading", { name: "새 비밀번호 설정" });
+    fireEvent.change(screen.getByLabelText("임시 비밀번호"), { target: { value: "Wrong12345" } });
+    fireEvent.change(screen.getByLabelText("새 비밀번호"), { target: { value: "Newpass123" } });
+    fireEvent.change(screen.getByLabelText("새 비밀번호 확인"), { target: { value: "Newpass123" } });
+    fireEvent.click(screen.getByRole("button", { name: "변경하고 계속" }));
+    expect(await screen.findByText("임시 비밀번호가 맞지 않습니다.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "새 비밀번호 설정" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
+  });
+
   it("CM-011: 새 비밀번호를 저장하면 홈(또는 권한 설정)으로 가고 다시 CM-011이 열리지 않는다", async () => {
     renderApp("/");
     await logIn("TEST-M01");
