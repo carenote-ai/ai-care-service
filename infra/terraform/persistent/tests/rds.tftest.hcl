@@ -47,17 +47,22 @@ run "rds_instance" {
   }
 }
 
-run "rds_ingress_only_from_app_subnet" {
+run "rds_ingress_only_from_private_subnets" {
   command = plan
 
-  # 인바운드는 app_az의 private 서브넷 CIDR 하나만 허용합니다.
+  # app 노드가 두 AZ에 뜨므로 private 서브넷마다 규칙이 하나씩 있어야 합니다. 그 밖의 대역은 허용하지 않습니다.
   assert {
-    condition     = aws_vpc_security_group_ingress_rule.rds_from_app.cidr_ipv4 == module.vpc.private_subnets_cidr_blocks[index(var.azs, var.app_az)]
-    error_message = "DB 인바운드 CIDR은 app_az의 private 서브넷이어야 합니다."
+    condition = (
+      toset(keys(aws_vpc_security_group_ingress_rule.rds_from_app)) == toset(var.azs) &&
+      toset([for r in aws_vpc_security_group_ingress_rule.rds_from_app : r.cidr_ipv4]) == toset(module.vpc.private_subnets_cidr_blocks)
+    )
+    error_message = "DB 인바운드 CIDR은 AZ별 private 서브넷과 정확히 같아야 합니다."
   }
 
   assert {
-    condition     = aws_vpc_security_group_ingress_rule.rds_from_app.from_port == 5432 && aws_vpc_security_group_ingress_rule.rds_from_app.to_port == 5432
-    error_message = "DB 인바운드는 5432 포트만 허용해야 합니다."
+    condition = alltrue([
+      for r in aws_vpc_security_group_ingress_rule.rds_from_app : r.from_port == 5432 && r.to_port == 5432 && r.ip_protocol == "tcp"
+    ])
+    error_message = "DB 인바운드는 5432/tcp만 허용해야 합니다."
   }
 }
