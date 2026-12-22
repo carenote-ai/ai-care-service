@@ -49,10 +49,10 @@ export function ActionConfirm(props: ActionConfirmProps) {
       onCancel={props.onCancel}
     >
       <div className="flex flex-col gap-5">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <p className="text-huge font-bold text-fg-strong">{props.recipientName} 님</p>
-          <p className="text-big font-bold text-fg-primary">{CONFIRM_HEADLINE[actionKey]}</p>
-          {CONFIRM_DETAIL[actionKey] ? <p className="text-fg-subtle">{CONFIRM_DETAIL[actionKey]}</p> : null}
+        <div className="flex flex-col items-center gap-1 text-center">
+          <p className="cn-confirm-name">{props.recipientName} 님</p>
+          <p className="cn-confirm-headline">{CONFIRM_HEADLINE[actionKey]}</p>
+          {CONFIRM_DETAIL[actionKey] ? <p className="cn-confirm-detail">{CONFIRM_DETAIL[actionKey]}</p> : null}
         </div>
 
         {needsCloseMethod(actionKey) ? (
