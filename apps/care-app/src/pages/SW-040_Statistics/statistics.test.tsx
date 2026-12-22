@@ -30,6 +30,8 @@ describe("SW-040 통계", () => {
     expect(screen.getByText("119 전환")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "보고서 승인까지 걸린 시간" })).toBeTruthy();
     expect(screen.getByText("복구 뒤 이어 간 사건")).toBeTruthy();
+    // 집계에서 테스트 사건을 빼는 것을 화면에 알립니다(#1097).
+    expect(screen.getByText("테스트 사건은 빼고 셉니다.")).toBeTruthy();
   });
 
   it("기간 버튼을 바꾸면 그 기간으로 다시 받고 직접 고르기에는 날짜 칸이 나온다", async () => {
