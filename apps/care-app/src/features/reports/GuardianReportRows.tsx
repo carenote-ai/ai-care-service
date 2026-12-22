@@ -30,7 +30,8 @@ export function GuardianReportRows({ items, compact = false }: { items: readonly
             title={
               <>
                 {item.isTest ? "[테스트] " : ""}
-                {formatKstDate(item.date)}
+                {/* 달 제목(2026년 12월) 아래 줄이라 연도·달을 되풀이하지 않고 "12월 20일"만 보입니다. */}
+                {`${Number(item.date.slice(5, 7))}월 ${Number(item.date.slice(8, 10))}일`}
               </>
             }
             chips={

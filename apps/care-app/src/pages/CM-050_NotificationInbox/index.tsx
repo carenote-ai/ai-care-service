@@ -1,5 +1,5 @@
 import type { NotificationChannel, NotificationInboxItem } from "@ai-care/contracts";
-import { Badge, Button, Card, ForbiddenNotice, ListState, RowLink, Tabs, formatKstDateTime } from "@ai-care/ui";
+import { Badge, Button, Card, ForbiddenNotice, ListState, RowLink, Tabs, formatKstShortDateTime } from "@ai-care/ui";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
@@ -54,7 +54,7 @@ function InboxList({ channel, empty }: { channel: NotificationChannel; empty: st
                 title={item.title}
               >
                 <span className="text-fg">{item.body}</span>
-                <span className="cn-rowlink-meta">{formatKstDateTime(item.createdAt)}</span>
+                <span className="cn-rowlink-meta">{formatKstShortDateTime(item.createdAt)}</span>
               </RowLink>
             </li>
           ))}
