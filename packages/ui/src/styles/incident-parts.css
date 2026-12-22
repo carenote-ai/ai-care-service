@@ -538,6 +538,9 @@
   display: block;
 }
 .cn-listrow-meta .cn-listrow-action {
+  display: flex;
+  align-items: center;
+  gap: var(--cn-space-1);
   margin-top: var(--cn-space-1);
 }
 .cn-listrow-meta .cn-listrow-action b {
@@ -546,7 +549,7 @@
 }
 /* "결과" 이름표는 글자가 아니라 CSS로 그려 읽기 이름이 겹치지 않게 합니다(읽기 이름은 칩 안 sr-only) */
 .cn-listrow-meta .cn-listrow-key-result {
-  margin-left: var(--cn-space-3);
+  margin-left: var(--cn-space-4);
 }
 .cn-listrow-meta .cn-listrow-key-result::before {
   content: "결과";
@@ -554,7 +557,6 @@
 /* 조치 글자 뒤에 붙는 결과 칩 */
 .cn-listrow-meta .cn-listrow-outcome {
   margin-left: var(--cn-space-1);
-  vertical-align: middle;
 }
 /* 요약 줄에서 평소와 다른 값은 진하게, 알림 대상 값은 빨강 (CW-040) */
 .cn-listrow-meta b.alert {
