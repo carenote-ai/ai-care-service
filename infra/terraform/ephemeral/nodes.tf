@@ -55,11 +55,12 @@ locals {
     app = merge(local.node_common, {
       instance_types = ["t3.large"]
       ami_type       = "AL2023_x86_64_STANDARD"
-      # 12/15 2→3: MLflow·학습 Job 자리. 노드 1대가 빠져도 남은 2대에 requests 합이 들어가야 합니다(KubeMemoryOvercommit).
-      min_size     = 3
-      desired_size = 3
-      max_size     = 3
-      subnet_ids   = [local.p.app_private_subnet_id]
+      # 12/22 3→4: 2a·2c에 2대씩. AZ 하나가 통째로 빠져도 남은 2대에 requests 합이 들어가야 합니다(인프라 3.2).
+      # Auto Scaling이 서브넷(AZ)마다 같은 대수로 나눕니다.
+      min_size     = 4
+      desired_size = 4
+      max_size     = 4
+      subnet_ids   = local.p.private_subnet_ids
       labels       = { workload = "app" }
     })
 
@@ -69,8 +70,9 @@ locals {
       min_size       = 0
       desired_size   = 0
       max_size       = 1
-      subnet_ids     = [local.p.app_private_subnet_id]
-      labels         = { workload = "gpu" }
+      # AZ에 묶인 데이터가 없어 두 AZ 중 용량이 있는 쪽에서 뜨게 합니다(인프라 3.6).
+      subnet_ids = local.p.private_subnet_ids
+      labels     = { workload = "gpu" }
       # AMI 기본 루트 20GB로는 vLLM 이미지(압축 10GB)와 Qwen3.5 9B 가중치(19GB)가 들어가지 않습니다(SPEC-llm B단계).
       block_device_mappings = {
         xvda = {
@@ -99,8 +101,8 @@ locals {
       min_size     = 0
       desired_size = 0
       max_size     = 1
-      # public 서브넷에는 NAT가 없어 공인 IP가 있어야 클러스터에 합류합니다.
-      subnet_ids             = [local.app_public_subnet_id]
+      # public 서브넷에는 NAT가 없어 공인 IP가 있어야 클러스터에 합류합니다. AZ는 gpu처럼 둘 중 뜨는 쪽을 씁니다.
+      subnet_ids             = local.p.public_subnet_ids
       vpc_security_group_ids = [aws_security_group.media.id]
       network_interfaces = [{
         device_index                = 0
