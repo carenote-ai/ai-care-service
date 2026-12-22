@@ -403,6 +403,16 @@ export const UNOBSERVED_BAND_TEXT = "카메라에 모습이 잡히지 않습니�
  * "119 신고가 접수되지 않았습니다…" 띠는 접수 기록이 있는데 접수가 확인되지 않았으면 상태와 상관없이 보입니다(끝난 사건에 "119 신고" 버튼이 남는 까닭, 부록 B 278번).
  * 접수 기록이 없는 `ESCALATED_119`에도 지금처럼 보입니다.
  */
+/** 담당자의 "상태 확인됨"으로 회복 확인 대기가 된 사건(F-ESC-10). 값이 없으면(옛 서버) 움직임 회복 문구를 씁니다. */
+export function isStaffConfirmed(detail: Pick<IncidentDetail, "status" | "recovery">): boolean {
+  return detail.status === "RECOVERY_PENDING" && detail.recovery?.by === "STAFF_CONFIRMED";
+}
+
+/** 움직임을 보지 못하고 사람이 확인한 것이라 "움직임이 다시 확인되었습니다"를 쓰지 않습니다(부록 B 378번). */
+export function staffConfirmedText(time: string): string {
+  return `담당자가 상태를 확인했습니다(${time}). 119 자동 신고를 멈췄습니다`;
+}
+
 const POSTURE_SUMMARY_TEXT = { LYING: "누워 있음", SIT_OR_STAND: "앉거나 서 있음", NOT_VISIBLE: "사람이 보이지 않음" } as const;
 
 export function statusBands(detail: IncidentDetail, formatTime: (iso: string) => string): Band[] {
@@ -412,7 +422,8 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
     bands.push({ id: "UNOBSERVED", tone: "danger", text: UNOBSERVED_BAND_TEXT, confirmState: detail.myPermissions.canAct });
   }
   if (detail.status === "RECOVERY_PENDING") {
-    bands.push({ id: "RECOVERY", tone: "success", text: "움직임이 다시 확인되었습니다" });
+    const text = isStaffConfirmed(detail) && detail.recovery ? staffConfirmedText(formatTime(detail.recovery.at)) : "움직임이 다시 확인되었습니다";
+    bands.push({ id: "RECOVERY", tone: "success", text });
   }
   const call = detail.emergencyCall;
   const autoAccepted = call?.isAccepted === true && call.trigger !== "MANUAL";

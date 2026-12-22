@@ -170,6 +170,8 @@ export interface MockIncident {
   emergencyCall: { isAccepted: boolean; trigger?: EmergencyCallTrigger } | null;
   lateBySec: number | null;
   resumedAt: string | null;
+  /** 회복 확인 대기의 까닭. `null`이면 상세에 키를 싣지 않습니다(옛 서버). */
+  recovery: { by: "MOVEMENT" | "STAFF_CONFIRMED"; at: string } | null;
   /** 알림 방식. 누움 확인 사건은 `CONFIRM_ONLY`로 시작하고 "낙상 체인으로 전환"을 받으면 `CHAIN`이 됩니다(F-INC-08). */
   escalationMode: EscalationMode;
   /** 누움 확인 사건이 누운 지 몇 분째인지(상세 `lying.since`를 이 분만큼 전으로 만듭니다) */
@@ -711,6 +713,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         emergencyCall: init.emergencyCall ?? null,
         lateBySec: init.lateBySec ?? null,
         resumedAt: init.resumed ? now().toISOString() : null,
+        recovery: null,
         escalationMode: init.escalationMode ?? (init.type === "LYING_LONG" ? "CONFIRM_ONLY" : "CHAIN"),
         lyingMinutes: init.lyingMinutes ?? 12,
         isClipExpired: init.isClipExpired ?? false,
@@ -944,6 +947,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         emergencyCall: incident.emergencyCall ? { trigger: incident.emergencyCall.trigger ?? "NO_RESPONSE", isAccepted: incident.emergencyCall.isAccepted, acceptedAt: incident.emergencyCall.isAccepted ? incident.detectedAt : null } : null,
         lateBySec: incident.lateBySec,
         resumedAt: incident.resumedAt,
+        ...(incident.recovery && incident.status === "RECOVERY_PENDING" ? { recovery: incident.recovery } : {}),
         assignees: incident.assignees,
         lying: incident.type === "LYING_LONG" ? { rule: "FLOOR" as const, since: new Date(nowMs - incident.lyingMinutes * 60_000).toISOString() } : null,
         report: incident.report,
@@ -1380,6 +1384,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
     if (!OPEN_STATUSES.has(incident.status)) return fail("INCIDENT_ALREADY_CLOSED");
     if (incident.timer !== "UNOBSERVED") return ok({ incidentId: incident.id, isConfirmed: false, status: incident.status });
     incident.status = "RECOVERY_PENDING";
+    incident.recovery = { by: "STAFF_CONFIRMED", at: now().toISOString() };
     incident.timer = null;
     incident.dueAt = null;
     emitUpdate(incident, false);

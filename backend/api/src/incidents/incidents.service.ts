@@ -436,7 +436,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const viewer = await requireViewer(db, actor, incident.recipientId);
       const now = await repo.dbNow(db);
 
-      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt, myNotification, reopened] = await Promise.all([
+      const [actions, cameraRows, assignees, emergencyCall, report, guardianReadAt, liveRoom, resumedAt, myNotification, reopened, isStateConfirmed] = await Promise.all([
         repo.listActions(db, [incident.id]),
         repo.listCameras(db, [incident.id]),
         repo.listAssignees(db, incident.recipientId),
@@ -447,6 +447,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
         repo.findResumedAt(db, incident.id),
         repo.findMyChainNotification(db, incident.id, viewer.userId),
         repo.findReopenedIncidentIds(db, [incident.id]),
+        incident.status === "RECOVERY_PENDING" ? repo.hasStateConfirmation(db, incident.id) : false,
       ]);
       const reopenedIncidentId = reopened.get(incident.id) ?? null;
       const access = computeAccess(accessInputOf(incident, viewer, actions, now, reopenedIncidentId), accessConfig);
@@ -525,6 +526,11 @@ export function createIncidentsService(deps: IncidentsDeps) {
         // 늦게 온 기록일 때만 값입니다. 저장된 `late_by_sec`은 제때 온 기록에도 보낸 때 − 확정한 때가 들어 있어(0 포함), 기준(`alert.stale_message_min`)을 넘길 때만 내려 줍니다(06장 3-4).
         lateBySec: incident.lateBySec !== null && incident.lateBySec > config.alert.stale_message_min * 60 ? incident.lateBySec : null,
         resumedAt: iso(resumedAt),
+        // 회복 확인 대기가 된 세 길(움직임 회복, 재확인 회복, "상태 확인됨")은 모두 그 시각을 `chain_stopped_at`에 남깁니다.
+        recovery:
+          incident.status === "RECOVERY_PENDING" && incident.chainStoppedAt
+            ? { by: isStateConfirmed ? "STAFF_CONFIRMED" : "MOVEMENT", at: incident.chainStoppedAt.toISOString() }
+            : null,
         assignees: assignees.flatMap((a) => (a.order === 1 || a.order === 2 ? [{ order: a.order, name: a.name }] : [])),
         lying: lyingOf(incident.features),
         report: report ? { id: report.id, status: report.status } : null,

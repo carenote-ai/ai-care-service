@@ -919,7 +919,7 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
     const FORBIDDEN = [HEALTH_PLAIN, "healthNotes", "health_notes", LIVING_PLAIN, "emergencyContacts", "가상보호자", "010-7777-6666", "birthDate", "1945-03-02", "phoneEnc", "addressDetailEnc"];
     const DETAIL_KEYS = [
       "assignees", "action", "cameras", "chain", "close", "detectedAt", "detection", "displayNo", "emergencyCall", "escalationMode", "falseAlarmReason", "guardian", "id",
-      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "reopenedFromId", "report", "resumedAt", "status", "type",
+      "isTest", "lateBySec", "live", "lying", "myNotification", "myPermissions", "outcome", "recipient", "recovery", "reopenedFromId", "report", "resumedAt", "status", "type",
     ].sort();
     const LIST_KEYS = ["action", "cameras", "chain", "closeMethod", "detectedAt", "displayNo", "emergencyCall", "id", "isTest", "myPermissions", "outcome", "recipient", "status", "type"].sort();
 
@@ -1252,6 +1252,32 @@ describe.skipIf(!TEST_DB_URL)("사건 조회·열람 권한·열람 연장 (#130
       expect(audits).toHaveLength(1);
       expect(audits[0]).toMatchObject({ actorId: s.secondary.id, targetType: "INCIDENT", result: "SUCCESS", traceId: first.body.meta?.traceId });
       expect(audits[0]!.detail).toEqual({ fromStatus: "NOTIFYING_2ND", toStatus: "RECOVERY_PENDING" });
+    });
+
+    it("상세의 recovery는 확인 이력의 시각이고, 재통보 이력이 뒤에 남아도 STAFF_CONFIRMED이다 (#1130)", async () => {
+      const s = await setup();
+      const incident = await unobserved(s.recipient.id);
+      await confirm(incident.id, s.primary);
+      await db.insert(incidentEvents).values({ incidentId: incident.id, kind: "RECOVERED", detail: { renotice: true }, occurredAt: new Date() });
+
+      const res = await req("GET", `/incidents/${incident.id}`, asToken(s.primary));
+
+      const [event] = await db.select().from(incidentEvents).where(and(eq(incidentEvents.incidentId, incident.id), eq(incidentEvents.kind, "UNOBSERVED")));
+      expect(res.body.data.recovery).toEqual({ by: "STAFF_CONFIRMED", at: event!.occurredAt.toISOString() });
+    });
+
+    it("확인 이력이 없는 회복 확인 대기(재확인 회복)는 MOVEMENT이고, 그 밖의 상태는 null이다 (#1130)", async () => {
+      const s = await setup();
+      const stoppedAt = new Date("2026-12-08T05:10:00.000Z");
+      const recovered = await makeIncident(s.recipient.id, null, { status: "RECOVERY_PENDING", timerPhase: "RECOVERY_RENOTICE", chainStoppedAt: stoppedAt });
+      await db.insert(incidentEvents).values({ incidentId: recovered.id, kind: "RECHECK", detail: { result: "RECOVERED" }, occurredAt: stoppedAt });
+      const open = await unobserved(s.recipient.id);
+
+      const res = await req("GET", `/incidents/${recovered.id}`, asToken(s.primary));
+      const other = await req("GET", `/incidents/${open.id}`, asToken(s.primary));
+
+      expect(res.body.data.recovery).toEqual({ by: "MOVEMENT", at: stoppedAt.toISOString() });
+      expect(other.body.data.recovery).toBeNull();
     });
 
     it("상태를 볼 수 없음이 아닌 진행 중 사건은 바꾸지 않는다", async () => {
