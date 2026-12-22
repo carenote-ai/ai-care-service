@@ -1,24 +1,18 @@
 import { Button, Modal, Select, TextInput } from "@ai-care/ui";
 import type { ChatSource, Role } from "@ai-care/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, NetworkError, type ChatAnswer } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
+import type { ChatHistory } from "./chatHistory.js";
 import type { ChatScope } from "./context.js";
 
 export const QUESTION_MAX_LENGTH = 500;
 const NOTICE = "AI가 보고서를 바탕으로 쓴 답이며 틀릴 수 있습니다. 수치는 보고서에서 확인하세요";
 const RETRY_LATER = "잠시 뒤 다시 질문해 주세요";
 const REPORT_TYPE_LABEL: Record<ChatSource["reportType"], string> = { DAILY: "일일 리포트", INCIDENT: "사건 보고서" };
-
-interface Turn {
-  id: number;
-  question: string;
-  answer?: ChatAnswer;
-  error?: string;
-}
 
 /** 범위 선택 상자의 값: "" 전체, "report" 지금 화면의 보고서, 그 밖은 대상자 ID */
 const initialChoice = (scope: ChatScope) => (scope.reportId ? "report" : (scope.recipientId ?? ""));
@@ -34,8 +28,11 @@ function errorText(error: unknown): string {
   return "지금 답할 수 없습니다";
 }
 
-/** `CM-070` 공통 챗봇 시트. 질문과 답은 이 시트 안에만 있고 닫으면 지워집니다(서버·기기에 저장하지 않음). */
-export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: ChatScope; onClose: () => void }) {
+/**
+ * `CM-070` 공통 챗봇 시트. 질문과 답은 시트 밖(`history`, 앱 메모리)에 있어서 시트를 닫았다 열어도 남습니다.
+ * 서버·기기에는 저장하지 않습니다.
+ */
+export function ReportChatSheet({ role, scope, history, onClose }: { role: Role; scope: ChatScope; history: ChatHistory; onClose: () => void }) {
   const { api } = useServices();
   const navigate = useNavigate();
   // 사용자가 고르기 전까지는 지금 화면의 범위를 따릅니다. 화면이 상세를 받기 전에 시트를 열어도 범위가 뒤따라 정해집니다.
@@ -43,8 +40,13 @@ export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: C
   const choice = picked ?? initialChoice(scope);
   const [changing, setChanging] = useState(false);
   const [draft, setDraft] = useState("");
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [sending, setSending] = useState(false);
+  const { turns, pending: sending } = history;
+  const lastTurn = useRef<HTMLLIElement>(null);
+
+  // 열 때와 새 질문·답이 생길 때 가장 최근 것이 보이게 합니다.
+  useEffect(() => {
+    lastTurn.current?.scrollIntoView?.({ block: "end" });
+  }, [turns]);
 
   const isGuardian = role === "GUARDIAN";
   const recipients = useQuery({
@@ -65,18 +67,14 @@ export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: C
     event.preventDefault();
     const question = draft.trim();
     if (!question || sending) return;
-    const id = turns.length;
-    setTurns((list) => [...list, { id, question }]);
+    const id = history.add(question, scopeLabel);
     setDraft("");
-    setSending(true);
-    const patch = (value: Partial<Turn>) => setTurns((list) => list.map((t) => (t.id === id ? { ...t, ...value } : t)));
+    const patch = (value: { answer?: ChatAnswer; error?: string }) => history.patch(id, value);
     try {
       const target = choice === "report" ? { reportId: scope.reportId } : choice ? { recipientId: choice } : {};
       patch({ answer: await api.askReport({ question, ...target }) });
     } catch (error) {
       patch({ error: errorText(error) });
-    } finally {
-      setSending(false);
     }
   }
 
@@ -116,11 +114,17 @@ export function ReportChatSheet({ role, scope, onClose }: { role: Role; scope: C
             </Button>
           </p>
         )}
+        {turns.length > 0 ? (
+          <Button variant="tertiary" size="small" onClick={history.clear}>
+            대화 지우기
+          </Button>
+        ) : null}
         <p className="cn-chat-notice">{NOTICE}</p>
         <ol className="cn-chat-turns" aria-live="polite">
-          {turns.map((turn) => (
-            <li key={turn.id}>
+          {turns.map((turn, index) => (
+            <li key={turn.id} ref={index === turns.length - 1 ? lastTurn : undefined}>
               <p className="cn-chat-question">{turn.question}</p>
+              <p className="cn-chat-notice">범위: {turn.scopeLabel}</p>
               {turn.error ? (
                 <p className="cn-chat-answer" role="alert">
                   {turn.error}

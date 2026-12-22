@@ -113,7 +113,7 @@ export const INCIDENT_NOTIFICATION_TEMPLATES = {
     title: title("확인 필요"),
     body: () => "담당자가 응답하지 않습니다. 직접 확인하거나 119에 신고해 주세요.",
   },
-  /** 119 전환. 본문은 접수 사유별로 나눕니다(명세 03 F-ESC-01 표, 부록 B 372번, 12/22 사용자 결정). */
+  /** 119 전환. 본문은 접수 사유별로 나눕니다(명세 03 F-ESC-01 표, 부록 B 373번, 12/22 사용자 결정). */
   ESCALATED_119: {
     title: title("119 신고됨(모의)"),
     body: (c: IncidentNotificationContext) => ESCALATED_119_BODY[c.callTrigger ?? "NO_RESPONSE"],
