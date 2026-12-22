@@ -192,6 +192,15 @@ describe("IncidentDetail", () => {
     expect(IncidentDetail.safeParse({ ...detail, type: "HELP_REQUEST", detection: { score: null, verification: null, features: {} } }).success).toBe(true);
   });
 
+  it("recovery(#1130)는 까닭과 시각이거나 null이고, 옛 서버처럼 키가 없어도 받는다", () => {
+    for (const by of ["MOVEMENT", "STAFF_CONFIRMED"]) {
+      expect(IncidentDetail.safeParse({ ...detail, status: "RECOVERY_PENDING", recovery: { by, at } }).success).toBe(true);
+    }
+    expect(IncidentDetail.safeParse({ ...detail, recovery: null }).success).toBe(true);
+    expect(IncidentDetail.safeParse({ ...detail, recovery: { by: "UNKNOWN", at } }).success).toBe(false);
+    expect(IncidentDetail.safeParse({ ...detail, recovery: { by: "MOVEMENT" } }).success).toBe(false);
+  });
+
   it("오탐 취소(#179): reopenUntil과 reopenedFromId는 시각·사건 ID이거나 null이고, 옛 서버처럼 키가 없어도 받는다", () => {
     const original = randomUUID();
     const reopened = { ...detail, reopenedFromId: original, myPermissions: { ...detail.myPermissions, reopenUntil: at } };
