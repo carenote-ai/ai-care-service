@@ -3,7 +3,7 @@
 # 베이스는 Amazon Linux 2023 minimal. python:3.12-slim(Debian)은 수정판이 없는 OS 취약점이 남아 바꿈(#1082).
 # torch·onnxruntime 휠이 glibc 용이라 Alpine 은 쓸 수 없음. 태그와 digest 로 고정하고 Dependabot 이 새 digest PR 을 엶
 FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:115cd96018a95d1e173735e9f947986b0fe2bd6015e4e3f6e9dea9130f303c65 AS build
-RUN microdnf install -y python3.12 python3.12-pip
+RUN microdnf install -y python3.12 python3.12-pip && microdnf clean all
 RUN python3.12 -m venv /opt/venv
 COPY ml/fall-pose-training/requirements-job.txt .
 RUN /opt/venv/bin/pip install --no-cache-dir --disable-pip-version-check -r requirements-job.txt \
