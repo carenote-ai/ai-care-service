@@ -184,14 +184,19 @@ export interface UserCandidate {
   deletedAt: Date | null;
 }
 
-export async function findUsersByIds(db: DbExecutor, userIds: readonly string[]): Promise<UserCandidate[]> {
+/**
+ * 배정할 계정의 현재 상태. `forShare`면 행을 공유 잠금으로 읽어, 이 트랜잭션이 끝날 때까지 계정 정지(`PATCH /users/{userId}`)가 끼어들지 못하게 합니다(#1143).
+ * 공유 잠금끼리는 서로 막지 않습니다. 정지가 먼저 잠갔으면 끝나기를 기다렸다가 바뀐 상태를 읽습니다.
+ */
+export async function findUsersByIds(db: DbExecutor, userIds: readonly string[], options: { forShare?: boolean } = {}): Promise<UserCandidate[]> {
   if (userIds.length === 0) {
     return [];
   }
-  return db
+  const query = db
     .select({ id: users.id, role: users.role, status: users.status, agencyId: users.agencyId, deletedAt: users.deletedAt })
     .from(users)
     .where(inArray(users.id, [...userIds]));
+  return options.forShare ? query.for("share") : query;
 }
 
 /**
