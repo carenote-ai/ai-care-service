@@ -267,6 +267,12 @@ export const IncidentDetail = z.looseObject({
   emergencyCall: IncidentEmergencyCall.nullable(),
   lateBySec: z.number().int().nonnegative().nullable(),
   resumedAt: DateTime.nullable(),
+  /**
+   * 회복 확인 대기(`RECOVERY_PENDING`)가 된 까닭과 시각입니다. 그 밖의 상태면 `null`입니다(`ST-020`의 띠 문구, 06장 3-4).
+   * `MOVEMENT`는 움직임이 다시 확인됨(F-ESC-05), `STAFF_CONFIRMED`는 담당자의 "상태 확인됨"(F-ESC-10)입니다.
+   * 옛 서버의 응답도 읽도록 선택으로 두고, 키가 없으면 `null`처럼 다룹니다.
+   */
+  recovery: z.looseObject({ by: z.enum(["MOVEMENT", "STAFF_CONFIRMED"]), at: DateTime }).nullable().optional(),
   assignees: z.array(IncidentAssignee),
   lying: z.looseObject({ rule: LyingRule, since: DateTime }).nullable(),
   /** 사건 보고서. 없으면 `null` */
