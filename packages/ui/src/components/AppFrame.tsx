@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { AppBar } from "./AppBar.js";
 import { cx } from "./cx.js";
 
@@ -23,8 +23,21 @@ export type AppFrameProps = {
  * PC 전용 배치가 필요한 화면(`SW-010` 등)은 이 틀 안에서 그 화면이 따로 정합니다 (명세 01장 10, 부록 B 66번).
  */
 export function AppFrame({ title, onBack, headerTrailing, banner, nav, centered = false, wide = false, children }: AppFrameProps) {
+  const shell = useRef<HTMLDivElement>(null);
+  // 아래 탭의 실제 높이(글자 크기에 따라 달라짐)를 `--cn-tabbar-h`로 알려 줍니다. 하단 고정 버튼 줄이 탭 바로 위에 서도록 쓰입니다.
+  useEffect(() => {
+    const el = shell.current;
+    const bar = nav ? el?.querySelector<HTMLElement>(":scope > .cn-tabbar") : null;
+    if (!el || !bar) return;
+    const sync = () => el.style.setProperty("--cn-tabbar-h", `${bar.offsetHeight}px`);
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [nav]);
   return (
-    <div className={cx("cn-shell", nav ? "has-nav" : undefined, wide ? "wide" : undefined)}>
+    <div ref={shell} className={cx("cn-shell", nav ? "has-nav" : undefined, wide ? "wide" : undefined)}>
       <div className="cn-shell-main">
         {title ? <AppBar title={title} onBack={onBack} trailing={headerTrailing} /> : null}
         {banner}

@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, ConfirmDialog, ForbiddenNotice, ListState, Tabs, formatKstDate, formatKstDateTime } from "@ai-care/ui";
+import { ActionBar, Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, Icon, ListState, Tabs, formatKstDate, formatKstDateTime } from "@ai-care/ui";
 import type { DailyReportContent, IncidentReportContent, ReportPreviewAudience } from "@ai-care/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -31,7 +31,7 @@ const reportDateText = (report: ReportDetail) => formatKstDate(report.reportDate
  * 위쪽 띠: 대상자, 상태, 이상 소견 사유(코드별 한 줄), "AI 생성 실패" 안내, "입력이 바뀜" 안내, 생성 모델 이름(명세 05장 SW-030).
  * 일일 리포트 본문이 있으면 날짜는 "오늘의 한 줄 요약" 카드 제목 줄 오른쪽에 보이고, 없을 때만 여기에 둡니다.
  */
-function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean }) {
+function TopBand({ report, showDate, onRegenerate }: { report: ReportDetail; showDate: boolean; onRegenerate?: () => void }) {
   return (
     <section className="flex flex-col gap-2" aria-label="보고서 요약">
       <div className="flex flex-wrap items-center gap-2">
@@ -40,15 +40,22 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
         <Badge tone="gray">{REPORT_TYPE_LABEL[report.type]}</Badge>
         <Badge tone="information">{REPORT_STATUS_LABEL[report.status]}</Badge>
         {report.isTest ? <Badge tone="gray">테스트</Badge> : null}
+        {/* 다시 생성은 이름줄 오른쪽 새로고침 아이콘(12/22 사용자 결정). 누르면 확인 창이 먼저 뜹니다. */}
+        {onRegenerate ? (
+          <button type="button" className="cn-iconbtn ml-auto" aria-label="다시 생성" onClick={onRegenerate}>
+            <Icon name="refresh" />
+          </button>
+        ) : null}
       </div>
       {report.anomalyReasons.length > 0 ? (
-        <Alert tone="warning" title="이상 소견">
-          <ul>
+        // 이상 소견: 코드별 한 줄을 세로로 늘어놓지 않고 알약 칩으로 모아 높이를 줄입니다(12/22 사용자 지적).
+        <Card title="이상 소견" titleAs="h2" aside={`${report.anomalyReasons.length}건`} role="status">
+          <ul className="cn-anomaly-list">
             {anomalyReasonLines(report.anomalyReasons).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-        </Alert>
+        </Card>
       ) : null}
       {report.isAiGenerationFailed ? (
         <Alert tone="danger" title="AI 생성 실패">
@@ -61,7 +68,7 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
           {INPUT_CHANGED_GUIDE}
         </Alert>
       ) : null}
-      <p className="text-meta text-fg-subtle">생성 모델: {report.modelName ?? "없음"}</p>
+      <p className="cn-modelnote">생성 모델: {report.modelName ?? "없음"}</p>
     </section>
   );
 }
@@ -251,7 +258,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
 
   return (
     <>
-      <TopBand report={report} showDate={!hasDailyBody} />
+      <TopBand report={report} showDate={!hasDailyBody} onRegenerate={canReview ? () => setRegenerating(true) : undefined} />
       {failure ? (
         <Alert tone="danger" title={failure.title}>
           {failure.message}
@@ -282,42 +289,37 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
       {outcomeEditor}
       <div className="flex flex-col gap-2">
         {isIncident && report.incidentId ? (
-          <Button block variant="secondary" onClick={() => navigate(ROUTES.incident(report.incidentId!))}>
+          <Button block variant="secondary" className="cn-act-gray" onClick={() => navigate(ROUTES.incident(report.incidentId!))}>
             사건 기록 보기
           </Button>
         ) : null}
         {canReview ? (
-          <>
+          <div className="flex gap-2">
             {(["AGENCY", "GUARDIAN"] as const).map((audience) => (
-              <Button key={audience} block variant="secondary" onClick={() => setPreviewing(audience)}>
+              <Button key={audience} variant="secondary" size="medium" className="cn-act-gray flex-1" onClick={() => setPreviewing(audience)}>
                 {AUDIENCE_LABEL[audience]} 미리 보기
               </Button>
             ))}
-            {approveNote ? <p className="text-meta text-fg-subtle">{approveNote}</p> : null}
-            <Button block variant="primary" disabled={approveNote !== null || edit.isPending} onClick={() => setConfirming(true)}>
-              승인
-            </Button>
-            {/* 반려는 일일 리포트와 사건 보고서(`P1`, F-RPT-06 끝, G-96, #178) 모두에 둡니다. */}
-            <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRejecting(true)}>
-              반려
-            </Button>
-            {/* 다시 생성은 일일 리포트·사건 보고서 모두에 둡니다(F-RPT-10, 05장 SW-031, 부록 B 227번). */}
-            <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRegenerating(true)}>
-              다시 생성
-            </Button>
-          </>
+          </div>
         ) : null}
         {isSocialWorker && ["APPROVED", "DELIVERED", "DELIVERY_FAILED"].includes(report.status) ? (
-          <Button block variant="secondary" onClick={() => navigate(ROUTES.reportDeliveries(report.id))}>
+          <Button block variant="secondary" className="cn-act-gray" onClick={() => navigate(ROUTES.reportDeliveries(report.id))}>
             전달 현황
           </Button>
         ) : null}
-        {isSocialWorker ? (
-          <Button block variant="secondary" onClick={onBack}>
-            목록으로
-          </Button>
-        ) : null}
       </div>
+      {/* 승인은 오른쪽 초록, 반려는 왼쪽 회색으로 화면 맨 아래에 고정합니다(12/22 사용자 결정). 목록으로는 위쪽 뒤로 가기가 대신합니다.
+          반려는 일일 리포트와 사건 보고서(`P1`, F-RPT-06 끝, G-96, #178) 모두에 둡니다. */}
+      {canReview ? (
+        <ActionBar label="검토" note={approveNote}>
+          <Button variant="secondary" className="cn-act-gray" disabled={edit.isPending} onClick={() => setRejecting(true)}>
+            반려
+          </Button>
+          <Button variant="primary" disabled={approveNote !== null || edit.isPending} onClick={() => setConfirming(true)}>
+            승인
+          </Button>
+        </ActionBar>
+      ) : null}
       {rejecting ? (
         <ReportRejection
           reportId={report.id}
