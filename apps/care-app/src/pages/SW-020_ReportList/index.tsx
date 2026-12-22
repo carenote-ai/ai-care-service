@@ -192,7 +192,7 @@ export function ReportList() {
   );
 
   return (
-    <AppShell title="보고서" wide>
+    <AppShell title="보고서">
       {approved ? <Alert tone="success">승인했습니다.</Alert> : null}
       {(location.state as ReportListLocationState | null)?.rejected ? <Alert tone="success">반려했습니다.</Alert> : null}
       {bulk.isError ? <Alert tone="danger">일괄 승인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.</Alert> : null}
