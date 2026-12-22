@@ -60,7 +60,7 @@ describe("AD-050 기기 목록", () => {
     fireEvent.click(link);
     expect(await screen.findByRole("heading", { name: "기기 목록", level: 1 })).toBeTruthy();
     const table = await screen.findByRole("table", { name: "등록된 기기" });
-    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["대상자", "위치", "온라인 여부", "마지막 수신", "배터리", "온도", "앱 버전", "추론 fps", "경고", "토큰 상태", "데모 모드", "등록 시각", "처리"]);
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["대상자", "위치", "온라인 여부", "경고", "마지막 수신", "배터리", "온도", "앱 버전", "추론 fps", "토큰 상태", "등록 시각", "데모 모드", "처리"]);
     const active = within(table).getByRole("rowheader", { name: "침실 · 가상기기01" }).closest("tr")!;
     expect(active.textContent).toContain("가상대상자01");
     expect(active.textContent).toContain("TEST-R01");
@@ -197,43 +197,45 @@ describe("AD-050 기기 목록", () => {
     const { server, state } = open("/devices");
     const id = state.devices[0]!.id;
     const row = (await screen.findByRole("rowheader", { name: "침실 · 가상기기01" })).closest("tr")!;
-    expect(within(row).getByText("꺼짐")).toBeTruthy();
-    fireEvent.click(within(row).getByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 허용" }));
+    expect((within(row).getByRole("switch", { name: "가상대상자01 침실 · 가상기기01 데모 모드" }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(within(row).getByRole("switch", { name: "가상대상자01 침실 · 가상기기01 데모 모드" }));
     const dialog = await screen.findByRole("dialog", { name: "데모 모드 허용" });
     expect(within(dialog).getByText(/실제 감지도 테스트로 표시됩니다/)).toBeTruthy();
     expect(within(dialog).getByText(/먼저 감지 앱 데모 모드에서 "중지"를 누른 뒤 꺼 주세요/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "데모 모드 허용" })).toBeNull());
     expect(sent(server, "PATCH", `/devices/${id}`)).toHaveLength(0);
+    // 취소하면 토글도 꺼진 채입니다.
+    expect((within(row).getByRole("switch", { name: "가상대상자01 침실 · 가상기기01 데모 모드" }) as HTMLInputElement).checked).toBe(false);
     expect(state.devices[0]!.isDemoModeAllowed).toBe(false);
   });
 
-  it("데모 모드를 허용하면 그 칸만 보내고 줄이 '허용'으로 바뀐다. 끄기는 확인 창 없이 보낸다 (이슈 162)", async () => {
+  it("데모 모드를 허용하면 그 칸만 보내고 토글이 켜진다. 끄기는 확인 창 없이 보낸다 (이슈 162)", async () => {
     const { server, state } = open("/devices");
     const id = state.devices[0]!.id;
-    fireEvent.click(await screen.findByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 허용" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "가상대상자01 침실 · 가상기기01 데모 모드" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "데모 모드 허용" })).getByRole("button", { name: "허용" }));
     expect(await screen.findByText(/데모 모드를 허용했습니다/)).toBeTruthy();
     expect(sent(server, "PATCH", `/devices/${id}`).map((r) => r.body)).toEqual([{ isDemoModeAllowed: true }]);
     const row = screen.getByRole("rowheader", { name: "침실 · 가상기기01" }).closest("tr")!;
-    expect(within(row).getByText("허용")).toBeTruthy();
+    expect((within(row).getByRole("switch", { name: "가상대상자01 침실 · 가상기기01 데모 모드" }) as HTMLInputElement).checked).toBe(true);
     // 다른 기기는 그대로입니다.
     const other = screen.getByRole("rowheader", { name: "거실 · 가상기기02" }).closest("tr")!;
-    expect(within(other).getByText("꺼짐")).toBeTruthy();
+    expect((within(other).getByRole("switch", { name: "가상대상자01 거실 · 가상기기02 데모 모드" }) as HTMLInputElement).checked).toBe(false);
 
-    fireEvent.click(within(row).getByRole("button", { name: "가상대상자01 침실 · 가상기기01 데모 모드 끄기" }));
+    fireEvent.click(within(row).getByRole("switch", { name: "가상대상자01 침실 · 가상기기01 데모 모드" }));
     expect(await screen.findByText(/데모 모드 허용을 껐습니다/)).toBeTruthy();
     expect(screen.getByText(/다음 설정 받기 때까지 데모 영상을 이어 넣을 수 있으니/)).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "데모 모드 허용" })).toBeNull();
     expect(sent(server, "PATCH", `/devices/${id}`).map((r) => r.body)).toEqual([{ isDemoModeAllowed: true }, { isDemoModeAllowed: false }]);
     expect(state.devices[0]!.isDemoModeAllowed).toBe(false);
-    expect(within(row).getByText("꺼짐")).toBeTruthy();
+    expect((within(row).getByRole("switch", { name: "가상대상자01 침실 · 가상기기01 데모 모드" }) as HTMLInputElement).checked).toBe(false);
   });
 
-  it("폐기한 기기에는 데모 모드 버튼이 없다 (이슈 162)", async () => {
+  it("폐기한 기기에는 데모 모드 토글이 없다 (이슈 162)", async () => {
     open("/devices", { devices: [device(1, { status: "REVOKED", revokedAt: "2026-12-09T02:00:00Z", isDemoModeAllowed: true })] });
     const row = (await screen.findByRole("rowheader", { name: "침실 · 가상기기01" })).closest("tr")!;
-    expect(within(row).getByText("허용")).toBeTruthy();
+    expect(within(row).queryByRole("switch")).toBeNull();
     expect(within(row).queryByRole("button")).toBeNull();
   });
 
@@ -285,7 +287,7 @@ describe("AD-042 기기 탭", () => {
     expect(screen.getByRole("tab", { name: "기기", hidden: true }).getAttribute("aria-selected")).toBe("true");
   });
 
-  // 이슈 #1008: 카드 위쪽 "기기 추가"(기기가 없으면 빈 안내 안에도 하나 더 있음)를 눌러도 화면이 터지지 않고 등록 QR 창이 뜹니다.
+  // 이슈 #1008: "기기 추가"(기기가 있으면 카드 위쪽, 없으면 빈 안내 안에 하나)를 눌러도 화면이 터지지 않고 등록 QR 창이 뜹니다.
   it("기기가 있을 때 위쪽 '기기 추가'가 등록 QR 창을 연다 (이슈 1008)", async () => {
     open(`/recipients/${RECIPIENT_ID}?tab=devices`, { devices: [device(1)] });
     await screen.findByRole("table", { name: "등록된 기기" });
@@ -296,17 +298,14 @@ describe("AD-042 기기 탭", () => {
     expect(screen.queryByText("화면을 불러오지 못했습니다.")).toBeNull();
   });
 
-  it("기기가 없을 때 위쪽·빈 안내 안의 '기기 추가' 모두 등록 QR 창을 연다 (이슈 1008)", async () => {
-    for (const which of [0, 1]) {
-      open(`/recipients/${RECIPIENT_ID}?tab=devices`, { devices: [] });
-      await screen.findByText("등록된 기기가 없습니다.");
-      const buttons = screen.getAllByRole("button", { name: "기기 추가" });
-      expect(buttons).toHaveLength(2);
-      fireEvent.click(buttons[which]!);
-      expect(await screen.findByRole("dialog", { name: "기기 등록 QR" })).toBeTruthy();
-      expect(screen.queryByText("화면을 불러오지 못했습니다.")).toBeNull();
-      cleanup();
-    }
+  it("기기가 없을 때 '기기 추가'는 빈 안내 안에 하나만 있고 등록 QR 창을 연다 (이슈 1008)", async () => {
+    open(`/recipients/${RECIPIENT_ID}?tab=devices`, { devices: [] });
+    await screen.findByText("등록된 기기가 없습니다.");
+    const buttons = screen.getAllByRole("button", { name: "기기 추가" });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(await screen.findByRole("dialog", { name: "기기 등록 QR" })).toBeTruthy();
+    expect(screen.queryByText("화면을 불러오지 못했습니다.")).toBeNull();
   });
 });
 

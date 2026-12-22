@@ -1,4 +1,4 @@
-import { Badge, Button, Card, ChoiceChips, formatKstDateTime } from "@ai-care/ui";
+import { Badge, Button, Card, formatKstDateTime, Select } from "@ai-care/ui";
 import { EscalationPhase, IncidentStatus, IncidentType, type IncidentListItem } from "@ai-care/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -10,18 +10,11 @@ import { useServices } from "../../session/SessionProvider.js";
 import { IncidentTimeline } from "./IncidentTimeline.js";
 import { SCENARIO_LABEL } from "./mockFallSecurity.js";
 
-const ALL = "ALL";
-type OrAll<T extends string> = T | typeof ALL;
+const optionsOf = <T extends string>(labels: Record<T, string>, values: readonly T[]) => values.map((value) => ({ value, label: labels[value] }));
 
-const withAll = <T extends string>(labels: Record<T, string>, values: readonly T[]) => [{ value: ALL as OrAll<T>, label: "전체" }, ...values.map((value) => ({ value: value as OrAll<T>, label: labels[value] }))];
-
-const STATUS_OPTIONS = withAll(STATUS_LABEL, IncidentStatus.options);
-const TYPE_OPTIONS = withAll(TYPE_LABEL, IncidentType.options);
-const PHASE_OPTIONS = withAll(PHASE_LABEL, EscalationPhase.options);
-const TEST_OPTIONS = [
-  { value: "INCLUDE" as const, label: "포함" },
-  { value: "EXCLUDE" as const, label: "제외" },
-];
+const STATUS_OPTIONS = optionsOf(STATUS_LABEL, IncidentStatus.options);
+const TYPE_OPTIONS = optionsOf(TYPE_LABEL, IncidentType.options);
+const PHASE_OPTIONS = optionsOf(PHASE_LABEL, EscalationPhase.options);
 
 const COLUMNS = ["감지 시각", "사건", "대상자", "종류", "상태", "단계·다음 동작", "조치", "타임라인"] as const;
 
@@ -40,24 +33,24 @@ const INCIDENT_PARAM = "incidentId";
  */
 export function IncidentBoard({ refreshSignal = 0 }: { /** 값이 바뀔 때마다 첫 쪽을 조용히 다시 받습니다(모의 낙상을 보낸 뒤, #1039). */ refreshSignal?: number } = {}) {
   const { api } = useServices();
-  const [status, setStatus] = useState<OrAll<IncidentStatus>>(ALL);
-  const [type, setType] = useState<OrAll<IncidentType>>(ALL);
-  const [phase, setPhase] = useState<OrAll<EscalationPhase>>(ALL);
-  const [test, setTest] = useState<"INCLUDE" | "EXCLUDE">("INCLUDE");
+  const [status, setStatus] = useState<IncidentStatus | "">("");
+  const [type, setType] = useState<IncidentType | "">("");
+  const [phase, setPhase] = useState<EscalationPhase | "">("");
+  const [includeTest, setIncludeTest] = useState(true);
   const [params, setParams] = useSearchParams();
   const openId = params.get(INCIDENT_PARAM);
 
   const fetchPage = useCallback(
     (cursor: string | null) => {
       const filter: AdminIncidentFilter = {
-        status: status === ALL ? undefined : status,
-        type: type === ALL ? undefined : type,
-        nextPhase: phase === ALL ? undefined : phase,
-        includeTest: test === "INCLUDE",
+        status: status || undefined,
+        type: type || undefined,
+        nextPhase: phase || undefined,
+        includeTest,
       };
       return api.listAdminIncidents(filter, cursor);
     },
-    [api, status, type, phase, test],
+    [api, status, type, phase, includeTest],
   );
   const { list, reload, loadMore, refreshQuietly } = usePagedList<IncidentListItem>(fetchPage);
   const seenSignal = useRef(refreshSignal);
@@ -78,23 +71,18 @@ export function IncidentBoard({ refreshSignal = 0 }: { /** 값이 바뀔 때마�
 
   return (
     <>
-      <Card title="필터" titleAs="h2">
-        <div className="flex flex-col gap-4">
-          <ChoiceChips label="상태" options={STATUS_OPTIONS} value={status} onChange={setStatus} />
-          <ChoiceChips label="종류" options={TYPE_OPTIONS} value={type} onChange={setType} />
-          <ChoiceChips label="테스트 사건" options={TEST_OPTIONS} value={test} onChange={setTest} />
-          <ChoiceChips label="다음 동작" options={PHASE_OPTIONS} value={phase} onChange={setPhase} />
-        </div>
-      </Card>
-      <Card
-        title="사건"
-        titleAs="h2"
-        aside={
-          <Button variant="secondary" size="small" onClick={() => void reload()} disabled={list.kind === "loading"}>
+      <Card>
+        <div className="cn-admin-filter">
+          <Select label="상태" options={STATUS_OPTIONS} placeholder="전체" value={status} onChange={(e) => setStatus(e.target.value as IncidentStatus | "")} />
+          <Select label="종류" options={TYPE_OPTIONS} placeholder="전체" value={type} onChange={(e) => setType(e.target.value as IncidentType | "")} />
+          <Select label="다음 동작" options={PHASE_OPTIONS} placeholder="전체" value={phase} onChange={(e) => setPhase(e.target.value as EscalationPhase | "")} />
+          <Button variant="secondary" size="small" className="cn-act-gray cn-admin-toggle" aria-pressed={includeTest} onClick={() => setIncludeTest((on) => !on)}>
+            테스트 사건 포함
+          </Button>
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void reload()} disabled={list.kind === "loading"}>
             새로 고침
           </Button>
-        }
-      >
+        </div>
         <PagedTable
           list={list}
           caption="사건 목록"
@@ -103,41 +91,42 @@ export function IncidentBoard({ refreshSignal = 0 }: { /** 값이 바뀔 때마�
           errorMessage="사건 목록을 불러오지 못했습니다."
           onReload={() => void reload()}
           onMore={() => void loadMore()}
+          pinLast
           renderRow={(item) => (
-            <tr key={item.id} className="border-b border-divider">
-              <td className="py-2 pr-4">{formatKstDateTime(item.detectedAt)}</td>
-              <th scope="row" className="py-2 pr-4 font-bold">
-                <span className="flex flex-wrap items-center gap-2">
+            <tr key={item.id}>
+              <td>{formatKstDateTime(item.detectedAt)}</td>
+              <th scope="row">
+                <span className="flex items-center gap-1">
                   {item.displayNo}
                   {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
-                  {item.mockFall ? (
-                    <Badge tone="warning" appearance="outline">
-                      모의 낙상 · {SCENARIO_LABEL[item.mockFall.scenario]}
-                    </Badge>
-                  ) : null}
                 </span>
+                {item.mockFall ? (
+                  <Badge tone="warning">모의 낙상 · {SCENARIO_LABEL[item.mockFall.scenario]}</Badge>
+                ) : null}
               </th>
-              <td className="py-2 pr-4">{item.recipient.name}</td>
-              <td className="py-2 pr-4">{TYPE_LABEL[item.type]}</td>
-              <td className="py-2 pr-4">
-                <span className="flex flex-wrap items-center gap-2">
+              <td>{item.recipient.name}</td>
+              <td>{TYPE_LABEL[item.type]}</td>
+              <td>
+                <span className="cn-admin-badges">
                   <Badge tone={OPEN_STATUSES.includes(item.status) ? "danger" : "gray"}>{statusText(item)}</Badge>
                   {item.emergencyCall ? (
-                    <Badge tone={item.emergencyCall.isAccepted ? "warning" : "danger"} appearance="outline">
+                    <Badge tone={item.emergencyCall.isAccepted ? "warning" : "danger"}>
                       119 {TRIGGER_LABEL[item.emergencyCall.trigger]}
                       {item.emergencyCall.isAccepted ? "" : " (접수 전)"}
                     </Badge>
                   ) : null}
                 </span>
               </td>
-              <td className="py-2 pr-4">
-                {item.chain.step ? `${item.chain.step}차` : "-"}
+              <td>
+                {item.chain.step ? `${item.chain.step}차` : <span className="text-fg-subtle">-</span>}
                 {OPEN_STATUSES.includes(item.status) && item.chain.timer ? ` · ${PHASE_LABEL[item.chain.timer]}` : ""}
-                {OPEN_STATUSES.includes(item.status) && item.chain.timer && item.chain.dueAt ? ` (마감 ${formatKstDateTime(item.chain.dueAt)})` : ""}
+                {OPEN_STATUSES.includes(item.status) && item.chain.timer && item.chain.dueAt ? (
+                  <span className="block text-meta text-fg-subtle">마감 {formatKstDateTime(item.chain.dueAt)}</span>
+                ) : null}
               </td>
-              <td className="py-2 pr-4">{actionText(item)}</td>
-              <td className="py-2">
-                <Button variant="secondary" size="small" onClick={() => openTimeline(item.id)} aria-label={`${item.displayNo} 타임라인`}>
+              <td>{actionText(item)}</td>
+              <td className="act">
+                <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => openTimeline(item.id)} aria-label={`${item.displayNo} 타임라인`}>
                   타임라인
                 </Button>
               </td>

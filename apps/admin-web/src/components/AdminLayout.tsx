@@ -33,45 +33,45 @@ export function AdminLayout() {
 
   return (
     <div className="flex min-h-screen bg-page-gray text-body text-fg">
-      <aside className="flex w-64 shrink-0 flex-col gap-6 border-r border-border bg-surface p-6">
-        <p className="text-title font-bold text-fg-strong">돌봄노트 관리자</p>
-        <nav aria-label="관리자 메뉴" className="flex flex-col gap-2">
+      <aside className="cn-admin-side">
+        <p className="cn-admin-brand">돌봄노트 관리자</p>
+        <nav aria-label="관리자 메뉴" className="cn-admin-nav">
           {MENU_ITEMS.map((item) => (
-            <NavLink
-              key={item.screen}
-              to={item.path}
-              end={item.path === "/"}
-              className={({ isActive }) => (isActive ? "font-bold text-fg-primary" : "text-fg")}
-            >
+            <NavLink key={item.screen} to={item.path} end={item.path === "/"}>
               {item.label}
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto flex flex-col gap-2 border-t border-divider pt-4">
-          <p className="text-meta text-fg-subtle">로그인한 관리자</p>
-          <p className="font-bold text-fg-strong">{me?.name ?? "-"}</p>
-          <Button variant="secondary" size="medium" onClick={() => setConfirming(true)}>
+        <div className="cn-admin-user">
+          <dl>
+            <dt>로그인한 관리자</dt>
+            <dd>{me?.name ?? "-"}</dd>
+          </dl>
+          <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => setConfirming(true)}>
             로그아웃
           </Button>
         </div>
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col gap-6 p-8">
+      <main className="cn-admin-main flex min-w-0 flex-1 flex-col gap-6 p-8">
         <ScreenErrorBoundary resetKey={location.pathname}>
           <Suspense fallback={<ListState state="loading" />}>
             <Outlet />
           </Suspense>
         </ScreenErrorBoundary>
       </main>
-      <ConfirmDialog
-        open={confirming}
-        title="로그아웃할까요?"
-        confirmLabel="로그아웃"
-        onConfirm={onLogout}
-        onCancel={() => setConfirming(false)}
-        busy={busy}
-      >
-        다시 들어오려면 로그인 ID와 비밀번호를 입력해야 합니다.
-      </ConfirmDialog>
+      {/* 화면 안의 확인 창과 같은 모양이 되게 같은 클래스로 감쌉니다 */}
+      <div className="cn-admin-page">
+        <ConfirmDialog
+          open={confirming}
+          title="로그아웃할까요?"
+          confirmLabel="로그아웃"
+          onConfirm={onLogout}
+          onCancel={() => setConfirming(false)}
+          busy={busy}
+        >
+          다시 들어오려면 로그인 ID와 비밀번호를 입력해야 합니다.
+        </ConfirmDialog>
+      </div>
     </div>
   );
 }

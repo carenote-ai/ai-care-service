@@ -26,6 +26,7 @@
 @import "./components.css" layer(components);
 @import "./incident-parts.css" layer(components);
 @import "./input-parts.css" layer(components);
+@import "./admin-parts.css" layer(components);
 
 /* packages/ui 부품 안의 클래스도 Tailwind가 읽게 합니다. */
 @source "../";

@@ -4,8 +4,8 @@
 import type { DeviceStatusView } from "@ai-care/contracts";
 import { DEVICE_WARNING_LABEL } from "./labels.js";
 
-/** 값이 없을 때(첫 heartbeat 전 등) 칸에 넣는 글 */
-export const NO_VALUE = "없음";
+/** 값이 없을 때(첫 heartbeat 전 등) 칸에 넣는 글. 다른 관리자 표와 같습니다. */
+export const NO_VALUE = "-";
 
 /** 배터리 잔량과 충전 여부. 충전 여부를 모르면 잔량만 보여 줍니다. */
 export function batteryText(health: Pick<DeviceStatusView, "lastBatteryPct" | "lastIsCharging">): string {

@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card } from "@ai-care/ui";
+import { Badge, Button, Card } from "@ai-care/ui";
 import type { FailedNotificationListItem } from "@ai-care/contracts";
 import { useCallback } from "react";
 import { DLQ_RESULT_LABEL, formatKstSeconds, ROLE_LABEL } from "../../features/incidents/labels.js";
@@ -7,6 +7,9 @@ import { usePagedList } from "../../features/incidents/usePagedList.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 const COLUMNS = ["시각", "사건", "단계", "수신자", "실패 사유", "재시도 횟수", "DLQ 처리 결과"] as const;
+
+/** 값이 없는 칸 */
+const NONE = <span className="text-fg-subtle">-</span>;
 
 /**
  * `AD-062` 발송 실패 이력 (명세 05장 9, 02 F-ADM-02 3번, 03 F-ESC-04, 이슈 #137).
@@ -20,18 +23,15 @@ export function DeliveryFailures() {
   const { list, reload, loadMore } = usePagedList<FailedNotificationListItem>(fetchPage);
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">발송 실패 이력</h1>
-      <Alert tone="info">푸시 발송이 끝내 실패한 알림만 보입니다. 다시 시도해 성공한 알림은 여기에 나오지 않습니다.</Alert>
-      <Card
-        title="실패 알림"
-        titleAs="h2"
-        aside={
-          <Button variant="secondary" size="small" onClick={() => void reload()} disabled={list.kind === "loading"}>
-            새로 고침
-          </Button>
-        }
-      >
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>발송 실패 이력</h1>
+        <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void reload()} disabled={list.kind === "loading"}>
+          새로 고침
+        </Button>
+        <p className="cn-admin-note">푸시 발송이 끝내 실패한 알림만 보입니다. 다시 시도해 성공한 알림은 여기에 나오지 않습니다.</p>
+      </div>
+      <Card>
         <PagedTable
           list={list}
           caption="발송 실패 알림"
@@ -41,9 +41,9 @@ export function DeliveryFailures() {
           onReload={() => void reload()}
           onMore={() => void loadMore()}
           renderRow={(item) => (
-            <tr key={item.id} className="border-b border-divider">
-              <td className="py-2 pr-4">{formatKstSeconds(item.failedAt)}</td>
-              <th scope="row" className="py-2 pr-4 font-bold">
+            <tr key={item.id}>
+              <td>{formatKstSeconds(item.failedAt)}</td>
+              <th scope="row">
                 {item.incident ? (
                   <span className="flex flex-wrap items-center gap-2">
                     {item.incident.displayNo}
@@ -53,15 +53,15 @@ export function DeliveryFailures() {
                   <span className="font-normal">사건 알림 아님</span>
                 )}
               </th>
-              <td className="py-2 pr-4">{item.step ? `${item.step}차` : "-"}</td>
-              <td className="py-2 pr-4">{item.receiver ? `${item.receiver.name} (${ROLE_LABEL[item.receiver.role]})` : "대상자 폰"}</td>
-              <td className="py-2 pr-4">{item.failReason ?? "-"}</td>
-              <td className="py-2 pr-4">{item.retryCount}회</td>
-              <td className="py-2">{item.dlqResult ? DLQ_RESULT_LABEL[item.dlqResult] : "-"}</td>
+              <td>{item.step ? `${item.step}차` : NONE}</td>
+              <td>{item.receiver ? `${item.receiver.name} (${ROLE_LABEL[item.receiver.role]})` : "대상자 폰"}</td>
+              <td>{item.failReason ?? NONE}</td>
+              <td>{item.retryCount}회</td>
+              <td>{item.dlqResult ? DLQ_RESULT_LABEL[item.dlqResult] : NONE}</td>
             </tr>
           )}
         />
       </Card>
-    </>
+    </div>
   );
 }

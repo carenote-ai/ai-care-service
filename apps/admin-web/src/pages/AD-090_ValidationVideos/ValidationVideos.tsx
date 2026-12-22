@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, ChoiceButtons, ListState } from "@ai-care/ui";
+import { Badge, Button, Card, ChoiceButtons, InfoRows, ListState } from "@ai-care/ui";
 import type { TestAnalysisAnswer, TestAnalysisOutcome, TestAnalysisResponse } from "@ai-care/contracts";
 import { useRef, useState } from "react";
 import { isForbidden } from "../../api/index.js";
@@ -105,20 +105,22 @@ export function ValidationVideos({ extractFile }: ValidationVideosProps = {}) {
   const analyzed = rows.filter((row) => row.response).length;
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">검증용 영상 분석</h1>
-      <Alert tone="info">
-        영상은 이 브라우저 안에서만 읽고, 서버에는 관절 좌표와 정답만 보냅니다(원본 영상은 올라가지 않습니다). 서버는 지금 설정(고른 낙상 감지 민감도 묶음 포함)으로 판정하고, 사건·알림을 만들거나 결과를 저장하지 않습니다.
-      </Alert>
+    <div className="cn-admin-page cn-admin-narrow">
+      <div className="cn-admin-head">
+        <h1>검증용 영상 분석</h1>
+        <p className="cn-admin-note">
+          영상은 이 브라우저 안에서만 읽고, 서버에는 관절 좌표와 정답만 보냅니다(원본 영상은 올라가지 않습니다). 서버는 지금 설정(고른 낙상 감지 민감도 묶음 포함)으로 판정하고, 사건·알림을 만들거나 결과를 저장하지 않습니다.
+        </p>
+      </div>
 
       <Card title="영상 분석" titleAs="h2">
-        <div className="flex flex-col gap-3">
-          <div>
-            <p id="validation-answer-label" className="text-meta text-fg-subtle">정답 (이 영상의 실제 상황)</p>
+        <div className="cn-admin-form">
+          <div className="wide cn-admin-field">
+            <p id="validation-answer-label">정답 (이 영상의 실제 상황)</p>
             <ChoiceButtons label="정답" labelledBy="validation-answer-label" options={ANSWER_OPTIONS} value={answer} onChange={setAnswer} disabled={busy} />
           </div>
-          <div>
-            <label htmlFor="validation-files" className="text-meta text-fg-subtle">영상 파일 (여러 개 가능, 같은 정답으로 분석)</label>
+          <div className="wide cn-admin-field">
+            <label htmlFor="validation-files">영상 파일 (여러 개 가능, 같은 정답으로 분석)</label>
             <input
               id="validation-files"
               ref={fileInput}
@@ -127,21 +129,21 @@ export function ValidationVideos({ extractFile }: ValidationVideosProps = {}) {
               multiple
               disabled={busy}
               onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
-              className="block w-full text-body"
+              className="cn-admin-file"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => void run()} disabled={busy || answer === null || files.length === 0}>
-              {busy ? "분석 중" : `분석 시작${files.length > 0 ? ` (${files.length}개)` : ""}`}
-            </Button>
+          <div className="actions">
             {busy ? (
-              <Button variant="secondary" onClick={() => abort.current?.abort()}>
+              <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => abort.current?.abort()}>
                 멈추기
               </Button>
             ) : null}
+            <Button size="medium" onClick={() => void run()} disabled={busy || answer === null || files.length === 0}>
+              {busy ? "분석 중" : `분석 시작${files.length > 0 ? ` (${files.length}개)` : ""}`}
+            </Button>
           </div>
           {progress ? (
-            <p role="status" className="text-meta text-fg-subtle">
+            <p role="status" className="wide cn-admin-note">
               {progress.name} 좌표 추출 중{progress.total > 0 ? ` ${progress.done}/${progress.total}` : ""}
             </p>
           ) : null}
@@ -152,7 +154,7 @@ export function ValidationVideos({ extractFile }: ValidationVideosProps = {}) {
         title="결과"
         titleAs="h2"
         aside={
-          <Button variant="secondary" size="small" onClick={() => setRows([])} disabled={busy || rows.length === 0}>
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => setRows([])} disabled={busy || rows.length === 0}>
             결과 지우기
           </Button>
         }
@@ -160,53 +162,72 @@ export function ValidationVideos({ extractFile }: ValidationVideosProps = {}) {
         {rows.length === 0 ? (
           <ListState state="empty" emptyMessage="분석한 영상이 없습니다." />
         ) : (
-          <table className="w-full text-left">
-            <caption className="sr-only">검증용 영상 분석 결과</caption>
-            <thead className="border-b border-border text-meta text-fg-subtle">
-              <tr>
-                <th scope="col" className="py-2 pr-4">영상</th>
-                <th scope="col" className="py-2 pr-4">정답</th>
-                <th scope="col" className="py-2 pr-4">판정</th>
-                <th scope="col" className="py-2 pr-4">점수</th>
-                <th scope="col" className="py-2">결과</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className="border-b border-divider">
-                  <th scope="row" className="py-2 pr-4 font-normal">{row.fileName}</th>
-                  <td className="py-2 pr-4">{ANSWER_LABEL[row.answer]}</td>
-                  {row.response ? (
-                    <>
-                      <td className="py-2 pr-4">{RESULT_LABEL[row.response.result]}</td>
-                      <td className="py-2 pr-4">{row.response.score ?? "-"}</td>
-                      <td className="py-2">
-                        <Badge tone={OUTCOME_TONE[row.response.outcome]}>{OUTCOME_LABEL[row.response.outcome]}</Badge>
-                      </td>
-                    </>
-                  ) : (
-                    <td className="py-2" colSpan={3}>
-                      <span role="alert" className="text-danger">{row.error}</span>
-                    </td>
-                  )}
+          <div className="cn-admin-scroll">
+            <table className="cn-admin-table">
+              <caption className="sr-only">검증용 영상 분석 결과</caption>
+              <thead>
+                <tr>
+                  <th scope="col">영상</th>
+                  <th scope="col">정답</th>
+                  <th scope="col">판정</th>
+                  <th scope="col">점수</th>
+                  <th scope="col">결과</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <th scope="row">{row.fileName}</th>
+                    <td>{ANSWER_LABEL[row.answer]}</td>
+                    {row.response ? (
+                      <>
+                        <td>{RESULT_LABEL[row.response.result]}</td>
+                        <td>{row.response.score ?? "-"}</td>
+                        <td>
+                          <Badge tone={OUTCOME_TONE[row.response.outcome]}>{OUTCOME_LABEL[row.response.outcome]}</Badge>
+                        </td>
+                      </>
+                    ) : (
+                      <td colSpan={3}>
+                        <span role="alert" className="text-danger">{row.error}</span>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
 
       <Card title="정탐률·오탐률" titleAs="h2">
-        <dl className="grid grid-cols-2 gap-2">
-          <dt className="text-fg-subtle">정탐률 (낙상 영상 중 낙상으로 판정)</dt>
-          <dd data-testid="true-positive-rate">{percentText(rates.truePositiveRate)}</dd>
-          <dt className="text-fg-subtle">오탐률 (일상 동작 영상 중 낙상으로 판정)</dt>
-          <dd data-testid="false-positive-rate">{percentText(rates.falsePositiveRate)}</dd>
-          <dt className="text-fg-subtle">분석한 영상</dt>
-          <dd>{analyzed}건 (정탐 {rates.counts.TRUE_POSITIVE} · 미탐 {rates.counts.FALSE_NEGATIVE} · 오탐 {rates.counts.FALSE_POSITIVE} · 정상 {rates.counts.TRUE_NEGATIVE})</dd>
-        </dl>
+        <InfoRows
+          label="정탐률·오탐률"
+          rows={[
+            {
+              label: "정탐률",
+              value: (
+                <>
+                  <span data-testid="true-positive-rate">{percentText(rates.truePositiveRate)}</span> <span className="text-meta text-fg-subtle">낙상 영상 중 낙상으로 판정</span>
+                </>
+              ),
+            },
+            {
+              label: "오탐률",
+              value: (
+                <>
+                  <span data-testid="false-positive-rate">{percentText(rates.falsePositiveRate)}</span> <span className="text-meta text-fg-subtle">일상 동작 영상 중 낙상으로 판정</span>
+                </>
+              ),
+            },
+            {
+              label: "분석한 영상",
+              value: `${analyzed}건 (정탐 ${rates.counts.TRUE_POSITIVE} · 미탐 ${rates.counts.FALSE_NEGATIVE} · 오탐 ${rates.counts.FALSE_POSITIVE} · 정상 ${rates.counts.TRUE_NEGATIVE})`,
+            },
+          ]}
+        />
       </Card>
-    </>
+    </div>
   );
 }
 
