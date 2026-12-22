@@ -3,6 +3,7 @@ import {
   AGGREGATE_TEXT,
   answerFrom,
   buildChatUserPrompt,
+  CHAT_SYSTEM_PROMPT,
   checkSentences,
   isAggregateQuestion,
   NOT_FOUND_TEXT,
@@ -57,8 +58,29 @@ describe("집계 질문 판별", () => {
 describe("LLM 요청", () => {
   it("조각은 id를 단 데이터 칸에 넣고, 가린 질문만 싣는다", () => {
     const prompt = buildChatUserPrompt(`${SUBJECT} 점심은?`, chunks.slice(0, 1));
-    expect(prompt).toContain('<조각 id="c-1">');
+    expect(prompt).toContain('<조각 id="c-1" ');
     expect(prompt).toContain(`질문: ${SUBJECT} 점심은?`);
+  });
+
+  it("조각마다 보고서 날짜·종류·항목 이름을 속성으로 넣고, 보고서 ID·대상자 표기는 속성에 넣지 않는다 (#1104)", () => {
+    const prompt = buildChatUserPrompt("2026-12-18 한줄 요약해줘", [
+      chunk("c-1", "오늘의 한 줄 요약: 평소처럼 지내셨습니다", { reportDate: "2026-12-18", section: 1 }),
+      chunk("c-2", "6하원칙 요약: 거실에서 넘어짐", { reportType: "INCIDENT", reportId: REPORT_B, reportDate: "2026-12-17", section: 0 }),
+    ]);
+    expect(prompt).toContain('<조각 id="c-1" 날짜="2026-12-18" 종류="일일 리포트" 항목="오늘의 한 줄 요약">\n오늘의 한 줄 요약: 평소처럼 지내셨습니다\n</조각>');
+    expect(prompt).toContain('<조각 id="c-2" 날짜="2026-12-17" 종류="사건 보고서" 항목="6하원칙 요약">');
+    const tags = prompt.match(/<조각 [^>]*>/g) ?? [];
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) {
+      expect(tag).not.toContain(REPORT_A);
+      expect(tag).not.toContain(REPORT_B);
+      expect(tag).not.toContain("[대상자:");
+    }
+  });
+
+  it("지시문은 날짜가 든 질문에 그 날짜의 조각만 쓰게 하고, 조각 속성도 데이터로 다룬다 (#1104)", () => {
+    expect(CHAT_SYSTEM_PROMPT).toContain("질문에 날짜가 있으면 그 날짜의 조각만 근거로 쓴다");
+    expect(CHAT_SYSTEM_PROMPT).toMatch(/속성/);
   });
 });
 
@@ -98,6 +120,41 @@ describe("출력 검사", () => {
 
   it("앞의 0만 다른 숫자는 같은 숫자로 본다(12월 07일과 7일)", () => {
     expect(checkSentences({ sentences: [{ text: "7일 기록입니다.", chunkIds: ["c-4"] }] }, [chunk("c-4", "일자: 2026-12-07")]).removedCount).toBe(0);
+  });
+
+  describe("인용한 조각의 보고서 날짜도 근거 숫자로 센다 (#1104)", () => {
+    const summary = (id: string, reportDate: string) =>
+      chunk(id, "오늘의 한 줄 요약: 평소처럼 식사하고 산책하셨습니다", { reportDate, section: 1 });
+
+    it("2026-12-18 조각을 인용한 \"12월 18일 …\" 문장은 남긴다", () => {
+      const { kept, removedCount } = checkSentences(
+        { sentences: [{ text: "12월 18일 한 줄 요약은 평소처럼 식사하고 산책하셨다는 내용입니다.", chunkIds: ["s-18"] }] },
+        [summary("s-18", "2026-12-18"), summary("s-17", "2026-12-17")],
+      );
+      expect(removedCount).toBe(0);
+      expect(kept).toHaveLength(1);
+    });
+
+    it("연도까지 쓴 \"2026년 12월 18일\"도 남긴다", () => {
+      expect(
+        checkSentences({ sentences: [{ text: "2026년 12월 18일에는 평소처럼 지내셨습니다.", chunkIds: ["s-18"] }] }, [summary("s-18", "2026-12-18")]).removedCount,
+      ).toBe(0);
+    });
+
+    it("같은 문장이 2026-12-17 조각을 인용하면 지운다(검색된 다른 조각의 날짜는 근거가 아니다)", () => {
+      const { kept, removedCount } = checkSentences(
+        { sentences: [{ text: "12월 18일 한 줄 요약은 평소처럼 식사하고 산책하셨다는 내용입니다.", chunkIds: ["s-17"] }] },
+        [summary("s-18", "2026-12-18"), summary("s-17", "2026-12-17")],
+      );
+      expect(removedCount).toBe(1);
+      expect(kept).toEqual([]);
+    });
+
+    it("조각 글에 없는 수치는 날짜와 함께 써도 지운다(서 있던 시간 95분, 조각에는 90)", () => {
+      const standing = chunk("a-18", "활동 요약: 서 있던 시간 90분", { reportDate: "2026-12-18", section: 3 });
+      expect(checkSentences({ sentences: [{ text: "12월 18일 서 있던 시간은 95분입니다.", chunkIds: ["a-18"] }] }, [standing]).removedCount).toBe(1);
+      expect(checkSentences({ sentences: [{ text: "12월 18일 서 있던 시간은 90분입니다.", chunkIds: ["a-18"] }] }, [standing]).removedCount).toBe(0);
+    });
   });
 
   it("가명 표기 속 16진수는 숫자로 세지 않는다", () => {

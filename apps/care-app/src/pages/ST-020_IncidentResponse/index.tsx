@@ -1,4 +1,4 @@
-import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, Icon, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
 import { useState, type ReactNode } from "react";
 import type { IncidentDetail } from "../../api/index.js";
 import {
@@ -215,7 +215,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 ]}
               />
               {recipient.phone ? (
-                <ButtonLink href={`tel:${recipient.phone}`} variant="secondary" size="medium">
+                <ButtonLink href={`tel:${recipient.phone}`} size="medium" variant="secondary" className="cn-act-gray">
                   전화 걸기
                 </ButtonLink>
               ) : null}
@@ -228,7 +228,17 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 <>
                   <p className="text-heading font-bold text-fg-strong">{`${detail.detection.score} / 100점`}</p>
                   {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}
-                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({ label: row.label, value: row.value }))} /> : null}
+                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({
+                        label: row.label,
+                        // 단위는 숫자보다 작은 회색으로(12/22 사용자 지적: 단위가 값과 같은 크기·굵기)
+                        value: row.unit ? (
+                          <>
+                            {row.amount} <small className="cn-stats-unit">{row.unit}</small>
+                          </>
+                        ) : (
+                          row.amount
+                        ),
+                      }))} /> : null}
                 </>
               ) : (
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>
@@ -294,8 +304,11 @@ export function IncidentResponse(props: IncidentResponseProps) {
             {/* 타임라인(요소 9, `P1`): 접힌 영역. 발송·도착·열람·조치 시각과 메모 추가(F-INC-06). */}
             {props.timeline ? (
               <Card title="타임라인" titleAs="h2">
-                <details>
-                  <summary className="cursor-pointer text-fg-primary">시간순 기록 펼치기</summary>
+                <details className="cn-disclosure">
+                  <summary>
+                    시간순 기록 펼치기
+                    <Icon name="angle" />
+                  </summary>
                   <div className="pt-3">{props.timeline}</div>
                 </details>
               </Card>

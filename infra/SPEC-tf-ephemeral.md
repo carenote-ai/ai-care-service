@@ -16,7 +16,7 @@
 |---|---|---|
 | `versions.tf` | terraform·provider 고정, S3 backend | 키 `ephemeral/terraform.tfstate`, `use_lockfile`. 공통 태그 `project=ai-care`, `bundle=ephemeral`, `budget=infra` |
 | `persistent.tf` | `terraform_remote_state` (영구 묶음 출력값) | 버킷 이름은 `data.aws_caller_identity`로 만듭니다(계정 ID 하드코딩 금지) |
-| `network.tf` | NAT Gateway 1개 + 전용 EIP, private 라우트 테이블의 `0.0.0.0/0` 경로 | app AZ의 public 서브넷에 둡니다. 매일 함께 지워져 쓰는 동안만 과금(3.3) |
+| `network.tf` | AZ마다 NAT Gateway 1개 + 전용 EIP, private 라우트 테이블의 `0.0.0.0/0` 경로는 같은 AZ의 NAT로(12/22) | 각 AZ의 public 서브넷에 둡니다. 매일 함께 지워져 쓰는 동안만 과금(3.3) |
 | `eks.tf` | EKS 클러스터 (`terraform-aws-modules/eks` `21.30.2`) | K8s 1.36. API 엔드포인트 public(열린 질문 4), 컨트롤 플레인 로그 끔(6.3 비용) |
 | `eks.tf` | 애드온 | `vpc-cni`, `kube-proxy`, `coredns`, `eks-pod-identity-agent`, `aws-ebs-csi-driver`(영구 묶음 `ebs-csi-controller` 역할) |
 | `nodes.tf` | Managed Node Group 3개, media 노드 보안 그룹 | 아래 "노드 그룹" 표. **IMDSv2 필수, hop limit 1을 launch template에 명시**(3.17) |
@@ -28,9 +28,9 @@
 
 | 그룹 | 사양 | 대수 (최소/평소/최대) | 위치 | 설정 |
 |---|---|---|---|---|
-| `app` | t3.large, x86, 온디맨드, AL2023 | 2 / 2 / 2 | **app AZ private 서브넷 하나** (Prometheus EBS와 같은 AZ, 3.2) | 대수 고정(3.18) |
-| `gpu` | g5.xlarge, 온디맨드, EKS AL2023 NVIDIA AMI | 0 / 0 / 1 | app AZ private 서브넷 | taint `nvidia.com/gpu=true:NoSchedule`, 레이블 `workload=gpu`. 0↔1 조절은 `ci` 모듈 워크플로(3.6) |
-| `media` | t3.medium, x86, 온디맨드, AL2023 | 0 / 0 / 1 | **app AZ public 서브넷** (3.20.3) | taint `dedicated=media:NoSchedule`, 레이블 `workload=media`. launch template에서 공인 IP 자동 할당(아래 "media 노드") |
+| `app` | t3.large, x86, 온디맨드, AL2023 | 4 / 4 / 4 (12/22) | **두 AZ의 private 서브넷에 2대씩** (3.2) | 대수 고정(3.18) |
+| `gpu` | g5.xlarge, 온디맨드, EKS AL2023 NVIDIA AMI | 0 / 0 / 1 | 두 AZ의 private 서브넷 중 뜨는 쪽 | taint `nvidia.com/gpu=true:NoSchedule`, 레이블 `workload=gpu`. 0↔1 조절은 `ci` 모듈 워크플로(3.6) |
+| `media` | t3.medium, x86, 온디맨드, AL2023 | 0 / 0 / 1 | **두 AZ의 public 서브넷 중 뜨는 쪽** (3.20.3) | taint `dedicated=media:NoSchedule`, 레이블 `workload=media`. launch template에서 공인 IP 자동 할당(아래 "media 노드") |
 
 ### media 노드 (LiveKit 영상 중계, 3.20)
 
@@ -115,9 +115,9 @@ infra/terraform/
 
 | 시험 | 확인 |
 |---|---|
-| 노드 | `app` t3.large 2/2/2, app AZ 서브넷 하나. `gpu` g5.xlarge 0/0/1, taint 있음. `media` t3.medium 0/0/1, public 서브넷, taint 있음, 공인 IP 할당. 세 그룹 모두 IMDSv2 필수·hop limit 1 |
+| 노드 | `app` t3.large 4/4/4, 두 AZ의 private 서브넷. `gpu` g5.xlarge 0/0/1, 두 AZ, taint 있음. `media` t3.medium 0/0/1, 두 AZ의 public 서브넷, taint 있음, 공인 IP 할당. 세 그룹 모두 IMDSv2 필수·hop limit 1 |
 | media 보안 그룹 | 인바운드가 영상 포트 4개뿐이고 7880은 없음 |
-| 네트워크 | NAT Gateway 1개가 public 서브넷에, private 라우트 테이블마다 `0.0.0.0/0` 경로 |
+| 네트워크 | NAT Gateway가 AZ마다 그 AZ의 public 서브넷에 하나씩, private 라우트 테이블마다 같은 AZ의 NAT로 가는 `0.0.0.0/0` 경로 |
 | Pod Identity | 연결 개수와 네임스페이스·ServiceAccount·역할 조합이 위 표와 같음 |
 | 접근 | Access Entry가 `stu01`과 GitHub Terraform 역할 두 개뿐 |
 
@@ -141,9 +141,9 @@ infra/terraform/
 | 항목 | 시간당 |
 |---|---|
 | EKS 컨트롤 플레인 | $0.10 |
-| app t3.large ×2 | 약 $0.21 |
-| NAT Gateway + EIP | 약 $0.05~0.06 |
-| **합계** | **약 $0.36/시간, 10시간 켜면 약 $3.6** |
+| app t3.large ×4 | 약 $0.42 |
+| NAT Gateway + EIP ×2 | 약 $0.13 |
+| **합계** | **약 $0.65/시간, 10시간 켜면 약 $6.5** (ALB·ElastiCache 제외) |
 
 - 첫 시험은 1~2시간 안에 만들고 지우므로 $1 안쪽입니다.
 - GPU·media 노드는 0대라 비용이 없습니다. media를 1대 켜면 시간당 약 $0.05가 더해집니다. ALB는 `gitops` 모듈에서 Ingress를 만들 때 생깁니다.

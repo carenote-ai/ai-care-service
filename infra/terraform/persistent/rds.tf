@@ -6,22 +6,32 @@ resource "aws_db_subnet_group" "main" {
   subnet_ids = module.vpc.private_subnets
 }
 
-# DB 보안 그룹. 인바운드는 app 노드 private 서브넷 CIDR 하나에서 5432만 허용합니다.
+# DB 보안 그룹. 인바운드는 app 노드가 뜨는 private 서브넷 CIDR(AZ마다 하나)에서 5432만 허용합니다.
 # 아웃바운드 규칙은 두지 않습니다. RDS는 먼저 연결을 걸지 않습니다.
 # 보안 그룹·규칙 설명은 EC2가 ASCII만 받으므로 영어로 씁니다.
+# 보안 그룹의 description은 바꾸면 그룹이 교체되므로 처음 값(subnet 단수)을 그대로 둡니다.
 resource "aws_security_group" "rds" {
   name        = "ai-care-rds"
   description = "RDS PostgreSQL: 5432 from app node private subnet only"
   vpc_id      = module.vpc.vpc_id
 }
 
+# 노드 보안 그룹은 매일 새로 만들어져 영구 묶음에서 참조할 수 없으므로 CIDR로 허용합니다.
 resource "aws_vpc_security_group_ingress_rule" "rds_from_app" {
+  for_each = zipmap(var.azs, module.vpc.private_subnets_cidr_blocks)
+
   security_group_id = aws_security_group.rds.id
   description       = "PostgreSQL from app node private subnet"
   ip_protocol       = "tcp"
   from_port         = 5432
   to_port           = 5432
-  cidr_ipv4         = module.vpc.private_subnets_cidr_blocks[index(var.azs, var.app_az)]
+  cidr_ipv4         = each.value
+}
+
+# 2a 규칙 하나였던 것을 AZ별로 나눔. 기존 규칙을 지웠다 만들면 그 사이 DB 연결이 막히므로 주소만 옮깁니다.
+moved {
+  from = aws_vpc_security_group_ingress_rule.rds_from_app
+  to   = aws_vpc_security_group_ingress_rule.rds_from_app["ap-northeast-2a"]
 }
 
 # rds.force_ssl = 1로 TLS 연결만 받습니다.

@@ -36,7 +36,7 @@ async function openSheet() {
 }
 
 function ask(question = "어제 식사는 하셨나요?") {
-  fireEvent.change(screen.getByLabelText("질문"), { target: { value: question } });
+  fireEvent.change(screen.getByRole("textbox", { name: "질문" }), { target: { value: question } });
   fireEvent.click(screen.getByRole("button", { name: "보내기" }));
 }
 
@@ -47,8 +47,8 @@ describe("CM-070 공통 챗봇 시트", () => {
     const harness = await login();
     const spy = vi.spyOn(harness.services.api, "askReport");
     const dialog = await openSheet();
-    expect(within(dialog).getByText("AI가 보고서를 바탕으로 쓴 답이며 틀릴 수 있습니다. 수치는 보고서에서 확인하세요")).toBeTruthy();
-    expect(screen.getByLabelText("질문").getAttribute("maxlength")).toBe("500");
+    expect(within(dialog).getByText("AI 답은 틀릴 수 있어요")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "질문" }).getAttribute("maxlength")).toBe("500");
 
     ask();
     expect((screen.getByRole("button", { name: "보내기" }) as HTMLButtonElement).disabled).toBe(true);
@@ -58,15 +58,16 @@ describe("CM-070 공통 챗봇 시트", () => {
     expect(spy).toHaveBeenCalledWith({ question: "어제 식사는 하셨나요?" });
   });
 
-  it("홈의 입력칸으로도 열고, 출처를 누르면 시트를 닫고 보고서 보기로 가며, 뒤로가기는 원래 화면으로 간다", async () => {
+  it("홈에는 입력칸 없이 떠 있는 버튼으로 열고, 출처를 누르면 시트를 닫고 보고서 보기로 가며, 뒤로가기는 원래 화면으로 간다", async () => {
     await login();
-    fireEvent.click(await screen.findByRole("button", { name: "보고서에 질문" }));
+    await openSheet();
+    expect(screen.queryByRole("button", { name: "보고서에 질문" })).toBeNull();
     ask();
     fireEvent.click(await screen.findByRole("button", { name: /안부확인 기록/ }));
     expect(await screen.findByRole("heading", { name: "보고서 보기" })).toBeTruthy();
     expect(sheet()).toBeNull();
     await act(async () => void router.navigate!(-1));
-    expect(await screen.findByRole("button", { name: "보고서에 질문" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "질문" })).toBeTruthy();
     expect(sheet()).toBeNull();
   });
 
@@ -87,7 +88,8 @@ describe("CM-070 공통 챗봇 시트", () => {
 
   it("출처로 보고서에 갔다 와서 다시 열어도 앞의 질문과 답이 남아 있다", async () => {
     await login();
-    fireEvent.click(await screen.findByRole("button", { name: "보고서에 질문" }));
+    // 홈 입력칸은 뺐습니다(12/21 사용자 결정, #1115). 떠 있는 버튼으로 엽니다.
+    await openSheet();
     ask();
     fireEvent.click(await screen.findByRole("button", { name: /안부확인 기록/ }));
     expect(await screen.findByRole("heading", { name: "보고서 보기" })).toBeTruthy();
@@ -160,7 +162,7 @@ describe("CM-070 공통 챗봇 시트", () => {
     const dialog = await openSheet();
     ask("첫 질문");
     await within(dialog).findByText("[1]");
-    await waitFor(() => expect((screen.getByLabelText("질문") as HTMLInputElement).value).toBe(""));
+    await waitFor(() => expect((within(dialog).getByLabelText("질문") as HTMLInputElement).value).toBe(""));
     ask("둘째 질문");
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
     expect(spy.mock.calls[1]![0]).toEqual({ question: "둘째 질문" });
@@ -194,7 +196,6 @@ describe("CM-070 공통 챗봇 시트", () => {
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ recipientId: "10000000-0000-4000-8000-000000000001" })));
     await screen.findByText("[1]");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "바꾸기" }));
     fireEvent.change(within(dialog).getByLabelText("범위"), { target: { value: "" } });
     ask("전체에서 찾아 주세요");
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ question: "전체에서 찾아 주세요" }));
@@ -245,7 +246,7 @@ describe("CM-070 공통 챗봇 시트", () => {
         </SessionProvider>
       </QueryClientProvider>,
     );
-    expect(screen.getByText("범위: 보고서 (12월 7일)")).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "범위" }) as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("보고서 (12월 7일)");
     ask();
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ question: "어제 식사는 하셨나요?", reportId }));
   });
@@ -259,7 +260,7 @@ describe("CM-070 공통 챗봇 시트", () => {
     await openSheet();
     ask();
     expect(await screen.findByText("잠시 뒤 다시 질문해 주세요")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("질문"), { target: { value: "다시" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "질문" }), { target: { value: "다시" } });
     expect((screen.getByRole("button", { name: "보내기" }) as HTMLButtonElement).disabled).toBe(false);
   });
 

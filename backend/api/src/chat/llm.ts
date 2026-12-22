@@ -20,7 +20,7 @@ export function createChatLlmFromEnv(
 
 /** `LLM_PROVIDER=mock`일 때의 답: 첫 조각의 첫 줄을 그대로 옮깁니다(개발·시연용). */
 export function mockChatResponder(request: LlmRequest): string {
-  const first = /<조각 id="([^"]+)">\n([^\n]*)/.exec(request.user);
+  const first = /<조각 id="([^"]+)"[^>]*>\n([^\n]*)/.exec(request.user);
   if (!first) return JSON.stringify({ sentences: [{ text: "보고서에서 찾을 수 없습니다", chunkIds: [] }] });
   return JSON.stringify({ sentences: [{ text: first[2], chunkIds: [first[1]] }] });
 }

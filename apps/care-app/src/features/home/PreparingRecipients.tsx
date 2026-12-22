@@ -1,4 +1,4 @@
-import { Card, ListState } from "@ai-care/ui";
+import { Badge, Card, Icon, ListState } from "@ai-care/ui";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../routes.js";
 import { ACTIVATION_FIRST_TODO, sortMissing } from "../recipient/activation.js";
@@ -20,15 +20,22 @@ export function PreparingRecipients() {
       {preparing.isError ? (
         <ListState state="error" onRetry={() => void preparing.refetch()} />
       ) : (
-        <ul className="flex flex-col gap-2" aria-label="운영 준비 중 대상자">
+        <ul className="flex flex-col" aria-label="운영 준비 중 대상자">
           {items.map((item) => {
             const missing = sortMissing(item.activationMissing ?? []);
             const first = missing[0];
+            // 오늘 대상자 줄과 같은 모양: 이름 + 남은 조건 배지, 아래 줄에 첫 할 일, 오른쪽 화살표. 줄 전체가 링크입니다.
             return (
-              <li key={item.id}>
-                <Link className="flex items-center justify-between gap-3 py-2" to={ROUTES.recipient(item.id)}>
-                  <strong>{item.name}</strong>
-                  <span>{first ? `남은 조건 ${missing.length}개 · ${ACTIVATION_FIRST_TODO[first]}` : "곧 운영이 시작됩니다"}</span>
+              <li key={item.id} className="border-b border-divider last:border-b-0">
+                <Link className="flex items-center justify-between gap-3 py-3 no-underline" to={ROUTES.recipient(item.id)}>
+                  <span className="cn-person-row-text">
+                    <span className="cn-person-row-name">
+                      {item.name}
+                      {first ? <Badge tone="warning">{`남은 조건 ${missing.length}개`}</Badge> : null}
+                    </span>
+                    <span className="cn-person-row-sub">{first ? ACTIVATION_FIRST_TODO[first] : "곧 운영이 시작됩니다"}</span>
+                  </span>
+                  <Icon name="angle" className="cn-chevron" />
                 </Link>
               </li>
             );

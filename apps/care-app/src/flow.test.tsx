@@ -202,9 +202,9 @@ describe("CM-001 시작과 CM-010 로그인", () => {
 
 describe("역할별 홈과 메뉴", () => {
   it.each([
-    ["TEST-S01", "홈", ["홈", "안부확인", "사건", "알림3", "내 정보"]],
-    ["TEST-W01", "대시보드", ["대시보드", "보고서", "사건", "알림3", "내 정보"]],
-    ["TEST-G01", "보호자 홈", ["홈", "보고서", "알림3", "내 정보"]],
+    ["TEST-S01", "홈", ["홈", "안부확인", "사건", "3알림", "내 정보"]],
+    ["TEST-W01", "대시보드", ["대시보드", "보고서", "사건", "3알림", "내 정보"]],
+    ["TEST-G01", "보호자 홈", ["홈", "보고서", "3알림", "내 정보"]],
   ])("%s는 %s 홈과 자기 메뉴를 본다", async (loginId, heading, labels) => {
     renderApp("/");
     await logIn(loginId);
@@ -234,7 +234,8 @@ describe("CW-010 생활지원사 홈", () => {
     expect(screen.getAllByText("정상").length).toBe(1);
     expect(screen.getAllByText("주의").length).toBe(2);
     expect(screen.getByText("오늘 안부확인을 마쳤습니다")).toBeTruthy();
-    expect(screen.getByText("완료")).toBeTruthy();
+    // "완료" 칩은 글 줄과 겹쳐 뺐습니다(12/22). 완료 여부는 위 글 줄로 봅니다.
+    expect(screen.queryByText("완료")).toBeNull();
     expect(screen.getAllByText("오늘 안부확인이 아직 없습니다").length).toBe(2);
     expect(screen.getByText("안부확인 1/3")).toBeTruthy();
     // 마친 대상자도 "입력" 버튼은 남습니다(명세 CW-010 4번).

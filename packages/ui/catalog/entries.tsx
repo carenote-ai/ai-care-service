@@ -43,6 +43,7 @@ import {
   PersonRow,
   PickField,
   QrCode,
+  RowLink,
   RingTimer,
   Select,
   SkeletonPlayer,
@@ -240,6 +241,16 @@ function Lists() {
         </ListCard>
       </ListGroup>
       <MoreButton onClick={noop}>더 보기</MoreButton>
+      <Card title="보고서 2건" titleAs="h2">
+        <ul>
+          <li>
+            <RowLink href="#" title="홍○○" chips={<><Badge tone="gray">일일</Badge><Badge tone="danger">이상 소견</Badge></>} meta="12월 21일" />
+          </li>
+          <li>
+            <RowLink as="button" type="button" titleLead={<Badge tone="information">읽지 않음</Badge>} title="[낙상 의심] 홍○○ 님" meta="12월 21일 12:14" />
+          </li>
+        </ul>
+      </Card>
       <ul>
         <PersonRow name="홍○○" badge={<Badge tone="gray">대상자</Badge>} sub="TEST-S01" action={<Button size="small" variant="secondary">보기</Button>} />
       </ul>
@@ -383,7 +394,7 @@ export const ENTRIES: readonly CatalogEntry[] = [
   { id: "inputs", title: "입력", parts: ["TextInput", "PasswordInput", "TextArea", "Select", "PickField", "Checkbox", "ChoiceChips", "ChoiceButtons", "Stepper"], render: () => <Inputs /> },
   { id: "badges", title: "배지와 아이콘", parts: ["Badge", "StatusBadge", "Icon"], render: () => <Badges /> },
   { id: "notices", title: "알림과 상태 글", parts: ["Alert", "NoticeStrip", "ForbiddenNotice", "ListState"], render: () => <Notices /> },
-  { id: "lists", title: "목록", parts: ["ListGroup", "ListCard", "ListRow", "MoreButton", "PersonRow", "StepList", "InfoRows", "IconRow", "FilterBar"], render: () => <Lists /> },
+  { id: "lists", title: "목록", parts: ["ListGroup", "ListCard", "ListRow", "MoreButton", "RowLink", "PersonRow", "StepList", "InfoRows", "IconRow", "FilterBar"], render: () => <Lists /> },
   { id: "status", title: "상태와 수치", parts: ["StatGrid", "CardGrid", "StatusCard", "StatTile", "CountRing", "TimerBar", "RingTimer", "HourBars", "Card"], render: () => <Status /> },
   { id: "incidents", title: "사건 카드와 조치", parts: ["IncidentCard", "ActionBar"], render: () => <Incidents /> },
   { id: "media", title: "영상과 자세", parts: ["MediaSlot", "LiveVideo", "SkeletonPlayer", "LiveSkeleton", "QrCode"], render: () => <Media /> },

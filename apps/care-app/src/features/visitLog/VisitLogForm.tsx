@@ -582,11 +582,13 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
               메모
               <small>{memoRequired ? `필수 (${draft.health === "ABNORMAL" ? "건강 이상" : "특이사항 있음"})` : "선택"}</small>
               {memoError ? <span className="cn-q-flag">{memoError}</span> : <FlagMark flag={flagOf("memo")} />}
+              {/* 남은 글자 수는 제목 줄 오른쪽(12/21 사용자 결정): 칸 아래에 두면 개인정보 안내와 한 줄에서 부딪힘 */}
+              <span className="cn-memo-count" id={`${memoHintId}-count`}>{`${schema.rules.memoMaxLength - memo.length}자 남음`}</span>
             </p>
             <Evidence flag={flagOf("memo")} />
             <textarea
               aria-label="메모"
-              aria-describedby={memoHintId}
+              aria-describedby={`${memoHintId} ${memoHintId}-count`}
               aria-invalid={memoError ? true : undefined}
               maxLength={schema.rules.memoMaxLength}
               placeholder="남길 내용을 적어 주세요"
@@ -595,7 +597,6 @@ export function VisitLogForm({ schema, recipients, initialRecipientId, editing, 
             />
             <div className="cn-memo-foot" id={memoHintId}>
               <span>주민등록번호·전화번호 같은 개인정보를 적지 마세요</span>
-              <span>{`${schema.rules.memoMaxLength - memo.length}자 남음`}</span>
             </div>
           </div>
         </section>

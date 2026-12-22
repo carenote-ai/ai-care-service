@@ -74,9 +74,9 @@ function StatisticsBody({ data }: { data: StatisticsResponse }) {
           <Stat label="오탐률" value={formatRatio(incidents.falseAlarmRate)} hint="오탐 ÷ 결과를 분류한 사건" />
           <Stat label="복구 뒤 이어 간 사건" value={`${incidents.resumedCount}건`} hint="응답 시간에서 뺍니다" />
         </dl>
-        <h3 className="mb-2 font-bold text-fg-strong">종류별</h3>
+        <h3 className="cn-subhead mb-2">종류별</h3>
         <BarList rows={(Object.keys(TYPE_LABEL) as Array<keyof typeof TYPE_LABEL>).map((key) => ({ label: TYPE_LABEL[key], count: incidents.byType[key] }))} />
-        <h3 className="mb-2 mt-4 font-bold text-fg-strong">결과별</h3>
+        <h3 className="cn-subhead mb-2 mt-4">결과별</h3>
         <BarList rows={(Object.keys(OUTCOME_LABEL) as Array<keyof typeof OUTCOME_LABEL>).map((key) => ({ label: OUTCOME_LABEL[key], count: incidents.byOutcome[key] }))} />
       </Card>
       <Card title="응답 시간" titleAs="h2">

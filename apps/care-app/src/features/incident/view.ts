@@ -145,13 +145,23 @@ const FEATURE_LABELS: Record<string, { label: string; unit?: string }> = {
   isSleepHours: { label: "평소 취침 시간대" },
 };
 
-/** 특징값 표의 한 줄(명세 06장 8-3). 이름을 모르는 키는 키 그대로 보입니다(숫자·예/아니오뿐인 값). */
-export function featureRows(features: Record<string, number | boolean>): Array<{ key: string; label: string; value: string }> {
+/**
+ * 특징값 표의 한 줄(명세 06장 8-3). 이름을 모르는 키는 키 그대로 보입니다(숫자·예/아니오뿐인 값).
+ * `value`는 붙여 쓴 글자, `amount`·`unit`은 화면에서 단위를 작게 쓰려고 나눈 값입니다(°는 숫자에 붙여 `amount`에 둡니다).
+ */
+export function featureRows(
+  features: Record<string, number | boolean>,
+): Array<{ key: string; label: string; value: string; amount: string; unit?: string }> {
   return Object.entries(features).map(([key, raw]) => {
     const meta = FEATURE_LABELS[key];
-    if (typeof raw === "boolean") return { key, label: meta?.label ?? key, value: raw ? "예" : "아니오" };
+    const label = meta?.label ?? key;
+    if (typeof raw === "boolean") {
+      const text = raw ? "예" : "아니오";
+      return { key, label, value: text, amount: text };
+    }
     const unit = meta?.unit;
-    return { key, label: meta?.label ?? key, value: unit === "°" ? `${raw}°` : unit ? `${raw} ${unit}` : String(raw) };
+    if (unit === "°") return { key, label, value: `${raw}°`, amount: `${raw}°` };
+    return unit ? { key, label, value: `${raw} ${unit}`, amount: String(raw), unit } : { key, label, value: String(raw), amount: String(raw) };
   });
 }
 

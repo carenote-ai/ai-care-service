@@ -353,9 +353,9 @@ describe("표시용 문구", () => {
   });
   it("특징값은 이름과 단위를 붙인다", () => {
     expect(featureRows({ hipDropSpeed: 1.8, torsoAngleChangeDeg: 78, boxRatioFlipped: true })).toEqual([
-      { key: "hipDropSpeed", label: "엉덩이 하강 속도", value: "1.8 신체 길이/초" },
-      { key: "torsoAngleChangeDeg", label: "몸통 각도 변화", value: "78°" },
-      { key: "boxRatioFlipped", label: "사람 영역 가로 전환", value: "예" },
+      { key: "hipDropSpeed", label: "엉덩이 하강 속도", value: "1.8 신체 길이/초", amount: "1.8", unit: "신체 길이/초" },
+      { key: "torsoAngleChangeDeg", label: "몸통 각도 변화", value: "78°", amount: "78°" },
+      { key: "boxRatioFlipped", label: "사람 영역 가로 전환", value: "예", amount: "예" },
     ]);
   });
   it("결과 배지 글자", () => {
