@@ -1414,6 +1414,23 @@ input.krds-input[type="datetime-local"] {
   appearance: none;
 }
 
+/* 날짜·시각 칸은 화면 폭을 다 채울 필요가 없어 적당한 너비까지만 늘어납니다(12/22 사용자 결정). 그보다 좁은 칸에서는 칸 너비 안에 있습니다. */
+input.krds-input[type="date"] {
+  max-width: min(100%, 20rem);
+}
+input.krds-input[type="datetime-local"] {
+  max-width: min(100%, 24rem);
+}
+input.krds-input[type="time"] {
+  max-width: min(100%, 14rem);
+}
+/* 목록 줄의 고르는 칸: 줄 오른쪽 아래에 띄워 글 시작 위치를 밀지 않습니다 */
+.cn-rowcheck {
+  position: absolute;
+  right: 0;
+  bottom: var(--cn-row-pad-y);
+}
+
 /* 화면 틀 밖(상태 표시줄 뒤, 아래 안전 영역, 끝까지 당겼을 때)도 화면 바탕색과 같게 합니다. 없으면 흰 띠가 보입니다. */
 html,
 body {

@@ -29,19 +29,17 @@ const itemDateShort = (item: ReportListItem) => {
   return full.startsWith(thisYear) ? full.slice(thisYear.length) : full;
 };
 
-function ReportRow({ item, checked, onCheck, checkColumn }: { item: ReportListItem; checked: boolean; onCheck: ((checked: boolean) => void) | null; checkColumn: boolean }) {
+function ReportRow({ item, checked, onCheck }: { item: ReportListItem; checked: boolean; onCheck: ((checked: boolean) => void) | null }) {
   return (
-    <li className="flex items-center gap-2 border-b border-divider last:border-b-0">
-      {/* 목록에 고를 수 있는 줄이 있으면 고를 수 없는 줄도 같은 폭을 비워 글 시작 위치를 맞춥니다. 하나도 없으면 칸을 두지 않습니다(12/21). */}
-      {checkColumn ? (
-        <div className="w-8 shrink-0">
-          {onCheck ? (
-            <Checkbox
-              label={<span className="sr-only">{`${item.recipient.name} ${itemDate(item)} 고르기`}</span>}
-              checked={checked}
-              onChange={(e) => onCheck(e.target.checked)}
-            />
-          ) : null}
+    <li className="relative border-b border-divider last:border-b-0">
+      {/* 고르는 칸은 줄 오른쪽 아래(날짜 줄 끝)에 띄웁니다. 앞에 칸을 비워 두면 줄 전체의 글이 들여쓰여 어색했습니다(12/22). */}
+      {onCheck ? (
+        <div className="cn-rowcheck">
+          <Checkbox
+            label={<span className="sr-only">{`${item.recipient.name} ${itemDate(item)} 고르기`}</span>}
+            checked={checked}
+            onChange={(e) => onCheck(e.target.checked)}
+          />
         </div>
       ) : null}
       <RowLink
@@ -105,7 +103,6 @@ export function ReportList() {
   const [confirming, setConfirming] = useState(false);
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const generatingCount = list.data?.pages[0]?.generatingCount ?? 0;
-  const hasSelectable = items.some(isSelectable);
   // 목록에서 빠졌거나 고를 수 없게 된 줄은 고른 것에서도 뺍니다.
   const chosen = items.filter((item) => isSelectable(item) && selected.has(item.id)).slice(0, BULK_MAX);
 
@@ -176,7 +173,7 @@ export function ReportList() {
         <Card title={`${REPORT_TABS.find((t) => t.key === tab)!.label} ${items.length}건`} titleAs="h2">
           <ul className="flex flex-col">
             {items.map((item) => (
-              <ReportRow key={item.id} item={item} checked={selected.has(item.id)} onCheck={isSelectable(item) ? (checked) => check(item, checked) : null} checkColumn={hasSelectable} />
+              <ReportRow key={item.id} item={item} checked={selected.has(item.id)} onCheck={isSelectable(item) ? (checked) => check(item, checked) : null} />
             ))}
           </ul>
         </Card>
