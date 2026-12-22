@@ -1,4 +1,5 @@
 import { ChatLlmOutput, type ChatAnswer, type ChatSource } from "@ai-care/contracts";
+import { parseJsonObject } from "@ai-care/shared/documents";
 import type { ReportSearchChunk } from "./search.service.js";
 
 // 보고서 챗봇 답 만들기의 코드 부분 (명세 08 F-CHAT-03 3~6·10번, 06장 8-8, 이슈 #167). LLM 호출과 DB는 `chat.service.ts`가 합니다.
@@ -61,15 +62,12 @@ export function buildChatUserPrompt(maskedQuestion: string, chunks: readonly Rep
 
 // ── 출력 검사 (5번) ───────────────────────────────────────────────
 
-/** 형식이 맞으면 읽은 값, 아니면 `null`(한 번 더 요청). */
+/**
+ * 형식이 맞으면 읽은 값, 아니면 `null`(한 번 더 요청).
+ * 모델에 따라 JSON을 코드 블록으로 감싸거나 앞뒤에 설명을 붙여서, 다른 LLM 출력과 같은 `parseJsonObject`로 읽습니다(#1078).
+ */
 export function parseLlmOutput(content: string): ChatLlmOutput | null {
-  let json: unknown;
-  try {
-    json = JSON.parse(content);
-  } catch {
-    return null;
-  }
-  const parsed = ChatLlmOutput.safeParse(json);
+  const parsed = ChatLlmOutput.safeParse(parseJsonObject(content));
   return parsed.success ? parsed.data : null;
 }
 

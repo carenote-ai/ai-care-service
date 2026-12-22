@@ -91,6 +91,27 @@ describe("출력 형식", () => {
     expect(parseLlmOutput('{"answer":"a"}')).toBeNull();
     expect(parseLlmOutput('{"sentences":[{"text":"a"}]}')).toBeNull();
   });
+
+  const JSON_ANSWER = '{"sentences":[{"text":"a","chunkIds":["c-1"]}]}';
+
+  it.each([
+    ["```json 코드 블록", `\`\`\`json\n${JSON_ANSWER}\n\`\`\``],
+    ["``` 코드 블록", `\`\`\`\n${JSON_ANSWER}\n\`\`\``],
+    ["앞뒤 설명 글", `답은 다음과 같습니다.\n${JSON_ANSWER}\n도움이 되었기를 바랍니다.`],
+    ["코드 블록과 앞뒤 설명 글", `답입니다.\n\`\`\`json\n${JSON_ANSWER}\n\`\`\`\n이상입니다.`],
+  ])("%s이 붙은 답도 읽는다 (#1078)", (_name, content) => {
+    expect(parseLlmOutput(content)).toEqual({ sentences: [{ text: "a", chunkIds: ["c-1"] }] });
+  });
+
+  it.each([
+    ["칸 이름이 다른 JSON", '```json\n{"answer":"a"}\n```'],
+    ["chunkIds가 없는 JSON", '```json\n{"sentences":[{"text":"a"}]}\n```'],
+    ["중간에 끊긴 JSON", '```json\n{"sentences":[{"text":"a","chunkIds":["c-1"]}'],
+    ["JSON이 없는 코드 블록", "```\n문장입니다\n```"],
+    ["빈 답", ""],
+  ])("코드 블록으로 감쌌어도 형식이 틀리면 null: %s (#1078)", (_name, content) => {
+    expect(parseLlmOutput(content)).toBeNull();
+  });
 });
 
 describe("출력 검사", () => {
