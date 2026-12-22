@@ -82,7 +82,7 @@ export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, 
         remainingLabel={group === "UNOBSERVED" ? "119까지" : "조치까지"}
         after={dueMs !== undefined && detail?.chain ? afterText(detail.chain) : undefined}
         ratio={ratios.get(card.incidentId)}
-        icon={group === "RECOVERY" && !confirmedAt ? "wave" : undefined}
+        icon={confirmedAt ? "check" : group === "RECOVERY" ? "wave" : undefined}
         note={
           single && dueMs === undefined
             ? isGuardian
