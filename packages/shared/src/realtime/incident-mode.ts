@@ -5,6 +5,8 @@
 // 체인 진행은 사건 상태로 알 수 있어 이 이슈가 구현하고, 나머지는 만드는 이슈가 따로 있습니다.
 //   LIVE_VIEW(실시간 열람 시간), RESPONSE(대응 중 시간), DISPATCH_CHECK(출동 확인), CLOSE_CHECK(닫은 뒤 확인 30초)
 
+import type { DbExecutor } from "../queue/outbox.js";
+
 export const MODE_KEEP_CONDITIONS = ["CHAIN", "LIVE_VIEW", "RESPONSE", "DISPATCH_CHECK", "CLOSE_CHECK"] as const;
 export type ModeKeepCondition = (typeof MODE_KEEP_CONDITIONS)[number];
 
@@ -20,8 +22,11 @@ export interface ModeKeepIncident {
 }
 
 export interface ModeKeepConditions {
-  /** 조건마다 지금 남아 있는지. 시각은 서버(DB) 시각입니다. */
-  evaluate(incident: ModeKeepIncident, now: Date): Promise<Record<ModeKeepCondition, boolean>>;
+  /**
+   * 조건마다 지금 남아 있는지. 시각은 서버(DB) 시각입니다.
+   * 트랜잭션 안에서 부르면 `tx`를 넘깁니다. 연결을 쥔 채 같은 풀에서 하나 더 기다리면 풀이 찼을 때 서로 멈춥니다.
+   */
+  evaluate(incident: ModeKeepIncident, now: Date, tx?: Pick<DbExecutor, "select">): Promise<Record<ModeKeepCondition, boolean>>;
 }
 
 export interface ModeKeepDecision {
@@ -34,8 +39,9 @@ export async function decideIncidentModeKeep(
   conditions: ModeKeepConditions,
   incident: ModeKeepIncident,
   now: Date,
+  tx?: Pick<DbExecutor, "select">,
 ): Promise<ModeKeepDecision> {
-  const result = await conditions.evaluate(incident, now);
+  const result = await conditions.evaluate(incident, now, tx);
   const reasons = MODE_KEEP_CONDITIONS.filter((condition) => result[condition]);
   return { keep: reasons.length > 0, reasons };
 }

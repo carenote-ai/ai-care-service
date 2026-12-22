@@ -19,12 +19,12 @@ import type { RedisLike } from "./redis.js";
  */
 export function createDbModeConditions(db?: Pick<DbExecutor, "select">): ModeKeepConditions {
   return {
-    async evaluate(incident, now) {
+    async evaluate(incident, now, tx) {
       // 출동 확인 끝의 119 보류·재확인(`DISPATCH_NO_REPLY`)도 출동 확인이 이어지는 동안으로 봅니다(F-INC-11, #135).
       const isDispatchHold = incident.callHoldReason === "DISPATCH_NO_REPLY" && (incident.timerPhase === "CALL_HOLD" || incident.timerPhase === "RECHECK");
       return {
         CHAIN: incident.status === "NOTIFYING_1ST" || incident.status === "NOTIFYING_2ND",
-        LIVE_VIEW: db ? await isLiveViewOpen(db, incident.id, now) : false,
+        LIVE_VIEW: db ? await isLiveViewOpen(tx ?? db, incident.id, now) : false,
         RESPONSE: false,
         DISPATCH_CHECK: incident.status === "RESOLVED" && (incident.timerPhase === "DISPATCH_CHECK" || isDispatchHold),
         CLOSE_CHECK: incident.status === "DISMISSED" && incident.timerPhase === "CLOSE_CHECK",
@@ -95,7 +95,7 @@ export async function stopIncidentModeIfDone(deps: IncidentModeStopDeps, input: 
       return null;
     }
     const now = await dbNow(tx);
-    const decision = await decideIncidentModeKeep(conditions, incident, now);
+    const decision = await decideIncidentModeKeep(conditions, incident, now, tx);
     if (decision.keep || (await lastModeEventKind(tx, incidentId)) === "MODE_STOPPED") {
       return { incident, decision, shouldSend: false };
     }

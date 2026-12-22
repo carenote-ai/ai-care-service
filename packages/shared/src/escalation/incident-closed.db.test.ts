@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { idempotencyKey, type QueueMessage } from "@ai-care/contracts";
 import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema/index.js";
 import { createLogger } from "../logger.js";
@@ -293,6 +295,21 @@ describe.skipIf(!TEST_DB_URL)("사건 종료 후처리 (#134)", () => {
     expect(stopped.stopped).toBe(true);
     expect(commands(published, "INCIDENT_MODE_STOP")).toHaveLength(1);
     expect(await modeEvents(w.incident.id)).toHaveLength(1);
+  });
+
+  it("연결이 하나뿐인 풀에서도 사건 모드 중지 판정이 멈추지 않는다(트랜잭션 연결로 열람 시간을 봄)", async () => {
+    const w = await world({ status: "RESOLVED", closeMethod: "VISIT", hasLiveRoom: false });
+    const { redis } = fakeRedis();
+    // 트랜잭션이 연결을 쥔 채 같은 풀에서 하나 더 기다리면 여기서 시간 초과로 실패합니다.
+    const pool = new pg.Pool({ connectionString: env.tmp.pool.options.connectionString, max: 1, connectionTimeoutMillis: 2000 });
+    pool.on("error", () => undefined);
+    try {
+      const db = drizzle(pool, { schema });
+      const stopped = await stopIncidentModeIfDone({ db, redis, conditions: createDbModeConditions(db) }, { incidentId: w.incident.id, traceId: w.incident.traceId });
+      expect(stopped.stopped).toBe(true);
+    } finally {
+      await pool.end();
+    }
   });
 
   it("출동 확인 중(DISPATCH_CHECK)과 출동 확인 끝의 119 보류·재확인(DISPATCH_NO_REPLY) 중인 끝난 사건은 사건 모드를 유지한다(#135)", async () => {
