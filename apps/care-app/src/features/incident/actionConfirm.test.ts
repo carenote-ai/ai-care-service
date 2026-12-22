@@ -11,6 +11,7 @@ describe("종료 수단이 필요한 조치", () => {
     expect(needsCloseMethod("ON_SITE")).toBe(true);
     expect(needsCloseMethod("FALSE_ALARM")).toBe(true);
     expect(needsCloseMethod("CLOSE_RECOVERY")).toBe(true);
+    expect(needsCloseMethod("FINISH_HELP")).toBe(true);
     expect(needsCloseMethod("CALL_119")).toBe(false);
   });
 
@@ -18,6 +19,7 @@ describe("종료 수단이 필요한 조치", () => {
     expect(canConfirm("ON_SITE", null)).toBe(false);
     expect(canConfirm("FALSE_ALARM", null)).toBe(false);
     expect(canConfirm("CLOSE_RECOVERY", null)).toBe(false);
+    expect(canConfirm("FINISH_HELP", null)).toBe(false);
     expect(canConfirm("ON_SITE", "PHONE")).toBe(true);
     expect(canConfirm("CALL_119", null)).toBe(true);
   });
@@ -34,6 +36,9 @@ describe("조치 종류(확인하고 끝내기는 종료 수단으로 정함, G-
     expect(actionTypeFor("CLOSE_RECOVERY", "VISIT")).toBe("ON_SITE");
     expect(actionTypeFor("CLOSE_RECOVERY", "PHONE")).toBe("FALSE_ALARM");
     expect(actionTypeFor("CLOSE_RECOVERY", "SCREEN_ONLY")).toBe("FALSE_ALARM");
+    expect(actionTypeFor("FINISH_HELP", "VISIT")).toBe("ON_SITE");
+    expect(actionTypeFor("FINISH_HELP", "PHONE")).toBe("FALSE_ALARM");
+    expect(actionTypeFor("FINISH_HELP", "SCREEN_ONLY")).toBe("FALSE_ALARM");
   });
 });
 
@@ -53,7 +58,7 @@ describe("조치 요청", () => {
   });
 
   it("모든 버튼·종료 수단 조합이 만든 요청은 contracts의 ActionRequest 스키마를 통과한다(서버가 받는 모양)", () => {
-    for (const key of ["ON_SITE", "FALSE_ALARM", "CALL_119", "CLOSE_RECOVERY"] as const) {
+    for (const key of ["ON_SITE", "FALSE_ALARM", "CALL_119", "CLOSE_RECOVERY", "FINISH_HELP"] as const) {
       for (const closeMethod of [null, "SCREEN_ONLY", "PHONE", "VISIT"] as const) {
         if (!canConfirm(key, closeMethod)) continue;
         const request = buildActionRequest(draft({ key, closeMethod, requestId: newRequestId(), memo: "가".repeat(ACTION_MEMO_MAX_LENGTH + 5) }));
