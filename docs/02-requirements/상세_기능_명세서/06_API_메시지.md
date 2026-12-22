@@ -559,7 +559,7 @@
 - `receive()`가 새 사건을 만들지 않고 기존 사건에 병합하면(`merged: true`. 버튼을 두 번 빨리 눌러 두 요청이 모두 끝나지 않은 사건 확인을 통과한 경우) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`(`details.incidentId`는 병합된 사건)로 답하고, 모의 표시는 쓰지 않으며, 감사 로그는 `FAILURE`입니다. 모의 표시는 새로 만든 사건에만 씁니다. 끝나지 않은 사건 확인은 `receive()`의 대상자 잠금 밖에서 하므로 이 경우가 생길 수 있습니다.
 - 응답에 기기 토큰, 토큰 ID, 서명 비밀값, 만든 특징값·좌표를 넣지 않습니다.
 - 같은 요청을 두 번 보내면 두 번째는 첫 사건이 끝나지 않았으므로(또는 위의 병합으로) 409 `MOCK_FALL_INCIDENT_IN_PROGRESS`입니다. 따로 중복 방지 키를 두지 않습니다.
-- 관리자에게 주는 사건 목록(`GET /incidents`)의 한 줄과 사건 상세에 `mockFall`(`{ "scenario": "LYING", "requestedBy": "<관리자 users.id>" }`, 모의 사건이 아니면 `null`)을 더합니다. `AD-060`의 "모의 낙상" 배지에 씁니다. 담당자·보호자 응답에는 넣지 않고, 기존 `isTest`로 "테스트" 배지만 보입니다.
+- 관리자에게 주는 사건 목록(`GET /incidents`)의 한 줄에 `mockFall`(`{ "scenario": "LYING", "requestedBy": "<관리자 users.id>" }`, 모의 사건이 아니면 `null`)을 더합니다. `AD-060`의 "모의 낙상" 배지에 씁니다. 사건 상세(`GET /incidents/{incidentId}`)는 지금 관리자에게 403이라 싣지 않고, 관리자 사건 상세 API를 열게 되면 상세에도 싣습니다(12/22 사용자 결정, 이슈 #1133). 담당자·보호자 응답에는 넣지 않고, 기존 `isTest`로 "테스트" 배지만 보입니다.
 
 ### 3-12. 낙상 감지 민감도 `GET /settings/fall-sensitivity` (v0.19)
 
