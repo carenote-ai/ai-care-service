@@ -62,7 +62,7 @@ export const SCREENS: readonly ScreenDef[] = [
 
   { id: "AD-020", name: "가입 승인", path: ROUTES.signupApprovals, component: screen(() => import("./pages/AD-020_SignupApprovals/SignupApprovals.js"), "SignupApprovals") },
 
-  { id: "AD-021", name: "사용자 목록", path: ROUTES.users, component: null },
+  { id: "AD-021", name: "사용자 목록", path: ROUTES.users, component: screen(() => import("./pages/AD-021_Users/Users.js"), "Users") },
 
   { id: "AD-030", name: "기관", path: ROUTES.agencies, component: screen(() => import("./pages/AD-030_Agencies/Agencies.js"), "Agencies") },
 
@@ -97,7 +97,7 @@ export const MENU: readonly MenuItem[] = [
 
   { label: "가입 승인", screen: "AD-020", ready: true },
 
-  { label: "사용자", screen: "AD-021", ready: false },
+  { label: "사용자", screen: "AD-021", ready: true },
 
   { label: "기관", screen: "AD-030", ready: true },
 

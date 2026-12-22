@@ -80,7 +80,7 @@ describe("로그인하지 않고 보호 화면 주소를 열었을 때", () => {
     fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-A01" } });
     fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: TEST_PASSWORD } });
     fireEvent.click(screen.getByRole("button", { name: "로그인" }));
-    expect(await screen.findByRole("heading", { name: "AD-021 사용자 목록 — 준비 중" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
   });
 });
 
