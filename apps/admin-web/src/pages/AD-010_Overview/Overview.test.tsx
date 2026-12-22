@@ -56,14 +56,14 @@ describe("AD-010 관리자 개요 (이슈 191)", () => {
     expect(screen.getByText("재기동 후 처리 결과").nextSibling?.textContent).toBe("기록 없음");
   });
 
-  it("119 전환이 있어도 진행 중인 사건이 0건일 수 있어, 진행 중이 세는 범위를 함께 적는다 (이슈 1065)", async () => {
-    open(() => ok({ ...OVERVIEW, incidents: { ...OVERVIEW.incidents, total: 1, byStatus: { NOTIFYING_1ST: 0, NOTIFYING_2ND: 0, RECOVERY_PENDING: 0, ESCALATED_119: 1, RESOLVED: 0, DISMISSED: 0 }, inProgress: 0, overdueCount: 0 } }));
+  it("오늘 119 전환이 0건이어도 어제 전환된 사건이 진행 중에 있을 수 있어, 진행 중이 세는 범위를 함께 적는다 (이슈 1065, 1129)", async () => {
+    open(() => ok({ ...OVERVIEW, incidents: { ...OVERVIEW.incidents, total: 0, byStatus: { NOTIFYING_1ST: 0, NOTIFYING_2ND: 0, RECOVERY_PENDING: 0, ESCALATED_119: 0, RESOLVED: 0, DISMISSED: 0 }, inProgress: 1, resumedCount: 0, overdueCount: 0 } }));
     await screen.findByRole("heading", { name: "오늘의 사건" });
-    expect(screen.getByText("119 전환").nextSibling?.textContent).toBe("1건");
-    expect(screen.getByText("진행 중인 사건").nextSibling?.textContent).toBe("0건");
-    const note = screen.getByText(/119로 전환된 사건은 조치를 저장하기 전이어도 여기에 넣지 않고/);
-    expect(note.textContent).toContain("1차 알림 중, 2차 알림 중, 복구 확인 중");
-    expect(note.textContent).toContain("감지한 날과 상관없이");
+    expect(screen.getByText("119 전환").nextSibling?.textContent).toBe("0건");
+    expect(screen.getByText("진행 중인 사건").nextSibling?.textContent).toBe("1건");
+    const note = screen.getByText(/감지한 날과 상관없이 아직 끝나지 않은 사건입니다/);
+    expect(note.textContent).toContain("1차·2차 알림 중, 복구 확인 중, 119 전환 뒤 끝내기 전");
+    expect(note.textContent).toContain("마감이 지난 사건에는 119로 전환된 사건을 넣지 않습니다");
   });
 
   it("처음에는 테스트 사건을 뺀 값을 부르고, 체크하면 includeTest=true로 다시 부른다", async () => {

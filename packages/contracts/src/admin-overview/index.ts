@@ -62,11 +62,11 @@ export const AdminOverviewResponse = z
       /** 오늘 감지한 사건 수. */
       total: Count,
       byStatus: AdminOverviewIncidentsByStatus,
-      /** 지금 진행 중인 사건 수(오늘 감지 여부와 상관없음). 상태 `NOTIFYING_1ST`·`NOTIFYING_2ND`·`RECOVERY_PENDING`. */
+      /** 지금 진행 중인 사건 수(오늘 감지 여부와 상관없음). 상태 `NOTIFYING_1ST`·`NOTIFYING_2ND`·`RECOVERY_PENDING`·`ESCALATED_119`(119 전환 뒤 끝내기 전). `[제안]` */
       inProgress: Count,
       /** 복구 뒤 이어 간 사건 수(오늘 감지분, F-ESC-08). */
       resumedCount: Count,
-      /** 다음 동작의 마감 시각이 지났는데 아직 진행 중인 사건 수(지금 기준). `[제안]` */
+      /** 다음 동작의 마감 시각이 지났는데 아직 진행 중인 사건 수(지금 기준). 119 전환(`ESCALATED_119`) 사건은 넣지 않습니다. `[제안]` */
       overdueCount: Count,
     }),
     devices: z.looseObject({
