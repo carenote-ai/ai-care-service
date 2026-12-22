@@ -3,7 +3,7 @@ import { readEnv } from "./env.js";
 
 describe("API 환경변수", () => {
   it("DB_URL만 있으면 기본값으로 읽는다", () => {
-    expect(readEnv({ DB_URL: "postgres://x" })).toEqual({ DB_URL: "postgres://x", API_PORT: 3000, LOG_LEVEL: "info" });
+    expect(readEnv({ DB_URL: "postgres://x" })).toEqual({ DB_URL: "postgres://x", DB_POOL_MAX: 10, API_PORT: 3000, LOG_LEVEL: "info" });
   });
 
   it("토큰 서명 키는 있으면 읽고 없어도 된다", () => {
@@ -13,6 +13,14 @@ describe("API 환경변수", () => {
 
   it("DB_URL이 없으면 키 이름만 알리고 실패한다", () => {
     expect(() => readEnv({})).toThrow("DB_URL");
+  });
+
+  it("DB_POOL_MAX는 1 이상의 정수만 받고, 아니면 키 이름을 알리고 실패한다", () => {
+    expect(readEnv({ DB_URL: "postgres://x", DB_POOL_MAX: "5" }).DB_POOL_MAX).toBe(5);
+    expect(readEnv({ DB_URL: "postgres://x", DB_POOL_MAX: "" }).DB_POOL_MAX).toBe(10);
+    for (const value of ["0", "-1", "2.5", "abc"]) {
+      expect(() => readEnv({ DB_URL: "postgres://x", DB_POOL_MAX: value }), value).toThrow("DB_POOL_MAX");
+    }
   });
 
   it("실패 메시지에 값을 적지 않는다", () => {
