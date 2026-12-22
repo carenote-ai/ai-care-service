@@ -107,8 +107,7 @@ RDS 뷰 ml_training_incidents (좌표·라벨) ───────┐
 ### 4.6 보안팀 검토 포인트
 
 1. **모델 파일 공급망**
-   - pickle은 쓰지 않습니다. skops는 `skops.io.get_untrusted_types()`로 나온 타입을 **고정 목록과 비교해 같을 때만** `load(trusted=[…])`를 실행합니다. 목록에 없는 타입이 있으면 로딩을 실패시킵니다.
-   - 대안은 ONNX로 내보내기입니다(코드 실행 없음).
+   - pickle·joblib로 직접 불러오지 않습니다. 판정 모델은 ONNX이고 MLflow 태그 `model_sha256`과 해시를 대조합니다. 이어 학습 가중치는 safetensors입니다(코드 실행 없음). 불러오는 형식을 넓힐 때는 보안 확인을 받습니다(보안 확인 12/21, #974).
 2. **MLflow 서버에 인증이 없습니다**(기본값). 클러스터 안 누구나 모델을 등록하고 `@champion` 별칭을 옮길 수 있습니다.
    - NetworkPolicy로 `ml` 네임스페이스 안에서 오는 접근만 허용합니다.
    - 별칭 이동은 게이트 Job만 합니다.
@@ -173,4 +172,4 @@ RDS 뷰 ml_training_incidents (좌표·라벨) ───────┐
 | 메모리 (3.15-b) | 상시 +0.4~0.8GB, 학습 시 +2GB. 부하 시험·시연 중에는 학습하지 않습니다 |
 | 비용 (6장) | 월 $1 미만(추정) + app 노드 1대 추가 약 $13(12/16~) |
 | 일정 | 12/15 진행 확정. app 노드 3대(12/16~) → persistent → gitops `ml` 앱 → Job |
-| 보안 검토 | 모델 로딩은 skops 신뢰 타입 고정 목록(또는 ONNX), MLflow 무인증 → NetworkPolicy, 좌표의 개인정보 범위·보관 기간 |
+| 보안 검토 | 모델 로딩은 ONNX 해시 대조·safetensors(보안 확인 12/21, #974), MLflow 무인증 → NetworkPolicy, 좌표의 개인정보 범위·보관 기간 |
