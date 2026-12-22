@@ -86,9 +86,12 @@ export function DevicesTab({ recipientId, onAddDevice }: DevicesTabProps) {
       title="기기"
       titleAs="h2"
       aside={
-        <Button size="small" onClick={onAddDevice}>
-          기기 추가
-        </Button>
+        // 기기가 없으면 빈 안내 안의 버튼(명세 05장 11) 하나만 보입니다. 같은 버튼을 두 번 두지 않습니다.
+        load.kind === "ready" && load.devices.length === 0 ? null : (
+          <Button size="small" onClick={onAddDevice}>
+            기기 추가
+          </Button>
+        )
       }
     >
       <p className="text-meta text-fg-subtle">기기마다 등록 QR을 따로 만듭니다. 토큰 폐기는 기기 목록 화면에서 합니다.</p>
@@ -100,46 +103,48 @@ export function DevicesTab({ recipientId, onAddDevice }: DevicesTabProps) {
           state="empty"
           emptyMessage="등록된 기기가 없습니다."
           emptyAction={
-            <Button variant="secondary" size="medium" onClick={onAddDevice}>
+            <Button size="medium" onClick={onAddDevice}>
               기기 추가
             </Button>
           }
         />
       ) : null}
       {load.kind === "ready" && load.devices.length > 0 ? (
-        <table className="w-full text-left">
-          <caption className="sr-only">등록된 기기</caption>
-          <thead className="border-b border-border text-meta text-fg-subtle">
-            <tr>
-              <th scope="col" className="py-2 pr-4">표시 이름</th>
-              <th scope="col" className="py-2 pr-4">위치 라벨</th>
-              <th scope="col" className="py-2 pr-4">상태</th>
-              <th scope="col" className="py-2 pr-4">등록 시각</th>
-              <th scope="col" className="py-2">
-                <span className="sr-only">수정</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {load.devices.map((d) => (
-              <tr key={d.id} className="border-b border-divider">
-                <th scope="row" className="py-2 pr-4 font-bold">{d.label}</th>
-                <td className="py-2 pr-4">{LOCATION_LABEL[d.location]}</td>
-                <td className="py-2 pr-4">
-                  <Badge tone={DEVICE_STATUS[d.status].tone}>{DEVICE_STATUS[d.status].label}</Badge>
-                </td>
-                <td className="py-2 pr-4">{formatKstDateTime(d.registeredAt)}</td>
-                <td className="py-2">
-                  {d.status === "ACTIVE" ? (
-                    <Button variant="tertiary" size="small" aria-label={`${d.label} 수정`} onClick={() => openEdit(d)}>
-                      수정
-                    </Button>
-                  ) : null}
-                </td>
+        <div className="cn-admin-scroll">
+          <table className="cn-admin-table">
+            <caption className="sr-only">등록된 기기</caption>
+            <thead>
+              <tr>
+                <th scope="col">표시 이름</th>
+                <th scope="col">위치 라벨</th>
+                <th scope="col">상태</th>
+                <th scope="col">등록 시각</th>
+                <th scope="col" className="act">
+                  <span className="sr-only">수정</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {load.devices.map((d) => (
+                <tr key={d.id}>
+                  <th scope="row">{d.label}</th>
+                  <td>{LOCATION_LABEL[d.location]}</td>
+                  <td>
+                    <Badge tone={DEVICE_STATUS[d.status].tone}>{DEVICE_STATUS[d.status].label}</Badge>
+                  </td>
+                  <td>{formatKstDateTime(d.registeredAt)}</td>
+                  <td className="act">
+                    {d.status === "ACTIVE" ? (
+                      <Button variant="secondary" size="small" className="cn-act-gray" aria-label={`${d.label} 수정`} onClick={() => openEdit(d)}>
+                        수정
+                      </Button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
 
       <Modal
@@ -149,7 +154,7 @@ export function DevicesTab({ recipientId, onAddDevice }: DevicesTabProps) {
         size="md"
         actions={
           <>
-            <Button variant="tertiary" size="medium" onClick={closeEdit} disabled={saving}>
+            <Button variant="secondary" size="medium" onClick={closeEdit} disabled={saving}>
               취소
             </Button>
             <Button size="medium" onClick={() => void saveEdit()} disabled={saving || editLabel === "" || !editChanged}>

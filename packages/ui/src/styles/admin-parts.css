@@ -1,0 +1,957 @@
+/* 관리자 웹(AD) 전용 모양. 관리자 웹은 phone.css를 불러오지 않아 PC 값(본문 17px 등)이 기본입니다.
+ * 12/22 사용자 결정: 돌봄 앱과 같은 글자 위계·여백·카드 모양을 쓰되, 화면을 하나씩 옮깁니다. */
+
+/* ---------- 왼쪽 메뉴 ---------- */
+/* 본문이 길어도 메뉴와 로그아웃이 화면에 남게 위에 붙입니다. 화면이 낮으면 메뉴만 스크롤합니다. */
+.cn-admin-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--cn-sidenav-width);
+  height: 100dvh;
+  background: var(--cn-surface);
+  border-right: var(--cn-line) solid var(--cn-divider);
+}
+.cn-admin-brand {
+  padding: var(--cn-space-6) var(--cn-space-6) var(--cn-space-4);
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.cn-admin-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--cn-space-1);
+  min-height: 0;
+  padding: 0 var(--cn-space-3) var(--cn-space-4);
+  overflow-y: auto;
+}
+.cn-admin-nav > a {
+  flex: none;
+  padding: var(--cn-space-2) var(--cn-space-3);
+  border-radius: var(--krds-radius-medium3);
+  color: var(--cn-fg);
+  font-size: 1.4rem;
+  line-height: 2.4rem;
+  text-decoration: none;
+}
+.cn-admin-nav > a:hover {
+  background: var(--cn-page-gray);
+}
+/* 지금 화면: 회색 면 + 주 초록 굵은 글자(돌봄 앱 메뉴와 같은 색). 색만으로 알리지 않습니다. */
+.cn-admin-nav > a[aria-current="page"] {
+  background: var(--cn-page-gray);
+  color: var(--cn-primary);
+  font-weight: 600;
+}
+.cn-admin-user {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cn-space-2);
+  padding: var(--cn-space-4) var(--cn-space-4) var(--cn-space-4) var(--cn-space-6);
+  border-top: var(--cn-line) solid var(--cn-divider);
+}
+.cn-admin-user dt {
+  color: var(--cn-fg-subtle);
+  font-size: 1.3rem;
+  line-height: 2rem;
+}
+.cn-admin-user dd {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 2rem;
+  overflow-wrap: anywhere;
+}
+.cn-admin-user .krds-btn {
+  flex: none;
+  height: 3.2rem;
+  min-height: 0;
+  min-width: 0;
+  padding: 0 var(--cn-space-3);
+  border-radius: var(--krds-radius-medium3);
+  font-size: 1.3rem;
+}
+
+/* ---------- 본문: 돌봄 앱과 같은 글자·카드 값. 화면을 옮길 때 그 화면을 이 클래스로 감쌉니다 ---------- */
+.cn-admin-page {
+  --cn-fs-body: 1.4rem;
+  --cn-fs-meta: 1.3rem;
+  --cn-fs-heading: 1.6rem;
+  --cn-card-radius: var(--krds-number-7);
+  --cn-card-pad-x: var(--cn-space-4);
+  --cn-card-pad-y: var(--cn-space-4);
+  --cn-card-gap: var(--cn-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-space-4);
+  color: var(--cn-fg);
+  font-size: var(--cn-fs-body);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-admin-page {
+  --cn-card-border: transparent;
+  --cn-elev: none;
+  --cn-fg-subtle: var(--krds-color-light-gray-60);
+}
+.cn-admin-page .cn-card-title {
+  font-weight: 600;
+}
+.cn-admin-page .cn-card-aside {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+/* 제목 줄: 왼쪽 제목 19px, 오른쪽에 화면 전체에 걸리는 조작 */
+.cn-admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cn-space-2) var(--cn-space-4);
+  min-height: 3.2rem;
+}
+.cn-admin-head > h1 {
+  color: var(--cn-fg-strong);
+  font-size: var(--krds-pc-font-size-heading-small);
+  font-weight: 700;
+}
+/* 켜고 끄는 칩: 바탕은 늘 회색이고 앞의 체크 아이콘만 꺼짐 회색, 켜짐 초록 */
+.cn-admin-page .krds-btn.small.cn-admin-toggle {
+  gap: var(--cn-space-1);
+  padding: 0 var(--cn-space-3);
+  border-radius: var(--krds-radius-max);
+}
+.cn-admin-toggle::before {
+  content: "";
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  background: var(--cn-fg-subtle);
+  opacity: 0.55;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.cn-admin-toggle[aria-pressed="true"]::before {
+  background: var(--cn-primary);
+  opacity: 1;
+}
+.cn-admin-page .krds-form-check {
+  --krds-form-check--button-margin-top: 0rem; /* 글자와 칸의 가운데를 맞춥니다(calc에 쓰여 단위가 필요함) */
+}
+.cn-admin-page .krds-form-check input[type="checkbox"] ~ label {
+  align-items: center;
+  font-size: var(--cn-fs-body);
+}
+/* 마우스로 누를 때 생기는 초점 테두리만 없앱니다. 키보드 초점(:focus-visible)은 남깁니다. */
+.cn-admin-page .krds-form-check input:focus:not(:focus-visible) ~ label {
+  box-shadow: none;
+}
+/* 칩은 돌봄 앱과 같은 한 가지 크기(높이 20px, 글자 12px, 좌우 8px) */
+.cn-admin-page .krds-badge:not(.dot):not(.number):not(.large) {
+  height: 2rem;
+  min-height: 2rem;
+  padding: 0 var(--cn-space-2);
+  border-radius: var(--krds-radius-medium1);
+  font-size: 1.2rem;
+  line-height: 2rem;
+}
+/* 숫자 칸 한 줄(12/22 사용자 결정: 4칸×2줄은 쓸데없이 넓어 보임). 이름이 두 줄로 꺾이지 않게 글자 폭이 최소입니다. */
+.cn-stats-line .cn-stats {
+  max-width: calc(var(--cn-stat-width) * 8 + var(--cn-space-2) * 7);
+  grid-template-columns: none;
+  grid-auto-columns: minmax(max-content, 1fr);
+  grid-auto-flow: column;
+}
+/* 숫자 칸 최대 너비 160px(12/22 사용자 결정): 칸이 적은 줄은 폭을 채우지 않고, 맨 위 숫자 타일과 같은 너비로 왼쪽부터 놓습니다. */
+.cn-admin-page {
+  --cn-stat-width: 16rem;
+}
+.cn-stats-line.fit .cn-stats,
+.cn-admin-tiles {
+  grid-auto-columns: minmax(max-content, var(--cn-stat-width));
+  justify-content: start;
+}
+.cn-admin-tiles {
+  display: grid;
+  grid-auto-flow: column;
+  gap: var(--cn-space-2);
+}
+/* 0건은 옅게 해서 0이 아닌 숫자가 먼저 보이게 합니다 */
+.cn-zero,
+.cn-stat-tile.zero .cn-stat-tile-count {
+  color: var(--cn-fg-subtle);
+  font-weight: var(--krds-font-weight-regular);
+}
+/* 이름 칸 너비를 맞춰 값이 한 줄로 서게 합니다 */
+.cn-admin-page .cn-info {
+  gap: var(--cn-space-2);
+}
+.cn-admin-page .cn-info-row > dt {
+  width: 14rem;
+}
+/* 화면이 좁으면 표와 숫자 칸을 접거나 카드 밖으로 내보내지 않고 그 자리에서 옆으로 밉니다.
+ * 여백은 버튼의 초점 테두리가 잘리지 않고 스크롤 막대가 마지막 줄에 붙지 않게 하는 자리입니다. */
+.cn-admin-scroll,
+.cn-stats-line .cn-stats,
+.cn-admin-tiles {
+  overflow-x: auto;
+  margin: calc(-1 * var(--cn-space-1)) calc(-1 * var(--cn-space-1)) calc(-1 * var(--cn-space-2));
+  padding: var(--cn-space-1) var(--cn-space-1) var(--cn-space-2);
+  scrollbar-width: thin;
+}
+.cn-stats-line .cn-stats,
+.cn-admin-tiles {
+  white-space: nowrap;
+}
+.cn-admin-scroll > .cn-admin-table {
+  white-space: nowrap;
+}
+.cn-admin-table {
+  width: 100%;
+  table-layout: auto; /* KRDS 기본(fixed)은 칸을 똑같이 나눠 버튼 칸이 넘칩니다 */
+  border-collapse: separate; /* 줄을 칸마다 그려, 오른쪽에 고정한 칸의 바탕이 줄을 덮지 않게 */
+  border-spacing: 0;
+  text-align: left;
+}
+.cn-admin-table thead th {
+  padding: 0 var(--cn-space-4) var(--cn-space-2) 0;
+  border-bottom: var(--cn-line) solid var(--cn-border);
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-regular);
+}
+.cn-admin-table tbody :is(th, td) {
+  padding: var(--cn-space-3) var(--cn-space-4) var(--cn-space-3) 0;
+  border-bottom: var(--cn-line) solid var(--cn-divider);
+}
+.cn-admin-table tbody th {
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-fs-body);
+  font-weight: 600;
+}
+.cn-admin-table tbody tr:last-child > * {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+/* 줄마다 버튼이 있는 칸: 표 오른쪽 끝에 한 줄로. 버튼(32px) 때문에 줄이 높아지지 않게 위아래 여백을 줄입니다. */
+.cn-admin-table .act {
+  width: 1%;
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.cn-admin-table:has(.act) tbody :is(th, td) {
+  padding-top: var(--cn-space-2);
+  padding-bottom: var(--cn-space-2);
+}
+.cn-admin-table:has(.act) tbody :is(th, td) {
+  height: 4.8rem; /* 버튼이 없는 줄도 같은 높이 */
+}
+.cn-admin-table:has(.act) tbody tr:last-child > * {
+  height: 4rem;
+  padding-bottom: 0;
+}
+.cn-admin-table .act > span {
+  display: inline-flex;
+  gap: var(--cn-space-2);
+}
+/* 열이 많아 옆으로 미는 표: 마지막 "처리" 칸은 오른쪽에 붙여 두고, 밀려 들어가는 글은 왼쪽 가장자리에서 옅어지게 합니다 */
+.cn-admin-pin .act {
+  position: sticky;
+  right: calc(-1 * var(--cn-space-1)); /* 스크롤 틀의 안쪽 여백만큼 */
+  padding-right: var(--cn-space-1);
+  background: var(--cn-surface);
+  box-shadow: var(--cn-space-1) 0 0 var(--cn-surface); /* 너비가 소수로 떨어질 때 오른쪽 틈으로 글이 비치지 않게 */
+}
+.cn-admin-pin .act::before {
+  content: "";
+  position: absolute;
+  inset: 0 100% var(--cn-space-1) auto; /* 아래 줄에 닿지 않게 */
+  width: var(--cn-space-3);
+  background: linear-gradient(to left, var(--cn-surface), transparent);
+  pointer-events: none;
+}
+.cn-admin-name {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+/* 칩이 여러 개인 칸: 한 줄에 두세 개씩 */
+.cn-admin-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cn-space-1);
+  width: max-content;
+  max-width: 20rem;
+}
+
+/* 목록 위 한 줄: 왼쪽에 거르는 선택 상자(이름표는 상자 왼쪽), 오른쪽 끝에 새로 고침. 높이는 버튼과 같은 32px */
+.cn-admin-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cn-space-2) var(--cn-space-4);
+  margin-bottom: var(--cn-space-1);
+}
+.cn-admin-page .cn-admin-filter .krds-input:not(.cn-textarea) {
+  width: 24rem;
+  height: 3.2rem;
+  font-size: 1.3rem;
+}
+.cn-admin-filter > .krds-btn {
+  margin-left: auto;
+}
+.cn-admin-filter > .form-group {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cn-space-2);
+  width: auto;
+}
+.cn-admin-filter .form-tit label {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-regular);
+}
+.cn-admin-filter .krds-form-select {
+  width: 14rem;
+  height: 3.2rem;
+  padding: 0 var(--cn-space-6) 0 var(--cn-space-3);
+  background-position: center right var(--cn-space-3);
+  --krds-form-select--icon-size-large: 1.2rem; /* 화살표. 글자보다 작게 */
+  border-radius: var(--krds-radius-medium3);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-admin-filter .krds-form-select {
+  --krds-form-select--color-border: transparent;
+  --krds-form-select--color-background: var(--cn-surface-gray);
+}
+/* 입력 폼: 두 칸 나란히(좁으면 한 칸), 최대 60rem. 단추는 폼 오른쪽 아래(취소 회색, 주 동작이 오른쪽) */
+.cn-admin-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: var(--cn-space-4);
+  max-width: 60rem;
+}
+.cn-admin-form > :is(.wide, .cn-alert, .actions) {
+  grid-column: 1 / -1;
+}
+.cn-admin-form > .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--cn-space-2);
+}
+.cn-admin-page .krds-input:not(.cn-textarea) {
+  height: 4rem;
+  padding: 0 var(--cn-space-3);
+  border-radius: var(--krds-radius-medium3);
+  font-size: var(--cn-fs-body);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-admin-page .cn-card .krds-input {
+  --krds-input--color-border: transparent;
+  --krds-input--color-surface: var(--cn-surface-gray);
+}
+
+/* 폼만 있는 화면: 카드도 폼 너비(60rem)에 맞춥니다 */
+.cn-admin-narrow {
+  max-width: calc(60rem + 2 * var(--cn-space-4));
+}
+/* 카드·폼 아래 단추 줄: 오른쪽 끝, 주 동작이 맨 오른쪽 */
+.cn-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--cn-space-2);
+}
+.cn-admin-legend {
+  margin-bottom: var(--cn-space-2);
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-fs-body);
+  font-weight: 600;
+}
+/* 비상연락처 한 줄: 이름·관계·(전화번호·빼기). 좁아서 꺾여도 "빼기"는 전화번호 옆에 남습니다. */
+.cn-admin-contact,
+.cn-admin-contact > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--cn-space-3) var(--cn-space-2);
+}
+.cn-admin-contact .form-group {
+  flex: 1 1 14rem;
+  width: auto;
+}
+.cn-admin-contact > div:last-child {
+  flex: 1 1 20rem;
+  flex-wrap: nowrap;
+}
+/* 이름표(21px)와 간격만큼 내려 입력 칸과 나란히. 입력 칸 아래에 오류 글이 생겨도 밀리지 않습니다. */
+.cn-admin-contact .krds-btn {
+  flex: none;
+  margin-top: calc(2.1rem + var(--cn-space-2));
+}
+/* 제목 옆에 대상(이름·번호·상태)을 한 줄로 */
+.cn-admin-title,
+.cn-admin-title > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cn-space-1) var(--cn-space-2);
+}
+.cn-admin-title {
+  column-gap: var(--cn-space-4);
+}
+.cn-admin-title > h1 {
+  color: var(--cn-fg-strong);
+  font-size: var(--krds-pc-font-size-heading-small);
+  font-weight: 700;
+}
+.cn-admin-title > p {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-body);
+}
+.cn-admin-title b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+/* 표 안 이름 링크: 진한 글자에 옅은 밑줄(색만으로 링크를 알리지 않음) */
+.cn-admin-link {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--cn-border-strong);
+  text-underline-offset: 0.4rem;
+}
+.cn-admin-link:hover {
+  text-decoration-color: currentColor;
+}
+/* 이름·값 목록이 길면 두 칸으로 */
+.cn-admin-info .cn-info {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
+  gap: var(--cn-space-2) var(--cn-space-6);
+}
+/* 표 안 고르는 칩: 이름은 같은 줄에 있으니 묶음 제목은 화면 읽기 도구에만 */
+.cn-admin-table .cn-chips-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.cn-admin-table .chip-wrap {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: var(--cn-space-1);
+}
+.cn-admin-table .chip-wrap > .krds-form-chip {
+  flex: 0 0 auto;
+}
+/* 폼 안 고르는 칩: 칸을 다 채우지 않고 글자 길이만큼. 묶음 제목은 옆 입력칸 이름표와 같은 굵기 */
+.cn-admin-form .chip-wrap {
+  justify-content: flex-start;
+}
+.cn-admin-form .chip-wrap > .krds-form-chip {
+  flex: 0 1 auto;
+  min-width: 7.2rem;
+}
+.cn-admin-page .cn-admin-form .cn-chips-label {
+  color: var(--cn-fg);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-regular);
+}
+.cn-admin-main .cn-alert .krds-btn {
+  margin-top: var(--cn-space-2);
+}
+/* 글과 버튼이 한 줄인 안내 상자 */
+.cn-admin-main .cn-alert.cn-admin-inline {
+  align-items: center;
+}
+.cn-admin-main .cn-alert.cn-admin-inline .krds-btn {
+  margin-top: 0;
+}
+/* 주의 상자의 아이콘: 기본(빨간 X)은 실패로 읽혀, 같은 동그라미에 느낌표를 노란 상자의 글자색으로 넣습니다 */
+.cn-admin-main .cn-alert.warning > .svg-icon {
+  /* KRDS가 바탕색을 !important로 투명하게 두어 바탕색으로는 못 칠합니다. 바탕 그림으로 칠합니다. */
+  background-image: linear-gradient(var(--cn-warning-fg), var(--cn-warning-fg));
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM11 7h2v7h-2zM11 15.5h2v2h-2z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* 목록 상태의 "다시 시도"·"목록으로": 다른 보조 버튼과 같은 회색 */
+.cn-admin-main .cn-state > .krds-btn.secondary {
+  border-color: transparent;
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font-weight: 500;
+}
+/* 입력 칸 아래 안내·오류 글: 두 줄이 돼도 아이콘이 찌그러지지 않고 첫 줄에 맞습니다 */
+.cn-admin-page .form-group [class^="form-hint"] {
+  align-items: flex-start;
+}
+.cn-admin-page .form-group [class^="form-hint"]::before {
+  flex: none;
+  margin-top: 0.2rem;
+}
+/* 시간 칸은 "오전 06:00"과 시계가 잘리지 않게 */
+.cn-admin-page input.krds-input[type="time"] {
+  max-width: min(100%, 16rem);
+}
+/* 직접 전달하는 코드 */
+.cn-admin-code {
+  color: var(--cn-fg-strong);
+  font-size: 2rem;
+  font-weight: 600;
+}
+/* 탭 줄: PC에서는 글자 길이만큼만 차지합니다. 모양은 돌봄 앱 탭(회색 바탕 위 흰 칸)과 같음 */
+.cn-admin-page > .cn-tabs {
+  gap: var(--cn-space-4);
+}
+.cn-admin-page > .cn-tabs > .tab-conts {
+  gap: var(--cn-space-4);
+}
+.cn-admin-page > .cn-tabs > .tab {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+}
+.cn-admin-page.cn-admin-page > .cn-tabs.cn-tabs > .tab.tab.full .btn-tab {
+  min-height: 3.2rem;
+  padding: 0 var(--cn-space-4);
+  font-size: 1.4rem;
+}
+
+/* 한 번만 보이는 임시 비밀번호: 옮겨 적기 쉽게 크게, 회색 면 위에 */
+.cn-admin-secret {
+  padding: var(--cn-space-3) var(--cn-space-4);
+  border-radius: var(--krds-radius-medium3);
+  background: var(--cn-surface-gray);
+  color: var(--cn-fg-strong);
+  font-size: 2rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* 버튼 크기: 표·카드 안 32px, 그 밖과 확인 창 40px */
+.cn-admin-page .krds-btn:is(.small, .medium) {
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--krds-radius-medium3);
+  font-weight: 500;
+}
+.cn-admin-page .krds-btn.small {
+  height: 3.2rem;
+  padding: 0 var(--cn-space-3);
+  font-size: 1.3rem;
+}
+.cn-admin-page .krds-btn.medium {
+  height: 4rem;
+  padding: 0 var(--cn-space-4);
+  font-size: 1.4rem;
+}
+/* 정지·연결 끊기처럼 누르면 빨간 확인 창이 뜨는 버튼: 옅은 빨강 면에 빨간 글자(12/22 사용자 결정) */
+.cn-admin-page .krds-btn.secondary.cn-act-danger {
+  border-color: transparent;
+  background: var(--cn-danger-surface);
+  color: var(--cn-danger-fg);
+}
+.cn-admin-page .krds-btn.secondary.cn-act-danger:disabled {
+  opacity: 0.55;
+}
+.cn-admin-page .cn-card-head {
+  align-items: center;
+}
+.cn-admin-page .cn-state {
+  justify-content: center;
+  gap: var(--cn-space-3);
+  min-height: 16rem; /* 목록이 비어도 카드가 납작해지지 않고 글이 가운데에 오게 */
+  padding: var(--cn-space-4);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-admin-page .cn-alert {
+  border-color: transparent;
+}
+
+/* 확인 창: 제목 17px, 본문 14px, 버튼 두 개는 같은 폭(취소는 회색, 주 동작이 오른쪽) */
+.cn-admin-page .krds-modal:not([data-type="full"]) .modal-content {
+  border-radius: var(--krds-number-8);
+}
+.cn-admin-page .krds-modal:not([data-type="full"]) .modal-header {
+  padding: var(--cn-space-6) var(--cn-space-6) var(--cn-space-3); /* 긴 창을 내려도 글이 제목에 붙지 않게 */
+}
+.cn-admin-page .krds-modal:not([data-type="full"]) .modal-header .modal-title {
+  font-size: 1.7rem;
+  font-weight: 600;
+}
+.cn-admin-page .krds-modal:not([data-type="full"]) .modal-conts {
+  padding: 0 var(--cn-space-6);
+  font-size: var(--cn-fs-body);
+}
+/* 닫기(X)를 제목과 같은 높이에 */
+.cn-admin-page .krds-modal:not([data-type="full"]) .btn-close {
+  top: var(--cn-space-4);
+}
+/* 아래 단추 줄이 따로 없는 창(기기 등록 QR 등)은 내용 아래에도 같은 여백 */
+.cn-admin-page .krds-modal:not([data-type="full"]) .modal-content:not(:has(> .modal-btn)) .modal-conts {
+  padding-bottom: var(--cn-space-6);
+}
+.cn-admin-page .krds-modal .cn-dialog-actions > .krds-btn {
+  flex: 1;
+}
+.cn-admin-page .krds-modal:not([data-type="full"]) .modal-btn {
+  gap: var(--cn-space-2);
+  padding: var(--cn-space-6);
+}
+.cn-admin-page .krds-modal:not([data-type="full"]) .modal-btn .krds-btn {
+  flex: 1;
+}
+.cn-admin-page .krds-modal .krds-btn:is(.secondary, .tertiary) {
+  border-color: transparent;
+  background: var(--cn-track);
+  color: var(--cn-fg);
+}
+
+/* 고르는 칩·글 칸: 돌봄 앱과 같은 회색 면, 테두리 없음 */
+.cn-admin-page .krds-form-chip .krds-form-chip-outline {
+  height: 3.2rem;
+  min-height: 0;
+  padding: 0 var(--cn-space-3);
+  font-size: 1.3rem;
+}
+.cn-admin-page .krds-input.cn-textarea {
+  border-radius: var(--krds-radius-medium3);
+  font-size: var(--cn-fs-body);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-admin-page .krds-form-chip {
+  --krds-form-chip--color-border: transparent;
+  --krds-form-chip--color-action: var(--cn-page-gray);
+  --krds-form-chip--color-border-checked: transparent;
+  --krds-form-chip--color-action-checked: var(--cn-primary);
+  --krds-form-chip--color-text-checked: var(--krds-light-color-text-inverse-static);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-admin-page .krds-form-chip input:checked ~ .krds-form-chip-outline {
+  border-color: transparent;
+  background-color: var(--cn-primary);
+  color: var(--krds-light-color-text-inverse-static);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-admin-page .krds-modal .krds-input {
+  --krds-input--color-border: transparent;
+  --krds-input--color-surface: var(--cn-surface-gray);
+}
+/* 창 안 묶음 제목은 창 제목(17px)보다 작게, 글자 수 세기는 보조 글자로 */
+.cn-admin-page .cn-chips-label {
+  font-size: var(--cn-fs-body);
+  font-weight: 600;
+}
+.cn-admin-page .textarea-count,
+.cn-admin-page .textarea-count > span {
+  font-size: var(--cn-fs-meta);
+}
+
+/* 제목 아래 한 줄 설명: 늘 있는 안내는 색 상자 대신 옅은 글로 */
+.cn-admin-page .cn-admin-note {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-admin-head > .cn-admin-note {
+  flex: 0 0 100%; /* 화면이 넓어도 제목 줄로 올라가지 않고 늘 아래 줄 */
+}
+/* 세로로 쌓는 묶음과 그 안의 고르는 칩: 칸을 채우지 않고 글자 길이만큼 */
+.cn-admin-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-space-4);
+}
+.cn-admin-stack .chip-wrap {
+  justify-content: flex-start;
+  gap: var(--cn-space-2);
+}
+.cn-admin-stack .chip-wrap > .krds-form-chip {
+  flex: 0 1 auto;
+}
+.cn-admin-page .cn-admin-stack .cn-chips-label {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-regular);
+}
+/* 거르는 줄의 켜고 끄는 칩은 선택 상자 옆에, 새로 고침만 오른쪽 끝에 */
+.cn-admin-filter > .krds-btn.cn-admin-toggle {
+  margin-left: 0;
+}
+/* 새로 들어온 줄 */
+.cn-admin-table tr.fresh > *,
+.cn-admin-pin tr.fresh .act {
+  background: var(--cn-danger-surface);
+}
+.cn-admin-pin tr.fresh .act {
+  box-shadow: var(--cn-space-1) 0 0 var(--cn-danger-surface);
+}
+.cn-admin-pin tr.fresh .act::before {
+  background: linear-gradient(to left, var(--cn-danger-surface), transparent);
+}
+/* 사건 타임라인: 시각 | 내용 | 입력·자동 */
+.cn-admin-timeline > li {
+  display: grid;
+  grid-template-columns: 13rem 1fr auto;
+  align-items: start;
+  gap: var(--cn-space-2);
+  padding: var(--cn-space-3) 0;
+  border-bottom: var(--cn-line) solid var(--cn-divider);
+}
+.cn-admin-timeline > li:last-child {
+  border-bottom: 0;
+}
+.cn-admin-timeline :is(time, div > span) {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-admin-timeline div > span {
+  display: block;
+}
+.cn-admin-timeline b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+/* 창 안 구역: 위 구역과 선으로 나눔 */
+.cn-admin-part {
+  padding-top: var(--cn-space-4);
+  border-top: var(--cn-line) solid var(--cn-divider);
+}
+.cn-admin-part > * + * {
+  margin-top: var(--cn-space-3);
+}
+.cn-admin-part > .cn-admin-legend + * {
+  margin-top: 0;
+}
+/* 보고서 본문: 구성 이름 | 값 */
+.cn-admin-tree > div {
+  display: grid;
+  grid-template-columns: 14rem 1fr;
+  gap: var(--cn-space-1) var(--cn-space-4);
+  padding: var(--cn-space-2) 0;
+}
+.cn-admin-tree > div > dt {
+  color: var(--cn-fg-subtle);
+}
+/* 조회 조건: 이름표는 칸 위, 단추는 칸과 나란히 오른쪽 끝 */
+.cn-admin-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--cn-space-3);
+  margin-bottom: var(--cn-space-4);
+}
+.cn-admin-search > .form-group {
+  flex: 0 1 15rem;
+  width: auto;
+}
+.cn-admin-search > .form-group.wide {
+  flex: 1 1 28rem;
+  max-width: 34rem;
+}
+.cn-admin-search .form-tit label {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+  font-weight: var(--krds-font-weight-regular);
+}
+.cn-admin-page .cn-admin-search :is(.krds-input, .krds-form-select) {
+  width: 100%;
+  height: 3.2rem;
+  padding: 0 var(--cn-space-3);
+  border-radius: var(--krds-radius-medium3);
+  font-size: 1.3rem;
+}
+.cn-admin-search .krds-form-select {
+  background-position: center right var(--cn-space-3);
+  --krds-form-select--icon-size-large: 1.2rem;
+}
+:root:not([data-krds-mode="high-contrast"]) :is(.cn-admin-search, .cn-admin-setting) .krds-form-select {
+  --krds-form-select--color-border: transparent;
+  --krds-form-select--color-background: var(--cn-surface-gray);
+}
+.cn-admin-search > .actions {
+  display: flex;
+  gap: var(--cn-space-2);
+  margin-top: calc(2.1rem + var(--cn-space-2)); /* 이름표 높이만큼 내려 칸과 나란히 */
+  margin-left: auto;
+}
+/* 긴 ID: 작고 옅게. 누르면 거르는 것은 밑줄 */
+.cn-admin-id {
+  color: var(--cn-fg);
+  font-size: 1.2rem;
+}
+button.cn-admin-id {
+  text-decoration: underline;
+  text-decoration-color: var(--cn-border-strong);
+  text-underline-offset: 0.3rem;
+}
+button.cn-admin-id:hover {
+  text-decoration-color: currentColor;
+}
+/* 설정 한 줄: 왼쪽 이름과 지금 값, 오른쪽 고르는 칸과 저장 */
+.cn-admin-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-space-3);
+}
+.cn-admin-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cn-space-2) var(--cn-space-4);
+}
+.cn-admin-setting > p {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-space-1);
+}
+.cn-admin-setting > p > b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+.cn-admin-setting > p > span {
+  display: flex;
+  align-items: center;
+  gap: var(--cn-space-2);
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-admin-setting > form {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cn-space-2);
+}
+.cn-admin-setting > .cn-alert {
+  flex: 1 0 100%;
+}
+.cn-admin-setting .form-group {
+  width: 18rem;
+}
+.cn-admin-setting .krds-form-select {
+  width: 100%;
+  height: 3.2rem;
+  padding: 0 var(--cn-space-6) 0 var(--cn-space-3);
+  background-position: center right var(--cn-space-3);
+  --krds-form-select--icon-size-large: 1.2rem;
+  border-radius: var(--krds-radius-medium3);
+  color: var(--cn-fg);
+  font-size: 1.3rem;
+}
+/* 고르는 칸의 이름은 왼쪽 이름과 같아 화면 읽기 도구에만 */
+.cn-admin-setting .form-tit {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* 비슷한 카드 두 개를 나란히(좁으면 위아래로) */
+.cn-admin-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 40rem), 1fr));
+  gap: var(--cn-space-4);
+}
+/* 설정값 구역: 구역마다 흰 상자 하나. 이름 줄을 누르면 그 상자 안에 표가 펼쳐짐 */
+.cn-admin-folds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cn-space-2);
+}
+.cn-admin-folds > h2 {
+  margin: var(--cn-space-2) 0 var(--cn-space-1);
+  color: var(--cn-fg-strong);
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+.cn-admin-folds > details {
+  position: relative; /* 표의 숨은 제목(sr-only)을 구역 안에 가둠 */
+  padding: 0 var(--cn-space-4);
+  border-radius: var(--cn-card-radius);
+  background: var(--cn-surface);
+}
+.cn-admin-folds summary {
+  display: flex;
+  align-items: center;
+  gap: var(--cn-space-2);
+  padding: var(--cn-space-3) 0;
+  list-style: none;
+  cursor: pointer;
+}
+.cn-admin-folds summary::-webkit-details-marker {
+  display: none;
+}
+.cn-admin-folds summary:focus:not(:focus-visible) {
+  outline: 0;
+  box-shadow: none;
+}
+.cn-admin-folds h3 {
+  color: var(--cn-fg-strong);
+  font-size: var(--cn-fs-body);
+  font-weight: 600;
+}
+.cn-admin-folds summary > span {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-admin-folds summary > .svg-icon {
+  width: 1.6rem;
+  height: 1.6rem;
+  margin-left: auto;
+}
+.cn-admin-folds [open] > summary > .svg-icon {
+  transform: rotate(180deg);
+}
+.cn-admin-folds .cn-admin-table {
+  margin-bottom: var(--cn-space-4);
+}
+.cn-admin-values tbody > tr > :is(th, td) {
+  padding-top: var(--cn-space-2);
+  padding-bottom: var(--cn-space-2);
+  font-weight: var(--krds-font-weight-regular);
+  overflow-wrap: anywhere;
+}
+.cn-admin-values :is(th, td):first-child {
+  width: 70%;
+}
+/* 한글 이름 옆에 설정 파일의 키 이름(좁으면 아래로) */
+.cn-admin-values th > :is(span, code) {
+  display: inline-block;
+}
+.cn-admin-values th > span {
+  margin-right: var(--cn-space-2);
+}
+.cn-admin-values th > code {
+  color: var(--cn-fg-subtle);
+  font-family: inherit;
+  font-size: 1.2rem;
+}
+.cn-admin-values .unit {
+  margin-left: 0.2rem;
+  color: var(--cn-fg-subtle);
+}
+/* 이름표가 위에 있는 칸(입력 부품이 아닌 것) */
+.cn-admin-field > :is(p, label) {
+  display: block;
+  margin-bottom: var(--cn-space-2);
+  font-size: var(--cn-fs-meta);
+}
+.cn-admin-file {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-fs-meta);
+}
+.cn-admin-file::file-selector-button {
+  height: 3.2rem;
+  margin-right: var(--cn-space-2);
+  padding: 0 var(--cn-space-3);
+  border: 0;
+  border-radius: var(--krds-radius-medium3);
+  background: var(--cn-track);
+  color: var(--cn-fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}

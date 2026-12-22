@@ -80,10 +80,10 @@ export function ValueTree({ sections, label }: ValueTreeProps) {
   const entries = Object.entries(sections).filter(([key]) => shown(key));
   if (entries.length === 0) return <p className="text-fg-subtle">보일 내용이 없습니다.</p>;
   return (
-    <dl className="flex flex-col gap-3" aria-label={label}>
+    <dl className="cn-admin-tree" aria-label={label}>
       {entries.map(([key, value]) => (
-        <div key={key} className="flex flex-col gap-1">
-          <dt className="font-bold text-fg-strong">{keyLabel(key)}</dt>
+        <div key={key}>
+          <dt>{keyLabel(key)}</dt>
           <dd>{render(value, key)}</dd>
         </div>
       ))}

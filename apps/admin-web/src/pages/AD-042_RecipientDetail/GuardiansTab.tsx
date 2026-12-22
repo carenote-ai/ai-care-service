@@ -103,7 +103,15 @@ export function GuardiansTab({ recipient, onChanged }: GuardiansTabProps) {
     <>
       {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
 
-      <Card title="공유 알림" titleAs="h2">
+      <Card
+        title="공유 알림"
+        titleAs="h2"
+        aside={
+          <Button variant="secondary" size="small" className="cn-act-gray" disabled={busy || (!alertOn && !canTurnOn)} onClick={() => void toggleAlert()}>
+            {alertOn ? "공유 알림 끄기" : "공유 알림 켜기"}
+          </Button>
+        }
+      >
         <p className="flex items-center gap-2">
           <span>보호자 공유 알림</span>
           <Badge tone={recipient.isGuardianAlertEnabled ? "information" : "gray"}>{recipient.isGuardianAlertEnabled ? "켜짐" : "꺼짐"}</Badge>
@@ -111,14 +119,17 @@ export function GuardiansTab({ recipient, onChanged }: GuardiansTabProps) {
         <p className="text-meta text-fg-subtle">꺼 두면 이 대상자의 사건이 보호자 화면에 보이지 않고 알림도 가지 않습니다.</p>
         {alertOn && linked === false ? <Alert tone="warning">연결된 보호자가 없어 알림이 가지 않습니다.</Alert> : null}
         {!alertOn && linked === false ? <p className="text-meta text-fg-subtle">보호자 계정을 연결한 뒤 켤 수 있습니다.</p> : null}
-        <div>
-          <Button variant="secondary" size="medium" disabled={busy || (!alertOn && !canTurnOn)} onClick={() => void toggleAlert()}>
-            {alertOn ? "공유 알림 끄기" : "공유 알림 켜기"}
-          </Button>
-        </div>
       </Card>
 
-      <Card title="연결된 보호자" titleAs="h2">
+      <Card
+        title="연결된 보호자"
+        titleAs="h2"
+        aside={
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void guardians.reload()}>
+            새로 고침
+          </Button>
+        }
+      >
         <PagedTable
           list={guardians.list}
           caption="연결된 보호자"
@@ -128,12 +139,12 @@ export function GuardiansTab({ recipient, onChanged }: GuardiansTabProps) {
           onReload={() => void guardians.reload()}
           onMore={() => void guardians.loadMore()}
           renderRow={(g) => (
-            <tr key={g.id} className="border-b border-divider">
-              <th scope="row" className="py-2 pr-4 font-bold">{g.name}</th>
-              <td className="py-2 pr-4">{g.relationship}</td>
-              <td className="py-2 pr-4">{formatKstDateTime(g.linkedAt)}</td>
-              <td className="py-2">
-                <Button variant="tertiary" size="small" disabled={busy} aria-label={`${g.name} 연결 끊기`} onClick={() => setConfirming({ kind: "unlink", guardian: g })}>
+            <tr key={g.id}>
+              <th scope="row">{g.name}</th>
+              <td>{g.relationship}</td>
+              <td>{formatKstDateTime(g.linkedAt)}</td>
+              <td className="act">
+                <Button variant="secondary" size="small" className="cn-act-danger" disabled={busy} aria-label={`${g.name} 연결 끊기`} onClick={() => setConfirming({ kind: "unlink", guardian: g })}>
                   연결 끊기
                 </Button>
               </td>
@@ -154,7 +165,7 @@ export function GuardiansTab({ recipient, onChanged }: GuardiansTabProps) {
         <p className="text-meta text-fg-subtle">보호자 한 명에게 코드 하나를 직접 전해 주세요. 한 번만 쓸 수 있습니다.</p>
         {issued ? (
           <Alert tone="success" title="초대 코드를 만들었습니다">
-            <p className="text-big font-bold text-fg-strong">{issued.code}</p>
+            <p className="cn-admin-code">{issued.code}</p>
             <p>만료 시각: {formatKstDateTime(issued.expiresAt)}</p>
             <p>이 코드는 지금만 보입니다. 이 탭을 떠나면 다시 볼 수 없습니다.</p>
           </Alert>
@@ -168,17 +179,18 @@ export function GuardiansTab({ recipient, onChanged }: GuardiansTabProps) {
           onReload={() => void invites.reload()}
           onMore={() => void invites.loadMore()}
           renderRow={(invite) => (
-            <tr key={invite.id} className="border-b border-divider">
-              <td className="py-2 pr-4">
+            <tr key={invite.id}>
+              <td>
                 <Badge tone={INVITE_STATUS[invite.status].tone}>{INVITE_STATUS[invite.status].label}</Badge>
               </td>
-              <td className="py-2 pr-4">{formatKstDateTime(invite.createdAt)}</td>
-              <td className="py-2 pr-4">{formatKstDateTime(invite.expiresAt)}</td>
-              <td className="py-2">
+              <td>{formatKstDateTime(invite.createdAt)}</td>
+              <td>{formatKstDateTime(invite.expiresAt)}</td>
+              <td className="act">
                 {invite.status === "PENDING" ? (
                   <Button
-                    variant="tertiary"
+                    variant="secondary"
                     size="small"
+                    className="cn-act-danger"
                     disabled={busy}
                     aria-label={`${formatKstDateTime(invite.createdAt)}에 만든 코드 취소`}
                     onClick={() => setConfirming({ kind: "cancel", invite })}

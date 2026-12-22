@@ -80,37 +80,39 @@ export function FallSensitivitySection({ configPollMin, onSaved }: FallSensitivi
       {load.kind === "error" ? <ListState state="error" errorMessage="낙상 감지 민감도를 불러오지 못했습니다." onRetry={() => void fetchSensitivity()} /> : null}
       {load.kind === "forbidden" ? <Alert tone="danger">관리자 권한이 바뀌었을 수 있습니다.</Alert> : null}
       {load.kind === "ready" ? (
-        <div className="flex flex-col gap-3">
-          <p className="flex flex-wrap items-center gap-2">
-            <span>지금 묶음:</span>
-            <Badge tone={load.data.preset === "sit" ? "warning" : "information"} size="large">
-              {PRESET_LABEL[load.data.preset]}
-            </Badge>
-            {load.data.isDefault ? <span className="text-meta text-fg-subtle">처음 값</span> : null}
-          </p>
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <Select
-              label="낙상 감지 민감도"
-              options={OPTIONS}
-              value={choice ?? load.data.preset}
-              onChange={(event) => {
-                setChoice(event.target.value as FallSensitivityPreset);
-                setNotice(null);
+        <div className="cn-admin-settings">
+          <section className="cn-admin-setting" aria-label="민감도 묶음">
+            <p>
+              <b>지금 묶음</b>
+              <span>
+                <Badge tone={load.data.preset === "sit" ? "warning" : "information"}>{PRESET_LABEL[load.data.preset]}</Badge>
+                {load.data.isDefault ? <span>처음 값</span> : null}
+              </span>
+            </p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
               }}
-              hint={choice ? PRESET_DESCRIPTION[choice] : undefined}
-              disabled={saving}
-            />
-            <Button type="submit" disabled={saving || !choice}>
-              저장
-            </Button>
-          </form>
-          <ul className="text-meta text-fg-subtle">
+            >
+              <Select
+                label="낙상 감지 민감도"
+                options={OPTIONS}
+                value={choice ?? load.data.preset}
+                onChange={(event) => {
+                  setChoice(event.target.value as FallSensitivityPreset);
+                  setNotice(null);
+                }}
+                // 아래 목록과 겹치므로 다른 묶음을 골랐을 때만 그 설명을 보입니다.
+                hint={choice && choice !== load.data.preset ? PRESET_DESCRIPTION[choice] : undefined}
+                disabled={saving}
+              />
+              <Button type="submit" size="small" disabled={saving || !choice}>
+                저장
+              </Button>
+            </form>
+          </section>
+          <ul className="cn-admin-note">
             {ORDER.map((preset) => (
               <li key={preset}>
                 {PRESET_LABEL[preset]}: {PRESET_DESCRIPTION[preset]}

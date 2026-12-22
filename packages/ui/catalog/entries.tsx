@@ -54,6 +54,7 @@ import {
   StatusCard,
   StepList,
   Stepper,
+  Switch,
   TabBar,
   Tabs,
   TextArea,
@@ -156,6 +157,7 @@ function Inputs() {
   const [pick, setPick] = useState<string | null>(null);
   const [num, setNum] = useState<number | null>(3);
   const [text, setText] = useState("");
+  const [on, setOn] = useState(true);
   const options = [
     { value: "a", label: "거실" },
     { value: "b", label: "침실" },
@@ -171,6 +173,7 @@ function Inputs() {
       <Select label="선택" options={options} placeholder="고르세요" />
       <PickField label="위치 고르기" value={pick} options={options} onChange={setPick} search />
       <Checkbox label="동의합니다" description="설명 글" />
+      <Switch label="켜고 끄기" checked={on} onChange={(e) => setOn(e.target.checked)} />
       <ChoiceChips label="위치" options={options} value={chip} onChange={setChip} />
       <ChoiceButtons label="정도" options={options} value={choice} onChange={setChoice} />
       <Stepper label="횟수" value={num} onChange={setNum} min={0} max={10} unit="번" />
@@ -391,7 +394,7 @@ function Dialogs() {
 
 export const ENTRIES: readonly CatalogEntry[] = [
   { id: "buttons", title: "버튼", parts: ["Button", "ButtonLink", "ChipLink", "AskEntry", "DoneChip"], render: () => <Buttons /> },
-  { id: "inputs", title: "입력", parts: ["TextInput", "PasswordInput", "TextArea", "Select", "PickField", "Checkbox", "ChoiceChips", "ChoiceButtons", "Stepper"], render: () => <Inputs /> },
+  { id: "inputs", title: "입력", parts: ["TextInput", "PasswordInput", "TextArea", "Select", "PickField", "Checkbox", "Switch", "ChoiceChips", "ChoiceButtons", "Stepper"], render: () => <Inputs /> },
   { id: "badges", title: "배지와 아이콘", parts: ["Badge", "StatusBadge", "Icon"], render: () => <Badges /> },
   { id: "notices", title: "알림과 상태 글", parts: ["Alert", "NoticeStrip", "ForbiddenNotice", "ListState"], render: () => <Notices /> },
   { id: "lists", title: "목록", parts: ["ListGroup", "ListCard", "ListRow", "MoreButton", "RowLink", "PersonRow", "StepList", "InfoRows", "IconRow", "FilterBar"], render: () => <Lists /> },

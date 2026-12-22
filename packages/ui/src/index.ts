@@ -60,6 +60,7 @@ export { Stepper, type StepperProps } from "./components/Stepper.js";
 export { StatusBadge, type StatusBadgeProps, type StatusLevel } from "./components/StatusBadge.js";
 export { CardGrid, StatusCard, type CardGridProps, type StatusCardProps } from "./components/StatusCard.js";
 export { TabBar, type TabBarProps, type TabItem } from "./components/TabBar.js";
+export { Switch, type SwitchProps } from "./components/Switch.js";
 export { Tabs, type TabsItem, type TabsProps } from "./components/Tabs.js";
 export { TextArea, type TextAreaProps } from "./components/TextArea.js";
 export { TextInput, type TextInputProps } from "./components/TextInput.js";

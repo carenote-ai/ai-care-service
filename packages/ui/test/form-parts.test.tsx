@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Checkbox, Tabs } from "../src/index.js";
+import { Checkbox, Switch, Tabs } from "../src/index.js";
 
 afterEach(() => {
   cleanup();
@@ -26,6 +26,17 @@ describe("Checkbox (KRDS 체크 상자)", () => {
     expect(box.checked).toBe(true);
     expect(box.hasAttribute("aria-invalid")).toBe(false);
     expect(box.hasAttribute("aria-describedby")).toBe(false);
+  });
+});
+
+describe("Switch (KRDS 토글)", () => {
+  it("이름과 켜짐·꺼짐이 읽히고, 누르면 바꿀 값을 알린다. 값은 부른 쪽이 정한다", () => {
+    const onChange = vi.fn();
+    render(<Switch label="안방 데모 모드" checked={false} onChange={(e) => onChange(e.target.checked)} />);
+    const toggle = screen.getByRole("switch", { name: "안방 데모 모드" }) as HTMLInputElement;
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith(true);
+    expect(toggle.checked).toBe(false);
   });
 });
 

@@ -9,10 +9,12 @@ import { MockFallPanel } from "./MockFallPanel.js";
 export function IncidentMonitor() {
   const [sentCount, setSentCount] = useState(0);
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">사건 모니터</h1>
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>사건 모니터</h1>
+      </div>
       <MockFallPanel onSent={() => setSentCount((n) => n + 1)} />
       <IncidentBoard refreshSignal={sentCount} />
-    </>
+    </div>
   );
 }

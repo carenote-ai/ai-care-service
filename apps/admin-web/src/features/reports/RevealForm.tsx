@@ -40,8 +40,8 @@ export function RevealForm({ onReveal }: RevealFormProps) {
     >
       <TextArea label="펼치는 사유" value={reason} onChange={setReason} maxLength={SENSITIVE_VIEW_REASON_MAX} hint="사유는 열람 기록과 함께 감사 로그에 남습니다." rows={3} />
       {failure ? <Alert tone="danger">{failure}</Alert> : null}
-      <div>
-        <Button type="submit" variant="secondary" size="medium" disabled={!trimmed || sending}>
+      <div className="cn-admin-actions">
+        <Button type="submit" variant="secondary" size="medium" className="cn-act-gray" disabled={!trimmed || sending}>
           {sending ? "펼치는 중" : "펼치기"}
         </Button>
       </div>

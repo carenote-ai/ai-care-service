@@ -82,20 +82,19 @@ export function LlmModelSection() {
       {load.kind === "error" ? <ListState state="error" errorMessage="LLM 모델 설정을 불러오지 못했습니다." onRetry={() => void fetchModels()} /> : null}
       {load.kind === "forbidden" ? <Alert tone="danger">관리자 권한이 바뀌었을 수 있습니다.</Alert> : null}
       {load.kind === "ready" ? (
-        <div className="flex flex-col gap-4">
-          <p className="text-meta text-fg-subtle">작업마다 부를 모델 별칭을 고릅니다. 고를 수 있는 별칭: {load.data.allowedModels.join(", ")}</p>
+        <div className="cn-admin-settings">
+          <p className="cn-admin-note">작업마다 부를 모델 별칭을 고릅니다. 고를 수 있는 별칭: {load.data.allowedModels.join(", ")}</p>
           {load.data.tasks.map((row) => (
-            <section key={row.task} aria-label={TASK_LABEL[row.task]} className="flex flex-col gap-2">
-              <p className="flex flex-wrap items-center gap-2">
-                <span className="font-bold">{TASK_LABEL[row.task]}</span>
-                <span>지금 별칭:</span>
-                <Badge tone="information" size="large">
-                  {row.modelAlias}
-                </Badge>
-                {row.isDefault ? <span className="text-meta text-fg-subtle">처음 값</span> : null}
+            <section key={row.task} aria-label={TASK_LABEL[row.task]} className="cn-admin-setting">
+              <p>
+                <b>{TASK_LABEL[row.task]}</b>
+                <span>
+                  지금 별칭
+                  <Badge tone="information">{row.modelAlias}</Badge>
+                  {row.isDefault ? <span>처음 값</span> : null}
+                </span>
               </p>
               <form
-                className="flex flex-wrap items-end gap-3"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void save(load.data, row.task);
@@ -112,7 +111,7 @@ export function LlmModelSection() {
                   }}
                   disabled={saving !== null}
                 />
-                <Button type="submit" disabled={saving !== null}>
+                <Button type="submit" size="small" disabled={saving !== null}>
                   저장
                 </Button>
               </form>
