@@ -26,7 +26,7 @@
         <mxCell id="fe" value="FE · nginx 정적 SPA&lt;br&gt;(admin-web, care-app)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#666666;fontSize=12;" vertex="1" parent="grp-system">
           <mxGeometry x="40" y="70" width="560" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="api" value="API · Deployment ×2&lt;br&gt;/health · /metrics · 아웃박스 → SQS 발행&lt;br&gt;WebSocket" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#666666;fontSize=12;" vertex="1" parent="grp-system">
+        <mxCell id="api" value="API · Deployment 2~4 (KEDA)&lt;br&gt;/health · /metrics · 아웃박스 → SQS 발행&lt;br&gt;WebSocket" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#666666;fontSize=12;" vertex="1" parent="grp-system">
           <mxGeometry x="40" y="170" width="560" height="90" as="geometry" />
         </mxCell>
         <mxCell id="worker-regular" value="워커 · 일반 (worker-regular)&lt;br&gt;Deployment 1~3 (KEDA)&lt;br&gt;보고서 PDF · LiteLLM 호출" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#666666;fontSize=12;" vertex="1" parent="grp-system">
