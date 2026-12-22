@@ -154,7 +154,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const [rejecting, setRejecting] = useState(false);
   const [failure, setFailure] = useState<{ title: string; message: string; isStale: boolean } | null>(null);
   const [previewing, setPreviewing] = useState<ReportPreviewAudience | null>(null);
-  /** 이 화면에서 열어 본 전달본. 보고서를 고쳐 버전이 바뀌면 다시 열어야 합니다. */
+  /** 이 화면에서 열어 본 전달본. 보고서를 고쳐 버전이 바뀌거나 결과 분류가 바뀌면 다시 열어야 합니다. */
   const [seen, setSeen] = useState<{ version: number; audiences: ReportPreviewAudience[] }>({ version: report.version, audiences: [] });
 
   const isIncident = report.type === "INCIDENT";
@@ -175,14 +175,20 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const outcomeEditor = canReview && isIncident && incident.data ? <OutcomeCard detail={incident.data} /> : null;
   // 결과 분류를 저장하면 서버가 검토 대기 보고서의 본문 "결과 확인"을 다시 채웁니다(판 번호는 그대로).
   // 처음 받은 값과 달라지면 보고서를 다시 받아, 칩과 본문이 서로 다른 값을 보이지 않게 합니다(PR 1077 검토 지적).
+  // 전달본의 "결과 확인"도 바뀌므로 열어 본 표시를 지웁니다(이슈 1131). 다른 사람이 바꿔 실시간으로 받은 때에는
+  // 옛 전달본이 다시 "열어 봄"으로 표시되거나 그대로 승인되지 않게, 열려 있던 미리 보기와 승인 확인 창도 닫습니다.
   const savedOutcome = incident.data ? `${incident.data.id}:${incident.data.outcome ?? ""}:${incident.data.falseAlarmReason ?? ""}` : null;
   const seenOutcome = useRef<string | null>(null);
   useEffect(() => {
     if (savedOutcome === null) return;
     const before = seenOutcome.current;
     seenOutcome.current = savedOutcome;
-    if (before !== null && before !== savedOutcome && before.split(":")[0] === savedOutcome.split(":")[0]) onReload();
-  }, [savedOutcome, onReload]);
+    if (before === null || before === savedOutcome || before.split(":")[0] !== savedOutcome.split(":")[0]) return;
+    setSeen({ version: report.version, audiences: [] });
+    setPreviewing(null);
+    setConfirming(false);
+    onReload();
+  }, [savedOutcome, onReload, report.version]);
 
   const approveNote = !isIncident
     ? report.isInputChanged

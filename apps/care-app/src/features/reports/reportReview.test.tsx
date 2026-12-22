@@ -4,6 +4,7 @@ import { INCIDENT_SCENARIOS } from "../../mocks/incidentScenarios.js";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DailyReportContent } from "@ai-care/contracts";
+import { ApiError } from "../../api/index.js";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
 
 afterEach(() => {
@@ -310,6 +311,91 @@ describe("SW-030·SW-031 다시 생성", () => {
     const reportGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/reports/${INCIDENT_REPORT_ID}`).length;
     await waitFor(() => expect(reportGets()).toBeGreaterThanOrEqual(2));
     expect(screen.getByText("기관용·보호자용 미리 보기를 모두 열어야 승인할 수 있습니다")).toBeTruthy();
+  });
+
+  describe("결과 분류와 미리 보기 (이슈 1131)", () => {
+    const PREVIEW_REQUIRED = "기관용·보호자용 미리 보기를 모두 열어야 승인할 수 있습니다";
+    const approveDisabled = () => (screen.getByRole("button", { name: "승인" }) as HTMLButtonElement).disabled;
+
+    /** 결과 분류가 "실제 낙상"인 사건의 보고서를 엽니다. */
+    async function openClassified() {
+      const harness = await loginAsSocialWorker();
+      const incident = harness.server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true, outcome: "REAL_FALL" });
+      harness.server.reports.linkIncident(INCIDENT_REPORT_ID, incident.id);
+      await goTo(`/sw/reports/${INCIDENT_REPORT_ID}`);
+      expect(await screen.findByText(PREVIEW_REQUIRED)).toBeTruthy();
+      const reportGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/reports/${INCIDENT_REPORT_ID}`).length;
+      return { harness, incident, reportGets };
+    }
+
+    async function openPreview(name: string) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(/^받는 곳:/);
+      return dialog;
+    }
+
+    async function openBothPreviews() {
+      for (const name of ["기관용 미리 보기", "보호자용 미리 보기"]) {
+        fireEvent.click(within(await openPreview(name)).getByRole("button", { name: "닫기" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      }
+    }
+
+    it("미리 보기 둘을 연 뒤 분류를 바꾸면 승인이 꺼지고, 다시 열면 켜진다", async () => {
+      await openClassified();
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+
+      fireEvent.click(await screen.findByRole("radio", { name: "오탐" }));
+      expect(await screen.findByText(PREVIEW_REQUIRED)).toBeTruthy();
+      expect(approveDisabled()).toBe(true);
+
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+      expect(screen.queryByText(PREVIEW_REQUIRED)).toBeNull();
+    });
+
+    it("분류가 그대로면 사건과 보고서를 다시 받아도 승인이 켜져 있다", async () => {
+      const { harness, incident, reportGets } = await openClassified();
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+
+      const incidentGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/incidents/${incident.id}`).length;
+      const before = { incident: incidentGets(), report: reportGets() };
+      act(() => void harness.server.incidents.update(incident.id, {}));
+      await waitFor(() => expect(incidentGets()).toBeGreaterThan(before.incident));
+      // 고치다 버전이 어긋나면 나오는 "새로 불러오기"로 보고서를 다시 받습니다. 버전이 같으므로 표시는 그대로입니다.
+      vi.spyOn(harness.services.api, "editReport").mockRejectedValueOnce(new ApiError("REPORT_VERSION_CONFLICT", "", 409, null, null));
+      fireEvent.click(screen.getByRole("button", { name: "원인 고치기" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "원인" }), { target: { value: "문턱에 걸림" } });
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      fireEvent.click(await screen.findByRole("button", { name: "새로 불러오기" }));
+      await waitFor(() => expect(reportGets()).toBeGreaterThan(before.report));
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+      expect(screen.queryByText(PREVIEW_REQUIRED)).toBeNull();
+    });
+
+    it("승인 확인 창이나 미리 보기가 열린 동안 다른 사람이 분류를 바꾸면 창이 닫히고 승인이 꺼진다", async () => {
+      const { harness, incident } = await openClassified();
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+
+      fireEvent.click(screen.getByRole("button", { name: "승인" }));
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      act(() => void harness.server.incidents.update(incident.id, { outcome: "FALSE_ALARM" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(approveDisabled()).toBe(true);
+      expect(harness.server.reports.approvals).toHaveLength(0);
+
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+      await openPreview("보호자용 미리 보기");
+      act(() => void harness.server.incidents.update(incident.id, { outcome: "OTHER" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await screen.findByText(PREVIEW_REQUIRED)).toBeTruthy();
+      expect(approveDisabled()).toBe(true);
+    });
   });
 
   it("사건 보고서(SW-031)에도 다시 생성 버튼이 있다", async () => {
