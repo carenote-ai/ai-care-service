@@ -76,7 +76,7 @@ function mockAnswerFor(question: ChatEvalQuestion | null, request: LlmRequest): 
     sentences: [{ text: "보고서에서 찾을 수 없습니다", chunkIds: [] }],
   });
   if (!question?.mock) return notFound;
-  for (const match of request.user.matchAll(/<조각 id="([^"]+)">\n([\s\S]*?)\n<\/조각>/g)) {
+  for (const match of request.user.matchAll(/<조각 id="([^"]+)"[^>]*>\n([\s\S]*?)\n<\/조각>/g)) {
     if (match[2]!.includes(question.mock.cite))
       return JSON.stringify({
         sentences: [{ text: question.mock.text, chunkIds: [match[1]] }],
