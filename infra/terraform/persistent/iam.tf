@@ -710,7 +710,7 @@ resource "aws_iam_role_policy" "github_terraform_ephemeral" {
 # 팀원 IAM 사용자(fs·sec 그룹)의 MFA 정책. 12/1 콘솔로 만든 ForceMFA 를 terraform 으로 가져옴(12/18)
 # (terraform import 로 state 에 가져옴) 원래 허용 문 3개뿐이라 이름과 달리 MFA 를 강제하지 않았음 → BlockUnlessMFA(AWS 문서의 표준 Deny)를 더함
 # MFA 없이 로그인한 세션은 MFA 등록·MFA 세션 받기·비밀번호 변경만 됨. CLI 는 sts get-session-token 으로 MFA 세션을 받아야 함
-# 그룹·사용자·그룹 연결은 계속 콘솔 관리. 되돌리기: BlockUnlessMFA 문을 지우고 apply
+# 그룹·사용자와 아래 team_cli_login 밖의 그룹 연결은 계속 콘솔 관리. 되돌리기: BlockUnlessMFA 문을 지우고 apply
 resource "aws_iam_policy" "force_mfa" {
   name        = "ForceMFA"
   description = "Allow only MFA setup and password change until MFA is enabled"
@@ -758,4 +758,13 @@ data "aws_iam_policy_document" "force_mfa" {
       values   = ["false"]
     }
   }
+}
+
+# 팀원이 `aws login`(CLI 브라우저 로그인)을 쓰는 데 필요한 권한. 없으면 비밀번호·MFA 를 통과해도 로그인이 거부됨(12/22 fs01)
+# signin:AuthorizeOAuth2Access·CreateOAuth2Token 두 개뿐이고 AWS 리소스 권한은 늘지 않음. 되돌리기: 이 블록을 지우고 apply
+resource "aws_iam_group_policy_attachment" "team_cli_login" {
+  for_each = toset(["fs", "sec"])
+
+  group      = each.key
+  policy_arn = "arn:${local.partition}:iam::aws:policy/SignInLocalDevelopmentAccess"
 }

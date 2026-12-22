@@ -1,4 +1,4 @@
-import type { CloseMethod, NotificationType } from "@ai-care/contracts";
+import type { CloseMethod, EmergencyCallTrigger, NotificationType } from "@ai-care/contracts";
 import { kstTimeLabel } from "./kst.js";
 
 // 사건 알림의 고정 문구 (명세 03 F-ESC-01 표). LLM을 쓰지 않습니다.
@@ -26,7 +26,18 @@ export interface IncidentNotificationContext {
   closerName?: string;
   /** `INCIDENT_CLOSED`의 수단 */
   closeMethod?: CloseMethod;
+  /** `ESCALATED_119`의 접수 사유. 없으면 무응답 문구를 씁니다(#1095). */
+  callTrigger?: EmergencyCallTrigger;
 }
+
+/** "119 신고됨(모의)" 본문의 접수 사유별 문구(#1095). 제목은 사유와 상관없이 같습니다. */
+export const ESCALATED_119_BODY: Record<EmergencyCallTrigger, string> = {
+  NO_RESPONSE: "담당자 응답이 없어 119에 자동 신고했습니다.",
+  PUSH_FAILED: "알림이 담당자에게 닿지 않아 119에 자동 신고했습니다.",
+  HELP_REQUEST: "대상자가 도움 요청 버튼을 눌러 119에 신고했습니다.",
+  UNOBSERVED: "대상자 상태를 볼 수 없어 119에 자동 신고했습니다.",
+  MANUAL: "담당자가 119에 신고했습니다.",
+};
 
 /** 종료 수단의 표시 이름. 앱의 사건 화면(`care-app` `CLOSE_METHOD_LABEL`)과 같은 말을 씁니다. */
 export const CLOSE_METHOD_LABEL: Record<CloseMethod, string> = {
@@ -102,10 +113,10 @@ export const INCIDENT_NOTIFICATION_TEMPLATES = {
     title: title("확인 필요"),
     body: () => "담당자가 응답하지 않습니다. 직접 확인하거나 119에 신고해 주세요.",
   },
-  /** 119 전환 */
+  /** 119 전환. 본문은 접수 사유별로 나눕니다(명세 03 F-ESC-01 표, 부록 B 373번, 12/22 사용자 결정). */
   ESCALATED_119: {
     title: title("119 신고됨(모의)"),
-    body: () => "담당자 응답이 없어 119에 자동 신고했습니다.",
+    body: (c: IncidentNotificationContext) => ESCALATED_119_BODY[c.callTrigger ?? "NO_RESPONSE"],
   },
   /** 119 접수 실패 */
   CALL_FAILED: {

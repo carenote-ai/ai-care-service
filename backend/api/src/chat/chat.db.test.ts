@@ -195,7 +195,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 질문 응답 API (#167)", () => {
     const { staff, subject, report } = await scenario();
     const app = await appWith();
     respond = (request) => {
-      const id = /<조각 id="([^"]+)">\n안부확인/.exec(request.user)?.[1];
+      const id = /<조각 id="([^"]+)"[^>]*>\n안부확인/.exec(request.user)?.[1];
       return JSON.stringify({ sentences: [{ text: `${subject}님은 점심을 2번 드셨습니다.`, chunkIds: [id] }] });
     };
     const found = await ask(app, staff, "CARE_WORKER", { question: "점심은 드셨나요?" });
@@ -259,7 +259,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 질문 응답 API (#167)", () => {
     const { staff } = await scenario();
     const app = await appWith();
     respond = (request) => {
-      const id = /<조각 id="([^"]+)">\n안부확인/.exec(request.user)?.[1];
+      const id = /<조각 id="([^"]+)"[^>]*>\n안부확인/.exec(request.user)?.[1];
       return JSON.stringify({
         sentences: [
           { text: "점심을 3번 드셨습니다.", chunkIds: [id] },
@@ -283,7 +283,7 @@ describe.skipIf(!TEST_DB_URL)("보고서 질문 응답 API (#167)", () => {
     const app = await appWith();
     // LLM이 지시를 따른 척, 검색되지 않은 조각을 가리키거나 다른 사람 표기를 쓰는 답
     respond = (request) => {
-      const id = /<조각 id="([^"]+)">/.exec(request.user)?.[1];
+      const id = /<조각 id="([^"]+)"[^>]*>/.exec(request.user)?.[1];
       return JSON.stringify({
         sentences: [
           { text: `${otherToken}님 ${secret}`, chunkIds: [otherReport.chunkIds[0]] },
@@ -334,6 +334,26 @@ describe.skipIf(!TEST_DB_URL)("보고서 질문 응답 API (#167)", () => {
     const asked = audits.filter((row) => row.action === "REPORT_QUESTION_ASKED" && row.actorId === staff);
     expect(asked).toHaveLength(1);
     expect((asked[0]!.detail as { reportIds: string[] }).reportIds).toHaveLength(1);
+    await app.close();
+  });
+
+  it("LLM에 간 조각마다 보고서 날짜·종류·항목 속성이 있고 보고서 ID·대상자 ID는 없다. mock LLM은 지금처럼 첫 조각의 첫 줄을 답한다 (#1104)", async () => {
+    const { staff, mine, subject, report } = await scenario();
+    const app = await appWith();
+    const res = await ask(app, staff, "CARE_WORKER", { question: "점심은 드셨나요?", recipientId: mine });
+    expect(llmRequests).toHaveLength(1);
+    const user = llmRequests[0]!.user;
+    const tags = user.match(/<조각 [^>]*>/g) ?? [];
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) {
+      expect(tag).toMatch(new RegExp(`^<조각 id="[^"]+" 날짜="${report.reportDate}" 종류="일일 리포트" 항목="(안부확인 기록|권고 사항)">$`));
+    }
+    expect(JSON.stringify(llmRequests)).not.toContain(report.reportId);
+    expect(JSON.stringify(llmRequests)).not.toContain(mine);
+    // mock LLM(F-CHAT-03, LLM_PROVIDER=mock): 첫 조각의 첫 줄을 그 조각을 출처로 답합니다. 가명은 실명으로 되돌아옵니다(6번).
+    const first = /<조각 id="([^"]+)"[^>]*>\n([^\n]*)/.exec(user)!;
+    expect(res.json().data.answerType).toBe("ANSWERED");
+    expect(res.json().data.sentences).toEqual([{ text: first[2]!.replaceAll(subject, SUBJECT_NAME), sourceNos: [1] }]);
     await app.close();
   });
 

@@ -112,14 +112,14 @@ describe("ST-020 사건 대응: 위쪽 정보", () => {
 });
 
 describe("ST-020 사건 대응: 도움 요청 형태(이슈 1033)", () => {
-  it("조치 버튼(직접 대응·오탐·119 신고)이 없고, 점수 대신 도움 요청 문장과 접수 상태를 보인다", async () => {
+  it("직접 대응·오탐·119 신고 버튼은 없고 '끝내기' 하나만 있다. 점수 대신 도움 요청 문장과 접수 상태를 보인다(이슈 1094)", async () => {
     await openIncident(INCIDENT_SCENARIOS.help);
     await respond();
     expect(screen.getAllByText("도움 요청").length).toBeGreaterThan(0);
     expect(screen.getByText("도움 요청 버튼을 눌렀습니다. 119에 신고합니다")).toBeTruthy();
     expect(screen.getByText("119 신고됨")).toBeTruthy();
     expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "조치" })).toBeNull();
+    expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["끝내기"]);
     for (const name of ["직접 대응", "오탐", "119 신고"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("heading", { name: "의심 점수" })).toBeNull();
   });

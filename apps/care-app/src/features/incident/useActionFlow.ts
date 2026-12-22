@@ -184,7 +184,7 @@ export function useActionFlow(accountId: string, incidentId: string, actorName: 
         : null,
     failure:
       draft && !state.open && state.phase === "failed"
-        ? { text: `저장하지 못했습니다(${draft.key === "CLOSE_RECOVERY" ? "확인하고 끝내기" : ACTION_LABEL[buildActionRequest(draft).actionType]})`, retry: retryFailure }
+        ? { text: `저장하지 못했습니다(${draft.key === "CLOSE_RECOVERY" ? "확인하고 끝내기" : draft.key === "FINISH_HELP" ? "끝내기" : ACTION_LABEL[buildActionRequest(draft).actionType]})`, retry: retryFailure }
         : null,
     notice: state.notice,
   };

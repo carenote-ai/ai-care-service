@@ -1,9 +1,11 @@
-import { UserAbsenceRequest, UserListQuery } from "@ai-care/contracts";
-import { ok, okList } from "@ai-care/shared";
+import { PasswordChangeRequest, UserAbsenceRequest, UserListQuery } from "@ai-care/contracts";
+import { ok, okList, type FieldCipher } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
+import { assertWebRequest, parseCookies, REFRESH_COOKIE } from "../auth/cookie.js";
 import type { AuthDeps } from "../auth/auth.service.js";
+import { createPasswordService } from "./password.service.js";
 import { createAbsenceService } from "./absence.service.js";
 import { getHomeSummary } from "./summary.service.js";
 import { getMe, listUsers } from "./users.service.js";
@@ -16,9 +18,10 @@ import { getMe, listUsers } from "./users.service.js";
 /** 부재를 설정할 수 있는 역할(06장 2-1 "CW, SW"). */
 const ABSENCE_ROLES = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 
-export function userRoutes(deps: AuthDeps) {
+export function userRoutes(deps: AuthDeps, cipher?: FieldCipher) {
   const guard = createAccessGuard(deps);
   const absence = createAbsenceService(deps.db);
+  const password = createPasswordService(deps.db);
 
   return async function register(instance: FastifyInstance): Promise<void> {
     const app = instance.withTypeProvider<ZodTypeProvider>();
@@ -33,6 +36,33 @@ export function userRoutes(deps: AuthDeps) {
         const me = await getMe(deps.db, requireAuthUser(request).userId);
         reply.header("cache-control", "no-store");
         return ok(request.traceId, me);
+      },
+    );
+
+    // `PATCH /users/me` 비밀번호 변경(`CM-011`, #163). 지금 비밀번호 확인, 같은 값 거부. 이 기기의 세션만 남기고 다른 기기의 갱신 토큰을 폐기합니다.
+    app.patch(
+      "/users/me",
+      {
+        schema: {
+          tags: ["users"],
+          summary: "내 비밀번호 변경(지금 비밀번호 확인, 지금과 같은 값은 400, 다른 기기의 갱신 토큰 폐기, 임시 비밀번호 상태 해제)",
+          body: PasswordChangeRequest,
+        },
+        onRequest: guard(),
+      },
+      async (request, reply) => {
+        const { currentPassword, newPassword, refreshToken } = request.body;
+        let keep = refreshToken ?? null;
+        if (!keep) {
+          const cookieToken = parseCookies(request.headers.cookie)[REFRESH_COOKIE];
+          if (cookieToken) {
+            assertWebRequest(request.headers, deps.webOrigins);
+            keep = cookieToken;
+          }
+        }
+        const data = await password.change(requireAuthUser(request).userId, { currentPassword, newPassword }, keep);
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, data);
       },
     );
 
@@ -95,7 +125,7 @@ export function userRoutes(deps: AuthDeps) {
         onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
-        const { items, nextCursor } = await listUsers(deps.db, requireAuthUser(request).userId, request.query);
+        const { items, nextCursor } = await listUsers(deps.db, requireAuthUser(request).userId, request.query, cipher);
         reply.header("cache-control", "no-store");
         return okList(request.traceId, items, nextCursor);
       },

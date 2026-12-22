@@ -1,7 +1,8 @@
-import { NotificationType } from "@ai-care/contracts";
+import { EmergencyCallTrigger, NotificationType } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/load.js";
 import {
+  ESCALATED_119_BODY,
   INCIDENT_NOTIFICATION_TEMPLATES,
   INCIDENT_NOTIFICATION_TYPES,
   renderIncidentNotification,
@@ -78,6 +79,24 @@ describe("알림 고정 템플릿", () => {
     expect(text("CLOSE_CHECK")).toEqual({ title: `[다시 확인 필요] ${NAME} 님`, body: "오탐으로 닫힌 뒤에도 일어나지 않았습니다. 확인해 주세요." });
     expect(text("DISPATCH_CHECK")).toEqual({ title: `[도착 확인] ${NAME} 님`, body: "도착하셨나요?" });
     expect(text("SELF_CHECK")).toEqual({ title: "넘어지셨나요?", body: '괜찮으시면 "괜찮아요"를 눌러 주세요.' });
+  });
+
+  it("119 신고됨 본문은 접수 사유 5개마다 명세 표대로 나오고, 사유가 없으면 무응답 문구다 (#1095)", () => {
+    const expected = {
+      NO_RESPONSE: "담당자 응답이 없어 119에 자동 신고했습니다.",
+      PUSH_FAILED: "알림이 담당자에게 닿지 않아 119에 자동 신고했습니다.",
+      HELP_REQUEST: "대상자가 도움 요청 버튼을 눌러 119에 신고했습니다.",
+      UNOBSERVED: "대상자 상태를 볼 수 없어 119에 자동 신고했습니다.",
+      MANUAL: "담당자가 119에 신고했습니다.",
+    } as const;
+    expect(Object.keys(ESCALATED_119_BODY).sort()).toEqual([...EmergencyCallTrigger.options].sort());
+    for (const trigger of EmergencyCallTrigger.options) {
+      expect(renderIncidentNotification("ESCALATED_119", { ...full, callTrigger: trigger })).toEqual({
+        title: `[119 신고됨(모의)] ${NAME} 님`,
+        body: expected[trigger],
+      });
+    }
+    expect(renderIncidentNotification("ESCALATED_119", { recipientName: NAME }).body).toBe(expected.NO_RESPONSE);
   });
 
   it("도움 요청 사건의 보호자 문구는 낙상이 아니라 도움 요청 버튼을 말한다", () => {

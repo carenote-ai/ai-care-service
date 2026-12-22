@@ -93,16 +93,28 @@ describe("actionPanel: 조치 버튼 3개의 상태", () => {
       ["CALL_119", false],
     ]);
   });
-  it("도움 요청 사건은 조치를 묻지 않아 상태·조치와 상관없이 버튼이 없다(명세 05장 ST-020 도움 요청 형태, 이슈 1033)", () => {
+  it("도움 요청 사건은 119를 보내기 전에 조치를 묻지 않아 직접 대응·오탐·119 신고 버튼이 없다(명세 05장 ST-020 도움 요청 형태, 이슈 1033)", () => {
     const help = { type: "HELP_REQUEST" as const, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: true, acceptedAt: iso(-30) } };
-    for (const status of ["ESCALATED_119", "NOTIFYING_1ST"] as const) {
-      expect(actionPanel(detail({ ...help, status }), time)).toMatchObject({ viewOnly: false, buttons: [] });
-    }
+    expect(actionPanel(detail({ ...help, status: "NOTIFYING_1ST" }), time)).toMatchObject({ viewOnly: false, buttons: [] });
+    expect(actionPanel(detail({ ...help, status: "ESCALATED_119" }), time).buttons.map((b) => b.key)).not.toContain("ON_SITE");
+    expect(actionPanel(detail({ ...help, status: "ESCALATED_119" }), time).buttons.map((b) => b.key)).not.toContain("FALSE_ALARM");
+    expect(actionPanel(detail({ ...help, status: "ESCALATED_119" }), time).buttons.map((b) => b.key)).not.toContain("CALL_119");
     const withAction = actionPanel(detail({ ...help, status: "RESOLVED", action: acted() }), time);
     expect(withAction.buttons).toEqual([]);
     expect(withAction.actedText).toBe("이○○님이 T04:59에 조치했습니다(현장 대응)");
     // 조치할 수 없는 사람은 그대로 보기 전용이다
     expect(actionPanel(detail({ ...help, status: "ESCALATED_119" }, { canAct: false }), time)).toMatchObject({ viewOnly: true, buttons: [] });
+  });
+  it("119로 넘어간 도움 요청 사건에는 '끝내기' 버튼 하나만 있고, 취소 유예(HELP_GRACE) 중이거나 조치가 있으면 없다(이슈 1094)", () => {
+    const help = { type: "HELP_REQUEST" as const, status: "ESCALATED_119" as const, emergencyCall: { trigger: "HELP_REQUEST" as const, isAccepted: true, acceptedAt: iso(-30) } };
+    expect(actionPanel(detail(help), time).buttons).toEqual([{ key: "FINISH_HELP", label: "끝내기", disabled: false }]);
+    // 접수 확인 전이어도 취소 유예가 아니면 끝낼 수 있다
+    expect(actionPanel(detail({ ...help, emergencyCall: null }), time).buttons.map((b) => b.key)).toEqual(["FINISH_HELP"]);
+    const grace = detail({ ...help, emergencyCall: null, chain: { ...detail().chain, step: null, timer: "HELP_GRACE" } });
+    expect(actionPanel(grace, time).buttons).toEqual([]);
+    expect(actionPanel(detail({ ...help, action: acted() }), time).buttons).toEqual([]);
+    // 낙상 사건의 119 단계는 그대로
+    expect(actionPanel(detail({ status: "ESCALATED_119" }), time).buttons.map((b) => b.key)).toEqual(["ON_SITE", "FALSE_ALARM"]);
   });
   it("canAct가 거짓이면 버튼 없이 보기 전용이다", () => {
     expect(actionPanel(detail({}, { canAct: false }), time)).toMatchObject({ viewOnly: true, buttons: [] });

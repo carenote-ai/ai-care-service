@@ -1,4 +1,5 @@
 # 이미지 빌드·ECR 푸시(SPEC-ci 2단계 2-1). main 에 병합되면 바뀐 서비스만 빌드해 커밋 SHA 태그로 올립니다.
+# 베이스 이미지(FROM)가 바뀐 서비스는 올리기 전에 Trivy 로 검사하고, 높음·치명이 있으면 올리지도 배포하지도 않습니다(#1082).
 # 빌드가 모두 성공하면 ai-care-deploy 의 이미지 태그를 바꿔 main 에 push 합니다(2-2). ArgoCD 가 그 커밋으로 다시 배포합니다.
 name: build
 
@@ -35,6 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       services: ${{ steps.pick.outputs.services }}
+      scan: ${{ steps.pick.outputs.scan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +61,11 @@ jobs:
           fi
           echo "빌드 대상: $s"
           echo "services=$s" >> "$GITHUB_OUTPUT"
+          # 마지막 성공 빌드와 비교하므로, 검사에서 막힌 베이스는 고치거나 되돌릴 때까지 다음 push 에서도 다시 검사합니다.
+          git merge-base --is-ancestor "${BASE:-none}" "$GITHUB_SHA" 2>/dev/null || BASE=""
+          scan=$(infra/scripts/base-changed.sh "$BASE" "$GITHUB_SHA" <<<"$s")
+          echo "이미지 검사 대상(베이스 변경): $scan"
+          echo "scan=$scan" >> "$GITHUB_OUTPUT"
 
   build:
     needs: changes
@@ -69,6 +76,11 @@ jobs:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.services) }}
+    env:
+      SCAN: ${{ contains(fromJSON(needs.changes.outputs.scan), matrix.service) }}
+      # security-scan.yml 과 같은 버전·해시입니다. 올릴 때 함께 바꿉니다.
+      TRIVY_VERSION: 0.69.3
+      TRIVY_SHA256: 1816b632dfe529869c740c0913e36bd1629cb7688bd5634f4a858c1d57c88b75 # trivy_0.69.3_Linux-64bit.tar.gz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -107,7 +119,9 @@ jobs:
           context: .
           file: ${{ steps.meta.outputs.dockerfile }}
           platforms: linux/amd64
-          push: true
+          # 검사 대상은 러너에만 두고(load), 아래 검사를 통과한 뒤 올립니다.
+          push: ${{ env.SCAN != 'true' }}
+          load: ${{ env.SCAN == 'true' }}
           # 증명(attestation)을 붙이면 태그가 이미지 인덱스를 가리켜 ECR 기본 스캔이 돌지 않고,
           # 실제 이미지가 태그 없는 항목이 되어 수명 주기 규칙(태그 없는 이미지 1일 뒤 삭제)에 걸립니다.
           provenance: false
@@ -115,10 +129,26 @@ jobs:
           tags: ${{ steps.meta.outputs.image }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: 베이스 변경 이미지 검사 (높음·치명이면 중단)
+        if: env.SCAN == 'true' && steps.meta.outputs.exists != 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
+            --no-progress --skip-version-check "$IMAGE"
+      - name: 검사 통과한 이미지 올리기
+        if: env.SCAN == 'true' && steps.meta.outputs.exists != 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: docker push "$IMAGE"
       - name: 실패 알림
         if: failure()
         run: |
-          infra/scripts/discord-notify.sh "🚨 이미지 빌드 실패: ${{ matrix.service }} (${GITHUB_SHA::7})"$'\n'"$RUN_URL"
+          infra/scripts/discord-notify.sh "🚨 이미지 빌드·검사 실패: ${{ matrix.service }} (${GITHUB_SHA::7})"$'\n'"$RUN_URL"
 
   deploy:
     needs: [changes, build]

@@ -34,7 +34,7 @@ import { createReportMock, type ReportMock } from "./reportsMock.js";
 import { mockStatistics } from "./statisticsMock.js";
 import { createSignupMock, type SignupDecision } from "./signupMock.js";
 import { createMockVisitLogs, type MockVisitLogs } from "./visitLogs.js";
-import { MOCK_ACCOUNTS, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, mockInbox, type MockAccount } from "./fixtures.js";
+import { MOCK_ACCOUNTS, MOCK_TEMP_PASSWORD, MOCK_HOME_SUMMARY, MOCK_LOCK_RETRY_AFTER_SEC, mockDashboard, mockGuardianRecipients, mockInbox, type MockAccount } from "./fixtures.js";
 
 export interface MockServerOptions {
   /** 접근 토큰이 살아 있는 시간(초). 실제 값은 서버의 `auth.access_token_ttl_min`입니다. */
@@ -1604,7 +1604,19 @@ export function createMockServer(options: MockServerOptions): MockServer {
     "DELETE /auth/sessions/current": (req) => logout(req),
     "GET /users/me": (req) => {
       const auth = authenticate(req);
-      return auth instanceof Response ? auth : ok(auth.account.me satisfies Me);
+      return auth instanceof Response ? auth : ok({ ...auth.account.me, mustChangePassword: auth.account.mustChangePassword ?? false } satisfies Me);
+    },
+    // 비밀번호 변경(`CM-011`, #163). mock은 비밀번호를 저장하지 않아, 임시 비밀번호 계정만 `MOCK_TEMP_PASSWORD`로 지금 비밀번호를 확인하고 같은 값을 거부합니다.
+    "PATCH /users/me": async (req) => {
+      const auth = authenticate(req);
+      if (auth instanceof Response) return auth;
+      const body = (await req.json().catch(() => null)) as { currentPassword?: unknown; newPassword?: unknown } | null;
+      if (typeof body?.currentPassword !== "string" || typeof body.newPassword !== "string") return fail("VALIDATION_FAILED");
+      if (auth.account.mustChangePassword && body.currentPassword !== MOCK_TEMP_PASSWORD) return fail("AUTH_INVALID_CREDENTIALS");
+      if (body.newPassword === body.currentPassword) return fail("VALIDATION_FAILED", { fields: [{ field: "newPassword", reason: "same_as_current" }] });
+      auth.account.mustChangePassword = false;
+      persist();
+      return ok({ mustChangePassword: false });
     },
     "GET /users/me/summary": (req) => {
       const auth = authenticate(req);

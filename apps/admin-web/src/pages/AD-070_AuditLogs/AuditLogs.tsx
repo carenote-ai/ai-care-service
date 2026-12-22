@@ -18,6 +18,8 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   ACCOUNT_REJECTED: "계정 · 가입 반려",
   LOGIN_LOCKED: "계정 · 로그인 실패 잠금",
   PASSWORD_RESET: "계정 · 비밀번호 초기화",
+  ACCOUNT_SUSPENDED: "계정 · 정지",
+  ACCOUNT_RESUMED: "계정 · 정지 해제",
   BACKUP_CODE_ISSUED: "계정 · 백업 코드 발급",
   BACKUP_CODE_USED: "계정 · 백업 코드 사용",
   ABSENCE_SET: "계정 · 부재 설정",

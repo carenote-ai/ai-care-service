@@ -165,7 +165,7 @@ export function featureRows(
   });
 }
 
-export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY" | "ESCALATE_CHAIN";
+export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY" | "ESCALATE_CHAIN" | "FINISH_HELP";
 
 export interface ActionButton {
   key: ActionButtonKey;
@@ -239,6 +239,7 @@ const LABEL = {
   falseAlarm: "오탐",
   call119: "119 신고",
   closeRecovery: "확인하고 끝내기",
+  finishHelp: "끝내기",
   lyingNormal: "정상(낮잠 등)",
   lyingVisit: "방문 필요",
   lyingEscalate: "낙상 체인으로 전환",
@@ -300,7 +301,7 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
 /**
  * 조치 버튼 자리(명세 05장 ST-020 상태별 변화). 버튼을 눌렀을 때의 동작과 확인 창은 `useActionFlow`(#132)가 붙입니다.
  * - `canAct`가 거짓: 버튼 없음
- * - 도움 요청 사건: 버튼 없음(조치를 묻지 않음, #1033)
+ * - 도움 요청 사건: 119 접수가 끝난 뒤(`ESCALATED_119`, 취소 유예 `HELP_GRACE` 아님)에 조치가 없으면 "끝내기" 하나만, 그 밖은 버튼 없음(#1033, #1094)
  * - 조치가 있음(다른 담당자가 조치함, 대응 중): 셋 가운데 "119 신고"만 켜짐
  * - 회복 확인 대기: "확인하고 끝내기"와 "119 신고"
  * - 119로 넘어감: "직접 대응"과 "오탐" 둘
@@ -311,8 +312,12 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
 export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) => string, nowMs?: number): ActionPanel {
   const acted = actedText(detail, formatTime);
   if (!detail.myPermissions.canAct) return { viewOnly: true, buttons: [], actedText: acted, blockedText: null };
-  // 도움 요청 형태는 조치를 묻지 않습니다(명세 05장 ST-020, F-DET-05 3번). 119는 서버가 바로 보내므로 "119 신고"도 두지 않습니다(#1033).
-  if (detail.type === "HELP_REQUEST") return { viewOnly: false, buttons: [], actedText: acted, blockedText: null };
+  // 도움 요청 형태는 119를 보내기 전에 조치를 묻지 않습니다(명세 05장 ST-020, F-DET-05 3번). 119는 서버가 바로 보내므로 "119 신고"도 두지 않습니다(#1033).
+  // 119로 넘어간 뒤에는 사건을 끝낼 길로 "끝내기" 하나만 둡니다(#1094). 취소 유예 5초 동안과 조치가 있는 뒤에는 없습니다.
+  if (detail.type === "HELP_REQUEST") {
+    const canFinish = detail.status === "ESCALATED_119" && detail.chain.timer !== "HELP_GRACE" && !detail.action;
+    return { viewOnly: false, buttons: canFinish ? [{ key: "FINISH_HELP", label: LABEL.finishHelp, disabled: false }] : [], actedText: acted, blockedText: null };
+  }
   if (detail.action) {
     if (isCall119Settled(detail)) return { viewOnly: false, actedText: acted, blockedText: null, buttons: [] };
     const lapsed = call119Lapsed(detail, nowMs);

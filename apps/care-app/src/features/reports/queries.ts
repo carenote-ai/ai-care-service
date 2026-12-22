@@ -171,11 +171,27 @@ export function useSupplementList() {
   });
 }
 
-export function useReportDeliveries(reportId: string) {
+/** 전달이 끝나기를 기다리는 동안 전달 현황을 다시 받는 간격(ms). */
+export const DELIVERY_REFRESH_MS = 3_000;
+
+/**
+ * 전달 현황. `PENDING` 줄이 있으면, 또는 방금 승인해서(`waitForFirst`) 줄이 아직 없으면 `DELIVERY_REFRESH_MS`마다 다시 받습니다.
+ * 모두 `DELIVERED`·`DELIVERY_FAILED`가 되면 멈춥니다.
+ */
+export function useReportDeliveries(reportId: string, waitForFirst = false) {
   const { api } = useServices();
   const { me } = useSession();
   const accountId = me?.id ?? "";
-  return useQuery({ queryKey: ["reportDeliveries", accountId, reportId], queryFn: () => api.listReportDeliveries(reportId), enabled: accountId !== "" });
+  return useQuery({
+    queryKey: ["reportDeliveries", accountId, reportId],
+    queryFn: () => api.listReportDeliveries(reportId),
+    enabled: accountId !== "",
+    refetchInterval: (q) => {
+      const items = q.state.data?.items;
+      if (!items) return false;
+      return items.some((item) => item.status === "PENDING") || (waitForFirst && items.length === 0) ? DELIVERY_REFRESH_MS : false;
+    },
+  });
 }
 
 /** 재전송. 어떤 결과든 전달 현황과 보고서 상태를 다시 받습니다. */

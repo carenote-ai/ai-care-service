@@ -402,7 +402,8 @@ describe("ST-030 새 사건으로 이어져 끝난 사건(이슈 401)", () => {
     expect(chained.textContent).not.toContain(" · 결과");
     expect(normal.textContent).toContain("조치 완료");
     expect(normal.textContent).toContain("조치 현장 대응결과 실제 낙상"); // 결과는 칩(읽기 이름 "결과 …")
-    expect(within(normal).getByText("실제 낙상").closest(".krds-badge")).toBeTruthy();
+    // 결과는 글 줄과 따로 칩 하나로 보이고, 칩의 읽기 이름은 "결과 …"입니다(칩 클래스 이름은 화면 코드 검사 규칙(#211) 때문에 쓰지 않음).
+    expect(within(normal).getByText("실제 낙상").textContent).toBe("결과 실제 낙상");
   });
 });
 

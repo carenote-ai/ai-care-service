@@ -1,0 +1,43 @@
+{
+  "$id": "ai-care/contracts/user-account-action-request.schema.json",
+  "title": "user-account-action-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "RESET_PASSWORD"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "SUSPEND"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "RESUME"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  ]
+}

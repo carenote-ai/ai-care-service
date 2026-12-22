@@ -56,6 +56,8 @@ export interface Me {
    * #86 전의 서버는 이 필드를 싣지 않으므로 없을 수도 있습니다.
    */
   rejectedReason?: string | null;
+  /** 임시 비밀번호로 초기화된 상태(`CM-011`, #163). 앱을 다시 열어 이어 가는 세션에서도 `CM-011`을 지키려고 봅니다. 옛 서버는 싣지 않습니다. */
+  mustChangePassword?: boolean;
 }
 
 /**
