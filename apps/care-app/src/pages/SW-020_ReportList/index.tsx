@@ -22,6 +22,12 @@ const isSelectable = (item: ReportListItem) => item.status === "PENDING_REVIEW" 
 const BULK_MAX = 100;
 
 const itemDate = (item: ReportListItem) => formatKstDate(item.reportDate ?? item.createdAt);
+/** 줄에 보이는 날짜: 올해면 연도를 뺍니다("12월 21일"). 화면 읽기 이름(`itemDate`)에는 연도를 남깁니다. */
+const itemDateShort = (item: ReportListItem) => {
+  const full = itemDate(item);
+  const thisYear = `${new Date().getFullYear()}년 `;
+  return full.startsWith(thisYear) ? full.slice(thisYear.length) : full;
+};
 
 function ReportRow({ item, checked, onCheck, checkColumn }: { item: ReportListItem; checked: boolean; onCheck: ((checked: boolean) => void) | null; checkColumn: boolean }) {
   return (
@@ -52,7 +58,7 @@ function ReportRow({ item, checked, onCheck, checkColumn }: { item: ReportListIt
             {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
           </>
         }
-        meta={itemDate(item)}
+        meta={itemDateShort(item)}
       />
     </li>
   );
