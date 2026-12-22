@@ -190,11 +190,12 @@ describe.skipIf(!TEST_DB_URL)("관리자의 계정 관리 (#163)", () => {
     expect(await auditOf("ACCOUNT_SUSPENDED", worker.id)).toHaveLength(0);
   });
 
-  it("관리자 아닌 사용자 403, 없는 계정 404, 자기 자신 정지 409, 정지된 계정 초기화 409", async () => {
+  it("관리자 아닌 사용자 403, 없는 계정 404, 자기 자신 정지·초기화 409, 정지된 계정 초기화 409", async () => {
     const worker = await makeUser("CARE_WORKER");
     expect((await patch(worker.id, { action: "SUSPEND" }, tokenOf(worker.id, "CARE_WORKER"))).statusCode).toBe(403);
     expect((await patch(randomUUID(), { action: "SUSPEND" })).statusCode).toBe(404);
     expect((await patch(adminId, { action: "SUSPEND" })).statusCode).toBe(409);
+    expect((await patch(adminId, { action: "RESET_PASSWORD" })).statusCode).toBe(409);
     const suspended = await makeUser("CARE_WORKER", "SUSPENDED");
     expect((await patch(suspended.id, { action: "RESET_PASSWORD" })).statusCode).toBe(409);
     expect((await patch(worker.id, { action: "DELETE" })).statusCode).toBe(400);

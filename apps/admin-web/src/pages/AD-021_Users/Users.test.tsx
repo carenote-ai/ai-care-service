@@ -138,3 +138,13 @@ describe("AD-021 사용자 목록 — 정지·해제", () => {
     expect(within(row("가상사용자01")).getByText("-")).toBeTruthy();
   });
 });
+
+describe("AD-021 사용자 목록 — 본인 줄", () => {
+  it("로그인한 관리자 본인 줄에는 초기화·정지 버튼이 없다", async () => {
+    open({ users: [member(1, { id: "00000000-0000-4000-8000-0000000000a1", role: "SOCIAL_WORKER" }), member(2)] });
+    await screen.findByRole("rowheader", { name: "가상사용자01" });
+    expect(screen.queryByRole("button", { name: "가상사용자01 임시 비밀번호 초기화" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "가상사용자01 정지" })).toBeNull();
+    expect(screen.getByRole("button", { name: "가상사용자02 임시 비밀번호 초기화" })).toBeTruthy();
+  });
+});

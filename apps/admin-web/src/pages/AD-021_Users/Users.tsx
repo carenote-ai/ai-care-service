@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, ListState, 
 import { Role, UserStatus, type AgencyOption, type UserListItem } from "@ai-care/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
-import { useServices } from "../../session/SessionProvider.js";
+import { useServices, useSession } from "../../session/SessionProvider.js";
 
 // 화면 문구는 명세 01장 4-4의 한국어 이름입니다.
 const ROLE_LABEL: Record<Role, string> = {
@@ -39,10 +39,11 @@ const ACTION_COPY = {
  * - 표: 이름, 역할, 기관, 상태, 전화번호(담당자·보호자. 이 화면에서만 봄, 01장 3), 처리. `status`·`role` 필터는 서버(`GET /users`)가 거릅니다.
  * - 임시 비밀번호 초기화: 확인 뒤 창에 임시 비밀번호를 한 번만 보여 줍니다. 창을 닫으면 화면 어디에도 남지 않고 다시 볼 수 없습니다. 관리자가 직접 전달합니다.
  * - 정지·해제: 확인 창을 거칩니다. 1·2차로 배정된 계정은 409 `USER_HAS_ALERT_ASSIGNMENT`로 막히고, 배정을 먼저 바꾸라고 안내합니다.
- * - 정지는 `ACTIVE` 계정(자기 자신 제외)만, 해제는 `SUSPENDED`만, 초기화는 `ACTIVE`만 누를 수 있습니다. 서버도 같은 검사를 합니다.
+ * - 정지는 `ACTIVE` 계정만, 해제는 `SUSPENDED`만, 초기화는 `ACTIVE`만 누를 수 있습니다. 자기 줄에는 정지·초기화 버튼이 없습니다(서버도 409). 서버도 같은 검사를 합니다.
  */
 export function Users() {
   const { api } = useServices();
+  const { me } = useSession();
   const [status, setStatus] = useState<UserStatus | "">("");
   const [role, setRole] = useState<Role | "">("");
   const [list, setList] = useState<ListLoad>({ kind: "loading" });
@@ -212,12 +213,12 @@ export function Users() {
                       <td className="py-2 pr-4">{u.phone ?? "-"}</td>
                       <td className="py-2">
                         <span className="flex flex-wrap gap-2">
-                          {u.status === "ACTIVE" ? (
+                          {u.status === "ACTIVE" && u.id !== me?.id ? (
                             <Button variant="secondary" size="small" onClick={() => open("reset", u)} aria-label={`${u.name} 임시 비밀번호 초기화`}>
                               비밀번호 초기화
                             </Button>
                           ) : null}
-                          {u.status === "ACTIVE" && u.role !== "ADMIN" ? (
+                          {u.status === "ACTIVE" && u.role !== "ADMIN" && u.id !== me?.id ? (
                             <Button variant="secondary" size="small" onClick={() => open("suspend", u)} aria-label={`${u.name} 정지`}>
                               정지
                             </Button>
@@ -282,7 +283,7 @@ export function Users() {
         {issued ? (
           <div className="flex flex-col gap-4">
             <p>{issued.name}님의 임시 비밀번호입니다. 이 창을 닫으면 다시 볼 수 없습니다. 본인에게 직접 전달해 주세요.</p>
-            <p className="text-big font-bold text-fg-strong" aria-label="임시 비밀번호 값">{issued.password}</p>
+            <p className="text-big font-bold text-fg-strong">{issued.password}</p>
             <Alert tone="info">이 비밀번호로 로그인하면 새 비밀번호를 정하는 화면이 먼저 열립니다.</Alert>
           </div>
         ) : null}
