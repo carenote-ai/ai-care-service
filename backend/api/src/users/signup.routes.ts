@@ -1,10 +1,11 @@
-import { ReapplicationRequest, SignupRequest, UserApprovalRequest, Uuid } from "@ai-care/contracts";
+import { ReapplicationRequest, SignupRequest, UserAccountActionRequest, UserApprovalRequest, Uuid } from "@ai-care/contracts";
 import { ok } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import { createGuardianSignupService } from "../guardians/guardian-signup.service.js";
+import { createAccountService } from "./account.service.js";
 import { createSignupRateLimit, type SignupRateLimitDeps } from "./signup-rate-limit.js";
 import { createSignupService, type SignupDeps } from "./signup.service.js";
 
@@ -22,6 +23,7 @@ const STAFF = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 
 export function signupRoutes(deps: SignupRoutesDeps) {
   const service = createSignupService(deps);
+  const account = createAccountService(deps);
   const guardianSignup = createGuardianSignupService(deps);
   const guard = createAccessGuard(deps);
   const checkSignupRate = createSignupRateLimit({ ...deps.rateLimit, logger: deps.logger });
@@ -63,6 +65,27 @@ export function signupRoutes(deps: SignupRoutesDeps) {
       },
       async (request) =>
         ok(request.traceId, await service.decide(requireAuthUser(request), request.params.userId, request.body, request.traceId)),
+    );
+
+    // `PATCH /users/{userId}`(관리자): 임시 비밀번호 초기화·정지·해제(F-AUTH-09, #163). 임시 비밀번호는 이 응답에만 한 번 실립니다.
+    app.patch(
+      "/users/:userId",
+      {
+        schema: {
+          tags: ["users"],
+          summary:
+            "관리자의 계정 관리: 임시 비밀번호 초기화(응답에 한 번만), 정지·해제. 상태 변경·갱신 토큰 폐기·감사 로그가 한 트랜잭션. 1·2차 배정 계정 정지는 409 USER_HAS_ALERT_ASSIGNMENT",
+          params,
+          body: UserAccountActionRequest,
+        },
+        onRequest: guard({ roles: ["ADMIN"] }),
+      },
+      async (request, reply) => {
+        const data = await account.act(requireAuthUser(request).userId, request.params.userId, request.body, request.traceId);
+        // 임시 비밀번호가 담길 수 있어 어디에도 저장하지 않게 합니다.
+        reply.header("cache-control", "no-store");
+        return ok(request.traceId, data);
+      },
     );
 
     app.post(

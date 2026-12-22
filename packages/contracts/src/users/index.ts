@@ -9,7 +9,8 @@
 // 명세에 필드 이름이 없어 이 파일에서 정한 이름(명세 반영 PR 전까지 `[제안]`):
 // `id`, `name`, `role`, `status`, `agencyId`, `appliedAt`, `loginId`, `password`, `phone`, `termsVersion`, `isTermsAgreed`, `isPrivacyAgreed`,
 // `decision`(`APPROVE`·`REJECT`), `reason`, `rejectedReason`, `approvedAt`.
-// 목록 항목에는 전화번호·로그인 ID·이메일을 싣지 않습니다(허용 목록). 관리자 사용자 목록(`AD-021`)의 전화번호 열은 그 이슈가 따로 정합니다.
+// 목록 항목에는 로그인 ID·이메일을 싣지 않습니다(허용 목록). 전화번호는 관리자 목록(`AD-021`)에만 싣습니다(#163).
+// - `PATCH /users/{userId}` (관리자): 임시 비밀번호 초기화·정지·해제(F-AUTH-09, #163).
 import { z } from "zod";
 import { CursorQuery, DateTime, Uuid } from "../common.js";
 import { GuardianInviteCode, GuardianRelationship } from "../guardians/index.js";
@@ -36,6 +37,13 @@ export const UserListItem = z.looseObject({
    * 옛 서버의 응답도 읽도록 선택으로 둡니다(회의1202 14번).
    */
   appliedAt: DateTime.optional(),
+  /**
+   * 전화번호. 관리자 `GET /users`만 싣습니다(`AD-021`, 명세 01장 3). 담당자·보호자가 아니거나 값이 없으면 `null`.
+   * 옛 서버의 응답도 읽도록 선택으로 둡니다. `[제안]` (이슈 #163)
+   */
+  phone: z.string().nullable().optional(),
+  /** 임시 비밀번호로 초기화된 뒤 아직 새 비밀번호를 정하지 않았는가(`AD-021`의 표시). `[제안]` (이슈 #163) */
+  mustChangePassword: z.boolean().optional(),
 });
 export type UserListItem = z.infer<typeof UserListItem>;
 
@@ -169,6 +177,32 @@ export const UserApprovalResponse = z.looseObject({
   rejectedReason: z.string().nullable(),
 });
 export type UserApprovalResponse = z.infer<typeof UserApprovalResponse>;
+
+// ── 관리자의 계정 관리 (F-AUTH-09, 이슈 #163) ──
+// 명세에 필드 이름이 없어 이 파일에서 정한 이름(`[제안]`): `action`(`RESET_PASSWORD`·`SUSPEND`·`RESUME`), `temporaryPassword`, `mustChangePassword`.
+
+/**
+ * `PATCH /users/{userId}` 본문 (관리자).
+ * - `RESET_PASSWORD`: 임시 비밀번호로 바꾸고 `mustChangePassword`를 켭니다. 응답에 임시 비밀번호가 한 번만 옵니다.
+ * - `SUSPEND`: `ACTIVE` → `SUSPENDED`. 1·2차로 배정된 계정은 409 `USER_HAS_ALERT_ASSIGNMENT`.
+ * - `RESUME`: `SUSPENDED` → `ACTIVE`.
+ * 상태가 맞지 않으면 409 `USER_STATUS_CONFLICT`입니다. 자기 자신은 정지할 수 없습니다(409).
+ */
+export const UserAccountActionRequest = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("RESET_PASSWORD") }),
+  z.object({ action: z.literal("SUSPEND") }),
+  z.object({ action: z.literal("RESUME") }),
+]);
+export type UserAccountActionRequest = z.infer<typeof UserAccountActionRequest>;
+
+/** `PATCH /users/{userId}` 응답의 `data`. `temporaryPassword`는 `RESET_PASSWORD`일 때만 있고 다시 조회할 수 없습니다. */
+export const UserAccountActionResponse = z.looseObject({
+  id: Uuid,
+  status: UserStatus,
+  mustChangePassword: z.boolean(),
+  temporaryPassword: z.string().nullable(),
+});
+export type UserAccountActionResponse = z.infer<typeof UserAccountActionResponse>;
 
 // ── 담당자 부재 (F-RCP-06, `P2`) ──
 // 명세 02 F-RCP-06, 06장 2-1, 07장 `user_absences`(v0.12 `[제안]`, 부록 B 101번 G-06). 생활지원사·사회복지사만 부릅니다.

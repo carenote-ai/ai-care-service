@@ -180,7 +180,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (options.auth) {
         await v1.register(authRoutes(options.auth));
-        await v1.register(userRoutes(options.auth));
+        await v1.register(userRoutes(options.auth, options.signup?.cipher));
         await v1.register(auditLogRoutes(options.auth));
       }
       if (options.signup) {

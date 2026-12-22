@@ -1,5 +1,5 @@
 import { UserAbsenceRequest, UserListQuery } from "@ai-care/contracts";
-import { ok, okList } from "@ai-care/shared";
+import { ok, okList, type FieldCipher } from "@ai-care/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
@@ -16,7 +16,7 @@ import { getMe, listUsers } from "./users.service.js";
 /** 부재를 설정할 수 있는 역할(06장 2-1 "CW, SW"). */
 const ABSENCE_ROLES = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
 
-export function userRoutes(deps: AuthDeps) {
+export function userRoutes(deps: AuthDeps, cipher?: FieldCipher) {
   const guard = createAccessGuard(deps);
   const absence = createAbsenceService(deps.db);
 
@@ -95,7 +95,7 @@ export function userRoutes(deps: AuthDeps) {
         onRequest: guard({ roles: ["ADMIN"] }),
       },
       async (request, reply) => {
-        const { items, nextCursor } = await listUsers(deps.db, requireAuthUser(request).userId, request.query);
+        const { items, nextCursor } = await listUsers(deps.db, requireAuthUser(request).userId, request.query, cipher);
         reply.header("cache-control", "no-store");
         return okList(request.traceId, items, nextCursor);
       },
