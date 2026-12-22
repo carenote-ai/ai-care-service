@@ -491,6 +491,9 @@ export interface ListPageRow {
   timerDueAt: Date | null;
   outcome: IncidentRow["outcome"];
   closeMethod: IncidentRow["closeMethod"];
+  /** 모의 낙상의 각본과 누른 관리자(F-ADM-05). 관리자 응답에만 싣습니다(06장 3-11). */
+  mockFallScenario: IncidentRow["mockFallScenario"];
+  mockFallRequestedBy: IncidentRow["mockFallRequestedBy"];
 }
 
 /** 쪽에 들어간 사건의 줄 내용. 상세 주소·전화번호·건강정보 칸은 읽지 않습니다. */
@@ -513,6 +516,8 @@ export async function listPageRows(db: DbReader, incidentIds: readonly string[])
       timerDueAt: incidents.timerDueAt,
       outcome: incidents.outcome,
       closeMethod: incidents.closeMethod,
+      mockFallScenario: incidents.mockFallScenario,
+      mockFallRequestedBy: incidents.mockFallRequestedBy,
     })
     .from(incidents)
     .innerJoin(recipients, eq(recipients.id, incidents.recipientId))
