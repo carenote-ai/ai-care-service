@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReportDeliveryItem, ReportStatus } from "@ai-care/contracts";
+import { DELIVERY_REFRESH_MS } from "./queries.js";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
 
 afterEach(() => {
@@ -86,5 +87,45 @@ describe("SW-033 전달 현황", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "다시 보내기" }));
     await waitFor(() => expect(card("보호자 보호1").textContent).toContain("보내는 중"));
     expect(resend).toHaveBeenCalledTimes(1);
+  });
+
+  it("보호자 열람 시각이 없으면 아직 열람하지 않음이 보인다", async () => {
+    await open("DELIVERED", [item(1, { status: "DELIVERED", failureReason: null, deliveredAt: "2026-12-07T09:00:00+09:00" })]);
+    expect(card("보호자 보호1").textContent).toContain("아직 열람하지 않음");
+  });
+
+  describe("승인 직후", () => {
+    async function openApproved() {
+      const harness = createHarness();
+      renderApp("/", harness);
+      fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
+      fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+      fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+      await waitFor(() => expect(screen.queryByLabelText("로그인 ID")).toBeNull());
+      harness.server.reports.setDeliveries(REPORT_ID, "DELIVERED", [item(1, {})]);
+      const list = vi.spyOn(harness.services.api, "listReportDeliveries");
+      const pending = item(1, { status: "PENDING", failureReason: null });
+      const done = item(1, { status: "DELIVERED", failureReason: null, deliveredAt: "2026-12-07T09:00:00+09:00" });
+      list.mockResolvedValueOnce({ status: "DELIVERED", items: [] }).mockResolvedValueOnce({ status: "DELIVERED", items: [pending] }).mockResolvedValue({ status: "DELIVERED", items: [done] });
+      await act(() => router.navigate!(`/sw/reports/${REPORT_ID}/deliveries`, { state: { approved: true } }));
+      return list;
+    }
+
+    it("전달 줄이 없으면 보내는 중이 보이고, 끝나면 새로고침 없이 결과가 보이며 다시 받기를 멈춘다", async () => {
+      const list = await openApproved();
+      await screen.findByText("보내는 중입니다. 잠시만 기다려 주세요.");
+      expect(screen.queryByText("전달 기록이 없습니다.")).toBeNull();
+      await waitFor(() => expect(card("보호자 보호1").textContent).toContain("보내는 중"), { timeout: DELIVERY_REFRESH_MS * 2 });
+      await waitFor(() => expect(card("보호자 보호1").textContent).toContain("전달됨"), { timeout: DELIVERY_REFRESH_MS * 2 });
+      const calls = list.mock.calls.length;
+      await new Promise((r) => setTimeout(r, DELIVERY_REFRESH_MS + 500));
+      expect(list.mock.calls.length).toBe(calls);
+    }, 20_000);
+
+    it("승인했습니다 안내는 기록의 state를 지워 새로고침에서 다시 보이지 않는다", async () => {
+      await openApproved();
+      await screen.findByText("승인했습니다.");
+      await waitFor(() => expect(router.location?.state).toBeNull());
+    });
   });
 });
