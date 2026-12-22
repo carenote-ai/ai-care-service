@@ -27,7 +27,7 @@ export const ACTIVATION_FIRST_TODO: Record<ActivationMissing, string> = {
   ASSIGNMENT: "담당자 배정",
   COLLECTION_CONSENT: "수집 동의",
   HEALTH_CONSENT: "건강정보 동의",
-  ONLINE_DEVICE: "감지 폰 등록",
+  ONLINE_DEVICE: "감지 폰 켜기",
   ALERT_UNREACHABLE: "알림 권한",
 };
 

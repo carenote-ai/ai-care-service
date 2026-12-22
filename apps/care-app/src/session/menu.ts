@@ -17,7 +17,7 @@ export interface MenuEntry {
 }
 
 const INCIDENTS: MenuEntry = { screenId: "ST-030", label: "사건", icon: "urgent-danger", path: ROUTES.incidents, enabled: true };
-const NOTIFICATIONS: MenuEntry = { screenId: "CM-050", label: "알림", icon: "tooltip", path: ROUTES.notifications, enabled: true };
+const NOTIFICATIONS: MenuEntry = { screenId: "CM-050", label: "알림", icon: "bell", path: ROUTES.notifications, enabled: true };
 const MY_INFO: MenuEntry = { screenId: "CM-060", label: "내 정보", icon: "my", path: ROUTES.myInfo, enabled: true };
 
 const MENUS: Partial<Record<Role, readonly MenuEntry[]>> = {
@@ -33,7 +33,7 @@ const MENUS: Partial<Record<Role, readonly MenuEntry[]>> = {
     { screenId: "SW-010", label: "대시보드", icon: "bread-home", path: ROUTES.socialWorkerHome, enabled: true },
     { screenId: "SW-020", label: "보고서", icon: "file", path: ROUTES.socialWorkerReports, enabled: true },
     INCIDENTS,
-    { screenId: "SW-040", label: "통계", icon: "information-fill", path: ROUTES.statistics, enabled: true, wideOnly: true },
+    { screenId: "SW-040", label: "통계", icon: "chart", path: ROUTES.statistics, enabled: true, wideOnly: true },
     NOTIFICATIONS,
     MY_INFO,
   ],

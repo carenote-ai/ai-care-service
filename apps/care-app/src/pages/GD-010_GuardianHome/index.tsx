@@ -3,12 +3,13 @@ import { Alert, Badge, Button, Card, ForbiddenNotice, formatKstDate, Icon, IconR
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
-import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useGuardianRecipients } from "../../features/home/queries.js";
 import { useRecentGuardianReports } from "../../features/reports/guardianQueries.js";
 import { GuardianReportRows } from "../../features/reports/GuardianReportRows.js";
 import { ROUTES } from "../../routes.js";
+import { useSession } from "../../session/SessionProvider.js";
+import { roleHome } from "../../session/destination.js";
 
 /** 어르신마다 기관이 같으면 한 번만 보이도록 이름·번호가 같은 기관을 합칩니다. */
 function distinctAgencies(items: readonly GuardianRecipientListItem[]): GuardianRecipientListItem["agency"][] {
@@ -35,6 +36,7 @@ function RecentReports() {
  */
 export function GuardianHome() {
   const navigate = useNavigate();
+  const { me } = useSession();
   const recipients = useGuardianRecipients();
   const items = recipients.data ?? [];
   const needsCheck = items.filter((item) => item.activeIncident !== null);
@@ -45,7 +47,7 @@ export function GuardianHome() {
       {recipients.isPending ? (
         <ListState state="loading" />
       ) : recipients.isError && isForbidden(recipients.error) ? (
-        <ForbiddenNotice onHome={() => navigate(ROUTES.guardianHome)} />
+        <ForbiddenNotice onHome={() => navigate(roleHome(me?.role))} />
       ) : recipients.isError ? (
         <ListState state="error" onRetry={() => void recipients.refetch()} />
       ) : items.length === 0 ? (
@@ -61,16 +63,21 @@ export function GuardianHome() {
       ) : (
         <>
           {needsCheck.length > 0 ? (
-            <Alert tone="danger" title="확인이 필요합니다">
-              <p>{needsCheck.map((item) => item.name).join(", ")} 님의 상태를 확인하고 있습니다.</p>
-              <p className="text-big font-bold">응급 시 직접 119에 신고하세요</p>
-              <div className="flex flex-col gap-2">
-              {needsCheck.map((item) => (
+            <Alert
+              tone="danger"
+              icon={false}
+              title="확인이 필요합니다"
+              actions={needsCheck.map((item) => (
                 <Button key={item.id} block variant="danger" onClick={() => navigate(ROUTES.guardianIncident(item.activeIncident!.id))}>
                   {needsCheck.length > 1 ? `${item.name} 님 상황 보기` : "상황 보기"}
                 </Button>
               ))}
-              </div>
+            >
+              <p>{needsCheck.map((item) => item.name).join(", ")} 님의 상태를 확인하고 있습니다.</p>
+              <p className="cn-alert-callout">
+                <Icon name="call-fill" />
+                응급 시 직접 119에 신고하세요
+              </p>
             </Alert>
           ) : null}
 
@@ -92,7 +99,7 @@ export function GuardianHome() {
                   action={
                     item.phone ? (
                       <a className="cn-circle call" href={`tel:${item.phone}`} aria-label={`${item.name} 님께 전화 걸기`}>
-                        <Icon name="call" />
+                        <Icon name="call-fill" />
                       </a>
                     ) : null
                   }
@@ -109,15 +116,14 @@ export function GuardianHome() {
             <ul className="flex flex-col gap-3">
               {distinctAgencies(items).map((agency) => (
                 <li key={`${agency.name}${agency.phone}`}>
-                  <a className="block no-underline" href={`tel:${agency.phone}`} aria-label={`${agency.name} ${agency.phone} 전화 걸기`}>
-                    <IconRow title={agency.name} sub={agency.phone} trailing="call" />
+                  <a className="cn-iconrow-link" href={`tel:${agency.phone}`} aria-label={`${agency.name} ${agency.phone} 전화 걸기`}>
+                    <IconRow title={agency.name} sub={agency.phone} trailing="call-fill" />
                   </a>
                 </li>
               ))}
             </ul>
           </Card>
 
-          <ReportChatEntry />
         </>
       )}
     </AppShell>

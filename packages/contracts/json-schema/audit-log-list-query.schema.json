@@ -36,6 +36,8 @@
         "ACCOUNT_REJECTED",
         "LOGIN_LOCKED",
         "PASSWORD_RESET",
+        "ACCOUNT_SUSPENDED",
+        "ACCOUNT_RESUMED",
         "BACKUP_CODE_ISSUED",
         "BACKUP_CODE_USED",
         "ABSENCE_SET",

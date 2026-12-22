@@ -173,6 +173,22 @@ describe.skipIf(!TEST_DB_URL)("테스트 계정과 시드 데이터 (#89)", () =
     expect(DailyReportContent.safeParse(daily.content).success).toBe(true);
     expect(IncidentReportContent.safeParse(incident.content).success).toBe(true);
     expect(incident.incidentId).toBe(SEED_IDS.incidents.resolved);
+
+    // 검토 화면(SW-031)·전달본 미리 보기(SW-034)가 값을 그대로 보이므로 영문 코드가 없어야 합니다(#1034).
+    const content = IncidentReportContent.parse(incident.content);
+    const text = JSON.stringify({ ...content, accident: { ...content.accident, occurredAt: "", foundAt: "", timeline: [], actions: [] } });
+    expect(text).not.toMatch(/FALL|REAL_FALL|RESOLVED|VISIT|ON_SITE|BASIC|INTENSIVE/);
+    expect(content.accident.accidentTypes).toEqual(["위기 예방(대응) 사례", "기타(낙상 의심)"]);
+    expect(content.result).toMatchObject({ outcome: "실제 낙상", closedBy: "가상지원사A (방문)" });
+    // 요약·사고 장소가 사건을 감지한 카메라(안방)와 같습니다.
+    const [camera] = await db
+      .select({ label: devices.label })
+      .from(incidentDevices)
+      .innerJoin(devices, eq(devices.id, incidentDevices.deviceId))
+      .where(eq(incidentDevices.incidentId, SEED_IDS.incidents.resolved));
+    expect(camera!.label).toBe("안방");
+    expect(content.accident.place).toBe(camera!.label);
+    expect(content.summary).toMatchObject({ where: camera!.label });
   });
 
   it("지난 사건 둘에 감지한 카메라가 하나씩 붙고 사건 시각·사건 이벤트와 맞는다 (#280)", async () => {

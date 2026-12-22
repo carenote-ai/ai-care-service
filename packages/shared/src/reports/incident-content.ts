@@ -110,8 +110,9 @@ export interface EvidenceThresholds {
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
-/** 특징마다 "측정 · 기준 · 점수" 한 줄. 판정 규칙은 서버 재계산(`recomputeFallScore`, F-DET-02 표)과 같습니다. */
-function featureLines(features: unknown, fall: EvidenceThresholds): string[] {
+/** 특징마다 "측정 · 기준 · 점수" 한 줄. 판정 규칙은 서버 재계산(`recomputeFallScore`, F-DET-02 표)과 같습니다. 기준이 없으면(시드 예시) 줄을 만들지 않습니다. */
+function featureLines(features: unknown, fall: EvidenceThresholds | null): string[] {
+  if (fall === null) return [];
   const f = (typeof features === "object" && features !== null ? features : {}) as Record<string, unknown>;
   const num = (key: string): number | null => (typeof f[key] === "number" ? (f[key] as number) : null);
   const lines: string[] = [];
@@ -164,7 +165,8 @@ export interface IncidentReportSource {
   emergencyTrigger: IncidentHandlingInput["emergencyTrigger"];
   /** 감지한 카메라의 위치 이름과 기기 상태 줄 */
   devices: Array<{ label: string; detectedAt: Date }>;
-  fall: EvidenceThresholds;
+  /** 구성 5 특징값 기준. 설정 파일을 읽지 않는 시드 예시(#1034)는 특징값이 없어 `null`을 줍니다. */
+  fall: EvidenceThresholds | null;
   /** 반려 뒤 보완에서 조치한 담당자가 쓴 입력 칸(#178). 없으면 `null` */
   supplement: IncidentReportSupplement | null;
 }

@@ -242,6 +242,21 @@ describe("영상 송출 화질 키 (F-LIVE-03 7번, 부록 B 365번, #1019)", ()
   });
 });
 
+describe("느려짐 뒤 송출 재개 지연 키 (F-DET-07, 부록 B 366번, #1017)", () => {
+  it("live.stream_resume_hold_sec가 120초다 (운영·시연 프로필 모두)", () => {
+    for (const profile of ["operation", "demo"] as const) {
+      expect(loadConfig({ profile }).live.stream_resume_hold_sec).toBe(120);
+    }
+  });
+
+  it("키가 빠지거나 0·음수·소수·문자이면 실패한다", () => {
+    expect(problemKeys(() => parseWith((raw) => { delete raw.common.live.stream_resume_hold_sec; }))).toContain("common.live.stream_resume_hold_sec");
+    for (const value of [0, -1, 1.5, "120"]) {
+      expect(problemKeys(() => parseWith((raw) => { raw.common.live.stream_resume_hold_sec = value; })), String(value)).toContain("common.live.stream_resume_hold_sec");
+    }
+  });
+});
+
 describe("감사 로그 비상 기록 키 (#81, 보안 확인 12/9)", () => {
   it("명세의 값 2초와 10분이 들어 있다 (운영·시연 프로필 모두)", () => {
     for (const profile of ["operation", "demo"] as const) {

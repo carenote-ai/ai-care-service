@@ -194,8 +194,11 @@ export function StaffAssignment() {
             {UNREACHABLE_WARNING}
           </Alert>
         ) : null}
-        <fieldset className="flex flex-col gap-3">
-          <legend className="font-bold text-fg-strong">함께 볼 담당자</legend>
+        {/* KRDS는 `legend`를 화면에서 숨기므로 보이는 제목을 두고 묶음 이름으로 잇습니다. */}
+        <div role="group" aria-labelledby="staff-assignment-members-title" className="flex flex-col gap-3">
+          <p id="staff-assignment-members-title" className="font-bold text-fg-strong">
+            함께 볼 담당자
+          </p>
           {others.length === 0 ? <p className="text-meta text-fg-subtle">더 고를 사람이 없습니다.</p> : null}
           {others.map((p) =>
             p.userId === selfId ? (
@@ -205,7 +208,7 @@ export function StaffAssignment() {
               <Checkbox key={p.userId} label={personLabel(p, selfId)} checked={members.has(p.userId)} onChange={(e) => toggleMember(p.userId, e.target.checked)} />
             ),
           )}
-        </fieldset>
+        </div>
       </Card>
 
       <div className="flex gap-4">

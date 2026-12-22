@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Card, formatKstDateTime, ListState, Modal, QrCode
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { canMakeRegistrationQr } from "../../features/devices/qrPayload.js";
-import { recipientPhoneQrText } from "../../features/devices/recipientPhoneQr.js";
+import { recipientPhoneQrText, recipientPhoneServerUrl } from "../../features/devices/recipientPhoneQr.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 /** 등록 여부를 다시 묻는 간격. 기기 등록 QR 창(`AD-043`)과 같은 3초입니다. */
@@ -47,7 +47,7 @@ export function RecipientPhoneTab({ recipientId }: { recipientId: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [pollFailed, setPollFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [canMakeQr] = useState(() => canMakeRegistrationQr());
+  const [canMakeQr] = useState(() => canMakeRegistrationQr(recipientPhoneServerUrl()));
   const [confirming, setConfirming] = useState<RecipientDeviceListItem | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

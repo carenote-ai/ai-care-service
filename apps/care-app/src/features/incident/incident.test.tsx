@@ -111,6 +111,29 @@ describe("ST-020 사건 대응: 위쪽 정보", () => {
   });
 });
 
+describe("ST-020 사건 대응: 도움 요청 형태(이슈 1033)", () => {
+  it("직접 대응·오탐·119 신고 버튼은 없고 '끝내기' 하나만 있다. 점수 대신 도움 요청 문장과 접수 상태를 보인다(이슈 1094)", async () => {
+    await openIncident(INCIDENT_SCENARIOS.help);
+    await respond();
+    expect(screen.getAllByText("도움 요청").length).toBeGreaterThan(0);
+    expect(screen.getByText("도움 요청 버튼을 눌렀습니다. 119에 신고합니다")).toBeTruthy();
+    expect(screen.getByText("119 신고됨")).toBeTruthy();
+    expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
+    expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["끝내기"]);
+    for (const name of ["직접 대응", "오탐", "119 신고"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "의심 점수" })).toBeNull();
+  });
+
+  it("낙상 전후 10초 재생 자리가 없고, 카메라가 없으면 빈 카메라 줄을 두지 않는다", async () => {
+    await openIncident(INCIDENT_SCENARIOS.help);
+    await respond();
+    expect(screen.getByText("홍○○")).toBeTruthy();
+    expect(screen.queryByText("낙상 전후 10초")).toBeNull();
+    expect(screen.queryByText("재생할 움직임 기록이 없습니다")).toBeNull();
+    expect(screen.queryByText("카메라")).toBeNull();
+  });
+});
+
 describe("ST-020 사건 대응: 상태별 변화", () => {
   it("다른 담당자가 조치했으면 누가 언제 조치했는지 알리고 현장 대응·오탐 버튼은 막히고 119 신고만 켜져 있다", async () => {
     await openIncident(INCIDENT_SCENARIOS.otherActed);
@@ -154,6 +177,15 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "119에 전화하기" })).toBeNull();
     expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["직접 대응", "오탐"]);
+  });
+
+  it("'119에 자동 신고했습니다(모의)' 띠는 빨간 색을 두고 실패(X) 아이콘 대신 안내 아이콘을 쓴다(이슈 1098)", async () => {
+    await openIncident(INCIDENT_SCENARIOS.callAccepted);
+    await respond();
+    const alert = screen.getByText("119에 자동 신고했습니다(모의)").closest(".cn-alert")!;
+    expect(alert.classList.contains("danger")).toBe(true);
+    expect(alert.querySelector(".ico-error-fill")).toBeNull();
+    expect(alert.querySelector(".ico-information-fill")).not.toBeNull();
   });
 
   it("자동 119 접수 뒤 현장 대응으로 끝나도 '119 신고됨'과 자동 신고 띠가 남고 '119 신고' 버튼이 없다(이슈 374)", async () => {
@@ -637,8 +669,9 @@ describe("낙상 전후 10초 스켈레톤 재생 (ST-020·ST-031, 명세 03 F-I
   });
 
   it("좌표가 없는 사건은 기록이 없다고 알린다", async () => {
-    await openIncident(INCIDENT_SCENARIOS.help);
-    await respond();
+    // 도움 요청의 사건 대응(ST-020)에는 재생 자리가 없어(이슈 1033) 사건 기록에서 본다
+    await openIncident({ ...INCIDENT_SCENARIOS.record, type: "HELP_REQUEST" });
+    await record();
     expect(await screen.findByText("재생할 움직임 기록이 없습니다")).toBeTruthy();
   });
 });

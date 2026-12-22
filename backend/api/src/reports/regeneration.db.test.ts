@@ -189,8 +189,8 @@ describe.skipIf(!TEST_DB_URL)("보고서 재생성 (#188)", () => {
     expect(byWriter.status).toBe(403);
     expect(byWriter.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
     const byStranger = await request("POST", `/reports/${w.report.id}/regeneration`, stranger);
-    expect(byStranger.status).toBe(403);
-    expect(byStranger.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(byStranger.status).toBe(404);
+    expect(byStranger.body.error?.code).toBe("RESOURCE_NOT_FOUND");
     expect((await request("POST", `/reports/${w.report.id}/regeneration`, guardian)).status).toBe(403);
     expect(await reportOf(w.report.id)).toMatchObject({ status: "PENDING_REVIEW", revision: 1 });
     expect(await revisionsOf(w.report.id)).toHaveLength(0);

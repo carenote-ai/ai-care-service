@@ -32,6 +32,18 @@ describe("listDashboardRecipients", () => {
   });
 });
 
+describe("listDashboardRecipients: 21명 이상 (이슈 1068)", () => {
+  it("첫 쪽만 받지 않고 커서를 따라 모두 받는다", async () => {
+    const all = Array.from({ length: 25 }, (_, i) => ({ ...dashboardItem, id: `10000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}` }));
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const from = Number(new URL(String(input), "http://x").searchParams.get("cursor") ?? 0);
+      return new Response(JSON.stringify({ data: all.slice(from, from + 20), meta: { nextCursor: from + 20 < all.length ? String(from + 20) : null, traceId: "t" } }), { status: 200 });
+    }) as typeof fetch;
+    const items = await listDashboardRecipients(createHttp({ baseUrl: "/api/v1", fetch: fetchImpl, appVersion: "0.0.0" }));
+    expect(items).toHaveLength(25);
+  });
+});
+
 describe("listGuardianRecipients", () => {
   const item = {
     id: dashboardItem.id,

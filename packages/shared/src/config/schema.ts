@@ -197,9 +197,21 @@ const commonShape = {
     incident_unreachable_stop_min: posInt,
     min_supported_app_version: nullableVersion,
   }),
+  /** API 앞 프록시 단계 수(Fastify `trustProxy`). 운영은 ALB 한 단계(12/16 인프라 확인, #641) */
+  http: z.strictObject({ trust_proxy_hops: posInt }),
   realtime: z.strictObject({ ws_ping_interval_sec: posInt }),
-  /** 실시간 열람. `video_width`·`video_height`·`video_fps`는 감지 앱의 영상 송출 화질이고 감지 설정 응답(`detection.live`)으로 갑니다 (F-LIVE-03 7번, 부록 B 365번, #1019). */
-  live: z.strictObject({ video_fallback_sec: posInt, ws_ticket_ttl_sec: posInt, video_width: posInt, video_height: posInt, video_fps: posInt }),
+  /**
+   * 실시간 열람. `video_width`·`video_height`·`video_fps`는 감지 앱의 영상 송출 화질이고 감지 설정 응답(`detection.live`)으로 갑니다 (F-LIVE-03 7번, 부록 B 365번, #1019).
+   * `stream_resume_hold_sec`는 느려져 멈춘 송출을 다시 보내기 전의 지연이고 같은 응답으로 갑니다 (F-DET-07, 부록 B 366번, #1017).
+   */
+  live: z.strictObject({
+    video_fallback_sec: posInt,
+    ws_ticket_ttl_sec: posInt,
+    video_width: posInt,
+    video_height: posInt,
+    video_fps: posInt,
+    stream_resume_hold_sec: posInt,
+  }),
   report: z.strictObject({
     daily_batch_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     daily_backfill_day: posInt,
@@ -233,6 +245,10 @@ const commonShape = {
     admin_code_ttl_min: posInt,
     admin_code_max_attempts: posInt,
     admin_code_resend_sec: posInt,
+    /** 가입 API를 같은 IP에서 1분에 받는 최대 횟수. `[제안]` 보안 확인 전 (#641, 부록 B 27번) */
+    signup_rate_per_min: posInt,
+    /** 가입 횟수를 세는 Redis 응답을 기다리는 최대 시간(초). 넘으면 세지 않고 가입을 받음. `[제안]` 보안 확인 전 (#641, 부록 B 27번) */
+    signup_rate_redis_timeout_sec: posInt,
     min_supported_version: nullableVersion,
     security_blocked_version: nullableVersion,
   }),
@@ -329,6 +345,7 @@ export const configSchema = z
     security: commonShape.security,
     incident: commonShape.incident,
     device: commonShape.device,
+    http: commonShape.http,
     realtime: commonShape.realtime,
     live: commonShape.live,
     report: commonShape.report,

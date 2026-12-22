@@ -20,7 +20,7 @@ output "media_security_group_id" {
   value = aws_security_group.media.id
 }
 
-output "nat_public_ip" {
-  description = "노드가 인터넷으로 나갈 때의 출발지 IP (외부 서비스 허용 목록용)"
-  value       = aws_eip.nat.public_ip
+output "nat_public_ips" {
+  description = "노드가 인터넷으로 나갈 때의 AZ별 출발지 IP (외부 서비스 허용 목록용)"
+  value       = { for az, eip in aws_eip.nat : az => eip.public_ip }
 }

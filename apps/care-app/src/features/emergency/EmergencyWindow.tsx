@@ -5,7 +5,7 @@ import { afterText } from "../incident/view.js";
 import { useCountdownRatios } from "./countdown.js";
 import { cardGroup, formatRemaining, sortCards, type CardGroup, type EmergencyCard } from "./order.js";
 
-const TYPE_LABEL: Record<IncidentSummary["type"], string> = {
+export const TYPE_LABEL: Record<IncidentSummary["type"], string> = {
   FALL: "낙상 의심",
   HELP_REQUEST: "도움 요청",
   LYING_LONG: "누움 확인 요청",

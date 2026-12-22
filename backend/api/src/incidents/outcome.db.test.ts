@@ -262,8 +262,8 @@ describe.skipIf(!TEST_DB_URL)("결과 분류 (#160)", () => {
       expect(admin.status).toBe(403);
       expect(admin.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       const outsider = await put(incident.id, s.outsider, body);
-      expect(outsider.status).toBe(403);
-      expect(outsider.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(outsider.status).toBe(404);
+      expect(outsider.body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const viewOnly = await put(incident.id, s.viewOnly, body);
       expect(viewOnly.status).toBe(403);
       expect(viewOnly.body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");

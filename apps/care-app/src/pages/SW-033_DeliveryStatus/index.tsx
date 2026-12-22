@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, InfoRows, ListState, formatKstDate, formatKstDateTime } from "@ai-care/ui";
 import type { DeliveryChannel, DeliveryStatus as Status, ReportDeliveryFailureReason } from "@ai-care/contracts";
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden, type ReportDeliveryItem } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useChatScope } from "../../features/reportChat/context.js";
@@ -10,6 +10,7 @@ import { useReport, useReportDeliveries, useResendReport } from "../../features/
 import { ROUTES } from "../../routes.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 import { homeFor } from "../../session/destination.js";
+import type { ReportListLocationState } from "../SW-020_ReportList/index.js";
 
 const CHANNEL_LABEL: Record<DeliveryChannel, string> = { APP_PUSH: "앱", EMAIL: "메일" };
 const RESULT_LABEL: Record<Status, string> = { PENDING: "보내는 중", DELIVERED: "전달됨", DELIVERY_FAILED: "실패" };
@@ -59,9 +60,15 @@ export function DeliveryStatus() {
 
 function DeliveryStatusBody({ reportId }: { reportId: string }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  // "승인했습니다."는 승인 직후 한 번만 보입니다. 처음 받은 값을 들고 있다가 기록의 state를 지워 새로고침·뒤로가기에서 다시 보이지 않게 합니다.
+  const [approved] = useState(() => (location.state as ReportListLocationState | null)?.approved === true);
+  useEffect(() => {
+    if (approved) navigate(location.pathname, { replace: true, state: null });
+  }, [approved, navigate, location.pathname]);
   const { me } = useSession();
   const report = useReport(reportId);
-  const deliveries = useReportDeliveries(reportId);
+  const deliveries = useReportDeliveries(reportId, approved);
   const resend = useResendReport(reportId);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
@@ -82,6 +89,7 @@ function DeliveryStatusBody({ reportId }: { reportId: string }) {
 
   return (
     <AppShell title="전달 현황" onBack={() => navigate(-1)}>
+      {approved ? <Alert tone="success">승인했습니다.</Alert> : null}
       {deliveries.isPending ? (
         <ListState state="loading" />
       ) : !data ? (
@@ -106,7 +114,7 @@ function DeliveryStatusBody({ reportId }: { reportId: string }) {
               {failure.message}
             </Alert>
           ) : null}
-          {data.items.length === 0 ? <Alert tone="info">전달 기록이 없습니다.</Alert> : null}
+          {data.items.length === 0 ? <Alert tone="info">{approved ? "보내는 중입니다. 잠시만 기다려 주세요." : "전달 기록이 없습니다."}</Alert> : null}
           {data.items.map((item) => (
             <Card key={item.id} title={whoText(item)} titleAs="h2" aside={<Badge tone={RESULT_TONE[item.status]}>{RESULT_LABEL[item.status]}</Badge>}>
               <InfoRows
@@ -115,7 +123,7 @@ function DeliveryStatusBody({ reportId }: { reportId: string }) {
                   { label: "전달 시각", value: item.deliveredAt ? formatKstDateTime(item.deliveredAt) : "" },
                   ...(item.status === "DELIVERY_FAILED" ? [{ label: "실패 사유", value: item.failureReason ? FAILURE_LABEL[item.failureReason] : "알 수 없음" }] : []),
                   { label: "재시도 횟수", value: `${Math.max(0, item.attemptCount - 1)}번` },
-                  ...(item.audience === "GUARDIAN" ? [{ label: "보호자 열람 시각", value: item.readAt ? formatKstDateTime(item.readAt) : "" }] : []),
+                  ...(item.audience === "GUARDIAN" ? [{ label: "보호자 열람 시각", value: item.readAt ? formatKstDateTime(item.readAt) : "아직 열람하지 않음" }] : []),
                 ]}
               />
               {item.hasAttachment ? (

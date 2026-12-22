@@ -2,7 +2,7 @@ import { Alert, Button, Card, Checkbox, ChoiceChips, ForbiddenNotice, ListState,
 import { ValidationFailedDetails, type BenefitType, type CareGroup } from "@ai-care/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import {
@@ -19,8 +19,9 @@ import {
 import { BENEFIT_TYPE, CARE_GROUP, GENDER, kstToday } from "../../features/recipientManage/labels.js";
 import { MANAGED_RECIPIENTS_KEY, useRecipientEditView } from "../../features/recipientManage/queries.js";
 import { ROUTES } from "../../routes.js";
-import { useServices } from "../../session/SessionProvider.js";
-import type { RecipientListLocationState } from "../SW-050_RecipientList/index.js";
+import { roleHome } from "../../session/destination.js";
+import { useServices, useSession } from "../../session/SessionProvider.js";
+import type { RecipientDetailLocationState } from "../ST-040_RecipientDetail/index.js";
 import type { StaffAssignmentLocationState } from "../SW-052_StaffAssignment/index.js";
 
 const YES_NO = [
@@ -45,6 +46,7 @@ export function RecipientForm() {
   const { recipientId } = useParams();
   const isEdit = recipientId !== undefined;
   const { api } = useServices();
+  const { me } = useSession();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const editView = useRecipientEditView(recipientId);
@@ -92,7 +94,16 @@ export function RecipientForm() {
     if (hasExtraError(next)) setExtraOpen(true);
   }
 
-  const backToList = (state?: RecipientListLocationState) => navigate(ROUTES.socialWorkerRecipients, state ? { state } : undefined);
+  const location = useLocation();
+  /**
+   * 수정은 `ST-040`의 "정보 수정"에서 들어오므로 그 화면으로 돌아갑니다(05장 SW-050·ST-040, 부록 B 356번, #1052). 새 등록은 목록(`SW-050`)입니다.
+   * 앱 안에서 들어왔으면 앞 화면으로 돌아가 `ST-040`이 두 번 쌓이지 않게 하고, 주소를 바로 열었으면 `ST-040`으로 바꿉니다.
+   */
+  const back = () => {
+    if (!isEdit) navigate(ROUTES.socialWorkerRecipients);
+    else if (location.key !== "default") navigate(-1);
+    else navigate(ROUTES.recipient(recipientId), { replace: true });
+  };
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -115,8 +126,8 @@ export function RecipientForm() {
     try {
       if (isEdit && body) {
         await api.updateRecipient(recipientId, body);
-        await queryClient.invalidateQueries({ queryKey: [MANAGED_RECIPIENTS_KEY] });
-        backToList({ saved: "updated" });
+        await Promise.all([queryClient.invalidateQueries({ queryKey: ["recipients"] }), queryClient.invalidateQueries({ queryKey: [MANAGED_RECIPIENTS_KEY] })]);
+        navigate(ROUTES.recipient(recipientId), { replace: true, state: { saved: "updated" } satisfies RecipientDetailLocationState });
       } else {
         const created = await api.createRecipient(checked.body);
         await queryClient.invalidateQueries({ queryKey: [MANAGED_RECIPIENTS_KEY] });
@@ -138,12 +149,21 @@ export function RecipientForm() {
 
   const title = isEdit ? "대상자 수정" : "대상자 등록";
 
+  // 사회복지사의 화면입니다. 다른 역할이 주소로 열면 입력 칸을 보이지 않습니다(#1064). 저장은 서버가 어차피 막습니다.
+  if (me && me.role !== "SOCIAL_WORKER") {
+    return (
+      <AppShell title={title} onBack={() => navigate(roleHome(me.role))}>
+        <ForbiddenNotice onHome={() => navigate(roleHome(me.role))} />
+      </AppShell>
+    );
+  }
+
   if (isEdit && (editView.isPending || editView.isError || original === null)) {
     return (
-      <AppShell title={title} onBack={() => backToList()}>
+      <AppShell title={title} onBack={() => back()}>
         {editView.isError ? (
           isForbidden(editView.error) ? (
-            <ForbiddenNotice onHome={() => backToList()}>배정된 대상자만 고칠 수 있습니다.</ForbiddenNotice>
+            <ForbiddenNotice onHome={() => back()}>배정된 대상자만 고칠 수 있습니다.</ForbiddenNotice>
           ) : (
             <ListState state="error" errorMessage="대상자 정보를 불러오지 못했습니다." onRetry={() => void editView.refetch()} />
           )
@@ -173,7 +193,7 @@ export function RecipientForm() {
     );
 
   return (
-    <AppShell title={title} onBack={() => backToList()}>
+    <AppShell title={title} onBack={() => back()}>
       {editView.data ? (
         <p className="text-meta text-fg-subtle">
           {editView.data.name} · {editView.data.recipientCode}
@@ -378,7 +398,7 @@ export function RecipientForm() {
           <Button type="submit" size="medium" disabled={saving}>
             {saving ? "저장하는 중" : "저장"}
           </Button>
-          <Button variant="secondary" size="medium" onClick={() => backToList()} disabled={saving}>
+          <Button variant="secondary" size="medium" onClick={() => back()} disabled={saving}>
             취소
           </Button>
         </div>

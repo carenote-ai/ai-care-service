@@ -105,12 +105,12 @@ run "node_groups" {
   assert {
     condition = (
       local.node_groups.app.instance_types == ["t3.large"] &&
-      local.node_groups.app.min_size == 3 &&
-      local.node_groups.app.desired_size == 3 &&
-      local.node_groups.app.max_size == 3 &&
-      local.node_groups.app.subnet_ids == ["subnet-priv-a"]
+      local.node_groups.app.min_size == 4 &&
+      local.node_groups.app.desired_size == 4 &&
+      local.node_groups.app.max_size == 4 &&
+      local.node_groups.app.subnet_ids == ["subnet-priv-a", "subnet-priv-c"]
     )
-    error_message = "app 노드 그룹은 t3.large 3/3/3, app private 서브넷이어야 합니다."
+    error_message = "app 노드 그룹은 t3.large 4/4/4, 두 AZ의 private 서브넷이어야 합니다."
   }
 
   assert {
@@ -120,11 +120,12 @@ run "node_groups" {
       local.node_groups.gpu.min_size == 0 &&
       local.node_groups.gpu.desired_size == 0 &&
       local.node_groups.gpu.max_size == 1 &&
+      local.node_groups.gpu.subnet_ids == ["subnet-priv-a", "subnet-priv-c"] &&
       local.node_groups.gpu.taints.gpu.key == "nvidia.com/gpu" &&
       local.node_groups.gpu.taints.gpu.value == "true" &&
       local.node_groups.gpu.taints.gpu.effect == "NO_SCHEDULE"
     )
-    error_message = "gpu 노드 그룹은 g5.xlarge NVIDIA 0/0/1, nvidia.com/gpu taint이어야 합니다."
+    error_message = "gpu 노드 그룹은 g5.xlarge NVIDIA 0/0/1, 두 AZ의 private 서브넷, nvidia.com/gpu taint이어야 합니다."
   }
 
   assert {
@@ -146,12 +147,12 @@ run "node_groups" {
       local.node_groups.media.min_size == 0 &&
       local.node_groups.media.desired_size == 0 &&
       local.node_groups.media.max_size == 1 &&
-      local.node_groups.media.subnet_ids == ["subnet-pub-a"] &&
+      local.node_groups.media.subnet_ids == ["subnet-pub-a", "subnet-pub-c"] &&
       local.node_groups.media.taints.media.key == "dedicated" &&
       local.node_groups.media.taints.media.value == "media" &&
       local.node_groups.media.taints.media.effect == "NO_SCHEDULE"
     )
-    error_message = "media 노드 그룹은 t3.medium 0/0/1, public 서브넷, dedicated=media taint이어야 합니다."
+    error_message = "media 노드 그룹은 t3.medium 0/0/1(평소 꺼짐), 두 AZ의 public 서브넷, dedicated=media taint이어야 합니다."
   }
 
   # 모듈 내부 리소스(launch template 등)는 테스트에서 주소로 읽을 수 없고, 모듈 출력에도

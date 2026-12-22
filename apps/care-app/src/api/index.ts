@@ -1,4 +1,4 @@
-import type { DuplicateResolution, IncidentReportSupplement, StatisticsQueryInput, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
+import type { PasswordChangeRequest, PasswordChangeResponse, DuplicateResolution, IncidentReportSupplement, StatisticsQueryInput, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
@@ -32,6 +32,7 @@ import type {
   UserAbsenceRequest,
   IncidentOutcomeRequest,
   IncidentReopeningResponse,
+  StateConfirmationResponse,
   CloseCheckReplyRequest,
   CloseCheckReplyResponse,
   DispatchCheckRequest,
@@ -162,6 +163,8 @@ export interface CareApi {
   getMe(): Promise<Me>;
   /** 반려된 가입을 고친 값으로 다시 신청(`CM-030`, `POST /users/me/reapplication`) */
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
+  /** 내 비밀번호 변경(`CM-011`, `PATCH /users/me`). 지금 비밀번호를 확인합니다. */
+  changeMyPassword(body: PasswordChangeRequest): Promise<PasswordChangeResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   /** 내 부재 기간(`CM-060` 부재 설정, F-RCP-06). 없으면 `null` */
   getMyAbsence(): Promise<UserAbsence | null>;
@@ -213,6 +216,8 @@ export interface CareApi {
   saveIncidentOutcome(incidentId: string, body: IncidentOutcomeRequest): Promise<IncidentDetail>;
   /** 오탐으로 끝낸 사건 다시 열기(`ST-031` "오탐 취소"). 응답은 새 사건 ID입니다. */
   reopenIncident(incidentId: string): Promise<IncidentReopeningResponse>;
+  /** "상태 확인됨"(`ST-020` 상태를 볼 수 없음, F-ESC-10). 119 자동 신고를 멈춥니다. */
+  confirmIncidentState(incidentId: string): Promise<StateConfirmationResponse>;
   /** 닫은 뒤 확인의 답(`ST-031` "119 신고"·"오탐 맞음", F-INC-10) */
   replyCloseCheck(incidentId: string, body: CloseCheckReplyRequest): Promise<CloseCheckReplyResponse>;
   /** 출동 뒤 도착 확인의 답(`ST-020` "도착함"·"가는 중"·"못 감", F-INC-11) */
@@ -333,6 +338,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     logout: (pushTokenId) => auth.logout(authed, pushTokenId),
     getMe: () => users.getMe(authed),
     reapplySignup: (body) => signup.reapply(authed, body),
+    changeMyPassword: (body) => users.changeMyPassword(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     getMyAbsence: () => users.getMyAbsence(authed),
     setMyAbsence: (body) => users.setMyAbsence(authed, body),
@@ -361,6 +367,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     addTimelineNote: (incidentId, body) => incidents.addTimelineNote(authed, incidentId, body),
     saveIncidentOutcome: (incidentId, body) => incidents.saveIncidentOutcome(authed, incidentId, body),
     reopenIncident: (incidentId) => incidents.reopenIncident(authed, incidentId),
+    confirmIncidentState: (incidentId) => incidents.confirmIncidentState(authed, incidentId),
     replyCloseCheck: (incidentId, body) => incidents.replyCloseCheck(authed, incidentId, body),
     replyDispatchCheck: (incidentId, body) => incidents.replyDispatchCheck(authed, incidentId, body),
     listRecipientAssignments: (recipientId) => recipients.listRecipientAssignments(authed, recipientId),

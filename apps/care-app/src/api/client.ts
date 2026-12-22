@@ -49,6 +49,11 @@ export interface RequestOptions {
   body?: unknown;
   /** 요청마다 더하는 헤더 */
   headers?: Record<string, string>;
+  /**
+   * 페이지가 바뀌거나 새로고침돼도 요청을 끝까지 보내고 응답(`Set-Cookie` 포함)을 받습니다(`fetch`의 `keepalive`).
+   * 토큰 갱신에만 씁니다: 서버가 갱신 토큰을 바꾼 뒤 응답이 끊기면 브라우저에 옛 쿠키가 남아 다음 갱신에서 세션이 폐기됩니다.
+   */
+  keepalive?: boolean;
 }
 
 /** 목록 응답의 `data`와 `meta`(다음 쪽 커서 `nextCursor` 등, 규약 5-3) */
@@ -87,6 +92,7 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
         headers,
         body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
         credentials: "include",
+        ...(options.keepalive ? { keepalive: true } : {}),
       });
     } catch {
       throw new NetworkError();
@@ -109,13 +115,16 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
   /** 토큰이 만료됐으면 한 번 갱신해 다시 보내고, 실패 응답은 `ApiError`로 던집니다. */
   async function authorized(method: string, path: string, options: RequestOptions): Promise<Response> {
     let res = await send(method, path, options, session?.getAccessToken() ?? null);
+    const first = res;
     if (session && res.status === 401) {
       const error = await toError(res.clone());
       if (error.code === "AUTH_TOKEN_EXPIRED" && (await session.refreshAccessToken())) {
         res = await send(method, path, options, session.getAccessToken());
       }
       if (res.status === 401) {
-        session.handleSessionLost();
+        // 토큰 문제일 때만 로그인이 풀린 것으로 봅니다. 비밀번호 확인 실패(`AUTH_INVALID_CREDENTIALS`, `PATCH /users/me`)는 화면이 입력 칸 오류로 보입니다.
+        const final = res === first ? error : await toError(res.clone());
+        if (final.code !== "AUTH_INVALID_CREDENTIALS") session.handleSessionLost();
       }
     }
     if (!res.ok) {

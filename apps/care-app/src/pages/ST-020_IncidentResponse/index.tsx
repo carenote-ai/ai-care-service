@@ -1,7 +1,8 @@
-import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, Icon, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
 import { useState, type ReactNode } from "react";
 import type { IncidentDetail } from "../../api/index.js";
 import {
+  HELP_REQUEST_LINE,
   TYPE_LABEL,
   actionPanel,
   cameraLines,
@@ -48,6 +49,10 @@ export interface IncidentResponseProps {
   live?: ReactNode;
   /** 도착 확인(F-INC-11, #136)의 버튼과 그 결과 띠. 위쪽에 둡니다. */
   checkPanel?: ReactNode;
+  /** "상태 확인됨"을 눌렀을 때(F-ESC-10). 없으면 버튼을 그리지 않습니다. */
+  onConfirmState?: () => void;
+  /** "상태 확인됨"의 결과 띠 */
+  stateNotice?: { tone: "success" | "info" | "warning"; text: string } | null;
   /** 타임라인과 메모 추가(요소 9, F-INC-06, #178). 접힌 영역으로 둡니다. */
   timeline?: ReactNode;
 }
@@ -58,6 +63,16 @@ function useCountdownRatio(dueMs: number | null, nowMs: number): number {
   if (dueMs !== null && base?.dueMs !== dueMs) setBase({ dueMs, total: Math.max(1000, dueMs - nowMs) });
   if (dueMs === null || base === null || base.dueMs !== dueMs) return 1;
   return Math.max(0, dueMs - nowMs) / base.total;
+}
+
+/** 재생 자리가 없는 도움 요청 형태의 배치. PC에서도 왼쪽 빈 칸 없이 한 줄로 쌓고 `side`는 그리지 않습니다(#1033). */
+function StackPane({ primary, secondary }: { primary: ReactNode; side: ReactNode; secondary: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-6">
+      {primary}
+      {secondary}
+    </div>
+  );
 }
 
 /**
@@ -78,6 +93,10 @@ export function IncidentResponse(props: IncidentResponseProps) {
   const features = featureRows(detail.detection.features);
   // 누움 확인 형태(F-INC-08)는 남은 시간 막대 대신 "거실에서 12분째 누워 계십니다"를 크게 보입니다.
   const lyingText = isLyingCheck(detail) ? lyingLine(detail, nowMs) : null;
+  // 도움 요청 형태(F-DET-05)는 점수 대신 "도움 요청 버튼을 눌렀습니다. 119에 신고합니다"를 크게 보이고, 낙상 전후 재생 자리를 두지 않습니다(#1033).
+  const isHelpRequest = detail.type === "HELP_REQUEST";
+  const headline = isHelpRequest ? HELP_REQUEST_LINE : lyingText;
+  const Pane = isHelpRequest ? StackPane : SplitPane;
 
   const addressText = recipient.addressError
     ? "주소를 불러오지 못했습니다"
@@ -121,12 +140,13 @@ export function IncidentResponse(props: IncidentResponseProps) {
         </Alert>
       ) : null}
       {props.actionNotice ? <Alert tone={props.actionNotice.tone}>{props.actionNotice.text}</Alert> : null}
+      {props.stateNotice ? <Alert tone={props.stateNotice.tone}>{props.stateNotice.text}</Alert> : null}
       {props.checkPanel}
       <ReopenedFromNotice detail={detail} />
 
-      {lyingText ? (
+      {headline ? (
         <p role="status" className="text-heading font-bold text-fg-strong">
-          {lyingText}
+          {headline}
         </p>
       ) : null}
 
@@ -146,7 +166,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
       ) : null}
 
       {bands.map((band) => (
-        <Alert key={band.id} tone={band.tone}>
+        <Alert key={band.id} tone={band.tone} iconName={band.icon}>
           <div className="flex flex-col gap-3">
             <span>{band.text}</span>
             {band.call ? (
@@ -154,11 +174,16 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 119에 전화하기
               </ButtonLink>
             ) : null}
+            {band.confirmState && props.onConfirmState ? (
+              <Button variant="secondary" size="medium" onClick={props.onConfirmState}>
+                상태 확인됨
+              </Button>
+            ) : null}
           </div>
         </Alert>
       ))}
 
-      <SplitPane
+      <Pane
         primary={
           <>
             <Card title="대상자" titleAs="h2">
@@ -167,40 +192,53 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 rows={[
                   { label: "성명", value: <strong className="text-fg-strong">{recipient.name}</strong> },
                   { label: "나이·성별", value: `${recipient.age}세 ${genderLabel(recipient.gender)}`.trim() },
-                  {
-                    label: "카메라",
-                    value: (
-                      <>
-                        {cameras.map((c) => (
-                          <div key={c.label}>
-                            {c.label}
-                            {c.isTracking ? " (지금 좌표가 잡힘)" : ""}
-                          </div>
-                        ))}
-                      </>
-                    ),
-                  },
+                  // 카메라가 없는 사건(대상자 폰의 도움 요청 등)은 빈 줄을 두지 않습니다(#1033).
+                  ...(cameras.length > 0
+                    ? [
+                        {
+                          label: "카메라",
+                          value: (
+                            <>
+                              {cameras.map((c) => (
+                                <div key={c.label}>
+                                  {c.label}
+                                  {c.isTracking ? " (지금 좌표가 잡힘)" : ""}
+                                </div>
+                              ))}
+                            </>
+                          ),
+                        },
+                      ]
+                    : []),
                   { label: "감지", value: `${time(detail.detectedAt)} (${relativeAgo(detail.detectedAt, nowMs)})` },
                   { label: "주소", value: addressText },
                 ]}
               />
               {recipient.phone ? (
-                <ButtonLink href={`tel:${recipient.phone}`} variant="secondary" size="medium">
+                <ButtonLink href={`tel:${recipient.phone}`} size="medium" variant="secondary" className="cn-act-gray">
                   전화 걸기
                 </ButtonLink>
               ) : null}
             </Card>
 
-            {/* 누움 사건은 의심 점수가 없고 누움 기준을 채운 사실로 대신합니다(명세 03 F-INC-08). 위쪽 문장이 그 내용입니다. */}
-            {detail.type === "LYING_LONG" ? null : (
+            {/* 누움 사건은 의심 점수가 없고 누움 기준을 채운 사실로 대신합니다(명세 03 F-INC-08). 도움 요청도 점수 대신 위쪽 문장을 보입니다(05장 "도움 요청 형태"). */}
+            {detail.type === "LYING_LONG" || isHelpRequest ? null : (
             <Card title="의심 점수" titleAs="h2">
-              {detail.type === "HELP_REQUEST" ? (
-                <p>도움 요청 버튼을 눌렀습니다</p>
-              ) : detail.detection.score !== null ? (
+              {detail.detection.score !== null ? (
                 <>
                   <p className="text-heading font-bold text-fg-strong">{`${detail.detection.score} / 100점`}</p>
                   {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}
-                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({ label: row.label, value: row.value }))} /> : null}
+                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({
+                        label: row.label,
+                        // 단위는 숫자보다 작은 회색으로(12/22 사용자 지적: 단위가 값과 같은 크기·굵기)
+                        value: row.unit ? (
+                          <>
+                            {row.amount} <small className="cn-stats-unit">{row.unit}</small>
+                          </>
+                        ) : (
+                          row.amount
+                        ),
+                      }))} /> : null}
                 </>
               ) : (
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>
@@ -266,8 +304,11 @@ export function IncidentResponse(props: IncidentResponseProps) {
             {/* 타임라인(요소 9, `P1`): 접힌 영역. 발송·도착·열람·조치 시각과 메모 추가(F-INC-06). */}
             {props.timeline ? (
               <Card title="타임라인" titleAs="h2">
-                <details>
-                  <summary className="cursor-pointer text-fg-primary">시간순 기록 펼치기</summary>
+                <details className="cn-disclosure">
+                  <summary>
+                    시간순 기록 펼치기
+                    <Icon name="angle" />
+                  </summary>
                   <div className="pt-3">{props.timeline}</div>
                 </details>
               </Card>

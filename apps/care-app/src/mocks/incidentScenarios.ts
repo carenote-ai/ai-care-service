@@ -16,8 +16,8 @@ export const INCIDENT_SCENARIOS = {
   multiCamera: { type: "FALL", cameras: [{ label: "거실" }, { label: "침실", isTracking: true }] },
   /** 주소를 풀지 못함 */
   addressError: { type: "FALL", addressError: true },
-  /** 도움 요청 */
-  help: { type: "HELP_REQUEST", emergencyCall: { isAccepted: true } },
+  /** 도움 요청: 서버가 바로 119로 넘기고(`ESCALATED_119`) 접수까지 확인됨. 대상자 폰에서 보내 카메라가 없음(#1033) */
+  help: { type: "HELP_REQUEST", status: "ESCALATED_119", timer: null, dueInSec: null, camera: null, emergencyCall: { isAccepted: true, trigger: "HELP_REQUEST" } },
   /** 다른 담당자가 현장 대응으로 조치함(내 조치 아님): 119 신고만 켜짐, 주소 보기 42분 남음 */
   otherActed: { type: "FALL", status: "RESOLVED", timer: null, dueInSec: null, action: { actionType: "ON_SITE", by: "OTHER" }, contactViewInSec: 42 * MIN },
   /** 내가 조치함(대응 중): 주소 보기 42분 남음, 연장 버튼은 아직 없음 */

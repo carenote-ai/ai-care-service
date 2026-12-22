@@ -38,7 +38,7 @@ export interface NotificationReader {
 /**
  * 알림 문구를 내줍니다.
  * - 받는 사람이 아니면(없는 알림 포함) 404 `RESOURCE_NOT_FOUND`. 남의 알림이 있는지 알려 주지 않으려고 같은 응답을 씁니다.
- * - 사건 알림은 받는 사람이 지금도 그 대상자에게 접근할 수 있어야 합니다(배정이 빠진 뒤의 옛 알림에서 이름이 새지 않게, 403 `RECIPIENT_NOT_ASSIGNED`).
+ * - 사건 알림은 받는 사람이 지금도 그 대상자에게 접근할 수 있어야 합니다(배정이 빠진 뒤의 옛 알림에서 이름이 새지 않게, 404 `RESOURCE_NOT_FOUND`).
  */
 export async function getNotificationContent(db: DbExecutor, reader: NotificationReader, notificationId: string): Promise<NotificationContent> {
   if (!z.uuid().safeParse(notificationId).success) {

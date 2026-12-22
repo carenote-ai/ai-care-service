@@ -29,6 +29,47 @@ describe("AD-060 사건 모니터 — 목록", () => {
     expect(gets(server, "/incidents?")).toEqual(["/incidents?limit=20"]);
   });
 
+  it("끝난 사건(조치 완료)은 서버가 타이머를 남겨도 다음 동작과 마감을 보이지 않는다 (이슈 1039)", async () => {
+    openHistory("/incidents", { incidents: [incident(1), incident(2, { status: "RESOLVED" })] });
+    const open = (await screen.findByRole("rowheader", { name: "INC-20261208-0001" })).closest("tr")!;
+    expect(open.textContent).toContain("마감");
+    const ended = screen.getByRole("rowheader", { name: /INC-20261208-0002/ }).closest("tr")!;
+    expect(ended.textContent).not.toContain("마감");
+    expect(ended.textContent).not.toContain("확인");
+  });
+
+  it("새 사건으로 이어져 끝난 사건은 상태를 '새 사건으로 이어짐'으로 보이고 조치 칸을 비운다 (이슈 1065)", async () => {
+    openHistory("/incidents", {
+      incidents: [incident(1, { status: "RESOLVED", closeMethod: "NEW_INCIDENT", chain: { step: null, timer: null, dueAt: null } }), incident(2, { status: "RESOLVED", closeMethod: "VISIT", action: { actionType: "ON_SITE", actedAt: "2026-12-08T05:40:00Z" } })],
+    });
+    const continued = (await screen.findByRole("rowheader", { name: "INC-20261208-0001" })).closest("tr")!;
+    expect(within(continued).getByText("새 사건으로 이어짐")).toBeTruthy();
+    expect(continued.textContent).not.toContain("조치 완료");
+    expect(continued.textContent).not.toContain("조치 전");
+    expect(within(continued).getAllByRole("cell")[5]!.textContent).toBe("");
+    const resolved = screen.getByRole("rowheader", { name: "INC-20261208-0002" }).closest("tr")!;
+    expect(within(resolved).getByText("조치 완료")).toBeTruthy();
+    expect(within(resolved).getByText("현장 대응")).toBeTruthy();
+  });
+
+  it("서버가 mockFall을 준 사건에만 '모의 낙상' 배지와 각본을 보인다 (이슈 1065)", async () => {
+    openHistory("/incidents", {
+      incidents: [
+        incident(1, { isTest: true, mockFall: { scenario: "LYING", requestedBy: "00000000-0000-4000-8000-00000000a001" } }),
+        incident(2, { isTest: true, mockFall: null }),
+        incident(3, { isTest: true }),
+      ],
+    });
+    const mock = (await screen.findByRole("rowheader", { name: /INC-20261208-0001/ })).closest("tr")!;
+    expect(within(mock).getByText("모의 낙상 · 누움 계속")).toBeTruthy();
+    expect(within(mock).getByText("테스트")).toBeTruthy();
+    for (const n of [2, 3]) {
+      const plain = screen.getByRole("rowheader", { name: new RegExp(`INC-20261208-000${n}`) }).closest("tr")!;
+      expect(within(plain).getByText("테스트")).toBeTruthy();
+      expect(plain.textContent).not.toContain("모의 낙상");
+    }
+  });
+
   it("조회만 한다: 조치·종결 버튼과 상세 주소·전화번호가 없다", async () => {
     openHistory("/incidents");
     await screen.findByRole("rowheader", { name: "INC-20261208-0001" });

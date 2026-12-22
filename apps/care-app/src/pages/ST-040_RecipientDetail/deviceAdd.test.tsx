@@ -27,10 +27,17 @@ describe("ST-040 기기 추가", () => {
     expect(await screen.findByRole("img", { name: "기기 등록 QR" })).toBeTruthy();
     expect(screen.getByText(/분 \d+초 남음/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "새로 만들기" })).toBeTruthy();
+    // 등록 주체 안내는 사회복지사에게만 보입니다(#1097).
+    expect(screen.queryByText("기기와 대상자 폰은 1차 생활지원사가 등록합니다.")).toBeNull();
   });
 
   it("사회복지사에게는 '기기 추가'가 없다", async () => {
     await openDevices("TEST-W01");
     expect(screen.queryByRole("button", { name: "기기 추가" })).toBeNull();
+  });
+
+  it("사회복지사에게는 기기를 누가 등록하는지 안내가 보인다", async () => {
+    await openDevices("TEST-W01");
+    expect(screen.getByText("기기와 대상자 폰은 1차 생활지원사가 등록합니다.")).toBeTruthy();
   });
 });

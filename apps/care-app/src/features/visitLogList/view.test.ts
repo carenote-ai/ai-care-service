@@ -1,7 +1,7 @@
 import type { VisitLogListItem } from "@ai-care/contracts";
 import { describe, expect, it } from "vitest";
 import { activeFilterCount, DEFAULT_FILTERS, periodFrom, toListQuery } from "./filters.js";
-import { dayText, groupByDay, groupVisitLogs, needsAttention, summaryParts, timeText } from "./view.js";
+import { dayText, groupByDay, groupVisitLogs, needsAttention, summaryParts, timeText, hhmm } from "./view.js";
 
 const RID = "00000000-0000-4000-8000-000000000002";
 const at = "2026-12-01T10:40:00+09:00";
@@ -79,6 +79,8 @@ describe("줄 글자", () => {
     expect(timeText(record("1") as Rec)).toBe("10:05~10:40 · 35분");
     expect(timeText(record("1", { endTime: null }) as Rec)).toBe("10:05");
     expect(timeText(record("1", { startTime: null }) as Rec)).toBe("");
+    expect(hhmm("10:05:00")).toBe("10:05");
+    expect(hhmm("10:05")).toBe("10:05");
   });
   it("날짜별로 묶고 오늘과 지난 해를 구별한다", () => {
     const items = [record("1"), record("2"), record("3", { visitDate: "2026-11-30" }), record("4", { visitDate: "2025-12-31" })];

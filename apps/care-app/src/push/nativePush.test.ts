@@ -190,3 +190,26 @@ describe("readLaunchTap (내장 화면을 켤 때 주소 쿼리의 알림 누름
     expect(taps).toHaveLength(2);
   });
 });
+
+describe("createNativePushSource.onNotificationTap (사건이 없는 그 밖의 알림, 이슈 1072)", () => {
+  const REPORT = "50000000-0000-4000-8000-000000000001";
+  const RECIPIENT = "10000000-0000-4000-8000-000000000001";
+
+  it("알림 종류와 실린 ID를 넘기고, 싣지 않은 ID는 `null`로 넘기고, 모르는 종류는 버린다", async () => {
+    const f = fakePlugin();
+    const taps: unknown[] = [];
+    createNativePushSource(async () => f.plugin).onNotificationTap!((t) => taps.push(t));
+    await flush();
+    const tap = (data: object) => f.emit("pushNotificationActionPerformed", { notification: { data: { notificationId: NOTIF, ...data } } });
+    tap({ type: "REPORT_PENDING", reportId: REPORT });
+    tap({ type: "ASSIGNMENT_CHANGED", recipientId: RECIPIENT });
+    tap({ type: "ACCOUNT_APPROVED" });
+    tap({ type: "NOT_A_TYPE" });
+    tap({});
+    expect(taps).toEqual([
+      { notificationId: NOTIF, type: "GENERAL", notificationType: "REPORT_PENDING", reportId: REPORT, visitLogId: null, recipientId: null },
+      { notificationId: NOTIF, type: "GENERAL", notificationType: "ASSIGNMENT_CHANGED", reportId: null, visitLogId: null, recipientId: RECIPIENT },
+      { notificationId: NOTIF, type: "GENERAL", notificationType: "ACCOUNT_APPROVED", reportId: null, visitLogId: null, recipientId: null },
+    ]);
+  });
+});

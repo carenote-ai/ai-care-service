@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ErrorResponse } from "@ai-care/contracts";
+import { refreshTokens } from "./auth.js";
 import { ApiError, NetworkError, createHttp, type SessionPort } from "./client.js";
 
 const config = (fetchImpl: typeof fetch) => ({ baseUrl: "/api/v1", fetch: fetchImpl, appVersion: "1.2.3" });
@@ -31,6 +32,24 @@ describe("createHttp", () => {
     const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
     expect(init.body).toBe('{"a":1}');
+  });
+
+  it("토큰 갱신은 keepalive로 보내 새로고침·뒤로가기에도 바뀐 갱신 토큰 쿠키를 받는다(쿠키·본문 방식 모두)", async () => {
+    const fetchImpl = vi.fn(async () => ok({ accessToken: "a", accessTokenExpiresAt: "x", refreshToken: null, refreshTokenExpiresAt: "y" }));
+    const http = createHttp(config(fetchImpl as unknown as typeof fetch));
+    await refreshTokens(http, null);
+    await refreshTokens(http, "rt-1");
+    const [, cookieInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const [, bodyInit] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(cookieInit).toMatchObject({ keepalive: true, credentials: "include", body: undefined });
+    expect(bodyInit).toMatchObject({ keepalive: true, body: '{"refreshToken":"rt-1"}' });
+  });
+
+  it("다른 요청은 keepalive를 쓰지 않는다", async () => {
+    const fetchImpl = vi.fn(async () => ok(null));
+    await createHttp(config(fetchImpl as unknown as typeof fetch), session()).request("GET", "/users/me");
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.keepalive).toBeUndefined();
   });
 
   it("오류 응답은 contracts의 오류 형식으로 읽어 ApiError로 던진다", async () => {

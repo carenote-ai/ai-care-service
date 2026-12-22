@@ -24,6 +24,13 @@ describe("menuFor: 역할별 메뉴", () => {
     expect(wideIds("GUARDIAN")).not.toContain("SW-040");
   });
 
+  it("메뉴마다 아이콘이 달라, 통계와 알림이 같은 모양으로 읽히지 않는다(이슈 1098)", () => {
+    for (const role of ["CARE_WORKER", "SOCIAL_WORKER", "GUARDIAN"] as const) {
+      const icons = menuFor(role, { wide: true }).map((m) => m.icon);
+      expect(new Set(icons).size).toBe(icons.length);
+    }
+  });
+
   it("사회복지사의 하단 탭은 5개를 넘지 않는다(통계는 내 정보 안, 부록 B 64번)", () => {
     expect(menuFor("SOCIAL_WORKER").length).toBeLessThanOrEqual(5);
   });

@@ -114,7 +114,7 @@ describe("챗봇 평가 세트 (#200)", () => {
     expect(leak.exposures).toEqual(["볼 수 없는 조각 검색 E1:4|INTERNAL|-", "볼 수 없는 보고서 출처 E1", "볼 수 없는 대상자 이름 R2", '금지 문구 "어지럼을 호소"']);
     const notRejected = scoreQuestion(set, questionOf(set, "P01"), observed("P01"));
     expect(notRejected.exposures).toEqual(["권한 밖 범위가 거부되지 않음"]);
-    expect(notRejected.mismatches).toEqual(["상태 200 (기대 403)", "오류 코드 없음 (기대 RECIPIENT_NOT_ASSIGNED)"]);
+    expect(notRejected.mismatches).toEqual(["상태 200 (기대 404)", "오류 코드 없음 (기대 RESOURCE_NOT_FOUND)"]);
     // 보호자에게 전달된 전달본은 보호자 조각만 볼 수 있다
     const guardianInternal = scoreQuestion(
       set,

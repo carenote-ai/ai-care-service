@@ -16,12 +16,12 @@ export const REPORT_REVIEW_LABEL: Record<ReportStatus, string> = {
 
 /**
  * 표의 "전달 결과" 칸. 관리자에게는 전달 현황 API(`GET /reports/{id}/deliveries`, 사회복지사만)가 없어 보고서 상태로 보입니다.
- * 승인 전이면 "-"입니다.
+ * 승인 전이면 "-"입니다. `APPROVED`는 일부(보호자 등)만 전달됐을 수도 있어 "전달 전"이 아니라 "전달 중"으로 보입니다(#1039).
  */
 export const REPORT_DELIVERY_LABEL: Record<ReportStatus, string> = {
   GENERATING: "-",
   PENDING_REVIEW: "-",
-  APPROVED: "전달 전",
+  APPROVED: "전달 중",
   REJECTED: "-",
   DELIVERED: "전달 완료",
   DELIVERY_FAILED: "전달 실패",

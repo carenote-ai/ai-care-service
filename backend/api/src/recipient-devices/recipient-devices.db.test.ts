@@ -177,17 +177,17 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect(logLines.join("\n")).not.toContain(data.code);
   });
 
-  it("배정되지 않은 생활지원사는 403 RECIPIENT_NOT_ASSIGNED, 사회복지사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 없는 대상자는 404 (#958)", async () => {
+  it("배정되지 않은 생활지원사는 404 RESOURCE_NOT_FOUND, 사회복지사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 없는 대상자는 404 (#958)", async () => {
     const recipient = await makeRecipient();
     const unassigned = await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, careWorkerToken);
-    expect([unassigned.status, unassigned.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    expect([unassigned.status, unassigned.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
     for (const token of [(await assignedUser(recipient.id, "SOCIAL_WORKER")).token, (await makeUser("GUARDIAN")).token]) {
       const res = await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, token);
       expect([res.status, res.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
     }
     // 생활지원사에게는 없는 대상자도 배정 안 됨과 같게 답합니다
     const missing = await inject("POST", `/recipients/${randomUUID()}/recipient-registration-codes`, careWorkerToken);
-    expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    expect([missing.status, missing.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
     expect((await inject("POST", `/recipients/${recipient.id}/recipient-registration-codes`, null)).status).toBe(401);
     expect((await inject("POST", `/recipients/${randomUUID()}/recipient-registration-codes`, adminToken)).status).toBe(404);
   });
@@ -292,12 +292,12 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect(row!.revokedBy).not.toBeNull();
   });
 
-  it("배정되지 않은 생활지원사는 끊을 수 없다(403 RECIPIENT_NOT_ASSIGNED), 사회복지사·보호자·폰은 403 AUTH_ROLE_FORBIDDEN, 없는 폰은 404 (#958)", async () => {
+  it("배정되지 않은 생활지원사는 끊을 수 없다(404 RESOURCE_NOT_FOUND), 사회복지사·보호자·폰은 403 AUTH_ROLE_FORBIDDEN, 없는 폰은 404 (#958)", async () => {
     const recipient = await makeRecipient();
     const phone = await registerPhone(recipient.id);
     const path = `/recipient-devices/${phone.recipientDeviceId}/revocation`;
     const unassigned = await inject("POST", path, careWorkerToken);
-    expect([unassigned.status, unassigned.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    expect([unassigned.status, unassigned.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
     for (const token of [(await assignedUser(recipient.id, "SOCIAL_WORKER")).token, (await makeUser("GUARDIAN")).token, phone.recipientDeviceToken]) {
       const res = await inject("POST", path, token);
       expect([res.status, res.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
@@ -306,7 +306,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect(row!.revokedAt).toBeNull();
     expect((await inject("POST", `/recipient-devices/${randomUUID()}/revocation`, adminToken)).status).toBe(404);
     const missing = await inject("POST", `/recipient-devices/${randomUUID()}/revocation`, careWorkerToken);
-    expect([missing.status, missing.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    expect([missing.status, missing.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
   });
 
   it("배정된 생활지원사는 코드 발급·등록 현황·연결 끊기를 하고, 끊기 감사 로그에 역할이 남는다 (F-AUTH-11, #958)", async () => {
@@ -334,9 +334,9 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     const other = await makeRecipient();
     const otherPhone = await registerPhone(other.id);
     const denied = await inject("POST", `/recipient-devices/${otherPhone.recipientDeviceId}/revocation`, worker.token);
-    expect([denied.status, denied.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    expect([denied.status, denied.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
     const deniedList = await inject("GET", `/recipients/${other.id}/recipient-devices`, worker.token);
-    expect([deniedList.status, deniedList.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    expect([deniedList.status, deniedList.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
   });
 
   it("연결을 끊으면 그 폰의 푸시 토큰만 지우고, 같은 대상자의 다른 폰·사용자 토큰은 남는다. 감사 로그에는 지운 수만 있다 (#1003)", async () => {
@@ -437,7 +437,7 @@ describe.skipIf(!TEST_DB_URL)("대상자 폰 등록 (#169)", () => {
     expect([second.id, second.status]).toEqual([a.recipientDeviceId, "REVOKED"]);
     expect(JSON.stringify(page1.body) + JSON.stringify(page2.body)).not.toMatch(/token|jti/i);
     const unassigned = await inject("GET", `/recipients/${recipient.id}/recipient-devices`, careWorkerToken);
-    expect([unassigned.status, unassigned.body.error?.code]).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+    expect([unassigned.status, unassigned.body.error?.code]).toEqual([404, "RESOURCE_NOT_FOUND"]);
     const socialWorker = await inject("GET", `/recipients/${recipient.id}/recipient-devices`, (await assignedUser(recipient.id, "SOCIAL_WORKER")).token);
     expect([socialWorker.status, socialWorker.body.error?.code]).toEqual([403, "AUTH_ROLE_FORBIDDEN"]);
     expect((await inject("GET", `/recipients/${randomUUID()}/recipient-devices`, adminToken)).status).toBe(404);

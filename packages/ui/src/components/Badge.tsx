@@ -18,7 +18,10 @@ export type BadgeProps = {
   className?: string;
 };
 
-/** KRDS 배지(`krds-badge`). */
+/**
+ * KRDS 배지(`krds-badge`). 앱의 모든 칩은 이 부품 하나를 씁니다.
+ * 기본 크기는 폰 화면에서 높이 20px·글자 12px 한 가지이고(`components.css`의 "앱 전체 칩"), 화면마다 크기를 덮어쓰지 않습니다.
+ */
 export function Badge({ tone, appearance = "light", size = "medium", children, className }: BadgeProps) {
   const color =
     appearance === "solid" ? `bg-${tone}` : appearance === "outline" ? `outline-${tone}` : `bg-light-${tone}`;

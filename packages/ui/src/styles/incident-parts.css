@@ -153,7 +153,7 @@
   line-height: 2rem;
 }
 .cn-alertcard-title {
-  margin: 0.6rem 0 0;
+  margin: var(--cn-space-2) 0 0;
   color: var(--cn-fg-strong);
   font-size: 3.2rem;
   font-weight: 600;
@@ -167,7 +167,7 @@
   line-height: 2.6rem;
 }
 .cn-alertcard-meta {
-  margin: 0.2rem 0 0;
+  margin: var(--cn-space-1) 0 0;
   color: var(--cn-fg-subtle);
   font-size: 1.4rem;
   line-height: 2.2rem;
@@ -191,7 +191,7 @@
   line-height: 2rem;
 }
 .cn-alertcard-after {
-  margin-top: 0.2rem;
+  margin-top: var(--cn-space-1);
 }
 .cn-alertcard-time {
   color: var(--cn-fg-strong);
@@ -209,7 +209,7 @@
 }
 .cn-alertcard-note small {
   display: block;
-  margin-top: 0.2rem;
+  margin-top: var(--cn-space-1);
   color: var(--cn-fg-subtle);
   font-size: 1.3rem;
   font-weight: 400;
@@ -238,7 +238,7 @@
   display: flex;
   align-items: center;
   gap: 1.2rem;
-  padding: 1.4rem 1.6rem;
+  padding: var(--cn-space-4) 1.6rem;
   border-radius: var(--cn-card-radius);
   background: var(--cn-surface);
 }
@@ -251,7 +251,7 @@
 .cn-alertcard.compact .cn-alertcard-title {
   display: flex;
   align-items: baseline;
-  gap: 0.6rem;
+  gap: var(--cn-space-1);
   margin: 0;
   font-size: 1.6rem;
   line-height: 2.4rem;
@@ -289,10 +289,10 @@
 }
 .cn-filters {
   display: flex;
-  gap: 0.6rem;
+  gap: var(--cn-space-1);
   /* 옆으로 스크롤하는 줄이라 칩의 초점 테두리가 위에서 잘리지 않게 자리를 둠 */
-  padding: 0.6rem 0.6rem 0.4rem;
-  margin: -0.6rem -0.6rem -0.8rem;
+  padding: var(--cn-space-2) var(--cn-space-2) 0.4rem;
+  margin: -0.8rem -0.8rem -0.8rem;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -302,7 +302,7 @@
   align-items: center;
   gap: 0.4rem;
   min-height: 3.2rem;
-  padding: 0 1rem 0 1.4rem;
+  padding: 0 var(--cn-space-3) 0 var(--cn-space-4);
   border: 0.15rem solid transparent;
   border-radius: var(--krds-radius-max);
   background: var(--cn-track);
@@ -345,7 +345,7 @@
   min-width: 13rem;
   max-width: 18rem;
   margin: 0;
-  padding: 0.6rem;
+  padding: var(--cn-space-2);
   border-radius: 1.2rem;
   background: var(--cn-surface);
   box-shadow: 0 0 0 0.1rem rgb(17 24 39 / 0.06), 0 0.8rem 2.4rem rgb(17 24 39 / 0.14);
@@ -369,7 +369,7 @@
   width: 0;
   min-width: 100%;
   min-height: 4rem;
-  margin-bottom: 0.6rem;
+  margin-bottom: var(--cn-space-2);
   padding: 0 1.2rem 0 3.6rem;
   border: 0;
   border-radius: 0.8rem;
@@ -434,7 +434,7 @@
 .cn-listgroup-title {
   display: flex;
   align-items: baseline;
-  gap: 0.6rem;
+  gap: var(--cn-space-1);
   margin: 0;
   padding: 0 0.4rem;
   color: var(--cn-fg-strong);
@@ -451,17 +451,19 @@
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0 1.6rem;
+  padding: 0 var(--cn-card-pad-x);
   list-style: none;
   border-radius: var(--cn-card-radius);
   background: var(--cn-surface);
-  box-shadow: var(--cn-card-shadow);
+  /* 일반 카드(cn-card)와 같은 모양: 그림자 대신 같은 테두리·높이 값 */
+  border: var(--cn-line) solid var(--cn-card-border);
+  box-shadow: var(--cn-elev);
 }
 .cn-listrow {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 1.4rem 0;
+  gap: var(--cn-row-gap);
+  padding: var(--cn-row-pad-y) 0;
   border-bottom: var(--cn-line) solid var(--cn-divider);
   color: inherit;
   text-decoration: none;
@@ -474,39 +476,41 @@
   flex-direction: row;
   align-items: center;
   gap: 1.2rem;
-  padding: 1.4rem 1.6rem;
-  border: 0;
+  /* 아래 목록 카드(cn-listcard)와 같은 여백·테두리·그림자 */
+  padding: var(--cn-row-pad-y) var(--cn-card-pad-x);
+  border: var(--cn-line) solid var(--cn-card-border);
   border-radius: var(--cn-card-radius);
   background: var(--cn-surface);
-  box-shadow: var(--cn-card-shadow);
+  box-shadow: var(--cn-elev);
 }
 .cn-listrow-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: var(--cn-space-1);
 }
 .cn-listrow-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.6rem;
+  gap: 0.4rem var(--cn-space-1);
 }
-/* 목록 줄의 종류 배지: 낮게, 이름과 2px 더 띄움 */
-.cn-listrow-head .krds-badge {
-  min-height: 2rem;
-  padding: 0 0.8rem;
-  line-height: 2rem;
-}
+/* 목록 줄의 종류 배지: 크기는 공통 칩 규칙, 이름과 2px 더 띄움 */
 .cn-listrow-head .cn-listrow-name + .krds-badge {
-  margin-left: 0.2rem;
+  margin-left: var(--cn-space-1);
+}
+/* 이름 줄 아래로 내린 배지 줄(사건 목록) */
+.cn-listrow-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cn-chip-gap);
 }
 .cn-listrow-name {
   color: var(--cn-fg-strong);
-  font-size: 1.6rem;
-  font-weight: 600;
-  line-height: 2.4rem;
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--cn-row-name-weight);
+  line-height: var(--cn-row-name-line);
 }
 .cn-listrow-state {
   color: var(--tone-lite, var(--cn-fg));
@@ -516,8 +520,13 @@
 }
 .cn-listrow-meta {
   color: var(--cn-fg-subtle);
-  font-size: 1.3rem;
+  font-size: var(--cn-row-meta-size);
   line-height: 2rem;
+}
+/* 조치 글자 뒤에 붙는 결과 칩 */
+.cn-listrow-meta .cn-listrow-outcome {
+  margin-left: var(--cn-space-2);
+  vertical-align: middle;
 }
 /* 요약 줄에서 평소와 다른 값은 진하게, 알림 대상 값은 빨강 (CW-040) */
 .cn-listrow-meta b.alert {
@@ -576,8 +585,8 @@
 .cn-stats > div {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 1rem 1.2rem;
+  gap: var(--cn-space-1);
+  padding: var(--cn-space-3) 1.2rem;
   border-radius: 1rem;
   background: var(--cn-page-gray);
 }
@@ -593,6 +602,12 @@
   font-weight: 600;
   line-height: 2.4rem;
   font-variant-numeric: tabular-nums;
+}
+/* 측정값의 단위: 숫자보다 작은 보조 글자(12/22 사용자 지적) */
+.cn-stats-unit {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-row-meta-size);
+  font-weight: var(--krds-font-weight-regular);
 }
 
 /* ---------- 아래에서 올라오는 창(Modal placement="bottom") ---------- */
@@ -672,7 +687,7 @@
 .cn-wincount {
   display: inline-block;
   margin-left: 0.8rem;
-  padding: 0.2rem 1rem;
+  padding: var(--cn-space-1) var(--cn-space-3);
   border-radius: var(--krds-radius-max);
   background: var(--cn-fg-strong);
   color: var(--cn-fg-on-fill);
@@ -752,6 +767,10 @@
   background: var(--cn-track);
   color: var(--cn-fg);
   font-weight: 500;
+}
+/* 회색 재생 칸(cn-media) 위의 보조 버튼은 바탕과 같은 회색이 되어 안 보이므로 흰색 */
+.cn-media .krds-btn.secondary.cn-act-gray {
+  background: var(--cn-surface);
 }
 .krds-btn.secondary.cn-act-gray:disabled {
   color: var(--cn-fg-subtle);

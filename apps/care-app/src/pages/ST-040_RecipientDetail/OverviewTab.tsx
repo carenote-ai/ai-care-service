@@ -20,7 +20,7 @@ function lastMotion(devices: DeviceListItem[]) {
 /**
  * 개요 탭: 끊긴 카메라 안내, 오늘 활동, 담당자. 이름·상태·전화는 탭 위에 있습니다.
  * `canAssign`(사회복지사)이면 담당자 카드에 "담당자 배정"(`SW-052`)을 둡니다(05장 ST-040 개요, 부록 B 356번 `[제안]`, #957).
- * 사회복지사에게는 "운영 종료"(확인 창)도 둡니다. 감지 폰이 켜져 있으면 확인 창에 경고를 보입니다(02 F-RCP-02 3·6번, 보안 확인 전, #958).
+ * 사회복지사에게는 "정보 수정"(`SW-051`, #1052)과 "운영 종료"(확인 창)도 둡니다. 감지 폰이 켜져 있으면 확인 창에 경고를 보입니다(02 F-RCP-02 3·6번, 보안 확인 전, #958).
  */
 export function OverviewTab({ recipient, canAssign = false }: { recipient: RecipientStaffDetail; canAssign?: boolean }) {
   const navigate = useNavigate();
@@ -71,6 +71,11 @@ export function OverviewTab({ recipient, canAssign = false }: { recipient: Recip
           </Button>
         ) : null}
       </Card>
+      {canAssign ? (
+        <Button variant="secondary" size="medium" onClick={() => navigate(ROUTES.editManagedRecipient(recipient.id))}>
+          정보 수정
+        </Button>
+      ) : null}
       {canAssign && recipient.status !== "INACTIVE" ? <EndOperation recipientId={recipient.id} recipientName={recipient.name} onlineDeviceCount={online} /> : null}
     </>
   );

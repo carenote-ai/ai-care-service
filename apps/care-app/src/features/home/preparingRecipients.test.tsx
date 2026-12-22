@@ -21,7 +21,8 @@ describe("CW-010 운영 준비 중 구역", () => {
     const section = (await screen.findByRole("heading", { name: "운영 준비 중" })).closest("section, div")!;
     const list = await screen.findByRole("list", { name: "운영 준비 중 대상자" });
     const row = within(list).getByRole("link", { name: /준비중어르신/ });
-    expect(row.textContent).toContain("남은 조건 2개 · 감지 폰 등록");
+    expect(within(row).getByText("남은 조건 2개")).toBeTruthy();
+    expect(within(row).getByText("감지 폰 켜기")).toBeTruthy();
     expect(section).toBeTruthy();
     // 오늘 대상자(위쪽 목록)에는 준비 중 대상자가 없습니다.
     expect(screen.getAllByText("준비중어르신")).toHaveLength(1);

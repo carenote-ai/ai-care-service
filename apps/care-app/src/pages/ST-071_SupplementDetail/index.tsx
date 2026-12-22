@@ -7,6 +7,7 @@ import { AppShell } from "../../components/AppShell.js";
 import { IncidentTimeline } from "../../features/incident/IncidentTimeline.js";
 import { RejectionNotice } from "../../features/reports/RejectionNotice.js";
 import { useRegenerateReport, useReport } from "../../features/reports/queries.js";
+import { hhmm } from "../../features/visitLogList/view.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
@@ -84,7 +85,7 @@ function Content({ report }: { report: ReportDetail }) {
                 {logs.map((log) => (
                   <li key={log.visitLogId}>
                     <Link className="underline" to={ROUTES.editVisitLog(log.visitLogId)}>
-                      {log.careWorkerName} · {log.startTime ?? "?"} 기록 수정
+                      {log.careWorkerName} · {log.startTime ? hhmm(log.startTime) : "?"} 기록 수정
                     </Link>
                   </li>
                 ))}

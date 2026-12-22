@@ -219,6 +219,8 @@ if (!chatLlm) {
 const app = await buildApp({
   logger,
   checkDatabase: () => database.ping(),
+  // 요청 IP를 ALB 뒤 실제 주소로 읽습니다(가입 요청 횟수 제한 #641). 단계 수는 인프라 구성에 맞춘 설정값입니다.
+  trustProxyHops: config.http.trust_proxy_hops,
   // API 문서는 개발 환경에서만 엽니다(#898). 배포 이미지는 `NODE_ENV=production`이라 닫힙니다.
   isDocsEnabled: process.env.NODE_ENV !== "production",
   serviceMetricsDb: database.db,
@@ -235,7 +237,22 @@ const app = await buildApp({
     ? { db: database.db, config, jwtSecret: env.AUTH_JWT_SECRET, webOrigins, secureCookie: shouldMarkCookieSecure(webOrigins), logger }
     : undefined,
   // 담당자 가입 신청·승인·반려(#86). 전화번호 `_enc` 암호화와 로그인 서명 키가 있을 때만 엽니다. 승인 알림은 아웃박스로 보냅니다.
-  signup: env.AUTH_JWT_SECRET && cipher ? { db: database.db, cipher, outbox: queue.outbox, logger, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
+  signup:
+    env.AUTH_JWT_SECRET && cipher
+      ? {
+          db: database.db,
+          cipher,
+          outbox: queue.outbox,
+          logger,
+          jwtSecret: env.AUTH_JWT_SECRET,
+          // 가입 요청 횟수 제한(#641). 실시간과 같은 Redis에서 셉니다. REDIS_URL이 없으면 서버 1대 안에서만 셉니다.
+          rateLimit: {
+            redis,
+            perMin: config.auth.signup_rate_per_min,
+            redisTimeoutSec: config.auth.signup_rate_redis_timeout_sec,
+          },
+        }
+      : undefined,
   // 기관 목록(#86). 인증 없이도 부르지만, 관리자 토큰 확인에 서명 키가 필요합니다.
   agencies: env.AUTH_JWT_SECRET ? { db: database.db, jwtSecret: env.AUTH_JWT_SECRET } : undefined,
   // 설정값 조회(#198)와 낙상 감지 민감도 고르기(#673). 위에서 한 번 읽은 프로필 이름과 값에, 고른 민감도 묶음은 요청 때 DB에서 읽어 덮습니다.

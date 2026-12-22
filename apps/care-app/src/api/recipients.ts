@@ -27,10 +27,8 @@ import { NetworkError, type Http } from "./client.js";
  * contracts의 `DashboardItem`으로 확인하고 맞지 않으면 화면이 오류 상태(다시 시도)를 보이게 던집니다.
  */
 export async function listDashboardRecipients(http: Http): Promise<DashboardItem[]> {
-  const data = await http.request<unknown>("GET", "/recipients?view=dashboard");
-  const parsed = DashboardItem.array().safeParse(data);
-  if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
-  return parsed.data;
+  // 서버는 기본 20명씩 끊어 줍니다. 첫 쪽만 받으면 21명째부터 홈과 안부확인 대상자 고르기에서 빠지므로 끝까지 받습니다(#1068).
+  return listDashboardPages(http, "");
 }
 
 /**
@@ -38,10 +36,9 @@ export async function listDashboardRecipients(http: Http): Promise<DashboardItem
  * 서버가 `activationMissing`을 싣지 않은 항목은 못 채운 조건을 알 수 없으므로 화면이 오류 상태를 보이게 던집니다.
  */
 export async function listPreparingRecipients(http: Http): Promise<DashboardItem[]> {
-  const data = await http.request<unknown>("GET", "/recipients?view=dashboard&status=PREPARING");
-  const parsed = DashboardItem.array().safeParse(data);
-  if (!parsed.success || parsed.data.some((item) => item.activationMissing === undefined)) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
-  return parsed.data;
+  const items = await listDashboardPages(http, "&status=PREPARING");
+  if (items.some((item) => item.activationMissing === undefined)) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");
+  return items;
 }
 
 /**
@@ -84,11 +81,16 @@ const RECIPIENT_PAGE_LIMIT = 100;
  * 배정된 모두가 필요한 곳에 씁니다. 같은 대상자가 쪽 사이에 겹쳐 와도 한 번만 담고, 서버가 같은 커서를 되풀이하면 거기서 멈춥니다.
  */
 export async function listAllDashboardRecipients(http: Http): Promise<DashboardItem[]> {
+  return listDashboardPages(http, "");
+}
+
+/** `view=dashboard` 목록을 커서를 따라 끝까지 받습니다. `filter`는 `&status=PREPARING`처럼 덧붙일 조건입니다. */
+async function listDashboardPages(http: Http, filter: string): Promise<DashboardItem[]> {
   const items = new Map<string, DashboardItem>();
   const usedCursors = new Set<string>();
   let cursor: string | null = null;
   do {
-    const path: string = `/recipients?view=dashboard&limit=${RECIPIENT_PAGE_LIMIT}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const path: string = `/recipients?view=dashboard${filter}&limit=${RECIPIENT_PAGE_LIMIT}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
     const page = await http.requestPage<unknown>("GET", path);
     const parsed = DashboardItem.array().safeParse(page.data);
     if (!parsed.success) throw new NetworkError("서버 응답 형식이 맞지 않습니다.");

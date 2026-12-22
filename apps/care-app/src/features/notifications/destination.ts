@@ -9,6 +9,8 @@ export interface NotificationTarget {
   path: string;
   /** 사건 화면으로 가면 푸시를 눌렀을 때와 같이 알림 ID를 실어 보냅니다(`ST-020`이 그 알림으로 열람 보고, G-57). 알림함이 따로 `READ`를 보고하지 않습니다. */
   notificationId?: string;
+  /** 닫은 뒤 확인·도착 확인 알림이면 알림 종류도 실어, 사건 화면이 답하는 버튼을 열게 합니다(푸시를 눌렀을 때와 같음, 이슈 1072). */
+  notificationType?: "INCIDENT_CLOSE_CHECK" | "DISPATCH_CHECK";
 }
 
 type Item = Pick<NotificationInboxItem, "id" | "type" | "incidentId" | "reportId" | "visitLogId" | "recipientId">;
@@ -25,7 +27,13 @@ export function isIncidentNotification(item: Pick<NotificationInboxItem, "incide
 export function targetOf(item: Item, role: Role): NotificationTarget {
   const home = homeFor(role) ?? ROUTES.start;
   const incident = (guardianPath: string, staffPath: string): NotificationTarget =>
-    item.incidentId === null ? { path: home } : { path: role === "GUARDIAN" ? guardianPath : staffPath, notificationId: item.id };
+    item.incidentId === null
+      ? { path: home }
+      : {
+          path: role === "GUARDIAN" ? guardianPath : staffPath,
+          notificationId: item.id,
+          ...(item.type === "INCIDENT_CLOSE_CHECK" || item.type === "DISPATCH_CHECK" ? { notificationType: item.type } : {}),
+        };
   const guardianIncidentPath = item.incidentId === null ? home : ROUTES.guardianIncident(item.incidentId);
   const staffIncidentPath = item.incidentId === null ? home : ROUTES.incident(item.incidentId);
 

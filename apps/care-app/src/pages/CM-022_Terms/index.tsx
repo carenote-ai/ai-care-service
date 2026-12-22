@@ -10,8 +10,9 @@ function DocumentBody({ doc }: { doc: TermsDocument }) {
   return (
     <div className="flex flex-col gap-4">
       {doc.sections.map((section) => (
-        <section key={section.heading} className="flex flex-col gap-1.5">
-          <h3 className="text-meta font-bold text-fg-strong">{section.heading}</h3>
+        <section key={section.heading} className="flex flex-col gap-2">
+          {/* 소제목은 카드 안 소제목 규칙(15px/600, 12/21 사용자 결정: 13px이면 탭·본문보다 작아 보임) */}
+          <h3 className="cn-subhead">{section.heading}</h3>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-body">
             {section.items.map((item) => (
               <li key={item}>{item}</li>

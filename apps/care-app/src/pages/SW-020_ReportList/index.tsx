@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, FilterBar, ForbiddenNotice, Icon, ListState, Modal, Tabs, TextInput, formatKstDate } from "@ai-care/ui";
+import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, FilterBar, ForbiddenNotice, ListState, Modal, RowLink, Tabs, TextInput, formatKstDate } from "@ai-care/ui";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import type { ReportType } from "@ai-care/contracts";
@@ -10,7 +10,7 @@ import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
 import { useSession } from "../../session/SessionProvider.js";
 
-/** 승인한 뒤 목록으로 돌아올 때 `SW-030`이 실어 보내는 안내 */
+/** 승인(`SW-033`으로 감)·반려한 뒤 보내는 안내. 승인은 목록 일괄 승인 뒤가 아니라 `SW-030`에서 승인하면 `SW-033`이 읽습니다. */
 export interface ReportListLocationState {
   approved?: boolean;
   rejected?: boolean;
@@ -23,36 +23,37 @@ const BULK_MAX = 100;
 
 const itemDate = (item: ReportListItem) => formatKstDate(item.reportDate ?? item.createdAt);
 
-function ReportRow({ item, checked, onCheck }: { item: ReportListItem; checked: boolean; onCheck: ((checked: boolean) => void) | null }) {
+function ReportRow({ item, checked, onCheck, checkColumn }: { item: ReportListItem; checked: boolean; onCheck: ((checked: boolean) => void) | null; checkColumn: boolean }) {
   return (
     <li className="flex items-center gap-2 border-b border-divider last:border-b-0">
-      {/* 고를 수 없는 줄도 같은 폭을 비워 글 시작 위치를 맞춥니다. */}
-      <div className="w-8 shrink-0">
-        {onCheck ? (
-          <Checkbox
-            label={<span className="sr-only">{`${item.recipient.name} ${itemDate(item)} 고르기`}</span>}
-            checked={checked}
-            onChange={(e) => onCheck(e.target.checked)}
-          />
-        ) : null}
-      </div>
-      <Link
-        className="flex min-w-0 flex-1 flex-col gap-1 py-3 text-fg-strong no-underline"
+      {/* 목록에 고를 수 있는 줄이 있으면 고를 수 없는 줄도 같은 폭을 비워 글 시작 위치를 맞춥니다. 하나도 없으면 칸을 두지 않습니다(12/21). */}
+      {checkColumn ? (
+        <div className="w-8 shrink-0">
+          {onCheck ? (
+            <Checkbox
+              label={<span className="sr-only">{`${item.recipient.name} ${itemDate(item)} 고르기`}</span>}
+              checked={checked}
+              onChange={(e) => onCheck(e.target.checked)}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      <RowLink
+        as={Link}
+        className="min-w-0 flex-1"
         to={item.status === "PENDING_REVIEW" ? ROUTES.socialWorkerReport(item.id) : `/reports/${item.id}`}
-      >
-        <span className="flex items-center justify-between gap-3">
-          <strong>{item.recipient.name}</strong>
-          <Icon name="angle" className="cn-chevron" />
-        </span>
-        <span className="flex flex-wrap items-center gap-2">
-          <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
-          {item.hasAnomaly ? <Badge tone="danger">이상 소견</Badge> : null}
-          {item.isAiGenerationFailed ? <Badge tone="danger">AI 생성 실패</Badge> : null}
-          {item.isInputChanged ? <Badge tone="warning">입력이 바뀜</Badge> : null}
-          {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
-        </span>
-        <span className="text-meta text-fg-subtle">{itemDate(item)}</span>
-      </Link>
+        title={item.recipient.name}
+        chips={
+          <>
+            <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
+            {item.hasAnomaly ? <Badge tone="danger">이상 소견</Badge> : null}
+            {item.isAiGenerationFailed ? <Badge tone="danger">AI 생성 실패</Badge> : null}
+            {item.isInputChanged ? <Badge tone="warning">입력이 바뀜</Badge> : null}
+            {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
+          </>
+        }
+        meta={itemDate(item)}
+      />
     </li>
   );
 }
@@ -98,6 +99,7 @@ export function ReportList() {
   const [confirming, setConfirming] = useState(false);
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const generatingCount = list.data?.pages[0]?.generatingCount ?? 0;
+  const hasSelectable = items.some(isSelectable);
   // 목록에서 빠졌거나 고를 수 없게 된 줄은 고른 것에서도 뺍니다.
   const chosen = items.filter((item) => isSelectable(item) && selected.has(item.id)).slice(0, BULK_MAX);
 
@@ -168,7 +170,7 @@ export function ReportList() {
         <Card title={`${REPORT_TABS.find((t) => t.key === tab)!.label} ${items.length}건`} titleAs="h2">
           <ul className="flex flex-col">
             {items.map((item) => (
-              <ReportRow key={item.id} item={item} checked={selected.has(item.id)} onCheck={isSelectable(item) ? (checked) => check(item, checked) : null} />
+              <ReportRow key={item.id} item={item} checked={selected.has(item.id)} onCheck={isSelectable(item) ? (checked) => check(item, checked) : null} checkColumn={hasSelectable} />
             ))}
           </ul>
         </Card>
@@ -187,7 +189,7 @@ export function ReportList() {
   );
 
   return (
-    <AppShell title="보고서">
+    <AppShell title="보고서" wide>
       {approved ? <Alert tone="success">승인했습니다.</Alert> : null}
       {(location.state as ReportListLocationState | null)?.rejected ? <Alert tone="success">반려했습니다.</Alert> : null}
       {bulk.isError ? <Alert tone="danger">일괄 승인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.</Alert> : null}

@@ -75,6 +75,11 @@ export interface SessionValue {
    * 승인됐으면 `destination`이 홈 등으로 바뀝니다. 서버 오류는 `ApiError`·`NetworkError`로 던집니다.
    */
   refresh(): Promise<Destination>;
+  /**
+   * 새 비밀번호 설정(`CM-011`). 서버가 지금 비밀번호를 확인하고 임시 비밀번호 상태를 풉니다. 성공하면 갈 곳을 새로 정해 돌려줍니다.
+   * 오류(`ApiError`·`NetworkError`)는 그대로 던집니다.
+   */
+  changePassword(currentPassword: string, newPassword: string): Promise<Destination>;
   /** 서버에 닿지 못했을 때 세션 확인을 다시 함 */
   retry(): void;
 }
@@ -128,6 +133,8 @@ export function SessionProvider({ services, children }: { services: Services; ch
       const permissionStatus = permissions ? await permissions.refresh() : null;
       // 응답을 기다리는 동안 로그아웃했으면 결과를 버립니다.
       if (startedAt !== generation.current) return { kind: "route", to: ROUTES.login };
+      // 로그인 응답의 값에 더해 내 정보의 값도 봅니다(앱을 다시 열어 이어 가는 세션은 로그인 응답이 없음).
+      mustChangePassword = mustChangePassword || me.mustChangePassword === true;
       const destination = decideDestination({
         role: me.role,
         status: me.status,
@@ -153,7 +160,6 @@ export function SessionProvider({ services, children }: { services: Services; ch
       try {
         const restored = await session.restore();
         if (cancelled || loginRunning.current) return;
-        // 임시 비밀번호 여부는 로그인 응답에만 있어 이어 가는 세션에서는 알 수 없습니다(PR 본문 "남은 조건").
         if (restored) await enter(false);
         else setState(ANONYMOUS);
       } catch (error) {
@@ -203,6 +209,11 @@ export function SessionProvider({ services, children }: { services: Services; ch
           throw new ApiError("AUTH_TOKEN_INVALID", "로그인이 풀렸습니다. 다시 로그인해 주세요.", 401, null, null);
         }
         return enter(state.mustChangePassword, startedAt);
+      },
+      async changePassword(currentPassword, newPassword) {
+        const startedAt = generation.current;
+        await session.changePassword(currentPassword, newPassword);
+        return enter(false, startedAt);
       },
       retry: () => setAttempt((n) => n + 1),
     }),

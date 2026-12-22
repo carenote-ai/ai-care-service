@@ -24,6 +24,10 @@ x-app: &app
     S3_ENDPOINT: http://s3mock:9090
     SMTP_HOST: mailpit
     LIVEKIT_URL: ws://livekit:7880
+    # 이미지(Dockerfile)는 운영과 같게 NODE_ENV=production으로 굽고, 로컬 compose에서만 development로 덮습니다(#1032).
+    # production이면 `_enc` 암호화가 KMS 키 ID만 받아(createFieldCipherFromEnv) 대상자·사건·119 접수 경로가 열리지 않습니다.
+    # 이 값으로 함께 바뀌는 것: 로컬 키(FIELD_ENCRYPTION_LOCAL_KEY) 사용, API 문서(/api/docs) 열림. 운영 이미지·k8s에는 닿지 않습니다.
+    NODE_ENV: development
     # 외부 연동의 로컬 기본값: LLM은 가짜, 푸시·Discord·모의 119는 콘솔 로그(가짜 구현)
     LLM_PROVIDER: mock
     PUSH_PROVIDER: fake

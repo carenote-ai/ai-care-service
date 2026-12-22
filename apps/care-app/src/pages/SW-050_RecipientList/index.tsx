@@ -1,32 +1,38 @@
-import { Alert, Badge, Button, Card, ForbiddenNotice, Icon, ListState } from "@ai-care/ui";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Badge, Button, Card, ForbiddenNotice, ListState, RowLink } from "@ai-care/ui";
+import { Link, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { CARE_GROUP, RECIPIENT_STATUS } from "../../features/recipientManage/labels.js";
 import { useManagedRecipients } from "../../features/recipientManage/queries.js";
 import { ROUTES } from "../../routes.js";
-
-/** 수정 뒤 목록으로 돌아올 때 `SW-051`이 실어 보내는 안내. 등록 뒤에는 `SW-052`로 갑니다(#957). */
-export interface RecipientListLocationState {
-  saved?: "updated";
-}
+import { roleHome } from "../../session/destination.js";
+import { useSession } from "../../session/SessionProvider.js";
 
 /**
  * SW-050 대상자 목록(명세 05장 SW-050, 02 F-RCP-02 6번, 이슈 #485). 배정된 대상자를 운영 상태와 상관없이 모두 보여 줍니다.
- * 위쪽 "대상자 등록"과 줄을 누르면 `SW-051`입니다. 메뉴에는 두지 않고 `SW-010`의 "대상자 관리"에서 들어옵니다.
+ * 위쪽 "대상자 등록"은 `SW-051`, 줄을 누르면 `ST-040`입니다(05장 SW-050, 부록 B 356번, #1052). 메뉴에는 두지 않고 `SW-010`의 "대상자 관리"에서 들어옵니다.
  * 준비 중인 줄에는 "남은 조건 n개"를 붙입니다. 값은 기본 목록의 `activationMissing`입니다(부록 B 356번 `[제안]`, #957).
  * 목록 응답에는 상세 주소·전화번호가 없습니다.
  */
 export function RecipientList() {
   const navigate = useNavigate();
-  const saved = (useLocation().state as RecipientListLocationState | null)?.saved;
   const list = useManagedRecipients();
   const items = list.data ?? [];
-  const toHome = () => navigate(ROUTES.socialWorkerHome);
+  const { me } = useSession();
+  const toHome = () => navigate(roleHome(me?.role));
+
+  // 사회복지사의 화면입니다. 다른 역할이 주소로 열면 "대상자 등록"과 목록 틀을 보이지 않고 안내만 보입니다(#1064).
+  // 서버는 역할대로만 자료를 주지만, 생활지원사에게는 배정 목록이 200으로 와서 서버 응답만으로는 가릴 수 없습니다.
+  if (me && me.role !== "SOCIAL_WORKER") {
+    return (
+      <AppShell title="대상자 관리" onBack={toHome}>
+        <ForbiddenNotice onHome={toHome} />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell title="대상자 관리" onBack={toHome}>
-      {saved === "updated" ? <Alert tone="success">저장했습니다.</Alert> : null}
       <div className="flex justify-end">
         <Button size="medium" onClick={() => navigate(ROUTES.newManagedRecipient)}>
           대상자 등록
@@ -55,22 +61,22 @@ export function RecipientList() {
           <ul className="flex flex-col">
             {items.map((item) => (
               <li key={item.id} className="border-b border-divider last:border-b-0">
-                <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.editManagedRecipient(item.id)} aria-label={`${item.name} 대상자 수정`}>
-                  <span className="flex items-center justify-between gap-3">
-                    <strong>{item.name}</strong>
-                    <Icon name="angle" className="cn-chevron" />
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <Badge tone={RECIPIENT_STATUS[item.status].tone}>{RECIPIENT_STATUS[item.status].label}</Badge>
-                    <Badge tone="gray">{CARE_GROUP[item.careGroup]}</Badge>
-                    {item.status === "PREPARING" && item.activationMissing && item.activationMissing.length > 0 ? (
-                      <Badge tone="warning">{`남은 조건 ${item.activationMissing.length}개`}</Badge>
-                    ) : null}
-                  </span>
-                  <span className="text-meta text-fg-subtle">
-                    {item.recipientCode} · {item.addressRegion}
-                  </span>
-                </Link>
+                <RowLink
+                  as={Link}
+                  to={ROUTES.recipient(item.id)}
+                  aria-label={`${item.name} 대상자 상세`}
+                  title={item.name}
+                  chips={
+                    <>
+                      <Badge tone={RECIPIENT_STATUS[item.status].tone}>{RECIPIENT_STATUS[item.status].label}</Badge>
+                      <Badge tone="gray">{CARE_GROUP[item.careGroup]}</Badge>
+                      {item.status === "PREPARING" && item.activationMissing && item.activationMissing.length > 0 ? (
+                        <Badge tone="warning">{`남은 조건 ${item.activationMissing.length}개`}</Badge>
+                      ) : null}
+                    </>
+                  }
+                  meta={`${item.recipientCode} · ${item.addressRegion}`}
+                />
               </li>
             ))}
           </ul>

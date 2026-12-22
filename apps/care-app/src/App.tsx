@@ -39,18 +39,20 @@ import { RecipientList as ManagedRecipientList } from "./pages/SW-050_RecipientL
 import { RecipientForm as ManagedRecipientForm } from "./pages/SW-051_RecipientForm/index.js";
 import { StaffAssignment } from "./pages/SW-052_StaffAssignment/index.js";
 import type { QrScanner } from "./recipientPhone/qrScanner.js";
+import { NewPassword } from "./pages/CM-011_NewPassword/index.js";
+import { ScrollToTop } from "./components/ScrollToTop.js";
 import { ROUTES } from "./routes.js";
 
 /**
  * 만들지 않은 화면은 경로 자리만 둡니다. 화면을 만드는 이슈가 `pages/`에 화면을 만들고 이 목록에서 뺍니다.
  * 홈에 들어가기 전에 보는 화면은 `standalone`, 로그인 전 화면은 `public`입니다.
  */
-const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [
-  { path: ROUTES.newPassword, screenId: "CM-011", title: "새 비밀번호 설정", frame: "standalone" }, // #163
-];
+const PLACEHOLDERS: ReadonlyArray<{ path: string; screenId: string; title: string; frame: "menu" | "standalone" | "public" }> = [];
 
 export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {}) {
   return (
+    <>
+    <ScrollToTop />
     <Routes>
       <Route path={ROUTES.start} element={<Start />} />
       <Route path={ROUTES.login} element={<Login />} />
@@ -66,6 +68,8 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
         <Route element={<EmergencyLayout />}>
           {/* CM-030 승인 대기·반려(#87). 승인 전 계정은 긴급 창이 연결하지 않습니다. */}
           <Route path={ROUTES.pendingApproval} element={<PendingApproval />} />
+          {/* CM-011 새 비밀번호 설정(#163). 임시 비밀번호 계정은 다른 화면으로 갈 수 없습니다(RequireAuth). */}
+          <Route path={ROUTES.newPassword} element={<NewPassword />} />
           {/* CM-040 권한 설정(#97) */}
           <Route path={ROUTES.permissions} element={<Permissions />} />
           {/* 떠 있는 "질문" 버튼과 챗봇 시트(#689). 온보딩 화면(CM-030·040)은 밖에 둡니다. */}
@@ -122,5 +126,6 @@ export function App({ recipientScanner }: { recipientScanner?: QrScanner } = {})
       </Route>
       <Route path="*" element={<Navigate to={ROUTES.start} replace />} />
     </Routes>
+    </>
   );
 }

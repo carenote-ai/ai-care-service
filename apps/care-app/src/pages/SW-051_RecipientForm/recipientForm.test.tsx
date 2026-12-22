@@ -1,11 +1,11 @@
 // 이슈 #485: 사회복지사가 care-app에서 대상자를 등록·수정합니다(SW-050·SW-051, 명세 부록 B 352번). 서버는 mock입니다.
 // 이슈 #957: 등록 폼은 필수 8칸·동의 체크와 접힌 추가 정보 두 구역이고, 등록하면 담당자 배정(SW-052)으로 이어집니다(부록 B 356번).
 // mock 대상자 목록은 대시보드의 대상자(홍○○·김○○·이○○)로 시작합니다. 값은 모두 가상입니다.
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { kstMidnight, kstToday } from "../../features/recipientManage/labels.js";
 import { createMemoryCookieJar, createMockServer } from "../../mocks/mockServer.js";
-import { createHarness, renderApp, TEST_MOCK } from "../../testing/renderApp.js";
+import { createHarness, renderApp, router, TEST_MOCK } from "../../testing/renderApp.js";
 
 afterEach(() => {
   cleanup();
@@ -49,7 +49,7 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 describe("SW-050 대상자 목록", () => {
   it("배정된 대상자를 상태와 함께 보이고, 상세 주소는 보이지 않는다", async () => {
     await openManagement();
-    expect(await screen.findByRole("link", { name: "홍○○ 대상자 수정" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "홍○○ 대상자 상세" })).toBeTruthy();
     expect(screen.getAllByText("운영 중").length).toBeGreaterThan(0);
     expect(screen.queryByText(/상세 주소/)).toBeNull();
   });
@@ -145,10 +145,28 @@ describe("SW-051 대상자 등록", () => {
   });
 });
 
+describe("다른 역할이 주소로 연 대상자 관리 (이슈 1064)", () => {
+  it("생활지원사에게는 '대상자 등록'과 입력 칸을 보이지 않고 안내만 보인다", async () => {
+    renderApp("/");
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-S01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await screen.findByRole("heading", { name: "홈" });
+    act(() => router.navigate!("/sw/recipients"));
+    expect(await screen.findByText(/볼 수 없습니다|권한/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "대상자 등록" })).toBeNull();
+    act(() => router.navigate!("/sw/recipients/new"));
+    expect(await screen.findByText(/볼 수 없습니다|권한/)).toBeTruthy();
+    expect(screen.queryByLabelText("성명 (필수)")).toBeNull();
+  });
+});
+
 describe("SW-051 대상자 수정", () => {
   async function openEdit() {
     const ctx = await openManagement();
-    fireEvent.click(await screen.findByRole("link", { name: "홍○○ 대상자 수정" }));
+    // 줄을 누르면 `ST-040`이고, 수정은 그 화면의 "정보 수정"으로 들어갑니다(05장 SW-050, #1052).
+    fireEvent.click(await screen.findByRole("link", { name: "홍○○ 대상자 상세" }));
+    fireEvent.click(await screen.findByRole("button", { name: "정보 수정" }));
     await screen.findByRole("heading", { name: "대상자 수정" });
     await waitFor(() => expect((screen.getByLabelText("성명 (필수)") as HTMLInputElement).value).toBe("홍○○"));
     return ctx;
@@ -171,8 +189,9 @@ describe("SW-051 대상자 수정", () => {
     fireEvent.click(screen.getByLabelText("상세 주소 새로 입력"));
     type("상세 주소 (필수)", "가상 새 주소 2호");
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
-    await screen.findByRole("heading", { name: "대상자 관리" });
-    expect(screen.getByText("저장했습니다.")).toBeTruthy();
+    // 저장하면 `ST-040`으로 돌아가 안내를 보입니다(#1052).
+    expect(await screen.findByText("저장했습니다.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "정보 수정" })).toBeTruthy();
     const patch = sent.find((s) => s.method === "PATCH");
     expect(patch?.body).toEqual({ serviceStartDate: "2026-12-02", addressDetail: "가상 새 주소 2호" });
   });
@@ -220,6 +239,10 @@ describe("SW-052 담당자 배정 (이슈 957)", () => {
     // 후보마다 수신 가능 여부가 보입니다(알림꺼짐생활지원사는 "수신 불가").
     expect(within(group("1차 담당자")).getByLabelText(/^알림꺼짐생활지원사 · 생활지원사 · 수신 불가$/)).toBeTruthy();
     expect(screen.queryByText(/010-/)).toBeNull();
+    // KRDS는 `legend`를 숨기므로 "함께 볼 담당자" 제목은 보이는 글자로 두고 묶음 이름으로 잇습니다(이슈 1036).
+    const members = screen.getByRole("group", { name: "함께 볼 담당자" });
+    expect(members.tagName).not.toBe("FIELDSET");
+    expect(within(members).getByText("함께 볼 담당자")).toBeTruthy();
   });
 
   it("1차를 고르고 저장하면 본인을 포함한 배정을 보내고 대상자 상세(ST-040)로 간다. 상세의 '담당자 배정'에서 다시 연다", async () => {
@@ -249,11 +272,11 @@ describe("SW-052 담당자 배정 (이슈 957)", () => {
     fireEvent.click(screen.getByRole("button", { name: "나중에" }));
     await screen.findByRole("heading", { name: "대상자 관리" });
     expect(sent.some((s) => s.method === "PUT")).toBe(false);
-    const row = await screen.findByRole("link", { name: "가상배정 대상자 수정" });
+    const row = await screen.findByRole("link", { name: "가상배정 대상자 상세" });
     // 배정·수집 동의·건강정보 동의·감지 폰 4개가 남습니다(mock 계산).
     expect(within(row).getByText("남은 조건 4개")).toBeTruthy();
     // 운영 중인 줄에는 붙지 않습니다.
-    expect(within(screen.getByRole("link", { name: "홍○○ 대상자 수정" })).queryByText(/남은 조건/)).toBeNull();
+    expect(within(screen.getByRole("link", { name: "홍○○ 대상자 상세" })).queryByText(/남은 조건/)).toBeNull();
   });
 
   it("1·2차에 수신 불가인 사람을 넣으면 경고를 보이고 저장은 막지 않는다", async () => {

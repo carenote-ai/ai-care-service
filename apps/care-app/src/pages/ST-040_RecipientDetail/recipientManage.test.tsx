@@ -19,7 +19,7 @@ async function open(loginId: string, tab?: string, harness?: Harness) {
   fireEvent.click(screen.getByRole("button", { name: "로그인" }));
   await screen.findByRole("heading", { name: loginId === SOCIAL_WORKER ? "대시보드" : "홈" });
   act(() => router.navigate!(`/recipients/${ASSIGNED}${tab ? `?tab=${tab}` : ""}`));
-  await screen.findByText("81세 · 여");
+  await screen.findByText("81세 · 여성");
 }
 
 const dialog = () => screen.getByRole("dialog");

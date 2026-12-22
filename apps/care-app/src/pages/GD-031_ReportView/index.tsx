@@ -5,10 +5,13 @@ import { GuardianDailyView, GuardianIncidentView } from "../../features/reports/
 import { useChatScope, useReportChat } from "../../features/reportChat/context.js";
 import { useGuardianReport } from "../../features/reports/guardianQueries.js";
 import { ROUTES } from "../../routes.js";
+import { useSession } from "../../session/SessionProvider.js";
+import { roleHome } from "../../session/destination.js";
 
 /** GD-031 보고서 보기(명세 05장, 04 F-RPT-09): 보호자용 전달본. 아래 질문 버튼이 탭과 겹치지 않게 메뉴 없는 틀을 씁니다. */
 export function GuardianReportView() {
   const navigate = useNavigate();
+  const { me } = useSession();
   const { reportId = "" } = useParams();
   const report = useGuardianReport(reportId);
   const data = report.data;
@@ -18,7 +21,7 @@ export function GuardianReportView() {
   return (
     <AppFrame title={`${data?.isTest ? "[테스트] " : ""}보고서 보기`} onBack={() => navigate(ROUTES.guardianReports)}>
       {report.isError && isForbidden(report.error) ? (
-        <ForbiddenNotice onHome={() => navigate(ROUTES.guardianHome)} />
+        <ForbiddenNotice onHome={() => navigate(roleHome(me?.role))} />
       ) : report.isError && !data ? (
         <ListState state="error" onRetry={() => void report.refetch()} />
       ) : !data ? (
