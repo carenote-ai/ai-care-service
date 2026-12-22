@@ -3,11 +3,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig, type Logger } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
 import { buildApp } from "../app.js";
+import { createAccountService } from "../users/account.service.js";
 import { assertCanSuspend } from "../users/users.service.js";
 
 // 이슈 #90 완료 조건을 실제 PostgreSQL로 확인합니다. `TEST_DB_URL`이 있을 때만 돕니다(packages/shared/db/README.md).
@@ -1266,6 +1267,88 @@ describe.skipIf(!TEST_DB_URL)("대상자 등록·수정·조회와 담당자 배
         ],
       });
       await expect(assertCanSuspend(db, primary.id)).resolves.toBeUndefined();
+    });
+
+    // 정지와 배정 저장이 겹쳐도 정지된 계정이 1·2차로 남지 않습니다(#1143). 잠금 순서를 정하려고 별도 연결로 행을 잡아 둡니다.
+    /** 이 시험 DB에서 잠금을 기다리는 연결이 `count`개가 될 때까지 기다립니다. */
+    async function waitForLockWaiters(count: number) {
+      await vi.waitFor(
+        async () => {
+          const { rows } = await pool.query("SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+          expect(rows[0].waiting).toBe(count);
+        },
+        { timeout: 5_000, interval: 20 },
+      );
+    }
+
+    /** `lock`으로 잡은 행을 쥔 채 `during`을 하고 커밋합니다. */
+    async function whileHolding(lock: (client: pg.PoolClient) => Promise<unknown>, during: () => Promise<unknown>) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await lock(client);
+        await during();
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+
+    const assignmentsBody = (first: string, second: string, social: string) => ({
+      assignments: [
+        { userId: first, alertPriority: 1 },
+        { userId: second, alertPriority: 2 },
+        { userId: social, alertPriority: null },
+      ],
+    });
+    const primaryOf = async (recipientId: string) =>
+      (await db.select().from(recipientAssignments).where(and(eq(recipientAssignments.recipientId, recipientId), eq(recipientAssignments.alertPriority, 1))))[0]?.userId;
+
+    it("정지가 먼저 진행 중이면 배정 저장은 기다렸다가 400이고 배정은 그대로다", async () => {
+      const { id, primary, secondary, social } = await assignedRecipient();
+      const target = await reachableUser("CARE_WORKER");
+      let put: ReturnType<typeof req> | undefined;
+      await whileHolding(
+        async (client) => {
+          await client.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [target.id]);
+          await client.query("UPDATE users SET status = 'SUSPENDED' WHERE id = $1", [target.id]);
+        },
+        async () => {
+          put = req("PUT", `/recipients/${id}/assignments`, adminToken, assignmentsBody(target.id, secondary.id, social.id));
+          await waitForLockWaiters(1);
+        },
+      );
+      const res = await put!;
+      expect(res.status, res.raw).toBe(400);
+      expect(res.body.error?.details.fields).toEqual([{ field: "assignments[0].userId", reason: "user_not_assignable" }]);
+      expect(await primaryOf(id)).toBe(primary.id);
+    });
+
+    it("배정 저장이 먼저 진행 중이면 정지는 기다렸다가 409 USER_HAS_ALERT_ASSIGNMENT이고 계정은 ACTIVE다", async () => {
+      const { id, secondary, social } = await assignedRecipient();
+      const target = await reachableUser("CARE_WORKER");
+      const account = createAccountService({ db, logger: createLogger({ service: "test", level: "error", write: () => undefined }) });
+      let put: ReturnType<typeof req> | undefined;
+      let suspend: Promise<unknown> | undefined;
+      await whileHolding(
+        // 이전 배정 행을 잡아 두면 배정 저장은 계정을 검사한 뒤, 배정을 바꾸는 곳에서 멈춥니다.
+        (client) => client.query("SELECT 1 FROM recipient_assignments WHERE recipient_id = $1 FOR UPDATE", [id]),
+        async () => {
+          put = req("PUT", `/recipients/${id}/assignments`, adminToken, assignmentsBody(target.id, secondary.id, social.id));
+          await waitForLockWaiters(1);
+          suspend = account.act(adminId, target.id, { action: "SUSPEND" }, randomUUID()).catch((err: unknown) => err);
+          await waitForLockWaiters(2);
+        },
+      );
+      const res = await put!;
+      expect(res.status, res.raw).toBe(200);
+      expect(await suspend).toMatchObject({ code: "USER_HAS_ALERT_ASSIGNMENT", httpStatus: 409 });
+      expect(await primaryOf(id)).toBe(target.id);
+      const [row] = await db.select({ status: users.status }).from(users).where(eq(users.id, target.id));
+      expect(row!.status).toBe("ACTIVE");
     });
   });
 
