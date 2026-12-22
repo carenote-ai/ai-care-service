@@ -72,7 +72,7 @@ export function IncidentScreen() {
   const location = useLocation();
   const { me } = useSession();
   const controls = useEmergencyControls();
-  const { query, accountId } = useIncidentDetail(incidentId);
+  const { query, accountId, blocked } = useIncidentDetail(incidentId);
   const clips = useIncidentClips(accountId, incidentId);
   const cache = useIncidentCache(accountId, incidentId);
   const extend = useExtendContactView(accountId, incidentId);
@@ -108,13 +108,17 @@ export function IncidentScreen() {
     else navigate((me ? homeFor(me.role) : null) ?? ROUTES.start, { replace: true });
   };
 
-  if (!detail) {
-    const error = query.error;
+  // 받아 둔 상세가 있어도 다시 받기가 403·404면(배정이 빠짐) 주소·전화번호를 계속 보이지 않습니다. 그 뒤 5xx·연결 끊김이 와도 같습니다. 거절 전의 연결 끊김·5xx는 받아 둔 상세를 둡니다.
+  if (!detail || blocked) {
+    const error = blocked ?? query.error;
+    // 조치·답을 거절당해 이 화면으로 바뀌면 저장하지 않았다는 안내를 함께 남깁니다.
+    const refused = actionFlow.notice ?? reopenFlow.notice ?? stateFlow.notice ?? closeCheck.notice ?? dispatchCheck.notice;
     return (
       <AppFrame title="사건" onBack={onBack}>
-        {query.isError && isForbidden(error) ? (
+        {refused ? <Alert tone={refused.tone}>{refused.text}</Alert> : null}
+        {isForbidden(error) ? (
           <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
-        ) : query.isError && error instanceof ApiError && error.status === 404 ? (
+        ) : error instanceof ApiError && error.status === 404 ? (
           <Alert tone="warning" title="사건을 찾을 수 없습니다">
             <Button variant="secondary" size="medium" onClick={onBack}>
               돌아가기

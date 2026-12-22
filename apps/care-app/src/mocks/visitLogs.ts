@@ -248,11 +248,11 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
     return roles.includes(who.role) ? who : deps.fail("AUTH_ROLE_FORBIDDEN");
   }
 
-  /** 서버의 `loadVisible`: 없으면 404, 배정되지 않았으면 403. */
+  /** 서버의 `loadVisible`: 없으면 404, 배정되지 않았으면 404. */
   function visible(id: string): Response | MockVisitLog {
     const log = logs.get(id);
     if (!log) return deps.fail("RESOURCE_NOT_FOUND");
-    if (!deps.assignedRecipientIds().includes(log.recipientId)) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+    if (!deps.assignedRecipientIds().includes(log.recipientId)) return deps.fail("RESOURCE_NOT_FOUND");
     return log;
   }
 
@@ -270,7 +270,7 @@ export function createMockVisitLogs(deps: MockVisitLogDeps) {
     const parsed = VisitLogCreateRequest.safeParse(await bodyOf(req));
     if (!parsed.success) return zodFail(parsed.error.issues);
     const body = parsed.data;
-    if (!deps.assignedRecipientIds().includes(body.recipientId)) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+    if (!deps.assignedRecipientIds().includes(body.recipientId)) return deps.fail("RESOURCE_NOT_FOUND");
     const input = applyVisitLogDefaults(body);
     const problems = findVisitLogProblems(input);
     if (!isVisitDateInRange(input.visitDate, todayKst(deps.now()), MOCK_BACKDATE_DAYS)) problems.push({ field: "visitDate", reason: "DATE_OUT_OF_RANGE" });

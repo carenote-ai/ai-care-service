@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, InfoRows, L
 import type { DeliveryChannel, DeliveryStatus as Status, ReportDeliveryFailureReason } from "@ai-care/contracts";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ApiError, isForbidden, type ReportDeliveryItem } from "../../api/index.js";
+import { ApiError, isInaccessible, type ReportDeliveryItem } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { useChatScope } from "../../features/reportChat/context.js";
 import { REPORT_STATUS_LABEL, REPORT_TYPE_LABEL } from "../../features/reports/labels.js";
@@ -93,7 +93,7 @@ function DeliveryStatusBody({ reportId }: { reportId: string }) {
       {deliveries.isPending ? (
         <ListState state="loading" />
       ) : !data ? (
-        isForbidden(deliveries.error) ? (
+        isInaccessible(deliveries.error) ? (
           <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
         ) : (
           <ListState state="error" onRetry={() => void deliveries.refetch()} />

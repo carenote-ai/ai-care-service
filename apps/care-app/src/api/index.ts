@@ -105,7 +105,7 @@ import type {
 } from "./types.js";
 
 export type { ChatAnswer, ChatQuestionRequest } from "./chat.js";
-export { ApiError, isForbidden, NetworkError } from "./client.js";
+export { ApiError, isForbidden, isInaccessible, NetworkError } from "./client.js";
 export type { HttpConfig, SessionPort } from "./client.js";
 export { ACTION_MEMO_MAX_LENGTH } from "./types.js";
 export type {

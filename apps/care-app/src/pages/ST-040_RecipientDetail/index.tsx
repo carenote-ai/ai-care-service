@@ -1,7 +1,7 @@
 import type { RecipientStaffDetail } from "@ai-care/contracts";
 import { Alert, AppFrame, Badge, ButtonLink, ForbiddenNotice, Icon, ListState, StatusBadge, Tabs } from "@ai-care/ui";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { isForbidden } from "../../api/index.js";
+import { isInaccessible } from "../../api/index.js";
 import { useRecipientDetail } from "../../features/recipient/queries.js";
 import { CARE_GROUP_LABEL } from "../../features/recipient/view.js";
 import { genderLabel } from "../../features/incident/view.js";
@@ -69,7 +69,7 @@ export function RecipientDetail() {
       {detail.isPending ? (
         <ListState state="loading" />
       ) : !detail.data ? (
-        isForbidden(detail.error) ? (
+        isInaccessible(detail.error) ? (
           <ForbiddenNotice onHome={home} />
         ) : (
           <ListState state="error" onRetry={() => void detail.refetch()} />

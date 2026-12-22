@@ -2,11 +2,11 @@
 //
 // - 요청 ID는 버튼을 눌러 확인 창을 열 때 한 번 만들고, 같은 창에서 다시 보낼 때도 그대로 씁니다. 창을 새로 열면 새로 만듭니다.
 // - 확인 창을 거치지 않고 저장하지 않습니다. 저장에 실패해 창을 닫았을 때 화면 위쪽 띠의 "재시도"는 같은 확인 창을 같은 요청 ID로 다시 엽니다.
-// - 권한과 상태는 서버가 판단합니다. 409는 응답의 현재 상태로, 403은 서버의 판단으로 화면을 바꿉니다.
+// - 권한과 상태는 서버가 판단합니다. 409는 응답의 현재 상태로, 403·404(배정 없음)는 서버의 판단으로 화면을 바꿉니다.
 // - 계정 경계: 로그아웃·계정 전환으로 이 화면이 사라지면(또는 계정이 바뀌면) 늦게 도착한 응답은 아무것도 바꾸지 않습니다.
 import { IncidentStatus } from "@ai-care/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type ChosenCloseMethod } from "../../api/index.js";
+import { ApiError, isInaccessible, type ChosenCloseMethod } from "../../api/index.js";
 import { useServices } from "../../session/SessionProvider.js";
 import { buildActionRequest, canConfirm, newRequestId, type ConfirmDraft } from "./actionConfirm.js";
 import { useIncidentCache } from "./queries.js";
@@ -119,10 +119,10 @@ export function useActionFlow(accountId: string, incidentId: string, actorName: 
           setState({ ...IDLE, notice: { tone: "warning", text: "이미 끝난 사건이라 저장하지 않았습니다. 현재 상태로 화면을 바꿨습니다." } });
           return;
         }
-        if (error instanceof ApiError && error.status === 403) {
+        if (error instanceof ApiError && isInaccessible(error)) {
           void cache.refetch();
           const text =
-            sending.key === "ESCALATE_CHAIN"
+            error.status === 403 && sending.key === "ESCALATE_CHAIN"
               ? "이미 낙상 체인으로 넘어갔거나 전환할 수 없는 상태라 저장하지 않았습니다. 현재 상태로 화면을 바꿨습니다."
               : "이 사건에 조치할 수 있는 담당자가 아니어서 저장하지 않았습니다.";
           setState({ ...IDLE, notice: { tone: "danger", text } });

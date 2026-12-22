@@ -248,7 +248,7 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
     list: () => deps.ok([...all().values()].map(listItem)),
     editView(recipientId: string) {
       const found = all().get(recipientId);
-      return found ? deps.ok(found) : deps.fail("RECIPIENT_NOT_ASSIGNED");
+      return found ? deps.ok(found) : deps.fail("RESOURCE_NOT_FOUND");
     },
     /** 이 mock이 아는 대상자인지(등록했거나 처음 목록에 있음) */
     has: (recipientId: string) => all().has(recipientId),
@@ -274,11 +274,11 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
     assignmentsOf: (recipientId: string) => assignments.get(recipientId) ?? null,
     /** `GET /recipients/{id}/assignable-staff` (#957). 전화번호·이메일은 없습니다. */
     assignableStaff(recipientId: string, actor: ManagedActor) {
-      return all().has(recipientId) ? deps.ok(staffOf(actor)) : deps.fail("RECIPIENT_NOT_ASSIGNED");
+      return all().has(recipientId) ? deps.ok(staffOf(actor)) : deps.fail("RESOURCE_NOT_FOUND");
     },
     /** `PUT /recipients/{id}/assignments` (#957). 자신을 빼면 400 `self_required`, 1·2차가 없으면 400입니다. */
     async replaceAssignments(req: Request, recipientId: string, actor: ManagedActor) {
-      if (!all().has(recipientId)) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+      if (!all().has(recipientId)) return deps.fail("RESOURCE_NOT_FOUND");
       const parsed = RecipientAssignmentsReplaceRequest.safeParse(await req.json().catch(() => null));
       if (!parsed.success) {
         return deps.fail("VALIDATION_FAILED", { fields: parsed.error.issues.map((i) => ({ field: i.path.map(String).join("."), reason: i.code })) });
@@ -331,7 +331,7 @@ export function createManagedRecipientsMock(deps: ManagedRecipientsMockDeps) {
     },
     async update(req: Request, recipientId: string) {
       const current = all().get(recipientId);
-      if (!current) return deps.fail("RECIPIENT_NOT_ASSIGNED");
+      if (!current) return deps.fail("RESOURCE_NOT_FOUND");
       const raw = (await req.json().catch(() => null)) as Record<string, unknown> | null;
       if (raw && (ADMIN_ONLY_FIELDS.some((field) => raw[field] !== undefined) || (raw.status !== undefined && raw.status !== "INACTIVE"))) {
         return deps.fail("AUTH_ROLE_FORBIDDEN");

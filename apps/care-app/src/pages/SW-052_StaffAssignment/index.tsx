@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Card, Checkbox, ChoiceChips, ForbiddenNotice, Lis
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isInaccessible } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { assigneeRole } from "../../features/recipient/view.js";
 import { MANAGED_RECIPIENTS_KEY, useAssignableStaff, useCurrentAssignments } from "../../features/recipientManage/queries.js";
@@ -84,7 +84,7 @@ export function StaffAssignment() {
     const error = current.error ?? staff.error;
     return (
       <AppShell title={title} onBack={toList}>
-        {isForbidden(error) ? (
+        {isInaccessible(error) ? (
           <ForbiddenNotice onHome={toList}>배정된 대상자만 담당자를 배정할 수 있습니다.</ForbiddenNotice>
         ) : (
           <ListState

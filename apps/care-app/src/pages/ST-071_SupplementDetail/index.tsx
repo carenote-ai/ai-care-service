@@ -2,7 +2,7 @@ import { INCIDENT_SUPPLEMENT_TEXT_MAX, type IncidentReportContent, type Incident
 import { Alert, Badge, Button, Card, ForbiddenNotice, ListState, TextArea, formatKstDate } from "@ai-care/ui";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
+import { ApiError, isInaccessible, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { IncidentTimeline } from "../../features/incident/IncidentTimeline.js";
 import { RejectionNotice } from "../../features/reports/RejectionNotice.js";
@@ -34,7 +34,7 @@ function SupplementDetailBody({ reportId }: { reportId: string }) {
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
-        isForbidden(report.error) ? (
+        isInaccessible(report.error) ? (
           <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
         ) : (
           <ListState state="error" onRetry={() => void report.refetch()} />

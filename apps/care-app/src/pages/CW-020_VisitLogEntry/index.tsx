@@ -1,6 +1,6 @@
 import { Alert, AppFrame, ForbiddenNotice, ListState } from "@ai-care/ui";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { isForbidden } from "../../api/index.js";
+import { isInaccessible } from "../../api/index.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
 import { useVisitLog, useVisitLogSchema } from "../../features/visitLog/queries.js";
 import { VisitLogForm } from "../../features/visitLog/VisitLogForm.js";
@@ -35,7 +35,7 @@ export function VisitLogEntry() {
     <AppFrame title={title} onBack={back}>
       {pending ? (
         <ListState state="loading" />
-      ) : error && isForbidden(error) ? (
+      ) : error && isInaccessible(error) ? (
         <ForbiddenNotice onHome={() => navigate(ROUTES.careWorkerHome)} />
       ) : error || !schema.data || !recipients.data ? (
         <ListState

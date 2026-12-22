@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
-import { ApiError, type IncidentDetail } from "../../api/index.js";
+import { ApiError, isInaccessible, type IncidentDetail } from "../../api/index.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
 /**
@@ -15,6 +15,9 @@ export function incidentQueryKey(accountId: string, incidentId: string) {
   return ["incidents", accountId, incidentId] as const;
 }
 
+/** 상세를 403·404로 거절당했다는 표시. 상세 칸과 따로 두어 그 뒤의 실패(5xx·연결 끊김)나 받아 둔 상세를 고치는 일이 지우지 못하게 합니다. */
+const incidentBlockedKey = (accountId: string, incidentId: string) => ["incident-blocked", accountId, incidentId] as const;
+
 /**
  * 사건 상세. `INCIDENT_UPDATED`를 받으면 새로 고침 없이 다시 받고, 다시 받는 동안에도 이미 받은 상세는 그대로 보입니다.
  * 새로 요청하면 앞선 요청은 취소되어 늦게 온 오래된 응답이 새 응답을 덮지 않습니다.
@@ -27,7 +30,18 @@ export function useIncidentDetail(incidentId: string) {
   const queryKey = incidentQueryKey(accountId, incidentId);
   const query = useQuery({
     queryKey,
-    queryFn: () => api.getIncidentDetail(incidentId),
+    // 접근을 잃으면 표시를 남기고, 다시 상세를 받는 데 성공할 때까지 받아 둔 상세를 보이지 않습니다.
+    // 새 요청이 시작돼 버려진 요청(`signal.aborted`)은 늦게 끝나도 표시를 바꾸지 않습니다.
+    queryFn: async ({ signal }) => {
+      try {
+        const detail = await api.getIncidentDetail(incidentId);
+        if (!signal.aborted) queryClient.setQueryData(incidentBlockedKey(accountId, incidentId), null);
+        return detail;
+      } catch (error) {
+        if (!signal.aborted && isInaccessible(error)) queryClient.setQueryData(incidentBlockedKey(accountId, incidentId), error);
+        throw error;
+      }
+    },
     enabled: accountId !== "" && incidentId !== "",
     refetchInterval: (q) => (q.state.data?.myPermissions.contactViewUntil ? CONTACT_VIEW_REFRESH_MS : false),
   });
@@ -38,7 +52,8 @@ export function useIncidentDetail(incidentId: string) {
       }),
     [realtime, queryClient, accountId, incidentId],
   );
-  return { query, queryKey, accountId };
+  const blocked = useQuery<unknown>({ queryKey: incidentBlockedKey(accountId, incidentId), queryFn: skipToken }).data ?? null;
+  return { query, queryKey, accountId, blocked };
 }
 
 /** 직전 10초 좌표. 상세와 같이 받기 시작해 화면이 뜨면 바로 재생합니다. `INCIDENT_UPDATED`가 오면 상세와 함께 다시 받습니다. */
