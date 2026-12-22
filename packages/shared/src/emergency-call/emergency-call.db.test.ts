@@ -290,6 +290,8 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       expect(first).toHaveLength(1);
       expect(first[0]).toMatchObject({ type: "INCIDENT_ESCALATED_119", channel: "EMERGENCY", status: "QUEUED" });
       expect(first[0]!.title).toContain("119 신고됨(모의)");
+      // 무응답 경로의 본문은 사유별로 나눈 뒤에도 지금과 같다(#1095)
+      expect(first[0]!.body).toBe("담당자 응답이 없어 119에 자동 신고했습니다.");
       expect(await typesFor(w.incidentId, w.second)).toEqual(["INCIDENT_ESCALATED_119"]);
       expect(await typesFor(w.incidentId, w.guardian)).toEqual(["INCIDENT_NO_RESPONSE"]);
       // 알림마다 긴급 큐 PUSH_SEND가 아웃박스에 들어갔다
@@ -307,6 +309,35 @@ describe.skipIf(!TEST_DB_URL)("119 접수 공통 함수 (#104)", () => {
       await build().emergency.report(env.outbox, { incidentId: off.incidentId, trigger: "NO_RESPONSE" });
       expect(await typesFor(off.incidentId, off.guardian)).toEqual([]);
       expect(await typesFor(off.incidentId, off.first)).toEqual(["INCIDENT_ESCALATED_119"]);
+    });
+
+    it("도움 요청 사건의 119 접수 뒤 담당자·보호자 알림 본문은 도움 요청 문구이고, 한 번 더 불러도 사람마다 한 번이다 (#1095)", async () => {
+      const w = await world("ESCALATED_119", { type: "HELP_REQUEST" });
+      const { emergency } = build();
+      expect(await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "HELP_REQUEST" })).toMatchObject({ kind: "ACCEPTED" });
+      await emergency.report(env.outbox, { incidentId: w.incidentId, trigger: "HELP_REQUEST" });
+      const notes = (await notesOf(w.incidentId)).filter((n) => n.type === "INCIDENT_ESCALATED_119");
+      expect(notes.map((n) => n.userId).sort()).toEqual([w.first, w.second, w.guardian].sort());
+      for (const n of notes) {
+        expect(n.body).toBe("대상자가 도움 요청 버튼을 눌러 119에 신고했습니다.");
+        expect(n.body).not.toContain("응답이 없어");
+      }
+    });
+
+    it("접수 사유마다 담당자 알림 본문이 F-ESC-01 표의 그 사유 줄이다 (#1095)", async () => {
+      const cases: { trigger: EmergencyCallTrigger; status: IncidentStatus; body: string }[] = [
+        { trigger: "NO_RESPONSE", status: "NOTIFYING_2ND", body: "담당자 응답이 없어 119에 자동 신고했습니다." },
+        { trigger: "PUSH_FAILED", status: "NOTIFYING_2ND", body: "알림이 담당자에게 닿지 않아 119에 자동 신고했습니다." },
+        { trigger: "UNOBSERVED", status: "NOTIFYING_2ND", body: "대상자 상태를 볼 수 없어 119에 자동 신고했습니다." },
+        { trigger: "MANUAL", status: "RESOLVED", body: "담당자가 119에 신고했습니다." },
+      ];
+      for (const c of cases) {
+        const w = await world(c.status);
+        const isClosedAllowed = c.status === "RESOLVED";
+        await build().emergency.report(env.outbox, { incidentId: w.incidentId, trigger: c.trigger, ...(isClosedAllowed ? { isClosedAllowed } : {}) });
+        const [note] = (await notesOf(w.incidentId)).filter((n) => n.userId === w.first && n.type === "INCIDENT_ESCALATED_119");
+        expect(note?.body).toBe(c.body);
+      }
     });
 
     it("1단계(상한 확인) 자리가 보류하면 상태·기록·호출 모두 하지 않는다", async () => {
