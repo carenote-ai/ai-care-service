@@ -1863,9 +1863,10 @@ a:focus:not(:focus-visible),
   background: var(--cn-primary-surface);
   color: var(--cn-fg-primary);
 }
+/* 전화 걸기는 보조 동작이라 회색 바탕(12/22 규칙: 화면에서 초록은 주 동작 하나만) */
 .cn-circle.call {
-  background: var(--cn-primary);
-  color: var(--cn-fg-on-fill);
+  background: var(--cn-track);
+  color: var(--cn-fg);
 }
 /* 알림 메뉴 종 아이콘(12/22: KRDS에 종 모양이 없어 정보 아이콘을 쓰던 것을 바꿈). 모양: Material Icons "notifications_none"(Apache-2.0) */
 .svg-icon.ico-bell {
