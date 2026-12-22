@@ -9,7 +9,6 @@ import {
   StatTile,
   StatusCard,
   TextInput,
-  formatKstDateTime,
   formatKstTime,
   type BadgeTone,
 } from "@ai-care/ui";
@@ -49,10 +48,17 @@ const BADGE: Record<Exclude<DashboardBadge, "INCIDENT_ACTIVE">, { label: string;
 const KST_OFFSET_MS = 9 * 3600 * 1000;
 const kstDay = (ms: number) => Math.floor((ms + KST_OFFSET_MS) / (24 * 3600 * 1000));
 
-/** 최근 활동 시각: 오늘이면 시각만, 그 전이면 날짜와 시각. 카드가 좁아 "활동"으로 줄여 씁니다. */
+const SHORT_DATE = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" });
+
+/** 최근 활동 시각: 오늘이면 시각만, 그 전이면 "12/18 15:20". 카드가 좁아 "활동"으로 줄이고 연도는 뺍니다(12/22 사용자 지적: 긴 날짜가 잘림). */
 function lastMotionText(iso: string | null, nowMs: number): string {
   if (!iso) return "활동 기록 없음";
-  return `활동 ${kstDay(Date.parse(iso)) === kstDay(nowMs) ? formatKstTime(iso) : formatKstDateTime(iso)}`;
+  const ms = Date.parse(iso);
+  if (kstDay(ms) === kstDay(nowMs)) return `활동 ${formatKstTime(iso)}`;
+  const [month, day] = SHORT_DATE.formatToParts(ms)
+    .filter((part) => part.type === "month" || part.type === "day")
+    .map((part) => part.value);
+  return `활동 ${month}/${day} ${formatKstTime(iso)}`;
 }
 
 function deviceText(devices: DashboardItem["devices"]): string {
@@ -93,16 +99,19 @@ export function MonitoringDashboard() {
 
       <HomeIncidentCards layout="row" />
 
-      <section className="flex flex-col gap-3" aria-label="대상자">
-        <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="이름 검색" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름 일부" size="medium" />
-          <ChoiceChips label="상태" options={DASHBOARD_FILTER_OPTIONS} value={filter} onChange={setFilter} />
-        </div>
-        {/* 대상자 관리(명세 05장 SW-010 5번, SW-050, #485). 운영 전 대상자도 보이는 목록과 등록·수정으로 갑니다. */}
-        <div className="flex justify-end">
-          <Button variant="secondary" size="medium" onClick={() => navigate(ROUTES.socialWorkerRecipients)}>
+      <section className="flex flex-col gap-3" aria-labelledby="sw-dashboard-recipients">
+        {/* 목록 제목 줄: 왼쪽 제목·인원, 오른쪽 대상자 관리(명세 05장 SW-010 5번, SW-050, #485). 검색·필터 줄 아래 따로 두던 버튼을 제목 줄로 올렸습니다(12/22 사용자 지적). */}
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="sw-dashboard-recipients" className="cn-card-title m-0">
+            대상자 {items.length}명
+          </h2>
+          <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => navigate(ROUTES.socialWorkerRecipients)}>
             대상자 관리
           </Button>
+        </div>
+        <div className="cn-dash-filters grid gap-3 md:grid-cols-2 md:items-start">
+          <TextInput label="이름 검색" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름 일부" size="medium" />
+          <ChoiceChips label="상태" options={DASHBOARD_FILTER_OPTIONS} value={filter} onChange={setFilter} />
         </div>
 
         {dashboard.isPending ? (
@@ -135,8 +144,12 @@ export function MonitoringDashboard() {
         ) : (
           <CardGrid label="대상자 카드">
             {cards.map((item) => {
-              const badges = item.badges.filter((badge): badge is Exclude<DashboardBadge, "INCIDENT_ACTIVE"> => badge !== "INCIDENT_ACTIVE");
               const incident = item.activeIncident;
+              // 진행 중 사건이 119로 넘어갔으면 칩 대신 사건 버튼 글자에 붙입니다(12/22: 빨간 표시가 겹침).
+              const escalated = Boolean(incident) && item.badges.includes("ESCALATED_119");
+              const badges = item.badges.filter(
+                (badge): badge is Exclude<DashboardBadge, "INCIDENT_ACTIVE"> => badge !== "INCIDENT_ACTIVE" && !(escalated && badge === "ESCALATED_119"),
+              );
               return (
                 <li key={item.id}>
                   <StatusCard
@@ -154,9 +167,10 @@ export function MonitoringDashboard() {
                           ))
                         : undefined
                     }
-                    // 한 화면에 20장 이상 보이도록 세 줄로 줄입니다: 이름·상태, 활동·안부확인, 배지(없으면 기기 상태).
+                    // 이름·상태, 활동, 안부확인, 배지(없으면 기기 상태). 활동과 안부확인을 한 줄에 두면 카드 폭에서 잘려 두 줄로 나눴습니다(12/22).
                     lines={[
-                      `${lastMotionText(item.lastMotionAt, nowMs)} · ${item.hasVisitLogToday ? "안부확인 완료" : "안부확인 없음"}`,
+                      lastMotionText(item.lastMotionAt, nowMs),
+                      item.hasVisitLogToday ? "안부확인 완료" : "안부확인 없음",
                       ...(badges.length > 0 ? [] : [deviceText(item.devices)]),
                     ]}
                     action={
@@ -166,9 +180,10 @@ export function MonitoringDashboard() {
                           variant={incident.type === "LYING_LONG" ? "secondary" : "danger"}
                           block
                           onClick={() => navigate(ROUTES.incident(incident.id))}
-                          aria-label={`${item.name} 님 ${TYPE_LABEL[incident.type]} 사건 보기`}
+                          aria-label={`${item.name} 님 ${TYPE_LABEL[incident.type]}${escalated ? " 119 전환" : ""} 사건 보기`}
                         >
                           {TYPE_LABEL[incident.type]}
+                          {escalated ? " · 119 전환" : ""}
                         </Button>
                       ) : undefined
                     }

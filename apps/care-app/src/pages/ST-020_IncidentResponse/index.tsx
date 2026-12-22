@@ -215,7 +215,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 ]}
               />
               {recipient.phone ? (
-                <ButtonLink href={`tel:${recipient.phone}`} size="medium">
+                <ButtonLink href={`tel:${recipient.phone}`} size="medium" variant="secondary" className="cn-act-gray">
                   전화 걸기
                 </ButtonLink>
               ) : null}
@@ -228,7 +228,17 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 <>
                   <p className="text-heading font-bold text-fg-strong">{`${detail.detection.score} / 100점`}</p>
                   {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}
-                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({ label: row.label, value: row.value }))} /> : null}
+                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({
+                        label: row.label,
+                        // 단위는 숫자보다 작은 회색으로(12/22 사용자 지적: 단위가 값과 같은 크기·굵기)
+                        value: row.unit ? (
+                          <>
+                            {row.amount} <small className="cn-stats-unit">{row.unit}</small>
+                          </>
+                        ) : (
+                          row.amount
+                        ),
+                      }))} /> : null}
                 </>
               ) : (
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>

@@ -1,4 +1,4 @@
-import { Alert, Button, Card, DoneChip, ForbiddenNotice, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
+import { Alert, Button, Card, ForbiddenNotice, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
@@ -60,21 +60,20 @@ export function CareWorkerHome() {
                 <PersonRow
                   key={item.id}
                   name={
-                    <Link className="underline" to={ROUTES.recipient(item.id)}>
+                    // 이름 밑줄은 뺐습니다(12/22 사용자 지적: 대시보드 카드·목록 줄 이름과 달라 어수선함)
+                    <Link className="cn-name-link" to={ROUTES.recipient(item.id)}>
                       {item.name}
                     </Link>
                   }
                   badge={<StatusBadge level={item.level} />}
                   sub={item.hasVisitLogToday ? "오늘 안부확인을 마쳤습니다" : "오늘 안부확인이 아직 없습니다"}
                   action={
+                    // 완료 여부는 아래 글 줄로 보입니다(명세 CW-010 4번). "완료" 칩은 글 줄·회색 버튼과 겹쳐 뺐습니다(12/22).
                     item.hasVisitLogToday ? (
-                      <>
-                        <DoneChip />
-                        {/* 마친 대상자도 "입력"은 남깁니다(명세 CW-010 4번). 눈에 덜 띄게 낮춥니다. */}
-                        <Button size="small" variant="tertiary" onClick={openForm} aria-label={label}>
-                          입력
-                        </Button>
-                      </>
+                      // 마친 대상자도 "입력"은 남깁니다(명세 CW-010 4번). 눈에 덜 띄게 회색으로 낮춥니다.
+                      <Button size="small" variant="tertiary" onClick={openForm} aria-label={label}>
+                        입력
+                      </Button>
                     ) : (
                       <Button size="small" onClick={openForm} aria-label={label}>
                         입력

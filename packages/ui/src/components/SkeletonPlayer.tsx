@@ -114,13 +114,15 @@ export function SkeletonPlayer({ label, clips }: SkeletonPlayerProps) {
       ) : (
         stage
       )}
+      {/* 재생 조작은 보조 동작이라 회색(12/22 사용자 지적: 연한 초록 버튼이 주 동작과 위계가 안 갈림) */}
       <div className="flex justify-center gap-3">
-        <Button variant="secondary" size="medium" onClick={() => setPlaying(!isPlaying)}>
+        <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => setPlaying(!isPlaying)}>
           {isPlaying ? "일시정지" : "재생"}
         </Button>
         <Button
           variant="secondary"
           size="medium"
+          className="cn-act-gray"
           onClick={() => {
             setPositionMs(0);
             setPlaying(true);

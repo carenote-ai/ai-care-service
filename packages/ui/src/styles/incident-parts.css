@@ -603,6 +603,12 @@
   line-height: 2.4rem;
   font-variant-numeric: tabular-nums;
 }
+/* 측정값의 단위: 숫자보다 작은 보조 글자(12/22 사용자 지적) */
+.cn-stats-unit {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-row-meta-size);
+  font-weight: var(--krds-font-weight-regular);
+}
 
 /* ---------- 아래에서 올라오는 창(Modal placement="bottom") ---------- */
 .krds-modal.cn-sheet {
@@ -761,6 +767,10 @@
   background: var(--cn-track);
   color: var(--cn-fg);
   font-weight: 500;
+}
+/* 회색 재생 칸(cn-media) 위의 보조 버튼은 바탕과 같은 회색이 되어 안 보이므로 흰색 */
+.cn-media .krds-btn.secondary.cn-act-gray {
+  background: var(--cn-surface);
 }
 .krds-btn.secondary.cn-act-gray:disabled {
   color: var(--cn-fg-subtle);

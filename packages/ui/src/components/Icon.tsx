@@ -17,6 +17,8 @@ export type IconName =
   | "popup-close"
   | "call"
   | "call-fill"
+  | "bell"
+  | "chart"
   | "sch"
   | "refresh"
   | "logout"
