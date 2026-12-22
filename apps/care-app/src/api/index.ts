@@ -1,4 +1,4 @@
-import type { DuplicateResolution, IncidentReportSupplement, StatisticsQueryInput, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
+import type { PasswordChangeRequest, PasswordChangeResponse, DuplicateResolution, IncidentReportSupplement, StatisticsQueryInput, TimelineEntry, TimelineNoteCreateRequest, TimelineNoteCreateResponse } from "@ai-care/contracts";
 import type {
   AgencyOption,
   ContactViewExtensionResponse,
@@ -163,6 +163,8 @@ export interface CareApi {
   getMe(): Promise<Me>;
   /** 반려된 가입을 고친 값으로 다시 신청(`CM-030`, `POST /users/me/reapplication`) */
   reapplySignup(body: ReapplicationRequest): Promise<SignupResponse>;
+  /** 내 비밀번호 변경(`CM-011`, `PATCH /users/me`). 지금 비밀번호를 확인합니다. */
+  changeMyPassword(body: PasswordChangeRequest): Promise<PasswordChangeResponse>;
   getHomeSummary(): Promise<HomeSummary>;
   /** 내 부재 기간(`CM-060` 부재 설정, F-RCP-06). 없으면 `null` */
   getMyAbsence(): Promise<UserAbsence | null>;
@@ -336,6 +338,7 @@ export function createCareApi(config: HttpConfig, session: SessionPort): CareApi
     logout: (pushTokenId) => auth.logout(authed, pushTokenId),
     getMe: () => users.getMe(authed),
     reapplySignup: (body) => signup.reapply(authed, body),
+    changeMyPassword: (body) => users.changeMyPassword(authed, body),
     getHomeSummary: () => users.getHomeSummary(authed),
     getMyAbsence: () => users.getMyAbsence(authed),
     setMyAbsence: (body) => users.setMyAbsence(authed, body),

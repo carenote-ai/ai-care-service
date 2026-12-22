@@ -3,6 +3,9 @@
 import type { AgencyOption, DashboardItem, GuardianRecipientListItem, HomeSummary, NotificationInboxItem, Role, UserStatus } from "@ai-care/contracts";
 import type { Me } from "../api/index.js";
 
+/** 임시 비밀번호 계정(`mustChangePassword`)의 임시 비밀번호. 비밀번호 변경 mock이 지금 비밀번호 확인에 씁니다(다른 계정은 비밀번호를 저장하지 않음). */
+export const MOCK_TEMP_PASSWORD = "Temp12345";
+
 export interface MockAccount {
   loginId: string;
   /** 로그인 시 서버가 거부하는 경우 (care-app의 관리자, 정지) */

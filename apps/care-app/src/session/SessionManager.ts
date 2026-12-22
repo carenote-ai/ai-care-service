@@ -171,6 +171,15 @@ export class SessionManager implements SessionPort {
     }
   }
 
+  /**
+   * 내 비밀번호 변경(`CM-011`). 본문 방식이면 이 기기의 갱신 토큰을 함께 보내 이 기기의 세션을 남깁니다
+   * (쿠키 방식은 쿠키로 서버가 압니다). 다른 기기의 갱신 토큰은 서버가 폐기합니다.
+   */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const refreshToken = this.options.delivery === "BODY" ? this.options.refreshTokenStore.get() : null;
+    await this.requireApi().changeMyPassword({ currentPassword, newPassword, ...(refreshToken ? { refreshToken } : {}) });
+  }
+
   /** 서버의 로그아웃은 실패해도 이 기기에서는 로그인이 풀린 것으로 칩니다. */
   async logout(pushTokenId?: string): Promise<void> {
     try {
