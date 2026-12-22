@@ -126,6 +126,43 @@ describe("404 뒤의 실패", () => {
   });
 });
 
+describe("늦게 온 옛 응답", () => {
+  it("404보다 늦게 온 옛 200이 주소·전화번호를 되살리지 않는다", async () => {
+    const harness = createHarness();
+    let holdPath: string | null = null;
+    const releases: Array<() => void> = [];
+    const slow = createHarness({
+      server: harness.server,
+      cookieJar: harness.cookieJar,
+      fetch: async (input, init) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "http://app");
+        // 긴급 창도 같은 경로를 읽으므로, 배정이 있을 때 나간 요청을 모두 붙들어 둡니다.
+        if (holdPath !== null && url.pathname.endsWith(holdPath)) {
+          const old = await harness.server.fetch(input, init); // 배정이 있을 때의 200
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return old;
+        }
+        return harness.server.fetch(input, init);
+      },
+    });
+    const { server, incident } = await openIncident(INCIDENT_SCENARIOS.active, undefined, slow);
+    await screen.findByRole("button", { name: /119 신고/ });
+    holdPath = `/incidents/${incident.id}`;
+    act(() => server.incidents.update(incident.id, {}));
+    await waitFor(() => expect(releases.length).toBeGreaterThanOrEqual(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    holdPath = null;
+    act(() => unassign(server, incident.id, false));
+    await expectRefused();
+    await act(async () => {
+      releases.forEach((release) => release());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByText("사건을 찾을 수 없습니다")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("가상로 1");
+  });
+});
+
 describe("대상 하나를 읽는 화면의 404", () => {
   const id = "0192f000-0000-7000-8000-00000000abcd";
   it.each([

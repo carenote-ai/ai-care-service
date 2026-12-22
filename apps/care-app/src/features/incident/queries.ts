@@ -31,13 +31,14 @@ export function useIncidentDetail(incidentId: string) {
   const query = useQuery({
     queryKey,
     // 접근을 잃으면 표시를 남기고, 다시 상세를 받는 데 성공할 때까지 받아 둔 상세를 보이지 않습니다.
-    queryFn: async () => {
+    // 새 요청이 시작돼 버려진 요청(`signal.aborted`)은 늦게 끝나도 표시를 바꾸지 않습니다.
+    queryFn: async ({ signal }) => {
       try {
         const detail = await api.getIncidentDetail(incidentId);
-        queryClient.setQueryData(incidentBlockedKey(accountId, incidentId), null);
+        if (!signal.aborted) queryClient.setQueryData(incidentBlockedKey(accountId, incidentId), null);
         return detail;
       } catch (error) {
-        if (isInaccessible(error)) queryClient.setQueryData(incidentBlockedKey(accountId, incidentId), error);
+        if (!signal.aborted && isInaccessible(error)) queryClient.setQueryData(incidentBlockedKey(accountId, incidentId), error);
         throw error;
       }
     },
