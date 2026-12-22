@@ -60,7 +60,7 @@ RDS 뷰 ml_training_incidents (좌표·라벨) ───────┐
 |---|---|
 | 만드는 방법 | **`db-init` Job에 합침(12/6 결정 3, 이전 이름 `mlflow-db-init`)**. 이 Job은 `grafana`·`mlflow` DB와 계정, `ml_job` 계정, `vector` 확장을 함께 만들고 ArgoCD PreSync wave -1로 앱 마이그레이션보다 먼저 돕니다: 마스터 비밀(ESO)로 접속해 `CREATE ROLE mlflow LOGIN PASSWORD …`, `CREATE DATABASE mlflow OWNER mlflow`, `REVOKE CONNECT ON DATABASE aicare FROM PUBLIC`(필요한 계정에는 다시 GRANT)를 실행합니다. 이미 있으면 건너뛰도록 멱등하게 만듭니다. Terraform `postgresql` 공급자는 RDS가 private이라 VPC 밖 실행기에서 접속할 수 없어 쓰지 않습니다 |
 | 스키마 | MLflow 서버가 시작할 때 빈 DB에 테이블을 만듭니다. 버전을 올릴 때는 `mlflow db upgrade`를 실행해야 합니다. 이미지 태그를 고정합니다 |
-| 크기 | **db.t4g.micro로 충분합니다**(추정). 데이터는 실험 수백 건, 수 MB 수준입니다. 연결 수가 위험 요소입니다: micro(1GiB)의 `max_connections` 기본값은 약 80~110입니다(공식값은 `DBInstanceClassMemory/9531392`, 실측 필요). MLflow는 SQLAlchemy 풀을 워커마다 잡으므로 `--workers 1`과 `MLFLOW_SQLALCHEMYSTORE_POOL_SIZE=2`, `MLFLOW_SQLALCHEMYSTORE_MAX_OVERFLOW=0`으로 묶습니다(환경변수 이름은 착수 시 공식 문서로 확인) |
+| 크기 | **db.t4g.micro로 충분합니다**(추정). 데이터는 실험 수백 건, 수 MB 수준입니다. 연결 수가 위험 요소입니다: micro(1GiB)의 `max_connections` 기본값은 약 80~110입니다(공식값은 `DBInstanceClassMemory/9531392`, 실측 필요). MLflow는 SQLAlchemy 풀을 워커마다 잡으므로 `--workers 1`과 `MLFLOW_SQLALCHEMYSTORE_POOL_SIZE=2`, `MLFLOW_SQLALCHEMYSTORE_MAX_OVERFLOW=0`으로 묶습니다(환경변수 이름은 착수 시 공식 문서로 확인). **12/22 변경:** 풀 크기를 줄이면 동시 4건에도 30초씩 멈추고 `MAX_OVERFLOW=0`은 무시돼, `NullPool`과 DB 계정 연결 한도 8로 바꿈(ai-care-deploy #90) |
 | 가용성 | 다중 AZ와 매일 정지·시작을 그대로 따릅니다. RDS가 정지돼 있으면 MLflow도 쓸 수 없습니다(앱과 같음) |
 
 ### 4.3 app 노드 메모리
