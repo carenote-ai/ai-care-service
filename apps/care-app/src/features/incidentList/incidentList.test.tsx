@@ -342,16 +342,17 @@ describe("ST-030 줄의 모양", () => {
     }
   });
 
-  it("진행 중 119 줄은 배지와 상태 글자가 같은 119 문구다: 접수 미확인은 둘 다 '119 접수 확인 필요', 접수 확인은 둘 다 '119 신고됨'(이슈 392)", async () => {
+  // 12/21 사용자 결정: 배지와 상태 글자가 같은 말이면 상태 글자를 빼고 배지만 남깁니다(이슈 392에서는 둘 다 보였음).
+  it("진행 중 119 줄은 119 문구를 배지로만 보인다: 접수 미확인은 '119 접수 확인 필요', 접수 확인은 '119 신고됨'(이슈 392)", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.callNotAccepted, recipientName: "미접수", detectedAgoSec: 600 }));
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.callAccepted, recipientName: "접수됨", detectedAgoSec: 1200 }));
     });
     const notAccepted = (await screen.findByText("미접수")).closest("a")!;
-    expect(within(notAccepted).getAllByText(/119 접수 확인 필요/)).toHaveLength(2); // 배지 + 상태 글자
+    expect(within(notAccepted).getAllByText(/119 접수 확인 필요/)).toHaveLength(1); // 배지만
     expect(within(notAccepted).queryByText(/119 신고됨/)).toBeNull();
     const accepted = screen.getByText("접수됨").closest("a")!;
-    expect(within(accepted).getAllByText(/119 신고됨/)).toHaveLength(2);
+    expect(within(accepted).getAllByText(/119 신고됨/)).toHaveLength(1);
     expect(within(accepted).queryByText(/119 접수 확인 필요/)).toBeNull();
   });
 
@@ -400,7 +401,9 @@ describe("ST-030 새 사건으로 이어져 끝난 사건(이슈 401)", () => {
     expect(chained.textContent).toContain("결과 분류 전");
     expect(chained.textContent).not.toContain(" · 결과");
     expect(normal.textContent).toContain("조치 완료");
-    expect(normal.textContent).toContain("조치 현장 대응 · 결과 실제 낙상");
+    expect(normal.textContent).toContain("조치 현장 대응결과 실제 낙상"); // 결과는 칩(읽기 이름 "결과 …")
+    // 결과는 글 줄과 따로 칩 하나로 보이고, 칩의 읽기 이름은 "결과 …"입니다(칩 클래스 이름은 화면 코드 검사 규칙(#211) 때문에 쓰지 않음).
+    expect(within(normal).getByText("실제 낙상").textContent).toBe("결과 실제 낙상");
   });
 });
 

@@ -74,4 +74,19 @@ describe("연속 재확인 합치기", () => {
   it("재확인이 아닌 줄은 같은 종류가 이어져도 합치지 않는다", () => {
     expect(collapseTimeline([other(0, "PUSH_SENT"), other(1, "PUSH_SENT")])).toHaveLength(2);
   });
+
+  it("같은 분에 같은 알림을 여러 사람에게 보낸 줄은 한 줄로 합치고 받는 사람을 모은다", () => {
+    const push = (second: number, type: string, receiverRole: string): TimelineEntry => ({
+      at: `2026-12-21T00:37:${String(second).padStart(2, "0")}.000Z`,
+      kind: "PUSH_SENT",
+      source: "AUTO",
+      detail: { type, step: null, receiverRole },
+    });
+    const rows = collapseTimeline([
+      push(41, "INCIDENT_STEP", "CARE_WORKER"),
+      push(46, "INCIDENT_ESCALATED_119", "SOCIAL_WORKER"),
+      push(46, "INCIDENT_ESCALATED_119", "CARE_WORKER"),
+    ]);
+    expect(rows.map((r) => r.receivers)).toEqual([["생활지원사"], ["사회복지사", "생활지원사"]]);
+  });
 });

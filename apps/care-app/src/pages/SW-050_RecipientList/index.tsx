@@ -1,4 +1,4 @@
-import { Badge, Button, Card, ForbiddenNotice, Icon, ListState } from "@ai-care/ui";
+import { Badge, Button, Card, ForbiddenNotice, ListState, RowLink } from "@ai-care/ui";
 import { Link, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
@@ -61,22 +61,22 @@ export function RecipientList() {
           <ul className="flex flex-col">
             {items.map((item) => (
               <li key={item.id} className="border-b border-divider last:border-b-0">
-                <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.recipient(item.id)} aria-label={`${item.name} 대상자 상세`}>
-                  <span className="flex items-center justify-between gap-3">
-                    <strong>{item.name}</strong>
-                    <Icon name="angle" className="cn-chevron" />
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <Badge tone={RECIPIENT_STATUS[item.status].tone}>{RECIPIENT_STATUS[item.status].label}</Badge>
-                    <Badge tone="gray">{CARE_GROUP[item.careGroup]}</Badge>
-                    {item.status === "PREPARING" && item.activationMissing && item.activationMissing.length > 0 ? (
-                      <Badge tone="warning">{`남은 조건 ${item.activationMissing.length}개`}</Badge>
-                    ) : null}
-                  </span>
-                  <span className="text-meta text-fg-subtle">
-                    {item.recipientCode} · {item.addressRegion}
-                  </span>
-                </Link>
+                <RowLink
+                  as={Link}
+                  to={ROUTES.recipient(item.id)}
+                  aria-label={`${item.name} 대상자 상세`}
+                  title={item.name}
+                  chips={
+                    <>
+                      <Badge tone={RECIPIENT_STATUS[item.status].tone}>{RECIPIENT_STATUS[item.status].label}</Badge>
+                      <Badge tone="gray">{CARE_GROUP[item.careGroup]}</Badge>
+                      {item.status === "PREPARING" && item.activationMissing && item.activationMissing.length > 0 ? (
+                        <Badge tone="warning">{`남은 조건 ${item.activationMissing.length}개`}</Badge>
+                      ) : null}
+                    </>
+                  }
+                  meta={`${item.recipientCode} · ${item.addressRegion}`}
+                />
               </li>
             ))}
           </ul>

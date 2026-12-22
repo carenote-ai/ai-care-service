@@ -156,15 +156,15 @@ describe("직접 만든 부품", () => {
     expect(onSelect).toHaveBeenCalledWith("me");
   });
 
-  it("TabBar: 건수가 있으면 글자 옆에 건수를 붙이고 읽기 이름에 설명을 더한다, 0이면 붙이지 않는다", () => {
+  it("TabBar: 건수가 있으면 아이콘 오른쪽 위에 건수를 붙이고 읽기 이름에 설명을 더한다, 0이면 붙이지 않는다", () => {
     const items = (count: number) => [
       { key: "home", label: "홈", icon: "bread-home" as const },
       { key: "noti", label: "알림", icon: "tooltip" as const, badge: { count, label: `읽지 않은 알림 ${count}건` } },
     ];
     const { rerender } = render(<TabBar items={items(3)} current="home" onSelect={() => {}} />);
-    expect(screen.getByRole("button", { name: "알림, 읽지 않은 알림 3건" }).textContent).toBe("알림3");
+    expect(screen.getByRole("button", { name: "알림, 읽지 않은 알림 3건" }).textContent).toBe("3알림");
     rerender(<TabBar items={items(120)} current="home" onSelect={() => {}} />);
-    expect(screen.getByRole("button", { name: "알림, 읽지 않은 알림 120건" }).textContent).toBe("알림99+");
+    expect(screen.getByRole("button", { name: "알림, 읽지 않은 알림 120건" }).textContent).toBe("99+알림");
     rerender(<TabBar items={items(0)} current="home" onSelect={() => {}} />);
     expect(screen.getByRole("button", { name: "알림" }).textContent).toBe("알림");
   });

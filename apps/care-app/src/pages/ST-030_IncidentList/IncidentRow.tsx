@@ -26,6 +26,13 @@ const TONE: Record<CardGroup, CountRingTone> = { DANGER: "danger", UNOBSERVED: "
  * 모두 `/incidents/:id`로 가고, `ST-020`과 `ST-031` 가운데 어느 화면이 열리는지는 서버의 `view`가 정합니다.
  * 목록 응답에는 상세 주소와 전화번호가 없으므로 이 줄도 보이지 않습니다.
  */
+/** 결과 칩 색: 실제 낙상은 빨강, 분류 전은 주황(확인할 것), 오탐·기타는 회색 */
+function outcomeTone(item: IncidentListItem): "danger" | "warning" | "gray" {
+  if (item.outcome === "REAL_FALL") return "danger";
+  if (!item.outcome) return "warning";
+  return "gray";
+}
+
 export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
   const status = statusText(item);
   const call119 = emergencyCallBadge(item);
@@ -43,7 +50,7 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
       {item.isTest ? <Badge tone="gray">테스트</Badge> : null}
     </>
   );
-  const common = { as: Link, to: ROUTES.incident(item.id), name, chips } as const;
+  const common = { as: Link, to: ROUTES.incident(item.id), name, chips, chipsBelow: true } as const;
 
   if (kind === "PAST") {
     const outcome = outcomeText(item);
@@ -67,9 +74,11 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
               )
             ) : null}
             {outcome ? (
-              <>
-                {action ? " · " : null}결과 <b>{outcome}</b>
-              </>
+              // 결과는 칩으로 둡니다(12/21 사용자 결정). 읽기 이름은 "결과 오탐"처럼 이름표를 붙입니다.
+              <Badge tone={outcomeTone(item)} className="cn-listrow-outcome">
+                <span className="sr-only">결과 </span>
+                {outcome}
+              </Badge>
             ) : null}
           </>
         }
@@ -85,6 +94,8 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
   const remainingSec = hasTimer ? Math.max(0, Math.ceil((dueMs - nowMs) / 1000)) : 0;
   const label = item.chain?.timer === "UNOBSERVED" ? "119까지" : "조치까지";
   const state = kind === "RESPONDING" ? "대응 중" : status;
+  // 상태 글자가 칩과 같은 말("119 신고됨")이면 글자는 빼고 칩만 남깁니다. 남은 시간은 그대로 보입니다.
+  const stateText = call119 && state === call119 ? null : state;
   return (
     <ListRow
       {...common}
@@ -92,10 +103,13 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
       tone={tone}
       leading={<CountRing size={48} ratio={hasTimer ? ratio : undefined} text={hasTimer ? shortTime(remainingSec) : undefined} icon="wave" />}
       state={
-        <>
-          {state}
-          {hasTimer ? ` · ${label} ${formatRemaining(dueMs, nowMs)}` : null}
-        </>
+        stateText || hasTimer ? (
+          <>
+            {stateText}
+            {stateText && hasTimer ? " · " : null}
+            {hasTimer ? `${label} ${formatRemaining(dueMs, nowMs)}` : null}
+          </>
+        ) : undefined
       }
       meta={
         <>

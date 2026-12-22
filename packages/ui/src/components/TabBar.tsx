@@ -30,15 +30,16 @@ export function TabBar<K extends string>({ items, current, onSelect, label = "�
           aria-label={item.badge && item.badge.count > 0 ? `${item.label}, ${item.badge.label}` : undefined}
           onClick={() => onSelect(item.key)}
         >
-          <Icon name={item.icon} />
-          <span className="cn-tab-label">
-            {item.label}
+          {/* 읽지 않은 건수는 아이콘 오른쪽 위에 겹쳐 둡니다. */}
+          <span className="cn-tab-icon">
+            <Icon name={item.icon} />
             {item.badge && item.badge.count > 0 ? (
-              <Badge tone="danger" appearance="solid">
+              <Badge tone="danger" appearance="solid" className="cn-tab-badge">
                 {item.badge.count > 99 ? "99+" : item.badge.count}
               </Badge>
             ) : null}
           </span>
+          <span className="cn-tab-label">{item.label}</span>
         </button>
       ))}
     </nav>
