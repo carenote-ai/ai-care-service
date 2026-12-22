@@ -12,7 +12,6 @@ import { DailyBody, IncidentBody } from "../../features/reports/ReportBody.js";
 import { RejectionNotice } from "../../features/reports/RejectionNotice.js";
 import { REPORT_OUTCOME_LABEL, REPORT_STATUS_LABEL, REPORT_TYPE_LABEL, anomalyReasonLines } from "../../features/reports/labels.js";
 import { useApproveReport, useEditReport, useRegenerateReport, useReport, useReportPreview } from "../../features/reports/queries.js";
-import { useIsWide } from "../../features/reports/useIsWide.js";
 import { useChatScope } from "../../features/reportChat/context.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
@@ -73,22 +72,12 @@ function TopBand({ report, showDate, onRegenerate }: { report: ReportDetail; sho
   );
 }
 
-/** 모바일은 본문·근거 탭, PC는 좌우 두 칸(명세 05장 `SW-030`). */
+/**
+ * 본문·근거 탭. 보고서 화면 틀을 사건 목록과 같은 너비(48rem)로 맞춰(12/22 사용자 결정) PC에서도 좌우 두 칸 대신 탭으로 보입니다.
+ * 명세 05장 SW-030·SW-031 "PC는 좌우 두 칸"과 다르므로 PR 본문에 적습니다.
+ */
 function BodyAndEvidence({ body, evidence }: { body: React.ReactNode; evidence: React.ReactNode }) {
-  const isWide = useIsWide();
   const [tab, setTab] = useState<"body" | "evidence">("body");
-  if (isWide) {
-    return (
-      <div className="grid grid-cols-2 items-start gap-4">
-        <section className="flex min-w-0 flex-col gap-3" aria-label="본문">
-          {body}
-        </section>
-        <section className="flex min-w-0 flex-col gap-3" aria-label="근거">
-          {evidence}
-        </section>
-      </div>
-    );
-  }
   return (
     <Tabs
       label="본문과 근거"
@@ -127,7 +116,7 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
   const back = () => (isSocialWorker ? navigate(ROUTES.socialWorkerReports) : navigate(-1));
 
   return (
-    <AppShell title={title} onBack={back} wide>
+    <AppShell title={title} onBack={back}>
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
