@@ -97,14 +97,41 @@ override_data {
 run "nat" {
   command = plan
 
-  assert {
-    condition     = aws_nat_gateway.this.subnet_id == "subnet-pub-a"
-    error_message = "NAT Gateway는 app AZ의 public 서브넷(subnet-pub-a)에 있어야 합니다."
+  # NAT ID는 만들어져야 정해지므로, 같은 AZ끼리 이어졌는지 보려고 plan 단계에서 값을 줍니다.
+  override_resource {
+    target          = aws_nat_gateway.this["ap-northeast-2a"]
+    override_during = plan
+    values          = { id = "nat-a" }
+  }
+
+  override_resource {
+    target          = aws_nat_gateway.this["ap-northeast-2c"]
+    override_during = plan
+    values          = { id = "nat-c" }
   }
 
   assert {
-    condition     = length(aws_route.private_nat) == 2
-    error_message = "private 라우트 테이블 2개마다 NAT 경로가 하나씩 있어야 합니다."
+    condition = (
+      { for az, n in aws_nat_gateway.this : az => n.subnet_id } ==
+      { "ap-northeast-2a" = "subnet-pub-a", "ap-northeast-2c" = "subnet-pub-c" }
+    )
+    error_message = "NAT Gateway는 AZ마다 하나씩, 그 AZ의 public 서브넷에 있어야 합니다."
+  }
+
+  assert {
+    condition = (
+      { for az, r in aws_route.private_nat : az => r.route_table_id } ==
+      { "ap-northeast-2a" = "rtb-a", "ap-northeast-2c" = "rtb-c" }
+    )
+    error_message = "private 라우트 테이블마다 NAT 경로가 하나씩 있어야 합니다."
+  }
+
+  assert {
+    condition = (
+      { for az, r in aws_route.private_nat : az => r.nat_gateway_id } ==
+      { "ap-northeast-2a" = "nat-a", "ap-northeast-2c" = "nat-c" }
+    )
+    error_message = "private 라우트는 같은 AZ의 NAT로 가야 합니다."
   }
 
   assert {
