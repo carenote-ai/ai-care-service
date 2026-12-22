@@ -267,7 +267,7 @@ export function createReportsService(deps: ReportsDeps) {
     },
 
     /**
-     * `GET /reports/{reportId}` — 배정된 담당자와 관리자. 없는 보고서는 404, 배정되지 않았으면 403 `RECIPIENT_NOT_ASSIGNED`.
+     * `GET /reports/{reportId}` — 배정된 담당자와 관리자. 없는 보고서는 404, 배정되지 않았으면 404 `RESOURCE_NOT_FOUND`.
      * 관리자는 허용 목록의 값만 받습니다. 열람은 감사 로그에 남기고, 남기지 못하면 응답하지 않습니다.
      */
     async detail(actor: ReportActor, reportId: string, traceId: string): Promise<ReportDetail | AdminReportDetail> {
@@ -531,7 +531,7 @@ export function createReportsService(deps: ReportsDeps) {
 
     /**
      * `POST /reports/{reportId}/approval` — 배정된 사회복지사만(관리자·생활지원사·보호자는 라우터가 403 `AUTH_ROLE_FORBIDDEN`).
-     * - 404: 없는 보고서. 403 `RECIPIENT_NOT_ASSIGNED`: 배정되지 않은 사회복지사.
+     * - 404: 없는 보고서. 404 `RESOURCE_NOT_FOUND`: 배정되지 않은 사회복지사.
      * - 409 `REPORT_STATUS_CONFLICT`(`details.status`): `PENDING_REVIEW`가 아님(이미 승인됨 포함).
      * - 409 `REPORT_OUTCOME_REQUIRED`: 결과 분류가 없는 사건 보고서. 409 `REPORT_PREVIEW_REQUIRED`: 기관용·보호자용 미리 보기를 둘 다 확인하지 않은 사건 보고서.
      * - 409 `REPORT_INPUT_CHANGED`: "입력이 바뀜"이 켜진 일일 리포트. 다시 생성한 판만 승인합니다(일괄 승인도 그 건만 거부, #972).

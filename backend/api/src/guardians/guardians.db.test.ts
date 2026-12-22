@@ -3,6 +3,7 @@ import { CURRENT_TERMS_VERSION, GuardianInviteCreateResponse, GuardianInviteList
 import { createFieldCipher, createLogger, issueAccessToken, loadConfig } from "@ai-care/shared";
 import { migrateUp, schema } from "@ai-care/shared/db";
 import { createOutbox } from "@ai-care/shared/queue";
+import { createMemoryRedisHub } from "@ai-care/shared/realtime";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
@@ -16,6 +17,8 @@ import { assertRecipientAccess, canAccessRecipient } from "../auth/assignment.js
 
 const TEST_DB_URL = process.env.TEST_DB_URL;
 const config = loadConfig();
+// 가입을 여러 번 하는 시험이라 요청 횟수 제한(#641)은 사실상 끕니다. 제한 자체는 `signup-rate-limit.test.ts`와 아래 "가입 요청 횟수 제한"에서 봅니다.
+const NO_SIGNUP_RATE_LIMIT = { redis: createMemoryRedisHub().client(), perMin: Number.MAX_SAFE_INTEGER, redisTimeoutSec: 1 };
 const SECRET = randomBytes(24).toString("hex");
 const { agencies, auditLogs, guardianInvites, guardians, recipientAssignments, recipients, users } = schema;
 type Db = ReturnType<typeof drizzle<typeof schema>>;
@@ -60,7 +63,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       logger,
       checkDatabase: async () => undefined,
       auth: { db, config, jwtSecret: SECRET, webOrigins: [], secureCookie: true, logger },
-      signup: { db, cipher, outbox, logger, jwtSecret: SECRET },
+      signup: { db, cipher, outbox, logger, jwtSecret: SECRET, rateLimit: NO_SIGNUP_RATE_LIMIT },
       recipients: { db, config, cipher, outbox, jwtSecret: SECRET },
       guardians: { db, config, logger, jwtSecret: SECRET },
     });
@@ -246,7 +249,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       expect((await call("POST", `/recipients/${randomUUID()}/guardian-invites`)).statusCode).toBe(404);
     });
 
-    it("배정되지 않은 사회복지사는 403 RECIPIENT_NOT_ASSIGNED, 생활지원사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 로그인하지 않으면 401 (#958)", async () => {
+    it("배정되지 않은 사회복지사는 404 RESOURCE_NOT_FOUND, 생활지원사(배정돼도)·보호자는 403 AUTH_ROLE_FORBIDDEN, 로그인하지 않으면 401 (#958)", async () => {
       const recipientId = await makeRecipient();
       const { invite, guardianId, token } = await linkGuardian(recipientId);
       const socialWorker = await makeUser("SOCIAL_WORKER");
@@ -261,7 +264,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       ] as const;
       for (const [method, path] of calls) {
         const unassigned = await call(method, path, tokenOf(socialWorker.id, "SOCIAL_WORKER"));
-        expect([unassigned.statusCode, unassigned.json().error.code], `${method} ${path}`).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+        expect([unassigned.statusCode, unassigned.json().error.code], `${method} ${path}`).toEqual([404, "RESOURCE_NOT_FOUND"]);
         for (const t of [tokenOf(careWorker.id, "CARE_WORKER"), token]) {
           const res = await call(method, path, t);
           expect(res.statusCode, `${method} ${path}`).toBe(403);
@@ -277,7 +280,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       // 사회복지사에게는 없는 초대·연결도 배정 안 됨과 같게 답한다
       for (const path of [`/guardian-invites/${randomUUID()}`, `/guardians/${randomUUID()}`]) {
         const res = await call("DELETE", path, tokenOf(socialWorker.id, "SOCIAL_WORKER"));
-        expect([res.statusCode, res.json().error.code], path).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+        expect([res.statusCode, res.json().error.code], path).toEqual([404, "RESOURCE_NOT_FOUND"]);
       }
     });
 
@@ -315,7 +318,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
         ["DELETE", `/guardians/${otherGuardian.guardianId}`],
       ] as const) {
         const res = await call(method, path, swToken);
-        expect([res.statusCode, res.json().error.code], `${method} ${path}`).toEqual([403, "RECIPIENT_NOT_ASSIGNED"]);
+        expect([res.statusCode, res.json().error.code], `${method} ${path}`).toEqual([404, "RESOURCE_NOT_FOUND"]);
       }
     });
   });
@@ -451,7 +454,7 @@ describe.skipIf(!TEST_DB_URL)("보호자 초대·연결·가입 (#119)", () => {
       expect((await call("DELETE", `/guardians/${target.guardianId}`)).statusCode).toBe(204);
 
       expect(await canAccessRecipient(db, actor, recipientId)).toBe(false);
-      await expect(assertRecipientAccess(db, actor, recipientId)).rejects.toMatchObject({ code: "RECIPIENT_NOT_ASSIGNED" });
+      await expect(assertRecipientAccess(db, actor, recipientId)).rejects.toMatchObject({ code: "RESOURCE_NOT_FOUND" });
       expect((await call("GET", "/recipients", target.token)).json().data).toEqual([]);
       const list = await call("GET", `/recipients/${recipientId}/guardians`);
       expect((list.json().data as { id: string }[]).map((g) => g.id)).toEqual([other.guardianId]);

@@ -255,14 +255,14 @@ describe.skipIf(!TEST_DB_URL)("실시간 열람 시간과 열람 감사 로그 (
     it("보호자는 공유 알림이 켜진 대상자의 사건만 열람한다. 알림 순서가 없는 담당자·관리자·로그인 없음은 거부된다", async () => {
       const w = await setup();
       expect((await req("POST", `/incidents/${w.incident.id}/live-tokens`, w.guardian)).status).toBe(200);
-      expect((await req("POST", `/incidents/${w.incident.id}/live-tokens`, w.social)).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect((await req("POST", `/incidents/${w.incident.id}/live-tokens`, w.social)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       expect((await req("POST", `/incidents/${w.incident.id}/live-tokens`, w.admin)).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
       expect((await req("POST", `/incidents/${w.incident.id}/live-tokens`, null)).status).toBe(401);
 
       const off = await setup({ isGuardianAlertEnabled: false });
       const res = await req("POST", `/incidents/${off.incident.id}/live-tokens`, off.guardian);
-      expect(res.status).toBe(403);
-      expect(res.body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect(res.status).toBe(404);
+      expect(res.body.error?.code).toBe("RESOURCE_NOT_FOUND");
     });
 
     it("wsTicket은 1회용이고 남은 열람 시간과 설정 초 중 짧은 쪽만큼 산다", async () => {

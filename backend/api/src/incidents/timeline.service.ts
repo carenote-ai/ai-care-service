@@ -32,7 +32,7 @@ export function createTimelineService(deps: TimelineDeps) {
 
   return {
     /**
-     * 배정된 담당자(없으면 403 `RECIPIENT_NOT_ASSIGNED`)와 관리자가 부릅니다. 보호자에게는 주지 않습니다(라우터의 역할 확인).
+     * 배정된 담당자(없으면 404 `RESOURCE_NOT_FOUND`)와 관리자가 부릅니다. 보호자에게는 주지 않습니다(라우터의 역할 확인).
      * 관리자에게 기관이 있으면 다른 기관의 사건은 없는 사건과 같이 404입니다.
      */
     async get(actor: TimelineActor, incidentId: string): Promise<TimelineEntry[]> {
@@ -50,7 +50,7 @@ export function createTimelineService(deps: TimelineDeps) {
     },
 
     /**
-     * 메모를 더합니다. 배정되지 않았으면 403 `RECIPIENT_NOT_ASSIGNED`, 관리자·보호자는 403 `AUTH_ROLE_FORBIDDEN`(라우터와 여기 두 번).
+     * 메모를 더합니다. 배정되지 않았으면 404 `RESOURCE_NOT_FOUND`, 관리자·보호자는 403 `AUTH_ROLE_FORBIDDEN`(라우터와 여기 두 번).
      * 끝난 사건에도 더할 수 있습니다(사건 보고서 보완, 04 F-RPT-06). `notedAt`이 감지 시각보다 앞이거나 서버 시각보다 뒤면 400 `VALIDATION_FAILED`.
      * 메모 글은 로그에 남기지 않습니다(사람이 쓴 글이라 개인정보가 들어갈 수 있음).
      */

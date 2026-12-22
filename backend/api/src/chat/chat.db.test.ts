@@ -304,8 +304,8 @@ describe.skipIf(!TEST_DB_URL)("보고서 질문 응답 API (#167)", () => {
     expect(JSON.stringify(llmRequests)).not.toContain(OTHER_NAME);
     // 권한 밖 범위를 고르면 403입니다(#166).
     const scoped = await ask(app, staff, "CARE_WORKER", { question: "기록 알려 줘", recipientId: other });
-    expect(scoped.statusCode).toBe(403);
-    expect(scoped.json().error.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    expect(scoped.statusCode).toBe(404);
+    expect(scoped.json().error.code).toBe("RESOURCE_NOT_FOUND");
     await app.close();
   });
 

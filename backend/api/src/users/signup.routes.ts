@@ -5,6 +5,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { createAccessGuard, requireAuthUser } from "../auth/access.js";
 import { createGuardianSignupService } from "../guardians/guardian-signup.service.js";
+import { createSignupRateLimit, type SignupRateLimitDeps } from "./signup-rate-limit.js";
 import { createSignupService, type SignupDeps } from "./signup.service.js";
 
 // 담당자 가입 신청·승인·반려·재신청 (명세 02 F-AUTH-01·02, 06장 2-1, 이슈 #86)과 보호자 초대 코드 가입(F-AUTH-03, 이슈 #119).
@@ -13,7 +14,8 @@ import { createSignupService, type SignupDeps } from "./signup.service.js";
 // - `POST /api/v1/users/me/reapplication`: 로그인한 본인(승인 대기·반려 계정도 부를 수 있는 경로, `allowInactive`). 200.
 // `GET /users`·`GET /users/me`는 `users.routes.ts`(#82·#90)에 있습니다.
 
-export type SignupRoutesDeps = SignupDeps & { jwtSecret: string };
+/** `rateLimit`: 가입 요청 횟수 제한(#641). `perMin`은 config `auth.signup_rate_per_min`, `redisTimeoutSec`는 `auth.signup_rate_redis_timeout_sec`. */
+export type SignupRoutesDeps = SignupDeps & { jwtSecret: string; rateLimit: Omit<SignupRateLimitDeps, "logger"> };
 
 const params = z.object({ userId: Uuid });
 const STAFF = ["CARE_WORKER", "SOCIAL_WORKER"] as const;
@@ -22,6 +24,7 @@ export function signupRoutes(deps: SignupRoutesDeps) {
   const service = createSignupService(deps);
   const guardianSignup = createGuardianSignupService(deps);
   const guard = createAccessGuard(deps);
+  const checkSignupRate = createSignupRateLimit({ ...deps.rateLimit, logger: deps.logger });
 
   return async function register(instance: FastifyInstance): Promise<void> {
     const app = instance.withTypeProvider<ZodTypeProvider>();
@@ -32,9 +35,11 @@ export function signupRoutes(deps: SignupRoutesDeps) {
         schema: {
           tags: ["users"],
           summary:
-            "가입(인증 없음). 담당자는 신청만 하고 계정은 PENDING. 보호자(GUARDIAN)는 초대 코드가 있어야 하고 바로 ACTIVE(쓴 코드 409 REGISTRATION_CODE_USED, 만료·취소·없는 코드 409 REGISTRATION_CODE_EXPIRED). ADMIN은 400, 있는 로그인 ID는 409 USER_LOGIN_ID_TAKEN",
+            "가입(인증 없음). 담당자는 신청만 하고 계정은 PENDING. 보호자(GUARDIAN)는 초대 코드가 있어야 하고 바로 ACTIVE(쓴 코드 409 REGISTRATION_CODE_USED, 만료·취소·없는 코드 409 REGISTRATION_CODE_EXPIRED). ADMIN은 400, 있는 로그인 ID는 409 USER_LOGIN_ID_TAKEN. 같은 IP에서 1분에 auth.signup_rate_per_min번을 넘으면 429 AUTH_LOGIN_LOCKED(details.retryAfterSec)",
           body: SignupRequest,
         },
+        // 본문 검사보다 먼저 세어, 틀린 본문을 여러 번 보내는 것도 횟수에 넣습니다(#641).
+        onRequest: async (request) => checkSignupRate(request.ip),
       },
       async (request, reply) => {
         const { body, traceId } = request;

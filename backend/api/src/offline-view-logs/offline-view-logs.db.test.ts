@@ -246,8 +246,8 @@ describe.skipIf(!TEST_DB_URL)("서버 없이 보는 목록·늦은 열람 기록
       await assign(recipient.id, third.id, null);
       const stranger = await makeUser("CARE_WORKER");
       const body = (extra: Record<string, unknown> = {}) => ({ eventId: randomUUID(), incidentId: incident.id, recipientId: recipient.id, viewedAt: "2026-12-17T01:00:00.000Z", ...extra });
-      expect((await req(appPlain, "POST", "/offline-view-logs", tokenOf(third.id, "CARE_WORKER"), { payload: body() })).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
-      expect((await req(appPlain, "POST", "/offline-view-logs", tokenOf(stranger.id, "CARE_WORKER"), { payload: body() })).body.error?.code).toBe("RECIPIENT_NOT_ASSIGNED");
+      expect((await req(appPlain, "POST", "/offline-view-logs", tokenOf(third.id, "CARE_WORKER"), { payload: body() })).body.error?.code).toBe("AUTH_ROLE_FORBIDDEN");
+      expect((await req(appPlain, "POST", "/offline-view-logs", tokenOf(stranger.id, "CARE_WORKER"), { payload: body() })).body.error?.code).toBe("RESOURCE_NOT_FOUND");
       const { worker: other, recipient: otherRecipient, token } = await setup();
       void other;
       const mismatched = await req(appPlain, "POST", "/offline-view-logs", token, { payload: body({ recipientId: otherRecipient.id }) });

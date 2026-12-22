@@ -257,7 +257,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
     const assignment = await repo.findViewerAssignment(executor, recipientId, actor.userId);
     if (!assignment) {
       // 관리자처럼 배정 없이 접근할 수 있는 역할은 이 API를 부를 수 없습니다(라우터가 담당자만 받음). 방어용입니다.
-      throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      throw appErrorOf("AUTH_ROLE_FORBIDDEN");
     }
     return { userId: actor.userId, alertPriority: assignment.alertPriority };
   }
@@ -295,7 +295,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
       const { incident, recipient } = row;
       await assertRecipientAccess(db, actor, incident.recipientId);
       // 공유 알림이 꺼진 대상자는 연결되지 않은 것과 같은 응답을 씁니다(사건이 있다는 것을 알려 주지 않음).
-      if (!recipient.isGuardianAlertEnabled) throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      if (!recipient.isGuardianAlertEnabled) throw notFound();
 
       const [actions, statuses, call] = await Promise.all([
         repo.listActions(db, [incident.id]),
@@ -675,7 +675,7 @@ export function createIncidentsService(deps: IncidentsDeps) {
 
     /**
      * `PUT /incidents/{incidentId}/outcome` — 결과 분류(F-INC-04, 06장 2, #160). 그 대상자의 1·2차 배정자와 배정된 사회복지사(SW)만 저장합니다.
-     * 배정되지 않았으면 403 `RECIPIENT_NOT_ASSIGNED`, 배정됐지만 1·2차도 사회복지사도 아니면 403 `AUTH_ROLE_FORBIDDEN`입니다.
+     * 배정되지 않았으면 404 `RESOURCE_NOT_FOUND`, 배정됐지만 1·2차도 사회복지사도 아니면 403 `AUTH_ROLE_FORBIDDEN`입니다.
      * 끝난 사건(`RESOLVED`·`DISMISSED`, 계약 `OutcomeClassifiableStatus`)만 받고 그 밖은 409 `INCIDENT_NOT_CLOSED`(`details.status`)입니다.
      * 사건 잠금 → 조건부 업데이트 → 감사 로그 `INCIDENT_RESULT_CLASSIFIED`가 한 트랜잭션이라, 감사 로그를 남기지 못하면 결과도 저장되지 않습니다.
      * 다시 저장(덮어쓰기)도 받습니다. 모델 출력이나 점수로 채우지 않고 사람이 보낸 값만 씁니다(F-INC-04 7번).

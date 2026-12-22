@@ -95,7 +95,7 @@ export function createLiveService(deps: LiveDeps) {
     if (actor.role === "GUARDIAN") {
       await assertRecipientAccess(executor, actor, incident.recipientId);
       // 공유 알림이 꺼진 대상자는 연결되지 않은 것과 같은 응답을 씁니다(사건 상세와 같음).
-      if (!incident.isGuardianAlertEnabled) throw appErrorOf("RECIPIENT_NOT_ASSIGNED");
+      if (!incident.isGuardianAlertEnabled) throw notFound();
       return;
     }
     if (actor.role !== "CARE_WORKER" && actor.role !== "SOCIAL_WORKER") {
