@@ -7,6 +7,7 @@ import { ApiError } from "../../api/index.js";
 import { INCIDENT_SCENARIOS } from "../../mocks/incidentScenarios.js";
 import { MemoryRouter } from "react-router-dom";
 import { SessionProvider } from "../../session/SessionProvider.js";
+import { CHAT_HISTORY_MAX_TURNS, useChatHistory } from "./chatHistory.js";
 import { ReportChatSheet } from "./ReportChatSheet.js";
 import { ROUTES } from "../../routes.js";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
@@ -69,7 +70,7 @@ describe("CM-070 공통 챗봇 시트", () => {
     expect(sheet()).toBeNull();
   });
 
-  it.each(["닫기", "뒤로가기", "다른 화면"])("%s 하면 질문과 답이 지워진다", async (how) => {
+  it.each(["닫기", "뒤로가기", "다른 화면"])("%s 해도 질문과 답이 남고 다시 열면 맨 아래로 간다", async (how) => {
     await login();
     await openSheet();
     ask();
@@ -80,7 +81,93 @@ describe("CM-070 공통 챗봇 시트", () => {
     await waitFor(() => expect(sheet()).toBeNull());
 
     const again = await openSheet();
+    expect(within(again).getByText("어제 식사는 하셨나요?")).toBeTruthy();
+    expect(within(again).getByText("[1]")).toBeTruthy();
+  });
+
+  it("출처로 보고서에 갔다 와서 다시 열어도 앞의 질문과 답이 남아 있다", async () => {
+    await login();
+    fireEvent.click(await screen.findByRole("button", { name: "보고서에 질문" }));
+    ask();
+    fireEvent.click(await screen.findByRole("button", { name: /안부확인 기록/ }));
+    expect(await screen.findByRole("heading", { name: "보고서 보기" })).toBeTruthy();
+    await act(async () => void router.navigate!(-1));
+    const again = await openSheet();
+    expect(within(again).getByText("어제 식사는 하셨나요?")).toBeTruthy();
+    expect(within(again).getByText("[1]")).toBeTruthy();
+  });
+
+  it("답을 기다리는 중에 시트를 닫았다 열어도 그 답이 목록에 들어온다", async () => {
+    const harness = await login();
+    let finish!: (value: ChatAnswer) => void;
+    vi.spyOn(harness.services.api, "askReport").mockReturnValue(new Promise<ChatAnswer>((resolve) => (finish = resolve)));
+    await openSheet();
+    ask();
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(sheet()).toBeNull());
+    const again = await openSheet();
+    expect(within(again).getByText("답을 찾고 있습니다")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "보내기" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => finish(answer({ sentences: [{ text: "늦게 온 답", sourceNos: [] }] })));
+    expect(await within(again).findByText("늦게 온 답")).toBeTruthy();
+  });
+
+  it("로그아웃한 뒤 다른 계정으로 로그인하면 앞 계정의 질문과 답이 없다", async () => {
+    const harness = await login("TEST-S01");
+    await openSheet();
+    ask();
+    await screen.findByText("[1]");
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(sheet()).toBeNull());
+
+    await act(async () => void router.navigate!(ROUTES.myInfo));
+    fireEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
+    const confirm = await screen.findByRole("dialog", { name: "로그아웃" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "로그아웃" }));
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await waitFor(() => expect(screen.queryByLabelText("로그인 ID")).toBeNull());
+
+    const again = await openSheet();
+    expect(within(again).queryByText("어제 식사는 하셨나요?")).toBeNull();
     expect(within(again).queryByText("[1]")).toBeNull();
+    expect(harness.services).toBeTruthy();
+  });
+
+  it("21번째 질문을 하면 가장 오래된 1턴이 빠지고, 대화 지우기를 누르면 목록이 빈다", async () => {
+    const harness = await login();
+    vi.spyOn(harness.services.api, "askReport").mockResolvedValue(answer({ sentences: [{ text: "답입니다", sourceNos: [] }] }));
+    const dialog = await openSheet();
+    for (let n = 1; n <= CHAT_HISTORY_MAX_TURNS + 1; n++) {
+      ask(`질문 ${n}번`);
+      await within(dialog).findByText(`질문 ${n}번`);
+      await waitFor(() => expect((screen.getByRole("button", { name: "보내기" }) as HTMLButtonElement).disabled).toBe(true));
+      await waitFor(() => expect(within(dialog).getAllByText("답입니다")).toHaveLength(Math.min(n, CHAT_HISTORY_MAX_TURNS)));
+    }
+    expect(within(dialog).queryByText("질문 1번")).toBeNull();
+    expect(within(dialog).getByText("질문 2번")).toBeTruthy();
+    expect(within(dialog).getByText("질문 21번")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "대화 지우기" }));
+    expect(within(dialog).queryByText("질문 21번")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "대화 지우기" })).toBeNull();
+  });
+
+  it("질문마다 그때의 범위를 보여 주고, 기기 저장소에는 질문·답을 쓰지 않으며, 앞 질문을 서버에 보내지 않는다", async () => {
+    const harness = await login();
+    const spy = vi.spyOn(harness.services.api, "askReport");
+    const dialog = await openSheet();
+    ask("첫 질문");
+    await within(dialog).findByText("[1]");
+    await waitFor(() => expect((screen.getByLabelText("질문") as HTMLInputElement).value).toBe(""));
+    ask("둘째 질문");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(spy.mock.calls[1]![0]).toEqual({ question: "둘째 질문" });
+    expect(within(dialog).getAllByText("범위: 전체").length).toBeGreaterThan(1);
+    for (const store of [localStorage, sessionStorage]) {
+      expect(JSON.stringify({ ...store })).not.toMatch(/첫 질문|둘째 질문|안부확인/);
+    }
   });
 
   it("사건 대응 화면에는 버튼이 없다", async () => {
@@ -142,6 +229,10 @@ describe("CM-070 공통 챗봇 시트", () => {
   });
 
   it("보고서를 범위로 알린 화면에서는 reportId만 싣는다", async () => {
+    function Host() {
+      const history = useChatHistory("tester");
+      return <ReportChatSheet role="SOCIAL_WORKER" scope={{ reportId, reportDate: "2026-12-07" }} history={history} onClose={() => {}} />;
+    }
     const harness = createHarness();
     const spy = vi.spyOn(harness.services.api, "askReport").mockResolvedValue(answer({}));
     const reportId = "60000000-0000-4000-8000-000000000001";
@@ -149,7 +240,7 @@ describe("CM-070 공통 챗봇 시트", () => {
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <SessionProvider services={harness.services}>
           <MemoryRouter>
-            <ReportChatSheet role="SOCIAL_WORKER" scope={{ reportId, reportDate: "2026-12-07" }} onClose={() => {}} />
+            <Host />
           </MemoryRouter>
         </SessionProvider>
       </QueryClientProvider>,
