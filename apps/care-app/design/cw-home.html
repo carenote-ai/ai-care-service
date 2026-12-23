@@ -6,7 +6,7 @@
     <title>시안: 생활지원사 홈 (CW-010)</title>
     <!--
       생활지원사 홈 시안입니다. 개발 서버에서 엽니다: http://localhost:5173/design/cw-home.html (포트는 켠 개발 서버에 맞춥니다)
-      - 디자인 시스템과 연동: `@ai-care/ui`의 CSS와 부품(AppFrame, TabBar, Card, Alert, Button, StatusBadge, StatTile, PersonRow, DoneChip, Icon)을 그대로 씁니다.
+      - 디자인 시스템과 연동: `@ai-care/ui`의 CSS와 부품(AppFrame, TabBar, Card, Button, StatusBadge, StatTile, PersonRow, DoneChip, Icon)을 그대로 씁니다.
         토큰(theme.json)이나 components.css를 고치면 이 시안도 같이 바뀝니다.
       - 앱 빌드에는 들어가지 않습니다. 값은 예시 데이터입니다.
       - 아래 <style>은 아직 부품에 없는 모양만 담습니다(mock-*). 값은 전부 토큰입니다. 확정되면 packages/ui로 옮기고 지웁니다.
@@ -186,7 +186,7 @@
     <script type="module">
       import "@ai-care/ui/styles.css";
       import "@ai-care/ui/phone.css";
-      import { Alert, AppFrame, Button, Card, DoneChip, Icon, PersonRow, StatTile, StatusBadge, TabBar } from "@ai-care/ui";
+      import { AppFrame, Button, Card, DoneChip, Icon, PersonRow, StatTile, StatusBadge, TabBar } from "@ai-care/ui";
       import { createElement as h, useEffect, useRef, useState } from "react";
       import { createRoot } from "react-dom/client";
 
@@ -318,7 +318,6 @@
           h(
             AppFrame,
             { title: "홈", nav: h(TabBar, { items: TABS, current: "home", onSelect: () => {} }) },
-            h(Alert, { tone: "info" }, "긴급 알림은 앱에서만 받습니다."),
             h(Todo),
             h(Recipients),
             h(

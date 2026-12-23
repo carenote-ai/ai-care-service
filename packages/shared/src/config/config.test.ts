@@ -523,12 +523,12 @@ describe("프로필", () => {
     }
   });
 
-  it("시연 프로필은 1차 30초 → 2차 30초 → 재확인 30초 → 119(모의)이고 푸시 유효시간도 30초다 (12/23 사용자 결정, #1164)", () => {
+  it("시연 프로필은 1차 20초 → 2차 20초 → 재확인 10초 → 119(모의)이고 푸시 유효시간은 확인 대기와 같다 (12/23 사용자 결정, #1164, 부록 B 388번)", () => {
     const dm = loadConfig({ profile: "demo" }).alert;
-    expect(dm.read_timeout_sec).toBe(30);
+    expect(dm.read_timeout_sec).toBe(20);
     expect(dm.action_timeout_sec).toBe(30);
-    expect(dm.recheck_sec).toBe(30);
-    expect(dm.push_ttl_sec).toBe(30);
+    expect(dm.recheck_sec).toBe(10);
+    expect(dm.push_ttl_sec).toBe(20);
   });
 
   it("자동 신고 상한은 프로필 키다. 운영은 5·5 그대로, 시연만 50·20 (#1164)", () => {
