@@ -29,13 +29,19 @@ class FallScore(private val rules: DetectionRules) {
 
     fun isStillLongEnough(stillSec: Double): Boolean = stillSec > rules.stillAfterLyingSec
 
-    fun of(features: FallFeatures): Double {
-        var sum = 0.0
-        if (isHipDropped(features.hipDropSpeed)) sum += rules.weightHipDrop
-        if (isTorsoChanged(features.torsoAngleChangeDeg, features.torsoAngleChangeSec)) sum += rules.weightTorsoChange
-        if (features.boxRatioFlipped) sum += rules.weightBoxFlip
-        if (isStillLongEnough(features.stillSec)) sum += rules.weightStill
-        if (features.isSleepHours == false) sum += rules.timeContextWeight
-        return sum
-    }
+    fun of(features: FallFeatures): Double = parts(features).total
+
+    /** 항목마다 붙은 점수. 붙지 않은 항목은 0입니다. */
+    fun parts(features: FallFeatures) = FallScoreParts(
+        hipDrop = if (isHipDropped(features.hipDropSpeed)) rules.weightHipDrop else 0.0,
+        torsoChange = if (isTorsoChanged(features.torsoAngleChangeDeg, features.torsoAngleChangeSec)) rules.weightTorsoChange else 0.0,
+        boxFlip = if (features.boxRatioFlipped) rules.weightBoxFlip else 0.0,
+        still = if (isStillLongEnough(features.stillSec)) rules.weightStill else 0.0,
+        timeContext = if (features.isSleepHours == false) rules.timeContextWeight else 0.0,
+    )
+}
+
+/** 의심 점수의 항목별 점수. 합이 의심 점수입니다. */
+data class FallScoreParts(val hipDrop: Double, val torsoChange: Double, val boxFlip: Double, val still: Double, val timeContext: Double) {
+    val total: Double get() = hipDrop + torsoChange + boxFlip + still + timeContext
 }

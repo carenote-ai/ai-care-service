@@ -59,6 +59,18 @@
             android:textColor="@color/running_text"
             android:textSize="@dimen/small_text" />
 
+        <!-- 점수 상세. "낙상 감지" 띠가 위쪽을 가리는 동안에도 보이게 그 아래에 둠 -->
+        <TextView
+            android:id="@+id/text_skeleton_debug"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_marginTop="@dimen/skeleton_debug_top"
+            android:background="@color/skeleton_debug_background"
+            android:paddingHorizontal="@dimen/item_spacing"
+            android:textColor="@color/running_text"
+            android:textSize="@dimen/small_text" />
+
         <!-- 지금의 낙상 점수. 아래쪽 수집 안내와 겹치지 않게 띄움 -->
         <TextView
             android:id="@+id/text_skeleton_score"

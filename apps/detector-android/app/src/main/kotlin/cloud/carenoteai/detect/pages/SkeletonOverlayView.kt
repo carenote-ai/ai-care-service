@@ -44,6 +44,15 @@ class SkeletonOverlayView @JvmOverloads constructor(
         }
     }
 
+    private val footLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ContextCompat.getColor(context, R.color.skeleton_foot_line)
+        strokeWidth = resources.getDimension(R.dimen.skeleton_line_width)
+        style = Paint.Style.STROKE
+    }
+
+    /** 하강을 재는 발 기준선의 세로 위치(영상 높이에 대한 비율). null이면 그리지 않습니다. */
+    var footLineY: Float? = null
+
     @Volatile
     private var frame: PoseFrame? = null
 
@@ -64,6 +73,7 @@ class SkeletonOverlayView @JvmOverloads constructor(
     /** 그리던 관절을 지웁니다. */
     fun clear() {
         frame = null
+        footLineY = null
         invalidate()
     }
 
@@ -74,6 +84,7 @@ class SkeletonOverlayView @JvmOverloads constructor(
             return
         }
         val mapper = FillCenterMapper(pose.imageWidth, pose.imageHeight, width, height, isMirrored)
+        footLineY?.let { canvas.drawLine(0f, mapper.y(it), width.toFloat(), mapper.y(it), footLinePaint) }
         for (connection in PoseLandmarker.POSE_LANDMARKS) {
             val start = pose.landmarks.getOrNull(connection.start()) ?: continue
             val end = pose.landmarks.getOrNull(connection.end()) ?: continue

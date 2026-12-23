@@ -14,6 +14,11 @@
     <color name="skeleton_point">#FFFFFFFF</color>
     <color name="running_background">#FF101418</color>
     <color name="skeleton_background">#FF000000</color>
+    <!-- 점수 상세에서 점수가 붙지 않은 줄 -->
+    <color name="skeleton_debug_miss">#FFFF8A80</color>
+    <!-- 하강을 재는 발 기준선 -->
+    <color name="skeleton_foot_line">#FFFFD54F</color>
+    <color name="skeleton_debug_background">#99000000</color>
     <color name="running_text">#FFE6EDF3</color>
     <color name="notification_icon">#FFFFFFFF</color>
 </resources>
