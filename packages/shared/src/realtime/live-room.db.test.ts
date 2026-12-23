@@ -13,7 +13,7 @@ import { createIncident, createRecipient, createUser } from "../queue/test-fixtu
 import { decideIncidentModeKeep } from "./incident-mode.js";
 import { createDbModeConditions } from "./incident-mode-stop.js";
 import { createCloseLiveView, createLinkExpireHandler, createLiveRoomCloseHandler } from "./live-room.js";
-import type { LiveKitRoomService } from "./livekit.js";
+import { createLiveKitRoomService, type LiveKitRoomService } from "./livekit.js";
 
 // 실시간 열람 닫기 (명세 03 F-LIVE-01 4·5번, F-LIVE-03 5번, 이슈 #182). `TEST_DB_URL`이 있을 때만 돕니다.
 // 화면·기기로 나가는 것은 서버 사이 전달 채널(Redis)에 낸 메시지로 확인합니다. LiveKit은 가짜 방 지우기로 확인합니다.
@@ -154,6 +154,24 @@ describe.skipIf(!TEST_DB_URL)("실시간 열람 닫기 (#182)", () => {
     const other = await world({ status: "NOTIFYING_1ST", expiresInSec: -1 });
     const failing = fakeRooms({ fail: true });
     expect(await deliver(expireMessage("LIVE_ROOM_CLOSE", other.room, other.room.expiresAt), redis, failing.rooms)).toEqual(["FAILED"]);
+  });
+
+  it("LiveKit이 꺼져 있어 연결이 거부돼도 LIVE_ROOM_CLOSE는 처리되고 감지 기기에 STREAM_STOP이 간다(#1144)", async () => {
+    const w = await world({ status: "NOTIFYING_1ST", expiresInSec: -1 });
+    const { published, redis } = fakeRedis();
+    let calls = 0;
+    const rooms = createLiveKitRoomService(
+      { url: "ws://livekit.test:7880", publicUrl: "ws://livekit.test:7880", apiKey: "test-key", apiSecret: "test-secret-0123456789abcdef" },
+      {
+        fetch: (async () => {
+          calls += 1;
+          throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+        }) as unknown as typeof fetch,
+      },
+    );
+    expect(await deliver(expireMessage("LIVE_ROOM_CLOSE", w.room, w.room.expiresAt), redis, rooms)).toEqual(["PROCESSED"]);
+    expect(calls).toBe(1);
+    expect(commands(published, "STREAM_STOP")).toEqual([expect.objectContaining({ deviceIds: [w.deviceId], payload: { roomName: w.room.roomName } })]);
   });
 
   it("영상이 꺼진 방은 지울 영상 방이 없다", async () => {
