@@ -2,6 +2,7 @@ import {
   alertRejectedAllowedModels,
   createFieldCipherFromEnv,
   createLlmModelPicker,
+  createLogger,
   readLlmModelEnv,
   type DetectionConfig,
   type FieldCipher,
@@ -104,14 +105,15 @@ export function createLlmForWorker(
   env: NodeJS.ProcessEnv,
   config: DetectionConfig,
   aliases?: { db: Parameters<typeof createLlmModelPicker>[0]["db"]; sendOpsAlert: SendOpsAlert; logger: Logger },
+  logger: Logger = aliases?.logger ?? createLogger({ service: "worker" }),
 ): LlmClient | null {
   const llm = createLlmFromEnv(env, {
     timeoutSec: config.report.llm_timeout_sec,
     mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, INCIDENT_REPORT: mockIncidentReportResponder, REPORT_REJECTION: mockRejectionResponder },
-    // 규칙 기반 가드레일(보안 SR-03·SR-07). 막음·가림은 이유 코드와 개수만 남깁니다.
+    // 규칙 기반 가드레일(보안 SR-03·SR-07). 막음·가림은 이유 코드와 개수만 남깁니다. `aliases`가 없어도 로그는 남깁니다.
     guardrail: createRuleGuardrail({
       promptLeakMinChars: config.guardrail.prompt_leak_min_chars,
-      onEvent: (event) => aliases?.logger.warn("LLM 가드레일 보안 이벤트", { ...event }),
+      onEvent: (event) => logger.warn("LLM 가드레일 보안 이벤트", { ...event }),
     }),
   });
   const models = readLlmModelEnv(env);
