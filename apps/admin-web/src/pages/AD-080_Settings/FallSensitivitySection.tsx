@@ -111,6 +111,7 @@ export function FallSensitivitySection({ configPollMin, onSaved }: FallSensitivi
                 저장
               </Button>
             </form>
+            {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
           </section>
           <ul className="cn-admin-note">
             {ORDER.map((preset) => (
@@ -119,7 +120,6 @@ export function FallSensitivitySection({ configPollMin, onSaved }: FallSensitivi
               </li>
             ))}
           </ul>
-          {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
         </div>
       ) : null}
     </Card>

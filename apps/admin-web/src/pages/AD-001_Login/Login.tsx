@@ -59,6 +59,8 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // 다시 로그인해 보면 "만료됐습니다" 같은 지난 안내는 지웁니다. 새 오류와 함께 보이지 않게 합니다.
+  const [tried, setTried] = useState(false);
   // 칸 아래 오류가 그려진 뒤 그 칸으로 초점을 옮겨 화면 읽기 도구가 오류(`aria-describedby`)를 읽게 합니다.
   const focusPassword = useRef(false);
   useEffect(() => {
@@ -87,6 +89,7 @@ export function Login() {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
+    setTried(true);
     setError(null);
     setPasswordError(null);
     try {
@@ -102,7 +105,7 @@ export function Login() {
     }
   }
 
-  const notice = error ?? (signedOutReason ? SIGNED_OUT_MESSAGES[signedOutReason] : null);
+  const notice = error ?? (signedOutReason && !tried ? SIGNED_OUT_MESSAGES[signedOutReason] : null);
   return (
     <AppFrame centered>
       <form className="cn-login flex flex-col gap-6" onSubmit={onSubmit} noValidate aria-label="관리자 로그인">
