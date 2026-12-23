@@ -56,9 +56,7 @@ const alertShape = {
   unobserved_frame_gap_sec: posInt,
   call_hold_wait_min: posInt,
   call_hold_unreached_wait_sec: posInt,
-  emergency_call_max_per_day: posInt,
   system_call_window_min: posInt,
-  system_call_max_count: posInt,
   false_call_window_day: posInt,
   false_call_alert_count: posInt,
 };
@@ -68,6 +66,10 @@ const alertProfileShape = {
   action_timeout_sec: posInt,
   recheck_sec: posInt,
   push_ttl_sec: posInt,
+  /** 대상자 한 명의 하루 자동 신고 상한(보안 SR-12). 시연 프로필만 크게 둠(#1164) */
+  emergency_call_max_per_day: posInt,
+  /** `system_call_window_min` 안의 시스템 전체 자동 신고 상한. 시연 프로필만 크게 둠(#1164) */
+  system_call_max_count: posInt,
 };
 
 const aiShape = {

@@ -515,12 +515,28 @@ describe("프로필", () => {
     expect(loadAppliedConfig({ profile }).config).toEqual(expected);
   });
 
-  it("시연 프로필은 알림 체인 타이머가 운영보다 짧다", () => {
+  it("시연 프로필은 알림 체인 타이머가 운영보다 길지 않다", () => {
     const op = loadConfig({ profile: "operation" }).alert;
     const dm = loadConfig({ profile: "demo" }).alert;
     for (const key of ["read_timeout_sec", "action_timeout_sec", "recheck_sec", "push_ttl_sec"] as const) {
-      expect(dm[key]).toBeLessThan(op[key]);
+      expect(dm[key]).toBeLessThanOrEqual(op[key]);
     }
+  });
+
+  it("시연 프로필은 1차 30초 → 2차 30초 → 재확인 30초 → 119(모의)이고 푸시 유효시간도 30초다 (12/23 사용자 결정, #1164)", () => {
+    const dm = loadConfig({ profile: "demo" }).alert;
+    expect(dm.read_timeout_sec).toBe(30);
+    expect(dm.action_timeout_sec).toBe(30);
+    expect(dm.recheck_sec).toBe(30);
+    expect(dm.push_ttl_sec).toBe(30);
+  });
+
+  it("자동 신고 상한은 프로필 키다. 운영은 5·5 그대로, 시연만 50·20 (#1164)", () => {
+    const op = loadConfig({ profile: "operation" }).alert;
+    const dm = loadConfig({ profile: "demo" }).alert;
+    expect([op.emergency_call_max_per_day, op.system_call_max_count]).toEqual([5, 5]);
+    expect([dm.emergency_call_max_per_day, dm.system_call_max_count]).toEqual([50, 20]);
+    expect(problemKeys(() => parseWith((raw) => { raw.common.alert.emergency_call_max_per_day = 5; }))).toContain("common.alert.emergency_call_max_per_day");
   });
 
   it("묶음이 생겨 공통값은 두 프로필 모두 '보통' 값이고, 설정 받는 주기는 5분 그대로다 (#669 되돌림, #673)", () => {

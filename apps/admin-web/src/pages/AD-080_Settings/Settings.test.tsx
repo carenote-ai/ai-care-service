@@ -189,7 +189,7 @@ describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
     expect(select.value).toBe("normal");
     expect(within(sensitivityCard()).getByText("처음 값")).toBeTruthy();
     // 한 줄 설명(12/15 사용자 결정 '가')
-    for (const text of ["시연(앉아도 감지): 앉기만 해도 낙상으로 감지. 시연 전용", "높음: 오탐이 늘 수 있음", "보통: 기본값", "낮음: 확실한 낙상만 감지"]) {
+    for (const text of ["시연(앉아도 감지): 앉기만 해도 낙상으로 감지. 시연 전용", "높음: 시연용. 119(모의)까지 체인을 끝까지 보여 줌", "보통: 기본값", "낮음: 확실한 낙상만 감지"]) {
       expect(screen.getByText(text)).toBeTruthy();
     }
     // 키별 입력칸은 없습니다(이슈 "하지 말 것").

@@ -17,7 +17,7 @@ import {
   failedNotEligibleAlertsOf,
   NOT_ELIGIBLE_ALERT_NOTIFICATIONS_KEY,
 } from "./call-hold-unreached.js";
-import { isDemoFallSensitivity } from "./call-gate.js";
+import { isDemoFallSensitivity, isSitFallSensitivity } from "./call-gate.js";
 import { absenceOpsAlert } from "./absence.js";
 import { findAlertAssignees, requestFirstStep } from "./first-step.js";
 import type { EscalationPhaseRegistry, IncidentRow, PhaseHandlerInput, PhaseHandlerResult } from "./phase-registry.js";
@@ -78,7 +78,7 @@ export interface RecheckHandlerDeps {
 
 /**
  * 자동 신고 조건 가운데 사건 종류에 따른 것(할 일 3). 도움 요청은 이 경로로 오지 않습니다(재확인 없이 바로 보냄, #170).
- * `isDemoSensitivity`는 119 직전에 서버에 저장된 낙상 감지 민감도가 시연(`sit`)인지입니다. 그러면 낙상 사건의 점수 조건을 보지 않습니다
+ * `isDemoSensitivity`는 119 직전에 서버에 저장된 낙상 감지 민감도가 시연용(`sit`·`high`, #1164)인지입니다. 그러면 낙상 사건의 점수 조건을 보지 않습니다
  * (12/15 사용자 결정, 부록 B 339번, #733). 시연 묶음은 넘어지는 동작 없이 앉은 자세만으로 확정해 점수가 기준에 못 미치기 때문입니다.
  */
 export function isAutoCallEligible(
@@ -155,7 +155,7 @@ export function createRecheckHandlers(deps: RecheckHandlerDeps): EscalationPhase
     requester.judge({
       incidentId: incident.id,
       recheckRequestId: incident.recheckRequestId,
-      isSitDemo: incident.type === "FALL" && (await isDemoFallSensitivity(tx)),
+      isSitDemo: incident.type === "FALL" && (await isSitFallSensitivity(tx)),
     });
   const isLateRecord = (incident: IncidentRow) => incident.status === "NOTIFYING_1ST" && incident.currentStep === null;
 
