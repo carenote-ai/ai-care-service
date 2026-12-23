@@ -151,8 +151,8 @@ common:
     admin_code_ttl_min: 5 # 관리자 로그인 인증번호 유효시간
     admin_code_max_attempts: 5 # 인증번호를 틀릴 수 있는 횟수
     admin_code_resend_sec: 60 # 인증번호를 다시 받을 수 있는 간격
-    signup_rate_per_min: 10 # 가입 API(POST /users)를 같은 IP에서 1분에 받는 최대 횟수. 넘으면 429. [제안] 보안 확인 전 (이슈 #641, 부록 B 27번)
-    signup_rate_redis_timeout_sec: 1 # 가입 횟수를 세는 Redis 응답을 기다리는 최대 시간. 넘으면 세지 않고 가입을 받음. [제안] 보안 확인 전 (이슈 #641, 부록 B 27번)
+    signup_rate_per_min: 10 # 가입 API(POST /users)를 같은 IP에서 1분에 받는 최대 횟수. 넘으면 429. 보안 확인 12/21 (이슈 #641, 부록 B 27번)
+    signup_rate_redis_timeout_sec: 1 # 가입 횟수를 세는 Redis 응답을 기다리는 최대 시간. 넘으면 세지 않고 가입을 받음. 보안 확인 12/21 (이슈 #641, 부록 B 27번)
     min_supported_version: null # 담당자 앱 셸 최소 지원 버전. 비어 있으면 검사하지 않음 (G-16)
     security_blocked_version: null # 보안 차단 버전. 이보다 낮으면 사건 중에도 막음
   retention:
