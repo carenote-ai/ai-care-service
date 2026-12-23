@@ -1,8 +1,9 @@
-import { Badge, Button, Card, ForbiddenNotice, ListState } from "@ai-care/ui";
+import { Badge, Button, Card, ListState, Tabs } from "@ai-care/ui";
 import type { AgencyListItem, RecipientAssignment } from "@ai-care/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { generatePath, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
+import { Forbidden } from "../../components/Forbidden.js";
 import { RECIPIENT_STATUS } from "../../features/recipients/labels.js";
 import { summaryOf, type RecipientSummary } from "../../features/recipients/summary.js";
 import { ROUTES } from "../../routes.js";
@@ -14,7 +15,7 @@ import { DevicesTab } from "./DevicesTab.js";
 import { GuardiansTab } from "./GuardiansTab.js";
 import { RecipientPhoneTab } from "./RecipientPhoneTab.js";
 
-/** 탭 5개(명세 05장 9). #91이 기본 정보·배정을, #94가 기기를, #119가 보호자를, #169가 대상자 폰을 만들었습니다. 아직 비어 있는 탭은 `ownerIssue` 번호의 이슈가 채웁니다. */
+/** 탭 5개(명세 05장 9). #91이 기본 정보·배정을, #94가 기기를, #119가 보호자를, #169가 대상자 폰을 만들었습니다. */
 const TABS = [
   { key: "basic", label: "기본 정보" },
   { key: "assignments", label: "배정" },
@@ -30,7 +31,8 @@ function tabOf(value: string | null): TabKey {
 
 type Load =
   | { kind: "loading" }
-  | { kind: "error"; message: string }
+  | { kind: "error" }
+  | { kind: "missing" }
   | { kind: "forbidden" }
   | { kind: "ready"; recipient: RecipientSummary; assignments: RecipientAssignment[] };
 
@@ -62,8 +64,8 @@ export function RecipientDetail({ registeringDevice = false }: RecipientDetailPr
       setLoad({ kind: "ready", recipient: summaryOf(recipient), assignments });
     } catch (error) {
       if (isForbidden(error)) setLoad({ kind: "forbidden" });
-      else if (error instanceof ApiError && error.status === 404) setLoad({ kind: "error", message: "없는 대상자입니다." });
-      else setLoad({ kind: "error", message: "대상자 정보를 불러오지 못했습니다." });
+      else if (error instanceof ApiError && error.status === 404) setLoad({ kind: "missing" });
+      else setLoad({ kind: "error" });
     }
   }, [api, recipientId]);
 
@@ -80,81 +82,83 @@ export function RecipientDetail({ registeringDevice = false }: RecipientDetailPr
 
   if (load.kind !== "ready") {
     return (
-      <>
-        <h1 className="text-big font-bold text-fg-strong">대상자 상세</h1>
-        {load.kind === "loading" ? <ListState state="loading" /> : null}
-        {load.kind === "error" ? <ListState state="error" errorMessage={load.message} onRetry={() => void loadAll()} /> : null}
-        {load.kind === "forbidden" ? <ForbiddenNotice onHome={() => navigate(ROUTES.recipients)}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
-      </>
+      <div className="cn-admin-page">
+        <div className="cn-admin-head">
+          <h1>대상자 상세</h1>
+        </div>
+        {load.kind === "loading" ? (
+          <Card>
+            <ListState state="loading" />
+          </Card>
+        ) : null}
+        {load.kind === "error" ? (
+          <Card>
+            <ListState state="error" errorMessage="대상자 정보를 불러오지 못했습니다." onRetry={() => void loadAll()} />
+          </Card>
+        ) : null}
+        {/* 없는 대상자는 다시 시도해도 같아서 목록으로 보냅니다. */}
+        {load.kind === "missing" ? (
+          <Card>
+            <ListState
+              state="empty"
+              emptyMessage="없는 대상자입니다."
+              emptyAction={
+                <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => navigate(ROUTES.recipients)}>
+                  목록으로
+                </Button>
+              }
+            />
+          </Card>
+        ) : null}
+        {load.kind === "forbidden" ? <Forbidden onHome={() => navigate(ROUTES.recipients)} /> : null}
+      </div>
     );
   }
 
   const { recipient, assignments } = load;
   const status = RECIPIENT_STATUS[recipient.status];
-  const current = TABS.find((t) => t.key === tab)!;
+
+  /** 고른 탭의 내용. 고르지 않은 탭은 그리지 않습니다. */
+  const content = {
+    basic: () => (
+      <BasicInfoTab
+        recipient={recipient}
+        assignments={assignments}
+        agencyName={agencies.find((a) => a.id === recipient.agencyId)?.name ?? null}
+        onChanged={(next) => setLoad({ ...load, recipient: next })}
+        onShowAssignments={() => selectTab("assignments")}
+      />
+    ),
+    assignments: () => <AssignmentTab recipient={recipient} assignments={assignments} onSaved={(next) => setLoad({ ...load, assignments: next })} />,
+    guardians: () => <GuardiansTab recipient={recipient} onChanged={(next) => setLoad({ ...load, recipient: next })} />,
+    devices: () => <DevicesTab recipientId={recipient.id} onAddDevice={() => navigate(generatePath(ROUTES.deviceRegistration, { recipientId: recipient.id }))} />,
+    "recipient-phone": () => <RecipientPhoneTab recipientId={recipient.id} />,
+  }[tab]();
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-big font-bold text-fg-strong">대상자 상세</h1>
-          <p className="flex items-center gap-2 text-fg">
-            <span className="font-bold">{recipient.name}</span>
-            <span className="text-fg-subtle">{recipient.recipientCode}</span>
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <div className="cn-admin-title">
+          <h1>대상자 상세</h1>
+          <p>
+            <b>{recipient.name}</b>
+            <span>{recipient.recipientCode}</span>
             <Badge tone={status.tone}>{status.label}</Badge>
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" size="medium" onClick={() => navigate(ROUTES.recipients)}>
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => navigate(ROUTES.recipients)}>
             목록으로
           </Button>
-          <Button size="medium" onClick={() => navigate(generatePath(ROUTES.recipientEdit, { recipientId: recipient.id }))}>
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => navigate(generatePath(ROUTES.recipientEdit, { recipientId: recipient.id }))}>
             수정
           </Button>
         </div>
       </div>
 
-      <div role="tablist" aria-label="대상자 상세 탭" className="flex flex-wrap gap-2 border-b border-border pb-2">
-        {TABS.map((t) => (
-          <Button
-            key={t.key}
-            role="tab"
-            id={`tab-${t.key}`}
-            aria-selected={t.key === tab}
-            aria-controls={`tabpanel-${t.key}`}
-            variant={t.key === tab ? "primary" : "tertiary"}
-            size="medium"
-            onClick={() => selectTab(t.key)}
-          >
-            {t.label}
-          </Button>
-        ))}
-      </div>
-
-      <div role="tabpanel" id={`tabpanel-${current.key}`} aria-labelledby={`tab-${current.key}`} className="flex flex-col gap-6">
-        {tab === "basic" ? (
-          <BasicInfoTab
-            recipient={recipient}
-            assignments={assignments}
-            agencyName={agencies.find((a) => a.id === recipient.agencyId)?.name ?? null}
-            onChanged={(next) => setLoad({ ...load, recipient: next })}
-            onShowAssignments={() => selectTab("assignments")}
-          />
-        ) : null}
-        {tab === "assignments" ? (
-          <AssignmentTab recipient={recipient} assignments={assignments} onSaved={(next) => setLoad({ ...load, assignments: next })} />
-        ) : null}
-        {tab === "guardians" ? <GuardiansTab recipient={recipient} onChanged={(next) => setLoad({ ...load, recipient: next })} /> : null}
-        {tab === "devices" ? <DevicesTab recipientId={recipient.id} onAddDevice={() => navigate(generatePath(ROUTES.deviceRegistration, { recipientId: recipient.id }))} /> : null}
-        {tab === "recipient-phone" ? <RecipientPhoneTab recipientId={recipient.id} /> : null}
-        {"ownerIssue" in current ? (
-          <Card title={current.label} titleAs="h2">
-            <ListState state="empty" emptyMessage={`${current.label} 탭은 아직 준비 중입니다.`} />
-          </Card>
-        ) : null}
-      </div>
+      <Tabs label="대상자 상세 탭" current={tab} onSelect={selectTab} scrollable items={TABS.map(({ key, label }) => ({ key, label, content: key === tab ? content : null }))} />
 
       {registeringDevice ? <DeviceRegistrationQrDialog recipientId={recipient.id} onClose={() => navigate(`${detailPath}?tab=devices`, { replace: true })} /> : null}
-    </>
+    </div>
   );
 }

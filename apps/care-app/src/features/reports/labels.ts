@@ -4,6 +4,7 @@ import type {
   IncidentHandling,
   IncidentOutcome,
   IncidentStatus,
+  IncidentType,
   ReportDetail,
   ReportStatus,
   ReportType,
@@ -80,6 +81,12 @@ export function anomalyCardLines(anomalies: DailyReportContent["anomalies"]): st
 }
 
 // 일일 리포트의 사건 문구. 서버(`packages/shared/src/reports/incident-handling.ts`)가 문장을 만들 때 쓰는 문구와 같게 둡니다.
+export const REPORT_INCIDENT_TYPE_LABEL: Record<IncidentType, string> = {
+  FALL: "낙상 의심",
+  HELP_REQUEST: "도움 요청",
+  LYING_LONG: "장시간 누움",
+};
+
 // 상태 문구는 보고서용이라 사건 목록(`ST-030`)과 다릅니다.
 export const REPORT_INCIDENT_STATUS_LABEL: Record<IncidentStatus, string> = {
   NOTIFYING_1ST: "진행 중",
@@ -119,6 +126,9 @@ const ACTIVITY_LABEL: Record<string, string> = { NORMAL: "평소와 같음" };
 export const UNKNOWN_ACTIVITY_TEXT = "확인 필요";
 export const activityText = (v: Status["activity"] | null): string =>
   v === null || v === "NO_RECORD" ? NO_RECORD_TEXT : (ACTIVITY_LABEL[v] ?? UNKNOWN_ACTIVITY_TEXT);
+
+/** 알림 받는 사람의 역할 이름(타임라인 알림 줄에 붙임) */
+export const RECEIVER_ROLE_LABEL: Record<string, string> = { CARE_WORKER: "생활지원사", SOCIAL_WORKER: "사회복지사", GUARDIAN: "보호자", ADMIN: "관리자" };
 
 /** 타임라인 줄 이름(`SW-031` 근거). */
 export const TIMELINE_LABEL: Record<TimelineKind, string> = {

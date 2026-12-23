@@ -90,7 +90,7 @@ export function MockFallPanel({ onSent }: { onSent?: () => void } = {}) {
 
   return (
     <Card title="모의 낙상" titleAs="h2">
-      <div className="flex flex-col gap-4">
+      <div className="cn-admin-stack">
         {load.devices.length === 0 ? <ListState state="empty" emptyMessage="모의 낙상을 보낼 수 있는 시뮬레이터 기기가 없습니다." /> : null}
         {selectable.length > 0 ? (
           <ChoiceChips
@@ -109,7 +109,7 @@ export function MockFallPanel({ onSent }: { onSent?: () => void } = {}) {
             {busy.map((d) => (
               <li key={d.deviceId}>
                 {deviceName(d)}: 끝나지 않은 사건이 있어 고를 수 없습니다.{" "}
-                <Link className="text-fg-primary underline" to={incidentTimelinePath(d.activeIncidentId as string)}>
+                <Link className="cn-admin-link" to={incidentTimelinePath(d.activeIncidentId as string)}>
                   그 사건 보기
                 </Link>
               </li>
@@ -124,15 +124,15 @@ export function MockFallPanel({ onSent }: { onSent?: () => void } = {}) {
           disabled={sending}
         />
         <Alert tone="warning">{MOCK_FALL_GUIDANCE}</Alert>
-        <div>
-          <Button variant="danger" size="medium" onClick={() => setConfirming(true)} disabled={!chosen || sending}>
+        <div className="cn-admin-actions">
+          <Button variant="secondary" size="medium" className="cn-act-danger" onClick={() => setConfirming(true)} disabled={!chosen || sending}>
             모의 낙상 보내기
           </Button>
         </div>
         {outcome?.kind === "sent" ? (
           <Alert tone="success" title="모의 낙상을 보냈습니다.">
             사건 번호 {outcome.incident.displayNo}.{" "}
-            <Link className="text-fg-primary underline" to={incidentTimelinePath(outcome.incident.incidentId)}>
+            <Link className="cn-admin-link" to={incidentTimelinePath(outcome.incident.incidentId)}>
               사건 타임라인 열기
             </Link>
           </Alert>
@@ -143,7 +143,7 @@ export function MockFallPanel({ onSent }: { onSent?: () => void } = {}) {
             {outcome.incidentId ? (
               <>
                 {" "}
-                <Link className="text-fg-primary underline" to={incidentTimelinePath(outcome.incidentId)}>
+                <Link className="cn-admin-link" to={incidentTimelinePath(outcome.incidentId)}>
                   그 사건 보기
                 </Link>
               </>
@@ -162,7 +162,7 @@ export function MockFallPanel({ onSent }: { onSent?: () => void } = {}) {
       >
         <p>기기: {chosen ? deviceName(chosen) : "-"}</p>
         <p>각본: {SCENARIO_LABEL[scenario]}</p>
-        <p className="font-bold">{MOCK_FALL_CONFIRM.question}</p>
+        <p className="cn-admin-name">{MOCK_FALL_CONFIRM.question}</p>
       </ConfirmDialog>
     </Card>
   );

@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App";
-import { recipientPhoneQrText } from "../../features/devices/recipientPhoneQr";
+import { recipientPhoneQrText, recipientPhoneServerUrl } from "../../features/devices/recipientPhoneQr";
 import { createServices } from "../../services";
 import { SessionProvider } from "../../session/SessionProvider";
 import { FakeServer } from "../../testing/fakeServer";
@@ -63,8 +63,9 @@ describe("AD-042 대상자 폰 탭", () => {
     expect(within(dialog).getByText("10분 0초 남음")).toBeTruthy();
     expect(sent(server, "POST", CODE_PATH)).toHaveLength(1);
     expect(dialog.textContent).not.toContain("test-only-recipient-code-1");
-    const text = recipientPhoneQrText("test-only-recipient-code-1", "https://admin.example.test")!;
-    expect(RecipientRegistrationQrPayload.parse(JSON.parse(text))).toEqual({ kind: "RECIPIENT_PHONE", serverUrl: "https://admin.example.test", code: "test-only-recipient-code-1" });
+    // 탭과 같이 주소를 넘기지 않습니다. 이 파일의 페이지 주소(`https://admin.example.test`)에서 `admin.`을 뺀 care-app 출처가 들어갑니다.
+    const text = recipientPhoneQrText("test-only-recipient-code-1")!;
+    expect(RecipientRegistrationQrPayload.parse(JSON.parse(text))).toEqual({ kind: "RECIPIENT_PHONE", serverUrl: "https://example.test", code: "test-only-recipient-code-1" });
     expect(text).not.toMatch(/가상대상자|서울/);
   });
 
@@ -119,5 +120,24 @@ describe("AD-042 대상자 폰 탭", () => {
   it("서버 주소가 https가 아니면 등록 QR을 만들지 않는다", () => {
     expect(recipientPhoneQrText("code", "http://localhost:5173")).toBeNull();
     expect(recipientPhoneQrText("code", "https://admin.example.test")).not.toBeNull();
+  });
+
+  it("운영 관리자 웹에서 만든 QR의 서버 주소는 care-app 출처다(이슈 1116)", () => {
+    const serverUrl = recipientPhoneServerUrl("/api/v1", "https://admin.carenote-ai.cloud");
+    expect(serverUrl).toBe("https://carenote-ai.cloud");
+    expect(JSON.parse(recipientPhoneQrText("code", serverUrl)!)).toEqual({ kind: "RECIPIENT_PHONE", serverUrl: "https://carenote-ai.cloud", code: "code" });
+  });
+
+  it("호스트가 admin.으로 시작하지 않으면 API 출처 그대로다", () => {
+    for (const origin of ["https://carenote-ai.cloud", "https://administrator.example.test", "https://my-admin.example.test", "https://example.test:8443"]) {
+      expect(recipientPhoneServerUrl("/api/v1", origin)).toBe(origin);
+    }
+    expect(recipientPhoneServerUrl("https://api.example.test/api/v1", "https://admin.example.test")).toBe("https://api.example.test");
+  });
+
+  it("http 출처면 admin.으로 시작해도 QR을 만들지 않는다", () => {
+    for (const origin of ["http://localhost:5174", "http://admin.example.test"]) {
+      expect(recipientPhoneQrText("code", recipientPhoneServerUrl("/api/v1", origin))).toBeNull();
+    }
   });
 });

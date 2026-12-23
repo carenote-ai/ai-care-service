@@ -82,10 +82,21 @@ describe("correctFrames (화면 표시용 좌표 보정)", () => {
     expect(correctFrames(frames).at(-1)!.points[11]).toEqual([0.42, 0.55]);
   });
 
-  it("클립 처음에 혼자 튄 점은 이어지는 두 프레임을 늘인 자리로 바꾼다", () => {
+  it("한쪽 이웃만 있는 점은 받은 값 그대로 둔다", () => {
     const frames = Array.from({ length: 10 }, (_, i) => ({ t: i * 100, lm: standing() }));
     frames[0]!.lm[15] = [0.39 + SPIKE_MIN * 3, 0.5, 0.9];
-    expect(correctFrames(frames)[0]!.points[15]).toEqual([0.39, 0.5]);
+    expect(correctFrames(frames)[0]!.points[15]).toEqual([0.39 + SPIKE_MIN * 3, 0.5]);
+  });
+
+  it("앞 프레임이 조금 튄 뒤 끊겨도, 끊김 옆 점을 받은 적 없는 자리로 옮기지 않는다", () => {
+    // 무릎(25) x: 0.50, 0.50, 0.56(튐), 0.50, 그다음 끊김. 예전에는 마지막 0.50이 0.62로 그려졌습니다(#1106).
+    const xs = [0.5, 0.5, 0.56, 0.5, null, null];
+    const frames = xs.map((x, i) => {
+      const lm = standing();
+      lm[25] = [x ?? 0.5, 0.72, x === null ? 0.1 : 0.9];
+      return { t: i * 100, lm };
+    });
+    expect(Math.abs(correctFrames(frames)[3]!.points[25]![0] - 0.5)).toBeLessThan(0.01);
   });
 
   it("가만히 있을 때의 잔떨림은 가라앉힌다", () => {
@@ -120,6 +131,58 @@ describe("correctFrames (화면 표시용 좌표 보정)", () => {
     lm[31] = [0.45, 1.0, 0.9]; // 발목(0.9)에서 0.1, 종아리 길이 0.18의 40%(0.072)보다 멂
     const toe = correctFrames([{ t: 0, lm }])[0]!.points[31]!;
     expect(toe[1] - 0.9).toBeCloseTo(0.18 * FOOT_MAX_RATIO);
+  });
+
+  /** 앞 20프레임은 서 있고(종아리 0.18), 뒤 4프레임은 종아리가 0.02로 짧게 보이는 클립의 마지막 프레임 점 */
+  const lastOfShortCalf = (toe: PoseJoint) =>
+    correctFrames(
+      Array.from({ length: 24 }, (_, i) => {
+        const lm = standing();
+        if (i >= 20) {
+          lm[25] = [0.5, 0.78, 0.9];
+          lm[27] = [0.5, 0.8, 0.9];
+          lm[31] = toe;
+        }
+        return { t: i * 100, lm };
+      }),
+    ).at(-1)!.points;
+
+  it("종아리가 짧게 보이는 프레임에서도 발끝은 클립 종아리 길이 기준으로만 당기고 방향은 그대로다", () => {
+    // 기준 0.18 × 0.4 = 0.072. 발끝이 0.06 떨어져 있으면 받은 자리 그대로(예전에는 0.008까지 끌려감, #1106)
+    const near = lastOfShortCalf([0.56, 0.8, 0.9]);
+    // 발 떨림 규칙(`FOOT_DEADBAND`) 때문에 받은 값과 그만큼까지 다를 수 있다
+    expect(Math.hypot(near[31]![0] - 0.56, near[31]![1] - 0.8)).toBeLessThan(FOOT_DEADBAND);
+    // 0.15 떨어져 있으면 0.072까지만 당기고 옆으로 뻗은 방향은 남는다
+    const far = lastOfShortCalf([0.65, 0.8, 0.9]);
+    const [dx, dy] = [far[31]![0] - far[27]![0], far[31]![1] - far[27]![1]];
+    expect(Math.hypot(dx, dy)).toBeCloseTo(0.18 * FOOT_MAX_RATIO, 2);
+    expect(dx).toBeGreaterThan(Math.abs(dy) * 3);
+  });
+
+  it("무릎과 발목이 함께 보인 프레임이 없으면 발끝을 당기지 않는다", () => {
+    const lm = standing();
+    lm[25] = [0.45, 0.72, 0.1];
+    lm[31] = [0.45, 1.0, 0.9];
+    expect(correctFrames([{ t: 0, lm }])[0]!.points[31]).toEqual([0.45, 1.0]);
+  });
+
+  it("무릎만 끊기고 발목이 새 값을 받으면 옛 무릎을 그리지 않고, 발목까지 끊겨도 되살리지 않는다", () => {
+    // 넘어지며 발목(27)이 (0.50, 0.85)에서 (0.78, 0.76)으로 옮겨가는 동안 무릎(25)은 끊김(#1106). 마지막 프레임은 다리가 모두 끊김.
+    const ankles = [[0.5, 0.85], [0.5, 0.85], [0.64, 0.8], [0.78, 0.76], [0.78, 0.76]] as const;
+    const frames = ankles.map(([x, y], i) => {
+      const lm = standing();
+      lm[25] = [0.5, 0.7, i < 2 ? 0.9 : 0.1];
+      lm[27] = [x, y, i < 4 ? 0.9 : 0.1];
+      if (i === 4) for (const j of [23, 29, 31]) lm[j] = [0.5, 0.5, 0.1];
+      return { t: i * 100, lm };
+    });
+    const out = correctFrames(frames);
+    expect(out[1]!.points[25]).not.toBeNull();
+    expect(out[2]!.points[25]).toBeNull();
+    expect(out[3]!.points[25]).toBeNull();
+    expect(out[3]!.points[27]).not.toBeNull();
+    expect(out[4]!.points[27]).not.toBeNull();
+    expect(out[4]!.points[25]).toBeNull();
   });
 
   it("신뢰도가 기준보다 낮은 점은 쓰지 않는다", () => {

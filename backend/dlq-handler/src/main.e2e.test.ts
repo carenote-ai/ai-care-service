@@ -195,6 +195,13 @@ describe("DLQ 처리기를 실제로 띄운다(긴급 큐만, #395)", { timeout:
     }
   });
 
+  it("REDIS_URL이 없으면 주기 점검과 상태를 볼 수 없음 감시를 켜지 않고 로그를 남긴다 (#1152)", async () => {
+    handler = await startHandler({ ...baseEnv(), DB_URL: UNREACHABLE_DB_URL });
+    const running = handler;
+    expect(await waitFor(async () => ((await healthStatus(running.port)) === 200 ? 200 : undefined), "/health 200", running)).toBe(200);
+    await waitFor(() => (running.output.join("").includes("상태를 볼 수 없음 감시를 켜지 않음") ? true : undefined), "감시를 켜지 않는다는 로그", running);
+  });
+
   it("/metrics가 필수 지표를 Prometheus 형식으로 내고, 출력 로그에 금지 항목이 없다 (#168)", async () => {
     const dbPassword = "pw-must-not-log-dlq-7f3";
     handler = await startHandler({ ...baseEnv(), DB_URL: `postgres://nobody:${dbPassword}@127.0.0.1:9/none` });

@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, ForbiddenNotice, Icon, ListState, formatKstDate, formatKstDateTime } from "@ai-care/ui";
+import { Alert, Badge, Button, Card, ForbiddenNotice, ListState, RowLink, formatKstDate, formatKstDateTime } from "@ai-care/ui";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
@@ -39,21 +39,24 @@ export function SupplementList() {
           <ul className="flex flex-col">
             {items.map((item) => (
               <li key={item.id} className="border-b border-divider last:border-b-0">
-                <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.supplement(item.id)}>
-                  <span className="flex items-center justify-between gap-3">
-                    <strong>{item.recipient.name}</strong>
-                    <Icon name="angle" className="cn-chevron" />
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
-                    {item.status === "GENERATING" ? <Badge tone="information">다시 생성 중</Badge> : <Badge tone="warning">보완 필요</Badge>}
-                    {item.rejection?.missingItemCount != null ? <Badge tone="gray">누락 항목 {item.rejection.missingItemCount}개</Badge> : null}
-                  </span>
-                  <span className="text-meta text-fg-subtle">
-                    {formatKstDate(item.reportDate ?? item.createdAt)}
-                    {item.rejection ? ` · 반려 ${formatKstDateTime(item.rejection.rejectedAt)}` : ""}
-                  </span>
-                </Link>
+                <RowLink
+                  as={Link}
+                  to={ROUTES.supplement(item.id)}
+                  title={item.recipient.name}
+                  chips={
+                    <>
+                      <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
+                      {item.status === "GENERATING" ? <Badge tone="information">다시 생성 중</Badge> : <Badge tone="warning">보완 필요</Badge>}
+                      {item.rejection?.missingItemCount != null ? <Badge tone="gray">누락 항목 {item.rejection.missingItemCount}개</Badge> : null}
+                    </>
+                  }
+                  meta={
+                    <>
+                      {formatKstDate(item.reportDate ?? item.createdAt)}
+                      {item.rejection ? ` · 반려 ${formatKstDateTime(item.rejection.rejectedAt)}` : ""}
+                    </>
+                  }
+                />
               </li>
             ))}
           </ul>

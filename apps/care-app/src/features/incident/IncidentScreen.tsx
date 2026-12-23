@@ -72,7 +72,7 @@ export function IncidentScreen() {
   const location = useLocation();
   const { me } = useSession();
   const controls = useEmergencyControls();
-  const { query, accountId } = useIncidentDetail(incidentId);
+  const { query, accountId, blocked } = useIncidentDetail(incidentId);
   const clips = useIncidentClips(accountId, incidentId);
   const cache = useIncidentCache(accountId, incidentId);
   const extend = useExtendContactView(accountId, incidentId);
@@ -92,7 +92,8 @@ export function IncidentScreen() {
   useChatScope(screen === "RECORD" ? { recipientId: detail?.recipient.id } : { hidden: true });
 
   // 열람 보고에 쓸 알림 ID: 푸시로 들어온 값(라우터 상태)이 먼저이고, 없으면 사건 상세가 준 내 알림 ID입니다(푸시 없이 연 경우, F-NTF-03).
-  useReadReport(notificationIdFrom(location.state) ?? detail?.myNotification?.id ?? null, screen === "RESPONSE");
+  // 사건 기록(`ST-031`)에서도 보냅니다(#1128). 끝난 사건의 알림이 알림함에 "안 읽음"으로 남지 않게 합니다.
+  useReadReport(notificationIdFrom(location.state) ?? detail?.myNotification?.id ?? null, screen !== null);
 
   // 열람 시간이 지나 `ST-031`로 바뀔 때 받아 둔 주소·전화번호를 지우고, 서버에서 다시 받습니다(서버가 응답에서 뺍니다).
   const expired = detail !== undefined && detail.myPermissions.view === "RESPONSE" && screen === "RECORD";
@@ -108,13 +109,17 @@ export function IncidentScreen() {
     else navigate((me ? homeFor(me.role) : null) ?? ROUTES.start, { replace: true });
   };
 
-  if (!detail) {
-    const error = query.error;
+  // 받아 둔 상세가 있어도 다시 받기가 403·404면(배정이 빠짐) 주소·전화번호를 계속 보이지 않습니다. 그 뒤 5xx·연결 끊김이 와도 같습니다. 거절 전의 연결 끊김·5xx는 받아 둔 상세를 둡니다.
+  if (!detail || blocked) {
+    const error = blocked ?? query.error;
+    // 조치·답을 거절당해 이 화면으로 바뀌면 저장하지 않았다는 안내를 함께 남깁니다.
+    const refused = actionFlow.notice ?? reopenFlow.notice ?? stateFlow.notice ?? closeCheck.notice ?? dispatchCheck.notice;
     return (
       <AppFrame title="사건" onBack={onBack}>
-        {query.isError && isForbidden(error) ? (
+        {refused ? <Alert tone={refused.tone}>{refused.text}</Alert> : null}
+        {isForbidden(error) ? (
           <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
-        ) : query.isError && error instanceof ApiError && error.status === 404 ? (
+        ) : error instanceof ApiError && error.status === 404 ? (
           <Alert tone="warning" title="사건을 찾을 수 없습니다">
             <Button variant="secondary" size="medium" onClick={onBack}>
               돌아가기

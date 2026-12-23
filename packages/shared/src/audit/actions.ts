@@ -20,6 +20,9 @@ const SPECS = {
   ACCOUNT_REJECTED: { group: "계정", targetType: "USER" },
   LOGIN_LOCKED: { group: "계정", targetType: "USER" },
   PASSWORD_RESET: { group: "계정", targetType: "USER" },
+  // 계정 정지·해제(F-AUTH-09, 이슈 #163). 명세 표에 이름이 없는 `[제안]`입니다.
+  ACCOUNT_SUSPENDED: { group: "계정", targetType: "USER" },
+  ACCOUNT_RESUMED: { group: "계정", targetType: "USER" },
   BACKUP_CODE_ISSUED: { group: "계정", targetType: "USER" },
   BACKUP_CODE_USED: { group: "계정", targetType: "USER" },
   ABSENCE_SET: { group: "계정", targetType: "USER" },

@@ -32,6 +32,11 @@ describe("SW-020 보고서 목록 (검토 대기)", () => {
     expect(screen.getByText("테스트")).toBeTruthy();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["검토 대기", "반려됨", "승인·전달 완료", "전달 실패"]);
     expect(screen.getByText("생성 중 1건")).toBeTruthy();
+    // 일괄 승인 버튼은 늘 보이고, 누르기 전에는 체크 상자가 없다. 누르면 고를 수 있는 줄이 모두 골라진다.
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "일괄 승인" }));
+    expect(screen.getByRole("button", { name: "2건 일괄 승인" })).toBeTruthy();
+    expect(screen.getAllByRole("checkbox").every((box) => (box as HTMLInputElement).checked)).toBe(true);
     // 이상 소견 건(김○○·이○○)과 사건 보고서에는 체크 상자가 없다
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     for (const row of rows) {
@@ -44,7 +49,7 @@ describe("SW-020 보고서 목록 (검토 대기)", () => {
   it("일괄 승인 뒤 건별 성공·실패가 보인다", async () => {
     const view = await openReports();
     await screen.findByText("검토 대기 5건");
-    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "일괄 승인" }));
     view.harness.server.reports.rejectNextApproval("REPORT_STATUS_CONFLICT");
     fireEvent.click(screen.getByRole("button", { name: "2건 일괄 승인" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 전달" }));
@@ -56,7 +61,7 @@ describe("SW-020 보고서 목록 (검토 대기)", () => {
   it("\"입력이 바뀜\" 건을 일괄 승인에 넣으면 그 건만 다시 생성 안내와 함께 거부되고 나머지는 승인된다 (이슈 972)", async () => {
     await openReports();
     await screen.findByText("검토 대기 5건");
-    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "일괄 승인" }));
     fireEvent.click(screen.getByRole("button", { name: "2건 일괄 승인" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 전달" }));
     const results = await within(await screen.findByRole("dialog", { name: "일괄 승인 결과" })).findAllByRole("listitem");
@@ -108,8 +113,8 @@ describe("SW-030 보고서 검토", () => {
     expect(within(anomalies).getByText("14:57 낙상 의심 · 119 신고됨 · 담당자 무응답으로 자동 신고")).toBeTruthy();
     const events = screen.getByRole("heading", { name: "낙상 의심 이벤트" }).closest("section")!;
     expect(within(events).getAllByRole("listitem")).toHaveLength(7);
-    expect(within(events).getByText("08:12 · FALL-20261209-0001 · 조치 완료 · 현장 대응 · 실제 낙상")).toBeTruthy();
-    expect(within(events).getByText("18:45 · FALL-20261209-0007 · 진행 중 · 조치 전")).toBeTruthy();
+    expect(within(events).getByText("08:12 · 낙상 의심 · 조치 완료 · 현장 대응 · 실제 낙상")).toBeTruthy();
+    expect(within(events).getByText("18:45 · 낙상 의심 · 진행 중 · 조치 전")).toBeTruthy();
   });
 
   it("AI 생성 실패 건은 위쪽 띠에 안내가 보인다", async () => {

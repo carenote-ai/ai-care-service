@@ -112,14 +112,14 @@ describe("ST-020 사건 대응: 위쪽 정보", () => {
 });
 
 describe("ST-020 사건 대응: 도움 요청 형태(이슈 1033)", () => {
-  it("조치 버튼(직접 대응·오탐·119 신고)이 없고, 점수 대신 도움 요청 문장과 접수 상태를 보인다", async () => {
+  it("직접 대응·오탐·119 신고 버튼은 없고 '끝내기' 하나만 있다. 점수 대신 도움 요청 문장과 접수 상태를 보인다(이슈 1094)", async () => {
     await openIncident(INCIDENT_SCENARIOS.help);
     await respond();
     expect(screen.getAllByText("도움 요청").length).toBeGreaterThan(0);
     expect(screen.getByText("도움 요청 버튼을 눌렀습니다. 119에 신고합니다")).toBeTruthy();
     expect(screen.getByText("119 신고됨")).toBeTruthy();
     expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "조치" })).toBeNull();
+    expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["끝내기"]);
     for (const name of ["직접 대응", "오탐", "119 신고"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("heading", { name: "의심 점수" })).toBeNull();
   });
@@ -177,6 +177,15 @@ describe("ST-020 사건 대응: 상태별 변화", () => {
     expect(screen.getByText("119에 자동 신고했습니다(모의)")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "119에 전화하기" })).toBeNull();
     expect(buttonsIn(actionGroup()).map((b) => b.textContent)).toEqual(["직접 대응", "오탐"]);
+  });
+
+  it("'119에 자동 신고했습니다(모의)' 띠는 빨간 색을 두고 실패(X) 아이콘 대신 안내 아이콘을 쓴다(이슈 1098)", async () => {
+    await openIncident(INCIDENT_SCENARIOS.callAccepted);
+    await respond();
+    const alert = screen.getByText("119에 자동 신고했습니다(모의)").closest(".cn-alert")!;
+    expect(alert.classList.contains("danger")).toBe(true);
+    expect(alert.querySelector(".ico-error-fill")).toBeNull();
+    expect(alert.querySelector(".ico-information-fill")).not.toBeNull();
   });
 
   it("자동 119 접수 뒤 현장 대응으로 끝나도 '119 신고됨'과 자동 신고 띠가 남고 '119 신고' 버튼이 없다(이슈 374)", async () => {
@@ -526,6 +535,22 @@ describe("열람(READ) 보고", () => {
     expect(server.notificationEvents).toHaveLength(2);
   });
 
+  it("끝난 사건을 알림 ID와 함께 열어 사건 기록(ST-031)이 되어도 READ를 한 번 보낸다 (이슈 1128)", async () => {
+    const notificationId = "30000000-0000-4000-8000-0000000000cc";
+    const { server } = await openIncident(INCIDENT_SCENARIOS.record, { state: { notificationId } });
+    await record();
+    await waitFor(() => expect(server.notificationEvents).toEqual([{ notificationId, status: "READ" }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(1);
+  });
+
+  it("사건 기록에 myNotification이 없고 라우터 상태에도 알림 ID가 없으면 READ를 보내지 않는다 (이슈 1128)", async () => {
+    const { server } = await openIncident({ ...INCIDENT_SCENARIOS.record, myNotification: false });
+    await record();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.requests.filter((r) => r.path.endsWith("/events"))).toHaveLength(0);
+  });
+
   it("라우터 상태의 알림 ID와 myNotification.id가 둘 다 있으면 라우터 상태 값만 보낸다", async () => {
     const stateId = "30000000-0000-4000-8000-0000000000aa";
     const { server, incident } = await openIncident({ ...INCIDENT_SCENARIOS.active, myNotification: true }, { state: { notificationId: stateId } });
@@ -557,13 +582,6 @@ describe("열람(READ) 보고", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(server.notificationEvents).toEqual([]);
     expect(server.requests.some((r) => r.path.endsWith("/events"))).toBe(false);
-  });
-
-  it("사건 기록 화면에서는 보내지 않는다", async () => {
-    const { server } = await openIncident(INCIDENT_SCENARIOS.record, { state: { notificationId: "30000000-0000-4000-8000-000000000009" } });
-    await record();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(server.notificationEvents).toEqual([]);
   });
 });
 

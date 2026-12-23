@@ -1,5 +1,5 @@
 import type { NotificationChannel, NotificationInboxItem } from "@ai-care/contracts";
-import { Badge, Button, Card, ForbiddenNotice, Icon, ListState, Tabs, formatKstDateTime } from "@ai-care/ui";
+import { Badge, Button, Card, ForbiddenNotice, ListState, RowLink, Tabs, formatKstShortDateTime } from "@ai-care/ui";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
@@ -15,7 +15,7 @@ const TABS: ReadonlyArray<{ key: NotificationChannel; label: string; empty: stri
   { key: "GENERAL", label: "일반", empty: "일반 알림이 없습니다." },
 ];
 
-/** 한 탭의 목록. 읽지 않은 알림은 제목을 굵게 하고 "읽지 않음" 배지를 붙입니다(색만으로 구분하지 않음). */
+/** 한 탭의 목록. 읽지 않은 알림에는 "읽지 않음" 배지를 붙입니다(색만으로 구분하지 않음). 제목 굵기는 다른 목록 줄과 같게 둡니다(12/21 사용자 결정). */
 function InboxList({ channel, empty }: { channel: NotificationChannel; empty: string }) {
   const navigate = useNavigate();
   const { me } = useSession();
@@ -42,21 +42,20 @@ function InboxList({ channel, empty }: { channel: NotificationChannel; empty: st
   if (items.length === 0) return <ListState state="empty" emptyMessage={empty} />;
   return (
     <>
-      <Card title={`알림 ${items.length}건`} titleAs="h2">
+      <Card title="최근 알림" titleAs="h2">
         <ul className="flex flex-col">
           {items.map((item) => (
             <li key={item.id} className="border-b border-divider last:border-b-0">
-              <button type="button" className="flex w-full flex-col gap-1 bg-transparent py-3 text-left text-fg-strong" onClick={() => open(item)}>
-                <span className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2">
-                    {item.isRead ? null : <Badge tone="information">읽지 않음</Badge>}
-                    <strong className={item.isRead ? "font-normal" : undefined}>{item.title}</strong>
-                  </span>
-                  <Icon name="angle" className="cn-chevron" />
-                </span>
+              <RowLink
+                as="button"
+                type="button"
+                onClick={() => open(item)}
+                titleLead={item.isRead ? null : <Badge tone="information">읽지 않음</Badge>}
+                title={item.title}
+              >
                 <span className="text-fg">{item.body}</span>
-                <span className="text-meta text-fg-subtle">{formatKstDateTime(item.createdAt)}</span>
-              </button>
+                <span className="cn-rowlink-meta">{formatKstShortDateTime(item.createdAt)}</span>
+              </RowLink>
             </li>
           ))}
         </ul>

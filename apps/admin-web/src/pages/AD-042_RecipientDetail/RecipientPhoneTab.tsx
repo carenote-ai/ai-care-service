@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Card, formatKstDateTime, ListState, Modal, QrCode
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
 import { canMakeRegistrationQr } from "../../features/devices/qrPayload.js";
-import { recipientPhoneQrText } from "../../features/devices/recipientPhoneQr.js";
+import { recipientPhoneQrText, recipientPhoneServerUrl } from "../../features/devices/recipientPhoneQr.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 /** 등록 여부를 다시 묻는 간격. 기기 등록 QR 창(`AD-043`)과 같은 3초입니다. */
@@ -47,7 +47,7 @@ export function RecipientPhoneTab({ recipientId }: { recipientId: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [pollFailed, setPollFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [canMakeQr] = useState(() => canMakeRegistrationQr());
+  const [canMakeQr] = useState(() => canMakeRegistrationQr(recipientPhoneServerUrl()));
   const [confirming, setConfirming] = useState<RecipientDeviceListItem | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -183,39 +183,41 @@ export function RecipientPhoneTab({ recipientId }: { recipientId: string }) {
       {load.kind === "error" ? <ListState state="error" errorMessage="대상자 폰 목록을 불러오지 못했습니다." onRetry={() => void loadPhones()} /> : null}
       {load.kind === "ready" && load.phones.length === 0 ? <ListState state="empty" emptyMessage="등록된 대상자 폰이 없습니다." /> : null}
       {load.kind === "ready" && load.phones.length > 0 ? (
-        <table className="w-full text-left">
-          <caption className="sr-only">등록된 대상자 폰</caption>
-          <thead className="border-b border-border text-meta text-fg-subtle">
-            <tr>
-              <th scope="col" className="py-2 pr-4">등록 시각</th>
-              <th scope="col" className="py-2 pr-4">앱 버전</th>
-              <th scope="col" className="py-2 pr-4">마지막 접속</th>
-              <th scope="col" className="py-2 pr-4">상태</th>
-              <th scope="col" className="py-2">
-                <span className="sr-only">연결 끊기</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {load.phones.map((phone) => (
-              <tr key={phone.id} className="border-b border-divider">
-                <td className="py-2 pr-4">{formatKstDateTime(phone.registeredAt)}</td>
-                <td className="py-2 pr-4">{phone.appVersion}</td>
-                <td className="py-2 pr-4">{phone.lastSeenAt ? formatKstDateTime(phone.lastSeenAt) : "접속 기록 없음"}</td>
-                <td className="py-2 pr-4">
-                  <Badge tone={STATUS[phone.status].tone}>{STATUS[phone.status].label}</Badge>
-                </td>
-                <td className="py-2">
-                  {phone.status === "ACTIVE" ? (
-                    <Button variant="tertiary" size="small" aria-label={`${formatKstDateTime(phone.registeredAt)}에 등록한 폰 연결 끊기`} onClick={() => setConfirming(phone)}>
-                      연결 끊기
-                    </Button>
-                  ) : null}
-                </td>
+        <div className="cn-admin-scroll">
+          <table className="cn-admin-table">
+            <caption className="sr-only">등록된 대상자 폰</caption>
+            <thead>
+              <tr>
+                <th scope="col">등록 시각</th>
+                <th scope="col">앱 버전</th>
+                <th scope="col">마지막 접속</th>
+                <th scope="col">상태</th>
+                <th scope="col" className="act">
+                  <span className="sr-only">연결 끊기</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {load.phones.map((phone) => (
+                <tr key={phone.id}>
+                  <td>{formatKstDateTime(phone.registeredAt)}</td>
+                  <td>{phone.appVersion}</td>
+                  <td>{phone.lastSeenAt ? formatKstDateTime(phone.lastSeenAt) : "접속 기록 없음"}</td>
+                  <td>
+                    <Badge tone={STATUS[phone.status].tone}>{STATUS[phone.status].label}</Badge>
+                  </td>
+                  <td className="act">
+                    {phone.status === "ACTIVE" ? (
+                      <Button variant="secondary" size="small" className="cn-act-danger" aria-label={`${formatKstDateTime(phone.registeredAt)}에 등록한 폰 연결 끊기`} onClick={() => setConfirming(phone)}>
+                        연결 끊기
+                      </Button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
 
       <Modal open={qr.kind !== "closed"} onClose={closeQr} title="대상자 폰 등록 QR" size="md">
@@ -228,12 +230,12 @@ export function RecipientPhoneTab({ recipientId }: { recipientId: string }) {
             <p role="status" className="text-meta text-fg-subtle">
               {pollFailed ? "등록 여부를 확인하지 못했습니다. 다시 확인하는 중입니다." : "폰 등록을 기다리는 중입니다."}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="medium" onClick={() => void issue()}>
-                새로 만들기
-              </Button>
+            <div className="cn-dialog-actions flex flex-wrap gap-2">
               <Button variant="tertiary" size="medium" onClick={closeQr}>
                 닫기
+              </Button>
+              <Button variant="secondary" size="medium" onClick={() => void issue()}>
+                새로 만들기
               </Button>
             </div>
           </div>
@@ -243,12 +245,12 @@ export function RecipientPhoneTab({ recipientId }: { recipientId: string }) {
             <Alert tone="warning" title="QR이 만료됐습니다">
               폰을 등록하려면 QR을 새로 만드세요.
             </Alert>
-            <div className="flex flex-wrap gap-2">
-              <Button size="medium" onClick={() => void issue()}>
-                새로 만들기
-              </Button>
+            <div className="cn-dialog-actions flex flex-wrap gap-2">
               <Button variant="tertiary" size="medium" onClick={closeQr}>
                 닫기
+              </Button>
+              <Button size="medium" onClick={() => void issue()}>
+                새로 만들기
               </Button>
             </div>
           </div>
@@ -272,10 +274,10 @@ export function RecipientPhoneTab({ recipientId }: { recipientId: string }) {
         size="md"
         actions={
           <>
-            <Button variant="tertiary" size="medium" onClick={() => setConfirming(null)} disabled={revoking}>
+            <Button variant="secondary" size="medium" onClick={() => setConfirming(null)} disabled={revoking}>
               취소
             </Button>
-            <Button size="medium" onClick={() => void revoke()} disabled={revoking}>
+            <Button variant="danger" size="medium" onClick={() => void revoke()} disabled={revoking}>
               {revoking ? "끊는 중" : "연결 끊기"}
             </Button>
           </>

@@ -15,11 +15,14 @@ import { createOpsAlerter } from "../ops-alert/send.js";
 import { FakeOpsAlertTransport } from "../ops-alert/transport.js";
 import { config, setupQueueTestEnv, TEST_DB_URL, type QueueTestEnv } from "../queue/test-env.js";
 import { createIncident, createRecipient, createUser } from "../queue/test-fixtures.js";
+import { createMemoryRedisHub } from "../realtime/redis.js";
+import { recordFrameForJudgment } from "../realtime/skeleton-store.js";
 import { createCallCapGate } from "./call-gate.js";
 import { chooseSweepTrigger, createDlqSweepEscalation } from "./dlq-sweep.js";
 import { createEmergencyCallAdapters, createEmergencyPhaseRegistry } from "./emergency-registry.js";
 import type { RecheckRequester, RecheckVerdict } from "./recheck.js";
 import { sweepDueIncidents } from "./sweep.js";
+import { runUnobservedCheck } from "./unobserved.js";
 
 // 이슈 #107 할 일 5·6: DLQ 처리기에서 도는 주기 점검. 긴급 워커가 모두 멈춘 상황을 "큐 메시지 없이 DLQ 처리기의 점검만 돈다"로 만듭니다.
 // 재확인 판정은 가짜 요청기(판정만 돌려줌)로 정하고, 119 접수는 실제 공통 함수(모의 웹훅)와 게이트를 붙여 접수 기록의 사유를 봅니다.
@@ -244,6 +247,89 @@ describe.skipIf(!TEST_DB_URL)("DLQ 처리기의 주기 점검 (#107 할 일 5·6
       expect(await incidentOf(incident.id)).toMatchObject({ status: "RECOVERY_PENDING" });
       expect(await callsOf(incident.id)).toHaveLength(0);
       expect(sendFailureAlerts(incident.id)).toHaveLength(0);
+    });
+  });
+
+  // 이슈 #1152: 긴급 워커가 모두 멈추고 감지 폰의 좌표도 없으면 재확인이 "판정 불가"로 되풀이됩니다. DLQ 처리기의 "상태를 볼 수 없음" 감시가 끊습니다.
+  describe("긴급 워커가 모두 멈추고 좌표도 없음 (F-ESC-09, F-ESC-10, #1152)", () => {
+    const NO_FRAME: RecheckVerdict = { result: "UNKNOWN", reason: "NO_VERIFIED_FRAME" };
+
+    /** 좌표를 한 번도 받지 못한 채 재확인 마감이 지난 낙상 사건. */
+    async function noFrameWorld() {
+      const incident = await recheckDueWorld();
+      await env.db
+        .update(incidents)
+        .set({ receivedAt: new Date(Date.now() - (ALERT.unobserved_confirm_sec + 30) * 1000) })
+        .where(eq(incidents.id, incident.id));
+      return incident;
+    }
+
+    const redis = createMemoryRedisHub().client();
+    const detect = () => runUnobservedCheck({ db: env.db, outbox: env.outbox, redis, alert: ALERT, logger, isWithinGrace: () => false });
+    const expire = (id: string) => env.db.update(incidents).set({ timerDueAt: new Date(Date.now() - 1000) }).where(eq(incidents.id, id));
+    const unobservedNotes = (id: string) =>
+      env.db.select().from(notifications).where(and(eq(notifications.incidentId, id), eq(notifications.type, "INCIDENT_UNOBSERVED")));
+
+    it("주기 점검만으로는 재확인을 되풀이할 뿐 119로 가지 않는다", async () => {
+      const incident = await noFrameWorld();
+      const handler = dlqHandler(NO_FRAME);
+
+      for (let i = 0; i < 3; i += 1) {
+        await handler.sweep();
+        await expire(incident.id);
+      }
+
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "RECHECK" });
+      expect(await callsOf(incident.id)).toHaveLength(0);
+    });
+
+    it("감시가 함께 돌면 UNOBSERVED를 거쳐 119(모의) 접수 1건이 되고, 동시에 여러 곳이 돌아도 알림과 접수는 한 번씩이다", async () => {
+      const incident = await noFrameWorld();
+      const a = dlqHandler(NO_FRAME);
+      const b = dlqHandler(NO_FRAME);
+
+      const entered = await Promise.all([detect(), detect(), detect(), detect()]);
+
+      expect(entered.reduce((sum, r) => sum + r.entered, 0)).toBe(1);
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "UNOBSERVED" });
+      expect(await unobservedNotes(incident.id)).toHaveLength(2);
+
+      await expire(incident.id);
+      await Promise.all([a.sweep(), b.sweep()]);
+
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "ESCALATED_119" });
+      const calls = await callsOf(incident.id);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.trigger).toBe("UNOBSERVED");
+      expect(a.mock119.sent.length + b.mock119.sent.length).toBe(1);
+    });
+
+    it("좌표가 다시 들어오면 2차 조치 대기로 돌아간다", async () => {
+      const incident = await noFrameWorld();
+      await detect();
+      const now = Date.now();
+      const deviceId = randomUUID();
+      for (let at = now - (ALERT.unobserved_release_sec + 1) * 1000; at <= now; at += 200) {
+        await recordFrameForJudgment(
+          redis,
+          { incidentId: incident.id, deviceId, posture: "LYING", lm: null, recheckRequestId: null, seq: 0, receivedAtMs: at },
+          { recoveryHoldSec: ALERT.recovery_hold_sec, frameGapSec: ALERT.unobserved_frame_gap_sec },
+        );
+      }
+
+      expect((await detect()).released).toBe(1);
+      expect(await incidentOf(incident.id)).toMatchObject({ status: "NOTIFYING_2ND", timerPhase: "ACTION" });
+      expect(await callsOf(incident.id)).toHaveLength(0);
+    });
+
+    it("모의 낙상 사건은 감시에서 빠진다", async () => {
+      const incident = await noFrameWorld();
+      const [assignee] = await env.db.select({ userId: notifications.userId }).from(notifications).where(eq(notifications.incidentId, incident.id)).limit(1);
+      await env.db.update(incidents).set({ mockFallScenario: "LYING", mockFallRequestedBy: assignee!.userId }).where(eq(incidents.id, incident.id));
+
+      await detect();
+
+      expect(await incidentOf(incident.id)).toMatchObject({ timerPhase: "RECHECK" });
     });
   });
 

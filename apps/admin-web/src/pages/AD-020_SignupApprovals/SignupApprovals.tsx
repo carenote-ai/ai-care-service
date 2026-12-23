@@ -1,7 +1,8 @@
-import { Alert, Button, Card, ChoiceChips, ConfirmDialog, ForbiddenNotice, formatKstDateTime, ListState, TextArea } from "@ai-care/ui";
+import { Alert, Button, Card, ChoiceChips, ConfirmDialog, formatKstDateTime, ListState, TextArea } from "@ai-care/ui";
 import { StaffRole, type AgencyOption, type Role, type UserListItem } from "@ai-care/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
+import { Forbidden } from "../../components/Forbidden.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 // 화면 문구는 명세 01장 4-4의 한국어 이름입니다.
@@ -172,71 +173,68 @@ export function SignupApprovals() {
   const rejectReasonError = decision?.kind === "reject" && decision.touched && decision.reason.trim() === "" ? "반려 사유를 입력해 주세요." : undefined;
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">가입 승인</h1>
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>가입 승인</h1>
+      </div>
       {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
       <Card
         title="승인 대기"
         titleAs="h2"
         aside={
-          <Button variant="secondary" size="small" onClick={() => void loadFirst()} disabled={list.kind === "loading"}>
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void loadFirst()} disabled={list.kind === "loading"}>
             새로 고침
           </Button>
         }
       >
         {list.kind === "loading" ? <ListState state="loading" /> : null}
         {list.kind === "error" ? <ListState state="error" errorMessage="승인 대기 목록을 불러오지 못했습니다." onRetry={() => void loadFirst()} /> : null}
-        {list.kind === "forbidden" ? <ForbiddenNotice onHome={() => void loadFirst()}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
+        {list.kind === "forbidden" ? <Forbidden onHome={() => void loadFirst()} /> : null}
         {list.kind === "ready" && list.items.length === 0 && !list.nextCursor ? (
-          <ListState
-            state="empty"
-            emptyMessage="승인을 기다리는 가입 신청이 없습니다."
-            emptyAction={
-              <Button variant="secondary" size="medium" onClick={() => void loadFirst()}>
-                새로 고침
-              </Button>
-            }
-          />
+          // 다음에 할 일(명세 05장 11)은 카드 제목 줄의 "새로 고침"입니다. 같은 버튼을 두 번 두지 않습니다.
+          <ListState state="empty" emptyMessage="승인을 기다리는 가입 신청이 없습니다." />
         ) : null}
         {list.kind === "ready" && (list.items.length > 0 || list.nextCursor) ? (
           <div className="flex flex-col gap-4">
             {list.items.length > 0 ? (
-              <table className="w-full text-left">
-                <caption className="sr-only">승인 대기 가입 신청</caption>
-                <thead className="border-b border-border text-meta text-fg-subtle">
-                  <tr>
-                    <th scope="col" className="py-2 pr-4">이름</th>
-                    <th scope="col" className="py-2 pr-4">신청 역할</th>
-                    <th scope="col" className="py-2 pr-4">기관</th>
-                    <th scope="col" className="py-2 pr-4">신청 시각</th>
-                    <th scope="col" className="py-2">처리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.items.map((u) => (
-                    <tr key={u.id} className="border-b border-divider">
-                      <th scope="row" className="py-2 pr-4 font-bold">{u.name}</th>
-                      <td className="py-2 pr-4">{ROLE_LABEL[u.role]}</td>
-                      <td className="py-2 pr-4">{u.agencyId ? (agencyName.get(u.agencyId) ?? "-") : "-"}</td>
-                      <td className="py-2 pr-4">{u.appliedAt ? formatKstDateTime(u.appliedAt) : "-"}</td>
-                      <td className="py-2">
-                        <span className="flex flex-wrap gap-2">
-                          <Button size="small" onClick={() => openApprove(u)} aria-label={`${u.name} 승인`}>
-                            승인
-                          </Button>
-                          <Button variant="secondary" size="small" onClick={() => openReject(u)} aria-label={`${u.name} 반려`}>
-                            반려
-                          </Button>
-                        </span>
-                      </td>
+              <div className="cn-admin-scroll">
+                <table className="cn-admin-table">
+                  <caption className="sr-only">승인 대기 가입 신청</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">이름</th>
+                      <th scope="col">신청 역할</th>
+                      <th scope="col">기관</th>
+                      <th scope="col">신청 시각</th>
+                      <th scope="col" className="act">처리</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {list.items.map((u) => (
+                      <tr key={u.id}>
+                        <th scope="row">{u.name}</th>
+                        <td>{ROLE_LABEL[u.role]}</td>
+                        <td>{u.agencyId ? (agencyName.get(u.agencyId) ?? "-") : "-"}</td>
+                        <td>{u.appliedAt ? formatKstDateTime(u.appliedAt) : "-"}</td>
+                        <td className="act">
+                          <span>
+                            <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => openReject(u)} aria-label={`${u.name} 반려`}>
+                              반려
+                            </Button>
+                            <Button size="small" onClick={() => openApprove(u)} aria-label={`${u.name} 승인`}>
+                              승인
+                            </Button>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : null}
             {list.moreError ? <ListState state="error" errorMessage="다음 목록을 불러오지 못했습니다." onRetry={() => void loadMore()} /> : null}
             {list.nextCursor && !list.moreError ? (
-              <Button variant="secondary" size="medium" onClick={() => void loadMore()} disabled={list.loadingMore}>
+              <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => void loadMore()} disabled={list.loadingMore}>
                 {list.loadingMore ? "불러오는 중" : "더 보기"}
               </Button>
             ) : null}
@@ -300,6 +298,6 @@ export function SignupApprovals() {
           </div>
         ) : null}
       </ConfirmDialog>
-    </>
+    </div>
   );
 }

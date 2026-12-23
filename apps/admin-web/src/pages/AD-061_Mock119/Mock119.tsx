@@ -74,27 +74,24 @@ export function Mock119() {
   }
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">모의 119 접수</h1>
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>모의 119 접수</h1>
+        <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void reload()} disabled={list.kind === "loading"}>
+          새로 고침
+        </Button>
+      </div>
       {incidentId ? (
-        <Alert tone="info">
+        <Alert tone="info" className="cn-admin-inline">
           <span className="flex flex-wrap items-center gap-2">
             한 사건의 접수만 보고 있습니다.
-            <Button variant="secondary" size="small" onClick={() => setParams({}, { replace: true })}>
+            <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => setParams({}, { replace: true })}>
               전체 보기
             </Button>
           </span>
         </Alert>
       ) : null}
-      <Card
-        title="접수 내역"
-        titleAs="h2"
-        aside={
-          <Button variant="secondary" size="small" onClick={() => void reload()} disabled={list.kind === "loading"}>
-            새로 고침
-          </Button>
-        }
-      >
+      <Card>
         <PagedTable
           list={list}
           caption="모의 119 접수 내역"
@@ -103,9 +100,10 @@ export function Mock119() {
           errorMessage="접수 내역을 불러오지 못했습니다."
           onReload={() => void reload()}
           onMore={() => void loadMore()}
+          pinLast
           renderRow={(call) => (
-            <tr key={call.id} className={fresh.has(call.id) ? "border-b border-divider bg-danger-surface" : "border-b border-divider"}>
-              <td className="py-2 pr-4">
+            <tr key={call.id} className={fresh.has(call.id) ? "fresh" : undefined}>
+              <td>
                 <span className="flex flex-wrap items-center gap-2">
                   {formatKstSeconds(call.createdAt)}
                   {fresh.has(call.id) ? (
@@ -115,7 +113,7 @@ export function Mock119() {
                   ) : null}
                 </span>
               </td>
-              <th scope="row" className="py-2 pr-4 font-bold">
+              <th scope="row">
                 <span className="flex flex-wrap items-center gap-2">
                   {call.incident.displayNo}
                   {call.incident.isTest ? <Badge tone="gray">테스트</Badge> : null}
@@ -124,27 +122,31 @@ export function Mock119() {
                   {call.recipient.name} · {TYPE_LABEL[call.incident.type]}
                 </span>
               </th>
-              <td className="py-2 pr-4">{TRIGGER_LABEL[call.trigger]}</td>
-              <td className="py-2 pr-4">
+              <td>{TRIGGER_LABEL[call.trigger]}</td>
+              <td>
                 <Badge tone={RESULT_TONE[call.result]}>{CALL_RESULT_LABEL[call.result]}</Badge>
                 <span className="block text-meta text-fg-subtle">
-                  {call.result === "ACCEPTED" && call.acceptNo ? `접수 번호 ${call.acceptNo}` : null}
-                  {call.result === "FAILED" && call.failReason ? `사유 코드 ${call.failReason}` : null}
-                  {call.retryCount > 0 ? ` · 재전송 ${call.retryCount}회` : null}
+                  {[
+                    call.result === "ACCEPTED" && call.acceptNo ? `접수 번호 ${call.acceptNo}` : null,
+                    call.result === "FAILED" && call.failReason ? `사유 코드 ${call.failReason}` : null,
+                    call.retryCount > 0 ? `재전송 ${call.retryCount}회` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               </td>
-              <td className="py-2 pr-4">
+              <td>
                 {call.recoveryNotifiedAt ? (
                   <>
                     <Badge tone="information">정상 회복 알림</Badge>
                     <span className="block text-meta text-fg-subtle">{formatKstSeconds(call.recoveryNotifiedAt)}</span>
                   </>
                 ) : (
-                  "-"
+                  <span className="text-fg-subtle">-</span>
                 )}
               </td>
-              <td className="py-2">
-                <Button variant="secondary" size="small" onClick={() => setOpened(call)} aria-label={`${call.incident.displayNo} 신고 내용`}>
+              <td className="act">
+                <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => setOpened(call)} aria-label={`${call.incident.displayNo} 신고 내용`}>
                   신고 내용
                 </Button>
               </td>
@@ -187,6 +189,6 @@ export function Mock119() {
           ) : null}
         </div>
       </Modal>
-    </>
+    </div>
   );
 }

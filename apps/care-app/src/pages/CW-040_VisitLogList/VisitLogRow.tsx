@@ -75,7 +75,8 @@ export function VisitLogRow({ item }: VisitLogRowProps) {
           {item.source === "PDF" ? <Badge tone="gray">PDF</Badge> : null}
         </>
       }
-      result={statusText(item)}
+      // 확정은 거의 모든 줄의 값이라 글자를 반복하지 않고, 확인 전·교체됨·취소됨처럼 구별되는 상태만 보입니다.
+      result={item.status === "CONFIRMED" ? null : statusText(item)}
       resultTodo
       meta={
         <>

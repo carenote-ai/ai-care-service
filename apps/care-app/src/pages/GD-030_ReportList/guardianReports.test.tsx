@@ -41,7 +41,7 @@ describe("GD-030·GD-031 보호자 보고서", () => {
 
     fireEvent.click(row);
     expect(await screen.findByText("물을 자주 드시게 해 주세요.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "02-000-0000" }).getAttribute("href")).toBe("tel:02-000-0000");
+    expect(screen.getByRole("link", { name: /02-000-0000 전화 걸기/ }).getAttribute("href")).toBe("tel:02-000-0000");
     expect(screen.getByText("[테스트] 시험용 보고서입니다.")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /뒤로/ }));
@@ -77,7 +77,7 @@ describe("GD-030·GD-031 보호자 보고서", () => {
     const ask = await screen.findByRole("button", { name: "이 보고서에 질문" });
     expect(screen.queryByRole("button", { name: "질문" })).toBeNull();
     fireEvent.click(ask);
-    expect(await screen.findByText(/범위: 보고서 \(/)).toBeTruthy();
+    expect((await screen.findByRole("combobox", { name: "범위" }) as HTMLSelectElement).selectedOptions[0]?.textContent).toMatch(/^보고서 \(/);
   });
 
   it("거른 결과가 없고 안 받은 쪽이 있으면 없다고 단정하지 않는다", async () => {

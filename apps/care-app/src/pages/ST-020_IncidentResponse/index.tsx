@@ -1,4 +1,4 @@
-import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
+import { Alert, AppFrame, Badge, Button, ButtonLink, Card, EmergencyBand, Icon, InfoRows, RingTimer, SplitPane, StatGrid, formatKstTime } from "@ai-care/ui";
 import { useState, type ReactNode } from "react";
 import type { IncidentDetail } from "../../api/index.js";
 import {
@@ -112,16 +112,16 @@ export function IncidentResponse(props: IncidentResponseProps) {
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="danger" size="large">
+        <Badge tone="danger">
           {TYPE_LABEL[detail.type]}
         </Badge>
         {step ? (
-          <Badge tone={stepBadgeTone(detail, step)} size="large">
+          <Badge tone={stepBadgeTone(detail, step)}>
             {step}
           </Badge>
         ) : null}
         {detail.isTest ? (
-          <Badge tone="gray" size="large">
+          <Badge tone="gray">
             테스트
           </Badge>
         ) : null}
@@ -166,7 +166,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
       ) : null}
 
       {bands.map((band) => (
-        <Alert key={band.id} tone={band.tone}>
+        <Alert key={band.id} tone={band.tone} iconName={band.icon}>
           <div className="flex flex-col gap-3">
             <span>{band.text}</span>
             {band.call ? (
@@ -215,7 +215,7 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 ]}
               />
               {recipient.phone ? (
-                <ButtonLink href={`tel:${recipient.phone}`} variant="secondary" size="medium">
+                <ButtonLink href={`tel:${recipient.phone}`} size="medium" variant="secondary" className="cn-act-gray">
                   전화 걸기
                 </ButtonLink>
               ) : null}
@@ -228,7 +228,11 @@ export function IncidentResponse(props: IncidentResponseProps) {
                 <>
                   <p className="text-heading font-bold text-fg-strong">{`${detail.detection.score} / 100점`}</p>
                   {/* 측정값은 서버가 준 만큼만 칸으로 보입니다. 없으면 점수만 보입니다(명세 05장 ST-020 요소 4). */}
-                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({ label: row.label, value: row.value }))} /> : null}
+                  {features.length > 0 ? <StatGrid label="특징별 측정값" items={features.map((row) => ({
+                        label: row.label,
+                        value: row.amount,
+                        unit: row.unit ?? undefined,
+                      }))} /> : null}
                 </>
               ) : (
                 <p className="text-fg-subtle">점수를 받지 못했습니다</p>
@@ -281,8 +285,6 @@ export function IncidentResponse(props: IncidentResponseProps) {
 
             {panel.blockedText ? <p className="text-fg-subtle">{panel.blockedText}</p> : null}
 
-            <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
-
             {/* 대응 중(조치로 끝난 뒤 열람 시간 안)에는 결과 분류를 여기서도 고릅니다(명세 03 F-INC-04 2번, `ST-031`과 같은 부품). */}
             {/* "도착함"(F-INC-11) 뒤에 이 영역으로 옮겨 갑니다(#136). */}
             {isClassifiable(detail) ? (
@@ -294,8 +296,11 @@ export function IncidentResponse(props: IncidentResponseProps) {
             {/* 타임라인(요소 9, `P1`): 접힌 영역. 발송·도착·열람·조치 시각과 메모 추가(F-INC-06). */}
             {props.timeline ? (
               <Card title="타임라인" titleAs="h2">
-                <details>
-                  <summary className="cursor-pointer text-fg-primary">시간순 기록 펼치기</summary>
+                <details className="cn-disclosure">
+                  <summary>
+                    시간순 기록 펼치기
+                    <Icon name="angle" />
+                  </summary>
                   <div className="pt-3">{props.timeline}</div>
                 </details>
               </Card>
@@ -303,6 +308,8 @@ export function IncidentResponse(props: IncidentResponseProps) {
           </>
         }
       />
+      {/* 조치 버튼 줄은 화면 본문의 맨 아래(바닥, 양옆 꽉 참)에 둡니다. 칸 안에 두면 줄이 중간에 떠 있어 어색했습니다(12/22 사용자 지적). */}
+      <ActionButtons buttons={panel.buttons} onSelect={props.onSelectAction} />
     </AppFrame>
   );
 }

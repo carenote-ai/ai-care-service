@@ -1,6 +1,6 @@
 import { ActionBar, Alert, AppFrame, Button, ForbiddenNotice, ListState } from "@ai-care/ui";
 import { useNavigate, useParams } from "react-router-dom";
-import { isForbidden } from "../../api/index.js";
+import { isInaccessible } from "../../api/index.js";
 import { GuardianDailyView, GuardianIncidentView } from "../../features/reports/GuardianCopy.js";
 import { useChatScope, useReportChat } from "../../features/reportChat/context.js";
 import { useGuardianReport } from "../../features/reports/guardianQueries.js";
@@ -20,7 +20,7 @@ export function GuardianReportView() {
 
   return (
     <AppFrame title={`${data?.isTest ? "[테스트] " : ""}보고서 보기`} onBack={() => navigate(ROUTES.guardianReports)}>
-      {report.isError && isForbidden(report.error) ? (
+      {report.isError && isInaccessible(report.error) ? (
         <ForbiddenNotice onHome={() => navigate(roleHome(me?.role))} />
       ) : report.isError && !data ? (
         <ListState state="error" onRetry={() => void report.refetch()} />

@@ -1,8 +1,7 @@
-import { Alert, Button, Card, DoneChip, ForbiddenNotice, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
+import { Alert, Button, Card, ForbiddenNotice, ListState, PersonRow, StatTile, StatusBadge } from "@ai-care/ui";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { isForbidden } from "../../api/index.js";
 import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
-import { ReportChatEntry } from "../../features/reportChat/ReportChatEntry.js";
 import { AppShell } from "../../components/AppShell.js";
 import { HomeIncidentCards } from "../../features/home/HomeIncidentCards.js";
 import { PreparingRecipients } from "../../features/home/PreparingRecipients.js";
@@ -16,7 +15,7 @@ export interface HomeLocationState {
   visitLogSaved?: string;
 }
 
-/** CW-010 생활지원사 홈. 사건 카드, 할 일 요약(숫자 타일), 오늘 대상자 목록, 빠른 버튼, 보고서 질문 (명세 05장 6). */
+/** CW-010 생활지원사 홈. 사건 카드, 할 일 요약(숫자 타일), 오늘 대상자 목록, 빠른 버튼 (명세 05장 6). 보고서 질문은 떠 있는 "질문" 버튼 하나로 엽니다. */
 export function CareWorkerHome() {
   const navigate = useNavigate();
   const visitLogSaved = (useLocation().state as HomeLocationState | null)?.visitLogSaved;
@@ -61,21 +60,20 @@ export function CareWorkerHome() {
                 <PersonRow
                   key={item.id}
                   name={
-                    <Link className="underline" to={ROUTES.recipient(item.id)}>
+                    // 이름 밑줄은 뺐습니다(12/22 사용자 지적: 대시보드 카드·목록 줄 이름과 달라 어수선함)
+                    <Link className="cn-name-link" to={ROUTES.recipient(item.id)}>
                       {item.name}
                     </Link>
                   }
                   badge={<StatusBadge level={item.level} />}
                   sub={item.hasVisitLogToday ? "오늘 안부확인을 마쳤습니다" : "오늘 안부확인이 아직 없습니다"}
                   action={
+                    // 완료 여부는 아래 글 줄로 보입니다(명세 CW-010 4번). "완료" 칩은 글 줄·회색 버튼과 겹쳐 뺐습니다(12/22).
                     item.hasVisitLogToday ? (
-                      <>
-                        <DoneChip />
-                        {/* 마친 대상자도 "입력"은 남깁니다(명세 CW-010 4번). 눈에 덜 띄게 낮춥니다. */}
-                        <Button size="small" variant="tertiary" onClick={openForm} aria-label={label}>
-                          입력
-                        </Button>
-                      </>
+                      // 마친 대상자도 "입력"은 남깁니다(명세 CW-010 4번). 눈에 덜 띄게 회색으로 낮춥니다.
+                      <Button size="small" variant="tertiary" onClick={openForm} aria-label={label}>
+                        입력
+                      </Button>
                     ) : (
                       <Button size="small" onClick={openForm} aria-label={label}>
                         입력
@@ -92,15 +90,14 @@ export function CareWorkerHome() {
       <PreparingRecipients />
 
       <div className="grid grid-cols-2 gap-3">
+        <Button block variant="tertiary" onClick={() => navigate(ROUTES.pdfUpload)}>
+          PDF 업로드
+        </Button>
         <Button block onClick={() => navigate(ROUTES.newVisitLog)}>
           안부확인 입력
         </Button>
-        <Button block variant="secondary" onClick={() => navigate(ROUTES.pdfUpload)}>
-          PDF 업로드
-        </Button>
       </div>
 
-      <ReportChatEntry />
     </AppShell>
   );
 }

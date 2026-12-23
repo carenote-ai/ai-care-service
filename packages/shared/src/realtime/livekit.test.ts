@@ -1,4 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
+import { createServer, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { createLiveKitRoomService, liveKitConfigFromEnv, LiveKitRequestError, signLiveKitToken, verifyLiveKitJwt, verifyLiveKitWebhook, type LiveKitConfig } from "./livekit.js";
 
@@ -90,5 +91,31 @@ describe("방 닫기", () => {
 
     status = 503;
     await expect(rooms.deleteRoom("incident-1")).rejects.toBeInstanceOf(LiveKitRequestError);
+  });
+
+  /** Node `fetch`가 연결 단계에서 실패할 때의 모양: `TypeError("fetch failed")`이고 까닭은 `cause.code`에 있습니다. */
+  const failingRooms = (error: Error) => createLiveKitRoomService(config, { nowSec: () => NOW, fetch: (async () => Promise.reject(error)) as unknown as typeof fetch });
+  const connectError = (code: string) => new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+
+  it("미디어 서버가 떠 있지 않아 연결이 거부되면 닫을 방이 없는 것으로 본다(#1144)", async () => {
+    await expect(failingRooms(connectError("ECONNREFUSED")).deleteRoom("incident-1")).resolves.toBeUndefined();
+  });
+
+  it("듣는 서버가 없는 포트에 실제 fetch로 불러도 던지지 않는다(#1144)", async () => {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((resolve) => server.close(resolve));
+    const rooms = createLiveKitRoomService({ ...config, url: `ws://127.0.0.1:${port}` });
+    await expect(rooms.deleteRoom("incident-1")).resolves.toBeUndefined();
+  });
+
+  it("시간 초과·주소 찾기 실패·연결 끊김은 던져 다시 시도하게 한다(#1144)", async () => {
+    const timeout = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    await expect(failingRooms(timeout).deleteRoom("incident-1")).rejects.toBe(timeout);
+    for (const code of ["ENOTFOUND", "ECONNRESET", "UND_ERR_CONNECT_TIMEOUT"]) {
+      const error = connectError(code);
+      await expect(failingRooms(error).deleteRoom("incident-1")).rejects.toBe(error);
+    }
   });
 });

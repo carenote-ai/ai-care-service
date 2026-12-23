@@ -113,6 +113,20 @@ describe("카드 순서", () => {
     });
   });
 
+  it("담당자가 상태를 확인한 사건은 남은 시간 대신 확인 문구를 보인다", async () => {
+    const { server } = await openAs("TEST-S01");
+    act(() => {
+      const { id } = server.incidents.create({ status: "RECOVERY_PENDING", timer: "CLOSE_CHECK", dueInSec: 500 });
+      server.incidents.update(id, { recovery: { by: "STAFF_CONFIRMED", at: new Date(T0).toISOString() } });
+    });
+    await waitFor(() => expect(within(cards()[0]!).getByText(/담당자가 상태를 확인했습니다\(\d{1,2}:\d{2}\)\. 119 자동 신고를 멈췄습니다/)).toBeTruthy());
+    expect(within(cards()[0]!).queryByText(/움직임/)).toBeNull();
+    expect(within(cards()[0]!).queryByText("조치까지")).toBeNull();
+    // 움직임 물결 그림(`CountRing`의 wave)이 아니라 확인 표시입니다.
+    expect(cards()[0]!.querySelector('path[d^="M3 12.5"]')).toBeNull();
+    expect(cards()[0]!.querySelector('path[d^="M5 12.5"]')).not.toBeNull();
+  });
+
   it("회복 확인 대기 카드에는 '움직임 확인' 배지, 상태를 볼 수 없음 카드에는 그 글자 배지가 붙는다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => {

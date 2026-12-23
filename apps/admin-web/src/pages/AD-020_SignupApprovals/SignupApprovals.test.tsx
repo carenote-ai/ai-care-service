@@ -62,6 +62,7 @@ describe("AD-020 가입 승인 — 목록", () => {
   it("승인 대기가 없으면 안내와 새로 고침 버튼이 보인다", async () => {
     open({ users: [applicant(1, { status: "ACTIVE" })] });
     expect(await screen.findByText("승인을 기다리는 가입 신청이 없습니다.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "새로 고침" })).toHaveLength(1);
   });
 
   it("목록이 길면 '더 보기'로 다음 쪽을 커서로 받는다", async () => {

@@ -28,6 +28,14 @@ export function isForbidden(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403;
 }
 
+/**
+ * 볼 수 없는 대상인가. 배정·연결되지 않은 대상은 없는 대상과 같은 404로 옵니다(공통 규약 5-5, #898). 403은 볼 수 있는 대상의 동작 제한입니다.
+ * 대상 하나를 읽거나 그 대상에 조치하는 곳에서 씁니다. 어느 쪽인지 화면에 구분해 알리지 않습니다.
+ */
+export function isInaccessible(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 403 || error.status === 404);
+}
+
 export interface HttpConfig {
   baseUrl: string;
   fetch: typeof fetch;
@@ -115,13 +123,16 @@ export function createHttp(config: HttpConfig, session?: SessionPort): Http {
   /** 토큰이 만료됐으면 한 번 갱신해 다시 보내고, 실패 응답은 `ApiError`로 던집니다. */
   async function authorized(method: string, path: string, options: RequestOptions): Promise<Response> {
     let res = await send(method, path, options, session?.getAccessToken() ?? null);
+    const first = res;
     if (session && res.status === 401) {
       const error = await toError(res.clone());
       if (error.code === "AUTH_TOKEN_EXPIRED" && (await session.refreshAccessToken())) {
         res = await send(method, path, options, session.getAccessToken());
       }
       if (res.status === 401) {
-        session.handleSessionLost();
+        // 토큰 문제일 때만 로그인이 풀린 것으로 봅니다. 비밀번호 확인 실패(`AUTH_INVALID_CREDENTIALS`, `PATCH /users/me`)는 화면이 입력 칸 오류로 보입니다.
+        const final = res === first ? error : await toError(res.clone());
+        if (final.code !== "AUTH_INVALID_CREDENTIALS") session.handleSessionLost();
       }
     }
     if (!res.ok) {

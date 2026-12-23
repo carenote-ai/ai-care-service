@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Card, ChoiceChips, ConfirmDialog, InfoRows, ListS
 import type { CameraLocation, DeviceListItem } from "@ai-care/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { ApiError, isForbidden } from "../../api/index.js";
+import { ApiError, isForbidden, isInaccessible } from "../../api/index.js";
 import { OFFLINE_REASON_LABEL, WARNING_LABEL, batteryText } from "../../features/recipient/device.js";
 import { useRecipientDevices } from "../../features/recipient/queries.js";
 import { LOCATION_LABEL } from "../../features/recipient/view.js";
@@ -65,6 +65,7 @@ type Editing = { kind: "rename"; device: DeviceListItem; location: CameraLocatio
  * `ST-040` 기기 탭(명세 05장). 생활지원사에게만(배정 확인은 서버가 합니다):
  * "기기 추가", 기기마다 "이름 수정"(위치 라벨·표시 이름)과 "폐기"(확인 창), 아래쪽 "대상자 폰" 구역(F-DEV-05·F-AUTH-11, 부록 B 356번, 보안 확인 전, #958).
  * 데모 모드 허용은 관리자만 바꾸므로 여기에는 없습니다.
+ * 사회복지사에게는 등록 주체를 알리는 안내 한 줄만 보입니다(#1097, 부록 B 375번).
  */
 export function DeviceTab({ recipientId, canManage }: { recipientId: string; canManage: boolean }) {
   const { api } = useServices();
@@ -98,6 +99,7 @@ export function DeviceTab({ recipientId, canManage }: { recipientId: string; can
   }
 
   if (devices.isPending) return <ListState state="loading" />;
+  if (isInaccessible(devices.error)) return <Alert tone="warning">이 내용을 볼 수 없습니다</Alert>;
   if (!devices.data) return <ListState state="error" onRetry={() => void devices.refetch()} />;
   const name = (d: DeviceListItem) => `${LOCATION_LABEL[d.location]} · ${d.label}`;
   const renameLabel = editing?.kind === "rename" ? editing.label.trim() : "";
@@ -128,6 +130,7 @@ export function DeviceTab({ recipientId, canManage }: { recipientId: string; can
           }
         />
       ))}
+      {canManage ? null : <p className="text-meta text-fg-subtle">기기와 대상자 폰은 1차 생활지원사가 등록합니다.</p>}
       {canManage ? (
         <Button block onClick={() => setAdding(true)}>
           기기 추가

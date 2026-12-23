@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { cx } from "./cx.js";
 
 export type CountRingTone = "danger" | "warning" | "success" | "info";
-export type CountRingIconName = "alert" | "wave";
+export type CountRingIconName = "alert" | "check" | "wave";
 
 export type CountRingProps = {
   /** 상태 색. 바깥 요소가 `cn-tone-*` 클래스를 이미 줬으면 생략합니다. */
@@ -59,7 +59,16 @@ function WaveGlyph() {
   );
 }
 
-const GLYPH: Record<CountRingIconName, () => ReactNode> = { alert: AlertGlyph, wave: WaveGlyph };
+/** 사람이 확인했다는 뜻의 확인 표시(담당자가 상태를 확인한 회복 확인 대기) */
+function CheckGlyph() {
+  return (
+    <svg {...svgProps} strokeWidth={2.6}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+const GLYPH: Record<CountRingIconName, () => ReactNode> = { alert: AlertGlyph, check: CheckGlyph, wave: WaveGlyph };
 
 /**
  * 남은 시간 고리. 긴급 창(`ST-010`)의 카드와 사건 대응(`ST-020`)이 같은 부품을 씁니다(명세 05장).

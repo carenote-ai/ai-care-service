@@ -145,17 +145,27 @@ const FEATURE_LABELS: Record<string, { label: string; unit?: string }> = {
   isSleepHours: { label: "평소 취침 시간대" },
 };
 
-/** 특징값 표의 한 줄(명세 06장 8-3). 이름을 모르는 키는 키 그대로 보입니다(숫자·예/아니오뿐인 값). */
-export function featureRows(features: Record<string, number | boolean>): Array<{ key: string; label: string; value: string }> {
+/**
+ * 특징값 표의 한 줄(명세 06장 8-3). 이름을 모르는 키는 키 그대로 보입니다(숫자·예/아니오뿐인 값).
+ * `value`는 붙여 쓴 글자, `amount`·`unit`은 화면에서 단위를 작게 쓰려고 나눈 값입니다(°는 숫자에 붙여 `amount`에 둡니다).
+ */
+export function featureRows(
+  features: Record<string, number | boolean>,
+): Array<{ key: string; label: string; value: string; amount: string; unit?: string }> {
   return Object.entries(features).map(([key, raw]) => {
     const meta = FEATURE_LABELS[key];
-    if (typeof raw === "boolean") return { key, label: meta?.label ?? key, value: raw ? "예" : "아니오" };
+    const label = meta?.label ?? key;
+    if (typeof raw === "boolean") {
+      const text = raw ? "예" : "아니오";
+      return { key, label, value: text, amount: text };
+    }
     const unit = meta?.unit;
-    return { key, label: meta?.label ?? key, value: unit === "°" ? `${raw}°` : unit ? `${raw} ${unit}` : String(raw) };
+    if (unit === "°") return { key, label, value: `${raw}°`, amount: `${raw}°` };
+    return unit ? { key, label, value: `${raw} ${unit}`, amount: String(raw), unit } : { key, label, value: String(raw), amount: String(raw) };
   });
 }
 
-export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY" | "ESCALATE_CHAIN";
+export type ActionButtonKey = "ON_SITE" | "FALSE_ALARM" | "CALL_119" | "CLOSE_RECOVERY" | "ESCALATE_CHAIN" | "FINISH_HELP";
 
 export interface ActionButton {
   key: ActionButtonKey;
@@ -229,6 +239,7 @@ const LABEL = {
   falseAlarm: "오탐",
   call119: "119 신고",
   closeRecovery: "확인하고 끝내기",
+  finishHelp: "끝내기",
   lyingNormal: "정상(낮잠 등)",
   lyingVisit: "방문 필요",
   lyingEscalate: "낙상 체인으로 전환",
@@ -290,7 +301,7 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
 /**
  * 조치 버튼 자리(명세 05장 ST-020 상태별 변화). 버튼을 눌렀을 때의 동작과 확인 창은 `useActionFlow`(#132)가 붙입니다.
  * - `canAct`가 거짓: 버튼 없음
- * - 도움 요청 사건: 버튼 없음(조치를 묻지 않음, #1033)
+ * - 도움 요청 사건: 119 접수가 끝난 뒤(`ESCALATED_119`, 취소 유예 `HELP_GRACE` 아님)에 조치가 없으면 "끝내기" 하나만, 그 밖은 버튼 없음(#1033, #1094)
  * - 조치가 있음(다른 담당자가 조치함, 대응 중): 셋 가운데 "119 신고"만 켜짐
  * - 회복 확인 대기: "확인하고 끝내기"와 "119 신고"
  * - 119로 넘어감: "직접 대응"과 "오탐" 둘
@@ -301,8 +312,12 @@ export function recordActionPanel(detail: IncidentDetail, nowMs?: number): Recor
 export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) => string, nowMs?: number): ActionPanel {
   const acted = actedText(detail, formatTime);
   if (!detail.myPermissions.canAct) return { viewOnly: true, buttons: [], actedText: acted, blockedText: null };
-  // 도움 요청 형태는 조치를 묻지 않습니다(명세 05장 ST-020, F-DET-05 3번). 119는 서버가 바로 보내므로 "119 신고"도 두지 않습니다(#1033).
-  if (detail.type === "HELP_REQUEST") return { viewOnly: false, buttons: [], actedText: acted, blockedText: null };
+  // 도움 요청 형태는 119를 보내기 전에 조치를 묻지 않습니다(명세 05장 ST-020, F-DET-05 3번). 119는 서버가 바로 보내므로 "119 신고"도 두지 않습니다(#1033).
+  // 119로 넘어간 뒤에는 사건을 끝낼 길로 "끝내기" 하나만 둡니다(#1094). 취소 유예 5초 동안과 조치가 있는 뒤에는 없습니다.
+  if (detail.type === "HELP_REQUEST") {
+    const canFinish = detail.status === "ESCALATED_119" && detail.chain.timer !== "HELP_GRACE" && !detail.action;
+    return { viewOnly: false, buttons: canFinish ? [{ key: "FINISH_HELP", label: LABEL.finishHelp, disabled: false }] : [], actedText: acted, blockedText: null };
+  }
   if (detail.action) {
     if (isCall119Settled(detail)) return { viewOnly: false, actedText: acted, blockedText: null, buttons: [] };
     const lapsed = call119Lapsed(detail, nowMs);
@@ -367,6 +382,8 @@ export function actionPanel(detail: IncidentDetail, formatTime: (iso: string) =>
 export interface Band {
   id: "UNOBSERVED" | "RECOVERY" | "CALL_ACCEPTED" | "CALL_NOT_ACCEPTED" | "LATE_RECORD" | "RESUMED" | "REALTIME_DOWN";
   tone: "danger" | "warning" | "success" | "info";
+  /** 톤의 기본 아이콘 대신 쓸 아이콘. 빨간 띠인데 실패가 아닌 안내일 때 */
+  icon?: "information-fill";
   text: string;
   /** 참이면 119 전화 버튼을 함께 보입니다. */
   call?: boolean;
@@ -376,6 +393,16 @@ export interface Band {
 
 /** "상태를 볼 수 없음" 띠의 글자(명세 05장 ST-020 상태별 변화, F-ESC-10). */
 export const UNOBSERVED_BAND_TEXT = "카메라에 모습이 잡히지 않습니다. 1분 안에 조치가 없으면 119에 신고합니다";
+
+/** 담당자의 "상태 확인됨"으로 회복 확인 대기가 된 사건(F-ESC-10). 값이 없으면(옛 서버) 움직임 회복 문구를 씁니다. */
+export function isStaffConfirmed(detail: Pick<IncidentDetail, "status" | "recovery">): boolean {
+  return detail.status === "RECOVERY_PENDING" && detail.recovery?.by === "STAFF_CONFIRMED";
+}
+
+/** 움직임을 보지 못하고 사람이 확인한 것이라 "움직임이 다시 확인되었습니다"를 쓰지 않습니다(부록 B 378번). */
+export function staffConfirmedText(time: string): string {
+  return `담당자가 상태를 확인했습니다(${time}). 119 자동 신고를 멈췄습니다`;
+}
 
 /**
  * 체인 상태 띠(명세 05장 ST-020 상태별 변화, 03 F-INC-02 8번). "상태를 볼 수 없음" 띠와 "상태 확인됨" 버튼은 F-ESC-10입니다(#1070).
@@ -395,12 +422,14 @@ export function statusBands(detail: IncidentDetail, formatTime: (iso: string) =>
     bands.push({ id: "UNOBSERVED", tone: "danger", text: UNOBSERVED_BAND_TEXT, confirmState: detail.myPermissions.canAct });
   }
   if (detail.status === "RECOVERY_PENDING") {
-    bands.push({ id: "RECOVERY", tone: "success", text: "움직임이 다시 확인되었습니다" });
+    const text = isStaffConfirmed(detail) && detail.recovery ? staffConfirmedText(formatTime(detail.recovery.at)) : "움직임이 다시 확인되었습니다";
+    bands.push({ id: "RECOVERY", tone: "success", text });
   }
   const call = detail.emergencyCall;
   const autoAccepted = call?.isAccepted === true && call.trigger !== "MANUAL";
   if (autoAccepted) {
-    bands.push({ id: "CALL_ACCEPTED", tone: "danger", text: "119에 자동 신고했습니다(모의)" });
+    // 명세는 빨간 띠라 색은 그대로 두고, 접수 성공 안내라 실패(X) 아이콘 대신 안내 아이콘을 씁니다(#1098).
+    bands.push({ id: "CALL_ACCEPTED", tone: "danger", icon: "information-fill", text: "119에 자동 신고했습니다(모의)" });
   } else if (call ? !call.isAccepted : detail.status === "ESCALATED_119" && detail.chain.timer !== "HELP_GRACE") {
     // 도움 요청의 취소 유예 5초(`HELP_GRACE`) 동안은 아직 119로 보내지 않았으므로 "접수되지 않았습니다"를 보이지 않습니다.
     // 이때의 접수 상태는 단계 배지 "119 신고 대기"가 보입니다(#1033).

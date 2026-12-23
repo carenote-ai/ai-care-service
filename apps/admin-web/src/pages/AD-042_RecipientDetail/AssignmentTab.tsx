@@ -40,7 +40,7 @@ const draftOf = (rows: RecipientAssignment[]): DraftRow[] =>
 function AbsenceCell({ absence }: { absence: UserAbsence | null }) {
   if (!absence) return <>-</>;
   return (
-    <span className="flex flex-col gap-1">
+    <span className="flex flex-col items-start gap-1">
       <Badge tone={absence.isActive ? "warning" : "information"}>{absence.isActive ? "부재 중" : "부재 예정"}</Badge>
       <span className="text-meta text-fg-subtle">
         {formatKstDateTime(absence.startsAt)} ~ {formatKstDateTime(absence.endsAt)}
@@ -199,7 +199,15 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
   }
 
   return (
-    <Card title="담당자 배정" titleAs="h2">
+    <Card
+      title="담당자 배정"
+      titleAs="h2"
+      aside={
+        <Button variant="secondary" size="small" className="cn-act-gray" onClick={openPicker} disabled={saving}>
+          담당자 추가
+        </Button>
+      }
+    >
       <p className="text-meta text-fg-subtle">1차·2차는 서로 다른 담당자 각 1명이고, 사회복지사가 1명 이상 있어야 합니다. 저장하면 배정 전체를 이 목록으로 바꿉니다.</p>
 
       {unreachableInPriority.map((r) => (
@@ -225,68 +233,65 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
       {draft.length === 0 ? (
         <ListState state="empty" emptyMessage="배정된 담당자가 없습니다. '담당자 추가'로 고르세요." />
       ) : (
-        <table className="w-full text-left">
-          <caption className="sr-only">배정된 담당자</caption>
-          <thead className="border-b border-border text-meta text-fg-subtle">
-            <tr>
-              <th scope="col" className="py-2 pr-4">이름</th>
-              <th scope="col" className="py-2 pr-4">역할</th>
-              <th scope="col" className="py-2 pr-4">긴급 알림</th>
-              <th scope="col" className="py-2 pr-4">부재</th>
-              <th scope="col" className="py-2 pr-4">알림 순서</th>
-              <th scope="col" className="py-2">
-                <span className="sr-only">빼기</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {draft.map((r) => (
-              <tr key={r.userId} className="border-b border-divider">
-                <td className="py-2 pr-4 font-bold">{r.name}</td>
-                <td className="py-2 pr-4">{roleLabel(r.role)}</td>
-                <td className="py-2 pr-4">
-                  {r.isAlertReachable === null ? (
-                    <Badge tone="gray">저장 후 확인</Badge>
-                  ) : r.isAlertReachable ? (
-                    <Badge tone="information">수신 가능</Badge>
-                  ) : (
-                    <Badge tone="danger">수신 불가</Badge>
-                  )}
-                </td>
-                <td className="py-2 pr-4">
-                  <AbsenceCell absence={r.absence} />
-                </td>
-                <td className="py-2 pr-4">
-                  <ChoiceChips<PriorityValue>
-                    label={`${r.name} 알림 순서`}
-                    options={PRIORITY_OPTIONS}
-                    value={r.alertPriority === null ? "none" : (String(r.alertPriority) as PriorityValue)}
-                    onChange={(v) => setPriority(r.userId, v)}
-                    disabled={saving}
-                  />
-                </td>
-                <td className="py-2">
-                  <Button variant="tertiary" size="small" aria-label={`${r.name} 빼기`} onClick={() => remove(r.userId)} disabled={saving}>
-                    빼기
-                  </Button>
-                </td>
+        <div className="cn-admin-scroll">
+          <table className="cn-admin-table">
+            <caption className="sr-only">배정된 담당자</caption>
+            <thead>
+              <tr>
+                <th scope="col">이름</th>
+                <th scope="col">역할</th>
+                <th scope="col">긴급 알림</th>
+                <th scope="col">부재</th>
+                <th scope="col">알림 순서</th>
+                <th scope="col" className="act">
+                  <span className="sr-only">빼기</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {draft.map((r) => (
+                <tr key={r.userId}>
+                  <th scope="row">{r.name}</th>
+                  <td>{roleLabel(r.role)}</td>
+                  <td>
+                    {r.isAlertReachable === null ? (
+                      <Badge tone="gray">저장 후 확인</Badge>
+                    ) : r.isAlertReachable ? (
+                      <Badge tone="information">수신 가능</Badge>
+                    ) : (
+                      <Badge tone="danger">수신 불가</Badge>
+                    )}
+                  </td>
+                  <td>
+                    <AbsenceCell absence={r.absence} />
+                  </td>
+                  <td>
+                    <ChoiceChips<PriorityValue>
+                      label={`${r.name} 알림 순서`}
+                      options={PRIORITY_OPTIONS}
+                      value={r.alertPriority === null ? "none" : (String(r.alertPriority) as PriorityValue)}
+                      onChange={(v) => setPriority(r.userId, v)}
+                      disabled={saving}
+                    />
+                  </td>
+                  <td className="act">
+                    <Button variant="secondary" size="small" className="cn-act-gray" aria-label={`${r.name} 빼기`} onClick={() => remove(r.userId)} disabled={saving}>
+                      빼기
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" size="medium" onClick={openPicker} disabled={saving}>
-          담당자 추가
-        </Button>
-        <Button size="medium" onClick={() => void save()} disabled={saving || !dirty}>
-          {saving ? "저장하는 중" : "배정 저장"}
-        </Button>
+      <div className="cn-admin-actions">
         {dirty ? (
           <Button
-            variant="tertiary"
+            variant="secondary"
             size="medium"
+            className="cn-act-gray"
             onClick={() => {
               setDraft(draftOf(assignments));
               setProblems([]);
@@ -296,6 +301,9 @@ export function AssignmentTab({ recipient, assignments, onSaved }: AssignmentTab
             되돌리기
           </Button>
         ) : null}
+        <Button size="medium" onClick={() => void save()} disabled={saving || !dirty}>
+          {saving ? "저장하는 중" : "배정 저장"}
+        </Button>
       </div>
 
       <Modal open={picking} onClose={() => setPicking(false)} title="담당자 추가" size="md">

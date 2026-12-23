@@ -101,8 +101,10 @@ export function MyInfo() {
         </Link>
       </Card>
       <Button
-        variant="secondary"
         block
+        // 로그아웃은 주 동작이 아니라 회색(12/22 사용자 지적: 부재 설정과 같은 초록이라 위계가 없음)
+        variant="secondary"
+        className="cn-act-gray"
         // 1·2차로 배정된 담당자는 확인 창을 먼저 거칩니다(F-AUTH-04 5번). 그 밖의 계정은 바로 로그아웃합니다.
         onClick={() => (me.hasAlertAssignment ? setConfirming(true) : void doLogout())}
       >

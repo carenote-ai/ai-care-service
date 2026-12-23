@@ -45,7 +45,7 @@ const env = readEnv();
 const logger = createLogger({ service: "api", level: env.LOG_LEVEL });
 // OpenTelemetry(F-OPS-03, #168): `OTEL_EXPORTER_OTLP_ENDPOINT`가 있을 때만 켭니다. 수집기 주소는 인프라가 정합니다.
 const tracing = startTracing("api");
-const database = createDatabase(env.DB_URL);
+const database = createDatabase(env.DB_URL, { max: env.DB_POOL_MAX });
 // 설정 파일(config/detection.yaml)이 틀리면 어느 키인지 로그에 남기고 켜지지 않습니다. (#78)
 // 그때 운영 채널(Discord)에도 알립니다. 같은 파일로 다시 켜져도 한 번만 보냅니다(#95 할 일 5).
 // 적용된 프로필 이름은 설정값 조회(#198)가 씁니다.

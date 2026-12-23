@@ -1,9 +1,10 @@
-import { Badge, Button, Card, ForbiddenNotice, formatKstDateTime, ListState, Select, TextInput, type BadgeTone } from "@ai-care/ui";
+import { Badge, Button, Card, formatKstDateTime, ListState, Select, TextInput, type BadgeTone } from "@ai-care/ui";
 import { AuditAction, Uuid, type AuditActorType, type AuditResult, type AuditTargetType } from "@ai-care/contracts";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, isForbidden } from "../../api/index.js";
 import type { AuditLogFilter, AuditLogRow } from "../../api/audit.js";
+import { Forbidden } from "../../components/Forbidden.js";
 import { ROUTES } from "../../routes.js";
 import { useServices } from "../../session/SessionProvider.js";
 
@@ -18,6 +19,8 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   ACCOUNT_REJECTED: "계정 · 가입 반려",
   LOGIN_LOCKED: "계정 · 로그인 실패 잠금",
   PASSWORD_RESET: "계정 · 비밀번호 초기화",
+  ACCOUNT_SUSPENDED: "계정 · 정지",
+  ACCOUNT_RESUMED: "계정 · 정지 해제",
   BACKUP_CODE_ISSUED: "계정 · 백업 코드 발급",
   BACKUP_CODE_USED: "계정 · 백업 코드 사용",
   ABSENCE_SET: "계정 · 부재 설정",
@@ -201,88 +204,89 @@ export function AuditLogs() {
   const set = (key: keyof FilterForm) => (value: string) => setForm((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">감사 로그</h1>
-      <Card title="조회 조건" titleAs="h2">
-        <form className="flex flex-col gap-4" onSubmit={onSubmit} aria-label="감사 로그 조회 조건">
-          <div className="flex flex-wrap gap-4">
-            <TextInput label="시작일" type="date" value={form.startDate} onChange={(e) => set("startDate")(e.target.value)} />
-            <TextInput label="종료일" type="date" value={form.endDate} onChange={(e) => set("endDate")(e.target.value)} error={errors.endDate} />
-            <TextInput
-              label="사용자 ID"
-              value={form.actorId}
-              onChange={(e) => set("actorId")(e.target.value)}
-              error={errors.actorId}
-              hint="표의 사용자 ID를 누르면 그 사용자만 봅니다."
-            />
-            <Select label="동작" options={ACTION_OPTIONS} placeholder="전체" value={form.action} onChange={(e) => set("action")(e.target.value)} />
-          </div>
-          <div className="flex gap-2">
-            <Button type="submit" variant="primary" size="medium">
-              조회
-            </Button>
-            <Button type="button" variant="secondary" size="medium" onClick={reset}>
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>감사 로그</h1>
+      </div>
+      <Card>
+        <form className="cn-admin-search" onSubmit={onSubmit} aria-label="감사 로그 조회 조건">
+          <TextInput label="시작일" type="date" value={form.startDate} onChange={(e) => set("startDate")(e.target.value)} />
+          <TextInput label="종료일" type="date" value={form.endDate} onChange={(e) => set("endDate")(e.target.value)} error={errors.endDate} />
+          <Select label="동작" options={ACTION_OPTIONS} placeholder="전체" value={form.action} onChange={(e) => set("action")(e.target.value)} />
+          <TextInput
+            label="사용자 ID"
+            className="wide"
+            value={form.actorId}
+            onChange={(e) => set("actorId")(e.target.value)}
+            error={errors.actorId}
+            hint="표의 사용자 ID를 누르면 그 사용자만 봅니다."
+          />
+          <div className="actions">
+            <Button type="button" variant="secondary" size="small" className="cn-act-gray" onClick={reset}>
               조건 지우기
+            </Button>
+            <Button type="submit" variant="primary" size="small">
+              조회
             </Button>
           </div>
         </form>
-      </Card>
-      <Card title="감사 로그 목록" titleAs="h2">
         {list.kind === "loading" ? <ListState state="loading" /> : null}
         {list.kind === "error" ? <ListState state="error" errorMessage={list.message} onRetry={() => void loadFirst(applied)} /> : null}
-        {list.kind === "forbidden" ? <ForbiddenNotice onHome={() => navigate(ROUTES.overview)}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
+        {list.kind === "forbidden" ? <Forbidden onHome={() => navigate(ROUTES.overview)} /> : null}
         {list.kind === "ready" && list.items.length === 0 ? <ListState state="empty" emptyMessage="조건에 맞는 감사 로그가 없습니다." /> : null}
         {list.kind === "ready" && list.items.length > 0 ? (
           <div className="flex flex-col gap-4">
-            <table className="w-full text-left">
-              <caption className="sr-only">감사 로그 목록 (최신순)</caption>
-              <thead className="border-b border-border text-meta text-fg-subtle">
-                <tr>
-                  <th scope="col" className="py-2 pr-4">시각</th>
-                  <th scope="col" className="py-2 pr-4">사용자</th>
-                  <th scope="col" className="py-2 pr-4">동작</th>
-                  <th scope="col" className="py-2 pr-4">대상</th>
-                  <th scope="col" className="py-2">결과</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.items.map((row) => (
-                  <tr key={row.id} className="border-b border-divider">
-                    <td className="py-2 pr-4">{formatKstDateTime(row.occurredAt)}</td>
-                    <td className="py-2 pr-4">
-                      <span className="block text-meta text-fg-subtle">{ACTOR_LABEL[row.actorType]}</span>
-                      {row.actorType === "USER" && row.actorId ? (
-                        <Button type="button" variant="tertiary" size="xsmall" onClick={() => filterByActor(row.actorId as string)} aria-label={`사용자 ${row.actorId}로 거르기`}>
-                          {row.actorId}
-                        </Button>
-                      ) : (
-                        <span className="break-all">{row.actorId ?? "-"}</span>
-                      )}
-                    </td>
-                    <td className="py-2 pr-4">
-                      <span className="block">{actionLabel(row.action) ?? "알 수 없는 동작"}</span>
-                      {actionLabel(row.action) === null ? <span className="block text-meta text-fg-subtle">{row.action}</span> : null}
-                    </td>
-                    <td className="py-2 pr-4">
-                      <span className="block text-meta text-fg-subtle">{row.targetType ? TARGET_LABEL[row.targetType] : "-"}</span>
-                      <span className="break-all">{row.targetId ?? "-"}</span>
-                    </td>
-                    <td className="py-2">
-                      <Badge tone={RESULT[row.result].tone}>{RESULT[row.result].label}</Badge>
-                    </td>
+            <div className="cn-admin-scroll">
+              <table className="cn-admin-table">
+                <caption className="sr-only">감사 로그 목록 (최신순)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">시각</th>
+                    <th scope="col">사용자</th>
+                    <th scope="col">동작</th>
+                    <th scope="col">대상</th>
+                    <th scope="col">결과</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {list.items.map((row) => (
+                    <tr key={row.id}>
+                      <td>{formatKstDateTime(row.occurredAt)}</td>
+                      <td>
+                        <span className="block text-meta text-fg-subtle">{ACTOR_LABEL[row.actorType]}</span>
+                        {row.actorType === "USER" && row.actorId ? (
+                          <button type="button" className="cn-admin-id" onClick={() => filterByActor(row.actorId as string)} aria-label={`사용자 ${row.actorId}로 거르기`}>
+                            {row.actorId}
+                          </button>
+                        ) : (
+                          <span className="cn-admin-id">{row.actorId ?? "-"}</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="block">{actionLabel(row.action) ?? "알 수 없는 동작"}</span>
+                        {actionLabel(row.action) === null ? <span className="block text-meta text-fg-subtle">{row.action}</span> : null}
+                      </td>
+                      <td>
+                        <span className="block text-meta text-fg-subtle">{row.targetType ? TARGET_LABEL[row.targetType] : "-"}</span>
+                        <span className="cn-admin-id">{row.targetId ?? "-"}</span>
+                      </td>
+                      <td>
+                        <Badge tone={RESULT[row.result].tone}>{RESULT[row.result].label}</Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {list.moreError ? <ListState state="error" errorMessage={list.moreError} onRetry={() => void loadMore()} /> : null}
             {list.nextCursor && !list.moreError ? (
-              <Button variant="secondary" size="medium" onClick={() => void loadMore()} disabled={list.loadingMore}>
+              <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => void loadMore()} disabled={list.loadingMore}>
                 {list.loadingMore ? "불러오는 중" : "더 보기"}
               </Button>
             ) : null}
           </div>
         ) : null}
       </Card>
-    </>
+    </div>
   );
 }

@@ -35,59 +35,33 @@
         <mxCell id="sub-pub-2a" value="public 서브넷 (2a)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#7AA116;verticalAlign=top;align=left;fontSize=11;fontColor=#3F8624;container=1;collapsible=0;" vertex="1" parent="az-2a">
           <mxGeometry x="15" y="40" width="430" height="150" as="geometry" />
         </mxCell>
-        <mxCell id="nat" value="NAT Gateway&lt;br&gt;(일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-pub-2a">
-          <mxGeometry x="15" y="30" width="100" height="76" as="geometry" />
+        <mxCell id="nat" value="NAT Gateway (2a)&lt;br&gt;(일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-pub-2a">
+          <mxGeometry x="15" y="30" width="110" height="76" as="geometry" />
         </mxCell>
         <mxCell id="nat-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.nat_gateway;" vertex="1" parent="nat">
-          <mxGeometry x="30" y="0" width="40" height="40" as="geometry" />
+          <mxGeometry x="35" y="0" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="alb" value="ALB (공유 · 일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-pub-2a">
-          <mxGeometry x="135" y="30" width="100" height="76" as="geometry" />
-        </mxCell>
-        <mxCell id="alb-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.application_load_balancer;" vertex="1" parent="alb">
-          <mxGeometry x="30" y="0" width="40" height="40" as="geometry" />
-        </mxCell>
-        <mxCell id="ng-media" value="media 노드 그룹&lt;br&gt;(LiveKit 미정, 평소 0대)&lt;br&gt;t3.medium 0~1 · 공인 IP" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9E9E9E;strokeWidth=2;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=6;fontSize=11;fontColor=#9E9E9E;container=1;collapsible=0;" vertex="1" parent="sub-pub-2a">
-          <mxGeometry x="255" y="30" width="165" height="105" as="geometry" />
-        </mxCell>
+        
+        
+        
         <mxCell id="sub-priv-2a" value="private 서브넷 (2a)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#147EBA;verticalAlign=top;align=left;fontSize=11;fontColor=#147EBA;container=1;collapsible=0;" vertex="1" parent="az-2a">
           <mxGeometry x="15" y="200" width="430" height="370" as="geometry" />
         </mxCell>
-        <mxCell id="eks" value="EKS 클러스터 ai-care · 1.36 (일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;strokeWidth=2;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=8;fontSize=12;fontStyle=1;fontColor=#ED7100;container=1;collapsible=0;" vertex="1" parent="sub-priv-2a">
-          <mxGeometry x="10" y="28" width="410" height="240" as="geometry" />
-        </mxCell>
-        <mxCell id="ng-app" value="app 노드 그룹 · t3.large ×3 (고정)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#5A6B7B;verticalAlign=top;align=left;spacingLeft=6;fontSize=11;container=1;collapsible=0;" vertex="1" parent="eks">
-          <mxGeometry x="10" y="30" width="390" height="100" as="geometry" />
-        </mxCell>
-        <mxCell id="ns-app" value="ns app" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
-          <mxGeometry x="10" y="28" width="116" height="26" as="geometry" />
-        </mxCell>
-        <mxCell id="ns-llm" value="ns llm" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
-          <mxGeometry x="132" y="28" width="116" height="26" as="geometry" />
-        </mxCell>
-        <mxCell id="ns-monitoring" value="ns monitoring" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
-          <mxGeometry x="254" y="28" width="116" height="26" as="geometry" />
-        </mxCell>
-        <mxCell id="ns-platform" value="ns platform" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECEFF1;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
-          <mxGeometry x="10" y="60" width="116" height="26" as="geometry" />
-        </mxCell>
-        <mxCell id="ns-argocd" value="ns argocd" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4EC;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
-          <mxGeometry x="132" y="60" width="116" height="26" as="geometry" />
-        </mxCell>
-        <mxCell id="ns-ml" value="ns ml" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFDE7;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
-          <mxGeometry x="254" y="60" width="116" height="26" as="geometry" />
-        </mxCell>
-        <mxCell id="ng-gpu" value="gpu 노드 그룹 · g5.xlarge 0~1 (평소 0대)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#5A6B7B;verticalAlign=top;align=left;spacingLeft=6;fontSize=11;container=1;collapsible=0;" vertex="1" parent="eks">
-          <mxGeometry x="10" y="140" width="390" height="80" as="geometry" />
-        </mxCell>
-        <mxCell id="ns-llm-vllm" value="ns llm · vLLM (taint: gpu 전용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-gpu">
-          <mxGeometry x="10" y="28" width="200" height="26" as="geometry" />
-        </mxCell>
-        <mxCell id="rds" value="RDS PostgreSQL 17 (기본)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="sub-priv-2a">
-          <mxGeometry x="35" y="290" width="100" height="76" as="geometry" />
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        <mxCell id="rds" value="RDS PostgreSQL 17&lt;br&gt;(Multi-AZ · 주/대기)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="sub-priv-2a">
+          <mxGeometry x="5" y="290" width="140" height="76" as="geometry" />
         </mxCell>
         <mxCell id="rds-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.rds;" vertex="1" parent="rds">
-          <mxGeometry x="30" y="0" width="40" height="40" as="geometry" />
+          <mxGeometry x="50" y="0" width="40" height="40" as="geometry" />
         </mxCell>
         <mxCell id="ebs" value="EBS 볼륨 (Prometheus, 영구)&lt;br&gt;2a 고정 · 매일 재부착" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#147EBA;fontSize=11;" vertex="1" parent="sub-priv-2a">
           <mxGeometry x="150" y="290" width="120" height="70" as="geometry" />
@@ -98,11 +72,11 @@
         <mxCell id="sub-priv-2c" value="private 서브넷 (2c)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#147EBA;verticalAlign=top;align=left;fontSize=11;fontColor=#147EBA;container=1;collapsible=0;" vertex="1" parent="az-2c">
           <mxGeometry x="15" y="200" width="360" height="370" as="geometry" />
         </mxCell>
-        <mxCell id="rds-standby" value="RDS 스탠바이&lt;br&gt;(Multi-AZ)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="sub-priv-2c">
-          <mxGeometry x="135" y="125" width="100" height="76" as="geometry" />
+        <mxCell id="rds-standby" value="RDS PostgreSQL 17&lt;br&gt;(Multi-AZ · 주/대기)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="sub-priv-2c">
+          <mxGeometry x="30" y="290" width="140" height="76" as="geometry" />
         </mxCell>
         <mxCell id="rds-standby-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.rds;" vertex="1" parent="rds-standby">
-          <mxGeometry x="30" y="0" width="40" height="40" as="geometry" />
+          <mxGeometry x="50" y="0" width="40" height="40" as="geometry" />
         </mxCell>
         <mxCell id="vpce-s3" value="S3 게이트웨이 엔드포인트" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#3F8624;fontSize=11;" vertex="1" parent="vpc">
           <mxGeometry x="15" y="625" width="300" height="36" as="geometry" />
@@ -206,16 +180,8 @@
         <mxCell id="sns-ops-alerts-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#E7157B;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sns;" vertex="1" parent="sns-ops-alerts">
           <mxGeometry x="62" y="0" width="36" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="e-internet-alb" value="낙상 이벤트 (긴급)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D50000;strokeWidth=3;endArrow=block;endFill=1;fontSize=11;fontColor=#D50000;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ext-internet" target="alb">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="450" y="165" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="e-alb-app" value="Ingress → api · fe" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#7F7F7F;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="alb" target="ng-app">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
+        
+        
         <mxCell id="e-cloudwatch-sns" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#7F7F7F;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="cloudwatch" target="sns-ops-alerts">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
@@ -246,7 +212,45 @@
         <mxCell id="legend-text-red" value="빨강 = 긴급 경로" style="text;html=1;align=left;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1200" y="874" width="300" height="18" as="geometry" />
         </mxCell>
-      <mxCell id="elasticache-primary" value="ElastiCache Valkey&lt;br&gt;primary (2a · 일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-priv-2a"><mxGeometry x="285" y="290" width="130" height="76" as="geometry" /></mxCell><mxCell id="elasticache-primary-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;" vertex="1" parent="elasticache-primary"><mxGeometry x="47" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="elasticache-replica" value="ElastiCache Valkey&lt;br&gt;replica (2c · 일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-priv-2c"><mxGeometry x="120" y="290" width="130" height="76" as="geometry" /></mxCell><mxCell id="elasticache-replica-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;" vertex="1" parent="elasticache-replica"><mxGeometry x="47" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="s3-apk" value="S3 · apk (APK·섀도 모델)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="region"><mxGeometry x="950" y="610" width="160" height="68" as="geometry" /></mxCell><mxCell id="s3-apk-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#3F8624;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;" vertex="1" parent="s3-apk"><mxGeometry x="62" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="eventbridge-scheduler" value="EventBridge Scheduler&lt;br&gt;매일 원복·삭제 (KST)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="region"><mxGeometry x="1140" y="610" width="160" height="68" as="geometry" /></mxCell><mxCell id="eventbridge-scheduler-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#E7157B;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.eventbridge;" vertex="1" parent="eventbridge-scheduler"><mxGeometry x="62" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="lambda-infra-dispatch" value="Lambda ai-care-infra-dispatch&lt;br&gt;→ GitHub Actions" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="region"><mxGeometry x="1140" y="680" width="200" height="68" as="geometry" /></mxCell><mxCell id="lambda-infra-dispatch-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#ED7100;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;" vertex="1" parent="lambda-infra-dispatch"><mxGeometry x="82" y="0" width="36" height="36" as="geometry" /></mxCell></root>
+      <mxCell id="elasticache-primary" value="ElastiCache Valkey&lt;br&gt;primary (2a · 일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-priv-2a"><mxGeometry x="285" y="290" width="130" height="76" as="geometry" /></mxCell><mxCell id="elasticache-primary-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;" vertex="1" parent="elasticache-primary"><mxGeometry x="47" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="elasticache-replica" value="ElastiCache Valkey&lt;br&gt;replica (2c · 일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-priv-2c"><mxGeometry x="200" y="290" width="130" height="76" as="geometry" /></mxCell><mxCell id="elasticache-replica-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;" vertex="1" parent="elasticache-replica"><mxGeometry x="47" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="s3-apk" value="S3 · apk (APK·섀도 모델)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="region"><mxGeometry x="950" y="610" width="160" height="68" as="geometry" /></mxCell><mxCell id="s3-apk-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#3F8624;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;" vertex="1" parent="s3-apk"><mxGeometry x="62" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="eventbridge-scheduler" value="EventBridge Scheduler&lt;br&gt;매일 원복·삭제 (KST)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="region"><mxGeometry x="1140" y="610" width="160" height="68" as="geometry" /></mxCell><mxCell id="eventbridge-scheduler-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#E7157B;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.eventbridge;" vertex="1" parent="eventbridge-scheduler"><mxGeometry x="62" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="lambda-infra-dispatch" value="Lambda ai-care-infra-dispatch&lt;br&gt;→ GitHub Actions" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;verticalAlign=bottom;align=center;fontSize=12;" vertex="1" parent="region"><mxGeometry x="1140" y="680" width="200" height="68" as="geometry" /></mxCell><mxCell id="lambda-infra-dispatch-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#ED7100;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;" vertex="1" parent="lambda-infra-dispatch"><mxGeometry x="82" y="0" width="36" height="36" as="geometry" /></mxCell><mxCell id="nat-2c" value="NAT Gateway (2c)&lt;br&gt;(일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="sub-pub-2c">
+          <mxGeometry x="235" y="30" width="110" height="76" as="geometry" />
+        </mxCell><mxCell id="nat-2c-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.nat_gateway;" vertex="1" parent="nat-2c">
+          <mxGeometry x="35" y="0" width="40" height="40" as="geometry" />
+        </mxCell><mxCell id="note-az" value="12/22 기준 · 각 AZ의 private 서브넷은 같은 AZ의 NAT Gateway로 나감 · RDS 주/대기 위치는 시작할 때 바뀔 수 있음 (대기는 읽기·쓰기 안 함)" style="text;html=1;align=left;verticalAlign=middle;fontSize=12;fontColor=#455A64;" vertex="1" parent="1"><mxGeometry x="200" y="830" width="900" height="20" as="geometry" /></mxCell><mxCell id="eks" value="EKS 클러스터 ai-care · 1.36 (일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#ED7100;strokeWidth=2;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=8;fontSize=12;fontStyle=1;fontColor=#ED7100;container=1;collapsible=0;" vertex="1" parent="vpc">
+          <mxGeometry x="40" y="268" width="820" height="240" as="geometry" />
+        </mxCell><mxCell id="ng-app" value="app 노드 그룹 · t3.large ×4 (고정) · 네임스페이스는 두 AZ 노드에 걸침" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#5A6B7B;verticalAlign=top;align=left;spacingLeft=6;fontSize=11;container=1;collapsible=0;" vertex="1" parent="eks">
+          <mxGeometry x="10" y="28" width="800" height="118" as="geometry" />
+        </mxCell><mxCell id="node-app-2a" value="&lt;b&gt;2a 노드 ×2&lt;/b&gt; · api · fe · 긴급 워커 · DLQ 처리기 · LiteLLM 각 1개&lt;br&gt;+ Prometheus (EBS 때문에 2a 고정)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#5A6B7B;fontSize=11;" vertex="1" parent="ng-app"><mxGeometry x="10" y="26" width="392" height="44" as="geometry" /></mxCell><mxCell id="node-app-2c" value="&lt;b&gt;2c 노드 ×2&lt;/b&gt; · api · fe · 긴급 워커&lt;br&gt;DLQ 처리기 · LiteLLM 각 1개" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#5A6B7B;fontSize=11;" vertex="1" parent="ng-app"><mxGeometry x="466" y="26" width="324" height="44" as="geometry" /></mxCell><mxCell id="ns-app" value="ns app" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
+          <mxGeometry x="10" y="82" width="125" height="26" as="geometry" />
+        </mxCell><mxCell id="ns-llm" value="ns llm" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
+          <mxGeometry x="141" y="82" width="125" height="26" as="geometry" />
+        </mxCell><mxCell id="ns-monitoring" value="ns monitoring" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
+          <mxGeometry x="272" y="82" width="125" height="26" as="geometry" />
+        </mxCell><mxCell id="ns-platform" value="ns platform" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECEFF1;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
+          <mxGeometry x="403" y="82" width="125" height="26" as="geometry" />
+        </mxCell><mxCell id="ns-argocd" value="ns argocd" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4EC;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
+          <mxGeometry x="534" y="82" width="125" height="26" as="geometry" />
+        </mxCell><mxCell id="ns-ml" value="ns ml" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFDE7;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-app">
+          <mxGeometry x="665" y="82" width="125" height="26" as="geometry" />
+        </mxCell><mxCell id="ng-gpu" value="gpu 노드 그룹 · g5.xlarge 0~1 (평소 0대) · 두 AZ 중 뜨는 쪽" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#5A6B7B;verticalAlign=top;align=left;spacingLeft=6;fontSize=11;container=1;collapsible=0;" vertex="1" parent="eks">
+          <mxGeometry x="10" y="156" width="800" height="68" as="geometry" />
+        </mxCell><mxCell id="ns-llm-vllm" value="ns llm · vLLM (taint: gpu 전용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#999999;fontSize=11;" vertex="1" parent="ng-gpu">
+          <mxGeometry x="10" y="28" width="200" height="26" as="geometry" />
+        </mxCell><mxCell id="alb" value="ALB (공유 · 두 AZ · 일회용)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#ED7100;dashed=1;verticalAlign=bottom;align=center;fontSize=11;" vertex="1" parent="vpc">
+          <mxGeometry x="320" y="108" width="210" height="72" as="geometry" />
+        </mxCell><mxCell id="alb-icon" value="" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.application_load_balancer;" vertex="1" parent="alb">
+          <mxGeometry x="85" y="2" width="40" height="40" as="geometry" />
+        </mxCell><mxCell id="ng-media" value="media 노드 그룹 (LiveKit) · t3.medium 0~1&lt;br&gt;평소 0대 · 두 AZ 중 뜨는 쪽 · 공인 IP" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#ED7100;dashed=1;verticalAlign=middle;align=center;fontSize=11;" vertex="1" parent="vpc">
+          <mxGeometry x="450" y="188" width="280" height="38" as="geometry" />
+        </mxCell><mxCell id="e-internet-alb" value="낙상 이벤트 (긴급)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D50000;strokeWidth=3;endArrow=block;endFill=1;entryX=0.5;entryY=0;fontSize=11;fontColor=#D50000;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ext-internet" target="alb">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="660" y="165" />
+            </Array>
+          </mxGeometry>
+        </mxCell><mxCell id="e-alb-app" value="Ingress → api · fe" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#7F7F7F;endArrow=block;endFill=1;exitX=0.5;exitY=1;entryX=0.46875;entryY=0;fontSize=11;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="alb" target="ng-app">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell></root>
     </mxGraphModel>
   </diagram>
 </mxfile>

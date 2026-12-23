@@ -116,6 +116,8 @@ export function OutcomeCard({ detail }: { detail: IncidentDetail }) {
         <ChoiceChips
           label="오탐 사유"
           options={FALSE_ALARM_REASON_OPTIONS}
+          // 넷이 한 줄에 들어가지 않아 두 칸씩 두 줄(12/21 사용자 결정)
+          columns={2}
           value={shown.falseAlarmReason}
           disabled={isReasonDisabled}
           onChange={(falseAlarmReason) => {

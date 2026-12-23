@@ -1,8 +1,8 @@
-import { Alert, Badge, Button, ConfirmDialog, ForbiddenNotice, ListState, Tabs, formatKstDate, formatKstDateTime } from "@ai-care/ui";
+import { ActionBar, Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, Icon, ListState, Tabs, formatKstDate, formatKstDateTime } from "@ai-care/ui";
 import type { DailyReportContent, IncidentReportContent, ReportPreviewAudience } from "@ai-care/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ApiError, isForbidden, type ReportDetail } from "../../api/index.js";
+import { ApiError, isInaccessible, type ReportDetail } from "../../api/index.js";
 import { AppShell } from "../../components/AppShell.js";
 import { OutcomeCard } from "../../features/incident/OutcomeCard.js";
 import { useIncidentDetail } from "../../features/incident/queries.js";
@@ -31,7 +31,7 @@ const reportDateText = (report: ReportDetail) => formatKstDate(report.reportDate
  * 위쪽 띠: 대상자, 상태, 이상 소견 사유(코드별 한 줄), "AI 생성 실패" 안내, "입력이 바뀜" 안내, 생성 모델 이름(명세 05장 SW-030).
  * 일일 리포트 본문이 있으면 날짜는 "오늘의 한 줄 요약" 카드 제목 줄 오른쪽에 보이고, 없을 때만 여기에 둡니다.
  */
-function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean }) {
+function TopBand({ report, showDate, onRegenerate }: { report: ReportDetail; showDate: boolean; onRegenerate?: () => void }) {
   return (
     <section className="flex flex-col gap-2" aria-label="보고서 요약">
       <div className="flex flex-wrap items-center gap-2">
@@ -40,15 +40,22 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
         <Badge tone="gray">{REPORT_TYPE_LABEL[report.type]}</Badge>
         <Badge tone="information">{REPORT_STATUS_LABEL[report.status]}</Badge>
         {report.isTest ? <Badge tone="gray">테스트</Badge> : null}
+        {/* 다시 생성은 이름줄 오른쪽 새로고침 아이콘(12/22 사용자 결정). 누르면 확인 창이 먼저 뜹니다. */}
+        {onRegenerate ? (
+          <button type="button" className="cn-iconbtn ml-auto" aria-label="다시 생성" onClick={onRegenerate}>
+            <Icon name="refresh" />
+          </button>
+        ) : null}
       </div>
       {report.anomalyReasons.length > 0 ? (
-        <Alert tone="warning" title="이상 소견">
-          <ul>
+        // 이상 소견: 코드별 한 줄을 세로로 늘어놓지 않고 알약 칩으로 모아 높이를 줄입니다(12/22 사용자 지적).
+        <Card title="이상 소견" titleAs="h2" aside={`${report.anomalyReasons.length}건`} role="status">
+          <ul className="cn-anomaly-list">
             {anomalyReasonLines(report.anomalyReasons).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-        </Alert>
+        </Card>
       ) : null}
       {report.isAiGenerationFailed ? (
         <Alert tone="danger" title="AI 생성 실패">
@@ -61,16 +68,19 @@ function TopBand({ report, showDate }: { report: ReportDetail; showDate: boolean
           {INPUT_CHANGED_GUIDE}
         </Alert>
       ) : null}
-      <p className="text-meta text-fg-subtle">생성 모델: {report.modelName ?? "없음"}</p>
+      <p className="cn-modelnote">생성 모델: {report.modelName ?? "없음"}</p>
     </section>
   );
 }
 
-/** 모바일은 본문·근거 탭, PC는 좌우 두 칸(명세 05장 `SW-030`). */
-function BodyAndEvidence({ body, evidence }: { body: React.ReactNode; evidence: React.ReactNode }) {
+/**
+ * 본문과 근거. 검토 화면(`SW-030`·`SW-031`)은 PC에서 좌우 두 칸으로 놓아 문장과 근거를 견주며 승인합니다(명세 05장).
+ * 모바일과 읽기 전용인 보고서 보기(`ST-060`)는 탭입니다.
+ */
+function BodyAndEvidence({ body, evidence, split }: { body: React.ReactNode; evidence: React.ReactNode; split: boolean }) {
   const isWide = useIsWide();
   const [tab, setTab] = useState<"body" | "evidence">("body");
-  if (isWide) {
+  if (split && isWide) {
     return (
       <div className="grid grid-cols-2 items-start gap-4">
         <section className="flex min-w-0 flex-col gap-3" aria-label="본문">
@@ -120,17 +130,17 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
   const back = () => (isSocialWorker ? navigate(ROUTES.socialWorkerReports) : navigate(-1));
 
   return (
-    <AppShell title={title} onBack={back} wide>
+    <AppShell title={title} onBack={back} wide={canReview}>
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
-        isForbidden(report.error) ? (
+        isInaccessible(report.error) ? (
           <ForbiddenNotice onHome={() => navigate((me ? homeFor(me.role) : null) ?? ROUTES.start)} />
         ) : (
           <ListState state="error" onRetry={() => void report.refetch()} />
         )
       ) : data ? (
-        <ReportContent report={data} canReview={canReview} isSocialWorker={isSocialWorker} onReload={() => void report.refetch()} onBack={back} />
+        <ReportContent report={data} canReview={canReview} isSocialWorker={isSocialWorker} onReload={() => void report.refetch()} />
       ) : null}
     </AppShell>
   );
@@ -141,10 +151,9 @@ interface ReportContentProps {
   canReview: boolean;
   isSocialWorker: boolean;
   onReload: () => void;
-  onBack: () => void;
 }
 
-function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: ReportContentProps) {
+function ReportContent({ report, canReview, isSocialWorker, onReload }: ReportContentProps) {
   const navigate = useNavigate();
   const approve = useApproveReport(report.id);
   const edit = useEditReport(report.id);
@@ -154,7 +163,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const [rejecting, setRejecting] = useState(false);
   const [failure, setFailure] = useState<{ title: string; message: string; isStale: boolean } | null>(null);
   const [previewing, setPreviewing] = useState<ReportPreviewAudience | null>(null);
-  /** 이 화면에서 열어 본 전달본. 보고서를 고쳐 버전이 바뀌면 다시 열어야 합니다. */
+  /** 이 화면에서 열어 본 전달본. 보고서를 고쳐 버전이 바뀌거나 결과 분류가 바뀌면 다시 열어야 합니다. */
   const [seen, setSeen] = useState<{ version: number; audiences: ReportPreviewAudience[] }>({ version: report.version, audiences: [] });
 
   const isIncident = report.type === "INCIDENT";
@@ -175,14 +184,20 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
   const outcomeEditor = canReview && isIncident && incident.data ? <OutcomeCard detail={incident.data} /> : null;
   // 결과 분류를 저장하면 서버가 검토 대기 보고서의 본문 "결과 확인"을 다시 채웁니다(판 번호는 그대로).
   // 처음 받은 값과 달라지면 보고서를 다시 받아, 칩과 본문이 서로 다른 값을 보이지 않게 합니다(PR 1077 검토 지적).
+  // 전달본의 "결과 확인"도 바뀌므로 열어 본 표시를 지웁니다(이슈 1131). 다른 사람이 바꿔 실시간으로 받은 때에는
+  // 옛 전달본이 다시 "열어 봄"으로 표시되거나 그대로 승인되지 않게, 열려 있던 미리 보기와 승인 확인 창도 닫습니다.
   const savedOutcome = incident.data ? `${incident.data.id}:${incident.data.outcome ?? ""}:${incident.data.falseAlarmReason ?? ""}` : null;
   const seenOutcome = useRef<string | null>(null);
   useEffect(() => {
     if (savedOutcome === null) return;
     const before = seenOutcome.current;
     seenOutcome.current = savedOutcome;
-    if (before !== null && before !== savedOutcome && before.split(":")[0] === savedOutcome.split(":")[0]) onReload();
-  }, [savedOutcome, onReload]);
+    if (before === null || before === savedOutcome || before.split(":")[0] !== savedOutcome.split(":")[0]) return;
+    setSeen({ version: report.version, audiences: [] });
+    setPreviewing(null);
+    setConfirming(false);
+    onReload();
+  }, [savedOutcome, onReload, report.version]);
 
   const approveNote = !isIncident
     ? report.isInputChanged
@@ -196,10 +211,10 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
 
   const editor: Editor = {
     busy: edit.isPending,
-    save: async (path, text) => {
+    save: async (changes) => {
       setFailure(null);
       try {
-        await edit.mutateAsync({ version: report.version, changes: [{ path, text }] });
+        await edit.mutateAsync({ version: report.version, changes });
         return true;
       } catch (error) {
         const isStale = error instanceof ApiError && error.code === "REPORT_VERSION_CONFLICT";
@@ -251,7 +266,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
 
   return (
     <>
-      <TopBand report={report} showDate={!hasDailyBody} />
+      <TopBand report={report} showDate={!hasDailyBody} onRegenerate={canReview ? () => setRegenerating(true) : undefined} />
       {failure ? (
         <Alert tone="danger" title={failure.title}>
           {failure.message}
@@ -277,47 +292,42 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
       ) : null}
       {report.rejection ? <RejectionNotice rejection={report.rejection} /> : null}
       <EditorContext.Provider value={canReview ? editor : null}>
-        <BodyAndEvidence body={body} evidence={<Evidence report={report} />} />
+        <BodyAndEvidence body={body} evidence={<Evidence report={report} />} split={canReview} />
       </EditorContext.Provider>
       {outcomeEditor}
       <div className="flex flex-col gap-2">
         {isIncident && report.incidentId ? (
-          <Button block variant="secondary" onClick={() => navigate(ROUTES.incident(report.incidentId!))}>
+          <Button block variant="secondary" className="cn-act-gray" onClick={() => navigate(ROUTES.incident(report.incidentId!))}>
             사건 기록 보기
           </Button>
         ) : null}
         {canReview ? (
-          <>
+          <div className="flex gap-2">
             {(["AGENCY", "GUARDIAN"] as const).map((audience) => (
-              <Button key={audience} block variant="secondary" onClick={() => setPreviewing(audience)}>
+              <Button key={audience} variant="secondary" size="medium" className="cn-act-gray flex-1" onClick={() => setPreviewing(audience)}>
                 {AUDIENCE_LABEL[audience]} 미리 보기
               </Button>
             ))}
-            {approveNote ? <p className="text-meta text-fg-subtle">{approveNote}</p> : null}
-            <Button block variant="primary" disabled={approveNote !== null || edit.isPending} onClick={() => setConfirming(true)}>
-              승인
-            </Button>
-            {/* 반려는 일일 리포트와 사건 보고서(`P1`, F-RPT-06 끝, G-96, #178) 모두에 둡니다. */}
-            <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRejecting(true)}>
-              반려
-            </Button>
-            {/* 다시 생성은 일일 리포트·사건 보고서 모두에 둡니다(F-RPT-10, 05장 SW-031, 부록 B 227번). */}
-            <Button block variant="secondary" disabled={edit.isPending} onClick={() => setRegenerating(true)}>
-              다시 생성
-            </Button>
-          </>
+          </div>
         ) : null}
         {isSocialWorker && ["APPROVED", "DELIVERED", "DELIVERY_FAILED"].includes(report.status) ? (
-          <Button block variant="secondary" onClick={() => navigate(ROUTES.reportDeliveries(report.id))}>
+          <Button block variant="secondary" className="cn-act-gray" onClick={() => navigate(ROUTES.reportDeliveries(report.id))}>
             전달 현황
           </Button>
         ) : null}
-        {isSocialWorker ? (
-          <Button block variant="secondary" onClick={onBack}>
-            목록으로
-          </Button>
-        ) : null}
       </div>
+      {/* 승인은 오른쪽 초록, 반려는 왼쪽 회색으로 화면 맨 아래에 고정합니다(12/22 사용자 결정). 목록으로는 위쪽 뒤로 가기가 대신합니다.
+          반려는 일일 리포트와 사건 보고서(`P1`, F-RPT-06 끝, G-96, #178) 모두에 둡니다. */}
+      {canReview ? (
+        <ActionBar label="검토" note={approveNote}>
+          <Button variant="secondary" className="cn-act-gray" disabled={edit.isPending} onClick={() => setRejecting(true)}>
+            반려
+          </Button>
+          <Button variant="primary" disabled={approveNote !== null || edit.isPending} onClick={() => setConfirming(true)}>
+            승인
+          </Button>
+        </ActionBar>
+      ) : null}
       {rejecting ? (
         <ReportRejection
           reportId={report.id}
@@ -335,8 +345,8 @@ function ReportContent({ report, canReview, isSocialWorker, onReload, onBack }: 
         onCancel={() => setRegenerating(false)}
         busy={regenerate.isPending}
       >
-        <p>고친 내용은 새 판에 들어가지 않습니다.</p>
-        <p>지금 본문은 이전 판으로 남고, 보고서를 처음부터 다시 만듭니다.</p>
+        <p>보고서를 처음부터 다시 만듭니다.</p>
+        <p>직접 고친 내용은 새 보고서에 들어가지 않고, 변경 기록에만 남습니다.</p>
       </ConfirmDialog>
       <ConfirmDialog
         open={confirming}

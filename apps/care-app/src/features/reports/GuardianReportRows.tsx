@@ -1,5 +1,5 @@
 import type { GuardianReportListItem } from "@ai-care/contracts";
-import { Badge, Icon, IconRow, formatKstDate } from "@ai-care/ui";
+import { Badge, RowLink, formatKstDate } from "@ai-care/ui";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../routes.js";
 import { REPORT_TYPE_LABEL } from "./labels.js";
@@ -11,34 +11,39 @@ export function GuardianReportRows({ items, compact = false }: { items: readonly
       {items.map((item) => (
         <li key={item.id} className="border-b border-divider last:border-b-0">
           {compact ? (
-            <Link className="block py-3 no-underline" to={ROUTES.guardianReportView(item.id)}>
-              <IconRow
-                leading="file"
-                title={`${item.isTest ? "[테스트] " : ""}${REPORT_TYPE_LABEL[item.type]}`}
-                sub={
-                  <span className="flex flex-wrap items-center gap-2">
-                    {item.recipient.name} 님 • {formatKstDate(item.date)}
-                    {item.isNew ? <Badge tone="success">새 글</Badge> : null}
-                  </span>
-                }
-              />
-            </Link>
+            // 홈의 짧은 줄도 보고서 목록과 같은 RowLink 모양(아이콘 없음, 12/21 사용자 결정)
+            <RowLink
+              as={Link}
+              to={ROUTES.guardianReportView(item.id)}
+              title={`${item.isTest ? "[테스트] " : ""}${REPORT_TYPE_LABEL[item.type]}`}
+              chips={
+                <>
+                  <span className="cn-rowlink-meta">{`${item.recipient.name} 님 • ${formatKstDate(item.date)}`}</span>
+                  {item.isNew ? <Badge tone="success">새 글</Badge> : null}
+                </>
+              }
+            />
           ) : (
-          <Link className="flex flex-col gap-1 py-3 text-fg-strong no-underline" to={ROUTES.guardianReportView(item.id)}>
-            <span className="flex items-center justify-between gap-3">
-              <strong>
+          <RowLink
+            as={Link}
+            to={ROUTES.guardianReportView(item.id)}
+            title={
+              <>
                 {item.isTest ? "[테스트] " : ""}
-                {formatKstDate(item.date)}
-              </strong>
-              <Icon name="angle" className="cn-chevron" />
-            </span>
-            <span className="flex flex-wrap items-center gap-2">
-              <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
-              {item.isNew ? <Badge tone="success">새 글</Badge> : null}
-              <span className="text-meta text-fg-subtle">{item.recipient.name}</span>
-            </span>
+                {/* 달 제목(2026년 12월) 아래 줄이라 연도·달을 되풀이하지 않고 "12월 20일"만 보입니다. */}
+                {`${Number(item.date.slice(5, 7))}월 ${Number(item.date.slice(8, 10))}일`}
+              </>
+            }
+            chips={
+              <>
+                <Badge tone="gray">{REPORT_TYPE_LABEL[item.type]}</Badge>
+                {item.isNew ? <Badge tone="success">새 글</Badge> : null}
+                <span className="cn-rowlink-meta">{item.recipient.name}</span>
+              </>
+            }
+          >
             <span>{item.summaryLine}</span>
-          </Link>
+          </RowLink>
           )}
         </li>
       ))}

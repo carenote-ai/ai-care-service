@@ -27,6 +27,15 @@
     --cn-fs-big: var(--krds-mobile-font-size-heading-medium);
     --cn-fs-huge: var(--krds-mobile-font-size-display-small);
   }
+.cn-appbar + .cn-shell-body,
+  .cn-shell-main > .cn-shell-body {
+    padding-top: var(--krds-padding-2);
+  }
+  /* 제목 줄 아래에 띠(긴급 띠 등)가 있으면 띠와 본문 사이는 16px을 띄웁니다(12/22 사용자 지적: 칩이 띠에 붙어 보임) */
+  .cn-band + .cn-shell-body,
+  .cn-appbar + .cn-band + .cn-shell-body {
+    padding-top: var(--cn-space-4);
+  }
 :root,
   .krds-btn,
   .krds-input,
@@ -76,9 +85,9 @@
     border-color: transparent;
     border-radius: var(--krds-radius-medium3);
   }
-  /* 화면 제목 줄: 높이 56px, 회색 바탕 위에서는 아래 선 없이 */
+  /* 화면 제목 줄: 높이 48px(12/21 사용자 지적으로 56 → 48), 회색 바탕 위에서는 아래 선 없이 */
   .cn-appbar {
-    min-height: var(--krds-size-height-8);
+    min-height: var(--krds-size-height-7);
   }
   :root:not([data-krds-mode="high-contrast"]) .cn-appbar {
     border-bottom-color: transparent;
@@ -220,7 +229,12 @@
   /* 칩: 테두리 없이 회색 채움, 고르면 primary 채움에 흰 글자 */
   :root:not([data-krds-mode="high-contrast"]) .krds-form-chip {
     --krds-form-chip--color-border: transparent;
-    --krds-form-chip--color-action: var(--cn-track);
+    /* 고르지 않은 칩 회색은 고르는 칸(cn-choices)·입력 칸과 같은 --cn-page-gray(12/21 사용자 결정: 화면마다 회색이 달랐음).
+       누를 수 없는 칩도 같은 회색, 테두리 없이 글자만 옅게 */
+    --krds-form-chip--color-action: var(--cn-page-gray);
+    --krds-form-chip--color-action-disabled: var(--cn-page-gray);
+    --krds-form-chip--color-border-disabled: transparent;
+    --krds-form-chip--color-text-disabled: var(--cn-fg-subtle);
     --krds-form-chip--color-border-checked: transparent;
     --krds-form-chip--color-action-checked: var(--cn-primary);
     --krds-form-chip--color-text-checked: var(--krds-light-color-text-inverse-static);
@@ -246,5 +260,15 @@
   }
 .krds-badge:not(.dot):not(.number) {
     border-radius: var(--krds-radius-medium1);
+  }
+  /* 앱 전체 칩(Badge 기본 크기) 한 가지 모양(12/21 사용자 결정): 높이 20px, 좌우 6px, 글자 12px.
+     역할(생활지원사·사회복지사·보호자)과 화면에 상관없이 Badge 부품을 쓰면 이 모양입니다.
+     큰 칩(size="large")과 아래 탭의 건수 표시는 따로 둡니다. 화면마다 크기를 덮어쓰지 않습니다. */
+  .krds-badge:not(.dot):not(.number):not(.large):not(.cn-tab-badge) {
+    height: 2rem;
+    min-height: 2rem;
+    padding: 0 var(--cn-space-2);
+    font-size: 1.2rem;
+    line-height: 2rem;
   }
 }

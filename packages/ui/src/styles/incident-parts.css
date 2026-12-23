@@ -153,7 +153,7 @@
   line-height: 2rem;
 }
 .cn-alertcard-title {
-  margin: 0.6rem 0 0;
+  margin: var(--cn-space-2) 0 0;
   color: var(--cn-fg-strong);
   font-size: 3.2rem;
   font-weight: 600;
@@ -162,12 +162,13 @@
 }
 .cn-alertcard-name {
   margin: 0.4rem 0 0;
-  color: var(--cn-fg);
-  font-size: 1.8rem;
-  line-height: 2.6rem;
+  color: var(--cn-fg-strong);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 2.8rem;
 }
 .cn-alertcard-meta {
-  margin: 0.2rem 0 0;
+  margin: var(--cn-space-1) 0 0;
   color: var(--cn-fg-subtle);
   font-size: 1.4rem;
   line-height: 2.2rem;
@@ -187,16 +188,16 @@
 .cn-alertcard-label,
 .cn-alertcard-after {
   color: var(--cn-fg-subtle);
-  font-size: 1.3rem;
+  font-size: 1.4rem;
   line-height: 2rem;
 }
 .cn-alertcard-after {
-  margin-top: 0.2rem;
+  margin-top: var(--cn-space-1);
 }
 .cn-alertcard-time {
   color: var(--cn-fg-strong);
   font-size: 3.2rem;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 4rem;
   font-variant-numeric: tabular-nums;
 }
@@ -209,11 +210,20 @@
 }
 .cn-alertcard-note small {
   display: block;
-  margin-top: 0.2rem;
+  margin-top: var(--cn-space-1);
   color: var(--cn-fg-subtle);
   font-size: 1.3rem;
   font-weight: 400;
   line-height: 2rem;
+}
+/* 서버가 준 알림 본문: 옅은 회색 상자에 진한 글자로 보조 글자와 구분하고, 위 내용·아래 버튼과 16px씩 띄웁니다(12/22 사용자 지적: 버튼에 붙고 강약이 없음). 작은 카드(compact)는 상자를 쓰지 않습니다. */
+.cn-alertcard.large .cn-alertcard-msg {
+  width: 100%;
+  margin: var(--cn-space-4) 0;
+  padding: var(--cn-space-3) var(--cn-space-4);
+  background: var(--cn-track);
+  border-radius: var(--krds-radius-medium2, 0.8rem);
+  color: var(--cn-fg-strong);
 }
 .cn-alertcard-msg {
   margin: 0;
@@ -238,7 +248,7 @@
   display: flex;
   align-items: center;
   gap: 1.2rem;
-  padding: 1.4rem 1.6rem;
+  padding: var(--cn-space-4) 1.6rem;
   border-radius: var(--cn-card-radius);
   background: var(--cn-surface);
 }
@@ -251,7 +261,7 @@
 .cn-alertcard.compact .cn-alertcard-title {
   display: flex;
   align-items: baseline;
-  gap: 0.6rem;
+  gap: var(--cn-space-1);
   margin: 0;
   font-size: 1.6rem;
   line-height: 2.4rem;
@@ -289,10 +299,10 @@
 }
 .cn-filters {
   display: flex;
-  gap: 0.6rem;
+  gap: var(--cn-space-1);
   /* 옆으로 스크롤하는 줄이라 칩의 초점 테두리가 위에서 잘리지 않게 자리를 둠 */
-  padding: 0.6rem 0.6rem 0.4rem;
-  margin: -0.6rem -0.6rem -0.8rem;
+  padding: var(--cn-space-2) var(--cn-space-2) 0.4rem;
+  margin: -0.8rem -0.8rem -0.8rem;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -302,7 +312,7 @@
   align-items: center;
   gap: 0.4rem;
   min-height: 3.2rem;
-  padding: 0 1rem 0 1.4rem;
+  padding: 0 var(--cn-space-3) 0 var(--cn-space-4);
   border: 0.15rem solid transparent;
   border-radius: var(--krds-radius-max);
   background: var(--cn-track);
@@ -329,10 +339,10 @@
   color: var(--cn-fg-strong);
   font-weight: 600;
 }
-/* 아직 고르지 않은 필터: 회색 바탕 위에서도 보이게 흰 면과 옅은 테두리(시안은 흰 머리 위라 회색 면이었음) */
+/* 아직 고르지 않은 필터: 회색 바탕(--cn-page-gray) 위에서 보이는 --cn-track 면, 테두리 없음(12/22 규칙) */
 .cn-filters button:not(.on) {
-  border-color: var(--cn-divider);
-  background: var(--cn-surface);
+  border-color: transparent;
+  background: var(--cn-track);
 }
 .cn-menu {
   position: absolute;
@@ -345,7 +355,7 @@
   min-width: 13rem;
   max-width: 18rem;
   margin: 0;
-  padding: 0.6rem;
+  padding: var(--cn-space-2);
   border-radius: 1.2rem;
   background: var(--cn-surface);
   box-shadow: 0 0 0 0.1rem rgb(17 24 39 / 0.06), 0 0.8rem 2.4rem rgb(17 24 39 / 0.14);
@@ -369,7 +379,7 @@
   width: 0;
   min-width: 100%;
   min-height: 4rem;
-  margin-bottom: 0.6rem;
+  margin-bottom: var(--cn-space-2);
   padding: 0 1.2rem 0 3.6rem;
   border: 0;
   border-radius: 0.8rem;
@@ -434,7 +444,7 @@
 .cn-listgroup-title {
   display: flex;
   align-items: baseline;
-  gap: 0.6rem;
+  gap: var(--cn-space-1);
   margin: 0;
   padding: 0 0.4rem;
   color: var(--cn-fg-strong);
@@ -451,17 +461,19 @@
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0 1.6rem;
+  padding: 0 var(--cn-card-pad-x);
   list-style: none;
   border-radius: var(--cn-card-radius);
   background: var(--cn-surface);
-  box-shadow: var(--cn-card-shadow);
+  /* 일반 카드(cn-card)와 같은 모양: 그림자 대신 같은 테두리·높이 값 */
+  border: var(--cn-line) solid var(--cn-card-border);
+  box-shadow: var(--cn-elev);
 }
 .cn-listrow {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 1.4rem 0;
+  gap: var(--cn-row-gap);
+  padding: var(--cn-row-pad-y) 0;
   border-bottom: var(--cn-line) solid var(--cn-divider);
   color: inherit;
   text-decoration: none;
@@ -474,39 +486,41 @@
   flex-direction: row;
   align-items: center;
   gap: 1.2rem;
-  padding: 1.4rem 1.6rem;
-  border: 0;
+  /* 아래 목록 카드(cn-listcard)와 같은 여백·테두리·그림자 */
+  padding: var(--cn-row-pad-y) var(--cn-card-pad-x);
+  border: var(--cn-line) solid var(--cn-card-border);
   border-radius: var(--cn-card-radius);
   background: var(--cn-surface);
-  box-shadow: var(--cn-card-shadow);
+  box-shadow: var(--cn-elev);
 }
 .cn-listrow-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: var(--cn-space-1);
 }
 .cn-listrow-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.6rem;
+  gap: 0.4rem var(--cn-space-1);
 }
-/* 목록 줄의 종류 배지: 낮게, 이름과 2px 더 띄움 */
-.cn-listrow-head .krds-badge {
-  min-height: 2rem;
-  padding: 0 0.8rem;
-  line-height: 2rem;
-}
+/* 목록 줄의 종류 배지: 크기는 공통 칩 규칙, 이름과 2px 더 띄움 */
 .cn-listrow-head .cn-listrow-name + .krds-badge {
-  margin-left: 0.2rem;
+  margin-left: var(--cn-space-1);
+}
+/* 이름 줄 아래로 내린 배지 줄(사건 목록) */
+.cn-listrow-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cn-chip-gap);
 }
 .cn-listrow-name {
   color: var(--cn-fg-strong);
-  font-size: 1.6rem;
-  font-weight: 600;
-  line-height: 2.4rem;
+  font-size: var(--cn-row-name-size);
+  font-weight: var(--cn-row-name-weight);
+  line-height: var(--cn-row-name-line);
 }
 .cn-listrow-state {
   color: var(--tone-lite, var(--cn-fg));
@@ -516,8 +530,33 @@
 }
 .cn-listrow-meta {
   color: var(--cn-fg-subtle);
-  font-size: 1.3rem;
+  font-size: var(--cn-row-meta-size);
   line-height: 2rem;
+}
+/* 줄 안의 줄: 감지 시각·카메라 줄과 조치·결과 줄을 나누고 위아래를 4px 띄웁니다. 이름표(조치·결과)는 보조 글자, 값은 진하게 */
+.cn-listrow-meta .cn-listrow-line {
+  display: block;
+}
+.cn-listrow-meta .cn-listrow-action {
+  display: flex;
+  align-items: center;
+  gap: var(--cn-space-1);
+  margin-top: var(--cn-space-1);
+}
+.cn-listrow-meta .cn-listrow-action b {
+  color: var(--cn-fg-strong);
+  font-weight: 600;
+}
+/* "결과" 이름표는 글자가 아니라 CSS로 그려 읽기 이름이 겹치지 않게 합니다(읽기 이름은 칩 안 sr-only) */
+.cn-listrow-meta .cn-listrow-key-result {
+  margin-left: var(--cn-space-4);
+}
+.cn-listrow-meta .cn-listrow-key-result::before {
+  content: "결과";
+}
+/* 조치 글자 뒤에 붙는 결과 칩 */
+.cn-listrow-meta .cn-listrow-outcome {
+  margin-left: var(--cn-space-1);
 }
 /* 요약 줄에서 평소와 다른 값은 진하게, 알림 대상 값은 빨강 (CW-040) */
 .cn-listrow-meta b.alert {
@@ -576,8 +615,8 @@
 .cn-stats > div {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 1rem 1.2rem;
+  gap: var(--cn-space-1);
+  padding: var(--cn-space-3) 1.2rem;
   border-radius: 1rem;
   background: var(--cn-page-gray);
 }
@@ -594,6 +633,12 @@
   line-height: 2.4rem;
   font-variant-numeric: tabular-nums;
 }
+/* 측정값의 단위: 숫자보다 작은 보조 글자(12/22 사용자 지적) */
+.cn-stats-unit {
+  color: var(--cn-fg-subtle);
+  font-size: var(--cn-row-meta-size);
+  font-weight: var(--krds-font-weight-regular);
+}
 
 /* ---------- 아래에서 올라오는 창(Modal placement="bottom") ---------- */
 .krds-modal.cn-sheet {
@@ -606,6 +651,13 @@
   max-width: var(--cn-frame-width);
   margin: 0;
   animation: cn-sheet-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* KRDS 창 틀은 높이를 화면에서 48px 뺀 값으로 잡고 내용을 가운데에 둡니다. 아래 창은 내용 높이만큼만 잡아 바닥에 붙입니다(12/22 사용자 지적: 중간에 떠 있음). */
+.krds-modal.cn-sheet .modal-dialog {
+  height: auto;
+  min-height: 0;
+  max-height: calc(100dvh - 4.8rem);
+  align-items: flex-end;
 }
 .krds-modal.cn-sheet .modal-content {
   border-radius: 2rem 2rem 0 0;
@@ -672,7 +724,7 @@
 .cn-wincount {
   display: inline-block;
   margin-left: 0.8rem;
-  padding: 0.2rem 1rem;
+  padding: var(--cn-space-1) var(--cn-space-3);
   border-radius: var(--krds-radius-max);
   background: var(--cn-fg-strong);
   color: var(--cn-fg-on-fill);
@@ -753,7 +805,36 @@
   color: var(--cn-fg);
   font-weight: 500;
 }
+/* 회색 재생 칸(cn-media) 위의 보조 버튼은 바탕과 같은 회색이 되어 안 보이므로 흰색 */
+.cn-media .krds-btn.secondary.cn-act-gray {
+  background: var(--cn-surface);
+}
 .krds-btn.secondary.cn-act-gray:disabled {
   color: var(--cn-fg-subtle);
   opacity: 0.55;
+}
+
+/* ---------- 조치 확인 창 글자 위계(12/22 사용자 지적: 이름 28px이 창 제목 19px보다 커서 뒤집혀 있음) ----------
+ * 창 제목 17px < 대상자 이름 20px(가장 중요: 다른 집 사건에 조치하는 것을 막음) > 조치 문구 16px(초록) > 설명 14px(회색) */
+.krds-modal.cn-sheet .modal-header .modal-title {
+  font-size: 1.7rem;
+}
+.cn-confirm-name {
+  margin: 0;
+  color: var(--cn-fg-strong);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 2.8rem;
+}
+.cn-confirm-headline {
+  margin: 0;
+  color: var(--cn-fg-primary);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.4rem;
+}
+.cn-confirm-detail {
+  margin: 0;
+  color: var(--cn-fg-subtle);
+  font-size: 1.4rem;
 }

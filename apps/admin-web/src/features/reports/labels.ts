@@ -153,4 +153,23 @@ export const REPORT_SECTION_LABEL: Record<string, string> = {
   actions: "조치",
   hospital: "병원",
   guardianContactResult: "보호자 연락 결과",
+  plan: "향후 계획",
+  // 사건 보고서의 요약·감지 근거·처리 결과 안쪽 칸(`packages/shared`의 `incident-content.ts`가 만드는 이름)
+  who: "누가",
+  when: "언제",
+  where: "어디서",
+  what: "무엇을",
+  how: "어떻게",
+  why: "왜",
+  score: "점수",
+  verification: "서버 확인",
+  features: "감지 특징",
+  devices: "감지 기기",
+  closedBy: "종료한 사람",
+  closedAt: "종료 시각",
+  testMark: "구분",
+  falseAlarmReason: "오탐 사유",
 };
+
+/** 이상 소견이 가리키는 기록의 종류(`refType`) */
+export const REF_TYPE_LABEL: Record<string, string> = { INCIDENT: "사건", VISIT_LOG: "안부확인" };

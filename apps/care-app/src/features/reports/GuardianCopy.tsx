@@ -1,5 +1,5 @@
 import type { GuardianDailyReportCopy, GuardianIncidentReportCopy, GuardianReportAgency, IncidentType } from "@ai-care/contracts";
-import { ButtonLink, Card, HourBars, Icon, InfoRows, formatKstDate, formatKstDateTime } from "@ai-care/ui";
+import { Card, HourBars, IconRow, InfoRows, formatKstDate, formatKstDateTime, formatKstTime } from "@ai-care/ui";
 import { INCIDENT_HANDLING_LABEL, activityText, guardianEmotionText, healthText, mealText, medicationText } from "./labels.js";
 
 // 보호자용 전달본이 받는 사람에게 보이는 모습 (명세 05장 `GD-031`). 전달본 미리 보기(`SW-034`)와 같이 씁니다.
@@ -17,19 +17,41 @@ function dayPartBars(hourly: GuardianDailyReportCopy["activity"]["hourly"]) {
   });
 }
 
-/** 기관명과 기관 대표 연락처(담당자 개인 번호가 아님) */
+/**
+ * 있었던 일의 줄. 같은 날 같은 종류가 여러 번이면 줄만 보고는 왜 반복되는지 알 수 없어서(12/21 사용자 지적):
+ * - 시각이 있는 사건은 시각 순으로 한 줄씩, 맨 앞에 시각(보고서가 하루치라 날짜는 뺌)을 둡니다. 예: `10:56 · 낙상 의심 · 오탐 처리`
+ * - 시각이 없는 사건(시각을 담기 전에 만든 보고서)은 종류·처리가 같은 것끼리 한 줄로 묶고 건수를 붙입니다. 예: `낙상 의심 · 7건`
+ * - 같은 분에 같은 사건이 겹쳐도 한 줄로 묶고 건수를 붙입니다.
+ */
+export function incidentLines(incidents: GuardianDailyReportCopy["incidents"]): string[] {
+  const text = (i: GuardianDailyReportCopy["incidents"][number]) =>
+    [INCIDENT_TYPE[i.type], i.handling ? INCIDENT_HANDLING_LABEL[i.handling] : null].filter(Boolean).join(" · ");
+  const timed = incidents
+    .filter((i) => i.detectedAt)
+    .sort((a, b) => Date.parse(a.detectedAt!) - Date.parse(b.detectedAt!))
+    .map((i) => `${formatKstTime(i.detectedAt!)} · ${text(i)}`);
+  const untimed = incidents.filter((i) => !i.detectedAt).map(text);
+  // 글자가 같은 줄(같은 분의 같은 사건, 시각 없는 같은 사건)은 한 줄로 묶고 건수를 붙입니다.
+  const counts = new Map<string, number>();
+  for (const line of [...timed, ...untimed]) counts.set(line, (counts.get(line) ?? 0) + 1);
+  return [...counts].map(([line, n]) => (n > 1 ? `${line} · ${n}건` : line));
+}
+
+/** 기관명과 기관 대표 연락처(담당자 개인 번호가 아님). 보호자 홈(`GD-010`)과 같은 아이콘 줄 모양입니다. */
 function Contact({ agency }: { agency: GuardianReportAgency }) {
   return (
     <Card title="기관 연락처" titleAs="h3">
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-bold text-fg-strong">{agency.name}</span>
-        {agency.phone ? (
-          <ButtonLink size="small" variant="secondary" href={`tel:${agency.phone}`}>
-            <Icon name="call" />
-            {agency.phone}
-          </ButtonLink>
-        ) : null}
-      </div>
+      <ul>
+        <li>
+          {agency.phone ? (
+            <a className="cn-iconrow-link" href={`tel:${agency.phone}`} aria-label={`${agency.name} ${agency.phone} 전화 걸기`}>
+              <IconRow title={agency.name} sub={agency.phone} trailing="call-fill" />
+            </a>
+          ) : (
+            <p className="cn-subhead">{agency.name}</p>
+          )}
+        </li>
+      </ul>
     </Card>
   );
 }
@@ -50,7 +72,9 @@ export function GuardianDailyView({ copy }: { copy: GuardianDailyReportCopy }) {
             { label: "식사", value: mealText(s.meal) },
             { label: "복약", value: medicationText(s.medication) },
             { label: "정서", value: guardianEmotionText(s.emotion) },
-            { label: "서 있음 · 앉음 · 누움", value: `${p.standing}분 · ${p.sitting}분 · ${p.lying}분` },
+            { label: "서 있음", value: `${p.standing}분` },
+            { label: "앉음", value: `${p.sitting}분` },
+            { label: "누움", value: `${p.lying}분` },
           ]}
         />
       </Card>
@@ -70,12 +94,8 @@ export function GuardianDailyView({ copy }: { copy: GuardianDailyReportCopy }) {
       ) : null}
       {copy.incidents.length > 0 ? (
         <Card title="있었던 일" titleAs="h3">
-          {copy.incidents.map((i, n) => (
-            <p key={n}>
-              {[i.detectedAt ? formatKstDateTime(i.detectedAt) : null, INCIDENT_TYPE[i.type], i.handling ? INCIDENT_HANDLING_LABEL[i.handling] : null]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
+          {incidentLines(copy.incidents).map((line) => (
+            <p key={line}>{line}</p>
           ))}
         </Card>
       ) : null}

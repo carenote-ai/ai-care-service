@@ -2,7 +2,7 @@ import { ActionBar, AppFrame, Button, ConfirmDialog, Alert, ForbiddenNotice, Lis
 import { useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import type { DocumentDetailResponse } from "@ai-care/contracts";
-import { isForbidden } from "../../api/index.js";
+import { isInaccessible } from "../../api/index.js";
 import { useConfirmVisitLog, useDocument } from "../../features/documents/queries.js";
 import { buildExtractionView } from "../../features/documents/view.js";
 import { useRecipientDashboard } from "../../features/home/queries.js";
@@ -61,7 +61,7 @@ function Review({ detail, visitLogId }: { detail: DocumentDetailResponse; visitL
   const wasDraft = useRef(false);
   if (log.data?.status === "DRAFT") wasDraft.current = true;
 
-  if (log.isError && isForbidden(log.error)) return <ForbiddenNotice onHome={() => navigate(ROUTES.careWorkerHome)} />;
+  if (log.isError && isInaccessible(log.error)) return <ForbiddenNotice onHome={() => navigate(ROUTES.careWorkerHome)} />;
   if (log.isPending || schema.isPending || recipients.isPending) return <ListState state="loading" />;
   if (!log.data || !schema.data || !recipients.data) {
     return (
@@ -174,7 +174,7 @@ export function ExtractionReview() {
     <AppFrame title="추출 결과 확인" onBack={back}>
       {document.isPending ? (
         <ListState state="loading" />
-      ) : document.isError && isForbidden(document.error) ? (
+      ) : document.isError && isInaccessible(document.error) ? (
         <ForbiddenNotice onHome={() => navigate(ROUTES.careWorkerHome)} />
       ) : document.isError || !detail ? (
         <ListState state="error" onRetry={() => void document.refetch()} />

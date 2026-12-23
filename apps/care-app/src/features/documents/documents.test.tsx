@@ -31,7 +31,7 @@ describe("CW-030 PDF 업로드", () => {
     await openUpload();
     expect((screen.getByRole("button", { name: "업로드" }) as HTMLButtonElement).disabled).toBe(true);
     // 대상자는 값이 적힌 버튼(PickField)이고, 파일은 점선 상자 안의 입력입니다.
-    expect(screen.getByRole("button", { name: "대상자 고르세요" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "대상자 선택" })).toBeTruthy();
     expect(screen.getByText("PDF만 · 5MB, 10쪽 이하")).toBeTruthy();
   });
 

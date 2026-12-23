@@ -4,6 +4,7 @@ import { INCIDENT_SCENARIOS } from "../../mocks/incidentScenarios.js";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DailyReportContent } from "@ai-care/contracts";
+import { ApiError } from "../../api/index.js";
 import { createHarness, renderApp, router } from "../../testing/renderApp.js";
 
 afterEach(() => {
@@ -130,24 +131,26 @@ describe("SW-030 낙상 의심 이벤트 카드의 사건 보고서 링크", () 
     const card = await openReportWithIncidents([withIncident(INCIDENT_REPORT_ID)]);
     const link = await within(card).findByRole("link", { name: "사건 보고서 보기" });
     expect(link.getAttribute("href")).toBe(`/sw/reports/${INCIDENT_REPORT_ID}`);
-    expect(card.textContent).toContain("FALL-20261209-0099");
+    expect(card.textContent).toContain("낙상 의심 ·");
+    // 사건 번호는 읽는 사람에게 뜻이 없어 보이지 않습니다(12/23 사용자 결정).
+    expect(card.textContent).not.toContain("FALL-");
   });
 
   it("reportId가 null이면(사건 보고서를 아직 만들기 전) 링크 없이 사건 줄만 보인다", async () => {
     const card = await openReportWithIncidents([withIncident(null)]);
-    expect(await within(card).findByText(/FALL-20261209-0099/)).toBeTruthy();
+    expect(await within(card).findByText(/낙상 의심 ·/)).toBeTruthy();
     expect(within(card).queryByRole("link")).toBeNull();
     expect(card.textContent).not.toContain("사건 보고서 보기");
   });
 
   it("사건이 둘이고 하나만 reportId가 있으면 링크는 그 줄에만 한 개 있다", async () => {
-    const other = { ...withIncident(null), incidentId: "80000000-0000-4000-8000-000000000998", displayNo: "FALL-20261209-0098" };
+    const other = { ...withIncident(null), incidentId: "80000000-0000-4000-8000-000000000998", displayNo: "LYING-20261209-0098", type: "LYING_LONG" as const };
     const card = await openReportWithIncidents([withIncident(INCIDENT_REPORT_ID), other]);
     const links = await within(card).findAllByRole("link", { name: "사건 보고서 보기" });
     expect(links).toHaveLength(1);
     const lineWithLink = links[0]!.closest("li")!;
-    expect(lineWithLink.textContent).toContain("FALL-20261209-0099");
-    expect(lineWithLink.textContent).not.toContain("FALL-20261209-0098");
+    expect(lineWithLink.textContent).toContain("낙상 의심");
+    expect(lineWithLink.textContent).not.toContain("장시간 누움");
   });
 
   it("누르면 그 보고서 화면으로 이동한다(사건 보고서 5번)", async () => {
@@ -248,7 +251,9 @@ describe("SW-030 보고서끼리 이동할 때 화면 상태", () => {
     await goTo(reportPath(DAILY_KIM));
     fireEvent.click(await screen.findByRole("button", { name: "승인" }));
     await confirmApproval();
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "보고서 검토" })).toBeNull()); // 승인하면 목록으로
+    // 승인하면 전달 현황(SW-033)으로 갑니다. 제목 "보고서 검토"가 사라지는 것만 기다리면, 보고서를 다시 받아 제목이
+    // "보고서 보기"로 바뀐 순간에 통과해 아래 이동이 승인 뒤 이동보다 먼저 일어날 수 있습니다.
+    expect(await screen.findByRole("heading", { name: "전달 현황" })).toBeTruthy();
 
     await goTo(reportPath(DAILY_KIM));
     expect(await screen.findByText("이미 승인된 보고서입니다.")).toBeTruthy();
@@ -273,7 +278,7 @@ describe("SW-030·SW-031 다시 생성", () => {
     await goTo(reportPath(DAILY_KIM));
     fireEvent.click(await screen.findByRole("button", { name: "다시 생성" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("고친 내용은 새 판에 들어가지 않습니다.");
+    expect(dialog.textContent).toContain("직접 고친 내용은 새 보고서에 들어가지 않고, 변경 기록에만 남습니다.");
     expect(spy).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "다시 생성" }));
     await waitFor(() => expect(spy).toHaveBeenCalledWith("60000000-0000-4000-8000-000000000002"));
@@ -308,6 +313,91 @@ describe("SW-030·SW-031 다시 생성", () => {
     const reportGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/reports/${INCIDENT_REPORT_ID}`).length;
     await waitFor(() => expect(reportGets()).toBeGreaterThanOrEqual(2));
     expect(screen.getByText("기관용·보호자용 미리 보기를 모두 열어야 승인할 수 있습니다")).toBeTruthy();
+  });
+
+  describe("결과 분류와 미리 보기 (이슈 1131)", () => {
+    const PREVIEW_REQUIRED = "기관용·보호자용 미리 보기를 모두 열어야 승인할 수 있습니다";
+    const approveDisabled = () => (screen.getByRole("button", { name: "승인" }) as HTMLButtonElement).disabled;
+
+    /** 결과 분류가 "실제 낙상"인 사건의 보고서를 엽니다. */
+    async function openClassified() {
+      const harness = await loginAsSocialWorker();
+      const incident = harness.server.incidents.create({ ...INCIDENT_SCENARIOS.record, silent: true, outcome: "REAL_FALL" });
+      harness.server.reports.linkIncident(INCIDENT_REPORT_ID, incident.id);
+      await goTo(`/sw/reports/${INCIDENT_REPORT_ID}`);
+      expect(await screen.findByText(PREVIEW_REQUIRED)).toBeTruthy();
+      const reportGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/reports/${INCIDENT_REPORT_ID}`).length;
+      return { harness, incident, reportGets };
+    }
+
+    async function openPreview(name: string) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(/^받는 곳:/);
+      return dialog;
+    }
+
+    async function openBothPreviews() {
+      for (const name of ["기관용 미리 보기", "보호자용 미리 보기"]) {
+        fireEvent.click(within(await openPreview(name)).getByRole("button", { name: "닫기" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      }
+    }
+
+    it("미리 보기 둘을 연 뒤 분류를 바꾸면 승인이 꺼지고, 다시 열면 켜진다", async () => {
+      await openClassified();
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+
+      fireEvent.click(await screen.findByRole("radio", { name: "오탐" }));
+      expect(await screen.findByText(PREVIEW_REQUIRED)).toBeTruthy();
+      expect(approveDisabled()).toBe(true);
+
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+      expect(screen.queryByText(PREVIEW_REQUIRED)).toBeNull();
+    });
+
+    it("분류가 그대로면 사건과 보고서를 다시 받아도 승인이 켜져 있다", async () => {
+      const { harness, incident, reportGets } = await openClassified();
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+
+      const incidentGets = () => harness.server.requests.filter((r) => r.method === "GET" && r.path === `/incidents/${incident.id}`).length;
+      const before = { incident: incidentGets(), report: reportGets() };
+      act(() => void harness.server.incidents.update(incident.id, {}));
+      await waitFor(() => expect(incidentGets()).toBeGreaterThan(before.incident));
+      // 고치다 버전이 어긋나면 나오는 "새로 불러오기"로 보고서를 다시 받습니다. 버전이 같으므로 표시는 그대로입니다.
+      vi.spyOn(harness.services.api, "editReport").mockRejectedValueOnce(new ApiError("REPORT_VERSION_CONFLICT", "", 409, null, null));
+      fireEvent.click(screen.getByRole("button", { name: "원인 고치기" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "원인" }), { target: { value: "문턱에 걸림" } });
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      fireEvent.click(await screen.findByRole("button", { name: "새로 불러오기" }));
+      await waitFor(() => expect(reportGets()).toBeGreaterThan(before.report));
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+      expect(screen.queryByText(PREVIEW_REQUIRED)).toBeNull();
+    });
+
+    it("승인 확인 창이나 미리 보기가 열린 동안 다른 사람이 분류를 바꾸면 창이 닫히고 승인이 꺼진다", async () => {
+      const { harness, incident } = await openClassified();
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+
+      fireEvent.click(screen.getByRole("button", { name: "승인" }));
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      act(() => void harness.server.incidents.update(incident.id, { outcome: "FALSE_ALARM" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(approveDisabled()).toBe(true);
+      expect(harness.server.reports.approvals).toHaveLength(0);
+
+      await openBothPreviews();
+      await waitFor(() => expect(approveDisabled()).toBe(false));
+      await openPreview("보호자용 미리 보기");
+      act(() => void harness.server.incidents.update(incident.id, { outcome: "OTHER" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await screen.findByText(PREVIEW_REQUIRED)).toBeTruthy();
+      expect(approveDisabled()).toBe(true);
+    });
   });
 
   it("사건 보고서(SW-031)에도 다시 생성 버튼이 있다", async () => {
@@ -345,5 +435,87 @@ describe("SW-030 입력이 바뀜", () => {
     await confirmApproval();
     expect(await screen.findByText("승인하지 못했습니다")).toBeTruthy();
     expect(screen.getAllByText(GUIDE).length).toBeGreaterThan(0);
+  });
+});
+
+// 이슈 #1115: 검토 화면은 PC에서 본문과 근거를 두 칸으로, 모바일과 읽기 전용인 보고서 보기는 탭으로 보입니다(명세 05장 SW-030, 부록 B 381번).
+describe("SW-030 본문과 근거의 배치", () => {
+  async function openReport(isPc: boolean, status?: "DELIVERED") {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: isPc && query.includes("min-width"), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    const harness = createHarness();
+    renderApp("/", harness);
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await waitFor(() => expect(screen.queryByLabelText("로그인 ID")).toBeNull());
+    const original = harness.services.api.getReport.bind(harness.services.api);
+    if (status) vi.spyOn(harness.services.api, "getReport").mockImplementation(async (id: string) => ({ ...(await original(id)), status }));
+    await act(() => router.navigate!("/sw/reports/60000000-0000-4000-8000-000000000001"));
+    await screen.findByRole("heading", { name: "종합 상태" });
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("PC에서 검토하면 본문과 근거가 탭 없이 함께 보인다", async () => {
+    await openReport(true);
+    expect(screen.getByRole("region", { name: "본문" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "근거" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "근거" })).toBeNull();
+  });
+
+  it("모바일에서 검토하면 탭으로 보인다", async () => {
+    await openReport(false);
+    expect(screen.getByRole("tab", { name: "근거" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "근거" })).toBeNull();
+  });
+
+  it("검토가 끝난 보고서는 PC에서도 탭으로 보인다", async () => {
+    await openReport(true, "DELIVERED");
+    expect(screen.getByRole("tab", { name: "근거" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "근거" })).toBeNull();
+  });
+});
+
+// 12/23 사용자 결정: 권고 사항도 다른 카드처럼 제목 줄 오른쪽에 고치기 버튼 하나만 둡니다.
+describe("SW-030 권고 사항 고치기", () => {
+  async function openWithTwo() {
+    const harness = createHarness();
+    renderApp("/", harness);
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-W01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await waitFor(() => expect(screen.queryByLabelText("로그인 ID")).toBeNull());
+    const original = harness.services.api.getReport.bind(harness.services.api);
+    vi.spyOn(harness.services.api, "getReport").mockImplementation(async (id: string) => {
+      const detail = await original(id);
+      const recommendations = ["첫 권고", "둘째 권고"].map((text) => ({ text, basis: [] }));
+      return { ...detail, content: { ...(detail.content as DailyReportContent), recommendations } };
+    });
+    const edit = vi.spyOn(harness.services.api, "editReport");
+    await act(() => router.navigate!("/sw/reports/60000000-0000-4000-8000-000000000001"));
+    const card = (await screen.findByRole("heading", { name: "권고 사항" })).closest("section")!;
+    return { card, edit };
+  }
+
+  it("권고가 여러 건이어도 버튼은 하나이고, 바꾼 문장만 한 번에 보낸다", async () => {
+    const { card, edit } = await openWithTwo();
+    expect(within(card).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(card).getByRole("button", { name: "권고 사항 고치기" }));
+    expect(within(card).getAllByRole("textbox")).toHaveLength(2);
+    fireEvent.change(within(card).getByRole("textbox", { name: "권고 2" }), { target: { value: "고친 권고" } });
+    fireEvent.click(within(card).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(edit.mock.calls[0])).toContain(JSON.stringify([{ path: "recommendations.1.text", text: "고친 권고" }]));
+  });
+
+  it("문장을 비우면 저장할 수 없고, 바꾼 것이 없으면 보내지 않고 닫는다", async () => {
+    const { card, edit } = await openWithTwo();
+    fireEvent.click(within(card).getByRole("button", { name: "권고 사항 고치기" }));
+    const first = within(card).getByRole("textbox", { name: "권고 1" });
+    fireEvent.change(first, { target: { value: " " } });
+    expect((within(card).getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(first, { target: { value: "첫 권고" } });
+    fireEvent.click(within(card).getByRole("button", { name: "저장" }));
+    expect(within(card).queryByRole("textbox")).toBeNull();
+    expect(edit).not.toHaveBeenCalled();
   });
 });

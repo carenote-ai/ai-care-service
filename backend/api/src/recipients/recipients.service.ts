@@ -547,7 +547,8 @@ export function createRecipientsService(deps: RecipientsDeps) {
             throw appErrorOf("VALIDATION_FAILED", details);
           }
         }
-        const candidates = new Map((await repo.findUsersByIds(tx, userIds)).map((user) => [user.id, user]));
+        // 검사한 뒤 저장하기 전에 계정이 정지되면 정지된 계정이 1·2차로 남으므로, 계정 행을 잠그고 읽습니다(#1143).
+        const candidates = new Map((await repo.findUsersByIds(tx, userIds, { forShare: true })).map((user) => [user.id, user]));
         const issues: FieldIssue[] = [];
         requested.forEach((item, index) => {
           const user = candidates.get(item.userId);

@@ -65,12 +65,11 @@ export function BasicInfoTab({ recipient, assignments, agencyName, onChanged, on
           <p>카메라 위치를 확인하세요.</p>
         </Alert>
       ) : null}
-      <Card title="기본 정보" titleAs="h2">
+      {/* 성명·대상자 번호·상태는 화면 제목 줄에 있습니다. */}
+      <Card title="기본 정보" titleAs="h2" className="cn-admin-info">
         <InfoRows
           label="대상자 기본 정보"
           rows={[
-            { label: "대상자 번호", value: recipient.recipientCode },
-            { label: "성명", value: recipient.name },
             { label: "생년월일", value: formatKstDate(`${recipient.birthDate}T00:00:00+09:00`) },
             { label: "성별", value: genderLabel(recipient.gender) },
             { label: "주소(읍·면·동)", value: recipient.addressRegion },
@@ -88,7 +87,24 @@ export function BasicInfoTab({ recipient, assignments, agencyName, onChanged, on
         />
       </Card>
 
-      <Card title="운영 상태" titleAs="h2">
+      <Card
+        title="운영 상태"
+        titleAs="h2"
+        aside={
+          <span className="flex gap-2">
+            {recipient.status !== "INACTIVE" ? (
+              <Button variant="secondary" size="small" className="cn-act-danger" disabled={busy} onClick={() => setConfirmingEnd(true)}>
+                운영 종료
+              </Button>
+            ) : null}
+            {recipient.status !== "ACTIVE" ? (
+              <Button size="small" disabled={missing.length > 0 || busy} onClick={() => void changeStatus("ACTIVE")}>
+                운영 중으로 바꾸기
+              </Button>
+            ) : null}
+          </span>
+        }
+      >
         <p className="flex items-center gap-2">
           <span>지금 상태</span>
           <Badge tone={status.tone}>{status.label}</Badge>
@@ -107,35 +123,19 @@ export function BasicInfoTab({ recipient, assignments, agencyName, onChanged, on
           </Alert>
         ) : null}
 
-        {recipient.status !== "ACTIVE" ? (
-          <div className="flex flex-col gap-4">
-            {missing.length > 0 ? (
-              <Alert tone="warning" title="운영 중으로 바꾸려면 아래 조건을 채워야 합니다">
-                <ul aria-label="빠진 조건" className="list-disc pl-6">
-                  {missing.map((m) => (
-                    <li key={m}>{ACTIVATION_CONDITION_LABEL[m]}</li>
-                  ))}
-                </ul>
-                {missing.some((m) => m === "PRIORITY_ASSIGNED" || m === "PRIORITY_REACHABLE" || m === "SOCIAL_WORKER") ? (
-                  <Button variant="secondary" size="small" onClick={onShowAssignments}>
-                    배정 탭으로
-                  </Button>
-                ) : null}
-              </Alert>
-            ) : null}
-            <div>
-              <Button size="medium" disabled={missing.length > 0 || busy} onClick={() => void changeStatus("ACTIVE")}>
-                운영 중으로 바꾸기
+        {recipient.status !== "ACTIVE" && missing.length > 0 ? (
+          <div className="flex flex-col items-start gap-2">
+            <p className="text-meta text-fg-subtle">아래를 채우면 운영 중으로 바꿀 수 있습니다.</p>
+            <ul aria-label="빠진 조건" className="list-disc pl-6">
+              {missing.map((m) => (
+                <li key={m}>{ACTIVATION_CONDITION_LABEL[m]}</li>
+              ))}
+            </ul>
+            {missing.some((m) => m === "PRIORITY_ASSIGNED" || m === "PRIORITY_REACHABLE" || m === "SOCIAL_WORKER") ? (
+              <Button variant="secondary" size="small" className="cn-act-gray" onClick={onShowAssignments}>
+                배정 탭으로
               </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {recipient.status !== "INACTIVE" ? (
-          <div>
-            <Button variant="secondary" size="medium" disabled={busy} onClick={() => setConfirmingEnd(true)}>
-              운영 종료
-            </Button>
+            ) : null}
           </div>
         ) : null}
       </Card>

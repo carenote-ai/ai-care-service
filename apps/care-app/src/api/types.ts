@@ -56,6 +56,8 @@ export interface Me {
    * #86 전의 서버는 이 필드를 싣지 않으므로 없을 수도 있습니다.
    */
   rejectedReason?: string | null;
+  /** 임시 비밀번호로 초기화된 상태(`CM-011`, #163). 앱을 다시 열어 이어 가는 세션에서도 `CM-011`을 지키려고 봅니다. 옛 서버는 싣지 않습니다. */
+  mustChangePassword?: boolean;
 }
 
 /**
@@ -89,6 +91,8 @@ export type IncidentSummary = Pick<IncidentDetail, "id" | "type" | "status" | "i
   chain?: Pick<IncidentDetail["chain"], "step" | "timer" | "dueAt">;
   /** 호출한 담당자 본인에게 간 체인 알림(#314). 담당자 응답에만 있고, 긴급 창은 이 값이 생긴 때 소리·창을 냅니다(#405). */
   myNotification?: IncidentDetail["myNotification"];
+  /** 회복 확인 대기의 까닭(#1130). 옛 서버 응답에는 없습니다. */
+  recovery?: IncidentDetail["recovery"];
 };
 
 /**

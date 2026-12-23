@@ -1,5 +1,5 @@
 // 이슈 #84 완료 조건을 화면 흐름으로 확인합니다(가짜 서버, `src/testing/fakeServer.ts`).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -127,6 +127,19 @@ describe("AD-001 관리자 로그인", () => {
     expect(services.session.getAccessToken()).toBeNull();
     expect(server.hasCookie).toBe(true);
     expect(screen.queryByRole("heading", { name: "개요" })).toBeNull();
+  });
+
+  it("로그인이 만료돼 온 뒤 다시 시도하다 틀리면 만료 안내는 지우고 틀렸다는 안내만 보인다", async () => {
+    const server = new FakeServer();
+    const services = openPage(server, "/login");
+    await screen.findByRole("form", { name: "관리자 로그인" });
+    act(() => services.session.handleSessionLost());
+    expect(await screen.findByText("로그인이 만료됐습니다. 다시 로그인해 주세요.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("로그인 ID"), { target: { value: "TEST-A01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: `${TEST_PASSWORD}-wrong` } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    expect(await screen.findByText("로그인 ID 또는 비밀번호가 맞지 않습니다.")).toBeTruthy();
+    expect(screen.queryByText("로그인이 만료됐습니다. 다시 로그인해 주세요.")).toBeNull();
   });
 
   it("접근 토큰이 만료되면 쿠키로 한 번 갱신하고 원래 요청을 다시 보낸다", async () => {

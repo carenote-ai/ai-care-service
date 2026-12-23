@@ -120,7 +120,11 @@ export function verifyLiveKitWebhook(config: Pick<LiveKitConfig, "apiKey" | "api
 }
 
 export interface LiveKitRoomService {
-  /** 방을 지웁니다. 붙어 있던 송출·시청 연결이 모두 끊깁니다. 없는 방이면 성공으로 봅니다. 그 밖의 실패는 던집니다. */
+  /**
+   * 방을 지웁니다. 붙어 있던 송출·시청 연결이 모두 끊깁니다. 없는 방이면 성공으로 봅니다.
+   * 미디어 서버가 떠 있지 않아 연결이 거부돼도(`ECONNREFUSED`) 닫을 방이 없는 것이라 성공으로 봅니다(F-LIVE-03 5번, #1144).
+   * 그 밖의 실패(시간 초과, 주소 찾기 실패, 4xx·5xx)는 던집니다.
+   */
   deleteRoom(roomName: string): Promise<void>;
 }
 
@@ -137,6 +141,12 @@ export const liveRoomNameOf = (incidentId: string): string => `incident-${incide
 /** 방 지우기 요청의 제한 시간(ms). 명세에 값이 없어 상수로 둡니다. 미디어 서버가 느려도 종료 후처리가 오래 막히지 않게 합니다. */
 export const LIVEKIT_REQUEST_TIMEOUT_MS = 5_000;
 
+/** `fetch`가 연결 거부로 실패했는지. Node는 `TypeError("fetch failed")`를 던지고 까닭을 `cause.code`에 둡니다. */
+function isConnectionRefused(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ECONNREFUSED";
+}
+
 export function createLiveKitRoomService(config: LiveKitConfig, options: { fetch?: typeof fetch; nowSec?: () => number } = {}): LiveKitRoomService {
   const doFetch = options.fetch ?? fetch;
   const nowSec = options.nowSec ?? (() => Math.floor(Date.now() / 1000));
@@ -146,12 +156,21 @@ export function createLiveKitRoomService(config: LiveKitConfig, options: { fetch
     async deleteRoom(roomName) {
       // 방 지우기는 `roomCreate` 권한이 필요합니다. 이 요청 한 번에만 쓰는 짧은 토큰입니다.
       const token = signLiveKitToken(config, { identity: "carenote-api", ttlSec: 60, grant: { roomCreate: true, room: roomName }, nowSec: nowSec() });
-      const response = await doFetch(`${base}/twirp/livekit.RoomService/DeleteRoom`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ room: roomName }),
-        signal: AbortSignal.timeout(LIVEKIT_REQUEST_TIMEOUT_MS),
-      });
+      let response: Response;
+      try {
+        response = await doFetch(`${base}/twirp/livekit.RoomService/DeleteRoom`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ room: roomName }),
+          signal: AbortSignal.timeout(LIVEKIT_REQUEST_TIMEOUT_MS),
+        });
+      } catch (error) {
+        // 영상을 쓰지 않을 때는 미디어 서버를 0대로 둡니다. 받는 서버가 없으면 지울 방도 없습니다.
+        if (isConnectionRefused(error)) {
+          return;
+        }
+        throw error;
+      }
       if (response.ok || response.status === 404) {
         return;
       }

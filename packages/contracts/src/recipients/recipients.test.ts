@@ -324,12 +324,12 @@ describe("사용자 목록 GET /users?status=ACTIVE (F-RCP-03 1번)", () => {
     expect(UserListQuery.safeParse({ status: "DELETED" }).success).toBe(false);
   });
 
-  it("응답 항목에는 전화번호·로그인 ID·이메일이 없다", () => {
+  it("응답 항목에는 로그인 ID·이메일이 없다(전화번호는 관리자 목록 AD-021에만, #163)", () => {
     const item = { id: randomUUID(), name: "가상지원사01", role: "CARE_WORKER", status: "ACTIVE", agencyId: randomUUID() };
     expect(UserListItem.safeParse(item).success).toBe(true);
     expect(UserListItem.safeParse({ ...item, agencyId: null }).success).toBe(true);
     const keys = Object.keys(UserListItem.shape);
-    for (const forbidden of ["phone", "loginId", "email", "passwordHash"]) expect(keys, forbidden).not.toContain(forbidden);
+    for (const forbidden of ["loginId", "email", "passwordHash"]) expect(keys, forbidden).not.toContain(forbidden);
   });
 });
 

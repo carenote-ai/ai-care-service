@@ -1,7 +1,8 @@
 import { AgencyCreateRequest, type AgencyListItem, type AgencyUpdateRequest } from "@ai-care/contracts";
-import { Alert, Button, Card, ForbiddenNotice, ListState, TextInput } from "@ai-care/ui";
+import { Alert, Button, Card, ListState, TextInput } from "@ai-care/ui";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
+import { Forbidden } from "../../components/Forbidden.js";
 import { useServices } from "../../session/SessionProvider.js";
 
 type Field = keyof AgencyCreateRequest;
@@ -92,75 +93,25 @@ export function Agencies() {
   const title = editor?.agency ? "기관 수정" : "기관 등록";
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">기관</h1>
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>기관</h1>
+        {load.kind === "ready" && !editor ? (
+          <Button size="small" onClick={() => open(null)}>
+            기관 등록
+          </Button>
+        ) : null}
+      </div>
       {notice ? <Alert tone="success">{notice}</Alert> : null}
-      <Card
-        title="기관 목록"
-        titleAs="h2"
-        aside={
-          load.kind === "ready" ? (
-            <Button size="small" onClick={() => open(null)} disabled={saving}>
-              기관 등록
-            </Button>
-          ) : null
-        }
-      >
-        {load.kind === "loading" ? <ListState state="loading" /> : null}
-        {load.kind === "error" ? <ListState state="error" errorMessage="기관 목록을 불러오지 못했습니다." onRetry={() => void loadAll()} /> : null}
-        {load.kind === "forbidden" ? <ForbiddenNotice onHome={() => void loadAll()}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
-        {load.kind === "ready" && load.items.length === 0 ? (
-          <ListState
-            state="empty"
-            emptyMessage="등록된 기관이 없습니다."
-            emptyAction={
-              <Button variant="secondary" size="medium" onClick={() => open(null)}>
-                기관 등록
-              </Button>
-            }
-          />
-        ) : null}
-        {load.kind === "ready" && load.items.length > 0 ? (
-          <table className="w-full text-left">
-            <caption className="sr-only">등록된 기관</caption>
-            <thead className="border-b border-border text-meta text-fg-subtle">
-              <tr>
-                {["시·도", "시·군·구", "기관명", "대표 이메일", "대표 전화", "처리"].map((head) => (
-                  <th key={head} scope="col" className="py-2 pr-4">
-                    {head}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {load.items.map((agency) => (
-                <tr key={agency.id} className="border-b border-divider">
-                  <td className="py-2 pr-4">{agency.sido}</td>
-                  <td className="py-2 pr-4">{agency.sigungu}</td>
-                  <th scope="row" className="py-2 pr-4 font-bold">
-                    {agency.name}
-                  </th>
-                  <td className="py-2 pr-4">{agency.reportEmail}</td>
-                  <td className="py-2 pr-4">{agency.phone}</td>
-                  <td className="py-2">
-                    <Button variant="secondary" size="small" onClick={() => open(agency)} disabled={saving} aria-label={`${agency.name} 수정`}>
-                      수정
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-      </Card>
-
       {editor ? (
-        <Card title={title} titleAs="h2">
-          <form aria-label={title} noValidate onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
+        <Card key={editor.agency?.id ?? "new"} title={title} titleAs="h2">
+          <form aria-label={title} noValidate onSubmit={(e) => void onSubmit(e)} className="cn-admin-form">
             {formError ? <Alert tone="danger">{formError}</Alert> : null}
-            {FIELDS.map((f) => (
+            {FIELDS.map((f, index) => (
               <TextInput
                 key={f.key}
+                className={f.key === "name" ? "wide" : undefined}
+                autoFocus={index === 0}
                 label={`${f.label} (필수)`}
                 type={f.type}
                 hint={f.hint}
@@ -170,17 +121,59 @@ export function Agencies() {
                 error={editor.errors[f.key]}
               />
             ))}
-            <span className="flex flex-wrap gap-2">
+            <div className="actions">
+              <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => setEditor(null)} disabled={saving}>
+                취소
+              </Button>
               <Button type="submit" size="medium" disabled={saving}>
                 {saving ? "저장하는 중" : "저장"}
               </Button>
-              <Button variant="secondary" size="medium" onClick={() => setEditor(null)} disabled={saving}>
-                취소
-              </Button>
-            </span>
+            </div>
           </form>
         </Card>
       ) : null}
-    </>
+
+      <Card>
+        {load.kind === "loading" ? <ListState state="loading" /> : null}
+        {load.kind === "error" ? <ListState state="error" errorMessage="기관 목록을 불러오지 못했습니다." onRetry={() => void loadAll()} /> : null}
+        {load.kind === "forbidden" ? <Forbidden onHome={() => void loadAll()} /> : null}
+        {load.kind === "ready" && load.items.length === 0 ? (
+          // 다음에 할 일(명세 05장 11)은 제목 줄의 "기관 등록"입니다. 같은 버튼을 두 번 두지 않습니다.
+          <ListState state="empty" emptyMessage="등록된 기관이 없습니다." />
+        ) : null}
+        {load.kind === "ready" && load.items.length > 0 ? (
+          <div className="cn-admin-scroll">
+            <table className="cn-admin-table">
+              <caption className="sr-only">등록된 기관</caption>
+              <thead>
+                <tr>
+                  {["시·도", "시·군·구", "기관명", "대표 이메일", "대표 전화", "처리"].map((head) => (
+                    <th key={head} scope="col" className={head === "처리" ? "act" : undefined}>
+                      {head}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {load.items.map((agency) => (
+                  <tr key={agency.id}>
+                    <td>{agency.sido}</td>
+                    <td>{agency.sigungu}</td>
+                    <th scope="row">{agency.name}</th>
+                    <td>{agency.reportEmail}</td>
+                    <td>{agency.phone}</td>
+                    <td className="act">
+                      <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => open(agency)} disabled={saving} aria-label={`${agency.name} 수정`}>
+                        수정
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </Card>
+    </div>
   );
 }

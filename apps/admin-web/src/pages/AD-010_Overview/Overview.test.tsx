@@ -1,5 +1,5 @@
 // 이슈 #191 완료 조건을 화면 흐름으로 확인합니다(`AD-010` 관리자 개요). 가짜 경로는 `FakeServer.on`으로 더합니다.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AdminOverviewResponse } from "@ai-care/contracts";
@@ -56,14 +56,14 @@ describe("AD-010 관리자 개요 (이슈 191)", () => {
     expect(screen.getByText("재기동 후 처리 결과").nextSibling?.textContent).toBe("기록 없음");
   });
 
-  it("119 전환이 있어도 진행 중인 사건이 0건일 수 있어, 진행 중이 세는 범위를 함께 적는다 (이슈 1065)", async () => {
-    open(() => ok({ ...OVERVIEW, incidents: { ...OVERVIEW.incidents, total: 1, byStatus: { NOTIFYING_1ST: 0, NOTIFYING_2ND: 0, RECOVERY_PENDING: 0, ESCALATED_119: 1, RESOLVED: 0, DISMISSED: 0 }, inProgress: 0, overdueCount: 0 } }));
+  it("오늘 119 전환이 0건이어도 어제 전환된 사건이 진행 중에 있을 수 있어, 진행 중이 세는 범위를 함께 적는다 (이슈 1065, 1129)", async () => {
+    open(() => ok({ ...OVERVIEW, incidents: { ...OVERVIEW.incidents, total: 0, byStatus: { NOTIFYING_1ST: 0, NOTIFYING_2ND: 0, RECOVERY_PENDING: 0, ESCALATED_119: 0, RESOLVED: 0, DISMISSED: 0 }, inProgress: 1, resumedCount: 0, overdueCount: 0 } }));
     await screen.findByRole("heading", { name: "오늘의 사건" });
-    expect(screen.getByText("119 전환").nextSibling?.textContent).toBe("1건");
-    expect(screen.getByText("진행 중인 사건").nextSibling?.textContent).toBe("0건");
-    const note = screen.getByText(/119로 전환된 사건은 조치를 저장하기 전이어도 여기에 넣지 않고/);
-    expect(note.textContent).toContain("1차 알림 중, 2차 알림 중, 복구 확인 중");
-    expect(note.textContent).toContain("감지한 날과 상관없이");
+    expect(screen.getByText("119 전환").nextSibling?.textContent).toBe("0 건");
+    expect(screen.getByText("진행 중인 사건").nextSibling?.textContent).toBe("1건");
+    const note = screen.getByText(/감지한 날과 상관없이 아직 끝나지 않은 사건입니다/);
+    expect(note.textContent).toContain("1차·2차 알림 중, 복구 확인 중, 119 전환 뒤 끝내기 전");
+    expect(note.textContent).toContain("마감이 지난 사건에는 119로 전환된 사건을 넣지 않습니다");
   });
 
   it("처음에는 테스트 사건을 뺀 값을 부르고, 체크하면 includeTest=true로 다시 부른다", async () => {
@@ -74,10 +74,41 @@ describe("AD-010 관리자 개요 (이슈 191)", () => {
     });
     await screen.findByRole("heading", { name: "오늘의 사건" });
     expect(queries).toEqual([""]);
-    expect(screen.getByText("전체").nextSibling?.textContent).toBe("5건");
-    fireEvent.click(screen.getByLabelText("테스트 사건 포함"));
-    await waitFor(() => expect(screen.getByText("전체").nextSibling?.textContent).toBe("6건"));
+    expect(screen.getByText("전체").nextSibling?.textContent).toBe("5 건");
+    fireEvent.click(screen.getByRole("button", { name: "테스트 사건 포함" }));
+    await waitFor(() => expect(screen.getByText("전체").nextSibling?.textContent).toBe("6 건"));
     expect(queries).toEqual(["", "?includeTest=true"]);
+  });
+
+  it("챙길 숫자를 누르면 그 목록 화면으로 간다", async () => {
+    open(() => ok(OVERVIEW));
+    await screen.findByRole("heading", { name: "오늘의 사건" });
+    const href = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href");
+    expect(href(/진행 중인 사건/)).toBe("/incidents");
+    expect(href(/마감이 지난 사건/)).toBe("/incidents");
+    expect(href(/승인 대기 가입/)).toBe("/signup-approvals");
+    expect(href(/끊긴 기기/)).toBe("/devices");
+    expect(href(/오늘 푸시 발송 실패/)).toBe("/delivery-failures");
+  });
+
+  it("테스트 포함을 빠르게 두 번 바꾸면 늦게 온 앞 요청의 값은 버린다", async () => {
+    let release: (() => void) | null = null;
+    open(({ url }) => {
+      if (url.searchParams.get("includeTest") !== "true") return ok(OVERVIEW);
+      return new Promise<Response>((resolve) => {
+        release = () => resolve(ok({ ...OVERVIEW, includeTest: true, incidents: { ...OVERVIEW.incidents, total: 6 } }));
+      });
+    });
+    await screen.findByRole("heading", { name: "오늘의 사건" });
+    fireEvent.click(screen.getByRole("button", { name: "테스트 사건 포함" }));
+    await waitFor(() => expect(release).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "테스트 사건 포함" }));
+    await act(async () => {
+      release?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText("전체").nextSibling?.textContent).toBe("5 건");
+    expect(screen.getByText(/테스트 사건 제외/)).toBeTruthy();
   });
 
   it("관리자 권한이 없다는 응답이면 권한 안내를 보인다", async () => {

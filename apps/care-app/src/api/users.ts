@@ -1,4 +1,4 @@
-import type { HomeSummary, UserAbsence, UserAbsenceRequest } from "@ai-care/contracts";
+import type { HomeSummary, PasswordChangeRequest, PasswordChangeResponse, UserAbsence, UserAbsenceRequest } from "@ai-care/contracts";
 import type { Http } from "./client.js";
 import type { Me } from "./types.js";
 
@@ -25,4 +25,9 @@ export function setMyAbsence(http: Http, body: UserAbsenceRequest): Promise<User
 /** 부재 해제(`DELETE /users/me/absence`). */
 export function clearMyAbsence(http: Http): Promise<null> {
   return http.request<null>("DELETE", "/users/me/absence");
+}
+
+/** 내 비밀번호 변경(`PATCH /users/me`, `CM-011`, F-AUTH-09). `refreshToken`은 이 기기의 세션을 남기려고 본문 방식에서만 보냅니다. */
+export function changeMyPassword(http: Http, body: PasswordChangeRequest): Promise<PasswordChangeResponse> {
+  return http.request<PasswordChangeResponse>("PATCH", "/users/me", { body });
 }

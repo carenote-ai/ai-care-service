@@ -51,10 +51,10 @@ describe("ST-020 상태를 볼 수 없음", () => {
     // 창을 열기만 해서는 보내지 않습니다.
     expect(server.requests.some((r) => r.path.endsWith("/state-confirmations"))).toBe(false);
     fireEvent.click(within(dialog).getByRole("button", { name: "상태 확인됨" }));
-    expect(await screen.findByText(/119 자동 신고를 멈췄습니다/)).toBeTruthy();
+    expect(await screen.findByText(/^담당자가 상태를 확인했습니다\(\d{1,2}:\d{2}\)\. 119 자동 신고를 멈췄습니다$/)).toBeTruthy();
     expect(server.requests.filter((r) => r.path === `/incidents/${incident.id}/state-confirmations`)).toHaveLength(1);
     await waitFor(() => expect(screen.queryByText(UNOBSERVED_BAND_TEXT)).toBeNull());
-    expect(screen.getByText("움직임이 다시 확인되었습니다")).toBeTruthy();
+    expect(screen.queryByText("움직임이 다시 확인되었습니다")).toBeNull();
   });
 
   it("창에서 취소하면 보내지 않는다", async () => {
