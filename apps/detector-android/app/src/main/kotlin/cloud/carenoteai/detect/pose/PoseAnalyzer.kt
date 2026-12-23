@@ -12,6 +12,7 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * CameraX 프레임을 MediaPipe Pose Landmarker(LIVE_STREAM)에 넘겨 관절 좌표를 얻습니다.
@@ -21,6 +22,8 @@ import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
  * 시연용 영상 입력(`DT-090`, #162)은 [analyzeBitmap]으로 같은 모델·같은 결과 경로에 프레임을 넣습니다. 그동안 [isCameraPaused]가 참이라 카메라 프레임은 버립니다.
  * 실시간 영상(#185)은 같은 카메라 프레임을 추론 fps로 거르기 전에 [onCameraFrame]으로 넘깁니다(CameraX 세션 하나, F-LIVE-03 2번). 받는 쪽은 프레임을 붙잡지 않고 그 자리에서 씁니다.
  * MediaPipe LIVE_STREAM은 시각이 늘어나야 하므로, 카메라와 영상 프레임 모두 같은 실행기(카메라 분석 스레드)에서 부르고 [lastTimestampMs]보다 큰 시각만 넣습니다.
+ * 분석 중 오류로 앱이 종료되면 낙상을 놓치므로 여기에서 막습니다. MediaPipe는 한 번 오류가 나면 같은 모델로 이어 갈 수 없어,
+ * 추론 오류는 프레임을 더 넣지 않고 [onFailed]로 알려 부르는 쪽이 분석기를 새로 만듭니다. 결과 처리 오류는 [onResultError]로 알리고 다음 프레임을 계속합니다.
  */
 class PoseAnalyzer(
     context: Context,
@@ -28,6 +31,8 @@ class PoseAnalyzer(
     private val isCameraPaused: () -> Boolean = { false },
     private val onLuma: (luma: Double, uptimeMs: Long) -> Unit = { _, _ -> },
     private val onCameraFrame: (ImageProxy) -> Unit = {},
+    private val onFailed: (Exception) -> Unit = { e -> Log.w(TAG, "자세 분석 멈춤: ${e.javaClass.simpleName}") },
+    private val onResultError: (Exception) -> Unit = { e -> Log.w(TAG, "자세 결과 처리 실패: ${e.javaClass.simpleName}") },
     private val onPose: (PoseFrame) -> Unit,
 ) : ImageAnalysis.Analyzer, AutoCloseable {
 
@@ -39,18 +44,22 @@ class PoseAnalyzer(
             .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL_ASSET).build())
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setResultListener { result, input ->
-                val person = result.landmarks().firstOrNull().orEmpty()
-                warnIfVisibilityMissing(person.isNotEmpty() && person.any { !it.visibility().isPresent })
-                onPose(
-                    PoseFrame(
-                        landmarks = person.map { it.toLandmark() },
-                        imageWidth = input.width,
-                        imageHeight = input.height,
-                        timestampMs = result.timestampMs(),
-                    ),
-                )
+                try {
+                    val person = result.landmarks().firstOrNull().orEmpty()
+                    warnIfVisibilityMissing(person.isNotEmpty() && person.any { !it.visibility().isPresent })
+                    onPose(
+                        PoseFrame(
+                            landmarks = person.map { it.toLandmark() },
+                            imageWidth = input.width,
+                            imageHeight = input.height,
+                            timestampMs = result.timestampMs(),
+                        ),
+                    )
+                } catch (e: Exception) {
+                    onResultError(e)
+                }
             }
-            .setErrorListener { e -> Log.w(TAG, "자세 추정 실패: ${e.javaClass.simpleName}") }
+            .setErrorListener { e -> fail(e) }
             .build(),
     )
 
@@ -70,9 +79,17 @@ class PoseAnalyzer(
 
     private var lastTimestampMs = Long.MIN_VALUE
 
+    /** 닫았거나 추론 오류가 나서 프레임을 더 받지 않는지. 닫은 뒤 늦게 온 프레임을 닫힌 모델에 넣지 않게 합니다. */
+    private val isStopped = AtomicBoolean(false)
+
+    /** 추론 오류를 한 번만 알립니다. 오류 뒤에 이어지는 오류와 닫는 중의 오류는 알리지 않습니다. */
+    private fun fail(e: Exception) {
+        if (isStopped.compareAndSet(false, true)) onFailed(e)
+    }
+
     override fun analyze(image: ImageProxy) {
         image.use {
-            if (isCameraPaused()) {
+            if (isStopped.get() || isCameraPaused()) {
                 return
             }
             try {
@@ -85,8 +102,12 @@ class PoseAnalyzer(
             if (now <= lastTimestampMs || !throttle.shouldProcess(now)) {
                 return
             }
-            val bitmap = it.toBitmap()
-            detect(rotate(bitmap, it.imageInfo.rotationDegrees), bitmap, now)
+            try {
+                val bitmap = it.toBitmap()
+                detect(rotate(bitmap, it.imageInfo.rotationDegrees), bitmap, now)
+            } catch (e: Exception) {
+                fail(e)
+            }
         }
     }
 
@@ -96,11 +117,16 @@ class PoseAnalyzer(
      */
     fun analyzeBitmap(upright: Bitmap): Boolean {
         val now = SystemClock.uptimeMillis()
-        if (now <= lastTimestampMs || !throttle.shouldProcess(now)) {
+        if (isStopped.get() || now <= lastTimestampMs || !throttle.shouldProcess(now)) {
             return false
         }
-        detect(upright, upright, now)
-        return true
+        return try {
+            detect(upright, upright, now)
+            true
+        } catch (e: Exception) {
+            fail(e)
+            false
+        }
     }
 
     private fun detect(upright: Bitmap, lumaSource: Bitmap, now: Long) {
@@ -130,7 +156,13 @@ class PoseAnalyzer(
     }
 
     override fun close() {
-        landmarker.close()
+        isStopped.set(true)
+        try {
+            landmarker.close()
+        } catch (e: RuntimeException) {
+            // 오류가 난 모델은 닫을 때 같은 오류를 다시 던집니다.
+            Log.w(TAG, "자세 모델 닫기 실패: ${e.javaClass.simpleName}")
+        }
     }
 
     private fun rotate(bitmap: Bitmap, degrees: Int): Bitmap {
