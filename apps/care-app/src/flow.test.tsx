@@ -28,7 +28,8 @@ describe("CM-001 시작과 CM-010 로그인", () => {
     await logIn("TEST-S01");
     expect(await screen.findByRole("heading", { name: "홈" })).toBeTruthy();
     expect(await screen.findByText("홍○○")).toBeTruthy();
-    expect(screen.getByText("긴급 알림은 앱에서만 받습니다.")).toBeTruthy();
+    // PC 브라우저 홈에는 "앱에서만 받습니다" 안내를 두지 않습니다(부록 B 389번).
+    expect(screen.queryByText("긴급 알림은 앱에서만 받습니다.")).toBeNull();
   });
 
   it("틀린 ID는 ID·비밀번호 구분 없이 같은 문구", async () => {
