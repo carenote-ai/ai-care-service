@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.LiveData
 import cloud.carenoteai.detect.BuildConfig
+import cloud.carenoteai.detect.DetectorApplication
 import cloud.carenoteai.detect.activity.ActivityRecorder
 import cloud.carenoteai.detect.activity.ActivityStore
 import cloud.carenoteai.detect.api.DeviceConfigApi
@@ -288,18 +289,13 @@ class DetectionService : LifecycleService() {
         closeAnalyzer()
         cameraHealth.onAttempt(SystemClock.uptimeMillis())
         val processor = FrameProcessor({ active }, DetectionStatus.skeletonPreview, motion, onJudged = ::onJudged, activity = activity, onSettingsApplied = { mainHandler.post(::onSettingsChanged) }, onLying = ::onLyingConfirmed, onFall = ::onFallConfirmed)
-        val poseAnalyzer = PoseAnalyzer(
-            this,
-            inferenceFps,
-            isCameraPaused = { DemoInput.isActive },
-            onLuma = { luma, uptimeMs -> active?.let { darkness.onLuma(luma, uptimeMs, it.settings.device.darkLumaThreshold) } },
-            onCameraFrame = { image -> livePublisher?.push(image) },
-        ) { frame ->
-            fpsMeter.onFrame()
-            DetectionStatus.onPose(frame)
-            processor.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis())
-            // 판정이 끝난 뒤 좌표만 넘깁니다. 추론은 섀도 스레드에서 합니다(#596).
-            active?.let { shadowScorer.offer(frame, currentInferenceFps(it.settings)) }
+        val poseAnalyzer = try {
+            createAnalyzer(inferenceFps, processor)
+        } catch (e: RuntimeException) {
+            // 자세 모델을 만들지 못해도 앱을 끄지 않고 간격을 늘려 다시 시도합니다.
+            onAnalysisError("자세 모델 만들기", e)
+            scheduleCameraRetry()
+            return
         }
         analyzer = poseAnalyzer
         DemoInput.inferenceFps = inferenceFps
@@ -325,6 +321,44 @@ class DetectionService : LifecycleService() {
                 scheduleCameraRetry()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /** 분석 오류를 폰에 남깁니다. 로그에는 종류만 씁니다. */
+    private fun onAnalysisError(place: String, e: Exception) {
+        Log.w(TAG, "$place 실패: ${e.javaClass.simpleName}")
+        DetectorApplication.errorLog(this).add(e, place, isFatal = false)
+    }
+
+    /** 추론이 멈춘 분석기를 버리고 간격을 두어 새로 만듭니다(화면 스레드). 그 사이 이미 바뀌었으면 그대로 둡니다. */
+    private fun restartAnalyzer(failed: PoseAnalyzer?) {
+        if (failed == null || analyzer !== failed) return
+        closeAnalyzer()
+        scheduleCameraRetry()
+    }
+
+    private fun createAnalyzer(inferenceFps: Int, processor: FrameProcessor): PoseAnalyzer {
+        // 추론 오류를 알린 분석기가 아직 쓰는 분석기인지 견주려고 담아 둡니다.
+        var created: PoseAnalyzer? = null
+        return PoseAnalyzer(
+            this,
+            inferenceFps,
+            isCameraPaused = { DemoInput.isActive },
+            onLuma = { luma, uptimeMs -> active?.let { darkness.onLuma(luma, uptimeMs, it.settings.device.darkLumaThreshold) } },
+            onCameraFrame = { image -> livePublisher?.push(image) },
+            onFailed = { e ->
+                onAnalysisError("자세 추론", e)
+                mainHandler.post { restartAnalyzer(created) }
+            },
+            onResultError = { e -> onAnalysisError("낙상 판정", e) },
+        ) { frame ->
+            DetectionStatus.onPose(frame)
+            processor.onFrame(frame, System.currentTimeMillis(), SystemClock.uptimeMillis())
+            // 판정까지 끝난 프레임만 셉니다. 판정 오류가 이어지면 fps가 0으로 내려가 heartbeat와 기기 상태에 드러납니다.
+            fpsMeter.onFrame()
+            // 판정이 끝난 뒤 좌표만 넘깁니다. 추론은 섀도 스레드에서 합니다(#596).
+            active?.let { shadowScorer.offer(frame, currentInferenceFps(it.settings)) }
+        }
+            .also { created = it }
     }
 
     /**

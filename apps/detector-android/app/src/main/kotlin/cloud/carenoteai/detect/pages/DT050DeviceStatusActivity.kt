@@ -8,9 +8,13 @@ import android.view.View
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import cloud.carenoteai.detect.BuildConfig
+import cloud.carenoteai.detect.DetectorApplication
 import cloud.carenoteai.detect.R
 import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.config.DeviceSettings
+import cloud.carenoteai.detect.crash.ErrorRecord
+import cloud.carenoteai.detect.crash.ExitHistory
+import cloud.carenoteai.detect.crash.ExitRecord
 import cloud.carenoteai.detect.service.DetectionService
 import cloud.carenoteai.detect.service.DetectionState
 import cloud.carenoteai.detect.service.DetectionStatus
@@ -29,9 +33,11 @@ import org.json.JSONObject
  * 뒤로 돌아오면 이 화면이 감지 서비스를 다시 불러 카메라를 엽니다([DetectionService]).
  * 앱 버전이 설정의 최소 지원 버전보다 낮으면 "업데이트 필요"를 표시하고 화면은 막지 않습니다(부록 B 56번).
  * 값은 감지 서비스가 마지막 heartbeat 때 모은 것입니다([DetectionStatus.lastHeartbeat]). 화면이 보이는 동안 heartbeat 주기마다 다시 그립니다.
+ * 아래쪽에는 앱이 꺼진 이유([ExitHistory])와 앱이 남긴 오류를 보입니다. 폰을 컴퓨터에 연결하지 않고 원인을 보는 용도입니다.
  */
 class DT050DeviceStatusActivity : ComponentActivity() {
     private lateinit var lines: TextView
+    private lateinit var errorLines: TextView
     private lateinit var updateNeeded: View
     private val configReader: ExecutorService = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
@@ -46,6 +52,7 @@ class DT050DeviceStatusActivity : ComponentActivity() {
         setContentView(R.layout.activity_dt050)
         fitSystemBars(isDarkBackground = false)
         lines = findViewById(R.id.text_status_lines)
+        errorLines = findViewById(R.id.text_error_lines)
         updateNeeded = findViewById(R.id.text_update_needed)
         findViewById<View>(R.id.button_recheck_install).setOnClickListener {
             startActivity(Intent(this, DT030InstallCheckActivity::class.java))
@@ -75,9 +82,11 @@ class DT050DeviceStatusActivity : ComponentActivity() {
         val repository = DeviceConfigRepository(this)
         configReader.execute {
             val settings = repository.currentOrNull()
+            val errors = errorText(ExitHistory.read(this), DetectorApplication.errorLog(this).read())
             handler.post {
                 if (isFinishing || isDestroyed) return@post
                 render(settings)
+                errorLines.text = errors
                 handler.removeCallbacks(refresh)
                 settings?.device?.heartbeatIntervalSec?.let { handler.postDelayed(refresh, TimeUnit.SECONDS.toMillis(it.toLong())) }
             }
@@ -118,12 +127,28 @@ class DT050DeviceStatusActivity : ComponentActivity() {
         lines.text = text.joinToString("\n")
     }
 
+    /** 앱 종료 이유(Android가 남긴 것)와 앱이 남긴 오류. 종류와 코드 위치뿐이고 이 화면에만 보입니다. */
+    private fun errorText(exits: List<ExitRecord>, errors: List<ErrorRecord>): String {
+        fun time(epochMs: Long) = DATE_TIME_FORMAT.format(Instant.ofEpochMilli(epochMs))
+        val exitText = exits.map { (listOf(getString(R.string.dt050_exit_item, time(it.atEpochMs), getString(it.reasonText), it.status)) + it.lines).joinToString("\n") }
+        val errorText = errors.map {
+            val kind = getString(if (it.isFatal) R.string.dt050_error_fatal else R.string.dt050_error_blocked)
+            (listOf(getString(R.string.dt050_error_item, time(it.atEpochMs), kind, it.place, it.appVersion)) + it.lines).joinToString("\n")
+        }
+        val none = listOf(getString(R.string.dt050_error_none))
+        return (
+            listOf(getString(R.string.dt050_exit_title)) + exitText.ifEmpty { none } +
+                listOf("\n" + getString(R.string.dt050_error_title)) + errorText.ifEmpty { none }
+            ).joinToString("\n")
+    }
+
     /** 설정 응답의 `data.device.label`(위치 이름). 로그에 남기지 않습니다. */
     private fun locationLabel(settings: DeviceSettings): String? =
         JSONObject(settings.text).optJSONObject("data")?.optJSONObject("device")?.optString("label")?.takeIf { it.isNotEmpty() }
 
     private companion object {
         const val MILLIS_PER_SECOND = 1_000.0 // 숫자 허용: 밀리초 → 초
+        val DATE_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
     }
 }
