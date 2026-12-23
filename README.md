@@ -24,7 +24,7 @@
 | `backend/` | API, 워커, DLQ 처리기 |
 | `packages/` | 앱과 서버가 함께 쓰는 형식(`contracts`)·코드(`shared`) |
 | `tools/` | 개발 도구 (감지 앱 없이 쓰는 이벤트 시뮬레이터 등) |
-| `infra/` | Docker, Kubernetes, 모니터링 |
+| `infra/` | Terraform, 로컬 개발 환경, 배포 스크립트, 인프라 스펙 ([infra/README.md](infra/README.md)). Kubernetes·모니터링 설정은 ai-care-deploy 저장소 |
 | `security/` | 공격 시나리오 코드, 검증 도구 |
 | `config/` | 감지 기준값 설정 |
 | `docs/` | 기획, 요구사항, 설계, 운영, 보안, 회의록 |
