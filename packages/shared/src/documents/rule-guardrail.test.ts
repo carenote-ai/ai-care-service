@@ -9,6 +9,7 @@ import {
   countInjectionPatterns,
   createRuleGuardrail,
   hasPromptLeak,
+  hasPromptSentenceLeak,
   maskPiiPatterns,
   maskUnregisteredNames,
   type GuardrailEvent,
@@ -177,6 +178,14 @@ describe("3·4층: 출력 검사", () => {
     // 응답 형식 예시의 JSON 키(영문)가 같은 것은 유출이 아니다
     const withFormat = `${system} 형식: {"summaryLine":"...","visitLogSummaries":[{"visitLogId":"...","text":"..."}],"recommendations":[]}`;
     expect(hasPromptLeak(withFormat, JSON.stringify({ summaryLine: "식사 확인", visitLogSummaries: [{ visitLogId: "x", text: "복약 확인" }], recommendations: [] }), 30)).toBe(false);
+  });
+
+  it("문장 단위 검사는 지시문의 문장이 통째로 나올 때만 유출로 본다", () => {
+    const short = "예시\n수치는 그대로 옮긴다. 합하지 않는다.";
+    expect(hasPromptSentenceLeak(short, "합하지 않는다")).toBe(true);
+    expect(hasPromptSentenceLeak(short, JSON.stringify({ text: "수치는 그대로 옮긴다" }))).toBe(true);
+    // 제목("예시")이나 문장 일부만 같은 것은 유출이 아니다
+    expect(hasPromptSentenceLeak(short, "예시로 든 수치는 그대로입니다")).toBe(false);
   });
 
   it("전화번호·주민등록번호·이메일 모양을 가린다", () => {
