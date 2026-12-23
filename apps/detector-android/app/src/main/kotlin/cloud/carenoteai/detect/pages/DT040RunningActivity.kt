@@ -34,6 +34,9 @@ import java.util.concurrent.Executors
  * 숨은 메뉴의 "스켈레톤 보기"(이슈 #661)를 켜면 검은 배경 위에 관절 선과 사람 감지 여부·추론 fps·자세만 그립니다. 카메라 영상은 그리지 않습니다.
  * 켜짐 상태는 이 화면 객체에만 두고 저장하지 않아, 앱을 다시 켜면 꺼진 상태로 시작합니다. 화면이 안 보이면(`onPause`) 감지 서비스에서 값을 받지 않습니다.
  *
+ * 스켈레톤 보기에는 지금의 낙상 점수(0~100)도 크게 보입니다. 낙상을 확정한 뒤 "낙상 감지" 띠가 보이는 동안에는 확정한 점수를 그대로 둡니다.
+ * 넘어진 채 화면을 볼 수 있게 스켈레톤 보기 동안에는 화면이 꺼지지 않습니다.
+ *
  * 낙상을 확정하면 화면 위쪽에 빨간 "낙상 감지" 띠를 [FALL_ALERT_SHOW_MS] 동안 보이고, 스켈레톤 보기에서는 그동안 관절 선·점도 빨강으로 바꿉니다.
  * 시간이 지나면 띠를 숨기고 선 색을 되돌립니다. 그 사이 낙상을 또 확정하면 그때부터 다시 셉니다. 평소 감지 중에는 보이지 않습니다.
  *
@@ -51,6 +54,7 @@ class DT040RunningActivity : ComponentActivity() {
     private lateinit var skeletonPanel: View
     private lateinit var skeletonOverlay: SkeletonOverlayView
     private lateinit var skeletonInfo: TextView
+    private lateinit var skeletonScore: TextView
     private lateinit var fallAlert: TextView
     private val renderFallAlertTask = Runnable(::renderFallAlert)
     private val skeletonPreview = DetectionStatus.skeletonPreview
@@ -70,6 +74,7 @@ class DT040RunningActivity : ComponentActivity() {
         skeletonPanel = findViewById(R.id.skeleton_panel)
         skeletonOverlay = findViewById(R.id.skeleton_overlay)
         skeletonInfo = findViewById(R.id.text_skeleton_info)
+        skeletonScore = findViewById(R.id.text_skeleton_score)
         fallAlert = findViewById(R.id.text_fall_alert)
         findViewById<View>(R.id.hidden_menu_corner).setOnLongClickListener {
             showHiddenMenu()
@@ -132,11 +137,17 @@ class DT040RunningActivity : ComponentActivity() {
         skeletonPanel.removeCallbacks(drawLatestSkeleton)
         skeletonOverlay.clear()
         skeletonInfo.text = ""
+        skeletonScore.text = ""
     }
 
     private fun renderSkeleton(snapshot: SkeletonSnapshot) {
         if (!isScreenShown || !isSkeletonOn) return
+        // 카메라 좌표는 거울처럼, 시연용 영상 좌표는 원래 방향으로 그립니다.
+        skeletonOverlay.isMirrored = !DemoInput.isActive
         skeletonOverlay.setPose(snapshot.frame)
+        // 확정하면 후보가 끝나 점수가 곧 0이 되므로, "낙상 감지" 띠가 보이는 동안에는 확정한 점수를 남겨 둡니다.
+        val score = DetectionStatus.lastFallScore.takeIf { fallAlert.visibility == View.VISIBLE } ?: snapshot.fallScore ?: 0.0
+        skeletonScore.text = getString(R.string.skeleton_fall_score, score)
         val person = getString(if (snapshot.isPersonDetected) R.string.skeleton_person_detected else R.string.skeleton_person_none)
         val posture = getString(
             when (snapshot.posture) {

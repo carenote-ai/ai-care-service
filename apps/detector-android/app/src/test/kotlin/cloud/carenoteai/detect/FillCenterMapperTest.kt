@@ -22,4 +22,11 @@ class FillCenterMapperTest {
         assertEquals(-160f, mapper.y(0f), delta)
         assertEquals(480f, mapper.y(0.5f), delta)
     }
+
+    @Test
+    fun `전면 카메라는 좌우만 뒤집는다`() {
+        val mapper = FillCenterMapper(imageWidth = 480, imageHeight = 640, viewWidth = 960, viewHeight = 1280, isMirrored = true)
+        assertEquals(720f, mapper.x(0.25f), delta)
+        assertEquals(320f, mapper.y(0.25f), delta)
+    }
 }

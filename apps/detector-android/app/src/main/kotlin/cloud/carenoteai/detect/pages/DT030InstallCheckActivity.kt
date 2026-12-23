@@ -11,7 +11,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -27,6 +26,7 @@ import cloud.carenoteai.detect.config.DeviceConfigRepository
 import cloud.carenoteai.detect.config.DeviceConfigSync
 import cloud.carenoteai.detect.outbox.RetryBackoff
 import cloud.carenoteai.detect.pose.PoseAnalyzer
+import cloud.carenoteai.detect.service.DETECTION_CAMERA
 import cloud.carenoteai.detect.service.DetectionService
 import cloud.carenoteai.detect.service.DetectionState
 import cloud.carenoteai.detect.storage.DeviceCredentialStore
@@ -65,6 +65,8 @@ class DT030InstallCheckActivity : ComponentActivity() {
         fitSystemBars(isDarkBackground = false)
         previewView = findViewById(R.id.preview)
         overlay = findViewById(R.id.skeleton_overlay)
+        // 전면 카메라 미리 보기(PreviewView)는 좌우가 뒤집혀 보이므로 관절도 맞춥니다.
+        overlay.isMirrored = true
         completeButton = findViewById(R.id.button_complete)
         confirmButton = findViewById(R.id.button_confirm_home)
         reRegisterButton = findViewById(R.id.button_register_again)
@@ -238,7 +240,7 @@ class DT030InstallCheckActivity : ComponentActivity() {
             try {
                 val provider = providerFuture.get()
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                provider.bindToLifecycle(this, DETECTION_CAMERA, preview, analysis)
                 cameraProvider = provider
             } catch (e: Exception) {
                 Log.w(TAG, "카메라를 열지 못함: ${e.javaClass.simpleName}")

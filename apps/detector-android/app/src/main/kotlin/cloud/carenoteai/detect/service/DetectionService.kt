@@ -10,7 +10,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -316,7 +315,7 @@ class DetectionService : LifecycleService() {
             try {
                 val provider = providerFuture.get()
                 provider.unbindAll()
-                val camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
+                val camera = provider.bindToLifecycle(this, DETECTION_CAMERA, analysis)
                 cameraProvider = provider
                 boundAnalysis = analysis
                 watchCameraState(camera.cameraInfo.cameraState)
@@ -654,9 +653,10 @@ class DetectionService : LifecycleService() {
     /** 낙상이 확정되면 한 번 불립니다. 이벤트에는 판정에 쓴 설정의 `configVersion`이 실려 있습니다([ActiveDetection]). 좌표는 로그에 남기지 않습니다. */
     private fun onFallConfirmed(event: PendingEvent) {
         Log.i(TAG, "낙상 확정")
-        if (DemoInput.isActive) DemoInput.onFall(fallScoreOf(event))
+        val score = fallScoreOf(event)
+        if (DemoInput.isActive) DemoInput.onFall(score)
         eventSender?.submit(event)
-        DetectionStatus.onFallDetected(SystemClock.uptimeMillis())
+        DetectionStatus.onFallDetected(SystemClock.uptimeMillis(), score)
     }
 
     /**

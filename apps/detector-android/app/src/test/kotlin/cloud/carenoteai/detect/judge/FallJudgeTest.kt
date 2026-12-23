@@ -333,4 +333,15 @@ class FallJudgeTest {
         assertNull(judge.onFrame(frame))
         assertNull(judge.onFrame(frame.copy(timestampMs = 999)))
     }
+
+    @Test
+    fun `화면에 보일 지금 점수는 서 있으면 0이고 넘어지면 바로 오르며 확정 프레임에서는 확정 점수와 같다`() {
+        val frames = judge(scene(15.0) { fallDown(); hold(Doll.FLOOR, 60.0) }).frames
+        val confirmed = frames.single { it.fall != null }
+        val candidateAtMs = confirmed.fall!!.candidateAtMs
+        assertTrue(frames.filter { it.atMs < candidateAtMs - 1_000 }.all { it.score == 0.0 })
+        // 무동작 가중치 15를 빼고 82 - 15
+        assertEquals(67.0, frames.first { it.atMs >= candidateAtMs + 5_000 }.score, 0.0)
+        assertEquals(confirmed.fall!!.score, confirmed.score, 0.0)
+    }
 }

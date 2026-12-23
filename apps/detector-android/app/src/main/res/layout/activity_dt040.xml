@@ -42,6 +42,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/skeleton_background"
+        android:keepScreenOn="true"
         android:visibility="gone">
 
         <cloud.carenoteai.detect.pages.SkeletonOverlayView
@@ -57,6 +58,18 @@
             android:padding="@dimen/item_spacing"
             android:textColor="@color/running_text"
             android:textSize="@dimen/small_text" />
+
+        <!-- 지금의 낙상 점수. 아래쪽 수집 안내와 겹치지 않게 띄움 -->
+        <TextView
+            android:id="@+id/text_skeleton_score"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="@dimen/skeleton_score_bottom"
+            android:gravity="center"
+            android:textColor="@color/running_text"
+            android:textSize="@dimen/skeleton_score_text"
+            android:textStyle="bold" />
     </FrameLayout>
 
     <!-- 낙상 감지 표시: 낙상을 확정한 뒤 잠시만 보임. 스켈레톤 보기 위에도 보이게 패널보다 뒤에 둠 -->
