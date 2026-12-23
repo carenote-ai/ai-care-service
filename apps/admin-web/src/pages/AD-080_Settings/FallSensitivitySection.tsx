@@ -8,7 +8,7 @@ import { useServices } from "../../session/SessionProvider.js";
 export const PRESET_LABEL: Record<FallSensitivityPreset, string> = { sit: "시연(앉아도 감지)", high: "높음", normal: "보통", low: "낮음" };
 export const PRESET_DESCRIPTION: Record<FallSensitivityPreset, string> = {
   sit: "앉기만 해도 낙상으로 감지. 시연 전용",
-  high: "오탐이 늘 수 있음",
+  high: "시연용. 119(모의)까지 체인을 끝까지 보여 줌",
   normal: "기본값",
   low: "확실한 낙상만 감지",
 };

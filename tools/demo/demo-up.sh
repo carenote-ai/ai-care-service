@@ -125,13 +125,13 @@ sed 's/^profile: operation/profile: demo/' config/detection.yaml | awk -v r="$RE
   demo && /^      action_timeout_sec:/ && a!="" { sub(/: [0-9]+/, ": " a) }
   demo && /^      recheck_sec:/        && c!="" { sub(/: [0-9]+/, ": " c) }
   demo && /^      push_ttl_sec:/       && t!="" { sub(/: [0-9]+/, ": " t) }
-  /^    emergency_call_max_per_day:/ && dc!="" { sub(/: [0-9]+/, ": " dc) }
-  /^    system_call_max_count:/      && sc!="" { sub(/: [0-9]+/, ": " sc) }
+  demo && /^      emergency_call_max_per_day:/ && dc!="" { sub(/: [0-9]+/, ": " dc) }
+  demo && /^      system_call_max_count:/      && sc!="" { sub(/: [0-9]+/, ": " sc) }
   { print }' > "$DEMO_CONFIG"
 grep -q '^profile: demo' "$DEMO_CONFIG" || { echo "[시연] 시연 프로필 사본을 만들지 못했습니다"; exit 1; }
 export DETECTION_CONFIG_PATH="$DEMO_CONFIG"
 say "시연 프로필: $DEMO_CONFIG"
-say "119 상한: 대상자 하루 $(awk '/^    emergency_call_max_per_day:/{print $2}' "$DEMO_CONFIG")건, 10분에 $(awk '/^    system_call_max_count:/{print $2}' "$DEMO_CONFIG")건(시연 사본)"
+say "119 상한: 대상자 하루 $(awk '/^  demo:/{d=1} /^  operation:/{d=0} d && /^      emergency_call_max_per_day:/{print $2}' "$DEMO_CONFIG")건, 10분에 $(awk '/^  demo:/{d=1} /^  operation:/{d=0} d && /^      system_call_max_count:/{print $2}' "$DEMO_CONFIG")건(시연 사본)"
 say "체인 시간(초): $(awk '/^  demo:/{d=1} /^  operation:/{d=0} d && /_sec:/ && /(read_timeout|action_timeout|recheck|push_ttl)/{gsub(/ *#.*/,""); gsub(/^ +/,""); printf "%s  ", $0}' "$DEMO_CONFIG")"
 
 # 4) 앱이 쓰는 공통 패키지 빌드(오래된 dist면 화면 오류가 남)

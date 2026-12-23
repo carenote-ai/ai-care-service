@@ -21,8 +21,9 @@ import { enqueueEscalationTimer, secondsAfter } from "./timers.js";
 //   - 시스템 전체 상한(`alert.system_call_window_min` 안에 `alert.system_call_max_count`건) → 미룸(`CAP_DEFERRED`)과 운영 알림.
 //     사람에게 가는 알림은 그대로 두고, 다음 주기 점검(#107)이 재확인부터 다시 합니다. **보안 확인 전**의 값입니다.
 //   - 점수 불일치의 119 보류는 보안 확인 12/9(#308 S8)로 유지하기로 했습니다(회의1202 42번).
-//   - 다만 지금 관리자가 고른 낙상 감지 민감도가 시연(`sit`)이면 `MISMATCH`를 보류 사유에 넣지 않습니다(12/15 사용자 결정, 부록 B 339번).
-//     시연 묶음은 넘어지는 동작 없이 앉은 자세만으로 확정해(338번) 서버 재계산이 늘 기준 미달이기 때문입니다. 하루 상한·시스템 상한은 그대로입니다.
+//   - 다만 지금 관리자가 고른 낙상 감지 민감도가 시연용(`sit`·`high`)이면 `MISMATCH`를 보류 사유에 넣지 않습니다(12/15 사용자 결정, 부록 B 339번. `high`는 12/23, #1164).
+//     `sit`은 넘어지는 동작 없이 앉은 자세만으로 확정해(338번) 서버 재계산이 늘 기준 미달이고, `high`는 발표에서 119 체인을 끝까지 보여 주는 시연용이기 때문입니다.
+//     하루 상한·시스템 상한은 그대로이고, 시연 프로필에서만 크게 둡니다(#1164).
 //     묶음은 사건이 생길 때가 아니라 119 직전에 서버에 저장된 값(`fall_sensitivity_settings`)을 읽습니다. 사건의 설정 버전은 기기가 보내는 값이라
 //     조작된 기기가 시연 버전인 척해 보류를 피할 수 없게 하려는 것입니다(F-DET-03 4번의 `CONFIG_STALE`과 같은 이유).
 // 상한은 자동 신고에만 겁니다. 담당자가 고른 119(`MANUAL`)와 도움 요청(`HELP_REQUEST`, 재확인·조건 없이 바로 보냄)은 막지 않습니다.
@@ -107,13 +108,31 @@ export async function findMismatchReasons(db: DbExecutor, incident: Pick<Inciden
   return Array.isArray(reasons) && reasons.every((r) => typeof r === "string") ? (reasons as string[]) : null;
 }
 
-/** 시연 전용 낙상 감지 민감도 묶음(contracts `FallSensitivityPreset`의 `sit`). 처음 값이 될 수 없어 줄이 없으면 시연이 아닙니다. */
-const DEMO_FALL_SENSITIVITY_PRESET = "sit";
+/** 앉아도 감지하는 시연 묶음(contracts `FallSensitivityPreset`의 `sit`). 처음 값이 될 수 없어 줄이 없으면 시연이 아닙니다. */
+const SIT_FALL_SENSITIVITY_PRESET = "sit";
+/**
+ * 119 체인을 끝까지 보여 주는 시연용 묶음. `sit`(부록 B 339번)과 `high`(12/23 사용자 결정 "'높음'은 시연용", #1164)입니다.
+ * 이 묶음이면 점수 불일치(`MISMATCH`)의 119 보류와 낙상 의심 점수 조건을 보지 않습니다.
+ */
+const DEMO_CHAIN_FALL_SENSITIVITY_PRESETS: readonly string[] = ["sit", "high"];
 
-/** 지금 관리자가 고른 낙상 감지 민감도가 시연(`sit`)인지. 줄이 없으면 처음 값(`normal`)이라 아닙니다(부록 B 327·339번). */
-export async function isDemoFallSensitivity(db: DbExecutor): Promise<boolean> {
+async function storedFallSensitivity(db: DbExecutor): Promise<string | undefined> {
   const result = await db.execute<{ preset: string }>(sql`SELECT preset FROM fall_sensitivity_settings LIMIT 1`);
-  return result.rows[0]?.preset === DEMO_FALL_SENSITIVITY_PRESET;
+  return result.rows[0]?.preset;
+}
+
+/**
+ * 지금 관리자가 고른 낙상 감지 민감도가 시연용(`sit`·`high`)인지. 줄이 없으면 처음 값(`normal`)이라 아닙니다(부록 B 327·339번, #1164).
+ * 119 보류(`MISMATCH`)와 자동 신고의 점수 조건에 씁니다.
+ */
+export async function isDemoFallSensitivity(db: DbExecutor): Promise<boolean> {
+  const preset = await storedFallSensitivity(db);
+  return preset !== undefined && DEMO_CHAIN_FALL_SENSITIVITY_PRESETS.includes(preset);
+}
+
+/** 지금 민감도가 앉아도 감지하는 시연(`sit`)인지. 재확인에서 앉음도 위험 지속으로 보는 판정(부록 B 340번)에만 씁니다. `high`는 아닙니다. */
+export async function isSitFallSensitivity(db: DbExecutor): Promise<boolean> {
+  return (await storedFallSensitivity(db)) === SIT_FALL_SENSITIVITY_PRESET;
 }
 
 /**

@@ -1484,7 +1484,7 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
 
     describe("시연 낙상 감지 민감도(`sit`)의 점수 불일치 (부록 B 339번)", () => {
       /** 관리자가 고른 묶음을 한 줄 표에 두고 `run`을 돌린 뒤 지웁니다(표는 한 줄뿐이라 다른 시험에 남기지 않음). */
-      async function withPreset(preset: "sit" | "normal", run: () => Promise<void>) {
+      async function withPreset(preset: "sit" | "high" | "normal", run: () => Promise<void>) {
         const { user: admin } = await createUser(env.db);
         await env.db.insert(schema.fallSensitivitySettings).values({ preset, updatedBy: admin.id });
         try {
@@ -1507,6 +1507,45 @@ describe.skipIf(!TEST_DB_URL)("재확인과 119 자동 신고 조건, 119 보류
           expect((await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD")).toHaveLength(0);
           expect((await notesOf(w.incidentId)).filter((n) => n.title.includes("119 신고 보류"))).toHaveLength(0);
           expect(app.opsTransport.sent.filter((t) => t.includes("CALL_HOLD_ENTERED"))).toHaveLength(0);
+        });
+      });
+
+      it("높음 묶음(시연용, #1164)이면 점수 60인 MISMATCH 낙상도 119 보류 없이 119가 나간다", async () => {
+        await withPreset("high", async () => {
+          const w = await world({ score: 60, verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "LYING");
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "ESCALATED_119", callHoldReason: null, verification: "MISMATCH" });
+          expect((await eventsOf(w.incidentId)).find((e) => e.kind === "RECHECK")?.detail).toMatchObject({ isAutoCallEligible: true });
+          expect((await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD")).toHaveLength(0);
+          expect(app.mock119.sent).toHaveLength(1);
+        });
+      });
+
+      it("높음 묶음은 앉음을 위험 지속으로 보지 않는다. 앉음이 회복 시간을 채우면 회복이다 (#1164, 앉음 판정은 시연 묶음만)", async () => {
+        await withPreset("high", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          await startRecheck(w, app);
+          await frames(w, 0, "SITTING", { fromSecAgo: config.alert.recovery_hold_sec + 1 });
+          expect(await app.process(await lastTimer(w.incidentId, "RECHECK"))).toBe("PROCESSED");
+          expect(await incidentOf(w.incidentId)).toMatchObject({ status: "RECOVERY_PENDING", recheckResult: "RECOVERED" });
+          expect(app.mock119.sent).toHaveLength(0);
+        });
+      });
+
+      it("높음 묶음이어도 하루 상한에 닿으면 그대로 119 보류(DAILY_CAP)를 거친다 (#1164)", async () => {
+        await withPreset("high", async () => {
+          const w = await world({ verification: "MISMATCH" });
+          await seedCalls(w.recipientId, config.alert.emergency_call_max_per_day);
+          const app = worker({ alert: NO_SYSTEM_CAP });
+          const done = await holdThen119(w, app);
+          expect(done.callHoldReason).toBe("DAILY_CAP");
+          const holds = (await eventsOf(w.incidentId)).filter((e) => e.kind === "CALL_HOLD");
+          expect(holds).toHaveLength(1);
+          expect(holds[0]!.detail).toMatchObject({ reasons: ["DAILY_CAP"] });
         });
       });
 
