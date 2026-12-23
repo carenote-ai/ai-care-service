@@ -16,8 +16,8 @@ data class JudgedFrame(
     val position: BodyPosition? = null,
     /** 이 프레임의 신체 길이. 아직 잴 수 없으면 `null` */
     val bodyLength: Double? = null,
-    /** 이 프레임까지의 의심 점수([FallJudge.currentScore]). 화면 표시용이며 판정·전송에는 쓰지 않습니다. */
-    val score: Double = 0.0,
+    /** 이 프레임까지의 의심 점수와 근거. 화면 표시용이며 판정·전송에는 쓰지 않습니다. */
+    val debug: FallDebug? = null,
 )
 
 /**
@@ -43,6 +43,7 @@ class FallJudge(private var rules: DetectionRules) {
     private var classifier = PostureClassifier(rules)
     private val vote = PostureVote(rules.voteWindowSec)
     private val bodyLength = BodyLength()
+    private val baseline = StandingBaseline()
     private val buffer = SkeletonRingBuffer(rules.clipBeforeSec + rules.stillConfirmSec)
     private val track = MotionTrack(rules)
     private var score = FallScore(rules)
@@ -114,25 +115,39 @@ class FallJudge(private var rules: DetectionRules) {
 
         updateUpright(now, posture)
         if (body != null && length != null) {
-            track.add(now, body, posture, length)
+            baseline.update(now, body, rawPosture, rules.standingTorsoDeg)
+            track.add(now, body, posture, baseline.current?.height ?: length)
             startCandidateIfFalling(now)
             startCandidateIfDown(now, posture)
         }
         val fall = updateCandidate(now, posture, length, isSleepHoursAt)
-        return JudgedFrame(now, posture, moved ?: 0.0, fall, body?.position, length, fall?.score ?: currentScore(now, isSleepHoursAt))
+        return JudgedFrame(now, posture, moved ?: 0.0, fall, body?.position, length, debugOf(frame, body, fall, isSleepHoursAt))
     }
 
     /**
-     * 확정하기 전에도 보이는 지금 점수. 확정 때와 같은 식([FallScore])입니다.
-     * 후보가 있으면 그 후보의 특징값으로, 없으면 최근 동작만으로 냅니다. 후보가 없을 때는 시간대 가점을 넣지 않아 가만히 있으면 0입니다.
+     * 확정하기 전에도 보이는 지금 점수와 근거. 확정 때와 같은 식([FallScore])입니다.
+     * 이 프레임에서 확정했으면 확정한 값, 후보가 있으면 그 후보의 특징값, 없으면 최근 동작만으로 냅니다.
+     * 후보가 없을 때는 시간대 가점을 넣지 않아 가만히 있으면 0입니다.
      */
-    private fun currentScore(now: Long, isSleepHoursAt: (Long) -> Boolean?): Double {
+    private fun debugOf(frame: PoseFrame, body: BodyMeasure?, fall: FallDetection?, isSleepHoursAt: (Long) -> Boolean?): FallDebug {
+        val now = frame.timestampMs
         val current = candidate
-        if (current != null) {
-            return score.of(current.features(current.stillSec(now)).copy(isSleepHours = isSleepHoursAt(current.startedMs)))
+        val features = when {
+            fall != null -> fall.features
+            current != null -> current.features(current.stillSec(now)).copy(isSleepHours = isSleepHoursAt(current.startedMs))
+            else -> (track.motion(now) ?: FallMotion(0.0, 0.0, 0.0, false))
+                .let { FallFeatures(it.hipDropSpeed, it.torsoChangeDeg, it.torsoChangeSec, it.isBoxFlipped, stillSec = 0.0) }
         }
-        val motion = track.motion(now) ?: return 0.0
-        return score.of(FallFeatures(motion.hipDropSpeed, motion.torsoChangeDeg, motion.torsoChangeSec, motion.isBoxFlipped, stillSec = 0.0))
+        return FallDebug(
+            atMs = now,
+            features = features,
+            parts = score.parts(features),
+            hasCandidate = fall != null || current != null,
+            rules = rules,
+            joints = SeenJoints.of(frame, rules.minLandmarkConfidence),
+            body = body,
+            baseline = baseline.current,
+        )
     }
 
     private fun startCandidateIfFalling(now: Long) {

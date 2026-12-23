@@ -1,5 +1,7 @@
 package cloud.carenoteai.detect.service
 
+import cloud.carenoteai.detect.judge.FallDebug
+import cloud.carenoteai.detect.judge.FallPeak
 import cloud.carenoteai.detect.judge.Posture
 import cloud.carenoteai.detect.pose.PoseFrame
 import java.util.concurrent.atomic.AtomicBoolean
@@ -12,8 +14,10 @@ data class SkeletonSnapshot(
     val posture: Posture?,
     /** 최근 1초 동안 실제로 추론한 프레임 수. 붙인 뒤 첫 1초가 차기 전에는 낮게 세어지므로 null(측정 중) */
     val inferenceFps: Int?,
-    /** 이 프레임까지의 낙상 의심 점수. 판정하지 않은 프레임이면 null */
-    val fallScore: Double? = null,
+    /** 이 프레임까지의 낙상 의심 점수와 근거. 판정하지 않은 프레임이면 null */
+    val fall: FallDebug? = null,
+    /** 최근 [SkeletonPreview.PEAK_WINDOW_MS] 동안 점수가 가장 높았던 때의 값 */
+    val peak: FallDebug? = null,
 ) {
     val isPersonDetected: Boolean get() = frame.landmarks.isNotEmpty()
 }
@@ -28,6 +32,7 @@ class SkeletonPreview(fpsWindowMs: Long) {
     private val latest = AtomicReference<SkeletonSnapshot?>(null)
     private val isNotifyPending = AtomicBoolean(false)
     private val fps = FpsMeter(fpsWindowMs)
+    private val peak = FallPeak(PEAK_WINDOW_MS)
 
     @Volatile
     private var onAvailable: (() -> Unit)? = null
@@ -54,13 +59,14 @@ class SkeletonPreview(fpsWindowMs: Long) {
     }
 
     /** 분석 스레드에서 판정을 마친 뒤 부릅니다. 화면이 없으면 바로 false를 돌려줍니다. */
-    fun offer(frame: PoseFrame, posture: Posture?, uptimeMs: Long, fallScore: Double? = null): Boolean {
+    fun offer(frame: PoseFrame, posture: Posture?, uptimeMs: Long, fall: FallDebug? = null): Boolean {
         val notify = onAvailable ?: return false
         if (isFpsResetPending) {
             isFpsResetPending = false
             fps.reset()
+            peak.reset()
         }
-        latest.set(SkeletonSnapshot(frame, posture, fps.add(uptimeMs), fallScore))
+        latest.set(SkeletonSnapshot(frame, posture, fps.add(uptimeMs), fall, fall?.let(peak::add)))
         if (isNotifyPending.compareAndSet(false, true)) notify()
         return true
     }
@@ -69,6 +75,11 @@ class SkeletonPreview(fpsWindowMs: Long) {
     fun take(): SkeletonSnapshot? {
         isNotifyPending.set(false)
         return latest.getAndSet(null)
+    }
+
+    companion object {
+        /** 가장 높았던 점수를 남겨 두는 시간. 넘어졌다가 일어나 화면을 볼 만큼입니다. */
+        const val PEAK_WINDOW_MS = 20_000L // 숫자 허용: 화면 표시 전용이라 서버 설정이 아님
     }
 }
 

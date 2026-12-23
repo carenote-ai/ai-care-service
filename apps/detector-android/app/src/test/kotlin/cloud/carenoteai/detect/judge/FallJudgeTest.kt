@@ -339,9 +339,34 @@ class FallJudgeTest {
         val frames = judge(scene(15.0) { fallDown(); hold(Doll.FLOOR, 60.0) }).frames
         val confirmed = frames.single { it.fall != null }
         val candidateAtMs = confirmed.fall!!.candidateAtMs
-        assertTrue(frames.filter { it.atMs < candidateAtMs - 1_000 }.all { it.score == 0.0 })
+        assertTrue(frames.filter { it.atMs < candidateAtMs - 1_000 }.all { it.debug!!.score == 0.0 })
         // 무동작 가중치 15를 빼고 82 - 15
-        assertEquals(67.0, frames.first { it.atMs >= candidateAtMs + 5_000 }.score, 0.0)
-        assertEquals(confirmed.fall!!.score, confirmed.score, 0.0)
+        assertEquals(67.0, frames.first { it.atMs >= candidateAtMs + 5_000 }.debug!!.score, 0.0)
+        assertEquals(confirmed.fall!!.score, confirmed.debug!!.score, 0.0)
+    }
+
+    @Test
+    fun `점수 상세는 붙은 항목과 붙지 않은 항목을 나눠 보인다`() {
+        // 엉덩이는 그대로 두고 몸통만 눕힘: 하강 점수가 붙지 않아 후보가 되지 않습니다.
+        val lyingInPlace = Doll.FLOOR.copy(hipX = Doll.STANDING.hipX, hipY = Doll.STANDING.hipY)
+        val debugs = judge(scene(15.0) { hold(Doll.STANDING, 12.0); move(lyingInPlace, 0.6); hold(lyingInPlace, 10.0) }).frames.map { it.debug!! }
+        val peak = FallPeak(20_000)
+        val best = debugs.map(peak::add).last()
+        assertEquals(FallScoreParts(hipDrop = 0.0, torsoChange = 25.0, boxFlip = 12.0, still = 0.0, timeContext = 0.0), best.parts)
+        assertEquals(37.0, best.score, 0.0)
+        assertTrue(!best.hasCandidate && best.features.hipDropSpeed <= best.hipDropLimit)
+        assertEquals(0.0, debugs.last().score, 0.0)
+        assertEquals(SeenJoints(shoulder = true, hip = true, knee = true, ankle = true), best.joints)
+        assertEquals(0.5, debugs.last().baseline!!.height, 0.02)
+    }
+
+    @Test
+    fun `최고 점수는 정한 시간이 지나면 버린다`() {
+        val debugs = judge(scene(15.0) { fallDown(); hold(Doll.FLOOR, 60.0) }).frames.map { it.debug!! }
+        val top = debugs.maxBy { it.score }
+        val peak = FallPeak(1_000)
+        peak.add(top)
+        assertEquals(top.score, peak.add(debugs.first().copy(atMs = top.atMs + 1_000)).score, 0.0)
+        assertEquals(0.0, peak.add(debugs.first().copy(atMs = top.atMs + 1_001)).score, 0.0)
     }
 }

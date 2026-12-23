@@ -36,11 +36,12 @@ internal class MotionTrack(var rules: DetectionRules) {
     private val keepMs get() = maxOf(hipWindowMs, fallWindowMs, voteWindowMs)
     private val samples = ArrayDeque<Sample>()
 
-    fun add(atMs: Long, body: BodyMeasure, posture: Posture, bodyLength: Double) {
+    /** [standingHeight]는 하강 거리를 나누는 길이입니다. 직전에 곧게 있던 모습([StandingBaseline])에서 잽니다. */
+    fun add(atMs: Long, body: BodyMeasure, posture: Posture, standingHeight: Double) {
         val hipY = follow(0.0, { it.hipY }, { body.hip.shiftFrom(it.hip)?.y }, { body.hip.anyPoint().y - it.hip.anyPoint().y })
         val torsoDeg = follow(body.torsoDeg, { it.torsoDeg }, { body.torsoDegChangeFrom(it) }, { body.torsoDeg - it.torsoDeg })
         val dropSpeed = hipYAt(atMs - hipWindowMs, atMs, hipY)
-            ?.let { (hipY - it) / bodyLength / rules.hipDropWindowSec }
+            ?.let { (hipY - it) / standingHeight / rules.hipDropWindowSec }
             ?: 0.0
         samples.addLast(Sample(atMs, body, posture, hipY, torsoDeg, roundFeature(dropSpeed)))
         // 구간 시작 바로 앞 표본 하나는 남겨 구간 시작의 높이를 잇는 데 씁니다.

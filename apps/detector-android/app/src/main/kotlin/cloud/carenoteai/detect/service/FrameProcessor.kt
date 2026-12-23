@@ -43,6 +43,6 @@ class FrameProcessor(
             activity?.onFrame(nowEpochMs - uptimeMs + judgedFrame.atMs, judgedFrame.posture, position != null, isMoved, current.cancelledCandidateCount)
         }
         onJudged?.invoke(frame, judgedFrame?.posture)
-        preview.offer(frame, judgedFrame?.posture, uptimeMs, judgedFrame?.score)
+        preview.offer(frame, judgedFrame?.posture, uptimeMs, judgedFrame?.debug)
     }
 }
