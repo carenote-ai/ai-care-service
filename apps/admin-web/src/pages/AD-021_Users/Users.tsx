@@ -1,7 +1,8 @@
-import { Alert, Badge, Button, Card, ConfirmDialog, ForbiddenNotice, ListState, Modal, Select, type BadgeTone } from "@ai-care/ui";
+import { Alert, Badge, Button, Card, ConfirmDialog, ListState, Modal, Select, type BadgeTone } from "@ai-care/ui";
 import { Role, UserStatus, type AgencyOption, type UserListItem } from "@ai-care/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, isForbidden } from "../../api/index.js";
+import { Forbidden } from "../../components/Forbidden.js";
 import { useServices, useSession } from "../../session/SessionProvider.js";
 
 // 화면 문구는 명세 01장 4-4의 한국어 이름입니다.
@@ -155,19 +156,13 @@ export function Users() {
   const copy = action ? ACTION_COPY[action.kind] : null;
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">사용자</h1>
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>사용자</h1>
+      </div>
       {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
-      <Card
-        title="전체 사용자"
-        titleAs="h2"
-        aside={
-          <Button variant="secondary" size="small" onClick={() => void loadFirst()} disabled={list.kind === "loading"}>
-            새로 고침
-          </Button>
-        }
-      >
-        <div className="mb-4 flex flex-wrap gap-4">
+      <Card>
+        <div className="cn-admin-filter">
           <Select
             label="상태"
             options={STATUS_OPTIONS}
@@ -176,68 +171,73 @@ export function Users() {
             onChange={(e) => setStatus(e.target.value as UserStatus | "")}
           />
           <Select label="역할" options={ROLE_OPTIONS} placeholder="전체" value={role} onChange={(e) => setRole(e.target.value as Role | "")} />
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void loadFirst()} disabled={list.kind === "loading"}>
+            새로 고침
+          </Button>
         </div>
         {list.kind === "loading" ? <ListState state="loading" /> : null}
         {list.kind === "error" ? <ListState state="error" errorMessage="사용자 목록을 불러오지 못했습니다." onRetry={() => void loadFirst()} /> : null}
-        {list.kind === "forbidden" ? <ForbiddenNotice onHome={() => void loadFirst()}>관리자 권한이 바뀌었을 수 있습니다.</ForbiddenNotice> : null}
+        {list.kind === "forbidden" ? <Forbidden onHome={() => void loadFirst()} /> : null}
         {list.kind === "ready" && list.items.length === 0 && !list.nextCursor ? (
           <ListState state="empty" emptyMessage="조건에 맞는 사용자가 없습니다." />
         ) : null}
         {list.kind === "ready" && (list.items.length > 0 || list.nextCursor) ? (
           <div className="flex flex-col gap-4">
             {list.items.length > 0 ? (
-              <table className="w-full text-left">
-                <caption className="sr-only">전체 사용자</caption>
-                <thead className="border-b border-border text-meta text-fg-subtle">
-                  <tr>
-                    <th scope="col" className="py-2 pr-4">이름</th>
-                    <th scope="col" className="py-2 pr-4">역할</th>
-                    <th scope="col" className="py-2 pr-4">기관</th>
-                    <th scope="col" className="py-2 pr-4">상태</th>
-                    <th scope="col" className="py-2 pr-4">전화번호</th>
-                    <th scope="col" className="py-2">처리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.items.map((u) => (
-                    <tr key={u.id} className="border-b border-divider">
-                      <th scope="row" className="py-2 pr-4 font-bold">{u.name}</th>
-                      <td className="py-2 pr-4">{ROLE_LABEL[u.role]}</td>
-                      <td className="py-2 pr-4">{u.agencyId ? (agencyName.get(u.agencyId) ?? "-") : "-"}</td>
-                      <td className="py-2 pr-4">
-                        <span className="flex flex-wrap items-center gap-2">
-                          <Badge tone={STATUS_TONE[u.status]}>{STATUS_LABEL[u.status]}</Badge>
-                          {u.mustChangePassword ? <Badge tone="information">임시 비밀번호</Badge> : null}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-4">{u.phone ?? "-"}</td>
-                      <td className="py-2">
-                        <span className="flex flex-wrap gap-2">
-                          {u.status === "ACTIVE" && u.id !== me?.id ? (
-                            <Button variant="secondary" size="small" onClick={() => open("reset", u)} aria-label={`${u.name} 임시 비밀번호 초기화`}>
-                              비밀번호 초기화
-                            </Button>
-                          ) : null}
-                          {u.status === "ACTIVE" && u.role !== "ADMIN" && u.id !== me?.id ? (
-                            <Button variant="secondary" size="small" onClick={() => open("suspend", u)} aria-label={`${u.name} 정지`}>
-                              정지
-                            </Button>
-                          ) : null}
-                          {u.status === "SUSPENDED" ? (
-                            <Button variant="secondary" size="small" onClick={() => open("resume", u)} aria-label={`${u.name} 정지 해제`}>
-                              정지 해제
-                            </Button>
-                          ) : null}
-                        </span>
-                      </td>
+              <div className="cn-admin-scroll">
+                <table className="cn-admin-table">
+                  <caption className="sr-only">전체 사용자</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">이름</th>
+                      <th scope="col">역할</th>
+                      <th scope="col">기관</th>
+                      <th scope="col">상태</th>
+                      <th scope="col">전화번호</th>
+                      <th scope="col" className="act">처리</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {list.items.map((u) => (
+                      <tr key={u.id}>
+                        <th scope="row">{u.name}</th>
+                        <td>{ROLE_LABEL[u.role]}</td>
+                        <td>{u.agencyId ? (agencyName.get(u.agencyId) ?? "-") : "-"}</td>
+                        <td>
+                          <span className="flex flex-wrap items-center gap-2">
+                            <Badge tone={STATUS_TONE[u.status]}>{STATUS_LABEL[u.status]}</Badge>
+                            {u.mustChangePassword ? <Badge tone="information">임시 비밀번호</Badge> : null}
+                          </span>
+                        </td>
+                        <td>{u.phone ?? "-"}</td>
+                        <td className="act">
+                          <span>
+                            {u.status === "ACTIVE" && u.id !== me?.id ? (
+                              <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => open("reset", u)} aria-label={`${u.name} 임시 비밀번호 초기화`}>
+                                비밀번호 초기화
+                              </Button>
+                            ) : null}
+                            {u.status === "ACTIVE" && u.role !== "ADMIN" && u.id !== me?.id ? (
+                              <Button variant="secondary" size="small" className="cn-act-danger" onClick={() => open("suspend", u)} aria-label={`${u.name} 정지`}>
+                                정지
+                              </Button>
+                            ) : null}
+                            {u.status === "SUSPENDED" ? (
+                              <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => open("resume", u)} aria-label={`${u.name} 정지 해제`}>
+                                정지 해제
+                              </Button>
+                            ) : null}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : null}
             {list.moreError ? <ListState state="error" errorMessage="다음 목록을 불러오지 못했습니다." onRetry={() => void loadMore()} /> : null}
             {list.nextCursor && !list.moreError ? (
-              <Button variant="secondary" size="medium" onClick={() => void loadMore()} disabled={list.loadingMore}>
+              <Button variant="secondary" size="medium" className="cn-act-gray" onClick={() => void loadMore()} disabled={list.loadingMore}>
                 {list.loadingMore ? "불러오는 중" : "더 보기"}
               </Button>
             ) : null}
@@ -276,19 +276,20 @@ export function Users() {
         onClose={() => setIssued(null)}
         title="임시 비밀번호"
         size="sm"
+        showClose={false}
         actions={
-          <Button onClick={() => setIssued(null)}>확인했습니다</Button>
+          <Button size="medium" onClick={() => setIssued(null)}>확인했습니다</Button>
         }
       >
         {issued ? (
           <div className="flex flex-col gap-4">
             <p>{issued.name}님의 임시 비밀번호입니다. 이 창을 닫으면 다시 볼 수 없습니다. 본인에게 직접 전달해 주세요.</p>
-            <p className="text-big font-bold text-fg-strong">{issued.password}</p>
-            <Alert tone="info">이 비밀번호로 로그인하면 새 비밀번호를 정하는 화면이 먼저 열립니다.</Alert>
+            <p className="cn-admin-secret">{issued.password}</p>
+            <p className="text-meta text-fg-subtle">이 비밀번호로 로그인하면 새 비밀번호를 정하는 화면이 먼저 열립니다.</p>
           </div>
         ) : null}
       </Modal>
-    </>
+    </div>
   );
 }
 

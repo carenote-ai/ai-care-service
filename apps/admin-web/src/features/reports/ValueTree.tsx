@@ -1,13 +1,13 @@
 import { formatKstDateTime } from "@ai-care/ui";
 import type { ReactNode } from "react";
 import { OUTCOME_LABEL, STATUS_LABEL, TYPE_LABEL } from "../incidents/labels.js";
-import { ANOMALY_LABEL, REPORT_SECTION_LABEL, VISIT_LOG_CHOICE_LABEL, visitLogFieldLabel } from "./labels.js";
+import { ANOMALY_LABEL, REF_TYPE_LABEL, REPORT_SECTION_LABEL, VISIT_LOG_CHOICE_LABEL, visitLogFieldLabel } from "./labels.js";
 
 /** 오프셋을 붙인 ISO 8601 시각이면 한국 시간으로 보입니다. */
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
 /** 코드 값을 이름으로 바꾸는 칸. 본문 안의 사건 줄(종류·처리 결과·상태)은 사건 화면의 이름표를 씁니다. */
-const CODE_LABEL: Record<string, Record<string, string>> = { type: TYPE_LABEL, outcome: OUTCOME_LABEL, status: STATUS_LABEL };
+const CODE_LABEL: Record<string, Record<string, string>> = { type: TYPE_LABEL, outcome: OUTCOME_LABEL, status: STATUS_LABEL, refType: REF_TYPE_LABEL };
 
 /** 입력이 없던 칸(`NO_RECORD`) */
 const NO_RECORD_TEXT = "기록 없음";
@@ -38,8 +38,10 @@ function render(value: unknown, key?: string): ReactNode {
   if (typeof value === "number") return String(value);
   if (Array.isArray(value)) {
     if (value.length === 0) return "없음";
+    // 여러 줄짜리 항목은 줄 간격(4px)보다 넓게 띄워 어디까지가 한 항목인지 보이게 합니다.
+    const multiLine = value.some((item) => typeof item === "object" && item !== null && sourcedText(item) === null);
     return (
-      <ul className="flex list-disc flex-col gap-1 pl-5">
+      <ul className={`flex list-disc flex-col pl-5 ${multiLine ? "gap-3" : "gap-1"}`}>
         {value.map((item, i) => (
           <li key={i}>{render(item, key)}</li>
         ))}
@@ -80,10 +82,10 @@ export function ValueTree({ sections, label }: ValueTreeProps) {
   const entries = Object.entries(sections).filter(([key]) => shown(key));
   if (entries.length === 0) return <p className="text-fg-subtle">보일 내용이 없습니다.</p>;
   return (
-    <dl className="flex flex-col gap-3" aria-label={label}>
+    <dl className="cn-admin-tree" aria-label={label}>
       {entries.map(([key, value]) => (
-        <div key={key} className="flex flex-col gap-1">
-          <dt className="font-bold text-fg-strong">{keyLabel(key)}</dt>
+        <div key={key}>
+          <dt>{keyLabel(key)}</dt>
           <dd>{render(value, key)}</dd>
         </div>
       ))}

@@ -1,5 +1,5 @@
 import type { DocumentStatus, ReportListItem, VisitLogListItem, VisitLogListRecord } from "@ai-care/contracts";
-import { Alert, Badge, Button, Card } from "@ai-care/ui";
+import { Badge, Button, Card } from "@ai-care/ui";
 import { useCallback, useState } from "react";
 import { PagedTable } from "../../features/incidents/PagedTable.js";
 import { usePagedList } from "../../features/incidents/usePagedList.js";
@@ -39,15 +39,16 @@ export function Reports() {
   const [openedRecord, setOpenedRecord] = useState<VisitLogListRecord | null>(null);
 
   return (
-    <>
-      <h1 className="text-big font-bold text-fg-strong">보고서·안부확인 조회</h1>
-      <Alert tone="info">읽기 전용입니다. 건강 상세·감지 근거·메모 원문은 가려져 있고, 펼치려면 사유를 적어야 합니다. 열람과 펼치기는 감사 로그에 남습니다.</Alert>
-
+    <div className="cn-admin-page">
+      <div className="cn-admin-head">
+        <h1>보고서·안부확인 조회</h1>
+        <p className="cn-admin-note">읽기 전용입니다. 건강 상세·감지 근거·메모 원문은 가려져 있고, 펼치려면 사유를 적어야 합니다. 열람과 펼치기는 감사 로그에 남습니다.</p>
+      </div>
       <Card
         title="보고서"
         titleAs="h2"
         aside={
-          <Button variant="secondary" size="small" onClick={() => void reports.reload()} disabled={reports.list.kind === "loading"}>
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void reports.reload()} disabled={reports.list.kind === "loading"}>
             새로 고침
           </Button>
         }
@@ -60,20 +61,21 @@ export function Reports() {
           errorMessage="보고서 목록을 불러오지 못했습니다."
           onReload={() => void reports.reload()}
           onMore={() => void reports.loadMore()}
+          pinLast
           renderRow={(report) => (
-            <tr key={report.id} className="border-b border-divider">
-              <th scope="row" className="py-2 pr-4 font-bold">
+            <tr key={report.id}>
+              <th scope="row">
                 <span className="flex flex-wrap items-center gap-2">
                   {report.recipient.name}
                   {report.isTest ? <Badge tone="gray">테스트</Badge> : null}
                 </span>
               </th>
-              <td className="py-2 pr-4">{reportDateText(report)}</td>
-              <td className="py-2 pr-4">{REPORT_TYPE_LABEL[report.type]}</td>
-              <td className="py-2 pr-4">{REPORT_REVIEW_LABEL[report.status]}</td>
-              <td className="py-2 pr-4">{REPORT_DELIVERY_LABEL[report.status]}</td>
-              <td className="py-2">
-                <Button variant="secondary" size="small" onClick={() => setOpenedReport(report)} aria-label={`${report.recipient.name} ${reportDateText(report)} ${REPORT_TYPE_LABEL[report.type]} 보기`}>
+              <td>{reportDateText(report)}</td>
+              <td>{REPORT_TYPE_LABEL[report.type]}</td>
+              <td>{REPORT_REVIEW_LABEL[report.status]}</td>
+              <td>{REPORT_DELIVERY_LABEL[report.status]}</td>
+              <td className="act">
+                <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => setOpenedReport(report)} aria-label={`${report.recipient.name} ${reportDateText(report)} ${REPORT_TYPE_LABEL[report.type]} 보기`}>
                   보기
                 </Button>
               </td>
@@ -86,7 +88,7 @@ export function Reports() {
         title="안부확인"
         titleAs="h2"
         aside={
-          <Button variant="secondary" size="small" onClick={() => void visitLogs.reload()} disabled={visitLogs.list.kind === "loading"}>
+          <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => void visitLogs.reload()} disabled={visitLogs.list.kind === "loading"}>
             새로 고침
           </Button>
         }
@@ -99,36 +101,37 @@ export function Reports() {
           errorMessage="안부확인 목록을 불러오지 못했습니다."
           onReload={() => void visitLogs.reload()}
           onMore={() => void visitLogs.loadMore()}
+          pinLast
           renderRow={(row) =>
             row.kind === "RECORD" ? (
-              <tr key={row.id} className="border-b border-divider">
-                <th scope="row" className="py-2 pr-4 font-bold">
+              <tr key={row.id}>
+                <th scope="row">
                   {row.recipient.name}
                 </th>
-                <td className="py-2 pr-4">{dateOnlyText(row.visitDate)}</td>
-                <td className="py-2 pr-4">{visitLogValue("serviceType", row.serviceType)}</td>
-                <td className="py-2 pr-4">{VISIT_LOG_STATUS_LABEL[row.status]}</td>
-                <td className="py-2 pr-4">
+                <td>{dateOnlyText(row.visitDate)}</td>
+                <td>{visitLogValue("serviceType", row.serviceType)}</td>
+                <td>{VISIT_LOG_STATUS_LABEL[row.status]}</td>
+                <td>
                   {`건강 ${visitLogValue("health", row.summary.health)} · 식사 ${visitLogValue("mealStatus", row.summary.mealStatus)} · 복약 ${visitLogValue("medication", row.summary.medication)} · 정서 ${visitLogValue("emotion", row.summary.emotion)}`}
                 </td>
-                <td className="py-2 pr-4 text-fg-subtle">{MASKED_TEXT}</td>
-                <td className="py-2">
-                  <Button variant="secondary" size="small" onClick={() => setOpenedRecord(row)} aria-label={`${row.recipient.name} ${dateOnlyText(row.visitDate)} 안부확인 보기`}>
+                <td className="text-fg-subtle">{MASKED_TEXT}</td>
+                <td className="act">
+                  <Button variant="secondary" size="small" className="cn-act-gray" onClick={() => setOpenedRecord(row)} aria-label={`${row.recipient.name} ${dateOnlyText(row.visitDate)} 안부확인 보기`}>
                     보기
                   </Button>
                 </td>
               </tr>
             ) : (
-              <tr key={row.id} className="border-b border-divider">
-                <th scope="row" className="py-2 pr-4 font-bold">
+              <tr key={row.id}>
+                <th scope="row">
                   {row.recipient.name}
                 </th>
-                <td className="py-2 pr-4">-</td>
-                <td className="py-2 pr-4">문서</td>
-                <td className="py-2 pr-4">{DOCUMENT_STATUS_LABEL[row.status]}</td>
-                <td className="py-2 pr-4">-</td>
-                <td className="py-2 pr-4">-</td>
-                <td className="py-2">-</td>
+                <td className="text-fg-subtle">-</td>
+                <td>문서</td>
+                <td>{DOCUMENT_STATUS_LABEL[row.status]}</td>
+                <td className="text-fg-subtle">-</td>
+                <td className="text-fg-subtle">-</td>
+                <td className="act" />
               </tr>
             )
           }
@@ -138,6 +141,6 @@ export function Reports() {
       {/* 창은 열려 있을 때만 그리고 줄 ID를 key로 줍니다. 닫으면 받은 상세와 펼친 값이 함께 사라지고, 다른 줄을 열 때 지난 내용이 그려지지 않습니다. */}
       {openedReport ? <ReportDetailModal key={openedReport.id} report={openedReport} onClose={() => setOpenedReport(null)} /> : null}
       {openedRecord ? <VisitLogDetailModal key={openedRecord.visitLogId} record={openedRecord} onClose={() => setOpenedRecord(null)} /> : null}
-    </>
+    </div>
   );
 }

@@ -177,7 +177,7 @@ export function DeviceRegistrationDialog<L extends string>({
           <Alert tone="warning" title="이 주소에서는 등록 QR을 만들 수 없습니다">
             {blockedText}
           </Alert>
-          <div className="flex flex-wrap gap-2">
+          <div className="cn-dialog-actions flex flex-wrap gap-2">
             <Button variant="tertiary" size="medium" onClick={onClose}>
               닫기
             </Button>
@@ -204,12 +204,12 @@ export function DeviceRegistrationDialog<L extends string>({
             disabled={busy}
             error={labelError}
           />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="medium" disabled={busy}>
-              {busy ? "만드는 중" : "QR 만들기"}
-            </Button>
+          <div className="cn-dialog-actions flex flex-wrap gap-2">
             <Button type="button" variant="tertiary" size="medium" onClick={onClose} disabled={busy}>
               닫기
+            </Button>
+            <Button type="submit" size="medium" disabled={busy}>
+              {busy ? "만드는 중" : "QR 만들기"}
             </Button>
           </div>
         </form>
@@ -224,12 +224,12 @@ export function DeviceRegistrationDialog<L extends string>({
           <p role="status" className="text-meta text-fg-subtle">
             {pollFailed ? "등록 여부를 확인하지 못했습니다. 다시 확인하는 중입니다." : "기기 등록을 기다리는 중입니다."}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="medium" onClick={() => void issue()}>
-              새로 만들기
-            </Button>
+          <div className="cn-dialog-actions flex flex-wrap gap-2">
             <Button variant="tertiary" size="medium" onClick={onClose}>
               닫기
+            </Button>
+            <Button variant="secondary" size="medium" onClick={() => void issue()}>
+              새로 만들기
             </Button>
           </div>
         </div>
@@ -240,12 +240,12 @@ export function DeviceRegistrationDialog<L extends string>({
           <Alert tone="warning" title="QR이 만료됐습니다">
             {summary} 기기를 등록하려면 QR을 새로 만드세요.
           </Alert>
-          <div className="flex flex-wrap gap-2">
-            <Button size="medium" onClick={() => void issue()}>
-              새로 만들기
-            </Button>
+          <div className="cn-dialog-actions flex flex-wrap gap-2">
             <Button variant="tertiary" size="medium" onClick={onClose}>
               닫기
+            </Button>
+            <Button size="medium" onClick={() => void issue()}>
+              새로 만들기
             </Button>
           </div>
         </div>
@@ -256,10 +256,7 @@ export function DeviceRegistrationDialog<L extends string>({
           <Alert tone="success" title="등록 완료">
             {labelOf(step.location)} · {step.label} 기기가 등록됐습니다.
           </Alert>
-          <div className="flex flex-wrap gap-2">
-            <Button size="medium" onClick={onClose}>
-              닫기
-            </Button>
+          <div className="cn-dialog-actions flex flex-wrap gap-2">
             <Button
               variant="secondary"
               size="medium"
@@ -271,6 +268,9 @@ export function DeviceRegistrationDialog<L extends string>({
               }}
             >
               다른 기기 등록
+            </Button>
+            <Button size="medium" onClick={onClose}>
+              닫기
             </Button>
           </div>
         </div>

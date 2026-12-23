@@ -73,8 +73,8 @@ export function VisitLogDetailModal({ record, onClose }: VisitLogDetailModalProp
                 })),
               ]}
             />
-            <section className="flex flex-col gap-2" aria-label="민감 항목">
-              <h3 className="font-bold text-fg-strong">민감 항목</h3>
+            <section className="cn-admin-part" aria-label="민감 항목">
+              <h3 className="cn-admin-legend">민감 항목</h3>
               <InfoRows
                 label="민감 항목"
                 rows={VISIT_LOG_SENSITIVE_FIELD_NAMES.map((name) => ({

@@ -72,18 +72,18 @@ export function ReportDetailModal({ report, onClose }: ReportDetailModalProps) {
                 { label: "이상 소견", value: load.detail.anomalyCodes.length > 0 ? [...new Set(load.detail.anomalyCodes)].map((code) => ANOMALY_LABEL[code]).join(", ") : "없음" },
               ]}
             />
-            <section className="flex flex-col gap-2" aria-label="가린 본문">
-              <h3 className="font-bold text-fg-strong">본문(민감 항목 가림)</h3>
+            <section className="cn-admin-part" aria-label="가린 본문">
+              <h3 className="cn-admin-legend">본문(민감 항목 가림)</h3>
               {load.detail.content ? <ValueTree sections={load.detail.content} label="가린 본문" /> : <p className="text-fg-subtle">보고서를 만드는 중이라 본문이 아직 없습니다.</p>}
             </section>
             {revealed ? (
-              <section className="flex flex-col gap-2" aria-label="펼친 민감 항목">
-                <h3 className="font-bold text-fg-strong">펼친 민감 항목</h3>
+              <section className="cn-admin-part" aria-label="펼친 민감 항목">
+                <h3 className="cn-admin-legend">펼친 민감 항목</h3>
                 {revealed.sections ? <ValueTree sections={revealed.sections} label="펼친 민감 항목" /> : <p className="text-fg-subtle">본문이 아직 없어 펼칠 내용이 없습니다.</p>}
               </section>
             ) : (
-              <section className="flex flex-col gap-2" aria-label="가린 민감 항목">
-                <h3 className="font-bold text-fg-strong">민감 항목</h3>
+              <section className="cn-admin-part" aria-label="가린 민감 항목">
+                <h3 className="cn-admin-legend">민감 항목</h3>
                 <Alert tone="info">건강 상세·감지 근거·메모 원문은 가려져 있습니다. 펼치려면 사유를 적어 주세요.</Alert>
                 <RevealForm onReveal={async (reason) => setRevealed(await api.revealReportSensitive(load.detail.id, reason))} />
               </section>

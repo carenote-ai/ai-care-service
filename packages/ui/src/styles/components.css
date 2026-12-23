@@ -119,6 +119,37 @@
   color: var(--cn-success-fg);
 }
 
+/* ---------- 토글 ---------- */
+/* KRDS 토글을 중간 크기(32x20)로 씁니다. 켜짐은 주 초록, 꺼짐은 회색이고 손잡이 자리로도 구분됩니다. 손잡이 안의 작은 표시는 뺍니다. */
+.cn-switch {
+  --krds-form-toggle-switch--button-color-background-checked: var(--cn-primary);
+  --krds-form-toggle-switch--button-color-background: var(--cn-border-strong);
+  --krds-form-toggle-switch--button-size-width-large: var(--krds-form-toggle-switch--button-size-width-medium);
+  --krds-form-toggle-switch--button-size-height-large: var(--krds-form-toggle-switch--button-size-height-medium);
+}
+.cn-switch {
+  /* 바꾸는 중에는 색을 그대로 두고 옅게만 합니다 */
+  --krds-form-toggle-switch--button-color-background-disabled: var(--krds-form-toggle-switch--button-color-background);
+  --krds-form-toggle-switch--check-color-background-disabled: var(--krds-form-toggle-switch--check-color-background);
+  vertical-align: middle;
+}
+.cn-switch:has(> input:checked) {
+  --krds-form-toggle-switch--button-color-background-disabled: var(--cn-primary);
+}
+.cn-switch > label {
+  cursor: pointer;
+}
+.cn-switch > input:disabled ~ label {
+  cursor: default;
+  opacity: 0.55;
+}
+.cn-switch > input:focus-visible ~ label .switch-toggle {
+  box-shadow: var(--krds-box-shadow-outline);
+}
+.cn-switch .switch-toggle > i::before {
+  display: none !important;
+}
+
 /* ---------- 카드 ---------- */
 .cn-card {
   display: flex;
@@ -583,6 +614,41 @@ input.krds-input[type="datetime-local"] {
   margin: 0 auto var(--krds-padding-8);
   border-radius: var(--krds-number-9);
   background: var(--cn-track);
+}
+/* 관리자 로그인(AD-001)을 돌봄 앱 로그인(CM-010)과 같은 모양으로(12/22 사용자 결정).
+ * 관리자 웹은 phone.css를 불러오지 않아 PC 값(제목 32px, 칸 56px)이라, 로그인 화면에만 폰 구역과 같은 값을 겁니다.
+ * 값은 아래 폰 구역(`@media (max-width: 767px)`)과 같아야 합니다. */
+.cn-shell:has(.cn-login) {
+  --cn-fs-body: calc(var(--krds-number-7) + var(--krds-number-2));
+  --cn-fs-meta: var(--krds-mobile-font-size-body-xsmall);
+}
+.cn-login .krds-btn,
+.cn-login .krds-input {
+  height: var(--krds-size-height-7);
+  min-height: 0;
+  border-radius: var(--krds-radius-medium3);
+}
+.cn-login .krds-btn {
+  font-size: var(--krds-mobile-font-size-label-small);
+  font-weight: 500;
+}
+.cn-login .krds-input {
+  font-size: var(--krds-number-8);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-shell:has(.cn-login) {
+  --cn-page: var(--cn-page-gray);
+  --cn-fg-subtle: var(--krds-color-light-gray-60);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-login .krds-input {
+  --krds-input--color-border: transparent;
+  --krds-input--color-surface: var(--cn-surface);
+  box-shadow:
+    0 var(--krds-number-1) var(--krds-number-2) var(--cn-shadow-soft),
+    0 var(--krds-number-3) var(--krds-number-7) var(--cn-shadow-soft);
+}
+:root:not([data-krds-mode="high-contrast"]) .cn-login .cn-alert {
+  border-color: transparent;
+  border-radius: var(--krds-radius-medium3);
 }
 .cn-divider-text {
   display: flex;

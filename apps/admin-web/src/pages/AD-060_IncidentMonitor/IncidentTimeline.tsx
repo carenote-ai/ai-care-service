@@ -77,23 +77,21 @@ export function IncidentTimeline({ incidentId, displayNo, onClose }: IncidentTim
       {load.kind === "error" ? <Alert tone="danger">{load.message}</Alert> : null}
       {load.kind === "ready" && load.rows.length === 0 ? <ListState state="empty" emptyMessage="기록이 없습니다." /> : null}
       {load.kind === "ready" && load.rows.length > 0 ? (
-        <ol className="flex flex-col gap-2" aria-label="체인 타임라인">
+        <ol className="cn-admin-timeline" aria-label="체인 타임라인">
           {load.rows.map((row, index) => {
             const { title, notes } = describeTimeline(row);
             return (
-              <li key={index} className="flex flex-wrap items-baseline gap-2 border-b border-divider py-2">
-                <time dateTime={row.at} className="text-meta text-fg-subtle">
+              <li key={index}>
+                <time dateTime={row.at}>
                   {formatKstSeconds(row.at)}
                 </time>
-                <span className="font-bold">{title}</span>
-                {notes.map((note) => (
-                  <span key={note} className="text-meta text-fg-subtle">
-                    {note}
-                  </span>
-                ))}
-                <Badge tone="gray" appearance="outline">
-                  {row.source === "INPUT" ? "입력" : "자동"}
-                </Badge>
+                <div>
+                  <b>{title}</b>
+                  {notes.map((note) => (
+                    <span key={note}>{note}</span>
+                  ))}
+                </div>
+                <Badge tone="gray">{row.source === "INPUT" ? "입력" : "자동"}</Badge>
               </li>
             );
           })}

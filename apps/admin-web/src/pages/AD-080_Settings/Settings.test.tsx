@@ -66,7 +66,9 @@ function open(handler: FakeHandler, path = "/settings", fallSensitivity: FakeHan
 }
 
 const settingsCalls = (server: FakeServer) => server.requests.filter((r) => r.path === "/settings/detection");
-const rowOf = (key: string) => screen.getByRole("rowheader", { name: key }).closest("tr")!;
+// 줄 이름은 "한글 이름 + 설정 파일의 키"입니다. 키로 줄을 찾습니다.
+const endsWithKey = (key: string) => (name: string) => name.split(" ").at(-1) === key;
+const rowOf = (key: string) => screen.getByRole("rowheader", { name: endsWithKey(key) }).closest("tr")!;
 const sensitivityCard = () => screen.getByRole("heading", { name: "낙상 감지 민감도" }).closest("section, div") as HTMLElement;
 const llmCard = () => screen.getByRole("heading", { name: "LLM 모델" }).closest("section, div") as HTMLElement;
 
@@ -88,12 +90,16 @@ describe("AD-080 설정값 조회", () => {
     expect(within(rowOf("alert.escalation_hard_limit_sec")).getByText("비어 있음")).toBeTruthy();
     expect(within(rowOf("fall.hip_drop_ratio")).getByText("0.3")).toBeTruthy();
     expect(within(rowOf("report.daily_batch_time")).getByText("10:00")).toBeTruthy();
+    // 키마다 한글 이름과 단위를 함께 보입니다. 비어 있는 값에는 단위를 붙이지 않습니다.
+    expect(within(rowOf("alert.read_timeout_sec")).getByText("담당자가 알림을 확인하기를 기다리는 시간")).toBeTruthy();
+    expect(within(rowOf("alert.read_timeout_sec")).getByText("초")).toBeTruthy();
+    expect(within(rowOf("alert.escalation_hard_limit_sec")).queryByText("초")).toBeNull();
     // 서버가 준 줄 수만큼만 보입니다.
     expect(screen.getAllByRole("rowheader")).toHaveLength(OPERATION.items.length);
     // 구역별 표
-    expect(screen.getByRole("table", { name: "alert 설정값" })).toBeTruthy();
-    expect(screen.getByRole("table", { name: "fall 설정값" })).toBeTruthy();
-    expect(screen.getByRole("table", { name: "report 설정값" })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "알림 단계와 119 설정값" })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "낙상 감지 설정값" })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "보고서 설정값" })).toBeTruthy();
     const calls = settingsCalls(server);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.method).toBe("GET");
@@ -108,7 +114,7 @@ describe("AD-080 설정값 조회", () => {
 
   it("읽기 전용이다: 입력칸·저장 버튼이 없고 GET만 부른다 (완료 조건 2)", async () => {
     const server = open(() => ok(OPERATION));
-    await screen.findByRole("rowheader", { name: "alert.read_timeout_sec" });
+    await screen.findByRole("rowheader", { name: endsWithKey("alert.read_timeout_sec") });
     expect(screen.getByText(/읽기 전용입니다/)).toBeTruthy();
     // 설정값 표 안만 봅니다. 같은 화면에 다른 기능의 입력이 생겨도(#417) 이 시험은 그대로입니다.
     const tables = screen.getAllByRole("table");
@@ -138,8 +144,15 @@ describe("AD-080 설정값 조회", () => {
         env: { SOME_SECRET: "leak-marker-env" },
       }),
     );
-    await screen.findByRole("rowheader", { name: "alert.read_timeout_sec" });
+    await screen.findByRole("rowheader", { name: endsWithKey("alert.read_timeout_sec") });
     expect(document.body.textContent).not.toContain("leak-marker");
+  });
+
+  it("한글 이름이 없는 새 키도 키 이름과 값은 보인다", async () => {
+    open(() => ok({ profile: "operation", items: [{ key: "newsection.new_key", value: 7 }] }));
+    const row = (await screen.findByRole("rowheader", { name: "newsection.new_key" })).closest("tr")!;
+    expect(within(row).getByText("7")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "newsection" })).toBeTruthy();
   });
 
   it("관리자가 아니어서 403이면 권한 안내를 보이고 값은 보이지 않는다 (완료 조건 4)", async () => {
@@ -154,7 +167,7 @@ describe("AD-080 설정값 조회", () => {
     expect(await screen.findByText("설정값을 불러오지 못했습니다.")).toBeTruthy();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
-    expect(await screen.findByRole("rowheader", { name: "alert.read_timeout_sec" })).toBeTruthy();
+    expect(await screen.findByRole("rowheader", { name: endsWithKey("alert.read_timeout_sec") })).toBeTruthy();
   });
 
   it("응답 형식이 계약과 다르면(모르는 프로필) 값 대신 오류를 보인다", async () => {
@@ -193,7 +206,7 @@ describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
       return ok(sensitivity(saved));
     });
     const select = (await screen.findByRole("combobox", { name: "낙상 감지 민감도" })) as HTMLSelectElement;
-    await screen.findByRole("rowheader", { name: "device.config_poll_min" });
+    await screen.findByRole("rowheader", { name: endsWithKey("device.config_poll_min") });
     const detectionBefore = settingsCalls(server).length;
     fireEvent.change(select, { target: { value: "sit" } });
     // 고른 선택지의 설명이 선택 상자 아래에 보입니다.
@@ -221,7 +234,7 @@ describe("AD-080 낙상 감지 민감도 (이슈 673)", () => {
   it("민감도를 불러오지 못하면 그 구역에만 오류를 보이고 설정값 표는 그대로 보인다", async () => {
     open(() => ok(OPERATION), "/settings", () => error(500, "INTERNAL_ERROR", "서버 오류"));
     expect(await screen.findByText("낙상 감지 민감도를 불러오지 못했습니다.")).toBeTruthy();
-    expect(await screen.findByRole("rowheader", { name: "alert.read_timeout_sec" })).toBeTruthy();
+    expect(await screen.findByRole("rowheader", { name: endsWithKey("alert.read_timeout_sec") })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "낙상 감지 민감도" })).toBeNull();
   });
 });

@@ -7,6 +7,11 @@ import { gets, openHistory } from "../../testing/fake/openHistory";
 afterEach(cleanup);
 
 const table = () => screen.getByRole("table", { name: "사건 목록" });
+/** 이름이 `label`인 선택 상자에서 글이 `option`인 것을 고릅니다. */
+function choose(label: string, option: string) {
+  const select = screen.getByRole("combobox", { name: label });
+  fireEvent.change(select, { target: { value: (within(select).getByRole("option", { name: option }) as HTMLOptionElement).value } });
+}
 
 describe("AD-060 사건 모니터 — 목록", () => {
   it("메뉴 '사건 모니터'로 열리고 사건 번호·대상자·종류·상태·다음 동작을 보인다", async () => {
@@ -84,11 +89,11 @@ describe("AD-060 사건 모니터 — 목록", () => {
   it("필터(상태·종류·테스트·다음 동작)를 쿼리로 보낸다", async () => {
     const { server } = openHistory("/incidents", { incidents: [incident(1), incident(2, { isTest: true, status: "RESOLVED", chain: { step: null, timer: null, dueAt: null } })] });
     await screen.findByRole("rowheader", { name: /INC-20261208-0002/ });
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "테스트 사건" })).getByRole("radio", { name: "제외" }));
+    fireEvent.click(screen.getByRole("button", { name: "테스트 사건 포함", pressed: true }));
     await waitFor(() => expect(screen.queryByRole("rowheader", { name: /INC-20261208-0002/ })).toBeNull());
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "상태" })).getByRole("radio", { name: "1차 알림 중" }));
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "낙상" }));
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "다음 동작" })).getByRole("radio", { name: "확인" }));
+    choose("상태", "1차 알림 중");
+    choose("종류", "낙상");
+    choose("다음 동작", "확인");
     await waitFor(() => expect(gets(server, "/incidents?").at(-1)).toBe("/incidents?status=NOTIFYING_1ST&type=FALL&nextPhase=READ&isTest=false&limit=20"));
     expect(await screen.findByRole("rowheader", { name: "INC-20261208-0001" })).toBeTruthy();
   });
@@ -99,7 +104,7 @@ describe("AD-060 사건 모니터 — 목록", () => {
     fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
     expect(await screen.findByRole("rowheader", { name: "INC-20261208-0002" })).toBeTruthy();
     expect(gets(server, "/incidents?").at(-1)).toBe(`/incidents?limit=20&cursor=${incidentId(1)}`);
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "도움 요청" }));
+    choose("종류", "도움 요청");
     expect(await screen.findByText("조건에 맞는 사건이 없습니다.")).toBeTruthy();
   });
 });
