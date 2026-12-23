@@ -4,6 +4,7 @@ import {
   createOpsAlertTransportFromEnv,
   createPgDedupe,
   loadConfigForStartup,
+  isWithinStartupGrace,
   opsAlertPolicyFromConfig,
   startHealthServer,
 } from "@ai-care/shared";
@@ -21,6 +22,7 @@ import {
   createRecordingDevicePush,
   startDlqConsumer,
   startEscalationSweep,
+  startUnobservedDetector,
   withRecoveryCheck,
   type DlqConsumer,
 } from "@ai-care/shared/escalation";
@@ -106,6 +108,24 @@ const sweeper = !canRunSweep(env) ? null : startEscalationSweep({
   intervalSec: config.alert.sweep_interval_sec,
 });
 
+// "상태를 볼 수 없음"(F-ESC-10, #1152). 긴급 워커가 모두 멈추고 좌표도 없으면 재확인이 "판정 불가"로 되풀이되므로, 긴급 워커와 같은 감시를 여기서도 켭니다.
+// 여러 곳이 동시에 돌아도 사건 행 잠금과 조건부 업데이트로 한 곳만 바꿉니다. 마감(`UNOBSERVED`)은 위 주기 점검이 119 접수로 넘깁니다.
+// REDIS_URL이 없으면 켜지 않습니다: 좌표를 볼 수 없어 진행 중인 모든 낙상을 "상태를 볼 수 없음"으로 바꿉니다.
+if (!canRunSweep(env)) {
+  logger.error("REDIS_URL이 없어 DLQ 처리기의 상태를 볼 수 없음 감시를 켜지 않음", { key: "REDIS_URL" });
+}
+const unobservedDetector = !canRunSweep(env)
+  ? null
+  : startUnobservedDetector({
+      db: queue.db,
+      outbox: queue.outbox,
+      redis,
+      alert: config.alert,
+      logger,
+      isWithinGrace: () => isWithinStartupGrace(config.device.offline_threshold_sec),
+      notifyIncidentUpdated,
+    });
+
 // 긴급 DLQ 처리(#106, F-ESC-04 DLQ 처리 표). 1차 발송 실패는 2차로, 2차 발송 실패는 119 접수 공통 함수로 넘기고, 타이머는 처리 함수를 1번 실행하며(#522), 처리마다 운영 알림을 한 번 보냅니다.
 // DLQ 주소(`SQS_EMERGENCY_DLQ_URL`)는 받기·지우기에만 쓰고, 보내는 곳은 긴급 큐뿐입니다(인프라 구성 3.17).
 // 주소가 없으면 상태 확인 서버와 아웃박스 재발송만 켜고 DLQ는 읽지 않습니다(로그로 알림).
@@ -139,6 +159,7 @@ const health = await startHealthServer({ service: "dlq-handler", port: env.DLQ_H
 async function shutdown(signal: string): Promise<void> {
   logger.info("종료 신호를 받음", { signal });
   await dlqConsumer?.stop();
+  await unobservedDetector?.stop();
   await sweeper?.stop();
   dlqClient?.destroy();
   await queue.close();
