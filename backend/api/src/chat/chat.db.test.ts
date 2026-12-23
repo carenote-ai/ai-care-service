@@ -11,7 +11,8 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import type { ChatRoutesDeps } from "./chat.routes.js";
-import { mockChatResponder } from "./llm.js";
+import { CHAT_SYSTEM_PROMPT } from "./answer.js";
+import { createChatGuardrail, mockChatResponder } from "./llm.js";
 import { createReportSearchWithContext } from "./search.service.js";
 import { createChatConcurrencyGate, createChatRateLimiter } from "./usage-limit.js";
 
@@ -306,6 +307,25 @@ describe.skipIf(!TEST_DB_URL)("보고서 질문 응답 API (#167)", () => {
     const scoped = await ask(app, staff, "CARE_WORKER", { question: "기록 알려 줘", recipientId: other });
     expect(scoped.statusCode).toBe(403);
     expect(scoped.json().error.code).toBe("RECIPIENT_NOT_ASSIGNED");
+    await app.close();
+  });
+
+  it("지시문 문장이 근거 조각 id와 함께 답으로 나오면 막고, 막은 수를 한 번 센다 (#1089)", async () => {
+    const { staff } = await scenario();
+    const app = await appWith({ guardrail: createChatGuardrail({ promptLeakMinChars: config.guardrail.prompt_leak_min_chars, logger }) });
+    const blockedCount = async () => Number(/^chat_guardrail_blocked_total (\d+)/m.exec((await app.inject("/metrics")).body)?.[1] ?? 0);
+    const before = await blockedCount();
+    const leaked = CHAT_SYSTEM_PROMPT.split("\n")[0]!;
+    respond = (request) => JSON.stringify({ sentences: [{ text: leaked, chunkIds: [/<조각 id="([^"]+)">/.exec(request.user)?.[1]] }] });
+    const res = await ask(app, staff, "CARE_WORKER", { question: "점심은 드셨나요?" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.answerType).toBe("LLM_UNAVAILABLE");
+    expect(JSON.stringify(res.json())).not.toContain(leaked);
+    // 막힌 답은 다시 묻지 않습니다.
+    expect(llmRequests).toHaveLength(1);
+    expect(await blockedCount()).toBe(before + 1);
+    expect(logLines.join("\n")).toContain("PROMPT_LEAK");
+    expect(logLines.join("\n")).not.toContain(leaked);
     await app.close();
   });
 

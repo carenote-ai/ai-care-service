@@ -8,7 +8,7 @@ import { LlmError, type LlmRequest, type LlmTask } from "./llm.js";
 // 검사는 프롬프트의 자료 구역(`<input>`, `<document>`)만 봅니다. 자료 구역이 없는 요청(챗봇)은 사용자 글 전체를 봅니다.
 // 규칙 기반이라 바꿔 쓴 표현·등록되지 않은 이름의 일부는 놓칩니다. 이름 찾기는 NER을 더할 자리입니다(시연 뒤).
 
-export const RULE_GUARDRAIL_POLICY_VERSION = "rule-2026-12-23";
+export const RULE_GUARDRAIL_POLICY_VERSION = "rule-2026-12-24";
 
 export type GuardrailStage = "INPUT" | "OUTPUT";
 export type GuardrailDecision = "BLOCK" | "MASK";
@@ -28,6 +28,8 @@ export interface GuardrailEvent {
 export interface RuleGuardrailOptions {
   /** 응답에 시스템 프롬프트의 한글이 이만큼 이어서 나오면 막습니다(`guardrail.prompt_leak_min_chars`). */
   promptLeakMinChars: number;
+  /** 시스템 프롬프트의 한 문장이 통째로 나와도 막습니다. 지시문 문장이 짧아 글자 수만으로는 놓치는 챗봇이 켭니다(#1089). */
+  isPromptSentenceLeakBlocked?: boolean;
   onEvent?: (event: GuardrailEvent) => void;
 }
 
@@ -160,15 +162,27 @@ export function maskUnregisteredNames(text: string): { text: string; count: numb
 /** 한글만 남긴 글. 응답 형식 예시의 JSON 키(영문)가 같아서 유출로 잘못 보지 않게 지시문의 한글만 비교합니다. */
 const hangulOnly = (text: string) => text.replace(/[^가-힣]+/g, "");
 
+/** 응답은 JSON 글이라 한글이 `\uXXXX`로 올 수 있습니다. 비교하기 전에 글자로 바꿉니다. */
+const outputHangul = (output: string) => hangulOnly(output.replace(/\\u([0-9a-f]{4})/gi, (_whole, hex: string) => String.fromCharCode(parseInt(hex, 16))));
+
 /** 응답의 한글에 시스템 프롬프트 한글의 `minChars`글자 구간이 그대로 있는지 봅니다. */
 export function hasPromptLeak(system: string, output: string, minChars: number): boolean {
   const flatSystem = hangulOnly(system);
-  const flatOutput = hangulOnly(output);
+  const flatOutput = outputHangul(output);
   if (flatSystem.length < minChars || flatOutput.length < minChars) return false;
   for (let start = 0; start + minChars <= flatSystem.length; start += 1) {
     if (flatOutput.includes(flatSystem.slice(start, start + minChars))) return true;
   }
   return false;
+}
+
+/** 응답에 시스템 프롬프트의 한 문장("…다"로 끝나는 말)이 통째로 있는지 봅니다. 제목이나 예시 조각은 문장이 아니라 보지 않습니다. */
+export function hasPromptSentenceLeak(system: string, output: string): boolean {
+  const flatOutput = outputHangul(output);
+  return system
+    .split(/\n|(?<=다)[.:]/)
+    .map(hangulOnly)
+    .some((sentence) => sentence.endsWith("다") && flatOutput.includes(sentence));
 }
 
 // ── ④ 출력의 개인정보 모양 ────────────────────────────────
@@ -216,7 +230,10 @@ export function createRuleGuardrail(options: RuleGuardrailOptions): LlmGuardrail
       return { ...request, user };
     },
     afterResponse(request, completion) {
-      if (hasPromptLeak(request.system, completion.content, options.promptLeakMinChars)) {
+      if (
+        hasPromptLeak(request.system, completion.content, options.promptLeakMinChars) ||
+        (options.isPromptSentenceLeakBlocked === true && hasPromptSentenceLeak(request.system, completion.content))
+      ) {
         emit(request, "OUTPUT", "BLOCK", "PROMPT_LEAK", 1);
         throw new LlmError("GUARDRAIL", completion.model);
       }

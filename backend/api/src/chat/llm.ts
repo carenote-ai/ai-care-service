@@ -20,11 +20,13 @@ export function createChatLlmFromEnv(
 
 /**
  * 챗봇의 규칙 기반 가드레일(보안 SR-03·SR-07). 막으면 챗봇은 "답할 수 없음"으로 답하고 막은 수를 셉니다(8장 F-CHAT-03 7번).
+ * 챗봇 지시문은 문장이 짧아, 한 문장이 통째로 나와도 유출로 봅니다(SR-39, #1089).
  * 이벤트에는 이유 코드와 개수만 있고 질문·답 원문은 없습니다.
  */
 export function createChatGuardrail(options: { promptLeakMinChars: number; logger: Logger }): LlmGuardrail {
   return createRuleGuardrail({
     promptLeakMinChars: options.promptLeakMinChars,
+    isPromptSentenceLeakBlocked: true,
     onEvent: (event) => options.logger.warn("LLM 가드레일 보안 이벤트", { ...event }),
   });
 }
