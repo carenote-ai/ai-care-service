@@ -40,14 +40,14 @@ function VisitLogRecord({ log }: { log: VisitLog }) {
   );
 }
 
-/** 이전 판과 수정 내역(`GET /reports/{reportId}/revisions`). 사회복지사만 받을 수 있습니다. */
+/** 변경 기록: 이전 판과 수정 내역(`GET /reports/{reportId}/revisions`). 사회복지사만 받을 수 있습니다. */
 function Revisions({ reportId }: { reportId: string }) {
   const { me } = useSession();
   const allowed = me?.role === "SOCIAL_WORKER";
   const revisions = useReportRevisions(reportId, allowed);
   if (!allowed) return null;
   return (
-    <Card title="이전 판과 수정 내역" titleAs="h2">
+    <Card title="변경 기록" titleAs="h2">
       {revisions.isPending ? (
         <ListState state="loading" />
       ) : revisions.isError ? (
@@ -59,7 +59,7 @@ function Revisions({ reportId }: { reportId: string }) {
           {revisions.data.items.map((entry) => (
             <li key={entry.id}>
               <strong>
-                {entry.revision}판 · {REVISION_REASON[entry.reason]}
+                버전 {entry.revision} · {REVISION_REASON[entry.reason]}
               </strong>
               <span className="text-meta text-fg-subtle">
                 {" "}
@@ -109,7 +109,7 @@ export function Evidence({ report }: { report: ReportDetail }) {
   const content = report.content as DailyReportContent | null;
   return (
     <>
-      <Card title="안부확인 원 기록" titleAs="h2">
+      <Card title="생활지원사가 입력한 기록" titleAs="h2">
         {visitLogs.length === 0 ? (
           <p className="text-fg-subtle">기록 없음</p>
         ) : (

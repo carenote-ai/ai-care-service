@@ -113,8 +113,8 @@ describe("SW-030 보고서 검토", () => {
     expect(within(anomalies).getByText("14:57 낙상 의심 · 119 신고됨 · 담당자 무응답으로 자동 신고")).toBeTruthy();
     const events = screen.getByRole("heading", { name: "낙상 의심 이벤트" }).closest("section")!;
     expect(within(events).getAllByRole("listitem")).toHaveLength(7);
-    expect(within(events).getByText("08:12 · FALL-20261209-0001 · 조치 완료 · 현장 대응 · 실제 낙상")).toBeTruthy();
-    expect(within(events).getByText("18:45 · FALL-20261209-0007 · 진행 중 · 조치 전")).toBeTruthy();
+    expect(within(events).getByText("08:12 · 낙상 의심 · 조치 완료 · 현장 대응 · 실제 낙상")).toBeTruthy();
+    expect(within(events).getByText("18:45 · 낙상 의심 · 진행 중 · 조치 전")).toBeTruthy();
   });
 
   it("AI 생성 실패 건은 위쪽 띠에 안내가 보인다", async () => {

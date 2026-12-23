@@ -6,9 +6,14 @@ import { SOURCE_LABEL } from "./labels.js";
 /** 서버 `ReportEditRequest`의 문장 길이 상한(contracts) */
 const TEXT_MAX = 2000;
 
+export interface SentenceChange {
+  path: string;
+  text: string;
+}
+
 export interface Editor {
-  /** 저장에 성공하면 참 */
-  save(path: string, text: string): Promise<boolean>;
+  /** 문장 여러 개를 한 번에 저장합니다. 저장에 성공하면 참 */
+  save(changes: SentenceChange[]): Promise<boolean>;
   busy: boolean;
 }
 
@@ -45,11 +50,11 @@ export function useSentence({ text, source, path, label }: SentenceProps) {
         <Button
           size="small"
           disabled={editor.busy || draft.trim() === ""}
-          onClick={() => void editor.save(path, draft.trim()).then((saved) => (saved ? setDraft(null) : undefined))}
+          onClick={() => void editor.save([{ path, text: draft.trim() }]).then((saved) => (saved ? setDraft(null) : undefined))}
         >
           저장
         </Button>
-        <Button size="small" variant="secondary" disabled={editor.busy} onClick={() => setDraft(null)}>
+        <Button size="small" variant="secondary" className="cn-act-gray" disabled={editor.busy} onClick={() => setDraft(null)}>
           취소
         </Button>
       </div>
@@ -112,6 +117,84 @@ export function SentenceCard({ title, titleSub, aside, lead, children, ...senten
       {lead}
       {body}
       {children}
+    </Card>
+  );
+}
+
+export interface SentenceItem {
+  /** 고치는 칸의 이름(예: "권고 1") */
+  label: string;
+  text: string;
+  source?: TextSource;
+  /** 없으면 읽기만 합니다. */
+  path?: string;
+}
+
+/**
+ * 문장 여러 개를 담는 카드(이상 징후, 권고 사항). 고치기 아이콘은 문장마다 두지 않고 다른 카드처럼 제목 줄 오른쪽에 하나만 둡니다(12/23 사용자 결정).
+ * 누르면 고칠 수 있는 문장이 모두 입력 칸으로 바뀌고, 바꾼 문장만 한 번에 저장합니다.
+ */
+export function SentenceListCard({ title, items }: { title: string; items: SentenceItem[] }) {
+  const editor = useContext(EditorContext);
+  const [drafts, setDrafts] = useState<Record<string, string> | null>(null);
+  const editing = drafts !== null && editor !== null;
+  const canEdit = editor !== null && items.some((item) => item.path !== undefined);
+
+  // 있던 문장을 비워서는 저장할 수 없습니다(서버도 빈 문장을 받지 않음). 처음부터 빈 문장은 그대로 둡니다.
+  const hasBlank = items.some(({ path, text }) => path !== undefined && text !== "" && drafts?.[path]?.trim() === "");
+
+  const save = () => {
+    if (!editor || !drafts) return;
+    const changes = items.flatMap(({ path, text }) => {
+      const next = path === undefined ? undefined : drafts[path]?.trim();
+      return path === undefined || next === undefined || next === text ? [] : [{ path, text: next }];
+    });
+    if (changes.length === 0) return setDrafts(null);
+    void editor.save(changes).then((saved) => (saved ? setDrafts(null) : undefined));
+  };
+
+  const button =
+    canEdit && !editing ? (
+      <button
+        type="button"
+        className="cn-iconbtn"
+        aria-label={`${title} 고치기`}
+        onClick={() => setDrafts(Object.fromEntries(items.flatMap(({ path, text }) => (path === undefined ? [] : [[path, text]]))))}
+      >
+        <Icon name="edit" />
+      </button>
+    ) : undefined;
+
+  return (
+    <Card title={title} titleAs="h2" aside={button}>
+      {items.length === 0 ? (
+        <p className="text-fg-subtle">없음</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {items.map(({ label, text, source, path }) => (
+            <li key={label}>
+              {editing && path !== undefined ? (
+                <TextArea label={label} value={drafts[path] ?? text} onChange={(value) => setDrafts({ ...drafts, [path]: value })} maxLength={TEXT_MAX} rows={3} />
+              ) : (
+                <p>
+                  {text ? text : <span className="text-fg-subtle">내용 없음</span>}{" "}
+                  {source ? <small className="text-meta text-fg-subtle">[{SOURCE_LABEL[source]}]</small> : null}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing ? (
+        <div className="flex gap-2">
+          <Button size="small" disabled={editor.busy || hasBlank} onClick={save}>
+            저장
+          </Button>
+          <Button size="small" variant="secondary" className="cn-act-gray" disabled={editor.busy} onClick={() => setDrafts(null)}>
+            취소
+          </Button>
+        </div>
+      ) : null}
     </Card>
   );
 }
