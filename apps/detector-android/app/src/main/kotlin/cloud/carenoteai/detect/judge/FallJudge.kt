@@ -16,6 +16,8 @@ data class JudgedFrame(
     val position: BodyPosition? = null,
     /** 이 프레임의 신체 길이. 아직 잴 수 없으면 `null` */
     val bodyLength: Double? = null,
+    /** 이 프레임까지의 의심 점수([FallJudge.currentScore]). 화면 표시용이며 판정·전송에는 쓰지 않습니다. */
+    val score: Double = 0.0,
 )
 
 /**
@@ -116,7 +118,21 @@ class FallJudge(private var rules: DetectionRules) {
             startCandidateIfFalling(now)
             startCandidateIfDown(now, posture)
         }
-        return JudgedFrame(now, posture, moved ?: 0.0, updateCandidate(now, posture, length, isSleepHoursAt), body?.position, length)
+        val fall = updateCandidate(now, posture, length, isSleepHoursAt)
+        return JudgedFrame(now, posture, moved ?: 0.0, fall, body?.position, length, fall?.score ?: currentScore(now, isSleepHoursAt))
+    }
+
+    /**
+     * 확정하기 전에도 보이는 지금 점수. 확정 때와 같은 식([FallScore])입니다.
+     * 후보가 있으면 그 후보의 특징값으로, 없으면 최근 동작만으로 냅니다. 후보가 없을 때는 시간대 가점을 넣지 않아 가만히 있으면 0입니다.
+     */
+    private fun currentScore(now: Long, isSleepHoursAt: (Long) -> Boolean?): Double {
+        val current = candidate
+        if (current != null) {
+            return score.of(current.features(current.stillSec(now)).copy(isSleepHours = isSleepHoursAt(current.startedMs)))
+        }
+        val motion = track.motion(now) ?: return 0.0
+        return score.of(FallFeatures(motion.hipDropSpeed, motion.torsoChangeDeg, motion.torsoChangeSec, motion.isBoxFlipped, stillSec = 0.0))
     }
 
     private fun startCandidateIfFalling(now: Long) {

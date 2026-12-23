@@ -111,11 +111,17 @@ object DetectionStatus {
     var lastFallAtUptimeMs: Long? = null
         private set
 
+    /** 마지막으로 확정한 낙상의 점수. `DT-040` 스켈레톤 보기가 낙상 감지 표시 동안 보입니다. 메모리에만 둡니다. */
+    @Volatile
+    var lastFallScore: Double? = null
+        private set
+
     /** 감지 화면이 낙상 감지 표시를 바꿀 때 둡니다. 분석 스레드에서 불리므로 화면이 화면 스레드로 넘깁니다. */
     @Volatile
     var onFallDetectedListener: (() -> Unit)? = null
 
-    internal fun onFallDetected(uptimeMs: Long) {
+    internal fun onFallDetected(uptimeMs: Long, score: Double?) {
+        lastFallScore = score
         lastFallAtUptimeMs = uptimeMs
         onFallDetectedListener?.invoke()
     }
@@ -123,6 +129,7 @@ object DetectionStatus {
     internal fun onServiceStopped() {
         isServiceRunning = false
         lastFallAtUptimeMs = null
+        lastFallScore = null
         appliedConfigVersion = null
         appliedRequireLying = null
         isRecipientActive = null

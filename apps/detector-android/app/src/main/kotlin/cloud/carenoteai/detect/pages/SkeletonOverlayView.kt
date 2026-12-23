@@ -47,6 +47,15 @@ class SkeletonOverlayView @JvmOverloads constructor(
     @Volatile
     private var frame: PoseFrame? = null
 
+    /** 전면 카메라 좌표를 거울처럼 좌우로 뒤집어 그립니다. 화면에만 쓰고 좌표는 바꾸지 않습니다. */
+    var isMirrored: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     fun setPose(pose: PoseFrame) {
         frame = pose
         invalidate()
@@ -64,7 +73,7 @@ class SkeletonOverlayView @JvmOverloads constructor(
         if (pose.landmarks.isEmpty() || pose.imageWidth <= 0 || pose.imageHeight <= 0) {
             return
         }
-        val mapper = FillCenterMapper(pose.imageWidth, pose.imageHeight, width, height)
+        val mapper = FillCenterMapper(pose.imageWidth, pose.imageHeight, width, height, isMirrored)
         for (connection in PoseLandmarker.POSE_LANDMARKS) {
             val start = pose.landmarks.getOrNull(connection.start()) ?: continue
             val end = pose.landmarks.getOrNull(connection.end()) ?: continue
