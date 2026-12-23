@@ -4,6 +4,7 @@ import type {
   IncidentHandling,
   IncidentOutcome,
   IncidentStatus,
+  IncidentType,
   ReportDetail,
   ReportStatus,
   ReportType,
@@ -80,6 +81,12 @@ export function anomalyCardLines(anomalies: DailyReportContent["anomalies"]): st
 }
 
 // 일일 리포트의 사건 문구. 서버(`packages/shared/src/reports/incident-handling.ts`)가 문장을 만들 때 쓰는 문구와 같게 둡니다.
+export const REPORT_INCIDENT_TYPE_LABEL: Record<IncidentType, string> = {
+  FALL: "낙상 의심",
+  HELP_REQUEST: "도움 요청",
+  LYING_LONG: "장시간 누움",
+};
+
 // 상태 문구는 보고서용이라 사건 목록(`ST-030`)과 다릅니다.
 export const REPORT_INCIDENT_STATUS_LABEL: Record<IncidentStatus, string> = {
   NOTIFYING_1ST: "진행 중",

@@ -2,12 +2,13 @@ import { Card, InfoRows, formatKstDateTime } from "@ai-care/ui";
 import type { DailyReportContent, IncidentReportContent } from "@ai-care/contracts";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../routes.js";
-import { Sentence, SentenceCard } from "./Editing.js";
+import { Sentence, SentenceCard, SentenceListCard, type SentenceItem } from "./Editing.js";
 import {
   ANOMALY_LABEL,
   INCIDENT_HANDLING_LABEL,
   LEGACY_INCIDENT_TEXT,
   REPORT_INCIDENT_STATUS_LABEL,
+  REPORT_INCIDENT_TYPE_LABEL,
   REPORT_OUTCOME_LABEL,
   activityText,
   anomalyCardLines,
@@ -28,7 +29,8 @@ function kstTime(at: string | undefined): string {
 }
 
 /**
- * 구성 6 낙상 의심 이벤트: 시각 · 사건 번호 · 상태 · 처리 · 결과 분류(값이 있을 때만). 옛 보고서에 없는 칸은 "-".
+ * 구성 6 낙상 의심 이벤트: 시각 · 사건 종류 · 상태 · 처리 · 결과 분류(값이 있을 때만). 옛 보고서에 없는 칸은 "-".
+ * 사건 번호(`displayNo`)는 읽는 사람에게 뜻이 없어 보이지 않습니다(12/23 사용자 결정).
  * 사건 보고서(`reportId`)가 있으면 줄 끝에 "사건 보고서 보기" 링크를 둡니다. `null`이면(사건 보고서를 아직 만들기 전) 링크 없이 글자만 보입니다.
  * 링크는 보고서 검토 화면(`/sw/reports/{reportId}`)으로 갑니다. 사건 보고서면 같은 화면이 사건 보고서 본문(`SW-031`)을 그립니다.
  */
@@ -41,7 +43,7 @@ function IncidentEvents({ incidents }: { incidents: DailyReportContent["incident
           <span>
             {[
               kstTime(incident.detectedAt),
-              incident.displayNo,
+              REPORT_INCIDENT_TYPE_LABEL[incident.type],
               incident.status ? REPORT_INCIDENT_STATUS_LABEL[incident.status] : EMPTY,
               incident.handling ? INCIDENT_HANDLING_LABEL[incident.handling] : EMPTY,
               ...(incident.outcome ? [REPORT_OUTCOME_LABEL[incident.outcome]] : []),
@@ -68,6 +70,17 @@ function VisitLogHeader({ log }: { log: DailyReportContent["visitLogs"][number] 
       </span>
     </div>
   );
+}
+
+/** 이상 징후 카드의 줄. 옛 보고서의 사건 문장은 첫 자리에 한 줄로 묶어 보이고 고치지 않습니다. */
+function anomalyItems(anomalies: DailyReportContent["anomalies"]): SentenceItem[] {
+  const isLegacy = (a: DailyReportContent["anomalies"][number]) => a.code === "INCIDENT_TODAY" && a.text === LEGACY_INCIDENT_TEXT;
+  const firstLegacy = anomalies.findIndex(isLegacy);
+  return anomalies.flatMap((anomaly, i): SentenceItem[] => {
+    const label = `이상 징후 ${i + 1}`;
+    if (!isLegacy(anomaly)) return [{ label, path: `anomalies.${i}.text`, text: anomaly.text || ANOMALY_LABEL[anomaly.code] }];
+    return i === firstLegacy ? [{ label, text: anomalyCardLines(anomalies.filter(isLegacy))[0] ?? "" }] : [];
+  });
 }
 
 /** 일일 리포트 본문(구성 0~7)과 보호자 문장. 수치·표는 코드가 계산한 값이라 고칠 수 없고, 문장은 편집 중인 화면에서만 고칩니다. */
@@ -163,42 +176,14 @@ export function DailyBody({ content, date }: { content: DailyReportContent; date
           )}
         </Card>
       )}
-      <Card title="이상 징후" titleAs="h2">
-        {anomalies.length === 0 ? (
-          <p className="text-fg-subtle">없음</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {anomalies.map((anomaly, i) => {
-              // 옛 보고서의 사건 문장은 한 줄로 묶어 보이고 고치지 않습니다.
-              if (anomaly.code === "INCIDENT_TODAY" && anomaly.text === LEGACY_INCIDENT_TEXT) {
-                if (anomalies.findIndex((a) => a.code === anomaly.code && a.text === anomaly.text) !== i) return null;
-                return <li key={i}>{anomalyCardLines(anomalies.filter((a) => a.text === anomaly.text))[0]}</li>;
-              }
-              return (
-                <li key={i}>
-                  <Sentence label={`이상 징후 ${i + 1}`} path={`anomalies.${i}.text`} text={anomaly.text || ANOMALY_LABEL[anomaly.code]} />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Card>
+      <SentenceListCard title="이상 징후" items={anomalyItems(anomalies)} />
       <Card title="낙상 의심 이벤트" titleAs="h2">
         <IncidentEvents incidents={incidents} />
       </Card>
-      <Card title="권고 사항" titleAs="h2">
-        {recommendations.length === 0 ? (
-          <p className="text-fg-subtle">없음</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {recommendations.map((r, i) => (
-              <li key={i}>
-                <Sentence label={`권고 ${i + 1}`} path={`recommendations.${i}.text`} text={r.text} source="AI" />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      <SentenceListCard
+        title="권고 사항"
+        items={recommendations.map((r, i) => ({ label: `권고 ${i + 1}`, path: `recommendations.${i}.text`, text: r.text, source: "AI" }))}
+      />
       {content.guardian ? (
         <SentenceCard title="보호자에게 보내는 문장" label="보호자 한 줄 요약" path="guardian.summaryLine" text={content.guardian.summaryLine}>
           {content.guardian.recommendations.map((text, i) => (

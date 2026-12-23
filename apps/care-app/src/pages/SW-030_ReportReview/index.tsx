@@ -12,6 +12,7 @@ import { DailyBody, IncidentBody } from "../../features/reports/ReportBody.js";
 import { RejectionNotice } from "../../features/reports/RejectionNotice.js";
 import { REPORT_OUTCOME_LABEL, REPORT_STATUS_LABEL, REPORT_TYPE_LABEL, anomalyReasonLines } from "../../features/reports/labels.js";
 import { useApproveReport, useEditReport, useRegenerateReport, useReport, useReportPreview } from "../../features/reports/queries.js";
+import { useIsWide } from "../../features/reports/useIsWide.js";
 import { useChatScope } from "../../features/reportChat/context.js";
 import { ROUTES } from "../../routes.js";
 import { homeFor } from "../../session/destination.js";
@@ -73,11 +74,24 @@ function TopBand({ report, showDate, onRegenerate }: { report: ReportDetail; sho
 }
 
 /**
- * 본문·근거 탭. 보고서 화면 틀을 사건 목록과 같은 너비(48rem)로 맞춰(12/22 사용자 결정) PC에서도 좌우 두 칸 대신 탭으로 보입니다.
- * 명세 05장 SW-030·SW-031 "PC는 좌우 두 칸"과 다르므로 PR 본문에 적습니다.
+ * 본문과 근거. 검토 화면(`SW-030`·`SW-031`)은 PC에서 좌우 두 칸으로 놓아 문장과 근거를 견주며 승인합니다(명세 05장).
+ * 모바일과 읽기 전용인 보고서 보기(`ST-060`)는 탭입니다.
  */
-function BodyAndEvidence({ body, evidence }: { body: React.ReactNode; evidence: React.ReactNode }) {
+function BodyAndEvidence({ body, evidence, split }: { body: React.ReactNode; evidence: React.ReactNode; split: boolean }) {
+  const isWide = useIsWide();
   const [tab, setTab] = useState<"body" | "evidence">("body");
+  if (split && isWide) {
+    return (
+      <div className="grid grid-cols-2 items-start gap-4">
+        <section className="flex min-w-0 flex-col gap-3" aria-label="본문">
+          {body}
+        </section>
+        <section className="flex min-w-0 flex-col gap-3" aria-label="근거">
+          {evidence}
+        </section>
+      </div>
+    );
+  }
   return (
     <Tabs
       label="본문과 근거"
@@ -116,7 +130,7 @@ function ReportReviewBody({ reportId }: { reportId: string }) {
   const back = () => (isSocialWorker ? navigate(ROUTES.socialWorkerReports) : navigate(-1));
 
   return (
-    <AppShell title={title} onBack={back}>
+    <AppShell title={title} onBack={back} wide={canReview}>
       {report.isPending ? (
         <ListState state="loading" />
       ) : report.isError && !data ? (
@@ -197,10 +211,10 @@ function ReportContent({ report, canReview, isSocialWorker, onReload }: ReportCo
 
   const editor: Editor = {
     busy: edit.isPending,
-    save: async (path, text) => {
+    save: async (changes) => {
       setFailure(null);
       try {
-        await edit.mutateAsync({ version: report.version, changes: [{ path, text }] });
+        await edit.mutateAsync({ version: report.version, changes });
         return true;
       } catch (error) {
         const isStale = error instanceof ApiError && error.code === "REPORT_VERSION_CONFLICT";
@@ -278,7 +292,7 @@ function ReportContent({ report, canReview, isSocialWorker, onReload }: ReportCo
       ) : null}
       {report.rejection ? <RejectionNotice rejection={report.rejection} /> : null}
       <EditorContext.Provider value={canReview ? editor : null}>
-        <BodyAndEvidence body={body} evidence={<Evidence report={report} />} />
+        <BodyAndEvidence body={body} evidence={<Evidence report={report} />} split={canReview} />
       </EditorContext.Provider>
       {outcomeEditor}
       <div className="flex flex-col gap-2">
@@ -331,8 +345,8 @@ function ReportContent({ report, canReview, isSocialWorker, onReload }: ReportCo
         onCancel={() => setRegenerating(false)}
         busy={regenerate.isPending}
       >
-        <p>고친 내용은 새 판에 들어가지 않습니다.</p>
-        <p>지금 본문은 이전 판으로 남고, 보고서를 처음부터 다시 만듭니다.</p>
+        <p>보고서를 처음부터 다시 만듭니다.</p>
+        <p>직접 고친 내용은 새 보고서에 들어가지 않고, 변경 기록에만 남습니다.</p>
       </ConfirmDialog>
       <ConfirmDialog
         open={confirming}
