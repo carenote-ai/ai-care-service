@@ -5,6 +5,7 @@ import type { IncidentListItem } from "../../api/index.js";
 import { ROUTES } from "../../routes.js";
 import { useCountdownRatios } from "../emergency/countdown.js";
 import { cardGroup, formatRemaining, type CardGroup } from "../emergency/order.js";
+import { isRechecking, RECHECK_TEXT } from "../incident/view.js";
 import { useNowMs } from "../incident/useNowMs.js";
 import { useIncidentList } from "../incidentList/queries.js";
 import { DEFAULT_FILTERS } from "../incidentList/filters.js";
@@ -28,7 +29,7 @@ export function HomeIncidentCards({ layout = "stack" }: { layout?: "stack" | "ro
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const groups = useMemo(() => groupIncidents(items, nowMs), [items, nowMs]);
   const dues = groups.active.flatMap((item) => {
-    const due = item.chain?.dueAt ? Date.parse(item.chain.dueAt) : NaN;
+    const due = !isRechecking(item.chain) && item.chain?.dueAt ? Date.parse(item.chain.dueAt) : NaN;
     return Number.isNaN(due) ? [] : [{ key: item.id, dueMs: due }];
   });
   const ratios = useCountdownRatios(dues, nowMs);
@@ -57,6 +58,7 @@ export function HomeIncidentCards({ layout = "stack" }: { layout?: "stack" | "ro
             remainingLabel={group === "UNOBSERVED" ? "119까지" : "조치까지"}
             ratio={ratios.get(item.id)}
             icon={group === "RECOVERY" ? "wave" : undefined}
+            message={isRechecking(item.chain) ? `${RECHECK_TEXT}.` : undefined}
             actionLabel="확인하기"
             actionAriaLabel={`${item.recipient.name} 님 ${TYPE_LABEL[item.type]} 확인하기`}
             onAction={open(item)}

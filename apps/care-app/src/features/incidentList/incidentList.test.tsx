@@ -81,6 +81,15 @@ describe("ST-030 진행 중 사건은 위에 같은 순서로 고정", () => {
     expect(screen.getAllByText("확인 필요")).toHaveLength(1);
   });
 
+  it("재확인 중인 진행 줄은 '조치까지' 대신 '재확인 중'을 보인다", async () => {
+    await openList(({ server }) => {
+      server.incidents.create(make({ type: "FALL", status: "NOTIFYING_2ND", timer: "RECHECK", dueInSec: 10 }));
+    });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]!.textContent).toContain("재확인 중");
+    expect(rows()[0]!.textContent).not.toContain("조치까지");
+  });
+
   it("진행 중 줄은 목록을 아무리 내려도 지난 사건보다 위에 있다(지난 사건이 더 최근이어도)", async () => {
     await openList(({ server }) => {
       server.incidents.create(make({ ...INCIDENT_SCENARIOS.record, detectedAgoSec: 30 })); // 방금 끝난 사건

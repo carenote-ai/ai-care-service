@@ -1,5 +1,5 @@
 // 이슈 #158 완료 조건을 화면에서 확인합니다: 생활지원사 홈(CW-010)의 사건 카드. 서버는 mock이고, 시계는 가짜 Date입니다.
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INCIDENT_SCENARIOS } from "../../mocks/incidentScenarios.js";
 import type { MockIncidentInit } from "../../mocks/mockServer.js";
@@ -54,6 +54,16 @@ describe("CW-010 사건 카드", () => {
     fireEvent.click(screen.getByRole("button", { name: "급○○ 님 낙상 의심 확인하기" }));
     expect(await screen.findByRole("heading", { name: "사건 대응" })).toBeTruthy();
     expect(screen.getAllByText("급○○").length).toBeGreaterThan(0);
+  });
+
+  it("재확인 중인 사건 카드는 남은 시간 대신 재확인 문구를 보인다", async () => {
+    await openHome(({ server }) => {
+      server.incidents.create(make({ ...INCIDENT_SCENARIOS.active, status: "NOTIFYING_2ND", timer: "RECHECK", dueInSec: 10 }));
+    });
+    await waitFor(() => expect(cards().length).toBe(1), { timeout: 3000 });
+    expect(cards()[0]!.textContent).toContain("상태를 다시 확인하고 있습니다.");
+    expect(within(cards()[0]!).queryByRole("timer")).toBeNull();
+    expect(cards()[0]!.textContent).not.toContain("조치까지");
   });
 
   it("누움 확인 요청은 주황, 회복 확인 대기는 초록 '확인 필요'이고 둘 다 ST-010과 같은 순서로 아래에 놓인다", async () => {

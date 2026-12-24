@@ -113,6 +113,19 @@ describe("카드 순서", () => {
     });
   });
 
+  it("재확인 중인 사건은 마감이 새로 잡혀 다시 와도 남은 시간 대신 재확인 문구를 보인다", async () => {
+    const { server } = await openAs("TEST-S01");
+    let id = "";
+    act(() => {
+      id = server.incidents.create({ status: "NOTIFYING_2ND", timer: "RECHECK", dueInSec: 10 }).id;
+    });
+    await waitFor(() => expect(within(cards()[0]!).getByText("상태를 다시 확인하고 있습니다.")).toBeTruthy());
+    expect(within(cards()[0]!).queryByRole("timer")).toBeNull();
+    act(() => server.incidents.update(id, { dueAt: new Date(T0 + 20_000).toISOString() }));
+    expect(within(cards()[0]!).queryByRole("timer")).toBeNull();
+    expect(within(cards()[0]!).queryByText("조치까지")).toBeNull();
+  });
+
   it("담당자가 상태를 확인한 사건은 남은 시간 대신 확인 문구를 보인다", async () => {
     const { server } = await openAs("TEST-S01");
     act(() => {
