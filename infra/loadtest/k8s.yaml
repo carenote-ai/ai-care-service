@@ -1,0 +1,94 @@
+# 부하 시험용 네임스페이스 loadtest. cluster.sh 가 ${…} 를 채워 kubectl 로 적용합니다(ArgoCD 가 관리하지 않음).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: loadtest, namespace: loadtest}   # Pod Identity 연결은 terraform/main.tf
+---
+# 다른 네임스페이스에서 들어오는 통신은 막고, 시험용 Pod 끼리만 통신
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: same-namespace-only, namespace: loadtest}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress: [{from: [{podSelector: {}}]}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fake-fcm, namespace: loadtest}
+spec:
+  selector: {matchLabels: {app: fake-fcm}}
+  template:
+    metadata: {labels: {app: fake-fcm}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: fake-fcm
+          image: ${WORKER_IMAGE}
+          command: [node, /lt/fake-fcm.mjs]
+          readinessProbe: {httpGet: {path: /, port: 8080}}
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 256Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tools, mountPath: /lt}, {name: tls, mountPath: /tls}]
+      volumes: [{name: tools, configMap: {name: tools}}, {name: tls, secret: {secretName: fake-fcm-tls}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis, namespace: loadtest}
+spec:
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: valkey
+          image: valkey/valkey:8.1.12-alpine
+          args: [valkey-server, --save, "", --appendonly, "no", --protected-mode, "no"]
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis, namespace: loadtest}
+spec: {selector: {app: redis}, ports: [{port: 6379}]}
+---
+# 운영 worker-emergency 와 같은 것: 이미지, Pod 2개, 서로 다른 노드·AZ, 자원 요청·제한, DB 연결 풀 5
+# 다른 것: 시험용 큐·DB·Valkey, 가짜 FCM(hostAliases), 119·운영 알림 console, KMS·LiveKit·트레이스 없음
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, namespace: loadtest}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      serviceAccountName: loadtest
+      hostAliases: [{ip: "${FCM_IP}", hostnames: [fcm.googleapis.com, oauth2.googleapis.com]}]
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - {labelSelector: {matchLabels: {app: worker}}, topologyKey: kubernetes.io/hostname}
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, nodeTaintsPolicy: Honor, labelSelector: {matchLabels: {app: worker}}}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: worker
+          image: ${WORKER_IMAGE}
+          envFrom: [{secretRef: {name: env}}]
+          env:
+            - {name: WORKER_QUEUES, value: emergency}
+            - {name: WORKER_PORT, value: "3001"}
+            - {name: DB_OUTBOX_POOL_MAX, value: "5"}
+            - {name: PUSH_PROVIDER, value: fcm}
+            - {name: GOOGLE_APPLICATION_CREDENTIALS, value: /ca/service-account.json}
+            - {name: REDIS_URL, value: "redis://redis:6379"}
+            - {name: OPS_ALERT_PROVIDER, value: console}
+            - {name: MOCK_119_PROVIDER, value: console}
+          readinessProbe: {httpGet: {path: /health, port: 3001}}
+          resources: {requests: {cpu: 40m, memory: 128Mi}, limits: {memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: fcm, mountPath: /ca}, {name: tmp, mountPath: /tmp}]
+      volumes: [{name: fcm, secret: {secretName: fake-fcm-client}}, {name: tmp, emptyDir: {}}]
