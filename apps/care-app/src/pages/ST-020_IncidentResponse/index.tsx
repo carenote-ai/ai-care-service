@@ -16,6 +16,9 @@ import {
   stepBadgeTone,
   stepLabel,
   timerInfo,
+  isRechecking,
+  RECHECK_HINT,
+  RECHECK_TEXT,
   type ActionButtonKey,
 } from "../../features/incident/view.js";
 import { OutcomeCard, isClassifiable } from "../../features/incident/OutcomeCard.js";
@@ -163,6 +166,15 @@ export function IncidentResponse(props: IncidentResponseProps) {
           />
           {timer.hint ? <Alert tone="info">{timer.hint}</Alert> : null}
         </>
+      ) : null}
+
+      {(detail.status === "NOTIFYING_1ST" || detail.status === "NOTIFYING_2ND") && isRechecking(detail.chain) ? (
+        <Alert tone="info">
+          <div className="flex flex-col gap-1">
+            <strong>{RECHECK_TEXT}</strong>
+            <span>{RECHECK_HINT}</span>
+          </div>
+        </Alert>
       ) : null}
 
       {bands.map((band) => (

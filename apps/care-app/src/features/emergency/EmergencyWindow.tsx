@@ -1,7 +1,7 @@
 import { Button, IncidentCard, Modal, formatKstTime, type IncidentCardProps } from "@ai-care/ui";
 import { useEffect, useMemo, useState } from "react";
 import type { IncidentSummary } from "../../api/index.js";
-import { afterText, isStaffConfirmed, staffConfirmedText } from "../incident/view.js";
+import { afterText, isRechecking, isStaffConfirmed, RECHECK_TEXT, staffConfirmedText } from "../incident/view.js";
 import { useCountdownRatios } from "./countdown.js";
 import { cardGroup, formatRemaining, sortCards, type CardGroup, type EmergencyCard } from "./order.js";
 
@@ -53,7 +53,8 @@ export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, 
   const dues = sorted.flatMap((card) => {
     // 담당자가 상태를 확인한 사건은 남은 시간을 보이지 않고 확인 문구를 보입니다(재통보 마감은 담당자가 할 일의 기한이 아닙니다).
     const staffConfirmed = card.detail ? isStaffConfirmed(card.detail) : false;
-    const due = !isGuardian && !staffConfirmed && card.detail?.chain?.dueAt ? Date.parse(card.detail.chain.dueAt) : NaN;
+    // 재확인 중인 마감도 결과가 "판정 불가"면 다시 잡히므로 보이지 않습니다(#1160).
+    const due = !isGuardian && !staffConfirmed && !isRechecking(card.detail?.chain) && card.detail?.chain?.dueAt ? Date.parse(card.detail.chain.dueAt) : NaN;
     return Number.isNaN(due) ? [] : [{ key: card.incidentId, dueMs: due }];
   });
   const ratios = useCountdownRatios(dues, now);
@@ -66,6 +67,7 @@ export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, 
     const confirmedAt = !isGuardian && detail && isStaffConfirmed(detail) && detail.recovery ? formatKstTime(detail.recovery.at) : undefined;
     const badge = group === "UNOBSERVED" ? "상태를 볼 수 없음" : group !== "RECOVERY" ? undefined : confirmedAt ? "상태 확인됨" : "움직임 확인";
     const movedAt = detail ? formatKstTime(detail.detectedAt) : undefined;
+    const rechecking = !isGuardian && isRechecking(detail?.chain);
     return (
       <IncidentCard
         key={card.incidentId}
@@ -89,12 +91,15 @@ export function EmergencyWindow({ open, cards, isGuardian, messages, onConfirm, 
               ? "담당자가 상태를 확인하고 있습니다."
               : confirmedAt
                 ? `${staffConfirmedText(confirmedAt)}.`
+              : rechecking
+                ? `${RECHECK_TEXT}.`
               : group === "RECOVERY"
                 ? `움직임이 다시 확인되었습니다(${movedAt ?? ""}).`
                 : undefined
             : undefined
         }
-        message={messages?.get(card.incidentId)}
+        // 작은 카드는 `note`를 그리지 않아 재확인 문구를 알림 본문 자리에 둡니다.
+        message={rechecking && !single ? `${RECHECK_TEXT}.` : messages?.get(card.incidentId)}
         actionLabel="확인하기"
         onAction={() => onConfirm(card.incidentId)}
       />

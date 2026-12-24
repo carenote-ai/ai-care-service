@@ -2,7 +2,7 @@ import { Badge, CountRing, ListRow, formatKstDate, formatKstTime, shortTime, typ
 import { Link } from "react-router-dom";
 import type { IncidentListItem } from "../../api/index.js";
 import { cardGroup, formatRemaining, type CardGroup } from "../../features/emergency/order.js";
-import { TYPE_LABEL } from "../../features/incident/view.js";
+import { isRechecking, TYPE_LABEL } from "../../features/incident/view.js";
 import { actionText, cameraText, emergencyCallBadge, outcomeText, statusText } from "../../features/incidentList/view.js";
 import { ROUTES } from "../../routes.js";
 
@@ -104,7 +104,8 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
   // 진행 중: 남은 시간이 있으면 고리 안에 숫자, 없으면 물결 표시. 대응 중은 색을 쓰지 않는 회색 고리입니다.
   const group = cardGroup(item);
   const tone: CountRingTone = kind === "RESPONDING" ? "info" : TONE[group];
-  const dueMs = kind === "ACTIVE" && item.chain?.dueAt ? Date.parse(item.chain.dueAt) : NaN;
+  const rechecking = kind === "ACTIVE" && isRechecking(item.chain);
+  const dueMs = kind === "ACTIVE" && !rechecking && item.chain?.dueAt ? Date.parse(item.chain.dueAt) : NaN;
   const hasTimer = !Number.isNaN(dueMs);
   const remainingSec = hasTimer ? Math.max(0, Math.ceil((dueMs - nowMs) / 1000)) : 0;
   const label = item.chain?.timer === "UNOBSERVED" ? "119까지" : "조치까지";
@@ -118,11 +119,13 @@ export function IncidentRow({ item, kind, nowMs, ratio }: IncidentRowProps) {
       tone={tone}
       leading={<CountRing size={48} ratio={hasTimer ? ratio : undefined} text={hasTimer ? shortTime(remainingSec) : undefined} icon="wave" />}
       state={
-        stateText || hasTimer ? (
+        stateText || hasTimer || rechecking ? (
           <>
             {stateText}
             {stateText && hasTimer ? " · " : null}
             {hasTimer ? `${label} ${formatRemaining(dueMs, nowMs)}` : null}
+            {stateText && rechecking ? " · " : null}
+            {rechecking ? "재확인 중" : null}
           </>
         ) : undefined
       }

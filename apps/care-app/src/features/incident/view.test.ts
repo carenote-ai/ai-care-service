@@ -316,6 +316,14 @@ describe("timerInfo·contactViewRemaining·stepLabel", () => {
     expect(timerInfo(detail({ chain: { ...detail().chain, timer: "UNOBSERVED" } }), NOW)).toMatchObject({ prefix: "119까지", after: "지나면 119에 신고합니다" });
     expect(afterText({ step: null, timer: null })).toBeUndefined();
   });
+  it("재확인 중(RECHECK)이면 막대가 없고, READ·ACTION·UNOBSERVED는 그대로다", () => {
+    const at = (timer: "READ" | "ACTION" | "UNOBSERVED" | "RECHECK") =>
+      timerInfo(detail({ status: "NOTIFYING_2ND", chain: { ...detail().chain, step: 2, timer } }), NOW);
+    expect(at("RECHECK")).toBeNull();
+    expect(at("READ")?.prefix).toBe("조치까지");
+    expect(at("ACTION")?.prefix).toBe("조치까지");
+    expect(at("UNOBSERVED")?.prefix).toBe("119까지");
+  });
   it("회복 확인 대기·끝난 사건에는 막대가 없다", () => {
     expect(timerInfo(detail({ status: "RECOVERY_PENDING" }), NOW)).toBeNull();
     expect(timerInfo(detail({ status: "RESOLVED" }), NOW)).toBeNull();
