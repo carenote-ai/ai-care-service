@@ -5,7 +5,7 @@ AI 돌봄 서비스를 AWS EKS에서 운영하는 코드입니다. AWS 리소스
 | 저장소 | 내용 |
 |---|---|
 | ai-care-service (이 저장소) | Dockerfile, Terraform, CI/CD(GitHub Actions), 로컬 개발 환경, 스펙 |
-| [ai-care-deploy](https://github.com/carenote-ai/ai-care-deploy) (비공개) | Kubernetes 매니페스트, Helm 값, 모니터링·알림 설정. ArgoCD가 읽음 |
+| [ai-care-deploy](https://github.com/carenote-ai/ai-care-deploy) | Kubernetes 매니페스트, Helm 값, 모니터링·알림 설정. ArgoCD가 읽음 |
 
 - 대시보드: [ai-care-ops (공개)](https://grafana.carenote-ai.cloud/public-dashboards/2ce6ab4143ff4f9482d9015bbeaf090a)
 - 보고서: [운영 및 장애 대응 보고서](../docs/04-infra/운영_장애대응_보고서.md)
