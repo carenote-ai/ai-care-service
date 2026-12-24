@@ -49,6 +49,19 @@ async function openIncident(init: MockIncidentInit, options: { loginId?: string;
 const actionGroup = () => screen.getByRole("group", { name: "조치" });
 const buttonsIn = (group: HTMLElement) => within(group).getAllByRole("button") as HTMLButtonElement[];
 
+describe("ST-020 사건 대응: 재확인 중", () => {
+  it("남은 시간 막대 대신 재확인 문구를 보이고 조치 버튼 3개는 누를 수 있다", async () => {
+    await openIncident({ ...INCIDENT_SCENARIOS.active, status: "NOTIFYING_2ND", timer: "RECHECK", dueInSec: 10 });
+    await respond();
+    expect(screen.getByText("상태를 다시 확인하고 있습니다")).toBeTruthy();
+    expect(screen.getByText("곧 결과에 따라 119 신고 여부가 정해집니다")).toBeTruthy();
+    expect(screen.queryByRole("timer")).toBeNull();
+    const buttons = buttonsIn(actionGroup());
+    expect(buttons).toHaveLength(3);
+    expect(buttons.every((button) => !button.disabled)).toBe(true);
+  });
+});
+
 describe("ST-020 사건 대응: 위쪽 정보", () => {
   it("성명·나이·성별·카메라(좌표가 잡힌 카메라 표시)·감지 시각·주소·전화 걸기·의심 점수와 특징별 측정값 칸이 있다", async () => {
     await openIncident({ ...INCIDENT_SCENARIOS.multiCamera, dueInSec: 54 });
