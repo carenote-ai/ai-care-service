@@ -480,11 +480,22 @@ export function afterText(chain: Pick<IncidentDetail["chain"], "step" | "timer">
   return undefined;
 }
 
-/** 남은 시간(요소 2). 회복 확인 대기와 끝난 사건에는 없습니다. */
+/**
+ * 2차 단계 재확인 중인가(타이머 단계 `RECHECK`). 결과가 "판정 불가"면 서버가 재확인을 다시 시작하며 마감을 새로 잡으므로,
+ * 이 마감은 담당자가 조치할 기한으로 보이지 않습니다(명세 05장 ST-020, #1160). 사건 화면·긴급 창·홈 카드·사건 목록이 같이 씁니다.
+ */
+export function isRechecking(chain: Pick<IncidentDetail["chain"], "timer"> | null | undefined): boolean {
+  return chain?.timer === "RECHECK";
+}
+
+export const RECHECK_TEXT = "상태를 다시 확인하고 있습니다";
+export const RECHECK_HINT = "곧 결과에 따라 119 신고 여부가 정해집니다";
+
+/** 남은 시간(요소 2). 회복 확인 대기·재확인 중·끝난 사건에는 없습니다. */
 export function timerInfo(detail: IncidentDetail, nowMs: number): TimerInfo | null {
   if (detail.status !== "NOTIFYING_1ST" && detail.status !== "NOTIFYING_2ND") return null;
   // 누움 확인 형태에는 남은 시간 막대를 두지 않습니다(명세 05장 ST-020).
-  if (isLyingCheck(detail)) return null;
+  if (isLyingCheck(detail) || isRechecking(detail.chain)) return null;
   const { dueAt, timer, step } = detail.chain;
   const dueMs = dueAt ? Date.parse(dueAt) : NaN;
   if (Number.isNaN(dueMs)) return null;
