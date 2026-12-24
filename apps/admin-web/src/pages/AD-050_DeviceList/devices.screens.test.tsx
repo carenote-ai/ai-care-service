@@ -257,7 +257,9 @@ describe("AD-042 기기 탭", () => {
     const first = within(table).getByRole("rowheader", { name: "가상기기01" }).closest("tr")!;
     expect(within(first).getByText("침실")).toBeTruthy();
     expect(within(first).getByText("사용 중")).toBeTruthy();
-    const second = within(table).getByRole("rowheader", { name: "가상기기02" }).closest("tr")!;
+    // 폐기한 기기는 접혀 있습니다(#1158).
+    fireEvent.click(screen.getByRole("button", { name: "폐기한 기기 1대 보기" }));
+    const second = within(screen.getByRole("table", { name: "폐기한 기기" })).getByRole("rowheader", { name: "가상기기02" }).closest("tr")!;
     expect(within(second).getByText("주방")).toBeTruthy();
     expect(within(second).getByText("폐기됨")).toBeTruthy();
     // 폐기한 기기는 고치지 않습니다.
@@ -421,5 +423,78 @@ describe("등록 QR에 넣는 내용", () => {
       expect(registrationQrText("test-only-code", serverUrl), origin).toBeNull();
     }
     expect(canMakeRegistrationQr("https://admin.example.test")).toBe(true);
+  });
+});
+
+describe("AD-042 기기 탭 토큰 폐기 (이슈 1158)", () => {
+  const TAB = `/recipients/${RECIPIENT_ID}?tab=devices`;
+  const revokedDevice = device(2, { location: "LIVING_ROOM", status: "REVOKED", revokedAt: "2026-12-09T02:00:00Z" });
+
+  async function openRevokeDialog() {
+    fireEvent.click(await screen.findByRole("button", { name: "가상기기01 토큰 폐기" }));
+    return screen.findByRole("dialog", { name: "토큰 폐기" });
+  }
+
+  it("확인하면 한 번 폐기하고, 그 줄은 접힌 폐기한 기기로 옮긴다", async () => {
+    const { server, state } = open(TAB);
+    const id = state.devices[0]!.id;
+    const dialog = await openRevokeDialog();
+    expect(within(dialog).getByText(/이 기기는 다시 등록해야 합니다/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "토큰 폐기" }));
+    expect(await screen.findByText("침실 · 가상기기01 기기의 토큰을 폐기했습니다. 이 기기는 다시 등록해야 합니다.")).toBeTruthy();
+    expect(sent(server, "POST", `/devices/${id}/revocation`)).toHaveLength(1);
+    expect(within(screen.getByRole("table", { name: "등록된 기기" })).queryByRole("rowheader", { name: "가상기기01" })).toBeNull();
+    expect(screen.getByRole("button", { name: "폐기한 기기 1대 보기" })).toBeTruthy();
+  });
+
+  it("취소하면 요청을 보내지 않는다", async () => {
+    const { server, state } = open(TAB);
+    const id = state.devices[0]!.id;
+    const dialog = await openRevokeDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "토큰 폐기" })).toBeNull());
+    expect(sent(server, "POST", `/devices/${id}/revocation`)).toHaveLength(0);
+    expect(screen.getByRole("rowheader", { name: "가상기기01" })).toBeTruthy();
+  });
+
+  it("폐기한 기기는 접혀 있고, 펼치면 폐기 시각과 함께 버튼 없이 보인다", async () => {
+    open(TAB, { devices: [device(1), revokedDevice] });
+    const toggle = await screen.findByRole("button", { name: "폐기한 기기 1대 보기" });
+    expect(screen.queryByRole("rowheader", { name: "가상기기02" })).toBeNull();
+    fireEvent.click(toggle);
+    const row = within(screen.getByRole("table", { name: "폐기한 기기" })).getByRole("rowheader", { name: "가상기기02" }).closest("tr")!;
+    expect(within(row).getByText("폐기됨")).toBeTruthy();
+    expect(within(row).getByText("2026년 12월 9일 11:00")).toBeTruthy();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("폐기한 기기만 있으면 빈 상태와 '기기 추가', 접기 버튼이 보인다", async () => {
+    open(TAB, { devices: [revokedDevice] });
+    expect(await screen.findByText("등록된 기기가 없습니다.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "기기 추가" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "폐기한 기기 1대 보기" })).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("403이면 확인 창에 권한 문구가 보이고 목록이 그대로다", async () => {
+    const { server, state } = open(TAB);
+    server.on("POST", `/devices/${state.devices[0]!.id}/revocation`, () =>
+      new Response(JSON.stringify({ error: { code: "AUTH_ROLE_FORBIDDEN", message: "권한이 없습니다.", details: null, traceId: "t" } }), { status: 403, headers: { "content-type": "application/json" } }),
+    );
+    const dialog = await openRevokeDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "토큰 폐기" }));
+    expect(await within(dialog).findByText("이 기기의 토큰을 폐기할 권한이 없습니다.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /폐기한 기기/ })).toBeNull();
+    expect(state.devices[0]!.status).toBe("ACTIVE");
+  });
+
+  it("404면 알리고 목록을 새로 받는다", async () => {
+    const devices = [device(1)];
+    const { server } = open(TAB, { devices, missingDeviceId: devices[0]!.id });
+    const dialog = await openRevokeDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "토큰 폐기" }));
+    expect(await screen.findByText("없는 기기입니다. 목록을 새로 불러옵니다.")).toBeTruthy();
+    expect(await screen.findByRole("rowheader", { name: "가상기기01" })).toBeTruthy();
+    expect(sent(server, "GET", `/recipients/${RECIPIENT_ID}/devices?limit=100`)).toHaveLength(2);
   });
 });
