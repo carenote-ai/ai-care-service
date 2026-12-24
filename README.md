@@ -6,6 +6,7 @@
 
 - 기간: 2026-11-24 ~ 2026-12-28
 - 과정: AI campus prism (풀스택, 보안, 인프라)
+- [📁 프로젝트 산출물](docs/07-deliverables/README.md)
 
 ## 팀
 
