@@ -9,6 +9,7 @@
 | [04-infra](04-infra/) | 배포, 모니터링, 장애 대응 | 인프라 |
 | [05-security](05-security/) | 위협 모델, 공격 시나리오, 검증 결과 | 보안 |
 | [06-meetings](06-meetings/) | 회의록 | 전원 |
+| [07-deliverables](07-deliverables/) | 과정 제출용 산출물. [풀스택 산출물](07-deliverables/풀스택_산출물.md)(요구사항 정의서, 저장소 안내, API 명세서) | 풀스택 |
 | [decisions](decisions/) | 결정 기록 | 전원 |
 | [research](research/) | 조사 자료 (참고용) | 전원 |
 
