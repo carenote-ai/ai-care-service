@@ -4,7 +4,7 @@
 #   2. Ingress 를 가진 앱 삭제: LB Controller 가 살아 있을 때 지워야 ALB 가 지워짐
 #   3. ALB·대상 그룹·LB Controller 보안 그룹이 0개가 될 때까지 기다림, 남은 Retain PV 의 PVC 삭제
 #   4. 루트 앱 삭제(finalizer 로 하위 앱과 리소스까지 지움)
-#   5. terraform destroy(ephemeral)
+#   5. terraform destroy(ephemeral). 실패하면 노드가 남긴 ENI 를 지우고 한 번 더 함
 #   6. RDS 중지(--keep-rds 면 건너뜀)
 # 이미 끝난 단계는 건너뛰므로 중간에 멈추면 다시 실행하면 이어서 합니다.
 #
@@ -122,11 +122,33 @@ else
 fi
 
 # 5. terraform destroy(ephemeral)
+tf_destroy() {
+  if $YES; then
+    terraform -chdir="$TF_DIR" destroy -auto-approve -input=false
+  else
+    terraform -chdir="$TF_DIR" destroy
+  fi
+}
+
+# VPC CNI 가 ENI 를 떼자마자 지우려다 "currently in use" 로 실패하고 노드가 먼저 사라지면, 주인 없는 ENI 가 남아
+# 노드 보안 그룹 삭제를 막음(DependencyViolation, 12/22). 이 클러스터의 CNI 가 만들었고 어디에도 붙어 있지 않은 것만 지움
+delete_orphan_enis() {
+  local enis eni
+  enis=$(aws ec2 describe-network-interfaces --region "$REGION" \
+    --filters "Name=tag:cluster.k8s.amazonaws.com/name,Values=${CLUSTER}" \
+      "Name=tag:eks:eni:owner,Values=amazon-vpc-cni" "Name=status,Values=available" \
+    --query 'NetworkInterfaces[].NetworkInterfaceId' --output text)
+  for eni in $enis; do
+    log "  남은 ENI 삭제: ${eni}"
+    aws ec2 delete-network-interface --region "$REGION" --network-interface-id "$eni"
+  done
+}
+
 log "5. terraform destroy (${TF_DIR})"
-if $YES; then
-  terraform -chdir="$TF_DIR" destroy -auto-approve -input=false
-else
-  terraform -chdir="$TF_DIR" destroy
+if ! tf_destroy; then
+  log "5-1. 실패. 노드가 남긴 ENI 를 정리하고 한 번 더 시도"
+  delete_orphan_enis
+  tf_destroy
 fi
 
 # 6. RDS 중지

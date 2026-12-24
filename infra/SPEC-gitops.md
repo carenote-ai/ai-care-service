@@ -152,7 +152,7 @@ ai-care-deploy/
 1. Ingress를 가진 앱(`services`, `hello`, Grafana가 든 `kube-prometheus-stack`)을 먼저 지움. 스크립트는 Ingress의 ArgoCD 추적 annotation(`argocd.argoproj.io/tracking-id`)에서 앱 이름을 찾습니다
 2. **ALB·대상 그룹이 사라졌는지 확인**. LB Controller가 살아 있어야 ALB를 지우므로, 루트 앱을 한 번에 지우면 LB Controller가 먼저 사라져 ALB가 남을 수 있습니다. 스크립트는 `elbv2.k8s.aws/cluster=ai-care` 태그가 붙은 ALB·대상 그룹·보안 그룹이 0개가 될 때까지 기다립니다(10분 제한)
 3. 루트 앱 삭제(모든 앱에 `resources-finalizer.argocd.argoproj.io`가 있어 하위 리소스도 지워짐)
-4. `terraform destroy`(ephemeral) → RDS 정지(`--keep-rds`면 건너뜀)
+4. `terraform destroy`(ephemeral). 실패하면 VPC CNI가 남긴 ENI(ai-care 클러스터 태그, `available` 상태)를 지우고 한 번 더 합니다(노드 보안 그룹 삭제가 `DependencyViolation`으로 막힘, 12/22) → RDS 정지(`--keep-rds`면 건너뜀)
 
 사람이 실행할 때는 destroy 확인을 묻고, `ci` 모듈 워크플로는 `--yes`로 부릅니다. 이미 끝난 단계는 건너뛰므로 중간에 멈추면 다시 실행합니다.
 

@@ -625,6 +625,17 @@ data "aws_iam_policy_document" "github_terraform_ephemeral" {
       values   = [var.region]
     }
   }
+  # 밤 삭제 때 VPC CNI 가 못 지우고 남긴 ENI 정리(teardown.sh 5-1). CNI 가 ai-care 클러스터 태그를 붙인 것만
+  statement {
+    sid       = "Ec2DeleteOrphanCniEni"
+    actions   = ["ec2:DeleteNetworkInterface"]
+    resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:network-interface/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/cluster.k8s.amazonaws.com/name"
+      values   = ["ai-care"]
+    }
+  }
   statement {
     sid = "IamEphemeralRoles"
     actions = [
