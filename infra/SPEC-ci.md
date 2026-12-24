@@ -156,7 +156,7 @@ infra/terraform/persistent/
 2. `ai-care-deploy` 체크아웃 → 빌드한 서비스마다 `infra/scripts/set-image-tag.sh`가 `manifests/*/base/kustomization.yaml`의 `images` 중 그 서비스 항목의 `newTag`만 바꿈. 항목이 없는 서비스(아직 배포 전)는 건너뜀. `worker` 이미지는 그 이미지를 쓰는 앱(`worker-emergency`, 나중에 `worker-regular`) 모두에 반영
    - 빌드가 하나라도 실패하면 태그를 바꾸지 않음(12/9). 실패 알림은 빌드 job이 보냄
 3. 커밋 메시지에 원본 커밋 SHA·PR 링크 → `main`에 바로 push. 앞질러진 경우(non-fast-forward) `pull --rebase` 후 3회까지 재시도
-- `ai-care-deploy`는 비공개·무료 요금제라 브랜치 보호가 없어 App이 바로 push할 수 있습니다
+- `ai-care-deploy`는 12/24에 public으로 바꾸고 main 보호 규칙(PR 필수, 강제 push·삭제 금지)을 켰습니다. 태그를 올리는 App `carenote-ai-deploy-writer`는 규칙의 예외(bypass)로 등록해 `main`에 바로 push합니다
 - 롤백은 이 커밋을 revert(3.13)
 
 ## 권한 변경 (persistent, 보안팀 검토)

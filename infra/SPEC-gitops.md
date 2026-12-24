@@ -241,8 +241,8 @@ terraform fmt -check && terraform validate && terraform test
    - 결정안: 읽기 전용 deploy key를 Secrets Manager `ai-care/argocd/repo-key`에 두고, apply 뒤 스크립트가 Secret으로 넣습니다. Terraform state에 비밀이 남지 않습니다. 대신 아침에 한 단계가 늘어납니다(`ci`가 자동화).
    - **12/4 변경: deploy key → GitHub App.** 조직 설정에서 deploy key가 꺼져 있어 등록이 거부됐습니다(HTTP 422). 조직 정책을 넓히는 대신 Contents 읽기 전용 GitHub App을 ai-care-deploy 하나에만 설치합니다. ArgoCD는 App 개인키로 1시간짜리 토큰을 받아 읽습니다. 그래서 저장소 주소는 HTTPS(`https://github.com/carenote-ai/ai-care-deploy.git`)로 통일합니다. App 생성·설치는 조직 owner 작업입니다(`docs/04-infra/GitHub_App_ArgoCD_설정_가이드.md`). 인프라 3.13의 CI 쓰기용 deploy key도 같은 이유로 막히므로 `ci` 모듈에서 쓰기용 App을 따로 정합니다.
    - 대안 A: Terraform이 키를 읽어 ArgoCD 값으로 넘깁니다. 단계는 줄지만 키가 ephemeral state에 남습니다(state는 KMS 암호화, 접근은 stu01·GitHub 역할만).
-   - 대안 B: ai-care-deploy를 public으로 바꿉니다. 비밀값이 없는 구조라 가능하고, 무료로 main 보호 규칙도 쓸 수 있습니다. 대신 계정 ID·VPC ID·구성이 공개됩니다. 보안팀 의견이 필요합니다.
-2. **main 보호 규칙:** ai-care-service·ai-care-deploy 모두 private + 무료 플랜이라 GitHub이 보호 규칙을 허용하지 않습니다(12/4 API 확인). 3.19의 "PR 필수, 검사 통과 필수"는 지금 **팀 약속으로만** 지켜집니다. 팀 공유가 필요합니다.
+   - 대안 B: ai-care-deploy를 public으로 바꿉니다. 비밀값이 없는 구조라 가능하고, 무료로 main 보호 규칙도 쓸 수 있습니다. 대신 계정 ID·VPC ID·구성이 공개됩니다. 보안팀 의견이 필요합니다. → **12/24 public으로 전환.** ArgoCD는 지금처럼 GitHub App 자격 증명으로 읽습니다.
+2. **main 보호 규칙:** ai-care-service·ai-care-deploy 모두 private + 무료 플랜이라 GitHub이 보호 규칙을 허용하지 않습니다(12/4 API 확인). 3.19의 "PR 필수, 검사 통과 필수"는 지금 **팀 약속으로만** 지켜집니다. 팀 공유가 필요합니다. → **12/24:** 두 저장소 모두 public입니다. ai-care-deploy는 main 보호 규칙(PR 필수, 배포 App만 예외)을 켰고, ai-care-service는 아직 켜지 않아 팀 약속으로 지킵니다.
 3. ~~external-dns 정책~~ → **12/4 결정: `upsert-only`.** 추천은 `upsert-only`(만들고 고치기만, 지우지 않음)입니다. 밤에 ALB가 사라지면 레코드는 죽은 주소를 가리킨 채 남지만, 다음 날 아침 덮어씁니다. `sync`는 지우기까지 해서 깔끔하지만, 밤 삭제 순서가 어긋나면 레코드가 지워지지 않거나 순서에 의존하게 됩니다.
 4. ~~도구 설치~~ → **12/4 승인:** kind와 kubeconform을 Homebrew로 설치합니다.
 5. **CI 역할 권한(`SPEC-tf-ephemeral` 열린 질문 5의 연장):** Terraform이 Helm으로 ArgoCD를 설치하려면 CI 역할도 클러스터 관리자 Access Entry가 필요합니다(이미 등록됨). 추가 AWS 권한은 없습니다.
