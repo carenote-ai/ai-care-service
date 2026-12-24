@@ -39,6 +39,6 @@ export const ROUTES = {
   notifications: "/notifications", // CM-050 (#180)
   supplements: "/supplements", // ST-070
   supplement: (reportId: string) => `/supplements/${reportId}`, // ST-071
-  extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리)
+  extractions: "/cw/extractions", // CW-031 (문서를 고르지 않은 자리. 들어오면 CW-040으로 넘김, #1162)
   extraction: (documentId: string) => `/cw/extractions/${documentId}`, // CW-031
 } as const;

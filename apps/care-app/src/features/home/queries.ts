@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useServices } from "../../session/SessionProvider.js";
+import { useServices, useSession } from "../../session/SessionProvider.js";
 
 /** 오늘 대상자 목록(대시보드 모양). 생활지원사 홈이 씁니다. */
 export function useRecipientDashboard() {
@@ -15,6 +15,26 @@ export function usePreparingRecipients() {
 
 /** 홈 요약(`GET /users/me/summary`)의 질의 키. 읽지 않은 알림 수를 바꾸는 쪽이 이 키를 다시 받게 합니다. */
 export const HOME_SUMMARY_KEY = ["users", "me", "summary"] as const;
+
+/**
+ * 홈 "추출 확인" 타일이 1건일 때 열 문서(#1162). 새 API 없이 안부확인 목록(`GET /visit-logs`, 확인 전이 위)에서
+ * 내가 PDF에서 읽은 확인 전 기록의 첫 줄을 고릅니다. 못 찾으면 `null`이고, 타일은 `CW-040`으로 갑니다.
+ * 키가 목록과 같은(`visit-logs`, 계정) 묶음이라 확인 완료·버리기 뒤 목록과 함께 다시 받습니다.
+ */
+export function usePendingExtractionDocument({ enabled }: { enabled: boolean }) {
+  const { api } = useServices();
+  const { me } = useSession();
+  const accountId = me?.id ?? "";
+  return useQuery({
+    queryKey: ["visit-logs", accountId, "pending-extraction"],
+    queryFn: async () => {
+      const page = await api.listVisitLogs({ status: "DRAFT", source: "PDF", limit: 20 });
+      for (const item of page.items) if (item.kind === "RECORD" && item.isMine && item.documentId !== null) return item.documentId;
+      return null;
+    },
+    enabled: enabled && accountId !== "",
+  });
+}
 
 /** 홈 화면용 건수 */
 export function useHomeSummary({ enabled = true }: { enabled?: boolean } = {}) {

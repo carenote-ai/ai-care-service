@@ -1,6 +1,6 @@
 import { ActionBar, AppFrame, Button, ConfirmDialog, Alert, ForbiddenNotice, ListState } from "@ai-care/ui";
 import { useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Navigate, useParams, useNavigate } from "react-router-dom";
 import type { DocumentDetailResponse } from "@ai-care/contracts";
 import { isInaccessible } from "../../api/index.js";
 import { useConfirmVisitLog, useDocument } from "../../features/documents/queries.js";
@@ -152,21 +152,8 @@ export function ExtractionReview() {
   const document = useDocument(documentId);
   const back = () => navigate(ROUTES.pdfUpload);
 
-  if (documentId === undefined) {
-    return (
-      <AppFrame title="추출 결과 확인" onBack={() => navigate(ROUTES.careWorkerHome)}>
-        <ListState
-          state="empty"
-          emptyMessage="확인할 추출 결과를 고르지 않았습니다. PDF를 업로드하면 결과를 볼 수 있습니다."
-          emptyAction={
-            <Button variant="secondary" onClick={back}>
-              PDF 업로드
-            </Button>
-          }
-        />
-      </AppFrame>
-    );
-  }
+  // 문서를 고르지 않은 주소(옛 링크·직접 주소)는 확인 전 기록이 모인 `CW-040` "확인 필요"로 바꿔 보냅니다(#1162).
+  if (documentId === undefined) return <Navigate to={ROUTES.visitLogs} replace />;
 
   const detail = document.data;
 
