@@ -5,7 +5,7 @@ import { AlertSettingsBanner } from "../../components/AlertSettingsBanner.js";
 import { AppShell } from "../../components/AppShell.js";
 import { HomeIncidentCards } from "../../features/home/HomeIncidentCards.js";
 import { PreparingRecipients } from "../../features/home/PreparingRecipients.js";
-import { useHomeSummary, useRecipientDashboard } from "../../features/home/queries.js";
+import { useHomeSummary, usePendingExtractionDocument, useRecipientDashboard } from "../../features/home/queries.js";
 import { ROUTES } from "../../routes.js";
 
 /** 카드 안의 목록 줄 링크: 밑줄 대신 줄 전체를 누르는 곳으로 두고 오른쪽에 화살표를 둡니다(앱 디자인 개편 3단계). */
@@ -23,6 +23,10 @@ export function CareWorkerHome() {
   const summary = useHomeSummary();
   const items = dashboard.data ?? [];
   const doneCount = items.filter((item) => item.hasVisitLogToday).length;
+  // "추출 확인"은 1건이면 그 문서의 `CW-031`로, 2건 이상(또는 문서를 아직 못 찾음)이면 `CW-040` 위쪽 "확인 필요"로 갑니다(#1162).
+  const pendingExtractions = summary.data?.pendingExtractions ?? 0;
+  const pendingDocument = usePendingExtractionDocument({ enabled: pendingExtractions === 1 });
+  const extractionTarget = pendingExtractions === 1 && pendingDocument.data ? ROUTES.extraction(pendingDocument.data) : ROUTES.visitLogs;
 
   return (
     <AppShell title="홈">
@@ -37,7 +41,7 @@ export function CareWorkerHome() {
             <StatTile as={Link} to={ROUTES.supplements} label="보완 요청" count={summary.data.supplementRequests} />
           ) : null}
           {summary.data.pendingExtractions > 0 ? (
-            <StatTile as={Link} to={ROUTES.extractions} label="추출 확인" count={summary.data.pendingExtractions} />
+            <StatTile as={Link} to={extractionTarget} label="추출 확인" count={summary.data.pendingExtractions} />
           ) : null}
         </section>
       ) : null}

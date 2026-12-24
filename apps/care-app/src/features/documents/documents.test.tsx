@@ -233,3 +233,84 @@ describe("CW-031 추출 결과 확인", () => {
     expect(screen.queryByText("원문에 없음")).toBeNull();
   });
 });
+
+// 이슈 #1162: 홈 "추출 확인" 타일이 빈 화면 대신 확인할 추출 결과로 갑니다.
+describe("CW-010 추출 확인 타일", () => {
+  /** 홈 요약의 `pendingExtractions`를 서버처럼 "PDF에서 읽은 확인 전 기록" 수로 바꿔 주는 harness(mock 요약은 고정값 2건). */
+  function harnessWithPendingCount() {
+    const base = createHarness();
+    const pending = () => base.server.visitLogs.records.filter((r) => r.status === "DRAFT" && r.source === "PDF" && r.documentId).length;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const response = await base.server.fetch(input, init);
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.includes("/users/me/summary") || !response.ok) return response;
+      const body = (await response.json()) as { data: Record<string, unknown> };
+      return new Response(JSON.stringify({ ...body, data: { ...body.data, pendingExtractions: pending() } }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    return createHarness({ server: base.server, fetch: fetchImpl });
+  }
+
+  /** 로그인해 PDF `names`를 차례로 올리고 추출을 끝낸 뒤(확인 전 기록이 생김) 홈으로 돌아옵니다. */
+  async function seedAndGoHome(names: string[]) {
+    const view = renderApp("/", harnessWithPendingCount());
+    fireEvent.change(await screen.findByLabelText("로그인 ID"), { target: { value: "TEST-S01" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    await screen.findByRole("heading", { name: "홈" });
+    for (const name of names) {
+      // 업로드 화면을 새로 열려고 홈을 거칩니다(같은 주소로 가면 앞 결과가 남음).
+      act(() => router.navigate!("/cw"));
+      await screen.findByRole("heading", { name: "홈" });
+      act(() => router.navigate!("/cw/pdf"));
+      await screen.findByLabelText("PDF 파일");
+      await upload(name);
+      fireEvent.click(await screen.findByRole("button", { name: "다시 확인" }));
+      await screen.findByRole("button", { name: "추출 결과 확인" });
+    }
+    act(() => router.navigate!("/cw"));
+    await screen.findByRole("heading", { name: "홈" });
+    return view;
+  }
+
+  const documentIdOf = (view: ReturnType<typeof renderApp>) => view.harness.server.visitLogs.records.find((r) => r.status === "DRAFT" && r.source === "PDF")!.documentId!;
+
+  it("1건이면 그 문서의 CW-031 폼(추출값 채움)이 열린다", async () => {
+    const view = await seedAndGoHome(["D01.pdf"]);
+    const tile = await screen.findByRole("link", { name: "추출 확인1건" });
+    await waitFor(() => expect(tile.getAttribute("href")).toBe(`/cw/extractions/${documentIdOf(view)}`));
+    fireEvent.click(tile);
+    expect(await screen.findByRole("heading", { name: "추출 결과 확인" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "확인 완료" })).toBeTruthy();
+    expect(screen.queryByText(/확인할 추출 결과를 고르지 않았습니다/)).toBeNull();
+  });
+
+  it("2건 이상이면 CW-040이 열리고 '확인 필요'의 줄을 누르면 그 문서의 CW-031이 열린다", async () => {
+    const view = await seedAndGoHome(["D01.pdf", "D02.pdf"]);
+    const tile = await screen.findByRole("link", { name: "추출 확인2건" });
+    expect(tile.getAttribute("href")).toBe("/cw/visit-logs");
+    fireEvent.click(tile);
+    expect(await screen.findByRole("heading", { name: "안부확인" })).toBeTruthy();
+    const group = await screen.findByRole("list", { name: "확인 필요" });
+    const links = within(group).getAllByRole("link");
+    expect(links).toHaveLength(2);
+    const drafts = view.harness.server.visitLogs.records.filter((r) => r.status === "DRAFT" && r.source === "PDF").map((r) => `/cw/extractions/${r.documentId}`);
+    expect(links.map((link) => link.getAttribute("href")).sort()).toEqual(drafts.sort());
+    // "확인 필요"는 날짜별 기록보다 위에 있습니다.
+    const lists = screen.getAllByRole("list").filter((list) => /^(확인 필요|안부확인 기록 )/.test(list.getAttribute("aria-label") ?? ""));
+    expect(lists[0]).toBe(group);
+    fireEvent.click(links[0]!);
+    expect(await screen.findByRole("heading", { name: "추출 결과 확인" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "확인 완료" })).toBeTruthy();
+  });
+
+  it("문서를 고르지 않은 /cw/extractions로 들어오면 빈 화면이 아니라 CW-040이 열린다", async () => {
+    await seedAndGoHome([]);
+    act(() => router.navigate!("/cw/extractions"));
+    expect(await screen.findByRole("heading", { name: "안부확인" })).toBeTruthy();
+    expect(router.location!.pathname).toBe("/cw/visit-logs");
+    expect(screen.queryByText(/확인할 추출 결과를 고르지 않았습니다/)).toBeNull();
+    // 바꿔 보냈으므로(`replace`) 뒤로 가면 빈 화면이 아니라 홈입니다.
+    act(() => router.navigate!(-1));
+    expect(await screen.findByRole("heading", { name: "홈" })).toBeTruthy();
+  });
+});
