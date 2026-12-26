@@ -2,6 +2,7 @@ import {
   alertRejectedAllowedModels,
   createFieldCipherFromEnv,
   createLlmModelPicker,
+  createLogger,
   readLlmModelEnv,
   type DetectionConfig,
   type FieldCipher,
@@ -11,6 +12,7 @@ import {
 import {
   createDocumentExtractHandler,
   createLlmFromEnv,
+  createRuleGuardrail,
   createS3DocumentStorage,
   mockDocumentExtractResponder,
   withLlmModelAliases,
@@ -50,6 +52,8 @@ export interface ReportQueueDeps {
   llm: LlmClient | null;
   /** `report.generate_retry_count` */
   generateRetryCount: number;
+  /** PDF의 숨긴 글자를 빼는 기준(`upload.pdf_hidden_*`, 보안 SR-03). 없으면 빼지 않습니다. */
+  hiddenTextRule?: { maxFontPt: number; colorMin: number };
   /** 일일 리포트의 가동률 기준과 서버 꺼짐 판정 간격(`report.low_uptime_pct`, `report.server_down_gap_sec`, #766) */
   uptime?: { lowUptimePct: number; serverDownGapSec: number };
   /** 일일 리포트의 평소 대비 비교 기간과 누움 배수(`lying.baseline_days`, `lying.baseline_ratio`, #189) */
@@ -78,7 +82,7 @@ export function createReportHandlers(deps: ReportQueueDeps): HandlerRegistry {
       ackTokenSecret: deps.push.ackTokenSecret,
       sendRetryCount: deps.push.alert.send_retry_count,
     }),
-    DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox }),
+    DOCUMENT_EXTRACT: createDocumentExtractHandler({ db: deps.runtime.db, storage: deps.storage, llm: deps.llm, logger: deps.logger, outbox: deps.runtime.outbox, hiddenTextRule: deps.hiddenTextRule }),
     REPORT_GENERATE: createReportGenerateHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, uptime: deps.uptime, baseline: deps.baseline, fall: deps.fall, logger: deps.logger }),
     REPORT_REJECTION_ANALYZE: createReportRejectionHandler({ db: deps.runtime.db, llm: deps.llm, generateRetryCount: deps.generateRetryCount, logger: deps.logger }),
     REPORT_INDEX: createReportIndexHandler({ db: deps.runtime.db, ...deps.index, logger: deps.logger }),
@@ -101,10 +105,16 @@ export function createLlmForWorker(
   env: NodeJS.ProcessEnv,
   config: DetectionConfig,
   aliases?: { db: Parameters<typeof createLlmModelPicker>[0]["db"]; sendOpsAlert: SendOpsAlert; logger: Logger },
+  logger: Logger = aliases?.logger ?? createLogger({ service: "worker" }),
 ): LlmClient | null {
   const llm = createLlmFromEnv(env, {
     timeoutSec: config.report.llm_timeout_sec,
     mockResponders: { DOCUMENT_EXTRACT: mockDocumentExtractResponder, DAILY_REPORT: mockDailyReportResponder, INCIDENT_REPORT: mockIncidentReportResponder, REPORT_REJECTION: mockRejectionResponder },
+    // 규칙 기반 가드레일(보안 SR-03·SR-07). 막음·가림은 이유 코드와 개수만 남깁니다. `aliases`가 없어도 로그는 남깁니다.
+    guardrail: createRuleGuardrail({
+      promptLeakMinChars: config.guardrail.prompt_leak_min_chars,
+      onEvent: (event) => logger.warn("LLM 가드레일 보안 이벤트", { ...event }),
+    }),
   });
   const models = readLlmModelEnv(env);
   if (!llm || !aliases || !models) return llm;

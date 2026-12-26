@@ -107,7 +107,8 @@ export function validateGuardianOutput(raw: string): GuardianLlmOutput | null {
 }
 
 /** `model`은 마지막으로 받은 응답의 실제 모델 이름이고, 응답을 한 번도 받지 못했으면 `null`입니다(이슈 #412). */
-export type LlmGeneration<T> = { ok: true; output: T; model: string } | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT"; model: string | null };
+/** `GUARDRAIL`: 보안 가드레일이 요청이나 응답을 막음(SR-03·SR-07). 같은 글이면 또 막히므로 다시 시도하지 않습니다. */
+export type LlmGeneration<T> = { ok: true; output: T; model: string } | { ok: false; reason: "LLM_ERROR" | "INVALID_OUTPUT" | "GUARDRAIL"; model: string | null };
 export type DailyReportGeneration = LlmGeneration<DailyReportLlmOutput>;
 
 /** 응답은 받았는데 내용이 검증을 통과하지 못했을 때 더 요청하는 횟수(F-RPT-02 5번 "한 번 더 요청"). */
@@ -136,6 +137,9 @@ export async function requestWithRetry<T>(llm: LlmClient, system: string, user: 
       // 응답은 받았지만 내용이 비어 실패했으면 헤더의 실제 모델을 남깁니다(이슈 #435). 그 밖의 오류는 이전 값 그대로입니다.
       if (error instanceof LlmError && error.model !== undefined) {
         model = error.model;
+      }
+      if (error instanceof LlmError && error.kind === "GUARDRAIL") {
+        return { ok: false, reason: "GUARDRAIL", model };
       }
       reason = error instanceof LlmError && error.kind === "EMPTY" ? "INVALID_OUTPUT" : "LLM_ERROR";
     }
