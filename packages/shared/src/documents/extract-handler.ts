@@ -7,7 +7,7 @@ import { requestGeneralNotification } from "../queue/general-notification.js";
 import { createOutboxContext, type DbExecutor, type Outbox, type OutboxDatabase } from "../queue/outbox.js";
 import { extractWithRetry, type ExtractedRecord } from "./extraction.js";
 import type { LlmClient } from "./llm.js";
-import { readPdfText } from "./pdf.js";
+import { readPdfText, readVisiblePdfText, type PdfHiddenTextRule } from "./pdf.js";
 import { buildAliases, createPersonalInfoMasker } from "./pseudonymize.js";
 import { loadRelatedNames } from "./related-names.js";
 import { documentKeys, type DocumentStorage } from "./storage.js";
@@ -25,6 +25,7 @@ export const FAIL_REASONS = {
   INVALID_OUTPUT: "자동 추출 결과를 정리하지 못했습니다. 아래 원문을 보고 직접 입력해 주세요.",
   NO_DATE: "문서에서 날짜를 읽지 못했습니다. 아래 원문을 보고 직접 입력해 주세요.",
   UNREADABLE: "PDF를 읽지 못했습니다. 직접 입력해 주세요.",
+  GUARDRAIL: "보안 검사에서 자동 추출을 멈췄습니다. 아래 원문을 보고 직접 입력해 주세요.",
 } as const;
 export type FailReasonCode = keyof typeof FAIL_REASONS;
 
@@ -51,11 +52,16 @@ export interface DocumentExtractDeps {
   logger: Logger;
   /** 알림의 `PUSH_SEND`를 커밋 뒤 바로 보냅니다. 못 보낸 것은 재발송이 보냅니다. */
   outbox: Pick<Outbox, "publishNow">;
+  /**
+   * 사람 눈에 안 보이는 글자(흰 글씨·아주 작은 글씨·투명·쪽 밖)를 빼는 기준(보안 SR-03, 입력 가드레일 1층). 설정 `upload.pdf_hidden_*`.
+   * 없으면 빼지 않고 모두 뽑습니다(시험용).
+   */
+  hiddenTextRule?: PdfHiddenTextRule;
 }
 
 /** LLM 요청에 들어가는 글에서 이름을 바꾼 뒤에도 이름이 남았는지 보는 마지막 확인과, 요청 본문을 시험이 볼 수 있게 하는 자리는 `llm`입니다. */
 export function createDocumentExtractHandler(deps: DocumentExtractDeps): MessageHandler<ExtractOutcome, readonly string[]> {
-  const { db, storage, llm, logger, outbox } = deps;
+  const { db, storage, llm, logger, outbox, hiddenTextRule } = deps;
 
   async function execute(message: Parameters<MessageHandler<ExtractOutcome>["execute"]>[0]): Promise<ExtractOutcome> {
     const payload = DocumentExtractPayload.safeParse(message.payload);
@@ -94,7 +100,16 @@ export function createDocumentExtractHandler(deps: DocumentExtractDeps): Message
     let text: string;
     let pageCount: number;
     try {
-      ({ text, pageCount } = await readPdfText(bytes));
+      if (hiddenTextRule) {
+        const visible = await readVisiblePdfText(bytes, hiddenTextRule);
+        ({ text, pageCount } = visible);
+        if (visible.hiddenCharCount > 0) {
+          // 숨긴 글자는 원문 텍스트와 LLM 요청에서 모두 뺍니다. 개수만 남기고 글자는 남기지 않습니다(보안 이벤트).
+          logger.warn("PDF의 숨긴 글자를 빼고 추출함", { traceId: message.traceId, documentId, hiddenCharCount: visible.hiddenCharCount, stage: "INPUT", decision: "MASK", reason: "PDF_HIDDEN_TEXT" });
+        }
+      } else {
+        ({ text, pageCount } = await readPdfText(bytes));
+      }
     } catch {
       // LLM을 부르기 전이라 응답이 없습니다. 설정값(없으면 null)을 남깁니다(이슈 #412).
       return { kind: "FAILED", documentId, uploadedBy: row.uploadedBy, recipientId: row.recipientId, reason: "UNREADABLE", pageCount: null, hasText: false, modelName: llm?.modelName ?? null };

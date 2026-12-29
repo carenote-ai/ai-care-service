@@ -32,7 +32,7 @@ import { createDeviceTokenVerifier } from "./devices/device-token.js";
 import { activateDetectionConfig } from "./devices/device-config.js";
 import { readEnv } from "./env.js";
 import { createFalseAutoCallCheck } from "./incidents/false-auto-calls.js";
-import { createChatLlmFromEnv } from "./chat/llm.js";
+import { createChatGuardrail, createChatLlmFromEnv } from "./chat/llm.js";
 import { createReportSearchWithContext } from "./chat/search.service.js";
 import { createChatConcurrencyGate, createChatRateLimiter } from "./chat/usage-limit.js";
 import { isMockFallEnabled } from "./mock-falls/mock-falls.security.js";
@@ -387,6 +387,8 @@ const app = await buildApp({
             ? createReportSearchWithContext({ db: database.db, embedder: chatEmbedder, pseudonymKey: chatPseudonymKey, config: config.chat })
             : null,
         llm: chatLlm,
+        // 규칙 기반 가드레일(보안 SR-03·SR-07). 챗봇은 이 훅이 막으면 "답할 수 없음"으로 답하고 막은 수를 셉니다.
+        guardrail: createChatGuardrail({ promptLeakMinChars: config.guardrail.prompt_leak_min_chars, logger }),
         rateLimiter: createChatRateLimiter({ redis, limitPerMin: config.chat.rate_limit_per_min, logger }),
         gate: createChatConcurrencyGate(config.chat.max_concurrency),
         isStatisticsScreenEnabled,

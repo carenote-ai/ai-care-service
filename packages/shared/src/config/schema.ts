@@ -230,7 +230,19 @@ const commonShape = {
   }),
   /** 안부확인 소급 입력 기간(F-VLOG-02 `[제안]`, 01장 5, #398). 날 수이고 오늘부터 이만큼 전까지 입력할 수 있습니다. */
   visit_log: z.strictObject({ backdate_days: posInt }),
-  upload: z.strictObject({ pdf_max_mb: posInt, pdf_max_pages: posInt }),
+  upload: z.strictObject({
+    pdf_max_mb: posInt,
+    pdf_max_pages: posInt,
+    /** 이 크기(pt) 이하 글자는 숨긴 글자로 보고 추출에서 뺌(보안 SR-03) */
+    pdf_hidden_font_max_pt: posNum,
+    /** 채우기 색 R·G·B가 모두 이 값 이상이면 흰 글씨로 보고 뺌(0~255, 보안 SR-03) */
+    pdf_hidden_color_min: z.number().int().min(0).max(255),
+  }),
+  /** 규칙 기반 LLM 가드레일(보안 SR-03·SR-07) */
+  guardrail: z.strictObject({
+    /** 응답에 시스템 프롬프트의 한글이 이만큼 이어서 나오면 막음(공백·기호·영문 JSON 키는 빼고 셈) */
+    prompt_leak_min_chars: posInt,
+  }),
   help: z.strictObject({ request_max_per_hour: posInt, cancel_grace_sec: posInt }),
   auth: z.strictObject({
     access_token_ttl_min: posInt,
@@ -353,6 +365,7 @@ export const configSchema = z
     report: commonShape.report,
     visit_log: commonShape.visit_log,
     upload: commonShape.upload,
+    guardrail: commonShape.guardrail,
     help: commonShape.help,
     auth: commonShape.auth,
     retention: commonShape.retention,
