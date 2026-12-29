@@ -43,7 +43,7 @@ GitHub Actions 워크플로로 **매일 원복·삭제**를 자동으로 돌립�
 | 묶음 | 권한 | 범위 |
 |---|---|---|
 | EKS | 클러스터·노드 그룹·애드온·Access Entry·Pod Identity 연결의 생성·조회·삭제, 태그 | 클러스터 `ai-care`와 그 하위 리소스 ARN만. `DescribeAddonVersions`·`ListClusters`는 `*` |
-| EC2 | `Describe*`. NAT·EIP·라우트·보안 그룹(규칙)·launch template 생성·삭제, `RunInstances`(노드 그룹 생성 때 EKS가 호출자 권한을 확인), `CreateTags`·`DeleteTags` | 리전 `ap-northeast-2` 조건 |
+| EC2 | `Describe*`. NAT·EIP·라우트·보안 그룹(규칙)·launch template 생성·삭제, `RunInstances`(노드 그룹 생성 때 EKS가 호출자 권한을 확인), `CreateTags`·`DeleteTags`. `DeleteNetworkInterface`(`teardown.sh`가 CNI가 남긴 ENI를 지움) | 리전 `ap-northeast-2` 조건. ENI 삭제는 `cluster.k8s.amazonaws.com/name=ai-care` 태그가 붙은 것만 |
 | IAM 역할 | 역할 생성·삭제·조회·태그, 정책 붙이기·떼기 | 이름이 `ai-care-cluster-*`, `app-eks-node-group-*`, `gpu-eks-node-group-*`, `media-eks-node-group-*`인 역할만. 붙일 수 있는 정책은 AWS 관리형 4개(`AmazonEKSClusterPolicy`, `AmazonEKSWorkerNodePolicy`, `AmazonEKS_CNI_Policy`, `AmazonEC2ContainerRegistryReadOnly`)만(`iam:PolicyARN` 조건) |
 | IAM PassRole | 위 역할을 `eks.amazonaws.com`·`ec2.amazonaws.com`에, Pod Identity 역할(persistent `aws_iam_role.pod`·`ebs_csi`)을 `pods.eks.amazonaws.com`에만 | `iam:PassedToService` 조건 |
 | ELB | `DescribeLoadBalancers`·`DescribeTargetGroups`·`DescribeTags` (`teardown.sh` 대기 단계) | `*` (조회만) |
