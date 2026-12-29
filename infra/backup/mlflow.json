@@ -1,0 +1,560 @@
+{
+ "experiments": [
+  "fall-filter-data",
+  "fall-filter-train",
+  "fall-filter-shadow-eval",
+  "fall-filter",
+  "infra-smoke",
+  "Default"
+ ],
+ "registered_models": [
+  {
+   "name": "fall-filter",
+   "aliases": [
+    {
+     "alias": "champion",
+     "version": "1"
+    }
+   ]
+  }
+ ],
+ "model_versions": [
+  {
+   "name": "fall-filter",
+   "version": "1",
+   "source": "models:/m-6ea166b690fe41dc816c602d2a6e578b",
+   "run_id": "358b40a29b53470190ac2b58fcc72e53",
+   "tags": [
+    {
+     "key": "model_sha256",
+     "value": "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116"
+    },
+    {
+     "key": "git_sha",
+     "value": "3a31411"
+    }
+   ]
+  }
+ ],
+ "runs": [
+  {
+   "run_id": "c94a43ae785e4f4f9addbafc6b13bfb9",
+   "experiment": "infra-smoke",
+   "name": "smoke-1216",
+   "status": "FINISHED",
+   "start": "2026-12-16T16:36:41+09:00",
+   "end": "2026-12-16T16:36:42+09:00",
+   "params": {},
+   "metrics": {
+    "m": 1.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "smoke-1216"
+   }
+  },
+  {
+   "run_id": "358b40a29b53470190ac2b58fcc72e53",
+   "experiment": "fall-filter",
+   "name": "register-v1-device-model",
+   "status": "FINISHED",
+   "start": "2026-12-16T16:57:15+09:00",
+   "end": "2026-12-16T16:57:18+09:00",
+   "params": {
+    "arch": "depthwise_mstcn",
+    "params": "92453",
+    "target_fps": "15.0",
+    "window_frames": "45",
+    "input_shape": "[1, 45, 110]",
+    "dataset": "AI Hub 71641 (MediaPipe pose 33)",
+    "threshold": "0.5800000000000001",
+    "train_clips": "18128",
+    "val_clips": "2272",
+    "onnx_bytes": "378192"
+   },
+   "metrics": {
+    "train_val_f1": 0.9813664596273292,
+    "train_val_precision": 0.9892665474060823,
+    "train_val_recall": 0.9735915492957746,
+    "train_val_roc_auc": 0.9988479402839803,
+    "train_val_pr_auc": 0.9977354184105396,
+    "train_val_fpr": 0.00548780487804878,
+    "train_val_clip_f1": 0.9852158486102898,
+    "train_val_clip_recall": 0.9776995305164319,
+    "train_val_clip_fpr": 0.02112676056338028
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.source.git.commit": "3a31411333bf395360e1c7e4697cdfecf81c8190",
+    "mlflow.source.git.branch": "infra/mlflow-register-v1",
+    "mlflow.source.git.repoURL": "https://github.com/carenote-ai/ai-care-service.git",
+    "mlflow.runName": "register-v1-device-model",
+    "stage": "register",
+    "source": "device-model",
+    "git_sha": "3a31411",
+    "model_sha256": "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116"
+   }
+  },
+  {
+   "run_id": "07429ecfae284e7f873bd1c7d16fff3f",
+   "experiment": "fall-filter-shadow-eval",
+   "name": "fall-filter v1",
+   "status": "FINISHED",
+   "start": "2026-12-18T13:31:44+09:00",
+   "end": "2026-12-18T13:31:44+09:00",
+   "params": {},
+   "metrics": {
+    "labeled": 1.0,
+    "judged": 0.0,
+    "skipped": 1.0,
+    "tp": 0.0,
+    "fn_dangerous_miss": 0.0,
+    "fp": 0.0,
+    "tn": 0.0,
+    "skipped_NO_Z": 1.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "fall-filter v1",
+    "model_name": "fall-filter",
+    "model_version": "1",
+    "kind": "shadow-eval"
+   }
+  },
+  {
+   "run_id": "bb33300a79a84f57ae869b7606c0f29c",
+   "experiment": "fall-filter-shadow-eval",
+   "name": "fall-filter v1",
+   "status": "FINISHED",
+   "start": "2026-12-18T17:00:05+09:00",
+   "end": "2026-12-18T17:00:05+09:00",
+   "params": {},
+   "metrics": {
+    "labeled": 2.0,
+    "judged": 0.0,
+    "skipped": 2.0,
+    "tp": 0.0,
+    "fn_dangerous_miss": 0.0,
+    "fp": 0.0,
+    "tn": 0.0,
+    "skipped_NO_Z": 2.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "fall-filter v1",
+    "model_name": "fall-filter",
+    "model_version": "1",
+    "kind": "shadow-eval"
+   }
+  },
+  {
+   "run_id": "1d09438212134328965e9daaffde7722",
+   "experiment": "fall-filter-train",
+   "name": "skipped",
+   "status": "FINISHED",
+   "start": "2026-12-18T17:30:06+09:00",
+   "end": "2026-12-18T17:30:06+09:00",
+   "params": {
+    "min_train_samples": "20",
+    "min_samples_per_label": "5"
+   },
+   "metrics": {
+    "n_REAL_FALL": 0.0,
+    "n_FALSE_ALARM": 0.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "skipped",
+    "status": "skipped",
+    "reason": "라벨 부족",
+    "counts": "{\"FALSE_ALARM\": 0, \"REAL_FALL\": 0}"
+   }
+  },
+  {
+   "run_id": "b48f82c53ebe4b589f85b6bc95c60315",
+   "experiment": "fall-filter-data",
+   "name": "sim-pack-batch1-20261221",
+   "status": "FINISHED",
+   "start": "2026-12-21T16:59:25+09:00",
+   "end": "2026-12-21T16:59:25+09:00",
+   "params": {},
+   "metrics": {
+    "n_clips": 48.0,
+    "n_real_fall": 24.0,
+    "n_false_alarm": 24.0,
+    "champion_v1_recall": 1.0,
+    "champion_v1_false_alarm_filtered_rate": 0.0,
+    "champion_v1_threshold": 0.58
+   },
+   "tags": {
+    "kind": "sim-pack",
+    "sha256": "9b485ae5a770579abd7c1a3d4cb917df1dbb1c72b9be05f2187bc1b75ea63ac0",
+    "source": "sim",
+    "batch": "batch1-20261221",
+    "issue": "ai-care-service#965",
+    "generator_version": "live-engine@8141b7062f77",
+    "use": "flow-test-only (학습 게이트에 쓰지 않음)",
+    "mlflow.runName": "sim-pack-batch1-20261221"
+   }
+  },
+  {
+   "run_id": "afd81523f24c46059856d088c05f2ab0",
+   "experiment": "fall-filter-shadow-eval",
+   "name": "fall-filter v1",
+   "status": "FINISHED",
+   "start": "2026-12-21T17:00:03+09:00",
+   "end": "2026-12-21T17:00:04+09:00",
+   "params": {},
+   "metrics": {
+    "labeled": 2.0,
+    "judged": 0.0,
+    "skipped": 2.0,
+    "tp": 0.0,
+    "fn_dangerous_miss": 0.0,
+    "fp": 0.0,
+    "tn": 0.0,
+    "skipped_NO_Z": 2.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "fall-filter v1",
+    "model_name": "fall-filter",
+    "model_version": "1",
+    "kind": "shadow-eval"
+   }
+  },
+  {
+   "run_id": "50626719ac0546a0bf3476a9ac4fcad9",
+   "experiment": "fall-filter-data",
+   "name": "aihub-pack",
+   "status": "FINISHED",
+   "start": "2026-12-21T17:34:54+09:00",
+   "end": "2026-12-21T17:35:22+09:00",
+   "params": {
+    "dataset": "AI Hub 71641 (MediaPipe pose 33)",
+    "window_frames": "45",
+    "gate_clips": "2272",
+    "replay_clips": "3000",
+    "seed": "42",
+    "shapes": "{\"gate_X\": [34080, 45, 110], \"gate_clip\": [2272, 3], \"replay_X\": [6564, 45, 110], \"replay_y\": [6564]}",
+    "bytes": "298802729"
+   },
+   "metrics": {},
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.source.git.commit": "fb30df1030a3d0fcbbb3e306faf5381a338bcf1d",
+    "mlflow.source.git.repoURL": "https://github.com/carenote-ai/ai-care-service.git",
+    "mlflow.runName": "aihub-pack",
+    "kind": "aihub-pack",
+    "sha256": "20824a6981c190a99e842f088f2b873798ece8a13e4df0c47f8c909fe6d7cc35"
+   }
+  },
+  {
+   "run_id": "5b99ddf3fb594b75aac821dcd00c2534",
+   "experiment": "fall-filter-train",
+   "name": "sim-experiment-train-Ch41-eval-Ch07",
+   "status": "FINISHED",
+   "start": "2026-12-21T17:45:50+09:00",
+   "end": "2026-12-21T17:45:50+09:00",
+   "params": {},
+   "metrics": {
+    "aihub_champion_dangerous_miss_rate": 0.022300469483568074,
+    "aihub_champion_false_alarm_filtered_rate": 0.9788732394366197,
+    "aihub_candidate_dangerous_miss_rate": 0.03755868544600939,
+    "aihub_candidate_false_alarm_filtered_rate": 0.9894366197183099,
+    "real_champion_dangerous_miss_rate": 0.0,
+    "real_champion_false_alarm_filtered_rate": 0.0,
+    "real_candidate_dangerous_miss_rate": 0.0,
+    "real_candidate_false_alarm_filtered_rate": 1.0,
+    "real_eval_REAL_FALL": 10.0,
+    "real_eval_FALSE_ALARM": 11.0,
+    "train_sim_windows": 349.0,
+    "train_sim_false_alarm_filtered_rate": 1.0,
+    "train_sim_dangerous_miss_rate": 0.0
+   },
+   "tags": {
+    "kind": "sim-experiment",
+    "experiment": "train-Ch41-eval-Ch07",
+    "issue": "ai-care-service#965",
+    "sim_pack": "batch1-20261221",
+    "aihub_pack_run": "50626719ac0546a0bf3476a9ac4fcad9",
+    "base_model_version": "1",
+    "registered": "no (실험, @champion 이동 없음)",
+    "gate_passed": "False",
+    "gate_reasons": "aihub 위험한 놓침 0.0376 > champion 0.0223",
+    "mlflow.runName": "sim-experiment-train-Ch41-eval-Ch07"
+   }
+  },
+  {
+   "run_id": "fae41a6be9134877806ef6ee00b1d16d",
+   "experiment": "fall-filter-train",
+   "name": "sim-experiment-train-Ch07-eval-Ch41",
+   "status": "FINISHED",
+   "start": "2026-12-21T17:46:20+09:00",
+   "end": "2026-12-21T17:46:21+09:00",
+   "params": {},
+   "metrics": {
+    "aihub_champion_dangerous_miss_rate": 0.022300469483568074,
+    "aihub_champion_false_alarm_filtered_rate": 0.9788732394366197,
+    "aihub_candidate_dangerous_miss_rate": 0.03051643192488263,
+    "aihub_candidate_false_alarm_filtered_rate": 0.9859154929577465,
+    "real_champion_dangerous_miss_rate": 0.0,
+    "real_champion_false_alarm_filtered_rate": 0.0,
+    "real_candidate_dangerous_miss_rate": 0.0,
+    "real_candidate_false_alarm_filtered_rate": 0.8461538461538461,
+    "real_eval_REAL_FALL": 14.0,
+    "real_eval_FALSE_ALARM": 13.0,
+    "train_sim_windows": 275.0,
+    "train_sim_false_alarm_filtered_rate": 1.0,
+    "train_sim_dangerous_miss_rate": 0.0
+   },
+   "tags": {
+    "kind": "sim-experiment",
+    "experiment": "train-Ch07-eval-Ch41",
+    "issue": "ai-care-service#965",
+    "sim_pack": "batch1-20261221",
+    "aihub_pack_run": "50626719ac0546a0bf3476a9ac4fcad9",
+    "base_model_version": "1",
+    "registered": "no (실험, @champion 이동 없음)",
+    "gate_passed": "False",
+    "gate_reasons": "aihub 위험한 놓침 0.0305 > champion 0.0223",
+    "mlflow.runName": "sim-experiment-train-Ch07-eval-Ch41"
+   }
+  },
+  {
+   "run_id": "0993653d8e3d4ba596f49bd24425b81d",
+   "experiment": "fall-filter-train",
+   "name": "sim-experiment-train-all48-eval-all48",
+   "status": "FINISHED",
+   "start": "2026-12-21T17:46:52+09:00",
+   "end": "2026-12-21T17:46:53+09:00",
+   "params": {},
+   "metrics": {
+    "aihub_champion_dangerous_miss_rate": 0.022300469483568074,
+    "aihub_champion_false_alarm_filtered_rate": 0.9788732394366197,
+    "aihub_candidate_dangerous_miss_rate": 0.041666666666666664,
+    "real_champion_dangerous_miss_rate": 0.0,
+    "real_candidate_dangerous_miss_rate": 0.0,
+    "real_eval_REAL_FALL": 24.0,
+    "train_sim_windows": 624.0,
+    "train_sim_dangerous_miss_rate": 0.0,
+    "aihub_candidate_false_alarm_filtered_rate": 0.9947183098591549,
+    "real_champion_false_alarm_filtered_rate": 0.0,
+    "real_candidate_false_alarm_filtered_rate": 1.0,
+    "real_eval_FALSE_ALARM": 24.0,
+    "train_sim_false_alarm_filtered_rate": 1.0
+   },
+   "tags": {
+    "kind": "sim-experiment",
+    "experiment": "train-all48-eval-all48",
+    "issue": "ai-care-service#965",
+    "sim_pack": "batch1-20261221",
+    "aihub_pack_run": "50626719ac0546a0bf3476a9ac4fcad9",
+    "base_model_version": "1",
+    "registered": "no (실험, @champion 이동 없음)",
+    "gate_passed": "False",
+    "gate_reasons": "aihub 위험한 놓침 0.0417 > champion 0.0223",
+    "mlflow.runName": "sim-experiment-train-all48-eval-all48"
+   }
+  },
+  {
+   "run_id": "7bb10e8ed1d24d26886b59fa5e5c9be4",
+   "experiment": "fall-filter-shadow-eval",
+   "name": "fall-filter v1",
+   "status": "FINISHED",
+   "start": "2026-12-22T17:00:04+09:00",
+   "end": "2026-12-22T17:00:05+09:00",
+   "params": {},
+   "metrics": {
+    "labeled": 6.0,
+    "judged": 4.0,
+    "skipped": 2.0,
+    "tp": 0.0,
+    "fn_dangerous_miss": 0.0,
+    "fp": 0.0,
+    "tn": 4.0,
+    "agreement": 1.0,
+    "false_alarm_filtered_rate": 1.0,
+    "skipped_NO_Z": 2.0,
+    "agreement_close_SCREEN_ONLY": 1.0,
+    "n_close_SCREEN_ONLY": 4.0,
+    "agreement_test_real": 1.0,
+    "n_test_real": 4.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "fall-filter v1",
+    "model_name": "fall-filter",
+    "model_version": "1",
+    "kind": "shadow-eval"
+   }
+  },
+  {
+   "run_id": "db3b860ad0f5437ca13b6bdfb12c878d",
+   "experiment": "fall-filter-train",
+   "name": "skipped",
+   "status": "FINISHED",
+   "start": "2026-12-22T17:30:05+09:00",
+   "end": "2026-12-22T17:30:05+09:00",
+   "params": {
+    "min_train_samples": "20",
+    "min_samples_per_label": "5"
+   },
+   "metrics": {
+    "n_REAL_FALL": 0.0,
+    "n_FALSE_ALARM": 4.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "skipped",
+    "status": "skipped",
+    "reason": "라벨 부족",
+    "counts": "{\"FALSE_ALARM\": 4, \"REAL_FALL\": 0}"
+   }
+  },
+  {
+   "run_id": "3481f3f31e964e90b3a44109706e5ab8",
+   "experiment": "fall-filter-shadow-eval",
+   "name": "fall-filter v1",
+   "status": "FINISHED",
+   "start": "2026-12-23T17:00:04+09:00",
+   "end": "2026-12-23T17:00:05+09:00",
+   "params": {},
+   "metrics": {
+    "labeled": 6.0,
+    "judged": 4.0,
+    "skipped": 2.0,
+    "tp": 0.0,
+    "fn_dangerous_miss": 0.0,
+    "fp": 0.0,
+    "tn": 4.0,
+    "agreement": 1.0,
+    "false_alarm_filtered_rate": 1.0,
+    "skipped_NO_Z": 2.0,
+    "agreement_close_SCREEN_ONLY": 1.0,
+    "n_close_SCREEN_ONLY": 4.0,
+    "agreement_test_real": 1.0,
+    "n_test_real": 4.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "fall-filter v1",
+    "model_name": "fall-filter",
+    "model_version": "1",
+    "kind": "shadow-eval"
+   }
+  },
+  {
+   "run_id": "7c7bc22d098f4691bd5d648ccdb0c457",
+   "experiment": "fall-filter-train",
+   "name": "skipped",
+   "status": "FINISHED",
+   "start": "2026-12-23T17:30:06+09:00",
+   "end": "2026-12-23T17:30:06+09:00",
+   "params": {
+    "min_train_samples": "20",
+    "min_samples_per_label": "5"
+   },
+   "metrics": {
+    "n_REAL_FALL": 0.0,
+    "n_FALSE_ALARM": 6.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "skipped",
+    "status": "skipped",
+    "reason": "라벨 부족",
+    "counts": "{\"FALSE_ALARM\": 6, \"REAL_FALL\": 0}"
+   }
+  },
+  {
+   "run_id": "b39e224f1b544b1d9c90682929f2febb",
+   "experiment": "fall-filter-shadow-eval",
+   "name": "fall-filter v1",
+   "status": "FINISHED",
+   "start": "2026-12-24T17:00:04+09:00",
+   "end": "2026-12-24T17:00:04+09:00",
+   "params": {},
+   "metrics": {
+    "labeled": 8.0,
+    "judged": 6.0,
+    "skipped": 2.0,
+    "tp": 0.0,
+    "fn_dangerous_miss": 0.0,
+    "fp": 2.0,
+    "tn": 4.0,
+    "agreement": 0.6666666666666666,
+    "false_alarm_filtered_rate": 0.6666666666666666,
+    "skipped_NO_Z": 2.0,
+    "agreement_close_SCREEN_ONLY": 0.6666666666666666,
+    "n_close_SCREEN_ONLY": 6.0,
+    "agreement_test_real": 0.6666666666666666,
+    "n_test_real": 6.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "fall-filter v1",
+    "model_name": "fall-filter",
+    "model_version": "1",
+    "kind": "shadow-eval"
+   }
+  },
+  {
+   "run_id": "0f2a663e62454499aa95a79b4d0d8244",
+   "experiment": "fall-filter-shadow-eval",
+   "name": "fall-filter v1",
+   "status": "FINISHED",
+   "start": "2026-12-28T17:00:04+09:00",
+   "end": "2026-12-28T17:00:05+09:00",
+   "params": {},
+   "metrics": {
+    "labeled": 10.0,
+    "judged": 8.0,
+    "skipped": 2.0,
+    "tp": 0.0,
+    "fn_dangerous_miss": 0.0,
+    "fp": 4.0,
+    "tn": 4.0,
+    "agreement": 0.5,
+    "false_alarm_filtered_rate": 0.5,
+    "skipped_NO_Z": 2.0,
+    "agreement_reason_PICK_UP": 0.0,
+    "n_reason_PICK_UP": 1.0,
+    "agreement_close_SCREEN_ONLY": 0.5,
+    "n_close_SCREEN_ONLY": 8.0,
+    "agreement_test_real": 0.5,
+    "n_test_real": 8.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "fall-filter v1",
+    "model_name": "fall-filter",
+    "model_version": "1",
+    "kind": "shadow-eval"
+   }
+  },
+  {
+   "run_id": "889797f98053401fb1780c4b4c3cbc71",
+   "experiment": "fall-filter-train",
+   "name": "skipped",
+   "status": "FINISHED",
+   "start": "2026-12-28T17:30:05+09:00",
+   "end": "2026-12-28T17:30:05+09:00",
+   "params": {
+    "min_train_samples": "20",
+    "min_samples_per_label": "5"
+   },
+   "metrics": {
+    "n_REAL_FALL": 0.0,
+    "n_FALSE_ALARM": 8.0
+   },
+   "tags": {
+    "mlflow.source.type": "LOCAL",
+    "mlflow.runName": "skipped",
+    "status": "skipped",
+    "reason": "라벨 부족",
+    "counts": "{\"FALSE_ALARM\": 8, \"REAL_FALL\": 0}"
+   }
+  }
+ ]
+}
