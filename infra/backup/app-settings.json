@@ -1,0 +1,1038 @@
+{
+ "llm_model_settings": [],
+ "fall_sensitivity_settings": [
+  {
+   "preset": "high",
+   "updated_at": "2026-12-23T06:16:39.117Z"
+  }
+ ],
+ "detection_config_versions": [
+  {
+   "config_version": "b4753d5eabdf",
+   "profile": "operation",
+   "activated_at": "2026-12-14T08:22:05.492Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "hip_drop_ratio": 0.3,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 50,
+     "hip_drop_window_sec": 0.5,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 30,
+     "torso_change_window_sec": 1
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 30
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 5,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 30,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 10,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "config_poll_min": 60,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "a8ff9c4306aa",
+   "profile": "demo",
+   "activated_at": "2026-12-14T23:53:00.943Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "hip_drop_ratio": 0.3,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 50,
+     "hip_drop_window_sec": 0.5,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 10,
+     "torso_change_window_sec": 1
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 10
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "config_poll_min": 60,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "d58d617a2a51",
+   "profile": "demo",
+   "activated_at": "2026-12-15T01:26:59.999Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "hip_drop_ratio": 0.3,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 50,
+     "hip_drop_window_sec": 0.5,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 10,
+     "torso_change_window_sec": 1
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 10
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "config_poll_min": 60,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": null,
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "b95e5376f979",
+   "profile": "demo",
+   "activated_at": "2026-12-15T02:43:28.433Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": null,
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "e32c36942c1b",
+   "profile": "demo",
+   "activated_at": "2026-12-15T05:35:18.717Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "925b75ff2c09",
+   "profile": "demo",
+   "activated_at": "2026-12-15T06:42:57.797Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": true,
+     "hip_drop_ratio": 0.3,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 50,
+     "hip_drop_window_sec": 0.5,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 30,
+     "torso_change_window_sec": 1
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 30
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "e97c9fb24bd9",
+   "profile": "demo",
+   "activated_at": "2026-12-15T07:02:05.103Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": true,
+     "hip_drop_ratio": 0.3,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 50,
+     "hip_drop_window_sec": 0.5,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 30,
+     "torso_change_window_sec": 1
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 30
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "8720bbc5b9fe",
+   "profile": "demo",
+   "activated_at": "2026-12-16T07:00:20.134Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": false,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 10,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "d37ec9277ff7",
+   "profile": "demo",
+   "activated_at": "2026-12-16T08:04:08.462Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": false,
+     "clip_after_sec": 5,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 5,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "0b4475dfc484abf53536bb3c87139626ea704660ef447f336ecfafe84d0b2e9c",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "a364ed2d752d",
+   "profile": "demo",
+   "activated_at": "2026-12-17T08:17:36.628Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": false,
+     "clip_after_sec": 5,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 5,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 120,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 5
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "1ef5c61c9321",
+   "profile": "demo",
+   "activated_at": "2026-12-18T08:29:50.210Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": false,
+     "clip_after_sec": 5,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 5,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 3,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 1
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "469dafde3cf4",
+   "profile": "demo",
+   "activated_at": "2026-12-23T05:32:22.796Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": false,
+     "clip_after_sec": 5,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 5,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "live": {
+     "video_fps": 15,
+     "video_width": 640,
+     "video_height": 480,
+     "stream_resume_hold_sec": 120
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 3,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 1
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "bfdd294738f7",
+   "profile": "demo",
+   "activated_at": "2026-12-23T06:08:38.655Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": true,
+     "clip_after_sec": 5,
+     "hip_drop_ratio": 0.3,
+     "clip_before_sec": 5,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 50,
+     "hip_drop_window_sec": 0.5,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 30,
+     "torso_change_window_sec": 1
+    },
+    "live": {
+     "video_fps": 15,
+     "video_width": 640,
+     "video_height": 480,
+     "stream_resume_hold_sec": 120
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 30
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 3,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 1
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  },
+  {
+   "config_version": "cc8179f2ff32",
+   "profile": "demo",
+   "activated_at": "2026-12-28T23:47:36.573Z",
+   "values": {
+    "fall": {
+     "weight_still": 15,
+     "require_lying": true,
+     "clip_after_sec": 5,
+     "hip_drop_ratio": 0.2,
+     "clip_before_sec": 5,
+     "score_threshold": 70,
+     "weight_box_flip": 12,
+     "weight_hip_drop": 30,
+     "torso_change_deg": 40,
+     "hip_drop_window_sec": 1,
+     "time_context_weight": 10,
+     "weight_torso_change": 25,
+     "high_score_threshold": 70,
+     "still_after_lying_sec": 5,
+     "torso_change_window_sec": 1.5
+    },
+    "live": {
+     "video_fps": 15,
+     "video_width": 640,
+     "video_height": 480,
+     "stream_resume_hold_sec": 120
+    },
+    "alert": {
+     "recovery_hold_sec": 5,
+     "still_confirm_sec": 5
+    },
+    "lying": {
+     "baseline_days": 7,
+     "baseline_ratio": 2,
+     "floor_still_min": 1,
+     "sleep_still_min": 3,
+     "torso_angle_deg": 60,
+     "still_move_ratio": 0.05,
+     "still_window_sec": 60,
+     "daytime_still_min": 2,
+     "floor_margin_ratio": 0.1,
+     "non_bedroom_still_min": 1,
+     "after_recovery_still_min": 1
+    },
+    "device": {
+     "high_temp_c": 45,
+     "inference_fps": 15,
+     "state_poll_sec": 60,
+     "camera_fail_min": 5,
+     "config_poll_min": 5,
+     "dark_confirm_sec": 10,
+     "thermal_fps_steps": [
+      10,
+      5
+     ],
+     "clock_skew_max_sec": 30,
+     "dark_luma_threshold": 40,
+     "heartbeat_interval_sec": 60,
+     "state_poll_incident_sec": 30,
+     "landmark_batch_interval_min": 60,
+     "incident_unreachable_stop_min": 30
+    },
+    "shadow": {
+     "model_sha256": "79dbad8656aceb17cd4b8f00fafadab1ae2a077179c2d75177dac215a5e06116",
+     "record_threshold": 0.58,
+     "record_max_per_day": 20,
+     "record_min_interval_sec": 300
+    },
+    "posture": {
+     "vote_window_sec": 0.5,
+     "standing_torso_deg": 30,
+     "standing_thigh_ratio": 0.7,
+     "min_landmark_confidence": 0.5
+    },
+    "incident": {
+     "skeleton_stream_fps": 5
+    }
+   }
+  }
+ ]
+}

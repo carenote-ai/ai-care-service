@@ -23,6 +23,7 @@ AI 돌봄 서비스를 AWS EKS에서 운영하는 코드입니다. AWS 리소스
 | 알림을 받았을 때 할 일 | [알림_대응_안내.md](../docs/04-infra/알림_대응_안내.md) |
 | 로컬 개발 환경 | [local/README.md](local/README.md) |
 | LLM 비교 평가 | [llm-eval/README.md](llm-eval/README.md) |
+| 철거 뒤 다시 만들기 | [REBUILD.md](REBUILD.md), 기록 사본 [backup/](backup/README.md) |
 | 모듈별 스펙 | [SPEC.md](SPEC.md)와 `SPEC-*.md` |
 
 ## Terraform
